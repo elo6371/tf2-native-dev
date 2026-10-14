@@ -29,9 +29,13 @@
 #   7. the product builds the map's cubemap and the env pass selects it
 #   8. the two switches off: the sky is not drawn, the clip does not run, and the
 #      drawn triangle count is the whole buffer
-#   mutation: six wrong expectations, then the sky draw and the pvs clip deleted
-#      from the product itself -- both must turn the gate red, and both sources
-#      must come back byte-identical.
+#   mutation: six wrong expectations, then three product mutations -- the sky
+#      draw deleted, the pvs clip switched off, and the pvs clip asked but
+#      denied its camera cluster. All three must turn the gate red, and all
+#      three sources must come back byte-identical. The third exists because
+#      the second is not specific: switching the clip off produces a reading
+#      byte-identical to the legitimate --no-world-vis-clip one, so it proves
+#      the gate can go red but not that the gate can tell "off" from "broke".
 #
 # EVERY PER-RUN FILE CARRIES A RUN TAG ($RUN_TAG), and it is not cosmetic.
 #   Measured 2026-10-14: a `rm -f` was refused by the harness's delete guard,
@@ -483,6 +487,10 @@ assert_eq "clip off applied" "$(ofield clipApplied)" "0"
 assert_eq "clip off drawn = uploaded" "$(ofield drawnTriangles)" "$(( $(vfield inputTriangles) ))"
 ON_DRAWN=$(vfield drawnTriangles)
 OFF_DRAWN=$(ofield drawnTriangles)
+# The clip's own input count on the forward run, so the third mutation can be
+# pinned to "the clip ran and answered" rather than to a drawn count it shares
+# with the off switch.
+ON_DRAWN_INPUT=$(vfield inputTriangles)
 if [ "$ON_DRAWN" -lt "$OFF_DRAWN" ] 2>/dev/null; then
   echo "  OK   the clip changes the geometry the world pass is given ($ON_DRAWN < $OFF_DRAWN)"
 else
@@ -494,7 +502,7 @@ if [ "$MUTATION" -eq 1 ]; then
   # The cheap half: wrong expectations, one per reading that this round changed
   # or added. Each of these values is one the run must NOT produce; if one of
   # them matches, the assertion that reads it is a constant.
-  echo "=== mutation: wrong expectations first, then two product mutations ==="
+  echo "=== mutation: wrong expectations first, then three product mutations ==="
   if [ "$(field "$REAL" lightmap.facesDropped)" = "15" ]; then
     echo "  FAIL the packer drop matched the pre-fix value it should not have"
     exit 1
@@ -676,6 +684,72 @@ if [ "$MUTATION" -eq 1 ]; then
     echo "WORLD-MATERIAL-MUTATION=FAIL"; exit 1
   fi
 
+  # ---- Product mutation 3: the clip loses the camera's cluster --------------
+  # The second mutation is NOT specific: it forces the clip off, so its reading
+  # is byte-identical to the legitimate `--no-world-vis-clip` one, and the gate
+  # catches it only because the forward run reads clipApplied=1. That proves the
+  # gate can go red; it does not prove the gate can tell "the caller turned it
+  # off" from "the clip was asked and could not run".
+  #
+  # So this one breaks the clip on a DIFFERENT branch: the camera cluster is
+  # thrown away, and clipWorldTrianglesByVis then answers "the camera is in no
+  # named cluster" -- Unavailable, not Disabled. The two readings differ in two
+  # independent fields (state, and inputTriangles 200000 vs 0), so an assertion
+  # on state alone cannot be satisfied by the off-switch run. What it proves is
+  # that the clip's own decision, not just the switch, is what the gate reads.
+  cp native/src/main.cpp "$CLIP_BACKUP"
+  sed -i 's|const int cameraCluster = tf2::native::BspParser::clusterAt(displayMap, eyeX, eyeY, eyeZ);|const int cameraCluster = -1;|' \
+    native/src/main.cpp
+  if cmp -s native/src/main.cpp "$CLIP_BACKUP"; then
+    echo "  MUTATION-SETUP=FAIL (vis_cluster_lost: the sed changed nothing)"
+    cp "$CLIP_BACKUP" native/src/main.cpp
+    echo "WORLD-MATERIAL-MUTATION=FAIL"; exit 1
+  fi
+  if ! bash build-target.sh tf2_demo_native > "$SCRATCH/mutated-vis_cluster_lost.$RUN_TAG.build" 2>&1; then
+    echo "  MUTATION-SETUP=FAIL (vis_cluster_lost: the rebuild failed)"
+    cp "$CLIP_BACKUP" native/src/main.cpp
+    bash build-target.sh tf2_demo_native > "$SCRATCH/restore-cluster.$RUN_TAG.build" 2>&1
+    echo "WORLD-MATERIAL-MUTATION=FAIL"; exit 1
+  fi
+  if ! run_mutated_product mutated-vis_cluster_lost; then
+    cp "$CLIP_BACKUP" native/src/main.cpp
+    bash build-target.sh tf2_demo_native > "$SCRATCH/restore-cluster.$RUN_TAG.build" 2>&1
+    echo "WORLD-MATERIAL-MUTATION=FAIL"; exit 1
+  fi
+  MUT_CLUSTER=$(grep -o "gpu: world vis .*" "$MUT_TRACE" 2>/dev/null | head -1)
+  MUT_CLUSTER_APPLIED=$(printf '%s\n' "$MUT_CLUSTER" | grep -oE "clipApplied=[0-9]+" | head -1 | cut -d= -f2)
+  MUT_CLUSTER_DRAWN=$(printf '%s\n' "$MUT_CLUSTER" | grep -oE "drawnTriangles=[0-9]+" | head -1 | cut -d= -f2)
+  MUT_CLUSTER_STATE=$(printf '%s\n' "$MUT_CLUSTER" | grep -oE "state=[a-z]+" | head -1 | cut -d= -f2)
+  MUT_CLUSTER_INPUT=$(printf '%s\n' "$MUT_CLUSTER" | grep -oE "inputTriangles=[0-9]+" | head -1 | cut -d= -f2)
+  # `unavailable` and not `disabled`: the off-switch reading must NOT satisfy
+  # this. `reason` must name the cluster, and the input count must be the clip's
+  # own rather than the zeroed struct the off path uses.
+  if [ "$MUT_CLUSTER_APPLIED" = "0" ] && [ "$MUT_CLUSTER_DRAWN" = "$OFF_DRAWN" ] \
+     && [ "$MUT_CLUSTER_STATE" = "unavailable" ] && [ "$MUT_CLUSTER_INPUT" = "$ON_DRAWN_INPUT" ] \
+     && case "$MUT_CLUSTER" in *"no named cluster"*) true ;; *) false ;; esac; then
+    echo "  MUTATION-CAUGHT=PASS (vis_cluster_lost: state=unavailable, reason names the cluster,"
+    echo "    input=$MUT_CLUSTER_INPUT drawn=$MUT_CLUSTER_DRAWN -- NOT the off-switch reading)"
+  else
+    echo "  MUTATION-CAUGHT=FAIL (vis_cluster_lost: clipApplied=$MUT_CLUSTER_APPLIED drawn=$MUT_CLUSTER_DRAWN"
+    echo "    state=$MUT_CLUSTER_STATE input=$MUT_CLUSTER_INPUT -- the gate cannot tell this from the off switch)"
+    cp "$CLIP_BACKUP" native/src/main.cpp
+    bash build-target.sh tf2_demo_native > "$SCRATCH/restore-cluster.$RUN_TAG.build" 2>&1
+    echo "WORLD-MATERIAL-MUTATION=FAIL"; exit 1
+  fi
+  echo "$MUT_CLUSTER" > "$OUT/mutated-vis_cluster_lost.txt"
+  cp "$CLIP_BACKUP" native/src/main.cpp
+  bash build-target.sh tf2_demo_native > "$SCRATCH/restore-cluster.$RUN_TAG.build" 2>&1 \
+    || { echo "  RESTORE-BUILD=FAIL (vis_cluster_lost)"; echo "WORLD-MATERIAL-MUTATION=FAIL"; exit 1; }
+  if ! cmp -s native/src/main.cpp "$CLIP_BACKUP"; then
+    echo "  RESTORE=FAIL (vis_cluster_lost: the source did not come back byte-identical)"
+    echo "WORLD-MATERIAL-MUTATION=FAIL"; exit 1
+  fi
+  rm -f "$CLIP_BACKUP"
+  if [ -e "$CLIP_BACKUP" ]; then
+    echo "  RESTORE=FAIL (vis_cluster_lost: the source backup could not be removed: $CLIP_BACKUP)"
+    echo "WORLD-MATERIAL-MUTATION=FAIL"; exit 1
+  fi
+
   # The forward sections run BEFORE the mutations, and a FAIL printed by any of
   # them used to die here: the mutation branch exited 0 unconditionally, so
   # `bash world-material-check.sh --mutation` printed "FAIL switches-off run rc"
@@ -687,8 +761,10 @@ if [ "$MUTATION" -eq 1 ]; then
     echo "  did not hold -- a caught mutation over a red gate is not a pass"
     echo "WORLD-MATERIAL-MUTATION=FAIL"; exit 1
   fi
-  echo "MUTATION-CAUGHT=PASS (six wrong expectations, the deleted sky draw and the"
-  echo "  deleted pvs clip each go red; both sources came back byte-identical)"
+  echo "MUTATION-CAUGHT=PASS (six wrong expectations, and three product mutations:"
+  echo "  the deleted sky draw, the switched-off pvs clip, and the clip that was"
+  echo "  asked and denied its camera cluster -- all three go red, and the three"
+  echo "  mutated sources came back byte-identical)"
   exit 0
 fi
 

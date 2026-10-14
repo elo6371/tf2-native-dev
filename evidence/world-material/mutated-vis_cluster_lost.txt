@@ -1,0 +1,1 @@
+gpu: world vis cameraCluster=-1 visibleFromCamera=-1 clusters=2940 clusteredTriangles=200000 hiddenTriangles=0 withoutCluster=0 inputTriangles=200000 drawnTriangles=200000 clipApplied=0 state=unavailable reason=the camera is in no named cluster, so nothing can be hidden

@@ -82,7 +82,7 @@
   OK   bagel lightmap reason = the bsp declares no lightmap faces
 
 === 6/8 the render side lights what the parse side measured ===
-product run rc=0 trace=5863
+product run rc=0 trace=5862
   OK   product run rc = 0
   OK   render lightmap status = active
   OK   render atlas bound = 1

@@ -15,11 +15,11 @@
 | 提交 | 内容 | 状态 |
 |---|---|---|
 | `731032d` | 接口冻结（只含 2 个头文件声明，+105 / −0） | 上一轮已提交 |
-| 本轮产品提交 | `native/` 全部改动（skybox、VIS 裁剪、atlas 选择）+ 证据文件 | 本轮提交 |
-| 本轮门禁提交 | `world-material-check.sh`（含三个门禁缺陷修复）+ 变异日志 | 本轮提交 |
-| 本文件 | §5.2 / §6 / §7 / §8 由本轮运行填写 | 本轮提交 |
+| `8dff042` | `native/` 全部改动（skybox、VIS 裁剪、atlas 选择）+ 证据文件 | 本轮提交 |
+| `e50b585` | `world-material-check.sh`（含三个门禁缺陷修复）+ 变异日志 + 本文件 | 本轮提交 |
+| 本轮补充提交 | 第三个源码变异 `vis_cluster_lost` + 渲染档回归日志 + 本文件相应章节 | 本轮提交 |
 
-上一轮的原文保留在第 1–4 节、§8 第 1–8 条；本轮补充的结论集中在 §7.2/§7.3 和 §8 第 9–12 条。
+上一轮的原文保留在第 1–4 节、§8 第 1–8 条；本轮补充的结论集中在 §7.2/§7.3 和 §8 第 9–13 条。
 
 ---
 
@@ -201,27 +201,37 @@ gpu: world vis cameraCluster=-1 visibleFromCamera=-1 clusters=2940 clusteredTria
 `bash world-material-check.sh --mutation`（本轮最终一次，见 §6）：
 
 ```
-=== mutation: wrong expectations first, then two product mutations ===
+=== mutation: wrong expectations first, then three product mutations ===
   MUTATION-CAUGHT=PASS (sky_draw_deleted: draws=0 while the state still reads active)
   MUTATION-CAUGHT=PASS (vis_clip_deleted: clipApplied=0, drawn=200000 = the whole buffer)
-MUTATION-CAUGHT=PASS (six wrong expectations, the deleted sky draw and the
-  deleted pvs clip each go red; both sources came back byte-identical)
+  MUTATION-CAUGHT=PASS (vis_cluster_lost: state=unavailable, reason names the cluster,
+    input=200000 drawn=200000 -- NOT the off-switch reading)
+MUTATION-CAUGHT=PASS (six wrong expectations, and three product mutations:
+  the deleted sky draw, the switched-off pvs clip, and the clip that was
+  asked and denied its camera cluster -- all three go red, and the three
+  mutated sources came back byte-identical)
 ```
 
-八节正向断言 117 条全绿，一个 FAIL 都没有；两个源码变异从 sed 落地（`cmp` 证明改过）到重建、跑产品、捕获取证、还原、`cmp` 证明逐字节还原，全链路都走到了。
-探针层另有 7 个夹具变异（探针输出）与 `--self-test` 的 21 个自检断言。
+八节正向断言 117 条全绿，一个 FAIL 都没有；三个源码变异从 sed 落地（`cmp` 证明改过）到重建、跑产品、捕获取证、还原、`cmp` 证明逐字节还原，全链路都走到了。探针层另有 7 个夹具变异（探针输出）与 `--self-test` 的 21 个自检断言。
 
-**两个变异各自捕到的「具名读数」**：
+**三个变异各自捕到的「具名读数」**：
 
 | 变异 | 改的是什么 | 变红的读数 |
 |---|---|---|
 | `sky_draw_deleted` | `native_renderer.cpp` 的 `hasSkyBox` 守卫 AND 上 `false`（盒子仍上传、状态仍 active） | `draws=1 → 0`（**不是** state） |
-| `vis_clip_deleted` | `main.cpp` 的 `applyWorldVisClip` 里 `enabled = false` | `clipApplied=1 → 0`，`drawnTriangles 170244 → 200000` |
+| `vis_clip_deleted` | `main.cpp` 的 `applyWorldVisClip` 里 `enabled = false` | `clipApplied=1 → 0`，`drawnTriangles 170244 → 200000`，`state=active → disabled` |
+| `vis_cluster_lost` | `main.cpp` 里 `cameraCluster = clusterAt(...)` 改成 `-1` | `state=active → unavailable`、reason 点名「no named cluster」、`inputTriangles` 保持 200000 |
 
-后者有一个**已知的特异性限制**，写在这里而不是藏起来：它改的是「关掉裁剪」而不是「删掉裁剪代码」，
-所以变异后产品的读数和用户主动传 `--no-world-vis-clip` **逐字节相同**（`evidence/world-material/render-off.txt`
-与 `mutated-vis_clip_deleted.txt` 的 vis 行 `cmp` 结果相同）。
-门禁能抓到它，靠的是正向运行 `clipApplied=1`；但它**不能**证明产品能区分「用户关的」和「裁剪代码没了」。
+**第三个变异是为补特异性加的，理由必须写清楚。** `vis_clip_deleted` 关掉的是**开关**而不是裁剪代码，
+所以它的读数和用户主动传 `--no-world-vis-clip` **逐字节相同**（`render-off.txt` 与
+`mutated-vis_clip_deleted.txt` 的 vis 行 `cmp` 一致）。它证明了「判据能变红」，但**不能**证明
+「判据能区分『用户关的』和『裁剪代码坏了』」—— 一个只会读开关的门禁同样会被它抓红。
+
+`vis_cluster_lost` 落在裁剪的**另一条分支**上：相机簇被丢掉，`clipWorldTrianglesByVis` 回答
+「相机不在任何命名簇里 → 什么都藏不了」，状态是 `unavailable`（不是 `disabled`）。它和关开关的读数
+在两个**独立**字段上不同：`state` 一个字符串都不重合，`inputTriangles` 是 200000（裁剪自己算的）
+而关开关那条是 0（`WorldVisClipReading{}` 被清零）。所以第 22 行的断言 `state=unavailable`
+**不可能**被关开关的运行满足，这才是「门禁读的是裁剪自己的决定，不是开关」的证明。
 
 ---
 
@@ -232,13 +242,22 @@ MUTATION-CAUGHT=PASS (six wrong expectations, the deleted sky draw and the
 | 命令 | 退出码 | 末行 / 关键行 |
 |---|---|---|
 | `bash build-target.sh world_material_probe tf2_demo_native` | **0** | `rc=0` / `[100%] Built target tf2_demo_native` |
-| `bash world-material-check.sh` | **0** | `WORLD-MATERIAL=PASS`，**117 OK / 0 FAIL**，3m11s |
-| `bash world-material-check.sh --mutation` | **0** | `MUTATION-CAUGHT=PASS`（八节 117 OK / 0 FAIL + 两个源码变异全捕） |
+| `bash world-material-check.sh` | **0** | `WORLD-MATERIAL=PASS`，**117 OK / 0 FAIL**，4m13s |
+| `bash world-material-check.sh --mutation` | **0** | `MUTATION-CAUGHT=PASS`（八节 117 OK / 0 FAIL + **三个**源码变异全捕 + 逐字节还原），7m48s |
 | `bash verify-fast.sh` | **0** | `VERIFY-FAST=PASS (assertions_ok=43)`，37s |
+| `bash verify-render.sh` | **0** | `VERIFY-RENDER=PASS (9/9 gates, mutation=0)`，约 55 min |
 | `world_material_probe.exe --bsp <abbey> --tf-root <tf>` | **0** | `atlas 4096x1654` / `22991 of 22991` / `dropped 0` |
 
 > 关于 `--mutation` 的退出码：它 rc=0 是在**修完两个门禁缺陷之后**（§7.2）。
 > 修完之前那次运行打印了一条 `FAIL` 却仍然 rc=0 —— 那个 bug 本身见 §7.2 第 2 条。
+
+`verify-render.sh` 是 Ringo 验收清单之外**我自己加跑**的一档：T1 改的是世界 pass（多了一笔天空绘制、
+索引缓冲、atlas 宽度），要求里的「保持现有 lightmap、cubemap、atlas 行为」只被 T1 自己的门禁证明过。
+渲染档把它扩展到同一进程上的其它七个子系统：`resource-reachability`、`frame-capture`、`entity-material`、
+`weapon-animation`、`viewmodel-contract`、`viewmodel-animation`、`viewmodel-companion` 七个门禁
++ 材质链合成层 12/12 + 证据树不变断言，**9/9 PASS，rc=0**。
+T1 没有带红任何一个其它渲染子系统。全量日志 `evidence/world-material/t1-followup/verify-render.log`。
+（`mutation=0` 是这一档本就不跑变异分支，不是「变异没捕获」。）
 
 ## 7. 结果
 
@@ -309,6 +328,8 @@ world-material-check.sh: line 419: .scratch/world-material/render-off.log: Permi
   存为 `evidence/world-material/t1-followup/real-2koth_abbey.txt`。
 - 修掉 §7.2 的三个门禁缺陷，然后**在修好的脚本上重跑** 构建 + 正向门禁 + 变异门禁 + `verify-fast.sh`，
   四次的退出码与末行都在 §6。
+- 再跑 `verify-render.sh`（T1 验收清单之外自己加的），证明改世界 pass 没有带红其它七个子系统。
+- 补第三个源码变异 `vis_cluster_lost`，把 §5.2 原来那条「变异没有特异性」的已知限制补上。
 
 ---
 
@@ -322,10 +343,11 @@ world-material-check.sh: line 419: .scratch/world-material/render-off.log: Permi
 6. **本次只实测了两张图**（cp_snakewater_final1、2koth_abbey）。4096 上限对 luxel 面积更大的地图仍会丢面——那种情况下 `lightmapAtlasReason` 会打印 `"N of M faces did not fit the 4096-wide atlas"`，本机没有这类地图可测。**未覆盖**。
 7. 每帧 `captureSkyFaces` 只在加载期调用一次；切图（`reloadGpuResources`）路径未做端到端验证（本轮没有触发切图的用例）。**未验证**。
 8. 本轮**未改动**（属其它任务）：ViewModel、音频、相机/HUD、水面高级材质、`verify-all.sh`、README/HANDOFF/CHANGELOG/IMPLEMENTATION-PLAN。
-9. **`vis_clip_deleted` 变异不是特异性变异**：它的读数和用户主动传 `--no-world-vis-clip` **逐字节相同**
-   （`render-off.txt` 与 `mutated-vis_clip_deleted.txt` 的 vis 行 `cmp` 一致）。
-   门禁靠正向运行 `clipApplied=1` 抓到它，但**不能**证明产品能区分「用户关的」和「裁剪代码没了」。
-   要补这条特异性，需要第三个状态（例如裁剪被请求却未能应用时给出第三种 reason），本轮没做。
+9. **`vis_clip_deleted` 变异没有特异性**（**本轮已用第三个变异 `vis_cluster_lost` 补上**，见 §5.2）：
+   它读数和用户主动传 `--no-world-vis-clip` **逐字节相同**，靠正向运行 `clipApplied=1` 才被抓到。
+   补的是**门禁的判别力**，不是产品行为 —— 产品仍然只在 `state` 上区分「关掉」和「不可用」，
+   这是它本来就应该说的两件事，不算缺陷。仍然没有的是一条「裁剪被请求却一个三角形都没藏起来」
+   的显式告警（例如请求开启、簇有效、但 `hiddenTriangles == 0`）。
 10. **`RUN_TAG` 让证据结构性新鲜，但没让目录变干净**：每轮运行在 `.scratch/world-material/` 留下
     带时间戳的一套文件。本机沙箱的 delete guard 偶发拒绝删除（这次就拒了一次），
     所以这些文件**只能手工清、不能指望脚本清**。`.scratch/` 已 gitignore，不进提交。
@@ -333,6 +355,8 @@ world-material-check.sh: line 419: .scratch/world-material/render-off.log: Permi
     所以「不重新构建直接跑门禁」这条路径没有验证过。
 12. **变异门禁只在修复缺陷后跑通过一次**。修复前那次同时暴露了 A/B 两个缺陷，但它本身是**红的**，
     不能算作一次通过的正向证据；§6 表里记录的是修复后的那次。
+13. **渲染档 `mutation=0`**：`verify-render.sh` 默认只跑七个门禁的正向分支，它们的 `--mutation`
+    本轮**没有**跑。T1 只保证了「不把别的子系统带红」，没保证「别的门禁自己的判据仍能变红」。
 
 **能力边界（本机做不到的，不写成已验证）**：真实人工画面对照、真实 GPU 上的 FPS/soak、
 干净 Windows 上的端到端、跨机器抓帧点集合 —— 本机都不具备，全部未验证。
