@@ -149,6 +149,19 @@ command_not_found_handle() {
   return 127
 }
 
+# newer_sources <exe> <dir>... -- the source files newer than that binary, one
+# path per line. A gate that measures a binary older than the tree it sits in is
+# measuring a build of some other source. On 2026-10-29 the mutation suite left
+# the product exe mutated, the next suite's forward phase did not build, and four
+# depth readings went red against a source tree that had not changed at all.
+# The forward phase never builds; the mutation phase builds after every case, so
+# the stale binary is the normal end state of a mutation run, not an accident.
+newer_sources() {
+  local exe="$1"; shift
+  [ -f "$exe" ] || { echo "(missing) $exe"; return 0; }
+  find "$@" -type f \( -name '*.cpp' -o -name '*.h' \) -newer "$exe" 2>/dev/null | head -4
+}
+
 # SECTION -1: the harness checks itself before it measures anything. A helper
 # that cannot go red is a comment that runs, and a PASS from a harness that
 # never evaluated one of its own assertions is not a reading at all.
@@ -189,6 +202,41 @@ else
   fail=1; harness_broken=1
 fi
 : > "$HARNESS_UNKNOWN_LOG"
+# The binary is part of what is being measured, and a binary older than its own
+# source is a reading of some other tree. This is not hypothetical: the mutation
+# phase rebuilds after every case and the forward phase does not build at all, so
+# the exe a mutation run leaves behind is a mutant, and the next run's forward
+# phase measured it -- 2026-10-29, four depth assertions red with an untouched
+# source tree. Both directions are proved here so the guard cannot itself be a
+# comment that runs.
+_st_dir=$(mktemp -d "${TMPDIR:-/tmp}/outline-stale.XXXXXX")
+: > "$_st_dir/fake.exe"; : > "$_st_dir/new.cpp"
+touch -t 202001010000 "$_st_dir/fake.exe" 2>/dev/null
+if [ -n "$(newer_sources "$_st_dir/fake.exe" "$_st_dir")" ]; then
+  echo "  OK   a source newer than the binary is reported as stale"
+else
+  echo "  FAIL a newer source went unreported, so a stale binary would be measured"
+  fail=1; harness_broken=1
+fi
+touch -t 209901010000 "$_st_dir/fake.exe" 2>/dev/null
+if [ -z "$(newer_sources "$_st_dir/fake.exe" "$_st_dir")" ]; then
+  echo "  OK   a binary at least as new as its sources passes the same guard"
+else
+  echo "  FAIL a fresh binary was called stale, so the guard would redden an honest run"
+  fail=1; harness_broken=1
+fi
+rm -rf "$_st_dir"
+for _exe in "$EXE" "$PROBE"; do
+  _newer=$(newer_sources "$_exe" native/src native/include native/tools)
+  if [ -z "$_newer" ]; then
+    echo "  OK   $_exe is at least as new as every source it is built from"
+  else
+    echo "  FAIL $_exe is older than its own source, so this run would measure a binary the tree does not describe:"
+    printf '         %s\n' $_newer
+    echo "         rebuild first: bash build-target.sh tf2_demo_native entity_overlay_probe"
+    fail=1; harness_broken=1
+  fi
+done
 if [ "$harness_broken" != "0" ]; then
   echo
   echo "OUTLINE-CHECK=FAIL"
@@ -1417,8 +1465,8 @@ must_move "m5" "x-ray depth write state" "$M5_FIXED" "$(outline_value "$OUT/m5.t
   # to land on the requested tick is luck, and a mutation that depends on luck
   # reports green for the wrong reason about one run in N.
   patch_in "$MUT_MAIN" \
-"            g_playback.tick = static_cast<std::int32_t>(captureTick);" \
-"            g_playback.tick = static_cast<std::int32_t>(captureTick) + (g_playback.speed > 2.0 ? 30 : 0);  /* mutation m6 */" || mut_fail=1
+"          g_playback.tick = static_cast<std::int32_t>(captureTick);" \
+"          g_playback.tick = static_cast<std::int32_t>(captureTick) + (g_playback.speed > 2.0 ? 30 : 0);  /* mutation m6 */" || mut_fail=1
   if rebuild_product m6; then
     M6_SLOW=$(RUN_TIMEOUT="${T52_SLOW_TIMEOUT:-2400}" SPEED=1 run_frame "$OUT/m6-speed1" --outline on)
     M6_FAST=$(run_frame "$OUT/m6-default" --outline on)
