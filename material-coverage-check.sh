@@ -79,8 +79,11 @@ cd "$(dirname "$0")"
 PROBE=native/build-nmake/material_coverage_probe.exe
 PRODUCT=native/build-nmake/tf2_demo_native.exe
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
-MAP="cp_snakewater_final1"
-DEMO="D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem"
+# Inputs are env-overridable so one gate can measure any map; the defaults are
+# the snakewater pose this gate has always used, so an unset environment behaves
+# exactly as before (the committed readings below are that pose).
+MAP="${MATERIAL_MAP:-cp_snakewater_final1}"
+DEMO="${MATERIAL_DEMO:-D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem}"
 # A frame in which the weapon pass runs as well, so "the atlas did not leak into
 # the weapon" is a statement about a draw that happened.
 POV_DEMO="$TF/demos/autorecord_2026-07-02_13-26-46.dem"
@@ -93,7 +96,7 @@ VM_MODEL="models/weapons/v_models/v_scattergun_scout.mdl"
 # not merely on a total.
 BEYOND_CAP_MATERIAL="MEDIEVAL/PLASTERWALL002A"
 AUDIO_DEVICE=6
-TICK=0
+TICK="${MATERIAL_TICK:-0}"
 SCRATCH="${MATERIAL_COVERAGE_SCRATCH:-.scratch/material-coverage}"
 OUT="${MATERIAL_COVERAGE_OUT:-evidence/material-coverage}"
 mkdir -p "$OUT" "$SCRATCH"

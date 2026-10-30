@@ -62,9 +62,11 @@ cd "$(dirname "$0")"
 
 PRODUCT=native/build-nmake/tf2_demo_native.exe
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
-DEMO="$TF/demos/autorecord_2026-07-02_13-26-46.dem"
-MAP=maps/pl_odyssey.bsp
-TICK=2000
+# The hole gate passes HOLE_* through the environment; these defaults are the
+# odyssey pose whose committed capture identity is pinned.
+DEMO="${HOLE_DEMO:-$TF/demos/autorecord_2026-07-02_13-26-46.dem}"
+MAP="${HOLE_MAP:-maps/pl_odyssey.bsp}"
+TICK="${HOLE_TICK:-2000}"
 IDENTITY_VERSION=1
 
 RECAPTURE=0

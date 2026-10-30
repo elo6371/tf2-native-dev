@@ -85,8 +85,10 @@ done
 
 PRODUCT=native/build-nmake/tf2_demo_native.exe
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
-MAP=maps/pl_odyssey.bsp
-DEMO="$TF/demos/autorecord_2026-07-02_13-26-46.dem"
+# Inputs are env-overridable so the dark-material account can be taken on any
+# map; unset defaults are the odyssey pose this gate has always measured.
+MAP="${LIGHT_MAP:-maps/pl_odyssey.bsp}"
+DEMO="${LIGHT_DEMO:-$TF/demos/autorecord_2026-07-02_13-26-46.dem}"
 VMODEL=models/weapons/v_models/v_scattergun_scout.mdl
 PYTHON="${PYTHON:-python}"
 BSP="$TF/$MAP"
@@ -124,7 +126,7 @@ frame_tick() {
 capture() { # capture <name> [extra flags...]
   local name="$1"; shift
   local bmp="$SCRATCH/$name.bmp" trace="$SCRATCH/$name.trace"
-  local attempt rc tick target=2000
+  local attempt rc tick target="${LIGHT_TICK:-2000}"
   for attempt in 1 2 3 4 5 6 7 8; do
     rm -f "$bmp"
     TF2_NATIVE_TRACE="$(cygpath -m "$PWD/$trace")" timeout -k 5 150 "$PRODUCT" \

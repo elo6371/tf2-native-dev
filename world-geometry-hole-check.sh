@@ -54,8 +54,10 @@ PYTHON="${PYTHON:-python}"
 PRODUCT=native/build-nmake/tf2_demo_native.exe
 PROBE=native/build-nmake/world_geometry_probe.exe
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
-DEMO="$TF/demos/autorecord_2026-07-02_13-26-46.dem"
-TICK=2000
+# Inputs are env-overridable so this gate can classify any map; unset defaults
+# are the odyssey pose whose committed frames and pins live in evidence/t26-world-holes.
+DEMO="${HOLE_DEMO:-$TF/demos/autorecord_2026-07-02_13-26-46.dem}"
+TICK="${HOLE_TICK:-2000}"
 mkdir -p "$SCRATCH" "$ANA"
 
 # ---- pins ----------------------------------------------------------------
@@ -927,7 +929,8 @@ echo "== 8. what the empty pixels sit between =="
 # drawn -- NOT the once-per-run 'gpu: world vis eyeMap', which is the first
 # drawn frame and a different scene pose. T41 made that mistake first; this gate
 # now asserts the eye it classifies with against the trace line it came from.
-BSP="$TF/maps/pl_odyssey.bsp"
+# HOLE_MAP is relative to $TF (e.g. maps/pl_odyssey.bsp); HOLE_BSP takes a full path.
+BSP="${HOLE_BSP:-$TF/${HOLE_MAP:-maps/pl_odyssey.bsp}}"
 SEAM_TRACE="$CAP/traces/world-ids.trace"
 CAPTURE_EYE=""
 if [ ! -s "$SEAM_TRACE" ]; then
