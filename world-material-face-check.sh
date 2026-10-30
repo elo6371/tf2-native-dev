@@ -76,8 +76,10 @@ PYTHON="${PYTHON:-python}"
 
 RUN_TAG="$(date +%Y%m%d%H%M%S)-$$"
 MODE="${1:-}"
-SCRATCH=".scratch/world-material-face.$RUN_TAG"
-OUT="evidence/world-material-face"
+# Writes are env-overridable so a run for another map cannot clobber the
+# committed odyssey evidence; defaults are the paths the committed run used.
+SCRATCH="${FACE_SCRATCH:-.scratch/world-material-face.$RUN_TAG}"
+OUT="${FACE_OUT:-evidence/world-material-face}"
 mkdir -p "$SCRATCH" "$OUT"
 
 fail=0

@@ -46,10 +46,14 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 MODE="${1:-}"
-OUT=evidence/t26-world-holes
+# Writes are env-overridable so a multi-map run cannot clobber the committed
+# evidence; with nothing set the paths are the ones the committed run used (the
+# cached capture matrix in $OUT is also READ back, so a moved default would force
+# an 18-frame recapture instead of a fast revalidation).
+OUT="${HOLE_OUT:-evidence/t26-world-holes}"
 CAP="$OUT/captures"
 ANA="$OUT/analysis"
-SCRATCH=".scratch/t26"
+SCRATCH="${HOLE_SCRATCH:-.scratch/t26}"
 PYTHON="${PYTHON:-python}"
 PRODUCT=native/build-nmake/tf2_demo_native.exe
 PROBE=native/build-nmake/world_geometry_probe.exe

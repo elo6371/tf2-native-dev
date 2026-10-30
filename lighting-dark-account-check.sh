@@ -93,8 +93,10 @@ VMODEL=models/weapons/v_models/v_scattergun_scout.mdl
 PYTHON="${PYTHON:-python}"
 BSP="$TF/$MAP"
 
-OUT=evidence/t36-lighting-dark-account
-SCRATCH=".scratch/t36-account.$$"
+# Writes are env-overridable so a multi-map run cannot clobber the committed
+# evidence; defaults are the paths the committed run used.
+OUT="${LIGHT_OUT:-evidence/t36-lighting-dark-account}"
+SCRATCH="${LIGHT_SCRATCH:-.scratch/t36-account.$$}"
 CAP="$OUT/captures"
 ACCOUNT="$SCRATCH/account"
 # The account writes its ledger, its masks and its own console log here, so the
