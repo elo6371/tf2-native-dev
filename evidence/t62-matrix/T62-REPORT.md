@@ -108,13 +108,15 @@ armed requested=2000 frame_tick=2000 frames=2056" and `evidence/world-material-f
 
 | open cell | cheapest test | cost |
 | --- | --- | --- |
-| snakewater geometry | `world-geometry-hole-check.sh` with this demo, `TICK=0`, 3 frames | ~3 min |
-| snakewater lighting | `lighting-dark-account-check.sh` with `MAP=maps/cp_snakewater_final1.bsp` | ~5 min |
+| snakewater geometry | `world-geometry-hole-check.sh` with this demo, `TICK=0`, 3 frames (†) | ~3 min |
+| snakewater lighting | `lighting-dark-account-check.sh` with `MAP=maps/cp_snakewater_final1.bsp` (†) | ~5 min |
 | odyssey lighting (stale pose) | re-run `lighting-dark-account-check.sh` unchanged, diff `account.txt` | 8–10 min |
-| odyssey coverage table | `material-coverage-check.sh` with `MAP=pl_odyssey`, tick 2000 | 6–8 min |
-| cp_sunshine (all four) | coverage → geometry (3 frames) → lighting, in that order | 4 + 3 + 6 min |
-| koth_bagel_rc12 | `world-material-face-check.sh` with its own POV demo (needs no `MAP`) | ~3 min |
+| odyssey coverage table | `material-coverage-check.sh` with `MAP=pl_odyssey`, tick 2000 (†) | 6–8 min |
+| cp_sunshine (all four) | coverage → geometry (3 frames) → lighting, in that order (†) | 4 + 3 + 6 min |
+| koth_bagel_rc12 | `world-material-face-check.sh` with its own POV demo (needs no `MAP`) (†) | ~3 min |
 | koth_bagel_rc13 | nothing: no BSP; keep it as the negative control | — |
+
+> **(†)** `MAP` / `DEMO` / `TICK` / `BSP` are unconditional assignments in every one of these gates, so `VAR=… bash gate.sh` does not swap the input: `world-geometry-hole-check.sh:57-58` (DEMO, TICK) and `:930` (BSP); `lighting-dark-account-check.sh:88-89` (MAP, DEMO); `material-coverage-check.sh:82-83` and `:96` (MAP, DEMO, TICK); `world-material-face-check.sh:74` (DEMO). Until they are made env-overridable, the working form is to rewrite the assignment on the way in (`sed -e 's|^MAP=.*|MAP="pl_odyssey"|' -e 's|^OUT=.*|OUT="$RUN"|' gate.sh | bash -s`), redirect `OUT` so the committed reading is not overwritten, and read the per-map pins as expected-red.
 | character D2 (8 cells remain) | capture and join per-entity identity, model, selected sequence and pixels for the four other classes present in recordings; four absent classes require a recording containing them | not estimated; requires additional evidence |
 
 ## 6. The gates this matrix rests on, and the map/tick each one pins
