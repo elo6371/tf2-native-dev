@@ -3,6 +3,9 @@
 Status: **实现 + 读数**。改的是**计数语义**（设计性丢弃 vs 解码失败），不是 4096 上限、不是解码行为。
 主树产品 exe 全程未重建未替换：`75dae10e60740cd2c3e780ef68c72eb100e6f4221f8c234227a907a99d0607ab`
 （3,044,864 B，mtime 2026-11-16 14:14:35）。
+> **产品读数状态（2026-11-16 16:39）：尚未在任何合并构建的新 exe 上执行。** 本文件 §2/§4 的数字是 **probe**
+> 读数；§4 引用的产品日志来自旧 exe（旧语义）。新合并 exe `a14ea967…` 的产品验证命令与期望见 §9
+> （`STATUS: prepared, not yet executed on merged build`）。在 §9 跑出 PASS 之前，**不声称产品账务已修正**。
 
 ## 结论
 
@@ -86,7 +89,7 @@ probe 改前 sha256 `2c398e6868f294640eafb1b6247c0e3b008150e5b3ab4aea99575849c63
 
 这是「产品跑过并报告同一个计数器」的运行时证据，不是从代码推断。本次**没有重建也没有运行产品**，
 所以「产品在新语义下打印 2」这件事尚无产品读数——合并后重跑产品抓图才会有。没有这一步，不声称
-「产品账务已通过」。
+「产品账务已通过」。新合并 exe 上的产品读数验证命令与期望表见 §9（**尚未执行**）。
 
 ## 5. 断言表述改了哪些（不是放宽）
 
@@ -105,10 +108,13 @@ bash native/tools/sound_accounting_verify.sh native/build-nmake/demo_open_probe.
 
 打印一行读数 + I1–I4，全绿才 `VERDICT: PASS`。四个 demo 的输出见证据目录 `verify/`。
 
+这条命令只证明 **probe**；产品侧（TITLE 行 `sounddecodefail`）的复跑见 §9。
+
 ## 7. 不声称什么
 
 - 不声称「没有丢音频」：4096 条上限仍按设计丢弃消息；这一步只把丢弃与失败分开计。
 - 不声称产品功能/听感通过：没有产品重建、没有产品运行、没有试听。
+- 不声称已在新合并 exe `a14ea967…` 上验证：§9 仍是 `prepared`，没有产品读数。
 - 不声称 N27 产品导出入口存在：产品日志里仍是 `export=unavailable(native-encoder-missing)`。
 - 不抬高上限（lead 明确要求保留 4096）。
 
@@ -121,3 +127,155 @@ bash native/tools/sound_accounting_verify.sh native/build-nmake/demo_open_probe.
 - 主树产品 exe 构建前后各核对一次，均为 `75dae10e60740cd2c3e780ef68c72eb100e6f4221f8c234227a907a99d0607ab`。
 - 四个 demo 的 sha256 记录在 `scan/demos.sha256`；pl_upward_f12 为
   `7e047aff1f7743915e355eac907a95dc3d981aa0fae5591b6b15346fb77dc4a3`。
+
+## 9. 合并构建上的产品读数 —— STATUS: prepared, not yet executed on merged build
+
+### 9.1 事实与前提（2026-11-16 16:39）
+
+- 修复 commit `d25798ad` 已并入 `candidate/e5`（merge `7706acaf`，`Merge branch 'work/card-char-n27a' into candidate/e5`）；主树 `native/` 里 `recordDroppedSoundMessage` / `PayloadTooLarge` / `MessageCap` grep 命中 10 处。
+- 主树 exe 现在是 E1 合并窗口产物：`a14ea9678be54e079a448541afe1ddad25ce6f47a709d95ad094d415e329f29f`，3,057,152 B，mtime 2026-11-16 16:37:08，identity `sourceTree=014da3588791`、`dirty=0`、`buildUtc=2026-11-16T08:35:23Z`。旧的 `75dae…` 已被替换（旁注见 D75 文档 §7）。
+- 产品 TITLE 行只打印 `sounds=`（`soundMessageCount`）、`soundevents=`（`soundEventCount`）、`sounddecoded=`、`sounddecodefail=`（`native/src/main.cpp:7354-7357`），**不打印 `sound_dropped*`**。因此证据分工是：
+  - 「`sounddecodefail` 四个 demo = 0/2/2/2」只能由**产品**读数证明（Phase A）；
+  - 「`sound_dropped` 与 `message_cap` 的恒等式 I1/I2」只能由 **probe** 证明（Phase B），产品侧看不到这两个字段。
+- 执行前提：先拿到 hostlock（`bash /d/TF2_Native_Worktrees/_shared/hostlock.sh run card-char <cmd>`）。**2026-11-16 16:39 时锁归 E1 合并窗口，本节命令一律不执行。**
+
+### 9.2 期望读数（产品 TITLE 行）
+
+| demo（执行顺序） | `sounds`(=messages) | `soundevents` | `sounddecoded` | `sounddecodefail`（本次断言） |
+|---|---:|---:|---:|---:|
+| koth_bagel_rc13 | 15114 | 19289 | 5234 | **0** |
+| pl_upward_f12 | 25017 | 35278 | 5528 | **2** |
+| cp_snakewater_final1 | 12402 | 15942 | 5292 | **2** |
+| koth_bagel_rc11 | 22382 | 28637 | 5244 | **2** |
+
+`sounds`/`soundevents`/`sounddecoded` 的期望来自 probe 的 `messages`/`sounds`/`decoded`（§2 表、`verify/*.txt`），属交叉核对，不是新阈值；`sounddecodefail` 的 0/2/2/2 是本轮唯一新增产品断言。
+
+### 9.3 命令块（可直接粘贴；现在不要执行）
+
+```bash
+# 1) 落一份脚本（内容与下一段 heredoc 完全相同；仓库里没有新增文件，避免把工具脚本塞进合并树）
+cat > /d/_shared/EXEC-2026-11-16/INST3/taskB-merged/sound_product_check.sh <<'SCRIPT'
+#!/usr/bin/env bash
+# P3b product-side sound accounting check on the merged build.
+# STATUS: prepared, not yet executed on merged build (docs/P3B-SOUND-ACCOUNTING-SPLIT-2026-11-16.md §9).
+set -uo pipefail
+export LC_ALL=C
+cd /d/TF2_Native_Worktrees/t105-e5
+EXE=native/build-nmake/tf2_demo_native.exe
+OUT=D:/_shared/EXEC-2026-11-16/INST3/taskB-merged
+EXPECT_EXE_SHA=a14ea9678be54e079a448541afe1ddad25ce6f47a709d95ad094d415e329f29f
+TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
+mkdir -p "$OUT/product" "$OUT/iso"
+: > "$OUT/iso/settings.ini"
+: > "$OUT/iso/ui.ini"
+echo "started=$(date -Is)" | tee -a "$OUT/manifest.txt"
+bash /d/TF2_Native_Worktrees/_shared/hostlock.sh status | head -3 | tee -a "$OUT/manifest.txt"
+sha_before=$(sha256sum "$EXE" | cut -d' ' -f1)
+echo "exe=$PWD/$EXE" | tee -a "$OUT/manifest.txt"
+echo "exe_sha_before=$sha_before" | tee -a "$OUT/manifest.txt"
+if [ "$sha_before" != "$EXPECT_EXE_SHA" ]; then
+  echo "STOP: exe sha $sha_before != pinned $EXPECT_EXE_SHA; re-pin docs §9.1 before running" | tee -a "$OUT/manifest.txt"
+  exit 2
+fi
+ROWS=(
+ 'koth_bagel_rc13|D:/TF2_Demo_Player/testdata/demos/4a9bfb9276509d0ec5f5fdc722a95b17_match-20260927-0239-koth_bagel_rc13.dem|15114|19289|5234|0'
+ 'pl_upward_f12|D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem|25017|35278|5528|2'
+ 'cp_snakewater_final1|D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem|12402|15942|5292|2'
+ 'koth_bagel_rc11|D:/TF2_Demo_Player/testdata/demos/dfbce608c80a4d72a390c70c597f0377_match-20261101-1959-koth_bagel_rc11.dem|22382|28637|5244|2'
+)
+fail=0
+for row in "${ROWS[@]}"; do
+  IFS='|' read -r name demo exp_sounds exp_events exp_dec exp_fail <<< "$row"
+  prefix="$OUT/product/$name"
+  rm -f "$prefix.bmp" "$prefix.trace" "$prefix.driver.txt"
+  python - "$EXE" 300 "$prefix.bmp" 240 "$TF" "$demo" "$OUT/iso/settings.ini" "$OUT/iso/ui.ini" "$prefix.trace" > "$prefix.driver.txt" <<'PYEOF'
+import ctypes, ctypes.wintypes as wt, os, subprocess, sys, time
+exe, timeout_s, bmp, tick, tf, demo, settings, ui, trace = sys.argv[1:10]
+env = dict(os.environ); env['TF2_NATIVE_TRACE'] = trace
+args = [exe, '--tf-root', tf, '--demo', demo, '--hidden-window', '--audio-disabled',
+        '--settings-file', settings, '--ui-settings-file', ui,
+        '--capture-frame', bmp, '--capture-tick', tick, '--window-size', '1280x720']
+proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+u32 = ctypes.windll.user32
+def title_of(pid):
+    found = []
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def cb(hwnd, _):
+        owner = wt.DWORD()
+        u32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value != pid: return True
+        n = u32.GetWindowTextLengthW(hwnd)
+        if not n: return True
+        buf = ctypes.create_unicode_buffer(n + 1)
+        u32.GetWindowTextW(hwnd, buf, n + 1)
+        if buf.value.startswith('TF2 Demo Player'): found.append(buf.value)
+        return True
+    u32.EnumWindows(cb, 0)
+    return found[0] if found else ''
+last = ''; polls = 0; deadline = time.time() + float(timeout_s)
+while True:
+    text = title_of(proc.pid)
+    if 'HUD[tick=' in text: last = text; polls += 1
+    if proc.poll() is not None: break
+    if time.time() > deadline: proc.kill(); proc.wait(); break
+    time.sleep(0.1)
+print('RC=' + str(proc.returncode)); print('TITLE_POLLS=' + str(polls)); print('TITLE=' + last)
+PYEOF
+  title=$(grep -oE 'TITLE=.*' "$prefix.driver.txt" | head -1 | cut -d= -f2-)
+  rc=$(grep -oE 'RC=[0-9]+' "$prefix.driver.txt" | head -1 | cut -d= -f2)
+  getf() { printf '%s\n' "$title" | grep -oE " $1=[0-9]+" | head -1 | cut -d= -f2; }
+  sounds=$(getf sounds); events=$(getf soundevents); dec=$(getf sounddecoded); dfail=$(getf sounddecodefail)
+  echo "$name rc=${rc:-?} sounds=${sounds:-MISSING} soundevents=${events:-MISSING} sounddecoded=${dec:-MISSING} sounddecodefail=${dfail:-MISSING} expect=sounds:$exp_sounds,events:$exp_events,decoded:$exp_dec,decodefail:$exp_fail" | tee -a "$OUT/manifest.txt"
+  if [ "${sounds:-x}" != "$exp_sounds" ] || [ "${events:-x}" != "$exp_events" ] || [ "${dec:-x}" != "$exp_dec" ] || [ "${dfail:-x}" != "$exp_fail" ]; then
+    fail=1; echo "FAIL $name" | tee -a "$OUT/manifest.txt"
+  fi
+done
+sha_after=$(sha256sum "$EXE" | cut -d' ' -f1)
+echo "exe_sha_after=$sha_after" | tee -a "$OUT/manifest.txt"
+[ "$sha_after" = "$sha_before" ] || fail=1
+if [ "$fail" -eq 0 ]; then echo 'VERDICT: PASS (product prints split sound accounting on merged build)'; else echo 'VERDICT: FAIL'; fi
+exit "$fail"
+SCRIPT
+
+# 2) 拿到锁后执行（跑前先确认 §9.1 的 exe pin 仍成立；脚本自己会再校验一次）
+bash /d/TF2_Native_Worktrees/_shared/hostlock.sh run card-char bash /d/_shared/EXEC-2026-11-16/INST3/taskB-merged/sound_product_check.sh
+```
+
+**Phase B（恒等式，需要构建窗口；本次不跑）**
+
+```bash
+# 只在 lead 放行构建窗口时执行；从主树根目录跑
+cd /d/TF2_Native_Worktrees/t105-e5
+bash /d/TF2_Native_Worktrees/_shared/hostlock.sh run card-char bash build-target.sh demo_open_probe
+probe=native/build-nmake/demo_open_probe.exe
+OUT=D:/_shared/EXEC-2026-11-16/INST3/taskB-merged
+sha256sum "$probe" | tee -a "$OUT/manifest.txt"
+for d in \
+  D:/TF2_Demo_Player/testdata/demos/4a9bfb9276509d0ec5f5fdc722a95b17_match-20260927-0239-koth_bagel_rc13.dem \
+  D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem \
+  D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem \
+  D:/TF2_Demo_Player/testdata/demos/dfbce608c80a4d72a390c70c597f0377_match-20261101-1959-koth_bagel_rc11.dem; do
+  bash native/tools/sound_accounting_verify.sh "$probe" "$d" | tee -a "$OUT/probe.txt"
+done
+grep -c 'VERDICT: PASS' "$OUT/probe.txt"   # expect 4
+```
+
+兜底（无构建窗口时）：worktree `t105-e5-n27a` 里已有修复 commit 构建的 probe `314ab6b201d6dfb0a5dde61c6f931795e3c87eb7bbefd53d08f50b9e01e0eabe`，其 `verify/` 输出已在 §2；它能证明**该 commit** 的账务，但**不是**合并树的二进制，引用时必须写明这一点。
+
+### 9.4 执行时必须记录
+
+- 跑前/跑后 exe sha256（脚本打印 `exe_sha_before` / `exe_sha_after`，两者都必须等于 §9.1 的 pin；不等就停，不改期望值）；
+- hostlock owner 与时间戳、完整命令全文；
+- 四份 `product/<demo>.driver.txt` 原始输出（含 `RC=` / `TITLE_POLLS=` / `TITLE=` 全行）；
+- `manifest.txt` 里每行的原始字段与 PASS/FAIL；
+- 判定：全绿 `VERDICT: PASS`；任一字段不等即 `FAIL`，按新现象记录并报 lead。
+
+### 9.5 证据落点
+
+`D:/_shared/EXEC-2026-11-16/INST3/taskB-merged/`：`sound_product_check.sh`、`manifest.txt`、`product/<demo>.{driver.txt,bmp,trace}`、`probe.txt`、`verdict.md`（执行后写）。
+
+### 9.6 失败判读（先看这几条，别改口径）
+
+- `sounddecodefail` 回到旧值（11018 / 20923 / 8308 / 18288）⇒ 合并构建没带上修复，或跑的不是 §9.1 的 exe：先核 sha 与 merge commit。
+- `sounddecodefail` 是别的值（例如 4096 或 16384 的残留）⇒ 记为 FAIL 并带原始 TITLE 行报 lead，不放宽。
+- `TITLE` 为空或 `TITLE_POLLS=0` ⇒ 抓图 tick 太早/窗口标题未更新：把 `--capture-tick` 由 240 提到 1200 重跑，判定口径不变。
