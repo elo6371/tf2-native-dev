@@ -28,6 +28,10 @@
 // T53: ProjectileTrackPoint, a three-float POD in a header that includes nothing,
 // so the renderer can take observed positions without including the demo decoder.
 #include "projectile_track_point.h"
+// U4 step 1: the single-surface pane contract as a predicate, plus the readings
+// one draw records against it. Its own header so a probe can test the contract
+// without linking a renderer.
+#include "pane_boundary.h"
 
 namespace tf2::native {
 
@@ -1317,6 +1321,30 @@ public:
   // The pixels the pass was allowed to touch on the last draw, in back-buffer
   // coordinates, unioned. Empty when nothing was drawn.
   HudPixelRectLast hudLastRegion() const { return hudLastRegion_; }
+  // U4 step 1: what the LAST draw bound and used, and whether those readings
+  // describe one surface (see pane_boundary.h). Filled inside draw(), so these
+  // answer about the frame that was drawn, not about the camera a caller
+  // requested -- main.cpp's `scene: camera` line reports the request.
+  PaneBoundaryReadings paneBoundary() const { return paneBoundary_; }
+  std::uint32_t paneBoundaryMismatches() const {
+    return tf2::native::paneBoundaryMismatches(paneBoundary_);
+  }
+  // U4 step 2b: one frame composed from two panes that share this surface
+  // through disjoint viewports -- the budget statement a second pane makes.
+  // Pane 0 is the camera draw() uses; pane 1 is the state setPaneCameraOrbit
+  // writes, and camera input never reaches it.
+  bool drawSplit(float clearRed, float clearGreen, float clearBlue);
+  // Pane 1's camera: orbit pose only. paneCameras_[0], by contrast, is refreshed
+  // from the orbit/observer members at the start of every frame, so the
+  // single-pane camera stays the one source of truth for pane 0.
+  void setPaneCameraOrbit(std::uint32_t pane, float yaw, float pitch, float distance);
+  // The frame that was drawn, for the budget trace: panes composed, whole-surface
+  // depth clears, and draw passes across all panes (the HUD pass included).
+  std::uint32_t paneCountLastFrame() const { return paneBoundary_.paneCount; }
+  std::uint32_t paneDepthClearsLastFrame() const { return paneDepthClears_; }
+  std::uint32_t panePassesLastFrame() const {
+    return static_cast<std::uint32_t>(framePassOrdinal_);
+  }
 
   // The judge's verdict, handed in rather than recomputed. `worldWaterState_`
   // was never set on the success path of uploadWorldWaterGeometry, so
@@ -1640,6 +1668,21 @@ public:
   bool lastDepthCaptureSucceeded() const { return depthCaptureSucceeded_; }
   unsigned long long lastDepthCaptureBytes() const { return depthCaptureBytes_; }
   const std::wstring& lastFrameCaptureError() const { return captureError_; }
+  // R1 (2026-11-16): the per-pass depth channel for the N05 draw-boundary
+  // question. --capture-depth reads ONE plane -- the depth the frame has after
+  // the overlay pass -- and cannot say which pass left it. This dumps the same
+  // D24S8 buffer at named points inside ONE frame, each beside the depth-stencil
+  // state that was bound at that moment, so "the boundary is this pass's write
+  // mask" becomes a reading instead of an inference. Inert unless a capture
+  // frame is armed AND a prefix was set: the default path pays one empty-string
+  // test per dump point and nothing else.
+  void setPassDepthPrefix(std::wstring prefix) { passDepthPrefix_ = std::move(prefix); }
+  int passDepthWritten() const { return passDepthWritten_; }
+  bool lastPassDepthSucceeded() const { return passDepthSucceeded_; }
+  // Recorded at each depth-state bind site. A per-pass dump prints this label
+  // next to the plane, so the state a pass was drawn with is read where it was
+  // bound rather than claimed by a comment.
+  void noteDepthState(const char* label) { lastDepthStateLabel_ = label; }
 
 private:
   struct CameraPreset {
@@ -1656,6 +1699,13 @@ private:
   // the frame's own states back afterwards. Private because it must only ever be
   // reached from draw() at the one point where the world and ViewModel passes
   // have finished -- a HUD drawn mid-frame would be a HUD drawn under geometry.
+  // U4 step 2b: the draw body, once per pane. draw() calls it once with
+  // paneCount 1; drawSplit() once per pane. paneCount is a parameter rather than
+  // a member read so a call cannot see a count from a different frame.
+  bool drawPaneInternal(float clearRed, float clearGreen, float clearBlue,
+                        std::uint32_t paneIndex, std::uint32_t paneCount);
+  // Copy the orbit/observer members into paneCameras_[0] at frame start.
+  void syncPrimaryPaneCamera();
   void drawHudPass();
   void releaseTarget();
   bool createTarget(UINT width, UINT height);
@@ -1667,6 +1717,11 @@ private:
   bool writeBackBufferToFile(const std::wstring& path);
   // 16-bit P5 dump of capturedDepth_, the depth this frame's world pixels carry.
   bool writeWorldDepthToPgm(const std::wstring& path);
+  // R1: one P5 writer for both artefacts (the frame's world depth and each
+  // per-pass plane), so the two can be compared byte for byte.
+  bool writeDepthPlanePgm(const std::wstring& path, const std::vector<float>& plane,
+    int width, int height, unsigned long long* bytes);
+  void capturePassDepth(const char* name);
   // T24: the three pass-level lighting controls as the draw will upload them.
   // One implementation each, read by both the constant buffer and the frame
   // sample, so "what the settings asked for" and "what the shader got" cannot
@@ -2401,6 +2456,13 @@ private:
   bool depthCaptureSucceeded_ = false;
   unsigned long long depthCaptureBytes_ = 0;
   std::wstring captureError_;
+  // R1: per-pass depth channel. An empty prefix is the product default and every
+  // dump point returns on that test alone.
+  std::wstring passDepthPrefix_;
+  int passDepthIndex_ = 0;
+  int passDepthWritten_ = 0;
+  bool passDepthSucceeded_ = true;
+  const char* lastDepthStateLabel_ = "none";
   // ---- T51: the HUD pass's own state --------------------------------------
   // Deliberately small and entirely separate from every other pass: a vertex
   // buffer of screen-space quads, the list it was built from, and the readings
@@ -2426,6 +2488,20 @@ private:
   std::size_t hudPassOrdinal_ = 0;
   bool hudScissorApplied_ = false;
   HudPixelRectLast hudLastRegion_{};
+  // U4 step 1: the pane contract readings for the last draw, and the draw
+  // counter that proves the reading was refreshed (a stale reading would make
+  // every rule look satisfied on a frame that never ran).
+  PaneBoundaryReadings paneBoundary_{};
+  std::uint32_t paneDrawOrdinal_ = 0;
+  // U4 step 2b: per-pane camera states and the pane being drawn. Only pane 0 is
+  // mirrored from the orbit/observer members (syncPrimaryPaneCamera); pane 1 is
+  // written by setPaneCameraOrbit alone. paneDepthClears_ counts whole-surface
+  // depth clears per frame so the budget trace can state one; framePassOrdinal_
+  // is reset once per frame (pane 0) and then grows across panes.
+  PaneCameraState paneCameras_[kPaneMaxPanes]{};
+  std::uint32_t paneIndexThisDraw_ = 0;
+  std::uint32_t paneCountThisDraw_ = 1;
+  std::uint32_t paneDepthClears_ = 0;
   // T67: the embedded font atlas and its point sampler. The table is compiled
   // into the binary, so these are created once and never updated.
   Microsoft::WRL::ComPtr<ID3D11Texture2D> hudFontTexture_;

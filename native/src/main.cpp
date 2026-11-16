@@ -2887,6 +2887,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
   // want, and a depth plane is two bytes a pixel of extra output.
   std::filesystem::path captureDepthPath;
   bool captureDepthRejected = false;
+  // R1: per-pass depth readback. The prefix names the family of PGMs written for
+  // ONE capture frame (\<prefix\>-\<index\>-\<pass\>.pgm); it needs --capture-frame
+  // for the same reason --capture-depth does, and it never changes the picture.
+  std::filesystem::path capturePassDepthPrefix;
+  bool capturePassDepthRejected = false;
   // T51 acceptance surface. The HUD is a user feature with a picker, but a gate
   // cannot click one, so the same code path is reachable from the command line:
   //   --hud-root DIR          the folder the picker would have returned
@@ -3201,6 +3206,12 @@ bool outlineVertexExtent = false;
   bool worldFogEndGiven = false;
   float worldFogStartOverride = 0.0f;
   float worldFogEndOverride = 0.0f;
+  // U4 step 2b: --pane-split composes two views of the same demo frame into one
+  // window: left half pane 0 (the existing orbit/observer camera), right half
+  // pane 1 (--pane1-orbit, or pane 0's camera when it was not given). The demo
+  // clock stays shared by design -- this is a viewport/camera split, not a second
+  // playback, and the audit table says so.
+  bool paneSplit = false;
   bool worldVisClipRequested = true;
   bool worldVisClipGiven = false;
   // T10 diagnostic: the world pass rasterises with back-face culling by
@@ -3538,6 +3549,20 @@ bool outlineVertexExtent = false;
       if (wcscmp(arguments[i], L"--fog-end") == 0 && i + 1 < argumentCount) {
         worldFogEndOverride = static_cast<float>(_wtof(arguments[++i]));
         worldFogEndGiven = true;
+        continue;
+      }
+      // U4 step 2b: the two-pane switches. --pane1-orbit takes the three numbers
+      // orbitCamera/zoomCamera would have produced (yaw, pitch, distance) and
+      // writes them into pane 1's camera only; pane 0 keeps taking its camera from
+      // the existing observer/orbit path. Without --pane1-orbit the two panes show
+      // the same camera, which is the control frame for "the panes are
+      // independent": the two halves must then be the same picture.
+      if (wcscmp(arguments[i], L"--pane-split") == 0) { paneSplit = true; continue; }
+      if (wcscmp(arguments[i], L"--pane1-orbit") == 0 && i + 3 < argumentCount) {
+        const float pane1Yaw = static_cast<float>(_wtof(arguments[++i]));
+        const float pane1Pitch = static_cast<float>(_wtof(arguments[++i]));
+        const float pane1Distance = static_cast<float>(_wtof(arguments[++i]));
+        renderer.setPaneCameraOrbit(1u, pane1Yaw, pane1Pitch, pane1Distance);
         continue;
       }
       // The hermeticity pair is taken by the pre-scan at main.cpp:1898-1920, which has
@@ -4094,10 +4119,21 @@ bool outlineVertexExtent = false;
         dumpEntityMaterialsPath = arguments[++i];
       } else if (wcscmp(arguments[i], L"--capture-frame") == 0 && i + 1 < argumentCount) {
         captureFramePath = arguments[++i];
-      } else if (wcscmp(arguments[i], L"--capture-depth") == 0 && i + 1 < argumentCount) {
-        captureDepthPath = arguments[++i];
-      } else if (wcscmp(arguments[i], L"--capture-depth") == 0) {
-        captureDepthRejected = true;
+      } else if (wcscmp(arguments[i], L"--capture-depth") == 0
+                 || wcscmp(arguments[i], L"--capture-pass-depth") == 0) {
+        // One branch for both depth switches: the else-if chain around this one
+        // is already at the compiler's block-nesting limit (C1061), so the pair
+        // shares a branch instead of adding two more.
+        const bool passDepthSwitch = arguments[i][10] == L'p';
+        if (i + 1 < argumentCount) {
+          const std::wstring value = arguments[++i];
+          if (passDepthSwitch) capturePassDepthPrefix = value;
+          else captureDepthPath = value;
+        } else if (passDepthSwitch) {
+          capturePassDepthRejected = true;
+        } else {
+          captureDepthRejected = true;
+        }
       } else if (wcscmp(arguments[i], L"--capture-tick") == 0 && i + 1 < argumentCount) {
         wchar_t* end = nullptr;
         const long long parsed = std::wcstoll(arguments[++i], &end, 10);
@@ -4194,6 +4230,15 @@ bool outlineVertexExtent = false;
   }
   if (captureDepthRejected) {
     OutputDebugStringW(L"TF2 Demo Player: invalid --capture-depth; it needs a path and a --capture-frame.\n");
+    return 13;
+  }
+  if (!capturePassDepthPrefix.empty() && captureFramePath.empty()) {
+    // Same rule as the depth plane above: a pass family is an account of ONE
+    // frame's depth, so without that frame it would write nothing and exit 0.
+    capturePassDepthRejected = true;
+  }
+  if (capturePassDepthRejected) {
+    OutputDebugStringW(L"TF2 Demo Player: invalid --capture-pass-depth; it needs a prefix and a --capture-frame.\n");
     return 13;
   }
   if (cameraScriptRejected) {
@@ -14171,6 +14216,9 @@ bool outlineVertexExtent = false;
       // stale rectangle would make the frame comparison measure the wrong region.
       if (captureArmed && g_renderer) hudApplyRects(window);
       if (g_renderer && captureArmed && g_playback.tick >= captureTick) {
+        // R1: the pass family is armed beside the frame it describes, so both are
+        // consumed by the same draw. Cleared inside the renderer when it writes.
+        renderer.setPassDepthPrefix(capturePassDepthPrefix.wstring());
         renderer.requestFrameCapture(captureFramePath.wstring(), captureDepthPath.wstring());
         captureArmed = false;
         captureRequested = true;
@@ -14231,7 +14279,13 @@ bool outlineVertexExtent = false;
       const float clearR = worldDebugView == 2 ? 0.0f : 0.055f;
       const float clearG = worldDebugView == 2 ? 0.0f : 0.07f;
       const float clearB = worldDebugView == 2 ? 0.0f : 0.085f;
-      if (g_renderer && renderer.draw(clearR, clearG, clearB)) {
+      // U4 step 2b: one window, one surface, one frame -- composed from two
+      // viewports when --pane-split asked for it. Same clear colour and same demo
+      // clock; the panes differ only in the camera each one draws with.
+      const bool drewFrame = g_renderer && (paneSplit
+        ? renderer.drawSplit(clearR, clearG, clearB)
+        : renderer.draw(clearR, clearG, clearB));
+      if (drewFrame) {
         ++renderedFrames;
         // T54: the responsiveness reading, taken where a FRAME exists. The
         // interval is the time since the previous draw (lastFrame is only moved
@@ -14273,6 +14327,35 @@ bool outlineVertexExtent = false;
         traceFmt("capture: frame width=%d height=%d dpi=%u",
           g_renderer->frameWidth(), g_renderer->frameHeight(),
           window ? GetDpiForWindow(window) : 0u);
+      }
+      if (captureRequested && g_renderer) {
+        // U4 step 1: the single-surface pane contract, read from the draw that
+        // produced the frame on disk (see native/include/pane_boundary.h). This
+        // line is additive: every camera/viewport/depth binding the frame used is
+        // printed with whether it still describes ONE surface, so the boundary a
+        // second pane has to change is visible before that pane exists.
+        const tf2::native::PaneBoundaryReadings pane = g_renderer->paneBoundary();
+        traceFmt("pane: draw=%u viewport=%ux%u client=%ux%u targets=%u depth=%u"
+          " viewports=%u camera=%s hud=%u scissor=%u mismatches=0x%x",
+          pane.drawOrdinal, pane.viewportWidth, pane.viewportHeight,
+          pane.clientWidth, pane.clientHeight, pane.renderTargets, pane.depthViews,
+          pane.viewports, tf2::native::paneCameraSourceName(pane.camera),
+          pane.hudPasses, pane.hudScissorApplied ? 1 : 0,
+          g_renderer->paneBoundaryMismatches());
+      }
+      if (captureRequested && g_renderer) {
+        // U4 step 2b: the budget readings the split introduced. depthTargets is the
+        // surface count (one; panes share it by design through disjoint
+        // viewports), depthClears counts every full-surface depth clear in the
+        // frame (frame start + the ViewModel pass), passes is the sum of every pass
+        // ordinal handed out across the panes, and hud is the number of HUD passes.
+        // Those four numbers are what a PIP->four-window budget has to be able to
+        // count before it can argue one, and they are on the captured frame.
+        const tf2::native::PaneBoundaryReadings panesBudget = g_renderer->paneBoundary();
+        traceFmt("panes: count=%u viewports=%u depthTargets=%u depthClears=%u passes=%u hud=%u",
+          g_renderer->paneCountLastFrame(), panesBudget.viewports, panesBudget.renderTargets,
+          g_renderer->paneDepthClearsLastFrame(), g_renderer->panePassesLastFrame(),
+          panesBudget.hudPasses);
       }
       if (captureRequested && g_renderer) {
         // The RESOLVER's union is printed on the same line as the RENDERER's
@@ -14322,8 +14405,12 @@ bool outlineVertexExtent = false;
         // A depth plane that was asked for and not written is a failed capture:
         // the caller reads a PGM next, and a missing file must not exit 0.
         const bool depthFailed = !captureDepthPath.empty() && !renderer.lastDepthCaptureSucceeded();
+        // R1: a pass family that was asked for and wrote nothing is a failed
+        // capture for the same reason -- the caller reads those PGMs next.
+        const bool passDepthFailed = !capturePassDepthPrefix.empty()
+          && (renderer.passDepthWritten() == 0 || !renderer.lastPassDepthSucceeded());
         PostQuitMessage(entityIdOverflow ? 17
-          : ((renderer.lastFrameCaptureSucceeded() && !depthFailed) ? 0 : 16));
+          : ((renderer.lastFrameCaptureSucceeded() && !depthFailed && !passDepthFailed) ? 0 : 16));
         continue;
       }
       lastFrame = now;
@@ -14395,7 +14482,7 @@ bool outlineVertexExtent = false;
     // "N attempts, not one succeeded" are different readings. Under
     // --audio-disabled all three are 0.
     traceFmt("mode: summary window_created=%d window_visible=%d audio_mode=%s audio_device_opened=%zu"
-      " audio_device_open_attempts=%u audio_device_opens_ok=%u events_seen=%zu events_played=%zu events_skipped=%zu events_skipped_disabled=%zu events_missing=%zu drawn=%llu capture_written=%d capture_depth_written=%d capture_depth_bytes=%llu metrics_written=%d exit=%d audio_master_volume=%.4f audio_muted=%d",
+      " audio_device_open_attempts=%u audio_device_opens_ok=%u events_seen=%zu events_played=%zu events_skipped=%zu events_skipped_disabled=%zu events_missing=%zu drawn=%llu capture_written=%d capture_depth_written=%d capture_depth_bytes=%llu pass_depth_written=%d metrics_written=%d exit=%d audio_master_volume=%.4f audio_muted=%d",
       windowAlive ? 1 : 0,
       (windowAlive && IsWindowVisible(window)) ? 1 : 0,
       audioDisabled ? "disabled" : "device",
@@ -14412,6 +14499,7 @@ bool outlineVertexExtent = false;
       (captureRequested && renderer.lastFrameCaptureSucceeded()) ? 1 : 0,
       (!captureDepthPath.empty() && renderer.lastDepthCaptureSucceeded()) ? 1 : 0,
       renderer.lastDepthCaptureBytes(),
+      renderer.passDepthWritten(),
       (!metricsPath.empty() && metricsFile.is_open() && metricsWriteCalls > 0) ? 1 : 0,
       static_cast<int>(message.wParam),
       static_cast<double>(g_nativeUi ? g_nativeUi->volume() : 1.0f),
