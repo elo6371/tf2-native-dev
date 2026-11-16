@@ -3,9 +3,9 @@
 Status: **实现 + 读数**。改的是**计数语义**（设计性丢弃 vs 解码失败），不是 4096 上限、不是解码行为。
 主树产品 exe 全程未重建未替换：`75dae10e60740cd2c3e780ef68c72eb100e6f4221f8c234227a907a99d0607ab`
 （3,044,864 B，mtime 2026-11-16 14:14:35）。
-> **产品读数状态（2026-11-16 16:39）：尚未在任何合并构建的新 exe 上执行。** 本文件 §2/§4 的数字是 **probe**
-> 读数；§4 引用的产品日志来自旧 exe（旧语义）。新合并 exe `a14ea967…` 的产品验证命令与期望见 §9
-> （`STATUS: prepared, not yet executed on merged build`）。在 §9 跑出 PASS 之前，**不声称产品账务已修正**。
+> **产品读数状态（2026-11-16 17:06）：已在合并树构建上执行并通过。** Phase A（产品 TITLE，`sounddecodefail`
+> 0/2/2/2）与 Phase B（I1–I4、4096 上限仍在）全 PASS，原始读数见 §9.7。主树门禁 exe `a14ea967…` 未被重建、
+> 未被替换；§9 是同一合并源码在 worktree 构建的二进制（产品 exe `eda6889b…`，见 §9.7）。
 
 ## 结论
 
@@ -89,7 +89,7 @@ probe 改前 sha256 `2c398e6868f294640eafb1b6247c0e3b008150e5b3ab4aea99575849c63
 
 这是「产品跑过并报告同一个计数器」的运行时证据，不是从代码推断。本次**没有重建也没有运行产品**，
 所以「产品在新语义下打印 2」这件事尚无产品读数——合并后重跑产品抓图才会有。没有这一步，不声称
-「产品账务已通过」。新合并 exe 上的产品读数验证命令与期望表见 §9（**尚未执行**）。
+「产品账务已通过」。合并树构建上的产品读数与恒等式验证见 §9，已执行并通过（§9.7）。
 
 ## 5. 断言表述改了哪些（不是放宽）
 
@@ -114,7 +114,7 @@ bash native/tools/sound_accounting_verify.sh native/build-nmake/demo_open_probe.
 
 - 不声称「没有丢音频」：4096 条上限仍按设计丢弃消息；这一步只把丢弃与失败分开计。
 - 不声称产品功能/听感通过：没有产品重建、没有产品运行、没有试听。
-- 不声称已在新合并 exe `a14ea967…` 上验证：§9 仍是 `prepared`，没有产品读数。
+- 不声称主树门禁 exe `a14ea967…` 本人跑过：没有重建、没有运行；§9.7 的读数是同一合并源码在 worktree 构建的二进制（sha 不同）。
 - 不声称 N27 产品导出入口存在：产品日志里仍是 `export=unavailable(native-encoder-missing)`。
 - 不抬高上限（lead 明确要求保留 4096）。
 
@@ -128,7 +128,7 @@ bash native/tools/sound_accounting_verify.sh native/build-nmake/demo_open_probe.
 - 四个 demo 的 sha256 记录在 `scan/demos.sha256`；pl_upward_f12 为
   `7e047aff1f7743915e355eac907a95dc3d981aa0fae5591b6b15346fb77dc4a3`。
 
-## 9. 合并构建上的产品读数 —— STATUS: prepared, not yet executed on merged build
+## 9. 合并构建上的产品读数 —— STATUS: executed on merged-tree build (2026-11-16 17:02–17:06): PASS
 
 ### 9.1 事实与前提（2026-11-16 16:39）
 
@@ -150,7 +150,7 @@ bash native/tools/sound_accounting_verify.sh native/build-nmake/demo_open_probe.
 
 `sounds`/`soundevents`/`sounddecoded` 的期望来自 probe 的 `messages`/`sounds`/`decoded`（§2 表、`verify/*.txt`），属交叉核对，不是新阈值；`sounddecodefail` 的 0/2/2/2 是本轮唯一新增产品断言。
 
-### 9.3 命令块（可直接粘贴；现在不要执行）
+### 9.3 命令块（本轮已执行；保留供复跑）
 
 ```bash
 # 1) 落一份脚本（内容与下一段 heredoc 完全相同；仓库里没有新增文件，避免把工具脚本塞进合并树）
@@ -171,7 +171,7 @@ mkdir -p "$OUT/product" "$OUT/iso"
 echo "started=$(date -Is)" | tee -a "$OUT/manifest.txt"
 bash /d/TF2_Native_Worktrees/_shared/hostlock.sh status | head -3 | tee -a "$OUT/manifest.txt"
 sha_before=$(sha256sum "$EXE" | cut -d' ' -f1)
-echo "exe=$PWD/$EXE" | tee -a "$OUT/manifest.txt"
+echo "exe=$EXE" | tee -a "$OUT/manifest.txt"
 echo "exe_sha_before=$sha_before" | tee -a "$OUT/manifest.txt"
 if [ "$sha_before" != "$EXPECT_EXE_SHA" ]; then
   echo "STOP: exe sha $sha_before != pinned $EXPECT_EXE_SHA; re-pin docs §9.1 before running" | tee -a "$OUT/manifest.txt"
@@ -279,3 +279,42 @@ grep -c 'VERDICT: PASS' "$OUT/probe.txt"   # expect 4
 - `sounddecodefail` 回到旧值（11018 / 20923 / 8308 / 18288）⇒ 合并构建没带上修复，或跑的不是 §9.1 的 exe：先核 sha 与 merge commit。
 - `sounddecodefail` 是别的值（例如 4096 或 16384 的残留）⇒ 记为 FAIL 并带原始 TITLE 行报 lead，不放宽。
 - `TITLE` 为空或 `TITLE_POLLS=0` ⇒ 抓图 tick 太早/窗口标题未更新：把 `--capture-tick` 由 240 提到 1200 重跑，判定口径不变。
+
+### 9.7 执行结果（2026-11-16 17:02–17:06，合并树 worktree 构建）—— PASS
+
+构建与身份：
+- 树：worktree `D:/TF2_Native_Worktrees/t105-e5-n27a`，`git merge candidate/e5`（candidate/e5 = `0ada1d81`，含 `014da358`），merge commit `d5336cb9`；`native/` 与 candidate 相同（差异只在 docs）。
+- 构建：`bash build-target.sh tf2_demo_native demo_open_probe`，在 hostlock 内执行（owner=card-char，17:00:13 获取，rc=0，17:02 完成）。
+- 产品 exe（本轮被测）：`eda6889bc45f97e4166b6652d4d269f554be46135788d2ab1a4c439ad7f407f2`，3,057,152 B，mtime 17:02；跑前=跑后 sha 一致。
+- 主树门禁 exe 未动：仍是 `a14ea9678be54e079a448541afe1ddad25ce6f47a709d95ad094d415e329f29f`（构建前后各核一次）。两者大小相同、sha 不同（构建路径/调试串差异），主树 exe 未被替换。
+- probe：`314ab6b201d6dfb0a5dde61c6f931795e3c87eb7bbefd53d08f50b9e01e0eabe`，663,552 B，mtime 17:02，由上述合并树现场构建。该 sha 与早先修复 commit 的构建相同（可复现），但**本轮引用的是 17:02 从合并树重建的这份**，不是把 worktree 旧二进制拿来冒充。
+
+Phase A（产品 TITLE 行，四 demo 全部 rc=0；`sounds`/`soundevents`/`sounddecoded`/`sounddecodefail`）：
+
+| demo | 实测四元组 | 期望 | 判定 |
+|---|---|---|---|
+| koth_bagel_rc13 | 15114 / 19289 / 5234 / **0** | 15114 / 19289 / 5234 / 0 | PASS |
+| pl_upward_f12 | 25017 / 35278 / 5528 / **2** | 25017 / 35278 / 5528 / 2 | PASS |
+| cp_snakewater_final1 | 12402 / 15942 / 5292 / **2** | 12402 / 15942 / 5292 / 2 | PASS |
+| koth_bagel_rc11 | 22382 / 28637 / 5244 / **2** | 22382 / 28637 / 5244 / 2 | PASS |
+
+原始行（`merged-run/manifest.txt` 摘录）：
+```
+koth_bagel_rc13 rc=0 sounds=15114 soundevents=19289 sounddecoded=5234 sounddecodefail=0 expect=sounds:15114,events:19289,decoded:5234,decodefail:0
+pl_upward_f12 rc=0 sounds=25017 soundevents=35278 sounddecoded=5528 sounddecodefail=2 expect=sounds:25017,events:35278,decoded:5528,decodefail:2
+cp_snakewater_final1 rc=0 sounds=12402 soundevents=15942 sounddecoded=5292 sounddecodefail=2 expect=sounds:12402,events:15942,decoded:5292,decodefail:2
+koth_bagel_rc11 rc=0 sounds=22382 soundevents=28637 sounddecoded=5244 sounddecodefail=2 expect=sounds:22382,events:28637,decoded:5244,decodefail:2
+exe_sha_before=eda6889bc45f97e4166b6652d4d269f554be46135788d2ab1a4c439ad7f407f2
+exe_sha_after=eda6889bc45f97e4166b6652d4d269f554be46135788d2ab1a4c439ad7f407f2
+VERDICT: PASS (product prints split sound accounting on merged build)
+```
+
+Phase B（合并树 probe，`merged-run/probe.txt`）：四 demo 各一行读数 + I1–I4，逐条 PASS；`pass_verdicts=4 (expect 4)`，`PROBE_VERDICT: PASS`。关键恒等式：
+- I1 `dropped == payload_too_large + message_cap`：11018/20921/8306/18286 全等（payload_too_large 恒 0，结构不可达见 §3）；
+- I2 `messages - dropped == 4096`：四 demo 全 4096 ⇒ 4096 上限仍在、仍按设计丢弃；
+- I3 `failures <= 4096`：0/2/2/2 ≤ 4096；
+- I4 `failures < dropped`：0<11018 / 2<20921 / 2<8306 / 2<18286。
+
+判定：**Phase A PASS（产品读数 0/2/2/2，三列交叉读数全对）+ Phase B PASS（I1–I4，上限未动）⇒ 合并后账务已验证。** 仍然**不声称**：没有丢音频、产品功能/听感通过、N27 导出入口存在（见 §7）；`sound_dropped*` 仍不出现在产品 TITLE 行，Phase B 的数字来自 probe。
+
+证据：`D:/_shared/EXEC-2026-11-16/INST3/taskB-merged/`——`merged-run.log`、`merged-run/manifest.txt`、`merged-run/product/<demo>.{driver.txt,bmp,trace}`、`merged-run/probe.txt`、`build-merged.log`、`sound_product_check.sh`、`probe_identity_check.sh`。
