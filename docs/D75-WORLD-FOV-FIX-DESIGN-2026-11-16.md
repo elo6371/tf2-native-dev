@@ -134,3 +134,5 @@ legacy 放在 demo 之前，是为了让 A40/B120 那类「只设 viewModelFov�
 **臂设计更正（留档，不隐瞒）**：第一版 harness 的 D40flag/E120flag 两臂把 ini 也改成了 40/120（旧实验是 ini90 + 旗标），因此它们与 A40/B120 同 sha，不能回答「旗标是否影响世界」。修正后的 F40flag/G120flag 才是正确对照（上表）。旧两臂的 BMP/trace 与 manifest 一并留在证据目录，未删。
 
 **证据**：`D:/_shared/EXEC-2026-11-16/D75/rebaseline-75dae/`（`harness.sh` 8 次主协议、`harness2.sh` 4 次修正旗标臂、`manifest.txt`/`manifest2.txt`、`runs/<tag>-<n>/frame.bmp|frame.trace|frame.log`、`harness*.log`、`bmpdiff*.py`，约 330 MB，trace 占大部分）。
+
+**旁注（不是我改的，但影响「主树 exe 未动」的可复核性）**：2026-11-16 16:35–16:37 另一张卡（INST1 E1-merge）在主树跑 `bash build-cmake.sh`（日志 `D:/_shared/EXEC-2026-11-15/INST1/E1-merge/build.log`），把主树 exe 换成了新构建：`a14ea9678be54e079a448541afe1ddad25ce6f47a709d95ad094d415e329f29f`（3,057,152 B，mtime 16:37:08；identity `sourceTree=014da3588791`、`dirty=0`、`buildUtc=2026-11-16T08:35:23Z`）。我这轮 12 次运行全部在替换前结束，harness 自记的跑前/跑后 sha 都是 `75dae…`（见 `manifest.txt`/`manifest2.txt`）；16:36:50 我做收尾校验时文件已不在。结论：**`75dae…` 在本次基线期间没有被我改动过，但它已被别人的 E1 合并构建替换，之后不能再把它当作「主树当前 exe」**。
