@@ -231,8 +231,10 @@ the fix — they were part of the missing-geometry population and are now drawn:
 
 What remains in the sky-through-crack population is sky-coloured and far-plane: at `up0` the 3,262 remaining
 pixels are sky blue (`92,127,154` x1553, `93,127,154` x806, ...) and at `pr600` the 453 remaining are
-`117,122,150` x346 and friends. These are the class T58 measured as the map own sky seen through gaps
-between brush surfaces; this fix does not touch them, and §7 says so.
+`117,122,150` x346 and friends. That reading holds for `up0` in full, but only for 359 of the 453 `pr600`
+pixels: §10 attributes every pixel of both populations from the BSP and finds 94 `pr600` pixels that are a
+front-facing authored surface the winding cull drops, not sky through a gap. This fix touches neither class
+(§7.4).
 
 
 ## 7. What this does NOT fix
@@ -358,4 +360,187 @@ No gate regressed. Two gates are red with identical readings on both binaries (`
 and one passes its substantive assertions while two negative controls still expect the pre-fix hole
 (`world-sky`). None of the four exercises the displacement lattice in a way this change perturbs; the
 changes they would notice are the counters in §5 and the pixels in §6, both measured directly.
+
+## 10. Attribution of the residual sky-through-crack pixels (task-6)
+
+§6 leaves two populations without a mechanism behind them: **3,262 px** at `up0` and **453 px** at `pr600`.
+This section attributes every pixel of both from the BSP file itself, splits them into the three classes the
+task names, and answers the floor/stair question with numbers. Nothing here changes product code.
+
+### 10.1 Method, and why the plane side is a test rather than a repeat
+
+`world-disp-param-crack-attrib.py` (new, analysis-only) reads the crack pixel lists
+(`.scratch/disp-param/attr/up0.json`: 3,262 px in 15 components; `pr600.json`: 453 px in 21), a
+`--world-face-trace` capture of the same pixels, and the capture frame, then answers three questions per
+pixel, in this order:
+
+1. **Raw coverage.** Project every triangle of the FACES lump - brush polygons and displacement lattices,
+   with no regard for the drawable-class whitelist, the cull pass or the emission rules - through the very
+   matrix the capture used, and test the pixel centre. Sky and water faces are dropped (a sky card covers the
+   frame behind everything), so "no face" always means no *solid* face.
+2. **Plane side.** For the covering face, read its plane out of the PLANES lump and ask whether the capture
+   eye is on the plane's front side: `dot(normal, eye) - dist > 0.01`. This is the engine's own notion of
+   facing, independent of every winding convention - including the ones in this script's own extraction,
+   which orders the displacement lattice differently from the product (`raw_triangles` emits
+   `(i,j),(i+1,j),(i+1,j+1)`, the emitter emits `pushTriangle(p00,p11,p10,true)` and
+   `pushTriangle(p00,p01,p11,true)`). Where the two disagree the winding is the suspect, not the map.
+3. **The product's own answer.** The same trace row carries `any=` (nearest display-map triangle, cull and
+   clip ignored) and `drawn=`; the switch captures of §10.3 say which *rule* removes the pixel.
+
+Projection regression: the matrix pre-transform is fitted to the product's own `triScreen` (Gauss-Newton
+over 5 unknowns) to a residual of **0.1054 px** over 57 calibration points at `up0` and **0.0081 px** over 48
+at `pr600`; the calibrated front sign is `-1` at both poses, agreeing with the trace's drawn rows at 168/169
+and 326/327 points and reproducing the product's drawn face id at 161/169 and 319/327.
+
+Buckets: **(a)** the file has no surface that would paint here - no face at all, or a face facing away, or a
+face of a class nobody draws; **(b)** a front-facing drawable face covers the pixel and it is not on screen;
+**(c)** sky-pass seams are excluded by construction - the clear colour is 0 px at both poses (§6) and the
+sky pass painted every pixel here.
+
+### 10.2 `up0`: all 3,262 px are correct sky, and no geometry is missing
+
+| class | px | share | what the file says |
+|---|---|---|---|
+| no solid face at all | 1,887 | 57.9 % | the map has nothing there; the sky behind the gap is the authored answer |
+| only a back-facing face | 1,337 | 41.0 % | 1,327 of them are `trigger_hurt` brush faces (flags `0x0440`, class `trigger_hurt`) - an invisible trigger volume; the other 10 are the back of worldspawn geometry, i.e. the eye is behind a single-sided surface |
+| front-facing drawable face, display map lacks it | 38 | 1.2 % | every one is within **0.70 px** of a projected triangle edge (min 0.003) - silhouette calls, not holes |
+| **(b) missing geometry** | **0** | **0.0 %** | |
+
+The largest component (component 0: 2,907 px, bbox `799,98..846,201`, colour `92,127,154`) is the sky gap
+between the two structures in the frame: its drawn border is `COALMINES/RED_BEAM1` (faces 5,110 and 5,309),
+`WOOD/WOOD_FLOOR002` (1,813, 5,684) and displacement 12,937, a `trigger_hurt` brush (face 14,838) spans the
+gap behind them and sky face 9,856 is behind that. The remaining 14 components are 96 px with no face at all,
+87 px (85 no face + 1 back + 1 plane-front edge call, enclosing faces 372 units apart), 83 px (72 back + 11
+plane-front edge calls), 58 px (55 no face, enclosing faces 0.019 units apart), 17 px (no face, 144 units), and
+seven components of 1-3 px.
+
+The 38 edge calls were sky in the `before` arm too on 32 of them; the rest changed from a surface colour
+(e.g. `(799,198)` was RGB(88,74,67), the distant hill) to sky, and are part of the 881 geometry pixels §6
+already books as lost at this pose as the bump-field silhouette moved. That is the fix's own cost, not a
+missing face.
+
+### 10.3 `pr600`: 94 of 453 px are authored geometry the winding cull drops
+
+| class | px | share | what the file says |
+|---|---|---|---|
+| no solid face at all | 347 | 76.6 % | nothing authored here |
+| only a back-facing worldspawn face | 12 | 2.6 % | eye behind a single-sided surface |
+| front-facing drawable face, not drawn | 94 | 20.8 % | plane-front authored surface, on screen, absent from the image |
+| of which: display map contains the face | 77 | 17.0 % | plane front **and** `any=` names a display triangle; 26 of the 77 are >=1 px inside the projected triangle (max 2.27 px), so they are not edge calls |
+| of which: display map lacks the face | 13 | 2.9 % | all within 0.15 px of a projected edge - silhouette calls |
+| of which: plane says back | 4 | 0.9 % | the winding test over-calls relative to the plane |
+
+The switch captures isolate the rule (same pose, same settings files; `.scratch/disp-param/switch-capture.sh`,
+frames `.scratch/disp-param/switch/pr600-*.bmp`, comparison `.scratch/disp-param/switch-compare.py`;
+`filled` = per-channel difference > 12):
+
+| switch | of the 94 (b) pixels, how many stop showing sky |
+|---|---|
+| `--no-world-cull` | **81 (86.2 %)** |
+| `--no-world-vis-clip` | 0 (0.0 %) |
+| both | 81 (86.2 %) |
+
+Worked example: `(785,311)` is RGB(131,134,169) sky under the shipped rules, RGB(14,13,5) with
+`--no-world-cull`, and unchanged with the PVS kept-index list disabled. So the rule that drops this geometry
+is the screen-winding backface test (`native/src/main.cpp:11097` `const bool faces = area > 0.0f`, gated by
+`drawState.worldCullBackfaces`), not the PVS list (`main.cpp:10454-10458`). The covering faces are
+displacement 11,008 `NATURE/BLENDROCKGROUNDWALLFOREST` (72 px) plus worldspawn brushes 7,800
+`METAL/METALTRIM02`, 7,801 `CONCRETE/CONCRETEWALL003F`, 1,728/2,159 `METAL/IBEAM003B` and displacements
+10,995/10,996 (4 px each), at depth ~0.9986 - the rock wall and its metal trim at the far end of the frame.
+
+**This class is pre-existing, not a P0 regression:** 80 of the 94 pixels are byte-identical in the `before`
+arm and 85 were already sky-coloured. P0 neither created nor closed it; it is what §10.5 lists as still
+open.
+
+This is the one correction to §6's summary sentence: "the map's own sky seen through gaps" is exactly right
+for `up0` and for 359 of the 453 `pr600` pixels, and wrong for the other 94, which are a real (b).
+
+### 10.4 The floor/stair question, with separate numbers
+
+The complaint this line of work started from was a black floor and missing stairs. §6 measures the class at
+four poses; here is what each pose has left, and what that residue is:
+
+| pose | sky-through-crack before → after | floor/stair content of what is left |
+|---|---|---|
+| `up1800` | 2,072 → **0** | none - the whole block was a hole in a displacement *ground* surface (§6), now terrain: +2,072 geometry px, **0 px lost** |
+| `koth0` | 9,453 → **0** | none - including the two named pixels: `(997,125)` clear colour → RGB(54,54,54), `(998,125)` → RGB(68,70,51), both world geometry |
+| `up0` | 8,976 → 3,262 | none - §10.2 attributes the residue to **0 px of missing geometry** |
+| `pr600` | 985 → 453 | none - the 94 (b) px are a rock wall and its metal trim at depth ≈ 0.9986 (§10.3) |
+
+So **after P0 nothing of the floor/stair class is left in this population**: at the two poses that carried a
+floor-shaped block the block is gone exactly (zero remaining pixels, zero geometry lost at `up1800`), and at
+the two poses that still have a population no residual pixel belongs to a floor or stair face. At `up0` the
+only floor-named faces anywhere in the residue are `WOOD/WOOD_FLOOR002` surfaces on the *edges* of components
+3 and 4 (§10.2) - every one of those pixels is within 0.70 px of a projected triangle edge, i.e. a silhouette
+pixel of a wooden surface that *is* drawn, not a missing floor. At `pr600` no floor or stair material appears
+at all.
+
+Two bounds say the class cannot be hiding elsewhere. (i) Face count: the only displacement surfaces the
+lattice walk can still get wrong are the fallback population of §7.2 - 14 candidates under the fixed
+parametrisation, drawn as flat quads. A fallback is *drawn*, not missing (holes doc §3-M2), and none of them
+appears among the covering faces of §10.2/§10.3, so no fallback can account for a residual pixel.
+(ii) Authoring: stairs and slopes in these maps are *brush* geometry, not displacement (holes doc §3-M2), so
+a displacement-parametrisation fix cannot create or cure a missing stair - and if a brush floor or stair face
+were still missing, §10.2/§10.3 is precisely the test that would catch it, because raw coverage projects
+every FACES-lump triangle with no whitelist. It found none at either pose.
+
+What P0 does still cost the class is the silhouette trade §6 already books: 881 geometry pixels lost at
+`up0` and 76 at `pr600`, 6 of the former inside the `up0` residue (§10.2). That is a moved bump-field
+silhouette, not a missing face.
+
+### 10.5 What this section does not settle
+
+1. **Which emitter line flips the `pr600` triangles.** T11 (§5a) reports 51,097 winding flips across nine
+   maps, 14,180 of them on cp_process. The switch isolates the *rule* (`main.cpp:11097`, screen-winding
+   culling), not the line that emits these specific triangles; whether faces 11,008 / 10,995 / 10,996 are
+   inverted by `bsp_map.cpp:1124-1131` is not measured here. Next step: dump each emitted triangle for those
+   three faces and compare its winding against its cell's plane normal.
+2. **The 13 boundary pixels** at `pr600` (≤ 0.149 px from a projected edge) and the 38 at `up0`
+   (≤ 0.70 px) are classified as edge calls by distance alone. A different rasterisation rule at a shared
+   edge could plausibly paint or not paint them; they are 0.4 % and 1.2 % of their populations and cannot change
+   any conclusion above.
+3. **Projection noise.** The attribution's own fit is 0.1 px at `up0` and 0.008 px at `pr600`; anything that
+   close to an edge is inside the noise band, which is why the edge split is reported rather than folded away.
+4. **The (a) split reads the class and flags of the nearest covering face**, not a per-face drawability
+   decision: a face can be undrawable for a reason its class name and `SURF_*` flags do not show. This is the
+   same face-count bound the holes doc uses and does not afflict the (b) numbers, which are plane-side facts.
+
+### 10.6 Reproduction, and which tree these frames are from
+
+The frames and traces in §10 come from
+`native/build-nmake/tf2_demo_native.exe` (3,073,024 bytes, 17 Nov 12:31) built from this worktree
+(`D:/TF2_Native_Worktrees/t105-disp`, branch `work/disp-param`, HEAD `93affd2e` = the lattice fix
+`6bdbf421` plus `86f2fc6f` and `d177282d`). The cull and the sky pass are untouched in this tree (§7.4),
+so every sky-on frame here is the **old sky-pass order**; the sibling worktree `t105-e5` is a different line
+of work (viewmodel/gate commits) and no frame in this report comes from it.
+
+```
+# 1. crack pixel census (already in the workspace)
+python world-disp-param-crack-attrib.py --pose up0 \
+  --map "D:/SteamLibrary/steamapps/common/Team Fortress 2/tf/maps/pl_upward_f12.bsp" \
+  --points .scratch/disp-param/attr/up0.json \
+  --trace .scratch/disp-param/attr/up0-all.trace \
+  --calib-trace .scratch/disp-param/attr/up0.trace \
+  --frame .scratch/disp-param/after/frames/up0.bmp \
+  --out analysis/world-disp-param-attrib-up0.txt \
+  --json .scratch/disp-param/attr/up0-attrib.json \
+  --dump-pixels .scratch/disp-param/attr/up0-labels.json
+# the same for pr600 with cp_process_f12.bsp and the pr600 paths
+
+# 2. the cull-vs-PVS switch captures (three frames per pose, ~60 s each)
+bash .scratch/disp-param/switch-capture.sh
+
+# 3. which rule fills the pixels
+python .scratch/disp-param/switch-compare.py \
+  .scratch/disp-param/attr/pr600-labels.json \
+  .scratch/disp-param/after/frames/pr600.bmp \
+  nocull=.scratch/disp-param/switch/pr600-nocull.bmp \
+  novis=.scratch/disp-param/switch/pr600-novis.bmp \
+  both=.scratch/disp-param/switch/pr600-both.bmp
+```
+
+`--map` needs a full path ending in `.bsp` (a bare map name resolves to `tf/<name>` and raises
+`FileNotFoundError`). `--calib-trace` is the ordinary pose trace, used only for the front/back calibration,
+because the all-pixel traces contain crack pixels only and have no drawn rows to calibrate from; `--frame`
+sets the projection size and warns if the crack JSON was measured at another size.
 

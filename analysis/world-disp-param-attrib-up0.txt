@@ -1,0 +1,375 @@
+up0 crack attribution
+map D:\SteamLibrary\steamapps\common\Team Fortress 2\tf\maps\pl_upward_f12.bsp
+trace .scratch/disp-param/attr/up0-all.trace
+transform scale=0.000148320 centerX=3037.8063 centerY=-530.2178 minZ=-2020.1842 spanZ=3989.9980 calibration_residual=0.1054 px over 57 points
+projection 1264x681 from .scratch/disp-param/after/frames/up0.bmp
+eye ['308.695', '-1983.715', '199.688']
+faces=15155 triangles=68364
+
+raw triangles=68364 solid=67589 skipped(sky/water)=775; projected on screen=31148
+calibration trace .scratch/disp-param/attr/up0.trace
+facing calibration: 169 drawn points (sign + agrees 1, sign - agrees 168) -> front=-1; 0 cull-rejected points (front-sign 0, back-sign 0); raw nearest face == drawn face at 161 of 169 points; 275 points with no raw coverage; drawn kind=?              n=169 sign+=1   sign-=168 id-match=161
+
+------------------------------------------------------------------------------
+component 0: 2907 px bbox=[799, 98, 846, 201] colours=[[92, 126, 154], [92, 127, 153], [92, 127, 154]]
+  coverage: tested=2907 covered=1285 missing=1622 verdict=mixed
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 9856    n=40   depth=0.9988 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    face 1813    n=10   depth=0.9967 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002 flags=0x0000
+    face 5684    n=7    depth=0.9926 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002 flags=0x0000
+    face 5110    n=4    depth=0.9968 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1 flags=0x0000
+    face 5309    n=1    depth=0.9927 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1 flags=0x0000
+    face 12937   n=1    depth=0.9974 kind=displacement             class=worldspawn       material=COALMINES/BLENDGROUNDTOGRASS_COALMINES flags=0x0800
+  raw BSP coverage at the tested pixels (orientation-blind):
+    face 14838   n=1260 depth=0.9990 kind=brush(trigger_hurt)      class=trigger_hurt     material=TOOLSPRO/TOOLSHURT
+    face 1813    n=9    depth=0.9967 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+    face 5684    n=7    depth=0.9926 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+    face 4455    n=2    depth=0.9927 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+    face 5110    n=2    depth=0.9968 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+    face 6008    n=2    depth=0.9968 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+    face 1755    n=1    depth=0.9967 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+    face 12939   n=1    depth=0.9974 kind=displacement             class=worldspawn       material=COALMINES/BLENDGROUNDTOGRASS_COALMINES
+  buckets: a-backface-only=1262, a-no-face-at-all=1622, b-frontfacing-not-drawn=23
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                2884
+    b-plane-front-display-lacks-it         23
+    nearest plane-front lump faces:
+      face 1813    n=10   kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+      face 5684    n=7    kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+      face 5110    n=4    kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+      face 5309    n=1    kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+      face 12937   n=1    kind=displacement             class=worldspawn       material=COALMINES/BLENDGROUNDTOGRASS_COALMINES
+    edge distance (b-plane-front-display-lacks-it): n=23 min=0.003 median=0.183 max=0.700  under-1px=23
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 1260
+      trigger_hurt(flags=0x0440) n=1260
+    drawable brush face, i.e. the eye is behind real geometry: 2
+      face 4455 n=1, face 7997 n=1
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         1622
+      a-backface-only | a-plane-back-or-nothing                          1262
+      b-frontfacing-not-drawn | b-plane-front-display-lacks-it           23
+  classification: a-backface-only, a-no-face-at-all, b-frontfacing-not-drawn
+------------------------------------------------------------------------------
+component 1: 96 px bbox=[361, 229, 378, 296] colours=[[169, 190, 200], [169, 190, 201], [169, 191, 200]]
+  coverage: tested=96 covered=0 missing=96 verdict=a
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 12378   n=40   depth=0.9984 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    none - every tested pixel is behind a back face or empty space
+  raw BSP coverage at the tested pixels (orientation-blind):
+    none - no face in the FACES lump covers a tested pixel
+  buckets: a-no-face-at-all=96
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                96
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 0
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         96
+  classification: a-no-face-at-all
+------------------------------------------------------------------------------
+component 2: 87 px bbox=[649, 141, 662, 149] colours=[[107, 139, 163], [108, 139, 163], [108, 139, 164]]
+  coverage: tested=87 covered=2 missing=85 verdict=mixed
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 9878    n=40   depth=0.9988 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    face 1127    n=1    depth=0.9904 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002 flags=0x0000
+  raw BSP coverage at the tested pixels (orientation-blind):
+    face 9224    n=1    depth=0.9962 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+    face 1127    n=1    depth=0.9904 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+  buckets: a-backface-only=1, a-no-face-at-all=85, b-frontfacing-not-drawn=1
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                86
+    b-plane-front-display-lacks-it         1
+    nearest plane-front lump faces:
+      face 1127    n=1    kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+    edge distance (b-plane-front-display-lacks-it): n=1 min=0.178 median=0.178 max=0.178  under-1px=1
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 1
+      face 9224 n=1
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         85
+      a-backface-only | a-plane-back-or-nothing                          1
+      b-frontfacing-not-drawn | b-plane-front-display-lacks-it           1
+  classification: a-backface-only, a-no-face-at-all, b-frontfacing-not-drawn
+------------------------------------------------------------------------------
+component 3: 83 px bbox=[448, 182, 457, 194] colours=[[150, 174, 189], [150, 175, 189], [151, 175, 189]]
+  coverage: tested=83 covered=83 missing=0 verdict=covered
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 9917    n=40   depth=0.9988 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    face 758     n=4    depth=0.9931 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1 flags=0x0000
+    face 12330   n=3    depth=0.9916 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002 flags=0x0000
+    face 7985    n=2    depth=0.9916 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1 flags=0x0000
+    face 757     n=2    depth=0.9931 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002 flags=0x0000
+  raw BSP coverage at the tested pixels (orientation-blind):
+    face 14838   n=66   depth=0.9991 kind=brush(trigger_hurt)      class=trigger_hurt     material=TOOLSPRO/TOOLSHURT
+    face 7991    n=7    depth=0.9931 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+    face 12330   n=3    depth=0.9916 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+    face 758     n=3    depth=0.9931 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+    face 481     n=2    depth=0.9921 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+    face 6486    n=2    depth=0.9916 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+  buckets: a-backface-only=72, a-no-face-at-all=0, b-frontfacing-not-drawn=11
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                72
+    b-plane-front-display-lacks-it         11
+    nearest plane-front lump faces:
+      face 758     n=4    kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+      face 12330   n=3    kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+      face 757     n=2    kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+      face 7985    n=2    kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+    edge distance (b-plane-front-display-lacks-it): n=11 min=0.034 median=0.093 max=0.690  under-1px=11
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 66
+      trigger_hurt(flags=0x0440) n=66
+    drawable brush face, i.e. the eye is behind real geometry: 6
+      face 7991 n=4, face 481 n=2
+    winding reading vs plane reading:
+      a-backface-only | a-plane-back-or-nothing                          72
+      b-frontfacing-not-drawn | b-plane-front-display-lacks-it           11
+  classification: a-backface-only, a-no-face-at-all, b-frontfacing-not-drawn
+------------------------------------------------------------------------------
+component 4: 58 px bbox=[672, 136, 676, 148] colours=[[104, 137, 161], [104, 137, 162], [105, 137, 161]]
+  coverage: tested=58 covered=3 missing=55 verdict=mixed
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 9867    n=40   depth=0.9988 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    face 9169    n=1    depth=0.9959 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1 flags=0x0000
+    face 5910    n=1    depth=0.9958 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1 flags=0x0000
+  raw BSP coverage at the tested pixels (orientation-blind):
+    face 9224    n=2    depth=0.9959 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+    face 5907    n=1    depth=0.9958 kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+  buckets: a-backface-only=1, a-no-face-at-all=55, b-frontfacing-not-drawn=2
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                56
+    b-plane-front-display-lacks-it         2
+    nearest plane-front lump faces:
+      face 5910    n=1    kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+      face 9169    n=1    kind=brush                    class=worldspawn       material=COALMINES/RED_BEAM1
+    edge distance (b-plane-front-display-lacks-it): n=2 min=0.003 median=0.027 max=0.027  under-1px=2
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 1
+      face 9224 n=1
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         55
+      b-frontfacing-not-drawn | b-plane-front-display-lacks-it           2
+      a-backface-only | a-plane-back-or-nothing                          1
+  classification: a-backface-only, a-no-face-at-all, b-frontfacing-not-drawn
+------------------------------------------------------------------------------
+component 5: 17 px bbox=[618, 147, 623, 150] colours=[[114, 144, 167], [114, 145, 167], [114, 145, 168]]
+  coverage: tested=17 covered=0 missing=17 verdict=a
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 9878    n=17   depth=0.9988 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    none - every tested pixel is behind a back face or empty space
+  raw BSP coverage at the tested pixels (orientation-blind):
+    none - no face in the FACES lump covers a tested pixel
+  buckets: a-no-face-at-all=17
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                17
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 0
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         17
+  classification: a-no-face-at-all
+------------------------------------------------------------------------------
+component 6: 3 px bbox=[379, 298, 379, 300] colours=[[170, 190, 200], [170, 191, 200]]
+  coverage: tested=3 covered=0 missing=3 verdict=a
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 12378   n=3    depth=0.9984 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    none - every tested pixel is behind a back face or empty space
+  raw BSP coverage at the tested pixels (orientation-blind):
+    none - no face in the FACES lump covers a tested pixel
+  buckets: a-no-face-at-all=3
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                3
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 0
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         3
+  classification: a-no-face-at-all
+------------------------------------------------------------------------------
+component 7: 2 px bbox=[360, 226, 360, 227] colours=[[170, 191, 201]]
+  coverage: tested=2 covered=0 missing=2 verdict=a
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 12378   n=2    depth=0.9983 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    none - every tested pixel is behind a back face or empty space
+  raw BSP coverage at the tested pixels (orientation-blind):
+    none - no face in the FACES lump covers a tested pixel
+  buckets: a-no-face-at-all=2
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                2
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 0
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         2
+  classification: a-no-face-at-all
+------------------------------------------------------------------------------
+component 8: 2 px bbox=[380, 302, 380, 303] colours=[[169, 191, 200]]
+  coverage: tested=2 covered=0 missing=2 verdict=a
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 12378   n=2    depth=0.9984 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    none - every tested pixel is behind a back face or empty space
+  raw BSP coverage at the tested pixels (orientation-blind):
+    none - no face in the FACES lump covers a tested pixel
+  buckets: a-no-face-at-all=2
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                2
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 0
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         2
+  classification: a-no-face-at-all
+------------------------------------------------------------------------------
+component 9: 2 px bbox=[381, 306, 381, 307] colours=[[169, 191, 200], [169, 191, 201]]
+  coverage: tested=2 covered=0 missing=2 verdict=a
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 12378   n=2    depth=0.9984 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    none - every tested pixel is behind a back face or empty space
+  raw BSP coverage at the tested pixels (orientation-blind):
+    none - no face in the FACES lump covers a tested pixel
+  buckets: a-no-face-at-all=2
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                2
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 0
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         2
+  classification: a-no-face-at-all
+------------------------------------------------------------------------------
+component 10: 1 px bbox=[357, 214, 357, 214] colours=[[170, 191, 200]]
+  coverage: tested=1 covered=0 missing=1 verdict=a
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 12378   n=1    depth=0.9983 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    none - every tested pixel is behind a back face or empty space
+  raw BSP coverage at the tested pixels (orientation-blind):
+    none - no face in the FACES lump covers a tested pixel
+  buckets: a-no-face-at-all=1
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                1
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 0
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         1
+  classification: a-no-face-at-all
+------------------------------------------------------------------------------
+component 11: 1 px bbox=[358, 218, 358, 218] colours=[[170, 192, 201]]
+  coverage: tested=1 covered=0 missing=1 verdict=a
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 12378   n=1    depth=0.9983 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    none - every tested pixel is behind a back face or empty space
+  raw BSP coverage at the tested pixels (orientation-blind):
+    none - no face in the FACES lump covers a tested pixel
+  buckets: a-no-face-at-all=1
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                1
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 0
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         1
+  classification: a-no-face-at-all
+------------------------------------------------------------------------------
+component 12: 1 px bbox=[382, 310, 382, 310] colours=[[169, 191, 200]]
+  coverage: tested=1 covered=0 missing=1 verdict=a
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 12378   n=1    depth=0.9984 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    none - every tested pixel is behind a back face or empty space
+  raw BSP coverage at the tested pixels (orientation-blind):
+    none - no face in the FACES lump covers a tested pixel
+  buckets: a-no-face-at-all=1
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                1
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 0
+    winding reading vs plane reading:
+      a-no-face-at-all | a-plane-back-or-nothing                         1
+  classification: a-no-face-at-all
+------------------------------------------------------------------------------
+component 13: 1 px bbox=[426, 223, 426, 223] colours=[[159, 181, 193]]
+  coverage: tested=1 covered=1 missing=0 verdict=covered
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 9917    n=1    depth=0.9987 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    none - every tested pixel is behind a back face or empty space
+  raw BSP coverage at the tested pixels (orientation-blind):
+    face 14838   n=1    depth=0.9991 kind=brush(trigger_hurt)      class=trigger_hurt     material=TOOLSPRO/TOOLSHURT
+  buckets: a-backface-only=1, a-no-face-at-all=0
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    a-plane-back-or-nothing                1
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 1
+      trigger_hurt(flags=0x0440) n=1
+    drawable brush face, i.e. the eye is behind real geometry: 0
+    winding reading vs plane reading:
+      a-backface-only | a-plane-back-or-nothing                          1
+  classification: a-backface-only, a-no-face-at-all
+------------------------------------------------------------------------------
+component 14: 1 px bbox=[430, 221, 430, 221] colours=[[157, 181, 194]]
+  coverage: tested=1 covered=1 missing=0 verdict=covered
+  border faces (drawn at the enclosing pixels):
+  any= faces (display map, cull/clip ignored):
+  sky faces at the crack pixels:
+    face 9917    n=1    depth=0.9987 kind=sky                      material=TOOLS/TOOLSSKYBOX
+  front-facing lump faces at the tested pixels (what a correct rasteriser would draw):
+    face 12328   n=1    depth=0.9915 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002 flags=0x0000
+  raw BSP coverage at the tested pixels (orientation-blind):
+    face 12329   n=1    depth=0.9915 kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+  buckets: a-no-face-at-all=0, b-frontfacing-not-drawn=1
+  plane-side reading (BSP plane says the eye is on the face's front side; independent of winding):
+    b-plane-front-display-lacks-it         1
+    nearest plane-front lump faces:
+      face 12328   n=1    kind=brush                    class=worldspawn       material=WOOD/WOOD_FLOOR002
+    edge distance (b-plane-front-display-lacks-it): n=1 min=0.081 median=0.081 max=0.081  under-1px=1
+  backface-only pixels, by the face that covers them:
+    invisible brush face (nodraw flag, or class outside worldspawn/func_*): 0
+    drawable brush face, i.e. the eye is behind real geometry: 0
+    winding reading vs plane reading:
+      b-frontfacing-not-drawn | b-plane-front-display-lacks-it           1
+  classification: a-no-face-at-all, b-frontfacing-not-drawn
