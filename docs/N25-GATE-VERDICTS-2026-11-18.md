@@ -56,11 +56,17 @@ VM_PROBE_SHA256=58d4c5c10d219c1981e74988a11b534d5ff06cef2634dee0620a1a30e229237c
 4. 记 `RC / ELAPSED_MS / TRACKED_BEFORE / TRACKED_AFTER / GIT_STATUS / 三条 exe sha256` 到 `<tag>/record.txt`；
 5. OUT 目录内的产物另出一份 sha256 清单（`out-sha256.txt`）。
 
-**settings 计数的口径**：五个门禁里只有 g3 接受 `--settings-file` / `--ui-settings-file`，且它自己
-`mktemp -d` 造隔离目录（`playback-error-paths-check.sh:668`、每 case 在 :421 起写 `$ISOW/<case>.settings.ini`）。
-g1/g2/g4/g5 都不接受 `--settings-file`：对这四门记「**设置不可隔离**」，并证明它们实际写了哪里（下文逐门给出
-OUT 产物清单与 `git status` 零变化）。五个门禁对 fixture 的读取都是 0 次，所以本次记录里
-fixture 与 scratch 副本的 sha256 恒等只是**记账**，不构成「喂了设置」的证据——这一点写在总表下方，避免读数被误读。
+**settings 口径**：五门里三张产品门禁（g3/g4/g5）都接受 `--settings-file` / `--ui-settings-file`，但隔离程度不同（明细表见 §13）：
+
+- g3：`playback-error-paths-check.sh:668` `ISO_DIR=$(mktemp -d)` + `:669` `trap 'rm -rf'` 清理、`:670` `ISOW=$(cygpath -m "$ISO_DIR")`，
+  每 case 在 `:421-422` 用 `$ISOW/<case>.settings.ini` / .ui.ini → **位置隔离**，但**不从 fixture 播种**（文件由产品首次写入）。
+- g4：`animation-drive-states-check.sh:90` `mktemp -d`、`:96` `iso_seed_gate_settings`（从 tracked fixture 复制并断言字节）、`:180` 起传参 → **位置隔离 + fixture 种子**。
+- g5：`viewmodel-animation-check.sh:225` `mktemp -d`、`:233` `iso_chain_exit`、`:724` 传参，但**没有** `iso_seed_gate_settings` → **位置隔离，未播种**。
+- g1/g2：探针-only，脚本不接受任何 settings 参数（`grep -c settings native/tools/model_pose_probe.cpp` = 0）→ 记「**设置不可隔离**」，
+  含义是「没有 settings 面」，不是「有面但没隔离」；它们实际只写自己的 OUT（下文逐门列出产物清单与 `git status` 零变化）。
+
+五个门禁里只有 g4 会读 tracked fixture（经 `iso_seed_gate_settings`），g1/g2/g3/g5 的读取次数是 0。所以本次记录里
+fixture 与 scratch 副本的 sha256 恒等只是**记账**，不构成「喂了设置」的证据——避免把这一行读成隔离已生效。
 
 ## 3. 总表
 
@@ -146,9 +152,9 @@ fixture 与 scratch 副本的 sha256 恒等只是**记账**，不构成「喂了
   `A1-missing-demo rc=2`、`A2-default-map rc=0 9s`、`B-freefly-paused rc=0 47s`、`C-forward-seek rc=0 133s`、
   `D-start-paused rc=0 126s`、`E-baseline rc=0 131s`。35 条检查里包含此前在绝对路径运行下变红的
   `D-first` / `D-dup` / `E-timeline`（`events_seen=186`、`scheduled=4615`）。
-- settings 隔离：**完整**。`:668` `ISO_DIR=$(mktemp -d)` + `:669` `trap` 清理、`:670` `ISOW=$(cygpath -m "$ISO_DIR")`，
-  每 case 在 `:421-422` 写 `--settings-file "$ISOW/$NAME.settings.ini"` / `--ui-settings-file "$ISOW/$NAME.ui.ini"`。
-  本次 `SETTINGS_FIXTURE_SHA256=SETTINGS_COPY_SHA256=e44751ee...`，tracked 0/0。
+- settings 隔离：**位置隔离**（`:668` `mktemp -d`、`:669` `trap 'rm -rf'`、`:670` `ISOW=$(cygpath -m "$ISO_DIR")`，
+  每 case 在 `:421-422` 写 `--settings-file "$ISOW/$NAME.settings.ini"` / `--ui-settings-file "$ISOW/$NAME.ui.ini"`），
+  但**不从 tracked fixture 播种**（这两份 ini 由产品首次写入）。本次 `SETTINGS_FIXTURE_SHA256=SETTINGS_COPY_SHA256=e44751ee...`，tracked 0/0。
 - 负控（两条，均在**未修改**的门禁上做最小破坏，破坏面从环境变量进）：
   1. 零断言：`PLAYBACK_OUT=... --only NOSUCH` → **rc=1**，445 ms，具名
      `RED   GATE-CASES  -- --only NOSUCH selected no case (zero assertions is not a pass)`，
@@ -296,8 +302,8 @@ fixture 与 scratch 副本的 sha256 恒等只是**记账**，不构成「喂了
 |---|---|---|
 | g1 | **不可隔离** | 探针-only（`:35` `PROBE=model_pose_probe.exe`），脚本无任何 settings 参数，探针源码里 `grep -c settings` = 0；它不接触 settings，所以「不可隔离」在此等于「无 settings 面」 |
 | g2 | **不可隔离** | 同上（`:46`） |
-| g3 | 完整 | `:668` `mktemp -d` + `:421-422` 逐 case settings/ui 文件 + `trap` 清理 |
-| g4 | 完整（用 fixture 种子） | `:90` `mktemp -d`、`:96` `iso_seed_gate_settings`、`:180` 传参 |
+| g3 | 位置隔离（**未**从 fixture 播种） | `:668` `mktemp -d` + `:669` `trap` 清理 + `:670` `cygpath -m`，每 case `:421-422` 独立的 settings/ui 文件；两份 ini 由产品首次写入，不是从 fixture 复制 |
+| g4 | **完整**（位置隔离 + fixture 种子） | `:90` `mktemp -d`、`:96` `iso_seed_gate_settings`（复制 + 断言字节）、`:180` 传参 |
 | g5 | **位置隔离，未用 fixture 种子** | `:225` `mktemp -d`、`:233` `iso_chain_exit`、`:724` 传参；缺 `iso_seed_gate_settings`，隔离目录里没有从 `native/tests/fixtures/gate-settings.ini` 复制的种子 |
 
 ## 14. 交付物与可复现入口
