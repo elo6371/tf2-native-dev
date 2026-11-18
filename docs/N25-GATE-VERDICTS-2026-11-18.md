@@ -68,9 +68,9 @@ fixture 与 scratch 副本的 sha256 恒等只是**记账**，不构成「喂了
 |---|---|---|---|---|---|---|---|
 | g1 `class-pose-family-check.sh` | **PASS** | 0 | `classes=9 crouchClasses=9 flinchSequences=14 sampled=40 decoded=40 failed=0` | 40.2 s | PASS→FAIL（40 个 sample 全非有限） | PASS（rc=0，37.1 s） | fixtures/evidence 0/0，`GIT_STATUS=SAME` |
 | g2 `player-animation-check.sh` | **PASS** | 0 | `lines=8 bad_move=0 bad_idle=0 bad_parse=0` | 49.6 s | PASS→FAIL（`bad_parse=8`） | PASS（rc=0，45.6 s） | 0/0，SAME |
-| g3 `playback-error-paths-check.sh` | 待填 | | | | | | |
-| g4 `animation-drive-states-check.sh` | 待填 | | | | | | |
-| g5 `viewmodel-animation-check.sh` | 待填 | | | | | | |
+| g3 `playback-error-paths-check.sh` | **PASS** | 0 | `GATE tag=green cases=6 pass=35 red=0 seconds=541` | 541.8 s | PASS→FAIL（`--only NOSUCH`：`cases=0 pass=0 red=1`，具名 `no case (zero assertions is not a pass)`）；PASS→FAIL（`TF2_EXE=model_pose_probe.exe`） | 门禁未被改动（负控走环境变量），基线 PASS 即恢复读数（§7） | 0/0，SAME |
+| g4 `animation-drive-states-check.sh` | **PASS** | 0 | `READINGS=PASS`（A 3 条 / B 5 条 / C 5 条）+ `SUMMARY failures=0 controls=4/4` | 3504.4 s（真实）/ 1009.1 s（`--controls-only`） | 内置四条负控 4/4 各自具名 FAIL（§8） | 四条负控跑完后 `--controls-only` 重评仍 `READINGS=PASS`、`controls=4/4` | 0/0，SAME |
+| g5 `viewmodel-animation-check.sh` | **FAIL** | 1 | `pinned recordings verified = 1, expected 2`（pin 段早退，§1–§7 未执行） | 806 ms（首跑）/ 580 ms（复跑） | PASS（基线读数）→FAIL：篡改 pin → `FAIL pinned recording autorecord_...dem has hash 14b4943a8d7e8666..., pinned 04b4943a8d7e8666...`（rc=1，608 ms）；`--playback-speed 2` → `FATAL: --playback-speed is refused by this gate (D59)`（rc=2，391 ms） | 原门禁原样重跑（`g5-recheck`）回到同一基线 `1, expected 2`，rc=1 | 0/0，SAME |
 
 「检查计数」一列只抄脚本**自己打印**的计数行，不是断言调用点数量；SKIP 与断言数量都不进这一列（见 §8）。
 
@@ -132,10 +132,178 @@ fixture 与 scratch 副本的 sha256 恒等只是**记账**，不构成「喂了
 `MODE=plain` 的透传包装当作恢复：包装脚本的透传路径会带走副本自己的 STALE-BINARY 断言，恢复后的 rc=0
 只有换回产品脚本才是干净的证据。产品树里没有任何负控副本（全部在 `.scratch/qa-gates-2026-11-18/neg/`）。
 
-## 7. 待补
+## 7. g3 `playback-error-paths-check.sh`
 
-- g3 / g4 / g5 三节（命令、读数、负控前后、异常）在本文件后续提交补齐。
+- 命令（**OUT 必须用仓库相对路径**，原因见 §10 的 F-PATH-1）：
+  ```
+  PLAYBACK_OUT=.scratch/qa-gates-2026-11-18/g3rel/out \
+    bash .scratch/qa-gates-2026-11-18/record.sh g3 playback-error-paths PLAYBACK-ERROR-PATHS -- \
+    bash playback-error-paths-check.sh
+  ```
+- **verdict：PASS（rc=0）**，`ELAPSED_MS=541811`（541.8 s），`WRAPPER-VERDICT=PLAYBACK-ERROR-PATHS=PASS`，
+  脚本自报末行 `GATE tag=green cases=6 pass=35 red=0 seconds=541` / `GATE-RESULT=PASS`。
+- 读数：`cases=6 pass=35 red=0`。逐 case 由 `out/results.tsv` 记录：
+  `A1-missing-demo rc=2`、`A2-default-map rc=0 9s`、`B-freefly-paused rc=0 47s`、`C-forward-seek rc=0 133s`、
+  `D-start-paused rc=0 126s`、`E-baseline rc=0 131s`。35 条检查里包含此前在绝对路径运行下变红的
+  `D-first` / `D-dup` / `E-timeline`（`events_seen=186`、`scheduled=4615`）。
+- settings 隔离：**完整**。`:668` `ISO_DIR=$(mktemp -d)` + `:669` `trap` 清理、`:670` `ISOW=$(cygpath -m "$ISO_DIR")`，
+  每 case 在 `:421-422` 写 `--settings-file "$ISOW/$NAME.settings.ini"` / `--ui-settings-file "$ISOW/$NAME.ui.ini"`。
+  本次 `SETTINGS_FIXTURE_SHA256=SETTINGS_COPY_SHA256=e44751ee...`，tracked 0/0。
+- 负控（两条，均在**未修改**的门禁上做最小破坏，破坏面从环境变量进）：
+  1. 零断言：`PLAYBACK_OUT=... --only NOSUCH` → **rc=1**，445 ms，具名
+     `RED   GATE-CASES  -- --only NOSUCH selected no case (zero assertions is not a pass)`，
+     计数 `cases=0 pass=0 red=1`，`GATE-RESULT=FAIL`。即 D56 修的那条判据真的会红。
+  2. 错二进制：`TF2_EXE=native/build-nmake/model_pose_probe.exe` → **rc=1**，123159 ms，`GATE-RESULT=FAIL`
+     （产品门禁不接受探针二进制）。
+  `--only NOSUCH` 那条是「零断言不算通过」的正面证据：门禁不把空集当 PASS。
+- 异常（本次最重要的现场）：**第一次运行是 FAIL（rc=1，`ELAPSED_MS=645210`，`cases=6 pass=16 red=19`），
+  19 条红行的数值位全空**（`tick=` / `saw=` / `scheduled=` / `events_seen=`），并伴随
+  `playback-error-paths-check.sh: line 285: [: : integer expected`（`:285` 的 `[ "$S0" -ge "$LO" ]` 在 `S0` 为空时未加引号）。
+  归因：那次 `PLAYBACK_OUT` 用了绝对 MSYS 路径（`/d/...`），而 `:423` 把 `TF2_NATIVE_TRACE=$O.trace` 交给原生二进制，
+  MSYS 只转换 argv、**不转换环境变量值**，trace 静默不落盘，读数端读到空 → 红。把 OUT 换成仓库相对路径后同一二进制
+  35/35 全绿；把 OUT 换成相对路径的单 case 复现（`--only A2`）也立刻产出 `out/green-A2-default-map.trace`（120,424 B）并 PASS。
+  结论：这是**门禁的路径处理缺陷**（F-PATH-1），不是产品回归；16 条在缺 trace 时仍 PASS 的断言多为「缺席型」，
+  所以 `pass=16` 不能当作部分通过来读。
 
-## 8. SKIP 清单
+## 8. g4 `animation-drive-states-check.sh`
 
-（待补：本次没有任何门禁被 Skip；若某门因输入缺失无法执行，会在此单独列，不计入 PASS。）
+- 命令（OUT 同为仓库相对路径）：
+  ```
+  T84_STATES_OUT=.scratch/qa-gates-2026-11-18/g4/out \
+    bash .scratch/qa-gates-2026-11-18/record.sh g4 animation-drive-states ANIMATION-DRIVE-STATES -- \
+    bash animation-drive-states-check.sh
+  ```
+- **verdict：PASS（rc=0）**，`ELAPSED_MS=3504432`（58.4 min），`WRAPPER-VERDICT=ANIMATION-DRIVE-STATES=PASS`。
+- 读数（脚本自报）：`READINGS=PASS`，A 段 3 条 / B 段 5 条 / C 段 5 条。9 次产品运行全部 `rc=0`，
+  每张见证帧 2,582,406 B，tick 依次为：default 16780、legacy 16780、legacy-crouch 14765、states-flinch 16780、
+  states-flinch-repeat 16780、states-crouch 14765、states-crouch-b 14800、states-cover 20000、early 12000。
+  关键读数：default 帧与 legacy 帧 md5 相同（`b3941319ef9b68355debc19f42cae761`），且 legacy trace 仍有 T61 行
+  （`anim: pick` ×7、`animsum` ×11080）；states trace 命名 `state=flinch` ×24、播放 `a_flinch` 帧 ×18194；
+  crouch 层确实上屏（`e869c91a035cd95d712db80ed95ae6e0` ≠ legacy `9736c055dd35caf70c459c7aa6035aca`，同一 tick 14765）；
+  C 段峰值（10551 个 `animdsum` 帧）crouch=2、crouchwalk=2（tick=11355）、flinch=7、flinchStarts=7（tick=12016）、fallback=10；
+  末帧 tick=29526 crouch=1 crouchwalk=0 flinch=5 flinchStarts=0 fallback=5。
+- settings 隔离：**完整且用 fixture 种子**。`:90` `ISO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tf2-iso.XXXXXX")`、`:93` `iso_chain_exit`、
+  `:96` `iso_seed_gate_settings "$ISO_DIR"`（`verify-iso.sh` 里从 tracked fixture 复制并断言字节）、`:180` 起
+  `--settings-file "$ISO_SETTINGS"` 传给产品。
+- 负控（门禁**内置**四条，用 `--controls-only` 复用同一 OUT 跑；每条都是「最小破坏 + 具名失败」）：
+  1. `1-flinch-renamed` → `FAIL C no trace line names state=flinch`
+  2. `2-flinch-stripped` → `FAIL B the states trace never names state=flinch (state lines x0, a_flinch frames x0)`
+  3. `3-crouch-as-legacy` → `FAIL B the crouch layer did not reach the frame: states and legacy are byte-identical at tick 14765 (9736c055... vs 9736c055...)`
+  4. `4-dsum-stripped` → `FAIL C no animdsum line in the cover run trace`
+
+  终行 `SUMMARY failures=0 controls=4/4`：四条全部**按各自理由**失败，不是同一条判据重复报红。
+- 负控后恢复：`--controls-only` 跑完四条破坏后重新评估读数，仍 `READINGS=PASS`、`controls=4/4`
+  （`RC=0`，`ELAPSED_MS=1009143`）；本门自带复制/还原，不依赖外部恢复。
+- 异常：`--controls-only` 每条控制都复制一次 5.7 GB 的 OUT，16.8 min 基本花在复制上；这是耗时口径，不是失败。
+
+## 9. g5 `viewmodel-animation-check.sh`
+
+- 命令：
+  ```
+  VIEWMODEL_ANIMATION_TRACE_DIR=.scratch/qa-gates-2026-11-18/g5/traces \
+    bash .scratch/qa-gates-2026-11-18/record.sh g5 viewmodel-animation VIEWMODEL-ANIMATION -- \
+    bash viewmodel-animation-check.sh
+  ```
+- **verdict：FAIL（rc=1）**，`ELAPSED_MS=806`（复跑 `g5-recheck`：rc=1，580 ms，读数相同）。脚本自报：
+  ```
+  === 0/7 pinned inputs ===
+    OK   autorecord_2026-08-08_21-43-59.dem pinned (146853666 bytes, 14b4943a8d7e8666...)
+    FAIL pinned recordings verified = 1, expected 2
+    FAIL the matcha recording was not identified by the pin file
+  VIEWMODEL-ANIMATION=FAIL (a pinned recording could not be resolved)
+  ```
+  即门禁在 pin 段（`:429-468`）就早退，**§1–§7 七段检查全部未执行**（见 §12 SKIP），因此本门本次没有任何
+  「检查通过数」可报；唯一读数就是上面的 `1, expected 2`。
+- 输入其实是好的：两个 pin 文件都在、大小与 sha256 与 pin 文件一致（独立复核脚本 `pin-probe.sh` 用同样的四字段循环读出
+  `PINNED=2`）。失败的是**门禁读不到第二行**：`bash -x` 里 `:429` 的 `read` 执行了 33 次（文件正好 33 行），
+  第 33 次读直接返回非零、循环停在 32 次迭代；而循环结束后重新打开同一文件，`sed -n 33p` 能读出那条 matcha 行。
+- 归因（缺陷 F-STDIN-1，证据链见 §10）：`:444` 在 `while read ... done < "$INPUTS"` 的循环体里跑
+  `actual_sha=$(sha256sum "$path" | cut -d' ' -f1)`；本机 shell 的 coreutils 是 winuxcmd 层里的原生 exe，
+  **管道左端会读掉循环的 stdin**（fd 0 = pin 文件），于是第一行处理完、文件位置已在 EOF。
+  逐因子复现（同一 pin 文件、同一循环）：循环体为空 / 只有 `stat` / 只有 `sha256sum "$path"` → 都是 33 行；
+  只有 `sha256sum|cut`、`sha256sum|awk`、`sha256sum|cat` → 32 行；给左端加 `0</dev/null`（`sha256sum "$path" 0</dev/null | cut ...`）
+  或只给右端加 → 又回到 33 行。所以这不是 pin 文件、不是路径、也不是 `cut` 的问题，是**管道左端的 stdio 归属**。
+- 负控（两条；副本只在路径解析行上适配，见下方「副本说明」）：
+  1. 篡改 pin 哈希：`INPUTS` 指向 scratch 副本 `pin-tampered.txt`（只把 POV 行的 sha256 前 8 位 `14b4943a`→`04b4943a`），
+     → **rc=1**，608 ms，具名
+     `FAIL pinned recording autorecord_2026-08-08_21-43-59.dem has hash 14b4943a8d7e8666..., pinned 04b4943a8d7e8666...`，
+     随后 `pinned recordings verified = 0, expected 2`。即 pin 校验对「内容变了」是真的有感，且报的是名字+前后哈希。
+  2. D59 拒绝：`bash viewmodel-animation-check.sh --playback-speed 2` → **rc=2**，391 ms，具名
+     `FATAL: --playback-speed is refused by this gate (D59): max_frames is asserted as an exact clip length (0/31/61) ...`
+     （`:106-107`）。这是 N25 修 D59 的那一条，退出码与文本都对。
+- 恢复：篡改 pin 的负控把 `INPUTS` 指回 tracked pin 后，原门禁原样重跑（`g5-recheck`）回到**同一基线**
+  `1, expected 2`（rc=1）——基线本身带着 F-STDIN-1，所以恢复读数只能到基线，不能到 PASS。
+- settings 隔离：**位置隔离、未用 fixture 种子**。`:225` `ISO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tf2-iso.XXXXXX")`、
+  `:227-228` `ISO_SETTINGS` / `ISO_UI`、`:233` `iso_chain_exit`、`:724` 把两者传给产品；但**没有** `iso_seed_gate_settings`，
+  所以隔离目录里没有从 tracked fixture 复制的种子（g4 有，见 §8）。这是本门与 g4 的差异，记在 §13。
+- 副本说明（负控与诊断用，全部在 `.scratch`，产品树零改动）：`viewmodel-animation-check.sh:81` 会 `cd "$(dirname "$0")"`，
+  所以放在 scratch 目录里的副本必须先适配两行路径解析（`:81` 改成 cd 到仓库根、`:232` 用绝对路径 source `verify-iso.sh`），
+  否则副本会以「FATAL: missing input」这种与负控无关的理由退出。本次所有 g5 副本只在这两行 + 负控自身的破坏点上有差异；
+  `--playback-speed` 那条负控直接跑**产品树里的原脚本**，不需要副本。
+
+## 10. 本次发现的缺陷（两条，均未改产品代码）
+
+### F-PATH-1：门禁把 MSYS 路径交给原生进程的**环境变量**通道，trace 静默不落盘
+
+- 现象：`PLAYBACK_OUT` / `T84_STATES_OUT` 取绝对 `/d/...` 时，g3 的 19 条 trace 读数全空并触发
+  `:285: [: : integer expected`；g4 在同样条件下也读不到 trace。
+- 机制：产品用 `GetEnvironmentVariableW(TF2_NATIVE_TRACE)` 打开 trace（`native/src/main_trace.cpp:84`）；
+  MSYS 只把 **argv** 里的路径转换成 Windows 形式，**不转换环境变量值**。`playback-error-paths-check.sh:423`
+  （`TF2_NATIVE_TRACE=$O.trace`）与 `animation-drive-states-check.sh:179`（`TF2_NATIVE_TRACE="$trace"`）
+  把 `$OUT` 派生值直接交给产品，`/d/...` 被按字面打开失败，trace 不落盘且**没有错误**——失败看起来像「产品没输出」。
+- 已有修法可照抄：`viewmodel-animation-check.sh:234-241` 先 `ROOT=$(cygpath -m "$(pwd)")` 再拼 trace 路径，注释也写了原因。
+  g3/g4 没有这一步。
+- 规避方式（本次采用）：覆盖 OUT 一律用仓库相对路径（`cd` 到仓库根再跑），让派生路径保持相对 → 产品能打开。
+  这不是门禁的修复，只是不给它踩坑的机会。
+
+### F-STDIN-1：winuxcmd 层 coreutils 在管道左端会读掉循环 stdin
+
+- 现象：g5 的 pin 循环（`:429-457`，`done < "$INPUTS"`）只能处理 33 行里的前 32 行；第 33 次 `read` 得到 EOF，
+  于是 matcha 那行永远读不到，门禁按「pin 缺失」失败并早退。
+- 机制与证据：循环体 `:444` 的 `sha256sum "$path" | cut -d' ' -f1` 里，**管道左端继承了循环的 fd 0（pin 文件）并把它读空**。
+  本机 coreutils 来自 winuxcmd 层（`command -v sha256sum` →
+  `.../niubash-prepared/<hash>/winuxcmd/usr/bin/sha256sum.exe`）。
+  复现矩阵（循环体换成下列命令，其余相同，读同一个 33 行 pin 文件）：
+  `:` → 33；`stat -c%s "$path"` → 33；`sha256sum "$path"` → 33；`sha256sum "$path" | cat` → 32；
+  `sha256sum "$path" | awk '{print $1}'` → 32；`sha256sum "$path" | cut -d' ' -f1` → 32；
+  `sha256sum "$path" 0</dev/null | cut -d' ' -f1` → 33。
+- 影响面：五个门禁里只有 g5 用「`done < file` + 循环体管道」的组合（`grep -n 'done <'` 只在这个文件命中 `:457`）；
+  g2 的两处循环用进程替换（`done < <(sed ...)` / `done < <(grep ...)`），本次读数正常（§5）。
+- 规避建议（不改代码，写进缺陷）：门禁里凡是「读文件驱动的循环体里有外部管道」，左端显式 `0</dev/null`，
+  或用 shell 内建（`${var%% *}`）代替 `| cut`。产品侧无可改项——这是门禁宿主环境的问题。
+
+## 11. 运行环境说明
+
+- 所有门禁运行都经 `bash tools/lockrun.sh qa-gates -- ...` 串行；同一时间只有一套产品进程。
+- 期间观察到**另一张卡**已经在跑产品：`n17-draw` 在 `D:/TF2_Native_Worktrees/t105-n17draw` 跑 `tf2_demo_native.exe`
+  （它自己的 lock，不共享本卡的锁）。这是跨卡并发，不是本卡起了第二个进程；本次未因此改动任何读数。
+- 队列 v1（`.scratch/qa-gates-2026-11-18/run-g4-g5.sh`，用绝对 OUT）在 g4 第 4 个 run 时被中止，
+  `.scratch/verify-all.lock.d` 留下 pid 15776；随后两次调用被 `VERIFY-LOCK=FAIL` 拒绝，等心跳过期后自愈。
+  队列 v2（`run-queue-v2.sh`）改用仓库相对路径重跑，g4/g3 的 verdict 都来自 v2 之后的运行。
+
+## 12. SKIP 清单（不计入 PASS）
+
+| 项 | 门禁 | 为什么没跑 | 是否影响 verdict |
+|---|---|---|---|
+| `--mutation-judge` 模式 | g3 | 需要变异并**重建**产品二进制，超出本卡「一次构建、同一套二进制」的约束 | 不影响：正常模式 35/35 已判 PASS；变异模式单独列为未执行 |
+| §1–§7 全部七段 | g5 | pin 段在 F-STDIN-1 下早退，未进入后续检查 | **影响**：g5 verdict 只能是 FAIL，且不含任何检查通过数 |
+
+除上表外没有门禁被跳过（不存在「输入缺失所以不跑」的情形：g5 的两个 pin 输入都在，卡住的是读取方式）。
+
+## 13. 未做到的隔离（汇总）
+
+| 门禁 | settings 隔离 | 说明 |
+|---|---|---|
+| g1 | **不可隔离** | 探针-only（`:35` `PROBE=model_pose_probe.exe`），脚本无任何 settings 参数，探针源码里 `grep -c settings` = 0；它不接触 settings，所以「不可隔离」在此等于「无 settings 面」 |
+| g2 | **不可隔离** | 同上（`:46`） |
+| g3 | 完整 | `:668` `mktemp -d` + `:421-422` 逐 case settings/ui 文件 + `trap` 清理 |
+| g4 | 完整（用 fixture 种子） | `:90` `mktemp -d`、`:96` `iso_seed_gate_settings`、`:180` 传参 |
+| g5 | **位置隔离，未用 fixture 种子** | `:225` `mktemp -d`、`:233` `iso_chain_exit`、`:724` 传参；缺 `iso_seed_gate_settings`，隔离目录里没有从 `native/tests/fixtures/gate-settings.ini` 复制的种子 |
+
+## 14. 交付物与可复现入口
+
+- 记录目录：`.scratch/qa-gates-2026-11-18/`。每门一个 tag：`g1`、`g2`、`g3`（OUT 在 `g3rel/out`）、`g4`、`g5`、`g5-recheck`、
+  `g5-neg-hash`、`g5-neg-speed`、`g5-diag5`；g1/g2 的负控副本在 `neg/`。
+- 每份 `record.txt` 都带 `RC / ELAPSED_MS / SETTINGS_*_SHA256 / TRACKED_BEFORE / TRACKED_AFTER / GIT_STATUS`
+  与三条二进制 sha256；`gate.log` 是门禁原样输出（`gate-verdict-wrapper.sh` 只追加自己的分类块）。
+- 产品树零改动：每次运行的 `TRACKED_BEFORE=TRACKED_AFTER=0`、`GIT_STATUS=SAME`，提交前再跑 `bash tools/audit-tree.sh`。
