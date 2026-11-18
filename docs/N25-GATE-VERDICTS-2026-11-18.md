@@ -73,12 +73,13 @@ fixture 与 scratch 副本的 sha256 恒等只是**记账**，不构成「喂了
 | 门禁 | verdict | rc | 脚本自报检查计数 | 耗时 | 具名负控 | 负控后恢复 | tracked 变化 |
 |---|---|---|---|---|---|---|---|
 | g1 `class-pose-family-check.sh` | **PASS** | 0 | `classes=9 crouchClasses=9 flinchSequences=14 sampled=40 decoded=40 failed=0` | 40.2 s | PASS→FAIL（40 个 sample 全非有限） | PASS（rc=0，37.1 s） | fixtures/evidence 0/0，`GIT_STATUS=SAME` |
-| g2 `player-animation-check.sh` | **PASS** | 0 | `lines=8 bad_move=0 bad_idle=0 bad_parse=0` | 49.6 s | PASS→FAIL（`bad_parse=8`） | PASS（rc=0，45.6 s） | 0/0，SAME |
+| g2 `player-animation-check.sh` | **PASS** | 0 | `lines=8 bad_move=0 bad_idle=0 bad_parse=0` | 49.6 s | 内置 3 条（`wrong-tf-root`/`wrong-model`/`nonexistent-sequence`）全 OK + 另加 `MODE=stripadv` PASS→FAIL（`bad_parse=8`） | PASS（rc=0，45.6 s） | 0/0，SAME |
 | g3 `playback-error-paths-check.sh` | **PASS** | 0 | `GATE tag=green cases=6 pass=35 red=0 seconds=541` | 541.8 s | PASS→FAIL（`--only NOSUCH`：`cases=0 pass=0 red=1`，具名 `no case (zero assertions is not a pass)`）；PASS→FAIL（`TF2_EXE=model_pose_probe.exe`） | 门禁未被改动（负控走环境变量），基线 PASS 即恢复读数（§7） | 0/0，SAME |
 | g4 `animation-drive-states-check.sh` | **PASS** | 0 | `READINGS=PASS`（A 3 条 / B 5 条 / C 5 条）+ `SUMMARY failures=0 controls=4/4` | 3504.4 s（真实）/ 1009.1 s（`--controls-only`） | 内置四条负控 4/4 各自具名 FAIL（§8） | 四条负控跑完后 `--controls-only` 重评仍 `READINGS=PASS`、`controls=4/4` | 0/0，SAME |
-| g5 `viewmodel-animation-check.sh` | **FAIL** | 1 | `pinned recordings verified = 1, expected 2`（pin 段早退，§1–§7 未执行） | 806 ms（首跑）/ 580 ms（复跑） | PASS（基线读数）→FAIL：篡改 pin → `FAIL pinned recording autorecord_...dem has hash 14b4943a8d7e8666..., pinned 04b4943a8d7e8666...`（rc=1，608 ms）；`--playback-speed 2` → `FATAL: --playback-speed is refused by this gate (D59)`（rc=2，391 ms） | 原门禁原样重跑（`g5-recheck`）回到同一基线 `1, expected 2`，rc=1 | 0/0，SAME |
+| g5 `viewmodel-animation-check.sh` | **FAIL** | 1 | `pinned recordings verified = 1, expected 2`（pin 段早退，§1–§7 未执行；辅助读数见 §9：stdin-safe 副本七段全过，不计入） | 806 ms（首跑）/ 580 ms（复跑） | PASS（基线读数）→FAIL：篡改 pin → `FAIL pinned recording autorecord_...dem has hash 14b4943a8d7e8666..., pinned 04b4943a8d7e8666...`（rc=1，608 ms）；`--playback-speed 2` → `FATAL: --playback-speed is refused by this gate (D59)`（rc=2，391 ms） | 原门禁原样重跑（`g5-recheck`）回到同一基线 `1, expected 2`，rc=1 | 0/0，SAME |
 
-「检查计数」一列只抄脚本**自己打印**的计数行，不是断言调用点数量；SKIP 与断言数量都不进这一列（见 §8）。
+「检查计数」一列只抄脚本**自己打印**的计数行，不是断言调用点数量；SKIP 与断言数量都不进这一列（SKIP 见 §12）。
+g5 的 FAIL 是**门禁自身的缺陷**（F-STDIN-1）导致的早退，不是产品回归：同一套二进制下只加 `0</dev/null` 的副本七段全过（§9 辅助读数）。这一句只作归因说明，verdict 仍是 FAIL。
 
 ## 4. g1 `class-pose-family-check.sh`
 
@@ -116,6 +117,10 @@ fixture 与 scratch 副本的 sha256 恒等只是**记账**，不构成「喂了
   ```
 - **verdict：PASS（rc=0）**，`ELAPSED_MS=49632`。
 - 读数（脚本自报）：`lines=8 bad_move=0 bad_idle=0 bad_parse=0`，末行 `PLAYER-ANIMATION-CHECK=PASS`。
+- 本门**自带三条负控**，默认不跳过，同一次运行里跑过（`:161-166` 的 `wrong-tf-root` / `wrong-model` / `nonexistent-sequence`）：
+  `gate.log:4-7` 是 `=== 1/6 negative controls: each must fail with its named reason ===` 段，三条都是
+  `OK   <label> failed rc=2 with 'FAIL player-animation-test reason=...'`——即 g2 的 PASS 本身已含「三条内置负控各自具名失败」。
+  下面那条 `MODE=stripadv` 是我另加的**门禁级**负控（打 D55 的 `advanced=` 判据），与内置三条不是一回事。
   这 8 行是 E 段的 demo tick 行，D55 的读取器（`:382-392`）把它们全部解析出来，0 行读不出 `advanced=`。
 - 隔离结论：**设置不可隔离**（同上：探针-only，不读 `gate-settings.ini`），写的位置只在 `PLAYER_ANIMATION_OUT`：
   `g2/out` 13 个文件 / 68 KB（`class-*.txt`、`demo-ticks.txt` 等）。
@@ -229,6 +234,16 @@ fixture 与 scratch 副本的 sha256 恒等只是**记账**，不构成「喂了
   逐因子复现（同一 pin 文件、同一循环）：循环体为空 / 只有 `stat` / 只有 `sha256sum "$path"` → 都是 33 行；
   只有 `sha256sum|cut`、`sha256sum|awk`、`sha256sum|cat` → 32 行；给左端加 `0</dev/null`（`sha256sum "$path" 0</dev/null | cut ...`）
   或只给右端加 → 又回到 33 行。所以这不是 pin 文件、不是路径、也不是 `cut` 的问题，是**管道左端的 stdio 归属**。
+- **辅助读数（不是本门的 verdict）**：为了确认「pin 早退是唯一阻断」，把门禁复制到 `.scratch/qa-gates-2026-11-18/g5-diagfix.sh`，
+  `diff` 只有三处差异：`:81` 的 `cd` 目标、`:232` 的 `source verify-iso.sh` 改为绝对路径（副本放 scratch 的必要适配）、
+  以及 `:444` 管道左端加 `0</dev/null`。用同一套二进制（`EXE_SHA256` 仍为 `32bf24e0...`，mtime 未变）跑完，结果是
+  `WRAPPER-VERDICT=VIEWMODEL-ANIMATION=PASS`、**rc=0**、`ELAPSED_MS=1623405`（27.0 min），七段全过：
+  `=== 0/7 ... ===` 到 `=== 7/7 ... ===`，`pinned recordings verified = 2`（两条 pin 都读到），全文 158 条 `OK`、0 条 `FAIL`；
+  §7 的五个探针变异全部让读数动了（`mutation census-skip-viewmodel` / `sequence-frozen` / `field-supply-collapse` /
+  `cycle-invented` / `model-class-flip`），末行 `OK   probe mutations that moved a reading = 5` + `OK   probe mutation controls that held = 5`。
+  这条读数说明 F-STDIN-1 是**唯一的阻断**，改一行即可让本门跑完全部七段；但它**不改变 verdict**（产品树里的门禁仍然只读到 1/2 并早退），
+  按「如实记账」的原则单独列在这里，不作为 g5 的 PASS 依据。该次 `GIT_STATUS=CHANGED` 的原因是运行期间我自己改了
+  `docs/N25-GATE-VERDICTS-2026-11-18.md`（`git status --porcelain` 只有这一行 ` M docs/...`），`TRACKED_BEFORE=TRACKED_AFTER=0` 不变。
 - 负控（两条；副本只在路径解析行上适配，见下方「副本说明」）：
   1. 篡改 pin 哈希：`INPUTS` 指向 scratch 副本 `pin-tampered.txt`（只把 POV 行的 sha256 前 8 位 `14b4943a`→`04b4943a`），
      → **rc=1**，608 ms，具名
@@ -292,7 +307,7 @@ fixture 与 scratch 副本的 sha256 恒等只是**记账**，不构成「喂了
 | 项 | 门禁 | 为什么没跑 | 是否影响 verdict |
 |---|---|---|---|
 | `--mutation-judge` 模式 | g3 | 需要变异并**重建**产品二进制，超出本卡「一次构建、同一套二进制」的约束 | 不影响：正常模式 35/35 已判 PASS；变异模式单独列为未执行 |
-| §1–§7 全部七段 | g5 | pin 段在 F-STDIN-1 下早退，未进入后续检查 | **影响**：g5 verdict 只能是 FAIL，且不含任何检查通过数 |
+| §1–§7 全部七段（产品树门禁） | g5 | pin 段在 F-STDIN-1 下早退（`:429-468`），未进入后续检查 | **影响**：g5 verdict 只能是 FAIL，且不含任何检查通过数。辅助证据：只加 `0</dev/null` 的 scratch 副本七段全过（158 条 `OK` / 0 `FAIL` / 1623 s，见 §9），说明这是唯一阻断，但那条读数不计入 verdict |
 
 除上表外没有门禁被跳过（不存在「输入缺失所以不跑」的情形：g5 的两个 pin 输入都在，卡住的是读取方式）。
 
