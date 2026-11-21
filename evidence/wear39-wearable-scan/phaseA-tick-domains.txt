@@ -1,0 +1,55 @@
+DEMO	stv	rc=0
+recording=SourceTV
+ map=cp_process_f12
+ packets=120920
+ ticks=120936
+entity_history_archive=96
+entity_history_archive_gap_max=1806
+entity_history_checkpoints=3
+entity_history_delta_misses=299
+entity_history_events=5590
+entity_history_first_tick=169450
+entity_history_gap=0
+entity_history_gap_max=128
+entity_history_last_tick=169706
+entity_history_packets=331
+packet_server_first5=48845,48846,48847,48848,48849
+packet_server_last5=169776,169777,169778,169779,169780
+
+DEMO	pov	rc=0
+recording=POV
+ map=cp_process_f12
+ packets=273446
+ ticks=276793
+entity_history_archive=96
+entity_history_archive_gap_max=4169
+entity_history_checkpoints=4
+entity_history_delta_misses=2783
+entity_history_events=1388
+entity_history_first_tick=335909
+entity_history_gap=0
+entity_history_gap_max=130
+entity_history_last_tick=336297
+entity_history_packets=454
+packet_server_first5=59563,59563,59563,59563,59563
+packet_server_last5=336363,336364,336365,336366,336367
+
+DEMO	bagel	rc=0
+recording=SourceTV
+ map=koth_bagel_rc13
+ packets=73121
+ ticks=77466
+entity_history_archive=96
+entity_history_archive_gap_max=1180
+entity_history_checkpoints=1
+entity_history_delta_misses=172
+entity_history_events=1155
+entity_history_first_tick=129210
+entity_history_gap=0
+entity_history_gap_max=0
+entity_history_last_tick=129210
+entity_history_packets=68
+packet_server_first5=56148,56148,56150,56151,56152
+packet_server_last5=129273,129274,129275,129276,129277
+
+PHASEA-DONE

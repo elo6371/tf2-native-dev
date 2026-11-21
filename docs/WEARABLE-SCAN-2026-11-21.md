@@ -93,7 +93,7 @@ usage: demo_open_probe [--scan] [--snapshot <tick>] [--wearable-scan <tick>] [--
 
 * `--wearable-scan` 必须跟 `--scan` 一起给（与 `--props` / `--snapshot` 同一前提）。
 * tick 是 **server tick**（实体历史的键），不是 demo tick。非法数字拒绝并返回 2，错误文本 `invalid wearable tick`。
-* 输出两段：宽字符摘要键（接在既有 `scan=...` 长行后面）+ 制表分隔的窄字符行（`wearable` / `wearable_class` / `wearable_gate` 前缀）。窄字符写回是既有约定（:767-769 注释），因为 wcout 会按当前 C locale 重编码。
+* 输出两段：宽字符摘要键（接在既有 `scan=...` 长行后面）+ 制表分隔的窄字符行（`wearable` / `wearable_class` / `wearable_gate` 前缀）。窄字符写回是既有约定（:922-924 的注释：wcout 会按当前 C locale 重编码，把 golden 行里的 UTF-8 玩家名弄坏；写出点在 :1713-1722）。
 * 缺值一律打 `-`，不打 0（沿用 temps dump 的约定）。
 
 ### 2.2 实际跑的命令

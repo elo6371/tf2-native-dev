@@ -1,0 +1,5 @@
+[ 96%] Built target tf2_core
+[ 96%] Building CXX object CMakeFiles/demo_open_probe.dir/tools/demo_open_probe.cpp.obj
+demo_open_probe.cpp
+[100%] Linking CXX executable demo_open_probe.exe
+[100%] Built target demo_open_probe
