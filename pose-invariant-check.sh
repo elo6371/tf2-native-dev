@@ -1,0 +1,331 @@
+#!/usr/bin/env bash
+# pose-invariant-check.sh -- C2/C3: a pose verdict that a wrong pose cannot pass.
+#
+# WHY
+#   PLAYER-ANIMATION-PIXELS=PASS at tick 64161 while the body stood on its head.
+#   Pixels prove the pose reached the screen, not that it is right. This gate
+#   reads the product's own `anim: upright` trace (pose_upright.h, bones by
+#   NAME, measured on the matrices the draw skins with) and fails on:
+#     - head/pelvis/feet out of order, torso not along the bind up axis, body
+#       shorter than the bind (inverted / lying / collapsed),
+#     - a player drawn with bind matrices (drawn=bind),
+#     - missing key bones, NaN/Inf matrices,
+#     - two readings of the same (tick, entity) that disagree (determinism),
+#     - legs that never leave the bind pose while the body is moving (C3), so a
+#       "freeze in bind pose" regression cannot pass the upright rule.
+#   An empty reading is NOT a pass (exit 3).
+#
+# MODES
+#   selftest                       fixtures for the parsers below; no exe needed
+#   trace <file> [--tick T] [--entity E]
+#                                  upright check over an existing trace
+#   motion <file>...               leg-motion check over one or more traces
+#   run --exe EXE --tf-root TF --demo DEM --tick T
+#       [--motion-ticks a,b,c] [--probe model_pose_probe.exe --models m1,m2]
+#       [--strict-product] [--out DIR] [--extra "more player args"]
+#                                  full gate: root-diag, animated capture, bind
+#                                  negative control, motion captures
+#
+# EXIT  0 PASS, 1 FAIL, 2 usage / environment, 3 no data
+#
+# ENVIRONMENT (thresholds; defaults are the task list's numbers)
+#   MIN_UP=0.8 MIN_HEIGHT=0.85 CROUCH_UP=0.5 CROUCH_HEIGHT=0.5
+#   MIN_LEGDEV=10 MIN_LEGVAR=5
+#   SKIP_STATES='air|jump|swim|dead|death|taunt|ragdoll'   (reported, not gated)
+#   CROUCH_STATES='crouch|duck'  MOVING_STATES='moving|run|walk'
+#   CAPTURE_LOCK=D:/TF2_Native_Worktrees/_locks/capture.lock  LOCK_TIMEOUT=1800
+
+set -u
+
+MIN_UP=${MIN_UP:-0.8}
+MIN_HEIGHT=${MIN_HEIGHT:-0.85}
+CROUCH_UP=${CROUCH_UP:-0.5}
+CROUCH_HEIGHT=${CROUCH_HEIGHT:-0.5}
+MIN_LEGDEV=${MIN_LEGDEV:-10}
+MIN_LEGVAR=${MIN_LEGVAR:-5}
+SKIP_STATES=${SKIP_STATES:-'air|jump|swim|dead|death|taunt|ragdoll'}
+CROUCH_STATES=${CROUCH_STATES:-'crouch|duck'}
+MOVING_STATES=${MOVING_STATES:-'moving|run|walk'}
+CAPTURE_LOCK=${CAPTURE_LOCK:-D:/TF2_Native_Worktrees/_locks/capture.lock}
+LOCK_TIMEOUT=${LOCK_TIMEOUT:-1800}
+
+say() { printf '%s\n' "$*"; }
+die() { say "POSE-INVARIANTS=ERROR $*"; exit 2; }
+
+# key=value reader shared by both awk programs.
+AWK_KV='
+function kv(s, key,   m) {
+  if (match(s, "(^| )" key "=[^ ]*")) {
+    m = substr(s, RSTART, RLENGTH); sub(/^ /, "", m)
+    return substr(m, length(key) + 2)
+  }
+  return ""
+}'
+
+AWK_UPRIGHT="$AWK_KV"'
+/anim: upright / {
+  t = kv($0, "tick"); e = kv($0, "ent")
+  if (tickf != "" && t != tickf) next
+  if (entf != "" && e != entf) next
+  k = t SUBSEP e
+  sig = kv($0, "drawn") " " kv($0, "ordered") " " kv($0, "upDot") " " kv($0, "height") " " kv($0, "legDev")
+  if ((k in seen) && seen[k] != sig) { nondet++; nondetKey[k] = 1 }
+  seen[k] = sig; line[k] = $0
+}
+END {
+  gated = 0; pass = 0; fail = 0; skip = 0
+  for (k in line) {
+    L = line[k]; st = tolower(kv(L, "state")); cls = "strict"
+    if (st ~ skipRe) cls = "skip"; else if (st ~ crouchRe) cls = "crouch"
+    reason = ""
+    if (kv(L, "found") != "1") reason = "bones-missing:" kv(L, "missing")
+    else if (kv(L, "nonFinite") != "0") reason = "non-finite-matrices"
+    else if (kv(L, "drawn") != "skinned") reason = "drawn-with-bind-matrices"
+    else if (k in nondetKey) reason = "nondeterministic-same-tick"
+    else if (cls != "skip") {
+      nu = (cls == "crouch") ? crouchUp : minUp; nh = (cls == "crouch") ? crouchH : minH
+      if (kv(L, "ordered") != "1") reason = "order:head>pelvis>foot"
+      else if (kv(L, "upDot") + 0 < nu) reason = "upDot<" nu
+      else if (kv(L, "height") + 0 < nh) reason = "height<" nh
+    }
+    if (reason == "" && cls == "skip") { skip++; v = "SKIP" }
+    else if (reason == "") { gated++; pass++; v = "PASS" }
+    else { gated++; fail++; v = "FAIL" }
+    split(k, kk, SUBSEP)
+    printf "POSE-INV tick=%s ent=%s model=%s state=%s class=%s drawn=%s ordered=%s upDot=%s height=%s legDev=%s verdict=%s%s\n", \
+      kk[1], kk[2], kv(L, "model"), st, cls, kv(L, "drawn"), kv(L, "ordered"), kv(L, "upDot"), \
+      kv(L, "height"), kv(L, "legDev"), v, (reason == "" ? "" : " reason=" reason)
+  }
+  verdict = (gated == 0) ? "NO-DATA" : ((fail == 0) ? "PASS" : "FAIL")
+  printf "POSE-INVARIANTS-UPRIGHT=%s gated=%d pass=%d fail=%d skip=%d nondeterministic=%d\n", \
+    verdict, gated, pass, fail, skip, nondet + 0
+  rc = 1
+  if (verdict == "PASS") rc = 0
+  if (verdict == "NO-DATA") rc = 3
+  exit rc
+}'
+
+AWK_MOTION="$AWK_KV"'
+/anim: upright / {
+  e = kv($0, "ent"); t = kv($0, "tick"); st = tolower(kv($0, "state"))
+  if (kv($0, "drawn") != "skinned" || kv($0, "legs") != "1" || st !~ movingRe) next
+  k = e SUBSEP t
+  if (k in seenT) next
+  seenT[k] = 1
+  d = kv($0, "legDev") + 0
+  n[e]++
+  if (!(e in mx) || d > mx[e]) mx[e] = d
+  if (!(e in mn) || d < mn[e]) mn[e] = d
+  model[e] = kv($0, "model")
+}
+END {
+  tested = 0; fail = 0
+  for (e in n) {
+    if (n[e] < 2) continue
+    tested++
+    reason = ""
+    if (mx[e] < minDev) reason = "legs-never-leave-bind(max<" minDev ")"
+    else if (mx[e] - mn[e] < minVar) reason = "legs-do-not-change-between-ticks(range<" minVar ")"
+    if (reason != "") fail++
+    printf "POSE-MOTION ent=%s model=%s samples=%d legDevMin=%.2f legDevMax=%.2f verdict=%s%s\n", \
+      e, model[e], n[e], mn[e], mx[e], (reason == "" ? "PASS" : "FAIL"), (reason == "" ? "" : " reason=" reason)
+  }
+  verdict = (tested == 0) ? "NO-DATA" : ((fail == 0) ? "PASS" : "FAIL")
+  printf "POSE-INVARIANTS-MOTION=%s movingEntities=%d fail=%d\n", verdict, tested, fail
+  rc = 1
+  if (verdict == "PASS") rc = 0
+  if (verdict == "NO-DATA") rc = 3
+  exit rc
+}'
+
+upright_check() {  # file [tick] [entity]
+  local out rc
+  out=$(awk -v tickf="${2:-}" -v entf="${3:-}" -v minUp="$MIN_UP" -v minH="$MIN_HEIGHT" \
+    -v crouchUp="$CROUCH_UP" -v crouchH="$CROUCH_HEIGHT" -v skipRe="$SKIP_STATES" \
+    -v crouchRe="$CROUCH_STATES" "$AWK_UPRIGHT" "$1")
+  rc=$?
+  printf '%s\n' "$out" | grep '^POSE-INV ' | sort
+  printf '%s\n' "$out" | grep '^POSE-INVARIANTS-UPRIGHT='
+  return $rc
+}
+
+motion_check() {  # file...
+  local out rc
+  out=$(awk -v minDev="$MIN_LEGDEV" -v minVar="$MIN_LEGVAR" -v movingRe="$MOVING_STATES" "$AWK_MOTION" "$@")
+  rc=$?
+  printf '%s\n' "$out" | grep '^POSE-MOTION ' | sort
+  printf '%s\n' "$out" | grep '^POSE-INVARIANTS-MOTION='
+  return $rc
+}
+
+# ---------------------------------------------------------------- selftest
+selftest() {
+  local dir; dir=$(mktemp -d) || die "mktemp failed"
+  local failures=0
+  up() {  # tick ent state drawn found ordered upDot height legDev [nonFinite] [legs]
+    printf 'trace: anim: upright tick=%s ent=%s model=models/player/demo.mdl mode=posegrid state=%s drawn=%s found=%s missing=- ordered=%s upDot=%s height=%s legs=%s legDev=%s nonFinite=%s up=0.000,0.000,1.000 bindHeight=72.00\n' \
+      "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "${11:-1}" "$9" "${10:-0}"
+  }
+  expect() {  # name wantRc rc
+    if [ "$3" -eq "$2" ]; then say "SELFTEST $1 rc=$3 ok"; else say "SELFTEST $1 rc=$3 want=$2 BROKEN"; failures=$((failures + 1)); fi
+  }
+  { up 100 3 moving skinned 1 1 0.95 0.97 22; up 100 4 crouch skinned 1 1 0.62 0.60 30; } >"$dir/good"
+  { up 100 3 moving skinned 1 0 -0.93 -0.90 40; } >"$dir/inverted"
+  { up 100 3 idle skinned 1 1 0.12 0.31 5; } >"$dir/lying"
+  { up 100 3 idle bind 1 1 0.99 1.00 0; } >"$dir/bind"
+  { up 100 3 idle skinned 0 0 0 0 0; } >"$dir/missing"
+  { up 100 3 idle skinned 1 1 0.99 1.00 0 2; } >"$dir/nan"
+  : >"$dir/empty"
+  { up 100 3 idle skinned 1 1 0.99 1.00 0; up 100 3 idle skinned 1 1 0.97 1.00 0; } >"$dir/nondet"
+  { up 100 3 air skinned 1 1 0.10 0.40 30; } >"$dir/skiponly"
+  { up 100 3 moving skinned 1 1 0.95 0.97 1; up 100 9 moving skinned 1 0 -0.9 -0.9 40; } >"$dir/onebad"
+  upright_check "$dir/good" >/dev/null;      expect upright-good 0 $?
+  upright_check "$dir/inverted" >/dev/null;  expect upright-inverted 1 $?
+  upright_check "$dir/lying" >/dev/null;     expect upright-lying 1 $?
+  upright_check "$dir/bind" >/dev/null;      expect upright-drawn-bind 1 $?
+  upright_check "$dir/missing" >/dev/null;   expect upright-bones-missing 1 $?
+  upright_check "$dir/nan" >/dev/null;       expect upright-non-finite 1 $?
+  upright_check "$dir/empty" >/dev/null;     expect upright-empty 3 $?
+  upright_check "$dir/nondet" >/dev/null;    expect upright-nondeterministic 1 $?
+  upright_check "$dir/skiponly" >/dev/null;  expect upright-skip-only 3 $?
+  upright_check "$dir/onebad" >/dev/null;    expect upright-one-bad-entity 1 $?
+  upright_check "$dir/onebad" "" 3 >/dev/null; expect upright-entity-filter 0 $?
+  upright_check "$dir/onebad" 101 >/dev/null;  expect upright-tick-filter 3 $?
+  { up 100 3 moving skinned 1 1 .95 .97 0.8; up 108 3 moving skinned 1 1 .95 .97 1.1; up 116 3 moving skinned 1 1 .95 .97 0.9; } >"$dir/frozen"
+  { up 100 3 moving skinned 1 1 .95 .97 4; up 108 3 moving skinned 1 1 .95 .97 18; up 116 3 moving skinned 1 1 .95 .97 9; } >"$dir/walking"
+  { up 100 3 moving skinned 1 1 .95 .97 12; up 108 3 moving skinned 1 1 .95 .97 13; } >"$dir/stuck"
+  motion_check "$dir/frozen" >/dev/null;   expect motion-frozen-in-bind 1 $?
+  motion_check "$dir/walking" >/dev/null;  expect motion-walking 0 $?
+  motion_check "$dir/stuck" >/dev/null;    expect motion-no-change 1 $?
+  motion_check "$dir/good" >/dev/null;     expect motion-single-sample 3 $?
+  rm -rf "$dir"
+  if [ "$failures" -eq 0 ]; then say "POSE-INVARIANT-SELFTEST=PASS"; return 0; fi
+  say "POSE-INVARIANT-SELFTEST=FAIL broken=$failures"; return 1
+}
+
+# ---------------------------------------------------------------- capture lock
+LOCK_HELD=0
+take_lock() {
+  mkdir -p "$(dirname "$CAPTURE_LOCK")" 2>/dev/null || true
+  local waited=0
+  until mkdir "$CAPTURE_LOCK" 2>/dev/null; do
+    if [ "$waited" -ge "$LOCK_TIMEOUT" ]; then
+      die "capture lock busy for ${LOCK_TIMEOUT}s: $CAPTURE_LOCK (owner: $(cat "$CAPTURE_LOCK/owner" 2>/dev/null || echo unknown)); not breaking it"
+    fi
+    sleep 5; waited=$((waited + 5))
+  done
+  LOCK_HELD=1
+  printf '%s pid=%s host=%s at=%s\n' "$(basename "$PWD")" "$$" "${COMPUTERNAME:-?}" "$(date '+%F %T')" >"$CAPTURE_LOCK/owner"
+}
+drop_lock() { if [ "$LOCK_HELD" -eq 1 ]; then rm -rf "$CAPTURE_LOCK"; LOCK_HELD=0; fi; }
+trap drop_lock EXIT INT TERM
+
+capture() {  # name tick [extra player args...]
+  local name=$1 tick=$2; shift 2
+  local trace="$OUT/$name.trace" frame="$OUT/$name.bmp"
+  rm -f "$trace" "$frame"
+  take_lock
+  TF2_NATIVE_TRACE="$trace" TF2_NATIVE_POSECHECK=1 "$EXE" --tf-root "$TF_ROOT" --demo "$DEMO" \
+    --capture-tick "$tick" --capture-frame "$frame" --player-animation on $EXTRA "$@" >"$OUT/$name.stdout" 2>&1
+  local rc=$?
+  drop_lock
+  say "POSE-CAPTURE name=$name tick=$tick rc=$rc trace=$trace"
+  [ "$rc" -eq 0 ] || return 1
+  [ -s "$trace" ] || { say "POSE-CAPTURE name=$name trace-empty"; return 1; }
+  return 0
+}
+
+# ---------------------------------------------------------------- run
+run_gate() {
+  EXE=""; TF_ROOT=""; DEMO=""; TICK=""; MOTION_TICKS=""; PROBE=""; MODELS=""; STRICT_PRODUCT=0
+  OUT="evidence/pose-invariants"; EXTRA=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --exe) EXE=$2; shift 2 ;;
+      --tf-root) TF_ROOT=$2; shift 2 ;;
+      --demo) DEMO=$2; shift 2 ;;
+      --tick) TICK=$2; shift 2 ;;
+      --motion-ticks) MOTION_TICKS=$2; shift 2 ;;
+      --probe) PROBE=$2; shift 2 ;;
+      --models) MODELS=$2; shift 2 ;;
+      --strict-product) STRICT_PRODUCT=1; shift ;;
+      --out) OUT=$2; shift 2 ;;
+      --extra) EXTRA=$2; shift 2 ;;
+      *) die "unknown run argument: $1" ;;
+    esac
+  done
+  [ -n "$EXE" ] && [ -n "$TF_ROOT" ] && [ -n "$DEMO" ] && [ -n "$TICK" ] || die "run needs --exe --tf-root --demo --tick"
+  [ -x "$EXE" ] || [ -f "$EXE" ] || die "exe not found: $EXE"
+  mkdir -p "$OUT" || die "cannot create $OUT"
+  [ -n "$MOTION_TICKS" ] || MOTION_TICKS="$TICK,$((TICK + 8)),$((TICK + 16)),$((TICK + 24))"
+  local verdict=PASS
+
+  # 0. the parsers themselves
+  selftest >"$OUT/selftest.txt" || { say "POSE-STAGE selftest=FAIL (see $OUT/selftest.txt)"; verdict=FAIL; }
+
+  # 1. reference semantics (no capture, no lock)
+  if [ -n "$PROBE" ]; then
+    [ -n "$MODELS" ] || die "--probe needs --models"
+    "$PROBE" --root-diagnose-selftest >"$OUT/rootdiag-selftest.txt" 2>&1
+    grep -q '^ROOTDIAG-SELFTEST=PASS' "$OUT/rootdiag-selftest.txt" || { say "POSE-STAGE rootdiag-selftest=FAIL"; verdict=FAIL; }
+    local strict=""; [ "$STRICT_PRODUCT" -eq 1 ] && strict="--require-product"
+    "$PROBE" --root-diagnose --quiet --tf-root "$TF_ROOT" --model "$MODELS" $strict >"$OUT/rootdiag.txt" 2>&1
+    local prc=$?
+    grep -E '^(ROOTDIAG-SUMMARY|ROOTDIAG-HINT|ROOT-DIAG=|PRODUCT-MATCH=)' "$OUT/rootdiag.txt"
+    [ "$prc" -eq 0 ] || { say "POSE-STAGE rootdiag=FAIL rc=$prc"; verdict=FAIL; }
+  fi
+
+  # 2. the animated frame must be upright
+  if capture animated "$TICK"; then
+    upright_check "$OUT/animated.trace" "$TICK" | tee "$OUT/upright.txt"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || { say "POSE-STAGE upright=FAIL"; verdict=FAIL; }
+  else
+    say "POSE-STAGE upright=FAIL (capture)"; verdict=FAIL
+  fi
+
+  # 3. negative control: bind matrices must NOT pass (proves drawn= is wired)
+  if capture bindctl "$TICK" --entity-bind-pose-mutation; then
+    upright_check "$OUT/bindctl.trace" "$TICK" >"$OUT/bindctl.txt"
+    local brc=$?
+    if [ "$brc" -eq 1 ] && grep -q 'reason=drawn-with-bind-matrices' "$OUT/bindctl.txt"; then
+      say "POSE-STAGE negative-control=PASS (bind matrices rejected)"
+    else
+      say "POSE-STAGE negative-control=FAIL rc=$brc (the gate accepted a bind-pose draw)"; verdict=FAIL
+    fi
+  else
+    say "POSE-STAGE negative-control=FAIL (capture)"; verdict=FAIL
+  fi
+
+  # 4. C3: moving legs actually move
+  local traces=() t
+  IFS=',' read -r -a ticks <<<"$MOTION_TICKS"
+  for t in "${ticks[@]}"; do
+    if capture "motion-$t" "$t"; then traces+=("$OUT/motion-$t.trace"); else verdict=FAIL; fi
+  done
+  if [ "${#traces[@]}" -ge 2 ]; then
+    motion_check "${traces[@]}" | tee "$OUT/motion.txt"
+    local mrc=${PIPESTATUS[0]}
+    if [ "$mrc" -eq 3 ]; then
+      say "POSE-STAGE motion=FAIL (no moving player with >=2 samples; pick ticks where a player runs)"; verdict=FAIL
+    elif [ "$mrc" -ne 0 ]; then
+      say "POSE-STAGE motion=FAIL"; verdict=FAIL
+    fi
+  else
+    say "POSE-STAGE motion=FAIL (fewer than two motion captures)"; verdict=FAIL
+  fi
+
+  say "POSE-INVARIANTS=$verdict out=$OUT"
+  [ "$verdict" = PASS ]
+}
+
+case "${1:-}" in
+  selftest) selftest ;;
+  trace) shift; [ $# -ge 1 ] || die "trace <file> [--tick T] [--entity E]"
+         f=$1; shift; tk=""; en=""
+         while [ $# -gt 0 ]; do case "$1" in --tick) tk=$2; shift 2 ;; --entity) en=$2; shift 2 ;; *) die "unknown: $1" ;; esac; done
+         [ -f "$f" ] || die "no such trace: $f"
+         upright_check "$f" "$tk" "$en" ;;
+  motion) shift; [ $# -ge 1 ] || die "motion <file>..."; motion_check "$@" ;;
+  run) shift; run_gate "$@" ;;
+  *) sed -n '2,40p' "$0"; exit 2 ;;
+esac

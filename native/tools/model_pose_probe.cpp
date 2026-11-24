@@ -8,6 +8,7 @@
 #include "entity_overlay.h"
 #include "entity_id_color.h"
 #include "model_loader.h"
+#include "root_diagnosis.h"
 
 #include <algorithm>
 #include <cctype>
@@ -2169,7 +2170,11 @@ int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "--helper-skin-selftest") return helperSkinSelfTest();
   if (argc == 2 && std::string(argv[1]) == "--entity-id-selftest") return entityIdSelfTest();
   if (argc == 2 && std::string(argv[1]) == "--posegrid-selftest") return poseGridSelfTest();
+  if (argc >= 2 && std::string(argv[1]) == "--root-diagnose-selftest") {
+    return tf2::native::probe::rootDiagnoseSelfTest(argc == 3 && std::string(argv[2]) == "--require-product");
+  }
   for (int i = 1; i < argc; ++i) {
+    if (std::string(argv[i]) == "--root-diagnose") return tf2::native::probe::rootDiagnose(argc, argv);
     if (std::string(argv[i]) == "--lod-report") return lodReport(argc, argv);
     if (std::string(argv[i]) == "--player-animation-test") return playerAnimationTest(argc, argv);
     if (std::string(argv[i]) == "--player-animation-event-census") return playerAnimationEventCensus(argc, argv);
