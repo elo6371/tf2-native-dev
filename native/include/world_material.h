@@ -774,12 +774,14 @@ struct BspFixtureFace {
   // face's luxels to land inside its own box sets these to match the corners.
   float luAxis[4] = {1.0f, 0.0f, 0.0f, 0.0f};
   float lvAxis[4] = {0.0f, 1.0f, 0.0f, 0.0f};
-  // texInfo flags. The parser reads four bits and ignores the rest: bit 2
-  // (value 2) and bit 3 (value 4) mark a sky face and the parser skips it
-  // entirely (counting it in skyFaces); bit 7 (value 64) and bit 8 (value 128)
-  // skip it as a trigger; bit 4 (value 8) marks water. There is no lightmap
-  // bit: whether a face has one is decided by styles[0], lightOffset and the
-  // samples box alone, which is why the fixture sets those instead.
+  // texInfo flags: the BSP's surface word, whose named bits live in bsp_map.h.
+  // A fixture that wants a face ignored can set one of the four not-drawn bits
+  // (SURF_NODRAW, SURF_TRIGGER, SURF_HINT, SURF_SKIP) -- each is counted under
+  // its own name, so a fixture can also pin which reason it exercised. The two
+  // sky bits (SURF_SKY2D | SURF_SKY) divert the face to skyFaces instead, and
+  // SURF_WARP marks water. There is no lightmap bit: whether a face has one is
+  // decided by styles[0], lightOffset and the samples box alone, which is why
+  // the fixture sets those instead.
   std::int32_t flags = 0;
   std::int32_t texDataIndex = 0;
   // Lighting slice for this face. The parser reads samplesW*samplesH*4 bytes at

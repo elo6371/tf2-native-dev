@@ -1324,6 +1324,40 @@ std::vector<FixtureCase> buildCases() {
     cases.push_back(std::move(item));
   }
 
+  // ---- 9. the four not-drawn surface bits are counted apart -----------------
+  {
+    FixtureCase item;
+    item.name = "surf-not-drawn-counters";
+    // One face that must draw, plus one face per not-drawn bit. All five share
+    // geometry, material and lightmap, so the only thing that can separate them
+    // is the flags word: renderedFaceCount must be 1 and each counter exactly 1.
+    // Four separate counters feed this case rather than one merged "skipped";
+    // a regression that folded them back into one would keep the total right
+    // and turn every individual check red.
+    tf2::native::appendLuxel(item.fixture.lighting, 255, 255, 255, 0);
+    item.fixture.faces.push_back(lightmapQuad());
+    for (const std::int32_t bit : {tf2::native::SURF_NODRAW, tf2::native::SURF_TRIGGER,
+             tf2::native::SURF_HINT, tf2::native::SURF_SKIP}) {
+      tf2::native::BspFixtureFace face = lightmapQuad();
+      face.flags = bit;
+      item.fixture.faces.push_back(face);
+    }
+    item.straight = [](const tf2::native::BspMap& map,
+        const tf2::native::WorldCapabilityReadings&) {
+      std::vector<Check> checks;
+      checks.push_back(checkNum("faces", map.faceCount, std::size_t{5}));
+      checks.push_back(checkNum("renderedFaces", map.renderedFaceCount, std::size_t{1}));
+      checks.push_back(checkNum("triangles", map.triangleCount, std::size_t{2}));
+      checks.push_back(checkNum("skyFaces", map.skyFaces, std::size_t{0}));
+      checks.push_back(checkNum("skippedNoDraw", map.facesSkippedNoDraw, std::size_t{1}));
+      checks.push_back(checkNum("skippedTrigger", map.facesSkippedTrigger, std::size_t{1}));
+      checks.push_back(checkNum("skippedHint", map.facesSkippedHint, std::size_t{1}));
+      checks.push_back(checkNum("skippedSkip", map.facesSkippedSkip, std::size_t{1}));
+      return checks;
+    };
+    cases.push_back(std::move(item));
+  }
+
   return cases;
 }
 

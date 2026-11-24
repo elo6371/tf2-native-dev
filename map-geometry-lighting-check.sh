@@ -674,12 +674,19 @@ PY
   rendered=$(field "$faces" rendered)
   skyfaces=$(field "$faces" sky)
   nodraw=$(field "$faces" skippedNoDraw)
+  trigger=$(field "$faces" skippedTrigger)
+  hint=$(field "$faces" skippedHint)
+  skip=$(field "$faces" skippedSkip)
   invalid=$(field "$faces" skippedInvalid)
   brushskipped=$(field "$faces" skippedBrushModel)
   worldfaces=$(field "$faces" worldFaces)
   brushfaces=$(field "$faces" brushFaces)
-  if [[ -n $total && -n $rendered && -n $skyfaces && -n $nodraw && -n $invalid && -n $brushskipped ]]; then
-    assert_eq "face partition rendered+sky+skippedNoDraw+skippedInvalid+skippedBrushModel" "$((rendered + skyfaces + nodraw + invalid + brushskipped))" "$total"
+  # T108: the not-drawn term is four counters now (nodraw / trigger / hint / skip),
+  # one per bit a face can carry, so the partition is asserted over all four and a
+  # map that hides a trigger volume cannot pass by being counted as a compiler
+  # omission.
+  if [[ -n $total && -n $rendered && -n $skyfaces && -n $nodraw && -n $trigger && -n $hint && -n $skip && -n $invalid && -n $brushskipped ]]; then
+    assert_eq "face partition rendered+sky+skippedNoDraw+skippedTrigger+skippedHint+skippedSkip+skippedInvalid+skippedBrushModel" "$((rendered + skyfaces + nodraw + trigger + hint + skip + invalid + brushskipped))" "$total"
   else
     failure "$MAP: the face account is incomplete: ${faces:-no faces line}"
   fi

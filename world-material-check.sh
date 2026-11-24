@@ -178,15 +178,19 @@ echo "=== 2/8 every synthetic fixture passes ==="
 # green run is a statement about the parser and the capability layer together.
 FIX=$("$EXE" --fixture 2>&1)
 echo "$FIX" > "$OUT/fixture-straight.txt"
-# T8 (2026-10-16): 10 fixtures and 127 checks. The tenth is `skybox-six-distinct`,
+# T8 (2026-10-16): 10 fixtures and 127 checks. T108 adds an eleventh,
+# `surf-not-drawn-counters` (8 checks): five identical quads, one clean and one per
+# not-drawn surface bit, which pin the four counters separately -- a regression
+# that merged SURF_NODRAW with SURF_TRIGGER again would keep the total right and
+# turn the individual checks red. The tenth is `skybox-six-distinct`,
 # which gives each of the six sides its own flat colour and then asserts, per cube
 # index, the direction, the suffix, both paths and one sampled pixel. It adds 37
 # checks (6 x 6 + one "six different images") and is the only case in this file
 # that can tell rt from dn: every counter below it -- vmtFound, texturesResolved,
 # texturesDecoded, sizes, decodedBytes -- is unchanged by two suffixes trading
 # places.
-assert_eq "fixtures" "$(count "$FIX" fixtures)" "10"
-assert_eq "fixture checks" "$(count "$FIX" checks)" "127"
+assert_eq "fixtures" "$(count "$FIX" fixtures)" "11"
+assert_eq "fixture checks" "$(count "$FIX" checks)" "135"
 assert_eq "fixture failures" "$(count "$FIX" bad)" "0"
 
 echo
@@ -198,12 +202,12 @@ echo "$MUT" > "$OUT/fixture-mutation.txt"
 assert_eq "mutations executed" "$(count "$MUT" mutations)" "7"
 assert_eq "mutation failures" "$(count "$MUT" mutationBad)" "0"
 assert_eq "total failures with mutations" "$(count "$MUT" bad)" "0"
-# Straight plus mutated assertions: 127 + 30. Pinned so a fixture that quietly
+# Straight plus mutated assertions: 135 + 30. Pinned so a fixture that quietly
 # stops asserting anything cannot pass by shrinking. The mutation count is still
 # 7: `skybox-six-distinct` has no data mutation, because the defect it catches is
 # a swap in the product's suffix table, which is a source mutation -- applied by
 # world-render-reliability-check.sh, not by this file.
-assert_eq "assertions with mutations" "$(count "$MUT" checks)" "157"
+assert_eq "assertions with mutations" "$(count "$MUT" checks)" "165"
 
 echo
 echo "=== 4/8 the real map's six capabilities, pinned ==="

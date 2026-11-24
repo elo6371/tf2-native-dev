@@ -7,6 +7,33 @@
 
 namespace tf2::native {
 
+// The surface bits the parser reads out of `texinfo_t::flags`, the BSP's own
+// 16-bit surface word (`bspfile.h` names them SURF_*). They are named because a
+// mask cannot say which decision it made: the old `0xC0` read as "the no-draw
+// bits" while it was two different facts at once -- a surface the compiler
+// omitted (SURF_NODRAW) and the face of a trigger volume (SURF_TRIGGER) -- and
+// it could not see SURF_HINT or SURF_SKIP at all.
+//
+// What each bit means to this parser, and to Source:
+//   SURF_SKY2D   0x2   a 2D sky surface; its polygon goes to the sky list, not the world buffer.
+//   SURF_SKY     0x4   a sky surface; the same, in 3D.
+//   SURF_WARP    0x8   a water surface; drawn through the water pass and never tiled.
+//   SURF_NODRAW  0x80  the surface must not be drawn. A compile-time omission.
+//   SURF_TRIGGER 0x40  the face belongs to a trigger brush. A trigger volume is
+//                      collision and volume data; it was never drawable geometry.
+//   SURF_HINT   0x100  a vis hint. The compiler consumes its plane for BSP and
+//                      visibility; the face itself is not a drawable surface.
+//   SURF_SKIP   0x200  a surface the compiler marked as never drawn.
+// All four mean "emit no triangle", so counting them apart moves no triangle:
+// it makes the reason part of the count instead of a guess about the count.
+constexpr std::int32_t SURF_SKY2D = 0x2;
+constexpr std::int32_t SURF_SKY = 0x4;
+constexpr std::int32_t SURF_WARP = 0x8;
+constexpr std::int32_t SURF_TRIGGER = 0x40;
+constexpr std::int32_t SURF_NODRAW = 0x80;
+constexpr std::int32_t SURF_HINT = 0x100;
+constexpr std::int32_t SURF_SKIP = 0x200;
+
 struct BspVertex { float x = 0; float y = 0; float z = 0; };
 struct BspTriangle {
   BspVertex a; BspVertex b; BspVertex c;
@@ -252,10 +279,20 @@ struct BspMap {
   // it is counted rather than inferred from faceCount - renderedFaceCount,
   // because a face can also be skipped by the triangle budget.
   std::size_t facesSkippedInvalid = 0;
-  // Faces the map itself marks not-drawn (`SURF_NODRAW`/`SURF_HINT` bits
-  // 64/128). They are geometry the renderer is supposed to omit, so they must
-  // not be counted as missing surfaces.
+  // Faces the map itself says not to draw, counted by the reason the map gives
+  // (the bits are named in bsp_map.h). They are geometry the renderer is
+  // supposed to omit, so none of them may be counted as a missing surface -- but
+  // "omitted by the compiler" and "a trigger volume that was never a surface"
+  // are different facts about a map, and one counter for both is a counter that
+  // cannot be checked against the file.
+  //   facesSkippedNoDraw   SURF_NODRAW: the compiler omitted the surface
+  //   facesSkippedTrigger  SURF_TRIGGER: a trigger brush face
+  //   facesSkippedHint     SURF_HINT: a vis hint's face
+  //   facesSkippedSkip     SURF_SKIP: a face the compiler marked never-drawn
   std::size_t facesSkippedNoDraw = 0;
+  std::size_t facesSkippedTrigger = 0;
+  std::size_t facesSkippedHint = 0;
+  std::size_t facesSkippedSkip = 0;
   // T83: how the face lump splits. Model 0 (worldspawn) owns [0, worldFaceCount);
   // every other dmodel is a brush entity -- func_brush, doors, breakables -- and
   // those faces live in the same lumps at their compile-time position. The

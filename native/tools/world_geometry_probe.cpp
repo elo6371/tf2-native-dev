@@ -315,12 +315,19 @@ int main(int argc, char** argv) {
   // on any map that hides a brush model (snakewater: 12825 + 3278 = 16103). The
   // term is appended rather than inserted so the substring the older gate pins
   // (.. skippedInvalid=0) still matches.
+  // T108: the not-drawn faces are printed by the reason the map gives, after the
+  // older fields so every substring a gate already pins still matches. The sum
+  // stays a partition: skippedNoDraw + skippedTrigger + skippedHint + skippedSkip
+  // is what the one counter used to hold.
   std::printf("geometry faces total=%zu rendered=%zu sky=%zu skippedNoDraw=%zu skippedInvalid=%zu"
-              " skippedBrushModel=%zu worldFaces=%zu brushFaces=%zu\n",
+              " skippedBrushModel=%zu worldFaces=%zu brushFaces=%zu"
+              " skippedTrigger=%zu skippedHint=%zu skippedSkip=%zu\n",
               map.faceCount, map.renderedFaceCount, map.skyFaces,
               map.facesSkippedNoDraw, map.facesSkippedInvalid,
               map.brushFacesSkipped, map.worldFaceCount,
-              map.brushFacesDrawn + map.brushFacesSkipped);
+              map.brushFacesDrawn + map.brushFacesSkipped,
+              map.facesSkippedTrigger, map.facesSkippedHint,
+              map.facesSkippedSkip);
   // T26: the sky faces as geometry rather than as a count. `triangleCount` above
   // is the product's buffer and must not include them; this line says how many
   // polygons the sky brushes contribute, which is what the `--world-geometry
