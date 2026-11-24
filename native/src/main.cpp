@@ -570,6 +570,15 @@ std::size_t g_overlayPaintedSlots = 0;
 std::size_t g_staticPropPaintedModels = 0;
 std::size_t g_staticPropPaintedSlots = 0;
 std::size_t g_overlaySampledTicks = 0;
+// G-2: the rowsHash the pose trace emitted for each entity on the frame being
+// drawn, checked against the hash the renderer uploaded once the draw returns.
+// A trace that measured a matrix the GPU never saw shows up as a mismatch
+// instead of as a reading nobody can audit.
+struct TracedRowsHash {
+  std::int32_t entityIndex;
+  std::uint32_t rowsHash;
+};
+std::vector<TracedRowsHash> g_tracedRowsHashes;
 std::size_t g_overlayFramesWithList = 0;
 // What the last built list contained, as scalars so the trace prints one line
 // whatever the list size. `lastDisabled` is the one that makes "the toggle is
@@ -16028,9 +16037,41 @@ bool outlineVertexExtent = false;
                   uprightWorld.horizontalScale = renderer.worldHorizontalScale();
                   uprightWorld.zScale = renderer.worldHorizontalScale();
                   tf2::native::EntityModelInstanceRows uprightRows;
+                  // The ruler asks the product which rule this frame is drawn
+                  // by: entityDrawSkipsPermutation is the same function the
+                  // renderer calls, so a tree without the skinned term builds
+                  // Y-up rows and says so, and an A1b tree builds the pure
+                  // placement. Never hard-code either answer here -- a ruler
+                  // that assumes the new rule reads the old product as fallen,
+                  // and one that assumes the old rule cancels the product's own
+                  // compensation and reads the old product as standing.
+                  // G-2: one predicate, shared with the renderer. The skinned
+                  // term is true only when the pose actually reaches the screen:
+                  // the bind-pose mutation withholds the skin matrices, so that
+                  // frame is drawn through the bind path and keeps the
+                  // permutation -- the ruler must build what was drawn.
+                  const bool uprightSkinnedDraw = !sampled.bindPose
+                    && !sampled.skinMatrices.empty() && !entityBindPoseMutation;
                   const bool uprightRowsBuilt = tf2::native::buildEntityModelInstanceRows(
                     draw.origin, draw.angles, draw.hasAngles, uprightWorld, uprightRows,
-                    draw.sourceModelSpace);
+                    tf2::native::entityDrawSkipsPermutation(
+                      draw.sourceModelSpace, uprightSkinnedDraw));
+                  // G-2: the hash of the rows this reading was taken from is
+                  // printed here and compared with the renderer's uploaded hash
+                  // after the draw. The mutation flips one bit on purpose so the
+                  // comparison itself can be proved to catch drift.
+                  std::uint32_t uprightRowsHash = 0u;
+                  if (uprightRowsBuilt) {
+                    uprightRowsHash = tf2::native::hashEntityModelInstanceRows(uprightRows);
+                    if (std::getenv("TF2_NATIVE_ROWSHASH_MUTATION") != nullptr) {
+                      uprightRowsHash ^= 1u;
+                    }
+                  }
+                  draw.traceRowsHash = uprightRowsHash;
+                  if (uprightRowsHash != 0u) {
+                    g_tracedRowsHashes.push_back({
+                      static_cast<std::int32_t>(instance.entityIndex), uprightRowsHash});
+                  }
                   // This is the draw's own decision, one line below: when it fires,
                   // the entity is drawn through the mesh's bind matrices and the
                   // animated pose never reaches the screen. The line then says
@@ -16050,7 +16091,7 @@ bool outlineVertexExtent = false;
                     tf2::native::measurePoseUpright(*binding,
                       sampled.boneModelMatrices,
                       uprightRowsBuilt ? uprightRows.positionRows : nullptr);
-                  traceFmt("anim: upright tick=%d ent=%d model=%s mode=%s state=%s drawn=%s found=%d missing=%s ordered=%d upDot=%.4f height=%.4f legs=%d legDev=%.4f nonFinite=%zu",
+                  traceFmt("anim: upright tick=%d ent=%d model=%s mode=%s state=%s drawn=%s found=%d missing=%s ordered=%d upDot=%.4f height=%.4f legs=%d legDev=%.4f nonFinite=%zu rowsHash=%08x",
                     static_cast<int>(resolvedSceneTick),
                     static_cast<int>(instance.entityIndex),
                     instance.modelPath.c_str(),
@@ -16065,7 +16106,8 @@ bool outlineVertexExtent = false;
                     static_cast<double>(upright.heightRatio),
                     upright.legsFound ? 1 : 0,
                     static_cast<double>(upright.legDevDeg),
-                    upright.nonFinite);
+                    upright.nonFinite,
+                    static_cast<unsigned>(uprightRowsHash));
                 }
               }
               if (!sampled.bindPose && !sampled.skinMatrices.empty()
@@ -18278,6 +18320,38 @@ bool outlineVertexExtent = false;
         // line describes a frame that exists.
         traceWorldDraw();
         traceOutlineDraw();
+        // G-2: prove the upright reading measured the matrix the GPU was
+        // handed, not merely one built by the same recipe. Consumed and
+        // cleared here, so an entity the renderer refused shows as gpu=-
+        // rather than as a silent pass.
+        if (!g_tracedRowsHashes.empty()) {
+          std::size_t rowsChecked = 0;
+          std::size_t rowsMismatched = 0;
+          std::size_t rowsUnverified = 0;
+          for (const auto& traced : g_tracedRowsHashes) {
+            std::uint32_t uploadedRowsHash = 0;
+            const bool uploaded = g_renderer->entityModelUploadedRowsHash(
+              traced.entityIndex, uploadedRowsHash);
+            if (!uploaded) {
+              ++rowsUnverified;
+              traceFmt("anim: rowscheck ent=%d trace=%08x gpu=- match=0",
+                static_cast<int>(traced.entityIndex),
+                static_cast<unsigned>(traced.rowsHash));
+              continue;
+            }
+            const bool match = uploadedRowsHash == traced.rowsHash;
+            ++rowsChecked;
+            if (!match) ++rowsMismatched;
+            traceFmt("anim: rowscheck ent=%d trace=%08x gpu=%08x match=%d",
+              static_cast<int>(traced.entityIndex),
+              static_cast<unsigned>(traced.rowsHash),
+              static_cast<unsigned>(uploadedRowsHash),
+              match ? 1 : 0);
+          }
+          traceFmt("anim: rowscheck summary checked=%zu mismatched=%zu unverified=%zu",
+            rowsChecked, rowsMismatched, rowsUnverified);
+          g_tracedRowsHashes.clear();
+        }
         // F0-c: the renderer cannot write the trace itself, so the frame that lost a
         // resource says so here. Printed on the frame the totals moved, so a healthy
         // run pays nothing for it.

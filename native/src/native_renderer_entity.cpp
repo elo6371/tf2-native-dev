@@ -562,6 +562,8 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
   entityModelInstanceRejectedBadMesh_ = 0;
   entityModelInstanceRejectedNonFinite_ = 0;
   entityModelInstanceRejectedBudget_ = 0;
+  // G-2: only rows uploaded THIS update may vouch for an entity.
+  entityModelUploadedRowsHash_.clear();
   for (std::size_t i = 0; i < instances.size(); ++i) {
     const auto& instance = instances[i];
     const auto reject = [&](std::size_t& entityCounter) {
@@ -595,8 +597,11 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
       && instance.boneCount > 0
       && static_cast<std::size_t>(instance.boneOffset) + instance.boneCount <= entityBoneMatrixCount_;
     EntityModelInstanceRows rows;
+    // G-2: the permutation decision comes from the shared predicate, never from
+    // a literal here, so the pose trace (which calls the same function with the
+    // same inputs) cannot measure a frame this branch did not draw.
     if (!buildEntityModelInstanceRows(instance.origin, instance.angles, instance.hasAngles,
-          world, rows, instance.sourceModelSpace || skinned)) {
+          world, rows, entityDrawSkipsPermutation(instance.sourceModelSpace, skinned))) {
       reject(entityModelInstanceRejectedNonFinite_);
       continue;
     }
@@ -663,6 +668,12 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     for (int row = 0; row < 3; ++row) {
       for (int column = 0; column < 4; ++column) gpu.position[row][column] = rows.positionRows[row * 4 + column];
       for (int column = 0; column < 3; ++column) gpu.normal[row][column] = rows.normalRows[row * 3 + column];
+    }
+    // G-2: the rows above are the instance's GPU record; remember their hash so
+    // the trace's rowsHash can be checked against what was actually drawn.
+    if (instance.entityIndex >= 0) {
+      entityModelUploadedRowsHash_[instance.entityIndex] =
+        hashEntityModelInstanceRows(rows);
     }
     // T105/task-37 Half B: this instance's baked ambient cube -> one slot in the
     // frame table. The slot rides in gpu.normal[0][3], the .w of the first normal

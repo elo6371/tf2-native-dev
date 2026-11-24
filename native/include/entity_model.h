@@ -332,6 +332,22 @@ struct EntityModelInstanceRows {
   float normalRows[9] = {};
 };
 
+// ---- G-2: the one permutation rule ----------------------------------------
+// The rows either carry the historical Y-up VVD -> Z-up world permutation or
+// they do not, and the renderer and the pose trace MUST ask the same question:
+// a ruler that hardcodes either answer measures a matrix the GPU never drew,
+// and the red it reports is then the ruler's own arithmetic (T108 review,
+// 2026-11-25). This function is the only place the rule is written down; a tree
+// changes THIS body, never a call site, and both sides follow.
+//
+// This body is the post-A1b truth: a skin matrix is boneModel (Z-up model
+// space) * poseToBone (Y-up bind mesh space), so a skinned vertex already
+// arrives in Z-up and skin matrices skip the permutation. The raw bind-pose
+// path keeps it because there the vertex really is the Y-up VVD position.
+inline bool entityDrawSkipsPermutation(bool sourceModelSpace, bool skinned) {
+  return sourceModelSpace || skinned;
+}
+
 // One Source AngleMatrix plus the world-cube normalize, for dot(row, float4(local, 1)).
 // Normal rows are the same rotation without translation or scale.
 //
@@ -348,6 +364,12 @@ bool buildEntityModelInstanceRows(
   bool hasAngles,
   const EntityModelWorldMap& world,
   EntityModelInstanceRows& rows, bool sourceModelSpace = false);
+
+// G-2: FNV-1a (32-bit) over the 12 position rows exactly as they reach the GPU.
+// The pose trace prints it for the rows it built; the renderer records it for
+// the rows it uploaded; the gate refuses a reading whose two hashes differ, so
+// renderer/trace drift becomes a number instead of a silent PASS.
+std::uint32_t hashEntityModelInstanceRows(const EntityModelInstanceRows& rows);
 
 // Compose a map model's live Source pose with its moveparent chain. Bone
 // attachments and absent/cyclic parents are refused rather than drawn at a
