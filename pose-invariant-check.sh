@@ -266,13 +266,27 @@ run_gate() {
   # 1. reference semantics (no capture, no lock)
   if [ -n "$PROBE" ]; then
     [ -n "$MODELS" ] || die "--probe needs --models"
-    "$PROBE" --root-diagnose-selftest >"$OUT/rootdiag-selftest.txt" 2>&1
-    grep -q '^ROOTDIAG-SELFTEST=PASS' "$OUT/rootdiag-selftest.txt" || { say "POSE-STAGE rootdiag-selftest=FAIL"; verdict=FAIL; }
+    # Exit codes (root_diagnosis.h): 0 all pass, 1 reference broken (or product
+    # mismatch under --require-product), 3 reference sound + product mismatch.
+    # The verdict is read from the printed lines as well, so a stale binary that
+    # still exits 0 on a product mismatch cannot pass this stage either.
     local strict=""; [ "$STRICT_PRODUCT" -eq 1 ] && strict="--require-product"
-    "$PROBE" --root-diagnose --quiet --tf-root "$TF_ROOT" --model "$MODELS" $strict >"$OUT/rootdiag.txt" 2>&1
+    "$PROBE" --root-diagnose-selftest $strict >"$OUT/rootdiag-selftest.txt" 2>&1
+    local src=$?
+    grep -q '^ROOTDIAG-SELFTEST=PASS' "$OUT/rootdiag-selftest.txt" || { say "POSE-STAGE rootdiag-selftest=FAIL rc=$src"; verdict=FAIL; }
+    if [ "$STRICT_PRODUCT" -eq 1 ] && ! grep -q '^PRODUCT-FIXTURE=PASS' "$OUT/rootdiag-selftest.txt"; then
+      say "POSE-STAGE product-fixture=FAIL rc=$src"; verdict=FAIL
+    fi
+    "$PROBE" --root-diagnose --quiet --up z --tf-root "$TF_ROOT" --model "$MODELS" $strict >"$OUT/rootdiag.txt" 2>&1
     local prc=$?
-    grep -E '^(ROOTDIAG-SUMMARY|ROOTDIAG-HINT|ROOT-DIAG=|PRODUCT-MATCH=)' "$OUT/rootdiag.txt"
-    [ "$prc" -eq 0 ] || { say "POSE-STAGE rootdiag=FAIL rc=$prc"; verdict=FAIL; }
+    grep -E '^(ROOTDIAG-HULL|ROOTDIAG-SUMMARY|ROOTDIAG-HINT|ROOT-DIAG=|PRODUCT-MATCH=)' "$OUT/rootdiag.txt"
+    if ! grep -q '^ROOT-DIAG=PASS' "$OUT/rootdiag.txt"; then
+      say "POSE-STAGE rootdiag=FAIL rc=$prc (reference reading not sound)"; verdict=FAIL
+    elif [ "$STRICT_PRODUCT" -eq 1 ] && ! grep -q '^PRODUCT-MATCH=PASS' "$OUT/rootdiag.txt"; then
+      say "POSE-STAGE product-match=FAIL rc=$prc"; verdict=FAIL
+    elif ! grep -q '^PRODUCT-MATCH=PASS' "$OUT/rootdiag.txt"; then
+      say "POSE-STAGE product-match=REPORTED rc=$prc (not gated without --strict-product)"
+    fi
   fi
 
   # 2. the animated frame must be upright

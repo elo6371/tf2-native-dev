@@ -799,7 +799,7 @@ const char* gateName(Gate g) {
 struct Options {
   std::string tfRoot;
   std::vector<std::string> models;
-  std::string upMode = "bind";  // bind | z | mesh: which axis "upright" is measured along
+  std::string upMode = "z";  // z (default, ruling 2026-11-24: Source model space is Z-up) | bind | mesh
   std::vector<std::string> sequences{"auto"};
   std::vector<std::string> frames{"0", "mid", "last"};
   std::vector<std::string> uprightPrefixes{"stand_", "run_", "walk_"};
@@ -901,6 +901,13 @@ struct ModelResult {
   std::size_t unsortedChains = 0;
   std::size_t refFailures = 0;
   std::size_t lastFrameSections = 0;
+  // C8: the MDL header's own hull, read independently of every rotation rule.
+  bool hullOk = false;
+  std::size_t hullMeasured = 0;
+  std::size_t hullSrcInside = 0;
+  std::size_t hullProdInside = 0;
+  std::size_t hullSrcEyeOk = 0;
+  std::size_t hullProdEyeOk = 0;
 };
 
 Bytes readAssetBytes(const AssetRoot& root, const std::string& path) {
@@ -952,6 +959,77 @@ void printKeyBones(const std::string& where, const KeyBones& k, const std::vecto
 }
 
 // ---------------------------------------------------------------------------
+// C8: studiohdr_t hull / eyeposition (offsets 80 / 104 / 116, v44-49)
+// ---------------------------------------------------------------------------
+// studiomdl writes the hull and the eye position into the header from the
+// compiled reference skeleton in MODEL space. Nothing in this probe or in the
+// product rotates them, so "do the head and feet land inside the hull, and is
+// the head near the eye height" is a verdict on the pose that does not depend
+// on any up-axis convention either side argued for.
+constexpr std::size_t kHdrEyePosition = 80;
+constexpr std::size_t kHdrHullMin = 104;
+constexpr std::size_t kHdrHullMax = 116;
+constexpr double kHullTolerance = 12.0;   // units: a limb may poke past a tight hull
+constexpr double kEyeTolerance = 18.0;    // units: head bone sits below the eyes
+
+struct StudioHull {
+  bool ok = false;
+  Vec3 min{};
+  Vec3 max{};
+  Vec3 eye{};
+  int tallAxis = 2;
+};
+
+StudioHull readStudioHull(const Bytes& b) {
+  StudioHull h;
+  if (b.size() < kHdrBytes) return h;
+  h.eye = rdVec3(b, kHdrEyePosition);
+  h.min = rdVec3(b, kHdrHullMin);
+  h.max = rdVec3(b, kHdrHullMax);
+  double tallest = -1.0;
+  for (int j = 0; j < 3; ++j) {
+    const auto k = static_cast<std::size_t>(j);
+    if (!std::isfinite(h.min[k]) || !std::isfinite(h.max[k]) || !(h.max[k] > h.min[k])) return h;
+    if (h.max[k] - h.min[k] > tallest) { tallest = h.max[k] - h.min[k]; h.tallAxis = j; }
+  }
+  h.ok = true;
+  return h;
+}
+
+bool insideHull(const StudioHull& h, const Vec3& v) {
+  for (std::size_t j = 0; j < 3; ++j) {
+    if (v[j] < h.min[j] - kHullTolerance || v[j] > h.max[j] + kHullTolerance) return false;
+  }
+  return true;
+}
+
+struct HullReading {
+  bool measured = false;
+  bool inside = false;
+  bool eyeOk = false;
+  Vec3 head{};
+  Vec3 foot{};
+  Vec3 pelvis{};
+};
+
+HullReading hullReading(const std::vector<RawBone>& bones, const KeyBones& k, const Pose& pose,
+    const StudioHull& hull) {
+  HullReading r;
+  if (!hull.ok || !k.measurable() || pose.rot.size() != bones.size()) return r;
+  std::vector<Vec3> mp;
+  std::vector<Quat> mr;
+  compose(bones, pose, mp, mr);
+  r.head = mp[static_cast<std::size_t>(k.head)];
+  r.pelvis = mp[static_cast<std::size_t>(k.pelvis)];
+  r.foot = footPoint(mp, k, kZero, false);
+  r.measured = true;
+  r.inside = insideHull(hull, r.head) && insideHull(hull, r.pelvis) && insideHull(hull, r.foot);
+  const auto axis = static_cast<std::size_t>(hull.tallAxis);
+  r.eyeOk = std::fabs(r.head[axis] - hull.eye[axis]) <= kEyeTolerance;
+  return r;
+}
+
+// ---------------------------------------------------------------------------
 // per model
 // ---------------------------------------------------------------------------
 bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const std::string& modelPath,
@@ -984,6 +1062,16 @@ bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const st
     return false;
   }
   res.loaded = true;
+  const StudioHull hull = readStudioHull(render.bytes);
+  res.hullOk = hull.ok;
+  if (hull.ok) {
+    const char axisName[3] = {'x', 'y', 'z'};
+    std::printf("ROOTDIAG-HULL model=%s hullMin=%s hullMax=%s eye=%s tallAxis=%c\n",
+      model, fmtV(hull.min).c_str(), fmtV(hull.max).c_str(), fmtV(hull.eye).c_str(),
+      axisName[hull.tallAxis]);
+  } else {
+    std::printf("ROOTDIAG-HULL model=%s unreadable\n", model);
+  }
   std::printf("ROOTDIAG-MODEL model=%s animSource=%s separate=%d animBones=%zu renderBones=%zu animdescs=%zu sequences=%zu\n",
     model, binding->animPath.c_str(), binding->separateAnimSource ? 1 : 0, anim.bones.size(),
     render.bones.size(), anim.anims.size(), seqTable.sequences.size());
@@ -1350,6 +1438,25 @@ bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const st
           continue;
         }
 
+        // ---- C8: the header hull, independent of every rotation rule ----
+        if (gate == Gate::Upright && hull.ok) {
+          const HullReading hullSrc = hullReading(anim.bones, keys, src, hull);
+          const HullReading hullProd = prodOk ? hullReading(anim.bones, keys, prod, hull) : HullReading{};
+          if (hullSrc.measured && hullProd.measured) {
+            ++res.hullMeasured;
+            if (hullSrc.inside) ++res.hullSrcInside;
+            if (hullProd.inside) ++res.hullProdInside;
+            if (hullSrc.eyeOk) ++res.hullSrcEyeOk;
+            if (hullProd.eyeOk) ++res.hullProdEyeOk;
+            if (!o.quiet || res.hullMeasured == 1) {
+              std::printf("ROOTDIAG-C8 %s srcHead=%s srcFoot=%s srcInHull=%d srcEye=%d prodHead=%s prodFoot=%s prodInHull=%d prodEye=%d\n",
+                where.c_str(), fmtV(hullSrc.head).c_str(), fmtV(hullSrc.foot).c_str(), hullSrc.inside ? 1 : 0,
+                hullSrc.eyeOk ? 1 : 0, fmtV(hullProd.head).c_str(), fmtV(hullProd.foot).c_str(),
+                hullProd.inside ? 1 : 0, hullProd.eyeOk ? 1 : 0);
+            }
+          }
+        }
+
         // ---- C5: root variants ----
         RefSample refR;
         const bool haveR = refSample(anim, renderBase, ad, frame, refR);
@@ -1426,6 +1533,9 @@ void printSummary(const std::string& model, const ModelResult& r) {
     const Tally& t = r.variant[static_cast<std::size_t>(v)];
     std::printf(" %s=%zu/%zu", kVariantNames[v], t.pass, t.measured);
   }
+  std::printf(" hull=%s hullSrc=%zu/%zu hullProd=%zu/%zu eyeSrc=%zu/%zu eyeProd=%zu/%zu",
+    r.hullOk ? "ok" : "unreadable", r.hullSrcInside, r.hullMeasured, r.hullProdInside, r.hullMeasured,
+    r.hullSrcEyeOk, r.hullMeasured, r.hullProdEyeOk, r.hullMeasured);
   std::printf(" deltaSource=%zu/%zu deltaAltOrder=%zu/%zu deltaProduct=%zu/%zu productMatch=%zu/%zu H1=%s(%zu/%zu root=%zu) mixedLayout=%zu unsortedChains=%zu lastFrameSections=%zu refFailures=%zu\n",
     r.deltaSource.pass, r.deltaSource.measured, r.deltaAlt.pass, r.deltaAlt.measured,
     r.deltaProduct.pass, r.deltaProduct.measured, r.productMatches, r.productSamples,
@@ -1439,6 +1549,13 @@ void printSummary(const std::string& model, const ModelResult& r) {
   if (!r.c2ok) hint("C2: render bind does not round-trip through poseToBone -- the bind reading is wrong; no pose built on it can be trusted");
   if (r.seqFlagMismatch > 0) hint("C3: the product's merged sequence table carries different DELTA/POST flags than the animation source's own seqdesc -- delta layers are being applied with the wrong rule");
   if (!r.c3ok && r.seqFlagMismatch == 0) hint("C3: animation-source bind and render bind disagree (parents or skin identity) -- compare the source and renderBase variants");
+  if (r.hullMeasured > 0) {
+    const double srcShare = static_cast<double>(r.hullSrcInside) / static_cast<double>(r.hullMeasured);
+    const double prodShare = static_cast<double>(r.hullProdInside) / static_cast<double>(r.hullMeasured);
+    if (srcShare >= 0.9 && prodShare < 0.5) hint("C8: the MDL header hull agrees with the REFERENCE pose and not with the product; the product's root rule is the error (independent of any up-axis convention)");
+    else if (prodShare >= 0.9 && srcShare < 0.5) hint("C8: the MDL header hull agrees with the PRODUCT pose and not with the reference; the reference root rule is the error");
+    else hint("C8: the hull does not separate the two poses; read the ROOTDIAG-C8 lines");
+  }
   if (r.h1Hits > 0) hint("H1 CONFIRMED: delta animdescs carry the bind rotation on root/non-chain bones in the product; Source uses identity there, so the bind is applied twice");
   if (s.all() && p.measured > 0 && !p.all()) {
     if (r.variant[kVProductSrcRoot].all()) hint("only the root differs: the product's root rule is the cause");
@@ -1758,7 +1875,7 @@ int usage() {
   std::fprintf(stderr,
     "usage: model_pose_probe --root-diagnose --tf-root <tf> --model <a.mdl>[,<b.mdl>...]\n"
     "         [--sequences auto|all|<index|label>,...] [--frames 0,mid,last|<n>,...]\n"
-    "         [--upright stand_,run_,walk_] [--base <label>] [--up bind|z|mesh] [--min-up 0.8] [--max-dev 15]\n"
+    "         [--upright stand_,run_,walk_] [--base <label>] [--up z|bind|mesh] [--min-up 0.8] [--max-dev 15]\n"
     "         [--quiet] [--dump-bones] [--require-product]\n"
     "       model_pose_probe --root-diagnose-selftest [--require-product]\n");
   return 2;
@@ -1821,7 +1938,10 @@ int rootDiagnoseSelfTest(bool requireProduct) {
   const bool pass = math && refOk;
   std::printf("ROOTDIAG-SELFTEST=%s\nPRODUCT-FIXTURE=%s\n", pass ? "PASS" : "FAIL", productOk ? "PASS" : "FAIL");
   if (!pass) return 1;
-  return (requireProduct && !productOk) ? 1 : 0;
+  // 0 only when the product matches too. A product mismatch is 1 with
+  // --require-product and 3 without it, so a bare run can never read as green.
+  if (!productOk) return requireProduct ? 1 : 3;
+  return 0;
 }
 
 int rootDiagnose(int argc, char** argv) {
@@ -1875,7 +1995,8 @@ int rootDiagnose(int argc, char** argv) {
   std::printf("ROOT-DIAG=%s models=%zu\nPRODUCT-MATCH=%s\n", diagPass ? "PASS" : "FAIL", o.models.size(),
     productPass ? "PASS" : "FAIL");
   if (!diagPass) return 1;
-  return (o.requireProduct && !productPass) ? 1 : 0;
+  if (!productPass) return o.requireProduct ? 1 : 3;
+  return 0;
 }
 
 } // namespace tf2::native::probe

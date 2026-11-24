@@ -35,6 +35,12 @@
 //                         "The pixels changed" is never part of a verdict.
 //   C7 mesh frame         LOD0 vertex bbox and head-minus-foot centroid vs the
 //                         bind skeleton's axis: which frame the drawn mesh is in.
+//   C8 header hull        studiohdr_t hull_min/max and eyeposition: are the
+//                         head, pelvis and feet inside the compiled hull, and
+//                         is the head near the eye height? studiomdl wrote
+//                         these in model space; no rule in this probe or the
+//                         product rotates them, so C8 settles "which pose is
+//                         right" without assuming an up axis.
 //   C6 delta / H1         Delta animdescs: are the root and the bones outside
 //                         the channel chain identity (Source) or bind (the
 //                         suspected double application)? The delta is then
@@ -54,9 +60,10 @@ namespace tf2::native::probe {
 //   [--frames 0,mid,last|<n>,...]             default 0,mid,last
 //   [--upright stand_,run_,walk_]             label prefixes held to the
 //                                             strict upright rule
-//   [--up bind|z|mesh]                        axis 'upright' is measured along:
-//                                             bind skeleton (default), model +Z,
-//                                             or the LOD0 mesh's head-foot axis
+//   [--up z|bind|mesh]                        axis 'upright' is measured along:
+//                                             model +Z (default since the
+//                                             2026-11-24 ruling), the bind
+//                                             skeleton, or the LOD0 mesh axis
 //   [--base <label>]                          base pose for delta layers
 //                                             (default: first stand_ sequence)
 //   [--min-up <0..1>]                         default 0.8
@@ -66,14 +73,17 @@ namespace tf2::native::probe {
 //   [--dump-bones]                            every bone, every sample
 //   [--require-product]                       exit 1 unless the product
 //                                             matches the reference too
-// Exit 0 = ROOT-DIAG PASS (the reference reading is sound: C1/C2 hold and the
-// reference pose is upright on every gated sample), 1 = FAIL, 2 = usage/input.
+// Exit 0 = ROOT-DIAG PASS and PRODUCT-MATCH PASS; 1 = the reference reading is
+// not sound (C1/C2/upright), or the product mismatches under --require-product;
+// 3 = the reference is sound but the product mismatches (no --require-product);
+// 2 = usage / input. A bare run can no longer exit 0 while the product is wrong.
 int rootDiagnose(int argc, char** argv);
 
 // model_pose_probe --root-diagnose-selftest [--require-product]
 // Math checks plus synthetic MDL fixtures (no game files). The fixtures are
-// decoded by the reference AND by the product decoder; a product mismatch is
-// reported per fixture and only fails the exit code with --require-product.
+// decoded by the reference AND by the product decoder. Exit 0 only when both
+// pass; 1 = reference broken (or product mismatch with --require-product);
+// 3 = reference fine, product mismatch.
 int rootDiagnoseSelfTest(bool requireProduct);
 
 } // namespace tf2::native::probe
