@@ -34,12 +34,16 @@ namespace tf2::native::main_internal {
 // HUD pass, on the window wWinMain already created. That window is the product's
 // own, created with the same class and the same --window-size handling, so the
 // client size and the swap chain describe the same surface a product run would.
+// UI-01 (2026-11-24) adds the shell's Direct2D half to that surface: the run turns
+// the shell on, so every resize has to release a LIVE bitmap target on back buffer
+// 0 before ResizeBuffers and rebuild it after -- ten in a row, no 0x887A0001.
 //
 // What it does NOT cover: everything that makes a product run a product run --
 // settings persistence, the demo/tf-root load path, the UI controls, audio, the
 // camera script. It returns before loadSettings() is even called. A green
-// self-test therefore says the renderer survives three resizes and reports a
-// failed HUD upload honestly; it says nothing about playback.
+// self-test therefore says the renderer survives ten resizes with a Direct2D
+// target bound to the back buffer, and reports a failed HUD upload honestly; it
+// says nothing about playback, and nothing is DRAWN with Direct2D yet.
 //
 // Exit codes: 0 pass, 14 initialize failed, 15 at least one check failed.
 int runRendererSelftest(tf2::native::Renderer& renderer, HWND window, bool faultSpecIgnored) {
@@ -73,17 +77,38 @@ int runRendererSelftest(tf2::native::Renderer& renderer, HWND window, bool fault
   }
   expect(renderer.lastError() == S_OK, "initialize.lastError",
     "hr=" + hex(renderer.lastError()) + " stage=" + renderer.initStage());
+  // UI-01: the device is created best effort in the product, but this run asked
+  // for the shell (main.cpp sets it before calling this function), so a silent
+  // Direct2D failure here would otherwise look like a green resize test. The
+  // initial target is created once, from buffer 0, inside initialize().
+  const std::string d2dInitDetail = std::string("enabled=") +
+    (renderer.uiShellEnabled() ? "1" : "0") + " ready=" +
+    (renderer.uiShell().deviceReady() ? "1" : "0") + " target=" +
+    (renderer.uiShell().targetReady() ? "1" : "0") + " creates=" +
+    std::to_string(renderer.uiShell().targetCreates()) + " hr=" +
+    hex(renderer.uiShell().lastError());
+  expect(renderer.uiShell().deviceReady(), "d2d.deviceReady", d2dInitDetail);
+  expect(renderer.uiShell().targetReady(), "d2d.initialTarget", d2dInitDetail);
+  expect(renderer.uiShell().targetCreates() == 1, "d2d.initialTargetCreatedOnce",
+    d2dInitDetail);
+  expect(renderer.uiShell().lastError() == S_OK, "d2d.initialLastError", d2dInitDetail);
 
   RECT initialClient{};
   GetClientRect(window, &initialClient);
   const UINT initialWidth = static_cast<UINT>(initialClient.right);
   const UINT initialHeight = static_cast<UINT>(initialClient.bottom);
 
-  // Three steps, none of them the size the window was created at: Renderer::resize
-  // returns early when the size did not change, and an early return would make
-  // "the unbind never ran" and "there was nothing to unbind" the same reading.
-  UINT sizes[3][2] = { {800u, 600u}, {1280u, 720u}, {640u, 480u} };
-  for (int step = 0; step < 3; ++step) {
+  // UI-01: TEN steps -- the task's acceptance is "ten consecutive resizes, no
+  // 0x887A0001" -- none of them the size the window was created at, and no two of
+  // them the same. Renderer::resize returns early when the size did not change, and
+  // an early return would make "the unbind never ran" and "there was nothing to
+  // unbind" the same reading.
+  constexpr int kResizeSteps = 10;
+  UINT sizes[kResizeSteps][2] = {
+    {800u, 600u}, {1280u, 720u}, {640u, 480u}, {1024u, 768u}, {1366u, 768u},
+    {1600u, 900u}, {720u, 480u}, {960u, 540u}, {1152u, 648u}, {1280u, 800u},
+  };
+  for (int step = 0; step < kResizeSteps; ++step) {
     if (sizes[step][0] == initialWidth && sizes[step][1] == initialHeight) ++sizes[step][0];
   }
 
@@ -103,8 +128,8 @@ int runRendererSelftest(tf2::native::Renderer& renderer, HWND window, bool fault
   renderer.setHudEnabled(true);
   renderer.setHudPrimitives(primitives);
 
-  // ---- phase 1: three resizes, each followed by a full frame --------------
-  for (int step = 0; step < 3; ++step) {
+  // ---- phase 1: ten resizes, each followed by a full frame ----------------
+  for (int step = 0; step < kResizeSteps; ++step) {
     const UINT width = sizes[step][0];
     const UINT height = sizes[step][1];
     const std::size_t unbindBefore = renderer.resizeUnbindCount();
@@ -113,6 +138,11 @@ int runRendererSelftest(tf2::native::Renderer& renderer, HWND window, bool fault
     // releasing nothing and no error code could appear, so the reading belongs in
     // the detail of the assertion rather than as an assertion of its own.
     const bool boundBefore = renderer.renderTargetBound();
+    // UI-01: read the shell's counters before the resize, so the assertions below
+    // can say "exactly one release and one rebuild per resize" rather than "some
+    // counters moved".
+    const std::uint32_t d2dCreatesBefore = renderer.uiShell().targetCreates();
+    const std::uint32_t d2dReleasesBefore = renderer.uiShell().targetReleases();
     renderer.resize(width, height);
     const std::string resizeDetail = "want=" + std::to_string(width) + "x" +
       std::to_string(height) + " hr=" + hex(renderer.lastError()) +
@@ -125,6 +155,27 @@ int runRendererSelftest(tf2::native::Renderer& renderer, HWND window, bool fault
     // pinning the error value would fail the day the runtime got kinder (D-104).
     expect(renderer.lastError() == S_OK, "resize.lastError", resizeDetail);
     expect(renderer.resizeUnbindCount() == unbindBefore + 1, "resize.unbind", resizeDetail);
+    // UI-01: the shell's bitmap target is a reference on back buffer 0, so DXGI
+    // refuses ResizeBuffers (0x887A0001) while one is alive. One release and one
+    // rebuild per resize is the reading that proves both halves ran in that order;
+    // resize.lastError above is the health check that would have caught a target
+    // left behind on the first ResizeBuffers that met it.
+    const std::string d2dDetail = "step=" + std::to_string(step) + " want=" +
+      std::to_string(width) + "x" + std::to_string(height) + " ready=" +
+      (renderer.uiShell().targetReady() ? "1" : "0") + " creates=" +
+      std::to_string(renderer.uiShell().targetCreates() - d2dCreatesBefore) +
+      " releases=" + std::to_string(renderer.uiShell().targetReleases() - d2dReleasesBefore) +
+      " size=" + std::to_string(renderer.uiShell().targetWidth()) + "x" +
+      std::to_string(renderer.uiShell().targetHeight()) + " hr=" +
+      hex(renderer.uiShell().lastError());
+    expect(renderer.uiShell().targetReady(), "resize.d2dTargetReady", d2dDetail);
+    expect(renderer.uiShell().targetCreates() == d2dCreatesBefore + 1,
+      "resize.d2dTargetCreated", d2dDetail);
+    expect(renderer.uiShell().targetReleases() == d2dReleasesBefore + 1,
+      "resize.d2dTargetReleased", d2dDetail);
+    expect(renderer.uiShell().targetWidth() == width &&
+      renderer.uiShell().targetHeight() == height, "resize.d2dTargetSize", d2dDetail);
+    expect(renderer.uiShell().lastError() == S_OK, "resize.d2dLastError", d2dDetail);
 
     const bool drew = renderer.draw(0.05f, 0.06f, 0.08f);
     const std::string drawDetail = "step=" + std::to_string(step) + " hr=" +
@@ -195,12 +246,25 @@ int runRendererSelftest(tf2::native::Renderer& renderer, HWND window, bool fault
     recoveryDetail);
   expect(renderer.hudDrawnRects() == primitives.size(), "disarm.hudRects", recoveryDetail);
 
+  // UI-01: after every resize, exactly one target may be held -- releases plus
+  // one is creates. A resize that rebuilt without releasing (or released without
+  // rebuilding) leaves this difference at 2 or 0, and the per-resize assertions
+  // above already name the step.
+  const std::string d2dCountersDetail = "enabled=" +
+    std::to_string(renderer.uiShellEnabled() ? 1 : 0) + " ready=" +
+    std::to_string(renderer.uiShell().deviceReady() ? 1 : 0) + " creates=" +
+    std::to_string(renderer.uiShell().targetCreates()) + " releases=" +
+    std::to_string(renderer.uiShell().targetReleases());
+  expect(renderer.uiShell().targetCreates() == renderer.uiShell().targetReleases() + 1,
+    "d2d.countersBalanced", d2dCountersDetail);
   const int exitCode = failures == 0 ? 0 : 15;
   traceFmt("renderer-selftest: RESULT=%s checks=%d fail=%d unbind=%zu refused=%zu "
-    "mapRefused=%zu client=%ux%u exit=%d",
+    "mapRefused=%zu client=%ux%u d2d=%d d2dCreates=%u d2dReleases=%u d2dTarget=%ux%u exit=%d",
     failures == 0 ? "PASS" : "FAIL", checks, failures, renderer.resizeUnbindCount(),
     renderer.resourceRefusals(), renderer.resourceMapRefusals(), initialWidth, initialHeight,
-    exitCode);
+    renderer.uiShell().deviceReady() ? 1 : 0, renderer.uiShell().targetCreates(),
+    renderer.uiShell().targetReleases(), renderer.uiShell().targetWidth(),
+    renderer.uiShell().targetHeight(), exitCode);
   std::fprintf(stderr,
     "renderer-selftest: RESULT=%s checks=%d fail=%d unbind=%zu refused=%zu mapRefused=%zu exit=%d\n",
     failures == 0 ? "PASS" : "FAIL", checks, failures, renderer.resizeUnbindCount(),

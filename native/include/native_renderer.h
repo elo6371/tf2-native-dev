@@ -40,6 +40,10 @@
 // without linking a renderer.
 #include "pane_boundary.h"
 #include "world_fov.h"
+// UI-01 (2026-11-24): the Direct2D half of the UI shell. Held by value so its
+// lifetime is the renderer's -- the implicit destructor still works -- and the
+// class owns the back-buffer target that the resize order has to release.
+#include "ui_shell_d2d.h"
 
 namespace tf2::native {
 
@@ -2091,6 +2095,21 @@ public:
   std::size_t resourceRefusals() const { return resourceRefusals_; }
   std::size_t resourceMapRefusals() const { return resourceMapRefusals_; }
   std::size_t resizeUnbindCount() const { return resizeUnbindCount_; }
+
+  // ---- UI-01 (2026-11-24): the shell's Direct2D half ----------------------
+  // --ui-shell on|off sets the switch before initialize(). With it off nothing
+  // creates a Direct2D target, so no D2D object holds a reference on the back
+  // buffer and the frame path is the pre-UI-01 one; with it on the target is
+  // rebuilt after every ResizeBuffers (see the order in resize()).
+  //
+  // The readings exist because the acceptance for this task is "ten resizes in a
+  // row, no 0x887A0001": the counter pair turns "the target was released before
+  // ResizeBuffers" into an observation the self-test can assert on, instead of a
+  // claim about the code. targetCreates() == targetReleases() + 1 whenever a
+  // target is currently held; the difference is 0 in a shell-off run.
+  void setUiShellEnabled(bool enabled) { uiShellEnabled_ = enabled; }
+  bool uiShellEnabled() const { return uiShellEnabled_; }
+  const UiShellD2D& uiShell() const { return uiShell_; }
   // F0-c: the resize test needs to prove its own precondition, and the HUD
   // test needs to tell "the pass drew nothing" from "the pass has no buffer
   // to map". Without the second reading the second case takes the process
@@ -2246,6 +2265,10 @@ private:
   Microsoft::WRL::ComPtr<ID3D11RenderTargetView> target_;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> depthTexture_;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilView> depthStencilView_;
+  // UI-01: declared after the D3D views it shares buffer 0 with, so it is
+  // destroyed -- and its Direct2D target released -- before them.
+  UiShellD2D uiShell_;
+  bool uiShellEnabled_ = false;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depthStencilState_;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilState> worldSkyDepthStencilState_;
   Microsoft::WRL::ComPtr<ID3D11RasterizerState> rasterizerState_;

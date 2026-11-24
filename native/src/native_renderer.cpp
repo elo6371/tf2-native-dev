@@ -138,8 +138,13 @@ bool Renderer::initialize(HWND window) {
   D3D_FEATURE_LEVEL selected{};
   auto create = [&](D3D_DRIVER_TYPE driver, const D3D_FEATURE_LEVEL* requested,
                     UINT requestedCount) {
+    // UI-01 (2026-11-24): BGRA support. The shell draws with Direct2D on this
+    // device, and D2D will not create a target from a DXGI surface unless the
+    // device was created with this flag. The swap chain below stays
+    // R8G8B8A8_UNORM (unchanged, at :125): the flag only widens what the device
+    // MAY do, so a --ui-shell off run renders exactly the frame it did before.
     return D3D11CreateDeviceAndSwapChain(
-      nullptr, driver, nullptr, 0, requested, requestedCount,
+      nullptr, driver, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, requested, requestedCount,
       D3D11_SDK_VERSION, &desc,
       swapChain_.GetAddressOf(), device_.GetAddressOf(), &selected,
       context_.GetAddressOf());
@@ -178,6 +183,17 @@ bool Renderer::initialize(HWND window) {
       factory->MakeWindowAssociation(window_, DXGI_MWA_NO_ALT_ENTER);
     }
   }
+  // UI-01: the shell's Direct2D device, from the device above. Created on every
+  // run, shell or not: it holds no back-buffer reference and draws nothing, so it
+  // cannot change a frame, and creating it here is what makes the ordinary gates
+  // exercise the shipped Direct2D path. Best effort on purpose -- a machine where
+  // D2D cannot be created still renders the world and the HUD, and the shell
+  // reports itself unavailable through uiShell().deviceReady().
+  // The TARGET is not made here: it is a reference on buffer 0 and belongs in
+  // createTarget(), beside the D3D views it shares the buffer with, so one release
+  // path covers the resize order; it is only made when --ui-shell is on.
+  initStage_ = "createD2D";
+  uiShell_.initialize(device_.Get());
   initStage_ = "createTarget";
   if (!createTarget(width_, height_)) {
     lastError_ = E_FAIL;
@@ -1211,7 +1227,11 @@ void Renderer::resize(UINT width, UINT height) {
 
 void Renderer::shutdown() {
   if (context_) context_->ClearState();
+  // UI-01: releaseTarget() drops the Direct2D bitmap target; shutdown() then
+  // drops the D2D device, context and factory, in that order -- the D2D device
+  // was created from device_, so it must go while device_ is still alive.
   releaseTarget();
+  uiShell_.shutdown();
   texture_.reset();
   worldTexture_.reset();
   worldBlendTexture_.reset();

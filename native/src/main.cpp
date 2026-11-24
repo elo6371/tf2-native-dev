@@ -3778,6 +3778,12 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       }
     }
     if (resizeSelftest) {
+      // UI-01: the resize acceptance is about a LIVE Direct2D target on the back
+      // buffer ("ten resizes in a row, no 0x887A0001"), so this run turns the
+      // shell on. --ui-shell is not parsed on this early path -- the main argument
+      // loop has not run yet -- and runRendererSelftest reports the mode it
+      // actually ran in, so nothing here is inferred.
+      renderer.setUiShellEnabled(true);
       // The self-test arms its own surfaces; a fault spec handed to it would be
       // silently dropped, so it is reported as ignored instead.
       const int selftestResult = runRendererSelftest(renderer, window, !faultSpec.empty());
@@ -3814,6 +3820,12 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   // boolean that stays false rather than a different code path.
   bool audioSpatialReference = false;
   bool audioSpatialRejected = false;
+  // UI-01 (2026-11-24): --ui-shell on|off, the shell's Direct2D half. Default off,
+  // so a run that does not ask for the shell creates no Direct2D target and keeps
+  // the pre-UI-01 frame path. Applied once, beside renderer.setSettings below --
+  // before initialize() decides whether to make the target.
+  bool uiShellRequested = false;
+  bool uiShellRejected = false;
   // Test-only capture modes, off by default so the product path keeps the
   // window and the audio device exactly as before:
   //   --hidden-window   create the window and render normally, never show it
@@ -4594,6 +4606,26 @@ bool outlineVertexExtent = false;
       // A dangling `--window-size` with no value is deliberately left unclaimed:
       // that run pinned nothing, so its command line really was not understood.
       if (wcscmp(arguments[i], L"--window-size") == 0 && i + 1 < argumentCount) { ++i; continue; }
+      // UI-01 (2026-11-24): --ui-shell on|off. Off is the shipped default: no
+      // Direct2D target is created, so no D2D object holds a reference on the back
+      // buffer and the frame path is the pre-UI-01 one. On creates the D2D device
+      // and binds a bitmap target to buffer 0 -- the state the resize order has to
+      // survive. Nothing is drawn either way yet; the switch exists so UI-03's
+      // shell has one door and so the off path can be A/B'd against the old exe.
+      // A value that is neither on nor off is refused (exit 13) rather than read
+      // as off, the same rule as --audio-spatial: "the flag did nothing" must not
+      // be indistinguishable from "this build has no shell".
+      if (wcscmp(arguments[i], L"--ui-shell") == 0) {
+        if (i + 1 < argumentCount) {
+          const wchar_t* shellMode = arguments[++i];
+          if (wcscmp(shellMode, L"on") == 0) uiShellRequested = true;
+          else if (wcscmp(shellMode, L"off") == 0) uiShellRequested = false;
+          else uiShellRejected = true;
+        } else {
+          uiShellRejected = true;
+        }
+        continue;
+      }
       // T101: the fog switches, in the same pre-ladder block and for the same
       // reason -- each one only sets a local. Two of them take a value, which the
       // note above did not anticipate; they are consumed here rather than in the
@@ -5696,6 +5728,12 @@ bool outlineVertexExtent = false;
     OutputDebugStringW(L"TF2 Demo Player: invalid --audio-spatial; expected 'linear' or 'reference'.\n");
     return 13;
   }
+  if (uiShellRejected) {
+    // UI-01: same rule as --audio-spatial above -- a shell switch that cannot be
+    // understood is refused, not silently treated as "off".
+    OutputDebugStringW(L"TF2 Demo Player: invalid --ui-shell; expected 'on' or 'off'.\n");
+    return 13;
+  }
   if (captureTickRejected) {
     OutputDebugStringW(L"TF2 Demo Player: invalid --capture-tick; refusing to guess a tick.\n");
     return 13;
@@ -5945,6 +5983,10 @@ bool outlineVertexExtent = false;
     return 13;
   }
   renderer.setSettings(persistent.render);
+  // UI-01: --ui-shell has to be known before initialize(), which is where the
+  // Direct2D device is made and where the first target would be bound; applied
+  // here, after the last refusal and before the renderer starts.
+  renderer.setUiShellEnabled(uiShellRequested);
   // C2: apply --world-fov once, here -- the settings are in and nothing has drawn
   // yet. The clamp lives with the setter, so 10 is reported as 40 rather than
   // silently kept.
@@ -9652,6 +9694,17 @@ bool outlineVertexExtent = false;
       DestroyWindow(window);
       return 12;
     }
+  }
+  // UI-01: --ui-shell's effect, read back from the renderer that just started
+  // rather than from the switch that asked for it. Only printed when the shell
+  // was requested, so a run that does not ask for it emits exactly the lines it
+  // emitted before this switch existed (the off path is the shipped one).
+  if (renderer.uiShellEnabled()) {
+    traceFmt("ui: shell=on d2d=%d target=%d creates=%u hr=0x%08lX",
+      renderer.uiShell().deviceReady() ? 1 : 0,
+      renderer.uiShell().targetReady() ? 1 : 0,
+      renderer.uiShell().targetCreates(),
+      static_cast<unsigned long>(renderer.uiShell().lastError()));
   }
   renderer.setWorldMaterialParams(mapMaterialParams);
   // T54: the scripted panel sequence runs once the renderer and the window are

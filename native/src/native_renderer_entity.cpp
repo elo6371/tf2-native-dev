@@ -117,11 +117,26 @@ bool Renderer::createTarget(UINT width, UINT height) {
   if (FAILED(device_->CreateDepthStencilView(depthTexture_.Get(), nullptr, depthStencilView_.GetAddressOf()))) return false;
   width_ = width;
   height_ = height;
+  // UI-01: the shell's bitmap target, from the buffer just obtained, so it
+  // describes the size that was just created. Only when the shell is on: with
+  // --ui-shell off nothing may hold a reference on the back buffer, which is
+  // what keeps the off frame path identical to the pre-UI-01 one. Best effort --
+  // a D2D failure leaves the world frame intact and is read as
+  // uiShell().targetReady() == false, not as a renderer error.
+  if (uiShellEnabled_) uiShell_.createTarget(swapChain_.Get());
   lastError_ = S_OK;
   return true;
 }
 
-void Renderer::releaseTarget() { depthStencilView_.Reset(); depthTexture_.Reset(); target_.Reset(); }
+void Renderer::releaseTarget() {
+  // UI-01: the Direct2D bitmap target goes FIRST. It is a reference on back
+  // buffer 0, and DXGI refuses ResizeBuffers with DXGI_ERROR_INVALID_CALL
+  // (0x887A0001) while one exists. resize() calls this immediately before
+  // ResizeBuffers, so this line plus the createTarget() call above are what turn
+  // "unbind -> release D2D target -> ResizeBuffers -> rebuild" into the order the
+  // code actually runs in.
+  uiShell_.releaseTarget();
+  depthStencilView_.Reset(); depthTexture_.Reset(); target_.Reset(); }
 
 void Renderer::setEntityMarkers(const std::vector<EntityMarker>& markers) {
   entityMarkerVertexCount_ = 0;

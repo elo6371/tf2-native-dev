@@ -70,6 +70,10 @@ add_executable(tf2_demo_native WIN32
   src/native_renderer_world_material.cpp
   src/native_renderer_world.cpp
   src/native_renderer_frame.cpp
+  # UI-01 (2026-11-24): the UI shell's Direct2D half -- factory, device, context
+  # and the bitmap target made from swap-chain buffer 0. Product-only: it needs a
+  # swap chain, which a probe has no way to give it, and no probe draws a shell.
+  src/ui_shell_d2d.cpp
   # T53: the trajectory overlay builder. In the product because the probe must
   # drive the filter/linger/quality rules the product actually applies -- a probe
   # with its own copy would only prove two copies agree.
@@ -184,4 +188,4 @@ target_include_directories(tf2_demo_native PRIVATE third_party/webview2/include)
 target_compile_definitions(tf2_demo_native PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN ${TF2_VERSION_DEFINES})
 # msacm32 supplies the ACM stream API audio_resource.cpp uses to turn MPEG
 # Layer III resources into PCM; without it the link fails on acmStreamOpen.
-target_link_libraries(tf2_demo_native PRIVATE tf2_core d3d11 dxgi d3dcompiler user32 gdi32 shell32 advapi32 ole32 winmm msacm32 bcrypt psapi comctl32 comdlg32 windowscodecs dwrite)
+target_link_libraries(tf2_demo_native PRIVATE tf2_core d3d11 dxgi d3dcompiler user32 gdi32 shell32 advapi32 ole32 winmm msacm32 bcrypt psapi comctl32 comdlg32 windowscodecs dwrite d2d1)
