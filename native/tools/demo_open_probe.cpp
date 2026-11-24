@@ -1464,7 +1464,8 @@ int wmain(int argc, wchar_t** argv) {
         // (five buttons inside the bar, each answering its own centre, a point off the bar
         // answering none), and the timing -- driven at 60 Hz with 66.666... ticks a second, the
         // same arithmetic a playing frame does, so a wrong constant cannot hide behind a wall
-        // clock nobody controls.
+        // clock nobody controls. UI-13 took the countdown out and put the marks in; both are read
+        // here, so this is the machine's own account of the flow, not a picture of it.
         std::vector<tf2::native::TimelineHudAnomaly> items;
         items.reserve(mdReport.anomalies.size() + mdReport.hints.size());
         for (const tf2::native::MotionAnomaly& anomaly : mdReport.anomalies) {
@@ -1558,14 +1559,14 @@ int wmain(int argc, wchar_t** argv) {
             }
             const tf2::native::TimelineReviewView view = review.view();
             std::ostringstream key;
-            key << view.index << ':' << static_cast<int>(view.phase) << ':' << view.countdown
-                << ':' << (view.autoNext ? 1 : 0);
+            key << view.index << ':' << static_cast<int>(view.phase) << ':' << view.mark << ':'
+                << (view.autoNext ? 1 : 0);
             if (view.active && key.str() != lastKey) {
               std::ostringstream line;
               line << "review-step step=" << step << " atMs=" << secondsMs
                    << " durationMs=" << (secondsMs - phaseStartMs) << " index=" << view.index
                    << " phase=" << tf2::native::timelineReviewPhaseName(view.phase)
-                   << " countdown=" << view.countdown << " start=" << view.startTick
+                   << " mark=" << view.mark << " start=" << view.startTick
                    << " end=" << view.endTick << " tick=" << reviewTick
                    << " speed=" << reviewSpeed << " paused=" << (reviewPaused ? 1 : 0)
                    << " auto=" << (view.autoNext ? 1 : 0);
@@ -1632,6 +1633,41 @@ int wmain(int argc, wchar_t** argv) {
                << reviewTick;
           tickAuditText += line.str();
           tickAuditText += '\n';
+        }
+        // UI-13: the marks. Backspace marks a false positive and Enter confirms; the mark is
+        // kept beside the ITEM, so stepping away and back has to read the same one. This drives
+        // the two methods reviewApplyAction calls, with no window and no keyboard in the way.
+        {
+          const int markIndex = review.view().index;
+          review.markFalsePositive();
+          {
+            std::ostringstream line;
+            line << "review-mark action=false index=" << markIndex
+                 << " mark=" << review.view().mark;
+            tickAuditText += line.str();
+            tickAuditText += '\n';
+          }
+          review.step(1);
+          pump(2, false, -1);
+          review.confirm();
+          {
+            const tf2::native::TimelineReviewView view = review.view();
+            std::ostringstream line;
+            line << "review-mark action=confirm index=" << view.index << " mark=" << view.mark;
+            tickAuditText += line.str();
+            tickAuditText += '\n';
+          }
+          review.step(-1);
+          pump(2, false, -1);
+          {
+            const tf2::native::TimelineReviewView view = review.view();
+            std::ostringstream line;
+            line << "review-mark action=back index=" << view.index << " mark=" << view.mark
+                 << " expect=" << markIndex
+                 << " kept=" << ((view.index == markIndex && view.mark == 1) ? 1 : 0);
+            tickAuditText += line.str();
+            tickAuditText += '\n';
+          }
         }
         // Escape: the machine does not own the transport, it asks for the restore. The seek it
         // queues is the same request a scrub makes, so the tick that comes back is the one the

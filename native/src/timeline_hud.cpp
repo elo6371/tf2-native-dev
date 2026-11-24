@@ -687,12 +687,15 @@ std::string reviewBannerText(const TimelineReviewView& view) {
       << (view.kind == 0 ? "ticks " : (view.kind == 1 ? "units " : "deg ")) << view.metric;
   switch (view.phase) {
     case TimelineReviewPhase::Slow: out << "   SLOW 0.25x"; break;
-    case TimelineReviewPhase::Countdown: out << "   START IN " << view.countdown; break;
     case TimelineReviewPhase::Hold: out << "   HOLD"; break;
     case TimelineReviewPhase::Normal: out << "   PLAY 1x"; break;
     case TimelineReviewPhase::Wait: out << "   READY"; break;
     default: break;
   }
+  // The mark is written after the phase, so a confirmed item still says which
+  // phase it is in. ASCII only: the glyph source draws boxes for CJK.
+  if (view.mark == 1) out << "   FALSE+";
+  else if (view.mark == 2) out << "   CONFIRMED";
   return out.str();
 }
 
@@ -702,7 +705,6 @@ const char* timelineReviewPhaseName(TimelineReviewPhase phase) {
   switch (phase) {
     case TimelineReviewPhase::Idle: return "idle";
     case TimelineReviewPhase::Slow: return "slow";
-    case TimelineReviewPhase::Countdown: return "countdown";
     case TimelineReviewPhase::Hold: return "hold";
     case TimelineReviewPhase::Normal: return "normal";
     case TimelineReviewPhase::Wait: return "wait";
@@ -715,12 +717,17 @@ void TimelineReviewMachine::setAnomalies(const std::vector<TimelineHudAnomaly>& 
   axisFirst_ = axisFirst;
   axisLast_ = axisLast;
   items_.clear();
+  marks_.clear();
   items_.reserve(anomalies.size());
+  marks_.reserve(anomalies.size());
   for (const TimelineHudAnomaly& anomaly : anomalies) {
     // Only what the axis can show: an item outside it would seek to a clamp and hold on a
     // tick the strip never drew, which reads as a review of nothing.
     if (anomaly.endTick < axisFirst_ || anomaly.startTick > axisLast_) continue;
     items_.push_back(anomaly);
+    // A new list is a new set of rows, so a mark from the previous list never
+    // lands on a different anomaly.
+    marks_.push_back(0);
   }
   view_.count = static_cast<int>(items_.size());
   if (view_.active) {
@@ -744,7 +751,7 @@ void TimelineReviewMachine::enterItem(int index) {
   view_.startTick = item.startTick;
   view_.endTick = item.endTick;
   view_.phase = TimelineReviewPhase::Slow;
-  view_.countdown = 0;
+  view_.mark = static_cast<std::size_t>(index) < marks_.size() ? marks_[static_cast<std::size_t>(index)] : 0;
   view_.phaseSeconds = 0.0;
   phaseSeconds_ = 0.0;
   slowArmed_ = false;
@@ -797,7 +804,7 @@ void TimelineReviewMachine::openAt(int index, std::int32_t currentTick) {
   view_.startTick = item.startTick;
   view_.endTick = item.endTick;
   view_.phase = TimelineReviewPhase::Wait;
-  view_.countdown = 0;
+  view_.mark = static_cast<std::size_t>(index) < marks_.size() ? marks_[static_cast<std::size_t>(index)] : 0;
   view_.phaseSeconds = 0.0;
   phaseSeconds_ = 0.0;
 }
@@ -830,49 +837,27 @@ void TimelineReviewMachine::update(double dt, std::int32_t tick) {
       view_.phaseSeconds = phaseSeconds_;
       // Arming: the caller applies the seek this phase was opened with on the NEXT frame,
       // so the first update of a new item still reads the previous item's tick. That tick
-      // is usually already past startTick - 1, and parking on it would skip the whole slow
+      // is usually already past the anomaly, and parking on it would skip the whole slow
       // run and jump item-to-item on the first frame. Trust the cursor only after it has
       // actually been seen behind the anomaly; the timeout covers an item whose lead is
       // clipped by the axis' first tick.
-      if (!slowArmed_) slowArmed_ = tick < view_.startTick - 1 || phaseSeconds_ >= kSlowArmTimeoutSeconds;
-      if (slowArmed_ && tick >= view_.startTick - 1) {
-        // Park one tick BEFORE the anomaly: the countdown has to finish on the frame the
-        // viewer is about to step into, not inside it.
+      if (!slowArmed_) slowArmed_ = tick < view_.startTick || phaseSeconds_ >= kSlowArmTimeoutSeconds;
+      if (slowArmed_ && tick >= view_.startTick) {
+        // Park ON the anomaly's first tick: the quarter-speed run has played up to it,
+        // and the one-second hold that follows is the beat the viewer reads it in. UI-13
+        // deleted the 3-2-1 countdown that used to sit between the two, so this seek
+        // lands one tick later than it used to and the hold now starts from here.
         TimelineReviewCommand seek;
         seek.kind = TimelineReviewCommand::Kind::Seek;
-        seek.tick = std::max(axisFirst_, view_.startTick - 1);
+        seek.tick = std::max(axisFirst_, view_.startTick);
         commands_.push_back(seek);
         TimelineReviewCommand pause;
         pause.kind = TimelineReviewCommand::Kind::Pause;
         pause.paused = true;
         commands_.push_back(pause);
-        view_.phase = TimelineReviewPhase::Countdown;
-        view_.countdown = 3;
+        view_.phase = TimelineReviewPhase::Hold;
         phaseSeconds_ = 0.0;
         view_.phaseSeconds = 0.0;
-      }
-      break;
-    }
-    case TimelineReviewPhase::Countdown: {
-      phaseSeconds_ += dt;
-      view_.phaseSeconds = phaseSeconds_;
-      while (phaseSeconds_ >= kCountdownStep && view_.countdown > 0) {
-        phaseSeconds_ -= kCountdownStep;
-        --view_.countdown;
-        if (view_.countdown == 0) {
-          TimelineReviewCommand seek;
-          seek.kind = TimelineReviewCommand::Kind::Seek;
-          seek.tick = view_.startTick;
-          commands_.push_back(seek);
-          TimelineReviewCommand pause;
-          pause.kind = TimelineReviewCommand::Kind::Pause;
-          pause.paused = true;
-          commands_.push_back(pause);
-          view_.phase = TimelineReviewPhase::Hold;
-          phaseSeconds_ = 0.0;
-          view_.phaseSeconds = 0.0;
-          break;
-        }
       }
       break;
     }
@@ -932,6 +917,23 @@ void TimelineReviewMachine::toggleAuto() {
   view_.autoNext = !view_.autoNext;
 }
 
+// A mark is a note on the row, not a decision by the machine: nothing is erased, and
+// stepping to another item and back shows the same mark, because it is stored beside
+// the item rather than in the view. Out of range or inactive is a no-op -- the keys
+// that call this can be pressed while the review is closed.
+void TimelineReviewMachine::markFalsePositive() {
+  if (!view_.active) return;
+  if (view_.index < 0 || view_.index >= static_cast<int>(marks_.size())) return;
+  marks_[static_cast<std::size_t>(view_.index)] = 1;
+  view_.mark = 1;
+}
+
+void TimelineReviewMachine::confirm() {
+  if (!view_.active) return;
+  if (view_.index < 0 || view_.index >= static_cast<int>(marks_.size())) return;
+  marks_[static_cast<std::size_t>(view_.index)] = 2;
+  view_.mark = 2;
+}
 std::vector<TimelineReviewCommand> TimelineReviewMachine::takeCommands() {
   std::vector<TimelineReviewCommand> out;
   out.swap(commands_);
@@ -1009,7 +1011,7 @@ std::vector<std::string> formatTimelineReviewLines(const TimelineReviewView& vie
   std::ostringstream head;
   head << "review active=" << (view.active ? 1 : 0) << " index=" << view.index
        << " count=" << view.count << " phase=" << timelineReviewPhaseName(view.phase)
-       << " countdown=" << view.countdown << " phaseT=" << std::lround(view.phaseSeconds * 1000.0)
+       << " mark=" << view.mark << " phaseT=" << std::lround(view.phaseSeconds * 1000.0)
        << " kind=" << view.kind << " entity=" << view.entity
        << " metric=" << std::lround(view.metric * 10.0) << " start=" << view.startTick
        << " end=" << view.endTick << " auto=" << (view.autoNext ? 1 : 0)

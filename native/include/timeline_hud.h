@@ -258,10 +258,14 @@ std::vector<std::string> formatTimelineHudLines(const TimelineHudStrip& strip);
 
 // ------------------------------------------------------------------ A5 review
 // Section 9.2's last paragraph, 逐条复查: walk the exception list one item at a
-// time. Each item plays the three seconds before itself at a quarter speed, counts
-// three seconds down while parked on the tick before it, holds one second ON the
-// anomalous tick, then plays two seconds at full speed. The buttons are previous,
-// replay, next, auto-next; Esc leaves and puts the tick back where it was.
+// time. Each item plays the three seconds before itself at a quarter speed, stops
+// for one second ON the anomalous tick, then replays two seconds at full speed.
+// The stop is the reading beat: UI-13 removed the 3-2-1 countdown that used to sit
+// between the slow run and the hold, so the viewer is parked on the tick by the
+// same seek that used to park them one tick early.
+// The buttons are previous, replay, next, auto-next; Esc leaves and puts the tick
+// back where it was. Backspace marks the item a false positive and Enter confirms
+// it; the mark travels with the item and is drawn in the banner.
 //
 // The machine is pure: it is fed wall seconds and the tick the playback ledger
 // reports, and it answers with commands the caller hands to the ledger. Nothing in
@@ -269,12 +273,11 @@ std::vector<std::string> formatTimelineHudLines(const TimelineHudStrip& strip);
 // same states headlessly and the gate asserts the timings without a screenshot.
 
 enum class TimelineReviewPhase {
-  Idle = 0,       // not reviewing
-  Slow = 1,       // 0.25x, from kLeadTicks before the anomaly to the tick before it
-  Countdown = 2,  // parked on that tick, showing 3 then 2 then 1
-  Hold = 3,       // parked ON the anomaly's first tick, one second
-  Normal = 4,     // 1x for two seconds, starting at that tick
-  Wait = 5,       // the item is over; nothing moves until a button says so
+  Idle = 0,   // not reviewing
+  Slow = 1,   // 0.25x, from kLeadTicks before the anomaly into its first tick
+  Hold = 2,   // parked ON that tick, one second
+  Normal = 3, // 1x for two seconds, starting at that tick
+  Wait = 4,   // the item is over; nothing moves until a button says so
 };
 
 const char* timelineReviewPhaseName(TimelineReviewPhase phase);
@@ -294,8 +297,9 @@ struct TimelineReviewView {
   int index = -1;
   int count = 0;
   TimelineReviewPhase phase = TimelineReviewPhase::Idle;
-  // 3, 2, 1 while counting down; 0 otherwise, so a gate reads the digit off one field.
-  int countdown = 0;
+  // 0 unmarked, 1 marked a false positive (Backspace), 2 confirmed (Enter). It is
+  // stored per item, so stepping away and back shows the same mark.
+  int mark = 0;
   double phaseSeconds = 0.0;
   bool autoNext = false;
   int kind = -1;
@@ -317,7 +321,6 @@ class TimelineReviewMachine {
   // this is the wall-clock net: an anomaly on the axis' first tick has nothing behind it
   // to play, so without the net the phase would never park.
   static constexpr double kSlowArmTimeoutSeconds = 20.0;
-  static constexpr double kCountdownStep = 1.0;
   static constexpr double kHoldSeconds = 1.0;
   static constexpr double kNormalSeconds = 2.0;
 
@@ -337,6 +340,11 @@ class TimelineReviewMachine {
   void step(int direction);  // -1 previous, +1 next (both wrap at the ends)
   void replay();
   void toggleAuto();
+  // Marks are per item and per run: the machine decides nothing about
+  // persistence, the banner only draws what the last press said. Both are no-ops
+  // when the review is not running, so a shortcut outside review moves nothing.
+  void markFalsePositive(); // Backspace
+  void confirm();           // Enter
   std::vector<TimelineReviewCommand> takeCommands();
   TimelineReviewView view() const;
   bool active() const { return view_.active; }
@@ -347,6 +355,7 @@ class TimelineReviewMachine {
   void enterItem(int index);
 
   std::vector<TimelineHudAnomaly> items_;
+  std::vector<int> marks_; // parallel to items_: 0 none, 1 false positive, 2 confirmed
   std::int32_t axisFirst_ = 0;
   std::int32_t axisLast_ = 0;
   TimelineReviewView view_;

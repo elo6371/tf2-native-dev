@@ -17,10 +17,11 @@
 #      arithmetic (a point inside the row answers the tick under it, not a proportional
 #      guess along the axis), the hit test that decides whether a click is a seek at all,
 #      and the product drawing that row when a focus is asked for.
-#   8. A5: the review banner -- the five buttons' hit tests, the 0.25x lead, the 3-2-1
-#      countdown, the hold, the two-second run and the wait, the automatic advance, the
-#      restore on exit, and two captured frames (one with --hud-review, one without)
-#      proving the banner is an overlay: they differ inside the bar and nowhere else.
+#   8. A5: the review banner -- the five buttons' hit tests, the 0.25x lead, the hold, the
+#      two-second run and the wait (UI-13 removed the 3-2-1 countdown), the marks, the
+#      automatic advance, the restore on exit, the six review keys, and two captured frames
+#      (one with --hud-review, one without) proving the banner is an overlay: they differ
+#      inside the bar and nowhere else.
 #   9. H1: the broadcast overlay -- both scores and the round clock in a centred bar, a
 #      roster per team with the medic first and a health bar per row, the followed player's
 #      box -- and two captures proving that the overlay is painted and is the only thing
@@ -576,7 +577,7 @@ assert_eq "a point right of the track is not a seek" "$(nfield "$hitright" insid
 
 echo "=== 10/12 A5: the review banner and the drive behind it ==="
 # A5 (section 9.2, 逐条复查): the banner is a mode, not a decoration. What this pins is the
-# whole loop -- the button arithmetic, the lead/countdown/hold/run/wait timings, the
+# whole loop -- the button arithmetic, the lead/hold/run/wait timings, the marks, the
 # automatic advance, the restore on exit -- and then the only thing a trace cannot prove:
 # that the banner is drawn INTO the frame as an overlay. Two captures differ inside the bar
 # and nowhere else, so the strip, the world and the HUD are untouched by it.
@@ -624,9 +625,10 @@ rsteps=$(grep -a "^review-step " "$OUT/review.txt")
 firstpass=$(printf '%s\n' "$rsteps" | sed -n '1,/phase=wait/p')
 rorder=$(printf '%s\n' "$firstpass" | sed -n 's/.*phase=\([a-z]*\).*/\1/p' | uniq | tr '\n' ',')
 echo "  ..   phases: $rorder"
-assert_eq "a pass is lead, countdown, hold, run, wait" "$rorder" "slow,countdown,hold,normal,wait,"
-rcountdowns=$(printf '%s\n' "$firstpass" | sed -n 's/.*phase=countdown countdown=\([0-9]*\).*/\1/p' | tr '\n' ',')
-assert_eq "the countdown counts 3, 2, 1" "$rcountdowns" "3,2,1,"
+# UI-13 took the 3-2-1 countdown out (task list section 3): the slow lead now runs all the
+# way to the tick, the hold keeps it there a second, and the replay runs it at 1x for two
+# seconds. Four readings in that order, and no countdown phase left to read.
+assert_eq "a pass is lead, hold, run, wait" "$rorder" "slow,hold,normal,wait,"
 assert_between() { # <label> <value> <low> <high>
   if [ "${2:-x}" -ge "$3" ] 2>/dev/null && [ "${2:-x}" -le "$4" ] 2>/dev/null; then
     echo "  OK   $1 = $2 (in $3..$4)"
@@ -635,23 +637,22 @@ assert_between() { # <label> <value> <low> <high>
     fail=1
   fi
 }
-rslow=$(printf '%s\n' "$firstpass" | grep -a "phase=countdown countdown=3" | tail -1)
-rcd2=$(printf '%s\n' "$firstpass" | grep -a "phase=countdown countdown=2" | tail -1)
-rcd1=$(printf '%s\n' "$firstpass" | grep -a "phase=countdown countdown=1" | tail -1)
+rslow=$(printf '%s\n' "$firstpass" | grep -a "phase=slow" | tail -1)
 rhold=$(printf '%s\n' "$firstpass" | grep -a "phase=hold" | tail -1)
 rnorm=$(printf '%s\n' "$firstpass" | grep -a "phase=normal" | tail -1)
 rwait=$(printf '%s\n' "$firstpass" | grep -a "phase=wait" | tail -1)
-assert_between "the 0.25x lead is long enough to read" "$(nfield "$rslow" durationMs)" "4000" "9000"
-assert_between "the countdown holds each digit" "$(nfield "$rcd2" durationMs)" "900" "1200"
-assert_between "the last countdown digit holds" "$(nfield "$rcd1" durationMs)" "900" "1200"
-# durationMs on a step line is the time spent in the phase being LEFT, so the hold's length
-# arrives on the normal line and the run's length on the wait line.
+# durationMs on a step line is the time spent in the phase being LEFT, so the lead's length
+# arrives on the hold line, the hold's length on the normal line, and the run's length on the
+# wait line. UI-13 took the countdown out, so the lead no longer has a line of its own.
+assert_between "the 0.25x lead is long enough to read" "$(nfield "$rhold" durationMs)" "4000" "9000"
 assert_between "the hold sits on the item" "$(nfield "$rnorm" durationMs)" "900" "1200"
 assert_between "the normal run plays two seconds" "$(nfield "$rwait" durationMs)" "1800" "2400"
-# The three readings that ARE the pointing job: parked at 0.25x, sitting ON the item's tick,
-# then released to full speed.
+# The readings that ARE the pointing job: running at 0.25x, stopped ON the item's tick,
+# then released to full speed. UI-13 removed the countdown, so the park arrives straight
+# from the slow run -- the slow reading is therefore still playing, and the hold is paused.
 assert_eq "the lead is slow motion" "$(sfield "$rslow" speed)" "0.25"
-assert_eq "the park is paused" "$(sfield "$rslow" paused)" "1"
+assert_eq "the lead is playing" "$(sfield "$rslow" paused)" "0"
+assert_eq "the park is paused" "$(sfield "$rhold" paused)" "1"
 assert_eq "the hold sits on the item's tick" "$(nfield "$rhold" tick)" "$(nfield "$rhold" start)"
 assert_eq "the normal run is full speed" "$(sfield "$rnorm" speed)" "1"
 assert_eq "the normal run is playing" "$(sfield "$rnorm" paused)" "0"
@@ -678,6 +679,20 @@ assert_eq "exit restores playback" "$(nfield "$rrestore" ok)" "1"
 assert_eq "the restored tick is the saved one" "$(nfield "$rrestore" tick)" "$(nfield "$rrestore" saved)"
 assert_eq "exit leaves the review idle" "$(sfield "$rrestore" active)" "0"
 assert_eq "exit returns to the idle phase" "$(sfield "$rrestore" phase)" "idle"
+# UI-13: the marks. Backspace marks an item a false positive and Enter confirms it, and the
+# mark is kept beside the ITEM -- so stepping away and back reads the same one. The probe
+# drives the two machine methods the keys call; the product run below drives the keys.
+rfalse=$(grep -a "^review-mark action=false " "$OUT/review.txt" | tail -1)
+rconfirm=$(grep -a "^review-mark action=confirm " "$OUT/review.txt" | tail -1)
+rback=$(grep -a "^review-mark action=back " "$OUT/review.txt" | tail -1)
+echo "  ..   $rfalse"
+echo "  ..   $rconfirm"
+echo "  ..   $rback"
+assert_eq "backspace marks the item a false positive" "$(nfield "$rfalse" mark)" "1"
+assert_eq "enter confirms the item it sits on" "$(nfield "$rconfirm" mark)" "2"
+assert_eq "stepping away and back keeps the mark" "$(nfield "$rback" kept)" "1"
+assert_eq "the mark comes back on its own item" "$(nfield "$rback" index)" "$(nfield "$rback" expect)"
+assert_eq "the mark it comes back to is the false one" "$(nfield "$rback" mark)" "1"
 TF2_NATIVE_TRACE="$(win "$OUT/review.trace")" timeout 600 "$EXE" \
   --tf-root "$TF" --demo "$DEMO" --hidden-window --audio-disabled --playback-speed 8 \
   --settings-file "$(win "$OUT/on.ini")" --ui-settings-file "$(win "$OUT/on-ui.ini")" \
@@ -711,6 +726,75 @@ assert_eq "the control run has no banner" "$(grep -ac "review active=1 " "$OUT/o
 ctlidle=$(grep -a "review active=0 " "$OUT/on.trace.lf" | tail -1)
 echo "  ..   $ctlidle"
 assert_eq "the control run draws no buttons" "$(nfield "$ctlidle" buttons)" "0"
+# UI-13 (task list section 5.2): the six shortcuts, through the product's own key path. The
+# camera script's key step calls the same dispatchHotkey + reviewHotkey pair the window
+# procedure calls, so this pins the chord -> action map without a synthetic OS key event.
+# One `input: review key=` line per trigger is the contract, and a focused text field must
+# swallow the chord before the review ever sees it.
+cat > "$OUT/review-keys.script" <<'EOF'
+# Paused so nothing between two key steps can move the transport.
+pause
+key 34
+key 33
+key 82 ctrl
+key 34 shift
+key 8
+key 13
+focus-text on
+key 34
+focus-text off
+key 34
+quit
+EOF
+TF2_NATIVE_TRACE="$(win "$OUT/review-keys.trace")" timeout 600 "$EXE" \
+  --tf-root "$TF" --demo "$DEMO" --hidden-window --audio-disabled --start-paused \
+  --settings-file "$(win "$OUT/on.ini")" --ui-settings-file "$(win "$OUT/on-ui.ini")" \
+  --analysis-scan --hud-live --hud-timeline-focus 0 --hud-timeline-entity 12 --hud-review 5 \
+  --camera-script "$(win "$OUT/review-keys.script")" \
+  > "$OUT/review-keys.log" 2>&1
+assert_eq "review keys rc" "$?" "0"
+tr -d '\r' < "$OUT/review-keys.trace" > "$OUT/review-keys.trace.lf"
+rktrace="$OUT/review-keys.trace.lf"
+while read -r raction rchord; do
+  rkline=$(grep -a "review: keys action=$raction " "$rktrace" | tail -1)
+  echo "  ..   $rkline"
+  assert_eq "$raction is on $rchord" "$(sfield "$rkline" chord)" "$rchord"
+  assert_eq "$raction is bound" "$(nfield "$rkline" bound)" "1"
+done <<'KEYTABLE'
+review.prev PageUp
+review.next PageDown
+review.replay Ctrl+R
+review.auto Shift+PageDown
+review.false Backspace
+review.confirm Enter
+KEYTABLE
+# Every press reports the action it reached; review.next comes twice, because the press made
+# while the text field holds focus must not reach the review and the one after it must again.
+while IFS='|' read -r raction rline rcount; do
+  assert_eq "$raction reaches the review from $rline" \
+    "$(grep -ac "camera: keys $rline action=$raction result=ok" "$rktrace")" "$rcount"
+done <<'KEYPRESSES'
+review.next|vk=34 ctrl=0 alt=0 shift=0|2
+review.prev|vk=33 ctrl=0 alt=0 shift=0|1
+review.replay|vk=82 ctrl=1 alt=0 shift=0|1
+review.auto|vk=34 ctrl=0 alt=0 shift=1|1
+review.false|vk=8 ctrl=0 alt=0 shift=0|1
+review.confirm|vk=13 ctrl=0 alt=0 shift=0|1
+KEYPRESSES
+while IFS='|' read -r raction rcount; do
+  assert_eq "one line per $raction press" \
+    "$(grep -ac "input: review key=$raction source=keyboard" "$rktrace")" "$rcount"
+done <<'KEYCOUNTS'
+review.prev|1
+review.next|2
+review.replay|1
+review.auto|1
+review.false|1
+review.confirm|1
+KEYCOUNTS
+assert_eq "a focused text field swallows the chord" \
+  "$(grep -ac "camera: keys vk=34 ctrl=0 alt=0 shift=0 action=- result=suppressed-by-focus" "$rktrace")" "1"
+
 cat > "$OUT/review-pix.py" <<'PYSRC'
 import struct
 import sys

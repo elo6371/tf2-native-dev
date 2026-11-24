@@ -1711,13 +1711,13 @@ HudTimelineTraceState g_hudTimelineTrace;
 tf2::native::TimelineReviewView g_hudTimelineReviewView;
 tf2::native::TimelineReviewOverlay g_hudTimelineReviewOverlay;
 // The review republishes its line on a READING change, not every frame. Its phase clock runs at
-// 60 Hz and the countdown changes once a second, so a line per frame would be 59 identical rows
-// around every readable one -- the same rule the minimap and the strip follow.
+// 60 Hz, so a line per frame would be 59 identical rows around every readable one -- the same
+// rule the minimap and the strip follow. UI-13 put the mark where the countdown used to be.
 struct HudReviewTraceState {
   int active = -1;
   int index = -1;
   int phase = -1;
-  int countdown = -1;
+  int mark = 0;
   int autoNext = -1;
   int kind = -1;
   std::int32_t startTick = 0;
@@ -2328,20 +2328,20 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     }
   }
   {
-    // One reading per change: the countdown decrements once a second and the phase moves a few
+    // One reading per change: the phase moves a few
     // times per item, so "every frame" would bury the transitions the gate reads.
     const tf2::native::TimelineReviewView& view = g_hudTimelineReviewView;
     const HudReviewTraceState& last = g_hudReviewTrace;
     const int active = view.active ? 1 : 0;
     if (last.active != active || last.index != view.index
-        || last.phase != static_cast<int>(view.phase) || last.countdown != view.countdown
+        || last.phase != static_cast<int>(view.phase) || last.mark != view.mark
         || last.autoNext != (view.autoNext ? 1 : 0) || last.kind != view.kind
         || last.startTick != view.startTick || last.endTick != view.endTick
         || last.savedTick != view.savedTick || last.clientW != timelineClientW) {
       g_hudReviewTrace.active = active;
       g_hudReviewTrace.index = view.index;
       g_hudReviewTrace.phase = static_cast<int>(view.phase);
-      g_hudReviewTrace.countdown = view.countdown;
+      g_hudReviewTrace.mark = view.mark;
       g_hudReviewTrace.autoNext = view.autoNext ? 1 : 0;
       g_hudReviewTrace.kind = view.kind;
       g_hudReviewTrace.startTick = view.startTick;

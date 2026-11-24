@@ -366,6 +366,21 @@ bool runCameraScriptStep() {
     std::string action;
     std::string result;
     dispatchHotkey(static_cast<unsigned>(vk), ctrl, alt, shift, false, action, result);
+    // UI-13: the review's shortcuts are registered on the product's hud table, which
+    // dispatchHotkey does not read, so an unbound chord gets the one more look the
+    // window procedure gives it -- resolve through that table, run the review action if
+    // it is one. The order is the product's: camera bindings first, review second, and
+    // with no review open the reading stays "unbound", exactly as before this step
+    // learned about review keys.
+    if (result == "unbound") {
+      std::string reviewAction;
+      std::string reviewResult;
+      if (main_internal::reviewHotkey(static_cast<unsigned>(vk), ctrl, alt, shift,
+                                      reviewAction, reviewResult)) {
+        action = reviewAction;
+        result = reviewResult;
+      }
+    }
     traceFmt("camera: keys vk=%d ctrl=%d alt=%d shift=%d action=%s result=%s",
       static_cast<int>(vk), ctrl ? 1 : 0, alt ? 1 : 0, shift ? 1 : 0,
       action.empty() ? "-" : action.c_str(), result.c_str());

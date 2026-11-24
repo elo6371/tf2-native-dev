@@ -255,6 +255,17 @@ bool handleCameraAction(const std::string& action, std::string& reason);
 bool dispatchHotkey(unsigned vk, bool ctrl, bool alt, bool shift, bool character,
     std::string& action, std::string& result);
 
+// ------------------------------------------------------------- UI-13 review keys
+// The per-item review's shortcuts live on the product's registered table (g_keybinds,
+// where review.* are registered beside hud.*), NOT on the camera table dispatchHotkey
+// reads. reviewHotkey resolves a chord there and, when a review is running, runs the
+// action and answers true. It answers false with result="suppressed-by-focus" while a
+// text field has focus and with result="inactive" for a review.* chord with no review
+// open, so a caller can fall through to the transport arms in both cases.
+void reviewApplyAction(const std::string& action);
+bool reviewHotkey(unsigned vk, bool ctrl, bool alt, bool shift, std::string& action,
+    std::string& result);
+
 // ----------------------------------------- renderer & HUD startup (N24 B2-2)
 // Moved out of wWinMain (main.cpp:8296-8376) as pure code motion.
 // registerKeybinds stays DEFINED in main.cpp (hud-check.sh mutation-3 edits

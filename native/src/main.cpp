@@ -2563,8 +2563,23 @@ void registerKeybinds(const std::filesystem::path& settingsFile) {
   // Bare M now reaches this table and the dispatch above returns before the mute
   // branch, so one press cannot do both: this line is the only owner of bare M.
   g_keybinds.registerDefault("hud.overview", tf2::native::parseChord("M"));
-  // The user's file is applied ON TOP of the defaults, so an action absent from it
-  // keeps its default and an action present with an empty value is unbound.
+  // UI-13 (task list section 5.2): the per-item review's six shortcuts, registered on
+  // the SAME table as hud.* and after the base, so [keys] in the user's file can rebind
+  // or unbind them like any other action. The conflicts the task list already walked
+  // are why these keys: PgUp/PgDn already move the timeline focus (the A3b arm below,
+  // main.cpp:3412), so the review reuses that binding instead of adding a fifth key
+  // family; Ctrl+R was free because the reverse arm ('R', main.cpp:3371) is behind the
+  // control/alt return; Shift+PgDn, Backspace and Enter are free in WM_KEYDOWN. Not
+  // used: A (free-fly WASD), Delete (N16 split view), 1-4 (brush colours), Space
+  // (camera cycle). None of the six produces text, which matters only for the focus
+  // rule's reading, not for its answer -- a focused field wins every key.
+  g_keybinds.registerDefault("review.prev", tf2::native::parseChord("PageUp"));
+  g_keybinds.registerDefault("review.next", tf2::native::parseChord("PageDown"));
+  g_keybinds.registerDefault("review.replay", tf2::native::parseChord("Ctrl+R"));
+  g_keybinds.registerDefault("review.auto", tf2::native::parseChord("Shift+PageDown"));
+  g_keybinds.registerDefault("review.false", tf2::native::parseChord("Backspace"));
+  g_keybinds.registerDefault("review.confirm", tf2::native::parseChord("Enter"));
+  // The user's file is applied ON TOP of the defaults, so an action absent from it  // keeps its default and an action present with an empty value is unbound.
   if (!settingsFile.empty()) g_keybinds.loadFromSettings(settingsFile);
   g_keybindsLoaded = true;
   // The reading the gate asserts: the three actions exist, are bound, and their
@@ -2578,6 +2593,14 @@ void registerKeybinds(const std::filesystem::path& settingsFile) {
   // not a help panel on purpose: the product has no user-visible key help for
   // these actions, and inventing one here would ship a text nobody asked for.
   traceFmt("hud: keys minimap=M mute=ctrl+m (mute moved off M 2026-11-17 by user)");
+  // UI-13: the six review bindings, read back the same way the hud.* ones are, so a
+  // gate asserts the chord the table actually holds rather than the string asked for.
+  for (const char* action : {"review.prev", "review.next", "review.replay",
+                             "review.auto", "review.false", "review.confirm"}) {
+    const auto chord = g_keybinds.actionKey(action);
+    traceFmt("review: keys action=%s chord=%s bound=%d", action,
+      tf2::native::formatChord(chord).c_str(), chord.bound() ? 1 : 0);
+  }
   // Why ctrl+m and not a lone key, as a reading rather than a comment only: the
   // lead's ranked table was walked in order and the first free entry won. Repo
   // search covered native/, tools, *.sh and docs (keys are also written as
@@ -2589,12 +2612,12 @@ void registerKeybinds(const std::filesystem::path& settingsFile) {
   //   VK_INSERT name table only (keybinds.cpp:35), never bound
   //   VK_HOME   playback arm in this file (main.cpp:2570)
   //   VK_END    playback arm in this file (main.cpp:2581)
-  //   VK_PRIOR  name table only (keybinds.cpp:37), never bound
-  //   VK_NEXT   name table only (keybinds.cpp:37), never bound
+  //   VK_PRIOR  bound by UI-13 to review.prev (this function)
+  //   VK_NEXT   bound by UI-13 to review.next and Shift+PageDown review.auto
   //   VK_DELETE reserved for the N16 splitview contract
   //             (docs/N16-SPLITVIEW-CONTRACT-2026-11-16.md:303), unbound on purpose
   traceFmt("hud: keys mute-candidates ctrl+m=chosen f9=camera.freeFly oem5=free "
-      "pause=free insert=unused home=playback end=playback prior=unused next=unused "
+      "pause=free insert=unused home=playback end=playback prior=review.prev next=review.next "
       "delete=reserved-n16");
 }
 
@@ -2634,6 +2657,59 @@ bool requestPlayerSwitch(bool next, const char* source, std::string* reasonOut) 
     static_cast<unsigned>(g_playerSwitchRequests), static_cast<unsigned>(g_playerSwitchRefused));
   if (reasonOut) *reasonOut = reason;
   return accepted;
+}
+
+// ---------------------------------------------------------------------------
+// UI-13: the review's shortcuts, as one product-level edge.
+//
+// The six bindings are registered in registerKeybinds() beside the hud.* ones, so the
+// action NAME is the table's, not this function's. Two rules decide whether the chord
+// does anything at all:
+//   * a focused text field owns every keystroke (the rule dispatchHotkey and the hud
+//     keys already obey), so Backspace and Enter can never eat a character being typed;
+//   * outside a running review the chord is left alone ("inactive", not "unbound"), so
+//     PgUp/PgDn keep their transport meaning and no key is claimed for a closed mode.
+// Nothing here touches the transport: each action is a machine call, and the machine
+// queues the playback commands the frame loop applies -- the same path a button click
+// takes (main.cpp:2810-2836).
+void reviewApplyAction(const std::string& action) {
+  if (action == "review.prev") g_timelineReview.step(-1);
+  else if (action == "review.next") g_timelineReview.step(1);
+  else if (action == "review.replay") g_timelineReview.replay();
+  else if (action == "review.auto") g_timelineReview.toggleAuto();
+  else if (action == "review.false") g_timelineReview.markFalsePositive();
+  else if (action == "review.confirm") g_timelineReview.confirm();
+}
+
+bool reviewHotkey(unsigned vk, bool ctrl, bool alt, bool shift, std::string& action,
+    std::string& result) {
+  action.clear();
+  if (g_textFieldFocused) {
+    result = "suppressed-by-focus";
+    return false;
+  }
+  tf2::native::KeyChord chord;
+  chord.vk = vk;
+  chord.ctrl = ctrl;
+  chord.alt = alt;
+  chord.shift = shift;
+  const std::string* resolved = g_keybinds.actionForKey(chord);
+  if (resolved == nullptr || resolved->compare(0, 7, "review.") != 0) {
+    result = "unbound";
+    return false;
+  }
+  action = *resolved;
+  if (!g_timelineReview.active()) {
+    result = "inactive";
+    return false;
+  }
+  // The one line per trigger: which action, and that a key edge (not a button) asked
+  // for it. The state it moved to is the banner's to report -- formatTimelineReviewLines
+  // writes it every frame -- so this line stays one fact.
+  traceFmt("input: review key=%s source=keyboard", action.c_str());
+  reviewApplyAction(action);
+  result = "ok";
+  return true;
 }
 }  // namespace tf2::native::main_internal
 
@@ -3277,6 +3353,18 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       // lets a caller tell the two kinds apart without a second policy.
       const bool character = (vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')
         || vk == VK_SPACE || vk == VK_OEM_PLUS || vk == VK_OEM_MINUS;
+      // UI-13: the review's six shortcuts, resolved from the registered table. Asked
+      // before the camera dispatch and before the control/alt return below, because the
+      // review is modal: while it is open its keys win, and Ctrl+R must not be eaten by
+      // a blanket chord filter first. reviewHotkey answers "inactive" when no review is
+      // running, so PgUp/PgDn keep their transport meaning the rest of the time.
+      std::string reviewAction;
+      std::string reviewResult;
+      if (tf2::native::main_internal::reviewHotkey(vk, control, alt, shift, reviewAction,
+                                                reviewResult)) {
+        updateNativeUiControls(window);
+        return 0;
+      }
       std::string dispatchedAction;
       std::string dispatchResult;
       const bool handled = dispatchHotkey(vk, control, alt, shift, character,
@@ -3368,7 +3456,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             static_cast<double>(g_nativeUi->volume()), g_nativeUi->muted() ? 1 : 0,
             muteKey ? "key-ctrl-m" : (wParam == VK_OEM_6 ? "key-volume-up" : "key-volume-down"));
       }
-    } else if (wParam == 'R' && g_playback.enabled) {
+    } else if (wParam == 'R' && (GetKeyState(VK_CONTROL) & 0x8000) == 0
+        && g_playback.enabled) {
+      // UI-13: the reverse key belongs to bare R. Ctrl+R is review.replay, and even
+      // though the control/alt return above already keeps this chord from reaching
+      // here, the guard stays: a chord filter is the frame around an arm, not a
+      // promise about the arm, and a future filter change must not hand Ctrl+R to
+      // the reverse key.
       if (!g_playback.reverse && g_playback.tick == 0) {
         tf2::native::PlaybackRequest jump;
         jump.kind = tf2::native::PlaybackRequestKind::JumpTicks;
@@ -13604,8 +13698,8 @@ bool outlineVertexExtent = false;
     const double elapsed = std::clamp(measuredElapsed, 0.0, 0.25);
     if (measuredElapsed > 0.25) tickAccumulator = 0.0;
     // A5 (section 9.2, 逐条复查): the review runs on wall time and the tick the ledger
-    // reports -- NOT inside the "playing" branch below, because half of the review's phases
-    // are parked (the countdown and the one-second hold). Its commands go through
+    // reports -- NOT inside the "playing" branch below, because the stop is part of the flow
+    // (UI-13: the one-second hold ON the tick, with no countdown in front of it). Its commands go through
     // applyPlaybackRequest like any key press, so the ledger never sees a cursor move it did
     // not order.
     if (g_timelineReview.active()) {
