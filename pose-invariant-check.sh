@@ -63,7 +63,7 @@
 #   product can print today are idle|moving (animation drive state); the skip
 #   and crouch classes are kept for later and are currently inert -- documented
 #   here rather than silently trusted.
-#   MIN_UP=0.8 MIN_HEIGHT=0.75 RUN_UP=0.7 RUN_HEIGHT=0.70 CROUCH_UP=0.5 CROUCH_HEIGHT=0.5
+#   MIN_UP=0.8 MIN_HEIGHT=0.75 RUN_UP=0.6 RUN_HEIGHT=0.70 CROUCH_UP=0.5 CROUCH_HEIGHT=0.5
 #   (2026-11-24 calibration: idles stand at 0.79..0.85 of the bind height, runs 0.70..0.85)
 #   MIN_LEGDEV=10 MIN_LEGVAR=5
 #   SKIP_STATES='air|jump|swim|dead|death|taunt|ragdoll'   (reported, not gated)
@@ -74,7 +74,7 @@ set -u
 
 MIN_UP=${MIN_UP:-0.8}
 MIN_HEIGHT=${MIN_HEIGHT:-0.75}
-RUN_UP=${RUN_UP:-0.7}
+RUN_UP=${RUN_UP:-0.6}
 RUN_HEIGHT=${RUN_HEIGHT:-0.70}
 CROUCH_UP=${CROUCH_UP:-0.5}
 CROUCH_HEIGHT=${CROUCH_HEIGHT:-0.5}
@@ -259,6 +259,7 @@ selftest() {
   { up 100 3 idle skinned 1 1 0.99 1.00 0; up 100 3 idle skinned 1 1 0.97 1.00 0; } >"$dir/nondet"
   { up 100 3 air skinned 1 1 0.10 0.40 30; } >"$dir/skiponly"
   { up 100 3 moving skinned 1 1 0.74 0.72 25; } >"$dir/runlean"
+  { up 100 3 moving skinned 1 1 0.30 0.72 25; } >"$dir/runlying"
   { up 100 3 idle skinned 1 1 0.90 0.70 2; } >"$dir/shortstand"
   { up 100 3 moving skinned 1 1 0.95 0.97 1; up 100 9 moving skinned 1 0 -0.9 -0.9 40; } >"$dir/onebad"
   upright_check "$dir/good" >/dev/null;      expect upright-good 0 $?
@@ -273,6 +274,7 @@ selftest() {
   upright_check "$dir/onebad" >/dev/null;    expect upright-one-bad-entity 1 $?
   upright_check "$dir/onebad" "" 3 >/dev/null; expect upright-entity-filter 0 $?
   upright_check "$dir/runlean" >/dev/null;   expect upright-run-lean-band 0 $?
+  upright_check "$dir/runlying" >/dev/null;  expect upright-run-lying 1 $?
   upright_check "$dir/shortstand" >/dev/null; expect upright-stand-too-short 1 $?
   upright_check "$dir/onebad" 101 >/dev/null;  expect upright-tick-filter 3 $?
   { up 100 3 moving skinned 1 1 .95 .97 0.8; up 108 3 moving skinned 1 1 .95 .97 1.1; up 116 3 moving skinned 1 1 .95 .97 0.9; } >"$dir/frozen"

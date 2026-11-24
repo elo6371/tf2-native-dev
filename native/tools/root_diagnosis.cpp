@@ -850,7 +850,10 @@ Upright measure(const std::vector<Vec3>& mpos, const KeyBones& k, const UpFrame&
   // standing idles land at 0.79..0.85 of the fully extended bind height (scout
   // stands lowest), runs at 0.70..0.85. 0.85 was rejecting real stands.
   if (gate == Gate::Upright) { needUp = minUp; needHeight = 0.75; }
-  else if (gate == Gate::Run) { needUp = 0.7; needHeight = 0.70; }
+  // Run: 0.6 (~53 deg from vertical) separates a running lean (measured floor
+  // 0.69, scout) from a body lying down (~0) with margin, instead of sitting on
+  // the measured minimum.
+  else if (gate == Gate::Run) { needUp = 0.6; needHeight = 0.70; }
   else if (gate == Gate::Crouch) { needUp = 0.5; needHeight = 0.5; }
   else if (gate == Gate::Delta) { needUp = 0.3; needHeight = 0.6; }
   u.pass = u.ordered && u.upDot >= needUp && u.heightRatio >= needHeight;
@@ -1036,7 +1039,11 @@ HullReading hullReading(const std::vector<RawBone>& bones, const KeyBones& k, co
   compose(bones, pose, mp, mr);
   r.head = mp[static_cast<std::size_t>(k.head)];
   r.pelvis = mp[static_cast<std::size_t>(k.pelvis)];
-  r.foot = footPoint(mp, k, kZero, false);
+  // The LOWEST foot along the hull's tall axis, as measure() does: a running
+  // stride lifts one foot, and the feet midpoint would shorten the span.
+  Vec3 tall{};
+  tall[static_cast<std::size_t>(hull.tallAxis)] = 1.0;
+  r.foot = footPoint(mp, k, tall, true);
   r.measured = true;
   r.inside = insideHull(hull, r.head) && insideHull(hull, r.pelvis) && insideHull(hull, r.foot);
   const auto axis = static_cast<std::size_t>(hull.tallAxis);
@@ -1574,8 +1581,8 @@ void printSummary(const std::string& model, const ModelResult& r) {
     // is printed but does not decide: a body lying inside a wide hull is still lying.
     const double srcShare = static_cast<double>(r.hullSrcEyeOk) / static_cast<double>(r.hullMeasured);
     const double prodShare = static_cast<double>(r.hullProdEyeOk) / static_cast<double>(r.hullMeasured);
-    if (srcShare >= 0.9 && prodShare < 0.5) hint("C8: along the MDL header hull's own tall axis the REFERENCE body spans the hull and the product body lies across it; the product's root rule is the error (independent of any up-axis convention)");
-    else if (prodShare >= 0.9 && srcShare < 0.5) hint("C8: along the MDL header hull's own tall axis the PRODUCT body spans the hull and the reference lies across it; the reference root rule is the error");
+    if (srcShare >= 0.8 && prodShare <= 0.2) hint("C8: along the MDL header hull's own tall axis the REFERENCE body spans the hull and the product body lies across it; the product's root rule is the error (independent of any up-axis convention)");
+    else if (prodShare >= 0.8 && srcShare <= 0.2) hint("C8: along the MDL header hull's own tall axis the PRODUCT body spans the hull and the reference lies across it; the reference root rule is the error");
     else hint("C8: the hull does not separate the two poses; read the ROOTDIAG-C8 lines");
   }
   if (r.h1Hits > 0) hint("H1 CONFIRMED: delta animdescs carry the bind rotation on root/non-chain bones in the product; Source uses identity there, so the bind is applied twice");
