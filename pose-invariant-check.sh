@@ -59,6 +59,27 @@
 #   LAST reading per entity IS the captured frame -- that is why step 2 keeps the
 #   last line per entity instead of filtering.
 #
+#   The trace is CRLF (Windows text mode, every line ends \r\n). kv() strips the
+#   CR before comparing; without that the last field of every line reads "0\r"
+#   and no line can ever match nonFinite=0. The selftest has a CRLF fixture
+#   because a fixture written with plain LF passes whatever the parser does.
+#
+# RUN MODE ADMISSION (who the ruler judges)
+#   Only a player body is gated: the model path carries models/player/, or the
+#   reading succeeded (found=1). Props (ammo packs, dropped weapons, ...) are
+#   counted as props= and never enter gated=: a real capture carries ~8000 prop
+#   lines against ~1100 player lines, and judging props goes red on
+#   bones-missing for entities that never had bones -- hiding any real player
+#   failure in the noise. A player body that loses its bones still carries the
+#   player path, so bones-missing stays red.
+#
+# OPEN CALIBRATION (do not silently retune)
+#   A real moving demo body read upDot=0.7385 height=0.8214 legs=1 and PASSED
+#   under RUN_UP=0.6 / RUN_HEIGHT=0.70 -- a body that looks half collapsed can
+#   pass. Retuning is deliberately NOT part of this round: the red and green A1b
+#   runs must be judged by one ruler, so these numbers wait for the green reading
+#   of the same tick instead of being nudged in the middle of the comparison.
+#
 # DELIBERATELY NOT GATED (this round)
 #   aim (M-8): no assertion on aim or torso twist, on purpose. An aim yaw of 0 is
 #   the designed behaviour from T105-n30; raising the default brings the strafe
@@ -112,6 +133,12 @@ die() { say "POSE-INVARIANTS=ERROR $*"; exit 2; }
 # key=value reader shared by both awk programs.
 AWK_KV='
 function kv(s, key,   m) {
+  # The product writes its trace in text mode, so on Windows every line ends
+  # CRLF and the last field of a line reads "0\r". Comparing that against "0"
+  # is true for EVERY line: a real capture would read non-finite-matrices on
+  # all of its frames (and drawn=/found= on the last field alike). Strip the CR
+  # once, here, so every parser sees the value the product meant.
+  gsub(/\r/, "", s)
   if (match(s, "(^| )" key "=[^ ]*")) {
     m = substr(s, RSTART, RLENGTH); sub(/^ /, "", m)
     return substr(m, length(key) + 2)
@@ -130,30 +157,44 @@ AWK_UPRIGHT="$AWK_KV"'
   seen[k] = sig; line[k] = $0
 }
 END {
-  gated = 0; pass = 0; fail = 0; skip = 0
+  gated = 0; pass = 0; fail = 0; skip = 0; props = 0
   for (k in line) {
     L = line[k]; st = tolower(kv(L, "state")); cls = "strict"
     if (st ~ skipRe) cls = "skip"; else if (st ~ crouchRe) cls = "crouch"; else if (st ~ movingRe) cls = "moving"
+    # A capture draws more than bodies: ammo packs, dropped weapons and other
+    # props arrive drawn=skin found=0 missing=bip_head. They have no player
+    # skeleton to judge, so a prop must never count as a gated frame -- on a real
+    # capture ~8000 prop lines outnumber the ~1100 player bodies and turn the
+    # verdict red on "bones-missing" for entities that never had bones (and would
+    # hide a real player failure in the noise). Admission is the player model
+    # path or a successful reading (found=1); a player body that loses its bones
+    # still matches the path and stays gated, so bones-missing stays red.
+    model = kv(L, "model")
+    isBody = (model ~ /models[\/\\]player[\/\\]/) || kv(L, "found") == "1"
+    if (cls != "skip" && !isBody) cls = "prop"
     reason = ""
-    # drawn= is checked before found=: the bind-pose mutation path deliberately
-    # withholds the matrices, so it reads found=0 drawn=bind and must be named
-    # "drawn-with-bind-matrices" (the negative control greps for that reason),
-    # not "bones-missing".
-    # Only the product token counts: main.cpp:16057 prints "skin" or
-    # "bind", never "skinned", so a fixture that prints anything else is
-    # testing a trace the product cannot produce.
-    if (kv(L, "drawn") != "skin") reason = "drawn-with-bind-matrices"
-    else if (kv(L, "found") != "1") reason = "bones-missing:" kv(L, "missing")
-    else if (kv(L, "nonFinite") != "0") reason = "non-finite-matrices"
-    else if (k in nondetKey) reason = "nondeterministic-same-tick"
-    else if (cls != "skip") {
-      nu = (cls == "crouch") ? crouchUp : ((cls == "moving") ? runUp : minUp)
-      nh = (cls == "crouch") ? crouchH : ((cls == "moving") ? runH : minH)
-      if (kv(L, "ordered") != "1") reason = "order:head>pelvis>foot"
-      else if (kv(L, "upDot") + 0 < nu) reason = "upDot<" nu
-      else if (kv(L, "height") + 0 < nh) reason = "height<" nh
+    if (cls != "skip" && cls != "prop") {
+      # drawn= is checked before found=: the bind-pose mutation path withholds
+      # the skin matrices, so it reads drawn=bind and must be named
+      # "drawn-with-bind-matrices" (the negative control greps for that reason),
+      # not "bones-missing".
+      # Only the product token counts: main.cpp:16057 prints "skin" or "bind",
+      # never "skinned", so a fixture that prints anything else is testing a
+      # trace the product cannot produce.
+      if (kv(L, "drawn") != "skin") reason = "drawn-with-bind-matrices"
+      else if (kv(L, "found") != "1") reason = "bones-missing:" kv(L, "missing")
+      else if (kv(L, "nonFinite") != "0") reason = "non-finite-matrices"
+      else if (k in nondetKey) reason = "nondeterministic-same-tick"
+      else {
+        nu = (cls == "crouch") ? crouchUp : ((cls == "moving") ? runUp : minUp)
+        nh = (cls == "crouch") ? crouchH : ((cls == "moving") ? runH : minH)
+        if (kv(L, "ordered") != "1") reason = "order:head>pelvis>foot"
+        else if (kv(L, "upDot") + 0 < nu) reason = "upDot<" nu
+        else if (kv(L, "height") + 0 < nh) reason = "height<" nh
+      }
     }
     if (reason == "" && cls == "skip") { skip++; v = "SKIP" }
+    else if (reason == "" && cls == "prop") { props++; v = "SKIP" }
     else if (reason == "") { gated++; pass++; v = "PASS" }
     else { gated++; fail++; v = "FAIL" }
     split(k, kk, SUBSEP)
@@ -162,8 +203,8 @@ END {
       kv(L, "height"), kv(L, "legDev"), v, (reason == "" ? "" : " reason=" reason)
   }
   verdict = (gated == 0) ? "NO-DATA" : ((fail == 0) ? "PASS" : "FAIL")
-  printf "POSE-INVARIANTS-UPRIGHT=%s gated=%d pass=%d fail=%d skip=%d nondeterministic=%d\n", \
-    verdict, gated, pass, fail, skip, nondet + 0
+  printf "POSE-INVARIANTS-UPRIGHT=%s gated=%d pass=%d fail=%d skip=%d props=%d nondeterministic=%d\n", \
+    verdict, gated, pass, fail, skip, props, nondet + 0
   rc = 1
   if (verdict == "PASS") rc = 0
   if (verdict == "NO-DATA") rc = 3
@@ -267,6 +308,17 @@ selftest() {
     printf 'trace: anim: upright tick=%s ent=%s model=models/player/demo.mdl mode=posegrid state=%s drawn=%s found=%s missing=- ordered=%s upDot=%s height=%s legs=%s legDev=%s nonFinite=%s up=0.000,0.000,1.000 bindHeight=72.00\n' \
       "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "${11:-1}" "$9" "${10:-0}"
   }
+  upcrlf() {  # the product's exact field order, ending at nonFinite, with CRLF
+    # main.cpp:16050 ends the line at nonFinite=, so on a real capture the CR is
+    # glued to the LAST field -- paste any extra field after it and the CR moves
+    # off nonFinite and the fixture stops reproducing the bug.
+    printf 'trace: anim: upright tick=%s ent=%s model=models/player/demo.mdl mode=posegrid state=%s drawn=%s found=%s missing=- ordered=%s upDot=%s height=%s legs=%s legDev=%s nonFinite=%s\r\n' \
+      "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "${11:-1}" "$9" "${10:-0}"
+  }
+  prop() {  # ent model [found] : one prop line as a real capture prints it (CRLF)
+    printf 'trace: anim: upright tick=100 ent=%s model=%s mode=legacy state=idle drawn=skin found=%s missing=bip_head ordered=0 upDot=0.0000 height=0.0000 legs=0 legDev=0.0000 nonFinite=0 up=0.000,0.000,1.000 bindHeight=0.00\r\n' \
+      "$1" "$2" "${3:-0}"
+  }
   expect() {  # name wantRc rc
     if [ "$3" -eq "$2" ]; then say "SELFTEST $1 rc=$3 ok"; else say "SELFTEST $1 rc=$3 want=$2 BROKEN"; failures=$((failures + 1)); fi
   }
@@ -294,6 +346,18 @@ selftest() {
   # fixtures above already print it, this case names the regression.
   { up 100 7 idle skin 1 1 0.95 0.97 20; } >"$dir/producttoken"
   upright_check "$dir/producttoken" >/dev/null; expect upright-product-token 0 $?
+  # same reading, CRLF line ending: the parser must strip the CR or every line
+  # reads nonFinite=0\r and the whole capture goes red on a text-mode artifact.
+  { upcrlf 100 3 idle skin 1 1 0.95 0.97 22; } >"$dir/crlf"
+  upright_check "$dir/crlf" >/dev/null; expect upright-crlf-trace 0 $?
+  { upcrlf 100 3 idle skin 1 1 0.12 0.31 5; } >"$dir/crlflying"
+  upright_check "$dir/crlflying" >/dev/null; expect upright-crlf-still-judges 1 $?
+  # props have no player skeleton: they are counted, never gated, and must not
+  # turn a clean player frame red; props alone are NO-DATA (nothing to judge).
+  { up 100 3 idle skin 1 1 0.95 0.97 22; prop 40 models/items/ammopack_medium.mdl; prop 41 models/weapons/c_models/c_rocketlauncher.mdl; } >"$dir/props"
+  upright_check "$dir/props" >/dev/null; expect upright-props-not-gated 0 $?
+  { prop 40 models/items/ammopack_medium.mdl; prop 41 models/weapons/c_models/c_rocketlauncher.mdl; } >"$dir/proponly"
+  upright_check "$dir/proponly" >/dev/null; expect upright-props-only-no-data 3 $?
   upright_check "$dir/missing" >/dev/null;   expect upright-bones-missing 1 $?
   upright_check "$dir/nan" >/dev/null;       expect upright-non-finite 1 $?
   upright_check "$dir/empty" >/dev/null;     expect upright-empty 3 $?
