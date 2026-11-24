@@ -63,6 +63,8 @@ done
 
 EXE=native/build-nmake/tf2_demo_native.exe
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
+POV_ROOT="${TF2_POV_ROOT:-E:/demo测试/pl_upward_f12/POV}"
+TESTDATA_ROOT="${TF2_TESTDATA_ROOT:-D:/TF2_Demo_Player/testdata/demos}"
 INPUTS=evidence/viewmodel/animation-inputs.txt
 VM_MODEL="models/weapons/v_models/v_scattergun_scout.mdl"
 ARMS_MODEL="models/weapons/c_models/c_sniper_arms.mdl"
@@ -92,6 +94,8 @@ INPUTS=${INPUTS%$'\r'}
 VM_MODEL=${VM_MODEL%$'\r'}
 ARMS_MODEL=${ARMS_MODEL%$'\r'}
 BODY_OVERRIDE=${BODY_OVERRIDE%$'\r'}
+POV_ROOT=${POV_ROOT%$'\r'}
+TESTDATA_ROOT=${TESTDATA_ROOT%$'\r'}
 
 LOCK_DIR=$SCRATCH/viewmodel-presentation.lock
 release_lock() { rm -f "$LOCK_DIR/pid" 2>/dev/null; rmdir "$LOCK_DIR" 2>/dev/null; }
@@ -200,8 +204,14 @@ PINNED=0
 while read -r size sha256 root name; do
   name=${name%$'\r'}
   case "$size" in ''|'#'*) continue ;; esac
-  [ "$root" = "steam" ] || continue
-  path="$TF/demos/$name"
+  case "$root" in
+    steam)    path="$TF/demos/$name" ;;
+    testdata) path="$TESTDATA_ROOT/$name" ;;
+    # N01 plan A: the archive root names the directory, not a tree, because the
+    # replacement POV lives under a per-map folder there.
+    archive-pov) path="$POV_ROOT/$name" ;;
+    *) fail_line "unknown root '$root' for $name"; continue ;;
+  esac
   if [ ! -f "$path" ]; then
     fail_line "pinned recording is absent: $path"; continue
   fi
@@ -212,9 +222,14 @@ while read -r size sha256 root name; do
   fi
   pass "$name pinned ($size bytes, ${sha256:0:16}...)"
   PINNED=$((PINNED + 1))
-  DEMO="$path"
+  # DEMO is the POV recording: the one whose ViewModel entity chain the captures
+  # read. The matcha row is verified here too (the file is shared with
+  # viewmodel-animation-check.sh) but that recording owns no ViewModel entity --
+  # it is the "pairing fails" fixture -- so it must not become the demo under
+  # test. Same rule and same reason as viewmodel-apply-check.sh:315-319.
+  if [ "$root" = "archive-pov" ]; then DEMO="$path"; fi
 done < "$INPUTS"
-assert_eq "pinned recordings verified" "$PINNED" "1"
+assert_eq "pinned recordings verified" "$PINNED" "2"
 if [ -z "$DEMO" ]; then
   echo "VIEWMODEL-PRESENTATION=FAIL (no recording)"
   release_lock
