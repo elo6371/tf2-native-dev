@@ -10,7 +10,7 @@
 # target creation order -- which is the NMAKE build order, and therefore which
 # targets a failed link truncates -- is unchanged as well.
 #
-# Targets defined here: native_install_smoke_probe native_ui_probe
+# Targets defined here: native_install_smoke_probe native_ui_probe ui_strings_probe
 # T75-BODY-START
 # ---------------------------------------------------------------------------
 # AssetRoot::archives() lives in asset_root.cpp and calls
@@ -35,3 +35,15 @@ target_link_libraries(native_ui_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
 target_compile_definitions(native_ui_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
 target_include_directories(native_ui_probe PRIVATE include third_party/lzma)
 set_target_properties(native_ui_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# UI-10: added after the T75 split (the lines above keep their original order and
+# text). The string table is pure data with no renderer or device dependency, so
+# this probe links tf2_core -- which compiles src/ui_strings.cpp once for the
+# product and for this probe -- and needs no window, no D3D device, no GPU and no
+# capture lock. It asserts the table itself (every id non-empty, keys unique,
+# UTF-8 round-trips to the wide column, language switch changes both accessors)
+# and can lint a file list for non-ASCII literals outside the table.
+add_executable(ui_strings_probe tools/ui_strings_probe.cpp )
+target_link_libraries(ui_strings_probe PRIVATE tf2_core)
+target_include_directories(ui_strings_probe PRIVATE include)
+set_target_properties(ui_strings_probe PROPERTIES WIN32_EXECUTABLE OFF)

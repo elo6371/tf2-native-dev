@@ -116,6 +116,9 @@ add_library(tf2_core STATIC
   src/keybinds.cpp
   src/ini_section.cpp
   src/native_ui.cpp
+  # UI-10: the single table of user-visible copy. Every other UI source file
+  # stays ASCII and asks this one for text, so a translation is one file.
+  src/ui_strings.cpp
   src/logstf_viewer.cpp
   src/review_workspace.cpp
   src/review_bookmarks.cpp
