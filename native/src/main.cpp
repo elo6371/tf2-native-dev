@@ -16034,19 +16034,22 @@ bool outlineVertexExtent = false;
                   // This is the draw's own decision, one line below: when it fires,
                   // the entity is drawn through the mesh's bind matrices and the
                   // animated pose never reaches the screen. The line then says
-                  // drawn=bind and the reading is taken with NO model-to-world, so
-                  // measurePoseUpright names the withheld ruler itself
-                  // (missing=model-to-world, pose_upright.h:204) instead of blaming
-                  // a bone that is present in the skeleton. found=0 therefore reads
-                  // as "this frame has no world-space pose to judge", never as
-                  // "the animation is broken".
+                  // drawn=bind -- with the frame's real instance matrix still
+                  // supplied, so found=1 -- and the gate rejects the reading on
+                  // that token alone (pose-invariant-check.sh, "drawn-with-bind-
+                  // matrices"), which is what the negative control greps for.
                   const bool uprightDrawnWithBind = !sampled.bindPose
                     && !sampled.skinMatrices.empty() && entityBindPoseMutation;
+                  // Always hand over the matrix this frame is actually drawn
+                  // with. The bind-pose mutation withholds the *skin* matrices;
+                  // it does not move the instance. Passing nullptr here made the
+                  // negative control fail on bones-missing:model-to-world instead
+                  // of on drawn-with-bind-matrices -- i.e. it blamed the ruler
+                  // for the very switch the control exists to test.
                   const tf2::native::PoseUprightReading upright =
                     tf2::native::measurePoseUpright(*binding,
                       sampled.boneModelMatrices,
-                      uprightDrawnWithBind ? nullptr
-                        : (uprightRowsBuilt ? uprightRows.positionRows : nullptr));
+                      uprightRowsBuilt ? uprightRows.positionRows : nullptr);
                   traceFmt("anim: upright tick=%d ent=%d model=%s mode=%s state=%s drawn=%s found=%d missing=%s ordered=%d upDot=%.4f height=%.4f legs=%d legDev=%.4f nonFinite=%zu",
                     static_cast<int>(resolvedSceneTick),
                     static_cast<int>(instance.entityIndex),
