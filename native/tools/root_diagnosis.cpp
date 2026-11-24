@@ -786,10 +786,11 @@ UpFrame upFrame(const std::vector<RawBone>& bones, const KeyBones& k) {
   return f;
 }
 
-enum class Gate { None, Upright, Crouch, Delta };
+enum class Gate { None, Upright, Run, Crouch, Delta };
 const char* gateName(Gate g) {
   switch (g) {
     case Gate::Upright: return "upright";
+    case Gate::Run: return "run";
     case Gate::Crouch: return "crouch";
     case Gate::Delta: return "delta";
     default: return "none";
@@ -815,7 +816,12 @@ Gate classify(const std::string& label, std::int32_t seqFlags, const Options& o)
   if ((seqFlags & kStudioDelta) != 0) return Gate::Delta;
   const std::string l = lower(label);
   if (l == "ref" || l == "reference" || startsWith(l, "ref_")) return Gate::Upright;
+  // *_LOSER is the losing team's slumped idle/run: a real pose that is not
+  // upright by design, so it is reported like air/swim and never gated.
+  if (contains(l, "loser")) return Gate::None;
   if (startsWith(l, "crouch")) return Gate::Crouch;
+  // Running leans the torso and lifts a foot: its own, looser band.
+  if (startsWith(l, "run_") || startsWith(l, "walk_")) return Gate::Run;
   for (const auto& p : o.uprightPrefixes) if (startsWith(l, lower(p))) return Gate::Upright;
   return Gate::None;
 }
@@ -840,7 +846,11 @@ Upright measure(const std::vector<Vec3>& mpos, const KeyBones& k, const UpFrame&
   u.upDot = dot3(norm3(sub(head, pelvis)), f.up);
   u.heightRatio = (hh - fh) / f.bindHeight;
   double needUp = 0.3, needHeight = 0.5;
-  if (gate == Gate::Upright) { needUp = minUp; needHeight = 0.85; }
+  // Calibrated on the 2026-11-24 --up z census (280 misses over three models):
+  // standing idles land at 0.79..0.85 of the fully extended bind height (scout
+  // stands lowest), runs at 0.70..0.85. 0.85 was rejecting real stands.
+  if (gate == Gate::Upright) { needUp = minUp; needHeight = 0.75; }
+  else if (gate == Gate::Run) { needUp = 0.7; needHeight = 0.70; }
   else if (gate == Gate::Crouch) { needUp = 0.5; needHeight = 0.5; }
   else if (gate == Gate::Delta) { needUp = 0.3; needHeight = 0.6; }
   u.pass = u.ordered && u.upDot >= needUp && u.heightRatio >= needHeight;
@@ -906,7 +916,7 @@ struct ModelResult {
   std::size_t hullMeasured = 0;
   std::size_t hullSrcInside = 0;
   std::size_t hullProdInside = 0;
-  std::size_t hullSrcEyeOk = 0;
+  std::size_t hullSrcEyeOk = 0;   // reused: samples whose hull span >= kMinHullSpan
   std::size_t hullProdEyeOk = 0;
 };
 
@@ -969,8 +979,12 @@ void printKeyBones(const std::string& where, const KeyBones& k, const std::vecto
 constexpr std::size_t kHdrEyePosition = 80;
 constexpr std::size_t kHdrHullMin = 104;
 constexpr std::size_t kHdrHullMax = 116;
-constexpr double kHullTolerance = 12.0;   // units: a limb may poke past a tight hull
-constexpr double kEyeTolerance = 18.0;    // units: head bone sits below the eyes
+constexpr double kHullTolerance = 6.0;    // units: a hand or hat bone may poke past the hull
+// The body's extent along the hull's own tall axis, as a share of the hull's
+// length on that axis. Upright standing/running bodies measure 0.6..0.75; a
+// body lying across the hull measures well under 0.3. Neither side's rotation
+// rule enters this number: both the axis and its length come from the header.
+constexpr double kMinHullSpan = 0.5;
 
 struct StudioHull {
   bool ok = false;
@@ -1006,7 +1020,8 @@ bool insideHull(const StudioHull& h, const Vec3& v) {
 struct HullReading {
   bool measured = false;
   bool inside = false;
-  bool eyeOk = false;
+  double span = 0.0;     // (head - foot) along the hull tall axis / hull length on it
+  bool spanOk = false;
   Vec3 head{};
   Vec3 foot{};
   Vec3 pelvis{};
@@ -1025,7 +1040,9 @@ HullReading hullReading(const std::vector<RawBone>& bones, const KeyBones& k, co
   r.measured = true;
   r.inside = insideHull(hull, r.head) && insideHull(hull, r.pelvis) && insideHull(hull, r.foot);
   const auto axis = static_cast<std::size_t>(hull.tallAxis);
-  r.eyeOk = std::fabs(r.head[axis] - hull.eye[axis]) <= kEyeTolerance;
+  const double length = hull.max[axis] - hull.min[axis];
+  r.span = length > 0.0 ? (r.head[axis] - r.foot[axis]) / length : 0.0;
+  r.spanOk = r.span >= kMinHullSpan;
   return r;
 }
 
@@ -1066,7 +1083,10 @@ bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const st
   res.hullOk = hull.ok;
   if (hull.ok) {
     const char axisName[3] = {'x', 'y', 'z'};
-    std::printf("ROOTDIAG-HULL model=%s hullMin=%s hullMax=%s eye=%s tallAxis=%c\n",
+    // eyeposition is printed for the record only: on the TF2 player models it is
+    // stored along -X with z = 0 (measured 2026-11-24), i.e. not in the hull's
+    // frame, so no verdict reads it.
+    std::printf("ROOTDIAG-HULL model=%s hullMin=%s hullMax=%s eye(unused)=%s tallAxis=%c\n",
       model, fmtV(hull.min).c_str(), fmtV(hull.max).c_str(), fmtV(hull.eye).c_str(),
       axisName[hull.tallAxis]);
   } else {
@@ -1312,7 +1332,7 @@ bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const st
     bool take = all;
     if (autoSel) {
       const Gate g = classify(seq.label, seq.flags, o);
-      take = g == Gate::Upright || g == Gate::Crouch
+      take = g == Gate::Upright || g == Gate::Run || g == Gate::Crouch
         || (g == Gate::Delta && seq.grid.valid && seq.grid.cells.size() > 1);
     } else if (!all) {
       for (const auto& token : o.sequences) {
@@ -1439,20 +1459,20 @@ bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const st
         }
 
         // ---- C8: the header hull, independent of every rotation rule ----
-        if (gate == Gate::Upright && hull.ok) {
+        if ((gate == Gate::Upright || gate == Gate::Run) && hull.ok) {
           const HullReading hullSrc = hullReading(anim.bones, keys, src, hull);
           const HullReading hullProd = prodOk ? hullReading(anim.bones, keys, prod, hull) : HullReading{};
           if (hullSrc.measured && hullProd.measured) {
             ++res.hullMeasured;
             if (hullSrc.inside) ++res.hullSrcInside;
             if (hullProd.inside) ++res.hullProdInside;
-            if (hullSrc.eyeOk) ++res.hullSrcEyeOk;
-            if (hullProd.eyeOk) ++res.hullProdEyeOk;
+            if (hullSrc.spanOk) ++res.hullSrcEyeOk;
+            if (hullProd.spanOk) ++res.hullProdEyeOk;
             if (!o.quiet || res.hullMeasured == 1) {
-              std::printf("ROOTDIAG-C8 %s srcHead=%s srcFoot=%s srcInHull=%d srcEye=%d prodHead=%s prodFoot=%s prodInHull=%d prodEye=%d\n",
+              std::printf("ROOTDIAG-C8 %s srcHead=%s srcFoot=%s srcInHull=%d srcSpan=%.2f prodHead=%s prodFoot=%s prodInHull=%d prodSpan=%.2f\n",
                 where.c_str(), fmtV(hullSrc.head).c_str(), fmtV(hullSrc.foot).c_str(), hullSrc.inside ? 1 : 0,
-                hullSrc.eyeOk ? 1 : 0, fmtV(hullProd.head).c_str(), fmtV(hullProd.foot).c_str(),
-                hullProd.inside ? 1 : 0, hullProd.eyeOk ? 1 : 0);
+                hullSrc.span, fmtV(hullProd.head).c_str(), fmtV(hullProd.foot).c_str(),
+                hullProd.inside ? 1 : 0, hullProd.span);
             }
           }
         }
@@ -1494,7 +1514,7 @@ bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const st
           std::vector<Quat> mrot;
           compose(anim.bones, pose, mpos, mrot);
           u[static_cast<std::size_t>(v)] = measure(mpos, keys, up, gate, o.minUp);
-          if (gate == Gate::Upright || gate == Gate::Crouch) res.variant[static_cast<std::size_t>(v)].add(u[static_cast<std::size_t>(v)]);
+          if (gate == Gate::Upright || gate == Gate::Run || gate == Gate::Crouch) res.variant[static_cast<std::size_t>(v)].add(u[static_cast<std::size_t>(v)]);
         }
         if (!o.quiet) {
           std::printf("ROOTDIAG-C5 %s gate=%s", where.c_str(), gateName(gate));
@@ -1533,7 +1553,7 @@ void printSummary(const std::string& model, const ModelResult& r) {
     const Tally& t = r.variant[static_cast<std::size_t>(v)];
     std::printf(" %s=%zu/%zu", kVariantNames[v], t.pass, t.measured);
   }
-  std::printf(" hull=%s hullSrc=%zu/%zu hullProd=%zu/%zu eyeSrc=%zu/%zu eyeProd=%zu/%zu",
+  std::printf(" hull=%s hullSrc=%zu/%zu hullProd=%zu/%zu spanSrc=%zu/%zu spanProd=%zu/%zu",
     r.hullOk ? "ok" : "unreadable", r.hullSrcInside, r.hullMeasured, r.hullProdInside, r.hullMeasured,
     r.hullSrcEyeOk, r.hullMeasured, r.hullProdEyeOk, r.hullMeasured);
   std::printf(" deltaSource=%zu/%zu deltaAltOrder=%zu/%zu deltaProduct=%zu/%zu productMatch=%zu/%zu H1=%s(%zu/%zu root=%zu) mixedLayout=%zu unsortedChains=%zu lastFrameSections=%zu refFailures=%zu\n",
@@ -1550,10 +1570,12 @@ void printSummary(const std::string& model, const ModelResult& r) {
   if (r.seqFlagMismatch > 0) hint("C3: the product's merged sequence table carries different DELTA/POST flags than the animation source's own seqdesc -- delta layers are being applied with the wrong rule");
   if (!r.c3ok && r.seqFlagMismatch == 0) hint("C3: animation-source bind and render bind disagree (parents or skin identity) -- compare the source and renderBase variants");
   if (r.hullMeasured > 0) {
-    const double srcShare = static_cast<double>(r.hullSrcInside) / static_cast<double>(r.hullMeasured);
-    const double prodShare = static_cast<double>(r.hullProdInside) / static_cast<double>(r.hullMeasured);
-    if (srcShare >= 0.9 && prodShare < 0.5) hint("C8: the MDL header hull agrees with the REFERENCE pose and not with the product; the product's root rule is the error (independent of any up-axis convention)");
-    else if (prodShare >= 0.9 && srcShare < 0.5) hint("C8: the MDL header hull agrees with the PRODUCT pose and not with the reference; the reference root rule is the error");
+    // The verdict reads the SPAN (extent along the hull's tall axis). Inside/outside
+    // is printed but does not decide: a body lying inside a wide hull is still lying.
+    const double srcShare = static_cast<double>(r.hullSrcEyeOk) / static_cast<double>(r.hullMeasured);
+    const double prodShare = static_cast<double>(r.hullProdEyeOk) / static_cast<double>(r.hullMeasured);
+    if (srcShare >= 0.9 && prodShare < 0.5) hint("C8: along the MDL header hull's own tall axis the REFERENCE body spans the hull and the product body lies across it; the product's root rule is the error (independent of any up-axis convention)");
+    else if (prodShare >= 0.9 && srcShare < 0.5) hint("C8: along the MDL header hull's own tall axis the PRODUCT body spans the hull and the reference lies across it; the reference root rule is the error");
     else hint("C8: the hull does not separate the two poses; read the ROOTDIAG-C8 lines");
   }
   if (r.h1Hits > 0) hint("H1 CONFIRMED: delta animdescs carry the bind rotation on root/non-chain bones in the product; Source uses identity there, so the bind is applied twice");

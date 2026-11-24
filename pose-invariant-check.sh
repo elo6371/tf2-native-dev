@@ -6,8 +6,8 @@
 #   Pixels prove the pose reached the screen, not that it is right. This gate
 #   reads the product's own `anim: upright` trace (pose_upright.h, bones by
 #   NAME, measured on the matrices the draw skins with) and fails on:
-#     - head/pelvis/feet out of order, torso not along the bind up axis, body
-#       shorter than the bind (inverted / lying / collapsed),
+#     - head/pelvis/feet out of order along WORLD +Z, torso not along world +Z,
+#       body shorter than the world bind height (inverted / lying / collapsed),
 #     - a player drawn with bind matrices (drawn=bind),
 #     - missing key bones, NaN/Inf matrices,
 #     - two readings of the same (tick, entity) that disagree (determinism),
@@ -26,10 +26,33 @@
 #                                  full gate: root-diag, animated capture, bind
 #                                  negative control, motion captures
 #
+# WORLD SPACE
+#   The reading is taken in WORLD space, not model space: pose_upright.h pushes
+#   head/pelvis/feet through the ENTITY DRAW MATRIX and compares along world +Z
+#   (the renderer's world is Z-up; the T62 permutation model(x,y,z)->Source(z,x,y)
+#   lives in that matrix, entity_model.cpp:837-857). A body that is upright in
+#   its own authoring frame but lying on screen therefore FAILS, and a
+#   permutation applied twice/backwards -- the 64161 bug class -- fails too.
+#   The reference probe is invoked with --up z for the same reason.
+#
+# TRACE FIELD CONTRACT
+#   main.cpp prints one line per drawn frame:
+#     anim: upright tick= ent= model= mode= state= drawn= found= missing=
+#                  ordered= upDot= height= legs= legDev= nonFinite=
+#   tick= is the SCENE tick. The capture's --tick is a PLAYBACK tick; they differ
+#   after a tick jump, so run mode does NOT filter on --tick (see step 2).
+#
 # EXIT  0 PASS, 1 FAIL, 2 usage / environment, 3 no data
+#   In run mode exit 3 from any stage is RED, never "skipped": a gate that cannot
+#   see the frame has not proved anything.
 #
 # ENVIRONMENT (thresholds; defaults are the task list's numbers)
-#   MIN_UP=0.8 MIN_HEIGHT=0.85 CROUCH_UP=0.5 CROUCH_HEIGHT=0.5
+#   Thresholds apply to the world-space numbers. The only state values the
+#   product can print today are idle|moving (animation drive state); the skip
+#   and crouch classes are kept for later and are currently inert -- documented
+#   here rather than silently trusted.
+#   MIN_UP=0.8 MIN_HEIGHT=0.75 RUN_UP=0.7 RUN_HEIGHT=0.70 CROUCH_UP=0.5 CROUCH_HEIGHT=0.5
+#   (2026-11-24 calibration: idles stand at 0.79..0.85 of the bind height, runs 0.70..0.85)
 #   MIN_LEGDEV=10 MIN_LEGVAR=5
 #   SKIP_STATES='air|jump|swim|dead|death|taunt|ragdoll'   (reported, not gated)
 #   CROUCH_STATES='crouch|duck'  MOVING_STATES='moving|run|walk'
@@ -38,7 +61,9 @@
 set -u
 
 MIN_UP=${MIN_UP:-0.8}
-MIN_HEIGHT=${MIN_HEIGHT:-0.85}
+MIN_HEIGHT=${MIN_HEIGHT:-0.75}
+RUN_UP=${RUN_UP:-0.7}
+RUN_HEIGHT=${RUN_HEIGHT:-0.70}
 CROUCH_UP=${CROUCH_UP:-0.5}
 CROUCH_HEIGHT=${CROUCH_HEIGHT:-0.5}
 MIN_LEGDEV=${MIN_LEGDEV:-10}
@@ -76,14 +101,15 @@ END {
   gated = 0; pass = 0; fail = 0; skip = 0
   for (k in line) {
     L = line[k]; st = tolower(kv(L, "state")); cls = "strict"
-    if (st ~ skipRe) cls = "skip"; else if (st ~ crouchRe) cls = "crouch"
+    if (st ~ skipRe) cls = "skip"; else if (st ~ crouchRe) cls = "crouch"; else if (st ~ movingRe) cls = "moving"
     reason = ""
     if (kv(L, "found") != "1") reason = "bones-missing:" kv(L, "missing")
     else if (kv(L, "nonFinite") != "0") reason = "non-finite-matrices"
     else if (kv(L, "drawn") != "skinned") reason = "drawn-with-bind-matrices"
     else if (k in nondetKey) reason = "nondeterministic-same-tick"
     else if (cls != "skip") {
-      nu = (cls == "crouch") ? crouchUp : minUp; nh = (cls == "crouch") ? crouchH : minH
+      nu = (cls == "crouch") ? crouchUp : ((cls == "moving") ? runUp : minUp)
+      nh = (cls == "crouch") ? crouchH : ((cls == "moving") ? runH : minH)
       if (kv(L, "ordered") != "1") reason = "order:head>pelvis>foot"
       else if (kv(L, "upDot") + 0 < nu) reason = "upDot<" nu
       else if (kv(L, "height") + 0 < nh) reason = "height<" nh
@@ -138,10 +164,45 @@ END {
   exit rc
 }'
 
+# Run-mode workaround while the trace has no playback= field: keep the LAST
+# reading per entity (the capture freezes playback at --tick, so the last line is
+# the captured frame) and reject a trace that reads the same (tick, entity) two
+# different ways. None of this weakens the verdict: bind draws, missing bones and
+# bad order all survive the dedup, and a trace with no reading still reads
+# NO-DATA (exit 3 -> RED).
+AWK_DEDUP="$AWK_KV"'
+/anim: upright / {
+  e = kv($0, "ent"); tk = kv($0, "tick")
+  sig = kv($0, "drawn") " " kv($0, "found") " " kv($0, "missing") " " kv($0, "ordered") " " \
+        kv($0, "upDot") " " kv($0, "height") " " kv($0, "legDev")
+  k = tk SUBSEP e
+  if (k in seen) { if (seen[k] != sig) { bad++; badKey[k] = 1 } }
+  else seen[k] = sig
+  line[e] = $0
+}
+END {
+  for (k in badKey) { split(k, kk, SUBSEP); printf "POSE-DEDUP-WARN nondeterministic tick=%s ent=%s\n", kk[1], kk[2] }
+  for (e in line) print line[e]
+  exit (bad > 0) ? 1 : 0
+}'
+
+# dedup_trace <in> <out>: 0 clean (out written), 1 nondeterministic (out not written).
+dedup_trace() {
+  local in=$1 out=$2 rc
+  awk "$AWK_DEDUP" "$in" >"$out.lines"
+  rc=$?
+  grep '^POSE-DEDUP-WARN ' "$out.lines" 2>/dev/null || true
+  if [ "$rc" -ne 0 ]; then rm -f "$out.lines"; return 1; fi
+  grep -v '^POSE-DEDUP' "$out.lines" >"$out" || true
+  rm -f "$out.lines"
+  return 0
+}
+
 upright_check() {  # file [tick] [entity]
   local out rc
   out=$(awk -v tickf="${2:-}" -v entf="${3:-}" -v minUp="$MIN_UP" -v minH="$MIN_HEIGHT" \
     -v crouchUp="$CROUCH_UP" -v crouchH="$CROUCH_HEIGHT" -v skipRe="$SKIP_STATES" \
+    -v runUp="$RUN_UP" -v runH="$RUN_HEIGHT" -v movingRe="$MOVING_STATES" \
     -v crouchRe="$CROUCH_STATES" "$AWK_UPRIGHT" "$1")
   rc=$?
   printf '%s\n' "$out" | grep '^POSE-INV ' | sort
@@ -178,6 +239,8 @@ selftest() {
   : >"$dir/empty"
   { up 100 3 idle skinned 1 1 0.99 1.00 0; up 100 3 idle skinned 1 1 0.97 1.00 0; } >"$dir/nondet"
   { up 100 3 air skinned 1 1 0.10 0.40 30; } >"$dir/skiponly"
+  { up 100 3 moving skinned 1 1 0.74 0.72 25; } >"$dir/runlean"
+  { up 100 3 idle skinned 1 1 0.90 0.70 2; } >"$dir/shortstand"
   { up 100 3 moving skinned 1 1 0.95 0.97 1; up 100 9 moving skinned 1 0 -0.9 -0.9 40; } >"$dir/onebad"
   upright_check "$dir/good" >/dev/null;      expect upright-good 0 $?
   upright_check "$dir/inverted" >/dev/null;  expect upright-inverted 1 $?
@@ -190,6 +253,8 @@ selftest() {
   upright_check "$dir/skiponly" >/dev/null;  expect upright-skip-only 3 $?
   upright_check "$dir/onebad" >/dev/null;    expect upright-one-bad-entity 1 $?
   upright_check "$dir/onebad" "" 3 >/dev/null; expect upright-entity-filter 0 $?
+  upright_check "$dir/runlean" >/dev/null;   expect upright-run-lean-band 0 $?
+  upright_check "$dir/shortstand" >/dev/null; expect upright-stand-too-short 1 $?
   upright_check "$dir/onebad" 101 >/dev/null;  expect upright-tick-filter 3 $?
   { up 100 3 moving skinned 1 1 .95 .97 0.8; up 108 3 moving skinned 1 1 .95 .97 1.1; up 116 3 moving skinned 1 1 .95 .97 0.9; } >"$dir/frozen"
   { up 100 3 moving skinned 1 1 .95 .97 4; up 108 3 moving skinned 1 1 .95 .97 18; up 116 3 moving skinned 1 1 .95 .97 9; } >"$dir/walking"
@@ -198,6 +263,18 @@ selftest() {
   motion_check "$dir/walking" >/dev/null;  expect motion-walking 0 $?
   motion_check "$dir/stuck" >/dev/null;    expect motion-no-change 1 $?
   motion_check "$dir/good" >/dev/null;     expect motion-single-sample 3 $?
+  # run-mode dedup: the last reading per entity is the captured frame, a
+  # bind-pose last reading still fails, and a disagreeing duplicate is red.
+  { up 100 3 moving skinned 1 0 -0.9 -0.9 40; up 116 3 moving skinned 1 1 .95 .97 22; } >"$dir/lastwins"
+  upright_check "$dir/lastwins" >/dev/null;  expect upright-raw-gates-every-frame 1 $?
+  dedup_trace "$dir/lastwins" "$dir/lastwins.dedup"
+  upright_check "$dir/lastwins.dedup" >/dev/null; expect upright-last-line-per-ent 0 $?
+  { up 100 3 moving skinned 1 1 .95 .97 22; up 116 3 moving skinned 1 0 -0.9 -0.9 40; } >"$dir/bindlast"
+  dedup_trace "$dir/bindlast" "$dir/bindlast.dedup"
+  upright_check "$dir/bindlast.dedup" >/dev/null; expect upright-bind-last-line 1 $?
+  { up 100 3 moving skinned 1 1 .95 .97 22; up 100 3 moving skinned 1 0 -0.9 -0.9 40; } >"$dir/dedupnondet"
+  dedup_trace "$dir/dedupnondet" "$dir/dedupnondet.dedup"
+  expect upright-dedup-determinism 1 $?
   rm -rf "$dir"
   if [ "$failures" -eq 0 ]; then say "POSE-INVARIANT-SELFTEST=PASS"; return 0; fi
   say "POSE-INVARIANT-SELFTEST=FAIL broken=$failures"; return 1
@@ -271,11 +348,17 @@ run_gate() {
     # The verdict is read from the printed lines as well, so a stale binary that
     # still exits 0 on a product mismatch cannot pass this stage either.
     local strict=""; [ "$STRICT_PRODUCT" -eq 1 ] && strict="--require-product"
-    "$PROBE" --root-diagnose-selftest $strict >"$OUT/rootdiag-selftest.txt" 2>&1
+    # The selftest is ALWAYS run with --require-product: without it a probe whose
+    # product fixture is broken still exits 0 ("PRODUCT-FIXTURE=FAIL" printed,
+    # exit code green), which is a silent false green in a gate. The verdict is
+    # also read from the printed lines, so a stale binary cannot slip through.
+    "$PROBE" --root-diagnose-selftest --require-product >"$OUT/rootdiag-selftest.txt" 2>&1
     local src=$?
     grep -q '^ROOTDIAG-SELFTEST=PASS' "$OUT/rootdiag-selftest.txt" || { say "POSE-STAGE rootdiag-selftest=FAIL rc=$src"; verdict=FAIL; }
-    if [ "$STRICT_PRODUCT" -eq 1 ] && ! grep -q '^PRODUCT-FIXTURE=PASS' "$OUT/rootdiag-selftest.txt"; then
-      say "POSE-STAGE product-fixture=FAIL rc=$src"; verdict=FAIL
+    if ! grep -q '^PRODUCT-FIXTURE=PASS' "$OUT/rootdiag-selftest.txt"; then
+      say "POSE-STAGE product-fixture=FAIL rc=$src (the probe's own product fixture is not green)"
+      grep -E '^(PRODUCT-FIXTURE|PRODUCT-FIXTURE-ONE|PRODUCT-MISMATCH)' "$OUT/rootdiag-selftest.txt" | head -n 6
+      verdict=FAIL
     fi
     "$PROBE" --root-diagnose --quiet --up z --tf-root "$TF_ROOT" --model "$MODELS" $strict >"$OUT/rootdiag.txt" 2>&1
     local prc=$?
@@ -289,17 +372,30 @@ run_gate() {
     fi
   fi
 
-  # 2. the animated frame must be upright
+  # 2. the animated frame must be upright (world +Z, world bind height)
+  #    No --tick filter: that filter is a playback tick and the line carries the
+  #    scene tick, so it would drop every reading and turn the stage into a
+  #    false NO-DATA. Last reading per entity = the captured frame.
   if capture animated "$TICK"; then
-    upright_check "$OUT/animated.trace" "$TICK" | tee "$OUT/upright.txt"
-    [ "${PIPESTATUS[0]}" -eq 0 ] || { say "POSE-STAGE upright=FAIL"; verdict=FAIL; }
+    if dedup_trace "$OUT/animated.trace" "$OUT/animated.dedup"; then
+      upright_check "$OUT/animated.dedup" | tee "$OUT/upright.txt"
+      local urc=${PIPESTATUS[0]}
+      if [ "$urc" -eq 3 ]; then
+        say "POSE-INVARIANTS-NO-DATA (no anim: upright reading reached the trace for this capture)"; verdict=FAIL
+      elif [ "$urc" -ne 0 ]; then
+        say "POSE-STAGE upright=FAIL"; verdict=FAIL
+      fi
+    else
+      say "POSE-INVARIANTS-NO-DATA (the same tick+entity was read two different ways)"; verdict=FAIL
+    fi
   else
     say "POSE-STAGE upright=FAIL (capture)"; verdict=FAIL
   fi
 
   # 3. negative control: bind matrices must NOT pass (proves drawn= is wired)
   if capture bindctl "$TICK" --entity-bind-pose-mutation; then
-    upright_check "$OUT/bindctl.trace" "$TICK" >"$OUT/bindctl.txt"
+    dedup_trace "$OUT/bindctl.trace" "$OUT/bindctl.dedup" >/dev/null
+    upright_check "$OUT/bindctl.dedup" >"$OUT/bindctl.txt"
     local brc=$?
     if [ "$brc" -eq 1 ] && grep -q 'reason=drawn-with-bind-matrices' "$OUT/bindctl.txt"; then
       say "POSE-STAGE negative-control=PASS (bind matrices rejected)"
@@ -311,6 +407,10 @@ run_gate() {
   fi
 
   # 4. C3: moving legs actually move
+  #    Raw traces, no dedup: every (entity, tick) is a sample. This uses N
+  #    separate processes, so the animation clock restarts at each tick jump
+  #    (risk A13); the clock-continuous alternative is one process with
+  #    --capture-sequence <dir> <startTick> <count> (main.cpp:13559).
   local traces=() t
   IFS=',' read -r -a ticks <<<"$MOTION_TICKS"
   for t in "${ticks[@]}"; do

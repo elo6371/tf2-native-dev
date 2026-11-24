@@ -35,12 +35,13 @@
 //                         "The pixels changed" is never part of a verdict.
 //   C7 mesh frame         LOD0 vertex bbox and head-minus-foot centroid vs the
 //                         bind skeleton's axis: which frame the drawn mesh is in.
-//   C8 header hull        studiohdr_t hull_min/max and eyeposition: are the
-//                         head, pelvis and feet inside the compiled hull, and
-//                         is the head near the eye height? studiomdl wrote
-//                         these in model space; no rule in this probe or the
-//                         product rotates them, so C8 settles "which pose is
-//                         right" without assuming an up axis.
+//   C8 header hull        studiohdr_t hull_min/max: how far the body extends
+//                         along the hull's OWN tall axis, as a share of the
+//                         hull's length there (span >= 0.5 = standing). The
+//                         hull is model space written by studiomdl and nothing
+//                         rotates it, so C8 settles "which pose is right"
+//                         without assuming an up axis. eyeposition is printed
+//                         only: on TF2 players it is not in the hull's frame.
 //   C6 delta / H1         Delta animdescs: are the root and the bones outside
 //                         the channel chain identity (Source) or bind (the
 //                         suspected double application)? The delta is then
