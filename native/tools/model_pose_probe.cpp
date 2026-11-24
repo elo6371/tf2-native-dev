@@ -216,8 +216,11 @@ int poseMathSelfTest() {
     check("quatMult.addsAngles", 135.0, static_cast<double>(poseAngleDegrees(productA)), 1.0e-3);
   }
 
-  // QuaternionScale: identity at t=0, unchanged at t=1, half the angle at t=0.5,
-  // and a rotation past 180 degrees keeps its hemisphere (w stays negative).
+  // QuaternionScale, Source's asin form: identity at t=0 (in the input's own
+  // hemisphere), the input at t=1, and at t=0.5 the SHORTEST arc halved. A
+  // rotation past 180 degrees therefore keeps w negative and scales its long-way
+  // side: 200 degrees becomes -80 (the fixture the manager asked for), 270
+  // becomes -45.
   {
     std::array<float, 4> scaled{};
     quaternionScale(quarterTurnZ, 1.0f, scaled);
@@ -230,11 +233,22 @@ int poseMathSelfTest() {
       std::sin(static_cast<float>(3.0 * kPoseMathPi / 4.0)),
       std::cos(static_cast<float>(3.0 * kPoseMathPi / 4.0))}};
     quaternionScale(pastHalf, 0.5f, scaled);
-    // 270 degrees scaled by 0.5 is 135 degrees, and the angle stays continuous:
-    // w comes back positive because cos(67.5 degrees) is positive. A |w|-based
-    // implementation scales the folded 90 degrees instead and reports 45.
-    check("scale.pastHalf.wPositive", 1.0, scaled[3] > 0.0f ? 1.0 : 0.0, 0.0);
-    check("scale.pastHalf.angle", 135.0, static_cast<double>(poseAngleDegrees(scaled)), 1.0e-2);
+    check("scale.pastHalf.wNegative", 1.0, scaled[3] < 0.0f ? 1.0 : 0.0, 0.0);
+    check("scale.pastHalf.angle", 45.0, static_cast<double>(poseAngleDegrees(scaled)), 1.0e-2);
+    // The 200-degree fixture: q = sin(100) z + cos(100) w, w negative.
+    const double radians200 = 200.0 * kPoseMathPi / 180.0;
+    const std::array<float, 4> turn200{{0.0f, 0.0f,
+      static_cast<float>(std::sin(radians200 * 0.5)),
+      static_cast<float>(std::cos(radians200 * 0.5))}};
+    quaternionScale(turn200, 0.5f, scaled);
+    // -80 degrees about +Z is (z = +sin(40), w = -cos(40)).
+    check("scale.200.t05.z", static_cast<double>(std::sin(static_cast<float>(40.0 * kPoseMathPi / 180.0))),
+      static_cast<double>(scaled[2]), 1.0e-6);
+    check("scale.200.t05.w", -static_cast<double>(std::cos(static_cast<float>(40.0 * kPoseMathPi / 180.0))),
+      static_cast<double>(scaled[3]), 1.0e-6);
+    quaternionScale(turn200, 1.0f, scaled);
+    check("scale.200.t1.z", static_cast<double>(turn200[2]), static_cast<double>(scaled[2]), 1.0e-6);
+    check("scale.200.t1.w", static_cast<double>(turn200[3]), static_cast<double>(scaled[3]), 1.0e-6);
   }
 
   // QuaternionSM / QuaternionMA: the two accumulate steps, component-wise.
@@ -2387,6 +2401,147 @@ int lodReport(int argc, char** argv) {
   return failures == 0 ? 0 : 1;
 }
 
+// Manager question 3 (merge precondition): do NON-DELTA clips leave a root bone
+// outside their channel chain at frame 0? A1 reads a missing channel through the
+// record's own 0x10 and leaves un-named bones at bind in an absolute animdesc, so
+// the count is what says whether that branch is reachable on shipped files. The
+// reading is the decoder's own boneAnimated mask, filled by the same walk that
+// decodes the pose, so "in chain" and "the pose the product would draw" cannot
+// disagree.
+struct RootChainOptions {
+  std::string tfRoot;
+  std::string modelPath;
+  int frame = 0;
+  float tickRate = 30.0f;
+  bool list = false;
+};
+
+int animationRootChainTest(int argc, char** argv) {
+  using namespace tf2::native;
+  RootChainOptions options;
+  for (int i = 1; i < argc; ++i) {
+    const std::string argument = argv[i];
+    const auto nextValue = [&i, argc, argv](const char* name) -> const char* {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "model_pose_probe: %s needs a value\n", name);
+        return nullptr;
+      }
+      return argv[++i];
+    };
+    if (argument == "--animation-root-chain") continue;
+    if (argument == "--tf-root") {
+      const char* const value = nextValue("--tf-root");
+      if (value == nullptr) return 2;
+      options.tfRoot = value;
+    } else if (argument == "--model") {
+      const char* const value = nextValue("--model");
+      if (value == nullptr) return 2;
+      options.modelPath = value;
+    } else if (argument == "--frame") {
+      const char* const value = nextValue("--frame");
+      if (value == nullptr) return 2;
+      options.frame = std::atoi(value);
+    } else if (argument == "--tick-rate") {
+      const char* const value = nextValue("--tick-rate");
+      if (value == nullptr) return 2;
+      options.tickRate = static_cast<float>(std::atof(value));
+    } else if (argument == "--list") {
+      options.list = true;
+    } else {
+      std::fprintf(stderr, "model_pose_probe: unknown --animation-root-chain argument %s\n",
+        argument.c_str());
+      return 2;
+    }
+  }
+  if (options.tfRoot.empty()) return failPlayerAnimation("tf-root-missing", "");
+  if (options.modelPath.empty()) return failPlayerAnimation("model-missing-argument", "");
+  if (options.frame < 0) return failPlayerAnimation("frame-invalid", std::to_string(options.frame));
+  if (!(options.tickRate > 0.0f) || !std::isfinite(options.tickRate)) {
+    return failPlayerAnimation("tick-rate-invalid", std::to_string(options.tickRate));
+  }
+  const AssetRoot root = AssetRoot::fromPath(std::filesystem::u8path(options.tfRoot));
+  if (!root.valid()) return failPlayerAnimation("tf-root-invalid", options.tfRoot);
+  AnimationBindingCache cache;
+  cache.reset(&root);
+  AnimationInputStatus status = AnimationInputStatus::ModelMissing;
+  std::string reason;
+  const AnimationBinding* const binding = cache.resolve(options.modelPath, status, reason);
+  if (binding == nullptr) return failPlayerAnimation("model-missing", options.modelPath);
+  if (!binding->anims.loaded) {
+    return failPlayerAnimation("model-has-no-animation", options.modelPath + " " + reason);
+  }
+  const AnimationModel& anims = binding->anims;
+  std::vector<std::size_t> rootBones;
+  for (std::size_t index = 0; index < anims.bones.size(); ++index) {
+    if (anims.bones[index].parent < 0) rootBones.push_back(index);
+  }
+  std::printf("rootchain model=%s frame=%d tickRate=%.3f bones=%zu roots=%zu",
+    options.modelPath.c_str(), options.frame, static_cast<double>(options.tickRate),
+    anims.bones.size(), rootBones.size());
+  for (const std::size_t index : rootBones) std::printf(" %s", anims.bones[index].name.c_str());
+  std::printf("\n");
+  std::vector<std::size_t> nonDeltaOutside(rootBones.size(), 0);
+  std::size_t sequences = 0;
+  std::size_t nonDelta = 0;
+  std::size_t nonDeltaOutsideSequences = 0;
+  std::size_t nonDeltaAllRootsOutside = 0;
+  std::size_t deltaSequences = 0;
+  std::size_t deltaOutsideSequences = 0;
+  std::size_t failures = 0;
+  for (std::size_t index = 0; index < anims.sequences.size(); ++index) {
+    const auto& sequence = anims.sequences[index];
+    if (sequence.animDesc < 0 || static_cast<std::size_t>(sequence.animDesc) >= anims.animations.size()) {
+      continue;
+    }
+    const auto& animation = anims.animations[static_cast<std::size_t>(sequence.animDesc)];
+    const bool delta = (animation.flags & kStudioDeltaFlag) != 0;
+    const double tick = animation.fps > 0.0f
+      ? static_cast<double>(options.frame) * static_cast<double>(options.tickRate)
+          / static_cast<double>(animation.fps)
+      : 0.0;
+    const auto sample = sampleAnimation(anims, static_cast<std::int32_t>(index),
+      static_cast<int>(tick + 0.5), options.tickRate);
+    if (sample.status != AnimationStatus::Ok) {
+      ++failures;
+      std::printf("rootchain-error seq=%zu label=%s animdesc=%d delta=%d reason=%s\n",
+        index, sequence.label.c_str(), sequence.animDesc, delta ? 1 : 0, sample.reason.c_str());
+      continue;
+    }
+    ++sequences;
+    std::size_t outside = 0;
+    for (std::size_t rootIndex = 0; rootIndex < rootBones.size(); ++rootIndex) {
+      if (sample.boneAnimated[rootBones[rootIndex]] == 0) ++outside;
+    }
+    if (options.list) {
+      std::printf("rootchain-seq seq=%zu label=%s animdesc=%d delta=%d outside=%zu\n",
+        index, sequence.label.c_str(), sequence.animDesc, delta ? 1 : 0, outside);
+    }
+    if (delta) {
+      ++deltaSequences;
+      if (outside > 0) ++deltaOutsideSequences;
+    } else {
+      ++nonDelta;
+      if (outside > 0) {
+        ++nonDeltaOutsideSequences;
+        for (std::size_t rootIndex = 0; rootIndex < rootBones.size(); ++rootIndex) {
+          if (sample.boneAnimated[rootBones[rootIndex]] == 0) ++nonDeltaOutside[rootIndex];
+        }
+        if (outside == rootBones.size()) ++nonDeltaAllRootsOutside;
+      }
+    }
+  }
+  std::size_t nonDeltaRootOutsideBones = 0;
+  for (const std::size_t count : nonDeltaOutside) {
+    if (count > 0) ++nonDeltaRootOutsideBones;
+  }
+  std::printf("rootchain-summary frame=%d sequences=%zu nonDelta=%zu nonDeltaRootOutsideSequences=%zu"
+    " nonDeltaRootOutsideBones=%zu nonDeltaAllRootsOutside=%zu delta=%zu deltaRootOutsideSequences=%zu"
+    " failures=%zu pass=%d\n",
+    options.frame, sequences, nonDelta, nonDeltaOutsideSequences, nonDeltaRootOutsideBones,
+    nonDeltaAllRootsOutside, deltaSequences, deltaOutsideSequences, failures, failures == 0 ? 1 : 0);
+  return failures == 0 ? 0 : 1;
+}
+
 // T108 A2: the seven-configuration bisect, at one tick, on one model.
 //
 // Each row adds one stage of the layering path in the order the product applies
@@ -2397,6 +2552,11 @@ int lodReport(int argc, char** argv) {
 //
 // T108: the root clamp and the animdesc-OR fallback this table used to A/B are
 // gone (manager ruling m07132), so each row has a single reading now.
+// NOTE: --tick-rate is a SAMPLING parameter, not the product's clock. The product
+// converts demo ticks with the recording's own header rate (demoTickRate, 66.7 for
+// our demos), so probe tick N at 30 samples animation frame N while the product's
+// tick N samples frame 0.45*N: a probe tick is never the product's animation frame
+// at that tick.
 struct DeltaMatrixOptions {
   std::string tfRoot;
   std::string modelPath;
@@ -2820,13 +2980,19 @@ int main(int argc, char** argv) {
     if (std::string(argv[i]) == "--player-animation-test") return playerAnimationTest(argc, argv);
     if (std::string(argv[i]) == "--player-animation-event-census") return playerAnimationEventCensus(argc, argv);
     if (std::string(argv[i]) == "--animation-delta-matrix") return animationDeltaMatrixTest(argc, argv);
+    if (std::string(argv[i]) == "--animation-root-chain") return animationRootChainTest(argc, argv);
   }
   if (argc != 2) {
     std::cerr << "usage: model_pose_probe <model.mdl> | --self-test | --posegrid-selftest"
       << " | --pose-math-selftest"
       << " | --animation-delta-matrix --tf-root <tf> --model <model.mdl> [--tick N]"
       << " [--tick-rate HZ] [--dump-bones]"
-      << " | --player-animation-test --tf-root <tf> --model <model.mdl>"
+      << " | --animation-root-chain --tf-root <tf> --model <model.mdl> [--frame N]"
+      << " [--tick-rate HZ] [--list]"
+      << "\n  note: --tick-rate is the probe's sampling rate; the product uses the demo"
+      << " header rate (66.7), so a probe tick is NOT the product's animation frame at"
+      << " the same tick.\n"
+      << "--player-animation-test --tf-root <tf> --model <model.mdl>"
       << " [--sequence N] [--idle-sequence N] [--moving-sequence N]"
       << " [--dump-bone-usage]"
       << " [--demo <demo.dem> --motion-window <first>,<last>]\n";

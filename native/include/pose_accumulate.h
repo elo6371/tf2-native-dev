@@ -14,10 +14,12 @@ namespace tf2::native {
 // A quaternion is xyzw throughout, and a +90 degree rotation about Z is
 // (0, 0, sin(pi/4), cos(pi/4)), the same contract animation_decoder.h states.
 
-// out = p scaled to rotate by t of p's own angle. Unlike slerp(identity, p, t)
-// this keeps p's hemisphere: a p whose w is negative stays negative, so scaling a
-// rotation past 180 degrees does not silently mirror it onto the short arc. That
-// distinction is why the delta blend uses this and not a slerp from identity.
+// out = p scaled by t of p's own angle, the way Source's QuaternionScale does it:
+// |xyz| gives the half-angle through asin, the quaternion is flipped into w >= 0
+// before scaling, and the result returns to p's own hemisphere (w negative stays
+// negative). A rotation past 180 degrees therefore scales its long-way side -- 200
+// degrees at t = 0.5 is -80, not +100 -- so a delta blend cannot silently mirror a
+// past-half-turn channel onto the short arc.
 void quaternionScale(const std::array<float, 4>& p, float t, std::array<float, 4>& out);
 
 // out = a * b, with b flipped into a's hemisphere first when the two point away

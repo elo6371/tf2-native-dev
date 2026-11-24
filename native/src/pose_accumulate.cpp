@@ -14,25 +14,44 @@ float dot4(const std::array<float, 4>& a, const std::array<float, 4>& b) {
 } // namespace
 
 void quaternionScale(const std::array<float, 4>& p, float t, std::array<float, 4>& out) {
-  // Source's QuaternionScale: the half-angle is atan2(|xyz|, w), so the angle is
-  // continuous over the whole sphere and a rotation past 180 degrees stays past
-  // it (w is allowed to come back positive for t > 0.5). Reading the half-angle
-  // off |w| instead folds every rotation into [0, 180] and re-applying w's sign
-  // afterwards cannot undo that: it scales the wrong angle and then relabels it.
-  const float xyz = std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+  // Source's QuaternionScale (mathlib/quaternion.cpp): the angle comes from asin
+  // of |xyz| -- so it is in [0, 180] -- and the quaternion is first flipped into
+  // the w >= 0 hemisphere; the result is then returned to the INPUT's hemisphere.
+  // Scaling a rotation past 180 degrees therefore halves its long-way
+  // representation: 200 degrees at t = 0.5 is -80 degrees (Source halves the
+  // -160 degree shortest arc), not +100, and w stays negative at t = 0.5 and
+  // t = 1. The manager's 200-degree fixture pins exactly this.
+  float x = p[0];
+  float y = p[1];
+  float z = p[2];
+  float w = p[3];
+  const bool longWay = w < 0.0f;
+  if (longWay) {
+    // Source flips into w >= 0 before reading the angle back.
+    x = -x;
+    y = -y;
+    z = -z;
+    w = -w;
+  }
+  const float xyz = std::sqrt(x * x + y * y + z * z);
   if (!(xyz > kMinNormalLength)) {
-    // Zero or 360 degrees: the axis is undefined, so keep the identity.
-    out = std::array<float, 4>{{0.0f, 0.0f, 0.0f, 1.0f}};
+    // Zero or 360 degrees: the axis is undefined, so keep the identity in the
+    // input's own hemisphere, which is what the flip above leaves.
+    out = std::array<float, 4>{{0.0f, 0.0f, 0.0f, longWay ? -1.0f : 1.0f}};
     return;
   }
-  const float half = std::atan2(xyz, p[3]);
+  // A unit quaternion has |xyz| <= 1; clamp so asin cannot produce a NaN.
+  const float sinHalf = xyz > 1.0f ? 1.0f : xyz;
+  const float half = std::asin(sinHalf);
   const float scaledHalf = half * t;
-  // xyz > 0 forces the half-angle into (0, pi), so sin(half) cannot vanish.
-  const float factor = std::sin(scaledHalf) / std::sin(half);
-  out[0] = p[0] * factor;
-  out[1] = p[1] * factor;
-  out[2] = p[2] * factor;
+  const float factor = std::sin(scaledHalf) / sinHalf;
+  out[0] = x * factor;
+  out[1] = y * factor;
+  out[2] = z * factor;
   out[3] = std::cos(scaledHalf);
+  if (longWay) {
+    for (std::size_t axis = 0; axis < 4; ++axis) out[axis] = -out[axis];
+  }
 }
 
 void quaternionMult(const std::array<float, 4>& a, const std::array<float, 4>& b,
