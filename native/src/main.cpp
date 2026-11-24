@@ -36,6 +36,14 @@
 #include "projectile_track.h"
 #include "projectile_overlay.h"
 #include "animation_binding.h"
+// pose_upright.h has a helper named `near`; minwindef.h (reached through the
+// Windows headers) defines `near` as an empty legacy macro that would mangle
+// that declaration. Give the header its name for this TU only and restore the
+// host macro state afterwards, so nothing else in the file changes meaning.
+#pragma push_macro("near")
+#undef near
+#include "pose_upright.h"
+#pragma pop_macro("near")
 #include "animation_sequence_match.h"
 // T61: the pure animation clock. In the product rather than inlined because the
 // probe and the gate drive the same arithmetic (see animation_clock.h).
@@ -15999,6 +16007,62 @@ bool outlineVertexExtent = false;
                     hipLPos[0], hipLPos[1], hipLPos[2],
                     handLPos[0], handLPos[1], handLPos[2],
                     handRPos[0], handRPos[1], handRPos[2]);
+                }
+              }
+              // F-group wiring (t108 pose gate): the drawn body's upright reading.
+              // Under the same env-gated switch as `anim: posecheck` (taken as a
+              // static, so a default run is byte-for-byte unchanged). The matrix
+              // is built by the renderer's own recipe
+              // (native/src/native_renderer_entity.cpp:585-590) from THIS
+              // instance's real placement -- origin/angles/hasAngles and its own
+              // sourceModelSpace flag -- against the world the renderer normalizes
+              // with, so a mutation on either side moves this reading.
+              {
+                static const bool uprightTrace = poseCheckTrace
+                  || std::getenv("TF2_NATIVE_POSECHECK2") != nullptr;
+                if (uprightTrace) {
+                  tf2::native::EntityModelWorldMap uprightWorld;
+                  uprightWorld.centerX = renderer.worldCenterX();
+                  uprightWorld.centerY = renderer.worldCenterY();
+                  uprightWorld.minZ = renderer.worldMinZ();
+                  uprightWorld.horizontalScale = renderer.worldHorizontalScale();
+                  uprightWorld.zScale = renderer.worldHorizontalScale();
+                  tf2::native::EntityModelInstanceRows uprightRows;
+                  const bool uprightRowsBuilt = tf2::native::buildEntityModelInstanceRows(
+                    draw.origin, draw.angles, draw.hasAngles, uprightWorld, uprightRows,
+                    draw.sourceModelSpace);
+                  // This is the draw's own decision, one line below: when it fires,
+                  // the entity is drawn through the mesh's bind matrices and the
+                  // animated pose never reaches the screen. The line then says
+                  // drawn=bind and the reading is taken with NO model-to-world, so
+                  // measurePoseUpright names the withheld ruler itself
+                  // (missing=model-to-world, pose_upright.h:204) instead of blaming
+                  // a bone that is present in the skeleton. found=0 therefore reads
+                  // as "this frame has no world-space pose to judge", never as
+                  // "the animation is broken".
+                  const bool uprightDrawnWithBind = !sampled.bindPose
+                    && !sampled.skinMatrices.empty() && entityBindPoseMutation;
+                  const tf2::native::PoseUprightReading upright =
+                    tf2::native::measurePoseUpright(*binding,
+                      sampled.boneModelMatrices,
+                      uprightDrawnWithBind ? nullptr
+                        : (uprightRowsBuilt ? uprightRows.positionRows : nullptr));
+                  traceFmt("anim: upright tick=%d ent=%d model=%s mode=%s state=%s drawn=%s found=%d missing=%s ordered=%d upDot=%.4f height=%.4f legs=%d legDev=%.4f nonFinite=%zu",
+                    static_cast<int>(resolvedSceneTick),
+                    static_cast<int>(instance.entityIndex),
+                    instance.modelPath.c_str(),
+                    request.blendMode == tf2::native::AnimationBlendMode::PoseGrid
+                      ? "posegrid" : "legacy",
+                    ledgerState == "moving" ? "moving" : "idle",
+                    uprightDrawnWithBind ? "bind" : "skin",
+                    upright.found ? 1 : 0,
+                    upright.missing.c_str(),
+                    upright.ordered ? 1 : 0,
+                    static_cast<double>(upright.upDot),
+                    static_cast<double>(upright.heightRatio),
+                    upright.legsFound ? 1 : 0,
+                    static_cast<double>(upright.legDevDeg),
+                    upright.nonFinite);
                 }
               }
               if (!sampled.bindPose && !sampled.skinMatrices.empty()
