@@ -55,6 +55,9 @@ include(cmake/tf2-probes-hud.cmake)
 include(cmake/tf2-probes-install-cli.cmake)
 include(cmake/tf2-probes-minimap.cmake)
 include(cmake/tf2-probes-review.cmake)
+# UI-02 (2026-11-24): the Direct2D shell layout, a new domain whose probe the
+# shell gate (UI-15) will run; placed before export so export stays last.
+include(cmake/tf2-probes-ui-shell.cmake)
 # N27 (2026-11-24): the offline export tool, last of the probes because it is the
 # newest domain and nothing downstream links it.
 include(cmake/tf2-probes-export.cmake)
