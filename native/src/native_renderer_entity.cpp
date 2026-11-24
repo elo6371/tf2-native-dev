@@ -582,9 +582,21 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     if (mesh->second.mapStaticProp != instance.mapStaticProp
         || !mesh->second.vertexBuffer || mesh->second.vertexCount < 3
         || (mesh->second.vertexCount % 3) != 0) { reject(entityModelInstanceRejectedBadMesh_); continue; }
+    // T108/A1b: which frame do the rows have to carry? A skin matrix is
+    // boneModel (Z-up model space) * poseToBone (Y-up bind mesh space), so a
+    // skinned vertex already arrives in Z-up model space and the rows must be
+    // the pure placement frame. The Y-up -> Z-up permutation belongs to the
+    // bind-pose path, where the vertex really is the raw Y-up VVD position;
+    // applying it on top of a skin matrix rotates the whole body a second time
+    // (T62 compensated for that by locking the root bone at its bind rotation).
+    // This is the same predicate the skin upload below uses, computed here
+    // because the rows are built first.
+    const bool skinned = instance.skinningEnabled
+      && instance.boneCount > 0
+      && static_cast<std::size_t>(instance.boneOffset) + instance.boneCount <= entityBoneMatrixCount_;
     EntityModelInstanceRows rows;
     if (!buildEntityModelInstanceRows(instance.origin, instance.angles, instance.hasAngles,
-          world, rows, instance.sourceModelSpace)) {
+          world, rows, instance.sourceModelSpace || skinned)) {
       reject(entityModelInstanceRejectedNonFinite_);
       continue;
     }
@@ -780,13 +792,11 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     gpu.color[1] = instance.color[1];
     gpu.color[2] = instance.color[2];
     gpu.color[3] = instance.color[3];
-    // Skinning is only advertised when the caller actually supplied matrices for
-    // this instance. An instance whose boneOffset would run past the uploaded
-    // buffer is drawn unskinned rather than reading another entity's bones --
-    // a wrong pose is worse than a static one, and it is silent.
-    const bool skinned = instance.skinningEnabled
-      && instance.boneCount > 0
-      && static_cast<std::size_t>(instance.boneOffset) + instance.boneCount <= entityBoneMatrixCount_;
+    // `skinned` (computed before the rows) is true only when the caller supplied
+    // matrices for this instance and its boneOffset lies inside the uploaded
+    // buffer. An instance that fails either is drawn unskinned rather than
+    // reading another entity's bones -- a wrong pose is worse than a static one,
+    // and it is silent.
     if (skinned) {
       gpu.boneOffset = instance.boneOffset;
       gpu.skinEnabled = 1u;

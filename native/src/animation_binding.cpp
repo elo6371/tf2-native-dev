@@ -1,6 +1,7 @@
 #include "animation_binding.h"
 
 #include "animation_blend.h"
+#include "pose_accumulate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -56,16 +57,6 @@ bool finite3(const std::array<float, 3>& v) {
 
 bool finite4(const std::array<float, 4>& v) {
   return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]) && std::isfinite(v[3]);
-}
-
-std::array<float, 4> quaternionMultiply(const std::array<float, 4>& a,
-    const std::array<float, 4>& b) {
-  return {
-    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-  };
 }
 
 std::array<float, 4> quaternionSlerp(const std::array<float, 4>& from,
@@ -345,12 +336,14 @@ const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelP
           // "no grid" for every player model.
           sequence.grid = candidateSequence.grid;
           sequence.weights = candidateSequence.weights;
-          // Included descriptors own playback semantics (CStudioHdr::pSeqdesc).
-          // A base STUDIO_OVERRIDE stub is not necessarily marked looping.
-          // Keep the base index/activity and unrelated flags, but take the
-          // STUDIO_LOOPING bit from the descriptor whose frames we sample.
+          // Included descriptors own playback semantics (CStudioHdr::pSeqdesc):
+          // the descriptor whose frames we sample is the one whose flags apply.
+          // Copying only the STUDIO_LOOPING bit left the base model's
+          // STUDIO_OVERRIDE stub supplying STUDIO_DELTA / STUDIO_POST, so a
+          // sequence resolved to the companion was decoded as an absolute clip
+          // and its delta layer read back bind rotations (C3 seqFlagMismatch).
           sequence.looping = candidateSequence.looping;
-          sequence.flags = (sequence.flags & ~1) | (candidateSequence.flags & 1);
+          sequence.flags = candidateSequence.flags;
         }
         break;
       }
@@ -687,7 +680,6 @@ bool applyAnimationDelta(AnimationLocalPose& base, const AnimationLocalPose& del
     reason = "delta layer weight is not finite";
     return false;
   }
-  const std::array<float, 4> identity{{0.0f, 0.0f, 0.0f, 1.0f}};
   for (std::size_t bone = 0; bone < bones; ++bone) {
     if (!animationBoneIsEnabled(animatedBones, bone)) continue;
     const float weight = animationBoneLayerWeight(layerWeight, boneWeights, bone);
@@ -700,10 +692,21 @@ bool applyAnimationDelta(AnimationLocalPose& base, const AnimationLocalPose& del
     for (std::size_t axis = 0; axis < 3; ++axis) {
       base.position[bone][axis] += delta.position[bone][axis] * weight;
     }
-    const auto weightedDelta = quaternionSlerp(identity, delta.rotation[bone], weight);
-    base.rotation[bone] = post
-      ? quaternionMultiply(base.rotation[bone], weightedDelta)
-      : quaternionMultiply(weightedDelta, base.rotation[bone]);
+    // T108: scale the delta rotation by its weight (Source QuaternionScale)
+    // instead of slerping from the identity. A slerp folds the delta onto the
+    // short arc and drops its hemisphere, which is wrong for an additive layer:
+    // the delta is a small rotation AWAY from the reference pose, so scaling it
+    // must preserve the direction it travels in, and a delta past 180 degrees
+    // must not silently become the opposite rotation.
+    std::array<float, 4> weightedDelta{};
+    quaternionScale(delta.rotation[bone], weight, weightedDelta);
+    std::array<float, 4> combined{};
+    if (post) {
+      quaternionMult(base.rotation[bone], weightedDelta, combined);
+    } else {
+      quaternionMult(weightedDelta, base.rotation[bone], combined);
+    }
+    base.rotation[bone] = combined;
   }
   reason.clear();
   return true;
@@ -1297,6 +1300,11 @@ AnimationSampleResult buildAnimationSkinMatrices(
       }
     }
   }
+
+  // T108: publish the blended local pose next to the matrices it produced. It is
+  // anim-bone indexed (not render-bone indexed) and is the pose the skinning
+  // below actually used, so a caller can measure it without inverting matrices.
+  result.localPose = pose;
 
   // The animation skeleton's own parent chain.
   std::vector<std::int32_t> parents;

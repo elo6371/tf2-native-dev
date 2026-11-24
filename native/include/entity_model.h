@@ -334,6 +334,14 @@ struct EntityModelInstanceRows {
 
 // One Source AngleMatrix plus the world-cube normalize, for dot(row, float4(local, 1)).
 // Normal rows are the same rotation without translation or scale.
+//
+// `sourceModelSpace` says the caller's positions are already Source Z-up model
+// space, so the historical Y-up VVD permutation is skipped and the rows are the
+// pure placement frame. True for map-model props and, since T108/A1b, for any
+// instance drawn through uploaded skin matrices (a skin matrix already maps
+// Y-up bind space into the model space the bones compose in); the raw bind-pose
+// path keeps the permutation because there the vertex really is the Y-up VVD
+// position.
 bool buildEntityModelInstanceRows(
   const float origin[3],
   const float angles[3],
