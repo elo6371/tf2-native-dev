@@ -786,13 +786,14 @@ UpFrame upFrame(const std::vector<RawBone>& bones, const KeyBones& k) {
   return f;
 }
 
-enum class Gate { None, Upright, Run, Crouch, Delta };
+enum class Gate { None, Upright, Run, Crouch, Delta, DeltaAir };
 const char* gateName(Gate g) {
   switch (g) {
     case Gate::Upright: return "upright";
     case Gate::Run: return "run";
     case Gate::Crouch: return "crouch";
     case Gate::Delta: return "delta";
+    case Gate::DeltaAir: return "delta-air";
     default: return "none";
   }
 }
@@ -813,8 +814,16 @@ struct Options {
 };
 
 Gate classify(const std::string& label, std::int32_t seqFlags, const Options& o) {
-  if ((seqFlags & kStudioDelta) != 0) return Gate::Delta;
   const std::string l = lower(label);
+  if ((seqFlags & kStudioDelta) != 0) {
+    // Airborne / swimming / losing-team layers tuck the legs or slump on purpose:
+    // the body's extent along up is not a standing height. They keep the order
+    // and direction checks and drop the height one (2026-11-24 ruling, first seen
+    // on scout jump_double_loser frame 17: upDot 0.90, height 0.59).
+    if (contains(l, "jump") || contains(l, "air") || contains(l, "swim") || contains(l, "loser")
+        || contains(l, "land")) return Gate::DeltaAir;
+    return Gate::Delta;
+  }
   if (l == "ref" || l == "reference" || startsWith(l, "ref_")) return Gate::Upright;
   // *_LOSER is the losing team's slumped idle/run: a real pose that is not
   // upright by design, so it is reported like air/swim and never gated.
@@ -856,6 +865,7 @@ Upright measure(const std::vector<Vec3>& mpos, const KeyBones& k, const UpFrame&
   else if (gate == Gate::Run) { needUp = 0.6; needHeight = 0.70; }
   else if (gate == Gate::Crouch) { needUp = 0.5; needHeight = 0.5; }
   else if (gate == Gate::Delta) { needUp = 0.3; needHeight = 0.6; }
+  else if (gate == Gate::DeltaAir) { needUp = 0.3; needHeight = -1.0; }
   u.pass = u.ordered && u.upDot >= needUp && u.heightRatio >= needHeight;
   return u;
 }
@@ -1340,7 +1350,7 @@ bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const st
     if (autoSel) {
       const Gate g = classify(seq.label, seq.flags, o);
       take = g == Gate::Upright || g == Gate::Run || g == Gate::Crouch
-        || (g == Gate::Delta && seq.grid.valid && seq.grid.cells.size() > 1);
+        || ((g == Gate::Delta || g == Gate::DeltaAir) && seq.grid.valid && seq.grid.cells.size() > 1);
     } else if (!all) {
       for (const auto& token : o.sequences) {
         const bool numeric = !token.empty() && std::isdigit(static_cast<unsigned char>(token[0])) != 0;
@@ -1427,7 +1437,8 @@ bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const st
           }
         }
 
-        if ((desc.flags & kStudioDelta) != 0 || gate == Gate::Delta) {
+        if ((desc.flags & kStudioDelta) != 0 || gate == Gate::Delta || gate == Gate::DeltaAir) {
+          const Gate deltaGate = gate == Gate::DeltaAir ? Gate::DeltaAir : Gate::Delta;
           // ---- C6: delta layer ----
           double magnitude = 0.0;
           for (const auto& q : src.rot) magnitude = (std::max)(magnitude, qangle(q, kIdentity));
@@ -1445,13 +1456,13 @@ bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const st
           std::vector<Vec3> mpos;
           std::vector<Quat> mrot;
           compose(anim.bones, applyDelta(deltaBase, src, weights, post), mpos, mrot);
-          const Upright uSrc = measure(mpos, keys, up, Gate::Delta, o.minUp);
+          const Upright uSrc = measure(mpos, keys, up, deltaGate, o.minUp);
           compose(anim.bones, applyDelta(deltaBase, src, weights, !post), mpos, mrot);
-          const Upright uAlt = measure(mpos, keys, up, Gate::Delta, o.minUp);
+          const Upright uAlt = measure(mpos, keys, up, deltaGate, o.minUp);
           Upright uProd;
           if (prodOk) {
             compose(anim.bones, applyDelta(deltaBase, prod, weights, post), mpos, mrot);
-            uProd = measure(mpos, keys, up, Gate::Delta, o.minUp);
+            uProd = measure(mpos, keys, up, deltaGate, o.minUp);
           }
           res.deltaSource.add(uSrc);
           res.deltaAlt.add(uAlt);
