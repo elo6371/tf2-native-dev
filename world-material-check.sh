@@ -244,9 +244,9 @@ assert_eq "lightmap faces"        "$(field "$REAL" lightmap.facesWithLightmap)" 
 # is the reading that would go red if the packer lost a face again.
 assert_eq "lightmap packed"       "$(field "$REAL" lightmap.facesPacked)"  "14988"
 assert_eq "lightmap dropped"      "$(field "$REAL" lightmap.facesDropped)" "0"
-# The walk stops at 200000 triangles here; the whole map carries 242031 (of its
-# 242109 triangles) with a light uv, which is the reading the whole-map block
-# below pins and section 6 uses as 726093 = 3 x 242031.
+# The walk stops at 200000 triangles here; the whole map carries 242283 (of its
+# 242361 triangles) with a light uv -- 242283 = 242361 - 78 unlit -- which is the
+# reading the whole-map block below pins and section 6 uses as 726849 = 3 x 242283.
 assert_eq "lightmap triangles"    "$(field "$REAL" lightmap.trianglesWithLightUv)" "199922"
 assert_eq "lightmap atlas"        "$(field "$REAL" lightmap.atlas)"        "4096x1331"
 assert_eq "lightmap atlas cap"    "$(field "$REAL" lightmap.atlasMaxWidth)" "4096"
@@ -318,16 +318,17 @@ assert_eq "displacement corners"  "$(field "$REAL" displacement.cornerMatches)" 
 # D-97: the product parses this map with 400000 triangles, so the probe is asked
 # for that walk as well and these three readings are the map rather than a prefix
 # of it. The pins above stay on the DEFAULT 200000 walk on purpose: they record
-# where the walk stops (165376 of the map's 199360 displacement triangles), the
+# where the walk stops (165376 of the map's 199616 displacement triangles), the
 # probe fixtures rely on the early stop, and a probe change moving them is then
-# still visible. 242031 = the 242109 triangles the product uploads minus the 78
-# whose face has no lightmap; the renderer reads 726093 = 3 x that in section 6.
+# still visible. 242283 = the 242361 triangles the product uploads minus the 78
+# whose face has no lightmap; the renderer reads 726849 = 3 x that in section 6.
 REAL_FULL=$("$EXE" --bsp "$TF/maps/$MAP.bsp" --tf-root "$TF" --map-name "$MAP" --triangle-limit 400000 2>&1)
 echo "$REAL_FULL" > "$OUT/real-full-$MAP.txt"
-assert_eq "whole-map lightmap triangles" "$(field "$REAL_FULL" lightmap.trianglesWithLightUv)" "242031"
+assert_eq "whole-map lightmap triangles" "$(field "$REAL_FULL" lightmap.trianglesWithLightUv)" "242283"
 # The whole grid set, not the 165376 the cut walk reached; the renderer counts
-# the same 199360 while filling its vertex buffer.
-assert_eq "whole-map displacement triangles" "$(field "$REAL_FULL" displacement.triangles)" "199360"
+# the same 199616 while filling its vertex buffer, which is the other side of
+# the displaced identity in section 6.
+assert_eq "whole-map displacement triangles" "$(field "$REAL_FULL" displacement.triangles)" "199616"
 # Active, not fallback: every grid fits the 400000 cap, so no face is refused for
 # budget, every emitted grid is complete, and the tag count equals the counter.
 assert_eq "whole-map displacement state" "$(field "$REAL_FULL" displacement.state)" "active"
@@ -403,13 +404,14 @@ rfield() { # rfield <key> -> number out of the render reading line
 RENDER_STATUS=$(printf '%s\n' "$RENDER" | grep -oE "status=[a-z-]+" | head -1 | cut -d= -f2)
 assert_eq "render lightmap status" "$RENDER_STATUS" "active"
 assert_eq "render atlas bound" "$(rfield atlas)" "1"
-assert_eq "render vertices" "$(rfield vertices)" "726327"
+assert_eq "render vertices" "$(rfield vertices)" "727083"
 # D-97: the probe is asked for the product's 400000-triangle walk (REAL_FULL
 # above), so this identity compares the whole map with the whole map instead of
-# a 200000-triangle prefix with the whole thing. The pin
-# stays on the renderer's number: an identity between two sources can read OK
-# while both moved together, and 726093 is what this map is.
-assert_eq "render lightmapped" "$(rfield lightmapped)" "726093"
+# a 200000-triangle prefix with the whole thing. The pins stay on the renderer's
+# numbers: an identity between two sources can read OK while both moved
+# together, and this map is 727083 vertices = 3 x 242361, of which 726849 carry
+# a light uv = 3 x 242283.
+assert_eq "render lightmapped" "$(rfield lightmapped)" "726849"
 # Split on purpose: this host's bash (5.3.20 msys) leaves $(( )) unexpanded when a
 # command substitution with a quoted word is nested in it (tools/check-nested-arith.sh).
 full_lit_uv=$(field "$REAL_FULL" lightmap.trianglesWithLightUv)
@@ -423,7 +425,7 @@ assert_eq "render lightmapped = 3 x parse triangles with light uv" \
 # renderer handed them a uv this gap would collapse to 0, and if it dropped a
 # lit face the gap would grow.
 assert_eq "render unlit vertices" "$(( $(rfield vertices) - $(rfield lightmapped) ))" "234"
-# And the map is not fully lit: 78 of its 242109 triangles carry no lightmap
+# And the map is not fully lit: 78 of its 242361 triangles carry no lightmap
 # face, so lightmapped must stay strictly below vertices. A reading of
 # lightmapped == vertices would mean unlit faces were being handed a uv.
 # The displacement and water counts, taken while the vertex buffer was filled
@@ -438,8 +440,9 @@ fi
 gfield() { printf '%s\n' "$GEOMETRY" | grep -oE "$1=[0-9]+" | head -1 | cut -d= -f2; }
 # D-97: REAL_FULL walks the same map the product does, so the two sides must
 # agree exactly. The pin stays for the reason above: an identity between two
-# sources that both regressed together would still read OK.
-assert_eq "render displaced triangles" "$(gfield displacedTriangles)" "199360"
+# sources that both regressed together would still read OK. Displaced: 199616 on
+# the parse side and 199616 on the render side.
+assert_eq "render displaced triangles" "$(gfield displacedTriangles)" "199616"
 assert_eq "render displaced = parse displacement triangles" \
   "$(gfield displacedTriangles)" "$(field "$REAL_FULL" displacement.triangles)"
 assert_eq "render water = parse water triangles" \
@@ -501,17 +504,36 @@ vfield() { printf '%s\n' "$VIS" | grep -oE "$1=[0-9-]+" | head -1 | cut -d= -f2;
 # builds. This gate had been red for four days because nobody ran it; the
 # differential, not the number, is the evidence (see
 # docs/WORLD-VISUAL-REPAIR-2026-11-16.md 6.3).
+#
+# RE-PINNED 2026-11-24 (T108 map materials). The pins above carried readings from
+# before seven bsp_map.cpp commits that landed between d9c7ce0f (the 2026-11-11
+# re-pin) and b8fc6b70: 10d13559, 86f2fc6f, 6bdbf421, eb7cbe9f, ff79365b,
+# 82901898 and 10a24659. The move is uniform across the readings that share the
+# whole-map walk -- +252 triangles and +756 vertices = 3 x 252 -- plus +256 on
+# displacement, which has its own emission rule. The parent build b8fc6b70
+# reproduces every new value and the feature commit 4d8392fe does not move any of
+# them (byte-identical render lines across the two builds), so this is the pins
+# catching up with the parser, not the feature changing the map.
+#   whole-map lightmap triangles  242031 -> 242283   242283 = 242361 - 78 unlit
+#   whole-map displacement        199360 -> 199616
+#   render vertices               726327 -> 727083   727083 = 3 x 242361
+#   render lightmapped            726093 -> 726849   726849 = 3 x 242283
+#   render displaced              199360 -> 199616   parse = render
+#   render vis input triangles    242109 -> 242361
+#   render vis drawn triangles    216114 -> 216366   216366 + 25995 = 242361
+# The A/B tables above record their own builds and their own dates; the pins
+# below are the numbers this map reads now.
 assert_eq "render vis camera cluster" "$(vfield cameraCluster)" "2108"
 assert_eq "render vis visible from camera" "$(vfield visibleFromCamera)" "858"
 assert_eq "render vis clustered triangles" "$(vfield clusteredTriangles)" "34517"
 assert_eq "render vis hidden triangles" "$(vfield hiddenTriangles)" "25995"
 assert_eq "render vis clip applied" "$(vfield clipApplied)" "1"
 assert_eq "render vis clip state" "$(printf '%s\n' "$VIS" | grep -oE 'state=[a-z]+' | head -1 | cut -d= -f2)" "active"
-assert_eq "render vis input triangles" "$(vfield inputTriangles)" "242109"
-assert_eq "render vis drawn triangles" "$(vfield drawnTriangles)" "216114"
+assert_eq "render vis input triangles" "$(vfield inputTriangles)" "242361"
+assert_eq "render vis drawn triangles" "$(vfield drawnTriangles)" "216366"
 # The cross-line identity T88 leaves standing, both terms from this one trace:
 # every triangle that carries a light uv contributes three lightmapped vertices,
-# and the whole map minus its 78 unlit triangles is 242031. A renderer that
+# and the whole map minus its 78 unlit triangles is 242283. A renderer that
 # dropped a face or withheld a uv moves one term and not the other.
 assert_eq "render lightmapped = 3 x (input - 78 unlit)" \
   "$(rfield lightmapped)" "$(( ( $(vfield inputTriangles) - 78 ) * 3 ))"
