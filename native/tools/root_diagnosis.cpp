@@ -799,6 +799,7 @@ const char* gateName(Gate g) {
 struct Options {
   std::string tfRoot;
   std::vector<std::string> models;
+  std::string upMode = "bind";  // bind | z | mesh: which axis "upright" is measured along
   std::vector<std::string> sequences{"auto"};
   std::vector<std::string> frames{"0", "mid", "last"};
   std::vector<std::string> uprightPrefixes{"stand_", "run_", "walk_"};
@@ -1120,13 +1121,74 @@ bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const st
   }
 
   // ---- reference frame ----
-  const UpFrame up = upFrame(anim.bones, keys);
+  UpFrame up = upFrame(anim.bones, keys);
   if (up.ok) {
     std::printf("ROOTDIAG-UP model=%s up=%s bindHeight=%.2f zAligned=%d\n",
       model, fmtV(up.up).c_str(), up.bindHeight, std::fabs(up.up[2]) > 0.9 ? 1 : 0);
   } else {
     std::printf("ROOTDIAG-UP model=%s unmeasurable reason=%s\n", model, up.reason.c_str());
   }
+
+  // ---- C7: which frame is the MESH in? ----
+  // The upright rule above measures along the BIND skeleton's own head-feet axis.
+  // That is only the world's up if the mesh the product draws (skin = identity in
+  // the bind pose) is in the same frame. This reads the LOD0 vertices the product
+  // uploads and measures their head-weighted minus foot-weighted centroid, so
+  // "bind is +Y" can be told apart from "the mesh is +Y" and from "the world is +Z".
+  Vec3 meshUp{};
+  bool meshUpOk = false;
+  {
+    const auto asset = ModelLoader::resolveAsset(root, modelPath);
+    ModelInspection inspection;
+    bool inspected = false;
+    for (const auto& archivePath : asset.vpkArchives) {
+      const VpkArchive* archive = root.archives().find(archivePath);
+      if (archive == nullptr || !archive->contains(modelPath)) continue;
+      inspection = ModelLoader::inspectVpk(*archive, modelPath);
+      inspected = true;
+      break;
+    }
+    if (!inspected) inspection = ModelLoader::inspect(asset.resources);
+    std::string meshError;
+    if (inspection.metadata.valid && ModelLoader::buildBindPoseMeshLod0(inspection.metadata, meshError)) {
+      const auto& verts = inspection.metadata.bindPoseVertices;
+      Vec3 lo{{1e30, 1e30, 1e30}}, hi{{-1e30, -1e30, -1e30}};
+      Vec3 headSum{}, footSum{};
+      double headN = 0.0, footN = 0.0;
+      for (const auto& v : verts) {
+        const Vec3 vp{{static_cast<double>(v.position[0]), static_cast<double>(v.position[1]),
+                      static_cast<double>(v.position[2])}};
+        for (std::size_t j = 0; j < 3; ++j) {
+          lo[j] = (std::min)(lo[j], vp[j]);
+          hi[j] = (std::max)(hi[j], vp[j]);
+        }
+        int dominant = -1;
+        float best = 0.0f;
+        for (std::size_t slot = 0; slot < 3 && slot < static_cast<std::size_t>(v.boneCount); ++slot) {
+          if (v.weights[slot] > best) { best = v.weights[slot]; dominant = static_cast<int>(v.boneIndices[slot]); }
+        }
+        if (dominant >= 0 && dominant == renderKeys.head) { headSum = add(headSum, vp); headN += 1.0; }
+        else if (dominant >= 0 && (dominant == renderKeys.footL || dominant == renderKeys.footR)) { footSum = add(footSum, vp); footN += 1.0; }
+      }
+      if (headN > 0.0 && footN > 0.0) {
+        meshUp = norm3(sub(mul(headSum, 1.0 / headN), mul(footSum, 1.0 / footN)));
+        meshUpOk = len3(meshUp) > 0.5;
+      }
+      const Vec3 ext = sub(hi, lo);
+      const char* tallest = ext[2] >= ext[0] && ext[2] >= ext[1] ? "z" : (ext[1] >= ext[0] ? "y" : "x");
+      std::printf("ROOTDIAG-MESH model=%s vertices=%zu bbox=%s..%s extent=%s tallestAxis=%s headVerts=%.0f footVerts=%.0f meshUp=%s skeletonUp=%s meshVsSkeleton=%.1fdeg\n",
+        model, verts.size(), fmtV(lo).c_str(), fmtV(hi).c_str(), fmtV(ext).c_str(), tallest, headN, footN,
+        meshUpOk ? fmtV(meshUp).c_str() : "-", up.ok ? fmtV(up.up).c_str() : "-",
+        meshUpOk && up.ok ? toDeg(std::acos((std::max)(-1.0, (std::min)(1.0, dot3(meshUp, up.up))))) : -1.0);
+    } else {
+      std::printf("ROOTDIAG-MESH model=%s unmeasurable reason=%s\n", model,
+        inspection.metadata.valid ? meshError.c_str() : "render model did not inspect");
+    }
+  }
+  if (up.ok && o.upMode == "z") up.up = {{0.0, 0.0, 1.0}};
+  else if (up.ok && o.upMode == "mesh" && meshUpOk) up.up = meshUp;
+  std::printf("ROOTDIAG-UPMODE model=%s mode=%s up=%s%s\n", model, o.upMode.c_str(), fmtV(up.up).c_str(),
+    (o.upMode == "mesh" && !meshUpOk) ? " (mesh unmeasurable, fell back to bind)" : "");
 
   std::vector<RawBone> renderBase = anim.bones;
   for (std::size_t a = 0; a < anim.bones.size(); ++a) {
@@ -1332,6 +1394,23 @@ bool diagnoseModel(const AssetRoot& root, AnimationBindingCache& cache, const st
           for (int v = 0; v < kVariantCount; ++v) {
             std::printf(" %s=%s", kVariantNames[v], fmtUpright(u[static_cast<std::size_t>(v)]).c_str());
           }
+          // Direction-free reading: where the head actually points, in model space,
+          // and how long the body is against the bind. A pose that is upright along
+          // an axis the gate is not using reads X above and (0,0,1)/~1.0 here.
+          const auto bodyDir = [&](const Pose& bodyPose, Vec3& outDir, double& outRatio) {
+            std::vector<Vec3> bodyPos;
+            std::vector<Quat> bodyRot;
+            compose(anim.bones, bodyPose, bodyPos, bodyRot);
+            if (!keys.measurable() || !up.ok) return false;
+            const Vec3 span = sub(bodyPos[static_cast<std::size_t>(keys.head)], footPoint(bodyPos, keys, up.up, false));
+            outDir = norm3(span);
+            outRatio = len3(span) / up.bindHeight;
+            return true;
+          };
+          Vec3 bodyDirection{};
+          double bodyRatio = 0.0;
+          if (bodyDir(src, bodyDirection, bodyRatio)) std::printf(" srcDir=%s srcLen=%.2f", fmtV(bodyDirection).c_str(), bodyRatio);
+          if (prodOk && bodyDir(prod, bodyDirection, bodyRatio)) std::printf(" prodDir=%s prodLen=%.2f", fmtV(bodyDirection).c_str(), bodyRatio);
           std::printf("\n");
         }
       }
@@ -1679,7 +1758,7 @@ int usage() {
   std::fprintf(stderr,
     "usage: model_pose_probe --root-diagnose --tf-root <tf> --model <a.mdl>[,<b.mdl>...]\n"
     "         [--sequences auto|all|<index|label>,...] [--frames 0,mid,last|<n>,...]\n"
-    "         [--upright stand_,run_,walk_] [--base <label>] [--min-up 0.8] [--max-dev 15]\n"
+    "         [--upright stand_,run_,walk_] [--base <label>] [--up bind|z|mesh] [--min-up 0.8] [--max-dev 15]\n"
     "         [--quiet] [--dump-bones] [--require-product]\n"
     "       model_pose_probe --root-diagnose-selftest [--require-product]\n");
   return 2;
@@ -1762,11 +1841,13 @@ int rootDiagnose(int argc, char** argv) {
     else if (a == "--frames") o.frames = splitList(v);
     else if (a == "--upright") o.uprightPrefixes = splitList(v);
     else if (a == "--base") o.baseLabel = v;
+    else if (a == "--up") o.upMode = v;
     else if (a == "--min-up") o.minUp = std::atof(v);
     else if (a == "--max-dev") o.maxDevDeg = std::atof(v);
     else return usage();
   }
   if (o.tfRoot.empty() || o.models.empty() || o.sequences.empty() || o.frames.empty()) return usage();
+  if (o.upMode != "bind" && o.upMode != "z" && o.upMode != "mesh") return usage();
   const AssetRoot root = AssetRoot::fromPath(std::filesystem::u8path(o.tfRoot));
   if (!root.valid()) {
     std::printf("ROOTDIAG-ERROR stage=tf-root reason=invalid path=%s\n", o.tfRoot.c_str());

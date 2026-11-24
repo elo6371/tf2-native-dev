@@ -33,6 +33,8 @@
 //                         and measured for uprightness (head > pelvis > feet,
 //                         torso direction vs the bind up axis, height ratio).
 //                         "The pixels changed" is never part of a verdict.
+//   C7 mesh frame         LOD0 vertex bbox and head-minus-foot centroid vs the
+//                         bind skeleton's axis: which frame the drawn mesh is in.
 //   C6 delta / H1         Delta animdescs: are the root and the bones outside
 //                         the channel chain identity (Source) or bind (the
 //                         suspected double application)? The delta is then
@@ -52,6 +54,9 @@ namespace tf2::native::probe {
 //   [--frames 0,mid,last|<n>,...]             default 0,mid,last
 //   [--upright stand_,run_,walk_]             label prefixes held to the
 //                                             strict upright rule
+//   [--up bind|z|mesh]                        axis 'upright' is measured along:
+//                                             bind skeleton (default), model +Z,
+//                                             or the LOD0 mesh's head-foot axis
 //   [--base <label>]                          base pose for delta layers
 //                                             (default: first stand_ sequence)
 //   [--min-up <0..1>]                         default 0.8
