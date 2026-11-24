@@ -40,9 +40,14 @@
 #     anim: upright tick= ent= model= mode= state= drawn= found= missing=
 #                  ordered= upDot= height= legs= legDev= nonFinite=
 #   Values, as the parsers read them:
-#     drawn=skinned|bind   bind = the frame was drawn with bind matrices, so the
-#                          pose on screen is not the animation and cannot pass.
-#                          Checked BEFORE found= everywhere (see AWK_UPRIGHT).
+#     drawn=skin|bind      skin = the frame was drawn with its own animated pose
+#                          against the drawn model-to-world; bind = it was drawn
+#                          with bind matrices, so the pose on screen is not the
+#                          animation and cannot pass. Exactly these two tokens:
+#                          main.cpp:16057 prints "bind" or "skin", and the
+#                          parsers reject every other spelling ("skinned" is not
+#                          a value the product can emit -- accepting it would fail
+#                          every real frame). Checked BEFORE found= everywhere.
 #     found=1|0  missing=<bone or ->   ordered=1|0   upDot=/height= signed floats
 #     legs=1 when BOTH leg chains were measured (all four segment bones), 0
 #           otherwise -- exactly what AWK_MOTION tests, so print the boolean,
@@ -134,7 +139,10 @@ END {
     # withholds the matrices, so it reads found=0 drawn=bind and must be named
     # "drawn-with-bind-matrices" (the negative control greps for that reason),
     # not "bones-missing".
-    if (kv(L, "drawn") != "skinned") reason = "drawn-with-bind-matrices"
+    # Only the product token counts: main.cpp:16057 prints "skin" or
+    # "bind", never "skinned", so a fixture that prints anything else is
+    # testing a trace the product cannot produce.
+    if (kv(L, "drawn") != "skin") reason = "drawn-with-bind-matrices"
     else if (kv(L, "found") != "1") reason = "bones-missing:" kv(L, "missing")
     else if (kv(L, "nonFinite") != "0") reason = "non-finite-matrices"
     else if (k in nondetKey) reason = "nondeterministic-same-tick"
@@ -165,7 +173,8 @@ END {
 AWK_MOTION="$AWK_KV"'
 /anim: upright / {
   e = kv($0, "ent"); t = kv($0, "tick"); st = tolower(kv($0, "state"))
-  if (kv($0, "drawn") != "skinned" || kv($0, "legs") != "1" || st !~ movingRe) next
+  # same token as the product (main.cpp:16057): "skin", never "skinned"
+  if (kv($0, "drawn") != "skin" || kv($0, "legs") != "1" || st !~ movingRe) next
   k = e SUBSEP t
   if (k in seenT) next
   seenT[k] = 1
@@ -264,23 +273,27 @@ selftest() {
   expect_reason() {  # name file pattern
     if grep -q "$3" "$2"; then say "SELFTEST $1 ok"; else say "SELFTEST $1 MISSING $3 BROKEN"; failures=$((failures + 1)); fi
   }
-  { up 100 3 moving skinned 1 1 0.95 0.97 22; up 100 4 crouch skinned 1 1 0.62 0.60 30; } >"$dir/good"
-  { up 100 3 moving skinned 1 0 -0.93 -0.90 40; } >"$dir/inverted"
-  { up 100 3 idle skinned 1 1 0.12 0.31 5; } >"$dir/lying"
+  { up 100 3 moving skin 1 1 0.95 0.97 22; up 100 4 crouch skin 1 1 0.62 0.60 30; } >"$dir/good"
+  { up 100 3 moving skin 1 0 -0.93 -0.90 40; } >"$dir/inverted"
+  { up 100 3 idle skin 1 1 0.12 0.31 5; } >"$dir/lying"
   { up 100 3 idle bind 1 1 0.99 1.00 0; } >"$dir/bind"
-  { up 100 3 idle skinned 0 0 0 0 0; } >"$dir/missing"
-  { up 100 3 idle skinned 1 1 0.99 1.00 0 2; } >"$dir/nan"
+  { up 100 3 idle skin 0 0 0 0 0; } >"$dir/missing"
+  { up 100 3 idle skin 1 1 0.99 1.00 0 2; } >"$dir/nan"
   : >"$dir/empty"
-  { up 100 3 idle skinned 1 1 0.99 1.00 0; up 100 3 idle skinned 1 1 0.97 1.00 0; } >"$dir/nondet"
-  { up 100 3 air skinned 1 1 0.10 0.40 30; } >"$dir/skiponly"
-  { up 100 3 moving skinned 1 1 0.74 0.72 25; } >"$dir/runlean"
-  { up 100 3 moving skinned 1 1 0.30 0.72 25; } >"$dir/runlying"
-  { up 100 3 idle skinned 1 1 0.90 0.70 2; } >"$dir/shortstand"
-  { up 100 3 moving skinned 1 1 0.95 0.97 1; up 100 9 moving skinned 1 0 -0.9 -0.9 40; } >"$dir/onebad"
+  { up 100 3 idle skin 1 1 0.99 1.00 0; up 100 3 idle skin 1 1 0.97 1.00 0; } >"$dir/nondet"
+  { up 100 3 air skin 1 1 0.10 0.40 30; } >"$dir/skiponly"
+  { up 100 3 moving skin 1 1 0.74 0.72 25; } >"$dir/runlean"
+  { up 100 3 moving skin 1 1 0.30 0.72 25; } >"$dir/runlying"
+  { up 100 3 idle skin 1 1 0.90 0.70 2; } >"$dir/shortstand"
+  { up 100 3 moving skin 1 1 0.95 0.97 1; up 100 9 moving skin 1 0 -0.9 -0.9 40; } >"$dir/onebad"
   upright_check "$dir/good" >/dev/null;      expect upright-good 0 $?
   upright_check "$dir/inverted" >/dev/null;  expect upright-inverted 1 $?
   upright_check "$dir/lying" >/dev/null;     expect upright-lying 1 $?
   upright_check "$dir/bind" >/dev/null;      expect upright-drawn-bind 1 $?
+  # the parser must accept the product's token (main.cpp:16057) verbatim:
+  # fixtures above already print it, this case names the regression.
+  { up 100 7 idle skin 1 1 0.95 0.97 20; } >"$dir/producttoken"
+  upright_check "$dir/producttoken" >/dev/null; expect upright-product-token 0 $?
   upright_check "$dir/missing" >/dev/null;   expect upright-bones-missing 1 $?
   upright_check "$dir/nan" >/dev/null;       expect upright-non-finite 1 $?
   upright_check "$dir/empty" >/dev/null;     expect upright-empty 3 $?
@@ -292,23 +305,23 @@ selftest() {
   upright_check "$dir/runlying" >/dev/null;  expect upright-run-lying 1 $?
   upright_check "$dir/shortstand" >/dev/null; expect upright-stand-too-short 1 $?
   upright_check "$dir/onebad" 101 >/dev/null;  expect upright-tick-filter 3 $?
-  { up 100 3 moving skinned 1 1 .95 .97 0.8; up 108 3 moving skinned 1 1 .95 .97 1.1; up 116 3 moving skinned 1 1 .95 .97 0.9; } >"$dir/frozen"
-  { up 100 3 moving skinned 1 1 .95 .97 4; up 108 3 moving skinned 1 1 .95 .97 18; up 116 3 moving skinned 1 1 .95 .97 9; } >"$dir/walking"
-  { up 100 3 moving skinned 1 1 .95 .97 12; up 108 3 moving skinned 1 1 .95 .97 13; } >"$dir/stuck"
+  { up 100 3 moving skin 1 1 .95 .97 0.8; up 108 3 moving skin 1 1 .95 .97 1.1; up 116 3 moving skin 1 1 .95 .97 0.9; } >"$dir/frozen"
+  { up 100 3 moving skin 1 1 .95 .97 4; up 108 3 moving skin 1 1 .95 .97 18; up 116 3 moving skin 1 1 .95 .97 9; } >"$dir/walking"
+  { up 100 3 moving skin 1 1 .95 .97 12; up 108 3 moving skin 1 1 .95 .97 13; } >"$dir/stuck"
   motion_check "$dir/frozen" >/dev/null;   expect motion-frozen-in-bind 1 $?
   motion_check "$dir/walking" >/dev/null;  expect motion-walking 0 $?
   motion_check "$dir/stuck" >/dev/null;    expect motion-no-change 1 $?
   motion_check "$dir/good" >/dev/null;     expect motion-single-sample 3 $?
   # run-mode dedup: the last reading per entity is the captured frame, a
   # bind-pose last reading still fails, and a disagreeing duplicate is red.
-  { up 100 3 moving skinned 1 0 -0.9 -0.9 40; up 116 3 moving skinned 1 1 .95 .97 22; } >"$dir/lastwins"
+  { up 100 3 moving skin 1 0 -0.9 -0.9 40; up 116 3 moving skin 1 1 .95 .97 22; } >"$dir/lastwins"
   upright_check "$dir/lastwins" >/dev/null;  expect upright-raw-gates-every-frame 1 $?
   dedup_trace "$dir/lastwins" "$dir/lastwins.dedup"
   upright_check "$dir/lastwins.dedup" >/dev/null; expect upright-last-line-per-ent 0 $?
-  { up 100 3 moving skinned 1 1 .95 .97 22; up 116 3 moving skinned 1 0 -0.9 -0.9 40; } >"$dir/bindlast"
+  { up 100 3 moving skin 1 1 .95 .97 22; up 116 3 moving skin 1 0 -0.9 -0.9 40; } >"$dir/bindlast"
   dedup_trace "$dir/bindlast" "$dir/bindlast.dedup"
   upright_check "$dir/bindlast.dedup" >/dev/null; expect upright-bind-last-line 1 $?
-  { up 100 3 moving skinned 1 1 .95 .97 22; up 100 3 moving skinned 1 0 -0.9 -0.9 40; } >"$dir/dedupnondet"
+  { up 100 3 moving skin 1 1 .95 .97 22; up 100 3 moving skin 1 0 -0.9 -0.9 40; } >"$dir/dedupnondet"
   dedup_trace "$dir/dedupnondet" "$dir/dedupnondet.dedup"
   expect upright-dedup-determinism 1 $?
   # The bind-pose mutation path withholds the matrices, so it arrives as
