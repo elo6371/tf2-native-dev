@@ -16028,9 +16028,21 @@ bool outlineVertexExtent = false;
                   uprightWorld.horizontalScale = renderer.worldHorizontalScale();
                   uprightWorld.zScale = renderer.worldHorizontalScale();
                   tf2::native::EntityModelInstanceRows uprightRows;
+                  // A1b's convention, applied in every tree so the reading means
+                  // the same thing before and after the change: a skinned vertex
+                  // already arrives in Z-up model space (boneModel * poseToBone),
+                  // so its rows are the pure placement and the Y-up -> Z-up
+                  // permutation is skipped. The pre-A1 product compensates inside
+                  // the instance matrix while its bones are still Y-up; mirroring
+                  // that compensation here makes the two cancels cancel and the
+                  // old skeleton reads upright -- the false PASS this gate exists
+                  // to catch. With the skinned term the old bones read Y-up
+                  // (ordered=0 / low upDot) and only a Z-up skeleton passes.
+                  const bool uprightSkinnedDraw = !sampled.bindPose
+                    && !sampled.skinMatrices.empty();
                   const bool uprightRowsBuilt = tf2::native::buildEntityModelInstanceRows(
                     draw.origin, draw.angles, draw.hasAngles, uprightWorld, uprightRows,
-                    draw.sourceModelSpace);
+                    draw.sourceModelSpace || uprightSkinnedDraw);
                   // This is the draw's own decision, one line below: when it fires,
                   // the entity is drawn through the mesh's bind matrices and the
                   // animated pose never reaches the screen. The line then says
