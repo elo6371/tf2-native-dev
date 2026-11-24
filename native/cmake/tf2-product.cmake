@@ -99,6 +99,11 @@ add_executable(tf2_demo_native WIN32
   # F0 (2026-11-23): DirectWrite-rasterised UI text for the HUD (hud_text.h).
   # Device-free, so minimap_probe --hud-text-test links the same file.
   src/hud_text.cpp
+  # UI-11 (2026-11-24): the font and colour token module. One table owns every UI
+  # colour (HUD, team, minimap, timeline, review, shell) and one loader resolves the
+  # TF2 Build / TF2 Secondary faces, so a colour or a font changes in one file. The
+  # HUD modules above read their palette from it instead of restating the literals.
+  src/ui_theme.cpp
   # E11 (2026-11-17): the map-overview screen. In the product, not in a probe,
   # because the gate has to drive the same compose/geometry code the product
   # draws with; the module owns the panel, rosters, class chips and the world->

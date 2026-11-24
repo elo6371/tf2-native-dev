@@ -23,3 +23,15 @@ target_link_libraries(hud_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
 target_include_directories(hud_probe PRIVATE include)
 target_compile_definitions(hud_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 set_target_properties(hud_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# UI-11 (2026-11-24): the font and colour tokens. Links ui_theme.cpp -- the same TU the
+# product links -- against tf2_core (asset_root + vpk_archive + LZMA are already there)
+# plus dwrite, so the probe cannot agree with itself while disagreeing with the product.
+# Self-contained: the colours are checked against a frozen pre-refactor copy of the
+# literals, and font detection is checked against a stand-in install, an empty install
+# and a corrupt one, so a green run needs nothing installed and no GPU.
+add_executable(ui_theme_probe tools/ui_theme_probe.cpp src/ui_theme.cpp)
+target_link_libraries(ui_theme_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS} dwrite)
+target_include_directories(ui_theme_probe PRIVATE include)
+target_compile_definitions(ui_theme_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+set_target_properties(ui_theme_probe PROPERTIES WIN32_EXECUTABLE OFF)

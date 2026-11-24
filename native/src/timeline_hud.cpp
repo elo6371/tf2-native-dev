@@ -1,5 +1,7 @@
 #include "timeline_hud.h"
 
+#include "ui_theme.h"
+
 #include <algorithm>
 #include <cmath>
 #include <sstream>
@@ -68,33 +70,35 @@ constexpr std::int32_t kMinTickSpan = 16;
 constexpr std::size_t kMaxBandLines = 64;
 constexpr std::size_t kMaxAnomalyLines = 64;
 
-constexpr float kBandColour[4] = {0.09f, 0.10f, 0.13f, 0.76f};
-constexpr float kBandAltColour[4] = {0.14f, 0.15f, 0.19f, 0.76f};
-constexpr float kTrackBaseColour[4] = {0.05f, 0.06f, 0.08f, 0.82f};
-constexpr float kWinGreyColour[4] = {0.55f, 0.56f, 0.58f, 1.0f};
-constexpr float kUnknownTeamTickColour[4] = {0.72f, 0.72f, 0.70f, 0.85f};
-constexpr float kPlayheadColour[4] = {0.98f, 0.98f, 0.96f, 1.0f};
-constexpr float kLabelColour[4] = {0.86f, 0.86f, 0.84f, 0.95f};
+// UI-11 (2026-11-24): the strip's palette is the ui_theme token table now, one row
+// per mark; these aliases keep the names the drawing code already reads.
+constexpr const float* kBandColour = ui::colourData(ui::UiColourId::TimelineBand);
+constexpr const float* kBandAltColour = ui::colourData(ui::UiColourId::TimelineBandAlt);
+constexpr const float* kTrackBaseColour = ui::colourData(ui::UiColourId::TimelineTrackBase);
+constexpr const float* kWinGreyColour = ui::colourData(ui::UiColourId::TimelineWinGrey);
+constexpr const float* kUnknownTeamTickColour = ui::colourData(ui::UiColourId::TimelineUnknownTeamTick);
+constexpr const float* kPlayheadColour = ui::colourData(ui::UiColourId::TimelinePlayhead);
+constexpr const float* kLabelColour = ui::colourData(ui::UiColourId::TimelineLabel);
 // The exception track is red like a warning, not red like RED: a team colour here would
 // read as "this team did it" and the anomaly is about the recording, not a side.
-constexpr float kAnomalyLaneColour[4] = {0.05f, 0.06f, 0.08f, 0.55f};
-constexpr float kAnomalyBlockColour[4] = {0.94f, 0.26f, 0.22f, 1.0f};
-constexpr float kAnomalyHintColour[4] = {0.72f, 0.58f, 0.34f, 0.90f};
+constexpr const float* kAnomalyLaneColour = ui::colourData(ui::UiColourId::TimelineAnomalyLane);
+constexpr const float* kAnomalyBlockColour = ui::colourData(ui::UiColourId::TimelineAnomalyBlock);
+constexpr const float* kAnomalyHintColour = ui::colourData(ui::UiColourId::TimelineAnomalyHint);
 // A3b: an ordinary tick of the per-tick row. Lighter than the lane's base so the row
 // reads as a ruler under the strip, not as a second lane.
-constexpr float kCellColour[4] = {0.16f, 0.17f, 0.21f, 0.92f};
+constexpr const float* kCellColour = ui::colourData(ui::UiColourId::TimelineCell);
 // A4: green is "the recording says he was alive", grey "it says he was dead". Neither is
 // a team colour: this bar is about the data, not about a side, the same rule the
 // exception lane keeps.
-constexpr float kPresenceAliveColour[4] = {0.30f, 0.72f, 0.40f, 0.95f};
-constexpr float kPresenceDeadColour[4] = {0.44f, 0.45f, 0.49f, 0.95f};
+constexpr const float* kPresenceAliveColour = ui::colourData(ui::UiColourId::TimelinePresenceAlive);
+constexpr const float* kPresenceDeadColour = ui::colourData(ui::UiColourId::TimelinePresenceDead);
 // Opaque, unlike the band and lane bases: the panel under the strip is translucent, so a
 // translucent mark takes its colour from whatever game pixel sits behind it. Measured on
 // the first version, the 0.55-alpha threshold line matched a single colour on 23 of its
 // 1,240 columns -- a reference line that changes colour along its own length reads as
 // noise and cannot be gated. Both of these marks are information drawn over the view.
-constexpr float kCurveColour[4] = {0.42f, 0.52f, 0.68f, 1.0f};
-constexpr float kCurveThresholdColour[4] = {0.60f, 0.58f, 0.52f, 1.0f};
+constexpr const float* kCurveColour = ui::colourData(ui::UiColourId::TimelineCurve);
+constexpr const float* kCurveThresholdColour = ui::colourData(ui::UiColourId::TimelineCurveThreshold);
 
 const float* teamColour(std::int32_t team) {
   if (team == 2) return kTeamRedColour;
@@ -613,13 +617,13 @@ bool timelineStripTickAt(const TimelineHudStrip& strip, float clientX, float cli
 // the red the lane already spent on "something happened here".
 namespace {
 
-constexpr float kReviewBarColour[4] = {0.06f, 0.07f, 0.10f, 0.94f};
-constexpr float kReviewBarEdgeColour[4] = {0.28f, 0.30f, 0.36f, 0.96f};
-constexpr float kReviewTextColour[4] = {0.91f, 0.92f, 0.95f, 1.0f};
-constexpr float kReviewButtonColour[4] = {0.16f, 0.18f, 0.23f, 0.96f};
-constexpr float kReviewButtonAutoColour[4] = {0.22f, 0.46f, 0.30f, 0.96f};
-constexpr float kReviewButtonExitColour[4] = {0.36f, 0.17f, 0.18f, 0.96f};
-constexpr float kReviewButtonHoldColour[4] = {0.55f, 0.72f, 0.92f, 0.96f};
+constexpr const float* kReviewBarColour = ui::colourData(ui::UiColourId::ReviewBar);
+constexpr const float* kReviewBarEdgeColour = ui::colourData(ui::UiColourId::ReviewBarEdge);
+constexpr const float* kReviewTextColour = ui::colourData(ui::UiColourId::ReviewText);
+constexpr const float* kReviewButtonColour = ui::colourData(ui::UiColourId::ReviewButton);
+constexpr const float* kReviewButtonAutoColour = ui::colourData(ui::UiColourId::ReviewButtonAuto);
+constexpr const float* kReviewButtonExitColour = ui::colourData(ui::UiColourId::ReviewButtonExit);
+constexpr const float* kReviewButtonHoldColour = ui::colourData(ui::UiColourId::ReviewButtonHold);
 
 // The banner sits at the top of the client, above the strip and its layers: 22 px is one
 // 14 px line with 4 px of breathing room top and bottom.

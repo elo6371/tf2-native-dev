@@ -19,6 +19,7 @@
 // HUD drawing path.
 
 #include "demo_match_timeline.h"
+#include "ui_theme.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -29,9 +30,11 @@ namespace tf2::native {
 
 // The team colours are shared with the minimap: the strip and the minimap sit in the
 // same frame and must agree on what RED looks like, so there is one definition.
-inline constexpr float kTeamRedColour[4] = {0.90f, 0.20f, 0.18f, 1.0f};
-inline constexpr float kTeamBluColour[4] = {0.20f, 0.42f, 0.95f, 1.0f};
-inline constexpr float kTeamNeutralColour[4] = {0.92f, 0.90f, 0.85f, 1.0f};
+// UI-11 (2026-11-24): that one definition is the ui_theme token table; these names
+// stay so every existing call site keeps reading the token it always read.
+inline constexpr const float* kTeamRedColour = ui::colourData(ui::UiColourId::TeamRed);
+inline constexpr const float* kTeamBluColour = ui::colourData(ui::UiColourId::TeamBlu);
+inline constexpr const float* kTeamNeutralColour = ui::colourData(ui::UiColourId::TeamNeutral);
 
 // One drawable, in client pixels. Text carries no font: the caller picks its UI font
 // (the strip has to render Chinese, which the embedded 8x8 ASCII face cannot).

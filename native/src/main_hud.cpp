@@ -37,6 +37,7 @@
 #include "native_renderer.h"
 #include "native_ui.h"
 #include "timeline_hud.h"
+#include "ui_theme.h"
 
 // ---------------------------------------------------------------------------
 // E9 (2026-11-13): the minimap panel's inputs.
@@ -1171,18 +1172,20 @@ constexpr float kMinimapArrowStep = 1.0f;
 constexpr int kMinimapArrowDots = 3;
 constexpr float kMinimapArrowHalf = 1.0f;    // each arrow dot is 2x2 pixels
 constexpr float kMinimapBorderWidth = 2.0f;
-constexpr float kMinimapBackgroundColour[4] = {0.05f, 0.06f, 0.08f, 1.0f};
-constexpr float kMinimapBorderColour[4] = {0.62f, 0.64f, 0.66f, 1.0f};
+// UI-11 (2026-11-24): the panel's palette is the ui_theme token table now; these
+// names stay so the drawing code keeps reading the token it always read.
+constexpr const float* kMinimapBackgroundColour = tf2::native::ui::colourData(tf2::native::ui::UiColourId::MinimapBackground);
+constexpr const float* kMinimapBorderColour = tf2::native::ui::colourData(tf2::native::ui::UiColourId::MinimapBorder);
 // The three team colours live in timeline_hud.h as kTeamRedColour / kTeamBluColour /
 // kTeamNeutralColour: the minimap rings and the timeline's kill marks are in the same
 // frame, and a gate reads both, so there is one definition rather than two that agree
 // until someone edits one.
-constexpr float kMinimapViewerColour[4] = {0.10f, 1.00f, 0.30f, 1.0f};
+constexpr const float* kMinimapViewerColour = tf2::native::ui::colourData(tf2::native::ui::UiColourId::MinimapViewer);
 // The basemap is a line, not a surface: it sits between the background and the
 // border in brightness so the objective rings still win the contrast, and it is
 // NOT team-coloured. A filled silhouette was the alternative and it was rejected
 // in N14 7.2 -- on a multi-storey map a fill reads as one floor.
-constexpr float kMinimapFloorColour[4] = {0.30f, 0.34f, 0.38f, 1.0f};
+constexpr const float* kMinimapFloorColour = tf2::native::ui::colourData(tf2::native::ui::UiColourId::MinimapFloor);
 // A merged rectangle costs one primitive. The list is bounded rather than trusted:
 // N14 7.2 measured 235-570 rectangles across the seven tabulated maps, so a list
 // that blows past this bound is a build bug and not a map, and it is reported

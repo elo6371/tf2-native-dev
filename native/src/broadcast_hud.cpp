@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "timeline_hud.h"
+#include "ui_theme.h"
 
 namespace tf2::native {
 namespace {
@@ -40,25 +41,27 @@ constexpr double kRowGap = 2.0;
 constexpr int kRowsMax = 9;
 constexpr double kSideMargin = 12.0;
 
-// The overlay's own palette. Team colours are NOT here: they are the timeline
+// The overlay's palette. UI-11 (2026-11-24): the values are the ui_theme token
+// table now (one file owns every UI colour), and these names stay so this file keeps
+// reading what it always read. Team colours are NOT here: they are the timeline
 // module's kTeamRedColour / kTeamBluColour, because the strip and this overlay are
-// in the same frame (see the header comment).
-constexpr float kPanelColour[4] = {0.055f, 0.065f, 0.085f, 0.78f};
-constexpr float kPanelDeadColour[4] = {0.045f, 0.048f, 0.058f, 0.62f};
-constexpr float kEdgeColour[4] = {0.38f, 0.42f, 0.50f, 0.85f};
-constexpr float kTextColour[4] = {0.94f, 0.95f, 0.97f, 1.0f};
-constexpr float kMutedColour[4] = {0.62f, 0.66f, 0.72f, 0.95f};
-constexpr float kDeadColour[4] = {0.50f, 0.52f, 0.56f, 0.85f};
-constexpr float kHealthGoodColour[4] = {0.34f, 0.78f, 0.42f, 1.0f};
-constexpr float kHealthLowColour[4] = {0.95f, 0.62f, 0.20f, 1.0f};
-constexpr float kHealthOverColour[4] = {0.45f, 0.88f, 0.72f, 1.0f};
-constexpr float kChargeColour[4] = {0.95f, 0.78f, 0.26f, 1.0f};
-constexpr float kChargeReadyColour[4] = {1.0f, 0.42f, 0.38f, 1.0f};
+// in the same frame (see the header comment) -- those are tokens too.
+constexpr const float* kPanelColour = ui::colourData(ui::UiColourId::HudPanel);
+constexpr const float* kPanelDeadColour = ui::colourData(ui::UiColourId::HudPanelDead);
+constexpr const float* kEdgeColour = ui::colourData(ui::UiColourId::HudEdge);
+constexpr const float* kTextColour = ui::colourData(ui::UiColourId::HudText);
+constexpr const float* kMutedColour = ui::colourData(ui::UiColourId::HudMuted);
+constexpr const float* kDeadColour = ui::colourData(ui::UiColourId::HudDead);
+constexpr const float* kHealthGoodColour = ui::colourData(ui::UiColourId::HudHealthGood);
+constexpr const float* kHealthLowColour = ui::colourData(ui::UiColourId::HudHealthLow);
+constexpr const float* kHealthOverColour = ui::colourData(ui::UiColourId::HudHealthOver);
+constexpr const float* kChargeColour = ui::colourData(ui::UiColourId::HudCharge);
+constexpr const float* kChargeReadyColour = ui::colourData(ui::UiColourId::HudChargeReady);
 // H1b: the cell while the uber is actually firing. White is the design's word for
 // it (UI-SHELL-DESIGN section 9.2 line 225) and it is the one colour in the row a
 // director can see from across the room.
-constexpr float kChargeActiveColour[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-constexpr float kBarTrackColour[4] = {0.10f, 0.11f, 0.14f, 0.90f};
+constexpr const float* kChargeActiveColour = ui::colourData(ui::UiColourId::HudChargeActive);
+constexpr const float* kBarTrackColour = ui::colourData(ui::UiColourId::HudBarTrack);
 
 float clampf(double value, double low, double high) {
   if (value < low) return static_cast<float>(low);
