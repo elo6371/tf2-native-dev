@@ -305,7 +305,8 @@ struct ViewModelAnimationInput {
   int modelIndex = -1;
   bool hasSequence = false;
   int sequence = -1;
-  // A change of sequence or animation parity restarts the viewmodel clock.
+  // A change of sequence or animation parity restarts the viewmodel clock: this
+  // is the origin evaluateViewModelCycleClock is handed.
   std::int32_t sequenceStartTick = -1;
   bool hasPlaybackRate = false;
   float playbackRate = 0.0f;
@@ -313,6 +314,75 @@ struct ViewModelAnimationInput {
   bool hasCycle = false;
   float cycle = 0.0f;
 };
+
+// The ViewModel cycle clock, stated as arithmetic.
+//
+// WHY IT IS A FUNCTION. TF2's ViewModel has no `m_flCycle` of its own -- DT_BaseViewModel
+// does not carry the field -- so the cycle its pose is sampled at has to be
+// reconstructed from the demo's timeline. C_BaseViewModel inherits the
+// reconstruction: C_BaseAnimating::FrameAdvance advances `m_flCycle` by
+// `interval * m_flPlaybackRate * (fps / frames)` every frame, wraps a sequence
+// flagged STUDIO_LOOPING into [0,1) and leaves one that is not on its final
+// frame. That sentence needs no entity, no binding, no device and no window, so
+// it is stated here once and the contract below and the probe both ask this
+// function, instead of each keeping a copy of the rule that can drift.
+//
+// THE ORIGIN IS AN INPUT, NOT A DERIVED VALUE. `sequenceStartTick` is the tick
+// the clock restarts at, and what counts as a restart is the demo reader's
+// knowledge: findViewModelAnimationInput already reports the later of the
+// `m_nSequence` and `m_nAnimationParity` write ticks, and a model change would be
+// a third origin if the recording ever carried a tick for it.
+//
+// UNKNOWN IS NOT ZERO. With no origin (a sequence that was already playing when
+// the recording's history begins), or with a clip whose frame timing cannot
+// describe a rate, `running` stays false and the caller keeps whatever fallback
+// it had. Returning cycle 0 there would be a guess -- "the clip restarted at the
+// first tick we saw" -- that looks exactly like a reading.
+struct ViewModelCycleClockInput {
+  // The playback tick the frame is being drawn for.
+  std::int32_t tick = 0;
+  // The tick the sequence, parity or model last changed; -1 when unknown.
+  std::int32_t sequenceStartTick = -1;
+  // Playback ticks per second. The demo's own rate, which is what turns the
+  // elapsed tick count into seconds.
+  float tickRate = 0.0f;
+  // m_flPlaybackRate. An absent or non-finite rate keeps the pre-clock fallback
+  // of 1x rather than freezing the clip: an entity that never carried the slot
+  // plays at the clip's own speed, and a frozen pose would be a different claim.
+  bool hasPlaybackRate = false;
+  float playbackRate = 0.0f;
+  // The clip's own rate in cycles per second: animationCycleRate(frameCount, fps).
+  // Zero when the sequence carries no usable frame timing, which stops the clock.
+  float cycleRate = 0.0f;
+  // The sequence's STUDIO_LOOPING flag. Looping wraps; everything else saturates
+  // on the last frame.
+  bool looping = false;
+  // An explicit m_flCycle, when the class carries one. It is a measurement rather
+  // than a reconstruction, so it wins. DT_BaseViewModel carries none today; the
+  // branch exists so a protocol revision that starts sending it does not need a
+  // second rule.
+  bool hasCycle = false;
+  float cycle = 0.0f;
+};
+
+struct ViewModelCycleClock {
+  // The arithmetic ran: an origin, a playback rate and a cycle rate were all
+  // usable. False means the caller keeps its own fallback.
+  bool running = false;
+  // The cycle came from the entity's m_flCycle, not from the clock.
+  bool entityCycle = false;
+  // A non-looping sequence reached its final frame; `cycle` is exactly 1.0.
+  bool saturated = false;
+  // In [0,1]. Looping sequences wrap into the half-open interval; non-looping
+  // ones saturate at exactly 1.0, and 1.0 * frameCount is the cursor the sampler
+  // clamps onto its last frame.
+  float cycle = 0.0f;
+  // tick - sequenceStartTick, clamped at zero: the clock has not started before
+  // its origin, and a negative elapsed time is reported as no time at all.
+  double elapsedTicks = 0.0;
+};
+
+ViewModelCycleClock evaluateViewModelCycleClock(const ViewModelCycleClockInput& input);
 
 struct ViewModelAnimationOutcome {
   ViewModelAnimationStatus status = ViewModelAnimationStatus::Missing;

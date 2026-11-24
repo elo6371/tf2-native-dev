@@ -37,6 +37,7 @@
 // stdout is one JSON object. Every reading goes to stderr, matching the other
 // probes in this tree.
 
+#include "animation_clock.h"
 #include "asset_root.h"
 #include "demo_header.h"
 #include "entity_model.h"
@@ -57,6 +58,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -1062,6 +1064,206 @@ int selfTest(const tf2::native::AssetRoot* root) {
     check(fixtureOrdinal == fixtureNameCount,
           "every fixture in the companion battery has a name in the report");
     report.summary();
+  }
+
+  // -------------------------------------------------------------------------
+  // The cycle clock (T108)
+  // -------------------------------------------------------------------------
+  //
+  // Arithmetic only: no asset root, no window, no demo. What is under test is
+  // the rule C_BaseAnimating::FrameAdvance applies to m_flCycle, which needs
+  // none of those: the switching tick is cycle 0, m_flPlaybackRate is a
+  // multiplier, a looping sequence wraps, one that is not stops on its final
+  // frame, and an unknown origin is not a reading. These checks deliberately do
+  // not travel through resolveViewModelAnimationInput: the gate's mutation
+  // neuters that function's model-match branch, and a pure rule must not change
+  // its answer when a branch it never touches is broken.
+  {
+    const float clipRate = tf2::native::animationCycleRate(60, 30.0f);
+    check(std::fabs(clipRate - 0.5f) < 1.0e-6f
+            && tf2::native::animationCycleRate(0, 30.0f) == 0.0f,
+          "the clip rate is fps/frameCount, and zero when frame timing is unusable");
+
+    tf2::native::ViewModelCycleClockInput input;
+    input.tickRate = 30.0f;      // the demo's playback rate
+    input.cycleRate = 0.5f;      // a 60-frame clip at 30 fps
+    input.sequenceStartTick = 100;
+    input.hasPlaybackRate = true;
+    input.playbackRate = 1.0f;
+
+    input.tick = 100;
+    const tf2::native::ViewModelCycleClock switching =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(switching.running && switching.cycle == 0.0f,
+          "the tick a sequence switches on is cycle 0");
+
+    input.tick = 90;
+    const tf2::native::ViewModelCycleClock beforeOrigin =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(beforeOrigin.cycle == 0.0f && beforeOrigin.elapsedTicks == 0.0,
+          "a tick before the clock's origin reads no time, not negative time");
+
+    input.tick = 115;
+    const tf2::native::ViewModelCycleClock quarter =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(std::fabs(quarter.cycle - 0.25f) < 1.0e-6f,
+          "half a second of a 60-frame, 30-fps clip is a quarter cycle");
+    input.playbackRate = 2.0f;
+    const tf2::native::ViewModelCycleClock doubledRate =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(std::fabs(doubledRate.cycle - 2.0f * quarter.cycle) < 1.0e-6f,
+          "doubling m_flPlaybackRate doubles the cycle the same tick reaches");
+
+    input.playbackRate = 1.0f;
+    input.tick = 130;
+    const tf2::native::ViewModelCycleClock oneSecond =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(std::fabs(oneSecond.cycle - 0.5f) < 1.0e-6f,
+          "one second of that clip is half a cycle");
+    input.tickRate = 60.0f;
+    const tf2::native::ViewModelCycleClock fasterTicks =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(std::fabs(fasterTicks.cycle - 0.5f * oneSecond.cycle) < 1.0e-6f,
+          "the same elapsed ticks at twice the tick rate are half the cycle");
+
+    input.tickRate = 30.0f;
+    input.looping = true;
+    input.tick = 190;
+    const tf2::native::ViewModelCycleClock wrapped =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(std::fabs(wrapped.cycle - 0.5f) < 1.0e-6f && !wrapped.saturated,
+          "a looping sequence wraps a cycle and a half back to half a cycle");
+
+    input.looping = false;
+    input.tick = 10000;
+    const tf2::native::ViewModelCycleClock saturated =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(saturated.cycle == 1.0f && saturated.saturated,
+          "a non-looping sequence stops at exactly cycle 1.0, the final frame");
+    check(static_cast<double>(saturated.cycle) * 60.0 >= 59.0 && saturated.cycle <= 1.0f,
+          "the saturated cycle puts the frame cursor on the last frame and no further");
+    input.tick = 100000000;
+    const tf2::native::ViewModelCycleClock stillSaturated =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(stillSaturated.cycle == 1.0f,
+          "a non-looping sequence never wraps back to its first frame");
+
+    input.tick = 130;
+    input.sequenceStartTick = -1;
+    const tf2::native::ViewModelCycleClock noOrigin =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(!noOrigin.running,
+          "an unknown origin stops the clock instead of starting it at tick 0");
+
+    input.sequenceStartTick = 100;
+    input.cycleRate = 0.0f;
+    const tf2::native::ViewModelCycleClock noClipRate =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(!noClipRate.running, "a clip with no usable frame timing stops the clock");
+
+    input.cycleRate = 0.5f;
+    input.hasCycle = true;
+    input.cycle = 0.25f;
+    const tf2::native::ViewModelCycleClock supplied =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(supplied.running && supplied.entityCycle && supplied.cycle == 0.25f,
+          "an explicit m_flCycle is used as the measurement it is");
+    input.looping = true;
+    input.cycle = 1.25f;
+    const tf2::native::ViewModelCycleClock suppliedLoop =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(std::fabs(suppliedLoop.cycle - 0.25f) < 1.0e-6f,
+          "an explicit cycle on a looping sequence wraps like the clock's own");
+    input.looping = false;
+    input.cycle = 1.5f;
+    const tf2::native::ViewModelCycleClock suppliedEnd =
+      tf2::native::evaluateViewModelCycleClock(input);
+    check(suppliedEnd.cycle == 1.0f && suppliedEnd.saturated,
+          "an explicit cycle past the end of a non-looping sequence saturates");
+  }
+
+  // -------------------------------------------------------------------------
+  // The origin the clock is handed (T108)
+  // -------------------------------------------------------------------------
+  //
+  // The clock cannot know what a RESTART is; the reader does. This builds the
+  // state rather than reading a demo, which is what makes it window-free:
+  // EntityState is the structure the snapshot decoder fills and the property
+  // names are the wire leaf names, so the rule under test is the product's.
+  // The answer is the same one the rendering path consumes -- sequenceStartTick
+  // goes straight into the clock.
+  {
+    std::unordered_map<std::uint16_t, std::string> precache;
+    precache[100] = "models/weapons/c_models/c_soldier_arms.mdl";
+    std::vector<tf2::native::ServerClassSchema> schemas(1);
+    schemas[0].id = 320;
+    schemas[0].name = "CTFViewModel";
+    std::vector<tf2::native::EntityState> states(8);
+    states[3].classId = 1;  // the player: svc_SetView names it, no slots needed
+    states[7].classId = 320;
+    auto intSlot = [](std::int64_t value, std::int32_t tick) {
+      tf2::native::EntityPropertyValue slot;
+      slot.type = tf2::native::SendPropType::Int;
+      slot.intValue = value;
+      slot.lastWriteTick = tick;
+      return slot;
+    };
+    auto floatSlot = [](float value) {
+      tf2::native::EntityPropertyValue slot;
+      slot.type = tf2::native::SendPropType::Float;
+      slot.x = value;
+      return slot;
+    };
+    auto& viewModel = states[7];
+    viewModel.properties["m_hOwner"] = intSlot(3, 200);
+    viewModel.properties["m_nModelIndex"] = intSlot(100, 200);
+    viewModel.properties["m_nSequence"] = intSlot(1, 400);
+    viewModel.properties["m_flPlaybackRate"] = floatSlot(1.0f);
+
+    const auto withoutParity = tf2::native::findViewModelAnimationInput(
+      states, schemas, true, 3, precache);
+    check(withoutParity.input.entityPresent && withoutParity.input.sequence == 1,
+          "the viewmodel entity is read from a hand-built snapshot");
+    check(!withoutParity.input.hasCycle,
+          "the entity carries no m_flCycle, so no cycle is taken from the wire");
+    check(withoutParity.input.sequenceStartTick == 400,
+          "the sequence write tick is the origin when parity has not written");
+
+    viewModel.properties["m_nAnimationParity"] = intSlot(1, 500);
+    const auto withParity = tf2::native::findViewModelAnimationInput(
+      states, schemas, true, 3, precache);
+    check(withParity.input.sequenceStartTick == 500,
+          "a parity write after the sequence write moves the origin to the parity tick");
+
+    tf2::native::ViewModelCycleClockInput clock;
+    clock.tickRate = 30.0f;
+    clock.cycleRate = 0.5f;
+    clock.hasPlaybackRate = true;
+    clock.playbackRate = 1.0f;
+    clock.tick = 500;
+    clock.sequenceStartTick = withParity.input.sequenceStartTick;
+    check(tf2::native::evaluateViewModelCycleClock(clock).cycle == 0.0f,
+          "a flipped parity on the current tick restarts the cycle at 0");
+    clock.tick = 530;
+    check(std::fabs(tf2::native::evaluateViewModelCycleClock(clock).cycle - 0.5f) < 1.0e-6f,
+          "the tick after a parity flip advances from the flip, not the sequence write");
+    clock.sequenceStartTick = withoutParity.input.sequenceStartTick;
+    clock.tick = 500;
+    const tf2::native::ViewModelCycleClock staleOrigin =
+      tf2::native::evaluateViewModelCycleClock(clock);
+    check(staleOrigin.saturated && staleOrigin.cycle == 1.0f,
+          "without the parity write the same tick reads past the end of the clip");
+
+    viewModel.properties["m_nSequence"] = intSlot(2, 530);
+    viewModel.properties.erase("m_nAnimationParity");
+    const auto switched = tf2::native::findViewModelAnimationInput(
+      states, schemas, true, 3, precache);
+    check(switched.input.sequence == 2 && switched.input.sequenceStartTick == 530,
+          "a new sequence writes its own origin tick");
+    clock.sequenceStartTick = switched.input.sequenceStartTick;
+    clock.tick = 530;
+    check(tf2::native::evaluateViewModelCycleClock(clock).cycle == 0.0f,
+          "a sequence change on the current tick starts its cycle at 0");
   }
 
   std::fprintf(stderr, "self-test failures=%d\n", failures);

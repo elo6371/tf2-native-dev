@@ -7,6 +7,7 @@
 #include <iterator>
 #include <limits>
 
+#include "animation_clock.h"
 #include "vmt_material.h"
 
 namespace tf2::native {
@@ -444,6 +445,60 @@ const char* viewModelAnimationStatusName(ViewModelAnimationStatus status) {
   }
 }
 
+ViewModelCycleClock evaluateViewModelCycleClock(const ViewModelCycleClockInput& input) {
+  ViewModelCycleClock clock;
+  // An explicit m_flCycle is a measurement, so it wins over the reconstruction.
+  // It is still passed through the same wrap/saturate rule: 1.25 on a looping
+  // sequence has wrapped, and on a non-looping one it has run past its last
+  // frame, and neither is the cycle a sampler multiplying by frameCount wants.
+  if (input.hasCycle && std::isfinite(input.cycle)) {
+    clock.running = true;
+    clock.entityCycle = true;
+    if (input.looping) {
+      clock.cycle = wrapCycle(input.cycle);
+    } else if (input.cycle >= 1.0f) {
+      clock.cycle = 1.0f;
+      clock.saturated = true;
+    } else {
+      clock.cycle = std::max(0.0f, input.cycle);
+    }
+    return clock;
+  }
+  // No origin, no reading. This is the branch that keeps a demo whose sequence
+  // write predates its history from looking like "the clip restarted at tick 0".
+  if (input.sequenceStartTick < 0) return clock;
+  // Both rates are divisors below. A caller that did not know the tick rate, or a
+  // clip whose frame timing cannot describe a rate, cannot state a cycle -- and
+  // zero is a cycle, not an absence of one.
+  if (!(input.tickRate > 0.0f) || !std::isfinite(input.tickRate)) return clock;
+  if (!(input.cycleRate > 0.0f) || !std::isfinite(input.cycleRate)) return clock;
+  clock.elapsedTicks = std::max(0.0,
+    static_cast<double>(input.tick) - static_cast<double>(input.sequenceStartTick));
+  // m_flPlaybackRate is a multiplier here, not a direction. The pre-clock
+  // fallback of 1x for an absent, non-finite or negative rate is preserved
+  // deliberately: an entity that never carried the slot plays at the clip's own
+  // speed, while a frozen pose would be a different claim than "no reading".
+  const double rate = input.hasPlaybackRate && std::isfinite(input.playbackRate)
+      && input.playbackRate >= 0.0f ? static_cast<double>(input.playbackRate) : 1.0;
+  const double seconds = clock.elapsedTicks / static_cast<double>(input.tickRate);
+  const double cycles = seconds * rate * static_cast<double>(input.cycleRate);
+  clock.running = true;
+  if (input.looping) {
+    // wrapCycle narrows through float, which is the type the sampler takes; a
+    // non-finite cycle answers 0 there rather than inventing a reading.
+    clock.cycle = wrapCycle(static_cast<float>(cycles));
+  } else if (cycles >= 1.0) {
+    // STUDIO_LOOPING is what wraps. Without it the clip stops on its final
+    // frame, so the cycle stops at exactly 1.0 rather than running past it or
+    // coming back to 0 -- both of which would show a frame that does not exist.
+    clock.cycle = 1.0f;
+    clock.saturated = true;
+  } else {
+    clock.cycle = static_cast<float>(cycles);
+  }
+  return clock;
+}
+
 ViewModelAnimationOutcome resolveViewModelAnimationInput(
     const ViewModelAnimationInput& input, const ViewModelRequest& drawn,
     const AnimationBinding* drawnBinding, const AnimationSampleRequest& timing) {
@@ -540,17 +595,49 @@ ViewModelAnimationOutcome resolveViewModelAnimationInput(
   }
   AnimationSampleRequest request = timing;
   request.sequence = input.sequence;
-  request.hasCycle = input.hasCycle;
-  request.cycle = input.cycle;
   request.hasPlaybackRate = input.hasPlaybackRate;
   request.playbackRate = input.playbackRate;
-  if (!input.hasCycle && input.sequenceStartTick >= 0 && timing.tick >= input.sequenceStartTick) {
-    const double elapsed = static_cast<double>(timing.tick) - input.sequenceStartTick;
-    const double rate = input.hasPlaybackRate && std::isfinite(input.playbackRate)
-        && input.playbackRate >= 0.0f ? input.playbackRate : 1.0;
-    request.tick = static_cast<std::int32_t>(std::min(elapsed * rate,
-      static_cast<double>((std::numeric_limits<std::int32_t>::max)())));
+  // T108: the pose is sampled at a CYCLE, not at a tick the rate was folded into.
+  // C_BaseViewModel advances `m_flCycle` exactly as C_BaseAnimating::FrameAdvance
+  // does -- seconds * m_flPlaybackRate * (fps / frames), wrapped when the
+  // sequence loops and saturated when it does not -- so that rule lives in
+  // evaluateViewModelCycleClock and this function only supplies its inputs. The
+  // arithmetic is unchanged where it matters: the sampler turns the cycle back
+  // into `cycle * frameCount` frames, which is the same cursor the folded tick
+  // produced, so the picture does not move.
+  ViewModelCycleClockInput clockInput;
+  clockInput.tick = timing.tick;
+  clockInput.sequenceStartTick = input.sequenceStartTick;
+  clockInput.tickRate = timing.tickRate;
+  clockInput.hasPlaybackRate = input.hasPlaybackRate;
+  clockInput.playbackRate = input.playbackRate;
+  clockInput.hasCycle = input.hasCycle;
+  clockInput.cycle = input.cycle;
+  // The clip's own timing, read from the table the sampler is about to read. A
+  // sequence the binding does not describe is left to the sampler's own refusal:
+  // the clock must not invent a second verdict for the same input.
+  const std::size_t clockSequenceIndex = static_cast<std::size_t>(input.sequence);
+  if (clockSequenceIndex < drawnBinding->anims.sequences.size()) {
+    const AnimationSequence& clockSequence =
+      drawnBinding->anims.sequences[clockSequenceIndex];
+    const std::size_t clockAnimIndex = static_cast<std::size_t>(clockSequence.animDesc);
+    if (clockSequence.animDesc >= 0 && clockAnimIndex < drawnBinding->anims.animations.size()) {
+      const AnimationDesc& clockAnim = drawnBinding->anims.animations[clockAnimIndex];
+      clockInput.cycleRate = animationCycleRate(clockAnim.frameCount, clockAnim.fps);
+      clockInput.looping = clockSequence.looping;
+    }
   }
+  const ViewModelCycleClock clock = evaluateViewModelCycleClock(clockInput);
+  if (clock.running) {
+    request.hasCycle = true;
+    request.cycle = clock.cycle;
+    // The folded tick is what the cycle replaces; keeping both would let the
+    // sampler read a tick that disagrees with the cycle it was handed.
+    request.tick = 0;
+  }
+  // When the clock cannot run, `request` is exactly `timing`: the caller's tick
+  // is kept, which is what this function did before the clock existed. Replacing
+  // it with cycle 0 there would be a guess that reads like a measurement.
   const AnimationSampleResult sampled = buildAnimationSkinMatrices(drawnBinding, request);
   outcome.sequenceLabel = sampled.sequenceLabel;
   outcome.frame = sampled.frame;

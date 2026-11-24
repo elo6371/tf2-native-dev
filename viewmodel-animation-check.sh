@@ -519,30 +519,33 @@ else
   assert_eq "self-test failures" "$SELFTEST_FAIL" "0"
 fi
 # Pinned, because a gate that prints PASS while its assertions quietly disappear
-# is not a gate. 96 checks in a healthy build: the T2.5 instrument's own readings
+# is not a gate. 121 checks in a healthy build: the T2.5 instrument's own readings
 # (the path rule, the three-outcome range classifier, the series counters, the
 # field-supply counter, and the product cross-check), the resolver contract branch
 # by branch -- missing (3), absent sequence (2), out of range (4), accepted (5,
 # including the by-name sequence label), bone mismatch (2), no animation data (1),
 # unresolved drawn model (2) -- the companion proof's fixtures, the adopted
 # companion's measured shape and reachability (T6: 53 of 54 sequences bound by
-# name, 52 multi-frame, the longest 89 frames), and the cycle witness, which runs
-# on the `v_*` control.
+# name, 52 multi-frame, the longest 89 frames), the cycle witness, which runs on
+# the `v_*` control, and T108's 25 clock checks (16 pure cycle-clock checks and 9
+# that read the origin the clock is handed out of a hand-built entity state).
 #
 # Two DIFFERENT quantities, which is why there are two assertions and not one
 # written twice: how many checks held, and how many checks the battery ran at all.
-# The second is pinned in both modes to the same 96, and that is the point -- a
-# mutation that made the battery stop halfway would move it, while 76 + 18 in
-# mutation mode says the other 76 checks still ran and still held -- and 94 (not
-# 96) ran, because the adoption's disappearance takes the motion witness's two
+# The second is pinned in both modes to the same 121, and that is the point -- a
+# mutation that made the battery stop halfway would move it, while 101 + 18 in
+# mutation mode says the other 101 checks still ran and still held -- and 119 (not
+# 121) ran, because the adoption's disappearance takes the motion witness's two
 # checks with it. That is a reading about the mutation, not a moved pin: the two
-# skipped checks are named in the same battery.
+# skipped checks are named in the same battery. The 25 clock checks are pure
+# arithmetic and a hand-built EntityState, so they are unaffected by either
+# mutation -- which is exactly why they are not routed through the resolver.
 if [ "$MUTATION" -eq 1 ]; then
-  assert_eq "self-test assertions" "$SELFTEST_OK" "76"
-  assert_eq "self-test checks that ran" "$((SELFTEST_OK + SELFTEST_FAIL))" "94"
+  assert_eq "self-test assertions" "$SELFTEST_OK" "101"
+  assert_eq "self-test checks that ran" "$((SELFTEST_OK + SELFTEST_FAIL))" "119"
 else
-  assert_eq "self-test assertions" "$SELFTEST_OK" "96"
-  assert_eq "self-test checks that ran" "$((SELFTEST_OK + SELFTEST_FAIL))" "96"
+  assert_eq "self-test assertions" "$SELFTEST_OK" "121"
+  assert_eq "self-test checks that ran" "$((SELFTEST_OK + SELFTEST_FAIL))" "121"
 fi
 assert_eq "self-test ran the product cross-check" "$SELFTEST_NOTES" "0"
 # A work count for the contract half specifically: the self-test has to
