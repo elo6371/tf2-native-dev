@@ -39,8 +39,20 @@
 #   main.cpp prints one line per drawn frame:
 #     anim: upright tick= ent= model= mode= state= drawn= found= missing=
 #                  ordered= upDot= height= legs= legDev= nonFinite=
+#   Values, as the parsers read them:
+#     drawn=skinned|bind   bind = the frame was drawn with bind matrices, so the
+#                          pose on screen is not the animation and cannot pass.
+#                          Checked BEFORE found= everywhere (see AWK_UPRIGHT).
+#     found=1|0  missing=<bone or ->   ordered=1|0   upDot=/height= signed floats
+#     legs=1 when BOTH leg chains were measured (all four segment bones), 0
+#           otherwise -- exactly what AWK_MOTION tests, so print the boolean,
+#           not a bone count.
+#     legDev= in DEGREES (signed max deviation from the bind leg direction).
 #   tick= is the SCENE tick. The capture's --tick is a PLAYBACK tick; they differ
-#   after a tick jump, so run mode does NOT filter on --tick (see step 2).
+#   after a tick jump, so run mode does NOT filter on --tick (see step 2). A
+#   single capture exits on the frame it writes (main.cpp:18079, 18344), so the
+#   LAST reading per entity IS the captured frame -- that is why step 2 keeps the
+#   last line per entity instead of filtering.
 #
 # EXIT  0 PASS, 1 FAIL, 2 usage / environment, 3 no data
 #   In run mode exit 3 from any stage is RED, never "skipped": a gate that cannot
@@ -103,9 +115,13 @@ END {
     L = line[k]; st = tolower(kv(L, "state")); cls = "strict"
     if (st ~ skipRe) cls = "skip"; else if (st ~ crouchRe) cls = "crouch"; else if (st ~ movingRe) cls = "moving"
     reason = ""
-    if (kv(L, "found") != "1") reason = "bones-missing:" kv(L, "missing")
+    # drawn= is checked before found=: the bind-pose mutation path deliberately
+    # withholds the matrices, so it reads found=0 drawn=bind and must be named
+    # "drawn-with-bind-matrices" (the negative control greps for that reason),
+    # not "bones-missing".
+    if (kv(L, "drawn") != "skinned") reason = "drawn-with-bind-matrices"
+    else if (kv(L, "found") != "1") reason = "bones-missing:" kv(L, "missing")
     else if (kv(L, "nonFinite") != "0") reason = "non-finite-matrices"
-    else if (kv(L, "drawn") != "skinned") reason = "drawn-with-bind-matrices"
     else if (k in nondetKey) reason = "nondeterministic-same-tick"
     else if (cls != "skip") {
       nu = (cls == "crouch") ? crouchUp : ((cls == "moving") ? runUp : minUp)
@@ -230,6 +246,9 @@ selftest() {
   expect() {  # name wantRc rc
     if [ "$3" -eq "$2" ]; then say "SELFTEST $1 rc=$3 ok"; else say "SELFTEST $1 rc=$3 want=$2 BROKEN"; failures=$((failures + 1)); fi
   }
+  expect_reason() {  # name file pattern
+    if grep -q "$3" "$2"; then say "SELFTEST $1 ok"; else say "SELFTEST $1 MISSING $3 BROKEN"; failures=$((failures + 1)); fi
+  }
   { up 100 3 moving skinned 1 1 0.95 0.97 22; up 100 4 crouch skinned 1 1 0.62 0.60 30; } >"$dir/good"
   { up 100 3 moving skinned 1 0 -0.93 -0.90 40; } >"$dir/inverted"
   { up 100 3 idle skinned 1 1 0.12 0.31 5; } >"$dir/lying"
@@ -275,6 +294,12 @@ selftest() {
   { up 100 3 moving skinned 1 1 .95 .97 22; up 100 3 moving skinned 1 0 -0.9 -0.9 40; } >"$dir/dedupnondet"
   dedup_trace "$dir/dedupnondet" "$dir/dedupnondet.dedup"
   expect upright-dedup-determinism 1 $?
+  # The bind-pose mutation path withholds the matrices, so it arrives as
+  # found=0 drawn=bind; it must still be named drawn-with-bind-matrices.
+  { up 100 3 moving bind 0 0 0 0 0; } >"$dir/mutation"
+  upright_check "$dir/mutation" >"$dir/mutation.out"
+  expect upright-bind-mutation 1 $?
+  expect_reason upright-bind-mutation-reason "$dir/mutation.out" 'reason=drawn-with-bind-matrices'
   rm -rf "$dir"
   if [ "$failures" -eq 0 ]; then say "POSE-INVARIANT-SELFTEST=PASS"; return 0; fi
   say "POSE-INVARIANT-SELFTEST=FAIL broken=$failures"; return 1
@@ -348,10 +373,12 @@ run_gate() {
     # The verdict is read from the printed lines as well, so a stale binary that
     # still exits 0 on a product mismatch cannot pass this stage either.
     local strict=""; [ "$STRICT_PRODUCT" -eq 1 ] && strict="--require-product"
-    # The selftest is ALWAYS run with --require-product: without it a probe whose
-    # product fixture is broken still exits 0 ("PRODUCT-FIXTURE=FAIL" printed,
-    # exit code green), which is a silent false green in a gate. The verdict is
-    # also read from the printed lines, so a stale binary cannot slip through.
+    # The selftest is ALWAYS run with --require-product. v3 makes a product
+    # mismatch rc=3 even without the flag, but a gate that accepts "not 1" as
+    # green would have passed the v2 probe, whose mismatch was rc=0 with a
+    # PRODUCT-FIXTURE=FAIL line (silent false green). Pin the strict form so the
+    # exit code and the printed tokens mean the same thing, and also read the
+    # printed lines so a stale binary cannot slip through.
     "$PROBE" --root-diagnose-selftest --require-product >"$OUT/rootdiag-selftest.txt" 2>&1
     local src=$?
     grep -q '^ROOTDIAG-SELFTEST=PASS' "$OUT/rootdiag-selftest.txt" || { say "POSE-STAGE rootdiag-selftest=FAIL rc=$src"; verdict=FAIL; }
