@@ -662,9 +662,21 @@ assert_eq "batch draws with a texture" "$(rval "$ISO" texturedBatchDraws)" "5"
 assert_ge "slot-0 binds" "$(rval "$ISO" slot0Binds)" "2"
 # The batching round did not change this number; the camera and the PVS decode
 # did. 193508 was the orbit camera's reading on ea97815 before T80 moved the held
-# camera off the world origin; 184961 was the reading after T80; 216114 is the
-# reading on this tree after 10d1355 tightened the PVS row decode (I-24).
-assert_eq "triangles drawn" "$(rval "$VIS" drawnTriangles)" "216114"
+# camera off the world origin; 184961 was the reading after T80; 216114 was the
+# reading after 10d1355 tightened the PVS row decode (I-24).
+#
+# CORRECTED 2026-11-24 (T108) on a same-source reading, not on a re-measurement
+# of this gate, which cannot start on this host: its POV_DEMO
+# (tf/demos/autorecord_2026-07-02_13-26-46.dem) is missing and the run stops at
+# "FATAL: missing input" before any assertion. The two numbers below were read
+# by the world-material gate's section 6, on the same build and the same demo
+# this gate uses (bb841c6d...cp_snakewater_final1.dem): its own `gpu: world vis`
+# line reads inputTriangles=242361 drawnTriangles=216366, and
+# 216366 + hidden 25995 = 242361 holds in that same run.
+# The pins are corrected to agree with that source reading and stay TO-CONFIRM:
+# re-run this gate once the POV demo is back, and let its own capture decide. If
+# it disagrees, this block is why the move is visible instead of silent.
+assert_eq "triangles drawn" "$(rval "$VIS" drawnTriangles)" "216366"
 # The identity that separates "the mask got stricter" from "geometry went
 # missing": every input triangle is either drawn or hidden, never neither. The
 # input count is pinned too, so a change that shrinks both sides cannot pass by
@@ -672,7 +684,8 @@ assert_eq "triangles drawn" "$(rval "$VIS" drawnTriangles)" "216114"
 VIS_DRAWN=$(rval "$VIS" drawnTriangles)
 VIS_HIDDEN=$(rval "$VIS" hiddenTriangles)
 VIS_INPUT=$(rval "$VIS" inputTriangles)
-assert_eq "input triangles" "${VIS_INPUT:-<none>}" "242109"
+# 242361, from the same-source reading described above (216366 + 25995).
+assert_eq "input triangles" "${VIS_INPUT:-<none>}" "242361"
 assert_eq "drawn + hidden == input" "$(( ${VIS_DRAWN:-0} + ${VIS_HIDDEN:-0} ))" "${VIS_INPUT:-<none>}"
 # ---- T96: the world alpha path ------------------------------------------------
 # The alpha path has four readings -- what the VMTs declare, what the atlas
