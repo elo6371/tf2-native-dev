@@ -65,20 +65,26 @@
 #   because a fixture written with plain LF passes whatever the parser does.
 #
 # RUN MODE ADMISSION (who the ruler judges)
-#   Only a player body is gated: the model path carries models/player/, or the
-#   reading succeeded (found=1). Props (ammo packs, dropped weapons, ...) are
-#   counted as props= and never enter gated=: a real capture carries ~8000 prop
-#   lines against ~1100 player lines, and judging props goes red on
-#   bones-missing for entities that never had bones -- hiding any real player
-#   failure in the noise. A player body that loses its bones still carries the
-#   player path, so bones-missing stays red.
+#   Only a player body is gated: the model path is a class body (models/player/
+#   or models/bots/, but NOT the models/player/items/ HUD-and-loot subtree), or
+#   the reading succeeded (found=1). Props are counted as props= and never enter
+#   gated=: a real capture carries ~8000 prop lines against ~1100 player lines,
+#   and judging props goes red on bones-missing for entities that never had
+#   bones -- hiding any real player failure in the noise. The items/ exclusion is
+#   not cosmetic: mvm_loot mediguns and mvm_flask_generic live under
+#   models/player/items/ and have no bip_head, so a bare "models/player/" test
+#   would gate 7521 of them as bodies. A class body that loses its bones still
+#   matches the path, so bones-missing stays red.
 #
 # OPEN CALIBRATION (do not silently retune)
-#   A real moving demo body read upDot=0.7385 height=0.8214 legs=1 and PASSED
-#   under RUN_UP=0.6 / RUN_HEIGHT=0.70 -- a body that looks half collapsed can
-#   pass. Retuning is deliberately NOT part of this round: the red and green A1b
-#   runs must be judged by one ruler, so these numbers wait for the green reading
-#   of the same tick instead of being nudged in the middle of the comparison.
+#   WITHDRAWN READING: a moving demo body once read upDot=0.7385 height=0.8214
+#   legs=1 and PASSED under RUN_UP=0.6 / RUN_HEIGHT=0.70. That ruler multiplied
+#   the model-to-world permutation a second time on the green (Z-up) tree, so
+#   the reading measured its own defect, not the body -- do not cite it and do
+#   not tune the bands against it. Retuning is deliberately NOT part of this
+#   round: the red and green A1b runs must be judged by one ruler, so the bands
+#   wait for a red and a green reading of the same tick from the corrected ruler
+#   instead of being nudged in the middle of the comparison.
 #
 # DELIBERATELY NOT GATED (this round)
 #   aim (M-8): no assertion on aim or torso twist, on purpose. An aim yaw of 0 is
@@ -169,8 +175,14 @@ END {
     # hide a real player failure in the noise). Admission is the player model
     # path or a successful reading (found=1); a player body that loses its bones
     # still matches the path and stays gated, so bones-missing stays red.
+    # Class bodies only. models/player/items/ holds HUD and mvm_loot models
+    # (fob_h_medigun_diamond.mdl, mvm_flask_generic.mdl) that carry the player
+    # path but no bip_head at all; admitting them by path alone would judge 7521
+    # non-bodies as bodies on a real capture.
     model = kv(L, "model")
-    isBody = (model ~ /models[\/\\]player[\/\\]/) || kv(L, "found") == "1"
+    itemsModel = (model ~ /[\/\\]items[\/\\]/)
+    playerPath = (model ~ /models[\/\\](player|bots)[\/\\]/) && !itemsModel
+    isBody = playerPath || kv(L, "found") == "1"
     if (cls != "skip" && !isBody) cls = "prop"
     reason = ""
     if (cls != "skip" && cls != "prop") {
@@ -304,9 +316,9 @@ motion_check() {  # file...
 selftest() {
   local dir; dir=$(mktemp -d) || die "mktemp failed"
   local failures=0
-  up() {  # tick ent state drawn found ordered upDot height legDev [nonFinite] [legs]
-    printf 'trace: anim: upright tick=%s ent=%s model=models/player/demo.mdl mode=posegrid state=%s drawn=%s found=%s missing=- ordered=%s upDot=%s height=%s legs=%s legDev=%s nonFinite=%s up=0.000,0.000,1.000 bindHeight=72.00\n' \
-      "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "${11:-1}" "$9" "${10:-0}"
+  up() {  # tick ent state drawn found ordered upDot height legDev [nonFinite] [legs] [missing]
+    printf 'trace: anim: upright tick=%s ent=%s model=models/player/demo.mdl mode=posegrid state=%s drawn=%s found=%s missing=%s ordered=%s upDot=%s height=%s legs=%s legDev=%s nonFinite=%s up=0.000,0.000,1.000 bindHeight=72.00\n' \
+      "$1" "$2" "$3" "$4" "$5" "${12:--}" "$6" "$7" "$8" "${11:-1}" "$9" "${10:-0}"
   }
   upcrlf() {  # the product's exact field order, ending at nonFinite, with CRLF
     # main.cpp:16050 ends the line at nonFinite=, so on a real capture the CR is
@@ -358,6 +370,18 @@ selftest() {
   upright_check "$dir/props" >/dev/null; expect upright-props-not-gated 0 $?
   { prop 40 models/items/ammopack_medium.mdl; prop 41 models/weapons/c_models/c_rocketlauncher.mdl; } >"$dir/proponly"
   upright_check "$dir/proponly" >/dev/null; expect upright-props-only-no-data 3 $?
+  # HUD/mvm_loot models sit UNDER models/player/ (models/player/items/...) and
+  # have no bip_head. Path admission must not swallow them: a real capture had
+  # 7521 of these against ~22518 real class bodies.
+  { up 100 3 idle skin 1 1 0.95 0.97 22; prop 42 models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl; prop 43 models/player/items/mvm_loot/all_class/mvm_flask_generic.mdl; } >"$dir/loot"
+  upright_check "$dir/loot" >/dev/null; expect upright-loot-items-skipped 0 $?
+  { prop 42 models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl; } >"$dir/lootonly"
+  upright_check "$dir/lootonly" >/dev/null; expect upright-loot-only-no-data 3 $?
+  # ... while a real class body keeps the path admission even with found=0.
+  { up 100 3 idle skin 0 0 0 0 0 0 1 bip_head; } >"$dir/classnobones"
+  upright_check "$dir/classnobones" >"$dir/classnobones.out"
+  expect upright-class-body-missing-bones 1 $?
+  expect_reason upright-class-body-missing-reason "$dir/classnobones.out" 'reason=bones-missing:bip_head'
   upright_check "$dir/missing" >/dev/null;   expect upright-bones-missing 1 $?
   upright_check "$dir/nan" >/dev/null;       expect upright-non-finite 1 $?
   upright_check "$dir/empty" >/dev/null;     expect upright-empty 3 $?
