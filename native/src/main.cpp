@@ -16297,6 +16297,17 @@ bool outlineVertexExtent = false;
                     // part of this feature; the bind pose IS the grip frame.
                     attachDraw.hasLocalMatrix = true;
                     std::copy(holdMatrix.begin(), holdMatrix.end(), attachDraw.localPositionRows);
+                    // T108/A1b: the hold matrix is a BONE frame composed with the
+                    // body's own pose, so it lives in the same model space the
+                    // skin matrices land in -- Source Z-up, with the animated root
+                    // now kept. The weapon's raw mesh positions are not permuted
+                    // here: holdLocal already carries the weapon's own bind frame
+                    // into the hand's bone space (T83), exactly like poseToBone
+                    // does for the body. Applying the historical Y-up permutation
+                    // to these rows would rotate the weapon a second time and it
+                    // would leave the hand; the body's rows are placement-only for
+                    // the same reason, so the weapon stays in that frame.
+                    attachDraw.sourceModelSpace = true;
                     attachReady = true;
                     char attachLine[384];
                     const auto& boneFrame =

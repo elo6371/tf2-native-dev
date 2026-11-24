@@ -315,6 +315,13 @@ struct AnimationSampleResult {
   // Why a grid that should have been used was not: the trace prints it instead of
   // showing a grid-mode sample that silently kept cell 0.
   std::string poseGridReason;
+  // T108: the blended local pose the skin matrices were built from, indexed like
+  // binding->anims.bones (NOT by render bone) and in the same local space the
+  // decoder samples. Empty when the sample was refused. It is exposed so a caller
+  // can measure the pose -- root rotation against bind, per-bone angle from
+  // identity, torso uprightness -- instead of reading it back out of the skin
+  // matrices, which mix in the inverse bind transform.
+  AnimationLocalPose localPose;
 };
 
 // Composes two row-major 3x4 transforms in the convention the skinning path
