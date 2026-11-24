@@ -53,6 +53,18 @@
 #           otherwise -- exactly what AWK_MOTION tests, so print the boolean,
 #           not a bone count.
 #     legDev= in DEGREES (signed max deviation from the bind leg direction).
+#     rowsHash=<hex|->   hash of the skinned rows this upright reading was taken
+#                        from. "-" means the product could not hash the frame;
+#                        a real hash must be confirmed by a rowscheck line.
+#   and, when the renderer records the rows it uploaded, one line per frame:
+#     anim: rowscheck tick= ent= trace=<hex> gpu=<hex> match=1|0
+#   trace= is the hash the trace side computed, gpu= the hash the renderer
+#   recorded for the rows it uploaded. For every gated body reading whose
+#   rowsHash is a real hash the gate requires a same-(tick,ent) rowscheck with
+#   trace==gpu==rowsHash and match=1: a missing or mismatched pair is RED
+#   (rowscheck-missing / rowscheck-mismatch) and is counted in the summary line.
+#   This keeps a split between the judge and the uploaded rows (G-2) from
+#   passing as an unproven reading.
 #   tick= is the SCENE tick. The capture's --tick is a PLAYBACK tick; they differ
 #   after a tick jump, so run mode does NOT filter on --tick (see step 2). A
 #   single capture exits on the frame it writes (main.cpp:18079, 18344), so the
@@ -65,16 +77,18 @@
 #   because a fixture written with plain LF passes whatever the parser does.
 #
 # RUN MODE ADMISSION (who the ruler judges)
-#   Only a player body is gated: the model path is a class body (models/player/
-#   or models/bots/, but NOT the models/player/items/ HUD-and-loot subtree), or
-#   the reading succeeded (found=1). Props are counted as props= and never enter
-#   gated=: a real capture carries ~8000 prop lines against ~1100 player lines,
-#   and judging props goes red on bones-missing for entities that never had
-#   bones -- hiding any real player failure in the noise. The items/ exclusion is
-#   not cosmetic: mvm_loot mediguns and mvm_flask_generic live under
-#   models/player/items/ and have no bip_head, so a bare "models/player/" test
-#   would gate 7521 of them as bodies. A class body that loses its bones still
-#   matches the path, so bones-missing stays red.
+#   Only an exact class body is gated: the model path must match
+#   ^models/player/[a-z_]+\.mdl$ (models/player/scout.mdl, models/player/demo.mdl).
+#   Nothing else is a body. The models/player/items/ HUD-and-loot subtree
+#   (mvm_loot mediguns, mvm_flask_generic) has no bip_head and used to arrive as
+#   7521 "bodies"; bots, world props and weapons are not player bodies either; and
+#   found=1 alone no longer admits anything (a prop can resolve a reading). Props
+#   are counted as props= and never enter gated=: a real capture carries ~8000
+#   prop lines against ~1100 player lines, and judging them goes red on
+#   bones-missing for entities that never had bones -- hiding a real player
+#   failure in the noise. A body that loses its bones still matches the path, so
+#   bones-missing stays red, and a gated player row count of 0 is NO-DATA
+#   (exit 3 -> RED), never a vacuous pass.
 #
 # OPEN CALIBRATION (do not silently retune)
 #   WITHDRAWN READING: a moving demo body once read upDot=0.7385 height=0.8214
@@ -153,6 +167,12 @@ function kv(s, key,   m) {
 }'
 
 AWK_UPRIGHT="$AWK_KV"'
+/anim: rowscheck / {
+  t = kv($0, "tick"); e = kv($0, "ent"); k = t SUBSEP e
+  if (k in rcSeen) next
+  rcSeen[k] = 1
+  rcTrace[k] = kv($0, "trace"); rcGpu[k] = kv($0, "gpu"); rcMatch[k] = kv($0, "match")
+}
 /anim: upright / {
   t = kv($0, "tick"); e = kv($0, "ent")
   if (tickf != "" && t != tickf) next
@@ -167,22 +187,16 @@ END {
   for (k in line) {
     L = line[k]; st = tolower(kv(L, "state")); cls = "strict"
     if (st ~ skipRe) cls = "skip"; else if (st ~ crouchRe) cls = "crouch"; else if (st ~ movingRe) cls = "moving"
-    # A capture draws more than bodies: ammo packs, dropped weapons and other
-    # props arrive drawn=skin found=0 missing=bip_head. They have no player
-    # skeleton to judge, so a prop must never count as a gated frame -- on a real
-    # capture ~8000 prop lines outnumber the ~1100 player bodies and turn the
-    # verdict red on "bones-missing" for entities that never had bones (and would
-    # hide a real player failure in the noise). Admission is the player model
-    # path or a successful reading (found=1); a player body that loses its bones
-    # still matches the path and stays gated, so bones-missing stays red.
-    # Class bodies only. models/player/items/ holds HUD and mvm_loot models
-    # (fob_h_medigun_diamond.mdl, mvm_flask_generic.mdl) that carry the player
-    # path but no bip_head at all; admitting them by path alone would judge 7521
-    # non-bodies as bodies on a real capture.
+    # A capture draws far more props than bodies: ammo packs, dropped weapons,
+    # models/player/items/ HUD-and-mvm_loot models (7521 of them on a real
+    # capture) and bots. None carries a player skeleton, so none may enter the
+    # verdict; they are counted as props and never as failures. Admission is the
+    # exact class-body path only; a body that loses its bones still matches the
+    # path, so bones-missing stays red.
     model = kv(L, "model")
-    itemsModel = (model ~ /[\/\\]items[\/\\]/)
-    playerPath = (model ~ /models[\/\\](player|bots)[\/\\]/) && !itemsModel
-    isBody = playerPath || kv(L, "found") == "1"
+    # Exact class-body path only. A bare models/player/ substring admitted the
+    # items/ HUD-and-loot subtree; found=1 admitted props whose reading resolved.
+    isBody = (model ~ /^models[\/\\]player[\/\\][a-z_]+\.mdl$/)
     if (cls != "skip" && !isBody) cls = "prop"
     reason = ""
     if (cls != "skip" && cls != "prop") {
@@ -198,11 +212,21 @@ END {
       else if (kv(L, "nonFinite") != "0") reason = "non-finite-matrices"
       else if (k in nondetKey) reason = "nondeterministic-same-tick"
       else {
-        nu = (cls == "crouch") ? crouchUp : ((cls == "moving") ? runUp : minUp)
-        nh = (cls == "crouch") ? crouchH : ((cls == "moving") ? runH : minH)
-        if (kv(L, "ordered") != "1") reason = "order:head>pelvis>foot"
-        else if (kv(L, "upDot") + 0 < nu) reason = "upDot<" nu
-        else if (kv(L, "height") + 0 < nh) reason = "height<" nh
+        # rowsHash ties the reading to the rows the renderer uploaded. A real
+        # hash with no confirming rowscheck is not a proof: it is red.
+        rh = kv(L, "rowsHash")
+        if (rh != "" && rh != "-") {
+          rowsChecked++
+          if (!(k in rcSeen)) { reason = "rowscheck-missing"; rowsMissing++ }
+          else if (rcMatch[k] != "1" || rcTrace[k] != rh || rcGpu[k] != rcTrace[k]) { reason = "rowscheck-mismatch"; rowsMismatch++ }
+        }
+        if (reason == "") {
+          nu = (cls == "crouch") ? crouchUp : ((cls == "moving") ? runUp : minUp)
+          nh = (cls == "crouch") ? crouchH : ((cls == "moving") ? runH : minH)
+          if (kv(L, "ordered") != "1") reason = "order:head>pelvis>foot"
+          else if (kv(L, "upDot") + 0 < nu) reason = "upDot<" nu
+          else if (kv(L, "height") + 0 < nh) reason = "height<" nh
+        }
       }
     }
     if (reason == "" && cls == "skip") { skip++; v = "SKIP" }
@@ -215,8 +239,8 @@ END {
       kv(L, "height"), kv(L, "legDev"), v, (reason == "" ? "" : " reason=" reason)
   }
   verdict = (gated == 0) ? "NO-DATA" : ((fail == 0) ? "PASS" : "FAIL")
-  printf "POSE-INVARIANTS-UPRIGHT=%s gated=%d pass=%d fail=%d skip=%d props=%d nondeterministic=%d\n", \
-    verdict, gated, pass, fail, skip, props, nondet + 0
+  printf "POSE-INVARIANTS-UPRIGHT=%s gated=%d pass=%d fail=%d skip=%d props=%d nondeterministic=%d rowscheck=%d rowscheck_missing=%d rowscheck_mismatch=%d\n", \
+    verdict, gated, pass, fail, skip, props, nondet + 0, rowsChecked + 0, rowsMissing + 0, rowsMismatch + 0
   rc = 1
   if (verdict == "PASS") rc = 0
   if (verdict == "NO-DATA") rc = 3
@@ -226,6 +250,9 @@ END {
 AWK_MOTION="$AWK_KV"'
 /anim: upright / {
   e = kv($0, "ent"); t = kv($0, "tick"); st = tolower(kv($0, "state"))
+  mdl = kv($0, "model")
+  # Same exact class-body admission as AWK_UPRIGHT: props never reach the leg test.
+  if (mdl !~ /^models[\/\\]player[\/\\][a-z_]+\.mdl$/) next
   # same token as the product (main.cpp:16057): "skin", never "skinned"
   if (kv($0, "drawn") != "skin" || kv($0, "legs") != "1" || st !~ movingRe) next
   k = e SUBSEP t
@@ -264,6 +291,13 @@ END {
 # bad order all survive the dedup, and a trace with no reading still reads
 # NO-DATA (exit 3 -> RED).
 AWK_DEDUP="$AWK_KV"'
+/anim: rowscheck / {
+  # Keep the renderer rows-hash lines: upright_check asserts them, so dropping
+  # them here would turn every real-hash body into a rowscheck-missing failure.
+  e = kv($0, "ent"); tk = kv($0, "tick")
+  rcline[tk SUBSEP e] = $0
+  next
+}
 /anim: upright / {
   e = kv($0, "ent"); tk = kv($0, "tick")
   sig = kv($0, "drawn") " " kv($0, "found") " " kv($0, "missing") " " kv($0, "ordered") " " \
@@ -276,6 +310,7 @@ AWK_DEDUP="$AWK_KV"'
 END {
   for (k in badKey) { split(k, kk, SUBSEP); printf "POSE-DEDUP-WARN nondeterministic tick=%s ent=%s\n", kk[1], kk[2] }
   for (e in line) print line[e]
+  for (k in rcline) print rcline[k]
   exit (bad > 0) ? 1 : 0
 }'
 
@@ -316,9 +351,12 @@ motion_check() {  # file...
 selftest() {
   local dir; dir=$(mktemp -d) || die "mktemp failed"
   local failures=0
-  up() {  # tick ent state drawn found ordered upDot height legDev [nonFinite] [legs] [missing]
-    printf 'trace: anim: upright tick=%s ent=%s model=models/player/demo.mdl mode=posegrid state=%s drawn=%s found=%s missing=%s ordered=%s upDot=%s height=%s legs=%s legDev=%s nonFinite=%s up=0.000,0.000,1.000 bindHeight=72.00\n' \
-      "$1" "$2" "$3" "$4" "$5" "${12:--}" "$6" "$7" "$8" "${11:-1}" "$9" "${10:-0}"
+  up() {  # tick ent state drawn found ordered upDot height legDev [nonFinite] [legs] [missing] [rowsHash]
+    printf 'trace: anim: upright tick=%s ent=%s model=models/player/demo.mdl mode=posegrid state=%s drawn=%s found=%s missing=%s ordered=%s upDot=%s height=%s legs=%s legDev=%s nonFinite=%s rowsHash=%s up=0.000,0.000,1.000 bindHeight=72.00\n' \
+      "$1" "$2" "$3" "$4" "$5" "${12:--}" "$6" "$7" "$8" "${11:-1}" "$9" "${10:-0}" "${13:--}"
+  }
+  rcheck() {  # tick ent trace gpu match : one renderer rows-hash line
+    printf 'trace: anim: rowscheck tick=%s ent=%s trace=%s gpu=%s match=%s\r\n' "$1" "$2" "$3" "$4" "$5"
   }
   upcrlf() {  # the product's exact field order, ending at nonFinite, with CRLF
     # main.cpp:16050 ends the line at nonFinite=, so on a real capture the CR is
@@ -418,6 +456,23 @@ selftest() {
   upright_check "$dir/mutation" >"$dir/mutation.out"
   expect upright-bind-mutation 1 $?
   expect_reason upright-bind-mutation-reason "$dir/mutation.out" 'reason=drawn-with-bind-matrices'
+  # G-2 rowsHash: a real hash must be confirmed by a same-(tick,ent) rowscheck
+  # line (trace==gpu==rowsHash, match=1). The flipped-hash case is the mutation
+  # that must go red -- that is the whole point of the assertion.
+  { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - aaaa; rcheck 100 3 aaaa aaaa 1; } >"$dir/rowsgood"
+  upright_check "$dir/rowsgood" >/dev/null; expect upright-rowscheck-good 0 $?
+  { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - aaaa; } >"$dir/rowsmissing"
+  upright_check "$dir/rowsmissing" >"$dir/rowsmissing.out"; expect upright-rowscheck-missing 1 $?
+  expect_reason upright-rowscheck-missing-reason "$dir/rowsmissing.out" 'reason=rowscheck-missing'
+  { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - bbbb; rcheck 100 3 aaaa aaaa 1; } >"$dir/rowsflip"
+  upright_check "$dir/rowsflip" >"$dir/rowsflip.out"; expect upright-rowscheck-flip 1 $?
+  expect_reason upright-rowscheck-flip-reason "$dir/rowsflip.out" 'reason=rowscheck-mismatch'
+  { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - aaaa; rcheck 100 3 aaaa cccc 0; } >"$dir/rowsgpu"
+  upright_check "$dir/rowsgpu" >"$dir/rowsgpu.out"; expect upright-rowscheck-gpu-mismatch 1 $?
+  dedup_trace "$dir/rowsgood" "$dir/rowsgood.dedup"
+  upright_check "$dir/rowsgood.dedup" >/dev/null; expect upright-rowscheck-dedup-keeps 0 $?
+  { up 100 3 moving skin 1 1 0.95 0.97 22 0 1 - -; } >"$dir/rowsdash"
+  upright_check "$dir/rowsdash" >/dev/null; expect upright-rowscheck-dash-skipped 0 $?
   rm -rf "$dir"
   if [ "$failures" -eq 0 ]; then say "POSE-INVARIANT-SELFTEST=PASS"; return 0; fi
   say "POSE-INVARIANT-SELFTEST=FAIL broken=$failures"; return 1
