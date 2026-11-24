@@ -124,7 +124,8 @@ inline V3 sub(const V3& a, const V3& b) { return {{a[0] - b[0], a[1] - b[1], a[2
 inline double dot(const V3& a, const V3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 inline double len(const V3& a) { return std::sqrt(dot(a, a)); }
 inline V3 scale(const V3& a, double s) { return {{a[0] * s, a[1] * s, a[2] * s}}; }
-inline bool near(double a, double b, double tol = 2e-3) { return std::fabs(a - b) <= tol; }
+// `near` would be an empty macro under minwindef.h; the name is spelled out.
+inline bool nearEqual(double a, double b, double tol = 2e-3) { return std::fabs(a - b) <= tol; }
 
 // Animated model-space origin of a bone (row-major 3x4, translation in 3/7/11).
 inline V3 animatedPos(const std::array<float, 12>& m) {
@@ -368,8 +369,8 @@ inline PoseUprightSelfTest poseUprightSelfTest() {
 
   const auto expect = [&](const char* name, const PoseUprightReading& rd, bool wantOrdered,
                           double wantDot, double wantHeight) {
-    const bool ok = rd.found && (rd.ordered == wantOrdered) && near(rd.upDot, wantDot)
-      && near(rd.heightRatio, wantHeight);
+    const bool ok = rd.found && (rd.ordered == wantOrdered) && nearEqual(rd.upDot, wantDot)
+      && nearEqual(rd.heightRatio, wantHeight);
     selftestCheck(t, name, ok, std::string("found=") + (rd.found ? "1" : "0")
       + " ordered=" + (rd.ordered ? "1" : "0") + " upDot=" + std::to_string(rd.upDot)
       + " height=" + std::to_string(rd.heightRatio) + " missing=" + rd.missing);
@@ -400,8 +401,8 @@ inline PoseUprightSelfTest poseUprightSelfTest() {
     p.bindFootR = {{0.0, 0.0, 0.0}};
     const PoseUprightReading rd = measureUprightPoints(p, yUp.data());
     expect("bind-axis-lying", rd, true, 1.0, 1.0);
-    selftestCheck(t, "bind-axis-lying:bindUp", near(rd.bindUp[0], 1.0) && near(rd.bindUp[1], 0.0)
-      && near(rd.bindUp[2], 0.0), std::string("bindUp=") + std::to_string(rd.bindUp[0]) + ","
+    selftestCheck(t, "bind-axis-lying:bindUp", nearEqual(rd.bindUp[0], 1.0) && nearEqual(rd.bindUp[1], 0.0)
+      && nearEqual(rd.bindUp[2], 0.0), std::string("bindUp=") + std::to_string(rd.bindUp[0]) + ","
       + std::to_string(rd.bindUp[1]) + "," + std::to_string(rd.bindUp[2]));
   }
   {

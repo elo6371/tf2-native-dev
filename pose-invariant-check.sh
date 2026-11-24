@@ -54,6 +54,21 @@
 #   LAST reading per entity IS the captured frame -- that is why step 2 keeps the
 #   last line per entity instead of filtering.
 #
+# DELIBERATELY NOT GATED (this round)
+#   aim (M-8): no assertion on aim or torso twist, on purpose. An aim yaw of 0 is
+#   the designed behaviour from T105-n30; raising the default brings the strafe
+#   torso-twist bug back. The correct fix is A11's foot orientation lag state
+#   machine, which lands after A1/A1b, so an assertion here would either encode
+#   the bug or block on a refactor this gate does not own.
+#   quaternion order (M-7): no separate assertion. rootdiag's selftest covers
+#   sm-ma and the F2/F3 fixtures with numbers; a second shell copy of the order
+#   rule would test the parser, not the product.
+#   PRODUCT STATE: the upright stage is RED until A1b lands. Before A1b the drawn
+#   body reads lying or collapsed (the double T62 cancellation), so this capture
+#   must fail with upDot/ordered evidence -- that red IS the A1b acceptance
+#   baseline, and the same command must go green after A1b merges. Do not adjust
+#   the thresholds to make it pass early.
+#
 # EXIT  0 PASS, 1 FAIL, 2 usage / environment, 3 no data
 #   In run mode exit 3 from any stage is RED, never "skipped": a gate that cannot
 #   see the frame has not proved anything.
