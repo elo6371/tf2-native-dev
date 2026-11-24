@@ -2,6 +2,7 @@
 #include "model_loader.h"
 #include "viewmodel.h"
 
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -48,9 +49,137 @@ std::string jsonEscape(const std::string& value) {
   return out;
 }
 
+// A1b reading: which way is "up" in the file this model's vertices live in?
+//
+// The ViewModel pass applies no axis permutation: model space goes through the
+// hand matrix and the placement translation unchanged. So whether the arms are
+// Y-up (like the player models entity_model.cpp permutes out of VVD space) or
+// already Source Z-up (like map props) has to be read off the asset, not
+// assumed. This prints the evidence the answer rests on, and nothing else:
+// the draw mesh's own vertex bounds (what the GPU receives), the bind-pose
+// translation of every bone (poseToBone column 3, the matrix the skinning path
+// consumes), and each bone's raw rest position (mstudiobone_t::pos).
+//
+// It is a dump, not a verdict: a weapon model's longest axis is its barrel, so
+// "tallest axis" alone cannot tell up from forward. The verdict comes from
+// comparing like bones across models -- c_<class>_arms.mdl against
+// models/player/<class>.mdl, whose VVD space entity_model.cpp already pins.
+void dumpSpace(const tf2::native::ViewModelRequest& request) {
+  const char* axisNames[3] = {"X", "Y", "Z"};
+  if (request.mesh.vertices.empty()) {
+    std::cout << "meshspace vertices=0\n";
+  } else {
+    std::array<float, 3> minimum = request.mesh.vertices.front().position;
+    std::array<float, 3> maximum = minimum;
+    for (const auto& vertex : request.mesh.vertices) {
+      for (int axis = 0; axis < 3; ++axis) {
+        if (vertex.position[axis] < minimum[axis]) minimum[axis] = vertex.position[axis];
+        if (vertex.position[axis] > maximum[axis]) maximum[axis] = vertex.position[axis];
+      }
+    }
+    std::array<float, 3> span{};
+    int tallest = 0;
+    for (int axis = 0; axis < 3; ++axis) {
+      span[axis] = maximum[axis] - minimum[axis];
+      if (span[axis] > span[tallest]) tallest = axis;
+    }
+    std::cout << "meshspace vertices=" << request.mesh.vertices.size()
+      << " min=" << minimum[0] << "," << minimum[1] << "," << minimum[2]
+      << " max=" << maximum[0] << "," << maximum[1] << "," << maximum[2]
+      << " span=" << span[0] << "," << span[1] << "," << span[2]
+      << " spanTallestAxis=" << axisNames[tallest] << "\n";
+  }
+
+  std::size_t poseValid = 0;
+  std::array<float, 3> poseMin{};
+  std::array<float, 3> poseMax{};
+  std::array<float, 3> restMin{};
+  std::array<float, 3> restMax{};
+  bool haveBounds = false;
+  for (const auto& bone : request.bones) {
+    if (bone.poseToBoneValid) ++poseValid;
+    const float pose[3] = {bone.poseToBone[3], bone.poseToBone[7], bone.poseToBone[11]};
+    if (!haveBounds) {
+      for (int axis = 0; axis < 3; ++axis) {
+        poseMin[axis] = poseMax[axis] = pose[axis];
+        restMin[axis] = restMax[axis] = bone.position[axis];
+      }
+      haveBounds = true;
+      continue;
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+      if (pose[axis] < poseMin[axis]) poseMin[axis] = pose[axis];
+      if (pose[axis] > poseMax[axis]) poseMax[axis] = pose[axis];
+      if (bone.position[axis] < restMin[axis]) restMin[axis] = bone.position[axis];
+      if (bone.position[axis] > restMax[axis]) restMax[axis] = bone.position[axis];
+    }
+  }
+  if (haveBounds) {
+    std::cout << "bindspace bones=" << request.bones.size()
+      << " poseToBoneValid=" << poseValid
+      << " poseMin=" << poseMin[0] << "," << poseMin[1] << "," << poseMin[2]
+      << " poseMax=" << poseMax[0] << "," << poseMax[1] << "," << poseMax[2]
+      << " restMin=" << restMin[0] << "," << restMin[1] << "," << restMin[2]
+      << " restMax=" << restMax[0] << "," << restMax[1] << "," << restMax[2] << "\n";
+  }
+  // Where each bone's BIND frame sits in model space -- the space the vertices
+  // are in. poseToBone maps model space into bone space (it is the inverse
+  // bind: animation_binding.cpp composes skin = boneModel * poseToBone and
+  // builds boneModel from inverse(poseToBone)), so a bone's model-space bind
+  // origin is the translation of that inverse. Reading the raw poseToBone
+  // column instead puts a hand under the floor.
+  std::array<float, 3> bindMin{};
+  std::array<float, 3> bindMax{};
+  bool haveBind = false;
+  for (const auto& bone : request.bones) {
+    if (!bone.poseToBoneValid) continue;
+    const auto& matrix = bone.poseToBone;
+    const float translation[3] = {matrix[3], matrix[7], matrix[11]};
+    float bind[3] = {0.0f, 0.0f, 0.0f};
+    for (int row = 0; row < 3; ++row) {
+      bind[row] = -(matrix[row] * translation[0] + matrix[4 + row] * translation[1]
+        + matrix[8 + row] * translation[2]);
+    }
+    if (!haveBind) {
+      for (int axis = 0; axis < 3; ++axis) bindMin[axis] = bindMax[axis] = bind[axis];
+      haveBind = true;
+      continue;
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+      if (bind[axis] < bindMin[axis]) bindMin[axis] = bind[axis];
+      if (bind[axis] > bindMax[axis]) bindMax[axis] = bind[axis];
+    }
+  }
+  if (haveBind) {
+    std::cout << "bindpos bones=" << request.bones.size()
+      << " min=" << bindMin[0] << "," << bindMin[1] << "," << bindMin[2]
+      << " max=" << bindMax[0] << "," << bindMax[1] << "," << bindMax[2] << "\n";
+  }
+  // Every bone, in file order. The interesting rows are the ones a reader can
+  // hold against another model's skeleton; printing the whole table keeps the
+  // probe from deciding which bones matter.
+  for (std::size_t index = 0; index < request.bones.size(); ++index) {
+    const auto& bone = request.bones[index];
+    std::cout << "bone index=" << index
+      << " name=\"" << jsonEscape(bone.name) << "\""
+      << " parent=" << bone.parent
+      << " poseValid=" << (bone.poseToBoneValid ? 1 : 0)
+      << " rest=" << bone.position[0] << "," << bone.position[1] << "," << bone.position[2]
+      << " pose=" << bone.poseToBone[3] << "," << bone.poseToBone[7] << "," << bone.poseToBone[11]
+      << " bind=" << -(bone.poseToBone[0] * bone.poseToBone[3]
+        + bone.poseToBone[4] * bone.poseToBone[7] + bone.poseToBone[8] * bone.poseToBone[11])
+      << "," << -(bone.poseToBone[1] * bone.poseToBone[3]
+        + bone.poseToBone[5] * bone.poseToBone[7] + bone.poseToBone[9] * bone.poseToBone[11])
+      << "," << -(bone.poseToBone[2] * bone.poseToBone[3]
+        + bone.poseToBone[6] * bone.poseToBone[7] + bone.poseToBone[10] * bone.poseToBone[11])
+      << "\n";
+  }
+}
+
 void usage() {
   std::cerr << "usage: viewmodel_contract_probe --tf-root <tf> --model <v_*.mdl>"
-               " [--hand right|left] [--fov <n>] [--dump-attachments]\n";
+               " [--hand right|left] [--fov <n>] [--dump-attachments] [--dump-space]"
+               " [--entity-model]\n";
 }
 
 const char* attachmentStatusName(tf2::native::ViewModelAttachmentStatus value) {
@@ -71,6 +200,8 @@ int main(int argc, char** argv) {
   bool fovGiven = false;
   double fovValue = 0.0;
   bool dumpAttachments = false;
+  bool dumpSpaceWanted = false;
+  bool entityModel = false;
   for (int index = 1; index < argc; ++index) {
     const std::string argument = argv[index];
     if (argument == "--tf-root" && index + 1 < argc) {
@@ -84,6 +215,10 @@ int main(int argc, char** argv) {
       fovValue = std::atof(argv[++index]);
     } else if (argument == "--dump-attachments") {
       dumpAttachments = true;
+    } else if (argument == "--dump-space") {
+      dumpSpaceWanted = true;
+    } else if (argument == "--entity-model") {
+      entityModel = true;
     } else {
       usage();
       return 2;
@@ -102,7 +237,12 @@ int main(int argc, char** argv) {
 
   // The probe goes through the same builder the product uses. A probe that
   // re-implemented the request would prove nothing about the product path.
-  const auto request = tf2::native::buildViewModelRequest(root, model, handValue, fov);
+  // --entity-model picks the builder the product uses for the model a ViewModel
+  // ENTITY names, which is the c_<class>_arms.mdl the arms question is about;
+  // it differs from the --viewmodel builder only by not requiring the v_ prefix.
+  const auto request = entityModel
+    ? tf2::native::buildViewModelCompanionRequest(root, model, handValue, fov)
+    : tf2::native::buildViewModelRequest(root, model, handValue, fov);
 
   const auto right = tf2::native::viewModelHandMatrix(tf2::native::ViewModelHand::Right);
   const auto left = tf2::native::viewModelHandMatrix(tf2::native::ViewModelHand::Left);
@@ -214,6 +354,7 @@ int main(int argc, char** argv) {
         << "\n";
     }
   }
+  if (dumpSpaceWanted) dumpSpace(request);
 
   return contractOk ? 0 : 1;
 }
