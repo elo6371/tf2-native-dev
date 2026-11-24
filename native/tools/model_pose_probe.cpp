@@ -391,12 +391,48 @@ int poseGridSelfTest() {
     previous = coordinate.fraction[0];
   }
 
-  std::printf("posegrid-selftest centre=%d clamp=%d swap=%d aim12=%d grip=%d gate=%d weight=%d sweep=%d\n",
+  AnimationLocalPose base = makePose({{1.0f, 0.0f, 0.0f}});
+  AnimationLocalPose delta = makePose({{2.0f, 4.0f, 0.0f}});
+  const float halfTurn = 0.70710678118f;
+  const float quarterTurn = 0.38268343236f;
+  delta.rotation[0] = {0.0f, 0.0f, halfTurn, halfTurn};
+  delta.rotation[1] = {0.0f, 0.0f, halfTurn, halfTurn};
+  const std::vector<float> deltaWeights = {0.5f, 0.0f};
+  const std::vector<std::uint8_t> deltaMask = {1, 1};
+  const bool deltaApplyOk = applyAnimationDelta(base, delta, 1.0f, &deltaWeights,
+      &deltaMask, false, reason)
+    && std::fabs(base.position[0][0] - 2.0f) < 1.0e-5f
+    && std::fabs(base.position[1][0] - 1.0f) < 1.0e-5f
+    && std::fabs(base.rotation[0][2] - quarterTurn) < 1.0e-5f
+    && std::fabs(base.rotation[1][2]) < 1.0e-5f;
+  AnimationLocalPose preOrder = makePose({{0.0f, 0.0f, 0.0f}});
+  AnimationLocalPose postOrder = preOrder;
+  AnimationLocalPose aimDelta = makePose({{0.0f, 0.0f, 0.0f}});
+  preOrder.rotation[0] = {halfTurn, 0.0f, 0.0f, halfTurn};
+  postOrder.rotation[0] = preOrder.rotation[0];
+  aimDelta.rotation[0] = {0.0f, halfTurn, 0.0f, halfTurn};
+  const std::vector<std::uint8_t> oneBoneMask = {1};
+  const bool preOrderOk = applyAnimationDelta(preOrder, aimDelta, 1.0f,
+      nullptr, &oneBoneMask, false, reason);
+  const bool postOrderOk = applyAnimationDelta(postOrder, aimDelta, 1.0f,
+      nullptr, &oneBoneMask, true, reason);
+  const bool postFlagOk = kStudioPostFlag == 0x0010 && (0x0080 & kStudioPostFlag) == 0;
+  AnimationLocalPose overlayBase = makePose({{0.0f, 0.0f, 0.0f}});
+  AnimationLocalPose overlay = makePose({{4.0f, 0.0f, 0.0f}});
+  const std::vector<float> overlayWeights = {0.25f, 0.0f};
+  const bool overlayApplyOk = applyAnimationOverlay(overlayBase, overlay, 1.0f,
+      &overlayWeights, &deltaMask, reason)
+    && std::fabs(overlayBase.position[0][0] - 1.0f) < 1.0e-5f
+    && std::fabs(overlayBase.position[1][0]) < 1.0e-5f;
+
+  std::printf("posegrid-selftest centre=%d clamp=%d swap=%d aim12=%d grip=%d gate=%d weight=%d sweep=%d delta=%d overlay=%d postFlag=%d preOrder=%d postOrder=%d\n",
     centreOk ? 1 : 0, clampOk ? 1 : 0, swapTestOk ? 1 : 0,
     aimCentreOk && aimCornerOk ? 1 : 0, gripOk ? 1 : 0, gateOk ? 1 : 0,
-    weightOk ? 1 : 0, sweepOk ? 1 : 0);
+    weightOk ? 1 : 0, sweepOk ? 1 : 0, deltaApplyOk ? 1 : 0, overlayApplyOk ? 1 : 0,
+    postFlagOk ? 1 : 0, preOrderOk ? 1 : 0, postOrderOk ? 1 : 0);
   return centreOk && clampOk && swapTestOk && aimCentreOk && aimCornerOk && gripOk
-    && gateOk && weightOk && sweepOk ? 0 : 1;
+    && gateOk && weightOk && sweepOk && deltaApplyOk && overlayApplyOk
+    && postFlagOk && preOrderOk && postOrderOk ? 0 : 1;
 }
 
 int matcherSelfTest() {
@@ -491,9 +527,36 @@ int matcherSelfTest() {
     && tf2::native::sequenceLabelHasToken(idleTable[0], "stand");
   const bool oneShotReloadRejected = idleSelectorFor({"ReloadStand_PRIMARY", "stand_PRIMARY"}) == 1;
 
+  const std::vector<std::string> actionLabels = {
+    "AttackStand_PRIMARY", "ReloadStand_PRIMARY",
+    "layer_reload_standing_arms_primary_start",
+    "layer_reload_standing_arms_primary_loop",
+    "layer_reload_standing_arms_primary_end"};
+  const std::vector<std::int32_t> actionFrames = {12, 1, 8, 8, 8};
+  const auto actionLabelAt = [&actionLabels](std::size_t index) -> const std::string& {
+    return actionLabels[index];
+  };
+  const auto actionFrameAt = [&actionFrames](std::size_t index) -> std::int32_t {
+    return actionFrames[index];
+  };
+  const auto actionUsableAt = [](std::size_t index) { return index != 1; };
+  std::string actionLabel;
+  const auto pickAction = [&](tf2::native::PlayerActionKind action) {
+    return tf2::native::choosePlayerActionSequence(actionLabels.size(), actionLabelAt,
+      actionFrameAt, action, actionUsableAt, &actionLabel);
+  };
+  const bool actionPicksOk = pickAction(tf2::native::PlayerActionKind::AttackPrimary) == 0
+    && pickAction(tf2::native::PlayerActionKind::ReloadStart) == 2
+    && pickAction(tf2::native::PlayerActionKind::ReloadLoop) == 3
+    && pickAction(tf2::native::PlayerActionKind::ReloadEnd) == 4
+    && tf2::native::kPlayerAnimEventAttackPrimary == 0
+    && tf2::native::kPlayerAnimEventReload == 3
+    && tf2::native::kPlayerAnimEventReloadLoop == 4
+    && tf2::native::kPlayerAnimEventReloadEnd == 5;
+
   const bool pass = rankedIsSequenceMajor && selectorAgreesWithRankedHead
     && wholeTokenRejectsAirwalk && substringModePicksAirwalk && leadingTokenBeatsArmLayer
-    && genericIdleBeatsActions && oneShotReloadRejected;
+    && genericIdleBeatsActions && oneShotReloadRejected && actionPicksOk;
   std::cout << "matchselftest ordered=" << (rankedIsSequenceMajor ? 1 : 0)
     << " head=" << (selectorAgreesWithRankedHead ? 1 : 0)
     << " boundary=" << (wholeTokenRejectsAirwalk ? 1 : 0)
@@ -501,6 +564,7 @@ int matcherSelfTest() {
     << " leading=" << (leadingTokenBeatsArmLayer ? 1 : 0)
     << " genericIdle=" << (genericIdleBeatsActions ? 1 : 0)
     << " oneShot=" << (oneShotReloadRejected ? 1 : 0)
+    << " actionPicks=" << (actionPicksOk ? 1 : 0)
     << " ranked=";
   for (std::size_t index = 0; index < ranked.size(); ++index) {
     std::cout << (index == 0 ? "" : ",") << ranked[index];
@@ -1652,6 +1716,77 @@ int playerAnimationTest(int argc, char** argv) {
     return failPlayerAnimation("sequence-picker-missing",
       "idle=" + std::to_string(idleSequence) + " moving=" + std::to_string(movingSequence));
   }
+  const auto labelAt = [&anims](std::size_t index) -> const std::string& {
+    return anims.sequences[index].label;
+  };
+  const auto frameCountAt = [&anims](std::size_t index) -> std::int32_t {
+    return animationFrameCount(anims, static_cast<std::int32_t>(index));
+  };
+  const auto usableActionAt = [&anims](std::size_t index) {
+    const auto& sequence = anims.sequences[index];
+    if (sequence.weights.readable && sequence.weights.sum <= 0.0f) return false;
+    if (sequence.animDesc < 0) return false;
+    AnimationChannelCensus channels;
+    return censusAnimationChannels(anims, sequence.animDesc, channels)
+      && channels.ok && channels.animatedBones > 0;
+  };
+  std::string attackLabel, reloadStartLabel, reloadLoopLabel, reloadEndLabel;
+  const std::int32_t attackSequence = choosePlayerActionSequence(anims.sequences.size(),
+    labelAt, frameCountAt, PlayerActionKind::AttackPrimary, usableActionAt, &attackLabel);
+  const std::int32_t reloadStartSequence = choosePlayerActionSequence(anims.sequences.size(),
+    labelAt, frameCountAt, PlayerActionKind::ReloadStart, usableActionAt, &reloadStartLabel);
+  const std::int32_t reloadLoopSequence = choosePlayerActionSequence(anims.sequences.size(),
+    labelAt, frameCountAt, PlayerActionKind::ReloadLoop, usableActionAt, &reloadLoopLabel);
+  const std::int32_t reloadEndSequence = choosePlayerActionSequence(anims.sequences.size(),
+    labelAt, frameCountAt, PlayerActionKind::ReloadEnd, usableActionAt, &reloadEndLabel);
+  std::printf("animactions model=%s attack=%d:%s reloadStart=%d:%s reloadLoop=%d:%s reloadEnd=%d:%s\n",
+    options.modelPath.c_str(), attackSequence, attackLabel.empty() ? "-" : attackLabel.c_str(),
+    reloadStartSequence, reloadStartLabel.empty() ? "-" : reloadStartLabel.c_str(),
+    reloadLoopSequence, reloadLoopLabel.empty() ? "-" : reloadLoopLabel.c_str(),
+    reloadEndSequence, reloadEndLabel.empty() ? "-" : reloadEndLabel.c_str());
+  for (const bool moving : {false, true}) {
+    std::string aimLabel;
+    const std::int32_t aimSequence = chooseAimMatrixSequence(anims.sequences.size(),
+      labelAt, frameCountAt, moving, &aimLabel);
+    if (aimSequence < 0) continue;
+    const auto& sequence = anims.sequences[static_cast<std::size_t>(aimSequence)];
+    std::size_t deltaCells = 0;
+    for (const auto cell : sequence.grid.cells) {
+      if (cell >= 0 && static_cast<std::size_t>(cell) < anims.animations.size()
+          && (anims.animations[static_cast<std::size_t>(cell)].flags & kStudioDeltaFlag) != 0) ++deltaCells;
+    }
+    const std::int32_t firstCell = sequence.grid.cells.empty() ? -1 : sequence.grid.cells.front();
+    const std::int32_t firstCellFlags = firstCell >= 0
+      && static_cast<std::size_t>(firstCell) < anims.animations.size()
+      ? anims.animations[static_cast<std::size_t>(firstCell)].flags : -1;
+    std::printf("animaim model=%s state=%s sequence=%d label=%s flags=0x%X animDesc=%d animFlags=0x%X firstCell=%d firstFlags=0x%X delta=%d gridValid=%d cells=%zu grid=%d,%d axis0=%s:%.3f..%.3f axis1=%s:%.3f..%.3f deltaCells=%zu weights=%d\n",
+      options.modelPath.c_str(), moving ? "moving" : "idle", aimSequence, aimLabel.c_str(),
+      static_cast<unsigned>(sequence.flags), sequence.animDesc,
+      sequence.animDesc >= 0 && static_cast<std::size_t>(sequence.animDesc) < anims.animations.size()
+        ? static_cast<unsigned>(anims.animations[static_cast<std::size_t>(sequence.animDesc)].flags) : 0,
+      firstCell, static_cast<unsigned>(firstCellFlags),
+      sequence.animDesc >= 0 && static_cast<std::size_t>(sequence.animDesc) < anims.animations.size()
+        && (anims.animations[static_cast<std::size_t>(sequence.animDesc)].flags & kStudioDeltaFlag) != 0 ? 1 : 0,
+      sequence.grid.valid ? 1 : 0, sequence.grid.cells.size(), sequence.grid.groupSize[0],
+      sequence.grid.groupSize[1],
+      sequence.grid.paramIndex[0] >= 0 && static_cast<std::size_t>(sequence.grid.paramIndex[0]) < anims.poseParameters.size()
+        ? anims.poseParameters[static_cast<std::size_t>(sequence.grid.paramIndex[0])].name.c_str() : "-",
+      static_cast<double>(sequence.grid.paramStart[0]), static_cast<double>(sequence.grid.paramEnd[0]),
+      sequence.grid.paramIndex[1] >= 0 && static_cast<std::size_t>(sequence.grid.paramIndex[1]) < anims.poseParameters.size()
+        ? anims.poseParameters[static_cast<std::size_t>(sequence.grid.paramIndex[1])].name.c_str() : "-",
+      static_cast<double>(sequence.grid.paramStart[1]), static_cast<double>(sequence.grid.paramEnd[1]),
+      deltaCells, sequence.weights.readable ? 1 : 0);
+    if (sequence.weights.readable) {
+      std::printf("animaimweights model=%s state=%s", options.modelPath.c_str(), moving ? "moving" : "idle");
+      for (std::size_t bone = 0; bone < sequence.weights.weights.size() && bone < anims.bones.size(); ++bone) {
+        if (sequence.weights.weights[bone] > 0.0f) {
+          std::printf(" %zu:%s=%.3f", bone, anims.bones[bone].name.c_str(),
+            static_cast<double>(sequence.weights.weights[bone]));
+        }
+      }
+      std::printf("\n");
+    }
+  }
   std::int32_t poseSequence = options.sequence;
   std::string poseLabel;
   if (poseSequence < 0) {
@@ -1707,6 +1842,21 @@ int playerAnimationTest(int argc, char** argv) {
       std::printf("seq index=%zu label=%s frames=%d activity=%d flags=%d animDesc=%d blends=%d\n",
         index, sequence.label.c_str(), animationFrameCount(anims, static_cast<std::int32_t>(index)),
         sequence.activity, sequence.flags, sequence.animDesc, sequence.blendCount);
+      if (sequence.grid.valid && (sequence.label.find("aimmatrix") != std::string::npos
+          || sequence.label.find("run_PRIMARY") != std::string::npos)) {
+        std::printf("animgrid sequence=%zu label=%s cells=", index, sequence.label.c_str());
+        for (std::size_t cell = 0; cell < sequence.grid.cells.size(); ++cell) {
+          const std::int32_t desc = sequence.grid.cells[cell];
+          if (cell != 0) std::printf(",");
+          if (desc >= 0 && static_cast<std::size_t>(desc) < anims.animations.size()) {
+            const auto& animation = anims.animations[static_cast<std::size_t>(desc)];
+            std::printf("%d/0x%X/%s", desc, static_cast<unsigned>(animation.flags), animation.name.c_str());
+          } else {
+            std::printf("%d/invalid", desc);
+          }
+        }
+        std::printf("\n");
+      }
     }
   }
   std::printf("boundDiag bindRadius=%.6f boundDiag=%.6f bones=%zu composed=%d reason=%s\n",

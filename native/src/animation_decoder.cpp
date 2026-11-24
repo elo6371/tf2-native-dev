@@ -290,25 +290,8 @@ bool locateFrame(const std::uint8_t* bytes, std::size_t size, std::size_t animOf
 }
 
 bool readBoneFrame(const std::uint8_t* bytes, std::size_t size, const AnimationBone& bone, std::size_t record,
-    int frame, std::array<float, 3>& position, std::array<float, 4>& rotation, std::string& reason) {
-  if (bone.parent < 0) {
-    // T62: a skeleton root's animated transform is baked in the animation's own
-    // world frame, not in the entity's local frame. demo_animations.mdl keeps
-    // the pelvis at a fixed authoring spot (-0.8, -47.5, 45.7..51.6 = the rig's
-    // world placement plus hip height) with an absolute orientation of roughly
-    // 87 degrees about X; adding those to the reference pose drags the whole
-    // skeleton to the floor and tips it over, which is why the character
-    // rendered as a spiked blob. The entity matrix already supplies the world
-    // placement, and every child channel is a bone-local offset that is used as
-    // authored, so the root keeps its reference transform here.
-    position = bone.position;
-    rotation = bone.rotation;
-    if (!finite3(position) || !finite4(rotation)) {
-      reason = "bone bind rotation is not finite";
-      return false;
-    }
-    return true;
-  }
+    int frame, bool sequenceDelta, std::array<float, 3>& position,
+    std::array<float, 4>& rotation, std::string& reason) {
   const auto flags = bytes[record + 1];
   const std::size_t data = record + 4;
   std::size_t rotationBytes = 0;
@@ -334,7 +317,8 @@ bool readBoneFrame(const std::uint8_t* bytes, std::size_t size, const AnimationB
     // A delta block with no rotation channel means "unchanged from the
     // reference pose", so the reference pose itself is the answer. Writing an
     // identity here would drop the bone's rest orientation.
-    rotation = bone.rotation;
+    rotation = sequenceDelta || (flags & kDelta) != 0
+      ? std::array<float, 4>{{0.0f, 0.0f, 0.0f, 1.0f}} : bone.rotation;
   }
 
   const std::size_t positionAt = data + rotationBytes;
@@ -352,7 +336,16 @@ bool readBoneFrame(const std::uint8_t* bytes, std::size_t size, const AnimationB
   } else {
     // Same for translation: a delta block that carries no position channel
     // leaves the bone at its rest offset, not at its parent's origin.
-    position = bone.position;
+    position = sequenceDelta || (flags & kDelta) != 0
+      ? std::array<float, 3>{{0.0f, 0.0f, 0.0f}} : bone.position;
+  }
+  if (bone.parent < 0) {
+    // Entity origin owns horizontal root motion. Root animation rotations in
+    // TF2's player clips use the model's authoring frame, so retain bind
+    // orientation while keeping animated height for crouch and vertical motion.
+    position[0] = 0.0f;
+    position[1] = 0.0f;
+    rotation = bone.rotation;
   }
   if (!finite3(position) || !finite4(rotation)) {
     reason = "bone scale is not finite";
@@ -585,10 +578,9 @@ AnimationStatus decodeAnimationModel(const std::uint8_t* bytes, std::size_t size
       }
       sequence.grid.valid = gridOk;
     }
-    // Weight list: one float per bone at a record-relative offset (+156). Most
-    // sequences in a player animation file share one all-ones table, so the
-    // summary travels with every sequence and the floats only with the grids
-    // (Step 3 is the first consumer that needs the values).
+    // Weight list: one float per bone at a record-relative offset (+156). Keep
+    // the values for single-cell action sequences too, since gesture overlays
+    // use the same per-bone attenuation as aim grids.
     std::int32_t weightPointer = 0;
     readAt(bytes, size, offset + 156, weightPointer);
     std::size_t weightAt = 0;
@@ -620,11 +612,9 @@ AnimationStatus decodeAnimationModel(const std::uint8_t* bytes, std::size_t size
         sequence.weights.minWeight = weightMin;
         sequence.weights.maxWeight = weightMax;
         sequence.weights.sum = weightSum;
-        if (sequence.blendCount > 1) {
-          sequence.weights.weights.resize(boneTotal);
-          for (std::size_t bone = 0; bone < boneTotal; ++bone) {
-            readAt(bytes, size, weightAt + bone * sizeof(float), sequence.weights.weights[bone]);
-          }
+        sequence.weights.weights.resize(boneTotal);
+        for (std::size_t bone = 0; bone < boneTotal; ++bone) {
+          readAt(bytes, size, weightAt + bone * sizeof(float), sequence.weights.weights[bone]);
         }
       }
     }
@@ -671,6 +661,7 @@ bool sampleAnimDescCore(const AnimationModel& model, std::int32_t animDesc, bool
     return false;
   }
   const auto& anim = model.animations[static_cast<std::size_t>(animDesc)];
+  const bool delta = (anim.flags & kStudioDeltaFlag) != 0;
   sample.fps = anim.fps;
   sample.frameCount = anim.frameCount;
   if (tick < 0 || !(tickRate > 0.0f) || !std::isfinite(tickRate)) {
@@ -704,8 +695,10 @@ bool sampleAnimDescCore(const AnimationModel& model, std::int32_t animDesc, bool
   sample.localRotation.assign(model.bones.size(), {0.0f, 0.0f, 0.0f, 1.0f});
   sample.boneAnimated.assign(model.bones.size(), 0);
   for (std::size_t i = 0; i < model.bones.size(); ++i) {
-    sample.localPosition[i] = model.bones[i].position;
-    sample.localRotation[i] = model.bones[i].rotation;
+    if (!delta) {
+      sample.localPosition[i] = model.bones[i].position;
+      sample.localRotation[i] = model.bones[i].rotation;
+    }
   }
   std::vector<bool> seen(model.bones.size(), false);
   std::size_t boneCursor = dataOffset;
@@ -738,7 +731,7 @@ bool sampleAnimDescCore(const AnimationModel& model, std::int32_t animDesc, bool
     seen[static_cast<std::size_t>(boneIndex)] = true;
     sample.boneAnimated[static_cast<std::size_t>(boneIndex)] = 1;
     if (!readBoneFrame(model.bytes.data(), model.bytes.size(), model.bones[static_cast<std::size_t>(boneIndex)],
-        boneCursor, localFrame, sample.localPosition[static_cast<std::size_t>(boneIndex)],
+        boneCursor, localFrame, delta, sample.localPosition[static_cast<std::size_t>(boneIndex)],
         sample.localRotation[static_cast<std::size_t>(boneIndex)], sample.reason)) {
       return false;
     }

@@ -251,6 +251,27 @@ for mdl in $CLASSES; do
   assert_ge "A $mdl validBindBones" "$(field "$table" validBindBones)" 1
   assert_eq "A $mdl separate" "$(field "$table" separate)" "1"
   assert_contains "A $mdl animSource" "$(field "$table" animSource)" "_animations.mdl"
+  actions=$(grep '^animactions ' "$log" | head -1)
+  aim=$(grep '^animaim .*state=idle ' "$log" | head -1)
+  assert_ne "A $mdl aim grid is delta" "$(field "$aim" delta)" "0"
+  assert_eq "A $mdl aim grid is complete" "$(field "$aim" gridValid)" "1"
+  assert_eq "A $mdl aim grid has 12 cells" "$(field "$aim" cells)" "12"
+  attack_index="$(field "$actions" attack)"; attack_index="${attack_index%%:*}"
+  reload_start_index="$(field "$actions" reloadStart)"; reload_start_index="${reload_start_index%%:*}"
+  reload_loop="$(field "$actions" reloadLoop)"
+  reload_end="$(field "$actions" reloadEnd)"
+  assert_ge "A $mdl attack clip found" "$attack_index" 0
+  assert_ge "A $mdl reload start clip found" "$reload_start_index" 0
+  case "$reload_loop" in
+    -1:*) assert_eq "A $mdl no unsupported reload loop" "${reload_loop%%:*}" "-1" ;;
+    *:*) assert_contains "A $mdl reload loop stage" "$reload_loop" "loop" ;;
+    *) assert_eq "A $mdl reload loop is reported" "$reload_loop" "-1:-" ;;
+  esac
+  case "$reload_end" in
+    -1:*) assert_eq "A $mdl no unsupported reload end" "${reload_end%%:*}" "-1" ;;
+    *:*) assert_contains "A $mdl reload end stage" "$reload_end" "end" ;;
+    *) assert_eq "A $mdl reload end is reported" "$reload_end" "-1:-" ;;
+  esac
 done
 assert_eq "A class rows" "$CLASS_ROWS" "9"
 

@@ -41,6 +41,12 @@ struct AnimationDesc {
   std::int32_t sectionFrames = 0;
 };
 
+// mstudioanimdesc_t::flags uses STUDIO_DELTA (0x4). Compressed mstudioanim_t
+// channel records use their separate STUDIO_ANIM_DELTA flag (0x10).
+inline constexpr std::int32_t kStudioDeltaFlag = 0x0004;
+// Sequence flags from Valve's studio.h. 0x0080 is STUDIO_CYCLEPOSE.
+inline constexpr std::int32_t kStudioPostFlag = 0x0010;
+
 // A sequence's blend grid, straight out of mstudioseqdesc_t: a sequence with more
 // than one blend samples a width x height grid of local animations and
 // interpolates between cells. The file states the two axes as pose parameter

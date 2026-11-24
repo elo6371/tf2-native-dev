@@ -6431,6 +6431,25 @@ bool outlineVertexExtent = false;
     std::string oneShotLabel;
   };
   std::unordered_map<std::int32_t, PlayerAnimationRuntime> playerAnimationRuntimes;
+  std::unordered_map<std::uint16_t, std::vector<const tf2::native::TempEntityEvent*>>
+    playerAnimationEvents;
+  for (const auto& event : demoNetworkSummary.tempEntityEvents) {
+    if (event.className != "CTEPlayerAnimEvent" || !event.hasPlayer || !event.hasEvent
+        || event.player < 0 || static_cast<std::uint64_t>(event.player) > 0xffffffffull) continue;
+    const std::int64_t value = event.event;
+    if (value != tf2::native::kPlayerAnimEventAttackPrimary
+        && value != tf2::native::kPlayerAnimEventReload
+        && value != tf2::native::kPlayerAnimEventReloadLoop
+        && value != tf2::native::kPlayerAnimEventReloadEnd) continue;
+    const std::uint32_t handle = static_cast<std::uint32_t>(event.player);
+    const std::uint16_t index = static_cast<std::uint16_t>(handle & 0x7ffu);
+    if (index == 0x7ffu) continue;
+    playerAnimationEvents[index].push_back(&event);
+  }
+  for (auto& entry : playerAnimationEvents) {
+    std::stable_sort(entry.second.begin(), entry.second.end(),
+      [](const auto* left, const auto* right) { return left->tick < right->tick; });
+  }
   struct PlayerSequenceChoice {
     bool resolved = false;
     std::int32_t idle = -1;
@@ -6446,6 +6465,14 @@ bool outlineVertexExtent = false;
     std::int32_t aimMoving = -1;
     std::string aimIdleLabel;
     std::string aimMovingLabel;
+    std::int32_t attackPrimary = -1;
+    std::int32_t reloadStart = -1;
+    std::int32_t reloadLoop = -1;
+    std::int32_t reloadEnd = -1;
+    std::string attackPrimaryLabel;
+    std::string reloadStartLabel;
+    std::string reloadLoopLabel;
+    std::string reloadEndLabel;
     // T84: the state layers for this model. -1 is a real answer here and the
     // trace says so ("no crouch label" / "no flinch label"); the caller must not
     // substitute the idle pick for a crouch it could not find, because that is
@@ -15268,6 +15295,14 @@ bool outlineVertexExtent = false;
                 const auto labelAt = [&binding](std::size_t index) -> const std::string& {
                   return binding->anims.sequences[index].label;
                 };
+                const auto usableActionAt = [&binding](std::size_t index) {
+                  const auto& sequence = binding->anims.sequences[index];
+                  if (sequence.weights.readable && sequence.weights.sum <= 0.0f) return false;
+                  if (sequence.animDesc < 0) return false;
+                  tf2::native::AnimationChannelCensus channels;
+                  return tf2::native::censusAnimationChannels(binding->anims,
+                    sequence.animDesc, channels) && channels.ok && channels.animatedBones > 0;
+                };
                 std::int32_t crouchLocomotion = -1;
                 std::string crouchLocomotionLabel;
                 crouchLocomotion = tf2::native::chooseCrouchLocomotionSequence(
@@ -15298,17 +15333,37 @@ bool outlineVertexExtent = false;
                 choice.aimMoving = tf2::native::chooseAimMatrixSequence(
                   binding->anims.sequences.size(), labelAt, frameCountAt, true,
                   &choice.aimMovingLabel);
+                choice.attackPrimary = tf2::native::choosePlayerActionSequence(
+                  binding->anims.sequences.size(), labelAt, frameCountAt,
+                  tf2::native::PlayerActionKind::AttackPrimary, usableActionAt,
+                  &choice.attackPrimaryLabel);
+                choice.reloadStart = tf2::native::choosePlayerActionSequence(
+                  binding->anims.sequences.size(), labelAt, frameCountAt,
+                  tf2::native::PlayerActionKind::ReloadStart, usableActionAt,
+                  &choice.reloadStartLabel);
+                choice.reloadLoop = tf2::native::choosePlayerActionSequence(
+                  binding->anims.sequences.size(), labelAt, frameCountAt,
+                  tf2::native::PlayerActionKind::ReloadLoop, usableActionAt,
+                  &choice.reloadLoopLabel);
+                choice.reloadEnd = tf2::native::choosePlayerActionSequence(
+                  binding->anims.sequences.size(), labelAt, frameCountAt,
+                  tf2::native::PlayerActionKind::ReloadEnd, usableActionAt,
+                  &choice.reloadEndLabel);
                 // T61.1: one line per model, whatever the per-entity trace cap
                 // is. The pick is per modelPath and resolved once, so the
                 // capped "anim: ent=" lines can only ever show the first eight
                 // bodies; a gate that wants to assert what the product plays
                 // needs a line that is always present exactly once per model.
-                traceFmt("anim: pick model=%s idleSeq=%d idleLabel=%s movingSeq=%d movingLabel=%s walkSeq=%d walkLabel=%s aimIdleSeq=%d aimIdleLabel=%s aimMoveSeq=%d aimMoveLabel=%s",
+                traceFmt("anim: pick model=%s idleSeq=%d idleLabel=%s movingSeq=%d movingLabel=%s walkSeq=%d walkLabel=%s aimIdleSeq=%d aimIdleLabel=%s aimMoveSeq=%d aimMoveLabel=%s attackSeq=%d attackLabel=%s reloadStartSeq=%d reloadStartLabel=%s reloadLoopSeq=%d reloadLoopLabel=%s reloadEndSeq=%d reloadEndLabel=%s",
                   instance.modelPath.c_str(), choice.idle, choice.idleLabel.c_str(),
                   choice.moving, choice.movingLabel.c_str(),
                   choice.walk, choice.walkLabel.c_str(),
                   choice.aimIdle, choice.aimIdleLabel.c_str(),
-                  choice.aimMoving, choice.aimMovingLabel.c_str());
+                  choice.aimMoving, choice.aimMovingLabel.c_str(),
+                  choice.attackPrimary, choice.attackPrimaryLabel.c_str(),
+                  choice.reloadStart, choice.reloadStartLabel.c_str(),
+                  choice.reloadLoop, choice.reloadLoopLabel.c_str(),
+                  choice.reloadEnd, choice.reloadEndLabel.c_str());
                 if (animationDriveStates) {
                   // One line per model for the state picks, so a gate can name
                   // the clip each layer would play WITHOUT relying on a body
@@ -15400,37 +15455,27 @@ bool outlineVertexExtent = false;
                 tf2::native::locomotionBlendWeights(step.speed);
               const float viewYaw = instance.transform.hasAngles
                 ? instance.transform.angles[1] : 0.0f;
-              // A body's heading cannot be measured on a body that has not moved
-              // since the last tick, so a standing body aims with weight 0 in
-              // this version. The alternative is inventing a heading out of the
-              // view angle, which would make the aim layer weight itself.
-              // 2026-11-22: --aim-layer-heading view measures the offset against the
-              // yaw the body is DRAWN at, which today is viewYaw itself (CTFPlayer
-              // sends no m_angRotation), so the aim layer's weight is 0 -- the same
-              // conclusion the posegrid path reached (docs/N17-PHASE-C-VISUAL-
-              // 2026-11-21.md section 4.2). The default keeps the velocity heading.
               const bool aimAgainstView = tf2::native::main_internal::g_cliAimHeadingView;
               const float aimDegrees = (hasBodyHeading && !aimAgainstView)
                 ? tf2::native::aimLayerWeightDegrees(viewYaw,
                     static_cast<float>(bodyHeadingDegrees))
                 : 0.0f;
               const std::int32_t aimSequence = runtime.moving ? choice.aimMoving : choice.aimIdle;
-              // The aim matrix is a ONE-FRAME pose: letting it carry the whole
-              // body would stop the locomotion cycle, so its share is capped and
-              // the cycle keeps driving the body underneath.
-              float aimWeight = aimDegrees;
-              if (aimWeight > tf2::native::kAimLayerWeightCap) {
+              const bool additiveAim = animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid
+                && aimSequence >= 0 && std::getenv("TF2_NATIVE_NO_AIM_MATRIX") == nullptr;
+              float aimWeight = additiveAim ? 1.0f : aimDegrees;
+              if (!additiveAim && aimWeight > tf2::native::kAimLayerWeightCap) {
                 aimWeight = tf2::native::kAimLayerWeightCap;
               }
               const bool haveAimLayer = aimSequence >= 0 && aimWeight > 0.0f;
-              const float locomotionShare = haveAimLayer ? 1.0f - aimWeight : 1.0f;
+              const float locomotionShare = haveAimLayer && !additiveAim ? 1.0f - aimWeight : 1.0f;
               const std::int32_t walkRung = choice.walk >= 0 ? choice.walk : choice.moving;
               blendReading.idle = locomotion.idle * locomotionShare;
               blendReading.walk = locomotion.walk * locomotionShare;
               blendReading.run = locomotion.run * locomotionShare;
               blendReading.aim = haveAimLayer ? aimWeight : 0.0f;
               blendReading.sum = blendReading.idle + blendReading.walk
-                + blendReading.run + blendReading.aim;
+                + blendReading.run + (additiveAim ? 0.0f : blendReading.aim);
               blendReading.idleRate = idleRate;
               blendReading.rate = step.rate;
               blendReading.viewYaw = viewYaw;
@@ -15643,7 +15688,7 @@ bool outlineVertexExtent = false;
                   // a right strafe was fed as a left one, which is what a per-cell
                   // walk/run pick keys on. The forward component was already correct.
                   request.pose.moveY = normalisedSpeed * static_cast<float>(std::sin(relative));
-                  request.pose.hasAim = hasBodyHeading;
+                  request.pose.hasAim = haveAimLayer;
                   // T105-n30: the drawn body's yaw IS viewYaw -- a CTFPlayer never
                   // networks m_angRotation, so the entity's angles are the view, and
                   // the mesh is drawn facing where the eyes look. The aim layer's
@@ -15658,9 +15703,69 @@ bool outlineVertexExtent = false;
                   // Step 5 (draw the body at the heading, then aim from it) would make
                   // this -(viewYaw - bodyHeadingDegrees); that is a separate change and
                   // is not what is drawn today.
-                  request.pose.aimYaw = 0.0f;
+                  request.pose.aimYaw = aimAgainstView || !hasBodyHeading ? 0.0f
+                    : -tf2::native::wrappedDegreeDifference(viewYaw,
+                        static_cast<float>(bodyHeadingDegrees));
                   request.pose.aimPitch = -instance.transform.angles[0];
+                  if (std::getenv("TF2_NATIVE_NEUTRAL_AIM") != nullptr) {
+                    request.pose.aimYaw = 0.0f;
+                    request.pose.aimPitch = 0.0f;
+                  }
+                  if (std::getenv("TF2_NATIVE_ZERO_AIM_YAW") != nullptr) request.pose.aimYaw = 0.0f;
+                  if (std::getenv("TF2_NATIVE_ZERO_AIM_PITCH") != nullptr) request.pose.aimPitch = 0.0f;
                   request.poseBoneMask = true;
+                }
+                const auto playerEvents = playerAnimationEvents.find(instance.entityIndex);
+                if (playerEvents != playerAnimationEvents.end()) {
+                  const auto eventAfterTick = std::upper_bound(playerEvents->second.begin(),
+                    playerEvents->second.end(), resolvedSceneTick,
+                    [](std::int32_t tick, const tf2::native::TempEntityEvent* event) {
+                      return tick < event->tick;
+                    });
+                  if (eventAfterTick != playerEvents->second.begin()) {
+                    const tf2::native::TempEntityEvent& event = **(eventAfterTick - 1);
+                    tf2::native::PlayerActionKind action = tf2::native::PlayerActionKind::AttackPrimary;
+                    std::int32_t actionSequence = -1;
+                    if (event.event == tf2::native::kPlayerAnimEventAttackPrimary) {
+                      actionSequence = choice.attackPrimary;
+                    } else if (event.event == tf2::native::kPlayerAnimEventReload) {
+                      action = tf2::native::PlayerActionKind::ReloadStart;
+                      actionSequence = choice.reloadStart;
+                    } else if (event.event == tf2::native::kPlayerAnimEventReloadLoop) {
+                      action = tf2::native::PlayerActionKind::ReloadLoop;
+                      actionSequence = choice.reloadLoop;
+                    } else if (event.event == tf2::native::kPlayerAnimEventReloadEnd) {
+                      action = tf2::native::PlayerActionKind::ReloadEnd;
+                      actionSequence = choice.reloadEnd;
+                    }
+                    if (actionSequence >= 0
+                        && static_cast<std::size_t>(actionSequence) < binding->anims.sequences.size()) {
+                      const auto& actionDesc = binding->anims.sequences[
+                        static_cast<std::size_t>(actionSequence)];
+                      if (actionDesc.animDesc >= 0
+                          && static_cast<std::size_t>(actionDesc.animDesc) < binding->anims.animations.size()) {
+                        const auto& actionAnim = binding->anims.animations[
+                          static_cast<std::size_t>(actionDesc.animDesc)];
+                        const double durationTicks = actionAnim.fps > 0.0f
+                          ? static_cast<double>(actionAnim.frameCount) / actionAnim.fps * tickRate : 0.0;
+                        const double elapsedTicks = std::max(0,
+                          resolvedSceneTick - event.tick);
+                        if (durationTicks > 0.0 && std::isfinite(durationTicks)
+                            && (action == tf2::native::PlayerActionKind::ReloadLoop
+                                || elapsedTicks < durationTicks)) {
+                          double cycle = elapsedTicks / durationTicks;
+                          if (action == tf2::native::PlayerActionKind::ReloadLoop) {
+                            cycle = std::fmod(cycle, 1.0);
+                          }
+                          request.action.sequence = actionSequence;
+                          request.action.event = static_cast<std::int32_t>(event.event);
+                          request.action.eventTick = event.tick;
+                          request.action.cycle = static_cast<float>(std::max(0.0, std::min(1.0, cycle)));
+                          request.action.weight = 1.0f;
+                        }
+                      }
+                    }
+                  }
                 }
               } else {
                 ++playerAnimSkipped;
@@ -15729,6 +15834,22 @@ bool outlineVertexExtent = false;
             };
             if (binding != nullptr) {
               const auto sampled = tf2::native::buildAnimationSkinMatrices(binding, request);
+              if (request.action.sequence >= 0) {
+                static std::unordered_map<std::int32_t, std::int64_t> lastActionTrace;
+                const std::int64_t signature = static_cast<std::int64_t>(request.action.eventTick) * 8
+                  + request.action.event;
+                if (lastActionTrace[instance.entityIndex] != signature) {
+                  lastActionTrace[instance.entityIndex] = signature;
+                  const std::string& actionLabel = binding->anims.sequences[
+                    static_cast<std::size_t>(request.action.sequence)].label;
+                  traceFmt("anim: action tick=%d ent=%d event=%d eventTick=%d seq=%d label=%s cycle=%.6f applied=%d reason=%s",
+                    static_cast<int>(resolvedSceneTick), static_cast<int>(instance.entityIndex),
+                    request.action.event, request.action.eventTick, request.action.sequence,
+                    actionLabel.c_str(), static_cast<double>(request.action.cycle),
+                    sampled.actionApplied ? 1 : 0,
+                    sampled.actionReason.empty() ? "-" : sampled.actionReason.c_str());
+                }
+              }
               ledgerFrame = sampled.frame;
               ledgerFrameCount = sampled.frameCount;
               ledgerLocalFrame = sampled.localFrame;
@@ -16947,6 +17068,7 @@ bool outlineVertexExtent = false;
         if (viewModelSequenceOverride >= 0) {
           animationInput.hasSequence = true;
           animationInput.sequence = viewModelSequenceOverride;
+          animationInput.sequenceStartTick = -1;
         }
         // ---- The companion: the model the entity's index names --------------
         // Built once per distinct path. `requestedPath` is assigned even when the

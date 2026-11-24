@@ -409,6 +409,12 @@ ViewModelEntityLookup findViewModelAnimationInput(
   const std::int64_t sequence = readIntSlot(state, "m_nSequence", hasSequence);
   lookup.input.hasSequence = hasSequence;
   lookup.input.sequence = hasSequence ? static_cast<int>(sequence) : -1;
+  if (hasSequence) {
+    const auto* sequenceSlot = findProperty(state, "m_nSequence");
+    const auto* parity = findProperty(state, "m_nAnimationParity");
+    lookup.input.sequenceStartTick = std::max(sequenceSlot->lastWriteTick,
+      parity != nullptr ? parity->lastWriteTick : -1);
+  }
   bool hasRate = false;
   const double rate = readFloatSlot(state, "m_flPlaybackRate", hasRate);
   lookup.input.hasPlaybackRate = hasRate;
