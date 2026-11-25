@@ -1,4 +1,5 @@
 #include "bsp_map.h"
+#include "source_flags.h"
 #include "LzmaDec.h"
 
 #include <algorithm>
@@ -1003,7 +1004,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
         const auto infoIndex = read<std::int16_t>(faces, base + 10);
         if (infoIndex < 0 || static_cast<std::size_t>(infoIndex) >= texInfo.size() / 72) continue;
         const auto flags = read<std::int32_t>(texInfo, static_cast<std::size_t>(infoIndex) * 72 + 64);
-        if ((flags & (2 | 4 | 64 | 128)) != 0) continue;
+        if ((flags & (source::kSurfSky2D | source::kSurfSky | source::kSurfTrigger | source::kSurfNoDraw)) != 0) continue;
         const auto lightOffset = read<std::int32_t>(faces, base + 20);
         const auto samplesW = read<std::int32_t>(faces, base + 36) + 1;
         const auto samplesH = read<std::int32_t>(faces, base + 40) + 1;
@@ -1117,7 +1118,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     // it drew before -- but its polygon is emitted into `skyTriangles`, which is
     // what makes "this empty pixel is the map's sky, at this face" a reading
     // instead of an inference from a colour.
-    const bool skyFace = (flags & (SURF_SKY2D | SURF_SKY)) != 0;
+    const bool skyFace = (flags & (source::kSurfSky2D | source::kSurfSky)) != 0;
     // Every bit that means "emit no triangle" is counted under its own name.
     // NODRAW, TRIGGER, HINT and SKIP are not interchangeable: the first and the
     // last are omissions the compiler chose, TRIGGER is a volume that was never
@@ -1129,12 +1130,12 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     // counter owns a face that sets more than one bit, and NODRAW -- the most
     // specific statement about a surface -- comes first.
     if (!skyFace) {
-      if ((flags & SURF_NODRAW) != 0) { ++map.facesSkippedNoDraw; continue; }
-      if ((flags & SURF_TRIGGER) != 0) { ++map.facesSkippedTrigger; continue; }
-      if ((flags & SURF_HINT) != 0) { ++map.facesSkippedHint; continue; }
-      if ((flags & SURF_SKIP) != 0) { ++map.facesSkippedSkip; continue; }
+      if ((flags & source::kSurfNoDraw) != 0) { ++map.facesSkippedNoDraw; continue; }
+      if ((flags & source::kSurfTrigger) != 0) { ++map.facesSkippedTrigger; continue; }
+      if ((flags & source::kSurfHint) != 0) { ++map.facesSkippedHint; continue; }
+      if ((flags & source::kSurfSkip) != 0) { ++map.facesSkippedSkip; continue; }
     }
-    const bool water = (flags & SURF_WARP) != 0;
+    const bool water = (flags & source::kSurfWarp) != 0;
     const auto texDataIndex = read<std::int32_t>(texInfo, static_cast<std::size_t>(infoIndex) * 72 + 68); const auto material = names.count(texDataIndex) ? names[texDataIndex] : std::string{};
     const auto infoBase = static_cast<std::size_t>(infoIndex) * 72;
     const float u0 = read<float>(texInfo, infoBase + 0), u1 = read<float>(texInfo, infoBase + 4), u2 = read<float>(texInfo, infoBase + 8), u3 = read<float>(texInfo, infoBase + 12);
