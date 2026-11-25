@@ -57,11 +57,14 @@
 #                        from. "-" means the product could not hash the frame;
 #                        a real hash must be confirmed by a rowscheck line.
 #   and, when the renderer records the rows it uploaded, one line per frame:
-#     anim: rowscheck tick= ent= trace=<hex> gpu=<hex> match=1|0
-#   trace= is the hash the trace side computed, gpu= the hash the renderer
-#   recorded for the rows it uploaded. For every gated body reading whose
-#   rowsHash is a real hash the gate requires a same-(tick,ent) rowscheck with
-#   trace==gpu==rowsHash and match=1: a missing or mismatched pair is RED
+#     anim: rowscheck ent= trace=<hex> gpu=<hex> match=1|0
+#   The product prints NO tick on this line (main.cpp:18345): the rows belong to
+#   the frame being drawn. trace= is the hash the trace side computed, gpu= the
+#   hash the renderer recorded for the rows it uploaded. For every gated body
+#   reading whose rowsHash is a real hash the gate requires the LAST rowscheck
+#   for that entity (the hash changes as the pose changes; the judged reading is
+#   the last upright line for it) with trace==gpu==rowsHash and match=1: a
+#   missing or mismatched pair is RED
 #   (rowscheck-missing / rowscheck-mismatch) and is counted in the summary line.
 #   This keeps a split between the judge and the uploaded rows (G-2) from
 #   passing as an unproven reading.
@@ -168,10 +171,13 @@ function kv(s, key,   m) {
 
 AWK_UPRIGHT="$AWK_KV"'
 /anim: rowscheck / {
-  t = kv($0, "tick"); e = kv($0, "ent"); k = t SUBSEP e
-  if (k in rcSeen) next
-  rcSeen[k] = 1
-  rcTrace[k] = kv($0, "trace"); rcGpu[k] = kv($0, "gpu"); rcMatch[k] = kv($0, "match")
+  # The product prints no tick on this line (main.cpp:18345): the rows hashed
+  # here belong to the frame being drawn, so the entity is the only key. Keep
+  # the LAST one -- the hash changes as the pose changes, and the judged reading
+  # is the last upright line for that entity.
+  e = kv($0, "ent")
+  rcSeen[e] = 1
+  rcTrace[e] = kv($0, "trace"); rcGpu[e] = kv($0, "gpu"); rcMatch[e] = kv($0, "match")
 }
 /anim: upright / {
   t = kv($0, "tick"); e = kv($0, "ent")
@@ -217,8 +223,9 @@ END {
         rh = kv(L, "rowsHash")
         if (rh != "" && rh != "-") {
           rowsChecked++
-          if (!(k in rcSeen)) { reason = "rowscheck-missing"; rowsMissing++ }
-          else if (rcMatch[k] != "1" || rcTrace[k] != rh || rcGpu[k] != rcTrace[k]) { reason = "rowscheck-mismatch"; rowsMismatch++ }
+          eb = kv(L, "ent")
+          if (!(eb in rcSeen)) { reason = "rowscheck-missing"; rowsMissing++ }
+          else if (rcMatch[eb] != "1" || rcTrace[eb] != rh || rcGpu[eb] != rcTrace[eb]) { reason = "rowscheck-mismatch"; rowsMismatch++ }
         }
         if (reason == "") {
           nu = (cls == "crouch") ? crouchUp : ((cls == "moving") ? runUp : minUp)
@@ -294,8 +301,9 @@ AWK_DEDUP="$AWK_KV"'
 /anim: rowscheck / {
   # Keep the renderer rows-hash lines: upright_check asserts them, so dropping
   # them here would turn every real-hash body into a rowscheck-missing failure.
-  e = kv($0, "ent"); tk = kv($0, "tick")
-  rcline[tk SUBSEP e] = $0
+  # The product prints no tick on this line; the last one per entity is the one
+  # the last upright reading was drawn with.
+  rcline[kv($0, "ent")] = $0
   next
 }
 /anim: upright / {
@@ -355,8 +363,8 @@ selftest() {
     printf 'trace: anim: upright tick=%s ent=%s model=models/player/demo.mdl mode=posegrid state=%s drawn=%s found=%s missing=%s ordered=%s upDot=%s height=%s legs=%s legDev=%s nonFinite=%s rowsHash=%s up=0.000,0.000,1.000 bindHeight=72.00\n' \
       "$1" "$2" "$3" "$4" "$5" "${12:--}" "$6" "$7" "$8" "${11:-1}" "$9" "${10:-0}" "${13:--}"
   }
-  rcheck() {  # tick ent trace gpu match : one renderer rows-hash line
-    printf 'trace: anim: rowscheck tick=%s ent=%s trace=%s gpu=%s match=%s\r\n' "$1" "$2" "$3" "$4" "$5"
+  rcheck() {  # ent trace gpu match : one renderer rows-hash line (no tick, like the product)
+    printf 'trace: anim: rowscheck ent=%s trace=%s gpu=%s match=%s\r\n' "$1" "$2" "$3" "$4"
   }
   upcrlf() {  # the product's exact field order, ending at nonFinite, with CRLF
     # main.cpp:16050 ends the line at nonFinite=, so on a real capture the CR is
@@ -456,18 +464,21 @@ selftest() {
   upright_check "$dir/mutation" >"$dir/mutation.out"
   expect upright-bind-mutation 1 $?
   expect_reason upright-bind-mutation-reason "$dir/mutation.out" 'reason=drawn-with-bind-matrices'
-  # G-2 rowsHash: a real hash must be confirmed by a same-(tick,ent) rowscheck
-  # line (trace==gpu==rowsHash, match=1). The flipped-hash case is the mutation
-  # that must go red -- that is the whole point of the assertion.
-  { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - aaaa; rcheck 100 3 aaaa aaaa 1; } >"$dir/rowsgood"
+  # G-2 rowsHash: a real hash must be confirmed by the last rowscheck for that
+  # entity (trace==gpu==rowsHash, match=1). The flipped-hash case is the
+  # mutation that must go red -- that is the whole point of the assertion.
+  { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - aaaa; rcheck 3 aaaa aaaa 1; } >"$dir/rowsgood"
   upright_check "$dir/rowsgood" >/dev/null; expect upright-rowscheck-good 0 $?
   { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - aaaa; } >"$dir/rowsmissing"
   upright_check "$dir/rowsmissing" >"$dir/rowsmissing.out"; expect upright-rowscheck-missing 1 $?
   expect_reason upright-rowscheck-missing-reason "$dir/rowsmissing.out" 'reason=rowscheck-missing'
-  { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - bbbb; rcheck 100 3 aaaa aaaa 1; } >"$dir/rowsflip"
+  { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - bbbb; rcheck 3 aaaa aaaa 1; } >"$dir/rowsflip"
   upright_check "$dir/rowsflip" >"$dir/rowsflip.out"; expect upright-rowscheck-flip 1 $?
   expect_reason upright-rowscheck-flip-reason "$dir/rowsflip.out" 'reason=rowscheck-mismatch'
-  { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - aaaa; rcheck 100 3 aaaa cccc 0; } >"$dir/rowsgpu"
+  { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - aaaa; rcheck 3 aaaa cccc 0; } >"$dir/rowsgpu"
+  # The product hashes every drawn frame; a later rowscheck must win over an earlier one.
+  { up 100 3 idle skin 1 1 0.95 0.97 22 0 1 - aaaa; rcheck 3 bbbb bbbb 1; rcheck 3 aaaa aaaa 1; } >"$dir/rowslast"
+  upright_check "$dir/rowslast" >/dev/null; expect upright-rowscheck-last-wins 0 $?
   upright_check "$dir/rowsgpu" >"$dir/rowsgpu.out"; expect upright-rowscheck-gpu-mismatch 1 $?
   dedup_trace "$dir/rowsgood" "$dir/rowsgood.dedup"
   upright_check "$dir/rowsgood.dedup" >/dev/null; expect upright-rowscheck-dedup-keeps 0 $?
