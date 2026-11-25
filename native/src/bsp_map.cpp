@@ -1,4 +1,5 @@
 #include "bsp_map.h"
+#include "source_flags.h"
 #include "LzmaDec.h"
 
 #include <algorithm>
@@ -1003,7 +1004,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
         const auto infoIndex = read<std::int16_t>(faces, base + 10);
         if (infoIndex < 0 || static_cast<std::size_t>(infoIndex) >= texInfo.size() / 72) continue;
         const auto flags = read<std::int32_t>(texInfo, static_cast<std::size_t>(infoIndex) * 72 + 64);
-        if ((flags & (2 | 4 | 64 | 128)) != 0) continue;
+        if ((flags & (source::kSurfSky2D | source::kSurfSky | source::kSurfTrigger | source::kSurfNoDraw)) != 0) continue;
         const auto lightOffset = read<std::int32_t>(faces, base + 20);
         const auto samplesW = read<std::int32_t>(faces, base + 36) + 1;
         const auto samplesH = read<std::int32_t>(faces, base + 40) + 1;
@@ -1117,9 +1118,12 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     // it drew before -- but its polygon is emitted into `skyTriangles`, which is
     // what makes "this empty pixel is the map's sky, at this face" a reading
     // instead of an inference from a colour.
-    const bool skyFace = (flags & (2 | 4)) != 0;
-    if (!skyFace && (flags & (64 | 128)) != 0) { ++map.facesSkippedNoDraw; continue; }
-    const bool water = (flags & 8) != 0;
+    const bool skyFace = (flags & (source::kSurfSky2D | source::kSurfSky)) != 0;
+    // The merge tree still counts NODRAW and TRIGGER under one counter; the
+    // per-bit split (HINT/SKIP included) belongs to E's world commit and is not
+    // part of this naming-only pick.
+    if (!skyFace && (flags & (source::kSurfNoDraw | source::kSurfTrigger)) != 0) { ++map.facesSkippedNoDraw; continue; }
+    const bool water = (flags & source::kSurfWarp) != 0;
     const auto texDataIndex = read<std::int32_t>(texInfo, static_cast<std::size_t>(infoIndex) * 72 + 68); const auto material = names.count(texDataIndex) ? names[texDataIndex] : std::string{};
     const auto infoBase = static_cast<std::size_t>(infoIndex) * 72;
     const float u0 = read<float>(texInfo, infoBase + 0), u1 = read<float>(texInfo, infoBase + 4), u2 = read<float>(texInfo, infoBase + 8), u3 = read<float>(texInfo, infoBase + 12);
