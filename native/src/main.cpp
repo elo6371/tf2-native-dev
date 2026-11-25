@@ -577,6 +577,10 @@ std::size_t g_overlaySampledTicks = 0;
 struct TracedRowsHash {
   std::int32_t entityIndex;
   std::uint32_t rowsHash;
+  // A1d: the rows the overlay silhouette SHOULD have uploaded for this entity,
+  // built from the same placement with the overlay's own rule. Checked against
+  // the silhouette pass after the draw; 0 means this frame had no expectation.
+  std::uint32_t overlayRowsHash;
 };
 std::vector<TracedRowsHash> g_tracedRowsHashes;
 std::size_t g_overlayFramesWithList = 0;
@@ -15151,11 +15155,12 @@ bool outlineVertexExtent = false;
             // m_angRotation (a dropped weapon's or a grenade's real pitch and
             // roll), so the clean-up is gated on the same `player` flag the
             // budget split uses -- only a player's eye angles are the view.
-            const float bodyDrawAngles[3] = {
-              player ? 0.0f : instance.transform.angles[0],
-              instance.transform.angles[1],
-              player ? 0.0f : instance.transform.angles[2]
-            };
+            // A1d: one rule, one function (entity_model.h). The hat, the held
+            // weapon and the overlay silhouette call the same one below; a call
+            // site that spelled the rule again is how the overlay drifted.
+            float bodyDrawAngles[3];
+            tf2::native::playerBodyDrawAngles(
+              player, instance.transform.angles, bodyDrawAngles);
             draw.angles[0] = bodyDrawAngles[0];
             draw.angles[1] = bodyDrawAngles[1];
             draw.angles[2] = bodyDrawAngles[2];
@@ -16112,9 +16117,33 @@ bool outlineVertexExtent = false;
                     }
                   }
                   draw.traceRowsHash = uprightRowsHash;
+                  // A1d: the silhouette's expectation, built from the SAME
+                  // placement through the overlay's own rule. The overlay joins
+                  // each silhouette to its draw by entity index and copies that
+                  // draw's skinning decision (main.cpp:17164-17166), so a
+                  // silhouette is skinned exactly when the body is and drops the
+                  // Y-up permutation with it. An earlier version of this block
+                  // assumed the silhouette always keeps the permutation (that it
+                  // is drawn unskinned); the join happens before the buffers are
+                  // built, so that premise was false and the expectation then
+                  // measured rows the pass never uploaded. The skinned term below
+                  // is the draw's own -- uprightSkinnedDraw is the predicate that
+                  // sets draw.skinningEnabled -- so both sides ask
+                  // entityDrawSkipsPermutation the same question.
+                  std::uint32_t uprightOverlayRowsHash = 0u;
+                  if (uprightRowsBuilt) {
+                    tf2::native::EntityModelInstanceRows overlayRows;
+                    if (tf2::native::buildEntityModelInstanceRows(
+                          draw.origin, draw.angles, draw.hasAngles, uprightWorld, overlayRows,
+                          tf2::native::entityDrawSkipsPermutation(false, uprightSkinnedDraw))) {
+                      uprightOverlayRowsHash =
+                        tf2::native::hashEntityModelInstanceRows(overlayRows);
+                    }
+                  }
                   if (uprightRowsHash != 0u) {
                     g_tracedRowsHashes.push_back({
-                      static_cast<std::int32_t>(instance.entityIndex), uprightRowsHash});
+                      static_cast<std::int32_t>(instance.entityIndex), uprightRowsHash,
+                      uprightOverlayRowsHash});
                   }
                   // This is the draw's own decision, one line below: when it fires,
                   // the entity is drawn through the mesh's bind matrices and the
@@ -16329,11 +16358,15 @@ bool outlineVertexExtent = false;
                       cosmeticDraw.origin[1] = instance.transform.origin[1];
                       cosmeticDraw.origin[2] = instance.transform.origin[2];
                       cosmeticDraw.hasAngles = instance.transform.hasAngles;
-                      // A1c: the piece rides the body's drawn placement, and the
-                      // body is drawn at its yaw (see bodyDrawAngles above).
-                      cosmeticDraw.angles[0] = bodyDrawAngles[0];
-                      cosmeticDraw.angles[1] = bodyDrawAngles[1];
-                      cosmeticDraw.angles[2] = bodyDrawAngles[2];
+                      // A1d: the piece rides the body's drawn placement through
+                      // the same function the body used, not through a copy of
+                      // whatever array happened to be in scope.
+                      float cosmeticAngles[3];
+                      tf2::native::playerBodyDrawAngles(
+                        player, instance.transform.angles, cosmeticAngles);
+                      cosmeticDraw.angles[0] = cosmeticAngles[0];
+                      cosmeticDraw.angles[1] = cosmeticAngles[1];
+                      cosmeticDraw.angles[2] = cosmeticAngles[2];
                       // The world pass's colour rule, unchanged: a mesh with painted
                       // slots already carries its colour in the paint family, so
                       // tinting it again would double-paint the piece.
@@ -16411,11 +16444,16 @@ bool outlineVertexExtent = false;
                     attachDraw.origin[1] = instance.transform.origin[1];
                     attachDraw.origin[2] = instance.transform.origin[2];
                     attachDraw.hasAngles = instance.transform.hasAngles;
-                    // A1c: the held weapon is placed by the body's own rows, and
-                    // the body is drawn at its yaw (see bodyDrawAngles above).
-                    attachDraw.angles[0] = bodyDrawAngles[0];
-                    attachDraw.angles[1] = bodyDrawAngles[1];
-                    attachDraw.angles[2] = bodyDrawAngles[2];
+                    // A1d: the held weapon is placed by the body's own rows, so
+                    // it asks the same function the body asked instead of reusing
+                    // an array by scope. A prop's real angles and a player's
+                    // yaw-only placement both go through one rule.
+                    float attachAngles[3];
+                    tf2::native::playerBodyDrawAngles(
+                      player, instance.transform.angles, attachAngles);
+                    attachDraw.angles[0] = attachAngles[0];
+                    attachDraw.angles[1] = attachAngles[1];
+                    attachDraw.angles[2] = attachAngles[2];
                     // T105/task-37 Half B: the held weapon is lit by the leaf the
                     // HAND is in, read from the body's origin, not by a leaf
                     // lookup of its own -- the weapon's placed position is the
@@ -18383,28 +18421,60 @@ bool outlineVertexExtent = false;
           std::size_t rowsChecked = 0;
           std::size_t rowsMismatched = 0;
           std::size_t rowsUnverified = 0;
+          std::size_t overlayChecked = 0;
+          std::size_t overlayMismatched = 0;
           for (const auto& traced : g_tracedRowsHashes) {
             std::uint32_t uploadedRowsHash = 0;
             const bool uploaded = g_renderer->entityModelUploadedRowsHash(
               traced.entityIndex, uploadedRowsHash);
+            // A1d: the silhouette pass's own reading. The body's match= keeps its
+            // original meaning; this is a second, independent check that the
+            // silhouette was built from the placement the body was drawn with.
+            std::uint32_t uploadedOverlayRowsHash = 0;
+            const bool overlayUploaded = g_renderer->overlayModelUploadedRowsHash(
+              traced.entityIndex, uploadedOverlayRowsHash);
+            const bool overlayMatch = overlayUploaded && traced.overlayRowsHash != 0u
+              && uploadedOverlayRowsHash == traced.overlayRowsHash;
+            if (overlayUploaded) {
+              ++overlayChecked;
+              if (!overlayMatch) ++overlayMismatched;
+            }
             if (!uploaded) {
               ++rowsUnverified;
-              traceFmt("anim: rowscheck ent=%d trace=%08x gpu=- match=0",
-                static_cast<int>(traced.entityIndex),
-                static_cast<unsigned>(traced.rowsHash));
+              if (overlayUploaded) {
+                traceFmt("anim: rowscheck ent=%d trace=%08x gpu=- match=0 overlay=%08x overlayMatch=%d",
+                  static_cast<int>(traced.entityIndex),
+                  static_cast<unsigned>(traced.rowsHash),
+                  static_cast<unsigned>(uploadedOverlayRowsHash),
+                  overlayMatch ? 1 : 0);
+              } else {
+                traceFmt("anim: rowscheck ent=%d trace=%08x gpu=- match=0 overlay=- overlayMatch=0",
+                  static_cast<int>(traced.entityIndex),
+                  static_cast<unsigned>(traced.rowsHash));
+              }
               continue;
             }
             const bool match = uploadedRowsHash == traced.rowsHash;
             ++rowsChecked;
             if (!match) ++rowsMismatched;
-            traceFmt("anim: rowscheck ent=%d trace=%08x gpu=%08x match=%d",
-              static_cast<int>(traced.entityIndex),
-              static_cast<unsigned>(traced.rowsHash),
-              static_cast<unsigned>(uploadedRowsHash),
-              match ? 1 : 0);
+            if (overlayUploaded) {
+              traceFmt("anim: rowscheck ent=%d trace=%08x gpu=%08x match=%d overlay=%08x overlayMatch=%d",
+                static_cast<int>(traced.entityIndex),
+                static_cast<unsigned>(traced.rowsHash),
+                static_cast<unsigned>(uploadedRowsHash),
+                match ? 1 : 0,
+                static_cast<unsigned>(uploadedOverlayRowsHash),
+                overlayMatch ? 1 : 0);
+            } else {
+              traceFmt("anim: rowscheck ent=%d trace=%08x gpu=%08x match=%d overlay=- overlayMatch=0",
+                static_cast<int>(traced.entityIndex),
+                static_cast<unsigned>(traced.rowsHash),
+                static_cast<unsigned>(uploadedRowsHash),
+                match ? 1 : 0);
+            }
           }
-          traceFmt("anim: rowscheck summary checked=%zu mismatched=%zu unverified=%zu",
-            rowsChecked, rowsMismatched, rowsUnverified);
+          traceFmt("anim: rowscheck summary checked=%zu mismatched=%zu unverified=%zu overlayChecked=%zu overlayMismatched=%zu",
+            rowsChecked, rowsMismatched, rowsUnverified, overlayChecked, overlayMismatched);
           g_tracedRowsHashes.clear();
         }
         // F0-c: the renderer cannot write the trace itself, so the frame that lost a

@@ -1320,6 +1320,16 @@ public:
     hash = found->second;
     return true;
   }
+  // A1d: the same reading for the overlay silhouette of entityIndex, taken from
+  // the rows the silhouette pass uploaded in its last rebuild. False when no
+  // silhouette for that entity reached the buffer -- an entity outside the
+  // overlay is a different fact from a matching hash and must not read as one.
+  bool overlayModelUploadedRowsHash(std::int32_t entityIndex, std::uint32_t& hash) const {
+    const auto found = overlayModelUploadedRowsHash_.find(entityIndex);
+    if (found == overlayModelUploadedRowsHash_.end()) return false;
+    hash = found->second;
+    return true;
+  }
   // A draw whose model layer A deliberately deferred. Separate from missingMesh
   // on purpose: one is the budget working, the other is a submitted key with
   // nothing behind it.
@@ -2575,6 +2585,10 @@ private:
   // Cleared at the start of every update so a stale entry cannot vouch for an
   // entity this frame did not draw.
   std::unordered_map<std::int32_t, std::uint32_t> entityModelUploadedRowsHash_;
+  // A1d: entityIndex -> FNV-1a of the SILHOUETTE rows uploaded for it in the last
+  // overlay rebuild. Cleared with the buffer it describes, for the same reason as
+  // the map above.
+  std::unordered_map<std::int32_t, std::uint32_t> overlayModelUploadedRowsHash_;
   // T105: the distinct lines already printed by --lighting-trace. Kept on the
   // renderer rather than as a function-static so the cap is per run and so the
   // set is released with everything else on reset. Bounded by the trace itself.

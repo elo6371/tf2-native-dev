@@ -348,6 +348,23 @@ inline bool entityDrawSkipsPermutation(bool sourceModelSpace, bool skinned) {
   return sourceModelSpace || skinned;
 }
 
+// ---- A1d: the one spelling of "how a player body is drawn" -----------------
+// Source never rotates a body by the VIEW angles: m_angEyeAngles[0] is the view
+// pitch (its lean arrives through the body_pitch pose parameter instead) and
+// [2] is the view roll. Only yaw places a CTFPlayer. A1c fixed the body draw;
+// A1d moved the rule into this function so the hat, the held weapon and the
+// overlay silhouette cannot each spell it again -- the overlay's own copy of the
+// raw eye angles is what made a >45 degree view tilt the ink off the body.
+//
+// The same entity pass also draws props (a dropped weapon, a grenade) whose
+// angles are m_angRotation -- real pitch and roll -- so the clean-up is gated on
+// isPlayer and every other caller passes its angles through unchanged.
+inline void playerBodyDrawAngles(bool isPlayer, const float sourceAngles[3], float out[3]) {
+  out[0] = isPlayer ? 0.0f : sourceAngles[0];
+  out[1] = sourceAngles[1];
+  out[2] = isPlayer ? 0.0f : sourceAngles[2];
+}
+
 // One Source AngleMatrix plus the world-cube normalize, for dot(row, float4(local, 1)).
 // Normal rows are the same rotation without translation or scale.
 //
