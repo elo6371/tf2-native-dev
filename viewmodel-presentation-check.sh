@@ -29,9 +29,10 @@
 #   The same subtraction gives the HAND MASK (force the sleeve's slot onto the
 #   hand) and the BODY MASK (draw the body, then not). Contact between the two
 #   masks is then a picture-space reading of "the hand is on the weapon": the
-#   posed hand keeps its distance-1 contact with the body, keeps 99.99% of its
-#   pixels inside the bind hand's mask, and the body's own stock below the hand
-#   does not move by one byte.
+#   posed hand keeps its distance-1 contact with the body, keeps 98.4% of its
+#   pixels inside the bind hand's mask (86 px outside of 5308), and the body's own
+#   stock below the hand -- in a strip derived from the measured hand -- does not
+#   move by one byte.
 #
 # WHAT IS *NOT* CLAIMED
 #   The weapon body is static: it is drawn from its own request and the pose does
@@ -61,7 +62,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-EXE=native/build-nmake/tf2_demo_native.exe
+# TF2_PRESENTATION_EXE names the run's exe when another build owns the default
+# path (the build-nmake swap of 2026-11-25 20:05); the summary prints both the
+# path and the hash either way, so a carried exe cannot pass as a fresh build.
+EXE=${TF2_PRESENTATION_EXE:-native/build-nmake/tf2_demo_native.exe}
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 POV_ROOT="${TF2_POV_ROOT:-E:/demo测试/pl_upward_f12/POV}"
 TESTDATA_ROOT="${TF2_TESTDATA_ROOT:-D:/TF2_Demo_Player/testdata/demos}"
@@ -72,6 +76,12 @@ BODY_OVERRIDE="models/weapons/c_models/c_tfc_sniperrifle/c_tfc_sniperrifle.mdl"
 TICK=0
 POSE_SEQUENCE=1
 RUN_TIMEOUT=300
+# D-1-REBASE (R2-M3a): every pixel constant in this file was measured on THIS
+# recording. The pinned-inputs block proves the file is the pinned one, but
+# nothing tied the constants to it: when 81a2bbaf switched the POV input, the pins
+# kept describing a recording this host cannot even see. The section-0 guard below
+# fails closed on a hash mismatch, before any capture is kept.
+PIN_BASIS_SHA256=14b4943a8d7e866677091bb5a4843882bfed1105bc5ef27d955bbc4cd3ad00e8
 RUN_TAG="$(date +%Y%m%d%H%M%S)-$$"
 EVIDENCE="${VIEWMODEL_PRESENTATION_EVIDENCE_DIR:-evidence/viewmodel/presentation}"
 SCRATCH=.scratch
@@ -240,6 +250,22 @@ fi
 FORWARD_EXE_HASH=$(sha256sum "$EXE" | cut -d' ' -f1)
 pass "executable hash recorded ($FORWARD_EXE_HASH)"
 
+# Guard (R2-M3a), before any capture: the constants in this file are a measurement
+# of ONE recording. If the input changes again without the constants being
+# re-measured, every reading below is still plausible -- which is exactly how this
+# went stale once -- so fail closed instead of re-baselining silently.
+DEMO_SHA256=$(sha256sum "$DEMO" | cut -d' ' -f1)
+if [ "$DEMO_SHA256" != "$PIN_BASIS_SHA256" ]; then
+  echo "STALE-PINS reason=recording-changed"
+  echo "  the pixel constants were measured on sha256 $PIN_BASIS_SHA256"
+  echo "  the pinned input is now           $DEMO_SHA256"
+  echo "  input: $DEMO"
+  echo "VIEWMODEL-PRESENTATION=FAIL (re-measure the pins before keeping evidence)"
+  release_lock
+  exit 2
+fi
+pass "the pixel constants' recording basis matches the pinned input (${DEMO_SHA256:0:16}...)"
+
 # A live neighbour cannot move a PAUSED capture (measured by viewmodel-range-
 # check.sh: byte-identical with four product processes live) but it can make the
 # run slower, so it is recorded rather than refused.
@@ -258,6 +284,11 @@ fi
 # by the flags below and by nothing else, which is what makes the subtractions
 # attributable. `--viewmodel-fov 90` is fixed here rather than at a call site for
 # the same reason.
+# FP-2 (2026-11-25, V0.1-SCOPE.md §4): every capture names the first-person
+# latch explicitly so a future default flip (FP-3) cannot change these frames.
+# It is a no-op for the frames that carry --viewmodel (an explicit model wins
+# over the latch); the two no-ViewModel controls pass --first-person off, which
+# keeps them "no pass" under either default and keeps world == kworld exact.
 run_product() { # run_product <name> [extra args...]
   local name="$1"; shift
   rm -f "$RUN_DIR/$name.bmp" "$RUN_DIR/$name.trace"
@@ -267,7 +298,7 @@ run_product() { # run_product <name> [extra args...]
     --settings-file "$RUN_DIR/$name-settings.ini" --ui-settings-file "$ISO_UI" \
     --capture-frame "$RUN_DIR/$name.bmp" --capture-tick "$TICK" \
     --metrics-file "$RUN_DIR/$name.csv" \
-    --viewmodel-fov 90 --start-paused "$@" > "$RUN_DIR/$name.log" 2>&1
+    --viewmodel-fov 90 --start-paused --first-person on "$@" > "$RUN_DIR/$name.log" 2>&1
   local rc=$?
   local size
   size=$(stat -c%s "$RUN_DIR/$name.bmp" 2>/dev/null || echo 0)
@@ -294,7 +325,7 @@ if [ "$MUTATION" -eq 1 ]; then
   run_product bslot0   --viewmodel "$VM_MODEL" --viewmodel-sequence "$POSE_SEQUENCE" --viewmodel-weapon-model "$BODY_OVERRIDE" --viewmodel-weapon-material-slot 0
   run_product bslot1   --viewmodel "$VM_MODEL" --viewmodel-sequence "$POSE_SEQUENCE" --viewmodel-weapon-model "$BODY_OVERRIDE" --viewmodel-weapon-material-slot 1
 else
-  echo "=== 1/7 nineteen captures: presentation, pose, partition, body ==="
+  echo "=== 1/7 twenty captures: presentation, pose, partition, body ==="
   # Presentation: the product's natural look, with the body the entity names.
   run_product bind     --viewmodel "$VM_MODEL" --viewmodel-sequence "$POSE_SEQUENCE"
   run_product apply    --viewmodel "$VM_MODEL" --viewmodel-sequence "$POSE_SEQUENCE" --viewmodel-apply-animation
@@ -303,8 +334,9 @@ else
   run_product bodyoff  --viewmodel "$VM_MODEL" --viewmodel-sequence "$POSE_SEQUENCE" --viewmodel-weapon-body off
   run_product bodyflat --viewmodel "$VM_MODEL" --viewmodel-sequence "$POSE_SEQUENCE" --viewmodel-weapon-flat-color
   # The control with no ViewModel pass at all. A pixel where this and another
-  # frame differ is a pixel the composite covers.
-  run_product world    --viewmodel-fov 90
+  # frame differ is a pixel the composite covers. --first-person off is explicit
+  # so this stays a no-pass control after FP-3 changes the default to on.
+  run_product world    --viewmodel-fov 90 --first-person off
   # Partition frames for the arms: effects off so the two differences are the
   # albedo and nothing else.
   run_product pbind    --viewmodel "$VM_MODEL" --viewmodel-sequence "$POSE_SEQUENCE" $FX
@@ -327,7 +359,7 @@ else
   # The same world with a completely different ViewModel flag set (command mode,
   # the three effect switches off, no `--viewmodel` at all). If this frame differs
   # from `world`, every subtraction below is measuring two things.
-  run_product kworld   --viewmodel-render command --viewmodel-weapon-body off $FX
+  run_product kworld   --viewmodel-render command --viewmodel-weapon-body off $FX --first-person off
   # The body whose two slots resolve to two different textures. The recording's
   # own body has two slots on ONE atlas, so a wrong binding is invisible on it.
   run_product bon      --viewmodel "$VM_MODEL" --viewmodel-sequence "$POSE_SEQUENCE" --viewmodel-weapon-model "$BODY_OVERRIDE"
@@ -361,17 +393,32 @@ if [ "$MUTATION" -eq 0 ]; then
   # The two requests must not be one request counted twice: the body's keys are
   # the body's own VTFs, in range order, and the first key is not the arms'.
   NAT_KEYS=$(reading "$BIND" 'viewmodel weaponBodyMaterial' keys)
-  assert_eq "body: two ranges" "$(reading "$BIND" 'viewmodel weaponBodyMaterial' ranges)" "2"
-  assert_eq "body: two textured ranges" "$(reading "$BIND" 'viewmodel weaponBodyMaterial' texturedRanges)" "2"
-  assert_eq "body: two distinct slots bound" "$(reading "$BIND" 'viewmodel weaponBodyMaterial' boundSlots)" "2"
+  # The recording's own weapon is ONE range on ONE slot (measured on archive-pov:
+  # ranges=1 texturedRanges=1 boundSlots=1). The old "two ranges, two slots" pin was
+  # the July weapon. The two-range claim lives on the override body below and on the
+  # arms in section 2; here the claim is one textured range carrying its own atlas.
+  assert_eq "body: one range" "$(reading "$BIND" 'viewmodel weaponBodyMaterial' ranges)" "1"
+  assert_eq "body: textured ranges equal the range count" \
+    "$(reading "$BIND" 'viewmodel weaponBodyMaterial' texturedRanges)" \
+    "$(reading "$BIND" 'viewmodel weaponBodyMaterial' ranges)"
+  assert_eq "body: bound slots equal the range count" \
+    "$(reading "$BIND" 'viewmodel weaponBodyMaterial' boundSlots)" \
+    "$(reading "$BIND" 'viewmodel weaponBodyMaterial' ranges)"
   assert_eq "body: no model override" "$(reading "$BIND" 'viewmodel weaponBodyMaterial' override)" "0"
-  assert_contains "body: its own albedo is bound" "$NAT_KEYS" "c_pro_rifle.vtf"
+  assert_contains "body: its own albedo is bound" "$NAT_KEYS" "materials/models/weapons/c_models/c_sniperrifle/c_sniperrifle.vtf"
   case "$NAT_KEYS" in
     *sniper_red.vtf*) fail_line "body: the arms' albedo is in the body's key list ($NAT_KEYS)" ;;
     *) pass "body: the arms' albedo is not in the body's key list" ;;
   esac
-  assert_eq "body: the natural body's two slots share one atlas (why the override exists)" \
+  # One range, one key: the natural body cannot show a wrong per-range binding,
+  # which is exactly why the override body exists (it has two distinct albedos).
+  assert_eq "body: the natural body's single range carries one atlas" \
     "$(printf '%s' "$NAT_KEYS" | tr ',' '\n' | sort -u | wc -l | tr -d ' ')" "1"
+  # ...and it is this input's own atlas, not the scope's or the override's.
+  case "$NAT_KEYS" in
+    *c_sniperrifle_scope.vtf*) fail_line "body: the scope's albedo is in the natural body's key list ($NAT_KEYS)" ;;
+    *) pass "body: the scope's albedo is not in the natural body's key list" ;;
+  esac
 
   OVER_KEYS=$(reading "$RUN_DIR/bon.trace" 'viewmodel weaponBodyMaterial' keys)
   assert_eq "override body: two distinct albedos" \
@@ -379,6 +426,7 @@ if [ "$MUTATION" -eq 0 ]; then
   assert_contains "override body: the rifle's albedo" "$OVER_KEYS" "c_tfc_sniperrifle.vtf"
   assert_contains "override body: the scope's albedo" "$OVER_KEYS" "c_sniperrifle_scope.vtf"
   assert_eq "override body: reported as an override" "$(reading "$RUN_DIR/bon.trace" 'viewmodel weaponBodyMaterial' override)" "1"
+  assert_eq "override body: two ranges" "$(reading "$RUN_DIR/bon.trace" 'viewmodel weaponBodyMaterial' ranges)" "2"
   assert_eq "override body: two slots bound" "$(reading "$RUN_DIR/bon.trace" 'viewmodel weaponBodyMaterial' boundSlots)" "2"
 
   # A forced slot must be visible as a forced slot in the readings, or an
@@ -419,23 +467,41 @@ if [ "$MUTATION" -eq 0 ]; then
   K_PX=$(mask_field "$COVER_K" changed)
   assert_ge "the composite covers a weapon-sized region" "$COVER_PX" "8000"
   assert_le "the composite does not fill the frame" "$COVER_PX" "80000"
-  # 25601 / (1264*681) = 2.97%: a first-person weapon at arm's length.
+  # 42383 / (1264*681) = 4.92%: a first-person weapon at arm's length.
   awk -v n="$COVER_PX" 'BEGIN { printf "  ..   composite covers %.2f%% of the frame\n", n / (1264 * 681) * 100 }'
   assert_ge "the applied pose keeps the composite on screen" "$APPLY_PX" "8000"
   assert_le "the applied pose does not grow the composite" "$APPLY_PX" "$COVER_PX"
 
-  # Not clipped: every edge has room. A camera inside the model fails this long
-  # before it fails anything else (T13's close-up filled all four).
+  # The archive-pov pose anchors the composite on the right and bottom frame
+  # edges, so a margin floor there is either a failure or vacuous. The composition
+  # is pinned instead: left/top get the same-build pose tolerance the applied-frame
+  # block below uses (±12 px), right/bottom are the frame edges and are exact -- a
+  # reframing moves them, and cross-build drift is 0 px (the composite mask is
+  # pixel-identical, 42383 px, between the 11-24 pre-A1 build and this one).
   BBOX=$(mask_pair_field "$COVER" bbox)
   X0=$(printf '%s' "$BBOX" | sed 's/.*x=\([0-9]*\)\.\..*/\1/')
   X1=$(printf '%s' "$BBOX" | sed 's/.*x=[0-9]*\.\.\([0-9]*\).*/\1/')
   Y0=$(printf '%s' "$BBOX" | sed 's/.*y=\([0-9]*\)\.\..*/\1/')
   Y1=$(printf '%s' "$BBOX" | sed 's/.*y=[0-9]*\.\.\([0-9]*\).*/\1/')
-  echo "  ..   composite bbox: x=$X0..$X1 y=$Y0..$Y1"
-  assert_ge "left margin" "$X0" "100"
-  assert_ge "right margin" "$((1264 - 1 - X1))" "100"
-  assert_ge "top margin" "$Y0" "100"
-  assert_ge "bottom margin" "$((681 - 1 - Y1))" "100"
+  echo "  ..   composite bbox: x=$X0..$X1 y=$Y0..$Y1 (margins left=$X0 right=$((1264 - 1 - X1)) top=$Y0 bottom=$((681 - 1 - Y1)))"
+  assert_le "the left edge is the same composition" "$(awk -v a="$X0" -v b="761" 'BEGIN{d=a-b; if(d<0)d=-d; print d}')" "12"
+  assert_eq "the right edge sits on the frame's right edge" "$X1" "1263"
+  assert_le "the top edge is the same composition" "$(awk -v a="$Y0" -v b="248" 'BEGIN{d=a-b; if(d<0)d=-d; print d}')" "12"
+  assert_eq "the bottom edge sits on the frame's bottom edge" "$Y1" "680"
+  # A bbox cannot tell "touches the edge" from "was clipped by it": a camera
+  # inside the model fills all four borders. Measure the mask's presence on all
+  # four. bmp-pixel-diff counts BYTES (3 per pixel): the right column measured
+  # 433 mask px = 1277 differing bytes, the bottom row 180 px = 540 bytes, and the
+  # left column / top row are 0 bytes. The floors are 94% / 93% of measured.
+  RIGHT_COL=$(python bmp-pixel-diff.py "$RUN_DIR/bind.bmp" "$RUN_DIR/world.bmp" --max-diff-percent 0 --region 1263,0,1,681 2>&1 | grep 'region=1263,0,1,681' | grep -o 'differing=[0-9]*' | cut -d= -f2)
+  BOTTOM_ROW=$(python bmp-pixel-diff.py "$RUN_DIR/bind.bmp" "$RUN_DIR/world.bmp" --max-diff-percent 0 --region 0,680,1264,1 2>&1 | grep 'region=0,680,1264,1' | grep -o 'differing=[0-9]*' | cut -d= -f2)
+  LEFT_COL=$(python bmp-pixel-diff.py "$RUN_DIR/bind.bmp" "$RUN_DIR/world.bmp" --max-diff-percent 0 --region 0,0,1,681 2>&1 | grep 'region=0,0,1,681' | grep -o 'differing=[0-9]*' | cut -d= -f2)
+  TOP_ROW=$(python bmp-pixel-diff.py "$RUN_DIR/bind.bmp" "$RUN_DIR/world.bmp" --max-diff-percent 0 --region 0,0,1264,1 2>&1 | grep 'region=0,0,1264,1' | grep -o 'differing=[0-9]*' | cut -d= -f2)
+  echo "  ..   edge occupancy (bytes): right column=$RIGHT_COL bottom row=$BOTTOM_ROW left column=$LEFT_COL top row=$TOP_ROW"
+  assert_ge "the right edge is touched, not clipped" "$RIGHT_COL" "1200"
+  assert_ge "the bottom edge is touched, not clipped" "$BOTTOM_ROW" "500"
+  assert_eq "the left edge is empty" "$LEFT_COL" "0"
+  assert_eq "the top edge is empty" "$TOP_ROW" "0"
 
   # The applied frame is the same composition: the same top, the same left edge,
   # and a right edge that moved by the posed fingers (9 px), not by a reframing.
@@ -450,6 +516,16 @@ if [ "$MUTATION" -eq 0 ]; then
   assert_le "the pose does not move the bottom edge" "$(awk -v a="$AY1" -v b="$Y1" 'BEGIN{d=a-b; if(d<0)d=-d; print d}')" "12"
   assert_le "the pose changes the composite's area by less than a tenth" \
     "$(awk -v a="$APPLY_PX" -v b="$COVER_PX" 'BEGIN{d=a-b; if(d<0)d=-d; print d / b}')" "0.10"
+  # The applied frame is the same picture, not just a similar area: exact size and
+  # the same bbox as bind, and the same two edges touched with the same occupancy.
+  # (C's R2-M2a: a mismatch here is a hard failure, not a re-derive trigger.)
+  assert_eq "the applied composite keeps the bind frame's measured size" "$APPLY_PX" "42319"
+  assert_eq "the applied composite keeps the bind frame's bbox" "$ABOX" "$BBOX"
+  A_RIGHT=$(python bmp-pixel-diff.py "$RUN_DIR/apply.bmp" "$RUN_DIR/world.bmp" --max-diff-percent 0 --region 1263,0,1,681 2>&1 | grep 'region=1263,0,1,681' | grep -o 'differing=[0-9]*' | cut -d= -f2)
+  A_BOTTOM=$(python bmp-pixel-diff.py "$RUN_DIR/apply.bmp" "$RUN_DIR/world.bmp" --max-diff-percent 0 --region 0,680,1264,1 2>&1 | grep 'region=0,680,1264,1' | grep -o 'differing=[0-9]*' | cut -d= -f2)
+  echo "  ..   applied edge occupancy (bytes): right column=$A_RIGHT bottom row=$A_BOTTOM"
+  assert_eq "the applied right edge matches the bind frame" "$A_RIGHT" "$RIGHT_COL"
+  assert_eq "the applied bottom edge matches the bind frame" "$A_BOTTOM" "$BOTTOM_ROW"
 
   # The framing rule from the product's own placement solve, re-read here so the
   # framing numbers in the evidence are the ones this run produced.
@@ -472,9 +548,10 @@ if [ "$MUTATION" -eq 0 ]; then
   WORLDSTRIP=$(python bmp-pixel-diff.py "$RUN_DIR/pbind.bmp" "$RUN_DIR/papply.bmp" --max-diff-percent 0 --region 0,0,1264,220 2>&1 | grep 'region=0,0,1264,220')
   echo "  ..   world strip above the composite: [$WORLDSTRIP]"
   assert_eq "the pose does not touch the world above the composite" "$(mask_field "$WORLDSTRIP" differing)" "0"
-  BELOW=$(python bmp-pixel-diff.py "$RUN_DIR/pbind.bmp" "$RUN_DIR/papply.bmp" --max-diff-percent 0 --region 0,420,1264,261 2>&1 | grep 'region=0,420,1264,261')
-  echo "  ..   everything below y=420: [$BELOW]"
-  assert_eq "the pose does not touch anything below the hand" "$(mask_field "$BELOW" differing)" "0"
+  # The strip below the hand is derived in section 7 instead of hardcoded at
+  # y=420: the July hand sat at y=297..415, the archive-pov hand sits at y=527..628,
+  # so the old strip contained the hand itself (3930 differing px). Keeping a
+  # constant here would pin a July body position and call the hand a defect.
 else
   echo "  ..   framing assertions belong to the forward run; this run measures the defects"
 fi
@@ -497,8 +574,17 @@ if [ "$MUTATION" -eq 0 ]; then
   HAND_PX=$(mask_field "$HAND_LINE" changed)
   SLEEVE_PX=$(mask_field "$SLEEVE_LINE" changed)
   UNION_PX=$(mask_field "$UNION_LINE" changed)
-  assert_ge "the hand range owns pixels" "$HAND_PX" "8000"
-  assert_ge "the sleeve range owns pixels" "$SLEEVE_PX" "100"
+  # Floors are baselines on THIS input, not July tolerances: the hand measured
+  # 5372 px (floor 4500 = 16% below), the sleeve 3958 px (floor 3000 = 24% below).
+  # The recording-sha guard above is what stops these from silently describing a
+  # different recording; on this one, a uniform 16% shrink is the residual this
+  # floor does not catch (stated in the plan, and the guard pins the input).
+  assert_ge "the hand range owns pixels" "$HAND_PX" "4500"
+  assert_ge "the sleeve range owns pixels" "$SLEEVE_PX" "3000"
+  # This pose's hand is the larger range (measured 1.36x the sleeve). A ratio alone
+  # cannot catch a uniform shrink; the absolute floors above do.
+  assert_ge "the hand range is the larger of the two in this pose" \
+    "$(awk -v h="$HAND_PX" -v s="$SLEEVE_PX" 'BEGIN { if (s <= 0) print 0; else print h / s }')" "1.2"
 
   # Every pixel either subtraction found is on the arms, not on the body or the
   # world. `outside` is measured against the arms-only coverage.
@@ -579,17 +665,30 @@ BODY_SCOPE_PX=$(mask_field "$BODY_SCOPE_LINE" changed)
 BODY_RIFLE_PX=$(mask_field "$BODY_RIFLE_LINE" changed)
 BODY_UNION_PX=$(mask_field "$BODY_UNION_LINE" changed)
 if [ "$MUTATION" -eq 0 ]; then
-  assert_ge "the scope range owns pixels" "$BODY_SCOPE_PX" "200"
-  assert_ge "the rifle range owns pixels" "$BODY_RIFLE_PX" "2000"
+  # G-SCOPE-VISIBILITY (owner D, expires at GATE-T62-2): on archive-pov the scope
+  # range owns ZERO visible pixels -- fully occluded in this pose, on the natural
+  # body AND on the override body -- while still being bound. So this gate asserts
+  # the BINDING (ranges=2, two albedos, boundSlots=2, keys; the union arithmetic
+  # below) and does NOT claim scope visibility. A defect where the second range is
+  # bound but culled/occluded/zero-area would pass here: that gap is named, not
+  # papered over, and needs a second pose or input to close.
+  assert_eq "the scope range's visible pixels are the measured baseline" "$BODY_SCOPE_PX" "0"
+  assert_ge "the rifle range owns the body's pixels" "$BODY_RIFLE_PX" "4000"
   assert_eq "the body's two ranges do not share a pixel" \
     "$(python bmp-diff-mask.py "$RUN_DIR/bon.bmp" "$RUN_DIR/bslot0.bmp" --mask "$RUN_DIR/bon.bmp" "$RUN_DIR/bslot1.bmp" 2>&1 | tail -1 | grep -o 'inside=[0-9]*' | cut -d= -f2)" "0"
   assert_eq "the body's two pixel sets add up to the forced pair's difference" \
     "$(awk -v a="$BODY_SCOPE_PX" -v b="$BODY_RIFLE_PX" 'BEGIN { print a + b }')" "$BODY_UNION_PX"
-  # Which range owns which region: the scope is the small range (444 vertices of
-  # 21261) and sits on the upper half of the body's silhouette; a swap of the two
-  # slots would move both numbers without moving their sum.
-  assert_le "the scope's pixel set is the small one" "$BODY_SCOPE_PX" "3000"
-  assert_ge "the rifle's pixel set is the large one" "$BODY_RIFLE_PX" "4000"
+  # Conditional shape pin: if the scope ever becomes visible on this input, the old
+  # magnitude bounds must hold again; while it is 0, the sum above states that the
+  # rifle range is the whole forced difference.
+  if [ "$BODY_SCOPE_PX" -ge 1 ]; then
+    assert_le "the scope's pixel set is the small one (if visible)" "$BODY_SCOPE_PX" "3000"
+    assert_ge "the rifle's pixel set is the large one (if visible)" "$BODY_RIFLE_PX" "4000"
+  fi
+  # ...and the invisible range is still bound: both slots and both albedos.
+  assert_eq "the scope range is bound even where it is not visible" \
+    "$(reading "$RUN_DIR/bon.trace" 'viewmodel weaponBodyMaterial' boundSlots)" "2"
+  assert_contains "the scope's albedo is bound (even where it is not visible)" "$OVER_KEYS" "c_sniperrifle_scope.vtf"
   assert_eq "the body override changes nothing above the composite" \
     "$(python bmp-pixel-diff.py "$RUN_DIR/bon.bmp" "$RUN_DIR/bslot0.bmp" --max-diff-percent 0 --region 0,0,1264,220 2>&1 | grep 'region=0,0,1264,220' | grep -o 'differing=[0-9]*' | cut -d= -f2)" "0"
   # T14's independence claim, re-measured from this side: the body's material
@@ -600,13 +699,17 @@ if [ "$MUTATION" -eq 0 ]; then
   # the hand is the only thing allowed to change.
   BODY_POSE=$(python bmp-diff-mask.py "$RUN_DIR/pbind.bmp" "$RUN_DIR/papply.bmp" "${BODY_MASK_ARGS[@]}" 2>&1 | tail -1)
   echo "  ..   pose change against the body's coverage: [$BODY_POSE]"
-  # The pose changes 9740 pixels; 259 of them are on the body's coverage (the
-  # hand drawn in front of the rifle). A pose that moved the body would put
-  # thousands there instead, and an unchanged body is what the composite is
-  # built from -- see the report's NOT VERIFIED note about a playing sequence.
+  # The pose changes 1377 pixels, none of them on the body's coverage (inside=0):
+  # the hand moves across the stock, never the stock. A pose that moved the body
+  # would put thousands there instead, and an unchanged body is what the composite
+  # is built from -- see the report's NOT VERIFIED note about a playing sequence.
   assert_le "the pose change barely lands on the body" "$(mask_field "$BODY_POSE" inside)" "1000"
+  # Outside count, stated from the measured numbers: 1377 changed, 0 inside the
+  # body's coverage, so outside=1377. 1000 = 73% of that. The old floor was 5000,
+  # which came from the July pose's 9740-px change and is now on the wrong side of
+  # this input's reading.
   assert_ge "the pose change is not a body change (most of it is off the body)" \
-    "$(mask_field "$BODY_POSE" outside)" "5000"
+    "$(mask_field "$BODY_POSE" outside)" "1000"
 else
   echo "  ..   partition assertions belong to the forward run; this run measures the defects"
 fi
@@ -626,8 +729,10 @@ if [ "$MUTATION" -eq 0 ]; then
 
   BIND_HAND_PX=$(mask_field "$BIND_HAND" maskPixels)
   APPLY_HAND_PX=$(mask_field "$APPLY_HAND" maskPixels)
-  assert_ge "the bind hand's mask is large enough to judge" "$BIND_HAND_PX" "8000"
-  assert_ge "the posed hand's mask is large enough to judge" "$APPLY_HAND_PX" "8000"
+  # Same baselines as section 4's floors: measured 5372 bind / 5308 posed, so
+  # 4500 is 16% below the smaller of the two.
+  assert_ge "the bind hand's mask is large enough to judge" "$BIND_HAND_PX" "4500"
+  assert_ge "the posed hand's mask is large enough to judge" "$APPLY_HAND_PX" "4500"
 
   # The pose moves the hand WITHOUT taking it off the weapon: contact is the same
   # distance (1 = touching along an edge), and the share of hand pixels within two
@@ -637,12 +742,16 @@ if [ "$MUTATION" -eq 0 ]; then
   assert_ge "the posed hand keeps at least half the bind hand's contact" \
     "$(awk -v a="$(mask_field "$APPLY_HAND" nearFraction)" -v b="$(mask_field "$BIND_HAND" nearFraction)" 'BEGIN { if (b <= 0) print 0; else print a / b }')" "0.5"
 
-  # ...and it stays where it was. 99.99% of the posed hand's pixels are inside
-  # the bind hand's mask, and the centroid moves 6.35 px of 1264.
+  # ...and it stays where it was. 98.4% of the posed hand's pixels are inside the
+  # bind hand's mask (86 outside of 5308), and the centroid moves 2.19 px of 1264.
   HAND_INSIDE=$(python bmp-diff-mask.py "$RUN_DIR/papply.bmp" "$RUN_DIR/papplyslot0.bmp" \
     --mask "$RUN_DIR/pbind.bmp" "$RUN_DIR/pslot0.bmp" 2>&1 | tail -1)
   echo "  ..   posed hand against the bind hand's mask: [$HAND_INSIDE]"
-  assert_le "the posed hand does not leave the bind hand's region" "$(mask_field "$HAND_INSIDE" outside)" "64"
+  # 130 = 1.5x the measured 86 (1.6% of the 5372-px hand). The old 64 was 0.32% of
+  # a 20282-px July hand -- the same relative claim at a different scale. A wrong
+  # bone read moves the hand by ~190k px, three orders of magnitude away, so this
+  # narrower relative bound still separates the classes it was written for.
+  assert_le "the posed hand does not leave the bind hand's region" "$(mask_field "$HAND_INSIDE" outside)" "130"
   SHIFT=$(awk -v ax="$(mask_tuple_field "$APPLY_HAND" centroid | cut -d, -f1)" \
                -v ay="$(mask_tuple_field "$APPLY_HAND" centroid | cut -d, -f2)" \
                -v bx="$(mask_tuple_field "$BIND_HAND" centroid | cut -d, -f1)" \
@@ -656,10 +765,30 @@ if [ "$MUTATION" -eq 0 ]; then
     --mask "$RUN_DIR/bind.bmp" "$RUN_DIR/world.bmp" 2>&1 | tail -1)
   echo "  ..   pose change against the composite's coverage: [$POSE]"
   assert_gt "the pose changed the picture" "$(mask_field "$POSE" changed)" "1000"
-  assert_le "the pose change is inside the ViewModel's coverage" "$(mask_field "$POSE" outside)" "64"
+  # Same 1.5x-relative reasoning as the hand containment above: measured 86 px
+  # outside of 1377 changed (6.2%); the old bound was 0.32% of a July-sized change.
+  assert_le "the pose change is inside the ViewModel's coverage" "$(mask_field "$POSE" outside)" "130"
   # T18's shape of defect, expressed as a bound: a transposed bone read moves
   # every vertex and puts ~190k pixels outside this mask.
   assert_le "the pose change is not a re-skin of the frame" "$(mask_field "$POSE" changed)" "20000"
+
+  # The control strip below the hand, derived from the measured masks instead of a
+  # constant: the July pin (y=420) sat under a July hand, and this input's hand is
+  # 100+ px lower, so the hardcoded strip measured the hand, not the stock. Starts
+  # 4 px under the lower of the two hands and runs to the frame's bottom edge. An
+  # empty hand mask FAILS here -- it must never fall back to a constant.
+  BIND_HAND_BOTTOM=$(mask_pair_field "$BIND_HAND" maskBbox | sed 's/.*y=[0-9]*\.\.\([0-9]*\).*/\1/')
+  APPLY_HAND_BOTTOM=$(mask_pair_field "$APPLY_HAND" maskBbox | sed 's/.*y=[0-9]*\.\.\([0-9]*\).*/\1/')
+  HAND_BOTTOM=$(awk -v a="$BIND_HAND_BOTTOM" -v b="$APPLY_HAND_BOTTOM" 'BEGIN { print (a > b) ? a : b }')
+  if [ -z "$HAND_BOTTOM" ] || [ "${BIND_HAND_PX:-0}" -eq 0 ] || [ "${APPLY_HAND_PX:-0}" -eq 0 ]; then
+    fail_line "the below-hand strip cannot be derived: hand mask is empty (bind=${BIND_HAND_PX:-missing} posed=${APPLY_HAND_PX:-missing})"
+  else
+    STRIP_Y=$((HAND_BOTTOM + 4))
+    STRIP_H=$((681 - STRIP_Y))
+    BELOW=$(python bmp-pixel-diff.py "$RUN_DIR/pbind.bmp" "$RUN_DIR/papply.bmp" --max-diff-percent 0 --region 0,"$STRIP_Y",1264,"$STRIP_H" 2>&1 | grep "region=0,$STRIP_Y,1264,$STRIP_H")
+    echo "  ..   derived strip below the hand (y=$STRIP_Y..$((681 - 1))): [$BELOW]"
+    assert_eq "the pose does not touch the stock below the hand (derived strip)" "$(mask_field "$BELOW" differing)" "0"
+  fi
 else
   echo "  ..   pose assertions belong to the forward run; this run measures the defects"
 fi
@@ -865,10 +994,30 @@ if [ "$fail" -eq 0 ] && [ "$MUTATION" -eq 0 ]; then
   {
     echo "# T22 viewmodel presentation gate, run $RUN_TAG"
     echo "executable_sha256=$FORWARD_EXE_HASH"
-    echo "recording=autorecord_2026-07-02_13-26-46.dem"
+    echo "executable_path=$EXE"
+    # D-1-REBASE step 3 (R2-M3b): the recording line used to be the July filename,
+    # hardcoded, while the demo actually captured was DEMO. Print the file that was
+    # used, with its own size and hash -- the same facts the guard checks.
+    echo "recording_basename=$(basename "$DEMO")"
+    echo "recording_path=$DEMO"
+    echo "recording_bytes=$(stat -c%s "$DEMO")"
+    echo "recording_sha256=${DEMO_SHA256}"
+    echo "pins_measured_on_recording_basename=$(basename "$DEMO")"
+    echo "pins_measured_on_recording_sha256=$PIN_BASIS_SHA256"
+    # July provenance, printed rather than forgotten: the old baseline this gate's
+    # constants came from, and the exe that produced it.
+    echo "old_baseline_run=20261019142841-6517"
+    echo "old_baseline_executable_sha256=b021ec1424277c2b4c507a6a0e4276e3decdb4436f3c9c8b7297d788802eea23"
+    echo "old_baseline_recording=autorecord_2026-07-02_13-26-46.dem (90 assertions, PASS; that recording is absent on this host)"
+    echo "rebased_at=2026-11-25 (input switch 81a2bbaf: the July POV is absent, archive-pov is pinned; every pixel constant re-measured)"
     echo "tick=$TICK sequence=$POSE_SEQUENCE viewmodel=$VM_MODEL"
     echo "drawn_arms=$ARMS_MODEL drawn_body_override=$BODY_OVERRIDE"
     echo "host_overlap=$HOST_OVERLAP (1 = another worktree had a product process live; captures are paused)"
+    # FP-2 (2026-11-25, V0.1-SCOPE.md §4): the baseline is captured with the latch
+    # ON so a future default flip (FP-3) does not need this gate re-shot. The two
+    # no-ViewModel controls are explicitly OFF -- they must stay "no pass" either way.
+    echo "first_person=on (captures; world/kworld explicit off)"
+    echo "capture_common_args=--tf-root <tf> --audio-device \"\" --demo <recording> --hidden-window --audio-disabled --settings-file <name>-settings.ini --ui-settings-file <iso-ui> --capture-frame <name>.bmp --capture-tick $TICK --metrics-file <name>.csv --viewmodel-fov 90 --start-paused --first-person on <per-frame flags>"
     echo
     echo "## frames"
     for frame in bind apply repeat bodyoff bodyflat world pbind papply pslot0 pslot1 \
@@ -918,6 +1067,7 @@ if [ "$fail" -eq 0 ] && [ "$MUTATION" -eq 0 ]; then
     echo "world_geometry=shattered (F1/T17): the composition is judged, not the map"
     echo "body_static=1 (the weapon body is not transformed by the pose; see T22 report)"
     echo "partition_effects_off=1 (forcing a slot moves the pass's global effect constants too)"
+    echo "scope_visibility=0 (the scope range is BOUND but owns 0 visible px on archive-pov; this gate does not claim scope visibility -- G-SCOPE-VISIBILITY, owner D, expires GATE-T62-2)"
   } > "$EVIDENCE/summary.txt"
 
   cp "$RUN_DIR/bind.bmp" "$EVIDENCE/bind-pose.bmp"

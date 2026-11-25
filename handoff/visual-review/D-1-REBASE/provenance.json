@@ -1,0 +1,173 @@
+{
+  "old_dir": "<local-path-redacted>",
+  "new_dir": "<local-path-redacted>",
+  "old_log": "<local-path-redacted>",
+  "new_log": "<local-path-redacted>",
+  "recording": {
+    "basename": "autorecord_2026-08-08_21-43-59.dem",
+    "bytes": 146853666,
+    "sha256": "14b4943a8d7e866677091bb5a4843882bfed1105bc5ef27d955bbc4cd3ad00e8"
+  },
+  "first_person": "on",
+  "first_person_controls_off": [
+    "world",
+    "kworld"
+  ],
+  "capture_common_args": "--viewmodel-fov 90 --start-paused --first-person on",
+  "capture_commands": {
+    "bind": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\"",
+    "world": "--viewmodel-fov 90 --first-person off",
+    "bodyoff": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" --viewmodel-weapon-body off",
+    "bon": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" --viewmodel-weapon-model \"$BODY_OVERRIDE\"",
+    "bslot0": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" --viewmodel-weapon-model \"$BODY_OVERRIDE\" --viewmodel-weapon-material-slot 0",
+    "bslot1": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" --viewmodel-weapon-model \"$BODY_OVERRIDE\" --viewmodel-weapon-material-slot 1",
+    "apply": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" --viewmodel-apply-animation",
+    "repeat": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" --viewmodel-apply-animation",
+    "bodyflat": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" --viewmodel-weapon-flat-color",
+    "pbind": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" $FX",
+    "papply": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" $FX --viewmodel-apply-animation",
+    "pslot0": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" $FX --viewmodel-material-slot 0",
+    "pslot1": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" $FX --viewmodel-material-slot 1",
+    "papplyslot0": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" $FX --viewmodel-apply-animation --viewmodel-material-slot 0",
+    "pbodyoff": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" $FX --viewmodel-weapon-body off",
+    "kbind": "--viewmodel-render command --viewmodel \"$VM_MODEL\" --viewmodel-weapon-body off $FX",
+    "kslot0": "--viewmodel-render command --viewmodel \"$VM_MODEL\" --viewmodel-weapon-body off $FX --viewmodel-material-slot 0",
+    "kslot1": "--viewmodel-render command --viewmodel \"$VM_MODEL\" --viewmodel-weapon-body off $FX --viewmodel-material-slot 1",
+    "kworld": "--viewmodel-render command --viewmodel-weapon-body off $FX --first-person off",
+    "bflat": "--viewmodel \"$VM_MODEL\" --viewmodel-sequence \"$POSE_SEQUENCE\" --viewmodel-weapon-model \"$BODY_OVERRIDE\" --viewmodel-weapon-flat-color"
+  },
+  "gate_sha256": "ddefa71c92166ae9f1fee9efde619ce63f6eb0199091e77555ea7c1343b0be16",
+  "old_baseline_run": "20261019142841-6517",
+  "old_baseline_executable_sha256": "b021ec1424277c2b4c507a6a0e4276e3decdb4436f3c9c8b7297d788802eea23",
+  "new_executable_sha256": "c06138e44fa0497be4c05c0b5c4811026751aa4146f6db57aa825d9415a61cf7",
+  "exe_sha256": "c06138e44fa0497be4c05c0b5c4811026751aa4146f6db57aa825d9415a61cf7",
+  "exe_path": "<local-path-redacted: carried copy>",
+  "report_baseline_commit": "db2f85b7",
+  "exe_source_tree": "98f9e1fb0c5a (carried)",
+  "tree_head_at_run": "9ba248d7",
+  "commit_message_template": "D-1-REBASE: re-measure the presentation pins on the archive-pov input (81a2bbaf)\n\nThe July POV recording autorecord_2026-07-02_13-26-46.dem is absent on this\nhost, so the fourteen presentation assertions are repinned on the pinned\narchive-pov input (sha256 14b4943a..., 146853666 bytes). The gate now fails\nclosed (STALE-PINS) if the recording changes again.\n\n- gate: viewmodel-presentation-check.sh sha256 ddefa71c92166ae9f1fee9efde619ce63f6eb0199091e77555ea7c1343b0be16\n- old baseline exe: b021ec1424277c2b4c507a6a0e4276e3decdb4436f3c9c8b7297d788802eea23 (run 20261019142841-6517, July recording)\n- new exe: c06138e44fa0497be4c05c0b5c4811026751aa4146f6db57aa825d9415a61cf7\n- captures run with --first-person on (FP-2, V0.1-SCOPE.md \u00a74); world/kworld are the\n  no-ViewModel controls and pass --first-person off explicitly.\n- forward run: 103 assertions, 0 failures; mutation: 12 assertions, 0 failures; 9 captures (5 baseline + 3 mutants + 1 restored); MUTATION-CAUGHT=PASS (3 of 3).\n- post-mutation clean rebuild from 9ba248d7: exe af9362925355ad37b23a2af10e9e6096468d670db4445671aee5d061e2517762\n- capture #18 (bflat) overlapped a foreign capture process at 22:02:17-22:04:0x; re-captured alone, byte-identical (cmp).\n\n\u5df2\u76ee\u89c6\u786e\u8ba4 t117-merge/handoff/visual-review/D-1-REBASE/CHECKLIST.md\nVisual-review materials: t117-merge/handoff/visual-review/D-1-REBASE/",
+  "frames_old": {
+    "applied-pose": {
+      "file": "applied-pose.bmp",
+      "sha256": "04fbd243c0efe7371f4edcb4f99ff3ef7affbdbc5f54afa4f0d9af0126b8e84e"
+    },
+    "arms-slot0": {
+      "file": "arms-slot0.bmp",
+      "sha256": "ccbfcc02628bb591dc100a01e7b071f7cdeebd74becff899f0b040054216482e"
+    },
+    "arms-slot1": {
+      "file": "arms-slot1.bmp",
+      "sha256": "d763a8cbbe2f33fbaab38638d4b2e6b580a4a9926eb026b5246276d4fc6214a8"
+    },
+    "bind-pose": {
+      "file": "bind-pose.bmp",
+      "sha256": "7f271c8deabb2c08c902b051d2243681f0a60ab135e4e43b3e232acb14fa418c"
+    },
+    "body-natural": {
+      "file": "body-natural.bmp",
+      "sha256": "6681e53510f9c46c06fe4c404c14a88946eb40afa27e2b12878a7ea56ae764af"
+    },
+    "body-slot0": {
+      "file": "body-slot0.bmp",
+      "sha256": "4d1cee3753801b9521152ae8e9f067e10766c282e9551f892419b1fb48b8a85a"
+    },
+    "body-slot1": {
+      "file": "body-slot1.bmp",
+      "sha256": "e57b1b117a0947f0a7561e9dfa5a7bf75eff153419d31aa78a353d1803e421d1"
+    },
+    "fullmodel-slot0": {
+      "file": "fullmodel-slot0.bmp",
+      "sha256": "d367dbed4e0d6d15693b54f62200dd8f4061094045af79acc7a6536344dcc142"
+    },
+    "fullmodel-slot1": {
+      "file": "fullmodel-slot1.bmp",
+      "sha256": "8cf65ab3a2223117efc58d1b5e2f7283e9b9644ae91a90817017b32c2ff30675"
+    },
+    "world": {
+      "file": "world.bmp",
+      "sha256": "3e80cccd665f970a7f4fc2bb5113f218f6e382c49e053db9463b618e514bab4d"
+    }
+  },
+  "frames_new": {
+    "apply": {
+      "file": "apply.bmp",
+      "sha256": "88c5a68b1f52cedf40fede4626418d4958e8f9e868f63a8d1acbe967e34e31f2"
+    },
+    "bflat": {
+      "file": "bflat.bmp",
+      "sha256": "0fdb51fe3a3c6aada7120d1f4733341d48cc14ad704eaa750f3d3c3fdf73a390"
+    },
+    "bind": {
+      "file": "bind.bmp",
+      "sha256": "342b09618b74d96edb15f946eab66be89c5d46990b844cff0e72a20ab88d22db"
+    },
+    "bodyflat": {
+      "file": "bodyflat.bmp",
+      "sha256": "6e1739db578ea5f6b7149a14722ca8e1a31c05de5f161819fd6bfc72cdac08ef"
+    },
+    "bodyoff": {
+      "file": "bodyoff.bmp",
+      "sha256": "1a29c1367bdf1ab3fd3ec45798ceeb76fa4072d79aba85d4bc98cb8f0048d72c"
+    },
+    "bon": {
+      "file": "bon.bmp",
+      "sha256": "f86310a83067816fa48540722e79fd26e05f9bdf6e86c0f2261214a9e5170a95"
+    },
+    "bslot0": {
+      "file": "bslot0.bmp",
+      "sha256": "f86310a83067816fa48540722e79fd26e05f9bdf6e86c0f2261214a9e5170a95"
+    },
+    "bslot1": {
+      "file": "bslot1.bmp",
+      "sha256": "492f49205a2089d57c5c809f6daa739cc8f775100a6d1b9b9395a4f31b4f437b"
+    },
+    "kbind": {
+      "file": "kbind.bmp",
+      "sha256": "ec96335f0215e2e49426a24cb2bbe0843cf1ef1010391d4a8095f355961db23d"
+    },
+    "kslot0": {
+      "file": "kslot0.bmp",
+      "sha256": "6b15f3995f4e043c8aae04eb795459016e036f6a84e94abe94898d72bf0da859"
+    },
+    "kslot1": {
+      "file": "kslot1.bmp",
+      "sha256": "11a33e7cf066e5be1dae8e2de849c794fee9812944913b88ac7d635cb3c6c7f9"
+    },
+    "kworld": {
+      "file": "kworld.bmp",
+      "sha256": "e0de73eaffaf3f623cba8edb8a177cd0a00e40c76427bd0e1fd614a0d630c91e"
+    },
+    "papply": {
+      "file": "papply.bmp",
+      "sha256": "744dddc551a3c478baa563584a67aa5ef123aa1ad8e148ad0fe3be23091c6b1e"
+    },
+    "papplyslot0": {
+      "file": "papplyslot0.bmp",
+      "sha256": "cccad587f18b91f4f32222885c08e2a254669a6ed344a17dedaf77489ca9d8c6"
+    },
+    "pbind": {
+      "file": "pbind.bmp",
+      "sha256": "e4b24eef354525cbb4ed676c5aae71b68c44dbfb15b7f501decc38fb2c1656cb"
+    },
+    "pbodyoff": {
+      "file": "pbodyoff.bmp",
+      "sha256": "df6573c9ed9ecaea100af9829447c3dae789ef783d98207e83c4cf377f262ec4"
+    },
+    "pslot0": {
+      "file": "pslot0.bmp",
+      "sha256": "f69a62a628864dca2d166cc5732344390eca62a1f7aada37b21d119adea9c181"
+    },
+    "pslot1": {
+      "file": "pslot1.bmp",
+      "sha256": "3ebf1681ef91d01c09dc9aa2f73ed76cd56a512f3e0a256045862474abcb0c66"
+    },
+    "repeat": {
+      "file": "repeat.bmp",
+      "sha256": "88c5a68b1f52cedf40fede4626418d4958e8f9e868f63a8d1acbe967e34e31f2"
+    },
+    "world": {
+      "file": "world.bmp",
+      "sha256": "e0de73eaffaf3f623cba8edb8a177cd0a00e40c76427bd0e1fd614a0d630c91e"
+    }
+  }
+}
