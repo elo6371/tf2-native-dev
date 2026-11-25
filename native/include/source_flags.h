@@ -191,3 +191,5 @@ static_assert(kSurfTrigger == 0x0040 && kSurfNoDraw == 0x0080,
     "bsp_map's not-drawn test needs SURF_TRIGGER|SURF_NODRAW at 0x0040|0x0080");
 static_assert(kSurfSky2D == 0x0002 && kSurfSky == 0x0004 && kSurfWarp == 0x0008,
     "bsp_map's sky and water tests need SURF_SKY2D|SURF_SKY|SURF_WARP");
+
+}  // namespace tf2::native::source
