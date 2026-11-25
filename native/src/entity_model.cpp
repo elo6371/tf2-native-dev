@@ -924,6 +924,9 @@ bool resolveEntityWorldMatrix(const std::vector<EntityState>& statesByIndex,
           pose.hasAngles, world, rows, true)) {
       error = "map model has no finite live transform"; return false;
     }
+    // Cancel the +0.1 render-space z bias buildEntityModelInstanceRows() adds at :871,
+    // once per chain member: a moveparent chain must not stack one bias per level.
+    // Changing :871 means changing this line with it.
     rows.positionRows[11] -= 0.1f;
     std::array<float, 12> composed{};
     for (int row = 0; row < 3; ++row) {
