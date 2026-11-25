@@ -301,19 +301,42 @@ if [ -z "$LIVE_LO" ]; then
   echo "FATAL: the probe did not report a live window; the skip claim has no extent"
   exit 1
 fi
-"$ORACLE" "$BAGEL" 0 > "$OUT/oracle-survey-bagel.txt" 2>&1
+"$ORACLE" "$BAGEL" 0 </dev/null > "$OUT/oracle-survey-bagel.txt" 2>&1
 LIVE_HI=$(awk '/^pkt tick=/{match($0, /ServerTick\(([0-9]+)\)/, s); if (s[1] != "" && s[1] + 1 > hi) hi = s[1] + 1} END {print hi + 0}' "$OUT/oracle-survey-bagel.txt")
+# W2 (2026-11-25): the loop reads a file, and the oracle gets </dev/null. It
+# used to read a process substitution while the oracle inherited the same fd;
+# an oracle that reads stdin drains the remaining packets, so the window is
+# checked over a prefix and can still print OK.
+PKTLIST="$OUT/live-window-packets.txt"
+awk '/^pkt tick=/{match($0, /tick=([0-9]+)/, t); match($0, /ServerTick\(([0-9]+)\)/, s); if (t[1] != "" && s[1] != "") print t[1], s[1] + 1}' \
+  "$OUT/oracle-survey-bagel.txt" > "$PKTLIST"
+EXPECTED=$(awk -v lo="$LIVE_LO" -v hi="$LIVE_HI" '$2 >= lo && $2 <= hi' "$PKTLIST" | wc -l | tr -d ' ')
 PACKETS=0
 CARRIED=0
+# W2 (2026-11-25): the window is read into memory first. The oracle call below
+# is a pipeline, and on this MSYS bash a pipeline in a read loop drains the
+# loop's fd 0; with an array there is no fd 0 to starve.
+WINDOW=()
 while read -r demotick server; do
+  [ -n "$demotick" ] || continue
+  WINDOW+=("$demotick $server")
+done < "$PKTLIST"
+for row in "${WINDOW[@]}"; do
+  demotick=${row% *}; server=${row#* }
   [ "$server" -lt "$LIVE_LO" ] && continue
   [ "$server" -gt "$LIVE_HI" ] && continue
   PACKETS=$((PACKETS + 1))
-  if "$ORACLE" "$BAGEL" "$demotick" 2>&1 | grep -q 'm_iWorldModelIndex'; then
+  if "$ORACLE" "$BAGEL" "$demotick" </dev/null 2>&1 | grep -q 'm_iWorldModelIndex'; then
     CARRIED=$((CARRIED + 1))
   fi
-done < <(awk '/^pkt tick=/{match($0, /tick=([0-9]+)/, t); match($0, /ServerTick\(([0-9]+)\)/, s); if (t[1] != "" && s[1] != "") print t[1], s[1] + 1}' "$OUT/oracle-survey-bagel.txt")
+done
 echo "live window [$LIVE_LO..$LIVE_HI]: packets checked=$PACKETS that carried m_iWorldModelIndex=$CARRIED"
+# W2 coverage: every packet in the window must have been asked. Otherwise the
+# "no packet writes the property" claim below is about a prefix of the window.
+if [ "$PACKETS" -ne "${EXPECTED:-0}" ]; then
+  echo "  FAIL packets checked=$PACKETS but the live window holds ${EXPECTED:-0}; a partial window cannot make the skip claim"
+  fail=1
+fi
 if [ "$PACKETS" -gt 0 ] && [ "$CARRIED" -eq 0 ]; then
   echo "  OK   no packet in the live window writes the property, so no tick-exact"
   echo "       comparison exists -- the property rides the instance baseline, and"

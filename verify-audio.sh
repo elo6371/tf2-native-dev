@@ -304,6 +304,10 @@ census_checks() { # census_checks <label> <census-json-file>
 if [ ! -s "$INPUTS" ]; then
   bad=$((bad + 1)); printf '  FAIL %s\n' "census: $INPUTS is missing (the pinned recordings are the input, not a convenience)"
 else
+  # W2 (2026-11-25): rows are counted as they are reached, and the probes below
+  # never inherit this loop's fd 0. See the coverage assertion after the loop.
+  census_rows=0
+  census_want=$(awk 'NF && $1 !~ /^#/' "$INPUTS" | wc -l | tr -d ' ')
   while read -r want_size want_hash want_root want_name; do
     # The skip tests the FIRST field: a comment line splits into four words, so
     # testing the last one misses every comment whose final word is not "#".
@@ -312,7 +316,8 @@ else
     want_name=${want_name%$'\r'}
     if [ "$want_root" = "steam" ]; then demo_path="$TF_DIR/demos/$want_name"
     else demo_path="D:/TF2_Demo_Player/testdata/demos/$want_name"; fi
-    label="census[$(printf '%s' "$want_name" | cut -c1-28)]"
+    census_rows=$((census_rows + 1))
+    label="census[$( { printf '%s' "$want_name" | cut -c1-28; } </dev/null )]"
     if [ ! -f "$demo_path" ]; then
       bad=$((bad + 1)); printf '  FAIL %s (absent: %s)\n' "$label" "$demo_path"; continue
     fi
@@ -326,8 +331,8 @@ else
     fi
     ok=$((ok + 1)); printf '  OK   %s (pinned input verified: size %s, sha256 %s...)\n' "$label" "$want_size" "${want_hash:0:12}"
 
-    census_out="$OUT/census-$(printf '%s' "$want_name" | cut -c1-12).txt"
-    "$B/sound_timeline_census_probe.exe" --demo "$demo_path" > "$census_out" 2>&1
+    census_out="$OUT/census-$( { printf '%s' "$want_name" | cut -c1-12; } </dev/null ).txt"
+    "$B/sound_timeline_census_probe.exe" --demo "$demo_path" </dev/null > "$census_out" 2>&1
     rc_census=$?
     if [ "$rc_census" -ne 0 ] || ! grep -qF '"status":"ok"' "$census_out"; then
       bad=$((bad + 1)); printf '  FAIL %s (census probe rc=%s)\n' "$label" "$rc_census"; continue
@@ -335,6 +340,11 @@ else
     ok=$((ok + 1)); printf '  OK   %s (census ran)\n' "$label"
     census_checks "$label" "$census_out"
   done < "$INPUTS"
+  # W2 coverage: every pinned row must have been reached. A child that drains
+  # this loop leaves it short and the section still sums to its own counts.
+  if [ "$census_rows" -ne "$census_want" ]; then
+    bad=$((bad + 1)); printf '  FAIL census: reached %s of %s pinned rows; a partial pass is not a census\n' "$census_rows" "$census_want"
+  fi
 fi
 
 echo
@@ -516,12 +526,16 @@ CONTENT_REF_JSON=""
 if [ ! -s "$INPUTS_CONTENT" ]; then
   bad=$((bad + 1)); printf '  FAIL %s\n' "content: $INPUTS_CONTENT is missing (the pinned recordings are the input, not a convenience)"
 else
+  # W2 (2026-11-25): row counter + isolated fd 0 for the content probe.
+  content_rows=0
+  content_want=$(awk 'NF && $1 !~ /^#/' "$INPUTS_CONTENT" | wc -l | tr -d ' ')
   while read -r want_size want_hash want_root want_name; do
     case "$want_size" in ''|'#'*) continue ;; esac
     want_name=${want_name%$'\r'}
     if [ "$want_root" = "steam" ]; then demo_path="$TF_DIR/demos/$want_name"
     else demo_path="D:/TF2_Demo_Player/testdata/demos/$want_name"; fi
-    label="content[$(printf '%s' "$want_name" | cut -c1-28)]"
+    content_rows=$((content_rows + 1))
+    label="content[$( { printf '%s' "$want_name" | cut -c1-28; } </dev/null )]"
     if [ ! -f "$demo_path" ]; then
       bad=$((bad + 1)); printf '  FAIL %s (absent: %s)\n' "$label" "$demo_path"; continue
     fi
@@ -535,10 +549,10 @@ else
     fi
     ok=$((ok + 1)); printf '  OK   %s (pinned input verified: size %s, sha256 %s...)\n' "$label" "$want_size" "${want_hash:0:12}"
 
-    content_key=$(printf '%s' "$want_name" | tr -c 'a-z0-9' '_' | cut -c1-30)
+    content_key=$( { printf '%s' "$want_name" | tr -c 'a-z0-9' '_' | cut -c1-30; } </dev/null )
     content_out="$OUT/content-$content_key.txt"
     map_out="$OUT/content-$content_key.tsv"
-    "$B/sound_content_map_probe.exe" --demo "$demo_path" --tf-root "$TF_DIR" --map-out "$map_out" > "$content_out" 2>&1
+    "$B/sound_content_map_probe.exe" --demo "$demo_path" --tf-root "$TF_DIR" --map-out "$map_out" </dev/null > "$content_out" 2>&1
     rc_content=$?
     if [ "$rc_content" -ne 0 ] || ! grep -qF '"status":"ok"' "$content_out"; then
       bad=$((bad + 1)); printf '  FAIL %s (content probe rc=%s)\n' "$label" "$rc_content"; continue
@@ -589,6 +603,9 @@ else
       fi
     done
   done < "$INPUTS_CONTENT"
+  if [ "$content_rows" -ne "$content_want" ]; then
+    bad=$((bad + 1)); printf '  FAIL content: reached %s of %s pinned rows; a partial pass is not a content map\n' "$content_rows" "$content_want"
+  fi
 fi
 
 echo
@@ -775,12 +792,16 @@ corpus_accumulator_reset
 if [ ! -s "$INPUTS_CORPUS" ]; then
   bad=$((bad + 1)); printf '  FAIL %s\n' "corpus: $INPUTS_CORPUS is missing (the chosen recordings are the input, not a convenience)"
 else
+  # W2 (2026-11-25): row counter + isolated fd 0 for the corpus probe.
+  corpus_rows=0
+  corpus_want=$(awk 'NF && $1 !~ /^#/' "$INPUTS_CORPUS" | wc -l | tr -d ' ')
   while read -r want_size want_hash want_root want_name; do
     case "$want_size" in ''|'#'*) continue ;; esac
     want_name=${want_name%$'\r'}
     if [ "$want_root" = "steam" ]; then demo_path="$TF_DIR/demos/$want_name"
     else demo_path="D:/TF2_Demo_Player/testdata/demos/$want_name"; fi
-    label="corpus[$(printf '%s' "$want_name" | cut -c1-28)]"
+    corpus_rows=$((corpus_rows + 1))
+    label="corpus[$( { printf '%s' "$want_name" | cut -c1-28; } </dev/null )]"
     if [ ! -f "$demo_path" ]; then
       bad=$((bad + 1)); printf '  FAIL %s (absent: %s)\n' "$label" "$demo_path"; continue
     fi
@@ -794,9 +815,9 @@ else
     fi
     ok=$((ok + 1)); printf '  OK   %s (pinned input verified: size %s, sha256 %s...)\n' "$label" "$want_size" "${want_hash:0:12}"
 
-    corpus_key=$(printf '%s' "$want_name" | tr -c 'a-z0-9' '_' | cut -c1-30)
+    corpus_key=$( { printf '%s' "$want_name" | tr -c 'a-z0-9' '_' | cut -c1-30; } </dev/null )]
     corpus_out="$OUT/corpus-$corpus_key.txt"
-    "$B/sound_corpus_scan_probe.exe" --demo "$demo_path" > "$corpus_out" 2>&1
+    "$B/sound_corpus_scan_probe.exe" --demo "$demo_path" </dev/null > "$corpus_out" 2>&1
     rc_corpus=$?
     if [ "$rc_corpus" -ne 0 ] || ! grep -qF '"status":"ok"' "$corpus_out"; then
       bad=$((bad + 1)); printf '  FAIL %s (corpus probe rc=%s)\n' "$label" "$rc_corpus"; continue
@@ -840,6 +861,9 @@ else
     [ -n "${CORPUS_REF_JSON:-}" ] || CORPUS_REF_PINS="$pins"
     CORPUS_REF_JSON="$corpus_out"
   done < "$INPUTS_CORPUS"
+  if [ "$corpus_rows" -ne "$corpus_want" ]; then
+    bad=$((bad + 1)); printf '  FAIL corpus: reached %s of %s pinned rows; a partial pass is not a corpus scan\n' "$corpus_rows" "$corpus_want"
+  fi
 
   # The coverage claim, computed from the pinned captures rather than typed: a
   # category is covered here only when a pinned recording itself carries an event

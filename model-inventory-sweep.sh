@@ -46,17 +46,37 @@ for dir in models/weapons/c_models models/weapons/v_models; do
 done > "$SCRATCH/models.txt"
 echo "models to sweep: $(wc -l < "$SCRATCH/models.txt")"
 : > "$SCRATCH/rows.tsv"
+# W2 (2026-11-25): read the census into memory first. On this MSYS bash a
+# pipeline or child inside a while-read loop can consume the loop's fd 0 and
+# silently shorten the sweep; with an array there is no fd 0 to starve.
+MODELS=()
+while IFS= read -r model; do
+  [ -n "$model" ] || continue
+  MODELS+=("$model")
+done < "$SCRATCH/models.txt"
 COUNT=0; FAILS=0
-while read -r model; do
+for model in "${MODELS[@]}"; do
   [ -n "$model" ] || continue
   slug=$(printf "%s" "$model" | tr "/" "_")
-  "$PROBE" --tf-root "$TF" --model "$model" > "$SCRATCH/$slug.json" 2> "$SCRATCH/$slug.err"
+  # W2 (2026-11-25): never share the loop's stdin with the probe; a child that
+  # reads fd 0 drains the remaining model list and the sweep reports fewer
+  # models than the inventory it was asked for.
+  "$PROBE" --tf-root "$TF" --model "$model" </dev/null > "$SCRATCH/$slug.json" 2> "$SCRATCH/$slug.err"
   rc=$?
-  summary=$(grep -m1 "^robust model=" "$SCRATCH/$slug.err" | tr -d "\r")
+  # W2 (2026-11-25): a pipeline in the loop body also inherits fd 0; group it
+  # and give the group /dev/null or the sweep eats its own model list.
+  summary=$( { grep -m1 "^robust model=" "$SCRATCH/$slug.err" | tr -d "\r"; } </dev/null )
   printf "%s\t%s\t%s\n" "$model" "$rc" "$summary" >> "$SCRATCH/rows.tsv"
   COUNT=$((COUNT + 1)); [ "$rc" -eq 0 ] || FAILS=$((FAILS + 1))
-done < "$SCRATCH/models.txt"
+done
 cat "$SCRATCH/rows.tsv" >> "$OUT"
+# W2 coverage: every model the census listed must have reached the probe. A
+# partial sweep is not an inventory; it silently shrinks the class counts below.
+WANT=$(wc -l < "$SCRATCH/models.txt" | tr -d ' ')
+if [ "$COUNT" -ne "$WANT" ]; then
+  echo "INVENTORY-SWEEP=FAIL (swept $COUNT of $WANT models; a partial sweep is not an inventory)"
+  exit 1
+fi
 echo "swept $COUNT models, $FAILS with a refusal"
 {
   echo "# T30 installed-model groups (from $OUT)"

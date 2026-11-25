@@ -151,8 +151,12 @@ DEMO=""
 if [ ! -s "$INPUTS" ]; then
   say_bad "inputs: $INPUTS is missing (the pinned recording is the input, not a convenience)"
 else
+  # W2 (2026-11-25): count the rows this loop reaches; see the assertion below.
+  pin_rows=0
+  pin_want=$(awk 'NF && $1 !~ /^#/' "$INPUTS" | wc -l | tr -d ' ')
   while read -r want_size want_hash want_root want_name; do
     case "$want_size" in ''|'#'*) continue ;; esac
+    pin_rows=$((pin_rows + 1))
     want_name=$(printf '%s' "$want_name" | tr -d '\r')
     if [ "$want_root" = "steam" ]; then demo_path="$TF_DIR/demos/$want_name"
     else demo_path="D:/TF2_Demo_Player/testdata/demos/$want_name"; fi
@@ -171,6 +175,9 @@ else
     say_ok "$label (pinned input verified: size $want_size, sha256 $(printf '%s' "$want_hash" | cut -c1-12)...)"
     DEMO="$demo_path"
   done < "$INPUTS"
+  if [ "$pin_rows" -ne "$pin_want" ]; then
+    say_bad "inputs: reached $pin_rows of $pin_want pinned rows; a partial pass cannot establish the recording"
+  fi
 fi
 if [ -z "$DEMO" ]; then
   say_bad "inputs: no usable pinned recording, so nothing below can be read"

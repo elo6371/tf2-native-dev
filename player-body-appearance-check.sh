@@ -88,7 +88,7 @@ run_frame() {
     --demo "$DEMO" --capture-tick "$TICK" --playback-speed "$SPEED" \
     --capture-frame "$bmp" \
     --debug-camera "$eyeX" "$eyeY" "$eyeZ" "$CAMERA_PITCH" "$CAMERA_YAW" \
-    "$@" > "$dir/$tag.log" 2>&1
+    "$@" </dev/null > "$dir/$tag.log" 2>&1
   local rc=$?
   local view frameTick sceneTick
   view=$(grep -a -o "gpu: world debug view=[a-z-]*" "$trace" 2>/dev/null | tail -1 | sed "s/.*view=//")
@@ -117,7 +117,22 @@ echo
 judged=0
 declare -A TINT_ID TINT_MODEL TINT_TEAM TINT_FAMILY TINT_PIX TINT_RMB
 
-while read -r LABEL CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
+# W2 (2026-11-25): the rows come from an in-memory array, never from fd 0.
+# This loop used to read targets.txt on stdin, and every capture in the body
+# inherited that descriptor (run_frame launches the product inside a process
+# substitution). A child that reads stdin drains the remaining rows, and the
+# batch then judges fewer bodies than it asked for while still printing PASS.
+TARGET_ROWS=()
+while read -r __row || [ -n "$__row" ]; do
+  case "$__row" in ''|'#'*) continue;; esac
+  TARGET_ROWS+=("$__row")
+done < "$INPUT/targets.txt"
+if [ "${#TARGET_ROWS[@]}" -eq 0 ]; then
+  echo "FATAL: no target rows in $INPUT/targets.txt"
+  exit 2
+fi
+for __row in "${TARGET_ROWS[@]}"; do
+  read -r LABEL CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z <<< "$__row"
   case "$LABEL" in ""|"#"*) continue;; esac
   model="models/player/${CLASS}.mdl"
   dir="$OUT/${LABEL}"
@@ -155,7 +170,7 @@ while read -r LABEL CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
   esac
   [ "$family" = "$want_family" ] || say_fail "${LABEL}: team $team requested family $want_family, ledger says family=${family:-<none>}"
 
-  ids=$("$PY" player-body-appearance-pixels.py --ids "$dir/identity.bmp" 2>&1)
+  ids=$("$PY" player-body-appearance-pixels.py --ids "$dir/identity.bmp" </dev/null 2>&1)
   px=$(printf "%s\n" "$ids" | grep -a "^ID id=$id " | grep -o "pixels=[0-9]*" | sed "s/pixels=//")
   px=${px:-0}
   if [ "$px" -ge "$MIN_BODY_PIXELS" ]; then
@@ -168,7 +183,7 @@ while read -r LABEL CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
 
   # The tool prints two lines (BODY ... then SIZE ...); read them whole, since a
   # plain `read` would split the first line on its spaces.
-  pix=$("$PY" player-body-appearance-pixels.py "$dir/identity.bmp" "$id" "$dir/painted.bmp" 2>&1)
+  pix=$("$PY" player-body-appearance-pixels.py "$dir/identity.bmp" "$id" "$dir/painted.bmp" </dev/null 2>&1)
   mean_line=$(printf '%s\n' "$pix" | sed -n '1p')
   size_line=$(printf '%s\n' "$pix" | sed -n '2p')
   echo "  $mean_line"
@@ -203,7 +218,16 @@ while read -r LABEL CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
   judged=$((judged + 1))
   rm -f "$dir/identity.trace" "$dir/painted.trace"
   echo
-done < "$INPUT/targets.txt"
+done
+
+# W2 coverage: the batch asked for ${#TARGET_ROWS[@]} rows and every one must
+# have reached `judged`. A row that silently vanished (a child draining the
+# loop input, a malformed line) would otherwise leave the pair/team claims
+# below short without saying so -- the exact way the weapon gate passed with
+# 1 of 4 classes.
+if [ "$judged" -ne "${#TARGET_ROWS[@]}" ]; then
+  say_fail "only $judged of ${#TARGET_ROWS[@]} target rows were judged; a batch that loses rows cannot make its claim"
+fi
 
 # --- the pair claim: the same model must be painted by BOTH teams, and the two
 # readings must point in OPPOSITE directions. One body per team could pass by
