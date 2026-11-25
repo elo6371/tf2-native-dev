@@ -1,0 +1,31 @@
+# Pose baseline: default environment is byte-identical before and after the upright instrumentation
+# Date: 2026-11-24 (local). Branch task/pose-gate.
+#
+# WHY
+#   F's "anim: upright" wiring (d55e0d0a) must be invisible when its switches are
+#   off: no extra trace lines, no pixel change, no console-log change. This is the
+#   acceptance boundary for "instrumentation only" and the baseline A1b is judged
+#   against.
+#
+# HOW
+#   Same demo and tick, default environment (no TF2_NATIVE_POSECHECK,
+#   no TF2_NATIVE_POSECHECK2, no --entity-bind-pose-mutation):
+#     --demo <koth_bagel_rc11 recording> --capture-tick 56148
+#     --capture-frame <bmp> --player-animation on --playback-speed 8
+#     --hidden-window --audio-disabled
+#   Builds compared: f3eab8ed (parent, before the wiring) vs d55e0d0a (the wiring).
+#
+# RESULT
+#   frame.bmp  5946246 bytes  sha256=4b2e707176a29e301e1ca20d351bc906069c46fa99a199d339212916e30efd6e  (identical)
+#   stdout       936 bytes    sha256=3a372920613cce4d2b4930f408701687ad91cd087efb573ebddb7b737ef6a480  (identical)
+#   anim: upright lines: parent 0, child 0.
+#   The same d55e0d0a binary run twice also reproduces both hashes exactly.
+#
+# TRACE IS NOT BYTE-STABLE (and that is not a regression)
+#   The trace file carries a wall-clock prefix per line and its frame/camera-query
+#   counts depend on real playback time, so it differs between two runs of the SAME
+#   binary (28,819,736 vs 29,049,228 bytes; povQueries 2019 vs 2179). Byte identity
+#   is therefore asserted on frame.bmp and stdout. For the trace the comparison is
+#   the line-schema set: parent, child and the repeat run all carry 114 schemas,
+#   whose only difference is the numeric value inside "metrics t=".
+#   The upright instrumentation adds no line kind when off.

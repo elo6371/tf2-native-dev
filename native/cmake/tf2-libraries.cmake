@@ -74,6 +74,7 @@ add_library(tf2_core STATIC
 
   # Animation.
   src/animation_decoder.cpp
+  src/pose_accumulate.cpp
   src/animation_binding.cpp
   src/animation_clock.cpp
   src/entity_model.cpp

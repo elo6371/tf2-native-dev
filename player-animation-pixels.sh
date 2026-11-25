@@ -146,37 +146,43 @@ run_frame() {
     grep -a 'gpu: world debug view=' "$trace" 2>/dev/null | tail -1
     grep -a 'capture: armed' "$trace" 2>/dev/null | tail -1
     grep -a 'scene: anim ' "$trace" 2>/dev/null | tail -1
+    grep -a "anim: blend tick=$sceneTick " "$trace" 2>/dev/null \
+      | sed -n -E 's/.*anim: blend tick=[0-9]+ ent=([0-9]+) model=([^ ]+) state=moving .* aim=([0-9.]+) .*/anim-heading ent=\1 model=\2 aim=\3/p' \
+      | sort -u
   } > "$OUT/$tag.summary"
   rm -f "$trace"
   printf '%s %s %s %s\n' "${rc:-1}" "${view:-<none>}" "${frameTick:-<none>}" "${sceneTick:-<none>}"
 }
 
-read -r cov_rc cov_view cov_ft cov_st < <(run_frame coverage --world-entity-coverage)
+read -r cov_rc cov_view cov_ft cov_st < <(run_frame coverage --animation-blend posegrid --player-animation on --world-entity-coverage)
 echo "  coverage rc=$cov_rc view=$cov_view frameTick=$cov_ft sceneTick=$cov_st"
-read -r on_rc on_view on_ft on_st < <(run_frame animated --player-animation)
+read -r on_rc on_view on_ft on_st < <(run_frame animated --animation-blend posegrid --player-animation on)
 echo "  animated rc=$on_rc view=$on_view frameTick=$on_ft sceneTick=$on_st"
 # `off` is spelled out: the animation is on by default since 2026-11-18, so an
 # unflagged run would be a second animated run and the A-B below would compare
 # two driven frames.
-read -r off_rc off_view off_ft off_st < <(run_frame off --player-animation off)
+read -r off_rc off_view off_ft off_st < <(run_frame off --animation-blend posegrid --player-animation off)
 echo "  off     rc=$off_rc view=$off_view frameTick=$off_ft sceneTick=$off_st"
 # Determinism: the same capture, run twice, must be byte-identical. A frame that
 # cannot be reproduced is not a controlled A-B -- the on/off comparison below
 # would then be one run's noise against another's.
-read -r rep_rc rep_view rep_ft rep_st < <(run_frame animated2 --player-animation)
+read -r rep_rc rep_view rep_ft rep_st < <(run_frame animated2 --animation-blend posegrid --player-animation on)
 echo "  repeat  rc=$rep_rc view=$rep_view frameTick=$rep_ft sceneTick=$rep_st"
 # The identity frame is the animation frame with each drawn instance painted a
 # unique red, so a pixel can be traced back to the entity that owns it. Same
 # tick, same camera, same drive flag: the ONLY difference is which pass value
 # the entity draw is given, so the geometry is the animated frame geometry.
-read -r id_rc id_view id_ft id_st < <(run_frame identity --player-animation --world-entity-id)
+read -r id_rc id_view id_ft id_st < <(run_frame identity --animation-blend posegrid --player-animation on --world-entity-id)
 echo "  identity rc=$id_rc view=$id_view frameTick=$id_ft sceneTick=$id_st"
+read -r id_off_rc id_off_view id_off_ft id_off_st < <(run_frame identity-off --animation-blend posegrid --player-animation off --world-entity-id)
+echo "  identity-off rc=$id_off_rc view=$id_off_view frameTick=$id_off_ft sceneTick=$id_off_st"
 
 if [ "$cov_rc" != "0" ]; then say_fail "coverage capture exited $cov_rc (a missing frame is not a pass)"; fi
 if [ "$on_rc" != "0" ];  then say_fail "animated capture exited $on_rc (a missing frame is not a pass)"; fi
 if [ "$off_rc" != "0" ]; then say_fail "off capture exited $off_rc (a missing frame is not a pass)"; fi
 if [ "$rep_rc" != "0" ]; then say_fail "repeat capture exited $rep_rc (a missing frame is not a pass)"; fi
 if [ "$id_rc" != "0" ]; then say_fail "identity capture exited $id_rc (a missing frame is not a pass)"; fi
+if [ "$id_off_rc" != "0" ]; then say_fail "identity-off capture exited $id_off_rc (a missing frame is not a pass)"; fi
 if [ "$id_view" != "entity-id" ]; then say_fail "the identity frame reports view=$id_view, not entity-id: the pixels would not be an id frame"; fi
 # The identity frame is compared pixel-for-pixel against the animated frame, so it
 # must be the SAME moment. Both readings are mandatory: an absent frame_tick used
@@ -193,6 +199,11 @@ if [ -n "$id_st" ] && [ "$id_st" = "$on_st" ]; then
   echo "  OK   the identity frame resolved the same scene tick as the animated frame ($id_st)"
 else
   say_fail "identity scene tick '${id_st:-<none>}' does not match the animated frame '${on_st:-<none>}': the pixels would belong to a different entity state"
+fi
+if [ "$id_off_view" = "entity-id" ] && [ "$id_off_ft" = "$off_ft" ] && [ -n "$id_off_st" ] && [ "$id_off_st" = "$off_st" ]; then
+  echo "  OK   the animation-off identity frame matches the off frame tick and entity state ($id_off_ft/$id_off_st)"
+else
+  say_fail "animation-off identity frame is not paired with the off frame ($id_off_view $id_off_ft/$id_off_st vs $off_view $off_ft/$off_st)"
 fi
 if [ -n "$rep_ft" ] && [ "$rep_ft" = "$TICK" ] && [ -n "$on_st" ] && [ "$rep_st" = "$on_st" ]; then
   echo "  OK   the repeat capture landed the same playback and scene tick ($rep_ft/$rep_st)"
@@ -235,6 +246,21 @@ if grep -q 'animsum: tick=' "$OUT/animated.summary" 2>/dev/null; then
   echo "  OK   the animated capture published an animsum line (the drive ran)"
 else
   say_fail "the animated capture published no animsum line: the drive did not run, so the on/off pair proves nothing"
+fi
+if grep -q 'animsum: tick=' "$OUT/off.summary" 2>/dev/null; then
+  say_fail "the animation-off capture still ran the player drive"
+fi
+HEADING_LINES=$(grep -ac '^anim-heading ' "$OUT/animated.summary" 2>/dev/null || true)
+if [ "${HEADING_LINES:-0}" -gt 0 ]; then
+  echo "  OK   default heading recorded $HEADING_LINES moving entity blend(s) at scene tick $on_st"
+  INVALID_AIM=$(grep -a '^anim-heading ' "$OUT/animated.summary" | grep -vc 'aim=1\.000000$' || true)
+  if [ "${INVALID_AIM:-0}" -eq 0 ]; then
+    echo "  OK   default moving aim delta layer is submitted at full weight"
+  else
+    say_fail "default moving aim delta layer has $INVALID_AIM non-full weight(s): $(grep -a '^anim-heading ' "$OUT/animated.summary" | grep -v 'aim=1\.000000$' | tr '\n' ';')"
+  fi
+else
+  say_fail "the animated capture has no moving aim-weight reading at scene tick $on_st"
 fi
 
 # T61.1: the animator was handed an air-walk cycle for every moving player,
@@ -362,7 +388,7 @@ else
   fi
   say_fail "the per-entity chain failed (see $OUT/entityid.txt): ${ENTITY_FAILS:-0} named reason(s)"
 fi
-for bmp in coverage animated off identity; do
+for bmp in coverage animated off identity identity-off; do
   if [ -s "$OUT/$bmp.bmp" ]; then
     echo "  OK   $bmp.bmp exists ($(stat -c %s "$OUT/$bmp.bmp") bytes)"
   else
@@ -374,7 +400,7 @@ done
 echo
 echo "=== F3/F4: the pixel assertions themselves ==="
 PIXEL_LOG="$OUT/pixel-check.txt"
-"$PY" t61-pixels.py "$OUT/coverage.bmp" "$OUT/animated.bmp" --identity "$OUT/identity.bmp" --off "$OUT/off.bmp" > "$PIXEL_LOG" 2>&1
+"$PY" t61-pixels.py "$OUT/coverage.bmp" "$OUT/animated.bmp" --identity "$OUT/identity.bmp" --identity-off "$OUT/identity-off.bmp" --off "$OUT/off.bmp" > "$PIXEL_LOG" 2>&1
 PIXEL_RC=$?
 sed 's/^/  /' "$PIXEL_LOG"
 if [ "$PIXEL_RC" != "0" ]; then

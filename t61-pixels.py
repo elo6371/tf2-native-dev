@@ -28,6 +28,7 @@ pixels the user actually sees:
          measurable share of the masked pixels.
 
 Usage: t61_pixels.py <coverage.bmp> <animated.bmp> [--identity <bmp>]
+                       [--identity-off <bmp>]
                        [--off <bmp>] [--later <bmp>]
 Exit: 0 all bounds held, 1 a bound failed, 2 input unreadable.
 """
@@ -64,7 +65,7 @@ def main(argv):
     flags = {}
     i = 1
     while i < len(argv):
-        if argv[i] in ("--off", "--later", "--identity"):
+        if argv[i] in ("--off", "--later", "--identity", "--identity-off"):
             flags[argv[i][2:]] = argv[i + 1]
             i += 2
         else:
@@ -96,11 +97,22 @@ def main(argv):
     mask = sentinel
     identity_empty = False
     if "identity" in flags:
-        _, _, ident = load(flags["identity"])
+        identity_frames = [load(flags["identity"])]
+        if "identity-off" in flags:
+            identity_frames.append(load(flags["identity-off"]))
+        for iw, ih, _ in identity_frames:
+            if (iw, ih) != (w, h):
+                raise SystemExit("identity size mismatch %dx%d vs %dx%d"
+                                 % (iw, ih, w, h))
         mask = []
         for (x, y) in sentinel:
-            r, g, b = ident[y][x]
-            if g == 0 and b == 0 and r > 0:
+            belongs_to_entity = False
+            for _, _, ident in identity_frames:
+                r, g, b = ident[y][x]
+                if g == 0 and b == 0 and r > 0:
+                    belongs_to_entity = True
+                    break
+            if belongs_to_entity:
                 mask.append((x, y))
             else:
                 scenery.append((x, y))

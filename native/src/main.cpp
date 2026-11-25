@@ -36,6 +36,14 @@
 #include "projectile_track.h"
 #include "projectile_overlay.h"
 #include "animation_binding.h"
+// pose_upright.h has a helper named `near`; minwindef.h (reached through the
+// Windows headers) defines `near` as an empty legacy macro that would mangle
+// that declaration. Give the header its name for this TU only and restore the
+// host macro state afterwards, so nothing else in the file changes meaning.
+#pragma push_macro("near")
+#undef near
+#include "pose_upright.h"
+#pragma pop_macro("near")
 #include "animation_sequence_match.h"
 // T61: the pure animation clock. In the product rather than inlined because the
 // probe and the gate drive the same arithmetic (see animation_clock.h).
@@ -562,6 +570,15 @@ std::size_t g_overlayPaintedSlots = 0;
 std::size_t g_staticPropPaintedModels = 0;
 std::size_t g_staticPropPaintedSlots = 0;
 std::size_t g_overlaySampledTicks = 0;
+// G-2: the rowsHash the pose trace emitted for each entity on the frame being
+// drawn, checked against the hash the renderer uploaded once the draw returns.
+// A trace that measured a matrix the GPU never saw shows up as a mismatch
+// instead of as a reading nobody can audit.
+struct TracedRowsHash {
+  std::int32_t entityIndex;
+  std::uint32_t rowsHash;
+};
+std::vector<TracedRowsHash> g_tracedRowsHashes;
 std::size_t g_overlayFramesWithList = 0;
 // What the last built list contained, as scalars so the trace prints one line
 // whatever the list size. `lastDisabled` is the one that makes "the toggle is
@@ -6431,6 +6448,25 @@ bool outlineVertexExtent = false;
     std::string oneShotLabel;
   };
   std::unordered_map<std::int32_t, PlayerAnimationRuntime> playerAnimationRuntimes;
+  std::unordered_map<std::uint16_t, std::vector<const tf2::native::TempEntityEvent*>>
+    playerAnimationEvents;
+  for (const auto& event : demoNetworkSummary.tempEntityEvents) {
+    if (event.className != "CTEPlayerAnimEvent" || !event.hasPlayer || !event.hasEvent
+        || event.player < 0 || static_cast<std::uint64_t>(event.player) > 0xffffffffull) continue;
+    const std::int64_t value = event.event;
+    if (value != tf2::native::kPlayerAnimEventAttackPrimary
+        && value != tf2::native::kPlayerAnimEventReload
+        && value != tf2::native::kPlayerAnimEventReloadLoop
+        && value != tf2::native::kPlayerAnimEventReloadEnd) continue;
+    const std::uint32_t handle = static_cast<std::uint32_t>(event.player);
+    const std::uint16_t index = static_cast<std::uint16_t>(handle & 0x7ffu);
+    if (index == 0x7ffu) continue;
+    playerAnimationEvents[index].push_back(&event);
+  }
+  for (auto& entry : playerAnimationEvents) {
+    std::stable_sort(entry.second.begin(), entry.second.end(),
+      [](const auto* left, const auto* right) { return left->tick < right->tick; });
+  }
   struct PlayerSequenceChoice {
     bool resolved = false;
     std::int32_t idle = -1;
@@ -6446,6 +6482,14 @@ bool outlineVertexExtent = false;
     std::int32_t aimMoving = -1;
     std::string aimIdleLabel;
     std::string aimMovingLabel;
+    std::int32_t attackPrimary = -1;
+    std::int32_t reloadStart = -1;
+    std::int32_t reloadLoop = -1;
+    std::int32_t reloadEnd = -1;
+    std::string attackPrimaryLabel;
+    std::string reloadStartLabel;
+    std::string reloadLoopLabel;
+    std::string reloadEndLabel;
     // T84: the state layers for this model. -1 is a real answer here and the
     // trace says so ("no crouch label" / "no flinch label"); the caller must not
     // substitute the idle pick for a crouch it could not find, because that is
@@ -15092,9 +15136,29 @@ bool outlineVertexExtent = false;
             draw.origin[1] = instance.transform.origin[1];
             draw.origin[2] = instance.transform.origin[2];
             draw.hasAngles = instance.transform.hasAngles;
-            draw.angles[0] = instance.transform.angles[0];
-            draw.angles[1] = instance.transform.angles[1];
-            draw.angles[2] = instance.transform.angles[2];
+            // A1c: a player body is DRAWN at its yaw, never at the eye angles.
+            // Source feeds the view's pitch to the body_pitch pose parameter
+            // (request.pose.aimPitch below already does exactly that); putting
+            // m_angEyeAngles[0] into the draw matrix as well rotated the whole
+            // body by the view pitch -- the gate traces carried pitch=51.176 at
+            // ent=2/tick=17895 and pitch=84.353 at ent=8/tick=26866, and the
+            // upright reading built from these rows inherited that tilt, so the
+            // same pitch was counted twice. Roll is the same kind of view
+            // instance, so both are zeroed here; only yaw places a CTFPlayer
+            // body (T105-n30: the drawn body's yaw IS viewYaw).
+            // A1c: a player BODY is drawn at its yaw. This loop also draws
+            // props that reach the entity pass; their transform angles are
+            // m_angRotation (a dropped weapon's or a grenade's real pitch and
+            // roll), so the clean-up is gated on the same `player` flag the
+            // budget split uses -- only a player's eye angles are the view.
+            const float bodyDrawAngles[3] = {
+              player ? 0.0f : instance.transform.angles[0],
+              instance.transform.angles[1],
+              player ? 0.0f : instance.transform.angles[2]
+            };
+            draw.angles[0] = bodyDrawAngles[0];
+            draw.angles[1] = bodyDrawAngles[1];
+            draw.angles[2] = bodyDrawAngles[2];
             // T105/task-37 Half B: the player's own leaf bake. The origin is the
             // entity's, not the eye's -- a model is lit where it stands, and the
             // eye can be a view-height above the floor in a different leaf.
@@ -15268,6 +15332,14 @@ bool outlineVertexExtent = false;
                 const auto labelAt = [&binding](std::size_t index) -> const std::string& {
                   return binding->anims.sequences[index].label;
                 };
+                const auto usableActionAt = [&binding](std::size_t index) {
+                  const auto& sequence = binding->anims.sequences[index];
+                  if (sequence.weights.readable && sequence.weights.sum <= 0.0f) return false;
+                  if (sequence.animDesc < 0) return false;
+                  tf2::native::AnimationChannelCensus channels;
+                  return tf2::native::censusAnimationChannels(binding->anims,
+                    sequence.animDesc, channels) && channels.ok && channels.animatedBones > 0;
+                };
                 std::int32_t crouchLocomotion = -1;
                 std::string crouchLocomotionLabel;
                 crouchLocomotion = tf2::native::chooseCrouchLocomotionSequence(
@@ -15298,17 +15370,37 @@ bool outlineVertexExtent = false;
                 choice.aimMoving = tf2::native::chooseAimMatrixSequence(
                   binding->anims.sequences.size(), labelAt, frameCountAt, true,
                   &choice.aimMovingLabel);
+                choice.attackPrimary = tf2::native::choosePlayerActionSequence(
+                  binding->anims.sequences.size(), labelAt, frameCountAt,
+                  tf2::native::PlayerActionKind::AttackPrimary, usableActionAt,
+                  &choice.attackPrimaryLabel);
+                choice.reloadStart = tf2::native::choosePlayerActionSequence(
+                  binding->anims.sequences.size(), labelAt, frameCountAt,
+                  tf2::native::PlayerActionKind::ReloadStart, usableActionAt,
+                  &choice.reloadStartLabel);
+                choice.reloadLoop = tf2::native::choosePlayerActionSequence(
+                  binding->anims.sequences.size(), labelAt, frameCountAt,
+                  tf2::native::PlayerActionKind::ReloadLoop, usableActionAt,
+                  &choice.reloadLoopLabel);
+                choice.reloadEnd = tf2::native::choosePlayerActionSequence(
+                  binding->anims.sequences.size(), labelAt, frameCountAt,
+                  tf2::native::PlayerActionKind::ReloadEnd, usableActionAt,
+                  &choice.reloadEndLabel);
                 // T61.1: one line per model, whatever the per-entity trace cap
                 // is. The pick is per modelPath and resolved once, so the
                 // capped "anim: ent=" lines can only ever show the first eight
                 // bodies; a gate that wants to assert what the product plays
                 // needs a line that is always present exactly once per model.
-                traceFmt("anim: pick model=%s idleSeq=%d idleLabel=%s movingSeq=%d movingLabel=%s walkSeq=%d walkLabel=%s aimIdleSeq=%d aimIdleLabel=%s aimMoveSeq=%d aimMoveLabel=%s",
+                traceFmt("anim: pick model=%s idleSeq=%d idleLabel=%s movingSeq=%d movingLabel=%s walkSeq=%d walkLabel=%s aimIdleSeq=%d aimIdleLabel=%s aimMoveSeq=%d aimMoveLabel=%s attackSeq=%d attackLabel=%s reloadStartSeq=%d reloadStartLabel=%s reloadLoopSeq=%d reloadLoopLabel=%s reloadEndSeq=%d reloadEndLabel=%s",
                   instance.modelPath.c_str(), choice.idle, choice.idleLabel.c_str(),
                   choice.moving, choice.movingLabel.c_str(),
                   choice.walk, choice.walkLabel.c_str(),
                   choice.aimIdle, choice.aimIdleLabel.c_str(),
-                  choice.aimMoving, choice.aimMovingLabel.c_str());
+                  choice.aimMoving, choice.aimMovingLabel.c_str(),
+                  choice.attackPrimary, choice.attackPrimaryLabel.c_str(),
+                  choice.reloadStart, choice.reloadStartLabel.c_str(),
+                  choice.reloadLoop, choice.reloadLoopLabel.c_str(),
+                  choice.reloadEnd, choice.reloadEndLabel.c_str());
                 if (animationDriveStates) {
                   // One line per model for the state picks, so a gate can name
                   // the clip each layer would play WITHOUT relying on a body
@@ -15400,37 +15492,27 @@ bool outlineVertexExtent = false;
                 tf2::native::locomotionBlendWeights(step.speed);
               const float viewYaw = instance.transform.hasAngles
                 ? instance.transform.angles[1] : 0.0f;
-              // A body's heading cannot be measured on a body that has not moved
-              // since the last tick, so a standing body aims with weight 0 in
-              // this version. The alternative is inventing a heading out of the
-              // view angle, which would make the aim layer weight itself.
-              // 2026-11-22: --aim-layer-heading view measures the offset against the
-              // yaw the body is DRAWN at, which today is viewYaw itself (CTFPlayer
-              // sends no m_angRotation), so the aim layer's weight is 0 -- the same
-              // conclusion the posegrid path reached (docs/N17-PHASE-C-VISUAL-
-              // 2026-11-21.md section 4.2). The default keeps the velocity heading.
               const bool aimAgainstView = tf2::native::main_internal::g_cliAimHeadingView;
               const float aimDegrees = (hasBodyHeading && !aimAgainstView)
                 ? tf2::native::aimLayerWeightDegrees(viewYaw,
                     static_cast<float>(bodyHeadingDegrees))
                 : 0.0f;
               const std::int32_t aimSequence = runtime.moving ? choice.aimMoving : choice.aimIdle;
-              // The aim matrix is a ONE-FRAME pose: letting it carry the whole
-              // body would stop the locomotion cycle, so its share is capped and
-              // the cycle keeps driving the body underneath.
-              float aimWeight = aimDegrees;
-              if (aimWeight > tf2::native::kAimLayerWeightCap) {
+              const bool additiveAim = animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid
+                && aimSequence >= 0 && std::getenv("TF2_NATIVE_NO_AIM_MATRIX") == nullptr;
+              float aimWeight = additiveAim ? 1.0f : aimDegrees;
+              if (!additiveAim && aimWeight > tf2::native::kAimLayerWeightCap) {
                 aimWeight = tf2::native::kAimLayerWeightCap;
               }
               const bool haveAimLayer = aimSequence >= 0 && aimWeight > 0.0f;
-              const float locomotionShare = haveAimLayer ? 1.0f - aimWeight : 1.0f;
+              const float locomotionShare = haveAimLayer && !additiveAim ? 1.0f - aimWeight : 1.0f;
               const std::int32_t walkRung = choice.walk >= 0 ? choice.walk : choice.moving;
               blendReading.idle = locomotion.idle * locomotionShare;
               blendReading.walk = locomotion.walk * locomotionShare;
               blendReading.run = locomotion.run * locomotionShare;
               blendReading.aim = haveAimLayer ? aimWeight : 0.0f;
               blendReading.sum = blendReading.idle + blendReading.walk
-                + blendReading.run + blendReading.aim;
+                + blendReading.run + (additiveAim ? 0.0f : blendReading.aim);
               blendReading.idleRate = idleRate;
               blendReading.rate = step.rate;
               blendReading.viewYaw = viewYaw;
@@ -15643,7 +15725,7 @@ bool outlineVertexExtent = false;
                   // a right strafe was fed as a left one, which is what a per-cell
                   // walk/run pick keys on. The forward component was already correct.
                   request.pose.moveY = normalisedSpeed * static_cast<float>(std::sin(relative));
-                  request.pose.hasAim = hasBodyHeading;
+                  request.pose.hasAim = haveAimLayer;
                   // T105-n30: the drawn body's yaw IS viewYaw -- a CTFPlayer never
                   // networks m_angRotation, so the entity's angles are the view, and
                   // the mesh is drawn facing where the eyes look. The aim layer's
@@ -15658,9 +15740,69 @@ bool outlineVertexExtent = false;
                   // Step 5 (draw the body at the heading, then aim from it) would make
                   // this -(viewYaw - bodyHeadingDegrees); that is a separate change and
                   // is not what is drawn today.
-                  request.pose.aimYaw = 0.0f;
+                  request.pose.aimYaw = aimAgainstView || !hasBodyHeading ? 0.0f
+                    : -tf2::native::wrappedDegreeDifference(viewYaw,
+                        static_cast<float>(bodyHeadingDegrees));
                   request.pose.aimPitch = -instance.transform.angles[0];
+                  if (std::getenv("TF2_NATIVE_NEUTRAL_AIM") != nullptr) {
+                    request.pose.aimYaw = 0.0f;
+                    request.pose.aimPitch = 0.0f;
+                  }
+                  if (std::getenv("TF2_NATIVE_ZERO_AIM_YAW") != nullptr) request.pose.aimYaw = 0.0f;
+                  if (std::getenv("TF2_NATIVE_ZERO_AIM_PITCH") != nullptr) request.pose.aimPitch = 0.0f;
                   request.poseBoneMask = true;
+                }
+                const auto playerEvents = playerAnimationEvents.find(instance.entityIndex);
+                if (playerEvents != playerAnimationEvents.end()) {
+                  const auto eventAfterTick = std::upper_bound(playerEvents->second.begin(),
+                    playerEvents->second.end(), resolvedSceneTick,
+                    [](std::int32_t tick, const tf2::native::TempEntityEvent* event) {
+                      return tick < event->tick;
+                    });
+                  if (eventAfterTick != playerEvents->second.begin()) {
+                    const tf2::native::TempEntityEvent& event = **(eventAfterTick - 1);
+                    tf2::native::PlayerActionKind action = tf2::native::PlayerActionKind::AttackPrimary;
+                    std::int32_t actionSequence = -1;
+                    if (event.event == tf2::native::kPlayerAnimEventAttackPrimary) {
+                      actionSequence = choice.attackPrimary;
+                    } else if (event.event == tf2::native::kPlayerAnimEventReload) {
+                      action = tf2::native::PlayerActionKind::ReloadStart;
+                      actionSequence = choice.reloadStart;
+                    } else if (event.event == tf2::native::kPlayerAnimEventReloadLoop) {
+                      action = tf2::native::PlayerActionKind::ReloadLoop;
+                      actionSequence = choice.reloadLoop;
+                    } else if (event.event == tf2::native::kPlayerAnimEventReloadEnd) {
+                      action = tf2::native::PlayerActionKind::ReloadEnd;
+                      actionSequence = choice.reloadEnd;
+                    }
+                    if (actionSequence >= 0
+                        && static_cast<std::size_t>(actionSequence) < binding->anims.sequences.size()) {
+                      const auto& actionDesc = binding->anims.sequences[
+                        static_cast<std::size_t>(actionSequence)];
+                      if (actionDesc.animDesc >= 0
+                          && static_cast<std::size_t>(actionDesc.animDesc) < binding->anims.animations.size()) {
+                        const auto& actionAnim = binding->anims.animations[
+                          static_cast<std::size_t>(actionDesc.animDesc)];
+                        const double durationTicks = actionAnim.fps > 0.0f
+                          ? static_cast<double>(actionAnim.frameCount) / actionAnim.fps * tickRate : 0.0;
+                        const double elapsedTicks = std::max(0,
+                          resolvedSceneTick - event.tick);
+                        if (durationTicks > 0.0 && std::isfinite(durationTicks)
+                            && (action == tf2::native::PlayerActionKind::ReloadLoop
+                                || elapsedTicks < durationTicks)) {
+                          double cycle = elapsedTicks / durationTicks;
+                          if (action == tf2::native::PlayerActionKind::ReloadLoop) {
+                            cycle = std::fmod(cycle, 1.0);
+                          }
+                          request.action.sequence = actionSequence;
+                          request.action.event = static_cast<std::int32_t>(event.event);
+                          request.action.eventTick = event.tick;
+                          request.action.cycle = static_cast<float>(std::max(0.0, std::min(1.0, cycle)));
+                          request.action.weight = 1.0f;
+                        }
+                      }
+                    }
+                  }
                 }
               } else {
                 ++playerAnimSkipped;
@@ -15729,6 +15871,22 @@ bool outlineVertexExtent = false;
             };
             if (binding != nullptr) {
               const auto sampled = tf2::native::buildAnimationSkinMatrices(binding, request);
+              if (request.action.sequence >= 0) {
+                static std::unordered_map<std::int32_t, std::int64_t> lastActionTrace;
+                const std::int64_t signature = static_cast<std::int64_t>(request.action.eventTick) * 8
+                  + request.action.event;
+                if (lastActionTrace[instance.entityIndex] != signature) {
+                  lastActionTrace[instance.entityIndex] = signature;
+                  const std::string& actionLabel = binding->anims.sequences[
+                    static_cast<std::size_t>(request.action.sequence)].label;
+                  traceFmt("anim: action tick=%d ent=%d event=%d eventTick=%d seq=%d label=%s cycle=%.6f applied=%d reason=%s",
+                    static_cast<int>(resolvedSceneTick), static_cast<int>(instance.entityIndex),
+                    request.action.event, request.action.eventTick, request.action.sequence,
+                    actionLabel.c_str(), static_cast<double>(request.action.cycle),
+                    sampled.actionApplied ? 1 : 0,
+                    sampled.actionReason.empty() ? "-" : sampled.actionReason.c_str());
+                }
+              }
               ledgerFrame = sampled.frame;
               ledgerFrameCount = sampled.frameCount;
               ledgerLocalFrame = sampled.localFrame;
@@ -15878,6 +16036,98 @@ bool outlineVertexExtent = false;
                     hipLPos[0], hipLPos[1], hipLPos[2],
                     handLPos[0], handLPos[1], handLPos[2],
                     handRPos[0], handRPos[1], handRPos[2]);
+                }
+              }
+              // F-group wiring (t108 pose gate): the drawn body's upright reading.
+              // Under the same env-gated switch as `anim: posecheck` (taken as a
+              // static, so a default run is byte-for-byte unchanged). The matrix
+              // is built by the renderer's own recipe
+              // (native/src/native_renderer_entity.cpp:585-590) from THIS
+              // instance's real placement -- origin/angles/hasAngles and its own
+              // sourceModelSpace flag -- against the world the renderer normalizes
+              // with, so a mutation on either side moves this reading.
+              {
+                static const bool uprightTrace = poseCheckTrace
+                  || std::getenv("TF2_NATIVE_POSECHECK2") != nullptr;
+                if (uprightTrace) {
+                  tf2::native::EntityModelWorldMap uprightWorld;
+                  uprightWorld.centerX = renderer.worldCenterX();
+                  uprightWorld.centerY = renderer.worldCenterY();
+                  uprightWorld.minZ = renderer.worldMinZ();
+                  uprightWorld.horizontalScale = renderer.worldHorizontalScale();
+                  uprightWorld.zScale = renderer.worldHorizontalScale();
+                  tf2::native::EntityModelInstanceRows uprightRows;
+                  // The ruler asks the product which rule this frame is drawn
+                  // by: entityDrawSkipsPermutation is the same function the
+                  // renderer calls, so a tree without the skinned term builds
+                  // Y-up rows and says so, and an A1b tree builds the pure
+                  // placement. Never hard-code either answer here -- a ruler
+                  // that assumes the new rule reads the old product as fallen,
+                  // and one that assumes the old rule cancels the product's own
+                  // compensation and reads the old product as standing.
+                  // G-2: one predicate, shared with the renderer. The skinned
+                  // term is true only when the pose actually reaches the screen:
+                  // the bind-pose mutation withholds the skin matrices, so that
+                  // frame is drawn through the bind path and keeps the
+                  // permutation -- the ruler must build what was drawn.
+                  const bool uprightSkinnedDraw = !sampled.bindPose
+                    && !sampled.skinMatrices.empty() && !entityBindPoseMutation;
+                  const bool uprightRowsBuilt = tf2::native::buildEntityModelInstanceRows(
+                    draw.origin, draw.angles, draw.hasAngles, uprightWorld, uprightRows,
+                    tf2::native::entityDrawSkipsPermutation(
+                      draw.sourceModelSpace, uprightSkinnedDraw));
+                  // G-2: the hash of the rows this reading was taken from is
+                  // printed here and compared with the renderer's uploaded hash
+                  // after the draw. The mutation flips one bit on purpose so the
+                  // comparison itself can be proved to catch drift.
+                  std::uint32_t uprightRowsHash = 0u;
+                  if (uprightRowsBuilt) {
+                    uprightRowsHash = tf2::native::hashEntityModelInstanceRows(uprightRows);
+                    if (std::getenv("TF2_NATIVE_ROWSHASH_MUTATION") != nullptr) {
+                      uprightRowsHash ^= 1u;
+                    }
+                  }
+                  draw.traceRowsHash = uprightRowsHash;
+                  if (uprightRowsHash != 0u) {
+                    g_tracedRowsHashes.push_back({
+                      static_cast<std::int32_t>(instance.entityIndex), uprightRowsHash});
+                  }
+                  // This is the draw's own decision, one line below: when it fires,
+                  // the entity is drawn through the mesh's bind matrices and the
+                  // animated pose never reaches the screen. The line then says
+                  // drawn=bind -- with the frame's real instance matrix still
+                  // supplied, so found=1 -- and the gate rejects the reading on
+                  // that token alone (pose-invariant-check.sh, "drawn-with-bind-
+                  // matrices"), which is what the negative control greps for.
+                  const bool uprightDrawnWithBind = !sampled.bindPose
+                    && !sampled.skinMatrices.empty() && entityBindPoseMutation;
+                  // Always hand over the matrix this frame is actually drawn
+                  // with. The bind-pose mutation withholds the *skin* matrices;
+                  // it does not move the instance. Passing nullptr here made the
+                  // negative control fail on bones-missing:model-to-world instead
+                  // of on drawn-with-bind-matrices -- i.e. it blamed the ruler
+                  // for the very switch the control exists to test.
+                  const tf2::native::PoseUprightReading upright =
+                    tf2::native::measurePoseUpright(*binding,
+                      sampled.boneModelMatrices,
+                      uprightRowsBuilt ? uprightRows.positionRows : nullptr);
+                  traceFmt("anim: upright tick=%d ent=%d model=%s mode=%s state=%s drawn=%s found=%d missing=%s ordered=%d upDot=%.4f height=%.4f legs=%d legDev=%.4f nonFinite=%zu rowsHash=%08x",
+                    static_cast<int>(resolvedSceneTick),
+                    static_cast<int>(instance.entityIndex),
+                    instance.modelPath.c_str(),
+                    request.blendMode == tf2::native::AnimationBlendMode::PoseGrid
+                      ? "posegrid" : "legacy",
+                    ledgerState == "moving" ? "moving" : "idle",
+                    uprightDrawnWithBind ? "bind" : "skin",
+                    upright.found ? 1 : 0,
+                    upright.missing.c_str(),
+                    upright.ordered ? 1 : 0,
+                    static_cast<double>(upright.upDot),
+                    static_cast<double>(upright.heightRatio),
+                    upright.legsFound ? 1 : 0,
+                    static_cast<double>(upright.legDevDeg),
+                    upright.nonFinite,
+                    static_cast<unsigned>(uprightRowsHash));
                 }
               }
               if (!sampled.bindPose && !sampled.skinMatrices.empty()
@@ -16055,9 +16305,11 @@ bool outlineVertexExtent = false;
                       cosmeticDraw.origin[1] = instance.transform.origin[1];
                       cosmeticDraw.origin[2] = instance.transform.origin[2];
                       cosmeticDraw.hasAngles = instance.transform.hasAngles;
-                      cosmeticDraw.angles[0] = instance.transform.angles[0];
-                      cosmeticDraw.angles[1] = instance.transform.angles[1];
-                      cosmeticDraw.angles[2] = instance.transform.angles[2];
+                      // A1c: the piece rides the body's drawn placement, and the
+                      // body is drawn at its yaw (see bodyDrawAngles above).
+                      cosmeticDraw.angles[0] = bodyDrawAngles[0];
+                      cosmeticDraw.angles[1] = bodyDrawAngles[1];
+                      cosmeticDraw.angles[2] = bodyDrawAngles[2];
                       // The world pass's colour rule, unchanged: a mesh with painted
                       // slots already carries its colour in the paint family, so
                       // tinting it again would double-paint the piece.
@@ -16135,9 +16387,11 @@ bool outlineVertexExtent = false;
                     attachDraw.origin[1] = instance.transform.origin[1];
                     attachDraw.origin[2] = instance.transform.origin[2];
                     attachDraw.hasAngles = instance.transform.hasAngles;
-                    attachDraw.angles[0] = instance.transform.angles[0];
-                    attachDraw.angles[1] = instance.transform.angles[1];
-                    attachDraw.angles[2] = instance.transform.angles[2];
+                    // A1c: the held weapon is placed by the body's own rows, and
+                    // the body is drawn at its yaw (see bodyDrawAngles above).
+                    attachDraw.angles[0] = bodyDrawAngles[0];
+                    attachDraw.angles[1] = bodyDrawAngles[1];
+                    attachDraw.angles[2] = bodyDrawAngles[2];
                     // T105/task-37 Half B: the held weapon is lit by the leaf the
                     // HAND is in, read from the body's origin, not by a leaf
                     // lookup of its own -- the weapon's placed position is the
@@ -16176,6 +16430,17 @@ bool outlineVertexExtent = false;
                     // part of this feature; the bind pose IS the grip frame.
                     attachDraw.hasLocalMatrix = true;
                     std::copy(holdMatrix.begin(), holdMatrix.end(), attachDraw.localPositionRows);
+                    // T108/A1b: the hold matrix is a BONE frame composed with the
+                    // body's own pose, so it lives in the same model space the
+                    // skin matrices land in -- Source Z-up, with the animated root
+                    // now kept. The weapon's raw mesh positions are not permuted
+                    // here: holdLocal already carries the weapon's own bind frame
+                    // into the hand's bone space (T83), exactly like poseToBone
+                    // does for the body. Applying the historical Y-up permutation
+                    // to these rows would rotate the weapon a second time and it
+                    // would leave the hand; the body's rows are placement-only for
+                    // the same reason, so the weapon stays in that frame.
+                    attachDraw.sourceModelSpace = true;
                     attachReady = true;
                     char attachLine[384];
                     const auto& boneFrame =
@@ -16947,6 +17212,7 @@ bool outlineVertexExtent = false;
         if (viewModelSequenceOverride >= 0) {
           animationInput.hasSequence = true;
           animationInput.sequence = viewModelSequenceOverride;
+          animationInput.sequenceStartTick = -1;
         }
         // ---- The companion: the model the entity's index names --------------
         // Built once per distinct path. `requestedPath` is assigned even when the
@@ -18078,6 +18344,38 @@ bool outlineVertexExtent = false;
         // line describes a frame that exists.
         traceWorldDraw();
         traceOutlineDraw();
+        // G-2: prove the upright reading measured the matrix the GPU was
+        // handed, not merely one built by the same recipe. Consumed and
+        // cleared here, so an entity the renderer refused shows as gpu=-
+        // rather than as a silent pass.
+        if (!g_tracedRowsHashes.empty()) {
+          std::size_t rowsChecked = 0;
+          std::size_t rowsMismatched = 0;
+          std::size_t rowsUnverified = 0;
+          for (const auto& traced : g_tracedRowsHashes) {
+            std::uint32_t uploadedRowsHash = 0;
+            const bool uploaded = g_renderer->entityModelUploadedRowsHash(
+              traced.entityIndex, uploadedRowsHash);
+            if (!uploaded) {
+              ++rowsUnverified;
+              traceFmt("anim: rowscheck ent=%d trace=%08x gpu=- match=0",
+                static_cast<int>(traced.entityIndex),
+                static_cast<unsigned>(traced.rowsHash));
+              continue;
+            }
+            const bool match = uploadedRowsHash == traced.rowsHash;
+            ++rowsChecked;
+            if (!match) ++rowsMismatched;
+            traceFmt("anim: rowscheck ent=%d trace=%08x gpu=%08x match=%d",
+              static_cast<int>(traced.entityIndex),
+              static_cast<unsigned>(traced.rowsHash),
+              static_cast<unsigned>(uploadedRowsHash),
+              match ? 1 : 0);
+          }
+          traceFmt("anim: rowscheck summary checked=%zu mismatched=%zu unverified=%zu",
+            rowsChecked, rowsMismatched, rowsUnverified);
+          g_tracedRowsHashes.clear();
+        }
         // F0-c: the renderer cannot write the trace itself, so the frame that lost a
         // resource says so here. Printed on the frame the totals moved, so a healthy
         // run pays nothing for it.

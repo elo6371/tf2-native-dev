@@ -375,6 +375,12 @@ struct EntityModelDrawInstance {
   bool mapStaticProp = false;
   std::uint32_t body = 0;
   bool sourceModelSpace = false;
+  // G-2: FNV-1a of the rows the pose trace built for this instance, 0 when the
+  // trace is off. The renderer records the hash of the rows it actually
+  // uploads; main prints the pair after the draw and the gate refuses a
+  // mismatch, so a trace that drifts from the draw is a failed reading rather
+  // than a false PASS.
+  std::uint32_t traceRowsHash = 0;
   // A model-space placement for an instance that rides on another model's bone
   // -- a held weapon on a hand attachment. Row-major 3x4 in the same "v' = rows
   // * v" convention as buildEntityModelInstanceRows. The instance still carries
@@ -1304,6 +1310,16 @@ public:
   std::size_t entityModelInstanceRejectedBadMesh() const { return entityModelInstanceRejectedBadMesh_; }
   std::size_t entityModelInstanceRejectedNonFinite() const { return entityModelInstanceRejectedNonFinite_; }
   std::size_t entityModelInstanceRejectedBudget() const { return entityModelInstanceRejectedBudget_; }
+  // G-2: the hash of the position rows this renderer uploaded for entityIndex
+  // during its last instance update. False when that entity did not reach the
+  // GPU at all (missing mesh, refused budget), which is a different fact from a
+  // matching hash and must not read as one.
+  bool entityModelUploadedRowsHash(std::int32_t entityIndex, std::uint32_t& hash) const {
+    const auto found = entityModelUploadedRowsHash_.find(entityIndex);
+    if (found == entityModelUploadedRowsHash_.end()) return false;
+    hash = found->second;
+    return true;
+  }
   // A draw whose model layer A deliberately deferred. Separate from missingMesh
   // on purpose: one is the budget working, the other is a submitted key with
   // nothing behind it.
@@ -2555,6 +2571,10 @@ private:
   std::size_t entityModelInstanceRejectedBadMesh_ = 0;
   std::size_t entityModelInstanceRejectedNonFinite_ = 0;
   std::size_t entityModelInstanceRejectedBudget_ = 0;
+  // G-2: entityIndex -> FNV-1a of the rows uploaded for it in the last update.
+  // Cleared at the start of every update so a stale entry cannot vouch for an
+  // entity this frame did not draw.
+  std::unordered_map<std::int32_t, std::uint32_t> entityModelUploadedRowsHash_;
   // T105: the distinct lines already printed by --lighting-trace. Kept on the
   // renderer rather than as a function-static so the cap is per run and so the
   // set is released with everything else on reset. Bounded by the trace itself.
