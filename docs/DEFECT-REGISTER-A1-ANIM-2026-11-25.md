@@ -359,5 +359,16 @@ T83-3 三条过 + D-2/D-3 过 + D-1 已确认并标 DEFERRED；合入帖必须�
 - **D78（代码已写，未应用）**：`--capture-tick` 的「未请求」哨兵从 0 改成 **−1**（0 是合法首 tick）。patch `.scratch/d78/d78-capture-tick-zero.patch`（8 hunks，+9/−8，在 HEAD 17a593bd 上 `git apply --check` 通过）：`main.cpp:3906` 默认值改 −1；`:5767`、`:13730`、`:16578`、`:16622`、`:16921` 的 `> 0` 改 `>= 0`；`:6094` 的 `<= 0` 改 `< 0`；`:18257` 抓帧条件加 `captureTick >= 0`。明天锁队验证（两次 `--capture-tick 0` 的 bmp sha 相同、trace 打 `capture: armed requested=0 frame_tick=0`、64161 回归帧不变）后单独提交。
 - **LATE 锁队（23:10–01:05，单通道）**：23:15–23:50 C 全量 outline-check（PASS 后单独提交）；23:50–00:25 B 补丁 v2 编译→默认关逐字节→`BASELINE_UPDATE=1` 跑 db0-probe（pl_upward + snakewater）；00:25–00:45 A 的 `:927` 注释-only 提交（64161/26866 两帧逐字节不变）；00:45–00:50 余量；**00:50 起不再抢锁**；01:00 推 `task/*`；01:05 终帖。B 超时则与 A 换位。
 
+## 三十一、D-30、B 提前编译流程事故、v5 四条、A :927 口径、最终 exe（00:32）
+
+- **D-30（P1，单独修，不并入 instancebaseline 补丁）**：`native/src/demo_header_strtab.cpp:581` 在 dem_stringtables 路径里把 entryCount 写进 maxEntries 表；precache/userinfo 的 update 用该值算索引位宽（`[S] engine/networkstringtable.cpp:671-697`），表未满时位宽偏小、后续条目错位。修法与 v5 分开提交。
+- **流程事故（登记）**：B 在总负责人回复前就编译了 v4，违反“diff 先给我看再编译”的流程要求（同 A 22:02 抢锁并发一类）。结果无问题：默认关四臂 bmp/stdout 逐字节一致、交付树已撤回（`git diff --stat -- native/` 空），但流程记一笔；今后所有补丁先交 diff、批准后才编译。
+- **v5 必做四条（总负责人）**：①空 baseline 算作已应用、跳过属性解包、不计 applyfail（`[S] baseclientstate.cpp:1760`；消费侧 `demo_header_entity.cpp:394-399` 仍走 readEntityPropUpdates，空 payload 在 `:71` 不进循环、`:121` 返回 false）；②清空单独计数、不计入 EntryCount；③dem_stringtables 路径（`:555-557`）也写“下标→类号”，否则该路径来的 baseline 后续 update 全 orphan；④trace 加 `basetableid=`，区分“表从没记录”与“没有 update”。另：v4 注释引 `[S] :184-208` 位置错（那里是 hashtable 与构造函数）→ 改 `:665-697`。
+- **v4 裁决**：代码方向批准、默认关结果采信，不合并；v5 开关臂验收通过后再合。v4 patch sha256 `2fec0f85…`，exe `64756aa6b580d709c08501e417601e209272630c51996adc9d8af134c04df5e3`（3,786,752 B）；默认关：tick 0 bmp `59a283ca…`/stdout `4da59161…`、tick 64161 bmp `ff24fc8a…`/stdout `ac59dbe6…`（base = af9362）。
+- **A :927 提交 `d75af375`**（单文件 +3 注释行）：exe `71eae6a781b2d4b313b977ea67b64a1408df6abf20188a871fba46b49bee2abf`（3,773,952 B）；与 af9362 相比 .text/.data/.pdata/.rsrc/.reloc 段 sha 全同，103 字节差异只在 .rdata 的 PE debug/PDB 记录与 PE 头校验/时间戳；64161 帧 `2892cc3a…`、26866 帧 `1fa0a68d…` 与 A1d-1 逐字节相同。**runbook 更正：注释-only 重编不可能保持原 exe sha，判据改为「.text 相同 + 两帧相同」**。
+- **最终干净构建（HEAD d75af375）**：`native/build-final` 从空目录重建，BUILD-RC=0，final_exe_sha=`71eae6a7…`、3,773,952 B、`FINAL-VS-SHARED=IDENTICAL`；identity sourceTree=`d75af3757563`、sourceContent=`ad4d967f5cfba8d29934af449a8a92abe0b5b41fe6285124124e83b72196a679`、contentBinding=recompiled、buildUtc=2026-11-25T16:27:22Z。
+- **outline-check 未 PASS**：23:44:12 取锁、跑到 4/6 帧，按 00:50 规则 kill 放锁；PASS 与提交顺延明早，同一日志 `.scratch/c-outline-20261125.log` 追加续跑（`:1125` 已修为 `native/tools/entity_overlay_probe\.cpp$`，PASS 后单独 commit）。
+
+
 
 
