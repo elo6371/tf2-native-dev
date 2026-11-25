@@ -101,6 +101,10 @@ export TF2_NATIVE_WINDOW_SIZE="${TF2_NATIVE_WINDOW_SIZE:-1280x720}"
 cd "$(dirname "$0")"
 
 OUT=${T62_CLASS_OUT:-evidence/t62-matrix/class-pixels}
+# W3 (2026-11-25): a filtered copy of the target table may be named here so a
+# partial re-run writes its frames straight into $OUT instead of a scratch tree.
+# Unset means the full table that ships beside the pins.
+TARGETS=${T62_CLASS_TARGETS:-$OUT/targets.txt}
 PRODUCT=${T62_CLASS_PRODUCT:-native/build-nmake/tf2_demo_native.exe}
 PY=${T62_CLASS_PYTHON:-C:/Users/Administrator/.workbuddy-ai/binaries/python/versions/3.13.12/python.exe}
 TF=${T62_CLASS_TF_ROOT:-D:/SteamLibrary/steamapps/common/Team Fortress 2/tf}
@@ -186,7 +190,7 @@ run_frame_until_phase() {
   printf '%s %s %s %s %s %s\n' "${rc:-1}" "${view:-<none>}" "${ft:-<none>}" "${st:-<none>}" "${ph:-<none>}" "$attempt"
 }
 
-for path in "$PRODUCT" "$TF" "$DEMO" "$PY" "$OUT/targets.txt"; do
+for path in "$PRODUCT" "$TF" "$DEMO" "$PY" "$TARGETS"; do
   [ -e "$path" ] || { echo "FATAL: missing input: $path"; exit 2; }
 done
 [ -x "$PRODUCT" ] || { echo "FATAL: not executable: $PRODUCT"; exit 2; }
@@ -210,7 +214,7 @@ run_frame() {
     --demo "$DEMO" --capture-tick "$TICK" --playback-speed "$SPEED" \
     --capture-frame "$bmp" \
     --debug-camera "$eyeX" "$eyeY" "$eyeZ" "$CAMERA_PITCH" "$CAMERA_YAW" \
-    "$@" > "$dir/$tag.log" 2>&1
+    "$@" </dev/null > "$dir/$tag.log" 2>&1
   local rc=$?
   local view frameTick sceneTick
   view=$(grep -a -o 'gpu: world debug view=[a-z-]*' "$trace" 2>/dev/null | tail -1 | sed 's/.*view=//')
@@ -246,8 +250,24 @@ echo "  ticks=per-target (see targets.txt) speed=$SPEED camera-offset=(${CAMERA_
      " pitch=$CAMERA_PITCH yaw=$CAMERA_YAW"
 echo
 
-while read -r CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
-  case "$CLASS" in ''|'#'*) continue;; esac
+# W3 (2026-11-25, t117 merge): the table used to BE this loop's stdin. The capture
+# in the body inherited fd 0 and swallowed every row after the first target: the
+# 2026-11-25 A1c regen ran demo only and still printed CLASS-PIXELS=PASS. The rows
+# are read into memory first, every child below runs with </dev/null, and the
+# verdict refuses a partial chain.
+TARGET_ROWS=()
+while IFS= read -r __row || [ -n "$__row" ]; do
+  case "$__row" in ''|'#'*) continue;; esac
+  TARGET_ROWS+=("$__row")
+done < "$TARGETS"
+if [ "${#TARGET_ROWS[@]}" -eq 0 ]; then
+  echo "FATAL: no target rows in $TARGETS"
+  exit 2
+fi
+echo "targets: file=$TARGETS rows=${#TARGET_ROWS[@]}"
+CAPTURED=0
+for __row in "${TARGET_ROWS[@]}"; do
+  read -r CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z <<<"$__row"
   model="models/player/${CLASS}.mdl"
   dir="$OUT/${CLASS}"
   mkdir -p "$dir"
@@ -357,7 +377,7 @@ while read -r CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
   fi
 
   "$PY" t61-entityid.py "$dir/identity.bmp" "$dir/identity.summary" \
-    "$dir/animated.bmp" "$dir/off.bmp" > "$dir/entity-id.txt" 2>&1
+    "$dir/animated.bmp" "$dir/off.bmp" </dev/null > "$dir/entity-id.txt" 2>&1
   ck_rc=$?
   echo "  entity-id rc=$ck_rc"
   if [ "$ck_rc" != "0" ]; then
@@ -416,8 +436,14 @@ while read -r CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
   else
     say_fail "${CLASS}: no BODY line names $model in the id frame"
   fi
+  CAPTURED=$((CAPTURED + 1))
   echo
-done < "$OUT/targets.txt"
+done
+
+echo "targets: expected=${#TARGET_ROWS[@]} captured=$CAPTURED"
+if [ "$CAPTURED" -ne "${#TARGET_ROWS[@]}" ]; then
+  say_fail "only $CAPTURED of ${#TARGET_ROWS[@]} targets produced a frame; a partial chain cannot PASS"
+fi
 
 echo "==========================================================================="
 if [ "$fail" = "0" ]; then

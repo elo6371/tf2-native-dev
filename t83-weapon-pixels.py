@@ -233,16 +233,42 @@ def main(argv):
         fail = 1
     else:
         row = hold_rows[-1]
+        # Lead m01824 #1: the line must DECLARE the space its numbers are in and
+        # the gate must not guess one. 'source' is the Source model space the
+        # weapon is actually drawn in (Z-up, z = height; A1b); 'yup' is the
+        # historical Y-up bind frame. An unknown space is a hard FAIL: the
+        # band/lateral/depth thresholds below are written in Y-up, so a guess
+        # would move the reading without moving the picture that was measured.
+        # (G-6, deferred: rebuild those thresholds in Source Z-up directly.)
+        space = row.get('space', 'source')
+        if space not in ('source', 'yup'):
+            print('FAIL weaponAttach: unrecognised space=%r (want source|yup): the hold'
+                  ' point cannot be read without knowing its frame' % (space,))
+            return 1
         try:
-            hx, hy, hz = [float(v) for v in row['holdAt'].split(',')]
-            bx, by, bz = [float(v) for v in row['boneAt'].split(',')]
+            sx, sy, sz = [float(v) for v in row['holdAt'].split(',')]
+            bsx, bsy, bsz = [float(v) for v in row['boneAt'].split(',')]
         except (KeyError, ValueError):
             print('FAIL weaponAttach: holdAt/boneAt is not three numbers: %r' % (row,))
             return 1
+        if space == 'source':
+            # A1b: these arrive in SOURCE model space (Z-up, z = height), the frame
+            # the weapon is actually drawn in (main.cpp:16433-16443,
+            # attachDraw.sourceModelSpace=true). The band/lateral/depth rules below
+            # were written in the historical Y-up bind frame; the mapping is
+            # 'model (x,y,z) -> Source (z,x,y)' (entity_model.cpp:851-859), so
+            # source -> Y-up is (x,y,z)_yup = (source_y, source_z, source_x).
+            hx, hy, hz = sy, sz, sx
+            bx, by, bz = bsy, bsz, bsx
+        else:
+            hx, hy, hz = sx, sy, sz
+            bx, by, bz = bsx, bsy, bsz
         radius = math.sqrt(hx * hx + hy * hy + hz * hz)
-        print('HOLDPOINT source=%s bone=%s boneAt=%.1f,%.1f,%.1f holdAt=%.1f,%.1f,%.1f'
-              ' radius=%.1f' % (row.get('source', '-'), row.get('bone', '-'),
-                                bx, by, bz, hx, hy, hz, radius))
+        print('HOLDPOINT source=%s space=%s bone=%s'
+              ' boneAt=%.1f,%.1f,%.1f holdAt=%.1f,%.1f,%.1f'
+              ' yUpHoldAt=%.1f,%.1f,%.1f radius=%.1f'
+              % (row.get('source', '-'), space, row.get('bone', '-'),
+                 bsx, bsy, bsz, sx, sy, sz, hx, hy, hz, radius))
         if not (HOLD_MIN_Y <= hy <= HOLD_MAX_Y):
             print('FAIL the hold point is at y=%.1f, outside the hand band [%.0f,%.0f]'
                   ' model units (y is up)' % (hy, HOLD_MIN_Y, HOLD_MAX_Y))

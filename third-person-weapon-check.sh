@@ -234,7 +234,7 @@ run_frame() {
     --demo "$DEMO" --capture-tick "$tick" --playback-speed "$SPEED" \
     --capture-frame "$bmp" \
     --debug-camera "$eyeX" "$eyeY" "$eyeZ" "$pitch" "$yaw" \
-    "$@" > "$dir/$tag.log" 2>&1
+    "$@" </dev/null > "$dir/$tag.log" 2>&1
   local rc=$?
   local frameTick sceneTick begin_l armed_l
   frameTick=$(grep -a -o 'capture: armed requested=[0-9]* frame_tick=[0-9]*' "$trace" 2>/dev/null | tail -1 | sed 's/.*frame_tick=//')
@@ -307,7 +307,24 @@ refused_ok=0           # rows where the recording gives the class no weapon at a
 baseline_ok=0
 phase_ok=0             # rows whose every capture sat in the baseline frame's phase
 pixels_ok=0
-while read -r CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
+# W2 (2026-11-25): the rows come from an in-memory array, never from fd 0.
+# This loop used to read "$TARGETS" on stdin, and every child in the capture
+# body inherited that descriptor. A child drained the remaining rows, so the
+# loop saw EOF right after its first data row (observed cases=1 on the merged
+# tree while --dry-run, which launches nothing, still planned all 4 classes).
+# The rows are data now, and every product/python child below gets </dev/null
+# so no child can share the loop's input.
+TARGET_ROWS=()
+while read -r __row || [ -n "$__row" ]; do
+  case "$__row" in ''|'#'*) continue;; esac
+  TARGET_ROWS+=("$__row")
+done < "$TARGETS"
+if [ "${#TARGET_ROWS[@]}" -eq 0 ]; then
+  echo "FATAL: no target rows in $TARGETS"
+  exit 2
+fi
+for __row in "${TARGET_ROWS[@]}"; do
+  read -r CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z <<< "$__row"
   case "$CLASS" in ''|'#'*) continue;; esac
   dir="$OUT/$CLASS"
   mkdir -p "$dir"
@@ -469,7 +486,7 @@ while read -r CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
 
     # The weapon pixels are at the body (identity capture, side view).
     "$PY" t83-weapon-pixels.py "$dir/identity-attached.bmp" "$dir/identity-attached.summary" "$ENT" \
-      > "$dir/weapon-pixels.txt" 2>&1
+      </dev/null > "$dir/weapon-pixels.txt" 2>&1
     px_rc=$?
     sed 's/^/    /' "$dir/weapon-pixels.txt"
     echo "  weapon-pixels rc=$px_rc"
@@ -511,7 +528,7 @@ while read -r CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
 
   # N1: the identity capture of the OFF run has no attach instance at all.
   "$PY" t83-weapon-pixels.py "$dir/identity.bmp" "$dir/identity.summary" "$ENT" \
-    > "$dir/weapon-pixels-n1.txt" 2>&1
+    </dev/null > "$dir/weapon-pixels-n1.txt" 2>&1
   n1_rc=$?
   echo "  N1 off identity capture into the checker rc=$n1_rc (must be non-zero)"
   if [ "$n1_rc" = "0" ]; then
@@ -530,7 +547,7 @@ while read -r CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
   if [ -n "$n2_body" ]; then
     sed -E "s/entity: id=[0-9]+/entity: id=$n2_body/" "$dir/identity-attached.summary" > "$dir/n2-decoy.summary"
     "$PY" t83-weapon-pixels.py "$dir/identity-attached.bmp" "$dir/n2-decoy.summary" "$ENT" \
-      > "$dir/weapon-pixels-n2.txt" 2>&1
+      </dev/null > "$dir/weapon-pixels-n2.txt" 2>&1
     n2_rc=$?
     echo "  N2 attach id rewritten to the body id ($n2_body) rc=$n2_rc (must be non-zero)"
     if [ "$n2_rc" = "0" ]; then
@@ -551,7 +568,7 @@ while read -r CLASS ENT TICK ORIGIN_X ORIGIN_Y ORIGIN_Z; do
     echo "frame: product sha256=$PRODUCT_SHA"
   } >> "$dir/weapon-pixels.txt"
   echo
-done < "$TARGETS"
+done
 
 # N3, once: the flag rejects a value it cannot honour.
 #
@@ -573,7 +590,7 @@ rm -f "$N3_BMP"
   --settings-file "$TP_SETTINGS" --ui-settings-file "$TP_UI" \
   --demo "$DEMO" --capture-tick 0 --playback-speed "$SPEED" \
   --capture-frame "$N3_BMP" \
-  --player-weapon-attach bogus > "$N3_LOG" 2>&1
+  --player-weapon-attach bogus </dev/null > "$N3_LOG" 2>&1
 n3_rc=$?
 if [ "$n3_rc" = "13" ]; then
   echo "  OK   N3 --player-weapon-attach bogus exits 13 (the documented rejection code)"
@@ -584,6 +601,16 @@ if [ ! -e "$N3_BMP" ]; then
   echo "  OK   the refused run wrote no frame: the typo never reached the render loop"
 else
   say_fail "N3 the refused run still wrote $N3_BMP: the bad value was honoured somewhere"
+fi
+
+# Lead m01824 #2: the gate must account for every row it was handed. The fd0
+# defect (W2) silently ran one class out of four; counting only what ran is how
+# that stayed invisible for months, so the count is now checked against the
+# list itself and a short run cannot PASS no matter how green the rows are.
+EXPECTED_ROWS=${#TARGET_ROWS[@]}
+if [ "$cases" -ne "$EXPECTED_ROWS" ]; then
+  say_fail "the loop ran $cases of $EXPECTED_ROWS target rows in $TARGETS: a gate that"
+  say_fail "  silently skips rows cannot PASS (the fd0 defect ran 1 of 4 for months)"
 fi
 
 echo "==========================================================================="
