@@ -15136,9 +15136,29 @@ bool outlineVertexExtent = false;
             draw.origin[1] = instance.transform.origin[1];
             draw.origin[2] = instance.transform.origin[2];
             draw.hasAngles = instance.transform.hasAngles;
-            draw.angles[0] = instance.transform.angles[0];
-            draw.angles[1] = instance.transform.angles[1];
-            draw.angles[2] = instance.transform.angles[2];
+            // A1c: a player body is DRAWN at its yaw, never at the eye angles.
+            // Source feeds the view's pitch to the body_pitch pose parameter
+            // (request.pose.aimPitch below already does exactly that); putting
+            // m_angEyeAngles[0] into the draw matrix as well rotated the whole
+            // body by the view pitch -- the gate traces carried pitch=51.176 at
+            // ent=2/tick=17895 and pitch=84.353 at ent=8/tick=26866, and the
+            // upright reading built from these rows inherited that tilt, so the
+            // same pitch was counted twice. Roll is the same kind of view
+            // instance, so both are zeroed here; only yaw places a CTFPlayer
+            // body (T105-n30: the drawn body's yaw IS viewYaw).
+            // A1c: a player BODY is drawn at its yaw. This loop also draws
+            // props that reach the entity pass; their transform angles are
+            // m_angRotation (a dropped weapon's or a grenade's real pitch and
+            // roll), so the clean-up is gated on the same `player` flag the
+            // budget split uses -- only a player's eye angles are the view.
+            const float bodyDrawAngles[3] = {
+              player ? 0.0f : instance.transform.angles[0],
+              instance.transform.angles[1],
+              player ? 0.0f : instance.transform.angles[2]
+            };
+            draw.angles[0] = bodyDrawAngles[0];
+            draw.angles[1] = bodyDrawAngles[1];
+            draw.angles[2] = bodyDrawAngles[2];
             // T105/task-37 Half B: the player's own leaf bake. The origin is the
             // entity's, not the eye's -- a model is lit where it stands, and the
             // eye can be a view-height above the floor in a different leaf.
@@ -16285,9 +16305,11 @@ bool outlineVertexExtent = false;
                       cosmeticDraw.origin[1] = instance.transform.origin[1];
                       cosmeticDraw.origin[2] = instance.transform.origin[2];
                       cosmeticDraw.hasAngles = instance.transform.hasAngles;
-                      cosmeticDraw.angles[0] = instance.transform.angles[0];
-                      cosmeticDraw.angles[1] = instance.transform.angles[1];
-                      cosmeticDraw.angles[2] = instance.transform.angles[2];
+                      // A1c: the piece rides the body's drawn placement, and the
+                      // body is drawn at its yaw (see bodyDrawAngles above).
+                      cosmeticDraw.angles[0] = bodyDrawAngles[0];
+                      cosmeticDraw.angles[1] = bodyDrawAngles[1];
+                      cosmeticDraw.angles[2] = bodyDrawAngles[2];
                       // The world pass's colour rule, unchanged: a mesh with painted
                       // slots already carries its colour in the paint family, so
                       // tinting it again would double-paint the piece.
@@ -16365,9 +16387,11 @@ bool outlineVertexExtent = false;
                     attachDraw.origin[1] = instance.transform.origin[1];
                     attachDraw.origin[2] = instance.transform.origin[2];
                     attachDraw.hasAngles = instance.transform.hasAngles;
-                    attachDraw.angles[0] = instance.transform.angles[0];
-                    attachDraw.angles[1] = instance.transform.angles[1];
-                    attachDraw.angles[2] = instance.transform.angles[2];
+                    // A1c: the held weapon is placed by the body's own rows, and
+                    // the body is drawn at its yaw (see bodyDrawAngles above).
+                    attachDraw.angles[0] = bodyDrawAngles[0];
+                    attachDraw.angles[1] = bodyDrawAngles[1];
+                    attachDraw.angles[2] = bodyDrawAngles[2];
                     // T105/task-37 Half B: the held weapon is lit by the leaf the
                     // HAND is in, read from the body's origin, not by a leaf
                     // lookup of its own -- the weapon's placed position is the
