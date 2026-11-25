@@ -15969,18 +15969,27 @@ bool outlineVertexExtent = false;
                   : static_cast<double>(pelvisMatrices[0][7]);
                 const double pelvisZ = pelvisMatrices.empty() ? 0.0
                   : static_cast<double>(pelvisMatrices[0][11]);
-                const double drawPitch = instance.transform.hasAngles
+                // G-8: the old name `drawPitch` claimed the pose was drawn at
+                // the demo's view pitch. It was not: this is the eye pitch
+                // (m_angEyeAngles[0]) that feeds body_pitch, while a player body
+                // is drawn at its yaw only (A1c). Keep both numbers side by side
+                // so a reader can tell a pose reading apart from a draw angle.
+                const double eyePitch = instance.transform.hasAngles
                   ? static_cast<double>(instance.transform.angles[0]) : 0.0;
+                const double drawnPitch = static_cast<double>(draw.angles[0]);
                 const double drawYaw = instance.transform.hasAngles
                   ? static_cast<double>(instance.transform.angles[1]) : 0.0;
-                traceFmt("anim: posecheck tick=%d ent=%d model=%s mode=%s state=%s pitch=%.3f yaw=%.3f cycle=%.6f frame=%d localFrame=%d moveX=%.4f moveY=%.4f aimYaw=%.3f aimPitch=%.3f aimW=%.4f pelvis=%.4f,%.4f,%.4f bones=%zu origin=%.3f,%.3f,%.3f",
+                traceFmt("anim: posecheck tick=%d sceneTick=%d serverTick=%d ent=%d model=%s mode=%s state=%s pitch=%.3f drawnPitch=%.3f yaw=%.3f cycle=%.6f frame=%d localFrame=%d moveX=%.4f moveY=%.4f aimYaw=%.3f aimPitch=%.3f aimW=%.4f pelvis=%.4f,%.4f,%.4f bones=%zu origin=%.3f,%.3f,%.3f",
                   static_cast<int>(resolvedSceneTick),
+                  static_cast<int>(resolvedSceneTick),
+                  static_cast<int>(g_sceneResolvedServerTick),
                   static_cast<int>(instance.entityIndex),
                   instance.modelPath.c_str(),
                   request.blendMode == tf2::native::AnimationBlendMode::PoseGrid
                     ? "posegrid" : "legacy",
                   ledgerState.c_str(),
-                  drawPitch,
+                  eyePitch,
+                  drawnPitch,
                   drawYaw,
                   static_cast<double>(request.cycle),
                   sampled.frame,
@@ -16018,18 +16027,33 @@ bool outlineVertexExtent = false;
                                                  static_cast<double>(bm[idx][7]),
                                                  static_cast<double>(bm[idx][11])};
                   };
-                  const auto headPos = boneAt(6);
-                  const auto neckPos = boneAt(5);
-                  const auto hipLPos = boneAt(13);
-                  const auto handLPos = boneAt(19);
-                  const auto handRPos = boneAt(20);
-                  traceFmt("anim: posebones tick=%d ent=%d model=%s mode=%s bones=%zu bbox=(%.3f,%.3f,%.3f)..(%.3f,%.3f,%.3f) head=(%.3f,%.3f,%.3f) neck=(%.3f,%.3f,%.3f) hipL=(%.3f,%.3f,%.3f) handL=(%.3f,%.3f,%.3f) handR=(%.3f,%.3f,%.3f)",
+                  // G-8: a fixed matrix slot is not a bone. demo.mdl's slot 6 is
+                  // bip_upperArm_L (its head is 16) while soldier.mdl happens to
+                  // have the head at 6, so the old slot read passed one model and
+                  // lied about the other. Resolve by name; keep the old slot only
+                  // as a fallback so a model missing the name still prints a row,
+                  // and let bonesByName expose that a fallback happened.
+                  int bonesByName = 0;
+                  auto namedBone = [&](const char* name, std::size_t legacy) {
+                    const int idx = tf2::native::pose_upright_detail::renderBone(*binding, name);
+                    if (idx >= 0) { ++bonesByName; return static_cast<std::size_t>(idx); }
+                    return legacy;
+                  };
+                  const auto headPos = boneAt(namedBone("bip_head", 6));
+                  const auto neckPos = boneAt(namedBone("bip_neck", 5));
+                  const auto hipLPos = boneAt(namedBone("bip_hip_L", 13));
+                  const auto handLPos = boneAt(namedBone("bip_hand_L", 19));
+                  const auto handRPos = boneAt(namedBone("bip_hand_R", 20));
+                  traceFmt("anim: posebones tick=%d sceneTick=%d serverTick=%d ent=%d model=%s mode=%s bones=%zu bonesByName=%d bbox=(%.3f,%.3f,%.3f)..(%.3f,%.3f,%.3f) head=(%.3f,%.3f,%.3f) neck=(%.3f,%.3f,%.3f) hipL=(%.3f,%.3f,%.3f) handL=(%.3f,%.3f,%.3f) handR=(%.3f,%.3f,%.3f)",
                     static_cast<int>(resolvedSceneTick),
+                    static_cast<int>(resolvedSceneTick),
+                    static_cast<int>(g_sceneResolvedServerTick),
                     static_cast<int>(instance.entityIndex),
                     instance.modelPath.c_str(),
                     request.blendMode == tf2::native::AnimationBlendMode::PoseGrid
                       ? "posegrid" : "legacy",
                     bm.size(),
+                    bonesByName,
                     lo[0], lo[1], lo[2], hi[0], hi[1], hi[2],
                     headPos[0], headPos[1], headPos[2],
                     neckPos[0], neckPos[1], neckPos[2],
@@ -16458,10 +16482,17 @@ bool outlineVertexExtent = false;
                       // One line per (class, hold source, bone, weapon) actually
                       // placed: the reading a reviewer uses to check that each class
                       // got a WEAPON and not an arbitrary bone.
-                      traceFmt("weaponAttach: class=%s ent=%d source=%s bone=%d body=%s "
+                      // The tick pair is the instant this signature was first
+                      // placed, not a per-tick sample: the line is deduplicated
+                      // per (class, source, bone, weapon). It is here so a
+                      // reader can tell how far the snapshot behind an
+                      // attachment reading lags the scene clock.
+                      traceFmt("weaponAttach: class=%s ent=%d sceneTick=%d serverTick=%d source=%s bone=%d body=%s "
                         "weaponEnt=%d weaponClass=%s weapon=%s worldIndex=%d family=%u "
                         "boneAt=%.1f,%.1f,%.1f holdAt=%.1f,%.1f,%.1f",
                         instance.className.c_str(), static_cast<int>(instance.entityIndex),
+                        static_cast<int>(resolvedSceneTick),
+                        static_cast<int>(g_sceneResolvedServerTick),
                         held->second.holdSource.c_str(), static_cast<int>(held->second.holdBone),
                         instance.modelPath.c_str(), attachDraw.entityIndex,
                         held->second.lookup.weaponClassName.c_str(),
