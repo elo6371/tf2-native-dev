@@ -3903,7 +3903,8 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   // overlay is new pixels, so a run asks for them or gets none.
   bool hudBroadcastCli = false;
   std::filesystem::path dumpEntityMaterialsPath;
-  std::int64_t captureTick = 0;
+  // D78: -1 is 'not requested'; 0 is the first tick and is a legal request.
+  std::int64_t captureTick = -1;
   bool captureTickRejected = false;
   // N27 (2026-11-23): "--capture-sequence <dir> <startTick> <count>" writes one
   // BMP per CONSECUTIVE tick. It reuses the T27 tick hold below: after a frame is
@@ -5764,7 +5765,7 @@ bool outlineVertexExtent = false;
     // a refusal instead of a priority rule.
     captureSequenceRejected = true;
   }
-  if (!captureSequenceDir.empty() && captureTick > 0) {
+  if (!captureSequenceDir.empty() && captureTick >= 0) {
     // Same reason: --capture-tick names one tick and the sequence names all of
     // them from <startTick>. Two answers to the same question is a refusal.
     captureSequenceRejected = true;
@@ -6091,7 +6092,7 @@ bool outlineVertexExtent = false;
   // run (camera script, hidden window, capture tick) does not unless it passes
   // --analysis-scan, so every existing runner keeps its old load time.
   const bool analysisScanEnabled = analysisScanRequested
-      || (cameraScriptPath.empty() && !hiddenWindow && captureTick <= 0);
+      || (cameraScriptPath.empty() && !hiddenWindow && captureTick < 0);
   if (demoTickAuditRequested || analysisScanEnabled) {
     demoNetworkSummary.tickAuditCapture = &demoTickAuditCapture;
     if (analysisScanEnabled) demoTickAuditCapture.enableMotionCensus(true);
@@ -13727,7 +13728,7 @@ bool outlineVertexExtent = false;
         // tick exact by construction rather than by retrying, which is what
         // a pinned pixel diff needs. The hold lasts one frame: the draw that
         // satisfies it disarms the capture and the next iteration resumes.
-        if (captureArmed && captureTick > 0 && g_playback.tick > captureTick) {
+        if (captureArmed && captureTick >= 0 && g_playback.tick > captureTick) {
           g_playback.tick = static_cast<std::int32_t>(captureTick);
           g_playbackControl.noteExternalCursor(g_playback.tick);
           g_playbackControl.resetAccumulator();
@@ -16575,7 +16576,7 @@ bool outlineVertexExtent = false;
             // Only on the frame that is about to be captured: the capture
             // arms on this same iteration and prints its own frame_tick,
             // so the ledger and the picture are the same moment.
-            if (worldDebugView == 9 && captureArmed && captureTick > 0
+            if (worldDebugView == 9 && captureArmed && captureTick >= 0
                 && g_playback.tick >= captureTick) {
               const int entityId = static_cast<int>(draws.size()) + 1;
               if (tf2::native::encodeEntityId(entityId, draw.color)) {
@@ -16619,7 +16620,7 @@ bool outlineVertexExtent = false;
                 // is taken the same way the ledger takes a body's (draws.size()+1
                 // at the moment of the push), and the line carries attach=1 plus
                 // the body's entity so a reader can join it to that body.
-                if (worldDebugView == 9 && captureArmed && captureTick > 0
+                if (worldDebugView == 9 && captureArmed && captureTick >= 0
                     && g_playback.tick >= captureTick) {
                   const int attachId = static_cast<int>(draws.size()) + 1;
                   if (tf2::native::encodeEntityId(attachId, attachDraw.color)) {
@@ -16918,7 +16919,7 @@ bool outlineVertexExtent = false;
         // with the same three-way player test that loop uses, so the filter
         // cannot disagree with what was drawn.
         std::unordered_set<std::uint16_t> traceEntities;
-        if (captureArmed && captureTick > 0
+        if (captureArmed && captureTick >= 0
             && static_cast<std::int64_t>(g_playback.tick) >= captureTick) {
           for (const auto& traceCandidate : drawCandidates) {
             const bool tracePlayer = traceCandidate.className.find("Player") != std::string::npos
@@ -18254,7 +18255,12 @@ bool outlineVertexExtent = false;
       // a different size than the one the import resolved against, and where a
       // stale rectangle would make the frame comparison measure the wrong region.
       if (captureArmed && g_renderer) hudApplyRects(window);
-      if (g_renderer && captureArmed && g_playback.tick >= captureTick) {
+      // D78: only an explicit --capture-tick gates the frame. Without one the
+      // sentinel is -1 and the capture still fires on the first draw, which is
+      // what --capture-frame alone has always meant (frame-capture-check.sh,
+      // minimap-hud-check.sh).
+      if (g_renderer && captureArmed
+          && (captureTick < 0 || g_playback.tick >= captureTick)) {
         // R1: the pass family is armed beside the frame it describes, so both are
         // consumed by the same draw. Cleared inside the renderer when it writes.
         renderer.setPassDepthPrefix(capturePassDepthPrefix.wstring());
