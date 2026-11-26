@@ -1122,10 +1122,14 @@ else
   else
     ok "  OK   the dependency list is scoped to its target: entity_overlay_probe does not compile projectile_track_probe.cpp"
   fi
-  if printf '%s\n' "$_probe_deps" | grep -q 'native/src/demo_header\.cpp$'; then
-    ok "  OK   the same list names demo_header.cpp, a source that target does compile"
+  # demo_header.cpp is compiled into tf2_core (native/cmake/tf2-libraries.cmake:32),
+  # not into this probe; entity_overlay_probe only links tf2_core
+  # (native/cmake/tf2-probes-core.cmake:26). Assert the probe's own translation
+  # unit, which is the only source its DependInfo can legally list.
+  if printf '%s\n' "$_probe_deps" | grep -q 'native/tools/entity_overlay_probe\.cpp$'; then
+    ok "  OK   the same list names entity_overlay_probe.cpp, the target's own source"
   else
-    echo "  FAIL the list read for entity_overlay_probe does not name demo_header.cpp, so it is not that target's list"
+    echo "  FAIL the list read for entity_overlay_probe does not name entity_overlay_probe.cpp, so it is not that target's list"
     fail=1; harness_broken=1
   fi
 fi
