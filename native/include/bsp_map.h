@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -153,6 +154,34 @@ struct BspStaticProp {
   std::uint8_t flags = 0;
 };
 
+// DB-3 S2: brush entity classification and refusal reason.
+//   Static:     drawn at compile-time/static pose (default on)
+//   Dynamic:    moving/toggle/breakable brush; drawn via entity path when
+//               --world-dynamic-brush is on, refused as MovingDynamicOff when off
+//   NoDrawClip: trigger/clip/nodraw volumes that are never rendered ([S])
+//   Unknown:    unrecognized classname or unnamed; refused and named explicitly
+enum class BspBrushKind {
+  Static,
+  Dynamic,
+  NoDrawClip,
+  Unknown,
+};
+
+enum class BspBrushRefusalReason {
+  MovingDynamicOff,
+  NoDrawClip,
+  UnknownClass,
+};
+
+inline const char* bspBrushRefusalReasonName(BspBrushRefusalReason reason) {
+  switch (reason) {
+    case BspBrushRefusalReason::MovingDynamicOff: return "dynamic-off";
+    case BspBrushRefusalReason::NoDrawClip: return "nodraw-clip";
+    case BspBrushRefusalReason::UnknownClass: return "unknown-class";
+  }
+  return "unknown-class";
+}
+
 // D-14 (2026-11-09): a brush model this parser refuses to draw, named. The
 // counters in BspMap say how many; a count cannot say WHICH, and 84 refusals
 // read the same whether they are 84 doors or 84 trains. One row per refused
@@ -165,7 +194,9 @@ struct BspRefusedBrushModel {
   std::int32_t modelIndex = 0;   // the N in the entity's "model" key (*N)
   std::int32_t firstFace = 0;    // dmodel firstface (lump 14)
   std::int32_t faceCount = 0;    // dmodel face count (lump 14)
-  bool moving = false;           // true: skippedMoving; false: unknown classname
+  bool moving = false;           // legacy flag kept for S2 compatibility (moving/non-empty)
+  BspBrushKind kind = BspBrushKind::Unknown;
+  BspBrushRefusalReason reason = BspBrushRefusalReason::UnknownClass;
 };
 
 // DB-2 (2026-11-26, E/map-materials): a brush model this parser keeps OUT of
@@ -302,6 +333,18 @@ struct BspMap {
   std::size_t brushModelsDrawn = 0;
   std::size_t brushModelsSkippedMoving = 0;
   std::size_t brushModelsSkippedUnknown = 0;
+  // DB-3 S2: three-way refusal breakdown preserving the legacy counters above.
+  // With --world-dynamic-brush on, dynamic classes leave skippedMoving into
+  // dynamicBrushModels, while nodraw/trigger classes stay in skippedMoving (for
+  // S2 compatibility until S3) and also count in brushModelsRefusedNoDraw.
+  std::size_t brushModelsDynamicSkippedOff = 0;
+  std::size_t brushModelsRefusedNoDraw = 0;
+  std::size_t brushFacesRefusedNoDraw = 0;
+  std::size_t brushModelsRefusedUnknown = 0;
+  std::map<std::string, std::size_t> brushRefusedMovingOffCensus;
+  std::map<std::string, std::size_t> brushRefusedNoDrawCensus;
+  std::map<std::string, std::size_t> brushRefusedNoDrawFacesCensus;
+  std::map<std::string, std::size_t> brushRefusedUnknownCensus;
   // D-14: the rows behind those two counts, in the order the dmodel index walks
   // them. Additive by construction: every refused model is pushed here at the
   // moment its counter is incremented, and no counter is derived from this
@@ -614,5 +657,11 @@ public:
   static bool leafAmbientAt(BspMap& map, float x, float y, float z, BspLeafAmbientCube& out);
   static const char* leafAmbientModeName(BspLeafAmbientMode mode);
 };
+
+// DB-3 S2: brush entity class taxonomy helpers (pure functions, unit/probe testable).
+bool brushClassIsNoDrawClip(const std::string& name);
+BspBrushKind classifyBrushEntityClass(
+    const std::string& name,
+    const std::vector<std::string>& extraStaticClasses = {});
 
 } // namespace tf2::native

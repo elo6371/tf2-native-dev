@@ -894,32 +894,8 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
   // M4 gate: the classes named on the command line are added to the whitelist for
   // one run (`--world-allow-class`). The default list is untouched, so a normal run
   // parses exactly what it parsed before this flag existed.
-  const auto brushClassIsStatic = [&extraStaticClasses](const std::string& name) {
-    if (name == "func_brush" || name == "func_wall" || name == "func_lod"
-        || name == "func_illusionary") return true;
-    for (const auto& extra : extraStaticClasses) if (extra == name) return true;
-    return false;
-  };
-  // DB-2: the brush classes that can move while the demo plays. The list is the
-  // twelve VISIBLE_BRUSH_ENTITIES of [DA] map.rs:35-48 minus the four this
-  // parser already draws statically (func_brush, func_wall, func_illusionary,
-  // func_lod): a class in both lists would be drawn twice, once at the pose VBSP
-  // compiled and once at the entity's pose. func_respawnroomvisualizer is
-  // CFuncBrush with its own Spawn (game/server/tf/func_respawnroom.cpp:27,
-  // :393-400) and is named by DB-3's whitelist, so it belongs here too.
-  //
-  // A class NOT in this list is refused exactly as before: with the switch on,
-  // the parser only ever MOVES a model out of the static buffer when it knows the
-  // class is drawn by an entity that can move it. An unknown classname still
-  // lands in brushModelsSkippedUnknown, and a classless model still lands there.
-  const auto brushClassIsDynamic = [](const std::string& name) {
-    return name == "func_wall_toggle" || name == "func_door"
-      || name == "func_door_rotating" || name == "func_movelinear"
-      || name == "func_water" || name == "func_water_analog" || name == "momentary_door"
-      || name == "func_rotating" || name == "func_tracktrain"
-      || name == "func_breakable" || name == "func_physbox"
-      || name == "func_physbox_multiplayer" || name == "func_respawnroomvisualizer";
-  };
+  // DB-3 S2: static/dynamic/nodraw-clip classification is implemented by
+  // classifyBrushEntityClass() so probes and tests share the same taxonomy.
   std::vector<char> modelDrawn(modelCount, 0);
   // DB-2: which brush models move, and the row each one owns in
   // dynamicBrushModels. A model is in at most one of the two sets, so the static
@@ -941,7 +917,8 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     if (index == 0) continue;   // worldspawn is always drawn
     ++map.brushModelsTotal;
     const auto& className = modelClassName[index];
-    if (brushClassIsStatic(className)) {
+    const BspBrushKind brushKind = classifyBrushEntityClass(className, extraStaticClasses);
+    if (brushKind == BspBrushKind::Static) {
       modelDrawn[index] = 1;
       ++map.brushModelsDrawn;
       // N20: which drawn models carry a translation. func_lod is excluded on
@@ -964,7 +941,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       } else {
         ++map.brushOriginNoOrigin;
       }
-    } else if (drawDynamicBrushes && brushClassIsDynamic(className)) {
+    } else if (drawDynamicBrushes && brushKind == BspBrushKind::Dynamic) {
       // DB-2: kept out of the static world and named as a binding target. The
       // counters that describe the static parse (brushModelsDrawn, brushFacesDrawn,
       // brushFacesSkipped) are untouched, so the static half reports the same
@@ -982,24 +959,39 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       dynamic.faceCount = modelFaces;
       map.dynamicBrushModels.push_back(dynamic);
     } else {
-      // D-14: name the refusal. The two counters keep their exact meaning and
-      // nothing below reads this vector -- no face, triangle or draw decision
-      // depends on it -- so this row adds to the reading instead of changing it.
-      // Without it "skippedMoving=84" cannot be checked against a map: the same
-      // 84 is produced by 84 doors and by 84 trains.
+      // D-14 + DB-3 S2: classify the refusal into Dynamic (off arm), NoDrawClip,
+      // or Unknown while preserving the legacy skippedMoving/skippedUnknown and
+      // refused.moving readings untouched until S3 wires main.cpp & the gate.
       BspRefusedBrushModel refused;
       refused.entityIndex = modelEntityIndex[index];
       refused.className = className;
       refused.modelIndex = static_cast<std::int32_t>(index);
       refused.firstFace = modelFirst;
       refused.faceCount = modelFaces;
-      refused.moving = !className.empty();
-      map.brushModelsRefused.push_back(refused);
-      if (className.empty()) {
-        ++map.brushModelsSkippedUnknown;
-      } else {
+      refused.kind = brushKind;
+      const std::string censusKey = className.empty() ? "(none)" : className;
+      if (brushKind == BspBrushKind::Dynamic) {
+        refused.moving = true;
+        refused.reason = BspBrushRefusalReason::MovingDynamicOff;
         ++map.brushModelsSkippedMoving;
+        ++map.brushModelsDynamicSkippedOff;
+        ++map.brushRefusedMovingOffCensus[censusKey];
+      } else if (brushKind == BspBrushKind::NoDrawClip) {
+        refused.moving = true;
+        refused.reason = BspBrushRefusalReason::NoDrawClip;
+        ++map.brushModelsSkippedMoving;
+        ++map.brushModelsRefusedNoDraw;
+        map.brushFacesRefusedNoDraw += static_cast<std::size_t>(modelFaces);
+        ++map.brushRefusedNoDrawCensus[censusKey];
+        map.brushRefusedNoDrawFacesCensus[censusKey] += static_cast<std::size_t>(modelFaces);
+      } else {
+        refused.moving = false;
+        refused.reason = BspBrushRefusalReason::UnknownClass;
+        ++map.brushModelsSkippedUnknown;
+        ++map.brushModelsRefusedUnknown;
+        ++map.brushRefusedUnknownCensus[censusKey];
       }
+      map.brushModelsRefused.push_back(refused);
     }
   }
   const auto faceIsDrawable = [&](std::int32_t faceIndex) {
@@ -2249,4 +2241,55 @@ int BspParser::countVisibleClusters(const BspMap& map, int fromCluster) {
   }
   return visible;
 }
+
+bool brushClassIsNoDrawClip(const std::string& name) {
+  if (name.rfind("trigger_", 0) == 0) return true;
+  return name == "func_nobuild"
+    || name == "func_regenerate"
+    || name == "func_respawnroom"
+    || name == "func_nogrenades"
+    || name == "dispenser_touch_trigger"
+    || name == "func_dustmotes"
+    || name == "func_achievement"
+    || name == "func_clip_vphysics"
+    || name == "func_occluder"
+    || name == "func_areaportal"
+    || name == "func_areaportalwindow"
+    || name == "func_nav_blocker"
+    || name == "func_nav_avoidance_obstacle"
+    || name == "func_nav_prefer"
+    || name == "func_capturezone"
+    || name == "func_changeclass"
+    || name == "func_flagdetectionzone"
+    || name == "func_buyzone"
+    || name == "func_bomb_target"
+    || name == "func_hostage_rescue"
+    || name == "func_precipitation"
+    || name == "func_smokevolume";
+}
+
+BspBrushKind classifyBrushEntityClass(
+    const std::string& name,
+    const std::vector<std::string>& extraStaticClasses) {
+  if (name == "func_brush" || name == "func_wall" || name == "func_lod"
+      || name == "func_illusionary") {
+    return BspBrushKind::Static;
+  }
+  for (const auto& extra : extraStaticClasses) {
+    if (extra == name) return BspBrushKind::Static;
+  }
+  if (name == "func_wall_toggle" || name == "func_door"
+      || name == "func_door_rotating" || name == "func_movelinear"
+      || name == "func_water" || name == "func_water_analog" || name == "momentary_door"
+      || name == "func_rotating" || name == "func_tracktrain"
+      || name == "func_breakable" || name == "func_physbox"
+      || name == "func_physbox_multiplayer" || name == "func_respawnroomvisualizer") {
+    return BspBrushKind::Dynamic;
+  }
+  if (brushClassIsNoDrawClip(name)) {
+    return BspBrushKind::NoDrawClip;
+  }
+  return BspBrushKind::Unknown;
+}
+
 }

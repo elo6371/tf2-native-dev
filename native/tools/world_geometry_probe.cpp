@@ -172,6 +172,8 @@ int main(int argc, char** argv) {
   // belongs to; only this says whether the cull-back pass has any right to drop
   // that triangle.
   bool dumpFaceTriangles = false;
+  bool brushLedger = false;
+  bool worldDynamicBrush = false;
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--tf-root") == 0 && i + 1 < argc) tfRoot = argv[++i];
     else if (std::strcmp(argv[i], "--map") == 0 && i + 1 < argc) mapPath = argv[++i];
@@ -189,6 +191,8 @@ int main(int argc, char** argv) {
       }
     }
     else if (std::strcmp(argv[i], "--face-triangles") == 0) dumpFaceTriangles = true;
+    else if (std::strcmp(argv[i], "--brush-ledger") == 0) brushLedger = true;
+    else if (std::strcmp(argv[i], "--world-dynamic-brush") == 0) worldDynamicBrush = true;
     else if (std::strcmp(argv[i], "--dump-lightmap") == 0 && i + 1 < argc) dumpLightmapPath = argv[++i];
     else if (std::strcmp(argv[i], "--triangle-limit") == 0 && i + 1 < argc) triangleLimit = static_cast<std::size_t>(std::stoull(argv[++i]));
     else if (std::strcmp(argv[i], "--ray-down") == 0 && i + 1 < argc) {
@@ -232,7 +236,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   BspMap map;
-  if (!tf2::native::BspParser::parse(bytes, map, triangleLimit, atlasWidth)) {
+  if (!tf2::native::BspParser::parse(bytes, map, triangleLimit, atlasWidth, false, false, {}, worldDynamicBrush)) {
     std::printf("geometry status=parse-failed map=%s triangles=%zu reason=the bsp parser rejected the file\n",
                 mapPath.c_str(), map.triangles.size());
     return 1;
@@ -1133,6 +1137,39 @@ int main(int argc, char** argv) {
   if (virtualFallbackOrient) {
     std::printf("geometry fallback-orient evaluated=%zu flipped=%zu\n",
                 virtualFlipEvaluated, virtualFlipApplied);
+  }
+  if (brushLedger) {
+    const std::size_t dynamicModels = map.dynamicBrushModels.size();
+    const std::size_t sumParts =
+        map.brushModelsDrawn + dynamicModels + map.brushModelsDynamicSkippedOff
+        + map.brushModelsRefusedNoDraw + map.brushModelsRefusedUnknown;
+    const bool balanceOk = (sumParts == map.brushModelsTotal);
+    const std::size_t legacyRefused =
+        map.brushModelsSkippedMoving + map.brushModelsSkippedUnknown;
+    const bool legacyOk =
+        (map.brushModelsDrawn + dynamicModels + legacyRefused == map.brushModelsTotal);
+    for (const auto& kv : map.brushRefusedNoDrawCensus) {
+      const auto faceIt = map.brushRefusedNoDrawFacesCensus.find(kv.first);
+      const std::size_t fcount = faceIt != map.brushRefusedNoDrawFacesCensus.end() ? faceIt->second : 0u;
+      std::printf("db3: world brush refused class=%s models=%zu faces=%zu reason=nodraw-clip\n",
+                  kv.first.c_str(), kv.second, fcount);
+    }
+    for (const auto& kv : map.brushRefusedMovingOffCensus) {
+      std::printf("db3: world brush refused class=%s models=%zu reason=dynamic-off\n",
+                  kv.first.c_str(), kv.second);
+    }
+    for (const auto& kv : map.brushRefusedUnknownCensus) {
+      std::printf("db3: world brush refused class=%s models=%zu reason=unknown-class\n",
+                  kv.first.c_str(), kv.second);
+    }
+    std::printf("db3: world brush ledger dynamicBrush=%s total=%zu drawn=%zu dynamic=%zu dynamicOff=%zu refusedNodraw=%zu refusedNodrawFaces=%zu refusedUnknown=%zu legacySkippedMoving=%zu legacySkippedUnknown=%zu balance=%s\n",
+                worldDynamicBrush ? "on" : "off",
+                map.brushModelsTotal, map.brushModelsDrawn, dynamicModels,
+                map.brushModelsDynamicSkippedOff, map.brushModelsRefusedNoDraw,
+                map.brushFacesRefusedNoDraw, map.brushModelsRefusedUnknown,
+                map.brushModelsSkippedMoving, map.brushModelsSkippedUnknown,
+                (balanceOk && legacyOk) ? "pass" : "fail");
+    if (!balanceOk || !legacyOk) return 1;
   }
   return 0;
 }
