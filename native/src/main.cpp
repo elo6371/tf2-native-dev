@@ -13999,6 +13999,11 @@ bool outlineVertexExtent = false;
   }
   bool captureArmed = !captureFramePath.empty();
   bool captureRequested = false;
+  // D84-4: number of drawn frames where advance() asked to step past the
+  // explicit --capture-tick pin and the step was clamped to the exact
+  // remaining span. Accumulating that overshoot over drawn ticks is the D-84
+  // nondeterminism; the counter is diagnostic only and defaults to 0.
+  std::uint64_t captureOvershootClamped = 0;
   // T61.1 review 2, P1: set when the id view could not give every drawn body its
   // own colour. The capture still happens (the frame on disk is real), but the
   // run refuses to report success, because a merged colour decodes as one body.
@@ -14125,7 +14130,27 @@ bool outlineVertexExtent = false;
       g_playbackControl.syncTransport(g_playback.paused, g_playback.reverse, g_playback.speed);
       const std::int32_t advanced = g_playbackControl.advance(elapsed);
       if (advanced != 0) {
-        g_playback.tick += advanced;
+        std::int32_t step = advanced;
+        // D84-4: while a capture is armed at an explicit tick, cap a single
+        // advance() to the ticks that actually remain before the pin. advance()
+        // is driven by wall-clock elapsed time (demo tick cadence ~66.7 Hz vs
+        // the drawn-frame cadence), so one busy frame can request more ticks
+        // than remain; carrying that overshoot forward across drawn frames is
+        // the D-84 nondeterminism. Clamp here so the capture frame lands on
+        // captureTick by construction, and note the clamped cursor back to the
+        // ledger so its internal tick does not stay ahead of g_playback.tick.
+        if (captureArmed && captureTick >= 0 && step > 0) {
+          const std::int32_t remaining = static_cast<std::int32_t>(captureTick) - g_playback.tick;
+          if (remaining >= 0 && step > remaining) {
+            step = remaining;
+            ++captureOvershootClamped;
+          }
+        }
+        g_playback.tick += step;
+        if (step != advanced) {
+          g_playbackControl.noteExternalCursor(g_playback.tick);
+          g_playbackControl.resetAccumulator();
+        }
         tickAccumulator = 0.0;
         // T27: `--capture-tick N` means "the frame drawn AT tick N", not "the
         // first frame drawn at or after N". Those differ whenever a drawn
@@ -19272,6 +19297,10 @@ bool outlineVertexExtent = false;
       g_cameraDirector.freeFlySteps(), g_cameraDirector.bookmarkApplies(),
       g_cameraDirector.resetToPlayerRequests(), g_cameraDirector.resetToPlayerApplies(),
       g_cameraDirector.resetViewCount(), g_hotkeySuppressedByFocus, g_cameraCaptures);
+    // D84-4: capture overshoot clamp counter. Separate line so all existing
+    // T4/T70 gate readings above stay byte-identical on a default run.
+    traceFmt("capture: overshootClamped=%llu",
+      static_cast<unsigned long long>(captureOvershootClamped));
     traceFmt("camera: bookmarks saved=%zu of=%zu saves=%u deletes=%u jumps=%u refusals=%u",
       g_cameraBookmarks.savedCount(), tf2::native::kCameraBookmarkSlots,
       g_cameraBookmarks.saveCount(), g_cameraBookmarks.deleteCount(),
