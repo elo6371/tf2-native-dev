@@ -35,6 +35,19 @@
 #            (-2532.0 8376.0 105.0 -> -2532.0 8376.0 134.0, brush 757 / bevel side 4).
 #            A mutation that stays green means the comparison is blind, so it FAILS
 #            this gate -- it is not "no change, PASS".
+#   red paths  three more ways the same detector has to go red, all on the same 1000
+#            rays and in the same assertion set (no second script, no second corpus):
+#              (a) tolerance  one row fraction moved +5e-3 must be FAIL at tol=1e-3
+#                  and PASS at tol=1e-2 -- so the 1e-3 reading is provably the
+#                  boundary, not an artefact of whatever happened to be compared;
+#              (b) one line     exactly one row (ray=999) rewritten must give
+#                  over_tol=1 with common=1000/1000: a single wrong value cannot
+#                  hide behind the corpus;
+#              (c) corpus swapped  the SAME 1000-ray sweep is re-run through the
+#                  probe with every ray translated +16384 in x, and MUST diverge on
+#                  >=100 rows. That is what a drifted corpus looks like from the
+#                  detector side -- it is the corpus assertion of section 1 seen
+#                  from the other end instead of trusted.
 #   D-42     any frame this gate writes: client geometry 1264x681 asserted from the
 #            product trace AND from the bmp itself, and colors=1 / top_frac>0.95 is
 #            INVALID -- never PASS, never FAIL, never pinned.
@@ -51,6 +64,13 @@
 #         (the D-83 lesson: a guard that quietly continued is worse than no guard).
 #
 # Usage: bash <abs-path>/r1b-ray-parity-check.sh [--no-frame-arm]
+#   --no-frame-arm   skips section 3 only: no product launch, no frame, no pixel
+#        reading. The ray/mutation/red-path readings are unchanged, so this is the
+#        short form for a tight lock window. Budget: ~120 s estimated of the ~10 min
+#        full run (3 x 1000-ray probe sweeps + 2 [DA] dumps + 1 swapped-corpus
+#        sweep + 4 detector runs; the frame arm is what costs minutes). The gate
+#        prints elapsed=<n>s at the end, so the next run replaces the estimate with
+#        a measurement instead of inheriting a guess.
 #   env overrides (all optional; paths absolute or relative to this tree):
 #     R1B_PROBE    collision_world_probe.exe   (default .scratch/a1d/r1b-product/)
 #     R1B_DA       [DA] bsp_hull_dump.exe      (default /d/tmp-analyser/.../release/)
@@ -77,6 +97,8 @@ OUTER_W=1280
 OUTER_H=720
 FRAME_BYTES_MIN=1000000
 FRAME_TICK=1200
+# Wall clock of this run, printed at the verdict so the budget stops being a guess.
+START_SEC=$SECONDS
 FRAME_TIMEOUT=420
 VERIFY_TIMEOUT=900
 EXPECTED_RAYS_SHA256=7fa14840fbe0a52a85ceeafa0d3fb6a71098947581d693708d8c590e6d2a8590
@@ -140,6 +162,27 @@ field() { # <line> <key> -> value
 line_with() { # <file> <pattern> -> first matching line
   grep -m 1 -- "$2" "$1" 2>/dev/null || true
 }
+assert_ge() { # <label> <actual> <min>
+  if [ -n "${2:-}" ] && [ "$2" -ge "$3" ] 2>/dev/null; then
+    ok "$1 = $2 (>= $3)"
+  else
+    bad "$1 = ${2:-<none>}, expected >= $3"
+  fi
+}
+# detect_case <label> <baseline> <candidate> <tol>
+# Runs the committed verifier in --detect mode and leaves its readings in
+# DETECT_RC, DETECT_HEAD (the rows=... line) and DETECT_TAIL (the verdict line).
+# --tol is always passed explicitly: a fixture that inherited a default tolerance
+# would make the tolerance red path prove nothing (D-83 fail-closed).
+detect_case() {
+  DETECT_LOG="$OUT/detect-$1.log"
+  timeout -k 5 300 "$PY" "$(win "$VERIFY")" --detect "$(win "$2")" "$(win "$3")" --tol "$4" > "$DETECT_LOG" 2>&1
+  DETECT_RC=$?
+  if [ -s "$DETECT_LOG" ]; then tr -d "" < "$DETECT_LOG" > "$DETECT_LOG.lf" && mv "$DETECT_LOG.lf" "$DETECT_LOG"; fi
+  DETECT_HEAD="$(grep -m 1 "^rows " "$DETECT_LOG" 2>/dev/null || true)"
+  DETECT_TAIL="$(tail -n 1 "$DETECT_LOG" 2>/dev/null || true)"
+  note "detect $1 rc=$DETECT_RC :: ${DETECT_TAIL:-<no output>}"
+}
 
 echo "=== 0/4 preflight (D-60: every path absolute) ==="
 echo "  here      = $HERE"
@@ -185,6 +228,13 @@ assert_eq "verifier rc" "$VERIFY_RC" "0"
 assert_line "self-test is green"            "$VERIFY_LOG" "SELFTEST=PASS"
 assert_line "corpus sha256 matches pinned"  "$VERIFY_LOG" "rays_hull sha256=$EXPECTED_RAYS_SHA256"
 assert_line "compressed vs decompressed 1000/1000" "$VERIFY_LOG" "sunshine compressed vs decompressed: exact=1000/1000"
+# 1000 is the number the claim was measured on, so it is asserted by count as well
+# as through the corpus sha: a pipeline that quietly drops rows must not pass by
+# comparing whatever rows it still has.
+assert_line  "corpus header declares 1000 rays" "$OUT/rays-hull.txt" "count=1000"
+assert_count "probe sunshine rows"              "$OUT/probe-sunshine.txt" "ray=" 1000
+assert_count "probe snakewater rows"            "$OUT/probe-snakewater.txt" "ray=" 1000
+assert_count "probe sunshine-decompressed rows" "$OUT/probe-sunshine-decompressed.txt" "ray=" 1000
 if [ -n "$PRODUCT_HARNESS" ]; then
   assert_count "product-vs-probe exact rows (2 maps)" "$VERIFY_LOG" "exact=1000 " 2
 fi
@@ -230,7 +280,7 @@ else
   esac
 fi
 
-echo "=== 2/4 the mutation must be red (both maps) ==="
+echo "=== 2/4 the mutation must be red: bevel-off (both maps) + 3 detector red paths ==="
 assert_count "bevel-off detectors ran"       "$VERIFY_LOG" "bevel-off mutation detector:" 2
 assert_count "mutation verdicts are FAIL"    "$VERIFY_LOG" "verdict=FAIL" 2
 assert_count "mutation verdicts at tol=1e-3" "$VERIFY_LOG" "tol=0.001 verdict=FAIL" 2
@@ -238,6 +288,113 @@ assert_line  "full verification token"       "$VERIFY_LOG" "R1B_FULL_VERIFICATIO
 # The two detector headlines are echoed so a red gate is diagnosable from the lock
 # log alone, without opening verify.log.
 grep -E "max_dfraction=|startsolid_mismatch=" "$VERIFY_LOG" 2>/dev/null | sed -e "s/^/  ..   /" || true
+# --- 2b: three red paths on the same 1000-ray dumps -------------------------------
+# Nothing new is fetched: these are the dumps the [DA] block above just judged. Each
+# case moves exactly one thing and the detector MUST say FAIL. A detector that stays
+# green on a moved corpus certifies nothing, however green section 1 looks.
+NEG_BASE="$OUT/probe-sunshine.txt"
+if [ ! -s "$NEG_BASE" ]; then
+  bad "no probe dump to mutate ($NEG_BASE): the three red paths cannot run"
+else
+  assert_count "baseline dump holds 1000 rays" "$NEG_BASE" "ray=" 1000
+  "$PY" - "$(win "$NEG_BASE")" "$(win "$OUT/neg-tol.txt")" "$(win "$OUT/neg-one-line.txt")" <<'PYEOF'
+import sys
+src, tol_dst, one_dst = sys.argv[1], sys.argv[2], sys.argv[3]
+lines = open(src, encoding="utf-8", errors="replace").read().splitlines()
+# Pick the first genuine hit whose fraction sits well inside (0.05, 0.95) and whose
+# normal is a real unit normal: +5e-3 on such a row cannot change the hit/miss class,
+# so the only thing that moves is the distance -- which is exactly what the 1e-3
+# tolerance is supposed to be measuring. Mutating a miss (fraction=1) or a grazing
+# row would let a class flip carry the verdict instead.
+def pick_row(ln):
+    if not ln.startswith("ray="):
+        return None
+    frac, rest = ln.split("fraction=", 1)[1].split(" ", 1)
+    frac = float(frac)
+    normal = rest.split("normal=", 1)[1].split(" ", 1)[0]
+    nx, ny, nz = (float(v) for v in normal.split(","))
+    if 0.05 < frac < 0.95 and abs((nx * nx + ny * ny + nz * nz) ** 0.5 - 1.0) < 0.02:
+        return frac
+    return None
+
+tol_out, done = [], False
+for ln in lines:
+    if not done and pick_row(ln) is not None:
+        head, rest = ln.split("fraction=", 1)
+        frac, tail = rest.split(" ", 1)
+        tol_out.append("%sfraction=%.9f %s" % (head, float(frac) + 0.005, tail))
+        done = True
+    else:
+        tol_out.append(ln)
+one_out, hit = [], 0
+for ln in lines:
+    if ln.startswith("ray=999 "):
+        ln = "ray=999 fraction=0.123456789 normal=0.111111111,0.222222222,0.333333333 startsolid=0 allsolid=0"
+        hit += 1
+    one_out.append(ln)
+open(tol_dst, "w", encoding="utf-8", newline="\n").write("\n".join(tol_out) + "\n")
+open(one_dst, "w", encoding="utf-8", newline="\n").write("\n".join(one_out) + "\n")
+print("MUTANTS tol=%s one_line=%d" % ("applied" if done else "NOT-APPLIED", hit))
+sys.exit(0 if done and hit == 1 else 9)
+PYEOF
+  MUTATE_RC=$?
+  assert_eq "mutant fixtures generated" "$MUTATE_RC" "0"
+
+  # (a) tolerance: one fraction moved by +5e-3, evaluated twice.
+  detect_case tol-red     "$NEG_BASE" "$OUT/neg-tol.txt" 0.001
+  assert_eq "tol=1e-3 mutant rc"       "$DETECT_RC" "1"
+  assert_eq "tol=1e-3 mutant verdict"  "$(field "$DETECT_TAIL" verdict)" "FAIL"
+  assert_eq "tol=1e-3 mutant over_tol" "$(field "$DETECT_TAIL" over_tol)" "1"
+  detect_case tol-control "$NEG_BASE" "$OUT/neg-tol.txt" 0.01
+  assert_eq "tol=1e-2 control rc"      "$DETECT_RC" "0"
+  assert_eq "tol=1e-2 control verdict" "$(field "$DETECT_TAIL" verdict)" "PASS"
+  note "same 5e-3 move: FAIL at 1e-3, PASS at 1e-2 -- the 1e-3 reading is the boundary"
+
+  # (b) exactly one wrong line. over_tol=1 with common=1000/1000 is the point: the
+  # mutated row is isolated, so no other row can be carrying the verdict.
+  detect_case one-line-red "$NEG_BASE" "$OUT/neg-one-line.txt" 0.001
+  assert_eq "one-line mutant rc"            "$DETECT_RC" "1"
+  assert_eq "one-line mutant verdict"       "$(field "$DETECT_TAIL" verdict)" "FAIL"
+  assert_eq "one-line mutant over_tol"      "$(field "$DETECT_TAIL" over_tol)" "1"
+  assert_eq "one-line mutant rows compared" "$(field "$DETECT_HEAD" common)" "1000"
+
+  # (c) corpus swapped: the same sweep re-run with every ray translated +16384 in x.
+  if [ ! -s "$OUT/rays-hull.txt" ]; then
+    bad "no corpus to swap ($OUT/rays-hull.txt)"
+  else
+    SWAP_CORPUS="$OUT/rays-hull-swapped.txt"
+    SWAP_DUMP="$OUT/probe-sunshine-corpus-swapped.txt"
+    "$PY" - "$(win "$OUT/rays-hull.txt")" "$(win "$SWAP_CORPUS")" <<'PYEOF'
+import sys
+src, dst = sys.argv[1], sys.argv[2]
+lines = open(src, encoding="ascii", errors="replace").read().splitlines()
+out = []
+for ln in lines:
+    if ln == "" or ln.startswith("#"):
+        out.append(ln)
+        continue
+    f = ln.split()
+    f[0] = "%.4f" % (float(f[0]) + 16384.0)
+    f[3] = "%.4f" % (float(f[3]) + 16384.0)
+    out.append(" ".join(f))
+open(dst, "w", encoding="ascii", newline="\n").write("\n".join(out) + "\n")
+print("CORPUS_SWAP=written rows=%d" % (len(out) - 2))
+PYEOF
+    SWAP_GEN_RC=$?
+    assert_eq "swapped corpus written" "$SWAP_GEN_RC" "0"
+    timeout -k 5 "$VERIFY_TIMEOUT" "$PROBE" "$(win "$SUNSHINE")" --rays "$(win "$SWAP_CORPUS")" \
+      --half-extent 6 --mask 0x0200400B > "$SWAP_DUMP" 2>&1
+    SWAP_RC=$?
+    if [ -s "$SWAP_DUMP" ]; then tr -d "\r" < "$SWAP_DUMP" > "$SWAP_DUMP.lf" && mv "$SWAP_DUMP.lf" "$SWAP_DUMP"; fi
+    assert_eq "swapped-corpus probe rc" "$SWAP_RC" "0"
+    assert_count "swapped dump holds 1000 rays" "$SWAP_DUMP" "ray=" 1000
+    detect_case corpus-swap "$NEG_BASE" "$SWAP_DUMP" 0.001
+    assert_eq "corpus-swap mutant rc"          "$DETECT_RC" "1"
+    assert_eq "corpus-swap mutant verdict"     "$(field "$DETECT_TAIL" verdict)" "FAIL"
+    assert_eq "corpus-swap rows compared"      "$(field "$DETECT_HEAD" common)" "1000"
+    assert_ge "corpus-swap rows over tol"      "$(field "$DETECT_TAIL" over_tol)" 100
+  fi
+fi
 
 echo "=== 3/4 D-42 geometry + blank-frame guard (frame arm) ==="
 if [ "$FRAME_ARM" = "0" ]; then
@@ -356,6 +513,7 @@ fi
 
 echo "=== 4/4 verdict ==="
 note "corpus_sha=$EXPECTED_RAYS_SHA256"
+note "elapsed=$((SECONDS-START_SEC))s frame_arm=$FRAME_ARM"
 note "d42_state=$D42_STATE $D42_SUMMARY"
 if [ "$invalid" -ne 0 ]; then
   echo "R1B-RAY-PARITY=INVALID d42=$D42_STATE (a frame this gate wrote was unusable:"
