@@ -2513,8 +2513,10 @@ int animationRootChainTest(int argc, char** argv) {
       if (sample.boneAnimated[rootBones[rootIndex]] == 0) ++outside;
     }
     if (options.list) {
-      std::printf("rootchain-seq seq=%zu label=%s animdesc=%d delta=%d outside=%zu\n",
-        index, sequence.label.c_str(), sequence.animDesc, delta ? 1 : 0, outside);
+      std::printf("rootchain-seq seq=%zu label=%s frames=%d animdesc=%d delta=%d outside=%zu\n",
+        index, sequence.label.c_str(),
+        animationFrameCount(anims, static_cast<std::int32_t>(index)), sequence.animDesc,
+        delta ? 1 : 0, outside);
     }
     if (delta) {
       ++deltaSequences;
@@ -2534,10 +2536,11 @@ int animationRootChainTest(int argc, char** argv) {
   for (const std::size_t count : nonDeltaOutside) {
     if (count > 0) ++nonDeltaRootOutsideBones;
   }
-  std::printf("rootchain-summary frame=%d sequences=%zu nonDelta=%zu nonDeltaRootOutsideSequences=%zu"
+  std::printf("rootchain-summary frame=%d entries=%zu sequences=%zu nonDelta=%zu nonDeltaRootOutsideSequences=%zu"
     " nonDeltaRootOutsideBones=%zu nonDeltaAllRootsOutside=%zu delta=%zu deltaRootOutsideSequences=%zu"
     " failures=%zu pass=%d\n",
-    options.frame, sequences, nonDelta, nonDeltaOutsideSequences, nonDeltaRootOutsideBones,
+    options.frame, anims.sequences.size(), sequences, nonDelta, nonDeltaOutsideSequences,
+    nonDeltaRootOutsideBones,
     nonDeltaAllRootsOutside, deltaSequences, deltaOutsideSequences, failures, failures == 0 ? 1 : 0);
   return failures == 0 ? 0 : 1;
 }
@@ -2562,6 +2565,8 @@ struct DeltaMatrixOptions {
   std::string modelPath;
   int tick = 64161;
   float tickRate = 30.0f;
+  std::int32_t sequence = -1;
+  float cycle = -1.0f;
   bool dumpBones = false;
 };
 
@@ -2594,6 +2599,14 @@ int animationDeltaMatrixTest(int argc, char** argv) {
       const char* const value = nextValue("--tick-rate");
       if (value == nullptr) return 2;
       options.tickRate = static_cast<float>(std::atof(value));
+    } else if (argument == "--sequence") {
+      const char* const value = nextValue("--sequence");
+      if (value == nullptr) return 2;
+      options.sequence = std::atoi(value);
+    } else if (argument == "--cycle") {
+      const char* const value = nextValue("--cycle");
+      if (value == nullptr) return 2;
+      options.cycle = static_cast<float>(std::atof(value));
     } else if (argument == "--dump-bones") {
       options.dumpBones = true;
     } else {
@@ -2657,8 +2670,9 @@ int animationDeltaMatrixTest(int argc, char** argv) {
     return censusAnimationChannels(anims, sequence.animDesc, channels)
       && channels.ok && channels.animatedBones > 0;
   };
-  const std::int32_t baseSequence = pickSequence(anims, kIdleNeedles, kIdleNeedleCount,
-    SequenceMatchMode::WholeToken);
+  const std::int32_t baseSequence = options.sequence >= 0 ? options.sequence
+    : pickSequence(anims, kIdleNeedles, kIdleNeedleCount, SequenceMatchMode::WholeToken);
+  const bool sampledCycle = options.cycle >= 0.0f;
   std::string aimLabel;
   std::string attackLabel;
   const std::int32_t aimSequence = chooseAimMatrixSequence(anims.sequences.size(), labelAt,
@@ -2808,7 +2822,8 @@ int animationDeltaMatrixTest(int argc, char** argv) {
   for (const auto& config : configs) {
     AnimationSampleRequest request;
     request.sequence = config.sequence;
-    request.hasCycle = false;
+    request.hasCycle = sampledCycle;
+    if (sampledCycle) request.cycle = options.cycle;
     request.tick = options.tick;
     request.tickRate = options.tickRate;
     request.blendMode = config.poseGrid ? AnimationBlendMode::PoseGrid
@@ -2986,7 +3001,7 @@ int main(int argc, char** argv) {
     std::cerr << "usage: model_pose_probe <model.mdl> | --self-test | --posegrid-selftest"
       << " | --pose-math-selftest"
       << " | --animation-delta-matrix --tf-root <tf> --model <model.mdl> [--tick N]"
-      << " [--tick-rate HZ] [--dump-bones]"
+      << " [--tick-rate HZ] [--sequence N] [--cycle 0..1] [--dump-bones]"
       << " | --animation-root-chain --tf-root <tf> --model <model.mdl> [--frame N]"
       << " [--tick-rate HZ] [--list]"
       << "\n  note: --tick-rate is the probe's sampling rate; the product uses the demo"
