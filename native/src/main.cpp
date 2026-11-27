@@ -131,6 +131,7 @@ using namespace tf2::native::main_internal;
 // dialog, not a common-item one: GetOpenFileNameW cannot return a directory, and
 // a HUD is a directory.
 #include <shlobj.h>
+#include <new>
 #include <string>
 #include <sstream>
 #include <tuple>
@@ -548,6 +549,14 @@ bool g_logsPanelArgumentRejected = false;
 // and camera-ui-check.sh pins.
 // T76: the controller object is defined in src/main_camera.cpp (main_camera.h).
 bool g_debugCamera = false;
+// D-33b: whether the last world upload had to be rebuilt at the baseline extent,
+// set where the rebuild happens (inside reloadGpuResources) and read where the
+// atlas budget line is traced (the frame loop, another scope). File scope for the
+// same reason the debug camera is: the two places do not share a lambda body.
+bool g_worldAtlasFellBack = false;
+// D-33b: why the 512 refresh ran. The per-frame atlas line reports this rather than
+// the retry plan's own verdict, which is usually WithinBudget and would hide the cause.
+const char* g_worldAtlasFallbackReason = nullptr;
 // T52: the overlay's toggle. One slot, one owner: main.cpp is the outline's
 // owner and no other feature may change the flag while it holds the slot, which
 // is what the class enforces rather than documents.
@@ -4237,6 +4246,14 @@ bool outlineVertexExtent = false;
   bool worldSky3dGiven = false;
   bool worldSky3dRequested = false;
   bool worldSky3dArgumentRejected = false;
+  // DB-2 (2026-11-26): the dynamic brush switch, same three-variable shape as
+  // the switch above. Off is the default AND the value every pinned capture was
+  // taken with: the parser marks a moving model dynamic only when this switch is
+  // on, so with it off nothing leaves the static buffer, nothing is uploaded for
+  // it, nothing is bound per tick and nothing is drawn -- the world buffer and
+  // every trace counter are what they were before this change.
+  bool worldDynamicBrushRequested = false;
+  bool worldDynamicBrushArgumentRejected = false;
   // I5 (2026-11-23): the 3D skybox's fog. A valueless switch, like --world-fog, and
   // meaningful only together with it: the sky copies the world's fog numbers rather
   // than carrying its own, because a map has one env_fog_controller and the sky is
@@ -4556,6 +4573,21 @@ bool outlineVertexExtent = false;
   // says it was truncated.
   std::vector<std::wstring> unrecognizedArguments;
   bool strictArguments = false;
+  // Owner 2026-11-26 19:45: the two texture knobs. Parsed where they appear and
+  // applied after the loop: --quality assigns the whole RenderSettings from a
+  // preset, so a switch that wrote its field inline would lose to a --quality that
+  // came later on the same command line. The values are the defaults here and stay
+  // that way unless the switch is given.
+  bool textureMipBiasGiven = false;
+  int textureMipBiasValue = 2;
+  bool textureAtlasMaxGiven = false;
+  int textureAtlasMaxValue = 512;
+  // D-33b: the plan's byte budget, forced by --texture-budget-mib. 0 means
+  // "derive it from the adapter" (Renderer::atlasBudgetBytes); it is a run-scope
+  // number, not a saved settings key, because it prices this run's plan rather
+  // than describing a picture somebody wants back.
+  bool textureBudgetMibGiven = false;
+  int textureBudgetMibValue = 0;
   if (arguments) {
     for (int i = 1; i < argumentCount; ++i) {
       if (parseFeatureArgument(i)) continue;
@@ -4677,6 +4709,29 @@ bool outlineVertexExtent = false;
       // states (C1061). Off is the default because every pinned capture was
       // taken without the pass: the switch that adds a draw must not be able to
       // change a frame that did not ask for it.
+      // DB-2: --world-dynamic-brush on|off. A ladder arm for the reason the
+      // switches around it are (C1061). The value is passed to BspParser::parse
+      // and decides whether the moving models leave the static buffer at all;
+      // with off the parse follows the pre-DB-2 path branch for branch.
+      if (wcscmp(arguments[i], L"--world-dynamic-brush") == 0) {
+        if (i + 1 < argumentCount) {
+          const wchar_t* value = arguments[i + 1];
+          if (wcscmp(value, L"on") == 0) {
+            worldDynamicBrushRequested = true;
+            ++i;
+          } else if (wcscmp(value, L"off") == 0) {
+            worldDynamicBrushRequested = false;
+            ++i;
+          } else {
+            worldDynamicBrushArgumentRejected = true;
+          }
+        } else {
+          worldDynamicBrushArgumentRejected = true;
+        }
+        continue;
+      }
+
+
       if (wcscmp(arguments[i], L"--world-sky-3d") == 0) {
         if (i + 1 < argumentCount) {
           const wchar_t* value = arguments[i + 1];
@@ -4964,6 +5019,84 @@ bool outlineVertexExtent = false;
       // N13 step 1: the two --follow-* flags are consumed here, outside the ladder,
       // so the ladder keeps the exact nesting depth it had before this step.
       if (followConsumeArgument(arguments, argumentCount, i)) continue;
+      // Owner 2026-11-26 19:45: the two texture knobs are consumed here, before the
+      // ladder, for the same reason the --follow-* flags are: the else-if chain is at
+      // MSVC's block-depth limit (C1061, see the note at the strict-args refusal).
+      // The mip bias clamps to its field range; the atlas extent accepts only the two
+      // values the renderer has been reasoned about (see the note in that arm). A
+      // missing or unparsable value is a named, fatal refusal like every other value
+      // this product takes.
+      if (wcscmp(arguments[i], L"--texture-mip-bias") == 0) {
+        if (i + 1 >= argumentCount) {
+          OutputDebugStringW(L"TF2 Demo Player: --texture-mip-bias needs a value\n");
+          return 13;
+        }
+        const wchar_t* text = arguments[++i];
+        wchar_t* end = nullptr;
+        const long parsed = std::wcstol(text, &end, 10);
+        if (end == text || *end != L'\0') {
+          OutputDebugStringW((L"TF2 Demo Player: --texture-mip-bias needs an integer, got '"
+            + std::wstring(text) + L"'\n").c_str());
+          return 13;
+        }
+        textureMipBiasGiven = true;
+        textureMipBiasValue = parsed < -2 ? -2 : (parsed > 4 ? 4 : static_cast<int>(parsed));
+        continue;
+      }
+      if (wcscmp(arguments[i], L"--texture-atlas-max") == 0) {
+        if (i + 1 >= argumentCount) {
+          OutputDebugStringW(L"TF2 Demo Player: --texture-atlas-max needs 512 or 1024\n");
+          return 13;
+        }
+        const wchar_t* text = arguments[++i];
+        wchar_t* end = nullptr;
+        const long parsed = std::wcstol(text, &end, 10);
+        if (end == text || *end != L'\0') {
+          OutputDebugStringW((L"TF2 Demo Player: --texture-atlas-max needs an integer, got '"
+            + std::wstring(text) + L"'\n").c_str());
+          return 13;
+        }
+        // Owner 2026-11-26 20:15 (lead): only 512 and 1024 are accepted. 2048 is not
+        // one of them: a 2050-texel plan tile puts the 8-column atlas at 16400 wide,
+        // past D3D11's 16384 limit, so the device answers E_INVALIDARG -- which the
+        // out-of-memory fallback does not answer. Refusing the value up front, by
+        // name, is better than accepting it and failing later under another one.
+        if (parsed != 512 && parsed != 1024) {
+          OutputDebugStringW((L"TF2 Demo Player: --texture-atlas-max accepts 512 or 1024, got '"
+            + std::wstring(text) + L"'\n").c_str());
+          return 13;
+        }
+        textureAtlasMaxGiven = true;
+        textureAtlasMaxValue = static_cast<int>(parsed);
+        continue;
+      }
+      if (wcscmp(arguments[i], L"--texture-budget-mib") == 0) {
+        if (i + 1 >= argumentCount) {
+          OutputDebugStringW(L"TF2 Demo Player: --texture-budget-mib needs a value\n");
+          return 13;
+        }
+        const wchar_t* text = arguments[++i];
+        wchar_t* end = nullptr;
+        const long parsed = std::wcstol(text, &end, 10);
+        if (end == text || *end != L'\0') {
+          OutputDebugStringW((L"TF2 Demo Player: --texture-budget-mib needs an integer, got '"
+            + std::wstring(text) + L"'\n").c_str());
+          return 13;
+        }
+        // D-33b: the accepted range is the one the planner can price without
+        // arithmetic that would overflow or that spends more than the machine has.
+        // 64 MiB is below one 1024 tile's six layers; 64 GiB is past every card
+        // this product runs on. Both ends refuse by name instead of clamping a
+        // request the caller can see was not honoured.
+        if (parsed < 64 || parsed > 65536) {
+          OutputDebugStringW((L"TF2 Demo Player: --texture-budget-mib accepts 64..65536 MiB, got '"
+            + std::wstring(text) + L"'\n").c_str());
+          return 13;
+        }
+        textureBudgetMibGiven = true;
+        textureBudgetMibValue = static_cast<int>(parsed);
+        continue;
+      }
       if (wcscmp(arguments[i], L"--quality") == 0 && i + 1 < argumentCount) {
         if (wcscmp(arguments[++i], L"standard") == 0) {
           persistent.render = tf2::native::RenderSettings::fromPreset(
@@ -5686,6 +5819,28 @@ bool outlineVertexExtent = false;
       L" through the default path and read as a measurement)\n").c_str());
     return 13;
   }
+  // Owner 2026-11-26 19:45: the two texture knobs land here -- after every arm that
+  // can replace RenderSettings wholesale (--quality) and before anything reads the
+  // settings -- so the value is the one the command line asked for regardless of the
+  // order the switches appeared in. A run with neither switch emits no new trace
+  // line, so its trace and its frames stay the ones the pinned captures were made
+  // with.
+  if (textureMipBiasGiven) {
+    persistent.render.textureMipBias = textureMipBiasValue;
+    // Recorded separately from the value: the exit-time save writes a key only when
+    // the run asked for it, and "asked" cannot be recovered from the number (the
+    // Standard preset writes 0 into the same field).
+    persistent.textureMipBiasGiven = true;
+    traceFmt("texture: mipBias=%d source=--texture-mip-bias preset=%s",
+      persistent.render.textureMipBias,
+      persistent.render.preset == tf2::native::QualityPreset::Standard ? "standard" : "performance");
+  }
+  if (textureAtlasMaxGiven) {
+    persistent.render.textureAtlasMax = textureAtlasMaxValue;
+    persistent.textureAtlasMaxGiven = true;
+    traceFmt("texture: atlasMax=%d source=--texture-atlas-max",
+      persistent.render.textureAtlasMax);
+  }
   // T52: the outline takes the overlay slot at startup, before anything can draw.
   // kUiPlay/F12 can then only change the FLAG; ownership is what makes "who is
   // driving the overlay" a field rather than an assumption. Applied AFTER the
@@ -5937,6 +6092,12 @@ bool outlineVertexExtent = false;
     OutputDebugStringW(L"TF2 Demo Player: invalid --world-sky-3d; it takes on or off and nothing else.\n");
     return 13;
   }
+  if (worldDynamicBrushArgumentRejected) {
+    // DB-2: same rule. Falling back to either side would make the off-control
+    // and the on-arm two copies of the same picture.
+    OutputDebugStringW(L"TF2 Demo Player: invalid --world-dynamic-brush; it takes on or off and nothing else.\n");
+    return 13;
+  }
   if (modelLightingArgumentRejected) {
     // T105: same rule as the switches above. "off" is the value every pinned
     // capture on this tree was taken with, so a run whose value could not be
@@ -5967,6 +6128,10 @@ bool outlineVertexExtent = false;
     return 13;
   }
   renderer.setSettings(persistent.render);
+  // D-33b: the budget goes in after the settings, so a --quality preset that
+  // replaced RenderSettings wholesale cannot drop the value, and before anything
+  // uploads, so the world's plan is the first reader. 0 = derive from the adapter.
+  renderer.setAtlasBudgetMib(textureBudgetMibGiven ? textureBudgetMibValue : 0);
   // C2: apply --world-fov once, here -- the settings are in and nothing has drawn
   // yet. The clamp lives with the setter, so 10 is reported as 40 rather than
   // silently kept.
@@ -7669,7 +7834,8 @@ bool outlineVertexExtent = false;
     // `map: geometry budget` trace line says so with numbers.
     constexpr std::size_t kWorldTriangleCapacity = 400000;
     tf2::native::BspParser::parse(mapBytes, displayMap, kWorldTriangleCapacity, 4096,
-      worldKeepMapWinding, worldFlipDispWinding, worldExtraStaticClasses);
+      worldKeepMapWinding, worldFlipDispWinding, worldExtraStaticClasses,
+      worldDynamicBrushRequested);
     // T88: the budget as a reading, on the map-load path, so every run -- a
     // probe, a normal window, a --capture-frame -- carries it. state=within with
     // requested <= capacity is the pass; state=truncated names the first face
@@ -8507,12 +8673,16 @@ bool outlineVertexExtent = false;
         chain.sourceHeight = static_cast<int>(texture.header().height);
         if (texture.header().width > fetchMaxWidth) fetchMaxWidth = texture.header().width;
         if (texture.header().height > fetchMaxHeight) fetchMaxHeight = texture.header().height;
-        if (texture.header().width > 512 || texture.header().height > 512) ++fetchVtfTooLarge;
+        // Owner 2026-11-26 19:45: the tile extent is a setting now, not a literal.
+        // 512 is the number this line held and the field's default is that number,
+        // so a run without --texture-atlas-max fetches exactly the tiles it used to.
+        const UINT tileExtent = static_cast<UINT>(persistent.render.textureAtlasMax);
+        if (texture.header().width > tileExtent || texture.header().height > tileExtent) ++fetchVtfTooLarge;
         auto rgba = texture.decodeRgba(textureBytes);
         if (rgba.empty()) { ++fetchDecodeEmpty; chain.reason = "decode-empty"; continue; }
         std::vector<std::uint8_t> tiledPixels;
         UINT tiledWidth = texture.header().width, tiledHeight = texture.header().height;
-        if (!boxDownscale(rgba, texture.header().width, texture.header().height, 512,
+        if (!boxDownscale(rgba, texture.header().width, texture.header().height, tileExtent,
                           tiledPixels, tiledWidth, tiledHeight)) {
           ++fetchDecodeEmpty; chain.reason = "downscale-failed"; continue;
         }
@@ -10239,6 +10409,10 @@ bool outlineVertexExtent = false;
     else if (!displayRgba.empty()) uploadedTexture = renderer.uploadTexture(displayRgba, displayWidth, displayHeight);
     traceFmt("gpu: reload-stage stage=texture lastError=0x%08lX", static_cast<unsigned long>(renderer.lastError()));
     bool uploadedWorld = displayMap.triangles.empty();
+    // D-33b: the refresh below sets these, the budget trace line reads them, so a run
+    // can tell a plan that fit from a plan that had to be rebuilt at 512 and why.
+    g_worldAtlasFellBack = false;
+    g_worldAtlasFallbackReason = nullptr;
     if (!renderer.uploadWorldAuxTextures(mapBumpRgba, mapBumpWidth, mapBumpHeight, mapEnvRgba, mapEnvWidth, mapEnvHeight)) return false;
     traceFmt("gpu: reload-stage stage=aux lastError=0x%08lX", static_cast<unsigned long>(renderer.lastError()));
     if (!renderer.uploadWorldLightmap(displayMap.lightmapAtlas,
@@ -10542,7 +10716,163 @@ bool outlineVertexExtent = false;
       traceFmt("gpu: world geometry=sky triangles=%zu faces=%zu state=%s",
         displayMap.skyTriangles.size(), displayMap.skyFaces, uploadedWorld ? "uploaded" : "refused");
     } else if (!uploadedWorld && !worldTextures.empty()) {
-      uploadedWorld = renderer.uploadWorldGeometry(displayMap, worldTextures);
+      // D-33b rev7 (C blocking): the answer to THIS upload, carried out through the
+      // parameter, not read back from the run-level lastError() afterwards.
+      HRESULT atlasUploadError = S_OK;
+      uploadedWorld = renderer.uploadWorldGeometry(displayMap, worldTextures, &atlasUploadError);
+      // Owner 2026-11-26 19:45: a larger tile is a request, not a promise. When the
+      // device refuses the atlas for want of memory, rebuild the same materials at
+      // the baseline 512 and try once: a smaller tile is a worse picture, a missing
+      // world is a failed run. Only a run that asked for a larger extent can reach
+      // this, so a default run's allocation, frames and trace are untouched.
+      // D-33b: a plan that priced materials out of the atlas is the second way a
+      // larger extent loses the world. The device never saw that allocation, so the
+      // upload's HRESULT is S_OK and the upload may even have succeeded with holes:
+      // the budget verdict is the reading that says so, and the refresh below is the
+      // same one the out-of-memory path already used.
+      const bool budgetRefused = renderer.worldTilesRefusedBudget() > 0;
+      // C (rev 6): E_INVALIDARG is the device saying this extent cannot be served,
+      // not that it is short of memory. A plan that also refused materials by budget
+      // must not turn that into a half-size retry: an invalid request stays a failure.
+      const bool deviceOutOfMemory = atlasUploadError == E_OUTOFMEMORY;
+      // C (rev 7): a plan that accepted NO tile does not report S_OK. It returns
+      // ERROR_NO_DATA (native_renderer_world.cpp, the plan-empty return), so the
+      // "upload succeeded with holes" arm cannot see the emptiest case of all: a
+      // forced budget below the first tile's price would have walked past the 512
+      // refresh into the single-material fallback. The plan's refusal count is what
+      // makes this a budget answer and not some other empty upload.
+      const bool budgetEmptied = budgetRefused
+        && atlasUploadError == HRESULT_FROM_WIN32(ERROR_NO_DATA);
+      const bool budgetHoles = budgetRefused && atlasUploadError == S_OK;
+      if (persistent.render.textureAtlasMax > 512
+          && (deviceOutOfMemory || budgetHoles || budgetEmptied)
+          && (!uploadedWorld || budgetRefused)) {
+        const int requestedExtent = static_cast<int>(persistent.render.textureAtlasMax);
+        g_worldAtlasFellBack = true;
+        g_worldAtlasFallbackReason = budgetRefused ? "budget" : "EOUTOFMEMORY";
+        // C (rev 6): resampling the tiles does not make the *request* smaller. The
+        // plan reads textureAtlasMax every frame and the budget reads the forced
+        // value, so both come down here or the rebuild runs at 1024 inside a budget
+        // that already refused it -- and the trace would call 384 MiB a fallback
+        // while the planner still priced 1024. Done before anything is rebuilt.
+        persistent.render.textureAtlasMax = 512;
+        renderer.setSettings(persistent.render);
+        renderer.setAtlasBudgetMib(0);
+        const UINT baselineExtent = 512;
+        // Resample into `out` and leave `source` alone: a layer is replaced only after
+        // every layer of its tile was made, so a tile can never hold a mix of the larger
+        // extent and the baseline one. The layers all share the tile's grid (base, blend,
+        // modulate, bump, bump2, detail), so they all take the same rectangle.
+        const auto resampleInto = [](const std::vector<std::uint8_t>& source, UINT width, UINT height,
+                                     UINT outWidth, UINT outHeight, std::vector<std::uint8_t>& out) {
+          if (source.empty()) return true;
+          return tf2::native::resampleRgba(source, width, height, outWidth, outHeight, out);
+        };
+        // Release what the larger attempt built before the rebuild starts. Called
+        // here rather than left to uploadWorldGeometry, because that clear runs after
+        // the rebuild: without it the failed attempt's tiles and the smaller rebuild's
+        // tiles are resident together, which is the peak the fallback exists to lower.
+        renderer.releaseWorldAtlases();
+        // Rebuilt tile by tile into temporaries, not by copying worldTextures: a copy
+        // would hold every tile's six layers twice while the first is still resident,
+        // which at a 1024 extent is a CPU set measured in gigabytes -- the reverse of
+        // what a fallback is for. A tile commits only when all six of its layers made
+        // it, and the upload below runs only when every tile committed: a partially
+        // converted set is never handed to the device, so no atlas is built from tiles
+        // whose width says 512 while some of their pixels are still 1024 rows wide.
+        std::size_t rebuilt = 0;
+        bool allConverted = true;
+        bool allocationFailed = false;
+        try {
+          for (auto& tile : worldTextures) {
+            const UINT sourceWidth = tile.width;
+            const UINT sourceHeight = tile.height;
+            UINT fitWidth = sourceWidth;
+            UINT fitHeight = sourceHeight;
+            if (sourceWidth > baselineExtent || sourceHeight > baselineExtent) {
+              // The fit-inside-a-limit arithmetic boxDownscale uses, so a rebuilt tile
+              // has the bounds a default run would have fetched. The pixels, though,
+              // are a reduction of this run's larger tile: boxDownscale and resampleRgba
+              // are different kernels, so this reproduces the baseline extent and not
+              // the exact bytes a default fetch would have produced.
+              const float scale = static_cast<float>(baselineExtent)
+                / static_cast<float>(std::max(sourceWidth, sourceHeight));
+              fitWidth = std::max<UINT>(1u, static_cast<UINT>(static_cast<float>(sourceWidth) * scale));
+              fitHeight = std::max<UINT>(1u, static_cast<UINT>(static_cast<float>(sourceHeight) * scale));
+            }
+            if (fitWidth == sourceWidth && fitHeight == sourceHeight) {
+              // Already inside the baseline: nothing to make, nothing to commit.
+              ++rebuilt;
+              continue;
+            }
+            std::vector<std::uint8_t> rgba;
+            std::vector<std::uint8_t> blend;
+            std::vector<std::uint8_t> blendModulate;
+            std::vector<std::uint8_t> bump;
+            std::vector<std::uint8_t> bump2;
+            std::vector<std::uint8_t> detail;
+            const bool layersFit =
+              resampleInto(tile.rgba, sourceWidth, sourceHeight, fitWidth, fitHeight, rgba)
+              && resampleInto(tile.blendRgba, sourceWidth, sourceHeight, fitWidth, fitHeight, blend)
+              && resampleInto(tile.blendModulateRgba, sourceWidth, sourceHeight, fitWidth, fitHeight, blendModulate)
+              && resampleInto(tile.bumpRgba, sourceWidth, sourceHeight, fitWidth, fitHeight, bump)
+              && resampleInto(tile.bump2Rgba, sourceWidth, sourceHeight, fitWidth, fitHeight, bump2)
+              && resampleInto(tile.detailRgba, sourceWidth, sourceHeight, fitWidth, fitHeight, detail);
+            if (!layersFit) {
+              // Leave this tile exactly as it was: mixing a reduced layer into a tile
+              // that keeps its larger dimensions is a worse picture than not rebuilding
+              // at all, and allConverted below keeps the retry from running.
+              allConverted = false;
+              continue;
+            }
+            tile.rgba.swap(rgba);
+            tile.blendRgba.swap(blend);
+            tile.blendModulateRgba.swap(blendModulate);
+            tile.bumpRgba.swap(bump);
+            tile.bump2Rgba.swap(bump2);
+            tile.detailRgba.swap(detail);
+            tile.width = fitWidth;
+            tile.height = fitHeight;
+            ++rebuilt;
+          }
+        } catch (const std::bad_alloc&) {
+          // The temporaries bound the working set to one tile's six layers, but the
+          // allocation is still real. If they cannot be made, leave the frame to the
+          // single-material fallback below instead of ending the process.
+          allocationFailed = true;
+          allConverted = false;
+        }
+        if (allConverted) {
+          uploadedWorld = renderer.uploadWorldGeometry(displayMap, worldTextures);
+          // C (rev 6): "every tile converted" is not "every material fitted". A retry
+          // under a forced budget can still price materials out at 384 MiB, and a line
+          // that calls that success while the atlas has holes is the one reading this
+          // fallback must not produce. The retry's own refusal count is the assertion.
+          const std::size_t retryRefused = renderer.worldTilesRefusedBudget();
+          // The device-error policy reads lastError_ at the bottom of the loop, so a
+          // retry that worked must not leave the first attempt's failure behind: the
+          // run would otherwise quit over a failure it had already recovered from.
+          // Cleared by value, not outright (C rev 7): a blanket clear would also
+          // dismiss a sampler refresh failure patch 09 recorded before the upload.
+          if (uploadedWorld) renderer.clearLastErrorIf(atlasUploadError);
+          // state=ok is the strongest claim here and it needs both halves: a retry
+          // that uploaded nothing (the plan emptied again, or the device refused)
+          // is failed, not "holes" -- holes means some tiles landed and some did not.
+          traceFmt("atlas: max=%d fallback=512 budget=%llu reason=%s state=%s tiles=%zu"
+            " rebuilt=%zu refused=%zu",
+            requestedExtent,
+            static_cast<unsigned long long>(renderer.atlasBudgetBytes() / (1024ull * 1024ull)),
+            g_worldAtlasFallbackReason,
+            uploadedWorld && retryRefused == 0 ? "ok" : (uploadedWorld ? "holes" : "failed"),
+            worldTextures.size(), rebuilt, retryRefused);
+        } else {
+          traceFmt("atlas: max=%d fallback=512 budget=%llu reason=%s state=%s tiles=%zu rebuilt=%zu",
+            requestedExtent,
+            static_cast<unsigned long long>(renderer.atlasBudgetBytes() / (1024ull * 1024ull)),
+            g_worldAtlasFallbackReason,
+            allocationFailed ? "allocation-failed" : "partial", worldTextures.size(), rebuilt);
+        }
+      }
     }
     // The single-material overload is a fallback for an atlas that failed, not
     // for a filter that was asked for. Falling back here in `terrain` mode
@@ -11005,6 +11335,58 @@ bool outlineVertexExtent = false;
         displayMap.brushOriginModels, displayMap.brushOriginFaces,
         displayMap.brushOriginLodExcluded, displayMap.brushOriginNoOrigin,
         static_cast<double>(displayMap.brushOriginMaxShift));
+      // DB-2: the moving half, printed only with the switch on. An off run keeps
+      // the exact trace it printed before this change -- the line below and every
+      // refusal row after it are unchanged -- which is the trace half of "off is
+      // byte-identical".
+      if (worldDynamicBrushRequested) {
+        traceFmt("gpu: world brush dynamic enabled=1 models=%zu faces=%zu triangles=%zu",
+          displayMap.dynamicBrushModels.size(), displayMap.dynamicBrushFaceCount,
+          displayMap.dynamicBrushTriangleCount);
+        // DB-2 v5: the lane's own budget drops get their own line -- no new field is
+        // appended to the header above, so a reader of the counts never has to learn
+        // a growing tail.
+        traceFmt("gpu: world brush dynamic budget dropped=%zu",
+          displayMap.dynamicBrushTrianglesDropped);
+        // DB-2 self-check: the rows must tile [0, triangles) in order, each row
+        // owning only its own triangles. A row that starts at zero, overlaps its
+        // predecessor, or whose bounds are not the zero sentinel is the exact
+        // defect this check exists to name -- and it takes two models to show.
+        std::size_t rowEnd = 0;
+        std::size_t rowTriangles = 0;
+        bool rowsOk = displayMap.dynamicBrushTriangleCount == displayMap.dynamicBrushTriangles.size();
+        for (const auto& dynamic : displayMap.dynamicBrushModels) {
+          rowTriangles += dynamic.triangleCount;
+          if (dynamic.triangleCount == 0) {
+            if (dynamic.firstTriangle != 0) rowsOk = false;
+            for (int axis = 0; axis < 3; ++axis) {
+              if (dynamic.boundsMin[axis] != 0.0f || dynamic.boundsMax[axis] != 0.0f) rowsOk = false;
+            }
+            continue;
+          }
+          if (dynamic.firstTriangle < rowEnd) rowsOk = false;
+          for (int axis = 0; axis < 3; ++axis) {
+            if (dynamic.boundsMin[axis] > dynamic.boundsMax[axis]) rowsOk = false;
+          }
+          rowEnd = dynamic.firstTriangle + dynamic.triangleCount;
+        }
+        if (rowTriangles != displayMap.dynamicBrushTriangles.size()) rowsOk = false;
+        if (rowEnd > displayMap.dynamicBrushTriangles.size()) rowsOk = false;
+        traceFmt("gpu: world brush dynamic check=%s rows=%zu covered=%zu triangles=%zu",
+          rowsOk ? "pass" : "FAIL", displayMap.dynamicBrushModels.size(), rowEnd,
+          displayMap.dynamicBrushTriangles.size());
+        for (const auto& dynamic : displayMap.dynamicBrushModels) {
+          traceFmt("gpu: world brush dynamic model=*%d entity=%d class=%s firstface=%d faces=%d"
+            " triangles=%zu firsttriangle=%zu bounds=(%.1f,%.1f,%.1f)..(%.1f,%.1f,%.1f)",
+            dynamic.modelIndex, dynamic.entityIndex,
+            dynamic.className.empty() ? "(none)" : dynamic.className.c_str(),
+            dynamic.firstFace, dynamic.faceCount, dynamic.triangleCount,
+            dynamic.firstTriangle,
+            dynamic.boundsMin[0], dynamic.boundsMin[1], dynamic.boundsMin[2],
+            dynamic.boundsMax[0], dynamic.boundsMax[1], dynamic.boundsMax[2]);
+        }
+      }
+
       // D-14 (2026-11-09): name every refused brush model, one line each, so the
       // counters below can be checked against a map instead of being taken on
       // trust. These lines are additive: nothing reads them, no count above or
@@ -11714,6 +12096,24 @@ bool outlineVertexExtent = false;
       sample.worldTilesRefusedTranslucent,
       static_cast<unsigned long long>(sample.worldAtlasLayerBytes),
       sample.worldAtlasPlanReason.empty() ? "-" : sample.worldAtlasPlanReason.c_str());
+    // ---- D-33b: the budget this plan was priced against, on one line ---------
+    // Emitted only when the run asked for more than the baseline extent or forced
+    // a budget: the default run's trace is the one the pinned captures were made
+    // with, and a new line there is a new trace. `vram=0` means the adapter gave
+    // no answer, which is also what makes `budget` fall back to 384 MiB.
+    if (persistent.render.textureAtlasMax > 512 || textureBudgetMibGiven || g_worldAtlasFellBack) {
+      // After a 512 refresh the extent and the budget are the effective 512 / 384, not
+      // the values the run asked for: budget is read back from the renderer, and reason
+      // names the fallback cause rather than the retry plan's own verdict.
+      const char* planReason = sample.worldAtlasPlanReason.empty()
+        ? "-" : sample.worldAtlasPlanReason.c_str();
+      traceFmt("atlas: vram=%llu budget=%llu max=%u fallback=%u reason=%s",
+        static_cast<unsigned long long>(renderer.adapterVideoMemoryBytes() / (1024ull * 1024ull)),
+        static_cast<unsigned long long>(renderer.atlasBudgetBytes() / (1024ull * 1024ull)),
+        static_cast<unsigned>(renderer.settings().textureAtlasMax),
+        g_worldAtlasFellBack ? 1u : 0u,
+        g_worldAtlasFellBack && g_worldAtlasFallbackReason ? g_worldAtlasFallbackReason : planReason);
+    }
     {
       std::unordered_map<std::string, std::size_t> trianglesByMaterial;
       for (const auto& triangle : displayMap.triangles) ++trianglesByMaterial[triangle.material];
