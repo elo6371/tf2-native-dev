@@ -18766,6 +18766,16 @@ bool outlineVertexExtent = false;
         traceFmt("capture: armed requested=%d frame_tick=%d frames=%llu",
           static_cast<int>(captureTick), static_cast<int>(g_playback.tick),
           static_cast<unsigned long long>(renderedFrames));
+        // D84-5: wrote/requested guard. This is traced at the arm site, in the
+        // SAME iteration and draw that writes the frame (arm and write are
+        // adjacent: requestFrameCapture only stores the path and the renderer
+        // writes before Present in drawPaneInternal, no continue/return in
+        // between). "wrote" is therefore the tick this frame is drawn and
+        // written at; "requested" is the --capture-tick pin. This is a GUARD
+        // that the two match, NOT a determinism proof: D-84 nondeterminism is
+        // state accumulated over drawn ticks (00:10 owner ruling).
+        traceFmt("capture: wrote tick=%d requested=%d",
+          static_cast<int>(g_playback.tick), static_cast<int>(captureTick));
         // T105: the tint account travels with the frame it belongs to. white>0
         // and fallback==0 is the fixed reading; fallback>0 means some instance
         // in this frame had no painted texture and is still being colour-washed.
