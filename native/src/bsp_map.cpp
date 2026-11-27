@@ -2106,4 +2106,36 @@ int BspParser::countVisibleClusters(const BspMap& map, int fromCluster) {
   }
   return visible;
 }
+
+bool BspParser::decodeLumpBytes(const std::vector<std::uint8_t>& fileBytes,
+    int lumpIndex, std::vector<std::uint8_t>& outBytes, std::string* error) {
+  outBytes.clear();
+  if (error != nullptr) error->clear();
+  if (fileBytes.size() < kHeaderSize || read<std::uint32_t>(fileBytes, 0) != 0x50534256u) {
+    if (error != nullptr) *error = "BSP header is invalid";
+    return false;
+  }
+  if (lumpIndex < 0 || lumpIndex >= 64) {
+    if (error != nullptr) *error = "BSP lump index is out of range";
+    return false;
+  }
+  const std::size_t entryAt = 8u + static_cast<std::size_t>(lumpIndex) * 16u;
+  Lump lump;
+  lump.offset = read<std::int32_t>(fileBytes, entryAt);
+  lump.length = read<std::int32_t>(fileBytes, entryAt + 4u);
+  if (lump.length == 0 && lump.offset >= 0) return true;
+  if (lump.length < 0 || lump.offset < static_cast<std::int32_t>(kHeaderSize)) {
+    if (error != nullptr) *error = "BSP lump header is out of range";
+    return false;
+  }
+  gLzmaError.clear();
+  if (!decodeLump(fileBytes, lump, outBytes)) {
+    if (error != nullptr) {
+      *error = gLzmaError.empty() ? "BSP lump decode failed" : ("BSP lump LZMA decode failed/" + gLzmaError);
+    }
+    outBytes.clear();
+    return false;
+  }
+  return true;
+}
 }
