@@ -326,6 +326,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       // CA-01: dormancy bookkeeping is off unless the scan opted in (see
       // DemoNetworkSummary::entityDormantEnabled); disabled keeps 054fb628.
       if (summary.entityDormantEnabled) markEntityDormantResident(summary, lastEntity);
+      markEntityTransformResident(summary, lastEntity);
     } else if (updateType == 1) {
       ++summary.packetEntityLeaveCount;
       // Leave means the entity left the PVS, not that it was destroyed. Keep
@@ -347,9 +348,11 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
                                    leaveClassId, false, false, {}, {}, true});
         }
       }
+      markEntityTransformDeparted(summary, lastEntity);
     } else if (updateType == 3) {
       ++summary.packetEntityDeleteCount;
       if (summary.entityDormantEnabled) clearEntityDormantSlot(summary, lastEntity);
+      clearEntityTransformSlot(summary, lastEntity);
       if (lastEntity >= 0 && static_cast<std::size_t>(lastEntity) < summary.entityClassByIndex.size() && summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)] >= 0) { summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)] = -1; if (static_cast<std::size_t>(lastEntity) < summary.entityStates.size()) summary.entityStates[static_cast<std::size_t>(lastEntity)] = {}; if (summary.activeEntityCount > 0) --summary.activeEntityCount; }
       // T53: the lifetime in this slot has ended. Advancing here as well as on
       // Enter means a slot that is deleted and later re-enters is separated even
@@ -407,6 +410,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       if (classSlot < 0) ++summary.activeEntityCount;
       classSlot = static_cast<std::int32_t>(classId);
       if (summary.entityDormantEnabled) markEntityDormantResident(summary, lastEntity);
+      markEntityTransformResident(summary, lastEntity);
       // T53: an Enter begins a new entity lifetime in this slot, so the slot's
       // generation advances. Without this the retention would glue every
       // projectile that ever occupied the slot into one series. See the note on
@@ -440,6 +444,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       if (removedEntity < summary.entityClassByIndex.size() && summary.entityClassByIndex[removedEntity] >= 0) {
         summary.entityClassByIndex[removedEntity] = -1;
         if (removedEntity < summary.entityStates.size()) summary.entityStates[removedEntity] = {};
+        clearEntityTransformSlot(summary, static_cast<std::int32_t>(removedEntity));
         if (summary.entityDormantEnabled) clearEntityDormantSlot(summary, static_cast<std::int32_t>(removedEntity));
         if (summary.activeEntityCount > 0) --summary.activeEntityCount;
         if (removedEntity < 2048) historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(removedEntity), -1, true, false, {}, {}});
@@ -475,6 +480,10 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   // N12-C: same placement, same condition -- one camera row per completely
   // decoded packet, after the incomplete-packet early return above.
   captureCameraTickSample(summary, packetTick);
+  // CA-02a: retention runs after the camera sample so both see the same packet, and
+  // only on packets that decoded completely (this function returns false earlier
+  // otherwise).
+  appendEntityTransformSamples(summary, packetTick);
   return true;
 }
 
