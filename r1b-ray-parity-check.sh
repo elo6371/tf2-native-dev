@@ -409,6 +409,17 @@ elif [ ! -e "$PRODUCT" ] || [ ! -e "$DEMO" ] || [ ! -d "$TF_ROOT" ]; then
   note "product-side hook is not wired yet (R1-d, and main.cpp is frozen for F), so"
   note "this gate cannot judge a product frame for R1-b today."
 else
+  # D-84 (t117-merge/.scratch/f/p0-1-20261127/p0-1b-diag/D84-ROOTCAUSE.md:45-49):
+  # a one-shot --capture-frame can write the NEIGHBOUR tick frame while the trace
+  # still reports the requested tick (tick 64161 wrote the 64162 frame; the 3
+  # differing pixels are exactly the 64161<->64162 delta, so the GPU is exonerated).
+  # This arm therefore pins no pixel content: window/capture geometry, bmp size and
+  # the blank/low-entropy guard are all insensitive to being one tick off. If a later
+  # revision ever pins frame CONTENT, it must move to --capture-sequence
+  # (state-pinned, D84-ROOTCAUSE.md:64-65) instead of relaxing a threshold: D-84
+  # forbids passing a one-tick offset off as tolerance.
+  note "D-84: this arm uses one-shot --capture-frame; a one-tick offset does not turn"
+  note "it red because it pins geometry/size/blankness, never pixel content."
   : > "$OUT/settings.ini"
   : > "$OUT/ui.ini"
   FRAME_TRACE="$OUT/frame.trace"
