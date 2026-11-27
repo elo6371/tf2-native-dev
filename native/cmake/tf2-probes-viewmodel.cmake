@@ -10,7 +10,7 @@
 # target creation order -- which is the NMAKE build order, and therefore which
 # targets a failed link truncates -- is unchanged as well.
 #
-# Targets defined here: viewmodel_fov_probe viewmodel_contract_probe viewmodel_animation_probe weapon_body_probe animation_viewmodel_probe
+# Targets defined here: viewmodel_fov_probe viewmodel_contract_probe viewmodel_animation_probe weapon_body_probe animation_viewmodel_probe viewmodel_bob_probe
 # T75-BODY-START
 # ---------------------------------------------------------------------------
 add_executable(viewmodel_fov_probe
@@ -78,3 +78,28 @@ target_include_directories(animation_viewmodel_probe PRIVATE include)
 target_link_libraries(animation_viewmodel_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
 target_compile_definitions(animation_viewmodel_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
 set_target_properties(animation_viewmodel_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# ---------------------------------------------------------------------------
+# CA-04 / CA-05 (2026-11-27): NOT part of the T75 verbatim move above -- this
+# target did not exist when the module was split, so it is appended after the
+# moved text (target creation order of everything above is untouched).
+#
+# The selftest of the ViewModel maths registered in tf2_core (tf2-libraries.cmake,
+# src/viewmodel_bob.cpp). It asserts the values that decide the first-person
+# picture, not that functions return: the 4:3-basis conversion (54 -> 41.8165
+# vertical, 90 -> 73.7398), the 80/90 -> 54 stored-setting migration, the
+# AngleVectors sign convention (yaw 90 -> forward +y, right +x), the bob clamps
+# ([-7, 4]), stationary == no offset, seek/continuous bit equality (tolerance
+# 0.0f), and the lag being off by default (cl_wpn_sway_interp = 0.0).
+#
+# It links tf2_core rather than compiling viewmodel_bob.cpp a second time, so a
+# red line here is the product's own copy failing. It is also listed in
+# TF2_WX_DEFAULT_TARGETS (CMakeLists.txt) because it was measured clean at
+# /W4 /WX before registration (SELFTEST=PASS 34/34).
+# ---------------------------------------------------------------------------
+add_executable(viewmodel_bob_probe
+  tools/viewmodel_bob_test.cpp)
+target_include_directories(viewmodel_bob_probe PRIVATE include third_party/lzma)
+target_link_libraries(viewmodel_bob_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
+target_compile_definitions(viewmodel_bob_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
+set_target_properties(viewmodel_bob_probe PROPERTIES WIN32_EXECUTABLE OFF)

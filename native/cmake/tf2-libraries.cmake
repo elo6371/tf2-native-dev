@@ -83,6 +83,16 @@ add_library(tf2_core STATIC
   src/entity_model.cpp
   src/viewmodel.cpp
   src/viewmodel_material.cpp
+  # CA-04 / CA-05 (2026-11-27): the first-person ViewModel maths -- the
+  # 4:3-basis FOV conversion, the cl_bobcycle/cl_bobup bob and the
+  # cl_wpn_sway_interp lag. Pure functions over plain structs: no D3D, no
+  # file access, no wall clock (the caller passes demo time), so it can be
+  # asserted without a device. Here rather than in a consumer for the same
+  # reason as the animation members: the product's projection and the probe
+  # that grades it must run ONE copy of the conversion, or the 54-degree
+  # default becomes two numbers that disagree. Membership also puts it under
+  # the /W4 /WX set this library already compiles with (N23, CMakeLists.txt).
+  src/viewmodel_bob.cpp
 
   # World material and lighting.
   src/world_material.cpp

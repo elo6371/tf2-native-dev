@@ -96,6 +96,12 @@ if (MSVC)
   # construct in a probe to prove the check can go red -- /WX would turn a
   # planted warning into a build failure and hide the assertion under test.
   # Adding a target here is a recorded decision, not a default.
+  # CA-04 / CA-05 (2026-11-27): viewmodel_bob_probe joins this list. Same
+  # evidence bar as the seven above -- its selftest was measured clean at
+  # /W4 /WX before registration (SELFTEST=PASS 34/34) -- and freezing it is
+  # the point: this module decides the ViewModel FOV conversion and the bob
+  # offsets, so a warning here is a number that changed silently, not a
+  # style complaint.
   set(TF2_WX_DEFAULT_TARGETS
     tf2_core
     tf2_demo_native
@@ -103,7 +109,8 @@ if (MSVC)
     entity_message_fixture_probe
     hud_probe
     minimap_probe
-    review_workspace_probe)
+    review_workspace_probe
+    viewmodel_bob_probe)
   # Extra targets by name, without editing this file (e.g. -DTF2_WX_TARGETS=...).
   set(TF2_WX_TARGETS "" CACHE STRING
     "Extra targets compiled with /WX on top of TF2_WX_DEFAULT_TARGETS.")
