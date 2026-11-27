@@ -303,6 +303,11 @@ struct EntityHistoryEvent {
   // deep-copied the whole EntityState; on koth_bagel_rc13 that is 1.39M copies
   // of a ~50-entry unordered_map and dominated the scan.
   std::vector<EntityPropChange> changes;
+  // CA-01: PVS departure edge (updateType == 1, LeavePVS without FHDR_DELETE).
+  // Source marks the entity dormant via NotifyShouldTransmit(SHOULDTRANSMIT_END)
+  // (engine/cl_ents_parse.cpp:530-535, baseclientstate.cpp:243-275) while
+  // keeping its last known state frozen rather than deleting or zeroing.
+  bool dormant = false;
 };
 
 struct EntityHistoryCheckpoint {
@@ -310,6 +315,9 @@ struct EntityHistoryCheckpoint {
   std::uint32_t packetOrdinal = 0;
   std::vector<std::int32_t> classByIndex;
   std::vector<EntityState> states;
+  // CA-01: PVS residency bitmap (2048 slots; 1 = dormant, 0 = resident) at the
+  // checkpoint tick so live and archived snapshots retain dormancy state.
+  std::vector<std::uint8_t> dormantByIndex;
 };
 
 struct EntityHistoryPacket {
@@ -946,6 +954,17 @@ struct DemoNetworkSummary {
   std::size_t maxActiveEntityCount = 0;
   std::vector<std::int32_t> entityClassByIndex;
   std::vector<EntityState> entityStates;
+  // CA-01: PVS dormancy write path. Off by default: with this false the decoder
+  // behaves like 054fb628 -- no LeavePVS history event, no bitmap allocation, no
+  // counter writes -- so a default-off scan is byte-identical to the base build.
+  // The caller sets it before scanning (setEntityDormantEnabled); the edge hooks
+  // also check it, so a direct call cannot write while the path is disabled.
+  bool entityDormantEnabled = false;
+  // CA-01: per-slot PVS residency bitmap (2048 slots; 1 = Leave without Delete)
+  // and transition counters, written only when entityDormantEnabled is true.
+  std::vector<std::uint8_t> entityDormant;
+  std::size_t entityDormantDepartures = 0;
+  std::size_t entityDormantReturns = 0;
   std::vector<EntityHistoryEvent> entityHistoryEvents;
   std::vector<EntityHistoryCheckpoint> entityHistoryCheckpoints;
   std::vector<EntityHistoryPacket> entityHistoryPackets;
@@ -1234,7 +1253,17 @@ bool findEntitySnapshotAtOrBeforeTick(const DemoNetworkSummary& summary, std::in
 // is the whole question this retention policy has to answer.
 EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
     const DemoNetworkSummary& summary, std::int32_t tick, std::vector<EntityState>& states,
-    std::int32_t* resolvedTick = nullptr);
+    std::int32_t* resolvedTick = nullptr,
+    std::vector<std::uint8_t>* dormantByIndex = nullptr);
+// CA-01: PVS residency edge hooks called from readPacketEntities on
+// Leave/Enter/Preserve/Delete (engine/baseclientstate.cpp:243-275,
+// cl_ents_parse.cpp:530-535).
+void markEntityDormantResident(DemoNetworkSummary& summary, std::int32_t entityIndex);
+void markEntityDormantDeparted(DemoNetworkSummary& summary, std::int32_t entityIndex);
+void clearEntityDormantSlot(DemoNetworkSummary& summary, std::int32_t entityIndex);
+// CA-01: enable/disable the dormancy write path before a scan. Disabled keeps
+// the decoder byte-identical to 054fb628 (no Leave event, no bitmap/counters).
+void setEntityDormantEnabled(DemoNetworkSummary& summary, bool enabled);
 void appendEntityHistoryPacket(DemoNetworkSummary& summary, std::int32_t tick, bool isDelta,
                                std::int32_t deltaFrom, std::vector<EntityHistoryEvent> events);
 
