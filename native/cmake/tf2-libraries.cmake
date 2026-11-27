@@ -28,6 +28,9 @@
 # build identity of the executable that links it, so it stays per target.
 # ---------------------------------------------------------------------------
 add_library(tf2_core STATIC
+  # G0-1a cut 1: the option table. Nothing dispatches through it yet (main.cpp and
+  # main_cli.h are untouched), so this TU only adds the table and its lookups.
+  src/cli_options.cpp
   # T9/T90: the demo-header contract -- the one list of twelve sources.
   src/demo_header.cpp
   src/demo_header_core.cpp
