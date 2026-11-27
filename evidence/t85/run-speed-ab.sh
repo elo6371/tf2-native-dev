@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# D-84 (2026-11-27): a ONE-SHOT --capture-frame is not a stable pixel source. The
+# same exe with the same --capture-tick can write the tick N frame or the tick N+1
+# frame, and the product trace prints the armed tick in BOTH cases, so the trace
+# cannot tell them apart. Here that compare is pair_same_bytes() (cmp -s on two run outputs).
+# Consequence: a cross-process A/B compare can report DIFFER for a 1 LSB / 3 pixel
+# quantisation wobble that is not a product change.
+# Remedy: pin pixels with --capture-sequence <dir> <start> <count> (state-pinned)
+# and compare the labelled frame_00N, not a one-shot capture. Count-based
+# assertions are unaffected. See docs/DEFECT-REGISTER-MASTER-2026-11-14.md D-84.
 # T85 P0: the --playback-speed invariance A/B. WRITTEN FOR THE MERGE WINDOW, NOT RUN
 # on task/t85-budget (lead m01857 item 3 + m01908 item 3).
 #

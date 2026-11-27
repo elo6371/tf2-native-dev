@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# D-84 (2026-11-27): a ONE-SHOT --capture-frame is not a stable pixel source. The
+# same exe with the same --capture-tick can write the tick N frame or the tick N+1
+# frame, and the product trace prints the armed tick in BOTH cases, so the trace
+# cannot tell them apart. Here that compare is det-a vs det-b (FRAME: IDENTICAL/DIFFER).
+# Consequence: a cross-process A/B compare can report DIFFER for a 1 LSB / 3 pixel
+# quantisation wobble that is not a product change.
+# Remedy: pin pixels with --capture-sequence <dir> <start> <count> (state-pinned)
+# and compare the labelled frame_00N, not a one-shot capture. Count-based
+# assertions are unaffected. See docs/DEFECT-REGISTER-MASTER-2026-11-14.md D-84.
 # T85 P0 acceptance item 5: the same captured frame from two INDEPENDENT processes
 # must agree. Two launches, identical argv (the pinned outline fixture: tick 64250,
 # eye "5699 -1611 150 14.4 -143.3", speed 8), different output prefixes; the frames
