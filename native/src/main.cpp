@@ -49,6 +49,9 @@
 // probe and the gate drive the same arithmetic (see animation_clock.h).
 #include "animation_clock.h"
 #include "animation_blend.h"
+// D84-1: stable per-instance digest for the default-off --trace-instance-digest
+// capture-frame diagnostic.
+#include "instance_digest.h"
 #include "item_schema.h"
 #include "wearable_instance.h"
 #include "wearable_pose.h"
@@ -4282,6 +4285,9 @@ bool outlineVertexExtent = false;
   // ordinary frame and could be misread as "the normals are those of the
   // texture".
   bool modelLightingTrace = false;
+  // D84-1: default-off capture-frame per-instance digest. Consumed before the
+  // C1061-limited argument ladder (D-41), like the other value-less trace flags.
+  bool traceInstanceDigest = false;
   // Diagnostic: treat the world material as if it declared an env map, so the
   // six-face sampling branch can be run on content that does not ask for it.
   // No installed map's first material declares $envmap -- measured across all
@@ -4598,6 +4604,9 @@ bool outlineVertexExtent = false;
       if (wcscmp(arguments[i], L"--hidden-window") == 0) { hiddenWindow = true; continue; }
       if (wcscmp(arguments[i], L"--tick-audit") == 0) { demoTickAuditRequested = true; continue; }
       if (wcscmp(arguments[i], L"--analysis-scan") == 0) { analysisScanRequested = true; continue; }
+      // D84-1: no value. Emit one digest line per drawn animated instance on the
+      // capture frame only; default off so no trace line moves.
+      if (wcscmp(arguments[i], L"--trace-instance-digest") == 0) { traceInstanceDigest = true; continue; }
       // I3b: --results-select <index> acts as if the user clicked that row on the
       // analysis screen. A row index nobody can click is answered in the trace
       // ("refused"), not silently ignored, so a typo cannot look like a no-op.
@@ -16634,6 +16643,32 @@ bool outlineVertexExtent = false;
                     std::memcpy(&bits, &value, sizeof(bits));
                     poseHash = (poseHash ^ bits) * 1099511628211ull;
                   }
+                }
+                // D84-1: one digest line per drawn animated instance, only for the
+                // frame that the pending one-shot/sequence capture will consume.
+                // All inputs are the values this instance actually drew: ent/model,
+                // the sequence and cycle submitted to the sampler, the blend layer
+                // reading, and the uploaded bone matrices' bit-pattern hash.
+                if (traceInstanceDigest && captureArmed && captureTick >= 0
+                    && g_playback.tick >= captureTick) {
+                  tf2::native::InstanceDigestInput digestInput;
+                  digestInput.entityIndex = static_cast<int>(instance.entityIndex);
+                  digestInput.modelPath = instance.modelPath;
+                  digestInput.sequence = request.sequence;
+                  digestInput.cycle = request.cycle;
+                  char poseParams[256] = {};
+                  std::snprintf(poseParams, sizeof(poseParams),
+                    "seq=%d/%d/%d/%d w=%.9f/%.9f/%.9f/%.9f cycle=%.9f",
+                    blendReading.seqIdle, blendReading.seqWalk, blendReading.seqRun,
+                    blendReading.seqAim, static_cast<double>(blendReading.idle),
+                    static_cast<double>(blendReading.walk),
+                    static_cast<double>(blendReading.run),
+                    static_cast<double>(blendReading.aim),
+                    static_cast<double>(request.cycle));
+                  digestInput.poseParams = poseParams;
+                  digestInput.bonesHash = tf2::native::boneMatricesHash(sampled.skinMatrices);
+                  const std::string digestHex = tf2::native::instanceDigestHex(digestInput);
+                  traceFmt("%s", tf2::native::formatInstanceDigestLine(digestInput, digestHex).c_str());
                 }
                 const auto previousPose = animationStats.poseHashByEntity.find(instance.entityIndex);
                 const bool poseChanged = previousPose != animationStats.poseHashByEntity.end()

@@ -80,6 +80,8 @@ add_library(tf2_core STATIC
   src/pose_accumulate.cpp
   src/animation_binding.cpp
   src/animation_clock.cpp
+  # D84-1: stable per-instance capture-frame digest helper (default off).
+  src/instance_digest.cpp
   src/entity_model.cpp
   src/viewmodel.cpp
   src/viewmodel_material.cpp
