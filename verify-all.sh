@@ -233,6 +233,7 @@ ORACLE_SAMPLE=40
 
 OUT=evidence/verify
 mkdir -p "$OUT"
+. "$(dirname "$0")/tools/gate-lib.sh"
 rc_all=0
 # A gate may be SKIPPED when an input it needs is genuinely absent, but only by
 # printing "SKIP <reason>" and exiting with its own distinct code: the count
@@ -935,8 +936,12 @@ step "22/30 weapon animation (the product skins models from real demo input)"
 # checkable.
 WA_OUT="$OUT/22-weapon-animation"
 WA_TRACE="$OUT/22-weapon-animation-traces"
+WA_EXE=native/build-nmake/tf2_demo_native.exe
+WA_PROBE=native/build-nmake/weapon_animation_probe.exe
 WEAPON_ANIMATION_OUT="$WA_OUT" WEAPON_ANIMATION_TRACE_DIR="$WA_TRACE" \
-  bash weapon-animation-check.sh > "$OUT/22-weapon-animation.txt" 2>&1
+  bash weapon-animation-check.sh \
+    --exe "$WA_EXE" --exe-sha "$(gl_sha256 "$WA_EXE" 2>/dev/null || true)" \
+    --probe "$WA_PROBE" --probe-sha "$(gl_sha256 "$WA_PROBE" 2>/dev/null || true)" > "$OUT/22-weapon-animation.txt" 2>&1
 tail -16 "$OUT/22-weapon-animation.txt"
 # The assertion count is pinned for the same reason as steps 8 and 21: a gate
 # that prints PASS while its assertions quietly disappear is not a gate.
@@ -1024,7 +1029,10 @@ fi
 WA_MUT="$OUT/22-weapon-animation-mutation.txt"
 WEAPON_ANIMATION_OUT="$OUT/22-weapon-animation-mutation-evidence" \
 WEAPON_ANIMATION_TRACE_DIR="$OUT/22-weapon-animation-mutation-traces" \
-  bash weapon-animation-check.sh --mutation > "$WA_MUT" 2>&1
+  bash weapon-animation-check.sh \
+    --exe "$WA_EXE" --exe-sha "$(gl_sha256 "$WA_EXE" 2>/dev/null || true)" \
+    --probe "$WA_PROBE" --probe-sha "$(gl_sha256 "$WA_PROBE" 2>/dev/null || true)" \
+    --mutation > "$WA_MUT" 2>&1
 if grep -q 'MUTATION-CAUGHT=PASS' "$WA_MUT"; then
   echo "WEAPON-ANIMATION-MUTATION=PASS (the forced bind pose turns the entity contract red)"
 else
@@ -1033,7 +1041,10 @@ fi
 WA_MUTMODEL="$OUT/22-weapon-animation-mutation-model.txt"
 WEAPON_ANIMATION_OUT="$OUT/22-weapon-animation-mutation-model-evidence" \
 WEAPON_ANIMATION_TRACE_DIR="$OUT/22-weapon-animation-mutation-model-traces" \
-  bash weapon-animation-check.sh --mutation-model > "$WA_MUTMODEL" 2>&1
+  bash weapon-animation-check.sh \
+    --exe "$WA_EXE" --exe-sha "$(gl_sha256 "$WA_EXE" 2>/dev/null || true)" \
+    --probe "$WA_PROBE" --probe-sha "$(gl_sha256 "$WA_PROBE" 2>/dev/null || true)" \
+    --mutation-model > "$WA_MUTMODEL" 2>&1
 if grep -q 'MUTATION-CAUGHT=PASS' "$WA_MUTMODEL"; then
   echo "WEAPON-ANIMATION-MUTATION-MODEL=PASS (the inverse bind matrix on the --model path is caught)"
 else
@@ -1047,7 +1058,10 @@ fi
 WA_MUTIDENTITY="$OUT/22-weapon-animation-mutation-identity.txt"
 WEAPON_ANIMATION_OUT="$OUT/22-weapon-animation-mutation-identity-evidence" \
 WEAPON_ANIMATION_TRACE_DIR="$OUT/22-weapon-animation-mutation-identity-traces" \
-  bash weapon-animation-check.sh --mutation-identity > "$WA_MUTIDENTITY" 2>&1
+  bash weapon-animation-check.sh \
+    --exe "$WA_EXE" --exe-sha "$(gl_sha256 "$WA_EXE" 2>/dev/null || true)" \
+    --probe "$WA_PROBE" --probe-sha "$(gl_sha256 "$WA_PROBE" 2>/dev/null || true)" \
+    --mutation-identity > "$WA_MUTIDENTITY" 2>&1
 if grep -q 'MUTATION-CAUGHT=PASS' "$WA_MUTIDENTITY"; then
   echo "WEAPON-ANIMATION-MUTATION-IDENTITY=PASS (a moved model transform outside the silhouette rule is caught)"
 else
@@ -1061,8 +1075,12 @@ step "23/30 viewmodel animation (the entity's sequence is refused by the drawn m
 # evidence/fast tree, so a chain run cannot rewrite anything committed -- the
 # committed record is this step's log plus evidence/viewmodel/animation-inputs.txt.
 VM_ANIM_TRACE="$OUT/23-viewmodel-animation-traces"
+VM_ANIM_EXE=native/build-nmake/tf2_demo_native.exe
+VM_ANIM_PROBE=native/build-nmake/viewmodel_animation_probe.exe
 VIEWMODEL_ANIMATION_TRACE_DIR="$VM_ANIM_TRACE" \
-  bash viewmodel-animation-check.sh > "$OUT/23-viewmodel-animation.txt" 2>&1
+  bash viewmodel-animation-check.sh \
+    --exe "$VM_ANIM_EXE" --exe-sha "$(gl_sha256 "$VM_ANIM_EXE" 2>/dev/null || true)" \
+    --probe "$VM_ANIM_PROBE" --probe-sha "$(gl_sha256 "$VM_ANIM_PROBE" 2>/dev/null || true)" > "$OUT/23-viewmodel-animation.txt" 2>&1
 tail -18 "$OUT/23-viewmodel-animation.txt"
 # The assertion count is pinned for the same reason as steps 8 and 21-22: a gate
 # that prints PASS while its assertions quietly disappear is not a gate. It is
@@ -1139,7 +1157,10 @@ fi
 # owns the build lock -- the same reason step 8 sets it for mutate.sh.
 VM_ANIM_MUT="$OUT/23-viewmodel-animation-mutation.txt"
 VERIFY_ALL_LOCK_HELD=1 VIEWMODEL_ANIMATION_TRACE_DIR="$OUT/23-viewmodel-animation-mutation-traces" \
-  bash viewmodel-animation-check.sh --mutation > "$VM_ANIM_MUT" 2>&1
+  bash viewmodel-animation-check.sh \
+    --exe "$VM_ANIM_EXE" --exe-sha "$(gl_sha256 "$VM_ANIM_EXE" 2>/dev/null || true)" \
+    --probe "$VM_ANIM_PROBE" --probe-sha "$(gl_sha256 "$VM_ANIM_PROBE" 2>/dev/null || true)" \
+    --mutation > "$VM_ANIM_MUT" 2>&1
 tail -10 "$VM_ANIM_MUT"
 if grep -q 'MUTATION-CAUGHT=PASS' "$VM_ANIM_MUT"; then
   echo "VIEWMODEL-ANIMATION-MUTATION=PASS (the neutered range branch turns the refusal red)"
@@ -1155,7 +1176,9 @@ step "24/30 viewmodel companion proof (the pass draws the model named by the ent
 # place.
 VM_COMPANION_OUT="$OUT/24-viewmodel-companion.txt"
 VIEWMODEL_COMPANION_TRACE_DIR="$OUT/24-viewmodel-companion-traces" \
-  VERIFY_ALL_LOCK_HELD=1 bash viewmodel-companion-check.sh > "$VM_COMPANION_OUT" 2>&1
+  VERIFY_ALL_LOCK_HELD=1 bash viewmodel-companion-check.sh \
+    --exe "$VM_ANIM_EXE" --exe-sha "$(gl_sha256 "$VM_ANIM_EXE" 2>/dev/null || true)" \
+    --probe "$VM_ANIM_PROBE" --probe-sha "$(gl_sha256 "$VM_ANIM_PROBE" 2>/dev/null || true)" > "$VM_COMPANION_OUT" 2>&1
 tail -18 "$VM_COMPANION_OUT"
 # 2026-10-20 T29-T33 round: 108 -> 114, measured the same way as step 23 above
 # (chain run and a standalone rerun both emitted 114 OK lines with the gate's own
@@ -1231,7 +1254,10 @@ wait_for_companion_image() { # wait until no product image is still running or r
 if wait_for_companion_image; then
   VM_COMPANION_MUT="$OUT/24-viewmodel-companion-mutation.txt"
   VERIFY_ALL_LOCK_HELD=1 VIEWMODEL_COMPANION_TRACE_DIR="$OUT/24-viewmodel-companion-mutation-traces" \
-    bash viewmodel-companion-check.sh --mutation > "$VM_COMPANION_MUT" 2>&1
+    bash viewmodel-companion-check.sh \
+      --exe "$VM_ANIM_EXE" --exe-sha "$(gl_sha256 "$VM_ANIM_EXE" 2>/dev/null || true)" \
+      --probe "$VM_ANIM_PROBE" --probe-sha "$(gl_sha256 "$VM_ANIM_PROBE" 2>/dev/null || true)" \
+      --mutation > "$VM_COMPANION_MUT" 2>&1
   tail -12 "$VM_COMPANION_MUT"
   if grep -q 'MUTATION-CAUGHT=PASS' "$VM_COMPANION_MUT"; then
     echo "VIEWMODEL-COMPANION-MUTATION=PASS (all six proof mutations were caught)"

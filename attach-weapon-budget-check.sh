@@ -19,14 +19,16 @@
 # to buy the same three models from a table already at its capacity. That is the
 # proof that priority admission -- not a larger constant -- is the mechanism.
 #
-# Usage (always under the machine-wide lock):
-#   bash /d/TF2_Native_Worktrees/_shared/hostlock.sh run <owner> bash attach-weapon-budget-check.sh
+# Usage (always under the machine-wide lock; explicit exe + sha required):
+#   bash /d/TF2_Native_Worktrees/_shared/hostlock.sh run <owner> bash attach-weapon-budget-check.sh --exe PATH --exe-sha SHA256
 #
 # DEBT ANCHOR: the last line is ATTACH-WEAPON-BUDGET=PASS|FAIL. ledger-recon's
 # UNANCHORED list item 8.5-5 waits for that token, so it stays the last line and its
 # spelling must not drift.
-# Env: T85_ATTACH_EXE (default native/build-nmake/tf2_demo_native.exe)
-#      T85_ATTACH_OUT (default evidence/t85/attach-budget)
+# Options / Env:
+#   --exe PATH / T85_ATTACH_EXE           (required; no implicit default exe)
+#   --exe-sha SHA256 / T85_ATTACH_EXE_SHA (required; fail-closed sha256 check)
+#   --out DIR / T85_ATTACH_OUT            (default evidence/t85/attach-budget)
 set -uo pipefail
 # W1 (2026-11-23): every product launch in this script runs at 1280x720, the size
 # its pixel pins were measured at. The product reads this when --window-size is
@@ -53,8 +55,22 @@ TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 # The two copies are byte-identical (sha256 below is the identity, not the path).
 DEMO="D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem"
 DEMO_SHA256="7e047aff1f7743915e355eac907a95dc3d981aa0fae5591b6b15346fb77dc4a3"
-EXE="${T85_ATTACH_EXE:-native/build-nmake/tf2_demo_native.exe}"
+EXE="${T85_ATTACH_EXE:-}"
+EXE_SHA="${T85_ATTACH_EXE_SHA:-}"
 OUT="${T85_ATTACH_OUT:-evidence/t85/attach-budget}"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --exe) EXE="${2:?--exe needs a path}"; shift 2 ;;
+    --exe=*) EXE="${1#--exe=}"; shift ;;
+    --exe-sha) EXE_SHA="${2:?--exe-sha needs sha256}"; shift 2 ;;
+    --exe-sha=*) EXE_SHA="${1#--exe-sha=}"; shift ;;
+    --out) OUT="${2:?--out needs a dir}"; shift 2 ;;
+    --out=*) OUT="${1#--out=}"; shift ;;
+    *) echo "FATAL: unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+. "$(dirname "$0")/tools/gate-lib.sh"
+gl_require_explicit_bin "tf2_demo_native" "$EXE" "$EXE_SHA" "--exe" || exit 2
 SPEED=32
 TICK=30001
 # Copies, not the tracked originals: the product rewrites recentDemo0..7 in the

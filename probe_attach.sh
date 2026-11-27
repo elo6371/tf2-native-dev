@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # probe_attach.sh -- one class, one frame: is the held weapon visible AT the body?
-# Usage: bash probe_attach.sh <class> <ent> <tick> <originX> <originY> <originZ> [yaw]
+# Usage: bash probe_attach.sh --exe PATH --exe-sha SHA256 <class> <ent> <tick> <originX> <originY> <originZ> [yaw]
 # Writes .scratch/t83-probe/<class>/ and prints the ledger lines and the pixel
 # readings. Must run under the shared host lock (it launches a capture).
 set -uo pipefail
@@ -10,8 +10,20 @@ set -uo pipefail
 # default, and W1 moves the default to 1920x1080. tools/window-pin-check.sh checks it.
 export TF2_NATIVE_WINDOW_SIZE="${TF2_NATIVE_WINDOW_SIZE:-1280x720}"
 cd "$(dirname "$0")"
+PRODUCT="${T83_ATTACH_PROBE_EXE:-}"
+PRODUCT_SHA="${T83_ATTACH_PROBE_EXE_SHA:-}"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --exe) PRODUCT="${2:?--exe needs a path}"; shift 2 ;;
+    --exe=*) PRODUCT="${1#--exe=}"; shift ;;
+    --exe-sha) PRODUCT_SHA="${2:?--exe-sha needs sha256}"; shift 2 ;;
+    --exe-sha=*) PRODUCT_SHA="${1#--exe-sha=}"; shift ;;
+    *) break ;;
+  esac
+done
+. "$(dirname "$0")/tools/gate-lib.sh"
+gl_require_explicit_bin "tf2_demo_native" "$PRODUCT" "$PRODUCT_SHA" "--exe" || exit 2
 CLASS=$1; ENT=$2; TICK=$3; OX=$4; OY=$5; OZ=$6; YAW=${7:-45}
-PRODUCT=native/build-nmake/tf2_demo_native.exe
 PY=C:/Users/Administrator/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe
 BASE=evidence/t62-matrix/class-pixels
 

@@ -105,8 +105,20 @@ cd "$(dirname "$0")"
 # readings taken at different speeds.
 #
 MUTATION=0
+EXE="${VIEWMODEL_ANIMATION_EXE:-}"
+EXE_SHA="${VIEWMODEL_ANIMATION_EXE_SHA:-}"
+PROBE="${VIEWMODEL_ANIMATION_PROBE:-}"
+PROBE_SHA="${VIEWMODEL_ANIMATION_PROBE_SHA:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
+    --exe) EXE="${2:?--exe needs a path}"; shift ;;
+    --exe=*) EXE="${1#--exe=}" ;;
+    --exe-sha) EXE_SHA="${2:?--exe-sha needs sha256}"; shift ;;
+    --exe-sha=*) EXE_SHA="${1#--exe-sha=}" ;;
+    --probe) PROBE="${2:?--probe needs a path}"; shift ;;
+    --probe=*) PROBE="${1#--probe=}" ;;
+    --probe-sha) PROBE_SHA="${2:?--probe-sha needs sha256}"; shift ;;
+    --probe-sha=*) PROBE_SHA="${1#--probe-sha=}" ;;
     --mutation) MUTATION=1 ;;
     --playback-speed|--playback-speed=*)
       echo "FATAL: --playback-speed is refused by this gate (D59): max_frames is asserted" >&2
@@ -121,8 +133,6 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-EXE=native/build-nmake/tf2_demo_native.exe
-PROBE=native/build-nmake/viewmodel_animation_probe.exe
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 TESTDATA_ROOT="D:/TF2_Demo_Player/testdata/demos"
 # The model the pass was TOLD to draw before this round, and the control the
@@ -147,7 +157,12 @@ TF=${TF%$'\r'}
 TESTDATA_ROOT=${TESTDATA_ROOT%$'\r'}
 EXE=${EXE%$'\r'}
 PROBE=${PROBE%$'\r'}
+EXE_SHA=${EXE_SHA%$'\r'}
+PROBE_SHA=${PROBE_SHA%$'\r'}
 INPUTS=${INPUTS%$'\r'}
+. "$(dirname "$0")/tools/gate-lib.sh"
+gl_require_explicit_bin "tf2_demo_native" "$EXE" "$EXE_SHA" "--exe" || exit 2
+gl_require_explicit_bin "viewmodel_animation_probe" "$PROBE" "$PROBE_SHA" "--probe" || exit 2
 
 # Where the readings go. Every product this gate makes is a machine product -- a
 # trace and two 2.5 MB witness frames per launch, plus per-run metrics CSVs -- so

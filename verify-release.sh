@@ -79,6 +79,7 @@ set -uo pipefail
 export TF2_NATIVE_WINDOW_SIZE="${TF2_NATIVE_WINDOW_SIZE:-1280x720}"
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+. "$ROOT/tools/gate-lib.sh"
 HOSTLOCK=${HOSTLOCK:-/d/TF2_Native_Worktrees/_shared/hostlock.sh}
 OUT=${VERIFY_RELEASE_OUT:-"$ROOT/evidence/release"}
 STAMP=${VERIFY_RELEASE_STAMP:-$(date -u +%Y%m%dT%H%M%SZ)}
@@ -364,11 +365,16 @@ for step in "${STEPS[@]}"; do
     # chain already holds. Such gates accept HOLD_LOCK=1 + LOCK_OWNER to run inline
     # instead; everything else ignores both.
     step_env=()
+    step_args=()
     case "$step" in
       # world-geometry-budget writes its traces next to its committed evidence
       # (evidence/t88-maps/trace-*.trace) unless BUDGET_OUT is set; the chain must
       # not rewrite tracked evidence, so each run gets its own directory.
-      world-geometry-budget) step_env=(env HOLD_LOCK=1 LOCK_OWNER="$OWNER" BUDGET_OUT="$OUT/$STAMP-world-geometry") ;;
+      world-geometry-budget)
+        step_env=(env HOLD_LOCK=1 LOCK_OWNER="$OWNER" BUDGET_OUT="$OUT/$STAMP-world-geometry")
+        gl_nmake_bin_args "$ROOT" "world_geometry_probe.exe"
+        step_args=("${GL_BIN_ARGS[@]}")
+        ;;
       # playback writes captures into evidence/t93-playback by default; same rule.
       playback-error-paths) step_env=(env PLAYBACK_OUT="$OUT/$STAMP-playback") ;;
       # outline-check globs "$OUT"/*.trace to build its lease-wide readings. Its
@@ -391,10 +397,10 @@ for step in "${STEPS[@]}"; do
       hud-live) step_env=(env HUD_LIVE_CHECK_OUT="$OUT/$STAMP-hud-live") ;;
     esac
     if command -v timeout >/dev/null 2>&1; then
-      "${step_env[@]}" timeout --kill-after=30s "${timeout_s}s" bash "$ROOT/$script" >> "$log" 2>&1
+      "${step_env[@]}" timeout --kill-after=30s "${timeout_s}s" bash "$ROOT/$script" ${step_args[@]+"${step_args[@]}"} >> "$log" 2>&1
       rc=$?
     else
-      "${step_env[@]}" bash "$ROOT/$script" >> "$log" 2>&1
+      "${step_env[@]}" bash "$ROOT/$script" ${step_args[@]+"${step_args[@]}"} >> "$log" 2>&1
       rc=$?
       echo "  NOTE no timeout(1) on PATH: $step ran without a wall-clock bound" | tee -a "$log"
     fi

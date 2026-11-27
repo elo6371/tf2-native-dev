@@ -179,6 +179,7 @@ MARG=""
 EVIDENCE_BEFORE=$(git status --porcelain evidence/ 2>/dev/null | sort)
 
 B=native/build-nmake
+. "$(dirname "$0")/tools/gate-lib.sh"
 
 if [ "$BUILD" -eq 1 ]; then
   echo "=== 1/4 incremental build ==="
@@ -206,14 +207,15 @@ fi
 ok=0
 bad=0
 
-gate() { # gate <label> <script> <pass-marker-regex> <out-env-var>
+gate() { # gate <label> <script> <pass-marker-regex> <out-env-var> [extra-args...]
   local label="$1" script="$2" marker="$3" outvar="$4"
+  shift 4
   local log="$OUT/$label.txt"
   # Redirected for the same reason as in verify-entity.sh: the gate's default OUT
   # is the committed evidence directory, and a tier run must not rewrite a
   # committed record. `frame-capture` is the one that bites here -- its metrics
   # CSVs carry wall-clock and memory readings, so they differ on every run.
-  env "$outvar=$OUT/$label" bash "$script" $MARG > "$log" 2>&1
+  env "$outvar=$OUT/$label" bash "$script" $MARG "$@" > "$log" 2>&1
   local rc=$?
   # See verify-entity.sh: under --mutation these gates print only
   # `MUTATION-CAUGHT=PASS` and do not print their normal verdict line.
@@ -229,16 +231,24 @@ gate() { # gate <label> <script> <pass-marker-regex> <out-env-var>
   fi
 }
 
+gate_explicit() { # gate_explicit <label> <script> <marker> <outvar> <probe_exe>
+  local label="$1" script="$2" marker="$3" outvar="$4" probe_exe="$5"
+  local exe_bin="$B/tf2_demo_native.exe" probe_bin="$B/$probe_exe"
+  gate "$label" "$script" "$marker" "$outvar" \
+    --exe "$exe_bin" --exe-sha "$(gl_sha256 "$exe_bin" 2>/dev/null || true)" \
+    --probe "$probe_bin" --probe-sha "$(gl_sha256 "$probe_bin" 2>/dev/null || true)"
+}
+
 echo
 echo "=== 2/4 the gates ==="
-gate resource-reachability resource-reachability-check.sh 'RESOURCE-REACHABILITY=(PASS|FAIL)' RESOURCE_CHECK_OUT
-gate frame-capture         frame-capture-check.sh         'FRAME-CAPTURE=(PASS|FAIL)'         FRAME_CAPTURE_OUT
-gate entity-material       entity-material-check.sh       'ENTITY-MATERIAL=(PASS|FAIL)'       ENTITY_MATERIAL_OUT
-gate weapon-animation      weapon-animation-check.sh      'WEAPON-ANIMATION=(PASS|FAIL)'      WEAPON_ANIMATION_OUT
-gate viewmodel-contract    viewmodel-contract-check.sh    'VIEWMODEL-CONTRACT=(PASS|FAIL)'    VIEWMODEL_CONTRACT_OUT
-gate viewmodel-animation   viewmodel-animation-check.sh   'VIEWMODEL-ANIMATION=(PASS|FAIL)'   VIEWMODEL_ANIMATION_TRACE_DIR
-gate viewmodel-companion   viewmodel-companion-check.sh   'VIEWMODEL-COMPANION=(PASS|FAIL)'   VIEWMODEL_COMPANION_TRACE_DIR
-gate viewmodel-range       viewmodel-range-check.sh       'VIEWMODEL-RANGE=(PASS|FAIL)'       VIEWMODEL_RANGE_EVIDENCE_DIR
+gate          resource-reachability resource-reachability-check.sh 'RESOURCE-REACHABILITY=(PASS|FAIL)' RESOURCE_CHECK_OUT
+gate          frame-capture         frame-capture-check.sh         'FRAME-CAPTURE=(PASS|FAIL)'         FRAME_CAPTURE_OUT
+gate          entity-material       entity-material-check.sh       'ENTITY-MATERIAL=(PASS|FAIL)'       ENTITY_MATERIAL_OUT
+gate_explicit weapon-animation      weapon-animation-check.sh      'WEAPON-ANIMATION=(PASS|FAIL)'      WEAPON_ANIMATION_OUT          weapon_animation_probe.exe
+gate          viewmodel-contract    viewmodel-contract-check.sh    'VIEWMODEL-CONTRACT=(PASS|FAIL)'    VIEWMODEL_CONTRACT_OUT
+gate_explicit viewmodel-animation   viewmodel-animation-check.sh   'VIEWMODEL-ANIMATION=(PASS|FAIL)'   VIEWMODEL_ANIMATION_TRACE_DIR viewmodel_animation_probe.exe
+gate_explicit viewmodel-companion   viewmodel-companion-check.sh   'VIEWMODEL-COMPANION=(PASS|FAIL)'   VIEWMODEL_COMPANION_TRACE_DIR viewmodel_animation_probe.exe
+gate          viewmodel-range       viewmodel-range-check.sh       'VIEWMODEL-RANGE=(PASS|FAIL)'       VIEWMODEL_RANGE_EVIDENCE_DIR
 
 echo
 echo "=== 3/4 the material chain's synthetic layer ==="

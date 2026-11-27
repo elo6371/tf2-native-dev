@@ -131,8 +131,10 @@ export TF2_NATIVE_WINDOW_SIZE="${TF2_NATIVE_WINDOW_SIZE:-1280x720}"
 set -uo pipefail
 cd "$(dirname "$0")"
 
-EXE=native/build-nmake/tf2_demo_native.exe
-PROBE=native/build-nmake/weapon_animation_probe.exe
+EXE="${WEAPON_ANIMATION_EXE:-}"
+EXE_SHA="${WEAPON_ANIMATION_EXE_SHA:-}"
+PROBE="${WEAPON_ANIMATION_PROBE:-}"
+PROBE_SHA="${WEAPON_ANIMATION_PROBE_SHA:-}"
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 DEMO="D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem"
 MAP="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf/maps/cp_snakewater_final1.bsp"
@@ -246,14 +248,27 @@ PYEOF_CAM
 
 MUTATION=0
 MUTATION_TARGET=""
-case "${1:-}" in
-  --mutation)          MUTATION=1; MUTATION_TARGET="entity" ;;
-  --mutation-model)    MUTATION=1; MUTATION_TARGET="model" ;;
-  --mutation-identity) MUTATION=1; MUTATION_TARGET="identity" ;;
-  --mutation-pose)     MUTATION=1; MUTATION_TARGET="pose" ;;
-  "")               ;;
-  *) echo "FATAL: unknown option: $1"; exit 1 ;;
-esac
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --exe) EXE="${2:?--exe needs a path}"; shift 2 ;;
+    --exe=*) EXE="${1#--exe=}"; shift ;;
+    --exe-sha) EXE_SHA="${2:?--exe-sha needs sha256}"; shift 2 ;;
+    --exe-sha=*) EXE_SHA="${1#--exe-sha=}"; shift ;;
+    --probe) PROBE="${2:?--probe needs a path}"; shift 2 ;;
+    --probe=*) PROBE="${1#--probe=}"; shift ;;
+    --probe-sha) PROBE_SHA="${2:?--probe-sha needs sha256}"; shift 2 ;;
+    --probe-sha=*) PROBE_SHA="${1#--probe-sha=}"; shift ;;
+    --mutation)          MUTATION=1; MUTATION_TARGET="entity"; shift ;;
+    --mutation-model)    MUTATION=1; MUTATION_TARGET="model"; shift ;;
+    --mutation-identity) MUTATION=1; MUTATION_TARGET="identity"; shift ;;
+    --mutation-pose)     MUTATION=1; MUTATION_TARGET="pose"; shift ;;
+    *) echo "FATAL: unknown option: $1"; exit 1 ;;
+  esac
+done
+
+. "$(dirname "$0")/tools/gate-lib.sh"
+gl_require_explicit_bin "tf2_demo_native" "$EXE" "$EXE_SHA" "--exe" || exit 2
+gl_require_explicit_bin "weapon_animation_probe" "$PROBE" "$PROBE_SHA" "--probe" || exit 2
 
 # One run owns the frames, the trace directory and the mutated source. Two
 # callers sharing them produce a plausible but unusable report, and that is not

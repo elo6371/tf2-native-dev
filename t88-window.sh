@@ -19,6 +19,7 @@
 # of acquiring it a second time (that would deadlock).
 set -uo pipefail
 cd "$(dirname "$0")"
+. ./tools/gate-lib.sh
 export HOLD_LOCK=1
 OUTDIR=evidence/t88-maps
 mkdir -p "$OUTDIR"
@@ -51,11 +52,17 @@ cost_readings() {
     echo "== window end (build failed, nothing captured) $(date -Iseconds)"
     exit 1
   fi
+  EXE_BIN=native/build-nmake/tf2_demo_native.exe
+  PROBE_BIN=native/build-nmake/world_geometry_probe.exe
+  EXE_SHA=$(gl_sha256 "$EXE_BIN")
+  PROBE_SHA=$(gl_sha256 "$PROBE_BIN")
   echo "-- step gate --re-pin"
   # --reuse: the 16:16 window already captured four traces on this exact binary
   # sha, and those captures are the ones being asserted; reusing them keeps the
   # window short without changing what is checked.
   bash world-geometry-budget-check.sh \
+    --exe "$EXE_BIN" --exe-sha "$EXE_SHA" \
+    --probe "$PROBE_BIN" --probe-sha "$PROBE_SHA" \
     --reuse \
     --re-pin="T88: capacity 400000 sized from measured demand (242361 worst map); func_illusionary restored to the world whitelist"
   gate_rc=$?
@@ -66,7 +73,10 @@ cost_readings() {
     exit 1
   fi
   echo "-- step pixel-attr"
-  bash world-geometry-budget-check.sh --pixel-attr
+  bash world-geometry-budget-check.sh \
+    --exe "$EXE_BIN" --exe-sha "$EXE_SHA" \
+    --probe "$PROBE_BIN" --probe-sha "$PROBE_SHA" \
+    --pixel-attr
   pix_rc=$?
   echo "pixels rc=$pix_rc"
   cost_readings

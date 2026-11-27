@@ -40,23 +40,25 @@
 #     env INSTANCEBASELINE_BUDGET_OWNER=<owner> bash instancebaseline-budget-check.sh
 #
 # Options:
-#   --probe PATH     entity_protocol_probe.exe to test
-#   --fixtures DIR   fixture directory (default testdata/fixtures/instancebaseline-budget)
-#   --bagel PATH     bagel rc13 demo used by the no-regression row
-#   --out DIR        scratch directory (default .scratch/instancebaseline-budget)
-#   --keep           accepted for compatibility; the scratch tree is always retained
+#   --probe PATH         entity_protocol_probe.exe to test (required; no implicit default)
+#   --probe-sha SHA256   expected sha256 of --probe (required)
+#   --fixtures DIR       fixture directory (default testdata/fixtures/instancebaseline-budget)
+#   --bagel PATH         bagel rc13 demo used by the no-regression row
+#   --out DIR            scratch directory (default .scratch/instancebaseline-budget)
+#   --keep               accepted for compatibility; the scratch tree is always retained
 #
 # Env:
 #   INSTANCEBASELINE_SKIP_ONE=1  selftest only: skip the last assertion; the
 #                                gate must then FAIL because 19 < 20.
 #
-# Exit: 0 = 20/20 assertions held; 1 = an assertion failed; 9 = lock not held.
+# Exit: 0 = 20/20 assertions held; 1 = an assertion failed; 2 = invalid args/sha; 9 = lock not held.
 
 set -uo pipefail
 cd "$(dirname "$0")" || exit 9
 export LC_ALL=C
 
-PROBE="native/build-nmake/entity_protocol_probe.exe"
+PROBE="${INSTANCEBASELINE_PROBE:-}"
+PROBE_SHA="${INSTANCEBASELINE_PROBE_SHA:-}"
 FIXTURES="testdata/fixtures/instancebaseline-budget"
 BAGEL="D:/TF2_Demo_Player/testdata/demos/4a9bfb9276509d0ec5f5fdc722a95b17_match-20260927-0239-koth_bagel_rc13.dem"
 OUT=".scratch/instancebaseline-budget"
@@ -67,6 +69,9 @@ OWNER="${INSTANCEBASELINE_BUDGET_OWNER:-}"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --probe) PROBE="$2"; shift 2 ;;
+    --probe=*) PROBE="${1#--probe=}"; shift ;;
+    --probe-sha) PROBE_SHA="$2"; shift 2 ;;
+    --probe-sha=*) PROBE_SHA="${1#--probe-sha=}"; shift ;;
     --fixtures) FIXTURES="$2"; shift 2 ;;
     --bagel) BAGEL="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
@@ -74,6 +79,9 @@ while [ "$#" -gt 0 ]; do
     *) echo "instancebaseline-budget-check: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
+. "$(dirname "$0")/tools/gate-lib.sh"
+gl_require_explicit_bin "entity_protocol_probe" "$PROBE" "$PROBE_SHA" "--probe" || exit 2
 
 if [ -z "$OWNER" ]; then
   echo "INSTANCEBASELINE-BUDGET=FAIL lock=not-held reason=owner-not-set" >&2

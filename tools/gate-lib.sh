@@ -87,3 +87,56 @@ gl_same_lines() {
 gl_mutant_cond() {
   printf '!(%s) && (%s)' "$1" "$1"
 }
+
+# gl_sha256 <path> -> lowercase 64-hex sha256 on stdout; </dev/null avoids
+# WinuxCmd sha256sum stalling on standard input.
+gl_sha256() {
+  [ -f "$1" ] || return 1
+  sha256sum "$1" </dev/null | awk '{print tolower($1)}'
+}
+
+# gl_require_explicit_bin <label> <path> <want_sha> [flag_hint]
+# Fail-closed check: path non-empty & exists, expected 64-hex sha256 non-empty,
+# actual sha256 matches expected (case-insensitive). Returns 2 on refusal.
+gl_require_explicit_bin() {
+  local label="$1" path="${2:-}" want_sha="${3:-}" flag_hint="${4:---exe}" actual_sha want_lower
+  if [ -z "$path" ]; then
+    echo "FATAL: explicit $label path required via $flag_hint (no implicit default exe)" >&2
+    return 2
+  fi
+  if [ ! -f "$path" ]; then
+    echo "FATAL: missing $label binary: $path" >&2
+    return 2
+  fi
+  if [ -z "$want_sha" ]; then
+    echo "FATAL: explicit $label sha256 required via ${flag_hint}-sha (no unverified binary)" >&2
+    return 2
+  fi
+  want_lower=$(printf '%s' "$want_sha" | tr 'A-Z' 'a-z')
+  if ! printf '%s\n' "$want_lower" | grep -qE '^[0-9a-f]{64}$'; then
+    echo "FATAL: invalid $label sha256 '$want_sha' (expected 64 hex chars)" >&2
+    return 2
+  fi
+  actual_sha=$(gl_sha256 "$path") || { echo "FATAL: cannot hash $label at $path" >&2; return 2; }
+  if [ "$actual_sha" != "$want_lower" ]; then
+    echo "FATAL: $label sha256 mismatch: expected=$want_lower actual=$actual_sha path=$path" >&2
+    return 2
+  fi
+  echo "  BIN  explicit $label verified: path=$path sha256=$actual_sha"
+  return 0
+}
+
+# gl_nmake_bin_args <root_dir> <probe_exe>
+# Populate GL_BIN_ARGS=(--exe ... --exe-sha ... --probe ... --probe-sha ...)
+# for orchestrators calling explicit-binary gates cleanly.
+gl_nmake_bin_args() {
+  local root_dir="$1" probe_name="$2"
+  local exe_path="$root_dir/native/build-nmake/tf2_demo_native.exe"
+  local probe_path="$root_dir/native/build-nmake/$probe_name"
+  GL_BIN_ARGS=(
+    --exe "$exe_path"
+    --exe-sha "$(gl_sha256 "$exe_path" 2>/dev/null || true)"
+    --probe "$probe_path"
+    --probe-sha "$(gl_sha256 "$probe_path" 2>/dev/null || true)"
+  )
+}

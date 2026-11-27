@@ -55,8 +55,9 @@
 #   m1  kWorldTriangleCapacity 400000 -> 200000 in main.cpp        -> B2 must fail
 #   m2  func_illusionary dropped from the whitelist in bsp_map.cpp -> B4 must fail
 #
-# Usage: bash world-geometry-budget-check.sh [--only=<map[,map]>] [--re-pin[=<why>]]
-#                                           [--mutation] [--reuse]
+# Usage: bash world-geometry-budget-check.sh --exe=<path> --exe-sha=<sha256>
+#            [--probe=<path> --probe-sha=<sha256>] [--only=<map[,map]>]
+#            [--re-pin[=<why>]] [--mutation] [--reuse]
 # Exit: 0 = every assertion held; 1 = an assertion failed; 2 = an input is missing.
 set -uo pipefail
 # W1 (2026-11-23): every product launch in this script runs at 1280x720, the size
@@ -74,8 +75,10 @@ if [[ -v HOSTLOCK ]]; then LOCK=$HOSTLOCK; else LOCK=$LOCK_DEFAULT; fi
 if [[ -v BUDGET_OUT ]]; then OUT=$BUDGET_OUT; else OUT=$OUT_DEFAULT; fi
 if [[ -v HOLD_LOCK ]]; then :; else HOLD_LOCK=0; fi
 [[ -x $PYTHON ]] || PYTHON=python
-PRODUCT=native/build-nmake/tf2_demo_native.exe
-PROBE=native/build-nmake/world_geometry_probe.exe
+PRODUCT="${WORLD_BUDGET_EXE:-}"
+PRODUCT_SHA_WANT="${WORLD_BUDGET_EXE_SHA:-}"
+PROBE="${WORLD_BUDGET_PROBE:-}"
+PROBE_SHA_WANT="${WORLD_BUDGET_PROBE_SHA:-}"
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 MATRIX=evidence/t62-map-matrix
 SCRATCH=.scratch/t88-budget
@@ -122,29 +125,34 @@ MUTATION=0
 PIXEL_ATTR=0
 REUSE=0
 usage() {
-  echo "usage: $0 [--only=<map[,map]>] [--re-pin[=<why>]] [--mutation] [--pixel-attr] [--reuse]"
+  echo "usage: $0 --exe=<path> --exe-sha=<sha256> --probe=<path> --probe-sha=<sha256> [--only=<map[,map]>] [--re-pin[=<why>]] [--mutation] [--pixel-attr] [--reuse]"
   exit 2
 }
-for arg in "$@"; do
-  case $arg in
-    --only=*) ONLY=$(echo "$arg" | sed 's/^[^=]*=//') ;;
-    --re-pin) REPIN=1 ;;
-    --re-pin=*) REPIN=1; REPIN_WHY=$(echo "$arg" | sed 's/^[^=]*=//') ;;
-    --mutation) MUTATION=1 ;;
-    --pixel-attr) PIXEL_ATTR=1 ;;
-    --reuse) REUSE=1 ;;
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --exe=*) PRODUCT="${1#--exe=}"; shift ;;
+    --exe) PRODUCT="${2:?--exe needs a path}"; shift 2 ;;
+    --exe-sha=*) PRODUCT_SHA_WANT="${1#--exe-sha=}"; shift ;;
+    --exe-sha) PRODUCT_SHA_WANT="${2:?--exe-sha needs sha256}"; shift 2 ;;
+    --probe=*) PROBE="${1#--probe=}"; shift ;;
+    --probe) PROBE="${2:?--probe needs a path}"; shift 2 ;;
+    --probe-sha=*) PROBE_SHA_WANT="${1#--probe-sha=}"; shift ;;
+    --probe-sha) PROBE_SHA_WANT="${2:?--probe-sha needs sha256}"; shift 2 ;;
+    --only=*) ONLY=$(echo "$1" | sed 's/^[^=]*=//'); shift ;;
+    --re-pin) REPIN=1; shift ;;
+    --re-pin=*) REPIN=1; REPIN_WHY=$(echo "$1" | sed 's/^[^=]*=//'); shift ;;
+    --mutation) MUTATION=1; shift ;;
+    --pixel-attr) PIXEL_ATTR=1; shift ;;
+    --reuse) REUSE=1; shift ;;
     -h|--help) usage ;;
-    *) echo "unknown argument: $arg" >&2; usage ;;
+    *) echo "unknown argument: $1" >&2; usage ;;
   esac
 done
 
-for tool in "$PRODUCT" "$PROBE"; do
-  if [[ ! -x $tool ]]; then
-    echo "missing tool: $tool (run bash build-target.sh tf2_demo_native world_geometry_probe)" >&2
-    exit 2
-  fi
-done
-PRODUCT_SHA=$(sha256sum "$PRODUCT" | cut -d" " -f1)
+. "$(dirname "$0")/tools/gate-lib.sh"
+gl_require_explicit_bin "tf2_demo_native" "$PRODUCT" "$PRODUCT_SHA_WANT" "--exe" || exit 2
+gl_require_explicit_bin "world_geometry_probe" "$PROBE" "$PROBE_SHA_WANT" "--probe" || exit 2
+PRODUCT_SHA=$(gl_sha256 "$PRODUCT")
 mkdir -p "$OUT" "$SCRATCH"
 
 # HOLD_LOCK=1 means this process already owns the shared lock (a reserved window,
