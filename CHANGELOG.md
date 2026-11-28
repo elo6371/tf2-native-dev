@@ -1,5 +1,20 @@
 # 更新日志
 
+## 2026-10-14
+
+### T3（第二轮四任务分工）：人工验收与真实输入（`task/manual-followup`，**尚未整合**）
+
+- 基线 `origin/p0-entity-protocol@3c92f7d`；工作区 `D:\TF2_Native_Worktrees\manual-followup`。只新增 `T3-MANUAL-FOLLOWUP-2026-10-14.md` 与 `evidence/manual-followup/`（58 个文件，含 §9 表全部 23 帧 PNG），未改产品源码与门禁判据。
+- ViewModel 实体定位：`autorecord_2026-07-02_13-26-46.dem`（pl_odyssey POV，ticks=39122）——ViewModel 实体 **1077**、武器实体 **1008** `CTFSniperRifle` → `c_pro_rifle.mdl`；matcha/bagel/SourceTV 三个候选录制均 `status=3 states=0` 无实体。
+- 开关矩阵 11 用例全部钉在 tick 2000：ViewModel 关→开 3.0638%；武器本体开→关 **42209 B（1.6345%）**（与 T2 的 POV 读数逐字节一致）；手性 3.2792%；FOV 40→120 18.4117%；动画 seq0 1.4293%；三个零差异对照证明默认即 on/right、同 flags 逐字节确定。**方法论修正**：`--capture-tick` 落点在 2000/2001/2002/2007 间漂移，必须像 `weapon-body-check.sh` 一样重试到落点相等——第一遍矩阵因落点漂移误读 22%。
+- 武器切换：单次运行 11044 次观测全是同一把 → **未确认**。ViewModel 动画：序列 1/28/29/30 全部 `status=missing poseAvailable=0 applied=0`，画面停在 bind pose → **未确认（无绑定）**；构造的 `--viewmodel-sequence 0` 改变 1.4293% 是唯一正向。
+- 真实键盘（`PostMessage` 消息投递；`SetForegroundWindow` 被 Windows 焦点策略拒绝）：SPACE 单击→第三人称、双击（150 ms，窗口 300 ms）→free-look、P→暂停/恢复。三重独立证据：修正读法后的 HUD（暂停时 `tick=` 冻结 2.0 s、恢复后 262→436 推进）、产品计数（`spaceSingles=2 spaceDoubles=1 pauseToggles=2`）、trace 中全运行唯一的 tick 停滞段（tick=262 连画 236 帧，与两次 P 对齐；第一轮同结构 247/151 帧）。
+- **仪器缺陷（已定位并绕过）**：`win32gui.GetWindowText` 在跨进程窗口上固定截断到 **511 字符**（探针实测：1200 字符标题被读成 511），恰好把 HUD 字段截掉、只留下静态资源行——第一轮按键脚本的 `tick field frozen = True` 因此是假阳性（`logs/keys.log` 留作缺陷现场）。修正读法 = `GetWindowTextLengthW` + 按长度分配缓冲区（与 `camera-ui-check.sh` 相同）；字段抽取必须锚定 `HUD[tick=`（裸 `tick=` 会先匹配到静态的 `nettick=`）。`freezeFrames` 语义同轮更正：它是 free-look 场景 tick 计数，不是暂停计数。
+- 缩放/DPI：默认帧 1264x681；窗口 800x600→帧 784x561、1400x900→帧 1384x861（帧头尺寸==客户区）；系统 DPI 96、显示器 2560x1440、窗口 DPI 96；其它 DPI 档未实机切换 → 未确认。
+- 画面观察（查看抓帧）：ViewModel+武器本体可见且可开关（`--viewmodel-weapon-body off` 后灰色步枪消失）；天空为纯色（无天空盒纹理）；水面未入画 → 未确认。HUD 行已按门禁读法引到（45 s 内 231 次标题、216 个版本）。
+- 声音分开记录：真实设备 `--audio-device 6`（`audio_mode=device`、`events_seen=1037 played=601 skipped=48 missing=388`）与 null sink `--audio-disabled`（`played=0`、`skipped=649`）两组独立读数；可听性未确认。
+- 验收：`bash verify-fast.sh` = `VERIFY-FAST=PASS (assertions_ok=43)` rc=0；`bash camera-ui-check.sh` = `CAMERA-UI=PASS` rc=0。详见 `T3-MANUAL-FOLLOWUP-2026-10-14.md`（含 10 条未确认项）。
+
 ## 2026-10-28 — GitHub 页面与问题记录（未发布）
 
 - 更新项目首页，注明公开默认分支的 T50-T54 状态，并区分未发布的后续本地开发。
@@ -50,7 +65,6 @@
 - **终树全链**（HEAD `59d94a7`，16:41:24 → 19:34:41，`bash verify-all.sh --quick`）：30 步里 **29 步 PASS**，第 27 步在测量前被自己的 `BINARY-FRESH` 守卫拦下——第 8 步的变异套件恢复文件时刷新了源码 mtime（17:12），而探针是第 1 步编的（16:48），`git status` 干净、源码哈希与冻结值一致。修复是在第 27 步前重建 `spectate_probe`（与第 25 步重建 `model_pose_probe` 同一先例，守卫本身不放宽）；按用户决定**只重跑第 27 步**，读到 `SPECTATE-CHECK=PASS`、95 断言、0 FAIL，全链没有跑第二次。记录见 `evidence/t66-sourcetv/CHAIN-RUN-20261102.md`。
 - 仓库仍处于开发阶段；本次没有创建发行版。
 
-
 ## 2026-11-03 — T79 跟拍相机：trace 改为记录"帧实际使用的镜头"
 
 - **症状**：SourceTV 录制没有可用的 demo 眼位时，相机由 relay 自己放置（`native/src/main.cpp:10047`），但 `scene: camera` 那行在**决定处**就打印了，且 `eye=` 只由 demo 眼位或 `--debug-camera` 填充（`cameraEyeX/Y/Z` 初值 `0.0f`）。于是 KOTH 样本上 trace 恒为 `follows=0 holdsNoTarget=445 ... src=held eye=0.0,0.0,0.0`，而画面早已在被跟拍玩家的头里——与 T84 修 `--debug-camera` 时同一类缺陷：trace 记录的是**请求**，不是绘制。
@@ -68,4 +82,3 @@
 - **读数**（rc11、tick 900、scene tick 27422、跟拍实体 3、位姿 `3480.350098 -218.232910 420.031250 18.000008 159.765396`）：R vs D 差 **120 / 860,784** 像素 >8（**0.014%**，max 117，单个 24×9 连通块，位于地面/几何棱边）；R vs D2 差 **836,501**（**97.179%**，max 254）；三跑 `frame_tick=900`。与 snakewater 的 638（0.074%）同阶。`PIX-EVIDENCE=PASS`。
 - **被跟拍身体入画的 tick 不能当夹具**：同一脚本在 tick 2000 上按设计 FAIL（R vs D **21,059** 像素 = 2.446%，单连通块 bbox (632,564)-(913,680)）——诊断帧按 T84 故意保留被跟拍者，而 relay 相机就在该玩家头里，于是那块身体整块入画。喂精确位姿也只把 24,716 降到 21,059，剩余是身体而不是量化误差。负对照日志 `D:/_shared/b4-rc11-b44-negative.log` 与正例一并留档，说明 0.1% 的天花板是活的、没有被放宽。证据目录 `evidence/t79-camera/rc11-20261103/`（R/D/D2/maskRD PNG、`pixel-stats.txt`、`pose.txt`、`probe-origin.txt`、`probe-angles.txt`、`camera-ui-e2e.png`），文字记录 `evidence/t79-camera/T79-CAMERA-TRACE.md` 第 6 节；snakewater 旧证据未覆盖。
 - **边界**：120 像素残余按形状与放大观察归因为地面/几何棱边的亚像素采样，**不**声称归零，也不沿用第 3 节「动画相位」的说法；rc11 e2e 证明 trace、计数、HUD 与「真地图被加载并绘制」，不证明画面与某个参考渲染一致（没有第二个渲染器可比）；本轮仍未跑 `outline-check.sh --mutation`。
-
