@@ -1,7 +1,7 @@
 # D75 — 世界相机 FOV 修法设计（方案，未实现）
 
 - 日期：2026-11-16　实例3 / card-char　worktree：`D:/TF2_Native_Worktrees/t105-e5-n27a`（`work/card-char-n27a`，base `997e945e`）
-- **状态：方案。没有改任何源码，没有重建主树 exe，没有跑任何实验。** 主树产品 exe `75dae10e60740cd2c3e780ef68c72eb100e6f4221f8c234227a907a99d0607ab` 未动。
+- **状态：方案 + 基线重拍（2026-11-16 16:31–16:36）。** 修法**没有实现**、没有改源码、没有重建主树 exe；只在主树 exe 上按原协议重拍了 D75 基线（§7）。主树产品 exe `75dae10e60740cd2c3e780ef68c72eb100e6f4221f8c234227a907a99d0607ab`（3,044,864 B，mtime 11-16 14:14:35）跑前跑后同 sha。
 - 缺陷定义（register 原文）：名叫 `viewModelFov` 的设置项同时决定世界相机 FOV，而同名 CLI 旗标碰不到它（`docs/DEFECT-REGISTER-ADDENDUM-D51-D56-2026-11-15.md:339`）。
 
 ## 1. 先补读数（lead 指定的三条）
@@ -92,7 +92,7 @@ legacy 放在 demo 之前，是为了让 A40/B120 那类「只设 viewModelFov�
 
 ## 5. 验证方案（只写方案，本轮不跑）
 
-**前提：先重拍基线。** D75 的 `C90/A40/B120` BMP 是 exe `e61c7fd9…`（3,025,408 B，2026-11-15 22:58）画的，当前产品 exe 是 `75dae10e…`（3,044,864 B，11-16 14:14）——不是同一构建，**不能拿旧 BMP 的 sha 当逐字节正控**。基线必须在隔离 worktree 的 base commit（`997e945e`）用同一构建重拍，记录三组 sha。
+**前提：基线已重拍（§7，2026-11-16 16:31–16:36）。** 按 lead 决定：**不重建、不换树**，直接用主树现成 exe `75dae10e…` 跑原 C90/A40/B120 协议（每级 2 次）。旧 `e61c7fd9…`（3,025,408 B，11-15 22:58）画的 BMP **不作为逐字节正控**（协议上不是同一构建）；它们与新拍的 sha 恰好一致，只当「跨构建像素稳定」的旁证。§5 表格里的「与 base 重拍的三张 BMP 逐字节相同」指的是新拍那三张（§7 的 `C90/A40/B120`）。
 
 | 项 | 做法 | 期望 |
 |---|---|---|
@@ -107,7 +107,32 @@ legacy 放在 demo 之前，是为了让 A40/B120 那类「只设 viewModelFov�
 
 ## 6. 不声称
 
-- **未实现、未构建、未运行**；§5 全部是方案。
+- **修法未实现、未构建**；§5 的验证矩阵（正控/负控）未跑；§7 只是缺陷基线重拍（用现成产品 exe，不含任何修法代码）。
 - 未测量 demo 的 FOV 值域与缩放段占比（§3 的影响面清单未跑）。
 - 未验证第三人称/自由视角下的世界 FOV 语义（本方案先用 auto=目标实体，再看是否要固定）。
 - 未验证 `m_iFOVStart` 的插值语义：本方案只把它当观测字段，不参与公式；若后续要还原 Source 的缩放过渡，需要单独立项。
+
+## 7. 基线重拍结果（主树 exe，2026-11-16 16:31–16:36）
+
+**设置**：exe `native/build-nmake/tf2_demo_native.exe` sha256 `75dae10e60740cd2c3e780ef68c72eb100e6f4221f8c234227a907a99d0607ab`（3,044,864 B，mtime 2026-11-16 14:14:35，跑前跑后同 sha；未重建、未换树）；demo `bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem`（sha256 `308cc1453672b26dfdcc106bcb62eac4a7eea97899adc8830f51711be834607f`，51,834,617 B）；`--capture-tick 2000 --window-size 1280x720`，ViewModel 全程关。每次运行独立 settings/ui ini：settings 由 `ini90.ini`（sha256 `206d2469ef054f0f809fa8825d74fb14e913a9654c809c6f1f15c8c43b749478`）复制、只改 `viewModelFov` 一行，ui.ini 为空。全程 hostlock 独占（`owner=card-char`），未与其他卡并发。BMP 一律 2,582,406 B = 1264×681×24。
+
+| 组 | ini `viewModelFov` | CLI | run1 sha256 | run2 sha256 | 同级两次一致 |
+|---|---|---|---|---|---|
+| C90 | 90 | 无 | `442489af27a84a3e` | `442489af27a84a3e` | 是（逐字节） |
+| A40 | 40 | 无 | `5825a98e5b5bfe3d` | `5825a98e5b5bfe3d` | 是 |
+| B120 | 120 | 无 | `57b77baa83ac7414` | `57b77baa83ac7414` | 是 |
+| F40flag | 90 | `--viewmodel-fov 40` | `442489af27a84a3e` | `442489af27a84a3e` | 是 |
+| G120flag | 90 | `--viewmodel-fov 120` | `442489af27a84a3e` | `442489af27a84a3e` | 是 |
+
+**判定**
+
+1. **D75 在新构建上复现。** ini 键 40/120 对 90：A40 vs C90 = 860,101/860,784 像素不同（99.9207%，max_delta 241）；B120 vs C90 = 830,299/860,784（96.4585%，max_delta 231）；A40 vs B120 按字节口径 = 2,542,462/2,582,352（**98.4553%**，max_delta 252），与旧 `RESULT.md` 同值。设置项确实在转世界相机。
+2. **CLI 旗标碰不到世界相机。** ini 钉 90、只加 `--viewmodel-fov 40/120` 的两组各 2 次，与 C90 **逐字节相同（0/860,784 像素不同）**；旗标只服务 ViewModel 请求。
+3. **同级可复现。** 五组各 2 次全部逐字节一致（共 10 次有效运行）。
+4. **旧 BMP 不是正控，但像素恰好稳定。** 旧 exe `e61c7fd9…` 的 `C90/A40/B120` sha 与新拍的完全相同；协议上仍不把旧 BMP 当正控，只作旁证。
+
+**臂设计更正（留档，不隐瞒）**：第一版 harness 的 D40flag/E120flag 两臂把 ini 也改成了 40/120（旧实验是 ini90 + 旗标），因此它们与 A40/B120 同 sha，不能回答「旗标是否影响世界」。修正后的 F40flag/G120flag 才是正确对照（上表）。旧两臂的 BMP/trace 与 manifest 一并留在证据目录，未删。
+
+**证据**：`D:/_shared/EXEC-2026-11-16/D75/rebaseline-75dae/`（`harness.sh` 8 次主协议、`harness2.sh` 4 次修正旗标臂、`manifest.txt`/`manifest2.txt`、`runs/<tag>-<n>/frame.bmp|frame.trace|frame.log`、`harness*.log`、`bmpdiff*.py`，约 330 MB，trace 占大部分）。
+
+**旁注（不是我改的，但影响「主树 exe 未动」的可复核性）**：2026-11-16 16:35–16:37 另一张卡（INST1 E1-merge）在主树跑 `bash build-cmake.sh`（日志 `D:/_shared/EXEC-2026-11-15/INST1/E1-merge/build.log`），把主树 exe 换成了新构建：`a14ea9678be54e079a448541afe1ddad25ce6f47a709d95ad094d415e329f29f`（3,057,152 B，mtime 16:37:08；identity `sourceTree=014da3588791`、`dirty=0`、`buildUtc=2026-11-16T08:35:23Z`）。我这轮 12 次运行全部在替换前结束，harness 自记的跑前/跑后 sha 都是 `75dae…`（见 `manifest.txt`/`manifest2.txt`）；16:36:50 我做收尾校验时文件已不在。结论：**`75dae…` 在本次基线期间没有被我改动过，但它已被别人的 E1 合并构建替换，之后不能再把它当作「主树当前 exe」**。
