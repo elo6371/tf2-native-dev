@@ -80,6 +80,8 @@ add_library(tf2_core STATIC
   src/pose_accumulate.cpp
   src/animation_binding.cpp
   src/animation_clock.cpp
+  # D84-3/X1: tick-pure animation phase (C review v2; default off in product).
+  src/animation_phase_tick_pure.cpp
   src/entity_model.cpp
   src/viewmodel.cpp
   src/viewmodel_material.cpp
