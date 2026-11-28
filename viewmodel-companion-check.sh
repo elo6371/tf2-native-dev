@@ -289,6 +289,22 @@ witness_ticks_ok() {
   if [ "$3" -ge "$4" ] || [ "$4" -ge "$5" ]; then echo "not-increasing"; return; fi
   echo ok
 }
+# run_reached_tick <trace> <asked tick> -> ok | not-armed | not-numeric | asked-other | short.
+# The product records how far a capture run got, on its own line:
+#   capture: armed requested=<tick> frame_tick=<tick> frames=<n>
+# "The run advanced to the tick it was asked for" is a product fact that does not
+# depend on how fast the host is; frames= is throughput and is only recorded.
+run_reached_tick() {
+  local line req got
+  line=$(grep -a "capture: armed" "$1" 2>/dev/null | tr -d '\r' | tail -1)
+  [ -n "$line" ] || { echo "not-armed"; return; }
+  req=$(field "$line" requested)
+  got=$(field "$line" frame_tick)
+  case "$req$got" in ''|*[!0-9]*) echo "not-numeric"; return ;; esac
+  [ "$req" = "$2" ] || { echo "asked-other"; return; }
+  if [ "$got" -lt "$req" ]; then echo "short"; return; fi
+  echo ok
+}
 
 # ---------------------------------------------------------------------------
 # Pinned inputs
@@ -687,7 +703,19 @@ load_run() {
 # other so neither side can be dropped as "the other one tests it".
 run_product history "$DEMO_POV" 2000
 assert_eq "history rc" "$LAST_RC" "0"
-assert_ge "history observations" "$(field "$LAST_SUMMARY" observations)" 1000
+# The window claim is "the run advanced to the end tick the gate asked for", read
+# off the product's own capture: armed line -- not "the host drew N frames", which
+# is what this used to assert and what made the gate drift with host load
+# (1645 / 669 / 1127 frame observations in three 2026-11-16 runs of the same demo
+# and tick). How many frames the window held is printed for the record and is not
+# a gate; the throughput-independent lower bound is "it drew at least one".
+HIST_OBS=$(field "$LAST_SUMMARY" observations)
+assert_eq "history was asked for the window's end tick" \
+  "$(field "$(grep -a 'capture: armed' "$TRACE_DIR/history.trace" | tr -d '\r' | tail -1)" requested)" "2000"
+assert_eq "history reached the tick it was asked for" \
+  "$(run_reached_tick "$TRACE_DIR/history.trace" 2000)" "ok"
+echo "  ..   history drew ${HIST_OBS:-<none>} frame observations in the window (recorded, not gated: host throughput)"
+assert_gt "history drew at least one frame" "${HIST_OBS:-}" 0
 HIST_DISTINCT=$(trace_distinct_sequences "$TRACE_DIR/history.trace")
 HIST_RANGE=$(trace_sequence_range "$TRACE_DIR/history.trace")
 assert_eq "history distinct sequences" "$HIST_DISTINCT" "1"
@@ -697,6 +725,19 @@ assert_eq "history sequence range" "$HIST_RANGE" "28..28"
 # product is untouched.
 CONTROL_DIR=.scratch/viewmodel-companion-controls
 mkdir -p "$CONTROL_DIR"
+# Controls for the tick-reached reading: the two mistakes it exists to catch are a
+# run that stopped short of the tick it was asked for and a run that never armed a
+# capture at all. Both are forged on copies of the trace, offscreen.
+awk 'BEGIN { done = 0 }
+     /capture: armed/ && !done {
+       for (i = 1; i <= NF; ++i) if ($i ~ /^frame_tick=/) { $i = "frame_tick=1900"; done = 1; break }
+     }
+     { print }' "$TRACE_DIR/history.trace" > "$CONTROL_DIR/history-short-run.trace"
+assert_eq "control: a run that stopped short of its tick is refused" \
+  "$(run_reached_tick "$CONTROL_DIR/history-short-run.trace" 2000)" "short"
+grep -av 'capture: armed' "$TRACE_DIR/history.trace" > "$CONTROL_DIR/history-unarmed.trace"
+assert_eq "control: a run with no capture armed line is refused" \
+  "$(run_reached_tick "$CONTROL_DIR/history-unarmed.trace" 2000)" "not-armed"
 awk 'BEGIN { done = 0 }
      /scene: vmAnim entity/ && !done {
        for (i = 1; i <= NF; ++i) if ($i == "sequence=28") { $i = "sequence=29"; done = 1; break }
