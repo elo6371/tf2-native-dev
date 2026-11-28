@@ -1,0 +1,437 @@
+0.0 trace open
+304.4 resources: requested=D:/SteamLibrary/steamapps/common/Team Fortress 2/tf tf_root=D:\SteamLibrary\steamapps\common\Team Fortress 2\tf valid=1
+17399.7 gpu: overlay meshes prepared=9 of 9
+17556.8 vpk: archives opened=4 refused=0
+17556.9 map: lookup map=koth_bagel_rc13 store=none selected=- bytes=0 reason=not found in maps, download/maps or a vpk
+17782.5 audio: timeline firstPacketTick=1 soundOriginTick=1 originFound=1 read=5234 scheduled=5167 unresolved=52 unplaceable=15 refused=0 kinds=w2641/f4/u23/o1927/v571/a1/m0
+17783.6 title: TF2 Demo Player - TF2 DêÚﬁ•: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 104343, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: invalid/BSP header is invalid, lightmap: samples=0 faces=0 tris=0 bytes=0 state=unavailable atlas=0x0, mapmat: none, deps: base2=none bump=none, maptex: fallback] playback=0/77466 req=none act=none frame=pending fdelta=na speed=1.000000 rate=66.666667 anchorAbs=-2147483648@1047958 forward paused HUD[tick=0 demo=4a9bfb9276509d0ec5f5fdc722a95b17_match-20260927-0239-koth_bagel_rc13.dem state=paused camera=first-person error=none speed=1.000000 entity=no-history stale=0 audio=0/0 health=? team=? class=? clip=? uber=? snd=2641/4/23 fxDue=0 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:03529698db749e77a1df1c476c1c0cc06847e1173b5366a0602f1e15161b5436 modelMissing=0 vpkHits=113 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=0 entityModels=0 entitySlots=0 entityModelVerts=0 entityMaterials=0/0 entityMaterialRanges=0/0 entityMaterialModels=0/52 entityPaintedSlots=0 animSkinned=0/0 animBones=0 animSeq=-1 animFrame=0/0 animSource=none animBindings=0/0 animCache=0 animAdv=0 animWitness=- gpuSkin=0/0 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: koth_bagel_rc13 SourceTV ticks=77466 commands=73125 packets=73121 serverinfo=1 signon=3 state=5 classes=363 setview=1 viewent=1 nettick=73119 print=2 setconvar=10 convars=54 temp=14879 teheaders=25957 tefail=0 teprops=80611 teproj=0 teparticle=0 teexplosion=1961 tebullets=1363 teanim=16722 tefbhits=3398 tepehits=0 teexhits=0 teanimhits=17776 tecached=16384 projectileTimeline=2099 assetRefs=679 modelKnown=559 weaponKnown=37 itemKnown=84 paintKnown=0 skinKnown=170 qualityKnown=84 modelPathKnown=505 wea...[TRUNCATED]
+18116.8 hud: settings-file path=D:/TF2_Native_Worktrees/t10-demo/evidence/t63-clock/gate/a2-zero.ui.ini status=ok loaded=1 repaired=0
+18116.8 hud: cli import=0 reset=0 scale=-1 enabled=-1 result=nothing-to-do discover=-
+18116.8 hud: keys action=hud.toggle chord=H bound=1
+18116.8 hud: keys action=hud.preview chord=Ctrl+P bound=1
+18116.8 hud: keys action=hud.reset chord=Ctrl+Shift+H bound=1
+18116.9 hudpanel: cases=11 pass=11 fail=0
+18116.9 hud: settings enabled=0 scale=100 preview=1 root=- layout=- imported=0
+18116.9 hud: layout ok=0 document=- panels=0 refused=0 nesting=0 unknownKeys=0 duplicates=0 includes=0
+18116.9 hud: rects resolved=0 visible=0 invalid=0 union=0,0,0,0 empty=1
+18116.9 hud: refuse accepted=0 refused=0 lastReason=none detail=-
+18116.9 hud: draw drawn=0 rects=0 ordinal=0 scissor=0 region=0,0,0,0
+18116.9 gpu: reload begin
+18117.1 gpu: reload-stage stage=texture lastError=0x00000000
+18117.1 gpu: reload-stage stage=aux lastError=0x00000000
+18117.1 gpu: reload-stage stage=lightmap lastError=0x00000000
+18117.1 gpu: reload-stage stage=cubemap lastError=0x00000000
+18117.1 gpu: reload-stage stage=sky lastError=0x00000000
+18117.1 gpu: world sky-upload state=unavailable vertices=0 triangles=0 faces=0 side=0 resampled=0 reason=skybox draw disabled by the caller
+18117.1 gpu: world sky-face index=0 dir= suffix= vmt= vtf= rgba=
+18117.1 gpu: world sky-face index=0 dir= suffix= vmt= vtf= rgba=
+18117.1 gpu: world sky-face index=0 dir= suffix= vmt= vtf= rgba=
+18117.2 gpu: world sky-face index=0 dir= suffix= vmt= vtf= rgba=
+18117.2 gpu: world sky-face index=0 dir= suffix= vmt= vtf= rgba=
+18117.2 gpu: world sky-face index=0 dir= suffix= vmt= vtf= rgba=
+18117.2 gpu: world geometry=all blend=on
+18117.2 gpu: reload-stage stage=water lastError=0x00000000
+18117.2 gpu: world water-upload state=unavailable faces=0 triangles=0 warpPlanned=0 textureBound=1 fallback=0 reflection=unavailable refraction=unavailable reason=water draw disabled by the caller
+18117.2 gpu: world lightmap status=unavailable intensity=1.000 atlas=0 bump=0 env=0 vertices=0 lightmapped=0 bounds=(0.00,0.00,0.00)..(0.00,0.00,0.00) lightmapEnabled=1
+18117.2 gpu: world geometry displacedTriangles=0 waterTriangles=0
+18117.2 gpu: world blend enabled=1 terrainOnly=0 textures=0 layers=0 accepted=0 acceptedLayers=0 tiles=0 modulateTiles=0 malformedLayers=0 weightedVertices=0 modulatedVertices=0 weightMin=-1.000 weightMax=-1.000 distinctWeights=0
+18117.2 gpu: world atlas size=0 bytes=0 atlases=0 totalBytes=0 state=no world atlas was uploaded
+18117.2 gpu: world brush models total=0 drawn=0 skippedMoving=0 skippedUnknown=0 facesDrawn=0 facesSkipped=0 worldFaces=0 brushFaces=0
+18117.2 gpu: world cubemap status=unavailable mode=0 preset=performance declared=0 faces=0 size=0 source=- reason=no env_cubemap sample decoded all six faces
+18138.8 gpu: model 0/52 slots=2 painted=2 21.6ms
+18169.3 gpu: model 1/52 slots=4 painted=4 30.4ms
+18170.7 gpu: model 2/52 slots=1 painted=1 1.4ms
+18172.0 gpu: model 3/52 slots=2 painted=2 1.3ms
+18195.9 gpu: model 4/52 slots=4 painted=4 23.8ms
+18258.4 gpu: model 5/52 slots=2 painted=2 62.5ms
+18265.4 gpu: model 6/52 slots=1 painted=1 7.0ms
+18289.4 gpu: model 7/52 slots=6 painted=6 23.9ms
+18291.5 gpu: model 8/52 slots=1 painted=1 2.1ms
+18298.3 gpu: model 9/52 slots=1 painted=1 6.8ms
+18305.1 gpu: model 10/52 slots=1 painted=1 6.8ms
+18305.6 gpu: model 11/52 slots=1 painted=1 0.5ms
+18306.7 gpu: model 12/52 slots=1 painted=1 1.0ms
+18313.3 gpu: model 13/52 slots=2 painted=2 6.6ms
+18320.5 gpu: model 14/52 slots=1 painted=1 7.2ms
+18391.2 gpu: model 15/52 slots=2 painted=2 70.6ms
+18459.4 gpu: model 16/52 slots=2 painted=2 68.2ms
+18460.7 gpu: model 17/52 slots=1 painted=1 1.2ms
+18461.9 gpu: model 18/52 slots=1 painted=1 1.2ms
+18521.9 gpu: model 19/52 slots=2 painted=2 60.0ms
+18528.4 gpu: model 20/52 slots=9 painted=9 6.5ms
+18531.0 gpu: model 21/52 slots=1 painted=1 2.6ms
+18541.1 gpu: model 22/52 slots=4 painted=4 10.1ms
+18574.3 gpu: model 23/52 slots=1 painted=1 33.2ms
+18583.8 gpu: model 24/52 slots=1 painted=1 9.4ms
+18588.3 gpu: model 25/52 slots=2 painted=2 4.5ms
+18600.6 gpu: model 26/52 slots=2 painted=2 12.3ms
+18604.3 gpu: model 27/52 slots=1 painted=1 3.6ms
+18606.4 gpu: model 28/52 slots=2 painted=2 2.1ms
+18608.9 gpu: model 29/52 slots=1 painted=1 2.4ms
+18668.8 gpu: model 30/52 slots=2 painted=2 59.9ms
+18686.3 gpu: model 31/52 slots=6 painted=6 17.5ms
+18690.4 gpu: model 32/52 slots=2 painted=2 4.1ms
+18692.7 gpu: model 33/52 slots=1 painted=1 2.2ms
+18731.2 gpu: model 34/52 slots=1 painted=1 38.5ms
+18793.6 gpu: model 35/52 slots=2 painted=2 62.4ms
+18799.7 gpu: model 36/52 slots=2 painted=2 6.1ms
+18808.2 gpu: model 37/52 slots=1 painted=1 8.4ms
+18810.5 gpu: model 38/52 slots=1 painted=1 2.3ms
+18826.7 gpu: model 39/52 slots=4 painted=4 16.2ms
+18831.0 gpu: model 40/52 slots=2 painted=2 4.3ms
+18842.3 gpu: model 41/52 slots=6 painted=6 11.3ms
+18853.2 gpu: model 42/52 slots=6 painted=6 10.8ms
+18876.2 gpu: model 43/52 slots=8 painted=8 23.0ms
+18894.0 gpu: model 44/52 slots=12 painted=12 17.8ms
+18906.8 gpu: model 45/52 slots=12 painted=12 12.8ms
+18916.9 gpu: model 46/52 slots=8 painted=8 10.0ms
+18947.7 gpu: model 47/52 slots=10 painted=10 30.8ms
+18987.4 gpu: model 48/52 slots=10 painted=10 39.6ms
+19002.6 gpu: model 49/52 slots=2 painted=2 15.2ms
+19014.5 gpu: model 50/52 slots=10 painted=10 11.8ms
+19045.1 gpu: model 51/52 slots=6 painted=6 30.6ms
+19045.2 gpu: models done 52 uploaded=52
+19045.8 gpu: overlay uv key=models/player/scout.mdl#class-fallback verts=23442 uvMin=0.0084,0.0028 uvMax=0.9967,0.9995 nonFinite=0
+19051.1 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=0 family=0 size=2048x1024 uploaded=1 meanRGBA=110.1,64.5,58.6,255.0 samples=513 vtf=materials/models/player/scout/scout_red.vtf
+19051.1 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=0 family=0 uv=0.9215,0.7598 rgba=57,52,41,255
+19051.1 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=0 family=0 runs=2 verts=1060 black=1 blackPct=0.1 meshVerts=23442
+19054.2 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=1 family=0 size=1024x1024 uploaded=1 meanRGBA=117.2,75.0,58.5,255.0 samples=257 vtf=materials/models/player/scout/scout_head.vtf
+19054.2 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=1 family=0 uv=0.9215,0.7598 rgba=197,129,90,255
+19054.3 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=1 family=0 runs=1 verts=531 black=0 blackPct=0.0 meshVerts=23442
+19054.4 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19054.4 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=2 family=0 uv=0.9215,0.7598 rgba=174,147,120,255
+19054.4 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=2 family=0 runs=1 verts=60 black=0 blackPct=0.0 meshVerts=23442
+19054.4 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=3 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19054.4 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=3 family=0 uv=0.9215,0.7598 rgba=174,147,120,255
+19054.4 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=3 family=0 runs=1 verts=60 black=0 blackPct=0.0 meshVerts=23442
+19059.9 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=0 family=1 size=2048x1024 uploaded=1 meanRGBA=79.7,80.6,84.0,255.0 samples=513 vtf=materials/models/player/scout/scout_blue.vtf
+19059.9 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=0 family=1 uv=0.9215,0.7598 rgba=57,52,41,255
+19059.9 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=0 family=1 runs=2 verts=1060 black=1 blackPct=0.1 meshVerts=23442
+19063.0 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=1 family=1 size=1024x1024 uploaded=1 meanRGBA=117.2,75.0,58.5,255.0 samples=257 vtf=materials/models/player/scout/scout_head.vtf
+19063.0 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=1 family=1 uv=0.9215,0.7598 rgba=197,129,90,255
+19063.0 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=1 family=1 runs=1 verts=531 black=0 blackPct=0.0 meshVerts=23442
+19063.1 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19063.1 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=2 family=1 uv=0.9215,0.7598 rgba=174,147,120,255
+19063.1 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=2 family=1 runs=1 verts=60 black=0 blackPct=0.0 meshVerts=23442
+19063.2 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=3 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19063.2 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=3 family=1 uv=0.9215,0.7598 rgba=174,147,120,255
+19063.2 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=3 family=1 runs=1 verts=60 black=0 blackPct=0.0 meshVerts=23442
+19063.9 gpu: overlay uv key=models/player/sniper.mdl#class-fallback verts=23595 uvMin=0.0032,0.0002 uvMax=0.9945,0.9983 nonFinite=0
+19065.3 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=0 family=0 size=1024x512 uploaded=1 meanRGBA=34.7,29.1,24.6,255.0 samples=129 vtf=materials/models/player/sniper/sniper_red.vtf
+19065.3 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=0 family=0 uv=0.8008,0.3228 rgba=35,29,26,255
+19065.3 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=0 family=0 runs=2 verts=1071 black=123 blackPct=11.5 meshVerts=23595
+19065.8 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=1 family=0 size=256x256 uploaded=1 meanRGBA=29.0,20.8,12.4,139.6 samples=17 vtf=materials/models/player/sniper/sniper_lens.vtf
+19065.8 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=1 family=0 uv=0.8008,0.3228 rgba=29,17,8,222
+19065.8 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=1 family=0 runs=1 verts=240 black=38 blackPct=15.8 meshVerts=23595
+19065.8 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19065.9 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=2 family=0 uv=0.8008,0.3228 rgba=174,147,120,255
+19065.9 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=2 family=0 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=23595
+19068.5 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=3 family=0 size=1024x1024 uploaded=1 meanRGBA=77.6,50.9,39.3,255.0 samples=257 vtf=materials/models/player/sniper/sniper_head.vtf
+19068.5 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=3 family=0 uv=0.8008,0.3228 rgba=41,32,24,255
+19068.5 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=3 family=0 runs=1 verts=523 black=0 blackPct=0.0 meshVerts=23595
+19068.8 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=4 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19068.8 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=4 family=0 uv=0.8008,0.3228 rgba=174,147,120,255
+19068.8 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=4 family=0 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=23595
+19070.6 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=5 family=0 size=1024x256 uploaded=1 meanRGBA=36.4,31.2,25.4,10.2 samples=65 vtf=materials/models/weapons/c_items/c_arrow.vtf
+19070.6 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=5 family=0 uv=0.8008,0.3228 rgba=18,18,18,9
+19070.6 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=5 family=0 runs=1 verts=517 black=147 blackPct=28.4 meshVerts=23595
+19072.1 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=0 family=1 size=1024x512 uploaded=1 meanRGBA=29.6,27.1,27.1,255.0 samples=129 vtf=materials/models/player/sniper/sniper_blue.vtf
+19072.1 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=0 family=1 uv=0.8008,0.3228 rgba=35,29,26,255
+19072.1 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=0 family=1 runs=2 verts=1071 black=121 blackPct=11.3 meshVerts=23595
+19072.7 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=1 family=1 size=256x256 uploaded=1 meanRGBA=29.0,20.8,12.4,139.6 samples=17 vtf=materials/models/player/sniper/sniper_lens.vtf
+19072.7 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=1 family=1 uv=0.8008,0.3228 rgba=29,17,8,222
+19072.7 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=1 family=1 runs=1 verts=240 black=38 blackPct=15.8 meshVerts=23595
+19072.9 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19072.9 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=2 family=1 uv=0.8008,0.3228 rgba=174,147,120,255
+19072.9 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=2 family=1 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=23595
+19076.0 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=3 family=1 size=1024x1024 uploaded=1 meanRGBA=77.6,50.9,39.3,255.0 samples=257 vtf=materials/models/player/sniper/sniper_head.vtf
+19076.0 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=3 family=1 uv=0.8008,0.3228 rgba=41,32,24,255
+19076.0 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=3 family=1 runs=1 verts=523 black=0 blackPct=0.0 meshVerts=23595
+19076.3 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=4 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19076.3 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=4 family=1 uv=0.8008,0.3228 rgba=174,147,120,255
+19076.3 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=4 family=1 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=23595
+19078.1 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=5 family=1 size=1024x256 uploaded=1 meanRGBA=36.4,31.2,25.4,10.2 samples=65 vtf=materials/models/weapons/c_items/c_arrow.vtf
+19078.2 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=5 family=1 uv=0.8008,0.3228 rgba=18,18,18,9
+19078.2 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=5 family=1 runs=1 verts=517 black=147 blackPct=28.4 meshVerts=23595
+19078.9 gpu: overlay uv key=models/player/soldier.mdl#class-fallback verts=26922 uvMin=0.0023,0.0017 uvMax=1.9591,0.9976 nonFinite=0
+19080.3 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=0 family=0 size=1024x512 uploaded=1 meanRGBA=102.5,34.4,33.8,255.0 samples=129 vtf=materials/models/player/soldier/soldier_red.vtf
+19080.3 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=0 family=0 uv=0.3648,0.6053 rgba=68,62,65,255
+19080.3 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=0 family=0 runs=3 verts=1553 black=188 blackPct=12.1 meshVerts=26922
+19080.5 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=1 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19080.5 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=1 family=0 uv=0.3648,0.6053 rgba=174,147,120,255
+19080.5 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=1 family=0 runs=1 verts=102 black=0 blackPct=0.0 meshVerts=26922
+19083.3 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=2 family=0 size=1024x1024 uploaded=1 meanRGBA=120.5,79.6,64.3,255.0 samples=257 vtf=materials/models/player/soldier/soldier_head.vtf
+19083.4 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=2 family=0 uv=0.3648,0.6053 rgba=82,56,49,255
+19083.4 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=2 family=0 runs=1 verts=514 black=0 blackPct=0.0 meshVerts=26922
+19083.5 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=3 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19083.5 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=3 family=0 uv=0.3648,0.6053 rgba=174,147,120,255
+19083.5 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=3 family=0 runs=1 verts=102 black=0 blackPct=0.0 meshVerts=26922
+19084.0 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=4 family=0 size=256x256 uploaded=1 meanRGBA=31.6,30.1,30.2,16.8 samples=17 vtf=materials/models/weapons/w_rocketlauncher/w_rocket01.vtf
+19084.0 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=4 family=0 uv=0.3648,0.6053 rgba=65,64,65,45
+19084.0 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=4 family=0 runs=1 verts=540 black=131 blackPct=24.3 meshVerts=26922
+19084.5 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=5 family=0 size=256x256 uploaded=1 meanRGBA=64.8,17.8,13.5,12.1 samples=17 vtf=materials/models/player/items/soldier/medals.vtf
+19084.5 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=5 family=0 uv=0.3648,0.6053 rgba=0,0,0,103
+19084.5 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=5 family=0 runs=1 verts=912 black=182 blackPct=20.0 meshVerts=26922
+19085.9 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=0 family=1 size=1024x512 uploaded=1 meanRGBA=66.4,83.6,90.1,255.0 samples=129 vtf=materials/models/player/soldier/soldier_blue.vtf
+19085.9 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=0 family=1 uv=0.3648,0.6053 rgba=65,62,62,255
+19086.0 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=0 family=1 runs=3 verts=1553 black=192 blackPct=12.4 meshVerts=26922
+19086.1 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=1 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19086.1 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=1 family=1 uv=0.3648,0.6053 rgba=174,147,120,255
+19086.1 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=1 family=1 runs=1 verts=102 black=0 blackPct=0.0 meshVerts=26922
+19088.7 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=2 family=1 size=1024x1024 uploaded=1 meanRGBA=120.5,79.6,64.3,255.0 samples=257 vtf=materials/models/player/soldier/soldier_head.vtf
+19088.7 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=2 family=1 uv=0.3648,0.6053 rgba=82,56,49,255
+19088.7 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=2 family=1 runs=1 verts=514 black=0 blackPct=0.0 meshVerts=26922
+19088.9 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=3 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19088.9 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=3 family=1 uv=0.3648,0.6053 rgba=174,147,120,255
+19088.9 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=3 family=1 runs=1 verts=102 black=0 blackPct=0.0 meshVerts=26922
+19089.4 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=4 family=1 size=256x256 uploaded=1 meanRGBA=31.6,30.1,30.2,16.8 samples=17 vtf=materials/models/weapons/w_rocketlauncher/w_rocket01.vtf
+19089.4 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=4 family=1 uv=0.3648,0.6053 rgba=65,64,65,45
+19089.4 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=4 family=1 runs=1 verts=540 black=131 blackPct=24.3 meshVerts=26922
+19089.9 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=5 family=1 size=256x256 uploaded=1 meanRGBA=30.5,41.8,46.7,12.1 samples=17 vtf=materials/models/player/items/soldier/medals_blue.vtf
+19089.9 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=5 family=1 uv=0.3648,0.6053 rgba=0,0,0,103
+19089.9 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=5 family=1 runs=1 verts=912 black=182 blackPct=20.0 meshVerts=26922
+19090.6 gpu: overlay uv key=models/player/demo.mdl#class-fallback verts=25755 uvMin=-0.0411,0.0032 uvMax=0.9975,0.9978 nonFinite=0
+19092.1 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=0 family=0 size=1024x512 uploaded=1 meanRGBA=63.5,33.5,32.6,255.0 samples=129 vtf=materials/models/player/demo/demoman_red.vtf
+19092.1 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=0 family=0 uv=0.0335,0.4837 rgba=26,21,18,255
+19092.1 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=0 family=0 runs=2 verts=1041 black=116 blackPct=11.1 meshVerts=25755
+19094.8 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=1 family=0 size=1024x1024 uploaded=1 meanRGBA=49.3,35.1,30.5,255.0 samples=257 vtf=materials/models/player/demo/demoman_head.vtf
+19094.8 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=1 family=0 uv=0.0335,0.4837 rgba=59,37,26,255
+19094.8 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=1 family=0 runs=1 verts=530 black=0 blackPct=0.0 meshVerts=25755
+19095.1 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19095.1 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=2 family=0 uv=0.0335,0.4837 rgba=174,147,120,255
+19095.1 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=2 family=0 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=25755
+19095.1 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=3 family=0 size=64x64 uploaded=1 meanRGBA=78.0,78.5,78.0,255.0 samples=2 vtf=materials/models/effects/smiley.vtf
+19095.1 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=3 family=0 uv=0.0335,0.4837 rgba=183,186,185,255
+19095.2 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=3 family=0 runs=1 verts=429 black=112 blackPct=26.1 meshVerts=25755
+19096.6 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=0 family=1 size=1024x512 uploaded=1 meanRGBA=32.7,37.0,40.0,255.0 samples=129 vtf=materials/models/player/demo/demoman_blue.vtf
+19096.6 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=0 family=1 uv=0.0335,0.4837 rgba=24,20,16,255
+19096.6 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=0 family=1 runs=2 verts=1041 black=132 blackPct=12.7 meshVerts=25755
+19099.3 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=1 family=1 size=1024x1024 uploaded=1 meanRGBA=49.3,35.1,30.5,255.0 samples=257 vtf=materials/models/player/demo/demoman_head.vtf
+19099.3 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=1 family=1 uv=0.0335,0.4837 rgba=59,37,26,255
+19099.4 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=1 family=1 runs=1 verts=530 black=0 blackPct=0.0 meshVerts=25755
+19099.6 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19099.6 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=2 family=1 uv=0.0335,0.4837 rgba=174,147,120,255
+19099.6 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=2 family=1 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=25755
+19099.6 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=3 family=1 size=64x64 uploaded=1 meanRGBA=78.0,78.5,78.0,255.0 samples=2 vtf=materials/models/effects/smiley.vtf
+19099.7 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=3 family=1 uv=0.0335,0.4837 rgba=183,186,185,255
+19099.7 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=3 family=1 runs=1 verts=429 black=112 blackPct=26.1 meshVerts=25755
+19100.3 gpu: overlay uv key=models/player/medic.mdl#class-fallback verts=24864 uvMin=0.0015,0.0032 uvMax=0.9985,0.9924 nonFinite=0
+19106.5 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=0 family=0 size=2048x1024 uploaded=1 meanRGBA=108.5,83.9,73.0,255.0 samples=513 vtf=materials/models/player/medic/medic_red.vtf
+19106.5 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=0 family=0 uv=0.4924,0.2186 rgba=174,50,57,255
+19106.5 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=0 family=0 runs=1 verts=514 black=14 blackPct=2.7 meshVerts=24864
+19109.6 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=1 family=0 size=1024x1024 uploaded=1 meanRGBA=77.3,46.6,34.3,255.0 samples=257 vtf=materials/models/player/medic/medic_head.vtf
+19109.6 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=1 family=0 uv=0.4924,0.2186 rgba=32,21,16,255
+19109.6 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=1 family=0 runs=1 verts=532 black=59 blackPct=11.1 meshVerts=24864
+19109.8 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19109.8 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=2 family=0 uv=0.4924,0.2186 rgba=174,147,120,255
+19109.8 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=2 family=0 runs=1 verts=72 black=0 blackPct=0.0 meshVerts=24864
+19109.8 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=3 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19109.8 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=3 family=0 uv=0.4924,0.2186 rgba=174,147,120,255
+19109.8 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=3 family=0 runs=1 verts=72 black=0 blackPct=0.0 meshVerts=24864
+19112.5 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=4 family=0 size=1024x1024 uploaded=1 meanRGBA=57.5,51.9,50.6,255.0 samples=257 vtf=materials/models/player/medic/medic_backpack_red.vtf
+19112.6 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=4 family=0 uv=0.4924,0.2186 rgba=90,32,18,255
+19112.6 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=4 family=0 runs=1 verts=544 black=45 blackPct=8.3 meshVerts=24864
+19118.1 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=0 family=1 size=2048x1024 uploaded=1 meanRGBA=92.5,85.0,81.8,255.0 samples=513 vtf=materials/models/player/medic/medic_blue.vtf
+19118.2 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=0 family=1 uv=0.4924,0.2186 rgba=29,106,123,255
+19118.2 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=0 family=1 runs=1 verts=514 black=13 blackPct=2.5 meshVerts=24864
+19121.4 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=1 family=1 size=1024x1024 uploaded=1 meanRGBA=77.3,46.6,34.3,255.0 samples=257 vtf=materials/models/player/medic/medic_head.vtf
+19121.4 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=1 family=1 uv=0.4924,0.2186 rgba=32,21,16,255
+19121.4 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=1 family=1 runs=1 verts=532 black=59 blackPct=11.1 meshVerts=24864
+19121.5 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19121.6 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=2 family=1 uv=0.4924,0.2186 rgba=174,147,120,255
+19121.6 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=2 family=1 runs=1 verts=72 black=0 blackPct=0.0 meshVerts=24864
+19121.6 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=3 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19121.6 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=3 family=1 uv=0.4924,0.2186 rgba=174,147,120,255
+19121.6 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=3 family=1 runs=1 verts=72 black=0 blackPct=0.0 meshVerts=24864
+19124.4 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=4 family=1 size=1024x1024 uploaded=1 meanRGBA=50.9,55.1,59.4,255.0 samples=257 vtf=materials/models/player/medic/medic_backpack_blue.vtf
+19124.4 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=4 family=1 uv=0.4924,0.2186 rgba=38,110,144,255
+19124.4 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=4 family=1 runs=1 verts=544 black=43 blackPct=7.9 meshVerts=24864
+19125.4 gpu: overlay uv key=models/player/heavy.mdl#class-fallback verts=28944 uvMin=0.0009,0.0021 uvMax=0.9980,0.9963 nonFinite=0
+19128.1 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=0 family=0 size=1024x1024 uploaded=1 meanRGBA=126.4,75.8,61.8,255.0 samples=257 vtf=materials/models/player/hvyweapon/heavy_head.vtf
+19128.1 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=0 family=0 uv=0.9101,0.3704 rgba=174,117,87,255
+19128.1 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=0 family=0 runs=1 verts=527 black=0 blackPct=0.0 meshVerts=28944
+19128.3 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=1 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19128.3 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=1 family=0 uv=0.9101,0.3704 rgba=174,147,120,255
+19128.3 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=1 family=0 runs=1 verts=57 black=0 blackPct=0.0 meshVerts=28944
+19128.3 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19128.3 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=2 family=0 uv=0.9101,0.3704 rgba=174,147,120,255
+19128.3 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=2 family=0 runs=1 verts=57 black=0 blackPct=0.0 meshVerts=28944
+19133.8 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=3 family=0 size=2048x1024 uploaded=1 meanRGBA=78.7,49.3,39.2,255.0 samples=513 vtf=materials/models/player/hvyweapon/hvyweapon_red.vtf
+19133.8 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=3 family=0 uv=0.9101,0.3704 rgba=32,25,18,255
+19133.8 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=3 family=0 runs=2 verts=1032 black=22 blackPct=2.1 meshVerts=28944
+19140.0 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=4 family=0 size=2048x1024 uploaded=1 meanRGBA=78.7,49.3,39.2,255.0 samples=513 vtf=materials/models/player/hvyweapon/hvyweapon_red.vtf
+19140.0 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=4 family=0 uv=0.9101,0.3704 rgba=32,25,18,255
+19140.0 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=4 family=0 runs=1 verts=528 black=72 blackPct=13.6 meshVerts=28944
+19143.0 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=0 family=1 size=1024x1024 uploaded=1 meanRGBA=126.4,75.8,61.8,255.0 samples=257 vtf=materials/models/player/hvyweapon/heavy_head.vtf
+19143.0 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=0 family=1 uv=0.9101,0.3704 rgba=174,117,87,255
+19143.0 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=0 family=1 runs=1 verts=527 black=0 blackPct=0.0 meshVerts=28944
+19143.2 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=1 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19143.2 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=1 family=1 uv=0.9101,0.3704 rgba=174,147,120,255
+19143.2 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=1 family=1 runs=1 verts=57 black=0 blackPct=0.0 meshVerts=28944
+19143.2 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19143.2 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=2 family=1 uv=0.9101,0.3704 rgba=174,147,120,255
+19143.2 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=2 family=1 runs=1 verts=57 black=0 blackPct=0.0 meshVerts=28944
+19148.9 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=3 family=1 size=2048x1024 uploaded=1 meanRGBA=70.0,55.6,47.8,255.0 samples=513 vtf=materials/models/player/hvyweapon/hvyweapon_blue.vtf
+19148.9 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=3 family=1 uv=0.9101,0.3704 rgba=32,25,18,255
+19148.9 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=3 family=1 runs=2 verts=1032 black=22 blackPct=2.1 meshVerts=28944
+19157.4 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=4 family=1 size=2048x1024 uploaded=1 meanRGBA=70.0,55.6,47.8,255.0 samples=513 vtf=materials/models/player/hvyweapon/hvyweapon_blue.vtf
+19157.4 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=4 family=1 uv=0.9101,0.3704 rgba=32,25,18,255
+19157.4 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=4 family=1 runs=1 verts=528 black=72 blackPct=13.6 meshVerts=28944
+19158.1 gpu: overlay uv key=models/player/pyro.mdl#class-fallback verts=12603 uvMin=0.0012,0.0008 uvMax=0.9993,0.9990 nonFinite=0
+19163.5 gpu: overlay texture key=models/player/pyro.mdl#class-fallback slot=0 family=0 size=2048x1024 uploaded=1 meanRGBA=71.8,43.5,40.2,255.0 samples=513 vtf=materials/models/player/pyro/pyro_red.vtf
+19163.5 gpu: overlay texel key=models/player/pyro.mdl#class-fallback slot=0 family=0 uv=0.2293,0.4424 rgba=26,26,26,255
+19163.5 gpu: overlay runscan key=models/player/pyro.mdl#class-fallback slot=0 family=0 runs=1 verts=526 black=2 blackPct=0.4 meshVerts=12603
+19169.4 gpu: overlay texture key=models/player/pyro.mdl#class-fallback slot=0 family=1 size=2048x1024 uploaded=1 meanRGBA=45.5,53.1,58.4,255.0 samples=513 vtf=materials/models/player/pyro/pyro_blue.vtf
+19169.4 gpu: overlay texel key=models/player/pyro.mdl#class-fallback slot=0 family=1 uv=0.2293,0.4424 rgba=26,26,26,255
+19169.5 gpu: overlay runscan key=models/player/pyro.mdl#class-fallback slot=0 family=1 runs=1 verts=526 black=0 blackPct=0.0 meshVerts=12603
+19170.5 gpu: overlay uv key=models/player/spy.mdl#class-fallback verts=16980 uvMin=-0.9548,-0.0001 uvMax=1.9548,1.0000 nonFinite=0
+19174.5 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=0 family=0 size=1024x1024 uploaded=1 meanRGBA=71.4,41.8,41.0,255.0 samples=257 vtf=materials/models/player/spy/spy_head_red.vtf
+19174.5 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=0 family=0 uv=0.4996,0.2585 rgba=177,113,87,255
+19174.5 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=0 family=0 runs=1 verts=527 black=0 blackPct=0.0 meshVerts=16980
+19174.8 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=1 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19174.8 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=1 family=0 uv=0.4996,0.2585 rgba=174,147,120,255
+19174.8 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=1 family=0 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=16980
+19174.9 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19174.9 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=2 family=0 uv=0.4996,0.2585 rgba=174,147,120,255
+19174.9 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=2 family=0 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=16980
+19176.9 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=3 family=0 size=1024x512 uploaded=1 meanRGBA=82.7,58.2,53.6,255.0 samples=129 vtf=materials/models/player/spy/spy_red.vtf
+19176.9 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=3 family=0 uv=0.4996,0.2585 rgba=81,56,51,255
+19176.9 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=3 family=0 runs=1 verts=528 black=90 blackPct=17.0 meshVerts=16980
+19177.3 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=4 family=0 size=256x256 uploaded=1 meanRGBA=209.1,207.0,207.2,255.0 samples=17 vtf=materials/models/player/spy/mask_spy.vtf
+19177.3 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=4 family=0 uv=0.4996,0.2585 rgba=95,86,90,255
+19177.4 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=4 family=0 runs=1 verts=900 black=0 blackPct=0.0 meshVerts=16980
+19180.0 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=0 family=1 size=1024x1024 uploaded=1 meanRGBA=52.4,42.9,53.8,255.0 samples=257 vtf=materials/models/player/spy/spy_head_blue.vtf
+19180.0 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=0 family=1 uv=0.4996,0.2585 rgba=177,113,90,255
+19180.0 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=0 family=1 runs=1 verts=527 black=0 blackPct=0.0 meshVerts=16980
+19180.2 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=1 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+19180.2 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=1 family=1 uv=0.4996,0.2585 rgba=174,147,120,255
+19180.2 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=1 family=1 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=16980
+19180.2 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+19180.2 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=2 family=1 uv=0.4996,0.2585 rgba=174,147,120,255
+19180.2 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=2 family=1 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=16980
+19181.9 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=3 family=1 size=1024x512 uploaded=1 meanRGBA=41.2,52.1,70.8,255.0 samples=129 vtf=materials/models/player/spy/spy_blue.vtf
+19181.9 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=3 family=1 uv=0.4996,0.2585 rgba=38,52,76,255
+19181.9 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=3 family=1 runs=1 verts=528 black=85 blackPct=16.1 meshVerts=16980
+19182.3 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=4 family=1 size=256x256 uploaded=1 meanRGBA=209.1,207.0,207.2,255.0 samples=17 vtf=materials/models/player/spy/mask_spy.vtf
+19182.3 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=4 family=1 uv=0.4996,0.2585 rgba=95,86,90,255
+19182.3 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=4 family=1 runs=1 verts=900 black=0 blackPct=0.0 meshVerts=16980
+19183.1 gpu: overlay uv key=models/player/engineer.mdl#class-fallback verts=32724 uvMin=0.0002,0.0002 uvMax=0.9997,0.9985 nonFinite=0
+19189.8 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=0 family=0 size=2048x1024 uploaded=1 meanRGBA=72.5,36.1,31.8,255.0 samples=513 vtf=materials/models/player/engineer/engineer_red.vtf
+19189.8 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=0 family=0 uv=0.5662,0.9974 rgba=73,41,19,255
+19189.9 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=0 family=0 runs=2 verts=1035 black=12 blackPct=1.2 meshVerts=32724
+19192.9 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=1 family=0 size=1024x1024 uploaded=1 meanRGBA=111.4,73.6,56.8,255.0 samples=257 vtf=materials/models/player/engineer/engineer_head.vtf
+19192.9 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=1 family=0 uv=0.5662,0.9974 rgba=43,18,18,255
+19192.9 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=1 family=0 runs=1 verts=518 black=5 blackPct=1.0 meshVerts=32724
+19196.1 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=2 family=0 size=1024x1024 uploaded=1 meanRGBA=56.2,51.3,47.8,255.0 samples=257 vtf=materials/models/player/engineer/engineer_mech_hand.vtf
+19196.1 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=2 family=0 uv=0.5662,0.9974 rgba=37,37,37,255
+19196.1 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=2 family=0 runs=1 verts=521 black=4 blackPct=0.8 meshVerts=32724
+19202.4 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=0 family=1 size=2048x1024 uploaded=1 meanRGBA=50.6,52.7,52.5,255.0 samples=513 vtf=materials/models/player/engineer/engineer_blue.vtf
+19202.4 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=0 family=1 uv=0.5662,0.9974 rgba=120,73,16,255
+19202.4 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=0 family=1 runs=2 verts=1035 black=19 blackPct=1.8 meshVerts=32724
+19205.4 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=1 family=1 size=1024x1024 uploaded=1 meanRGBA=111.4,73.6,56.8,255.0 samples=257 vtf=materials/models/player/engineer/engineer_head.vtf
+19205.4 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=1 family=1 uv=0.5662,0.9974 rgba=43,18,18,255
+19205.4 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=1 family=1 runs=1 verts=518 black=5 blackPct=1.0 meshVerts=32724
+19208.3 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=2 family=1 size=1024x1024 uploaded=1 meanRGBA=54.1,52.7,50.0,255.0 samples=257 vtf=materials/models/player/engineer/engineer_mech_hand_blue.vtf
+19208.3 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=2 family=1 uv=0.5662,0.9974 rgba=37,37,37,255
+19208.3 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=2 family=1 runs=1 verts=521 black=5 blackPct=1.0 meshVerts=32724
+19208.4 gpu: overlay meshes prepared=9 uploaded=9 rejected=0 painted=9 paintedSlots=78
+19208.5 gpu: reload-stage stage=models lastError=0x00000000
+19208.5 gpu: reload end
+19208.5 gpu: post-reload lastError=0x00000000
+19208.5 mode: window_created=1 window_visible=0 hidden=1 audio_mode=disabled
+19208.5 loop n=1 tick=0
+19208.5 scene: begin tick=0 sceneTick=56148
+19208.5 scene: clock tick=0 entryTick=1 serverTick=56148 serverTickKnown=1
+19215.0 scene: snapshot status=1 stale=0 states=2048
+19215.0 scene: camera mode=first-person target=0 follows=0 holds=1 freeze=0 eye=0.0,0.0,0.0 pitch=0.00 yaw=0.00 src=held
+19215.0 scene: observer done
+19215.1 scene: hud fxDue=0 drawable=1
+19218.8 scene: buildInstances=517 requests=505 states=2048 scanned=1543 classLookups=12 cap=256
+19327.7 scene: setInstances draws=91 markers=32 playerDraws=12 propDraws=79 playerBudget=12 propBudget=84
+19327.9 scene: entityRanges ranges=0 texturedRanges=0 texturedInstances=0 skinnedInstances=0 meshes=61 textures=254
+19327.9 scene: anim skinned=26 bindPose=65 matrices=108 gpuSkin=0/108 boneMismatch=0 poseChanges=0 targetInstances=16 targetPose=0 advances=0 targetAdv=0 cycle=6/0 tick=56148 status=missing reason=entity carried no m_nSequence
+19327.9 scene: animwitness any=- ent=-1 seq=-1 frame=0/0 lf=0/0 poseChanges=0 seen=0 target=- ent=-1 seq=-1 frame=0/0 lf=0/0 seen=0
+19327.9 scene: instances set
+19329.4 scene: done
+19329.6 spectate: camera relay target=3 eye=765.7,-529.6,388.0 pitch=9.53 yaw=155.19 behind=0
+19329.6 spectate: tick=56148 dead=1,2 corpses=0 target=3 src=director tr=0 prog=0.000 focus=765.7,-529.6,320.0 deaths=0 handovers=0 notarget=0 resync=0 manual=0 rejected=0 director=1 stable=0 hidden=2 lastdeath=-1
+19330.2 title: TF2 Demo Player - TF2 DêÚﬁ•: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 104343, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: invalid/BSP header is invalid, lightmap: samples=0 faces=0 tris=0 bytes=0 state=unavailable atlas=0x0, mapmat: none, deps: base2=none bump=none, maptex: fallback] playback=0/77466 req=none act=none frame=pending fdelta=na speed=1.000000 rate=66.666667 anchorAbs=-2147483648@1047958 forward paused HUD[tick=0 demo=4a9bfb9276509d0ec5f5fdc722a95b17_match-20260927-0239-koth_bagel_rc13.dem state=paused camera=first-person error=none speed=1.000000 entity=checkpoint stale=0 audio=0/0 health=1 team=1 class=0 clip=? uber=? snd=2641/4/23 fxDue=0 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:03529698db749e77a1df1c476c1c0cc06847e1173b5366a0602f1e15161b5436 modelMissing=0 vpkHits=113 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=61 entityModels=0 entitySlots=0 entityModelVerts=0 entityMaterials=0/0 entityMaterialRanges=0/0 entityMaterialModels=52/52 entityPaintedSlots=176 animSkinned=26/91 animBones=108 animSeq=0 animFrame=0/1 animSource=missing animBindings=91/91 animCache=47 animAdv=0 animWitness=- gpuSkin=0/108 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: koth_bagel_rc13 SourceTV ticks=77466 commands=73125 packets=73121 serverinfo=1 signon=3 state=5 classes=363 setview=1 viewent=1 nettick=73119 print=2 setconvar=10 convars=54 temp=14879 teheaders=25957 tefail=0 teprops=80611 teproj=0 teparticle=0 teexplosion=1961 tebullets=1363 teanim=16722 tefbhits=3398 tepehits=0 teexhits=0 teanimhits=17776 tecached=16384 projectileTimeline=2099 assetRefs=679 modelKnown=559 weaponKnown=37 itemKnown=84 paintKnown=0 skinKnown=170 qualityKnown=84 modelPa...[TRUNCATED]
+19351.3 loop n=2 tick=0
+19351.6 draw: begin tick=0 frames=0
+19351.6 capture: armed requested=0 frame_tick=0 frames=0
+19373.2 gpu: world sky state=unavailable vertices=0 triangles=0 faces=0 draws=0 side=0 resampled=0 reason=skybox draw disabled by the caller
+19373.3 gpu: world clip near=4.00000000 far=100.000000 nearMapUnits=4.00 farMapUnits=100 horizontalScale=1.00000000 state=published
+19373.3 gpu: world water state=unavailable faces=0 triangles=0 draws=0 visible=0 warp=0 textureBound=0 fallback=0 reflection=unavailable refraction=unavailable reason=water draw disabled by the caller
+19373.3 gpu: world vis cameraCluster=-1 visibleFromCamera=-1 clusters=0 clusteredTriangles=0 hiddenTriangles=0 withoutCluster=0 inputTriangles=0 drawnTriangles=0 clipApplied=0 state=unavailable eyeMap=(0.0,0.0,0.0) reason=the bsp carries no cluster pvs
+19373.3 gpu: world cull backfaces=1 mode=cull-back
+19373.3 gpu: world debug view=textured
+19373.3 gpu: world atlas-plan batches=0 blendBatches=0 tiled=0 refused=0 malformed=0 duplicate=0 budget=0 layerBytes=0 reason=no atlas plan was made
+19373.3 gpu: world isolation weaponDrawsWithWorldAtlas=0 worldDrawsWithWeaponTexture=0 slot0Binds=0 batchDraws=0 texturedBatchDraws=0
+19373.3 gpu: world features materials=0 bumpmap=0(visible 0, resolved 0, missing 0, distinct 0) bumpmap2=0(visible 0) ssbump=0(visible 0) detail=0(visible 0, resolved 0, types 0)
+19373.3 gpu: world feature feature=bumpmap declared=0 visible=0 resolved=0 missing=0 first=- resource=- reason=-
+19373.3 gpu: world feature feature=bumpmap2 declared=0 visible=0 resolved=0 missing=0 first=- resource=- reason=-
+19373.3 gpu: world feature feature=ssbump declared=0 visible=0 resolved=0 missing=0 first=- resource=- reason=-
+19373.3 gpu: world feature feature=detail declared=0 visible=0 resolved=0 missing=0 first=- resource=- reason=-
+19373.3 gpu: world feature-detail distinctBumpPaths=0 detailTypesRead=0 firstDetailType=-
+19373.3 gpu: world lighting dynamic=0 specular=0 bump=0 requestedDynamic=0 requestedSpecular=0 requestedBump=0 bumpOwner=- bumpTexture=- bumpTextureSource=none bumpOwnerDeclared=0
+19373.3 gpu: world lighting-summary controls=6 applied=0 refused=0 disabled=2 notDeclared=4 phong=0(visible 0, exponents 0/0) bumpOwner=-
+19373.3 gpu: world feature-apply bump enabled=0 tiles=0 materials=0 vertices=0 bump2 enabled=0 tiles=0 materials=0 vertices=0 weights=0(-1.000..-1.000) detail enabled=0 tiles=0 materials=0 vertices=0
+19373.3 gpu: world lighting-control control=dynamicLighting kind=pass-switch state=disabled declared=0 visible=0 resolved=0 missing=0 materials=0 triangles=0 requested=0 effective=0 parsed=0 first=- resource=- reason=a pass constant, not a material key: the pixel shader replaces the lightmap-only factor with 0.62+0.38*dot(normal, lightDirection) for 0 visible materials / 0 visible triangles; no VMT declares it, so every surface is shaded by the same guessed direction and the baked lightmap's own direct light is counted twice; off
+19373.3 gpu: world lighting-control control=specular kind=pass-switch state=disabled declared=0 visible=0 resolved=0 missing=0 materials=0 triangles=0 requested=0 effective=0 parsed=0 first=- resource=- reason=a pass constant: one lobe (boost 0.12, exponent 32) for 0 visible materials / 0 visible triangles; no visible material declares $phong, so the lobe is added to materials that never asked for one; off
+19373.3 gpu: world lighting-control control=bump kind=pass-switch state=not-declared declared=0 visible=0 resolved=0 missing=0 materials=0 triangles=0 requested=0 effective=0 parsed=0 first=- resource=- reason=off: the world pass has one bump sampler slot (--world-bump) and the per-material path is off too (--world-material-bump), so the 0 visible materials that name one of 0 distinct $bumpmap textures are drawn with no normal map at all
+19373.3 gpu: world lighting-control control=$bumpmap2 kind=material-key state=not-declared declared=0 visible=0 resolved=0 missing=0 materials=0 triangles=0 requested=0 effective=0 parsed=0 first=- resource=- reason=no material declares $bumpmap2
+19373.3 gpu: world lighting-control control=%detailtype kind=material-key state=not-declared declared=0 visible=0 resolved=0 missing=0 materials=0 triangles=0 requested=0 effective=0 parsed=0 first=- resource=- reason=no material declares $detail
+19373.3 gpu: world lighting-control control=$ssbump kind=material-key state=not-declared declared=0 visible=0 resolved=0 missing=0 materials=0 triangles=0 requested=0 effective=0 parsed=0 first=- resource=- reason=no material declares $ssbump
+19373.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=13 poseWorld=0 poseBind=0 samples=13 sampledTicks=1 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+19373.4 hud: draw drawn=0 rects=0 ordinal=0 scissor=0 region=0,0,0,0 union=0,0,0,0
+19373.4 hudtext: primitives=0 drawn=0 textQuads=0 glyphs=0 unmapped=0 region=0,0,0,0 passOrdinal=0
+19373.4 draw: end frames=1 pending=0
+19373.4 loop n=3 tick=0
+19373.4 metrics t=0.16 tick=0 iter=3
+19373.4 mode: summary window_created=1 window_visible=0 audio_mode=disabled audio_device_opened=0 audio_device_open_attempts=0 audio_device_opens_ok=0 events_seen=0 events_played=0 events_skipped=0 events_missing=0 drawn=1 capture_written=1 capture_depth_written=0 capture_depth_bytes=0 metrics_written=0 exit=0
+19373.4 audio: summary soundEventsRead=5234 soundEventsScheduled=5167 soundEventsPlayed=0 soundEventsSkippedVoice=0 soundEventsMissingResource=0 firstPacketTick=1 soundOriginTick=1 reverseRecoveries=0 duplicateTicks=0 soundEventsMp3Seen=0 soundEventsMp3Played=0 soundEventsMp3Skipped=0 soundEventsMp3Failed=0 soundEventsMp3Inaudible=0 soundEventsInaudible=0
+19373.4 camera: summary mode=first-person modeChanges=0 spacePresses=0 spaceSingles=0 spaceDoubles=0 doubleWindowMs=300 pauseToggles=0 follows=0 holdsNoTarget=1 freezeFrames=0
+19373.4 spectate: summary rejectedFlags=0 corpses=0 hiddenInstances=0 target=3 src=director tr=0 prog=0.000 focus=765.7,-529.6,320.0 deaths=0 handovers=0 notarget=0 resync=0 manual=0 rejected=0 director=1 stable=0 hidden=2 lastdeath=-1
+19373.4 camera: director frozen=1 advanced=0 violations=0 tick=0 moves=0 movesWhilePaused=0 freeFlySteps=0 bookmarkApplies=0 resetToPlayer=0/0 resetView=0 focusSuppressed=0 captures=0
+19373.4 camera: bookmarks saved=0 of=8 saves=0 deletes=0 jumps=0 refusals=0
+19373.4 playback: summary requests=0 landings=0 rejected=0 clampedStart=0 clampedEnd=0 interruptedSeeks=0 superseded=0 staleLandings=0 sameTick=0 speedChanges=0 advanceTicks=0 stepsForward=0 stepsBackward=0 jumps1s=0 jumps5s=0 exact=0 checkpoint=0 unavailable=0 focusSuppressed=0 elapsedSeconds=0.000000 maxFrameDelta=0 lastRequestedTick=-1 lastLandedTick=-1 lastStatus=applied lastFrameStatus=pending
+19373.4 keys: table actions=27 sets=0 conflicts=0 resets=0 dispatched=0 unbound=0 suppressed=0 last=-
+19373.4 keys: bind action=camera.bookmark.delete1 chord=Ctrl+Shift+F1
+19373.4 keys: bind action=camera.bookmark.delete2 chord=Ctrl+Shift+F2
+19373.5 keys: bind action=camera.bookmark.delete3 chord=Ctrl+Shift+F3
+19373.5 keys: bind action=camera.bookmark.delete4 chord=Ctrl+Shift+F4
+19373.5 keys: bind action=camera.bookmark.delete5 chord=Ctrl+Shift+F5
+19373.5 keys: bind action=camera.bookmark.delete6 chord=Ctrl+Shift+F6
+19373.5 keys: bind action=camera.bookmark.delete7 chord=Ctrl+Shift+F7
+19373.5 keys: bind action=camera.bookmark.delete8 chord=Ctrl+Shift+F8
+19373.5 keys: bind action=camera.bookmark.jump1 chord=F1
+19373.5 keys: bind action=camera.bookmark.jump2 chord=F2
+19373.5 keys: bind action=camera.bookmark.jump3 chord=F3
+19373.5 keys: bind action=camera.bookmark.jump4 chord=F4
+19373.5 keys: bind action=camera.bookmark.jump5 chord=F5
+19373.5 keys: bind action=camera.bookmark.jump6 chord=F6
+19373.5 keys: bind action=camera.bookmark.jump7 chord=F7
+19373.5 keys: bind action=camera.bookmark.jump8 chord=F8
+19373.5 keys: bind action=camera.bookmark.save1 chord=Ctrl+F1
+19373.5 keys: bind action=camera.bookmark.save2 chord=Ctrl+F2
+19373.5 keys: bind action=camera.bookmark.save3 chord=Ctrl+F3
+19373.5 keys: bind action=camera.bookmark.save4 chord=Ctrl+F4
+19373.5 keys: bind action=camera.bookmark.save5 chord=Ctrl+F5
+19373.5 keys: bind action=camera.bookmark.save6 chord=Ctrl+F6
+19373.5 keys: bind action=camera.bookmark.save7 chord=Ctrl+F7
+19373.5 keys: bind action=camera.bookmark.save8 chord=Ctrl+F8
+19373.5 keys: bind action=camera.freeFly chord=F9
+19373.5 keys: bind action=camera.resetToPlayer chord=F10
+19373.5 keys: bind action=camera.resetView chord=F11
+19373.5 camera: bookmark slot=1 saved=0
+19373.5 camera: bookmark slot=2 saved=0
+19373.5 camera: bookmark slot=3 saved=0
+19373.5 camera: bookmark slot=4 saved=0
+19373.5 camera: bookmark slot=5 saved=0
+19373.5 camera: bookmark slot=6 saved=0
+19373.5 camera: bookmark slot=7 saved=0
+19373.5 camera: bookmark slot=8 saved=0
+19542.4 logstf: summary attached=1 script=- state=closed host=none panel=0 content=0 client=1264,681 dpiScale=1.00 url=- navigations=0 accepted=0 refused=0 opens=0 closes=0 hostStarts=0 hostFailures=0 scrollCalls=0 scriptFailures=0 canBack=0 canForward=0 refusal=- refusalReason=- unavailable=- scrollOffset=0 scrollRaw=none scrollPage=0 scrollViewport=0 urlBeforeHistory=- urlAfterHistory=- historyMoved=0
+19542.8 logstf: runtime kind=webview2 available=1 source=registry version=156.0.4314.58 loader=present
+19820.4 hud: keys actions=30 registered=1 dispatched=0 suppressed=0 conflicts=0
+19820.4 hud: summary imported=0 accepted=0 refused=0 panels=0 visible=0 invalid=0 scale=100 enabled=0 lastReason=none
