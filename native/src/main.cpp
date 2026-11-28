@@ -6287,8 +6287,12 @@ bool outlineVertexExtent = false;
   // preserves the pointer across its own summary reset
   // (native/src/demo_header.cpp:249). Armed only when the switch asked for it, so
   // an `off` run allocates nothing and records nothing.
+  // D84-3/B3: --tick-phase-pure needs the (slot, generation) that was live at the
+  // DRAWN tick, not the value the counter holds when the scan ends. The capture is
+  // the only per-tick record of those advances, so the pure switch arms it too. An
+  // `off` run keeps the cosmetics-only test and therefore the old pointer state.
   tf2::native::WearableSlotCapture wearableSlotCapture;
-  if (cosmeticsMode == CosmeticsMode::Basic) {
+  if (cosmeticsMode == CosmeticsMode::Basic || tickPhasePure) {
     demoNetworkSummary.wearableSlotCapture = &wearableSlotCapture;
   }
   // N12-C step 2: the product's eyes (POV and relay) read the per-tick camera row
@@ -15167,6 +15171,12 @@ bool outlineVertexExtent = false;
         // D84-3/X1: same cap as the other trace counters. Only incremented when
         // --tick-phase-pure is armed, so a default run cannot emit the line.
         std::size_t tickPhaseTraceLines = 0;
+        // D84-3/B6: the pure validity counts the review asked for (C6-1 / G-4).
+        // Same rule as the line above: only a --tick-phase-pure run can reach the
+        // increments, so a default run cannot emit the tickpure line that prints
+        // them.
+        std::size_t tickPureValid = 0;
+        std::size_t tickPureInvalid = 0;
         // PHASEC-TEMP (evidence only): env-gated pose check readings. Unset in
         // every default run, so this block cannot move a product pixel.
         static const bool poseCheckTrace = std::getenv("TF2_NATIVE_POSECHECK") != nullptr;
@@ -15956,10 +15966,97 @@ bool outlineVertexExtent = false;
               float pureLastTravelled = 0.0f;
               float pureLastClipSeconds = 0.0f;
               float pureLastRunSpeed = 0.0f;
+              // D84-3/B1+B3: the three inputs the review still called draw-derived are
+              // read ONCE per instance, from sources that are tick-indexed or provably
+              // exact at this tick, and they carry their OWN verdict. `settled` false
+              // means "no source can prove these for this tick", and the phase is then
+              // INVALID -- it does not quietly reuse the values that were rejected.
+              struct PureInputs {
+                bool settled = false;    // every input below proven for this tick
+                bool moving = false;     // sink travelled says the body is moving
+                bool ducked = false;     // duck state, from an exact-at-tick snapshot
+                std::uint16_t slot = 0;
+                std::uint32_t generation = 0;
+                float travelled = 0.0f;  // cumulative sink distance at this tick
+                float speed = 0.0f;      // sink speed over the window, units/second
+              };
+              const auto readPureInputs = [&]() -> PureInputs {
+                PureInputs inputs;
+                inputs.slot = static_cast<std::uint16_t>(instance.entityIndex);
+                if (!tickPhasePure) return inputs;
+                // B3: the identity is the generation that was live AT THE TICK. The
+                // counter in the summary is its value at the END OF THE SCAN; after a
+                // slot is recycled it names a lifetime whose rows were cleared, and the
+                // query would answer from a table that no longer describes this body.
+                // generationAt reports only advances it recorded, and `known` says so.
+                if (wearableSlotCapture.entries.empty()) return inputs;
+                bool generationKnown = false;
+                inputs.generation = wearableSlotCapture.generationAt(
+                  resolvedSceneTick, static_cast<std::uint32_t>(inputs.slot), &generationKnown);
+                if (!generationKnown) return inputs;
+                const auto slot = inputs.slot;
+                const std::uint32_t generation = inputs.generation;
+                float travelled = 0.0f;
+                if (!tf2::native::queryTravelledAt(demoNetworkSummary, slot, generation,
+                                                   resolvedSceneTick, &travelled)) {
+                  return inputs;
+                }
+                // B2: the motion verdict is the SINK's distance delta, not the
+                // drawn-origin delta at :15884-15926. That one is a difference of two
+                // DRAWN frames, which is exactly the quantity that made two runs of the
+                // same tick disagree (D-84). A window that cannot be read back, or whose
+                // delta is negative (a lifetime reset / teleport the sink zeroed), proves
+                // nothing and leaves the phase invalid.
+                constexpr std::int32_t kSpeedWindowTicks = 8;
+                const std::int32_t windowStartTick = resolvedSceneTick - kSpeedWindowTicks;
+                if (tickRate <= 0.0f || windowStartTick < 0) return inputs;
+                float travelledBefore = 0.0f;
+                if (!tf2::native::queryTravelledAt(demoNetworkSummary, slot, generation,
+                                                   windowStartTick, &travelledBefore)) {
+                  return inputs;
+                }
+                const float travelledDelta = travelled - travelledBefore;
+                const float windowSeconds =
+                  static_cast<float>(kSpeedWindowTicks) / tickRate;
+                if (!std::isfinite(travelledDelta) || travelledDelta < 0.0f) return inputs;
+                if (!(windowSeconds > 0.0f)) return inputs;
+                const float sinkSpeed = travelledDelta / windowSeconds;
+                if (!std::isfinite(sinkSpeed)) return inputs;
+                // B1: duck state and player class are property reads and the only
+                // property source is the resolved snapshot. It is admitted only when the
+                // query is EXACT at this tick (Available AND the tick it resolved to is
+                // the tick that was asked for). The Checkpoint answer is the stale one C
+                // measured at 1707.8 ticks average / 4576 worst, and it is refused here
+                // rather than used; the phase then stays invalid and every consumer
+                // keeps its legacy reading.
+                if (entitySnapshotStatus != tf2::native::EntitySnapshotQueryStatus::Available
+                    || resolvedSceneTick != sceneTick) {
+                  return inputs;
+                }
+                PlayerDriveSignals pureSignals;
+                readPlayerDriveSignals(instance.entityIndex, pureSignals);
+                const bool pureDuckFlags = pureSignals.hasFlags && (pureSignals.flags & 0x2) != 0;
+                const bool pureDuckFields = (pureSignals.hasDucked && pureSignals.ducked)
+                  || (pureSignals.hasDucking && pureSignals.ducking)
+                  || (pureSignals.hasDucktime && pureSignals.ducktime > 0.0f);
+                inputs.ducked = pureDuckFlags || pureDuckFields;
+                inputs.moving = sinkSpeed >= playerAnimationConfig.movingSpeedThreshold;
+                inputs.travelled = travelled;
+                inputs.speed = sinkSpeed;
+                inputs.settled = true;
+                return inputs;
+              };
+              const PureInputs pureInputs = readPureInputs();
+              // B2 (the clip half): the clip is picked from the SAME verdict the phase
+              // uses, so the submitted clip and the submitted cycle can never describe
+              // different motion. OFF: settled is always false, so this is
+              // runtime.moving bit for bit.
+              const bool driveMoving = pureInputs.settled ? pureInputs.moving : runtime.moving;
               const auto purePhaseFor = [&](std::int32_t seqIndex,
                                             tf2::native::TickPhaseResult& out) -> void {
                 out = tf2::native::TickPhaseResult{};
                 if (!tickPhasePure || binding == nullptr || seqIndex < 0) return;
+                if (!pureInputs.settled) return;
                 const std::size_t seq = static_cast<std::size_t>(seqIndex);
                 if (seq >= binding->anims.sequences.size()) return;
                 const std::int32_t desc = binding->anims.sequences[seq].animDesc;
@@ -15969,37 +16066,23 @@ bool outlineVertexExtent = false;
                 if (phaseAnim.fps <= 0.0f || phaseAnim.frameCount <= 0) return;
                 const float clipSeconds = static_cast<float>(
                   static_cast<double>(phaseAnim.frameCount) / static_cast<double>(phaseAnim.fps));
-                const auto slot = static_cast<std::uint16_t>(instance.entityIndex);
-                std::uint32_t generation = 0;
-                if (slot < demoNetworkSummary.projectileTrackSlotGeneration.size()) {
-                  generation = demoNetworkSummary.projectileTrackSlotGeneration[slot];
-                }
-                float travelled = 0.0f;
-                if (!tf2::native::queryTravelledAt(demoNetworkSummary, slot, generation,
-                                                   resolvedSceneTick, &travelled)) {
-                  return;
-                }
-                PlayerDriveSignals phaseSignals;
-                readPlayerDriveSignals(instance.entityIndex, phaseSignals);
-                const bool phaseDuckFlags = phaseSignals.hasFlags && (phaseSignals.flags & 0x2) != 0;
-                const bool phaseDuckFields = (phaseSignals.hasDucked && phaseSignals.ducked)
-                  || (phaseSignals.hasDucking && phaseSignals.ducking)
-                  || (phaseSignals.hasDucktime && phaseSignals.ducktime > 0.0f);
-                const bool phaseDucked = phaseDuckFlags || phaseDuckFields;
                 tf2::native::TickPhaseInput phaseInput;
                 phaseInput.tick = resolvedSceneTick;
                 phaseInput.firstTick = 0;
-                phaseInput.stance = runtime.moving
-                  ? (phaseDucked ? tf2::native::TickPhaseStance::CrouchWalk
-                                 : tf2::native::TickPhaseStance::Run)
-                  : (phaseDucked ? tf2::native::TickPhaseStance::Crouch
-                                 : tf2::native::TickPhaseStance::Stand);
-                phaseInput.travelled = static_cast<double>(travelled);
+                phaseInput.stance = pureInputs.moving
+                  ? (pureInputs.ducked ? tf2::native::TickPhaseStance::CrouchWalk
+                                       : tf2::native::TickPhaseStance::Run)
+                  : (pureInputs.ducked ? tf2::native::TickPhaseStance::Crouch
+                                       : tf2::native::TickPhaseStance::Stand);
+                phaseInput.travelled = static_cast<double>(pureInputs.travelled);
                 phaseInput.secondsSinceFirst = tickRate > 0.0f
                   ? static_cast<double>(resolvedSceneTick) / static_cast<double>(tickRate)
                   : 0.0;
                 phaseInput.airSeconds = 0.0;
                 phaseInput.clipLengthSeconds = clipSeconds;
+                // The class is a property read too (entity_model.cpp takes m_iClass out of
+                // the same snapshot), and it is only reached when the B1 gate above proved
+                // that snapshot exact at this tick.
                 std::int64_t phaseClass = 0;
                 if (instance.transform.hasPlayerClass) phaseClass = instance.transform.playerClass;
                 if (phaseClass < 0) phaseClass = 0;
@@ -16008,17 +16091,29 @@ bool outlineVertexExtent = false;
                   static_cast<std::uint8_t>(phaseClass));
                 phaseInput.slot = static_cast<int>(instance.entityIndex);
                 phaseInput.looping = true;
-                pureLastTravelled = travelled;
+                pureLastTravelled = pureInputs.travelled;
                 pureLastClipSeconds = clipSeconds;
                 pureLastRunSpeed = phaseInput.runSpeed;
                 out = tf2::native::tickPhaseAt(phaseInput);
               };
               tf2::native::TickPhaseResult purePhase;
-              purePhaseFor(runtime.moving ? choice.moving : choice.idle, purePhase);
+              purePhaseFor(driveMoving ? choice.moving : choice.idle, purePhase);
               const bool purePhaseActive = purePhase.valid;
+              if (tickPhasePure) {
+                // B6: the pure/invalid census the review asked for. Reached only when
+                // the switch is armed, and counted once per instance per update -- the
+                // two crouch re-evaluations below are deliberately not counted, they
+                // re-run the same inputs against a different clip.
+                if (purePhaseActive) ++tickPureValid;
+                else ++tickPureInvalid;
+              }
               if (tickPhasePure && tickPhaseTraceLines < 24) {
                 ++tickPhaseTraceLines;
-                traceFmt("tickphase: ent=%d tick=%d stance=%s valid=%d cycle=%.6f time=%.6f rate=%.6f travelled=%.3f clip=%.6f runSpeed=%.1f slot=%d",
+                // The trailing speed= is the SINK's measured speed for this tick (the
+                // quantity the stance was decided from), added by D84-3/B2 so a reader
+                // can tell a wrong stance from a wrong distance. No gate parses this
+                // record; it only exists in an armed run.
+                traceFmt("tickphase: ent=%d tick=%d stance=%s valid=%d cycle=%.6f time=%.6f rate=%.6f travelled=%.3f clip=%.6f runSpeed=%.1f slot=%d speed=%.3f",
                   static_cast<int>(instance.entityIndex), static_cast<int>(resolvedSceneTick),
                   tf2::native::tickPhaseStanceName(purePhase.stance),
                   purePhase.valid ? 1 : 0,
@@ -16028,7 +16123,8 @@ bool outlineVertexExtent = false;
                   static_cast<double>(pureLastTravelled),
                   static_cast<double>(pureLastClipSeconds),
                   static_cast<double>(pureLastRunSpeed),
-                  static_cast<int>(instance.entityIndex));
+                  static_cast<int>(instance.entityIndex),
+                  static_cast<double>(pureInputs.speed));
               }
               // ===== end D84-3/X1 =============================================
 
@@ -16070,8 +16166,11 @@ bool outlineVertexExtent = false;
               blendReading.seqRun = choice.moving;
               blendReading.seqAim = haveAimLayer ? aimSequence : -1;
               blendReading.walkFallback = choice.walk < 0;
-              std::int32_t chosen = runtime.moving ? choice.moving : choice.idle;
-              std::string chosenLabel = runtime.moving ? choice.movingLabel : choice.idleLabel;
+              // B2 (the clip half): the SAME verdict the phase used, so a body can
+              // never be submitted with a run clip and a stand cycle. OFF: driveMoving
+              // is runtime.moving, so both lines are the legacy pick exactly.
+              std::int32_t chosen = driveMoving ? choice.moving : choice.idle;
+              std::string chosenLabel = driveMoving ? choice.movingLabel : choice.idleLabel;
               float chosenCycle = purePhaseActive ? purePhase.cycle : step.cycle;
               // T105-n17: crouch / flinch hand-pick ONE sequence for the whole
               // body, so the blend must not stack its rungs over them. Set by
@@ -16152,7 +16251,9 @@ bool outlineVertexExtent = false;
                   // when the class has no such cycle the reason says
                   // no-crouch-locomotion, so the state name can never be read as
                   // a claim about a clip that is not there.
-                  if (runtime.moving) {
+                  // B2 (the crouch half): which crouch pose the sink's own travelled
+                  // delta says the body is in. OFF: driveMoving is runtime.moving.
+                  if (driveMoving) {
                     if (choice.crouchMoving >= 0) {
                       layered = true;
                       layerName = "crouchwalk";
@@ -17358,6 +17459,32 @@ bool outlineVertexExtent = false;
           traceFmt("animdsum: tick=%d crouch=%zu crouchwalk=%zu flinch=%zu flinchStarts=%zu fallback=%zu",
             static_cast<int>(resolvedSceneTick), playerAnimCrouch, playerAnimCrouchWalk,
             playerAnimFlinch, playerAnimFlinchStarts, playerAnimFallback);
+        }
+        if (tickPhasePure) {
+          // D84-3/B5: the sink's own state -- rows, drops, resets, and the named reason
+          // it stopped if it did. Until this line existed the overflow that silently
+          // turns every later tick into a tail reading was invisible in the trace.
+          // Printed ONCE: the table is built during the load scan and cannot change
+          // afterwards, so a per-tick copy of these numbers would bury them.
+          static bool tickPhaseSinkReported = false;
+          if (!tickPhaseSinkReported) {
+            tickPhaseSinkReported = true;
+            traceFmt("tickphase-sink: rows=%zu dropped=%zu resets=%zu stopped=%d reason=%s firstTick=%d lastTick=%d packets=%zu walked=%zu skipped=%zu",
+              demoNetworkSummary.travelledTrackRows, demoNetworkSummary.travelledRowsDropped,
+              demoNetworkSummary.travelledTrackResets,
+              demoNetworkSummary.travelledTrackCaptureStopped ? 1 : 0,
+              demoNetworkSummary.travelledTrackRejectReason != nullptr
+                ? demoNetworkSummary.travelledTrackRejectReason : "-",
+              static_cast<int>(demoNetworkSummary.travelledTrackFirstTick),
+              static_cast<int>(demoNetworkSummary.travelledTrackLastTick),
+              demoNetworkSummary.travelledTrackPacketsScanned,
+              demoNetworkSummary.travelledTrackSlotsWalked,
+              demoNetworkSummary.travelledTrackSlotsSkipped);
+          }
+          // D84-3/B6: the census the review asked for -- how many player instances this
+          // update got a usable pure phase for, and how many kept the legacy reading.
+          traceFmt("tickpure: tick=%d valid=%zu invalid=%zu",
+            static_cast<int>(resolvedSceneTick), tickPureValid, tickPureInvalid);
         }
         traceFmt("scene: setInstances draws=%zu markers=%zu playerDraws=%zu propDraws=%zu playerBudget=%zu propBudget=%zu",
           draws.size(), fallbackMarkers.size(), playerDraws, propDraws, playerBudget, propBudget);

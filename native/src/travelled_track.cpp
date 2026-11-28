@@ -214,12 +214,25 @@ bool queryTravelledAt(const DemoNetworkSummary& summary, std::uint16_t slot,
   // re-used, and borrowing the new owner's distance would be a wrong reading, not a stale one.
   if (series.generation != generation) return false;
   if (series.rows.empty()) return false;
-  if (tick <= series.rows.front().tick) {
-    // Before the first retained row the body has not moved yet: zero is the honest value,
-    // and it is the value the legacy cycle used on its first sample too.
-    if (travelled != nullptr) *travelled = 0.0f;
+  // D84-3/B4: a tick this series cannot answer must SAY so. Two shapes used to be
+  // answered with a value that reads like a measurement:
+  //   - a tick before the first retained row: there is no row for it, and the old
+  //     0.0f+true is indistinguishable from "this body has not moved". The caller
+  //     cannot tell a measured zero from an absent one, which is the silent-stale
+  //     failure the review rejected. false lets main.cpp fall back to legacy.
+  //   - a tick past the last retained row while the capture is STOPPED: the table is
+  //     truncated (travelledTrackRejectReason = "travelled-sink-overflow"), so the last
+  //     row is where the truth ends. Resuming from it would return the tail value as if
+  //     the body had been frozen from that tick onward -- also a fabricated reading.
+  // A tick that IS a retained row is exact in both cases and is still answered. When
+  // the capture is NOT stopped, a tick after the last row is a legitimate plateau (rows
+  // are written on change only) and keeps its reading.
+  if (tick < series.rows.front().tick) return false;
+  if (tick == series.rows.front().tick) {
+    if (travelled != nullptr) *travelled = series.rows.front().travelled;
     return true;
   }
+  if (summary.travelledTrackCaptureStopped && tick > series.rows.back().tick) return false;
   std::size_t low = 0;
   std::size_t high = series.rows.size() - 1;
   while (low < high) {
