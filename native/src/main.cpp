@@ -52,6 +52,9 @@
 // D84-1: stable per-instance digest for the default-off --trace-instance-digest
 // capture-frame diagnostic.
 #include "instance_digest.h"
+// D84-3/X1: the tick-pure animation phase. Default off; when armed the cycle is a
+// pure function of the tick instead of an accumulator over the ticks that were drawn.
+#include "animation_phase_tick_pure.h"
 #include "item_schema.h"
 #include "wearable_instance.h"
 #include "wearable_pose.h"
@@ -4288,6 +4291,10 @@ bool outlineVertexExtent = false;
   // D84-1: default-off capture-frame per-instance digest. Consumed before the
   // C1061-limited argument ladder (D-41), like the other value-less trace flags.
   bool traceInstanceDigest = false;
+  // D84-3/X1: default-off tick-pure animation phase. Consumed before the C1061
+  // ladder (D-41) like the other value-less flags. OFF: every cycle comes from
+  // advanceAnimationClock exactly as before, so no pixel can move.
+  bool tickPhasePure = false;
   // Diagnostic: treat the world material as if it declared an env map, so the
   // six-face sampling branch can be run on content that does not ask for it.
   // No installed map's first material declares $envmap -- measured across all
@@ -4607,6 +4614,9 @@ bool outlineVertexExtent = false;
       // D84-1: no value. Emit one digest line per drawn animated instance on the
       // capture frame only; default off so no trace line moves.
       if (wcscmp(arguments[i], L"--trace-instance-digest") == 0) { traceInstanceDigest = true; continue; }
+      // D84-3/X1: no value. Replace every drawn body's animation cycle with the
+      // tick-pure phase; default off so no cycle and no pixel moves.
+      if (wcscmp(arguments[i], L"--tick-phase-pure") == 0) { tickPhasePure = true; continue; }
       // I3b: --results-select <index> acts as if the user clicked that row on the
       // analysis screen. A row index nobody can click is answered in the trace
       // ("refused"), not silently ignored, so a typo cannot look like a no-op.
@@ -6287,6 +6297,13 @@ bool outlineVertexExtent = false;
   // what makes the rows exist. Cost on the POV sample: 300,642 rows x 56 B =
   // 16.8 MB, capped at maxSamples (400k rows / 22.4 MB).
   demoNetworkSummary.cameraTrackLimits.enabled = true;
+  // D84-3/X1: the tick-pure phase needs distance BY TICK, and the only honest source
+  // is a table built during the scan -- queryEntitySnapshotAtOrBeforeTick is stale by
+  // design (8 checkpoints x 128 ticks). Armed here, before the scan, for the same
+  // reason as the camera track: scanKnownDemoMessages keeps the limits across its own
+  // summary reset, so setting them here is what makes the rows exist. OFF runs pay
+  // nothing: appendTravelledSamples returns on the first line when disabled.
+  if (tickPhasePure) demoNetworkSummary.travelledTrackLimits.enabled = true;
   // I3b (design section 9.1): the rows the analysis screen draws, kept past the scan so
   // --results-select can address them. Empty until a scan ran.
   g_analysisResultRows.clear();
@@ -15147,6 +15164,9 @@ bool outlineVertexExtent = false;
         std::size_t stateTraceLines = 0;
         std::size_t blendTraceLines = 0;
         std::size_t poseGridTraceLines = 0;
+        // D84-3/X1: same cap as the other trace counters. Only incremented when
+        // --tick-phase-pure is armed, so a default run cannot emit the line.
+        std::size_t tickPhaseTraceLines = 0;
         // PHASEC-TEMP (evidence only): env-gated pose check readings. Unset in
         // every default run, so this block cannot move a product pixel.
         static const bool poseCheckTrace = std::getenv("TF2_NATIVE_POSECHECK") != nullptr;
@@ -15924,6 +15944,94 @@ bool outlineVertexExtent = false;
               runtime.speed = step.speed;
               runtime.moving = step.state == tf2::native::AnimationDriveState::Moving;
               ledgerState = tf2::native::animationDriveStateName(step.state);
+              // ===== D84-3/X1 -- TICK-PURE PHASE (default off) ==================
+              // Armed only by --tick-phase-pure. The cycle becomes a pure function
+              // of (tick, travelled, class, clip length): travelled comes from the
+              // tick-indexed sink built during the scan, the class run speed from
+              // the [DA] table, the clip length from the clip that is being
+              // submitted. NONE of the inputs is the drawn-tick delta above --
+              // that quantity is exactly what made two runs differ (D-84).
+              // OFF: this lambda returns on its first line, so every reading below
+              // keeps the legacy value and no pixel can move.
+              float pureLastTravelled = 0.0f;
+              float pureLastClipSeconds = 0.0f;
+              float pureLastRunSpeed = 0.0f;
+              const auto purePhaseFor = [&](std::int32_t seqIndex,
+                                            tf2::native::TickPhaseResult& out) -> void {
+                out = tf2::native::TickPhaseResult{};
+                if (!tickPhasePure || binding == nullptr || seqIndex < 0) return;
+                const std::size_t seq = static_cast<std::size_t>(seqIndex);
+                if (seq >= binding->anims.sequences.size()) return;
+                const std::int32_t desc = binding->anims.sequences[seq].animDesc;
+                if (desc < 0
+                    || static_cast<std::size_t>(desc) >= binding->anims.animations.size()) return;
+                const auto& phaseAnim = binding->anims.animations[static_cast<std::size_t>(desc)];
+                if (phaseAnim.fps <= 0.0f || phaseAnim.frameCount <= 0) return;
+                const float clipSeconds = static_cast<float>(
+                  static_cast<double>(phaseAnim.frameCount) / static_cast<double>(phaseAnim.fps));
+                const auto slot = static_cast<std::uint16_t>(instance.entityIndex);
+                std::uint32_t generation = 0;
+                if (slot < demoNetworkSummary.projectileTrackSlotGeneration.size()) {
+                  generation = demoNetworkSummary.projectileTrackSlotGeneration[slot];
+                }
+                float travelled = 0.0f;
+                if (!tf2::native::queryTravelledAt(demoNetworkSummary, slot, generation,
+                                                   resolvedSceneTick, &travelled)) {
+                  return;
+                }
+                PlayerDriveSignals phaseSignals;
+                readPlayerDriveSignals(instance.entityIndex, phaseSignals);
+                const bool phaseDuckFlags = phaseSignals.hasFlags && (phaseSignals.flags & 0x2) != 0;
+                const bool phaseDuckFields = (phaseSignals.hasDucked && phaseSignals.ducked)
+                  || (phaseSignals.hasDucking && phaseSignals.ducking)
+                  || (phaseSignals.hasDucktime && phaseSignals.ducktime > 0.0f);
+                const bool phaseDucked = phaseDuckFlags || phaseDuckFields;
+                tf2::native::TickPhaseInput phaseInput;
+                phaseInput.tick = resolvedSceneTick;
+                phaseInput.firstTick = 0;
+                phaseInput.stance = runtime.moving
+                  ? (phaseDucked ? tf2::native::TickPhaseStance::CrouchWalk
+                                 : tf2::native::TickPhaseStance::Run)
+                  : (phaseDucked ? tf2::native::TickPhaseStance::Crouch
+                                 : tf2::native::TickPhaseStance::Stand);
+                phaseInput.travelled = static_cast<double>(travelled);
+                phaseInput.secondsSinceFirst = tickRate > 0.0f
+                  ? static_cast<double>(resolvedSceneTick) / static_cast<double>(tickRate)
+                  : 0.0;
+                phaseInput.airSeconds = 0.0;
+                phaseInput.clipLengthSeconds = clipSeconds;
+                std::int64_t phaseClass = 0;
+                if (instance.transform.hasPlayerClass) phaseClass = instance.transform.playerClass;
+                if (phaseClass < 0) phaseClass = 0;
+                if (phaseClass > 255) phaseClass = 255;
+                phaseInput.runSpeed = tf2::native::tickPhaseRunSpeedForClass(
+                  static_cast<std::uint8_t>(phaseClass));
+                phaseInput.slot = static_cast<int>(instance.entityIndex);
+                phaseInput.looping = true;
+                pureLastTravelled = travelled;
+                pureLastClipSeconds = clipSeconds;
+                pureLastRunSpeed = phaseInput.runSpeed;
+                out = tf2::native::tickPhaseAt(phaseInput);
+              };
+              tf2::native::TickPhaseResult purePhase;
+              purePhaseFor(runtime.moving ? choice.moving : choice.idle, purePhase);
+              const bool purePhaseActive = purePhase.valid;
+              if (tickPhasePure && tickPhaseTraceLines < 24) {
+                ++tickPhaseTraceLines;
+                traceFmt("tickphase: ent=%d tick=%d stance=%s valid=%d cycle=%.6f time=%.6f rate=%.6f travelled=%.3f clip=%.6f runSpeed=%.1f slot=%d",
+                  static_cast<int>(instance.entityIndex), static_cast<int>(resolvedSceneTick),
+                  tf2::native::tickPhaseStanceName(purePhase.stance),
+                  purePhase.valid ? 1 : 0,
+                  static_cast<double>(purePhase.cycle),
+                  static_cast<double>(purePhase.time),
+                  static_cast<double>(purePhase.rate),
+                  static_cast<double>(pureLastTravelled),
+                  static_cast<double>(pureLastClipSeconds),
+                  static_cast<double>(pureLastRunSpeed),
+                  static_cast<int>(instance.entityIndex));
+              }
+              // ===== end D84-3/X1 =============================================
+
               // T105-n17: the locomotion blend. Two ramps over speed give each
               // rung a weight and the three sum to one by construction; the aim
               // layer then takes a share of that sum and the locomotion rungs
@@ -15954,7 +16062,7 @@ bool outlineVertexExtent = false;
               blendReading.sum = blendReading.idle + blendReading.walk
                 + blendReading.run + (additiveAim ? 0.0f : blendReading.aim);
               blendReading.idleRate = idleRate;
-              blendReading.rate = step.rate;
+              blendReading.rate = purePhaseActive ? purePhase.rate : step.rate;
               blendReading.viewYaw = viewYaw;
               blendReading.bodyYaw = hasBodyHeading ? static_cast<float>(bodyHeadingDegrees) : 0.0f;
               blendReading.seqIdle = choice.idle;
@@ -15964,7 +16072,7 @@ bool outlineVertexExtent = false;
               blendReading.walkFallback = choice.walk < 0;
               std::int32_t chosen = runtime.moving ? choice.moving : choice.idle;
               std::string chosenLabel = runtime.moving ? choice.movingLabel : choice.idleLabel;
-              float chosenCycle = step.cycle;
+              float chosenCycle = purePhaseActive ? purePhase.cycle : step.cycle;
               // T105-n17: crouch / flinch hand-pick ONE sequence for the whole
               // body, so the blend must not stack its rungs over them. Set by
               // the state block, read by the submit block below.
@@ -16061,7 +16169,12 @@ bool outlineVertexExtent = false;
                       chosenLabel = choice.crouchIdleLabel;
                     }
                     if (layered) {
-                      chosenCycle = step.cycle;
+                      // D84-3/X1: the crouch clip is a DIFFERENT clip than the one
+                      // purePhase was computed for, so its own length is the honest
+                      // time base. OFF keeps step.cycle untouched.
+                      tf2::native::TickPhaseResult crouchPhase;
+                      purePhaseFor(chosen, crouchPhase);
+                      chosenCycle = crouchPhase.valid ? crouchPhase.cycle : step.cycle;
                       ++playerAnimCrouchWalk;
                     }
                   } else if (choice.crouchIdle >= 0) {
@@ -16070,7 +16183,9 @@ bool outlineVertexExtent = false;
                     layerReason = duckFlags ? "flags-duck" : "duck-fields";
                     chosen = choice.crouchIdle;
                     chosenLabel = choice.crouchIdleLabel;
-                    chosenCycle = step.cycle;
+                    tf2::native::TickPhaseResult crouchPhase;
+                    purePhaseFor(chosen, crouchPhase);
+                    chosenCycle = crouchPhase.valid ? crouchPhase.cycle : step.cycle;
                     ++playerAnimCrouch;
                   }
                 }
@@ -16140,9 +16255,14 @@ bool outlineVertexExtent = false;
                   // Slot order is fixed in the sampler (idle, walk, run, aim), so
                   // two runs over the same input can only agree here.
                   request.blendLayerCount = blendReading.seqAim >= 0 ? 4u : 3u;
-                  request.blendLayers[0] = {blendReading.seqIdle, step.cycle, blendReading.idle};
-                  request.blendLayers[1] = {blendReading.seqWalk, step.cycle, blendReading.walk};
-                  request.blendLayers[2] = {blendReading.seqRun, step.cycle, blendReading.run};
+                  // D84-3/X1: one tick-pure cycle for every locomotion rung. The
+                  // rungs share a phase in the legacy path too (all three read
+                  // step.cycle), so this keeps the shape and only changes where the
+                  // number comes from.
+                  const float blendCycle = purePhaseActive ? purePhase.cycle : step.cycle;
+                  request.blendLayers[0] = {blendReading.seqIdle, blendCycle, blendReading.idle};
+                  request.blendLayers[1] = {blendReading.seqWalk, blendCycle, blendReading.walk};
+                  request.blendLayers[2] = {blendReading.seqRun, blendCycle, blendReading.run};
                   request.blendLayers[3] = {blendReading.seqAim, 0.0f, blendReading.aim};
                 }
                 // T105-n17 Step 2/3: the grid sampler reads two analog inputs
