@@ -16222,6 +16222,15 @@ bool outlineVertexExtent = false;
                   || (signals.hasDucking && signals.ducking)
                   || (signals.hasDucktime && signals.ducktime > 0.0f);
                 const bool crouched = duckFlags || duckFields;
+                // D84-3/N-1: the crouch layer's ENTRY test was still reading duck out of
+                // the same snapshot B1 taught the phase to refuse. With the switch armed
+                // and the snapshot a Checkpoint, the two duck verdicts could disagree --
+                // a crouch clip submitted with a Run/Stand cycle, or a stand clip carrying
+                // a CrouchWalk stance. That is exactly the "clip and cycle describe
+                // different motion" failure B2 removed from the speed axis, so the entry
+                // test now takes the phase's own verdict whenever the phase proved it.
+                // OFF: settled is always false, so this is `crouched` bit for bit.
+                const bool crouchVerdict = pureInputs.settled ? pureInputs.ducked : crouched;
                 bool layered = false;
                 const char* layerName = nullptr;
                 const char* layerReason = nullptr;
@@ -16243,7 +16252,7 @@ bool outlineVertexExtent = false;
                     runtime.oneShotActive = false;
                   }
                 }
-                if (!layered && crouched && alive) {
+                if (!layered && crouchVerdict && alive) {
                   // The state names the SERVER state, not the clip: a crouched
                   // body that is moving is crouch-walking whether or not its
                   // class table carries a crouch locomotion cycle. The clip that
@@ -16257,7 +16266,9 @@ bool outlineVertexExtent = false;
                     if (choice.crouchMoving >= 0) {
                       layered = true;
                       layerName = "crouchwalk";
-                      layerReason = duckFlags ? "flags-duck" : "duck-fields";
+                      layerReason = pureInputs.settled
+                        ? "duck-pure"
+                        : (duckFlags ? "flags-duck" : "duck-fields");
                       chosen = choice.crouchMoving;
                       chosenLabel = choice.crouchMovingLabel;
                     } else if (choice.crouchIdle >= 0) {
