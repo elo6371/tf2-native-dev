@@ -1,0 +1,129 @@
+# task-39: items_game.txt lookup for the m_iItemDefinitionIndex values quoted in
+# docs/WEARABLE-SCAN-2026-11-21.md section 1.2. Grep was anchored on the
+# quoted "index" "30390" style entries, then the surrounding definition block was
+# printed with 24 lines of context so prefab / item_name / model_player are visible.
+# source: D:/SteamLibrary/steamapps/common/Team Fortress 2/tf/scripts/items/items_game.txt
+
+===== itemDef 30390 =====
+80145:		"30390"
+80146-		{
+80147-			"name"		"The Spook Specs"
+80148-			"first_sale_date"		"2014/06/16"
+80149-			"prefab"		"hat"
+80150-			"propername"		"1"
+80151-			"valid_for_shuffle"		"1"
+80152-			"item_name"		"#TF_short2014_soldier_fedhair"
+80153-			"item_description"		"#TF_short2014_soldier_fedhair_Desc"
+80154-			"equip_region"		"hat"
+80155-			"visuals"
+80156-			{
+80157-				"player_bodygroups"
+80158-				{
+80159-					"hat"		"1"
+80160-				}
+80161-			}
+80162-			"image_inventory"		"backpack/workshop/player/items/soldier/short2014_soldier_fedhair/short2014_soldier_fedhair"
+80163-			"capabilities"
+80164-			{
+80165-				"can_craft_count"		"1"
+80166-				"paintable"		"1"
+80167-			}
+80168-			"model_player"		"models/workshop/player/items/soldier/short2014_soldier_fedhair/short2014_soldier_fedhair.mdl"
+80169-			"used_by_classes"
+
+===== itemDef 30985 =====
+93219:		"30985"
+93220-		{
+93221-			"name"		"Private Maggot Muncher"
+93222-			"prefab"		"no_craft misc marketable"
+93223-			"item_name"		"#TF_spr18_private_maggot_muncher"
+93224-			"item_description"		"#TF_spr18_private_maggot_muncher_Desc"
+93225-			"item_type_name"		"#TF_Wearable_Mascot"
+93226-			"equip_region"		"necklace"
+93227-			"image_inventory"		"backpack/workshop/player/items/soldier/spr18_private_maggot_muncher/spr18_private_maggot_muncher"
+93228-			"capabilities"
+93229-			{
+93230-				"can_craft_count"		"1"
+93231-				"paintable"		"1"
+93232-			}
+93233-			"model_player"		"models/workshop/player/items/soldier/spr18_private_maggot_muncher/spr18_private_maggot_muncher.mdl"
+93234-			"used_by_classes"
+93235-			{
+93236-				"soldier"		"1"
+93237-			}
+93238-			"attributes"
+93239-			{
+93240-				"counts as assister is some kind of pet this update is going to be awesome"
+93241-				{
+93242-					"attribute_class"		"counts_as_assister"
+93243-					"value"		"1"
+
+===== itemDef 31133 =====
+98402:		"31133"
+98403-		{
+98404-			"name"		"The Boom Boxers"
+98405-			"prefab"		"no_craft misc marketable"
+98406-			"item_name"		"#TF_hwn2020_boom_boxers"
+98407-			"item_description"		"#TF_hwn2020_boom_boxers_Desc"
+98408-			"item_type_name"		"#TF_Wearable_TornPants"
+98409-			"equip_region"		"pants"
+98410-			"image_inventory"		"backpack/workshop/player/items/all_class/hwn2020_boom_boxers/hwn2020_boom_boxers"
+98411-			"propername"		"1"
+98412-			"capabilities"
+98413-			{
+98414-				"can_craft_count"		"1"
+98415-				"paintable"		"1"
+98416-			}
+98417-			"model_player_per_class"
+98418-			{
+98419-				"basename"		"models/workshop/player/items/all_class/hwn2020_boom_boxers/hwn2020_boom_boxers_%s.mdl"
+98420-			}
+98421-			"used_by_classes"
+98422-			{
+98423-				"scout"		"1"
+98424-				"demoman"		"1"
+98425-				"heavy"		"1"
+98426-				"pyro"		"1"
+
+===== itemDef 828 =====
+51047:		"828"
+51048-		{
+51049-			"name"	"Archimedes"
+51050-			"first_sale_date"	"2012/08/15"
+51051-			"prefab"	"valve misc"
+51052-			"capabilities"
+51053-			{
+51054-				"can_craft_count"	"1"
+51055-			}
+51056-			"equip_region"	"left_shoulder"
+51057-			"item_type_name"	"#TF_Wearable_Mascot"
+51058-			"item_name"	"#TF_Archimedes"
+51059-			"item_description"	"#TF_Archimedes_Desc"
+51060-			"image_inventory"	"backpack/player/items/medic/archimedes"
+51061-			"model_player"	"models/player/items/medic/archimedes.mdl"
+51062-			"used_by_classes"
+51063-			{
+51064-				"medic"	"1"
+51065-			}
+51066-			"attributes"
+51067-			{
+51068-				"counts as assister is some kind of pet this update is going to be awesome"
+51069-				{
+51070-					"attribute_class"	"counts_as_assister"
+51071-					"value"				"1"
+--
+250419:		"828"
+250420-		{
+250421-			"name"	"afterburn duration penalty"
+250422-			"attribute_class"	"afterburn_duration_mult"
+250423-			"description_format"	"value_is_percentage"
+250424-			"effect_type"	"negative"
+250425-			"stored_as_integer"	"0"
+250426-		}
+250427-		"829"
+250428-		{
+250429-			"name"	"afterburn duration bonus"
+250430-			"attribute_class"	"afterburn_duration_mult"
+250431-			"description_format"	"value_is_percentage"
+250432-			"effect_type"	"positive"
+

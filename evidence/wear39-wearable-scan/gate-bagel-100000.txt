@@ -1,0 +1,94 @@
+path=<wide-path> header=1 header_error= index=1 index_error= recording=SourceTV map=koth_bagel_rc13 malformed_offset=0 commands=73125 packets=73121 ticks=77466 frames=73118 scan=1 source_tv=1 server_name=SourceTV server_map=koth_bagel_rc13 setview_count=1 last_view_entity=1 signon_states=3 last_signon=5 classes=363 class_info=1 datatable_packets=1 datatable_defs=518 datatable_classes=363 packets_scanned=73121 malformed_packets=0 temp_events=25957 temp_failures=0 particles=0 explosions=1961 firebullets=1363 projectiles=2099 sounds=19289 sound_failures=1 sound_matches=19119 sound_misses=169 sound_messages=15114 sound_dropped=11018 sound_dropped_payload_too_large=0 sound_dropped_message_cap=11018 sound_decoded=19288 sound_decoded_cap_drops=0 entities=1409096 entity_failures=0 entity_header_failures=0 entity_unknown_state_failures=0 entity_missing_table_failures=0 entity_prop_index_failures=0 entity_prop_value_failures=0 entity_history_gap=0 entity_history_delta_misses=172 entity_history_packets=68 entity_history_events=1155 entity_history_checkpoints=1 entity_history_first_tick=129210 entity_history_last_tick=129210 entity_delta_count=73117 entity_delta_base_unavailable=0 first_delta_tick=56150 first_delta_from=56148 first_unavailable_tick=-1 first_unavailable_from=-1 first_unknown_tick=-1 first_unknown_entity=-1 first_unknown_update=-1 first_unknown_max=-1 first_unknown_entries=-1 first_unknown_payload=-1 first_unknown_diff=-1 first_entities_tick=56148 first_entities_max=841 first_entities_entries=676 first_entities_payload=338607 first_entities_delta=0 first_enter_tick=56148 first_preserve_tick=56150 first_entity_update_bit=153 first_entity_update_diff=1 first_entities_message_bit=70 first_entity_failure_stage= first_entity_failure_tick=-1 first_entity_failure_name= first_entity_failure_class=-1 first_entity_failure_index=-1 first_entity_failure_entity=-1 first_entity_failure_type=-1 first_entity_failure_flags=-1 first_entity_failure_bits=-1 first_entity_failure_class_name= first_entity_failure_prop_count=0 first_temp_failure_stage= first_temp_failure_name= first_temp_failure_class=-1 first_temp_failure_class_name= first_temp_failure_type=-1 first_temp_failure_flags=-1 first_temp_failure_bits=-1 first_temp_failure_tick=-1 unknown_packets=0 eventlists=1 events=12982 eventdefs=414 eventdecoded=12982 eventfail=0 eventunknown=0 event_rows=0 event_dupes=0 fixangle_valid=0 fixangle_relative=0 fixangle=0,0,0 camera_track=73118 camera_track_dropped=0 view_signon_samples=3 view_out_of_order=2 view_out_of_order_after_repair=0 view_duplicates=0 view_strictly_increasing=1 first_signon_entry_tick=-2147483648 first_data_entry_tick=1 last_data_entry_tick=77466 first_data_net_tick=56148 net_minus_entry=56147 view_ordered=1 packet_server_ticks=77466 data_packets=73118 server_tick_held=4348 server_tick_known_count=73118 server_tick_gaps=4 server_tick_stalls=0 fixangle_samples=0 packets_with_own_net_tick=73118 first_data_packet_own_net_tick=1 view_first5=1,3,4,5,6 view_last5=77462,77463,77464,77465,77466 packet_server_first5=56148,56148,56150,56151,56152 packet_server_last5=129273,129274,129275,129276,129277 entity_history_checkpoints=1 entity_history_gap_max=0 entity_history_archive=96 entity_history_archive_gap_max=1180 wearable_tick=100000 wearable_status=checkpoint wearable_resolved_tick=99295 wearable_stale=705 wearable_states=2048 wearable_live=676 wearable_classes=55 wearable_entities=35 wearable_model_index=35 wearable_model_path=6 wearable_itemdef=35 wearable_owner=35 wearable_owner_live=35 wearable_owner_player=35 wearable_parent=0 wearable_attachment=35 wearable_origin=35 wearable_angles=35
+wearable	100000	429	1	CTFWearable	4294967294	-	-	-	101	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1718275	3	CTFPlayer	1	-	0
+wearable	100000	663	1	CTFWearable	4294967270	-	-	-	133	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	962566	6	CTFPlayer	1	-	0
+wearable	100000	675	1	CTFWearable	4294967272	-	-	-	828	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1718275	3	CTFPlayer	1	-	0
+wearable	100000	677	1	CTFWearable	4294967292	-	-	-	30410	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1718275	3	CTFPlayer	1	-	0
+wearable	100000	687	1	CTFWearable	4294967270	-	-	-	133	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	571401	9	CTFPlayer	1	-	0
+wearable	100000	695	1	CTFWearable	4294967280	-	-	-	30077	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	311301	5	CTFPlayer	1	-	0
+wearable	100000	697	1	CTFWearable	4294967278	-	-	-	343	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	311301	5	CTFPlayer	1	-	0
+wearable	100000	699	1	CTFWearable	921	models/player/items/all_class/ring_Soldier.mdl	-	-	5075	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	962566	6	CTFPlayer	1	-	0
+wearable	100000	710	1	CTFWearableVM	701	models/player/items/mvm_loot/scout/fob_e_scattergun.mdl	-	-	65535	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	311301	5	CTFPlayer	1	-	0
+wearable	100000	711	1	CTFWearable	4294967240	-	-	-	378	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	571401	9	CTFPlayer	1	-	0
+wearable	100000	715	1	CTFWearable	701	models/player/items/mvm_loot/scout/fob_e_scattergun.mdl	-	-	65535	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	311301	5	CTFPlayer	1	-	0
+wearable	100000	716	82	CTFWearable	4294967270	-	-	-	133	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1599490	2	CTFPlayer	1	-	0
+wearable	100000	720	1	CTFWearable	4294967236	-	-	-	30165	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	571401	9	CTFPlayer	1	-	0
+wearable	100000	725	1	CTFWearable	4294967234	-	-	-	30744	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	571401	9	CTFPlayer	1	-	0
+wearable	100000	736	122	CTFWearable	4294967224	-	-	-	31356	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1583108	4	CTFPlayer	1	-	0
+wearable	100000	752	1	CTFWearable	4294967256	-	-	-	30112	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	698375	7	CTFPlayer	1	-	0
+wearable	100000	753	1	CTFWearable	4294967254	-	-	-	30923	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	698375	7	CTFPlayer	1	-	0
+wearable	100000	754	1	CTFWearable	4294967214	-	-	-	31056	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1480712	8	CTFPlayer	1	-	0
+wearable	100000	757	1	CTFWearable	724	models/player/items/all_class/hwn_spellbook_complete.mdl	-	-	65535	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	698375	7	CTFPlayer	1	-	0
+wearable	100000	760	1	CTFWearable	4294967252	-	-	-	343	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	698375	7	CTFPlayer	1	-	0
+wearable	100000	762	1	CTFWearable	4294967230	-	-	-	984	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1884170	10	CTFPlayer	1	-	0
+wearable	100000	764	1	CTFWearable	4294967218	-	-	-	537	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	679948	12	CTFPlayer	1	-	0
+wearable	100000	767	1	CTFWearable	4294967228	-	-	-	30685	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1884170	10	CTFPlayer	1	-	0
+wearable	100000	769	1	CTFWearable	4294967216	-	-	-	343	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	679948	12	CTFPlayer	1	-	0
+wearable	100000	771	1	CTFWearable	4294967260	-	-	-	30923	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1884170	10	CTFPlayer	1	-	0
+wearable	100000	772	1	CTFWearable	4294967212	-	-	-	630	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1480712	8	CTFPlayer	1	-	0
+wearable	100000	779	1	CTFWearable	4294967210	-	-	-	1016	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1480712	8	CTFPlayer	1	-	0
+wearable	100000	781	112	CTFWearable	4294967292	-	-	-	30410	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1583108	4	CTFPlayer	1	-	0
+wearable	100000	783	13	CTFWearable	4294967272	-	-	-	828	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1583108	4	CTFPlayer	1	-	0
+wearable	100000	786	98	CTFWearableVM	697	models/player/items/mvm_loot/medic/fob_e_medigun.mdl	-	-	65535	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1583108	4	CTFPlayer	1	-	0
+wearable	100000	787	80	CTFWearable	697	models/player/items/mvm_loot/medic/fob_e_medigun.mdl	-	-	65535	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1583108	4	CTFPlayer	1	-	0
+wearable	100000	797	1	CTFWearable	4294967278	-	-	-	343	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	26635	11	CTFPlayer	1	-	0
+wearable	100000	799	1	CTFWearable	4294967226	-	-	-	31167	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	26635	11	CTFPlayer	1	-	0
+wearable	100000	802	3	CTFWearable	4294967258	-	-	-	30923	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	1599490	2	CTFPlayer	1	-	0
+wearable	100000	810	38	CTFWearable	4294967270	-	-	-	133	0.0000,0.0000,0.0000	0.0000,0.0000,0.0000	679948	12	CTFPlayer	1	-	0
+wearable_class	100000	CBaseAnimating	19
+wearable_class	100000	CBaseDoor	14
+wearable_class	100000	CBaseEntity	215
+wearable_class	100000	CBeam	9
+wearable_class	100000	CColorCorrection	1
+wearable_class	100000	CDynamicProp	23
+wearable_class	100000	CEnvTonemapController	1
+wearable_class	100000	CFogController	1
+wearable_class	100000	CFuncOccluder	9
+wearable_class	100000	CFuncRespawnRoomVisualizer	4
+wearable_class	100000	CFuncRotating	1
+wearable_class	100000	CFuncTrackTrain	2
+wearable_class	100000	CFunc_Dust	4
+wearable_class	100000	CFunc_LOD	53
+wearable_class	100000	CMannVsMachineStats	1
+wearable_class	100000	CMaterialModifyControl	2
+wearable_class	100000	CMonsterResource	1
+wearable_class	100000	CParticleSystem	12
+wearable_class	100000	CRopeKeyframe	46
+wearable_class	100000	CSceneEntity	15
+wearable_class	100000	CShadowControl	1
+wearable_class	100000	CSprite	93
+wearable_class	100000	CSun	1
+wearable_class	100000	CTFAmmoPack	2
+wearable_class	100000	CTFBat	2
+wearable_class	100000	CTFBat_Giftwrap	2
+wearable_class	100000	CTFBonesaw	2
+wearable_class	100000	CTFCrossbow	2
+wearable_class	100000	CTFDroppedWeapon	6
+wearable_class	100000	CTFGameRulesProxy	1
+wearable_class	100000	CTFGrenadeLauncher	2
+wearable_class	100000	CTFGrenadePipebombProjectile	6
+wearable_class	100000	CTFKatana	2
+wearable_class	100000	CTFObjectiveResource	1
+wearable_class	100000	CTFPipebombLauncher	2
+wearable_class	100000	CTFPistol_Scout	2
+wearable_class	100000	CTFPistol_ScoutSecondary	2
+wearable_class	100000	CTFPlayer	13
+wearable_class	100000	CTFPlayerResource	1
+wearable_class	100000	CTFPowerupBottle	2
+wearable_class	100000	CTFProjectile_HealingBolt	2
+wearable_class	100000	CTFRagdoll	11
+wearable_class	100000	CTFRocketLauncher	4
+wearable_class	100000	CTFScatterGun	4
+wearable_class	100000	CTFShovel	4
+wearable_class	100000	CTFSpellBook	1
+wearable_class	100000	CTFTeam	4
+wearable_class	100000	CTFViewModel	24
+wearable_class	100000	CTFWearable	33
+wearable_class	100000	CTFWearableVM	2
+wearable_class	100000	CTeamRoundTimer	2
+wearable_class	100000	CVoteController	3
+wearable_class	100000	CWaterLODControl	1
+wearable_class	100000	CWeaponMedigun	2
+wearable_class	100000	CWorld	1
+wearable_gate	entities_present	PASS	35
+wearable_gate	model_path	PASS	6/35
+wearable_gate	owner_player	PASS	35/35

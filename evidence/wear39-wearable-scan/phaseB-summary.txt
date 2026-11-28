@@ -1,0 +1,61 @@
+ROW	stv	600	card-demo-tick	rc=0	secs=30
+wearable_tick=600 wearable_status=before-history wearable_resolved_tick=600 wearable_stale=-1 wearable_states=0 wearable_live=0 wearable_classes=0 wearable_entities=0 wearable_model_index=0 wearable_model_path=0 wearable_itemdef=0 wearable_owner=0 wearable_owner_live=0 wearable_owner_player=0 wearable_parent=0 wearable_attachment=0 wearable_origin=0 wearable_angles=0 
+rows=1
+ROW	stv	3000	card-demo-tick	rc=0	secs=28
+wearable_tick=3000 wearable_status=before-history wearable_resolved_tick=3000 wearable_stale=-1 wearable_states=0 wearable_live=0 wearable_classes=0 wearable_entities=0 wearable_model_index=0 wearable_model_path=0 wearable_itemdef=0 wearable_owner=0 wearable_owner_live=0 wearable_owner_player=0 wearable_parent=0 wearable_attachment=0 wearable_origin=0 wearable_angles=0 
+rows=1
+ROW	stv	6000	card-demo-tick	rc=0	secs=30
+wearable_tick=6000 wearable_status=before-history wearable_resolved_tick=6000 wearable_stale=-1 wearable_states=0 wearable_live=0 wearable_classes=0 wearable_entities=0 wearable_model_index=0 wearable_model_path=0 wearable_itemdef=0 wearable_owner=0 wearable_owner_live=0 wearable_owner_player=0 wearable_parent=0 wearable_attachment=0 wearable_origin=0 wearable_angles=0 
+rows=1
+ROW	stv	49444	card-tick-mapped	rc=0	secs=29
+wearable_tick=49444 wearable_status=checkpoint wearable_resolved_tick=48845 wearable_stale=599 wearable_states=2048 wearable_live=612 wearable_classes=46 wearable_entities=36 wearable_model_index=36 wearable_model_path=3 wearable_itemdef=36 wearable_owner=36 wearable_owner_live=36 wearable_owner_player=36 wearable_parent=0 wearable_attachment=36 wearable_origin=36 wearable_angles=36 
+rows=85
+ROW	stv	51844	card-tick-mapped	rc=0	secs=29
+wearable_tick=51844 wearable_status=checkpoint wearable_resolved_tick=51214 wearable_stale=630 wearable_states=2048 wearable_live=598 wearable_classes=45 wearable_entities=35 wearable_model_index=35 wearable_model_path=2 wearable_itemdef=35 wearable_owner=35 wearable_owner_live=35 wearable_owner_player=35 wearable_parent=0 wearable_attachment=35 wearable_origin=35 wearable_angles=35 
+rows=83
+ROW	stv	54844	card-tick-mapped	rc=0	secs=30
+wearable_tick=54844 wearable_status=checkpoint wearable_resolved_tick=54026 wearable_stale=818 wearable_states=2048 wearable_live=610 wearable_classes=46 wearable_entities=35 wearable_model_index=35 wearable_model_path=2 wearable_itemdef=35 wearable_owner=35 wearable_owner_live=35 wearable_owner_player=35 wearable_parent=0 wearable_attachment=35 wearable_origin=35 wearable_angles=35 
+rows=84
+ROW	stv	90000	mid	rc=0	secs=29
+wearable_tick=90000 wearable_status=checkpoint wearable_resolved_tick=88835 wearable_stale=1165 wearable_states=2048 wearable_live=615 wearable_classes=48 wearable_entities=36 wearable_model_index=36 wearable_model_path=2 wearable_itemdef=36 wearable_owner=36 wearable_owner_live=36 wearable_owner_player=36 wearable_parent=0 wearable_attachment=36 wearable_origin=36 wearable_angles=36 
+rows=87
+ROW	stv	169500	live-window	rc=0	secs=29
+wearable_tick=169500 wearable_status=available wearable_resolved_tick=169500 wearable_stale=0 wearable_states=2048 wearable_live=602 wearable_classes=44 wearable_entities=35 wearable_model_index=35 wearable_model_path=2 wearable_itemdef=35 wearable_owner=35 wearable_owner_live=35 wearable_owner_player=35 wearable_parent=0 wearable_attachment=35 wearable_origin=35 wearable_angles=35 
+rows=82
+ROW	pov	600	card-demo-tick	rc=0	secs=72
+wearable_tick=600 wearable_status=before-history wearable_resolved_tick=600 wearable_stale=-1 wearable_states=0 wearable_live=0 wearable_classes=0 wearable_entities=0 wearable_model_index=0 wearable_model_path=0 wearable_itemdef=0 wearable_owner=0 wearable_owner_live=0 wearable_owner_player=0 wearable_parent=0 wearable_attachment=0 wearable_origin=0 wearable_angles=0 
+rows=1
+ROW	pov	3000	card-demo-tick	rc=0	secs=68
+wearable_tick=3000 wearable_status=before-history wearable_resolved_tick=3000 wearable_stale=-1 wearable_states=0 wearable_live=0 wearable_classes=0 wearable_entities=0 wearable_model_index=0 wearable_model_path=0 wearable_itemdef=0 wearable_owner=0 wearable_owner_live=0 wearable_owner_player=0 wearable_parent=0 wearable_attachment=0 wearable_origin=0 wearable_angles=0 
+rows=1
+ROW	pov	6000	card-demo-tick	rc=0	secs=67
+wearable_tick=6000 wearable_status=before-history wearable_resolved_tick=6000 wearable_stale=-1 wearable_states=0 wearable_live=0 wearable_classes=0 wearable_entities=0 wearable_model_index=0 wearable_model_path=0 wearable_itemdef=0 wearable_owner=0 wearable_owner_live=0 wearable_owner_player=0 wearable_parent=0 wearable_attachment=0 wearable_origin=0 wearable_angles=0 
+rows=1
+ROW	pov	60162	card-tick-mapped	rc=0	secs=64
+wearable_tick=60162 wearable_status=checkpoint wearable_resolved_tick=59563 wearable_stale=599 wearable_states=2048 wearable_live=161 wearable_classes=39 wearable_entities=17 wearable_model_index=17 wearable_model_path=2 wearable_itemdef=17 wearable_owner=17 wearable_owner_live=17 wearable_owner_player=17 wearable_parent=0 wearable_attachment=17 wearable_origin=17 wearable_angles=17 
+rows=59
+ROW	pov	62562	card-tick-mapped	rc=0	secs=64
+wearable_tick=62562 wearable_status=checkpoint wearable_resolved_tick=62560 wearable_stale=2 wearable_states=2048 wearable_live=237 wearable_classes=37 wearable_entities=20 wearable_model_index=20 wearable_model_path=2 wearable_itemdef=20 wearable_owner=20 wearable_owner_live=20 wearable_owner_player=20 wearable_parent=0 wearable_attachment=20 wearable_origin=20 wearable_angles=20 
+rows=60
+ROW	pov	65562	card-tick-mapped	rc=0	secs=64
+wearable_tick=65562 wearable_status=checkpoint wearable_resolved_tick=62560 wearable_stale=3002 wearable_states=2048 wearable_live=237 wearable_classes=37 wearable_entities=20 wearable_model_index=20 wearable_model_path=2 wearable_itemdef=20 wearable_owner=20 wearable_owner_live=20 wearable_owner_player=20 wearable_parent=0 wearable_attachment=20 wearable_origin=20 wearable_angles=20 
+rows=60
+ROW	pov	200000	mid	rc=0	secs=64
+wearable_tick=200000 wearable_status=checkpoint wearable_resolved_tick=199120 wearable_stale=880 wearable_states=2048 wearable_live=440 wearable_classes=38 wearable_entities=29 wearable_model_index=29 wearable_model_path=1 wearable_itemdef=29 wearable_owner=29 wearable_owner_live=29 wearable_owner_player=29 wearable_parent=0 wearable_attachment=29 wearable_origin=29 wearable_angles=29 
+rows=70
+ROW	bagel	600	card-demo-tick	rc=0	secs=15
+wearable_tick=600 wearable_status=before-history wearable_resolved_tick=600 wearable_stale=-1 wearable_states=0 wearable_live=0 wearable_classes=0 wearable_entities=0 wearable_model_index=0 wearable_model_path=0 wearable_itemdef=0 wearable_owner=0 wearable_owner_live=0 wearable_owner_player=0 wearable_parent=0 wearable_attachment=0 wearable_origin=0 wearable_angles=0 
+rows=1
+ROW	bagel	3000	card-demo-tick	rc=0	secs=15
+wearable_tick=3000 wearable_status=before-history wearable_resolved_tick=3000 wearable_stale=-1 wearable_states=0 wearable_live=0 wearable_classes=0 wearable_entities=0 wearable_model_index=0 wearable_model_path=0 wearable_itemdef=0 wearable_owner=0 wearable_owner_live=0 wearable_owner_player=0 wearable_parent=0 wearable_attachment=0 wearable_origin=0 wearable_angles=0 
+rows=1
+ROW	bagel	6000	card-demo-tick	rc=0	secs=16
+wearable_tick=6000 wearable_status=before-history wearable_resolved_tick=6000 wearable_stale=-1 wearable_states=0 wearable_live=0 wearable_classes=0 wearable_entities=0 wearable_model_index=0 wearable_model_path=0 wearable_itemdef=0 wearable_owner=0 wearable_owner_live=0 wearable_owner_player=0 wearable_parent=0 wearable_attachment=0 wearable_origin=0 wearable_angles=0 
+rows=1
+ROW	bagel	56747	card-tick-mapped	rc=0	secs=16
+wearable_tick=56747 wearable_status=checkpoint wearable_resolved_tick=56148 wearable_stale=599 wearable_states=2048 wearable_live=676 wearable_classes=54 wearable_entities=34 wearable_model_index=34 wearable_model_path=6 wearable_itemdef=34 wearable_owner=34 wearable_owner_live=34 wearable_owner_player=34 wearable_parent=0 wearable_attachment=34 wearable_origin=34 wearable_angles=34 
+rows=91
+ROW	bagel	100000	mid	rc=0	secs=16
+wearable_tick=100000 wearable_status=checkpoint wearable_resolved_tick=99295 wearable_stale=705 wearable_states=2048 wearable_live=676 wearable_classes=55 wearable_entities=35 wearable_model_index=35 wearable_model_path=6 wearable_itemdef=35 wearable_owner=35 wearable_owner_live=35 wearable_owner_player=35 wearable_parent=0 wearable_attachment=35 wearable_origin=35 wearable_angles=35 
+rows=93
+PHASEB-DONE

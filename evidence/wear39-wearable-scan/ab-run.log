@@ -1,0 +1,31 @@
+[1/4] save my version and restore HEAD version
+=== build demo_open_probe ===
+rc=0
+base build rc=0
+[2/4] restore my version and rebuild
+=== build demo_open_probe ===
+rc=0
+new build rc=0
+[3/4] capture both exes on both demos
+  base stv scan rc=0
+  base stv cam rc=0
+  base bagel scan rc=0
+  base bagel cam rc=0
+  new stv scan rc=0
+  new stv cam rc=0
+  new bagel scan rc=0
+  new bagel cam rc=0
+[4/4] compare
+IDENTICAL stv scan bytes=3276
+  md5 base=7b0472d168c60aed72ce9a6cee40c583 new=7b0472d168c60aed72ce9a6cee40c583
+  wearable_key_hits base=0 new=0
+IDENTICAL stv cam bytes=3871
+  md5 base=4579888f779b21f07cec3b739847187e new=4579888f779b21f07cec3b739847187e
+  wearable_key_hits base=0 new=0
+IDENTICAL bagel scan bytes=3263
+  md5 base=3e3ae8931df50cfa160ab25cfafeec35 new=3e3ae8931df50cfa160ab25cfafeec35
+  wearable_key_hits base=0 new=0
+IDENTICAL bagel cam bytes=3856
+  md5 base=685884549b82fef95b19853bdade8962 new=685884549b82fef95b19853bdade8962
+  wearable_key_hits base=0 new=0
+AB_RESULT=IDENTICAL

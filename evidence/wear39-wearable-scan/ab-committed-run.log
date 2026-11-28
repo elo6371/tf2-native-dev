@@ -1,0 +1,19 @@
+exe=/d/TF2_Native_Worktrees/t105-wear39/native/build-nmake/demo_open_probe.exe
+70b19a5058bba1819cffc5260a61314795965cdea8902302b819701619ac5042  native/build-nmake/demo_open_probe.exe
+  committed stv scan rc=0
+  committed stv cam rc=0
+  committed bagel scan rc=0
+  committed bagel cam rc=0
+IDENTICAL stv scan bytes=3276
+  md5 ab-new=7b0472d168c60aed72ce9a6cee40c583 committed=7b0472d168c60aed72ce9a6cee40c583
+  wearable_key_hits committed=0
+IDENTICAL stv cam bytes=3871
+  md5 ab-new=4579888f779b21f07cec3b739847187e committed=4579888f779b21f07cec3b739847187e
+  wearable_key_hits committed=0
+IDENTICAL bagel scan bytes=3263
+  md5 ab-new=3e3ae8931df50cfa160ab25cfafeec35 committed=3e3ae8931df50cfa160ab25cfafeec35
+  wearable_key_hits committed=0
+IDENTICAL bagel cam bytes=3856
+  md5 ab-new=685884549b82fef95b19853bdade8962 committed=685884549b82fef95b19853bdade8962
+  wearable_key_hits committed=0
+COMMITTED_AB_RESULT=IDENTICAL

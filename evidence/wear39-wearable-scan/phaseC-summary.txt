@@ -1,0 +1,138 @@
+DUMP	wear-373	entity=373	tick=169500	rc=2
+props	entity	373	class	336	count	106
+prop	DT_BaseAnimating.m_nNewSequenceParity	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseAnimating.m_nSequence	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseAnimating.m_nSkin	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.m_CollisionGroup	type	0	x	0.000000	y	0.000000	z	0.000000	int	11	lastWriteTick	48845
+prop	DT_BaseEntity.m_angRotation	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.m_fEffects	type	0	x	0.000000	y	0.000000	z	0.000000	int	129	lastWriteTick	48845
+prop	DT_BaseEntity.m_hEffectEntity	type	0	x	0.000000	y	0.000000	z	0.000000	int	2097151	lastWriteTick	48845
+prop	DT_BaseEntity.m_hOwnerEntity	type	0	x	0.000000	y	0.000000	z	0.000000	int	1599490	lastWriteTick	48845
+prop	DT_BaseEntity.m_iParentAttachment	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.m_nModelIndex	type	0	x	0.000000	y	0.000000	z	0.000000	int	4294967280	lastWriteTick	48845
+prop	DT_BaseEntity.m_vecOrigin	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.moveparent	type	0	x	0.000000	y	0.000000	z	0.000000	int	1599490	lastWriteTick	48845
+prop	DT_CollisionProperty.m_bUniformTriggerBloat	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_nSolidType	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_nSurroundType	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_triggerBloat	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_usSolidFlags	type	0	x	0.000000	y	0.000000	z	0.000000	int	4	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMaxs	type	2	x	4.987089	y	3.955188	z	83.383583	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMaxsPreScaled	type	2	x	4.987089	y	3.955188	z	83.383583	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMins	type	2	x	-4.424939	y	-3.990181	z	75.194817	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMinsPreScaled	type	2	x	-4.424939	y	-3.990181	z	75.194817	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMaxs	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMaxsPreScaled	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMins	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMinsPreScaled	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_ScriptCreatedItem.m_iItemDefinitionIndex	type	0	x	0.000000	y	0.000000	z	0.000000	int	30390	lastWriteTick	48845
+prop	m_nModelIndexOverrides.000	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.001	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.002	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.003	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+
+DUMP	wear-429	entity=429	tick=169500	rc=2
+props	entity	429	class	343	count	106
+prop	DT_BaseAnimating.m_nNewSequenceParity	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseAnimating.m_nSequence	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseAnimating.m_nSkin	type	0	x	0.000000	y	0.000000	z	0.000000	int	1	lastWriteTick	48845
+prop	DT_BaseEntity.m_CollisionGroup	type	0	x	0.000000	y	0.000000	z	0.000000	int	11	lastWriteTick	48845
+prop	DT_BaseEntity.m_angRotation	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.m_fEffects	type	0	x	0.000000	y	0.000000	z	0.000000	int	129	lastWriteTick	48845
+prop	DT_BaseEntity.m_hEffectEntity	type	0	x	0.000000	y	0.000000	z	0.000000	int	2097151	lastWriteTick	48845
+prop	DT_BaseEntity.m_hOwnerEntity	type	0	x	0.000000	y	0.000000	z	0.000000	int	1884170	lastWriteTick	48845
+prop	DT_BaseEntity.m_iParentAttachment	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.m_nModelIndex	type	0	x	0.000000	y	0.000000	z	0.000000	int	553	lastWriteTick	48845
+prop	DT_BaseEntity.m_vecOrigin	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.moveparent	type	0	x	0.000000	y	0.000000	z	0.000000	int	1888653	lastWriteTick	48845
+prop	DT_CollisionProperty.m_bUniformTriggerBloat	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_nSolidType	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_nSurroundType	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_triggerBloat	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_usSolidFlags	type	0	x	0.000000	y	0.000000	z	0.000000	int	4	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMaxs	type	2	x	15.505791	y	8.606530	z	6.071528	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMaxsPreScaled	type	2	x	15.505791	y	8.606530	z	6.071528	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMins	type	2	x	-0.000001	y	-7.062339	z	-29.000261	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMinsPreScaled	type	2	x	-0.000001	y	-7.062339	z	-29.000261	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMaxs	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMaxsPreScaled	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMins	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMinsPreScaled	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_ScriptCreatedItem.m_iItemDefinitionIndex	type	0	x	0.000000	y	0.000000	z	0.000000	int	65535	lastWriteTick	48845
+prop	m_nModelIndexOverrides.000	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.001	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.002	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.003	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+
+DUMP	wear-431	entity=431	tick=169500	rc=2
+props	entity	431	class	336	count	106
+prop	DT_BaseAnimating.m_nNewSequenceParity	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseAnimating.m_nSequence	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseAnimating.m_nSkin	type	0	x	0.000000	y	0.000000	z	0.000000	int	1	lastWriteTick	48845
+prop	DT_BaseEntity.m_CollisionGroup	type	0	x	0.000000	y	0.000000	z	0.000000	int	11	lastWriteTick	48845
+prop	DT_BaseEntity.m_angRotation	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.m_fEffects	type	0	x	0.000000	y	0.000000	z	0.000000	int	129	lastWriteTick	48845
+prop	DT_BaseEntity.m_hEffectEntity	type	0	x	0.000000	y	0.000000	z	0.000000	int	2097151	lastWriteTick	48845
+prop	DT_BaseEntity.m_hOwnerEntity	type	0	x	0.000000	y	0.000000	z	0.000000	int	1884170	lastWriteTick	48845
+prop	DT_BaseEntity.m_iParentAttachment	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.m_nModelIndex	type	0	x	0.000000	y	0.000000	z	0.000000	int	553	lastWriteTick	48845
+prop	DT_BaseEntity.m_vecOrigin	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.moveparent	type	0	x	0.000000	y	0.000000	z	0.000000	int	1884170	lastWriteTick	48845
+prop	DT_CollisionProperty.m_bUniformTriggerBloat	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_nSolidType	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_nSurroundType	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_triggerBloat	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_usSolidFlags	type	0	x	0.000000	y	0.000000	z	0.000000	int	4	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMaxs	type	2	x	15.505791	y	8.606530	z	6.071528	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMaxsPreScaled	type	2	x	15.505791	y	8.606530	z	6.071528	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMins	type	2	x	-0.000001	y	-7.062339	z	-29.000261	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMinsPreScaled	type	2	x	-0.000001	y	-7.062339	z	-29.000261	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMaxs	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMaxsPreScaled	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMins	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMinsPreScaled	type	2	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_ScriptCreatedItem.m_iItemDefinitionIndex	type	0	x	0.000000	y	0.000000	z	0.000000	int	65535	lastWriteTick	48845
+prop	m_nModelIndexOverrides.000	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.001	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.002	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.003	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+
+DUMP	owner-2	entity=2	tick=169500	rc=2
+props	entity	2	class	247	count	676
+prop	DT_BaseAnimating.m_nNewSequenceParity	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	169780
+prop	DT_BaseAnimating.m_nSkin	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.m_CollisionGroup	type	0	x	0.000000	y	0.000000	z	0.000000	int	5	lastWriteTick	48845
+prop	DT_BaseEntity.m_fEffects	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	169779
+prop	DT_BaseEntity.m_hEffectEntity	type	0	x	0.000000	y	0.000000	z	0.000000	int	2097151	lastWriteTick	48845
+prop	DT_BaseEntity.m_hOwnerEntity	type	0	x	0.000000	y	0.000000	z	0.000000	int	2097151	lastWriteTick	48845
+prop	DT_BaseEntity.m_iParentAttachment	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_BaseEntity.moveparent	type	0	x	0.000000	y	0.000000	z	0.000000	int	2097151	lastWriteTick	48845
+prop	DT_BasePlayer.m_hZoomOwner	type	0	x	0.000000	y	0.000000	z	0.000000	int	2097151	lastWriteTick	48845
+prop	DT_CollisionProperty.m_bUniformTriggerBloat	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_nSolidType	type	0	x	0.000000	y	0.000000	z	0.000000	int	2	lastWriteTick	48845
+prop	DT_CollisionProperty.m_nSurroundType	type	0	x	0.000000	y	0.000000	z	0.000000	int	3	lastWriteTick	48845
+prop	DT_CollisionProperty.m_triggerBloat	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_usSolidFlags	type	0	x	0.000000	y	0.000000	z	0.000000	int	16	lastWriteTick	169779
+prop	DT_CollisionProperty.m_vecMaxs	type	2	x	24.000000	y	24.000000	z	82.000000	int	0	lastWriteTick	168868
+prop	DT_CollisionProperty.m_vecMaxsPreScaled	type	2	x	24.000000	y	24.000000	z	82.000000	int	0	lastWriteTick	168868
+prop	DT_CollisionProperty.m_vecMins	type	2	x	-24.000000	y	-24.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecMinsPreScaled	type	2	x	-24.000000	y	-24.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMaxs	type	2	x	24.000000	y	24.000000	z	82.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMaxsPreScaled	type	2	x	24.000000	y	24.000000	z	82.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMins	type	2	x	-24.000000	y	-24.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_CollisionProperty.m_vecSpecifiedSurroundingMinsPreScaled	type	2	x	-24.000000	y	-24.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_TFLocalPlayerExclusive.m_vecOrigin	type	3	x	4752.000000	y	1376.000000	z	0.000000	int	0	lastWriteTick	169779
+prop	DT_TFLocalPlayerExclusive.m_vecOrigin[2]	type	1	x	576.031250	y	0.000000	z	0.000000	int	0	lastWriteTick	169780
+prop	DT_TFNonLocalPlayerExclusive.m_vecOrigin	type	3	x	4752.000000	y	1376.000000	z	0.000000	int	0	lastWriteTick	169779
+prop	DT_TFNonLocalPlayerExclusive.m_vecOrigin[2]	type	1	x	576.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	169780
+prop	DT_TFPlayer.m_bForcedSkin	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_TFPlayer.m_iPlayerSkinOverride	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_TFPlayer.m_iTauntItemDefIndex	type	0	x	0.000000	y	0.000000	z	0.000000	int	4294967295	lastWriteTick	48845
+prop	DT_TFPlayer.m_nForcedSkin	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	DT_TFPlayerShared.m_nDisguiseSkinOverride	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.000	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.001	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.002	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+prop	m_nModelIndexOverrides.003	type	0	x	0.000000	y	0.000000	z	0.000000	int	0	lastWriteTick	48845
+
+PHASEC-DONE

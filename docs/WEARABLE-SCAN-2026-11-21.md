@@ -99,7 +99,7 @@ usage: demo_open_probe [--scan] [--snapshot <tick>] [--wearable-scan <tick>] [--
 
 * `--wearable-scan` 必须跟 `--scan` 一起给（与 `--props` / `--snapshot` 同一前提）。
 * tick 是 **server tick**（实体历史的键），不是 demo tick。非法数字拒绝并返回 2，错误文本 `invalid wearable tick`。
-* 输出两段：宽字符摘要键（接在既有 `scan=...` 长行后面）+ 制表分隔的窄字符行（`wearable` / `wearable_class` / `wearable_gate` 前缀）。窄字符写回是既有约定（:767-769 注释），因为 wcout 会按当前 C locale 重编码。
+* 输出两段：宽字符摘要键（接在既有 `scan=...` 长行后面）+ 制表分隔的窄字符行（`wearable` / `wearable_class` / `wearable_gate` 前缀）。窄字符写回是既有约定（:922-924 的注释：wcout 会按当前 C locale 重编码，把 golden 行里的 UTF-8 玩家名弄坏；写出点在 :1713-1722）。
 * 缺值一律打 `-`，不打 0（沿用 temps dump 的约定）。
 
 ### 2.2 实际跑的命令
@@ -172,7 +172,9 @@ IDENTICAL bagel scan bytes=3263 md5 base=3e3ae8931df50cfa160ab25cfafeec35 new=3e
 IDENTICAL bagel cam  bytes=3856 md5 base=685884549b82fef95b19853bdade8962 new=685884549b82fef95b19853bdade8962 wearable_key_hits 0 0
 ```
 
-两次构建都是 /W4 零警告（`grep -icE 'warning|C4[0-9]{3}' .scratch/build-target.log` = 0）。`wearable_key_hits` 为 0 证明新键确实被 `wearableTick >= 0` 挡住，没有泄漏到 `--scan` 的默认输出里。
+上面四行是为了版面把 `evidence/wear39-wearable-scan/ab-run.log` 的「IDENTICAL 行 + md5 行 + wearable_key_hits 行」三行并成一行的写法，原件是三行一条（第 19-30 行，第 31 行 `AB_RESULT=IDENTICAL`）；每个数字都能在那个文件里逐条对上。
+
+两次构建都是 /W4 零警告（`grep -icE 'warning|C4[0-9]{3}'` 对 `evidence/wear39-wearable-scan/build-demo-open-probe.log` 与 `build-probe-targets.log` 都是 0）。`wearable_key_hits` 为 0 证明新键确实被 `wearableTick >= 0` 挡住，没有泄漏到 `--scan` 的默认输出里。
 
 说明：`docs/N12-ACCEPTANCE-2026-11-15.md:404` 里那条 `--scan` = 3171 B / md5 `8007b92b…` 的 pin 用的 demo 文件不在本 worktree（`evidence/` 下没有 `pov_f12.scan.nocam.txt`），所以那个数字无法复现，只能用上面的同机 A/B 代替——A/B 比跨机 pin 更强，它比的是"改前 exe vs 改后 exe，同一份输入"。
 
@@ -221,7 +223,7 @@ wearable | 100000 | 786 | 98 | CTFWearableVM | 697        | models/player/items/
 3. **`m_iParentAttachment` 每行都是 0**（332/332 存在、值 0）。真实饰品应该挂在具体骨骼上（帽子挂头骨），但录像只给 0，说明这个槽不是"挂哪根骨头"的信息源，task-40 只能靠骨骼名匹配（handover :316 的方案）而拿不到服务器侧的挂点名。
 4. **卡面 tick 600/3000/6000 在三条 demo 上全部答不出来**。这不是探针缺陷，是记录窗口问题：实体历史只覆盖每条 demo 的最后一段（stv 169450..169706 的 live 窗口 + 96 个 checkpoint，pov 335909..336297，bagel 129210）。要按卡面字面 tick 验收，必须改用"demo tick + 首包 server tick"换算，或换覆盖更早 tick 的 demo。
 5. **`m_nModelIndex` 的符号形态取决于解码分支**（varint 无符号形态打印成 4294967280，非 varint 分支会打印 -16）。两者都落在 precache 之外，判定不受影响，但任何下游拿这个数当无符号 16 位用之前必须先判范围。
-6. **条件② 的 9.0% 是三条 demo、11 个 tick 的分布**，不是全服统计。bagel（MvM 风格掉落物多）明显偏高（17%），stv/pov（普通对战）只有 5.7-11.8%。
+6. **条件② 的 9.0% 是三条 demo、11 个 tick 的分布**，不是全服统计。bagel（MvM 风格掉落物多）明显偏高（17.1% / 17.6%），stv/pov（普通对战）落在 3.4-11.8%（stv 五个 tick 是 5.6-8.3%，pov 四个 tick 是 3.4-11.8%，其中 pov tick 200000 是最低的 1/29）。逐 tick 数字见 `evidence/wear39-wearable-scan/README.md` 的那张 11 行表。
 7. **`--wearable-scan` 与其它 dump 开关一样，一次只能用切换一个**：参数解析是单条 if 链不是循环，同时给 `--props` 和 `--snapshot` 会让后一个被当成 demo 路径。这是既有行为，本卡没改（改了就不是"只加一个开关"了）。
 
 ## 5. 参考实现与许可
@@ -232,14 +234,23 @@ wearable | 100000 | 786 | 98 | CTFWearableVM | 697        | models/player/items/
 
 ## 6. 文件与数据
 
-* 源码：`native/tools/demo_open_probe.cpp`（1841 行；`wc -l` 实测。相对本卡基线 `11c675c7^` 的 `git diff --numstat` 是 `498 4`——不是早前写的 `+378`）
-  * :520-640 helper 块（:520 `rankedValue` / :533 `rankedInt` / :544 `rankedVector` / :576 `serverClassName` / :588 `precachePath` / :602 `wearableHandleIndex` / :613 `containsNoCase` / :630 `snapshotStatusText`）
-  * :839-850 `--wearable-scan` 解析（另一个新开关 `--cosmetics-table` 在 :855-866）；两条 usage 在 :646-649 / :973-974
-  * :994 `wearableDumpText`（同批的 `cosmeticsTableText` 在 :997）
-  * :1599-1818 dump 主体（:1599-1612 开关块与那一次 `queryEntitySnapshotAtOrBeforeTick`，:1777 NO-DATA，:1779-1797 三条门禁行，:1800-1817 摘要键）（19 列行 + 直方图 + 三个门禁行 + 宽字符摘要）
-  * :1828-1838 窄字符写回接线（:1828-1829 判定，:1835 写 `wearableDumpText`、:1836 写 `cosmeticsTableText`）
-* 原始输出（`.scratch/`，未提交）：`pb-{stv,pov,bagel}-<tick>.txt`（19 个）、`pc-wear-{373,429,431,2}.txt`（`--props` 逐属性钻取）、`wearable-phaseA.txt` / `wearable-phaseB.txt` / `wearable-phaseC.txt`（汇总）。
-* 复现脚本：`.scratch/wear-phaseA.sh`、`.scratch/wear-phaseB.sh`、`.scratch/wear-phaseC.sh`、`.scratch/wear-ab.sh`。
+* 源码：`native/tools/demo_open_probe.cpp`（扫描时 1841 行，`wc -l` 实测；相对本卡基线 `11c675c7^` 的 `git diff --numstat` 是 `498 4`——不是早前写的 `+378`。合流后同一文件被 13 个后续提交继续加行到 2732 行，全量 `numstat` 变成 `1390 5`；本卡分支自身只加了 `381 3`）
+  * 下面这组行号是**合流时在当前树上逐个核对过**的，不是扫描那一刻的读数（扫描时的行号就是上一段的 1841 / 498，两者差的是别人的提交）：
+    :521-650 helper 块（:528 `rankedValue` / :541 `rankedInt` / :552 `rankedVector` / :584 `serverClassName` / :596 `precachePath` / :610 `wearableHandleIndex` / :621 `containsNoCase` / :638 `snapshotStatusText`）
+  * :861-878 `--wearable-scan` 解析（另一个新开关 `--cosmetics-table` 在 :880-894）；两条 usage 在 :654 与 :1174
+  * :1195 `wearableDumpText`（同批的 `cosmeticsTableText` 在 :1198）
+  * :2490-2709 dump 主体（:2490 开关块与那一次 `queryEntitySnapshotAtOrBeforeTick`，:2668 NO-DATA，:2670-2682 三条门禁行，:2691-2708 摘要键）（19 列行 + 直方图 + 三个门禁行 + 宽字符摘要）
+  * :2719-2727 窄字符写回接线（:2719-2721 判定，:2726 写 `wearableDumpText`、:2727 写 `cosmeticsTableText`）
+* 原始输出**已提交**：`evidence/wear39-wearable-scan/`（56 个文件，含本文每一个数字的原始 dump）。
+  该目录的 `README.md` 把本文 §1 / §2 的每个数字映射到具体的文件与行，并记了主机名、
+  源码 md5、两个二进制的 sha256 与 mtime。文件名与 `.scratch/` 原件的对应关系也在那张表里
+  （`pb-<demo>-<tick>.txt` → `gate-<demo>-<tick>.txt`，`pc-wear-*.txt` → `props-entity-*.txt` 等）。
+  未提交的是 `.scratch/` 原件本身（仓库一贯做法，`.gitignore:35` 已忽略 `.scratch/`）与两个 exe（只记 sha256）。
+  `.scratch/` 里的原始件名仍按采集时的样子留着：`pb-{stv,pov,bagel}-<tick>.txt`（19 个）、
+  `pc-wear-{373,429,431,2}.txt`（`--props` 逐属性钻取）、`wearable-phaseA.txt` / `wearable-phaseB.txt` / `wearable-phaseC.txt`（汇总）。
+* 复现脚本（已提交，同名去掉 `wear-` 前缀）：`evidence/wear39-wearable-scan/phase{A,B,C}-procedure.sh`、
+  `ab-procedure.sh`、`ab-committed-procedure.sh`、`postfix19col-procedure.sh`。
+  `.scratch/` 下的 `wear-phaseA.sh` / `wear-phaseB.sh` / `wear-phaseC.sh` / `wear-ab.sh` 是采集时的原件，未提交。
 
 ## 7. 对 task-40 的直接要求（本文档的实际交付）
 
