@@ -82,7 +82,7 @@
   OK   bagel lightmap reason = the bsp declares no lightmap faces
 
 === 6/8 the render side lights what the parse side measured ===
-product run rc=0 trace=5862
+product run rc=0 trace=5516
   OK   product run rc = 0
   OK   render lightmap status = active
   OK   render atlas bound = 1
@@ -134,5 +134,9 @@ product run rc=0 trace=5862
 === mutation: wrong expectations first, then two product mutations ===
   MUTATION-CAUGHT=PASS (sky_draw_deleted: draws=0 while the state still reads active)
   MUTATION-CAUGHT=PASS (vis_clip_deleted: clipApplied=0, drawn=200000 = the whole buffer)
-MUTATION-CAUGHT=PASS (six wrong expectations, the deleted sky draw and the
-  deleted pvs clip each go red; both sources came back byte-identical)
+  MUTATION-CAUGHT=PASS (vis_cluster_lost: state=unavailable, reason names the cluster,
+    input=200000 drawn=200000 -- NOT the off-switch reading)
+MUTATION-CAUGHT=PASS (six wrong expectations, and three product mutations:
+  the deleted sky draw, the switched-off pvs clip, and the clip that was
+  asked and denied its camera cluster -- all three go red, and the three
+  mutated sources came back byte-identical)
