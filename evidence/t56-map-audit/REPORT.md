@@ -37,8 +37,8 @@ product, or take the host lock. Anything needing a run is written down in
 | world-material-check.sh:278-283 | koth_bagel_rc13 used as the "map not installed" negative control |
 | evidence/world-material-face/trace-albedo.txt | real odyssey face trace: map lookup line 2, capture armed 42482.7, vis eyeMap line, face-trace rows |
 | evidence/world-material-face/regions.txt:1 | capture geometry 1264x681, background (36,28,24) |
-| evidence/world-material-face/refusals.txt:1-2 | aggregate refusals: no-basetexture materials=20, vmt-missing materials=3 |
-| evidence/material-coverage/product-readings.txt:1 | product counters: distinct=148 tiled=112 vmtMissing=4 vmtNoBase=31 vtfMissing=1 fromPakfile=32 |
+| evidence/world-material-face/refusals.txt:1-3 | aggregate refusals: no-basetexture materials=20, vmt-missing materials=3 — **stale after T59**: the committed file now reads three reasons (no-basetexture materials=2, basetexture-transform materials=4, vmt-missing materials=3) |
+| evidence/material-coverage/product-readings.txt:1 | product counters: distinct=148 tiled=112 vmtMissing=4 vmtNoBase=31 vtfMissing=1 fromPakfile=32 — **stale after T59**: the live file reads tiled=123, vmtNoBase=4, patchDeclared=30 patchResolved=30 transformRefused=16 |
 | evidence/world-material/real-cp_snakewater_final1.txt:1 | lightmap: samples 2793687, faces 11527, atlas 4096x1156, sky sky_well_01, cubemaps 33, vis cluster-pvs 2940 |
 | evidence/vpk-build/real-archives.txt | pak01_dir.vpk OPEN FAILED (absent) |
 

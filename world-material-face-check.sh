@@ -81,7 +81,9 @@ PYTHON="${PYTHON:-python}"
 
 RUN_TAG="$(date +%Y%m%d%H%M%S)-$$"
 MODE="${1:-}"
-SCRATCH=".scratch/world-material-face.$RUN_TAG"
+# Writes are env-overridable so a run for another map cannot clobber the
+# committed odyssey evidence; defaults are the paths the committed run used.
+SCRATCH="${FACE_SCRATCH:-.scratch/world-material-face.$RUN_TAG}"
 
 # T86/D-22: the product writes settings.ini and ui.ini on every normal exit.
 # Both flags below name per-run copies outside the tree: a gate must not edit
@@ -96,7 +98,7 @@ HOST_PROFILE_DIR="${LOCALAPPDATA:-${HOME}/AppData/Local}/TF2 Demo Player"
 if [ -f "$HOST_PROFILE_DIR/settings.ini" ]; then cp "$HOST_PROFILE_DIR/settings.ini" "$ISO_DIR/settings.ini"; else : > "$ISO_DIR/settings.ini"; echo "  ISO SEED absent: host profile settings.ini (product starts from defaults)" >&2; fi
 if [ -f "$HOST_PROFILE_DIR/ui.ini" ]; then cp "$HOST_PROFILE_DIR/ui.ini" "$ISO_DIR/ui.ini"; else : > "$ISO_DIR/ui.ini"; fi
 
-OUT="evidence/world-material-face"
+OUT="${FACE_OUT:-evidence/world-material-face}"
 mkdir -p "$SCRATCH" "$OUT"
 
 fail=0

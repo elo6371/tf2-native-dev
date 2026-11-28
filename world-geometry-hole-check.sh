@@ -62,10 +62,14 @@ export TF2_NATIVE_WINDOW_SIZE="${TF2_NATIVE_WINDOW_SIZE:-1280x720}"
 cd "$(dirname "$0")"
 
 MODE="${1:-}"
-OUT=evidence/t26-world-holes
+# Writes are env-overridable so a multi-map run cannot clobber the committed
+# evidence; with nothing set the paths are the ones the committed run used (the
+# cached capture matrix in $OUT is also READ back, so a moved default would force
+# an 18-frame recapture instead of a fast revalidation).
+OUT="${HOLE_OUT:-evidence/t26-world-holes}"
 CAP="$OUT/captures"
 ANA="$OUT/analysis"
-SCRATCH=".scratch/t26"
+SCRATCH="${HOLE_SCRATCH:-.scratch/t26}"
 PYTHON="${PYTHON:-python}"
 PRODUCT=native/build-nmake/tf2_demo_native.exe
 PROBE=native/build-nmake/world_geometry_probe.exe
@@ -75,12 +79,13 @@ TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 # recording, which is not part of the repo. WORLD_CHECK_DEMO points a copy at
 # another location; with no recording the gate SKIPs rather than FAILs -- a gate
 # that cannot look must not report that it looked and found nothing wrong.
-DEMO="${WORLD_CHECK_DEMO:-$TF/demos/autorecord_2026-07-02_13-26-46.dem}"
+# HOLE_DEMO / HOLE_TICK are the older names for the same two seams; both work.
+DEMO="${WORLD_CHECK_DEMO:-${HOLE_DEMO:-$TF/demos/autorecord_2026-07-02_13-26-46.dem}}"
 # Children (the capture script and its --validate cache probe) refuse to record an
 # identity when a demo is missing, so a WORLD_CHECK_DEMO copy has to reach them:
 # export it once instead of passing CAPTURE_DEMO at every call site.
 export DEMO
-TICK=2000
+TICK="${HOLE_TICK:-2000}"
 if [ ! -f "$DEMO" ]; then
   echo "SKIP no recording at $DEMO (every pin is pl_odyssey at TICK=$TICK in it)"
   echo "SKIP   the old default path was lost with the user's TF install; pl_odyssey is"
@@ -1051,7 +1056,8 @@ echo "== 8. what the empty pixels sit between =="
 # drawn -- NOT the once-per-run 'gpu: world vis eyeMap', which is the first
 # drawn frame and a different scene pose. T41 made that mistake first; this gate
 # now asserts the eye it classifies with against the trace line it came from.
-BSP="$TF/maps/pl_odyssey.bsp"
+# HOLE_MAP is relative to $TF (e.g. maps/pl_odyssey.bsp); HOLE_BSP takes a full path.
+BSP="${HOLE_BSP:-$TF/${HOLE_MAP:-maps/pl_odyssey.bsp}}"
 SEAM_TRACE="$CAP/traces/world-ids.trace"
 CAPTURE_EYE=""
 if [ ! -s "$SEAM_TRACE" ]; then

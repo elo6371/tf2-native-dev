@@ -95,12 +95,13 @@ cd "$(dirname "$0")"
 # environment, because the cache rule has to be provable without rebuilding the
 # product or touching the Steam install: the negative controls in --self-test
 # (and the acceptance controls run by hand) change one input at a time through
-# these seams.
+# these seams. The HOLE_* names the hole gate documents are the same seams under
+# their older spelling; both are honoured.
 PRODUCT=${CAPTURE_PRODUCT:-native/build-nmake/tf2_demo_native.exe}
 TF=${CAPTURE_TF_ROOT:-D:/SteamLibrary/steamapps/common/Team Fortress 2/tf}
-DEMO=${CAPTURE_DEMO:-${DEMO:-$TF/demos/autorecord_2026-07-02_13-26-46.dem}}  # inherit the gate's WORLD_CHECK_DEMO copy
-MAP=${CAPTURE_MAP:-maps/pl_odyssey.bsp}
-TICK=${CAPTURE_TICK:-2000}
+DEMO=${CAPTURE_DEMO:-${HOLE_DEMO:-${DEMO:-$TF/demos/autorecord_2026-07-02_13-26-46.dem}}}
+MAP=${CAPTURE_MAP:-${HOLE_MAP:-maps/pl_odyssey.bsp}}
+TICK=${CAPTURE_TICK:-${HOLE_TICK:-2000}}
 # The material/model side of the asset identity. The game's materials and models
 # live in the VPK archives: the numbered archives are ~100 MB each and cannot be
 # hashed per run, but each *_dir.vpk index carries an entry table with a CRC32
