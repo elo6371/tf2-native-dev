@@ -35,3 +35,10 @@ target_compile_definitions(weapon_animation_probe PRIVATE NOMINMAX WIN32_LEAN_AN
 target_link_libraries(weapon_animation_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
 target_compile_definitions(weapon_animation_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
 set_target_properties(weapon_animation_probe PROPERTIES WIN32_EXECUTABLE OFF)
+# D84-3/X1: tick-pure phase self-test (31 checks incl. purity/scrub-back).
+add_executable(animation_phase_tick_pure_probe
+  tools/animation_phase_tick_pure_selftest.cpp)
+target_include_directories(animation_phase_tick_pure_probe PRIVATE include)
+target_link_libraries(animation_phase_tick_pure_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
+target_compile_definitions(animation_phase_tick_pure_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
+set_target_properties(animation_phase_tick_pure_probe PROPERTIES WIN32_EXECUTABLE OFF)

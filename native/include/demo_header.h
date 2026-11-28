@@ -578,6 +578,41 @@ struct EntityTransformLimits {
   // the decode path and a product run must not pay a clock read per packet.
   bool measureAppendCost = false;
 };
+// D84-3/X1: the tick-pure animation phase's travelled-distance sink. A row is the
+// cumulative XY(+Z) distance a player has travelled since its lifetime began, stamped
+// with the server tick it was measured on, so the phase can be a pure function of
+// (tick, class, stance) instead of an accumulator that depends on which frames the
+// renderer happened to draw. The 8 B row is the whole point: the transform track's
+// 48 B rows exist to rebuild poses, this one only has to answer "how far by tick N".
+// The identity (slot, generation) lives on the SERIES, not on every row -- widening the
+// row to carry it doubles the memory for a constant.
+struct TravelledSample {
+  std::int32_t tick = 0;
+  float travelled = 0.0f;
+};
+
+struct TravelledSeries {
+  std::uint16_t slot = 0;
+  std::uint32_t generation = 0;
+  std::vector<TravelledSample> rows;  // strictly increasing tick
+  float lastTravelled = 0.0f;
+  bool hasPrevOrigin = false;
+  float prevOrigin[3] = {0.0f, 0.0f, 0.0f};
+  std::int32_t prevTick = -1;
+};
+
+struct TravelledTrackLimits {
+  // OPT-IN RETENTION, DEFAULT OFF -- same contract as the three tracks above: the
+  // product with the switch off must not pay for it.
+  bool enabled = false;
+  // Rows retained across ALL series. 1,540,000 rows * 8 B = 11.8 MB, plus at most one
+  // 65536-row growth step per live series (0.5 MB each) -- inside the 64 MB budget the
+  // other tracks share. A recording that hits this cap stops retaining and names why.
+  std::size_t maxSamples = 1540000;
+  // [DA] recording.rs:1585-1600 MAX_STRIDE: a single-tick jump longer than this is a
+  // respawn or a teleport, not travel, so the accumulated distance restarts there.
+  float maxStrideUnits = 300.0f;
+};
 // True when `className` is one of the projectile classes T53 tracks. THE TEST IS
 // THE NAME, NEVER THE ID: class ids belong to one recording's server class table
 // (CTFViewModel measures 320 on one demo and 18 on another), so a pinned id is a
@@ -1154,6 +1189,25 @@ struct DemoNetworkSummary {
   bool entityTransformCaptureStopped = false;
   std::int32_t entityTransformFirstTick = -1;
   std::int32_t entityTransformLastTick = -1;
+  // D84-3/X1: the travelled-distance retention for the tick-pure animation phase. Written
+  // by appendTravelledSamples at the same point as the three tracks above, read by
+  // queryTravelledAt from main.cpp. The limits are configuration and survive the reset in
+  // demo_header.cpp for the same reason the other three do.
+  TravelledTrackLimits travelledTrackLimits{};
+  std::vector<TravelledSeries> travelledSeries;  // 2048: one series per entity slot
+  std::vector<std::uint8_t> travelledClassMask;  // class id -> 1 when CTFPlayer*
+  std::size_t travelledTrackRows = 0;
+  std::size_t travelledRowsDropped = 0;  // 1 when the cap stopped the capture, not a row count
+  std::size_t travelledTrackPacketsScanned = 0;
+  std::size_t travelledTrackSlotsWalked = 0;
+  std::size_t travelledTrackSlotsSkipped = 0;
+  std::size_t travelledTrackResets = 0;
+  bool travelledTrackCaptureStopped = false;
+  std::int32_t travelledTrackFirstTick = -1;
+  std::int32_t travelledTrackLastTick = -1;
+  // NAMED, not a bool: a feature that disables itself must say why in one string the
+  // probe can print, so "no rows" is never ambiguous between "not armed" and "overflowed".
+  const char* travelledTrackRejectReason = nullptr;
   bool serverInfoHltv = false;
   bool serverInfoDedicated = false;
   bool serverInfoReplayBit = false;
@@ -1431,6 +1485,27 @@ struct DemoMessageStreamResult {
 // exactly the packets that decoded completely. Walks the live entity table and
 // retains a row per CHANGE (see EntityTransformSample).
 void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick);
+
+// ---------------------------------------------------------------------------
+// D84-3/X1: the travelled-distance track's API. Same placement, same condition as the
+// three tracks above -- one append per completely decoded packet, in packet order, which
+// is already tick-ordered. Not a fourth retention in the transform table: the row layout
+// is different on purpose (8 B vs 48 B) and the consumer is the animation phase, not the
+// interpolation view.
+// ---------------------------------------------------------------------------
+
+// Called from readPacketEntities immediately after appendEntityTransformSamples.
+void appendTravelledSamples(DemoNetworkSummary& summary, std::int32_t tick);
+
+// Exact-tick lookup with linear interpolation between rows. Returns false when the slot has
+// no series or the caller's generation does not match the slot's current lifetime; the
+// caller then keeps its legacy cycle rather than borrowing a stranger's distance. Before
+// the first retained row the answer is 0, which is what "has not moved yet" means.
+bool queryTravelledAt(const DemoNetworkSummary& summary, std::uint16_t slot,
+                      std::uint32_t generation, std::int32_t tick, float* travelled);
+
+// Retained bytes, for the probes and the budget report.
+std::size_t travelledTrackRetainedBytes(const DemoNetworkSummary& summary);
 
 // PVS residency. Resident = Preserve or Enter, departed = Leave, Delete clears the
 // slot. Always maintained, retention switch or not: CA-01 reads the same signal and

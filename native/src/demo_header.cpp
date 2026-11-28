@@ -239,6 +239,11 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   // sets enabled/maxSamples/minTickStride expects to keep them across this reset; a
   // dropped `enabled` would report zero rows on the run that asked for them.
   const EntityTransformLimits entityTransformLimits = summary.entityTransformLimits;
+  // D84-3/X1: same rule, same reason, for the travelled-distance retention. A caller that
+  // arms `enabled`/`maxSamples`/`maxStrideUnits` expects to keep them across this reset; a
+  // dropped `enabled` would report zero rows on the run that asked for them, which reads
+  // exactly like "there was nothing to retain".
+  const TravelledTrackLimits travelledTrackLimits = summary.travelledTrackLimits;
   // CA-01: dormancy is off by default, and the flag is configuration too. CA-02a tags
   // rows with CA-01's bit, so a caller that armed the transform track also sets this
   // before the scan -- and the same reset would otherwise silently disarm it.
@@ -260,6 +265,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   summary.projectileTrackLimits = projectileTrackLimits;
   summary.cameraTrackLimits = cameraTrackLimits;
   summary.entityTransformLimits = entityTransformLimits;
+  summary.travelledTrackLimits = travelledTrackLimits;
   summary.entityDormantEnabled = entityDormantEnabled;
   summary.tickAuditCapture = tickAuditCapture;
   summary.wearableSlotCapture = wearableSlotCapture;

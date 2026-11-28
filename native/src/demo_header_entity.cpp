@@ -484,6 +484,9 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   // only on packets that decoded completely (this function returns false earlier
   // otherwise).
   appendEntityTransformSamples(summary, packetTick);
+  // D84-3/X1: same placement, same condition -- one travelled-distance sample per
+  // completely decoded packet, after the transform row so both see the same packet state.
+  appendTravelledSamples(summary, packetTick);
   return true;
 }
 

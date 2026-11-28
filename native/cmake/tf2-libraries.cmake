@@ -40,6 +40,9 @@ add_library(tf2_core STATIC
   # N12-C: the camera tick track (capture, stamp, exact-tick query).
   src/demo_header_camera.cpp
   src/entity_transform_track.cpp
+  # D84-3/X1: the travelled-distance sink for the tick-pure animation phase (8 B rows;
+  # armed by --tick-phase-pure, default off).
+  src/travelled_track.cpp
   # CA-01: PVS dormancy residency tracking and draw gate.
   src/entity_dormant.cpp
   # task-35: anomaly tick audit (file clock/sequence + player shot pacing).
@@ -82,6 +85,8 @@ add_library(tf2_core STATIC
   src/animation_clock.cpp
   # D84-1: stable per-instance capture-frame digest helper (default off).
   src/instance_digest.cpp
+  # D84-3/X1: tick-pure animation phase core (pure functions; armed by --tick-phase-pure).
+  src/animation_phase_tick_pure.cpp
   src/entity_model.cpp
   src/viewmodel.cpp
   src/viewmodel_material.cpp
