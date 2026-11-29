@@ -1041,15 +1041,6 @@ bool applyCameraPovEye(const tf2::native::DemoNetworkSummary& summary,
     out.rowMiss = "offset-missing";
     return false;
   }
-  // The same (0, 300] policy readEyeOffsetZ applies to the snapshot value: a view
-  // offset is a body height, 0 is exactly what a whole-vector read produces, and
-  // the tallest TF2 eye is 75.
-  const float offsetZ = sample.viewOffsetZ;
-  if (!std::isfinite(offsetZ) || !(offsetZ > 0.0f) || offsetZ > 300.0f) {
-    ++stats.rowOffsetOutOfRange;
-    out.rowMiss = "offset-out-of-range";
-    return false;
-  }
   // kCameraHas* unset means the row could not READ the slot: unknown, never 0.
   // Writing 0 here would claim "alive" and "not observing" for a tick that never
   // said either, so the field stays -1 and the gate below does not fire.
@@ -1071,6 +1062,18 @@ bool applyCameraPovEye(const tf2::native::DemoNetworkSummary& summary,
     ++stats.rowObserving;
     out.reason = "observing-no-eye-offset";
     return true;
+  }
+  // The same (0, 300] policy readEyeOffsetZ applies to the snapshot value: a view
+  // offset is a body height, 0 is exactly what a whole-vector read produces, and
+  // the tallest TF2 eye is 75. Dead / ROAMING rows are decided first above: for
+  // those the engine does not lift the eye, so a zero offset is authoritative and
+  // the gate is not consulted. It applies only to a living, non-observing view,
+  // where a genuine zero offset is still a rejection.
+  const float offsetZ = sample.viewOffsetZ;
+  if (!std::isfinite(offsetZ) || !(offsetZ > 0.0f) || offsetZ > 300.0f) {
+    ++stats.rowOffsetOutOfRange;
+    out.rowMiss = "offset-out-of-range";
+    return false;
   }
   out.origin[0] = sample.origin[0];
   out.origin[1] = sample.origin[1];
@@ -1218,7 +1221,11 @@ struct RelayEye {
 RelayEye resolveRelayEye(const tf2::native::EntityState& row,
                          const tf2::native::CameraTickSample* cameraRow,
                          const CameraEyeRow& lookup,
-                         const char* rowReject) {
+                         const char* rowReject,
+                         // The counters go to the caller: the relay counts its own
+                         // frame, while the static-prop PVS query asks the same question
+                         // for the same tick and must not inflate the acceptance numbers.
+                         CameraEyeStats& stats) {
   RelayEye out;
   out.requestedTick = lookup.requestedTick;
   out.rowReject = rowReject;
@@ -1235,24 +1242,24 @@ RelayEye resolveRelayEye(const tf2::native::EntityState& row,
       out.offsetZ = 0.0f;
       out.source = "none";
       out.reason = "dead-no-eye-offset";
-      ++g_cameraRelayEyeStats.rowDead;
+      ++stats.rowDead;
       return out;
     }
     if (hasObserverMode && cameraRow->observerMode != 0) {
       out.offsetZ = 0.0f;
       out.source = "none";
       out.reason = "observing-no-eye-offset";
-      ++g_cameraRelayEyeStats.rowObserving;
+      ++stats.rowObserving;
       return out;
     }
     out.offsetZ = cameraRow->viewOffsetZ;
     out.offsetTick = cameraRow->tick;
     out.source = "netprop";
     out.reason = "applied";
-    ++g_cameraRelayEyeStats.applied;
+    ++stats.applied;
     return out;
   }
-  ++g_cameraRelayEyeStats.snapshotFallbacks;
+  ++stats.snapshotFallbacks;
   std::int32_t lifeState = 0;
   if (readIntSlot(row, "m_lifeState", lifeState)) {
     out.lifeState = lifeState;
@@ -1334,14 +1341,35 @@ bool relayTargetHasPose(const std::vector<tf2::native::EntityState>& states,
     tf2::native::EntityModelResolver::extractTransform(row);
   return transform.hasOrigin && transform.hasAngles;
 }
-bool placeSpectatorView(tf2::native::Renderer& renderer,
-                        const std::vector<tf2::native::EntityState>& states,
-                        std::int32_t targetIndex,
-                        const float focus[3],
-                        float outEye[3],
-                        float outAngles[2],
-                        const tf2::native::DemoNetworkSummary& summary,
-                        std::int32_t sceneServerTick) {
+// The pose the relay draws with at ONE scene tick, derived only from that tick's
+// inputs -- no previous-frame member, no wall clock, no frame counter.
+//
+// Two places must agree about it and, before this helper, could not: the relay
+// itself (placeSpectatorView, which installs the pose into the renderer) and the
+// static-prop PVS query, which runs EARLIER in the same scene block and has to ask
+// "which prop set would the eye that is about to be installed see?". That block
+// used to read the renderer's stored eye, i.e. the PREVIOUS frame's pose, which
+// made the prop set a function of how many frames had already run. Both callers
+// now run this one derivation, so the query eye and the drawn eye are the same
+// expression.
+struct RelayPose {
+  float eye[3] = {0.0f, 0.0f, 0.0f};
+  float angles[2] = {0.0f, 0.0f};
+  RelayEye relayEye;
+  CameraEyeRow lookup;
+  const tf2::native::CameraTickSample* cameraRow = nullptr;
+  const char* reject = "";
+};
+
+// Returns false when this tick has no pose at all (no row, no snapshot origin).
+// out is filled up to the point of failure, so a caller that only wants the
+// provenance of a rejected row still has it.
+bool resolveRelayPose(const std::vector<tf2::native::EntityState>& states,
+                      std::int32_t targetIndex,
+                      const tf2::native::DemoNetworkSummary& summary,
+                      std::int32_t sceneServerTick,
+                      CameraEyeStats& stats,
+                      RelayPose& out) {
   // The snapshot is a dense vector: the entity index IS the slot. That is the
   // same rule the spectate slot builder above uses, so the two cannot disagree
   // about which row belongs to the player the relay picked.
@@ -1358,32 +1386,44 @@ bool placeSpectatorView(tf2::native::Renderer& renderer,
   // stand the camera inside a stranger's head -- a mistake that looks exactly like
   // a working camera. Which packets can even produce that (SetView after
   // PacketEntities) is unmeasured, so it is counted, not reasoned about.
-  const CameraEyeRow cameraLookup =
-      lookupCameraEyeRow(summary, sceneServerTick, g_cameraRelayEyeStats);
+  const CameraEyeRow cameraLookup = lookupCameraEyeRow(summary, sceneServerTick, stats);
+  out.lookup = cameraLookup;
   const tf2::native::CameraTickSample* cameraRow = nullptr;
   const char* cameraReject = "";
   if (cameraLookup.sample != nullptr) {
     const tf2::native::CameraTickSample& candidate = *cameraLookup.sample;
     if (static_cast<std::uint32_t>(candidate.entityIndex) != static_cast<std::uint32_t>(targetIndex)) {
-      ++g_cameraRelayEyeStats.identityMismatch;
+      ++stats.identityMismatch;
       cameraReject = "identity-mismatch";
     } else if ((candidate.flags & tf2::native::kCameraHasOrigin) == 0) {
-      ++g_cameraRelayEyeStats.rowMissingOrigin;
+      ++stats.rowMissingOrigin;
       cameraReject = "origin-missing";
     } else if ((candidate.flags & tf2::native::kCameraHasAngles) == 0) {
-      ++g_cameraRelayEyeStats.rowIncomplete;
+      ++stats.rowIncomplete;
       cameraReject = "angles-missing";
     } else if ((candidate.flags & tf2::native::kCameraHasViewOffset) == 0) {
-      ++g_cameraRelayEyeStats.rowMissingOffset;
+      ++stats.rowMissingOffset;
       cameraReject = "offset-missing";
+    } else if ((candidate.flags & tf2::native::kCameraHasLifeState) != 0
+               && candidate.lifeState != 0) {
+      // Dead camera: the engine does not lift the eye. Accept the row so the
+      // same-tick origin/facing is used; resolveRelayEye already returns
+      // offsetZ=0/source=none for this row.
+      cameraRow = &candidate;
+    } else if ((candidate.flags & tf2::native::kCameraHasObserverMode) != 0
+               && candidate.observerMode != 0) {
+      // ROAMING observer: same authoritative no-offset decision as dead.
+      cameraRow = &candidate;
     } else if (!std::isfinite(candidate.viewOffsetZ) || !(candidate.viewOffsetZ > 0.0f)
                || candidate.viewOffsetZ > 300.0f) {
-      ++g_cameraRelayEyeStats.rowOffsetOutOfRange;
+      ++stats.rowOffsetOutOfRange;
       cameraReject = "offset-out-of-range";
     } else {
       cameraRow = &candidate;
     }
   }
+  out.cameraRow = cameraRow;
+  out.reject = cameraReject;
   // Origin and facing are taken from the SAME source: a row's origin under a
   // snapshot's angles would put the camera at one tick's position looking along
   // another tick's facing.
@@ -1405,18 +1445,42 @@ bool placeSpectatorView(tf2::native::Renderer& renderer,
     angles[0] = transform.angles[0];
     angles[1] = transform.angles[1];
   }
-  const RelayEye relayEye = resolveRelayEye(row, cameraRow, cameraLookup, cameraReject);
-  g_sceneRelayEye = relayEye;
+  out.relayEye = resolveRelayEye(row, cameraRow, cameraLookup, cameraReject, stats);
   float forward[3] = {0.0f, 0.0f, 0.0f};
   tf2::native::demoViewForward(angles[0], angles[1], forward);
   const float eye[3] = {
     origin[0] - forward[0] * kSpectatorBackUnits,
     origin[1] - forward[1] * kSpectatorBackUnits,
-    origin[2] + relayEye.offsetZ - forward[2] * kSpectatorBackUnits
+    origin[2] + out.relayEye.offsetZ - forward[2] * kSpectatorBackUnits
   };
+  out.angles[0] = angles[0];
+  out.angles[1] = angles[1];
+  for (int axis = 0; axis < 3; ++axis) out.eye[axis] = eye[axis];
   for (const float value : eye) {
     if (!std::isfinite(value)) return false;
   }
+  return true;
+}
+
+bool placeSpectatorView(tf2::native::Renderer& renderer,
+                        const std::vector<tf2::native::EntityState>& states,
+                        std::int32_t targetIndex,
+                        const float focus[3],
+                        float outEye[3],
+                        float outAngles[2],
+                        const tf2::native::DemoNetworkSummary& summary,
+                        std::int32_t sceneServerTick) {
+  RelayPose pose;
+  const bool posed = resolveRelayPose(states, targetIndex, summary, sceneServerTick,
+                                     g_cameraRelayEyeStats, pose);
+  // Published even when the pose is rejected: the trace below reports what the
+  // lookup saw, and that is the interesting part of a rejection.
+  g_sceneRelayEye = pose.relayEye;
+  if (!posed) return false;
+  const CameraEyeRow& cameraLookup = pose.lookup;
+  const tf2::native::CameraTickSample* const cameraRow = pose.cameraRow;
+  const float* const eye = pose.eye;
+  const float* const angles = pose.angles;
   renderer.setObserverDemoViewWorld(eye[0], eye[1], eye[2], angles[0], angles[1]);
   // T79: hand the pose back so the frame's trace line can name the lens the
   // frame is actually drawn with. Callers that only want the side effects pass
@@ -14065,6 +14129,12 @@ bool outlineVertexExtent = false;
   float minimapPoseYaw = 0.0f;
   while (running) {
     ++mainLoopIterations;
+    // D-95: whether THIS frame already advanced the relay director. The advance lives
+    // in the scene block now (the PVS pass below draws from the eye it produces), but
+    // the scene block is keyed on a new tick, and the 0.3 s handover has to keep
+    // running while the demo clock is frozen. This flag is how the frame tail knows it
+    // still owes the director an advance on a frame that brought no new tick.
+    bool spectateDirectorAdvanced = false;
     traceFmt("loop n=%llu tick=%d", static_cast<unsigned long long>(mainLoopIterations),
       static_cast<int>(g_playback.tick));
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -15047,21 +15117,135 @@ bool outlineVertexExtent = false;
             break;
           }
         }
-        // Hand the snapshot to the frame loop below. The decision is NOT taken
-        // here: this block only runs when the demo clock advances, and a handover
-        // that only advances with the demo clock stands still exactly when the
-        // user pauses -- which is the situation the requirement calls out.
+        // The decision is taken HERE for this tick (D-95, below), and the frame
+        // loop below carries it for the frames in between: this block only runs
+        // when the demo clock advances, and a handover that only advanced with the
+        // demo clock would stand still exactly when the user pauses -- which is the
+        // situation the requirement calls out.
         spectateSceneTick = sceneTick;
         spectateSnapshotDrawable = snapshotDrawable;
         // T66/T62: the corpse filter must read THIS snapshot, not the previous
-        // frame's verdict. update() below runs after the draw and on the wall
-        // clock (so a paused demo still hands over); using its dead set here meant
+        // frame's verdict. update() runs right here now (D-95) and still on the wall
+        // clock (so a paused demo hands over in the frame loop's tail); taking its
+        // dead set from before meant
         // a body that died on this tick was drawn on the frame that first saw the
         // death and hidden on the next. That one frame of difference followed how
         // far the wall clock had let playback run, not the recording, and the same
         // command could produce either frame. Asking the director to recompute the
         // set from the slots just built makes the picture a function of the tick.
         g_spectateDirector.refreshDead(spectateSlots);
+        // D-95: the follow command queue, both pane picks and the director updates are
+        // applied HERE -- inside the scene block, after the slot table exists and before
+        // the staticProps PVS pass below -- because the PVS query eye has to be the eye
+        // this same tick is drawn from. They used to run after the scene block, so on the
+        // first frame of every new tick the PVS query used the PREVIOUS tick's target: 6
+        // of 631 probe ticks disagreed with the camera by hundreds of units, all of them
+        // on a target handover. Running here also advances the director once per tick
+        // instead of once per frame, which is the cadence its state machine is keyed on.
+        // N13 step 1: a follow command is applied HERE, because this is the first place
+        // in the frame where the slot table, the snapshot verdict and the demo network
+        // summary are all in scope at once -- after the scene block built the slots and
+        // before the director decides, which is the order design section 7 requires. The
+        // queue is drained only when a snapshot exists: having none yet is not a refusal of
+        // a command nobody could have applied.
+        g_followSnapshotReady = spectateSnapshotDrawable && spectateSceneTick >= 0;
+        followReconcile(spectateSlots, g_followSnapshotReady);
+        // N13 step 1 revision 2: at most ONE queued command per frame, and only when a
+        // snapshot exists -- commands are held, not refused, while there is none. One per
+        // frame is what makes a sequence observable: select then next prints two follow:
+        // lines on two frames, in argv order.
+        if (g_followSnapshotReady) {
+          tf2::native::FollowAction queuedAction = tf2::native::FollowAction::None;
+          std::int32_t queuedEntity = -1;
+          if (followQueuePop(queuedAction, queuedEntity)) {
+            std::string followReason;
+            // U4 step 3: a queued follow command acts on the SELECTED pane. Pane 0
+            // keeps the existing handler unchanged; pane 1 has its own director and
+            // its own pinned target, so choosing to watch someone in the right pane
+            // cannot move the left one.
+            if (g_paneSplit && g_activePane == 1u) {
+              handlePane1FollowAction(queuedAction, queuedEntity, spectateSlots, followReason);
+            } else {
+              handleFollowAction(queuedAction, queuedEntity, spectateSlots, followReason);
+            }
+          }
+        }
+        if (g_followPendingEntity >= 0) {
+          g_spectateDirector.pickManual(g_followPendingEntity);
+          g_followPendingEntity = -1;
+        }
+        // U4 step 3: pane 1's pick is adopted at the same point in the frame as pane
+        // 0's, so a --pane-follow or a queued command lands on the same tick. It is
+        // held until a snapshot exists, for the same reason the command queue is: the
+        // director judges a pick against the slot table, so handing it a pick on a
+        // frame that has no snapshot spends it on a rejection nobody asked for.
+        if (g_paneSplit && g_pane1PendingPick >= 0 && g_followSnapshotReady) {
+          g_pane1PickAwaiting = g_pane1PendingPick;
+          g_pane1PickAcceptedBefore = g_pane1Director.manualPicks();
+          g_pane1PickRejectedBefore = g_pane1Director.manualRejected();
+          g_pane1Director.pickManual(g_pane1PendingPick);
+          g_pane1PendingPick = -1;
+        }
+        const char* followEffect = followCameraEffectName(g_followSnapshotReady);
+        const int followPinAccepted = (g_followTarget.entityIndex >= 0
+            && g_spectateDirector.targetIndex() == g_followTarget.entityIndex) ? 1 : 0;
+        followPublishTrace(demoNetworkSummary, g_sceneResolvedServerTick, false,
+          tf2::native::FollowReason::None, followEffect, followPinAccepted);
+        if (g_spectateManualTarget >= 0) {
+          g_spectateDirector.pickManual(g_spectateManualTarget);
+          g_spectateManualTarget = -1;
+        }
+        // Only a resolved snapshot may move the camera: a missing or stale one is not
+        // evidence that anybody died.
+        if (spectateSnapshotDrawable && spectateSceneTick >= 0) {
+          // The live speed, not a constant: the seek bound is derived from it, so a
+          // 16x replay reads as continuous playback instead of a seek on every frame.
+          g_spectateDirector.update(wallSeconds, spectateSlots, spectateDirectorHandle, spectateSceneTick,
+                                    static_cast<double>(g_playback.speed));
+          spectateDirectorAdvanced = true;
+          // U4 step 3: pane 1's director runs on the SAME snapshot and the same scene
+          // tick as pane 0's, which is what keeps the two panes seeking together. The
+          // director handle 0 is deliberate: the recording names ONE observer target
+          // and that one belongs to pane 0, so pane 1 starts from the stable order or
+          // from its own pick and never from the recording's camera.
+          if (g_paneSplit) {
+            g_pane1Director.update(wallSeconds, spectateSlots, 0, spectateSceneTick,
+                                   static_cast<double>(g_playback.speed));
+            // The director's verdict on this frame's pick is only readable now.
+            if (g_pane1PickAwaiting >= 0) {
+              const bool accepted = g_pane1Director.manualPicks() != g_pane1PickAcceptedBefore;
+              const bool rejected = !accepted
+                && g_pane1Director.manualRejected() != g_pane1PickRejectedBefore;
+              traceFmt("pane1Pick: entity=%d accepted=%d rejected=%d target1=%d source=cli",
+                static_cast<int>(g_pane1PickAwaiting), accepted ? 1 : 0, rejected ? 1 : 0,
+                static_cast<int>(g_pane1Director.targetIndex()));
+              g_pane1PickAwaiting = -1;
+            }
+          }
+          // N13 step 1 cannot make a pin outrank the relay's own decision -- that
+          // precedence is step 2 -- so a pin the director declines is COUNTED, not
+          // forced: followFallbacks is the number saying the pin is not being honoured,
+          // and the line printed once per transition names the cause, so a run with
+          // fallbacks>0 can never be read as "following works". Read after update()
+          // above because the director's answer for this frame only exists once it has
+          // decided.
+          if (g_followTarget.pinned && g_followTarget.valid
+              && g_followState == tf2::native::FollowState::Ok
+              && g_spectateDirector.targetIndex() != g_followTarget.entityIndex) {
+            ++g_followFallbacks;
+            if (!g_followDirectorRefused) {
+              g_followDirectorRefused = true;
+              // pinAccepted is 0 by construction on THIS line: the branch condition above
+              // is the director's target differing from the pin, i.e. the director saying
+              // no. No comparison is repeated for a value the branch already decided.
+              followPublishTrace(demoNetworkSummary, g_sceneResolvedServerTick, true,
+                tf2::native::FollowReason::DirectorRefused,
+                followCameraEffectName(g_followSnapshotReady), 0);
+            }
+          } else if (g_followDirectorRefused) {
+            g_followDirectorRefused = false;
+          }
+        }
         // T66 rule 1 removes a dead player from the SUBMITTED set here, before the
         // budget and focus passes see it, instead of skipping it inside the draw
         // loop. A skip and a removal leave the same picture, but only a removal can
@@ -17366,11 +17550,49 @@ bool outlineVertexExtent = false;
         };
         std::vector<VisibleStaticProp> visibleStaticProps;
         std::size_t staticPropPvsRejected = 0;
+        // The eye PVS is queried with has to be the eye the world pass draws with,
+        // and it has to be the same on every run of one tick. Both halves of that
+        // sentence are load-bearing, and the two earlier attempts each dropped one:
+        //   * reading worldVisCameraEye sampled a startup seed / previous-frame
+        //     relay, so the prop set depended on how many frames had already run;
+        //   * reading g_scenePovEye sampled the demo's own observer view, which on
+        //     this recording is refused for every tick (dead / ROAMING row), so the
+        //     eye it holds is the bare (0,0,0) origin while the frame is drawn from
+        //     the relay's follow eye thousands of units away.
+        // The lens is decided below, in the camera block, by the three rules
+        // restated here. Only the relay's rule cannot be restated as a value, so it
+        // is DERIVED: resolveRelayPose runs the camera-row lookup the relay itself
+        // will run for this same tick, on the same target, from that tick's inputs
+        // only -- the query eye is then the drawn eye by construction, not by
+        // agreement between two copies of the rule.
         float staticPropEye[3] = {worldVisCameraEye[0], worldVisCameraEye[1], worldVisCameraEye[2]};
+        const char* staticPropEyeSource = "relay";
         if (g_debugCamera) {
           std::copy(std::begin(g_debugCameraEye), std::end(g_debugCameraEye), staticPropEye);
+          staticPropEyeSource = "debug";
+        } else if (g_cameraDemoViewUsable && g_scenePovEye.hasOrigin
+                   && std::isfinite(g_scenePovEye.eye[0])
+                   && std::isfinite(g_scenePovEye.eye[1]) && std::isfinite(g_scenePovEye.eye[2])) {
+          // Already in the map-world space clusterAt wants; converting it again here
+          // would put the query eye somewhere the frame is not drawn from.
+          std::copy(std::begin(g_scenePovEye.eye), std::end(g_scenePovEye.eye), staticPropEye);
+          staticPropEyeSource = "pov";
+        } else if (g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
+                   && g_spectateDirector.focusValid() && g_spectateDirector.targetIndex() >= 0) {
+          // Same guard chain the camera block uses to call the relay: a frame that
+          // skips the relay is drawn by the orbit lens, and its props must follow.
+          CameraEyeStats pvsEyeStats;  // acceptance counters belong to the relay's own frame
+          RelayPose pvsPose;
+          if (resolveRelayPose(currentEntityStates, g_spectateDirector.targetIndex(),
+                               demoNetworkSummary, g_sceneResolvedServerTick, pvsEyeStats,
+                               pvsPose)) {
+            std::copy(std::begin(pvsPose.eye), std::end(pvsPose.eye), staticPropEye);
+            staticPropEyeSource = "follow";
+          } else {
+            staticPropEyeSource = "orbit";
+          }
         } else {
-          renderer.cameraEyeMapWorld(staticPropEye[0], staticPropEye[1], staticPropEye[2]);
+          staticPropEyeSource = "orbit";
         }
         if (staticPropBudget > 0 && displayMap.staticPropsAvailable) {
           const float* eye = staticPropEye;
@@ -17439,13 +17661,13 @@ bool outlineVertexExtent = false;
           draws.push_back(std::move(draw));
           ++staticPropDrawn;
         }
-        traceFmt("scene: staticProps available=%d instances=%zu visible=%zu pvsRejected=%zu drawn=%zu missingMesh=%zu budget=%zu eyeCluster=%d eye=%.1f,%.1f,%.1f",
+        traceFmt("scene: staticProps available=%d instances=%zu visible=%zu pvsRejected=%zu drawn=%zu missingMesh=%zu budget=%zu eyeCluster=%d eye=%.1f,%.1f,%.1f source=%s",
           displayMap.staticPropsAvailable ? 1 : 0, displayMap.staticProps.size(),
           visibleStaticProps.size(), staticPropPvsRejected, staticPropDrawn,
           staticPropMissingMesh, staticPropBudget,
           tf2::native::BspParser::clusterAt(displayMap, staticPropEye[0],
             staticPropEye[1], staticPropEye[2]),
-          staticPropEye[0], staticPropEye[1], staticPropEye[2]);
+          staticPropEye[0], staticPropEye[1], staticPropEye[2], staticPropEyeSource);
         {
           // T85 8.3-2: the gate anchor. PASS requires at least one player body to
           // have been checked and ZERO bodies whose drawn model had no provable
@@ -18513,107 +18735,19 @@ bool outlineVertexExtent = false;
         traceFmt("spectate: resume-after tick=%d wall=%.6f", static_cast<int>(g_playback.tick), wallSeconds);
       }
     }
-    // N13 step 1: a follow command is applied HERE, because this is the first place
-    // in the frame where the slot table, the snapshot verdict and the demo network
-    // summary are all in scope at once -- after the scene block built the slots and
-    // before the director decides, which is the order design section 7 requires. The
-    // queue is drained only when a snapshot exists: having none yet is not a refusal of
-    // a command nobody could have applied.
-    g_followSnapshotReady = spectateSnapshotDrawable && spectateSceneTick >= 0;
-    followReconcile(spectateSlots, g_followSnapshotReady);
-    // N13 step 1 revision 2: at most ONE queued command per frame, and only when a
-    // snapshot exists -- commands are held, not refused, while there is none. One per
-    // frame is what makes a sequence observable: select then next prints two follow:
-    // lines on two frames, in argv order.
-    if (g_followSnapshotReady) {
-      tf2::native::FollowAction queuedAction = tf2::native::FollowAction::None;
-      std::int32_t queuedEntity = -1;
-      if (followQueuePop(queuedAction, queuedEntity)) {
-        std::string followReason;
-        // U4 step 3: a queued follow command acts on the SELECTED pane. Pane 0
-        // keeps the existing handler unchanged; pane 1 has its own director and
-        // its own pinned target, so choosing to watch someone in the right pane
-        // cannot move the left one.
-        if (g_paneSplit && g_activePane == 1u) {
-          handlePane1FollowAction(queuedAction, queuedEntity, spectateSlots, followReason);
-        } else {
-          handleFollowAction(queuedAction, queuedEntity, spectateSlots, followReason);
-        }
-      }
-    }
-    if (g_followPendingEntity >= 0) {
-      g_spectateDirector.pickManual(g_followPendingEntity);
-      g_followPendingEntity = -1;
-    }
-    // U4 step 3: pane 1's pick is adopted at the same point in the frame as pane
-    // 0's, so a --pane-follow or a queued command lands on the same tick. It is
-    // held until a snapshot exists, for the same reason the command queue is: the
-    // director judges a pick against the slot table, so handing it a pick on a
-    // frame that has no snapshot spends it on a rejection nobody asked for.
-    if (g_paneSplit && g_pane1PendingPick >= 0 && g_followSnapshotReady) {
-      g_pane1PickAwaiting = g_pane1PendingPick;
-      g_pane1PickAcceptedBefore = g_pane1Director.manualPicks();
-      g_pane1PickRejectedBefore = g_pane1Director.manualRejected();
-      g_pane1Director.pickManual(g_pane1PendingPick);
-      g_pane1PendingPick = -1;
-    }
-    const char* followEffect = followCameraEffectName(g_followSnapshotReady);
-    const int followPinAccepted = (g_followTarget.entityIndex >= 0
-        && g_spectateDirector.targetIndex() == g_followTarget.entityIndex) ? 1 : 0;
-    followPublishTrace(demoNetworkSummary, g_sceneResolvedServerTick, false,
-      tf2::native::FollowReason::None, followEffect, followPinAccepted);
-    if (g_spectateManualTarget >= 0) {
-      g_spectateDirector.pickManual(g_spectateManualTarget);
-      g_spectateManualTarget = -1;
-    }
-    // Only a resolved snapshot may move the camera: a missing or stale one is not
-    // evidence that anybody died.
-    if (spectateSnapshotDrawable && spectateSceneTick >= 0) {
-      // The live speed, not a constant: the seek bound is derived from it, so a
-      // 16x replay reads as continuous playback instead of a seek on every frame.
-      g_spectateDirector.update(wallSeconds, spectateSlots, spectateDirectorHandle, spectateSceneTick,
-                                static_cast<double>(g_playback.speed));
-      // U4 step 3: pane 1's director runs on the SAME snapshot and the same scene
-      // tick as pane 0's, which is what keeps the two panes seeking together. The
-      // director handle 0 is deliberate: the recording names ONE observer target
-      // and that one belongs to pane 0, so pane 1 starts from the stable order or
-      // from its own pick and never from the recording's camera.
+    // D-95, second half: the scene block only runs on a new tick, so a frame in
+    // between ticks would never advance the director -- and the handover is required to
+    // keep moving while the demo is paused, which is exactly a run of such frames. On a
+    // tick frame the block above already advanced it and this does nothing; on any
+    // other frame it advances on the slots and tick the last one decided from. Neither
+    // a command queue nor a pick is drained here: those are per-tick decisions and the
+    // block owns them.
+    if (!spectateDirectorAdvanced && spectateSnapshotDrawable && spectateSceneTick >= 0) {
+      g_spectateDirector.update(wallSeconds, spectateSlots, spectateDirectorHandle,
+                                spectateSceneTick, static_cast<double>(g_playback.speed));
       if (g_paneSplit) {
         g_pane1Director.update(wallSeconds, spectateSlots, 0, spectateSceneTick,
                                static_cast<double>(g_playback.speed));
-        // The director's verdict on this frame's pick is only readable now.
-        if (g_pane1PickAwaiting >= 0) {
-          const bool accepted = g_pane1Director.manualPicks() != g_pane1PickAcceptedBefore;
-          const bool rejected = !accepted
-            && g_pane1Director.manualRejected() != g_pane1PickRejectedBefore;
-          traceFmt("pane1Pick: entity=%d accepted=%d rejected=%d target1=%d source=cli",
-            static_cast<int>(g_pane1PickAwaiting), accepted ? 1 : 0, rejected ? 1 : 0,
-            static_cast<int>(g_pane1Director.targetIndex()));
-          g_pane1PickAwaiting = -1;
-        }
-      }
-      // N13 step 1 cannot make a pin outrank the relay's own decision -- that
-      // precedence is step 2 -- so a pin the director declines is COUNTED, not
-      // forced: followFallbacks is the number saying the pin is not being honoured,
-      // and the line printed once per transition names the cause, so a run with
-      // fallbacks>0 can never be read as "following works". Read after update()
-      // above because the director's answer for this frame only exists once it has
-      // decided.
-      if (g_followTarget.pinned && g_followTarget.valid
-          && g_followState == tf2::native::FollowState::Ok
-          && g_spectateDirector.targetIndex() != g_followTarget.entityIndex) {
-        ++g_followFallbacks;
-        if (!g_followDirectorRefused) {
-          g_followDirectorRefused = true;
-          // pinAccepted is 0 by construction on THIS line: the branch condition above
-          // is the director's target differing from the pin, i.e. the director saying
-          // no. No comparison is repeated for a value the branch already decided.
-          followPublishTrace(demoNetworkSummary, g_sceneResolvedServerTick, true,
-            tf2::native::FollowReason::DirectorRefused,
-            followCameraEffectName(g_followSnapshotReady), 0);
-        }
-      } else if (g_followDirectorRefused) {
-        g_followDirectorRefused = false;
       }
     }
     if (g_spectateDirector.focusValid()) {
