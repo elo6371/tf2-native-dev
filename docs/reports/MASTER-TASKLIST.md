@@ -66,7 +66,8 @@
 | 窗口 2 / 3 | **已完成并推送**（`db3-s2`、`CA-02b`），两族注册 pin 仍 SAME |
 | 窗口 4 | **四段完成并已全部合入主线**（`a71bf8f3`→`9e6e62ab`→`0de6aac3`→`21afad0b`），合入后 clean 构建 rc=0、七个探针自检全 PASS、两族 pin 仍 SAME |
 | 窗口 5 | **已完成并推送**（`4d9e1dae`，24 文件 +5570/−6），exe_count pin 62→63（`f40855c4`） |
-| 状态 | 窗口 5 与窗口 4 合入已完成；窗口 6（C 门禁）与窗口 7（D84-6 读数）、`LT-1` 设计在并行推进；锁已释放、无构建进程 |
+| 窗口 7 | **已完成并 PASS**（D84-6 替代读数，14 臂 ~10 min，两族帧=已登记 pin） |
+| 状态 | 窗口 4/5/7 已完成；窗口 6（C 门禁）与 `LT-1`（设计已交、待 C 审 + F 落 `main.cpp`）在推进；锁已释放、无构建进程 |
 
 ## 2. 本轮已完成（已从任务队列移除）
 
@@ -139,6 +140,14 @@
 - 两族 pin 在合入后的 exe 上仍 SAME（`alpha ea5ac37e`/`beta 605c78ea`）⇒ 四次合入是免费回归门内的安全改动。
 - **新发现（假红，已交 C 修）**：`hltv-camera-probe-check.sh` 把判据写成精确等值 `SELFTEST=PASS 1065/1065 passed`，而真 exe 今天是 `1101/1101`；包文档 `native/docs/R1B-HLTV-PACKAGE.md` 的权威判据其实是「下限 176 + 分子==分母」⇒ 门禁假红，任何人加一条用例即失效。裁决改为下限语义并补回归样本。
 
+### 2.13 窗口 7（D84-6 phase1 替代读数）—— **完成并 PASS**
+- 判据 ①+② 在新 exe `01af1f75…` 上全过：alpha tick 64161 / beta tick 26866 各 7 臂（spd1 once + spd32 once + rep1..5），14 臂 `rc=0`、帧 sha 全同、`spd1 vs spd32` `cmp` 逐字节 IDENTICAL（2,582,406 B）。
+- 两族帧等于已登记 pin（alpha `ea5ac37e…30b3` colors=29883 top_frac=0.1054 / beta `605c78ea…7251` colors=26637 top_frac=0.0091）；14 臂 `settings_sha=77bf744c…` / `ui_sha=56e6d6f9…` 全同（settings 未漂移），trace client 全 `1264x681`。
+- **耗时口径纠正**：旧预算「spd1 每臂 1013–1039 s」是按未节流模型估的，**作废**；实测 36–55 s/臂，总计 ~10 min。机理：`native/src/main.cpp` 的 `kCaptureStepTicks=128` 让每帧固定推进 128 tick、`advanceElapsed` 里的 speed 只参与时间换算被抵消，主循环又被 `kTargetFrameSeconds=1/120` + `MsgWaitForMultipleObjectsEx` 节流 ⇒ 单臂墙钟与 speed 无关、只与 tick 数成正比。旧「35–40 min」预算由此错误推导。
+- **守卫不是恒 ok**（锁外负向对照 6 例）：纯黑/纯白/纯灰 `colors=1`、双色 `colors=2`、98:2 块状 `top_frac=0.9809`、非图 `GUARD=UNREADABLE` ⇒ 全部判 INVALID；真实帧 `colors=29883` 判 ok。
+- 证据 `.scratch/f/d846-real/`（`verdicts.txt` 14 行 + `alpha/``beta/` 各 7 个 `frame.bmp` + `notes.txt`），约 119 MB，可复核；脚本 `work/group-f/tools/d846-speed-invariance.sh`（130→640 行，`bash -n` OK、`gate_lint` PASS findings=0），`WORK7-RUNBOOK.md` 记锁内命令序列与失败态处置。
+- **RISK-1（留档）**：alpha 的 `colors=29883` 在仓库 HEAD 与 work/group-f 的历史里无出处，本次是首次登记（旧记录只登了 sha 没登 colors）。
+
 ## 3. 硬规则（优先于一切时间表）
 
 1. **先找参照再写计划**：每条计划附 `[S]` 或 `[DA]` 的 `file:line`；`[T3-DS]`/`[T3-DL2]` 只作第三级对拍。无出处 C 拒审。
@@ -167,7 +176,7 @@
 
 | 里程碑 | 触发条件 | 状态 |
 |---|---|---|
-| **M0 D-95 & D-84 收口** | D-95 收口 + D84-6 替代读数 + D84-7 | **D-95 ✅**；剩窗口 7 读数 |
+| **M0 D-95 & D-84 收口** | D-95 收口 + D84-6 替代读数 + D84-7 | **D-95 ✅**；**D84-6 替代读数 ✅（窗口 7，14 臂 PASS）**；剩 D84-7 |
 | M1 整链摸底跑 | M0 + G0-3 + D: `>= 15 G` | 未开始（D: 现 17 G，**门槛已满足**） |
 | M1′ 摸底归因 | M1 跑完 | — |
 | **M2 统一翻默认** | `DB-5` / `CA-02` / `CA-03` / `D-33a·b` / `FP` / `WA-1` / **`LT-1..4`（Clean-Matte 光照档）** 全绿 | 未开始（`CA-02b` 已落） |
@@ -179,6 +188,8 @@
 
 **D84-6 phase1 判据改判（2026-11-29 裁决）**：新判据 = ① 速度无关性（同 exe 同 tick，spd1 与 spd32 两臂帧逐字节相同）+ ② 重复确定性（spd32 臂再跑 5 次全同），tick 取 64161 与 26866，脚本 `work/group-f/tools/d846-speed-invariance.sh`；原 40/40 按 `D84-6-PHASE1-DEFERRAL.md` 继续 defer 但理由写「判据已被更直接的确定性证明取代」。
 
+**D84-6 phase1 替代读数 ✅ 已结（2026-11-30，窗口 7 / w7-prep）**：新判据 ①+② 在新 exe `01af1f753e013146c03c47e1b67410e52d064f5b33edaaf8f20f1feaebef79b0` 上全过——alpha tick 64161 与 beta tick 26866 各 7 臂（spd1 once + spd32 once + rep1..5），14 臂 rc=0、帧 sha 全同、spd1 vs spd32 `cmp` 逐字节 IDENTICAL（2582406 B），两族帧等于已登记 pin（alpha `ea5ac37e…30b3` / beta `605c78ea…7251`），colors 29883 / 26637（守卫负向对照 6 例全红：纯黑/白/灰 colors=1、双色=2、98:2 块 top_frac=0.9809、非图 GUARD=UNREADABLE）。总墙钟 ~10 min，**旧预算「spd1 每臂 1013–1039 s」作废**（未节流模型估法；实测 36–55 s/臂，因每帧固定推进 `kCaptureStepTicks=128` tick 且主循环按 `kTargetFrameSeconds=1/120` 节流）。证据 `.scratch/f/d846-real/`（verdicts.txt 14 行 + 14 个 frame.bmp + notes.txt）。
+
 ## 5. 剩余任务队列
 
 ### 5.1 立即可做（窗口制串行，锁由 lead 派发）
@@ -188,7 +199,7 @@
 | ~~4~~ **已完成并合入** | D | `task-13` ✅ `a3069cc9` / `task-14` CA-09 ✅ `164ed156` / `task-25` CA-04+N18 ✅ `a7634b7e` / `task-26` CA-05 测量 ✅ `aca53da0` | 四段全绿并已按 `ca05→ca09→bob→vmfov` 合入 `21afad0b`（零冲突），合入后 clean 构建 rc=0 / warnings=0 / exe_count=63，七探针全 PASS，两族 pin SAME |
 | ~~5~~ **已完成** | A | 九补丁 `0001→0002→0003→0008→0004→0005→0006→0007→0009` | 已落 `4d9e1dae` 并推送；`bsp_map.cpp` 一处并集（ours 在前，+31/−0）、并集后必须 `git add` 清 `git ls-files -u`；两族 pin SAME |
 | 6 | C | 6 个 DEFERRED 门禁 + 补 `entity_dormant.cpp` 进 PRODUCT_TUS + D-85 门禁装机 + `l14-run-v4` 落盘 + **修 `hltv-camera-probe-check.sh` 判据（精确 1065 → 下限 176 + 分子==分母）** | 进锁前过三道静态检查；四件交付已在 `work/group-c/window6/`；D-85 已装 v2 `ac766532…`；hltv 真 exe 今天可跑（`build-nmake/hltv_camera_probe.exe` 存在） |
-| 7 | lead/F | D84-6 phase1 替代读数（速度无关性 + 5 次重复） | `d846-speed-invariance.sh`，约 35–40 min |
+| ~~7~~ **已完成** | F | D84-6 phase1 替代读数（速度无关性 + 5 次重复） | **PASS**：14 臂 ~10 min（旧 35–40 min 预算按未节流模型估的，作废），证据 `.scratch/f/d846-real/`，脚本 `work/group-f/tools/d846-speed-invariance.sh`（640 行，bash -n OK / gate-lint findings=0） |
 | **8（新增）** | **E / D / F** | **`LT-1`～`LT-4` Clean-Matte 竞技光照档落地（默认关，不破现有 pin）** | 依赖 `CA-03`；先交带 `[S]` 出处的补丁包给 C 审，F 落 `main.cpp` 开关 |
 
 ### 5.2 新增 `LT` 光照工作线细化清单（对接 §3.1 契约）
@@ -214,7 +225,7 @@
 | 编号 | 摘要 | 状态 |
 |---|---|---|
 | **D-95** | 相机眼位 + 1-LSB 抖动 | **CLOSED（本轮）** |
-| **D-84** | 确定性总族（D84-1..5 已合、phase8 PASS） | 仅剩 phase1 替代读数（窗口 7）→ 可关 |
+| **D-84** | 确定性总族（D84-1..5 已合、phase8 PASS） | phase1 替代读数 **✅ 已结（窗口 7）**；仅剩 D84-7 |
 | D-21 / D-22 / D-32 | 整链 14/14；门禁改写用户配置；抓帧确定性 | OPEN（挡 v0.1） |
 | D-34 | FP-1 三门补显式 argv | DEFERRED（M3 强制 apply） |
 | D-35 | D-33 旧对比右图穿模疑点定案说明 | PENDING CLOSE（E/lead） |
@@ -223,7 +234,7 @@
 | D-89～D-92 | 根级脚本缺 `--quality`/`--window-size` 等 | OPEN（P2/P3） |
 | `pin-lib.sh` 路径耦合 | 拷到临时目录 `--selftest` 假红 | OPEN（不阻塞） |
 | `brush-entity-check.sh:340` | `label: unbound variable`（`set -u`） | **CLOSED（窗口 2）** |
-| `export_audio_mix_probe.sh` PRODUCT_TUS | 缺 `entity_dormant.cpp` ⇒ `capture-sequence` 必红 | OPEN（窗口 6，补丁已在 `work/group-c/window6/`） |
+| `export_audio_mix_probe.sh` PRODUCT_TUS | **缺 3 个 TU 不是 1 个**——BEFORE 臂真链接实测 8 个 LNK2019：`markEntityDormant{Resident,Departed}`/`clearEntityDormantSlot`（`native/src/entity_dormant.cpp`）+ `appendEntityTransformSamples`/`markEntityTransform{Resident,Departed}`/`clearEntityTransformSlot`（`native/src/entity_transform_track.cpp`）+ `appendTravelledSamples`（`native/src/travelled_track.cpp`）；全部由 `native/src/demo_header_entity.cpp` 的 `readPacketEntities`（调用点 :329/:351/:355/:413/:447/:486/:489）引用 ⇒ 只补 `entity_dormant.cpp` 只能修 3/8 | **OPEN（窗口 6；补丁须扩到 3 个 TU，判据改两臂实测对照）** |
 | `task-13` 采样窗口 | 120 步不足以到达 lateral 峰（1.503754 vs 1.6） | **CLOSED（窗口 4 A 段，改 200 步）** |
 | `verify-all.sh` exe_count pin | 长期少 1（pin 55 而实际 58→59），窗口 5 后应为 62、窗口 4 合入后 63 | **CLOSED（`f40855c4`，pin=63 并写清口径）** |
 | `hltv-camera-probe-check.sh` 判据写死 1065 | 真 exe 今天 `1101/1101` ⇒ 门禁假红；包文档权威判据是「下限 176 + 分子==分母」 | **OPEN（C，窗口 6 已派）** |
