@@ -32,6 +32,21 @@ float computeBobWave(float bobTime, float period, float bobUp, float speed, floa
   // speed*0.005f then *0.3 + *0.7*sin (:4335-4336, :4353-4354), same
   // clamp to [-7, 4] (:4338, :4355). Only the period differs per caller:
   // flBobCycle for the vertical wave, flBobCycle*2 for the lateral one.
+  //
+  // KNOWN DEVIATION, lateral wrap only. [S] :4341 wraps as
+  //   bobTime - (int)(bobTime/flBobCycle*2)*flBobCycle*2
+  // i.e. it subtracts (int)(2*bobTime/bobCycle) periods, each flBobCycle*2 long.
+  // This helper subtracts (int)(bobTime/period) periods with period = 2*bobCycle,
+  // so its count is a quarter of [S]'s for the same bobTime (the helper counts in
+  // units of 2*bobCycle, [S] counts in units of bobCycle) -- a different count and
+  // a different multiplier, not just a different multiplier. The two agree in
+  // phase only at the default cl_bobup = 0.5 (:4271), where the two wrap results
+  // are congruent modulo 2*pi and land on equal sines; at any other bobUp they
+  // map to different sines (see testLateralWrapAtNonDefaultBobUp, which pins
+  // both). cl_bobup is FCVAR_CHEAT and 0.5 for every demo, so playback is
+  // unaffected; the wrap was left alone rather than re-derived because a
+  // rewrite here would be untested against the demos in this lock window and
+  // the difference is unreachable in production settings.
   const int wholePeriods = static_cast<int>(bobTime / period);
   float cycle = bobTime - static_cast<float>(wholePeriods) * period;
   cycle /= period;
@@ -113,11 +128,10 @@ void updateViewModelBob(ViewModelBobState& state, float speed2d,
   const float bobCycle = config.bobCycle > 0.0f ? config.bobCycle : 0.01f;
   const float maxSpeed = config.maxSpeed > 0.0f ? config.maxSpeed : 320.0f;
 
-  if (!state.initialized) {
-    state.lastBobTime = curTime - frameTime;
-    state.initialized = true;
-  }
-
+  // No first-frame seeding: [S] leaves m_flLastBobTime zero-initialised
+  // (BobState_t, tf_weaponbase.h:66-82), so the first dt is curtime itself and
+  // the speed clamp at :4306 opens all the way at once. frameTime is still used
+  // for the [S] :4298 frametime==0 bail-out above and for the isfinite() test.
   const float dt = std::max(0.0f, curTime - state.lastBobTime);
   const float maxSpeedDelta = dt * maxSpeed;
 

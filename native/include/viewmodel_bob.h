@@ -25,7 +25,8 @@ inline constexpr int kLegacyViewModelFov90Int = 90;
 // :1136 feeds the ViewModel FOV through ScaleFOVByWidthRatio, which
 // [S] view.cpp:1000-1007 implements as tan(fov/2) * ratio -- that widens the
 // HORIZONTAL angle and leaves the VERTICAL one at the 4:3 value. So 54 always
-// lands on 41.8165 vertical, the number XMMatrixPerspectiveFovLH wants; the
+// lands on 41.82812169855287 vertical (float32: 41.828117), the number
+// XMMatrixPerspectiveFovLH wants; the
 // aspect only decides how many degrees of horizontal field that vertical buys.
 bool resolveViewModelVerticalFov(float fov43Degrees, float& outVerticalDegrees);
 
@@ -51,11 +52,17 @@ struct ViewModelBobConfig {
 
 struct ViewModelBobState {
   float lastSpeed = 0.0f;
+  // Zero-initialised on purpose: [S] BobState_t holds plain floats
+  // (game/shared/tf/tf_weaponbase.h:66-82) and nothing seeds m_flLastBobTime
+  // before the first CalcViewModelBobHelper call, so the first step's dt is
+  // (curtime - 0) -- the whole time since level load, not one frame.
+  // Deliberately NOT seeded to curTime - frameTime: that is a shape the source
+  // never has, and it makes the first frame ramp up at 320 units/s^2 from a
+  // standstill instead of snapping the speed clamp open (tf_weaponbase.cpp:4306).
   float lastBobTime = 0.0f;
   float bobTime = 0.0f;
   float verticalBob = 0.0f;
   float lateralBob = 0.0f;
-  bool initialized = false;
 };
 
 // Advance ViewModel bob state deterministically for one simulation step.
@@ -73,9 +80,12 @@ void applyViewModelBob(std::array<float, 3>& origin, std::array<float, 3>& angle
   const ViewModelBobState& state);
 
 // Determinism helper for --capture-tick / seek: fast-forwards bob state across
-// skipped demo ticks [startTick + 1 .. targetTick] with constant/zero-input
-// speed fallback or per-tick velocity callback so frame state at targetTick
-// matches continuous playback.
+// skipped demo ticks [startTick .. targetTick] -- BOTH ends inclusive, so
+// advance(st, 0, 100) performs 101 updates and matches a loop that calls
+// updateViewModelBob for t = 0..100, and advance(st, 100, 100) performs the
+// single t=100 update that a continuous run would do. A constant/zero-input
+// speed fallback or a per-tick velocity callback keeps the frame state at
+// targetTick matching continuous playback.
 template <typename SpeedAtTickFn>
 void advanceViewModelBobTicks(ViewModelBobState& state, std::int32_t startTick,
   std::int32_t targetTick, float tickInterval, SpeedAtTickFn&& speedAtTick,

@@ -27,7 +27,7 @@
 | 项 | `[S]` 源码 | 实现落点 | 核对结论 |
 |---|---|---|---|
 | Demo VM FOV 默认 54 | `game/client/tf/clientmode_tf.cpp:622`（ConVar `viewmodel_fov_demo` = "54"）、`:626-627`（`IsPlayingDemo()` 分支）；`:629` 是非 demo 分支 | `viewmodel_bob.h:13` `kDemoViewModelFov43` | 任务书给的 `622-627` 正确；初稿写 `621-630` 也覆盖同一段，本次统一为 `622,626-627` |
-| 4:3 基准水平 FOV → 垂直角 | `game/client/view.cpp:1127`（`aspectRatio = GetScreenAspectRatio() * 0.75f`）、`:1136`（`viewEye.fovViewmodel = ScaleFOVByWidthRatio(...)`）；缩放定义 `view.cpp:1000-1007` | `viewmodel_bob.h:30` / `viewmodel_bob.cpp:55`，复用 `world_fov.h:11-17` | 任务书给的 `:1136` 正确。语义要点：`:1136` 用的是**未受限**的 `aspectRatio`（`:1132` 的 1.85 上限只作用于主视角 `:1135`），而 `ScaleFOVByWidthRatio` 是把 `tan(fov/2)` 乘上该比例 —— **只放大水平角，垂直角恒等于 4:3 下的值**。所以 54 恒等于 41.8165° 垂直，转换只做一次、不随窗口宽高比再乘一遍 |
+| 4:3 基准水平 FOV → 垂直角 | `game/client/view.cpp:1127`（`aspectRatio = GetScreenAspectRatio() * 0.75f`）、`:1136`（`viewEye.fovViewmodel = ScaleFOVByWidthRatio(...)`）；缩放定义 `view.cpp:1000-1007` | `viewmodel_bob.h:30` / `viewmodel_bob.cpp:55`，复用 `world_fov.h:11-17` | 任务书给的 `:1136` 正确。语义要点：`:1136` 用的是**未受限**的 `aspectRatio`（`:1132` 的 1.85 上限只作用于主视角 `:1135`），而 `ScaleFOVByWidthRatio` 是把 `tan(fov/2)` 乘上该比例 —— **只放大水平角，垂直角恒等于 4:3 下的值**。所以 54 恒等于 41.82812° 垂直（精确值 41.82812169855287，float32 计算得 41.828117；探针钉在 1e-3），转换只做一次、不随窗口宽高比再乘一遍 |
 | `cl_bobcycle=0.8` / `cl_bobup=0.5` | `game/shared/tf/tf_weaponbase.cpp:4270-4271` | `viewmodel_bob.h:45-50` | 对上 |
 | 除零钳制 | `tf_weaponbase.cpp:4285-4294` | `viewmodel_bob.cpp:98-115` 区段 | 对上（源码 <0 才钳，实现按 <=0 钳，等价） |
 | speed 斜坡与 `bob_offset` | `tf_weaponbase.cpp:4298`（frametime 为 0 早退）、`:4305-4319` | `viewmodel_bob.cpp:98` | 对上（`dt*320` 先钳、再 ±320、`RemapVal(speed,0,320,0,1)`、`bobTime += dt*bob_offset`） |
