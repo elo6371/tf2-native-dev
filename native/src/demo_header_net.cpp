@@ -128,6 +128,12 @@ bool readDataTableBody(MessageBits& bits, DemoNetworkSummary& summary) {
         prop.arrayElementType = pendingArrayElement.type;
         prop.arrayElementFlags = pendingArrayElement.flags;
         prop.arrayElementBitCount = pendingArrayElement.bitCount;
+        // The element prop carries its own low/high pair; keep it so the
+        // element decode can scale instead of reading a raw integer
+        // (engine/dt_encode.cpp:951 decodes the element with this prop).
+        prop.arrayElementLowValue = pendingArrayElement.lowValue;
+        prop.arrayElementHighValue = pendingArrayElement.highValue;
+        prop.arrayElementHasFloatRange = pendingArrayElement.hasFloatRange;
         hasPendingArrayElement = false;
         table.props.push_back(std::move(prop));
       } else {
@@ -647,13 +653,33 @@ bool readSendPropValueDepth(MessageBits& bits, const SendPropSchema& prop, Entit
     case SendPropType::Array: {
       std::uint32_t count = 0;
       std::uint32_t countBits = 1;
-      // Source uses floor(log2(elementCount)) + 1 bits, including when the
-      // array capacity is an exact power of two.
+      // SendProp::GetNumArrayLengthBits is Q_log2(GetNumElements()) + 1
+      // (source-sdk-2013 public/dt_send.cpp:835-846), so an exact power of two
+      // still costs the extra bit: 8 elements -> 4 bits.
       while (countBits < 31u && (1u << countBits) <= std::max<std::uint32_t>(1u, prop.elementCount)) ++countBits;
       if (!bits.read(countBits, count) || count > prop.elementCount) return false;
-      EntityPropertyValue element{};
-      const SendPropSchema child{prop.arrayElementType, prop.name, prop.ownerTable, prop.arrayElementFlags, prop.arrayElementBitCount, 0, {}, {}, {}, {}};
-      for (std::uint32_t i = 0; i < count; ++i) if (!readSendPropValueDepth(bits, child, element, depth + 1)) return false;
+      // Each element is decoded with the ARRAY ELEMENT prop as its schema
+      // (engine/dt_encode.cpp:921,951), so the element's own bit width and
+      // low/high range govern the value, not the array prop's.
+      SendPropSchema child;
+      child.type = prop.arrayElementType;
+      child.name = prop.name;
+      child.ownerTable = prop.ownerTable;
+      child.flags = prop.arrayElementFlags;
+      child.bitCount = prop.arrayElementBitCount;
+      child.lowValue = prop.arrayElementLowValue;
+      child.highValue = prop.arrayElementHighValue;
+      child.hasFloatRange = prop.arrayElementHasFloatRange;
+      value.arrayElements.clear();
+      value.arrayElements.reserve(count);
+      for (std::uint32_t i = 0; i < count; ++i) {
+        EntityPropertyValue element{};
+        if (!readSendPropValueDepth(bits, child, element, depth + 1)) return false;
+        value.arrayElements.push_back(std::move(element));
+      }
+      // Still recorded because the count is what callers read before CA-09 and
+      // the element values do not exist for every array (a zero-length array
+      // decode keeps an empty vector).
       value.intValue = static_cast<std::int64_t>(count);
       return true;
     }

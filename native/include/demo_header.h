@@ -74,6 +74,22 @@ struct SendPropSchema {
   float lowValue = 0.0f;
   float highValue = 0.0f;
   bool hasFloatRange = false;
+  // CA-09: the range of the ARRAY ELEMENT prop, which is a separate prop from
+  // the array itself. SENDINFO_ARRAY (source-sdk-2013 public/dt_send.h:587)
+  // emits the element's SendProp just before the array prop carrying
+  // SPROP_INSIDEARRAY (public/dt_common.h:59), and the decoder re-enters the
+  // element type's Decode with THAT prop as the schema
+  // (engine/dt_encode.cpp:921,951). So the element's 8 bits mean 0..1 for
+  // m_flPoseParameter (game/shared/baseviewmodel_shared.cpp:576) only if this
+  // range survives table parsing; without it the same bits are read as a raw
+  // 0..255 integer.
+  //
+  // Appended after hasFloatRange, not inserted before it, because several
+  // existing brace-initialised SendPropSchema values in demo_header_net.cpp
+  // stop at hasFloatRange and rely on the remaining members defaulting.
+  float arrayElementLowValue = 0.0f;
+  float arrayElementHighValue = 0.0f;
+  bool arrayElementHasFloatRange = false;
 };
 struct SendTableSchema {
   std::string name;
@@ -94,6 +110,21 @@ struct EntityPropertyValue {
   float y = 0.0f;
   float z = 0.0f;
   std::string stringValue;
+  // CA-09: element values of a DPT_Array property, in wire order.
+  //
+  // engine/dt_encode.cpp:949-953 decodes nElements and then walks
+  // m_pData += elementStride for each one, so the values were on the wire and
+  // in the decoder's hands all along; the port read them into a single reused
+  // temporary and dropped them, keeping only the count in intValue. For
+  // m_flPoseParameter (SendPropArray(SendPropFloat(SENDINFO_ARRAY(
+  // m_flPoseParameter), 8, 0, 0.0f, 1.0f)) at
+  // game/shared/baseviewmodel_shared.cpp:576) the values are the whole point --
+  // a count alone cannot pose anything.
+  //
+  // One entry per element rather than a float vector because arrays are not
+  // float-only: CBasePlayer's m_iAmmo is a SendPropArray3 of Ints, and the
+  // element type decides which member of an entry carries the decoded value.
+  std::vector<EntityPropertyValue> arrayElements;
   // Server tick of the packet that last wrote this property, or -1 when the
   // value did not come from a packet (fixture-built states, and the default).
   //

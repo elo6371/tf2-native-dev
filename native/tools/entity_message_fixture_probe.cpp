@@ -24,6 +24,7 @@
 
 #include "demo_header.h"
 
+#include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <string>
@@ -33,6 +34,7 @@ namespace {
 
 using tf2::native::DemoMessageStreamResult;
 using tf2::native::DemoNetworkSummary;
+using tf2::native::EntityPropertyValue;
 using tf2::native::SendPropSchema;
 using tf2::native::SendPropType;
 using tf2::native::SendTableSchema;
@@ -570,12 +572,109 @@ void fixtureEntityUpdates() {
   }
 }
 
+// ------------------------------------------------- CA-09 array properties
+
+// A data table shaped like a viewmodel's: one scalar next to an array whose
+// element prop is SendPropFloat(..., 8, 0, 0.0f, 1.0f), which is exactly how
+// game/shared/baseviewmodel_shared.cpp:576 declares m_flPoseParameter.
+DemoNetworkSummary makeArraySummary() {
+  DemoNetworkSummary summary;
+  summary.networkProtocol = 24;
+
+  SendTableSchema table;
+  table.name = "DT_TestViewModel";
+  SendPropSchema health;
+  health.type = SendPropType::Int;
+  health.name = "m_iHealth";
+  health.ownerTable = "DT_TestViewModel";
+  health.bitCount = 8;
+  health.flags = 1;  // signed
+  SendPropSchema pose;
+  pose.type = SendPropType::Array;
+  pose.name = "m_flPoseParameter";
+  pose.ownerTable = "DT_TestViewModel";
+  pose.elementCount = 8;
+  pose.arrayElementType = SendPropType::Float;
+  pose.arrayElementBitCount = 8;
+  pose.arrayElementHasFloatRange = true;
+  pose.arrayElementLowValue = 0.0f;
+  pose.arrayElementHighValue = 1.0f;
+  table.flattenedProps = {health, pose};
+  table.props = table.flattenedProps;
+  summary.sendTableSchemas.push_back(table);
+
+  ServerClassSchema serverClass;
+  serverClass.id = 0;
+  serverClass.name = "CTestViewModel";
+  serverClass.dataTable = "DT_TestViewModel";
+  summary.serverClassSchemas.push_back(serverClass);
+  summary.serverClassNames.push_back("CTestViewModel");
+  summary.serverClassCount = 1;
+  summary.dataTableServerClassCount = 1;
+  return summary;
+}
+
+void fixtureArrayProperty() {
+  std::cout << "-- CA-09 array property fixtures\n";
+
+  DemoNetworkSummary summary = makeArraySummary();
+  const std::string poseKey = "DT_TestViewModel.m_flPoseParameter";
+
+  // Raw element bits chosen so a raw-integer reading cannot be mistaken for a
+  // range-scaled one: 128 must come back as 128/255 = 0.5019608 rather than
+  // 128, and 255 as 1.0.
+  const std::int32_t raw[8] = {0, 32, 64, 96, 128, 160, 192, 255};
+
+  BitWriter body;
+  writeUpdate(body, 0, 2);       // diff 0 -> entity 0, Enter
+  body.write(0, 1);              // class id 0 (one class bit)
+  body.write(1, 10);             // serial
+  writeProp(body, 0, 100);       // m_iHealth = 100
+  body.write(1, 1);              // hasProp
+  body.writeBitVar(0);           // diff 0 -> next prop: m_flPoseParameter
+  body.write(8, 4);              // nElements, Q_log2(8) + 1 = 4 bits
+  for (const std::int32_t value : raw) body.write(static_cast<std::uint32_t>(value), 8);
+  writePropListEnd(body);
+
+  BitWriter out;
+  writePacketEntities(out, 16, false, 0, 1, body);
+  BitWriter stream;
+  stream.write(3, 6);            // net_Tick
+  stream.write(100, 32);
+  stream.write(0, 16);
+  stream.write(0, 16);
+  stream.append(out);
+  writeSentinelTick(stream);
+
+  const RunOutcome outcome = run(summary, stream);
+  check(sentinelReached(summary, outcome), "array prop: sentinel tick reached");
+  check(summary.entityUnknownStateFailures == 0, "array prop: no entity failures");
+  if (summary.entityStates.empty()) {
+    check(false, "array prop: entity 0 state present");
+    return;
+  }
+  const auto it = summary.entityStates[0].properties.find(poseKey);
+  check(it != summary.entityStates[0].properties.end(),
+        "array prop: m_flPoseParameter reached the entity state");
+  if (it == summary.entityStates[0].properties.end()) return;
+  const EntityPropertyValue& pose = it->second;
+  check(pose.type == SendPropType::Array, "array prop: value type is Array");
+  check(pose.intValue == 8, "array prop: element count == 8");
+  check(pose.arrayElements.size() == 8, "array prop: all 8 element values stored");
+  for (std::size_t i = 0; i < pose.arrayElements.size() && i < 8u; ++i) {
+    const float expected = static_cast<float>(raw[i]) / 255.0f;
+    check(std::fabs(pose.arrayElements[i].x - expected) <= 1e-6f,
+          std::string("array prop: element ") + std::to_string(i) + " scaled into 0..1");
+  }
+}
+
 }  // namespace
 
 int main() {
   std::cout << "entity_message_fixture_probe\n";
   fixtureMessageLayouts();
   fixtureEntityUpdates();
+  fixtureArrayProperty();
   std::cout << "fixture_failures=" << g_failures << '\n';
   return g_failures == 0 ? 0 : 1;
 }
