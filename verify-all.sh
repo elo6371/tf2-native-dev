@@ -395,6 +395,7 @@ tail -6 "$OUT/1-build.txt"
 # 2026-11-30: 61 -> 62. THE 61 WAS ONE SHORT. Counted on the landed tree:
 #   grep -h '^add_executable(' native/CMakeLists.txt native/cmake/*.cmake | wc -l  = 62
 #   build-cmake.sh over a clean tree      -> exe_count=62   (62 files in native/build-nmake)
+#   (window 5 build 2026-11-30: rc=0 errors=0 warnings=0 exe_count=62)
 # CA-02b (6961d662) added entity_interp_view_probe to tf2-probes-protocol.cmake, so
 # the whole count went 58 -> 59 -> ... without this pin noticing; on top of that the
 # 61 was already wrong for its own three targets. Checked against the revision ladder
@@ -404,9 +405,14 @@ tail -6 "$OUT/1-build.txt"
 # counts .exe FILES, this pin only holds on a clean build tree: a stale extra .exe
 # (e.g. native/build-nmake/probe_copy.exe, left by an ad-hoc probe run) makes the
 # count read 63 and the gate red for a reason that is not the build's.
+#
+# 2026-11-30 (later): 62 -> 63. Window 4's task-13 branch (task/viewmodel-bob)
+# registers viewmodel_bob_probe in native/cmake/tf2-probes-viewmodel.cmake, so the
+# landed tree now declares 63. Measured, not inferred:
+#   grep -h '^add_executable(' native/CMakeLists.txt native/cmake/*.cmake | wc -l  = 63
 if grep -q 'cmake_build_rc=0' "$OUT/1-build.txt" \
    && grep -qE $'^errors=0\r?$' "$OUT/1-build.txt" \
-   && grep -qE $'^exe_count=62\r?$' "$OUT/1-build.txt"; then
+   && grep -qE $'^exe_count=63\r?$' "$OUT/1-build.txt"; then
   echo "BUILD=PASS"
 else
   echo "BUILD=FAIL"; rc_all=1
