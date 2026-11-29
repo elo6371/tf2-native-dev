@@ -55,16 +55,18 @@
 
 | 项 | 实测值 |
 |---|---|
-| HEAD | `6961d662` `feat(interp): CA-02b entity transform interpolation view`，其下 `806b1e6c` DB-3 S2、`b2f8fce3` 停工点、`636c3d47` CA-06/07 |
-| 同步 | `ahead 0 / behind 0`（`806b1e6c..6961d662` 已推送 `origin/task/merge-all`） |
+| HEAD | `f40855c4` `chore(verify): exe_count pin 62 -> 63`；其下 `21afad0b` 合并 task/ca04-n18-vmfov、`0de6aac3` 合并 task/viewmodel-bob、`9e6e62ab` 合并 task/ca09-array-prop、`a71bf8f3` 合并 task/ca05-measure、`4d9e1dae` 窗口 5 九补丁、`ee690391` 清单、`6961d662` CA-02b、`806b1e6c` DB-3 S2、`b2f8fce3` 停工点 |
+| 同步 | `ahead 0 / behind 0`（`4d9e1dae..21afad0b` 已推送 `origin/task/merge-all`） |
+| 当前 exe | `native/build-nmake/tf2_demo_native.exe` = `01af1f753e013146c03c47e1b67410e52d064f5b33edaaf8f20f1feaebef79b0`，3,82x,xxx B；clean 构建 rc=0 / 291 s / errors=0 / warnings=0 / exe_count=63 |
 | tracked 修改 | **0** |
 | 未跟踪 | 均为 build/evidence/日志（`-uall` 千级）；仓库根有一个 69,792 B 名为 `-` 的历史垃圾文件（2026-11-26），待所有者批准删除 |
 | **D-95（原唯一 P0）** | **已收口（CLOSED）**，三判据全绿（见 §2.1） |
 | D-84 | phase1 40/40 已被改判取代（见 §4），剩窗口 7 读数 |
 | **LT 光照工作线（新增）** | **已立项（`LT-1`～`LT-4`）**，对齐所有者 cfg 目标效果（见 §3.1 与 §5.1 窗口 8） |
 | 窗口 2 / 3 | **已完成并推送**（`db3-s2`、`CA-02b`），两族注册 pin 仍 SAME |
-| 窗口 4 | **四段全部完成**（A `task-13`、B `task-14 CA-09`、C `task-25 CA-04+N18`、D `task-26 CA-05 测量`），分支已提交待 F 合入 |
-| 状态 | 窗口串行推进中，无活锁、无构建进程 |
+| 窗口 4 | **四段完成并已全部合入主线**（`a71bf8f3`→`9e6e62ab`→`0de6aac3`→`21afad0b`），合入后 clean 构建 rc=0、七个探针自检全 PASS、两族 pin 仍 SAME |
+| 窗口 5 | **已完成并推送**（`4d9e1dae`，24 文件 +5570/−6），exe_count pin 62→63（`f40855c4`） |
+| 状态 | 窗口 5 与窗口 4 合入已完成；窗口 6（C 门禁）与窗口 7（D84-6 读数）、`LT-1` 设计在并行推进；锁已释放、无构建进程 |
 
 ## 2. 本轮已完成（已从任务队列移除）
 
@@ -124,6 +126,19 @@
 - **判定：`maxPerTick=2` 且 `monotonic=1` ⇒ 同 tick 双写被观测到 ⇒ 保留 §4 行 6 与 B2**，引用 `sampleTick=17923 / sampleEntity=index=765`；12 个 vm 实体中 6 个出现 `maxPerTick=2`（index 765/777/781/785/789/799），另 6 个为 1。判定表 sha `44c86c31d0d0834110e60b796abeacaacea1792ec5831f7121e713287180ab66` 已核对。
 - 证据：`t26-measure/.scratch/ca05-measure/{census.log,summary.txt}`，`MEASURE_RC=0`。
 
+### 2.11 窗口 5（A，九补丁 R1-b/R1-c/WA-1/DB-1）—— **落刀完成并推送（`4d9e1dae`）**
+- 起点 `ee690391`（不是 `b2f8fce3`）。顺序 `0001 --3way → 0002 → 0003 → 0008 → 0004 → 0005 → 0006 → 0007 → 0009`，其余八件 `apply_rc=0 / rej=0`。
+- **唯一手工并集**在 `native/src/bsp_map.cpp`：ours = db3-s2 的 `bspBrushDynamicClassNames`/`bspBrushNoDrawClassNames`/`brushClassIsNoDrawClip`/`classifyBrushEntityClass`，theirs = 0001 的 `bool BspParser::decodeLumpBytes(...)`，两块全留、ours 在前、落成 2401 行（对 db3-s2 是 +31/−0）。`native/include/bsp_map.h:613/615` 在 `--3way` 下 clean。
+- **坑（必须记住）**：并集解出后 `git ls-files -u` 仍有 3 条 stage 1/2/3 未合并项，tree 里已无冲突标记但 index 未清 ⇒ 必须 `git add native/src/bsp_map.cpp`。
+- **`exe_count` pin 连改两次**：窗口 5 落刀后 declared=62（base 59 + `collision_world_probe` + `hltv_camera_probe` + `hltv_camera_d48_probe`），而 `verify-all.sh` 原 pin 还是 55；0008 注释写的「60→61」本身就是错的（漏算 CA-02b 的 `entity_interp_view_probe`）。先改 62，窗口 4 `viewmodel_bob_probe` 合入后改 **63**（`f40855c4`）。`build-cmake.sh:82` 数的是**磁盘上的 .exe 文件数**，只有干净构建树才成立（曾有一个 `native/build-nmake/probe_copy.exe` 让计数读 63，已删）。
+- 全量 clean 构建：rc=0 / 289 s / errors=0 / warnings=0 / exe_count=62；两族 pin `alpha ea5ac37e SAME`、`beta 605c78ea SAME`。提交 `4d9e1dae`（24 文件 +5570/−6）并推送。
+
+### 2.12 窗口 4 四分支合入 —— **完成（`a71bf8f3`→`9e6e62ab`→`0de6aac3`→`21afad0b`）**
+- 按 F 的预演顺序 `ca05 → ca09 → bob → vmfov` 真合并，四条全部 `merge_rc=0`、零冲突、`tracked_dirty=0`。
+- 合入后 clean 构建：rc=0 / 291 s / **errors=0 / warnings=0 / exe_count=63**，exe `01af1f75…`；七个探针自检全 PASS —— `viewmodel_bob_probe` 79/79、`entity_message_fixture_probe` `fixture_failures=0`、`viewmodel_fov_probe` `contractOk/ca04SourceFov/n18UnifiedPlanes` 全 true、`collision_world_probe` 104/104、`entity_interp_view_probe` 69 assertions、`hltv_camera_probe` **1101/1101**、`hltv_camera_d48_probe` 73/73。
+- 两族 pin 在合入后的 exe 上仍 SAME（`alpha ea5ac37e`/`beta 605c78ea`）⇒ 四次合入是免费回归门内的安全改动。
+- **新发现（假红，已交 C 修）**：`hltv-camera-probe-check.sh` 把判据写成精确等值 `SELFTEST=PASS 1065/1065 passed`，而真 exe 今天是 `1101/1101`；包文档 `native/docs/R1B-HLTV-PACKAGE.md` 的权威判据其实是「下限 176 + 分子==分母」⇒ 门禁假红，任何人加一条用例即失效。裁决改为下限语义并补回归样本。
+
 ## 3. 硬规则（优先于一切时间表）
 
 1. **先找参照再写计划**：每条计划附 `[S]` 或 `[DA]` 的 `file:line`；`[T3-DS]`/`[T3-DL2]` 只作第三级对拍。无出处 C 拒审。
@@ -170,9 +185,9 @@
 
 | 窗口 | 组 | 任务 | 前置/要点 |
 |---|---|---|---|
-| ~~4~~ **已完成** | D | `task-13` ✅ `a3069cc9` / `task-14` CA-09 ✅ `164ed156` / `task-25` CA-04+N18 ✅ `a7634b7e` / `task-26` CA-05 测量 ✅ `aca53da0` | 四段全绿：探针 79/79、4/4 + 7/7 变异、gate 13/13 PASS、CA-05 `maxPerTick=2` 判保留。**待 F 按序合入三条分支**（`task/viewmodel-bob`、`task/ca09-array-prop`、`task/ca04-n18-vmfov`、`task/ca05-measure`） |
-| 5 | A | 九补丁 `0001→0002→0003→0008→0004→0005→0006→0007→0009` | **必须逐路径 `git add` 后 `--3way`**（否则报 does not match index 且整个 0001 一行不进）；与 `db3-s2` 仅 1 处手工并集（`native/src/bsp_map.cpp`，`bsp_map.h:613/615` 在 `--3way` 下 clean）；`verify-all.sh:396` pin=61（`:260` 是含 `exe_count=17` 的历史注释，不能用第一处匹配） |
-| 6 | C | 6 个 DEFERRED 门禁 + 补 `entity_dormant.cpp` 进 PRODUCT_TUS + D-85 门禁装机 + `l14-run-v4` 落盘 | 进锁前过三道静态检查；四件交付已在 `work/group-c/window6/` |
+| ~~4~~ **已完成并合入** | D | `task-13` ✅ `a3069cc9` / `task-14` CA-09 ✅ `164ed156` / `task-25` CA-04+N18 ✅ `a7634b7e` / `task-26` CA-05 测量 ✅ `aca53da0` | 四段全绿并已按 `ca05→ca09→bob→vmfov` 合入 `21afad0b`（零冲突），合入后 clean 构建 rc=0 / warnings=0 / exe_count=63，七探针全 PASS，两族 pin SAME |
+| ~~5~~ **已完成** | A | 九补丁 `0001→0002→0003→0008→0004→0005→0006→0007→0009` | 已落 `4d9e1dae` 并推送；`bsp_map.cpp` 一处并集（ours 在前，+31/−0）、并集后必须 `git add` 清 `git ls-files -u`；两族 pin SAME |
+| 6 | C | 6 个 DEFERRED 门禁 + 补 `entity_dormant.cpp` 进 PRODUCT_TUS + D-85 门禁装机 + `l14-run-v4` 落盘 + **修 `hltv-camera-probe-check.sh` 判据（精确 1065 → 下限 176 + 分子==分母）** | 进锁前过三道静态检查；四件交付已在 `work/group-c/window6/`；D-85 已装 v2 `ac766532…`；hltv 真 exe 今天可跑（`build-nmake/hltv_camera_probe.exe` 存在） |
 | 7 | lead/F | D84-6 phase1 替代读数（速度无关性 + 5 次重复） | `d846-speed-invariance.sh`，约 35–40 min |
 | **8（新增）** | **E / D / F** | **`LT-1`～`LT-4` Clean-Matte 竞技光照档落地（默认关，不破现有 pin）** | 依赖 `CA-03`；先交带 `[S]` 出处的补丁包给 C 审，F 落 `main.cpp` 开关 |
 
@@ -210,6 +225,8 @@
 | `brush-entity-check.sh:340` | `label: unbound variable`（`set -u`） | **CLOSED（窗口 2）** |
 | `export_audio_mix_probe.sh` PRODUCT_TUS | 缺 `entity_dormant.cpp` ⇒ `capture-sequence` 必红 | OPEN（窗口 6，补丁已在 `work/group-c/window6/`） |
 | `task-13` 采样窗口 | 120 步不足以到达 lateral 峰（1.503754 vs 1.6） | **CLOSED（窗口 4 A 段，改 200 步）** |
+| `verify-all.sh` exe_count pin | 长期少 1（pin 55 而实际 58→59），窗口 5 后应为 62、窗口 4 合入后 63 | **CLOSED（`f40855c4`，pin=63 并写清口径）** |
+| `hltv-camera-probe-check.sh` 判据写死 1065 | 真 exe 今天 `1101/1101` ⇒ 门禁假红；包文档权威判据是「下限 176 + 分子==分母」 | **OPEN（C，窗口 6 已派）** |
 | SendTable 解析侧 array prop 无覆盖 | 探针 `makeArraySummary`（`native/tools/entity_message_fixture_probe.cpp:580-615`）直接构造结构，不喂 SendTable ⇒ `native/src/demo_header_net.cpp:134-136` 未被任何探针覆盖 | **OPEN（D，下轮补探针）** |
 | `gate-task25.sh` 对 STV demo 假红 | STV demo `bodyDrew=0` ⇒ `weaponNear=0`，6 条判据 FAIL 而非 INVALID；只有 POV demo 能过 | **OPEN（D，门禁应把 bodyDrew=0 判 INVALID）** |
 
