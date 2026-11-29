@@ -26,8 +26,12 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -668,6 +672,208 @@ void fixtureArrayProperty() {
   }
 }
 
+// ------------------------------------- CA-09 array element, through the parser
+
+// The fixture above builds its summary by hand, so it proves the element
+// scaling but says nothing about where arrayElementLowValue, HighValue and
+// HasFloatRange come from. They come from message parsing: the engine emits the
+// element's own SendProp immediately before the array prop that uses it
+// (SENDINFO_ARRAY, source-sdk-2013 public/dt_send.h:587) carrying
+// SPROP_INSIDEARRAY (public/dt_common.h:59), and readDataTableBody folds that
+// element prop into the array it precedes (demo_header_net.cpp:123-138).
+//
+// This fixture drives the real parser instead: a synthetic .dem whose
+// svc_DataTable entry carries the body below, through parseDemoHeader ->
+// indexDemoCommands -> scanKnownDemoMessages, which is the path the product
+// runs (demo_header.cpp:279-288). Delete the fold and these assertions fail;
+// a hand-built summary cannot notice.
+//
+// The body is what the engine sends for
+// game/shared/baseviewmodel_shared.cpp:576,
+// SendPropFloat(m_flPoseParameter, 8, 0, 0.0f, 1.0f), next to an Int prop.
+// elementFlags exists so the negative control can clear SPROP_INSIDEARRAY and
+// change nothing else about the body.
+std::vector<std::uint8_t> dataTableArrayBody(std::uint32_t elementFlags) {
+  BitWriter writer;
+  writer.write(1, 1);
+  writer.write(0, 1);
+  writer.writeString("DT_TestViewModel");
+  writer.write(3, 10);
+  // m_iHealth: SendPropInt(..., 8, SPROP_UNSIGNED).
+  writer.write(0, 5);
+  writer.writeString("m_iHealth");
+  writer.write(1, 16);
+  writer.write(0u, 32);
+  writer.write(0u, 32);
+  writer.write(8, 7);
+  // m_flPoseParameter element prop: SendPropFloat(8, 0, 0.0f, 1.0f).
+  writer.write(1, 5);
+  writer.writeString("m_flPoseParameter");
+  writer.write(elementFlags, 16);
+  writer.write(0x00000000u, 32);
+  writer.write(0x3F800000u, 32);
+  writer.write(8, 7);
+  // m_flPoseParameter array: element count plus the shared element type.
+  writer.write(5, 5);
+  writer.writeString("m_flPoseParameter");
+  writer.write(0, 16);
+  writer.write(8, 10);
+  writer.write(0, 1);
+  writer.write(1, 16);
+  writer.write(0, 16);
+  writer.writeString("CTestViewModel");
+  writer.writeString("DT_TestViewModel");
+  writer.padToByte();
+  return writer.bytes;
+}
+
+// A demo the indexer accepts: 1072-byte header, protocol-4 command framing, one
+// packet that decodes (scanKnownDemoMessages requires packetsScanned > 0), the
+// command-6 body under test, and a three-byte DEM_STOP.
+std::vector<std::uint8_t> syntheticDataTableDemo(const std::vector<std::uint8_t>& dataTableBody) {
+  std::vector<std::uint8_t> bytes(1072, 0);
+  const char signature[8] = {'H', 'L', '2', 'D', 'E', 'M', 'O', 0};
+  std::memcpy(bytes.data(), signature, sizeof(signature));
+  const auto setI32 = [&bytes](std::size_t offset, std::int32_t value) {
+    std::memcpy(bytes.data() + offset, &value, 4);
+  };
+  setI32(8, 4);    // demoProtocol 4: every command but DEM_STOP carries a player slot
+  setI32(12, 24);  // networkProtocol > 23: svc_CreateStringTable lengths are varints
+  std::memcpy(bytes.data() + 536, "cp_synthetic", 12);
+  const auto appendI32 = [&bytes](std::int32_t value) {
+    const std::uint8_t raw[4] = {static_cast<std::uint8_t>(value & 0xff),
+                                 static_cast<std::uint8_t>((value >> 8) & 0xff),
+                                 static_cast<std::uint8_t>((value >> 16) & 0xff),
+                                 static_cast<std::uint8_t>((value >> 24) & 0xff)};
+    bytes.insert(bytes.end(), raw, raw + 4);
+  };
+  // The player slot comes AFTER the tick (demo_header_core.cpp:120-140); writing
+  // it first leaves the framing intact but the tick reads back multiplied.
+  const auto beginCommand = [&bytes, &appendI32](std::uint8_t command, std::int32_t tick) {
+    bytes.push_back(command);
+    appendI32(tick);
+    bytes.push_back(0);
+  };
+  beginCommand(2, 0);
+  bytes.insert(bytes.end(), 84u, 0);  // 76-byte cmdinfo + in/out int32; nothing reads them here
+  appendI32(1);
+  bytes.push_back(0);  // payload {0} is one net_NOP, which counts as decoded
+  beginCommand(6, 0);
+  appendI32(static_cast<std::int32_t>(dataTableBody.size()));
+  bytes.insert(bytes.end(), dataTableBody.begin(), dataTableBody.end());
+  bytes.push_back(7);
+  for (int i = 0; i < 3; ++i) bytes.push_back(0);
+  return bytes;
+}
+
+struct WireScan {
+  bool scanOk = false;
+  DemoNetworkSummary summary;
+};
+
+// scanKnownDemoMessages reads from a path, so the fixture reaches disk: it is
+// the only public entry point that runs the command-6 body (demo_header.cpp:279).
+bool scanSyntheticDataTable(const std::vector<std::uint8_t>& bytes, WireScan& out) {
+  static std::size_t sequence = 0;
+  std::error_code error;
+  const std::filesystem::path directory = std::filesystem::temp_directory_path(error);
+  if (error) return false;
+  const std::filesystem::path path = directory
+      / ("t35_datatable_" + std::to_string(++sequence) + "_"
+         + std::to_string(reinterpret_cast<std::uintptr_t>(&bytes)) + ".dem");
+  {
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    if (!file) return false;
+    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    if (!file) return false;
+  }
+  tf2::native::DemoHeader header;
+  tf2::native::DemoIndex index;
+  const bool indexed = tf2::native::parseDemoHeader(bytes, header)
+      && tf2::native::indexDemoCommands(bytes, header, index);
+  if (indexed) {
+    out.summary.networkProtocol = header.networkProtocol;
+    out.scanOk = tf2::native::scanKnownDemoMessages(path, index, out.summary);
+  }
+  std::filesystem::remove(path, error);
+  return out.scanOk;
+}
+
+void fixtureDataTableArrayElement() {
+  std::cout << "-- CA-09 array element through the data table parser\n";
+
+  // Only the Array prop carries a range; finding by type is what keeps the
+  // negative control from matching the element prop that shares its name.
+  const auto findArrayProp = [](const std::vector<SendPropSchema>& props) -> const SendPropSchema* {
+    for (const SendPropSchema& prop : props) {
+      if (prop.type == SendPropType::Array) return &prop;
+    }
+    return nullptr;
+  };
+
+  WireScan scanned;
+  check(scanSyntheticDataTable(syntheticDataTableDemo(dataTableArrayBody(256u)), scanned),
+        "datatable wire: synthetic demo indexed and scanned");
+  const DemoNetworkSummary& summary = scanned.summary;
+  check(summary.packetsScanned == 1 && summary.malformedPackets == 0,
+        "datatable wire: one packet scanned, none malformed");
+  check(summary.dataTablePacketCount == 1, "datatable wire: command-6 body parsed as a data table");
+  check(summary.dataTableServerClassCount == 1, "datatable wire: body kept its server class count");
+  check(summary.sendTableSchemas.size() == 1, "datatable wire: body built one table");
+  if (summary.sendTableSchemas.size() != 1) return;
+  const SendTableSchema& table = summary.sendTableSchemas[0];
+  check(table.name == "DT_TestViewModel", "datatable wire: table keeps its name");
+  check(table.props.size() == 2, "datatable wire: element prop folded into the array, not kept apart");
+  check(table.flattenedProps.size() == 2, "datatable wire: flatten keeps both leaf props");
+
+  const SendPropSchema* pose = findArrayProp(table.props);
+  check(pose != nullptr, "datatable wire: array prop present");
+  if (pose == nullptr) return;
+  check(pose->name == "m_flPoseParameter", "datatable wire: array prop keeps its name");
+  check(pose->elementCount == 8, "datatable wire: array keeps elementCount 8");
+  check(pose->arrayElementType == SendPropType::Float, "datatable wire: element type came from the element prop");
+  check(pose->arrayElementFlags == 256, "datatable wire: element flags came from the element prop");
+  check(pose->arrayElementBitCount == 8, "datatable wire: element bitCount came from the element prop");
+  check(std::fabs(pose->arrayElementLowValue - 0.0f) <= 1e-6f,
+        "datatable wire: element low 0.0 came from the element prop");
+  check(std::fabs(pose->arrayElementHighValue - 1.0f) <= 1e-6f,
+        "datatable wire: element high 1.0 came from the element prop");
+  check(pose->arrayElementHasFloatRange, "datatable wire: element float-range flag came from the element prop");
+
+  // The decoder reads the flattened list, so the range has to survive flatten.
+  const SendPropSchema* flattenedPose = findArrayProp(table.flattenedProps);
+  check(flattenedPose != nullptr, "datatable wire: array prop survives flatten");
+  if (flattenedPose == nullptr) return;
+  check(std::fabs(flattenedPose->arrayElementHighValue - 1.0f) <= 1e-6f,
+        "datatable wire: flatten keeps the element high 1.0");
+  check(flattenedPose->arrayElementHasFloatRange, "datatable wire: flatten keeps the element float-range flag");
+
+  // Negative control: the same body with SPROP_INSIDEARRAY cleared. The element
+  // prop is then an ordinary prop, nothing is folded, and the array keeps its
+  // defaults -- which is what the assertions above would be reading if the fold
+  // were removed from the parser.
+  WireScan control;
+  check(scanSyntheticDataTable(syntheticDataTableDemo(dataTableArrayBody(0u)), control),
+        "datatable wire control: same body without INSIDEARRAY still scans");
+  check(control.summary.dataTablePacketCount == 1, "datatable wire control: body still parses");
+  check(control.summary.malformedPackets == 0, "datatable wire control: no malformed packets");
+  if (control.summary.sendTableSchemas.size() != 1) {
+    check(false, "datatable wire control: body built one table");
+    return;
+  }
+  const SendTableSchema& controlTable = control.summary.sendTableSchemas[0];
+  check(controlTable.props.size() == 3, "datatable wire control: without INSIDEARRAY nothing is folded");
+  const SendPropSchema* controlPose = findArrayProp(controlTable.props);
+  check(controlPose != nullptr, "datatable wire control: array prop still present");
+  if (controlPose == nullptr) return;
+  check(!controlPose->arrayElementHasFloatRange,
+        "datatable wire control: array element float-range stays default");
+  check(std::fabs(controlPose->arrayElementHighValue - 0.0f) <= 1e-6f,
+        "datatable wire control: array element high stays 0.0");
+  check(controlPose->arrayElementType == SendPropType::Int,
+        "datatable wire control: array element type stays default");
+}
+
 }  // namespace
 
 int main() {
@@ -675,6 +881,7 @@ int main() {
   fixtureMessageLayouts();
   fixtureEntityUpdates();
   fixtureArrayProperty();
+  fixtureDataTableArrayElement();
   std::cout << "fixture_failures=" << g_failures << '\n';
   return g_failures == 0 ? 0 : 1;
 }
