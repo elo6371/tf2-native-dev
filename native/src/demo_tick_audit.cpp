@@ -221,6 +221,18 @@ void DemoTickAuditCapture::observeViewModelProperty(const DemoNetworkSummary& su
     entry.lastSequence = number;
   } else if (isParity) {
     ++entry.parityWrites;
+    if (entry.parityLastWriteTick >= 0 && serverTick < entry.parityLastWriteTick) {
+      entry.parityTickMonotonic = false;
+    }
+    entry.parityLastWriteTick = serverTick;
+    if (entry.parityCurrentTick != serverTick) {
+      entry.parityCurrentTick = serverTick;
+      entry.parityWritesThisTick = 0;
+    }
+    if (++entry.parityWritesThisTick > entry.parityMaxWritesPerTick) {
+      entry.parityMaxWritesPerTick = entry.parityWritesThisTick;
+      entry.parityMaxWritesTick = serverTick;
+    }
     if (entry.haveParity && number != entry.lastParity) ++entry.parityChanges;
     entry.haveParity = true;
     entry.lastParity = number;
