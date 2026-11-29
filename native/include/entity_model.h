@@ -270,6 +270,15 @@ enum class PlayerWeaponRefusal {
   WorldModelIndexZero,       // m_iWorldModelIndex is 0 (Source's "no model")
   WorldModelIndexOutOfRange, // the index is outside 1..0xffff
   WorldModelNotDeclared,     // in range, but modelprecache never declared it
+  // The two below are NOT resolution failures: the body was named and the weapon
+  // still must not be drawn. [S] game/client/c_basecombatweapon.cpp,
+  // C_BaseCombatWeapon::ShouldDraw, makes the same two admissions before :401
+  // even picks the model: IsEffectActive( EF_NODRAW ) at :407 and
+  // m_iState == WEAPON_IS_ACTIVE at :416 (player-owned weapons: :443-447).
+  // A hidden weapon and a stowed weapon paint differently, so they get
+  // different names instead of one "notShown" that a trace cannot act on.
+  EffectNoDraw,              // m_fEffects has EF_NODRAW: present, hidden
+  WeaponNotActive,           // m_iState != WEAPON_IS_ACTIVE: carried, not drawn
 };
 
 const char* playerWeaponRefusalName(PlayerWeaponRefusal refusal);
@@ -285,6 +294,15 @@ struct PlayerWeaponLookup {
   std::string weaponClassName;
   bool hasWorldModelIndex = false;
   std::int64_t worldModelIndex = 0;
+  // The two admission readings the refusals above are decided on, kept so a
+  // trace can print what was read instead of only that a refusal happened.
+  // `has*Slot` separates "the demo sent 0" from "the demo never sent the slot":
+  // only the former is a reading, and only a reading may refuse -- see the
+  // comment on the check itself in entity_model.cpp.
+  bool hasEffectsSlot = false;
+  std::int64_t effects = 0;
+  bool hasWeaponStateSlot = false;
+  std::int64_t weaponState = 0;
   // Non-empty exactly when the lookup succeeded, which is the same invariant
   // ViewModelWeaponBodyLookup holds and for the same reason: a refusal must not
   // be able to pass for a success by leaving a path behind.

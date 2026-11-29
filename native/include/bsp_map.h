@@ -687,6 +687,10 @@ public:
   // misses.
   static bool leafAmbientAt(BspMap& map, float x, float y, float z, BspLeafAmbientCube& out);
   static const char* leafAmbientModeName(BspLeafAmbientMode mode);
+  // Decodes one raw VBSP lump (supporting uncompressed and "LZMA"-packed lumps)
+  // using the same LzmaDecode path BspParser::parse uses.
+  static bool decodeLumpBytes(const std::vector<std::uint8_t>& fileBytes,
+    int lumpIndex, std::vector<std::uint8_t>& outBytes, std::string* error = nullptr);
 };
 
 // DB-3 S2: brush entity class taxonomy helpers (pure functions, unit/probe testable).

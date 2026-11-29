@@ -656,6 +656,150 @@ bool runSelfTest() {
     if (apiMatches != shapeCount) return false;
     if (tickRoundTrip != shapeCount) return false;
   }
+
+  // -------------------------------------------------------------------------
+  // Player weapon admission fixture (WA-1).
+  //
+  // findPlayerWeaponInput answers "can the held weapon's body be named". That is
+  // not the question [S] game/client/c_basecombatweapon.cpp:399-452
+  // C_BaseCombatWeapon::ShouldDraw asks before it draws anything, and the attach
+  // pass used to draw whatever resolved. Two further admissions come first
+  // there: an EF_NODRAW weapon is hidden (:407) and a weapon whose owner is a
+  // player draws only while m_iState == WEAPON_IS_ACTIVE (:416, :443-447). Both
+  // properties are in the send table (DT_BaseEntity.m_fEffects UnsignedInt,
+  // DT_BaseCombatWeapon.m_iState UnsignedInt), so both are readable from a demo
+  // rather than assumed to exist.
+  //
+  // One player (entity 1) holds one weapon (entity 3, m_iWorldModelIndex 12)
+  // that resolves on its own; each case edits only the weapon's two admission
+  // slots, so a case that is right for the wrong reason shows up as a wrong
+  // refusal name in the print below:
+  //
+  //   A  state 2, effects absent      -> drawn, and the state slot was read
+  //   B  state 2, effects 0x20        -> effectNoDraw
+  //   C  state 2, effects 0x21        -> effectNoDraw (a bit, not a value)
+  //   D  state 2, effects 0x01        -> drawn (another EF_ bit is not NODRAW)
+  //   E  state 1, effects 0           -> weaponNotActive
+  //   F  state 1, effects 0x20        -> effectNoDraw: [S] asks NODRAW first
+  //   G  both slots absent            -> drawn: an absent slot is not a reading
+  //   H  state 3, effects 0           -> weaponNotActive (any non-2, not just 1)
+  //   I  world index 0, effects 0x20  -> worldModelIndexZero: [S]:401 asks for
+  //                                      the model index before both of these
+  // -------------------------------------------------------------------------
+  {
+    std::vector<tf2::native::EntityState> waStates(4);
+    for (auto& waState : waStates) waState.classId = 0;
+    std::vector<tf2::native::ServerClassSchema> waSchemas(1);
+    waSchemas[0].id = 0;
+    waSchemas[0].name = "CTFWeaponBase";
+    std::unordered_map<std::uint16_t, std::string> waPrecache;
+    waPrecache[12] = "models/weapons/w_models/w_rocketlauncher.mdl";
+    const auto setWaInt = [&waStates](std::size_t entity, const char* name, std::int64_t value) {
+      tf2::native::EntityPropertyValue prop;
+      prop.type = tf2::native::SendPropType::Int;
+      prop.intValue = value;
+      waStates[entity].properties[name] = prop;
+    };
+    const auto clearWa = [&waStates](std::size_t entity, const char* name) {
+      waStates[entity].properties.erase(name);
+    };
+    const char* kWaHandleKey = "DT_BasePlayer.m_hActiveWeapon";
+    const char* kWaWorldKey = "DT_BaseCombatWeapon.m_iWorldModelIndex";
+    const char* kWaEffectsKey = "DT_BaseEntity.m_fEffects";
+    const char* kWaStateKey = "DT_BaseCombatWeapon.m_iState";
+    // Player 1 holds weapon 3: handle = (serial 1 << 11) | 3.
+    setWaInt(1, kWaHandleKey, static_cast<std::int64_t>((1u << 11) | 3u));
+    setWaInt(3, kWaWorldKey, 12);
+    std::size_t waDrawn = 0, waNoDraw = 0, waInactive = 0, waOtherRefusal = 0;
+    std::size_t waPathLeak = 0, waSlotRead = 0;
+    const auto waCase = [&](const char* label, bool effectsSet, std::int64_t effectsValue,
+                            bool stateSet, std::int64_t stateValue) {
+      if (effectsSet) setWaInt(3, kWaEffectsKey, effectsValue);
+      else clearWa(3, kWaEffectsKey);
+      if (stateSet) setWaInt(3, kWaStateKey, stateValue);
+      else clearWa(3, kWaStateKey);
+      const auto waLookup =
+        tf2::native::findPlayerWeaponInput(waStates, waSchemas, 1, waPrecache);
+      std::fprintf(stderr,
+                   "  weapon-admission-fixture case=%s effects=%s/%lld state=%s/%lld "
+                   "refusal=%s path=%s\n",
+                   label, waLookup.hasEffectsSlot ? "read" : "absent",
+                   static_cast<long long>(waLookup.effects),
+                   waLookup.hasWeaponStateSlot ? "read" : "absent",
+                   static_cast<long long>(waLookup.weaponState),
+                   tf2::native::playerWeaponRefusalName(waLookup.refusal),
+                   waLookup.worldModelPath.empty() ? "<none>" : waLookup.worldModelPath.c_str());
+      if (waLookup.hasEffectsSlot || waLookup.hasWeaponStateSlot) ++waSlotRead;
+      if (waLookup.refusal == tf2::native::PlayerWeaponRefusal::None) ++waDrawn;
+      if (waLookup.refusal == tf2::native::PlayerWeaponRefusal::EffectNoDraw) ++waNoDraw;
+      if (waLookup.refusal == tf2::native::PlayerWeaponRefusal::WeaponNotActive) ++waInactive;
+      if (waLookup.refusal != tf2::native::PlayerWeaponRefusal::None
+          && waLookup.refusal != tf2::native::PlayerWeaponRefusal::EffectNoDraw
+          && waLookup.refusal != tf2::native::PlayerWeaponRefusal::WeaponNotActive) {
+        ++waOtherRefusal;
+      }
+      // The header's invariant, asked directly: a refusal must not be able to
+      // pass for a success by leaving a path behind.
+      if (waLookup.refusal != tf2::native::PlayerWeaponRefusal::None
+          && !waLookup.worldModelPath.empty()) {
+        ++waPathLeak;
+      }
+      return waLookup;
+    };
+    using tf2::native::PlayerWeaponRefusal;
+    const auto waA = waCase("A", false, 0, true, 2);
+    const auto waB = waCase("B", true, 0x20, true, 2);
+    const auto waC = waCase("C", true, 0x21, true, 2);
+    const auto waD = waCase("D", true, 0x01, true, 2);
+    const auto waE = waCase("E", true, 0, true, 1);
+    const auto waF = waCase("F", true, 0x20, true, 1);
+    const auto waG = waCase("G", false, 0, false, 0);
+    const auto waH = waCase("H", true, 0, true, 3);
+    setWaInt(3, kWaWorldKey, 0);
+    const auto waI = waCase("I", true, 0x20, true, 2);
+    std::fprintf(stderr,
+                 "weapon-admission-fixture cases=9 drawn=%zu noDraw=%zu inactive=%zu "
+                 "otherRefusal=%zu pathLeak=%zu slotRead=%zu\n",
+                 waDrawn, waNoDraw, waInactive, waOtherRefusal, waPathLeak, waSlotRead);
+    std::fflush(stderr);
+    if (waDrawn != 3) return false;
+    if (waNoDraw != 4) return false;
+    if (waInactive != 2) return false;
+    if (waOtherRefusal != 1) return false;
+    if (waPathLeak != 0) return false;
+    if (waSlotRead != 15) return false;
+    // Per case: a count that is right for the wrong pair of cases is exactly
+    // what the counters above cannot see.
+    if (waA.refusal != PlayerWeaponRefusal::None) return false;
+    if (waA.worldModelPath != "models/weapons/w_models/w_rocketlauncher.mdl") return false;
+    if (waA.hasEffectsSlot || !waA.hasWeaponStateSlot) return false;
+    if (waB.refusal != PlayerWeaponRefusal::EffectNoDraw) return false;
+    if (!waB.hasEffectsSlot || waB.effects != 0x20) return false;
+    if (!waB.hasWeaponStateSlot || waB.weaponState != 2) return false;
+    if (!waB.worldModelPath.empty()) return false;
+    if (waC.refusal != PlayerWeaponRefusal::EffectNoDraw) return false;
+    if (waD.refusal != PlayerWeaponRefusal::None) return false;
+    if (waD.worldModelPath.empty()) return false;
+    if (waE.refusal != PlayerWeaponRefusal::WeaponNotActive) return false;
+    if (!waE.hasWeaponStateSlot || waE.weaponState != 1) return false;
+    if (!waE.worldModelPath.empty()) return false;
+    // F is the ordering claim: the state test would also refuse this weapon, so
+    // only NODRAW being asked first makes the name effectNoDraw.
+    if (waF.refusal != PlayerWeaponRefusal::EffectNoDraw) return false;
+    if (waG.refusal != PlayerWeaponRefusal::None) return false;
+    if (waG.hasEffectsSlot || waG.hasWeaponStateSlot) return false;
+    if (waH.refusal != PlayerWeaponRefusal::WeaponNotActive) return false;
+    if (!waH.hasWeaponStateSlot || waH.weaponState != 3) return false;
+    // I is the ordering claim against [S]:401: a weapon with no model index is
+    // refused for that reason even though it is also NODRAW.
+    if (waI.refusal != PlayerWeaponRefusal::WorldModelIndexZero) return false;
+    // And the vocabulary the ledger prints is pinned here, because
+    // firstRefusal= carries these strings into every frame's trace.
+    if (std::string(tf2::native::playerWeaponRefusalName(PlayerWeaponRefusal::EffectNoDraw))
+        != "effectNoDraw") return false;
+    if (std::string(tf2::native::playerWeaponRefusalName(PlayerWeaponRefusal::WeaponNotActive))
+        != "weaponNotActive") return false;
+  }
   return true;
 }
 

@@ -58,6 +58,11 @@ include(cmake/tf2-probes-review.cmake)
 # N27 (2026-11-24): the offline export tool, last of the probes because it is the
 # newest domain and nothing downstream links it.
 include(cmake/tf2-probes-export.cmake)
+# R1-b/R1-c (2026-11-29): the collision-world parity probe and the HLTV chase
+# camera unit probe, after export so the existing target order (and therefore
+# the NMAKE build order) is untouched.
+include(cmake/tf2-probes-collision.cmake)
+include(cmake/tf2-probes-camera.cmake)
 include(cmake/tf2-package.cmake)
 # D-54: the identity refresh target, last because it depends on both executables
 # that compile install_lifecycle.cpp and has to be created after them.

@@ -64,6 +64,14 @@ add_library(tf2_core STATIC
   src/asset_root.cpp
   src/asset_lookup.cpp
   src/bsp_map.cpp
+  # R1-b (2026-11-29): the collision world the R1-b parity gate traces against.
+  # Only collision_world_probe references its symbols, so the product link does
+  # not pull this object in.
+  src/collision_world.cpp
+  # R1-c (2026-11-29): the HLTV / player chase camera maths, asserted by
+  # hltv_camera_probe now and wired into the product by R1-d later. Nothing in
+  # the product references it yet, so this object also stays out of the link.
+  src/hltv_camera.cpp
   src/model_loader.cpp
   src/vtf_texture.cpp
   src/vmt_material.cpp

@@ -156,6 +156,18 @@ constexpr std::uint32_t kInvalidEntityIndex = kEntityHandleIndexMask;
 constexpr std::int64_t kObserverModeInEye = 4;
 constexpr std::int64_t kObserverModeChase = 5;
 
+// [S] game/shared/shareddefs.h:260 "#define WEAPON_IS_ACTIVE 2". It is the whole
+// draw admission test for a weapon whose owner is a player
+// (game/client/c_basecombatweapon.cpp:416 and :443-447), which is exactly the
+// case this join is asked about.
+constexpr std::int64_t kWeaponStateActive = 2;
+
+// [S] EF_NODRAW is 0x20 (const.h), read through CBaseEntity::IsEffectActive.
+// The world pass reads the same bit off the same property the same way, so the
+// two passes cannot disagree about what "hidden" means: main.cpp's map loop does
+// readMapInt( state, "m_fEffects", 0 ) & 0x20.
+constexpr std::int64_t kEffectNoDraw = 0x20;
+
 // A ViewModel class is identified by NAME. See the header for why a pinned class
 // id would be the wrong test.
 bool isViewModelClassName(const std::string& className) {
@@ -605,6 +617,8 @@ const char* playerWeaponRefusalName(PlayerWeaponRefusal refusal) {
     case PlayerWeaponRefusal::WorldModelIndexZero: return "worldModelIndexZero";
     case PlayerWeaponRefusal::WorldModelIndexOutOfRange: return "worldModelIndexOutOfRange";
     case PlayerWeaponRefusal::WorldModelNotDeclared: return "worldModelNotDeclared";
+    case PlayerWeaponRefusal::EffectNoDraw: return "effectNoDraw";
+    case PlayerWeaponRefusal::WeaponNotActive: return "weaponNotActive";
   }
   return "unknown";
 }
@@ -682,6 +696,38 @@ PlayerWeaponLookup findPlayerWeaponInput(
   if (worldModelIndex == 0) {
     lookup.refusal = PlayerWeaponRefusal::WorldModelIndexZero;
     lookup.reason = "the weapon's m_iWorldModelIndex is 0";
+    return lookup;
+  }
+  // [S] game/client/c_basecombatweapon.cpp C_BaseCombatWeapon::ShouldDraw: past
+  // the "is there a model" test (:401, the block above) the client asks two
+  // admission questions the attach pass never asked, and either answer is "do
+  // not draw". Both slots are read before either is judged, so the lookup can
+  // report what was actually read even when the first test decides.
+  bool hasEffects = false;
+  const std::int64_t effects = readIntSlot(weaponState, "m_fEffects", hasEffects);
+  lookup.hasEffectsSlot = hasEffects;
+  lookup.effects = effects;
+  bool hasWeaponState = false;
+  const std::int64_t weaponStateValue = readIntSlot(weaponState, "m_iState", hasWeaponState);
+  lookup.hasWeaponStateSlot = hasWeaponState;
+  lookup.weaponState = weaponStateValue;
+  // :407 -- an EF_NODRAW weapon is hidden even while its owner holds it active.
+  // Bit test, not equality: the other EF_* bits travel in the same property.
+  if (hasEffects && (effects & kEffectNoDraw) != 0) {
+    lookup.refusal = PlayerWeaponRefusal::EffectNoDraw;
+    lookup.reason = "the weapon's m_fEffects has EF_NODRAW (0x20) set";
+    return lookup;
+  }
+  // :416 / :443-447 -- for a weapon owned by a player, m_iState ==
+  // WEAPON_IS_ACTIVE is the whole draw test. The property is in the send table
+  // (DT_BaseCombatWeapon.m_iState, UnsignedInt), so a value that arrived is a
+  // real reading. A slot that never arrived is not a reading: refusing on
+  // absence would empty every hand in a snapshot that simply did not carry the
+  // slot, which is a different bug wearing this one's name.
+  if (hasWeaponState && weaponStateValue != kWeaponStateActive) {
+    lookup.refusal = PlayerWeaponRefusal::WeaponNotActive;
+    lookup.reason = "the weapon's m_iState is " + std::to_string(weaponStateValue)
+      + ", not WEAPON_IS_ACTIVE (2)";
     return lookup;
   }
   if (worldModelIndex < 1 || worldModelIndex > 0xffff) {

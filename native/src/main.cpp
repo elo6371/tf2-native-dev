@@ -15402,7 +15402,25 @@ bool outlineVertexExtent = false;
         std::size_t attachRefused = 0;
         std::size_t attachNoHoldPoint = 0;
         std::size_t attachNoWorldMesh = 0;
+        // A2 WA-1: the two admission refusals get their own counters because the
+        // remedy differs -- a NODRAW weapon is still in its holder's hand and
+        // hidden on purpose (EF_NODRAW, [S] game/client/c_basecombatweapon.cpp:407),
+        // a not-active one is holstered (m_iState != WEAPON_IS_ACTIVE, [S] :416).
+        // Folding both into refused= would make "empty hands" unreadable again,
+        // which is the state this counter line exists to end.
+        std::size_t attachRefusedNoDraw = 0;
+        std::size_t attachRefusedInactive = 0;
         std::string attachRefusalFirst = "-";
+        // A2 WA-1, lead decision 1 (2026-11-29): the two admissions below fail
+        // OPEN when the snapshot does not carry the slot -- an absent slot is not
+        // a reading, and refusing on one would empty every hand in a demo that
+        // simply did not describe them (a WA-gate regression wearing this bug's
+        // name). The price of that choice is that a silent pass looks exactly
+        // like code that never ran, so every miss is counted here and the first
+        // one is named on the trace. "no slot" stays distinguishable from
+        // "slot read as 0".
+        std::size_t attachSlotMissing = 0;
+        std::string attachSlotMissingFirst = "-";
         if (playerWeaponAttachEnabled) {
           for (const auto& holder : drawCandidates) {
             if (!holder.transform.hasOrigin || holder.viewModelSkipped) continue;
@@ -15426,11 +15444,34 @@ bool outlineVertexExtent = false;
               static_cast<int>(holder.entityIndex), demoNetworkSummary.modelPrecache);
             if (held.lookup.refusal != tf2::native::PlayerWeaponRefusal::None) {
               ++attachRefused;
+              // A2 WA-1: name the two admission refusals on their own counters so
+              // the ledger can prove they stayed at zero when the feature is off
+              // (task-6 acceptance 2) and so a regression names its own cause.
+              if (held.lookup.refusal == tf2::native::PlayerWeaponRefusal::EffectNoDraw) {
+                ++attachRefusedNoDraw;
+              } else if (held.lookup.refusal == tf2::native::PlayerWeaponRefusal::WeaponNotActive) {
+                ++attachRefusedInactive;
+              }
               if (attachRefusalFirst == "-") {
                 attachRefusalFirst = std::string("ent=") + std::to_string(holder.entityIndex)
                   + ":" + tf2::native::playerWeaponRefusalName(held.lookup.refusal);
               }
               continue;
+            }
+            // The lookup came back drawable, but it may have done so by failing
+            // open on a slot that never arrived. Say so once, by name, so the
+            // absence is auditable instead of invisible (lead decision 1).
+            if (!held.lookup.hasEffectsSlot || !held.lookup.hasWeaponStateSlot) {
+              ++attachSlotMissing;
+              if (attachSlotMissingFirst == "-") {
+                attachSlotMissingFirst = std::string("ent=") + std::to_string(holder.entityIndex)
+                  + ":hasEffects=" + (held.lookup.hasEffectsSlot ? "1" : "0")
+                  + ":hasState=" + (held.lookup.hasWeaponStateSlot ? "1" : "0");
+                traceFmt("wa1: slotMissing weapon=%zu hasEffects=%d hasState=%d",
+                  holder.entityIndex,
+                  held.lookup.hasEffectsSlot ? 1 : 0,
+                  held.lookup.hasWeaponStateSlot ? 1 : 0);
+              }
             }
             // T83 B1: ask the attach's own mesh source instead of accepting the
             // world pass's 64-model cut as final. A weapon that was prepared
@@ -17649,10 +17690,13 @@ bool outlineVertexExtent = false;
           // step dropped a weapon, so "some players have empty hands" is never a
           // mystery in the picture.
           traceFmt("scene: weaponAttach on=1 held=%zu drawn=%zu poseMissing=%zu overBudget=%zu "
-            "refused=%zu noHoldPoint=%zu noWorldMesh=%zu skippedStandalone=%zu firstRefusal=%s",
+            "refused=%zu noHoldPoint=%zu noWorldMesh=%zu skippedStandalone=%zu "
+            "firstRefusal=%s refusedNoDraw=%zu refusedInactive=%zu slotMissing=%zu "
+            "slotMissingFirst=%s",
             heldByPlayer.size(), attachDrawn, attachPoseMissing, attachOverBudget,
             attachRefused, attachNoHoldPoint, attachNoWorldMesh, attachSkippedStandalone,
-            attachRefusalFirst.c_str());
+            attachRefusalFirst.c_str(), attachRefusedNoDraw, attachRefusedInactive,
+            attachSlotMissing, attachSlotMissingFirst.c_str());
           // The mesh source's own books, on their own line: how many weapon
           // models this stage had to build because the world pass did not, and
           // how many it could not build. Counters, so they read the same on

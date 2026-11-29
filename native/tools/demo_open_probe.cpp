@@ -652,7 +652,7 @@ const wchar_t* snapshotStatusText(tf2::native::EntitySnapshotQueryStatus value) 
 
 int wmain(int argc, wchar_t** argv) {
   if (argc < 2) {
-    std::wcerr << L"usage: demo_open_probe [--scan] [--snapshot <tick>] [--hud-census <tick,...>] [--motion-census] [--motion-detect] [--wearable-scan <tick>] [--cosmetics-table <tick>] [--tf-root <dir>] [--camera-tick <tick>] [--events <n>] [--temps <n>] [--tick-audit] [--userinfo] [--userinfo-at <tick,tick,...>] [--userinfo-dump <n>] <demo.dem>\n"
+    std::wcerr << L"usage: demo_open_probe [--scan] [--snapshot <tick>] [--hud-census <tick,...>] [--motion-census] [--motion-detect] [--wearable-scan <tick>] [--cosmetics-table <tick>] [--parent-rows <tick,...>] [--tf-root <dir>] [--camera-tick <tick>] [--events <n>] [--temps <n>] [--tick-audit] [--userinfo] [--userinfo-at <tick,tick,...>] [--userinfo-dump <n>] <demo.dem>\n"
                   L"       demo_open_probe --userinfo-fixture <file>\n"
                   L"       demo_open_probe --wearable-fixture-suite\n"
                   L"       demo_open_probe --wearable-pose-selftest\n";
@@ -913,6 +913,34 @@ int wmain(int argc, wchar_t** argv) {
       return 2;
     }
     cosmeticsTick = static_cast<std::int32_t>(parsed);
+    firstPath += 2;
+  }
+
+  // DB-1 (2026-11-29): --parent-rows <tick[,tick,...]> dumps the parent-chain
+  // reading the product actually uses (tf2::native::resolveEntityWorldMatrix), so a
+  // reference dump can be compared against the code that draws instead of against a
+  // second derivation of the same formula. Off by default: without the switch no new
+  // row can move a pinned gate card.
+  std::vector<std::int32_t> parentRowTicks;
+  if (scan && firstPath + 1 < argc && std::wstring(argv[firstPath]) == L"--parent-rows") {
+    const std::wstring list(argv[firstPath + 1]);
+    std::size_t start = 0;
+    while (start <= list.size()) {
+      const std::size_t comma = list.find(L',', start);
+      const std::wstring item = list.substr(start, comma == std::wstring::npos ? std::wstring::npos : comma - start);
+      if (!item.empty()) {
+        wchar_t* end = nullptr;
+        const long parsed = std::wcstol(item.c_str(), &end, 10);
+        if (end == item.c_str() || *end != L'\0' || parsed < 0
+            || parsed > std::numeric_limits<std::int32_t>::max()) {
+          std::wcerr << L"invalid parent-rows tick\n";
+          return 2;
+        }
+        parentRowTicks.push_back(static_cast<std::int32_t>(parsed));
+      }
+      if (comma == std::wstring::npos) break;
+      start = comma + 1;
+    }
     firstPath += 2;
   }
 
@@ -1194,7 +1222,7 @@ int wmain(int argc, wchar_t** argv) {
     firstPath += 2;
   }
   if (firstPath >= argc) {
-    std::wcerr << L"usage: demo_open_probe [--scan] [--snapshot <tick>] [--hud-census <tick,...>] [--motion-census] [--motion-detect] [--wearable-scan <tick>] [--cosmetics-table <tick>] [--tf-root <dir>] [--camera-tick <tick>] [--events <n>] [--temps <n>] [--tick-audit] [--userinfo] [--userinfo-dump <n>] [--userinfo-at a,b,a] [--entity-transform-track] [--entity-transform-stride <n>] <demo.dem>\n";
+    std::wcerr << L"usage: demo_open_probe [--scan] [--snapshot <tick>] [--hud-census <tick,...>] [--motion-census] [--motion-detect] [--wearable-scan <tick>] [--cosmetics-table <tick>] [--parent-rows <tick,...>] [--tf-root <dir>] [--camera-tick <tick>] [--events <n>] [--temps <n>] [--tick-audit] [--userinfo] [--userinfo-dump <n>] [--userinfo-at a,b,a] [--entity-transform-track] [--entity-transform-stride <n>] <demo.dem>\n";
     return 2;
   }
   // N04/D46: a caller that checks the exit status must be able to tell a parsed
@@ -1216,6 +1244,8 @@ int wmain(int argc, wchar_t** argv) {
     std::string tickAuditText;
     // task-39 evidence: wearable rows, empty unless --wearable-scan was given.
     std::string wearableDumpText;
+    // DB-1 evidence: parent-chain rows, empty unless --parent-rows was given.
+    std::string parentDumpText;
     // task-40 evidence: the attribution table, empty unless --cosmetics-table was
     // given. Kept out of wearableDumpText so the gate-card bytes stay put.
     std::string cosmeticsTableText;
@@ -2619,6 +2649,111 @@ int wmain(int argc, wchar_t** argv) {
           propsDumpText += hudBody;
         }
       }
+      if (!parentRowTicks.empty()) {
+        // DB-1: one row per live entity per requested tick. The world position is
+        // resolveEntityWorldMatrix's answer -- the same function the world pass
+        // draws with (native/src/main.cpp:14822) -- so a disagreement with the
+        // reference is a disagreement about the renderer, not about this probe.
+        // An entity the resolver refuses keeps its row with ok=0 and the reason:
+        // dropping it would let "refused" pass for "absent".
+        const auto parentField = [](std::int64_t value, bool readable) {
+          return readable ? std::to_string(value) : std::string("-");
+        };
+        for (const std::int32_t parentTick : parentRowTicks) {
+          std::vector<tf2::native::EntityState> parentStates;
+          std::int32_t parentResolvedTick = parentTick;
+          const auto parentStatus = tf2::native::queryEntitySnapshotAtOrBeforeTick(
+            summary, parentTick, parentStates, &parentResolvedTick);
+          const bool parentAvailable =
+              parentStatus == tf2::native::EntitySnapshotQueryStatus::Available
+              || parentStatus == tf2::native::EntitySnapshotQueryStatus::Checkpoint;
+          std::size_t parentRows = 0, parentOk = 0, parentRefused = 0;
+          std::size_t parentWithParent = 0, parentWithAttachment = 0;
+          if (parentAvailable) {
+            for (std::size_t entityIndex = 0; entityIndex < parentStates.size(); ++entityIndex) {
+              const tf2::native::EntityState& state = parentStates[entityIndex];
+              if (state.classId < 0) continue;
+              const std::string* className = serverClassName(summary, state.classId);
+              std::int64_t moveParent = 0;
+              bool hasMoveParent = rankedInt(state, "m_hMoveParent", moveParent);
+              if (!hasMoveParent) hasMoveParent = rankedInt(state, "moveparent", moveParent);
+              std::uint32_t parentIndex = 0;
+              const bool parentIndexed = hasMoveParent && wearableHandleIndex(moveParent, parentIndex);
+              if (parentIndexed) ++parentWithParent;
+              std::int64_t attachment = 0;
+              const bool hasAttachment = rankedInt(state, "m_iParentAttachment", attachment);
+              if (hasAttachment && attachment != 0) ++parentWithAttachment;
+              float origin[3] = {0.0f, 0.0f, 0.0f};
+              bool originComplete = false;
+              const bool hasOrigin = rankedVector(state, "m_vecOrigin", origin, &originComplete);
+              float angles[3] = {0.0f, 0.0f, 0.0f};
+              bool anglesComplete = false;
+              const bool hasAngles = rankedVector(state, "m_angRotation", angles, &anglesComplete);
+              char originText[64] = "-";
+              if (hasOrigin && originComplete) {
+                std::snprintf(originText, sizeof(originText), "%.4f,%.4f,%.4f",
+                  static_cast<double>(origin[0]), static_cast<double>(origin[1]),
+                  static_cast<double>(origin[2]));
+              }
+              char anglesText[64] = "-";
+              if (hasAngles && anglesComplete) {
+                std::snprintf(anglesText, sizeof(anglesText), "%.4f,%.4f,%.4f",
+                  static_cast<double>(angles[0]), static_cast<double>(angles[1]),
+                  static_cast<double>(angles[2]));
+              }
+              std::array<float, 12> matrix;
+              std::string refusalText;
+              const bool resolved =
+                  tf2::native::resolveEntityWorldMatrix(parentStates, entityIndex, matrix, refusalText);
+              char worldText[96] = "-";
+              if (resolved) {
+                std::snprintf(worldText, sizeof(worldText), "%.4f,%.4f,%.4f",
+                  static_cast<double>(matrix[3]), static_cast<double>(matrix[7]),
+                  static_cast<double>(matrix[11]));
+                ++parentOk;
+              } else {
+                ++parentRefused;
+                if (refusalText.empty()) refusalText = "unnamed";
+              }
+              ++parentRows;
+              parentDumpText += "parent_row\t";
+              parentDumpText += std::to_string(parentTick);
+              parentDumpText += '\t';
+              parentDumpText += std::to_string(parentResolvedTick);
+              parentDumpText += '\t';
+              parentDumpText += std::to_string(entityIndex);
+              parentDumpText += '\t';
+              parentDumpText += className != nullptr ? *className : std::string("<unknown>");
+              parentDumpText += '\t';
+              parentDumpText += originText;
+              parentDumpText += '\t';
+              parentDumpText += anglesText;
+              parentDumpText += '\t';
+              parentDumpText += parentField(moveParent, hasMoveParent);
+              parentDumpText += '\t';
+              parentDumpText += parentIndexed ? std::to_string(parentIndex) : std::string("-");
+              parentDumpText += '\t';
+              parentDumpText += parentField(attachment, hasAttachment);
+              parentDumpText += '\t';
+              parentDumpText += resolved ? "1" : "0";
+              parentDumpText += '\t';
+              parentDumpText += worldText;
+              parentDumpText += '\t';
+              parentDumpText += resolved ? "-" : refusalText;
+              parentDumpText += '\n';
+            }
+          }
+          parentDumpText += "parent_rows\ttick\t" + std::to_string(parentTick)
+            + "\tresolved\t" + std::to_string(parentAvailable ? parentResolvedTick : -1)
+            + "\tavailable\t" + (parentAvailable ? "1" : "0")
+            + "\trows\t" + std::to_string(parentRows)
+            + "\tok\t" + std::to_string(parentOk)
+            + "\trefused\t" + std::to_string(parentRefused)
+            + "\tparented\t" + std::to_string(parentWithParent)
+            + "\tattachment\t" + std::to_string(parentWithAttachment) + "\n";
+        }
+      }
+
       if (wearableTick >= 0) {
         // task-39 gate. The three questions the gate asks are all about the SAME
         // tick, so they are answered from a single snapshot: reading once per
@@ -2849,7 +2984,8 @@ int wmain(int argc, wchar_t** argv) {
       std::cout.flush();
     }
     if (!eventDump.empty() || !userInfoDumpText.empty() || !propsDumpText.empty()
-        || !tempDumpText.empty() || !wearableDumpText.empty() || !cosmeticsTableText.empty()) {
+        || !tempDumpText.empty() || !wearableDumpText.empty() || !cosmeticsTableText.empty()
+        || !parentDumpText.empty()) {
       std::wcout.flush();
       std::cout.write(eventDump.data(), static_cast<std::streamsize>(eventDump.size()));
       std::cout.write(userInfoDumpText.data(), static_cast<std::streamsize>(userInfoDumpText.size()));
@@ -2857,6 +2993,7 @@ int wmain(int argc, wchar_t** argv) {
       std::cout.write(tempDumpText.data(), static_cast<std::streamsize>(tempDumpText.size()));
       std::cout.write(wearableDumpText.data(), static_cast<std::streamsize>(wearableDumpText.size()));
       std::cout.write(cosmeticsTableText.data(), static_cast<std::streamsize>(cosmeticsTableText.size()));
+      std::cout.write(parentDumpText.data(), static_cast<std::streamsize>(parentDumpText.size()));
       std::cout.flush();
     }
   }

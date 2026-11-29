@@ -374,9 +374,39 @@ tail -6 "$OUT/1-build.txt"
 # 2026-11-22: 53 -> 55. The build produced 55 executables and native/cmake/
 # declares 55 add_executable() targets; the pin had not moved with the list.
 # The anchors also accept a trailing CR (see step 3).
+# 2026-11-29: 55 -> 58. Three targets had been added since the pin last moved and
+# none of them moved it: video_export (tf2-probes-export.cmake, e507000b
+# 2026-11-24), entity_dormant_probe (tf2-probes-protocol.cmake, 84162234
+# 2026-11-27) and animation_phase_tick_pure_probe (tf2-probes-animation.cmake,
+# 780adc0e 2026-11-28), so the build tree already held 58 .exe files against a
+# pin of 55 -- a build that dropped all three would still have satisfied it.
+# This patch repairs only that ledger error. The next patch moves 58 -> 60 when
+# R1-b/R1-c add collision_world_probe and hltv_camera_probe, so this correction
+# can be reverted on its own without the feature riding along.
+# 2026-11-29: 58 -> 60. R1-b adds collision_world_probe
+# (tf2-probes-collision.cmake) and R1-c adds hltv_camera_probe
+# (tf2-probes-camera.cmake). Neither is declared EXCLUDE_FROM_ALL, so both must
+# appear in the build and the pin has to move with them.
+# 2026-11-29: 60 -> 61. R1-c's D-48 supplementary checks
+# (native/tools/hltv_camera_d48_test.cpp) get their own target hltv_camera_d48_probe:
+# the file has its own main(), so it cannot share hltv_camera_probe's, and a test
+# binary with no target is a compile check that no gate ever runs.
+#
+# 2026-11-30: 61 -> 62. THE 61 WAS ONE SHORT. Counted on the landed tree:
+#   grep -h '^add_executable(' native/CMakeLists.txt native/cmake/*.cmake | wc -l  = 62
+#   build-cmake.sh over a clean tree      -> exe_count=62   (62 files in native/build-nmake)
+# CA-02b (6961d662) added entity_interp_view_probe to tf2-probes-protocol.cmake, so
+# the whole count went 58 -> 59 -> ... without this pin noticing; on top of that the
+# 61 was already wrong for its own three targets. Checked against the revision ladder
+# so this is not a guess: b2f8fce3 and 806b1e6c declare 58, 6961d662 and ee690391
+# declare 59, and the 9-patch R1-b/R1-c window (collision_world_probe,
+# hltv_camera_probe, hltv_camera_d48_probe = +3) lands on 62. Because build-cmake.sh
+# counts .exe FILES, this pin only holds on a clean build tree: a stale extra .exe
+# (e.g. native/build-nmake/probe_copy.exe, left by an ad-hoc probe run) makes the
+# count read 63 and the gate red for a reason that is not the build's.
 if grep -q 'cmake_build_rc=0' "$OUT/1-build.txt" \
    && grep -qE $'^errors=0\r?$' "$OUT/1-build.txt" \
-   && grep -qE $'^exe_count=55\r?$' "$OUT/1-build.txt"; then
+   && grep -qE $'^exe_count=62\r?$' "$OUT/1-build.txt"; then
   echo "BUILD=PASS"
 else
   echo "BUILD=FAIL"; rc_all=1
