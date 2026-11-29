@@ -203,6 +203,23 @@ struct DemoViewModelCensusEntity {
   std::size_t sequenceChanges = 0;   // writes whose value differs from the last one
   std::size_t parityWrites = 0;      // m_nAnimationParity: a restart of the same clip
   std::size_t parityChanges = 0;
+  // CA-05 (D group, 2026-11-29): m_nAnimationParity is a 3-bit restart counter. If a
+  // single tick ever carried two parity writes, "compare against the previous frame's
+  // value" would be insufficient and the reset rule would need a per-tick record. This
+  // answers that question from the wire instead of assuming it: 1 means at most one
+  // parity write per tick over the whole recording.
+  std::size_t parityMaxWritesPerTick = 0;
+  std::int32_t parityMaxWritesTick = -1;   // the tick that reached the max (sample tick)
+  std::int32_t parityCurrentTick = -1;
+  std::size_t parityWritesThisTick = 0;
+  // The per-tick tally above resets when the tick changes, so a NON-MONOTONIC tick
+  // sequence (e.g. 5,5,5,4,5) would UNDERCOUNT tick 5 (4 real writes read as 3). Since
+  // parityMaxPerTick==1 is the only reading that may retire a report row, undercounting
+  // is the one error direction that must not exist silently: this flag says whether the
+  // audit ever saw a tick go backwards, and maxPerTick==1 with monotonic==false is
+  // NOT an admissible reading (group-c m01039).
+  bool parityTickMonotonic = true;
+  std::int32_t parityLastWriteTick = -1;
   std::size_t modelChanges = 0;      // m_nModelIndex changes (weapon switches)
   std::size_t cycleWrites = 0;       // m_flCycle (absent on the recordings measured so far)
   std::size_t playbackRateWrites = 0;

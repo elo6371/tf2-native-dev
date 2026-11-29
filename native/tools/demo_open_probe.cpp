@@ -2167,6 +2167,10 @@ int wmain(int argc, wchar_t** argv) {
             + " distinctSequences=" + std::to_string(e.sequenceWritesByValue.size())
             + " parityWrites=" + std::to_string(e.parityWrites)
             + " parityChanges=" + std::to_string(e.parityChanges)
+            // CA-05: 1 = no tick wrote m_nAnimationParity twice (see the struct comment).
+            + " parityMaxPerTick=" + std::to_string(e.parityMaxWritesPerTick)
+            + " parityMaxTick=" + std::to_string(e.parityMaxWritesTick)
+            + " parityTickMonotonic=" + (e.parityTickMonotonic ? "1" : "0")
             + " modelChanges=" + std::to_string(e.modelChanges)
             + " cycleWrites=" + std::to_string(e.cycleWrites)
             + " playbackRateWrites=" + std::to_string(e.playbackRateWrites) + '\n';
