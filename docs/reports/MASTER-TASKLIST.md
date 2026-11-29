@@ -38,7 +38,10 @@
 | 路径 | 分支/状态 | 用途 |
 |---|---|---|
 | `D:/TF2_Native_Worktrees/t117-merge` | `task/merge-all` @ `6961d662` | **主工作树，唯一合入目标** |
-| `D:/TF2_Native_Worktrees/t121-viewmodel-bob` | `task/viewmodel-bob` @ `f6c5d5b7` + v2/v3 未提交 | 窗口 4 A 段 `task-13` 落地树（F 以分支合并） |
+| `D:/TF2_Native_Worktrees/t121-viewmodel-bob` | `task/viewmodel-bob` @ `a3069cc9` | 窗口 4 A 段 task-13（已提交待合） |
+| `D:/TF2_Native_Worktrees/t14-ca09` | `task/ca09-array-prop` @ `164ed156` | 窗口 4 B 段 task-14 CA-09（已提交待合） |
+| `D:/TF2_Native_Worktrees/t25-vmfov` | `task/ca04-n18-vmfov` @ `a7634b7e` | 窗口 4 C 段 task-25 CA-04+N18（已提交待合） |
+| `D:/TF2_Native_Worktrees/t26-measure` | `task/ca05-measure` @ `aca53da0` | 窗口 4 D 段 task-26 CA-05 测量（已提交待合） |
 | `D:/TF2_Native_Worktrees/t130-d95probe` | `task/d95-probe` @ `4b6832b7`（6 个未跟踪） | D-95 P1 探针树，含 NOT-FOR-MERGE 的 env 开关 |
 | `D:/TF2_Native_Worktrees/t129-d847-preclose` | `task/d847-preclose` | `pin-lib.sh`（五段式 pin 回执） |
 | `D:/TF2_Native_Worktrees/t130-r1b-wire` | `task/r1b-wire` | R1-b 追尾相机接线 |
@@ -60,7 +63,7 @@
 | D-84 | phase1 40/40 已被改判取代（见 §4），剩窗口 7 读数 |
 | **LT 光照工作线（新增）** | **已立项（`LT-1`～`LT-4`）**，对齐所有者 cfg 目标效果（见 §3.1 与 §5.1 窗口 8） |
 | 窗口 2 / 3 | **已完成并推送**（`db3-s2`、`CA-02b`），两族注册 pin 仍 SAME |
-| 窗口 4 | **A 段进行中**（`task-13` v2+v3，探针 79/79、两套变异全绿），B/C/D 段未开 |
+| 窗口 4 | **四段全部完成**（A `task-13`、B `task-14 CA-09`、C `task-25 CA-04+N18`、D `task-26 CA-05 测量`），分支已提交待 F 合入 |
 | 状态 | 窗口串行推进中，无活锁、无构建进程 |
 
 ## 2. 本轮已完成（已从任务队列移除）
@@ -94,12 +97,32 @@
 - 提交内容：7 文件 1374 insertions / 21 deletions（`tf2-libraries.cmake` +2、`tf2-probes-protocol.cmake` +13、`entity_interp_view.h` +179、`anim_trace.cpp` +51、`entity_interp_view.cpp` +413、`demo_open_probe.cpp` +158、`entity_interp_view_probe.cpp` +579）。
 - **两族 pin 复测 SAME（跑新 exe）**：`ea5ac37e…`/`605c78ea…` ⇒ 零 pin 移动，属免费回归门内的安全改动。
 
-### 2.7 窗口 4 A 段（D，`task-13 viewmodel-bob`）—— 进行中
+### 2.7 窗口 4 A 段（D，`task-13 viewmodel-bob`）—— 完成（`a3069cc9` @ `task/viewmodel-bob`）
 - 树：`t121-viewmodel-bob`，`git reset --hard f6c5d5b7` 清掉 96 个纯 CRLF 噪声后 apply `v2.patch` + `task-13-v3-pin-value.patch`。
 - **真读数缺陷（已修进 v2.patch）**：`testStationaryAndMovingBob` 移动段只跑 120 步（`dt=0.015` ⇒ 1.8 s），而速度受 `dt*320` 限速（`[S] tf_weaponbase.cpp:4306`）需 67 步到 320、lateral 波周期是 `bobCycle*2`（`[S] :4341`）为 vertical 两倍 ⇒ lateral 只到 1.503754，断言 `bob_moving_lateral_max` 必红（78/79）。改 200 步后 **79/79 PASS**。
 - **变异全绿**：v2 15/15 KILLED（`applied_failed=0 survived=0`）、v3 M16+M17 KILLED（`RESULT: 1/1 required MUTATION KILLED (M16) + 1/1 optional KILLED (M17)`）。
 - 变异脚本两处坑已修：`state.bobTime += dt;` 会让局部变量变未引用 ⇒ `/W4 /WX` 下 C4189 当 error（BUILD_FAILED），改成仍引用该变量；M13 种子插入不可观测（函数尾覆盖）⇒ 改为变异尾行。v3 的全局 `sed` 会连注释一起改写 ⇒ 改行锚定并校验 pin 断言恰 3 条。
 - 期望树 fixture 已从干净 `reset+apply` 重生成；补丁 `v2.patch` 20595 B `e60bd0a7…`、v3 `5901 B` `ece58223…`。
+- 提交 `a3069cc9`（5 文件），推 `origin/task/viewmodel-bob`；`verify-patches.sh` 八条目全绿（`DRYRUN_OK APPLY_OK IDENTITY_OK`）。
+
+### 2.8 窗口 4 B 段（D，`task-14 CA-09` SendTable array prop）—— 完成（`164ed156` @ `task/ca09-array-prop`）
+- 补丁 `task-14-ca09-array-prop.patch` 改 3 文件（`native/include/demo_header.h`、`native/src/demo_header_net.cpp`、`native/tools/entity_message_fixture_probe.cpp`）；`demo_header_net.cpp` Hunk #2 **offset 41 lines**（base 漂移正常，fuzz=0）。
+- 探针：`fixture_failures=0`、rc=0；**4/4 MUTATION KILLED**（`RESULT: 4/4 MUTATIONS KILLED BY THEIR NAMED TEST (M1-M4)`），还原后 `fixture_failures=0`。
+- **变异脚本三处修正**：①路径归一改 `cygpath -m`（CMakeCache 存 `D:/…` 而 MSYS `pwd` 是 `/d/…`）；②M2 原删解析侧 `demo_header_net.cpp:134-136` 会 SURVIVED —— 探针 `makeArraySummary`（`native/tools/entity_message_fixture_probe.cpp:580-615`）直接构造 `DemoNetworkSummary`，**从不把 SendTable 喂过解析器**，解析侧该段无探针覆盖；改删解码侧 `:670-672` 后 KILLED；③M3/M4 期望标签写错，按实际打红断言更正。
+- **新缺陷（登记台账）**：SendTable **解析侧** `arrayElementLowValue/HighValue/HasFloatRange`（`native/src/demo_header_net.cpp:134-136`）无任何探针覆盖。
+
+### 2.9 窗口 4 C 段（D，`task-25 CA-04+N18` 统一投影）—— 完成（`a7634b7e` @ `task/ca04-n18-vmfov`）
+- 依次 apply `task-25-vmfov-unified-projection.patch` + `main-cpp-wiring.patch`，6 文件（含新文件 `native/include/viewmodel_projection.h`，已 `git add` 过 D-90）。
+- 纯数学探针 `viewmodel_fov_probe.exe`：build rc=0、warning C=0；`contractOk/ca04SourceFov/n18UnifiedPlanes` 全 true；`vmfov54=41.8281 armsNear=1.49399 armsFar=185.254 unifiedNear=0.6 unifiedFar=305.735`。
+- 变异 `mutations-task25.sh` **7/7 KILLED**（M1/M2 by `ca04SourceFov`，M3–M7 by `n18UnifiedPlanes`）。M4/M7 的 `sed` 分隔符坑：模式含 `||`，`s|…|…|` 会在第一个竖线截断报 `sed: unknown flag in s command` ⇒ 改 `#` 分隔符。
+- **运行期抓帧门禁 `gate-task25.sh` = PASS（13/13 判据）**：`RESULT: PASS (off frame unchanged; on frame shares one projection at 41.8281)`、`GATE_RC=0`。off：`rule=identity unified=0 vertical=90.0000 armsNear=1.740793 armsFar=215.858337 weaponNear=1.337008 weaponFar=183.555511 nearEqual=0 fovMatch=1 bodyDrew=1`；on：`rule=sourceHorizontalFovToVertical unified=1 vertical=41.8281 armsNear=weaponNear=1.337008 armsFar=weaponFar=215.858337 nearEqual=1 farEqual=1 fovMatch=1 bodyDrew=1`。
+- **门禁存活要求（重要）**：`bodyDrew=1` 只在 **POV demo**（`E:/demo测试/cp_sultry_b8a/POV/autorecord_2026-06-16_21-42-44.dem`）上成立；用 STV demo（`D:/TF2_Demo_Player/testdata/demos/bb841c6d…cp_snakewater_final1.dem`）时 `bodyDrew=0`、`weaponNear=0`，6 条判据假红（gate 判 FAIL 而非 INVALID）。`--viewmodel` 用 `D:/TF2_Demo_Player/work/_tf2-samples/models/weapons/v_models/v_scattergun_scout.mdl`（Steam `tf/models` 目录不存在，模型在 VPK 内）。
+
+### 2.10 窗口 4 D 段（D，`task-26 CA-05` parity 同 tick 双写实测）—— **已测得，结论=保留规则**
+- 树 `t26-measure`（关 `03eb27cf`），补丁 `task-26/measure/task-26-parity-measure.patch`（3 文件 `native/include/demo_tick_audit.h`、`native/src/demo_tick_audit.cpp`、`native/tools/demo_open_probe.cpp`），`demo_open_probe` build rc=0 / warning C=0。提交 `aca53da0` @ `task/ca05-measure`。
+- 读数（POV `cp_sultry_b8a/autorecord_2026-06-16_21-42-44.dem`）：`SUMMARY entities=12 tick_span=959..186823 parityWrites=19808 parityChanges=6784 maxPerTick=2 sampleTick=17923 sampleEntity=index=765 monotonic=1`，`coverage: entities=12 tick_span=959..186823 vm_entity_lines=12`。
+- **判定：`maxPerTick=2` 且 `monotonic=1` ⇒ 同 tick 双写被观测到 ⇒ 保留 §4 行 6 与 B2**，引用 `sampleTick=17923 / sampleEntity=index=765`；12 个 vm 实体中 6 个出现 `maxPerTick=2`（index 765/777/781/785/789/799），另 6 个为 1。判定表 sha `44c86c31d0d0834110e60b796abeacaacea1792ec5831f7121e713287180ab66` 已核对。
+- 证据：`t26-measure/.scratch/ca05-measure/{census.log,summary.txt}`，`MEASURE_RC=0`。
 
 ## 3. 硬规则（优先于一切时间表）
 
@@ -147,7 +170,7 @@
 
 | 窗口 | 组 | 任务 | 前置/要点 |
 |---|---|---|---|
-| **4（进行中）** | D | `task-13` v2+v3 收尾（探针 79/79 ✅、变异全绿 ✅）→ `task-14` CA-09 → `task-25` CA-04 → `task-26` CA-05 测量 | 三件串行；CA-05 与 FP-6 同批；`task-25` 需先 apply `main-cpp-wiring.patch`（未接线 gate 判 NOT RUN exit 4）；每 task 独立 build 目录，禁 `rm -rf` |
+| ~~4~~ **已完成** | D | `task-13` ✅ `a3069cc9` / `task-14` CA-09 ✅ `164ed156` / `task-25` CA-04+N18 ✅ `a7634b7e` / `task-26` CA-05 测量 ✅ `aca53da0` | 四段全绿：探针 79/79、4/4 + 7/7 变异、gate 13/13 PASS、CA-05 `maxPerTick=2` 判保留。**待 F 按序合入三条分支**（`task/viewmodel-bob`、`task/ca09-array-prop`、`task/ca04-n18-vmfov`、`task/ca05-measure`） |
 | 5 | A | 九补丁 `0001→0002→0003→0008→0004→0005→0006→0007→0009` | **必须逐路径 `git add` 后 `--3way`**（否则报 does not match index 且整个 0001 一行不进）；与 `db3-s2` 仅 1 处手工并集（`native/src/bsp_map.cpp`，`bsp_map.h:613/615` 在 `--3way` 下 clean）；`verify-all.sh:396` pin=61（`:260` 是含 `exe_count=17` 的历史注释，不能用第一处匹配） |
 | 6 | C | 6 个 DEFERRED 门禁 + 补 `entity_dormant.cpp` 进 PRODUCT_TUS + D-85 门禁装机 + `l14-run-v4` 落盘 | 进锁前过三道静态检查；四件交付已在 `work/group-c/window6/` |
 | 7 | lead/F | D84-6 phase1 替代读数（速度无关性 + 5 次重复） | `d846-speed-invariance.sh`，约 35–40 min |
@@ -167,7 +190,7 @@
 - **A 组**：`R1-b/c` 收尾（1000 条射线逐值对拍、5 处签字项）、`WA-1`（`EF_NODRAW` + `m_iState != 2` 具名拒绝）、`R1-d`（6 处 `setObserverDemoViewWorld` 收敛，与 G0-3 合并、仍 blockedBy task-18）、`DB-1`（推车 prop 父链 3 tick 对拍）。
 - **B 组**：`CA-02c` 产品侧 `interp:` 发射器（新代码全进 `anim_trace.cpp`，`main.cpp` 只 1 include + 2 预消费开关 + 1 return 13 + 4 挂点；分母用 Σ 逐帧 distinctEntityIndex 并加 `uniform=%d` 对账）、`A8/A11/A12` v0.2 移植清单（A12 不含 FLINCH）、`G0-4` 前的 parser 补遗。
 - **C 组**：随到随审（含 `LT-1..4` 的 `[S]` 出处审查）、`D-85` 核查、门禁补齐（`l14-run-v4`、`CA-02d entity-interp-check.sh`、`hltv_camera_probe` 门禁、`clean-matte-lighting-check.sh`）；`R1-e` 已关闭。
-- **D 组**：`viewmodel-bob` 合入（A 段，v2+v3 已全绿待提交）、`CA-04/05/FP-6/CA-09` 落刀、parity 同 tick 双写实测；配合 E 组在 Viewmodel 着色器接入 `LT-3`（Half-Lambert + 1D Lightwarp，关 Phong/Bump/Rim）。
+- **D 组**：窗口 4 四段已完成（四分支待 F 合入）；后续 `FP-6` 合入主线、配合 E 组在 Viewmodel 着色器接入 `LT-3`（Half-Lambert + 1D Lightwarp，关 Phong/Bump/Rim）。
 - **E 组**：`DB-3 S2` 已落（`806b1e6c`）→ `DB-4` 账目配平与门禁、`CA-03`（`--world-lightmap-encode linear/gamma`，默认关）、**`LT-1`～`LT-4`（Clean-Matte 竞技光照档主力实现）**。
 - **F 组**：`G0-1a → G0-4`（先补写 `docs/G0-1-DESIGN.md`）、`D-22` 显式 exe、`D-32 (a)+(c)`、接 `LT-1` 开关进 `main.cpp`、运维（D: 空间日报、`git worktree prune` 待批准、窗口 5 的九补丁合入、窗口 7 读数、M1 整链）。
 
@@ -187,6 +210,8 @@
 | `brush-entity-check.sh:340` | `label: unbound variable`（`set -u`） | **CLOSED（窗口 2）** |
 | `export_audio_mix_probe.sh` PRODUCT_TUS | 缺 `entity_dormant.cpp` ⇒ `capture-sequence` 必红 | OPEN（窗口 6，补丁已在 `work/group-c/window6/`） |
 | `task-13` 采样窗口 | 120 步不足以到达 lateral 峰（1.503754 vs 1.6） | **CLOSED（窗口 4 A 段，改 200 步）** |
+| SendTable 解析侧 array prop 无覆盖 | 探针 `makeArraySummary`（`native/tools/entity_message_fixture_probe.cpp:580-615`）直接构造结构，不喂 SendTable ⇒ `native/src/demo_header_net.cpp:134-136` 未被任何探针覆盖 | **OPEN（D，下轮补探针）** |
+| `gate-task25.sh` 对 STV demo 假红 | STV demo `bodyDrew=0` ⇒ `weaponNear=0`，6 条判据 FAIL 而非 INVALID；只有 POV demo 能过 | **OPEN（D，门禁应把 bodyDrew=0 判 INVALID）** |
 
 ### 5.5 v0.2 及以后（明确移出 v0.1）
 - `A8`（8 向混合）、`A11`（`goalFeetYaw`）、`A12`（手势层，不含 FLINCH）、`WA-2`、`A7`、`D-26`、`A1d-3`、`CA-08/10`、`D-28/29/32a`、`E2/E5/E6`、`G-5`、`G-3 B5～B6`、`G-4`（`main.cpp < 12000`）、`G-6`～`G-11`、`CA-11`、`UI-03+`、HUD 文字、`N20`、水面、视频导出。
