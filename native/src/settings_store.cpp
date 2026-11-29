@@ -2,6 +2,10 @@
 
 #include "ini_section.h"
 #include "viewmodel.h"
+// CA-04 (task-25): kViewModelSourceHorizontalFovInt, the 54 the switch's own
+// default starts at. Kept next to the conversion it belongs to rather than
+// duplicated here.
+#include "viewmodel_projection.h"
 
 #include <Windows.h>
 #include <shlobj.h>
@@ -111,8 +115,21 @@ PersistentSettings loadSettings() {
   // same way.
   result.render.skybox = readBool(file, L"skybox", true);
   result.render.renderScale = static_cast<float>(readInt(file, L"renderScalePercent", 100)) / 100.0f;
+  // CA-04/N18 (task-25): the two switches. Both default to false, so a file that
+  // has never carried them draws the frame the pinned captures came from -- the
+  // vertical 90 and the two separate near/far solvers.
+  result.render.viewModelSourceFov = readBool(file, L"viewModelSourceFov", false);
+  result.render.viewModelUnifiedProjection = readBool(file, L"viewModelUnifiedProjection", false);
   result.render.viewModelFov = static_cast<float>(
     migrateLegacyViewModelFov(readInt(file, L"viewModelFov", kDefaultViewModelFovInt)));
+  // CA-04 (task-25): a second key rather than a second meaning for viewModelFov.
+  // `viewModelFov` is always vertical and keeps its own history (80 -> 90
+  // migration, the 40..120 clamp); the horizontal angle this switch measures from
+  // gets its own key, so turning the switch off cannot reinterpret a number the
+  // file already carried. 54 is [S] clientmode_tf.cpp:622's own default.
+  result.render.viewModelSourceFovDegrees = static_cast<float>(
+    clampViewModelFov(static_cast<float>(readInt(file, L"viewModelSourceFovDegrees",
+      kViewModelSourceHorizontalFovInt))));
   // World camera FOV uses Source's horizontal-at-4:3 convention. Never inherit
   // viewModelFov here: that legacy coupling made a weapon setting move the map.
   result.render.worldFov = static_cast<float>(readInt(file, L"worldFov", 90));
@@ -192,6 +209,19 @@ bool saveSettings(const PersistentSettings& settings) {
           && !writeInt(temporary, L"textureMipBias", render.textureMipBias))
       || (settings.textureAtlasMaxGiven
           && !writeInt(temporary, L"textureAtlasMax", render.textureAtlasMax))
+      // CA-04/N18 (task-25): the same "asked" rule as the two knobs above, with
+      // "asked" = the switch is on OR the file already carries the key. A run that
+      // never touched these switches, on a file that never carried the keys, leaves
+      // the file byte for byte as it found it; a file that already carries one gets
+      // it rewritten, so turning a switch off is a decision the next run can read
+      // instead of a key that stays stuck at 1.
+      || ((render.viewModelSourceFov || hasKey(file, L"viewModelSourceFov"))
+          && !writeBool(temporary, L"viewModelSourceFov", render.viewModelSourceFov))
+      || ((render.viewModelSourceFov || hasKey(file, L"viewModelSourceFovDegrees"))
+          && !writeInt(temporary, L"viewModelSourceFovDegrees",
+                       static_cast<int>(render.viewModelSourceFovDegrees + 0.5f)))
+      || ((render.viewModelUnifiedProjection || hasKey(file, L"viewModelUnifiedProjection"))
+          && !writeBool(temporary, L"viewModelUnifiedProjection", render.viewModelUnifiedProjection))
       // T52: the overlay's two keys, written here so there is ONE ini writer. A
       // second writer racing this one is how a settings file ends up with half of
       // one round's keys.
