@@ -9884,6 +9884,12 @@ bool outlineVertexExtent = false;
     return true;
   };
   refreshWindowTitle();
+  // D-95 (J): a capture run asks the device not to optimize across its internal
+  // threads. The flag can only be chosen at device creation, which is the call in
+  // the block below; every non-capture run keeps flag 0, i.e. today's device.
+  const bool captureDeviceRequested = !captureFramePath.empty()
+    || !captureSequenceDir.empty() || captureTick >= 0;
+  renderer.setDeterministicDeviceScheduling(captureDeviceRequested);
   {
     const RendererHudInitInputs rendererHudInit{
         renderer,
@@ -9902,6 +9908,11 @@ bool outlineVertexExtent = false;
       return 12;
     }
   }
+  // D-95 (J) reading: the flags the device was created with and the adapter it
+  // landed on. One line per run, none at all when the trace is closed.
+  traceFmt("gpu: deviceFlags=0x%x capture=%d adapter=%s",
+    renderer.deviceCreationFlags(), captureDeviceRequested ? 1 : 0,
+    renderer.deviceAdapterName().empty() ? "-" : renderer.deviceAdapterName().c_str());
   renderer.setWorldMaterialParams(mapMaterialParams);
   // T54: the scripted panel sequence runs once the renderer and the window are
   // fully alive -- the script pumps messages, and a WM_SIZE delivered to an
@@ -14025,6 +14036,19 @@ bool outlineVertexExtent = false;
   // remaining span. Accumulating that overshoot over drawn ticks is the D-84
   // nondeterminism; the counter is diagnostic only and defaults to 0.
   std::uint64_t captureOvershootClamped = 0;
+  // D-95 (S): while a capture is armed at an explicit tick the playback advances a
+  // fixed number of ticks per drawn frame instead of whatever the wall clock sliced,
+  // so "how many frames it took to reach the pin" stops depending on machine load
+  // (D95-P1-FINDINGS section 2). 128 ticks is ~1.92 s of demo time at 66.67 tick/s:
+  // at the capture speeds the gates use (8x and 32x) it keeps the frame count to a
+  // 64161-tick pin to a few hundred frames, the same order as the wall clock it
+  // replaces, so gate wall time does not grow. Ticks, not seconds: a seconds
+  // constant would re-introduce the coupling this removes.
+  constexpr std::int32_t kCaptureStepTicks = 128;
+  // The director's clock while a capture is armed: advanced by exactly the ticks the
+  // run advanced, never by the wall clock. update() takes an absolute clock and
+  // differences it, so this accumulates; it starts at 0 for the same reason.
+  double captureDirectorSeconds = 0.0;
   // T61.1 review 2, P1: set when the id view could not give every drawn body its
   // own colour. The capture still happens (the frame on disk is real), but the
   // run refuses to report success, because a merged colour decodes as one body.
@@ -14135,6 +14159,10 @@ bool outlineVertexExtent = false;
       else soundScheduler.reset(g_playback.tick);
       lastPaused = g_playback.paused;
     }
+    // D-95 (S): the ticks this drawn frame actually moved the cursor by (0 when it
+    // moved none). The frame-layer director reads this instead of the wall clock
+    // while a capture is armed; every other path keeps reading wallSeconds.
+    std::int32_t playbackAdvancedTicks = 0;
     if (g_playback.enabled && !g_playback.paused) {
       const bool directionChanged = g_playback.reverse != lastReverse;
       if (directionChanged) {
@@ -14149,7 +14177,24 @@ bool outlineVertexExtent = false;
       // not know about, so it is applied here and reported back.
       g_playbackControl.noteExternalCursor(g_playback.tick);
       g_playbackControl.syncTransport(g_playback.paused, g_playback.reverse, g_playback.speed);
-      const std::int32_t advanced = g_playbackControl.advance(elapsed);
+      // D-95 (S): armed at an explicit tick, advance exactly the ticks this frame is
+      // allowed to take and derive the elapsed time from them, so the same argv
+      // reaches the pin after the same number of frames on any machine. The value is
+      // a duration computed from the tick quantum, not a constant number of seconds:
+      // step / (tickRate * speed) is the wall time that many ticks cover at the live
+      // speed, which is the input advance() expects. Without a capture this stays the
+      // wall-clock elapsed, unchanged.
+      double advanceElapsed = elapsed;
+      if (captureArmed && captureTick >= 0) {
+        const std::int32_t remainingTicks =
+          static_cast<std::int32_t>(captureTick) - g_playback.tick;
+        const std::int32_t captureStep = remainingTicks > 0
+          ? std::min<std::int32_t>(remainingTicks, kCaptureStepTicks) : 0;
+        const double captureTickRate = g_playbackControl.view().tickRate;
+        advanceElapsed = (captureStep > 0 && captureTickRate > 0.0 && g_playback.speed > 0.0)
+          ? static_cast<double>(captureStep) / (captureTickRate * g_playback.speed) : 0.0;
+      }
+      const std::int32_t advanced = g_playbackControl.advance(advanceElapsed);
       if (advanced != 0) {
         std::int32_t step = advanced;
         // D84-4: while a capture is armed at an explicit tick, cap a single
@@ -14166,6 +14211,13 @@ bool outlineVertexExtent = false;
             step = remaining;
             ++captureOvershootClamped;
           }
+        }
+        // D-95 (S): the ticks this frame moved, and the director clock that follows
+        // them instead of the wall clock.
+        playbackAdvancedTicks = step;
+        if (captureArmed && captureTick >= 0) {
+          captureDirectorSeconds += static_cast<double>(playbackAdvancedTicks)
+            / tf2::native::SpectateDirector::kTickRate;
         }
         g_playback.tick += step;
         if (step != advanced) {
@@ -18571,7 +18623,14 @@ bool outlineVertexExtent = false;
     if (spectateSnapshotDrawable && spectateSceneTick >= 0) {
       // The live speed, not a constant: the seek bound is derived from it, so a
       // 16x replay reads as continuous playback instead of a seek on every frame.
-      g_spectateDirector.update(wallSeconds, spectateSlots, spectateDirectorHandle, spectateSceneTick,
+      // D-95 (S): with a capture armed the handover runs on the tick-derived clock,
+      // so the camera position at the pin no longer depends on how many frames the
+      // run took to get there. Every other run still passes wallSeconds: the
+      // frozen-clock handover assertions (spectate-check section 8) read that, and
+      // freezing that clock when the demo is paused would turn them red.
+      const double directorSeconds = (captureArmed && captureTick >= 0)
+        ? captureDirectorSeconds : wallSeconds;
+      g_spectateDirector.update(directorSeconds, spectateSlots, spectateDirectorHandle, spectateSceneTick,
                                 static_cast<double>(g_playback.speed));
       // U4 step 3: pane 1's director runs on the SAME snapshot and the same scene
       // tick as pane 0's, which is what keeps the two panes seeking together. The
@@ -18579,7 +18638,7 @@ bool outlineVertexExtent = false;
       // and that one belongs to pane 0, so pane 1 starts from the stable order or
       // from its own pick and never from the recording's camera.
       if (g_paneSplit) {
-        g_pane1Director.update(wallSeconds, spectateSlots, 0, spectateSceneTick,
+        g_pane1Director.update(directorSeconds, spectateSlots, 0, spectateSceneTick,
                                static_cast<double>(g_playback.speed));
         // The director's verdict on this frame's pick is only readable now.
         if (g_pane1PickAwaiting >= 0) {

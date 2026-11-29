@@ -136,10 +136,18 @@ bool Renderer::initialize(HWND window) {
     D3D_FEATURE_LEVEL_11_0,
   };
   D3D_FEATURE_LEVEL selected{};
+  // D-95 (J): the runtime's internal-thread optimizations are the last source of
+  // run-to-run variance once depth, poses and the scene state are identical
+  // (D95-P1-FINDINGS section 3). The flag is only accepted at creation, so the
+  // decision is taken here, once, from the setter the product calls before
+  // initialize(). 0 is today's value and stays 0 for every non-capture run.
+  const UINT deviceFlags = deterministicDeviceScheduling_
+    ? static_cast<UINT>(D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS)
+    : 0u;
   auto create = [&](D3D_DRIVER_TYPE driver, const D3D_FEATURE_LEVEL* requested,
                     UINT requestedCount) {
     return D3D11CreateDeviceAndSwapChain(
-      nullptr, driver, nullptr, 0, requested, requestedCount,
+      nullptr, driver, nullptr, deviceFlags, requested, requestedCount,
       D3D11_SDK_VERSION, &desc,
       swapChain_.GetAddressOf(), device_.GetAddressOf(), &selected,
       context_.GetAddressOf());
@@ -163,6 +171,29 @@ bool Renderer::initialize(HWND window) {
     result = createWithFallback(D3D_DRIVER_TYPE_WARP);
   }
   if (FAILED(result)) { lastError_ = result; return false; }
+  deviceCreationFlags_ = deviceFlags;
+  // Which device produced the bytes. The fallback chain above may have landed on
+  // WARP; a reading that claims "capture ran on the hardware adapter" has to name
+  // the adapter it actually got.
+  {
+    Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice;
+    Microsoft::WRL::ComPtr<IDXGIAdapter> dxgiAdapter;
+    if (SUCCEEDED(device_.As(&dxgiDevice)) && dxgiDevice
+        && SUCCEEDED(dxgiDevice->GetAdapter(dxgiAdapter.GetAddressOf())) && dxgiAdapter) {
+      DXGI_ADAPTER_DESC adapterDesc{};
+      if (SUCCEEDED(dxgiAdapter->GetDesc(&adapterDesc))) {
+        const int nameBytes = WideCharToMultiByte(CP_UTF8, 0, adapterDesc.Description, -1,
+          nullptr, 0, nullptr, nullptr);
+        if (nameBytes > 1) {
+          std::string name(static_cast<std::size_t>(nameBytes), '\0');
+          WideCharToMultiByte(CP_UTF8, 0, adapterDesc.Description, -1,
+            name.data(), nameBytes, nullptr, nullptr);
+          name.resize(static_cast<std::size_t>(nameBytes - 1));
+          deviceAdapterName_ = name;
+        }
+      }
+    }
+  }
   // S1 (2026-11-23): DXGI watches this window's message queue and, left alone,
   // answers Alt+Enter by putting the swap chain into EXCLUSIVE fullscreen itself.
   // Nothing in the renderer handles that transition (no ResizeBuffers on the mode

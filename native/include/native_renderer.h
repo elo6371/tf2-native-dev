@@ -1037,6 +1037,15 @@ struct ModelLightingConstantsData;
 class Renderer {
 public:
   bool initialize(HWND window);
+  // D-95 (J): the capture path asks the D3D11 runtime not to optimize across its
+  // internal threads; that is the last run-to-run variance left once the CPU-side
+  // inputs are identical (D95-P1-FINDINGS section 3). The flag is only accepted at
+  // device creation, so the choice arrives as a setter that must be called before
+  // initialize(). Off by default: a run that captures nothing creates exactly the
+  // device it always did.
+  void setDeterministicDeviceScheduling(bool deterministic) {
+    deterministicDeviceScheduling_ = deterministic;
+  }
   void resize(UINT width, UINT height);
   void orbitCamera(float deltaX, float deltaY);
   void zoomCamera(float delta);
@@ -2186,6 +2195,12 @@ public:
   // silent startup failure the normal shape of a bad shader edit. The stage is
   // reported next to the HRESULT so the two together name the fault.
   const char* initStage() const { return initStage_; }
+  // D-95 (J) reading: the flags the device was actually created with and the
+  // adapter it landed on. Read after a successful initialize(). The adapter name is
+  // what separates "this ran on the hardware adapter" from "the fallback chain
+  // quietly landed on WARP" -- a question the exit code cannot answer.
+  unsigned deviceCreationFlags() const { return deviceCreationFlags_; }
+  const std::string& deviceAdapterName() const { return deviceAdapterName_; }
 
   // Diagnostic capture. The back buffer is read back inside draw(), *before*
   // Present(), so the file holds the frame this call actually composed -- not
@@ -3178,6 +3193,10 @@ private:
   std::size_t resourceMapRefusals_ = 0;
   std::size_t resizeUnbindCount_ = 0;
   const char* initStage_ = "none";
+  // D-95 (J): decided once, at device creation; see setDeterministicDeviceScheduling.
+  bool deterministicDeviceScheduling_ = false;
+  unsigned deviceCreationFlags_ = 0;
+  std::string deviceAdapterName_;
   std::wstring capturePath_;
   bool captureSucceeded_ = false;
   std::wstring captureDepthPath_;
