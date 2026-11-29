@@ -39,6 +39,14 @@ SRC_DIR="$(to_win "$ROOT/native/src")"
 # The product TUs the probe calls: demo parsing (header/net/events/entity/strtab/
 # camera/track/sound), the sound timeline, the VPK reader, the resource decoder,
 # and the scheduler. No main.cpp: this tool is its own entry point.
+#
+# demo_header_entity.cpp's readPacketEntities also calls into three per-entity track
+# modules that live in their own TUs, so a list that stops at the demo_header_* family
+# links with eight LNK2019 symbols. entity_dormant.cpp carries CA-01 v2
+# (markEntityDormantResident / markEntityDormantDeparted / clearEntityDormantSlot);
+# entity_transform_track.cpp carries CA-02a v4 (appendEntityTransformSamples /
+# markEntityTransformResident / markEntityTransformDeparted / clearEntityTransformSlot);
+# travelled_track.cpp carries D-84 D84-3/X1 (appendTravelledSamples).
 PRODUCT_TUS=(
   audio_player.cpp
   audio_resource.cpp
@@ -55,8 +63,11 @@ PRODUCT_TUS=(
   demo_header_sound.cpp
   demo_tick_audit.cpp
   wearable_instance.cpp
+  entity_dormant.cpp
   entity_model.cpp
+  entity_transform_track.cpp
   item_schema.cpp
+  travelled_track.cpp
 )
 SOURCES=("$SRC")
 for tu in "${PRODUCT_TUS[@]}"; do SOURCES+=("$SRC_DIR/$tu"); done
