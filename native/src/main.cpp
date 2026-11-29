@@ -4252,6 +4252,19 @@ bool outlineVertexExtent = false;
   bool worldSky3dGiven = false;
   bool worldSky3dRequested = false;
   bool worldSky3dArgumentRejected = false;
+  // CA-04/N18 (task-25): the viewmodel FOV/projection switches. Same
+  // three-variable shape as the T105 switches above: given records that the
+  // flag was on the command line, requested is the value it carried, rejected
+  // means the value was not on|off and the run must refuse rather than fall
+  // back to either side. Off is the default AND the value every pinned capture
+  // was taken with, so with both off the viewmodel path is branch for branch
+  // the one those captures were taken with.
+  bool viewModelSourceFovGiven = false;
+  bool viewModelSourceFovRequested = false;
+  bool viewModelSourceFovArgumentRejected = false;
+  bool viewModelUnifiedProjectionGiven = false;
+  bool viewModelUnifiedProjectionRequested = false;
+  bool viewModelUnifiedProjectionArgumentRejected = false;
   // DB-2 (2026-11-26): the dynamic brush switch, same three-variable shape as
   // the switch above. Off is the default AND the value every pinned capture was
   // taken with: the parser marks a moving model dynamic only when this switch is
@@ -4767,6 +4780,59 @@ bool outlineVertexExtent = false;
           }
         } else {
           worldSky3dArgumentRejected = true;
+        }
+        continue;
+      }
+
+      // CA-04 (task-25): --vm-fov-source on|off. A ladder arm for the reason the
+      // block above states (C1061). On reinterprets --viewmodel-fov / the stored
+      // value as the [S] demo HORIZONTAL 4:3 angle ([S]
+      // game/client/tf/clientmode_tf.cpp:622 viewmodel_fov_demo = "54") and
+      // converts it to the vertical angle exactly once ([S]
+      // game/client/view.cpp:1127 aspectRatio = ... * 0.75f, :1136
+      // ScaleFOVByWidthRatio); off keeps the historical vertical reading, so a
+      // frame that did not ask for the switch is unchanged.
+      if (wcscmp(arguments[i], L"--vm-fov-source") == 0) {
+        if (i + 1 < argumentCount) {
+          const wchar_t* value = arguments[i + 1];
+          if (wcscmp(value, L"on") == 0) {
+            viewModelSourceFovRequested = true;
+            viewModelSourceFovGiven = true;
+            ++i;
+          } else if (wcscmp(value, L"off") == 0) {
+            viewModelSourceFovRequested = false;
+            viewModelSourceFovGiven = true;
+            ++i;
+          } else {
+            viewModelSourceFovArgumentRejected = true;
+          }
+        } else {
+          viewModelSourceFovArgumentRejected = true;
+        }
+        continue;
+      }
+
+      // N18 (task-25): --vm-unified-projection on|off. A ladder arm for the same
+      // reason. On makes the arms pass and the weapon-body pass build their
+      // projection from ONE near/far pair (the union of both bounding spheres),
+      // so the two passes write depth with the same function instead of two
+      // different ones; off keeps the historical split pair.
+      if (wcscmp(arguments[i], L"--vm-unified-projection") == 0) {
+        if (i + 1 < argumentCount) {
+          const wchar_t* value = arguments[i + 1];
+          if (wcscmp(value, L"on") == 0) {
+            viewModelUnifiedProjectionRequested = true;
+            viewModelUnifiedProjectionGiven = true;
+            ++i;
+          } else if (wcscmp(value, L"off") == 0) {
+            viewModelUnifiedProjectionRequested = false;
+            viewModelUnifiedProjectionGiven = true;
+            ++i;
+          } else {
+            viewModelUnifiedProjectionArgumentRejected = true;
+          }
+        } else {
+          viewModelUnifiedProjectionArgumentRejected = true;
         }
         continue;
       }
@@ -6051,6 +6117,14 @@ bool outlineVertexExtent = false;
   if (worldDynamicLightGiven) persistent.render.dynamicLighting = worldDynamicLightRequested;
   if (worldLightsGiven) persistent.render.worldLights = worldLightsRequested;
   if (worldSky3dGiven) persistent.render.worldSky3d = worldSky3dRequested;
+  // CA-04/N18 (task-25): applied here, after normalize(), for the reason the
+  // block above gives. Both default to false, which is the value every pinned
+  // capture was taken with: with them false the renderer takes the pre-change
+  // branch (vertical FOV as given, historical per-pass near/far).
+  if (viewModelSourceFovGiven) persistent.render.viewModelSourceFov = viewModelSourceFovRequested;
+  if (viewModelUnifiedProjectionGiven) {
+    persistent.render.viewModelUnifiedProjection = viewModelUnifiedProjectionRequested;
+  }
   // T105: the model lighting switch, and its trace. The trace is stored AFTER
   // the arm because it only has a meaning with the arm on -- the refusal below
   // forbids the combination, so this assignment cannot produce a trace of a
@@ -6109,6 +6183,19 @@ bool outlineVertexExtent = false;
     // second draw happens at all, so an unreadable value must not leave the
     // pass quietly on or quietly off.
     OutputDebugStringW(L"TF2 Demo Player: invalid --world-sky-3d; it takes on or off and nothing else.\n");
+    return 13;
+  }
+  if (viewModelSourceFovArgumentRejected) {
+    // CA-04: same rule. The switch decides whether the FOV number is read as a
+    // horizontal 4:3 angle or a vertical one; a value that fell back either way
+    // would make the A/B two copies of one projection.
+    OutputDebugStringW(L"TF2 Demo Player: invalid --vm-fov-source; it takes on or off and nothing else.\n");
+    return 13;
+  }
+  if (viewModelUnifiedProjectionArgumentRejected) {
+    // N18: same rule. Falling back to either side would make the depth-fight
+    // A/B meaningless.
+    OutputDebugStringW(L"TF2 Demo Player: invalid --vm-unified-projection; it takes on or off and nothing else.\n");
     return 13;
   }
   if (worldDynamicBrushArgumentRejected) {

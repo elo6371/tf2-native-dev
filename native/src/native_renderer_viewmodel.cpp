@@ -5,6 +5,9 @@
 
 #include "native_renderer.h"
 #include "renderer_internal.h"
+// CA-04 + N18 (task-25): the ViewModel FOV conversion and the one composite
+// (near, far, FOV) the two draws into the shared depth buffer have to agree on.
+#include "viewmodel_projection.h"
 
 #include "entity_model.h"
 #include "hud_font.h"
@@ -470,6 +473,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   // Same rule for the framing numbers: a frame that did not draw must not report
   // the last frame's distance as if it had solved for one.
   viewModelFramePlanes_.fill(0.0f);
+  viewModelProjection_.fill(0.0f);
   // The weapon body's readings are reset together with the arms': an early
   // return below is the whole pass being off, and the body must not keep the
   // previous frame's reason (or centre) as if this frame had produced it.
@@ -565,6 +569,32 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   // plane, which is how the first version drew and changed no pixels.
   const float radius = std::max(viewModelMeshRadius_, 1e-3f);
   const float distance = radius * 2.2f;
+  // ---- CA-04 + N18 (task-25): the camera this composite is drawn through ----
+  // Resolved once, here, because three consumers have to agree: the framing
+  // solve below turns the angle into a placement on the pane, and the arms' and
+  // the body's projections turn it into clip space. Solving the angle twice is
+  // how the placement and the picture end up describing two different cameras.
+  //
+  // Both switches off -> `viewModelVerticalFov` is the state's own angle and
+  // `projectionPlanes` holds the two expressions that were inline further down,
+  // evaluated in the same order, so the off path is unchanged.
+  //
+  // CA-04: while `viewModelSourceFov` is on, `viewModelState_.fov` is a Source
+  // horizontal angle at the 4:3 reference aspect ([S] clientmode_tf.cpp:622,
+  // view.cpp:1127-1136) and gets converted to the vertical angle the projection
+  // helper takes. N18: while `viewModelUnifiedProjection` is on, the planes
+  // cover the body as well, so both Draws write comparable depth.
+  const float viewModelVerticalFov = settings_.viewModelSourceFov
+    ? resolveViewModelVerticalFov(settings_.viewModelSourceFovDegrees) : viewModelState_.fov;
+  // The same three conditions the body's own gate below tests, in the same order
+  // (enabled, buffer uploaded, three vertices). Predicting it more loosely would
+  // widen the near plane for a body that then does not draw, which would change
+  // the arms' depth mapping for nothing.
+  const bool weaponBodyWillDraw = viewModelWeaponState_.enabled
+    && viewModelWeaponVertexBuffer_.Get() != nullptr && viewModelWeaponVertexCount_ >= 3u;
+  const ViewModelProjectionPlanes projectionPlanes = resolveViewModelProjectionPlanes(
+    viewModelVerticalFov, radius, distance, weaponBodyWillDraw,
+    std::max(viewModelWeaponMeshRadius_, 1e-3f), settings_.viewModelUnifiedProjection);
   // N18 framing. The mesh centre is placed at a chosen point ON THE PANE, not on
   // the eye's forward axis: a first-person weapon belongs in the lower right
   // corner, and that is a statement about the picture, not about the model. The
@@ -584,7 +614,11 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   const std::uint32_t framingHeight = viewportHeight != 0u ? viewportHeight : height_;
   const float framingAspect = framingHeight == 0 ? 1.0f
     : static_cast<float>(framingWidth) / static_cast<float>(framingHeight);
-  const float framingTanHalfFov = std::tan(XMConvertToRadians(viewModelState_.fov) * 0.5f);
+  // CA-04: the SAME angle the projection below is built with, not the raw
+  // setting -- a placement solved against a 54-degree tangent and drawn through a
+  // 41.8-degree projection would slide the weapon off the pane corner it was
+  // composed into.
+  const float framingTanHalfFov = std::tan(XMConvertToRadians(viewModelVerticalFov) * 0.5f);
   // The projection below negates clip x when the horizontal flip correction is
   // on, so a camera-space offset towards the right of the pane renders on the
   // left; the sign is carried here so the composition is the same in both modes.
@@ -640,18 +674,24 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   // the half it is not drawn in (and squash it in the half it is).
   const float aspect = framingAspect;
 
-  // Its own projection: the ViewModel FOV, and a near plane derived from the
-  // model's own radius so the whole weapon is in front of it.
-  const float nearPlane = std::max(radius * 0.05f, 0.01f);
-  const float farPlane = distance + radius * 4.0f;
+  // Its own projection -- or, with N18's unified switch on, the composite's:
+  // one near, one far, one FOV for two Draws into one depth buffer. Off, these
+  // are the two expressions that were here before (radius * 0.05, distance +
+  // radius * 4) and the state's own angle.
+  const float nearPlane = projectionPlanes.nearPlane;
+  const float farPlane = projectionPlanes.farPlane;
   XMMATRIX projection = XMMatrixPerspectiveFovLH(
-    XMConvertToRadians(viewModelState_.fov), aspect, nearPlane, farPlane);
+    XMConvertToRadians(projectionPlanes.verticalFov), aspect, nearPlane, farPlane);
   // Same horizontal flip as the world pass: the weapon is drawn in world space
   // through frameView_, so without this it would sit on the wrong side of a
   // corrected world.
   if (horizontalFlipCorrectionEnabled()) projection.r[0] = XMVectorNegate(projection.r[0]);
   const XMMATRIX mvp = worldMatrix * view * projection;
   viewModelFramePlanes_ = { nearPlane, farPlane, distance, radius };
+  // {verticalFov, near, far, aspect} of this draw. The angle the matrices were
+  // BUILT with, not the setting they were derived from: a capture that only read
+  // the setting could not tell a conversion that ran from one that did not.
+  viewModelProjection_ = { projectionPlanes.verticalFov, nearPlane, farPlane, aspect };
 
   // Where the *mesh centre* ends up, through the same matrix the shader is
   // handed. `drawn=1` alone cannot distinguish "on screen" from "issued a draw
@@ -872,6 +912,8 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   viewModelWeaponFallbackRanges_ = 0;
   viewModelWeaponBoundSlots_ = 0;
   viewModelWeaponMaterialKeys_.clear();
+  viewModelWeaponFramePlanes_.fill(0.0f);
+  viewModelWeaponProjectionFov_ = 0.0f;
   if (!viewModelWeaponState_.enabled) {
     viewModelWeaponDrawReason_ = viewModelWeaponState_.reason.empty()
       ? std::string("no weapon body was requested") : viewModelWeaponState_.reason;
@@ -966,12 +1008,36 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       weaponWorld[1], weaponWorld[5], weaponWorld[9], 0.0f,
       weaponWorld[2], weaponWorld[6], weaponWorld[10], 0.0f,
       weaponWorld[3], weaponWorld[7], weaponWorld[11], 1.0f);
-    const float weaponNear = std::max(weaponRadius * 0.05f, 0.01f);
-    const float weaponFar = distance + weaponRadius * 4.0f;
+    // N18 (task-25): with the unified switch on the body rides the arms'
+    // projection -- the same near, the same far, the same FOV. The two Draws
+    // write ONE depth buffer, and two (near, far) pairs map one world depth to
+    // two different normalised depths, so the rasteriser then decides the
+    // overlap by which matrix wrote last instead of by the geometry. Off, this
+    // is the body's own solve, expression for expression as before.
+    //
+    // CA-04 applies to whichever angle is used: the setting is horizontal at 4:3
+    // while `viewModelSourceFov` is on, and the unified path already carries the
+    // arms' converted angle.
+    const bool unifiedProjection = settings_.viewModelUnifiedProjection;
+    const float weaponVerticalFov = unifiedProjection
+      ? projectionPlanes.verticalFov
+      : (settings_.viewModelSourceFov
+          ? resolveViewModelVerticalFov(settings_.viewModelSourceFovDegrees)
+          : viewModelWeaponState_.fov);
+    const float weaponNear = unifiedProjection ? nearPlane
+      : std::max(weaponRadius * 0.05f, 0.01f);
+    const float weaponFar = unifiedProjection ? farPlane
+      : distance + weaponRadius * 4.0f;
     XMMATRIX weaponProjection = XMMatrixPerspectiveFovLH(
-      XMConvertToRadians(viewModelWeaponState_.fov), aspect, weaponNear, weaponFar);
+      XMConvertToRadians(weaponVerticalFov), aspect, weaponNear, weaponFar);
     if (horizontalFlipCorrectionEnabled()) weaponProjection.r[0] = XMVectorNegate(weaponProjection.r[0]);
     const XMMATRIX weaponMvp = weaponWorldMatrix * view * weaponProjection;
+    // {near, far, distance, radius} of the body's own draw. The N18 acceptance
+    // is a comparison between this pair and the arms' pair, so both have to be
+    // readings of the draw that happened rather than of the solve that intended
+    // it.
+    viewModelWeaponFramePlanes_ = { weaponNear, weaponFar, distance, weaponRadius };
+    viewModelWeaponProjectionFov_ = weaponVerticalFov;
     {
       const XMVECTOR centre = XMVectorSet(wcx, wcy, wcz, 1.0f);
       const XMVECTOR clip = XMVector4Transform(centre, weaponMvp);
@@ -1076,6 +1142,43 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
     ++viewModelWeaponDrawCallCount_;
     viewModelWeaponDrawReason_ = "drawn";
+  }
+  // ---- CA-04 + N18 (task-25): the projection this pass actually used --------
+  // Capture path only, like the world FOV line in native_renderer_frame.cpp: an
+  // interactive run prints nothing new. Every field is a reading of the draw
+  // that just happened. `vertical` is the angle the matrices were built with,
+  // `rule` names how it was derived from `horizontal`, and the two near/far
+  // pairs are what the two Draws wrote depth with. `nearEqual` is the N18
+  // acceptance as one number: 1 only when the body drew AND the two near planes
+  // are the same plane, which is the whole claim the unified switch makes.
+  if (!capturePath_.empty()) {
+    const float armsNear = viewModelFramePlanes_[0];
+    const float armsFar = viewModelFramePlanes_[1];
+    const float weaponNear = viewModelWeaponFramePlanes_[0];
+    const float weaponFar = viewModelWeaponFramePlanes_[1];
+    // The planes are zeroed at the top of the pass and only written where the
+    // body drew, so a non-positive near is "no body this frame", not a 0.0 plane.
+    const bool bodyDrew = weaponNear > 0.0f;
+    const bool nearEqual = bodyDrew && std::fabs(armsNear - weaponNear) <= 1.0e-6f;
+    const bool farEqual = bodyDrew && std::fabs(armsFar - weaponFar) <= 1.0e-6f;
+    // Both sides are read from where the matrices were built, not from the two
+    // settings: with the source switch on the settings are horizontal angles that
+    // were each converted, and "the same setting" is not the claim being made.
+    const bool fovMatch = bodyDrew
+      && std::fabs(viewModelProjection_[0] - viewModelWeaponProjectionFov_) <= 1.0e-6f;
+    std::printf("capture: vmfov source=%s horizontal=%.4f vertical=%.4f rule=%s"
+      " unified=%d bodyDrew=%d armsNear=%.6f armsFar=%.6f weaponNear=%.6f weaponFar=%.6f"
+      " nearEqual=%d farEqual=%d fovMatch=%d aspect=%.6f\n",
+      settings_.viewModelSourceFov ? "settings.viewModelFov" : "vertical",
+      static_cast<double>(viewModelState_.fov),
+      static_cast<double>(viewModelProjection_[0]),
+      settings_.viewModelSourceFov ? "sourceHorizontalFovToVertical" : "identity",
+      settings_.viewModelUnifiedProjection ? 1 : 0,
+      bodyDrew ? 1 : 0,
+      static_cast<double>(armsNear), static_cast<double>(armsFar),
+      static_cast<double>(weaponNear), static_cast<double>(weaponFar),
+      nearEqual ? 1 : 0, farEqual ? 1 : 0, fovMatch ? 1 : 0,
+      static_cast<double>(viewModelProjection_[3]));
   }
   return true;
 }

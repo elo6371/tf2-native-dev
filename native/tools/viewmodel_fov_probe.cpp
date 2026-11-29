@@ -29,6 +29,9 @@
 // comparison. The two agreeing is one of the things this probe asserts, so it
 // has to see both rather than restate one of them.
 #include "native_renderer.h"
+// CA-04/N18 (task-25): the horizontal-at-4:3 conversion and the single-projection
+// solve, both pure functions, so the acceptance can be asserted without a device.
+#include "viewmodel_projection.h"
 
 #include <cmath>
 #include <cstdio>
@@ -92,8 +95,62 @@ int main() {
     && std::fabs(explicitHigh.fov - 120.0f) < 1e-6f
     && std::isnan(explicitNan.fov);
 
+  // CA-04 (task-25): the 4:3-basis conversion. 54 horizontal at 4:3 is
+  // 2*atan(tan(27deg)*0.75) = 41.82812 vertical -- the number
+  // XMMatrixPerspectiveFovLH wants. 90 -> 73.73980 and 75 -> 59.84044 are the two
+  // values tools/camera_probe.cpp:525-529 already pins, so this agrees with an
+  // assertion that predates the switch.
+  const bool sourceFovPinned = std::fabs(resolveViewModelVerticalFov(54.0f) - 41.82812f) <= 1e-3f
+    && std::fabs(resolveViewModelVerticalFov(90.0f) - 73.73980f) <= 1e-3f
+    && std::fabs(resolveViewModelVerticalFov(75.0f) - 59.84044f) <= 1e-3f
+    && kViewModelSourceHorizontalFovInt == 54;
+  // An angle the trigonometry cannot use comes back as the angle it was handed,
+  // not as a projection built from a negative or zero tangent.
+  const bool sourceFovPassthrough = resolveViewModelVerticalFov(-5.0f) == -5.0f
+    && resolveViewModelVerticalFov(0.0f) == 0.0f
+    && resolveViewModelVerticalFov(200.0f) == 200.0f;
+
+  // N18 (task-25): the arms own solve, at the radius and distance the pinned
+  // capture recorded (gate-forward.log:84: radius=29.8797 distance=65.7352 ->
+  // near=1.4940 far=185.2539). Off, the helper has to reproduce that expression
+  // for expression, because an off run must be the frame the capture came from.
+  const float armsRadius = 29.8797f;
+  const float armsDistance = 65.7352f;
+  const auto armsOnly = resolveViewModelProjectionPlanes(41.82812f, armsRadius, armsDistance, true, 12.0f, false);
+  const bool planesOffMatchesLegacy =
+    std::fabs(armsOnly.nearPlane - std::max(armsRadius * 0.05f, 0.01f)) <= 1e-6f
+    && std::fabs(armsOnly.farPlane - (armsDistance + armsRadius * 4.0f)) <= 1e-6f
+    && std::fabs(armsOnly.verticalFov - 41.82812f) <= 1e-6f;
+  // ... and off is exactly the two-projection split N18 is about: a body with its
+  // own radius solves a near plane that does not match the arms near plane.
+  const bool planesOffIsSplit =
+    std::fabs(std::max(12.0f * 0.05f, 0.01f) - armsOnly.nearPlane) > 1e-3f;
+  // On, both models go through the same planes: the near plane is the nearer of
+  // the two and the far plane the further, so neither is clipped and the depth
+  // difference between the two draws is exactly zero. The two weapon radii below
+  // make one branch each the binding one -- a min that never bound and a max that
+  // never bound would both read as unified to a single-sided test.
+  const auto smallBody = resolveViewModelProjectionPlanes(41.82812f, armsRadius, armsDistance, true, 12.0f, true);
+  const auto largeBody = resolveViewModelProjectionPlanes(41.82812f, armsRadius, armsDistance, true, 60.0f, true);
+  const bool planesUnifiedCoversBoth =
+    std::fabs(smallBody.nearPlane - 0.6f) <= 1e-4f
+    && std::fabs(smallBody.farPlane - 185.2539f) <= 1e-3f
+    && std::fabs(largeBody.nearPlane - 1.493985f) <= 1e-4f
+    && std::fabs(largeBody.farPlane - 305.7352f) <= 1e-3f
+    && std::fabs(smallBody.verticalFov - largeBody.verticalFov) <= 1e-6f;
+  // A body that will not draw must not move the planes: unified with nothing to
+  // unify has to stay the arms solve, or a pass without a weapon body would
+  // change its depth mapping for no reason.
+  const auto noBody = resolveViewModelProjectionPlanes(41.82812f, armsRadius, armsDistance, false, 60.0f, true);
+  const bool planesUnifiedNoBody =
+    std::fabs(noBody.nearPlane - armsOnly.nearPlane) <= 1e-6f
+    && std::fabs(noBody.farPlane - armsOnly.farPlane) <= 1e-6f;
+
+  const bool ca04 = sourceFovPinned && sourceFovPassthrough;
+  const bool n18 = planesOffMatchesLegacy && planesOffIsSplit && planesUnifiedCoversBoth && planesUnifiedNoBody;
+
   const bool ok = constants && clampsAgree && boundaries && nanPreserved && migration
-    && defaultIsNinety && explicitClamped;
+    && defaultIsNinety && explicitClamped && ca04 && n18;
 
   std::cout << "{\"constants\":"
     << (constants ? "true" : "false")
@@ -103,6 +160,13 @@ int main() {
     << ",\"legacyEightyMigrates\":" << (migration ? "true" : "false")
     << ",\"defaultIsNinety\":" << (defaultIsNinety ? "true" : "false")
     << ",\"explicitClamped\":" << (explicitClamped ? "true" : "false")
+    << ",\"ca04SourceFov\":" << (ca04 ? "true" : "false")
+    << ",\"n18UnifiedPlanes\":" << (n18 ? "true" : "false")
+    << ",\"vmfov54\":" << resolveViewModelVerticalFov(54.0f)
+    << ",\"armsNear\":" << armsOnly.nearPlane
+    << ",\"armsFar\":" << armsOnly.farPlane
+    << ",\"unifiedNear\":" << smallBody.nearPlane
+    << ",\"unifiedFar\":" << largeBody.farPlane
     << ",\"probeValues\":" << (sizeof(probes) / sizeof(probes[0]))
     << ",\"defaultFov\":" << omitted.fov
     << ",\"fovLow\":" << kViewModelFovLow

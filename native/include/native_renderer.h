@@ -106,6 +106,24 @@ struct RenderSettings {
   int modelLod = 4;
   float renderScale = 1.0f;
   float viewModelFov = 90.0f;
+  // CA-04 (task-25): when this is on the ViewModel vertical angle is measured
+  // from `viewModelSourceFovDegrees` -- a Source HORIZONTAL angle at the 4:3
+  // reference aspect ([S] clientmode_tf.cpp:622 viewmodel_fov_demo = 54;
+  // view.cpp:1127-1136 converts it once at the projection boundary) -- and when it
+  // is off from `viewModelFov`, which stays the raw vertical angle this pass has
+  // always used and is what the pinned captures were taken with. Hence off by
+  // default. The two angles live in two fields on purpose: one stored number with
+  // two meanings would be reinterpreted by the next run that had the switch the
+  // other way.
+  bool viewModelSourceFov = false;
+  // The horizontal angle itself, only read while the switch above is on. Under it,
+  // `viewModelFov` is not consulted at all.
+  float viewModelSourceFovDegrees = 54.0f;
+  // N18 (task-25): draw the arms and the weapon body through ONE projection --
+  // one near, one far, one FOV -- so the depths the two Draws write into their
+  // shared depth buffer are comparable. Off by default for the same reason: an
+  // off run must be the frame the pinned captures came from.
+  bool viewModelUnifiedProjection = false;
   // Source camera FOV: horizontal degrees at a 4:3 reference aspect. Kept
   // separate from the first-person weapon ViewModel projection.
   float worldFov = 90.0f;
@@ -1897,6 +1915,13 @@ public:
   ModelGpuStatus modelGpuStatus() const { return modelGpuStatus_; }
   void setViewModelFov(float fov) { settings_.viewModelFov = clampViewModelFov(fov); }
   float viewModelFov() const { return settings_.viewModelFov; }
+  // CA-04/N18 (task-25). The two switches decide what the FOV MEANS and whether
+  // the composite shares one projection; the settings file and the CLI both set
+  // them through `settings_`, so nothing else has to be re-plumbed.
+  void setViewModelSourceFov(bool on) { settings_.viewModelSourceFov = on; }
+  bool viewModelSourceFov() const { return settings_.viewModelSourceFov; }
+  void setViewModelUnifiedProjection(bool on) { settings_.viewModelUnifiedProjection = on; }
+  bool viewModelUnifiedProjection() const { return settings_.viewModelUnifiedProjection; }
   void setWorldFov(float fov) { settings_.worldFov = clampViewModelFov(fov); }
   // C2: --world-fov is an explicit override of the stored value. It is a separate
   // entry point rather than a bool on setWorldFov because the trace has to say
@@ -2029,6 +2054,17 @@ public:
   // arms centre has, so "the weapon is off screen" is answerable for this draw
   // as well.
   const std::array<float, 4>& viewModelWeaponCenterClip() const { return viewModelWeaponCenterClip_; }
+  // {near, far, distance, radius} of the body's own draw. The N18 acceptance is a
+  // comparison against viewModelFramePlanes(), so the body gets its own reading
+  // instead of the pass printing the arms' numbers beside it.
+  const std::array<float, 4>& viewModelWeaponFramePlanes() const { return viewModelWeaponFramePlanes_; }
+  // {verticalFov, near, far, aspect} of the last ViewModel pass: the angle the
+  // matrices were built with, not the setting they came from.
+  const std::array<float, 4>& viewModelProjection() const { return viewModelProjection_; }
+  // The angle the BODY's matrix was built with. Zero when no body drew. N18's
+  // acceptance is "both Draws used one camera", and the only honest place to read
+  // the body's camera from is where its matrix was built.
+  float viewModelWeaponProjectionFov() const { return viewModelWeaponProjectionFov_; }
   // N18 grip reading. The composite is built from two anchors that are not the
   // same point: the arms hang off the attachment table of their own model
   // (`weapon_bone`), while the weapon body is a shipped world model with no
@@ -2786,6 +2822,9 @@ private:
   std::string viewModelWeaponMaterialKeys_;
   std::string viewModelWeaponDrawReason_ = "the weapon body pass never ran";
   std::array<float, 4> viewModelWeaponCenterClip_{};
+  // Zeroed at the top of the pass and written only where the body drew, so a
+  // non-positive near means "no body this frame" rather than a 0.0 plane.
+  std::array<float, 4> viewModelWeaponFramePlanes_{};
   // N18: the two grip anchors through the same hand transform, in world space,
   // and the distance between them (-1 = the body did not draw this frame, so
   // there was nothing to compare).
@@ -2843,6 +2882,10 @@ private:
   // {near, far, distance, radius} of the last ViewModel frame. Zeroed at the top
   // of every draw so a frame that did not draw cannot report the last one's.
   std::array<float, 4> viewModelFramePlanes_{};
+  // The angle and aspect those planes were built with. A capture that only read
+  // the setting could not tell a conversion that ran from one that did not.
+  std::array<float, 4> viewModelProjection_{};
+  float viewModelWeaponProjectionFov_ = 0.0f;
   std::size_t viewModelDrawCount_ = 0;
   std::size_t viewModelDrawCallCount_ = 0;
   std::size_t viewModelPassOrdinal_ = 0;
