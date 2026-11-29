@@ -43,6 +43,8 @@ add_library(tf2_core STATIC
   # D84-3/X1: the travelled-distance sink for the tick-pure animation phase (8 B rows;
   # armed by --tick-phase-pure, default off).
   src/travelled_track.cpp
+  # CA-02b: interpolated transform view over retained CA-02a rows.
+  src/entity_interp_view.cpp
   # CA-01: PVS dormancy residency tracking and draw gate.
   src/entity_dormant.cpp
   # task-35: anomaly tick audit (file clock/sequence + player shot pacing).

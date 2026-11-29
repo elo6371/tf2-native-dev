@@ -1,5 +1,6 @@
 #include "demo_header.h"
 #include "entity_transform_track.h"
+#include "entity_interp_view.h"
 #include "demo_motion_detect.h"
 #include "demo_match_timeline.h"
 #include "timeline_hud.h"
@@ -764,6 +765,15 @@ int wmain(int argc, wchar_t** argv) {
   // The documented downsample knob: record movement at most once per N ticks. 1 is
   // every change. Only meaningful with --entity-transform-track.
   std::int32_t entityTransformStride = 1;
+  // CA-02b acceptance: build EntityInterpIndex and check, over EVERY bracket in the
+  // demo, that dormant brackets hold and live-parent brackets hold, and that at least
+  // one continuous blend exists. Nothing stops at the first example (group-c F6).
+  bool entityInterpCheck = false;
+  // CA-02b red control: leave CA-01's dormancy collection OFF for the whole scan. No
+  // dormant row then means no dormant bracket, and the check below is required to be
+  // red on that empty set. What this proves is exactly that much -- an empty set cannot
+  // pass the check -- and NOT that the interpolation judgement turns red when wrong.
+  bool entityInterpRedLateEnable = false;
   // task-35: opt-in anomaly tick audit (file-layer clock/sequence integrity and
   // player-layer doubletap). Diagnostic only; it prints its own tick-audit rows.
   bool tickAudit = false;
@@ -785,19 +795,32 @@ int wmain(int argc, wchar_t** argv) {
     cameraTrack = true;
     firstPath += 1;
   }
-  if (scan && firstPath < argc && std::wstring(argv[firstPath]) == L"--entity-transform-track") {
-    entityTransformTrack = true;
-    firstPath += 1;
-  }
-  if (scan && firstPath + 1 < argc && std::wstring(argv[firstPath]) == L"--entity-transform-stride") {
-    wchar_t* end = nullptr;
-    const long parsed = std::wcstol(argv[firstPath + 1], &end, 10);
-    if (end == argv[firstPath + 1] || *end != L'\0' || parsed < 1 || parsed > 64) {
-      std::wcerr << L"invalid entity transform stride\n";
-      return 2;
+  while (scan && firstPath < argc) {
+    const std::wstring arg(argv[firstPath]);
+    if (arg == L"--entity-transform-track") {
+      entityTransformTrack = true;
+      firstPath += 1;
+    } else if (arg == L"--entity-interp-check") {
+      entityInterpCheck = true;
+      entityTransformTrack = true;
+      firstPath += 1;
+    } else if (arg == L"--entity-interp-red-late") {
+      entityInterpRedLateEnable = true;
+      entityInterpCheck = true;
+      entityTransformTrack = true;
+      firstPath += 1;
+    } else if (arg == L"--entity-transform-stride" && firstPath + 1 < argc) {
+      wchar_t* end = nullptr;
+      const long parsed = std::wcstol(argv[firstPath + 1], &end, 10);
+      if (end == argv[firstPath + 1] || *end != L'\0' || parsed < 1 || parsed > 64) {
+        std::wcerr << L"invalid entity transform stride\n";
+        return 2;
+      }
+      entityTransformStride = static_cast<std::int32_t>(parsed);
+      firstPath += 2;
+    } else {
+      break;
     }
-    entityTransformStride = static_cast<std::int32_t>(parsed);
-    firstPath += 2;
   }
   if (scan && firstPath < argc && std::wstring(argv[firstPath]) == L"--tick-audit") {
     tickAudit = true;
@@ -1238,7 +1261,12 @@ int wmain(int argc, wchar_t** argv) {
         // the first packet's Leave events and bitmap writes part of the evidence;
         // arming inside the append would miss them. demo_header.cpp carries the flag
         // across the scan's `summary = {}` (CA-02a patch 03).
-        setEntityDormantEnabled(summary, true);
+        // --entity-interp-red-late skips this arm deliberately: dormancy stays off, so
+        // the scan records no dormant row, so the check has an empty dormant set and
+        // must be red. That is the whole claim of the control.
+        if (!entityInterpRedLateEnable) {
+          setEntityDormantEnabled(summary, true);
+        }
       }
       // task-35: the capture is opt-in, so without the switch no packet row, sim
       // sample or anim event is recorded and every existing line stays identical.
@@ -1943,6 +1971,110 @@ int wmain(int argc, wchar_t** argv) {
           std::wcout << L" entity_transform_append_ms_avg="
                      << (appendTotal / static_cast<double>(summary.entityTransformAppendMillis.size()))
                      << L" entity_transform_append_ms_max=" << appendWorst;
+        }
+        if (entityInterpCheck) {
+          const tf2::native::EntityInterpIndex interpIndex =
+              tf2::native::buildEntityInterpIndex(summary.entityTransformSamples);
+          tf2::native::EntityInterpLimits interpLimits;
+          interpLimits.enabled = true;
+          interpLimits.tickIntervalSeconds =
+              tf2::native::demoTickRate(header) > 0.0 ? (1.0 / tf2::native::demoTickRate(header)) : (1.0 / 66.0);
+          bool foundLerpCase = false;
+          bool foundDormantExample = false;
+          bool foundParentExample = false;
+          bool firstPacketDormantObs = false;
+          std::uint64_t dormantBrackets = 0;
+          std::uint64_t dormantViolations = 0;
+          std::uint64_t parentBrackets = 0;
+          std::uint64_t parentViolations = 0;
+          std::int32_t firstEntityTick = summary.firstPacketEntitiesTick;
+          // Every bracket in the demo is counted. An early exit on "one of each seen"
+          // would hide the later bracket that blends across dormancy or across a live
+          // parent, which is the failure this check exists to catch (group-c F6).
+          for (const auto& series : interpIndex.series) {
+            if (series.rowCount < 2u) continue;
+            for (std::uint32_t offset = 0; offset + 1u < series.rowCount; ++offset) {
+              const auto& left = summary.entityTransformSamples[interpIndex.order[series.firstRow + offset]];
+              const auto& right = summary.entityTransformSamples[interpIndex.order[series.firstRow + offset + 1u]];
+              if (right.tick <= left.tick) continue;
+              const double midTick = static_cast<double>(left.tick) + 0.5 * static_cast<double>(right.tick - left.tick);
+              const auto res = tf2::native::interpolatedTransform(
+                  summary.entityTransformSamples, interpIndex, series.entityIndex, series.generation, midTick, interpLimits);
+              const bool isDormantBracket =
+                  ((left.flags & tf2::native::kEntityTransformDormant) != 0)
+                  || ((right.flags & tf2::native::kEntityTransformDormant) != 0);
+              const bool hasLiveParent =
+                  ((left.flags & tf2::native::kEntityTransformHasMoveParent) != 0)
+                  || left.moveParent >= 0
+                  || ((right.flags & tf2::native::kEntityTransformHasMoveParent) != 0)
+                  || right.moveParent >= 0;
+              const bool held = std::strcmp(res.source, "hold") == 0;
+              if (isDormantBracket) {
+                ++dormantBrackets;
+                if (!(held && std::strcmp(res.reason, "dormant") == 0)) ++dormantViolations;
+                if (!foundDormantExample) {
+                  foundDormantExample = true;
+                  std::wcout << L" entity_interp_dormant_ent=" << series.entityIndex
+                             << L" entity_interp_dormant_left=" << left.tick
+                             << L" entity_interp_dormant_right=" << right.tick
+                             << L" entity_interp_dormant_src=" << res.source
+                             << L" entity_interp_dormant_reason=" << res.reason;
+                }
+                if (firstEntityTick >= 0 && left.tick <= firstEntityTick + 2
+                    && held && std::strcmp(res.reason, "dormant") == 0 && !firstPacketDormantObs) {
+                  firstPacketDormantObs = true;
+                  std::wcout << L" entity_interp_first_pkt_ent=" << series.entityIndex
+                             << L" entity_interp_first_pkt_left=" << left.tick
+                             << L" entity_interp_first_pkt_right=" << right.tick;
+                }
+              } else if (hasLiveParent) {
+                // A live move parent on either end means the row's own origin is not
+                // what a renderer uses (demo_header.h:543-544), so this bracket must
+                // hold. A demo without such an entity reports 0 brackets instead of
+                // failing: demanding one would fake a red on a legitimate demo.
+                ++parentBrackets;
+                if (!(held && std::strcmp(res.reason, "parent") == 0)) ++parentViolations;
+                if (!foundParentExample) {
+                  foundParentExample = true;
+                  std::wcout << L" entity_interp_parent_ent=" << series.entityIndex
+                             << L" entity_interp_parent_left=" << left.tick
+                             << L" entity_interp_parent_right=" << right.tick
+                             << L" entity_interp_parent_src=" << res.source;
+                }
+              }
+              if (!foundLerpCase && std::strcmp(res.source, "lerp") == 0 && std::strcmp(res.reason, "ok") == 0) {
+                foundLerpCase = true;
+                std::wcout << L" entity_interp_lerp_ent=" << series.entityIndex
+                           << L" entity_interp_lerp_left=" << left.tick
+                           << L" entity_interp_lerp_right=" << right.tick
+                           << L" entity_interp_lerp_src=" << res.source;
+              }
+            }
+          }
+          // The verdict is the per-bracket violation count and nothing else: no dormant
+          // bracket may blend, no live-parent bracket may blend, and at least one real
+          // blend must exist. 'dormantBrackets > 0' is there SOLELY to guarantee the
+          // coverage of this case: with no dormant bracket the check is vacuous, and
+          // --entity-interp-red-late (dormancy collection off) would flip from red to
+          // UNEXPECTED PASS. It is a coverage precondition, never a correctness
+          // judgement, and it is not a threshold that may be relaxed later.
+          const bool interpCheckPass =
+              foundLerpCase && dormantBrackets > 0u
+              && dormantViolations == 0u && parentViolations == 0u;
+          std::wcout << L" entity_interp_series=" << interpIndex.series.size()
+                     << L" entity_interp_dormant_brackets=" << dormantBrackets
+                     << L" entity_interp_dormant_violations=" << dormantViolations
+                     << L" entity_interp_parent_brackets=" << parentBrackets
+                     << L" entity_interp_parent_violations=" << parentViolations
+                     << L" entity_interp_lerp_found=" << (foundLerpCase ? 1 : 0)
+                     // Same value as lerp_found under the name group-c asked for, so a
+                     // FAIL can be attributed without guessing: lerp_case=0 means no
+                     // blend was ever exercised (coverage hole), lerp_case=1 with a
+                     // violation count above zero means a hold rule actually broke.
+                     << L" entity_interp_lerp_case=" << (foundLerpCase ? 1 : 0)
+                     << L" entity_interp_first_pkt_obs=" << (firstPacketDormantObs ? 1 : 0)
+                     << L" entity_interp_check=" << (interpCheckPass ? L"PASS" : L"FAIL");
+          if (!interpCheckPass) failureCode = 1;
         }
       }
       if (cameraTrack) {

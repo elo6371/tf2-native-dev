@@ -40,3 +40,16 @@ target_include_directories(entity_dormant_probe PRIVATE include)
 target_link_libraries(entity_dormant_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
 target_compile_definitions(entity_dormant_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
 set_target_properties(entity_dormant_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# CA-02b: interpolated entity transform view self-test probe (/W4 /permissive-).
+# src/anim_trace.cpp is compiled here as well because the probe asserts the
+# interp: line verbatim and that formatter now lives in the G-8 destination TU
+# (MASTER-TASKLIST section 2.7). It is not part of the tf2 library list, so the
+# symbol appears in exactly one object per target.
+add_executable(entity_interp_view_probe
+  tools/entity_interp_view_probe.cpp
+  src/anim_trace.cpp)
+target_include_directories(entity_interp_view_probe PRIVATE include)
+target_link_libraries(entity_interp_view_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
+target_compile_definitions(entity_interp_view_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
+set_target_properties(entity_interp_view_probe PROPERTIES WIN32_EXECUTABLE OFF)
