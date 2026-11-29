@@ -470,10 +470,20 @@ bool skipCoord(MessageBits& bits, bool integral, bool lowPrecision, bool multipl
   return bits.skip(lowPrecision ? 3 : 5);
 }
 
+// CA-07: the denominator is NORMAL_DENOMINATOR = (1 << 11) - 1 = 2047, not 2048.
+// [S] public/coordsize.h:27-29 defines NORMAL_FRACTIONAL_BITS 11,
+// NORMAL_DENOMINATOR ((1<<11)-1) and NORMAL_RESOLUTION (1.0f/NORMAL_DENOMINATOR);
+// [S] tier1/bitbuf.cpp:1291-1307 bf_read::ReadBitNormal multiplies the 11-bit
+// fraction by NORMAL_RESOLUTION, and bf_write::WriteBitNormal (same file,
+// :674-690) encodes fractval = (int)(f * NORMAL_DENOMINATOR) clamped to 2047.
+// Dividing by 2048 therefore loses the top step (fraction 2047 reads back as
+// 0.99951 instead of 1.0) and shifts every value by ~1 LSB -- CA-07.
+// (This is not the D-95 1-LSB jitter: that one is downstream in the render/depth
+// chain; this is a wire-format inverse that happens to be off by one step.)
 bool readNormalFloatValue(MessageBits& bits, float& value) {
   std::uint32_t negative = 0, fraction = 0;
   if (!bits.read(1, negative) || !bits.read(11, fraction)) return false;
-  value = static_cast<float>(fraction) / 2048.0f;
+  value = static_cast<float>(fraction) / 2047.0f;
   if (negative != 0) value = -value;
   return true;
 }
@@ -580,6 +590,37 @@ bool readSendPropValueDepth(MessageBits& bits, const SendPropSchema& prop, Entit
     }
     case SendPropType::Vector:
       if ((flags & 128u) != 0) return readCoordValue(bits, false, false, false, value.x) && readCoordValue(bits, false, false, false, value.y) && readCoordValue(bits, false, false, false, value.z);
+      if ((flags & 32u) != 0) {
+        // CA-06: SPROP_NORMAL on a Vector does NOT put three normal components on
+        // the wire. [S] engine/dt_encode.cpp:119-143 DecodeVector reads v[0] and
+        // v[1] with DecodeFloat (:94-117 -> :106-109 SPROP_NORMAL ->
+        // bf_read::ReadBitNormal) and then, for normals only, takes ONE sign bit
+        // and rebuilds z from x and y:
+        //   int signbit = pIn->ReadOneBit();
+        //   float v0v0v1v1 = v[0]*v[0] + v[1]*v[1];
+        //   v[2] = (v0v0v1v1 < 1.0f) ? sqrtf(1.0f - v0v0v1v1) : 0.0f;
+        //   if (signbit) v[2] *= -1.0f;
+        // The writer agrees: [S] dt_encode.cpp:507-522 Vector_Encode skips the
+        // third component ("Don't write out the third component for normals")
+        // and writes the sign bit instead, and :419 budgets
+        // NORMAL_FRACTIONAL_BITS+1 bits for it.
+        // Wire cost is therefore 12 + 12 + 1 = 25 bits, not 36. Reading z as a
+        // third normal component is CA-06: it consumes 11 bits that belong to the
+        // next prop, so every prop after this one in the same packet decodes from
+        // the wrong bit offset, and z itself is a number the encoder never wrote.
+        // The CA-08 XYZE branch above is unrelated and untouched.
+        float x = 0.0f, y = 0.0f;
+        if (!readNormalFloatValue(bits, x) || !readNormalFloatValue(bits, y)) return false;
+        std::uint32_t signbit = 0;
+        if (!bits.read(1, signbit)) return false;
+        const float x2y2 = x * x + y * y;
+        float z = (x2y2 < 1.0f) ? std::sqrt(1.0f - x2y2) : 0.0f;
+        if (signbit != 0) z = -z;
+        value.x = x;
+        value.y = y;
+        value.z = z;
+        return true;
+      }
       { EntityPropertyValue component{};
         if (!readSendPropValueDepth(bits, SendPropSchema{SendPropType::Float, {}, {}, flags, prop.bitCount, 0, {}}, component, depth + 1)) return false;
         value.x = component.x;
