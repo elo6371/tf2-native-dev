@@ -138,6 +138,15 @@ inline int g_cliFullscreenSelfTest = 0;
 // (Bahnschrift SemiCondensed, Bahnschrift, Segoe UI). A family the system does
 // not have is skipped, which the font-test line shows as the family it used.
 inline bool g_cliHudFontTest = false;
+// LT-1 (Clean-Matte): the state main.cpp reads after parsing. It lives here for
+// the same reason the row above does -- the switch's fields have to be written
+// after `--quality`, which can replace the whole RenderSettings, so the handler
+// can only record the request. `Given` is separate from `CleanMatte` so "the
+// switch was not passed" and "the switch was passed as default" stay
+// distinguishable, exactly as every on|off pair in main.cpp keeps them apart.
+inline bool g_cliLightingPresetGiven = false;
+inline bool g_cliLightingPresetCleanMatte = false;
+inline int g_cliLightingPresetRejected = 0;
 
 struct FlagSpec {
   const wchar_t* name;
@@ -594,6 +603,29 @@ inline const FlagSpec kFeatureFlagTable[] = {
   }},
   {L"--hud-text-test", FlagArity::Zero, [](CliParseEnv& env, LPWSTR*, int, int&) {
     env.hudTextTest = true;
+    return true;
+  }},
+  // LT-1 (Clean-Matte): one switch, one preset name. The value is parsed here and
+  // APPLIED in main.cpp after the argument loop, for the reason the texture knobs
+  // state at main.cpp:4602-4606: `--quality` assigns the whole RenderSettings from
+  // a preset, so a handler that wrote the fields inline would lose to a
+  // `--quality` that came later on the same command line. `default` is the off
+  // value: without it there is no way to express "clean-matte, then undo it", and
+  // two runs in one process could not be told apart by their argv alone.
+  {L"--lighting-preset", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[++i];
+    if (value == L"clean-matte") {
+      g_cliLightingPresetGiven = true;
+      g_cliLightingPresetCleanMatte = true;
+    } else if (value == L"default") {
+      g_cliLightingPresetGiven = true;
+      g_cliLightingPresetCleanMatte = false;
+    } else {
+      // Counted, not silently ignored: a typo that fell back to `default` would
+      // draw the ordinary frame and read as "clean-matte changes nothing".
+      ++g_cliLightingPresetRejected;
+    }
     return true;
   }},
 };

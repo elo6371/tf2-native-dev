@@ -6151,6 +6151,36 @@ bool outlineVertexExtent = false;
   // split T24 established for the pass switches.
   if (worldBump2Given) persistent.render.bumpMap2 = worldBump2Requested;
   if (worldDetailGiven) persistent.render.detailLayer = worldDetailRequested;
+  // LT-1 (Clean-Matte): one switch, every shading field at once. Placed here,
+  // after the loop and after normalize(), for the reason the block above gives --
+  // and placed LAST among the overrides on purpose, because a preset naming a
+  // whole picture has to be the last word on the fields it names or the run that
+  // asked for it would silently get half of it. The consequence is stated rather
+  // than hidden: argv order does not decide this. `--lighting-preset clean-matte
+  // --world-specular on` and `--world-specular on --lighting-preset clean-matte`
+  // both end with specular off, because the preset is applied after the
+  // single-semantic block whatever order the two switches appeared in. A run that
+  // wants one field back has to ask the preset out of the way first
+  // (`--lighting-preset default`), and the trace below prints which one was given.
+  if (g_cliLightingPresetGiven && g_cliLightingPresetCleanMatte) {
+    // What this repository actually draws. Measured, not assumed: `rimlight` has
+    // no channel here, hdr and color correction have none either (this renderer
+    // writes LDR directly), and `shadows` is a field with no reader -- so those
+    // are recorded as "asked for off and nothing to turn off", never claimed as a
+    // pass that was removed. The acceptance plan carries them in a separate
+    // section from the channels that do move pixels.
+    persistent.render.dynamicLighting = false;
+    persistent.render.specular = false;
+    persistent.render.bumpMapping = false;
+    persistent.render.materialBump = false;
+    persistent.render.bumpMap2 = false;
+    persistent.render.detailLayer = false;
+    // Contract item with no reader in this tree: set so the settings struct says
+    // what the run asked for, and let the trace say it has no consumer.
+    persistent.render.shadows = false;
+    // The Cubemap reflection is not reachable from here: it is `envMap`, resolved
+    // at main.cpp:8317-8335, and suppressed there. See the block at that site.
+  }
   if (invalidWorldGeometryArgument) {
     // T12: `all|terrain|sky|none`. `terrain`, `sky` and `none` are the frames
     // the region and empty-pixel proofs are computed from; a typo that fell back
@@ -6231,6 +6261,13 @@ bool outlineVertexExtent = false;
   if (invalidViewModelEffectArgument) {
     // T2 (2026-10-14): same rule for the three advanced-material switches.
     OutputDebugStringW(L"TF2 Demo Player: invalid --viewmodel-phong/--viewmodel-bump/--viewmodel-selfillum; each takes on or off.\n");
+    return 13;
+  }
+  if (g_cliLightingPresetRejected > 0) {
+    // LT-1: `clean-matte|default` and nothing else. Refused rather than falling
+    // back to `default`, because a typo that drew the ordinary frame would be
+    // read as "the preset does nothing".
+    OutputDebugStringW(L"TF2 Demo Player: invalid --lighting-preset; it takes clean-matte or default and nothing else.\n");
     return 13;
   }
   renderer.setSettings(persistent.render);
@@ -8315,6 +8352,22 @@ bool outlineVertexExtent = false;
           }
         }
         if (forceWorldEnv) mapMaterialParams.envMap = true;
+        // LT-1 (Clean-Matte): the Cubemap reflection. 3.1's closed list names
+        // "Cubemap reflection", and in this tree that is `envMap` -- the world
+        // pass tests `preset == Standard && worldMaterialParams_.envMap` at
+        // native_renderer_frame.cpp:865 and native_renderer_world_material.cpp:64,
+        // neither of which looks at `specular`, so turning specular off cannot
+        // reach it. Pressed here, AFTER the `--world-env-force` line above, so the
+        // two switches have one stated order instead of an incidental one: the
+        // preset wins, and the run that asked for both is told so rather than
+        // given whichever line ran last.
+        if (tf2::native::main_internal::g_cliLightingPresetGiven
+            && tf2::native::main_internal::g_cliLightingPresetCleanMatte) {
+          if (forceWorldEnv) {
+            OutputDebugStringW(L"TF2 Demo Player: --world-env-force is overridden by --lighting-preset clean-matte; the environment pass stays closed.\n");
+          }
+          mapMaterialParams.envMap = false;
+        }
         if (!mapMaterial.envMap.empty()) {
           // `envMap` means the MATERIAL declares an env map, not that the 2D
           // projection of it resolved. The two were the same field while the 2D
@@ -10346,6 +10399,15 @@ bool outlineVertexExtent = false;
       if (viewModelBumpGiven && !viewModelBumpRequested) {
         effects.bump.parsed = false;
         effects.bump.reason += "; forced off by --viewmodel-bump off";
+      }
+      if (tf2::native::main_internal::g_cliLightingPresetGiven
+          && tf2::native::main_internal::g_cliLightingPresetCleanMatte) {
+        // LT-1: the ViewModel's Phong lobe is the third of the four channels this
+        // tree actually draws, and `--viewmodel-phong` is its only reader. Forced
+        // off here rather than through that switch so the reason string names the
+        // preset: a gate reading effects-reason can tell which one asked.
+        effects.phong.parsed = false;
+        effects.phong.reason += "; forced off by --lighting-preset clean-matte";
       }
       if (viewModelSelfillumGiven && !viewModelSelfillumRequested) {
         effects.selfillum.parsed = false;
