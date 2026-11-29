@@ -127,6 +127,100 @@ void dumpVertex(const char* name, const BspVertex& v) {
   std::printf("      %s=(%.1f, %.1f, %.1f)", name, v.x, v.y, v.z);
 }
 
+// DB-3 R1: --self-test for the brush-entity classifier. Table-driven, and it walks
+// the two whitelists the parser itself uses instead of a copy of them, so a name
+// moved from one bucket to the other fails here even when the trace ledger stays
+// balanced -- the ledger counts buckets, it does not know which class belongs where.
+// Exit code 0 on PASS, 1 on FAIL; the last line is always
+// BRUSH-CLASSIFY-SELFTEST=PASS|FAIL cases=N checks=N dynamic=N nodraw=N fails=N.
+int runBrushClassifySelfTest() {
+  using tf2::native::BspBrushKind;
+  const auto kindName = [](BspBrushKind kind) {
+    switch (kind) {
+      case BspBrushKind::Static: return "static";
+      case BspBrushKind::Dynamic: return "dynamic";
+      case BspBrushKind::NoDrawClip: return "nodraw-clip";
+      case BspBrushKind::Unknown: return "unknown";
+    }
+    return "?";
+  };
+  int cases = 0;
+  int checks = 0;
+  int fails = 0;
+  const auto expectKind = [&](const std::string& what, BspBrushKind want, BspBrushKind got) {
+    ++checks;
+    if (want == got) return;
+    ++fails;
+    std::printf("BRUSH-CLASSIFY-SELFTEST-CASE=FAIL case=%s want=%s got=%s\n",
+                what.c_str(), kindName(want), kindName(got));
+  };
+  const auto expectTrue = [&](const std::string& what, bool ok) {
+    ++checks;
+    if (ok) return;
+    ++fails;
+    std::printf("BRUSH-CLASSIFY-SELFTEST-CASE=FAIL case=%s\n", what.c_str());
+  };
+  struct Case {
+    const char* name;
+    BspBrushKind want;
+  };
+  const Case table[] = {
+      {"", BspBrushKind::Unknown},
+      {"func_brush", BspBrushKind::Static},
+      {"func_wall", BspBrushKind::Static},
+      {"func_lod", BspBrushKind::Static},
+      {"func_illusionary", BspBrushKind::Static},
+      {"func_door", BspBrushKind::Dynamic},
+      {"func_respawnroomvisualizer", BspBrushKind::Dynamic},
+      {"func_physbox_multiplayer", BspBrushKind::Dynamic},
+      {"func_nobuild", BspBrushKind::NoDrawClip},
+      {"trigger_hurt", BspBrushKind::NoDrawClip},
+      {"trigger_multiple", BspBrushKind::NoDrawClip},
+      {"func_button", BspBrushKind::Unknown},
+      {"func_conveyor", BspBrushKind::Unknown},
+  };
+  for (const auto& row : table) {
+    ++cases;
+    expectKind(std::string("table:") + row.name,
+               row.want, tf2::native::classifyBrushEntityClass(row.name));
+  }
+  // extraStaticClasses wins over every other bucket: a caller can pin a class
+  // static for one map, and that decision has to beat the Dynamic whitelist.
+  ++cases;
+  expectKind("extra-static:func_door", BspBrushKind::Static,
+             tf2::native::classifyBrushEntityClass("func_door", {"func_door"}));
+  const auto& dynamic = tf2::native::bspBrushDynamicClassNames();
+  const auto& nodraw = tf2::native::bspBrushNoDrawClassNames();
+  expectTrue("dynamic-list-nonempty", !dynamic.empty());
+  expectTrue("nodraw-list-nonempty", !nodraw.empty());
+  bool disjoint = true;
+  for (const auto& d : dynamic) {
+    for (const auto& n : nodraw) {
+      if (d == n) {
+        disjoint = false;
+        std::printf("BRUSH-CLASSIFY-SELFTEST-CASE=FAIL case=buckets-overlap class=%s\n", d.c_str());
+      }
+    }
+  }
+  expectTrue("buckets-disjoint", disjoint);
+  // Every member of a whitelist must classify into that whitelist bucket. A name
+  // moved to the wrong list breaks this even though the lists stay non-empty.
+  for (const auto& d : dynamic) {
+    ++cases;
+    expectKind("whitelist-dynamic:" + d, BspBrushKind::Dynamic,
+               tf2::native::classifyBrushEntityClass(d));
+    expectTrue("not-nodraw:" + d, !tf2::native::brushClassIsNoDrawClip(d));
+  }
+  for (const auto& n : nodraw) {
+    ++cases;
+    expectKind("whitelist-nodraw:" + n, BspBrushKind::NoDrawClip,
+               tf2::native::classifyBrushEntityClass(n));
+    expectTrue("isdraw-nodraw:" + n, tf2::native::brushClassIsNoDrawClip(n));
+  }
+  std::printf("BRUSH-CLASSIFY-SELFTEST=%s cases=%d checks=%d dynamic=%zu nodraw=%zu fails=%d\n",
+              fails == 0 ? "PASS" : "FAIL", cases, checks, dynamic.size(), nodraw.size(), fails);
+  return fails == 0 ? 0 : 1;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -172,7 +266,12 @@ int main(int argc, char** argv) {
   // belongs to; only this says whether the cull-back pass has any right to drop
   // that triangle.
   bool dumpFaceTriangles = false;
+  bool brushLedger = false;
+  bool worldDynamicBrush = false;
+  // DB-3 R1: runs the classifier fixture table and exits, so it needs no map.
+  bool brushClassifySelfTest = false;
   for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--self-test") == 0) brushClassifySelfTest = true;
     if (std::strcmp(argv[i], "--tf-root") == 0 && i + 1 < argc) tfRoot = argv[++i];
     else if (std::strcmp(argv[i], "--map") == 0 && i + 1 < argc) mapPath = argv[++i];
     else if (std::strcmp(argv[i], "--atlas-width") == 0 && i + 1 < argc) atlasWidth = std::atoi(argv[++i]);
@@ -189,6 +288,8 @@ int main(int argc, char** argv) {
       }
     }
     else if (std::strcmp(argv[i], "--face-triangles") == 0) dumpFaceTriangles = true;
+    else if (std::strcmp(argv[i], "--brush-ledger") == 0) brushLedger = true;
+    else if (std::strcmp(argv[i], "--world-dynamic-brush") == 0) worldDynamicBrush = true;
     else if (std::strcmp(argv[i], "--dump-lightmap") == 0 && i + 1 < argc) dumpLightmapPath = argv[++i];
     else if (std::strcmp(argv[i], "--triangle-limit") == 0 && i + 1 < argc) triangleLimit = static_cast<std::size_t>(std::stoull(argv[++i]));
     else if (std::strcmp(argv[i], "--ray-down") == 0 && i + 1 < argc) {
@@ -217,8 +318,9 @@ int main(int argc, char** argv) {
       if (std::sscanf(argv[++i], "%f,%f,%f", &eyeX, &eyeY, &eyeZ) == 3) haveEye = true;
     }
   }
+  if (brushClassifySelfTest) return runBrushClassifySelfTest();
   if (tfRoot.empty() || mapPath.empty()) {
-    std::fprintf(stderr, "usage: world_geometry_probe --tf-root <tf> --map <maps/name.bsp> [--triangle-limit N]\n");
+    std::fprintf(stderr, "usage: world_geometry_probe --tf-root <tf> --map <maps/name.bsp> [--triangle-limit N] [--self-test]\n");
     return 2;
   }
   const auto root = AssetRoot::fromPath(tfRoot);
@@ -232,7 +334,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   BspMap map;
-  if (!tf2::native::BspParser::parse(bytes, map, triangleLimit, atlasWidth)) {
+  if (!tf2::native::BspParser::parse(bytes, map, triangleLimit, atlasWidth, false, false, {}, worldDynamicBrush)) {
     std::printf("geometry status=parse-failed map=%s triangles=%zu reason=the bsp parser rejected the file\n",
                 mapPath.c_str(), map.triangles.size());
     return 1;
@@ -1133,6 +1235,39 @@ int main(int argc, char** argv) {
   if (virtualFallbackOrient) {
     std::printf("geometry fallback-orient evaluated=%zu flipped=%zu\n",
                 virtualFlipEvaluated, virtualFlipApplied);
+  }
+  if (brushLedger) {
+    const std::size_t dynamicModels = map.dynamicBrushModels.size();
+    const std::size_t sumParts =
+        map.brushModelsDrawn + dynamicModels + map.brushModelsDynamicSkippedOff
+        + map.brushModelsRefusedNoDraw + map.brushModelsRefusedUnknown;
+    const bool balanceOk = (sumParts == map.brushModelsTotal);
+    const std::size_t legacyRefused =
+        map.brushModelsSkippedMoving + map.brushModelsSkippedUnknown;
+    const bool legacyOk =
+        (map.brushModelsDrawn + dynamicModels + legacyRefused == map.brushModelsTotal);
+    for (const auto& kv : map.brushRefusedNoDrawCensus) {
+      const auto faceIt = map.brushRefusedNoDrawFacesCensus.find(kv.first);
+      const std::size_t fcount = faceIt != map.brushRefusedNoDrawFacesCensus.end() ? faceIt->second : 0u;
+      std::printf("db3: world brush refused class=%s models=%zu faces=%zu reason=nodraw-clip\n",
+                  kv.first.c_str(), kv.second, fcount);
+    }
+    for (const auto& kv : map.brushRefusedMovingOffCensus) {
+      std::printf("db3: world brush refused class=%s models=%zu reason=dynamic-off\n",
+                  kv.first.c_str(), kv.second);
+    }
+    for (const auto& kv : map.brushRefusedUnknownCensus) {
+      std::printf("db3: world brush refused class=%s models=%zu reason=unknown-class\n",
+                  kv.first.c_str(), kv.second);
+    }
+    std::printf("db3: world brush ledger dynamicBrush=%s total=%zu drawn=%zu dynamic=%zu dynamicOff=%zu refusedNodraw=%zu refusedNodrawFaces=%zu refusedUnknown=%zu legacySkippedMoving=%zu legacySkippedUnknown=%zu balance=%s\n",
+                worldDynamicBrush ? "on" : "off",
+                map.brushModelsTotal, map.brushModelsDrawn, dynamicModels,
+                map.brushModelsDynamicSkippedOff, map.brushModelsRefusedNoDraw,
+                map.brushFacesRefusedNoDraw, map.brushModelsRefusedUnknown,
+                map.brushModelsSkippedMoving, map.brushModelsSkippedUnknown,
+                (balanceOk && legacyOk) ? "pass" : "fail");
+    if (!balanceOk || !legacyOk) return 1;
   }
   return 0;
 }

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -153,6 +154,37 @@ struct BspStaticProp {
   std::uint8_t flags = 0;
 };
 
+// DB-3 S2: brush entity classification and refusal reason.
+//   Static:     drawn at compile-time/static pose (default on)
+//   Dynamic:    moving/toggle/breakable brush; drawn via entity path when
+//               --world-dynamic-brush is on, refused as MovingDynamicOff when off
+//   NoDrawClip: trigger/clip/nodraw volumes that are never rendered. [S] per class
+//     lives on bspBrushNoDrawClassNames() in native/src/bsp_map.cpp -- one
+//     LINK_ENTITY_TO_CLASS citation per whitelisted class, plus the trigger_ prefix
+//     rule from game/server/triggers.cpp:127.
+//   Unknown:    unrecognized classname or unnamed; refused and named explicitly
+enum class BspBrushKind {
+  Static,
+  Dynamic,
+  NoDrawClip,
+  Unknown,
+};
+
+enum class BspBrushRefusalReason {
+  MovingDynamicOff,
+  NoDrawClip,
+  UnknownClass,
+};
+
+inline const char* bspBrushRefusalReasonName(BspBrushRefusalReason reason) {
+  switch (reason) {
+    case BspBrushRefusalReason::MovingDynamicOff: return "dynamic-off";
+    case BspBrushRefusalReason::NoDrawClip: return "nodraw-clip";
+    case BspBrushRefusalReason::UnknownClass: return "unknown-class";
+  }
+  return "unknown-class";
+}
+
 // D-14 (2026-11-09): a brush model this parser refuses to draw, named. The
 // counters in BspMap say how many; a count cannot say WHICH, and 84 refusals
 // read the same whether they are 84 doors or 84 trains. One row per refused
@@ -165,7 +197,9 @@ struct BspRefusedBrushModel {
   std::int32_t modelIndex = 0;   // the N in the entity's "model" key (*N)
   std::int32_t firstFace = 0;    // dmodel firstface (lump 14)
   std::int32_t faceCount = 0;    // dmodel face count (lump 14)
-  bool moving = false;           // true: skippedMoving; false: unknown classname
+  bool moving = false;           // legacy flag kept for S2 compatibility (moving/non-empty)
+  BspBrushKind kind = BspBrushKind::Unknown;
+  BspBrushRefusalReason reason = BspBrushRefusalReason::UnknownClass;
 };
 
 // DB-2 (2026-11-26, E/map-materials): a brush model this parser keeps OUT of
@@ -302,6 +336,46 @@ struct BspMap {
   std::size_t brushModelsDrawn = 0;
   std::size_t brushModelsSkippedMoving = 0;
   std::size_t brushModelsSkippedUnknown = 0;
+  // DB-3 S2/S3: three-way refusal breakdown. Every refused brush model is in
+  // exactly one of the three buckets below, and so is every brush face:
+  //   total    = drawn + dynamic + dynamicOff + nodraw + unknown
+  //   refused  = dynamicOff + nodraw + unknown
+  //   brushFaces = facesDrawn + facesSkipped + (sum of dynamicBrushModels' faceCount)
+  // skippedMoving keeps its pre-DB-3 reading on BOTH arms (73/67 with the switch
+  // off, 47/49 with it on, on the two pinned maps), so every pin taken before
+  // DB-3 still reads the same number: the legacy field is not redefined by this
+  // change. It is the SUM of the causes DB-3 names:
+  //   skippedMoving = dynamicOff + nodrawScopeFiltered + unknownNamed
+  //   skippedUnknown = unknown - unknownNamed           (unnamed refusals only)
+  //   dynamicOff    = the model would move and the switch is off (DB-2's set)
+  //   nodrawScopeFiltered = a trigger/clip volume, excluded by class on both arms
+  //   unknownNamed  = a refusal whose class name no whitelist knows (DB-3 R2(a))
+  // so with the switch on, skippedMoving == nodrawScopeFiltered (+ unknownNamed),
+  // and with it off, skippedMoving == dynamicOff + nodrawScopeFiltered
+  // (+ unknownNamed), on every map. The unknownNamed term is zero on every map this
+  // gate runs (both pinned maps classify 100 % of their brush models), but the
+  // identity has to hold on a map where it is not: before DB-3 a refusal with a
+  // class name counted as skippedMoving even when the class was unrecognised, and a
+  // refusal with no name counted as skippedUnknown. R2(a) restores exactly that
+  // rule; the new fact (the class was unclassifiable) travels in reason=
+  // unknown-class and in brushModelsRefusedUnknownNamed, never by moving the legacy
+  // counters. That is what keeps "the switch-off arm reads the same as before DB-3"
+  // true on maps nobody has pinned yet.
+  std::size_t brushModelsDynamicSkippedOff = 0;
+  std::size_t brushModelsNoDrawScopeFiltered = 0;
+  std::size_t brushModelsRefusedNoDraw = 0;
+  std::size_t brushFacesRefusedNoDraw = 0;
+  std::size_t brushModelsRefusedUnknown = 0;
+  std::size_t brushModelsRefusedUnknownNamed = 0;
+  // Per-class censuses. The model and face maps are filled together, so a class
+  // row always carries both numbers and a reader can sum a bucket instead of
+  // trusting the total.
+  std::map<std::string, std::size_t> brushRefusedMovingOffCensus;
+  std::map<std::string, std::size_t> brushRefusedMovingOffFacesCensus;
+  std::map<std::string, std::size_t> brushRefusedNoDrawCensus;
+  std::map<std::string, std::size_t> brushRefusedNoDrawFacesCensus;
+  std::map<std::string, std::size_t> brushRefusedUnknownCensus;
+  std::map<std::string, std::size_t> brushRefusedUnknownFacesCensus;
   // D-14: the rows behind those two counts, in the order the dmodel index walks
   // them. Additive by construction: every refused model is pushed here at the
   // moment its counter is incremented, and no counter is derived from this
@@ -614,5 +688,17 @@ public:
   static bool leafAmbientAt(BspMap& map, float x, float y, float z, BspLeafAmbientCube& out);
   static const char* leafAmbientModeName(BspLeafAmbientMode mode);
 };
+
+// DB-3 S2: brush entity class taxonomy helpers (pure functions, unit/probe testable).
+bool brushClassIsNoDrawClip(const std::string& name);
+BspBrushKind classifyBrushEntityClass(
+    const std::string& name,
+    const std::vector<std::string>& extraStaticClasses = {});
+// DB-3 R1: the two whitelists as DATA, and classifyBrushEntityClass() is built from
+// them. A test can therefore walk the lists instead of trusting a copy of them, and
+// can assert the one structural property examples cannot show: the two buckets are
+// disjoint, so no class is at once "drawn when it moves" and "never a drawable".
+const std::vector<std::string>& bspBrushDynamicClassNames();
+const std::vector<std::string>& bspBrushNoDrawClassNames();
 
 } // namespace tf2::native

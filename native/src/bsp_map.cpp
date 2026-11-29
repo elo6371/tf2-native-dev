@@ -894,32 +894,8 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
   // M4 gate: the classes named on the command line are added to the whitelist for
   // one run (`--world-allow-class`). The default list is untouched, so a normal run
   // parses exactly what it parsed before this flag existed.
-  const auto brushClassIsStatic = [&extraStaticClasses](const std::string& name) {
-    if (name == "func_brush" || name == "func_wall" || name == "func_lod"
-        || name == "func_illusionary") return true;
-    for (const auto& extra : extraStaticClasses) if (extra == name) return true;
-    return false;
-  };
-  // DB-2: the brush classes that can move while the demo plays. The list is the
-  // twelve VISIBLE_BRUSH_ENTITIES of [DA] map.rs:35-48 minus the four this
-  // parser already draws statically (func_brush, func_wall, func_illusionary,
-  // func_lod): a class in both lists would be drawn twice, once at the pose VBSP
-  // compiled and once at the entity's pose. func_respawnroomvisualizer is
-  // CFuncBrush with its own Spawn (game/server/tf/func_respawnroom.cpp:27,
-  // :393-400) and is named by DB-3's whitelist, so it belongs here too.
-  //
-  // A class NOT in this list is refused exactly as before: with the switch on,
-  // the parser only ever MOVES a model out of the static buffer when it knows the
-  // class is drawn by an entity that can move it. An unknown classname still
-  // lands in brushModelsSkippedUnknown, and a classless model still lands there.
-  const auto brushClassIsDynamic = [](const std::string& name) {
-    return name == "func_wall_toggle" || name == "func_door"
-      || name == "func_door_rotating" || name == "func_movelinear"
-      || name == "func_water" || name == "func_water_analog" || name == "momentary_door"
-      || name == "func_rotating" || name == "func_tracktrain"
-      || name == "func_breakable" || name == "func_physbox"
-      || name == "func_physbox_multiplayer" || name == "func_respawnroomvisualizer";
-  };
+  // DB-3 S2: static/dynamic/nodraw-clip classification is implemented by
+  // classifyBrushEntityClass() so probes and tests share the same taxonomy.
   std::vector<char> modelDrawn(modelCount, 0);
   // DB-2: which brush models move, and the row each one owns in
   // dynamicBrushModels. A model is in at most one of the two sets, so the static
@@ -941,7 +917,8 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     if (index == 0) continue;   // worldspawn is always drawn
     ++map.brushModelsTotal;
     const auto& className = modelClassName[index];
-    if (brushClassIsStatic(className)) {
+    const BspBrushKind brushKind = classifyBrushEntityClass(className, extraStaticClasses);
+    if (brushKind == BspBrushKind::Static) {
       modelDrawn[index] = 1;
       ++map.brushModelsDrawn;
       // N20: which drawn models carry a translation. func_lod is excluded on
@@ -964,7 +941,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       } else {
         ++map.brushOriginNoOrigin;
       }
-    } else if (drawDynamicBrushes && brushClassIsDynamic(className)) {
+    } else if (drawDynamicBrushes && brushKind == BspBrushKind::Dynamic) {
       // DB-2: kept out of the static world and named as a binding target. The
       // counters that describe the static parse (brushModelsDrawn, brushFacesDrawn,
       // brushFacesSkipped) are untouched, so the static half reports the same
@@ -982,24 +959,64 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       dynamic.faceCount = modelFaces;
       map.dynamicBrushModels.push_back(dynamic);
     } else {
-      // D-14: name the refusal. The two counters keep their exact meaning and
-      // nothing below reads this vector -- no face, triangle or draw decision
-      // depends on it -- so this row adds to the reading instead of changing it.
-      // Without it "skippedMoving=84" cannot be checked against a map: the same
-      // 84 is produced by 84 doors and by 84 trains.
+      // D-14 + DB-3 S2/S3: classify the refusal into Dynamic (off arm),
+      // NoDrawClip, or Unknown. The legacy totals keep their pre-DB-3 reading on
+      // the switch-off arm; on the switch-on arm they only carry what can still
+      // move, which is nothing, and the three buckets below carry the rest.
       BspRefusedBrushModel refused;
       refused.entityIndex = modelEntityIndex[index];
       refused.className = className;
       refused.modelIndex = static_cast<std::int32_t>(index);
       refused.firstFace = modelFirst;
       refused.faceCount = modelFaces;
-      refused.moving = !className.empty();
-      map.brushModelsRefused.push_back(refused);
-      if (className.empty()) {
-        ++map.brushModelsSkippedUnknown;
-      } else {
+      refused.kind = brushKind;
+      const std::string censusKey = className.empty() ? "(none)" : className;
+      const std::size_t modelFaceCount = static_cast<std::size_t>(modelFaces);
+      if (brushKind == BspBrushKind::Dynamic) {
+        refused.moving = true;
+        refused.reason = BspBrushRefusalReason::MovingDynamicOff;
         ++map.brushModelsSkippedMoving;
+        ++map.brushModelsDynamicSkippedOff;
+        ++map.brushRefusedMovingOffCensus[censusKey];
+        map.brushRefusedMovingOffFacesCensus[censusKey] += modelFaceCount;
+      } else if (brushKind == BspBrushKind::NoDrawClip) {
+        // DB-3 S3: a trigger/clip volume does not move -- what keeps it out of the
+        // static buffer is its CLASS, not its motion. The legacy skippedMoving
+        // total keeps carrying it on BOTH arms: skippedMoving=73/67 (and 47/49 on
+        // the switch-on arm) is the number every pin taken before DB-3 quotes,
+        // and this change explains those pins instead of moving them. The class
+        // half is reported separately in brushModelsNoDrawScopeFiltered, so
+        // skippedMoving = dynamicOff + nodraw holds with the switch off and on.
+        refused.moving = true;
+        refused.reason = BspBrushRefusalReason::NoDrawClip;
+        ++map.brushModelsSkippedMoving;
+        ++map.brushModelsNoDrawScopeFiltered;
+        ++map.brushModelsRefusedNoDraw;
+        map.brushFacesRefusedNoDraw += modelFaceCount;
+        ++map.brushRefusedNoDrawCensus[censusKey];
+        map.brushRefusedNoDrawFacesCensus[censusKey] += modelFaceCount;
+      } else {
+        // DB-3 R2(a): the two LEGACY buckets are decided by NAME PRESENCE, exactly
+        // as they were before DB-3 -- a refusal whose entity had a class name was
+        // counted as skippedMoving (a named brush was presumed to be one that
+        // moves), a refusal with no name as skippedUnknown. Restoring that rule is
+        // what keeps "the switch-off arm reads the same as before DB-3" true on a
+        // map with an unclassifiable class; the new fact (unclassifiable) travels
+        // in reason=unknown-class and in brushModelsRefusedUnknownNamed instead of
+        // moving a legacy counter. On the two pinned maps the term is zero.
+        refused.moving = !className.empty();
+        refused.reason = BspBrushRefusalReason::UnknownClass;
+        if (className.empty()) {
+          ++map.brushModelsSkippedUnknown;
+        } else {
+          ++map.brushModelsSkippedMoving;
+          ++map.brushModelsRefusedUnknownNamed;
+        }
+        ++map.brushModelsRefusedUnknown;
+        ++map.brushRefusedUnknownCensus[censusKey];
+        map.brushRefusedUnknownFacesCensus[censusKey] += modelFaceCount;
       }
+      map.brushModelsRefused.push_back(refused);
     }
   }
   const auto faceIsDrawable = [&](std::int32_t faceIndex) {
@@ -2249,4 +2266,105 @@ int BspParser::countVisibleClusters(const BspMap& map, int fromCluster) {
   }
   return visible;
 }
+
+// [S] provenance. Source root (never archived, never moved):
+//   D:/TF2_Native_Worktrees/_refs/TeamFortress2/tf2_src
+//   origin OthmanAba/TeamFortress2, HEAD 1b81dded. Every citation below is a
+//   LINK_ENTITY_TO_CLASS line re-read in that tree on 2026-11-28, not copied.
+//
+// DB-3 R1: the whitelists are DATA, returned by the two functions below, instead of
+// chains of `||` buried in the classifier, so a test can walk them and check the one
+// property examples cannot show: the two buckets are disjoint. A class in both would
+// mean "drawn when it moves" and "never a drawable" at the same time.
+//
+// Why the NoDrawClip list can claim "never rendered" on a line of class names: none
+// of these classes derives from CFuncBrush. They are CBaseTrigger (triggers.h:42),
+// CBaseEntity, CBaseParticleEntity, CFunc_Dust, CFuncAreaPortalBase or CFuncNavCost,
+// so the game never puts them in the brush model draw path, and the one CFuncBrush
+// subclass that matters -- CFuncRespawnRoomVisualizer -- is in the DYNAMIC list
+// above, because it does move. That base-class fact is the load-bearing one; a
+// LINK_ENTITY_TO_CLASS line only says the class exists.
+const std::vector<std::string>& bspBrushDynamicClassNames() {
+  static const std::vector<std::string> names = {
+    "func_wall_toggle", "func_door", "func_door_rotating", "func_movelinear",
+    "func_water", "func_water_analog", "momentary_door", "func_rotating",
+    "func_tracktrain", "func_breakable", "func_physbox", "func_physbox_multiplayer",
+    "func_respawnroomvisualizer",
+  };
+  return names;
+}
+
+const std::vector<std::string>& bspBrushNoDrawClassNames() {
+  static const std::vector<std::string> names = {
+    // Volumes the server tests against and the client never sees: none of the 22
+    // below derives from CFuncBrush (CBaseTrigger / CBaseEntity / CBaseParticleEntity /
+    // CFunc_Dust / CFuncAreaPortalBase / CFuncNavCost). The one CFuncBrush subclass
+    // that does appear in these maps, CFuncRespawnRoomVisualizer, sits in the Dynamic
+    // list above -- that pair is the only place the two lists could ever overlap.
+    "func_nobuild",              // [S] tf2_src/game/server/tf/func_no_build.cpp:53 CFuncNoBuild
+    "func_regenerate",           // [S] tf2_src/game/server/tf/func_regenerate.cpp:15 CRegenerateZone
+    "func_respawnroom",          // [S] tf2_src/game/server/tf/func_respawnroom.cpp:59 CFuncRespawnRoom
+    "func_nogrenades",           // [S] tf2_src/game/server/tf/func_nogrenades.cpp:12 CNoGrenadesZone
+    "dispenser_touch_trigger",   // [S] tf2_src/game/server/tf/tf_obj_dispenser.cpp:108
+    "func_dustmotes",            // [S] tf2_src/game/server/func_dust.cpp:123 CFunc_DustMotes
+    "func_achievement",          // [S] tf2_src/game/server/tf/func_achievement.cpp:12
+    "func_clip_vphysics",        // [S] tf2_src/game/server/bmodels.cpp:1405
+    "func_occluder",             // [S] tf2_src/game/server/func_occluder.cpp:40
+    "func_areaportal",           // [S] tf2_src/game/server/func_areaportal.cpp:53
+    "func_areaportalwindow",     // [S] tf2_src/game/server/func_areaportalwindow.cpp:20
+    "func_nav_blocker",          // [S] tf2_src/game/server/nav_entities.cpp:358
+    "func_nav_avoidance_obstacle",  // [S] tf2_src/game/server/nav_entities.cpp:625
+    "func_nav_prefer",           // [S] tf2_src/game/server/nav_entities.cpp:58
+    "func_capturezone",          // [S] tf2_src/game/server/tf/func_capture_zone.cpp:44
+    "func_changeclass",          // [S] tf2_src/game/server/tf/func_changeclass.cpp:14
+    "func_flagdetectionzone",    // [S] tf2_src/game/server/tf/func_capture_zone.cpp:429
+    "func_buyzone",              // [S] tf2_src/game/server/cstrike/func_buy_zone.cpp:32 -- CS:S-only, no TF2 server build registers it
+    "func_bomb_target",          // [S] tf2_src/game/server/cstrike/func_bomb_target.cpp:12 -- CS:S-only
+    "func_hostage_rescue",       // [S] tf2_src/game/server/cstrike/func_hostage_rescue.cpp:23 -- CS:S-only, absent from server_tf.vpc
+    "func_precipitation",        // [S] tf2_src/game/server/effects.cpp:1488
+    "func_smokevolume",          // [S] tf2_src/game/server/func_smokevolume.cpp:78
+  };
+  return names;
+}
+
+bool brushClassIsNoDrawClip(const std::string& name) {
+  // The trigger_ PREFIX is one rule, not a class list: [S] triggers.cpp:127 registers
+  //   LINK_ENTITY_TO_CLASS( trigger, CBaseTrigger ), and 21 trigger_* classes follow it
+  //   in that file (:634 :689 :929 :1025 :1074 :1297 :1381 :2213 :2376 :2486 :2543
+  //   :2605 :2682 :3489 :3619 :3858 :4129 :4261 :4599 :4878 :4946), while
+  //   tf2_src/game/server/tf/tf_triggers.cpp adds 10 more. Counted, not added: 52
+  //   trigger_* classes live under game/server in that tree -- 21 in triggers.cpp, 10
+  //   in tf_triggers.cpp, the rest in other files. All derive from CBaseTrigger
+  //   (tf2_src/game/server/triggers.h:42), whose brush is a volume, never a drawable.
+  if (name.rfind("trigger_", 0) == 0) return true;
+  const auto& names = bspBrushNoDrawClassNames();
+  for (const auto& candidate : names) {
+    if (candidate == name) return true;
+  }
+  return false;
+}
+
+BspBrushKind classifyBrushEntityClass(
+    const std::string& name,
+    const std::vector<std::string>& extraStaticClasses) {
+  // Static first: func_illusionary is non-solid yet still drawn, and func_lod is a
+  // drawn decimation, so neither belongs with the volumes.
+  if (name == "func_brush" || name == "func_wall" || name == "func_lod"
+      || name == "func_illusionary") {
+    return BspBrushKind::Static;
+  }
+  for (const auto& extra : extraStaticClasses) {
+    if (extra == name) return BspBrushKind::Static;
+  }
+  const auto& dynamic = bspBrushDynamicClassNames();
+  for (const auto& candidate : dynamic) {
+    if (candidate == name) return BspBrushKind::Dynamic;
+  }
+  if (brushClassIsNoDrawClip(name)) {
+    return BspBrushKind::NoDrawClip;
+  }
+  return BspBrushKind::Unknown;
+}
+
+
 }

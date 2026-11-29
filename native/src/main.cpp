@@ -11432,13 +11432,14 @@ bool outlineVertexExtent = false;
       // counters below can be checked against a map instead of being taken on
       // trust. These lines are additive: nothing reads them, no count above or
       // below changes, and no draw decision depends on them. The summary line
-      // stays last and keeps its wording, so an existing reader of the trace
-      // still finds the same numbers in the same place.
+      // keeps its wording and its numbers, so an existing reader of the trace
+      // still finds the same reading in the same place; DB-3's census and ledger
+      // lines are appended after it and read only the counters above.
       for (const auto& refused : displayMap.brushModelsRefused) {
         traceFmt("gpu: world brush model refused class=%s model=*%d entity=%d firstface=%d faces=%d reason=%s",
           refused.className.empty() ? "(none)" : refused.className.c_str(),
           refused.modelIndex, refused.entityIndex, refused.firstFace, refused.faceCount,
-          refused.moving ? "moving" : "unknown-class");
+          tf2::native::bspBrushRefusalReasonName(refused.reason));
       }
       traceFmt("gpu: world brush models total=%zu drawn=%zu skippedMoving=%zu skippedUnknown=%zu"
         " facesDrawn=%zu facesSkipped=%zu worldFaces=%zu brushFaces=%zu",
@@ -11446,6 +11447,86 @@ bool outlineVertexExtent = false;
         displayMap.brushModelsSkippedMoving, displayMap.brushModelsSkippedUnknown,
         displayMap.brushFacesDrawn, displayMap.brushFacesSkipped,
         displayMap.worldFaceCount, displayMap.brushFaceCount);
+      // DB-3 S3: per-class census rows, grouped by reason, so the counters above
+      // can be summed by a reader instead of taken on trust. A dynamic model is
+      // not in here: it is drawn on the switch-on arm and its faces come from
+      // its own dynamic row.
+      const auto refusedCensusLine = [&displayMap](const std::map<std::string, std::size_t>& models,
+                                                    const std::map<std::string, std::size_t>& faces,
+                                                    const char* reason) {
+        for (const auto& entry : models) {
+          const auto face = faces.find(entry.first);
+          traceFmt("gpu: world brush refused class=%s models=%zu faces=%zu reason=%s",
+            entry.first.c_str(), entry.second, face == faces.end() ? 0 : face->second, reason);
+        }
+      };
+      refusedCensusLine(displayMap.brushRefusedMovingOffCensus,
+        displayMap.brushRefusedMovingOffFacesCensus, "dynamic-off");
+      refusedCensusLine(displayMap.brushRefusedNoDrawCensus,
+        displayMap.brushRefusedNoDrawFacesCensus, "nodraw-clip");
+      refusedCensusLine(displayMap.brushRefusedUnknownCensus,
+        displayMap.brushRefusedUnknownFacesCensus, "unknown-class");
+      // DB-3 S3 ledger: every brush model and every brush face lands in exactly
+      // one bucket.
+      //   models: total = drawn + dynamic + dynamicOff + nodraw + unknown
+      //   legacy: skippedMoving = dynamicOff + nodrawScopeFiltered (both arms)
+      //   faces:  brushFaces = facesDrawn + facesSkipped + sum(dynamic row faces)
+      // The legacy line is the one that reads the pre-DB-3 fields, so a pin taken
+      // before this change can still be re-derived from the trace: skippedMoving
+      // keeps the whole refusal on both arms (73/67 off, 47/49 on the two pinned
+      // maps) and nodrawScopeFiltered names the part of it that is class-scoped,
+      // not motion.
+      // The dynamic header above counts the faces that reached the triangle
+      // buffer, which is a different number from the row sum whenever a face is
+      // dropped, so the balance uses the row sum -- a header that happened to
+      // agree would hide exactly the case this tests for.
+      std::size_t dynamicFaceRowSum = 0;
+      for (const auto& dynamic : displayMap.dynamicBrushModels) {
+        dynamicFaceRowSum += static_cast<std::size_t>(dynamic.faceCount);
+      }
+      const std::size_t dynamicModels = displayMap.dynamicBrushModels.size();
+      const std::size_t modelsSum = displayMap.brushModelsDrawn + dynamicModels
+        + displayMap.brushModelsDynamicSkippedOff + displayMap.brushModelsRefusedNoDraw
+        + displayMap.brushModelsRefusedUnknown;
+      traceFmt("gpu: world brush ledger models total=%zu drawn=%zu dynamic=%zu dynamicOff=%zu"
+        " nodraw=%zu unknown=%zu balance=%s",
+        displayMap.brushModelsTotal, displayMap.brushModelsDrawn, dynamicModels,
+        displayMap.brushModelsDynamicSkippedOff, displayMap.brushModelsRefusedNoDraw,
+        displayMap.brushModelsRefusedUnknown,
+        displayMap.brushModelsTotal == modelsSum ? "pass" : "FAIL");
+      const std::size_t refusedSum = displayMap.brushModelsDynamicSkippedOff
+        + displayMap.brushModelsRefusedNoDraw + displayMap.brushModelsRefusedUnknown;
+      traceFmt("gpu: world brush ledger refused rows=%zu dynamicOff=%zu nodraw=%zu"
+        " unknown=%zu balance=%s",
+        displayMap.brushModelsRefused.size(), displayMap.brushModelsDynamicSkippedOff,
+        displayMap.brushModelsRefusedNoDraw, displayMap.brushModelsRefusedUnknown,
+        displayMap.brushModelsRefused.size() == refusedSum ? "pass" : "FAIL");
+      const std::size_t facesSum = displayMap.brushFacesDrawn + displayMap.brushFacesSkipped
+        + dynamicFaceRowSum;
+      traceFmt("gpu: world brush ledger faces brush=%zu drawn=%zu skipped=%zu dynamicRows=%zu"
+        " nodraw=%zu balance=%s",
+        displayMap.brushFaceCount, displayMap.brushFacesDrawn, displayMap.brushFacesSkipped,
+        dynamicFaceRowSum, displayMap.brushFacesRefusedNoDraw,
+        displayMap.brushFaceCount == facesSum ? "pass" : "FAIL");
+      // DB-3 R2(a): the legacy buckets count NAMES, so a refusal that carried a class
+      // name counts in skippedMoving even when the class is unclassifiable. That term
+      // (unknownNamed) is printed on its own line rather than folded into
+      // nodrawScopeFiltered: on the two pinned maps it is zero, and on a map where it
+      // is not, a reader can still see which cause contributed which part.
+      const std::size_t legacySum = displayMap.brushModelsDynamicSkippedOff
+        + displayMap.brushModelsNoDrawScopeFiltered
+        + displayMap.brushModelsRefusedUnknownNamed;
+      const std::size_t unnamedUnknown =
+        displayMap.brushModelsRefusedUnknown - displayMap.brushModelsRefusedUnknownNamed;
+      traceFmt("gpu: world brush ledger legacy skippedMoving=%zu skippedUnknown=%zu"
+        " dynamicOff=%zu nodrawScopeFiltered=%zu nodraw=%zu unknown=%zu unknownNamed=%zu"
+        " balance=%s",
+        displayMap.brushModelsSkippedMoving, displayMap.brushModelsSkippedUnknown,
+        displayMap.brushModelsDynamicSkippedOff, displayMap.brushModelsNoDrawScopeFiltered,
+        displayMap.brushModelsRefusedNoDraw, displayMap.brushModelsRefusedUnknown,
+        displayMap.brushModelsRefusedUnknownNamed,
+        (displayMap.brushModelsSkippedMoving == legacySum
+         && displayMap.brushModelsSkippedUnknown == unnamedUnknown) ? "pass" : "FAIL");
     }
     {
       // T1 (2026-10-13): the pvs clip no longer measures the price of not
