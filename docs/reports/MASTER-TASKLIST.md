@@ -2,7 +2,7 @@
 
 > **本文件是唯一有效的总任务清单**，随每次停工/范围更新并推送 GitHub。
 > 上一次修订：2026-11-29 18:55 停工更新版（D-95 收口、CA-06/07 落刀、INCIDENT 处置、窗口 1/2 留档）。
-> **本次修订（2026-11-30 01:0x）**：①保留所有者指定的 **TF2 竞技干净哑光光照目标（`LT` 工作线：`lighting=medium + shading=low + phong=off + shadows=off`）** 与子任务 `LT-1`～`LT-4`；②回填窗口 2（`db3-s2`）与窗口 3（`CA-02b`）落地结果，二者已提交并推送；③回填窗口 4 A 段（`task-13 viewmodel-bob`）进行中的实测读数。所有者指定的 LT 目标与既有进度、SHA 之外的一切以本文件为准。
+> **本次修订（2026-11-30 01:0x）**：①保留所有者指定的 **TF2 竞技干净哑光光照目标（`LT` 工作线：`lighting=medium + shading=low + phong=off + shadows=off`）** 与子任务 `LT-1`～`LT-4`；②回填窗口 2（`db3-s2`）与窗口 3（`CA-02b`）落地结果，二者已提交并推送；③回填窗口 4 A 段（`task-13 viewmodel-bob`）进行中的实测读数；④**2026-11-30 01:36 停工修订**：窗口 4/5/7 全部完成并合入（§2.11–§2.13）、窗口 6 三件 PASS 一件 NOT DONE（§2.14）、parse-cov 完成（§2.15）、LT-1 已落独立分支 `task/lt1-clean-matte`（未构建未验收）。所有者指定的 LT 目标与既有进度、SHA 之外的一切以本文件为准。
 > 冲突时以本文件为准。
 
 ## 0. 项目总览
@@ -55,19 +55,19 @@
 
 | 项 | 实测值 |
 |---|---|
-| HEAD | `f40855c4` `chore(verify): exe_count pin 62 -> 63`；其下 `21afad0b` 合并 task/ca04-n18-vmfov、`0de6aac3` 合并 task/viewmodel-bob、`9e6e62ab` 合并 task/ca09-array-prop、`a71bf8f3` 合并 task/ca05-measure、`4d9e1dae` 窗口 5 九补丁、`ee690391` 清单、`6961d662` CA-02b、`806b1e6c` DB-3 S2、`b2f8fce3` 停工点 |
-| 同步 | `ahead 0 / behind 0`（`4d9e1dae..21afad0b` 已推送 `origin/task/merge-all`） |
+| HEAD | `58954121` `test(parse-cov): SendTable array-element prop coverage`；其下 `89405fba` 清单（窗口 7）、`3cb0b8a1` export_audio_mix 三 TU 链接修复、`d71a11ee` 清单（窗口 5+4）、`f40855c4` pin 63、`21afad0b`/`0de6aac3`/`9e6e62ab`/`a71bf8f3` 四分支合入、`4d9e1dae` 窗口 5 九补丁、`ee690391` 清单、`6961d662` CA-02b、`806b1e6c` DB-3 S2 |
+| 同步 | `ahead 0 / behind 0`（`89405fba..58954121` 已推送 `origin/task/merge-all`）；另推送 `origin/task/lt1-clean-matte`（`6becefe5`） |
 | 当前 exe | `native/build-nmake/tf2_demo_native.exe` = `01af1f753e013146c03c47e1b67410e52d064f5b33edaaf8f20f1feaebef79b0`，3,82x,xxx B；clean 构建 rc=0 / 291 s / errors=0 / warnings=0 / exe_count=63 |
 | tracked 修改 | **0** |
-| 未跟踪 | 均为 build/evidence/日志（`-uall` 千级）；仓库根有一个 69,792 B 名为 `-` 的历史垃圾文件（2026-11-26），待所有者批准删除 |
+| 未跟踪 | 均为 build/evidence/日志/`.scratch/`（`-uall` 千级）；仓库根有一个 69,792 B 名为 `-` 的历史垃圾文件（2026-11-26），待所有者批准删除 |
 | **D-95（原唯一 P0）** | **已收口（CLOSED）**，三判据全绿（见 §2.1） |
 | D-84 | phase1 40/40 已被改判取代（见 §4），剩窗口 7 读数 |
-| **LT 光照工作线（新增）** | **已立项（`LT-1`～`LT-4`）**，对齐所有者 cfg 目标效果（见 §3.1 与 §5.1 窗口 8） |
+| **LT 光照工作线（新增）** | `LT-1` 补丁**已落独立分支** `task/lt1-clean-matte`（`6becefe5`，2 文件 +94，未构建未验收）；`LT-2`～`LT-4` 仍只到设计阶段（见 §3.1 与 §5.1 窗口 8） |
 | 窗口 2 / 3 | **已完成并推送**（`db3-s2`、`CA-02b`），两族注册 pin 仍 SAME |
 | 窗口 4 | **四段完成并已全部合入主线**（`a71bf8f3`→`9e6e62ab`→`0de6aac3`→`21afad0b`），合入后 clean 构建 rc=0、七个探针自检全 PASS、两族 pin 仍 SAME |
 | 窗口 5 | **已完成并推送**（`4d9e1dae`，24 文件 +5570/−6），exe_count pin 62→63（`f40855c4`） |
 | 窗口 7 | **已完成并 PASS**（D84-6 替代读数，14 臂 ~10 min，两族帧=已登记 pin） |
-| 状态 | 窗口 4/5/7 已完成；窗口 6（C 门禁）与 `LT-1`（设计已交、待 C 审 + F 落 `main.cpp`）在推进；锁已释放、无构建进程 |
+| 状态 | 窗口 4/5/7 已完成；窗口 6 主体已完成（三件 PASS、一件 NOT DONE：l14 四跑）；`LT-1` 补丁已落独立分支 `task/lt1-clean-matte`（未构建、未验收）；锁已释放、无构建进程、磁盘 14 G |
 
 ## 2. 本轮已完成（已从任务队列移除）
 
@@ -148,6 +148,21 @@
 - 证据 `.scratch/f/d846-real/`（`verdicts.txt` 14 行 + `alpha/``beta/` 各 7 个 `frame.bmp` + `notes.txt`），约 119 MB，可复核；脚本 `work/group-f/tools/d846-speed-invariance.sh`（130→640 行，`bash -n` OK、`gate_lint` PASS findings=0），`WORK7-RUNBOOK.md` 记锁内命令序列与失败态处置。
 - **RISK-1（留档）**：alpha 的 `colors=29883` 在仓库 HEAD 与 work/group-f 的历史里无出处，本次是首次登记（旧记录只登了 sha 没登 colors）。
 
+### 2.14 窗口 6（C，门禁与四件交付）—— **三件 PASS、一件 NOT DONE**
+
+- **hltv-camera-probe-check.sh 判据改下限语义（PASS）**：删掉写死的 `EXPECTED_CHECKS=1065`/`EXPECTED_LINE`，改判「解析 `n/d`，要求 `n == d && n >= 176`」，176 是 `native/docs/R1B-HLTV-PACKAGE.md` 那张表里的 `ASSERT_` sites 地板值（`grep -c ASSERT_ native/tools/hltv_camera_test.cpp` = 179，地板 176 对得上）。真 exe（sha `ecc6a03e2415774c338b692f77fee447755b4ad9f096fa3c908a51098a9b98f6`）实测 `SELFTEST=PASS 1101/1101 passed` → `HLTV-CAMERA-PROBE=PASS checks=1101 floor=176`。self-test 18 项 0 失败、gate-lint findings=0。
+- **D-85 门禁装机 + 端到端（PASS）**：装的是 v2 `ac76653210d52bf09abce9ce97004214b2db38ac14ef3ce6ec1f85e1e1271a39`（306 行，v1 `d6384e5b…` 备份在 `backups/proven-tools/`）。持锁无参真跑：`P4-FX-AURA=PASS checks=16` rc=0（含 stale=3 ≤ 8、两帧同尺寸 2,582,406 B、delta 差异 58930 B ≥ 1000）；负向对照 stale=946 必红（`gate fails=1`）两次独立各中一次。self-test 40/0。
+- **export_audio_mix 链接缺口（PASS，且推翻原登记）**：BEFORE 臂在 `d71a11ee` 上真跑 → `build_rc=2` + **8 个 LNK2019**；缺的不是 1 个 TU 而是 3 个：`entity_dormant.cpp`（CA-01 v2）、`entity_transform_track.cpp`（CA-02a v4）、`travelled_track.cpp`（D84-3/X1）。补丁 `work/group-c/window6/export-audio-mix-missing-tus.patch`（14 行）三 TU 全补 → AFTER 臂 rc=0，exe 723,456 B，`--help` rc=0。该修复已由 `3cb0b8a1` 提交进主线（11 行）。原 12 行件 `export-audio-mix-entity-dormant.patch` 保留为「不完整」登记件，不删。
+- **l14 四跑 —— NOT DONE**：v4 脚本预检在 HEAD 上就红（`PREFLIGHT=FAIL fails=4`）：三条锚点 `main.cpp:11554/14190/18386` 已漂到 `12145/14865(或14914)/19385`，且 `BASE_EXE_SHA_PROVENANCE` 写死 `b27cc353…` 而现 exe 是 `01af1f75…`。判据函数本身离线单测 11 fixtures 全对（`bash -n` rc=0、`NOT-OBSERVED`/`NOT RUN` 分支不冒充 PASS）。重钉锚点 + 重钉 provenance + 锁内全长构建抓帧是下一轮第一件事。
+- **chase camera 越权落刀（已处置）**：窗口 6 曾在主树直接落 chase camera（`native/include/chase_camera.h`、`native/src/chase_camera.cpp`、`native/src/main.cpp`、`native/cmake/tf2-libraries.cmake`），触碰 §3 第 5 条「F 是唯一 `main.cpp` 落刀人」。已按 A 处置：unstage + 主树复原 + 落刀内容另存 `work/group-c/window6/chase-camera-r1.patch`（28,287 B，4 文件）。四跑改到独立 worktree 重做（未完成）。
+- **环境异常留档**：窗口 6 期间 `hostlock.sh status` 多次报 `product_running_without_lock=1`（`tf2_demo_native.exe` PID 28332，抓帧目标 `.scratch/f/d846-real/.guard/preflight/probe.bmp`）—— 是窗口 7 的守卫预检在无锁状态下抓帧，不是窗口 6 的。
+
+### 2.15 task-35 SendTable 解析侧 array prop 覆盖（parse-cov）—— 完成（`58954121`）
+
+- 唯一改动 `native/tools/entity_message_fixture_probe.cpp`（+207/−0）。新 fixture `fixtureDataTableArrayElement()` 走**真实解析链路** `parseDemoHeader → indexDemoCommands → scanKnownDemoMessages` → `native/src/demo_header.cpp:279-288` 的 command-6 分支 → `readDataTableBody`，合成 1072 字节头 `.dem`（`net_NOP` 包 + datatable body：`DT_TestViewModel` 的 Int `m_iHealth` + Float 元素 prop `flags=256` + Array `m_flPoseParameter`），28 条断言落 `sendTableSchemas`。
+- 读数：基线 `fixture_failures=0`/72 PASS → GREEN 0/100 PASS → RED（变异注释 `native/src/demo_header_net.cpp:135`）**2**/98，红的两条正好是 `element high 1.0 came from the element prop` 与 `flatten keeps the element high 1.0`，无其他误伤；恢复后回 0 且该文件 `git status` 为空。另加 8 条负向对照（`elementFlags=0` 时 `props.size()==3`、`hasFloatRange=false`、`high=0.0`、`type=Int`）。
+- **关键发现**：task-35 原文要求的 `readDataTablePacket` 是**死代码**（匿名 namespace、`demo_header_internal.h` 未声明、全仓库零调用者）⇒ 改测真正被产品走的 command-6 body。
+
 ## 3. 硬规则（优先于一切时间表）
 
 1. **先找参照再写计划**：每条计划附 `[S]` 或 `[DA]` 的 `file:line`；`[T3-DS]`/`[T3-DL2]` 只作第三级对拍。无出处 C 拒审。
@@ -198,15 +213,15 @@
 |---|---|---|---|
 | ~~4~~ **已完成并合入** | D | `task-13` ✅ `a3069cc9` / `task-14` CA-09 ✅ `164ed156` / `task-25` CA-04+N18 ✅ `a7634b7e` / `task-26` CA-05 测量 ✅ `aca53da0` | 四段全绿并已按 `ca05→ca09→bob→vmfov` 合入 `21afad0b`（零冲突），合入后 clean 构建 rc=0 / warnings=0 / exe_count=63，七探针全 PASS，两族 pin SAME |
 | ~~5~~ **已完成** | A | 九补丁 `0001→0002→0003→0008→0004→0005→0006→0007→0009` | 已落 `4d9e1dae` 并推送；`bsp_map.cpp` 一处并集（ours 在前，+31/−0）、并集后必须 `git add` 清 `git ls-files -u`；两族 pin SAME |
-| 6 | C | 6 个 DEFERRED 门禁 + 补 `entity_dormant.cpp` 进 PRODUCT_TUS + D-85 门禁装机 + `l14-run-v4` 落盘 + **修 `hltv-camera-probe-check.sh` 判据（精确 1065 → 下限 176 + 分子==分母）** | 进锁前过三道静态检查；四件交付已在 `work/group-c/window6/`；D-85 已装 v2 `ac766532…`；hltv 真 exe 今天可跑（`build-nmake/hltv_camera_probe.exe` 存在） |
+| **6**（主体完成，剩 1 件） | C | ~~6 个 DEFERRED 门禁~~ + ~~补 `entity_dormant.cpp` 进 PRODUCT_TUS~~ + ~~D-85 门禁装机~~ + ~~`l14-run-v4` 落盘~~ + ~~修 `hltv-camera-probe-check.sh` 判据~~ | **三件 PASS**（hltv 地板 176 语义、D-85 v2 端到端、export 三 TU 链接，见 §2.14）；**NOT DONE 一件**：`l14` 四跑 —— 需先把三条锚点重钉到 `main.cpp:12145/14865(或14914)/19385`、把 `BASE_EXE_SHA_PROVENANCE` 从 `b27cc353…` 重钉到 `01af1f75…`，再锁内 `rm -rf native/build-chase` + 全长构建（10–15 min）+ 四类抓帧 |
 | ~~7~~ **已完成** | F | D84-6 phase1 替代读数（速度无关性 + 5 次重复） | **PASS**：14 臂 ~10 min（旧 35–40 min 预算按未节流模型估的，作废），证据 `.scratch/f/d846-real/`，脚本 `work/group-f/tools/d846-speed-invariance.sh`（640 行，bash -n OK / gate-lint findings=0） |
-| **8（新增）** | **E / D / F** | **`LT-1`～`LT-4` Clean-Matte 竞技光照档落地（默认关，不破现有 pin）** | 依赖 `CA-03`；先交带 `[S]` 出处的补丁包给 C 审，F 落 `main.cpp` 开关 |
+| **8**（进行中） | **E / D / F** | **`LT-1`～`LT-4` Clean-Matte 竞技光照档落地（默认关，不破现有 pin）** | **LT-1 已落刀**（`6becefe5` @ `task/lt1-clean-matte`，2 文件 +94，`git apply --check` 在 `58954121` 上通过）：`main_cli.h` 三个 inline 变量 + `kFeatureFlagTable` 一行 `--lighting-preset clean-matte|default`（非法值 `++Rejected` → `return 13`），`main.cpp` 四处：参数循环后统一 apply（`dynamicLighting`/`specular`/`bumpMapping`/`materialBump`/`bumpMap2`/`detailLayer`/`shadows` 全 false）、`main.cpp:8317` 后压 `mapMaterialParams.envMap=false`、`main.cpp:10399` 后 viewmodel `effects.phong.parsed=false`。**未构建、未验收**（下一轮第一件事：独立 build 目录全长编译 + 栏 A/栏 B 实测 + `.text` pin 重算 `78919a44…`）。LT-2/3/4 仍只到设计阶段 |
 
 ### 5.2 新增 `LT` 光照工作线细化清单（对接 §3.1 契约）
 
 | 序 | ID | 负责 | 具体内容 | `[S]` 参照方向（开写前 C 核实精确行号） | 验收（默认关 OFF-inert 逐字节不变） |
 |---|---|---|---|---|---|
-| 1 | **LT-1** | E / F | 新增 `--lighting-preset clean-matte`（默认关）：一键关闭 `bumpMapping`、`specular`、`phong`、`rimlight`、`shadows`、`dlight`、`hdr/colorCorrection`（LDR 直出），仅保留地图漫反射 + `CA-03` Gamma Lightmap 与模型纯哑光通道 | `[S] materialsystem/stdshaders/lightmappedgeneric_dx9_helper.cpp`、`vertexlitgeneric_dx9_helper.cpp` | 默认关两族 pin 逐字节不变；开启后 trace 确认 `bump=0 spec=0 phong=0 rim=0 shadows=0 dlight=0 hdr=0` |
+| 1 ✅落刀 | **LT-1** | E / F | 新增 `--lighting-preset clean-matte`（默认关）：一键关闭 `bumpMapping`、`specular`、`phong`、`rimlight`、`shadows`、`dlight`、`hdr/colorCorrection`（LDR 直出），仅保留地图漫反射 + `CA-03` Gamma Lightmap 与模型纯哑光通道 | `[S] materialsystem/stdshaders/lightmappedgeneric_dx9_helper.cpp`、`vertexlitgeneric_dx9_helper.cpp` | 默认关两族 pin 逐字节不变；开启后 trace 确认 `bump=0 spec=0 phong=0 rim=0 shadows=0 dlight=0 hdr=0` |
 | 2 | **LT-2** | E | BSP `LUMP_WORLDLIGHTS` 解析 + 动态物体 Top-4 静态世界光源选择（`r_worldlights 4`、`r_worldlightmin 0.0002`）：按角色/武器位置计算距离衰减与可见性，选出最强 4 盏静态光源写入实体 Constant Buffer | `[S] public/bspfile.h`（`dworldlight_t`）、`engine/cl_main.cpp` / `engine/l_studio.cpp`（worldlight 排序与裁剪） | trace 输出 `worldlights: total=.. active<=4 minThresh=0.0002`；变异 `worldlights=0` 必红 |
 | 3 | **LT-3** | E / D | 角色/武器/Viewmodel 像素着色器实现 Half-Lambert（$t = (\mathbf{N}\cdot\mathbf{L})\times 0.5 + 0.5$）+ 1D `$lightwarptexture` 查找表（`mat_disable_lightwarp 0`；优先加载 `.vmt` 指定的 lightwarp 贴图，缺省用 TF2 默认 1D LUT） | `[S] materialsystem/stdshaders/common_vertexlitgeneric_dx9.h`（`DoLightWarp` / Half-Lambert） | 背光面不再死黑；变异禁用 lightwarp（退化为 `max(0, N·L)`）像素差显著并触发门禁失败 |
 | 4 | **LT-4** | E | Ambient Cube 空间平滑（`r_lightaverage 1`）与暗区提亮（`r_ambientboost 1`）：在现有 6 面 `leafCube` 采样上增加平滑插值与暗角 boost，防止人物进阴影/室内发黑或亮度跳变；配套 `clean-matte-lighting-check.sh` 门禁 | `[S] studiorender/r_studiolight.cpp`（`ComputeAmbientCube` / `ambientboost` / `lightaverage`） | 暗区角色平均亮度达标且跨 leaf 移动无阶跃；关 `ambientboost` 变异必红；附所有者目视对比图 |
@@ -234,12 +249,14 @@
 | D-89～D-92 | 根级脚本缺 `--quality`/`--window-size` 等 | OPEN（P2/P3） |
 | `pin-lib.sh` 路径耦合 | 拷到临时目录 `--selftest` 假红 | OPEN（不阻塞） |
 | `brush-entity-check.sh:340` | `label: unbound variable`（`set -u`） | **CLOSED（窗口 2）** |
-| `export_audio_mix_probe.sh` PRODUCT_TUS | **缺 3 个 TU 不是 1 个**——BEFORE 臂真链接实测 8 个 LNK2019：`markEntityDormant{Resident,Departed}`/`clearEntityDormantSlot`（`native/src/entity_dormant.cpp`）+ `appendEntityTransformSamples`/`markEntityTransform{Resident,Departed}`/`clearEntityTransformSlot`（`native/src/entity_transform_track.cpp`）+ `appendTravelledSamples`（`native/src/travelled_track.cpp`）；全部由 `native/src/demo_header_entity.cpp` 的 `readPacketEntities`（调用点 :329/:351/:355/:413/:447/:486/:489）引用 ⇒ 只补 `entity_dormant.cpp` 只能修 3/8 | **OPEN（窗口 6；补丁须扩到 3 个 TU，判据改两臂实测对照）** |
+| `export_audio_mix_probe.sh` PRODUCT_TUS | **缺 3 个 TU 不是 1 个**——BEFORE 臂真链接实测 8 个 LNK2019：`markEntityDormant{Resident,Departed}`/`clearEntityDormantSlot`（`native/src/entity_dormant.cpp`）+ `appendEntityTransformSamples`/`markEntityTransform{Resident,Departed}`/`clearEntityTransformSlot`（`native/src/entity_transform_track.cpp`）+ `appendTravelledSamples`（`native/src/travelled_track.cpp`）；全部由 `native/src/demo_header_entity.cpp` 的 `readPacketEntities`（调用点 :329/:351/:355/:413/:447/:486/:489）引用 | **CLOSED（`3cb0b8a1`，三 TU 全补；AFTER 臂 rc=0 exe 723,456 B，`--help` rc=0）** |
 | `task-13` 采样窗口 | 120 步不足以到达 lateral 峰（1.503754 vs 1.6） | **CLOSED（窗口 4 A 段，改 200 步）** |
 | `verify-all.sh` exe_count pin | 长期少 1（pin 55 而实际 58→59），窗口 5 后应为 62、窗口 4 合入后 63 | **CLOSED（`f40855c4`，pin=63 并写清口径）** |
-| `hltv-camera-probe-check.sh` 判据写死 1065 | 真 exe 今天 `1101/1101` ⇒ 门禁假红；包文档权威判据是「下限 176 + 分子==分母」 | **OPEN（C，窗口 6 已派）** |
-| SendTable 解析侧 array prop 无覆盖 | 探针 `makeArraySummary`（`native/tools/entity_message_fixture_probe.cpp:580-615`）直接构造结构，不喂 SendTable ⇒ `native/src/demo_header_net.cpp:134-136` 未被任何探针覆盖 | **OPEN（D，下轮补探针）** |
+| `hltv-camera-probe-check.sh` 判据写死 1065 | 真 exe 今天 `1101/1101` ⇒ 门禁假红；包文档权威判据是「下限 176 + 分子==分母」 | **CLOSED（窗口 6：改地板 176 语义，真 exe `PASS checks=1101 floor=176`）** |
+| SendTable 解析侧 array prop 无覆盖 | 探针 `makeArraySummary` 直接构造结构，不喂 SendTable ⇒ `native/src/demo_header_net.cpp:134-136` 未被任何探针覆盖 | **CLOSED（`58954121`，新 fixture 走真实 command-6 body 路径，RED 恰好 2 条）** |
 | `gate-task25.sh` 对 STV demo 假红 | STV demo `bodyDrew=0` ⇒ `weaponNear=0`，6 条判据 FAIL 而非 INVALID；只有 POV demo 能过 | **OPEN（D，门禁应把 bodyDrew=0 判 INVALID）** |
+| `l14-run-v4.sh` 锚点漂移 | 三条锚点 `main.cpp:11554/14190/18386` 已漂到 `12145/14865(或14914)/19385`；`BASE_EXE_SHA_PROVENANCE` 写死 `b27cc353…` 而现 exe `01af1f75…` ⇒ 预检直接 `FAIL fails=4` | **OPEN（C，窗口 6 唯一未达成项；重钉锚点+provenance+锁内全长构建抓帧）** |
+| chase camera 越权落刀 | 窗口 6 曾直接在主树落 `native/include/chase_camera.h`/`native/src/chase_camera.cpp`/`native/src/main.cpp`/`native/cmake/tf2-libraries.cmake`，触碰 §3 第 5 条「F 是唯一 `main.cpp` 落刀人」 | **已处置（主树复原；落刀内容存 `work/group-c/window6/chase-camera-r1.patch`；四跑改独立 worktree 重做）** |
 
 ### 5.5 v0.2 及以后（明确移出 v0.1）
 - `A8`（8 向混合）、`A11`（`goalFeetYaw`）、`A12`（手势层，不含 FLINCH）、`WA-2`、`A7`、`D-26`、`A1d-3`、`CA-08/10`、`D-28/29/32a`、`E2/E5/E6`、`G-5`、`G-3 B5～B6`、`G-4`（`main.cpp < 12000`）、`G-6`～`G-11`、`CA-11`、`UI-03+`、HUD 文字、`N20`、水面、视频导出。
