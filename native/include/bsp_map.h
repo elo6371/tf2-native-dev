@@ -304,6 +304,40 @@ struct BspSkyCamera {
   int entityIndex = -1;
 };
 
+// task-37/LT-2: one record of the compiled world light list (LUMP_WORLDLIGHTS
+// 15, HDR twin 54) -- what vbsp baked and what the engine's lightcache selects
+// from. This is not the entity lump N21's BspLight above records: those are the
+// map author's light entities, these are the result, and on cp_sultry the two
+// lists have the same 486 entries but different numbers (the compiled one
+// carries attenuation coefficients the entity keyvalues never wrote).
+//
+// Field order is the SDK's (public/bspfile.h:968, `dworldlight_t`), and the
+// struct is 88 bytes: sixteen floats then six ints. `decodeWorldLights` refuses
+// a lump that is not a whole number of records, so a mismatched stride fails
+// instead of producing plausible garbage. Values are the map's, unscaled;
+// turning them into a renderer intensity/radius is main.cpp's job, for the
+// reason BspLight's comment gives.
+struct BspWorldLight {
+  float origin[3] = {0.0f, 0.0f, 0.0f};      // map units
+  float intensity[3] = {1.0f, 1.0f, 1.0f};   // Source's rgb intensity
+  float normal[3] = {0.0f, 0.0f, 1.0f};      // surface / spotlight axis
+  int cluster = 0;                            // BSP cluster the light sits in
+  int type = 0;                               // emittype_t: 0 surface, 1 point,
+                                              // 2 spotlight, 3 skylight,
+                                              // 4 quakelight, 5 skyambient
+  int style = 0;                              // lightstyle index
+  float stopdot = 0.0f;                       // spotlight penumbra start (cosine)
+  float stopdot2 = 0.0f;                      // spotlight penumbra end (cosine)
+  float exponent = 0.0f;                      // spotlight cone exponent
+  float radius = 0.0f;                        // cutoff distance, map units (0 = none)
+  float constantAttn = 0.0f;                  // falloff denominator terms:
+  float linearAttn = 0.0f;                    //   1 / (c + l*d + q*d*d)
+  float quadraticAttn = 0.0f;
+  int flags = 0;                              // DWL_FLAGS_INAMBIENTCUBE = 1
+  int texinfo = 0;                            // emit_surface only
+  int owner = 0;
+};
+
 struct BspMap {
   int version = 0;
   int revision = 0;
@@ -691,6 +725,21 @@ public:
   // using the same LzmaDecode path BspParser::parse uses.
   static bool decodeLumpBytes(const std::vector<std::uint8_t>& fileBytes,
     int lumpIndex, std::vector<std::uint8_t>& outBytes, std::string* error = nullptr);
+  // task-37/LT-2: decode the compiled world light list into records, preferring
+  // the LDR lump (LUMP_WORLDLIGHTS, 15) and falling back to the HDR twin
+  // (LUMP_WORLDLIGHTS_HDR, 54) when 15 is absent, fails to decode, or does not
+  // decode into plausible 88-byte records. Returns the lump number that
+  // produced the records (15 or 54), or 0 when neither did; on 0 `lights` is
+  // left empty. The returned number is what a trace must print, because "read
+  // the LDR lump" and "fell back to the HDR lump" are different readings of the
+  // same map. Called only when the LT-2 switch is on, so an OFF run never pays
+  // for the lump -- that is why this is a separate entry point rather than a
+  // parameter of parse().
+  //
+  // [S] lump numbers: ValveSoftware/source-sdk-2013 public/bspfile.h:296 (`#define
+  // LUMP_WORLDLIGHTS 15`) and :348 (`#define LUMP_WORLDLIGHTS_HDR 54`).
+  static int decodeWorldLights(const std::vector<std::uint8_t>& fileBytes,
+    std::vector<BspWorldLight>& lights);
 };
 
 // DB-3 S2: brush entity class taxonomy helpers (pure functions, unit/probe testable).

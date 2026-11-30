@@ -48,6 +48,24 @@ cbuffer WorldConstants : register(b0) {
   float4 lightColorIntensity[16];   // rgb colour*intensity, w cosOuter
   float4 lightDirectionAndCone[16]; // xyz spot axis, w cosInner
   float4 lightConeParams[16];       // x exponent, y isSpot
+  // task-37/LT-2: the BSP arm's Top-4 block, appended after every N21 field so
+  // no offset above moves. The switch is bspWorldLightParams.y; an unarmed
+  // frame uploads 21 zero float4s and reads none of them. One parameters vector
+  // then five float4s a light:
+  //   posType   xyz box position, w emittype (0 surface, 1 point, 2 spotlight,
+  //             3 skylight, 4 quakelight)
+  //   dirRadius xyz unit direction, w radius cutoff in MAP units (0 = none)
+  //   colorStop rgb Source intensity, w stopdot (inner cone cosine)
+  //   attnStop2 xyz constant/linear/quadratic, w stopdot2 (outer cone cosine)
+  //   cone      x exponent, yzw reserved
+  // bspWorldLightParams.z converts a box-space distance to MAP units -- the
+  // units the record's attenuation and radius are authored in.
+  float4 bspWorldLightParams;       // x count, y arm, z box->map
+  float4 bspWorldLightPosType[4];
+  float4 bspWorldLightDirRadius[4];
+  float4 bspWorldLightColorStop[4];
+  float4 bspWorldLightAttnStop2[4];
+  float4 bspWorldLightCone[4];
 };
 struct Input { float3 position : POSITION; float4 colour : COLOR0; float2 uv : TEXCOORD0; float3 normal : NORMAL0; float2 lightUv : TEXCOORD1; float blend : TEXCOORD4; float blendModulate : TEXCOORD5; float4 feature : TEXCOORD6; float4 tangent : TEXCOORD7; float4 tileRect : TEXCOORD8; };
 struct Output { float4 position : SV_POSITION; float4 colour : COLOR0; float2 uv : TEXCOORD0; float3 normal : NORMAL0; float3 worldPosition : TEXCOORD2; float2 lightUv : TEXCOORD3; float blend : TEXCOORD4; float blendModulate : TEXCOORD5; float4 feature : TEXCOORD6; float4 tangent : TEXCOORD7; float4 tileRect : TEXCOORD8; nointerpolation uint ambientSlot : TEXCOORD9; };
@@ -156,6 +174,24 @@ cbuffer WorldConstants : register(b0) {
   float4 lightColorIntensity[16];   // rgb colour*intensity, w cosOuter
   float4 lightDirectionAndCone[16]; // xyz spot axis, w cosInner
   float4 lightConeParams[16];       // x exponent, y isSpot
+  // task-37/LT-2: the BSP arm's Top-4 block, appended after every N21 field so
+  // no offset above moves. The switch is bspWorldLightParams.y; an unarmed
+  // frame uploads 21 zero float4s and reads none of them. One parameters vector
+  // then five float4s a light:
+  //   posType   xyz box position, w emittype (0 surface, 1 point, 2 spotlight,
+  //             3 skylight, 4 quakelight)
+  //   dirRadius xyz unit direction, w radius cutoff in MAP units (0 = none)
+  //   colorStop rgb Source intensity, w stopdot (inner cone cosine)
+  //   attnStop2 xyz constant/linear/quadratic, w stopdot2 (outer cone cosine)
+  //   cone      x exponent, yzw reserved
+  // bspWorldLightParams.z converts a box-space distance to MAP units -- the
+  // units the record's attenuation and radius are authored in.
+  float4 bspWorldLightParams;       // x count, y arm, z box->map
+  float4 bspWorldLightPosType[4];
+  float4 bspWorldLightDirRadius[4];
+  float4 bspWorldLightColorStop[4];
+  float4 bspWorldLightAttnStop2[4];
+  float4 bspWorldLightCone[4];
 };
 cbuffer ModelMaterialProxy : register(b1) {
   float4 texture2Scroll;
@@ -235,6 +271,86 @@ float3 evalModelDirectWeight(float ndotl) {
   }
   float hlSq = hl * hl;
   return float3(hlSq, hlSq, hlSq);
+}
+)HLSL"
+    // task-37/LT-2: the BSP arm pushed this literal past MSVC's 16380-byte raw
+    // string cap (C2026), so the evaluation function and the branch that calls
+    // it live in the next adjacent literal. Same rule as the splits below: the
+    // pieces are concatenated by the compiler and must stay separate.
+    R"HLSL(
+// task-37/LT-2: the BSP arm's Top-4 world lights, evaluated at a pixel. It
+// mirrors bspWorldLightFalloff() (native_renderer.h) and the SDK's
+// Engine_WorldLightDistanceFalloff plus lightcache's spotlight cone:
+//   emit_surface    InvRSquared(d) * max(0, dot(-L, record normal))  [type 0]
+//   emit_point      1 / (c + l*d + q*d^2)                            [1]
+//   emit_spotlight  the same falloff times the stopdot2..stopdot
+//                   penumbra, raised to the record's exponent         [2]
+//   emit_skylight   no distance term; L is the record's axis          [3]
+//   emit_quakelight max(0, linear_attn - d)                          [4]
+// `d` is converted from box to MAP units because the record's attenuation and
+// radius are authored per map unit. The direct term is LT-3's
+// evalModelDirectWeight(N.L), the SAME function the model arm uses, so an armed
+// LUT changes this light exactly as it changes a model's sun.
+float3 evaluateBspWorldLights(float3 worldPosition, float3 worldNormal) {
+  float3 accum = float3(0.0, 0.0, 0.0);
+  const uint lightCount = (uint)bspWorldLightParams.x;
+  const float boxToMap = bspWorldLightParams.z;
+  const float3 n = safeNormalize(worldNormal);
+  // A constant four-iteration loop with a continue mask rather than a
+  // data-dependent break: evalModelDirectWeight can sample the 1D lightwarp LUT,
+  // and a texture Sample inside a loop whose iteration count varies with the
+  // lights uploaded would take undefined partial derivatives (fxc X3595). The
+  // fixed trip count lets the compiler unroll it to four straight-line bodies.
+  [unroll] for (uint i = 0u; i < 4u; ++i) {
+    if (i >= lightCount) continue;
+    const int ltype = (int)(bspWorldLightPosType[i].w + 0.5);
+    float3 toLight = float3(0.0, 0.0, 1.0);
+    float att = 1.0;
+    if (ltype == 3) {
+      // Directional: the record's normal points along the light; there is no
+      // distance term and the position is not read.
+      toLight = -bspWorldLightDirRadius[i].xyz;
+    } else {
+      toLight = bspWorldLightPosType[i].xyz - worldPosition;
+      const float dist = length(toLight) * boxToMap;
+      const float cutoff = bspWorldLightDirRadius[i].w;
+      if (cutoff > 0.0 && dist > cutoff) continue;
+      if (ltype == 0) {
+        att = dist < 1.0 ? 1.0 : 1.0 / (dist * dist);
+      } else if (ltype == 1 || ltype == 2) {
+        const float3 attenuation = bspWorldLightAttnStop2[i].xyz;
+        const float denominator = attenuation.x + attenuation.y * dist
+          + attenuation.z * dist * dist;
+        if (!(denominator > 1e-6)) continue;
+        att = 1.0 / denominator;
+      } else if (ltype == 4) {
+        att = max(0.0, bspWorldLightAttnStop2[i].y - dist);
+        if (!(att > 0.0)) continue;
+      } else {
+        continue;  // emit_skyambient and unknown types light nothing here
+      }
+    }
+    const float3 L = safeNormalize(toLight);
+    if (ltype == 0) {
+      const float emission = dot(-L, bspWorldLightDirRadius[i].xyz);
+      if (!(emission > 0.0)) continue;
+      att *= emission;
+    } else if (ltype == 2) {
+      const float stopInner = bspWorldLightColorStop[i].w;
+      const float stopOuter = bspWorldLightAttnStop2[i].w;
+      if (stopInner > stopOuter) {
+        const float cosAngle = dot(-L, bspWorldLightDirRadius[i].xyz);
+        if (cosAngle <= stopOuter) continue;
+        if (cosAngle < stopInner) {
+          const float t = saturate((cosAngle - stopOuter) / max(stopInner - stopOuter, 1e-5));
+          att *= pow(t, max(bspWorldLightCone[i].x, 1.0));
+        }
+      }
+    }
+    accum += bspWorldLightColorStop[i].rgb * att
+      * evalModelDirectWeight(dot(n, L));
+  }
+  return accum;
 }
 float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
   float3 n = safeNormalize(normalWorld);
@@ -678,6 +794,25 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     if (lightingParams.y > 0.5) {
       return float4(safeNormalize(n) * 0.5 + 0.5, 1.0);
     }
+  } else if (bspWorldLightParams.y > 0.5) {
+    // task-37/LT-2: the BSP arm. The record set carries the map's sun/ambient
+    // too, so a lightmapped face keeps the bake alone (the bake IS the sun) and
+    // adds only the compiled lamps, while an unlightmapped draw keeps the
+    // sun/ambient approximation it had. Both then add the Top-4 evaluation,
+    // which is the only term this arm exists for. The switch is a constant, so
+    // a frame without --worldlights-bsp on never enters here and the N21 and
+    // legacy branches below are the same instructions they always were.
+    lightDirection = safeNormalize(sunDirectionAndMode.xyz);
+    const float lightmappedSurface = (lightmapFeatures.w > 0.5 && lightUv.x >= 0.0) ? 1.0 : 0.0;
+    const float3 skyTerm = ambientColorAndIntensity.rgb * ambientColorAndIntensity.w
+      + sunColorAndIntensity.rgb * sunColorAndIntensity.w * saturate(dot(n, lightDirection));
+    const float legacyTerm = lerp(1.0, 0.62 + 0.38 * saturate(dot(n, lightDirection)),
+      lightDirectionAndMode.w);
+    lightingRgb = lightmappedSurface > 0.5
+      ? float3(1.0, 1.0, 1.0)
+      : max(skyTerm, float3(legacyTerm, legacyTerm, legacyTerm));
+    lightingRgb += evaluateBspWorldLights(worldPosition, n);
+    lighting = max(lightingRgb.r, max(lightingRgb.g, lightingRgb.b));
   } else if (sunDirectionAndMode.w > 0.5) {
     lightDirection = safeNormalize(sunDirectionAndMode.xyz);
     // N21: a lightmapped face already carries the map's sun and its sky ambient --

@@ -570,15 +570,37 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     DirectX::XMFLOAT4 lightColorIntensity[16];    // rgb colour*intensity, w cosOuter
     DirectX::XMFLOAT4 lightDirectionAndCone[16];  // xyz spot axis, w cosInner
     DirectX::XMFLOAT4 lightConeParams[16];        // x exponent, y isSpot
+    // task-37/LT-2: the BSP arm's Top-4 block, appended AFTER N21's so every
+    // offset above is unmoved and an OFF run uploads 21 zero float4s that the
+    // shader's own switch (bspWorldLightParams.y) never reads. The layout is
+    // one parameters vector then five float4s a light:
+    //   posType     xyz box position, w emittype (0 surface, 1 point,
+    //               2 spotlight, 3 skylight, 4 quakelight)
+    //   dirRadius   xyz unit direction, w radius cutoff in MAP units (0 = none)
+    //   colorStop   rgb Source intensity, w stopdot  (spotlight inner cosine)
+    //   attnStop2   xyz constant/linear/quadratic, w stopdot2 (outer cosine)
+    //   cone        x exponent, yzw reserved (zero)
+    // Distances and attenuation are authored per MAP unit; the shader converts
+    // its box-space distance with bspWorldLightParams.z (box -> map) before
+    // applying them, so the record's numbers are used unscaled.
+    DirectX::XMFLOAT4 bspWorldLightParams;             // x count, y arm, z box->map
+    DirectX::XMFLOAT4 bspWorldLightPosType[4];
+    DirectX::XMFLOAT4 bspWorldLightDirRadius[4];
+    DirectX::XMFLOAT4 bspWorldLightColorStop[4];
+    DirectX::XMFLOAT4 bspWorldLightAttnStop2[4];
+    DirectX::XMFLOAT4 bspWorldLightCone[4];
   };
   // T101: the constant buffer's ByteWidth (native_renderer.cpp) must equal this
   // size exactly -- UpdateSubresource copies ByteWidth bytes and says nothing
   // about the rest. It was 160 against this 144-byte struct, so every frame read
   // 16 bytes past the end. The comment that asked for the two to match was
   // already beside that number and did not hold; this assertion does.
-  // 192 before N21; the light block adds four float4 headers (64) and four
-  // 16-float4 arrays (1024), so 1280 = 192 + 64 + 1024.
-  static_assert(sizeof(WorldConstantsData) == 1280,
+  // 192 before N21; the N21 light block adds four float4 headers (64) and four
+  // 16-float4 arrays (1024), so 1280 = 192 + 64 + 1024. task-37/LT-2 appends one
+  // float4 header and five 4-float4 arrays (336), so 1616 = 1280 + 336. Keep the
+  // ByteWidth in native_renderer.cpp held to this number by the assertion, not
+  // by a copied literal.
+  static_assert(sizeof(WorldConstantsData) == 1616,
     "WorldConstantsData must be exactly the world constant buffer's ByteWidth");
   struct ModelMaterialProxyConstantsData {
     DirectX::XMFLOAT4 texture2Scroll;
@@ -951,10 +973,20 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // Off (the default) uploads zeros for the whole block and leaves
     // sunDirectionAndMode.w at 0: the pixel shader's switch is that w, so a
     // map-light block that was never filled cannot change a pixel.
-    constants.sunDirectionAndMode = worldLights_.enabled
+    // task-37/LT-2: the BSP arm is a different selector over the same buffer,
+    // not an addition to N21's sixteen. `sunDirectionAndMode.w` stays 0 when the
+    // BSP arm owns the frame, so the N21 branch in the pixel shader cannot also
+    // run; the sun/ambient colours are still uploaded because the BSP branch
+    // uses them for a non-lightmapped surface's base term.
+    // The BSP arm keeps the sun's DIRECTION in xyz (its base term uses it) but
+    // leaves w at 0 so the N21 branch cannot run on the same frame.
+    constants.sunDirectionAndMode = worldLights_.bspWorldLights
       ? XMFLOAT4(worldLights_.sunDirection[0], worldLights_.sunDirection[1],
-        worldLights_.sunDirection[2], 1.0f)
-      : XMFLOAT4(0.0f, 0.0f, 1.0f, 0.0f);
+        worldLights_.sunDirection[2], 0.0f)
+      : (worldLights_.enabled
+        ? XMFLOAT4(worldLights_.sunDirection[0], worldLights_.sunDirection[1],
+          worldLights_.sunDirection[2], 1.0f)
+        : XMFLOAT4(0.0f, 0.0f, 1.0f, 0.0f));
     constants.sunColorAndIntensity = XMFLOAT4(worldLights_.sunColor[0],
       worldLights_.sunColor[1], worldLights_.sunColor[2], worldLights_.sunIntensity);
     constants.ambientColorAndIntensity = XMFLOAT4(worldLights_.ambientColor[0],
@@ -966,8 +998,176 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       constants.lightDirectionAndCone[slot] = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
       constants.lightConeParams[slot] = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
     }
+    // Same rule for the Top-4 block: off uploads zeros, and the shader switch is
+    // bspWorldLightParams.y, so an unarmed frame reads none of it.
+    constants.bspWorldLightParams = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+    for (std::size_t slot = 0; slot < 4u; ++slot) {
+      constants.bspWorldLightPosType[slot] = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+      constants.bspWorldLightDirRadius[slot] = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+      constants.bspWorldLightColorStop[slot] = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+      constants.bspWorldLightAttnStop2[slot] = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+      constants.bspWorldLightCone[slot] = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
     std::size_t uploadedLights = 0;
-    if (worldLights_.enabled && !worldLights_.lights.empty()) {
+    // LT-2 readings, declared out here so an arm that is off reports zeros
+    // instead of the other arm's numbers.
+    std::size_t bspKept = 0;
+    std::size_t bspSelected = 0;
+    std::size_t bspPvsRejected = 0;
+    std::size_t bspSkyAmbient = 0;
+    if (worldLights_.bspWorldLights) {
+      // ---- task-37/LT-2: the top four of the map's compiled world lights ---
+      // Ranked by the ENGINE's figure of merit rather than by distance:
+      // lightcache.cpp:1401 puts illum = falloff(distance) * dot(intensity,
+      // grayscale) on each record, and :1398-1429 keeps the brightest
+      // min(MaxNumLights(), r_worldlights) of them. Distance alone would rank a
+      // dim lamp in the next room above a bright one across a doorway.
+      //
+      // The eye is in RENDER space and the records are in MAP space, so the eye
+      // is converted back through the transform the fill below applies
+      // (native_renderer_world.cpp:93-101). Converting the records forward
+      // instead would put the distance in scaled units while the record's
+      // attenuation terms are authored per map unit.
+      const float lightScale = (std::isfinite(worldHorizontalScale_) && worldHorizontalScale_ > 0.0f)
+        ? worldHorizontalScale_ : 1.0f;
+      const float boxToMap = 1.0f / lightScale;
+      const float eyeMapX = worldCenterX_ + XMVectorGetX(eye) * boxToMap;
+      const float eyeMapY = worldCenterY_ + XMVectorGetY(eye) * boxToMap;
+      const float eyeMapZ = worldMinZ_ + (XMVectorGetZ(eye) - 0.1f) * boxToMap;
+      // [S] r_worldlights and r_worldlightmin are fixed constants here, not
+      // cvars, so a capture can never describe a different cap from the one the
+      // line it printed was made with.
+      constexpr std::size_t kBspWorldLightCap = 4;
+      constexpr float kBspWorldLightMin = 0.0002f;
+      struct BspCandidate {
+        float illumination = 0.0f;
+        std::size_t index = 0;
+      };
+      // The same fixed-size max-heap shape the N21 arm below uses: no
+      // allocation in the frame, the dimmest kept light on top, one comparison
+      // to replace it. Four slots, so the shader's loop stops at four.
+      std::array<BspCandidate, kBspWorldLightCap> best{};
+      std::size_t bestCount = 0;
+      const auto dimmerFirst = [](const BspCandidate& a, const BspCandidate& b) {
+        return a.illumination > b.illumination;
+      };
+      const bool havePvs = !worldLights_.bspVisibleClusters.empty();
+      for (std::size_t index = 0; index < worldLights_.lights.size(); ++index) {
+        const auto& light = worldLights_.lights[index];
+        // A record the entity lump supplied has bspType -1; it is not part of
+        // this arm and cannot be ranked by the engine's falloff.
+        if (light.bspType < 0) continue;
+        if (light.bspType == 5) { ++bspSkyAmbient; continue; }  // ambient cube owns it
+        // PVS: a skylight is directional and has no room to be hidden in; every
+        // other record is rejected when the map's verdict exists and its cluster
+        // is not visible. A negative cluster is "no cluster" and is not filtered.
+        if (havePvs && light.bspType != 3 && light.bspCluster >= 0) {
+          const bool inRange = static_cast<std::size_t>(light.bspCluster) < worldLights_.bspVisibleClusters.size();
+          const bool visible = inRange && worldLights_.bspVisibleClusters[static_cast<std::size_t>(light.bspCluster)] != 0;
+          if (!visible) { ++bspPvsRejected; continue; }
+        }
+        const float dx = light.position[0] - eyeMapX;
+        const float dy = light.position[1] - eyeMapY;
+        const float dz = light.position[2] - eyeMapZ;
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        float ratio = bspWorldLightFalloff(light.bspType, distance,
+          light.bspRadiusCutoff, light.bspAttenuation);
+        // The directional half of surface and spotlight records, mirroring
+        // evaluateBspWorldLights() in the pixel shader: a surface emits along
+        // its normal, a spotlight inside stopdot2 of its axis. Skipping this
+        // here would rank a lamp the shader then cannot light anything with.
+        if ((light.bspType == 0 || light.bspType == 2) && ratio > 0.0f && distance > 1e-6f) {
+          float dirLengthSq = light.direction[0] * light.direction[0]
+            + light.direction[1] * light.direction[1] + light.direction[2] * light.direction[2];
+          if (dirLengthSq > 1e-8f) {
+            const float invDir = 1.0f / std::sqrt(dirLengthSq);
+            const float cosAngle = -(dx * light.direction[0] + dy * light.direction[1]
+              + dz * light.direction[2]) * invDir / distance;
+            if (light.bspType == 0) {
+              if (cosAngle <= 0.0f) ratio = 0.0f;
+              else ratio *= cosAngle;
+            } else {
+              const float stopInner = light.coneCosInner;
+              const float stopOuter = light.coneCosOuter;
+              if (stopInner > stopOuter) {
+                if (cosAngle <= stopOuter) ratio = 0.0f;
+                else if (cosAngle < stopInner) {
+                  const float t = (cosAngle - stopOuter) / std::max(stopInner - stopOuter, 1e-5f);
+                  ratio *= std::pow(std::clamp(t, 0.0f, 1.0f), std::max(light.exponent, 1.0f));
+                }
+              }
+            }
+          }
+        }
+        if (!(ratio > 0.0f)) continue;
+        // lightcache.cpp:875: the minimum applies to brightness * falloff, and a
+        // record below it is not a candidate at all. Deleting this comparison is
+        // LT-2's M2 mutation: every record then survives, so kept equals the
+        // record count and the capture says so.
+        const float peak = std::max(std::max(light.bspIntensity[0], light.bspIntensity[1]),
+          light.bspIntensity[2]);
+        if (!(peak * ratio >= kBspWorldLightMin)) continue;
+        ++bspKept;
+        const float illumination = ratio * (light.bspIntensity[0] * 0.299f
+          + light.bspIntensity[1] * 0.587f + light.bspIntensity[2] * 0.114f);
+        BspCandidate candidate;
+        candidate.illumination = illumination;
+        candidate.index = index;
+        if (bestCount < best.size()) {
+          best[bestCount++] = candidate;
+          std::push_heap(best.begin(), best.begin() + bestCount, dimmerFirst);
+        } else if (!best.empty() && illumination > best.front().illumination) {
+          std::pop_heap(best.begin(), best.end(), dimmerFirst);
+          best.back() = candidate;
+          std::push_heap(best.begin(), best.end(), dimmerFirst);
+        }
+      }
+      bspSelected = bestCount;
+      for (std::size_t slot = 0; slot < bestCount; ++slot) {
+        const auto& light = worldLights_.lights[best[slot].index];
+        const float boxX = (light.position[0] - worldCenterX_) * lightScale;
+        const float boxY = (light.position[1] - worldCenterY_) * lightScale;
+        const float boxZ = (light.position[2] - worldMinZ_) * lightScale + 0.1f;
+        // A unit axis; a record with none (an omnidirectional point light) still
+        // needs a finite vector in the slot and evaluates to no cone.
+        float dir[3] = {0.0f, 0.0f, -1.0f};
+        const float dirLengthSq = light.direction[0] * light.direction[0]
+          + light.direction[1] * light.direction[1] + light.direction[2] * light.direction[2];
+        if (std::isfinite(dirLengthSq) && dirLengthSq > 1e-8f) {
+          const float invDir = 1.0f / std::sqrt(dirLengthSq);
+          dir[0] = light.direction[0] * invDir;
+          dir[1] = light.direction[1] * invDir;
+          dir[2] = light.direction[2] * invDir;
+        }
+        // Intensity is Source's, unscaled. bspIntensity is the record's rgb; a
+        // set built by an older caller that filled only colour*intensity falls
+        // back to that product rather than uploading black.
+        float rgb[3] = {light.bspIntensity[0], light.bspIntensity[1], light.bspIntensity[2]};
+        if (!(rgb[0] > 0.0f || rgb[1] > 0.0f || rgb[2] > 0.0f)) {
+          for (int component = 0; component < 3; ++component) {
+            rgb[component] = light.color[component] * light.intensity;
+          }
+        }
+        float stopInner = 0.0f;
+        float stopOuter = 0.0f;
+        if (light.bspType == 2 && light.coneCosInner > light.coneCosOuter) {
+          stopInner = light.coneCosInner;
+          stopOuter = light.coneCosOuter;
+        }
+        const float exponent = light.bspType == 2 ? std::max(light.exponent, 1.0f) : 0.0f;
+        constants.bspWorldLightPosType[slot] = XMFLOAT4(boxX, boxY, boxZ,
+          static_cast<float>(light.bspType));
+        constants.bspWorldLightDirRadius[slot] = XMFLOAT4(dir[0], dir[1], dir[2],
+          light.bspRadiusCutoff);
+        constants.bspWorldLightColorStop[slot] = XMFLOAT4(rgb[0], rgb[1], rgb[2], stopInner);
+        constants.bspWorldLightAttnStop2[slot] = XMFLOAT4(light.bspAttenuation[0],
+          light.bspAttenuation[1], light.bspAttenuation[2], stopOuter);
+        constants.bspWorldLightCone[slot] = XMFLOAT4(exponent, 0.0f, 0.0f, 0.0f);
+      }
+      constants.bspWorldLightParams = XMFLOAT4(static_cast<float>(bestCount), 1.0f,
+        boxToMap, 0.0f);
+      uploadedLights = bestCount;
+    } else if (worldLights_.enabled && !worldLights_.lights.empty()) {
       const float lightScale = (std::isfinite(worldHorizontalScale_) && worldHorizontalScale_ > 0.0f)
         ? worldHorizontalScale_ : 1.0f;
       const float eyeX = XMVectorGetX(eye);
@@ -1042,6 +1242,23 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         worldLights_.enabled ? 1 : 0, worldLights_.sunPresent ? 1 : 0, uploadedLights,
         worldLights_.lightsDeclared, worldLights_.lightsRejected,
         worldLights_.sunIntensity, worldLights_.ambientIntensity);
+    }
+    // task-37/LT-2: the arm's own line. Printed only when the arm ran, so a
+    // default or `--worldlights-bsp off` run's stdout keeps the baseline's
+    // bytes. `lump` is the page decodeWorldLights() actually used (15 LDR, 54
+    // HDR), `active` what reached the Top-4 block and is read by the shader --
+    // a gate greps this line, so the numbers are the ones the upload carried,
+    // not the settings. `pvs` is the selection's PVS verdict: none when the
+    // caller supplied no cluster set (the arm then keeps in-range candidates
+    // rather than pretending it has a verdict).
+    if (!capturePath_.empty() && worldLights_.bspWorldLights) {
+      std::printf("capture: worldlights: arm=%d lump=%d parsed=%zu "
+        "skyambient=%zu pvs=%s pvs_rejected=%zu kept=%zu active=%zu "
+        "cap=4 min=0.0002\n",
+        worldLights_.bspWorldLights ? 1 : 0, worldLights_.bspLump,
+        worldLights_.lightsDeclared, bspSkyAmbient,
+        worldLights_.bspVisibleClusters.empty() ? "none" : "map",
+        bspPvsRejected, bspKept, bspSelected);
     }
     context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &constants, 0, 0);
     frameConstantsValid = true;
@@ -1257,7 +1474,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       skyDrawPending = true;
     }
     // ---- T105: the 3D skybox's constants ---------------------------------
-    // Its own 1280-byte block in the world's own layout, because the world's
+    // Its own WorldConstantsData block in the world's own layout, because the world's
     // shaders read it: only the numbers differ. The camera is moved into the
     // skybox the way the game does it -- eye_sky = skyOrigin + (eye - skyOrigin)
     // / scale, i.e. the same rotation and projection from a point that is one

@@ -896,9 +896,12 @@ bool Renderer::createPipeline() {
   // field added without the ByteWidth is a field the constant buffer never
   // carries, and a ByteWidth raised without a field is an over-read.
   // N21 raised this from 192 to 1280 with the struct: four float4 light
-  // headers (64 bytes) plus four 16-float4 arrays (1024). The static_assert
-  // beside the struct is what holds the two numbers together.
-  constantsDescription.ByteWidth = 1280;
+  // headers (64 bytes) plus four 16-float4 arrays (1024). task-37/LT-2 appended
+  // the BSP Top-4 block (one float4 header plus five 4-float4 arrays, 336), so
+  // 1616 = 1280 + 336. The static_assert beside the struct is what holds the
+  // two numbers together -- this is the only ByteWidth every world-layout buffer
+  // (world, sky, 3D skybox) is created from.
+  constantsDescription.ByteWidth = 1616;
   constantsDescription.Usage = D3D11_USAGE_DEFAULT;
   constantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
   if (FAILED(device_->CreateBuffer(&constantsDescription, nullptr, worldConstants_.GetAddressOf()))) return false;
@@ -921,7 +924,7 @@ bool Renderer::createPipeline() {
   // T105: the model lighting block, 128 bytes -- six ambient-cube faces, the
   // sun and the switch (see ModelLightingConstantsData). It has its own
   // description for the same reason the proxy above does: it is NOT the world
-  // layout, and reusing that desc would silently give it a 1280-byte buffer
+  // layout, and reusing that desc would silently give it a 1616-byte buffer
   // that the 128-byte struct never fills.
   D3D11_BUFFER_DESC lightingConstantsDescription{};
   lightingConstantsDescription.ByteWidth = 128;

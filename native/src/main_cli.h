@@ -162,6 +162,13 @@ inline bool g_cliModelLightwarpRequested = false;
 // with a bad value as an unknown switch. main.cpp turns a non-zero count into
 // exit 13 instead.
 inline int g_cliModelLightwarpRejected = 0;
+// LT-2 (BSP worldlights, task-37): the --worldlights-bsp switch. Same Given /
+// Requested / Rejected split as LT-3: the handler records the request, main.cpp
+// applies it after `--quality`, and a bad value is counted so main.cpp exits 13
+// instead of the parser reporting a valid switch as unknown.
+inline bool g_cliWorldLightsBspGiven = false;
+inline bool g_cliWorldLightsBspRequested = false;
+inline int g_cliWorldLightsBspRejected = 0;
 // LT-4 (ambient cube smoothing / dark boost, task-37): the --ambient-smooth and
 // --ambient-boost switches' state. Same split and the same reason as the LT-3
 // block above -- the handler only records the request, because `--quality` may
@@ -650,6 +657,22 @@ inline const FlagSpec kFeatureFlagTable[] = {
       g_cliModelLightwarpRequested = false;
     } else {
       ++g_cliModelLightwarpRejected;
+    }
+    return true;
+  }},
+  // LT-2: the BSP worldlights arm. Same on/off split and the same counter
+  // reason as --model-lightwarp above; main.cpp turns the counter into exit 13.
+  {L"--worldlights-bsp", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[++i];
+    if (value == L"on") {
+      g_cliWorldLightsBspGiven = true;
+      g_cliWorldLightsBspRequested = true;
+    } else if (value == L"off") {
+      g_cliWorldLightsBspGiven = true;
+      g_cliWorldLightsBspRequested = false;
+    } else {
+      ++g_cliWorldLightsBspRejected;
     }
     return true;
   }},

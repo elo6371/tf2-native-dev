@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <unordered_map>
+#include <utility>
 
 namespace tf2::native {
 namespace {
@@ -33,7 +34,13 @@ constexpr int kLumpEntities = 0, kLumpTexData = 2, kLumpVertices = 3, kLumpTexIn
   // shipped map on this host: index bytes == leafCount * 4 exactly, and data
   // bytes % 28 == 0 with no sample out of range on all 260 maps that carry them.
   kLumpLeafAmbientIndexHdr = 51, kLumpLeafAmbientIndex = 52,
-  kLumpLeafAmbientLightingHdr = 55, kLumpLeafAmbientLighting = 56;
+  kLumpLeafAmbientLightingHdr = 55, kLumpLeafAmbientLighting = 56,
+  // task-37/LT-2: the compiled world light list and its HDR twin. [S] SDK
+  // public/bspfile.h:296 and :348. The LDR lump is read first; the HDR lump is
+  // the documented fallback when the LDR one is absent or undecodable, and the
+  // lump that actually produced the records is returned so the trace can name
+  // it (BUG-LT2-1).
+  kLumpWorldLights = 15, kLumpWorldLightsHdr = 54;
 
 template <typename T> T read(const Bytes& b, std::size_t at) {
   T value{}; std::memcpy(&value, b.data() + at, sizeof(T)); return value;
@@ -2397,5 +2404,74 @@ bool BspParser::decodeLumpBytes(const std::vector<std::uint8_t>& fileBytes,
     return false;
   }
   return true;
+}
+
+int BspParser::decodeWorldLights(const std::vector<std::uint8_t>& fileBytes,
+    std::vector<BspWorldLight>& lights) {
+  lights.clear();
+  // 88 bytes a record: sixteen floats (origin, intensity, normal, stopdot,
+  // stopdot2, exponent, radius, constant/linear/quadratic attenuation) then six
+  // ints (cluster, type, style, flags, texinfo, owner). Measured against every
+  // map on this host: arena_badlands 6072/88 = 69 records, cp_sultry_b8a
+  // 42768/88 = 486, cp_badlands 237, pl_upward_f12 204, cp_process_final 644,
+  // cp_sunshine 316. A length that does not divide is refused rather than
+  // truncated, because a wrong stride reads as plausible numbers.
+  constexpr std::size_t kRecordSize = 88;
+  // BUG-LT2-1: LDR first, HDR fallback. The two lumps hold the same record type;
+  // the HDR one is what a map compiled at `mat_hdr_level 2` carries when the LDR
+  // page was not written. Each candidate goes through decodeLumpBytes(), the
+  // same entry point the leaf ambient and cubemap readers use, so uncompressed
+  // and "LZMA"-packed lumps take one path and a decode failure is a skip rather
+  // than a shorter list. Deleting the decodeLumpBytes() call below is LT-2's M1
+  // mutation: the decoded buffer then stays empty, the size check fails, and the
+  // run reports parsed=0 while everything else still builds.
+  const int candidates[2] = {kLumpWorldLights, kLumpWorldLightsHdr};
+  for (const int lumpIndex : candidates) {
+    std::vector<std::uint8_t> decoded;
+    if (!decodeLumpBytes(fileBytes, lumpIndex, decoded)) continue;
+    if (decoded.empty() || decoded.size() % kRecordSize != 0) continue;
+    const std::size_t count = decoded.size() / kRecordSize;
+    if (count == 0) continue;
+    std::vector<BspWorldLight> decodedLights;
+    decodedLights.reserve(count);
+    bool plausible = true;
+    for (std::size_t index = 0; index < count && plausible; ++index) {
+      const std::size_t at = index * kRecordSize;
+      BspWorldLight light;
+      for (int component = 0; component < 3; ++component) {
+        light.origin[component] = read<float>(decoded, at + 4u * static_cast<std::size_t>(component));
+        light.intensity[component] = read<float>(decoded, at + 12u + 4u * static_cast<std::size_t>(component));
+        light.normal[component] = read<float>(decoded, at + 24u + 4u * static_cast<std::size_t>(component));
+      }
+      light.cluster = read<std::int32_t>(decoded, at + 36u);
+      light.type = read<std::int32_t>(decoded, at + 40u);
+      light.style = read<std::int32_t>(decoded, at + 44u);
+      light.stopdot = read<float>(decoded, at + 48u);
+      light.stopdot2 = read<float>(decoded, at + 52u);
+      light.exponent = read<float>(decoded, at + 56u);
+      light.radius = read<float>(decoded, at + 60u);
+      light.constantAttn = read<float>(decoded, at + 64u);
+      light.linearAttn = read<float>(decoded, at + 68u);
+      light.quadraticAttn = read<float>(decoded, at + 72u);
+      light.flags = read<std::int32_t>(decoded, at + 76u);
+      light.texinfo = read<std::int32_t>(decoded, at + 80u);
+      light.owner = read<std::int32_t>(decoded, at + 84u);
+      // A record the SDK's emittype_t does not name, or one whose position is
+      // not a number, is a sign the stride or the page is wrong -- not a light
+      // this renderer should draw. Treating it as an undecodable lump lets the
+      // HDR twin be tried instead of shipping NaN into the selection heap.
+      if (light.type < 0 || light.type > 5) plausible = false;
+      for (int component = 0; component < 3 && plausible; ++component) {
+        if (!std::isfinite(light.origin[component])
+            || !std::isfinite(light.intensity[component])) plausible = false;
+      }
+      decodedLights.push_back(light);
+    }
+    if (!plausible || decodedLights.empty()) continue;
+    lights = std::move(decodedLights);
+    return lumpIndex;
+  }
+  lights.clear();
+  return 0;
 }
 }
