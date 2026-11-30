@@ -1,4 +1,6 @@
-# TF2 Native Demo Player — 项目现状（2026-11-30 17:40 Asia/Shanghai）
+# TF2 Native Demo Player — 项目现状（2026-11-30 晚间审计修订版 Asia/Shanghai）
+
+> **修订记录（BUG-DOC-1）**：本文件原为 17:40 快照，存在四处与总任务清单自相矛盾的表述（D-95 状态、REPIN/D84-6 账目、v0.1 目标日期、`.scratch/a1d` 误删 l14 运行材料）。已按仓库内 `docs/reports/MASTER-TASKLIST.md`（2026-11-30 晚间审计修订版）逐条更正。
 
 > 作者：lead（root agent）。本文是一次性快照，数字都标了来源；活动台账仍以 `MASTER-TASKLIST.md` 和团队任务板为准。
 
@@ -9,12 +11,12 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | 私有仓库 `tf2-native-dev`，单仓多工作树 |
-| 分支 / HEAD | `task/merge-all` / `426d4530`（2026-11-30） |
+| 分支 / HEAD | `task/merge-all` / `84a61ed6`（2026-11-30；本次文档修订前的 HEAD，后续提交见 `git log --oneline -5`） |
 | 对象库 | `D:/TF2_Native_Test/.git`（198 分支 / 255 refs，勿删） |
 | 主工作树 | `D:/TF2_Native_Worktrees/t117-merge` |
 | 代码规模 | `native/src/*.cpp` 108 个，`native/include/*.h` 94 个，构建产物 63 个 exe |
 | 历史 | 2026-10-05 起，合并分支 1,667 提交 |
-| v0.1 目标 | **2026-12-11**，判据 = `VERIFY-RELEASE=PASS steps_ok=14 steps_total=14` + 第二台机器 N29 十步走查 |
+| v0.1 目标 | **2026-12-23～12-28**，判据 = `VERIFY-RELEASE=PASS steps_ok=14 steps_total=14` + 第二台机器 N29 十步走查（旧口径 `2026-12-11` 已作废） |
 
 ## 1. 现在能跑什么（能力面）
 
@@ -56,7 +58,8 @@
 | DB-3 S2 | 动态 brush 第三阶段 | `806b1e6c` |
 | R1-b/c、WA-1、DB-1 | 九合一补丁联合体 | `4d9e1dae` |
 | D-84 | tick 纯度修复 | `12efdb5e` |
-| D-95 P1 | 相机眼位修复 | `b27ca295` |
+| D-95 | 相机眼位修复（Bug S 墙钟切片 + Bug J `deviceFlags=0x8`） | `b27ca295` — **CLOSED**：空载 10/10 + 负载 10/10 零容差 PASS，两族 pin `SAME`，REPIN 取消 |
+| D-84-7 | tick 纯度收尾 | `808327d6` — **CLOSED**：D84-6 替代读数 14/14，M0 完成 |
 
 ## 4. 在做 / 已落刀但未关闭
 
@@ -77,9 +80,6 @@
 | D-32 (a)+(c) | 抓帧确定性：同 argv 跑 10 次 bmp 必须相同 | task-21 |
 | D-22 | 门禁不改写用户配置 + 显式 exe | task-20 |
 | G0-1..G0-4 | `main.cpp` 拆分（选项表 / `wWinMain` / 相机挂接点 / 插值插入点） | task-16..19 |
-| D-95-P2 | 相机眼位快照兜底的落刀 + 正式验收 + 合入 | task-2 |
-| REPIN golden | 两族 golden 重生成 | task-3 |
-| D84-6 phase1 | 40/40 矩阵（CAP=1）+ D84-7 | task-4 |
 
 ## 6. 已知限制与 v0.2 范围
 
@@ -91,11 +91,12 @@
 
 ## 7. 系统级风险（按严重度）
 
-1. **D-21：整链从未 PASS。** 单条门禁 PASS 不等于可发布。最近一次完整 `verify-all.sh`（11-22）是 `VERIFY=FAIL (30 steps, 1 skipped)`：29 条是机器缺输入或门禁过期，1 条真回归在第 26 步（entity pass 像素覆盖 30.5%）。v0.1 的发布判据正是这条链。
-2. **D-95 的 1-LSB 抖动根因未定位。** 同一进程、同 argv、同 tick 也会 A↔B 翻转；三个假设（SampleGrad 退化外推、各向异性滤波、dynamicLighting 单字段）**均已被 8+8 实验否证**。另有口径冲突：owner 裁决要求「旧 exe 与修复 exe 各跑 10 次逐字节相同」，但旧 exe 本身就不自洽；用户已选「方向 A」（修 shader 消 1-LSB + 重生成 golden + 验收改为修复 exe 10/10 自洽），**该口径尚未写入 owner 裁决文件**。这是当前唯一需要所有者书面确认的阻塞项。详见 `D:/TF2_Native_Delivery/handoff/2026-11-28/CURRENT-BLOCKERS-2026-11-29.md`。
-3. **LT-4 的运行时分支从未真正执行。** 合并后复核只证明默认关不变；暗区 1.35 提亮在 5 个 tick 上 `darkened` 全 0，两族没跑过 ON，只有单一 demo/分辨率，无目视检查。LT-3 同理只有默认关证据。
-4. **技术债集中在 `main.cpp`。** 拆分（G0-1..4）未做，新增挂接点只能往同一个巨型文件里塞，冲突概率随并行代理数量上升。
-5. **单点工具依赖。** `pin-lib.sh` 一类脚本曾只存在于某个工作树里，树一删就断链；现已收进 `_shared/`。
+1. **D-21：整链从未 PASS。** 单条门禁 PASS 不等于可发布。最近一次完整 `verify-all.sh`（11-22）是 `VERIFY=FAIL (30 steps, 1 skipped)`：29 条是机器缺输入或门禁过期，1 条真回归在第 26 步（entity pass 像素覆盖 30.5%）。v0.1 的发布判据正是这条链，仍是最高优先级缺口。
+2. **LT-2 / LT-3 / LT-4 的 ON 态从未真正执行。** 合并后复核只证明默认关不变（两族 pin `SAME`）；LT-4 的暗区 1.35 提亮在 5 个 tick 上 `darkened` 全 0，两族没跑过 ON，只有单一 demo/分辨率，无目视检查；LT-3 同理只有默认关证据；LT-2 尚未进入合并流程。→ 处置：按 `tools/lt-clean-matte-gate.sh`（OFF-inert 两跑 + ON 实测触发 + 变异必红）逐臂补 ON 证据。
+3. **技术债集中在 `main.cpp`。** 拆分（G0-1..4）未做，新增挂接点只能往同一个巨型文件里塞，冲突概率随并行代理数量上升。
+4. **单点工具依赖。** `pin-lib.sh` 一类脚本曾只存在于某个工作树里，树一删就断链；现已收进 `_shared/`。同类教训：`.scratch/a1d` 误删过 l14 运行材料，故门禁与包装器一律纳入 `tools/` 跟踪。
+
+> **已作废风险（原 §7 第 2 条）**：D-95 的 1-LSB 抖动「根因未定位 / 方向 A 口径待所有者书面确认」——**不再成立**。D-95 已以方向 A 收口（`b27ca295`，空载 10/10 + 负载 10/10 零容差 PASS），REPIN 与两族 golden 重生成**取消**；`D:/TF2_Native_Delivery/handoff/2026-11-28/CURRENT-BLOCKERS-2026-11-29.md` 中相关描述是 11-29 旧快照。
 
 ## 8. 磁盘与工作树（本轮清理结果）
 
@@ -114,23 +115,27 @@
 
 ## 9. 下一步（建议顺序）
 
-1. **等 LT-2 收口**：按 LT-3/LT-4 同一套门禁（结构检查 → 干净构建 → 探针 → repin 两族 SAME）合入。
-2. **请所有者把 D-95 方向 A 口径写进裁决文件**，否则 D-95-P2 无法开工，而它卡着 D-32 和 D84-6。
-3. **攻 D-21 整链绿**：这是 v0.1 发布判据，也是唯一一条「所有单点 PASS 都不等于它」的系统性缺口。
-4. 收尾已落刀未关的四项（R1-b/c、WA-1、DB-1、CA-02b、DB-3→DB-4），把账目与门禁补齐。
-5. 再排 CA-02c / CA-03 / R1-d 收尾 / D-32，最后才是 D-22 与 G0 拆分这类技术债。
+按 `docs/reports/MASTER-TASKLIST.md` §5 Phase 1（P0 立即执行）串行推进：
+
+1. **同步文档与回收脚本**：本文件四处矛盾已更正；`tools/lt-clean-matte-gate.sh`、`tools/l14-replay.sh` 已纳入跟踪；仓库外 `handoff/` 双写废止。
+2. **LT-3 → LT-4 → LT-2 三件套门禁验收**：用 `tools/lt-clean-matte-gate.sh --mode lt3|lt4|lt2` 逐臂补 OFF-inert 两跑 + ON 实测触发 + 变异必红（缺一不得合入）。
+3. **修 `chase` 参数与 `R1-d` 收尾**：`BUG-CH-1`（`minDistance=16`、`hullHalf=6`），收敛三处 `setObserverDemoViewWorld` 挂接并确认 `viewEntity`/`m_iClass` trace 齐全，重跑 l14 全绿。
+4. **攻 D-21 整链绿**：补齐缺失输入、修复过期门禁、定位 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
+5. 之后：`CA-02c` / `CA-03` / `R1-d` 收尾 / `D-32`，最后是 `D-22` 与 `G0` 拆分这类技术债。
 
 ## 10. 关键文件索引
 
 | 要找什么 | 位置 |
 |---|---|
-| 活动台账 / 决策记录 | `D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md` |
+| 活动台账 / 决策记录（**唯一有效**） | `docs/reports/MASTER-TASKLIST.md`（仓库内；仓库外 `D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md` 双写已废止，仅作历史快照） |
 | v0.1 范围与发布判据 | `D:/TF2_Native_Delivery/handoff/V0.1-SCOPE.md` |
 | 已证明能力清单 | `D:/TF2_Native_Delivery/proven/PROVEN-CAPABILITIES.md` |
 | 未证明项 | `D:/TF2_Native_Delivery/unverified/INVENTORY.md` |
 | 当前难题 | `D:/TF2_Native_Delivery/handoff/2026-11-28/CURRENT-BLOCKERS-2026-11-29.md` |
 | 全盘文件普查 | `D:/TF2_Native_Worktrees/t117-merge/work/lead/FILE-CENSUS.md` |
 | 工作树清理报告 | `D:/TF2_Native_Worktrees/t117-merge/work/lead/WORKTREE-CLEANUP.md` |
+| Clean-Matte 三件套门禁（LT-2/3/4） | `tools/lt-clean-matte-gate.sh`（已跟踪，支持 `--mode`/`--self-test`/`--unlocked`） |
+| l14 重放驱动 | `tools/l14-replay.sh`（已跟踪；`BUG-DOC-1` ④ 重建） |
 | 本轮合并门禁脚本 | `D:/TF2_Native_Worktrees/t117-merge/work/lead/lt{3,4}-*-gate.sh`、`chase-land-gate.sh` |
 | 删除清单 | `D:/TF2_Native_Worktrees/t117-merge/work/lead/deleted-scratch-manifest.txt` |
 
@@ -150,12 +155,12 @@
 
 1. 看 `t46-lt2-r2` 的 diff 与代理回报，判断是否够格进门禁；
 2. 按 LT-3/LT-4 同一套驱动写法建 `lt2-land-gate.sh`（结构检查 → 干净构建 → 探针回归 → repin 两族 SAME）；
-3. 之后按第 9 节的顺序推进；**D-95 方向 A 的口径确认仍是第 2 顺位**。
+3. 之后按第 9 节的顺序推进；D-95 已收口（`b27ca295`，20/20 零容差 PASS），不再等待所有者口径确认，也不再阻塞任何任务。
 
 ### 已完成、无需重做的部分
 
 - 两轮磁盘清理（约 120 GB）与工作树收敛到 5 棵；
 - LT-3 / LT-4 / chase 三次合入 + 合并后复核 + repin 两族 SAME；
-- **需要知道的一处代价**：删掉的 `.scratch/a1d` 里有 LT-1/l14 的**运行材料**（`L14-COMMAND-PACKAGE.v3.md`、`l14-run.v3.sh`、`l14-a/` 工作目录等 61 个文件，均为未跟踪），这些**没有 git 副本，已不可恢复**。验收结论本身在 `D:/TF2_Native_Delivery/handoff/HANDOFF-COMPLETE-20261127.md` 与 `MASTER_TASKLIST.md` 里有记录，丢的是「当时怎么跑」的可执行包；将来要重放 l14 需按 `handoff/2026-11-27/L14-NEXT.md` 重建包装脚本。
+- **需要知道的一处代价（BUG-DOC-1 ④）**：删掉的 `.scratch/a1d` 里有 LT-1/l14 的**运行材料**（`L14-COMMAND-PACKAGE.v3.md`、`l14-run.v3.sh`、`l14-a/` 工作目录等 61 个文件，均为未跟踪），**没有 git 副本、原样不可恢复**。处置：已按 `D:/TF2_Native_Delivery/handoff/2026-11-27/L14-NEXT.md` 重建驱动层包装脚本 `tools/l14-replay.sh` 并纳入跟踪；重放以该脚本 + 外部 runner `l14-run-v2-adapted.sh`（`work/group-a/chase-fix/`）为准。
 - 全盘普查 `work/lead/FILE-CENSUS.md`、清理报告 `work/lead/WORKTREE-CLEANUP.md`、删除清单 `work/lead/deleted-scratch-manifest.txt`；
 - 本文档与 `MASTER_TASKLIST.md` 的同步。

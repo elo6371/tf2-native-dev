@@ -1,800 +1,138 @@
-# TF2 Native 总任务清单（2026-11-26 18:00 重写，唯一有效版本）
-> 见下方"19:45 裁决"
-> **所有者 11-26 17:55 已确认**：§2 第 4 条（门禁进锁前先做静态检查）、§2 第 5 条（F 是唯一合入人）、§3 的 T96 期限（11-28 还没通过就移出 v0.1）。三条**立即生效**。
+# TF2 Native 总任务清单（2026-11-30 晚间审计修订版，唯一有效版本）
 
-**本版取代**：之前各版总清单（旧版已归档到 `archive/MASTER-TASKLIST-until-2026-11-26-1755.md`），以及 `2026-11-26-TASKS.md`、`2026-11-26-PLAN.md`、`LATE/EVENING/NIGHT` 等文件里的排期部分。那些文件只作为细节附件保留；与本清单冲突时，以本清单为准。
+> **单源真相声明**：本文件（仓库内 `docs/reports/MASTER-TASKLIST.md`）是项目唯一有效的总任务清单。**立即废止**仓库外 `D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md` 双写同步，避免旧快照反向覆盖主库（2026-11-30 `df2c7e5f` 已发生旧版覆盖事故）。
+> **本次修订依据**：对 `elo6371/tf2-native-dev`（`task/merge-all` @ `df2c7e5f`、`wip/lt2-worldlights-20261130` @ `18fd53f5`）及近期合入提交（`63e51d80`、`426d4530`、`28ced450`）逐行审计，并对照 [ValveSoftware/source-sdk-2013](https://github.com/valvesoftware/source-sdk-2013)、[NPAR 2007](https://steamcdn-a.akamaihd.net/apps/valve/2007/NPAR07_IllustrativeRenderingInTeamFortress2.pdf)、[SIGGRAPH 2006](http://www.pixelmaven.com/jason/articles/SIGGRAPH06_Course_ShadingInValvesSourceEngine.pdf) 与 [demostf/parser](https://codeberg.org/demostf/parser) 核验后更新。
 
-**编号**：
-- A–F：组别
-- R1 / DB / CA / FP：v0.1 工作线
-- D-xx / K-xx：缺陷和已知限制
-- G-xx：架构线
-- UI-xx：外壳线
+## 0. Claude Code CLI 执行协议（每次会话必读，优先于一切默认习惯）
 
----
+本节直接面向 **Claude Code CLI（lead 及全部子智能体）**，用于约束编排方式、验证门槛与沟通风格：
 
-## 0. 当前状态（截至 2026-11-29 14:24；本节为最新实测快照）
-| 项 | 值 |
-|---|---|
-| 本地工作树 | `D:\TF2_Native_Worktrees\t117-merge`，分支 `task/merge-all`，HEAD `c3b21299f7f6204343c07a1e77ffefa29679a944`；`origin/task/merge-all` 同一 SHA。 |
-| 工作树改动 | tracked 文件无未提交差异；15 条未跟踪状态项，含 `.scratch`/`evidence`、构建产物和日志。未清理、未提交。 |
-| 当前构建 | `native/build-final/tf2_demo_native.exe`，3,814,400 B，SHA-256 `51F8E10B1F4100ADB7CE882839DEA07F5138DB46337DB85A8720A0A06E24486E`，2026-11-29 12:18 生成。 |
-| D-95 | **未通过，不能关闭 D-95 / D-84。** 按所有者方向 A：修复 exe 同 tick 10 次帧字节一致、每个 PVS 眼与同 tick camera 眼距离 ≤1.0、D84-6 phase1 矩阵全过。当前 `d95-final` 仅 r1–r3 有帧，SHA 分布 2 种（r1 `2783D8F9…`，r2/r3 `832BA8F3…`）；r4 无帧。目录尚无 10 次完整证据。 |
-| 眼位配对 | 先前三次有效配对的测量最大距离为 0，符合 ≤1.0；需与完整 10 次自洽捕获一并留存并复核。 |
-| D84-6 phase1 | **仍待跑**；D-95 未满足方向 A 的完整验收，按裁决继续暂停。 |
-| N18 | 设计审查 v2 已回填，但落刀仍冻结至 D-95 收口；官方 2025 SDK 两处引用仍待实际核实。 |
-| 运行状态 | 当前未发现产品捕获进程或 `.scratch/verify-all.lock`。 |
-| 总体状态 | 本地与远端分支同步；发布/推送状态不在本次范围内复核。未提交、未推送。 |
+### 0.1 启动自检（30 秒内完成）
+1. 仅以本仓库 `docs/reports/MASTER-TASKLIST.md` 为真相，严禁从仓库外 `handoff/` 拷旧文件覆盖。
+2. 动手前先执行 `git rev-parse --short HEAD`、`git status --short --untracked-files=no`、检查锁文件状态；发现文档与 `git log` 冲突时，**以 `git log` 实测提交为准并立即修正文档**，不准照抄过时任务板。
 
-## 1. 调度规则（所有者 11-26 17:50 定，优先于一切时间表）
-1. **前置完成就开工。** 一项任务只看两件事：依赖有没有完成，需要锁的话锁是否空闲。表上的日期是**预估截止**，不是开工时间。
-2. **做完立刻取下一项。** 从本组的就绪队列（§5）里按顺序取，不空等，也不等其他组。
-3. **锁按就绪顺序分配。** 锁一空闲，F 就交给已就绪的任务中优先级最高的：**关键路径 > 挡 v0.1 > 其他**。拿不到锁的组先做不占锁的事：写代码、出 diff、审查、写门禁。
-4. **提前完成的，下游整体前移。**
-5. **截止只用于报警。** 超时才在帖子里报，写清楚对下游的影响。
-6. **固定节点也按条件触发**，见 §4。
-7. **进度帖**统一发在 #6，每组一行，格式是"刚完成 X → 正在做 Y → 下一个 Z"，提前完成的标"提前"；最后一行写 `G:`。#1–#5 只发难题上报和阶段结论。
-8. **锁由经理派发，agent 不得自行竞争（11-26 18:58 起）。** 经理在任一时刻只放行一个 agent 进锁（消息里写清窗口与任务），被放行者拿锁后 30 秒内回 `ticket id + 实际 owner`；没被点名的一律在锁外干活，**看到 status=FREE 也不许自行 acquire**。理由：18:56 出现 D 与 E 同时认为持有锁、同机并发跑产品的风险（E 的三臂已标 CONTAMINATED）。锁内顺序按第 3 条优先级，由经理串行放行。
+### 0.2 子智能体编排铁律
+1. **只读任务全并行，写代码全隔离**：
+   - 源码出处查找（`[S]` / `[DA]`）、diff 审查、日志归因、静态检查 → **单轮并行派发多个只读子智能体**，每个子智能体只返回 `file:line + 结论 + 证据`，严禁返回长篇散文污染主上下文。
+   - 代码改动与编译验证 → 每个写入子智能体独占独立 worktree + 分支，按文件所有权切分；**F 是唯一合入人与唯一 `main.cpp` 落刀人**，严禁多代理并发改 `main.cpp`。
+2. **三件套缺一不准合入（No Evidence, No Merge）**：
+   - 任何新功能开关（尤其 `LT` 光照线）合入 `task/merge-all` 前，必须同时满足：**① OFF 态两族 pin `SAME`；② ON 态真实触发且像素/断言 `PASS`（禁止 `darkened=0` 或 `NOT RUN` 蒙混过关）；③ 变异测试必红**。
+   - 缺任意一项一律留在 `wip/*` 分支，**lead 必须打回，严禁把未过 ON 态验收的代码合进 `task/merge-all`**。
+3. **防幻觉与防发明常数**：
+   - 任何渲染公式、物理常数、BSP lump、协议位宽必须附 `[S]`（官方 SDK / 本地 `tf2_src`）或 Valve 论文的精确 `file:line` / 公式。找不到出处必须标 `UNVERIFIED` 并停手询问，**严禁拍脑袋发明魔数**（反例：`LT-4` 中无出处的 `0.25 / 0.08 / 1.35`）。
+4. **两败熔断**：同一编译错误、门禁失败或脚本异常连续 2 次未解决，立即停止盲目重试，输出根因假设并切换方案或上报。
+5. **证据不放 `.scratch/`**：可复现门禁脚本和包装器一律进 `tools/` 或 `_shared/`，严禁留在 `.scratch/` 导致清理时丢失。
 
-## 2. 硬规则
-1. **先找参照，再写计划。** 每个未完成项都要附上 `[S]`（`_refs/TeamFortress2/tf2_src`）或 `[DA]`（Demo Analyser 源码）的 file:line。两边都答不了的，才排探针或实测。参照汇总在 `REFERENCE-MAP.md`。**没有出处的计划，C 拒审。**
-2. **先审代码，再跑验证；diff 先给经理看，再编译。** 不复制 Valve 源码，只写对照注释。
-3. **锁**：
-   - 抓帧、构建、mutation 都必须持两层锁（hostlock + lockrun）；
-   - **构建也算在内**，因为它抢 CPU，会改变帧节奏；
-   - 拿不到锁就以 rc=2 退出；
-   - A 和 D 的产品运行由 F 代发；
-   - F 每 5 分钟巡检一次，发现无锁进程直接 kill 并记录；
-   - 同一人违规第三次，当天剩余的锁窗全部取消。
-4. **门禁进锁前必须先过静态检查**：`bash -n`、`tools/gate-lint.sh`、门禁自带的 `--self-test` 或空跑。没过的不发锁。今天有 4 次锁窗是浪费在门禁脚本自身的 bug 上。
-5. **F 是唯一的合入人。** 各组只交 patch 和证据，F 随到随合，每天至少两次。main.cpp 只由 F 落刀。
-6. **默认关的开关都要证明逐字节不变。** 判据：`.text` 段相同，并且 64161 和 26866 两帧相同。只改注释的提交不要求 exe 的 sha 相同。
-   **（11-26 18:50 硬规则；依 F/E 证据修订）凡是"逐字节相同 / 像素回归"类的判据，每一臂都必须记录：bmp 几何（宽×高）、完整 argv、settings/ui 文件的 sha、exe 的 sha。几何与画质档必须**写进 argv**（所有者 19:45 第 4 条：不放宽成“argv 或 env 二选一”——env 漏导出时产品会静默用默认外框，L10 就是这么出的错；E 的等价性测试只在两条路都设了的前提下成立），报告里写清完整 argv + 实际 client 几何 + settings/ui sha；画质档不允许 Performance。STV 录像的比较额外要求状态签名一致（eye/frames/visible/drawn）。缺任何一项，结果不采信。**
-7. **像素 PASS 不等于姿态正确**；/W4 零新警告；`evidence/` 和构建目录不提交；新增的 trace 代码写进 `anim_trace.cpp`。
-8. **目视确认由所有者做，图直接贴在对话里**：
-   - 标题写"【待目视】任务 第 N/M 组"；
-   - 图用 PNG，配说明和放大裁切；
-   - 问题编号，每题用"是 / 否 / 看不清"回答；
-   - 附一行数值证据；
-   - 每条消息最多 6 张图；
-   - 经理把结果填进 `visual-review/<任务>/CHECKLIST.md` 存档。
-9. **发帖前做脱敏自检**（grep：`D:/`、`/d/`、`TF2_Native`、`C:\`、`file://`、`Users/`）。`public` 的推送地址保持 DISABLED，直到 3A 走完。
+### 0.3 汇报与语言风格（务实、零废话、证据优先）
+- **先结论，后证据，再拍板**：开篇 1 句给状态（`PASS / FAIL / BLOCKED`），紧跟紧凑数据表（命令、exit code、commit SHA、关键计数/SHA），末尾只列需要所有者拍板的 1–3 个具体选项。
+- **禁客套与自夸**：不说“已完美完成”“非常顺利”“感谢您的反馈”，不复述过程流水账。
+- **诚实标态**：没跑写 `NOT RUN`，没查到写 `UNVERIFIED`，静态分析无法确认的单独列 `待证项`，绝不把骨架或仅测默认关的代码写成“已落地”。
 
----
+## 1. 当前实测状态（截至 2026-11-30 18:00）
 
-## 3. v0.1 范围与决定（详见 `V0.1-SCOPE.md`）
-| # | 决定 | 来源 |
+| 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
-| S1 | 第三人称武器挂到手上：**R1-e 门禁 PASS 才默认开**，否则写进已知限制 K4。判定点：R1-e 完成时 | 所有者 11-25、11-26 |
-| S2 | 动态 brush 在 v0.1 前实现（DB 线） | 所有者 11-25 |
-| S3 | 第一人称默认开，**前提是 CA-04、CA-05、FP-6 都通过** | 所有者 11-25；审核 CA-04/05 |
-| S4 | 蹲、受击保持 opt-in | 所有者 11-25 |
-| R1 | GATE-T62-2 按 Source 追踪相机**全量实现** | 所有者 11-26 17:46 |
-| CA-02 | 实体插值在 v0.1 前实现 | 所有者 11-26 17:32 |
-| 摸底 | 整链摸底跑提前做 | 所有者 11-26 17:46 |
-| T96 | **11-28 还没通过，就移出 v0.1**，作为 v0.2 第一批 | 总负责人 11-26 |
-
-**v0.1 挡发布项**：
-
-| 项 | 说明 |
-|---|---|
-| R1 全线 | 发布链第 6 步；S1 |
-| DB-0～DB-5 | 动态 brush |
-| CA-01 | 休眠 |
-| CA-02 | 插值 |
-| CA-03 | 光照 overbright |
-| CA-04、CA-05 + FP-6 | 第一人称 FOV、摆放、bob/lag |
-| FP-1 gates、FP-3 | 第一人称门禁，以及默认开 |
-| D-32 (a)+(c) | 抓帧确定性 |
-| player-body 基线重拍（L7） | 发布链第 7 步 |
-| D-22 | 门禁会改写用户配置，发布链要求不能豁免 |
-| K11 | 三把武器显存不足：有读数且结论明确（要么修好，要么写清楚具名拒绝） |
-| D-21 | 整链 14/14 PASS，也就是 N30 |
-
----
-
-## 4. 里程碑（条件触发，日期只是预估）
-| 里程碑 | 触发条件 | 预估 |
-|---|---|---|
-| **M1 整链摸底跑** | CA-01、D-32 (a)+(c)、DB-0（v5.2）都已合入，并且 D: 剩余 ≥ 15 G → **最早一个能跑满整夜的晚上**无人值守开跑 | 11-28～29 夜 |
-| M1′ 摸底归因 | M1 跑完 | 跑完后的当天 18:00 |
-| **M2 统一翻默认值** | DB-5、CA-02、CA-03 以及 FP（CA-04/05、FP-6、FP-1 gates）的门禁全部变绿；S1 已判定 → **立刻翻** | 12-03 |
-| M3 统一重生成基线 + 所有者目视 | M2 完成。图**就绪一组就发一组**，分批进行 | M2 当天开始 |
-| M4 N28 冻结 | M3 目视全部为"是"，所有挡发布项都已关闭 | 12-06～08 |
-| M5 N29 干净走查 | M4 完成，并且**第二台电脑已准备好**（所有者负责） | 12-09～10 |
-| M6 N30 整链 14/14 PASS | M5 完成 | 12-11～14 |
-| **M7 v0.1.0 私有 Release** | M6 完成 | **12-23～28**（按 11-27 范围扩充后的 v0.1 口径，原 12-11 作废） |
-
----
-
-## 5. 就绪队列（每组按顺序取；"前置"一栏为空表示现在就能做；预估一栏仅用于报警）
-
-### A 组（专注 R1 和推车）
-| 序 | ID | 内容 | 前置 | 参照 | 验收 | 预估 |
-|---|---|---|---|---|---|---|
-| 1 | R1-a | 解析 brush 碰撞数据：lump 17/18/19；`dleaf +24/+26`；**brushside 为 8 字节**，含 bevel；box brush 单独抽出 | — | `[S] bspfile.h:298-300, 877-891`；`cmodel_bsp.cpp:552-821`；`[DA] util/bsp/parser.rs:97-192` | 在 snakewater 和 upward 上，brushes、sides、leafbrushes 三个数量都和 DA 相同；`blockingBrushes > 0` | 11-27 |
-| 2 | R1-c | 追踪相机的数学部分（trace 用回调注入） | —（可以和 1 并行） | `[S] c_baseplayer.h:61-63`；`c_baseplayer.cpp:1430-1576` | 用替身 trace 做单测：fraction=0.3 时退到 30%；距离在 16..96 内；无墙时点落在直线上 | 11-28 |
-| 3 | R1-b | hull trace：box 快路径、通用路径、bevel、DIST_EPSILON、去重 | R1-a | `[S] cmodel.cpp:869, 1206-1330, 2102, 2186`；`[DA] util/bsp/trace.rs` | 单测全部通过；1000 条 ±6 射线和 DA 对拍，命中结果一致，fraction 误差 ≤ 1e-3 | 11-28 |
-| 4 | R1-d | 接入产品：`--chase-camera`，默认关；接在 `main.cpp` 三处 `setObserverDemoViewWorld` 调用上 | R1-b、R1-c | 同上 | 关闭时逐字节不变；trace 带 `chase:` 行 | 11-29 |
-| 5 | DB-1 | 推车：查清 prop 的父链和 attachment，在 3 个 tick 上和 DA 对拍 | —（随时可以插进来） | `[DA] recording.rs:68-83, 758-774`；`[S] baseentity.cpp:187-196, 265-284`；`entity_model.cpp:892-935` | 误差 ≤ 1 单位，附画面 | 11-30 |
-
-### B 组（解码层；CA-01、CA-02 由 B 负责）
-| 序 | ID | 内容 | 前置 | 参照 | 验收 | 预估 |
-|---|---|---|---|---|---|---|
-| 1 | DB-0 收口 | v5.2 合入（L12）；第三态写 probe 位串自测，和 D-31 一起做 | L2 已 PASS | `[S] networkstringtable.cpp:614-729, 1470-1507` | 按同状态口径逐字节相同；mismatch 为 0，差异只在 13 类实体上 | 11-27 |
-| 2 | CA-01 | 实体离开 PVS 时置为休眠、Enter 时清除；历史快照带上这个状态；休眠实体不画 | — | `[S] cl_ents_parse.cpp:530-535`；`baseclientstate.cpp:243-275`；`c_baseentity.cpp:1399` | POV 录像上 `leaves>0` 的实体，在离开期间不画；默认关时逐字节不变；变异测试必红 | 11-27 |
-| 3 | CA-02a | 逐包记录变换轨迹，只记变化 | — | `[S] c_baseentity.cpp:2546-2568`；`demo_header_entity.cpp:446-450` | 内存增量 ≤ 64 MB 每录像 | 11-28 |
-| 4 | CA-02b | 插值视图：线性插值加 slerp；以下情况 hold 不插值——跨生命周期、休眠、父对象变化、速度超阈值、间隔超过 20 tick | CA-02a、CA-01 | `[S] interpolatedvar.h:799-860, 1310-1341`；`c_baseentity.cpp:2931-2948`；`[DA] view.rs:1614-1640, 2151-2165` | 单测全过（见 `CA-02-INTERP-PLAN.md`） | 11-28 |
-| 5 | CA-02c | 接入：只在一处计算，所有消费者都读这一份（patch 交 F 落刀） | CA-02b | 同上 | 关闭时逐字节不变；rowsHash 不变红 | 11-29 |
-| 6 | A8/A11/A12 清单 | 移植清单：函数 → 输入 → 输出 → 落点 | — | `[S] multiplayer_animstate.cpp`、`tf_playeranimstate.cpp` | 交给 A，作为 v0.2 第一批 | 11-30 |
-| 7 | 审核补遗 | 把 tf-demo-parser 和引擎不一致的地方列全（CA-06 这一类） | — | `[S] dt_encode.cpp`；`[DA] vendor/tf-demo-parser` | 一张表，逐条附 file:line | 11-27 18:00 |
-
-### C 组（审查和门禁）
-| 序 | ID | 内容 | 前置 | 验收 | 预估 |
-|---|---|---|---|---|---|
-| 1 | 审 diff | 各组的 diff **随到随审，优先级最高** | 有 diff 交来 | 每条意见附 [S]/[DA] 出处 | 持续 |
-| 2 | L7 | player-body 基线重拍，四帧，在 d75af375 的干净树上做 | 锁 | 判据全过 → 图贴给所有者目视 | **今天，待回报** |
-| 3 | 门禁分类 | 48 个没钉相机的门禁，按 STV/POV 分类 | — | 列出受 D-32 影响的清单，发布链内的优先 | 11-27 |
-| 4 | D-32 门禁 | 同 argv 跑 10 次，制造不同帧节奏，bmp 必须全部相同 | D-32 产品修复 | 变异测试必红 | 11-28 |
-| 5 | CA-02d | `entity-interp-check.sh` | CA-02c | 见 CA-02 计划 ①～⑤ | 11-29 |
-| 6 | R1-e | GATE-T62-2 挂到 class-pixels 和 third-person-weapon 上，删掉 120/64 | R1-d | 512 帧不进墙；结果可复现；变异必红 | 11-30 |
-| 7 | 门禁固化审查 | 找出哪些门禁把 CA-01、02、03 的现状固定成了"正确" | — | 清单 | 11-27 18:00 |
-
-### D 组（第一人称）
-| 序 | ID | 内容 | 前置 | 参照 | 验收 | 预估 |
-|---|---|---|---|---|---|---|
-| 1 | FP-1 gates | 第一人称门禁，按 R3 口径；A2/A3 重跑 | 锁 | `[S] c_baseviewmodel.cpp:260-276`；`baseviewmodel.cpp:68-98` | 三种第三人称模式下 VM 为 0；STV 录像 in-eye 时画出被观察者的 VM | 11-27 |
-| 2 | CA-04 | 第一人称 FOV：默认 54，按 4:3 水平基准再按宽高比缩放 | — | `[S] clientmode_tf.cpp:622-627`；`view.cpp:739, 1136` | 投影参数和公式一致；trace 带 `vmfov:` | 11-28 |
-| 3 | CA-05 + FP-6 | 摆放改为眼睛位置加 bob 加 lag，去掉自定构图 | — | `[S] baseviewmodel_shared.cpp:404-467`；`tf_viewmodel.cpp:72-170`；`[DA] view.rs:2887, 3041` | 跑动时 VM 有位移，站立时为 0；去掉 NDC 常量 | 11-29 |
-| 4 | CA-09 | Array 属性保存元素值（VM 的 pose 参数在里面） | — | `[S] dt_encode.cpp:919` | 读到 `m_flPoseParameter` | 11-29 |
-| 5 | VM 基线准备 | 第一人称门禁全绿；基线并入 M3 | 2、3 | — | — | 12-01 |
-
-### E 组（世界）
-| 序 | ID | 内容 | 前置 | 参照 | 验收 | 预估 |
-|---|---|---|---|---|---|---|
-| 1 | L8 / T96 | v8c 四臂验证 | 锁 | `[S] shadershadowdx8.cpp:407` | v850 为 0px；v870 逐像素归因。**11-28 还没过就移出 v0.1** | 11-28 |
-| 2 | CA-03 | 光照图按 0..4 范围编码，乘 LIGHT_MAP_SCALE（overbright 2） | — | `[S] colorspace.h:50-66`；`shaderapidx8.cpp:13128-13142`；`imaterialsystem.h`（OVERBRIGHT） | 默认关时逐字节不变；打开后亮部不再在 1.0 截断，附数值 pin | 11-30 |
-| 3 | DB-2 | `--world-dynamic-brush`，直接用实体的 origin 和 angles | DB-0 已合入 | `[S] c_baseentity.cpp:1936-1963` | 关闭时世界帧不变；打开后门的位移等于 origin 的差 | 11-29 |
-| 4 | DB-3 → DB-4 | 白名单：DA 的 12 类加 respawnroomvisualizer；按 NODRAW 判断；账目配平 → 门禁 | DB-2 | `[DA] map.rs:35-48` | 账目恒等式成立；门禁变异必红 | 12-01 |
-| 5 | 审核补遗 | displacement 的三角化和绕序；lightmap UV；VTF 的 mip 和 sRGB | — | `[S] disp_mapload.cpp`、`gl_rsurf.cpp`；`[DA] map.rs:361-383` | 阅读笔记，附 file:line | 11-27 18:00 |
-
-### F 组（集成和发布）
-| 序 | ID | 内容 | 前置 | 参照 / 依据 | 验收 | 预估 |
-|---|---|---|---|---|---|---|
-| 1 | 合入 | 各组 patch 随到随合，每天至少两次；main.cpp 只由 F 落刀 | — | — | 每次合入后做干净构建，并做两帧回归 | 持续 |
-| 2 | D-32 (a)+(c) | 可见集改用同一帧的最终相机；抓帧时等相机过渡结束 | — | `[S] view.cpp:638-686, 1055-1256`；`viewrender.cpp:1340, 1778` | C 的 D-32 门禁 PASS；默认播放逐字节不变 | 11-27 |
-| 3 | K11 | 三把武器显存不足：出读数 | 锁 | 自有工具链 | 读数和结论 | **今天，逾期** |
-| 4 | D-22 | 门禁跑产品时不再改写用户配置：在产品里加一个环境变量统一指定设置目录 | — | `RELEASE-POLICY.md` 第 2 条 | machine guard 通过 | 11-28 |
-| 5 | 锁时预算表 | 列出未来一周所有锁项的耗时，标出超出的部分 | — | — | 超出部分改为夜间跑或砍掉 | 11-27 |
-| 6 | M1 整链摸底跑 | 见 §4 | 见 §4 | `verify-release.sh` | 逐步归因：已知待修 / 基线过期 / 新问题 | 11-28～29 夜 |
-| 7 | G-4② 第一刀 | 把 upright、posecheck、rowscheck 搬到 `anim_trace.cpp` | 锁有空余 | — | 逐字节相同；main.cpp 行数减少，且减掉的比今天增加的多 | 有空就做 |
-| 8 | 磁盘 | 按天报剩余空间；低于 10 G 就先清理 | — | — | — | 持续 |
-
----
-
----
-## 所有者 / 总负责人裁决（2026-11-26 18:50，回复经理 18:40 的 8 项）
-1. **L13**：现在不排。它的依赖（DB-2 产品码）还没有落地，所以**目前不在就绪状态**。按 §1 的规则，它不占任何窗口。DB-2 的 patch 走完"交 diff → C 只读审查 → F 合入并构建"之后，它自动进入锁队。如果今晚就绪，锁也空着，今晚就跑；否则排到下一个空闲锁窗。L15 照常进行。
-2. **像素和逐字节判据：批准为硬规则，写进 §2 第 6 条，立即生效。** 门禁约定的几何是 1280x720（`main.cpp:3633-3665`）。64161 的 pin `1c93a18a`（1904x1041）是漏了窗口尺寸导出才产生的异常件，**作废**，下次按 1280x720 显式钉住重新生成。F 那一次单跑（base + `--window-size 1920x1080`）照跑，用来证明内容通道本身是确定的。
-3. **D-33：选 A，并按 Source 默认值修正。** 参照 `[S] materialsystem/cmaterialsystem.cpp:1776`：PC 上 `mat_picmip` 的默认值是 **0**，也就是满分辨率、不偏移 mip；`:1751` 的 `mat_forceaniso` 默认值是 **1**，即三线性，不是 8x 各向异性。所以默认档改为 mipBias 0 + 三线性。aniso 8 作为可选的"高"档，不进默认。
-   - 512 图集上限是我们自己加的：Source 在 picmip 0 时按纹理原始分辨率加载。等所有者看完对比图，再决定是否升到 1024（会多占 +1.07 GiB 显存）。
-   - 另外，**门禁不允许在 Performance 档下跑**，统一改为默认档，并把档位写进 argv。
-4. **D-32 修好之前的像素验收：不一刀切禁用。** 默认关的验收（CA-02c、DB-2 的 offcmp）可以照常进行，用 11:40 定的"同状态一致"口径：比较签名 eye/frames/visible/drawn 相同的成对运行，同时满足第 2 条的几何规则。**只有新基线的生成**要等 D-32 (a)+(c) 落地之后再做。
-5. **L12、L10、L11：认可，附条件。**
-   - L12：像素回归记为 UNTESTABLE，原因是几何（见第 2 条）。合入后，按 1280x720 和同状态口径补跑一次像素回归。
-   - L10：结论记为"产品通过、工具待修"。trace 截断 2048 字节这个问题修好之后，D-30/D-31 合入前要再跑一遍。
-   - L11：snakewater 已经逐字节一致。upward 是 LZMA 压缩的，换 `cp_sunshine` 或 `koth_bagel_rc11` 作第二张图，补齐两图对拍，补齐之前保持 PARTIAL。这三项都不挡 v0.1。
-6. **T96：期限不变，仍是 11-28 当天结束前。** 明天的双臂对比在期限之内，不需要豁免。**但阈值要按源码改**：`[S] shadershadowdx8.cpp:614` 写的是 `m_AlphaRef = (int)(alphaRef * 255)`，这是**截断**，0.7×255 = 178.5，截断后是 **178**；比较方式是 GEQUAL（`:407`），即 alpha ≥ 178/255 时保留。所以对照臂应该是 **0.7 对 178/255，不是 179**。草稿 v2 里写的 `q=lround(ref*255)` 也要改成截断。
-7. **C：确认处置**。今天剩余的锁窗取消，只做只读工作（审查 diff 照常，这是 C 的第一优先）。明天恢复，不加码。
-8. **目视：一跑完就把 D-33 的两张 1:1 对比贴给所有者**（按目视规则来：标题、问题编号、数值行）。所有者看完决定图集要不要升到 1024，不用等到 12-03。
-
-### 执行落点（经理 18:52 登记，随裁决 18:50 生效）
-- **L13**：不排固定窗口；入口 = E 交 DB-2 diff → C 只读审 → F 合入并构建 → L13 自动进锁队（就绪且锁空即跑，否则顺延）。baseline exe 不再引用不存在的 7848ff71…，改由 F 记录“合入前后”两个 exe sha。
-- **门禁硬规则**：--window-size 1280x720 与画质档一律写进 argv（禁 Performance 档），每臂记 bmp 几何/argv/settings-ui sha/exe sha；STV 另比状态签名（eye/frames/visible/drawn）。64161 pin 1c93a18a(1904x1041) 作废，按 1280x720 重生成；F 的 1920x1080 单跑只作“内容确定性”证据。
-- **D-33**：默认档 = textureMipBias 0 + 三线性（aniso=1，[S] cmaterialsystem.cpp:1751/:1776）；aniso 8 归入可选“高”档。实验 = 现状 exe vs 只改 include/native_renderer.h:57-59 一行的 build-d33，同 argv 同 tick，产出两张 1:1 裁切 + lapVar；图集 1024 待 owner 看比对图后定。
-- **D-32 修好前**：默认关验收（CA-02c、DB-2 offcmp）照做，口径改“同状态一致 + 几何规则”；只有“生成新基线”这一步等 D-32 修好。
-- **L12/L10/L11**：均认可、不挡 v0.1。L12 合入后按 1280x720 补跑像素回归；L10 验收工具修好后、D-30/31 合入前再跑一遍；L11 第二图改 sunshine 或 bagel_rc11，补齐前记 PARTIAL。
-- **T96**：期限不变；对照值改为 178/255（shadershadowdx8.cpp:614 为 (int)(alphaRef*255) 截断，0.7→178），比较用 ≥（:407），草稿 lround 改截断。
-- **C**：今日剩余锁窗取消、只读、审 diff 照常；明日恢复，不加码。
-- **目视**：D-33 两张 1:1 对比一跑完即贴 owner（不等 12-03），由 owner 定图集是否升 1024。
----
-## 19:45 裁决（D-33 对比图及回执）
-1. **默认档改为 `textureMipBias 0`（三线性，aniso=1）：批准。** 依据是源码，不是这组对比数据：`[S] cmaterialsystem.cpp:1776`（PC 上 `mat_picmip` 默认 0）、`:1751`（`mat_forceaniso` 默认 1）。由 F 和 L13 一起合入；L7 的目视图改完后重拍。
-2. **图集 512→1024：所有者 19:42 决定要做**（取消之前"暂不做、登记 D-34"的处理）。依据：Source 在 picmip 0 时按贴图原始分辨率加载，512 是我们自己加的上限。实现要求：
-   - 图集上限做成设置项（`textureAtlasMax 512|1024`），新默认为 1024；Performance 预设保留 512；
-   - 显存不够时不能崩：创建失败（E_OUTOFMEMORY）要像 K11 一样给出具名拒绝，自动降回 512，并在 trace 里记一行 `atlas: max=… fallback=… reason=…`；
-   - **改完后重跑 K11**：显存多占 1.07 GiB，三把武器可能重新被拒绝。K11 必须仍然是 refused=0，否则先报所有者；
-   - 门禁的 argv 里要显式写明图集上限和画质档。
-3. **这组对比数据不能当作"只有 mipBias 不同"的证据。** 总负责人看了两张 1:1 裁切图，两帧的**画面内容不一样**：
-   - 左图：红队 **Heavy** 站在平台上面，下方有一个立着的补给瓶和一个弹药箱；
-   - 右图：Heavy 的位置变低了，**身体卡进了平台边缘**（上半身露在平台上沿之外，下半身陷进平台板里）；地上的瓶子位置和颜色都变了，弹药箱也不见了。
-   - （所有者 19:44 纠正：人物是 Heavy，不是总负责人初稿写的士兵。）
-
-   所以全帧 72.8% 的像素差、R2（含人物）的 lapVar 变化里，混进了内容差异。要求：
-   - E 用**按尺寸钉死 argv、并且状态签名相同**的成对运行重拍两臂；只比较静态区域（R3 右墙、钢架、铁丝网），或者用人物遮罩把动态实体挖掉；
-   - 如果两臂确实是同一 exe、同一 tick、同一 argv，那么画面内容不同本身就是一个**确定性缺陷**。要查清它是 D-32 同一类，还是动画相位或实体状态的问题；查明前登记为 **D-35**。
-   - 另外两个数据异常要给一行解释：一是 standard 档的 lapVar（638）比默认档（1121）低了 43%，用户选的正是这个档，它为什么更糊；二是这组图是 1264x681，而门禁约定的客户区是 1264x633，两者不一致。
-4. **§2 第 6 条"几何必须写进 argv"：维持所有者 18:50 的批准，不放宽。** 经理改成"argv 或 env 都行"属于越权：这是所有者批准的硬规则，要改必须先报所有者。理由有两条：
-   - 规则要防的是"漏设"。L10 那次就是 env 没有导出，悄悄用了默认外框。E 的测试是在两条路径**都设了**的前提下证明它们等价，没有覆盖"漏设"这种情况；
-   - 上面第 3 条里的 681 和 633 对不上，正好说明窗口配置确实有两套。
-
-   F 的归因复测照做，结论出来后报所有者，由所有者决定要不要改这条规则。
-**D-33 的落地方式（第 1、2 项一起做，按依赖推进）**：
-- E 现在就写两项的 patch（mipBias 默认值、图集设置项加 OOM 降级），交 C 审，再由 F 合入。不用等 L13，哪个先就绪哪个先合。
-- 合入后先**不改默认值**：门禁和 L7 重拍在 argv 里显式指定新设置，所有者可以先看到效果（目视图直接贴到对话里）。
-- **默认值并入 M2 统一翻转**（和 DB-5、CA-02、CA-03、FP 一起）。这样世界 pin 只重新生成一轮，所有者也只需目视一轮。M1 整链摸底跑仍按旧默认值跑，避免一次混进两类变化。
-- 前置条件：K11 在新图集下仍然 PASS；D-35（两臂画面内容不一致）已查明原因，或已确认和这两项改动无关。
-
-5. **回执认可**：
-   - L8/T96 PASS（截断为 178，按 `>=` 比较），在 11-28 期限内完成，T96 留在 v0.1；
-   - K11 PASS：refused=0、E_OUTOFMEMORY=0，K11 从已知限制里删除；
-   - L12 v5.2 已合入，像素回归在 harness 的引号问题修好后补跑；
-   - 磁盘：D: 剩余 19.1 G。
-
----
-## 19:50 D-35 升级：两臂画面内容不同，且其中一帧人物卡进平台
-D-35 现在同时包含两个问题：**确定性**（同样的参数，抓出来的却不是同一时刻的画面）和**可能的穿模**（右图 Heavy 嵌在平台里）。**挡 D-33 的验收，也挡 M2 统一改默认值。**
-
-**排查顺序（E 负责，F 配合）。前三步只读 trace，不占锁：**
-1. **对比两臂的 trace**：抓帧 tick、`capture: armed requested= frame_tick= frames=`、`scene: staticProps … eye=`、Heavy 实体的 origin 和 angles、sequence 和 cycle。
-2. **按结果分流**：
-   - 两臂 **tick 不同** → 抓帧工具或参数的问题（例如 tick 没钉住、两臂参数不一致），归入 D-32/D-27 一类，修正参数后重拍；
-   - **tick 相同但 Heavy 的 origin 不同** → 解码层出现了不确定，**这是 P0**，立即报给所有者，B 介入；
-   - **origin 相同但画面不同** → 渲染或动画层的问题（姿态、相位、休眠 CA-01、这一帧选到的相机）。
-3. **判断右图是不是真的穿模**：用右臂那一帧 Heavy 的 origin，按玩家碰撞盒（站立 hull 48×48×82）对世界 brush 做一次 trace，判断碰撞盒有没有嵌进实心体。
-   - 参照：`[S] engine/cmodel.cpp:2186` CM_BoxTrace；R1-b 写好后可以直接复用，在 R1-b 落地前先用 `[DA] util/bsp/trace.rs`。
-   - 碰撞盒**嵌进**实心体：服务端不允许玩家处在实心体里，所以说明我们的 origin 或 z 换算有问题（候选：Z 轴/世界换算，或者 `entity_model.cpp:927` 那个 −0.1 偏移），**P0**；
-   - 碰撞盒**没有嵌进**：人物其实是在平台边缘外侧、正在下落或刚跳起来，"卡进去"只是透视造成的错觉。用侧视角或者把相机拉远重拍一张证明，然后结案。
-4. 原因查明之后，D-33 的对比要按 §2 第 6 条重拍：参数相同、状态签名相同，只比较静态区域或者把人物遮掉。重拍的图直接贴给所有者。
-
----
-## 21:20 裁决：L7 重拍、图集预算
-1. **L7 重拍：认可。** 这一组两帧内容一致：Heavy 都站在平台上，地上的瓶子和弹药箱也都在原位。只有 mipBias 这一个变量不同。肉眼可见的区别：bias=2 时铁丝网整片消失（alphatest 的网格在高 mip 级别被平均掉），波纹板和钢架被抹平；bias=0 时这些细节都回来了。数值也和 D-35 受控复跑逐字相同（258,023 / 130,625 / max 182）。**D-33 的采样档结论成立。**
-2. **图集预算：选 B（按可用显存动态分配，OOM 时自动降回 512 并打 trace）。** 理由：
-   - Source 本身就是按显存选配置的：`[S] materialsystem/shaderapidx9/shaderdevicebase.cpp:774-777` 读取显存大小，再按 vidmem 套用配置；D3D10 路径的显存数取自 `DedicatedVideoMemory`（`shaderdevicedx10.cpp:212`）。我们用 DXGI 的 `DXGI_ADAPTER_DESC.DedicatedVideoMemory` 即可；
-   - 19:42 定下的 D-33 落地要求里本来就写了"OOM 时具名拒绝、降回 512、打 trace"，B 只是把它落实；
-   - 方案 A 写死 1.2 GiB，在 2 GiB 显存的卡上吃紧，而 N29 的第二台电脑配置未知。
-
-   验收要求：
-   - trace 加一行 `atlas: vram=… budget=… max=… fallback=0|1 reason=…`；
-   - 用一个强制低预算的测试开关（例如 `--texture-budget-mib 256`）验证会降回 512，而且不崩溃；
-   - 改完 K11 必须仍是 refused=0。
-3. **两处要更正**：
-   - **编号冲突**：这两个纹理开关被叫成了"CA-02d"，但 CA-02d 是插值门禁（`entity-interp-check.sh`）。请改名为 **D-33a（`--texture-mip-bias`）** 和 **D-33b（`--texture-atlas-max`，含预算）**，提交信息和登记表一起改。
-   - **优先级**：manager 说"`--texture-mip-bias` 只在不指定 `--quality` 时才生效"。CLI 显式给出的开关应该覆盖预设，否则用户选了 standard 再想调 bias 时，开关会被悄悄吞掉。要么改成覆盖预设，要么在两者冲突时报 refused 并打 trace，**不能静默忽略**。
-4. **D-35 还没结案。** 上一组对比里右图 Heavy 嵌进平台的那一帧，具体是哪一次运行、什么原因，需要一行结论：tick 不同、实体 origin 不同，还是渲染问题？如果属于穿模，还要附上 hull trace 的结果。L7 这组是干净的，但不能代替对那一帧的解释。结论出来之前，M2 统一翻转仍被 D-35 挡着。
-5. 进度认可：L11 两张图 IDENTICAL，结案；D 的标准档基线在 v5.2 下逐字节相同；DB-2 v5 PASS，进入 L13 链。
-
----
-## 00:10 裁决（交接清单定稿时）
-- **交接入口**：`HANDOFF-COMPLETE-20261127.md`（总负责人定稿版）。经理的草稿已归档，两者冲突以定稿为准，更正项见定稿 §9。
-- **R1 / L14：STV 回放用的是 HLTV 追踪相机**，即 `[S] hltvcamera.cpp:107-260`（由 `:510-545` 分派）：
-  - 目标是 `m_iTraget1`，对应我们的 `g_spectateDirector` 目标；
-  - 距离默认 96（`:93`），每秒增长 32（`:227`），没有 16 的下限；
-  - 视点是 VEC_VIEW、DUCK_VIEW 或 DEAD_VIEWHEIGHT（`:125-138`）；
-  - 角度取目标 EyeAngles，pitch 和 roll 置 0；目标死亡时 pitch 加 15（`:186-204`）；
-  - 目标活着但处于休眠时不出相机（`:122`）；
-  - ±6 hull 加 MASK_SOLID（`:221`）。
-
-  **L14 方案 (a) 批准，方案 (b) 作废。** R1-c 新增 HLTV 版本；玩家版（`c_baseplayer.cpp`）保留，用于 POV 录像。
-- **T96**：PASS，已结案。**K11**：结案。
-
----
-## 01:30 裁决
-见 `2026-11-27/RULING-0130.md`：
-- R-1 L14 判据有条件通过，要补 C21 换目标重置、视高用 72/45/14 常量、D-49、D-50 `hullScope=world`；
-- R-2 HLTV patch 必须抽到 `hltv_camera.cpp`，main.cpp 净行数 ≤0；
-- R-3 R1-b 交给 A，排第一；
-- R-4 F 获得窄范围锁授权；
-- R-5 计划改为有序队列；
-- R-7 08:30 一次性定时任务，需所有者授权。
-- **01:25 所有者答复**：L14 判据已签字（以补完 5 处、C 复核为前提）；08:30 定时任务未授权，不建。
-
----
-## 01:27 范围扩充定稿
-见 `V0.1-SCOPE.md` §11 和 `2026-11-27/SCOPE-EXPANSION-0127.md`：
-- 新增 X1～X8，S1 去条件；
-- 保留 K9、K12 边界，布娃娃不做；
-- N20、水面、LOD1+、A8/A11/A12 移到 v0.2；
-- **v0.1 预估 12-23～12-28**；
-- 各组队列追加的内容见 SCOPE-EXPANSION。
-
----
-## 01:30 G0 定向拆分（所有者批准）
-- W1 完成后，main.cpp 冻结；F 依次做 G0-1 选项表 → G0-2 拆分 wWinMain → G0-3 相机挂接点 → G0-4 插值插入点，每一步都要逐字节等价。
-- D-32、L14/HLTV、CA-02c、X 系列的开关都排队，等对应步骤完成后再写进新结构；其他组照常并行。
-- M1 的触发条件增加"G0-3 完成"。
-- 详见 `2026-11-27/G0-MAINCPP-SPLIT.md`。
-
-
----
-## 10:30 进度核对与就绪队列（总负责人；依据 `2026-11-27/STATUS-1030.md`）
-
-**已闭环**：
-- W1 合并构建，默认关逐字节 PASS（同 argv A/B）；
-- W2：K11 1024 PASS，降级链 PASS；
-- L14 判据 v2：5 处复核 PASS，签字生效；
-- D-32 草稿审查：REQUEST CHANGES，5 条 blocking，留到 G0-3 后修；
-- X8：不需要补录。
-
-**pin 更新**：
-- 作废：`6bb0efb3`（基线 exe 用同 argv 复现不出来）；
-- 新登记：64161 = `ea5ac37e…`，26866 = `605c78ea…`，exe `71eae6a7`/`b156de50`，argv 和 settings/ui 的 sha 见 `w1-20261127/arm-*-final/receipt.txt`。
-
-**新缺陷**：D-51（预算下限 384 静默抬高，违反 D-40；在 G0-1 修）。
-
-**就绪队列**（只按依赖排，不按钟点）：
-
-| 组 | 现在做 | 接着做 |
-|---|---|---|
-| F | ① **提交 W1**（合并补丁 `36d906fb`，exe `b156de50`），写回执，登记新 pin → **main.cpp 冻结** ② 用 W1 exe 复现 63000：同 argv 连跑两次，约 10 分钟 ③ 清理 w1 目录的 frame.trace：先记 sha 再压缩或删除，磁盘恢复到 ≥ 20 G ④ C 审过后合入 CA-01 的 01～04，跑 `entity_dormant_probe` 自测，确认默认关两帧逐字节不变 | G0-1 选项表（带上 D-51）→ G0-2 → G0-3 → G0-4 |
-| E | W3：L13 用 `b156de50` 复验（同 argv，D-44 判据） | CA-03 → DB-3 |
-| B | CA-01 补丁包**已交**（`t108-truth/native/docs/CA-01-package/`，4 个 patch，不碰 main.cpp）→ 等 C 审 → F 合入（排在 W1 提交之后、G0-1 之前） | CA-02a → CA-02b（按 `CA-02-G04-ADAPTATION.md`） |
-| A | R1-b 收尾：产品版 `collision_world` 和探针在 snakewater、sunshine 上各跑 1000 条 ±6 射线，逐值相同；关掉 bevel 必须变红；`hltv_camera` 单测（clean-sky、撞墙后恢复、换目标重置、死亡、dt=0） | 交 C 审 → R1-c |
-| C | **先审 CA-01 的 01～04（M1 前置）**；把 sunshine 1343910 写进 X8 manifest，并定出工程师的 tick 窗口；按 v2 修改 `l14-run.sh`（已签字）；审 A 的 R1-b 和 hltv_camera；W6（D-38、L10） | X 系列门禁 |
-| D | W7：FP-1 两窗（锁空出来就跑，排在 F ①② 和 E W3 之后） | CA-04/05、FP-6 的数学部分（不碰 main.cpp） |
-| 所有者 | ✅ sunshine 干净 STV 已就位：`E:/demo测试/cp_sunshine/STV/c645dec8…_match-20250828-0140-cp_sunshine.dem`，10,439,164 B，sha `40875cd2…`；C 登记进 X8 manifest | — |
-
-
----
-## 15:10 进度核对与就绪队列（总负责人；依据 `2026-11-27/STATUS-1510.md`）
-
-**已闭环**：
-- W1 已提交 `306dffb7`，main.cpp 冻结；
-- FP-1 G1、G2、G3 全部 PASS；
-- R1-c 经理复核 PASS，C 正式复审待补；
-- G0-1 设计已交，D-70 三处拍板，总负责人同意；
-- DB-3 S1 四臂基线完成；
-- CA-02a v4 一次性构建 rc=0。
-
-**新规**：
-- D-82：补丁包 PASS 必须附一次性树的编译结果；
-- D-83：抓帧守卫 fail-closed，PIL 不可用就判 INVALID。
-
-**所有者 15:04 已定**：D-71/D-34 → FP-1 三份 PASS 保留，登记例外 EX-1（只此一次）；**D-34 在 M3 强制 apply，然后整链重跑 FP-1**；D-71 的"M2 之后再评估"作废。
-
-**风险**：组员运行环境整批不稳（D-69、D-72、D-73），v0.1 预估日期有风险。
-
-**就绪队列**：
-
-| 优先 | 项 | 谁 | 前置 | 验收 |
-|---|---|---|---|---|
-| P0-1 | 窗口脚本四处改到 v4：`:11`、`:34`、`:224`，注释补 v4；`:33` 不动；重算 sha；`bash -n` | F/经理 | — | 脚本 sha 和改动行写进回执 |
-| P0-2 | 清理 stage：先断言 HEAD=`306dffb7` → 备份 staged diff → `git reset --hard HEAD` | F/经理 | P0-1 | `git status --porcelain -uno` 为 0 行 |
-| P0-3 | **重跑 CA-01 + CA-02a 合入窗**（约 2 h，持锁）：C1 构建 → C2 干净全量构建，且 `c1_eq_c2=YES` → D 段（header smoke、反证 TU、dormant 自测 78 条断言、探针 armed 和 plain）→ E 段（两帧 pin `ea5ac37e`、`605c78ea`）→ F 段回执 | F/经理 | P0-2；守卫满足 D-83 | 每段都有判词，任何一段失败就停并回滚 |
-| P0-4 | 63000 不一致的分析（不占锁） | C（C 不在就由经理做） | — | 结论归到 D-32，或者另立缺陷 |
-| P1 | MASTER 补登 D-77～D-81（经理预留；总负责人新规已占 D-82、D-83）；通知 C 把 CA-02a 复审降为"apply 绿" | 经理 | — | — |
-| P1 | **G0-1a**（选项表第一批，带上 D-51 的 384 下限） | F | P0-3 完成 | G0 共同验收（逐字节、trace、门禁） |
-| P2 | CA-02b（B，按 `CA-02b-PREP.md`；main.cpp 零改动） | B | P0-3 完成 | 见 PREP §4 |
-| P2 | DB-3 S2 实现（E） | E | — | S1 基线作为前后对照 |
-| P2 | C 补正式复审：R1-c、CA-02a v4 | C | 运行环境恢复 | — |
-| P3 | R1-d 接线设计：6 处 `setObserverDemoViewWorld` 收敛，和 G0-3 合并成一件 | A | G0-2 | — |
-| M3 | **D-34 强制 apply**（所有者 15:04 定）→ 三门新字节核对 → 整链重跑 FP-1，重新钉 pin | D/F | M3 开始 | 三道门全部 PASS，几何写在 argv 里 |
-
-
----
-## 15:45 进度核对与就绪队列（总负责人；依据经理 REPORT-20261127-1545 和 MASTER D-77～D-81）
-
-**当前树**：HEAD `82c0d390`
-- `84162234`：CA-01 v2
-- `82c0d390`：CA-02a v4
-
-tracked=0，锁 FREE，D: 剩 18 G。`native/build-nmake` 里的 exe 已经是合并态 `2163ef39`。
-
-**已闭环**：合入窗 v4 的 PHASE A～D 全绿。
-- B 段：tree 断言命中 `4c8acb34` → `a600bd5c`；
-- C 段：C1 rc=0；C2 全量 57 个 exe rc=0；`c1_eq_c2=YES`；
-- D 段：header smoke 通过、反证 TU 命中 C2338、dormant 自测 78 条断言、探针 armed 305,764 行 / plain 0 行。
-
-**裁决（总负责人）**：
-1. **D-81 的结论"帧由构建决定"证据不足，不予采信。** 63000 已经证明，**同一个 exe** 也会在两个稳定值之间随机落一个（`c6bb0abd` / `9c0e8460`，两次各跑两遍，顺序互换）。64161 每臂只跑了一次，分不清是"构建决定的"还是"启动期二选一"。
-2. 因此，**10:30 那条"W1 默认关逐字节 PASS"降级为"未判定"**：当时也是每臂只跑一次，两个 exe 碰巧落在同一个值上。
-   - `6bb0efb3` 恢复为**候选值**，不再写"作废"；
-   - 现在**所有 pin 都暂停登记**，等表征结果出来再说。
-3. **确定性升级为 P0，挡所有逐字节判据**（默认关零回归、G0 每一刀、M1、M3）。归为同一族问题，编号 **D-84**（63000 和 64161），根因方向是 D-32：倍速下 PVS / staticProps 用的是上一帧的相机。
-4. **判据不放宽**："N 次落在同一个值集合里就算 PASS"属于放宽判据，**不采用**，除非所有者明确批准。正解是修好确定性。
-5. **E 段假 FAIL**：判词只打到了 stdout，`d42.txt` 从来没有落盘。这违反 D-83（守卫的产物缺失时必须 fail-closed，判 INVALID，**不能判 FAIL**），所以 E 段结论记为 INVALID，**不算回归**。
-
-**就绪队列**（只按依赖排，不按钟点）：
-
-| 优先 | 项 | 谁 | 前置 | 验收 |
-|---|---|---|---|---|
-| **P0-1** | **确定性表征**（持锁约 40 分钟）。64161 和 26866 两帧，exe 取 `71eae6a7`、`b156de50`、`2163ef39` 三个，每个 exe 连跑 **5 次**，argv 和 settings 全部相同；另加一个对照臂：`--playback-speed 1`，64161，`2163ef39`，跑 5 次 | F/经理 | 守卫按 D-83 修好（d42 必须落盘） | 每个 exe×帧给出哈希分布表。回答三个问题：① 同一个 exe 是否会二选一；② 不同 exe 的值集合是否相同；③ 倍速 1 下是否稳定 |
-| P0-2 | **D-84 根因分析**（不占锁）：对 63000 两个值的 bmp 做差异 bbox，trace 去掉计时前缀后做 diff，重点看抓帧那一帧的 `scene: staticProps … pvsRejected`、`camera:`、`resolvedTick` 三类行 | C（C 不在就由经理做） | — | 定位到某一个具体的状态差，并写出 [S] 依据 |
-| P0-3 | **按 P0-1 的结果分支**：<br>• 倍速 1 下稳定 → pin 暂时改用倍速 1 的 argv（**要所有者批准**），然后补跑 PHASE E，重钉 pin<br>• 不稳定，或者同一个 exe 会二选一 → **D-32 (a)+(c) 提前**：作为 G0-3 的第一项，或者单独开一刀小修（**要所有者在两者中选一个**），在那之前不登记任何 pin | 总负责人 → 所有者 | P0-1、P0-2 | — |
-| P0-4 | 修好 E 段守卫后补跑 PHASE E，**只在 P0-3 确定口径之后再跑** | F/经理 | P0-3 | 两帧 pin 四要素齐全，回执写清楚 |
-| P1 | build-nmake 的默认 exe 已经变了：所有以它为默认输入的门（K11 等）改成**显式传 exe 并核对 sha**；回执里写明今天的演练覆盖了 exe | F | — | 门禁脚本里不再出现隐式默认 exe |
-| P1 | 通知 C：CA-02a 的复审结论降为"apply 绿"，按 D-82 补上一次性树的编译结果 | 经理 | — | — |
-| P1 | G0-1a 选项表第一批（带上 D-51） | F | P0-3 确定口径（G0 的逐字节验收依赖确定性） | G0 共同验收 |
-| P2 | CA-02b（B，按 `CA-02b-PREP.md`，main.cpp 零改动） | B | CA-01、CA-02a 已合入 ✅ | PREP §4 |
-| P2 | DB-3 S2 实现 | E | — | 以 S1 基线做前后对照 |
-| P2 | C 补正式复审 R1-c | C | 运行环境恢复 | — |
-| P3 | R1-d：6 处 `setObserverDemoViewWorld` 收敛，和 G0-3 合并成一件 | A | G0-2 | — |
-| M3 | D-34 强制 apply → 整链重跑 FP-1（所有者 15:04 定） | D/F | M3 | — |
-
-
----
-## 18:10 P0-1 结果与同步（总负责人）
-
-**P0-1 确定性表征**（`t117-merge/.scratch/f/p0-1-20261127/results.tsv`；同 argv、同种子，每组 5 次）：
-| 帧 | 倍速 | 71eae6a7 | b156de50 | 2163ef39 |
-|---|---|---|---|---|
-| 26866 | 8 | 605c78ea ×5 | ×5 | ×5 |
-| 64161 | 8 | 6bb0efb3 ×4，ea5ac37e ×1 | ea5ac37e ×4，6bb0efb3 ×1 | ea5ac37e ×1，6bb0efb3 ×4 |
-| 64161 | 1 | — | — | ea5ac37e ×1，6bb0efb3 ×3（第 5 次进行中） |
-
-**裁决**：
-1. 三个 exe 的取值集合完全相同 → **D-81 被推翻**：帧不由构建决定。默认关的改动没有产生新值，但"逐字节"判据目前没法执行。
-2. 倍速 1 下也会二值落点 → **D-84 不是倍速/帧节奏问题**，D-32 解释不了。P0-3 的"倍速 1 稳定就改用倍速 1 的 argv"这一路作废。
-3. P0-2 差异定位**升为第一优先**（不占锁）：两个值都保留了 trace（`*.kept`），diff 时重点看 resolvedTick/stale（L9 记录过 64161 `resolvedTick=64003 stale=1`）、staticProps/pvs、camera 三类行。定位到根因后，所有者再定修复落点（G0-3 内，或者单独一刀）。
-4. 判据不放宽。"多次运行的值集合相同"**只能当诊断用，不能当 PASS**；如果要作为临时判据，必须所有者批准。
-
-**同步 GitHub**（总负责人这边没法执行 git/gh，交 F 或经理执行）：
-- 脚本：`2026-11-27/sync-1810/sync-1810.sh`（sha `33a1e291…`，fail-closed，不占锁）。
-- 第 1 段：私有开发库**新建** `task/staging-20261127` → `82c0d390`（W1 + CA-01 v2 + CA-02a v4）。`task/merge-all` 保持 `054fb628` 不动（D-84 定口径之前，不移动"已验证"分支）；不做 force。
-- 第 2 段：#6 进度帖 `sync-1810/post-1810.md`（sha `05ca2544…`，脱敏 0 命中），带防重复、回读比对，并写 `2026-11-27/POSTING-LOG.md`。
-- 公开产品库不碰（3A 完成之前 pushurl 保持 DISABLED）。
-
----
-## 18:30 v0.1 功能总表定稿
-见 `V0.1-SCOPE.md` §12：27 项功能。**LOD1 及以上不做，也从 v0.2 删除**（所有者定）。
-- **18:36 所有者：受击动作不做**（v0.1、v0.2 都删）。X6 缩为"蹲、蹲走默认开"；R4（FLINCH TE）作废。
-
----
-## 18:54 参照登记（所有者批准）
-- demoscope [T3-DS]、DemoLib2 [T3-DL2] 登记为第三级对拍参考，**只用来对拍，不当依据**（详见 `REFERENCE-MAP.md` 末节）。
-- M3 **不加**真 TF2 参考截图，目视仍按现有做法。
-- 可选待办（C，不占锁）：用 demoscope 的逐帧 CSV 对拍 X8 四图的职业和 tick 窗口；B 顺带查 Codeberg 新版 parser 有没有修 CA-06/07。
-
-
----
-## 20:45 进度核对与就绪队列（总负责人；依据 `2026-11-27/STATUS-2045.md`）
-
-**更正**：
-- P0-1 **已完成**（18:17；64161 倍速 1 为 2:3）；
-- 锁目录是 `_shared/host.lock/`。
-
-**偏差**：`task/merge-all` 被推到了 `82c0d390`，违反 18:10 裁决。不回退；含义改为"已合入、默认关逐字节待 D-84"（BREACH 第 9 类）。
-
-**就绪队列**：
-
-| 优先 | 项 | 谁 | 前置 | 验收 |
-|---|---|---|---|---|
-| **P0-A** | t117-merge 里 13 个未提交的门禁脚本（显式 exe 改造）→ 导出 patch → C 静态审（`bash -n`、gate-lint、`--self-test`）→ F **单独提交**。**在此之前 t117-merge 禁止跑门禁** | F → C → F | — | `git status --porcelain -uno` 为 0 行 |
-| **P0-B** | **D-84 差异定位**（不占锁）：`p0-1-20261127/` 下每个值都有 `*.kept` trace，去掉计时前缀后 diff；重点看抓帧那一帧的 resolvedTick/stale、staticProps/pvs、camera；对两张 bmp 做差异 bbox | C（C 不在就由经理做） | — | 定位到具体状态差，并附 [S] 依据 |
-| P0-C | 按 P0-B 的结果由所有者定修复落点（G0-3 内，或者单独一刀）；修好之前所有 pin 暂停登记 | 总负责人 → 所有者 | P0-B | — |
-| P1 | 发 #6 20:45 帖：`bash /d/TF2_Native_Delivery/handoff/2026-11-27/sync-1810/post-2045.sh`（取代 sync-1810.sh） | F/经理 | — | 回读一致，写 POSTING-LOG |
-| P1 | C 补签：CA-02a D-82 PASS、R1-c 正式复审 | C | C 恢复（429） | — |
-| P1 | C 审 `task/ca02b` `625e767b`、`task/db3-s2` `556b7023`（含 D-82 一次性树编译） | C | — | 审过后 F 合入 merge-all |
-| P1 | A 提交 R1-b / R1-c 新文件到 `task/r1bc`；补 R1-b 的 1000 条射线逐值对拍和关 bevel 变异测试 | A | — | 对拍 IDENTICAL，变异必红 |
-| P2 | G0-1a 选项表第一批（带上 D-51） | F | P0-A、P0-C | G0 共同验收 |
-| P2 | D：CA-04/05、FP-6 数学；E：CA-03；B：查 Codeberg 新版 parser 有没有修 CA-06/07；C：用 demoscope 对拍 X8 | 各组 | — | — |
-| M3 | D-34 强制 apply → FP-1 整链重跑 | D/F | M3 | — |
-
-**公开仓库**：保持 DISABLED，解锁条件是 3A 走完（所有者阶段 1、2），与 D-84 无关。
-
-
----
-## 22:15 进度核对与就绪队列（总负责人；依据 `2026-11-27/STATUS-2215.md`）
-
-**已完成**：
-- #6 20:45 帖已发；
-- **P0-B：D-32 已排除**，差异只有 1～3 个像素 +1 LSB，其他状态全部一致；
-- P0-A 已在本地提交 `dd6e4059`（未推送）；
-- `viewmodel_bob` 自测 34/34（未提交）。
-
-**新登记**：
-- D-85：63000 抓帧那一帧 `stale=946`，属于正确性疑点；
-- 规则：CA-03 在 G0-1 之后**单独提交**，不和 G0-1 合在一起。
-
-| 优先 | 项 | 谁 | 前置 | 验收 |
-|---|---|---|---|---|
-| **P0-1** | **D-84 判别 ①：进程内重复抓帧**。64161 钉住后同一进程连抓 N 帧（若现有 CLI 不支持，就用一次性树诊断版） | F/经理 | — | 帧和帧之间会切换 → GPU 层；不切换 → 每进程的初始状态 |
-| **P0-2** | **D-84 判别 ②：WARP**。一次性 worktree 里强制 WARP（只诊断，不合入），64161 跑 5 次 | F/经理 | 锁 | 5/5 相同 → 硬件 GPU 层；仍然二值 → CPU 侧，下一步 dump `worldConstants` 和 instance buffer 的 sha |
-| P0-3 | 根据 ①② 的结果出方案 → 所有者批准。如果是 GPU 层，建议门禁和 pin 用 `--render-device warp`，默认仍是硬件 | 总负责人 → 所有者 | P0-1、P0-2 | — |
-| P1 | 推送 `dd6e4059` 到 `task/merge-all` | F | — | ls-remote 一致，不 force |
-| P1 | K11 用合并后的 exe `2163ef39` 跑，显式传 `--exe` 和 `--exe-sha`（判的是计数，不受 D-84 影响） | F | dd6e4059 | 28/0，refused=0 |
-| P1 | `task/viewmodel-bob`：注册进 cmake → 提交 → 推送 → C 审（必须附 [S] 出处：`tf_viewmodel.cpp:72-116`、`baseviewmodel_shared.cpp:404-413,467`，FOV 54 和 4:3 缩放：`clientmode_tf.cpp:622-627`、`view.cpp:1136`）+ D-82 一次性树编译 | D → C | — | — |
-| P1 | A：`task/r1bc` 提交并推送；补 R1-b 1000 条射线对拍和变异测试 | A | — | 对拍 IDENTICAL，变异必红 |
-| P1 | C：审 `task/ca02b`、`task/db3-s2`；补签 CA-02a、R1-c | C | C 恢复 | — |
-| P2 | D-85：63000 的 `stale=946` 是否意味着画面内容错误（查 [S] 里 seek 和快照的语义） | C | — | 给出结论和 file:line |
-| P2 | G0-1a（带上 D-51）；**CA-03 在它之后单独提交** | F | P0-3（G0 的逐字节验收依赖确定性） | G0 共同验收 |
-| M3 | D-34：先**重新生成**三份 patch，对齐 dd6e4059（apply.sh 的 PRE-SHA 已经失效）→ apply → FP-1 整链重跑 | D/F | M3 | — |
-
-
----
-## 22:35 GitHub 同步，供协作者查看（总负责人）
-- 脚本：`2026-11-27/github-2235/push-2235.sh`（fail-closed，不 force，不碰 public，不占锁）。交 F 或经理执行：`bash /d/TF2_Native_Delivery/handoff/2026-11-27/github-2235/push-2235.sh`；要邀请协作者时，前面加 `COLLAB="用户名1 用户名2"`。
-- 推送内容：
-  - `task/merge-all`：82c0d390 → dd6e4059（P0-A）→ CONTRIBUTING.md（只加文档）；
-  - `task/viewmodel-bob`：5 个新文件；
-  - `task/r1bc`：R1-b/R1-c 新文件 + bsp_map 改动（3way 打不上就跳过这一段，交 A 处理）。
-  - `task/ca02b`、`task/db3-s2` 已经在远端。
-- 协作者入口：仓库根目录的 `CONTRIBUTING.md`（sha `2d602a68…`，脱敏 0 命中）。内容包括构建方法、分支规则（PR 发到 `task/merge-all`，由 F 合入）、7 条硬规则、6 个可以帮忙的点（D-84 优先）。
-- 公开库保持 DISABLED（3A 未完成）。
-
-
----
-## 22:50 第三人称武器：外部说法核对（总负责人，逐条对照 [S]）
-**结论**：四条大方向成立，但有三处细节和 [S] 不符。我们的产品已经满足第 1 条；第 2、3 条各有一个小缺口，补进 S1/X5。
-
-| 外部说法 | [S] 依据 | 判定 | 我们的现状 |
+| 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
+| 主分支 HEAD | `df2c7e5f`（ahead 0 / behind 0，tracked dirty = 0） | 已修正此前 `MASTER-TASKLIST.md` §0 停留在 `c3b21299` 的倒退 |
+| 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5` | LT-2 半成品快照，**存在阻断缺陷，禁止合入** |
+| 工作树与磁盘 | 5 棵工作树；**D: 103.6 GB 可用**，E: 156 GB 可用 | 两轮回收 ~120 GB，已远超 M1 的 15 GB 门槛 |
+| 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
+| 两族默认关 pin | `alpha`: `ea5ac37e…`（`colors=29883`）；`beta`: `605c78ea…`（`colors=26637`） | `LT-1 / LT-3 / chase / LT-4` 合入后均 `SAME` |
+| **M0（D-95 & D84-7）** | **已全部收口（CLOSED）** | `D-95` (`b27ca295`, 20/20 零容差 PASS)、`D84-7` (`808327d6`)；**清除 `PROJECT-STATUS` 中过时的 11-29 冲突描述** |
+| **v0.1 目标日期** | **2026-12-23～12-28** | 统一口径；`PROJECT-STATUS` §0 误写的 `2026-12-11` 作废 |
+
+**代码优先参考仓库（分级，严禁复制 Valve 或 GPL 代码）**
+
+| 分级 | 代号 | 仓库 | 用途与边界 |
 |---|---|---|---|
-| ① 用 `m_iWorldModelIndex`，不用 `m_nModelIndex` | 服务器 Equip 时对玩家设置 `SetModel(GetViewModel())`（`basecombatweapon_shared.cpp:1010-1013`）；客户端对非本地玩家改用 `CalcOverrideModelIndex()`→`GetWorldModelIndex()`（`c_basecombatweapon.cpp:157-163, 505-517`） | **对** | **已满足**：`entity_model.cpp:531-563` 读的是 `m_iWorldModelIndex`，值为 0 或未声明时具名拒绝，并且专门拒绝"解析到 arms 模型"这种错误 |
-| ② 可见性准入：`m_iWorldModelIndex != 0`、没有 EF_NODRAW、`m_iState == WEAPON_IS_ACTIVE` | `C_BaseCombatWeapon::ShouldDraw` `c_basecombatweapon.cpp:399-447`；对**非本地**玩家只看 `bIsActive`（`:442-447`），**不检查** `pOwner->ShouldDraw()`，那一条只用在本地玩家分支（`:421-440`） | **基本对**；"owner ShouldDraw" 只适用于本地玩家 | 我们是按玩家的 `m_hActiveWeapon` 选武器，效果等价于"只画 active 的那把"；**但没有检查武器实体自己的 EF_NODRAW（0x20）和 `m_iState`** → 缺口 |
-| ③ 用 EF_BONEMERGE，不用武器 origin 硬绑 | `Equip`→`FollowEntity(pOwner)`（`basecombatweapon_shared.cpp:985`）→ `SetParent` + `EF_BONEMERGE` + local 置零（`baseentity_shared.cpp:2366-2378`）；合并流程见 `c_baseanimating.cpp:1499-1511` | **对** | 第三人称武器用的是单个挂点：把模型整体放到玩家的 `weapon_bone` 上（GATE-T83-3 PASS，误差 ≤0.5）。饰品走的是真正的 bone merge（`main.cpp:16748`） |
-| ③-a "只匹配带 `BONE_USED_BY_BONE_MERGE` 的骨" | `bone_merge_cache.cpp:81-100`：**所有同名骨都会合并**，这个标记只影响父骨架用哪个 setup mask（性能优化），没有标记时退回 `BONE_USED_BY_ANYTHING` | **错** | — |
-| ③-b "一个骨都没匹配上时，退回挂点或手骨" | `bone_merge_cache.cpp:103-107`：没有匹配时 mask 置 0，武器**按自己的变换**画，Source 里**没有**挂点兜底 | **错** | — |
-| ③-c "`DT_TFWeaponBase` 排除了 `m_nSequence` 和 `m_flAnimTime`" | 本树 `tf_weaponbase.cpp:195-230` 没有这样的排除；`m_flAnimTime` 的 Exclude 在 `basecombatweapon_shared.cpp:2817,2843`（DT_AnimTimeMustBeFirst，用于排序）。它引用的是社区分支 TF2-Base | **出处不对**，不采信 | — |
-| ④ 先算玩家骨架（按当前武器槽位选动作），再合并 | `MergeMatchingBones` 先调用 `m_pFollow->SetupBones(...)`（`bone_merge_cache.cpp:133-134`） | **对** | 动作序列已经按武器槽位选（run_PRIMARY 等）；切换副武器和近战属于 X5 |
-| ⑤ 第一人称、第三人称武器、饰品共用同一个 bone merge 函数 | TF 的 VM 附件模型也是 EF_BONEMERGE（`tf_weaponbase.cpp:6490-6501`） | **原则对** | 我们目前有三套放置逻辑：VM 按挂点和手、第三人称按 weapon_bone、饰品用 bone merge |
+| 本项目 | 开发库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev) | 私有主库（`task/merge-all`） |
+| **一级权威** | `[S]` 官方 SDK | [ValveSoftware/source-sdk-2013](https://github.com/valvesoftware/source-sdk-2013) | 2025-02 官方 TF2 SDK；动画/BoneMerge/武器/视角/光照权威 |
+| **一级权威** | `[S]` 本地树 | 本地 `D:/TF2_Native_Worktrees/_refs/TeamFortress2/tf2_src` | 2020-04-23 引擎+游戏源码快照；C 组审 diff 默认对照树 |
+| **一级对拍** | `[DA]` | `wombo14/tf2-demo-analyser`（本地参照，公网未索引） | BSP 碰撞/hull trace/插值算法对拍；**GPL-3.0，只对算法、不抄代码** |
+| 二级协议 | Parser | [demostf/parser (Codeberg)](https://codeberg.org/demostf/parser) / [allprops.txt](https://git.demos.tf/demostf/parser/src/commit/cf9cb4826712421f888574baf61e4eda6ce801d1/test_data/allprops.txt) | `.dem` 协议与 Netprop（`m_hObserverTarget`/`m_iObserverMode`/`m_iClass`/`m_flSimulationTime`）核对 |
+| 三级对拍 | `[T3-DS]` | [programmer1o1/demoscope](https://github.com/programmer1o1)、[bryjch/dribble.tf](https://github.com/bryjch/dribble.tf) | 仅作第三方 3D/CSV 对拍，不当实现依据 |
+| 明确排除 | — | `demostf/demo.js`、`Nocrex/tf2-demo-player` | 已归档或非渲染器 |
 
-**新增两个任务**（都是默认关的改动，不碰 main.cpp 主体，放在 S1/X5 线；A 负责、C 审）：
-- **WA-1 准入补齐**：武器实体如果有 `m_fEffects & 0x20`（EF_NODRAW）或者 `m_iState != 2`（WEAPON_IS_ACTIVE，`[S] basecombatweapon_shared.h` 常量），就**具名拒绝**，并新增 trace 计数 `refusedNoDraw=` / `refusedInactive=`。同时核对 `m_iState` 和 `m_hActiveWeapon` 是否一致，不一致时计数，**以 [S] 的 `m_iState` 为准**。
-- **WA-2 统一 bone merge**（排在 G0 之后，不挡 v0.1，除非 X5 需要）：第三人称武器改用和饰品同一个同名骨合并函数，语义照 `bone_merge_cache.cpp:81-101,171-181`；不加挂点兜底。验收：对所有只有一根骨（weapon_bone）的武器，结果和现有挂点放置**逐值相同**（GATE-T83-3 数值不变）；对多骨武器另列清单，交所有者目视。
+## 2. 本轮代码与文档审计揪出的阻断缺陷（P0 立即返工清单）
 
+以下缺陷均经 2026-11-30 逐提交源码核对实锤，**在关闭这些缺陷前，禁止将 `LT` 工作线标记为完成，禁止推进 M2 翻默认**：
 
----
-## 11-28 00:10 P0-3 裁决（总负责人；详见 `2026-11-27/P0-3-RULING-0010.md`）
-- **经理的 D-84 修法按现状不批准**：cursor 在抓帧时是钉住的（`main.cpp:14131-14135`），抓帧请求和 draw 在同一轮循环（`:18681` → `:18807`），A 和 B 两个落点的 trace 都是 `draw: begin tick=64161`。所以"写盘 tick 不等于请求 tick 就 fail-closed"永远不会触发。
-- **证据真正说明的**：两种落点之前实际 draw 过的 tick 序列不同（A …64142/64152/64161，B …64144/64155/64161），B 还越过目标后被拉回（advanceTicks 64162 对 64165）。可见帧取决于 draw 历史，有一个按 draw 帧累积的状态（同类：`animation_clock.cpp:125-142`）。
-- **批准的修法**：
-  1. `--trace-instance-digest` 定位累积器；
-  2. 累积器改成 tick 的纯函数，按 [DA] `view.rs:1808-1825`、`recording.rs:1585-1600`、`skeleton.rs:1495-1496`，**和 X1 合并**；
-  3. armed 时 advance 的步数上限设为 `captureTick - tick`，不再超调；
-  4. 守卫（wrote/requested trace + 门禁断言）批准。
+| 缺陷 ID | 涉及提交 / 文件 | 实锤问题（对照官方源码/论文） | 修复要求与验收标准 | 负责 |
+|---|---|---|---|---|
+| **BUG-LT3-1** | `63e51d80` `native_renderer_shaders.cpp:223,230-234,824,831,839-840` | **只取 `.r` 灰度丢弃 RGB 色彩**：`lightWarpLut.Sample(...).r` 把 TF2 标志性的 3 通道彩色光扭曲（如 `pyro_lightwarp.vtf` 暗部暖色/亮部冷色）阉割成了单色标量。 | 改为采样 `.rgb` 3 通道并乘入直接光颜色。 | E / D |
+| **BUG-LT3-2** | 同上 | **漏乘 `2.0` 且误叠加平方**：对照 [NPAR 2007 §5.1](https://steamcdn-a.akamaihd.net/apps/valve/2007/NPAR07_IllustrativeRenderingInTeamFortress2.pdf)，启用 `$lightwarptexture` 时应为 $\gamma=1$（不平方）且查表输出必须 **`* 2.0`**（映射 $[0,1]\to[0,2]$，中灰 `0.5`=`1.0`）；仅无 lightwarp 时才用标准 Half-Lambert 平方 `(0.5*dot+0.5)^2`（[SIGGRAPH 2006 §8.4.4](http://www.pixelmaven.com/jason/articles/SIGGRAPH06_Course_ShadingInValvesSourceEngine.pdf)）。当前代码开启 LUT 后仍走 `halfLambert * halfLambert` 且无 `* 2.0`。 | 严格分支：开启 LUT → `2.0 * lightWarpLut.Sample(clampSampler, float2(hl, 0.5)).rgb`（不平方）；关闭 LUT → `(hl * hl)`。补 ON 态像素/背光对比断言 + 变异必红。 | E / D |
+| **BUG-LT3-3** | 同上 | **复用 `sampler0` 存在 Wrap 越界风险**：1D LUT 若用 `WRAP` 采样器，`u=0` 与 `u=1` 边缘双线性滤波会互相串色产生亮斑。 | 绑定专用 `D3D11_TEXTURE_ADDRESS_CLAMP` 采样器给 `t13`。 | E |
+| **BUG-LT4-1** | `426d4530` `native_renderer_shaders.cpp:627-637`、`native_renderer_frame.cpp:131-150` | **发明魔数，违背 Source 引擎语义**：硬编码 `lerp(..., 0.25)` + `if (max < 0.08) *= 1.35` 无任何 `[S]` 出处，硬阈值 `0.08` 会在暗区产生亮度断层；实测 5 个 tick `darkened=0` 从未触发。对照 [VDC Ambient light](https://developer.valvesoftware.com/wiki/Ambient_light)，`r_ambientboost` 应比较环境光与直接光占比（`r_ambientfraction=0.1`、`r_ambientmin=0.3`、`r_ambientfactor=5.0`）做连续平滑提亮，而非硬阈值阶跃；`r_lightaverage` 为跨帧时间平滑。 | 删除 `0.25/0.08/1.35` 魔数，改按 `[S]` 本地 `tf2_src` 的 `r_studiolight` / `ambientboost` 连续公式实现；补充真正处于暗区的测试 tick，确保 `darkened > 0` 且 ON 态像素断言 + 目视对比 PASS。 | E |
+| **BUG-LT4-2** | `426d4530` `native_renderer.h:2421-2435` | **双开关死锁**：`ambientCubeArmEffective()` 写成 `ambientSmooth && ambientBoost && leafAmbientEffective()`，单独开启任一参数均无效。 | 解耦为独立开关判定，各写独立 ON/OFF 变异断言。 | E |
+| **BUG-LT2-1** | `wip/lt2-worldlights-20261130` (`18fd53f5`) `bsp_map.h:735-736` | **漏读 HDR Lump 54**：`decodeWorldLights` 仅读 LDR lump 15（`LUMP_WORLDLIGHTS`），忽略 HDR lump 54（`LUMP_WORLDLIGHTS_HDR`），与文档声称“lump 15/54 解析”不符（[VDC BSP (Source)](https://developer.valvesoftware.com/wiki/Eo/BSP_(Source))）。 | 优先读 lump 15，若为空则回退读 lump 54（或按当前地图 LDR/HDR 模式选择），记录实际读取 lump 编号到 trace。 | E |
+| **BUG-LT2-2** | `18fd53f5`（6 个 C++ 文件，**0 个 `.hlsl` 文件**） | **着色器未接入 `dworldlight_t` 类型与圆锥衰减**：`bsp_map.h:320-339` 解码了 `emittype_t`（`emit_surface/point/spotlight/skylight/quakelight/skyambient`）、`stopdot/stopdot2/exponent`，但无 `.hlsl` 改动，存在 Top-4 光源未接入像素着色器或聚光灯圆锥衰减缺失风险。 | 补齐 `.hlsl` 对 Top-4 光源（含 `emit_point` / `emit_spotlight` `stopdot`/`stopdot2` / `emit_skylight`）与 `1/(c + l*d + q*d^2)` 衰减计算；核查 `bsp_map.cpp`/`native_renderer_frame.cpp` 中 `r_worldlightmin=0.0002` 裁剪与 PVS/遮挡过滤；过全套 ON/OFF/变异门禁前**严禁合入**。 | E |
+| **BUG-CH-1** | `28ced450` `chase_camera.h:21-35` | **追尾相机常数偏离官方 SDK**：代码写 `minDistance = 32.0f`、`hullHalf = 16.0f`；官方 [c_baseplayer.h](https://github.com/pmrowla/hl2sdk-csgo/blob/master/game/client/c_baseplayer.h) / [c_baseplayer.cpp](https://github.com/pmrowla/hl2sdk-csgo/blob/master/game/client/c_baseplayer.cpp) 为 `minDistance = 16.0f`、`WALL_OFFSET = 6.0f`（`±6` hull）。`±16` 过宽会在窄通道提前撞墙拉近相机。 | 与本地 `[S]` `c_baseplayer.cpp` 核对后修正为 `minDistance=16.0f`、`hullHalf=6.0f`；同步在 `R1-d` 收尾中核对蹲姿 `VEC_DUCK_VIEW` 与 TF2 死亡/碎尸回退（[c_tf_player.cpp](https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/game/client/tf/c_tf_player.cpp)）。 | A |
+| **BUG-DOC-1** | `PROJECT-STATUS-2026-11-30.md` & `MASTER-TASKLIST.md` (`df2c7e5f`) | **四处严重文档自相矛盾**：① `MASTER-TASKLIST.md` 被 11-29 旧版覆盖；② `PROJECT-STATUS` §5/§7 仍写 D-95 1-LSB 未定位、D-95-P2/REPIN/D84-6 pending，与 §3 `b27ca295` 及 `808327d6` 矛盾；③ v0.1 目标日期写成作废的 `12-11`；④ `.scratch/a1d` 误删 61 个 l14/LT-1 未跟踪运行脚本。 | 用本清单覆盖 `docs/reports/MASTER-TASKLIST.md` 并同步更正 `PROJECT-STATUS-2026-11-30.md`；废止仓库外 `handoff/` 双写；重建 l14 包装脚本并纳入 `tools/` 跟踪。 | lead / F |
 
-  判据：64161 连跑 10 次逐字节相同（两种倍速、两个及以上 exe）。
-- **不批准**：所有 pin 改用顺序抓帧（每组只跑了 1 次，没有证据）。
-- 其余：D-85 单独处理；DB-3 S2 还缺 D-82 编译证据；viewmodel_bob D-82 接受；R1-b 探针层 PASS；K11 PASS；G0-1a cut2 只能用 26866、trace、门禁做验收。
+> **静态分析无法确定（待本地核实）**：
+> 1. `wip/lt2-worldlights-20261130`（`18fd53f5`）中 `bsp_map.cpp`、`native_renderer_frame.cpp`、`main.cpp`、`main_cli.h` 四个文件的完整 diff 行号、Top-4 排序公式及是否做 PVS/cluster 裁剪；
+> 2. `28ced450` 中 `main.cpp` 三处 `setObserverDemoViewWorld` 挂接细节与 `viewEntity`/`m_iClass` trace 观测字段是否已完整落地。
 
+## 3. 已闭环里程碑与已落地项（从活跃队列移除）
 
----
-## 11-28 00:15 所有者批准 D-84 修正方案
-执行卡 D84-1～7 见 `2026-11-27/P0-3-RULING-0010.md` 末节：
-- D84-1：诊断开关（F）
-- D84-2：定位累积器
-- D84-3：改成 tick 的纯函数，并入 X1（A 写，C 审，F 合入）
-- D84-4：抓帧不超调（F）
-- D84-5：wrote/requested 守卫
-- D84-6：64161 和 63000 在倍速 1、8 下各连跑 10 次逐字节相同
-- D84-7：关闭 D-84，解除 pin 暂停
-
-D84-1 和 D84-4 可以插在 G0-1a 的两刀之间，单独提交；在 D84-6 PASS 之前，G0 验收只能用 26866。
-
-
----
-## 11-28 17:30 全天验收（总负责人；详见 `2026-11-28/VERIFY-1730.md`）
-**结论：今天的工作属实，代码没问题。** D-84 的 D84-1~5 落地、D84-3/X1 的纯相位核心（经 C 两轮复审，B1-B6 + N-1 全部关闭）、D84-6 phase8 在两个独立构建的最终 exe 上全部 PASS、G0-1a cut2 的 26866 四树证明、DB-3 S2 的 22 条出处、D-85 实现——全部抽查通过。
-
-**遗留（D84-6 phase1）**：64161/63000 的 spd1 半场被所有者裁决延后到 B1-B6/N-1 落地之后再跑整套（不能用会被替换的 exe 跑两遍）。**要在最终 exe（154415f6 之后）上补跑完整矩阵**才能真正关闭 D-84（D84-7）。
-
-**新增四项（五份勘察文档里，对话摘要没提到的）**：
-1. **R1-b 的门禁现在跑不起来**：依赖手工编译的探针，不在任何分支/CMake target 里。之前记的"探针层 PASS"不可复现，**接线前必须先把探针纳入 CMake**。
-2. MASTER §4 的里程碑（M2=12-03/M7=12-11）落后于 11-27 范围扩充，需要同步改成新日期。
-3. 盘点时发现产品进程在跑但两把锁都不存在，需要经理核实是不是脱锁运行。
-4. 接入 R1-b 的新探针会让 `verify-all.sh` 的 `exe_count=55` 断言过期，接线当天必须同步改。
-
-**就绪队列更新**：
-| 优先 | 项 | 谁 |
-|---|---|---|
-| P0 | **D84-6 phase1**：先改 `run-d84-6-matrix.sh:21` 的 `CAP` 3→1（不占锁）→ 再跑完整 phase1 矩阵（64161+63000 × spd1 × 10 跑 × ≥2 独立构建的最终 exe），预估约 11.5 h，**安排一个干净整段锁窗，今晚不起** | F |
-| P0 | D84-7：矩阵全绿后关闭 D-84，重新登记 pin（按 `D84-7-PIN-REREGISTRATION-PLAN.md`） | 经理 |
-| P1 | **R1-b 探针接入 CMake**（collision_world_probe 等），之后才能重新宣布 r1b-ray-parity PASS；接线时同步改 `verify-all.sh:379` 的 `exe_count` | A → F |
-| P1 | 核实"产品在跑、锁目录不存在"是否为脱锁运行 | 经理 |
-| P1 | MASTER §4 里程碑日期同步范围扩充后的新进度 | 经理 |
-| P1 | DB3 S2、D-85 的锁窗构建证据补跑 | F |
-| P2 | argument-refusal-check.sh 真实运行（目前只有静态等价证明） | F |
-| P2 | v0.1 从 27 项砍到 18 项的具体清单，等 D84-7 关闭后由所有者拍板 | 所有者 |
-
----
-## 11-28 18:30 阶段状态（经理；矩阵进行中）
-
-**D84-6 矩阵**：phase8 四格全 PASS（A/B 两 exe 跨 exe 逐字节一致）；phase1 于 17:18:29 起跑，18:25 时 9/40 跑完（三格各 3/10，第四格排队），单跑均值 **1030 s**。
-已完成的 9 个 spd1 结果与 phase8 完全同 sha（63000 → `844c325c…` colors 26892；64161 → `ca2fe5b0…` colors 27625），即**速度无关性已在这两个 tick 上成立**。
-预计 21:00–23:30 之间收口（3 格并行 2.86 h + 第 4 格串行 2.86 h；`run-d84-6-matrix.sh:21` 的 `CAP="${CAP:-3}"` 先于 `case` 执行，phase1 实际拿不到注释里写的 CAP=1——已核实不崩、sha 稳定，故不中断，缺陷已记入 `D84-6-PHASE1-RUN-NOTES.md`）。
-
-**合并队列**：批 1a 合 3 个零 exe 分支到 `20373d95`；批 1b 又合 6 个到 `404c4b7f`（`154415f6..404c4b7f` 共 41 文件 +56742/−38，其中 30 个是 `evidence/` 新文件、33 个新文件）。
-零 exe 的判据用内容哈希轴实测：`native/{src,include,third_party,cmake}/` 与 `native/CMakeLists.txt` 改动数为 **0**，两条门脚本里 `SHA|PIN|sha256` 增删行数为 **0**，`evidence/` 30 个全为新增（无 sha256 行被删）→ **本批不触发任何 pin 重产**。证据 `MERGE-BATCH1B-RESULT.md`。
-`task/merge-all-batch1` 已可 fast-forward 进 t117-merge（实测 `154415f6` 是 `404c4b7f` 的祖先、工作树 tracked 文件 0 修改），**但必须在矩阵结束后再做**——t117-merge 是矩阵正在驱动的两个 exe 之一。
-其余 5 个零 exe 分支（`t52-harness-backup` / `task/p1-materials` / `task/wear39-scan` / `task/manual-followup` / `task/acceptance-recovery`）是真文本冲突，已派子 agent 逐个手工解析（批 1c），约束是「不许动哈希根、不许删 sha256 行、不许 push/rebase/构建」。
-
-**R1-b 接线**：`t130-r1b-wire` 已提交 **2e31f4e4**（12 文件 +3047/−1），`exe_count` 锚点 55 → **59**。
-为什么是 59 不是 56：`grep -rn add_executable` 实测 t130=59、未改动的 t128=58，差 1 就是新探针；**55 这个数从 11-24 起就已过期**（`video_export` e507000b、`entity_dormant_probe` 84162234、`animation_phase_tick_pure_probe` 780adc0e 三个目标各自加进来都没动它）。这条已登记为 **D-87 并标记 CLOSED**。
-
-**本轮新登记四个缺陷**（commit `f6a0aaae`，`docs/DEFECT-REGISTER-MASTER-2026-11-14.md`）：
-- **D-89**（P2）：81 个起动产品的根级脚本里**只有 2 个**传 `--quality`，其余靠种子 `preset=0`（= Performance 档）；六个产 pin 门同时缺 `--window-size` 与 `--quality`。
-- **D-90**（P2）：`t2-visual-matrix.sh:428-437` 的「committed copy is byte-identical」是恒真自证（先 `cp` 再 `cmp` 同一份）。
-- **D-91**（P3）：`verify-all.sh` 的「29 条断言」在树里唯一那份日志中其实是 28 行、且 `scenery` 出现 0 次。
-- **D-92**（P2）：`world-geometry-hole-check.sh` 的档位正确纯属 fixture 种子偶然，配的是逐字节 pin。
-
-**D-88 已按实测降级并改写**：`verify-all.sh:1349` 是现场 `grep -c '^  OK '`、`:1395` 拿去比对，失败方向 fail-closed（多打/少打一行就红），真正错的只是注释把「现场数出来」写成「来自某次日志」。
-
-**新增待办**：P4 ±1 LSB 复测（`p4-lsb-repeat.sh` 已就绪，四臂同 argv 通道、含 REP）**必须先等矩阵释放内存**——实测 FreePhysicalMemory 5.36 GB < 脚本的 6 GB 门槛，现在跑会被自己拒绝。
-
-### 19:05 更新（经理）
-
-**pin-lib.sh 的 N1/N2 已由我亲自复验关闭**：`bash pin-lib.sh --selftest` → `SELFTEST-PASS checks=68`（26→68）；三个单行 mutant 各自让 selftest 变红（M4 `[ -n "$bmp_sha" ]` → failed=2、M5 `pin_is_hex64` 插 `return 0` → failed=3、M6 `-gt 0`→`-n` → failed=5），说明测试不再是同义反复；`PIN_WANT_WINDOW=9999x9999` 会被大声拒绝（`REFUSING inherited PIN_WANT_WINDOW=…`）而非静默重钉。证据 `PIN-LIB-LEAD-VERIFY.md`。
-**顺手发现一条未阻塞缺陷**：pin-lib.sh **不位置无关** —— 同一份副本复制到临时目录跑 `--selftest` 得 `FAIL failed=12 passed=56`（21a–21f/21j–21m/22a/22b 全是 `expected reject, got crash`），在树根跑才 PASS。含义：将来任何「先拷贝再测试」的 CI 会报假红；已写进回执，未修。
-
-**矩阵**：phase1 19:02 时 18/40（三格各 6/10，第四格 `e1420c33ef62 63000` 仍排队），`verdicts-phase1.txt` 0 行。已完成的 18 个 spd1 结果仍与 phase8 逐 sha 相同。
-**合并批 1c**：`task/merge-all-batch1` 到 `49245c38`（已合 wear39-scan / t52-harness-backup / p1-materials / manual-followup 四个），只剩 `task/acceptance-recovery`；累计 `154415f6..49245c38` = 120 文件 +411493/−75，哈希根改动 0。
-**机器**：verify-all 锁仍由 `lead-d846-final`（pid 47676）持有；FreePhysicalMemory 在 5.7–8.5 GB 之间波动，仍会低于 P4 的 6 GB 门槛，故 P4 继续等。
----
-## 19:38 所有者裁决：D84-6 phase1 先修 CAP 再跑
-先把 `run-d84-6-matrix.sh:21` 的并发上限从 3 改成 1（不占锁），再跑完整 phase1 矩阵（约 11.5 h，安排整段干净锁窗，不是今晚）。`dc20a862` 的 digest 二次验证（同 commit 连跑两次 census-negative-test.sh）可以先做，不必等 phase1。未说"暂停目标"，不触发 pause。
-
-
----
-## 20:50 所有者裁决：P4 → 方案 B，登记 D-95
-**方案 B（查根因并修，不关 D-84、不加容差）**。详见 `2026-11-28/P4-OWNER-RULING-D95.md`。
-
-- **D-95**：相机眼位快照兜底路径（`main.cpp:1004` 失败后落到 `:1127-1130` 的旧推导，`:1131` 读 `states[viewEntity]`）存在和 D-84 无关的独立不确定性；连完全未改动的旧 exe 也复现同样两态（差约 455,604 像素）；只要相机位置相同，新旧 exe 画面逐字节相同——确认不是 D-84 回归。
-- **就绪队列**（依赖满足即开工，不设固定时间槛）：
-  1. 先查 `[S]` 源码里观察者/旁观相机在快照缺失时的推导语义，核实这份快照读取是否依赖扫描时序而非纯 tick；
-  2. 加诊断 trace 定位具体分叉字段（参照 D84-1 的 digest 手法）；
-  3. 按结论把眼位推导改成 tick 的纯函数；
-  4. 验收：旧 exe 和修复后 exe 各连跑 10 次逐字节相同。
-- **D84-6 phase1 继续暂停**，等 D-95 修复落地的最终 exe 出现才重新起跑，避免跑在会被替换的 exe 上。
-- main.cpp 行数记账规则不变：D-95 的修复代码仍按"已批准例外插入"单独记账，不与 G0 真正拆分的减少混算。
-
-## 6. 所有者侧
-| 项 | 什么时候 |
-|---|---|
-| 目视确认（图会直接贴在对话里） | 就绪一组发一组：L7 player-body、R1 四职业、第一人称、世界 pin |
-| 3A 阶段 1：联系 sanse25 | 随时（阶段 0 已备好：grep 结果 10,698 / 1,379 / 351 / 102） |
-| 3A 阶段 2：开 GitHub Support 工单 | 随时，可以和阶段 1 同时发 |
-| **第二台电脑**（Windows，D3D11；TF2 装在非默认路径；全新用户账户；4 份 demo） | **12-05 前**，否则 M5 会卡住 |
-
----
-
-## 7. 未关闭的缺陷和偏差（v0.1 内）
-| 编号 | 内容 | 负责 | 去向 |
+| 类别 | ID / 项 | 提交 SHA | 验证状态 |
 |---|---|---|---|
-| D-21 | 整链从来没有 PASS 过 | F | M1 → M6 |
-| D-22 | 门禁改写用户配置 | F | §5 F-4 |
-| D-26 | 往回拖进度条后动画从头开始 | — | v0.2（先写进已知限制 K3） |
-| D-28 / D-29 | string table 省略字符串的 history 问题；动态 baseline | B | 登记，v0.2 |
-| D-30 / D-31 | maxEntries 写错；table id | F | 稿已出，随 DB-0 收口 |
-| D-32 | 抓帧确定性 | F / C | §5 |
-| K11 | 三把武器显存不足 | F | 今天出读数 |
-| 门2 | third-person-weapon | A / C | 由 R1-e 关闭 |
-| CA-01～05、CA-09 | 见审核报告 | 见 §5 | v0.1 |
-| D-33 | 材质/纹理观感发虚（owner 11-26 18:05 目视 L7 图提出：“材质好像UV不对，变得十分模糊，是被拉大了吗”）。**18:22 已定位到强候选根因（H1）**：世界纹理按 512 texel 一片打包进图集（include/world_tile_atlas.h:138-145，tileSize=514 含 1 texel 边框），**大于 512 的源纹理被降采样到 512**：native/src/main.cpp:8493 boxDownscale(...,512,...) 是硬上限，box 平均而非 mip 链；L7 那帧 trace 自报 `world material-fetch distinct=151 tiled=141 vtfTooLarge=113 downscaled=113 maxWidth=1024 maxHeight=2048` 与 `world blend … source=1024x1024 tile=512x512`，即 151 个材质里 113 个被缩。排除项：世界 mip 链完整（native_renderer_world.cpp:580 createMipped、texture2d.cpp:79-120 MipLevels=0+GENERATE_MIPS）、UV 归一化无二次缩放（world_tile_atlas.cpp:340-348 用 extent/sourceSize，正好是降采样比；C 独立复核确认无 bug）、box 平均 1024→512 与 mip1 数学等价（换 mip 生成零收益）。**第二个独立因素（C 18:32 发现，已由 lead 亲自核实）**：L7 gate 实际跑的是 Performance —— inputs/body-settings.ini:2 `preset=0`、body-ui.ini:2 `standardQuality=0` → main.cpp:4967-4973 走 `fromPreset(Performance)` → 采用编译默认 include/native_renderer.h:57-59 `textureMipBias=2`、`anisotropicLevel=1`（settings_store.cpp:57-68 只读 preset 标签，不读 aniso/mip）→ native_renderer.cpp:646-653 采样器为 MIN_MAG_MIP_LINEAR + MipLODBias=2，**再丢两级 mip（4× 线性分辨率）**。lead 18:22 写的“sampler 默认 aniso=8/bias=0”**作废**（那是 fromPreset(Standard) 分支 native_renderer_settings.cpp:30，不是编译默认，L7 gate 没走）。 | E | **实验顺序改了**：先做 sampler A/B（同 tick 63000 同机位，臂A 加 `--quality standard`，臂B 复现 L7 原 argv；不 build，≤10 min），若锐度明显回来则先改采样档、不花 1 GiB 图集；仍糊再做 512→1024/预算 1280MiB 的实验。今晚判不挡 v0.1，也不挡 L14 |
-| D-33a | D-33 修复口径（owner 18:50 裁决）：默认档 = `textureMipBias 0` + 三线性（aniso=1；[S] cmaterialsystem.cpp:1751/:1776），aniso 8 归可选“高”档；门禁不再跑 Performance 档。实验 = 现状 exe vs 只改 `include/native_renderer.h:57-59` 一行的 build-d33，同 argv 同 tick + 两张 1:1 裁切 + lapVar；图集 512→1024（+1.07 GiB）待 owner 目视后定。 | E | **已出（11-26 21:12）**：L7 重拍 A/B 两臂（都不传 `--quality`，只差 `--texture-mip-bias 0`）整帧 px>2=130,625 / max=182，与 D-35 通道 A **逐字相同** → 差异就是 mipBias 本身；图 `evidence/E/L7-reshoot/reshoot-20261126/crops/R3-A-old-default.png` vs `R3-B-new-mipbias0.png`。开关已随 CA-02d 合入（exe `025cfa3c…`，默认值仍 bias 2 / atlas 512，M2 统一翻转）；图集 1024 待 owner 预算裁决（见 D-39）。 |
-| D-34 | 门禁自身违反 owner 18:50 硬规则：`player-animation-pixels.sh` 三份副本（t108/t117/t118，sha 09da46b5…，439 行）argv `:109-113` 既无 `--window-size` 也无 `--quality`，只靠 env 设窗；且 `ISO_SETTINGS` 是空 mktemp 目录（`:69`）、`iso_seed_gate_settings` 从未调用（`:75`），空 settings 的 `preset=0` 就是 **Performance**（[S] verify-iso.sh:40-42、gate-settings.ini:8-11）→ L12 pose 首跑/重跑实际都在 Performance 档。修法（C 只读方案）：`:109` 后续行插 `    --window-size 1280x720 --quality standard \\`，三份同改，新 sha d3d59b8f…（440 行，bash -n OK）；同步把 pin `gate.sha256:1` 改新 sha。**`--quality standard` 不是像素中性**（Performance→Standard 会改渲染），改后 pose/pixel 门禁必须重跑、阈值移动就 re-pin，不得声称零影响。 **系统性**：同一缺陷在 FP-1 三门也存在——`weapon-animation-check.sh`(1283 行)、`viewmodel-animation-check.sh`(1310 行)、`viewmodel-companion-check.sh`(1247 行) 均只 `:127/:82/:73` export `TF2_NATIVE_WINDOW_SIZE`，argv 无 `--window-size`/`--quality`，且四门 `iso_seed_gate_settings` 调用数均为 0（`ISO_SETTINGS=$ISO_DIR/settings.ini` 根本不存在）。→ 明日 FP-1 两窗开跑前必须先改这四门（三树同字节）+ C 复审 + **重新 re-pin**（Performance→Standard 会改渲染，旧 pin 作废）。 | D / C | 今晚先改 player-animation 一门并 standard 重跑；明日第一窗改 FP-1 三门 + re-pin，再跑 FP-1；**首轮空白帧归因 harness、非产品**（argv 未加引号，路径含空格被拆断，与窗口参数无关）。 |
-| D-36 | **D-33 判词降级为 ATTRIBUTION-PENDING（E 20:04 查出，我 20:06 采纳）**：D-33 用的 EXE1（`exe-mipbias0.exe`，构建目录 `native/build-d33` 已不存在、无法反查）**不是“EXE0 + 一行”**。证据：arm0/arm1 同为 `--quality standard`（`fromPreset(Standard)` 在 `native/src/native_renderer_settings.cpp:31` 已把 bias 写死 0、aniso 8），两臂设置完全相同，但 Heavy 区仍差 4.95% px>2、max=146；而同 exe 两跑（arm0 vs arm4）逐像素等价、l12 两次独立启动 bmp sha 完全相同 → 差异跟着 exe 构建走。**未澄清前，+6.2% 全帧 / R3 +31.7% 不得写成 mipBias 效应**（改默认值的决定仍按源码 `[S] mat_picmip 默认 0` 成立，与这组数据无关）。干净对照（F 已备脚本 `.scratch/a1d/l13-ctrl-mipbias.sh` 1b00a824…）：EXE0' = 现有 HEAD 干净构建 `1695e53d…`，EXE1' = 同 HEAD + `native/include/native_renderer.h:57` 一行（构建后自动还原该文件）；**通道 A** 默认档（不传 `--quality`，`--capture-tick 63000`）比 bias 2 vs 0 的真实效应；**通道 B** standard 档两臂**必须逐像素相同**，不同即定案构建漂移。挡 D-33 验收与 M2 默认值翻转。 |
-| D-37 | **owner 19:45 第 3 条两个数据异常的解释（已核）**：① **681 vs 633 不是异常**：`--window-size` 传外框，dpi=96 装饰固定 (16,39)，外框 1280x720 → 客户区 **1264x681**；权威口径 `native/tools/window-pin-check.sh:9`「Every pixel pin… measured at 1280x720 -- client 1264x681」。1264x633 是 W1（11-23）之前旧默认外框 1280x672 的残影（trace 实测分布：1904x1041 pinned=0 ×95、1264x681 pinned=1 ×91、1264x681 pinned=0 ×30、1264x633 ×7）。② **standard 档 lapVar 低 43% 是亮度差不是更糊**：同静态区 R3 均值 standard 47.7 vs 默认档 69.0（Standard 开动态光照/阴影/bump/specular 8 字段），lapVar 随亮度缩放；归一化边能量 gradMean/mean：standard 0.156–0.159 > 默认+bias2 0.106，默认+bias0 0.129（**+22%，bias 2→0 确实更锐**）。顺带发现：**Standard 预设整体偏暗约 30%**，独立观察，未定位，不影响 D-33 结论。 |
-| D-35 | **已定案（E 20:17 四帧受控复跑，我 20:20 判）**：干净 exe 对 = EXE0' `71eae6a7`（build-final，HEAD-only）/ EXE1' `4d94f8a9`（同 HEAD + `native_renderer.h:57` 一行 `textureMipBias 2→0`），两者同 3,773,952 B。**通道 B（都带 `--quality standard`）逐像素相同**（px>1=0、px>2=0、maxdiff=1）→ **这对 exe 之间没有构建漂移**；**通道 A（都不传 `--quality`）才是 mipBias 的真实效应**：全帧 px>2=130,625（15.18%）、max 182、R3 +37.8%、R4 +564%。**“Heavy 卡进平台”不成立**：两臂红掩膜同为 534 px、bbox 完全相同 `(1144,243,1201,263)`，轮廓与姿态一致；owner 看到的是 D-33 那两张**不同构建**的裁剪（前景平台沿把腿挡住了，属透视遮挡）。**确定性成立**（同参两臂逐像素相同，跨 75 s / 68 s 两种耗时亦然）。→ D-33 的 +6.2% / R3 +31.7% = **两组构建之差**（EXE1 原编自 t108-materials HEAD 7643a1f6，混了 v5.2 五文件），**不得写成 mipBias 效应**；修 `native_renderer.h:57` 的动作仍成立，收益证据改用 A1 vs A2。 |
-| D-38 | **settings 回写（D-36 现象，E 20:17 复现）**：产品退出会把 `--settings-file` 写回 —— pristine `77bf744c…`(2578 B, LF) → standard 臂 `9fbf6668…`(2720 B, CRLF，`preset` 0→1 且新增 `worldFov=90`)、默认臂 `c1a535c9…`。**门禁与实验必须每臂从 pristine 重播种并记 pre-launch sha**；跑完的 sha 只能当“被产品改过”的证据，不能当实验条件。另：`settings_store.cpp:66` 的 `preset` 只是**标签**，不套用 Standard 的 bias/aniso 等字段。 |
-| D-39 | **图集预算待 owner 裁决（挡 M2 把 atlas 默认翻 1024）**：现预算 384 MiB（`native/src/main.cpp:8515` 字面量 512 texel 一片）；`--texture-atlas-max 1024` 满载约 1.07 GiB（1024 满载 = 每片 4× 面积）。两条路：A 静态提到 1.2 GiB（简单，2 GiB 卡吃紧）；B 按可用显存动态分配 + OOM 具名拒绝→降回 512 重建 + trace `atlas: max=… fallback=512 reason=…`（更稳，需 RAII/回滚路径，CA-02d rev4 正在补临时缓冲整体 swap）。**已裁决（owner 21:20，见上文「21:20 裁决」第 2 条）= B 方案**：按 `DXGI_ADAPTER_DESC.DedicatedVideoMemory` 动态定预算，不足时具名拒绝→降回 512 重建并打 `atlas: vram=… budget=… max=… fallback=0|1 reason=…`；强制低预算测试开关 `--texture-budget-mib 256`；K11 须仍 `refused=0`。交 D-33b 落地（B），合并后默认值才可随 M2 翻。 | B | M2 前 |
-| D-40 | **两处更正（owner 21:20 裁决第 3 条）**：①**编号撞车** —— 纹理开关原文档名「CA-02d」与插值门禁 CA-02d 冲突，改名为 **D-33a（`--texture-mip-bias`，含默认值）** 与 **D-33b（`--texture-atlas-max` + 预算）**，提交信息与登记表同步改（文档目录 `t108-truth/native/docs/D-33a-b-texture-switches/`）。②**优先级** —— 显式 CLI 开关必须**覆盖**预设（先 `fromPreset` 再套 argv，trace `source=` 指向 argv），冲突时不许静默吞：要么覆盖、要么 refused + trace。 | B / C | 今晚 rev4，明早 C 审 → F 合 |
-| D-41 | **main.cpp 的 argv 大梯子已到 MSVC C1061 嵌套上限**（L14 v3.1 实测：往梯子加两个 `else if` 立刻 `main.cpp(5619): fatal error C1061: 编译器限制: 块嵌套太深`；源码里 D-23/capture-depth 注释早写明该梯子靠「提前消费 + continue」压着）。规则：**新开关一律走梯子前的预消费区 + `continue`，不得再往梯子里加 `else if`**；搬迁须逐字等价并附等价性证据（如 `grep -c <flag> main.cpp` 搬前搬后相同、梯子段内 0 命中、缺参具名拒绝 + 非零退出码）。 | A / 全员 | 立即生效 |
-| D-42 | **抓帧 harness 必须自带几何与空白帧守卫**（L14 第三跑实测：漏传 `--window-size` 导致四帧全 1904x1041；`bagel13-64161` 是空白帧（1 色 rgb(14,18,22)）但脚本无 `colors` 守卫 → 不会被判 INVALID（另注：`on-sanity` 与 `snakewater-64161` 同 sha `0c864922…` 是**合法结果** —— 同 demo/tick、chase 全拒，两帧本应相同，PIL 19,768 色）；trace 归一化只剥行首计时不够（off 两臂 bmp 相同却仍差 590,744 行：temp ui.ini 路径 + gpu 毫秒 + 3,332 行 B 独有）→ 三个可重复性判据全假 FAIL）。规则：每臂启动前断言 client 几何 = **1264x681**（1280x720 外框，口径 `native/tools/window-pin-check.sh:9`），跑完先算 `colors`/`mean` 并设 `colors=1 → BLANK-FRAME` 判 **INVALID**（不得登记 pin、不得判 PASS/FAIL）；trace 比较前剥掉路径与计时前缀，脚本算术一律 `$(( ... ))` 展开并断言。 | 全员 | 立即生效 |
-| D-43 | **对 `main.cpp` 跑 `cl /Zs` 也算构建，必须持锁**（owner 2026-11-26 23:45 定，起因：23:3x 出现短命 `cl.exe`（PID 19720/42832，445 MB），虽自行退出、无残留，但与产品抓帧并发时会抢 CPU、打乱帧节奏）。规则：任何语法检查/`/Zs` 若编译到 `main.cpp` 或触发头文件级联，视同构建，走 `hostlock` + `lockrun` 双锁；没有派发锁窗时只允许在 `.scratch` 副本上跑，不许碰 tracked 树。 | 全员 | 立即生效 |
-| D-44 | **L13 入口包 = PASS（E 2026-11-26 23:52 交付，DB-2 `--world-dynamic-brush` off/on，exe `46cf30d2…`）**：两臂 rc=0（off 62 s / on 91 s）、几何 1264x681、`colors=39023 top_frac=0.043771`（D-42 守卫通过）；off 臂 trace+stdout `brush dynamic` = **0**；on 臂四类行齐全（`enabled=1 models=18 faces=60 triangles=120`、`budget dropped=0`、`check=pass rows=18 covered=120 triangles=120`、18/18 model 行）；checker `DB2_ROWS models=18 rows=18 triangles=120 dropped=0 covered=120` + `DB2_ROWS_OK`；两臂 fresh settings/ui，pre sha = pristine `77bf744c…`。报告 `t108-materials/evidence/E/L13/entry-20261126/REPORT.md` 81 行 `d7078128…`；执行包 551 行 `05f8c6a1…`（新增 `check` 子命令、selftest RC=0）。**两条口径固定，不得改判**：①两臂 `frame.bmp` 逐字节相同（同 sha `6a74e44d…`，亦与 L7 A-old-default / D-33 arm2 同 sha）—— 该机位/tick 下 18 个 dynamic 模型不进可见画面，**PASS 只证明开关行为与行铺设正确，不证明像素有差**；②`faces=60` 只计 `triangles>0` 的 10 个 door（10×6），8 个 visualizer 行 `faces=1 triangles=0` 未计入、18 行相加 = 68 —— **不得按「各行之和」口径复核**。 | E / C | 已闭环 |
-| D-45 | **D-33a/b rev7 已合入并干净构建（F 2026-11-26 23:48:58 取锁 → 23:53，C 判 PASS 后）**：README `c98f750c…`、9 patch 逐个 sha 对（`507e9b71/dc7ed8b1/6a51648f/7e8c4196/2d2a61a2/7d5b1948/81ac1801/37187bef/f969c3ed`）、合入后 modified_count=9、干净全量构建 exe **`e15288d2f47f2203a9c4588647ce81e5245282354bfc1d2bf79e3f6cadd97956`（3,784,192 B）**、rc=0/warnings=0/errors=0/**269 s**；numstat 合计 **+613−17**（`main.cpp 313/3`、`native_renderer_world.cpp 119/8`、`native_renderer.h 64/3`、`settings_store.cpp 37/0`、`native_renderer.cpp 36/0`、`texture2d.cpp 21/3`、`settings_store.h 10/0`、`texture2d.h 7/0`、`native_renderer_settings.cpp 6/0`）；还原 tracked=0、postrestore status_sha `dccfe883…`、**默认值一字节未改**（bias 2 / atlas 512，settings-store 读默认 2/512）；构建目录 `native/build-d33ab`、receipt `.scratch/a1d/d33ab-v7-finalize/receipt.tsv`。**余留**：K11 `--texture-atlas-max 1024` 与 `--texture-budget-mib 256` 降级链实测挪明早第一个锁窗。 | F / C | 已闭环（实验明早） |
-| D-46 | **owner 00:10 定稿交接清单 + 四条口径更正（以 `handoff/HANDOFF-COMPLETE-20261127.md` **327 行** 为准；我的 00:00 草稿已归档 `handoff/archive/HANDOFF-COMPLETE-20261127-manager-draft.md`，冲突以定稿为准）**：①**L14 / R1 的相机 = HLTV 相机，不是玩家追踪相机**（`[S] game/client/hltvcamera.cpp:510-545` 按模式分派，CHASE → `C_HLTVCamera::CalcChaseCamView :107-260`；`C_BasePlayer::CalcChaseCamView` 只用于 POV 录像里本机玩家的观察者视角）→ **L14 方案 (a) 批准、(b) 作废**。HLTV 规则：目标 `m_iTraget1`（本录像无 hltv 事件 → 即 `g_spectateDirector` 当前目标）；目标活着但休眠时不出相机（`:122`，与 CA-01 联动）；视点 = render origin + VEC_VIEW / 蹲 DUCK_VIEW / 死 DEAD_VIEWHEIGHT（`:125-138`）；自动导播取目标 EyeAngles 且 pitch、roll 置 0（`:186-192`），死亡时 pitch +15（`:201-204`）；距离 `m_flDistance` 默认 **96**（`Reset :93`）、每秒最多增长 **32**（`:227-237`）、**无 16 下限**；**±6 hull + MASK_SOLID** 扫掠（`:221`）。R1-c 要新增 HLTV 版本（玩家版留给 POV），R1-e 判据随之调整。②**整链判词口径**：v0.1 用 `verify-release.sh` 的 **14 步**（`VERIFY-RELEASE=PASS steps_ok=14`），`verify-all.sh` 只是它的第 3 步（自身 30 步）—— 草稿里「verify-all 14/14」写错。③**「与 Source 逐像素可对照」不是验收依据**（`docs/T85-SUPPORT-SCOPE.md` B6）；正确性依据 = [S] 语义 + [DA] 对拍 + 所有者目视。④T96 = **PASS**（截断 178/255、`>=` 比较，`[S] shadershadowdx2.cpp:614,407`，留在 v0.1）；K11 已结案不再列已知限制；R1 顺序应为 R1-b/R1-c 先于 R1-d；图集对应 **D-33b**。 | 全员 | 立即生效 |
-| D-47 | **L14 (a) rev2 = C 判 PASS（无 blocking，2026-11-27 00:01；静态 + 应用级，未编译）**：patch `aeb6fd17…`（198 diff 行 / **+137−16**，只改 `native/src/main.cpp`；base v3.2 `673492b0…` → patched `a1fb2e71…` 19,262 行；干净副本 `--check`/apply 均 RC=0）。①**fail-closed 成立**：`RelayEye` 默认 `lifeState/observerMode = -1`（`main.cpp:1204-1205`）、camera-row 缺 flag 显式 `-1`（`:1240-1241`）、snapshot 仅读到时赋值（`:1264-1283`），新增 `:1592` 显式 `lifeState != 0 \|\| observerMode != 0 → false`（-1 与任何非零都拒），随后才查 `offsetZ` finite>0（`:1593`）与 eye/angles finite（`:1597-1602`）。②**`chase-skip:` 不会被 gate 计入**：`l14-run.sh:54-64` 三处过滤都要求 `chase:` 前缀，合成 trace 实测 `applied=1 refused=1` 未受影响；skip 分支不调 `applyChaseCamera`；整块在 `chaseCameraActive()` 内（`:14454-14482`）。③无夹带、默认关零改动。**非阻塞待改**（并入下一增量）：NOTES:40 helper 实际 `1527-1604`、NOTES:80 调用点 `14454-14482`、recycle 表述收窄为「recycle 成非 Player/死亡/观察者才 fail closed」（未比 serial/generation）、skip 分支不清 `g_chaseCameraHasPose`（现 `target_` 运行中不归零，若将来加须同步清）、NOTES 实际 203 行。**范围提醒**：rev2 只是 **target 解析**前半段，相机数学仍须按 **D-46** 改 HLTV 版。 | A / C | 已闭环（后续并入 HLTV 增量） |
+| **M0 收口** | **D-95**（Bug S 墙钟切片 + Bug J `deviceFlags=0x8`） | `b27ca295` | **CLOSED**：空载 10/10 + 负载 10/10 零容差 PASS；两族 pin `SAME`，REPIN 取消 |
+| **M0 收口** | **D-84**（tick 纯度 + D84-6 替代读数 14/14）+ **D84-7** | `12efdb5e` / `808327d6` | **CLOSED**：M0 完成，磁盘清理至 103.6 GB |
+| 光照线 | **LT-1**（`--lighting-preset clean-matte`，哑光关高光/阴影/HDR） | `70c63ef5` + `d1fbc2aa` | **CLOSED**：5 项全绿（N1 SAME、N2 六像素 PASS、N3 ON 9/9、C/D 13/13、终版复跑 PASS） |
+| 协议/解码 | `CA-06 / CA-07`（`SPROP_NORMAL`）、`CA-01`、`CA-02a`、`CA-02b` | `636c3d47` / `84162234` / `82c0d390` / `6961d662` | 代码已合（`CA-02b` 待关任务单） |
+| 动画/视角 | `CA-04+N18`、`CA-05+FP-6`、`CA-09`、`DB-2`、`DB-3 S2`、`R1-b/c+WA-1+DB-1` 九合一 | `a7634b7e` / `a3069cc9`+`aca53da0` / `164ed156` / `306dffb7` / `806b1e6c` / `4d9e1dae` | 代码已合（收尾门禁账目见 §5） |
+| 相机/光照 | `chase` (`28ced450`)、`LT-3` (`63e51d80`)、`LT-4` (`426d4530`) | 见左 | **默认关 pin SAME，但存在 §2 所列代码/验收缺陷，转入 P0 返工队列** |
 
-| D-48 | **HLTV 追尾相机口径定案（A 00:12 设计说明 + 我 00:13 逐行复核，行号实测）**：STV 必须用 `[S] game/client/hltvcamera.cpp:107-260 C_HLTVCamera::CalcChaseCamView`（`:510-545` 分派；玩家版 `C_BasePlayer::CalcChaseCamView` 只用于 POV，l14-a rev2 里的玩家数学不适用 STV）。① **`CHASE_CAM_DISTANCE 96.0f`（`:30`）是每帧向墙扫描长度，不是应用距离**；应用距离 = `m_flLastDistance`：`wanted=eye-96*forward` → `UTIL_TraceHull(eye,wanted,±6,MASK_SOLID)`（`:221`，`WALL_OFFSET 6.0f` `:31`）→ `dist=length(trace.endpos-eye)` → `m_flLastDistance += frametime*32`（`:227`）→ `dist>last ? 用 last : 用 dist`（`:229-237`）。判据写 `distWanted=96`、`0<=distApplied<=96`、恢复时 32/demo 秒增长，**无 16 下限**，不得写 `distApplied>=96`。② **眼高 72/45/14 来自 `[S] game/shared/tf/tf_gamerules.cpp:1068-1082 g_TFViewVectors`**（VEC_VIEW 72 / VEC_DUCK_VIEW 45 / VEC_DEAD_VIEWHEIGHT 14），**不是** 默认 64/28/14。③ 角度取目标 EyeAngles 但 pitch=0、roll=0（`:186-192`），死目标 pitch+15（`:201-204`）；`m_flOffset=0`。④ 目标活着且 dormant → 本帧不更新相机（`:122`）。⑤ **外部阻塞**：树里没有 R1-b brush hull trace（`grep -rln 'HullTrace\|hullTrace\|TraceHull' native/src native/include` 0 命中，只有 `native/include/bsp_map.h`/`native/src/bsp_map.cpp`）→ HLTV 段 3 只能到 `refused=no-collision-world`，**不得用 `traced=0` 冒充通过**；R1-b 落地是段 3 前置。⑥ `chase_camera.h/cpp` 不改（main.cpp-only，复用 `chase_camera.h:89 chaseCameraForward`）；默认关路径零变化。⑦ `l14-run.sh` 的 R1-c/R1-e 断言改写属判据变动，**须 owner 签字后**才可落码。 |
+## 4. 硬规则与 Clean-Matte 光照目标契约
 
-| D-52 | **CA-03（光照量化域）裁决 + W3 输入（2026-11-27 10:57，我审 E 的方案 v1）**：E 的 `evidence/E/CA-03/CA-03-plan.md`（82 行 sha `dfa59646…`）实测 cp_snakewater_final1 共 2,793,687 luxel —— 我们写图集时对线性值做 8bit 量化、shader 再 pow，到精确显示值误差 mean **1.47/255**、max **15/255**（18.0% 通道 >2/255）；[S] 在写页时 gamma+×0.5（`[S] mathlib/colorspace.h:50-78`、`cmatlightmaps.cpp:1575-1601`）误差 mean 0.44、max 1。「1.0 截断」与 [S] 代数等价（已排除，不作修法）；lump8/lump53 分布几乎相同（mean 0.2321/0.2319）→ 换 HDR 页无益；10/16bit atlas 超显存预算亦否。**发平的直接证据**：linear max<0.002 的暗部 luxel 占 20.00%（558,814），我们只有 2 个显示值（0 与 0.086），[S] 有 9 个。**裁决**：① 方向只修量化域 —— 图集写 gamma + shader 采样后不再 pow，开关 `--world-lightmap-encode linear|gamma`，默认关逐字节不变（预计 6 文件约 120 行）；② CA-03 patch 可含 `main.cpp` 4 处 hunk（`:5122 :10343 :9458 :10965`），但 **main.cpp 冻结期内禁止单独合入**，随 **G0-1 窗口**由 F 同批合（G0-1 本就要动选项表）；③ **G3 门禁现冻结**为相对判据「暗部档位数 ≥ 0.8×[S]」（硬门），绝对值同时记录但只作信息；G1–G5 写进 plan 后即冻结，F1/F2 是探针/对照、允许先看数不改门。**W3 输入（我 10:56 实测）**：`L13_EXE=/d/TF2_Native_Worktrees/t117-merge/native/build-w1/tf2_demo_native.exe`，sha `b156de50…`、3,790,336 B；D-44 判据在 `MASTER-TASKLIST.md:371`（不在 t108-materials）；期望数字与 D-44 完全一致，差异即发现。锁窗 10:57 授予 E（lockrun owner `E-map-materials`，一窗内 W3 两臂 → F1 → F2）。 | E / C / F | 进行中 |
-| D-53 | **锁机制文档更正（我 2026-11-27 10:56 实测）**：`/d/_shared/hostlock.sh` **已不存在**；唯一锁 = `proven/.scratch/verify-all.lock`，入口 `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>`（内部 source `proven/verify-lock.sh` 201 行；自动释放 + D40/D49 fixture 前后校验）。**HANDOFF §5「hostlock + lockrun 双锁」的表述作废**（历史文档不改，以本行为准）；D-43 规则本身不变（编译 main.cpp 必须持锁），只是取锁方式改为 lockrun。**纯 `git apply`/`commit` 不编译 → 不取锁**（F 的 W1 提交按此执行，11:00 前后）。 | 全员 | 立即生效 |
+### 4.1 工程硬规则（优先于一切时间表）
+1. **先找参照再写计划**：每条计划附 `[S]` 或 `[DA]` 的 `file:line`；无出处 C 组直接拒审，不复制 Valve / GPL 代码。
+2. **先审代码再验证，三件套全绿再合入**：OFF 态两族 pin `SAME` + ON 态实测触发 PASS + 变异必红。
+3. **单锁与路径规范**：唯一 `lockrun.sh`（驱动层持锁，子脚本 `--unlocked`）；门禁脚本绝对路径（D-60）；传给产品的 env 路径先 `cygpath -m`（D-61）；门禁进锁前过 `bash -n` + `gate-lint.sh` + `--self-test`。
+4. **F 是唯一合入人与唯一 `main.cpp` 落刀人**；新 CLI 开关走 `wWinMain` 前预消费区 + `continue`（防 C1061）。
+5. **零容差与防呆**：每臂必带 `--window-size 1280x720` + `--quality`（禁 Performance 档），抓帧守卫 fail-closed（`colors=1` 判 INVALID），`/W4` 零新警告，带新源文件构建前必 `git add`（D-90）。
 
-| D-54 | **FP-1 口径两处更正 + 门禁前置（2026-11-27 11:00）**：①**D2 实现 = 拒绝，不是夹取** —— 产品现行 `native/src/main.cpp:1012-1016` 判 `!isfinite \|\| <=0 \|\| >300` → `rowMiss="offset-out-of-range"`，height 不落地、eye 停 origin（fail-closed）；我 10:52 的「保留夹取」措辞作废，D 的数学包按拒绝语义实现并 trace 回显 `rawViewOffsetZ`/`offsetOutOfRange`，禁止单方面改 clamp。②**FP-1 门禁前置 = 重建 build-nmake** —— 三个 check.sh **不认 EXE 覆盖**、硬编码 `native/build-nmake/...`，而该目录现为 `b4ea7de…`（11-26 22:50 G-4② 构建）≠ W1 `b156de50…`；F 提交 W1 后必须在 build-nmake 重建产品 + 三探针并登记 exe sha，D 的门禁前置断言「build-nmake exe sha == 构建回执 sha」，否则 stale exe 会静默读绿。③runcard 里 `_shared/hostlock.sh` 已失效，按 D-53 改 lockrun（D 只改文档，不取锁）。 | D / F | 立即生效 |
+### 4.2 目标视觉与光照契约（Clean-Matte 竞技干净档）
+- **世界受光**：静态 BSP Lightmap（`CA-03` Gamma 0..4 编码 × OVERBRIGHT 2.0 消暗部色带）+ `mat_hdr_level 0`、`mat_colorcorrection 0`（LDR 直出）。
+- **人物/武器直接光**：`r_worldlights 4`、`r_worldlightmin 0.0002`（`LT-2`，支持 lump 15/54 + 聚光灯/点光/天光衰减）+ Half-Lambert $\gamma=1$ 查 1D **RGB** `$lightwarptexture` 并 **`* 2.0`**（`LT-3`，CLAMP 采样；注：按 [Source-1-Games #2823](https://github.com/ValveSoftware/Source-1-Games/issues/2823)，原版 `mat_disable_lightwarp` 仅影响 `LightmappedGeneric`，本器以 `--model-lightwarp` 独立控制）。
+- **人物环境光**：6 面 Ambient Cube + `r_ambientboost 1`（按 `r_ambientfraction`/`r_ambientmin`/`r_ambientfactor` 连续提亮）+ `r_lightaverage 1` 跨帧平滑（`LT-4`）。
+- **明确关闭项（`LT-1` 已闭环）**：`r_dynamic 0`、`r_maxdlights 0`、`mat_bumpmap 0`、`mat_specular 0`、`mat_phong 0`、`r_rimlight 0`、`r_shadows 0`、`r_shadowrendertotexture 0`。
 
-| D-55 | **W1 已提交 = `306dffb73e1dfc2fab7ab55e98f96419d2169e69`（F 2026-11-27 10:59）**：单父 `054fb628…`、11 文件 **+902 −36**、`main.cpp` **404/4**（= 408 改动行；我此前写的「main.cpp +408」是改动行口径，插入行是 404，回执口径正确）、提交前 HEAD=054fb628/status=0、`git apply --index` rc=0、staged 恰好 11 个、提交后 status=0；patch `36d906fb…`（1423 行）、exe `b156de50…`（3,790,336 B）、新 pin 64161=`ea5ac37e…` / 26866=`605c78ea…`、旧 pin `6bb0efb3…` 作废（同 argv 复现不出）、默认值未改（bias 2 / atlas 512）；回执 `.scratch/f/w1-20261127/COMMIT-RECEIPT.txt`。**main.cpp 冻结自本提交生效**（除 G0-1～G0-4 窗口）；D-32(a)+(c)、l14-a rev2、HLTV 返工、X 系列接入一律排队。我已独立复核 numstat/parents/status 与回执一致。 | F / 全员 | 已闭环 |
+## 5. 剩余任务执行顺序（按优先级严格串行排期）
 
-| D-56 | **build-nmake 已重建 = W1 exe 逐字节可复现（F 2026-11-27 11:03:46→11:06:39）**：`bash build-target.sh tf2_demo_native weapon_animation_probe viewmodel_animation_probe` 在 lockrun 窗口内 rc=0/warnings=0/errors=0/**173 s**、HEAD `306dffb7`、tracked=0；产物 sha：`tf2_demo_native.exe` **`b156de50…`**（3,790,336 B，**与 W1 pin 同一 sha → 同源重建逐字节可复现**）、`weapon_animation_probe.exe` `54196a4e…`（836,608 B）、`viewmodel_animation_probe.exe` `6048e870…`（1,121,792 B）；日志 `.scratch/f/w1-20261127/build-nmake-rebuild.log`。**FP-1 三门前置就此解除**（三门硬编码 `native/build-nmake`，D 的 runcard §3.1 用这三个 sha 做 GOT/WANT 硬断言）。同批记 BREACH 第 9 类（F 前台跑锁窗被 120 s 掐断 → 自建 lockrun-120 回收孤儿锁；产物照收、不追责、规则收紧）。 | F / D | 已闭环 |
-| D-57 | **CA-01 v2（默认关门控）已交付，C 聚焦复审中（B 2026-11-27 11:05）**：包 `native/docs/CA-01-package/v2/`（v1 原样保留）——README 125 行 `944adcf3…`、WIRING-G0.md 115 行 `d740eb74…`；4 patch 01 `4d365dbb…`（+30/−1）、02 `a0ebc621…`（+53/−4）、03 `14dd1b69…`（+11）、04 `f970c807…`（+755）；结果文件 demo_header.h 1398 行 `8ae65d69…`、demo_header_entity.cpp 582 行 `4d229cac…`、entity_dormant.h 108 行 `cb0bccf5…`、entity_dormant.cpp 120 行 `b94bbb51…`、probe 527 行 `daa52334…`。门控 = `DemoNetworkSummary.entityDormantEnabled=false` + setter，decoder 5 个写点全部门控 + entity_dormant.cpp 三写函数 early-return 双保险；disabled 时 entityDormant 空向量、Departures/Returns=0、entityHistoryEvents 条数与 054fb628 完全相同（新 `testDisabledGateIsBaseBehavior`）。B 自报：真构建成功、`SELF-TEST OK: 78 assertions`（enabled scan packets=2 events=2 leaves=1 departures=1 returns=0 dormant=1 bitmap=2048 wiringSuspect=0）。**合入基线改为当前 HEAD `306dffb7`**（不是 054fb628），合入+构建+self-test+默认关两帧 = 一个锁窗。 | B / C / F | 进行中 |
+### Phase 1（P0 立即执行：还清审计技术债 + 清零文档矛盾）
+1. **同步文档与回收脚本（lead / F）**：用本清单覆盖 `docs/reports/MASTER-TASKLIST.md`，同步修正 `PROJECT-STATUS-2026-11-30.md` 四处矛盾；按 `L14-NEXT.md` 重建 `l14` 包装脚本并纳入 `tools/` 跟踪。
+2. **返工 `LT-3` 与 `LT-4`（E / D → C 审 → F 合）**：
+   - 修 `BUG-LT3-1/2/3`（`.rgb` + `* 2.0` + 去平方 + CLAMP 采样器），补 ON 态像素/背光验收与变异必红；
+   - 修 `BUG-LT4-1/2`（删 `0.25/0.08/1.35` 魔数，改按 `[S]` 连续 `ambientboost` 公式 + 解耦双开关），换暗区 tick 验证 `darkened > 0` 与 ON 态像素/目视 PASS。
+3. **补全并验证 `LT-2`（E → C 审 → F 合）**：在 `wip/lt2-worldlights-20261130` 独立树修 `BUG-LT2-1`（补 lump 54 回退）与 `BUG-LT2-2`（补 `.hlsl` Top-4 光源类型与衰减），核查 `r_worldlightmin=0.0002` 与 PVS/遮挡裁剪；三件套全绿后再提请 F 合入。
+4. **修 `chase` 参数与 `R1-d` 收尾（A → C → F）**：修正 `BUG-CH-1`（`minDistance=16`、`hullHalf=6`），收敛 `R1-d`（`task-23`）三处 `setObserverDemoViewWorld` 挂接并确认 `viewEntity`/`m_iClass` trace 观测齐全，重跑 `l14` 全绿。
 
-| D-58 | **L13 复验（W3）在 W1 exe 上 PASS（E 2026-11-27 11:10–11:14）**：exe `b156de50…`（build-w1，与 W1 pin 同 sha，3,790,336 B）；off 臂 rc=0/73 s、on 臂 rc=0/72 s，两臂均 1264x681、`frame_tick=63000`（`capture: armed requested=63000 frame_tick=63000`）、D-42 `colors=39023 top_frac=0.043771`；off 臂 `brush dynamic`=0 行；on 臂 `enabled=1 models=18 faces=60 triangles=120`、`budget dropped=0`、`check=pass rows=18 covered=120 triangles=120`、18 行全出；checker `DB2_ROWS models=18 rows=18 triangles=120 dropped=0 covered=120` + `DB2_ROWS_OK`。**两臂 bmp 逐字节同 `6a74e44d…`（2,582,406 B）→ 与 L13 一样，PASS 只证开关行为与行铺设，不证像素差**（这也说明渲染在该 fixture 上逐字节确定）。报告 `evidence/E/L13/w3-20261127/REPORT.md`（7,284 B）。口径同 D-44。E 首次起跑因脚本 `HERE` 少一层路径 rc=127（0 秒炸掉、锁干净释放），属脚本 bug 非产品问题。 | E | 已闭环 |
+### Phase 2（P1 核心阻塞：打通 D-21 整链与账目收尾）
+5. **攻克 `D-21` 整链门禁（F / C）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现已充裕的 103.6 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
+6. **清账已合入的尾项（A / B / E）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。
 
-| D-59 | **「tick 63000 8 分钟无 bmp」= harness 脚本 bug，不是产品挂起（F 2026-11-27 11:16 定位，待两跑回执收尾）**：`.scratch/a1d/g4b-rerun.sh` 第 4–11 行是一条意图单行的多行命令，但每行末尾**没有反斜杠**（`sed -n '4,11p' … | cat -A` 每行以 `$` 结尾）→ bash 只执行第 4 行的 `TF2_NATIVE_WINDOW_SIZE=1280x720 timeout 900 native/build-final/tf2_demo_native.exe`，**exe 收到零个参数**（demo / capture-tick / 重定向都在后续行），停在无参状态直到 timeout；运行级对照 `timeout 20 tf2_demo_native.exe`（零参）→ rc=124、20 s 被杀、输出 0 字节；`base-rerun/` 0 文件吻合。附带发现（只记录）：`.scratch/a1d/g4b-frames.sh` 的 run_one 里 `--player-animation "${extra[@]}"` 在 extra 为空时变成悬空开关，同型问题疑与 W2 某次 1024/256 臂 rc=2 无 bmp 相关，等 D 复核。收尾条件：CA-01 窗后用 W1 exe 同正确 argv 连跑两次（各记 rc/bmp sha/1264x681/colors）形成「两次正常＝假报」回执。 | F / D | 进行中 |
-| D-60 | **门禁脚本必须用绝对路径（D 2026-11-27 11:15 实测坑）**：`proven/tools/lockrun.sh:6` 会 `cd "$(dirname "$0")/.."` 进 `proven/`，而三门（weapon-animation / viewmodel-animation / viewmodel-companion）自身 `cd "$(dirname "$0")"`；若用相对名 `bash weapon-animation-check.sh` 传进去，门的 cwd 变成 `proven/`，相对路径的 exe/probe 全部找不到 → `FATAL: missing input: native/build-nmake/tf2_demo_native.exe` rc=1（D 首次 G1 1 秒即停，非产品失败，锁正常释放）。**规则：lockrun 里一律传门脚本绝对路径** `/d/TF2_Native_Worktrees/t117-merge/<gate>.sh`，门 cwd 才落回树根。FP1-RUNCARD 已改并加踩坑说明，新 sha `71d767959829a153bb9cdb8fef398dbf3272ab3a2665618004b96a5bb0eefcdc`。 | D / 全体 | 已闭环 |
+### Phase 3（P1 功能补齐与架构解耦）
+7. **`CA-03`（E，`task-27`）**：光照图 0..4 编码 × OVERBRIGHT 2.0（消除暗部色带，与 `LT-1..4` 共同构成 Clean-Matte 完整闭环）。
+8. **`CA-02c`（B / F，`task-24`）**：单点插值接入（所有消费者读同一份，OFF 逐字节不变）。
+9. **`D-32 (a)+(c)`（C / F，`task-21`）** + **`D-22`（F，`task-20`）**：抓帧确定性固化 + 门禁不改写用户配置与显式 exe。
+10. **`G0-1..G0-4`（F，`task-16..19`）**：拆分 `main.cpp`（选项表 / `wWinMain` / 相机挂接点 / 插值插入点），降低并行合并冲突。
 
-| D-61 | **MSYS 只转换 argv 路径，不转换环境变量路径（D 的 G1 第二次假 FAIL，我 2026-11-27 11:19 定位）**：D 用 `WEAPON_ANIMATION_OUT=/d/TF2_Native_Worktrees/...`（MSYS 风格）跑门，产品侧 `main_trace.cpp:87 flags::Wide("TRACE")` 拿到字面 `/d/...`，`_wfopen_s` 按「当前盘根相对」解释成 `D:\d\...`（不存在）→ 打开失败静默 return → 门 grep 不到 `scene: anim` 判 FAIL。同一次运行的 bmp（2,582,406 B）/CSV/log 都在，因为 `--capture-frame` 是 **argv**，MSYS2 spawn 时自动转成 Windows 路径。**规则：传给产品的 env 路径必须先 `cygpath -m`**（`D:/...`）；argv 路径可不转但建议统一转。产品无路径转换器，别指望它兜。 | D / 全体 | 已闭环 |
-| D-62 | **CA-02a 提取包已交付（B 2026-11-27 11:18），并暴露 CA-01 v2 一个产品接线缺口**：`native/docs/CA-02a-package/`（6 patch + files/ 全文 + README + CHECKLIST；未合入/未构建/未碰 main.cpp）；基线 `306dffb7` + CA-01 v2（4/4 应用后再 6/6 check rc=0，实 apply 7 文件 sha 全 MATCH）；patch sha 01 `f101db24…`(+110)、02 `6a01dffb…`(+9)、03 `634f7800…`(+10)、04 `93f2d5b3…`(+1)、05 `cb2e0f0e…`(+517 新增 track .h/.cpp)、06 `1f337927…`(+65/−1)，合计 902 行/50,771 B/+712−1。**关键发现**：`demo_header.cpp` 的 scan 入口 `summary={}` 会清掉 `entityTransformLimits.enabled`，而且 CA-01 v2 的 `entityDormantEnabled` 在 `demo_header.cpp` **也没有携带**（探针直接走 readPacketEntities 所以没暴露）→ 产品侧即使按 WIRING「scan 前 set」也会被重置。处置：接受 CA-02a 的 03 patch 顺带携带（含 demo_header.cpp，超出原白名单但必要）；**WIRING-G0.md 需补一句：CA-01 的 enabled 只有配合 CA-02a 才在产品路径里生效**；合入顺序固定 CA-01 v2 → CA-02a；C 在审 CA-02a 时复核这一点。 | B / C / F | 待合入 |
+### Phase 4（M2 → M7 发布收口）
+| 里程碑 | 触发条件 | 目标时间 |
+|---|---|---|
+| **M2 统一翻默认** | Phase 1–3 全绿（含 `LT-1..4` + `CA-03` Clean-Matte 完整验收） | 12 月上旬 |
+| **M3 重生成基线 + 目视** | M2 完成 + D-34 强制 apply + 所有者目视全「是」 | 12 月中旬 |
+| **M4 N28 冻结 & M5 N29 走查** | **第二台 Windows 机器（所有者 12-05 前就位）** 十步走查 + 跨厂商复核 `deviceFlags=0x8` | 12 月中下旬 |
+| **M6 N30 & M7 v0.1.0 私有 Release** | `VERIFY-RELEASE=PASS 14/14` + N29 通过 | **2026-12-23～12-28** |
 
-## 8. v0.2 及以后
-- **动画**：A8（8 向混合）、A11（脚部朝向，附带 B-1）、A12（手势层和受击，按 TE 事件）、A7、D-26、A1d-3
-- **解码保真**：CA-06（法线向量，tf-demo-parser 也错）、CA-07、CA-08、CA-10（VTX/VVD 改用确定算法）、D-28、D-29、D-32a（hltv 事件）
-- **世界**：E2、E5、E6、G-5，以及 T96（如果移出了 v0.1）
-- **架构**：G-3 B5～B6、G-4（拆分 main.cpp，目标少于 12,000 行）、G-6、G-7（evidence 移出仓库）、G-8、G-9、G-11、CA-11（翻转改为一次性修正坐标轴）
-- **UI**：UI-03 之后的项（`--ui-shell` 保持默认关）
-- **功能**：HUD 文字、武器分槽位、火焰和治疗束（N20，前置是 CA-06）、视频导出、LOD1+
+## 6. v0.2 范围与永久不做清单
 
-## 9. 文档索引
-| 文件 | 内容 |
-|---|---|
-| `V0.1-SCOPE.md` | v0.1 范围、已知限制、N29 第二台电脑的准备清单 |
-| `R1-AND-DRYRUN-PLAN.md` | R1 设计更正和摸底跑细则 |
-| `CA-02-INTERP-PLAN.md` | 插值计划 |
-| `CODE-AUDIT-2026-11-26.md` | 代码审核（CA-01～11），以及待各组补审的范围 |
-| `REFERENCE-MAP.md` | 参照总表 |
-| `HP-D32.md`、`2026-11-26/D-32-ADDENDUM.md` | D-32（初稿已作废，以 #6 第 21 条为准） |
-| `RELEASE-POLICY.md`（仓库 docs） | 发布链规则 |
-| `REBUILD-PUBLIC-REPO.md` | 3A 手册 |
-| `G-ARCH-TRACK.md` | G 线规则；状态以本清单为准 |
-| `archive/` | 旧版清单 |
-| D-64 | **FP-1 窗1 G1 = PASS（D 2026-11-27 11:25–11:32）**：`WEAPON-ANIMATION=PASS`、67 行 OK、FAIL 0（`failed assertions:` 段不存在）、rc=0、459 s、锁 RELEASED→FREE。三 sha 前置断言全中：exe `b156de50…` 3,790,336 B、weapon_animation_probe `54196a4e…`、viewmodel_animation_probe `6048e870…`。tick 2000/4000/6000 全 rc=0、bmp 均 2,582,406 B、trace 26,692,160 / 53,074,102 / 64,799,538 B、`scene: anim ` 1,407 / 2,800 / 3,412 行；tick2000 `scene: anim skinned=60 bindPose=36 matrices=1149 gpuSkin=60/1149 boneMismatch=0 poseChanges=65 status=ok reason=run_PRIMARY`、witness `ammopack_medium.mdl frame=2/30`；tick4000 `matrices=1066 poseChanges=239 status=ok`、witness `frame=13/30`。相机 `camera: summary mode=first-person … freezeFrames=1407 modeApplies=1`、`director advanced=1406 violations=0`。突变判别：bind-pose `motionDelta 1.24223→0`、matrix-order `skinLands 82.9222`、bmp 轮廓规则对 identity vs animated 正确判 FAIL（内插值 172>1）、`--model` 78 骨/seq=212/run_PRIMARY/companion 49 帧/unbound 具名拒绝。bmp sha：tick-2000 `58f75d17…`、tick-4000 `7dc9aacb…`、tick-6000 `58f75d17…`（与 2000 同 sha，门未要求相异）。树 HEAD `306dffb7`、dirty 15→15 无 tracked 改动。runcard 已更新 sha `e2d1f81a…`（15,177 B，§4 绝对门路径 + 相对 env，两条坑写入）。**窗2（G2+G3）已授权，pin 明确按 b156de50 记录；F 合入后 exe 必变，runcard 换 pin 是已知预期。** |
-| D-63 | **CA-02a v2 已交付（B 2026-11-27 11:27），v1 原样保留**：包 `native/docs/CA-02a-package/v2/`；6 patch 01 `60fc0e91…` +114（demo_header.h）、02 `6a01dffb…` +9、03 `634f7800…` +10、04 `93f2d5b3…` +1、05 `a183be46…` +108/+453（entity_transform_track.h/cpp）、06 `f3312618…` +71/−1（demo_open_probe.cpp），合计 **+766/−1**、`git diff --check` rc=0；全新树 `306dffb7` → CA-01 v2 4/4 → CA-02a v2 6/6 `--check` OK、apply 全绿、7 文件 sha 全 MATCH（demo_header.h `7882a765…`、track.h `35d3dfe7…`、track.cpp `cfae276c…`、probe `80cc4bec…`）。三处必修落点：① `demo_open_probe.cpp:1241`（`if (entityTransformTrack)` 块内、scan 前）加 `setEntityDormantEnabled(summary,true)`，`entity_transform_track.cpp:177` 降级为兜底并改注释；② `entity_transform_track.cpp:132` 无效句柄返回 false 不写 `*out`，调用点 `:257-266` 先取 hasMoveParent、有效才置 flag，`m_iParentAttachment` 仅有效且 !=−1 时置 → `parentRows`(`:390`) 不再多计；③ CA-01 v2 `README` 新 §7 erratum + §6 第 3 条 + `WIRING-G0.md:38` 改「scan 前 set，且需 CA-02a 的携带」，CA-01 v2 四 patch sha 未变。默认关零副作用：`appendEntityTransformSamples` 首行 `if (!enabled) return;`，v2 改动全在其后；两处 `setEntityDormantEnabled(true)` 默认关到不了。**未合入/未构建/未碰 main.cpp**；C 增量复审中，PASS 后与 CA-01 v2 同批进 F 合入窗口。 |
-| D-65 | **FP-1 窗2 G2 + G3 = 双 PASS（我代跑 D 的 run-g2g3.sh，2026-11-27 11:56:40 → 12:50:55）**：D 的进程 11:40 被切（G2 停在第 5/7 段、无判词无 RELEASED、g3.log 从未生成）→ 判为被切不是失败。代跑脚本 `.scratch/db0-patch/run-g2g3-lead.sh` sha `2233980617cd5d4a960ef1af128deb511635745f91a3518992bdc8bc898efc1f`（门脚本传绝对路径，满足 D-60）。前置断言全中（exe `b156de50…`、wp `54196a4e…`、vmp `6048e870…`）、`PREFLIGHT OK`、`GIT_BEFORE 306dffb7 dirty=15`。**G2** rc=0 / 1974 s / `g2-lead.log` 16,773 B / 158 行 OK / 0 FAIL / 判词第 202 行 `VIEWMODEL-ANIMATION=PASS`；读数 matcha observations=3344、real motion frame count=61、`the applied real animation changes the frame = 41504 (> 0)`、`probe mutations that moved a reading = 5`。**G3** rc=0 / `g3-lead.log` 8,299 B / 137 行 OK / 0 FAIL / 判词第 171 行 `VIEWMODEL-COMPANION=PASS`；witness-c mismatches=0、natural run accepted=956 refused=0、no override in force=-1。`== RESULT G2=0 G3=0`、`== GIT_AFTER dirty=15`（零 tracked 改动）。16 张 bmp sha 见窗2 报告；被切那次的 `g2.log.cut-1140`(5,082 B) 与 `traces/viewmodel-animation.cut-1140/` 已另存留证。 |
-| D-66 | **锁回收两套机制（我 2026-11-27 12:5x 实测，可复用）**：① **proven 锁自动回收** —— owner 被切后 Windows 侧 pid 仍活但 MSYS 侧进程已死（`ps -W` 0 行）、heartbeat 停更，`lockrun.sh` 会自己判定并打印 `STALE-LOCK=RECLAIMED owner=… age=654s reason=owner-dead`，**孤儿锁不用手工删**；② **门级锁不会自动回收** —— `viewmodel-animation-check.sh:161` 的 `LOCK_DIR=.scratch/viewmodel-animation.lock` 用裸 `mkdir` 抢占、退出即检查，被切时留下**空目录**，重跑直接 rc=2 `VIEWMODEL-ANIMATION=FAIL (another viewmodel-animation-check run owns …)`。处置：确认目录为空 → `rmdir` → 再跑（非产品失败）。 |
-| D-67 | **G0-1-DESIGN.md 已交付（subagent g0-design 2026-11-27 12:38）**：`handoff/2026-11-27/G0-1-DESIGN.md` **1027 行 / 88,143 B / sha `c6bd516a573cadc40f82679c4bdea5575e008612e52b9336378bb2faa9b03729`**、UTF-8 无 BOM、仓库零改动。含 132 选项逐项表（84 带值 / 48 纯开关；8 个必须人工判）、25 个 `TF2_NATIVE_*` 环境变量与 `feature_flags.h` 双向差集为空、七类等价负例、六批迁移顺序、R1–R14 风险。**三个待裁决**：① 表目标用符号槽位（建议，因 `--quality` 整体替换的写时机必须留在 `main.cpp:6028-6060`）还是直接指针；② `--player-animation` 是否单列 `kZeroOrOne` 类（建议单列，否则与 `--player-weapons-attach` 语义冲突、真实用法 exit 0→13）；③ `main_cli.h` 5 行 `kValueLessFlagTable` 并入新表（建议并入，但必须 G0-1a 就定）。口径冲突已定：**分批一律以实测 132 为准**（任务书「159 处 else if」任何单一正则复现不出：区间内 129 / 真链 143 / 全文件 255）。 |
-| D-68 | **D-34（门补 argv）仍未落盘**：`handoff/2026-11-27/fp1-d34/` 有 README 4,301 B、apply.sh 2,707 B（fail-closed：PRE-SHA→dry-run→apply→bash -n→POST-SHA，sha `9690ea4e…`）、三份 patch。**实测 t117-merge 三门仍是改前字节**（weapon `8b7286c0…` 1283 行、VA `04c33421…` 1310 行、VC `2b06fcb6…` 1247 行；改后应 `069e1c87…` 1286 / `987da0f9…` 1312 / `e22413e3…` 1249）。runcard §11 顺序写死 **apply → re-pin（旧 pin 作废）→ 再跑 FP-1**。门自身已用 `TF2_NATIVE_WINDOW_SIZE` env + `native/tests/fixtures/gate-settings.ini`（2777 B sha `e44751ee…`）提供画质档，D-34 补的是「argv 显式」而非画质本身。 |
-| D-69 | **六个 teammate 二次崩线（2026-11-27 11:54:27 与 11:55:02）**：anim-root / viewmodel-clock / pose-gate / anim-truth / code-delivery / map-materials 全部 `failed before it finished / left no closing message`（进程被切，非任务失败）。六条恢复指令已逐条发出；恢复后分工：D 窗2（后由我代跑，见 D-65）、A 报 R1-d 进度、C 先落 L14 判据 v2 脚本再复审 R1-c、B 做 CA-02b 准备、E 做 DB-3 的 S1 脚本、F **只核 window 脚本三处不取锁**（C2 整树构建是否覆盖 `native/build-nmake` / header_smoke 失败原文入回执 / write-tree 断言失败即停）。 |
-| D-70 | **G0-1 三个设计问题已拍板（经理 2026-11-27 13:0x）**：① **表目标用符号槽位**（`Slot` 枚举 + main.cpp 侧 `switch`），不用裸指针 —— 理由：10 组 Given/Requested 对与 `--quality` 整体替换决定「何时写 `persistent.render`」必须留在 `main.cpp:6028-6060`，存指针会让 D-40 的覆盖顺序变成未定义行为。② **`--player-animation` 单列 `kZeroOrOne` arity 类** —— 裸开关=on、其它值也当 on 是该臂的真实语义；对位的 `--player-weapons-attach` 裸开关是**拒绝**，若把 48 个纯开关统一成「带值即拒绝」会让这条真实用法从 exit 0 变成 exit 13，属回归。③ **`main_cli.h` 的 5 行 `kValueLessFlagTable` 并入新表**，且必须在 **G0-1a 第一步**就删旧表 —— 否则 `--world-keep-map-winding` / `--world-flip-disp-winding` 两张表各登记一次、trace 打两遍；**禁止两表共存跨批次**。另：分批一律以**实测 132 个长选项**为准，不用任务书的 159/129/143/255 任一数字。 |
-| D-71 | **D-34（门补 argv）裁定：暂不 apply，延到 M2 之后（经理 2026-11-27 13:1x）**。理由：① 三门的画质档已由 **fail-closed 的 gate-settings.ini（2777 B sha e44751ee…，门内做字节校验）** 与 TF2_NATIVE_WINDOW_SIZE env 共同钉死，确定性已经成立，D-34 补的是「argv 显式」这一健壮性，不是确定性。② runcard §11 的顺序是 apply → re-pin → 重跑 FP-1，而 runcard 写这条时 FP-1 尚未跑；现在 G1/G2/G3 **已全部 PASS**（D-64/D-65），apply 会改三门字节（8b7286c0…→069e1c87…、04c33421…→987da0f9…、2b06fcb6…→e22413e3…）并触发 Performance→Standard 的渲染变化 → 三份 PASS 证据与新 pin 全部作废、G2 单门就要再烧 1974 s。③ 结论：三份 PASS 作为 v0.1.0 的有效证据保留；D-34 的 patch 与 apply.sh 原地保留不删，**M2 默认值全绿之后再评估**（届时若做必须整链重跑，不许只补一门）。 |
-| D-72 | **teammate 后端整批不稳定 → 改派 codex subagent（经理 2026-11-27 13:0x–13:2x 实测）**：六个长驻 teammate（anim-root / viewmodel-clock / pose-gate / anim-truth / code-delivery / map-materials）在 11:54、11:55、12:55、12:56 四波**连续** `failed before it finished / left no closing message`，每次都是派发后 10–20 秒内被切，恢复指令重发也立刻再切 → 判定为**运行时不稳定，不是任务本身的问题**。处置：不改任务内容，改派发通道 —— 用 `subagent_codex` 起五个一次性独立 agent（db3-s1 / r1c-judge / win-review / ca02b-prep / fp1-report）承载同样的活；先用 `probe-a` 做 `echo PROBE-OK` 存活探针确认通道可用（返回 PROBE-OK）。**纪律**：每个 codex 任务书里必须写死五条硬约束（不取锁 / 不构建 / 不跑 exe / 不改任何 tracked 文件 / 不碰 native/src/main.cpp）与「只写指定那一个输出文件」。 |
-| D-73 | **codex subagent 通道判定不可用（经理 2026-11-27 13:2x 实测）**：五个一次性任务里，`win-review` / `ca02b-prep` 报文件系统**只读**（创建交付目录 Access denied）但**返回了完整正文** → 由经理代落盘；`fp1-report` / `r1c-judge` / `db3-s1` 报 `Product subagent failure (product: Codex; stage: process; category: process; exit code 3221225786)`（=0xC000013A，进程被信号终止）**零输出**。结论：codex 在本机既不能写盘、进程也不稳，**不再作为派发通道**；长驻 teammate 与 codex 都不稳时改由经理在主线做（本机 ops_bash / ops_edit_file / 正常）。 |
-| D-74 | **合入窗脚本四处安全修补（经理 2026-11-27 13:2x，`bash -n` 通过）**：`D:/TF2_Native_Worktrees/t117-merge/.scratch/f/ca01/run-ca01-ca02-window.sh` 293 行 / sha `425447f39291f7119e317e87afa5e4472f49a55a4a0d921342b57983e0c27a57` → **326 行 / sha `0243f04efc2aee745577a81b8206023c8a0580de4e7cb678d48f1f4cdfda0c5b`**。FIX1（C2 整树 clean 构建必然覆盖 C1 产物，因 `build-cmake.sh:39` 的 `BUILD=native/build-nmake` 与 C1 同目录、`:63-65` 先 `clean` 再全量重编，而 PHASE E 抓帧用的正是 C2 产物）：`:139` 存 `EXE_SHA_C1`、C2 后取 `EXE_SHA_C2`，回执加 `exe_sha_c1 / exe_sha_c2 / c1_eq_c2=YES|NO` 与 `phase_e_uses_exe=<路径> sha=<C2 sha>`，**c1≠c2 直接 fatal**（同源重建逐字节一致是 W1 已证性质 D-56，不一致则下游两帧 pin 全不成立）。FIX2（header smoke 原文进回执）：原 `:169-174` 只 `tail -5` 打控制台、回执只有 rc；加 `header_smoke_log_tail (raw, last 5 lines…)` 与 `reverse_fault_log_tail (raw)` 两段。FIX3（CA-02a write-tree mismatch 收尾）：`:113` 缺 `restore_precommit`（`:97` 有）→ 补上，mismatch 时 `git reset --hard HEAD` 落在 commit1（CA-01 保留、CA-02a 丢弃）。脚本 `:5` 是 `set -uo pipefail` **故意无 -e**，靠显式检查，本身正确。 |
-| D-75 | **DB-3 S1 采集器落盘 + 自测通过 + 四臂基线采集开跑（经理 2026-11-27 13:3x）**：`D:/TF2_Native_Worktrees/t108-materials/evidence/E/DB/db3-s1.sh` **605 行 / 26,392 B / sha256 `b8cde9dd043bbf305453fc3057311c65852098ce3e6682a4ae1175f32cdbba19`**，`bash -n` 通过，`STAGE=selftest` 输出 `DB3-S1-SELFTEST=PASS`（exe pin `b156de50…`/3,790,336 B 命中、四个 fixture sha 全中、`expect` 模式在 pre-DB-3 账本上**正确 exit 4**）。设计裁决：**S1 只采集不当门**，判词 `DB3-LEDGER collected=1 verdict=inconclusive`，退出码 0/1/2/3/4 与真门 0/1 刻意不重合。**两处踩坑已修**：① `hostlock.sh run <owner> <cmd…>` 不认 `--`，`exec hostlock.sh run db3-s1 -- bash "$0"` 会被当成程序名 → `LOCKED-COMMAND-EXIT rc=127`（锁已 ACQUIRED 后 1 秒内释放），改成 `run db3-s1 bash "$0"`；② 账本键值原为多字段同行（`refused_rows=67 rows_reason_moving=67 …`），`grep -m1 "^key=" | cut -d= -f2-` 会带出整行尾巴 → 改成**一行一键**，随后四条不变量在真实 W3 trace 上全绿（off：`refused 67 = skippedMoving 67 + skippedUnknown 0`、`drawn 86 + refused 67 = total 153`、`facesDrawn 3246 + facesSkipped 386 = brushFaces 3632`；on：`drawn 86 + dynamic 18 + refused 49 = 153`、`3246 + 318 + 68 = 3632`、动态头 `models=18` 与逐模型行数一致）。首臂 `up-off` 已完成：rc=0 / 53 s / trace 1,514,465 B / 8,921 行 / frame 2,582,406 B sha `87eed5d14489add4557d3f124086a7d02ddc914e8c067e8c4fc95a8f67d707e7` / `colors=12529 top_frac=0.014092`，**账簿 `total=173 drawn=100 skippedMoving=73 skippedUnknown=0 facesDrawn=1182 facesSkipped=476 brushFaces=1658` 与 brush-entity-check 头部注释的声明常量逐项相同**；类构成 func_door 14 / func_nobuild 17 / trigger_multiple 10 / func_regenerate 8 / func_respawnroomvisualizer 8 / func_respawnroom 4 / func_physbox_multiplayer 4 / trigger_hurt 3 / func_nogrenades 2 / trigger_once 1 / trigger_capture_area 1 / dispenser_touch_trigger 1，**全部 73 行 `reason=moving`**（印证 A5 的死结：DB-3 前无法从 trace 区分 nodraw 与 dynamic）。 |
-| D-76 | **DB-3 S1 四臂基线采集完成 = `DB3-LEDGER collected=1 verdict=inconclusive`（经理 2026-11-27 13:39:36–13:47:28，锁 owner=db3-s1，退出后 FREE）**：exe 全程 `b156de50…` 3,790,336 B（= W1/FP-1 那只；**CA-01/CA-02a 合入后重建的 exe 只能当验收 pin，不能当基线**，故本次采集赶在合入窗之前完成）。四臂串行、每臂帧号对齐（UP tick 1200 / SW tick 63000）、帧均 1264x681。**up-off** rc=0/53 s、trace 1,514,465 B/8,921 行、帧 `87eed5d14489add4557d3f124086a7d02ddc914e8c067e8c4fc95a8f67d707e7`、`colors=12529 top_frac=0.014092`，账簿 `total=173 drawn=100 skippedMoving=73 skippedUnknown=0 facesDrawn=1182 facesSkipped=476 worldFaces=13497 brushFaces=1658`（**与 brush-entity-check 头部常量逐项相同**），类构成 func_nobuild 17/func_door 14/trigger_multiple 10/func_regenerate 8/func_respawnroomvisualizer 8/func_respawnroom 4/func_physbox_multiplayer 4/trigger_hurt 3/func_nogrenades 2/trigger_once 1/trigger_capture_area 1/dispenser_touch_trigger 1 = 73/476。**up-on** rc=0/49 s、trace 1,257,401 B、帧 `87eed5d1…`（**与 up-off 逐字节相同**），`skippedMoving=47 facesSkipped=360`，动态头 `models=26 faces=84 triangles=168 check=pass`，26 = func_door 14 + func_respawnroomvisualizer 8 + func_physbox_multiplayer 4 —— **A1 的 `173 = 100 + 26 + 47 + 0` 在真实数据上成立**。**sw-off** rc=0/63 s、trace 23,567,732 B/142,608 行、帧 `6a74e44df380316aed77b93860e69907a452948fd66416d020224b032eb8b370`、`colors=39023 top_frac=0.043771`，`total=153 drawn=86 skippedMoving=67 facesSkipped=386 brushFaces=3632`；**sw-on** rc=0/62 s、`skippedMoving=49 facesSkipped=318`、动态 18 = func_door 10 + func_respawnroomvisualizer 8，**配平 `153 = 86 + 18 + 49 + 0` 成立**，帧与 sw-off 也逐字节相同。**A5 死结被四臂实测钉死**：四臂每一条拒绝行都是 `reason=moving`（73/47/67/49 条），`nodraw-clip` 与 `unknown-class` 各 0 —— DB-3 之前**无法**从 trace 区分 dynamic 与 nodraw，这正是 DB-3 存在的理由；S1 因此用固定常量判并留 `rows_reason_*` 三行作前后对照，`STAGE=expect` 在今天的新账本上正确 exit 4。**两个算术陷阱**（DB-3 断言口径）：① 动态头 `faces=` 只数真正进了三角形缓冲的 face，不等于逐行 `faces=` 之和（up 84 vs 116，差 32 = physbox 24 + visualizer 8；sw 60 vs 68，差 8），**配平必须用逐行求和**；② `func_physbox_multiplayer`/`func_respawnroomvisualizer` 行 `triangles=0 firsttriangle=0 bounds=(0,0,0)..(0,0,0)`，`faces×2==triangles` 不普遍成立。产物 `evidence/E/DB/db3-baseline-20261127/`（106 MB，每臂 10 个文件）：`LEDGER.txt` 6,924 B `25948f2179769ea6ceff544791faafdb0f9648d3abb65464814ad55a9639b8ef`、`BASELINE-PIN.txt` 1,867 B `187775ea…`、`selftest.txt` 1,970 B `60655791…`；结果文档 `evidence/E/DB/DB-3-BASELINE-20261127.md` 171 行/10,629 B `1497ea29b8c6acde1f0e714e9e6e83a8e2f1c2b8d7c3713a353d0b9e3ad87dcd`。**踩坑**：原始 trace 是 CRLF，`grep 'reason=moving$'` 必须用去 CR 的 `trace.lf.log`（第一版统计全 0 就是这个原因）。 |
-| D-77 | **合入窗脚本定版：tree 常量改真值 + PHASE A 改非阻塞 + d42 重定向修复（经理 2026-11-27 14:0x–15:0x）**：`D:/TF2_Native_Worktrees/t117-merge/.scratch/f/ca01/run-ca01-ca02-window.sh` **367 行 / sha256 `3496625b9615966b0aaf6e3853d63a18ec7251206430d7c683ca8c4410a2df73`**。三处改动：① `TREE_CA01` 由预演值 `91b3a735…` 改为真仓库 throwaway index 算出的 `4c8acb34c7332899b81111cace866bf1b5b295ee`、`TREE_CA02` 由 `7f1709d2…` 改为 `a600bd5c281b14041c8a906114c742224d93065d`（预演树由 `git archive 306dffb7` 展开，`.gitattributes` 的 `-text` 规则让它少 39 个 evidence 条目，base 树是 `13dc628a` 而非预演的 `94a3764e`；两次真跑的 tree 断言均按真值命中，证明修正正确）；② PHASE A（63000 两跑）由 fatal 改为**非阻塞**，判词 `rerun_verdict=both-arms-guard-OK / INVALID-GUARD / arm-failed`（REVIEW FIX 6，理由：playback-speed 32 组合受 D-32 影响，不该挡住整个合入窗）；③ PHASE E 的 python heredoc 把判词 print 到 stdout、从不写 argv[2]，`d42.txt` 永远不存在 → `d42=` 空 → dims 断言必红；加 `> $adir/d42.txt` 重定向修好（REVIEW FIX 7）。**这个 bug 让 PHASE E 假 FAIL 一次，帧本身是好的（1264x681、colors=4102、非空白）。** |
-| D-78 | **`rerun-63000.sh` 两处修复（经理 2026-11-27 14:03 + 15:1x）**：**149 行 / sha256 `17289dab9465798926697753424bf7972b6a3ae15f167507a114e70afe2bd23e`**。① `:22` 原文 `local n="$1" adir="$OUT/run$n"` —— 同一条 `local` 语句里后面的 `$n` 还没赋值，`set -u` 下直接 `n: unbound variable` 退出；**说明该脚本从未成功跑过一次**（第一次合入窗 14:03:38 就死在这，`rerun_rc=1`）。拆成两行修好。② 按所有者 D-83 新规加 **fail-closed 守卫**：`guard_selfcheck()` 现场造 4x4 BMP 用同一读取器回读、`run_one` 在 `guard.txt != OK` 时 `return 4`、主流程 `exit 4`；BMP 读取器改**纯 Python**（不依赖 PIL），判据 `dims==1264x681` 且 `colors>=2000`。 |
-| D-79 | **CA-02a v2 的字段落进错误 struct → 合入窗 PHASE C1 构建失败；v3、v4 相继修复（经理 2026-11-27 14:0x–14:45）**：第一次合入窗（14:03:38）PHASE A 因 `rerun-63000.sh` unbound 死；第二次（14:04:34）A 过、B 两个 commit 全成（commit1 `844e9d25…` / commit2 `b1443cf0…`），**PHASE C1 build-target rc=2 secs=12**：`native/src/demo_header.cpp(241): error C2039: entityTransformLimits 不是 tf2::native::DemoNetworkSummary 的成员`（`:262` 同）。根因：v2 的 `01-demo-header-h.patch` 第二个 hunk 是 `@@ -547,6 +621,29 @@ struct DemoRecordingClassification {`，三条上下文锚 `bool serverInfoHltv` / `bool serverInfoReplayBit` / `const char* label` 在基线 `306dffb7` 的 `DemoRecordingClassification`（`:542/:543/:544`）与 `DemoNetworkSummary`（`:1041/:1043`）**各出现一次**，`git apply` 取第一处 → 20 个 `entityTransform*` 成员落进 `DemoRecordingClassification`；而全部消费者（`native/src/demo_header.cpp:241/:262`、`native/src/entity_transform_track.cpp:170/:178`、`native/tools/demo_open_probe.cpp:1234/:1235`）读的都是 `summary`（`DemoNetworkSummary`）。**不是合入引入的**：合并态 `demo_header.h` sha256 `7882a765…` 与包内参照文件**逐字节相同**。C 侧没抓到是因为 `CA-02A-CHECKLIST.md:3` 明写「未构建」、#1/#2/#3 全标成 F 合入期工作。处置：`git reset --hard 844e9d25` 丢掉 CA-02a，实测 **CA-01 v2 单独可构建可自测**（`build-target.sh tf2_demo_native entity_dormant_probe` rc=0、`--self-test` → `SELF-TEST OK: 78 assertions`）。→ **v3** 把 23 行块搬到 `DemoNetworkSummary` 里 `std::int32_t cameraCapturePacketTick = -1;` 之后（该行在基线唯一，无法挑错位），构建通过；→ **v4** 修 `06-demo-open-probe.patch` 打印块位置（v3 的打印块嵌在 `if (cameraTrack) {` 内，不带 `--camera-track` 一行不打印）。教训：**patch 上下文在同一文件里出现多次必须换唯一锚；补丁包验收里「编译一次 + 跑一次真扫描」不是可选项**（即所有者 D-82 新规的由来）。 |
-| D-80 | **合入窗 v4 跑通 PHASE A–D（B/C/D 全绿），死在 PHASE E 的脚本 bug（经理 2026-11-27 15:12:47–15:38:14，锁 owner=F-code-delivery，退出后 FREE）**：起点 HEAD `306dffb7`、tracked=0。**A**（非阻塞）`rerun_rc=0`、`arm_rcs run1=0 run2=0 guard=OK`、`determinism=DIFFER`。**B**：`staged1=7 write_tree=4c8acb34…` → **commit1 `84162234b191f86a759e7b734d5a6e0ed055158b`**（CA-01 v2: entity dormant gating, default off）；`staged2=7 write_tree=a600bd5c…` → **commit2 `82c0d3900985296e668154bc262b93ad109176e7`**（CA-02a v4: entity transform track sampling, default off）；`final_merged_tree=a600bd5c281b14041c8a906114c742224d93065d`。**C1** build-target `rc=0 secs=140 warnings=0 errors=0` → `tf2_demo_native.exe` 3,798,528 B `2163ef391b67ec5ef59a8010f2f7d33c603de8ac2d433aa2830d8988e9fd9a16`、`entity_dormant_probe.exe` 448,512 B `993d6b92…`、`demo_open_probe.exe` 1,178,112 B `99cdeefc…`。**C2** build-cmake clean 全量 `rc=0 secs=277 warnings=0 errors=0 exe_count=57`、**`c1_eq_c2=YES`**（两次构建逐字节相同 → 构建确定）。**D** 全绿：header smoke rc=0（toolchain 等价编译，`header_smoke.bat` 的 vcvars 本机不可用）；反证 TU 命中 `native/include/demo_header.h(548): error C2338: static_assert failed` rc=2、恢复后 sha `272964d2…`；`entity_dormant_probe --self-test` → `SELF-TEST OK: 78 assertions`；探针 armed `--scan --entity-transform-track --entity-transform-stride 4` → `entity_transform_rows=305764`、lifetimes=4681、entities=672、bytes=15751894、dropped=0、stopped=0、stride=4，plain `--scan` 的 `entity_transform_` 行数 **0**（默认关干净）。**E 假 FAIL**：`arm-64161-final rc=0 bmp_sha=6bb0efb3… dims=1264x681 colors=4102 blank=no` 后紧接 `cat: d42.txt: No such file or directory` → `FATAL: arm-64161-final dims not 1264x681`（原因见 D-77 ③）。回执 `t117-merge/.scratch/f/w1-20261127/COMMIT-RECEIPT-ca01-ca02.txt` 81 行 / sha256 `b874dbeac30f909c2342f34100fadad4d0303f5161340f3d91ff24391c35ef42`。**注意：本轮演练与合入窗覆盖了 `native/build-nmake/` 的产物，`K11` 等脚本默认 exe 已从 W1 的 `b156de50…` 变成合并态 `2163ef39…`，任何以该路径为默认输入的门都必须重核 pin。** |
-| D-81 | **64161 帧 A/B 判决 DIFFER：帧由构建决定，不由 argv 决定（经理 2026-11-27 15:33:11–15:38:14，锁 owner=F-code-delivery）**：脚本 `.scratch/f/ca01/v4/ab-64161.sh` 125 行 / sha256 `4bd306334574c350bdb36cb3b44dd8d7aeb48723cb03e08b6037182af5a565fa`；两臂 **argv 逐字节相同**（snakewater tick 64161、`--window-size 1280x720 --quality standard --playback-speed 8 --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 --animation-blend posegrid --player-animation off`）、settings 从 L7-reshoot seed 复制且 launch 前后 sha 一致（pre `77bf744c…`/`56e6d6f9…`，post `9fbf6668…`/`2090a903…`），**只有 exe 不同**：merged-v4 `2163ef39…` 3,798,528 B → bmp `6bb0efb331bd47247d15b2ff094abaefafba84e13a8788a07c7d7ebf5ca12953`；w1-b156de50 `b156de50…` 3,790,336 B → bmp `ea5ac37e5d11f12991368ff1f82cdf1c0bbb85563afe84424cbe5202facc30b3`；两臂 rc=0、secs=151。回执 `ab-64161/AB-RECEIPT.txt` sha256 `4f4014a3eb292f5aa5ea7425273943769fbdd868f37e8a980015d3df83e1bd63`。**三条结论**：① CA-01 v2 + CA-02a v4 **都默认关，却改变了 64161 帧** → 渲染不是「默认关 = 零影响」，二进制层面任何变化（代码布局/浮点/初始化顺序）都足以移帧，**「默认关零回归」只能靠逐字节 pin + 同一 exe 成立，跨 exe 比较无效**；② `6bb0efb3` 这个被 STATUS-1030 判为「作废 pin」的值**被合并 exe 精确复现** → 它不是坏 pin，而是**另一个构建**的 pin（与 STATUS-1030 记「基线 exe 71eae6a7 用同 argv 也复现不出」相容：帧由构建决定）；③ **64161 帧在两个稳定值之间二选一**，与 63000 两跑「同两个哈希 `c6bb0abd…` / `9c0e8460…` 顺序互换」属同一类现象 → 抓帧路径存在**启动期不确定性**（候选：首帧相机/缓存预热/PVS 首帧），与所有者 15:04 把 63000 定性为确定性失败（D-32 方向）一致，但新证据表明 **64161 也不安全**。→ **pin 策略必须改为「同 exe 逐字节 pin」，§6.2 pin 表要据此重钉。** |
+- **移出 v0.1（v0.2 排期）**：`D-26`（拖进度条动画重置）、`D-28/29`（string table 历史/动态基线）、`T96/L8 v8c`（四臂未过已移出）、`A8/A11/A12`（动画移植未完成项，蹲/受击保持 opt-in）、高配光照（`dlight`、实时阴影、高配 Phong/Rim/Bump/HDR/Bloom）。
+- **永久不做**：`LOD1+`、受击动作（`R4`/FLINCH）、布娃娃。
 
-## 2026-11-30 16:20 窗口同步（lead）：LT-3 与 chase 已落刀，合并后复核通过
-> 本节为落刀证据。§0「当前状态」快照（11-29 14:24）的 HEAD / 构建 / D-95 一栏已过期，HEAD 与构建两栏以本节为准；D-95 未收口的事实不变。
-
-| 项 | 值 |
-|---|---|
-| 本地 / 远端 HEAD | `28ced450`，分支 `task/merge-all`，`origin/task/merge-all` 同 SHA |
-| 工作树 | tracked 无未提交差异；未跟踪项含 `.scratch`、`evidence`、`work/`、四个构建目录 |
-| LT-3 合入 | `63e51d80` `feat(lt3): model lightwarp runtime support -- flag, cbuffer z, VTF/LUT upload, capture line`，14 files +1081-4（native 8 + 新增 tools 6） |
-| LT-3 合入门禁 | `LT3-GATE=PASS`：build rc=0、errors=0、warnings=0、exe_count=63；探针基线差分 `pass=36 no-selftest=15 fail-baseline=9 regressed=0`；A 栏 capture PASS（`capture: model-lighting arm=1 …`，R3 warp still Parsed） |
-| LT-3 合并后复核 | clean rebuild `exe_sha=f9631d17010db39cd41b37faf1a92db4109102c3c1ad1746d808721c32bb6b73`；repin 两族 SAME：alpha `ea5ac37e…` colors=29883 / beta `605c78ea…` colors=26637（tick 64161 / 26866） |
-| chase 合入 | `28ced450` `feat(camera): chase/third-person observer camera with trace diagnostics`，4 files +488-12。内容 = C 审过的 v2 本体 `b3206adf` + trace `viewEntity` overlay，合成一次事务补丁 `d4a992e0` |
-| chase 合入门禁 | `work/lead/chase-land-gate.sh` → `CHASE-LAND=PASS`：patch sha / apply-check / 结构判据（`viewEntity=%d` 3 处、`chaseTargetResolved` 4 处）/ clean build rc=0 errors=0 warnings=0 exe_count=63 |
-| chase 合并后复核 | clean rebuild `exe_sha=9a6dddc81ddaef779ea07d4c6ccd824e81dc09e035774e155e4cbbd5674aa9de`；repin 两族 SAME **且与 chase 落刀前完全同值**（alpha `ea5ac37e…` / beta `605c78ea…`）⇒ 默认关逐字节不变在合并后成立 → `CHASE-POSTMERGE=PASS` |
-| L14 验收（落刀前） | `L14=PASS`，report OK=20 FAIL=0：默认关四臂 bmp 全等 `1c93a18a…`、归一化 trace 全等 `1f5a483e…`、`chase_lines_off=0`；ON 臂 `applied_chase_lines=501` `refused_lines=0`；四帧 `viewEntity` 全 L1 且 `m_iClass` 非 0，`DISTINCT-CLASSES` 4（9/1/4/3）；debug 优先臂 grounded |
-| LT-4 | `task-46` in_progress，owner `lt4-runtime2`（独立树 `D:/TF2_Native_Worktrees/t44-lt4-r2`，base `63e51d80`）；首个 agent 无收尾即退出、已换人重派 |
-| 磁盘 | D: 13 G 空闲（98%）；`native/build-nmake` 为合并树当前构建 |
-
-两条门禁坑（已固化进脚本，后续落刀复用）：
-1. **新增编译输入必须先进索引**：patch 带来 `native/include/chase_camera.h` / `native/src/chase_camera.cpp` 时，`native/cmake/gen-build-stamp.cmake` 的 D-90 会拒绝为「含未跟踪编译输入的树」写身份，构建以 `cmake_build_rc=2` 失败且**零编译错误**（本次就是靠 exe sha 没变才发现）。正确顺序是 apply 后 `git add` 这两个文件再 build；`TF2_IDENTITY_ALLOW_UNTRACKED=1` 写出的 `git-untracked-v1` 身份任何门禁都不认，不能用。
-2. **持锁驱动内再取锁会自锁死**：driver 已持 hostlock + lockrun 时，内部会自行 acquire 的脚本（`repin-two-families.sh`）必须传 `--unlocked`，否则子进程永久排在父进程持有的锁后面（本次现场：`LOCKED owner=lead-lt3` + `queue_head=…-repin-alpha`）。
-
-## 2026-11-30 16:57 window — 源码类（worktree 家族）清理
-
-- 63 个 worktree 删到 **5 个**（保留：D:/TF2_Native_Test 对象库、t117-merge 合并主树、t44-lt4-r2、t46-lt2-r2、TF2_Native_Animation_Integration 创始锚点）。58/58 `git worktree remove` 成功，0 失败。
-- 回收 **85,846 MB（83.8 GB）**；D: 可用 ≈13 GB → **95.3 GB**。对象库与分支未动（198 分支 / 255 refs，HEAD 36ed20be）。
-- 删前保全：34 个脏树存 `git diff` + status + 未跟踪 tgz 到 `work/lead/salvage-wt/`（578 MB / 103 文件）；唯一真丢风险的 detached 树 t114-tmpdry 的 7 个未推送提交已钉分支 `salvage/D_TF2_Native_Worktrees_t114-tmpdry`（fa87a5d8）。
-- 另删路径折叠残留：C:/c（51 M，含 .venv-html-to-docx）、C:/e、D:/d、空壳 D:/TF2_Native_Build（7.5 M）、t117-merge 内 `c/`（2.5 M，LT-1 门禁抓帧）。清单 `work/lead/deleted-strays.txt`。
-- 报告 `work/lead/WORKTREE-CLEANUP.md`；数据 `work/lead/wt-audit.tsv`、脚本 `work/lead/wt-remove-explicit.sh`、日志 `.scratch/wt-remove.20261130-1652.log`。
-- 未清（按需）：t117-merge/.scratch 9.4 G、E:/tf2-work 27 G。
-
-## 2026-11-30 17:19 window — LT-4 落地（ambient cube 运行时支撑）
-
-- 门禁 `work/lead/lt4-land-gate.sh` + `lt4-land-driver.sh`（hostlock lead-lt4 + lockrun）→ **LT4-LAND=PASS**：patch sha 6b22a6c0 / apply-check / 结构四项（capture: ambient-cube 在 native_renderer_frame.cpp、--ambient-* 解析 5 处、lightingParams.w 唯一写者 + arm 谓词、两个门禁脚本可执行）/ clean build rc=0 errors=0 warnings=0 exe_count=63 / probes pass=36。
-- 落库 **426d4530** feat(lt4): ambient cube runtime support -- flag, cbuffer w, capture, gates，9 files +584-6，push 28ced450..426d4530。
-- 门禁自身两处错判已修：capture 行在 `native_renderer_frame.cpp` 不在 main.cpp；w 写者 grep 应打 `lightingParams` + `ambientCubeArmEffective() ? 1.0f : 0.0f`。
-- postmerge（`lt4-postmerge-verify.sh`）clean rebuild PASS：exe_sha 099aaeca（与门禁构建一致），errors=0 warnings=0 exe_count=63，probes 36/24，结构 9 文件。
-- **清理副作用修复**：`repin-two-families.sh` 的 PINLIB 默认指向已被删除的 `t129-d847-preclose/pin-lib.sh`（第一次 repin rc=2）。pin-lib.sh 只存在于该 worktree 的未跟踪文件里，已从 salvage 包恢复 → `D:/TF2_Native_Worktrees/_shared/pin-lib.sh`，并把脚本第 33 行默认值改指 _shared。**教训：ad-hoc 工装落在 worktree 里会随 worktree 一起消失，凡被脚本默认引用的文件必须放在 _shared/。**
-
-### LT-4 合并后复核（补记 17:2x）
-
-- postmerge clean rebuild PASS：exe_sha `099aaecaebed62a1dbadd91632edf5b9b11ab2f7000b9defe22685a8cbd99ccb`，errors=0 warnings=0 exe_count=63，probes 36/24，head 9 文件。
-- repin 两族 **SAME**（与 LT-4 前完全一致，默认关逐字节不变）：alpha `ea5ac37e…` colors=29883 / beta `605c78ea…` colors=26637，receipt-check 均 PASS。日志 `.scratch/lt4-repin-20261130091845`。
-- `task-46` 关闭。**LT-1/3/4 全落刀并通过默认关不变性；LT-2 仍在跑（task-48）。**
-
-### 磁盘清理第二轮（17:34 完成）
-
-- 删 `t117-merge/.scratch` 四个大目录（`a1d` 4588 MB / `f` 2462 MB / `db0-patch` 1503 MB / `fp1-gates` 324 MB）：**9.4 GB → 709 MB**。
-- 删 `E:/tf2-work` 全树（27 GB，含 5 个游离 .git：pgen / pgen6 / pgen7 / base-b2f8fce3 / a-series）：已不存在。
-- 删除清单（139,360 行含大小）`work/lead/deleted-scratch-manifest.txt`；因本 MSYS 无 gzip，未压缩（13.3 MB）。
-- 磁盘：D: 可用 13 GB → **103.7 GB**，E: → **156 GB**。两轮合计回收约 **120 GB**。
-- 现状快照文档：`D:/TF2_Native_Delivery/handoff/PROJECT-STATUS-2026-11-30.md`（136 行）。
-### 2026-11-30 17:45 暂停（所有者要求）
-
-停点：两轮磁盘清理 + 现状文档完成之后，不再启动新合并/验证。
-
-- 在飞：LT-2（task-48，`lt2-runtime`，树 `D:/TF2_Native_Worktrees/t46-lt2-r2`）**未提交** 6 文件 +439/−26，无报告，未过门禁；已要求代理停下，工作树原样保留。
-- 已收口：LT-3 `63e51d80`、chase `28ced450`、LT-4 `426d4530`，三次合并后复核 + repin 两族 SAME（alpha `ea5ac37e…` colors=29883 / beta `605c78ea…` colors=26637）。
-- 磁盘：工作树 63→5；`.scratch` 9.4 GB→709 MB；`E:/tf2-work` 27 GB 已删；D: 可用 103.7 GB，E: 156 GB；两轮合计约 120 GB。
-- 现状快照：`D:/TF2_Native_Delivery/handoff/PROJECT-STATUS-2026-11-30.md`（含第 11 节暂停快照）。
-- 恢复顺序：① 看 LT-2 diff 是否够格建 `lt2-land-gate.sh`；② D-95 方向 A 口径要 owner 书面确认；③ 攻 D-21 整链绿。
+## 7. 所有者待办（需你拍板）
+1. **第二台 Windows 电脑（12-05 前）**：用于 M5 N29 干净走查及 AMD/Intel 跨厂商复核 `deviceFlags=0x8`。
+2. **M2 翻默认档位确认**：`LT-1..4` + `CA-03` 返工全绿后，确认 M2 是否直接将 `clean-matte` 设为默认视觉档。
+3. **3A 公开库解封**：完成 3A 阶段 1–2 前，保持 `tf2-demo-player-native` 推送 `DISABLED`。
