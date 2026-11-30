@@ -132,7 +132,10 @@ MAP="${MATERIAL_MAP:-cp_snakewater_final1}"
 DEMO="${MATERIAL_DEMO:-D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem}"
 # A frame in which the weapon pass runs as well, so "the atlas did not leak into
 # the weapon" is a statement about a draw that happened.
-POV_DEMO="$TF/demos/autorecord_2026-07-02_13-26-46.dem"
+# D-21 input migration (owner ruling 2026-11-30): the tf/demos autorecord is
+# permanently gone; MATERIAL_POV_DEMO lets verify-all point at the surviving POV
+# recording without editing this default.
+POV_DEMO="${MATERIAL_POV_DEMO:-$TF/demos/autorecord_2026-07-02_13-26-46.dem}"
 POV_TICK=2000
 VM_MODEL="models/weapons/v_models/v_scattergun_scout.mdl"
 # The map's largest surface: 80256 triangles, every one of them in the reference
@@ -593,7 +596,7 @@ run_product full "$DEMO" "$TICK"
 assert_eq "full rc" "$RC_full" "0"
 FETCH=$(grep -ao "gpu: world material-fetch .*" "$TRACE_full" 2>/dev/null | head -1)
 PLAN=$(grep -ao "gpu: world atlas-plan .*" "$TRACE_full" 2>/dev/null | head -1)
-ISO=$(grep -ao "gpu: world isolation .*" "$TRACE_full" 2>/dev/null | head -1)
+ISO=$(grep -ao "gpu: world isolation weaponDrawsWithWorldAtlas=.*" "$TRACE_full" 2>/dev/null | head -1)
 ATLAS=$(grep -ao "gpu: world atlas .*" "$TRACE_full" 2>/dev/null | head -1)
 VIS=$(grep -ao "gpu: world vis .*" "$TRACE_full" 2>/dev/null | head -1)
 printf '%s\n%s\n%s\n%s\n%s\n' "$FETCH" "$PLAN" "$ISO" "$ATLAS" "$VIS" > "$OUT/product-readings.txt"
@@ -752,7 +755,7 @@ PAUSE=0
 run_product weapon "$POV_DEMO" "$POV_TICK" --viewmodel "$VM_MODEL" --viewmodel-fov 90
 PAUSE=1
 assert_eq "weapon frame rc" "$RC_weapon" "0"
-ISO_W=$(grep -ao "gpu: world isolation .*" "$TRACE_weapon" 2>/dev/null | head -1)
+ISO_W=$(grep -ao "gpu: world isolation weaponDrawsWithWorldAtlas=.*" "$TRACE_weapon" 2>/dev/null | head -1)
 # The trace carries one pass-order line per rendered frame. The FIRST one is the
 # startup frame that runs before the world pass has drawn anything
 # (worldPass=0 viewModelPass=0 drawCalls=0; measured 2026-11-04 on 9219baf), and
@@ -1018,7 +1021,7 @@ if [ "$MUTATION" -eq 1 ]; then
     echo "MATERIAL-COVERAGE-MUTATION=FAIL"; exit 1
   fi
   run_product m3 "$POV_DEMO" "$POV_TICK" --viewmodel "$VM_MODEL" --viewmodel-fov 90
-  M3_ISO=$(grep -ao "gpu: world isolation .*" "$TRACE_m3" 2>/dev/null | head -1)
+  M3_ISO=$(grep -ao "gpu: world isolation weaponDrawsWithWorldAtlas=.*" "$TRACE_m3" 2>/dev/null | head -1)
   M3_LEAK=$(rval "$M3_ISO" weaponDrawsWithWorldAtlas)
   if [ "${M3_LEAK:-0}" -gt 0 ] 2>/dev/null; then
     echo "  MUTATION-CAUGHT=PASS (m3: weaponDrawsWithWorldAtlas=$M3_LEAK while the forward run read 0)"

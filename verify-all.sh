@@ -233,6 +233,11 @@ ORACLE_SAMPLE=40
 
 OUT=evidence/verify
 mkdir -p "$OUT"
+# D-21 input migration (owner ruling 2026-11-30): tf/demos/autorecord_2026-07-02_13-26-46.dem
+# is permanently lost. The surviving POV recording is on E:; steps that accept a
+# demo by environment get it from here, so the gates' historical defaults stay
+# intact and the substitution is visible in one place.
+D21_POV_DEMO="${D21_POV_DEMO:-/e/demo测试/cp_sultry_b8a/POV/autorecord_2026-06-16_21-42-44.dem}"
 . "$(dirname "$0")/tools/gate-lib.sh"
 rc_all=0
 # A gate may be SKIPPED when an input it needs is genuinely absent, but only by
@@ -669,7 +674,7 @@ step "14/30 entity property slot freshness (the rule must take the later write)"
 # renderer calls agree. mutate.sh m11 deletes the freshness term and requires this
 # step to refuse, with bagel held unchanged.
 SLOTF="$OUT/14-slot-freshness.txt"
-bash slot-freshness-check.sh > "$SLOTF" 2>&1
+SLOT_FRESHNESS_POV="$D21_POV_DEMO" bash slot-freshness-check.sh > "$SLOTF" 2>&1
 cat "$SLOTF"
 SF_OK=$(grep -c '^  OK   ' "$SLOTF" || true)
 SF_STALE=$(sed -n 's/^SLOT-FRESHNESS=PASS (.*POV chosenStale=\([0-9]*\).*/\1/p' "$SLOTF" | head -1)
@@ -683,7 +688,7 @@ else
   echo "SLOT-FRESHNESS=FAIL (assertions_ok=${SF_OK:-0}, POV chosenStale=${SF_STALE:-none})"; rc_all=1
 fi
 SLOTMUT="$OUT/14-slot-freshness-mutation.txt"
-bash slot-freshness-check.sh --mutation > "$SLOTMUT" 2>&1
+SLOT_FRESHNESS_POV="$D21_POV_DEMO" bash slot-freshness-check.sh --mutation > "$SLOTMUT" 2>&1
 if grep -q 'MUTATION-CAUGHT=PASS' "$SLOTMUT" && grep -qc '^  FAIL ' "$SLOTMUT"; then
   SF_RED=$(grep -c '^  FAIL ' "$SLOTMUT")
   echo "SLOT-FRESHNESS-MUTATION=PASS (2/2 perturbations caught, red_lines=$SF_RED)"
@@ -1515,6 +1520,14 @@ step "28/30 world geometry at the pinned pose (every empty pixel is the map's ow
 GEOMETRY_OUT="$OUT/28-world-geometry"
 mkdir -p "$GEOMETRY_OUT"
 GEOMETRY_LOG="$GEOMETRY_OUT/geometry.txt"
+# D-21 step 28 (owner constraint 2): the replacement cp_sultry recording renders
+# real geometry (98% world coverage) but its scene CANNOT satisfy this gate's
+# pl_odyssey-specific contract: unexplained=341 (a real hole), the enclosed
+# component fails the needle/fill rule, sky-mask reach is 21% vs the required
+# >=99% degenerate view, depth saturation is 0 and one seam id is absent.
+# Re-pinning would invert "no holes" into "pin the hole", so the geometry half
+# deliberately stays on its SKIP path (missing default recording) rather than
+# being re-pinned. The sky half (world-sky-gate-check.sh) still runs green.
 bash world-geometry-hole-check.sh > "$GEOMETRY_LOG" 2>&1
 GEOMETRY_RC=$?
 tail -10 "$GEOMETRY_LOG"
@@ -1629,7 +1642,7 @@ COV_OUT="$OUT/29-world-materials"
 mkdir -p "$COV_OUT"
 COV_LOG="$COV_OUT/coverage.txt"
 MATERIAL_COVERAGE_OUT="$COV_OUT/evidence" MATERIAL_COVERAGE_SCRATCH="$COV_OUT/scratch" \
-  bash material-coverage-check.sh > "$COV_LOG" 2>&1
+  MATERIAL_POV_DEMO="$D21_POV_DEMO" bash material-coverage-check.sh > "$COV_LOG" 2>&1
 COV_RC=$?
 tail -10 "$COV_LOG"
 COV_OK=$(grep -c '^  OK' "$COV_LOG" || true)

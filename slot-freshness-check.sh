@@ -12,16 +12,17 @@
 #   bagel, server tick 129277, entity 1
 #     LocalPlayerExclusive   written at 129277  -> the rule picks a FRESH slot
 #     NonLocalPlayerExclusive written at  56148  -> 73129 ticks stale, not chosen
-#   POV autorecord_2026-07-02_13-26-46, entity 3
-#     LocalPlayerExclusive   written at  51596 and never again -> frozen
-#     NonLocalPlayerExclusive written at  53976 / 54623 / 55394 -> fresh
+#   POV autorecord_2026-06-16_21-42-44 (cp_sultry), entity 2 (non-local player)
+#     LocalPlayerExclusive   written at 143068 at tick 143786 -> stale rival
+#     NonLocalPlayerExclusive written at 143786 -> fresh, chosen
 #
-# Same rank rule, opposite outcomes. On the POV demo the slot it picked had stopped
-# updating: its value sat at 1511.459961,894.130005 while the recorded camera is at
-# -1112.03,505.59,459.03, 2729 units away (that distance is asserted in
-# observer-focus-check.sh). The pick was stale by 2380 ticks at 53976 and 3798 by
-# 55394. So the missing ingredient was freshness, and freshness can only be recorded
-# where the write happens.
+# Same rank rule, opposite outcomes. On the replacement POV recording the
+# rank-preferred Local slot lags (1511/104/718 ticks at the three queries) while the
+# NonLocal slot is rewritten every checkpoint, so rank-only picks the stale slot and
+# freshness moves the pick. The old 07-02 recording read 51596 frozen and 2380/3798
+# ticks stale; that file is permanently lost (see the input note below). The missing
+# ingredient was freshness, and freshness can only be recorded where the write
+# happens.
 #
 # What this round changed, in two steps
 # -------------------------------------
@@ -51,15 +52,16 @@ cd "$(dirname "$0")"
 PROBE=native/build-nmake/entity_model_probe.exe
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 BAGEL="D:/TF2_Demo_Player/testdata/demos/4a9bfb9276509d0ec5f5fdc722a95b17_match-20260927-0239-koth_bagel_rc13.dem"
-# 2026-11-23: the 07-02 POV is gone from every host (docs/GATE-UNBLOCK-2026-11-22.md).
-# Every POV literal below (entity 3, ticks 53976/54747/55394, 51596, age 124) is a
-# reading of THAT recording, so this is deliberately not TF2_POV_DEMO: pointing the
-# same pins at another recording would fail for reasons that say nothing about the
-# rule. SLOT_FRESHNESS_POV is only for a restored copy of the same file. With the
-# file missing, the POV half is reported BLOCKED-INPUT and the fixture and bagel
-# halves still run -- the fixture alone is what catches a rule that ignores
-# freshness (freshnessDecided 1 -> 0), so a missing recording no longer hides the
-# whole gate behind one FATAL line.
+# 2026-12-01 (owner ruling): the 07-02 POV is permanently lost. The POV pins below
+# are now readings of the official replacement, cp_sultry POV
+# autorecord_2026-06-16_21-42-44.dem, on entity 2 (a NON-local CTFPlayer): its
+# NonLocal slot is live and its Local slot lags, so rank-only still picks the stale
+# slot and the m11 mutation still moves chosenStale. Entity 9 (the local player) is
+# deliberately NOT pinned: its rank-preferred slot is also the freshest, so pinning
+# it would make the freshness term unobservable and weaken m11. SLOT_FRESHNESS_POV
+# selects the recording; with no file the POV half is reported BLOCKED-INPUT and the
+# fixture and bagel halves still run -- the fixture alone is what catches a rule
+# that ignores freshness (freshnessDecided 1 -> 0).
 POV="${SLOT_FRESHNESS_POV:-$TF/demos/autorecord_2026-07-02_13-26-46.dem}"
 OUT="${SLOT_FRESHNESS_OUT:-evidence/slot-freshness}"
 # Every reading this run writes goes into a fresh directory. A gate that died early
@@ -127,12 +129,12 @@ assert_eq "fixture apiMatches (extractTransform agrees with the ranking)" "$(fie
 assert_eq "fixture tickRoundTrip" "$(field "$FL" tickRoundTrip)" "4"
 
 echo
-echo "=== 2/4 POV entity 3 -- the pick moved to the slot that was still being written ==="
+echo "=== 2/4 POV entity 2 -- the pick moved to the slot that was still being written ==="
 if [ "$POV_BLOCKED" -eq 1 ]; then
   echo "  BLOCKED-INPUT section 2 not run (the recording its pins describe is missing)"
 else
-"$PROBE" --tf-root "$TF" --demo "$POV" --prop-candidates-at 53976,54747,55394 \
-  --entity 3 --candidate-suffix m_vecOrigin > "$OUT/pov.json" 2> "$OUT/pov.txt"
+"$PROBE" --tf-root "$TF" --demo "$POV" --prop-candidates-at 33588,100919,143786 \
+  --entity 2 --candidate-suffix m_vecOrigin > "$OUT/pov.json" 2> "$OUT/pov.txt"
 cat "$OUT/pov.txt"
 POV_SUM=$(grep '^prop-candidates-summary' "$OUT/pov.txt")
 POV_STALE=$(field "$POV_SUM" chosenStale)
@@ -145,19 +147,19 @@ fi
 # all three queries. Before the freshness round this read 3.
 assert_eq "POV ticks where the rule picked a non-freshest slot" "$POV_STALE" "0"
 assert_eq "POV candidates examined" "$(field "$POV_SUM" withTick)" "6"
-# The pick's own age, and it is not 0: at 54747 the freshest candidate available is
-# the one written at 54623, 124 ticks earlier. Freshness is relative to what the
+# The pick's own age, and it is not 0: at 33588 the freshest candidate available is
+# the one written at 33253, 335 ticks earlier. Freshness is relative to what the
 # packet stream offers, so the assertion is the value, not zero.
-assert_eq "POV worst chosen age (ticks)" "$POV_WORST" "124"
-# The pick, by name. It moved from DT_TFLocalPlayerExclusive (frozen at 51596) to the
+assert_eq "POV worst chosen age (ticks)" "$POV_WORST" "335"
+# The pick, by name. It moved from DT_TFLocalPlayerExclusive (stale at 143068) to the
 # slot that is rewritten every checkpoint.
 assert_eq "POV chosen slot" "$(rank_name "$OUT/pov.txt" 0)" "DT_TFNonLocalPlayerExclusive.m_vecOrigin"
-assert_eq "POV chosen slot last write at 55394" "$(rank_field "$OUT/pov.txt" 0 lastWrite)" "55394"
-assert_eq "POV chosen slot age at 55394" "$(rank_field "$OUT/pov.txt" 0 age)" "0"
-# And the slot it passed over is still there, still frozen at 51596 -- the reason the
+assert_eq "POV chosen slot last write at 143786" "$(rank_field "$OUT/pov.txt" 0 lastWrite)" "143786"
+assert_eq "POV chosen slot age at 143786" "$(rank_field "$OUT/pov.txt" 0 age)" "0"
+# And the slot it passed over is still there, still stale at 143068 -- the reason the
 # reading is a correction and not a coincidence.
 assert_eq "POV rival slot" "$(rank_name "$OUT/pov.txt" 1)" "DT_TFLocalPlayerExclusive.m_vecOrigin"
-assert_eq "POV rival slot last write at 55394 (frozen)" "$(rank_field "$OUT/pov.txt" 1 lastWrite)" "51596"
+assert_eq "POV rival slot last write at 143786 (stale)" "$(rank_field "$OUT/pov.txt" 1 lastWrite)" "143068"
 fi
 
 echo
@@ -205,16 +207,16 @@ BAGEL_DUP=$(duplicated_suffixes "$BAGEL" 129277 1)
 echo "bagel entity 1 duplicated: $BAGEL_DUP"
 EXPECTED_DUP="m_angEyeAngles[0],m_angEyeAngles[1],m_nWaterLevel,m_vecOrigin,m_vecOrigin[2]"
 if [ "$POV_BLOCKED" -eq 1 ]; then
-  echo "  BLOCKED-INPUT POV entity 1/3 duplicate sets not read"
+  echo "  BLOCKED-INPUT POV entity 2/9 duplicate sets not read"
   # The model-index check below still has to read something real: bagel's set.
   POV_DUP="$BAGEL_DUP"
 else
-  POV_DUP=$(duplicated_suffixes "$POV" 55394 3)
-  POV1_DUP=$(duplicated_suffixes "$POV" 55394 1)
-  echo "POV entity 3   duplicated: $POV_DUP"
-  echo "POV entity 1   duplicated: $POV1_DUP"
-  assert_eq "duplicated properties, POV entity 3" "$POV_DUP" "$EXPECTED_DUP"
-  assert_eq "duplicated properties, POV entity 1 (same set, other player)" "$POV1_DUP" "$EXPECTED_DUP"
+  POV_DUP=$(duplicated_suffixes "$POV" 143786 2)
+  POV1_DUP=$(duplicated_suffixes "$POV" 143786 9)
+  echo "POV entity 2   duplicated: $POV_DUP"
+  echo "POV entity 9   duplicated: $POV1_DUP"
+  assert_eq "duplicated properties, POV entity 2" "$POV_DUP" "$EXPECTED_DUP"
+  assert_eq "duplicated properties, POV entity 9 (same set, other player)" "$POV1_DUP" "$EXPECTED_DUP"
 fi
 assert_eq "duplicated properties, bagel entity 1 (same set, other demo)" "$BAGEL_DUP" "$EXPECTED_DUP"
 # The one that would make this round a much larger change than it claims to be.
@@ -262,7 +264,7 @@ if [ "$ok" -lt 20 ]; then
   fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-  echo "SLOT-FRESHNESS=PASS (assertions_ok=$ok, POV chosenStale=0 worstAge=124, bagel chosenStale=0)"
+  echo "SLOT-FRESHNESS=PASS (assertions_ok=$ok, POV chosenStale=0 worstAge=335, bagel chosenStale=0)"
   exit 0
 fi
 echo "SLOT-FRESHNESS=FAIL (assertions_ok=$ok)"
