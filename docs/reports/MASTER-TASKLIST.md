@@ -33,7 +33,7 @@
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `b1f87218`（已推送 `task/merge-all`，tracked dirty = 0） | 本轮已按序合入 `LT-3`（`681cdddd`）→ `LT-4`（`a05937ed`）→ `LT-2`（`47e2a589`）→ `chase`（`b1f87218`），四项均过三件套 |
+| 主分支 HEAD | `c5cf6626`（已推送 `task/merge-all`，tracked dirty = 0） | Phase 1 四项已合入；本提交为 D-21 输入迁移（step 14 重钉 + step 29 选行 + verify-all 注入/SKIP） |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
 | 工作树与磁盘 | 5 棵工作树；**D: 103.6 GB 可用**，E: 156 GB 可用 | 两轮回收 ~120 GB，已远超 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
@@ -96,6 +96,9 @@
 > 4. `LT-4` 的 boost 像素差异必须在 `--tick 30000` 证明（默认 pin 64161 上 boost trace 触发但像素惰性）；smooth 需 `--smooth-tick` 指定跨 visleaf tick。
 > 5. `LT-4` 的旧 `tools/lt4-ambient-gate.sh` / `lt4-ambient-capture.sh` 仍引用已删除的 `0.25/0.08/1.35` 与旧 `arm=0/1`，**已失效，待退役或移植**。
 > 6. `chase` l14 的 view-height（14/45/72）项 `NOT RUN`：c_baseplayer chase 路径不输出 `vh=`/`h=` 字段。
+> 7. `D-21` step 28 判 **NOT-VIABLE**：替换录音有 98% 世界几何，但 `unexplained=341`、sky reach 21% vs ≥99%、`saturated=0`、seam id 缺失——重钉会反转「无洞」契约，故保持 SKIP；`world-sky-gate` 17/17 PASS。
+> 8. `D-21` step 29 的 world 半场仍红（control budget override 失效、`+252` 三角漂移、include face-trace 0/0），与换 demo 无关，需独立归因；weapon 半场选行已修（pin 仍 0/0/≥2）。
+> 9. `D-21` 完整 `verify-all` 30 步与 `verify-release` 仍未跑绿；本轮只跑了个体门禁。
 
 ## 4. 硬规则与 Clean-Matte 光照目标契约
 
@@ -123,7 +126,7 @@
 4. **修 `chase` 参数与 `R1-d` 收尾（已完成并合入：`b1f87218`）**：修正 `BUG-CH-1`（`minDistance=16`、`hullHalf=6`），收敛 `R1-d`（`task-23`）三处 `setObserverDemoViewWorld` 挂接并确认 `viewEntity`/`m_iClass` trace 观测齐全，重跑 `l14` 全绿。
 
 ### Phase 2（P1 核心阻塞：打通 D-21 整链与账目收尾）
-5. **攻克 `D-21` 整链门禁（F / C）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现已充裕的 103.6 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
+5. **攻克 `D-21` 整链门禁（F / C）（进行中：step 26 已证非回归 PASS；step 14 已按 cp_sultry entity 2 重钉并锁内 PASS 24 断言 + m11 抓住；step 28 经场景核对判 NOT-VIABLE 保持 SKIP；step 29 weapon 选行已修、world 半场独立红）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现已充裕的 103.6 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
 6. **清账已合入的尾项（A / B / E）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。
 
 ### Phase 3（P1 功能补齐与架构解耦）
