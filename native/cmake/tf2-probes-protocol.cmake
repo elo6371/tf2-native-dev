@@ -53,3 +53,14 @@ target_include_directories(entity_interp_view_probe PRIVATE include)
 target_link_libraries(entity_interp_view_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
 target_compile_definitions(entity_interp_view_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
 set_target_properties(entity_interp_view_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# CA-02c: single-point interpolation core self-test probe. Header-only core
+# (include/entity_interp.h), so the target needs no library source of its own;
+# linking tf2_core mirrors every protocol probe's strictness (/W4 /permissive-).
+# Appended last to preserve NMAKE target build order.
+add_executable(entity_interp_probe
+  tools/entity_interp_probe.cpp)
+target_include_directories(entity_interp_probe PRIVATE include)
+target_link_libraries(entity_interp_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
+target_compile_definitions(entity_interp_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
+set_target_properties(entity_interp_probe PROPERTIES WIN32_EXECUTABLE OFF)
