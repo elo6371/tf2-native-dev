@@ -1,14 +1,17 @@
 // chase_camera.h -- the Source chase camera's arithmetic, without a device.
 //
-// R1 (GATE-T62-2): our BACK=120 / UP=64 had no source. Source's chase camera is
-// [S] game/client/c_baseplayer.h:61-63 (16/96/6) and
-// c_baseplayer.cpp:1456-1576: the distance grows at 48 units/s, the model
-// scale squared multiplies both limits, an animating target resets the
-// distance to the maximum, and the segment from the target's eye to the wanted
-// point is swept with a +/-16 hull in 6-unit steps against MASK_SOLID -- a hit
-// pulls the camera back to the hit point (c_baseplayer.cpp:1566-1573). The
-// gate's acceptance numbers are 32/96/16/6 (lead ruling, 2026-11-26 10:46);
-// the config comment below says which number is which.
+// R1 (GATE-T62-2) / BUG-CH-1 (2026-11-30): Source's player chase camera is
+// [S] game/client/c_baseplayer.h:61-63 -- CHASE_CAM_DISTANCE_MIN 16.0f,
+// CHASE_CAM_DISTANCE_MAX 96.0f, WALL_OFFSET 6.0f -- and
+// c_baseplayer.cpp:1456-1576: the hull swept is +/-WALL_OFFSET
+// (c_baseplayer.cpp:82-83 WALL_MIN/WALL_MAX, passed at :1566), the distance
+// grows at 48 units/s (:1525), the model scale squared multiplies both limits
+// and an animating target resets the distance to the maximum (:1541-1544), the
+// result is clamped to [min,max] (:1555), and the segment from the target's
+// eye to the wanted point is swept against MASK_SOLID -- a hit pulls the
+// camera back to the hit point (:1566-1573). The earlier 32/96/16/6 numbers
+// came from hltvcamera.cpp, the HLTV chase camera, which is a different camera
+// system; BUG-CH-1 replaces them with the values above.
 //
 // The sweep is injected: the arithmetic can be tested with a standing trace
 // double, and the BSP can be tested against a camera that never moves, which
@@ -19,16 +22,19 @@
 namespace tf2::native {
 
 struct ChaseCameraConfig {
-  // Source's own constants are 16/96/6 ([S] c_baseplayer.h:61-63), but the
-  // acceptance口径 this gate is judged against is 32/96/16/6 (lead ruling
-  // 2026-11-26 10:46). 16 is the player hull HALF-WIDTH, not a camera
-  // distance: the camera never sits closer than 32 behind the target and never
-  // farther than 96. A run whose wanted distance is 16 fails the gate.
-  float minDistance = 32.0f;
+  // [S] game/client/c_baseplayer.h:61 CHASE_CAM_DISTANCE_MIN 16.0f, read into
+  // flMinDistance (c_baseplayer.cpp:1527) and clamped against at :1555.
+  float minDistance = 16.0f;
+  // [S] game/client/c_baseplayer.h:62 CHASE_CAM_DISTANCE_MAX 96.0f
+  // (c_baseplayer.cpp:1528, clamp :1555).
   float maxDistance = 96.0f;
-  // Half-extent of the sweep hull (the player's half width), map units.
-  float hullHalf = 16.0f;
-  // Distance advanced per sweep sample, map units.
+  // Half-extent of the sweep hull, map units: [S] c_baseplayer.h:63
+  // WALL_OFFSET 6.0f, applied as WALL_MIN/WALL_MAX (+/-6) at
+  // c_baseplayer.cpp:82-83 and passed to UTIL_TraceHull at :1566.
+  float hullHalf = 6.0f;
+  // Distance advanced per sweep sample, map units. No [S] constant: Source
+  // traces the whole segment in one UTIL_TraceHull (:1566). This is the
+  // granularity our stub hull tracer samples at, set to the hull width.
   float sweepStep = 6.0f;
   // [S] c_baseplayer.cpp:1525 (m_flObserverChaseDistance += frametime*48.0f).
   float growRate = 48.0f;

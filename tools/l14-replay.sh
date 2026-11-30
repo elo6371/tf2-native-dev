@@ -16,7 +16,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 HOSTLOCK="/d/TF2_Native_Worktrees/_shared/hostlock.sh"
-DEFAULT_RUNNER="/c/Users/Administrator/Documents/deepseek-harness/default-workspace/work/group-a/chase-fix/l14-run-v2-adapted.sh"
+# 2026-11-30 owner ruling: the chase fix now lives in source (no patch to apply),
+# so the patch A/B harness is superseded by a tracked verifier that runs the
+# built product directly with c_baseplayer constants (16/96/6/48).
+DEFAULT_RUNNER="${REPO_ROOT}/tools/l14-chase-verify.sh"
 
 RUNNER="${L14_RUNNER:-${DEFAULT_RUNNER}}"
 OWNER="anim-root"

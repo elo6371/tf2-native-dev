@@ -14,6 +14,7 @@
 #include "world_lighting.h"
 #include "vmt_material.h"
 #include "bsp_map.h"
+#include "collision_world.h"
 #include "demo_header.h"
 #include "demo_motion_detect.h"
 #include "demo_match_timeline.h"
@@ -645,7 +646,7 @@ tf2::native::ChaseCameraState g_chaseCameraState;
 std::uint64_t g_chaseCameraFrames = 0;
 // Test-only (GATE-T62-2 negative control N2): when > 0 both clamp ends of the
 // distance become this number, so a known wall can be approached from a fixed
-// distance. 0 (default) means the real 32/96 clamp.
+// distance. 0 (default) means the real 16/96 clamp ([S] c_baseplayer.h:61-62).
 float g_chaseCameraDistanceOverride = 0.0f;
 // A bare --chase-camera-distance is refused by name with a non-zero exit; a
 // silent fall-through would make a malformed invocation look like a default run.
@@ -654,6 +655,44 @@ bool g_chaseCameraDistanceRejected = false;
 // means "both flags given" can never make the trace say chase while the debug
 // camera draws (the T84 class of defect: trace reports the request).
 bool chaseCameraActive() { return g_chaseCamera && !g_debugCamera; }
+// F1 (2026-11-30 owner ruling): the map's collision world is built once from the
+// same BSP bytes the pakfile reader gets, so the chase sweep can be graded
+// against real brush geometry instead of trace=nullptr. Nothing outside the
+// chase path reads it; a map whose collision lumps refuse to parse leaves it
+// empty and the sweep falls back to "no data" (traced=0), never a fake clear.
+tf2::native::CollisionWorld g_chaseCollisionWorld;
+bool g_chaseCollisionReady = false;
+
+// HullTraceFn -> traceCollisionWorldHull adapter. user is the CollisionWorld.
+bool chaseCollisionTrace(const float origin[3], const float end[3], float hullHalf,
+    float /*sweepStep*/, void* user, tf2::native::HullTraceResult& out) {
+  const auto* world = static_cast<const tf2::native::CollisionWorld*>(user);
+  if (!world) return false;
+  tf2::native::CollisionTraceResult hit;
+  if (!tf2::native::traceCollisionWorldHull(*world, origin, end, hullHalf,
+      tf2::native::kMaskSolidCamera, hit)) return false;
+  out.fraction = hit.fraction;
+  out.endPosition[0] = hit.endPosition.x;
+  out.endPosition[1] = hit.endPosition.y;
+  out.endPosition[2] = hit.endPosition.z;
+  out.normal[0] = hit.plane.normal[0];
+  out.normal[1] = hit.plane.normal[1];
+  out.normal[2] = hit.plane.normal[2];
+  out.startSolid = hit.startSolid;
+  return true;
+}
+
+// R1-d: the one place the diagnostic camera (debug or chase) is written, so the
+// three previously duplicated if/else sites cannot drift apart. Debug wins.
+void applyDiagnosticView(tf2::native::Renderer& renderer) {
+  if (g_debugCamera) {
+    renderer.setObserverDemoViewWorld(g_debugCameraEye[0], g_debugCameraEye[1],
+      g_debugCameraEye[2], g_debugCameraPitch, g_debugCameraYaw);
+  } else if (chaseCameraActive() && g_chaseCameraHasPose) {
+    renderer.setObserverDemoViewWorld(g_chaseCameraEye[0], g_chaseCameraEye[1],
+      g_chaseCameraEye[2], g_chaseCameraPitch, g_chaseCameraYaw);
+  }
+}
 // T76: the last applied mode is defined in src/main_camera.cpp (it is written by
 // jumpToCameraBookmark there and read by handleCameraAction, which T76 stage 4
 // moved to the namespace block at the top of this file).
@@ -1729,7 +1768,7 @@ void firstPersonGate(tf2::native::Renderer& renderer) {
 // between the scene tick and the draw can clear the demo view.
 void applyChaseCamera(tf2::native::Renderer& renderer, const float targetEye[3],
     bool targetResolved, float pitch, float yaw, std::int32_t tick,
-    std::int32_t viewEntity) {
+    std::int32_t viewEntity, std::int32_t viewClass, const char* viewClassSrc) {
   // (0,0,0) is finite and the arithmetic would happily place a camera there, so
   // an unresolved target is refused by provenance before any number is read
   // (pose-gate review 2026-11-26). A stale pose is cleared with it.
@@ -1749,8 +1788,16 @@ void applyChaseCamera(tf2::native::Renderer& renderer, const float targetEye[3],
   // A player target always animates, so [S] c_baseplayer.cpp:1541-1544 resets
   // the distance to the maximum and the growth rate never shows; the state is
   // still carried so R1.1 measures the same distance this point used.
+  // F1 (owner ruling 2026-11-30): the sweep runs against the map's real brush
+  // geometry; dt is the fixed demo tick step (SpectateDirector::kTickRate), never
+  // the wall clock. With no collision world the adapter is absent and the sweep
+  // reports traced=0 rather than a fake clear.
+  const float chaseDeltaSeconds =
+    1.0f / static_cast<float>(tf2::native::SpectateDirector::kTickRate);
   tf2::native::chaseCameraView(g_chaseCameraState, config, targetEye, pitch, yaw,
-    nullptr, nullptr, 0.0f, view);
+    g_chaseCollisionReady ? &chaseCollisionTrace : nullptr,
+    g_chaseCollisionReady ? static_cast<void*>(&g_chaseCollisionWorld) : nullptr,
+    chaseDeltaSeconds, view);
   // valid covers the target/forward/viewpoint failures; the finite check below
   // is the second gate, so a future arithmetic change cannot slip a NaN into
   // the renderer by forgetting to clear the flag (lead review P2, 2026-11-26).
@@ -1777,13 +1824,14 @@ void applyChaseCamera(tf2::native::Renderer& renderer, const float targetEye[3],
   traceFmt("chase: tick=%d dist=%.3f distWanted=%.3f distApplied=%.3f hit=%d"
            " frac=%.4f traced=%d distanceOverride=%.1f pitch=%.4f yaw=%.4f"
            " eye=%.3f,%.3f,%.3f target=%.3f,%.3f,%.3f frames=%llu"
-           " viewEntity=%d",
+           " viewEntity=%d class=%d classSrc=%s",
     tick, view.distance, view.wantedDistance, view.distance,
     view.blocked ? 1 : 0, view.fraction, view.traced ? 1 : 0,
     g_chaseCameraDistanceOverride, view.pitch, view.yaw,
     g_chaseCameraEye[0], g_chaseCameraEye[1], g_chaseCameraEye[2],
     targetEye[0], targetEye[1], targetEye[2],
-    static_cast<unsigned long long>(g_chaseCameraFrames), viewEntity);
+    static_cast<unsigned long long>(g_chaseCameraFrames), viewEntity,
+    viewClass, viewClassSrc ? viewClassSrc : "unresolved");
 }
 
 // P4 (2026-11-22) --gameplay-fx: the reading of the newest scene tick, kept so
@@ -8338,6 +8386,22 @@ bool outlineVertexExtent = false;
     // local name for the same bytes; `mapBytes` must not be used again.
     mapPakfileBytes = std::make_shared<const std::vector<std::uint8_t>>(std::move(mapBytes));
     const auto& mapBytesView = *mapPakfileBytes;
+    // F1 (owner ruling 2026-11-30): build the chase camera's collision world
+    // once from these same BSP bytes. A parse refusal is reported and leaves the
+    // world empty, so the sweep honestly reads traced=0 instead of a clear path.
+    if (!g_chaseCollisionReady) {
+      std::string chaseCollisionReason;
+      if (tf2::native::loadCollisionWorldFromBspBytes(*mapPakfileBytes,
+            g_chaseCollisionWorld, chaseCollisionReason)) {
+        g_chaseCollisionReady = true;
+        traceFmt("chase: collision world ready brushes=%zu blocking=%u nodes=%zu boxes=%zu",
+          g_chaseCollisionWorld.brushes.size(), g_chaseCollisionWorld.blockingBrushes,
+          g_chaseCollisionWorld.nodes.size(), g_chaseCollisionWorld.boxes.size());
+      } else {
+        traceFmt("chase: collision world unavailable reason=%s",
+          chaseCollisionReason.c_str());
+      }
+    }
     // The map's cubemap, resolved the way the capability layer measures it: one
     // file per sample named after the sample's integer coordinates, in the tf
     // tree or the VPKs, and -- for every TF2 map -- inside the BSP's own pakfile
@@ -12481,15 +12545,9 @@ bool outlineVertexExtent = false;
   const auto applyWorldVisClip = [&]() {
     // The relay may replace the scene tick's demo view. Select the final
     // diagnostic view BEFORE querying PVS, not only immediately before draw.
-    if (g_debugCamera) {
-      renderer.setObserverDemoViewWorld(g_debugCameraEye[0], g_debugCameraEye[1],
-        g_debugCameraEye[2], g_debugCameraPitch, g_debugCameraYaw);
-    } else if (chaseCameraActive() && g_chaseCameraHasPose) {
-      // The clip below queries the cluster at the EYE it reads from the
-      // renderer, so the chase pose has to be the current one before that read.
-      renderer.setObserverDemoViewWorld(g_chaseCameraEye[0], g_chaseCameraEye[1],
-        g_chaseCameraEye[2], g_chaseCameraPitch, g_chaseCameraYaw);
-    }
+    // The clip below queries the cluster at the EYE it reads from the renderer,
+    // so the diagnostic pose has to be the current one before that read.
+    applyDiagnosticView(renderer);
     const bool enabled = worldVisClipGiven ? worldVisClipRequested : true;
     renderer.setWorldVisClipEnabled(enabled);
     if (!enabled) {
@@ -15362,9 +15420,24 @@ bool outlineVertexExtent = false;
             chaseViewEntity = stvTarget;
           }
         }
+        // F1: m_iClass is read from the same snapshot the pose came from; the
+        // trace names whether the read succeeded, so class=-1 is never read as
+        // "class 0" (unknown vs Scout).
+        std::int32_t chaseViewClass = -1;
+        const char* chaseViewClassSrc = "unresolved";
+        if (chaseViewEntity >= 0
+            && static_cast<std::size_t>(chaseViewEntity) < currentEntityStates.size()) {
+          if (readIntSlot(currentEntityStates[static_cast<std::size_t>(chaseViewEntity)],
+                "m_iClass", chaseViewClass)) {
+            chaseViewClassSrc = "m_iClass";
+          } else {
+            chaseViewClassSrc = "no-prop";
+          }
+        }
         applyChaseCamera(renderer, chaseTargetEye, chaseTargetResolved,
           chasePitch, chaseYaw,
-          static_cast<std::int32_t>(g_playback.tick), chaseViewEntity);
+          static_cast<std::int32_t>(g_playback.tick), chaseViewEntity,
+          chaseViewClass, chaseViewClassSrc);
         if (g_chaseCameraHasPose) {
           cameraEyeX = g_chaseCameraEye[0];
           cameraEyeY = g_chaseCameraEye[1];
@@ -15421,15 +15494,10 @@ bool outlineVertexExtent = false;
       // vis clip above: the same numbers every frame cannot drift, and a
       // capture at tick 2000 is thousands of frames past the upload that
       // validates the conversion constants.
-      if (g_debugCamera) {
-        renderer.setObserverDemoViewWorld(g_debugCameraEye[0], g_debugCameraEye[1],
-          g_debugCameraEye[2], g_debugCameraPitch, g_debugCameraYaw);
-      } else if (chaseCameraActive() && g_chaseCameraHasPose) {
-        // T84 rule, chase arm: a frame is drawn with the chase pose even if an
-        // ordering between the scene tick and this line cleared the demo view.
-        renderer.setObserverDemoViewWorld(g_chaseCameraEye[0], g_chaseCameraEye[1],
-          g_chaseCameraEye[2], g_chaseCameraPitch, g_chaseCameraYaw);
-      }
+      // T84: one predicate, one write site -- a frame is drawn with the
+      // diagnostic pose even if an ordering between the scene tick and this
+      // line cleared the demo view.
+      applyDiagnosticView(renderer);
       traceCheckpoint("scene: observer done");
       const bool snapshotDrawable = entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Available
           || entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Checkpoint;
@@ -19883,16 +19951,9 @@ bool outlineVertexExtent = false;
       // byte-identical frames at the same tick, and the trace still said
       // src=debug, because the trace reports the REQUEST, not the camera the
       // frame was drawn with.
-      if (g_renderer && g_debugCamera) {
-        g_renderer->setObserverDemoViewWorld(g_debugCameraEye[0], g_debugCameraEye[1],
-          g_debugCameraEye[2], g_debugCameraPitch, g_debugCameraYaw);
-      } else if (g_renderer && chaseCameraActive() && g_chaseCameraHasPose) {
-        // Same reason as the debug camera above: everything between the scene
-        // tick and this line can clear the demo view, so the pose is re-stated
-        // immediately before the draw.
-        g_renderer->setObserverDemoViewWorld(g_chaseCameraEye[0], g_chaseCameraEye[1],
-          g_chaseCameraEye[2], g_chaseCameraPitch, g_chaseCameraYaw);
-      }
+      // Everything between the scene tick and this line can clear the demo
+      // view, so the diagnostic pose is re-stated immediately before the draw.
+      if (g_renderer) applyDiagnosticView(*g_renderer);
       // T52 (2026-11-02): a --world-depth frame clears to black. The depth view
       // writes one scalar into R, G and B, so every non-grey pixel in a real
       // capture was the tinted clear colour showing through where the world drew
