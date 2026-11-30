@@ -14,6 +14,11 @@ OUT_DIR=""
 UNLOCKED=0
 SELF_TEST=0
 MODE="all" # all | lt2 | lt3 | lt4
+TF_ROOT="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
+VIEWMODEL="models/weapons/v_models/v_scattergun_scout.mdl"
+# The 64161 pin frame belongs to the Snakewater demo; keep it as the default so a
+# caller cannot silently pair the pin tick with a different recording.
+DEFAULT_DEMO="D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem"
 
 # 两族注册 pin（与 MASTER-TASKLIST §1 同步）
 PIN_ALPHA_SHA="ea5ac37e5d11f12991368ff1f82cdf1c0bbb85563afe84424cbe5202facc30b3"
@@ -22,8 +27,10 @@ PIN_BETA_SHA="605c78ea8d891aefbcd7331dda16c27cd46239d5d0af26150003cad828a57251"
 usage() {
   cat <<'EOF'
 Usage: lt-clean-matte-gate.sh --exe <abs-exe> --demo <abs-demo> --out <abs-out> [options]
-  --tick <n>        Capture tick (default: 64161)
+  --tick <n>        Capture tick (default: 64161, the Snakewater pin frame)
   --mode <m>        all | lt2 | lt3 | lt4 (default: all)
+  --tf-root <dir>   TF install root (default: D:/SteamLibrary/steamapps/common/Team Fortress 2/tf)
+  --viewmodel <p>   Viewmodel model path (default: models/weapons/v_models/v_scattergun_scout.mdl)
   --unlocked        Required when invoked inside lockrun.sh
   --self-test       Run static self-check without launching exe
 EOF
@@ -52,6 +59,8 @@ while [[ $# -gt 0 ]]; do
     --tick) TICK="$2"; shift 2 ;;
     --out) OUT_DIR="$2"; shift 2 ;;
     --mode) MODE="$2"; shift 2 ;;
+    --tf-root) TF_ROOT="$2"; shift 2 ;;
+    --viewmodel) VIEWMODEL="$2"; shift 2 ;;
     --unlocked) UNLOCKED=1; shift ;;
     --self-test) SELF_TEST=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -69,6 +78,7 @@ if [[ "${UNLOCKED}" -ne 1 ]]; then
   exit 2
 fi
 
+[ -n "${DEMO_PATH}" ] || DEMO_PATH="${DEFAULT_DEMO}"
 if [[ -z "${EXE_PATH}" || -z "${DEMO_PATH}" || -z "${OUT_DIR}" ]]; then
   echo "FAIL: --exe, --demo, and --out are required" >&2
   exit 2
@@ -83,8 +93,27 @@ if [[ ! -f "${DEMO_PATH}" ]]; then
   exit 3
 fi
 
+if [[ ! -d "${TF_ROOT}" ]]; then
+  echo "FAIL: tf root not found: ${TF_ROOT}" >&2
+  exit 3
+fi
+
 mkdir -p "${OUT_DIR}"
 DEMO_WIN="$(to_win_path "${DEMO_PATH}")"
+TF_WIN="$(to_win_path "${TF_ROOT}")"
+
+# N03/D40: the product writes its settings files back on exit, so a capture that
+# points --settings-file at the user's live config edits state outside the pin.
+# Same isolation contract as tools/lt3-warp-capture.sh: seed a temp pair and let
+# verify-iso.sh prove the chain exits clean.
+. "${REPO_ROOT}/verify-iso.sh"
+ISO_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tf2-cleanmatte.XXXXXX")" || exit 2
+ISO_SETTINGS="${ISO_DIR}/settings.ini"
+ISO_UI="${ISO_DIR}/ui.ini"
+iso_seed_gate_settings "${ISO_DIR}" || { echo "FAIL: iso seed failed" >&2; exit 2; }
+iso_chain_exit "${ISO_DIR}"
+ISO_SETTINGS_WIN="$(to_win_path "${ISO_SETTINGS}")"
+ISO_UI_WIN="$(to_win_path "${ISO_UI}")"
 
 run_capture() {
   local arm="$1"
@@ -95,15 +124,26 @@ run_capture() {
   bmp_win="$(to_win_path "${bmp}")"
 
   rm -f "${bmp}" "${log}"
+  local rc=0
   # 严格遵循硬规则：显式 --window-size 1280x720 与 --quality high（禁 Performance 档）
   "${EXE_PATH}" \
+    --tf-root "${TF_WIN}" \
     --demo "${DEMO_WIN}" \
+    --audio-disabled --hidden-window \
+    --settings-file "${ISO_SETTINGS_WIN}" \
+    --ui-settings-file "${ISO_UI_WIN}" \
     --capture-tick "${TICK}" \
-    --capture-out "${bmp_win}" \
+    --capture-frame "${bmp_win}" \
     --window-size 1280x720 \
     --quality high \
-    "$@" >"${log}" 2>&1
+    --viewmodel "${VIEWMODEL}" --viewmodel-render companion \
+    "$@" >"${log}" 2>&1 || rc=$?
 
+  if [[ "${rc}" -ne 0 ]]; then
+    echo "FAIL [${arm}]: exe rc=${rc} (log: ${log})" >&2
+    tail -5 "${log}" >&2 || true
+    return 1
+  fi
   if [[ ! -s "${bmp}" ]]; then
     echo "FAIL [${arm}]: empty or missing bmp: ${bmp}" >&2
     return 1
