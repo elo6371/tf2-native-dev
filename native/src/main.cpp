@@ -80,6 +80,7 @@
 // same reason the rest of this file's collaborators are: a probe with its own
 // copy would only prove that two copies agree.
 #include "camera_director.h"
+#include "chase_camera.h"
 // T66: the SourceTV relay camera -- who is being watched, when a death hands the
 // view over, and which dead bodies must not be drawn. Pure logic, no D3D.
 #include "spectate_target.h"
@@ -632,6 +633,27 @@ tf2::native::OverlaySampleTier overlaySampleTier = tf2::native::OverlaySampleTie
 float g_debugCameraEye[3] = {0.0f, 0.0f, 0.0f};
 float g_debugCameraPitch = 0.0f;
 float g_debugCameraYaw = 0.0f;
+// GATE-T62-2 R1 (2026-11-26): the Source chase camera. Nothing in this file
+// computes or applies a chase pose unless --chase-camera was given, so a
+// default-off run draws exactly the frames the product build draws.
+bool g_chaseCamera = false;
+float g_chaseCameraEye[3] = {0.0f, 0.0f, 0.0f};
+float g_chaseCameraPitch = 0.0f;
+float g_chaseCameraYaw = 0.0f;
+bool g_chaseCameraHasPose = false;
+tf2::native::ChaseCameraState g_chaseCameraState;
+std::uint64_t g_chaseCameraFrames = 0;
+// Test-only (GATE-T62-2 negative control N2): when > 0 both clamp ends of the
+// distance become this number, so a known wall can be approached from a fixed
+// distance. 0 (default) means the real 32/96 clamp.
+float g_chaseCameraDistanceOverride = 0.0f;
+// A bare --chase-camera-distance is refused by name with a non-zero exit; a
+// silent fall-through would make a malformed invocation look like a default run.
+bool g_chaseCameraDistanceRejected = false;
+// --debug-camera wins over --chase-camera at every write site. One predicate
+// means "both flags given" can never make the trace say chase while the debug
+// camera draws (the T84 class of defect: trace reports the request).
+bool chaseCameraActive() { return g_chaseCamera && !g_debugCamera; }
 // T76: the last applied mode is defined in src/main_camera.cpp (it is written by
 // jumpToCameraBookmark there and read by handleCameraAction, which T76 stage 4
 // moved to the namespace block at the top of this file).
@@ -1698,6 +1720,70 @@ void firstPersonGate(tf2::native::Renderer& renderer) {
       static_cast<unsigned>(g_firstPersonRestores),
       static_cast<int>(g_spectateCameraHiddenEntity), g_firstPersonHeldState.enabled ? 1 : 0);
   }
+}
+
+// GATE-T62-2 R1 (2026-11-26): one frame of the Source chase camera, from the
+// arithmetic in chase_camera.h to the pose the renderer draws with. Called once
+// per scene tick while --chase-camera is on (and --debug-camera is not), then
+// re-stated before the draw next to the debug camera, because the pose sync
+// between the scene tick and the draw can clear the demo view.
+void applyChaseCamera(tf2::native::Renderer& renderer, const float targetEye[3],
+    bool targetResolved, float pitch, float yaw, std::int32_t tick,
+    std::int32_t viewEntity) {
+  // (0,0,0) is finite and the arithmetic would happily place a camera there, so
+  // an unresolved target is refused by provenance before any number is read
+  // (pose-gate review 2026-11-26). A stale pose is cleared with it.
+  if (!targetResolved || !targetEye) {
+    g_chaseCameraHasPose = false;
+    traceFmt("chase: tick=%d refused=no-target", tick);
+    return;
+  }
+  tf2::native::ChaseCameraConfig config;
+  // Test-only override: min == max forces the sweep distance whatever the
+  // target does, which is what N2 needs against a known wall.
+  if (g_chaseCameraDistanceOverride > 0.0f) {
+    config.minDistance = g_chaseCameraDistanceOverride;
+    config.maxDistance = g_chaseCameraDistanceOverride;
+  }
+  tf2::native::ChaseCameraView view;
+  // A player target always animates, so [S] c_baseplayer.cpp:1541-1544 resets
+  // the distance to the maximum and the growth rate never shows; the state is
+  // still carried so R1.1 measures the same distance this point used.
+  tf2::native::chaseCameraView(g_chaseCameraState, config, targetEye, pitch, yaw,
+    nullptr, nullptr, 0.0f, view);
+  // valid covers the target/forward/viewpoint failures; the finite check below
+  // is the second gate, so a future arithmetic change cannot slip a NaN into
+  // the renderer by forgetting to clear the flag (lead review P2, 2026-11-26).
+  if (!view.valid) {
+    g_chaseCameraHasPose = false;
+    traceFmt("chase: tick=%d refused=invalid-view", tick);
+    return;
+  }
+  if (!std::isfinite(view.eye[0]) || !std::isfinite(view.eye[1])
+      || !std::isfinite(view.eye[2])) {
+    g_chaseCameraHasPose = false;
+    traceFmt("chase: tick=%d refused=non-finite eye", tick);
+    return;
+  }
+  g_chaseCameraEye[0] = view.eye[0];
+  g_chaseCameraEye[1] = view.eye[1];
+  g_chaseCameraEye[2] = view.eye[2];
+  g_chaseCameraPitch = view.pitch;
+  g_chaseCameraYaw = view.yaw;
+  g_chaseCameraHasPose = true;
+  ++g_chaseCameraFrames;
+  renderer.setObserverDemoViewWorld(g_chaseCameraEye[0], g_chaseCameraEye[1],
+    g_chaseCameraEye[2], g_chaseCameraPitch, g_chaseCameraYaw);
+  traceFmt("chase: tick=%d dist=%.3f distWanted=%.3f distApplied=%.3f hit=%d"
+           " frac=%.4f traced=%d distanceOverride=%.1f pitch=%.4f yaw=%.4f"
+           " eye=%.3f,%.3f,%.3f target=%.3f,%.3f,%.3f frames=%llu"
+           " viewEntity=%d",
+    tick, view.distance, view.wantedDistance, view.distance,
+    view.blocked ? 1 : 0, view.fraction, view.traced ? 1 : 0,
+    g_chaseCameraDistanceOverride, view.pitch, view.yaw,
+    g_chaseCameraEye[0], g_chaseCameraEye[1], g_chaseCameraEye[2],
+    targetEye[0], targetEye[1], targetEye[2],
+    static_cast<unsigned long long>(g_chaseCameraFrames), viewEntity);
 }
 
 // P4 (2026-11-22) --gameplay-fx: the reading of the newest scene tick, kept so
@@ -4646,6 +4732,28 @@ bool outlineVertexExtent = false;
         continue;
       }
       if (wcscmp(arguments[i], L"--audio-disabled") == 0) { audioDisabled = true; continue; }
+      // GATE-T62-2 R1 (2026-11-26): chase camera switches are consumed here,
+      // before the else-if ladder. The ladder already sits at MSVC's block-nesting
+      // limit (C1061; same reason as the D-23 flags above), so the two switches
+      // cannot be two more `else if` branches. Behaviour is unchanged.
+      if (wcscmp(arguments[i], L"--chase-camera") == 0) {
+        g_chaseCamera = true;
+        continue;
+      }
+      if (wcscmp(arguments[i], L"--chase-camera-distance") == 0) {
+        if (i + 1 >= argumentCount) {
+          g_chaseCameraDistanceRejected = true;
+          continue;
+        }
+        // Test-only (GATE-T62-2 N2): min = max = this value. Values outside
+        // (0, 512] are refused, never silently clamped.
+        const double overrideValue = _wtof(arguments[++i]);
+        if (std::isfinite(overrideValue) && overrideValue > 0.0
+            && overrideValue <= 512.0) {
+          g_chaseCameraDistanceOverride = static_cast<float>(overrideValue);
+        }
+        continue;
+      }
       // N21(a2): --audio-spatial takes a word. A bare switch or an unknown one
       // is refused below rather than read as the default, because the point of
       // the switch is to A/B two models and "the flag did nothing" must not be
@@ -6262,6 +6370,12 @@ bool outlineVertexExtent = false;
     // quietly ignored for exactly that reason.
     OutputDebugStringW(L"TF2 Demo Player: --lighting-trace needs --lighting basic; on its own it would render the ordinary frame.\n");
     return 13;
+  }
+  if (g_chaseCameraDistanceRejected) {
+    traceFmt("chase: switch=distance refused=missing-value");
+    std::fprintf(stderr, "TF2 Demo Player: chase distance needs a value.\n");
+    std::fflush(stderr);
+    return 2;
   }
   if (invalidViewModelEffectArgument) {
     // T2 (2026-10-14): same rule for the three advanced-material switches.
@@ -12260,6 +12374,11 @@ bool outlineVertexExtent = false;
     if (g_debugCamera) {
       renderer.setObserverDemoViewWorld(g_debugCameraEye[0], g_debugCameraEye[1],
         g_debugCameraEye[2], g_debugCameraPitch, g_debugCameraYaw);
+    } else if (chaseCameraActive() && g_chaseCameraHasPose) {
+      // The clip below queries the cluster at the EYE it reads from the
+      // renderer, so the chase pose has to be the current one before that read.
+      renderer.setObserverDemoViewWorld(g_chaseCameraEye[0], g_chaseCameraEye[1],
+        g_chaseCameraEye[2], g_chaseCameraPitch, g_chaseCameraYaw);
     }
     const bool enabled = worldVisClipGiven ? worldVisClipRequested : true;
     renderer.setWorldVisClipEnabled(enabled);
@@ -14659,13 +14778,20 @@ bool outlineVertexExtent = false;
     // reading that says so. Guarded on a real change, so a steady mode costs
     // nothing and a normal run never prints it (modeApplies=0 in the summary).
     if (g_renderer) {
-      const tf2::native::CameraMode pendingCameraMode = g_debugCamera
+      // GATE-T62-2 R1: chase is a FreeLook-class lens (the camera is no longer
+      // in the eye), so the mode the renderer is told about is free-look; the
+      // pose itself is applied like --debug-camera's, at the write sites.
+      const tf2::native::CameraMode pendingCameraMode =
+        (g_debugCamera || chaseCameraActive())
         ? tf2::native::CameraMode::FreeLook : g_cameraMode.mode();
       if (pendingCameraMode != g_frameAppliedCameraMode) {
         // Same transition rule as the tick-side block: entering any mode other
         // than first-person drops the demo view, which is the only thing that
         // makes the orbit pose the drawn lens.
-        if (pendingCameraMode != tf2::native::CameraMode::FirstPerson && !g_debugCamera) {
+        if (pendingCameraMode != tf2::native::CameraMode::FirstPerson
+            && !g_debugCamera && !chaseCameraActive()) {
+          // Chase owns the demo view while it is on; clearing it here would
+          // drop one frame back to the orbit camera between two chase poses.
           g_renderer->clearObserverDemoView();
         }
         g_frameAppliedCameraMode = pendingCameraMode;
@@ -14889,7 +15015,8 @@ bool outlineVertexExtent = false;
       // --world-show-own-body is the diagnostic arm: same camera matrix, only the
       // submission of that body changes. Default off = byte-identical frame.
       std::int32_t observedPlayer = -1;
-      if (!g_debugCamera && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson) {
+      if (!g_debugCamera && !chaseCameraActive()
+          && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson) {
         if (haveObserverView && g_scenePovEye.entityIndex >= 0 && g_scenePovEye.offsetApplied) {
           observedPlayer = static_cast<std::int32_t>(g_scenePovEye.entityIndex);
         } else if (!g_cameraDemoViewUsable && g_spectateDirector.targetIndex() >= 0
@@ -14964,7 +15091,11 @@ bool outlineVertexExtent = false;
       // behaviour -- clearing the demo view whenever a tick had no observe
       // target -- is exactly the "moved the camera without a target" defect
       // the task names, and HoldCurrent is what replaces it.
-      const tf2::native::CameraMode cameraMode = g_debugCamera
+      // GATE-T62-2 R1: same rule as the frame-level block above -- chase is a
+      // free-look-class lens, so decideCameraSceneAction never feeds it a demo
+      // eye; the chase pose is applied right after the decision switch.
+      const tf2::native::CameraMode cameraMode =
+        (g_debugCamera || chaseCameraActive())
         ? tf2::native::CameraMode::FreeLook : g_cameraMode.mode();
       if (cameraMode != g_lastAppliedCameraMode) {
         // T10 fix: the diagnostic debug camera IS a demo view -- it is set once
@@ -14972,7 +15103,8 @@ bool outlineVertexExtent = false;
         // frame clears it and the capture silently falls back to the orbit
         // camera (which is how two different --debug-camera positions produced
         // pixel-identical frames).
-        if (cameraMode != tf2::native::CameraMode::FirstPerson && !g_debugCamera) {
+        if (cameraMode != tf2::native::CameraMode::FirstPerson
+            && !g_debugCamera && !chaseCameraActive()) {
           renderer.clearObserverDemoView();
         }
         g_lastAppliedCameraMode = cameraMode;
@@ -15016,6 +15148,119 @@ bool outlineVertexExtent = false;
           ++g_cameraFreezeFrames;
           break;
       }
+      // GATE-T62-2 R1-v2 (2026-11-30): the chase pose is applied AFTER the
+      // decision switch (a chase frame is FreeLook there / FreezeCurrent) and
+      // BEFORE the trace baseline, so the printed eye is this tick's pose.
+      // R1 had one provenance arm (POV only); a SourceTV recording names no
+      // local player, so every chase line refused=no-target. v2 keeps that
+      // arm for POV scenes and adds a director/relay arm for STV scenes. Both
+      // feed the same applyChaseCamera; the chase arithmetic is untouched.
+      if (chaseCameraActive()) {
+        const float* chaseTargetEye = nullptr;
+        float chasePitch = 0.0f;
+        float chaseYaw = 0.0f;
+        float stvChaseEye[3] = {0.0f, 0.0f, 0.0f};
+        bool chaseTargetResolved = false;
+        // L14 needs the identity of the entity the pose came from, not just
+        // its eye: without it the runner cannot tell "chase on a real player"
+        // from "chase on nothing", and frames_ok stays 0 (2026-11-30).
+        std::int32_t chaseViewEntity = -1;
+        if (haveObserverView && g_scenePovEye.hasOrigin
+            && g_scenePovEye.entityIndex >= 0) {
+          // [S] main.cpp:14789-14791 (resolvePovEye) / :1151-1155:
+          // out.eye[2] = view.origin[2] + offset.z (m_vecViewOffset[2]).
+          // POV scenes keep R1's eye and R1's demo angles verbatim.
+          chaseTargetEye = g_scenePovEye.eye;
+          chasePitch = observerView.angles[0];
+          chaseYaw = observerView.angles[1];
+          chaseTargetResolved = true;
+          chaseViewEntity = g_scenePovEye.entityIndex;
+        } else if (g_spectateDirector.targetIndex() >= 0
+                   && relayTargetHasPose(currentEntityStates,
+                        g_spectateDirector.targetIndex(), demoNetworkSummary,
+                        g_sceneResolvedServerTick)) {
+          // [S] main.cpp:14825-14830 / :14919-14922: at this same scope the
+          // product already tests the STV target as director.targetIndex()
+          // guarded by relayTargetHasPose(...). This is the D-46/D-48 koujing
+          // (owner ruling); the ruling document itself is UNSOURCED.
+          const std::int32_t stvTarget = g_spectateDirector.targetIndex();
+          const tf2::native::EntityState& stvRow =
+            currentEntityStates[static_cast<std::size_t>(stvTarget)];
+          const CameraEyeRow stvLookup = lookupCameraEyeRow(
+            demoNetworkSummary, g_sceneResolvedServerTick, g_cameraRelayEyeStats);
+          const tf2::native::CameraTickSample* stvCameraRow = nullptr;
+          const char* stvReject = "";
+          if (stvLookup.sample != nullptr) {
+            const tf2::native::CameraTickSample& candidate = *stvLookup.sample;
+            if (static_cast<std::uint32_t>(candidate.entityIndex)
+                  != static_cast<std::uint32_t>(stvTarget)) {
+              stvReject = "identity-mismatch";
+            } else if ((candidate.flags & tf2::native::kCameraHasOrigin) == 0) {
+              stvReject = "origin-missing";
+            } else if ((candidate.flags & tf2::native::kCameraHasAngles) == 0) {
+              stvReject = "angles-missing";
+            } else if ((candidate.flags & tf2::native::kCameraHasViewOffset) == 0) {
+              stvReject = "offset-missing";
+            } else if (!std::isfinite(candidate.viewOffsetZ)
+                       || !(candidate.viewOffsetZ > 0.0f)
+                       || candidate.viewOffsetZ > 300.0f) {
+              stvReject = "offset-out-of-range";
+            } else {
+              stvCameraRow = &candidate;
+            }
+          }
+          // [S] main.cpp:1390-1407: origin and facing must come from the
+          // SAME source -- a camera row for this target, else the snapshot
+          // transform of that same row.
+          float stvOrigin[3] = {0.0f, 0.0f, 0.0f};
+          float stvAngles[2] = {0.0f, 0.0f};
+          bool stvPoseOk = false;
+          if (stvCameraRow != nullptr) {
+            for (int axis = 0; axis < 3; ++axis) {
+              stvOrigin[axis] = stvCameraRow->origin[axis];
+            }
+            stvAngles[0] = stvCameraRow->angles[0];
+            stvAngles[1] = stvCameraRow->angles[1];
+            stvPoseOk = true;
+          } else {
+            const tf2::native::ModelInstanceTransform transform =
+              tf2::native::EntityModelResolver::extractTransform(stvRow);
+            if (transform.hasOrigin && transform.hasAngles) {
+              for (int axis = 0; axis < 3; ++axis) {
+                stvOrigin[axis] = transform.origin[axis];
+              }
+              stvAngles[0] = transform.angles[0];
+              stvAngles[1] = transform.angles[1];
+              stvPoseOk = true;
+            }
+          }
+          if (stvPoseOk) {
+            // [S] main.cpp:1408-1416: resolveRelayEye supplies the followed
+            // player's m_vecViewOffset[2]; kSpectatorBackUnits == 0 (:752),
+            // so that eye is origin + offsetZ with no horizontal back-off.
+            // No renderer call and no global camera write: this differs from
+            // placeSpectatorView() only by its side effects.
+            const RelayEye stvRelayEye = resolveRelayEye(
+              stvRow, stvCameraRow, stvLookup, stvReject);
+            stvChaseEye[0] = stvOrigin[0];
+            stvChaseEye[1] = stvOrigin[1];
+            stvChaseEye[2] = stvOrigin[2] + stvRelayEye.offsetZ;
+            chaseTargetEye = stvChaseEye;
+            chasePitch = stvAngles[0];
+            chaseYaw = stvAngles[1];
+            chaseTargetResolved = true;
+            chaseViewEntity = stvTarget;
+          }
+        }
+        applyChaseCamera(renderer, chaseTargetEye, chaseTargetResolved,
+          chasePitch, chaseYaw,
+          static_cast<std::int32_t>(g_playback.tick), chaseViewEntity);
+        if (g_chaseCameraHasPose) {
+          cameraEyeX = g_chaseCameraEye[0];
+          cameraEyeY = g_chaseCameraEye[1];
+          cameraEyeZ = g_chaseCameraEye[2];
+        }
+      }
       // T79: the baseline the print below starts from. The eye is whatever the
       // decision site applied (debug camera, demo view, or nothing); the relay
       // overwrites it with src=follow when it places the camera.
@@ -15026,10 +15271,14 @@ bool outlineVertexExtent = false;
       cameraTraceEye[1] = cameraEyeY;
       cameraTraceEye[2] = cameraEyeZ;
       cameraTracePitch = g_debugCamera ? g_debugCameraPitch
-        : (haveObserverView ? observerView.angles[0] : 0.0f);
+        : (chaseCameraActive() && g_chaseCameraHasPose ? g_chaseCameraPitch
+        : (haveObserverView ? observerView.angles[0] : 0.0f));
       cameraTraceYaw = g_debugCamera ? g_debugCameraYaw
-        : (haveObserverView ? observerView.angles[1] : 0.0f);
-      cameraTraceSource = g_debugCamera ? "debug" : (haveObserverView ? "demo" : "held");
+        : (chaseCameraActive() && g_chaseCameraHasPose ? g_chaseCameraYaw
+        : (haveObserverView ? observerView.angles[1] : 0.0f));
+      cameraTraceSource = g_debugCamera ? "debug"
+        : (chaseCameraActive() && g_chaseCameraHasPose ? "chase"
+        : (haveObserverView ? "demo" : "held"));
       // T50 "back to the player": the request is a LATCH the scene tick
       // consumes, and only on a tick that actually has an observe target --
       // that is the whole reason it is latched rather than applied in the key
@@ -15041,8 +15290,16 @@ bool outlineVertexExtent = false;
         // makes the adoption explicit for the record and re-asserts it, so the
         // command has the same effect whether the mode was already first-person
         // or the handler had just set it.
-        renderer.setObserverDemoViewWorld(g_scenePovEye.eye[0], g_scenePovEye.eye[1],
-          g_scenePovEye.eye[2], observerView.angles[0], observerView.angles[1]);
+        if (chaseCameraActive()) {
+          // "Back to the player" in chase mode means the distance state it
+          // grows from, not the first-person eye: the chase pose is re-applied
+          // on the next scene tick, so re-entering the eye here would flash the
+          // first-person view for one frame.
+          g_chaseCameraState = tf2::native::ChaseCameraState{};
+        } else {
+          renderer.setObserverDemoViewWorld(g_scenePovEye.eye[0], g_scenePovEye.eye[1],
+            g_scenePovEye.eye[2], observerView.angles[0], observerView.angles[1]);
+        }
         traceFmt("camera: reset-to-player applied=1 tick=%d eye=%.1f,%.1f,%.1f",
           static_cast<int>(g_playback.tick), g_scenePovEye.eye[0],
           g_scenePovEye.eye[1], g_scenePovEye.eye[2]);
@@ -15057,6 +15314,11 @@ bool outlineVertexExtent = false;
       if (g_debugCamera) {
         renderer.setObserverDemoViewWorld(g_debugCameraEye[0], g_debugCameraEye[1],
           g_debugCameraEye[2], g_debugCameraPitch, g_debugCameraYaw);
+      } else if (chaseCameraActive() && g_chaseCameraHasPose) {
+        // T84 rule, chase arm: a frame is drawn with the chase pose even if an
+        // ordering between the scene tick and this line cleared the demo view.
+        renderer.setObserverDemoViewWorld(g_chaseCameraEye[0], g_chaseCameraEye[1],
+          g_chaseCameraEye[2], g_chaseCameraPitch, g_chaseCameraYaw);
       }
       traceCheckpoint("scene: observer done");
       const bool snapshotDrawable = entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Available
@@ -19035,7 +19297,7 @@ bool outlineVertexExtent = false;
         // the failed branch would still hide the followed player, so a
         // diagnostic frame would silently be missing one body. Skip the relay
         // entirely when the diagnostic camera owns the frame.
-        if (!g_debugCamera && !g_cameraDemoViewUsable
+        if (!g_debugCamera && !chaseCameraActive() && !g_cameraDemoViewUsable
             && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson) {
           float relayEye[3] = {0.0f, 0.0f, 0.0f};
           float relayAngles[2] = {0.0f, 0.0f};
@@ -19090,7 +19352,7 @@ bool outlineVertexExtent = false;
       bool pane1Placed = false;
       bool pane1HasFocus = false;
       if (pane1Mode == tf2::native::CameraMode::FirstPerson && !g_debugCamera
-          && pane1Target >= 0
+          && !chaseCameraActive() && pane1Target >= 0
           && static_cast<std::size_t>(pane1Target) < currentEntityStates.size()) {
         const tf2::native::EntityState& pane1Row =
           currentEntityStates[static_cast<std::size_t>(pane1Target)];
@@ -19514,6 +19776,12 @@ bool outlineVertexExtent = false;
       if (g_renderer && g_debugCamera) {
         g_renderer->setObserverDemoViewWorld(g_debugCameraEye[0], g_debugCameraEye[1],
           g_debugCameraEye[2], g_debugCameraPitch, g_debugCameraYaw);
+      } else if (g_renderer && chaseCameraActive() && g_chaseCameraHasPose) {
+        // Same reason as the debug camera above: everything between the scene
+        // tick and this line can clear the demo view, so the pose is re-stated
+        // immediately before the draw.
+        g_renderer->setObserverDemoViewWorld(g_chaseCameraEye[0], g_chaseCameraEye[1],
+          g_chaseCameraEye[2], g_chaseCameraPitch, g_chaseCameraYaw);
       }
       // T52 (2026-11-02): a --world-depth frame clears to black. The depth view
       // writes one scalar into R, G and B, so every non-grey pixel in a real

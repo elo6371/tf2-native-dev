@@ -134,6 +134,7 @@ add_library(tf2_core STATIC
   src/pcf_operators.cpp
   src/hud_import.cpp
   src/camera_director.cpp
+  src/chase_camera.cpp
   src/camera_bookmarks.cpp
 
   # N27 (2026-11-24): the MP4 export sink. Here for the same reason as the
