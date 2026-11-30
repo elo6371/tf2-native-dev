@@ -85,9 +85,15 @@ ISO_DIR_WIN="$(cygpath -m "$ISO_DIR")"
 ISO_SETTINGS="$ISO_DIR_WIN/settings.ini"
 ISO_UI="$ISO_DIR_WIN/ui.ini"
 trap 'rm -rf "${ISO_DIR:-}"' EXIT
-HOST_PROFILE_DIR="${LOCALAPPDATA:-${HOME}/AppData/Local}/TF2 Demo Player"
-if [ -f "$HOST_PROFILE_DIR/settings.ini" ]; then cp "$HOST_PROFILE_DIR/settings.ini" "$ISO_DIR/settings.ini"; else : > "$ISO_DIR/settings.ini"; echo "  ISO SEED absent: host profile settings.ini (product starts from defaults)" >&2; fi
-if [ -f "$HOST_PROFILE_DIR/ui.ini" ]; then cp "$HOST_PROFILE_DIR/ui.ini" "$ISO_DIR/ui.ini"; else : > "$ISO_DIR/ui.ini"; fi
+# Seeded from the tracked gate fixture, never from the operator's profile: the
+# fixture is the renderer configuration the pinned captures used, and an empty
+# settings file is NOT the defaults (verify-iso.sh: preset falls back to 0 =
+# Performance). ui.ini is left empty -- the product creates it on exit and an
+# empty file means the same thing as a missing one.
+. "$(dirname "$0")/verify-iso.sh"
+iso_seed_gate_settings "$ISO_DIR" || {
+  echo "FATAL: cannot seed the isolated gate settings" >&2; exit 2; }
+: > "$ISO_DIR/ui.ini" || { echo "FATAL: cannot create the isolated ui settings" >&2; exit 2; }
 
 TF_DIR="${TF:-D:/SteamLibrary/steamapps/common/Team Fortress 2/tf}"
 INPUTS=evidence/t31-audio-content/content-inputs.txt

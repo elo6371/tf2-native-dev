@@ -100,6 +100,26 @@ done
 PY="C:/Users/Administrator/.workbuddy-ai/binaries/python/versions/3.13.12/python.exe"
 [ -x "$PY" ] || { echo "FATAL: missing interpreter: $PY"; exit 1; }
 
+# --- isolated settings (D-22) ----------------------------------------------
+# The launch below happens in a python child process, so a missing flag here is
+# not caught by the shell wrapper: the product would persist settings.ini and
+# ui.ini under %LOCALAPPDATA%/TF2 Demo Player and the next run would start from
+# whatever this one saved. Both paths name a throwaway directory seeded with the
+# tracked gate fixture; an empty settings file is NOT the defaults (verify-iso.sh:
+# preset falls back to 0 = Performance), so seeding is part of the input.
+# The paths are converted with cygpath -m because subprocess.Popen passes argv
+# straight to CreateProcess (no MSYS argument conversion, D-61).
+ISO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tf2-iso.XXXXXX") || {
+  echo "FATAL: cannot create isolated settings directory" >&2; exit 2; }
+. "$(dirname "$0")/verify-iso.sh"
+iso_chain_exit "$ISO_DIR"
+iso_seed_gate_settings "$ISO_DIR" || {
+  echo "FATAL: cannot seed the isolated gate settings" >&2; exit 2; }
+ISO_UI="$ISO_DIR/ui.ini"
+: > "$ISO_UI" || { echo "FATAL: cannot create the isolated ui settings" >&2; exit 2; }
+ISO_SETTINGS_WIN=$(cygpath -m "$ISO_DIR/settings.ini")
+ISO_UI_WIN=$(cygpath -m "$ISO_UI")
+
 echo "=== 1/4 the model's own paint resolves, per model, from bytes ==="
 # check_model <mdl> <declared slots> <resolved slots> <cd directory that must appear>
 # The probe prints one summary line per slot table and the CD list it resolved
@@ -157,7 +177,8 @@ rm -f "$FRESH" "$LEDGER"
 # this one. It also has to read the title at a tick past the boundary: at the
 # tick every other gate captures at, `entityModels` is 0 and layer 2 would be
 # vacuous.
-RUN_OUT=$("$PY" - "$EXE" 300 "$FRESH" "$LEDGER" "$TF" "$DEMO" "$CAPTURE_TICK" <<'PYEOF'
+RUN_OUT=$("$PY" - "$EXE" 300 "$FRESH" "$LEDGER" "$TF" "$DEMO" "$CAPTURE_TICK" \
+  "$ISO_SETTINGS_WIN" "$ISO_UI_WIN" <<'PYEOF'
 import ctypes
 import ctypes.wintypes as wt
 import re
@@ -165,8 +186,9 @@ import subprocess
 import sys
 import time
 
-exe, timeout_s, bmp, ledger, tf, demo, tick = sys.argv[1:8]
+exe, timeout_s, bmp, ledger, tf, demo, tick, settings, ui = sys.argv[1:10]
 proc = subprocess.Popen([exe, "--tf-root", tf, "--audio-device", "6", "--demo", demo,
+                         "--settings-file", settings, "--ui-settings-file", ui,
                          "--capture-frame", bmp, "--capture-tick", tick,
                          "--dump-entity-materials", ledger])
 u32 = ctypes.windll.user32

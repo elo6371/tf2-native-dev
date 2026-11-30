@@ -149,6 +149,10 @@ CROUCH_STATES=${CROUCH_STATES:-'crouch|duck'}
 MOVING_STATES=${MOVING_STATES:-'moving|run|walk'}
 CAPTURE_LOCK=${CAPTURE_LOCK:-D:/TF2_Native_Worktrees/_locks/capture.lock}
 LOCK_TIMEOUT=${LOCK_TIMEOUT:-1800}
+# Set by run_gate before the first capture; declared here so a capture cannot
+# read an unset variable under `set -u`.
+ISO_SETTINGS=""
+ISO_UI=""
 
 say() { printf '%s\n' "$*"; }
 die() { say "POSE-INVARIANTS=ERROR $*"; exit 2; }
@@ -512,6 +516,7 @@ capture() {  # name tick [extra player args...]
   rm -f "$trace" "$frame"
   take_lock
   TF2_NATIVE_TRACE="$trace" TF2_NATIVE_POSECHECK=1 "$EXE" --tf-root "$TF_ROOT" --demo "$DEMO" \
+    --settings-file "$ISO_SETTINGS" --ui-settings-file "$ISO_UI" \
     --capture-tick "$tick" --capture-frame "$frame" --player-animation on $EXTRA "$@" >"$OUT/$name.stdout" 2>&1
   local rc=$?
   drop_lock
@@ -543,6 +548,21 @@ run_gate() {
   [ -n "$EXE" ] && [ -n "$TF_ROOT" ] && [ -n "$DEMO" ] && [ -n "$TICK" ] || die "run needs --exe --tf-root --demo --tick"
   [ -x "$EXE" ] || [ -f "$EXE" ] || die "exe not found: $EXE"
   mkdir -p "$OUT" || die "cannot create $OUT"
+  # --- isolated settings (D-22) --------------------------------------------
+  # Every capture below launches the product, which persists settings.ini and
+  # ui.ini under %LOCALAPPDATA%/TF2 Demo Player on exit. Both flags name a
+  # throwaway directory seeded with the tracked gate fixture, so this gate
+  # neither reads nor edits the operator's profile (and two runs start from the
+  # same input). An empty settings file is NOT the defaults (verify-iso.sh:
+  # preset falls back to 0 = Performance). cygpath -m because the paths are
+  # handed to the product as argv (D-61).
+  ISO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tf2-iso.XXXXXX") || die "cannot create isolated settings directory"
+  . "$(dirname "$0")/verify-iso.sh"
+  iso_chain_exit "$ISO_DIR"
+  iso_seed_gate_settings "$ISO_DIR" || die "cannot seed the isolated gate settings"
+  : > "$ISO_DIR/ui.ini" || die "cannot create the isolated ui settings"
+  ISO_SETTINGS=$(cygpath -m "$ISO_DIR/settings.ini")
+  ISO_UI=$(cygpath -m "$ISO_DIR/ui.ini")
   [ -n "$MOTION_TICKS" ] || MOTION_TICKS="$TICK,$((TICK + 8)),$((TICK + 16)),$((TICK + 24))"
   local verdict=PASS
 
