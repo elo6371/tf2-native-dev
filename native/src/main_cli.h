@@ -170,9 +170,9 @@ inline int g_cliModelLightwarpRejected = 0;
 // Requested for each switch so the capture line can tell "the switch was not
 // passed" (smooth=0 boost=0) from "the switch was passed as off".
 //
-// ONE rejection counter for both flags because the shader has ONE arm: the
-// smoothing branch is guarded by lightingParams.w alone, so the two switches
-// only do something together and a bad value in either is the same refusal.
+// ONE rejection counter for both flags because they share one value parser and
+// rejection path; the switches themselves are independent (lightingParams.w is
+// now a bitmask: bit0 smooth, bit1 boost).
 inline bool g_cliAmbientSmoothGiven = false;
 inline bool g_cliAmbientSmoothRequested = false;
 inline bool g_cliAmbientBoostGiven = false;

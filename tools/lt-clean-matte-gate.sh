@@ -10,6 +10,14 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 EXE_PATH=""
 DEMO_PATH=""
 TICK="64161"
+# LT-4 smooth is a CROSS-FRAME test: at a statically converged tick the smoothed
+# table equals the raw one and smooth_sha == off_sha. Callers pass --smooth-tick
+# with a tick where a player crosses a light/dark visleaf boundary; the gate then
+# runs a leaf-lit OFF baseline at that tick and requires smooth_sha != off_sha.
+SMOOTH_TICK=""
+SMOOTH_TICK_GIVEN=0
+# The tick run_capture passes; scripts that need a second tick override it.
+CAPTURE_TICK=""
 OUT_DIR=""
 UNLOCKED=0
 SELF_TEST=0
@@ -29,6 +37,9 @@ usage() {
   cat <<'EOF'
 Usage: lt-clean-matte-gate.sh --exe <abs-exe> --demo <abs-demo> --out <abs-out> [options]
   --tick <n>        Capture tick (default: 64161, the Snakewater pin frame)
+  --smooth-tick <n> A second tick for the LT-4 smooth check, where a player
+                    crosses a visleaf boundary (smooth_sha must differ from the
+                    leaf-lit OFF frame there). Omit to skip the pixel-diff check.
   --speed <n>       Playback speed multiplier (default: 32, the value the
                     64161-tick gates use; 1 = real time, unusable for this frame)
   --mode <m>        all | lt2 | lt3 | lt4 (default: all)
@@ -60,6 +71,7 @@ while [[ $# -gt 0 ]]; do
     --exe) EXE_PATH="$2"; shift 2 ;;
     --demo) DEMO_PATH="$2"; shift 2 ;;
     --tick) TICK="$2"; shift 2 ;;
+    --smooth-tick) SMOOTH_TICK="$2"; SMOOTH_TICK_GIVEN=1; shift 2 ;;
     --out) OUT_DIR="$2"; shift 2 ;;
     --mode) MODE="$2"; shift 2 ;;
     --speed) SPEED="$2"; shift 2 ;;
@@ -83,6 +95,7 @@ if [[ "${UNLOCKED}" -ne 1 ]]; then
 fi
 
 [ -n "${DEMO_PATH}" ] || DEMO_PATH="${DEFAULT_DEMO}"
+[ -n "${CAPTURE_TICK}" ] || CAPTURE_TICK="${TICK}"
 if [[ -z "${EXE_PATH}" || -z "${DEMO_PATH}" || -z "${OUT_DIR}" ]]; then
   echo "FAIL: --exe, --demo, and --out are required" >&2
   exit 2
@@ -139,7 +152,7 @@ run_capture() {
     --settings-file "${ISO_SETTINGS_WIN}" \
     --ui-settings-file "${ISO_UI_WIN}" \
     --playback-speed "${SPEED}" \
-    --capture-tick "${TICK}" \
+    --capture-tick "${CAPTURE_TICK}" \
     --capture-frame "${bmp_win}" \
     --window-size 1280x720 \
     --quality standard \
@@ -195,29 +208,51 @@ check_lt3() {
 
 check_lt4() {
   echo "== Step 3 (LT-4): Ambient Boost / Smooth decoupled ON checks =="
+  # The LT-4 branch lives inside the leaf ambient branch (leafAmbientEffective),
+  # so every LT-4 arm asks for --lighting leaf explicitly; without it the mask is
+  # 0 by construction and the check would be vacuous.
   local boost_sha smooth_sha
-  boost_sha="$(run_capture "lt4_boost_only" --lighting-preset clean-matte --ambient-boost on --ambient-smooth off)"
-  smooth_sha="$(run_capture "lt4_smooth_only" --lighting-preset clean-matte --ambient-boost off --ambient-smooth on)"
+  # Baseline is leaf-lit but with BOTH ambient switches off: comparing boost to
+  # the product default would conflate LT-4 with --lighting leaf and pass even
+  # when the boost changes no pixel. Both captures must use the same leaf axis.
+  local boost_off_sha
+  boost_off_sha="$(run_capture "lt4_boost_off" --lighting-preset clean-matte --lighting leaf --ambient-boost off --ambient-smooth off)"
+  boost_sha="$(run_capture "lt4_boost_only" --lighting-preset clean-matte --lighting leaf --ambient-boost on --ambient-smooth off)"
 
-  # 1) 验证双开关已解耦（单开 boost 必须生效且 boosted/darkened > 0）
+  # 1) boost alone arms its own bit (bit1 = 2) and actually lifts dark cubes.
   local boost_log="${OUT_DIR}/lt4_boost_only.trace.log"
-  if ! grep -Eq "ambient-cube.*boost=1.*arm=1" "${boost_log}"; then
-    echo "FAIL [LT-4]: --ambient-boost 1 alone did not arm (switches still coupled)" >&2
+  if ! grep -Eq "ambient-cube smooth=0 boost=1 .* arm=[23]\b" "${boost_log}"; then
+    echo "FAIL [LT-4]: --ambient-boost on alone did not set bit1 (arm must be 2; switches still coupled?)" >&2
     return 1
   fi
-  if grep -Eq "ambient-cube.*(darkened|boosted)=0\b" "${boost_log}"; then
-    echo "FAIL [LT-4]: darkened/boosted count is 0 on selected tick=${TICK}; choose a shadowed tick" >&2
+  if grep -Eq "boosted=0\b" "${boost_log}"; then
+    echo "FAIL [LT-4]: boosted=0 on selected tick=${TICK}; choose a tick with a dark leaf cube" >&2
     return 1
   fi
-  if [[ "${boost_sha}" == "${OFF1_SHA}" ]]; then
-    echo "FAIL [LT-4]: boost-only bmp identical to OFF" >&2
+  if [[ "${boost_sha}" == "${boost_off_sha}" ]]; then
+    echo "FAIL [LT-4]: boost-only bmp identical to leaf-lit OFF at tick=${TICK} (boost moved no pixel)" >&2
     return 1
   fi
 
-  # 2) 验证单开 smooth 也可独立生效
+  # 2) smooth alone arms its own bit (bit0 = 1). Smoothing is cross-frame, so a
+  # statically converged tick legitimately equals OFF; the pixel-diff assertion
+  # is required only when --smooth-tick names a visleaf-crossing tick.
+  local smooth_off_sha=""
+  if [[ "${SMOOTH_TICK_GIVEN}" -eq 1 ]]; then
+    CAPTURE_TICK="${SMOOTH_TICK}"
+    smooth_off_sha="$(run_capture "lt4_smooth_off" --lighting-preset clean-matte --lighting leaf --ambient-boost off --ambient-smooth off)"
+    smooth_sha="$(run_capture "lt4_smooth_only" --lighting-preset clean-matte --lighting leaf --ambient-boost off --ambient-smooth on)"
+    CAPTURE_TICK="${TICK}"
+  else
+    smooth_sha="$(run_capture "lt4_smooth_only" --lighting-preset clean-matte --lighting leaf --ambient-boost off --ambient-smooth on)"
+  fi
   local smooth_log="${OUT_DIR}/lt4_smooth_only.trace.log"
-  if ! grep -Eq "ambient-cube.*smooth=1.*arm=1" "${smooth_log}"; then
-    echo "FAIL [LT-4]: --ambient-smooth 1 alone did not arm (switches still coupled)" >&2
+  if ! grep -Eq "ambient-cube smooth=1 boost=0 .* arm=[13]\b" "${smooth_log}"; then
+    echo "FAIL [LT-4]: --ambient-smooth on alone did not set bit0 (arm must be 1; switches still coupled?)" >&2
+    return 1
+  fi
+  if [[ "${SMOOTH_TICK_GIVEN}" -eq 1 && "${smooth_sha}" == "${smooth_off_sha}" ]]; then
+    echo "FAIL [LT-4]: smooth bmp identical to leaf-lit OFF at --smooth-tick ${SMOOTH_TICK} (no visleaf crossing captured)" >&2
     return 1
   fi
   echo "PASS [LT-4]: boost_sha=${boost_sha} smooth_sha=${smooth_sha}"

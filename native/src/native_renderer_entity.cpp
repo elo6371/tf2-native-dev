@@ -9,6 +9,11 @@
 #include "entity_model.h"
 #include "hud_font.h"
 #include "leaf_ambient_table.h"
+// task-37/LT-4 / r_lightaverage: the fixed timestep is one demo tick. kTickRate
+// is the same 66 Hz tick quantum the capture/playback clock divides by
+// (main.cpp:14646-14647); using it keeps the smoothing deterministic and off the
+// wall clock.
+#include "spectate_target.h"
 
 #include <algorithm>
 #include <array>
@@ -1072,7 +1077,19 @@ void Renderer::setEntityBoneMatrices(const std::vector<std::array<float, 16>>& b
 void Renderer::uploadLeafAmbientCubes(const std::vector<LeafAmbientCubeFace>& distinct) {
   leafAmbientSlotCount_ = 0;
   ambientSmoothCubes_.clear();
-  if (distinct.empty()) return;
+  if (!ambientSmoothEffective()) {
+    // OFF and boost-only runs carry no temporal state: a later (re)arm starts
+    // from the raw cube and an OFF run touches nothing the pinned frames see.
+    ambientSmoothPrev_.clear();
+    ambientSmoothPrevValid_.clear();
+  }
+  if (distinct.empty()) {
+    // An empty leaf table leaves nothing to smooth from; drop the history so a
+    // cube that reappears later starts at its raw value.
+    ambientSmoothPrev_.clear();
+    ambientSmoothPrevValid_.clear();
+    return;
+  }
   if (!device_ || !context_) return;
   // Same two guarantees the bone table above makes, for the same reasons: a NaN
   // face would turn a whole model black and name no culprit, and the buffer is
@@ -1084,6 +1101,42 @@ void Renderer::uploadLeafAmbientCubes(const std::vector<LeafAmbientCubeFace>& di
       }
     }
   }
+  // task-37/LT-4 / r_lightaverage: the temporal smoothing half of the arm (bit0).
+  // It runs here, before the upload, because a stateless pixel shader cannot hold
+  // the previous table; the rows written into `uploaded` are exactly the rows the
+  // GPU samples, which is what lets the capture trace describe the shader input.
+  // Slot indices key the history, per the owner ruling.
+  std::vector<LeafAmbientCubeFace> smoothed;
+  const std::vector<LeafAmbientCubeFace>* upload = &distinct;
+  if (ambientSmoothEffective()) {
+    const std::size_t count = distinct.size();
+    if (ambientSmoothPrev_.size() != count) ambientSmoothPrev_.resize(count);
+    if (ambientSmoothPrevValid_.size() != count) ambientSmoothPrevValid_.resize(count, 0);
+    // Fixed timestep, never the wall clock: one demo tick at the same 66 Hz
+    // quantum the capture/playback clock divides by.
+    const float timestepSeconds = 1.0f / static_cast<float>(SpectateDirector::kTickRate);
+    const float alpha = 1.0f - std::exp(-timestepSeconds / kLightAverageTauSeconds);
+    smoothed.resize(count);
+    for (std::size_t slot = 0; slot < count; ++slot) {
+      smoothed[slot] = distinct[slot];  // rgb smooths; the padding lane is copied
+      if (ambientSmoothPrevValid_[slot] != 0) {
+        const LeafAmbientCubeFace& previous = ambientSmoothPrev_[slot];
+        for (int face = 0; face < kLeafAmbientFaces; ++face) {
+          for (int channel = 0; channel < 3; ++channel) {
+            const float raw = smoothed[slot].rgb[face][channel];
+            const float prior = previous.rgb[face][channel];
+            smoothed[slot].rgb[face][channel] = prior + (raw - prior) * alpha;
+          }
+        }
+      }
+      // Store the SMOOTHED (pre-boost) cube: boost is stateless and applied by
+      // the shader, so folding it into the history would compound it.
+      ambientSmoothPrev_[slot] = smoothed[slot];
+      ambientSmoothPrevValid_[slot] = 1;
+    }
+    upload = &smoothed;
+  }
+  const std::size_t cubeCount = upload->size();
   // One cube occupies kLeafAmbientFaces float4 rows on the GPU and one
   // LeafAmbientCubeFace on the CPU. leaf37f was precisely those two disagreeing
   // -- six float3s on the CPU copied as six float4s into the buffer -- so they
@@ -1094,9 +1147,9 @@ void Renderer::uploadLeafAmbientCubes(const std::vector<LeafAmbientCubeFace>& di
     static_cast<std::size_t>(kLeafAmbientFaces) * sizeof(float) * 4;
   static_assert(sizeof(LeafAmbientCubeFace) == kCubeBytes,
     "LeafAmbientCubeFace must be six float4 rows: the shader indexes six float4 rows per slot");
-  if (!leafAmbientCubeBuffer_ || leafAmbientCubeCapacity_ < distinct.size()) {
+  if (!leafAmbientCubeBuffer_ || leafAmbientCubeCapacity_ < cubeCount) {
     D3D11_BUFFER_DESC description{};
-    const auto capacity = std::max(distinct.size(), std::size_t{16});
+    const auto capacity = std::max(cubeCount, std::size_t{16});
     description.ByteWidth = static_cast<UINT>(capacity * kCubeBytes);
     description.Usage = D3D11_USAGE_DYNAMIC;
     description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -1119,7 +1172,7 @@ void Renderer::uploadLeafAmbientCubes(const std::vector<LeafAmbientCubeFace>& di
       ++resourceRefusals_;
       std::fprintf(stderr,
         "[renderer-resource] refuse surface=entity.leafcube.createbuffer kind=create hresult=0x%08lX slots=%zu\n",
-        static_cast<unsigned long>(cubeBufferResult), distinct.size());
+        static_cast<unsigned long>(cubeBufferResult), cubeCount);
       std::fflush(stderr);
       return;
     }
@@ -1137,7 +1190,7 @@ void Renderer::uploadLeafAmbientCubes(const std::vector<LeafAmbientCubeFace>& di
       ++resourceRefusals_;
       std::fprintf(stderr,
         "[renderer-resource] refuse surface=entity.leafcube.createsrv kind=create hresult=0x%08lX slots=%zu\n",
-        static_cast<unsigned long>(cubeViewResult), distinct.size());
+        static_cast<unsigned long>(cubeViewResult), cubeCount);
       std::fflush(stderr);
       return;
     }
@@ -1157,19 +1210,21 @@ void Renderer::uploadLeafAmbientCubes(const std::vector<LeafAmbientCubeFace>& di
     std::fflush(stderr);
     return;
   }
-  // capacity >= distinct.size(), so this is never longer than the ByteWidth the
+  // capacity >= cubeCount, so this is never longer than the ByteWidth the
   // buffer was created with; it is also exactly sizeof(LeafAmbientCubeFace) per
-  // cube, which is the invariant leaf37f broke.
-  const std::size_t copyBytes = distinct.size() * kCubeBytes;
-  std::memcpy(mapped.pData, distinct.data(), copyBytes);
+  // cube, which is the invariant leaf37f broke. `upload` is the raw table when
+  // bit0 is off (byte-identical to the pre-LT-4 upload) and the temporally
+  // smoothed table when bit0 is on.
+  const std::size_t copyBytes = cubeCount * kCubeBytes;
+  std::memcpy(mapped.pData, upload->data(), copyBytes);
   context_->Unmap(leafAmbientCubeBuffer_.Get(), 0);
-  leafAmbientSlotCount_ = distinct.size();
-  // task-37/LT-4: keep the rows this update uploaded, because the smoothing
-  // readings are statements about exactly this table. Only while the arm is
-  // armed: an OFF run must not carry a previous frame's counts, and clearing at
-  // the top of the function already covers the empty/early-return paths.
-  if (ambientCubeArmEffective()) {
-    ambientSmoothCubes_ = distinct;
+  leafAmbientSlotCount_ = cubeCount;
+  // task-37/LT-4: keep the rows this update uploaded, because the smoothing and
+  // boost readings are statements about exactly this table (pre-boost; the
+  // shader applies the stateless lift). Cleared at the top of the function
+  // covers the empty/early-return paths and every mask=0 run.
+  if (ambientCubeArmMask() != 0) {
+    ambientSmoothCubes_ = *upload;
   }
 }
 

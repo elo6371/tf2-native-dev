@@ -82,12 +82,15 @@ struct RenderSettings {
   // task-37/LT-3: 1D lightwarp LUT for model/viewmodel Half-Lambert.
   // Default false: pinned captures keep the hardcoded saturate() path.
   bool modelLightwarp = false;
-  // task-37/LT-4: spatial smoothing of adjacent leaf cubes toward the map
-  // ambient average, plus a dark-area lift. Both false by construction: no ini
-  // writes this, only the two CLI switches, so every pinned frame keeps the
-  // single-sample arithmetic it was measured with. They are two switches and
-  // ONE arm -- the shader has a single guard (lightingParams.w), so the arm is
-  // on only when BOTH are on (ambientCubeArmEffective() below).
+  // task-37/LT-4: two INDEPENDENT switches over the leaf ambient cube.
+  //   ambientSmooth -- r_lightaverage cross-frame exponential temporal
+  //                    smoothing of the uploaded leaf cube table (CPU state).
+  //   ambientBoost  -- r_ambientboost continuous dark-area lift (stateless,
+  //                    applied by the pixel shader).
+  // Both false by construction: no ini writes this, only the two CLI switches,
+  // so every pinned frame keeps the single-sample arithmetic it was measured
+  // with. They are decoupled: either alone arms its own bit (see
+  // ambientCubeArmMask() below), unlike the old `smooth && boost` conjunction.
   bool ambientSmooth = false;
   bool ambientBoost = false;
   bool worldLights = false;
@@ -2404,33 +2407,45 @@ private:
   bool modelLightwarpEffective() const {
     return settings_.modelLightwarp && modelLightwarpLutView_.Get() != nullptr;
   }
-  // task-37/LT-4: whether the smoothing/boost branch is armed this frame. A
-  // conjunction because the shader's branch has one guard for both halves: the
-  // lerp and the 1.35 multiply cannot be asked for separately, so promising
-  // "smooth only" would mean drawing a frame the command line did not ask for.
-  // Also the one place lightingParams.w is decided, so the A-column capture and
-  // the constant the shader reads cannot be two different answers.
-  //
-  // The third term is the axis, not a third switch: the smoothing branch sits
-  // inside the leaf ambient branch, so with leaf ambient off the loop could not
-  // run even with both switches on. Measured 2026-11-30 at tick 2000 with the
-  // default axes: both switches on, w read 1, and the frame was byte-identical
-  // to OFF while samples read 0 -- a constant claiming "on" over a branch that
-  // was closed. That is the LT-3 failure shape, so the arm requires the axis and
-  // a capture can no longer report arm=1 over an inert frame.
-  bool ambientCubeArmEffective() const {
-    return settings_.ambientSmooth && settings_.ambientBoost && leafAmbientEffective();
+  // task-37/LT-4: the two halves of the leaf ambient cube arm, decoupled.
+  // BUG-LT4-2 was the old `ambientSmooth && ambientBoost && leaf` conjunction:
+  // either switch alone drew the OFF frame while reporting itself as asked for.
+  // Each effective predicate is now its own switch AND the leaf axis, because
+  // both operations live inside the leaf ambient branch; the leaf axis is the
+  // structure of the branch, not a third switch.
+  bool ambientSmoothEffective() const {
+    return settings_.ambientSmooth && leafAmbientEffective();
   }
+  bool ambientBoostEffective() const {
+    return settings_.ambientBoost && leafAmbientEffective();
+  }
+  // The arm mask lightingParams.w carries to the shader: bit0 = smooth,
+  // bit1 = boost, 0..3, default 0 (inert). This is the one place the mask is
+  // decided, so the uploaded constant and the capture trace cannot disagree.
+  int ambientCubeArmMask() const {
+    return (ambientSmoothEffective() ? 1 : 0) | (ambientBoostEffective() ? 2 : 0);
+  }
+  // Source's r_ambientboost continuous formulation (VDC "Ambient light" /
+  // mastercomfig cvarlist). These are the engine defaults, not invented
+  // constants: r_ambientfraction=0.1, r_ambientmin=0.3, r_ambientfactor=5.0.
+  static constexpr float kAmbientFraction = 0.1f;
+  static constexpr float kAmbientMin = 0.3f;
+  static constexpr float kAmbientFactor = 5.0f;
+  // r_lightaverage cross-frame time constant. The owner ruling fixes it at 0.1 s;
+  // the fixed timestep is one demo tick (SpectateDirector::kTickRate), never the
+  // wall clock (see uploadLeafAmbientCubes).
+  static constexpr float kLightAverageTauSeconds = 0.1f;
   ModelLightingConstantsData buildModelLightingConstants() const;
   // task-37/LT-4: the A-column readings, taken from the data this frame hands
   // the shader. samples is the number of de-duplicated leaf cubes in the table
-  // the smoothing loop walks; darkened is how many of their faces the boost
-  // predicate lifts AFTER the lerp. Both are 0 unless ambientCubeArmEffective(),
-  // because a smooth=1/boost=0 command line draws the OFF frame and a nonzero
-  // count there would describe a pass that never ran.
+  // the upload/smoothing path produced; darkened is how many of their cubes are
+  // under kAmbientMin (the boost predicate's eligibility); boosted is how many
+  // the continuous lift actually scales (boost > 1.0001). All 0 when the arm
+  // mask is 0, because that run draws the OFF frame.
   struct AmbientSmoothStats {
     std::size_t samples = 0;
     std::size_t darkened = 0;
+    std::size_t boosted = 0;
   };
   AmbientSmoothStats ambientSmoothStats(const ModelLightingConstantsData& lighting) const;
   // R1b: per-range depth inside 50-entities; see the definition for the window.
@@ -2829,6 +2844,14 @@ private:
   // statements about exactly this table, so it is kept rather than re-derived;
   // cleared whenever the arm is not asked (see uploadLeafAmbientCubes).
   std::vector<LeafAmbientCubeFace> ambientSmoothCubes_;
+  // task-37/LT-4 / r_lightaverage: the previous frame's smoothed table, keyed by
+  // the same slot index the GPU's leaf table uses, plus one validity flag per
+  // slot (a slot seen for the first time starts at the raw cube, not at zero).
+  // This is the cross-frame state the stateless pixel shader cannot hold; the
+  // smoothing is applied here, before the upload, so the trace describes exactly
+  // the rows the shader samples.
+  std::vector<LeafAmbientCubeFace> ambientSmoothPrev_;
+  std::vector<unsigned char> ambientSmoothPrevValid_;
   std::size_t leafAmbientWithCube_ = 0;
   std::size_t leafAmbientWithCubeEmpty_ = 0;
   std::size_t leafAmbientNoCubeInLeaf_ = 0;

@@ -172,7 +172,8 @@ cbuffer ModelLightingConstants : register(b2) {
   float4 ambientCube[6];            // +X -X +Y -Y +Z(sky) -Z(ground), rgb colour
   float4 sunDirectionAndIntensity;  // xyz = direction TO the sun, w = intensity
   float4 lightingParams;            // x = lighting arm on, y = normal probe,
-                                    // z = the LUT at t13 is armed (LT-3)
+                                    // z = the LUT at t13 is armed (LT-3),
+                                    // w = LT-4 arm mask (bit0 smooth, bit1 boost)
 };
 Texture2D texture0 : register(t0);
 Texture2D modelSecondTexture : register(t11);
@@ -634,15 +635,38 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
         leafCube[leafFace] = leafAmbientCubeFaces[ambientBase + leafFace];
       }
     }
-    // task-37/LT-4: smooth toward the map ambient average and boost dark
-    // areas, gated by lightingParams.w (default 0 = inert). Buffer layout is
-    // untouched: the six-float4 leaf cube stride stays 96 bytes.
-    if (lightingParams.w > 0.5) {
-      [unroll] for (int smoothFace = 0; smoothFace < 6; ++smoothFace) {
-        leafCube[smoothFace].rgb = lerp(leafCube[smoothFace].rgb, ambientCube[smoothFace].rgb, 0.25);
-        float3 faceRgb = leafCube[smoothFace].rgb;
-        if (max(faceRgb.r, max(faceRgb.g, faceRgb.b)) < 0.08)
-          leafCube[smoothFace].rgb *= 1.35;
+    // task-37/LT-4: the arm mask in lightingParams.w -- bit0 = smooth, bit1 =
+    // boost, default 0 = inert. The temporal smooth half (bit0) is baked into
+    // the rows uploadLeafAmbientCubes uploads (a stateless pixel shader cannot
+    // hold the previous frame's table); bit1 is the stateless continuous
+    // r_ambientboost lift, applied here. Buffer layout is untouched: the
+    // six-float4 leaf cube stride stays 96 bytes.
+    const int ambientArmMask = (int)lightingParams.w;
+    if ((ambientArmMask & 2) != 0 && ambientSlot != 0xFFFFFFFFu) {
+      // r_ambientboost, continuous (VDC "Ambient light" / mastercomfig
+      // cvarlist): compare the cube's mean ambient luminance against the direct
+      // light share and lift the whole face set, instead of a hard threshold.
+      // kAmbientFraction / kAmbientMin / kAmbientFactor (native_renderer.h) are
+      // the r_ambientfraction / r_ambientmin / r_ambientfactor engine defaults.
+      const float ambientFraction = 0.1;
+      const float ambientMin = 0.3;
+      const float ambientFactor = 5.0;
+      float avgAmbient = 0.0;
+      [unroll] for (int ambientFace2 = 0; ambientFace2 < 6; ++ambientFace2) {
+        const float3 faceRgb = leafCube[ambientFace2].rgb;
+        avgAmbient += 0.299 * faceRgb.r + 0.587 * faceRgb.g + 0.114 * faceRgb.b;
+      }
+      avgAmbient /= 6.0;
+      if (avgAmbient < ambientMin) {
+        const float targetAmbient = min(ambientMin,
+          max(sunDirectionAndIntensity.w * ambientFraction, avgAmbient));
+        const float boost = clamp(targetAmbient / max(avgAmbient, 1.0e-4),
+          1.0, ambientFactor);
+        if (boost > 1.0001) {
+          [unroll] for (int boostFace = 0; boostFace < 6; ++boostFace) {
+            leafCube[boostFace].rgb *= boost;
+          }
+        }
       }
     }
     lightingRgb = modelLightingRgb(n, leafCube, sunDirectionAndIntensity);
@@ -835,7 +859,8 @@ cbuffer ModelLightingConstants : register(b1) {
   float4 ambientCube[6];            // +X -X +Y -Y +Z(sky) -Z(ground), rgb colour
   float4 sunDirectionAndIntensity;  // xyz = direction TO the sun, w = intensity
   float4 lightingParams;            // x = lighting arm on, y = normal probe,
-                                    // z = the LUT at t13 is armed (LT-3)
+                                    // z = the LUT at t13 is armed (LT-3),
+                                    // w = LT-4 arm mask (bit0 smooth, bit1 boost)
 };
 struct Input { float4 position : SV_POSITION; float4 colour : COLOR0; float2 uv : TEXCOORD0; float3 normal : NORMAL0; };
 // s0 is not a new slot: this pass has bound a linear sampler at PIXEL s0 since
@@ -1359,7 +1384,8 @@ cbuffer ModelLightingConstants : register(b1) {
   float4 ambientCube[6];            // +X -X +Y -Y +Z(sky) -Z(ground), rgb colour
   float4 sunDirectionAndIntensity;  // xyz = direction TO the sun, w = intensity
   float4 lightingParams;            // x = lighting arm on, y = normal probe,
-                                    // z = the LUT at t13 is armed (LT-3)
+                                    // z = the LUT at t13 is armed (LT-3),
+                                    // w = LT-4 arm mask (bit0 smooth, bit1 boost)
 };
 Texture2D albedo : register(t0);
 // t1 is the normal map and t2 the selfillum mask. They are separate slots from
