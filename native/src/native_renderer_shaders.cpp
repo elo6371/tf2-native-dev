@@ -248,6 +248,28 @@ float3 safeNormalize(float3 value) {
   if (!(lengthSquared > 1e-8) || !(lengthSquared < 1e8)) return float3(0.0, 0.0, 0.0);
   return value * rsqrt(lengthSquared);
 }
+// CA-03: the gate for the overbright lightmap decode. It is a compile-time
+// constant 0 so the OFF compilation folds every call below back to the exact
+// expression it had before the switch existed (byte-identical frames). Wiring
+// the CPU arm is the frame pass's job: replace this argument at the two sample
+// sites with the uploaded switch (a dedicated cbuffer float is the clean slot;
+// a compile-time constant cannot be toggled from argv).
+static const float kWorldLightmapGammaOverbright = 0.0;
+// CA-03 (runbook Part 1 §1.5): decode one world lightmap sample. When the CPU
+// wrote the atlas with --world-lightmap-encode gamma it stored pow(linear *
+// 0.5, 1/2.2); this raises it back to linear radiance over the Source
+// OVERBRIGHT range (pow(x, 2.2) * 2.0, [S] OVERBRIGHT =
+// public/materialsystem/imaterialsystem.h:16, 2.2 transfer per
+// engine/gl_rmain.cpp:1206) -- ColorRGBExp32 itself is `c * 2^exp` ([S]
+// public/mathlib/mathlib.h:1020). The linear arm (constant 0) returns the
+// sampled texel untouched: the caller below still applies the T17 1/2.2
+// display encode, so OFF reproduces the original expression exactly.
+float3 decodeWorldLightmap(float3 sampledRgb, float useGammaOverbright) {
+  if (useGammaOverbright > 0.5) {
+    return pow(max(sampledRgb, 0.0), 2.2) * 2.0;
+  }
+  return sampledRgb;
+}
 // T105: the ambient cube + Half-Lambert sun, in the units this pass already
 // uses (0..2). Each of the six face colours is weighted by the SQUARED
 // component of the normal, so the weights sum to 1 for any unit normal and no
@@ -621,7 +643,13 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     // display-encoded. So the albedo needs no second conversion, and the
     // product is the same expression Source's output stage produces through its
     // gamma ramp.
-    lightColour = pow(max(lightmapTexture.Sample(sampler0, lightUv).rgb, 0.0), 1.0 / 2.2);
+    // CA-03: decode first. With the constant 0 the decode is the identity, so
+    // this is still the identical pow(max(sample, 0), 1/2.2) the note above
+    // describes; with the gamma arm it recovers the LINEAR overbright radiance
+    // and the same 1/2.2 display encode composes it exactly as before.
+    lightColour = pow(max(decodeWorldLightmap(
+      lightmapTexture.Sample(sampler0, lightUv).rgb,
+      kWorldLightmapGammaOverbright), 0.0), 1.0 / 2.2);
   }
   albedo *= lightColour;
   // N06 probe 3: attribute a black product to the lightmap instead of guessing.
@@ -631,7 +659,8 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
   // 0.5-1.5, 2.5-3.5 and 3.5+), so 1.5-1.85 is the last free gap.
   if (envFeatures.x > 1.65) {
     return float4(lightColour.r,
-      lightmapTexture.Sample(sampler0, max(lightUv, float2(0.0, 0.0))).r,
+      decodeWorldLightmap(lightmapTexture.Sample(sampler0, max(lightUv, float2(0.0, 0.0))).rgb,
+        kWorldLightmapGammaOverbright).r,
       lightmapFeatures.w, 1.0);
   }
   float3 Ng = safeNormalize(normal);

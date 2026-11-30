@@ -473,6 +473,11 @@ struct BspMap {
   float hdrLightmapIntensity = 1.0f;
   bool hasHdrLightmap = false;
   BspLightmapMode lightmapMode = BspLightmapMode::Unavailable;
+  // CA-03: what the atlas bytes actually are, not what the switch asked for.
+  // True only when a gamma arm was requested AND at least one face was packed,
+  // so a trace can tell "the arm ran" from "the switch was on but this bsp has
+  // no lightmap face". false is the historical linear packing.
+  bool lightmapGammaEncoded = false;
   int lightmapAtlasWidth = 0;
   int lightmapAtlasHeight = 0;
   // T1 interface (2026-10-13): what the atlas packer ended up doing. The three
@@ -690,11 +695,23 @@ struct BspMap {
 
 class BspParser {
 public:
+  // CA-03: `gammaLightmapEncode` selects how each ColorRGBExp32 luxel is packed
+  // into the RGBA8 atlas. false (default) is the historical path -- the decoded
+  // linear value clamped to [0,1] -- and is byte-identical to a run that never
+  // heard of the switch. true is the overbright arm of runbook Part 1 §1.5:
+  // the luxel is mapped through [0, 2.0] (OVERBRIGHT, [S]
+  // public/materialsystem/imaterialsystem.h:16 `#define OVERBRIGHT 2.0f`) and
+  // gamma-encoded with 2.2 before the 8-bit quantise, which keeps the dark end
+  // from quantising into bands while the shader's decode restores the linear
+  // radiance. The default lives here so every probe call site that predates the
+  // switch keeps the old bytes without a source change; main.cpp passes the
+  // parsed setting explicitly.
   static bool parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     std::size_t triangleLimit = 200000, int atlasMaxWidth = 4096, bool keepMapWinding = false,
     bool flipDisplacementWinding = false,
     const std::vector<std::string>& extraStaticClasses = {},
-    bool drawDynamicBrushes = false);
+    bool drawDynamicBrushes = false,
+    bool gammaLightmapEncode = false);
   static const char* lightmapModeName(BspLightmapMode mode);
   static bool skyMaterialPath(const std::string& skyName, int face, std::string& out);
   static bool clusterVisible(const BspMap& map, int fromCluster, int toCluster);
