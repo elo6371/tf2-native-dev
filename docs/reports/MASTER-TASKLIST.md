@@ -33,7 +33,7 @@
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `a05937ed`（已推送 `task/merge-all`，tracked dirty = 0） | 本轮已合入 `LT-3`（`681cdddd`）与 `LT-4`（`a05937ed`）；`LT-2`、`chase` 已在隔离树完成代码并在验收 |
+| 主分支 HEAD | `b1f87218`（已推送 `task/merge-all`，tracked dirty = 0） | 本轮已按序合入 `LT-3`（`681cdddd`）→ `LT-4`（`a05937ed`）→ `LT-2`（`47e2a589`）→ `chase`（`b1f87218`），四项均过三件套 |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
 | 工作树与磁盘 | 5 棵工作树；**D: 103.6 GB 可用**，E: 156 GB 可用 | 两轮回收 ~120 GB，已远超 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
@@ -55,7 +55,7 @@
 
 ## 2. 本轮代码与文档审计揪出的阻断缺陷（P0 立即返工清单）
 
-> **2026-11-30 21:50 状态**：`BUG-LT3-1/2/3` 与 `BUG-LT4-1/2` 已随 `681cdddd` / `a05937ed` 关闭（见 §3）；本表剩余活跃项为 `BUG-LT2-1/2`（`task/lt2-r3` 返工中）与 `BUG-CH-1`（`task/chase-r2` 验收中）。
+> **2026-11-30 22:30 状态**：本表全部 Phase 1 缺陷（`BUG-LT3-1/2/3`、`BUG-LT4-1/2`、`BUG-LT2-1/2`、`BUG-CH-1`）均已关闭并合入，见 §3；未验证残留见 §3 表下的「待证项」。
 
 以下缺陷均经 2026-11-30 逐提交源码核对实锤，**在关闭这些缺陷前，禁止将 `LT` 工作线标记为完成，禁止推进 M2 翻默认**：
 
@@ -86,7 +86,16 @@
 | 动画/视角 | `CA-04+N18`、`CA-05+FP-6`、`CA-09`、`DB-2`、`DB-3 S2`、`R1-b/c+WA-1+DB-1` 九合一 | `a7634b7e` / `a3069cc9`+`aca53da0` / `164ed156` / `306dffb7` / `806b1e6c` / `4d9e1dae` | 代码已合（收尾门禁账目见 §5） |
 | 光照线 | **LT-3**（`BUG-LT3-1/2/3`：RGB lightwarp + `2.0` 不平方 + 专用 CLAMP 采样器 s3） | `681cdddd` | **CLOSED**：构建 0/0、`--mode lt3` PASS（OFF `cb21645a…` / ON `6c70a14d…`）、两族 pin SAME、变异 B 门禁红 |
 | 光照线 | **LT-4**（`BUG-LT4-1/2`：删 `0.25/0.08/1.35`；VDC 连续 boost + 真 `r_lightaverage` 固定 dt 平滑；双开关解耦为 mask 位） | `a05937ed` | **CLOSED**：`--mode lt4 --tick 30000 --smooth-tick 64161` PASS（boost `arm=2 boosted=48`、smooth `arm=1`）、变异红、两族 pin SAME |
-| 相机/光照 | `chase` (`28ced450`) | `28ced450` | **IN PROGRESS**：常数 16/96/6/48、`main.cpp` trace 收敛与 hull trace 已改；待 rebase 后 l14 四跑全绿再合入 |
+| 光照线 | **LT-2**（`BUG-LT2-1/2`：lump 15/54 回退 + `.hlsl` Top-4 光源类型/衰减 + `--worldlights-bsp`） | `47e2a589` | **CLOSED**：构建 0/0、`--mode lt2` PASS（OFF `cb21645a…` / ON `5d7f7444…`）、两族 pin SAME、变异 `cap 4→0` 门禁红；HDR lump 54 与 PVS 见下方待证项 |
+| 相机 | **chase**（`BUG-CH-1`：16/96/6/48 + hull trace 接入 + `applyDiagnosticView` 收敛 + `class=` trace） | `b1f87218` | **CLOSED**：构建 0/0、l14 四跑 PASS（`applied=501`、`hard_cap=0`、`recovery_fast=0`、`class/traced=501`）、调试优先级 `applied_chase=0`、两族 pin SAME |
+
+> **未验证 / 待证项（UNVERIFIED，不得当作已通过）**：
+> 1. `LT-2` 的 HDR `LUMP_WORLDLIGHTS_HDR(54)` 回退是**静态实现**，尚无真实 HDR-only 地图实测（`UNVERIFIED`）。
+> 2. `LT-2` 的 PVS 输入接口已接，但当前 `bspVisibleClusters` 为空、trace 为 `pvs=none`（未接 per-frame camera cluster）。
+> 3. `LT-2` 原始 Source 强度在上传时 clamp 到 2.0，近灯可能过曝，待首次目视确认或归一化。
+> 4. `LT-4` 的 boost 像素差异必须在 `--tick 30000` 证明（默认 pin 64161 上 boost trace 触发但像素惰性）；smooth 需 `--smooth-tick` 指定跨 visleaf tick。
+> 5. `LT-4` 的旧 `tools/lt4-ambient-gate.sh` / `lt4-ambient-capture.sh` 仍引用已删除的 `0.25/0.08/1.35` 与旧 `arm=0/1`，**已失效，待退役或移植**。
+> 6. `chase` l14 的 view-height（14/45/72）项 `NOT RUN`：c_baseplayer chase 路径不输出 `vh=`/`h=` 字段。
 
 ## 4. 硬规则与 Clean-Matte 光照目标契约
 
@@ -110,8 +119,8 @@
 2. **返工 `LT-3` 与 `LT-4`（已完成并合入：`681cdddd` / `a05937ed`）**：
    - 修 `BUG-LT3-1/2/3`（`.rgb` + `* 2.0` + 去平方 + CLAMP 采样器），补 ON 态像素/背光验收与变异必红；
    - 修 `BUG-LT4-1/2`（删 `0.25/0.08/1.35` 魔数，改按 `[S]` 连续 `ambientboost` 公式 + 解耦双开关），换暗区 tick 验证 `darkened > 0` 与 ON 态像素/目视 PASS。
-3. **补全并验证 `LT-2`（进行中：F CLI 补丁已落、构建 0/0、`--mode lt2` PASS、两族 SAME；待变异/rebase/合入）**：在 `wip/lt2-worldlights-20261130` 独立树修 `BUG-LT2-1`（补 lump 54 回退）与 `BUG-LT2-2`（补 `.hlsl` Top-4 光源类型与衰减），核查 `r_worldlightmin=0.0002` 与 PVS/遮挡裁剪；三件套全绿后再提请 F 合入。
-4. **修 `chase` 参数与 `R1-d` 收尾（进行中：代码+构建 PASS、两族 SAME；待 l14 四跑与合入）**：修正 `BUG-CH-1`（`minDistance=16`、`hullHalf=6`），收敛 `R1-d`（`task-23`）三处 `setObserverDemoViewWorld` 挂接并确认 `viewEntity`/`m_iClass` trace 观测齐全，重跑 `l14` 全绿。
+3. **补全并验证 `LT-2`（已完成并合入：`47e2a589`）**：在 `wip/lt2-worldlights-20261130` 独立树修 `BUG-LT2-1`（补 lump 54 回退）与 `BUG-LT2-2`（补 `.hlsl` Top-4 光源类型与衰减），核查 `r_worldlightmin=0.0002` 与 PVS/遮挡裁剪；三件套全绿后再提请 F 合入。
+4. **修 `chase` 参数与 `R1-d` 收尾（已完成并合入：`b1f87218`）**：修正 `BUG-CH-1`（`minDistance=16`、`hullHalf=6`），收敛 `R1-d`（`task-23`）三处 `setObserverDemoViewWorld` 挂接并确认 `viewEntity`/`m_iClass` trace 观测齐全，重跑 `l14` 全绿。
 
 ### Phase 2（P1 核心阻塞：打通 D-21 整链与账目收尾）
 5. **攻克 `D-21` 整链门禁（F / C）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现已充裕的 103.6 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
