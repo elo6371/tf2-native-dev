@@ -682,6 +682,21 @@ bool Renderer::createPipeline() {
   samplerDescription.MipLODBias = static_cast<FLOAT>(settings_.textureMipBias);
   samplerDescription.MaxLOD = D3D11_FLOAT32_MAX;
   if (FAILED(device_->CreateSamplerState(&samplerDescription, sampler_.GetAddressOf()))) return false;
+  // LT-3: the 1D lightwarp LUT needs CLAMP, not the shared WRAP sampler. The LUT
+  // is sampled at u in [0,1]; under WRAP the u=1 edge blends texel 0 back in.
+  // This is a separate object rather than a refresh of sampler_ so the world
+  // path keeps its exact sampling, and it is never read unless
+  // lightingParams.z arms the warp.
+  D3D11_SAMPLER_DESC warpSamplerDescription{};
+  warpSamplerDescription.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+  warpSamplerDescription.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+  warpSamplerDescription.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+  warpSamplerDescription.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+  warpSamplerDescription.ComparisonFunc = D3D11_COMPARISON_NEVER;
+  warpSamplerDescription.MinLOD = 0.0f;
+  warpSamplerDescription.MaxLOD = D3D11_FLOAT32_MAX;
+  if (FAILED(device_->CreateSamplerState(&warpSamplerDescription,
+      lightwarpClampSampler_.GetAddressOf()))) return false;
   // ---- T52: the overlay pass's own state ----------------------------------
   // Stated here rather than borrowed from the world pass: the overlay must be
   // unable to change the world's depth, and a borrowed state is a state whose

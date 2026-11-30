@@ -851,6 +851,8 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     // read as garbage on the frame z did say yes.
     auto* lightWarpView = modelLightwarpLutView_.Get();
     context_->PSSetShaderResources(13, 1, &lightWarpView);
+    auto* lightWarpSampler = lightwarpClampSampler_.Get();
+    context_->PSSetSamplers(3, 1, &lightWarpSampler);
   }
 
   // One draw per material range. A range with no cached texture for its slot is

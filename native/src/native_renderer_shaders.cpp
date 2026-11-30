@@ -221,17 +221,27 @@ float3 safeNormalize(float3 value) {
 // vertex shader rotates the bind-pose normal by the instance normal rows.
 // task-37/LT-3: the LUT must be declared in every PS compilation unit.
 Texture2D lightWarpLut : register(t13);
+// LT-3: a dedicated CLAMP sampler for the 1D warp. s0 is WRAP, and sampling a
+// 1D LUT at u=1 through a wrap sampler blends texel 0 back in at the bright
+// edge. NPAR 2007 §5.1: with $lightwarptexture the diffuse term is
+// 2.0 * tex1D(saturate(N.L*0.5+0.5)).rgb with gamma = 1 (no squaring); with no
+// LUT it is Half-Lambert squared (SIGGRAPH 2006 §8.4.4).
+SamplerState lightWarpClampSampler : register(s3);
+float3 evalModelDirectWeight(float ndotl) {
+  float hl = saturate(ndotl * 0.5 + 0.5);
+  if (lightingParams.z > 0.5) {
+    return 2.0 * lightWarpLut.Sample(lightWarpClampSampler, float2(hl, 0.5)).rgb;
+  }
+  float hlSq = hl * hl;
+  return float3(hlSq, hlSq, hlSq);
+}
 float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
   float3 n = safeNormalize(normalWorld);
   float3 ambient = (n.x >= 0.0 ? cube[0].rgb : cube[1].rgb) * (n.x * n.x)
     + (n.y >= 0.0 ? cube[2].rgb : cube[3].rgb) * (n.y * n.y)
     + (n.z >= 0.0 ? cube[4].rgb : cube[5].rgb) * (n.z * n.z);
   float3 sunDirection = safeNormalize(sun.xyz);
-  float halfLambert = saturate(dot(n, sunDirection) * 0.5 + 0.5);
-  if (lightingParams.z > 0.5) {
-    halfLambert = lightWarpLut.Sample(sampler0, float2(halfLambert, 0.5)).r;
-  }
-  return ambient + sun.w * (halfLambert * halfLambert);
+  return ambient + sun.w * evalModelDirectWeight(dot(n, sunDirection));
 }
 // T27: `$detail`'s TextureCombine, transcribed from
 // common_ps_fxc.h:701-739. The mode comes from `$detailblendmode` and the
@@ -840,17 +850,24 @@ float3 safeNormalize(float3 value) {
 }
 // task-37/LT-3: the LUT at t13, sampled only when lightingParams.z is set.
 Texture2D lightWarpLut : register(t13);
+// LT-3: dedicated CLAMP sampler (s0 is WRAP; a 1D LUT at u=1 wraps texel 0 in).
+// NPAR 2007 §5.1: LUT path is 2.0 * tex1D(...).rgb, gamma = 1 (no squaring).
+SamplerState lightWarpClampSampler : register(s3);
+float3 evalModelDirectWeight(float ndotl) {
+  float hl = saturate(ndotl * 0.5 + 0.5);
+  if (lightingParams.z > 0.5) {
+    return 2.0 * lightWarpLut.Sample(lightWarpClampSampler, float2(hl, 0.5)).rgb;
+  }
+  float hlSq = hl * hl;
+  return float3(hlSq, hlSq, hlSq);
+}
 float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
   float3 n = safeNormalize(normalWorld);
   float3 ambient = (n.x >= 0.0 ? cube[0].rgb : cube[1].rgb) * (n.x * n.x)
     + (n.y >= 0.0 ? cube[2].rgb : cube[3].rgb) * (n.y * n.y)
     + (n.z >= 0.0 ? cube[4].rgb : cube[5].rgb) * (n.z * n.z);
   float3 sunDirection = safeNormalize(sun.xyz);
-  float halfLambert = saturate(dot(n, sunDirection) * 0.5 + 0.5);
-  if (lightingParams.z > 0.5) {
-    halfLambert = lightWarpLut.Sample(sampler0, float2(halfLambert, 0.5)).r;
-  }
-  return ambient + sun.w * (halfLambert * halfLambert);
+  return ambient + sun.w * evalModelDirectWeight(dot(n, sunDirection));
 }
 float4 main(Input input) : SV_TARGET {
   float3 normal = normalize(input.normal);
@@ -873,7 +890,7 @@ float4 main(Input input) : SV_TARGET {
   // run of this column measured before this arm existed. z alone therefore
   // re-shapes the scalar falloff through the LUT.
   if (lightingParams.z > 0.5) {
-    const float warped = lightWarpLut.Sample(sampler0, float2(saturate(lighting), 0.5)).r;
+    const float3 warped = 2.0 * lightWarpLut.Sample(lightWarpClampSampler, float2(saturate(lighting), 0.5)).rgb;
     return float4(input.colour.rgb * warped, input.colour.a);
   }
   return float4(input.colour.rgb * lighting, input.colour.a);
@@ -1367,19 +1384,26 @@ float3 safeNormalize(float3 value) {
 }
 // task-37/LT-3: the LUT must be declared in every PS compilation unit.
 Texture2D lightWarpLut : register(t13);
+// LT-3: dedicated CLAMP sampler. This unit's s0 is albedoSampler (WRAP), which
+// would let a 1D LUT at u=1 wrap texel 0 back in. NPAR 2007 §5.1: the LUT path
+// is 2.0 * tex1D(...).rgb with gamma = 1 (no squaring); without a LUT it is
+// Half-Lambert squared (SIGGRAPH 2006 §8.4.4).
+SamplerState lightWarpClampSampler : register(s3);
+float3 evalModelDirectWeight(float ndotl) {
+  float hl = saturate(ndotl * 0.5 + 0.5);
+  if (lightingParams.z > 0.5) {
+    return 2.0 * lightWarpLut.Sample(lightWarpClampSampler, float2(hl, 0.5)).rgb;
+  }
+  float hlSq = hl * hl;
+  return float3(hlSq, hlSq, hlSq);
+}
 float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
   float3 n = safeNormalize(normalWorld);
   float3 ambient = (n.x >= 0.0 ? cube[0].rgb : cube[1].rgb) * (n.x * n.x)
     + (n.y >= 0.0 ? cube[2].rgb : cube[3].rgb) * (n.y * n.y)
     + (n.z >= 0.0 ? cube[4].rgb : cube[5].rgb) * (n.z * n.z);
   float3 sunDirection = safeNormalize(sun.xyz);
-  float halfLambert = saturate(dot(n, sunDirection) * 0.5 + 0.5);
-  if (lightingParams.z > 0.5) {
-    // albedoSampler is this unit's s0 -- there is no `sampler0` here, and
-    // naming one that does not exist fails D3DCompile at load, not at build.
-    halfLambert = lightWarpLut.Sample(albedoSampler, float2(halfLambert, 0.5)).r;
-  }
-  return ambient + sun.w * (halfLambert * halfLambert);
+  return ambient + sun.w * evalModelDirectWeight(dot(n, sunDirection));
 }
 // P4 (2026-11-22): the Ubercharge / crit glow in first person. A team-coloured
 // metal look: the colour scaled by the shaded brightness plus a rim term, mixed in
@@ -1445,8 +1469,8 @@ float4 main(Input input) : SV_TARGET {
       // line above computed. Kept as a separate elif so a run with both switches
       // on still goes through modelLightingRgb, where the LUT is applied to the
       // Half-Lambert the cube produces.
-      const float warped = lightWarpLut.Sample(albedoSampler, float2(saturate(bumpLighting), 0.5)).r;
-      diffuseRgb = float3(warped, warped, warped);
+      const float3 warped = 2.0 * lightWarpLut.Sample(lightWarpClampSampler, float2(saturate(bumpLighting), 0.5)).rgb;
+      diffuseRgb = warped;
     }
 
     // ---- Phong ---------------------------------------------------------
@@ -1503,7 +1527,7 @@ float4 main(Input input) : SV_TARGET {
   // one has above, or a slot that lost its texture would silently keep the
   // unwarped falloff while the rest of the weapon warped.
   if (lightingParams.z > 0.5) {
-    const float warped = lightWarpLut.Sample(albedoSampler, float2(saturate(lighting), 0.5)).r;
+    const float3 warped = 2.0 * lightWarpLut.Sample(lightWarpClampSampler, float2(saturate(lighting), 0.5)).rgb;
     return float4(applyEffectOverlay(input.colour.rgb * warped, input.viewNormal, input.viewPosition), input.colour.a);
   }
   return float4(applyEffectOverlay(input.colour.rgb * lighting, input.viewNormal, input.viewPosition), input.colour.a);

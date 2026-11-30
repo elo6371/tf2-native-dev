@@ -1836,6 +1836,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // unset register, which is a wrong picture instead of a missing one.
     auto* lightWarpView = modelLightwarpLutView_.Get();
     context_->PSSetShaderResources(13, 1, &lightWarpView);
+    auto* lightWarpSampler = lightwarpClampSampler_.Get();
+    context_->PSSetSamplers(3, 1, &lightWarpSampler);
     auto* instanceBuffer = entityModelInstanceBuffer_.Get();
     // T62: this pass re-uploads the frame constants for ITS OWN draws, for two
     // reasons, and both live here so the pass has one upload site.
@@ -2386,6 +2388,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // standalone --model path an unwarped picture that still claimed arm=1.
     auto* modelLightWarpView = modelLightwarpLutView_.Get();
     context_->PSSetShaderResources(13, 1, &modelLightWarpView);
+    auto* modelLightWarpSampler = lightwarpClampSampler_.Get();
+    context_->PSSetSamplers(3, 1, &modelLightWarpSampler);
     context_->Draw(modelVertexCount_, 0);
   }
   // T52: THE OVERLAY IS DRAWN HERE -- pass 6, after the projectile tracks and

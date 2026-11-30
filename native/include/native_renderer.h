@@ -3245,6 +3245,10 @@ private:
   // what the settings asked for.
   Microsoft::WRL::ComPtr<ID3D11Texture2D> modelLightwarpLutTexture_;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> modelLightwarpLutView_;
+  // LT-3: the 1D warp is sampled at pixel s3 through a CLAMP sampler. The
+  // shared s0 sampler is WRAP, so the u=1 edge of the LUT would blend texel 0
+  // back in. Created once next to sampler_ and bound wherever t13 is bound.
+  Microsoft::WRL::ComPtr<ID3D11SamplerState> lightwarpClampSampler_;
   UINT modelLightwarpLutWidth_ = 0;
   UINT modelLightwarpLutHeight_ = 0;
   std::uint32_t modelLightwarpLutUploads_ = 0;
