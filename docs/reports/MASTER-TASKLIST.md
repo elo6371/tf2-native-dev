@@ -49,7 +49,7 @@
 | `D:/TF2_Native_Worktrees/_playbook` | 只读 | 操作手册 |
 | `E:/tf2-work/` | 临时区 | scratch 树/构建/exe 备份（工作区禁止 >50MB 产物）；本轮已把 `.scratch/f/` 8 个历史抓帧目录（≈7.9 GB）移到 `E:/tf2-work/d-archive/` |
 
-另有 66 个历史 worktree（`git worktree prune` 待所有者批准）。磁盘：**D: 剩 14 G（98%）**、C: 33 G、E: 143 G。
+另有约 60 个历史 worktree（本次已 `git worktree prune` 6+3 个非存活注册项，剩余待所有者批准）。磁盘：**D: 剩 16.4 G（M1 `>= 15 G` 门槛已满足）**、C: 33 G、E: 143 G。
 
 ## 1. 当前状态（截至 2026-11-30）
 
@@ -59,15 +59,15 @@
 | 同步 | `ahead 0 / behind 0`（`21afad0b..4834304f` 已推送 `origin/task/merge-all`，4834304f 为 28dc6e3d 的 force-with-lease amend）；另推送 `origin/task/lt1-clean-matte`（`6becefe5`） |
 | 当前 exe | `native/build-nmake/tf2_demo_native.exe` = `01af1f753e013146c03c47e1b67410e52d064f5b33edaaf8f20f1feaebef79b0`，3,82x,xxx B；clean 构建 rc=0 / 291 s / errors=0 / warnings=0 / exe_count=63 |
 | tracked 修改 | **0** |
-| 未跟踪 | 均为 build/evidence/日志/`.scratch/`（`-uall` 千级）；仓库根有一个 69,792 B 名为 `-` 的历史垃圾文件（2026-11-26），待所有者批准删除 |
+| 未跟踪 | 均为 build/evidence/日志/`.scratch/`（`-uall` 千级）；仓库根 69,792 B 垃圾文件 `-` 已删除（m04601 授权） |
 | **D-95（原唯一 P0）** | **已收口（CLOSED）**，三判据全绿（见 §2.1） |
-| D-84 | phase1 40/40 已被改判取代（见 §4），剩窗口 7 读数 |
+| D-84 | **全族已收口**：phase1 40/40 已被窗口 7 替代读数取代（14 臂 PASS，见 §2.13/§4），D84-7 已登记关闭 |
 | **LT 光照工作线（新增）** | `LT-1` 补丁**已落独立分支** `task/lt1-clean-matte`（`6becefe5`，2 文件 +94，未构建未验收）；`LT-2`～`LT-4` 仍只到设计阶段（见 §3.1 与 §5.1 窗口 8） |
 | 窗口 2 / 3 | **已完成并推送**（`db3-s2`、`CA-02b`），两族注册 pin 仍 SAME |
 | 窗口 4 | **四段完成并已全部合入主线**（`a71bf8f3`→`9e6e62ab`→`0de6aac3`→`21afad0b`），合入后 clean 构建 rc=0、七个探针自检全 PASS、两族 pin 仍 SAME |
 | 窗口 5 | **已完成并推送**（`4d9e1dae`，24 文件 +5570/−6），exe_count pin 62→63（`f40855c4`） |
 | 窗口 7 | **已完成并 PASS**（D84-6 替代读数，14 臂 ~10 min，两族帧=已登记 pin） |
-| 状态 | 窗口 4/5/7 已完成；窗口 6 四件交付已收口（三件 PASS、l14 四跑 10:08 真跑完成但 FAIL —— 源码层 chase target 缺陷，非脚本门禁）；`LT-1` 独立树已全长构建 PASS（63 exe/0 error/0 warning，六探针自检全同），正式 A/B 验收 DEFERRED TO LEAD（gate demo 缺失阻塞）；`LT-2/3/4` 设计完成待实现；锁已释放、无构建进程、磁盘 14 G |
+| 状态 | 窗口 4/5/7 已完成；窗口 6 四件交付已收口（三件 PASS、l14 四跑 10:08 真跑完成但 FAIL —— 源码层 chase target 缺陷，非脚本门禁）；`LT-1` 独立树已全长构建 PASS（63 exe/0 error/0 warning，六探针自检全同），正式 A/B 验收 DEFERRED TO LEAD（gate demo 缺失阻塞）；`LT-2/3/4` 设计完成待实现；锁当前由 LT-3 实现任务持有、无僵死进程、磁盘 16.4 G（M1 门槛已满足） |
 
 ## 2. 本轮已完成（已从任务队列移除）
 
@@ -197,8 +197,8 @@
 
 | 里程碑 | 触发条件 | 状态 |
 |---|---|---|
-| **M0 D-95 & D-84 收口** | D-95 收口 + D84-6 替代读数 + D84-7 | **D-95 ✅**；**D84-6 替代读数 ✅（窗口 7，14 臂 PASS）**；剩 D84-7 |
-| M1 整链摸底跑 | M0 + G0-3 + D: `>= 15 G` | 未开始（D: 现 17 G，**门槛已满足**） |
+| **M0 D-95 & D-84 收口** | D-95 收口 + D84-6 替代读数 + D84-7 | **M0 ✅ 全收口**：D-95 CLOSED、D84-6 替代读数 ✅（窗口 7，14 臂 PASS）、D84-7 已关闭并解除暂停 |
+| M1 整链摸底跑 | M0 + G0-3 + D: `>= 15 G` | 未开始（M0 ✅、D: 现 16.4 G，**门槛已满足**） |
 | M1′ 摸底归因 | M1 跑完 | — |
 | **M2 统一翻默认** | `DB-5` / `CA-02` / `CA-03` / `D-33a·b` / `FP` / `WA-1` / **`LT-1..4`（Clean-Matte 光照档）** 全绿 | 未开始（`CA-02b` 已落） |
 | M3 重生成基线 + D-34 强制 apply + 目视 | M2 完成 | 未开始 |
@@ -246,7 +246,7 @@
 | 编号 | 摘要 | 状态 |
 |---|---|---|
 | **D-95** | 相机眼位 + 1-LSB 抖动 | **CLOSED（本轮）** |
-| **D-84** | 确定性总族（D84-1..5 已合、phase8 PASS） | phase1 替代读数 **✅ 已结（窗口 7）**；仅剩 D84-7 |
+| **D-84** | 确定性总族（D84-1..5 已合、phase8 PASS） | **全族 CLOSED**：phase1 替代读数 ✅ 已结（窗口 7）；D84-7 已登记关闭 |
 | D-21 / D-22 / D-32 | 整链 14/14；门禁改写用户配置；抓帧确定性 | OPEN（挡 v0.1） |
 | D-34 | FP-1 三门补显式 argv | DEFERRED（M3 强制 apply） |
 | D-35 | D-33 旧对比右图穿模疑点定案说明 | PENDING CLOSE（E/lead） |
