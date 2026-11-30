@@ -162,6 +162,22 @@ inline bool g_cliModelLightwarpRequested = false;
 // with a bad value as an unknown switch. main.cpp turns a non-zero count into
 // exit 13 instead.
 inline int g_cliModelLightwarpRejected = 0;
+// LT-4 (ambient cube smoothing / dark boost, task-37): the --ambient-smooth and
+// --ambient-boost switches' state. Same split and the same reason as the LT-3
+// block above -- the handler only records the request, because `--quality` may
+// replace the whole RenderSettings after this runs, so main.cpp applies it to
+// persistent.render in the flag-applied cluster. Given is kept apart from
+// Requested for each switch so the capture line can tell "the switch was not
+// passed" (smooth=0 boost=0) from "the switch was passed as off".
+//
+// ONE rejection counter for both flags because the shader has ONE arm: the
+// smoothing branch is guarded by lightingParams.w alone, so the two switches
+// only do something together and a bad value in either is the same refusal.
+inline bool g_cliAmbientSmoothGiven = false;
+inline bool g_cliAmbientSmoothRequested = false;
+inline bool g_cliAmbientBoostGiven = false;
+inline bool g_cliAmbientBoostRequested = false;
+inline int g_cliAmbientRejected = 0;
 
 struct FlagSpec {
   const wchar_t* name;
@@ -634,6 +650,40 @@ inline const FlagSpec kFeatureFlagTable[] = {
       g_cliModelLightwarpRequested = false;
     } else {
       ++g_cliModelLightwarpRejected;
+    }
+    return true;
+  }},
+  // LT-4: the two halves of the ambient-cube arm. Written without parameter
+  // names for the reason --model-lightwarp above states (/WX C4100 -> C2220),
+  // and the return value is always true: this table's handler return means "did
+  // anything consume this argument", so a false would send the whole token down
+  // the D-23 unrecognized path and report a valid switch with a bad value as an
+  // unknown switch. A bad value increments the counter and main.cpp exits 13.
+  {L"--ambient-smooth", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[++i];
+    if (value == L"on") {
+      g_cliAmbientSmoothGiven = true;
+      g_cliAmbientSmoothRequested = true;
+    } else if (value == L"off") {
+      g_cliAmbientSmoothGiven = true;
+      g_cliAmbientSmoothRequested = false;
+    } else {
+      ++g_cliAmbientRejected;
+    }
+    return true;
+  }},
+  {L"--ambient-boost", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[++i];
+    if (value == L"on") {
+      g_cliAmbientBoostGiven = true;
+      g_cliAmbientBoostRequested = true;
+    } else if (value == L"off") {
+      g_cliAmbientBoostGiven = true;
+      g_cliAmbientBoostRequested = false;
+    } else {
+      ++g_cliAmbientRejected;
     }
     return true;
   }},

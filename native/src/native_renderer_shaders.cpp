@@ -624,6 +624,17 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
         leafCube[leafFace] = leafAmbientCubeFaces[ambientBase + leafFace];
       }
     }
+    // task-37/LT-4: smooth toward the map ambient average and boost dark
+    // areas, gated by lightingParams.w (default 0 = inert). Buffer layout is
+    // untouched: the six-float4 leaf cube stride stays 96 bytes.
+    if (lightingParams.w > 0.5) {
+      [unroll] for (int smoothFace = 0; smoothFace < 6; ++smoothFace) {
+        leafCube[smoothFace].rgb = lerp(leafCube[smoothFace].rgb, ambientCube[smoothFace].rgb, 0.25);
+        float3 faceRgb = leafCube[smoothFace].rgb;
+        if (max(faceRgb.r, max(faceRgb.g, faceRgb.b)) < 0.08)
+          leafCube[smoothFace].rgb *= 1.35;
+      }
+    }
     lightingRgb = modelLightingRgb(n, leafCube, sunDirectionAndIntensity);
     lighting = max(lightingRgb.r, max(lightingRgb.g, lightingRgb.b));
     // --lighting-trace: write the interpolated normal out as colour. The probe

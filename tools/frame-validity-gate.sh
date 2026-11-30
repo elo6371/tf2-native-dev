@@ -170,10 +170,15 @@ judge() {
 JUDGE_NOTES=""
 
 if [ "$SELFTEST" -eq 1 ]; then
-  # Two synthetic frames. The gate's claim is "colors<=2 is INVALID", so a gate
-  # that cannot call a one-colour bitmap INVALID is not a gate. Both shapes are
-  # written here rather than checked in, so the selftest never depends on an
-  # artifact that could drift.
+  # Three synthetic frames. The gate's claim is "colors<=2 is INVALID", so a gate
+  # that cannot call a one-colour bitmap INVALID is not a gate. But a one-colour
+  # frame has top_frac=1.0 and is therefore ALREADY INVALID by the blank-block
+  # rule, so it cannot tell the two rules apart: measured 2026-11-30, lowering
+  # the colors threshold from 2 to 0 left the selftest green. The two-tone frame
+  # (colors=2, each half at top_frac=0.5) is what isolates the colors rule, and
+  # it is the fixture the LT-4 M4 mutation needs in order to be killable.
+  # All shapes are written here rather than checked in, so the selftest never
+  # depends on an artifact that could drift.
   if [ -z "$PY" ]; then
     echo "SELFTEST=BLOCKED no python" >&2
     exit 4
@@ -208,6 +213,8 @@ flat = [[(24, 24, 24)] * 32 for _ in range(16)]
 write_bmp(os.path.join(d, "blank.bmp"), flat)
 grad = [[(x * 8 % 256, (x * 5 + y * 3) % 256, 200) for x in range(32)] for y in range(16)]
 write_bmp(os.path.join(d, "gradient.bmp"), grad)
+twotone = [[((24, 24, 24) if x < 16 else (200, 60, 40)) for x in range(32)] for y in range(16)]
+write_bmp(os.path.join(d, "twotone.bmp"), twotone)
 PYEOF
   if [ $? -ne 0 ]; then echo "SELFTEST=BLOCKED could not synthesise frames" >&2; exit 4; fi
   ST_FAIL=0
@@ -215,11 +222,14 @@ PYEOF
   echo "$out_blank"
   out_grad="$(judge "$TMPD/gradient.bmp" selftest-gradient)"; rc_grad=$?
   echo "$out_grad"
+  out_two="$(judge "$TMPD/twotone.bmp" selftest-twotone)"; rc_two=$?
+  echo "$out_two"
   [ "$rc_blank" -eq 1 ] || { echo "  SELFTEST-FAIL a one-colour frame came out VALID"; ST_FAIL=1; }
+  [ "$rc_two" -eq 1 ] || { echo "  SELFTEST-FAIL a two-colour frame came out VALID (the colors rule is not doing the work)"; ST_FAIL=1; }
   [ "$rc_grad" -eq 0 ] || { echo "  SELFTEST-FAIL a gradient frame came out INVALID"; ST_FAIL=1; }
   JUDGE_NOTES=""
   if [ "$ST_FAIL" -eq 0 ]; then
-    echo "SELFTEST=OK one-colour INVALID, gradient VALID"
+    echo "SELFTEST=OK one-colour INVALID, two-colour INVALID, gradient VALID"
     exit 0
   fi
   echo "SELFTEST=FAIL"

@@ -6255,6 +6255,9 @@ bool outlineVertexExtent = false;
   // preset may have replaced RenderSettings wholesale, so a value written at
   // parse time would be gone by now.
   if (g_cliModelLightwarpGiven) persistent.render.modelLightwarp = g_cliModelLightwarpRequested;
+  // LT-4: same cluster, same reason -- after `--quality` has had its say.
+  if (g_cliAmbientSmoothGiven) persistent.render.ambientSmooth = g_cliAmbientSmoothRequested;
+  if (g_cliAmbientBoostGiven) persistent.render.ambientBoost = g_cliAmbientBoostRequested;
   if (worldSpecularGiven) persistent.render.specular = worldSpecularRequested;
   if (worldBumpGiven) persistent.render.bumpMapping = worldBumpRequested;
   if (worldMaterialBumpGiven) persistent.render.materialBump = worldMaterialBumpRequested;
@@ -6394,6 +6397,13 @@ bool outlineVertexExtent = false;
     // refused rather than read as off, because a typo that drew the ordinary
     // frame would be reported as "the switch does nothing".
     OutputDebugStringW(L"TF2 Demo Player: invalid --model-lightwarp; it takes on or off and nothing else.\n");
+    return 13;
+  }
+  if (g_cliAmbientRejected > 0) {
+    // LT-4: both switches take on|off and nothing else. One message for both
+    // because the arm is one guard; refused rather than defaulted to off for the
+    // reason above.
+    OutputDebugStringW(L"TF2 Demo Player: invalid --ambient-smooth/--ambient-boost; each takes on or off and nothing else.\n");
     return 13;
   }
   renderer.setSettings(persistent.render);

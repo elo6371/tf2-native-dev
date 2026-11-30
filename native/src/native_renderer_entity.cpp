@@ -1071,6 +1071,7 @@ void Renderer::setEntityBoneMatrices(const std::vector<std::array<float, 16>>& b
 
 void Renderer::uploadLeafAmbientCubes(const std::vector<LeafAmbientCubeFace>& distinct) {
   leafAmbientSlotCount_ = 0;
+  ambientSmoothCubes_.clear();
   if (distinct.empty()) return;
   if (!device_ || !context_) return;
   // Same two guarantees the bone table above makes, for the same reasons: a NaN
@@ -1163,6 +1164,13 @@ void Renderer::uploadLeafAmbientCubes(const std::vector<LeafAmbientCubeFace>& di
   std::memcpy(mapped.pData, distinct.data(), copyBytes);
   context_->Unmap(leafAmbientCubeBuffer_.Get(), 0);
   leafAmbientSlotCount_ = distinct.size();
+  // task-37/LT-4: keep the rows this update uploaded, because the smoothing
+  // readings are statements about exactly this table. Only while the arm is
+  // armed: an OFF run must not carry a previous frame's counts, and clearing at
+  // the top of the function already covers the empty/early-return paths.
+  if (ambientCubeArmEffective()) {
+    ambientSmoothCubes_ = distinct;
+  }
 }
 
 } // namespace tf2::native

@@ -79,7 +79,17 @@ struct RenderSettings {
   // compares.
   // task-37/LT-3: 1D lightwarp LUT for model/viewmodel Half-Lambert.
   // Default false: pinned captures keep the hardcoded saturate() path.
+  // task-37/LT-3: 1D lightwarp LUT for model/viewmodel Half-Lambert.
+  // Default false: pinned captures keep the hardcoded saturate() path.
   bool modelLightwarp = false;
+  // task-37/LT-4: spatial smoothing of adjacent leaf cubes toward the map
+  // ambient average, plus a dark-area lift. Both false by construction: no ini
+  // writes this, only the two CLI switches, so every pinned frame keeps the
+  // single-sample arithmetic it was measured with. They are two switches and
+  // ONE arm -- the shader has a single guard (lightingParams.w), so the arm is
+  // on only when BOTH are on (ambientCubeArmEffective() below).
+  bool ambientSmooth = false;
+  bool ambientBoost = false;
   bool worldLights = false;
   bool shadows = false;
   bool bumpMapping = false;
@@ -2394,7 +2404,35 @@ private:
   bool modelLightwarpEffective() const {
     return settings_.modelLightwarp && modelLightwarpLutView_.Get() != nullptr;
   }
+  // task-37/LT-4: whether the smoothing/boost branch is armed this frame. A
+  // conjunction because the shader's branch has one guard for both halves: the
+  // lerp and the 1.35 multiply cannot be asked for separately, so promising
+  // "smooth only" would mean drawing a frame the command line did not ask for.
+  // Also the one place lightingParams.w is decided, so the A-column capture and
+  // the constant the shader reads cannot be two different answers.
+  //
+  // The third term is the axis, not a third switch: the smoothing branch sits
+  // inside the leaf ambient branch, so with leaf ambient off the loop could not
+  // run even with both switches on. Measured 2026-11-30 at tick 2000 with the
+  // default axes: both switches on, w read 1, and the frame was byte-identical
+  // to OFF while samples read 0 -- a constant claiming "on" over a branch that
+  // was closed. That is the LT-3 failure shape, so the arm requires the axis and
+  // a capture can no longer report arm=1 over an inert frame.
+  bool ambientCubeArmEffective() const {
+    return settings_.ambientSmooth && settings_.ambientBoost && leafAmbientEffective();
+  }
   ModelLightingConstantsData buildModelLightingConstants() const;
+  // task-37/LT-4: the A-column readings, taken from the data this frame hands
+  // the shader. samples is the number of de-duplicated leaf cubes in the table
+  // the smoothing loop walks; darkened is how many of their faces the boost
+  // predicate lifts AFTER the lerp. Both are 0 unless ambientCubeArmEffective(),
+  // because a smooth=1/boost=0 command line draws the OFF frame and a nonzero
+  // count there would describe a pass that never ran.
+  struct AmbientSmoothStats {
+    std::size_t samples = 0;
+    std::size_t darkened = 0;
+  };
+  AmbientSmoothStats ambientSmoothStats(const ModelLightingConstantsData& lighting) const;
   // R1b: per-range depth inside 50-entities; see the definition for the window.
   void captureRangeDepth(const char* phase, int rangeIndex, int blended, int materialSlot);
   // T24: the three pass-level lighting controls as the draw will upload them.
@@ -2787,6 +2825,10 @@ private:
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> leafAmbientCubeView_;
   std::size_t leafAmbientCubeCapacity_ = 0;   // in SLOTS, not elements
   std::size_t leafAmbientSlotCount_ = 0;      // slots uploaded for the last update
+  // task-37/LT-4: the rows that update uploaded. The smoothing readings are
+  // statements about exactly this table, so it is kept rather than re-derived;
+  // cleared whenever the arm is not asked (see uploadLeafAmbientCubes).
+  std::vector<LeafAmbientCubeFace> ambientSmoothCubes_;
   std::size_t leafAmbientWithCube_ = 0;
   std::size_t leafAmbientWithCubeEmpty_ = 0;
   std::size_t leafAmbientNoCubeInLeaf_ = 0;

@@ -116,6 +116,39 @@ void scaleColour(float colour[3], float scale) {
 // shares are not free parameters -- the constants above fix them with a floor
 // that can be read off without a capture. Real irradiance would need a
 // prefiltered environment, which is the next step's problem, not this one's.
+// task-37/LT-4: the A-column readings, computed from the data this frame hands
+// the shader. samples is the size of the de-duplicated leaf table the smoothing
+// loop walks; darkened counts the faces of those cubes whose brightest channel
+// is under 0.08 after the lerp -- the faces the 1.35 multiply lifts.
+//
+// The arithmetic below is a deliberate twin of the shader branch in
+// native_renderer_shaders.cpp (0.25 lerp toward the global cube, < 0.08 test,
+// 1.35 lift). tools/lt4-ambient-gate.sh checks the four constants agree in both
+// places, because a twin that drifted would still print plausible numbers; the
+// OFF/ON capture checks the branch itself moves pixels, because a twin that
+// agreed could still describe a branch that never ran. Neither check is enough
+// on its own -- that is the LT-3 lesson this column inherits.
+Renderer::AmbientSmoothStats Renderer::ambientSmoothStats(
+    const ModelLightingConstantsData& lighting) const {
+  AmbientSmoothStats stats;
+  if (!ambientCubeArmEffective()) return stats;
+  stats.samples = ambientSmoothCubes_.size();
+  for (const auto& cube : ambientSmoothCubes_) {
+    for (int face = 0; face < kLeafAmbientFaces; ++face) {
+      const DirectX::XMFLOAT4& global = lighting.ambientCube[face];
+      const std::array<float, 4>& leaf = cube.rgb[static_cast<std::size_t>(face)];
+      const float r = leaf[0] + (global.x - leaf[0]) * 0.25f;
+      const float g = leaf[1] + (global.y - leaf[1]) * 0.25f;
+      const float b = leaf[2] + (global.z - leaf[2]) * 0.25f;
+      float brightest = r;
+      if (g > brightest) brightest = g;
+      if (b > brightest) brightest = b;
+      if (brightest < 0.08f) ++stats.darkened;
+    }
+  }
+  return stats;
+}
+
 ModelLightingConstantsData Renderer::buildModelLightingConstants() const {
   ModelLightingConstantsData constants{};
   // LT-3: z is the diffuse-warp arm, and it is written from the LUT's presence
@@ -124,8 +157,13 @@ ModelLightingConstantsData Renderer::buildModelLightingConstants() const {
   // at t13 reads whatever the register happens to hold -- a wrong picture
   // rather than an unchanged one. modelLightwarpEffective() is that
   // conjunction, and buildModelLightingConstants is the one place z is set.
+  // task-37/LT-4: w is the ambient-cube arm -- the smoothing lerp toward the
+  // map ambient average plus the dark-area lift. It is a conjunction of the two
+  // switches (ambientCubeArmEffective), because the shader guards both halves
+  // with this one component. z above stays LT-3's diffuse warp untouched.
   constants.lightingParams = DirectX::XMFLOAT4(modelLightingEffective() ? 1.0f : 0.0f,
-    settings_.modelLightingTrace ? 1.0f : 0.0f, modelLightwarpEffective() ? 1.0f : 0.0f, 0.0f);
+    settings_.modelLightingTrace ? 1.0f : 0.0f, modelLightwarpEffective() ? 1.0f : 0.0f,
+    ambientCubeArmEffective() ? 1.0f : 0.0f);
 
   float sky[3];
   float ground[3];
@@ -1032,6 +1070,18 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           lighting.lightingParams.z > 0.5f ? 1 : 0, modelLightwarpPath_.c_str(),
           modelLightwarpState_.c_str(), modelLightwarpLutUploads_,
           modelLightwarpLutWidth_, modelLightwarpLutHeight_);
+        // LT-4: the A-column line, in the same capture guard for the same
+        // reason (a default run's stdout stays byte-identical). smooth/boost are
+        // the REQUESTED switches; arm is the w that was actually uploaded, so
+        // "asked for one half only" (smooth=1 boost=0 arm=0) cannot be misread
+        // as "armed". samples/darkened come from ambientSmoothStats(), i.e. from
+        // the leaf rows and the ambient cube this frame uploads -- not from the
+        // switches -- so a frame with no leaf cubes honestly reads samples=0.
+        const AmbientSmoothStats ambient = ambientSmoothStats(lighting);
+        std::printf(
+          "capture: ambient-cube smooth=%d boost=%d samples=%zu darkened=%zu arm=%d\n",
+          settings_.ambientSmooth ? 1 : 0, settings_.ambientBoost ? 1 : 0,
+          ambient.samples, ambient.darkened, lighting.lightingParams.w > 0.5f ? 1 : 0);
       }
     }
     // T105/task-37 Half B: the per-leaf account for the instance update this
