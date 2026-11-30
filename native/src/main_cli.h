@@ -1,7 +1,7 @@
 #pragma once
 
 // G1 Phase B Round 1 (B1): table-driven CLI dispatch skeleton for C2.
-// Migrates parseFeatureArgument (main.cpp:3665-3864, 31 flags) and
+// Migrates parseFeatureArgument (main.cpp:3665-3864, 32 flags) and
 // claimValueLessSwitch (main.cpp:312-331, 3 flags) with zero behavior change.
 // Header-only in B1 to keep the patch within 2 files and avoid CMake churn.
 
@@ -185,6 +185,30 @@ inline bool g_cliAmbientSmoothRequested = false;
 inline bool g_cliAmbientBoostGiven = false;
 inline bool g_cliAmbientBoostRequested = false;
 inline int g_cliAmbientRejected = 0;
+// CA-03 (world lightmap overbright encode, task-53): the --world-lightmap-encode
+// switch. Same Given / Requested / Rejected split and the same reason as the
+// LT-3 block above -- the handler can only record the request because
+// `--quality` may replace the whole RenderSettings after this runs, so main.cpp
+// applies it to persistent.render in the flag-applied cluster. Given stays
+// apart from Requested so the capture line can tell "the switch was not passed"
+// (the linear arm) from "the switch was passed as linear". Requested == true
+// means the gamma arm.
+inline bool g_cliWorldLightmapEncodeGiven = false;
+inline bool g_cliWorldLightmapEncodeRequested = false;
+// Counted rather than returned, for the reason LT-3's counter gives: a false
+// here sends argv[i] down the D-23 unrecognized path, which would report a
+// valid switch with a bad value as an unknown switch. main.cpp turns a
+// non-zero count into exit 13.
+inline int g_cliWorldLightmapEncodeRejected = 0;
+// Proposed capture line for F to wire beside the LT-3 reading (main.cpp:14357).
+// `switch` is what argv asked for; `atlas` is what the parser actually packed
+// (BspMap::lightmapGammaEncoded, native/include/bsp_map.h), so a gamma switch
+// over a bsp with no lightmap face reads as switch=gamma atlas=linear instead
+// of claiming an encode that never ran:
+//   traceFmt("gpu: world lightmap encode switch=%s atlas=%s",
+//     g_cliWorldLightmapEncodeGiven
+//       ? (g_cliWorldLightmapEncodeRequested ? "gamma" : "linear") : "default",
+//     displayMap.lightmapGammaEncoded ? "gamma" : "linear");
 
 struct FlagSpec {
   const wchar_t* name;
@@ -192,7 +216,7 @@ struct FlagSpec {
   FlagHandler handler;
 };
 
-// Table for parseFeatureArgument (31 unique flags, preserving A-class vs B-class
+// Table for parseFeatureArgument (32 unique flags, preserving A-class vs B-class
 // missing-argument semantics and verbatim stderr strings).
 inline const FlagSpec kFeatureFlagTable[] = {
   {L"--projectile-trajectory", FlagArity::Zero, [](CliParseEnv& env, LPWSTR*, int, int&) {
@@ -707,6 +731,26 @@ inline const FlagSpec kFeatureFlagTable[] = {
       g_cliAmbientBoostRequested = false;
     } else {
       ++g_cliAmbientRejected;
+    }
+    return true;
+  }},
+  // CA-03: the world lightmap storage encoding. `linear` is the arm every
+  // pinned capture on this tree was taken with (the atlas byte is the linear
+  // luxel clamped to [0,1]); `gamma` is the overbright 2.0 arm (the same luxel
+  // mapped through 0..2 and a 1/2.2 encode). Written without parameter names
+  // and always returning true for the reasons the --model-lightwarp entry
+  // above states (/WX C4100, D-23 unrecognized path).
+  {L"--world-lightmap-encode", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[++i];
+    if (value == L"linear") {
+      g_cliWorldLightmapEncodeGiven = true;
+      g_cliWorldLightmapEncodeRequested = false;
+    } else if (value == L"gamma") {
+      g_cliWorldLightmapEncodeGiven = true;
+      g_cliWorldLightmapEncodeRequested = true;
+    } else {
+      ++g_cliWorldLightmapEncodeRejected;
     }
     return true;
   }},

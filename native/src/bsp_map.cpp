@@ -267,16 +267,36 @@ void decodeColorRgbExp32(const std::uint8_t* sample, float rgb[3]) {
     rgb[channel] = static_cast<float>(sample[channel]) * scale;
   }
 }
-void writeLuxel(std::uint8_t* dest, const std::uint8_t* sample, std::uint64_t& toneSum, std::size_t& toneCount) {
+// CA-03: pack one linear radiance channel into the RGBA8 lightmap atlas for the
+// overbright arm. Runbook Part 1 §1.5: ColorRGBExp32 is `c * 2^exp` (SDK
+// public/mathlib/mathlib.h:1020 and mathlib/color_conversion.cpp:450 decode it
+// to linear), so clamping it straight to [0,1] throws away everything above
+// white and crushes the dark end into a handful of 8-bit steps. Map through
+// [0, 2.0] first and encode with gamma 2.2 ([S] OVERBRIGHT =
+// public/materialsystem/imaterialsystem.h:16; the 2.2 transfer is the one the
+// engine builds in engine/gl_rmain.cpp:1206 BuildGammaTable(2.2f, ...)), then
+// the shader's decodeWorldLightmap raises it back with pow(x, 2.2) * 2.0. The
+// 0.5 scale is exactly 1/OVERBRIGHT.
+std::uint8_t encodeSourceLightmapChannel(float linearVal) {
+  const float scaled = std::clamp(linearVal * 0.5f, 0.0f, 1.0f);
+  const float encoded = std::pow(scaled, 1.0f / 2.2f);
+  return static_cast<std::uint8_t>(std::lround(encoded * 255.0f));
+}
+void writeLuxel(std::uint8_t* dest, const std::uint8_t* sample, std::uint64_t& toneSum,
+    std::size_t& toneCount, bool gammaLightmapEncode) {
   float linear[3];
   decodeColorRgbExp32(sample, linear);
   for (int channel = 0; channel < 3; ++channel) {
     const float decoded = linear[channel];
-    std::uint8_t byte = 0;
-    if (decoded >= 1.0f) byte = 255;
-    else if (decoded > 0.0f) byte = static_cast<std::uint8_t>(decoded * 255.0f + 0.5f);
-    dest[channel] = byte;
-    toneSum += byte;
+    // The tone counters keep reading the LINEAR luxel in both arms: they feed
+    // lightmapIntensity, the per-map ambient compensation, and that reading
+    // must not move just because the storage encoding changed. Only the byte
+    // written to the atlas depends on the arm.
+    std::uint8_t linearByte = 0;
+    if (decoded >= 1.0f) linearByte = 255;
+    else if (decoded > 0.0f) linearByte = static_cast<std::uint8_t>(decoded * 255.0f + 0.5f);
+    dest[channel] = gammaLightmapEncode ? encodeSourceLightmapChannel(decoded) : linearByte;
+    toneSum += linearByte;
     ++toneCount;
   }
   dest[3] = 255;
@@ -287,7 +307,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     std::size_t triangleLimit, int atlasMaxWidth, bool keepMapWinding,
     bool flipDisplacementWinding,
     const std::vector<std::string>& extraStaticClasses,
-    bool drawDynamicBrushes) {
+    bool drawDynamicBrushes, bool gammaLightmapEncode) {
   map = {}; auto fail = [&](const char* message) { map.error = message; return false; };
   // T105: the switches this reading answers to, read once per parse. Deliberately
   // not cached in a static: a probe parses the same bytes twice in one process to
@@ -1386,7 +1406,8 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
             for (int x = 0; x < samplesW; ++x) {
               const auto sampleAt = static_cast<std::size_t>(lightOffset) + (static_cast<std::size_t>(y) * static_cast<std::size_t>(samplesW) + static_cast<std::size_t>(x)) * 4u;
               const auto destAt = (static_cast<std::size_t>(packed.padY + y) * static_cast<std::size_t>(kAtlas) + static_cast<std::size_t>(packed.padX + x)) * 4u;
-              writeLuxel(atlas.data() + destAt, lightPage.data() + sampleAt, toneSum, toneCount);
+              writeLuxel(atlas.data() + destAt, lightPage.data() + sampleAt, toneSum, toneCount,
+                gammaLightmapEncode);
             }
           }
           // T105: replicate the edge ring. Written after the body and read back
@@ -2033,6 +2054,9 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       }
     }
     map.lightmapMode = BspLightmapMode::RgbExp32;
+    // CA-03: the arm that produced these bytes, for the trace. Only reachable
+    // when at least one face was actually packed.
+    map.lightmapGammaEncoded = gammaLightmapEncode;
     map.lightmapAtlasWidth = kAtlas;
     map.lightmapAtlasHeight = atlasHeight;
     map.lightmapAtlas.assign(atlas.begin(), atlas.begin() + static_cast<std::size_t>(atlasHeight) * kAtlas * 4u);
