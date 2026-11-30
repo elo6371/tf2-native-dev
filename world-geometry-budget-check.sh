@@ -89,13 +89,20 @@ SPEED=8
 # Hermetic run inputs. The product saves settings and UI state on exit no matter
 # what the caller changed (main.cpp saveSettings(persistent) + saveToSettings,
 # native_ui.cpp recentDemo MRU), so every launch below points both files at
-# copies inside the evidence directory. Never at the real profile directory.
-# The two files live in a throwaway directory, not in $OUT: a stale copy would let
-# a later run start from state an earlier run produced, and the directory is
-# removed on exit so nothing a run leaves behind can influence the next one.
+# copies inside a throwaway directory. Never at the real profile directory.
+# The settings copy is seeded from the tracked gate fixture, not from the
+# operator's profile: the fixture is what the pinned frames were measured with,
+# and an empty file is NOT the defaults (verify-iso.sh: preset falls back to 0 =
+# Performance). The directory is not in $OUT so a stale copy cannot let a later
+# run start from state an earlier run produced, and it is removed on exit so
+# nothing a run leaves behind can influence the next one.
 ISO_DIR=$(mktemp -d) || { echo "cannot create a temporary directory for the run inputs" >&2; exit 2; }
 SETTINGS_FILE=$ISO_DIR/settings.ini
 UI_FILE=$ISO_DIR/ui.ini
+. "$(dirname "$0")/verify-iso.sh"
+iso_seed_gate_settings "$ISO_DIR" || {
+  echo "FATAL: cannot seed the isolated gate settings" >&2; exit 2; }
+: > "$UI_FILE" || { echo "FATAL: cannot create the isolated ui settings" >&2; exit 2; }
 PROBE_HUGE=4000000
 SHRINK="200000 100000"
 MAPS="cp_snakewater_final1 cp_sunshine koth_bagel_rc12 koth_bagel_rc11"
@@ -506,7 +513,9 @@ mutation() { # mutation <name> <file> <old> <new> <expected-failure-text> <only-
 # recentDemo0..7 MRU at 137-139), whether or not this gate changed anything.
 # Both files therefore point at copies in $ISO_DIR, and H1 below fails the run if
 # the real profile moved anyway: a gate that edits the operator's profile is not
-# reproducible, because the next run would start from different input.
+# reproducible, because the next run would start from different input. H1 reads
+# the real profile's state (stat only, never its contents) on purpose: it is the
+# assertion that the isolated flags really did keep the launch away from it.
 REALPROFILE="$(cygpath -u "$LOCALAPPDATA")/TF2 Demo Player"
 real_state() {
   local p
@@ -515,24 +524,9 @@ real_state() {
   done
 }
 mkdir -p "$OUT"
-if [[ ! -s $SETTINGS_FILE ]]; then
-  if [[ -f $REALPROFILE/settings.ini ]]; then
-    cp "$REALPROFILE/settings.ini" "$SETTINGS_FILE"
-    echo "seeded $SETTINGS_FILE from the real profile (read only)"
-  else
-    : > "$SETTINGS_FILE"
-    echo "seeded $SETTINGS_FILE empty (no real profile to copy)"
-  fi
-fi
-if [[ ! -s $UI_FILE ]]; then
-  if [[ -f $REALPROFILE/ui.ini ]]; then
-    cp "$REALPROFILE/ui.ini" "$UI_FILE"
-    echo "seeded $UI_FILE from the real profile (read only)"
-  else
-    : > "$UI_FILE"
-    echo "seeded $UI_FILE empty (no real profile to copy)"
-  fi
-fi
+# $SETTINGS_FILE was seeded from native/tests/fixtures/gate-settings.ini above;
+# $UI_FILE is empty on purpose (the product creates it on exit, and an empty ui
+# file means the same thing to the product as a missing one).
 REAL_BEFORE=$(real_state)
 
 if [[ $MUTATION -eq 1 ]]; then

@@ -235,18 +235,18 @@ evidence_missing() { # evidence_missing <present|nonempty> <name>...
 #   install_cli_probe is NOT the product: it links install_lifecycle.cpp only,
 #   opens no settings file, and rejects unknown arguments (exit 2), so it is
 #   launched without the flags.
-# One mktemp directory per run, removed by cleanup() below. The files are created
-# empty first and then overwritten with the machine's own copies when they exist,
-# so a launch always gets paths that exist even on a machine that never ran the
-# product -- the override must not fail just because there was nothing to copy.
+# One mktemp directory per run, removed by cleanup() below. settings.ini is seeded
+# from the tracked gate fixture, never from the operator's profile: two runs must
+# start from the same input, and an empty file is NOT the defaults (verify-iso.sh:
+# preset falls back to 0 = Performance). ui.ini stays empty -- the product creates
+# it on exit and an empty file means the same thing as a missing one. The paths
+# exist before the first launch, so the override cannot fail on a machine that
+# never ran the product.
 INPUTS="$(mktemp -d "${TMPDIR:-/tmp}/tf2-build-identity-settings.XXXXXX")" || exit 2
-: > "$INPUTS/settings.ini"
-: > "$INPUTS/ui.ini"
-LOCALAPPDATA_UX="$(cygpath -u "${LOCALAPPDATA-}" 2>/dev/null)"
-if [ -n "${LOCALAPPDATA_UX-}" ] && [ -d "$LOCALAPPDATA_UX/TF2 Demo Player" ]; then
-  cp "$LOCALAPPDATA_UX/TF2 Demo Player/settings.ini" "$INPUTS/settings.ini" 2>/dev/null || true
-  cp "$LOCALAPPDATA_UX/TF2 Demo Player/ui.ini" "$INPUTS/ui.ini" 2>/dev/null || true
-fi
+. "$REPO/verify-iso.sh"
+iso_seed_gate_settings "$INPUTS" || {
+  echo "FATAL: cannot seed the isolated gate settings" >&2; exit 2; }
+: > "$INPUTS/ui.ini" || { echo "FATAL: cannot create the isolated ui settings" >&2; exit 2; }
 SETTINGS_ARGS=(--settings-file "$INPUTS/settings.ini" --ui-settings-file "$INPUTS/ui.ini")
 
 CHECKS=0

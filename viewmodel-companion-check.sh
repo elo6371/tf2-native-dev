@@ -655,6 +655,7 @@ run_product() { # run_product <name> <demo> <tick> [extra...]
     env TF2_NATIVE_TRACE="$TRACE_PRODUCT_DIR/$name.trace" timeout "$RUN_TIMEOUT" "$EXE" \
       --tf-root "$TF" --audio-device "$AUDIO_DEVICE" --demo "$demo" \
       --settings-file "$TRACE_DIR/$name-settings.ini" \
+      --ui-settings-file "$TRACE_DIR/$name-ui.ini" \
       --capture-frame "$bmp" --capture-tick "$tick" \
       --metrics-file "$TRACE_DIR/$name.csv" \
       --viewmodel "$VM_MODEL" --viewmodel-fov 90 "$@"
