@@ -55,19 +55,19 @@
 
 | 项 | 实测值 |
 |---|---|
-| HEAD | `4834304f` `docs(tasklist): 窗口 6 三 PASS + l14 NOT DONE、LT-1 落刀、parse-cov 收口`；其下 `58954121` parse-cov、`89405fba` 清单（窗口 7）、`3cb0b8a1` export_audio_mix 三 TU 链接修复、`d71a11ee` 清单（窗口 5+4）、`f40855c4` pin 63、`21afad0b`/`0de6aac3`/`9e6e62ab`/`a71bf8f3` 四分支合入、`4d9e1dae` 窗口 5 九补丁、`ee690391` 清单、`6961d662` CA-02b、`806b1e6c` DB-3 S2 |
-| 同步 | `ahead 0 / behind 0`（`21afad0b..4834304f` 已推送 `origin/task/merge-all`，4834304f 为 28dc6e3d 的 force-with-lease amend）；另推送 `origin/task/lt1-clean-matte`（`6becefe5`） |
-| 当前 exe | `native/build-nmake/tf2_demo_native.exe` = `01af1f753e013146c03c47e1b67410e52d064f5b33edaaf8f20f1feaebef79b0`，3,82x,xxx B；clean 构建 rc=0 / 291 s / errors=0 / warnings=0 / exe_count=63 |
+| HEAD | `d1fbc2aa` `fix(lt1): dual-emit clean-matte/env-force conflict warning to trace`（LT-1 验收收口）；其下 `58954121` parse-cov、`89405fba` 清单（窗口 7）、`3cb0b8a1` export_audio_mix 三 TU 链接修复、`d71a11ee` 清单（窗口 5+4）、`f40855c4` pin 63、`21afad0b`/`0de6aac3`/`9e6e62ab`/`a71bf8f3` 四分支合入、`4d9e1dae` 窗口 5 九补丁、`ee690391` 清单、`6961d662` CA-02b、`806b1e6c` DB-3 S2 |
+| 同步 | `ahead 0 / behind 0`（`808327d6..d1fbc2aa` 已推送 `origin/task/merge-all`；该段含 `70c63ef5` merge `task/lt1-clean-matte`、`6becefe5` LT-1 原分支、`d1fbc2aa` 冲突警告双发） |
+| 当前 exe | `native/build-nmake/tf2_demo_native.exe` = `268821562d9f96c2912befdbf498bde2ef8243ae9f97fc817650c0453d720b1f`；clean 构建 rc=0 / 297 s / errors=0 / warnings=0 / exe_count=63 / exes_on_disk=63 |
 | tracked 修改 | **0** |
 | 未跟踪 | 均为 build/evidence/日志/`.scratch/`（`-uall` 千级）；仓库根 69,792 B 垃圾文件 `-` 已删除（m04601 授权） |
 | **D-95（原唯一 P0）** | **已收口（CLOSED）**，三判据全绿（见 §2.1） |
 | D-84 | **全族已收口**：phase1 40/40 已被窗口 7 替代读数取代（14 臂 PASS，见 §2.13/§4），D84-7 已登记关闭 |
-| **LT 光照工作线（新增）** | `LT-1` 补丁**已落独立分支** `task/lt1-clean-matte`（`6becefe5`，2 文件 +94，未构建未验收）；`LT-2`～`LT-4` 仍只到设计阶段（见 §3.1 与 §5.1 窗口 8） |
+| **LT 光照工作线** | `LT-1` **已合入主线并全项验收 PASS**（`70c63ef5` merge，验收见 §2.16）；`LT-2`～`LT-4` 骨架 patch 已交付（构建+变异过、运行时支撑未补、抓帧 NOT RUN），**按所有者 2026-11-30 拍板：骨架不得合入，须逐轴补齐运行时支撑+抓帧 PASS 后一项一合**（见 §5.1 窗口 8） |
 | 窗口 2 / 3 | **已完成并推送**（`db3-s2`、`CA-02b`），两族注册 pin 仍 SAME |
 | 窗口 4 | **四段完成并已全部合入主线**（`a71bf8f3`→`9e6e62ab`→`0de6aac3`→`21afad0b`），合入后 clean 构建 rc=0、七个探针自检全 PASS、两族 pin 仍 SAME |
 | 窗口 5 | **已完成并推送**（`4d9e1dae`，24 文件 +5570/−6），exe_count pin 62→63（`f40855c4`） |
 | 窗口 7 | **已完成并 PASS**（D84-6 替代读数，14 臂 ~10 min，两族帧=已登记 pin） |
-| 状态 | 窗口 4/5/7 已完成；窗口 6 四件交付已收口（三件 PASS、l14 四跑 10:08 真跑完成但 FAIL —— 源码层 chase target 缺陷，非脚本门禁）；`LT-1` 独立树已全长构建 PASS（63 exe/0 error/0 warning，六探针自检全同），正式 A/B 验收 DEFERRED TO LEAD（gate demo 缺失阻塞）；`LT-2/3/4` 设计完成待实现；锁当前由 LT-3 实现任务持有、无僵死进程、磁盘 16.4 G（M1 门槛已满足） |
+| 状态 | 窗口 4/5/6/7 已完成；**LT-1 已合入主线并全项验收 PASS（N1/N2/N3/C/D 全绿，`d1fbc2aa`）**；**chase v2 修复实测有效但不落刀**（applied 0→501、refused 502→1、默认关四臂 BMP 逐字节同；l14 仍报 fails=10，根因=A 的 trace 观测缺口 + C 的 runner 判据缺陷，两者修完重跑全绿才由 F 落刀）；**LT-2/3/4 骨架不合入**，按 LT-3→LT-4→LT-2 逐轴补齐后一项一合；无僵死进程、磁盘 16 G（M1 门槛满足） |
 
 ## 2. 本轮已完成（已从任务队列移除）
 
@@ -163,12 +163,16 @@
 - 读数：基线 `fixture_failures=0`/72 PASS → GREEN 0/100 PASS → RED（变异注释 `native/src/demo_header_net.cpp:135`）**2**/98，红的两条正好是 `element high 1.0 came from the element prop` 与 `flatten keeps the element high 1.0`，无其他误伤；恢复后回 0 且该文件 `git status` 为空。另加 8 条负向对照（`elementFlags=0` 时 `props.size()==3`、`hasFloatRange=false`、`high=0.0`、`type=Int`）。
 - **关键发现**：task-35 原文要求的 `readDataTablePacket` 是**死代码**（匿名 namespace、`demo_header_internal.h` 未声明、全仓库零调用者）⇒ 改测真正被产品走的 command-6 body。
 
-### 2.16 LT 光照工作线（2026-11-30：LT-1 构建 PASS / 验收 DEFERRED；LT-2/3/4 设计完成）
+### 2.16 LT 光照工作线（2026-11-30：**LT-1 已合入并全项验收 PASS**；LT-2/3/4 骨架已交付、运行时支撑待补）
 
 - **LT-1 落刀**：`6becefe5` @ `task/lt1-clean-matte`（2 文件 +94），文件 sha `main.cpp`=`286661264e0e0ec373dc9e317f36a3ba5efc51b91eda756a6c4352e4b3313f92`、`main_cli.h`=`dd70933d5a8cddfa07911e9b2b31c48de6a1cf5ab0e30d33962d49f137b4ac3e`。
 - **LT-1 构建/自检 PASS**：独立树 t40-lt1 `build-nmake-lt1` 全长编译 rc=0、CMAKE_CONFIG_RC=0、63 exe、error C=0、warning C=0（MSVC 19.44.35227.0 / SDK 10.0.26100.0），日志 `work/group-e/lt/.scratch/build-lt1.log`。六类探针自检与合入后基线逐字相同：viewmodel_bob 79/79、viewmodel_fov JSON 全 true（vmfov54=41.8281）、entity_message_fixture `fixture_failures=0`、collision 104/104、hltv 1101/1101、entity_interp_view 69 assertions。`.text` pin（`objcopy --dump-section .text` + sha256sum）旧 `78919a44d04619d9e60c86c16a9991d471d6915f96faea2c0f4b154208c25d56` → 新 `b5d7cb9e45868966fdcf5df58e4257904eb08446dfc656ea95d89473202fcc83`，原始 dump 在 `work/group-e/lt/.scratch/pin/`。
 - **LT-1 正式 A/B 验收 DEFERRED TO LEAD**（未执行，**不得宣称 LT-1 验收通过**）：N1 两族 pin 用 `D:/TF2_Native_Delivery/handoff/2026-11-28/repin-two-families.sh`（`proven/` 下无此脚本），不传 `--exe`，必须 lockrun 包住；N2 因 `lighting-semantics-check.sh:86` 硬编码 demo `autorecord_2026-07-02_13-26-46.dem` 全盘不存在，原样跑必 fail-closed ⇒ **BLOCKED**（需所有者提供 demo 或授权替代口径，不许改六条像素断言）；N3 栏 A 抓帧每臂显式 `export TF2_NATIVE_WINDOW_SIZE=1280x720`。栏 A/B/C 分栏口径见 `work/group-e/lt/LT-1-ACCEPTANCE.md`：栏 A 五项（dlight/specular/bump/phong/worldEnv）变异必红，栏 B 四项（rim/HDR+colorCorrection/colorCorrection/shadows）本仓库无实现只记常量读数，栏 C 有意不动。
-- **LT-2/3/4 设计完成**（`D:/TF2_Native_Worktrees/t117-merge/work/group-e/lt2/`，每项 DESIGN.md + ACCEPTANCE.md + 纯 patch，`git apply --check` 全 OK、NOT_IGNORED）：LT-3（118 行 patch）用 t13 槽位（t12 已被 leaf cube 占用），只做 diffuse warp、不碰 `$phongwarptexture`；LT-4（68 行）不动 96B stride（leaf37f 护栏）；LT-2（57 行）固定 `r_worldlights=4` / `r_worldlightmin=0.0002`；三轴 CLI-only 默认关，A/B/C 三栏验收 + 变异必红结构式 + `colors=1` INVALID。`[S]` 行号由 agent 在 `_refs` HEAD=`1b81dded` 上逐行核实。待实现阶段另开任务。
+- **LT-2/3/4 设计完成**（`D:/TF2_Native_Worktrees/t117-merge/work/group-e/lt2/`，每项 DESIGN.md + ACCEPTANCE.md + 纯 patch，`git apply --check` 全 OK、NOT_IGNORED）：LT-3（118 行 patch）用 t13 槽位（t12 已被 leaf cube 占用），只做 diffuse warp、不碰 `$phongwarptexture`；LT-4（68 行）不动 96B stride（leaf37f 护栏）；LT-2（57 行）固定 `r_worldlights=4` / `r_worldlightmin=0.0002`；三轴 CLI-only 默认关，A/B/C 三栏验收 + 变异必红结构式 + `colors=1` INVALID。`[S]` 行号由 agent 在 `_refs` HEAD=`1b81dded` 上逐行核实。待实现阶段另开任务。（后续：tb-impl 已在独立树完成三轴骨架，见下。）
+
+- **LT-1 正式验收全绿（2026-11-30，lead，最终 exe `26882156…`）**：N1 两族 pin SAME（alpha `ea5ac37e…` colors 29883、beta `605c78ea…` colors 26637）；N2 六像素断言全 PASS（determinism 0/0、bump-alone 0/0、dynamic brighter=0、specular darker=0；记录值 dynamic 2433817 / specular 48084 / bump-under-dynamic 1641012，换 demo 不沿用 pl_odyssey 精确 pin）；N3 ON 态 ON-1..ON-9 全 OK；C 非法/缺值 rc=13 且无 frame（产品走 `OutputDebugStringW`，stdout/stderr 恒 0 字节，输出串只在 debugger channel）；D 优先级 `--world-env-force` 被 clean-matte 压制（cubemap mode=0 + trace 冲突警告）。驱动 `work/lead/lt1-final-driver.sh`、`lt1-n2n3-wrapper.sh`、`lt1-cd-driver-v2.sh`。
+- **LT-1 验收期产品改动**：`d1fbc2aa` 在 `native/src/main.cpp:8367` 的 `if (forceWorldEnv)` 分支增一行 `traceFmt("gpu: lighting-preset conflict …")`——原来只走 `OutputDebugStringW`、trace 无该行，D 栏无从断言。
+- **LT-2/3/4 骨架交付**（`work/group-e/lt2/IMPL-RESULT.md`，sha `d20b2eb…`）：三独立树 base `0c9e05ed`，CMAKE_RC=0 / BUILD_RC=0 / ERRORS=0 / WARNINGS=0 / EXES=63，/W4 零新警告，变异 14/14 KILLED。**关键限制：patch 是骨架，缺 A 栏运行时支撑（capture trace、flag→cbuffer z/w、LUT 上传、BSP `dworldlight_t` 解析、`r_worldlights` 常量、`colors=1`→INVALID 门禁均不存在），抓帧 NOT RUN ⇒ 构建+结构变异通过 ≠ 整轴 PASS。** 合入时须带 ``[] (CliParseEnv&, ...)` ` 的 /WX C4100 修正（t43:`main_cli.h:598`、t44:`:600/607`、t45:`:598`）。
 ## 3. 硬规则（优先于一切时间表）
 
 1. **先找参照再写计划**：每条计划附 `[S]` 或 `[DA]` 的 `file:line`；`[T3-DS]`/`[T3-DL2]` 只作第三级对拍。无出处 C 拒审。
@@ -221,7 +225,7 @@
 | ~~5~~ **已完成** | A | 九补丁 `0001→0002→0003→0008→0004→0005→0006→0007→0009` | 已落 `4d9e1dae` 并推送；`bsp_map.cpp` 一处并集（ours 在前，+31/−0）、并集后必须 `git add` 清 `git ls-files -u`；两族 pin SAME |
 | **6**（主体完成，剩 1 件） | C | ~~6 个 DEFERRED 门禁~~ + ~~补 `entity_dormant.cpp` 进 PRODUCT_TUS~~ + ~~D-85 门禁装机~~ + ~~`l14-run-v4` 落盘~~ + ~~修 `hltv-camera-probe-check.sh` 判据~~ | **三件 PASS**（hltv 地板 176 语义、D-85 v2 端到端、export 三 TU 链接，见 §2.14）；**NOT DONE 一件**：`l14` 四跑 —— 需先把三条锚点重钉到 `main.cpp:12145/14865(或14914)/19385`、把 `BASE_EXE_SHA_PROVENANCE` 从 `b27cc353…` 重钉到 `01af1f75…`，再锁内 `rm -rf native/build-chase` + 全长构建（10–15 min）+ 四类抓帧 |
 | ~~7~~ **已完成** | F | D84-6 phase1 替代读数（速度无关性 + 5 次重复） | **PASS**：14 臂 ~10 min（旧 35–40 min 预算按未节流模型估的，作废），证据 `.scratch/f/d846-real/`，脚本 `work/group-f/tools/d846-speed-invariance.sh`（640 行，bash -n OK / gate-lint findings=0） |
-| **8**（进行中） | **E / D / F** | **`LT-1`～`LT-4` Clean-Matte 竞技光照档落地（默认关，不破现有 pin）** | **LT-1 已落刀**（`6becefe5` @ `task/lt1-clean-matte`，2 文件 +94，`git apply --check` 在 `58954121` 上通过）：`main_cli.h` 三个 inline 变量 + `kFeatureFlagTable` 一行 `--lighting-preset clean-matte|default`（非法值 `++Rejected` → `return 13`），`main.cpp` 四处：参数循环后统一 apply（`dynamicLighting`/`specular`/`bumpMapping`/`materialBump`/`bumpMap2`/`detailLayer`/`shadows` 全 false）、`main.cpp:8317` 后压 `mapMaterialParams.envMap=false`、`main.cpp:10399` 后 viewmodel `effects.phong.parsed=false`。**独立树已构建 PASS**（t40-lt1 `build-nmake-lt1`：rc=0、63 exe、0 error/0 warning，六类探针自检全同基线；`.text` pin 旧 `78919a44…` → 新 `b5d7cb9e…`）；**正式 A/B 验收 DEFERRED TO LEAD**（gate 硬编码 demo `autorecord_2026-07-02_13-26-46.dem` 全盘不存在，N2 原样跑必 fail-closed，已登记阻塞；repin 用 `handoff/2026-11-28/repin-two-families.sh` 不传 --exe）。**LT-2/3/4 设计完成**（`work/group-e/lt2/`，LT-3 118 行/LT-4 68 行/LT-2 57 行 patch，`git apply --check` 全 OK）：LT-3 用 t13 只 diffuse warp 不碰 $phongwarptexture、LT-4 不动 96B stride、LT-2 固定 r_worldlights=4/r_worldlightmin=0.0002，均 CLI-only 默认关，待实现 |
+| **8**（LT-1 已完成；LT-2/3/4 逐轴推进中） | **E / D / F** | **`LT-1`～`LT-4` Clean-Matte 竞技光照档落地（默认关，不破现有 pin）** | **LT-1 已完成并全项验收 PASS（合入主线 `70c63ef5`，验收 `d1fbc2aa`，见 §2.16）**；~~LT-1 已落刀~~（`6becefe5` @ `task/lt1-clean-matte`，2 文件 +94，`git apply --check` 在 `58954121` 上通过）：`main_cli.h` 三个 inline 变量 + `kFeatureFlagTable` 一行 `--lighting-preset clean-matte|default`（非法值 `++Rejected` → `return 13`），`main.cpp` 四处：参数循环后统一 apply（`dynamicLighting`/`specular`/`bumpMapping`/`materialBump`/`bumpMap2`/`detailLayer`/`shadows` 全 false）、`main.cpp:8317` 后压 `mapMaterialParams.envMap=false`、`main.cpp:10399` 后 viewmodel `effects.phong.parsed=false`。**独立树已构建 PASS**（t40-lt1 `build-nmake-lt1`：rc=0、63 exe、0 error/0 warning，六类探针自检全同基线；`.text` pin 旧 `78919a44…` → 新 `b5d7cb9e…`）；**正式 A/B 验收 DEFERRED TO LEAD**（gate 硬编码 demo `autorecord_2026-07-02_13-26-46.dem` 全盘不存在，N2 原样跑必 fail-closed，已登记阻塞；repin 用 `handoff/2026-11-28/repin-two-families.sh` 不传 --exe）。**LT-2/3/4 设计完成**（`work/group-e/lt2/`，LT-3 118 行/LT-4 68 行/LT-2 57 行 patch，`git apply --check` 全 OK）：LT-3 用 t13 只 diffuse warp 不碰 $phongwarptexture、LT-4 不动 96B stride、LT-2 固定 r_worldlights=4/r_worldlightmin=0.0002，均 CLI-only 默认关，待实现 |
 
 ### 5.2 新增 `LT` 光照工作线细化清单（对接 §3.1 契约）
 
@@ -231,6 +235,8 @@
 | 2 | **LT-2** | E | BSP `LUMP_WORLDLIGHTS` 解析 + 动态物体 Top-4 静态世界光源选择（`r_worldlights 4`、`r_worldlightmin 0.0002`）：按角色/武器位置计算距离衰减与可见性，选出最强 4 盏静态光源写入实体 Constant Buffer | `[S] public/bspfile.h`（`dworldlight_t`）、`engine/cl_main.cpp` / `engine/l_studio.cpp`（worldlight 排序与裁剪） | trace 输出 `worldlights: total=.. active<=4 minThresh=0.0002`；变异 `worldlights=0` 必红 |
 | 3 | **LT-3** | E / D | 角色/武器/Viewmodel 像素着色器实现 Half-Lambert（$t = (\mathbf{N}\cdot\mathbf{L})\times 0.5 + 0.5$）+ 1D `$lightwarptexture` 查找表（`mat_disable_lightwarp 0`；优先加载 `.vmt` 指定的 lightwarp 贴图，缺省用 TF2 默认 1D LUT） | `[S] materialsystem/stdshaders/common_vertexlitgeneric_dx9.h`（`DoLightWarp` / Half-Lambert） | 背光面不再死黑；变异禁用 lightwarp（退化为 `max(0, N·L)`）像素差显著并触发门禁失败 |
 | 4 | **LT-4** | E | Ambient Cube 空间平滑（`r_lightaverage 1`）与暗区提亮（`r_ambientboost 1`）：在现有 6 面 `leafCube` 采样上增加平滑插值与暗角 boost，防止人物进阴影/室内发黑或亮度跳变；配套 `clean-matte-lighting-check.sh` 门禁 | `[S] studiorender/r_studiolight.cpp`（`ComputeAmbientCube` / `ambientboost` / `lightaverage`） | 暗区角色平均亮度达标且跨 leaf 移动无阶跃；关 `ambientboost` 变异必红；附所有者目视对比图 |
+
+> **所有者 2026-11-30 拍板（LT-2/3/4 合入闸门）**：三轴骨架 patch 虽构建+变异自测通过，但**缺 A 栏运行时支撑、抓帧 NOT RUN ⇒ 不得合入 `task/merge-all`**。按 **LT-3 → LT-4 → LT-2** 顺序逐轴补齐运行时支撑（capture 行、flag→cbuffer 写入点、LUT/VTF 上传、BSP `dworldlight_t` 解析、`r_worldlights`/`r_worldlightmin` 常量、`colors=1`→INVALID 门禁），**每轴拿到 OFF 态两族 pin SAME + ON 态 A 栏抓帧验收 PASS 后，再由 F 合入一项**；全部合完再复跑两族 pin + 全探针。理由：LT-1 之所以敢合，是因为 OFF 两族 pin SAME + ON 六像素断言全绿；骨架进主树只会放大合并冲突面并制造"已合入"假象。
 
 ### 5.3 各组剩余队列
 
@@ -263,7 +269,8 @@
 | `gate-task25.sh` 对 STV demo 假红 | STV demo `bodyDrew=0` ⇒ `weaponNear=0`，6 条判据 FAIL 而非 INVALID；只有 POV demo 能过 | **OPEN（D，门禁应把 bodyDrew=0 判 INVALID）** |
 | `l14-run-v4.sh` 锚点漂移 | 三条锚点 `main.cpp:11554/14190/18386` 已漂到 `12145/14865(或14914)/19385`；`BASE_EXE_SHA_PROVENANCE` 写死 `b27cc353…` 而现 exe `01af1f75…` ⇒ 预检直接 `FAIL fails=4` | **CLOSED（v5 已重钉锚点 `12145/14865/19385` + provenance `01af1f75…`，v6 10:08 真跑完成；四跑判据 FAIL 是源码层 chase target 缺陷，另见下一行，不再是脚本门禁问题）** |
 | chase camera 越权落刀 | 窗口 6 曾直接在主树落 `native/include/chase_camera.h`/`native/src/chase_camera.cpp`/`native/src/main.cpp`/`native/cmake/tf2-libraries.cmake`，触碰 §3 第 5 条「F 是唯一 `main.cpp` 落刀人」 | **已处置（主树复原、无 chase 内容提交；落刀内容存 `work/group-c/window6/chase-camera-r1.patch`）** |
-| chase camera 四跑 FAIL（源码层） | `chase-camera-r1.patch` 在 `main.cpp:14865` 以 `g_scenePovEye.eye` 配 `chaseTargetResolved`，POV 目标解析未亮 ⇒ trace 每条 `refused=no-target`、`applied=0 refused=502`，`frames_ok=0/4` | **OPEN（F/源码侧修 patch 后再跑四跑；非 v5 锚点/provenance 问题，0b precheck PASS）** |
+| chase camera 四跑 FAIL（源码层）—— 已由 v2 修复 | `chase-camera-r1.patch` 在 `main.cpp:14865` 以 `g_scenePovEye.eye` 配 `chaseTargetResolved`，POV 目标解析未亮 ⇒ `applied=0 refused=502`。**v2 修复**（`chase-camera-r1-v2.patch`，sha `b3206adf…`，645 行）STV/导播臂改由 `director.targetIndex()` + `relayTargetHasPose` 解析、复用 `placeSpectatorView` 五项拒绝条件与同源 snapshot origin/angles ⇒ **实测 applied 0→501、refused 502→1、默认关四臂 BMP 逐字节相同、trace `relayExact=501`** | **修复有效但未落刀**：l14 仍 `fails=10`，根因不在 v2 本身（见下一行），修完重跑全绿才由 F 落刀 |
+| chase l14 门禁/观测三处缺陷（2026-11-30 定性） | ①**观测缺口**：runner 用 `scene: eye origin=`（`main.cpp:14842`，仅 `haveObserverView` 为真才打印）取 `viewEntity`，chase 场景无此行 ⇒ `frames_ok=0/4`；而 chase 行（`hltv_camera.cpp:338 formatHltvChaseSuccessLine`）根本没带实体身份字段。②**runner 判据**：`norm_sha` 只剥行首时间戳，漏剥 `flag TRACE raw` 路径 / `settings-file` 临时路径 / 逐行 `Nms` / `metrics` 抖动行 ⇒ trace 重复性 3 条假红（BMP 四臂实为逐字节相同）；`chase_lines_off`/`DEFAULT-OFF` 打出 `$((chase_off + 0 + 0))` 字面量（实测四臂 applied/refused 均 0/0）。③**合法基线被算失败**：每臂唯一 refused 是 `chase: tick=128 refused=no-target`（导播目标解析前），属设计允许的诚实失败 | **OPEN（task-43 A 补 `viewEntity=` 字段；task-44 C 修 runner 三处；然后重跑 l14 四跑，全绿才 F 落刀）** |
 
 ### 5.5 v0.2 及以后（明确移出 v0.1）
 - `A8`（8 向混合）、`A11`（`goalFeetYaw`）、`A12`（手势层，不含 FLINCH）、`WA-2`、`A7`、`D-26`、`A1d-3`、`CA-08/10`、`D-28/29/32a`、`E2/E5/E6`、`G-5`、`G-3 B5～B6`、`G-4`（`main.cpp < 12000`）、`G-6`～`G-11`、`CA-11`、`UI-03+`、HUD 文字、`N20`、水面、视频导出。
