@@ -785,6 +785,11 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
         }
       }
     }
+)HLSL"
+    // task-37/LT-2: LT-4's boost block plus LT-2's BSP branch pushed this
+    // literal past MSVC's 16380-byte raw-string cap (C2026); the rest of the
+    // world PS body is the next adjacent literal. The split is load-bearing.
+    R"HLSL(
     lightingRgb = modelLightingRgb(n, leafCube, sunDirectionAndIntensity);
     lighting = max(lightingRgb.r, max(lightingRgb.g, lightingRgb.b));
     // --lighting-trace: write the interpolated normal out as colour. The probe
