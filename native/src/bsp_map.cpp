@@ -18,6 +18,13 @@ struct Lump { std::int32_t offset = 0; std::int32_t length = 0; };
 using Bytes = std::vector<std::uint8_t>;
 constexpr std::size_t kHeaderSize = 8 + 64 * 16 + 4;
 constexpr int kLumpEntities = 0, kLumpTexData = 2, kLumpVertices = 3, kLumpTexInfo = 6, kLumpFaces = 7,
+  // task-37/LT-2: the compiled world light list and its HDR twin, the SDK's
+  // numbers (public/bspfile.h:296 and :348). Only the LDR lump is read here --
+  // the renderer writes LDR frames -- and 54 is named so a reader can see the
+  // twin was considered and deliberately not consulted, which is also why a map
+  // that carried only 54 would read as "no world lights" rather than as a silent
+  // fallback that makes M1's mutation look green.
+  kLumpWorldLights = 15, kLumpWorldLightsHdr = 54,
   kLumpLighting = 8,
   kLumpEdges = 12, kLumpSurfEdges = 13, kLumpModels = 14,
   kLumpGame = 35, kLumpStringData = 43, kLumpStringTable = 44,
@@ -2395,6 +2402,55 @@ bool BspParser::decodeLumpBytes(const std::vector<std::uint8_t>& fileBytes,
     }
     outBytes.clear();
     return false;
+  }
+  return true;
+}
+
+bool BspParser::decodeWorldLights(const std::vector<std::uint8_t>& bytes,
+    std::vector<BspWorldLight>& lights) {
+  lights.clear();
+  // The lump goes through decodeLumpBytes(), the same entry point the leaf
+  // ambient and cubemap readers use, so uncompressed and "LZMA"-packed lumps
+  // take one path and a decode failure is a false rather than a shorter list.
+  // Deleting THIS call is LT-2's M1 mutation: `decoded` then stays empty, the
+  // size check below fails, and the run reports parsed=0 while everything else
+  // still builds.
+  std::vector<std::uint8_t> decoded;
+  if (!decodeLumpBytes(bytes, kLumpWorldLights, decoded)) return false;
+  // 88 bytes a record: sixteen floats (origin, intensity, normal, stopdot,
+  // stopdot2, exponent, radius, constant/linear/quadratic attenuation) then six
+  // ints (cluster, type, style, flags, texinfo, owner). Measured against every
+  // map on this host: arena_badlands 6072/88 = 69 records, cp_sultry_b8a
+  // 42768/88 = 486, cp_badlands 237, pl_upward_f12 204, cp_process_final 644,
+  // cp_sunshine 316. A length that does not divide is refused rather than
+  // truncated, because a wrong stride reads as plausible numbers.
+  constexpr std::size_t kRecordSize = 88;
+  if (decoded.size() % kRecordSize != 0) return false;
+  const std::size_t count = decoded.size() / kRecordSize;
+  if (count == 0) return false;
+  lights.reserve(count);
+  for (std::size_t index = 0; index < count; ++index) {
+    const std::size_t at = index * kRecordSize;
+    BspWorldLight light;
+    for (int component = 0; component < 3; ++component) {
+      light.origin[component] = read<float>(decoded, at + 4u * static_cast<std::size_t>(component));
+      light.intensity[component] = read<float>(decoded, at + 12u + 4u * static_cast<std::size_t>(component));
+      light.normal[component] = read<float>(decoded, at + 24u + 4u * static_cast<std::size_t>(component));
+    }
+    light.cluster = read<std::int32_t>(decoded, at + 36u);
+    light.type = read<std::int32_t>(decoded, at + 40u);
+    light.style = read<std::int32_t>(decoded, at + 44u);
+    light.stopdot = read<float>(decoded, at + 48u);
+    light.stopdot2 = read<float>(decoded, at + 52u);
+    light.exponent = read<float>(decoded, at + 56u);
+    light.radius = read<float>(decoded, at + 60u);
+    light.constantAttn = read<float>(decoded, at + 64u);
+    light.linearAttn = read<float>(decoded, at + 68u);
+    light.quadraticAttn = read<float>(decoded, at + 72u);
+    light.flags = read<std::int32_t>(decoded, at + 76u);
+    light.texinfo = read<std::int32_t>(decoded, at + 80u);
+    light.owner = read<std::int32_t>(decoded, at + 84u);
+    lights.push_back(light);
   }
   return true;
 }

@@ -80,6 +80,12 @@ struct RenderSettings {
   // task-37/LT-3: 1D lightwarp LUT for model/viewmodel Half-Lambert.
   // Default false: pinned captures keep the hardcoded saturate() path.
   bool modelLightwarp = false;
+  // task-37/LT-2: decode the map's compiled world lights (LUMP_WORLDLIGHTS(15),
+  // bsp_map.h's BspWorldLight) and upload the four the engine's own falloff
+  // ranks highest at the actor, instead of the entity lump's list N21 reads.
+  // Default false on purpose: the N21 path is the pinned renderer, and this arm
+  // is mutually exclusive with it per frame rather than a filter over it.
+  bool worldlightsBsp = false;
   bool worldLights = false;
   bool shadows = false;
   bool bumpMapping = false;
@@ -688,10 +694,65 @@ struct WorldLightSource {
   float coneCosOuter = -1.0f;               // < 0 means omnidirectional
   float coneCosInner = 1.0f;
   float exponent = 1.0f;                    // _exponent, already max(.., 1)
+  // task-37/LT-2: the BSP arm's raw record, kept beside the normalised fields
+  // above so the per-pane selection can rank with the ENGINE's falloff instead
+  // of with this renderer's `radius`. `bspType` is -1 for a light the entity
+  // lump supplied (N21's path), which is how the two arms stay distinguishable
+  // per light without a second container. bsp_map.h's BspWorldLight is the
+  // reading these copy; bspWorldLightFalloff() below is what consumes them.
+  int bspType = -1;                            // emittype_t; -1 = not a BSP light
+  float bspIntensity[3] = {0.0f, 0.0f, 0.0f};  // Source's intensity rgb, unscaled
+  float bspAttenuation[3] = {0.0f, 0.0f, 0.0f}; // constant / linear / quadratic
+  float bspRadiusCutoff = 0.0f;                // the lump's radius: 0 = no cutoff
 };
+
+// task-37/LT-2: Source's Engine_WorldLightDistanceFalloff
+// (tf2_src/engine/l_studio.cpp:447) with its type switch intact, expressed over
+// packed fields so this header does not have to reach for the SDK's
+// dworldlight_t. `distance` is in MAP units -- the units the record's origin and
+// its attenuation terms are in -- so both callers pass a map-space distance.
+//
+// emit_surface is the SDK's InvRSquared(): 1 inside one unit, 1/d^2 beyond it.
+// emit_point and emit_spotlight are 1/(c + l*d + q*d^2). emit_skylight does not
+// fall off at all. emit_quakelight is linear in `linear_attn`. emit_skyambient
+// returns 0 because lightcache.cpp:848 ignores those records outright, so no
+// caller can light anything with one by accident.
+inline float bspWorldLightFalloff(int type, float distance, float cutoff,
+    const float attenuation[3]) {
+  if (!(distance >= 0.0f)) return 0.0f;
+  switch (type) {
+    case 0:  // emit_surface
+      if (cutoff > 0.0f && distance > cutoff) return 0.0f;
+      return distance < 1.0f ? 1.0f : 1.0f / (distance * distance);
+    case 1:  // emit_point
+    case 2: {  // emit_spotlight
+      if (cutoff > 0.0f && distance > cutoff) return 0.0f;
+      const float denominator = attenuation[0] + attenuation[1] * distance
+        + attenuation[2] * distance * distance;
+      // A record with no attenuation terms would divide by zero here and in the
+      // engine alike; answering "reaches nothing" keeps an infinity out of the
+      // ranking, where a later max() would make it win everything.
+      return denominator > 1e-6f ? 1.0f / denominator : 0.0f;
+    }
+    case 3:  // emit_skylight: directional, no distance term
+      return 1.0f;
+    case 4: {  // emit_quakelight: linear_attn - distance, floored at 0
+      const float falloff = attenuation[1] - distance;
+      return falloff > 0.0f ? falloff : 0.0f;
+    }
+    default:  // emit_skyambient and anything unknown
+      return 0.0f;
+  }
+}
 
 struct WorldLightSet {
   bool enabled = false;                       // the pass uploads the lamps at all
+  // task-37/LT-2: this set carries the BSP arm's lights, so the per-pane
+  // selection ranks them with the engine's falloff and caps them at four
+  // (r_worldlights) instead of N21's sixteen nearest. false keeps that path
+  // byte-for-byte: the two arms never both fill `lights`, because the constant
+  // buffer holds one list.
+  bool bspWorldLights = false;
   bool sunPresent = false;                    // light_environment was parsed
   float sunDirection[3] = {0.0f, 0.0f, 1.0f}; // surface -> light, map space
   float sunColor[3] = {1.0f, 1.0f, 1.0f};

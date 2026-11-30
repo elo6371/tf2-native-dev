@@ -923,7 +923,100 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       constants.lightConeParams[slot] = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
     }
     std::size_t uploadedLights = 0;
-    if (worldLights_.enabled && !worldLights_.lights.empty()) {
+    // task-37/LT-2: the arm's two readings, declared out here so an arm that is
+    // off reports zeros instead of the other arm's numbers.
+    std::size_t bspKept = 0;
+    std::size_t bspSelected = 0;
+    if (worldLights_.bspWorldLights) {
+      // ---- LT-2: the top four of the map's compiled world lights -----------
+      // Ranked by the ENGINE's figure of merit rather than by distance:
+      // lightcache.cpp:1401 puts illum = falloff(distance) * dot(intensity,
+      // grayscale) on each record, and :1398-1429 keeps the brightest
+      // min(MaxNumLights(), r_worldlights) of them, replacing the darkest when
+      // the set is full. Distance alone would rank a dim lamp in the next room
+      // above a bright one across a doorway -- the two arms would then disagree
+      // about the same map for a reason that is not the data.
+      //
+      // The eye is in RENDER space and the records are in MAP space, so the eye
+      // is converted back through the transform the fill below applies
+      // (native_renderer_world.cpp:93-101). Converting the records forward
+      // instead would put the distance in scaled units while the record's
+      // attenuation terms are authored per map unit.
+      const float lightScale = (std::isfinite(worldHorizontalScale_) && worldHorizontalScale_ > 0.0f)
+        ? worldHorizontalScale_ : 1.0f;
+      const float eyeMapX = worldCenterX_ + XMVectorGetX(eye) / lightScale;
+      const float eyeMapY = worldCenterY_ + XMVectorGetY(eye) / lightScale;
+      const float eyeMapZ = worldMinZ_ + (XMVectorGetZ(eye) - 0.1f) / lightScale;
+      // [S] r_worldlights and r_worldlightmin are fixed constants here, not
+      // cvars, so a capture can never describe a different cap from the one the
+      // line it printed was made with.
+      constexpr std::size_t kBspWorldLightCap = 4;
+      constexpr float kBspWorldLightMin = 0.0002f;
+      struct BspCandidate {
+        float illumination = 0.0f;
+        std::size_t index = 0;
+      };
+      // The same fixed-size max-heap shape the N21 arm below uses: no
+      // allocation in the frame, the dimmest kept light on top, one comparison
+      // to replace it. Four slots, so the shader's loop stops at four.
+      std::array<BspCandidate, kBspWorldLightCap> best{};
+      std::size_t bestCount = 0;
+      const auto dimmerFirst = [](const BspCandidate& a, const BspCandidate& b) {
+        return a.illumination > b.illumination;
+      };
+      for (std::size_t index = 0; index < worldLights_.lights.size(); ++index) {
+        const auto& light = worldLights_.lights[index];
+        const float dx = light.position[0] - eyeMapX;
+        const float dy = light.position[1] - eyeMapY;
+        const float dz = light.position[2] - eyeMapZ;
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const float ratio = bspWorldLightFalloff(light.bspType, distance,
+          light.bspRadiusCutoff, light.bspAttenuation);
+        // lightcache.cpp:875: the minimum applies to brightness * falloff, and a
+        // record below it is not a candidate at all. Deleting this comparison is
+        // LT-2's M2 mutation: every record then survives, so kept equals the
+        // record count and the capture says so.
+        const float peak = std::max(std::max(light.bspIntensity[0], light.bspIntensity[1]),
+          light.bspIntensity[2]);
+        if (!(peak * ratio >= kBspWorldLightMin)) continue;
+        ++bspKept;
+        const float illumination = ratio * (light.bspIntensity[0] * 0.299f
+          + light.bspIntensity[1] * 0.587f + light.bspIntensity[2] * 0.114f);
+        BspCandidate candidate;
+        candidate.illumination = illumination;
+        candidate.index = index;
+        if (bestCount < best.size()) {
+          best[bestCount++] = candidate;
+          std::push_heap(best.begin(), best.begin() + bestCount, dimmerFirst);
+        } else if (illumination > best.front().illumination) {
+          std::pop_heap(best.begin(), best.end(), dimmerFirst);
+          best.back() = candidate;
+          std::push_heap(best.begin(), best.end(), dimmerFirst);
+        }
+      }
+      bspSelected = bestCount;
+      for (std::size_t slot = 0; slot < bestCount; ++slot) {
+        const auto& light = worldLights_.lights[best[slot].index];
+        // The same four slots and the same conversions the N21 arm fills below,
+        // so the shader cannot tell which arm chose the lights. That is the
+        // point: one constant-buffer layout, two selectors.
+        constants.lightPositionRadius[slot] = XMFLOAT4(
+          (light.position[0] - worldCenterX_) * lightScale,
+          (light.position[1] - worldCenterY_) * lightScale,
+          (light.position[2] - worldMinZ_) * lightScale + 0.1f,
+          light.radius * lightScale);
+        constants.lightColorIntensity[slot] = XMFLOAT4(
+          light.color[0] * light.intensity, light.color[1] * light.intensity,
+          light.color[2] * light.intensity, light.coneCosOuter);
+        constants.lightDirectionAndCone[slot] = XMFLOAT4(
+          light.direction[0], light.direction[1], light.direction[2], light.coneCosInner);
+        constants.lightConeParams[slot] = XMFLOAT4(light.exponent,
+          light.coneCosOuter >= 0.0f ? 1.0f : 0.0f, 0.0f, 0.0f);
+      }
+      uploadedLights = bestCount;
+      constants.lightCountAndParams = XMFLOAT4(static_cast<float>(bestCount),
+        0.0f, 0.0f, 0.0f);
+    } else if (worldLights_.enabled && !worldLights_.lights.empty()) {
       const float lightScale = (std::isfinite(worldHorizontalScale_) && worldHorizontalScale_ > 0.0f)
         ? worldHorizontalScale_ : 1.0f;
       const float eyeX = XMVectorGetX(eye);
@@ -998,6 +1091,18 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         worldLights_.enabled ? 1 : 0, worldLights_.sunPresent ? 1 : 0, uploadedLights,
         worldLights_.lightsDeclared, worldLights_.lightsRejected,
         worldLights_.sunIntensity, worldLights_.ambientIntensity);
+    }
+    // task-37/LT-2: the arm's own count line. Printed only when the arm ran, so
+    // a default or `--worldlights-bsp off` run's stdout keeps the baseline's
+    // bytes; the OFF readings (worldlightsBsp=0 / parsed=0 / selected=0) are in
+    // the setup trace line main.cpp writes, which is a file, not stdout.
+    // `parsed` is the lump's record count (WorldLightSet::lightsDeclared),
+    // `kept` how many survived r_worldlightmin and `selected` what reached the
+    // constant buffer -- never above r_worldlights.
+    if (!capturePath_.empty() && worldLights_.bspWorldLights) {
+      std::printf("capture: worldlights-bsp arm=%d parsed=%zu kept=%zu selected=%zu\n",
+        worldLights_.bspWorldLights ? 1 : 0, worldLights_.lightsDeclared, bspKept,
+        bspSelected);
     }
     context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &constants, 0, 0);
     frameConstantsValid = true;

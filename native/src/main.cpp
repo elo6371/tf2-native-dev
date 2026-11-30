@@ -6255,6 +6255,11 @@ bool outlineVertexExtent = false;
   // preset may have replaced RenderSettings wholesale, so a value written at
   // parse time would be gone by now.
   if (g_cliModelLightwarpGiven) persistent.render.modelLightwarp = g_cliModelLightwarpRequested;
+  // task-37/LT-2: the BSP worldlights arm, applied here for the same reason: a
+  // --quality preset may have replaced RenderSettings wholesale after the
+  // handler recorded the request. `Given` gates the write so an unpassed switch
+  // cannot clear a value the preset itself set.
+  if (g_cliWorldLightsBspGiven) persistent.render.worldlightsBsp = g_cliWorldLightsBspRequested;
   if (worldSpecularGiven) persistent.render.specular = worldSpecularRequested;
   if (worldBumpGiven) persistent.render.bumpMapping = worldBumpRequested;
   if (worldMaterialBumpGiven) persistent.render.materialBump = worldMaterialBumpRequested;
@@ -10940,7 +10945,12 @@ bool outlineVertexExtent = false;
     // must not read the same.
     {
       tf2::native::WorldLightSet lights;
-      lights.enabled = persistent.render.worldLights;
+      // LT-2: `enabled` answers "does this set carry lamps", and either arm may
+      // ask for them, so the BSP switch raises it too. The two arms are
+      // exclusive below -- one list, one selector -- because the constant buffer
+      // holds a single light block.
+      lights.enabled = persistent.render.worldLights || persistent.render.worldlightsBsp;
+      lights.bspWorldLights = persistent.render.worldlightsBsp;
       lights.lightsDeclared = displayMap.lightsDeclared;
       lights.lightsRejected = displayMap.lightsRejected;
       lights.sunPresent = displayMap.sun.present;
@@ -10959,39 +10969,147 @@ bool outlineVertexExtent = false;
         lights.sunIntensity = clampf(displayMap.sun.intensity / 1000.0f, 0.0f, 2.0f);
         lights.ambientIntensity = clampf(displayMap.sun.ambientIntensity / 1000.0f, 0.0f, 2.0f);
       }
-      lights.lights.reserve(displayMap.lights.size());
       std::size_t spotCount = 0;
-      for (const auto& parsed : displayMap.lights) {
-        tf2::native::WorldLightSource light;
-        for (int component = 0; component < 3; ++component) {
-          light.position[component] = parsed.origin[component];
-          light.color[component] = parsed.color[component];
-          light.direction[component] = parsed.direction[component];
+      std::size_t bspParsed = 0;
+      if (lights.bspWorldLights) {
+        // LT-2: the compiled world's own light list. OFF decodes nothing at all,
+        // which is why the switch is a branch and not a filter after a parse: an
+        // OFF run must not pay for the lump, and M1's mutation (deleting the
+        // decode call) then reads as parsed=0 rather than as a silently shorter
+        // list.
+        std::vector<tf2::native::BspWorldLight> worldLights;
+        // The map bytes are owned by the shared pointer that outlives the load
+        // block (see the T24 comment above its declaration); `mapBytesView` is a
+        // local alias of that same object and is NOT in scope here, so the owner
+        // is what this reads.
+        if (mapPakfileBytes && !mapPakfileBytes->empty()
+            && tf2::native::BspParser::decodeWorldLights(*mapPakfileBytes, worldLights)) {
+          bspParsed = worldLights.size();
         }
-        // Brightness -> intensity and radius. 300 is a mid-range TF2 light
-        // brightness, so a 300 lamp renders at full strength; the radius is the
-        // distance its falloff reaches zero at, clamped so a 30-brightness lamp
-        // is not a 20-unit puddle and a 1000 one is not the whole map. Both
-        // constants are this renderer's and are documented with WorldLightSource.
-        light.intensity = clampf(parsed.intensity / 300.0f, 0.0f, 2.0f);
-        light.radius = clampf(parsed.intensity * 1.5f, 48.0f, 1536.0f);
-        light.exponent = parsed.exponent > 1.0f ? parsed.exponent : 1.0f;
-        if (parsed.spot) {
-          const float outer = clampf(parsed.coneDeg, 0.5f, 179.0f);
-          const float inner = clampf(parsed.innerConeDeg, 0.0f, outer);
-          constexpr float kDegreesToRadians = 3.14159265358979323846f / 180.0f;
-          light.coneCosOuter = std::cos(outer * kDegreesToRadians);
-          light.coneCosInner = std::cos(inner * kDegreesToRadians);
-          ++spotCount;
+        lights.lightsDeclared = bspParsed;
+        lights.lightsRejected = 0;
+        // The lump's numbers are Source's, not a `_light` brightness, so the two
+        // renderer fields are derived from the engine's own falloff curve rather
+        // than with N21's /300 divisor:
+        //   intensity = what that curve would deliver at a fixed reference
+        //               distance, so lamps with different attenuation shapes are
+        //               on one scale;
+        //   radius    = the distance at which the curve would drop the light
+        //               below the visible floor, clamped like N21's so a lamp is
+        //               neither a puddle nor the whole map.
+        // Both constants are this renderer's and are named as renderer values.
+        constexpr float kBspReferenceDistance = 512.0f;  // map units, a room
+        constexpr float kBspRadiusFloor = 0.02f;         // engine illumination
+        constexpr float kBspRadiusMin = 48.0f;
+        constexpr float kBspRadiusMax = 1536.0f;
+        lights.lights.reserve(worldLights.size());
+        for (const auto& record : worldLights) {
+          tf2::native::WorldLightSource light;
+          light.bspType = record.type;
+          light.bspRadiusCutoff = record.radius;
+          light.bspAttenuation[0] = record.constantAttn;
+          light.bspAttenuation[1] = record.linearAttn;
+          light.bspAttenuation[2] = record.quadraticAttn;
+          for (int component = 0; component < 3; ++component) {
+            light.position[component] = record.origin[component];
+            light.direction[component] = record.normal[component];
+            // A negative or non-finite channel would make the grayscale dot
+            // product rank a light below its own floor; the compiled lumps carry
+            // none, and clamping here means a corrupt one cannot win.
+            const float channel = record.intensity[component];
+            light.bspIntensity[component] = (channel > 0.0f && std::isfinite(channel)) ? channel : 0.0f;
+          }
+          const float peak = light.bspIntensity[0] > light.bspIntensity[1]
+            ? (light.bspIntensity[0] > light.bspIntensity[2] ? light.bspIntensity[0] : light.bspIntensity[2])
+            : (light.bspIntensity[1] > light.bspIntensity[2] ? light.bspIntensity[1] : light.bspIntensity[2]);
+          for (int component = 0; component < 3; ++component) {
+            light.color[component] = peak > 0.0f ? light.bspIntensity[component] / peak : 1.0f;
+          }
+          light.intensity = clampf(peak * tf2::native::bspWorldLightFalloff(record.type,
+            kBspReferenceDistance, record.radius, light.bspAttenuation), 0.0f, 2.0f);
+          float radius = kBspRadiusMax;
+          for (float distance = 16.0f; distance < kBspRadiusMax; distance *= 2.0f) {
+            if (peak * tf2::native::bspWorldLightFalloff(record.type, distance,
+                record.radius, light.bspAttenuation) < kBspRadiusFloor) {
+              radius = distance;
+              break;
+            }
+          }
+          light.radius = clampf(radius, kBspRadiusMin, kBspRadiusMax);
+          light.exponent = record.exponent > 1.0f ? record.exponent : 1.0f;
+          // The record's normal is the lamp's axis; a record without one (a
+          // point light) still needs a unit vector for the slot's direction.
+          const float normalLength = std::sqrt(light.direction[0] * light.direction[0]
+            + light.direction[1] * light.direction[1] + light.direction[2] * light.direction[2]);
+          if (normalLength > 1e-4f && std::isfinite(normalLength)) {
+            for (int component = 0; component < 3; ++component) {
+              light.direction[component] /= normalLength;
+            }
+          } else {
+            light.direction[0] = 0.0f;
+            light.direction[1] = 0.0f;
+            light.direction[2] = -1.0f;
+          }
+          // emit_spotlight is the only type with a cone: stopdot is where the
+          // penumbra starts (the inner, brighter edge) and stopdot2 where it ends
+          // (the wider outer edge). A record with neither is treated as
+          // omnidirectional rather than as a zero-width cone.
+          if (record.type == 2 && record.stopdot > 0.0f && record.stopdot2 > 0.0f) {
+            light.coneCosInner = clampf(record.stopdot, -1.0f, 1.0f);
+            light.coneCosOuter = clampf(record.stopdot2, -1.0f, 1.0f);
+            if (light.coneCosOuter > light.coneCosInner) {
+              const float swap = light.coneCosOuter;
+              light.coneCosOuter = light.coneCosInner;
+              light.coneCosInner = swap;
+            }
+            ++spotCount;
+          }
+          lights.lights.push_back(light);
         }
-        lights.lights.push_back(light);
+      } else {
+        lights.lights.reserve(displayMap.lights.size());
+        for (const auto& parsed : displayMap.lights) {
+          tf2::native::WorldLightSource light;
+          for (int component = 0; component < 3; ++component) {
+            light.position[component] = parsed.origin[component];
+            light.color[component] = parsed.color[component];
+            light.direction[component] = parsed.direction[component];
+          }
+          // Brightness -> intensity and radius. 300 is a mid-range TF2 light
+          // brightness, so a 300 lamp renders at full strength; the radius is the
+          // distance its falloff reaches zero at, clamped so a 30-brightness lamp
+          // is not a 20-unit puddle and a 1000 one is not the whole map. Both
+          // constants are this renderer's and are documented with WorldLightSource.
+          light.intensity = clampf(parsed.intensity / 300.0f, 0.0f, 2.0f);
+          light.radius = clampf(parsed.intensity * 1.5f, 48.0f, 1536.0f);
+          light.exponent = parsed.exponent > 1.0f ? parsed.exponent : 1.0f;
+          if (parsed.spot) {
+            const float outer = clampf(parsed.coneDeg, 0.5f, 179.0f);
+            const float inner = clampf(parsed.innerConeDeg, 0.0f, outer);
+            constexpr float kDegreesToRadians = 3.14159265358979323846f / 180.0f;
+            light.coneCosOuter = std::cos(outer * kDegreesToRadians);
+            light.coneCosInner = std::cos(inner * kDegreesToRadians);
+            ++spotCount;
+          }
+          lights.lights.push_back(light);
+        }
       }
       renderer.setWorldLights(lights);
       traceFmt("lights: requested=%d read=%zu sun=%d sunIntensity=%.3f ambientIntensity=%.3f "
         "point=%zu spot=%zu rejected=%zu source=bsp",
         lights.enabled ? 1 : 0, lights.lights.size(), lights.sunPresent ? 1 : 0,
         lights.sunIntensity, lights.ambientIntensity,
-        lights.lights.size() - spotCount, spotCount, displayMap.lightsRejected);
+        lights.lights.size() - spotCount, spotCount, lights.lightsRejected);
+      // LT-2: the setup side of the switch, in the TRACE FILE rather than on
+      // stdout, so a default run's stdout keeps the baseline's bytes. This is
+      // where the OFF readings live -- worldlightsBsp=0 parsed=0 selected=0 --
+      // because an OFF capture prints nothing new; `selected` is zero here by
+      // construction (nothing is selected until a pane draws) and the capture
+      // path reports the per-frame count.
+      traceFmt("worldlights-bsp: worldlightsBsp=%d arm=%d parsed=%zu selected=0 stage=load "
+        "source=%s r_worldlights=4 r_worldlightmin=0.0002",
+        lights.bspWorldLights ? 1 : 0, lights.bspWorldLights ? 1 : 0, bspParsed,
+        lights.bspWorldLights ? "lump15" : "off-no-lump-read");
     }
     // T105: the 3D skybox. Resolved here, before the upload, because the upload
     // is what decides which triangles are the sky's: the cluster is looked up

@@ -138,6 +138,16 @@ inline int g_cliFullscreenSelfTest = 0;
 // (Bahnschrift SemiCondensed, Bahnschrift, Segoe UI). A family the system does
 // not have is skipped, which the font-test line shows as the family it used.
 inline bool g_cliHudFontTest = false;
+// task-37/LT-2: the --worldlights-bsp switch's state, kept here for the reason
+// the LT-3 block below gives: the handler runs before `--quality` can replace
+// the whole RenderSettings, so it can only record the request, and main.cpp
+// applies it in the flag-applied cluster. `Given` is separate from
+// `Requested` so "the switch was not passed" and "the switch was passed as off"
+// stay distinguishable, exactly as every on|off pair in main.cpp keeps them.
+// CLI-only on purpose: nothing writes this into the settings ini, so a run that
+// does not pass the switch is the N21 renderer byte for byte.
+inline bool g_cliWorldLightsBspGiven = false;
+inline bool g_cliWorldLightsBspRequested = false;
 // LT-1 (Clean-Matte): the state main.cpp reads after parsing. It lives here for
 // the same reason the row above does -- the switch's fields have to be written
 // after `--quality`, which can replace the whole RenderSettings, so the handler
@@ -635,6 +645,25 @@ inline const FlagSpec kFeatureFlagTable[] = {
     } else {
       ++g_cliModelLightwarpRejected;
     }
+    return true;
+  }},
+  // task-37/LT-2: the BSP worldlights arm. `on` decodes LUMP_WORLDLIGHTS(15)
+  // and uploads the map's compiled lights; `off` (and the default) is the
+  // original N21 path with no lump read. The first parameter is unnamed on
+  // purpose: it would be an unreferenced formal (C4100) and /WX turns that into
+  // an error. The index only advances when the value was accepted, so a
+  // rejected value is reported by the parser rather than swallowed here.
+  {L"--worldlights-bsp", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[i + 1];
+    if (value != L"on" && value != L"off") {
+      std::fprintf(stderr, "--worldlights-bsp: expected on or off\n");
+      std::fflush(stderr);
+      return false;
+    }
+    g_cliWorldLightsBspGiven = true;
+    g_cliWorldLightsBspRequested = (value == L"on");
+    ++i;
     return true;
   }},
   {L"--hud-text-test", FlagArity::Zero, [](CliParseEnv& env, LPWSTR*, int, int&) {
