@@ -8365,6 +8365,7 @@ bool outlineVertexExtent = false;
             && tf2::native::main_internal::g_cliLightingPresetCleanMatte) {
           if (forceWorldEnv) {
             OutputDebugStringW(L"TF2 Demo Player: --world-env-force is overridden by --lighting-preset clean-matte; the environment pass stays closed.\n");
+            traceFmt("gpu: lighting-preset conflict --world-env-force is overridden by --lighting-preset clean-matte; the environment pass stays closed");
           }
           mapMaterialParams.envMap = false;
         }
