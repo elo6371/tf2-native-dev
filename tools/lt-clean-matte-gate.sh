@@ -15,6 +15,7 @@ UNLOCKED=0
 SELF_TEST=0
 MODE="all" # all | lt2 | lt3 | lt4
 TF_ROOT="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
+SPEED="32"
 VIEWMODEL="models/weapons/v_models/v_scattergun_scout.mdl"
 # The 64161 pin frame belongs to the Snakewater demo; keep it as the default so a
 # caller cannot silently pair the pin tick with a different recording.
@@ -28,6 +29,8 @@ usage() {
   cat <<'EOF'
 Usage: lt-clean-matte-gate.sh --exe <abs-exe> --demo <abs-demo> --out <abs-out> [options]
   --tick <n>        Capture tick (default: 64161, the Snakewater pin frame)
+  --speed <n>       Playback speed multiplier (default: 32, the value the
+                    64161-tick gates use; 1 = real time, unusable for this frame)
   --mode <m>        all | lt2 | lt3 | lt4 (default: all)
   --tf-root <dir>   TF install root (default: D:/SteamLibrary/steamapps/common/Team Fortress 2/tf)
   --viewmodel <p>   Viewmodel model path (default: models/weapons/v_models/v_scattergun_scout.mdl)
@@ -59,6 +62,7 @@ while [[ $# -gt 0 ]]; do
     --tick) TICK="$2"; shift 2 ;;
     --out) OUT_DIR="$2"; shift 2 ;;
     --mode) MODE="$2"; shift 2 ;;
+    --speed) SPEED="$2"; shift 2 ;;
     --tf-root) TF_ROOT="$2"; shift 2 ;;
     --viewmodel) VIEWMODEL="$2"; shift 2 ;;
     --unlocked) UNLOCKED=1; shift ;;
@@ -93,7 +97,9 @@ if [[ ! -f "${DEMO_PATH}" ]]; then
   exit 3
 fi
 
-if [[ ! -d "${TF_ROOT}" ]]; then
+# MSYS bash reports -d as false for this drive-letter path even though stat says
+# "directory" (reproduced 2026-11-30 on the tf install root); -e agrees with stat.
+if [[ ! -e "${TF_ROOT}" ]]; then
   echo "FAIL: tf root not found: ${TF_ROOT}" >&2
   exit 3
 fi
@@ -132,10 +138,11 @@ run_capture() {
     --audio-disabled --hidden-window \
     --settings-file "${ISO_SETTINGS_WIN}" \
     --ui-settings-file "${ISO_UI_WIN}" \
+    --playback-speed "${SPEED}" \
     --capture-tick "${TICK}" \
     --capture-frame "${bmp_win}" \
     --window-size 1280x720 \
-    --quality high \
+    --quality standard \
     --viewmodel "${VIEWMODEL}" --viewmodel-render companion \
     "$@" >"${log}" 2>&1 || rc=$?
 
@@ -168,7 +175,7 @@ echo "PASS [OFF-REPEAT]: sha=${OFF1_SHA}"
 check_lt3() {
   echo "== Step 2 (LT-3): Model Lightwarp ON vs OFF =="
   local on_sha
-  on_sha="$(run_capture "lt3_on" --lighting-preset clean-matte --model-lightwarp 1)"
+  on_sha="$(run_capture "lt3_on" --lighting-preset clean-matte --model-lightwarp on)"
   local log="${OUT_DIR}/lt3_on.trace.log"
 
   if ! grep -q "model-lightwarp arm=1" "${log}"; then
@@ -189,8 +196,8 @@ check_lt3() {
 check_lt4() {
   echo "== Step 3 (LT-4): Ambient Boost / Smooth decoupled ON checks =="
   local boost_sha smooth_sha
-  boost_sha="$(run_capture "lt4_boost_only" --lighting-preset clean-matte --ambient-boost 1 --ambient-smooth 0)"
-  smooth_sha="$(run_capture "lt4_smooth_only" --lighting-preset clean-matte --ambient-boost 0 --ambient-smooth 1)"
+  boost_sha="$(run_capture "lt4_boost_only" --lighting-preset clean-matte --ambient-boost on --ambient-smooth off)"
+  smooth_sha="$(run_capture "lt4_smooth_only" --lighting-preset clean-matte --ambient-boost off --ambient-smooth on)"
 
   # 1) 验证双开关已解耦（单开 boost 必须生效且 boosted/darkened > 0）
   local boost_log="${OUT_DIR}/lt4_boost_only.trace.log"
@@ -219,7 +226,7 @@ check_lt4() {
 check_lt2() {
   echo "== Step 4 (LT-2): BSP WorldLights (Lump 15/54 + Top-4) =="
   local on_sha
-  on_sha="$(run_capture "lt2_on" --lighting-preset clean-matte --worldlights-bsp 1)"
+  on_sha="$(run_capture "lt2_on" --lighting-preset clean-matte --worldlights-bsp on)"
   local log="${OUT_DIR}/lt2_on.trace.log"
 
   if ! grep -Eq "worldlights:.*lump=(15|54)" "${log}"; then
