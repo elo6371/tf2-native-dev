@@ -306,6 +306,7 @@ bool extractFields(const std::unordered_map<std::string, VmtValue>& root, VmtMat
   }
   material.envMap = scalar(root, "$envmap");
   material.selfIllumTint = scalar(root, "$selfillumtint");
+  material.lightwarpTexture = scalar(root, "$lightwarptexture");
   material.phongTint = scalar(root, "$phongtint");
   material.waterBottomMaterial = scalar(root, "$bottommaterial");
   material.underwaterOverlay = scalar(root, "$underwateroverlay");

@@ -118,8 +118,14 @@ void scaleColour(float colour[3], float scale) {
 // prefiltered environment, which is the next step's problem, not this one's.
 ModelLightingConstantsData Renderer::buildModelLightingConstants() const {
   ModelLightingConstantsData constants{};
+  // LT-3: z is the diffuse-warp arm, and it is written from the LUT's presence
+  // rather than from the switch alone. The switch on with no decodable
+  // lightwarp texture must leave z at 0, because z = 1 with no texture bound
+  // at t13 reads whatever the register happens to hold -- a wrong picture
+  // rather than an unchanged one. modelLightwarpEffective() is that
+  // conjunction, and buildModelLightingConstants is the one place z is set.
   constants.lightingParams = DirectX::XMFLOAT4(modelLightingEffective() ? 1.0f : 0.0f,
-    settings_.modelLightingTrace ? 1.0f : 0.0f, 0.0f, 0.0f);
+    settings_.modelLightingTrace ? 1.0f : 0.0f, modelLightwarpEffective() ? 1.0f : 0.0f, 0.0f);
 
   float sky[3];
   float ground[3];
@@ -1014,6 +1020,18 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           lighting.ambientCube[4].x, lighting.ambientCube[4].y, lighting.ambientCube[4].z,
           lighting.ambientCube[5].x, lighting.ambientCube[5].y, lighting.ambientCube[5].z,
           lighting.ambientCube[0].x, lighting.ambientCube[0].y, lighting.ambientCube[0].z);
+        // LT-3: the A-column line, inside the same capture guard because a
+        // default run's stdout has to stay byte-identical. arm is read back out
+        // of the z that was just uploaded rather than out of the settings, so
+        // it reports what the shader was told; path/state/uploads come from the
+        // material read, because "switch on, this weapon names no lightwarp"
+        // and "switch on, the weapon's LUT is resident" have to be
+        // distinguishable from a capture alone.
+        std::printf(
+          "capture: model-lightwarp arm=%d path=%s state=%s uploads=%u size=%ux%u\n",
+          lighting.lightingParams.z > 0.5f ? 1 : 0, modelLightwarpPath_.c_str(),
+          modelLightwarpState_.c_str(), modelLightwarpLutUploads_,
+          modelLightwarpLutWidth_, modelLightwarpLutHeight_);
       }
     }
     // T105/task-37 Half B: the per-leaf account for the instance update this
@@ -1761,6 +1779,13 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // slot is only written by setEntityModelInstances, which also fills it.
     auto* leafView = leafAmbientCubeView_.Get();
     context_->PSSetShaderResources(12, 1, &leafView);
+    // LT-3: t13 is the diffuse-warp LUT, bound here for the entity and prop
+    // draws this pass makes. Bound unconditionally like t12 above -- the shader
+    // reads it only when lightingParams.z is set, and z is only set while the
+    // view is resident, but a z-bearing draw with nothing bound would sample an
+    // unset register, which is a wrong picture instead of a missing one.
+    auto* lightWarpView = modelLightwarpLutView_.Get();
+    context_->PSSetShaderResources(13, 1, &lightWarpView);
     auto* instanceBuffer = entityModelInstanceBuffer_.Get();
     // T62: this pass re-uploads the frame constants for ITS OWN draws, for two
     // reasons, and both live here so the pass has one upload site.
@@ -2306,6 +2331,11 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // second use of one register.
     ID3D11Buffer* modelLighting = modelLightingConstants_.Get();
     context_->PSSetConstantBuffers(1, 1, &modelLighting);
+    // LT-3: the same t13 the entity pass binds. This diagnostic pass has its
+    // own shader, so it needs its own bind; leaving it out would give the
+    // standalone --model path an unwarped picture that still claimed arm=1.
+    auto* modelLightWarpView = modelLightwarpLutView_.Get();
+    context_->PSSetShaderResources(13, 1, &modelLightWarpView);
     context_->Draw(modelVertexCount_, 0);
   }
   // T52: THE OVERLAY IS DRAWN HERE -- pass 6, after the projectile tracks and

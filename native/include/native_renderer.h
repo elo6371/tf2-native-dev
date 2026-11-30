@@ -77,6 +77,9 @@ struct RenderSettings {
   // that asks for the map's lighting; without it the pass is byte-for-byte the
   // old one, which is what the A/B in docs/N21-WORLD-LIGHTS-MEASURED-2026-11-18.md
   // compares.
+  // task-37/LT-3: 1D lightwarp LUT for model/viewmodel Half-Lambert.
+  // Default false: pinned captures keep the hardcoded saturate() path.
+  bool modelLightwarp = false;
   bool worldLights = false;
   bool shadows = false;
   bool bumpMapping = false;
@@ -1906,6 +1909,33 @@ public:
   // per frame: read across two frames, a constant value with a growing reuse
   // count is a cache and a growing value is a per-frame rebuild.
   std::uint32_t viewModelBumpTextureUploads() const { return viewModelBumpTexturesUploaded_; }
+  // task-37/LT-3: the 1D lightwarp LUT the three model pixel shaders sample at
+  // t13. One texture, not a cache: a material names at most one
+  // $lightwarptexture and one row of it is sampled by every warped fragment.
+  bool uploadModelLightwarpLut(const std::vector<std::uint8_t>& rgba, UINT width, UINT height);
+  // Where the LUT came from, for the capture line. The path and the state are
+  // the two facts a reader needs to tell "warped with the material's own ramp"
+  // from "warped with nothing, so the arm stayed off"; the renderer holds them
+  // because the line is printed from here, per frame, inside the capture guard.
+  void setModelLightwarpSource(const std::string& path, const std::string& state) {
+    modelLightwarpPath_ = path;
+    modelLightwarpState_ = state;
+  }
+  // Cumulative and never reset per frame, like the bump counter above: the
+  // reading that catches a LUT rebuilt every frame.
+  std::uint32_t modelLightwarpLutUploads() const { return modelLightwarpLutUploads_; }
+  // Whether a LUT is resident right now. modelLightwarpEffective() above is the
+  // frame decision (switch AND resident); this is the half a reading can ask
+  // about on its own, so `--model-lightwarp off` and "the VTF did not decode"
+  // stay distinguishable in the trace.
+  bool modelLightwarpLutResident() const { return modelLightwarpLutView_.Get() != nullptr; }
+  // The LUT's dimensions, 0 when nothing is resident. Printed by the trace so a
+  // stripe-shaped mistake (a 1xN gradient read as Nx1) is visible in the line
+  // rather than only in the pixels.
+  UINT modelLightwarpLutWidth() const { return modelLightwarpLutWidth_; }
+  UINT modelLightwarpLutHeight() const { return modelLightwarpLutHeight_; }
+  const std::string& modelLightwarpPath() const { return modelLightwarpPath_; }
+  const std::string& modelLightwarpState() const { return modelLightwarpState_; }
   // Built fresh on each call, like the water reading, so a mutation that deletes
   // a branch changes what this returns rather than what a stale copy holds.
   ViewModelMaterialSampleState viewModelMaterialSampleState() const;
@@ -2351,6 +2381,18 @@ private:
   // answers.
   bool leafAmbientEffective() const {
     return settings_.modelLighting == RenderSettings::ModelLightingMode::Leaf;
+  }
+  // task-37/LT-3: whether the diffuse warp is actually readable this frame, i.e.
+  // the switch is on AND a LUT texture exists. Same shape as
+  // worldBumpEffective() below, and load-bearing rather than tidy: lightingParams.z
+  // is what makes the pixel shaders sample t13, so a z of 1 with no texture
+  // behind the slot would sample an unbound register -- garbage that reads as a
+  // lighting bug and is really a missing upload. When the material names no
+  // $lightwarptexture, or the VTF does not decode, this answers false and the
+  // shaders keep the hardcoded saturate() term (the degradation the LT-3
+  // acceptance calls arm=0 / state=Unavailable).
+  bool modelLightwarpEffective() const {
+    return settings_.modelLightwarp && modelLightwarpLutView_.Get() != nullptr;
   }
   ModelLightingConstantsData buildModelLightingConstants() const;
   // R1b: per-range depth inside 50-entities; see the definition for the window.
@@ -3155,6 +3197,17 @@ private:
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> viewModelSelfillumMaskView_;
   bool viewModelBumpBound_ = false;
   bool viewModelSelfillumMaskBound_ = false;
+  // task-37/LT-3: the lightwarp LUT at t13, shared by the world/model and the
+  // viewmodel passes (both bind the same single texture). The dimensions are
+  // kept with it so the capture line can print what was uploaded rather than
+  // what the settings asked for.
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> modelLightwarpLutTexture_;
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> modelLightwarpLutView_;
+  UINT modelLightwarpLutWidth_ = 0;
+  UINT modelLightwarpLutHeight_ = 0;
+  std::uint32_t modelLightwarpLutUploads_ = 0;
+  std::string modelLightwarpPath_ = "default";
+  std::string modelLightwarpState_ = "Absent";
   std::uint32_t viewModelPhongAppliedRanges_ = 0;
   std::uint32_t viewModelBumpAppliedRanges_ = 0;
   std::uint32_t viewModelSelfillumAppliedRanges_ = 0;

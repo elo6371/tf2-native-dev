@@ -147,6 +147,21 @@ inline bool g_cliHudFontTest = false;
 inline bool g_cliLightingPresetGiven = false;
 inline bool g_cliLightingPresetCleanMatte = false;
 inline int g_cliLightingPresetRejected = 0;
+// LT-3 (diffuse warp, task-45): the --model-lightwarp switch's state. Same
+// split as the LT-1 block above -- the handler can only record the request,
+// because `--quality` may replace the whole RenderSettings after this runs, so
+// main.cpp applies it to persistent.render in the flag-applied cluster.
+// `Given` is separate from `Requested` so the capture line can tell "the
+// switch was not passed" from "the switch was passed as off".
+inline bool g_cliModelLightwarpGiven = false;
+inline bool g_cliModelLightwarpRequested = false;
+// Counted rather than returned from the handler, for the reason LT-1's
+// --lighting-preset counter gives: this table's handler return value means
+// "did anything consume this argument", and a false there sends the whole
+// argv[i] down the D-23 unrecognized path, which would report a valid switch
+// with a bad value as an unknown switch. main.cpp turns a non-zero count into
+// exit 13 instead.
+inline int g_cliModelLightwarpRejected = 0;
 
 struct FlagSpec {
   const wchar_t* name;
@@ -599,6 +614,27 @@ inline const FlagSpec kFeatureFlagTable[] = {
   }},
   {L"--hud-apply", FlagArity::Zero, [](CliParseEnv& env, LPWSTR*, int, int&) {
     env.hudApplyRequested = true;
+    return true;
+  }},
+  // The environment is unused on purpose: the arm is a renderer setting, so
+  // the handler writes the globals and main.cpp applies them after the
+  // settings file has had its say. Named away because /WX turns the unused
+  // parameter into C4100 and the table's FlagHandler signature into C2220.
+  {L"--model-lightwarp", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[++i];
+    // `Given` is written only for a value this switch understands, so a
+    // rejected value cannot leave the switch looking passed-as-off to the
+    // capture line.
+    if (value == L"on") {
+      g_cliModelLightwarpGiven = true;
+      g_cliModelLightwarpRequested = true;
+    } else if (value == L"off") {
+      g_cliModelLightwarpGiven = true;
+      g_cliModelLightwarpRequested = false;
+    } else {
+      ++g_cliModelLightwarpRejected;
+    }
     return true;
   }},
   {L"--hud-text-test", FlagArity::Zero, [](CliParseEnv& env, LPWSTR*, int, int&) {

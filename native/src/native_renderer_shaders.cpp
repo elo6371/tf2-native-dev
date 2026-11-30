@@ -171,7 +171,8 @@ cbuffer ModelMaterialProxy : register(b1) {
 cbuffer ModelLightingConstants : register(b2) {
   float4 ambientCube[6];            // +X -X +Y -Y +Z(sky) -Z(ground), rgb colour
   float4 sunDirectionAndIntensity;  // xyz = direction TO the sun, w = intensity
-  float4 lightingParams;            // x = lighting arm on, y = normal probe
+  float4 lightingParams;            // x = lighting arm on, y = normal probe,
+                                    // z = the LUT at t13 is armed (LT-3)
 };
 Texture2D texture0 : register(t0);
 Texture2D modelSecondTexture : register(t11);
@@ -218,6 +219,8 @@ float3 safeNormalize(float3 value) {
 // terminator instead of clipping to black. `n` reaches this function in WORLD
 // space for the entity and prop draws this block exists for -- the entity
 // vertex shader rotates the bind-pose normal by the instance normal rows.
+// task-37/LT-3: the LUT must be declared in every PS compilation unit.
+Texture2D lightWarpLut : register(t13);
 float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
   float3 n = safeNormalize(normalWorld);
   float3 ambient = (n.x >= 0.0 ? cube[0].rgb : cube[1].rgb) * (n.x * n.x)
@@ -225,6 +228,9 @@ float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
     + (n.z >= 0.0 ? cube[4].rgb : cube[5].rgb) * (n.z * n.z);
   float3 sunDirection = safeNormalize(sun.xyz);
   float halfLambert = saturate(dot(n, sunDirection) * 0.5 + 0.5);
+  if (lightingParams.z > 0.5) {
+    halfLambert = lightWarpLut.Sample(sampler0, float2(halfLambert, 0.5)).r;
+  }
   return ambient + sun.w * (halfLambert * halfLambert);
 }
 // T27: `$detail`'s TextureCombine, transcribed from
@@ -807,14 +813,22 @@ Output main(Input input) {
 cbuffer ModelLightingConstants : register(b1) {
   float4 ambientCube[6];            // +X -X +Y -Y +Z(sky) -Z(ground), rgb colour
   float4 sunDirectionAndIntensity;  // xyz = direction TO the sun, w = intensity
-  float4 lightingParams;            // x = lighting arm on, y = normal probe
+  float4 lightingParams;            // x = lighting arm on, y = normal probe,
+                                    // z = the LUT at t13 is armed (LT-3)
 };
 struct Input { float4 position : SV_POSITION; float4 colour : COLOR0; float2 uv : TEXCOORD0; float3 normal : NORMAL0; };
+// s0 is not a new slot: this pass has bound a linear sampler at PIXEL s0 since
+// it had a texture, so the declaration below names a binding that already
+// exists. It is declared here because the LUT sample needs a sampler and this
+// compilation unit never had to name one before.
+SamplerState sampler0 : register(s0);
 float3 safeNormalize(float3 value) {
   float lengthSquared = dot(value, value);
   if (!(lengthSquared > 1e-8) || !(lengthSquared < 1e8)) return float3(0.0, 0.0, 0.0);
   return value * rsqrt(lengthSquared);
 }
+// task-37/LT-3: the LUT at t13, sampled only when lightingParams.z is set.
+Texture2D lightWarpLut : register(t13);
 float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
   float3 n = safeNormalize(normalWorld);
   float3 ambient = (n.x >= 0.0 ? cube[0].rgb : cube[1].rgb) * (n.x * n.x)
@@ -822,6 +836,9 @@ float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
     + (n.z >= 0.0 ? cube[4].rgb : cube[5].rgb) * (n.z * n.z);
   float3 sunDirection = safeNormalize(sun.xyz);
   float halfLambert = saturate(dot(n, sunDirection) * 0.5 + 0.5);
+  if (lightingParams.z > 0.5) {
+    halfLambert = lightWarpLut.Sample(sampler0, float2(halfLambert, 0.5)).r;
+  }
   return ambient + sun.w * (halfLambert * halfLambert);
 }
 float4 main(Input input) : SV_TARGET {
@@ -837,6 +854,16 @@ float4 main(Input input) : SV_TARGET {
   if (lightingParams.x > 0.5) {
     float3 litRgb = modelLightingRgb(normal, ambientCube, sunDirectionAndIntensity);
     return float4(input.colour.rgb * litRgb, input.colour.a);
+  }
+  // LT-3: the warp has to be reachable without the cube. The sample inside
+  // modelLightingRgb is gated on x as well, and the default run has x = 0, so
+  // leaving the warp only there would make `--model-lightwarp on` a no-op and
+  // an OFF/ON capture pair byte-identical -- which is exactly what the first
+  // run of this column measured before this arm existed. z alone therefore
+  // re-shapes the scalar falloff through the LUT.
+  if (lightingParams.z > 0.5) {
+    const float warped = lightWarpLut.Sample(sampler0, float2(saturate(lighting), 0.5)).r;
+    return float4(input.colour.rgb * warped, input.colour.a);
   }
   return float4(input.colour.rgb * lighting, input.colour.a);
 }
@@ -1303,7 +1330,8 @@ cbuffer ViewModelConstants : register(b0) {
 cbuffer ModelLightingConstants : register(b1) {
   float4 ambientCube[6];            // +X -X +Y -Y +Z(sky) -Z(ground), rgb colour
   float4 sunDirectionAndIntensity;  // xyz = direction TO the sun, w = intensity
-  float4 lightingParams;            // x = lighting arm on, y = normal probe
+  float4 lightingParams;            // x = lighting arm on, y = normal probe,
+                                    // z = the LUT at t13 is armed (LT-3)
 };
 Texture2D albedo : register(t0);
 // t1 is the normal map and t2 the selfillum mask. They are separate slots from
@@ -1326,6 +1354,8 @@ float3 safeNormalize(float3 value) {
   if (!(lengthSquared > 1e-8) || !(lengthSquared < 1e8)) return float3(0.0, 0.0, 0.0);
   return value * rsqrt(lengthSquared);
 }
+// task-37/LT-3: the LUT must be declared in every PS compilation unit.
+Texture2D lightWarpLut : register(t13);
 float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
   float3 n = safeNormalize(normalWorld);
   float3 ambient = (n.x >= 0.0 ? cube[0].rgb : cube[1].rgb) * (n.x * n.x)
@@ -1333,6 +1363,11 @@ float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
     + (n.z >= 0.0 ? cube[4].rgb : cube[5].rgb) * (n.z * n.z);
   float3 sunDirection = safeNormalize(sun.xyz);
   float halfLambert = saturate(dot(n, sunDirection) * 0.5 + 0.5);
+  if (lightingParams.z > 0.5) {
+    // albedoSampler is this unit's s0 -- there is no `sampler0` here, and
+    // naming one that does not exist fails D3DCompile at load, not at build.
+    halfLambert = lightWarpLut.Sample(albedoSampler, float2(halfLambert, 0.5)).r;
+  }
   return ambient + sun.w * (halfLambert * halfLambert);
 }
 // P4 (2026-11-22): the Ubercharge / crit glow in first person. A team-coloured
@@ -1394,6 +1429,13 @@ float4 main(Input input) : SV_TARGET {
     if (lightingParams.x > 0.5) {
       float3 bumpedNormal = safeNormalize(normal + tangentNormal * 0.5);
       diffuseRgb = modelLightingRgb(bumpedNormal, ambientCube, sunDirectionAndIntensity);
+    } else if (lightingParams.z > 0.5) {
+      // LT-3, warp without the cube: same LUT reshape of the scalar falloff the
+      // line above computed. Kept as a separate elif so a run with both switches
+      // on still goes through modelLightingRgb, where the LUT is applied to the
+      // Half-Lambert the cube produces.
+      const float warped = lightWarpLut.Sample(albedoSampler, float2(saturate(bumpLighting), 0.5)).r;
+      diffuseRgb = float3(warped, warped, warped);
     }
 
     // ---- Phong ---------------------------------------------------------
@@ -1445,6 +1487,13 @@ float4 main(Input input) : SV_TARGET {
   if (lightingParams.x > 0.5) {
     return float4(applyEffectOverlay(input.colour.rgb * modelLightingRgb(normal, ambientCube, sunDirectionAndIntensity),
       input.viewNormal, input.viewPosition), input.colour.a);
+  }
+  // LT-3: the untextured-material path needs the same z-only arm the textured
+  // one has above, or a slot that lost its texture would silently keep the
+  // unwarped falloff while the rest of the weapon warped.
+  if (lightingParams.z > 0.5) {
+    const float warped = lightWarpLut.Sample(albedoSampler, float2(saturate(lighting), 0.5)).r;
+    return float4(applyEffectOverlay(input.colour.rgb * warped, input.viewNormal, input.viewPosition), input.colour.a);
   }
   return float4(applyEffectOverlay(input.colour.rgb * lighting, input.viewNormal, input.viewPosition), input.colour.a);
 }

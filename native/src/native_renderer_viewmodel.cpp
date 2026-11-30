@@ -260,6 +260,51 @@ bool Renderer::uploadViewModelBumpTexture(const std::vector<std::uint8_t>& rgba,
   return true;
 }
 
+// task-37/LT-3: the diffuse warp LUT at t13. Same shape as the bump upload
+// above and the same lifetime (IMMUTABLE, one mip, created once), because the
+// two are read side by side by the same three pixel shaders and a reader who
+// understood one should not have to learn a second set of rules for the other.
+//
+// Two differences, both stated where they happen: an empty upload REPLACES the
+// resident LUT with nothing (a material that names no $lightwarptexture must
+// not keep the previous material's ramp), and the dimensions are kept so the
+// capture line can print what was actually uploaded.
+bool Renderer::uploadModelLightwarpLut(const std::vector<std::uint8_t>& rgba, UINT width, UINT height) {
+  modelLightwarpLutTexture_.Reset();
+  modelLightwarpLutView_.Reset();
+  modelLightwarpLutWidth_ = 0;
+  modelLightwarpLutHeight_ = 0;
+  if (rgba.empty() || width == 0 || height == 0) return true;
+  const std::size_t expected = static_cast<std::size_t>(width) * height * 4u;
+  if (rgba.size() < expected) { lastError_ = E_INVALIDARG; return false; }
+  D3D11_TEXTURE2D_DESC description{};
+  description.Width = width;
+  description.Height = height;
+  description.MipLevels = 1;
+  description.ArraySize = 1;
+  description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  description.SampleDesc.Count = 1;
+  description.Usage = D3D11_USAGE_IMMUTABLE;
+  description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  D3D11_SUBRESOURCE_DATA data{};
+  data.pSysMem = rgba.data();
+  data.SysMemPitch = width * 4u;
+  if (FAILED(device_->CreateTexture2D(&description, &data, modelLightwarpLutTexture_.GetAddressOf()))) {
+    lastError_ = E_FAIL;
+    return false;
+  }
+  if (FAILED(device_->CreateShaderResourceView(modelLightwarpLutTexture_.Get(), nullptr,
+      modelLightwarpLutView_.GetAddressOf()))) {
+    modelLightwarpLutTexture_.Reset();
+    lastError_ = E_FAIL;
+    return false;
+  }
+  modelLightwarpLutWidth_ = width;
+  modelLightwarpLutHeight_ = height;
+  ++modelLightwarpLutUploads_;
+  return true;
+}
+
 bool Renderer::uploadViewModelSelfillumMask(const std::vector<std::uint8_t>& rgba, UINT width, UINT height) {
   viewModelSelfillumMaskTexture_.Reset();
   viewModelSelfillumMaskView_.Reset();
@@ -800,6 +845,12 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     auto* maskView = viewModelSelfillumMaskView_.Get();
     context_->PSSetShaderResources(1, 1, &bumpView);
     context_->PSSetShaderResources(2, 1, &maskView);
+    // task-37/LT-3: t13, the diffuse warp LUT. Unconditional for the same
+    // reason t1 and t2 are: lightingParams.z in the b1 block above is what
+    // decides whether the shader samples it, and a slot left unbound would be
+    // read as garbage on the frame z did say yes.
+    auto* lightWarpView = modelLightwarpLutView_.Get();
+    context_->PSSetShaderResources(13, 1, &lightWarpView);
   }
 
   // One draw per material range. A range with no cached texture for its slot is

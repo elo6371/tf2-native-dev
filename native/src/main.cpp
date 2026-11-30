@@ -6142,6 +6142,11 @@ bool outlineVertexExtent = false;
     }
   }
   persistent.render.modelLightingTrace = modelLightingTrace;
+  // LT-3: the flag reaches RenderSettings here, in the same cluster as every
+  // other override, for the reason the LT-1 block below states -- a --quality
+  // preset may have replaced RenderSettings wholesale, so a value written at
+  // parse time would be gone by now.
+  if (g_cliModelLightwarpGiven) persistent.render.modelLightwarp = g_cliModelLightwarpRequested;
   if (worldSpecularGiven) persistent.render.specular = worldSpecularRequested;
   if (worldBumpGiven) persistent.render.bumpMapping = worldBumpRequested;
   if (worldMaterialBumpGiven) persistent.render.materialBump = worldMaterialBumpRequested;
@@ -6268,6 +6273,13 @@ bool outlineVertexExtent = false;
     // back to `default`, because a typo that drew the ordinary frame would be
     // read as "the preset does nothing".
     OutputDebugStringW(L"TF2 Demo Player: invalid --lighting-preset; it takes clean-matte or default and nothing else.\n");
+    return 13;
+  }
+  if (g_cliModelLightwarpRejected > 0) {
+    // Same rule as the two blocks above: a value this switch does not define is
+    // refused rather than read as off, because a typo that drew the ordinary
+    // frame would be reported as "the switch does nothing".
+    OutputDebugStringW(L"TF2 Demo Player: invalid --model-lightwarp; it takes on or off and nothing else.\n");
     return 13;
   }
   renderer.setSettings(persistent.render);
@@ -10257,6 +10269,14 @@ bool outlineVertexExtent = false;
   tf2::native::Renderer::ViewModelMaterialEffects viewModelEffectsReadings;
   std::int32_t viewModelEffectsSlot = -1;
   bool viewModelEffectsMaterialParsed = false;
+  // LT-3: what the material said about its lightwarp, on its own line for the
+  // reason the T2 readings above are on their own line -- these three answers
+  // (which key, which file, did it load) are the whole story of whether the
+  // warp could arm for this weapon, and folding them into a line that already
+  // carries ten other fields would push them past traceFmt's 512-byte buffer.
+  std::string viewModelLightwarpVmtValue;
+  std::string viewModelLightwarpVtfPath;
+  std::string viewModelLightwarpState = "Absent";
 
   // The ranges the pass draws, from every valid LOD0 VTX descriptor. Each run
   // keeps its own material slot so multi-mesh arms do not collapse to mesh 0.
@@ -10459,6 +10479,39 @@ bool outlineVertexExtent = false;
       viewModelEffectsReadings = effects;
       viewModelEffectsSlot = effectSlot;
       viewModelEffectsMaterialParsed = effectMaterialParsed;
+      // LT-3: the diffuse-warp LUT, read from the same material the effects
+      // above came from. Three outcomes, all reported rather than inferred
+      // later: no parsed material or no $lightwarptexture in it (the
+      // engine's default LUT -- the switch stays unarmed), a key whose VTF
+      // does not decode (Unavailable, also unarmed: z=1 with nothing resident
+      // would sample an unset register), or a resident LUT (Parsed, the only
+      // state in which the arm can be 1). A missing LUT is not an error -- a
+      // weapon without a lightwarp is a legal weapon.
+      if (!effectMaterialParsed || effectMaterial.lightwarpTexture.empty()) {
+        viewModelLightwarpVmtValue = effectMaterialParsed ? effectMaterial.lightwarpTexture : std::string();
+        viewModelLightwarpVtfPath = "default";
+        viewModelLightwarpState = "Absent";
+        renderer.setModelLightwarpSource("default", "Absent");
+      } else {
+        viewModelLightwarpVmtValue = effectMaterial.lightwarpTexture;
+        const std::string lutVtfPath =
+          tf2::native::VmtParser::resourcePath(effectMaterial.lightwarpTexture, ".vtf");
+        const auto lutRead = tf2::native::readViewModelResource(assets, lutVtfPath);
+        tf2::native::VtfTexture lutTexture;
+        std::vector<std::uint8_t> lutRgba;
+        if (!lutRead.bytes.empty() && lutTexture.parse(lutRead.bytes)
+            && !(lutRgba = lutTexture.decodeRgba(lutRead.bytes)).empty()
+            && renderer.uploadModelLightwarpLut(lutRgba,
+                 lutTexture.header().width, lutTexture.header().height)) {
+          viewModelLightwarpVtfPath = lutVtfPath;
+          viewModelLightwarpState = "Parsed";
+          renderer.setModelLightwarpSource(lutVtfPath, "Parsed");
+        } else {
+          viewModelLightwarpVtfPath = lutVtfPath;
+          viewModelLightwarpState = "Unavailable";
+          renderer.setModelLightwarpSource(lutVtfPath, "Unavailable");
+        }
+      }
     }
     const bool uploaded = renderer.uploadViewModelMesh(request.mesh.vertices, ranges);
     viewModelMeshBufferPath = uploaded ? path : std::string();
@@ -14007,6 +14060,20 @@ bool outlineVertexExtent = false;
         fx.phongReason.empty() ? "-" : fx.phongReason.c_str(),
         fx.bumpReason.empty() ? "-" : fx.bumpReason.c_str(),
         fx.selfillumReason.empty() ? "-" : fx.selfillumReason.c_str());
+      // LT-3: the lightwarp reading. switch is what argv asked for (default =
+      // the switch was not passed), key is the raw $lightwarptexture value,
+      // vtf is what it resolved to, and state is Parsed only when the texture
+      // is resident -- the same condition lightingParams.z is written from.
+      // resident/uploads/size are the renderer's own counters, so a reader can
+      // tell an armed run from one that merely asked.
+      traceFmt("gpu: viewmodel lightwarp switch=%s key=%s vtf=%s state=%s resident=%d uploads=%u size=%ux%u",
+        g_cliModelLightwarpGiven ? (g_cliModelLightwarpRequested ? "on" : "off") : "default",
+        viewModelLightwarpVmtValue.empty() ? "-" : viewModelLightwarpVmtValue.c_str(),
+        viewModelLightwarpVtfPath.empty() ? "-" : viewModelLightwarpVtfPath.c_str(),
+        viewModelLightwarpState.c_str(),
+        renderer.modelLightwarpLutResident() ? 1 : 0,
+        renderer.modelLightwarpLutUploads(),
+        renderer.modelLightwarpLutWidth(), renderer.modelLightwarpLutHeight());
     }
     // The draw-order reading: the world pass is ordinal 1 and the ViewModel pass
     // must be later. Without this, "world then ViewModel" would only be a claim

@@ -87,6 +87,8 @@ struct VmtMaterial {
   std::string detailType;
   std::string envMap;
   std::string selfIllumTint;
+  // task-37/LT-3: raw $lightwarptexture value from the VMT (may be empty).
+  std::string lightwarpTexture;
   std::string phongTint;
   std::string waterBottomMaterial;
   std::string underwaterOverlay;
