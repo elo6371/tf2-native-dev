@@ -21,7 +21,7 @@ CAPTURE_TICK=""
 OUT_DIR=""
 UNLOCKED=0
 SELF_TEST=0
-MODE="all" # all | lt2 | lt3 | lt4
+MODE="all" # all | lt2 | lt3 | lt4 | ca03
 TF_ROOT="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 SPEED="32"
 VIEWMODEL="models/weapons/v_models/v_scattergun_scout.mdl"
@@ -42,7 +42,7 @@ Usage: lt-clean-matte-gate.sh --exe <abs-exe> --demo <abs-demo> --out <abs-out> 
                     leaf-lit OFF frame there). Omit to skip the pixel-diff check.
   --speed <n>       Playback speed multiplier (default: 32, the value the
                     64161-tick gates use; 1 = real time, unusable for this frame)
-  --mode <m>        all | lt2 | lt3 | lt4 (default: all)
+  --mode <m>        all | lt2 | lt3 | lt4 | ca03 (default: all)
   --tf-root <dir>   TF install root (default: D:/SteamLibrary/steamapps/common/Team Fortress 2/tf)
   --viewmodel <p>   Viewmodel model path (default: models/weapons/v_models/v_scattergun_scout.mdl)
   --unlocked        Required when invoked inside lockrun.sh
@@ -279,11 +279,25 @@ check_lt2() {
   echo "PASS [LT-2]: on_sha=${on_sha} != off_sha=${OFF1_SHA}"
 }
 
+check_ca03() {
+  echo "== Step 5 (CA-03): world lightmap gamma/OVERBRIGHT encode =="
+  # OFF is the two-run baseline above (byte-identical, unchanged from the
+  # pre-CA-03 product); ON must be a real pixel change, not a silent no-op.
+  local on_sha
+  on_sha="$(run_capture "ca03_gamma" --world-lightmap-encode gamma)"
+  if [[ "${on_sha}" == "${OFF1_SHA}" ]]; then
+    echo "FAIL [CA-03]: gamma bmp identical to OFF (encode arm inert)" >&2
+    return 1
+  fi
+  echo "PASS [CA-03]: gamma_sha=${on_sha} != off_sha=${OFF1_SHA}"
+}
+
 case "${MODE}" in
-  all) check_lt3 && check_lt4 && check_lt2 ;;
+  all) check_lt3 && check_lt4 && check_lt2 && check_ca03 ;;
   lt2) check_lt2 ;;
   lt3) check_lt3 ;;
   lt4) check_lt4 ;;
+  ca03) check_ca03 ;;
   *) echo "FAIL: invalid --mode ${MODE}" >&2; exit 2 ;;
 esac
 
