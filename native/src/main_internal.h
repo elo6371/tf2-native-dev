@@ -27,9 +27,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <vector>
 
 #include "demo_header.h"
@@ -82,6 +84,59 @@ struct ShutdownPersistenceInputs {
   const std::string& hudLayout;
 };
 void runShutdownPersistence(ShutdownPersistenceInputs& inputs);
+
+// ------------------------------------------------- capture export (G0-2a)
+// Moved out of wWinMain (2026-12-01) as pure code motion: the capture arm block
+// and the capture report/exit block keep their statements, order and trace text.
+// PostQuitMessage and continue cannot cross a function boundary, so reportCapture
+// returns Exit with the code and the caller keeps both statements. Every mutable
+// input is a reference because the plan is built once before the loop; a value
+// copy would print the prefix's numbers forever.
+struct CaptureReadings {
+  std::function<void()> viewModel;                    // writeViewModelReading
+  std::function<void()> worldFaces;                   // traceWorldFaces
+  std::function<void(std::uint64_t)> worldClipCapture; // traceWorldClipCapture
+  std::function<void()> worldHoles;                   // traceWorldHoles
+};
+
+struct CapturePlan {
+  tf2::native::Renderer& renderer;
+  HWND window;
+  bool& captureArmed;
+  bool& captureRequested;
+  bool& captureSequenceFailed;
+  std::filesystem::path& captureFramePath;
+  const std::filesystem::path& captureDepthPath;
+  const std::filesystem::path& capturePassDepthPrefix;
+  const std::filesystem::path& captureRangeDepthPrefix;
+  const unsigned (&captureRangeWindow)[4];
+  int captureRangeSkip;
+  const std::filesystem::path& captureSequenceDir;
+  const std::int64_t& captureSequenceStartTick;
+  const std::int64_t& captureSequenceCount;
+  std::int64_t& captureSequenceIndex;
+  std::int64_t& captureTick;
+  const bool& entityIdOverflow;
+  const std::uint64_t& renderedFrames;
+  const std::size_t& entityTintWhiteInstances;
+  const std::size_t& entityTintFallbackInstances;
+  const std::size_t& entityTintDeferredInstances;
+  const bool& entityTintMutation;
+  const bool& entityBindPoseMutation;
+  const std::size_t& entityBindPoseMutationInstances;
+  const std::size_t& entityBodyMutationInstances;
+  const std::unordered_map<std::string, std::size_t>& entityTintFallbackKeyCounts;
+  const CaptureReadings& readings;
+};
+
+enum class CaptureOutcome { Continue, Exit };
+struct CaptureReportResult {
+  CaptureOutcome outcome = CaptureOutcome::Continue;
+  int exitCode = 0;
+};
+void armCapture(CapturePlan& plan);
+CaptureReportResult reportCapture(CapturePlan& plan);
+int captureExitCode(const CapturePlan& plan);
 
 // ----------------------------------------------------- installer lifecycle
 // T37 (moved out of main.cpp:72-151): four modes, not "a playback run with a

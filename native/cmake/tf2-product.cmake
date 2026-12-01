@@ -23,6 +23,10 @@ add_executable(tf2_demo_native WIN32
   # out of wWinMain as pure code motion -- order, trace text and exit codes
   # verbatim (docs/N24-MAIN-SPLIT-PLAN-2026-11-16.md section 7).
   src/main_shutdown.cpp
+  # G0-2a (2026-12-01): the capture arm and report/exit blocks moved out of
+  # wWinMain as pure code motion -- statements, order and trace text verbatim;
+  # PostQuitMessage/continue stay in the caller.
+  src/capture_export.cpp
   # T76: the two translation units split out of main.cpp -- the trace
   # checkpoint channel and the T37 installer lifecycle -- with their shared
   # declarations in src/main_internal.h. Code motion only: the command line,

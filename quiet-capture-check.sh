@@ -469,6 +469,15 @@ BACKUP="$OUT/backup-main.cpp"
 cp "$MUTABLE" "$BACKUP"
 BASELINE_HASH="$(file_hash "$MUTABLE")"
 echo "baseline $MUTABLE sha256=$BASELINE_HASH"
+# G0-2a: the capture arm now lives in its own TU, so m3 patches that file while
+# m1/m2/m4 keep patching main.cpp. Each file is backed up and hash-checked
+# separately; a restore that only checked main.cpp would miss a half-restored
+# capture_export.cpp.
+CAPTURE_MUTABLE=native/src/capture_export.cpp
+CAPTURE_BACKUP="$OUT/backup-capture_export.cpp"
+cp "$CAPTURE_MUTABLE" "$CAPTURE_BACKUP"
+CAPTURE_BASELINE_HASH="$(file_hash "$CAPTURE_MUTABLE")"
+echo "baseline $CAPTURE_MUTABLE sha256=$CAPTURE_BASELINE_HASH"
 
 # Applies one textual replacement. The source tree is CRLF, so the patterns are
 # written with LF and converted before matching. A pattern that is not found is
@@ -491,7 +500,10 @@ io.open(path, 'wb').write(data.replace(find, repl, 1).encode('utf-8'))
 PYEOF
 }
 
-restore_source() { cp "$BACKUP" "$MUTABLE"; }
+restore_source() { # restore_source [file]; defaults to main.cpp
+  local file="${1:-$MUTABLE}"
+  cp "$OUT/backup-$(basename "$file")" "$file"
+}
 
 rebuild() { # rebuild <target...>
   local log="$OUT/rebuild.log"
@@ -593,22 +605,24 @@ apply_expectations() { # apply_expectations <name> <control-probe> <mutated-prob
   esac
 }
 
-# runs one case end to end: <name> <pair> <find> <replace>
+# runs one case end to end: <name> <pair> <find> <replace> [file]
 mutation_case() {
-  local name="$1" pair="$2" find="$3" repl="$4"
-  local base probe_file control_probe
+  local name="$1" pair="$2" find="$3" repl="$4" file="${5:-$MUTABLE}"
+  local base probe_file control_probe want_hash
+  want_hash="$BASELINE_HASH"
+  if [ "$file" = "$CAPTURE_MUTABLE" ]; then want_hash="$CAPTURE_BASELINE_HASH"; fi
   echo
   echo "--- $name ---"
-  if ! patch_in "$MUTABLE" "$find" "$repl"; then
+  if ! patch_in "$file" "$find" "$repl"; then
     echo "  MUTATION-PATCH-FAIL the pattern was not found; nothing was measured"
     rc_all=1
-    restore_source
+    restore_source "$file"
     return
   fi
   if ! rebuild tf2_demo_native; then
     echo "  MUTATION-BUILD-FAIL the mutated product does not build"
     rc_all=1
-    restore_source
+    restore_source "$file"
     return
   fi
   if [ "$pair" = "pinned" ]; then
@@ -655,13 +669,13 @@ mutation_case() {
   fi
   mutation_total=$((mutation_total + mutation_red))
 
-  restore_source
+  restore_source "$file"
   local after
-  after="$(file_hash "$MUTABLE")"
-  if [ "$after" = "$BASELINE_HASH" ]; then
+  after="$(file_hash "$file")"
+  if [ "$after" = "$want_hash" ]; then
     echo "  RESTORE-BYTE-IDENTICAL=PASS $name sha256=$after"
   else
-    echo "  RESTORE-BYTE-IDENTICAL=FAIL $name sha256=$after want=$BASELINE_HASH"
+    echo "  RESTORE-BYTE-IDENTICAL=FAIL $name sha256=$after want=$want_hash"
     rc_all=1; restore_ok=0
   fi
   if rebuild tf2_demo_native; then
@@ -684,18 +698,20 @@ mutation_case m2-ignore-audio-disabled live '  if (audioDisabled) {
     // --audio-disabled:' '  if (false) {
     // --audio-disabled:'
 
-mutation_case m3-quiet-never-writes-capture pinned '        renderer.requestFrameCapture(captureFramePath.wstring());
-        captureArmed = false;' '        if (!hiddenWindow) renderer.requestFrameCapture(captureFramePath.wstring());
-        captureArmed = false;'
+mutation_case m3-quiet-never-writes-capture pinned '        renderer.requestFrameCapture(captureFramePath.wstring(), captureDepthPath.wstring());
+        captureArmed = false;' '        if (IsWindowVisible(window)) renderer.requestFrameCapture(captureFramePath.wstring(), captureDepthPath.wstring());
+        captureArmed = false;' "$CAPTURE_MUTABLE"
 
 mutation_case m4-disabled-sink-reports-played live '      return tf2::native::AudioEventScheduler::PlaybackOutcome::skipped;' '      return tf2::native::AudioEventScheduler::PlaybackOutcome::played;'
 
 # The source has to be exactly where it started, and it has to build.
 echo
-if [ "$restore_ok" -eq 1 ] && [ "$(file_hash "$MUTABLE")" = "$BASELINE_HASH" ]; then
-  echo "SOURCE-RESTORED=PASS $MUTABLE sha256=$BASELINE_HASH"
+if [ "$restore_ok" -eq 1 ] \
+   && [ "$(file_hash "$MUTABLE")" = "$BASELINE_HASH" ] \
+   && [ "$(file_hash "$CAPTURE_MUTABLE")" = "$CAPTURE_BASELINE_HASH" ]; then
+  echo "SOURCE-RESTORED=PASS $MUTABLE sha256=$BASELINE_HASH $CAPTURE_MUTABLE sha256=$CAPTURE_BASELINE_HASH"
 else
-  echo "SOURCE-RESTORED=FAIL $MUTABLE"
+  echo "SOURCE-RESTORED=FAIL $MUTABLE or $CAPTURE_MUTABLE"
   rc_all=1
 fi
 echo "CONTROL-READINGS-HOLD=$([ "$control_fail" -eq 0 ] && echo PASS || echo FAIL)"
