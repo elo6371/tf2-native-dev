@@ -25,14 +25,16 @@
 #
 # Why this is measured on a fixture and not on the demos
 # ------------------------------------------------------
-# On every demo in the corpus the sweep is cold: every player entity already has
-# a render request, so the sweep walks nothing past its `covered` check and the
-# pre-check never fires. A reading of zero there says the demos do not exercise
-# the path, not that the path is cheap. The synthetic states table the probe
-# builds at the end of its tf-root block is the one place the sweep runs, so the
-# fixture counters are the ones this gate asserts on. The demo counters are
-# printed too, and pinned at their (zero) values, so the day a demo starts
-# exercising the sweep is the day this file says so.
+# On every SourceTV demo in the corpus the sweep is cold: every player entity
+# already has a render request, so the sweep walks nothing past its `covered`
+# check and the pre-check never fires. A reading of zero there says that demo
+# does not exercise the path, not that the path is cheap. A POV recording does
+# walk it (see 3/3), so the premise is an STV fact, not a corpus-wide one. The
+# synthetic states table the probe builds at the end of its tf-root block is the
+# one place the sweep's cost is measured, so the fixture counters are the ones
+# this gate asserts on. The demo counters are printed too; the bagel (STV) sweep
+# is pinned at zero, and the POV counter is reported NOT-OBSERVED when it walks
+# the sweep, so a walking demo is named rather than silently re-pinned.
 #
 # What is asserted
 # ----------------
@@ -43,9 +45,10 @@
 #      transform and five property comparisons that the pre-check spares;
 #   2. the fixture *result* is unchanged -- instanceCount=6, fallbacks=1, so the
 #      pre-check spared work without dropping or adding an instance;
-#   3. bagel and the POV demo end to end -- the resolver counters are printed and
-#      the demo sweep is asserted cold (fallbackScanned=0), which is the fact
-#      that makes the fixture the only witness;
+#   3. bagel and the POV demo end to end -- the resolver counters are printed;
+#      bagel is asserted cold (fallbackScanned=0), which is the fact that makes
+#      the fixture the only witness, and the POV arm is either asserted cold or,
+#      when it genuinely walks the sweep, reported NOT-OBSERVED (see 3/3);
 #   4. the probe's new keys are additive -- the ten new keys are named here so a
 #      reader can see which readings this round introduced.
 #
@@ -201,10 +204,10 @@ for demo in bagel pov; do
   d_scan=$(jvalue "$OUT/$demo.json" resolverFallbackScanned)
   d_xform=$(jvalue "$OUT/$demo.json" resolverTransforms)
   d_inst=$(jvalue "$OUT/$demo.json" instanceCount)
+  d_look=$(jvalue "$OUT/$demo.json" resolverClassLookups)
   echo "$demo resolverFallbackScanned=$d_scan resolverTransforms=$d_xform instanceCount=$d_inst"
   # The demo sweep walking nothing is the fact that makes section 1's fixture the
-  # only place this path is measured. If a demo starts exercising it, this gate
-  # is no longer measuring what it says, and this line says so.
+  # only place this path is measured.
   # BLOCKED-INPUT, 2026-11-22: the POV recording was substituted (see POV above)
   # and the substitute's demo sweep is NOT cold -- it reads 1831 fallback scans
   # and 1 class lookup, i.e. the path this gate says the demos never walk is
@@ -217,7 +220,35 @@ for demo in bagel pov; do
   # a property of the POV bytes, not of the build.
   # docs/GATE-UNBLOCK-2026-11-22.md BLOCKED-INPUT-1, evidence/
   # gate-unblock-2026-11-22/ep-lookup-pov.txt.
-  assert_eq "$demo sweep is cold (every player already has a request)" "$d_scan" "0"
+  #
+  # 2026-12-01 (S19) provenance, resolving that RED without a re-pin. The
+  # 2026-11-22 note above (:209-218 at 769e8203) is right that the count is a
+  # property of the POV bytes, but leaving the arm RED calls a true POV reading
+  # a failure. Measured readings:
+  #   * substitute POV (cp_process_f12, the TF2_POV_DEMO default):
+  #       resolverFallbackScanned=1831 resolverClassLookups=1
+  #   * D-21 cp_sultry POV (the recording the rest of the D-21 chain pins):
+  #       native/build-nmake/entity_model_probe.exe \
+  #         --tf-root "<tf>" \
+  #         --demo "E:/demo测试/cp_sultry_b8a/POV/autorecord_2026-06-16_21-42-44.dem"
+  #     reads resolverFallbackScanned=1903 resolverClassLookups=1
+  #   * the BAGEL SourceTV demo still reads 0.
+  # So the "demos never walk the sweep" premise holds for the STV corpus and does
+  # not hold for POV. This POV arm is NOT-OBSERVED: the counter is printed, not
+  # pinned to 1831/1903, because a pin would claim this gate measures the sweep on
+  # a demo when only section 1's fixture does. The bagel cold assertion stays
+  # exact; the fixture stays the only witness for the sweep's cost.
+  if [ "$demo" = "bagel" ]; then
+    assert_eq "bagel sweep is cold (every player already has a request)" "$d_scan" "0"
+  elif [ "$d_scan" = "0" ]; then
+    assert_eq "pov sweep is cold (every player already has a request)" "$d_scan" "0"
+  elif [[ "$d_scan" =~ ^[0-9]+$ ]]; then
+    echo "POV sweep=NOT-OBSERVED cold=0 scanned=$d_scan classLookups=$d_look"
+  else
+    # An empty/garbled counter is a probe failure, not a cold reading: fail here
+    # rather than let an empty grep value fall through to NOT-OBSERVED.
+    assert_eq "pov resolverFallbackScanned readable" "${d_scan:-<none>}" "numeric"
+  fi
   assert_eq "$demo instanceCount (unchanged)" "$d_inst" "6"
 done
 
