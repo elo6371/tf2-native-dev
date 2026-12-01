@@ -22,8 +22,16 @@
 #      from the submitted set.
 #   D. The handover shape (spectate-transitions.py): every handover records at
 #      least five intermediate positions, its progress never goes backwards, and no
-#      single step covers more than 30% of the move. A cut passes A-C and fails
-#      only here, which is why it is a separate section.
+#      single frame carries more than 30% of the handover's progress. The endpoint
+#      follows the LIVE target, so world distance is not a valid denominator: on
+#      this recording the target teleported 10145 of its 11349 units of travel in
+#      one frame, the camera followed it, and every distance reading (chord 1.037,
+#      swept path 0.901, target travel 0.886) called it a cut. A distance reading
+#      cannot tell "the target moved" from "the camera cut" because the trace
+#      records only the camera. The handover's own clock can: progress advances
+#      gradually over the window and a cut is a frame that carries most of it.
+#      The geometric readings are still printed for evidence. A cut passes A-C
+#      and fails only here, which is why it is a separate section.
 #   E. The manual pick: a user picking a player gets that player in the same frame
 #      with NO handover, and the pick is not stolen back by the automatic rule.
 #   F. The picture: with nobody dead yet, running with the corpse rule on and off
@@ -309,6 +317,15 @@ fi
 # ===========================================================================
 if section_wanted 5; then
 echo "=== 5/11 the handover shape: intermediate positions, monotone progress, no single jump ==="
+# The metric's own negative controls run first: synthetic traces that prove a
+# one-frame teleport and a first-frame jump most of the way are still reported as
+# cuts, and that a live target which moves out and back is not. Without this a
+# corrected denominator could be "fixed" by making every shape pass.
+python spectate-transitions.py --self-test > "$OUT/transitions-selftest.txt" 2>&1
+TRANSITIONS_SELFTEST_RC=$?
+cat "$OUT/transitions-selftest.txt" | sed 's/^/  /'
+assert_eq "handover metric self-test exit" "$TRANSITIONS_SELFTEST_RC" "0"
+assert_contains "handover metric self-test verdict" "$(grep 'TRANSITIONS-SELFTEST=' "$OUT/transitions-selftest.txt" | tail -1)" "TRANSITIONS-SELFTEST=PASS"
 python spectate-transitions.py "$OUT/product.trace" > "$OUT/handovers.txt" 2>&1
 TRANSITIONS_RC=$?
 assert_eq "handover analysis exit" "$TRANSITIONS_RC" "0"
@@ -320,7 +337,7 @@ while IFS= read -r line; do
     handover\ n=*)
       HANDOVER_INDEX=$((HANDOVER_INDEX + 1))
       assert_ge "handover $HANDOVER_INDEX intermediate positions" "$(field "$line" samples)" "5"
-      assert_le_float "handover $HANDOVER_INDEX largest step as a share of the move" "$(field "$line" maxstep)" "0.30"
+      assert_le_float "handover $HANDOVER_INDEX largest frame as a share of the handover" "$(field "$line" maxstep)" "0.30"
       assert_eq "handover $HANDOVER_INDEX progress never went backwards" "$(field "$line" monotone)" "1"
       assert_le_float "handover $HANDOVER_INDEX settled exactly on the target" "$(field "$line" endgap)" "1.0"
       ;;
