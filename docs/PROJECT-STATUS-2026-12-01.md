@@ -39,14 +39,14 @@ Phase 1–3 的清单项今晚已基本关闭：D-21 定向红项清空（step 1
 | step 29 material coverage | weapon 选行已修；**world 半场独立红** | `<none>` 是 trace 选行 bug（已修，pin 仍 0/0/≥2）；world 半场 `control 141 vs 64`、`+252`、face-trace 0/0 与换 demo 无关 |
 | 输入迁移 | 已参数化 | 替换 POV `/e/demo测试/cp_sultry_b8a/POV/autorecord_2026-06-16_21-42-44.dem`（`e040fcb9…`）；`verify-all` 统一注入，step 28 走 SKIP |
 
-## 4. 隔离分支上的未验证代码（已推送 GitHub，未合入）
+## 4. 隔离分支合入状态（22:40 刷新，替换旧「未合入」表）
 
 | 分支 | 提交 | 内容 | 状态 |
 |---|---|---|---|
-| `task/ca02c` | `31a32aa3` | 单点插值核心 + 32 断言探针 | 已构建 64 exe，`SELFTEST=PASS 32/32`；**Euler vs CA-02b slerp 仍是 F 待决**，未接线 |
-| `task/ca03` | `e031bf43` | 光图 Gamma×OVERBRIGHT 2.0（CPU + HLSL + CLI + `lightmapFeatures.z` 开关） | F 接线完成；OFF `cb21645a` 逐字节一致、ON `ee107c09` 生效、bogus exit 13；缺正式 ON 门禁 |
-| `task/d22` | `ac31aa1e` | 7 个门禁的配置隔离修复 + trap 时序 | `bash -n` / lint PASS；未逐个实跑 |
-| `task/gates` | `5d5126ae`（+ tail-pins 进行中） | WA-1 / DB-1 / CA-02b / DB-4 四门禁 + registry | 脚本与 self-test PASS；**pin 实跑进行中**；DB-4 因产品无 per-tick `brush: dyn` pose 行而 **blocked** |
+| `task/ca02c` | `51952516`（核心）+ `42192c7f`（接入） | 单点插值：P0 行读取器对等 + fractional tick + bracket + 写回；默认关 | **CLOSED**：OFF 两族 SAME；ON 可见玩家帧 `b7bb34e8…` ≠ OFF `60ad1620…`；变异 M1 `52f566c3…` 偏离基线；探针 54/146、CA-02b 门禁 PASS |
+| `task/ca03` | `5845d4b5` | 光图 Gamma×OVERBRIGHT 2.0（CPU + HLSL + CLI + `lightmapFeatures.z` 开关） | **CLOSED**：门禁 PASS、两族 pin SAME、变异红、合入后复现 |
+| `task/d22` | `0b1970c3` + `ef5ad2a3` | 7 个门禁的配置隔离修复 + trap 时序 | **CLOSED**：隔离 settings 实跑；真实 `%LOCALAPPDATA%` SHA/mtime 未变（`LIVE_SAME=yes`） |
+| `task/gates` | 已合入 | WA-1 / DB-1 / CA-02b / DB-4 四门禁 + registry | WA-1/CA-02b CLOSED；DB-1 产品缺口保持红、DB-4 按 2026-12-01 15:19 裁决 BLOCKED 至 v0.2 |
 
 ## 5. 未验证 / 待证项（UNVERIFIED，22:40 更新）
 

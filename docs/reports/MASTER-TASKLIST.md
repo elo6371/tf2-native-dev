@@ -111,7 +111,7 @@
 >    **2026-12-01 11:47 所有者复议：REOPENED，批准做 Step A 只读诊断**（见 `D-21-STEP28-REOPEN-RULING-2026-12-01.md`），不再视为已关闭结论；Step A 完成前仍保持 SKIP。
 > 8. `D-21` step 29 的 world 半场仍红（control budget override 失效、`+252` 三角漂移、include face-trace 0/0），与换 demo 无关，需独立归因；weapon 半场选行已修（pin 仍 0/0/≥2）。
 > 9. `D-21` 完整 `verify-all` 30 步与 `verify-release` 仍未跑绿；本轮只跑了个体门禁。
-> 10. 语料收敛（`21d323c6`）：manifest 24→4、census/oracle/source-tv 三步锁内 PASS；**POV ground-truth 变异臂 BLOCKED**——4 份钉定 demo 全为 SourceTV（POV=0），该负控在当前 v0.1 语料上无法执行，需所有者决定是否引入一份 POV 录音或接受该臂缺失。step 15 覆盖范围按裁决从 9 份/955,845 包缩到 4 份/323,269 包。
+> 10. 语料收敛（`21d323c6`）：manifest 24→4、census/oracle/source-tv 三步锁内 PASS。**POV ground-truth 变异臂曾因 4 份全为 SourceTV 而 BLOCKED；已由 `b843ee87`（POV5，第 5 份 cp_sultry POV）恢复**——语料现为 4 份 SourceTV + 1 份 POV，POV 半场负控在位（slot-freshness POV 24 断言；census/oracle/source-tv 三步含变异 PASS），不再需要所有者就「是否引入 POV」做决定。step 15 覆盖范围按裁决从 9 份/955,845 包缩到 4 份/323,269 包；POV5 是否扩到 5 份由 step 15 自身输入决定。
 
 ## 4. 硬规则与 Clean-Matte 光照目标契约
 
