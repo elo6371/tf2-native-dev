@@ -56,7 +56,9 @@ set_target_properties(entity_interp_view_probe PROPERTIES WIN32_EXECUTABLE OFF)
 
 # CA-02c: single-point interpolation core self-test probe. Header-only core
 # (include/entity_interp.h), so the target needs no library source of its own;
-# linking tf2_core mirrors every protocol probe's strictness (/W4 /permissive-).
+# linking tf2_core gives it the same /W4 warning level as every protocol probe.
+# Note this probe does NOT itself receive /permissive-: that flag is set on
+# tf2_core and on named targets, not inherited here.
 # Appended last to preserve NMAKE target build order.
 add_executable(entity_interp_probe
   tools/entity_interp_probe.cpp)
