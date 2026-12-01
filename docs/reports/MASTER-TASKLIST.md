@@ -33,7 +33,7 @@
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `a83f36ca`（已推送 `task/merge-all`，tracked dirty = 0） | Phase 1 四项已合入；D-21 输入迁移 `c5cf6626`；尾项门禁合并 `f5258474`；Step 28 复议裁决与 Step A 计划 `a83f36ca` |
+| 主分支 HEAD | `5845d4b5`（已推送 `task/merge-all`，tracked dirty = 0） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** 均已合入；`--mode ca03` PASS、两族 SAME |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
 | 工作树与磁盘 | 14 棵工作树（含 2 棵历史树）；**D: 59 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
@@ -91,6 +91,7 @@
 | 尾项 | **R1-b / R1-c**（碰撞射线 parity + HLTV 相机） | `1d8f2399`（合并 `f5258474`） | **CLOSED**：`R1B-RAY-PARITY=PASS rays=1000`；`hltv_camera_probe 1101/1101`（floor 176）、`d48 73/73`（floor 70） |
 | 尾项 | **WA-1**（第三人称武器挂接拒绝账目） | `1d8f2399`（合并 `f5258474`） | **CLOSED**：`held=16 noDraw=1 inactive=0 slotMissing=0`，pin 已落；合并树复跑复现 |
 | 尾项 | **CA-02b**（单点插值视图） | `1d8f2399`（合并 `f5258474`） | **CLOSED**：`series=4165 dormant=1305`、red-late 真红；顺带修 dormancy 重臂 bug；合并树复跑复现 |
+| 光照线 | **CA-03**（世界光图 Gamma×OVERBRIGHT 2.0，默认关；`--world-lightmap-encode linear\|gamma`） | `5845d4b5` | **CLOSED**：`--mode ca03` PASS（OFF `cb21645a…` 重复一致 / ON gamma `ee107c09…`）、两族 pin SAME（合并树复跑同 SHA）；变异 decode-always-on → alpha/beta `CHANGED`、`REPIN-TWO-FAMILIES=FAIL`；`present()` 单色误判同轮修复（见 §3 #7） |
 | 尾项 | **DB-1**（父级变换 parity） | — | **OPEN（产品缺口）**：参考 dump 为 packet-tick 空间、产品查 server-tick；重生成后仍 4 超差 + 8 无配对（`CFuncTrackTrain` 父旋转不支持）；合并树复跑 `paired=36 max_delta=463061`，门禁保持红，不伪绿 |
 | 尾项 | **DB-4**（动态 brush 门禁） | — | **BLOCKED**：产品只发 `gpu: world brush dynamic model=`，无 per-tick `brush: dyn` pose 行 |
 
@@ -136,7 +137,7 @@
 6. **清账已合入的尾项（A / B / E）（进行中：`R1-b/c`、`WA-1`、`CA-02b` 门禁已 PASS，待 C 审合入；`DB-1` 暴露产品缺口保持红；`DB-4` blocked）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。
 
 ### Phase 3（P1 功能补齐与架构解耦）
-7. **`CA-03`（E，`task-27`）**：光照图 0..4 编码 × OVERBRIGHT 2.0（消除暗部色带，与 `LT-1..4` 共同构成 Clean-Matte 完整闭环）。
+7. **`CA-03`（E，`task-27`）（已完成并合入：`5845d4b5`）**：光照图 0..4 编码 × OVERBRIGHT 2.0（消除暗部色带，与 `LT-1..4` 共同构成 Clean-Matte 完整闭环）。
 8. **`CA-02c`（B / F，`task-24`）**：单点插值接入（所有消费者读同一份，OFF 逐字节不变）。
 9. **`D-32 (a)+(c)`（C / F，`task-21`）** + **`D-22`（F，`task-20`）**：抓帧确定性固化 + 门禁不改写用户配置与显式 exe。
 10. **`G0-1..G0-4`（F，`task-16..19`）**：拆分 `main.cpp`（选项表 / `wWinMain` / 相机挂接点 / 插值插入点），降低并行合并冲突。
