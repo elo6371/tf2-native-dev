@@ -114,11 +114,14 @@ echo "==========================================================================
 echo "T66 mutation suite"
 echo "=========================================================================="
 
-# m1: the handover window collapses to zero -- an instant cut. Section 5 is the
-# only section that can see this: the product still counts three handovers and
-# still reports three deaths, so sections 3 and 4 stay green while the movement
-# between players disappears.
-run_case m1 "4,5" "handovers analysed"
+# m1: the handover window collapses to one microsecond -- an instant cut (0.0 is
+# rejected by the compile-time zero-window guard, so the mutant is legal-nonzero).
+# Section 5 is the only section that can see this: the product still counts three
+# handovers and still reports three deaths, so sections 4 and 5's HANDOVERS count
+# stay green while the movement between players disappears. Measured 2026-12-01:
+# the analyser sees three one-frame handovers (samples=1, maxstep=1.000), so the
+# assertion that reddens is "intermediate positions", not "handovers analysed".
+run_case m1 "4,5" "intermediate positions"
 
 # m2: hidesModel never hides anybody -- the corpse stays in the submitted set.
 # Section 4 is where the product is asked how many instances it removed.

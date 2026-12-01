@@ -27,13 +27,18 @@ C = "native/src/spectate_target.cpp"
 M = "native/src/main.cpp"
 
 CASES = {
-    # The handover window collapses to zero: the camera jumps between players in
-    # one frame, which is exactly the instant cut the task forbids.
+    # The handover window collapses: the camera jumps between players in one
+    # frame, which is exactly the instant cut the task forbids. The literal is
+    # legal-nonzero on purpose -- transitionProgress() carries
+    # `static_assert(kHandoverSeconds > 0.0, ...)`, so the old 0.0 mutant no
+    # longer compiled (MUTATION-INVALID) after the zero-window guard landed.
+    # One microsecond is below any real frame delta, so every handover still
+    # closes on its second frame and no intermediate position is recorded.
     "m1": {
         "file": H,
         "needle": "static constexpr double kHandoverSeconds = 0.3;",
-        "replacement": "static constexpr double kHandoverSeconds = 0.0;  // T66 m1: an instant cut",
-        "what": "the handover window is zero seconds",
+        "replacement": "static constexpr double kHandoverSeconds = 1e-6;  // T66 m1: an instant cut (legal-nonzero)",
+        "what": "the handover window collapses to one microsecond",
     },
     # The dead stay in the submitted set: a corpse is drawn after its owner died.
     "m2": {
@@ -70,13 +75,17 @@ CASES = {
         "what": "an empty roster jumps the camera to the world origin",
     },
     # The handover clock derived from the demo tick instead of the wall clock -- the
-    # pre-fix wiring, where a paused recording froze the handover in flight.
+    # pre-fix wiring, where a paused recording froze the handover in flight. Since
+    # a9dbd76f update() takes a SIXTH argument, transitionSeconds, which is the
+    # clock the handover reads (the first argument still drives everything else).
+    # The mutant replaces that sixth argument with the demo tick / 66; it must not
+    # touch directorSeconds, or it would mutate the pinned-capture clock as well.
     "m6": {
         "file": M,
-        "needle": ("      g_spectateDirector.update(wallSeconds, spectateSlots, spectateDirectorHandle, spectateSceneTick,"
-                   "\n                                static_cast<double>(g_playback.speed));"),
-        "replacement": ("      g_spectateDirector.update(static_cast<double>(spectateSceneTick) / 66.0, spectateSlots, spectateDirectorHandle, spectateSceneTick,"
-                        "\n                                static_cast<double>(g_playback.speed));"
+        "needle": ("      g_spectateDirector.update(directorSeconds, spectateSlots, spectateDirectorHandle, spectateSceneTick,"
+                   "\n                                static_cast<double>(g_playback.speed), wallSeconds);"),
+        "replacement": ("      g_spectateDirector.update(directorSeconds, spectateSlots, spectateDirectorHandle, spectateSceneTick,"
+                        "\n                                static_cast<double>(g_playback.speed), static_cast<double>(spectateSceneTick) / 66.0);"
                         "  // T66 m6: the demo clock drives the handover"),
         "what": "the handover clock is derived from the demo tick, so a pause freezes it",
     },
