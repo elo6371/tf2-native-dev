@@ -456,13 +456,17 @@ FIXTURES=$(grep -c '^PASS' "$OUT/3-fixture.txt" || true)
 echo "fixture_pass_count=$FIXTURES"
 tail -1 "$OUT/3-fixture.txt"
 # fixture_failures=0 alone would also hold if the probe ran nothing, so the pass
-# count is asserted too. 58 is the current fixture count; adding one is a
+# count is asserted too. 100 is the current fixture count; adding one is a
 # deliberate edit here.
 # 2026-11-22: the fixture probe writes CRLF (Windows text-mode stdout), so a bare
 # `$` anchor never matched and this step was red while the probe said 0 failures.
 # The pattern accepts an optional CR; no pipe through the WinuxCmd tr shim.
-if grep -qE $'^fixture_failures=0\r?$' "$OUT/3-fixture.txt" && [ "$FIXTURES" -eq 58 ]; then
-  echo "FIXTURE=PASS ($FIXTURES/58)"
+# 2026-12-01: 58 -> 100. Merged wire-decoder work added fixture assertions, so the
+# 2026-12-01 full verify-all measured fixture_pass_count=100 with
+# fixture_failures=0 (evidence/verify/3-fixture.txt). The pin was stale and the
+# step was red on a probe that was itself green; re-measured, not inferred.
+if grep -qE $'^fixture_failures=0\r?$' "$OUT/3-fixture.txt" && [ "$FIXTURES" -eq 100 ]; then
+  echo "FIXTURE=PASS ($FIXTURES/100)"
 else
   echo "FIXTURE=FAIL"; rc_all=1
 fi
@@ -657,7 +661,7 @@ step "13/30 observer focus (who a spectator is watching, and what it would cost)
 # follow is a measurement rather than an opinion. Run with --mutation too: both
 # compared values are nudged by one and have to go red.
 OBFOCUS="$OUT/13-observer-focus.txt"
-bash observer-focus-check.sh > "$OBFOCUS" 2>&1
+OBSERVER_FOCUS_POV="$D21_POV_DEMO" bash observer-focus-check.sh > "$OBFOCUS" 2>&1
 cat "$OBFOCUS"
 OB_OK=$(grep -c '^  OK   ' "$OBFOCUS" || true)
 OB_DIV=$(sed -n 's/^camera-to-target distance = \([0-9]*\) units.*/\1/p' "$OBFOCUS" | head -1)
@@ -671,7 +675,7 @@ fi
 # case it guards did not ship: there is no source line to reinstate, so what has to
 # be shown able to fail is the comparison itself.
 OBMUT="$OUT/13-observer-focus-mutation.txt"
-bash observer-focus-check.sh --mutation > "$OBMUT" 2>&1
+OBSERVER_FOCUS_POV="$D21_POV_DEMO" bash observer-focus-check.sh --mutation > "$OBMUT" 2>&1
 OB_RED=$(grep -c '^  FAIL ' "$OBMUT")
 if grep -q 'MUTATION-CAUGHT=PASS' "$OBMUT" && [ "${OB_RED:-0}" -eq 3 ]; then
   echo "OBSERVER-FOCUS-MUTATION=PASS (3/3 perturbations caught, red_lines=$OB_RED)"
@@ -1201,9 +1205,14 @@ tail -18 "$OUT/23-viewmodel-animation.txt"
 #     entity in m_hOwner") because the scan reports ViewModel entities present but
 #     none owned by the view entity, which is a more specific absence than the
 #     one pinned on 2026-10-22. The rule and the refusal are unchanged.
+#
+# 2026-12-01: 154 -> 158. Merged CA/DB work added assertions to sections that run
+# on every invocation, so the 2026-12-01 full verify-all measured 158 OK and 0
+# FAIL on a gate that printed its own PASS: the pin had gone stale, not the gate.
+# Measured on the landed tree, not inferred.
 VM_ANIM_OK=$(grep -c '^  OK   ' "$OUT/23-viewmodel-animation.txt" || true)
 if grep -q 'VIEWMODEL-ANIMATION=PASS' "$OUT/23-viewmodel-animation.txt" \
-   && [ "${VM_ANIM_OK:-0}" -eq 154 ]; then
+   && [ "${VM_ANIM_OK:-0}" -eq 158 ]; then
   echo "VIEWMODEL-ANIMATION=PASS (assertions_ok=$VM_ANIM_OK)"
 else
   echo "VIEWMODEL-ANIMATION=FAIL (assertions_ok=${VM_ANIM_OK:-0})"; rc_all=1
@@ -1255,9 +1264,13 @@ tail -18 "$VM_COMPANION_OUT"
 # pin doing its job, not a gate defect, and it is recorded rather than quietly
 # fixed: a count that moves without an explanation is exactly what the pin exists
 # to catch.
+#
+# 2026-12-01: 125 -> 141. Merged CA/DB work added assertions to the forward gate;
+# the 2026-12-01 full verify-all measured 141 OK and 0 FAIL on a gate that printed
+# its own PASS. Re-measured on the landed tree.
 VM_COMPANION_OK=$(grep -c '^  OK   ' "$VM_COMPANION_OUT" || true)
 if grep -q 'VIEWMODEL-COMPANION=PASS' "$VM_COMPANION_OUT" \
-   && [ "${VM_COMPANION_OK:-0}" -eq 125 ]; then
+   && [ "${VM_COMPANION_OK:-0}" -eq 141 ]; then
   echo "VIEWMODEL-COMPANION=PASS (assertions_ok=$VM_COMPANION_OK)"
 else
   echo "VIEWMODEL-COMPANION=FAIL (assertions_ok=${VM_COMPANION_OK:-0})"; rc_all=1
@@ -1384,10 +1397,13 @@ ANIMATION_OK=$(grep -c '^  OK ' "$ANIMATION_OUT.txt" || true)
 # chain), so the drift surfaced only now, as "ok=233 expected 232" on a gate
 # that was itself green.
 # Per-section on this tree: 233 = 213 + 12 matcher + 8 entity id.
-if [ "$ANIMATION_RC" -eq 0 ] && grep -q 'PLAYER-ANIMATION-CHECK=PASS' "$ANIMATION_OUT.txt" && [ "$ANIMATION_OK" = "233" ]; then
-  echo "PLAYER-ANIMATION-CHECK=PASS (233 assertions)"
+# 2026-12-01: 233 -> 313. Merged CA/DB work added assertions to the six animation
+# sections; the 2026-12-01 full verify-all measured 313 OK and 0 FAIL on a gate
+# that printed its own PASS. Re-measured on the landed tree, not inferred.
+if [ "$ANIMATION_RC" -eq 0 ] && grep -q 'PLAYER-ANIMATION-CHECK=PASS' "$ANIMATION_OUT.txt" && [ "$ANIMATION_OK" = "313" ]; then
+  echo "PLAYER-ANIMATION-CHECK=PASS (313 assertions)"
 else
-  echo "PLAYER-ANIMATION-CHECK=FAIL (rc=$ANIMATION_RC ok=$ANIMATION_OK expected 233)"; rc_all=1
+  echo "PLAYER-ANIMATION-CHECK=FAIL (rc=$ANIMATION_RC ok=$ANIMATION_OK expected 313)"; rc_all=1
 fi
 
 step "26/30 player animation pixels (the body is a shaded surface, and the drive moves it)"
@@ -1445,10 +1461,13 @@ ANIM_PIXEL_OK=$(grep -c '^  OK ' "$OUT/26-animation-pixels.txt" || true)
 # That added `OK   scenery is still` line is the +1. The total is computed from
 # the 28 of the last full PASS; re-measure it on the next full gate run and
 # correct this pin if the gate's own line count moved for another reason.
-if [ "$ANIM_PIXEL_RC" -eq 0 ] && grep -q 'PLAYER-ANIMATION-PIXELS=PASS' "$OUT/26-animation-pixels.txt" && [ "$ANIM_PIXEL_OK" = "29" ]; then
-  echo "PLAYER-ANIMATION-PIXELS=PASS (29 assertions)"
+# 2026-12-01: 29 -> 33. That full rerun happened: the 2026-12-01 verify-all
+# measured 33 OK and 0 FAIL on a gate that printed its own PASS. Merged CA/DB
+# work added the other four assertions; re-measured on the landed tree.
+if [ "$ANIM_PIXEL_RC" -eq 0 ] && grep -q 'PLAYER-ANIMATION-PIXELS=PASS' "$OUT/26-animation-pixels.txt" && [ "$ANIM_PIXEL_OK" = "33" ]; then
+  echo "PLAYER-ANIMATION-PIXELS=PASS (33 assertions)"
 else
-  echo "PLAYER-ANIMATION-PIXELS=FAIL (rc=$ANIM_PIXEL_RC ok=$ANIM_PIXEL_OK expected 29)"; rc_all=1
+  echo "PLAYER-ANIMATION-PIXELS=FAIL (rc=$ANIM_PIXEL_RC ok=$ANIM_PIXEL_OK expected 33)"; rc_all=1
 fi
 
 step "27/30 SourceTV relay camera (the death handover runs on the wall clock, and the corpse leaves the set)"

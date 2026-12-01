@@ -136,7 +136,15 @@ BAGEL="D:/TF2_Demo_Player/testdata/demos/4a9bfb9276509d0ec5f5fdc722a95b17_match-
 # gate that reads this recording (the minimap-hud-check.sh:131 pattern). Unlike
 # that precedent the default is the substitute, not the old path: the old file
 # does not exist on any host, and a default that FATALs is not a default.
-POV="${TF2_POV_DEMO:-E:/demo测试/cp_process_f12/POV/autorecord_2026-09-03_21-05-39.dem}"
+#
+# 2026-12-01: OBSERVER_FOCUS_POV is the gate-specific override, the same way
+# slot-freshness-check.sh takes SLOT_FRESHNESS_POV. verify-all step 13 sets it to
+# the D-21 POV recording (cp_sultry_b8a), the one whose archive covers the
+# 51900..55394 checkpoints the pins below name; the Sep substitution's window
+# starts after them (docs/GATE-UNBLOCK-2026-11-22.md §3.2), which is why this
+# step stayed red. TF2_POV_DEMO still relocates the whole family, and this gate's
+# own default is unchanged.
+POV="${OBSERVER_FOCUS_POV:-${TF2_POV_DEMO:-E:/demo测试/cp_process_f12/POV/autorecord_2026-09-03_21-05-39.dem}}"
 OUT="${OBSERVER_FOCUS_OUT:-evidence/observer-focus}"
 mkdir -p "$OUT"
 

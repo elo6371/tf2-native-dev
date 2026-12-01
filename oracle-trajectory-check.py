@@ -69,7 +69,12 @@ DEFAULT_DEMO = (
 )
 DEFAULT_TF_ROOT = "D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 DEFAULT_ORACLE = "D:/TF2_Demo_Player_Deliverable/tools/ent-oracle/target/release/ent-oracle.exe"
-DEFAULT_PROBE = "native/build-nmake/entity_model_probe.exe"
+# D-60: absolute paths. subprocess hands the string to CreateProcess, which
+# refuses a bare relative path with forward slashes on this host (WinError 2)
+# even when the file exists. Resolve against this file's own directory so the
+# default holds no matter what cwd the caller launched us from.
+BASE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_PROBE = os.path.join(BASE, "native", "build-nmake", "entity_model_probe.exe")
 
 # Properties that must agree. The names are the flattened keys the C++ decoder
 # builds as "<owner table>.<prop>"; the oracle prints the same identifier.
@@ -199,6 +204,11 @@ def main() -> int:
     parser.add_argument("--mutation", action="store_true",
                         help="prove the gate can go red: expect a mismatch")
     args = parser.parse_args()
+
+    # D-60: the launched executables are absolute whichever way they arrived,
+    # including a relative --probe/--oracle on the command line.
+    args.probe = os.path.abspath(args.probe)
+    args.oracle = os.path.abspath(args.oracle)
 
     for path in (args.demo, args.tf_root, args.oracle):
         if not os.path.exists(path):
