@@ -14021,10 +14021,13 @@ bool outlineVertexExtent = false;
         }
         const auto& triangle = sky ? displayMap.skyTriangles[static_cast<std::size_t>(ordinal)]
                                    : displayMap.triangles[static_cast<std::size_t>(ordinal)];
-        std::snprintf(buffer, size, "face=%d material=%s tri=%d depth=%.4f",
-          triangle.faceIndex, triangle.material.empty() ? "-" : triangle.material.c_str(), ordinal, depth);
+        // D-21 Step A: report whether the traced face is a displacement face, so
+        // the adjacent-face list can separate displaced terrain from brush seams.
+        std::snprintf(buffer, size, "face=%d material=%s tri=%d depth=%.4f disp=%d",
+          triangle.faceIndex, triangle.material.empty() ? "-" : triangle.material.c_str(), ordinal, depth,
+          triangle.displacement ? 1 : 0);
       };
-      char drawnText[192], anyText[192], skyText[192];
+      char drawnText[256], anyText[256], skyText[256];
       describe(drawnOrdinal, false, drawnDepth, drawnText, sizeof(drawnText));
       describe(anyOrdinal, false, anyDepth, anyText, sizeof(anyText));
       // ---- the lightmap half of the same pixel -----------------------------

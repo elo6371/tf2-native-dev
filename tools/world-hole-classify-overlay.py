@@ -33,6 +33,23 @@ def read_bmp(path):
     return data, offset, width, height, stride, flip
 
 
+def write_bmp(path, width, height, rows):
+    """rows: top-down list of bytearray('BGR') rows, already scaled."""
+    stride = ((width * 3) + 3) & ~3
+    pad = stride - width * 3
+    body = bytearray()
+    for row in reversed(rows):  # positive height -> bottom-up file
+        body += row
+        body += b"\x00" * pad
+    offset = 54
+    size = offset + len(body)
+    header = bytearray(b"BM")
+    header += struct.pack("<IHHI", size, 0, 0, offset)
+    dib = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 24, 0, len(body), 2835, 2835, 0, 0)
+    with open(path, "wb") as handle:
+        handle.write(header + dib + body)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--frame", required=True)
@@ -40,6 +57,9 @@ def main():
     ap.add_argument("--skipped-ids", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--clear", default="14,18,22", help="true RGB clear colour")
+    ap.add_argument("--no-green", action="store_true", help="do not paint skipped-brush coverage")
+    ap.add_argument("--crop", help="x0,y0,x1,y1 local crop (inclusive)")
+    ap.add_argument("--scale", type=int, default=1, help="nearest-neighbour zoom factor")
     args = ap.parse_args()
 
     frame, off, w, h, stride, flip = read_bmp(args.frame)
@@ -55,7 +75,7 @@ def main():
     green = 0
     unexplained_rgb = ((210, 40, 40), (255, 255, 255))  # hole-account palette 0/4
     for y in range(h):
-        row = y if flip else (h - 1 - y)
+        row = (h - 1 - y) if flip else y
         base = off + row * stride
         hbase = hoff + row * hstride
         sbase = soff + row * sstride
@@ -69,14 +89,35 @@ def main():
                 frame[i + 2] = 255  # R
                 red += 1
                 continue
+            if args.no_green:
+                continue
             srgb = (skip[sbase + x * 3 + 2], skip[sbase + x * 3 + 1], skip[sbase + x * 3])
             if srgb != clear:
                 frame[i] = 0
                 frame[i + 1] = 200
                 frame[i + 2] = 0
                 green += 1
-    with open(args.out, "wb") as handle:
-        handle.write(frame)
+    if args.crop or args.scale > 1:
+        x0, y0, x1, y1 = (0, 0, w - 1, h - 1)
+        if args.crop:
+            x0, y0, x1, y1 = [int(v) for v in args.crop.split(",")]
+            x0, y0 = max(0, x0), max(0, y0)
+            x1, y1 = min(w - 1, x1), min(h - 1, y1)
+        scale = max(1, args.scale)
+        rows = []
+        for y in range(y0, y1 + 1):
+            row = (h - 1 - y) if flip else y
+            base = off + row * stride
+            out = bytearray()
+            for x in range(x0, x1 + 1):
+                i = base + x * 3
+                px = frame[i:i + 3]
+                out += px * scale
+            rows.extend([bytes(out)] * scale)
+        write_bmp(args.out, (x1 - x0 + 1) * scale, (y1 - y0 + 1) * scale, rows)
+    else:
+        with open(args.out, "wb") as handle:
+            handle.write(frame)
     print("OVERLAY red=%d green=%d out=%s" % (red, green, args.out))
 
 

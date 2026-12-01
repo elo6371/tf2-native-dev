@@ -63,6 +63,21 @@ import sys
 
 BUCKETS = ("skipped-brush", "nodraw|hint-skip", "prop_static", "true_bsp_void")
 
+
+def is_invisible_class(name, patterns):
+    """True for TF2 volumes that are never visible (trigger_*, respawn markers).
+
+    An invisible volume cannot be the visible geometry that explains a pixel the
+    world pass left empty, so its skipped faces are counted as true_bsp_void,
+    never as skipped-brush (owner ruling 2026-12-01)."""
+    for pattern in patterns:
+        if pattern.endswith("*"):
+            if name.startswith(pattern[:-1]):
+                return True
+        elif name == pattern:
+            return True
+    return False
+
 # world-geometry-hole-account.py:535-542 expands its palette into a 24-bit BMP
 # (write_bmp, :98-122), so the index is not recoverable from the file. These are
 # the two (r,g,b) triples the account assigns to the `missing and not sky_mask`
@@ -254,6 +269,10 @@ def main(argv):
     parser.add_argument("--skipped-ids", help="skipped-ids.bmp (--world-geometry skipped --world-face-id)")
     parser.add_argument("--prop-ids", help="prop-ids.bmp (--world-prop-id)")
     parser.add_argument("--background", help="override the measured clear colour as R,G,B")
+    parser.add_argument("--invisible-classes",
+                        default="trigger_*,func_respawnroom,func_nobuild,func_nogrenades,func_regenerate",
+                        help="comma list of never-visible brush classes; their skipped faces "
+                             "count as true_bsp_void, not skipped-brush")
     parser.add_argument("--out", help="report path (default stdout)")
     args = parser.parse_args(argv)
 
@@ -332,6 +351,8 @@ def main(argv):
         class_pixels = {}
         unattributed = {}
         overlap = 0
+        invisible_hits = 0
+        invisible = [p.strip() for p in args.invisible_classes.split(",") if p.strip()]
         for index in range(hole.width * hole.height):
             if not is_unexplained(hole, index):
                 continue
@@ -349,7 +370,12 @@ def main(argv):
                     unattributed[reason] = unattributed.get(reason, 0) + 1
                     continue
                 reason_name, class_name = info
-                if reason_name == "skipped-brush":
+                if reason_name == "skipped-brush" and is_invisible_class(class_name, invisible):
+                    # An invisible trigger/respawn volume is not visible geometry;
+                    # it cannot explain a pixel the world pass left empty.
+                    bucket = "true_bsp_void"
+                    invisible_hits += 1
+                elif reason_name == "skipped-brush":
                     bucket = "skipped-brush"
                 elif reason_name in ("nodraw", "hint-skip"):
                     bucket = "nodraw|hint-skip"
@@ -377,7 +403,7 @@ def main(argv):
         lines.append("JOIN artifacts holeMask=%s skippedIds=%s propIds=%s size=%dx%d background=(%d,%d,%d)"
                      % (hole.path, skipped.path, prop.path, hole.width, hole.height,
                         background[0], background[1], background[2]))
-        lines.append("JOIN unexplainedPixels=%d" % unexplained_pixels)
+        lines.append("JOIN unexplainedPixels=%d invisibleVolumePixels=%d" % (unexplained_pixels, invisible_hits))
     else:
         bucket_pixels = {bucket: None for bucket in BUCKETS}
         class_pixels = {}
