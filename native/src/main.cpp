@@ -13135,7 +13135,14 @@ bool outlineVertexExtent = false;
     const float mx = (triangle.a.x + triangle.b.x + triangle.c.x) * (1.0f / 3.0f) - eye[0];
     const float my = (triangle.a.y + triangle.b.y + triangle.c.y) * (1.0f / 3.0f) - eye[1];
     const float mz = (triangle.a.z + triangle.b.z + triangle.c.z) * (1.0f / 3.0f) - eye[2];
-    return nx * mx + ny * my + nz * mz > 0.0f;
+    // The rasterizer's drawn front face is the one whose emitted normal points
+    // TOWARD the eye: n . (eye - centroid) > 0, i.e. n . (centroid - eye) < 0
+    // because m below is centroid - eye. The previous `> 0` kept back faces and
+    // rejected every drawn front face: on the step-29 include pose all 28
+    // face-trace points read tri=none while the GPU drew the material
+    // (2026-12-01, sign error introduced with ff79365b). Diagnostics only; the
+    // GPU cull is a separate rasterizer state and was never affected.
+    return nx * mx + ny * my + nz * mz < 0.0f;
   };
   // A material-fetch count says how many materials got a tile. It cannot say
   // whether the tile that covers a wall is the wall's own texture, whether the
