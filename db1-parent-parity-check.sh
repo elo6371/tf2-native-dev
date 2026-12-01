@@ -197,7 +197,10 @@ else
 fi
 
 echo "== 3. the probe dump =="
-TICKS=$(tr -d '\r' < "$REFERENCE" | awk -F= '/^tick=[0-9]+/{printf "%s%s", sep, $2; sep=","}')
+# The header line is 'tick=<n> entities=<m>', so with -F= field 2 is
+# '<n> entities' -- the count would be glued onto the tick. Take the first
+# whitespace token and strip its 'tick=' prefix instead.
+TICKS=$(tr -d '\r' < "$REFERENCE" | awk '/^tick=[0-9]+/{t=$1; sub(/^tick=/,"",t); printf "%s%s", sep, t; sep=","}')
 TICK_COUNT=$(printf '%s' "$TICKS" | awk -F, '{print NF}')
 if [ -z "$TICKS" ] || [ "$TICK_COUNT" -lt 1 ]; then
   die "reference-no-ticks" "the reference declares no 'tick=' header: $REFERENCE"

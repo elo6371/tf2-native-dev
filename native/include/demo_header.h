@@ -1100,6 +1100,12 @@ struct DemoNetworkSummary {
   // The caller sets it before scanning (setEntityDormantEnabled); the edge hooks
   // also check it, so a direct call cannot write while the path is disabled.
   bool entityDormantEnabled = false;
+  // CA-02b: a caller that runs the interpolation check with dormancy collection
+  // deliberately OFF (demo_open_probe --entity-interp-red-late) must not have it
+  // re-armed underneath it. appendEntityTransformSamples() arms dormancy as a
+  // late safety net for callers that forgot; this flag says "off was chosen, not
+  // forgotten", so the red control can observe an empty dormant set.
+  bool entityDormantSuppressed = false;
   // CA-01: per-slot PVS residency bitmap (2048 slots; 1 = Leave without Delete)
   // and transition counters, written only when entityDormantEnabled is true.
   std::vector<std::uint8_t> entityDormant;

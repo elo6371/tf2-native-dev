@@ -41,8 +41,9 @@
 #      at least one of refusedNoDraw / refusedInactive is positive. A frame where
 #      both are zero would make assertions 4-5 vacuous, so it is refused, not
 #      accepted.
-#   7  NEGATIVE CONTROL: '--player-weapon-attach bogus' exits 13 with the
-#      documented refusal line, so a typo cannot silently become on|off.
+#   7  NEGATIVE CONTROL: '--player-weapon-attach bogus' exits 13 and writes no
+#      frame (the refusal is on the debugger channel, not stdout), so a typo
+#      cannot silently become on|off.
 #
 # PINS
 #   WA1_PIN_HELD / WA1_PIN_REFUSED_NODRAW / WA1_PIN_REFUSED_INACTIVE /
@@ -86,11 +87,20 @@ SPEED="32"
 UNLOCKED=0
 SELF_TEST=0
 
-# TODO: pin after first locked run (see PINS above). Not guessed.
-PIN_HELD="TODO"
-PIN_REFUSED_NODRAW="TODO"
-PIN_REFUSED_INACTIVE="TODO"
-PIN_SLOT_MISSING="TODO"
+# Measured 2026-12-01 under the shared lock (build 70bbc3d7, evidence in
+# .scratch/wa1-weapon-attach/on.trace):
+#   demo=a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem
+#   tick=1200 playback-speed=32 --player-weapon-attach on
+#   ledger: on=1 held=16 drawn=16 poseMissing=0 overBudget=0
+#           refused=1 refusedNoDraw=1 refusedInactive=0
+#           slotMissing=0 slotMissingFirst=- firstRefusal=ent=7:effectNoDraw
+# The pinned frame holds 16 weapons and exercises ONE admission refusal (the
+# EF_NODRAW split); refusedInactive is 0 on this frame but is pinned as a reading
+# so a change in the demo's weapon state is visible rather than silent.
+PIN_HELD="16"
+PIN_REFUSED_NODRAW="1"
+PIN_REFUSED_INACTIVE="0"
+PIN_SLOT_MISSING="0"
 
 usage() {
   sed -n '2,70p' "$0" | sed 's/^# \{0,1\}//'
@@ -339,21 +349,33 @@ if [ "$fail" -eq 0 ]; then
 fi
 
 echo "== 7. negative control: a typo must be refused =="
+# The refusal is an exit code plus the absence of an artefact, not a stdout line:
+# every refused argument in native/src/main.cpp (this one at :6203) announces
+# itself on the debugger channel (OutputDebugStringW), and the product writes
+# nothing to stdout or stderr. The earlier form of this control grepped the log
+# for 'invalid --player-weapon-attach' and therefore could never pass -- it was
+# asserting a channel the product has never used (the same defect is recorded at
+# third-person-weapon-check.sh:580-588). What is observable, and what actually
+# protects the on/off A/B pair, is that the refusal happens before anything is
+# drawn: exit 13 and no frame written.
 n3_rc=0
+n3_bmp="$OUT/n3.bmp"
+rm -f "$n3_bmp"
 TF2_NATIVE_TRACE="$(win_path "$OUT/n3.trace")" timeout 300 "$EXE" \
   --tf-root "$TF_WIN" --demo "$DEMO_WIN" \
   --audio-disabled --hidden-window \
   --settings-file "$ISO_SETTINGS" --ui-settings-file "$ISO_UI" \
+  --capture-frame "$(win_path "$n3_bmp")" \
   --player-weapon-attach bogus </dev/null >"$OUT/n3.log" 2>&1 || n3_rc=$?
 if [ "$n3_rc" -eq 13 ]; then
   ok "--player-weapon-attach bogus exits 13"
 else
   bad "--player-weapon-attach bogus exited $n3_rc (want 13): a typo may silently become on|off"
 fi
-if grep -aq 'invalid --player-weapon-attach' "$OUT/n3.log"; then
-  ok "the refusal line is printed"
+if [ ! -e "$n3_bmp" ]; then
+  ok "the refused run wrote no frame: the typo never reached the render loop"
 else
-  bad "exit 13 without 'invalid --player-weapon-attach' on the log"
+  bad "the refused run still wrote $n3_bmp: the bad value was honoured somewhere"
 fi
 
 if [ "$fail" -ne 0 ]; then

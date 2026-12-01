@@ -248,6 +248,9 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   // rows with CA-01's bit, so a caller that armed the transform track also sets this
   // before the scan -- and the same reset would otherwise silently disarm it.
   const bool entityDormantEnabled = summary.entityDormantEnabled;
+  // CA-02b: the "off was chosen" marker is configuration too; dropping it across
+  // the reset would let the late safety net re-arm dormancy mid-scan.
+  const bool entityDormantSuppressed = summary.entityDormantSuppressed;
   // task-35: the audit capture is a caller-owned pointer, so it survives the reset
   // for the same reason the retention limits above do. Without this the caller
   // would feed a capture the summary no longer points at and every hook would be
@@ -267,6 +270,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   summary.entityTransformLimits = entityTransformLimits;
   summary.travelledTrackLimits = travelledTrackLimits;
   summary.entityDormantEnabled = entityDormantEnabled;
+  summary.entityDormantSuppressed = entityDormantSuppressed;
   summary.tickAuditCapture = tickAuditCapture;
   summary.wearableSlotCapture = wearableSlotCapture;
   summary.networkProtocol = networkProtocol;
