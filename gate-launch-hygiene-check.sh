@@ -28,7 +28,7 @@
 #
 # WHAT IT DOES NOT SEE (model boundaries, not bugs -- do not report a false PASS)
 #   - Launches made indirectly: python heredocs spawning the exe
-#     (entity-material-check.sh:155 does subprocess.Popen), build-only references.
+#     (entity-material-check.sh:190 does subprocess.Popen), build-only references.
 #     PowerShell launches are no longer silent (see D-50b below), but they are
 #     WARN level: their flags are collected, never ratcheted.
 #   - Flags forwarded through "$@": statically invisible, so an array that ends in
