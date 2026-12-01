@@ -97,6 +97,38 @@ SPEED=8
 # run start from state an earlier run produced, and it is removed on exit so
 # nothing a run leaves behind can influence the next one.
 ISO_DIR=$(mktemp -d) || { echo "cannot create a temporary directory for the run inputs" >&2; exit 2; }
+# Installed immediately, before anything below can exit: the directory above
+# exists now, so a seed failure (or an argument-validation exit) must still
+# remove it. BACKED_UP is empty here; the mutation section fills it later, so
+# the handler is safe to run before any mutation has backed a source up.
+BACKED_UP=()
+# D-57 (2026-11-09): this used to restore EVERY *.bak under $SCRATCH/mut at
+# exit, including files an earlier window had left there. A run that stopped
+# before taking any mutation (missing pins, rc=2) therefore copied 2026-11-08
+# backups from .scratch/t88-budget/mut over native/src/main.cpp and
+# native/src/bsp_map.cpp and silently reverted N20/R3/T97 in the worktree, while
+# printing "a mutation was still applied at exit". BACKED_UP is the only thing
+# the exit trap may touch: what THIS run backed up.
+#
+# A window that dies mid-mutation must not leave the pre-fix behaviour in the
+# source tree: the payload would then be a map that silently loses geometry
+# again, and the only record of it would be this script's own backup. SIGKILL
+# cannot be trapped; anything that can be, is. The compare makes it a no-op
+# after a successful restore.
+restore_all_backups() {
+  local path bak
+  (( ${#BACKED_UP[@]} )) || return 0
+  for path in "${BACKED_UP[@]}"; do
+    bak="${SCRATCH-}/mut/$(basename "$path").bak"
+    [[ -e $bak ]] || continue
+    if ! cmp -s "$bak" "$path"; then
+      cp "$bak" "$path"
+      echo "  EXIT-RESTORE $path (this window edited it and did not restore it)" >&2
+    fi
+  done
+}
+cleanup_run_inputs() { [[ -n ${ISO_DIR:-} ]] && rm -rf "$ISO_DIR"; return 0; }
+trap 'restore_all_backups; cleanup_run_inputs' EXIT
 SETTINGS_FILE=$ISO_DIR/settings.ini
 UI_FILE=$ISO_DIR/ui.ini
 . "$(dirname "$0")/verify-iso.sh"
@@ -391,14 +423,7 @@ judge_map() { # judge_map <map> -> 0 when every assertion held
 # Each mutation edits one line of the source, rebuilds, and requires the gate to
 # go red AT A NAMED ASSERTION. Then the source is restored byte-identically, the
 # product is rebuilt, and the gate must come back green with the same pins.
-# D-57 (2026-11-09): this used to restore EVERY *.bak under $SCRATCH/mut at
-# exit, including files an earlier window had left there. A run that stopped
-# before taking any mutation (missing pins, rc=2) therefore copied 2026-11-08
-# backups from .scratch/t88-budget/mut over native/src/main.cpp and
-# native/src/bsp_map.cpp and silently reverted N20/R3/T97 in the worktree, while
-# printing "a mutation was still applied at exit". The list below is the only
-# thing the exit trap may touch: what THIS run backed up.
-BACKED_UP=()
+# (The D-57 exit-restore notes now live with the trap, installed above.)
 source_backup() {
   mkdir -p "$SCRATCH/mut"
   cp "$1" "$SCRATCH/mut/$(basename "$1").bak"
@@ -412,25 +437,6 @@ source_restore() {
   fi
   return 0
 }
-# A window that dies mid-mutation must not leave the pre-fix behaviour in the
-# source tree: the payload would then be a map that silently loses geometry
-# again, and the only record of it would be this script's own backup. SIGKILL
-# cannot be trapped; anything that can be, is. The compare makes it a no-op
-# after a successful restore.
-restore_all_backups() {
-  local path bak
-  (( ${#BACKED_UP[@]} )) || return 0
-  for path in "${BACKED_UP[@]}"; do
-    bak="$SCRATCH/mut/$(basename "$path").bak"
-    [[ -e $bak ]] || continue
-    if ! cmp -s "$bak" "$path"; then
-      cp "$bak" "$path"
-      echo "  EXIT-RESTORE $path (this window edited it and did not restore it)" >&2
-    fi
-  done
-}
-cleanup_run_inputs() { [[ -n ${ISO_DIR:-} ]] && rm -rf "$ISO_DIR"; return 0; }
-trap 'restore_all_backups; cleanup_run_inputs' EXIT
 
 edit_source() { # edit_source <file> <old> <new>  (exactly one occurrence)
   "$PYTHON" - "$1" "$2" "$3" <<'PYEDIT'

@@ -235,7 +235,8 @@ evidence_missing() { # evidence_missing <present|nonempty> <name>...
 #   install_cli_probe is NOT the product: it links install_lifecycle.cpp only,
 #   opens no settings file, and rejects unknown arguments (exit 2), so it is
 #   launched without the flags.
-# One mktemp directory per run, removed by cleanup() below. settings.ini is seeded
+# One mktemp directory per run, removed by cleanup() below, whose trap is
+# installed as soon as the directory exists (before the seed can fail). settings.ini is seeded
 # from the tracked gate fixture, never from the operator's profile: two runs must
 # start from the same input, and an empty file is NOT the defaults (verify-iso.sh:
 # preset falls back to 0 = Performance). ui.ini stays empty -- the product creates
@@ -243,6 +244,34 @@ evidence_missing() { # evidence_missing <present|nonempty> <name>...
 # exist before the first launch, so the override cannot fail on a machine that
 # never ran the product.
 INPUTS="$(mktemp -d "${TMPDIR:-/tmp}/tf2-build-identity-settings.XXXXXX")" || exit 2
+
+# Installed here, before anything below can exit: the mktemp directory above
+# exists now, so a seed failure (or any later exit) must still remove it.
+# Every variable the handler reads is guarded, because at this point PROBE_*
+# has not been initialised yet (set -u).
+cleanup() {
+  local rc=$?
+  # The per-run settings copies: after this, nothing this gate launched can be
+  # pointed at the machine's real %LOCALAPPDATA%/TF2 Demo Player/ files again.
+  [ -n "${INPUTS-}" ] && rm -rf "$INPUTS"
+  if [ -f "${SCRATCH-}/probe-doc.backup" ] && [ -n "${PROBE_TRACKED-}" ]; then
+    cp "$SCRATCH/probe-doc.backup" "$PROBE_TRACKED" 2>/dev/null
+    echo "  (exit cleanup: restored $PROBE_TRACKED from the gate's own backup)"
+    rm -f "$SCRATCH/probe-doc.backup"
+  fi
+  if [ -n "${PROBE_UNTRACKED-}" ]; then rm -f "$PROBE_UNTRACKED"; fi
+  # D-54 3b/5 edits a COMPILED input (native/src/main.cpp). If the gate is
+  # interrupted between the edit and the inline restore, the tree would be left
+  # with a modified source -- so the same backup is restored here as well.
+  if [ -f "${SCRATCH-}/probe-source.backup" ] && [ -n "${PROBE_SOURCE-}" ] && [ -f "${PROBE_SOURCE-}" ]; then
+    cp "$SCRATCH/probe-source.backup" "$PROBE_SOURCE" 2>/dev/null
+    echo "  (exit cleanup: restored $PROBE_SOURCE from the gate's own backup)"
+    rm -f "$SCRATCH/probe-source.backup"
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT INT TERM
+
 . "$REPO/verify-iso.sh"
 iso_seed_gate_settings "$INPUTS" || {
   echo "FATAL: cannot seed the isolated gate settings" >&2; exit 2; }
@@ -278,29 +307,6 @@ ver_field() {
 count_field() { grep -cE "(^|[[:space:]])$2=" "$1"; }
 count_line() { sed -n "$2p" "$1" | grep -c .; }
 shasum() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
-
-cleanup() {
-  local rc=$?
-  # The per-run settings copies: after this, nothing this gate launched can be
-  # pointed at the machine's real %LOCALAPPDATA%/TF2 Demo Player/ files again.
-  [ -n "${INPUTS-}" ] && rm -rf "$INPUTS"
-  if [ -f "$SCRATCH/probe-doc.backup" ] && [ -n "${PROBE_TRACKED-}" ]; then
-    cp "$SCRATCH/probe-doc.backup" "$PROBE_TRACKED" 2>/dev/null
-    echo "  (exit cleanup: restored $PROBE_TRACKED from the gate's own backup)"
-    rm -f "$SCRATCH/probe-doc.backup"
-  fi
-  if [ -n "${PROBE_UNTRACKED-}" ]; then rm -f "$PROBE_UNTRACKED"; fi
-  # D-54 3b/5 edits a COMPILED input (native/src/main.cpp). If the gate is
-  # interrupted between the edit and the inline restore, the tree would be left
-  # with a modified source -- so the same backup is restored here as well.
-  if [ -f "$SCRATCH/probe-source.backup" ] && [ -n "${PROBE_SOURCE-}" ] && [ -f "${PROBE_SOURCE-}" ]; then
-    cp "$SCRATCH/probe-source.backup" "$PROBE_SOURCE" 2>/dev/null
-    echo "  (exit cleanup: restored $PROBE_SOURCE from the gate's own backup)"
-    rm -f "$SCRATCH/probe-source.backup"
-  fi
-  exit "$rc"
-}
-trap cleanup EXIT INT TERM
 
 build_targets() { # <log-suffix>
   # D-54: tf2_identity is the ALL target that refreshes the two .identity
