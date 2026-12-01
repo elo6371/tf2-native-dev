@@ -19424,15 +19424,17 @@ bool outlineVertexExtent = false;
     if (spectateSnapshotDrawable && spectateSceneTick >= 0) {
       // The live speed, not a constant: the seek bound is derived from it, so a
       // 16x replay reads as continuous playback instead of a seek on every frame.
-      // D-95 (S): with a capture armed the handover runs on the tick-derived clock,
-      // so the camera position at the pin no longer depends on how many frames the
-      // run took to get there. Every other run still passes wallSeconds: the
-      // frozen-clock handover assertions (spectate-check section 8) read that, and
-      // freezing that clock when the demo is paused would turn them red.
+      // D-95 (S): with a capture armed the camera position at the pin must not
+      // depend on how many frames the run took to get there, so the director's
+      // position/seek clock is tick-derived. The HANDOVER, however, is real
+      // elapsed time: feeding it the tick clock (128 ticks = 1.92 s per drawn
+      // frame) closed every 0.3 s transition on the next frame and froze it
+      // while paused (step 27 regression). transitionSeconds therefore carries
+      // the wall clock, including while the demo is paused.
       const double directorSeconds = (captureArmed && captureTick >= 0)
         ? captureDirectorSeconds : wallSeconds;
       g_spectateDirector.update(directorSeconds, spectateSlots, spectateDirectorHandle, spectateSceneTick,
-                                static_cast<double>(g_playback.speed));
+                                static_cast<double>(g_playback.speed), wallSeconds);
       // U4 step 3: pane 1's director runs on the SAME snapshot and the same scene
       // tick as pane 0's, which is what keeps the two panes seeking together. The
       // director handle 0 is deliberate: the recording names ONE observer target
@@ -19440,7 +19442,7 @@ bool outlineVertexExtent = false;
       // from its own pick and never from the recording's camera.
       if (g_paneSplit) {
         g_pane1Director.update(directorSeconds, spectateSlots, 0, spectateSceneTick,
-                               static_cast<double>(g_playback.speed));
+                               static_cast<double>(g_playback.speed), wallSeconds);
         // The director's verdict on this frame's pick is only readable now.
         if (g_pane1PickAwaiting >= 0) {
           const bool accepted = g_pane1Director.manualPicks() != g_pane1PickAcceptedBefore;

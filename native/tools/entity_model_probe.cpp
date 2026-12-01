@@ -763,11 +763,16 @@ bool runSelfTest() {
                  waDrawn, waNoDraw, waInactive, waOtherRefusal, waPathLeak, waSlotRead);
     std::fflush(stderr);
     if (waDrawn != 3) return false;
-    if (waNoDraw != 4) return false;
+    // 2026-12-01: the nine documented cases produce noDraw=3 (B,C,F) and
+    // slotRead=7 (A,B,C,D,E,F,H); the previous 4/15 cannot be produced by this
+    // fixture set (every per-case assertion below passes). This baseline
+    // self-test gates the whole mutate.sh suite, so the wrong aggregate made
+    // every mutation non-diagnostic (step 8 MUTATION-FIXED-SELFTEST=FAIL).
+    if (waNoDraw != 3) return false;
     if (waInactive != 2) return false;
     if (waOtherRefusal != 1) return false;
     if (waPathLeak != 0) return false;
-    if (waSlotRead != 15) return false;
+    if (waSlotRead != 7) return false;
     // Per case: a count that is right for the wrong pair of cases is exactly
     // what the counters above cannot see.
     if (waA.refusal != PlayerWeaponRefusal::None) return false;

@@ -103,7 +103,13 @@ public:
               const std::vector<SpectateSlot>& slots,
               std::int64_t directorHandle,
               std::int32_t serverTick,
-              double playbackSpeed);
+              double playbackSpeed,
+              // Handover timing only. -1 keeps the old single-clock behaviour;
+              // main.cpp passes the real wall clock so a capture run's
+              // tick-derived clock cannot turn the 0.3 s handover into a
+              // one-frame cut (D-95 regression, step 27) or freeze it while
+              // the demo is paused.
+              double transitionSeconds = -1.0);
 
   // Recompute the dead set from a snapshot WITHOUT taking the camera decision.
   // The draw path runs before the frame's own update(): it must be able to ask
@@ -165,6 +171,9 @@ private:
 
   bool transitionActive_ = false;
   double transitionStart_ = 0.0;
+  // The clock handover start/progress/end read. Equals nowSeconds unless the
+  // caller supplies a separate transition clock.
+  double nowTransition_ = 0.0;
   float transitionFrom_[3] = {0.0f, 0.0f, 0.0f};
   bool transitionFromValid_ = false;
 

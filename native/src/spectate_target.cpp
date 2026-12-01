@@ -65,12 +65,16 @@ void SpectateDirector::update(double nowSeconds,
                               const std::vector<SpectateSlot>& slots,
                               std::int64_t directorHandle,
                               std::int32_t serverTick,
-                              double playbackSpeed) {
+                              double playbackSpeed,
+                              double transitionSeconds) {
   ++frames_;
   const double frameSeconds = hasLastNow_ && nowSeconds > lastNow_ ? nowSeconds - lastNow_ : 0.0;
   lastNow_ = nowSeconds;
   hasLastNow_ = true;
   now_ = nowSeconds;
+  // Only the handover reads this clock. Everything that decides the camera's
+  // position at a pinned tick keeps using nowSeconds.
+  nowTransition_ = transitionSeconds >= 0.0 ? transitionSeconds : nowSeconds;
 
   // ---- 1. a new timeline? ------------------------------------------------
   // A tick that goes backwards, or one that jumps further than continuous
@@ -201,7 +205,7 @@ void SpectateDirector::update(double nowSeconds,
     // the camera still the instant the last player dies would be a cut, and the
     // task asks for the opposite: no jump, no default orbit, no world origin.
     if (transitionActive_) {
-      const double elapsed = nowSeconds - transitionStart_;
+      const double elapsed = nowTransition_ - transitionStart_;
       // The zero-length guard is a static_assert in transitionProgress().
       const double t = elapsed / kHandoverSeconds;
       if (!(t < 1.0)) transitionActive_ = false;
@@ -232,7 +236,7 @@ void SpectateDirector::update(double nowSeconds,
         focusValid_ = true;
       } else {
         ++handovers_;
-        transitionStart_ = nowSeconds;
+        transitionStart_ = nowTransition_;
         transitionFrom_[0] = focus_[0];
         transitionFrom_[1] = focus_[1];
         transitionFrom_[2] = focus_[2];
@@ -246,7 +250,7 @@ void SpectateDirector::update(double nowSeconds,
   const SpectateSlot* live = nullptr;
   const bool haveLive = target_ >= 0 && slotFor(target_, slots, &live) && live->hasOrigin;
   if (transitionActive_) {
-    const double elapsed = nowSeconds - transitionStart_;
+    const double elapsed = nowTransition_ - transitionStart_;
     // The zero-length guard is a static_assert in transitionProgress().
     double t = elapsed / kHandoverSeconds;
     if (!(t > 0.0)) t = 0.0; // a clock reading older than the start is a new epoch
@@ -313,7 +317,7 @@ double SpectateDirector::transitionProgress() const {
   // The invariant still matters (it guards the division below), so it is checked
   // where it belongs -- at compile time.
   static_assert(kHandoverSeconds > 0.0, "a zero-length handover would divide by zero");
-  double t = (now_ - transitionStart_) / kHandoverSeconds;
+  double t = (nowTransition_ - transitionStart_) / kHandoverSeconds;
   if (!(t > 0.0)) return 0.0;
   if (t > 1.0) return 1.0;
   return t;
