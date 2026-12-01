@@ -36,9 +36,12 @@
 #include <vector>
 
 #include "demo_header.h"
+#include "entity_model.h"
 #include "keybinds.h"
 #include "native_ui.h"
 #include "install_lifecycle.h"
+#include "playback_hud.h"
+#include "playback_state.h"
 #include "target_identity.h"
 
 namespace tf2::native {
@@ -47,6 +50,7 @@ class Renderer;
 class AudioEventScheduler;
 class SoundEventTimeline;
 class SpectateDirector;
+struct GameplayFxReading;
 struct AssetRoot;
 struct PersistentSettings;
 }  // namespace tf2::native
@@ -215,6 +219,55 @@ struct CameraEyeSummaryInputs {
 
 void printExitSummaries(const ExitSummaryInputs& inputs);
 void printCameraEyeSummary(const CameraEyeSummaryInputs& inputs);
+
+// ---------------------------------------------------- hud shell (G0-3)
+// Moved out of wWinMain (2026-12-02) as pure code motion: the per-frame camera
+// trace, playback-state push, controls sync, results click, title/minimap/
+// timeline/broadcast and hudApplyLive keep their order and trace text. The
+// writeMetrics lambda stays in main; its call follows this function.
+struct FramePanels {
+  HWND window;
+  tf2::native::NativeUiController& nativeUi;
+  tf2::native::PlaybackHudState& hudState;
+  std::vector<tf2::native::EntityState>& currentEntityStates;
+  tf2::native::DemoNetworkSummary& demoNetworkSummary;
+  const tf2::native::DemoHeader& demoHeader;
+  tf2::native::SpectateDirector& spectateDirector;
+  bool hudOff;
+  bool hudLive;
+  const std::filesystem::path& captureFramePath;
+  std::int32_t spectateSceneTick;
+  bool cameraTraceReady;
+  bool cameraTraceDeferred;
+  const char* cameraTraceMode;
+  bool cameraTraceHasTarget;
+  const float (&cameraTraceEye)[3];
+  float cameraTracePitch;
+  float cameraTraceYaw;
+  const char* cameraTraceSource;
+  std::uint64_t& uiUpdateCalls;
+  const std::uint32_t& cameraFollows;
+  std::uint32_t& cameraHoldsNoTarget;
+  const std::uint32_t& cameraFreezeFrames;
+  std::int32_t& spectateLastTarget;
+  std::int32_t& spectateLastTransitioning;
+  double& spectateLastProgress;
+  std::int32_t& spectateManualTarget;
+  bool spectateShowCorpses;
+  bool& minimapPoseValid;
+  std::string& minimapPoseMap;
+  float& minimapPoseEyeX;
+  float& minimapPoseEyeY;
+  float& minimapPoseYaw;
+  std::function<bool()> refreshWindowTitle;
+  std::uint64_t& titleUpdateCalls;
+  bool hudMinimapCli;
+  bool hudBroadcastCli;
+  const tf2::native::GameplayFxReading& gameplayFxReading;
+  bool gameplayFxReadingValid;
+  int hudTimelineEntity;
+};
+void pushFramePanels(FramePanels& panels);
 
 // ----------------------------------------------------- installer lifecycle
 // T37 (moved out of main.cpp:72-151): four modes, not "a playback run with a

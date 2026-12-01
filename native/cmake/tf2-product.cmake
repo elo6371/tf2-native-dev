@@ -30,6 +30,9 @@ add_executable(tf2_demo_native WIN32
   # G0-2b (2026-12-02): the exit summaries and the eye counters moved out of
   # wWinMain as pure code motion -- statements, order and trace text verbatim.
   src/diagnostics.cpp
+  # G0-3 (2026-12-02): the per-frame HUD/camera block moved out of wWinMain as
+  # pure code motion -- statements, order and trace text verbatim.
+  src/hud_shell.cpp
   # T76: the two translation units split out of main.cpp -- the trace
   # checkpoint channel and the T37 installer lifecycle -- with their shared
   # declarations in src/main_internal.h. Code motion only: the command line,
