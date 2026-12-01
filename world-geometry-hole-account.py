@@ -141,6 +141,25 @@ def match_mask(frame, colour):
     return out
 
 
+def match_flat_shades(frame, colour, max_multiple=8):
+    """1 where the pixel is the flat colour or a clamped integer multiple of it.
+
+    --world-flat paints (0.35,0.62,0.38). Where coincident/overlapping world
+    triangles are drawn the same debug pass blends that colour k times, so a
+    drawn pixel can be clamp(k*C): measured on cp_sultry (D-21 Step A,
+    2026-12-01) ex1 (89,158,97), 2x (178,255,194) and 3x (255,255,255).
+    Matching only 1x counted 341 drawn pixels as missing. This accepts the same
+    world colour at any k; it does not accept any other colour."""
+    shades = {tuple(min(255, k * c) for c in colour) for k in range(1, max_multiple + 1)}
+    out = bytearray(frame.width * frame.height)
+    pixels = frame.pixels
+    for index in range(len(out)):
+        at = index * 3
+        if (pixels[at], pixels[at + 1], pixels[at + 2]) in shades:
+            out[index] = 1
+    return out
+
+
 def luminance(pixels, at):
     return 0.299 * pixels[at] + 0.587 * pixels[at + 1] + 0.114 * pixels[at + 2]
 
@@ -290,11 +309,11 @@ def main(argv):
     # leaves, so the clear colour never appears and that test marks the whole
     # frame drawn on all five maps.
     def present(frame):
-        return match_mask(frame, flat_colour)
+        return match_flat_shades(frame, flat_colour)
 
     present_all_off = present(frames["flat-novis-nocull"])
     present_base = present(frames["flat-base"])
-    sky_mask = match_mask(frames["sky-faces"], flat_colour)
+    sky_mask = match_flat_shades(frames["sky-faces"], flat_colour)
     total = width * height
 
     # T23's 38,328 excludes the overlay: the `none` frame is the frame with no

@@ -1,0 +1,12 @@
+# D-21 Step A present() regression (2026-12-01)
+cp_sultry bad tick (matrix-2000, fixed):
+HOLE totals missing=11497 sky=11497 unexplained=0 skyOnDrawn=172171 skyOnDrawnUnmeasured=172171
+HOLE split open=11367 enclosed=130 enclosedUnexplained=0 components=9
+
+known-good tick (committed t26 pl_odyssey, fixed):
+HOLE totals missing=95892 sky=95892 unexplained=0 skyOnDrawn=715815 skyOnDrawnUnmeasured=715815
+HOLE split open=91258 enclosed=4634 enclosedUnexplained=0 components=3
+
+synthetic 20x20 clear positive control (must stay red):
+HOLE totals missing=96292 sky=95892 unexplained=400 skyOnDrawn=715415 skyOnDrawnUnmeasured=715415
+HOLE split open=91258 enclosed=5034 enclosedUnexplained=400 components=4

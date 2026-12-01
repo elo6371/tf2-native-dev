@@ -1,0 +1,20 @@
+JOIN unexplained=0 seamFaces=0 probeRows=664
+JOIN artifacts holeMask=D:/TF2_Native_Worktrees/t117-merge/.scratch/d21/matrix-2000/analysis-fixed/hole-mask.bmp skippedIds=D:/TF2_Native_Worktrees/t117-merge/.scratch/d21/matrix-2000/skipped-ids.bmp propIds=D:/TF2_Native_Worktrees/t117-merge/.scratch/d21/matrix-2000/prop-ids.bmp size=1264x681 background=(14,18,22)
+JOIN unexplainedPixels=0 invisibleVolumePixels=0
+JOIN bucket=name faces triangles seamFacesMatched pixels
+BUCKET name=skipped-brush faces=318 triangles=664 seamFacesMatched=0 pixels=0
+BUCKET name=nodraw|hint-skip faces=0 triangles=0 seamFacesMatched=0 pixels=0
+BUCKET name=prop_static faces=0 triangles=0 seamFacesMatched=0 pixels=0 reason=prop-id pixels are not faces in the probe dump
+BUCKET name=true_bsp_void faces=0 triangles=0 seamFacesMatched=0 pixels=0 reason=residual: unexplained minus skipped/prop hits
+BUCKET_CLASS name=skipped-brush className=func_door faces=68 triangles=136 pixels=0
+BUCKET_CLASS name=skipped-brush className=func_nobuild faces=24 triangles=48 pixels=0
+BUCKET_CLASS name=skipped-brush className=func_nogrenades faces=12 triangles=24 pixels=0
+BUCKET_CLASS name=skipped-brush className=func_regenerate faces=24 triangles=48 pixels=0
+BUCKET_CLASS name=skipped-brush className=func_respawnroom faces=36 triangles=72 pixels=0
+BUCKET_CLASS name=skipped-brush className=func_respawnroomvisualizer faces=8 triangles=16 pixels=0
+BUCKET_CLASS name=skipped-brush className=trigger_apply_impulse faces=32 triangles=80 pixels=0
+BUCKET_CLASS name=skipped-brush className=trigger_capture_area faces=36 triangles=84 pixels=0
+BUCKET_CLASS name=skipped-brush className=trigger_multiple faces=60 triangles=120 pixels=0
+BUCKET_CLASS name=skipped-brush className=trigger_push faces=18 triangles=36 pixels=0
+JOIN overlap skippedAndProp=0 (skipped wins the bucket)
+JOIN done=1 buckets=0 unattributed=0
