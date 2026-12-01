@@ -22,10 +22,13 @@
 #   3  demo_open_probe emits a 'parent_rows tick=... rows=...' summary for every
 #      tick the reference names, and at least one 'parent_row' row. A missing
 #      summary/row is a FAIL, never an empty comparison.
-#   4  The comparator's verdict is exactly DB1-PARENT-PARITY=PASS (rc 0), which
-#      already means: tick sets equal, every reference row paired, every paired
-#      world delta <= 1.0, parent index and attachment equal, no malformed rows.
-#      This gate adds no tolerance of its own.
+#   4  The comparator's verdict is exactly DB1-PARENT-PARITY=PASS (rc 0). Its
+#      full PASS condition is: every reference row paired and within 1.0 unit,
+#      AND over == unpaired == product_only == 0. product_only (rows the product
+#      emits that the reference never names) is a failure too, alongside parent
+#      index, attachment and malformed-row checks
+#      (native/tools/db1_parent_parity.py:177-185). This gate adds no tolerance
+#      of its own.
 #
 # THE TICK LIST IS READ FROM THE REFERENCE
 #   The audit note for this task names ticks 11871,14901,17199, but the dump on
@@ -68,6 +71,11 @@ DEMO_SHA="7e047aff1f7743915e355eac907a95dc3d981aa0fae5591b6b15346fb77dc4a3"
 REFERENCE="/d/tmp-analyser/db1-harness/out/parents-3ticks.txt"
 # sha256 of the DB-1 reference dump on disk (2026-12-01). A regenerated dump is
 # a new pin, not a silent substitution.
+#
+# ACCOUNTING CORRECTION (follow-up to ba09894f): that commit's message said
+# "434/442 rows agree <=1.0", which overstates the result. The honest reading of
+# the .scratch regenerated comparison is: paired=434, of which 430 are within
+# 1.0 (4 exceed it); plus product_only=1589 (all unparented). The gate stays RED.
 REFERENCE_SHA="4dedc9db4e67a3b3aa05874c578034ebf08857d71c5ffe3868782116a021bf7e"
 TF_ROOT="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 OUT="$REPO_ROOT/evidence/db1-parent-parity"

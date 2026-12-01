@@ -47,10 +47,12 @@
 #
 # PINS
 #   WA1_PIN_HELD / WA1_PIN_REFUSED_NODRAW / WA1_PIN_REFUSED_INACTIVE /
-#   WA1_PIN_SLOT_MISSING are "TODO" until the first locked run measures the
-#   pinned frame. A TODO pin is a FAIL ('reason=pin-not-set'), never a skip:
-#   this gate's whole subject is a number, and a number this file invents is
-#   not evidence. Pin them from that run, then commit the values.
+#   WA1_PIN_SLOT_MISSING are populated from the first locked run
+#   (held=16 refusedNoDraw=1 refusedInactive=0 slotMissing=0). A pin left as
+#   "TODO" (or one the run no longer reproduces) is a FAIL, never a skip: the
+#   helper prints "TODO: pin after first locked run" / "PIN MISMATCH", sets
+#   fail=1, and the gate ends `verdict FAIL "tick=..."`. This gate's whole
+#   subject is a number, and a number this file invents is not evidence.
 #
 # RUNNING
 #   It launches the product, so it must run under the shared host lock and be
