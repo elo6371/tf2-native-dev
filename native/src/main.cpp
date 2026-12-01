@@ -6308,6 +6308,8 @@ bool outlineVertexExtent = false;
   if (g_cliAmbientBoostGiven) persistent.render.ambientBoost = g_cliAmbientBoostRequested;
   // LT-2: same cluster, same reason -- applied after `--quality` replaced settings.
   if (g_cliWorldLightsBspGiven) persistent.render.worldlightsBsp = g_cliWorldLightsBspRequested;
+  // CA-03: same cluster, same reason -- applied after `--quality` replaced settings.
+  if (g_cliWorldLightmapEncodeGiven) persistent.render.worldLightmapEncodeGamma = g_cliWorldLightmapEncodeRequested;
   if (worldSpecularGiven) persistent.render.specular = worldSpecularRequested;
   if (worldBumpGiven) persistent.render.bumpMapping = worldBumpRequested;
   if (worldMaterialBumpGiven) persistent.render.materialBump = worldMaterialBumpRequested;
@@ -6460,6 +6462,12 @@ bool outlineVertexExtent = false;
     // LT-2: --worldlights-bsp takes on|off only; a typo must not draw the
     // ordinary frame and be reported as "the switch did nothing".
     OutputDebugStringW(L"TF2 Demo Player: invalid --worldlights-bsp; it takes on or off and nothing else.\n");
+    return 13;
+  }
+  if (g_cliWorldLightmapEncodeRejected > 0) {
+    // CA-03: --world-lightmap-encode takes linear|gamma only; a typo must not
+    // draw the ordinary frame and be reported as "the switch did nothing".
+    OutputDebugStringW(L"TF2 Demo Player: invalid --world-lightmap-encode; it takes linear or gamma and nothing else.\n");
     return 13;
   }
   renderer.setSettings(persistent.render);
@@ -8181,7 +8189,7 @@ bool outlineVertexExtent = false;
     constexpr std::size_t kWorldTriangleCapacity = 400000;
     tf2::native::BspParser::parse(mapBytes, displayMap, kWorldTriangleCapacity, 4096,
       worldKeepMapWinding, worldFlipDispWinding, worldExtraStaticClasses,
-      worldDynamicBrushRequested);
+      worldDynamicBrushRequested, persistent.render.worldLightmapEncodeGamma);
     // T88: the budget as a reading, on the map-load path, so every run -- a
     // probe, a normal window, a --capture-frame -- carries it. state=within with
     // requested <= capacity is the pass; state=truncated names the first face
@@ -10955,6 +10963,9 @@ bool outlineVertexExtent = false;
     // T17: this one changes a draw-time constant, not the upload. It is set here
     // so the reading and the frames of one run describe one configuration.
     renderer.setWorldLightmapEnabled(worldLightmapGiven ? worldLightmapRequested : true);
+    // CA-03: the shader's decode arm follows what the parse ACTUALLY packed, not
+    // the request alone (a map that packed no face must not claim an encoding).
+    renderer.setWorldLightmapGammaEncoded(displayMap.lightmapGammaEncoded);
     // T27: the three feature switches, for the same reason -- all three decide
     // what the upload contains (which feature atlases exist and which vertex
     // bits are set), so setting them after the upload would produce a frame that
@@ -13565,7 +13576,11 @@ bool outlineVertexExtent = false;
               lu * static_cast<float>(displayMap.lightmapAtlasWidth) - 0.5f,
               lv * static_cast<float>(displayMap.lightmapAtlasHeight) - 0.5f, lightTexel)) {
           for (int c = 0; c < 3; ++c) {
-            const float linear = static_cast<float>(lightTexel[c]) / 255.0f;
+            float linear = static_cast<float>(lightTexel[c]) / 255.0f;
+            // CA-03: mirror the shader decode before the same display encode.
+            if (displayMap.lightmapGammaEncoded) {
+              linear = std::pow(std::max(linear, 0.0f), 2.2f) * 2.0f;
+            }
             light[c] = std::pow(std::max(linear, 0.0f), 1.0f / 2.2f);
           }
         }
@@ -14029,7 +14044,11 @@ bool outlineVertexExtent = false;
               static_cast<unsigned>(texel[2]));
             float encoded = 0.0f;
             for (int channel = 0; channel < 3; ++channel) {
-              const float linear = static_cast<float>(texel[channel]) / 255.0f;
+              float linear = static_cast<float>(texel[channel]) / 255.0f;
+              // CA-03: mirror the shader decode before the display encode.
+              if (displayMap.lightmapGammaEncoded) {
+                linear = std::pow(std::max(linear, 0.0f), 2.2f) * 2.0f;
+              }
               encoded += std::pow(std::max(linear, 0.0f), 1.0f / 2.2f);
             }
             lightFactor = encoded / 3.0f;
