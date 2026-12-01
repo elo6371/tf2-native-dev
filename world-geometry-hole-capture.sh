@@ -687,6 +687,16 @@ capture world-ids --world-face-id "${WATER[@]}" || fail=1
 # id at all -- the cull-on frame leaves the skybox colour there -- and the trace
 # would report "nothing" where the map has a face.
 capture world-ids-nocull --world-face-id --no-world-cull "${WATER[@]}" || fail=1
+# D-21 Step 28 (2026-12-01): the two id images the skipped-face attribution
+# reads at every missing&&!sky_mask pixel. skipped-ids uses the same camera,
+# world box and id encoding as world-ids; --no-world-cull matches the no-cull
+# definition of `missing` the account uses (flat-novis-nocull). prop-ids keeps
+# only BSP static props in the entity pass and writes encodeEntityId(ordinal)
+# into their colour; --no-world-sky keeps a sampled sky out of the (id,0,0)
+# test, and --world-water off is the matrix's existing condition.
+SKIPPED=(--world-hole-classify --world-geometry skipped --world-face-id --no-world-cull "${WATER[@]}")
+capture skipped-ids "${SKIPPED[@]}" || fail=1
+capture prop-ids --world-prop-id --no-world-sky "${WATER[@]}" || fail=1
 
 if [ "$VALIDATE" = 1 ]; then
   if [ "$fail" -ne 0 ]; then

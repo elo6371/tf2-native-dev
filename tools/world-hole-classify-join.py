@@ -172,7 +172,11 @@ def parse_hole_account(path):
                 totals["unexplained"] = int(match.group(1))
             match = re.search(r"\bHOLE background\b.*clear_colour=\((\d+),(\d+),(\d+)\)", line)
             if match:
-                background = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+                # world-geometry-hole-account.py prints the measured clear colour
+                # in raw FILE order (B,G,R), not RGB (its mode_colour keeps the
+                # BMP bytes unchanged). Reverse to true RGB so is_background's
+                # pixels[at+2]=R / pixels[at]=B comparisons are correct.
+                background = (int(match.group(3)), int(match.group(2)), int(match.group(1)))
             match = re.search(r"\bHOLE masks\b.*\bmissing=(\d+).*skyFaceCoverage=(\d+)", line)
             if match:
                 totals["missing"] = int(match.group(1))

@@ -4590,7 +4590,7 @@ bool outlineVertexExtent = false;
   // `sky`: the BSP's sky-brush polygons, through the same camera and transform,
   // which is what turns "this pixel is empty" into "this pixel is the map's
   // sky" without guessing from a colour.
-  enum class WorldGeometryFilter { All, Terrain, Sky, None };
+  enum class WorldGeometryFilter { All, Terrain, Sky, Skipped, None };
   WorldGeometryFilter worldGeometry = WorldGeometryFilter::All;
   // Diagnostic (W-1 step 2): parse with the displacement reversal disabled.
   // Scanned before the argument chain so that chain's nesting depth is unchanged
@@ -4603,6 +4603,23 @@ bool outlineVertexExtent = false;
   for (int keepWindingArg = 1; keepWindingArg < argumentCount; ++keepWindingArg) {
     if (wcscmp(arguments[keepWindingArg], L"--world-keep-map-winding") == 0) worldKeepMapWinding = true;
     if (wcscmp(arguments[keepWindingArg], L"--world-flip-disp-winding") == 0) worldFlipDispWinding = true;
+  }
+  // D-21 Step 28 (2026-12-01), owner ruling: read-only skipped-face diagnostic.
+  // Both switches are pre-scanned for the same C1061 reason the two flags above
+  // are. --world-hole-classify is the ONLY caller that passes
+  // collectSkippedForAudit=true to BspParser::parse; every other run takes the
+  // parse it took before the parameter existed. --world-prop-id selects the
+  // renderer's prop-id view and its instance filter; it writes no product pixel
+  // when absent.
+  bool worldHoleClassifyRequested = false;
+  for (int diagnosticArg = 1; diagnosticArg < argumentCount; ++diagnosticArg) {
+    if (wcscmp(arguments[diagnosticArg], L"--world-hole-classify") == 0) {
+      worldHoleClassifyRequested = true;
+    }
+    if (wcscmp(arguments[diagnosticArg], L"--world-prop-id") == 0) {
+      ++worldDebugViewGiven;
+      worldDebugView = tf2::native::kWorldDebugViewPropId;
+    }
   }
   // M4 gate: brush-model classes to draw for one run, on top of the static whitelist.
   // Scanned before the argument chain for the same C1061 reason as the flag above.
@@ -5585,6 +5602,7 @@ bool outlineVertexExtent = false;
         if (wcscmp(arguments[++i], L"all") == 0) worldGeometry = WorldGeometryFilter::All;
         else if (wcscmp(arguments[i], L"terrain") == 0) worldGeometry = WorldGeometryFilter::Terrain;
         else if (wcscmp(arguments[i], L"sky") == 0) worldGeometry = WorldGeometryFilter::Sky;
+        else if (wcscmp(arguments[i], L"skipped") == 0) worldGeometry = WorldGeometryFilter::Skipped;
         else if (wcscmp(arguments[i], L"none") == 0) worldGeometry = WorldGeometryFilter::None;
         else ++invalidWorldGeometryArgument;
       } else if (wcscmp(arguments[i], L"--world-geometry") == 0) {
@@ -8181,7 +8199,7 @@ bool outlineVertexExtent = false;
     constexpr std::size_t kWorldTriangleCapacity = 400000;
     tf2::native::BspParser::parse(mapBytes, displayMap, kWorldTriangleCapacity, 4096,
       worldKeepMapWinding, worldFlipDispWinding, worldExtraStaticClasses,
-      worldDynamicBrushRequested);
+      worldDynamicBrushRequested, worldHoleClassifyRequested);
     // T88: the budget as a reading, on the map-load path, so every run -- a
     // probe, a normal window, a --capture-frame -- carries it. state=within with
     // requested <= capacity is the pass; state=truncated names the first face
@@ -8193,6 +8211,12 @@ bool outlineVertexExtent = false;
       displayMap.brushModelsDroppedByBudget, static_cast<int>(displayMap.firstDroppedFace),
       displayMap.firstDroppedBrushModel.empty() ? "-" : displayMap.firstDroppedBrushModel.c_str(),
       displayMap.trianglesDropped > 0 ? "truncated" : "within");
+    if (worldHoleClassifyRequested) {
+      // D-21: the one reading that says the audit parameter reached the parser.
+      // Printed only on the diagnostic run, so every pinned trace is unchanged.
+      traceFmt("D-21: hole-classify skippedRows=%zu (collectSkippedForAudit=1)",
+        displayMap.skippedAuditTriangles.size());
+    }
     // W-1 step 2 diagnostic: the reversal rule as a reading, so an A/B capture can
     // prove the flag changed the buffer instead of trusting the pixel diff.
     traceFmt("map: geometry winding keepMapWinding=%d flipDisp=%d flipped=%zu misfaced=%zu misfacedDisplaced=%zu",
@@ -10943,6 +10967,14 @@ bool outlineVertexExtent = false;
     // T26: the sky mask is its own buffer and its face ids ride the vertex
     // colour, so both are upload-time decisions like the terrain filter.
     renderer.setWorldSkyFaceOnly(worldGeometry == WorldGeometryFilter::Sky);
+    // D-21 Step 28: the dropped-face mask takes the same single-material route.
+    // The audit vector is non-empty only because --world-hole-classify asked
+    // the parser to fill it.
+    renderer.setWorldSkippedFaceOnly(worldGeometry == WorldGeometryFilter::Skipped);
+    // D-21 Step 28: the prop-id instance filter is decided BEFORE the scene
+    // builds instances; setWorldDebugView is a draw-time call, so it cannot
+    // carry this decision. The view number selects the shader arm at draw time.
+    renderer.setWorldPropIdPass(worldDebugView == tf2::native::kWorldDebugViewPropId);
     renderer.setWorldFaceIdUpload(worldDebugView == 4);
     renderer.setWorldRefusedMask(worldRefusedMask != 0);
     renderer.setWorldAtlasTranslucentRescue(worldAtlasTranslucentRescue);
@@ -11247,6 +11279,14 @@ bool outlineVertexExtent = false;
       uploadedWorld = renderer.uploadWorldGeometry(displayMap, std::string{}, 0, 0);
       traceFmt("gpu: world geometry=sky triangles=%zu faces=%zu state=%s",
         displayMap.skyTriangles.size(), displayMap.skyFaces, uploadedWorld ? "uploaded" : "refused");
+    } else if (worldGeometry == WorldGeometryFilter::Skipped) {
+      // D-21 Step 28: the faces the parser dropped, through the same
+      // single-material upload (and therefore the same world box and camera) as
+      // the sky mask. Diagnostic-only: this branch is reachable only with
+      // --world-geometry skipped.
+      uploadedWorld = renderer.uploadWorldGeometry(displayMap, std::string{}, 0, 0);
+      traceFmt("gpu: world geometry=skipped triangles=%zu state=%s",
+        displayMap.skippedAuditTriangles.size(), uploadedWorld ? "uploaded" : "refused");
     } else if (!uploadedWorld && !worldTextures.empty()) {
       // D-33b rev7 (C blocking): the answer to THIS upload, carried out through the
       // parameter, not read back from the run-level lastError() afterwards.
@@ -11420,6 +11460,7 @@ bool outlineVertexExtent = false;
     traceFmt("gpu: world geometry=%s blend=%s",
       worldGeometry == WorldGeometryFilter::Terrain ? "terrain"
         : worldGeometry == WorldGeometryFilter::Sky ? "sky"
+        : worldGeometry == WorldGeometryFilter::Skipped ? "skipped"
         : worldGeometry == WorldGeometryFilter::None ? "none" : "all",
       (worldBlendGiven ? worldBlendRequested : true) ? "on" : "off");
     // T105: the skybox reading, after the upload so vertices/triangles are what
@@ -12685,7 +12726,8 @@ bool outlineVertexExtent = false;
       sample.worldCullBackfaces ? 1 : 0,
       sample.worldCullBackfaces ? "cull-back" : "cull-none");
     traceFmt("gpu: world debug view=%s",
-      sample.worldDebugView == 9 ? "entity-id"
+      sample.worldDebugView == tf2::native::kWorldDebugViewPropId ? "prop-id"
+        : sample.worldDebugView == 9 ? "entity-id"
         : sample.worldDebugView == 8 ? "entity-coverage"
         : sample.worldDebugView == 7 ? "entity-blend"
         : sample.worldDebugView == 6 ? "uv"
@@ -18540,6 +18582,12 @@ bool outlineVertexExtent = false;
           }
         }
         renderer.setEntityModelInstances(draws);
+        if (worldDebugView == tf2::native::kWorldDebugViewPropId) {
+          // D-21: how many props the renderer gave an exact one-byte id (and
+          // how many the 255 ceiling refused). Gated, so no ordinary trace moves.
+          traceFmt("D-21: prop-id assigned=%zu overflow=%zu",
+            renderer.worldPropIdInstanceCount(), renderer.worldPropIdOverflowCount());
+        }
         // T85 P0: LAYER C'S LEDGER. The instance update is the last place an
         // entity can disappear between the draw list and the GPU, and until this
         // change every reason it could disappear was a bare `continue`. The
