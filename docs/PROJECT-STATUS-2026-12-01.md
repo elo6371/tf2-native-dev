@@ -12,8 +12,8 @@ Phase 1–3 的清单项今晚已基本关闭：D-21 定向红项清空（step 1
 |---|---|
 | 工作区 | `D:/TF2_Native_Worktrees`（D 盘） |
 | 主树 / 分支 | `t117-merge` / `task/merge-all` |
-| 本地 HEAD | `c62178e4` |
-| 远端 `origin/task/merge-all` | `c62178e4`（一致，含 105.3 MiB DB-3 基线） |
+| 本地 HEAD | `b9cc80a0` |
+| 远端 `origin/task/merge-all` | `b9cc80a0`（一致，含 105.3 MiB DB-3 基线） |
 | tracked dirty | 0 |
 | 磁盘 | D: 60 GB 可用（多棵干净构建占用约 44 GB） |
 
