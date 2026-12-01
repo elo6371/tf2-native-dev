@@ -31,10 +31,11 @@ The public branch `main` carries the current product tree: a snapshot of `work/i
    来自**系统级 gitconfig**（Windows Git 默认）→ 任何全新检出该文件都是 CRLF → 18 行全变 →
    `added-lines=DRIFTED`。claim 1/3 恰好各自去掉了 CR，所以只有它红。修：两处冻结文件读取
    都 `tr -d '\r'`。
-2. **第 9 步缺输入 + 行尾**：`evidence/corpus-calib/demos.txt`（24 份名单）入库了，但 `reports/`
+2. **第 9 步缺输入 + 行尾**：`evidence/corpus-calib/demos.txt`（当时 24 份名单；2026-11-30
+   所有者裁决后 v0.1 收敛为 4 份）入库了，但 `reports/`
    被 `evidence/corpus*/reports/` 排除 → 全新检出 `pinned_reports=0`、48 条 FAIL。修：规则改为
    排除目录内容 + `!evidence/corpus-calib/reports/*.txt`（**父目录被排除后无法再包含文件，模式
-   必须以 `/*` 结尾**），24 份入库。补齐后仍 24 条红 —— `demos.txt` 同样被检出成 CRLF，而
+   必须以 `/*` 结尾**），当时 24 份入库（v0.1 现为 4 份）。补齐后仍 24 条红 —— `demos.txt` 同样被检出成 CRLF，而
    **bash 的 `read` 不剥 CR**（`sed`/`awk` 在本环境按文本模式打开、看不见 CR）→ `name` 成了
    `73.dem\r`。修：循环里 `name=${name%$'\r'}`。
 3. **第 8 步把「构建失败」记成「变异没移动读数」**：套件跑
@@ -46,7 +47,7 @@ The public branch `main` carries the current product tree: a snapshot of `work/i
    **整套变异回到 `46/6/0/0/6`。**
 
 三处都做了反向验证：第 7 步把冻结文件一个计数 +1 仍 `DRIFTED`/rc=1，扰动后逐字节恢复；
-第 9 步 `CENSUS-NEGATIVE=PASS (pinned_reports=24)`；m5 单跑两条都 RED，
+第 9 步 `CENSUS-NEGATIVE=PASS (pinned_reports=24)`（v0.1 收敛后为 4）；m5 单跑两条都 RED，
 `build-target.sh` 传不存在的目标 rc=2、重试一次、日志点名目标。
 
 **建议未做**：`.gitattributes` 能从检出端一次消除整类行尾陷阱，但它改变每个现有工作树的内容，

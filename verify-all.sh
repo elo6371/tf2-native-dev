@@ -29,7 +29,7 @@
 #  14. prove the entity-property selection rule takes the slot a later packet
 #      wrote, not the one its rank prefers (a player's origin arrives twice and
 #      only one copy keeps updating; step 13's 2729 -> 45 is this step's work)
-#  15. decode every real SourceTV recording this machine has -- all nine of them --
+#  15. decode every SourceTV recording in the pinned v0.1 set -- all four of them --
 #      and assert zero failures on each, so the SourceTV half of the protocol has
 #      more than one demo behind it
 #  16. take a frame back out of the running program and prove the instrument can
@@ -167,31 +167,32 @@
 # evenly spaced sample moved to neighbouring files, and 23 of the 24 frozen
 # reports stopped being read -- so every mutation would have been inert and the
 # step went red for the right reason. The set is now pinned by name in
-# evidence/corpus-calib/demos.txt and the step asserts the 24-report count.
+# evidence/corpus-calib/demos.txt.
 # Step 5 had the same latent defect -- its own `--sample` globbed the same live
 # directory -- and would have produced non-reproducible evidence on any round
 # where a recording landed mid-run (it in fact did, on 2026-10-09: the eight
 # compared demos were not the eight the committed file named). It now reads the
 # same pinned list and asserts the compared count.
 #
-# Step 15 is the eighth, and it is a coverage hole rather than a wrong reading: the
-# pinned 24-demo calibration set holds one SourceTV recording, so of its 1361392
-# packets 112175 were SourceTV. A whole-corpus header scan found nine SourceTV
-# recordings, so the fix is bounded -- decode all nine (664 MB, 917543 packets,
-# ~3.5 min) instead of running a four-hour census over 1634 POV files that share one
-# code path with the five POV demos already in the oracle set. Each demo is checked
-# for zero entity failures *and* for having been read end to end (index_tail_bytes
-# equals the file size), because a probe that stopped early reports the same zeros.
+# 2026-11-30 owner ruling: 20 of the 24 calibration demos are permanently lost,
+# so the pinned v0.1 set is the four locally reproducible core demos under
+# D:/TF2_Demo_Player/testdata/demos (the steam tf/demos directory they used to
+# come from is gone). Steps 5 and 9 assert the four-report count.
 #
-# Cost: steps 1 and 5 dominate. Step 1 ~4 min, step 5 ~20 min at --sample 40
-# (both now sample *within* the pinned 24-name list, so the same demo set is
-# compared on every machine). The pinned list caps the reachable sample at 24.
+# Step 15 is the eighth, and it is a coverage hole rather than a wrong reading.
+# All four pinned v0.1 demos are SourceTV recordings, so step 15 decodes those
+# four (0.2 GB, 323269 packets, ~45 s) and checks each for zero entity failures
+# *and* for having been read end to end (index_tail_bytes equals the file size),
+# because a probe that stopped early reports the same zeros.
+#
+# Cost: step 1 ~4 min, step 5 ~2 min at --sample 40 (capped by the four-name
+# pinned list, so the same demo set is compared on every machine).
 # Step 10 adds ~2.5 min (the oracle walks the whole demo once per compared tick).
 # Step 11 adds ~1.5 min (one bagel scan for the staleness sample).
 # Step 12 adds ~4 min (one bagel scan, one POV scan, and one oracle run per
 # packet in the live window -- 68 of them).
 # Step 13 adds ~4 min (the gate twice: once straight, once with --mutation).
-# Step 15 adds ~3.5 min (nine full decodes; --mutation reuses those dumps, because
+# Step 15 adds ~1 min (four full decodes; --mutation reuses those dumps, because
 # it perturbs the comparison and not the decode).
 # Step 18 adds ~5 min (two 12 s idle/play samples, plus the mutation, which
 # rebuilds tf2_demo_native once to put the 1 ms wait back and once to restore it).
@@ -471,11 +472,16 @@ step "5/30 oracle cross-check on a corpus sample (n=$ORACLE_SAMPLE)"
 # same seventh class first; both now read evidence/corpus-calib/demos.txt, so the
 # sample is a function of a frozen file rather than of whatever is on disk. The
 # sample is taken *within* that pinned list, so --quick and the full run stay
-# reproducible and the full run can ask for more demos than the quick one.
+# reproducible; with only four pinned demos both resolve to the same set.
+# --demos-dir is explicit because the oracle's default (the Steam tf/demos
+# directory) no longer exists; the pinned v0.1 demos live in the player's
+# testdata directory.
 PY="C:/Users/Administrator/.workbuddy-ai/binaries/python/versions/3.13.12/python.exe"
 ORACLE_CORPUS_LIST="evidence/corpus-calib/demos.txt"
+ORACLE_CORPUS_DIR="D:/TF2_Demo_Player/testdata/demos"
 ORACLE_CORPUS_SET=$(grep -cv '^#' "$ORACLE_CORPUS_LIST")
 "$PY" oracle-corpus-check.py --demos-list "$ORACLE_CORPUS_LIST" \
+  --demos-dir "$ORACLE_CORPUS_DIR" \
   --sample "$ORACLE_SAMPLE" --workers 2 > "$OUT/5-oracle-corpus.txt" 2>&1
 tail -14 "$OUT/5-oracle-corpus.txt"
 # Assert the size actually compared, capped at the pinned list, so this step cannot
@@ -558,11 +564,11 @@ step "9/30 census verdict is falsifiable"
 bash census-negative-test.sh | tee "$OUT/9-census-negative.txt"
 # The report count is asserted so this step cannot pass on an empty pinned set:
 # CENSUS-NEGATIVE=PASS is also what a suite that mutated zero reports would
-# print. 24 is the frozen calibration set (evidence/corpus-calib/demos.txt),
-# because on 2026-10-08 the live `--sample 24` moved out from under the frozen
-# reports and every mutation would have been inert.
+# print. 4 is the frozen v0.1 calibration set (evidence/corpus-calib/demos.txt);
+# on 2026-10-08 the live `--sample 24` moved out from under the frozen reports
+# and every mutation would have been inert.
 NEG_REPORTS=$(sed -n 's/^  reports=\([0-9]*\)  digest=.*/\1/p' "$OUT/9-census-negative.txt" | head -1)
-if grep -q 'CENSUS-NEGATIVE=PASS' "$OUT/9-census-negative.txt" && [ "${NEG_REPORTS:-0}" -eq 24 ]; then
+if grep -q 'CENSUS-NEGATIVE=PASS' "$OUT/9-census-negative.txt" && [ "${NEG_REPORTS:-0}" -eq 4 ]; then
   echo "CENSUS-NEGATIVE=PASS (pinned_reports=$NEG_REPORTS)"
 else
   echo "CENSUS-NEGATIVE=FAIL (pinned_reports=${NEG_REPORTS:-0})"; rc_all=1
@@ -696,11 +702,10 @@ else
   echo "SLOT-FRESHNESS-MUTATION=FAIL (a perturbation went unnoticed)"; rc_all=1
 fi
 
-step "15/30 real SourceTV coverage (all nine recordings, end to end)"
-# The pinned 24-demo calibration set carries one SourceTV recording, so almost all of
-# the SourceTV-side evidence in steps 1-14 is bagel and snakewater. A whole-corpus
-# header scan says there are nine SourceTV recordings on this machine, and this step
-# decodes all of them. The assertion that matters is not just entity_failures=0 --
+step "15/30 real SourceTV coverage (all four recordings, end to end)"
+# The pinned v0.1 calibration set is four locally reproducible demos and all four
+# are SourceTV (measured: recording_stream=SourceTV on every row), so this step
+# decodes all four. The assertion that matters is not just entity_failures=0 --
 # that is also what a probe that read one packet would print -- but index_tail_bytes
 # equal to the file's own byte size, which is only true if the whole file was indexed
 # and walked.
@@ -710,15 +715,15 @@ cat "$STV"
 STV_OK=$(grep -c '^  OK   ' "$STV" || true)
 STV_DEMOS=$(sed -n 's/^demos_read=\([0-9][0-9]*\) .*/\1/p' "$STV" | head -1)
 STV_PKTS=$(sed -n 's/^demos_read=[0-9][0-9]* packets_scanned=\([0-9][0-9]*\) .*/\1/p' "$STV" | head -1)
-# 47 is the current assertion count (9 demos x 5 assertions + 2 work counters),
+# 22 is the current assertion count (4 demos x 5 assertions + 2 work counters),
 # pinned for the same reason steps 8 and 14 pin theirs.
-if grep -q 'SOURCE-TV-COVERAGE=PASS' "$STV" && [ "${STV_OK:-0}" -eq 47 ] \
-   && [ "${STV_DEMOS:-0}" -eq 9 ] && [ "${STV_PKTS:-0}" -ge 900000 ]; then
+if grep -q 'SOURCE-TV-COVERAGE=PASS' "$STV" && [ "${STV_OK:-0}" -eq 22 ] \
+   && [ "${STV_DEMOS:-0}" -eq 4 ] && [ "${STV_PKTS:-0}" -ge 323269 ]; then
   echo "SOURCE-TV-COVERAGE=PASS (demos=$STV_DEMOS packets=$STV_PKTS assertions_ok=$STV_OK)"
 else
   echo "SOURCE-TV-COVERAGE=FAIL (demos=${STV_DEMOS:-0} packets=${STV_PKTS:-0} assertions_ok=${STV_OK:-0})"; rc_all=1
 fi
-# Both compared values are nudged by one and have to go red, nine rows each: a
+# Both compared values are nudged by one and have to go red, four rows each: a
 # perturbation that reddens everything or nothing would not show that the comparison
 # is per-demo.
 STVMUT="$OUT/15-source-tv-coverage-mutation.txt"

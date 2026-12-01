@@ -10,7 +10,7 @@ never touched, so "POV keeps zero failures" had no independent-implementation
 evidence behind it. This samples that corpus and compares, per demo:
 
 The sample is drawn from evidence/corpus-calib/demos.txt (--demos-list), a frozen
-24-name file, *not* from the live directory. Globbing the live directory made the
+four-name file (the v0.1 calibration set), *not* from the live directory. Globbing the live directory made the
 input set a property of the machine: the corpus grew from 1656 to 1658 recordings
 while a round was in flight on 2026-10-08, so `sorted(glob(...))` shifted every
 evenly spaced index and the evidence file named demos the committed run never

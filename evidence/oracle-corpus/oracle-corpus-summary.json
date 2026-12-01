@@ -1,16 +1,15 @@
 {
-  "sampled": 24,
-  "agreed": 24,
+  "sampled": 4,
+  "agreed": 4,
   "mismatched": 0,
-  "wall_seconds": 330.0,
-  "sum_oracle_entities": 30772245,
-  "sum_cpp_entities": 30772245,
+  "wall_seconds": 54.2,
+  "sum_oracle_entities": 7118744,
+  "sum_cpp_entities": 7118744,
   "recording_kinds": [
-    "POV",
     "SourceTV"
   ],
-  "pov_count": 23,
-  "source_tv_count": 1,
-  "distinct_maps": 18,
+  "pov_count": 0,
+  "source_tv_count": 4,
+  "distinct_maps": 4,
   "failures": []
 }

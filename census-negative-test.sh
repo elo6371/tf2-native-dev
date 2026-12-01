@@ -16,12 +16,17 @@
 # of the machine cannot be re-run, so the set is pinned by name in
 # evidence/corpus-calib/demos.txt and asserted to match the frozen reports.
 #
+# v0.1 set (owner ruling 2026-11-30): 20 of the original 24 calibration demos are
+# permanently lost, so the pinned set is the four locally reproducible core demos
+# under D:/TF2_Demo_Player/testdata/demos. All four are SourceTV, which is why the
+# classifier arms below mutate the SourceTV-side signals.
+#
 # Usage: bash census-negative-test.sh
 set -uo pipefail
 
 cd "$(dirname "$0")"
 PY="C:/Users/Administrator/.workbuddy-ai/binaries/python/versions/3.13.12/python.exe"
-DEMOS="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf/demos"
+DEMOS="D:/TF2_Demo_Player/testdata/demos"
 SRC=evidence/corpus-calib
 LIST="$SRC/demos.txt"        # the pinned input set: one demo file name per line
 NEG=evidence/corpus-negative
@@ -112,7 +117,7 @@ else
   BASE_SKIPPED=0
 fi
 # Informational: with a pinned list this is expected to be 0 -- the reports
-# directory starts clean and only the pinned 24 are copied in.
+# directory starts clean and only the pinned four are copied in.
 # 2026-11-22 (docs/GATE-FIXES-2026-11-22.md): no process substitution handed to an
 # external tool -- diff/comm/paste here resolve to the WinuxCmd shim, which cannot
 # open /dev/fd/N (this MSYS has no /dev/fd). Both sides go through real files.
@@ -122,7 +127,10 @@ EXTRA=$(cd "$NEG/reports" && ls *.txt | sort | comm -13 "$SAMPLED_LIST" - | wc -
 rm -f "$SAMPLED_LIST"
 echo "  extra_reports=$EXTRA (pinned list: expected 0)"
 
-VICTIM=$(ls "$NEG"/reports/autorecord_*.txt | head -1)
+# The four pinned demos are SourceTV match recordings, so there is no
+# autorecord_* POV report to target any more. Every pinned report is a clean
+# index_state=ok row (asserted below), so the first one in name order will do.
+VICTIM=$(ls "$NEG"/reports/*.txt | sort | head -1)
 echo "  victim=$VICTIM"
 
 # The victim must be a demo the census actually read. That is now structural --
@@ -175,39 +183,46 @@ if grep -q '^CORPUS-CENSUS=FAIL$' <<<"$OUT"; then ok "verdict went red"; else ba
 if grep -q 'probe_decoded_nothing' <<<"$OUT"; then ok "empty decode detected"; else bad "empty decode not detected"; fi
 mv "$VICTIM.orig" "$VICTIM"
 
-step "mutation D: POV classifier disagreement (must FAIL)"
-# Pretend the header classifier mislabelled an autorecord_ file. The ground-truth
-# check must catch it even though every counter is still zero.
+step "mutation D: stream classifier says POV while the header and HLTV bit say SourceTV (must FAIL)"
+# The classifier disagreement this all-SourceTV set can carry: flip the stream
+# verdict. Both stream-level consistency checks must name it even though every
+# counter is still zero.
 cp "$VICTIM" "$VICTIM.orig"
-sed -i 's/recording=POV/recording=SourceTV/' "$VICTIM"
-OUT=$(run "$NEG")
-if grep -q '^CORPUS-CENSUS=FAIL$' <<<"$OUT"; then ok "verdict went red"; else bad "verdict stayed green"; fi
-if grep -q 'POV CLASSIFIER DISAGREEMENTS' <<<"$OUT"; then ok "disagreement reported"; else bad "disagreement not reported"; fi
-mv "$VICTIM.orig" "$VICTIM"
-
-step "mutation E: in-stream HLTV bit set but classifier still says POV (must FAIL)"
-# This is the failure the stream-level fields exist to catch: an svc_ServerInfo
-# that declares HLTV while the classifier keeps calling the demo POV.
-cp "$VICTIM" "$VICTIM.orig"
-sed -i 's/server_info_hltv=0/server_info_hltv=1/; s/source_tv_flag=0/source_tv_flag=1/' "$VICTIM"
+sed -i 's/recording_stream=SourceTV/recording_stream=POV/' "$VICTIM"
 OUT=$(run "$NEG")
 if grep -q '^CORPUS-CENSUS=FAIL$' <<<"$OUT"; then ok "verdict went red"; else bad "verdict stayed green"; fi
 if grep -q 'hltv_bit_ignored' <<<"$OUT"; then ok "reported as hltv_bit_ignored"; else bad "hltv bit not reported"; fi
+if grep -q 'header_name_ignored' <<<"$OUT"; then ok "reported as header_name_ignored"; else bad "header name not reported"; fi
 mv "$VICTIM.orig" "$VICTIM"
 
-step "mutation F: autorecord_ file reclassified as SourceTV on the stream path (must FAIL)"
+step "mutation E: in-stream HLTV bit cleared while the SourceTV flag stays set (must FAIL)"
+# This is the failure the stream-level fields exist to catch: svc_ServerInfo says
+# not-HLTV while the stream flags still say SourceTV.
 cp "$VICTIM" "$VICTIM.orig"
-sed -i 's/recording_stream=POV/recording_stream=SourceTV/' "$VICTIM"
+sed -i 's/server_info_hltv=1/server_info_hltv=0/' "$VICTIM"
 OUT=$(run "$NEG")
 if grep -q '^CORPUS-CENSUS=FAIL$' <<<"$OUT"; then ok "verdict went red"; else bad "verdict stayed green"; fi
-if grep -q 'pov_ground_truth_violated' <<<"$OUT"; then ok "reported as pov_ground_truth_violated"; else bad "ground-truth violation not reported"; fi
+if grep -q 'source_tv_flag=1 hltv=0' <<<"$OUT"; then ok "reported as a flag/HLTV disagreement"; else bad "flag/HLTV disagreement not reported"; fi
+mv "$VICTIM.orig" "$VICTIM"
+
+step "mutation F: stream recording signal removed entirely (must FAIL as missing:)"
+# The old arm reclassified an autorecord_ POV demo on the stream path. The v0.1 set
+# has no POV recording, so that ground-truth path is not reachable here; the stream
+# field is instead removed, which must fail as a missing required field rather than
+# silently dropping the check.
+cp "$VICTIM" "$VICTIM.orig"
+sed -i 's/recording_stream=SourceTV//' "$VICTIM"
+OUT=$(run "$NEG")
+if grep -q '^CORPUS-CENSUS=FAIL$' <<<"$OUT"; then ok "verdict went red"; else bad "verdict stayed green"; fi
+if grep -q 'missing:.*recording_stream' <<<"$OUT"; then ok "reported as missing, not skipped"; else bad "missing stream field was not reported"; fi
 mv "$VICTIM.orig" "$VICTIM"
 
 step "mutation G: source_tv_flag disagrees with the HLTV bit (must FAIL)"
 cp "$VICTIM" "$VICTIM.orig"
-sed -i 's/source_tv_flag=0/source_tv_flag=1/' "$VICTIM"
+sed -i 's/source_tv_flag=1/source_tv_flag=0/' "$VICTIM"
 OUT=$(run "$NEG")
-if grep -q 'source_tv_flag=1' <<<"$OUT"; then ok "inconsistent flag reported"; else bad "inconsistent flag not reported"; fi
+if grep -q '^CORPUS-CENSUS=FAIL$' <<<"$OUT"; then ok "verdict went red"; else bad "verdict stayed green"; fi
+if grep -q 'source_tv_flag=0 hltv=1' <<<"$OUT"; then ok "inconsistent flag reported"; else bad "inconsistent flag not reported"; fi
 mv "$VICTIM.orig" "$VICTIM"
 
 step "mutation H: index_state=invalid must FAIL, not be filed as truncated"
