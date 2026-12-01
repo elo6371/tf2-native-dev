@@ -1,664 +1,664 @@
-29313.9 scene: camera mode=first-person target=1 follows=296 holds=1 freeze=0 eye=3593.1,-1184.6,76.0 pitch=0.35 yaw=231.55 src=follow
-29313.9 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.106 focus=-495.6,316.5,-23.0 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29314.4 title: TF2 Demo Player - TF2 D��ޥ: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 104343, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: 200000 tris, lightmap: samples=2793687 faces=11527 tris=200174 bytes=4682900 state=source-equivalent tone=ldr-clamp atlas=4096x1156, mapmat: WOOD/WOOD_BRIDGE002, deps: base2=none bump=none, maptex: 1024x1024] playback=3317/64352 req=3317 act=3317 frame=pending fdelta=na speed=8.000000 rate=66.666669 anchorAbs=13545@11113040 forward paused HUD[tick=3317 demo=bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem state=paused camera=first-person error=none speed=8.000000 entity=checkpoint stale=23 audio=0/301 health=1 team=1 class=0 clip=? uber=? snd=2953/5/14 fxDue=165 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:308cc1453672b26dfdcc106bcb62eac4a7eea97899adc8830f51711be834607f modelMissing=0 vpkHits=177 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=68 entityModels=95 entitySlots=194 entityModelVerts=291993 entityMaterials=95/95 entityMaterialRanges=70/70 entityMaterialModels=59/59 entityPaintedSlots=191 animSkinned=80/96 animBones=190 animSeq=0 animFrame=0/30 animSource=missing animBindings=96/28416 animCache=28376 animAdv=140 animWitness=models/props_ui/bannerflag_comp_l.mdl gpuSkin=79/190 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: cp_snakewater_final1 SourceTV ticks=64352 commands=64337 packets=64333 serverinfo=1 signon=3 state=5 classes=363 setview=1 viewent=1 nettick=64331 print=0 setconvar=10 convars=56 temp=14441 teheaders=26921 tefail=0 teprops=79320 teproj=0 teparticle=93 teexplosion=1841 tebullets=1418 teanim=17444 tefbhits=3512 tepehits=2 teexhits=0 teanimhits=15654 tecached=16384 projectil...[TRUNCATED]
-29314.4 draw: begin tick=3317 frames=294
-29314.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29314.5 draw: end frames=295 pending=0
-29314.5 loop n=297 tick=3317
-29314.6 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.179 focus=-267.9,232.9,-21.2 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29314.7 draw: begin tick=3317 frames=295
-29315.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29315.0 draw: end frames=296 pending=0
-29315.0 loop n=298 tick=3317
-29331.0 loop n=299 tick=3317
-29331.1 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.234 focus=-40.3,149.3,-19.5 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29331.2 draw: begin tick=3317 frames=296
-29331.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29331.3 draw: end frames=297 pending=0
-29331.3 loop n=300 tick=3317
-29346.1 loop n=301 tick=3317
-29346.3 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.285 focus=205.4,59.1,-17.7 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29346.4 draw: begin tick=3317 frames=297
-29346.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29346.5 draw: end frames=298 pending=0
-29346.5 loop n=302 tick=3317
-29361.0 loop n=303 tick=3317
-29361.1 draw: begin tick=3317 frames=298
-29361.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29361.3 draw: end frames=299 pending=0
-29361.3 loop n=304 tick=3317
-29361.4 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.335 focus=478.1,-41.0,-15.6 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29376.0 loop n=305 tick=3317
-29376.1 draw: begin tick=3317 frames=299
-29376.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29376.2 draw: end frames=300 pending=0
-29376.2 loop n=306 tick=3317
-29391.0 loop n=307 tick=3317
-29391.2 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.434 focus=1070.7,-258.5,-11.1 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29391.2 draw: begin tick=3317 frames=300
-29391.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29391.3 draw: end frames=301 pending=0
-29391.3 loop n=308 tick=3317
-29406.3 loop n=309 tick=3317
-29406.5 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.485 focus=1390.9,-376.1,-8.7 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29406.5 draw: begin tick=3317 frames=301
-29406.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29406.6 draw: end frames=302 pending=0
-29406.6 loop n=310 tick=3317
-29421.2 loop n=311 tick=3317
-29421.4 draw: begin tick=3317 frames=302
-29421.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29421.6 draw: end frames=303 pending=0
-29421.6 loop n=312 tick=3317
-29421.7 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.536 focus=1711.6,-493.8,-6.2 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29436.8 loop n=313 tick=3317
-29437.0 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.587 focus=2029.3,-610.4,-3.8 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29437.0 draw: begin tick=3317 frames=303
-29437.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29437.1 draw: end frames=304 pending=0
-29437.1 loop n=314 tick=3317
-29452.3 loop n=315 tick=3317
-29452.4 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.639 focus=2338.9,-724.1,-1.5 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29452.5 draw: begin tick=3317 frames=304
-29452.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29452.6 draw: end frames=305 pending=0
-29452.6 loop n=316 tick=3317
-29468.0 loop n=317 tick=3317
-29468.1 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.691 focus=2633.0,-832.1,0.8 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29468.2 draw: begin tick=3317 frames=305
-29468.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29468.3 draw: end frames=306 pending=0
-29468.3 loop n=318 tick=3317
-29482.8 loop n=319 tick=3317
-29483.0 draw: begin tick=3317 frames=306
-29483.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29483.1 draw: end frames=307 pending=0
-29483.1 loop n=320 tick=3317
-29483.1 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.741 focus=2891.6,-927.0,2.7 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29499.4 loop n=321 tick=3317
-29499.6 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.796 focus=3137.2,-1017.2,4.6 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29499.6 draw: begin tick=3317 frames=307
-29499.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29499.7 draw: end frames=308 pending=0
-29499.7 loop n=322 tick=3317
-29515.0 loop n=323 tick=3317
-29515.4 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.848 focus=3329.6,-1087.8,6.0 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29515.5 draw: begin tick=3317 frames=308
-29515.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29515.7 draw: end frames=309 pending=0
-29515.7 loop n=324 tick=3317
-29531.1 loop n=325 tick=3317
-29531.2 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.901 focus=3477.9,-1142.3,7.2 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29531.3 draw: begin tick=3317 frames=309
-29531.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29531.4 draw: end frames=310 pending=0
-29531.5 loop n=326 tick=3317
-29546.1 loop n=327 tick=3317
-29546.4 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.951 focus=3564.2,-1174.0,7.8 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29546.5 draw: begin tick=3317 frames=310
-29546.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29546.6 draw: end frames=311 pending=0
-29546.6 loop n=328 tick=3317
-29561.1 loop n=329 tick=3317
-29561.4 spectate: tick=13637 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=0 prog=0.000 focus=3593.1,-1184.6,8.0 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13620
-29561.5 draw: begin tick=3317 frames=311
-29561.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29561.8 draw: end frames=312 pending=0
-29561.8 loop n=330 tick=3317
-29576.4 loop n=331 tick=3317
-29576.6 draw: begin tick=3317 frames=312
-29576.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29576.8 draw: end frames=313 pending=0
-29576.8 loop n=332 tick=3317
-29592.3 loop n=333 tick=3317
-29592.8 draw: begin tick=3317 frames=313
-29593.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29593.0 draw: end frames=314 pending=0
-29593.0 loop n=334 tick=3317
-29608.1 loop n=335 tick=3317
-29608.3 draw: begin tick=3317 frames=314
-29608.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29608.5 draw: end frames=315 pending=0
-29608.5 loop n=336 tick=3317
-29623.1 loop n=337 tick=3317
-29623.2 draw: begin tick=3317 frames=315
-29623.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29623.3 draw: end frames=316 pending=0
-29623.3 loop n=338 tick=3317
-29638.0 loop n=339 tick=3317
-29638.2 draw: begin tick=3317 frames=316
-29638.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29638.4 draw: end frames=317 pending=0
-29638.4 loop n=340 tick=3317
-29653.2 loop n=341 tick=3317
-29653.4 draw: begin tick=3317 frames=317
-29653.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29653.5 draw: end frames=318 pending=0
-29653.5 loop n=342 tick=3317
-29668.5 loop n=343 tick=3317
-29668.8 draw: begin tick=3317 frames=318
-29668.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29668.9 draw: end frames=319 pending=0
-29668.9 loop n=344 tick=3317
-29684.1 loop n=345 tick=3317
-29684.2 draw: begin tick=3317 frames=319
-29684.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29684.4 draw: end frames=320 pending=0
-29684.4 loop n=346 tick=3317
-29700.2 loop n=347 tick=3317
-29700.4 draw: begin tick=3317 frames=320
-29700.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29700.6 draw: end frames=321 pending=0
-29700.6 loop n=348 tick=3317
-29715.9 loop n=349 tick=3317
-29716.1 draw: begin tick=3317 frames=321
-29716.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29716.2 draw: end frames=322 pending=0
-29716.2 loop n=350 tick=3317
-29731.2 loop n=351 tick=3317
-29731.4 draw: begin tick=3317 frames=322
-29731.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29731.5 draw: end frames=323 pending=0
-29731.5 loop n=352 tick=3317
-29746.4 loop n=353 tick=3317
-29746.5 draw: begin tick=3317 frames=323
-29746.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29746.6 draw: end frames=324 pending=0
-29746.6 loop n=354 tick=3317
-29761.4 loop n=355 tick=3317
-29761.6 draw: begin tick=3317 frames=324
-29761.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29761.7 draw: end frames=325 pending=0
-29761.7 loop n=356 tick=3317
-29776.9 loop n=357 tick=3317
-29777.1 draw: begin tick=3317 frames=325
-29777.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29777.2 draw: end frames=326 pending=0
-29777.2 loop n=358 tick=3317
-29792.6 loop n=359 tick=3317
-29792.8 draw: begin tick=3317 frames=326
-29793.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29793.0 draw: end frames=327 pending=0
-29793.0 loop n=360 tick=3317
-29807.7 loop n=361 tick=3317
-29807.8 draw: begin tick=3317 frames=327
-29807.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29807.9 draw: end frames=328 pending=0
-29807.9 loop n=362 tick=3317
-29823.0 loop n=363 tick=3317
-29823.2 draw: begin tick=3317 frames=328
-29823.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29823.3 draw: end frames=329 pending=0
-29823.3 loop n=364 tick=3317
-29838.4 loop n=365 tick=3317
-29838.6 draw: begin tick=3317 frames=329
-29838.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29838.7 draw: end frames=330 pending=0
-29838.7 loop n=366 tick=3317
-29854.5 loop n=367 tick=3317
-29854.7 draw: begin tick=3317 frames=330
-29854.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29854.8 draw: end frames=331 pending=0
-29854.8 loop n=368 tick=3317
-29870.2 loop n=369 tick=3317
-29870.5 draw: begin tick=3317 frames=331
-29870.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29870.6 draw: end frames=332 pending=0
-29870.6 loop n=370 tick=3317
-29886.2 loop n=371 tick=3317
-29886.4 draw: begin tick=3317 frames=332
-29886.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29886.5 draw: end frames=333 pending=0
-29886.5 loop n=372 tick=3317
-29901.3 loop n=373 tick=3317
-29901.4 draw: begin tick=3317 frames=333
-29901.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29901.5 draw: end frames=334 pending=0
-29901.5 loop n=374 tick=3317
-29916.6 loop n=375 tick=3317
-29916.8 draw: begin tick=3317 frames=334
-29916.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29916.9 draw: end frames=335 pending=0
-29916.9 loop n=376 tick=3317
-29933.1 loop n=377 tick=3317
-29933.3 draw: begin tick=3317 frames=335
-29933.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29933.5 draw: end frames=336 pending=0
-29933.5 loop n=378 tick=3317
-29949.3 loop n=379 tick=3317
-29949.5 draw: begin tick=3317 frames=336
-29949.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29949.6 draw: end frames=337 pending=0
-29949.6 loop n=380 tick=3317
-29965.0 loop n=381 tick=3317
-29965.2 draw: begin tick=3317 frames=337
-29965.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29965.3 draw: end frames=338 pending=0
-29965.3 loop n=382 tick=3317
-29980.4 loop n=383 tick=3317
-29980.5 draw: begin tick=3317 frames=338
-29980.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29980.7 draw: end frames=339 pending=0
-29980.7 loop n=384 tick=3317
-29996.3 loop n=385 tick=3317
-29996.5 draw: begin tick=3317 frames=339
-29996.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-29996.6 draw: end frames=340 pending=0
-29996.6 loop n=386 tick=3317
-30011.1 loop n=387 tick=3317
-30011.4 draw: begin tick=3317 frames=340
-30011.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30011.5 draw: end frames=341 pending=0
-30011.5 loop n=388 tick=3317
-30026.8 loop n=389 tick=3317
-30027.0 draw: begin tick=3317 frames=341
-30027.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30027.1 draw: end frames=342 pending=0
-30027.1 loop n=390 tick=3317
-30042.1 loop n=391 tick=3317
-30042.2 draw: begin tick=3317 frames=342
-30042.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30042.3 draw: end frames=343 pending=0
-30042.3 loop n=392 tick=3317
-30057.2 loop n=393 tick=3317
-30057.4 draw: begin tick=3317 frames=343
-30057.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30057.5 draw: end frames=344 pending=0
-30057.5 loop n=394 tick=3317
-30072.3 loop n=395 tick=3317
-30072.5 draw: begin tick=3317 frames=344
-30072.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30072.6 draw: end frames=345 pending=0
-30072.6 loop n=396 tick=3317
-30087.7 loop n=397 tick=3317
-30087.9 draw: begin tick=3317 frames=345
-30088.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30088.0 draw: end frames=346 pending=0
-30088.1 loop n=398 tick=3317
-30103.4 loop n=399 tick=3317
-30103.7 draw: begin tick=3317 frames=346
-30103.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30103.8 draw: end frames=347 pending=0
-30103.8 loop n=400 tick=3317
-30120.3 loop n=401 tick=3317
-30120.7 draw: begin tick=3317 frames=347
-30120.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30121.0 draw: end frames=348 pending=0
-30121.0 loop n=402 tick=3317
-30135.7 loop n=403 tick=3317
-30135.9 draw: begin tick=3317 frames=348
-30136.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30136.0 draw: end frames=349 pending=0
-30136.0 loop n=404 tick=3317
-30151.3 loop n=405 tick=3317
-30151.5 draw: begin tick=3317 frames=349
-30151.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30151.6 draw: end frames=350 pending=0
-30151.6 loop n=406 tick=3317
-30166.7 loop n=407 tick=3317
-30166.9 draw: begin tick=3317 frames=350
-30167.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30167.0 draw: end frames=351 pending=0
-30167.0 loop n=408 tick=3317
-30182.5 loop n=409 tick=3317
-30182.7 draw: begin tick=3317 frames=351
-30182.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30182.7 draw: end frames=352 pending=0
-30182.7 loop n=410 tick=3317
-30199.1 loop n=411 tick=3317
-30199.3 draw: begin tick=3317 frames=352
-30199.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30199.4 draw: end frames=353 pending=0
-30199.4 loop n=412 tick=3317
-30214.5 loop n=413 tick=3317
-30214.7 draw: begin tick=3317 frames=353
-30214.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30214.8 draw: end frames=354 pending=0
-30214.8 loop n=414 tick=3317
-30229.7 loop n=415 tick=3317
-30230.0 draw: begin tick=3317 frames=354
-30230.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30230.1 draw: end frames=355 pending=0
-30230.1 loop n=416 tick=3317
-30245.5 loop n=417 tick=3317
-30245.6 draw: begin tick=3317 frames=355
-30245.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30245.7 draw: end frames=356 pending=0
-30245.7 loop n=418 tick=3317
-30261.0 loop n=419 tick=3317
-30261.2 draw: begin tick=3317 frames=356
-30261.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30261.3 draw: end frames=357 pending=0
-30261.3 loop n=420 tick=3317
-30275.8 loop n=421 tick=3317
-30276.1 draw: begin tick=3317 frames=357
-30276.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30276.3 draw: end frames=358 pending=0
-30276.3 loop n=422 tick=3317
-30291.4 loop n=423 tick=3317
-30291.7 draw: begin tick=3317 frames=358
-30291.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30291.8 draw: end frames=359 pending=0
-30291.8 loop n=424 tick=3317
-30306.7 loop n=425 tick=3317
-30306.8 draw: begin tick=3317 frames=359
-30306.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30306.9 draw: end frames=360 pending=0
-30306.9 loop n=426 tick=3317
-30323.0 loop n=427 tick=3317
-30323.1 draw: begin tick=3317 frames=360
-30323.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30323.2 draw: end frames=361 pending=0
-30323.2 loop n=428 tick=3317
-30338.1 loop n=429 tick=3317
-30338.3 draw: begin tick=3317 frames=361
-30338.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30338.4 draw: end frames=362 pending=0
-30338.4 loop n=430 tick=3317
-30353.3 loop n=431 tick=3317
-30353.5 draw: begin tick=3317 frames=362
-30353.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30353.6 draw: end frames=363 pending=0
-30353.6 loop n=432 tick=3317
-30368.9 loop n=433 tick=3317
-30369.0 draw: begin tick=3317 frames=363
-30369.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30369.1 draw: end frames=364 pending=0
-30369.1 loop n=434 tick=3317
-30384.4 loop n=435 tick=3317
-30384.6 draw: begin tick=3317 frames=364
-30384.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30384.7 draw: end frames=365 pending=0
-30384.7 loop n=436 tick=3317
-30400.4 loop n=437 tick=3317
-30400.5 draw: begin tick=3317 frames=365
-30400.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30400.6 draw: end frames=366 pending=0
-30400.7 loop n=438 tick=3317
-30416.1 loop n=439 tick=3317
-30416.2 draw: begin tick=3317 frames=366
-30416.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30416.3 draw: end frames=367 pending=0
-30416.3 loop n=440 tick=3317
-30431.1 loop n=441 tick=3317
-30431.3 draw: begin tick=3317 frames=367
-30431.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30431.4 draw: end frames=368 pending=0
-30431.4 loop n=442 tick=3317
-30447.1 loop n=443 tick=3317
-30447.3 draw: begin tick=3317 frames=368
-30447.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30447.4 draw: end frames=369 pending=0
-30447.4 loop n=444 tick=3317
-30463.0 loop n=445 tick=3317
-30463.2 draw: begin tick=3317 frames=369
-30463.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30463.3 draw: end frames=370 pending=0
-30463.3 loop n=446 tick=3317
-30477.7 loop n=447 tick=3317
-30477.9 draw: begin tick=3317 frames=370
-30478.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30478.0 draw: end frames=371 pending=0
-30478.0 loop n=448 tick=3317
-30493.3 loop n=449 tick=3317
-30493.5 draw: begin tick=3317 frames=371
-30493.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30493.6 draw: end frames=372 pending=0
-30493.6 loop n=450 tick=3317
-30509.9 loop n=451 tick=3317
-30516.3 draw: begin tick=3317 frames=372
-30516.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30516.4 draw: end frames=373 pending=0
-30516.4 loop n=452 tick=3317
-30525.3 loop n=453 tick=3317
-30525.6 draw: begin tick=3317 frames=373
-30525.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30525.7 draw: end frames=374 pending=0
-30525.7 loop n=454 tick=3317
-30541.5 loop n=455 tick=3317
-30541.6 draw: begin tick=3317 frames=374
-30541.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30541.9 draw: end frames=375 pending=0
-30541.9 loop n=456 tick=3317
-30557.0 loop n=457 tick=3317
-30557.2 draw: begin tick=3317 frames=375
-30557.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30557.3 draw: end frames=376 pending=0
-30557.3 loop n=458 tick=3317
-30573.2 loop n=459 tick=3317
-30573.3 draw: begin tick=3317 frames=376
-30573.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30573.4 draw: end frames=377 pending=0
-30573.4 loop n=460 tick=3317
-30588.3 loop n=461 tick=3317
-30588.4 draw: begin tick=3317 frames=377
-30588.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30588.5 draw: end frames=378 pending=0
-30588.5 loop n=462 tick=3317
-30603.3 loop n=463 tick=3317
-30603.5 draw: begin tick=3317 frames=378
-30603.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30603.6 draw: end frames=379 pending=0
-30603.6 loop n=464 tick=3317
-30618.9 loop n=465 tick=3317
-30619.3 draw: begin tick=3317 frames=379
-30619.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30619.4 draw: end frames=380 pending=0
-30619.4 loop n=466 tick=3317
-30633.9 loop n=467 tick=3317
-30634.0 draw: begin tick=3317 frames=380
-30634.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30634.1 draw: end frames=381 pending=0
-30634.1 loop n=468 tick=3317
-30649.4 loop n=469 tick=3317
-30649.7 draw: begin tick=3317 frames=381
-30649.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30649.9 draw: end frames=382 pending=0
-30649.9 loop n=470 tick=3317
-30664.4 loop n=471 tick=3317
-30664.6 draw: begin tick=3317 frames=382
-30664.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30664.7 draw: end frames=383 pending=0
-30664.7 loop n=472 tick=3317
-30679.5 loop n=473 tick=3317
-30679.7 draw: begin tick=3317 frames=383
-30679.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30679.8 draw: end frames=384 pending=0
-30679.8 loop n=474 tick=3317
-30695.3 loop n=475 tick=3317
-30695.4 draw: begin tick=3317 frames=384
-30695.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30695.5 draw: end frames=385 pending=0
-30695.5 loop n=476 tick=3317
-30711.4 loop n=477 tick=3317
-30711.8 draw: begin tick=3317 frames=385
-30711.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30711.9 draw: end frames=386 pending=0
-30711.9 loop n=478 tick=3317
-30727.2 loop n=479 tick=3317
-30727.4 draw: begin tick=3317 frames=386
-30727.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30727.5 draw: end frames=387 pending=0
-30727.5 loop n=480 tick=3317
-30742.8 loop n=481 tick=3317
-30743.0 draw: begin tick=3317 frames=387
-30743.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30743.2 draw: end frames=388 pending=0
-30743.2 loop n=482 tick=3317
-30758.4 loop n=483 tick=3317
-30758.5 draw: begin tick=3317 frames=388
-30758.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30758.7 draw: end frames=389 pending=0
-30758.7 loop n=484 tick=3317
-30774.5 loop n=485 tick=3317
-30774.7 draw: begin tick=3317 frames=389
-30774.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30774.8 draw: end frames=390 pending=0
-30774.8 loop n=486 tick=3317
-30789.7 loop n=487 tick=3317
-30789.8 draw: begin tick=3317 frames=390
-30789.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30789.9 draw: end frames=391 pending=0
-30789.9 loop n=488 tick=3317
-30805.4 loop n=489 tick=3317
-30805.7 draw: begin tick=3317 frames=391
-30805.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30805.9 draw: end frames=392 pending=0
-30805.9 loop n=490 tick=3317
-30820.3 loop n=491 tick=3317
-30820.5 draw: begin tick=3317 frames=392
-30820.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30820.6 draw: end frames=393 pending=0
-30820.6 loop n=492 tick=3317
-30835.6 loop n=493 tick=3317
-30835.7 draw: begin tick=3317 frames=393
-30835.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30835.9 draw: end frames=394 pending=0
-30835.9 loop n=494 tick=3317
-30850.6 loop n=495 tick=3317
-30850.9 draw: begin tick=3317 frames=394
-30851.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30851.0 draw: end frames=395 pending=0
-30851.0 loop n=496 tick=3317
-30865.8 loop n=497 tick=3317
-30865.9 draw: begin tick=3317 frames=395
-30866.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30866.1 draw: end frames=396 pending=0
-30866.1 loop n=498 tick=3317
-30881.2 loop n=499 tick=3317
-30881.5 draw: begin tick=3317 frames=396
-30881.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30881.6 draw: end frames=397 pending=0
-30881.6 loop n=500 tick=3317
-30896.1 loop n=501 tick=3317
-30896.3 draw: begin tick=3317 frames=397
-30896.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30896.4 draw: end frames=398 pending=0
-30896.4 loop n=502 tick=3317
-30911.0 loop n=503 tick=3317
-30911.2 draw: begin tick=3317 frames=398
-30911.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30911.3 draw: end frames=399 pending=0
-30911.3 loop n=504 tick=3317
-30926.4 loop n=505 tick=3317
-30926.6 draw: begin tick=3317 frames=399
-30926.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30926.7 draw: end frames=400 pending=0
-30926.7 loop n=506 tick=3317
-30941.7 loop n=507 tick=3317
-30941.9 draw: begin tick=3317 frames=400
-30942.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30942.1 draw: end frames=401 pending=0
-30942.1 loop n=508 tick=3317
-30956.9 loop n=509 tick=3317
-30957.1 draw: begin tick=3317 frames=401
-30957.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30957.2 draw: end frames=402 pending=0
-30957.2 loop n=510 tick=3317
-30971.9 loop n=511 tick=3317
-30972.1 draw: begin tick=3317 frames=402
-30972.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30972.2 draw: end frames=403 pending=0
-30972.2 loop n=512 tick=3317
-30986.7 loop n=513 tick=3317
-30987.0 draw: begin tick=3317 frames=403
-30987.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-30987.1 draw: end frames=404 pending=0
-30987.1 loop n=514 tick=3317
-31002.8 loop n=515 tick=3317
-31002.9 draw: begin tick=3317 frames=404
-31003.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31003.0 draw: end frames=405 pending=0
-31003.0 loop n=516 tick=3317
-31018.0 loop n=517 tick=3317
-31018.2 draw: begin tick=3317 frames=405
-31018.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31018.3 draw: end frames=406 pending=0
-31018.3 loop n=518 tick=3317
-31032.8 loop n=519 tick=3317
-31033.2 draw: begin tick=3317 frames=406
-31033.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31033.4 draw: end frames=407 pending=0
-31033.4 loop n=520 tick=3317
-31047.2 loop n=521 tick=3317
-31047.4 draw: begin tick=3317 frames=407
-31047.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31047.5 draw: end frames=408 pending=0
-31047.5 loop n=522 tick=3317
-31062.9 loop n=523 tick=3317
-31063.1 draw: begin tick=3317 frames=408
-31063.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31063.3 draw: end frames=409 pending=0
-31063.3 loop n=524 tick=3317
-31078.1 loop n=525 tick=3317
-31078.2 draw: begin tick=3317 frames=409
-31078.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31078.4 draw: end frames=410 pending=0
-31078.4 loop n=526 tick=3317
-31093.5 loop n=527 tick=3317
-31093.7 draw: begin tick=3317 frames=410
-31093.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31093.8 draw: end frames=411 pending=0
-31093.8 loop n=528 tick=3317
-31110.0 loop n=529 tick=3317
-31110.1 draw: begin tick=3317 frames=411
-31110.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31110.2 draw: end frames=412 pending=0
-31110.2 loop n=530 tick=3317
-31125.1 loop n=531 tick=3317
-31125.4 draw: begin tick=3317 frames=412
-31125.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31125.5 draw: end frames=413 pending=0
-31125.5 loop n=532 tick=3317
-31141.8 loop n=533 tick=3317
-31142.0 draw: begin tick=3317 frames=413
-31142.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31142.1 draw: end frames=414 pending=0
-31142.1 loop n=534 tick=3317
-31157.7 loop n=535 tick=3317
-31157.8 draw: begin tick=3317 frames=414
-31157.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31157.9 draw: end frames=415 pending=0
-31157.9 loop n=536 tick=3317
-31173.4 loop n=537 tick=3317
-31173.5 draw: begin tick=3317 frames=415
-31173.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31173.6 draw: end frames=416 pending=0
-31173.6 loop n=538 tick=3317
-31188.7 loop n=539 tick=3317
-31188.9 draw: begin tick=3317 frames=416
-31189.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31189.0 draw: end frames=417 pending=0
-31189.0 loop n=540 tick=3317
-31203.9 loop n=541 tick=3317
-31204.1 draw: begin tick=3317 frames=417
-31204.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31204.3 draw: end frames=418 pending=0
-31204.3 loop n=542 tick=3317
-31220.3 loop n=543 tick=3317
-31220.5 draw: begin tick=3317 frames=418
-31220.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31220.6 draw: end frames=419 pending=0
-31220.6 loop n=544 tick=3317
-31235.4 loop n=545 tick=3317
-31235.6 draw: begin tick=3317 frames=419
-31235.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31235.7 draw: end frames=420 pending=0
-31235.7 loop n=546 tick=3317
-31251.4 loop n=547 tick=3317
-31251.5 draw: begin tick=3317 frames=420
-31251.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31251.7 draw: end frames=421 pending=0
-31251.7 loop n=548 tick=3317
-31266.4 loop n=549 tick=3317
-31266.6 draw: begin tick=3317 frames=421
-31266.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31266.7 draw: end frames=422 pending=0
-31266.7 loop n=550 tick=3317
-31282.5 loop n=551 tick=3317
-31282.7 draw: begin tick=3317 frames=422
-31282.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=7 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=7 sampledTicks=296 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
-31282.8 draw: end frames=423 pending=0
-31282.8 loop n=552 tick=3317
-31298.2 loop n=553 tick=3317
-31298.2 playback: request id=3 kind=set-paused source=spectate-pause-at requestedTick=3317 requestedSeconds=0.000000 appliedTick=3317 appliedSeconds=0.000000 deltaTicks=0 deltaSeconds=0.000000 speedBefore=8.000000 speedAfter=8.000000 strict=0 status=applied reason=
+28610.0 spectate: camera relay target=3 eye=3593.1,-1184.6,73.0 pitch=0.35 yaw=231.55 behind=0 offsetZ=65.0001 offsetSrc=netprop offsetTick=12619 offsetAge=995 life=0 obs=0 reason=applied
+28610.0 spectate: camera row src=snapshot reqTick=13614 rowTick=13614 rowAge=0 backfill=0 flags=31 camEntity=1 target=3 used=0 miss= reject=identity-mismatch
+28610.0 scene: camera mode=first-person target=1 follows=26 holds=1 freeze=0 eye=3593.1,-1184.6,73.0 pitch=0.35 yaw=231.55 src=follow
+28610.0 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.000 focus=-626.7,364.6,-24.0 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28611.1 title: TF2 Demo Player - TF2 资源已连接: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 75549, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: 242361 tris, lightmap: samples=2793687 faces=14988 tris=242283 bytes=5053536 state=source-equivalent tone=ldr-clamp atlas=4096x1331, mapmat: WOOD/WOOD_BRIDGE002, deps: base2=none bump=none, maptex: 1024x1024] playback=3328/64352 req=3328 act=3328 frame=pending fdelta=na speed=8.000000 rate=66.666669 anchorAbs=13580@11136837 forward paused HUD[tick=3328 demo=bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem state=paused camera=first-person error=none speed=8.000000 entity=checkpoint stale=34 audio=0/301 health=1 team=1 class=0 clip=? uber=? snd=8791/9/68 fxDue=165 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:308cc1453672b26dfdcc106bcb62eac4a7eea97899adc8830f51711be834607f modelMissing=0 vpkHits=177 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=68 entityModels=96 entitySlots=646 entityModelVerts=949695 entityMaterials=96/96 entityMaterialRanges=259/259 entityMaterialModels=59/59 entityPaintedSlots=209 animSkinned=56/96 animBones=807 animSeq=212 animFrame=48/49 animSource=ok animBindings=96/2425 animCache=2384 animAdv=186 animWitness=models/items/ammopack_medium.mdl gpuSkin=56/807 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: cp_snakewater_final1 SourceTV ticks=64352 commands=64337 packets=64333 serverinfo=1 signon=3 state=5 classes=363 setview=1 viewent=1 nettick=64331 print=0 setconvar=10 convars=56 temp=14441 teheaders=26921 tefail=0 teprops=79320 teproj=0 teparticle=93 teexplosion=1841 tebullets=1418 teanim=17444 tefbhits=3512 tepehits=2 teexhits=0 teanimhits=15654 tecached=16384 project...[TRUNCATED]
+28611.1 draw: begin tick=3328 frames=24
+28623.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28623.7 draw: end frames=25 pending=0
+28623.7 loop n=27 tick=3328
+28623.9 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.108 focus=-489.3,314.2,-22.9 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28623.9 metrics t=1.02 tick=3328 iter=27
+28623.9 draw: begin tick=3328 frames=25
+28624.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28624.8 draw: end frames=26 pending=0
+28624.8 loop n=28 tick=3328
+28643.3 loop n=29 tick=3328
+28643.5 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.174 focus=-289.3,240.8,-21.4 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28643.6 draw: begin tick=3328 frames=26
+28644.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28644.1 draw: end frames=27 pending=0
+28644.1 loop n=30 tick=3328
+28659.2 loop n=31 tick=3328
+28659.4 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.226 focus=-75.3,162.2,-19.8 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28659.4 draw: begin tick=3328 frames=27
+28659.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28659.9 draw: end frames=28 pending=0
+28659.9 loop n=32 tick=3328
+28674.4 loop n=33 tick=3328
+28674.6 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.277 focus=166.3,73.5,-18.0 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28674.6 draw: begin tick=3328 frames=28
+28675.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28675.0 draw: end frames=29 pending=0
+28675.0 loop n=34 tick=3328
+28690.1 loop n=35 tick=3328
+28690.3 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.330 focus=445.9,-29.1,-15.8 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28690.3 draw: begin tick=3328 frames=29
+28691.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28691.0 draw: end frames=30 pending=0
+28691.0 loop n=36 tick=3328
+28705.6 loop n=37 tick=3328
+28705.8 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.381 focus=745.3,-139.1,-13.6 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28705.8 draw: begin tick=3328 frames=30
+28706.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28706.5 draw: end frames=31 pending=0
+28706.6 loop n=38 tick=3328
+28721.2 loop n=39 tick=3328
+28721.3 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.433 focus=1062.4,-255.5,-11.2 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28721.4 draw: begin tick=3328 frames=31
+28722.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28722.2 draw: end frames=32 pending=0
+28722.2 loop n=40 tick=3328
+28737.0 loop n=41 tick=3328
+28737.1 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.486 focus=1392.8,-376.8,-8.7 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28737.2 draw: begin tick=3328 frames=32
+28737.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28737.8 draw: end frames=33 pending=0
+28737.8 loop n=42 tick=3328
+28752.5 loop n=43 tick=3328
+28752.7 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.538 focus=1721.1,-497.3,-6.2 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28752.8 draw: begin tick=3328 frames=33
+28753.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28753.4 draw: end frames=34 pending=0
+28753.4 loop n=44 tick=3328
+28768.1 loop n=45 tick=3328
+28768.3 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.590 focus=2043.9,-615.8,-3.7 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28768.4 draw: begin tick=3328 frames=34
+28769.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28769.0 draw: end frames=35 pending=0
+28769.0 loop n=46 tick=3328
+28784.0 loop n=47 tick=3328
+28784.3 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.643 focus=2361.6,-732.5,-1.3 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28784.4 draw: begin tick=3328 frames=35
+28785.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28785.4 draw: end frames=36 pending=0
+28785.4 loop n=48 tick=3328
+28798.9 loop n=49 tick=3328
+28799.1 draw: begin tick=3328 frames=36
+28799.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28799.7 draw: end frames=37 pending=0
+28799.7 loop n=50 tick=3328
+28799.8 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.695 focus=2653.0,-839.4,0.9 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28814.2 loop n=51 tick=3328
+28814.4 draw: begin tick=3328 frames=37
+28814.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28814.9 draw: end frames=38 pending=0
+28814.9 loop n=52 tick=3328
+28815.0 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.745 focus=2911.9,-934.5,2.9 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28829.7 loop n=53 tick=3328
+28830.0 draw: begin tick=3328 frames=38
+28830.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28830.8 draw: end frames=39 pending=0
+28830.8 loop n=54 tick=3328
+28830.9 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.798 focus=3147.1,-1020.8,4.6 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28845.2 loop n=55 tick=3328
+28845.5 draw: begin tick=3328 frames=39
+28846.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28846.1 draw: end frames=40 pending=0
+28846.1 loop n=56 tick=3328
+28846.3 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.850 focus=3335.2,-1089.9,6.1 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28861.3 loop n=57 tick=3328
+28861.5 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.900 focus=3475.4,-1141.3,7.1 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28861.5 draw: begin tick=3328 frames=40
+28862.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28862.2 draw: end frames=41 pending=0
+28862.2 loop n=58 tick=3328
+28876.9 loop n=59 tick=3328
+28877.1 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=1 prog=0.952 focus=3565.1,-1174.3,7.8 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28877.2 draw: begin tick=3328 frames=41
+28877.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28877.8 draw: end frames=42 pending=0
+28877.8 loop n=60 tick=3328
+28892.4 loop n=61 tick=3328
+28892.5 spectate: tick=13648 dead=1,2,6,7,11,12,14,16,17,18,19 corpses=0 target=3 src=stable tr=0 prog=0.000 focus=3593.1,-1184.6,8.0 deaths=1 handovers=1 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=2 hidden=11 lastdeath=13648
+28892.6 draw: begin tick=3328 frames=42
+28893.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28893.3 draw: end frames=43 pending=0
+28893.3 loop n=62 tick=3328
+28908.1 loop n=63 tick=3328
+28908.4 draw: begin tick=3328 frames=43
+28909.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28909.1 draw: end frames=44 pending=0
+28909.1 loop n=64 tick=3328
+28923.2 loop n=65 tick=3328
+28923.4 draw: begin tick=3328 frames=44
+28924.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28924.1 draw: end frames=45 pending=0
+28924.1 loop n=66 tick=3328
+28938.6 loop n=67 tick=3328
+28938.9 draw: begin tick=3328 frames=45
+28939.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28939.5 draw: end frames=46 pending=0
+28939.5 loop n=68 tick=3328
+28954.5 loop n=69 tick=3328
+28954.7 draw: begin tick=3328 frames=46
+28955.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28955.5 draw: end frames=47 pending=0
+28955.5 loop n=70 tick=3328
+28970.4 loop n=71 tick=3328
+28970.7 draw: begin tick=3328 frames=47
+28971.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28971.4 draw: end frames=48 pending=0
+28971.4 loop n=72 tick=3328
+28985.7 loop n=73 tick=3328
+28986.1 draw: begin tick=3328 frames=48
+28987.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+28987.0 draw: end frames=49 pending=0
+28987.1 loop n=74 tick=3328
+29001.2 loop n=75 tick=3328
+29001.6 draw: begin tick=3328 frames=49
+29002.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29002.3 draw: end frames=50 pending=0
+29002.3 loop n=76 tick=3328
+29016.6 loop n=77 tick=3328
+29016.8 draw: begin tick=3328 frames=50
+29018.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29018.3 draw: end frames=51 pending=0
+29018.3 loop n=78 tick=3328
+29032.5 loop n=79 tick=3328
+29032.7 draw: begin tick=3328 frames=51
+29033.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29033.1 draw: end frames=52 pending=0
+29033.1 loop n=80 tick=3328
+29048.1 loop n=81 tick=3328
+29048.5 draw: begin tick=3328 frames=52
+29049.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29049.0 draw: end frames=53 pending=0
+29049.0 loop n=82 tick=3328
+29063.3 loop n=83 tick=3328
+29063.4 draw: begin tick=3328 frames=53
+29063.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29063.8 draw: end frames=54 pending=0
+29063.8 loop n=84 tick=3328
+29079.2 loop n=85 tick=3328
+29079.4 draw: begin tick=3328 frames=54
+29079.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29079.8 draw: end frames=55 pending=0
+29079.8 loop n=86 tick=3328
+29095.4 loop n=87 tick=3328
+29095.6 draw: begin tick=3328 frames=55
+29096.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29096.1 draw: end frames=56 pending=0
+29096.1 loop n=88 tick=3328
+29111.3 loop n=89 tick=3328
+29111.5 draw: begin tick=3328 frames=56
+29112.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29112.0 draw: end frames=57 pending=0
+29112.0 loop n=90 tick=3328
+29127.5 loop n=91 tick=3328
+29127.8 draw: begin tick=3328 frames=57
+29128.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29128.3 draw: end frames=58 pending=0
+29128.3 loop n=92 tick=3328
+29143.0 loop n=93 tick=3328
+29143.4 draw: begin tick=3328 frames=58
+29144.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29144.2 draw: end frames=59 pending=0
+29144.2 loop n=94 tick=3328
+29158.4 loop n=95 tick=3328
+29158.5 draw: begin tick=3328 frames=59
+29159.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29159.0 draw: end frames=60 pending=0
+29159.0 loop n=96 tick=3328
+29174.2 loop n=97 tick=3328
+29174.4 draw: begin tick=3328 frames=60
+29174.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29174.8 draw: end frames=61 pending=0
+29174.8 loop n=98 tick=3328
+29189.5 loop n=99 tick=3328
+29189.6 draw: begin tick=3328 frames=61
+29190.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29190.0 draw: end frames=62 pending=0
+29190.0 loop n=100 tick=3328
+29204.6 loop n=101 tick=3328
+29204.8 draw: begin tick=3328 frames=62
+29205.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29205.2 draw: end frames=63 pending=0
+29205.2 loop n=102 tick=3328
+29220.5 loop n=103 tick=3328
+29220.7 draw: begin tick=3328 frames=63
+29221.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29221.1 draw: end frames=64 pending=0
+29221.1 loop n=104 tick=3328
+29235.7 loop n=105 tick=3328
+29235.8 draw: begin tick=3328 frames=64
+29236.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29236.7 draw: end frames=65 pending=0
+29236.7 loop n=106 tick=3328
+29251.5 loop n=107 tick=3328
+29251.7 draw: begin tick=3328 frames=65
+29252.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29252.3 draw: end frames=66 pending=0
+29252.3 loop n=108 tick=3328
+29267.4 loop n=109 tick=3328
+29267.6 draw: begin tick=3328 frames=66
+29268.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29268.5 draw: end frames=67 pending=0
+29268.5 loop n=110 tick=3328
+29282.2 loop n=111 tick=3328
+29282.5 draw: begin tick=3328 frames=67
+29283.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29283.0 draw: end frames=68 pending=0
+29283.0 loop n=112 tick=3328
+29297.9 loop n=113 tick=3328
+29298.1 draw: begin tick=3328 frames=68
+29298.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29298.5 draw: end frames=69 pending=0
+29298.5 loop n=114 tick=3328
+29313.0 loop n=115 tick=3328
+29313.2 draw: begin tick=3328 frames=69
+29313.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29313.7 draw: end frames=70 pending=0
+29313.7 loop n=116 tick=3328
+29329.0 loop n=117 tick=3328
+29329.2 draw: begin tick=3328 frames=70
+29329.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29329.9 draw: end frames=71 pending=0
+29329.9 loop n=118 tick=3328
+29345.3 loop n=119 tick=3328
+29345.7 draw: begin tick=3328 frames=71
+29347.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29347.4 draw: end frames=72 pending=0
+29347.4 loop n=120 tick=3328
+29360.0 loop n=121 tick=3328
+29360.2 draw: begin tick=3328 frames=72
+29360.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29360.9 draw: end frames=73 pending=0
+29360.9 loop n=122 tick=3328
+29375.2 loop n=123 tick=3328
+29375.6 draw: begin tick=3328 frames=73
+29376.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29376.7 draw: end frames=74 pending=0
+29376.7 loop n=124 tick=3328
+29391.3 loop n=125 tick=3328
+29391.7 draw: begin tick=3328 frames=74
+29392.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29392.4 draw: end frames=75 pending=0
+29392.4 loop n=126 tick=3328
+29407.2 loop n=127 tick=3328
+29407.3 draw: begin tick=3328 frames=75
+29407.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29407.8 draw: end frames=76 pending=0
+29407.8 loop n=128 tick=3328
+29423.1 loop n=129 tick=3328
+29423.3 draw: begin tick=3328 frames=76
+29423.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29424.0 draw: end frames=77 pending=0
+29424.0 loop n=130 tick=3328
+29438.4 loop n=131 tick=3328
+29438.6 draw: begin tick=3328 frames=77
+29439.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29439.2 draw: end frames=78 pending=0
+29439.2 loop n=132 tick=3328
+29453.7 loop n=133 tick=3328
+29453.9 draw: begin tick=3328 frames=78
+29455.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29455.2 draw: end frames=79 pending=0
+29455.2 loop n=134 tick=3328
+29468.2 loop n=135 tick=3328
+29468.4 draw: begin tick=3328 frames=79
+29469.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29469.0 draw: end frames=80 pending=0
+29469.0 loop n=136 tick=3328
+29484.1 loop n=137 tick=3328
+29484.2 draw: begin tick=3328 frames=80
+29484.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29484.7 draw: end frames=81 pending=0
+29484.7 loop n=138 tick=3328
+29499.5 loop n=139 tick=3328
+29499.7 draw: begin tick=3328 frames=81
+29500.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29500.4 draw: end frames=82 pending=0
+29500.5 loop n=140 tick=3328
+29514.8 loop n=141 tick=3328
+29515.1 draw: begin tick=3328 frames=82
+29515.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29515.7 draw: end frames=83 pending=0
+29515.7 loop n=142 tick=3328
+29531.0 loop n=143 tick=3328
+29531.4 draw: begin tick=3328 frames=83
+29532.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29532.6 draw: end frames=84 pending=0
+29532.7 loop n=144 tick=3328
+29546.6 loop n=145 tick=3328
+29546.8 draw: begin tick=3328 frames=84
+29547.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29547.2 draw: end frames=85 pending=0
+29547.2 loop n=146 tick=3328
+29561.7 loop n=147 tick=3328
+29562.0 draw: begin tick=3328 frames=85
+29562.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29562.6 draw: end frames=86 pending=0
+29562.6 loop n=148 tick=3328
+29578.1 loop n=149 tick=3328
+29578.3 draw: begin tick=3328 frames=86
+29578.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29578.8 draw: end frames=87 pending=0
+29578.8 loop n=150 tick=3328
+29593.8 loop n=151 tick=3328
+29593.9 draw: begin tick=3328 frames=87
+29594.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29594.5 draw: end frames=88 pending=0
+29594.5 loop n=152 tick=3328
+29609.5 loop n=153 tick=3328
+29609.6 draw: begin tick=3328 frames=88
+29610.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29610.0 draw: end frames=89 pending=0
+29610.0 loop n=154 tick=3328
+29625.0 loop n=155 tick=3328
+29625.3 draw: begin tick=3328 frames=89
+29626.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29626.4 draw: end frames=90 pending=0
+29626.4 loop n=156 tick=3328
+29640.4 loop n=157 tick=3328
+29640.6 draw: begin tick=3328 frames=90
+29640.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29640.9 draw: end frames=91 pending=0
+29641.0 loop n=158 tick=3328
+29655.4 loop n=159 tick=3328
+29655.6 draw: begin tick=3328 frames=91
+29656.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29656.4 draw: end frames=92 pending=0
+29656.4 loop n=160 tick=3328
+29671.5 loop n=161 tick=3328
+29671.9 draw: begin tick=3328 frames=92
+29673.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29673.0 draw: end frames=93 pending=0
+29673.0 loop n=162 tick=3328
+29686.6 loop n=163 tick=3328
+29686.8 draw: begin tick=3328 frames=93
+29687.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29687.5 draw: end frames=94 pending=0
+29687.5 loop n=164 tick=3328
+29702.2 loop n=165 tick=3328
+29702.4 draw: begin tick=3328 frames=94
+29703.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29703.1 draw: end frames=95 pending=0
+29703.1 loop n=166 tick=3328
+29718.4 loop n=167 tick=3328
+29718.6 draw: begin tick=3328 frames=95
+29719.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29719.2 draw: end frames=96 pending=0
+29719.2 loop n=168 tick=3328
+29733.6 loop n=169 tick=3328
+29733.9 draw: begin tick=3328 frames=96
+29734.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29734.7 draw: end frames=97 pending=0
+29734.7 loop n=170 tick=3328
+29749.3 loop n=171 tick=3328
+29749.5 draw: begin tick=3328 frames=97
+29750.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29750.2 draw: end frames=98 pending=0
+29750.2 loop n=172 tick=3328
+29765.6 loop n=173 tick=3328
+29765.9 draw: begin tick=3328 frames=98
+29766.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29766.6 draw: end frames=99 pending=0
+29766.6 loop n=174 tick=3328
+29781.2 loop n=175 tick=3328
+29781.4 draw: begin tick=3328 frames=99
+29781.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29781.8 draw: end frames=100 pending=0
+29781.9 loop n=176 tick=3328
+29796.7 loop n=177 tick=3328
+29796.9 draw: begin tick=3328 frames=100
+29798.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29798.0 draw: end frames=101 pending=0
+29798.0 loop n=178 tick=3328
+29811.4 loop n=179 tick=3328
+29811.6 draw: begin tick=3328 frames=101
+29812.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29812.2 draw: end frames=102 pending=0
+29812.2 loop n=180 tick=3328
+29826.5 loop n=181 tick=3328
+29826.9 draw: begin tick=3328 frames=102
+29827.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29827.8 draw: end frames=103 pending=0
+29827.8 loop n=182 tick=3328
+29842.7 loop n=183 tick=3328
+29842.9 draw: begin tick=3328 frames=103
+29844.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29844.3 draw: end frames=104 pending=0
+29844.3 loop n=184 tick=3328
+29857.3 loop n=185 tick=3328
+29857.5 draw: begin tick=3328 frames=104
+29857.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29857.9 draw: end frames=105 pending=0
+29857.9 loop n=186 tick=3328
+29872.5 loop n=187 tick=3328
+29872.7 draw: begin tick=3328 frames=105
+29873.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29873.2 draw: end frames=106 pending=0
+29873.2 loop n=188 tick=3328
+29888.2 loop n=189 tick=3328
+29888.4 draw: begin tick=3328 frames=106
+29889.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29889.1 draw: end frames=107 pending=0
+29889.1 loop n=190 tick=3328
+29903.0 loop n=191 tick=3328
+29903.2 draw: begin tick=3328 frames=107
+29903.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29903.7 draw: end frames=108 pending=0
+29903.7 loop n=192 tick=3328
+29918.6 loop n=193 tick=3328
+29918.7 draw: begin tick=3328 frames=108
+29919.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29919.2 draw: end frames=109 pending=0
+29919.2 loop n=194 tick=3328
+29934.3 loop n=195 tick=3328
+29934.6 draw: begin tick=3328 frames=109
+29935.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29935.2 draw: end frames=110 pending=0
+29935.2 loop n=196 tick=3328
+29950.6 loop n=197 tick=3328
+29950.8 draw: begin tick=3328 frames=110
+29951.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29951.7 draw: end frames=111 pending=0
+29951.7 loop n=198 tick=3328
+29965.4 loop n=199 tick=3328
+29965.6 draw: begin tick=3328 frames=111
+29966.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29966.3 draw: end frames=112 pending=0
+29966.3 loop n=200 tick=3328
+29981.6 loop n=201 tick=3328
+29981.7 draw: begin tick=3328 frames=112
+29982.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29982.4 draw: end frames=113 pending=0
+29982.4 loop n=202 tick=3328
+29996.9 loop n=203 tick=3328
+29997.0 draw: begin tick=3328 frames=113
+29997.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+29997.7 draw: end frames=114 pending=0
+29997.7 loop n=204 tick=3328
+30012.6 loop n=205 tick=3328
+30012.8 draw: begin tick=3328 frames=114
+30013.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30013.5 draw: end frames=115 pending=0
+30013.5 loop n=206 tick=3328
+30028.1 loop n=207 tick=3328
+30028.4 draw: begin tick=3328 frames=115
+30028.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30028.8 draw: end frames=116 pending=0
+30028.8 loop n=208 tick=3328
+30043.5 loop n=209 tick=3328
+30043.6 draw: begin tick=3328 frames=116
+30044.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30044.0 draw: end frames=117 pending=0
+30044.0 loop n=210 tick=3328
+30058.3 loop n=211 tick=3328
+30058.5 draw: begin tick=3328 frames=117
+30059.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30059.0 draw: end frames=118 pending=0
+30059.0 loop n=212 tick=3328
+30073.9 loop n=213 tick=3328
+30074.1 draw: begin tick=3328 frames=118
+30074.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30074.5 draw: end frames=119 pending=0
+30074.6 loop n=214 tick=3328
+30089.2 loop n=215 tick=3328
+30089.6 draw: begin tick=3328 frames=119
+30090.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30090.5 draw: end frames=120 pending=0
+30090.5 loop n=216 tick=3328
+30104.9 loop n=217 tick=3328
+30105.1 draw: begin tick=3328 frames=120
+30106.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30106.0 draw: end frames=121 pending=0
+30106.0 loop n=218 tick=3328
+30119.2 loop n=219 tick=3328
+30119.8 draw: begin tick=3328 frames=121
+30120.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30120.6 draw: end frames=122 pending=0
+30120.6 loop n=220 tick=3328
+30135.3 loop n=221 tick=3328
+30135.7 draw: begin tick=3328 frames=122
+30136.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30136.4 draw: end frames=123 pending=0
+30136.4 loop n=222 tick=3328
+30149.9 loop n=223 tick=3328
+30150.0 draw: begin tick=3328 frames=123
+30150.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30150.5 draw: end frames=124 pending=0
+30150.5 loop n=224 tick=3328
+30165.2 loop n=225 tick=3328
+30165.5 draw: begin tick=3328 frames=124
+30166.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30166.2 draw: end frames=125 pending=0
+30166.2 loop n=226 tick=3328
+30181.6 loop n=227 tick=3328
+30181.9 draw: begin tick=3328 frames=125
+30182.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30182.6 draw: end frames=126 pending=0
+30182.6 loop n=228 tick=3328
+30195.9 loop n=229 tick=3328
+30196.1 draw: begin tick=3328 frames=126
+30196.7 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30196.7 draw: end frames=127 pending=0
+30196.7 loop n=230 tick=3328
+30211.3 loop n=231 tick=3328
+30211.6 draw: begin tick=3328 frames=127
+30212.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30212.3 draw: end frames=128 pending=0
+30212.3 loop n=232 tick=3328
+30227.4 loop n=233 tick=3328
+30227.6 draw: begin tick=3328 frames=128
+30228.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30228.3 draw: end frames=129 pending=0
+30228.3 loop n=234 tick=3328
+30243.0 loop n=235 tick=3328
+30243.2 draw: begin tick=3328 frames=129
+30243.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30243.8 draw: end frames=130 pending=0
+30243.8 loop n=236 tick=3328
+30258.3 loop n=237 tick=3328
+30258.7 draw: begin tick=3328 frames=130
+30259.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30259.3 draw: end frames=131 pending=0
+30259.3 loop n=238 tick=3328
+30273.1 loop n=239 tick=3328
+30273.3 draw: begin tick=3328 frames=131
+30273.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30273.9 draw: end frames=132 pending=0
+30273.9 loop n=240 tick=3328
+30288.2 loop n=241 tick=3328
+30288.4 draw: begin tick=3328 frames=132
+30289.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30289.1 draw: end frames=133 pending=0
+30289.1 loop n=242 tick=3328
+30304.0 loop n=243 tick=3328
+30304.1 draw: begin tick=3328 frames=133
+30304.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30304.8 draw: end frames=134 pending=0
+30304.8 loop n=244 tick=3328
+30319.5 loop n=245 tick=3328
+30319.6 draw: begin tick=3328 frames=134
+30320.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30320.3 draw: end frames=135 pending=0
+30320.3 loop n=246 tick=3328
+30334.8 loop n=247 tick=3328
+30334.9 draw: begin tick=3328 frames=135
+30335.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30335.3 draw: end frames=136 pending=0
+30335.3 loop n=248 tick=3328
+30349.7 loop n=249 tick=3328
+30349.9 draw: begin tick=3328 frames=136
+30350.3 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30350.3 draw: end frames=137 pending=0
+30350.3 loop n=250 tick=3328
+30365.5 loop n=251 tick=3328
+30365.7 draw: begin tick=3328 frames=137
+30366.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30366.1 draw: end frames=138 pending=0
+30366.1 loop n=252 tick=3328
+30380.6 loop n=253 tick=3328
+30381.0 draw: begin tick=3328 frames=138
+30381.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30381.5 draw: end frames=139 pending=0
+30381.5 loop n=254 tick=3328
+30396.7 loop n=255 tick=3328
+30397.3 draw: begin tick=3328 frames=139
+30398.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30398.4 draw: end frames=140 pending=0
+30398.4 loop n=256 tick=3328
+30412.6 loop n=257 tick=3328
+30413.0 draw: begin tick=3328 frames=140
+30413.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30413.6 draw: end frames=141 pending=0
+30413.6 loop n=258 tick=3328
+30428.2 loop n=259 tick=3328
+30428.4 draw: begin tick=3328 frames=141
+30428.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30428.9 draw: end frames=142 pending=0
+30428.9 loop n=260 tick=3328
+30443.4 loop n=261 tick=3328
+30443.6 draw: begin tick=3328 frames=142
+30444.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30444.2 draw: end frames=143 pending=0
+30444.2 loop n=262 tick=3328
+30459.4 loop n=263 tick=3328
+30459.5 draw: begin tick=3328 frames=143
+30460.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30460.5 draw: end frames=144 pending=0
+30460.5 loop n=264 tick=3328
+30474.3 loop n=265 tick=3328
+30474.5 draw: begin tick=3328 frames=144
+30475.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30475.0 draw: end frames=145 pending=0
+30475.0 loop n=266 tick=3328
+30489.4 loop n=267 tick=3328
+30489.6 draw: begin tick=3328 frames=145
+30490.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30490.2 draw: end frames=146 pending=0
+30490.2 loop n=268 tick=3328
+30505.0 loop n=269 tick=3328
+30505.2 draw: begin tick=3328 frames=146
+30505.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30505.8 draw: end frames=147 pending=0
+30505.8 loop n=270 tick=3328
+30520.4 loop n=271 tick=3328
+30520.5 draw: begin tick=3328 frames=147
+30521.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30521.1 draw: end frames=148 pending=0
+30521.1 loop n=272 tick=3328
+30536.7 loop n=273 tick=3328
+30536.9 draw: begin tick=3328 frames=148
+30537.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30537.5 draw: end frames=149 pending=0
+30537.5 loop n=274 tick=3328
+30551.7 loop n=275 tick=3328
+30552.0 draw: begin tick=3328 frames=149
+30552.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30552.4 draw: end frames=150 pending=0
+30552.4 loop n=276 tick=3328
+30568.0 loop n=277 tick=3328
+30568.4 draw: begin tick=3328 frames=150
+30569.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30569.5 draw: end frames=151 pending=0
+30569.5 loop n=278 tick=3328
+30582.6 loop n=279 tick=3328
+30582.8 draw: begin tick=3328 frames=151
+30583.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=8 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=8 sampledTicks=26 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+30583.5 draw: end frames=152 pending=0
+30583.5 loop n=280 tick=3328
+30598.3 loop n=281 tick=3328
+30598.3 playback: request id=3 kind=set-paused source=spectate-pause-at requestedTick=3328 requestedSeconds=0.000000 appliedTick=3328 appliedSeconds=0.000000 deltaTicks=0 deltaSeconds=0.000000 speedBefore=8.000000 speedAfter=8.000000 strict=0 status=applied reason=
