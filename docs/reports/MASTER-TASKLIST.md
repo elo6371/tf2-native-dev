@@ -33,7 +33,7 @@
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `27364b81`（已推送 `task/merge-all`，tracked dirty = 0） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
+| 主分支 HEAD | `a4089a62`（全链运行后 evidence 有再生改动；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
 | 工作树与磁盘 | 14 棵工作树（含 2 棵历史树）；**D: 59 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
@@ -136,6 +136,12 @@
 
 ### Phase 2（P1 核心阻塞：打通 D-21 整链与账目收尾）
 5. **攻克 `D-21` 整链门禁（F / C）（进行中：step 26 已证非回归 PASS；step 14 已按 cp_sultry entity 2 重钉并锁内 PASS 24 断言 + m11 抓住；step 28 已按 2026-12-01 裁决 REOPENED 并完成 Step A：根因是 `present()` 单色误判（flat 2×/3× 已绘制），已修 account 并回归三项；step 29 weapon 选行已修、world 半场独立红；语料已按所有者裁决收敛为 4 份核心并三步 PASS `21d323c6`）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现有 60 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
+
+**2026-12-01 全链实测（`verify-all` 30 步，214 分钟）**：`VERIFY=FAIL (30 steps, 1 skipped)`；**18 步 PASS、11 步红、1 步 SKIP**。三类归因：
+- **缺输入**：step 13（observer-focus 仍指向丢失的 POV 录音，未迁移到 cp_sultry；`camera-to-target=0`）；step 28（几何半场 SKIP，pl_odyssey 缺失；`WORLD-SKY-GATE` 17/17 PASS）。
+- **脚本/门禁过期**：step 3（fixture pin 58→100）；step 10（Python Popen 用相对 EXE → WinError 2，同 `entity-material` 的 D-60 bug）；step 19（诊断计数器把容量 2048 报成 1831 扫描）；step 23–26（门禁自报 PASS，但断言数 pin 158/141/313/33 过期）；step 29（control budget `141/0` vs `64/77`，world 半场 `materials 144/112`、`batches 3/2`、`beyond-ceiling 80/48`、`bumpmap 57/50`、`input triangles +252`）。
+- **真实产品回归（待查）**：step 27（SourceTV 死亡交接退化为瞬间切换：`intermediate=1`（期望 ≥5）、`largest step share=1.000`（期望 ≤0.30）、暂停期完成的交接=0（期望 ≥1））；step 8 m14（`resident eviction=3`、`attach exits=235`，期望 0）。
+- 已过 18 步含 step 1/2/4–7/9/11/12/14–18/20–22/30；step 14 重钉、step 15 4 份、step 20 entity-material 均 PASS。
 6. **清账已合入的尾项（A / B / E）（进行中：`R1-b/c`、`WA-1`、`CA-02b` 门禁已 PASS，待 C 审合入；`DB-1` 暴露产品缺口保持红；`DB-4` blocked）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。
 
 ### Phase 3（P1 功能补齐与架构解耦）
