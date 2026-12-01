@@ -68,3 +68,7 @@ evidence/t100-userinfo/** -text
 /native/tools/** text eol=lf
 /native/cmake/** text eol=lf
 /tools/** text eol=lf
+# D-21 Step 28: a patch file is applied with `git apply` against LF sources, so
+# a CRLF checkout would make every context line miss. Same reasoning as the
+# scope above; this directory is new and holds no binary.
+/docs/patches/** text eol=lf

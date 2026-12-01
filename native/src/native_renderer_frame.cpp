@@ -2099,8 +2099,13 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           : worldDebugView_ == 7 ? 9.0f
           // T61.1: mode 9 (per-entity id) is 11.0, one step above the
           // coverage sentinel, because its arm tests x > 10.5.
+          // D-21 Step 28: the prop-id view (kWorldDebugViewPropId) is the same
+          // arm -- the entity pass hands it a colour that IS the id -- while the
+          // world pass keeps the flat arm (4.0) so no world pixel can decode as
+          // a prop id. The renderer narrows the instance set to mapStaticProp
+          // and writes the ids in native_renderer_entity.cpp.
           : worldDebugView_ == 8 ? 10.0f
-          : worldDebugView_ == 9 ? 11.0f : 4.0f;
+          : (worldDebugView_ == 9 || worldDebugView_ == kWorldDebugViewPropId) ? 11.0f : 4.0f;
         entityConstants.envFeatures.y = worldDebugView_ == 3 ? 1.0f : 0.0f;
       }
       context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &entityConstants, 0, 0);

@@ -49,7 +49,31 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::string& texture
   // the transform still come from the world triangles, so the mask is projected
   // exactly where the world pass would have drawn the same map coordinates; a
   // mask built on its own bounds would be a picture of a different map.
-  const std::vector<BspTriangle>& source = worldSkyFaceOnly_ ? map.skyTriangles : map.triangles;
+  //
+  // D-21 Step 28: `--world-geometry skipped` uses the same overload for the
+  // faces the parser dropped. BspSkippedTriangle is a different record (it has
+  // no uv, lightmap uv, material or cluster because none of those exist for a
+  // face the parser never emitted), so it is converted into the pipeline's own
+  // BspTriangle with its faceIndex carried through; `writeWorldFaceId` below
+  // then writes the same dface_t index the drawn pass would have written. The
+  // bounds/transform scan still walks `map.triangles` on purpose: skipped
+  // vertices are already in the same map space (bsp_map.cpp:1198-1207), and a
+  // box rebuilt from the skipped subset would move every pixel.
+  std::vector<BspTriangle> skippedTriangles;
+  if (worldSkippedFaceOnly_) {
+    skippedTriangles.reserve(map.skippedAuditTriangles.size());
+    for (const auto& skipped : map.skippedAuditTriangles) {
+      BspTriangle triangle;
+      triangle.a = skipped.a;
+      triangle.b = skipped.b;
+      triangle.c = skipped.c;
+      triangle.faceIndex = skipped.faceIndex;
+      skippedTriangles.push_back(std::move(triangle));
+    }
+  }
+  const std::vector<BspTriangle>* sourcePtr = worldSkippedFaceOnly_ ? &skippedTriangles
+    : worldSkyFaceOnly_ ? &map.skyTriangles : &map.triangles;
+  const std::vector<BspTriangle>& source = *sourcePtr;
   if (source.empty()) {
     lastError_ = E_INVALIDARG;
     return false;
@@ -237,6 +261,16 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     }
   } uploadResultScope{lastError_, uploadResult, errorBeforeUpload};
   if (!device_ || !map.valid || map.triangles.empty()) {
+    lastError_ = E_INVALIDARG;
+    return false;
+  }
+  // D-21 Step 28: a skipped face was dropped before any material, uv or
+  // lightmap was computed, so it has no atlas request to price. The skipped
+  // diagnostic runs through the single-material overload above (the same route
+  // `--world-geometry sky` takes); falling through to this one would upload
+  // `map.triangles` and paint the whole world as if it were the dropped set.
+  // Refuse instead. OFF-inert: the flag is false on every product run.
+  if (worldSkippedFaceOnly_) {
     lastError_ = E_INVALIDARG;
     return false;
   }
