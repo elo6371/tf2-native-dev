@@ -1,0 +1,6 @@
+whitelist from bsp_map.cpp: static=4 dynamic=13 nodraw=22 trigger_prefix=True
+up-off  total=173 drawn=100 refused_rows=73 dynamic_rows=0 -> off=26 nodraw=47 unknown=0
+up-on   total=173 drawn=100 refused_rows=47 dynamic_rows=26 -> off=0 nodraw=47 unknown=0
+sw-off  total=153 drawn=86 refused_rows=67 dynamic_rows=0 -> off=18 nodraw=49 unknown=0
+sw-on   total=153 drawn=86 refused_rows=49 dynamic_rows=18 -> off=0 nodraw=49 unknown=0
+DB3-REPLAY-SELFTEST=PASS arms=4 checks=12 whitelist=source mutants=16

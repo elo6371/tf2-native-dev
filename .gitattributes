@@ -63,6 +63,12 @@ evidence/t100-userinfo/** -text
 # so binary payloads keep their bytes. A future binary inside one of the pinned
 # directories needs its own -text exception -- text=lf on a DLL would corrupt it.
 /*.sh text eol=lf
+# DB-3 (2026-12-01): the restored S1 baseline is hash-pinned evidence. The gate
+# greps trace.lf.log (LF by construction) and RESTORED-MANIFEST.sha256 names the
+# sha256 of every file; core.autocrlf=true would rewrite both on a fresh checkout.
+# Checked out byte for byte, like evidence/t30/** and evidence/weapon-material/**.
+/evidence/E/DB/db3-baseline-20261127/** -text
+/evidence/E/DB/db3-closeout-2026-12-01/** -text
 /native/src/** text eol=lf
 /native/include/** text eol=lf
 /native/tools/** text eol=lf

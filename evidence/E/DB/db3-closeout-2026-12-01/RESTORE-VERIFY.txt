@@ -1,0 +1,33 @@
+DB-3 BASELINE RESTORE — VERIFICATION RECORD
+===========================================
+Date: 2026-12-01 (UTC 2026-12-01T14:00Z), worktree /d/TF2_Native_Worktrees/t67-db3
+Ruling A (restore the historical baseline, never recollect) executed here.
+
+Source package:
+  /d/TF2_Native_Worktrees/t117-merge/work/lead/salvage-wt/D_TF2_Native_Worktrees_t108-materials-untracked.tgz
+Command (from the worktree root):
+  tar -xzf <package> evidence/E/DB/db3-baseline-20261127
+Exit: 0. Result: 45 files, 110,469,228 bytes (105.3 MiB; the plan's "106 MB").
+
+Reference: evidence/E/DB/DB-3-BASELINE-20261127.md §7 lines 139-160
+  (sha256 of the reference document: 1497ea29b8c6acde1f0e714e9e6e83a8e2f1c2b8d7c3713a353d0b9e3ad87dcd)
+A copy of that document is kept here as REFERENCE-DB-3-BASELINE-20261127.md so the
+expected values below are checkable from the repository alone.
+
+Expected vs measured (sha256, size):
+  LEDGER.txt        25948f2179769ea6ceff544791faafdb0f9648d3abb65464814ad55a9639b8ef  6,924  OK
+  BASELINE-PIN.txt  187775eab62f657d3be2539c601f95f945a16a65065ce417d60a0854a9d05113  1,867  OK
+  selftest.txt      606557915a440495b48f24bf46828d3e1b11f814326e59805ada722085169c97  1,970  OK
+  arm-up-off/trace.log  3e1d60071d400bdd49418d1eee295bb714453563c3a0c79ce7c66f87746a3475  1,514,465  OK
+  arm-up-on/trace.log   3634371d34ccf10edf9fd5581dfbec3de2eae50f349ac0b04c2802198c41d442  1,257,401  OK
+  arm-sw-off/trace.log  243373e82183dc40699b7fd9218f9918daa039ca9c5f796fdc5509abcf482c42 23,567,732  OK
+  arm-sw-on/trace.log   d9c108886bfd257165d2cb56e1a1d66602b15436afd857d6a1ecfff90439fab3 23,861,014  OK
+  arm-up-off/frame.bmp  87eed5d14489add4557d3f124086a7d02ddc914e8c067e8c4fc95a8f67d707e7  OK
+  arm-up-on/frame.bmp   87eed5d14489add4557d3f124086a7d02ddc914e8c067e8c4fc95a8f67d707e7  OK
+  arm-sw-off/frame.bmp  6a74e44df380316aed77b93860e69907a452948fd66416d020224b032eb8b370  OK
+  arm-sw-on/frame.bmp   6a74e44df380316aed77b93860e69907a452948fd66416d020224b032eb8b370  OK
+
+Verdict: DB3-BASELINE-RESTORE=MATCH files=45.
+Full per-file sha256 list: RESTORED-MANIFEST.sha256 (45 lines, generated from the
+restored tree). Re-check with:
+  (cd evidence/E/DB/db3-baseline-20261127 && sha256sum -c ../db3-closeout-2026-12-01/RESTORED-MANIFEST.sha256)

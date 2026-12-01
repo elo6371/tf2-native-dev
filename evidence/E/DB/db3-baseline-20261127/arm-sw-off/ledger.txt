@@ -1,0 +1,37 @@
+# db3 ledger view -- arm=sw-off
+arm=sw-off map=cp_snakewater_final1 tick=63000 switch=--world-dynamic-brush off
+summary_line=27372.9 gpu: world brush models total=153 drawn=86 skippedMoving=67 skippedUnknown=0 facesDrawn=3246 facesSkipped=386 worldFaces=12471 brushFaces=3632
+total=153
+drawn=86
+skippedMoving=67
+skippedUnknown=0
+faces_drawn=3246
+faces_skipped=386
+brush_faces=3632
+refused_rows=67
+rows_reason_moving=67
+rows_reason_nodraw_clip=0
+rows_reason_unknown_class=0
+dynamic_models=0
+dynamic_faces=0
+dynamic_header=no
+dynamic_header_matches_rows=n/a
+accounts_drawn=86
+accounts_dynamic=0
+accounts_refused_nodraw=0
+accounts_refused_unknown=0
+accounts_note=not separable with the switch off -- read the on arm for the split
+# per-class refused rows
+refused_class trigger_capture_area             models=5   faces=30
+refused_class func_dustmotes                   models=1   faces=6
+refused_class func_achievement                 models=1   faces=6
+refused_class trigger_hurt                     models=1   faces=6
+refused_class func_regenerate                  models=7   faces=42
+refused_class func_respawnroom                 models=16  faces=120
+refused_class trigger_multiple                 models=10  faces=60
+refused_class func_respawnroomvisualizer       models=8   faces=8
+refused_class func_door                        models=10  faces=60
+refused_class func_nobuild                     models=8   faces=48
+refused_class TOTAL                            models=67  faces=386
+# per-class dynamic rows
+dynamic_class TOTAL                            models=0   faces=0

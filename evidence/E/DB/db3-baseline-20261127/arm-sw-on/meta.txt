@@ -1,0 +1,15 @@
+arm=sw-on
+map=cp_snakewater_final1 tick=63000
+switch=--world-dynamic-brush on
+exe=/d/TF2_Native_Worktrees/t117-merge/native/build-w1/tf2_demo_native.exe sha=b156de508b846825a0cc528e04f116f41c91a628d3884eb1fb3febc4e0f34022 bytes=3790336
+settings_src=/d/TF2_Native_Worktrees/t108-materials/evidence/E/DB/../L7-reshoot/inputs/body-settings.ini
+settings_pre=77bf744c87964247576960d308ff45c4e52addbb9a47470057d323fb6aca9464 settings_post=c1a535c94d2019cc63aa8b29ba4763ae189a80925160146244e33ca29f030e2c
+ui_pre=56e6d6f9bda3e840b597be6a4432566c464ced5d6b75463d7ac3feb52427bd4b ui_post=2090a903b254d357543089a5a84119f374790d35a3058490910f72453a19340a
+env TF2_NATIVE_WINDOW_SIZE=1280x720
+env TF2_NATIVE_TRACE=D:/TF2_Native_Worktrees/t108-materials/evidence/E/DB/db3-baseline-20261127/arm-sw-on/trace.log
+rc=0 secs=62
+frame=/d/TF2_Native_Worktrees/t108-materials/evidence/E/DB/db3-baseline-20261127/arm-sw-on/frame.bmp bytes=2582406 sha=6a74e44df380316aed77b93860e69907a452948fd66416d020224b032eb8b370
+trace_bytes=23861014 trace_lines=144351
+frame_tick_line=capture: armed requested=63000 frame_tick=63000
+frame_dims_line=capture: frame width=1264 height=681
+frame_colors=colors=39023 top_frac=0.043771

@@ -1,0 +1,42 @@
+DB-3 .text PIN RE-DERIVATION — 2026-12-01
+=========================================
+Ruling C applied: the .text pin is re-derived on the closeout HEAD with per-item
+attribution. No four-arm account number was re-pinned (none moved; see GATE-SUMMARY.txt).
+
+Old pin: 78919a44d04619d9e60c86c16a9991d471d6915f96faea2c0f4b154208c25d56
+         (introduced by 806b1e6c "DB-3 S2 brush entity draw scope accounting (E1)";
+          tools/db3-text-pin.txt first appears there)
+New pin: 6bb88252dd1d93b7f881c23d1e3a1ecb4ed89b8843d6e99cb8c4519c11270399
+HEAD:   63ea0a1ddd6e5abf2560f929e24f4c576be3a158 (task/db3)
+Exe:    native/build-nmake/tf2_demo_native.exe, clean build (cmake_build_rc=0,
+        errors=0 warnings=0 exe_count=64; sourceContent=1f73af7e33b5cf8e8e34b1ed95c75d9eb58d8f934f07d28267a6da41ae82d503,
+        contentMethod=git-clean-v1, sourceTree=63ea0a1ddd6e)
+Window:  owner=db3, VERIFY-LOCK=ACQUIRED ... RELEASED, no retry needed.
+Command: DB3_EXE=native/build-nmake/tf2_demo_native.exe \
+           bash brush-entity-check.sh --text-sha > tools/db3-text-pin.txt
+Verify:  --pin-only --require-pin  -> OK .text sha256 (built exe vs pin) = 6bb88252...
+         full gate S9a (after the gate's own incremental relink) -> same 6bb88252...
+         => .text is deterministic across the clean build and the gate's rebuild.
+
+WHY IT MOVED (per-item attribution)
+The pin is a hash of the linked .text, so any compiled-source change since 806b1e6c
+moves it. `git log 806b1e6c..HEAD -- native/src native/include` = 32 commits.
+This session's commits, one by one:
+  42192c7f  feat(ca02c): wire single-point interpolation into the product, default off
+            native/src/main.cpp +48, native/src/main_cli.h +26  -> in .text
+  4526902d  fix(diag): windingFacesViewer keeps the eye-facing front face
+            native/src/main.cpp +8/-1                         -> in .text
+  9cfb44b9  fix(spectate): handover shape metric ...           -> no native/src|include
+  b843ee87  evidence(corpus): five-demo oracle sample PASS    -> no native/src|include
+  0e166807  evidence(chain): spectate runtime ...             -> no native/src|include
+  63ea0a1d  docs(g0): G0-1 main.cpp split design              -> no native/src|include
+  5fad968a  docs(tasklist): G0-1 design in, DB-3 rulings ...  -> no native/src|include
+The other 25 source commits are the merge-train changes already in the ancestry
+(CA-02a/CA-02b/CA-03/LT-1..LT-4/CA-04/CA-05/CA-09/DB-1/R1B). A linked .text hash
+cannot be decomposed per commit; the pin asserts this build, and the gate going
+green on it is the evidence that the change is attributed to source, not to a
+stale build.
+
+NOT RE-PINNED: the four-arm account numbers and the baseline traces/frames.
+The gate reproduced every pinned number and both frame shas byte-for-byte, so
+there was nothing to re-pin.

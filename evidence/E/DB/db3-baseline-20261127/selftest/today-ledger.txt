@@ -1,0 +1,12 @@
+arm=selftest
+total=173
+drawn=100
+skippedMoving=73
+skippedUnknown=0
+faces_drawn=1182
+faces_skipped=476
+brush_faces=1658
+refused_rows=73
+rows_reason_moving=73
+rows_reason_nodraw_clip=0
+rows_reason_unknown_class=0

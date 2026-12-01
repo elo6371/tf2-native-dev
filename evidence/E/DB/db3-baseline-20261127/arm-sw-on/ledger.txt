@@ -1,0 +1,37 @@
+# db3 ledger view -- arm=sw-on
+arm=sw-on map=cp_snakewater_final1 tick=63000 switch=--world-dynamic-brush on
+summary_line=25957.3 gpu: world brush models total=153 drawn=86 skippedMoving=49 skippedUnknown=0 facesDrawn=3246 facesSkipped=318 worldFaces=12471 brushFaces=3632
+total=153
+drawn=86
+skippedMoving=49
+skippedUnknown=0
+faces_drawn=3246
+faces_skipped=318
+brush_faces=3632
+refused_rows=49
+rows_reason_moving=49
+rows_reason_nodraw_clip=0
+rows_reason_unknown_class=0
+dynamic_models=18
+dynamic_faces=68
+dynamic_header=yes
+dynamic_header_matches_rows=yes
+accounts_drawn=86
+accounts_dynamic=18
+accounts_refused_nodraw=49
+accounts_refused_unknown=0
+accounts_note=refused rows on the on arm are the residue the dynamic half left behind
+# per-class refused rows
+refused_class trigger_capture_area             models=5   faces=30
+refused_class func_dustmotes                   models=1   faces=6
+refused_class func_achievement                 models=1   faces=6
+refused_class trigger_hurt                     models=1   faces=6
+refused_class func_regenerate                  models=7   faces=42
+refused_class func_respawnroom                 models=16  faces=120
+refused_class trigger_multiple                 models=10  faces=60
+refused_class func_nobuild                     models=8   faces=48
+refused_class TOTAL                            models=49  faces=318
+# per-class dynamic rows
+dynamic_class func_respawnroomvisualizer       models=8   faces=8
+dynamic_class func_door                        models=10  faces=60
+dynamic_class TOTAL                            models=18  faces=68

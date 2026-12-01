@@ -1,0 +1,556 @@
+TF2-TOOLCHAIN: vsroot=/c/Program Files/Microsoft Visual Studio/2022/Community msvc=14.44.35207 sdk=10.0.26100.0 cl=/c/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe rc_exe=/c/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/rc.exe status=OK
+=== configure ===
+-- The CXX compiler identification is MSVC 19.44.35227.0
+-- The C compiler identification is MSVC 19.44.35227.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Configuring done (1.7s)
+-- Generating done (0.3s)
+-- Build files have been written to: D:/TF2_Native_Worktrees/t67-db3/native/build-nmake
+=== build (Release, parallel 2) ===
+Warning: NMake does not support parallel builds. Ignoring parallel build command line option.
+[  1%] build identity: content hash -> generated/tf2_build_stamp.cpp, provenance -> generated/tf2_build_stamp.identity
+-- build identity: content=1f73af7e33b5cf8e8e34b1ed95c75d9eb58d8f934f07d28267a6da41ae82d503 method=git-clean-v1 inputs untracked=0/0 ignored=0/0 generated=1 tree=63ea0a1ddd6e epoch=1796133356 dirty=1/46 stamp=rewritten
+[  1%] Built target tf2_build_stamp
+[  1%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_header.cpp.obj
+demo_header.cpp
+[  2%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_header_core.cpp.obj
+demo_header_core.cpp
+[  2%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_header_net.cpp.obj
+demo_header_net.cpp
+[  3%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_header_entity.cpp.obj
+demo_header_entity.cpp
+[  3%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_header_strtab.cpp.obj
+demo_header_strtab.cpp
+[  3%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_header_sound.cpp.obj
+demo_header_sound.cpp
+[  4%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_header_events.cpp.obj
+demo_header_events.cpp
+[  4%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_header_track.cpp.obj
+demo_header_track.cpp
+[  5%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_header_camera.cpp.obj
+demo_header_camera.cpp
+[  5%] Building CXX object CMakeFiles/tf2_core.dir/src/entity_transform_track.cpp.obj
+entity_transform_track.cpp
+[  5%] Building CXX object CMakeFiles/tf2_core.dir/src/travelled_track.cpp.obj
+travelled_track.cpp
+?⒁? 包含文件:         C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\iterator
+[  6%] Building CXX object CMakeFiles/tf2_core.dir/src/entity_interp_view.cpp.obj
+entity_interp_view.cpp
+?⒁? 包含文件:         C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\vcruntime_exception.h
+[  6%] Building CXX object CMakeFiles/tf2_core.dir/src/entity_dormant.cpp.obj
+entity_dormant.cpp
+?⒁? 包含文件:           C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\cstddef
+[  7%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_tick_audit.cpp.obj
+demo_tick_audit.cpp
+[  7%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_motion_detect.cpp.obj
+demo_motion_detect.cpp
+[  7%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_match_timeline.cpp.obj
+demo_match_timeline.cpp
+[  8%] Building CXX object CMakeFiles/tf2_core.dir/src/timeline_hud.cpp.obj
+timeline_hud.cpp
+[  8%] Building CXX object CMakeFiles/tf2_core.dir/src/audio_timeline.cpp.obj
+audio_timeline.cpp
+[  9%] Building CXX object CMakeFiles/tf2_core.dir/src/audio_resource.cpp.obj
+audio_resource.cpp
+[  9%] Building CXX object CMakeFiles/tf2_core.dir/src/vpk_archive.cpp.obj
+vpk_archive.cpp
+[ 10%] Building C object CMakeFiles/tf2_core.dir/third_party/lzma/LzmaDec.c.obj
+LzmaDec.c
+[ 10%] Building CXX object CMakeFiles/tf2_core.dir/src/asset_root.cpp.obj
+asset_root.cpp
+[ 10%] Building CXX object CMakeFiles/tf2_core.dir/src/asset_lookup.cpp.obj
+asset_lookup.cpp
+?⒁? 包含文件:       C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\__msvc_system_error_abi.hpp
+[ 11%] Building CXX object CMakeFiles/tf2_core.dir/src/bsp_map.cpp.obj
+bsp_map.cpp
+[ 11%] Building CXX object CMakeFiles/tf2_core.dir/src/collision_world.cpp.obj
+collision_world.cpp
+[ 12%] Building CXX object CMakeFiles/tf2_core.dir/src/hltv_camera.cpp.obj
+hltv_camera.cpp
+?⒁? 包含文件:         C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/ucrt\corecrt.h
+[ 12%] Building CXX object CMakeFiles/tf2_core.dir/src/model_loader.cpp.obj
+model_loader.cpp
+[ 12%] Building CXX object CMakeFiles/tf2_core.dir/src/vtf_texture.cpp.obj
+vtf_texture.cpp
+[ 13%] Building CXX object CMakeFiles/tf2_core.dir/src/vmt_material.cpp.obj
+vmt_material.cpp
+?⒁? 包含文件:       C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/ucrt\corecrt_malloc.h
+[ 13%] Building CXX object CMakeFiles/tf2_core.dir/src/item_schema.cpp.obj
+item_schema.cpp
+[ 14%] Building CXX object CMakeFiles/tf2_core.dir/src/proto_wire.cpp.obj
+proto_wire.cpp
+[ 14%] Building CXX object CMakeFiles/tf2_core.dir/src/wearable_instance.cpp.obj
+wearable_instance.cpp
+[ 14%] Building CXX object CMakeFiles/tf2_core.dir/src/wearable_pose.cpp.obj
+wearable_pose.cpp
+[ 15%] Building CXX object CMakeFiles/tf2_core.dir/src/animation_decoder.cpp.obj
+animation_decoder.cpp
+[ 15%] Building CXX object CMakeFiles/tf2_core.dir/src/pose_accumulate.cpp.obj
+pose_accumulate.cpp
+[ 16%] Building CXX object CMakeFiles/tf2_core.dir/src/animation_binding.cpp.obj
+animation_binding.cpp
+[ 16%] Building CXX object CMakeFiles/tf2_core.dir/src/animation_clock.cpp.obj
+animation_clock.cpp
+[ 16%] Building CXX object CMakeFiles/tf2_core.dir/src/instance_digest.cpp.obj
+instance_digest.cpp
+[ 17%] Building CXX object CMakeFiles/tf2_core.dir/src/animation_phase_tick_pure.cpp.obj
+animation_phase_tick_pure.cpp
+[ 17%] Building CXX object CMakeFiles/tf2_core.dir/src/entity_model.cpp.obj
+entity_model.cpp
+?⒁? 包含文件:      D:\TF2_Native_Worktrees\t67-db3\native\include\vpk_archive.h
+[ 18%] Building CXX object CMakeFiles/tf2_core.dir/src/viewmodel.cpp.obj
+viewmodel.cpp
+?⒁? 包含文件:           C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\cmath
+[ 18%] Building CXX object CMakeFiles/tf2_core.dir/src/viewmodel_material.cpp.obj
+viewmodel_material.cpp
+[ 19%] Building CXX object CMakeFiles/tf2_core.dir/src/viewmodel_bob.cpp.obj
+viewmodel_bob.cpp
+[ 19%] Building CXX object CMakeFiles/tf2_core.dir/src/world_material.cpp.obj
+world_material.cpp
+[ 19%] Building CXX object CMakeFiles/tf2_core.dir/src/world_material_features.cpp.obj
+world_material_features.cpp
+[ 20%] Building CXX object CMakeFiles/tf2_core.dir/src/world_lighting.cpp.obj
+world_lighting.cpp
+[ 20%] Building CXX object CMakeFiles/tf2_core.dir/src/world_tile_atlas.cpp.obj
+world_tile_atlas.cpp
+[ 21%] Building CXX object CMakeFiles/tf2_core.dir/src/effects_timeline.cpp.obj
+effects_timeline.cpp
+[ 21%] Building CXX object CMakeFiles/tf2_core.dir/src/gameplay_effects.cpp.obj
+gameplay_effects.cpp
+?⒁? 包含文件:           C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\intrin0.inl.h
+?⒁? 包含文件:           C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\setjmp.h
+[ 21%] Building CXX object CMakeFiles/tf2_core.dir/src/audio_player.cpp.obj
+audio_player.cpp
+[ 22%] Building CXX object CMakeFiles/tf2_core.dir/src/entity_overlay.cpp.obj
+entity_overlay.cpp
+[ 22%] Building CXX object CMakeFiles/tf2_core.dir/src/projectile_track.cpp.obj
+projectile_track.cpp
+[ 23%] Building CXX object CMakeFiles/tf2_core.dir/src/projectile_overlay.cpp.obj
+projectile_overlay.cpp
+[ 23%] Building CXX object CMakeFiles/tf2_core.dir/src/spectate_target.cpp.obj
+spectate_target.cpp
+[ 23%] Building CXX object CMakeFiles/tf2_core.dir/src/playback_hud.cpp.obj
+playback_hud.cpp
+[ 24%] Building CXX object CMakeFiles/tf2_core.dir/src/playback_control.cpp.obj
+playback_control.cpp
+[ 24%] Building CXX object CMakeFiles/tf2_core.dir/src/map_lookup.cpp.obj
+map_lookup.cpp
+[ 25%] Building CXX object CMakeFiles/tf2_core.dir/src/pcf_operators.cpp.obj
+pcf_operators.cpp
+[ 25%] Building CXX object CMakeFiles/tf2_core.dir/src/hud_import.cpp.obj
+hud_import.cpp
+[ 25%] Building CXX object CMakeFiles/tf2_core.dir/src/camera_director.cpp.obj
+camera_director.cpp
+?⒁? 包含文件:    C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\yvals_core.h
+?⒁? 包含文件:          C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\intrin0.inl.h
+[ 26%] Building CXX object CMakeFiles/tf2_core.dir/src/chase_camera.cpp.obj
+chase_camera.cpp
+[ 26%] Building CXX object CMakeFiles/tf2_core.dir/src/camera_bookmarks.cpp.obj
+camera_bookmarks.cpp
+[ 27%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_export.cpp.obj
+demo_export.cpp
+?⒁? 包含文件:          C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/ucrt\sys/types.h
+[ 27%] Building CXX object CMakeFiles/tf2_core.dir/src/keybinds.cpp.obj
+keybinds.cpp
+[ 28%] Building CXX object CMakeFiles/tf2_core.dir/src/ini_section.cpp.obj
+ini_section.cpp
+[ 28%] Building CXX object CMakeFiles/tf2_core.dir/src/native_ui.cpp.obj
+native_ui.cpp
+[ 28%] Building CXX object CMakeFiles/tf2_core.dir/src/logstf_viewer.cpp.obj
+logstf_viewer.cpp
+[ 29%] Building CXX object CMakeFiles/tf2_core.dir/src/review_workspace.cpp.obj
+review_workspace.cpp
+[ 29%] Building CXX object CMakeFiles/tf2_core.dir/src/review_bookmarks.cpp.obj
+review_bookmarks.cpp
+[ 30%] Building CXX object CMakeFiles/tf2_core.dir/src/install_manifest.cpp.obj
+install_manifest.cpp
+[ 30%] Building CXX object CMakeFiles/tf2_core.dir/src/install_lifecycle.cpp.obj
+install_lifecycle.cpp
+[ 30%] Linking CXX static library tf2_core.lib
+[ 30%] Built target tf2_core
+[ 31%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main.cpp.obj
+main.cpp
+[ 31%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main_selftest.cpp.obj
+main_selftest.cpp
+[ 32%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main_shutdown.cpp.obj
+main_shutdown.cpp
+[ 32%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main_trace.cpp.obj
+main_trace.cpp
+?⒁? 包含文件:     C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/ucrt\stddef.h
+[ 32%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/anim_trace.cpp.obj
+anim_trace.cpp
+[ 33%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main_lifecycle.cpp.obj
+main_lifecycle.cpp
+[ 33%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/playback_state.cpp.obj
+playback_state.cpp
+[ 34%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main_hud.cpp.obj
+main_hud.cpp
+[ 34%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main_renderer_hud.cpp.obj
+main_renderer_hud.cpp
+[ 35%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main_camera.cpp.obj
+main_camera.cpp
+[ 35%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/camera_script.cpp.obj
+camera_script.cpp
+[ 35%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main_helpers.cpp.obj
+main_helpers.cpp
+[ 36%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main_ui.cpp.obj
+main_ui.cpp
+[ 36%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer.cpp.obj
+native_renderer.cpp
+[ 37%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_shaders.cpp.obj
+native_renderer_shaders.cpp
+[ 37%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_settings.cpp.obj
+native_renderer_settings.cpp
+[ 37%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_capture.cpp.obj
+native_renderer_capture.cpp
+?⒁? 包含文件:   D:\TF2_Native_Worktrees\t67-db3\native\include\model_loader.h
+[ 38%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_camera.cpp.obj
+native_renderer_camera.cpp
+[ 38%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_entity.cpp.obj
+native_renderer_entity.cpp
+[ 39%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_overlay.cpp.obj
+native_renderer_overlay.cpp
+[ 39%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_viewmodel.cpp.obj
+native_renderer_viewmodel.cpp
+[ 39%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_world_material.cpp.obj
+native_renderer_world_material.cpp
+[ 40%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_world.cpp.obj
+native_renderer_world.cpp
+[ 40%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_frame.cpp.obj
+native_renderer_frame.cpp
+[ 41%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/hud_state.cpp.obj
+hud_state.cpp
+[ 41%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/hud_font.cpp.obj
+hud_font.cpp
+[ 41%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/hud_text.cpp.obj
+hud_text.cpp
+[ 42%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/map_overview.cpp.obj
+map_overview.cpp
+?⒁? 包含文件:       C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/shared\poppack.h
+[ 42%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/broadcast_hud.cpp.obj
+broadcast_hud.cpp
+?⒁? 包含文件:       C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\xlocbuf
+[ 43%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/map_basemap.cpp.obj
+map_basemap.cpp
+[ 43%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/wic_image.cpp.obj
+wic_image.cpp
+[ 44%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/texture2d.cpp.obj
+texture2d.cpp
+[ 44%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/settings_store.cpp.obj
+settings_store.cpp
+?⒁? 包含文件:     C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/shared\windef.h
+[ 44%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/logstf_webview.cpp.obj
+logstf_webview.cpp
+[ 45%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/logstf_panel.cpp.obj
+logstf_panel.cpp
+?⒁? 包含文件:     C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/shared\minwindef.h
+?⒁? 包含文件:       C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0\shared\poppack.h
+?⒁? 包含文件:   C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/shared\poppack.h
+[ 45%] Building CXX object CMakeFiles/tf2_demo_native.dir/generated/tf2_build_stamp.cpp.obj
+tf2_build_stamp.cpp
+[ 46%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/review_session.cpp.obj
+review_session.cpp
+[ 46%] Linking CXX executable tf2_demo_native.exe
+build identity sidecar: tf2_demo_native.identity beside tf2_demo_native.exe
+-- build identity sidecar: tf2_demo_native -> D:/TF2_Native_Worktrees/t67-db3/native/build-nmake/tf2_demo_native.identity (content=1f73af7e33b5cf8e8e34b1ed95c75d9eb58d8f934f07d28267a6da41ae82d503 binding=recompiled)
+Copying WebView2Loader.dll next to tf2_demo_native.exe
+[ 46%] Built target tf2_demo_native
+[ 46%] Building CXX object CMakeFiles/logstf_viewer_probe.dir/tools/logstf_viewer_probe.cpp.obj
+logstf_viewer_probe.cpp
+[ 47%] Linking CXX executable logstf_viewer_probe.exe
+[ 47%] Built target logstf_viewer_probe
+[ 48%] Building CXX object CMakeFiles/item_schema_probe.dir/tools/item_schema_probe.cpp.obj
+item_schema_probe.cpp
+[ 48%] Linking CXX executable item_schema_probe.exe
+[ 48%] Built target item_schema_probe
+[ 48%] Building CXX object CMakeFiles/entity_overlay_probe.dir/tools/entity_overlay_probe.cpp.obj
+entity_overlay_probe.cpp
+[ 49%] Linking CXX executable entity_overlay_probe.exe
+[ 49%] Built target entity_overlay_probe
+[ 50%] Building CXX object CMakeFiles/temp_effect_probe.dir/tools/temp_effect_probe.cpp.obj
+temp_effect_probe.cpp
+[ 50%] Linking CXX executable temp_effect_probe.exe
+[ 50%] Built target temp_effect_probe
+[ 50%] Building CXX object CMakeFiles/temp_entities_fixture_probe.dir/tools/temp_entities_fixture_probe.cpp.obj
+temp_entities_fixture_probe.cpp
+[ 51%] Linking CXX executable temp_entities_fixture_probe.exe
+[ 51%] Built target temp_entities_fixture_probe
+[ 52%] Building CXX object CMakeFiles/demo_open_probe.dir/tools/demo_open_probe.cpp.obj
+demo_open_probe.cpp
+[ 52%] Building CXX object CMakeFiles/demo_open_probe.dir/src/wearable_fixture.cpp.obj
+wearable_fixture.cpp
+[ 52%] Linking CXX executable demo_open_probe.exe
+[ 52%] Built target demo_open_probe
+[ 52%] Building CXX object CMakeFiles/brush_entity_probe.dir/tools/brush_entity_probe.cpp.obj
+brush_entity_probe.cpp
+[ 53%] Linking CXX executable brush_entity_probe.exe
+[ 53%] Built target brush_entity_probe
+[ 54%] Building CXX object CMakeFiles/pcf_capability_probe.dir/tools/pcf_capability_probe.cpp.obj
+pcf_capability_probe.cpp
+[ 54%] Linking CXX executable pcf_capability_probe.exe
+[ 54%] Built target pcf_capability_probe
+[ 55%] Building CXX object CMakeFiles/material_chain_probe.dir/tools/material_chain_probe.cpp.obj
+material_chain_probe.cpp
+?⒁? 包含文件:      C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\use_ansi.h
+[ 55%] Linking CXX executable material_chain_probe.exe
+[ 55%] Built target material_chain_probe
+[ 56%] Building CXX object CMakeFiles/resource_reachability_probe.dir/tools/resource_reachability_probe.cpp.obj
+resource_reachability_probe.cpp
+[ 56%] Linking CXX executable resource_reachability_probe.exe
+[ 56%] Built target resource_reachability_probe
+[ 56%] Building CXX object CMakeFiles/vpk_query.dir/tools/vpk_query.cpp.obj
+vpk_query.cpp
+[ 57%] Linking CXX executable vpk_query.exe
+[ 57%] Built target vpk_query
+[ 58%] Building CXX object CMakeFiles/vpk_integrity_probe.dir/tools/vpk_integrity_probe.cpp.obj
+vpk_integrity_probe.cpp
+[ 58%] Linking CXX executable vpk_integrity_probe.exe
+[ 58%] Built target vpk_integrity_probe
+[ 58%] Building CXX object CMakeFiles/world_material_probe.dir/tools/world_material_probe.cpp.obj
+world_material_probe.cpp
+[ 59%] Linking CXX executable world_material_probe.exe
+[ 59%] Built target world_material_probe
+[ 59%] Building CXX object CMakeFiles/world_geometry_probe.dir/tools/world_geometry_probe.cpp.obj
+world_geometry_probe.cpp
+?⒁? 包含文件:     C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\xlocbuf
+[ 60%] Linking CXX executable world_geometry_probe.exe
+[ 60%] Built target world_geometry_probe
+[ 61%] Building CXX object CMakeFiles/material_coverage_probe.dir/tools/material_coverage_probe.cpp.obj
+material_coverage_probe.cpp
+[ 61%] Linking CXX executable material_coverage_probe.exe
+[ 61%] Built target material_coverage_probe
+[ 61%] Building CXX object CMakeFiles/lighting_semantics_probe.dir/tools/lighting_semantics_probe.cpp.obj
+lighting_semantics_probe.cpp
+[ 62%] Linking CXX executable lighting_semantics_probe.exe
+[ 62%] Built target lighting_semantics_probe
+[ 62%] Building CXX object CMakeFiles/world_feature_probe.dir/tools/world_feature_probe.cpp.obj
+world_feature_probe.cpp
+[ 63%] Linking CXX executable world_feature_probe.exe
+[ 63%] Built target world_feature_probe
+[ 63%] Building CXX object CMakeFiles/terrain_blend_probe.dir/tools/terrain_blend_probe.cpp.obj
+terrain_blend_probe.cpp
+[ 64%] Linking CXX executable terrain_blend_probe.exe
+[ 64%] Built target terrain_blend_probe
+[ 65%] Building CXX object CMakeFiles/leaf_ambient_probe.dir/tools/leaf_ambient_probe.cpp.obj
+leaf_ambient_probe.cpp
+?⒁? 包含文件:   C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\ostream
+[ 65%] Linking CXX executable leaf_ambient_probe.exe
+[ 65%] Built target leaf_ambient_probe
+[ 65%] Building CXX object CMakeFiles/presentation_probe.dir/tools/presentation_probe.cpp.obj
+presentation_probe.cpp
+[ 66%] Linking CXX executable presentation_probe.exe
+[ 66%] Built target presentation_probe
+[ 66%] Building CXX object CMakeFiles/map_lookup_probe.dir/tools/map_lookup_probe.cpp.obj
+map_lookup_probe.cpp
+[ 66%] Linking CXX executable map_lookup_probe.exe
+[ 66%] Built target map_lookup_probe
+[ 66%] Building CXX object CMakeFiles/texture_quad_probe.dir/tools/texture_quad_probe.cpp.obj
+texture_quad_probe.cpp
+[ 66%] Linking CXX executable texture_quad_probe.exe
+[ 66%] Built target texture_quad_probe
+[ 66%] Building CXX object CMakeFiles/model_pose_probe.dir/tools/model_pose_probe.cpp.obj
+model_pose_probe.cpp
+[ 67%] Building CXX object CMakeFiles/model_pose_probe.dir/tools/root_diagnosis.cpp.obj
+root_diagnosis.cpp
+[ 67%] Linking CXX executable model_pose_probe.exe
+[ 67%] Built target model_pose_probe
+[ 68%] Building CXX object CMakeFiles/viewmodel_range_probe.dir/tools/viewmodel_range_probe.cpp.obj
+viewmodel_range_probe.cpp
+[ 68%] Linking CXX executable viewmodel_range_probe.exe
+[ 68%] Built target viewmodel_range_probe
+[ 68%] Building CXX object CMakeFiles/model_robustness_probe.dir/tools/model_robustness_probe.cpp.obj
+model_robustness_probe.cpp
+[ 69%] Linking CXX executable model_robustness_probe.exe
+[ 69%] Built target model_robustness_probe
+[ 70%] Building CXX object CMakeFiles/entity_model_probe.dir/tools/entity_model_probe.cpp.obj
+entity_model_probe.cpp
+[ 70%] Linking CXX executable entity_model_probe.exe
+[ 70%] Built target entity_model_probe
+[ 71%] Building CXX object CMakeFiles/spectate_probe.dir/tools/spectate_probe.cpp.obj
+spectate_probe.cpp
+?⒁? 包含文件:      C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\stdexcept
+[ 71%] Linking CXX executable spectate_probe.exe
+[ 71%] Built target spectate_probe
+[ 71%] Building CXX object CMakeFiles/projectile_track_probe.dir/tools/projectile_track_probe.cpp.obj
+projectile_track_probe.cpp
+[ 72%] Linking CXX executable projectile_track_probe.exe
+[ 72%] Built target projectile_track_probe
+[ 72%] Building CXX object CMakeFiles/viewmodel_fov_probe.dir/tools/viewmodel_fov_probe.cpp.obj
+viewmodel_fov_probe.cpp
+?⒁? 包含文件:    C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/shared\winapifamily.h
+[ 72%] Linking CXX executable viewmodel_fov_probe.exe
+[ 72%] Built target viewmodel_fov_probe
+[ 72%] Building CXX object CMakeFiles/viewmodel_contract_probe.dir/tools/viewmodel_contract_probe.cpp.obj
+viewmodel_contract_probe.cpp
+[ 73%] Linking CXX executable viewmodel_contract_probe.exe
+[ 73%] Built target viewmodel_contract_probe
+[ 74%] Building CXX object CMakeFiles/viewmodel_animation_probe.dir/tools/viewmodel_animation_probe.cpp.obj
+viewmodel_animation_probe.cpp
+[ 74%] Linking CXX executable viewmodel_animation_probe.exe
+[ 74%] Built target viewmodel_animation_probe
+[ 75%] Building CXX object CMakeFiles/weapon_body_probe.dir/tools/weapon_body_probe.cpp.obj
+weapon_body_probe.cpp
+[ 75%] Linking CXX executable weapon_body_probe.exe
+[ 75%] Built target weapon_body_probe
+[ 76%] Building CXX object CMakeFiles/animation_viewmodel_probe.dir/tools/animation_viewmodel_probe.cpp.obj
+animation_viewmodel_probe.cpp
+?⒁? 包含文件:      C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/ucrt\math.h
+[ 76%] Linking CXX executable animation_viewmodel_probe.exe
+[ 76%] Built target animation_viewmodel_probe
+[ 76%] Building CXX object CMakeFiles/viewmodel_bob_probe.dir/tools/viewmodel_bob_test.cpp.obj
+viewmodel_bob_test.cpp
+[ 77%] Linking CXX executable viewmodel_bob_probe.exe
+[ 77%] Built target viewmodel_bob_probe
+[ 78%] Building CXX object CMakeFiles/skeleton_skin_probe.dir/tools/skeleton_skin_probe.cpp.obj
+skeleton_skin_probe.cpp
+?⒁? 包含文件:      C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\limits
+[ 78%] Linking CXX executable skeleton_skin_probe.exe
+[ 78%] Built target skeleton_skin_probe
+[ 78%] Building CXX object CMakeFiles/weapon_animation_probe.dir/tools/weapon_animation_probe.cpp.obj
+weapon_animation_probe.cpp
+[ 78%] Linking CXX executable weapon_animation_probe.exe
+[ 78%] Built target weapon_animation_probe
+[ 78%] Building CXX object CMakeFiles/animation_phase_tick_pure_probe.dir/tools/animation_phase_tick_pure_selftest.cpp.obj
+animation_phase_tick_pure_selftest.cpp
+[ 78%] Linking CXX executable animation_phase_tick_pure_probe.exe
+[ 78%] Built target animation_phase_tick_pure_probe
+[ 79%] Building CXX object CMakeFiles/audio_effects_probe.dir/tools/audio_effects_probe.cpp.obj
+audio_effects_probe.cpp
+[ 79%] Linking CXX executable audio_effects_probe.exe
+[ 79%] Built target audio_effects_probe
+[ 79%] Building CXX object CMakeFiles/audio_scheduler_probe.dir/tools/audio_scheduler_probe.cpp.obj
+audio_scheduler_probe.cpp
+[ 80%] Linking CXX executable audio_scheduler_probe.exe
+[ 80%] Built target audio_scheduler_probe
+[ 80%] Building CXX object CMakeFiles/sound_timeline_census_probe.dir/tools/sound_timeline_census_probe.cpp.obj
+sound_timeline_census_probe.cpp
+[ 80%] Linking CXX executable sound_timeline_census_probe.exe
+[ 80%] Built target sound_timeline_census_probe
+[ 80%] Building CXX object CMakeFiles/sound_content_map_probe.dir/tools/sound_content_map_probe.cpp.obj
+sound_content_map_probe.cpp
+?⒁? 包含文件:      C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\limits.h
+[ 81%] Linking CXX executable sound_content_map_probe.exe
+[ 81%] Built target sound_content_map_probe
+[ 81%] Building CXX object CMakeFiles/sound_corpus_scan_probe.dir/tools/sound_corpus_scan_probe.cpp.obj
+sound_corpus_scan_probe.cpp
+[ 82%] Linking CXX executable sound_corpus_scan_probe.exe
+[ 82%] Built target sound_corpus_scan_probe
+[ 83%] Building CXX object CMakeFiles/winmm_sink_probe.dir/tools/winmm_sink_probe.cpp.obj
+winmm_sink_probe.cpp
+[ 83%] Linking CXX executable winmm_sink_probe.exe
+[ 83%] Built target winmm_sink_probe
+[ 83%] Building CXX object CMakeFiles/native_install_smoke_probe.dir/tools/native_install_smoke_probe.cpp.obj
+native_install_smoke_probe.cpp
+[ 84%] Linking CXX executable native_install_smoke_probe.exe
+[ 84%] Built target native_install_smoke_probe
+[ 84%] Building CXX object CMakeFiles/native_ui_probe.dir/tools/native_ui_probe.cpp.obj
+native_ui_probe.cpp
+[ 84%] Linking CXX executable native_ui_probe.exe
+[ 84%] Built target native_ui_probe
+[ 85%] Building CXX object CMakeFiles/playback_control_probe.dir/tools/playback_control_probe.cpp.obj
+playback_control_probe.cpp
+[ 85%] Linking CXX executable playback_control_probe.exe
+[ 85%] Built target playback_control_probe
+[ 85%] Building CXX object CMakeFiles/camera_probe.dir/tools/camera_probe.cpp.obj
+camera_probe.cpp
+[ 85%] Linking CXX executable camera_probe.exe
+[ 85%] Built target camera_probe
+[ 85%] Building CXX object CMakeFiles/entity_protocol_probe.dir/tools/entity_protocol_probe.cpp.obj
+entity_protocol_probe.cpp
+[ 86%] Linking CXX executable entity_protocol_probe.exe
+[ 86%] Built target entity_protocol_probe
+[ 87%] Building CXX object CMakeFiles/entity_message_fixture_probe.dir/tools/entity_message_fixture_probe.cpp.obj
+entity_message_fixture_probe.cpp
+?⒁? 包含文件:             C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\__msvc_xlocinfo_types.hpp
+?⒁? 包含文件:    C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\functional
+[ 87%] Linking CXX executable entity_message_fixture_probe.exe
+[ 87%] Built target entity_message_fixture_probe
+[ 88%] Building CXX object CMakeFiles/entity_dormant_probe.dir/tools/entity_dormant_probe.cpp.obj
+entity_dormant_probe.cpp
+?⒁? 包含文件:        C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\vcruntime_exception.h
+[ 88%] Linking CXX executable entity_dormant_probe.exe
+[ 88%] Built target entity_dormant_probe
+[ 89%] Building CXX object CMakeFiles/entity_interp_view_probe.dir/tools/entity_interp_view_probe.cpp.obj
+entity_interp_view_probe.cpp
+[ 89%] Building CXX object CMakeFiles/entity_interp_view_probe.dir/src/anim_trace.cpp.obj
+anim_trace.cpp
+[ 89%] Linking CXX executable entity_interp_view_probe.exe
+[ 89%] Built target entity_interp_view_probe
+[ 90%] Building CXX object CMakeFiles/entity_interp_probe.dir/tools/entity_interp_probe.cpp.obj
+entity_interp_probe.cpp
+[ 90%] Linking CXX executable entity_interp_probe.exe
+[ 90%] Built target entity_interp_probe
+[ 90%] Building CXX object CMakeFiles/quiet_capture_probe.dir/tools/quiet_capture_probe.cpp.obj
+quiet_capture_probe.cpp
+?⒁? 包含文件:        C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\vcruntime_new.h
+[ 90%] Linking CXX executable quiet_capture_probe.exe
+[ 90%] Built target quiet_capture_probe
+[ 91%] Building CXX object CMakeFiles/viewmodel_material_probe.dir/tools/viewmodel_material_probe.cpp.obj
+viewmodel_material_probe.cpp
+[ 91%] Linking CXX executable viewmodel_material_probe.exe
+[ 91%] Built target viewmodel_material_probe
+[ 92%] Building CXX object CMakeFiles/hud_probe.dir/tools/hud_probe.cpp.obj
+hud_probe.cpp
+[ 92%] Linking CXX executable hud_probe.exe
+[ 92%] Built target hud_probe
+[ 92%] Building CXX object CMakeFiles/install_cli_probe.dir/tools/install_cli_probe.cpp.obj
+install_cli_probe.cpp
+[ 93%] Building CXX object CMakeFiles/install_cli_probe.dir/generated/tf2_build_stamp.cpp.obj
+tf2_build_stamp.cpp
+[ 93%] Linking CXX executable install_cli_probe.exe
+build identity sidecar: install_cli_probe.identity beside install_cli_probe.exe
+-- build identity sidecar: install_cli_probe -> D:/TF2_Native_Worktrees/t67-db3/native/build-nmake/install_cli_probe.identity (content=1f73af7e33b5cf8e8e34b1ed95c75d9eb58d8f934f07d28267a6da41ae82d503 binding=recompiled)
+[ 93%] Built target install_cli_probe
+[ 93%] Building CXX object CMakeFiles/vpk_readiness_probe.dir/tools/vpk_readiness_probe.cpp.obj
+vpk_readiness_probe.cpp
+[ 94%] Linking CXX executable vpk_readiness_probe.exe
+[ 94%] Built target vpk_readiness_probe
+[ 94%] Building CXX object CMakeFiles/minimap_probe.dir/tools/minimap_probe.cpp.obj
+minimap_probe.cpp
+[ 95%] Building CXX object CMakeFiles/minimap_probe.dir/src/minimap.cpp.obj
+minimap.cpp
+[ 95%] Building CXX object CMakeFiles/minimap_probe.dir/src/hud_text.cpp.obj
+hud_text.cpp
+?⒁? 包含文件:        C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/include\crtdefs.h
+[ 96%] Linking CXX executable minimap_probe.exe
+[ 96%] Built target minimap_probe
+[ 97%] Building CXX object CMakeFiles/review_workspace_probe.dir/tools/review_workspace_probe.cpp.obj
+review_workspace_probe.cpp
+[ 97%] Linking CXX executable review_workspace_probe.exe
+[ 97%] Built target review_workspace_probe
+[ 98%] Building CXX object CMakeFiles/video_export.dir/tools/video_export.cpp.obj
+video_export.cpp
+?⒁? 包含文件:   C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/shared\winapifamily.h
+[ 98%] Linking CXX executable video_export.exe
+[ 98%] Built target video_export
+[ 99%] Building CXX object CMakeFiles/collision_world_probe.dir/tools/collision_world_probe.cpp.obj
+collision_world_probe.cpp
+[ 99%] Linking CXX executable collision_world_probe.exe
+[ 99%] Built target collision_world_probe
+[100%] Building CXX object CMakeFiles/hltv_camera_probe.dir/tools/hltv_camera_test.cpp.obj
+hltv_camera_test.cpp
+[100%] Linking CXX executable hltv_camera_probe.exe
+[100%] Built target hltv_camera_probe
+[100%] Building CXX object CMakeFiles/hltv_camera_d48_probe.dir/tools/hltv_camera_d48_test.cpp.obj
+hltv_camera_d48_test.cpp
+[100%] Linking CXX executable hltv_camera_d48_probe.exe
+[100%] Built target hltv_camera_d48_probe
+[100%] build identity: refresh the sidecars beside tf2_demo_native.exe and install_cli_probe.exe
+-- build identity sidecar: tf2_demo_native -> D:/TF2_Native_Worktrees/t67-db3/native/build-nmake/tf2_demo_native.identity (content=1f73af7e33b5cf8e8e34b1ed95c75d9eb58d8f934f07d28267a6da41ae82d503 binding=carried)
+-- build identity sidecar: install_cli_probe -> D:/TF2_Native_Worktrees/t67-db3/native/build-nmake/install_cli_probe.identity (content=1f73af7e33b5cf8e8e34b1ed95c75d9eb58d8f934f07d28267a6da41ae82d503 binding=carried)
+[100%] Built target tf2_identity
+=== summary ===
+cmake_build_rc=0
+errors=0
+warnings=0
+exe_count=64
+header_stamp=written (native/build-nmake/.headers-stamp)

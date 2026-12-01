@@ -1,0 +1,15 @@
+FAIL A5: ledger models dynamicOff=26, rows say 27
+FAIL A5: ledger models nodraw=47, rows say 46
+FAIL A6: ledger refused dynamicOff=26, rows say 27
+FAIL A6: ledger refused nodraw=47, rows say 46
+FAIL A10: ledger faces nodraw=360, nodraw rows sum to 354
+FAIL A11: reason=dynamic-off rows say 27 models/122 faces, census says 26/116
+FAIL A11: reason=dynamic-off rows and census name different classes: rows=['func_door', 'func_nobuild', 'func_physbox_multiplayer', 'func_respawnroomvisualizer'] census=['func_door', 'func_physbox_multiplayer', 'func_respawnroomvisualizer']
+FAIL A11: reason=nodraw-clip rows say 46 models/354 faces, census says 47/360
+FAIL A12: class func_nobuild is in reason=dynamic-off and reason=nodraw-clip
+FAIL A17: ledger legacy dynamicOff=26, dynamic-off rows say 27
+FAIL A17: ledger legacy nodrawScopeFiltered=47, nodraw rows say 46
+FAIL A17: ledger legacy nodraw=47, nodraw rows say 46
+FAIL A16: dynamic-off census differs from pin: wrong/missing={} unexpected={'func_nobuild': [1, 6]}
+FAIL A16: nodraw-clip census differs from pin: wrong/missing={'func_nobuild': [17, 102]} unexpected={}
+DB3-ACCOUNT=FAIL arm=up-off reasons=14

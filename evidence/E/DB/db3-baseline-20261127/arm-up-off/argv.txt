@@ -1,0 +1,17 @@
+/d/TF2_Native_Worktrees/t117-merge/native/build-w1/tf2_demo_native.exe
+--tf-root
+D:/SteamLibrary/steamapps/common/Team Fortress 2/tf
+--demo
+D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem
+--hidden-window
+--audio-disabled
+--settings-file
+D:/TF2_Native_Worktrees/t108-materials/evidence/E/DB/db3-baseline-20261127/arm-up-off/body-settings.ini
+--ui-settings-file
+D:/TF2_Native_Worktrees/t108-materials/evidence/E/DB/db3-baseline-20261127/arm-up-off/body-ui.ini
+--capture-tick
+1200
+--playback-speed
+8
+--capture-frame
+D:/TF2_Native_Worktrees/t108-materials/evidence/E/DB/db3-baseline-20261127/arm-up-off/frame.bmp

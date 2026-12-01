@@ -1,0 +1,39 @@
+# db3 ledger view -- arm=up-off
+arm=up-off map=pl_upward_f12 tick=1200 switch=--world-dynamic-brush off
+summary_line=41316.7 gpu: world brush models total=173 drawn=100 skippedMoving=73 skippedUnknown=0 facesDrawn=1182 facesSkipped=476 worldFaces=13497 brushFaces=1658
+total=173
+drawn=100
+skippedMoving=73
+skippedUnknown=0
+faces_drawn=1182
+faces_skipped=476
+brush_faces=1658
+refused_rows=73
+rows_reason_moving=73
+rows_reason_nodraw_clip=0
+rows_reason_unknown_class=0
+dynamic_models=0
+dynamic_faces=0
+dynamic_header=no
+dynamic_header_matches_rows=n/a
+accounts_drawn=100
+accounts_dynamic=0
+accounts_refused_nodraw=0
+accounts_refused_unknown=0
+accounts_note=not separable with the switch off -- read the on arm for the split
+# per-class refused rows
+refused_class func_physbox_multiplayer         models=4   faces=24
+refused_class dispenser_touch_trigger          models=1   faces=6
+refused_class trigger_capture_area             models=1   faces=6
+refused_class trigger_hurt                     models=3   faces=18
+refused_class func_regenerate                  models=8   faces=48
+refused_class trigger_multiple                 models=10  faces=63
+refused_class func_respawnroom                 models=4   faces=89
+refused_class func_respawnroomvisualizer       models=8   faces=8
+refused_class func_door                        models=14  faces=84
+refused_class trigger_once                     models=1   faces=6
+refused_class func_nogrenades                  models=2   faces=22
+refused_class func_nobuild                     models=17  faces=102
+refused_class TOTAL                            models=73  faces=476
+# per-class dynamic rows
+dynamic_class TOTAL                            models=0   faces=0

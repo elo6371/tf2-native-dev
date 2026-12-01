@@ -1,0 +1,1 @@
+BRUSH-CLASSIFY-SELFTEST=PASS cases=49 checks=87 dynamic=13 nodraw=22 fails=0

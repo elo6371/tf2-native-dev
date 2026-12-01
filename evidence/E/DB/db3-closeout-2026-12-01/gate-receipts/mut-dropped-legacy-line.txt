@@ -1,0 +1,2 @@
+FAIL A2: expected exactly 1 'ledger legacy' line, saw 0
+DB3-ACCOUNT=FAIL arm=up-off reasons=1

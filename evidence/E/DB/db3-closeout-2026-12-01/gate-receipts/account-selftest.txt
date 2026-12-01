@@ -1,0 +1,20 @@
+selftest clean arm=sw-off ok
+selftest clean arm=sw-on ok
+selftest clean arm=up-off ok
+selftest clean arm=up-on ok
+selftest mutant ledger-total-off-by-one                red on A5   ok
+selftest mutant ledger-balance-flag-flipped            red on A3   ok
+selftest mutant refused-row-dropped                    red on A4   ok
+selftest mutant reason-bucket-flipped                  red on A5   ok
+selftest mutant census-line-dropped                    red on A11  ok
+selftest mutant skippedMoving-moved-to-zero-on-off-arm red on A13  ok
+selftest mutant legacy-skippedMoving-moved-to-zero-on-arm red on A13  ok
+selftest mutant legacy-unknownNamed-invented           red on A17  ok
+selftest mutant scope-counter-underreports             red on A17  ok
+selftest mutant legacy-ledger-line-dropped             red on A2   ok
+selftest mutant legacy-balance-flag-flipped            red on A3   ok
+selftest mutant legacy-reason-token                    red on A14  ok
+selftest mutant faces-skipped-inflated                 red on A9   ok
+selftest mutant dynamic-row-duplicated                 red on A7   ok
+selftest blank trace red on A1 ok
+DB3-ACCOUNT-SELFTEST=PASS arms=4 mutants=14 blank=1

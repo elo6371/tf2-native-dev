@@ -87,7 +87,7 @@ PROBE_BUILD=native/build-nmake/brush_entity_probe.exe
 # "unknown option: --self-test" and fail S4 on a correct build (seen in window 2).
 PROBE_SELFTEST=native/build-nmake/world_geometry_probe.exe
 TOOLS="${DB3_TOOLS:-tools}"
-BASE="${DB3_BASE:-D:/TF2_Native_Worktrees/t108-materials/evidence/E/DB/db3-baseline-20261127}"
+BASE="${DB3_BASE:-evidence/E/DB/db3-baseline-20261127}"
 SOURCE="${DB3_SOURCE:-native/src/bsp_map.cpp}"
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 DEMO_UP="D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem"

@@ -1,0 +1,1 @@
+brush_entity_probe summary map=cp_sunshine snapshots=97 candidates=0 samples=0 missing=0 moved=0 max_displacement=0 verdict=no-brush-entities

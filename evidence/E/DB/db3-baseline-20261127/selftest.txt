@@ -1,0 +1,24 @@
+=== DB-3 S1 selftest (no product process) ===
+  exe     /d/TF2_Native_Worktrees/t117-merge/native/build-w1/tf2_demo_native.exe
+          sha256 b156de508b846825a0cc528e04f116f41c91a628d3884eb1fb3febc4e0f34022  3790336 B  2026-11-27 10:00:11
+  OK   exe matches the pin these numbers belong to
+  OK   2578 B  77bf744c87964247576960d308ff45c4e52addbb9a47470057d323fb6aca9464  /d/TF2_Native_Worktrees/t108-materials/evidence/E/DB/../L7-reshoot/inputs/body-settings.ini
+  OK   331 B  56e6d6f9bda3e840b597be6a4432566c464ced5d6b75463d7ac3feb52427bd4b  /d/TF2_Native_Worktrees/t108-materials/evidence/E/DB/../L7-reshoot/inputs/body-ui.ini
+  OK   75663754 B  7e047aff1f7743915e355eac907a95dc3d981aa0fae5591b6b15346fb77dc4a3  D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem
+  OK   51834617 B  308cc1453672b26dfdcc106bcb62eac4a7eea97899adc8830f51711be834607f  D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem
+  OK   map 25252306 B  D:/SteamLibrary/steamapps/common/Team Fortress 2/tf/maps/pl_upward_f12.bsp
+  OK   map 59590420 B  D:/SteamLibrary/steamapps/common/Team Fortress 2/tf/maps/cp_snakewater_final1.bsp
+  OK   capture lock helper: /d/TF2_Native_Worktrees/_shared/hostlock.sh
+  ..   python for the frame guard: C:/Users/Administrator/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe
+       python 3.12.14
+  ..   DB-3 not applied; missing evidence: accounts reason=nodraw-clip-rows reason=unknown-class-rows skippedMoving-is-0
+  OK   the expect check rejects a pre-DB-3 ledger with exit 4
+
+  planned arms: up-off up-on sw-off sw-on
+    up-off: map=pl_upward_f12 tick=1200 switch=off
+    up-on: map=pl_upward_f12 tick=1200 switch=on
+    sw-off: map=cp_snakewater_final1 tick=63000 switch=off
+    sw-on: map=cp_snakewater_final1 tick=63000 switch=on
+  planned captures: 4 under the capture lock; frames 1264x681
+
+DB3-S1-SELFTEST=PASS

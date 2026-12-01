@@ -1,0 +1,5 @@
+FAIL A11: reason=dynamic-off rows say 26 models/116 faces, census says 0/0
+FAIL A11: reason=dynamic-off rows and census name different classes: rows=['func_door', 'func_physbox_multiplayer', 'func_respawnroomvisualizer'] census=[]
+FAIL A11: reason=nodraw-clip rows say 47 models/360 faces, census says 0/0
+FAIL A11: reason=nodraw-clip rows and census name different classes: rows=['dispenser_touch_trigger', 'func_nobuild', 'func_nogrenades', 'func_regenerate', 'func_respawnroom', 'trigger_capture_area', 'trigger_hurt', 'trigger_multiple', 'trigger_once'] census=[]
+DB3-ACCOUNT=FAIL arm=up-off reasons=4
