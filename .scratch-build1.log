@@ -1,3 +1,0 @@
-VERIFY-LOCK=ACQUIRED owner=g02a-build pid=61 dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock stale_after=900s
-BUILD_RC=2
-VERIFY-LOCK=RELEASED dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock

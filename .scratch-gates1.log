@@ -1,8 +1,0 @@
-VERIFY-LOCK=ACQUIRED owner=g02a-gates1 pid=364 dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock stale_after=900s
-WARN_RC=1
-WARN-GATE=FAIL reason=compile-failed tus=178
-REPIN_RC=0
-REPIN-TWO-FAMILIES=PASS
-QA_RC=1
-AT_RC=0
-VERIFY-LOCK=RELEASED dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock

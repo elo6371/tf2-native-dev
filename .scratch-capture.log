@@ -1,8 +1,0 @@
-VERIFY-LOCK=ACQUIRED owner=g02a-capture pid=642 dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock stale_after=900s
-FC_RC=0
-FRAME-CAPTURE=PASS
-FCM_RC=0
-MUTATION-CAUGHT=PASS (2/2 mutations red)
-QC_RC=1
-QCM_RC=1
-VERIFY-LOCK=RELEASED dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock

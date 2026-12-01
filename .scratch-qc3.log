@@ -1,5 +1,0 @@
-VERIFY-LOCK=ACQUIRED owner=g02a-qc3 pid=1843 dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock stale_after=900s
-BUILD_RC=0
-QC_RC=0
-QUIET-CAPTURE=PASS (pinned + headless live; device-pair=SKIPPED)
-VERIFY-LOCK=RELEASED dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock
