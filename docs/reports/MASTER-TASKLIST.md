@@ -28,14 +28,14 @@
 - **禁客套与自夸**：不说“已完美完成”“非常顺利”“感谢您的反馈”，不复述过程流水账。
 - **诚实标态**：没跑写 `NOT RUN`，没查到写 `UNVERIFIED`，静态分析无法确认的单独列 `待证项`，绝不把骨架或仅测默认关的代码写成“已落地”。
 
-## 1. 当前实测状态（截至 2026-12-01 10:30）
+## 1. 当前实测状态（截至 2026-12-01 12:30）
 
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `c5cf6626`（已推送 `task/merge-all`，tracked dirty = 0） | Phase 1 四项已合入；本提交为 D-21 输入迁移（step 14 重钉 + step 29 选行 + verify-all 注入/SKIP） |
+| 主分支 HEAD | `a83f36ca`（已推送 `task/merge-all`，tracked dirty = 0） | Phase 1 四项已合入；D-21 输入迁移 `c5cf6626`；尾项门禁合并 `f5258474`；Step 28 复议裁决与 Step A 计划 `a83f36ca` |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
-| 工作树与磁盘 | 13 棵工作树（含 2 棵历史树）；**D: 60 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
+| 工作树与磁盘 | 14 棵工作树（含 2 棵历史树）；**D: 59 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
 | 两族默认关 pin | `alpha`: `ea5ac37e…`（`colors=29883`）；`beta`: `605c78ea…`（`colors=26637`） | `LT-1 / LT-3 / chase / LT-4` 合入后均 `SAME` |
 | **M0（D-95 & D84-7）** | **已全部收口（CLOSED）** | `D-95` (`b27ca295`, 20/20 零容差 PASS)、`D84-7` (`808327d6`)；**清除 `PROJECT-STATUS` 中过时的 11-29 冲突描述** |
@@ -89,9 +89,9 @@
 | 光照线 | **LT-2**（`BUG-LT2-1/2`：lump 15/54 回退 + `.hlsl` Top-4 光源类型/衰减 + `--worldlights-bsp`） | `47e2a589` | **CLOSED**：构建 0/0、`--mode lt2` PASS（OFF `cb21645a…` / ON `5d7f7444…`）、两族 pin SAME、变异 `cap 4→0` 门禁红；HDR lump 54 与 PVS 见下方待证项 |
 | 相机 | **chase**（`BUG-CH-1`：16/96/6/48 + hull trace 接入 + `applyDiagnosticView` 收敛 + `class=` trace） | `b1f87218` | **CLOSED**：构建 0/0、l14 四跑 PASS（`applied=501`、`hard_cap=0`、`recovery_fast=0`、`class/traced=501`）、调试优先级 `applied_chase=0`、两族 pin SAME |
 | 尾项 | **R1-b / R1-c**（碰撞射线 parity + HLTV 相机） | `1d8f2399`（合并 `f5258474`） | **CLOSED**：`R1B-RAY-PARITY=PASS rays=1000`；`hltv_camera_probe 1101/1101`（floor 176）、`d48 73/73`（floor 70） |
-| 尾项 | **WA-1**（第三人称武器挂接拒绝账目） | `1d8f2399`（合并 `f5258474`） | **CLOSED**：`held=16 noDraw=1 inactive=0 slotMissing=0`，pin 已落 |
-| 尾项 | **CA-02b**（单点插值视图） | `1d8f2399`（合并 `f5258474`） | **CLOSED**：`series=4165 dormant=1305`、red-late 真红；顺带修 dormancy 重臂 bug |
-| 尾项 | **DB-1**（父级变换 parity） | — | **OPEN（产品缺口）**：参考 dump 为 packet-tick 空间、产品查 server-tick；重生成后仍 4 超差 + 8 无配对（`CFuncTrackTrain` 父旋转不支持），门禁保持红，不伪绿 |
+| 尾项 | **WA-1**（第三人称武器挂接拒绝账目） | `1d8f2399`（合并 `f5258474`） | **CLOSED**：`held=16 noDraw=1 inactive=0 slotMissing=0`，pin 已落；合并树复跑复现 |
+| 尾项 | **CA-02b**（单点插值视图） | `1d8f2399`（合并 `f5258474`） | **CLOSED**：`series=4165 dormant=1305`、red-late 真红；顺带修 dormancy 重臂 bug；合并树复跑复现 |
+| 尾项 | **DB-1**（父级变换 parity） | — | **OPEN（产品缺口）**：参考 dump 为 packet-tick 空间、产品查 server-tick；重生成后仍 4 超差 + 8 无配对（`CFuncTrackTrain` 父旋转不支持）；合并树复跑 `paired=36 max_delta=463061`，门禁保持红，不伪绿 |
 | 尾项 | **DB-4**（动态 brush 门禁） | — | **BLOCKED**：产品只发 `gpu: world brush dynamic model=`，无 per-tick `brush: dyn` pose 行 |
 
 > **未验证 / 待证项（UNVERIFIED，不得当作已通过）**：
@@ -101,7 +101,7 @@
 > 4. `LT-4` 的 boost 像素差异必须在 `--tick 30000` 证明（默认 pin 64161 上 boost trace 触发但像素惰性）；smooth 需 `--smooth-tick` 指定跨 visleaf tick。
 > 5. `LT-4` 的旧 `tools/lt4-ambient-gate.sh` / `lt4-ambient-capture.sh` 仍引用已删除的 `0.25/0.08/1.35` 与旧 `arm=0/1`，**已失效，待退役或移植**。
 > 6. `chase` l14 的 view-height（14/45/72）项 `NOT RUN`：c_baseplayer chase 路径不输出 `vh=`/`h=` 字段。
-> 7. `D-21` step 28 **REOPENED（2026-12-01 11:47 所有者裁决）**：原 NOT-VIABLE 结论保留为历史，现按 Step A 只读诊断重开。新增默认关、零开销的 `BspSkippedTriangle`（仅 `collectSkippedForAudit == true` 填充），在 cp_sultry 上把 341 个 `unexplained` 像素分四桶：`skipped-brush` / `nodraw|hint-skip` / `prop_static` / `true_bsp_void`。`true_bsp_void > 0` → 真几何修复（必须 `[S]` 出处）；`== 0` → 才谈契约改写，且必须所有者目视（`【待目视】` 编号问答）。OFF 逐字节不变是硬门槛。裁决文件：`docs/reports/D-21-STEP28-REOPEN-RULING-2026-12-01.md`；`world-sky-gate` 17/17 PASS。
+> 7. `D-21` step 28 **REOPENED（2026-12-01 11:47 所有者裁决）**：原 NOT-VIABLE 结论保留为历史，现按 Step A 只读诊断重开。新增默认关、零开销的 `BspSkippedTriangle`（仅 `collectSkippedForAudit == true` 填充），在 cp_sultry 上把 341 个 `unexplained` 像素分四桶：`skipped-brush` / `nodraw|hint-skip` / `prop_static` / `true_bsp_void`。`true_bsp_void > 0` → 真几何修复（必须 `[S]` 出处）；`== 0` → 才谈契约改写，且必须所有者目视（`【待目视】` 编号问答）。OFF 逐字节不变是硬门槛。裁决文件：`docs/reports/D-21-STEP28-REOPEN-RULING-2026-12-01.md`；`world-sky-gate` 17/17 PASS。**Step A 首轮实测（2026-12-01，`task/d21-step28` @ `59e0beff`）**：`world_hole_classify_probe` 构建 rc=0；cp_sultry 分类 **664 个 skipped-brush 三角形 / 318 面**（`func_door` 68/136、`func_respawnroom` 36/72、`trigger_*`、`func_nobuild/nogrenades/regenerate` 等），**nodraw=0、hint-skip=0**；`contents` 标 UNVERIFIED；`prop_static` / `true_bsp_void` **仍待两幅 id 图**（skipped-face id + prop id）归属，E-STEP28B 正在实现，`main.cpp` 补丁由 F 落刀。
 >    **2026-12-01 11:47 所有者复议：REOPENED，批准做 Step A 只读诊断**（见 `D-21-STEP28-REOPEN-RULING-2026-12-01.md`），不再视为已关闭结论；Step A 完成前仍保持 SKIP。
 > 8. `D-21` step 29 的 world 半场仍红（control budget override 失效、`+252` 三角漂移、include face-trace 0/0），与换 demo 无关，需独立归因；weapon 半场选行已修（pin 仍 0/0/≥2）。
 > 9. `D-21` 完整 `verify-all` 30 步与 `verify-release` 仍未跑绿；本轮只跑了个体门禁。
@@ -132,7 +132,7 @@
 4. **修 `chase` 参数与 `R1-d` 收尾（已完成并合入：`b1f87218`）**：修正 `BUG-CH-1`（`minDistance=16`、`hullHalf=6`），收敛 `R1-d`（`task-23`）三处 `setObserverDemoViewWorld` 挂接并确认 `viewEntity`/`m_iClass` trace 观测齐全，重跑 `l14` 全绿。
 
 ### Phase 2（P1 核心阻塞：打通 D-21 整链与账目收尾）
-5. **攻克 `D-21` 整链门禁（F / C）（进行中：step 26 已证非回归 PASS；step 14 已按 cp_sultry entity 2 重钉并锁内 PASS 24 断言 + m11 抓住；step 28 已按 2026-12-01 裁决 REOPENED，Step A 诊断中；step 29 weapon 选行已修、world 半场独立红）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现有 60 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
+5. **攻克 `D-21` 整链门禁（F / C）（进行中：step 26 已证非回归 PASS；step 14 已按 cp_sultry entity 2 重钉并锁内 PASS 24 断言 + m11 抓住；step 28 已按 2026-12-01 裁决 REOPENED，Step A 已出 skipped-brush 664/318、nodraw=hint=0，prop_static/true_void 待 id 图归因；step 29 weapon 选行已修、world 半场独立红）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现有 60 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
 6. **清账已合入的尾项（A / B / E）（进行中：`R1-b/c`、`WA-1`、`CA-02b` 门禁已 PASS，待 C 审合入；`DB-1` 暴露产品缺口保持红；`DB-4` blocked）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。
 
 ### Phase 3（P1 功能补齐与架构解耦）
