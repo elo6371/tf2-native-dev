@@ -88,6 +88,11 @@
 | 光照线 | **LT-4**（`BUG-LT4-1/2`：删 `0.25/0.08/1.35`；VDC 连续 boost + 真 `r_lightaverage` 固定 dt 平滑；双开关解耦为 mask 位） | `a05937ed` | **CLOSED**：`--mode lt4 --tick 30000 --smooth-tick 64161` PASS（boost `arm=2 boosted=48`、smooth `arm=1`）、变异红、两族 pin SAME |
 | 光照线 | **LT-2**（`BUG-LT2-1/2`：lump 15/54 回退 + `.hlsl` Top-4 光源类型/衰减 + `--worldlights-bsp`） | `47e2a589` | **CLOSED**：构建 0/0、`--mode lt2` PASS（OFF `cb21645a…` / ON `5d7f7444…`）、两族 pin SAME、变异 `cap 4→0` 门禁红；HDR lump 54 与 PVS 见下方待证项 |
 | 相机 | **chase**（`BUG-CH-1`：16/96/6/48 + hull trace 接入 + `applyDiagnosticView` 收敛 + `class=` trace） | `b1f87218` | **CLOSED**：构建 0/0、l14 四跑 PASS（`applied=501`、`hard_cap=0`、`recovery_fast=0`、`class/traced=501`）、调试优先级 `applied_chase=0`、两族 pin SAME |
+| 尾项 | **R1-b / R1-c**（碰撞射线 parity + HLTV 相机） | `ba09894f`（门禁） | **CLOSED**：`R1B-RAY-PARITY=PASS rays=1000`；`hltv_camera_probe 1101/1101`（floor 176）、`d48 73/73`（floor 70） |
+| 尾项 | **WA-1**（第三人称武器挂接拒绝账目） | `ba09894f`（门禁） | **CLOSED**：`held=16 noDraw=1 inactive=0 slotMissing=0`，pin 已落 |
+| 尾项 | **CA-02b**（单点插值视图） | `ba09894f`（门禁） | **CLOSED**：`series=4165 dormant=1305`、red-late 真红；顺带修 dormancy 重臂 bug |
+| 尾项 | **DB-1**（父级变换 parity） | — | **OPEN（产品缺口）**：参考 dump 为 packet-tick 空间、产品查 server-tick；重生成后仍 4 超差 + 8 无配对（`CFuncTrackTrain` 父旋转不支持），门禁保持红，不伪绿 |
+| 尾项 | **DB-4**（动态 brush 门禁） | — | **BLOCKED**：产品只发 `gpu: world brush dynamic model=`，无 per-tick `brush: dyn` pose 行 |
 
 > **未验证 / 待证项（UNVERIFIED，不得当作已通过）**：
 > 1. `LT-2` 的 HDR `LUMP_WORLDLIGHTS_HDR(54)` 回退是**静态实现**，尚无真实 HDR-only 地图实测（`UNVERIFIED`）。
@@ -127,7 +132,7 @@
 
 ### Phase 2（P1 核心阻塞：打通 D-21 整链与账目收尾）
 5. **攻克 `D-21` 整链门禁（F / C）（进行中：step 26 已证非回归 PASS；step 14 已按 cp_sultry entity 2 重钉并锁内 PASS 24 断言 + m11 抓住；step 28 经场景核对判 NOT-VIABLE 保持 SKIP；step 29 weapon 选行已修、world 半场独立红）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现已充裕的 103.6 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
-6. **清账已合入的尾项（A / B / E）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。
+6. **清账已合入的尾项（A / B / E）（进行中：`R1-b/c`、`WA-1`、`CA-02b` 门禁已 PASS，待 C 审合入；`DB-1` 暴露产品缺口保持红；`DB-4` blocked）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。
 
 ### Phase 3（P1 功能补齐与架构解耦）
 7. **`CA-03`（E，`task-27`）**：光照图 0..4 编码 × OVERBRIGHT 2.0（消除暗部色带，与 `LT-1..4` 共同构成 Clean-Matte 完整闭环）。
