@@ -19,30 +19,33 @@
 // function of its arguments means a probe can pin it without a demo, and the
 // product cannot grow a second, subtly different interpolation beside it.
 //
-// OPEN DESIGN DECISION -- TWO ARITHMETIC ANSWERS, NOT YET RECONCILED.
-// This file blends Euler angles by shortest arc. The already-merged CA-02b view
-// (native/src/entity_interp_view.cpp:398) blends the same bracket by converting
-// to quaternions and slerping. These are TWO different arithmetic answers for
-// the same pair: they agree in direction but not bit for bit, and can differ
-// near the half-turn and across the seam. Nothing here resolves that. F must
-// pick the SINGLE answer every consumer shares (including cosmetics, weapon
-// attachment, overlay, spectate relay and dynamic brush) BEFORE wiring those
-// consumers; do not let one path use Euler and another quaternion and do not
-// silently declare them equivalent.
+// RESOLVED (owner ruling 2026-12-01 15:19): ONE ARITHMETIC, SHARED WITH CA-02b.
+// Angles are blended as ONE rotation. The (pitch, yaw, roll) triple is converted
+// to a quaternion, slerped along the shortest path, and converted back by the
+// same inline helpers the already-merged CA-02b view uses
+// (native/include/entity_interp_quat.h; Source AngleQuaternion / QuaternionSlerp
+// / QuaternionMatrix + MatrixAngles). The old per-axis Euler shortest-arc formula
+// is gone: it agreed with a joint slerp only in direction and could differ by a
+// half turn, so it was a second answer for the same bracket. Every consumer --
+// body, cosmetics, weapon attachment, overlay, spectate relay, dynamic brush --
+// reads this one answer, and CA-02b's interpolatedTransform() calls the very same
+// slerpAnglesDeg().
 //
 // CONTRACT
-//   * InterpPose carries origin in map units and angles in DEGREES. There is no
-//     per-axis table: pitch, yaw and roll all go through lerpAngleDeg().
-//   * lerpAngleDeg() takes the SHORTEST arc. 350 -> 10 at 0.5 is 360, which is
-//     the same angle as 0 and not a 340 degree turn through the back. The
-//     returned number can therefore lie outside the interval the endpoints use
-//     (360 instead of 0, -10 instead of 350); consumers compare angles by
-//     difference, never by numeric equality.
+//   * InterpPose carries origin in map units and angles in DEGREES. Pitch, yaw
+//     and roll are blended TOGETHER by slerpAnglesDeg(); there is no per-axis
+//     angle path left (independent per-axis blends do not commute).
+//   * slerpAnglesDeg() takes the SHORTEST path (the quaternion dot-sign flip), so
+//     350 -> 10 at 0.5 passes through 0, not through 180. Its result is always in
+//     the canonical atan2 range, so the midpoint reads 0 where the removed Euler
+//     formula returned the angle-equivalent 360; consumers compare angles by
+//     difference, never by numeric equality (-180 and 180 name one direction).
 //   * frac is the caller's blend position, normally in [0, 1]. The core does not
 //     clamp or extrapolate: CA-02b already decides that a blend is legal and a
 //     no-blend answer is a hold, and inventing a second clamp here would let the
 //     two layers disagree. frac = 0 reproduces the previous pose bit for bit
-//     (angles included), which is the "at an exact row tick" answer.
+//     (angles and origin, -0.0 included), which is the "at an exact row tick"
+//     answer and matches CA-02b's hold there.
 //   * OFF-INERT. `!interpEnabled || teleported` returns `curr` unchanged, so a
 //     disabled switch, or a pair the caller marked as a teleport, is bit-for-bit
 //     the pose the caller already had. This is the default-off byte gate's
@@ -53,9 +56,12 @@
 // removed, so 370 -> 10 and 7203.5 -> 3.5. Non-finite input propagates (the
 // caller reads live floats and reports them rather than inventing a fallback).
 //
-// No constant beyond a full turn and its half is used; every other number is an
-// argument.
+// This core's own arithmetic uses no constant beyond a full turn and its half;
+// every other number is an argument. The shared slerp's pi and near-identity
+// cutoff live in native/include/entity_interp_quat.h, moved there unchanged.
 // ============================================================================
+
+#include "entity_interp_quat.h"
 
 #include <cmath>
 
@@ -77,34 +83,35 @@ inline float normalizeAngleDeg(float angleDeg) {
   return wrapped;
 }
 
-// Shortest-arc angle interpolation, in degrees.
-//
-// Written as from + shortestDelta * frac rather than as an interpolation of
-// normalized endpoints. frac = 0 returns `fromDeg` exactly -- including the sign
-// of a -0.0f endpoint, which `from + delta * 0` would not preserve under
-// round-to-nearest -- so the "bit for bit at frac = 0" claim holds. The explicit
-// early return does not alter any 0 < frac <= 1 result.
-inline float lerpAngleDeg(float fromDeg, float toDeg, float frac) {
-  if (frac == 0.0f) return fromDeg;
-  return fromDeg + normalizeAngleDeg(toDeg - fromDeg) * frac;
+// Blend a (pitch, yaw, roll) triple in degrees with the ONE arithmetic CA-02b
+// uses. Angles are degrees at this boundary and quaternions only inside the
+// shared header, so a consumer can never smuggle in an Euler convention. frac = 0
+// copies `fromDeg` bit for bit (the -0.0f sign included), and bit-equal endpoints
+// are copied rather than round-tripped.
+inline void slerpAnglesDeg(const float fromDeg[3], const float toDeg[3],
+                           float frac, float outDeg[3]) {
+  interp_quat::slerpAnglesDeg(fromDeg, toDeg, static_cast<double>(frac), outDeg);
 }
 
 // The single evaluation point. Returns `curr` unchanged when interpolation is
 // off or the caller has marked the pair as a teleport (CA-02b's hold verdict);
-// otherwise blends position linearly and angles by shortest arc.
+// otherwise blends position linearly and the angle triple by one quaternion
+// slerp. frac = 0 is an exact copy of `prev`: CA-02b holds there, so no
+// arithmetic (not even a quaternion round trip or a signed zero) may perturb it.
 inline InterpPose evaluateSinglePointInterp(const InterpPose& prev,
                                             const InterpPose& curr,
                                             float frac,
                                             bool interpEnabled,
                                             bool teleported) {
   if (!interpEnabled || teleported) return curr;
+  if (frac == 0.0f) return prev;
 
   InterpPose blended;
   for (int axis = 0; axis < 3; ++axis) {
     blended.origin[axis] =
         prev.origin[axis] + (curr.origin[axis] - prev.origin[axis]) * frac;
-    blended.angles[axis] = lerpAngleDeg(prev.angles[axis], curr.angles[axis], frac);
   }
+  slerpAnglesDeg(prev.angles, curr.angles, frac, blended.angles);
   return blended;
 }
 

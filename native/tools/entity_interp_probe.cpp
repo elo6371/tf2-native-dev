@@ -1,25 +1,35 @@
 // CA-02c single-point interpolation core probe (self-test; no D3D, no capture).
 // Built as the entity_interp_probe target by native/cmake/tf2-probes-protocol.cmake.
 //
-// WHY A SELF-TEST. The core is six floats and three operations, but two of its
+// WHY A SELF-TEST. The core is six floats and one blend, but three of its
 // properties are load-bearing for gates that do not exist yet:
 //   * OFF-INERT: with the switch off (or the pair marked teleported) the answer
 //     must be bit-for-bit `curr`. The default-off byte gate compares frames, and
 //     any representation drift here moves a pixel with the feature off.
-//   * SHORTEST ARC: a yaw crossing 0 must take the 20 degree path, not the 340
-//     degree one. A midpoint of 350 -> 10 is 360 (angle-equal to 0), not 180.
-// The assertions below write down the expected answer before the code runs, so a
+//   * ONE ARITHMETIC: the core must answer with the SAME quaternion slerp as the
+//     already-merged CA-02b view. The old per-axis Euler shortest-arc formula is
+//     gone. The equivalence suite below feeds the identical bracket through
+//     interpolatedTransform() and evaluateSinglePointInterp() and asserts they
+//     agree; the multi-axis case makes the two historical answers disagree by far
+//     more than the tolerance, so a regression to Euler turns red.
+//   * SHORTEST PATH: a yaw crossing 0 must take the 20 degree path, not the 340
+//     degree one. A midpoint of 350 -> 10 is 0 (canonical atan2 range).
+// The assertions write down the expected answer before the code runs, so a
 // mistake is a red assertion instead of a player sliding through a wall later.
 //
 // Usage: entity_interp_probe [--self-test] [--self-test-verbose]
 // Exit: 0 = every assertion held; 1 = one did not.
 
+#include "demo_header.h"
 #include "entity_interp.h"
+#include "entity_interp_view.h"
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace {
 
@@ -68,11 +78,39 @@ bool finitePose(const tf2::native::InterpPose& pose) {
   return true;
 }
 
+bool anglesNear(const float actual[3], const float expected[3], float epsDeg) {
+  for (int axis = 0; axis < 3; ++axis) {
+    if (!angleNear(actual[axis], expected[axis], epsDeg)) return false;
+  }
+  return true;
+}
+
+bool originsNear(const float actual[3], const float expected[3], float eps) {
+  for (int axis = 0; axis < 3; ++axis) {
+    if (!near(actual[axis], expected[axis], eps)) return false;
+  }
+  return true;
+}
+
 tf2::native::InterpPose samePose() {
   tf2::native::InterpPose pose;
   pose.origin[0] = -1.25f; pose.origin[1] = 2.5f;  pose.origin[2] = 1000.0f;
   pose.angles[0] = -89.0f; pose.angles[1] = 179.5f; pose.angles[2] = 0.0f;
   return pose;
+}
+
+tf2::native::InterpPose axisPose(int axis, float angleDeg) {
+  tf2::native::InterpPose pose;
+  pose.angles[axis] = angleDeg;
+  return pose;
+}
+
+// TEST-ONLY reference: the removed per-axis Euler shortest-arc arithmetic. It is
+// kept here solely to prove the multi-axis case DISCRIMINATES between Euler and
+// slerp; no product code calls it.
+float eulerShortestArcDeg(float fromDeg, float toDeg, float frac) {
+  if (frac == 0.0f) return fromDeg;
+  return fromDeg + tf2::native::normalizeAngleDeg(toDeg - fromDeg) * frac;
 }
 
 void testNormalize() {
@@ -87,38 +125,61 @@ void testNormalize() {
   check(std::isnan(normalizeAngleDeg(std::nanf(""))), "normalize_nan_propagates");
 }
 
-void testLerpAngle() {
-  using tf2::native::lerpAngleDeg;
+// The angle blend is one quaternion slerp of (pitch, yaw, roll). Pure single-axis
+// pairs keep the angle-midpoint answer a reader expects, but in canonical form:
+// 350 -> 10 now reports 0, not the angle-equivalent 360 the Euler path returned.
+void testSlerpAngles() {
+  using tf2::native::InterpPose;
+  using tf2::native::evaluateSinglePointInterp;
 
-  // Shortest arc across the seam. 350 -> 10 is +20, so the midpoint is 360,
-  // which is the same direction as 0 -- the 340 degree path is the bug.
-  const float upMid = lerpAngleDeg(350.0f, 10.0f, 0.5f);
-  check(near(upMid, 360.0f, 1e-5f) && angleNear(upMid, 0.0f, 1e-5f), "lerp_seam_up_mid");
-  check(angleNear(lerpAngleDeg(350.0f, 10.0f, 0.25f), 355.0f, 1e-5f), "lerp_seam_up_quarter");
-  check(angleNear(lerpAngleDeg(350.0f, 10.0f, 0.75f), 5.0f, 1e-5f), "lerp_seam_up_three_quarter");
+  // Yaw across the seam: 350 -> 10 is +20, so the midpoint is 0.
+  const InterpPose upMid =
+      evaluateSinglePointInterp(axisPose(1, 350.0f), axisPose(1, 10.0f), 0.5f, true, false);
+  check(angleNear(upMid.angles[1], 0.0f, 1e-5f), "slerp_yaw_seam_up_mid_is_zero");
+  check(angleNear(evaluateSinglePointInterp(axisPose(1, 350.0f), axisPose(1, 10.0f), 0.25f,
+                                            true, false).angles[1],
+                  355.0f, 1e-5f), "slerp_yaw_seam_up_quarter");
+  check(angleNear(evaluateSinglePointInterp(axisPose(1, 350.0f), axisPose(1, 10.0f), 0.75f,
+                                            true, false).angles[1],
+                  5.0f, 1e-5f), "slerp_yaw_seam_up_three_quarter");
 
   // The same seam walked the other way.
-  const float downMid = lerpAngleDeg(10.0f, 350.0f, 0.5f);
-  check(near(downMid, 0.0f, 1e-5f) && angleNear(downMid, 0.0f, 1e-5f), "lerp_seam_down_mid");
+  check(angleNear(evaluateSinglePointInterp(axisPose(1, 10.0f), axisPose(1, 350.0f), 0.5f,
+                                            true, false).angles[1],
+                  0.0f, 1e-5f), "slerp_yaw_seam_down_mid_is_zero");
 
   // 179 -> -179 is the shortest path through 180, not back through 0.
-  check(angleNear(lerpAngleDeg(179.0f, -179.0f, 0.5f), 180.0f, 1e-5f), "lerp_seam_180_mid");
+  check(angleNear(evaluateSinglePointInterp(axisPose(1, 179.0f), axisPose(1, -179.0f), 0.5f,
+                                            true, false).angles[1],
+                  180.0f, 1e-5f), "slerp_yaw_seam_180_mid");
 
-  // Endpoints. frac = 0 must reproduce `from` bit for bit; frac = 1 is
-  // angle-equivalent to `to` (it may carry a full turn, e.g. -10 for 350).
-  const float from = 350.25f;
-  const float atZero = lerpAngleDeg(from, 10.0f, 0.0f);
-  check(sameBits(&atZero, &from, 1), "lerp_frac_zero_exact");
-  check(angleNear(lerpAngleDeg(10.0f, 350.0f, 1.0f), 350.0f, 1e-5f), "lerp_frac_one_equivalent");
+  // Pitch and roll are not special-cased; they go through the same slerp.
+  check(angleNear(evaluateSinglePointInterp(axisPose(0, -80.0f), axisPose(0, 80.0f), 0.5f,
+                                            true, false).angles[0],
+                  0.0f, 1e-5f), "slerp_pitch_mid");
+  check(angleNear(evaluateSinglePointInterp(axisPose(2, 0.0f), axisPose(2, 90.0f), 0.5f,
+                                            true, false).angles[2],
+                  45.0f, 1e-5f), "slerp_roll_mid");
 
-  // frac = 0 must return `fromDeg` exactly even when it is -0.0f: from + 0
-  // would fold the sign to +0.0f, so the sign bit is the assertion.
-  const float negZeroFrom = -0.0f;
-  const float negZeroAtZero = lerpAngleDeg(negZeroFrom, 10.0f, 0.0f);
-  check(sameBits(&negZeroAtZero, &negZeroFrom, 1), "lerp_frac_zero_preserves_negative_zero");
+  // frac = 1 is angle-equivalent to `to` (the canonical value may be -10 for 350).
+  check(angleNear(evaluateSinglePointInterp(axisPose(1, 10.0f), axisPose(1, 350.0f), 1.0f,
+                                            true, false).angles[1],
+                  350.0f, 1e-5f), "slerp_frac_one_equivalent");
 
-  // Pitch is not special-cased: one angle rule for all three axes.
-  check(near(lerpAngleDeg(-80.0f, 80.0f, 0.5f), 0.0f, 1e-5f), "lerp_pitch_linear_mid");
+  // frac = 0 is a bit copy of `prev`, including the sign of -0.0 in origin,
+  // angles and deltas; a quaternion round trip would not preserve those bits.
+  InterpPose prev;
+  prev.origin[0] = -0.0f; prev.origin[1] = 12345.25f; prev.origin[2] = -3.5f;
+  prev.angles[0] = 350.25f; prev.angles[1] = -0.0f; prev.angles[2] = -1.0f;
+  InterpPose curr = prev;
+  curr.origin[0] = 4.0f;
+  curr.angles[1] = 10.0f;
+  const InterpPose atZero = evaluateSinglePointInterp(prev, curr, 0.0f, true, false);
+  check(samePoseBits(atZero, prev), "slerp_frac_zero_returns_prev_bits");
+  check(sameBits(&atZero.angles[1], &prev.angles[1], 1),
+        "slerp_frac_zero_preserves_negative_zero_angle");
+  check(sameBits(&atZero.origin[0], &prev.origin[0], 1),
+        "slerp_frac_zero_preserves_negative_zero_origin");
 }
 
 void testEvaluate() {
@@ -150,19 +211,16 @@ void testEvaluate() {
   const InterpPose zero = evaluateSinglePointInterp(prev, curr, 0.0f, true, false);
   check(samePoseBits(zero, prev), "on_frac_zero_returns_prev_bits");
 
-  // ON + frac = 0.5: position midpoint; yaw 350 -> 10 takes the +20 path and
-  // lands on 360 (angle-equal to 0); roll -170 -> 170 takes the -20 shortest
-  // path and lands on -180 (angle-equal to 180).
+  // ON + frac = 0.5: position midpoint (unchanged arithmetic). The angle answer
+  // for this multi-axis pair is the slerp midpoint, asserted against the view in
+  // testSlerpAgreesWithView; here we only pin origin and finiteness.
   const InterpPose mid = evaluateSinglePointInterp(prev, curr, 0.5f, true, false);
   check(near(mid.origin[0], 3.0f, 1e-6f) && near(mid.origin[1], 6.0f, 1e-6f)
         && near(mid.origin[2], 8.0f, 1e-6f), "on_mid_origin");
-  check(near(mid.angles[0], 20.0f, 1e-5f), "on_mid_pitch_linear");
-  check(near(mid.angles[1], 360.0f, 1e-5f) && angleNear(mid.angles[1], 0.0f, 1e-5f),
-        "on_mid_yaw_shortest_arc");
-  check(near(mid.angles[2], -180.0f, 1e-5f) && angleNear(mid.angles[2], 180.0f, 1e-5f),
-        "on_mid_roll_shortest_arc");
+  check(finitePose(mid), "on_finite_stays_finite");
 
-  // A pair that already agrees must stay put (adding a zero delta).
+  // A pair that already agrees must stay put (adding a zero delta). The shared
+  // blend copies bit-equal endpoints instead of round-tripping them.
   const InterpPose still = samePose();
   const InterpPose stillMid = evaluateSinglePointInterp(still, still, 0.5f, true, false);
   check(samePoseBits(stillMid, still), "on_mid_identical_poses_stay_bits");
@@ -190,9 +248,147 @@ void testEvaluate() {
   nanCurr.angles[2] = std::nanf("");
   const InterpPose nanOff = evaluateSinglePointInterp(prev, nanCurr, 0.5f, false, false);
   check(samePoseBits(nanOff, nanCurr), "off_nan_endpoint_returns_curr_bits");
+}
 
-  // ON with a finite pair produces finite fields (no divide, no accumulate).
-  check(finitePose(mid), "on_finite_stays_finite");
+// ---------------------------------------------------------------------------
+// Core-vs-view equivalence. The same bracket goes through CA-02b's
+// interpolatedTransform() and CA-02c's evaluateSinglePointInterp(); the answers
+// must agree. Tolerance: 1e-5 degrees for angles, 1e-6 units for origin.
+//
+// Justification. The view probe already uses 1e-5f for this exact quaternion
+// round trip: it is above the 1e-6..1e-5 float/double round-trip noise and far
+// below the ~90 degree error a wrong dot sign or a 340 degree path produces. Both
+// sides here call the SAME inline helper (native/include/entity_interp_quat.h),
+// so the tolerance only has to absorb the float->double widening of frac, and
+// the fractions used (0.25, 0.5, 0.75) widen exactly. Origin is the unchanged
+// linear formula on identical inputs, hence 1e-6.
+// ---------------------------------------------------------------------------
+
+struct AnglePair {
+  const char* name;
+  float from[3];
+  float to[3];
+};
+
+constexpr std::uint16_t kOrigin =
+    static_cast<std::uint16_t>(tf2::native::kEntityTransformHasOrigin);
+constexpr std::uint16_t kAngles =
+    static_cast<std::uint16_t>(tf2::native::kEntityTransformHasAngles);
+
+std::vector<tf2::native::EntityTransformSample> twoRowSeriesFor(
+    const AnglePair& pair, std::uint16_t entity,
+    const float fromOrigin[3], const float toOrigin[3]) {
+  using tf2::native::EntityTransformSample;
+  std::vector<EntityTransformSample> rows;
+  EntityTransformSample a{};
+  a.tick = 100;
+  a.entityIndex = entity;
+  a.generation = 1u;
+  a.flags = static_cast<std::uint16_t>(kOrigin | kAngles);
+  for (int axis = 0; axis < 3; ++axis) {
+    a.origin[axis] = fromOrigin[axis];
+    a.angles[axis] = pair.from[axis];
+  }
+  EntityTransformSample b = a;
+  b.tick = 110;
+  for (int axis = 0; axis < 3; ++axis) {
+    b.origin[axis] = toOrigin[axis];
+    b.angles[axis] = pair.to[axis];
+  }
+  rows.push_back(a);
+  rows.push_back(b);
+  return rows;
+}
+
+tf2::native::InterpPose poseFor(const AnglePair& pair, bool from) {
+  tf2::native::InterpPose pose;
+  for (int axis = 0; axis < 3; ++axis) {
+    pose.angles[axis] = from ? pair.from[axis] : pair.to[axis];
+  }
+  return pose;
+}
+
+void testSlerpAgreesWithView() {
+  using tf2::native::EntityInterpIndex;
+  using tf2::native::EntityInterpolatedTransform;
+  using tf2::native::EntityInterpLimits;
+  using tf2::native::InterpPose;
+  using tf2::native::buildEntityInterpIndex;
+  using tf2::native::evaluateSinglePointInterp;
+  using tf2::native::interpolatedTransform;
+
+  // Pair 0 is the historical core fixture. Pair 1 is the DISCRIMINATOR: at
+  // frac 0.5 the old per-axis Euler formula gives (30, -90, 40), while the joint
+  // slerp is about (42.2, 71.7, 12.7) -- every axis differs, yaw by ~162 degrees,
+  // so an Euler regression cannot pass the equivalence assertion.
+  const AnglePair pairs[] = {
+      {"euler_history", {10.0f, 350.0f, -170.0f}, {30.0f, 10.0f, 170.0f}},
+      {"multi_axis", {10.0f, 0.0f, 20.0f}, {50.0f, 180.0f, 60.0f}},
+  };
+  const float fromOrigin[3] = {0.0f, 0.0f, 0.0f};
+  const float toOrigin[3] = {12.0f, 24.0f, 36.0f};
+  const double sceneTicks[3] = {102.5, 105.0, 107.5};  // exactly 0.25, 0.5, 0.75
+  const float fracs[3] = {0.25f, 0.5f, 0.75f};
+  const int kFractions = 3;
+
+  for (int pairIndex = 0; pairIndex < 2; ++pairIndex) {
+    const AnglePair& pair = pairs[pairIndex];
+    const std::uint16_t entity = static_cast<std::uint16_t>(40u + pairIndex);
+    for (int fractionIndex = 0; fractionIndex < kFractions; ++fractionIndex) {
+      const std::vector<tf2::native::EntityTransformSample> rows =
+          twoRowSeriesFor(pair, entity, fromOrigin, toOrigin);
+      const EntityInterpIndex index = buildEntityInterpIndex(rows);
+      EntityInterpLimits limits;
+      limits.enabled = true;
+      const EntityInterpolatedTransform view =
+          interpolatedTransform(rows, index, entity, 1u, sceneTicks[fractionIndex], limits);
+      const InterpPose core = evaluateSinglePointInterp(
+          poseFor(pair, true), poseFor(pair, false), fracs[fractionIndex], true, false);
+
+      char label[128];
+      std::snprintf(label, sizeof(label), "view_%s_frac_%d_blends", pair.name, fractionIndex);
+      check(view.valid && std::strcmp(view.source, "lerp") == 0
+                && std::strcmp(view.reason, "ok") == 0,
+            label);
+
+      std::snprintf(label, sizeof(label), "core_matches_view_%s_frac_%d_angles",
+                    pair.name, fractionIndex);
+      check(anglesNear(core.angles, view.angles, 1e-5f), label);
+
+      std::snprintf(label, sizeof(label), "core_matches_view_%s_frac_%d_origin",
+                    pair.name, fractionIndex);
+      check(originsNear(core.origin, view.origin, 1e-6f), label);
+    }
+  }
+
+  // The discriminator, stated explicitly: the core's 0.5 answer for the
+  // multi-axis pair must be far from the removed Euler formula's answer.
+  const InterpPose core = evaluateSinglePointInterp(
+      poseFor(pairs[1], true), poseFor(pairs[1], false), 0.5f, true, false);
+  float euler[3];
+  for (int axis = 0; axis < 3; ++axis) {
+    euler[axis] = eulerShortestArcDeg(pairs[1].from[axis], pairs[1].to[axis], 0.5f);
+  }
+  float worstAngleDiffDeg = 0.0f;
+  for (int axis = 0; axis < 3; ++axis) {
+    const float diff = std::fabs(shortestDeltaDeg(core.angles[axis], euler[axis]));
+    if (diff > worstAngleDiffDeg) worstAngleDiffDeg = diff;
+  }
+  check(worstAngleDiffDeg > 5.0f, "multi_axis_slerp_differs_from_euler");
+  check(std::fabs(shortestDeltaDeg(core.angles[1], -90.0f)) > 45.0f,
+        "multi_axis_yaw_is_not_the_euler_half_turn");
+
+  // And that same 0.5 answer is what the view produces.
+  const std::uint16_t entity = static_cast<std::uint16_t>(41u);
+  const std::vector<tf2::native::EntityTransformSample> rows =
+      twoRowSeriesFor(pairs[1], entity, fromOrigin, toOrigin);
+  const EntityInterpIndex index = buildEntityInterpIndex(rows);
+  EntityInterpLimits limits;
+  limits.enabled = true;
+  const EntityInterpolatedTransform view =
+      interpolatedTransform(rows, index, entity, 1u, 105.0, limits);
+  check(view.valid && std::strcmp(view.source, "lerp") == 0, "multi_axis_view_blends");
+  check(anglesNear(core.angles, view.angles, 1e-5f), "multi_axis_core_matches_view");
 }
 
 }  // namespace
@@ -207,8 +403,9 @@ int main(int argc, char** argv) {
     }
   }
   testNormalize();
-  testLerpAngle();
+  testSlerpAngles();
   testEvaluate();
+  testSlerpAgreesWithView();
   std::printf("SELFTEST=%s %d/%d passed\n",
               g_failures == 0 ? "PASS" : "FAIL", g_checks - g_failures, g_checks);
   return g_failures == 0 ? 0 : 1;

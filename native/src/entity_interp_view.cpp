@@ -1,5 +1,7 @@
 #include "entity_interp_view.h"
 
+#include "entity_interp_quat.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -9,130 +11,6 @@
 namespace tf2::native {
 
 namespace {
-
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kDegreesToRadians = kPi / 180.0;
-constexpr double kRadiansToDegrees = 180.0 / kPi;
-
-struct Quaternion {
-  float x = 0.0f;
-  float y = 0.0f;
-  float z = 0.0f;
-  float w = 1.0f;
-};
-
-Quaternion normalizeQuaternion(const Quaternion& q) {
-  const double length = std::sqrt(static_cast<double>(q.x) * q.x
-                                  + static_cast<double>(q.y) * q.y
-                                  + static_cast<double>(q.z) * q.z
-                                  + static_cast<double>(q.w) * q.w);
-  if (!(length > 0.0)) return Quaternion{};
-  const double inverse = 1.0 / length;
-  Quaternion normalized;
-  normalized.x = static_cast<float>(q.x * inverse);
-  normalized.y = static_cast<float>(q.y * inverse);
-  normalized.z = static_cast<float>(q.z * inverse);
-  normalized.w = static_cast<float>(q.w * inverse);
-  return normalized;
-}
-
-// Source's AngleQuaternion (mathlib), with QAngle laid out as (pitch, yaw, roll):
-// the same order the transform rows store. Angles go through this function and
-// back through quaternionAngles, so a blend never introduces a convention of its
-// own.
-Quaternion angleQuaternion(const float angles[3]) {
-  const double halfYaw = static_cast<double>(angles[1]) * kDegreesToRadians * 0.5;
-  const double halfPitch = static_cast<double>(angles[0]) * kDegreesToRadians * 0.5;
-  const double halfRoll = static_cast<double>(angles[2]) * kDegreesToRadians * 0.5;
-  const double sy = std::sin(halfYaw);
-  const double cy = std::cos(halfYaw);
-  const double sp = std::sin(halfPitch);
-  const double cp = std::cos(halfPitch);
-  const double sr = std::sin(halfRoll);
-  const double cr = std::cos(halfRoll);
-  Quaternion q;
-  q.x = static_cast<float>(sr * cp * cy - cr * sp * sy);
-  q.y = static_cast<float>(cr * sp * cy + sr * cp * sy);
-  q.z = static_cast<float>(cr * cp * sy - sr * sp * cy);
-  q.w = static_cast<float>(cr * cp * cy + sr * sp * sy);
-  return q;
-}
-
-// Shortest-path spherical blend. The dot-sign flip is what makes a 350 -> 10
-// degree yaw turn travel 20 degrees instead of 340.
-Quaternion quaternionSlerp(const Quaternion& a, const Quaternion& b, double t) {
-  double bx = b.x;
-  double by = b.y;
-  double bz = b.z;
-  double bw = b.w;
-  double dot = static_cast<double>(a.x) * bx + static_cast<double>(a.y) * by
-             + static_cast<double>(a.z) * bz + static_cast<double>(a.w) * bw;
-  if (dot < 0.0) {
-    dot = -dot;
-    bx = -bx;
-    by = -by;
-    bz = -bz;
-    bw = -bw;
-  }
-  if (dot > 1.0) dot = 1.0;
-  Quaternion blended;
-  if (dot > 0.9995) {
-    blended.x = static_cast<float>(a.x + (bx - a.x) * t);
-    blended.y = static_cast<float>(a.y + (by - a.y) * t);
-    blended.z = static_cast<float>(a.z + (bz - a.z) * t);
-    blended.w = static_cast<float>(a.w + (bw - a.w) * t);
-    return normalizeQuaternion(blended);
-  }
-  const double theta = std::acos(dot);
-  const double sinTheta = std::sin(theta);
-  const double weightA = std::sin((1.0 - t) * theta) / sinTheta;
-  const double weightB = std::sin(t * theta) / sinTheta;
-  blended.x = static_cast<float>(weightA * a.x + weightB * bx);
-  blended.y = static_cast<float>(weightA * a.y + weightB * by);
-  blended.z = static_cast<float>(weightA * a.z + weightB * bz);
-  blended.w = static_cast<float>(weightA * a.w + weightB * bw);
-  return normalizeQuaternion(blended);
-}
-
-// Source's QuaternionMatrix + MatrixAngles, so the blend comes back out in the
-// same QAngle convention the rows went in with.
-void quaternionAngles(const Quaternion& q, float angles[3]) {
-  const float xx = q.x * q.x;
-  const float yy = q.y * q.y;
-  const float zz = q.z * q.z;
-  const float m00 = 1.0f - 2.0f * yy - 2.0f * zz;
-  const float m01 = 2.0f * q.x * q.y + 2.0f * q.w * q.z;
-  const float m02 = 2.0f * q.x * q.z - 2.0f * q.w * q.y;
-  const float m10 = 2.0f * q.x * q.y - 2.0f * q.w * q.z;
-  const float m11 = 1.0f - 2.0f * xx - 2.0f * zz;
-  // m20 and m21 are omitted under /W4 /WX (not read by the Euler extraction
-  // below; they match Source's QuaternionMatrix layout).
-  const float m12 = 2.0f * q.y * q.z + 2.0f * q.w * q.x;
-  const float m22 = 1.0f - 2.0f * xx - 2.0f * yy;
-  const float xyDistance = std::sqrt(m00 * m00 + m01 * m01);
-  if (xyDistance > 0.001f) {
-    angles[1] = static_cast<float>(std::atan2(static_cast<double>(m01),
-                                              static_cast<double>(m00)) * kRadiansToDegrees);
-    angles[0] = static_cast<float>(std::atan2(-static_cast<double>(m02),
-                                              static_cast<double>(xyDistance)) * kRadiansToDegrees);
-    angles[2] = static_cast<float>(std::atan2(static_cast<double>(m12),
-                                              static_cast<double>(m22)) * kRadiansToDegrees);
-    return;
-  }
-  // Pitch +/-90 degenerates: the xy plane collapses, so yaw and roll are not
-  // separable and any particular split is a convention choice. Nothing pins these
-  // values (group-c F9 -> NOT COVERED): a wrong but self-consistent split would
-  // satisfy whatever number an assertion picked.
-  angles[1] = static_cast<float>(std::atan2(-static_cast<double>(m10),
-                                            static_cast<double>(m11)) * kRadiansToDegrees);
-  angles[0] = static_cast<float>(std::atan2(-static_cast<double>(m02),
-                                            static_cast<double>(xyDistance)) * kRadiansToDegrees);
-  angles[2] = 0.0f;
-}
-
-bool sameFloats(const float left[3], const float right[3]) {
-  return std::memcmp(left, right, sizeof(float) * 3u) == 0;
-}
 
 // A hold is a copy of the earlier row, floats included, so a hold at an exact
 // tick is byte-identical to the retained data.
@@ -392,14 +270,10 @@ EntityInterpolatedTransform interpolatedTransform(
   const bool laterHasAngles = (later.flags & kEntityTransformHasAngles) != 0;
   if (earlierHasAngles && laterHasAngles) {
     out.hasAngles = true;
-    if (sameFloats(earlier.angles, later.angles)) {
-      std::memcpy(out.angles, earlier.angles, sizeof(out.angles));
-    } else {
-      const Quaternion blend = quaternionSlerp(angleQuaternion(earlier.angles),
-                                               angleQuaternion(later.angles),
-                                               out.frac);
-      quaternionAngles(blend, out.angles);
-    }
+    // One shared arithmetic (native/include/entity_interp_quat.h): the bit-equal
+    // shortcut and the quaternion slerp live there, so entity_interp.h's
+    // single-point core and this view cannot round the same pair differently.
+    interp_quat::slerpAnglesDeg(earlier.angles, later.angles, out.frac, out.angles);
   }
   if (!out.hasOrigin && !out.hasAngles) {
     out.source = "hold";
