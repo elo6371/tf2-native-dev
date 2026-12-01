@@ -72,15 +72,18 @@ TF_ROOT="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 OUT="$REPO_ROOT/evidence/ca02b-entity-interp"
 UNLOCKED=0
 SELF_TEST=0
-# TODO: pin after first locked run. The unit probe's assertion count is a
-# tamper canary, not a threshold; when measured, set it to the printed number.
-PIN_ASSERTIONS=""
-# TODO: pin after first locked run (optional readings). These are coverage
-# numbers from the demo, printed on every run; pin them so a recording change
-# cannot silently reduce the brackets CA-02b claims to cover.
-PIN_SERIES=""
-PIN_DORMANT_BRACKETS=""
-PIN_PARENT_BRACKETS=""
+# Measured 2026-12-01 under the shared lock on demo
+# a9630c65...pl_upward_f12.dem (85,204 ticks, SourceTV):
+#   unit probe: SELF-TEST OK: 69 assertions
+#   scan: series=4165 dormant_brackets=1305 dormant_violations=0
+#         parent_brackets=0 parent_violations=0 lerp_found=1 check=PASS
+# parent_brackets=0 is a real reading: this recording's brackets carry no live
+# parented pair, so the parent half is vacuous HERE by coverage, while the
+# dormancy half (1305 brackets) is not. Pinned so a recording change is visible.
+PIN_ASSERTIONS="69"
+PIN_SERIES="4165"
+PIN_DORMANT_BRACKETS="1305"
+PIN_PARENT_BRACKETS="0"
 
 usage() { sed -n '2,90p' "$0" | sed 's/^# \{0,1\}//'; }
 

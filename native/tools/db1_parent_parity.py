@@ -67,12 +67,16 @@ def parse_reference(path):
             if tick is None:
                 raise ValueError("%s:%d: row before any tick header" % (path, line_no))
             entity = int(match.group(1))
+            ok = int(match.group(7))
             row = {
                 "class": match.group(2),
                 "parent": int(match.group(4)),
                 "attach": int(match.group(6)),
-                "ok": int(match.group(7)),
-                "world": parse_vec(match.group(8)),
+                "ok": ok,
+                # An ok=0 reference row has no world ('none'): the reference did
+                # not resolve it, so there is no vector to parse. compare() skips
+                # ok!=1 rows; parsing them here refused the whole dump.
+                "world": parse_vec(match.group(8)) if ok == 1 else None,
                 "line": line_no,
             }
             rows[(tick, entity)] = row

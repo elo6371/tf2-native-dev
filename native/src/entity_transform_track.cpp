@@ -173,8 +173,13 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
   // before it started has already lost the first packet's Leave events and bitmap
   // writes. Callers that need complete dormancy evidence (demo_open_probe does) must
   // call setEntityDormantEnabled BEFORE scanning; this line keeps later packets right.
-  // Disabled runs never reach this function, so 054fb628 is untouched.
-  setEntityDormantEnabled(summary, true);
+  // Disabled runs never reach this function, so 054fb628 is untouched. A caller
+  // that deliberately keeps dormancy off for a red control (CA-02b's
+  // --entity-interp-red-late) sets entityDormantSuppressed, and the safety net
+  // must not override that choice.
+  if (!summary.entityDormantSuppressed) {
+    setEntityDormantEnabled(summary, true);
+  }
   const EntityTransformLimits& limits = summary.entityTransformLimits;
   if (summary.entityTransformSlotSample.size() < kEntityTransformSlots) {
     summary.entityTransformSlotSample.assign(kEntityTransformSlots, kNoEntityTransformSample);

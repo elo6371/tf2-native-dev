@@ -1296,6 +1296,11 @@ int wmain(int argc, wchar_t** argv) {
         // must be red. That is the whole claim of the control.
         if (!entityInterpRedLateEnable) {
           setEntityDormantEnabled(summary, true);
+        } else {
+          // CA-02b red control: keep dormancy off for the whole scan. The
+          // transform tracker's safety net would otherwise re-arm it per packet
+          // (entity_transform_track.cpp:177), and the control would stay green.
+          summary.entityDormantSuppressed = true;
         }
       }
       // task-35: the capture is opt-in, so without the switch no packet row, sim

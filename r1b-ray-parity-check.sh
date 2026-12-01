@@ -195,8 +195,8 @@ assert_line() { # <label> <file> <grep-pattern>
 assert_eq() { # <label> <actual> <expected>
   if [ "${2:-<none>}" = "$3" ]; then ok "$1 = $3"; else bad "$1 = ${2:-<none>}, expected $3"; fi
 }
-field() { # <line> <key> -> value
-  printf "%s\n" "$1" | sed -n "s/.*[ ]$2=\([^ ]*\).*/\1/p"
+field() { # <line> <key> -> value (key may be first token or mid-line)
+  printf "%s\n" "$1" | sed -n -e "s/^$2=\([^ ]*\).*/\1/p" -e "s/.*[ ]$2=\([^ ]*\).*/\1/p" | head -1
 }
 line_with() { # <file> <pattern> -> first matching line
   grep -m 1 -- "$2" "$1" 2>/dev/null || true
