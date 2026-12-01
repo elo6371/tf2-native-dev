@@ -1,4 +1,4 @@
-# TF2 Native 项目现状（2026-12-01 22:40 实测版）
+# TF2 Native 项目现状（2026-12-02 更新版，含 12-01 夜间合入）
 
 > 本文件取代 `docs/PROJECT-STATUS-2026-11-30.md` 与任何仍以 `dc20a862`（11-30 17:45）为 HEAD 的快照。仓库内 `docs/reports/MASTER-TASKLIST.md` 仍是唯一有效的任务清单。
 
@@ -12,8 +12,8 @@ Phase 1–3 的清单项今晚已基本关闭：D-21 定向红项清空（step 1
 |---|---|
 | 工作区 | `D:/TF2_Native_Worktrees`（D 盘） |
 | 主树 / 分支 | `t117-merge` / `task/merge-all` |
-| 本地 HEAD | `167f569c` |
-| 远端 `origin/task/merge-all` | `167f569c`（一致，含 105.3 MiB DB-3 基线） |
+| 本地 HEAD | `948724bf` |
+| 远端 `origin/task/merge-all` | `948724bf`（一致，含 105.3 MiB DB-3 基线） |
 | tracked dirty | 0 |
 | 磁盘 | D: 60 GB 可用（多棵干净构建占用约 44 GB） |
 
@@ -52,14 +52,14 @@ Phase 1–3 的清单项今晚已基本关闭：D-21 定向红项清空（step 1
 
 1. LT-2：HDR `lump 54` 仍只做了静态实现，未在真实 HDR-only 地图实测。
 2. `verify-release` 的 14/14 未跑；`verify-all` 自 18 PASS/11 红后未整链复跑（按所有者指示只跑红项，红项已逐项处置）。
-3. G0-2..G0-4（`main.cpp` 拆分）未开始；G0-1 设计已入库。
+3. G0-2a（capture）已完成并合入；G0-2b（diagnostics）、G0-3、G0-4 未开始。G0-2a 的 `quality-audit` 因缺失 07-02 录像红（缺输入）、`quiet-capture --device` 因本机音频环境红（既有），均非搬迁回归。
 4. `map-geometry-lighting-check.sh` 不在链内，单跑 16 条 FAIL：复核确认全部来自旧二进制 `a4089a62`（早于 `4526902d`），且多为 11 月以来真实画面/刷模型漂移与 open-sky 2× 平涂的仪器问题；不重钉，待缺失录像恢复后复核。
 5. DB-4 按 2026-12-01 15:19 裁决保持 BLOCKED 至 v0.2。
 6. step 13（observer-focus）/ step 28（几何半场）为具名 SKIP，不是 PASS。
 
 ## 6. 下一步顺序（22:40 更新）
 
-1. **G0-2a `capture_export`** → G0-2b `diagnostics`（tail-first；构建 + alpha/beta pin SAME + `quiet-capture`/`frame-capture` 锚点与变异 + `quality-audit`/`build-identity`/`audit-tree`）。
+1. **G0-2b `diagnostics`**（退出摘要 + 眼统计搬出；与 G0-2a 的二进制作退出摘要逐字节对拍）；随后 G0-3、G0-4。G0-2a 已按该验证链完成（`FRAME-CAPTURE`、`QUIET-CAPTURE`、pins SAME、warn/identity/audit 均过）。
 2. G0-3 `hud_shell`；G0-4 `demo_session`；`main_cli`/`playback_loop`/`scene_frame` 暂缓（G0-5+，需单独裁决）。
 3. 最终 `verify-all` + `verify-release`（等所有者放行）。
 4. 所有者侧：第二台 Windows 机器（12-05 前）、M2 默认确认。
@@ -86,3 +86,4 @@ Phase 1–3 的清单项今晚已基本关闭：D-21 定向红项清空（step 1
 | **G0-1 设计** | `63ea0a1d` | 20,618 行盘点、模块分解、43 个变异锚点/10 个结构 grep/盲区脚本清单 |
 | **失效工具退役** | `943a83ad` | LT-4 旧 harness 墓碑化并指向 `lt-clean-matte --mode lt4`；spectate m1/m6 `MUTATION-RED`；基线 PASS |
 | **DB-3 收尾** | `edff967f` | 基线 45 文件/105.3 MiB 哈希全匹配入库；`BRUSH-ENTITY=PASS sections=10`；四臂零漂移；S10 4/4 红；`.text` `78919a44…→6bb88252…`（归因 32 提交） |
+| **G0-2a `capture_export`** | `445fa28d` + `897864ad` | 构建 0；`FRAME-CAPTURE=PASS` + 变异 2/2；`QUIET-CAPTURE=PASS`（pinned + headless live）；m3 `capture_written/exit/bmp` 三红；两族 SAME；`WARN-GATE`/`BUILD-IDENTITY`/`AUDIT-TREE` PASS；`quality-audit` 缺 07-02 录像、`--device` 臂环境依赖（既有） |
