@@ -33,7 +33,7 @@
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `943a83ad`（针对性修复 + CA-02c + G0-1 + 工具退役已合入；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
+| 主分支 HEAD | `edff967f`（针对性修复 + CA-02c + G0-1 + 工具退役 + DB-3 已合入；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
 | 工作树与磁盘 | 14 棵工作树（含 2 棵历史树）；**D: 59 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
@@ -96,6 +96,7 @@
 | 世界材质 | **step 29 material-coverage**（control 改 `--texture-budget-mib` + N07/ff79365b 归因重钉 + `windingFacesViewer` 符号修复） | `722c59c4` + `4526902d` | **CLOSED**：`MATERIAL-COVERAGE=PASS`；include face-trace 28/28、distinct=1；control `83/58/2`；两族 pin SAME |
 | 动画 | **CA-02c**（单点插值：P0 行读取器对等 + fractional tick + bracket API + 写回；默认关） | `42192c7f` | **CLOSED**：OFF 两族 SAME；ON 可见玩家帧 `b7bb34e8…` ≠ OFF `60ad1620…`（1277 `src=lerp`）；变异 M1 `52f566c3…` 偏离正确 ON 基线；库侧探针 54/146、CA-02b 门禁 PASS |
 | 工具治理 | **失效工具退役**（`tools/lt4-ambient-*` 墓碑化；`spectate` m1/m6 变异修复） | `943a83ad` | **CLOSED**：两臂 `MUTATION-RED`，基线 `SPECTATE-CHECK=PASS`，`native/` 零改动；留下的只是注释型行号 pin（不阻断） |
+| 刷模型/账目 | **DB-3 收尾**（恢复历史基线 + `brush-entity-check` 重指向 + `.text` 重钉） | `edff967f` | **CLOSED**：基线 45 文件/105.3 MiB 哈希全匹配并入库；`BRUSH-ENTITY=PASS sections=10`；四臂零漂移；S10 4/4 变异红；`.text` `78919a44…→6bb88252…`（归因 32 提交）；DB-4 v0.2 |
 | 尾项 | **DB-1**（父级变换 parity） | — | **OPEN（产品缺口）**：参考 dump 为 packet-tick 空间、产品查 server-tick；重生成后仍 4 超差 + 8 无配对（`CFuncTrackTrain` 父旋转不支持）；合并树复跑 `paired=36 max_delta=463061`，门禁保持红，不伪绿 |
 | 尾项 | **DB-4**（动态 brush 门禁） | — | **BLOCKED**：产品只发 `gpu: world brush dynamic model=`，无 per-tick `brush: dyn` pose 行 |
 
@@ -147,7 +148,7 @@
 - 已过 18 步含 step 1/2/4–7/9/11/12/14–18/20–22/30；step 14 重钉、step 15 4 份、step 20 entity-material 均 PASS。
 
 **2026-12-01 针对性修复（所有者要求：不再重跑整链，只跑红项）**。已合入：`51952516`（CA-02c 核心）、`b843ee87`（POV5 第 5 份）、`0e166807`（CHAINFIX：step 3 pin 100 / step 10 绝对路径 / step 23–26 计数 / step 27 交接墙钟）、`722c59c4`（Step29 control 改 CLI + 归因重钉）、`9cfb44b9`（step 27 进度占比度量，`SPECTATE-CHECK=PASS`；瞬间切/单帧跳负控仍红）、`769e8203`（step 13 改为具名 `NOT-OBSERVED`，变异 3/3 仍红）。逐项锁内验证：step 3 fixture=100、step 8 model `noDraw=3 slotRead=7`、step 10 oracle `compared=40 GATE=PASS`、step 23–26 门禁自报 158/141/313/33、step 27 PASS、step 13 NOT-OBSERVED（计具名 SKIP）。**红项已清**：step 19 的 POV fallback sweep 改为营名 `NOT-OBSERVED`（`45d33044`；bagel 仍冷=0，变异经 fixture 抓住）；step 29 的 include face-trace 根因是 `windingFacesViewer` 平面符号写反（`ff79365b` 引入，仅诊断 CPU、GPU 不受影响），修复后 **28/28 点、distinct=1、`MATERIAL-COVERAGE=PASS`**（`4526902d`；两族 pin SAME）；step 28 保持 SKIP。**后续留意**：hole-trace 的 `drawn=` 也调用同一 winder，消费它的门禁（如 map-geometry-lighting）应在下一次运行时复核。
-6. **清账已合入的尾项（A / B / E）（进行中：`R1-b/c`、`WA-1`、`CA-02b` 门禁已 PASS，待 C 审合入；`DB-1` 暴露产品缺口保持红；`DB-4` blocked）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。**DB-3 收尾方案已出（`docs/reports/DB-3-CLOSEOUT-PLAN-2026-12-01.md`）**：产品代码已合（`806b1e6c`），离线自检 PASS；阻塞在两件产物（历史基线仅存于 salvage 包、`.text` pin 已过期），需所有者就 A 恢复 vs 重采、B 106 MB 存管、C 漂移重钉授权拍板；DB-4 按 15:19 裁决保持 v0.2。
+6. **清账已合入的尾项（A / B / E）（进行中：`R1-b/c`、`WA-1`、`CA-02b` 门禁已 PASS，待 C 审合入；`DB-1` 暴露产品缺口保持红；`DB-4` blocked）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。**DB-3 已 CLOSED（`edff967f`）**：历史基线从 salvage 包恢复，45 文件/105.3 MiB 哈希全匹配并入库；门禁路径改为 in-repo；S1/S2/S9/S10 全绿（`BRUSH-ENTITY=PASS scope=full sections=10`），四臂账目零漂移，off==on 帧与基线一致；仅 `.text` pin `78919a44… → 6bb88252…`（归因 32 个提交，含本会话 `42192c7f`/`4526902d`）。DB-4 按 15:19 裁决保持 v0.2。
 
 ### Phase 3（P1 功能补齐与架构解耦）
 7. **`CA-03`（E，`task-27`）（已完成并合入：`5845d4b5`）**：光照图 0..4 编码 × OVERBRIGHT 2.0（消除暗部色带，与 `LT-1..4` 共同构成 Clean-Matte 完整闭环）。
