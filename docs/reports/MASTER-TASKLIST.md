@@ -33,7 +33,7 @@
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `ef5ad2a3`（已推送 `task/merge-all`，tracked dirty = 0） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** 均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
+| 主分支 HEAD | `27364b81`（已推送 `task/merge-all`，tracked dirty = 0） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
 | 工作树与磁盘 | 14 棵工作树（含 2 棵历史树）；**D: 59 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
@@ -107,6 +107,7 @@
 >    **2026-12-01 11:47 所有者复议：REOPENED，批准做 Step A 只读诊断**（见 `D-21-STEP28-REOPEN-RULING-2026-12-01.md`），不再视为已关闭结论；Step A 完成前仍保持 SKIP。
 > 8. `D-21` step 29 的 world 半场仍红（control budget override 失效、`+252` 三角漂移、include face-trace 0/0），与换 demo 无关，需独立归因；weapon 半场选行已修（pin 仍 0/0/≥2）。
 > 9. `D-21` 完整 `verify-all` 30 步与 `verify-release` 仍未跑绿；本轮只跑了个体门禁。
+> 10. 语料收敛（`21d323c6`）：manifest 24→4、census/oracle/source-tv 三步锁内 PASS；**POV ground-truth 变异臂 BLOCKED**——4 份钉定 demo 全为 SourceTV（POV=0），该负控在当前 v0.1 语料上无法执行，需所有者决定是否引入一份 POV 录音或接受该臂缺失。step 15 覆盖范围按裁决从 9 份/955,845 包缩到 4 份/323,269 包。
 
 ## 4. 硬规则与 Clean-Matte 光照目标契约
 
@@ -134,7 +135,7 @@
 4. **修 `chase` 参数与 `R1-d` 收尾（已完成并合入：`b1f87218`）**：修正 `BUG-CH-1`（`minDistance=16`、`hullHalf=6`），收敛 `R1-d`（`task-23`）三处 `setObserverDemoViewWorld` 挂接并确认 `viewEntity`/`m_iClass` trace 观测齐全，重跑 `l14` 全绿。
 
 ### Phase 2（P1 核心阻塞：打通 D-21 整链与账目收尾）
-5. **攻克 `D-21` 整链门禁（F / C）（进行中：step 26 已证非回归 PASS；step 14 已按 cp_sultry entity 2 重钉并锁内 PASS 24 断言 + m11 抓住；step 28 已按 2026-12-01 裁决 REOPENED 并完成 Step A：根因是 `present()` 单色误判（flat 2×/3× 已绘制），已修 account 并回归三项；step 29 weapon 选行已修、world 半场独立红）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现有 60 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
+5. **攻克 `D-21` 整链门禁（F / C）（进行中：step 26 已证非回归 PASS；step 14 已按 cp_sultry entity 2 重钉并锁内 PASS 24 断言 + m11 抓住；step 28 已按 2026-12-01 裁决 REOPENED 并完成 Step A：根因是 `present()` 单色误判（flat 2×/3× 已绘制），已修 account 并回归三项；step 29 weapon 选行已修、world 半场独立红；语料已按所有者裁决收敛为 4 份核心并三步 PASS `21d323c6`）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现有 60 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
 6. **清账已合入的尾项（A / B / E）（进行中：`R1-b/c`、`WA-1`、`CA-02b` 门禁已 PASS，待 C 审合入；`DB-1` 暴露产品缺口保持红；`DB-4` blocked）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。
 
 ### Phase 3（P1 功能补齐与架构解耦）
