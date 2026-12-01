@@ -30,9 +30,10 @@ models/props_training/target_medic.mdl	models/props_training/target_medic.mdl#35
 models/props_training/target_scout.mdl	models/props_training/target_scout.mdl#896927130	2	2	1	2	1	1
 # slot model=models/props_training/target_scout.mdl materialSlot=0 skinFamily=0 vmt=materials/models/props_training/target_scout.vmt vtf=materials/models/props_training/target_scout.vtf
 # slot model=models/props_training/target_scout.mdl materialSlot=0 skinFamily=1 vmt=materials/models/props_training/target_scout_blu.vmt vtf=materials/models/props_training/target_scout_blu.vtf
-models/props_doomsday/cap_point_small.mdl	models/props_doomsday/cap_point_small.mdl#1225292909	3	3	1	2	1	1
+models/props_doomsday/cap_point_small.mdl	models/props_doomsday/cap_point_small.mdl#1225292909	3	3	1	3	1	1
 # slot model=models/props_doomsday/cap_point_small.mdl materialSlot=0 skinFamily=0 vmt=materials/models/props_gameplay/cap_point_base.vmt vtf=materials/Models/props_gameplay/cap_point_base.vtf
 # slot model=models/props_doomsday/cap_point_small.mdl materialSlot=0 skinFamily=1 vmt=materials/models/props_gameplay/cap_point_base_red.vmt vtf=materials/Models/props_gameplay/cap_point_base_red.vtf
+# slot model=models/props_doomsday/cap_point_small.mdl materialSlot=0 skinFamily=2 vmt=materials/models/props_gameplay/cap_point_base_blue.vmt vtf=materials/Models/props_gameplay/cap_point_base_blue.vtf
 models/props_ui/bannerflag_comp_l.mdl	models/props_ui/bannerflag_comp_l.mdl#663974807	2	2	1	2	1	1
 # slot model=models/props_ui/bannerflag_comp_l.mdl materialSlot=0 skinFamily=0 vmt=materials/models/props_ui/bannerflag_comp.vmt vtf=materials/models/props_ui/bannerflag_comp.vtf
 # slot model=models/props_ui/bannerflag_comp_l.mdl materialSlot=0 skinFamily=1 vmt=materials/models/props_ui/bannerflag_comp_blu.vmt vtf=materials/models/props_ui/bannerflag_comp_blu.vtf
@@ -50,9 +51,10 @@ models/workshop/weapons/c_models/c_boston_basher/c_boston_basher.mdl	models/work
 # slot model=models/workshop/weapons/c_models/c_boston_basher/c_boston_basher.mdl materialSlot=0 skinFamily=0 vmt=materials/models/workshop/weapons/c_models/c_boston_basher/c_boston_basher.vmt vtf=materials/models/workshop/weapons/c_models/c_boston_basher/c_boston_basher.vtf
 models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.mdl	models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.mdl#3035680321	1	1	1	1	1	1
 # slot model=models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.mdl materialSlot=0 skinFamily=0 vmt=materials/models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.vmt vtf=materials/models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.vtf
-models/props_gameplay/cap_point_base.mdl	models/props_gameplay/cap_point_base.mdl#3524702198	3	3	1	2	1	1
+models/props_gameplay/cap_point_base.mdl	models/props_gameplay/cap_point_base.mdl#3524702198	3	3	1	3	1	1
 # slot model=models/props_gameplay/cap_point_base.mdl materialSlot=0 skinFamily=0 vmt=materials/models/props_gameplay/cap_point_base.vmt vtf=materials/Models/props_gameplay/cap_point_base.vtf
 # slot model=models/props_gameplay/cap_point_base.mdl materialSlot=0 skinFamily=1 vmt=materials/models/props_gameplay/cap_point_base_red.vmt vtf=materials/Models/props_gameplay/cap_point_base_red.vtf
+# slot model=models/props_gameplay/cap_point_base.mdl materialSlot=0 skinFamily=2 vmt=materials/models/props_gameplay/cap_point_base_blue.vmt vtf=materials/Models/props_gameplay/cap_point_base_blue.vtf
 models/items/medkit_large.mdl	models/items/medkit_large.mdl#2847915741	1	1	1	1	1	1
 # slot model=models/items/medkit_large.mdl materialSlot=0 skinFamily=0 vmt=materials/models/items/medkit.vmt vtf=materials/models/items/medkit.vtf
 models/items/ammopack_large.mdl	models/items/ammopack_large.mdl#1953911548	1	1	1	1	1	1
@@ -96,9 +98,19 @@ models/workshop/weapons/c_models/c_quadball/c_quadball.mdl	models/workshop/weapo
 # slot model=models/workshop/weapons/c_models/c_quadball/c_quadball.mdl materialSlot=1 skinFamily=0 vmt=materials/models/workshop/weapons/c_models/c_quadball/w_quadball_grenade_red.vmt vtf=materials/models/workshop/weapons/c_models/c_quadball/w_quadball_grenade_red.vtf
 # slot model=models/workshop/weapons/c_models/c_quadball/c_quadball.mdl materialSlot=0 skinFamily=1 vmt=materials/models/workshop/weapons/c_models/c_quadball/c_quadball.vmt vtf=materials/models/workshop/weapons/c_models/c_quadball/c_quadball.vtf
 # slot model=models/workshop/weapons/c_models/c_quadball/c_quadball.mdl materialSlot=1 skinFamily=1 vmt=materials/models/workshop/weapons/c_models/c_quadball/w_quadball_grenade_blue.vmt vtf=materials/models/workshop/weapons/c_models/c_quadball/w_quadball_grenade_blue.vtf
-models/props_gameplay/sign_gameplay01_witharrow_R.mdl	models/props_gameplay/sign_gameplay01_witharrow_r.mdl#530131913	12	12	1	2	1	1
+models/props_gameplay/sign_gameplay01_witharrow_R.mdl	models/props_gameplay/sign_gameplay01_witharrow_r.mdl#530131913	12	12	1	12	1	1
 # slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=0 vmt=materials/models/props_gameplay/sign_gameplay01_skin1.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin1.vtf
 # slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=1 vmt=materials/models/props_gameplay/sign_gameplay01_skin2.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin2.vtf
+# slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=2 vmt=materials/models/props_gameplay/sign_gameplay01_skin3.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin3.vtf
+# slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=3 vmt=materials/models/props_gameplay/sign_gameplay01_skin4.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin4.vtf
+# slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=4 vmt=materials/models/props_gameplay/sign_gameplay01_skin5.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin5.vtf
+# slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=5 vmt=materials/models/props_gameplay/sign_gameplay01_skin6.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin6.vtf
+# slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=6 vmt=materials/models/props_gameplay/sign_gameplay01_skin7.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin7.vtf
+# slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=7 vmt=materials/models/props_gameplay/sign_gameplay01_skin8.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin8.vtf
+# slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=8 vmt=materials/models/props_gameplay/sign_gameplay01_skin9.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin9.vtf
+# slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=9 vmt=materials/models/props_gameplay/sign_gameplay01_skin10.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin10.vtf
+# slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=10 vmt=materials/models/props_gameplay/sign_gameplay01_skin11.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin11.vtf
+# slot model=models/props_gameplay/sign_gameplay01_witharrow_R.mdl materialSlot=0 skinFamily=11 vmt=materials/models/props_gameplay/sign_gameplay01_skin12.vmt vtf=materials/models/props_gameplay/sign_gameplay01_skin12.vtf
 models/props_gameplay/orange_cone001.mdl	models/props_gameplay/orange_cone001.mdl#1620915379	1	1	1	1	1	1
 # slot model=models/props_gameplay/orange_cone001.mdl materialSlot=0 skinFamily=0 vmt=materials/models/props_gameplay/orange_cone001.vmt vtf=materials/Models/props_gameplay/orange_cone001.vtf
 models/weapons/c_models/c_soldier_arms.mdl	models/weapons/c_models/c_soldier_arms.mdl#717368988	4	4	3	6	1	1
@@ -151,18 +163,24 @@ models/workshop/weapons/c_models/c_ttg_max_gun/c_ttg_max_gun.mdl	models/workshop
 # slot model=models/workshop/weapons/c_models/c_ttg_max_gun/c_ttg_max_gun.mdl materialSlot=0 skinFamily=0 vmt=materials/models/workshop/weapons/c_models/c_ttg_max_gun/c_ttg_max_gun.vmt vtf=materials/models/workshop/weapons/c_models/c_ttg_max_gun/c_ttg_max_gun.vtf
 models/workshop/weapons/c_models/c_scout_sword/c_scout_sword.mdl	models/workshop/weapons/c_models/c_scout_sword/c_scout_sword.mdl#1458702079	1	1	1	1	1	1
 # slot model=models/workshop/weapons/c_models/c_scout_sword/c_scout_sword.mdl materialSlot=0 skinFamily=0 vmt=materials/models/workshop/weapons/c_models/c_scout_sword/c_scout_sword.vmt vtf=materials/models/workshop/weapons/c_models/c_scout_sword/c_scout_sword.vtf
-models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl	models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl#28517227	4	4	3	6	1	1
+models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl	models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl#28517227	4	4	3	12	1	1
 # slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=0 skinFamily=0 vmt=materials/models/player/items/mvm_loot/all_class/fob_diamond.vmt vtf=materials/models/player/items/mvm_loot/all_class/fob_heavy_diamond.vtf
 # slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=1 skinFamily=0 vmt=materials/models/player/items/mvm_loot/all_class/fob_diamond_top.vmt vtf=materials/models/player/items/mvm_loot/all_class/fob_heavy_diamond.vtf
 # slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=2 skinFamily=0 vmt=materials/models/player/items/mvm_loot/medic/chain_medic.vmt vtf=materials/models/player/items/mvm_loot/medic/chain_medic.vtf
 # slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=0 skinFamily=1 vmt=materials/models/player/items/mvm_loot/all_class/fob_diamond.vmt vtf=materials/models/player/items/mvm_loot/all_class/fob_heavy_diamond.vtf
 # slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=1 skinFamily=1 vmt=materials/models/player/items/mvm_loot/all_class/fob_diamond_top.vmt vtf=materials/models/player/items/mvm_loot/all_class/fob_heavy_diamond.vtf
 # slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=2 skinFamily=1 vmt=materials/models/player/items/mvm_loot/medic/chain_medic.vmt vtf=materials/models/player/items/mvm_loot/medic/chain_medic.vtf
+# slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=0 skinFamily=2 vmt=materials/models/player/items/mvm_loot/all_class/fob_diamond_black.vmt vtf=materials/models/player/items/mvm_loot/all_class/fob_heavy_diamond_black.vtf
+# slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=1 skinFamily=2 vmt=materials/models/player/items/mvm_loot/all_class/fob_diamond_top.vmt vtf=materials/models/player/items/mvm_loot/all_class/fob_heavy_diamond.vtf
+# slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=2 skinFamily=2 vmt=materials/models/player/items/mvm_loot/medic/chain_medic.vmt vtf=materials/models/player/items/mvm_loot/medic/chain_medic.vtf
+# slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=0 skinFamily=3 vmt=materials/models/player/items/mvm_loot/all_class/fob_diamond_black.vmt vtf=materials/models/player/items/mvm_loot/all_class/fob_heavy_diamond_black.vtf
+# slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=1 skinFamily=3 vmt=materials/models/player/items/mvm_loot/all_class/fob_diamond_top.vmt vtf=materials/models/player/items/mvm_loot/all_class/fob_heavy_diamond.vtf
+# slot model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl materialSlot=2 skinFamily=3 vmt=materials/models/player/items/mvm_loot/medic/chain_medic.vmt vtf=materials/models/player/items/mvm_loot/medic/chain_medic.vtf
 models/weapons/c_models/c_hippocrates_bust/c_hippocrates_bust.mdl	models/weapons/c_models/c_hippocrates_bust/c_hippocrates_bust.mdl#359809388	1	1	1	1	1	1
 # slot model=models/weapons/c_models/c_hippocrates_bust/c_hippocrates_bust.mdl materialSlot=0 skinFamily=0 vmt=materials/models/weapons/c_items/c_hippocrates_bust.vmt vtf=materials/models/weapons/c_items/c_hippocrates_bust.vtf
 models/player/items/mvm_loot/all_class/mvm_flask_generic.mdl	models/player/items/mvm_loot/all_class/mvm_flask_generic.mdl#4107353615	1	1	1	1	1	1
 # slot model=models/player/items/mvm_loot/all_class/mvm_flask_generic.mdl materialSlot=0 skinFamily=0 vmt=materials/models/player/items/mvm_loot/all_class/mvm_flask_generic.vmt vtf=materials/models/player/items/mvm_loot/all_class/mvm_flask_generic.vtf
-models/player/scout.mdl	models/player/scout.mdl#1098120898	17	17	5	8	1	1
+models/player/scout.mdl	models/player/scout.mdl#1098120898	17	17	8	8	1	1
 # slot model=models/player/scout.mdl materialSlot=0 skinFamily=0 vmt=materials/models/player/scout/scout_red.vmt vtf=materials/models/player/scout/scout_red.vtf
 # slot model=models/player/scout.mdl materialSlot=1 skinFamily=0 vmt=materials/models/player/scout/scout_head_red.vmt vtf=materials/models/player/scout/scout_head.vtf
 # slot model=models/player/scout.mdl materialSlot=2 skinFamily=0 vmt=materials/models/player/scout/eyeball_l.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
@@ -171,7 +189,7 @@ models/player/scout.mdl	models/player/scout.mdl#1098120898	17	17	5	8	1	1
 # slot model=models/player/scout.mdl materialSlot=1 skinFamily=1 vmt=materials/models/player/scout/scout_head_blue.vmt vtf=materials/models/player/scout/scout_head.vtf
 # slot model=models/player/scout.mdl materialSlot=2 skinFamily=1 vmt=materials/models/player/scout/eyeball_l.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
 # slot model=models/player/scout.mdl materialSlot=3 skinFamily=1 vmt=materials/models/player/scout/eyeball_r.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
-models/player/sniper.mdl	models/player/sniper.mdl#3495254885	20	20	7	12	1	1
+models/player/sniper.mdl	models/player/sniper.mdl#3495254885	20	20	9	12	1	1
 # slot model=models/player/sniper.mdl materialSlot=0 skinFamily=0 vmt=materials/models/player/sniper/sniper_red.vmt vtf=materials/models/player/sniper/sniper_red.vtf
 # slot model=models/player/sniper.mdl materialSlot=1 skinFamily=0 vmt=materials/models/player/sniper/sniper_lens.vmt vtf=materials/models/player/sniper/sniper_lens.vtf
 # slot model=models/player/sniper.mdl materialSlot=2 skinFamily=0 vmt=materials/models/player/sniper/eyeball_l.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
@@ -197,7 +215,7 @@ models/player/soldier.mdl	models/player/soldier.mdl#3748736120	20	20	8	12	1	1
 # slot model=models/player/soldier.mdl materialSlot=3 skinFamily=1 vmt=materials/models/player/soldier/eyeball_r.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
 # slot model=models/player/soldier.mdl materialSlot=4 skinFamily=1 vmt=materials/models/weapons/w_rocketlauncher/w_rocket01.vmt vtf=materials/models/weapons/w_rocketlauncher/w_rocket01.vtf
 # slot model=models/player/soldier.mdl materialSlot=5 skinFamily=1 vmt=materials/models/player/items/soldier/medals_blue.vmt vtf=materials/models/player/items/soldier/medals_blue.vtf
-models/player/demo.mdl	models/player/demo.mdl#1505337062	17	17	5	8	1	1
+models/player/demo.mdl	models/player/demo.mdl#1505337062	17	17	6	8	1	1
 # slot model=models/player/demo.mdl materialSlot=0 skinFamily=0 vmt=materials/models/player/demo/demoman_red.vmt vtf=materials/models/player/demo/demoman_red.vtf
 # slot model=models/player/demo.mdl materialSlot=1 skinFamily=0 vmt=materials/models/player/demo/demoman_head_red.vmt vtf=materials/models/player/demo/demoman_head.vtf
 # slot model=models/player/demo.mdl materialSlot=2 skinFamily=0 vmt=materials/models/player/demo/eyeball_r.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
@@ -217,7 +235,7 @@ models/player/medic.mdl	models/player/medic.mdl#1029183977	21	21	5	10	1	1
 # slot model=models/player/medic.mdl materialSlot=2 skinFamily=1 vmt=materials/models/player/medic/eyeball_r.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
 # slot model=models/player/medic.mdl materialSlot=3 skinFamily=1 vmt=materials/models/player/medic/eyeball_l.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
 # slot model=models/player/medic.mdl materialSlot=4 skinFamily=1 vmt=materials/models/player/medic/medic_backpack_blue.vmt vtf=materials/models/player/medic/medic_backpack_blue.vtf
-models/player/heavy.mdl	models/player/heavy.mdl#1641026357	21	21	6	10	1	1
+models/player/heavy.mdl	models/player/heavy.mdl#1641026357	21	21	7	10	1	1
 # slot model=models/player/heavy.mdl materialSlot=0 skinFamily=0 vmt=materials/models/player/hvyweapon/heavy_head_red.vmt vtf=materials/models/player/hvyweapon/heavy_head.vtf
 # slot model=models/player/heavy.mdl materialSlot=1 skinFamily=0 vmt=materials/models/player/hvyweapon/eyeball_r.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
 # slot model=models/player/heavy.mdl materialSlot=2 skinFamily=0 vmt=materials/models/player/hvyweapon/eyeball_l.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
@@ -228,7 +246,7 @@ models/player/heavy.mdl	models/player/heavy.mdl#1641026357	21	21	6	10	1	1
 # slot model=models/player/heavy.mdl materialSlot=2 skinFamily=1 vmt=materials/models/player/hvyweapon/eyeball_l.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
 # slot model=models/player/heavy.mdl materialSlot=3 skinFamily=1 vmt=materials/models/player/hvyweapon/hvyweapon_blue.vmt vtf=materials/models/player/hvyweapon/hvyweapon_blue.vtf
 # slot model=models/player/heavy.mdl materialSlot=4 skinFamily=1 vmt=materials/models/player/hvyweapon/hvyweapon_blue_sheen.vmt vtf=materials/models/player/hvyweapon/hvyweapon_blue.vtf
-models/player/pyro.mdl	models/player/pyro.mdl#3846592064	8	8	1	2	1	1
+models/player/pyro.mdl	models/player/pyro.mdl#3846592064	8	8	5	2	1	1
 # slot model=models/player/pyro.mdl materialSlot=0 skinFamily=0 vmt=materials/models/player/pyro/pyro_red.vmt vtf=materials/models/player/pyro/pyro_red.vtf
 # slot model=models/player/pyro.mdl materialSlot=0 skinFamily=1 vmt=materials/models/player/pyro/pyro_blue.vmt vtf=materials/models/player/pyro/pyro_blue.vtf
 models/player/spy.mdl	models/player/spy.mdl#4261541971	31	31	5	10	1	1
@@ -242,11 +260,11 @@ models/player/spy.mdl	models/player/spy.mdl#4261541971	31	31	5	10	1	1
 # slot model=models/player/spy.mdl materialSlot=2 skinFamily=1 vmt=materials/models/player/spy/eyeball_r.vmt vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
 # slot model=models/player/spy.mdl materialSlot=3 skinFamily=1 vmt=materials/models/player/spy/spy_blue.vmt vtf=materials/models/player/spy/spy_blue.vtf
 # slot model=models/player/spy.mdl materialSlot=4 skinFamily=1 vmt=materials/models/player/spy/mask_spy.vmt vtf=materials/models/player/spy/mask_spy.vtf
-models/player/engineer.mdl	models/player/engineer.mdl#1880291295	15	15	4	6	1	1
+models/player/engineer.mdl	models/player/engineer.mdl#1880291295	15	15	5	6	1	1
 # slot model=models/player/engineer.mdl materialSlot=0 skinFamily=0 vmt=materials/models/player/engineer/engineer_red.vmt vtf=materials/models/player/engineer/engineer_red.vtf
 # slot model=models/player/engineer.mdl materialSlot=1 skinFamily=0 vmt=materials/models/player/engineer/engineer_head_red.vmt vtf=materials/models/player/engineer/engineer_head.vtf
 # slot model=models/player/engineer.mdl materialSlot=2 skinFamily=0 vmt=materials/models/player/engineer/engineer_mech_hand.vmt vtf=materials/models/player/engineer/engineer_mech_hand.vtf
 # slot model=models/player/engineer.mdl materialSlot=0 skinFamily=1 vmt=materials/models/player/engineer/engineer_blue.vmt vtf=materials/models/player/engineer/engineer_blue.vtf
 # slot model=models/player/engineer.mdl materialSlot=1 skinFamily=1 vmt=materials/models/player/engineer/engineer_head_blue.vmt vtf=materials/models/player/engineer/engineer_head.vtf
 # slot model=models/player/engineer.mdl materialSlot=2 skinFamily=1 vmt=materials/models/player/engineer/engineer_mech_hand_blue.vmt vtf=materials/models/player/engineer/engineer_mech_hand_blue.vtf
-# summary models=59 resolved=59 uploaded=59 paintedSlots=191
+# summary models=59 resolved=59 uploaded=59 paintedSlots=209
