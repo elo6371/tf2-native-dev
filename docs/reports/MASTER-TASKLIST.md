@@ -28,14 +28,14 @@
 - **禁客套与自夸**：不说“已完美完成”“非常顺利”“感谢您的反馈”，不复述过程流水账。
 - **诚实标态**：没跑写 `NOT RUN`，没查到写 `UNVERIFIED`，静态分析无法确认的单独列 `待证项`，绝不把骨架或仅测默认关的代码写成“已落地”。
 
-## 1. 当前实测状态（截至 2026-11-30 21:50）
+## 1. 当前实测状态（截至 2026-12-01 10:30）
 
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
 | 主分支 HEAD | `c5cf6626`（已推送 `task/merge-all`，tracked dirty = 0） | Phase 1 四项已合入；本提交为 D-21 输入迁移（step 14 重钉 + step 29 选行 + verify-all 注入/SKIP） |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
-| 工作树与磁盘 | 5 棵工作树；**D: 103.6 GB 可用**，E: 156 GB 可用 | 两轮回收 ~120 GB，已远超 M1 的 15 GB 门槛 |
+| 工作树与磁盘 | 13 棵工作树（含 2 棵历史树）；**D: 60 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
 | 两族默认关 pin | `alpha`: `ea5ac37e…`（`colors=29883`）；`beta`: `605c78ea…`（`colors=26637`） | `LT-1 / LT-3 / chase / LT-4` 合入后均 `SAME` |
 | **M0（D-95 & D84-7）** | **已全部收口（CLOSED）** | `D-95` (`b27ca295`, 20/20 零容差 PASS)、`D84-7` (`808327d6`)；**清除 `PROJECT-STATUS` 中过时的 11-29 冲突描述** |
