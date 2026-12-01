@@ -19,6 +19,17 @@
 // function of its arguments means a probe can pin it without a demo, and the
 // product cannot grow a second, subtly different interpolation beside it.
 //
+// OPEN DESIGN DECISION -- TWO ARITHMETIC ANSWERS, NOT YET RECONCILED.
+// This file blends Euler angles by shortest arc. The already-merged CA-02b view
+// (native/src/entity_interp_view.cpp:398) blends the same bracket by converting
+// to quaternions and slerping. These are TWO different arithmetic answers for
+// the same pair: they agree in direction but not bit for bit, and can differ
+// near the half-turn and across the seam. Nothing here resolves that. F must
+// pick the SINGLE answer every consumer shares (including cosmetics, weapon
+// attachment, overlay, spectate relay and dynamic brush) BEFORE wiring those
+// consumers; do not let one path use Euler and another quaternion and do not
+// silently declare them equivalent.
+//
 // CONTRACT
 //   * InterpPose carries origin in map units and angles in DEGREES. There is no
 //     per-axis table: pitch, yaw and roll all go through lerpAngleDeg().
@@ -69,10 +80,12 @@ inline float normalizeAngleDeg(float angleDeg) {
 // Shortest-arc angle interpolation, in degrees.
 //
 // Written as from + shortestDelta * frac rather than as an interpolation of
-// normalized endpoints on purpose: frac = 0 then returns `fromDeg` exactly
-// (adding a zero delta to it), which is the acceptance item CA-02b records for
-// the blend it performs at an exact row tick.
+// normalized endpoints. frac = 0 returns `fromDeg` exactly -- including the sign
+// of a -0.0f endpoint, which `from + delta * 0` would not preserve under
+// round-to-nearest -- so the "bit for bit at frac = 0" claim holds. The explicit
+// early return does not alter any 0 < frac <= 1 result.
 inline float lerpAngleDeg(float fromDeg, float toDeg, float frac) {
+  if (frac == 0.0f) return fromDeg;
   return fromDeg + normalizeAngleDeg(toDeg - fromDeg) * frac;
 }
 

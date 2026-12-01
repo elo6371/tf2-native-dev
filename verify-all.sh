@@ -410,9 +410,18 @@ tail -6 "$OUT/1-build.txt"
 # registers viewmodel_bob_probe in native/cmake/tf2-probes-viewmodel.cmake, so the
 # landed tree now declares 63. Measured, not inferred:
 #   grep -h '^add_executable(' native/CMakeLists.txt native/cmake/*.cmake | wc -l  = 63
+#
+# 2026-12-01: 63 -> 64. CA-02c (e75b45d1) adds entity_interp_probe to
+# native/cmake/tf2-probes-protocol.cmake, so the landed tree now declares 64.
+# Measured, not inferred:
+#   grep -h '^add_executable(' native/CMakeLists.txt native/cmake/*.cmake | wc -l  = 64
+# The same caveat as the 62 -> 63 entry applies: build-cmake.sh counts .exe FILES,
+# so this pin only holds on a clean build tree; a stale extra .exe there (e.g.
+# native/build-nmake/probe_copy.exe) makes the count read 65 and the gate red for
+# a reason that is not the build's.
 if grep -q 'cmake_build_rc=0' "$OUT/1-build.txt" \
    && grep -qE $'^errors=0\r?$' "$OUT/1-build.txt" \
-   && grep -qE $'^exe_count=63\r?$' "$OUT/1-build.txt"; then
+   && grep -qE $'^exe_count=64\r?$' "$OUT/1-build.txt"; then
   echo "BUILD=PASS"
 else
   echo "BUILD=FAIL"; rc_all=1

@@ -111,6 +111,12 @@ void testLerpAngle() {
   check(sameBits(&atZero, &from, 1), "lerp_frac_zero_exact");
   check(angleNear(lerpAngleDeg(10.0f, 350.0f, 1.0f), 350.0f, 1e-5f), "lerp_frac_one_equivalent");
 
+  // frac = 0 must return `fromDeg` exactly even when it is -0.0f: from + 0
+  // would fold the sign to +0.0f, so the sign bit is the assertion.
+  const float negZeroFrom = -0.0f;
+  const float negZeroAtZero = lerpAngleDeg(negZeroFrom, 10.0f, 0.0f);
+  check(sameBits(&negZeroAtZero, &negZeroFrom, 1), "lerp_frac_zero_preserves_negative_zero");
+
   // Pitch is not special-cased: one angle rule for all three axes.
   check(near(lerpAngleDeg(-80.0f, 80.0f, 0.5f), 0.0f, 1e-5f), "lerp_pitch_linear_mid");
 }
@@ -176,6 +182,14 @@ void testEvaluate() {
   check(samePoseBits(wildOff, wildCurr), "off_noncanonical_returns_curr_bits");
   const InterpPose wildTeleport = evaluateSinglePointInterp(wildPrev, wildCurr, 0.37f, true, true);
   check(samePoseBits(wildTeleport, wildCurr), "teleported_noncanonical_returns_curr_bits");
+
+  // OFF must also be bit-identical with a NaN endpoint in `curr`: the early
+  // return copies `curr`, so no arithmetic ever touches the NaN payload.
+  InterpPose nanCurr = curr;
+  nanCurr.origin[1] = std::nanf("");
+  nanCurr.angles[2] = std::nanf("");
+  const InterpPose nanOff = evaluateSinglePointInterp(prev, nanCurr, 0.5f, false, false);
+  check(samePoseBits(nanOff, nanCurr), "off_nan_endpoint_returns_curr_bits");
 
   // ON with a finite pair produces finite fields (no divide, no accumulate).
   check(finitePose(mid), "on_finite_stays_finite");
