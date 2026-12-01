@@ -1,29 +1,31 @@
 {
-  "scanned": 4,
-  "clean": 4,
+  "scanned": 5,
+  "clean": 5,
   "skipped": 0,
   "dirty": 0,
   "skip_reasons": {},
   "truncated_tail_files": [],
-  "corpus_gb": 0.2,
-  "wall_seconds": 43.7,
-  "sum_packets": 323269,
-  "sum_packet_entities": 323257,
-  "sum_entity_updates": 7118744,
-  "sum_enter": 48377,
-  "sum_preserve": 7029122,
-  "sum_leave": 6426,
-  "sum_delete": 34819,
-  "autorecord_pov_files": 0,
-  "autorecord_classified_pov": 0,
+  "corpus_gb": 0.3,
+  "wall_seconds": 58.7,
+  "sum_packets": 506994,
+  "sum_packet_entities": 506977,
+  "sum_entity_updates": 9187538,
+  "sum_enter": 236334,
+  "sum_preserve": 8724021,
+  "sum_leave": 160198,
+  "sum_delete": 66985,
+  "autorecord_pov_files": 1,
+  "autorecord_classified_pov": 1,
   "autorecord_pov_disagreements": 0,
   "recording_kinds": [
+    "POV",
     "SourceTV"
   ],
   "recording_stream_kinds": [
+    "POV",
     "SourceTV"
   ],
-  "recording_heuristic_count": 0,
+  "recording_heuristic_count": 1,
   "source_tv_files": [
     "4a9bfb9276509d0ec5f5fdc722a95b17_match-20260927-0239-koth_bagel_rc13.dem",
     "a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem",
@@ -37,7 +39,7 @@
     "dfbce608c80a4d72a390c70c597f0377_match-20261101-1959-koth_bagel_rc11.dem"
   ],
   "server_info_replay_bit_files": 0,
-  "distinct_maps": 4,
+  "distinct_maps": 5,
   "protocols": [
     "24"
   ],

@@ -175,17 +175,20 @@
 # same pinned list and asserts the compared count.
 #
 # 2026-11-30 owner ruling: 20 of the 24 calibration demos are permanently lost,
-# so the pinned v0.1 set is the four locally reproducible core demos under
+# so the pinned v0.1 set is the locally reproducible demos under
 # D:/TF2_Demo_Player/testdata/demos (the steam tf/demos directory they used to
-# come from is gone). Steps 5 and 9 assert the four-report count.
+# come from is gone). 2026-12-01 owner ruling (item 1) adds the cp_sultry POV
+# recording as the fifth pinned demo, so the set is five: four SourceTV and one
+# POV. Steps 5 and 9 assert the five-report count.
 #
 # Step 15 is the eighth, and it is a coverage hole rather than a wrong reading.
-# All four pinned v0.1 demos are SourceTV recordings, so step 15 decodes those
-# four (0.2 GB, 323269 packets, ~45 s) and checks each for zero entity failures
-# *and* for having been read end to end (index_tail_bytes equals the file size),
-# because a probe that stopped early reports the same zeros.
+# Four of the five pinned v0.1 demos are SourceTV recordings, so step 15 decodes
+# those four (0.2 GB, 323269 packets, ~45 s) and checks each for zero entity
+# failures *and* for having been read end to end (index_tail_bytes equals the
+# file size), because a probe that stopped early reports the same zeros. The POV
+# recording is not a SourceTV input and is deliberately outside this gate.
 #
-# Cost: step 1 ~4 min, step 5 ~2 min at --sample 40 (capped by the four-name
+# Cost: step 1 ~4 min, step 5 ~2 min at --sample 40 (capped by the five-name
 # pinned list, so the same demo set is compared on every machine).
 # Step 10 adds ~2.5 min (the oracle walks the whole demo once per compared tick).
 # Step 11 adds ~1.5 min (one bagel scan for the staleness sample).
@@ -481,7 +484,7 @@ step "5/30 oracle cross-check on a corpus sample (n=$ORACLE_SAMPLE)"
 # same seventh class first; both now read evidence/corpus-calib/demos.txt, so the
 # sample is a function of a frozen file rather than of whatever is on disk. The
 # sample is taken *within* that pinned list, so --quick and the full run stay
-# reproducible; with only four pinned demos both resolve to the same set.
+# reproducible; with only five pinned demos both resolve to the same set.
 # --demos-dir is explicit because the oracle's default (the Steam tf/demos
 # directory) no longer exists; the pinned v0.1 demos live in the player's
 # testdata directory.
@@ -573,11 +576,12 @@ step "9/30 census verdict is falsifiable"
 bash census-negative-test.sh | tee "$OUT/9-census-negative.txt"
 # The report count is asserted so this step cannot pass on an empty pinned set:
 # CENSUS-NEGATIVE=PASS is also what a suite that mutated zero reports would
-# print. 4 is the frozen v0.1 calibration set (evidence/corpus-calib/demos.txt);
+# print. 5 is the frozen v0.1 calibration set (evidence/corpus-calib/demos.txt:
+# four SourceTV demos plus the cp_sultry POV recording admitted on 2026-12-01);
 # on 2026-10-08 the live `--sample 24` moved out from under the frozen reports
 # and every mutation would have been inert.
 NEG_REPORTS=$(sed -n 's/^  reports=\([0-9]*\)  digest=.*/\1/p' "$OUT/9-census-negative.txt" | head -1)
-if grep -q 'CENSUS-NEGATIVE=PASS' "$OUT/9-census-negative.txt" && [ "${NEG_REPORTS:-0}" -eq 4 ]; then
+if grep -q 'CENSUS-NEGATIVE=PASS' "$OUT/9-census-negative.txt" && [ "${NEG_REPORTS:-0}" -eq 5 ]; then
   echo "CENSUS-NEGATIVE=PASS (pinned_reports=$NEG_REPORTS)"
 else
   echo "CENSUS-NEGATIVE=FAIL (pinned_reports=${NEG_REPORTS:-0})"; rc_all=1
@@ -711,10 +715,12 @@ else
   echo "SLOT-FRESHNESS-MUTATION=FAIL (a perturbation went unnoticed)"; rc_all=1
 fi
 
-step "15/30 real SourceTV coverage (all four recordings, end to end)"
-# The pinned v0.1 calibration set is four locally reproducible demos and all four
-# are SourceTV (measured: recording_stream=SourceTV on every row), so this step
-# decodes all four. The assertion that matters is not just entity_failures=0 --
+step "15/30 real SourceTV coverage (the four SourceTV recordings, end to end)"
+# The pinned v0.1 calibration set is five demos, of which four are SourceTV
+# (measured: recording_stream=SourceTV on those four rows; the fifth is the
+# cp_sultry POV recording and is not a SourceTV input), so this step decodes the
+# four SourceTV ones. Its active set and packet floor are unchanged by the POV
+# admission. The assertion that matters is not just entity_failures=0 --
 # that is also what a probe that read one packet would print -- but index_tail_bytes
 # equal to the file's own byte size, which is only true if the whole file was indexed
 # and walked.

@@ -13,11 +13,11 @@ evidence/**/oracle-enters-*.txt
 # disk so a failure can be re-read instead of re-run, but they are derived data.
 # The gate reads corpus-summary.json + corpus-failures.txt, which stay tracked.
 #
-# The rule excludes the *contents* rather than the directory, and the four
-# calibration reports are re-included, because those four are not derived data:
+# The rule excludes the *contents* rather than the directory, and the five
+# calibration reports are re-included, because those five are not derived data:
 # verify-all.sh step 9 compares its mutated copies against them as the frozen
 # baseline, the way evidence/probe-baseline/ is a frozen baseline. Leaving them
-# ignored meant a fresh clone had the pinned four-name list (demos.txt is tracked)
+# ignored meant a fresh clone had the pinned five-name list (demos.txt is tracked)
 # and none of the reports it names, so step 9 read `pinned_reports=0` and failed
 # 48 assertions -- an undeclared input dependency on one machine's disk. It is
 # not possible to re-include a file whose parent directory is excluded, which is

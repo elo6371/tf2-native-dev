@@ -16,10 +16,12 @@
 # of the machine cannot be re-run, so the set is pinned by name in
 # evidence/corpus-calib/demos.txt and asserted to match the frozen reports.
 #
-# v0.1 set (owner ruling 2026-11-30): 20 of the original 24 calibration demos are
-# permanently lost, so the pinned set is the four locally reproducible core demos
-# under D:/TF2_Demo_Player/testdata/demos. All four are SourceTV, which is why the
-# classifier arms below mutate the SourceTV-side signals.
+# v0.1 set (owner rulings 2026-11-30 and 2026-12-01 item 1): 20 of the original 24
+# calibration demos are permanently lost, so the pinned set is the locally
+# reproducible demos under D:/TF2_Demo_Player/testdata/demos: four SourceTV match
+# recordings plus the cp_sultry POV recording admitted as the fifth. The SourceTV
+# classifier arms below mutate the four STV reports; mutation F targets the
+# autorecord_ POV row so the `pov_ground_truth_violated` control stays reachable.
 #
 # Usage: bash census-negative-test.sh
 set -uo pipefail
@@ -117,7 +119,7 @@ else
   BASE_SKIPPED=0
 fi
 # Informational: with a pinned list this is expected to be 0 -- the reports
-# directory starts clean and only the pinned four are copied in.
+# directory starts clean and only the pinned five are copied in.
 # 2026-11-22 (docs/GATE-FIXES-2026-11-22.md): no process substitution handed to an
 # external tool -- diff/comm/paste here resolve to the WinuxCmd shim, which cannot
 # open /dev/fd/N (this MSYS has no /dev/fd). Both sides go through real files.
@@ -127,11 +129,34 @@ EXTRA=$(cd "$NEG/reports" && ls *.txt | sort | comm -13 "$SAMPLED_LIST" - | wc -
 rm -f "$SAMPLED_LIST"
 echo "  extra_reports=$EXTRA (pinned list: expected 0)"
 
-# The four pinned demos are SourceTV match recordings, so there is no
-# autorecord_* POV report to target any more. Every pinned report is a clean
-# index_state=ok row (asserted below), so the first one in name order will do.
+# VICTIM is the clean SourceTV row the classifier counter arms target. It is the
+# first report in name order and is never the autorecord_ POV row: the POV naming
+# sorts after the 4a9b.../a963... hashes but mutation D needs a SourceTV row whose
+# header name and HLTV bit say SourceTV. Assert that instead of trusting the sort.
 VICTIM=$(ls "$NEG"/reports/*.txt | sort | head -1)
 echo "  victim=$VICTIM"
+
+# The POV ground-truth row, which mutation F targets. It must exist in the frozen
+# set: dropping it was what made the `pov_ground_truth_violated` control inert
+# between 2026-11-30 and 2026-12-01, and the fifth pinned demo exists to stop that
+# from recurring silently.
+POV_VICTIM="$NEG/reports/autorecord_2026-06-16_21-42-44.txt"
+if [ -f "$POV_VICTIM" ]; then
+  ok "POV ground-truth report present: $(basename "$POV_VICTIM")"
+else
+  bad "POV ground-truth report missing: $POV_VICTIM -- mutation F would be inert"
+fi
+POV_DEMO=$(basename "$POV_VICTIM" .txt)
+if cut -d, -f1 "$NEG/corpus.csv" | grep -qxF -e "$POV_DEMO" -e "$POV_DEMO.dem"; then
+  ok "POV victim $POV_DEMO is in the scanned set"
+else
+  bad "POV victim $POV_DEMO is NOT in corpus.csv -- mutation F would be inert"
+fi
+if grep -q 'recording_stream=POV' "$POV_VICTIM"; then
+  ok "POV victim reads recording_stream=POV"
+else
+  bad "POV victim does not read recording_stream=POV -- check the classifier"
+fi
 
 # The victim must be a demo the census actually read. That is now structural --
 # every report in this directory is on the pinned list -- but membership is
@@ -153,6 +178,13 @@ if grep -q '^index_state=ok' "$VICTIM"; then
   ok "victim is a clean report (its counters are actually read)"
 else
   bad "victim $VICTIM_DEMO is not index_state=ok -- mutations A-H would be inert"
+fi
+# ...and it must be a SourceTV row: mutations D, E and G flip the STV-side
+# signals, which an autorecord_ POV row would not carry.
+if grep -q 'recording_stream=SourceTV' "$VICTIM"; then
+  ok "victim is a SourceTV report (D/E/G target STV signals)"
+else
+  bad "victim $VICTIM_DEMO is not recording_stream=SourceTV -- mutations D/E/G would be inert"
 fi
 
 step "mutation A: entity_failures 0 -> 3 (must FAIL)"
@@ -184,9 +216,9 @@ if grep -q 'probe_decoded_nothing' <<<"$OUT"; then ok "empty decode detected"; e
 mv "$VICTIM.orig" "$VICTIM"
 
 step "mutation D: stream classifier says POV while the header and HLTV bit say SourceTV (must FAIL)"
-# The classifier disagreement this all-SourceTV set can carry: flip the stream
-# verdict. Both stream-level consistency checks must name it even though every
-# counter is still zero.
+# The classifier disagreement a SourceTV row can carry: flip the stream verdict.
+# Both stream-level consistency checks must name it even though every counter is
+# still zero.
 cp "$VICTIM" "$VICTIM.orig"
 sed -i 's/recording_stream=SourceTV/recording_stream=POV/' "$VICTIM"
 OUT=$(run "$NEG")
@@ -205,11 +237,22 @@ if grep -q '^CORPUS-CENSUS=FAIL$' <<<"$OUT"; then ok "verdict went red"; else ba
 if grep -q 'source_tv_flag=1 hltv=0' <<<"$OUT"; then ok "reported as a flag/HLTV disagreement"; else bad "flag/HLTV disagreement not reported"; fi
 mv "$VICTIM.orig" "$VICTIM"
 
-step "mutation F: stream recording signal removed entirely (must FAIL as missing:)"
-# The old arm reclassified an autorecord_ POV demo on the stream path. The v0.1 set
-# has no POV recording, so that ground-truth path is not reachable here; the stream
-# field is instead removed, which must fail as a missing required field rather than
-# silently dropping the check.
+step "mutation F: autorecord_ POV reclassified as SourceTV on the stream path (must FAIL)"
+# TF2 writes autorecord_*.dem from the client's own `record` command, so the name
+# is ground truth. Reclassify the POV row's stream verdict and the ground-truth
+# arm must name the violation even though every counter is still zero. This is the
+# negative control the fifth pinned demo was admitted to keep reachable (owner
+# ruling 2026-12-01 item 1); it was inert while the pinned set was all-SourceTV.
+cp "$POV_VICTIM" "$POV_VICTIM.orig"
+sed -i 's/recording_stream=POV/recording_stream=SourceTV/' "$POV_VICTIM"
+OUT=$(run "$NEG")
+if grep -q '^CORPUS-CENSUS=FAIL$' <<<"$OUT"; then ok "verdict went red"; else bad "verdict stayed green"; fi
+if grep -q 'pov_ground_truth_violated' <<<"$OUT"; then ok "reported as pov_ground_truth_violated"; else bad "ground-truth violation not reported"; fi
+mv "$POV_VICTIM.orig" "$POV_VICTIM"
+
+step "mutation F2: stream recording signal removed entirely (must FAIL as missing:)"
+# The missing-field path must also stay proved: the stream field is removed, which
+# must fail as a missing required field rather than silently dropping the check.
 cp "$VICTIM" "$VICTIM.orig"
 sed -i 's/recording_stream=SourceTV//' "$VICTIM"
 OUT=$(run "$NEG")

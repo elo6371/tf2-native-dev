@@ -1,10 +1,17 @@
-# Frozen v0.1 calibration manifest: the four locally reproducible core demos.
+# Frozen v0.1 calibration manifest: the five locally reproducible calibration
+# demos (four SourceTV match recordings and one POV recording).
 #
 # OWNER RULING (2026-11-30, reaffirmed): 20 of the original 24 calibration
 # demos are permanently lost. The v0.1 calibration set is converged to the
-# four recordings that still exist on this machine, under
+# recordings that still exist on this machine, under
 # D:/TF2_Demo_Player/testdata/demos. Every consumer of this list (verify-all.sh
 # steps 5 and 9, census-negative-test.sh, oracle-corpus-check.py) reads it.
+#
+# OWNER RULING (2026-12-01 15:19, item 1): admit the cp_sultry POV recording
+# autorecord_2026-06-16_21-42-44.dem as the FIFTH pinned calibration demo, so
+# the `pov_ground_truth_violated` negative control (corpus-census.py:336) is
+# exercised again. It is a client `record` POV, not a SourceTV recording; the
+# SourceTV coverage gate's active set stays the four STV demos.
 #
 # Each entry: <basename> sha256: <hex>
 #
@@ -12,9 +19,11 @@
 # a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem sha256: 7e047aff1f7743915e355eac907a95dc3d981aa0fae5591b6b15346fb77dc4a3
 # bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem sha256: 308cc1453672b26dfdcc106bcb62eac4a7eea97899adc8830f51711be834607f
 # dfbce608c80a4d72a390c70c597f0377_match-20261101-1959-koth_bagel_rc11.dem sha256: 0e8197dcc1fe18ca1028aba0fe09df2db291f7c64c4f54e9476e658199cea37d
+# autorecord_2026-06-16_21-42-44.dem sha256: e040fcb90bc08698b267d16ef6dcb1c8272bfca4da87712bbb1bb6729d83e595
 #
 # The parser below ignores lines starting with '#'.
 4a9bfb9276509d0ec5f5fdc722a95b17_match-20260927-0239-koth_bagel_rc13.dem
 a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem
 bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem
 dfbce608c80a4d72a390c70c597f0377_match-20261101-1959-koth_bagel_rc11.dem
+autorecord_2026-06-16_21-42-44.dem

@@ -7,11 +7,14 @@
 # The P0/P1 chain's SourceTV evidence was thin and nobody had said how thin. The
 # calibration set used to cover 24 recordings of which only one (73.dem) was
 # SourceTV. Per the owner ruling of 2026-11-30 -- 20 of those 24 are permanently
-# lost -- the v0.1 set (evidence/corpus-calib/demos.txt) is converged to the four
-# locally reproducible demos under D:/TF2_Demo_Player/testdata/demos. All four are
-# SourceTV recordings, so this gate decodes all four and checks each one end to
-# end. That is the called-for "real SourceTV coverage": a 4/4 set, not a single
-# row inside a mostly-POV corpus.
+# lost -- the v0.1 set (evidence/corpus-calib/demos.txt) is converged to the
+# locally reproducible demos under D:/TF2_Demo_Player/testdata/demos. Four of
+# them are SourceTV recordings, so this gate decodes exactly those four and
+# checks each one end to end. The fifth pinned demo is the cp_sultry POV
+# recording admitted on 2026-12-01; it is not a SourceTV input and is
+# deliberately outside this gate, so the active set stays 4 and the packet pin
+# stays 323,269. That is the called-for "real SourceTV coverage": a 4/4 set, not
+# a single row inside a mostly-POV corpus.
 #
 # Accounting, in one place: 323,269 = current four-row packet pin
 # (73121+85201+64333+100614), measured on the frozen files below. W2 compares the
@@ -78,9 +81,10 @@ DEMOS=(
   "dfbce608c80a4d72a390c70c597f0377_match-20261101-1959-koth_bagel_rc11.dem|64600031|100614|koth_bagel_rc11"
 )
 
-# The four names above are the entire pinned v0.1 calibration set; every one is a
-# SourceTV recording, so every row is expected to read. Slot paths are derived from
-# DEMOS_DIR (override with SOURCE_TV_DEMOS_DIR).
+# The four names above are the SourceTV subset of the pinned v0.1 calibration set
+# (which also holds one POV recording, admitted 2026-12-01 and excluded here);
+# every one is a SourceTV recording, so every row is expected to read. Slot paths
+# are derived from DEMOS_DIR (override with SOURCE_TV_DEMOS_DIR).
 demo_path() { # demo_path <slot name>
   printf '%s/%s' "$DEMOS_DIR" "$1"
 }
@@ -90,7 +94,7 @@ demo_path() { # demo_path <slot name>
 # name|size_bytes|last_measured_packets|map
 BLOCKED_INPUTS=(
 )
-BLOCKED_NOTE="none: the v0.1 calibration set is four locally reproducible recordings under D:/TF2_Demo_Player/testdata/demos."
+BLOCKED_NOTE="none: the v0.1 calibration set's four SourceTV recordings are locally reproducible under D:/TF2_Demo_Player/testdata/demos (the fifth pinned demo is a POV recording, outside this gate)."
 
 [ -x "$PROBE" ] || { echo "FATAL: probe not found: $PROBE"; exit 1; }
 mkdir -p "$OUT"
@@ -254,7 +258,7 @@ run_assertions() {
   done
 
   # The work counts. Four active recordings and 323,269 packets is the current pin
-  # (the four v0.1 calibration demos). W2 compares the measured sum to the exact pin,
+  # (the four SourceTV v0.1 calibration demos). W2 compares the measured sum to the exact pin,
   # so a run that read nothing or read a row wrong cannot print PASS.
   if [ "$demos_read" -eq "${#DEMOS[@]}" ]; then
     printf '  OK   W1 demos read: %s/%s\n' "$demos_read" "${#DEMOS[@]}"
