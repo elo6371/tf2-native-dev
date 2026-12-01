@@ -33,7 +33,7 @@
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `42192c7f`（针对性修复 + CA-02c 接入已合入；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
+| 主分支 HEAD | `943a83ad`（针对性修复 + CA-02c + G0-1 + 工具退役已合入；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
 | 工作树与磁盘 | 14 棵工作树（含 2 棵历史树）；**D: 59 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
@@ -95,6 +95,7 @@
 | 治理 | **D-22**（门禁设置隔离 + 显式/绝对 exe） | `0b1970c3` + `ef5ad2a3` | **CLOSED**：7 个脚本改用隔离 settings；`entity-material-check` 绝对路径修复后 `ENTITY-MATERIAL=PASS`；真实 `%LOCALAPPDATA%` 配置 SHA/mtime 未变（`LIVE_SAME=yes`） |
 | 世界材质 | **step 29 material-coverage**（control 改 `--texture-budget-mib` + N07/ff79365b 归因重钉 + `windingFacesViewer` 符号修复） | `722c59c4` + `4526902d` | **CLOSED**：`MATERIAL-COVERAGE=PASS`；include face-trace 28/28、distinct=1；control `83/58/2`；两族 pin SAME |
 | 动画 | **CA-02c**（单点插值：P0 行读取器对等 + fractional tick + bracket API + 写回；默认关） | `42192c7f` | **CLOSED**：OFF 两族 SAME；ON 可见玩家帧 `b7bb34e8…` ≠ OFF `60ad1620…`（1277 `src=lerp`）；变异 M1 `52f566c3…` 偏离正确 ON 基线；库侧探针 54/146、CA-02b 门禁 PASS |
+| 工具治理 | **失效工具退役**（`tools/lt4-ambient-*` 墓碑化；`spectate` m1/m6 变异修复） | `943a83ad` | **CLOSED**：两臂 `MUTATION-RED`，基线 `SPECTATE-CHECK=PASS`，`native/` 零改动；留下的只是注释型行号 pin（不阻断） |
 | 尾项 | **DB-1**（父级变换 parity） | — | **OPEN（产品缺口）**：参考 dump 为 packet-tick 空间、产品查 server-tick；重生成后仍 4 超差 + 8 无配对（`CFuncTrackTrain` 父旋转不支持）；合并树复跑 `paired=36 max_delta=463061`，门禁保持红，不伪绿 |
 | 尾项 | **DB-4**（动态 brush 门禁） | — | **BLOCKED**：产品只发 `gpu: world brush dynamic model=`，无 per-tick `brush: dyn` pose 行 |
 
