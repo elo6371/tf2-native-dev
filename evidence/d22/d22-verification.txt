@@ -1,0 +1,7 @@
+# D-22 isolation verification (2026-12-01)
+entity-material-check after absolute-exe fix:
+GATE_RC=0
+ENTITY-MATERIAL=PASS
+LIVE_SAME=yes
+
+pre-D-22 gate (relative EXE) failed at Popen: WinError 2; live settings sha/mtime unchanged in both runs.

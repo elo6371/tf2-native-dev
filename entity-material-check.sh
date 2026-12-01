@@ -54,8 +54,12 @@ set -uo pipefail
 export TF2_NATIVE_WINDOW_SIZE="${TF2_NATIVE_WINDOW_SIZE:-1280x720}"
 cd "$(dirname "$0")"
 
-EXE=native/build-nmake/tf2_demo_native.exe
-PROBE=native/build-nmake/entity_model_probe.exe
+# D-60: absolute paths. The product launch goes through subprocess.Popen, whose
+# CreateProcess refuses a bare relative path with forward slashes on this host
+# (WinError 2) even when the file exists; `./x.exe` and backslashes happen to
+# work, which is exactly the kind of accidental success D-60 exists to remove.
+EXE="$PWD/native/build-nmake/tf2_demo_native.exe"
+PROBE="$PWD/native/build-nmake/entity_model_probe.exe"
 TF="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 # The demo whose map is installed: it produces a real world, so the model block
 # in the frame is a model over world geometry rather than over the fallback quad.
