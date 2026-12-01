@@ -101,7 +101,8 @@
 > 4. `LT-4` 的 boost 像素差异必须在 `--tick 30000` 证明（默认 pin 64161 上 boost trace 触发但像素惰性）；smooth 需 `--smooth-tick` 指定跨 visleaf tick。
 > 5. `LT-4` 的旧 `tools/lt4-ambient-gate.sh` / `lt4-ambient-capture.sh` 仍引用已删除的 `0.25/0.08/1.35` 与旧 `arm=0/1`，**已失效，待退役或移植**。
 > 6. `chase` l14 的 view-height（14/45/72）项 `NOT RUN`：c_baseplayer chase 路径不输出 `vh=`/`h=` 字段。
-> 7. `D-21` step 28 判 **NOT-VIABLE**：替换录音有 98% 世界几何，但 `unexplained=341`、sky reach 21% vs ≥99%、`saturated=0`、seam id 缺失——重钉会反转「无洞」契约，故保持 SKIP；`world-sky-gate` 17/17 PASS。
+> 7. `D-21` step 28 **REOPENED（2026-12-01 11:47 所有者裁决）**：原 NOT-VIABLE 结论保留为历史，现按 Step A 只读诊断重开。新增默认关、零开销的 `BspSkippedTriangle`（仅 `collectSkippedForAudit == true` 填充），在 cp_sultry 上把 341 个 `unexplained` 像素分四桶：`skipped-brush` / `nodraw|hint-skip` / `prop_static` / `true_bsp_void`。`true_bsp_void > 0` → 真几何修复（必须 `[S]` 出处）；`== 0` → 才谈契约改写，且必须所有者目视（`【待目视】` 编号问答）。OFF 逐字节不变是硬门槛。裁决文件：`docs/reports/D-21-STEP28-REOPEN-RULING-2026-12-01.md`；`world-sky-gate` 17/17 PASS。
+>    **2026-12-01 11:47 所有者复议：REOPENED，批准做 Step A 只读诊断**（见 `D-21-STEP28-REOPEN-RULING-2026-12-01.md`），不再视为已关闭结论；Step A 完成前仍保持 SKIP。
 > 8. `D-21` step 29 的 world 半场仍红（control budget override 失效、`+252` 三角漂移、include face-trace 0/0），与换 demo 无关，需独立归因；weapon 半场选行已修（pin 仍 0/0/≥2）。
 > 9. `D-21` 完整 `verify-all` 30 步与 `verify-release` 仍未跑绿；本轮只跑了个体门禁。
 
@@ -131,7 +132,7 @@
 4. **修 `chase` 参数与 `R1-d` 收尾（已完成并合入：`b1f87218`）**：修正 `BUG-CH-1`（`minDistance=16`、`hullHalf=6`），收敛 `R1-d`（`task-23`）三处 `setObserverDemoViewWorld` 挂接并确认 `viewEntity`/`m_iClass` trace 观测齐全，重跑 `l14` 全绿。
 
 ### Phase 2（P1 核心阻塞：打通 D-21 整链与账目收尾）
-5. **攻克 `D-21` 整链门禁（F / C）（进行中：step 26 已证非回归 PASS；step 14 已按 cp_sultry entity 2 重钉并锁内 PASS 24 断言 + m11 抓住；step 28 经场景核对判 NOT-VIABLE 保持 SKIP；step 29 weapon 选行已修、world 半场独立红）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现已充裕的 103.6 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
+5. **攻克 `D-21` 整链门禁（F / C）（进行中：step 26 已证非回归 PASS；step 14 已按 cp_sultry entity 2 重钉并锁内 PASS 24 断言 + m11 抓住；step 28 已按 2026-12-01 裁决 REOPENED，Step A 诊断中；step 29 weapon 选行已修、world 半场独立红）**：现阶段最大系统风险（11-22 曾 `VERIFY=FAIL`：29 条缺输入/门禁过期 + 第 26 步 entity pass 30.5% 真回归）。利用现有 60 GB 磁盘，先补齐缺失输入、修复过期门禁，定位并解决 entity pass 30.5% 回归，拿下首次 `VERIFY-RELEASE=PASS 14/14`。
 6. **清账已合入的尾项（A / B / E）（进行中：`R1-b/c`、`WA-1`、`CA-02b` 门禁已 PASS，待 C 审合入；`DB-1` 暴露产品缺口保持红；`DB-4` blocked）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。
 
 ### Phase 3（P1 功能补齐与架构解耦）
