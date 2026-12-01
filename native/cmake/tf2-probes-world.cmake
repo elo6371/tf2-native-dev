@@ -67,3 +67,15 @@ add_executable(leaf_ambient_probe tools/leaf_ambient_probe.cpp)
 target_link_libraries(leaf_ambient_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
 target_include_directories(leaf_ambient_probe PRIVATE include third_party/lzma)
 set_target_properties(leaf_ambient_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# D-21 Step 28 Step A (2026-12-01, E/map-materials): the default-off face-drop
+# audit probe. Calls BspParser::parse with collectSkippedForAudit = true and
+# dumps every face/triangle the parser drops (skipped-brush / nodraw /
+# hint-skip) with face id, model, entity classname and SURF_* flags. It is a
+# probe target, not a product CLI switch: main.cpp gains no flag (D-21 ruling
+# §执行方式). The join with the hole-account's unexplained pixels is
+# tools/world-hole-classify-join.py.
+add_executable(world_hole_classify_probe tools/world_hole_classify_probe.cpp)
+target_link_libraries(world_hole_classify_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
+target_include_directories(world_hole_classify_probe PRIVATE include third_party/lzma)
+set_target_properties(world_hole_classify_probe PROPERTIES WIN32_EXECUTABLE OFF)

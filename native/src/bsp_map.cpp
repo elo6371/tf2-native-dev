@@ -287,7 +287,8 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     std::size_t triangleLimit, int atlasMaxWidth, bool keepMapWinding,
     bool flipDisplacementWinding,
     const std::vector<std::string>& extraStaticClasses,
-    bool drawDynamicBrushes) {
+    bool drawDynamicBrushes,
+    bool collectSkippedForAudit) {
   map = {}; auto fail = [&](const char* message) { map.error = message; return false; };
   // T105: the switches this reading answers to, read once per parse. Deliberately
   // not cached in a static: a probe parses the same bytes twice in one process to
@@ -1148,6 +1149,68 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     }
     return polygon.size() >= 3;
   };
+  // D-21 Step 28 Step A: the default-off recorder. It is the ONLY writer of
+  // BspMap::skippedAuditTriangles, both call sites guard it with
+  // `if (collectSkippedForAudit)` first, its own first statement is a second
+  // guard, and nothing in the drawn path reads the vector -- so with the flag
+  // false no call is made, nothing is allocated and no polygon is walked.
+  // Vertices carry the same model-space origin shift the drawn path applies, so
+  // a future rasterizer can project these triangles with the same transform as
+  // map.triangles.
+  const auto recordSkippedForAudit = [&](std::int32_t faceIndex, const char* reason) {
+    if (!collectSkippedForAudit) return;
+    BspSkippedTriangle row;
+    row.faceIndex = faceIndex;
+    row.reason = reason;
+    std::array<float, 3> origin{{0.0f, 0.0f, 0.0f}};
+    if (faceIndex >= 0 && static_cast<std::size_t>(faceIndex) < faceModel.size()) {
+      row.modelIndex = faceModel[static_cast<std::size_t>(faceIndex)];
+    }
+    if (row.modelIndex > 0 && static_cast<std::size_t>(row.modelIndex) < modelClassName.size()) {
+      const auto model = static_cast<std::size_t>(row.modelIndex);
+      row.className = modelClassName[model].empty() ? std::string("(unnamed)") : modelClassName[model];
+      // Same translation rule as the drawn path below (bsp_map.cpp:1198-1207):
+      // brush vertices are compiled in model space and the engine adds the
+      // entity's origin at draw time (N20). func_lod has no origin by evidence
+      // (modelHasOrigin is cleared for it), and a dynamic model is never in the
+      // static buffer.
+      if (model < modelHasOrigin.size() && modelHasOrigin[model] != 0
+          && model < modelDynamic.size() && modelDynamic[model] == 0) {
+        origin = modelOrigin[model];
+      }
+    } else if (row.modelIndex > 0) {
+      row.className = "(unnamed)";
+    } else {
+      row.className = "(worldspawn)";
+    }
+    std::vector<BspVertex> polygon;
+    if (faceIndex >= 0) {
+      const auto base = static_cast<std::size_t>(faceIndex) * 56;
+      const auto firstEdge = read<std::int32_t>(faces, base + 4);
+      const auto count = read<std::int16_t>(faces, base + 8);
+      const auto infoIndex = read<std::int16_t>(faces, base + 10);
+      if (infoIndex >= 0 && static_cast<std::size_t>(infoIndex) < texInfo.size() / 72) {
+        row.surfaceFlags = read<std::int32_t>(texInfo, static_cast<std::size_t>(infoIndex) * 72 + 64);
+      }
+      if (count >= 3 && firstEdge >= 0
+          && static_cast<std::size_t>(firstEdge) + static_cast<std::size_t>(count) <= surfEdgeCount
+          && buildPolygon(firstEdge, count, polygon) && polygon.size() >= 3) {
+        for (std::size_t i = 1; i + 1 < polygon.size(); ++i) {
+          BspSkippedTriangle triangle = row;
+          triangle.a = {polygon[0].x + origin[0], polygon[0].y + origin[1], polygon[0].z + origin[2]};
+          triangle.b = {polygon[i + 1].x + origin[0], polygon[i + 1].y + origin[1], polygon[i + 1].z + origin[2]};
+          triangle.c = {polygon[i].x + origin[0], polygon[i].y + origin[1], polygon[i].z + origin[2]};
+          map.skippedAuditTriangles.push_back(std::move(triangle));
+        }
+        return;
+      }
+    }
+    // A dropped face is still a dropped face when its polygon cannot be built
+    // (malformed header, surfedge/vertex index outside its lump): the row keeps
+    // the face id countable with zero vertices. The drawn path counts that case
+    // separately in facesSkippedInvalid.
+    map.skippedAuditTriangles.push_back(std::move(row));
+  };
   // T105: the listing TF2_NATIVE_LM_DROPS prints. Capped at 64 lines: a map
   // with no lighting page refuses every face it has, and a listing long enough
   // to bury the run is a listing nobody reads. The count is kept in full so the
@@ -1181,6 +1244,10 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       // because the gap they leave is a decision this parser made, not a fact
       // about the file.
       ++map.brushFacesSkipped;
+      // D-21 Step 28 Step A: name the face behind that decision when the
+      // default-off audit asks. The skip itself is the class taxonomy cited on
+      // bspBrushDynamicClassNames()/bspBrushNoDrawClassNames() (DB-3 S2).
+      if (collectSkippedForAudit) recordSkippedForAudit(faceIndex, "skipped-brush");
       continue;
     }
     // DB-2: brushFacesDrawn counts the static half only, so on and off runs of
@@ -1217,7 +1284,25 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     // The merge tree still counts NODRAW and TRIGGER under one counter; the
     // per-bit split (HINT/SKIP included) belongs to E's world commit and is not
     // part of this naming-only pick.
-    if (!skyFace && (flags & (source::kSurfNoDraw | source::kSurfTrigger)) != 0) { ++map.facesSkippedNoDraw; continue; }
+    if (!skyFace && (flags & (source::kSurfNoDraw | source::kSurfTrigger)) != 0) {
+      ++map.facesSkippedNoDraw;
+      // D-21 Step 28 Step A: classify the drop for the audit only. SURF_HINT
+      // (0x0100, public/bspflags.h:89) and SURF_SKIP (0x0200, :91) are
+      // compiler splitter/tool flags that VBSP ALSO stamps with SURF_NODRAW
+      // (utils/vbsp/textures.cpp:99 and :105), so "hint-skip" takes priority
+      // over "nodraw" when either bit is present; this is a refinement of the
+      // existing faceIsDrawable/false test, not a new skip rule. SURF_NODRAW
+      // (0x0080) is public/bspflags.h:87. The remaining bit covered by the
+      // existing test is SURF_TRIGGER (0x0040, :86); a TRIGGER-only face is
+      // labelled "nodraw" because it is the same existing not-drawn decision,
+      // and `surfaceFlags` keeps the bit so a reader can split it out without
+      // this code inventing a fourth reason.
+      if (collectSkippedForAudit) {
+        const bool toolSplitter = (flags & (source::kSurfHint | source::kSurfSkip)) != 0;
+        recordSkippedForAudit(faceIndex, toolSplitter ? "hint-skip" : "nodraw");
+      }
+      continue;
+    }
     const bool water = (flags & source::kSurfWarp) != 0;
     const auto texDataIndex = read<std::int32_t>(texInfo, static_cast<std::size_t>(infoIndex) * 72 + 68); const auto material = names.count(texDataIndex) ? names[texDataIndex] : std::string{};
     const auto infoBase = static_cast<std::size_t>(infoIndex) * 72;

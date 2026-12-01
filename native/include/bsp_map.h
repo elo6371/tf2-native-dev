@@ -338,6 +338,51 @@ struct BspWorldLight {
   int owner = 0;
 };
 
+// D-21 Step 28 Step A (2026-12-01, E/map-materials): one triangle the parser
+// drops, recorded ONLY when BspParser::parse is called with
+// collectSkippedForAudit == true. The ruling's job is to turn the 341
+// `unexplained` pixels of a replacement recording into four buckets without
+// changing what the product draws; a face count cannot say WHICH face was
+// dropped, and a hole cannot be joined to a face without the face's identity.
+//
+//   reason "skipped-brush"  a brush model the parser keeps out of the static
+//                           world buffer because its entity can move. [S]
+//                           game/client/c_baseentity.cpp:1963 draws the brush
+//                           model with GetAbsOrigin()/GetAbsAngles(), and
+//                           :1427 makes EF_NODRAW the visibility test -- so the
+//                           compile-time pose is not what the demo shows.
+//   reason "nodraw"         `SURF_NODRAW` (0x0080), [S] public/bspflags.h:87
+//                           ("don't bother referencing the texture"). VBSP also
+//                           stamps it onto hint/skip faces, [S]
+//                           utils/vbsp/textures.cpp:99 and :105, and leaves
+//                           only displacement NODRAW faces in the runtime BSP,
+//                           [S] utils/vbsp/writebsp.cpp:434-441. The engine
+//                           loader asserts a non-displacement face is never
+//                           NODRAW, [S] engine/modelloader.cpp:1965-1966.
+//   reason "hint-skip"      `SURF_HINT` (0x0100) or `SURF_SKIP` (0x0200), [S]
+//                           public/bspflags.h:89 and :91. Both are compiler
+//                           splitter/tool flags and both also carry NODRAW
+//                           (textures.cpp:99/:105), so this label takes
+//                           priority over "nodraw" when the bit is present.
+//
+// `surfaceFlags` keeps the whole dtexinfo_t flag word, so a reader can split a
+// row further without re-parsing. `contents` stays 0: bsp_map.cpp reads no
+// brush lump (LUMP_BRUSHES 18 / LUMP_BRUSHSIDES 19), so it has no face->brush
+// attribution and this tree has no [S] rule that would let it invent one. The
+// skip decision is the class taxonomy on bspBrushDynamicClassNames() /
+// bspBrushNoDrawClassNames(), already cited per class there. Vertices are
+// model-space origin-applied exactly like a drawn triangle would be, so a
+// future rasterizer can put the face on the screen without a second parse.
+struct BspSkippedTriangle {
+  BspVertex a, b, c;
+  std::int32_t faceIndex = -1;
+  std::int32_t modelIndex = -1;
+  const char* reason = "";
+  std::string className;
+  std::int32_t contents = 0;      // UNVERIFIED: no brush-lump read, stays 0
+  std::int32_t surfaceFlags = 0;  // dtexinfo_t::flags (SURF_*), public/bspflags.h:80-97
+};
+
 struct BspMap {
   int version = 0;
   int revision = 0;
@@ -516,6 +561,13 @@ struct BspMap {
   // change in what the clip is allowed to hide.
   std::size_t facesWithSeveralClusters = 0;
   std::vector<BspTriangle> triangles;
+  // D-21 Step 28 Step A: the faces/triangles this parse dropped, recorded only
+  // when the collectSkippedForAudit parse parameter is true (see
+  // BspSkippedTriangle).
+  // OFF runs never push a row, so the vector stays empty and allocates nothing;
+  // every pre-existing field, counter, triangle buffer and atlas byte is
+  // produced by the same statements as before this member existed.
+  std::vector<BspSkippedTriangle> skippedAuditTriangles;
   // T26: the sky faces, as geometry, kept apart from `triangles` on purpose.
   // The product must not draw them -- a sky brush face inside the world pass
   // would be a new surface with a sky material whose lightmap and blend data do
@@ -694,7 +746,15 @@ public:
     std::size_t triangleLimit = 200000, int atlasMaxWidth = 4096, bool keepMapWinding = false,
     bool flipDisplacementWinding = false,
     const std::vector<std::string>& extraStaticClasses = {},
-    bool drawDynamicBrushes = false);
+    bool drawDynamicBrushes = false,
+    // D-21 Step 28 Step A diagnostic, DEFAULT OFF. True fills
+    // BspMap::skippedAuditTriangles with every face/triangle the parser drops
+    // and classifies it as "skipped-brush" / "nodraw" / "hint-skip"; false (the
+    // value every existing caller gets) runs the exact statements it ran before
+    // this parameter existed and allocates nothing extra. This is a parse
+    // parameter rather than a product CLI switch: main.cpp (F-owned) must not
+    // grow a flag for it (D-21 ruling §执行方式).
+    bool collectSkippedForAudit = false);
   static const char* lightmapModeName(BspLightmapMode mode);
   static bool skyMaterialPath(const std::string& skyName, int face, std::string& out);
   static bool clusterVisible(const BspMap& map, int fromCluster, int toCluster);
