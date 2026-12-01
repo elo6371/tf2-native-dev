@@ -81,6 +81,10 @@
 // ============================================================================
 
 #include "demo_header.h"
+// CA-02c: EntityInterpBracket carries InterpPose, the same pose type the
+// single-point core consumes, so a bracket can be evaluated without a second
+// struct and without this header inventing its own float layout.
+#include "entity_interp.h"
 
 #include <cstdint>
 #include <string>
@@ -124,6 +128,11 @@ struct EntityInterpIndex {
   // the only per-row cost of the index.
   std::vector<std::uint32_t> order;
   std::unordered_map<std::uint64_t, std::uint32_t> lookup;  // generation<<16 | entity
+  // CA-02c: entity index -> the series ids that carry it. A slot is recycled, so
+  // the list can name several lifetimes; entityInterpBracketAt refuses that case
+  // as ambiguous rather than guessing a generation (the caller that knows one
+  // still uses interpolatedTransform).
+  std::unordered_map<std::uint16_t, std::vector<std::uint32_t>> byEntity;
 };
 
 // Builds the grouping once per recording. Rows are appended by CA-02a in packet
@@ -175,5 +184,45 @@ EntityInterpolatedTransform interpolatedTransform(
 // "interp: ent=%u frac=%.3f src=lerp|hold reason=..." -- the shape CA-02b's
 // acceptance and CA-02d's gate grep for.
 std::string formatEntityInterpTrace(const EntityInterpolatedTransform& blended);
+
+// ---- CA-02c: the bracket, asked once and shared ------------------------------
+// interpolatedTransform answers "what pose", which cannot be handed to a second
+// consumer without blending twice. EntityInterpBracket answers "which two rows
+// and what fraction" in the shape evaluateSinglePointInterp consumes, so the
+// body, overlay, spectate relay and dynamic-brush consumers evaluate the ONE
+// same pair. A hold reports prev == curr (and frac 0), naming the rule in
+// `reason`; a legal pair reports two distinct poses and frac in (0, 1).
+struct EntityInterpBracket {
+  bool valid = false;        // false: no answer, keep the snapshot (no series /
+                             // before the first row / ambiguous entity)
+  const char* reason = "no-series";
+  std::int32_t tickA = -1;
+  std::int32_t tickB = -1;
+  double frac = 0.0;
+  bool hasOrigin = false;
+  bool hasAngles = false;
+  InterpPose prev;
+  InterpPose curr;           // hold: curr == prev
+  // Trace identity/verdict (the plan's struct fields above are unchanged; these
+  // two exist so the trace line names the entity and says how to read prev/curr).
+  std::uint16_t entityIndex = 0;
+  const char* source = "hold";
+};
+
+// Entity-indexed bracket question (CA-02c plan section 3). It resolves through
+// EntityInterpIndex::byEntity, so an entity whose slot carries more than one
+// lifetime is `valid=false reason=ambiguous`: without a generation the answer
+// would be a guess. Use interpolatedTransform when the generation is known.
+EntityInterpBracket entityInterpBracketAt(
+    const std::vector<EntityTransformSample>& rows,
+    const EntityInterpIndex& index,
+    std::uint16_t entityIndex,
+    double sceneTick,
+    const EntityInterpLimits& limits,
+    const EntityInterpDeathQuery* death = nullptr);
+
+// "interp-bracket: ent=%u src=lerp|hold reason=... tickA=... tickB=... frac=...
+//  origin=<0|1> angles=<0|1> prev=(x,y,z) curr=(x,y,z)".
+std::string formatEntityInterpBracketTrace(const EntityInterpBracket& bracket);
 
 }  // namespace tf2::native

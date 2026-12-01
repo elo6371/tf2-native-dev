@@ -8,6 +8,9 @@
 #include <unordered_set>
 
 #include "demo_header_internal.h"
+// CA-02c P0: the ranked slot rule lives here, one implementation for both
+// extractTransform and these row readers. See the reader comments below.
+#include "entity_model.h"
 
 namespace tf2::native {
 
@@ -39,23 +42,42 @@ bool transformSuffixMatch(const std::string& name, const char* suffix) {
 }
 
 // THE ORIGIN READER mirrors readTrackOrigin in demo_header_track.cpp, which in
-// turn mirrors EntityModelResolver::extractTransform: match names ending in
-// m_vecOrigin, freshest lastWriteTick wins, and a VectorXY slot contributes z = 0.
-// It is a copy rather than a call because readTrackOrigin is private to that
-// translation unit; the two stay in step because they implement the same written
-// rule, and a divergence is a defect in whichever one changed without the other.
+// turn mirrors EntityModelResolver::extractTransform.
+//
+// CA-02c P0: it must match extractTransform in TWO ways, not one. (1) The slot
+// choice is preferCandidate's rule -- freshest lastWriteTick, then Local < plain
+// < NonLocal, then lexicographic name -- not a tick-only comparison: a tick tie is
+// exactly the Local/NonLocal duplicate, and "first one the hash yields" is a
+// ~4000-unit teleport. The rule is called from entity_model.cpp so there is one
+// body. (2) A VectorXY slot carries x and y only; its z travels in the separate
+// "m_vecOrigin[2]" sibling and had to be read the same way readVectorProperty
+// reads it. Writing z = 0 put every player on the ground plane while every
+// count-based gate stayed green.
 bool readTransformOrigin(const EntityState& state, float out[3]) {
   const EntityPropertyValue* best = nullptr;
+  std::string bestName;
   for (const auto& entry : state.properties) {
     if (!transformSuffixMatch(entry.first, "m_vecOrigin")) continue;
     const EntityPropertyValue& value = entry.second;
     if (value.type != SendPropType::Vector && value.type != SendPropType::VectorXY) continue;
-    if (best == nullptr || value.lastWriteTick > best->lastWriteTick) best = &value;
+    if (best == nullptr
+        || preferPropertyCandidate(entry.first, value.lastWriteTick, bestName, best->lastWriteTick)) {
+      best = &value;
+      bestName = entry.first;
+    }
   }
   if (best == nullptr) return false;
+  const bool carriesZ = best->type == SendPropType::Vector;
   out[0] = best->x;
   out[1] = best->y;
-  out[2] = best->type == SendPropType::Vector ? best->z : 0.0f;
+  out[2] = carriesZ ? best->z : 0.0f;
+  if (!carriesZ) {
+    const EntityPropertyValue* zSibling = findPropertyCandidate(state, "m_vecOrigin[2]");
+    if (zSibling != nullptr) {
+      out[2] = zSibling->type == SendPropType::Int
+          ? static_cast<float>(zSibling->intValue) : zSibling->x;
+    }
+  }
   for (int axis = 0; axis < 3; ++axis) {
     if (!std::isfinite(out[axis])) return false;
   }
@@ -66,8 +88,13 @@ bool readTransformOrigin(const EntityState& state, float out[3]) {
 // m_angEyeAngles as a Vector, then its split [0]/[1] pair, then m_angRotation.
 // The order is load-bearing for players: a player carries both, and the eye
 // angles are the ones the renderer orients the body with.
+//
+// CA-02c P0: every lookup goes through the same ranked finder extractTransform
+// uses (findPropertyCandidate). findPropertySuffix returned the first key in an
+// unordered_map, so two slots with the same suffix could resolve differently
+// between the reader and the writer.
 bool readTransformAngles(const EntityState& state, float out[3]) {
-  const auto* angles = findPropertySuffix(state.properties, "m_angEyeAngles");
+  const auto* angles = findPropertyCandidate(state, "m_angEyeAngles");
   if (angles != nullptr && (angles->type == SendPropType::Vector || angles->type == SendPropType::VectorXY)
       && std::isfinite(angles->x) && std::isfinite(angles->y) && std::isfinite(angles->z)) {
     out[0] = angles->x;
@@ -75,23 +102,26 @@ bool readTransformAngles(const EntityState& state, float out[3]) {
     out[2] = angles->z;
     return true;
   }
-  const auto* pitch = findPropertySuffix(state.properties, "m_angEyeAngles[0]");
-  const auto* yaw = findPropertySuffix(state.properties, "m_angEyeAngles[1]");
-  if (pitch != nullptr && yaw != nullptr) {
+  const auto* pitch = findPropertyCandidate(state, "m_angEyeAngles[0]");
+  const auto* yaw = findPropertyCandidate(state, "m_angEyeAngles[1]");
+  // The finiteness test is extractTransform's: the raw decoded x of each slot,
+  // before the Int->float conversion the values below may apply.
+  if (pitch != nullptr && yaw != nullptr
+      && std::isfinite(pitch->x) && std::isfinite(yaw->x)) {
     const auto scalar = [](const EntityPropertyValue& value) {
       return value.type == SendPropType::Int ? static_cast<float>(value.intValue) : value.x;
     };
     out[0] = scalar(*pitch);
     out[1] = scalar(*yaw);
     out[2] = 0.0f;
-    if (std::isfinite(out[0]) && std::isfinite(out[1])) return true;
+    return true;
   }
-  const auto* rotation = findPropertySuffix(state.properties, "m_angRotation");
+  const auto* rotation = findPropertyCandidate(state, "m_angRotation");
   if (rotation != nullptr && (rotation->type == SendPropType::Vector || rotation->type == SendPropType::VectorXY)
       && std::isfinite(rotation->x) && std::isfinite(rotation->y) && std::isfinite(rotation->z)) {
     out[0] = rotation->x;
     out[1] = rotation->y;
-    out[2] = rotation->type == SendPropType::Vector ? rotation->z : 0.0f;
+    out[2] = rotation->z;
     return true;
   }
   return false;
@@ -153,6 +183,17 @@ bool readTransformInt(const EntityState& state, const char* suffix, std::int32_t
 }
 
 }  // namespace
+
+// CA-02c P0 parity surface: the same readers the append uses, exposed so a probe
+// can compare them against EntityModelResolver::extractTransform on real
+// entities. They are thin wrappers, so a probe can never certify a second copy.
+bool readEntityTransformOrigin(const EntityState& state, float out[3]) {
+  return readTransformOrigin(state, out);
+}
+
+bool readEntityTransformAngles(const EntityState& state, float out[3]) {
+  return readTransformAngles(state, out);
+}
 
 // Called once per completely decoded packet, immediately after the camera capture
 // (demo_header_entity.cpp). It walks the live entity table for the same reason

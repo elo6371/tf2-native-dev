@@ -74,15 +74,22 @@ UNLOCKED=0
 SELF_TEST=0
 # Measured 2026-12-01 under the shared lock on demo
 # a9630c65...pl_upward_f12.dem (85,204 ticks, SourceTV):
-#   unit probe: SELF-TEST OK: 69 assertions
-#   scan: series=4165 dormant_brackets=1305 dormant_violations=0
+#   unit probe: SELF-TEST OK: 146 assertions (was 69 before CA-02c added the
+#               bracket-vs-interpolatedTransform, hold/edge/ambiguous and P0
+#               z-sibling cases)
+#   scan: series=4160 dormant_brackets=1303 dormant_violations=0
 #         parent_brackets=0 parent_violations=0 lerp_found=1 check=PASS
+# CA-02c P0 moved series/dormant from 4165/1305 to 4160/1303: the row readers
+# now read the m_vecOrigin[2] sibling, so the change-only comparison retains a
+# slightly different row set before the 1.2M-row cap truncates the scan. Both
+# are measurements of the same recording under the corrected reader; the
+# coverage precondition (dormant_brackets > 0) still holds.
 # parent_brackets=0 is a real reading: this recording's brackets carry no live
 # parented pair, so the parent half is vacuous HERE by coverage, while the
-# dormancy half (1305 brackets) is not. Pinned so a recording change is visible.
-PIN_ASSERTIONS="69"
-PIN_SERIES="4165"
-PIN_DORMANT_BRACKETS="1305"
+# dormancy half (1303 brackets) is not. Pinned so a recording change is visible.
+PIN_ASSERTIONS="146"
+PIN_SERIES="4160"
+PIN_DORMANT_BRACKETS="1303"
 PIN_PARENT_BRACKETS="0"
 
 usage() { sed -n '2,90p' "$0" | sed 's/^# \{0,1\}//'; }

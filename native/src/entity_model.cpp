@@ -64,7 +64,8 @@ bool preferCandidate(const std::string& name, std::int32_t lastWriteTick,
   return name < bestName;
 }
 
-const EntityPropertyValue* findProperty(const EntityState& state, const char* suffix) {
+const EntityPropertyValue* findProperty(const EntityState& state, const char* suffix,
+                                        std::string* bestNameOut) {
   // EntityState::properties is an unordered_map, so "first match wins" is not a
   // rule -- it is whichever bucket the hash landed in. Rank the candidates
   // instead, so the same state always yields the same property. This matters for
@@ -78,6 +79,30 @@ const EntityPropertyValue* findProperty(const EntityState& state, const char* su
       bestName = name;
     }
   }
+  if (best != nullptr && bestNameOut != nullptr) *bestNameOut = bestName;
+  return best;
+}
+
+const EntityPropertyValue* findProperty(const EntityState& state, const char* suffix) {
+  return findProperty(state, suffix, nullptr);
+}
+
+// The winning VECTOR property for `base` under the same rule readVectorProperty
+// applies. Exposed inside this translation unit because applyInterpolatedPose has
+// to write exactly the slot extractTransform reads.
+const EntityPropertyValue* findVectorProperty(const EntityState& state, const char* base,
+                                              std::string* bestNameOut) {
+  const EntityPropertyValue* best = nullptr;
+  std::string bestName;
+  for (const auto& [name, value] : state.properties) {
+    if (!suffixMatch(name, base)) continue;
+    if (value.type != SendPropType::Vector && value.type != SendPropType::VectorXY) continue;
+    if (!best || preferCandidate(name, value.lastWriteTick, bestName, best->lastWriteTick)) {
+      best = &value;
+      bestName = name;
+    }
+  }
+  if (best != nullptr && bestNameOut != nullptr) *bestNameOut = bestName;
   return best;
 }
 
@@ -97,16 +122,7 @@ const EntityPropertyValue* findProperty(const EntityState& state, const char* su
 bool readVectorProperty(const EntityState& state, const std::string& base, float out[3],
                         bool* complete) {
   if (complete) *complete = true;
-  const EntityPropertyValue* best = nullptr;
-  std::string bestName;
-  for (const auto& [name, value] : state.properties) {
-    if (!suffixMatch(name, base.c_str())) continue;
-    if (value.type != SendPropType::Vector && value.type != SendPropType::VectorXY) continue;
-    if (!best || preferCandidate(name, value.lastWriteTick, bestName, best->lastWriteTick)) {
-      best = &value;
-      bestName = name;
-    }
-  }
+  const EntityPropertyValue* best = findVectorProperty(state, base.c_str(), nullptr);
   if (!best) return false;
   const bool carriesZ = best->type == SendPropType::Vector;
   out[0] = best->x;
@@ -196,6 +212,23 @@ double readFloatSlot(const EntityState& state, const char* suffix, bool& found) 
 
 } // namespace
 
+// ---- CA-02c: the duplicate-slot rule as a named, callable rule ---------------
+// entity_transform_track.cpp's row readers must select the same slot
+// extractTransform selects, or the interpolation write-back can read the stale
+// Local copy (a ~4000-unit teleport) or the wrong origin z. They were copies of
+// this rule and one copy had already drifted, so the rule is published here (its
+// one implementation) rather than copied a second time.
+int propertyExclusiveRank(const std::string& name) { return exclusiveRank(name); }
+
+bool preferPropertyCandidate(const std::string& name, std::int32_t lastWriteTick,
+                             const std::string& bestName, std::int32_t bestTick) {
+  return preferCandidate(name, lastWriteTick, bestName, bestTick);
+}
+
+const EntityPropertyValue* findPropertyCandidate(const EntityState& state, const char* suffix) {
+  return findProperty(state, suffix);
+}
+
 const ResolverStats& lastResolverStats() { return g_resolverStats; }
 void resetResolverStats() { g_resolverStats = ResolverStats{}; }
 
@@ -277,6 +310,91 @@ ModelInstanceTransform EntityModelResolver::extractTransform(const EntityState& 
   if (!transform.hasOrigin) transform.diagnostic = "origin missing";
   else if (!transform.hasAngles) transform.diagnostic = "angles missing";
   return transform;
+}
+
+// CA-02c plan section 4: write an interpolated pose into the same ranked slots
+// extractTransform reads, so the next consumer of this snapshot sees the blend
+// without re-deriving which duplicate slot won.
+//
+// The rule is "same slots, no new slots, no tick rewrite":
+//   * origin goes to the winning m_vecOrigin property. A Vector carries z; a
+//     VectorXY does not, so z goes to the winning m_vecOrigin[2] sibling when one
+//     exists (the P1 defect: a VectorXY's own z is structurally 0).
+//   * angles go to the winning m_angEyeAngles Vector/VectorXY; failing that, the
+//     winning m_angEyeAngles[0]/[1] pair; failing that, m_angRotation. A slot the
+//     demo does not carry is never created -- applyInterpolatedPose must not turn
+//     "absent" into "present with a guess".
+//   * Int-typed scalar slots are written rounded, because the decoder's Int slot
+//     is the one the reader will convert back and a fractional value there would
+//     not survive the round trip.
+//   * lastWriteTick is left alone: this is a render-time overlay on a snapshot,
+//     not a packet write, and the next query re-assigns states from a checkpoint
+//     anyway (demo_header_entity.cpp:515,528).
+void applyInterpolatedPose(EntityState& state, const float origin[3], bool hasOrigin,
+                           const float angles[3], bool hasAngles) {
+  const auto writeScalar = [&state](const std::string& name, SendPropType type, float value) {
+    EntityPropertyValue& slot = state.properties[name];
+    if (type == SendPropType::Int) {
+      slot.intValue = static_cast<std::int64_t>(std::lround(value));
+    } else {
+      slot.x = value;
+    }
+  };
+  const auto writeVector = [&state](const std::string& name, SendPropType type,
+                                    const float values[3]) {
+    EntityPropertyValue& slot = state.properties[name];
+    slot.x = values[0];
+    slot.y = values[1];
+    if (type == SendPropType::Vector) slot.z = values[2];
+  };
+
+  if (hasOrigin && origin != nullptr) {
+    std::string originName;
+    const EntityPropertyValue* originSlot =
+        findVectorProperty(state, "m_vecOrigin", &originName);
+    if (originSlot != nullptr) {
+      const SendPropType originType = originSlot->type;
+      writeVector(originName, originType, origin);
+      if (originType != SendPropType::Vector) {
+        std::string zName;
+        const EntityPropertyValue* zSlot =
+            findProperty(state, "m_vecOrigin[2]", &zName);
+        if (zSlot != nullptr) writeScalar(zName, zSlot->type, origin[2]);
+      }
+    }
+  }
+
+  if (hasAngles && angles != nullptr) {
+    // The admission tests are extractTransform's own (type and finiteness of the
+    // slot being read), not the incoming float's: whichever family the reader
+    // chose is the family this must write, or the write lands in a slot the next
+    // extractTransform call will not read.
+    std::string eyeName;
+    const EntityPropertyValue* eyeSlot = findProperty(state, "m_angEyeAngles", &eyeName);
+    if (eyeSlot != nullptr
+        && (eyeSlot->type == SendPropType::Vector || eyeSlot->type == SendPropType::VectorXY)
+        && std::isfinite(eyeSlot->x) && std::isfinite(eyeSlot->y) && std::isfinite(eyeSlot->z)) {
+      writeVector(eyeName, eyeSlot->type, angles);
+      return;
+    }
+    std::string pitchName;
+    std::string yawName;
+    const EntityPropertyValue* pitch = findProperty(state, "m_angEyeAngles[0]", &pitchName);
+    const EntityPropertyValue* yaw = findProperty(state, "m_angEyeAngles[1]", &yawName);
+    if (pitch != nullptr && yaw != nullptr
+        && std::isfinite(pitch->x) && std::isfinite(yaw->x)) {
+      writeScalar(pitchName, pitch->type, angles[0]);
+      writeScalar(yawName, yaw->type, angles[1]);
+      return;
+    }
+    std::string rotationName;
+    const EntityPropertyValue* rotation = findProperty(state, "m_angRotation", &rotationName);
+    if (rotation != nullptr
+        && (rotation->type == SendPropType::Vector || rotation->type == SendPropType::VectorXY)
+        && std::isfinite(rotation->x) && std::isfinite(rotation->y) && std::isfinite(rotation->z)) {
+      writeVector(rotationName, rotation->type, angles);
+    }
+  }
 }
 
 ObserverFocusResolution resolveObserverFocus(

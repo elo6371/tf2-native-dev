@@ -89,13 +89,18 @@ void setParent(tf2::native::EntityTransformSample& row, std::int32_t parent,
   row.parentAttachment = attachment;
 }
 
+tf2::native::EntityInterpLimits libraryLimits() {
+  tf2::native::EntityInterpLimits limits;
+  limits.enabled = true;  // the library default is OFF (fail-closed); opt in here.
+  return limits;
+}
+
 tf2::native::EntityInterpolatedTransform query(
     const std::vector<tf2::native::EntityTransformSample>& rows,
     const tf2::native::EntityInterpIndex& index, std::uint16_t entity, std::uint32_t generation,
     double sceneTick) {
-  tf2::native::EntityInterpLimits limits;
-  limits.enabled = true;  // the library default is OFF (fail-closed); opt in here.
-  return tf2::native::interpolatedTransform(rows, index, entity, generation, sceneTick, limits);
+  return tf2::native::interpolatedTransform(rows, index, entity, generation, sceneTick,
+                                            libraryLimits());
 }
 
 bool sameBits(const float left[3], const float right[3]) {
@@ -510,6 +515,171 @@ void testTraceShape() {
             "the hold trace shape is exactly as specified");
 }
 
+// ---- CA-02c: the bracket must answer exactly what interpolatedTransform does --
+// The bracket is the same decision handed to a consumer instead of blended. If
+// the two disagree about validity, reason, ticks, channels or the held row, then
+// "one evaluation per entity" has quietly become two answers. The scene ticks
+// below are pinned to scenarios whose interpolatedTransform output the tests
+// above already fix, so a drift in either side is red.
+void checkBracketMatchesView(
+    const std::vector<tf2::native::EntityTransformSample>& rows,
+    const tf2::native::EntityInterpIndex& index, std::uint16_t entity,
+    std::uint32_t generation, double sceneTick, const char* label) {
+  const tf2::native::EntityInterpolatedTransform view =
+      query(rows, index, entity, generation, sceneTick);
+  const tf2::native::EntityInterpBracket bracket = tf2::native::entityInterpBracketAt(
+      rows, index, entity, sceneTick, libraryLimits());
+  std::string where = std::string(label) + " bracket/view valid";
+  check(view.valid == bracket.valid, where.c_str());
+  if (!view.valid || !bracket.valid) {
+    where = std::string(label) + " bracket/view invalid reason";
+    check(std::strcmp(view.reason, bracket.reason) == 0, where.c_str());
+    return;
+  }
+  where = std::string(label) + " bracket/view source";
+  check(std::strcmp(view.source, bracket.source) == 0, where.c_str());
+  where = std::string(label) + " bracket/view reason";
+  check(std::strcmp(view.reason, bracket.reason) == 0, where.c_str());
+  where = std::string(label) + " bracket/view ticks";
+  check(view.tickA == bracket.tickA && view.tickB == bracket.tickB, where.c_str());
+  where = std::string(label) + " bracket/view channels";
+  check(view.hasOrigin == bracket.hasOrigin && view.hasAngles == bracket.hasAngles,
+        where.c_str());
+  where = std::string(label) + " bracket/view frac";
+  check(std::fabs(view.frac - bracket.frac) < 1e-12, where.c_str());
+  if (std::strcmp(bracket.source, "lerp") == 0) {
+    // The consumer's arithmetic: the shared single-point core over the bracket's
+    // own pair. View and core take the same double frac (the core narrows it),
+    // so the midpoint scenarios below are exact and this tolerance is only for
+    // the quaternion round trip.
+    const tf2::native::InterpPose blended = tf2::native::evaluateSinglePointInterp(
+        bracket.prev, bracket.curr, static_cast<float>(bracket.frac), true, false);
+    where = std::string(label) + " bracket lerp origin";
+    check(std::fabs(view.origin[0] - blended.origin[0]) < 1e-6f
+              && std::fabs(view.origin[1] - blended.origin[1]) < 1e-6f
+              && std::fabs(view.origin[2] - blended.origin[2]) < 1e-6f,
+          where.c_str());
+    where = std::string(label) + " bracket lerp angles";
+    check(std::fabs(angleDelta(view.angles[0], blended.angles[0])) < 1e-4f
+              && std::fabs(angleDelta(view.angles[1], blended.angles[1])) < 1e-4f
+              && std::fabs(angleDelta(view.angles[2], blended.angles[2])) < 1e-4f,
+          where.c_str());
+  } else {
+    // A hold is a copy of one row: prev == curr and both are the view's pose.
+    where = std::string(label) + " hold prev == curr";
+    check(sameBits(bracket.prev.origin, bracket.curr.origin)
+              && sameBits(bracket.prev.angles, bracket.curr.angles),
+          where.c_str());
+    where = std::string(label) + " hold matches view";
+    check((!view.hasOrigin || sameBits(view.origin, bracket.prev.origin))
+              && (!view.hasAngles || sameBits(view.angles, bracket.prev.angles)),
+          where.c_str());
+  }
+}
+
+void testBracketEquivalence() {
+  // P0 z-sibling at the view level: the rows carry the z the fixed row reader
+  // takes from m_vecOrigin[2]; the bracket and the blend must keep it.
+  std::vector<tf2::native::EntityTransformSample> zRows;
+  zRows.push_back(makeRow(100, 70u, 1u, kBothChannels, 1.0f, 2.0f, 64.0f));
+  zRows.push_back(makeRow(110, 70u, 1u, kBothChannels, 11.0f, 22.0f, 128.0f));
+  setAngles(zRows[0], 10.0f, 20.0f, 30.0f);
+  setAngles(zRows[1], 10.0f, 20.0f, 30.0f);
+  const tf2::native::EntityInterpIndex zIndex = tf2::native::buildEntityInterpIndex(zRows);
+  const tf2::native::EntityInterpBracket zBracket = tf2::native::entityInterpBracketAt(
+      zRows, zIndex, 70u, 105.0, libraryLimits());
+  check(zBracket.valid && std::strcmp(zBracket.source, "lerp") == 0,
+        "P0 z-sibling bracket is a legal blend");
+  check(zBracket.prev.origin[2] == 64.0f && zBracket.curr.origin[2] == 128.0f,
+        "P0 z-sibling survives into prev/curr (not a zeroed z)");
+  check(tf2::native::evaluateSinglePointInterp(zBracket.prev, zBracket.curr, 0.5f,
+                                               true, false).origin[2] == 96.0f,
+        "P0 z-sibling midpoint is 96, not 0");
+  checkBracketMatchesView(zRows, zIndex, 70u, 1u, 105.0, "P0 z-sibling lerp");
+  checkBracketMatchesView(zRows, zIndex, 70u, 1u, 100.0, "P0 z-sibling exact tick");
+  checkBracketMatchesView(zRows, zIndex, 70u, 1u, 500.0, "P0 z-sibling edge");
+
+  const std::vector<tf2::native::EntityTransformSample> plain = twoRowSeries(71u, 0u);
+  const tf2::native::EntityInterpIndex plainIndex = tf2::native::buildEntityInterpIndex(plain);
+  checkBracketMatchesView(plain, plainIndex, 71u, 1u, 105.0, "midpoint brackets the pair");
+
+  std::vector<tf2::native::EntityTransformSample> dormant;
+  dormant.push_back(makeRow(100, 72u, 1u, static_cast<std::uint16_t>(kOrigin | kDormant),
+                            7.0f, 8.0f, 9.0f));
+  dormant.push_back(makeRow(110, 72u, 1u, kOrigin, 30.0f, 0.0f, 0.0f));
+  const tf2::native::EntityInterpIndex dormantIndex =
+      tf2::native::buildEntityInterpIndex(dormant);
+  checkBracketMatchesView(dormant, dormantIndex, 72u, 1u, 105.0, "dormant hold");
+
+  std::vector<tf2::native::EntityTransformSample> gap;
+  gap.push_back(makeRow(100, 73u, 1u, kOrigin, 5.0f, 0.0f, 0.0f));
+  gap.push_back(makeRow(130, 73u, 1u, kOrigin, 5.0f, 0.0f, 0.0f));
+  const tf2::native::EntityInterpIndex gapIndex = tf2::native::buildEntityInterpIndex(gap);
+  checkBracketMatchesView(gap, gapIndex, 73u, 1u, 115.0, "gap hold");
+
+  std::vector<tf2::native::EntityTransformSample> parent;
+  tf2::native::EntityTransformSample pa = makeRow(100, 74u, 1u, kOrigin, 0.0f, 0.0f, 0.0f);
+  tf2::native::EntityTransformSample pb = makeRow(110, 74u, 1u, kOrigin, 10.0f, 0.0f, 0.0f);
+  setParent(pa, 5, 0);
+  setParent(pb, 7, 0);
+  parent.push_back(pa);
+  parent.push_back(pb);
+  const tf2::native::EntityInterpIndex parentIndex = tf2::native::buildEntityInterpIndex(parent);
+  checkBracketMatchesView(parent, parentIndex, 74u, 1u, 105.0, "parent hold");
+
+  std::vector<tf2::native::EntityTransformSample> teleport;
+  teleport.push_back(makeRow(100, 75u, 1u, kOrigin, 0.0f, 0.0f, 0.0f));
+  teleport.push_back(makeRow(110, 75u, 1u, kOrigin, 1000.0f, 0.0f, 0.0f));
+  const tf2::native::EntityInterpIndex teleportIndex =
+      tf2::native::buildEntityInterpIndex(teleport);
+  checkBracketMatchesView(teleport, teleportIndex, 75u, 1u, 105.0, "speed hold");
+
+  checkBracketMatchesView(plain, plainIndex, 71u, 1u, 90.0, "before-first is invalid");
+  checkBracketMatchesView(plain, plainIndex, 99u, 1u, 105.0, "no-series is invalid");
+
+  // Two lifetimes in one slot: an index-only question is ambiguous and must ask
+  // for a generation rather than pick one. The explicit-generation view still
+  // answers each lifetime separately.
+  std::vector<tf2::native::EntityTransformSample> recycled;
+  recycled.push_back(makeRow(100, 76u, 1u, kOrigin, 1.0f, 0.0f, 0.0f));
+  recycled.push_back(makeRow(110, 76u, 1u, kOrigin, 3.0f, 0.0f, 0.0f));
+  recycled.push_back(makeRow(200, 76u, 2u, kOrigin, 9.0f, 0.0f, 0.0f));
+  const tf2::native::EntityInterpIndex recycledIndex =
+      tf2::native::buildEntityInterpIndex(recycled);
+  check(recycledIndex.byEntity.size() == 1u
+            && recycledIndex.byEntity.at(76u).size() == 2u,
+        "index byEntity names both lifetimes of a recycled slot");
+  const tf2::native::EntityInterpBracket ambiguous = tf2::native::entityInterpBracketAt(
+      recycled, recycledIndex, 76u, 105.0, libraryLimits());
+  check(!ambiguous.valid && std::strcmp(ambiguous.reason, "ambiguous") == 0,
+        "two lifetimes for one entity index are ambiguous, not a guess");
+  check(query(recycled, recycledIndex, 76u, 1u, 105.0).valid,
+        "the generation-bearing view still answers a recycled slot");
+}
+
+void testBracketTraceShape() {
+  const std::vector<tf2::native::EntityTransformSample> rows = twoRowSeries(12u, 0u);
+  const tf2::native::EntityInterpIndex index = tf2::native::buildEntityInterpIndex(rows);
+  const tf2::native::EntityInterpBracket blended = tf2::native::entityInterpBracketAt(
+      rows, index, 12u, 105.0, libraryLimits());
+  checkText(tf2::native::formatEntityInterpBracketTrace(blended),
+            "interp-bracket: ent=12 src=lerp reason=ok tickA=100 tickB=110 frac=0.500 "
+            "origin=1 angles=1 prev=(1.00,2.00,3.00) curr=(11.00,22.00,33.00)",
+            "the bracket trace shape is exactly as specified");
+  const tf2::native::EntityInterpBracket held = tf2::native::entityInterpBracketAt(
+      rows, index, 12u, 100.0, libraryLimits());
+  checkText(tf2::native::formatEntityInterpBracketTrace(held),
+            "interp-bracket: ent=12 src=hold reason=ok tickA=100 tickB=100 frac=0.000 "
+            "origin=1 angles=1 prev=(1.00,2.00,3.00) curr=(1.00,2.00,3.00)",
+            "the held bracket trace shape is exactly as specified");
+  const tf2::native::EntityInterpBracket missing = tf2::native::entityInterpBracketAt(
+      rows, index, 99u, 105.0, libraryLimits());
+  checkText(tf2::native::formatEntityInterpBracketTrace(missing),
+            "interp-bracket: ent=99 src=hold reason=no-series tickA=-1 tickB=-1 frac=0.000 "
+            "origin=0 angles=0 prev=(0.00,0.00,0.00) curr=(0.00,0.00,0.00)",
+            "the invalid bracket trace shape is exactly as specified");
+}
+
 int runSelfTest() {
   testExactTickIsByteIdentical();
   testMidpoint();
@@ -530,6 +700,8 @@ int runSelfTest() {
   testIndexShape();
   testOutOfOrderIsFlagged();
   testTraceShape();
+  testBracketEquivalence();
+  testBracketTraceShape();
   if (g_failures != 0) {
     std::printf("SELF-TEST FAILED: %d of %d assertions\n", g_failures, g_checks);
     return 1;

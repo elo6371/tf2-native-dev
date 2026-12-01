@@ -3,6 +3,9 @@
 #include "bsp_map.h"
 #include "demo_header.h"
 #include "entity_model.h"
+// CA-02c P0 parity: the transform track's row readers, compared against
+// extractTransform on the same real EntityState.
+#include "entity_transform_track.h"
 // T60: the product and this audit share one material-slot resolver, so the
 // published painted-slot count cannot disagree with what the product uploads.
 #include "material_slot_resolution.h"
@@ -71,6 +74,114 @@ bool runSelfTest() {
   if (!transform.hasTeam || transform.team != 2) return false;
   if (!transform.hasPlayerClass || transform.playerClass != 1) return false;
   if (tf2::native::EntityModelResolver::defaultPlayerModelPath(1) != "models/player/scout.mdl") return false;
+
+  // CA-02c applyInterpolatedPose: write-back must land on the SAME ranked slots
+  // extractTransform reads, keep the m_vecOrigin[2] sibling for a VectorXY, round
+  // Int split-angle slots, and never rewrite lastWriteTick or add a slot.
+  {
+    tf2::native::EntityState pose;
+    tf2::native::EntityPropertyValue localOrigin;
+    localOrigin.type = tf2::native::SendPropType::VectorXY;
+    localOrigin.x = 100.0f; localOrigin.y = 200.0f; localOrigin.z = 0.0f;
+    localOrigin.lastWriteTick = 500;
+    pose.properties["DT_TFLocalPlayerExclusive.m_vecOrigin"] = localOrigin;
+    tf2::native::EntityPropertyValue nonLocalOrigin = localOrigin;
+    nonLocalOrigin.x = 4000.0f; nonLocalOrigin.y = 0.0f;
+    nonLocalOrigin.lastWriteTick = 400;
+    pose.properties["DT_TFNonLocalPlayerExclusive.m_vecOrigin"] = nonLocalOrigin;
+    tf2::native::EntityPropertyValue zSibling;
+    zSibling.type = tf2::native::SendPropType::Float;
+    zSibling.x = 32.0f;
+    zSibling.lastWriteTick = 500;
+    pose.properties["DT_TFLocalPlayerExclusive.m_vecOrigin[2]"] = zSibling;
+    tf2::native::EntityPropertyValue pitch;
+    pitch.type = tf2::native::SendPropType::Int;
+    pitch.intValue = 10;
+    pitch.lastWriteTick = 500;
+    pose.properties["DT_TFLocalPlayerExclusive.m_angEyeAngles[0]"] = pitch;
+    tf2::native::EntityPropertyValue yaw = pitch;
+    yaw.intValue = 20;
+    pose.properties["DT_TFLocalPlayerExclusive.m_angEyeAngles[1]"] = yaw;
+    const std::size_t propertiesBefore = pose.properties.size();
+    const float newOrigin[3] = {150.0f, 250.0f, 48.0f};
+    const float newAngles[3] = {11.4f, 25.6f, 0.0f};
+    tf2::native::applyInterpolatedPose(pose, newOrigin, true, newAngles, true);
+    if (pose.properties.size() != propertiesBefore) return false;
+    const auto& localAfter = pose.properties["DT_TFLocalPlayerExclusive.m_vecOrigin"];
+    if (localAfter.x != 150.0f || localAfter.y != 250.0f || localAfter.z != 0.0f) return false;
+    if (localAfter.lastWriteTick != 500) return false;
+    const auto& nonLocalAfter = pose.properties["DT_TFNonLocalPlayerExclusive.m_vecOrigin"];
+    if (nonLocalAfter.x != 4000.0f || nonLocalAfter.lastWriteTick != 400) return false;
+    if (pose.properties["DT_TFLocalPlayerExclusive.m_vecOrigin[2]"].x != 48.0f) return false;
+    if (pose.properties["DT_TFLocalPlayerExclusive.m_angEyeAngles[0]"].intValue != 11) return false;
+    if (pose.properties["DT_TFLocalPlayerExclusive.m_angEyeAngles[1]"].intValue != 26) return false;
+    // And the read side now answers the applied pose through the same rule.
+    const auto applied = tf2::native::EntityModelResolver::extractTransform(pose);
+    if (!applied.hasOrigin || applied.origin[0] != 150.0f || applied.origin[2] != 48.0f) return false;
+    if (!applied.hasAngles || applied.angles[0] != 11.0f || applied.angles[1] != 26.0f) return false;
+
+    // A Vector origin carries its own z; no sibling is created.
+    tf2::native::EntityState vectorPose;
+    tf2::native::EntityPropertyValue vectorOrigin;
+    vectorOrigin.type = tf2::native::SendPropType::Vector;
+    vectorOrigin.x = 1.0f; vectorOrigin.y = 2.0f; vectorOrigin.z = 3.0f;
+    vectorPose.properties["DT_BaseEntity.m_vecOrigin"] = vectorOrigin;
+    const std::size_t vectorBefore = vectorPose.properties.size();
+    tf2::native::applyInterpolatedPose(vectorPose, newOrigin, true, nullptr, false);
+    if (vectorPose.properties.size() != vectorBefore) return false;
+    const auto& vectorAfter = vectorPose.properties["DT_BaseEntity.m_vecOrigin"];
+    if (vectorAfter.x != 150.0f || vectorAfter.z != 48.0f) return false;
+  }
+
+  // CA-02c P0 synthetic tie-break: equal lastWriteTick is exactly the Local /
+  // NonLocal duplicate, where the old tick-only readers were unordered. The row
+  // readers must select what extractTransform selects -- Local over NonLocal on a
+  // tie, and the lexicographically smaller name on an equal-rank tie. The demo
+  // parity run covers the z sibling on real states; this fixture covers the rank.
+  {
+    tf2::native::EntityState tie;
+    const auto vectorXY = [](float x, float y, std::int32_t tick) {
+      tf2::native::EntityPropertyValue value;
+      value.type = tf2::native::SendPropType::VectorXY;
+      value.x = x; value.y = y; value.z = 0.0f;
+      value.lastWriteTick = tick;
+      return value;
+    };
+    const auto floatSlot = [](float x, std::int32_t tick) {
+      tf2::native::EntityPropertyValue value;
+      value.type = tf2::native::SendPropType::Float;
+      value.x = x;
+      value.lastWriteTick = tick;
+      return value;
+    };
+    const auto intSlot = [](std::int64_t value, std::int32_t tick) {
+      tf2::native::EntityPropertyValue slot;
+      slot.type = tf2::native::SendPropType::Int;
+      slot.intValue = value;
+      slot.lastWriteTick = tick;
+      return slot;
+    };
+    tie.properties["DT_TFLocalPlayerExclusive.m_vecOrigin"] = vectorXY(1.0f, 2.0f, 100);
+    tie.properties["DT_TFNonLocalPlayerExclusive.m_vecOrigin"] = vectorXY(4000.0f, 0.0f, 100);
+    tie.properties["DT_TFLocalPlayerExclusive.m_vecOrigin[2]"] = floatSlot(64.0f, 100);
+    tie.properties["DT_TFNonLocalPlayerExclusive.m_vecOrigin[2]"] = floatSlot(0.0f, 100);
+    tie.properties["DT_TFLocalPlayerExclusive.m_angEyeAngles[0]"] = intSlot(10, 100);
+    tie.properties["DT_TFNonLocalPlayerExclusive.m_angEyeAngles[0]"] = intSlot(999, 100);
+    tie.properties["DT_TFLocalPlayerExclusive.m_angEyeAngles[1]"] = intSlot(20, 100);
+    tie.properties["DT_TFNonLocalPlayerExclusive.m_angEyeAngles[1]"] = intSlot(999, 100);
+    float tieOrigin[3] = {0.0f, 0.0f, 0.0f};
+    float tieAngles[3] = {0.0f, 0.0f, 0.0f};
+    const bool tieHasOrigin = tf2::native::readEntityTransformOrigin(tie, tieOrigin);
+    const bool tieHasAngles = tf2::native::readEntityTransformAngles(tie, tieAngles);
+    const auto tieTransform = tf2::native::EntityModelResolver::extractTransform(tie);
+    if (!tieHasOrigin || !tieTransform.hasOrigin) return false;
+    if (std::memcmp(tieOrigin, tieTransform.origin, sizeof(tieOrigin)) != 0) return false;
+    // The tie resolves to Local, not the overlapping NonLocal copy.
+    if (tieOrigin[0] != 1.0f || tieOrigin[2] != 64.0f) return false;
+    if (!tieHasAngles || !tieTransform.hasAngles) return false;
+    if (std::memcmp(tieAngles, tieTransform.angles, sizeof(tieAngles)) != 0) return false;
+    if (tieAngles[0] != 10.0f || tieAngles[1] != 20.0f) return false;
+  }
 
   std::vector<tf2::native::AssetReference> malformed;
   tf2::native::AssetReference empty;
@@ -969,6 +1080,129 @@ void measureTrajectory(const tf2::native::DemoNetworkSummary& summary, std::size
   }
   stats.entities = previous.size();
   stats.moved = moved.size();
+}
+
+// ---- CA-02c P0: row-reader vs extractTransform parity -----------------------
+// The transform track retains a row's origin/angles with its own readers; CA-02c
+// writes an interpolated pose back through the same rule. If a reader picks a
+// different duplicate slot, or drops the m_vecOrigin[2] sibling, the write-back
+// teleports a player or grounds them. This compares the readers against
+// extractTransform on the SAME EntityState at sampled real demo ticks, so a drift
+// is a number instead of a later picture nobody attributes.
+struct TransformParityStats {
+  std::size_t ticks = 0;
+  std::size_t available = 0;
+  std::size_t unavailable = 0;
+  std::size_t entities = 0;
+  std::size_t originChecks = 0;
+  std::size_t originMismatches = 0;
+  std::size_t angleChecks = 0;
+  std::size_t angleMismatches = 0;
+  std::size_t presenceMismatches = 0;
+  std::size_t duplicateOriginSlots = 0;
+  std::size_t vectorXYOrigins = 0;
+  std::size_t zSiblingNonZero = 0;
+  std::string firstOriginMismatch;
+};
+
+bool nameEndsWithSuffix(const std::string& name, const char* suffix) {
+  const std::size_t length = std::strlen(suffix);
+  if (name.size() < length) return false;
+  if (name.compare(name.size() - length, length, suffix) != 0) return false;
+  return name.size() == length || name[name.size() - length - 1] == '.';
+}
+
+void measureTransformParity(const tf2::native::DemoNetworkSummary& summary,
+                            std::size_t sampleCount, TransformParityStats& stats) {
+  std::int32_t firstTick = 0;
+  std::int32_t lastTick = 0;
+  bool haveWindow = false;
+  const auto extend = [&](std::int32_t tick) {
+    if (!haveWindow) { firstTick = tick; lastTick = tick; haveWindow = true; return; }
+    firstTick = std::min(firstTick, tick);
+    lastTick = std::max(lastTick, tick);
+  };
+  for (const auto& checkpoint : summary.entityHistoryArchive) extend(checkpoint.tick);
+  for (const auto& checkpoint : summary.entityHistoryCheckpoints) extend(checkpoint.tick);
+  if (!haveWindow || sampleCount == 0) return;
+  std::vector<tf2::native::EntityState> states;
+  for (std::size_t i = 0; i < sampleCount; ++i) {
+    const double fraction = sampleCount == 1 ? 0.0
+        : static_cast<double>(i) / static_cast<double>(sampleCount - 1);
+    const std::int32_t tick = firstTick + static_cast<std::int32_t>(
+        std::lround(fraction * static_cast<double>(lastTick - firstTick)));
+    const auto status = tf2::native::queryEntitySnapshotAtOrBeforeTick(summary, tick, states);
+    if (status == tf2::native::EntitySnapshotQueryStatus::Available) ++stats.available;
+    else if (status == tf2::native::EntitySnapshotQueryStatus::Checkpoint) ++stats.available;
+    else { ++stats.unavailable; continue; }
+    ++stats.ticks;
+    for (std::size_t entity = 0; entity < states.size(); ++entity) {
+      const tf2::native::EntityState& state = states[entity];
+      if (state.classId < 0) continue;
+      ++stats.entities;
+      // The winning origin slot, found with the published rule so the counts
+      // below describe the slot the readers should have chosen.
+      const tf2::native::EntityPropertyValue* bestOrigin = nullptr;
+      std::string bestName;
+      std::size_t originCandidates = 0;
+      for (const auto& [name, value] : state.properties) {
+        if (!nameEndsWithSuffix(name, "m_vecOrigin")) continue;
+        if (value.type != tf2::native::SendPropType::Vector
+            && value.type != tf2::native::SendPropType::VectorXY) continue;
+        ++originCandidates;
+        if (bestOrigin == nullptr
+            || tf2::native::preferPropertyCandidate(name, value.lastWriteTick,
+                                                    bestName, bestOrigin->lastWriteTick)) {
+          bestOrigin = &value;
+          bestName = name;
+        }
+      }
+      if (originCandidates > 1u) ++stats.duplicateOriginSlots;
+      if (bestOrigin != nullptr && bestOrigin->type == tf2::native::SendPropType::VectorXY) {
+        ++stats.vectorXYOrigins;
+      }
+      const tf2::native::ModelInstanceTransform transform =
+          tf2::native::EntityModelResolver::extractTransform(state);
+      float readerOrigin[3] = {0.0f, 0.0f, 0.0f};
+      float readerAngles[3] = {0.0f, 0.0f, 0.0f};
+      const bool readerHasOrigin =
+          tf2::native::readEntityTransformOrigin(state, readerOrigin);
+      const bool readerHasAngles =
+          tf2::native::readEntityTransformAngles(state, readerAngles);
+      if (readerHasOrigin != transform.hasOrigin
+          || readerHasAngles != transform.hasAngles) {
+        ++stats.presenceMismatches;
+      }
+      if (transform.hasOrigin && readerHasOrigin) {
+        ++stats.originChecks;
+        if (std::memcmp(transform.origin, readerOrigin, sizeof(readerOrigin)) != 0) {
+          ++stats.originMismatches;
+          if (stats.firstOriginMismatch.empty()) {
+            char buffer[256];
+            std::snprintf(buffer, sizeof(buffer),
+                "ent=%zu tick=%d reader=(%.3f,%.3f,%.3f) extract=(%.3f,%.3f,%.3f)",
+                entity, static_cast<int>(tick), static_cast<double>(readerOrigin[0]),
+                static_cast<double>(readerOrigin[1]), static_cast<double>(readerOrigin[2]),
+                static_cast<double>(transform.origin[0]),
+                static_cast<double>(transform.origin[1]),
+                static_cast<double>(transform.origin[2]));
+            stats.firstOriginMismatch = buffer;
+          }
+        }
+        if (bestOrigin != nullptr
+            && bestOrigin->type == tf2::native::SendPropType::VectorXY
+            && readerOrigin[2] != 0.0f) {
+          ++stats.zSiblingNonZero;
+        }
+      }
+      if (transform.hasAngles && readerHasAngles) {
+        ++stats.angleChecks;
+        if (std::memcmp(transform.angles, readerAngles, sizeof(readerAngles)) != 0) {
+          ++stats.angleMismatches;
+        }
+      }
+    }
+  }
 }
 
 // The trace the oracle check aligns against: the entity that moved furthest.
@@ -2333,6 +2567,7 @@ int main(int argc, char** argv) {
   std::string demoPath;
   bool selfTest = false;
   std::size_t trajectoryTicks = 0;
+  std::size_t transformParityTicks = 0;
   bool trajectoryDump = false;
   std::vector<std::int32_t> trajectoryAt;
   std::vector<std::int32_t> propsAt;
@@ -2380,6 +2615,7 @@ int main(int argc, char** argv) {
     else if (arg == "--prop-candidates-at" && i + 1 < argc) parseTickList(argv[++i], propCandidatesAt);
     else if (arg == "--candidate-suffix" && i + 1 < argc) candidateSuffix = argv[++i];
     else if (arg == "--trajectory" && i + 1 < argc) trajectoryTicks = std::strtoul(argv[++i], nullptr, 10);
+    else if (arg == "--transform-parity" && i + 1 < argc) transformParityTicks = std::strtoul(argv[++i], nullptr, 10);
     else if (arg == "--trajectory-dump") trajectoryDump = true;
     else if (arg == "--trajectory-at" && i + 1 < argc) parseTickList(argv[++i], trajectoryAt);
     else if (arg == "--player-model-audit") playerModelAudit = true;
@@ -2778,6 +3014,14 @@ int main(int argc, char** argv) {
     if (modelFingerprints) printModelFingerprints(summary, assets, modelFingerprintFilter);
     TrajectoryStats trajectory;
     if (trajectoryTicks > 0) measureTrajectory(summary, trajectoryTicks, trajectory);
+    TransformParityStats transformParity;
+    if (transformParityTicks > 0) measureTransformParity(summary, transformParityTicks, transformParity);
+    // A vacuous run is a FAIL, not a PASS: with no sampled snapshot or no entity
+    // carrying an origin, "0 mismatches" says nothing about the readers.
+    const bool transformParityPass = transformParityTicks == 0
+        || (transformParity.ticks > 0 && transformParity.originChecks > 0
+            && transformParity.originMismatches == 0 && transformParity.angleMismatches == 0
+            && transformParity.presenceMismatches == 0);
     std::cout << "{\"ok\":true"
       << ",\"selfTest\":" << (selfTest ? "true" : "false")
       << ",\"demo\":\"" << demoPath << "\""
@@ -2858,7 +3102,32 @@ int main(int argc, char** argv) {
         << ",\"trajectoryMaxZ\":" << trajectory.maxZ
         << ",\"trajectoryDigest\":\"" << std::hex << trajectory.digest << std::dec << "\"";
     }
+    // CA-02c P0: opt-in for the same reason as --trajectory; absent runs keep the
+    // frozen line byte-identical.
+    if (transformParityTicks > 0) {
+      std::cout << ",\"transformParityTicks\":" << transformParity.ticks
+        << ",\"transformParityAvailable\":" << transformParity.available
+        << ",\"transformParityUnavailable\":" << transformParity.unavailable
+        << ",\"transformParityEntities\":" << transformParity.entities
+        << ",\"transformParityOriginChecks\":" << transformParity.originChecks
+        << ",\"transformParityOriginMismatches\":" << transformParity.originMismatches
+        << ",\"transformParityAngleChecks\":" << transformParity.angleChecks
+        << ",\"transformParityAngleMismatches\":" << transformParity.angleMismatches
+        << ",\"transformParityPresenceMismatches\":" << transformParity.presenceMismatches
+        << ",\"transformParityDuplicateOriginSlots\":" << transformParity.duplicateOriginSlots
+        << ",\"transformParityVectorXYOrigins\":" << transformParity.vectorXYOrigins
+        << ",\"transformParityZSiblingNonZero\":" << transformParity.zSiblingNonZero
+        << ",\"transformParityPass\":" << (transformParityPass ? "true" : "false");
+    }
     std::cout << "}\n";
+    if (transformParityTicks > 0 && !transformParityPass) {
+      std::fprintf(stderr, "transform-parity FAIL origin=%zu angle=%zu presence=%zu first=%s\n",
+                   transformParity.originMismatches, transformParity.angleMismatches,
+                   transformParity.presenceMismatches,
+                   transformParity.firstOriginMismatch.empty()
+                       ? "<none>" : transformParity.firstOriginMismatch.c_str());
+      return 1;
+    }
     if (trajectoryDump && trajectoryTicks > 0) printTrajectoryDump(trajectory);
     // Independent of --trajectory: this one answers "which m_vecOrigin does the
     // decoder actually hand the renderer at tick T", which is what the Rust

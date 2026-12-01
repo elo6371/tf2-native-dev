@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 
 using namespace tf2::native;
@@ -264,6 +265,58 @@ void runSuite() {
       PlaybackControl::frameStatusName(landing.frameStatus), landing.frameTick, landing.frameDelta);
     check(landing.frameStatus == FrameStatus::BeforeWindow, "landing-before-window",
       "status=" + std::string(PlaybackControl::frameStatusName(landing.frameStatus)));
+  }
+
+  // ---- G: CA-02c fractional tick and its server-tick mapping.
+  {
+    PlaybackControl control;
+    control.setDemo(kEndTick, 100.0, 100, true, true);
+    check(control.fractionalTick() == 0.0, "fractional-paused-start",
+          "t=" + std::to_string(control.fractionalTick()));
+    PlaybackRequest resume;
+    resume.kind = PlaybackRequestKind::SetPaused;
+    resume.paused = false;
+    control.request(resume);
+    const std::int32_t moved = control.advance(0.005);  // 0.5 tick at 100 Hz
+    check(moved == 0 && std::fabs(control.fractionalTick() - 0.5) < 1e-12,
+          "fractional-forward-subtick", "t=" + std::to_string(control.fractionalTick()));
+    PlaybackRequest pause;
+    pause.kind = PlaybackRequestKind::SetPaused;
+    pause.paused = true;
+    control.request(pause);
+    check(control.fractionalTick() == 0.0, "fractional-pause-resets",
+          "t=" + std::to_string(control.fractionalTick()));
+    PlaybackRequest reverse;
+    reverse.kind = PlaybackRequestKind::SetReverse;
+    reverse.reverse = true;
+    control.request(reverse);
+    check(control.fractionalTick() == 0.0, "fractional-seek-resets",
+          "t=" + std::to_string(control.fractionalTick()));
+    control.request(resume);
+    control.advance(0.005);
+    check(std::fabs(control.fractionalTick() - -0.5) < 1e-12,
+          "fractional-reverse-subtick", "t=" + std::to_string(control.fractionalTick()));
+
+    // Server-tick mapping: linear between adjacent known rows, hold when the
+    // next row is unknown, refuse the first unknown row and absurd inputs.
+    const std::vector<std::int32_t> serverTicks = {100, 105, 999};
+    const std::vector<std::uint8_t> known = {1, 1, 0};
+    const ServerTickSample atStart = mapPlaybackTickToServerTick(serverTicks, known, 0.0);
+    check(atStart.known && atStart.tick == 100.0, "server-tick-row",
+          "t=" + std::to_string(atStart.tick));
+    const ServerTickSample between = mapPlaybackTickToServerTick(serverTicks, known, 0.5);
+    check(between.known && std::fabs(between.tick - 102.5) < 1e-12, "server-tick-lerp",
+          "t=" + std::to_string(between.tick));
+    const ServerTickSample hold = mapPlaybackTickToServerTick(serverTicks, known, 1.5);
+    check(hold.known && hold.tick == 105.0, "server-tick-holds-unknown-next",
+          "t=" + std::to_string(hold.tick));
+    check(!mapPlaybackTickToServerTick(serverTicks, known, 2.0).known,
+          "server-tick-unknown-row-refused", "row=2");
+    check(!mapPlaybackTickToServerTick(serverTicks, known, -0.5).known,
+          "server-tick-negative-refused", "t=-0.5");
+    check(!mapPlaybackTickToServerTick(serverTicks, known,
+          std::numeric_limits<double>::quiet_NaN()).known,
+          "server-tick-nan-refused", "t=nan");
   }
 
   const PlaybackReadings readings = PlaybackControl().readings();

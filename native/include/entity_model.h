@@ -81,6 +81,27 @@ public:
     std::size_t maxInstances = kMaxInstances);
 };
 
+// ---- CA-02c: the duplicate-slot ranking, published as one rule --------------
+// extractTransform chooses among same-suffix properties (a player carries
+// m_vecOrigin twice, a Local full-precision copy and a quantized NonLocal one)
+// by tick, then Local < plain < NonLocal, then lexicographic name. CA-02c's row
+// readers in entity_transform_track.cpp must choose the SAME slot; they used a
+// tick-only copy and had drifted. These wrappers are that one implementation, so
+// a probe can also compare the two readers directly.
+int propertyExclusiveRank(const std::string& name);
+bool preferPropertyCandidate(const std::string& name, std::int32_t lastWriteTick,
+                             const std::string& bestName, std::int32_t bestTick);
+const EntityPropertyValue* findPropertyCandidate(const EntityState& state, const char* suffix);
+
+// CA-02c plan section 4: overlay an interpolated pose onto the ranked slots
+// extractTransform reads. Writes only origin/angles, never creates a slot the
+// snapshot lacks, rounds Int-typed scalar slots, and leaves lastWriteTick alone.
+// A channel whose flag is false is not written (the caller keeps that channel's
+// snapshot value).
+void applyInterpolatedPose(EntityState& state,
+                           const float origin[3], bool hasOrigin,
+                           const float angles[3], bool hasAngles);
+
 // How a demo player's observer target resolves against one snapshot. A player
 // whose entity owns the camera ("the view entity") can be watching somebody
 // else: TF2 writes m_iObserverMode / m_hObserverTarget while a player is dead

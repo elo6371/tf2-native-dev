@@ -18,7 +18,9 @@
 #ifndef TF2_NATIVE_PLAYBACK_CONTROL_H
 #define TF2_NATIVE_PLAYBACK_CONTROL_H
 
+#include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace tf2::native {
 
@@ -216,6 +218,17 @@ public:
   void syncTransport(bool paused, bool reverse, double speed);
 
   PlaybackView view() const;
+
+  // CA-02c (plan section 2): the cursor's sub-tick position. advance() keeps
+  // accumulator_ in [0, 1) of a tick and moves cursorTick_ by whole ticks, so
+  // cursorTick + accumulator is where the frame is BETWEEN packets. Reverse
+  // playback moves the cursor down, so its fraction lies behind it. Paused and
+  // seeked states reset accumulator_ to 0 (request() lines for SetPaused and
+  // every seek), which is the plan's "paused/seek get t=0" with no second flag.
+  double fractionalTick() const {
+    return static_cast<double>(cursorTick_) + (reverse_ ? -accumulator_ : accumulator_);
+  }
+
   PlaybackPhase phase() const;
   FrameLanding lastFrame() const { return lastFrame_; }
   PlaybackReadings readings() const;
@@ -259,6 +272,46 @@ private:
 
   PlaybackReadings readings_{};
 };
+
+// CA-02c (plan section 2): playback fractional tick -> scene SERVER tick.
+//
+// The product's scene clock is indexed by PLAYBACK tick: packetServerTicks[row]
+// is the server tick in force at playback tick row (demo_header.h:860-873). At a
+// fraction f between row and row+1 the server clock is between the two rows, so
+// it is linearly interpolated there. The rows are held for dropped packets, so a
+// pair that names the same server tick (a stall) interpolates to that tick.
+//
+// Fail-closed: a row with no known server tick, a row past the table, or a
+// non-finite/negative playback tick answers known=false. When the NEXT row is
+// unknown the answer holds the current row's tick (never infer a future tick) --
+// exactly the rule the integer scene clock already applies.
+struct ServerTickSample {
+  bool known = false;
+  double tick = -1.0;
+};
+
+inline ServerTickSample mapPlaybackTickToServerTick(
+    const std::vector<std::int32_t>& packetServerTicks,
+    const std::vector<std::uint8_t>& packetServerTickKnown,
+    double playbackTick) {
+  ServerTickSample sample;
+  if (!(playbackTick >= 0.0)) return sample;  // NaN-safe
+  const double floored = std::floor(playbackTick);
+  if (!(floored < static_cast<double>(packetServerTicks.size()))) return sample;
+  const std::size_t row = static_cast<std::size_t>(floored);
+  if (row >= packetServerTickKnown.size() || packetServerTickKnown[row] == 0) return sample;
+  sample.known = true;
+  sample.tick = static_cast<double>(packetServerTicks[row]);
+  const double fraction = playbackTick - floored;
+  if (fraction > 0.0
+      && row + 1u < packetServerTicks.size()
+      && row + 1u < packetServerTickKnown.size()
+      && packetServerTickKnown[row + 1u] != 0) {
+    const double next = static_cast<double>(packetServerTicks[row + 1u]);
+    sample.tick += fraction * (next - sample.tick);
+  }
+  return sample;
+}
 
 } // namespace tf2::native
 

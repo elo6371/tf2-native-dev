@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <utility>
 
@@ -63,6 +64,148 @@ std::size_t lastPositionAtOrBefore(const std::vector<EntityTransformSample>& row
   return first + (low - 1u);
 }
 
+// CA-02c plan section 3: the bracket decision itself, shared by
+// interpolatedTransform (which then blends) and entityInterpBracketAt (which
+// hands the pair to a consumer). Every branch below is the pre-CA-02c body of
+// interpolatedTransform moved verbatim, so the view's answer cannot change; the
+// only new thing is that the decision is now returned instead of blended.
+//
+// `blend` is true only for a pair that passed every hold rule. For a hold,
+// `earlier` is the row to hold and `later` is the resolved pair's second row
+// when one exists (tickB names it), which is what the trace has always reported
+// for a dormancy/gap hold.
+struct BracketResolution {
+  bool valid = false;
+  const char* source = "hold";
+  const char* reason = "no-series";
+  const EntityTransformSample* earlier = nullptr;
+  const EntityTransformSample* later = nullptr;
+  std::int32_t tickA = -1;
+  std::int32_t tickB = -1;
+  double frac = 0.0;
+  bool blend = false;
+};
+
+BracketResolution resolveBracket(const std::vector<EntityTransformSample>& rows,
+                                 const EntityInterpIndex& index,
+                                 const EntityInterpSeries& series,
+                                 double sceneTick,
+                                 const EntityInterpLimits& limits,
+                                 const EntityInterpDeathQuery* death) {
+  BracketResolution out;
+  if (sceneTick < static_cast<double>(series.firstTick)) {
+    out.reason = "before-first";
+    return out;
+  }
+  if (sceneTick >= static_cast<double>(series.lastTick)) {
+    const std::size_t lastPosition = series.firstRow + series.rowCount - 1u;
+    const EntityTransformSample& last = rows[index.order[lastPosition]];
+    out.valid = true;
+    out.source = "hold";
+    out.reason = "edge";
+    out.earlier = &last;
+    out.later = &last;
+    out.tickA = last.tick;
+    out.tickB = last.tick;
+    return out;
+  }
+  const std::size_t position = lastPositionAtOrBefore(rows, index, series, sceneTick);
+  const EntityTransformSample& earlier = rows[index.order[position]];
+  if (static_cast<double>(earlier.tick) == sceneTick) {
+    out.valid = true;
+    out.source = "hold";
+    out.reason = "ok";
+    out.earlier = &earlier;
+    out.later = &earlier;
+    out.tickA = earlier.tick;
+    out.tickB = earlier.tick;
+    return out;
+  }
+  const std::size_t nextPosition = position + 1u;
+  const std::size_t seriesEnd = static_cast<std::size_t>(series.firstRow) + series.rowCount;
+  if (nextPosition >= seriesEnd) {
+    out.valid = true;
+    out.source = "hold";
+    out.reason = "edge";
+    out.earlier = &earlier;
+    out.later = &earlier;
+    out.tickA = earlier.tick;
+    out.tickB = earlier.tick;
+    return out;
+  }
+  const EntityTransformSample& later = rows[index.order[nextPosition]];
+  const std::int32_t span = later.tick - earlier.tick;
+  if (span <= 0) {
+    out.valid = true;
+    out.source = "hold";
+    out.reason = "span";
+    out.earlier = &earlier;
+    out.later = &earlier;
+    out.tickA = earlier.tick;
+    out.tickB = earlier.tick;
+    return out;
+  }
+  out.valid = true;
+  out.tickA = earlier.tick;
+  out.tickB = later.tick;
+  out.frac = (sceneTick - static_cast<double>(earlier.tick)) / static_cast<double>(span);
+  if (out.frac < 0.0) out.frac = 0.0;
+  if (out.frac > 1.0) out.frac = 1.0;
+  out.earlier = &earlier;
+  out.later = &later;
+
+  // Hold rules, in the order CA-02-INTERP-PLAN section 2.3 lists them. A hold
+  // copies the earlier row; the reason names the first rule that fired. There is
+  // no generation rule here: both ends come from one series, and a series is
+  // keyed by (generation, entity), so the pair can never straddle a lifetime.
+  if ((earlier.flags & kEntityTransformDormant) != 0
+      || (later.flags & kEntityTransformDormant) != 0) {
+    out.reason = "dormant";
+    return out;
+  }
+  const bool earlierHasValidParent =
+      (earlier.flags & kEntityTransformHasMoveParent) != 0 || earlier.moveParent >= 0;
+  const bool laterHasValidParent =
+      (later.flags & kEntityTransformHasMoveParent) != 0 || later.moveParent >= 0;
+  if (earlierHasValidParent || laterHasValidParent
+      || earlier.moveParent != later.moveParent
+      || earlier.parentAttachment != later.parentAttachment) {
+    out.reason = "parent";
+    return out;
+  }
+  const bool earlierHasOrigin = (earlier.flags & kEntityTransformHasOrigin) != 0;
+  const bool laterHasOrigin = (later.flags & kEntityTransformHasOrigin) != 0;
+  if (earlierHasOrigin && laterHasOrigin && limits.tickIntervalSeconds > 0.0) {
+    const double dx = static_cast<double>(later.origin[0]) - earlier.origin[0];
+    const double dy = static_cast<double>(later.origin[1]) - earlier.origin[1];
+    const double dz = static_cast<double>(later.origin[2]) - earlier.origin[2];
+    const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    const double seconds = static_cast<double>(span) * limits.tickIntervalSeconds;
+    if (seconds > 0.0) {
+      const double speed = distance / seconds;
+      const double limit = series.playerClass ? limits.playerSpeedLimit : limits.otherSpeedLimit;
+      if (speed > limit) {
+        out.reason = "speed";
+        return out;
+      }
+    }
+  }
+  if (static_cast<std::uint32_t>(span) > limits.maxGapTicks) {
+    out.reason = "gap";
+    return out;
+  }
+  if (death != nullptr
+      && (!death->alive(series.entityIndex, series.generation, earlier.tick)
+          || !death->alive(series.entityIndex, series.generation, later.tick))) {
+    out.reason = "dead";
+    return out;
+  }
+  out.blend = true;
+  out.source = "lerp";
+  out.reason = "ok";
+  return out;
+}
+
 }  // namespace
 
 EntityInterpIndex buildEntityInterpIndex(const std::vector<EntityTransformSample>& rows) {
@@ -84,6 +227,8 @@ EntityInterpIndex buildEntityInterpIndex(const std::vector<EntityTransformSample
       series.generation = row.generation;
       index.series.push_back(series);
       counts.push_back(0u);
+      // CA-02c bracket API: entity -> every lifetime that ever owned the slot.
+      index.byEntity[row.entityIndex].push_back(inserted.first->second);
     }
     ++counts[inserted.first->second];
   }
@@ -162,102 +307,30 @@ EntityInterpolatedTransform interpolatedTransform(
     out.reason = "no-series";
     return out;
   }
-  if (sceneTick < static_cast<double>(series->firstTick)) {
-    out.reason = "before-first";
+  // CA-02c: the decision is resolveBracket's, shared with entityInterpBracketAt.
+  // Everything below it is the CA-02b blend, unchanged.
+  const BracketResolution resolved =
+      resolveBracket(rows, index, *series, sceneTick, limits, death);
+  if (!resolved.valid) {
+    out.reason = resolved.reason;
     return out;
   }
-  if (sceneTick >= static_cast<double>(series->lastTick)) {
-    const std::size_t lastPosition = series->firstRow + series->rowCount - 1u;
-    fillHold(out, rows[index.order[lastPosition]]);
-    out.reason = "edge";
+  out.valid = true;
+  out.source = resolved.source;
+  out.reason = resolved.reason;
+  out.tickA = resolved.tickA;
+  out.tickB = resolved.tickB;
+  out.frac = resolved.frac;
+  if (!resolved.blend) {
+    fillHold(out, *resolved.earlier);
     return out;
   }
-  const std::size_t position = lastPositionAtOrBefore(rows, index, *series, sceneTick);
-  const EntityTransformSample& earlier = rows[index.order[position]];
-  if (static_cast<double>(earlier.tick) == sceneTick) {
-    fillHold(out, earlier);
-    out.reason = "ok";
-    return out;
-  }
-  const std::size_t nextPosition = position + 1u;
-  const std::size_t seriesEnd = static_cast<std::size_t>(series->firstRow) + series->rowCount;
-  if (nextPosition >= seriesEnd) {
-    fillHold(out, earlier);
-    out.reason = "edge";
-    return out;
-  }
-  const EntityTransformSample& later = rows[index.order[nextPosition]];
-  const std::int32_t span = later.tick - earlier.tick;
-  if (span <= 0) {
-    fillHold(out, earlier);
-    out.reason = "span";
-    return out;
-  }
-  out.tickA = earlier.tick;
-  out.tickB = later.tick;
-  out.frac = (sceneTick - static_cast<double>(earlier.tick)) / static_cast<double>(span);
-  if (out.frac < 0.0) out.frac = 0.0;
-  if (out.frac > 1.0) out.frac = 1.0;
-
-  // Hold rules, in the order CA-02-INTERP-PLAN section 2.3 lists them. A hold
-  // copies the earlier row; the reason names the first rule that fired. There is
-  // no generation rule here: both ends come from one series, and a series is
-  // keyed by (generation, entity), so the pair can never straddle a lifetime.
-  if ((earlier.flags & kEntityTransformDormant) != 0
-      || (later.flags & kEntityTransformDormant) != 0) {
-    fillHold(out, earlier);
-    out.reason = "dormant";
-    return out;
-  }
-  // Parented entities use their parent's frame rather than interpolating their
-  // own local placement; invalid EHandles (0xffffffff) are normalized to -1 /
-  // no kEntityTransformHasMoveParent by CA-02a so unparented entities still lerp.
-  const bool earlierHasValidParent =
-      (earlier.flags & kEntityTransformHasMoveParent) != 0 || earlier.moveParent >= 0;
-  const bool laterHasValidParent =
-      (later.flags & kEntityTransformHasMoveParent) != 0 || later.moveParent >= 0;
-  if (earlierHasValidParent || laterHasValidParent
-      || earlier.moveParent != later.moveParent
-      || earlier.parentAttachment != later.parentAttachment) {
-    fillHold(out, earlier);
-    out.reason = "parent";
-    return out;
-  }
+  const EntityTransformSample& earlier = *resolved.earlier;
+  const EntityTransformSample& later = *resolved.later;
   const bool earlierHasOrigin = (earlier.flags & kEntityTransformHasOrigin) != 0;
   const bool laterHasOrigin = (later.flags & kEntityTransformHasOrigin) != 0;
-  if (earlierHasOrigin && laterHasOrigin && limits.tickIntervalSeconds > 0.0) {
-    const double dx = static_cast<double>(later.origin[0]) - earlier.origin[0];
-    const double dy = static_cast<double>(later.origin[1]) - earlier.origin[1];
-    const double dz = static_cast<double>(later.origin[2]) - earlier.origin[2];
-    const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-    const double seconds = static_cast<double>(span) * limits.tickIntervalSeconds;
-    if (seconds > 0.0) {
-      const double speed = distance / seconds;
-      const double limit = series->playerClass ? limits.playerSpeedLimit : limits.otherSpeedLimit;
-      if (speed > limit) {
-        fillHold(out, earlier);
-        out.reason = "speed";
-        return out;
-      }
-    }
-  }
-  if (static_cast<std::uint32_t>(span) > limits.maxGapTicks) {
-    fillHold(out, earlier);
-    out.reason = "gap";
-    return out;
-  }
-  if (death != nullptr
-      && (!death->alive(entityIndex, generation, earlier.tick)
-          || !death->alive(entityIndex, generation, later.tick))) {
-    fillHold(out, earlier);
-    out.reason = "dead";
-    return out;
-  }
 
   // The blend itself: linear position, quaternion angles, channels independent.
-  out.valid = true;
-  out.source = "lerp";
-  out.reason = "ok";
   if (earlierHasOrigin && laterHasOrigin) {
     out.hasOrigin = true;
     const float t = static_cast<float>(out.frac);
@@ -280,6 +353,92 @@ EntityInterpolatedTransform interpolatedTransform(
     out.reason = "no-channels";
   }
   return out;
+}
+
+EntityInterpBracket entityInterpBracketAt(
+    const std::vector<EntityTransformSample>& rows,
+    const EntityInterpIndex& index,
+    std::uint16_t entityIndex,
+    double sceneTick,
+    const EntityInterpLimits& limits,
+    const EntityInterpDeathQuery* death) {
+  EntityInterpBracket bracket;
+  bracket.entityIndex = entityIndex;
+  if (!limits.enabled) {
+    bracket.reason = "disabled";
+    return bracket;
+  }
+  const auto found = index.byEntity.find(entityIndex);
+  if (found == index.byEntity.end() || found->second.empty()) {
+    bracket.reason = "no-series";
+    return bracket;
+  }
+  // A recycled slot carries more than one lifetime. Without a generation an
+  // entity-indexed question cannot know which one the caller means, and picking
+  // the newest would be a guess that a stale scene tick can expose. Refuse.
+  if (found->second.size() != 1u) {
+    bracket.reason = "ambiguous";
+    return bracket;
+  }
+  const EntityInterpSeries& series = index.series[found->second.front()];
+  if (series.rowCount == 0u) {
+    bracket.reason = "no-series";
+    return bracket;
+  }
+  const BracketResolution resolved =
+      resolveBracket(rows, index, series, sceneTick, limits, death);
+  if (!resolved.valid) {
+    bracket.reason = resolved.reason;
+    return bracket;
+  }
+  bracket.valid = true;
+  bracket.reason = resolved.reason;
+  bracket.source = resolved.source;
+  bracket.tickA = resolved.tickA;
+  bracket.tickB = resolved.tickB;
+  const EntityTransformSample& earlier = *resolved.earlier;
+  const EntityTransformSample& later = *resolved.later;
+  // A hold's pose is the earlier row copied into BOTH endpoints (prev == curr),
+  // even when a pair was resolved to explain the hold; tickA/tickB still carry
+  // the resolved pair for the trace.
+  const EntityTransformSample& currSample = resolved.blend ? later : earlier;
+  if (resolved.blend) {
+    bracket.frac = resolved.frac;
+    bracket.hasOrigin = (earlier.flags & kEntityTransformHasOrigin) != 0
+                     && (later.flags & kEntityTransformHasOrigin) != 0;
+    bracket.hasAngles = (earlier.flags & kEntityTransformHasAngles) != 0
+                     && (later.flags & kEntityTransformHasAngles) != 0;
+  } else {
+    bracket.frac = 0.0;
+    bracket.hasOrigin = (earlier.flags & kEntityTransformHasOrigin) != 0;
+    bracket.hasAngles = (earlier.flags & kEntityTransformHasAngles) != 0;
+  }
+  if (bracket.hasOrigin) {
+    std::memcpy(bracket.prev.origin, earlier.origin, sizeof(bracket.prev.origin));
+    std::memcpy(bracket.curr.origin, currSample.origin, sizeof(bracket.curr.origin));
+  }
+  if (bracket.hasAngles) {
+    std::memcpy(bracket.prev.angles, earlier.angles, sizeof(bracket.prev.angles));
+    std::memcpy(bracket.curr.angles, currSample.angles, sizeof(bracket.curr.angles));
+  }
+  return bracket;
+}
+
+std::string formatEntityInterpBracketTrace(const EntityInterpBracket& bracket) {
+  char line[320];
+  const int written = std::snprintf(
+      line, sizeof(line),
+      "interp-bracket: ent=%u src=%s reason=%s tickA=%d tickB=%d frac=%.3f "
+      "origin=%d angles=%d prev=(%.2f,%.2f,%.2f) curr=(%.2f,%.2f,%.2f)",
+      static_cast<unsigned>(bracket.entityIndex), bracket.source, bracket.reason,
+      static_cast<int>(bracket.tickA), static_cast<int>(bracket.tickB), bracket.frac,
+      bracket.hasOrigin ? 1 : 0, bracket.hasAngles ? 1 : 0,
+      static_cast<double>(bracket.prev.origin[0]), static_cast<double>(bracket.prev.origin[1]),
+      static_cast<double>(bracket.prev.origin[2]),
+      static_cast<double>(bracket.curr.origin[0]), static_cast<double>(bracket.curr.origin[1]),
+      static_cast<double>(bracket.curr.origin[2]));
+  if (written < 0) return std::string();
+  return std::string(line);
 }
 
 // formatEntityInterpTrace lives in src/anim_trace.cpp (G-8 trace destination).

@@ -98,6 +98,14 @@ EntityTransformTrackStats summarizeEntityTransformTrack(const DemoNetworkSummary
 // and the side tables' sizes. Used by the memory gate and printed by the probe.
 std::size_t entityTransformRetainedBytes(const DemoNetworkSummary& summary);
 
+// CA-02c P0 parity surface. The readers appendEntityTransformSamples uses for a
+// row's origin and angles, exposed so a probe can compare them against
+// EntityModelResolver::extractTransform on the same EntityState. They must return
+// the same slot selection and the same floats; a drift is a defect (the write-back
+// reads these rows). `out` is filled only on true.
+bool readEntityTransformOrigin(const EntityState& state, float out[3]);
+bool readEntityTransformAngles(const EntityState& state, float out[3]);
+
 // The rows of ONE lifetime, in tick order. Empty when that lifetime retained
 // nothing; there is deliberately no nearest-neighbour fallback (the fallback is
 // what N12-C removed from the camera track and what CA-02b must not reintroduce).
