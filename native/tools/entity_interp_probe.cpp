@@ -350,8 +350,18 @@ void testSlerpAgreesWithView() {
       limits.enabled = true;
       const EntityInterpolatedTransform view =
           interpolatedTransform(rows, index, entity, 1u, sceneTicks[fractionIndex], limits);
+      // The view blends origins from fromOrigin to toOrigin, so the core's
+      // inputs must carry those same origins; poseFor() alone leaves both at
+      // (0,0,0) and the origin comparison would be a tautology that never
+      // exercises the lerp (it failed for exactly that reason on 2026-12-01).
+      InterpPose prevPose = poseFor(pair, true);
+      InterpPose currPose = poseFor(pair, false);
+      for (int axis = 0; axis < 3; ++axis) {
+        prevPose.origin[axis] = fromOrigin[axis];
+        currPose.origin[axis] = toOrigin[axis];
+      }
       const InterpPose core = evaluateSinglePointInterp(
-          poseFor(pair, true), poseFor(pair, false), fracs[fractionIndex], true, false);
+          prevPose, currPose, fracs[fractionIndex], true, false);
 
       char label[128];
       std::snprintf(label, sizeof(label), "view_%s_frac_%d_blends", pair.name, fractionIndex);
