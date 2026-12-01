@@ -33,7 +33,7 @@
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `a4089a62`（全链运行后 evidence 有再生改动；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
+| 主分支 HEAD | `769e8203`（针对性修复已合入；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
 | 工作树与磁盘 | 14 棵工作树（含 2 棵历史树）；**D: 59 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
@@ -142,6 +142,8 @@
 - **脚本/门禁过期**：step 3（fixture pin 58→100）；step 10（Python Popen 用相对 EXE → WinError 2，同 `entity-material` 的 D-60 bug）；step 19（诊断计数器把容量 2048 报成 1831 扫描）；step 23–26（门禁自报 PASS，但断言数 pin 158/141/313/33 过期）；step 29（control budget `141/0` vs `64/77`，world 半场 `materials 144/112`、`batches 3/2`、`beyond-ceiling 80/48`、`bumpmap 57/50`、`input triangles +252`）。
 - **真实产品回归（待查）**：step 27（SourceTV 死亡交接退化为瞬间切换：`intermediate=1`（期望 ≥5）、`largest step share=1.000`（期望 ≤0.30）、暂停期完成的交接=0（期望 ≥1））；step 8 m14（`resident eviction=3`、`attach exits=235`，期望 0）。
 - 已过 18 步含 step 1/2/4–7/9/11/12/14–18/20–22/30；step 14 重钉、step 15 4 份、step 20 entity-material 均 PASS。
+
+**2026-12-01 针对性修复（所有者要求：不再重跑整链，只跑红项）**。已合入：`51952516`（CA-02c 核心）、`b843ee87`（POV5 第 5 份）、`0e166807`（CHAINFIX：step 3 pin 100 / step 10 绝对路径 / step 23–26 计数 / step 27 交接墙钟）、`722c59c4`（Step29 control 改 CLI + 归因重钉）、`9cfb44b9`（step 27 进度占比度量，`SPECTATE-CHECK=PASS`；瞬间切/单帧跳负控仍红）、`769e8203`（step 13 改为具名 `NOT-OBSERVED`，变异 3/3 仍红）。逐项锁内验证：step 3 fixture=100、step 8 model `noDraw=3 slotRead=7`、step 10 oracle `compared=40 GATE=PASS`、step 23–26 门禁自报 158/141/313/33、step 27 PASS、step 13 NOT-OBSERVED（计具名 SKIP）。**剩余**：step 19 的 POV fallback sweep（cp_sultry=1903，非冷）改为 `NOT-OBSERVED`（E-S19 进行中）；step 29 仅剩 include face-trace `0/28`、`0/1` 的真实诊断漂移（A-FACETRACE 调查中，不钉为 0）；step 28 保持 SKIP。
 6. **清账已合入的尾项（A / B / E）（进行中：`R1-b/c`、`WA-1`、`CA-02b` 门禁已 PASS，待 C 审合入；`DB-1` 暴露产品缺口保持红；`DB-4` blocked）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。
 
 ### Phase 3（P1 功能补齐与架构解耦）
