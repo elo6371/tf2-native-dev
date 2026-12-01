@@ -27,6 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <string>
@@ -38,10 +39,14 @@
 #include "keybinds.h"
 #include "native_ui.h"
 #include "install_lifecycle.h"
+#include "target_identity.h"
 
 namespace tf2::native {
 class ReviewSession;
 class Renderer;
+class AudioEventScheduler;
+class SoundEventTimeline;
+class SpectateDirector;
 struct AssetRoot;
 struct PersistentSettings;
 }  // namespace tf2::native
@@ -137,6 +142,79 @@ struct CaptureReportResult {
 void armCapture(CapturePlan& plan);
 CaptureReportResult reportCapture(CapturePlan& plan);
 int captureExitCode(const CapturePlan& plan);
+
+// ------------------------------------------------ diagnostics (G0-2b)
+// Moved out of wWinMain (2026-12-02) as pure code motion: the exit-summary
+// block and the N12-C eye counters keep their statements, order and trace text.
+// Anonymous-namespace counters cannot be named across a TU, so they travel by
+// value/reference in the inputs; the shutdown-persistence call stays in main.
+struct CameraEyeStats {
+  std::size_t queries = 0;
+  std::size_t exact = 0;
+  std::size_t backfill = 0;
+  std::int32_t backfillMaxTicks = -1;
+  std::size_t fallbackNoSample = 0;
+  std::size_t fallbackDistance = 0;
+  std::size_t fallbackTickUnresolved = 0;
+  std::size_t identityMismatch = 0;
+  std::size_t rowMissingOrigin = 0;
+  std::size_t rowMissingOffset = 0;
+  std::size_t rowOffsetOutOfRange = 0;
+  std::size_t rowIncomplete = 0;
+  std::size_t rowDead = 0;
+  std::size_t rowObserving = 0;
+  std::size_t applied = 0;
+  std::size_t snapshotFallbacks = 0;
+};
+
+struct ExitSummaryInputs {
+  HWND window;
+  const tf2::native::AudioEventScheduler& soundScheduler;
+  bool audioDisabled;
+  int exitWParam;
+  std::uint64_t renderedFrames;
+  bool captureRequested;
+  const tf2::native::Renderer& renderer;
+  const std::filesystem::path& captureDepthPath;
+  const std::filesystem::path& metricsPath;
+  const std::ofstream& metricsFile;
+  std::uint64_t metricsWriteCalls;
+  const tf2::native::SoundEventTimeline& soundTimeline;
+  std::size_t soundEventsRead;
+  std::int32_t firstPacketTick;
+  std::int32_t soundOriginTick;
+  std::uint64_t captureOvershootClamped;
+  std::uint32_t cameraFollows;
+  std::uint32_t cameraHoldsNoTarget;
+  std::uint32_t cameraFreezeFrames;
+  std::uint32_t cameraModeApplies;
+  std::uint32_t spectateArgumentRejected;
+  bool spectateShowCorpses;
+  std::uint32_t spectateHiddenInstances;
+  const tf2::native::SpectateDirector& spectateDirector;
+  const tf2::native::FollowTarget& followTarget;
+  tf2::native::FollowState followState;
+  std::uint32_t followPicks;
+  std::uint32_t followIdempotent;
+  std::uint32_t followRejects;
+  std::uint32_t followFallbacks;
+  std::uint32_t followPinnedDeaths;
+  std::uint32_t followNameMissing;
+  std::uint32_t followArgumentRejected;
+  const std::uint32_t (&followRejectByBucket)[7];
+  std::size_t followQueueCount;
+  std::uint32_t followQueueOverflows;
+  std::size_t followQueueCapacity;
+};
+
+struct CameraEyeSummaryInputs {
+  const CameraEyeStats& pov;
+  const CameraEyeStats& relay;
+  const tf2::native::DemoNetworkSummary& demoNetworkSummary;
+};
+
+void printExitSummaries(const ExitSummaryInputs& inputs);
+void printCameraEyeSummary(const CameraEyeSummaryInputs& inputs);
 
 // ----------------------------------------------------- installer lifecycle
 // T37 (moved out of main.cpp:72-151): four modes, not "a playback run with a
