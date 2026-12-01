@@ -1,0 +1,9 @@
+VERIFY-LOCK=ACQUIRED owner=g02a-qcm4 pid=2189 dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock stale_after=900s
+QCM_RC=1
+SOURCE-RESTORED=PASS native/src/main.cpp sha256=46e53ab637bdbfce5ce54ecc1aa03eef9ce9fb150fd7457f1c622ed961baa86b native/src/capture_export.cpp sha256=806478c650cc7418345dcc282c4303c9d6115acc137504d11b4e4c2a4cc6f7dd
+MUTATION-RED-COUNT-TOTAL=8
+QUIET-CAPTURE-MUTATION=FAIL
+BI_RC=0
+BUILD-IDENTITY=PASS assertions=222 identity=exe-sha+HEAD+native-tree-sha head=445fa28de3cc evidence=/d/TF2_Native_Worktrees/t68-g02a/.scratch/g02a/identity
+AT_RC=0
+VERIFY-LOCK=RELEASED dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock

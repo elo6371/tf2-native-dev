@@ -1,0 +1,4 @@
+VERIFY-LOCK=ACQUIRED owner=g02a-warn pid=236 dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock stale_after=900s
+WARN_RC=0
+WARN-GATE=PASS new=0 fixed=0 same=0
+VERIFY-LOCK=RELEASED dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock

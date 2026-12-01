@@ -394,7 +394,15 @@ struct TraceScope {
 std::vector<std::string> comparableLines(const std::string& traceText) {
   std::vector<std::string> lines;
   for (const std::string& raw : splitLines(traceText)) {
-    const std::string normalized = stripTimingTokens(stripTimestamp(raw));
+    std::string normalized = stripTimingTokens(stripTimestamp(raw));
+    // The trace file's own path is a harness artifact, not a render fact: the
+    // normal and quiet runs necessarily write to different files. Mask only the
+    // path value; the `source=` field still has to match.
+    if (startsWith(normalized, "flag TRACE raw=")) {
+      const std::size_t sourceAt = normalized.find(" source=");
+      normalized = "flag TRACE raw=?" +
+        (sourceAt == std::string::npos ? std::string() : normalized.substr(sourceAt));
+    }
     if (!excludedFromComparison(normalized)) lines.push_back(normalized);
   }
   return lines;
