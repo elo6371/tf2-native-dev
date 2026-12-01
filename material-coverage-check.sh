@@ -784,23 +784,17 @@ echo "=== 7/8 the control: one batch, and the picture it has to reproduce ==="
 # batching added must disappear together, and the frame must fall back to the
 # picture the base commit produced -- measured on this host at
 # 65934eded901e43e6c98f28132760d0b4cb3777c2b5c65fe372ea4a75243da7c.
-CONTROL_BACKUP="$SCRATCH/world_tile_atlas.h.control.backup"
-cp native/include/world_tile_atlas.h "$CONTROL_BACKUP"
-CONTROL_HASH=$(git hash-object native/include/world_tile_atlas.h)
-if ! patch_in native/include/world_tile_atlas.h \
-    '  std::uint64_t budgetBytes = 384ull * 1024ull * 1024ull;' \
-    '  std::uint64_t budgetBytes = 210ull * 1024ull * 1024ull;  // control: one batch only'; then
-  echo "  CONTROL-SETUP=FAIL (the budget patch did not apply)"; cp "$CONTROL_BACKUP" native/include/world_tile_atlas.h
-  echo "MATERIAL-COVERAGE=FAIL"; exit 1
-fi
-if ! bash build-target.sh tf2_demo_native material_coverage_probe > "$SCRATCH/control.build" 2>&1; then
-  echo "  CONTROL-SETUP=FAIL (the rebuild failed)"
-  restore_source "$CONTROL_BACKUP" native/include/world_tile_atlas.h control "$CONTROL_HASH" tf2_demo_native material_coverage_probe || true
-  echo "MATERIAL-COVERAGE=FAIL"; exit 1
-fi
-CONTROL_PLAN=$("$PROBE" --map "$TF/maps/$MAP.bsp" --tf-root "$TF" 2>&1)
-echo "$CONTROL_PLAN" > "$OUT/control-one-batch.txt"
-run_product control "$DEMO" "$TICK"
+# 210 MiB is passed on the run, not compiled into the header: the header's
+# `budgetBytes` default is overwritten at runtime by
+# Renderer::atlasBudgetBytes() (native/src/native_renderer_world.cpp:1663), which
+# is why the old sed/rebuild could never move this arm. The flag is
+# `--texture-budget-mib <N>` (native/src/main.cpp:5314): N is MiB, the parser
+# accepts 64..65536 and exits 13 outside that, and a forced N is returned as
+# N * 1024 * 1024 with no 384 MiB floor. On this plan (batches of 64 + 64 + 13;
+# layerBytes=287445248, layers=145+64+64 MiB) batch 0 is charged
+# 3 * 67634176 = 202902528 bytes (193.5 MiB) and batch 1 is the next 67634176,
+# so 210 MiB admits batch 0 and ends the plan before batch 1 (258.0 MiB).
+run_product control "$DEMO" "$TICK" --texture-budget-mib 210
 CONTROL_LINE=$(grep -ao "gpu: world atlas-plan .*" "$TRACE_control" 2>/dev/null | head -1)
 assert_eq "control rc" "$RC_control" "0"
 assert_eq "control tiles" "$(rval "$CONTROL_LINE" tiled)" "64"
@@ -906,8 +900,6 @@ echo "$DELTA_BLEND" > "$OUT/coverage-delta-blend-off.txt"
 printf '%s\n' "$DELTA_BLEND" | sed 's/^/  /'
 assert_ge "pixels the blend switch moves" "$(rk "$DELTA_BLEND" changed)" "50000"
 assert_ge "largest channel delta" "$(rk "$DELTA_BLEND" max_channel_delta)" "32"
-restore_source "$CONTROL_BACKUP" native/include/world_tile_atlas.h control "$CONTROL_HASH" tf2_demo_native material_coverage_probe || {
-  echo "MATERIAL-COVERAGE=FAIL"; exit 1; }
 
 echo
 echo "=== 8/8 an include-only material owns the screen: the parse reaches the pixels ==="
