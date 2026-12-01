@@ -33,7 +33,7 @@
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `edff967f`（针对性修复 + CA-02c + G0-1 + 工具退役 + DB-3 已合入；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
+| 主分支 HEAD | `167f569c`（针对性修复 + CA-02c + G0-1 + 工具退役 + DB-3 已合入；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
 | 工作树与磁盘 | 14 棵工作树（含 2 棵历史树）；**D: 59 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |

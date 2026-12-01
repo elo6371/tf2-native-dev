@@ -1,10 +1,10 @@
-# TF2 Native 项目现状（2026-12-01 10:30 实测版）
+# TF2 Native 项目现状（2026-12-01 22:40 实测版）
 
 > 本文件取代 `docs/PROJECT-STATUS-2026-11-30.md` 与任何仍以 `dc20a862`（11-30 17:45）为 HEAD 的快照。仓库内 `docs/reports/MASTER-TASKLIST.md` 仍是唯一有效的任务清单。
 
 ## 0. 一句话状态
 
-Phase 1（LT-3 / LT-4 / LT-2 / chase）已全部合入并推送；`D-21` 整链正在收口——step 26 已证非回归，step 14 已按新 POV 录音重钉并通过，step 28 经场景核对判 NOT-VIABLE 保持 SKIP；主线未跑出完整的 `VERIFY-RELEASE=PASS 14/14`。
+Phase 1–3 的清单项今晚已基本关闭：D-21 定向红项清空（step 13/28 为具名 SKIP），CA-02c 消费者接入、DB-3 收尾、G0-1 设计、失效工具退役均已合入；主线 `167f569c`。剩余工程项只有 **G0-2..G0-4**（`main.cpp` 拆分）与最终 **`verify-release`**（按所有者指示未跑），另有 DB-4（v0.2）与两个所有者侧事项。
 
 ## 1. 仓库与 HEAD
 
@@ -12,8 +12,8 @@ Phase 1（LT-3 / LT-4 / LT-2 / chase）已全部合入并推送；`D-21` 整链�
 |---|---|
 | 工作区 | `D:/TF2_Native_Worktrees`（D 盘） |
 | 主树 / 分支 | `t117-merge` / `task/merge-all` |
-| 本地 HEAD | `5f27f120` |
-| 远端 `origin/task/merge-all` | `5f27f120`（一致） |
+| 本地 HEAD | `167f569c` |
+| 远端 `origin/task/merge-all` | `167f569c`（一致，含 105.3 MiB DB-3 基线） |
 | tracked dirty | 0 |
 | 磁盘 | D: 60 GB 可用（多棵干净构建占用约 44 GB） |
 
@@ -48,25 +48,41 @@ Phase 1（LT-3 / LT-4 / LT-2 / chase）已全部合入并推送；`D-21` 整链�
 | `task/d22` | `ac31aa1e` | 7 个门禁的配置隔离修复 + trap 时序 | `bash -n` / lint PASS；未逐个实跑 |
 | `task/gates` | `5d5126ae`（+ tail-pins 进行中） | WA-1 / DB-1 / CA-02b / DB-4 四门禁 + registry | 脚本与 self-test PASS；**pin 实跑进行中**；DB-4 因产品无 per-tick `brush: dyn` pose 行而 **blocked** |
 
-## 5. 未验证 / 待证项（UNVERIFIED）
+## 5. 未验证 / 待证项（UNVERIFIED，22:40 更新）
 
-1. LT-2：HDR `lump 54` 仅静态实现，未在真实 HDR-only 地图实测；PVS 当前 `pvs=none`；Source 强度 clamp 2.0 近灯可能过曝。
-2. LT-4：boost 像素需 `--tick 30000`；smooth 需 `--smooth-tick`；旧 `tools/lt4-ambient-*.sh` 已失效待退役。
-3. chase：l14 的 view-height 项 `NOT RUN`（c_baseplayer 路径无 `vh=`/`h=`）。
-4. D-21：完整 `verify-all` 30 步与 `verify-release` 仍未跑绿；step 29 world 半场、DB-3 基线/`.text` pin 需独立归因。
-5. CA-02c/CA-03/D-22/gates 均未合入主线。
+1. LT-2：HDR `lump 54` 仍只做了静态实现，未在真实 HDR-only 地图实测。
+2. `verify-release` 的 14/14 未跑；`verify-all` 自 18 PASS/11 红后未整链复跑（按所有者指示只跑红项，红项已逐项处置）。
+3. G0-2..G0-4（`main.cpp` 拆分）未开始；G0-1 设计已入库。
+4. `map-geometry-lighting-check.sh` 不在链内，单跑 16 条 FAIL：复核确认全部来自旧二进制 `a4089a62`（早于 `4526902d`），且多为 11 月以来真实画面/刷模型漂移与 open-sky 2× 平涂的仪器问题；不重钉，待缺失录像恢复后复核。
+5. DB-4 按 2026-12-01 15:19 裁决保持 BLOCKED 至 v0.2。
+6. step 13（observer-focus）/ step 28（几何半场）为具名 SKIP，不是 PASS。
 
-## 6. 下一步顺序
+## 6. 下一步顺序（22:40 更新）
 
-1. 完成 `task/gates` 的 pin 实跑（WA-1/DB-1/CA-02b）与 R1-b/c 判定；DB-4 保持 blocked。
-2. CA-02c：F 决定唯一角度插值算术（Euler vs slerp）后再接线。
-3. CA-03：补正式 ON 门禁（两族 OFF + ON 像素 + 变异）。
-4. D-22：逐个实跑受影响的隔离门禁。
-5. step 29 world 半场与 DB-3 基线归因。
-6. 最终 `verify-all` + `verify-release`（D-21 收口）。
+1. **G0-2a `capture_export`** → G0-2b `diagnostics`（tail-first；构建 + alpha/beta pin SAME + `quiet-capture`/`frame-capture` 锚点与变异 + `quality-audit`/`build-identity`/`audit-tree`）。
+2. G0-3 `hud_shell`；G0-4 `demo_session`；`main_cli`/`playback_loop`/`scene_frame` 暂缓（G0-5+，需单独裁决）。
+3. 最终 `verify-all` + `verify-release`（等所有者放行）。
+4. 所有者侧：第二台 Windows 机器（12-05 前）、M2 默认确认。
+5. DB-4 及 DB-1 保持 v0.2。
 
 ## 7. 对旧快照的纠偏
 
 - 旧快照 HEAD `dc20a862`（11-30 17:45）已被 `c833a91d → 78e9c2c7 → 681cdddd → a05937ed → 51fe6c4f → 47e2a589 → b1f87218 → 771a2a2e → c5cf6626 → 5f27f120` 取代。
 - 旧快照称 **D-95 1-LSB 抖动未定位、方向 A 待写裁决**；入库 `MASTER-TASKLIST` §3 已于 `b27ca295` 记为 **CLOSED（20/20 零容差 PASS，两族 pin SAME，REPIN 取消）**。以入库清单为准。
 - 旧快照的「LT-1/LT-3/LT-4/R1-d 已落地、LT-2 待落地」已过时：LT-2 与 chase 均已合入。
+
+## 8. 2026-12-01 晚间合入（针对性修复 + CA-02c + DB-3 + G0-1 + 工具退役）
+
+验证口径：按所有者指示**不再重跑整链**，只对红项/受影响门禁做锁内定向验证；两族 pin 在关键产品改动后均实测 SAME。
+
+| 项 | 提交 | 证据 |
+|---|---|---|
+| D-21 红项：step 3/8/10/23–26/27 修复 | `0e166807` | step 3 fixture=100、step 8 `noDraw=3 slotRead=7`、step 10 oracle `compared=40`、step 23–26 门禁自报 158/141/313/33、step 27 拆分交接时钟 |
+| step 27 进度占比度量 | `9cfb44b9` | `SPECTATE-CHECK=PASS`；瞬间切 1.000 / 单帧跳 0.957 负控仍红；移动目标 0.100 |
+| step 29 control 改 `--texture-budget-mib` + N07/ff79365b 归因重钉 | `722c59c4` | control `83/58/2`；m1 基线同步；`>=1` 选择器未动 |
+| `windingFacesViewer` 平面符号修复（诊断 CPU） | `4526902d` | include face-trace 28/28、distinct=1、`MATERIAL-COVERAGE=PASS`；两族 SAME |
+| step 13 / step 19 具名 `NOT-OBSERVED` | `769e8203` / `45d33044` | 变异仍红；step 13/28 计具名 SKIP |
+| **CA-02c 消费者接入**（P0 行读取器对等 + fractional tick + bracket + 写回；默认关） | `42192c7f` | P0 z 错配 1216→0；OFF 两族 SAME；ON `b7bb34e8…` ≠ OFF `60ad1620…`（1277 `src=lerp`）；变异 M1 `52f566c3…` 偏离基线；探针 54/146、CA-02b 门禁 PASS |
+| **G0-1 设计** | `63ea0a1d` | 20,618 行盘点、模块分解、43 个变异锚点/10 个结构 grep/盲区脚本清单 |
+| **失效工具退役** | `943a83ad` | LT-4 旧 harness 墓碑化并指向 `lt-clean-matte --mode lt4`；spectate m1/m6 `MUTATION-RED`；基线 PASS |
+| **DB-3 收尾** | `edff967f` | 基线 45 文件/105.3 MiB 哈希全匹配入库；`BRUSH-ENTITY=PASS sections=10`；四臂零漂移；S10 4/4 红；`.text` `78919a44…→6bb88252…`（归因 32 提交） |
