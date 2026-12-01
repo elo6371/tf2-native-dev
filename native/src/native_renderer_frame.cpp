@@ -934,7 +934,9 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         ? (worldLightmapStatus_ == WorldLightmapStatus::Unavailable ? 1.0f : worldLightmapIntensity_)
         : 1.0f,
       worldBumpEffective() ? 1.0f : 0.0f,
-      settings_.preset == QualityPreset::Standard && worldMaterialParams_.envMap && worldEnvTexture_.view() ? 1.0f : 0.0f,
+      // CA-03: lightmapFeatures.z was unused; it now carries the gamma/OVERBRIGHT
+      // decode arm so the constant buffer layout does not change.
+      worldLightmapGammaEncoded_ ? 1.0f : 0.0f,
       worldLightmapEnabled_ && worldLightmapTexture_.view() ? 1.0f : 0.0f);
     // The cube wins when it is there: it is the map's own environment rather
     // than a 2D projection of whatever $envmap named, and the capability layer

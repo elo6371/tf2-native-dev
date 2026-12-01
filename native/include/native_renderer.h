@@ -102,6 +102,9 @@ struct RenderSettings {
   // than a filter over it. CLI-only -- no ini writes this, so a run that does
   // not pass --worldlights-bsp on is the N21 renderer byte for byte.
   bool worldlightsBsp = false;
+  // CA-03: pack the world lightmap atlas with the Source gamma+OVERBRIGHT
+  // encoding (default false = the byte-identical linear path).
+  bool worldLightmapEncodeGamma = false;
   bool shadows = false;
   bool bumpMapping = false;
   // T27: the per-material feature passes. Deliberately separate from
@@ -1759,6 +1762,11 @@ public:
   // only; the product path never calls it.
   void setWorldLightmapEnabled(bool enabled) { worldLightmapEnabled_ = enabled; }
   bool worldLightmapEnabled() const { return worldLightmapEnabled_; }
+  // CA-03: whether the atlas THIS frame uploaded was gamma/OVERBRIGHT encoded.
+  // Set from the parsed map (only true when at least one face was packed), so
+  // the shader's decode cannot claim an encoding the bytes do not carry.
+  void setWorldLightmapGammaEncoded(bool encoded) { worldLightmapGammaEncoded_ = encoded; }
+  bool worldLightmapGammaEncoded() const { return worldLightmapGammaEncoded_; }
   // ---- T51: the custom HUD pass -----------------------------------------
   // A screen-space pass drawn AFTER the ViewModel pass and BEFORE the frame
   // capture, in its own viewport-scissored rectangles, with depth test and depth
@@ -3423,6 +3431,7 @@ private:
   WorldLightmapStatus worldLightmapStatus_ = WorldLightmapStatus::Unavailable;
   float worldLightmapIntensity_ = 1.0f;
   bool worldLightmapEnabled_ = true;
+  bool worldLightmapGammaEncoded_ = false;
   HRESULT lastError_ = S_OK;
   // F0-c: the armed fault plan (surface -> remaining hits; kFaultEveryCall never
   // decrements) and the refusal accounting the passes report. They sit next to
