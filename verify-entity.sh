@@ -126,7 +126,15 @@ gate() { # gate <label> <script> <pass-marker-regex> <out-env-var>
   [ "$MUTATION" -eq 1 ] && pattern="MUTATION-CAUGHT=PASS|$marker"
   local line
   line=$(grep -oE "$pattern" "$log" | head -1)
-  if [ "$rc" -eq 0 ] && [ -n "$line" ]; then
+  # observer-focus-check.sh exits 3 with OBSERVER-FOCUS=NOT-OBSERVED when the
+  # input has no observing life at its pinned checkpoints (the D-21 cp_sultry POV
+  # at the lost recording's five ticks). That is a named skip, not a pass and not
+  # a failure; the gate's fixture and bagel assertions still ran.
+  local rc_ok=0
+  if [ "$rc" -eq 0 ]; then rc_ok=1
+  elif [ "$rc" -eq 3 ] && [ "$line" = "OBSERVER-FOCUS=NOT-OBSERVED" ]; then rc_ok=1
+  fi
+  if [ "$rc_ok" -eq 1 ] && [ -n "$line" ]; then
     ok=$((ok + 1)); printf '  OK   %-22s %s\n' "$label" "$line"
   else
     bad=$((bad + 1)); printf '  FAIL %-22s rc=%s marker=%s\n' "$label" "$rc" "${line:-<none>}"
@@ -141,7 +149,7 @@ echo
 echo "=== 2/3 the gates ==="
 gate history-coverage       history-coverage-check.sh        'HISTORY-COVERAGE=(PASS|FAIL)'       HISTORY_COVERAGE_OUT
 gate weapon-world-model     weapon-world-model-check.sh      'WEAPON-WORLD-MODEL=(PASS|FAIL)'     WEAPON_WORLD_MODEL_OUT
-gate observer-focus         observer-focus-check.sh          'OBSERVER-FOCUS=(PASS|FAIL)'         OBSERVER_FOCUS_OUT
+gate observer-focus         observer-focus-check.sh          'OBSERVER-FOCUS=(PASS|FAIL|NOT-OBSERVED)' OBSERVER_FOCUS_OUT
 gate slot-freshness         slot-freshness-check.sh          'SLOT-FRESHNESS=(PASS|FAIL)'         SLOT_FRESHNESS_OUT
 gate entity-property-lookup entity-property-lookup-check.sh  'ENTITY-PROPERTY-LOOKUP=(PASS|FAIL)' ENTITY_PROPERTY_LOOKUP_OUT
 

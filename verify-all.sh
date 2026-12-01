@@ -658,18 +658,33 @@ step "13/30 observer focus (who a spectator is watching, and what it would cost)
 # and this pipeline read neither. Step 13 asserts the pair resolves, that it agrees
 # with the oracle's own packet, and -- because the obvious wiring is wrong on this
 # demo -- pins the distance it would move the camera, so the round's refusal to
-# follow is a measurement rather than an opinion. Run with --mutation too: both
-# compared values are nudged by one and have to go red.
+# follow is a measurement rather than an opinion. On the lost 07-02 POV those pins
+# were measured; the D-21 substitute does not contain that event at the pinned
+# checkpoints, so the gate reports NOT-OBSERVED (exit 3) and this step counts it as
+# a named skip. Run with --mutation too: three compared values are nudged by one
+# and have to go red (the grid and bagel readings when the POV half is not observed).
 OBFOCUS="$OUT/13-observer-focus.txt"
 OBSERVER_FOCUS_POV="$D21_POV_DEMO" bash observer-focus-check.sh > "$OBFOCUS" 2>&1
+OB_RC=$?
 cat "$OBFOCUS"
 OB_OK=$(grep -c '^  OK   ' "$OBFOCUS" || true)
 OB_DIV=$(sed -n 's/^camera-to-target distance = \([0-9]*\) units.*/\1/p' "$OBFOCUS" | head -1)
-if grep -q 'OBSERVER-FOCUS=PASS' "$OBFOCUS" && [ "${OB_OK:-0}" -gt 0 ] \
+# The D-21 cp_sultry POV does not contain the lost recording's observing life at
+# the five pinned checkpoints: its recorder is entity 9 and reads mode 0 there
+# (measured 2026-12-01; the gate's own NOT-OBSERVED lines carry the numbers). The
+# gate exits 3 and names the reason. That is a named skip, not a pass and not a
+# FAIL -- a gate that cannot look must not be scored as either. The fixture and
+# bagel halves inside it still asserted.
+if [ "$OB_RC" -eq 3 ] && grep -q 'OBSERVER-FOCUS=NOT-OBSERVED' "$OBFOCUS"; then
+  OB_NOT=$(grep -m1 '^NOT-OBSERVED ' "$OBFOCUS" | sed 's/^NOT-OBSERVED //')
+  echo "OBSERVER-FOCUS=NOT-OBSERVED ($OB_NOT)"
+  skip_all=$((skip_all + 1))
+  if [ -n "$skip_names" ]; then skip_names="$skip_names,OBSERVER-FOCUS"; else skip_names="OBSERVER-FOCUS"; fi
+elif grep -q 'OBSERVER-FOCUS=PASS' "$OBFOCUS" && [ "${OB_OK:-0}" -gt 0 ] \
    && [ "${OB_DIV:-0}" -gt 0 ]; then
   echo "OBSERVER-FOCUS=PASS (assertions_ok=$OB_OK, camera-to-target=${OB_DIV}u)"
 else
-  echo "OBSERVER-FOCUS=FAIL (assertions_ok=${OB_OK:-0}, camera-to-target=${OB_DIV:-0})"; rc_all=1
+  echo "OBSERVER-FOCUS=FAIL (rc=${OB_RC:-?}, assertions_ok=${OB_OK:-0}, camera-to-target=${OB_DIV:-0})"; rc_all=1
 fi
 # The gate's own mutation lives inside step 13 rather than in mutate.sh, because the
 # case it guards did not ship: there is no source line to reinstate, so what has to

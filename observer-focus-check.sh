@@ -16,11 +16,13 @@
 #
 # What it measured
 # ----------------
-#   POV, archive checkpoints 53539 and 53976: the recorder (entity 18 -- the demo's
-#     own setview target, the entity carrying DT_LocalPlayerExclusive in every
-#     packet, and the entity whose own origin the recorded camera sits on) declares
-#     mode 4, target handle 1775619 == index 3 | serial 867 << 11, holding that for
-#     the whole 437-tick stretch before it respawns by 54747.
+#   POV of the LOST 2026-07-02 recording, archive checkpoints 53539 and 53976: its
+#     recorder (entity 18 -- the demo's own setview target, the entity carrying
+#     DT_LocalPlayerExclusive in every packet, and the entity whose own origin the
+#     recorded camera sits on) declares mode 4, target handle 1775619 == index 3 |
+#     serial 867 << 11, holding that for the whole 437-tick stretch before it
+#     respawns by 54747. The D-21 cp_sultry substitute does not contain this event
+#     at these checkpoints; see the measured block at OBSERVER_FOCUS_POV.
 #   That camera (dem_cmdinfo at demo tick 37677, which the oracle's packet list
 #     pairs with server tick 54000) sits at x=-1112.031250 y=505.593719
 #     z=459.031250, and its pitch, 13.764709, is byte-identical to the recorder's
@@ -96,6 +98,14 @@
 #      m_iObserverMode = 1 and m_hObserverTarget = 606217 for entity 18, and both
 #      come out of this decoder's own snapshot of the same packet.
 #
+# Items 2-4 are the event the LOST 07-02 recording contained. When the input does
+# not reproduce that event at the five pinned checkpoints -- the D-21 cp_sultry
+# POV does not (its recorder is entity 9 and is mode 0 at all five) -- the gate
+# does NOT lower the row expectation or pin mode-0 rows. It prints NOT-OBSERVED
+# and exits 3, after still asserting the fixture and the bagel recording. The
+# measured cp_sultry readings and the reason a re-anchor is not a re-pin are at
+# the OBSERVER_FOCUS_POV definition below.
+#
 # What is NOT asserted, and why
 # -----------------------------
 # There is no "camera == targetOrigin" assertion. Measured on the POV demo it is
@@ -116,10 +126,18 @@
 # camera there to compare against. That fact is printed, not asserted past.
 #
 # Usage: bash observer-focus-check.sh [--mutation]
-#   --mutation nudges three compared values by one each -- the oracle's expected mode,
-#   the pinned divergence, and the census's follow-checkpoint count -- and requires all
-#   three assertions to go red, so each of them is shown able to fail.
+#   --mutation nudges three compared values by one each and requires all three
+#   assertions to go red, so each of them is shown able to fail. When the POV
+#   window is observed the three are the oracle's expected mode, the pinned
+#   divergence and the census's follow-checkpoint count; when it is NOT-OBSERVED
+#   they are the archive grid and the two bagel readings (the values this input
+#   actually compares).
 # Exit:  0 = every assertion held (or, with --mutation, all three went red).
+#        3 = NOT-OBSERVED: the input has no observing life at the five pinned
+#            checkpoints, so the POV half asserted nothing. The fixture and the
+#            bagel recording still ran and still asserted. Never counted as a
+#            pass, and never faked by lowering the row expectation.
+#        1 = a real assertion failed.
 set -uo pipefail
 cd "$(dirname "$0")"
 
@@ -144,7 +162,44 @@ BAGEL="D:/TF2_Demo_Player/testdata/demos/4a9bfb9276509d0ec5f5fdc722a95b17_match-
 # starts after them (docs/GATE-UNBLOCK-2026-11-22.md §3.2), which is why this
 # step stayed red. TF2_POV_DEMO still relocates the whole family, and this gate's
 # own default is unchanged.
+#
+# 2026-12-01 (D-21 step 13): the D-21 recording was measured under the lock with
+# this tree's probe before any pin was touched:
+#
+#   entity_model_probe --tf-root $TF --demo $OBSERVER_FOCUS_POV \
+#     --observer-focus-at 51900,53400,53976,54747,55394 --entity 18
+#     -> status=checkpoint resolved=50458/52790/52790/54055/54055, ZERO
+#        `observer entity=18` rows (examined=0). Entity 18 is the LOST 07-02
+#        recording's recorder; it does not exist in any of cp_sultry's three
+#        resolved snapshots. The FATAL this gate used to print said "got 1":
+#        that 1 was an arithmetic artifact of `printf '%s\n' "$ROWS" | wc -l`,
+#        which counts one newline even when ROWS is empty (`grep -c .` reads 0).
+#
+#   entity_model_probe ... --observer-focus-at 51900,... --entity 9
+#     -> five rows, mode=0 on all five, summary withMode=5 modeNonZero=0
+#        follows=0. Entity 9 is this recording's recorder -- the local player
+#        (slot-freshness-check.sh:57 pins it as such). So the same window has
+#        five rows but no observation to assert.
+#
+#   Scanning all 96 archive checkpoints for entity 9 shows this recording DOES
+#   observe in-eye elsewhere: 13 checkpoints with mode != 0 and 11 with a
+#   followed target, first at server tick 18032. But those are LIVE in-eye
+#   follows with a moving cmdinfo camera -- at checkpoint 45908 (demo tick
+#   44940) the recorded camera origin changes every ten demo ticks -- not the
+#   HELD deathcam whose 45-unit subtraction section 3 pins. Re-anchoring the five
+#   checkpoints to that event would change what the gate asserts, not re-pin it.
+#
+#   Therefore the POV half reports NOT-OBSERVED on the D-21 input instead of
+#   FATAL, and does not lower the row expectation or pin the five mode-0 rows as
+#   a pass. The in-eye pins below still describe the lost recording's event and
+#   remain the assertion's semantics for any input that reproduces it; they are
+#   skipped (not faked) when the input does not. The fixture and the bagel
+#   recording -- which carries a real in-eye pair -- still run and still assert.
 POV="${OBSERVER_FOCUS_POV:-${TF2_POV_DEMO:-E:/demo测试/cp_process_f12/POV/autorecord_2026-09-03_21-05-39.dem}}"
+# The recorder is the local player. It was entity 18 on the lost 07-02 recording;
+# on the D-21 cp_sultry POV it is entity 9 (slot-freshness-check.sh:57).
+POV_RECORDER=9
+POV_ROWS_EXPECTED=5
 OUT="${OBSERVER_FOCUS_OUT:-evidence/observer-focus}"
 mkdir -p "$OUT"
 
@@ -193,22 +248,52 @@ assert_eq "fixture follows (in-eye + chase only, not the deathcam)" "$(field "$F
 
 echo
 echo "=== 2/4 POV -- the recorder's observing life, with the tick each answer came from ==="
-# Five queries, one run. --entity 18 walks only the recorder's row; `resolved` is
-# printed by the probe rather than inferred, because an archive answer is stale by
-# construction and comparing values across instants compares nothing.
-"$PROBE" --tf-root "$TF" --demo "$POV" --observer-focus-at 51900,53400,53976,54747,55394 --entity 18 \
+# Five queries, one run, over the recorder's own row. The recorder is the local
+# player -- entity 18 on the lost 07-02 recording, entity 9 on the D-21 cp_sultry
+# POV (POV_RECORDER). `resolved` is printed by the probe rather than inferred,
+# because an archive answer is stale by construction and comparing values across
+# instants compares nothing.
+"$PROBE" --tf-root "$TF" --demo "$POV" --observer-focus-at 51900,53400,53976,54747,55394 --entity "$POV_RECORDER" \
   > "$OUT/pov.json" 2> "$OUT/pov-row.txt"
 cat "$OUT/pov-row.txt"
-ROWS=$(grep '^  observer entity=18 ' "$OUT/pov-row.txt")
-if [ "$(printf '%s\n' "$ROWS" | wc -l)" -ne 5 ]; then
-  echo "FATAL: expected 5 observer rows for entity 18, got $(printf '%s\n' "$ROWS" | wc -l)"
-  exit 1
-fi
+ROWS=$(grep "^  observer entity=$POV_RECORDER " "$OUT/pov-row.txt")
+# grep -c . counts non-empty lines. `printf '%s\n' "$ROWS" | wc -l` counts ONE
+# newline even when ROWS is empty, which is exactly where the old "got 1" came
+# from; entity 18's true row count on cp_sultry is 0.
+ROW_N=$(printf '%s\n' "$ROWS" | grep -c .)
 RESOLVED=$(sed -n 's/^observer-focus at tick=[0-9]* status=[^ ]* resolved=\([0-9]*\) .*/\1/p' "$OUT/pov-row.txt" | tr '\n' ' ')
+STATUSES=$(sed -n 's/^observer-focus at tick=[0-9]* status=\([^ ]*\).*/\1/p' "$OUT/pov-row.txt" | sort -u | tr '\n' ' ')
 echo "resolved ticks: $RESOLVED"
+echo "statuses: $STATUSES"
+SUM=$(grep '^observer-focus-summary' "$OUT/pov-row.txt")
+POV_FOLLOWS=$(field "$SUM" follows)
+POV_MODE_NZ=$(field "$SUM" modeNonZero)
+POV_WITH_MODE=$(field "$SUM" withMode)
+echo "recorder entity=$POV_RECORDER: rows=$ROW_N withMode=$POV_WITH_MODE modeNonZero=$POV_MODE_NZ follows=$POV_FOLLOWS"
+# OBSERVED means this window actually contains the event the assertions below are
+# about: five rows AND at least one followed observer target. Five mode-0 rows are
+# a reading, but they are not an observation; pinning them would turn "nothing was
+# observed" into a pass, so that case is reported NOT-OBSERVED instead.
+OBSERVED=0
+if [ "$ROW_N" -eq "$POV_ROWS_EXPECTED" ] && [ "${POV_FOLLOWS:-0}" -gt 0 ]; then
+  OBSERVED=1
+fi
 # Pinned, so a change in the archive's thinning shows up here instead of silently
-# moving the readings below.
-assert_eq "resolved ticks (archive grid, in query order)" "$RESOLVED" "51742 53075 53976 54747 55394 "
+# moving the readings below. The grid is cp_sultry's thinned archive (96
+# checkpoints over 959..186200, median gap 2068). A recording whose queries do not
+# land on this grid is a different input, not a NOT-OBSERVED case.
+GRID_EXPECT="50458 52790 52790 54055 54055 "
+if [ "$MUTATION" -eq 1 ] && [ "$OBSERVED" -eq 0 ]; then
+  # With no in-eye event to perturb, the three perturbations land on the values
+  # this input actually compares: the archive grid, and the two bagel readings
+  # below. All three must go red, as in the observed path.
+  GRID_EXPECT="51742 53075 53976 54747 55394 "
+  echo "mutation: expected archive grid perturbed to '$GRID_EXPECT'"
+fi
+assert_eq "all five queries resolved through the archive" "$STATUSES" "checkpoint "
+assert_eq "resolved ticks (archive grid, in query order)" "$RESOLVED" "$GRID_EXPECT"
+
+if [ "$OBSERVED" -eq 1 ]; then
 R1=$(printf '%s\n' "$ROWS" | sed -n '1p')
 assert_eq "row 1 mode (alive between deaths)" "$(field "$R1" mode)" "0"
 assert_eq "row 1 follows" "$(field "$R1" follows)" "0"
@@ -235,13 +320,25 @@ assert_eq "row 4 follows" "$(field "$R4" follows)" "0"
 R5=$(printf '%s\n' "$ROWS" | sed -n '5p')
 assert_eq "row 5 mode (live window, tick-exact)" "$(field "$R5" mode)" "0"
 assert_eq "row 5 follows" "$(field "$R5" follows)" "0"
-SUM=$(grep '^observer-focus-summary' "$OUT/pov-row.txt")
 assert_eq "POV ticks walked" "$(field "$SUM" ticks)" "5"
 assert_eq "POV entities examined" "$(field "$SUM" examined)" "5"
 assert_eq "POV follows total" "$(field "$SUM" follows)" "1"
+else
+  echo "NOT-OBSERVED: recorder entity $POV_RECORDER has $ROW_N/$POV_ROWS_EXPECTED rows but follows=$POV_FOLLOWS (withMode=$POV_WITH_MODE modeNonZero=$POV_MODE_NZ) at the five pinned checkpoints"
+  echo "NOT-OBSERVED: the lost recording's observing life (in-eye mode 4, a followed target, the held-deathcam subtraction) is absent from this window"
+  echo "NOT-OBSERVED: the row expectation is not lowered and no mode-0 row is pinned as a pass; the recording's in-eye events elsewhere are live follows, not the held deathcam section 3 asserts"
+fi
 
 echo
 echo "=== 3/4 the divergence -- what following the target would cost ==="
+# These pins describe the LOST 07-02 recording's event (entity 18, server tick
+# 53976, demo tick 37677, 45 units). They are the assertion's semantics, and are
+# reached only when the input actually reproduces an observing life at the five
+# checkpoints. The D-21 cp_sultry POV does not: its recorder is entity 9, it is
+# mode 0 at all five, and its in-eye events elsewhere are live follows with a
+# moving camera (see the measured block at the POV variable), so this block
+# reports NOT-OBSERVED instead of pinning a different event's numbers.
+if [ "$OBSERVED" -eq 1 ]; then
 # The recorded camera at demo tick 37677: the oracle's packet list pairs that demo
 # tick with server tick 54000, and the probe's answer for 54000 resolves to
 # checkpoint 53976, so the two instants are 24 ticks apart instead of misaligned.
@@ -346,15 +443,29 @@ E3_NONLOCAL=$(sed -n 's/.*DT_TFNonLocalPlayerExclusive\.m_vecOrigin type=3 x=\([
 echo "entity 3 m_nTickBase=$E3_TICKBASE against checkpoint 53976; the slot the rule now takes reads $E3_NONLOCAL"
 assert_eq "entity 3 tickbase (2379 ticks behind the checkpoint)" "$E3_TICKBASE" "51597"
 assert_eq "entity 3 chosen-slot x,y (the one ~45 units from the camera)" "$E3_NONLOCAL" "-1112.000000,461.250000"
+else
+  echo "NOT-OBSERVED: camera-to-target divergence not measurable -- the recorder has no followed target in this window, so there is no targetOrigin to subtract"
+  echo "NOT-OBSERVED: the follow census is not run -- an unobserved recorder cannot answer who the pair names"
+fi
 # Bagel, where the same divergence is zero and therefore harmless -- which is why the
 # rank rule went unchallenged for a round. It has no recorded camera anywhere near
-# its entity window, so no camera claim is made for it.
+# its entity window, so no camera claim is made for it. This half is a different
+# recording and runs whether or not the POV window observed anything.
 "$PROBE" --tf-root "$TF" --demo "$BAGEL" --observer-focus-at 129277 --entity 1 \
   > "$OUT/bagel.json" 2> "$OUT/bagel-row.txt"
 cat "$OUT/bagel-row.txt"
 B=$(grep '^  observer entity=1 ' "$OUT/bagel-row.txt")
-assert_eq "bagel mode (in-eye)" "$(field "$B" mode)" "4"
-assert_eq "bagel targetIndex" "$(field "$B" targetIndex)" "3"
+BMODE_EXPECT=4
+BIDX_EXPECT=3
+if [ "$MUTATION" -eq 1 ] && [ "$OBSERVED" -eq 0 ]; then
+  # No in-eye event to perturb on the POV side, so the mutation perturbs the two
+  # compared bagel values in addition to the archive grid above. Three reds total.
+  BMODE_EXPECT=$((BMODE_EXPECT + 1))
+  BIDX_EXPECT=$((BIDX_EXPECT + 1))
+  echo "mutation: bagel expectations perturbed to mode=$BMODE_EXPECT index=$BIDX_EXPECT"
+fi
+assert_eq "bagel mode (in-eye)" "$(field "$B" mode)" "$BMODE_EXPECT"
+assert_eq "bagel targetIndex" "$(field "$B" targetIndex)" "$BIDX_EXPECT"
 assert_eq "bagel follows" "$(field "$B" follows)" "1"
 assert_eq "bagel selfOrigin == targetOrigin (why the rank rule looks fine there)" \
   "$(field "$B" selfOrigin)" "$(field "$B" targetOrigin)"
@@ -363,6 +474,10 @@ echo "(no camera comparison for bagel: its dem_cmdinfo stream ends at demo tick 
 
 echo
 echo "=== 4/4 oracle witness (tf_demo_parser, independent of this decoder) ==="
+# This witness is the lost 07-02 recording's death packet (demo tick 33242,
+# entity 18). The D-21 recording has no entity 18 at these checkpoints, so the
+# same packet cannot witness the pair; it is not faked with another entity.
+if [ "$OBSERVED" -eq 1 ]; then
 # Demo tick 33242 is the packet where the recorder dies, so the mode is written
 # there for the first time and a Preserve update carries it. Both values are read
 # out of entity 18's own block: a plain -A window runs into the next entity's
@@ -397,19 +512,39 @@ assert_eq "witness target handle (packed)" "$(field "$D" targetHandle)" "$O_TARG
 assert_eq "witness handle -> index" "$(field "$D" targetIndex)" "9"
 assert_eq "witness handle -> serial" "$(field "$D" targetSerial)" "296"
 assert_eq "witness answers deathcam, not a follow" "$(field "$D" follows)" "0"
+else
+  echo "NOT-OBSERVED: the oracle witness's demo tick 33242 / entity 18 belongs to the lost recording; this input has no entity 18 at the pinned checkpoints, so no oracle packet is compared"
+fi
 
 echo
 if [ "$MUTATION" -eq 1 ]; then
-  # Three perturbations, one per compared value: the pinned divergence, the oracle's
-  # expected mode, and the census's checkpoint count. All three have to land. A single
-  # red line would let a perturbation that fired for the wrong reason pass as a caught
-  # one, which is exactly how a gate stops testing what it claims to test.
+  # Three perturbations, one per compared value, all three have to land. When the
+  # POV window is observed they are the pinned divergence, the oracle's expected
+  # mode, and the census's checkpoint count. When it is NOT-OBSERVED they are the
+  # archive grid and the two bagel readings (see sections 2 and 3), because those
+  # are the values this input actually compares. A single red line would let a
+  # perturbation that fired for the wrong reason pass as a caught one, which is
+  # exactly how a gate stops testing what it claims to test.
   if [ "$bad" -eq 3 ]; then
     echo "MUTATION-CAUGHT=PASS (3/3 perturbations went red)"
     exit 0
   fi
   echo "MUTATION-CAUGHT=FAIL (expected 3 red lines, saw $bad)"
   exit 1
+fi
+# A gate that cannot look must not report a pass, and must not be scored as a
+# FAIL either: exit 3 with a named NOT-OBSERVED line (the world-geometry SKIP
+# convention). The fixture and bagel assertions above did run; only the POV half
+# has nothing to witness on this recording at these checkpoints. A control
+# assertion going red (wrong input, unreadable probe, broken bagel) is a FAIL,
+# never a NOT-OBSERVED.
+if [ "$OBSERVED" -eq 0 ]; then
+  if [ "$fail" -ne 0 ]; then
+    echo "OBSERVER-FOCUS=FAIL (NOT-OBSERVED path, but a control assertion above failed)"
+    exit 1
+  fi
+  echo "OBSERVER-FOCUS=NOT-OBSERVED (fixture and bagel assertions ran; POV half not witnessed by this input)"
+  exit 3
 fi
 # D-72 (D68-SCAN K3): floor = 38, i.e. 83% of the measured 46 (2026-11-09,
 # RUN13-VERIFY-ALL/verify-all.log). A focus case that stopped running used to
