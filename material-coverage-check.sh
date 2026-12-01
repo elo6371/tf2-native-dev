@@ -102,6 +102,22 @@
 # hidden, not lost. The identity drawn+hidden==input is asserted below so a
 # later visibility change cannot be mistaken for lost geometry.
 #
+# RE-PIN 2026-12-01 (N07 patch includes + ff79365b displacement edge; step 29).
+# Five world-side readings and the control frame moved for two known, independent
+# reasons, and the control mechanism itself moved to an explicit CLI budget:
+#   * N07 (0dfcd356/6f3aa8fc, 2026-11-15) makes patch-include VMTs resolve, so the
+#     material set grew 112 -> 144 with batches 2 -> 3, beyond-old-ceiling
+#     48 -> 80 and $bumpmap declared 50 -> 57. That same change is why the >=1
+#     selector below is UNCHANGED: it was written for exactly this shape.
+#   * ff79365b (2026-11-21) makes the relative displacement edge cap emit the last
+#     patches, so input/drawn triangles 242109/216114 -> 242361/216366 (+252).
+#   * the control's budget is now passed as --texture-budget-mib 210 instead of
+#     sed-patching world_tile_atlas.h (whose default the renderer had been
+#     overriding). At the current planner 210 MiB admits tiles=83 refused=58
+#     batches=2 (was 64/77/1 under the old 64+64+13 plan) and changes 17728 px.
+# The include-only-material face trace (points 28, distinct 1) is deliberately NOT
+# re-pinned: it reads 0/0 and is a real diagnostic drift under investigation.
+#
 # BUILD FIRST
 #   bash build-target.sh tf2_demo_native material_coverage_probe
 #
@@ -505,7 +521,7 @@ REAL_RC=$?
 echo "$REAL" > "$OUT/probe-$MAP.txt"
 assert_eq "probe rc" "$REAL_RC" "0"
 assert_eq "distinct materials" "$(kv "$REAL" map.distinctMaterials)" "148"
-assert_eq "materials with pixels" "$(kv "$REAL" plan.tiled)" "112"
+assert_eq "materials with pixels" "$(kv "$REAL" plan.tiled)" "144"
 # The claim this round is built on: nothing the planner was handed is dropped.
 # 148 - 112 = 36 materials the *fetch* refused earlier (4 missing VMT, 31 with no
 # $basetexture, 1 missing VTF); the planner itself refuses none.
@@ -517,13 +533,13 @@ assert_eq "materials with pixels" "$(kv "$REAL" plan.tiled)" "112"
 # two numbers are asserted separately on purpose -- reading either as the other's
 # expected value is what a re-pin would get wrong.
 assert_eq "materials refused by the planner" "$(kv "$REAL" plan.refused)" "0"
-assert_eq "batches" "$(kv "$REAL" plan.batches)" "2"
+assert_eq "batches" "$(kv "$REAL" plan.batches)" "3"
 assert_eq "budget refusals" "$(kv "$REAL" plan.refusedBudget)" "0"
 assert_eq "malformed refusals" "$(kv "$REAL" plan.refusedMalformed)" "0"
 assert_eq "duplicate refusals" "$(kv "$REAL" plan.refusedDuplicate)" "0"
 # The number the old ceiling would have produced, measured against the same
 # material list: 48 materials were behind the 64-tile wall on this map.
-assert_eq "materials beyond the old ceiling" "$(kv "$REAL" plan.beyondOldCap)" "48"
+assert_eq "materials beyond the old ceiling" "$(kv "$REAL" plan.beyondOldCap)" "80"
 assert_eq "expected material is tiled" "$(kv "$REAL" expect.reason)" "tiled"
 # Coverage order puts the map's largest surface first, so the probe's slot and
 # the product's tile line have to name the same batch for the same material.
@@ -531,7 +547,7 @@ assert_eq "expected material is in batch 0" "$(kv "$REAL" expect.batch)" "0"
 # The four shader features the task names. Each is refused with a reason, not
 # dropped: `declared` is what the VMTs ask for, and the reason says what the
 # pass would have to grow to honour it.
-assert_eq "features: \$bumpmap declared" "$(kv "$REAL" feature.bumpmap.declared)" "50"
+assert_eq "features: \$bumpmap declared" "$(kv "$REAL" feature.bumpmap.declared)" "57"
 assert_eq "features: \$bumpmap2 declared" "$(kv "$REAL" feature.bumpmap2.declared)" "1"
 assert_eq "features: \$ssbump declared" "$(kv "$REAL" feature.ssbump.declared)" "41"
 assert_ge "features: \$detail declared" "$(kv "$REAL" feature.detail.declared)" "40"
@@ -670,7 +686,7 @@ assert_ge "slot-0 binds" "$(rval "$ISO" slot0Binds)" "2"
 # did. 193508 was the orbit camera's reading on ea97815 before T80 moved the held
 # camera off the world origin; 184961 was the reading after T80; 216114 is the
 # reading on this tree after 10d1355 tightened the PVS row decode (I-24).
-assert_eq "triangles drawn" "$(rval "$VIS" drawnTriangles)" "216114"
+assert_eq "triangles drawn" "$(rval "$VIS" drawnTriangles)" "216366"
 # The identity that separates "the mask got stricter" from "geometry went
 # missing": every input triangle is either drawn or hidden, never neither. The
 # input count is pinned too, so a change that shrinks both sides cannot pass by
@@ -678,7 +694,7 @@ assert_eq "triangles drawn" "$(rval "$VIS" drawnTriangles)" "216114"
 VIS_DRAWN=$(rval "$VIS" drawnTriangles)
 VIS_HIDDEN=$(rval "$VIS" hiddenTriangles)
 VIS_INPUT=$(rval "$VIS" inputTriangles)
-assert_eq "input triangles" "${VIS_INPUT:-<none>}" "242109"
+assert_eq "input triangles" "${VIS_INPUT:-<none>}" "242361"
 assert_eq "drawn + hidden == input" "$(( ${VIS_DRAWN:-0} + ${VIS_HIDDEN:-0} ))" "${VIS_INPUT:-<none>}"
 # ---- T96: the world alpha path ------------------------------------------------
 # The alpha path has four readings -- what the VMTs declare, what the atlas
@@ -797,10 +813,10 @@ echo "=== 7/8 the control: one batch, and the picture it has to reproduce ==="
 run_product control "$DEMO" "$TICK" --texture-budget-mib 210
 CONTROL_LINE=$(grep -ao "gpu: world atlas-plan .*" "$TRACE_control" 2>/dev/null | head -1)
 assert_eq "control rc" "$RC_control" "0"
-assert_eq "control tiles" "$(rval "$CONTROL_LINE" tiled)" "64"
-assert_eq "control refused" "$(rval "$CONTROL_LINE" refused)" "77"
-assert_eq "control refusals are budget refusals" "$(rval "$CONTROL_LINE" budget)" "77"
-assert_eq "control batches" "$(rval "$CONTROL_LINE" batches)" "1"
+assert_eq "control tiles" "$(rval "$CONTROL_LINE" tiled)" "83"
+assert_eq "control refused" "$(rval "$CONTROL_LINE" refused)" "58"
+assert_eq "control refusals are budget refusals" "$(rval "$CONTROL_LINE" budget)" "58"
+assert_eq "control batches" "$(rval "$CONTROL_LINE" batches)" "2"
 # The refusal has to name, by SET, every material the control could not admit --
 # not merely the ones the second atlas happened to hold. `comm -23` is a set
 # difference: in the full run, not in the control's tile table.
@@ -816,12 +832,12 @@ printf '%s\n' "$TILES" | awk '$2>=1 {print $1}' | sort > "$SCRATCH/beyond-cap.$R
 tiles_of "$TRACE_control" | awk '{print $1}' | sort > "$SCRATCH/control-tiles.$RUN_TAG.txt"
 comm -23 "$SCRATCH/beyond-cap.$RUN_TAG.txt" "$SCRATCH/control-tiles.$RUN_TAG.txt" \
   > "$SCRATCH/control-refused.$RUN_TAG.txt"
-assert_eq "materials the control refused" "$(grep -c . "$SCRATCH/control-refused.$RUN_TAG.txt")" "77"
+assert_eq "materials the control refused" "$(grep -c . "$SCRATCH/control-refused.$RUN_TAG.txt")" "58"
 # ...and every one of them is a named refusal in the table, not a missing row.
 CONTROL_REFUSED_ROWS=$(refused_of "$TRACE_control" | grep -c .)
 CONTROL_BUDGET_ROWS=$(grep -ao "gpu: world tile .*" "$TRACE_control" | grep -c "reason=atlas-budget")
-assert_eq "control rows that name a refusal" "$CONTROL_REFUSED_ROWS" "77"
-assert_eq "control rows refused for budget" "$CONTROL_BUDGET_ROWS" "77"
+assert_eq "control rows that name a refusal" "$CONTROL_REFUSED_ROWS" "58"
+assert_eq "control rows refused for budget" "$CONTROL_BUDGET_ROWS" "58"
 # And the picture. Two separate facts, because they are no longer the same one.
 #   - the control frame equals the full frame BYTE FOR BYTE at this pose. With 59
 #     materials refused to the flat fallback that is only possible because none of
@@ -894,7 +910,7 @@ printf '%s\n' "$DELTA" | sed 's/^/  /'
 # control frame's own refused set is unchanged; the visible subset of the same
 # 77 refusals moved with the tightened mask, and the same reading was reproduced
 # on the pre-I-23 exe 6b310b70 (see the RE-PIN 2026-11-13 note at the top).
-assert_eq "pixels the control frame changes" "$(rk "$DELTA" changed)" "89488"
+assert_eq "pixels the control frame changes" "$(rk "$DELTA" changed)" "17728"
 DELTA_BLEND=$(frame_diff "$BMP_full" "$BMP_noblend")
 echo "$DELTA_BLEND" > "$OUT/coverage-delta-blend-off.txt"
 printf '%s\n' "$DELTA_BLEND" | sed 's/^/  /'
@@ -971,19 +987,19 @@ if [ "$MUTATION" -eq 1 ]; then
   fi
 
   # ---- m1: the budget stops the batching after one batch --------------------
-  # This is the old ceiling, rebuilt out of new parts: one atlas, 64 tiles, the
-  # other 77 materials untextured. Every count that existed before this round
+  # This is the old ceiling, rebuilt out of new parts: the 210 MiB cap admits 83
+  # tiles, the other 58 materials untextured. Every count that existed before this round
   # stays green -- the atlas is bound, the fetch reports no cap -- and the
   # coverage claim is what goes red. Already run above as the control; the
-  # defect is the *forward* assertion that tiled=141, which the control's 64
+  # defect is the *forward* assertion that tiled=141, which the control's 83
   # fails.
   echo "--- m1: the budget admits one batch (the old 64-tile ceiling, rebuilt)"
   if [ "$(rval "$CONTROL_LINE" tiled)" = "141" ]; then
     echo "  MUTATION-CAUGHT=FAIL (m1: the control still tiled every material)"
     echo "MATERIAL-COVERAGE-MUTATION=FAIL"; exit 1
   fi
-  if [ "$(rval "$CONTROL_LINE" tiled)" = "64" ] && [ "$(rval "$CONTROL_LINE" refused)" = "77" ]; then
-    echo "  MUTATION-CAUGHT=PASS (m1: tiled=64 refused=77 while the forward run read 141/0)"
+  if [ "$(rval "$CONTROL_LINE" tiled)" = "83" ] && [ "$(rval "$CONTROL_LINE" refused)" = "58" ]; then
+    echo "  MUTATION-CAUGHT=PASS (m1: tiled=83 refused=58 while the forward run read 141/0)"
   else
     echo "  MUTATION-CAUGHT=FAIL (m1: tiled=$(rval "$CONTROL_LINE" tiled) refused=$(rval "$CONTROL_LINE" refused))"
     echo "MATERIAL-COVERAGE-MUTATION=FAIL"; exit 1
