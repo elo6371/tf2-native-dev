@@ -124,6 +124,13 @@ constexpr unsigned kGameplayFxPartAll = 31u;
 inline bool g_cliGameplayFx = false;
 inline unsigned g_cliGameplayFxParts = kGameplayFxPartAll;
 inline int g_cliGameplayFxUberSource = 0;
+// CA-02c (task-24): single-point entity interpolation. Off by default; when on,
+// the product retains the entity transform rows, builds the bracket index and
+// writes ONE interpolated pose per entity per scene tick before any consumer.
+// --entity-interp-trace prints the bracket it used. Off is structural: no
+// retention, no index, no property reads or writes.
+inline bool g_cliEntityInterp = false;
+inline bool g_cliEntityInterpTrace = false;
 // S1 (2026-11-23) --fullscreen on|off: start in borderless fullscreen (Alt+Enter
 // and Esc toggle it at run time). Refused, with a trace line, under --window-size.
 // --fullscreen-selftest N (1..100): N enter/exit cycles before the first frame,
@@ -780,6 +787,25 @@ inline const FlagSpec kFeatureFlagTable[] = {
       ++g_cliLightingPresetRejected;
     }
     return true;
+  }},
+  // CA-02c: single-point entity interpolation (see the globals above).
+  {L"--entity-interp", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[i + 1];
+    if (value == L"on") { g_cliEntityInterp = true; ++i; return true; }
+    if (value == L"off") { g_cliEntityInterp = false; ++i; return true; }
+    std::fprintf(stderr, "--entity-interp: expected on or off\n");
+    std::fflush(stderr);
+    return false;
+  }},
+  {L"--entity-interp-trace", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[i + 1];
+    if (value == L"on") { g_cliEntityInterpTrace = true; ++i; return true; }
+    if (value == L"off") { g_cliEntityInterpTrace = false; ++i; return true; }
+    std::fprintf(stderr, "--entity-interp-trace: expected on or off\n");
+    std::fflush(stderr);
+    return false;
   }},
 };
 

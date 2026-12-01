@@ -29,6 +29,7 @@
 #include "material_slot_resolution.h"
 #include "viewmodel.h"
 #include "entity_model.h"
+#include "entity_interp_view.h"
 #include "entity_overlay.h"
 // T61.1 review 2, P1: the id->colour mapping and its 255 ceiling live in one
 // place so the product and the gate cannot disagree about the encoding.
@@ -6589,6 +6590,10 @@ bool outlineVertexExtent = false;
   tf2::native::DemoHeader demoHeader;
   tf2::native::DemoIndex demoIndex;
   tf2::native::DemoNetworkSummary demoNetworkSummary;
+  // CA-02c: the bracket index and limits, built only when --entity-interp on.
+  // Both are inert at their defaults; nothing reads them unless enabled.
+  tf2::native::EntityInterpIndex g_entityInterpIndex;
+  tf2::native::EntityInterpLimits g_entityInterpLimits;
   // task-35: the audit capture only exists for a run that asked for it, and the
   // summary holds it behind a pointer, so an ordinary run records no packet row
   // and no simulation sample.
@@ -6642,7 +6647,21 @@ bool outlineVertexExtent = false;
     if (tf2::native::parseDemoHeaderFile(commandDemo, demoHeader)) {
       tf2::native::indexDemoFile(commandDemo, demoHeader, demoIndex);
       demoNetworkSummary.networkProtocol = demoHeader.networkProtocol;
+      // CA-02c: retention and dormancy must be armed BEFORE the scan, because
+      // the row bits are written as the packets are read.
+      if (tf2::native::main_internal::g_cliEntityInterp) {
+        demoNetworkSummary.entityTransformLimits.enabled = true;
+        tf2::native::setEntityDormantEnabled(demoNetworkSummary, true);
+      }
       tf2::native::scanKnownDemoMessages(commandDemo, demoIndex, demoNetworkSummary);
+      if (tf2::native::main_internal::g_cliEntityInterp) {
+        g_entityInterpIndex =
+            tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
+        g_entityInterpLimits.enabled = true;
+        g_entityInterpLimits.trace = tf2::native::main_internal::g_cliEntityInterpTrace;
+        traceFmt("interp: index rows=%zu series=%zu",
+                 demoNetworkSummary.entityTransformSamples.size(), g_entityInterpIndex.series.size());
+      }
       if (demoTickAuditRequested || analysisScanEnabled) {
         const tf2::native::DemoTickAuditReport demoTickAuditReport =
             tf2::native::auditDemoTicks(demoHeader, demoIndex, &demoTickAuditCapture);
@@ -9721,6 +9740,9 @@ bool outlineVertexExtent = false;
   }
   g_playback.reverse = false;
   g_playback.tickRate = tf2::native::demoTickRate(demoHeader);
+  // CA-02c: the speed rule compares per-tick distance against units/second.
+  g_entityInterpLimits.tickIntervalSeconds =
+      g_playback.tickRate > 0.0 ? (1.0 / g_playback.tickRate) : (1.0 / 66.0);
   tf2::native::SoundEventTimeline soundTimeline;
   // TWO ORIGINS, because a demo carries two tick spaces and they are not the
   // same number:
@@ -15102,6 +15124,32 @@ bool outlineVertexExtent = false;
           entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Available
           || entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Checkpoint;
       g_sceneResolvedServerTick = sceneTickResolved ? resolvedSceneTick : -1;
+      // CA-02c: ONE interpolated pose per entity, written back into the same
+      // slots extractTransform reads, before any consumer. The bracket comes
+      // from the CA-02a rows; a fractional scene tick between two rows yields
+      // frac in (0,1), while a hold/ambiguous/absent bracket leaves the integer
+      // snapshot untouched. OFF is structural: g_entityInterpLimits.enabled is
+      // false and this block does no reads or writes.
+      if (g_entityInterpLimits.enabled && sceneTickResolved && sceneTickKnown) {
+        const auto sample = tf2::native::mapPlaybackTickToServerTick(
+            demoNetworkSummary.packetServerTicks, demoNetworkSummary.packetServerTickKnown,
+            g_playbackControl.fractionalTick());
+        const double interpTick = sample.known ? sample.tick : static_cast<double>(sceneTick);
+        for (std::size_t interpSlot = 0; interpSlot < currentEntityStates.size(); ++interpSlot) {
+          if (currentEntityStates[interpSlot].classId < 0) continue;
+          const auto bracket = tf2::native::entityInterpBracketAt(
+              demoNetworkSummary.entityTransformSamples, g_entityInterpIndex,
+              static_cast<std::uint16_t>(interpSlot), interpTick, g_entityInterpLimits);
+          if (g_entityInterpLimits.trace) {
+            traceFmt("%s", tf2::native::formatEntityInterpBracketTrace(bracket).c_str());
+          }
+          if (!bracket.valid || (!bracket.hasOrigin && !bracket.hasAngles)) continue;
+          const auto pose = tf2::native::evaluateSinglePointInterp(
+              bracket.prev, bracket.curr, static_cast<float>(bracket.frac), true, false);
+          tf2::native::applyInterpolatedPose(currentEntityStates[interpSlot],
+              pose.origin, bracket.hasOrigin, pose.angles, bracket.hasAngles);
+        }
+      }
       // ---- P4: the gameplay-effects reading for this scene tick ---------------
       // Read once, from the snapshot just resolved; the tint below, the draw list
       // at the end of the scene block and the per-frame first-person glow all use
