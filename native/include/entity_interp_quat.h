@@ -25,9 +25,13 @@
 // (x, y, z, w), the mathlib layout. Blending takes the SHORTEST path via the
 // dot-sign flip, so 350 -> 10 yaw travels 20 degrees, not 340.
 //
-// The near-identity cutoff (dot > 0.9995) is the pre-existing CA-02b choice; it
-// sits just inside Source's 1e-6 threshold on (1 - cosom) and avoids a sin(0)
-// division. No new constant is introduced by the CA-02c move.
+// The near-identity cutoff (dot > 0.9995) is the pre-existing CA-02b choice,
+// moved here verbatim; CA-02c does not change the constant. Its relation to
+// Source's threshold is the opposite of "just inside": dot > 0.9995 means
+// (1 - cosom) < 5e-4, which is 500x LOOSER than Source's 1e-6 test
+// (mathlib/mathlib_base.cpp:1628). The cutoff exists to avoid a sin(0) division;
+// the wider near-identity region it accepts is the pre-existing behavior and is
+// deliberately not tightened by this move.
 // ============================================================================
 
 #include <cmath>

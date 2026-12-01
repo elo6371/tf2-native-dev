@@ -53,8 +53,12 @@
 //
 // normalizeAngleDeg() maps an angle in degrees into [-180, 180); the Source
 // AngleNormalize convention. The 180 boundary maps to -180, and a full turn is
-// removed, so 370 -> 10 and 7203.5 -> 3.5. Non-finite input propagates (the
+// removed, so 370 -> 10 and 7203.5 -> 3.5. Non-finite input propagates through
+// normalizeAngleDeg() and through the blend arithmetic when frac != 0 (the
 // caller reads live floats and reports them rather than inventing a fallback).
+// The early-exit paths never reach that arithmetic: frac = 0 copies `prev` and
+// the off/teleport cases copy `curr`, so a non-finite value in the pose that is
+// NOT the copied one does not appear in the output.
 //
 // This core's own arithmetic uses no constant beyond a full turn and its half;
 // every other number is an argument. The shared slerp's pi and near-identity

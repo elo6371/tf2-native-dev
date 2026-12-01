@@ -132,10 +132,14 @@ void testSlerpAngles() {
   using tf2::native::InterpPose;
   using tf2::native::evaluateSinglePointInterp;
 
-  // Yaw across the seam: 350 -> 10 is +20, so the midpoint is 0.
+  // Yaw across the seam: 350 -> 10 is +20, so the midpoint is 0. Measured it is
+  // the canonical atan2 result -0.0 (the assertion compares by angle difference,
+  // so the bit-level sign is not pinned here).
   const InterpPose upMid =
       evaluateSinglePointInterp(axisPose(1, 350.0f), axisPose(1, 10.0f), 0.5f, true, false);
   check(angleNear(upMid.angles[1], 0.0f, 1e-5f), "slerp_yaw_seam_up_mid_is_zero");
+  // Measured at 0.25 the canonical value is -5 (the angle-equivalent 355), and
+  // at 0.75 it is +5.
   check(angleNear(evaluateSinglePointInterp(axisPose(1, 350.0f), axisPose(1, 10.0f), 0.25f,
                                             true, false).angles[1],
                   355.0f, 1e-5f), "slerp_yaw_seam_up_quarter");
@@ -148,12 +152,16 @@ void testSlerpAngles() {
                                             true, false).angles[1],
                   0.0f, 1e-5f), "slerp_yaw_seam_down_mid_is_zero");
 
-  // 179 -> -179 is the shortest path through 180, not back through 0.
+  // 179 -> -179 is the shortest path through 180, not back through 0. Measured
+  // the midpoint is +180 (atan2's positive half turn; normalizeAngleDeg would
+  // name the same direction -180, which is why the check compares by difference).
   check(angleNear(evaluateSinglePointInterp(axisPose(1, 179.0f), axisPose(1, -179.0f), 0.5f,
                                             true, false).angles[1],
                   180.0f, 1e-5f), "slerp_yaw_seam_180_mid");
 
   // Pitch and roll are not special-cased; they go through the same slerp.
+  // Measured roll 0 -> 90 at 0.5 is 44.999996, within the 1e-5 tolerance of the
+  // expected 45 (the shortfall is float round-trip noise, not a convention).
   check(angleNear(evaluateSinglePointInterp(axisPose(0, -80.0f), axisPose(0, 80.0f), 0.5f,
                                             true, false).angles[0],
                   0.0f, 1e-5f), "slerp_pitch_mid");
@@ -319,8 +327,8 @@ void testSlerpAgreesWithView() {
 
   // Pair 0 is the historical core fixture. Pair 1 is the DISCRIMINATOR: at
   // frac 0.5 the old per-axis Euler formula gives (30, -90, 40), while the joint
-  // slerp is about (42.2, 71.7, 12.7) -- every axis differs, yaw by ~162 degrees,
-  // so an Euler regression cannot pass the equivalence assertion.
+  // slerp is measured at (42.51, 70.51, 12.36) -- every axis differs, yaw by
+  // ~161 degrees, so an Euler regression cannot pass the equivalence assertion.
   const AnglePair pairs[] = {
       {"euler_history", {10.0f, 350.0f, -170.0f}, {30.0f, 10.0f, 170.0f}},
       {"multi_axis", {10.0f, 0.0f, 20.0f}, {50.0f, 180.0f, 60.0f}},
@@ -377,6 +385,16 @@ void testSlerpAgreesWithView() {
   check(worstAngleDiffDeg > 5.0f, "multi_axis_slerp_differs_from_euler");
   check(std::fabs(shortestDeltaDeg(core.angles[1], -90.0f)) > 45.0f,
         "multi_axis_yaw_is_not_the_euler_half_turn");
+
+  // Absolute pin for the same midpoint, independent of the Euler and view checks
+  // above: the measured canonical slerp is (42.51, 70.51, 12.36) degrees. A
+  // tolerance of 0.05 deg covers the 2-decimal rounding of those expectations
+  // (0.005 deg) plus the float/double round-trip noise (~1e-5) with >10x margin,
+  // yet is four orders of magnitude below the ~161 deg yaw error any
+  // self-consistent convention permutation (e.g. a swapped pitch/yaw/roll
+  // extraction) produces, so such a permutation cannot satisfy this pin.
+  const float multiAxisMid[3] = {42.51f, 70.51f, 12.36f};
+  check(anglesNear(core.angles, multiAxisMid, 0.05f), "multi_axis_slerp_midpoint_absolute_pin");
 
   // And that same 0.5 answer is what the view produces.
   const std::uint16_t entity = static_cast<std::uint16_t>(41u);
