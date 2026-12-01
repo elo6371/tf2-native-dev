@@ -88,9 +88,9 @@
 | 光照线 | **LT-4**（`BUG-LT4-1/2`：删 `0.25/0.08/1.35`；VDC 连续 boost + 真 `r_lightaverage` 固定 dt 平滑；双开关解耦为 mask 位） | `a05937ed` | **CLOSED**：`--mode lt4 --tick 30000 --smooth-tick 64161` PASS（boost `arm=2 boosted=48`、smooth `arm=1`）、变异红、两族 pin SAME |
 | 光照线 | **LT-2**（`BUG-LT2-1/2`：lump 15/54 回退 + `.hlsl` Top-4 光源类型/衰减 + `--worldlights-bsp`） | `47e2a589` | **CLOSED**：构建 0/0、`--mode lt2` PASS（OFF `cb21645a…` / ON `5d7f7444…`）、两族 pin SAME、变异 `cap 4→0` 门禁红；HDR lump 54 与 PVS 见下方待证项 |
 | 相机 | **chase**（`BUG-CH-1`：16/96/6/48 + hull trace 接入 + `applyDiagnosticView` 收敛 + `class=` trace） | `b1f87218` | **CLOSED**：构建 0/0、l14 四跑 PASS（`applied=501`、`hard_cap=0`、`recovery_fast=0`、`class/traced=501`）、调试优先级 `applied_chase=0`、两族 pin SAME |
-| 尾项 | **R1-b / R1-c**（碰撞射线 parity + HLTV 相机） | `ba09894f`（门禁） | **CLOSED**：`R1B-RAY-PARITY=PASS rays=1000`；`hltv_camera_probe 1101/1101`（floor 176）、`d48 73/73`（floor 70） |
-| 尾项 | **WA-1**（第三人称武器挂接拒绝账目） | `ba09894f`（门禁） | **CLOSED**：`held=16 noDraw=1 inactive=0 slotMissing=0`，pin 已落 |
-| 尾项 | **CA-02b**（单点插值视图） | `ba09894f`（门禁） | **CLOSED**：`series=4165 dormant=1305`、red-late 真红；顺带修 dormancy 重臂 bug |
+| 尾项 | **R1-b / R1-c**（碰撞射线 parity + HLTV 相机） | `1d8f2399`（合并 `f5258474`） | **CLOSED**：`R1B-RAY-PARITY=PASS rays=1000`；`hltv_camera_probe 1101/1101`（floor 176）、`d48 73/73`（floor 70） |
+| 尾项 | **WA-1**（第三人称武器挂接拒绝账目） | `1d8f2399`（合并 `f5258474`） | **CLOSED**：`held=16 noDraw=1 inactive=0 slotMissing=0`，pin 已落 |
+| 尾项 | **CA-02b**（单点插值视图） | `1d8f2399`（合并 `f5258474`） | **CLOSED**：`series=4165 dormant=1305`、red-late 真红；顺带修 dormancy 重臂 bug |
 | 尾项 | **DB-1**（父级变换 parity） | — | **OPEN（产品缺口）**：参考 dump 为 packet-tick 空间、产品查 server-tick；重生成后仍 4 超差 + 8 无配对（`CFuncTrackTrain` 父旋转不支持），门禁保持红，不伪绿 |
 | 尾项 | **DB-4**（动态 brush 门禁） | — | **BLOCKED**：产品只发 `gpu: world brush dynamic model=`，无 per-tick `brush: dyn` pose 行 |
 
