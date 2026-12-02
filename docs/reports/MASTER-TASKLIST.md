@@ -33,7 +33,7 @@
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `824d9aff`（G0-4 已合入；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
+| 主分支 HEAD | `b253cd9d`（`class-icons` + `timeline-sample-fix` 已合入；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
 | 工作树与磁盘 | 14 棵工作树（含 2 棵历史树）；**D: 59 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
@@ -101,8 +101,12 @@
 | 重构 | **G0-2b `diagnostics`**（退出摘要 + 眼统计搬出 `wWinMain`） | `9d482a06` | **CLOSED**：构建 0；两个 exe 两族 pin SAME；45 行摘要逐字节一致（掩码实时 `prog/focus`；alpha 未掩码也一致）；同 exe 双跑对照；warn PASS |
 | 重构 | **G0-3 `hud_shell`**（每帧 HUD/相机块搬出 `wWinMain`） | `c62178e4` | **CLOSED**：构建 0；两个 exe 两族 pin SAME；warn PASS；HUD 轨迹确定性行一致，差异仅为变化打印行且同 exe 双跑也复现 |
 | 重构 | **G0-4 `demo_session`**（demo 打开/扫描/analysis 搬出 `wWinMain`；纯引用式 DemoSession） | `824d9aff` | **CLOSED**：构建 0；两族 pin SAME；warn PASS；启动门禁 2 红与 demo-clock A5 为既有（G0-3 对照复现），变异全抓 |
+| 资源/UI | **兵种图标路径修复（`task/class-icons`）**（`map_overview.cpp` `resolveClassIcon` 替换为 `[S]` 与 VPK/HUD 实存路径 `class_portraits` / `leaderboard_class_<short>` / `class_icon_orange_<short>`；收紧 `map-overview-check`/`timeline-hud-check` 断言；裁决见 `CLASS-ICONS-MERGE-AND-TIMELINE-SAMPLE-FIX-2026-12-02.md`） | `f3dc4190`（合并 `9e7857cb`） | **CLOSED**：`BUILD_RC=0`；`WARN-GATE=PASS new=0`；`GATE-LINT=PASS`；两族 pin SAME；`MAP-OVERVIEW=PASS (233 checks)`（`classIcons=12 chips=0`）；社区 HUD 松散 VTF 覆盖 `classIcons=12 chips=0`；`vgui/hud/` 变异 `MAP-OVERVIEW=FAIL` |
+| 门禁 | **`timeline-hud-check` uber 采样框偏移修复（`task/timeline-sample-fix`）**（独立分支修复 `:1192` `usample track` 越界：`1192 292 55 3` → `1201 292 46 3`，对齐 `broadcast_hud.cpp:466-480` 与 `chargeSec<=5.5` 上界；裁决见 `CLASS-ICONS-MERGE-AND-TIMELINE-SAMPLE-FIX-2026-12-02.md`） | `70b7346e`（合并 `b253cd9d`） | **CLOSED**：`GATE-LINT=PASS`；合入后 `TIMELINE-HUD=PASS`（12/12 全绿，`track rect.white=0`、`chips=12 chipFallbacks=0`） |
 | 尾项 | **DB-1**（父级变换 parity） | — | **OPEN（产品缺口）**：参考 dump 为 packet-tick 空间、产品查 server-tick；重生成后仍 4 超差 + 8 无配对（`CFuncTrackTrain` 父旋转不支持）；合并树复跑 `paired=36 max_delta=463061`，门禁保持红，不伪绿 |
+| 尾项 | **DB-1 2026-12-02 复盘** | — | **所有者裁决拉回 v0.1 活跃范围**（见 `V02-BUFFER-RECLAIM-2026-12-02.md`）：真实影响已核实——Payload地图（`pl_`）弯道轨道上车厢挂载物位置/朝向错误（`[S] trains.h:58` `CFuncTrackTrain`为 Payload 推车基类）；重新排入就绪队列，仍须先查 `[S]` 定位真实根因再修 |
 | 尾项 | **DB-4**（动态 brush 门禁） | — | **BLOCKED**：产品只发 `gpu: world brush dynamic model=`，无 per-tick `brush: dyn` pose 行 |
+| 尾项 | **DB-4 2026-12-02 复盘** | — | **所有者裁决拉回 v0.1 活跃范围**（见 `V02-BUFFER-RECLAIM-2026-12-02.md`）：真实影响已核实——任何含会动的门/电梯/吊桥的地图（如 `pl_upward` 电梯）回放时固定在固定姿势，不跟随 demo 实际开关/移动状态（`main.cpp:11650-11696` 实测确认产品现在只发静态摘要行）；排入就绪队列，实现 per-tick `brush: dyn` trace 行 |
 
 > **未验证 / 待证项（UNVERIFIED，不得当作已通过）**：
 > 1. `LT-2` 的 HDR `LUMP_WORLDLIGHTS_HDR(54)` 回退是**静态实现**，尚无真实 HDR-only 地图实测（`UNVERIFIED`）。
@@ -170,7 +174,9 @@
 
 ## 6. v0.2 范围与永久不做清单
 
-- **移出 v0.1（v0.2 排期）**：`D-26`（拖进度条动画重置）、`D-28/29`（string table 历史/动态基线）、`T96/L8 v8c`（四臂未过已移出）、`A8/A11/A12`（动画移植未完成项，蹲/受击保持 opt-in）、高配光照（`dlight`、实时阴影、高配 Phong/Rim/Bump/HDR/Bloom）。
+- **移出 v0.1（v0.2 排期）**：`T96/L8 v8c`（四臂未过已移出）、高配光照（`dlight`、实时阴影、高配 Phong/Rim/Bump/HDR/Bloom）。
+- **2026-12-02 所有者裁决拉回 v0.1 活跃范围**（原在此列，见 `V02-BUFFER-RECLAIM-2026-12-02.md`）：`DB-1`（父级旋转 parity，影响 Payload 弯道挂载物）、`DB-4`（动态 brush per-tick pose，影响会动的门/电梯/吊桥）、`D-28`（登记已确认不用改，归入文档收口）、`A8/A11/A12`（动画移植，含蹲姿旁路+修 B-1 aimYaw恒 0 bug）均批准排期。`D-29` **2026-12-02 11:47 所有者裁决：批准实现**（见 `D-29-IMPLEMENTATION-APPROVED-2026-12-02.md`）。确认结论：class-keyed instancebaseline（`demo_header_strtab.cpp:460-493`，已实现，按class静态基线）与 `svc_PacketEntities` 的 per-entity 双槽翻转位（`demo_header_entity.cpp:255,258`，**读到但从未使用**——确认是两套独立机制，与那13类差异无关。真实缺口已坐实：当前 `deltaBaseUnavailable`（`:264-276`）完全依赖`entityHistoryPackets`历史查找，没有利用协议设计的双槽机制，`entityHistoryHasGap`时会比协议本身能做到的更容易判定解码不可用。排入 Phase 3 就绪队列。
+- **`D-26` 2026-12-02 11:44 所有者裁决：批准语义变更，范围=全部（玩家+实体动画一起做，不是设计稿推荐的仅玩家保守范围）**（见 `D-26-SEMANTICS-APPROVED-SCOPE-ALL-2026-12-02.md`）。`timeline-check.sh` D-26 行判定从 CANNOT-RED 改为 CAN-RED；所有 skinned 实体（不仅玩家）都要套用 `phaseForTick()` 纯函数相位计算，原设计稿工作量估计（1.5-2天实现+1天门禁证据）仅覆盖玩家范围，扩大后实现方应重新估算，不能套用原估。排入 Phase 3 就绪队列。
 - **永久不做**：`LOD1+`、受击动作（`R4`/FLINCH）、布娃娃。
 
 ## 7. 所有者待办（需你拍板）
