@@ -124,6 +124,10 @@ inline bool g_cliGestureLayer = true;
 // is an alias of the historical `basic`. The settings file's `cosmetics` key
 // (default true) supplies the startup value when no switch is passed.
 inline bool g_cliCosmetics = true;
+// A13: play weapon switch holster/deploy animation on m_hWeapon change using
+// sequence frameCount/fps from AnimationBinding::anims; --switch-animation off
+// keeps findViewModelAnimationInput's direct sequence/cycle path.
+inline bool g_cliSwitchAnimation = true;
 // A8: feed the pose grid Source's movement rule instead of the historic
 // circular scaling. On, move_x/move_y are the 9-way box-edge parameters
 // ([S] multiplayer_animstate.cpp:1516-1599) and an interior 2x2 lookup uses the
@@ -381,6 +385,17 @@ inline const FlagSpec kFeatureFlagTable[] = {
     if (value == L"on") { g_cliGestureLayer = true; ++i; return true; }
     if (value == L"off") { g_cliGestureLayer = false; ++i; return true; }
     std::fprintf(stderr, "--gesture-layer: expected on or off\n");
+    std::fflush(stderr);
+    return false;
+  }},
+  // A13: weapon switch holster/deploy animation. Refused on a typo so a gate
+  // can distinguish "asked for on/off" from "left at default".
+  {L"--switch-animation", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[i + 1];
+    if (value == L"on") { g_cliSwitchAnimation = true; ++i; return true; }
+    if (value == L"off") { g_cliSwitchAnimation = false; ++i; return true; }
+    std::fprintf(stderr, "--switch-animation: expected on or off\n");
     std::fflush(stderr);
     return false;
   }},

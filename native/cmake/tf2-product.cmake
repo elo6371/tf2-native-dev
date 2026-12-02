@@ -188,6 +188,8 @@ add_executable(tf2_demo_native WIN32
   # verified. A probe-only copy would leave the product's own save path unverified,
   # which is the gap T71 was opened to close.
   src/bullet_tracer.cpp
+  # A13: first-person viewmodel weapon switch holster/deploy state machine.
+  src/viewmodel_switch.cpp
   src/review_session.cpp)
 
 # T90: regenerate the build-identity stamp before this target compiles it.
