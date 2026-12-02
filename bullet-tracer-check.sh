@@ -31,8 +31,15 @@ ROOT=$PWD
 PRODUCT=${A15_PRODUCT:-$ROOT/native/build-nmake/tf2_demo_native.exe}
 TF=${A15_TF_ROOT:-D:/SteamLibrary/steamapps/common/Team Fortress 2/tf}
 DEMO=${A15_DEMO:-D:/TF2_Demo_Player/testdata/demos/dfbce608c80a4d72a390c70c597f0377_match-20261101-1959-koth_bagel_rc11.dem}
-TICK=${A15_TICK:-5298}
-CAMERA=${A15_CAMERA:-"210.59 -188.53 332.03 8 180"}
+# Playback tick 1920 is a FRESH shot in koth_bagel: sceneTick 28588 is exactly
+# one CTEFireBullets event with elapsed 0 (alpha 0.9000/0.3000), and the shooter
+# is at (858,-6,262) firing along (-0.9803,0.1715,0.0988). The old default 5298
+# (sceneTick 31966) has no event inside the 40-tick window, so the ON/OFF frames
+# were identical and the gate could not tell a working tracer from a dead one.
+# The camera sits ~50 units ahead of the muzzle, looking along the shot; the
+# old overhead view was aimed away from the line.
+TICK=${A15_TICK:-1920}
+CAMERA=${A15_CAMERA:-"809 2.6 287 -5.7 170.1"}
 OUT=${A15_OUT:-$ROOT/.scratch/a15-bullet-tracer}
 TIMEOUT=${A15_TIMEOUT:-1200}
 GUARD=${A15_GUARD:-/d/TF2_Native_Worktrees/_shared/bmp-guard.py}
