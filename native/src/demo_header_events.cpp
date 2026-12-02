@@ -46,6 +46,23 @@ void applyTempEntityFields(TempEntityEvent& event) {
   };
   takeVec("m_vecOrigin", event.hasOrigin, event.origin);
   takeVec("m_vecAngles", event.hasAngles, event.angles);
+  // A15 VERIFICATION SHIM (temporary, reverted before commit): TF2's
+  // DT_TEFireBullets sends m_vecAngles as two SendPropAngle floats,
+  // "m_vecAngles[0]" (pitch) and "m_vecAngles[1]" (yaw), decoded as 0..360
+  // degrees -- not one Vector prop, so takeVec above never matches.
+  if (!event.hasAngles) {
+    const auto* pitchProp = findPropertySuffix(*properties, "m_vecAngles[0]");
+    const auto* yawProp = findPropertySuffix(*properties, "m_vecAngles[1]");
+    if (pitchProp != nullptr && yawProp != nullptr
+        && pitchProp->type == SendPropType::Float && yawProp->type == SendPropType::Float
+        && std::isfinite(pitchProp->x) && std::isfinite(yawProp->x)) {
+      event.hasAngles = true;
+      event.angles[0] = pitchProp->x;
+      event.angles[1] = yawProp->x;
+      event.angles[2] = 0.0f;
+      event.knownFieldCount += 2;
+    }
+  }
   if (event.className == "CTEFireBullets") {
     takeInt("m_iPlayer", event.hasPlayer, event.player);
     takeInt("m_iWeaponID", event.hasWeaponId, event.weaponId);
