@@ -42,7 +42,8 @@
 #
 # THE TICK LIST IS READ FROM THE REFERENCE
 #   The audit note for this task names ticks 11871,14901,17199, but the dump on
-#   disk declares 11871,39704,79235 (verified 2026-12-01). Hardcoding either list
+#   disk declares 11871,39704,79235 (re-verified 2026-12-02 against the
+#   regenerated dump). Hardcoding either list
 #   would either fail every run (mismatched tick sets) or silently test a
 #   different scene. This gate derives the tick list from the reference's own
 #   'tick=' headers and prints it. If the dump is regenerated, the gate follows
@@ -79,14 +80,25 @@ DEMO="D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-2
 # The reference harness recorded this sha beside its dump: demo.sha256.
 DEMO_SHA="7e047aff1f7743915e355eac907a95dc3d981aa0fae5591b6b15346fb77dc4a3"
 REFERENCE="/d/tmp-analyser/db1-harness/out/parents-3ticks.txt"
-# sha256 of the DB-1 reference dump on disk (2026-12-01). A regenerated dump is
-# a new pin, not a silent substitution.
+# sha256 of the DB-1 reference dump on disk (regenerated 2026-12-02).
+#
+# STALE-INPUT ATTRIBUTION (2026-12-02): the previous dump
+# (4dedc9db4e67a3b3aa05874c578034ebf08857d71c5ffe3868782116a021bf7e, kept at
+# /d/tmp-analyser/db1-harness/out/parents-3ticks-20261126.txt) was written before
+# the reference harness's 2026-11-26 11:28 fixes for PVS Leave preservation,
+# props() baseline merge, and server-tick scheduling. It carried a different
+# state for every residual DB-1 red (244-250 @11871, the invalid moveparent on
+# 255/510/966, 654, 319/321, and 243 + the reference-only rows); the product and
+# the current harness agree on all of them. The dump was regenerated at the same
+# three ticks with the current harness, and this pin is that new dump. Do not
+# silently substitute a dump under this pin.
 #
 # ACCOUNTING CORRECTION (follow-up to ba09894f): that commit's message said
 # "434/442 rows agree <=1.0", which overstates the result. The honest reading of
-# the .scratch regenerated comparison is: paired=434, of which 430 are within
-# 1.0 (4 exceed it); plus product_only=1589 (all unparented). The gate stays RED.
-REFERENCE_SHA="4dedc9db4e67a3b3aa05874c578034ebf08857d71c5ffe3868782116a021bf7e"
+# the .scratch comparison was: paired=434, of which 430 are within 1.0 (4 exceed
+# it); plus product_only=1589 (all unparented). That reading was against the
+# stale 2026-11-26 dump and is superseded by the regeneration above.
+REFERENCE_SHA="2fc53ce04758967d1c9535ae399a418e13cb8c3dfa12e8246843f25f2fae5e3d"
 TF_ROOT="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 OUT="$REPO_ROOT/evidence/db1-parent-parity"
 UNLOCKED=0
