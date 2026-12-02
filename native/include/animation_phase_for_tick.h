@@ -68,7 +68,9 @@ struct PhaseTickInput {
   std::int32_t firstTick = 0;
   float tickRate = 0.0f;
   TickPhaseStance stance = TickPhaseStance::Stand;
-  double travelled = 0.0;       // tick-indexed cumulative horizontal travel
+  // Cumulative travel at this tick. PhaseTickTrack accumulates the same 3D
+  // step the D84 travelled sink uses (travelled_track.cpp:166-181).
+  double travelled = 0.0;
   double airSeconds = 0.0;      // since the jump started
   float clipLengthSeconds = 0.0f;
   float runSpeed = 0.0f;        // Player: class table. Prop: clip ground speed.
@@ -98,7 +100,9 @@ struct PhaseTrackRow {
 // then answer any number of queries; queries never mutate it.
 class PhaseTickTrack {
  public:
-  // firstTick: the recording's global first tick (not the first sample's tick).
+  // firstTick: the time-base origin. Pass the recording's global first tick
+  // when it is known; a probe may pass the first retained sample tick, which
+  // is still a fixed tick and keeps the reading pure.
   // tickRate: the recording's tick rate. maxStrideUnits: a single-sample jump
   // longer than this is a respawn/teleport, not travel ([DA] MAX_STRIDE=300).
   void configure(std::int32_t firstTick, float tickRate,

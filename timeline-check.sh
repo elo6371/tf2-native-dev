@@ -70,6 +70,7 @@
 #     integration mutation to turn its named assertion red. The old T61 trade-off
 #     this comment used to describe is superseded; the product main.cpp draw
 #     wiring is tracked as the remaining D-26 work.
+#     Debt row status: CAN-RED gate:phase-seek-check.sh#same tick yields the same phase
 #   * Reverse playback and Stop are not driven: the product has no scripted
 #     producer for either (Stop: PlaybackRequestKind::Stop has no producer outside
 #     the probe; reverse only through the keyboard/UI), and this gate does not
