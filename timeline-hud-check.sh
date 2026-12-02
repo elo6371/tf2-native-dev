@@ -1189,7 +1189,10 @@ usample() { # <label> <x> <y> <w> <h> <image>
 usum() { grep "^rect.$2=" "$OUT/uber-rect-$1.txt" | cut -d= -f2; }
 usample activecell 1214 278 40 15 "$uimg"
 usample activebar 1088 292 100 3 "$uimg"
-usample track 1192 292 55 3 "$uimg"
+# broadcast_hud.cpp:466-480: track spans [1084.7, 1250.3] at 1264x681 (s=681/1080).
+# Line 1151 allows chargeSec up to 5.5s (barEnd <= 1084.7 + 165.65*5.55/8 = 1199.6),
+# so sample the empty right tail [1201, 1247] past the 5.5s bar end.
+usample track 1201 292 46 3 "$uimg"
 usample percentcell 150 279 32 14 "$uimg"
 usample ctlcell 1214 278 40 15 "$uimgc"
 usample ctlbar 1088 292 100 3 "$uimgc"
