@@ -62,7 +62,7 @@
 | G0-3 hud_shell / G0-4 demo_session | `c62178e4` / `824d9aff` | HUD 轨迹一致；demo 打开/扫描/analysis；两族 SAME |
 | D-28 文档收口 | `1f57958b`（`39faf0f4`） | `[S]` 证据确认无需改码 |
 | D-29 双槽基线 | `3102449c`（`bf132f46`） | 包级 `updateBaseline`；POV 10,116 次更新；变异 25 FAIL、恢复 143 PASS |
-| D-26 运行层 + 产品接线 | `2c6952dd` / `a12a6c48`（`a5540165`） | 三路径 bit-exact；`--tick-phase-pure` 默认关；产品 `tickphase` 实证 |
+| D-26 运行层 + 产品接线 + Checkpoint | `2c6952dd` / `a12a6c48`（`a5540165`）/ `33be80b9` | 三路径 bit-exact；`--tick-phase-pure` 默认关；**R-D26-SNAPSHOT-1 放宽后玩家激活 1→494/502**；`PHASE-SEEK-CHECK=PASS 36`；变异红 |
 | DB-1 QAngles + 参考 + lifecycle + A1 | `eff2c2a1` / `25d67f81`+`5a155649` / `ef232c11` / `caa10d8b` | **CLOSED**：fixture 111/0；parity **439 配对、0 unpaired、PASS**；A1 无原点祖先单位变换；budget 重钉 PASS |
 | DB-4a per-tick trace | `14fe6f6a`（`266fac6d`） | 546 行=21×26；位移 63.0、误差 0.0000；变异红 §3；§2 待 DB-4b |
 | A11 + B-1 | `1bcd06f8`（`408bd446`） | `--foot-orientation` 默认关；OFF aimYaw=0、ON −32.419/＋74.648；变异 3/3 |
