@@ -176,6 +176,17 @@ def compare(ref_rows, ref_ticks, prod_rows, prod_ticks, bad):
 
     for key in sorted(prod_rows):
         if key not in ref_rows:
+            # DB-1 gate contract (2026-12-02, docs/reports/DB-1-ROOT-CAUSE):
+            # the reference emits parented entities only -- its handle_target
+            # returns None for an empty/invalid handle (db1-harness/src/main.rs:
+            # 61-67, 267-271). demo_open_probe emits every live entity, so a
+            # product row with no resolvable parent can never be named by the
+            # reference; counting it as product-only made the gate structurally
+            # red (~1716 rows). The exemption is deliberately narrow: a
+            # product-only row WITH a parent index is still a failure, because
+            # that is a row the parented-only reference should have named.
+            if prod_rows[key]["parentIndex"] is None:
+                continue
             report["product_only"].append(key)
 
     if report["paired"] == 0:
@@ -215,7 +226,8 @@ def print_report(report, code):
              report["paired"]))
 
 
-def write_fixture(base, product_shift=0.0, drop_parented=False, product_attach=None):
+def write_fixture(base, product_shift=0.0, drop_parented=False, product_attach=None,
+                  product_extra_unparented=False, product_extra_parented=False):
     """Synthetic dumps. Only used by --self-test: they exist to make this script
     itself go red, so that a PASS elsewhere means something."""
     ticks = [10, 20, 30]
@@ -248,6 +260,22 @@ def write_fixture(base, product_shift=0.0, drop_parented=False, product_attach=N
                 "%.4f,%.4f,%.4f" % prod_world,
                 reason if attach else "-",
             ]))
+        # Two rows the reference never names. The unparented one must be
+        # exempt (the reference only emits parented rows); the parented one must
+        # still fail. Together they prove the exemption is not a blanket
+        # product_only mute.
+        if product_extra_unparented:
+            prod_lines.append("\t".join([
+                PRODUCT_ROW, str(tick), str(tick), "99", "CDynamicProp",
+                "0.0000,0.0000,0.0000", "0.0000,0.0000,0.0000",
+                "0", "-", "-", "1", "0.0000,0.0000,0.0000", "-",
+            ]))
+        if product_extra_parented:
+            prod_lines.append("\t".join([
+                PRODUCT_ROW, str(tick), str(tick), "98", "CDynamicProp",
+                "0.0000,0.0000,0.0000", "0.0000,0.0000,0.0000",
+                "2049", "1", "-", "1", "0.0000,0.0000,0.0000", "-",
+            ]))
         prod_lines.append("parent_rows\ttick\t%d\tresolved\t%d\tavailable\t1\trows\t%d\tok\t%d\t"
                           "refused\t0\tparented\t2\tattachment\t1" % (tick, tick, len(rows), len(rows)))
     ref_path = os.path.join(base, "ref.txt")
@@ -266,6 +294,11 @@ def run_self_test():
         ("shift-1.5", dict(product_shift=1.5), 1),
         ("dropped-parented-row", dict(drop_parented=True), 1),
         ("attachment-lost", dict(product_attach=0), 1),
+        # DB-1 contract: an unparented product-only row is exempt; a parented
+        # one is not. Without the second case the exemption could mute the
+        # product_only check entirely and this test would not notice.
+        ("extra-unparented-product-row", dict(product_extra_unparented=True), 0),
+        ("extra-parented-product-row", dict(product_extra_parented=True), 1),
     ]
     failures = 0
     for label, kwargs, want in cases:

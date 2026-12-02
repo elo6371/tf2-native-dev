@@ -10,14 +10,14 @@
 #   inputs already existed:
 #     reference  /d/tmp-analyser/db1-harness/out/parents-3ticks.txt
 #     product    demo_open_probe --scan --parent-rows <ticks>
-#   and native/tools/db1_parent_parity.py compares them, with its own 5-case
+#   and native/tools/db1_parent_parity.py compares them, with its own 7-case
 #   self-test (native/tools/db1_parent_parity.py:279). Nothing in a chain called
 #   the pair, so the claim had no shell gate.
 #
 # WHAT THIS GATE ASSERTS
 #   1  The reference dump and the recording are the bytes DB-1 pinned (sha256);
 #      a substituted recording or dump is refused, not silently paired.
-#   2  db1_parent_parity.py --self-test passes all 5 cases first. A comparator
+#   2  db1_parent_parity.py --self-test passes all 7 cases first. A comparator
 #      that cannot turn red is not evidence, so it is tested before it judges.
 #   3  demo_open_probe emits a 'parent_rows tick=... rows=...' summary for every
 #      tick the reference names, and at least one 'parent_row' row. A missing
@@ -27,8 +27,18 @@
 #      AND over == unpaired == product_only == 0. product_only (rows the product
 #      emits that the reference never names) is a failure too, alongside parent
 #      index, attachment and malformed-row checks
-#      (native/tools/db1_parent_parity.py:177-185). This gate adds no tolerance
+#      (native/tools/db1_parent_parity.py:177-195). This gate adds no tolerance
 #      of its own.
+#
+# DB-1 CONTRACT ALIGNMENT (2026-12-02)
+#   The reference emits parented entities only: its handle_target returns None
+#   for an empty/invalid handle (db1-harness/src/main.rs:61-67,267-271). The
+#   probe emits every live entity, so every unparented row used to be
+#   structurally "product-only" (~1716 rows). The comparator now skips exactly
+#   those rows (parentIndex == '-'); a product-only row WITH a parent index is
+#   still a failure. The self-test's two extra cases pin both directions. The
+#   probe is untouched on purpose: dynamic-brush-check.sh:339-348 consumes the
+#   same --parent-rows dump for unparented moving brush entities.
 #
 # THE TICK LIST IS READ FROM THE REFERENCE
 #   The audit note for this task names ticks 11871,14901,17199, but the dump on
@@ -149,7 +159,7 @@ if [ "$SELF_TEST" -eq 1 ]; then
   rc=$?
   out=$(cat "$st_tmp")
   rm -f "$st_tmp"
-  if [ "$rc" -ne 0 ] || ! printf '%s\n' "$out" | grep -q '^DB1-PARENT-PARITY-SELFTEST=PASS 5/5'; then
+  if [ "$rc" -ne 0 ] || ! printf '%s\n' "$out" | grep -q '^DB1-PARENT-PARITY-SELFTEST=PASS 7/7'; then
     echo "$out" >&2
     verdict FAIL "reason=self-test"
     exit 1
@@ -198,8 +208,8 @@ PY=$(find_python) || die "no-python" "no python interpreter found (set DB1_PYTHO
 "$PY" native/tools/db1_parent_parity.py --self-test > "$OUT/selftest.txt" 2>&1
 st_rc=$?
 cat "$OUT/selftest.txt"
-if [ "$st_rc" -eq 0 ] && grep -q '^DB1-PARENT-PARITY-SELFTEST=PASS 5/5' "$OUT/selftest.txt"; then
-  ok "db1_parent_parity.py self-test PASS 5/5"
+if [ "$st_rc" -eq 0 ] && grep -q '^DB1-PARENT-PARITY-SELFTEST=PASS 7/7' "$OUT/selftest.txt"; then
+  ok "db1_parent_parity.py self-test PASS 7/7"
 else
   bad "db1_parent_parity.py self-test rc=$st_rc (a comparator that cannot turn red is not evidence)"
 fi

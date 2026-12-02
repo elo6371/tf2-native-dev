@@ -939,6 +939,130 @@ void fixtureArrayProperty() {
   }
 }
 
+// ------------------------------------------------- DB-1 Vector range propagation
+
+// m_angRotation is SendPropQAngles: a Vector with low=0, high=360, 13 bits.
+// The Vector/VectorXY branches build one Float schema per component, so unless
+// they copy the prop's low/high/hasFloatRange onto it the component is decoded
+// as the raw 0..8191 integer. 4096 must therefore come back as
+// 4096*360/8191 = 180.021975 degrees, not 4096.
+DemoNetworkSummary makeVectorSummary() {
+  DemoNetworkSummary summary;
+  summary.networkProtocol = 24;
+
+  SendTableSchema table;
+  table.name = "DT_TestCart";
+  SendPropSchema angles;
+  angles.type = SendPropType::Vector;
+  angles.name = "m_angRotation";
+  angles.ownerTable = "DT_TestCart";
+  angles.bitCount = 13;
+  angles.lowValue = 0.0f;
+  angles.highValue = 360.0f;
+  angles.hasFloatRange = true;
+  // Negative control: same bit width and the same wire bits, but no range. The
+  // decoder must hand back the raw integer here -- which is exactly what the
+  // m_angRotation assertion below reports if the range stops travelling with
+  // the component.
+  SendPropSchema plain;
+  plain.type = SendPropType::Vector;
+  plain.name = "m_vecRawControl";
+  plain.ownerTable = "DT_TestCart";
+  plain.bitCount = 13;
+  SendPropSchema anglesXY;
+  anglesXY.type = SendPropType::VectorXY;
+  anglesXY.name = "m_angRotationXY";
+  anglesXY.ownerTable = "DT_TestCart";
+  anglesXY.bitCount = 13;
+  anglesXY.lowValue = 0.0f;
+  anglesXY.highValue = 360.0f;
+  anglesXY.hasFloatRange = true;
+  table.flattenedProps = {angles, plain, anglesXY};
+  table.props = table.flattenedProps;
+  summary.sendTableSchemas.push_back(table);
+
+  ServerClassSchema serverClass;
+  serverClass.id = 0;
+  serverClass.name = "CTestCart";
+  serverClass.dataTable = "DT_TestCart";
+  summary.serverClassSchemas.push_back(serverClass);
+  summary.serverClassNames.push_back("CTestCart");
+  summary.serverClassCount = 1;
+  summary.dataTableServerClassCount = 1;
+  return summary;
+}
+
+void fixtureVectorQAngles() {
+  std::cout << "-- DB-1 Vector/VectorXY range fixtures\n";
+
+  DemoNetworkSummary summary = makeVectorSummary();
+
+  BitWriter body;
+  writeUpdate(body, 0, 2);       // diff 0 -> entity 0, Enter
+  body.write(0, 1);              // class id 0 (one class bit)
+  body.write(1, 10);             // serial
+  // m_angRotation (Vector, 13 bits/component): 4096 must scale to 180.021975.
+  body.write(1, 1);              // hasProp
+  body.writeBitVar(0);           // diff 0 -> flattened prop 0
+  body.write(4096, 13);
+  body.write(0, 13);
+  body.write(0, 13);
+  // m_vecRawControl (Vector, no range): the same 4096 stays 4096. This is the
+  // negative control; a decoder that scaled without a range would fail here.
+  body.write(1, 1);
+  body.writeBitVar(0);           // diff 0 -> flattened prop 1
+  body.write(4096, 13);
+  body.write(0, 13);
+  body.write(0, 13);
+  // m_angRotationXY (VectorXY, 13 bits/component): 2048 -> 90.010988.
+  body.write(1, 1);
+  body.writeBitVar(0);           // diff 0 -> flattened prop 2
+  body.write(2048, 13);
+  body.write(0, 13);
+  writePropListEnd(body);
+
+  BitWriter out;
+  writePacketEntities(out, 16, false, 0, 1, body);
+  BitWriter stream;
+  stream.write(3, 6);            // net_Tick
+  stream.write(100, 32);
+  stream.write(0, 16);
+  stream.write(0, 16);
+  stream.append(out);
+  writeSentinelTick(stream);
+
+  const RunOutcome outcome = run(summary, stream);
+  check(sentinelReached(summary, outcome), "vector range: sentinel tick reached");
+  check(summary.entityUnknownStateFailures == 0, "vector range: no entity failures");
+  if (summary.entityStates.empty()) {
+    check(false, "vector range: entity 0 state present");
+    return;
+  }
+  const auto& properties = summary.entityStates[0].properties;
+  const auto angles = properties.find("DT_TestCart.m_angRotation");
+  check(angles != properties.end(), "vector range: m_angRotation reached the entity state");
+  if (angles != properties.end()) {
+    check(angles->second.type == SendPropType::Vector, "vector range: m_angRotation type is Vector");
+    check(std::fabs(angles->second.x - 180.021975f) <= 1e-3f,
+          "vector range: raw 4096 of 13 bits scales to 180.021975 degrees");
+    check(std::fabs(angles->second.y) <= 1e-6f && std::fabs(angles->second.z) <= 1e-6f,
+          "vector range: m_angRotation y/z stay 0");
+  }
+  const auto plain = properties.find("DT_TestCart.m_vecRawControl");
+  check(plain != properties.end(), "vector range control: m_vecRawControl reached the entity state");
+  if (plain != properties.end()) {
+    check(std::fabs(plain->second.x - 4096.0f) <= 1e-3f,
+          "vector range control: without a range the same bits stay the raw 4096");
+  }
+  const auto anglesXY = properties.find("DT_TestCart.m_angRotationXY");
+  check(anglesXY != properties.end(), "vector range: m_angRotationXY reached the entity state");
+  if (anglesXY != properties.end()) {
+    check(anglesXY->second.type == SendPropType::VectorXY, "vector range: m_angRotationXY type is VectorXY");
+    check(std::fabs(anglesXY->second.x - 90.010988f) <= 1e-3f,
+          "vector range: VectorXY raw 2048 of 13 bits scales to 90.010988 degrees");
+  }
+}
+
 // ------------------------------------- CA-09 array element, through the parser
 
 // The fixture above builds its summary by hand, so it proves the element
@@ -1149,6 +1273,7 @@ int main() {
   fixtureEntityUpdates();
   fixtureBaselineSlots();
   fixtureArrayProperty();
+  fixtureVectorQAngles();
   fixtureDataTableArrayElement();
   std::cout << "fixture_failures=" << g_failures << '\n';
   return g_failures == 0 ? 0 : 1;

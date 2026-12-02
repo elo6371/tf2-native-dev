@@ -627,19 +627,40 @@ bool readSendPropValueDepth(MessageBits& bits, const SendPropSchema& prop, Entit
         value.z = z;
         return true;
       }
-      { EntityPropertyValue component{};
-        if (!readSendPropValueDepth(bits, SendPropSchema{SendPropType::Float, {}, {}, flags, prop.bitCount, 0, {}}, component, depth + 1)) return false;
+      { // DB-1: every component is decoded by the Float case with THIS prop's
+        // schema (engine/dt_encode.cpp Vector_Encode/DecodeVector applies the
+        // prop's bit width and low/high range to each component), so the range
+        // must travel with the component. SendPropQAngles(m_angRotation) is a
+        // Vector with low=0, high=360, bits=13; without it the raw 0..8191
+        // integer is handed to resolveEntityWorldMatrix as degrees.
+        SendPropSchema componentSchema{};
+        componentSchema.type = SendPropType::Float;
+        componentSchema.flags = flags;
+        componentSchema.bitCount = prop.bitCount;
+        componentSchema.lowValue = prop.lowValue;
+        componentSchema.highValue = prop.highValue;
+        componentSchema.hasFloatRange = prop.hasFloatRange;
+        EntityPropertyValue component{};
+        if (!readSendPropValueDepth(bits, componentSchema, component, depth + 1)) return false;
         value.x = component.x;
-        if (!readSendPropValueDepth(bits, SendPropSchema{SendPropType::Float, {}, {}, flags, prop.bitCount, 0, {}}, component, depth + 1)) return false;
+        if (!readSendPropValueDepth(bits, componentSchema, component, depth + 1)) return false;
         value.y = component.x;
-        if (!readSendPropValueDepth(bits, SendPropSchema{SendPropType::Float, {}, {}, flags, prop.bitCount, 0, {}}, component, depth + 1)) return false;
+        if (!readSendPropValueDepth(bits, componentSchema, component, depth + 1)) return false;
         value.z = component.x;
         return true; }
     case SendPropType::VectorXY: {
+      // DB-1: same range propagation as the Vector branch above.
+      SendPropSchema componentSchema{};
+      componentSchema.type = SendPropType::Float;
+      componentSchema.flags = flags;
+      componentSchema.bitCount = prop.bitCount;
+      componentSchema.lowValue = prop.lowValue;
+      componentSchema.highValue = prop.highValue;
+      componentSchema.hasFloatRange = prop.hasFloatRange;
       EntityPropertyValue component{};
-      if (!readSendPropValueDepth(bits, SendPropSchema{SendPropType::Float, {}, {}, flags, prop.bitCount, 0, {}}, component, depth + 1)) return false;
+      if (!readSendPropValueDepth(bits, componentSchema, component, depth + 1)) return false;
       value.x = component.x;
-      if (!readSendPropValueDepth(bits, SendPropSchema{SendPropType::Float, {}, {}, flags, prop.bitCount, 0, {}}, component, depth + 1)) return false;
+      if (!readSendPropValueDepth(bits, componentSchema, component, depth + 1)) return false;
       value.y = component.x;
       return true;
     }
