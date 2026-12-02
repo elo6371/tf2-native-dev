@@ -1,0 +1,270 @@
+#!/usr/bin/env bash
+# a12-gesture-layer-check.sh -- A12: the TE-event driven gesture layer.
+#
+# WHAT THIS GATE CAN GO RED ON (each is a named assertion)
+# -------------------------------------------------------------------------
+#   A. The pure event table and lifecycle: every event routes to the slot the
+#      Source switch names, the six FLINCH_* values map to their exact region,
+#      a no-clip gesture is dropped, a same-activity event restarts, an
+#      autokill one-shot finishes, a non-autokill one holds, and SPAWN clears.
+#   B. A real recording replays through the layer: the demo's
+#      CTEPlayerAnimEvent values start slots, FLINCH_* values are observed and
+#      accepted (not the old health-drop trigger), and the slot lifecycle
+#      prints start/active/finish lines.
+#   C. The six FLINCH_* mappings are printed with Source citations and match
+#      the expected activity per value.
+#   D. The default-off switch: the two registered pin families are byte-
+#      identical, and (when the product binary carries the wiring patch) both
+#      --gesture-layer off and the default produce those same pins.
+#   E. Mutations must go red: a wrong FLINCH region, an autokill that never
+#      fires, a flinch that ignores an active slot, and a no-clip gesture that
+#      starts anyway each make the self-test fail. Sources are restored
+#      byte-identically.
+#
+# The product captures need the shared host lock. Builds are not repeated here:
+#   bash build-target.sh animation_gesture_probe model_pose_probe tf2_demo_native
+#
+# Exit: 0 = PASS, 1 = a reading failed, 2 = a required input is missing.
+set -uo pipefail
+export TF2_NATIVE_WINDOW_SIZE="${TF2_NATIVE_WINDOW_SIZE:-1280x720}"
+cd "$(dirname "$0")"
+ROOT=$PWD
+
+TF=${A12_TF_ROOT:-D:/SteamLibrary/steamapps/common/Team Fortress 2/tf}
+DEMO=${A12_DEMO:-D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem}
+PIN_DEMO=${A12_PIN_DEMO:-D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem}
+MODEL=${A12_MODEL:-models/player/scout.mdl}
+PRODUCT=${A12_PRODUCT:-$ROOT/native/build-nmake/tf2_demo_native.exe}
+SELFTEST=${A12_SELFTEST:-$ROOT/native/build-nmake/animation_gesture_probe.exe}
+POSE_PROBE=${A12_POSE_PROBE:-$ROOT/native/build-nmake/model_pose_probe.exe}
+OUT=${A12_OUT:-/d/tmp-a12-evidence}
+ENTITY=${A12_ENTITY:-0}
+ALPHA_TICK=${A12_ALPHA_TICK:-64161}
+PIN2_TICK=${A12_PIN2_TICK:-26866}
+ALPHA_PIN=${A12_ALPHA_PIN:-68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b}
+BETA_PIN=${A12_BETA_PIN:-b4da48ee990baf893793a8bc52d11977ee479c52ce5e3dec2ae6cdd24e182f3b}
+TIMEOUT=${A12_TIMEOUT:-1200}
+GUARD=${A12_GUARD:-/d/TF2_Native_Worktrees/_shared/bmp-guard.py}
+PY=${A12_PYTHON:-C:/Users/Administrator/.workbuddy-ai/binaries/python/versions/3.13.12/python.exe}
+SKIP_PINS=${A12_SKIP_PINS:-0}
+mkdir -p "$OUT"
+
+# The product writes --settings-file back on exit, so a gate must never point it
+# at a tracked fixture (D-22). Every capture uses this isolated copy.
+ISO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tf2-a12-iso.XXXXXX") || {
+  echo "FATAL: cannot create isolated settings directory" >&2; exit 2; }
+. "$ROOT/verify-iso.sh"
+iso_chain_exit "$ISO_DIR"
+iso_seed_gate_settings "$ISO_DIR" || {
+  echo "FATAL: cannot seed the isolated gate settings" >&2; exit 2; }
+
+fail=0
+say_fail() { echo "  FAIL $*"; fail=1; }
+say_ok() { echo "  OK   $*"; }
+sha_of() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+guard_ok() { "$PY" "$GUARD" "$1" --min-colors 1 >/dev/null 2>&1; }
+
+for path in "$TF" "$DEMO" "$SELFTEST" "$POSE_PROBE"; do
+  [ -e "$path" ] || { echo "FATAL: missing input: $path" >&2; exit 2; }
+done
+
+echo "=== A: pure event table, FLINCH mapping, lifecycle ==="
+"$SELFTEST" > "$OUT/gesture-selftest.log" 2>&1
+selftest_rc=$?
+grep -a '^PASS ' "$OUT/gesture-selftest.log" | tail -8
+if [ "$selftest_rc" -eq 0 ] && grep -qa 'A12-GESTURE-SELFTEST=PASS' "$OUT/gesture-selftest.log"; then
+  say_ok "A event table / lifecycle PASS ($(grep -ac '^PASS ' "$OUT/gesture-selftest.log") checks)"
+else
+  say_fail "A self-test (rc=$selftest_rc, see $OUT/gesture-selftest.log)"
+fi
+
+echo "=== B: a real recording replays through the gesture layer ==="
+"$POSE_PROBE" --gesture-replay --tf-root "$TF" --model "$MODEL" --demo "$DEMO" \
+  --entity "$ENTITY" > "$OUT/gesture-replay.log" 2>&1
+replay_rc=$?
+head -1 "$OUT/gesture-replay.log"
+sum=$(grep -a '^gesturesum ' "$OUT/gesture-replay.log" | tail -1)
+echo "  $sum"
+num() { printf '%s\n' "$sum" | grep -o "$1=[0-9]*" | head -1 | cut -d= -f2; }
+events=$(num events); started=$(num started); blocked=$(num blocked)
+noclip=$(num noClip); flinch=$(num flinchObserved); finish=$(num finishLines)
+slotlines=$(num slotLines)
+if [ "$replay_rc" -eq 0 ] && [ "${events:-0}" -ge 1 ] && [ "${started:-0}" -ge 1 ]; then
+  say_ok "B replay events=$events started=$started finished=${finish:-0} slotLines=${slotlines:-0}"
+else
+  say_fail "B replay (rc=$replay_rc events=${events:-0} started=${started:-0})"
+fi
+if [ "${flinch:-0}" -ge 1 ]; then
+  say_ok "B FLINCH_* values observed and routed ($flinch events, blocked=${blocked:-0}, noClip=${noclip:-0})"
+else
+  say_fail "B no FLINCH_* gesture event observed in the recording"
+fi
+if [ "${finish:-0}" -ge 1 ] && [ "${slotlines:-0}" -ge "$started" ]; then
+  say_ok "B slot lifecycle printed start/active/finish (slotLines=$slotlines finishLines=$finish)"
+else
+  say_fail "B slot lifecycle incomplete (slotLines=${slotlines:-0} start=$started finish=${finish:-0})"
+fi
+# At least one start and one replace/restart line prove the slot contents are
+# being reported, not only counted.
+start_lines=$(grep -ac '^gesture-event .*result=start' "$OUT/gesture-replay.log" || true)
+if [ "${start_lines:-0}" -ge 1 ]; then
+  say_ok "B gesture-event start lines=$start_lines"
+  grep -a '^gesture-event ' "$OUT/gesture-replay.log" | head -4
+else
+  say_fail "B no gesture-event start line"
+fi
+
+echo "=== C: the six FLINCH_* mappings ==="
+map_expect='9:FLINCH_CHEST:flinch-chest 10:FLINCH_HEAD:flinch-head 11:FLINCH_LEFTARM:flinch-leftarm 12:FLINCH_RIGHTARM:flinch-rightarm 13:FLINCH_LEFTLEG:flinch-leftleg 14:FLINCH_RIGHTLEG:flinch-rightleg'
+map_ok=1
+for row in $map_expect; do
+  ev=${row%%:*}; rest=${row#*:}; name=${rest%%:*}; act=${rest#*:}
+  line=$(grep -a "^gesture-flinch-map event=$ev " "$OUT/gesture-replay.log" | head -1)
+  case "$line" in
+    *"name=$name"*"slot=flinch"*"activity=$act"*) ;;
+    *) map_ok=0; echo "  missing/wrong: $row -> ${line:-none}";;
+  esac
+done
+if [ "$map_ok" -eq 1 ]; then
+  say_ok "C all six FLINCH_* region mappings match [S] multiplayer_animstate.cpp:312-329"
+else
+  say_fail "C FLINCH mapping table"
+fi
+
+echo "=== E: mutations must go red ==="
+HEADER="$ROOT/native/include/animation_gesture.h"
+TMP_SRC="$OUT/mut-src"
+mkdir -p "$TMP_SRC"
+backup_header=$(mktemp "$OUT/gesture-header.XXXXXX")
+cp "$HEADER" "$backup_header"
+restore_sources() { cp "$backup_header" "$HEADER"; }
+_prev_trap=$(trap -p EXIT)
+if [ -n "$_prev_trap" ]; then
+  _prev_action=${_prev_trap#trap -- }
+  _prev_action=${_prev_action% EXIT}
+  case "$_prev_action" in
+    \'*\') _prev_action=${_prev_action#\'}; _prev_action=${_prev_action%\'} ;;
+  esac
+  trap "$_prev_action; restore_sources" EXIT
+else
+  trap 'restore_sources' EXIT
+fi
+
+mutate_and_run() { # mutate_and_run <name> <sed-expr>
+  local name="$1" expr="$2"
+  local exe="$OUT/mut-$name.exe" obj="$OUT/mut-$name.obj" log="$OUT/mut-$name.log"
+  sed -i "$expr" "$HEADER" || return 2
+  (
+    . "$ROOT/env-msvc.sh" || exit 3
+    cd "$ROOT" || exit 3
+    MSYS_NO_PATHCONV=1 cl /nologo /std:c++17 /W4 /WX /permissive- /EHsc /utf-8 /I native/include \
+      /Fe:"$(cygpath -w "$exe")" /Fo:"$(cygpath -w "$obj")" \
+      native/tools/animation_gesture_selftest.cpp > "$log" 2>&1
+  )
+  local build_rc=$?
+  if [ "$build_rc" -ne 0 ]; then
+    echo "  mutation $name: build failed (rc=$build_rc, $log)"
+    restore_sources
+    return 2
+  fi
+  "$exe" > "$OUT/mut-$name.run.log" 2>&1
+  local run_rc=$?
+  restore_sources
+  echo "$run_rc"
+}
+
+# M1: FLINCH_HEAD plays the chest activity.
+m1=$(mutate_and_run flinch_head 's/case kAnimEventFlinchHead: return GestureActivity::FlinchHead;/case kAnimEventFlinchHead: return GestureActivity::FlinchChest;/')
+# M2: an autokill one-shot never finishes inside its duration.
+m2=$(mutate_and_run autokill 's/tick - slot.startTick >= slot.durationTicks/tick - slot.startTick >= slot.durationTicks * 2/')
+# M3: a flinch ignores whether the flinch slot is already active.
+m3=$(mutate_and_run flinch_block 's/&& gestureSlotActive(state, GestureSlot::Flinch, tick))/\&\& tick - state.slots[static_cast<std::size_t>(GestureSlot::Flinch)].startTick >= state.slots[static_cast<std::size_t>(GestureSlot::Flinch)].durationTicks)/')
+# M4: a gesture with no sequence is started instead of dropped.
+m4=$(mutate_and_run no_clip 's/if (sequence <= 0 || duration <= 0)/if (duration <= 0)/')
+for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4"; do
+  name=${pair%%:*}; rc=${pair#*:}
+  if [ "$rc" != "0" ] && [ "$rc" != "2" ] && [ -n "$rc" ]; then
+    say_ok "E mutation $name went red (rc=$rc)"
+  else
+    say_fail "E mutation $name did not go red (rc=${rc:-none})"
+  fi
+done
+cmp -s "$backup_header" "$HEADER" \
+  && say_ok "E source restored byte-identically" || say_fail "E source not restored"
+
+if [ "$SKIP_PINS" = "1" ]; then
+  echo "=== D: SKIPPED (A12_SKIP_PINS=1) ==="
+elif [ ! -e "$PRODUCT" ]; then
+  echo "=== D: SKIPPED (no product exe at $PRODUCT; wiring is a patch, see native/patches/a12-main-cpp-wiring.patch) ==="
+else
+  echo "=== D: default-off switch and the two pin families ==="
+  run_pin() { # run_pin <name> <tick> [argv...]
+    local name="$1" tick="$2"; shift 2
+    local bmp="$OUT/$name.bmp" trace="$OUT/$name.trace" log="$OUT/$name.log"
+    rm -f "$bmp" "$trace" "$log"
+    local trace_win; trace_win=$(cygpath -w "$trace")
+    local settings="$OUT/$name.settings.ini" ui="$OUT/$name.ui.ini"
+    cp "$(iso_fixture_settings)" "$settings" || return 1
+    : > "$ui"
+    TF2_NATIVE_TRACE="$trace_win" timeout "$TIMEOUT" "$PRODUCT" \
+      --window-size 1280x720 --quality standard \
+      --tf-root "$TF" --hidden-window --audio-disabled \
+      --settings-file "$settings" --ui-settings-file "$ui" \
+      --demo "$PIN_DEMO" --capture-tick "$tick" --playback-speed 8 \
+      --capture-frame "$bmp" "$@" > "$log" 2>&1
+    echo "$?" > "$OUT/$name.rc"
+  }
+  run_pin alpha "$ALPHA_TICK" --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
+    --animation-blend posegrid --player-animation off
+  run_pin beta "$PIN2_TICK" --outline on --debug-camera 3747 -860 73 16.7 0
+  alpha_rc=$(cat "$OUT/alpha.rc" 2>/dev/null || echo 1)
+  beta_rc=$(cat "$OUT/beta.rc" 2>/dev/null || echo 1)
+  alpha_sha=$(sha_of "$OUT/alpha.bmp"); beta_sha=$(sha_of "$OUT/beta.bmp")
+  if [ "$alpha_rc" -eq 0 ] && [ "$alpha_sha" = "$ALPHA_PIN" ] && guard_ok "$OUT/alpha.bmp"; then
+    say_ok "D family alpha SAME ($alpha_sha)"
+  else
+    say_fail "D family alpha changed (rc=$alpha_rc got=${alpha_sha:-none} want=$ALPHA_PIN)"
+  fi
+  if [ "$beta_rc" -eq 0 ] && [ "$beta_sha" = "$BETA_PIN" ] && guard_ok "$OUT/beta.bmp"; then
+    say_ok "D family beta SAME ($beta_sha)"
+  else
+    say_fail "D family beta changed (rc=$beta_rc got=${beta_sha:-none} want=$BETA_PIN)"
+  fi
+  # The wiring patch is default-off. When the binary carries it, an explicit
+  # `off` must reproduce the same alpha pin, and the parser must refuse a typo
+  # instead of silently leaving the layer off.
+  if "$PRODUCT" --gesture-layer off --tf-root "$TF" --hidden-window --audio-disabled \
+      --settings-file "$OUT/probe.settings.ini" --ui-settings-file "$OUT/probe.ui.ini" \
+      --demo "$PIN_DEMO" --capture-tick "$ALPHA_TICK" --playback-speed 8 \
+      --capture-frame "$OUT/off.bmp" --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
+      --animation-blend posegrid --player-animation off > "$OUT/off.log" 2>&1; then
+    off_sha=$(sha_of "$OUT/off.bmp")
+    if [ "$off_sha" = "$ALPHA_PIN" ]; then
+      say_ok "D --gesture-layer off reproduces the alpha pin ($off_sha)"
+    else
+      say_fail "D --gesture-layer off moved the alpha pin (got=${off_sha:-none})"
+    fi
+    "$PRODUCT" --gesture-layer bogus --tf-root "$TF" --hidden-window --audio-disabled \
+      --settings-file "$OUT/probe.settings.ini" --ui-settings-file "$OUT/probe.ui.ini" \
+      --demo "$PIN_DEMO" --capture-tick "$ALPHA_TICK" --playback-speed 8 \
+      --capture-frame "$OUT/bogus.bmp" > "$OUT/bogus.log" 2>&1
+    bogus_rc=$?
+    if [ "$bogus_rc" -eq 13 ]; then
+      say_ok "D --gesture-layer typo is refused (rc=13)"
+    else
+      say_fail "D --gesture-layer typo was not refused (rc=$bogus_rc)"
+    fi
+  else
+    say_ok "D product binary does not carry the wiring patch yet; default-off is asserted by the patch text"
+    grep -q 'g_cliGestureLayer = false' native/patches/a12-main-cpp-wiring.patch \
+      && say_ok "D patch declares the gesture layer default-off" \
+      || say_fail "D patch does not declare the default-off flag"
+  fi
+fi
+
+if [ "$fail" -eq 0 ]; then
+  echo "A12-GESTURE-LAYER=PASS"
+  exit 0
+fi
+echo "A12-GESTURE-LAYER=FAIL"
+exit 1

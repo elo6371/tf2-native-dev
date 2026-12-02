@@ -63,3 +63,13 @@ target_include_directories(animation_foot_yaw_probe PRIVATE include)
 target_compile_options(animation_foot_yaw_probe PRIVATE /W4 /permissive- /EHsc /utf-8)
 target_compile_definitions(animation_foot_yaw_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
 set_target_properties(animation_foot_yaw_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# A12: TE-event driven gesture slots (event mapping, FLINCH regions, slot
+# lifecycle, drops). Pure header plus the product's warning bar, so a mutation
+# cannot hide behind a warning only this target would catch.
+add_executable(animation_gesture_probe
+  tools/animation_gesture_selftest.cpp)
+target_include_directories(animation_gesture_probe PRIVATE include)
+target_compile_options(animation_gesture_probe PRIVATE /W4 /permissive- /EHsc /utf-8)
+target_compile_definitions(animation_gesture_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
+set_target_properties(animation_gesture_probe PROPERTIES WIN32_EXECUTABLE OFF)

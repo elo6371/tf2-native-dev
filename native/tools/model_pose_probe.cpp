@@ -3,6 +3,7 @@
 #include "animation_clock.h"
 #include "animation_blend.h"
 #include "animation_foot_yaw.h"
+#include "animation_gesture.h"
 #include "animation_pose_family.h"
 #include "pose_accumulate.h"
 #include "asset_root.h"
@@ -2886,6 +2887,325 @@ int animationDeltaMatrixTest(int argc, char** argv) {
   return pass ? 0 : 1;
 }
 
+// A12: replay a real recording through the pure gesture layer. The demo's
+// CTEPlayerAnimEvent temp entities are the same wire events the product's
+// client path receives ([S] game/server/tf/tf_player.cpp:385-401,
+// game/client/tf/c_tf_player.cpp:562-594); this mode feeds them to the state
+// machine in animation_gesture.h tick by tick and prints the slot contents and
+// lifecycle, the six FLINCH_* mappings, and the drops (no clip, blocked
+// flinch). The clip durations come from the same model table and the same
+// matchers the product uses, so "started" here means the body really has the
+// clip.
+int gestureReplay(int argc, char** argv) {
+  using namespace tf2::native;
+  std::string tfRoot;
+  std::string modelPath;
+  std::string demoPath;
+  long entityFilter = -1;
+  double tickRate = 66.6667;  // the demo tick rate used by the other probe modes
+  for (int i = 1; i < argc; ++i) {
+    const std::string argument = argv[i];
+    const auto next = [&](const char* what) -> const char* {
+      if (i + 1 >= argc) { std::cerr << "missing value for " << what << "\n"; return nullptr; }
+      return argv[++i];
+    };
+    if (argument == "--gesture-replay") continue;
+    else if (argument == "--tf-root") { const char* v = next("--tf-root"); if (!v) return 2; tfRoot = v; }
+    else if (argument == "--model") { const char* v = next("--model"); if (!v) return 2; modelPath = v; }
+    else if (argument == "--demo") { const char* v = next("--demo"); if (!v) return 2; demoPath = v; }
+    else if (argument == "--entity") { const char* v = next("--entity"); if (!v) return 2; entityFilter = std::strtol(v, nullptr, 10); }
+    else if (argument == "--tick-rate") { const char* v = next("--tick-rate"); if (!v) return 2; tickRate = std::atof(v); }
+    else return failPlayerAnimation("gesture-replay-argument", argument);
+  }
+  if (tfRoot.empty()) return failPlayerAnimation("tf-root-missing", "");
+  if (modelPath.empty()) return failPlayerAnimation("model-missing-argument", "");
+  if (demoPath.empty()) return failPlayerAnimation("demo-missing-argument", "");
+  if (!(tickRate > 0.0) || !std::isfinite(tickRate)) {
+    return failPlayerAnimation("tick-rate-invalid", std::to_string(tickRate));
+  }
+
+  const AssetRoot root = AssetRoot::fromPath(std::filesystem::u8path(tfRoot));
+  if (!root.valid()) return failPlayerAnimation("tf-root-invalid", tfRoot);
+  AnimationBindingCache cache;
+  cache.reset(&root);
+  AnimationInputStatus status = AnimationInputStatus::ModelMissing;
+  std::string reason;
+  const AnimationBinding* binding = cache.resolve(modelPath, status, reason);
+  if (binding == nullptr) {
+    return failPlayerAnimation("binding-" + std::string(animationInputStatusName(status)), reason);
+  }
+  const AnimationModel& anims = binding->anims;
+
+  DemoHeader header;
+  if (!parseDemoHeaderFile(std::filesystem::path(demoPath), header)) {
+    return failPlayerAnimation("demo-unreadable", demoPath);
+  }
+  DemoIndex index;
+  if (!indexDemoFile(std::filesystem::path(demoPath), header, index)) {
+    return failPlayerAnimation("demo-index-failed", demoPath);
+  }
+  DemoNetworkSummary summary;
+  summary.networkProtocol = header.networkProtocol;
+  if (!scanKnownDemoMessages(std::filesystem::path(demoPath), index, summary)) {
+    return failPlayerAnimation("demo-scan-failed", demoPath);
+  }
+
+  struct GestureDemoEvent {
+    std::int32_t tick = 0;
+    std::int32_t value = 0;
+  };
+  std::map<std::int32_t, std::vector<GestureDemoEvent>> eventsByEntity;
+  for (const auto& event : summary.tempEntityEvents) {
+    if (event.className != "CTEPlayerAnimEvent" || !event.hasPlayer || !event.hasEvent) continue;
+    const std::int32_t entity = static_cast<std::int32_t>(
+      static_cast<std::uint32_t>(event.player) & 0x7ffu);
+    if (entity == 0 || entity == 0x7ff) continue;
+    eventsByEntity[entity].push_back({event.tick, static_cast<std::int32_t>(event.event)});
+  }
+  std::int32_t targetEntity = static_cast<std::int32_t>(entityFilter);
+  // 0 (the gate's default) means "no explicit pick": entity 0 is never a
+  // player, so the busiest body is the useful reading.
+  if (entityFilter <= 0) {
+    std::size_t best = 0;
+    for (const auto& entry : eventsByEntity) {
+      if (entry.second.size() > best) { best = entry.second.size(); targetEntity = entry.first; }
+    }
+  }
+  const auto targetIt = eventsByEntity.find(targetEntity);
+  if (targetIt == eventsByEntity.end() || targetIt->second.empty()) {
+    return failPlayerAnimation("gesture-events-missing",
+      "entity=" + std::to_string(targetEntity));
+  }
+  std::vector<GestureDemoEvent> events = targetIt->second;
+  std::stable_sort(events.begin(), events.end(),
+    [](const GestureDemoEvent& left, const GestureDemoEvent& right) {
+      return left.tick < right.tick;
+    });
+
+  const auto labelAt = [&anims](std::size_t index) -> const std::string& {
+    return anims.sequences[index].label;
+  };
+  const auto frameCountAt = [&anims](std::size_t index) -> std::int32_t {
+    return animationFrameCount(anims, static_cast<std::int32_t>(index));
+  };
+  const auto usableActionAt = [&anims](std::size_t index) {
+    const auto& sequence = anims.sequences[index];
+    if (sequence.weights.readable && sequence.weights.sum <= 0.0f) return false;
+    if (sequence.animDesc < 0) return false;
+    AnimationChannelCensus channels;
+    return censusAnimationChannels(anims, sequence.animDesc, channels)
+      && channels.ok && channels.animatedBones > 0;
+  };
+  std::string attackLabel, reloadStartLabel, reloadLoopLabel, reloadEndLabel, flinchLabel;
+  const std::int32_t attackSequence = choosePlayerActionSequence(anims.sequences.size(),
+    labelAt, frameCountAt, PlayerActionKind::AttackPrimary, usableActionAt, &attackLabel);
+  const std::int32_t reloadStartSequence = choosePlayerActionSequence(anims.sequences.size(),
+    labelAt, frameCountAt, PlayerActionKind::ReloadStart, usableActionAt, &reloadStartLabel);
+  const std::int32_t reloadLoopSequence = choosePlayerActionSequence(anims.sequences.size(),
+    labelAt, frameCountAt, PlayerActionKind::ReloadLoop, usableActionAt, &reloadLoopLabel);
+  const std::int32_t reloadEndSequence = choosePlayerActionSequence(anims.sequences.size(),
+    labelAt, frameCountAt, PlayerActionKind::ReloadEnd, usableActionAt, &reloadEndLabel);
+  std::int32_t flinchFrameCount = 0;
+  const std::int32_t flinchSequence = chooseFlinchSequence(anims.sequences.size(),
+    labelAt, frameCountAt, &flinchLabel, &flinchFrameCount);
+
+  const auto durationTicksFor = [&anims, tickRate](std::int32_t sequence) -> std::int32_t {
+    if (sequence < 0 || static_cast<std::size_t>(sequence) >= anims.sequences.size()) return -1;
+    const auto& entry = anims.sequences[static_cast<std::size_t>(sequence)];
+    if (entry.animDesc < 0
+        || static_cast<std::size_t>(entry.animDesc) >= anims.animations.size()) return -1;
+    const auto& anim = anims.animations[static_cast<std::size_t>(entry.animDesc)];
+    if (!(anim.fps > 0.0f) || anim.frameCount <= 0) return -1;
+    const double ticks = static_cast<double>(anim.frameCount) / anim.fps * tickRate;
+    if (!(ticks > 0.0)) return -1;
+    return static_cast<std::int32_t>(std::max(1.0, std::ceil(ticks)));
+  };
+
+  const auto clipFor = [&](GestureActivity activity, GestureStance stance) -> GestureClipInfo {
+    GestureClipInfo info;
+    std::int32_t sequence = -1;
+    if (activity == GestureActivity::AttackPrimary) {
+      sequence = attackSequence;
+    } else if (activity == GestureActivity::Reload) {
+      sequence = reloadStartSequence;
+    } else if (activity == GestureActivity::ReloadLoop) {
+      sequence = reloadLoopSequence;
+    } else if (activity == GestureActivity::ReloadEnd) {
+      sequence = reloadEndSequence;
+    } else if (activity >= GestureActivity::FlinchChest
+        && activity <= GestureActivity::FlinchRightLeg) {
+      sequence = flinchSequence;
+    }
+    (void)stance;
+    (void)flinchFrameCount;
+    info.sequence = sequence;
+    info.durationTicks = durationTicksFor(sequence);
+    // The nine class tables expose one "flinch" sequence, not one per region.
+    // Every region therefore resolves to that clip here; the six region
+    // ACTIVITY mappings are what the mapping lines below prove. The chest
+    // fallback path is exercised by the self-test.
+    info.flinchRegionAvailable = flinchSequence >= 0;
+    info.flinchChestSequence = flinchSequence;
+    info.flinchChestDurationTicks = durationTicksFor(flinchSequence);
+    return info;
+  };
+
+  std::printf("gesture-replay entity=%d events=%zu model=%s tickRate=%.3f "
+    "attack=%d:%s reloadStart=%d:%s reloadLoop=%d:%s reloadEnd=%d:%s flinch=%d:%s\n",
+    static_cast<int>(targetEntity), events.size(), modelPath.c_str(), tickRate,
+    attackSequence, attackLabel.empty() ? "-" : attackLabel.c_str(),
+    reloadStartSequence, reloadStartLabel.empty() ? "-" : reloadStartLabel.c_str(),
+    reloadLoopSequence, reloadLoopLabel.empty() ? "-" : reloadLoopLabel.c_str(),
+    reloadEndSequence, reloadEndLabel.empty() ? "-" : reloadEndLabel.c_str(),
+    flinchSequence, flinchLabel.empty() ? "-" : flinchLabel.c_str());
+
+  // The six FLINCH_* mappings are printed from the table itself, whether or
+  // not this recording contains one, so the probe carries the mapping evidence
+  // and the recording only adds the observed counts.
+  const std::int32_t flinchEvents[] = {kAnimEventFlinchChest, kAnimEventFlinchHead,
+    kAnimEventFlinchLeftArm, kAnimEventFlinchRightArm, kAnimEventFlinchLeftLeg,
+    kAnimEventFlinchRightLeg};
+  std::map<std::int32_t, std::size_t> flinchObserved;
+  for (const std::int32_t value : flinchEvents) {
+    const GestureIntent intent = gestureIntentForEvent(value, GestureContext{});
+    std::printf("gesture-flinch-map event=%d name=%s slot=%s activity=%s "
+      "source=multiplayer_animstate.cpp:312-329\n",
+      static_cast<int>(value), gestureEventName(value), gestureSlotName(intent.slot),
+      gestureActivityName(intent.activity));
+  }
+  for (const GestureDemoEvent& event : events) {
+    if (gestureEventIsFlinch(event.value)) ++flinchObserved[event.value];
+  }
+
+  // Pass 1: discover which events start a slot, so the lifecycle lines can be
+  // placed at the start, the middle and the end of each one-shot. This is a
+  // pure replay on a copy; nothing here is printed.
+  GestureContext context;
+  GestureLayerState discover;
+  std::vector<std::int32_t> checkTicks;
+  std::size_t startedCount = 0, restartedCount = 0, replacedCount = 0;
+  std::size_t blockedCount = 0, noClipCount = 0, ignoredCount = 0;
+  for (const GestureDemoEvent& event : events) {
+    const GestureIntent intent = gestureIntentForEvent(event.value, context);
+    const GestureClipInfo info = clipFor(intent.activity, intent.stance);
+    const GestureEventOutcome outcome = applyGestureEvent(discover, event.tick,
+      event.value, context, info);
+    if (outcome.started) ++startedCount;
+    if (outcome.restarted) ++restartedCount;
+    if (outcome.replaced) ++replacedCount;
+    if (outcome.flinchBlocked) ++blockedCount;
+    if (std::string(outcome.reason) == "no-clip") ++noClipCount;
+    if (!outcome.accepted && !outcome.flinchBlocked
+        && std::string(outcome.reason) != "no-clip") ++ignoredCount;
+    checkTicks.push_back(event.tick);
+  }
+  for (const auto& slot : discover.slots) {
+    if (slot.starts == 0) continue;
+    checkTicks.push_back(slot.startTick);
+    if (slot.durationTicks > 0) {
+      checkTicks.push_back(slot.startTick + slot.durationTicks / 2);
+      checkTicks.push_back(slot.startTick + slot.durationTicks);
+    }
+  }
+  std::sort(checkTicks.begin(), checkTicks.end());
+  checkTicks.erase(std::unique(checkTicks.begin(), checkTicks.end()), checkTicks.end());
+
+  // Pass 2: replay again in tick order, applying each event at its tick and
+  // printing only when a slot's active/activity/cycle state changes.
+  GestureLayerState state;
+  std::array<GestureSlotReading, kGestureSlotCount> previous{};
+  std::array<bool, kGestureSlotCount> havePrevious{};
+  std::size_t eventIndex = 0;
+  std::size_t slotLines = 0;
+  std::size_t finishLines = 0;
+  for (const std::int32_t tick : checkTicks) {
+    while (eventIndex < events.size() && events[eventIndex].tick <= tick) {
+      const GestureDemoEvent& event = events[eventIndex];
+      const GestureIntent intent = gestureIntentForEvent(event.value, context);
+      const GestureClipInfo info = clipFor(intent.activity, intent.stance);
+      const GestureEventOutcome outcome = applyGestureEvent(state, event.tick,
+        event.value, context, info);
+      std::printf("gesture-event tick=%d value=%d name=%s route=%s slot=%s "
+        "activity=%s accepted=%d result=%s reason=%s\n",
+        static_cast<int>(event.tick), static_cast<int>(event.value),
+        gestureEventName(event.value), gestureRouteName(outcome.route),
+        gestureSlotName(outcome.slot), gestureActivityName(outcome.activity),
+        outcome.accepted ? 1 : 0,
+        outcome.flinchBlocked ? "blocked"
+          : (outcome.restarted ? "restart" : (outcome.replaced ? "replace"
+            : (outcome.started ? "start" : "drop"))),
+        outcome.reason);
+      ++eventIndex;
+    }
+    const GestureFrame frame = advanceGestureLayer(state, tick);
+    for (std::size_t slotIndex = 0; slotIndex < kGestureSlotCount; ++slotIndex) {
+      const GestureSlotReading& reading = frame.slots[slotIndex];
+      const bool changed = !havePrevious[slotIndex]
+        || previous[slotIndex].active != reading.active
+        || previous[slotIndex].activity != reading.activity
+        || std::fabs(previous[slotIndex].cycle - reading.cycle) > 1.0e-6f;
+      if (!changed) continue;
+      // advanceGestureLayer retires a finished one-shot before it builds the
+      // reading, so "finished" is a TRANSITION (was active, now inactive), not
+      // a flag on the new reading. Report that transition as state=finish.
+      const bool becameInactive = havePrevious[slotIndex]
+        && previous[slotIndex].active && !reading.active;
+      if (becameInactive) ++finishLines;
+      // A finished one-shot was retired before the reading was built, so the
+      // line reports the transition: the clip it was playing, and cycle 1.0
+      // (the old state's own end) rather than the retired reading's zero.
+      const GestureSlotReading& shown = becameInactive ? previous[slotIndex] : reading;
+      const float shownCycle = becameInactive ? 1.0f : reading.cycle;
+      std::printf("gesture-slot tick=%d slot=%s state=%s activity=%s "
+        "sequence=%d cycle=%.3f startTick=%d duration=%d autoKill=%d top=%s active=%zu\n",
+        static_cast<int>(tick), gestureSlotName(static_cast<GestureSlot>(slotIndex)),
+        becameInactive ? "finish" : (reading.active ? "active" : "idle"),
+        gestureActivityName(shown.activity), static_cast<int>(shown.sequence),
+        static_cast<double>(shownCycle), static_cast<int>(shown.startTick),
+        static_cast<int>(shown.durationTicks), shown.autoKill ? 1 : 0,
+        gestureSlotName(frame.top), frame.activeSlots);
+      previous[slotIndex] = reading;
+      havePrevious[slotIndex] = true;
+      ++slotLines;
+    }
+  }
+  // Advance past the last event so the final autokill slots retire and the
+  // finish lines are emitted even when they land after the last event.
+  if (!checkTicks.empty()) {
+    const std::int32_t finalTick = checkTicks.back() + 1;
+    const GestureFrame frame = advanceGestureLayer(state, finalTick);
+    for (std::size_t slotIndex = 0; slotIndex < kGestureSlotCount; ++slotIndex) {
+      const GestureSlotReading& reading = frame.slots[slotIndex];
+      if (previous[slotIndex].active && !reading.active) {
+        std::printf("gesture-slot tick=%d slot=%s state=finish activity=%s "
+          "sequence=%d cycle=%.3f startTick=%d duration=%d autoKill=%d top=%s active=%zu\n",
+          static_cast<int>(finalTick), gestureSlotName(static_cast<GestureSlot>(slotIndex)),
+          gestureActivityName(previous[slotIndex].activity),
+          static_cast<int>(previous[slotIndex].sequence),
+          static_cast<double>(previous[slotIndex].cycle),
+          static_cast<int>(previous[slotIndex].startTick),
+          static_cast<int>(previous[slotIndex].durationTicks),
+          previous[slotIndex].autoKill ? 1 : 0,
+          gestureSlotName(frame.top), frame.activeSlots);
+        ++finishLines;
+      }
+    }
+  }
+
+  std::printf("gesturesum entity=%d events=%zu started=%zu restarted=%zu replaced=%zu "
+    "blocked=%zu noClip=%zu ignored=%zu slotLines=%zu finishLines=%zu "
+    "flinchObserved=%zu chest=%zu head=%zu leftarm=%zu rightarm=%zu leftleg=%zu rightleg=%zu\n",
+    static_cast<int>(targetEntity), events.size(), startedCount, restartedCount,
+    replacedCount, blockedCount, noClipCount, ignoredCount, slotLines, finishLines,
+    flinchObserved[kAnimEventFlinchChest] + flinchObserved[kAnimEventFlinchHead]
+      + flinchObserved[kAnimEventFlinchLeftArm] + flinchObserved[kAnimEventFlinchRightArm]
+      + flinchObserved[kAnimEventFlinchLeftLeg] + flinchObserved[kAnimEventFlinchRightLeg],
+    flinchObserved[kAnimEventFlinchChest], flinchObserved[kAnimEventFlinchHead],
+    flinchObserved[kAnimEventFlinchLeftArm], flinchObserved[kAnimEventFlinchRightArm],
+    flinchObserved[kAnimEventFlinchLeftLeg], flinchObserved[kAnimEventFlinchRightLeg]);
+  return 0;
+}
+
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "--self-test") return selfTest();
   if (argc == 2 && std::string(argv[1]) == "--matcher-selftest") return matcherSelfTest();
@@ -2901,6 +3221,7 @@ int main(int argc, char** argv) {
     if (std::string(argv[i]) == "--lod-report") return lodReport(argc, argv);
     if (std::string(argv[i]) == "--player-animation-test") return playerAnimationTest(argc, argv);
     if (std::string(argv[i]) == "--player-animation-event-census") return playerAnimationEventCensus(argc, argv);
+    if (std::string(argv[i]) == "--gesture-replay") return gestureReplay(argc, argv);
     if (std::string(argv[i]) == "--animation-delta-matrix") return animationDeltaMatrixTest(argc, argv);
   }
   if (argc != 2) {
@@ -2911,6 +3232,8 @@ int main(int argc, char** argv) {
       << " | --player-animation-test --tf-root <tf> --model <model.mdl>"
       << " [--sequence N] [--idle-sequence N] [--moving-sequence N]"
       << " [--dump-bone-usage]"
+      << " | --gesture-replay --tf-root <tf> --model <model.mdl> --demo <demo.dem>"
+      << " [--entity N] [--tick-rate HZ]"
       << " [--demo <demo.dem> --motion-window <first>,<last>]\n";
     return 2;
   }
