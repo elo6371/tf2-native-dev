@@ -159,6 +159,16 @@
 6. **清账已合入的尾项（A / B / E）（进行中：`R1-b/c`、`WA-1`、`CA-02b` 门禁已 PASS，待 C 审合入；`DB-1` 暴露产品缺口保持红；`DB-4` blocked）**：完成 `R1-b/c`、`WA-1`、`DB-1`、`CA-02b` 任务单关闭，以及 `DB-3 → DB-4` 账目配平与门禁重生成。**DB-3 已 CLOSED（`edff967f`）**：历史基线从 salvage 包恢复，45 文件/105.3 MiB 哈希全匹配并入库；门禁路径改为 in-repo；S1/S2/S9/S10 全绿（`BRUSH-ENTITY=PASS scope=full sections=10`），四臂账目零漂移，off==on 帧与基线一致；仅 `.text` pin `78919a44… → 6bb88252…`（归因 32 个提交，含本会话 `42192c7f`/`4526902d`）。DB-4 按 15:19 裁决保持 v0.2。
 
 ### Phase 3（P1 功能补齐与架构解耦）
+
+> **2026-12-02 11:54 所有者裁决：优先级插队。** 下述五项（动画细节线，2026-12-02 从 v0.2 拉回）在本轮就绪队列里排在最前面，先于 Phase 3 其余项（包括 `G0-5+`/`main_cli`/`playback_loop`/`scene_frame` 设计文档）。四项已批准可立即开工，一项（D-29）批准实现：
+> 1. **DB-1**（父级旋转 parity）——影响 Payload 弯道挂载物位置/朝向；实现前需先查 `[S]` `CFuncTrackTrain` 定位真实根因。
+> 2. **DB-4**（动态 brush per-tick pose）——影响会动的门/电梯/吊桥（如 `pl_upward` 电梯）。
+> 3. **D-28**——纯文档收口（已确认不用改代码，归档即可）。
+> 4. **D-29**——批准实现（见 `D-29-IMPLEMENTATION-APPROVED-2026-12-02.md`）：实现 per-entity 双槽基线缓存，强调先查 `[S]` 协议源码定位 `updateBaseline` 位触发时机的精确语义。
+> 5. **D-26**（范围=全部，玩家+实体动画一起做）——见 `D-26-SEMANTICS-APPROVED-SCOPE-ALL-2026-12-02.md`：`phaseForTick()` 纯函数相位计算套用到所有 skinned 实体，工作量需按扩大范围重新估。
+>
+> 五项互相独立，可并行开工，各自独立 worktree 实现，合入仍须其三件套齐备。
+
 7. **`CA-03`（E，`task-27`）（已完成并合入：`5845d4b5`）**：光照图 0..4 编码 × OVERBRIGHT 2.0（消除暗部色带，与 `LT-1..4` 共同构成 Clean-Matte 完整闭环）。
 8. **`CA-02c`（B / F，`task-24`）（已完成并合入：`42192c7f`）**：单点插值接入（所有消费者读同一份，OFF 逐字节不变）——P0 行读取器对等（`VectorXY` z 兄弟 + `preferCandidate` 排序；z 错配 1216→0）、分数 tick、bracket API、写回 helper；OFF 两族 SAME，ON 可见玩家帧 `b7bb34e8…` ≠ OFF `60ad1620…`（1277 条 `src=lerp`），变异 M1（frac=0）`52f566c3…` 偏离正确 ON 基线；探针 54/54 + 146、CA-02b 门禁 PASS。
 9. **`D-32 (a)+(c)`（C / F，`task-21`）（已完成）** + **`D-22`（F，`task-20`）（已完成并合入：`0b1970c3` + `ef5ad2a3`）**：抓帧确定性固化（(a) tick 64161 同完整 argv 连跑 10 次，SHA 10/10 = `cb21645a…`，`evidence/d32/ten-run-determinism.txt`）+ 门禁不改写用户配置与显式 exe（7 脚本 settings 隔离 + `entity-material-check` 绝对路径；`ENTITY-MATERIAL=PASS`、真实配置 `LIVE_SAME=yes`，`evidence/d22/d22-verification.txt`）。
