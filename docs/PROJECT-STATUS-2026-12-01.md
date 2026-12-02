@@ -1,4 +1,4 @@
-# TF2 Native 项目现状（2026-12-02 更新版，含 12-01 夜间合入）
+# TF2 Native 项目现状（2026-12-02 晚间版）
 
 > 本文件取代 `docs/PROJECT-STATUS-2026-11-30.md` 与任何仍以 `dc20a862`（11-30 17:45）为 HEAD 的快照。仓库内 `docs/reports/MASTER-TASKLIST.md` 仍是唯一有效的任务清单。
 
@@ -12,8 +12,8 @@ Phase 1–3 的清单项今晚已基本关闭：D-21 定向红项清空（step 1
 |---|---|
 | 工作区 | `D:/TF2_Native_Worktrees`（D 盘） |
 | 主树 / 分支 | `t117-merge` / `task/merge-all` |
-| 本地 HEAD | `824d9aff` |
-| 远端 `origin/task/merge-all` | `824d9aff`（一致，含 105.3 MiB DB-3 基线） |
+| 本地 HEAD | `daa4ea8c`（文档提交后见 git log） |
+| 远端 `origin/task/merge-all` | 同步推送 |
 | tracked dirty | 0 |
 | 磁盘 | D: 60 GB 可用（多棵干净构建占用约 44 GB） |
 
