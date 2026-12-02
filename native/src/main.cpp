@@ -52,6 +52,7 @@
 // probe and the gate drive the same arithmetic (see animation_clock.h).
 #include "animation_clock.h"
 #include "animation_blend.h"
+#include "animation_gesture.h"
 #include "animation_foot_yaw.h"
 #include "animation_pose_family.h"
 // D84-1: stable per-instance digest for the default-off --trace-instance-digest
@@ -6914,6 +6915,14 @@ bool outlineVertexExtent = false;
     // tick and a repeat frame must return the cached reading, not integrate.
     tf2::native::FootYawState footYaw;
     tf2::native::FootYawResult footYawCache;
+    // A12: the TE-driven gesture layer. Default off; the arm is opt-in
+    // because slot contents are a visible picture change. The cursor and
+    // last tick make a rewound playback restart the layer instead of
+    // skipping events it already consumed.
+    tf2::native::GestureLayerState gesture;
+    std::int32_t gestureEventCursor = 0;
+    std::int32_t gestureLastTick = 0;
+    bool gestureHasLastTick = false;
   };
   std::unordered_map<std::int32_t, PlayerAnimationRuntime> playerAnimationRuntimes;
   std::unordered_map<std::uint16_t, std::vector<const tf2::native::TempEntityEvent*>>
@@ -6934,6 +6943,25 @@ bool outlineVertexExtent = false;
   for (auto& entry : playerAnimationEvents) {
     std::stable_sort(entry.second.begin(), entry.second.end(),
       [](const auto* left, const auto* right) { return left->tick < right->tick; });
+  }
+  // A12: the gesture layer needs every CTEPlayerAnimEvent value (the
+  // existing map above keeps only the four the legacy action lane handled).
+  // Built only for the opt-in arm, so the default run allocates nothing.
+  std::unordered_map<std::uint16_t, std::vector<const tf2::native::TempEntityEvent*>>
+    playerGestureEvents;
+  if (tf2::native::main_internal::g_cliGestureLayer) {
+    for (const auto& event : demoNetworkSummary.tempEntityEvents) {
+      if (event.className != "CTEPlayerAnimEvent" || !event.hasPlayer || !event.hasEvent
+          || event.player < 0 || static_cast<std::uint64_t>(event.player) > 0xffffffffull) continue;
+      const std::uint32_t handle = static_cast<std::uint32_t>(event.player);
+      const std::uint16_t index = static_cast<std::uint16_t>(handle & 0x7ffu);
+      if (index == 0x7ffu) continue;
+      playerGestureEvents[index].push_back(&event);
+    }
+    for (auto& entry : playerGestureEvents) {
+      std::stable_sort(entry.second.begin(), entry.second.end(),
+        [](const auto* left, const auto* right) { return left->tick < right->tick; });
+    }
   }
   struct PlayerSequenceChoice {
     bool resolved = false;
@@ -16160,6 +16188,8 @@ bool outlineVertexExtent = false;
         std::size_t frameTraceLines = 0;
         // A11: its own cap, so the posecheck line below keeps its own 8 lines.
         std::size_t footTraceLines = 0;
+        // A12: one bounded gesture-transition trace per run.
+        std::size_t gestureTraceLines = 0;
         // T61: the draw budget. The renderer accepts 96 instances per update
         // and the resolver appends the player-class bodies AFTER every world
         // prop, so a first-come-first-served ceiling spends the whole budget on
@@ -17329,7 +17359,8 @@ bool outlineVertexExtent = false;
                 bool alive = true;
                 if (signals.hasLifeState) alive = signals.lifeState == 0;
                 if (signals.hasHealth && newTick) {
-                  if (runtime.hasLastHealth && signals.health < runtime.lastHealth
+                  if (!tf2::native::main_internal::g_cliGestureLayer
+                      && runtime.hasLastHealth && signals.health < runtime.lastHealth
                       && alive && choice.flinch >= 0 && !runtime.oneShotActive) {
                     runtime.oneShotActive = true;
                     runtime.oneShotStartTick = resolvedSceneTick;
@@ -17546,7 +17577,8 @@ bool outlineVertexExtent = false;
                   request.poseBoneMask = true;
                 }
                 const auto playerEvents = playerAnimationEvents.find(instance.entityIndex);
-                if (playerEvents != playerAnimationEvents.end()) {
+                if (!tf2::native::main_internal::g_cliGestureLayer
+                    && playerEvents != playerAnimationEvents.end()) {
                   const auto eventAfterTick = std::upper_bound(playerEvents->second.begin(),
                     playerEvents->second.end(), resolvedSceneTick,
                     [](std::int32_t tick, const tf2::native::TempEntityEvent* event) {
@@ -17594,6 +17626,151 @@ bool outlineVertexExtent = false;
                           request.action.weight = 1.0f;
                         }
                       }
+                    }
+                  }
+                }
+                // A12: the TE-driven gesture layer. Every CTEPlayerAnimEvent
+                // value for this body is applied at its own demo tick through
+                // the same pure state machine the probe and the gate replay
+                // ([S] multiplayer_animstate.cpp:152-353, :549-655;
+                // tf_playeranimstate.cpp:876-1147). FLINCH_* starts the flinch
+                // slot instead of the old health-drop window, and the top
+                // active slot (highest order) becomes the one action layer the
+                // product can draw. Off keeps every pinned frame byte-identical.
+                if (tf2::native::main_internal::g_cliGestureLayer) {
+                  const auto gestureEvents = playerGestureEvents.find(instance.entityIndex);
+                  if (gestureEvents != playerGestureEvents.end()) {
+                    if (runtime.gestureHasLastTick && resolvedSceneTick < runtime.gestureLastTick) {
+                      tf2::native::resetGestureLayer(runtime.gesture);
+                      runtime.gestureEventCursor = 0;
+                    }
+                    PlayerDriveSignals gestureSignals;
+                    readPlayerDriveSignals(instance.entityIndex, gestureSignals);
+                    tf2::native::GestureContext gestureContext;
+                    gestureContext.ducked = (gestureSignals.hasFlags
+                        && (gestureSignals.flags & 0x2) != 0)
+                      || (gestureSignals.hasDucked && gestureSignals.ducked)
+                      || (gestureSignals.hasDucking && gestureSignals.ducking)
+                      || (gestureSignals.hasDucktime && gestureSignals.ducktime > 0.0f);
+                    // FL_INWATER is 0x20; the demo carries no weapon identity
+                    // for the zoom/minigun branches, so those stay false here
+                    // and the event still routes to the same slot.
+                    gestureContext.swimming = gestureSignals.hasFlags
+                      && (gestureSignals.flags & 0x20) != 0;
+                    const auto gestureClipFor = [&](tf2::native::GestureActivity activity) {
+                      tf2::native::GestureClipInfo info;
+                      std::int32_t sequence = -1;
+                      if (activity == tf2::native::GestureActivity::AttackPrimary) {
+                        sequence = choice.attackPrimary;
+                      } else if (activity == tf2::native::GestureActivity::Reload) {
+                        sequence = choice.reloadStart;
+                      } else if (activity == tf2::native::GestureActivity::ReloadLoop) {
+                        sequence = choice.reloadLoop;
+                      } else if (activity == tf2::native::GestureActivity::ReloadEnd) {
+                        sequence = choice.reloadEnd;
+                      } else if (activity >= tf2::native::GestureActivity::FlinchChest
+                          && activity <= tf2::native::GestureActivity::FlinchRightLeg) {
+                        sequence = choice.flinch;
+                      }
+                      if (sequence >= 0
+                          && static_cast<std::size_t>(sequence) < binding->anims.sequences.size()) {
+                        const auto& gestureDesc = binding->anims.sequences[
+                          static_cast<std::size_t>(sequence)];
+                        if (gestureDesc.animDesc >= 0
+                            && static_cast<std::size_t>(gestureDesc.animDesc)
+                              < binding->anims.animations.size()) {
+                          const auto& gestureAnim = binding->anims.animations[
+                            static_cast<std::size_t>(gestureDesc.animDesc)];
+                          if (gestureAnim.fps > 0.0f && gestureAnim.frameCount > 0) {
+                            const double ticks = static_cast<double>(gestureAnim.frameCount)
+                              / gestureAnim.fps * tickRate;
+                            if (ticks > 0.0 && std::isfinite(ticks)) {
+                              info.sequence = sequence;
+                              info.durationTicks = static_cast<std::int32_t>(
+                                std::max(1.0, std::ceil(ticks)));
+                            }
+                          }
+                        }
+                      }
+                      info.flinchRegionAvailable = choice.flinch >= 0;
+                      info.flinchChestSequence = choice.flinch;
+                      if (choice.flinch >= 0
+                          && static_cast<std::size_t>(choice.flinch) < binding->anims.sequences.size()) {
+                        const auto& chestDesc = binding->anims.sequences[
+                          static_cast<std::size_t>(choice.flinch)];
+                        if (chestDesc.animDesc >= 0
+                            && static_cast<std::size_t>(chestDesc.animDesc)
+                              < binding->anims.animations.size()) {
+                          const auto& chestAnim = binding->anims.animations[
+                            static_cast<std::size_t>(chestDesc.animDesc)];
+                          if (chestAnim.fps > 0.0f && chestAnim.frameCount > 0) {
+                            const double ticks = static_cast<double>(chestAnim.frameCount)
+                              / chestAnim.fps * tickRate;
+                            if (ticks > 0.0 && std::isfinite(ticks)) {
+                              info.flinchChestDurationTicks = static_cast<std::int32_t>(
+                                std::max(1.0, std::ceil(ticks)));
+                            }
+                          }
+                        }
+                      }
+                      return info;
+                    };
+                    while (runtime.gestureEventCursor
+                        < static_cast<std::int32_t>(gestureEvents->second.size())
+                        && gestureEvents->second[static_cast<std::size_t>(
+                             runtime.gestureEventCursor)]->tick <= resolvedSceneTick) {
+                      const tf2::native::TempEntityEvent& gestureEvent =
+                        *gestureEvents->second[static_cast<std::size_t>(
+                          runtime.gestureEventCursor)];
+                      const tf2::native::GestureIntent gestureIntent =
+                        tf2::native::gestureIntentForEvent(
+                          static_cast<std::int32_t>(gestureEvent.event), gestureContext);
+                      tf2::native::applyGestureEvent(runtime.gesture, gestureEvent.tick,
+                        static_cast<std::int32_t>(gestureEvent.event), gestureContext,
+                        gestureClipFor(gestureIntent.activity));
+                      ++runtime.gestureEventCursor;
+                    }
+                    runtime.gestureLastTick = resolvedSceneTick;
+                    runtime.gestureHasLastTick = true;
+                  }
+                  const tf2::native::GestureFrame gestureFrame =
+                    tf2::native::advanceGestureLayer(runtime.gesture, resolvedSceneTick);
+                  if (gestureFrame.top != tf2::native::GestureSlot::Count) {
+                    const tf2::native::GestureSlotReading& topSlot = gestureFrame.slots[
+                      static_cast<std::size_t>(gestureFrame.top)];
+                    if (topSlot.sequence >= 0) {
+                      request.action.sequence = topSlot.sequence;
+                      request.action.event = -1;
+                      request.action.eventTick = topSlot.startTick;
+                      request.action.cycle = topSlot.cycle;
+                      request.action.weight = 1.0f;
+                    }
+                    static std::unordered_map<std::uint16_t, std::string> lastGestureTrace;
+                    std::string gestureKey = std::string(
+                      tf2::native::gestureSlotName(gestureFrame.top)) + ":"
+                      + tf2::native::gestureActivityName(topSlot.activity) + ":"
+                      + std::to_string(topSlot.startTick);
+                    const auto tracedGesture = lastGestureTrace.find(instance.entityIndex);
+                    if ((tracedGesture == lastGestureTrace.end()
+                          || tracedGesture->second != gestureKey)
+                        && gestureTraceLines < 48) {
+                      lastGestureTrace[instance.entityIndex] = gestureKey;
+                      ++gestureTraceLines;
+                      traceFmt("anim: gesture ent=%d tick=%d top=%s activity=%s "
+                        "state=%s seq=%d cycle=%.6f start=%d duration=%d autoKill=%d "
+                        "active=%zu blocked=%llu noClip=%llu",
+                        static_cast<int>(instance.entityIndex),
+                        static_cast<int>(resolvedSceneTick),
+                        tf2::native::gestureSlotName(gestureFrame.top),
+                        tf2::native::gestureActivityName(topSlot.activity),
+                        topSlot.finished ? "finish" : "active",
+                        static_cast<int>(topSlot.sequence),
+                        static_cast<double>(topSlot.cycle),
+                        static_cast<int>(topSlot.startTick),
+                        static_cast<int>(topSlot.durationTicks),
+                        topSlot.autoKill ? 1 : 0, gestureFrame.activeSlots,
+                        static_cast<unsigned long long>(runtime.gesture.flinchBlocked),
+                        static_cast<unsigned long long>(runtime.gesture.noClip));
                     }
                   }
                 }

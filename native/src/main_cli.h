@@ -111,6 +111,11 @@ inline bool g_cliAimHeadingView = true;
 // Off by default keeps every existing frame pin byte-identical; on is the A11
 // reading and needs --animation-blend posegrid to reach the pose grid.
 inline bool g_cliFootOrientation = false;
+// A12: feed the demo's CTEPlayerAnimEvent values through the pure gesture
+// slot state machine (attack/reload/grenade/jump/custom/flinch) and let the
+// top active slot drive the action layer. Off by default: slot contents are
+// a visible picture change, so every existing pin stays byte-identical.
+inline bool g_cliGestureLayer = false;
 // P4 (2026-11-22) --gameplay-fx on|off: heal beams, flamethrower flames and
 // airblast, Ubercharge / Kritzkrieg / Quick-Fix / Vaccinator looks on bodies and
 // in first person, all read from the recording's entity state
@@ -344,6 +349,18 @@ inline const FlagSpec kFeatureFlagTable[] = {
     if (value == L"on") { g_cliFootOrientation = true; ++i; return true; }
     if (value == L"off") { g_cliFootOrientation = false; ++i; return true; }
     std::fprintf(stderr, "--foot-orientation: expected on or off\n");
+    std::fflush(stderr);
+    return false;
+  }},
+  // A12: TE-event driven gesture slots. Refused on a typo, like the switch
+  // above, so "asked for the gesture layer" and "left it alone" cannot read
+  // the same in a gate.
+  {L"--gesture-layer", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[i + 1];
+    if (value == L"on") { g_cliGestureLayer = true; ++i; return true; }
+    if (value == L"off") { g_cliGestureLayer = false; ++i; return true; }
+    std::fprintf(stderr, "--gesture-layer: expected on or off\n");
     std::fflush(stderr);
     return false;
   }},
