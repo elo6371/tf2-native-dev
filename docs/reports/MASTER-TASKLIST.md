@@ -66,7 +66,7 @@
 | DB-1 QAngles + 参考 + lifecycle | `eff2c2a1` / `25d67f81`+`5a155649` / `ef232c11` | fixture 111/0；parity 436 配对、仅 3 条 A 类；budget 重钉 PASS |
 | DB-4a per-tick trace | `14fe6f6a`（`266fac6d`） | 546 行=21×26；位移 63.0、误差 0.0000；变异红 §3；§2 待 DB-4b |
 | A11 + B-1 | `1bcd06f8`（`408bd446`） | `--foot-orientation` 默认关；OFF aimYaw=0、ON −32.419/＋74.648；变异 3/3 |
-| A12 手势层 | 代理修正中 | selftest 80、门禁差一条 off 惰性（已退回修正） |
+| A12 手势层 | `59a5e936` | 默认关；off 逐字节=alpha pin、ON `af148ca1…` 不同、off 无 gesture 行；selftest 80、`A12-GESTURE-LAYER=PASS` |
 | A8 8 向混合 | 代理运行中 | — |
 
 **待决**：DB-1 A 类契约（A1 参考回退 / A2 双侧不可解析）；DB-4b（渲染器绘制 + DB-3 S9b 冲突裁决）；`R-D26-SNAPSHOT-1`（Checkpoint 放宽）；A11/A12 默认翻转；`verify-release` 是否放行。
