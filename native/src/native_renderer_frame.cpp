@@ -2621,6 +2621,10 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   }
   ++framePassOrdinal_;
+  // A15: hitscan bullet tracers. Drawn alongside the projectile-track pass
+  // before the overlay/ViewModel passes; takes no ordinal so T52's stage 6
+  // contract stays fixed.
+  if (frameConstantsValid) drawBulletTracerPass(frameConstants.mvp);
   if (!worldDiagnosticIsolation_ && modelVertexBuffer_ && modelVertexCount_ > 0 && modelVertexShader_ && modelPixelShader_ && modelInputLayout_) {
     context_->IASetInputLayout(modelInputLayout_.Get());
     const UINT modelStride = sizeof(ModelGpuVertex), modelOffset = 0; auto* modelBuffer = modelVertexBuffer_.Get();

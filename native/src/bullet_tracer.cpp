@@ -1,0 +1,154 @@
+#include "bullet_tracer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+
+namespace tf2::native {
+namespace {
+
+// [DA] src/player/view.rs:80,82 (TRACE_SECONDS = 0.6, BULLET_RANGE = 8192.0).
+constexpr double kLingerSeconds = 0.6;
+constexpr double kDefaultTickRate = 66.66;
+constexpr float kMaxRange = 8192.0f;
+// [DA] src/player/view.rs:2529 (endpoint alpha [0.9 * fade, 0.3 * fade]).
+constexpr float kAlphaStart = 0.9f;
+constexpr float kAlphaEnd = 0.3f;
+constexpr float kPi = 3.14159265358979323846f;
+
+// [S] game/shared/shareddefs.h:247 + game/shared/tf/tf_shareddefs.h:33-34
+// (TF_TEAM_RED = 2, TF_TEAM_BLUE = 3).
+constexpr std::int64_t kTeamRed = 2;
+constexpr std::int64_t kTeamBlue = 3;
+
+// [DA] src/player/view.rs:2525-2527.
+constexpr float kColorRed[3] = {1.0f, 0.45f, 0.35f};
+constexpr float kColorBlue[3] = {0.45f, 0.75f, 1.0f};
+constexpr float kColorFallback[3] = {1.0f, 1.0f, 0.85f};
+
+bool nameMatches(const std::string& name, const char* suffix) {
+  const std::size_t length = std::strlen(suffix);
+  if (name.size() == length) return name == suffix;
+  if (name.size() > length && name.compare(name.size() - length, length, suffix) == 0) {
+    return name[name.size() - length - 1] == '.';
+  }
+  return false;
+}
+
+bool readShooterTeam(const std::vector<EntityState>& statesByIndex,
+                     std::int32_t entityIndex,
+                     std::int64_t& teamOut) {
+  if (entityIndex < 0) return false;
+  const std::size_t index = static_cast<std::size_t>(entityIndex);
+  if (index >= statesByIndex.size()) return false;
+  const EntityState& state = statesByIndex[index];
+  const EntityPropertyValue* best = nullptr;
+  std::string bestName;
+  for (const auto& [name, value] : state.properties) {
+    if (!nameMatches(name, "m_iTeamNum")) continue;
+    if (!best || value.lastWriteTick > best->lastWriteTick
+        || (value.lastWriteTick == best->lastWriteTick && name < bestName)) {
+      best = &value;
+      bestName = name;
+    }
+  }
+  if (!best) return false;
+  if (best->type == SendPropType::Float) {
+    if (!std::isfinite(best->x)) return false;
+    teamOut = static_cast<std::int64_t>(best->x);
+    return true;
+  }
+  if (best->type != SendPropType::Int) return false;
+  teamOut = best->intValue;
+  return true;
+}
+
+} // namespace
+
+std::vector<BulletTracerSegment> buildBulletTracerSegments(
+    const TempEffectTimeline& effects,
+    const std::vector<EntityState>& statesByIndex,
+    std::int32_t sceneTick,
+    double tickRate,
+    const BulletTracerBuildRequest& request,
+    BulletTracerBuildStats* stats) {
+  std::vector<BulletTracerSegment> segments;
+  BulletTracerBuildStats localStats{};
+
+  const double effectiveRate =
+    (std::isfinite(tickRate) && tickRate > 0.0) ? tickRate : kDefaultTickRate;
+  const std::int32_t windowTicks = std::max<std::int32_t>(
+    1, static_cast<std::int32_t>(std::lround(kLingerSeconds * effectiveRate)));
+  localStats.windowTicks = windowTicks;
+  const float windowTicksF = static_cast<float>(windowTicks);
+
+  for (const auto& event : effects.events()) {
+    if (event.kind != TempEffectKind::FireBullets) continue;
+    const std::int64_t tickDiff =
+      static_cast<std::int64_t>(sceneTick) - static_cast<std::int64_t>(event.tick);
+    if (tickDiff < 0 || tickDiff > static_cast<std::int64_t>(windowTicks)) continue;
+    ++localStats.eventsInWindow;
+
+    if (request.selectedPlayerEntity >= 0
+        && event.entityIndex != request.selectedPlayerEntity) {
+      ++localStats.skippedFilter;
+      continue;
+    }
+    if (!event.hasPosition || !event.hasDirection) {
+      ++localStats.skippedMissingFields;
+      continue;
+    }
+    if (!std::isfinite(event.origin.x) || !std::isfinite(event.origin.y) || !std::isfinite(event.origin.z)
+        || !std::isfinite(event.direction.x) || !std::isfinite(event.direction.y)) {
+      ++localStats.skippedMissingFields;
+      continue;
+    }
+
+    const float elapsed = static_cast<float>(tickDiff);
+    const float fade = std::clamp(1.0f - elapsed / windowTicksF, 0.0f, 1.0f);
+    if (!(fade > 0.0f)) {
+      ++localStats.skippedExpired;
+      continue;
+    }
+
+    // [S] game/shared/tf/tf_fx_shared.cpp:213 -> mathlib/mathlib_base.cpp:901-914:
+    // AngleVectors(QAngle, &forward) converts pitch (x) and yaw (y) in degrees to
+    // (cos(p)*cos(y), cos(p)*sin(y), -sin(p)).
+    const float pitchRad = event.direction.x * (kPi / 180.0f);
+    const float yawRad = event.direction.y * (kPi / 180.0f);
+    const float cosPitch = std::cos(pitchRad);
+    const float forwardX = cosPitch * std::cos(yawRad);
+    const float forwardY = cosPitch * std::sin(yawRad);
+    const float forwardZ = -std::sin(pitchRad);
+
+    // effects_timeline.cpp:50 stores the decoded shooter slot directly in
+    // event.entityIndex, so look up statesByIndex[event.entityIndex].
+    const float* rgb = kColorFallback;
+    std::int64_t team = 0;
+    if (readShooterTeam(statesByIndex, event.entityIndex, team)) {
+      if (team == kTeamRed) rgb = kColorRed;
+      else if (team == kTeamBlue) rgb = kColorBlue;
+    }
+
+    BulletTracerSegment segment{};
+    segment.start[0] = event.origin.x;
+    segment.start[1] = event.origin.y;
+    segment.start[2] = event.origin.z;
+    segment.end[0] = event.origin.x + forwardX * kMaxRange;
+    segment.end[1] = event.origin.y + forwardY * kMaxRange;
+    segment.end[2] = event.origin.z + forwardZ * kMaxRange;
+    segment.color[0] = rgb[0];
+    segment.color[1] = rgb[1];
+    segment.color[2] = rgb[2];
+    segment.color[3] = kAlphaStart * fade;
+    segment.endAlpha = kAlphaEnd * fade;
+    segments.push_back(segment);
+    ++localStats.segmentsEmitted;
+  }
+
+  if (stats) *stats = localStats;
+  return segments;
+}
+
+} // namespace tf2::native

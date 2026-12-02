@@ -182,6 +182,8 @@ struct RenderSettings {
   // index (the world), and using it as "all" would be the defect this comment
   // exists to prevent.
   std::int32_t selectedPlayerEntity = -1;
+  // A15: hitscan bullet tracer toggle (default on).
+  bool bulletTracer = true;
   // How long a trail outlives the projectile that drew it, at the demo's own tick
   // rate. 500 ms is about 33 ticks at 66.66 tick, which is the contract's
   // kOverlayDefaultLingerTicks. Kept in milliseconds because that is what a user
@@ -387,6 +389,14 @@ struct ProjectileLine {
 struct EntityMarker {
   float position[3] = {};
   float color[4] = {0.2f, 0.9f, 0.35f, 0.0f};
+};
+
+// A15: one hitscan bullet tracer segment in map coordinates.
+struct BulletTracerSegment {
+  float start[3] = {};
+  float end[3] = {};
+  float color[4] = {1.0f, 1.0f, 0.85f, 0.9f};
+  float endAlpha = 0.3f;
 };
 
 // T105/task-37 Half B: why an instance arrived with no leaf cube. The four
@@ -1249,6 +1259,8 @@ public:
   // projectileVertexCount() and projectileTrackVertexCount() be two readings
   // instead of one that hides which pass drew.
   void setProjectileTrackPoints(const std::vector<ProjectileTrackPoint>& points, std::int32_t tick);
+  // A15: hitscan bullet tracers built from CTEFireBullets temp effects.
+  void setBulletTracerSegments(const std::vector<BulletTracerSegment>& segments, std::int32_t tick);
   // P4 (2026-11-22): the gameplay-effects pass (heal beams, flames, crit sparks,
   // uber auras). Stored here, turned into camera-facing quads inside draw() with
   // the pane's own camera, depth-tested without depth writes. An empty or
@@ -1506,6 +1518,8 @@ public:
   // them became vertices. Low quality samples fewer points, so the two tiers
   // differ here and the gate asserts it.
   std::size_t projectileTrackPointCount() const { return projectileTrackPointCount_; }
+  std::size_t bulletTracerVertexCount() const { return bulletTracerVertexCount_; }
+  std::size_t bulletTracerSegmentCount() const { return bulletTracerSegmentCount_; }
   const WorldMaterialParams& worldMaterialParams() const { return worldMaterialParams_; }
   // The env mode a world draw would use now: 0 none, 1 the 2D approximation,
   // 2 the map's six-face cube.
@@ -2686,6 +2700,10 @@ private:
   std::size_t projectileTrackVertexCapacity_ = 0;
   UINT projectileTrackVertexCount_ = 0;
   std::size_t projectileTrackPointCount_ = 0;
+  Microsoft::WRL::ComPtr<ID3D11Buffer> bulletTracerVertexBuffer_;
+  std::size_t bulletTracerVertexCapacity_ = 0;
+  UINT bulletTracerVertexCount_ = 0;
+  std::size_t bulletTracerSegmentCount_ = 0;
   Microsoft::WRL::ComPtr<ID3D11Buffer> entityMarkerVertexBuffer_;
   std::size_t entityMarkerVertexCapacity_ = 0;
   UINT entityMarkerVertexCount_ = 0;
@@ -2810,6 +2828,7 @@ private:
   Microsoft::WRL::ComPtr<ID3D11Buffer> gameplayFxVertexBuffer_;
   std::size_t gameplayFxVertexCapacity_ = 0;
   bool drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp);
+  bool drawBulletTracerPass(const DirectX::XMFLOAT4X4& mvp);
   UINT overlayLineVertexCount_ = 0;
   UINT overlayLineStartByDepth_[2] = {0, 0};
   UINT overlayLineVertexCountByDepth_[2] = {0, 0};

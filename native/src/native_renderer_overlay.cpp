@@ -846,4 +846,121 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp) {
   return gameplayFxReading_.drew;
 }
 
+// ===========================================================================
+// A15: HITSCAN BULLET TRACER PASS
+// ===========================================================================
+void Renderer::setBulletTracerSegments(const std::vector<BulletTracerSegment>& segments,
+  [[maybe_unused]] std::int32_t tick) {
+  bulletTracerVertexCount_ = 0;
+  bulletTracerSegmentCount_ = segments.size();
+  if (!device_ || !context_ || !worldBoundsValid_ || segments.empty()) return;
+
+  std::vector<WorldVertex> vertices;
+  vertices.reserve(std::min<std::size_t>(segments.size() * 2u, 32768u));
+
+  const auto normalize = [this](float x, float y, float z) {
+    return DirectX::XMFLOAT3(
+      (x - worldCenterX_) * worldHorizontalScale_,
+      (y - worldCenterY_) * worldHorizontalScale_,
+      (z - worldMinZ_) * worldHorizontalScale_ + 0.1f);
+  };
+
+  for (const auto& segment : segments) {
+    if (!std::isfinite(segment.start[0]) || !std::isfinite(segment.start[1]) || !std::isfinite(segment.start[2])
+        || !std::isfinite(segment.end[0]) || !std::isfinite(segment.end[1]) || !std::isfinite(segment.end[2])
+        || !std::isfinite(segment.color[0]) || !std::isfinite(segment.color[1]) || !std::isfinite(segment.color[2])
+        || !std::isfinite(segment.color[3]) || !std::isfinite(segment.endAlpha)) {
+      continue;
+    }
+    const float startAlpha = std::clamp(segment.color[3], 0.0f, 1.0f);
+    const float endAlpha = std::clamp(segment.endAlpha, 0.0f, 1.0f);
+    if (startAlpha <= 0.0f && endAlpha <= 0.0f) continue;
+
+    const auto start = normalize(segment.start[0], segment.start[1], segment.start[2]);
+    const auto end = normalize(segment.end[0], segment.end[1], segment.end[2]);
+    vertices.push_back({start.x, start.y, start.z,
+                        segment.color[0], segment.color[1], segment.color[2], startAlpha,
+                        0.0f, 0.0f, 0.0f, 0.0f, 1.0f});
+    vertices.push_back({end.x, end.y, end.z,
+                        segment.color[0], segment.color[1], segment.color[2], endAlpha,
+                        0.0f, 0.0f, 0.0f, 0.0f, 1.0f});
+    if (vertices.size() >= 32768u) break;
+  }
+  if (vertices.empty()) return;
+
+  if (!bulletTracerVertexBuffer_ || bulletTracerVertexCapacity_ < vertices.size()) {
+    D3D11_BUFFER_DESC description{};
+    description.ByteWidth = static_cast<UINT>(vertices.size() * sizeof(WorldVertex));
+    description.Usage = D3D11_USAGE_DYNAMIC;
+    description.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> tracerBufferTemporary;
+    const HRESULT tracerBufferResult = resourceFaultHit("overlay.bullettracer.createbuffer")
+      ? static_cast<HRESULT>(E_OUTOFMEMORY)
+      : device_->CreateBuffer(&description, nullptr, tracerBufferTemporary.GetAddressOf());
+    if (FAILED(tracerBufferResult)) {
+      ++resourceRefusals_;
+      std::fprintf(stderr,
+        "[renderer-resource] refuse surface=overlay.bullettracer.createbuffer kind=create hresult=0x%08lX vertices=%zu\n",
+        static_cast<unsigned long>(tracerBufferResult), vertices.size());
+      std::fflush(stderr);
+      return;
+    }
+    bulletTracerVertexBuffer_ = std::move(tracerBufferTemporary);
+    bulletTracerVertexCapacity_ = vertices.size();
+  }
+  D3D11_MAPPED_SUBRESOURCE mapped{};
+  if (FAILED(context_->Map(bulletTracerVertexBuffer_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
+  std::memcpy(mapped.pData, vertices.data(), vertices.size() * sizeof(WorldVertex));
+  context_->Unmap(bulletTracerVertexBuffer_.Get(), 0);
+  bulletTracerVertexCount_ = static_cast<UINT>(vertices.size());
+}
+
+bool Renderer::drawBulletTracerPass(const DirectX::XMFLOAT4X4& mvp) {
+  if (!settings_.bulletTracer) return false;
+  if (worldDiagnosticIsolation_ || !device_ || !context_ || !worldBoundsValid_) return false;
+  if (!bulletTracerVertexBuffer_ || bulletTracerVertexCount_ == 0) return false;
+  if (!overlayLineVertexShader_ || !overlayPixelShader_ || !overlayLineInputLayout_
+      || !overlayConstants_ || !overlayDepthTestedState_ || !overlayRasterizerState_
+      || !worldAlphaBlendState_) {
+    return false;
+  }
+
+  struct TracerConstantsData {
+    DirectX::XMFLOAT4X4 mvp;
+    DirectX::XMFLOAT4 cameraPositionAndExpand;
+    DirectX::XMFLOAT4 mode;
+  } constants{};
+  constants.mvp = mvp;
+  constants.cameraPositionAndExpand = DirectX::XMFLOAT4(frameEye_[0], frameEye_[1], frameEye_[2], 0.0f);
+  constants.mode = DirectX::XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+  context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &constants, 0, 0);
+
+  const UINT stride = sizeof(WorldVertex);
+  const UINT offset = 0;
+  auto* buffer = bulletTracerVertexBuffer_.Get();
+  auto* constantsBuffer = overlayConstants_.Get();
+  context_->IASetInputLayout(overlayLineInputLayout_.Get());
+  context_->IASetVertexBuffers(0, 1, &buffer, &stride, &offset);
+  context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+  context_->VSSetShader(overlayLineVertexShader_.Get(), nullptr, 0);
+  context_->VSSetConstantBuffers(0, 1, &constantsBuffer);
+  context_->PSSetShader(overlayPixelShader_.Get(), nullptr, 0);
+  context_->PSSetConstantBuffers(0, 1, &constantsBuffer);
+  context_->RSSetState(overlayRasterizerState_.Get());
+  context_->OMSetDepthStencilState(overlayDepthTestedState_.Get(), 0);
+  noteDepthState("bullettracer:tested-nowrite");
+  const float blendFactor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  context_->OMSetBlendState(worldAlphaBlendState_.Get(), blendFactor, 0xffffffffu);
+  context_->Draw(bulletTracerVertexCount_, 0);
+
+  context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+  context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
+  noteDepthState("bullettracer-restore:write-all");
+  context_->RSSetState(worldBackfaceCull_ ? rasterizerState_.Get()
+                                          : worldNoCullRasterizerState_.Get());
+  return true;
+}
+
 } // namespace tf2::native

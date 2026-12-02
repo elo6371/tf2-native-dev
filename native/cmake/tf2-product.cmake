@@ -187,6 +187,7 @@ add_executable(tf2_demo_native WIN32
   # so a workspace file this build writes has to be the file the probe already
   # verified. A probe-only copy would leave the product's own save path unverified,
   # which is the gap T71 was opened to close.
+  src/bullet_tracer.cpp
   src/review_session.cpp)
 
 # T90: regenerate the build-identity stamp before this target compiles it.

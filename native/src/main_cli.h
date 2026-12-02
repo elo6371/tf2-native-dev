@@ -131,6 +131,11 @@ inline bool g_cliCosmetics = true;
 // the old circular parameters and the four-corner bilinear blend, so every pin
 // stays byte-identical. Only has an effect with --animation-blend posegrid.
 inline bool g_cliMoveBlendSource = false;
+// A15: hitscan bullet tracer toggle (default on). Recorded here as well as on
+// env.persistent.render so a `--quality` preset earlier or later on argv can
+// be overridden cleanly via main.cpp's flag-applied cluster.
+inline bool g_cliBulletTracerGiven = false;
+inline bool g_cliBulletTracer = true;
 // P4 (2026-11-22) --gameplay-fx on|off: heal beams, flamethrower flames and
 // airblast, Ubercharge / Kritzkrieg / Quick-Fix / Vaccinator looks on bodies and
 // in first person, all read from the recording's entity state
@@ -389,6 +394,28 @@ inline const FlagSpec kFeatureFlagTable[] = {
     if (value == L"source") { g_cliMoveBlendSource = true; ++i; return true; }
     if (value == L"legacy") { g_cliMoveBlendSource = false; ++i; return true; }
     std::fprintf(stderr, "--move-blend: expected source or legacy\n");
+    std::fflush(stderr);
+    return false;
+  }},
+  // A15: hitscan bullet tracer toggle (default on).
+  {L"--bullet-tracer", FlagArity::One, [](CliParseEnv& env, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[i + 1];
+    if (value == L"on") {
+      g_cliBulletTracerGiven = true;
+      g_cliBulletTracer = true;
+      env.persistent.render.bulletTracer = true;
+      ++i;
+      return true;
+    }
+    if (value == L"off") {
+      g_cliBulletTracerGiven = true;
+      g_cliBulletTracer = false;
+      env.persistent.render.bulletTracer = false;
+      ++i;
+      return true;
+    }
+    std::fprintf(stderr, "--bullet-tracer: expected on or off\n");
     std::fflush(stderr);
     return false;
   }},
