@@ -1,23 +1,25 @@
-# TF2 Native 项目现状（2026-12-02 晚间版）
+# TF2 Native 项目现状（2026-12-02 集成版）
 
-> 本文件取代 `docs/PROJECT-STATUS-2026-11-30.md` 与任何仍以 `dc20a862`（11-30 17:45）为 HEAD 的快照。仓库内 `docs/reports/MASTER-TASKLIST.md` 仍是唯一有效的任务清单。
+> 本文件取代 `docs/PROJECT-STATUS-2026-11-30.md`、`docs/PROJECT-STATUS-2026-12-01.md` 的旧快照，以及任何仍以 `daa4ea8c` / `167f569c` 为 HEAD 的版本。仓库内 `docs/reports/MASTER-TASKLIST.md` 仍是唯一有效的任务清单。
 
 ## 0. 一句话状态
 
-Phase 1–3 的清单项今晚已基本关闭：D-21 定向红项清空（step 13/28 为具名 SKIP），CA-02c 消费者接入、DB-3 收尾、G0-1 设计、失效工具退役均已合入；主线 `167f569c`。剩余工程项只有 **G0-2..G0-4**（`main.cpp` 拆分）与最终 **`verify-release`**（按所有者指示未跑），另有 DB-4（v0.2）与两个所有者侧事项。
+Phase 1–3 清单项已关闭，2026-12-02 第一人称/射击体验批完成集成：A13/A15/A16/A17/SET-1 五支功能分支全部合入 `task/merge-all`，由 F 统一接线 `main.cpp`（`0ba34378`），集成构建 0/0，五项门禁在集成构建上全过。主线 HEAD `4f023a64`（集成 `e9572f61` + 文档提交）；两族 pin alpha `68fc0c59…` SAME、beta `4dc4f051…`（A16 默认绘制 14 个饰品后重钉），DB-3 `.text` `eee28d30…`。剩余：门禁注册（8 新 + 13 既有）、D-21 具名 SKIP 与 `verify-release`、三项环境/输入红、A13/A15/SET-1 跟进、M2–M7 里程碑。
 
 ## 1. 仓库与 HEAD
 
 | 项 | 实测 |
 |---|---|
 | 工作区 | `D:/TF2_Native_Worktrees`（D 盘） |
-| 主树 / 分支 | `t117-merge` / `task/merge-all` |
-| 本地 HEAD | `daa4ea8c`（文档提交后见 git log） |
-| 远端 `origin/task/merge-all` | 同步推送 |
+| 主树 / 分支 | `t117-merge` / `task/merge-all`；本文件在 `t99-status` / `task/status` |
+| 本地 HEAD | `4f023a64`（文档提交后见 git log；集成构建为 `e9572f61`） |
+| 远端 `origin/task/merge-all` | 含 `4f023a64`，已同步 |
+| 两族 pin | alpha `68fc0c59…` SAME；beta `4dc4f051…`（colors 26990；A16 默认 14 饰品归因重钉） |
+| DB-3 `.text` | `eee28d30…`（`--pin-only` PASS） |
 | tracked dirty | 0 |
 | 磁盘 | D: 60 GB 可用（多棵干净构建占用约 44 GB） |
 
-## 2. 本轮已完成并合入（Phase 1 + D-21 输入迁移）
+## 2. 本轮已完成并合入（截至 2026-12-01 晚间：Phase 1 + D-21 输入迁移）
 
 | 工作流 | 提交 | 验证 |
 |---|---|---|
@@ -48,28 +50,29 @@ Phase 1–3 的清单项今晚已基本关闭：D-21 定向红项清空（step 1
 | `task/d22` | `0b1970c3` + `ef5ad2a3` | 7 个门禁的配置隔离修复 + trap 时序 | **CLOSED**：隔离 settings 实跑；真实 `%LOCALAPPDATA%` SHA/mtime 未变（`LIVE_SAME=yes`） |
 | `task/gates` | 已合入 | WA-1 / DB-1 / CA-02b / DB-4 四门禁 + registry | WA-1/CA-02b CLOSED；DB-1 产品缺口保持红、DB-4 按 2026-12-01 15:19 裁决 BLOCKED 至 v0.2 |
 
-## 5. 未验证 / 待证项（UNVERIFIED，22:40 更新）
+## 5. 未验证 / 待办项（2026-12-02 集成后）
 
-1. LT-2：HDR `lump 54` 仍只做了静态实现，未在真实 HDR-only 地图实测。
-2. `verify-release` 的 14/14 未跑；`verify-all` 自 18 PASS/11 红后未整链复跑（按所有者指示只跑红项，红项已逐项处置）。
-3. G0-2a（capture）与 G0-2b（diagnostics）已完成并合入；G0-3（`hud_shell`）与 G0-4（`demo_session`）已完成并合入；`main.cpp` 的机械可搬部分完成，G0-5+ 需新设计文档。G0-2a 的 `quality-audit` 因缺失 07-02 录像红（缺输入）、`quiet-capture --device` 因本机音频环境红（既有），均非搬迁回归。
-4. `map-geometry-lighting-check.sh` 不在链内，单跑 16 条 FAIL：复核确认全部来自旧二进制 `a4089a62`（早于 `4526902d`），且多为 11 月以来真实画面/刷模型漂移与 open-sky 2× 平涂的仪器问题；不重钉，待缺失录像恢复后复核。
-5. DB-4 按 2026-12-01 15:19 裁决保持 BLOCKED 至 v0.2。
-6. step 13（observer-focus）/ step 28（几何半场）为具名 SKIP，不是 PASS。
+1. **门禁注册**：本批的 8 个新门禁（`a8-move-blend`、`a11-foot-orientation`、`a12-gesture-layer`、`viewmodel-switch`、`bullet-tracer`、`cosmetics`、`crosshair`、`settings-panel`）尚未接入 `verify-all`/`verify-release`；`gate-registry-check` 另有 13 个既有未注册门禁需一并收口（见 `docs/GATES-UNREGISTERED.md`）。
+2. **D-21 整链**：step 13（observer `NOT-OBSERVED`）与 step 28（缺 07-02 录像）是具名 SKIP，不是 PASS；自 12-01 后未整链复跑；`verify-release` 14/14 未跑（本批按 `OWNER-RULING-2026-12-02.md` 第 5 条只跑子集）。
+3. **环境/输入红（既有，非集成回归）**：`quality-audit` 缺 07-02 录像；`quiet-capture --device` 依赖本机音频环境；`map-geometry-lighting-check.sh` 不在链内，复核仍指向旧二进制与仪器问题。
+4. **产品跟进**：A13 只有 `c_spy_arms` 带 holster 序列，其他 arms 模型只有 draw，多数武器切枪的 holster 阶段不可见（门禁已记录）；A15 线宽/颜色/淡出为风格草案，待产品微调（默认 on 已定）；SET-1 面板尚无「重置/应用」流程，键盘导航审计未做。
+5. **M2–M7**：M2 clean-matte 默认（等 Phase 1–3 全绿 + 所有者确认）、M3 基线+目视、M4/M5 第二台 Windows（12-05 前）、M6/M7 v0.1.0（12-23~28）。
+6. LT-2：HDR `lump 54` 仍只做了静态实现，未在真实 HDR-only 地图实测。
 
-## 6. 下一步顺序（22:40 更新）
+## 6. 下一步顺序（2026-12-02 集成后）
 
-1. **G0-5+ 设计文档**（`main_cli` / `playback_loop` / `scene_frame`，按设计文档要求先过审），再做最终 `verify-release`。G0-2a/G0-2b 已按验证链完成（`FRAME-CAPTURE`、`QUIET-CAPTURE`、pins SAME、warn/identity/audit、退出摘要逐字节一致）。
-2. G0-3 `hud_shell`；G0-4 `demo_session`；`main_cli`/`playback_loop`/`scene_frame` 暂缓（G0-5+，需单独裁决）。
-3. 最终 `verify-all` + `verify-release`（等所有者放行）。
-4. 所有者侧：第二台 Windows 机器（12-05 前）、M2 默认确认。
-5. DB-4 及 DB-1 保持 v0.2。
+1. 注册 8 个新门禁并收口 13 个既有未注册门禁，使 `gate-registry-check` 归零。
+2. D-21 整链复跑（step 13/28 保持具名 SKIP），所有者放行后跑 `verify-release` 14/14。
+3. 处置三项环境/输入红：补齐 07-02 录像、确认 `quiet-capture --device` 音频臂、用当前二进制复核 `map-geometry-lighting-check.sh`。
+4. A13 holster 覆盖（`c_spy_arms` 之外）与 A15 风格参数定稿；SET-1「重置/应用」与键盘审计。
+5. M2–M7：M2 默认档、M3 基线+目视、M4/M5 第二台 Windows（12-05 前）、M6/M7 v0.1.0（12-23~28）。
 
 ## 7. 对旧快照的纠偏
 
 - 旧快照 HEAD `dc20a862`（11-30 17:45）已被 `c833a91d → 78e9c2c7 → 681cdddd → a05937ed → 51fe6c4f → 47e2a589 → b1f87218 → 771a2a2e → c5cf6626 → 5f27f120` 取代。
 - 旧快照称 **D-95 1-LSB 抖动未定位、方向 A 待写裁决**；入库 `MASTER-TASKLIST` §3 已于 `b27ca295` 记为 **CLOSED（20/20 零容差 PASS，两族 pin SAME，REPIN 取消）**。以入库清单为准。
 - 旧快照的「LT-1/LT-3/LT-4/R1-d 已落地、LT-2 待落地」已过时：LT-2 与 chase 均已合入。
+- 上一版快照（HEAD `daa4ea8c` / 主线 `167f569c`）与「DB-4 BLOCKED 至 v0.2」已被 12-02 批次取代：五功能集成后 HEAD `4f023a64`，beta pin `4dc4f051…`，DB-1/DB-4 均已 CLOSED（见 §9）。
 
 ## 8. 2026-12-01 晚间合入（针对性修复 + CA-02c + DB-3 + G0-1 + 工具退役）
 
@@ -90,3 +93,20 @@ Phase 1–3 的清单项今晚已基本关闭：D-21 定向红项清空（step 1
 | **G0-2b `diagnostics`** | `9d482a06` |
 | **G0-3 `hud_shell`** | `c62178e4` | 构建 0；两个 exe 两族 pin SAME；warn PASS；HUD 轨迹确定性行一致（差异为变化打印行，同 exe 双跑也复现） |
 | **G0-4 `demo_session`** | `824d9aff` | 构建 0；两族 pin SAME；warn PASS；启动门禁 2 红与 demo-clock A5 为既有（G0-3 对照复现），变异全抓 | 构建 0；两个 exe 两族 pin SAME；45 行退出摘要逐字节一致（掩码实时 `prog/focus`；alpha 未掩码也一致）；同 exe 双跑对照；warn PASS |
+
+## 9. 2026-12-02 五功能集成（当前主线）
+
+验证口径：五支功能分支各自锁内验证后合入 `task/merge-all`；F 统一接线 `main.cpp`（`0ba34378`），集成构建 0/0；五项门禁在集成构建上重跑 PASS。按 `OWNER-RULING-2026-12-02.md` 第 5 条，本批只跑接触文件子集，不触发整链 `verify-all`/`verify-release`。
+
+| 项 | 提交 | 证据 |
+|---|---|---|
+| A13 viewmodel switch | `56cf9a1c` | `A13-VIEWMODEL-SWITCH=PASS`（tick 4842）；holster/deploy 状态机；仅 `c_spy_arms` 带 holster 序列 |
+| A15 bullet tracer | `0646c9eb`（含 `8c0fdf78` 解码修复） | `A15-BULLET-TRACER=PASS`（segments 1/0，on/off 帧不同）；TE FireBullets `m_vecAngles[0]/[1]` 按两个 SendPropAngle 解码；默认 on |
+| A16 player cosmetics | `69b423c5` | `A16-COSMETICS=PASS`（默认 on，off delta 6518 px）；默认多绘 14 个饰品 |
+| A17 first-person crosshair | `bb734a97` | `CROSSHAIR-CHECK=PASS`（第一人称居中，四种抑制零像素） |
+| SET-1 settings panel | `7373c817` | `SETTINGS-PANEL=PASS`（LIVE_SAME、四复选框热应用） |
+| 统一接线 | `0ba34378` | 五功能 `main.cpp` 接线；集成构建 0/0 |
+| 两族 pin | alpha `68fc0c59…` SAME；beta `b4da48ee…→4dc4f051…` | `REPIN=PASS`；colors 26937→26990，归因 A16 默认绘制 14 个 wearable |
+| DB-3 `.text` | `eee28d30…` | `--pin-only` PASS |
+
+同日更早已合入（详见 `MASTER-TASKLIST`）：A8/A11/A12 及其默认翻转、DB-1/DB-4 CLOSED、D-26/D-28/D-29、G0-1..G0-4。12-01 快照中「DB-4 BLOCKED 至 v0.2」已被 `14fe6f6a`/`c5663c09` 取代。
