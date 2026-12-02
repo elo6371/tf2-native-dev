@@ -15183,6 +15183,8 @@ bool outlineVertexExtent = false;
             brushEntityByModel.emplace(token, static_cast<std::int32_t>(slot));
           }
         }
+        std::vector<tf2::native::DynamicBrushDraw> dynamicBrushDraws;
+        dynamicBrushDraws.reserve(displayMap.dynamicBrushModels.size());
         for (const auto& dynamic : displayMap.dynamicBrushModels) {
           const char* refused = nullptr;
           std::string poseRefusal;
@@ -15236,6 +15238,14 @@ bool outlineVertexExtent = false;
             continue;
           }
           const bool hidden = effectsPresent && (effects & 0x20) != 0;
+          {
+            tf2::native::DynamicBrushDraw drawPose;
+            drawPose.modelRow = static_cast<std::size_t>(
+                &dynamic - displayMap.dynamicBrushModels.data());
+            for (int poseRow = 0; poseRow < 12; ++poseRow) drawPose.rows[poseRow] = rows[poseRow];
+            drawPose.visible = !hidden;
+            dynamicBrushDraws.push_back(drawPose);
+          }
           traceFmt("brush: dyn model=*%d ent=%d class=%s origin=%.4f,%.4f,%.4f"
                    " angles=%.4f,%.4f,%.4f effects=0x%x hidden=%d draw=%d"
                    " pvs=1 frustum=1 faces=%d tris=%zu",
@@ -15248,6 +15258,15 @@ bool outlineVertexExtent = false;
             static_cast<unsigned int>(effects), hidden ? 1 : 0, hidden ? 0 : 1,
             dynamic.faceCount, dynamic.triangleCount);
         }
+        const bool dynamicUploaded = renderer.setWorldDynamicBrushes(
+            displayMap.dynamicBrushTriangles, displayMap.dynamicBrushModels, dynamicBrushDraws);
+        const float* dynSample = renderer.worldDynamicBrushSampleVertex();
+        traceFmt("gpu: world brush dynamic draw upload=%d poses=%zu vertices=%u draws=%u"
+                 " sample=(%.3f,%.3f,%.3f)",
+          dynamicUploaded ? 1 : 0, dynamicBrushDraws.size(),
+          renderer.worldDynamicBrushVertexCount(), renderer.worldDynamicBrushDrawCalls(),
+          dynSample ? dynSample[0] : 0.0f, dynSample ? dynSample[1] : 0.0f,
+          dynSample ? dynSample[2] : 0.0f);
       }
       // ---- P4: the gameplay-effects reading for this scene tick ---------------
       // Read once, from the snapshot just resolved; the tint below, the draw list
