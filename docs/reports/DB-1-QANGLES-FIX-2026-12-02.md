@@ -1,0 +1,41 @@
+# DB-1 QAngles 修复验证（2026-12-02，分支 task/db1 @ 5b1d9b91）
+
+> **状态**：修复正确、证据齐，但**两族 pin 有意变化**，未合入。按硬规则需所有者/C 对重钉拍板；且剩余状态类红未清，DB-1 不能就此关闭。
+
+## 1. 修复与证据
+
+- `native/src/demo_header_net.cpp` Vector `:630-650` / VectorXY `:651-670`：每分量 schema 补 `flags/bitCount/lowValue/highValue/hasFloatRange`（与 CA-09 数组路径同形）。
+- fixture：`entity_message_fixture_probe` **111 PASS / 0 FAIL**；Vector 13-bit/0..360/raw 4096 → `180.021975`，VectorXY raw 2048 → `90.010988`，无范围控制保持 raw 4096。
+- 角度证据（`entity_model_probe --props-at 79235,39704 --entity 323`）：tick 79235 `m_angRotation=346.243439,90.362595,0`；tick 39704 `353.187653,196.591370,0`。
+- 变异（回退范围传播）：fixture 2 FAIL；角度读数退回 `7878/2056`、`8036/4473`。恢复后 111/0。
+
+## 2. 门禁对齐（选项 B）
+
+`db1_parent_parity.py:179-191` 只豁免 `parentIndex == "-"` 的 product-only 行（有父索引的仍判失败），自测 7/7。选 B 因 `demo_open_probe --parent-rows` 同时被 `dynamic-brush-check.sh:339-348` 消费，改探针（选项 A）会破坏另一门禁。
+结果：`product_only 1716 → 149`，结构性失败清零；残余 149 是有父行（玩家武器/穿戴/GUI 道具）参考未命名，属父句柄/状态分歧。
+
+## 3. 剩余红（均非 QAngles）
+
+1. 早 tick 重放/归档：`(11871, 244/245/246/247/250)` delta≈80；同实体在 39704/79235 正常；checkpoint 角度 269.989 vs 参考 0/180.022。
+2. 无效 `m_hMoveParent=2097151`：255/510 及其子 248/256，6 条 parent_mismatch。
+3. CBeam：`(79235,966)` delta 1457.566，父 863 缺失（产品自身 origin 正常）；旧 463061 签名未复现。
+4. 实体 654：delta 恰 82（局部 z 592 vs 674，父 485 一致）。
+5. 非 §3：cart 323 的子 319/321 delta 3292/3378，321 的 `m_angRotation` lastWrite=53856（age 25379）→ 陈旧保留属性/checkpoint。
+6. unpaired 20：3×`(tick,243)` 无有限 live transform（产品无父属性，参考父 503）+ 17 参考独有。
+
+## 4. 两族 pin（CHANGED，未改写）
+
+- 修复 exe `52a6da18…`：alpha `68fc0c59…`（colors 29295 vs want 29883），beta `b4da48ee…`（26944 vs 26637）。
+- 基线 exe（`fc41e7be` 构建，`97c5628b…`）精确复现旧 pin `ea5ac37e…`/`605c78ea…` → 变化由修复引起，非环境。
+
+## 5. 需要拍板
+
+- **A（推荐）**：批准按归因重钉两族 pin（`ea5ac37e…→68fc0c59…`、`605c78ea…→b4da48ee…`，颜色数一并记录），合入修复；随后继续清 §3 状态类红。
+- **B**：暂不重钉，保留分支；默认帧维持旧基线，DB-1 保持未合入。
+- **C**：若要求默认帧逐字节不变，则此修复只能走开关（不自然：解码正确性修复不应默认关），不推荐。
+
+## 6. 合入前仍需
+
+- 重钉后重跑受影响门禁（所有消费两族 pin 的门禁）；
+- §3 的五类状态红逐条归因；
+- 变异、fixture、build/warn 已在分支通过。
