@@ -1,0 +1,27 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index 433bb1b3..020a5e22 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -114,6 +114,7 @@
+ #include "main_cli.h"
+ #include "playback_state.h"
+ #include "main_hud.h"
++#include "crosshair_overlay.h"
+ #include "target_identity.h"
+ // E9: the minimap panel's tables, projection and frame hand-off. Header-only by
+ // design -- the product does not link src/minimap.cpp (that object belongs to the
+@@ -20134,6 +20135,14 @@ bool outlineVertexExtent = false;
+           static_cast<int>(g_sceneResolvedServerTick), g_activePane);
+       }
+     }
++    // A17 (2026-12-02): push this frame's first-person crosshair state before
++    // the HUD block consumes it. --debug-camera and chase are FreeLook-class
++    // lenses (chaseCameraActive is the same predicate the body-hiding rule
++    // uses), so neither may draw the crosshair even when g_cameraMode still
++    // reports FirstPerson. --first-person off and --hud-off suppress it.
++    hudSetCrosshairActive(g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
++      && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson && !hudOffCli,
++      window);
+     {
+       FramePanels framePanels{window, nativeUi, hudState, currentEntityStates,
+         demoNetworkSummary, demoHeader, g_spectateDirector,
