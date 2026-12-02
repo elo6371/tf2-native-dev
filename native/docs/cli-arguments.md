@@ -38,3 +38,17 @@ is sampling, so pair it with `--animation-blend posegrid`; without that sampler
 the flag has no picture to move. Default `off` keeps every existing frame pin
 byte-identical. `--aim-layer-heading view|velocity` still selects the aim
 layer's WEIGHT; the pose angles no longer depend on it (B-1).
+
+## A8: `--move-blend source|legacy`
+
+Selects how the pose grid's movement axes are fed. `source` reproduces
+`CMultiPlayerAnimState::ComputePoseParam_MoveYaw`
+(`multiplayer_animstate.cpp:1516-1599`): the heading is pushed onto the edge of
+the `[-1,1]` box (`:1548-1554`) and scaled by `speed / ground speed`
+(`:1562-1566`), and an interior 2x2 lookup uses Source's 3-way barycentric
+triangle (`public/bone_setup.cpp:1847-1922`) instead of four-corner bilinear.
+`legacy` (the default) keeps the historic circular parameters and the bilinear
+corners, so every existing pin is byte-identical. Only meaningful with
+`--animation-blend posegrid`; the 8-way leg type and the `robot2` keyvalue are
+read by the pure helpers (`animation_move_blend.h`) and are not selected by this
+switch.

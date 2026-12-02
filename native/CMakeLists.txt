@@ -117,7 +117,8 @@ if (MSVC)
     review_workspace_probe
     viewmodel_bob_probe
     animation_foot_yaw_probe
-    animation_gesture_probe)
+    animation_gesture_probe
+    animation_move_blend_probe)
   # Extra targets by name, without editing this file (e.g. -DTF2_WX_TARGETS=...).
   set(TF2_WX_TARGETS "" CACHE STRING
     "Extra targets compiled with /WX on top of TF2_WX_DEFAULT_TARGETS.")

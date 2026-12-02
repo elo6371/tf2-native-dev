@@ -35,6 +35,7 @@ Classes:
 
 | Gate | Class | Why it is not in a chain | When it runs / owner |
 |---|---|---|---|
+| `a8-move-blend-check.sh` | segmented | A8 movement-blend gate: builds the probe (and rebuilds it for two header mutations with /W4 /WX) and launches the product twice under the shared lock to reproduce the two registered pin families. Needs the snakewater demo, a built product and the host lock, none of which the fast tier carries. | A8 movement-blend changes; character/animation owner. |
 | `animation-drive-states-check.sh` | segmented | T84 crouch/flinch state gate; needs the T84 fixture and a player-state tick, not a general build/smoke run. | P4 animation batch; character/weapon owner. |
 | `argument-refusal-check.sh` | segmented | T105 CLI refusal gate: launches the product on the pl_upward STV demo under the shared lock to prove an unknown `--switch` exits 13 and draws no frame. Needs a demo, a trace and the host lock, none of which the fast tier carries. | CLI/argument-loop changes; CLI owner. |
 | `attach-weapon-budget-check.sh` | segmented | P0 OOM/budget gate for three named weapon models; its fixture is the Highlander STV demo, not the chain's pinned scene. | R4-4 budget acceptance; character/weapon owner. |

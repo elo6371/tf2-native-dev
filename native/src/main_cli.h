@@ -113,9 +113,16 @@ inline bool g_cliAimHeadingView = true;
 inline bool g_cliFootOrientation = true;
 // A12: feed the demo's CTEPlayerAnimEvent values through the pure gesture
 // slot state machine (attack/reload/grenade/jump/custom/flinch) and let the
-// top active slot drive the action layer. Off by default: slot contents are
-// a visible picture change, so every existing pin stays byte-identical.
+// top active slot drive the action layer. Default on per the 2026-12-02 17:48
+// owner override; --gesture-layer off keeps the pre-flip picture.
 inline bool g_cliGestureLayer = true;
+// A8: feed the pose grid Source's movement rule instead of the historic
+// circular scaling. On, move_x/move_y are the 9-way box-edge parameters
+// ([S] multiplayer_animstate.cpp:1516-1599) and an interior 2x2 lookup uses the
+// 3-way triangle ([S] public/bone_setup.cpp:1845-1922). Off (the default) keeps
+// the old circular parameters and the four-corner bilinear blend, so every pin
+// stays byte-identical. Only has an effect with --animation-blend posegrid.
+inline bool g_cliMoveBlendSource = false;
 // P4 (2026-11-22) --gameplay-fx on|off: heal beams, flamethrower flames and
 // airblast, Ubercharge / Kritzkrieg / Quick-Fix / Vaccinator looks on bodies and
 // in first person, all read from the recording's entity state
@@ -361,6 +368,19 @@ inline const FlagSpec kFeatureFlagTable[] = {
     if (value == L"on") { g_cliGestureLayer = true; ++i; return true; }
     if (value == L"off") { g_cliGestureLayer = false; ++i; return true; }
     std::fprintf(stderr, "--gesture-layer: expected on or off\n");
+    std::fflush(stderr);
+    return false;
+  }},
+  // A8: the movement-blend rule. `source` = 9-way box-edge parameters plus the
+  // 3-way triangle; `legacy` = the historic circular parameters and bilinear
+  // corners. Refused on a typo so a gate can tell "asked for source" from
+  // "asked for nothing".
+  {L"--move-blend", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[i + 1];
+    if (value == L"source") { g_cliMoveBlendSource = true; ++i; return true; }
+    if (value == L"legacy") { g_cliMoveBlendSource = false; ++i; return true; }
+    std::fprintf(stderr, "--move-blend: expected source or legacy\n");
     std::fflush(stderr);
     return false;
   }},

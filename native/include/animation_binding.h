@@ -158,12 +158,20 @@ struct AnimationPoseInput {
   bool hasAim = false;
   float aimYaw = 0.0f;    // degrees, + = right of the facing the mesh is drawn in
   float aimPitch = 0.0f;  // degrees, + = up
+  // A8: select Source's 3-way triangle blend for an interior 2x2 lookup
+  // ([S] public/bone_setup.cpp:1845-1922) instead of the four-corner bilinear.
+  // Default off: every existing pin keeps the bilinear reading. At an edge or a
+  // corner the two rules reduce to the same 1D blend, so only the interior
+  // movement/aim cells change.
+  bool sourceThreeWay = false;
 };
 
 // Legacy plays the sequence bound cell -- the whole 1D locomotion ramp for the
 // run grids -- and is the default, so every existing reading and the pose hash
 // stay byte-identical until a caller opts in. PoseGrid indexes a sequence grid
-// with AnimationPoseInput and blends the four neighbouring cells bilinearly.
+// with AnimationPoseInput and blends the four neighbouring cells bilinearly;
+// AnimationPoseInput::sourceThreeWay selects Source's 3-way triangle instead
+// (A8, default off).
 enum class AnimationBlendMode { Legacy, PoseGrid };
 
 const char* animationBlendModeName(AnimationBlendMode mode);

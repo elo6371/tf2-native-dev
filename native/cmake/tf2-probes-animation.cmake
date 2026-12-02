@@ -73,3 +73,14 @@ target_include_directories(animation_gesture_probe PRIVATE include)
 target_compile_options(animation_gesture_probe PRIVATE /W4 /permissive- /EHsc /utf-8)
 target_compile_definitions(animation_gesture_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
 set_target_properties(animation_gesture_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# A8: Source's 9-way/8-way movement parameters and the 3-way triangle blend.
+# The arithmetic lives in animation_move_blend.h; one check goes through the real
+# poseGridCoordinates in tf2_core so the integration cannot drift from the rule.
+add_executable(animation_move_blend_probe
+  tools/animation_move_blend_selftest.cpp)
+target_include_directories(animation_move_blend_probe PRIVATE include third_party/lzma)
+target_compile_options(animation_move_blend_probe PRIVATE /W4 /permissive- /EHsc /utf-8)
+target_link_libraries(animation_move_blend_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
+target_compile_definitions(animation_move_blend_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
+set_target_properties(animation_move_blend_probe PROPERTIES WIN32_EXECUTABLE OFF)

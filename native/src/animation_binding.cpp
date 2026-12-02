@@ -1,6 +1,7 @@
 #include "animation_binding.h"
 
 #include "animation_blend.h"
+#include "animation_move_blend.h"
 #include "pose_accumulate.h"
 
 #include <algorithm>
@@ -847,18 +848,37 @@ bool poseGridCoordinates(const AnimationModel& model, const AnimationSequence& s
   };
   const std::int32_t i0 = out.index[0];
   const std::int32_t i1 = out.index[1];
-  const std::int32_t columnHigh = width > 1 ? std::min<std::int32_t>(i0 + 1, width - 1) : i0;
-  const std::int32_t rowHigh = height > 1 ? std::min<std::int32_t>(i1 + 1, height - 1) : i1;
-  out.cell[0] = at(i0, i1);
-  out.cell[1] = at(columnHigh, i1);
-  out.cell[2] = at(i0, rowHigh);
-  out.cell[3] = at(columnHigh, rowHigh);
   const float fx = width > 1 ? out.fraction[0] : 0.0f;
   const float fy = height > 1 ? out.fraction[1] : 0.0f;
-  out.weight[0] = (1.0f - fx) * (1.0f - fy);
-  out.weight[1] = fx * (1.0f - fy);
-  out.weight[2] = (1.0f - fx) * fy;
-  out.weight[3] = fx * fy;
+  // A8: Source's CalcPoseSingle only takes the 3-way triangle branch when BOTH
+  // fractions are strictly inside the cell ([S] bone_setup.cpp:2073-2118);
+  // s0/s1 at 0 or 1 are the 1D/edge branches, where the bilinear result below
+  // is the same blend. Restrict the triangle rule to that interior so the edge
+  // and corner readings (and every existing pin) are unchanged.
+  const bool sourceThreeWay = input.sourceThreeWay && width > 1 && height > 1
+    && fx >= kSourceThreeWayDiagonalEpsilon && fx <= 1.0f - kSourceThreeWayDiagonalEpsilon
+    && fy >= kSourceThreeWayDiagonalEpsilon && fy <= 1.0f - kSourceThreeWayDiagonalEpsilon;
+  if (sourceThreeWay) {
+    const SourceThreeWayBlend blend = computeSourceThreeWayBlend(i0, i1, fx, fy);
+    for (std::size_t corner = 0; corner < 3; ++corner) {
+      out.cell[corner] = at(i0 + blend.offset[corner][0], i1 + blend.offset[corner][1]);
+      out.weight[corner] = blend.weight[corner];
+    }
+    // The fourth slot is reserved: no fourth corner is part of the triangle.
+    out.cell[3] = -1;
+    out.weight[3] = 0.0f;
+  } else {
+    const std::int32_t columnHigh = width > 1 ? std::min<std::int32_t>(i0 + 1, width - 1) : i0;
+    const std::int32_t rowHigh = height > 1 ? std::min<std::int32_t>(i1 + 1, height - 1) : i1;
+    out.cell[0] = at(i0, i1);
+    out.cell[1] = at(columnHigh, i1);
+    out.cell[2] = at(i0, rowHigh);
+    out.cell[3] = at(columnHigh, rowHigh);
+    out.weight[0] = (1.0f - fx) * (1.0f - fy);
+    out.weight[1] = fx * (1.0f - fy);
+    out.weight[2] = (1.0f - fx) * fy;
+    out.weight[3] = fx * fy;
+  }
   for (std::size_t corner = 0; corner < 4; ++corner) {
     if (!(out.weight[corner] > 0.0f)) continue;
     const std::int32_t cell = out.cell[corner];
