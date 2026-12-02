@@ -39,3 +39,13 @@
 - 重钉后重跑受影响门禁（所有消费两族 pin 的门禁）；
 - §3 的五类状态红逐条归因；
 - 变异、fixture、build/warn 已在分支通过。
+
+## 7. 参考重生成后的 parity 结果（2026-12-02）
+
+- 旧参考 dump（2026-11-26，sha `4dedc9db…`）已备份为 `parents-3ticks-20261126.txt`；新 dump `2fc53ce0…`（78161 B，ticks 11871/39704/79235，entities 691/743/750）由当前 harness 生成，门禁 `REFERENCE_SHA` 与归因注释已更新（`25d67f81`）。
+- 门禁结果：`paired=434 max_delta=0.180228 over=0 unpaired=8 product_only=0 parent_mismatch=0 attachment_mismatch=0 bad_rows=0`；六类旧红全清，最大差 0.18（容差 1.0）。
+- 8 条 unpaired 的分类：
+  - **A 类（3 条，契约分歧）**：CVGuiScreen 的父是 `CTFViewModel`（无 origin），产品 `resolveEntityWorldMatrix` 拒绝（"map model has no finite live transform"），参考回退到子实体自身 origin。需裁决：采用参考回退，还是两侧都判不可解析。
+  - **B 类（3 条，实体 605）**：产品快照完全缺失（父 476 也缺），参考有；生命周期/delta-remove 分歧，待修（`demo_header_entity.cpp`）。
+  - **C 类（2 条，实体 1055）**：类与部分属性在，但 `m_vecOrigin`/`moveparent` 未合并，父 8 在产品中可解析；instance-baseline 应用缺口，待修。
+- B/C 已派 E-DB1-LIFE 修复；A 类等待所有者裁决。
