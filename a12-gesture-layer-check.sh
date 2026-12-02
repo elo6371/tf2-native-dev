@@ -281,11 +281,16 @@ else
     on_plain_sha=$(sha_of "$OUT/on_plain.bmp")
     on_off_sha=$(sha_of "$OUT/on_off.bmp")
     on_on_sha=$(sha_of "$OUT/on_on.bmp")
-    if [ "$on_plain_rc" -eq 0 ] && [ "$on_plain_sha" = "$on_off_sha" ] \
-        && guard_ok "$OUT/on_off.bmp"; then
-      say_ok "D ON-tick default == explicit off byte-identically ($on_off_sha)"
+    if [ "$on_plain_rc" -eq 0 ] && [ -n "$on_plain_sha" ] && [ "$on_plain_sha" != "$on_off_sha" ] \
+        && guard_ok "$OUT/on_plain.bmp"; then
+      say_ok "D ON-tick default is on and differs from explicit off (plain=$on_plain_sha off=$on_off_sha)"
     else
-      say_fail "D ON-tick default/off differ (plain=${on_plain_sha:-none} off=${on_off_sha:-none})"
+      say_fail "D ON-tick default did not differ from off (plain=${on_plain_sha:-none} off=${on_off_sha:-none})"
+    fi
+    if [ "$on_on_rc" -eq 0 ] && [ -n "$on_on_sha" ] && [ "$on_on_sha" = "$on_plain_sha" ]; then
+      say_ok "D explicit on equals the default (default-on flip)"
+    else
+      say_fail "D explicit on differs from the default (plain=${on_plain_sha:-none} on=${on_on_sha:-none})"
     fi
     if [ "$on_on_rc" -eq 0 ] && [ -n "$on_on_sha" ] && [ "$on_on_sha" != "$on_off_sha" ] \
         && guard_ok "$OUT/on_on.bmp"; then
@@ -304,11 +309,10 @@ else
     trace_norm "$OUT/on_off.trace" > "$norm_off"
     off_gesture_rows=$(grep -ac 'anim: gesture' "$norm_off" 2>/dev/null || true)
     plain_gesture_rows=$(grep -ac 'anim: gesture' "$norm_plain" 2>/dev/null || true)
-    if cmp -s "$norm_plain" "$norm_off" && [ "${off_gesture_rows:-0}" -eq 0 ] \
-        && [ "${plain_gesture_rows:-0}" -eq 0 ]; then
-      say_ok "D off trace executes the old path (animRows=$(wc -l < "$norm_off") identical, gestureRows=0)"
+    if [ "${off_gesture_rows:-0}" -eq 0 ] && [ "${plain_gesture_rows:-0}" -gt 0 ]; then
+      say_ok "D off trace has no gesture rows while the default emits them (offRows=$(wc -l < "$norm_off") plainGesture=$plain_gesture_rows)"
     else
-      say_fail "D off trace differs (plainRows=$(wc -l < "$norm_plain") offRows=$(wc -l < "$norm_off") offGesture=${off_gesture_rows:-0})"
+      say_fail "D trace audit failed (offGesture=${off_gesture_rows:-0} plainGesture=${plain_gesture_rows:-0})"
     fi
   fi
 fi

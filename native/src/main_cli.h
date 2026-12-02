@@ -85,7 +85,7 @@ using FlagHandler = bool (*)(CliParseEnv& env, LPWSTR* arguments, int argumentCo
 // from the ViewModel entity's own model) and apply its animation, without the
 // placeholder --viewmodel path; the pass is held back on frames whose camera is
 // not standing inside a player (third person, free look, --debug-camera).
-inline bool g_cliFirstPerson = false;
+inline bool g_cliFirstPerson = true;
 // A3b (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md section 9 line 238):
 // --hud-timeline-focus <index> opens the per-tick row on one exception before the first
 // frame. A gate has no pointer to click with, so this is how the row gets photographed;
@@ -110,12 +110,12 @@ inline bool g_cliAimHeadingView = true;
 // the eye yaw, and let the body_yaw pose parameter carry the eye-feet offset.
 // Off by default keeps every existing frame pin byte-identical; on is the A11
 // reading and needs --animation-blend posegrid to reach the pose grid.
-inline bool g_cliFootOrientation = false;
+inline bool g_cliFootOrientation = true;
 // A12: feed the demo's CTEPlayerAnimEvent values through the pure gesture
 // slot state machine (attack/reload/grenade/jump/custom/flinch) and let the
 // top active slot drive the action layer. Off by default: slot contents are
 // a visible picture change, so every existing pin stays byte-identical.
-inline bool g_cliGestureLayer = false;
+inline bool g_cliGestureLayer = true;
 // P4 (2026-11-22) --gameplay-fx on|off: heal beams, flamethrower flames and
 // airblast, Ubercharge / Kritzkrieg / Quick-Fix / Vaccinator looks on bodies and
 // in first person, all read from the recording's entity state
