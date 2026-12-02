@@ -2,6 +2,8 @@
 #include "animation_sequence_match.h"
 #include "animation_clock.h"
 #include "animation_blend.h"
+#include "animation_foot_yaw.h"
+#include "animation_pose_family.h"
 #include "pose_accumulate.h"
 #include "asset_root.h"
 #include "demo_header.h"
@@ -1229,6 +1231,7 @@ int printDemoTicks(const PlayerAnimationOptions& options) {
 
   const auto sampleOrigins = [&](std::int32_t relativeTick,
       std::unordered_map<std::uint16_t, std::array<float, 3>>& origins,
+      std::unordered_map<std::uint16_t, float>& eyeYaws,
       std::int32_t& resolvedTick) -> bool {
     std::vector<EntityState> states;
     const auto resolution = resolveOverlaySnapshot(summary, firstTick + relativeTick, states);
@@ -1239,13 +1242,20 @@ int printDemoTicks(const PlayerAnimationOptions& options) {
     for (const auto& sample : samples) {
       if (!sample.hasOrigin) continue;
       origins[sample.entityIndex] = {sample.origin[0], sample.origin[1], sample.origin[2]};
+      // A11: m_angEyeAngles yaw is the eye side of the feet/aim comparison
+      // ([S] multiplayer_animstate.cpp:1288, :1718). A row without angles still
+      // contributes movement; it just cannot drive the yaw state machine.
+      if (sample.hasAngles && std::isfinite(sample.angles[1])) {
+        eyeYaws[sample.entityIndex] = sample.angles[1];
+      }
     }
     return true;
   };
 
   std::unordered_map<std::uint16_t, std::array<float, 3>> previous;
+  std::unordered_map<std::uint16_t, float> previousEyeYaws;
   std::int32_t previousResolved = 0;
-  if (!sampleOrigins(options.motionWindowStart, previous, previousResolved)) {
+  if (!sampleOrigins(options.motionWindowStart, previous, previousEyeYaws, previousResolved)) {
     return failPlayerAnimation("demo-window-unavailable",
       std::to_string(options.motionWindowStart));
   }
@@ -1253,12 +1263,22 @@ int printDemoTicks(const PlayerAnimationOptions& options) {
   std::size_t movingTicks = 0, movingAdvanced = 0, idleTicks = 0, idleAdvanced = 0;
   std::size_t transitions = 0, printed = 0, staleTicks = 0;
   float maxMovingDelta = 0.0f, maxIdleDelta = 0.0f;
+  // A11: one feet-yaw state per entity, advanced once per resolved tick. The
+  // counters are the readings the gate asserts on; the first lines name the
+  // states so a failure says which one was missing.
+  std::unordered_map<std::uint16_t, FootYawState> footStates;
+  std::unordered_map<std::uint16_t, FootYawResult> footCache;
+  std::size_t footMoving = 0, footStanding = 0, footClamped = 0, footNonZeroAim = 0;
+  std::size_t footPrinted = 0, footRows = 0;
+  float maxAbsAim = 0.0f, maxAbsPoseAim = 0.0f;
+  bool footNonFinite = false;
   std::int32_t lastResolved = previousResolved;
   for (std::int32_t relative = options.motionWindowStart + 1;
        relative <= options.motionWindowEnd; ++relative) {
     std::unordered_map<std::uint16_t, std::array<float, 3>> current;
+    std::unordered_map<std::uint16_t, float> currentEyeYaws;
     std::int32_t resolved = 0;
-    if (!sampleOrigins(relative, current, resolved)) continue;
+    if (!sampleOrigins(relative, current, currentEyeYaws, resolved)) continue;
     // The entity history answers most ticks from a retained checkpoint at or
     // before them (median gap ~822 ticks on bagel). A repeated answer is not a
     // tick the player stood still: it is the same snapshot read twice, so it
@@ -1302,16 +1322,60 @@ int printDemoTicks(const PlayerAnimationOptions& options) {
           animationDriveStateName(step.state), step.cycle, step.deltaCycle, step.advanced ? 1 : 0);
         ++printed;
       }
+      // A11: the foot-orientation state machine on the SAME origin delta the
+      // product uses. m_angEyeAngles is the eye side; the feet lag it only when
+      // the body is not moving ([S] multiplayer_animstate.cpp:1662-1722).
+      const auto eyeIt = currentEyeYaws.find(entity);
+      if (eyeIt != currentEyeYaws.end()) {
+        FootYawResult& cachedFoot = footCache[entity];
+        const FootYawResult foot = advanceFootYaw(footStates[entity], resolved,
+          kDemoTickRate, eyeIt->second, 0.0f, speed > 1.0f, false, &cachedFoot);
+        ++footRows;
+        if (!std::isfinite(foot.currentFeetYaw) || !std::isfinite(foot.aimYaw)
+            || !std::isfinite(foot.poseAimYaw)) {
+          footNonFinite = true;
+        }
+        maxAbsAim = (std::max)(maxAbsAim, std::fabs(foot.aimYaw));
+        maxAbsPoseAim = (std::max)(maxAbsPoseAim, std::fabs(foot.poseAimYaw));
+        if (foot.phase == FootYawPhase::Moving) ++footMoving;
+        else ++footStanding;
+        if (foot.clamped) ++footClamped;
+        if (std::fabs(foot.aimYaw) > 1.0e-3f) ++footNonZeroAim;
+        if (footPrinted < 12 && std::fabs(foot.aimYaw) > 1.0e-3f) {
+          std::printf("animfoot tick=%d entity=%u eye=%.3f feet=%.3f goal=%.3f aim=%.3f "
+            "poseBodyYaw=%.3f phase=%s moving=%d clamped=%d\n",
+            resolved, static_cast<unsigned>(entity), static_cast<double>(eyeIt->second),
+            static_cast<double>(foot.currentFeetYaw), static_cast<double>(foot.goalFeetYaw),
+            static_cast<double>(foot.aimYaw), static_cast<double>(foot.poseAimYaw),
+            footYawPhaseName(foot.phase), speed > 1.0f ? 1 : 0, foot.clamped ? 1 : 0);
+          ++footPrinted;
+        }
+      }
     }
     previous.swap(current);
+    previousEyeYaws.swap(currentEyeYaws);
   }
   std::printf("animticks mode=demo window=%d,%d transitions=%zu entities=%zu movingTicks=%zu "
     "movingAdvanced=%zu idleTicks=%zu idleAdvanced=%zu staleTicks=%zu "
     "maxMovingDelta=%.9f maxIdleDelta=%.9f\n",
     options.motionWindowStart, options.motionWindowEnd, transitions, clocks.size(), movingTicks,
     movingAdvanced, idleTicks, idleAdvanced, staleTicks, maxMovingDelta, maxIdleDelta);
+  // A11 readings. nonzeroAim > 0 is the reading B-1 needs: the old product pinned
+  // pose.aimYaw at 0 in every default configuration, which this counter would
+  // have reported as zero over a window that contains standing turns.
+  std::printf("animfoots mode=demo window=%d,%d rows=%zu entities=%zu moving=%zu "
+    "standing=%zu clamped=%zu nonzeroAim=%zu maxAbsAim=%.3f maxAbsPoseAim=%.3f "
+    "nonFinite=%d printed=%zu\n",
+    options.motionWindowStart, options.motionWindowEnd, footRows, footStates.size(),
+    footMoving, footStanding, footClamped, footNonZeroAim, static_cast<double>(maxAbsAim),
+    static_cast<double>(maxAbsPoseAim), footNonFinite ? 1 : 0, footPrinted);
   if (transitions == 0) return failPlayerAnimation("demo-no-players", options.demoPath);
   if (movingTicks == 0) return failPlayerAnimation("demo-no-motion", options.demoPath);
+  if (footRows == 0) return failPlayerAnimation("foot-no-rows", options.demoPath);
+  if (footNonFinite) return failPlayerAnimation("foot-non-finite", options.demoPath);
+  if (footMoving == 0) return failPlayerAnimation("foot-no-moving-state", options.demoPath);
+  if (footStanding == 0) return failPlayerAnimation("foot-no-standing-state", options.demoPath);
+  if (footNonZeroAim == 0) return failPlayerAnimation("foot-aim-yaw-always-zero", options.demoPath);
   return 0;
 }
 

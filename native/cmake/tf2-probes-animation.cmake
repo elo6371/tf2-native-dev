@@ -53,3 +53,13 @@ target_compile_definitions(phase_seek_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN
 target_link_libraries(phase_seek_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
 target_compile_definitions(phase_seek_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
 set_target_properties(phase_seek_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# A11: foot-orientation state machine + crouch/flinch pose-family precedence.
+# Pure headers only, held to the product's warning bar so a mutation cannot hide
+# behind a warning that only this target would have caught.
+add_executable(animation_foot_yaw_probe
+  tools/animation_foot_yaw_selftest.cpp)
+target_include_directories(animation_foot_yaw_probe PRIVATE include)
+target_compile_options(animation_foot_yaw_probe PRIVATE /W4 /permissive- /EHsc /utf-8)
+target_compile_definitions(animation_foot_yaw_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
+set_target_properties(animation_foot_yaw_probe PROPERTIES WIN32_EXECUTABLE OFF)

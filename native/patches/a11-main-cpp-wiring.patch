@@ -1,0 +1,155 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index 849e1ed..be70e77 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -51,6 +51,8 @@
+ // probe and the gate drive the same arithmetic (see animation_clock.h).
+ #include "animation_clock.h"
+ #include "animation_blend.h"
++#include "animation_foot_yaw.h"
++#include "animation_pose_family.h"
+ // D84-1: stable per-instance digest for the default-off --trace-instance-digest
+ // capture-frame diagnostic.
+ #include "instance_digest.h"
+@@ -6732,6 +6734,11 @@ bool outlineVertexExtent = false;
+     std::int32_t oneShotStartTick = 0;
+     std::int32_t oneShotTicks = 0;
+     std::string oneShotLabel;
++    // A11: the foot-orientation state machine and the reading this tick
++    // produced. One per entity; the scene update runs several frames per demo
++    // tick and a repeat frame must return the cached reading, not integrate.
++    tf2::native::FootYawState footYaw;
++    tf2::native::FootYawResult footYawCache;
+   };
+   std::unordered_map<std::int32_t, PlayerAnimationRuntime> playerAnimationRuntimes;
+   std::unordered_map<std::uint16_t, std::vector<const tf2::native::TempEntityEvent*>>
+@@ -16529,7 +16536,8 @@ bool outlineVertexExtent = false;
+                   choice.reloadStart, choice.reloadStartLabel.c_str(),
+                   choice.reloadLoop, choice.reloadLoopLabel.c_str(),
+                   choice.reloadEnd, choice.reloadEndLabel.c_str());
+-                if (animationDriveStates) {
++                if (animationDriveStates
++                    || animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid) {
+                   // One line per model for the state picks, so a gate can name
+                   // the clip each layer would play WITHOUT relying on a body
+                   // being on screen at that tick.
+@@ -16592,6 +16600,37 @@ bool outlineVertexExtent = false;
+               runtime.lastOrigin[1] = instance.transform.origin[1];
+               runtime.lastOrigin[2] = instance.transform.origin[2];
+               runtime.lastOriginTick = resolvedSceneTick;
++              // A11: the foot-orientation state machine. Source's render yaw is
++              // the FEET yaw, not the eye yaw, and the body_yaw pose parameter is
++              // the eye-feet offset ([S] multiplayer_animstate.cpp:1662-1722,
++              // 1743-1769; tf_playeranimstate.cpp:47 for the 720 deg/s rate).
++              // `speed > 1.0` is Source's bMoving test on the outer velocity.
++              const float footEyeYaw = instance.transform.hasAngles
++                ? instance.transform.angles[1] : 0.0f;
++              const float footEyePitch = instance.transform.hasAngles
++                ? instance.transform.angles[0] : 0.0f;
++              const tf2::native::FootYawResult foot = tf2::native::advanceFootYaw(
++                runtime.footYaw, resolvedSceneTick,
++                static_cast<float>(g_playback.tickRate), footEyeYaw, footEyePitch,
++                speed > 1.0f, false, &runtime.footYawCache);
++              // A11 switch: replace the view yaw the body is drawn at with the
++              // feet yaw the state machine produced. The hat and the held weapon
++              // read bodyDrawAngles / ask playerBodyDrawAngles below, so they
++              // follow the same placement. Off is byte-identical.
++              if (tf2::native::main_internal::g_cliFootOrientation
++                  && instance.transform.hasAngles) {
++                draw.angles[1] = foot.currentFeetYaw;
++                bodyDrawAngles[1] = foot.currentFeetYaw;
++                if (frameTraceLines < 48) {
++                  ++frameTraceLines;
++                  traceFmt("anim: foot ent=%d tick=%d eye=%.3f feet=%.3f aim=%.3f phase=%s clamped=%d",
++                    static_cast<int>(instance.entityIndex), static_cast<int>(resolvedSceneTick),
++                    static_cast<double>(footEyeYaw),
++                    static_cast<double>(foot.currentFeetYaw),
++                    static_cast<double>(foot.aimYaw),
++                    tf2::native::footYawPhaseName(foot.phase), foot.clamped ? 1 : 0);
++                }
++              }
+               float idleRate = 0.0f;
+               if (choice.idle >= 0) {
+                 const std::size_t idleIndex = static_cast<std::size_t>(choice.idle);
+@@ -16853,7 +16892,13 @@ bool outlineVertexExtent = false;
+               // occurrences of the only die-sized candidate, and the event's
+               // player field never equals the game event's userid), so reading
+               // an enum out of it would be a guess wearing a number.
+-              if (animationDriveStates) {
++              // A11: the crouch/flinch pose family is the pose-grid BYPASS. The
++              // T84 matchers already decode these clips; running the state block
++              // only under --animation-drive left a crouched body sampling the
++              // standing grid. The server-state block is the same code, so the
++              // family names, reasons and counters stay one implementation.
++              if (animationDriveStates
++                  || animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid) {
+                 PlayerDriveSignals signals;
+                 readPlayerDriveSignals(instance.entityIndex, signals);
+                 const bool newTick = !runtime.hasLastHealth || runtime.lastHealthTick != resolvedSceneTick;
+@@ -17055,25 +17100,17 @@ bool outlineVertexExtent = false;
+                   // a right strafe was fed as a left one, which is what a per-cell
+                   // walk/run pick keys on. The forward component was already correct.
+                   request.pose.moveY = normalisedSpeed * static_cast<float>(std::sin(relative));
+-                  request.pose.hasAim = haveAimLayer;
+-                  // T105-n30: the drawn body's yaw IS viewYaw -- a CTFPlayer never
+-                  // networks m_angRotation, so the entity's angles are the view, and
+-                  // the mesh is drawn facing where the eyes look. The aim layer's
+-                  // horizontal offset is therefore the angle between the view and the
+-                  // body as DRAWN, which is zero. The old expression used the velocity
+-                  // heading (bodyHeadingDegrees is atan2 of the origin delta), which is
+-                  // not a body yaw at all: it injected viewYaw-heading (measured 52 to
+-                  // 199 degrees, clamped to +-45) as a permanent torso twist whose size
+-                  // depended on which way the player strafed. The axis is right-positive
+-                  // while a Source yaw is left-positive, so the offset written against
+-                  // the drawn yaw is -(viewYaw - viewYaw): both defects vanish together.
+-                  // Step 5 (draw the body at the heading, then aim from it) would make
+-                  // this -(viewYaw - bodyHeadingDegrees); that is a separate change and
+-                  // is not what is drawn today.
+-                  request.pose.aimYaw = aimAgainstView || !hasBodyHeading ? 0.0f
+-                    : -tf2::native::wrappedDegreeDifference(viewYaw,
+-                        static_cast<float>(bodyHeadingDegrees));
+-                  request.pose.aimPitch = -instance.transform.angles[0];
++                  // B-1 (A11): the pose angles come from the foot state machine,
++                  // NOT from the weight strategy. The old expression gated aimYaw
++                  // on aimAgainstView (the default `view`) and therefore pinned it
++                  // at zero in every default configuration -- the bug B-1 names.
++                  // body_yaw = -(eye - feet) and body_pitch = -eye pitch, exactly
++                  // what Source writes to the pose parameters ([S] :1718-1722,
++                  // :1640-1646). hasAim says "these numbers exist", not "the aim
++                  // layer has weight"; the weight is still decided above.
++                  request.pose.hasAim = instance.transform.hasAngles;
++                  request.pose.aimYaw = foot.poseAimYaw;
++                  request.pose.aimPitch = foot.poseAimPitch;
+                   if (std::getenv("TF2_NATIVE_NEUTRAL_AIM") != nullptr) {
+                     request.pose.aimYaw = 0.0f;
+                     request.pose.aimPitch = 0.0f;
+@@ -17715,6 +17752,14 @@ bool outlineVertexExtent = false;
+                       float cosmeticAngles[3];
+                       tf2::native::playerBodyDrawAngles(
+                         player, instance.transform.angles, cosmeticAngles);
++                      if (tf2::native::main_internal::g_cliFootOrientation) {
++                        const auto footIt = playerAnimationRuntimes.find(
++                          static_cast<std::int32_t>(instance.entityIndex));
++                        if (footIt != playerAnimationRuntimes.end()
++                            && footIt->second.footYaw.initialized) {
++                          cosmeticAngles[1] = footIt->second.footYaw.currentFeetYaw;
++                        }
++                      }
+                       cosmeticDraw.angles[0] = cosmeticAngles[0];
+                       cosmeticDraw.angles[1] = cosmeticAngles[1];
+                       cosmeticDraw.angles[2] = cosmeticAngles[2];
+@@ -17802,6 +17847,14 @@ bool outlineVertexExtent = false;
+                     float attachAngles[3];
+                     tf2::native::playerBodyDrawAngles(
+                       player, instance.transform.angles, attachAngles);
++                    if (tf2::native::main_internal::g_cliFootOrientation) {
++                      const auto footIt = playerAnimationRuntimes.find(
++                        static_cast<std::int32_t>(instance.entityIndex));
++                      if (footIt != playerAnimationRuntimes.end()
++                          && footIt->second.footYaw.initialized) {
++                        attachAngles[1] = footIt->second.footYaw.currentFeetYaw;
++                      }
++                    }
+                     attachDraw.angles[0] = attachAngles[0];
+                     attachDraw.angles[1] = attachAngles[1];
+                     attachDraw.angles[2] = attachAngles[2];

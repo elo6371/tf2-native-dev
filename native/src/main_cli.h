@@ -106,6 +106,11 @@ inline int g_cliHudReview = -1;
 // default and keeps velocity direction from adding a false torso twist. `velocity`
 // remains an explicit compatibility mode for A/B checks.
 inline bool g_cliAimHeadingView = true;
+// A11: draw a player body at its FEET yaw (the Source render yaw) instead of
+// the eye yaw, and let the body_yaw pose parameter carry the eye-feet offset.
+// Off by default keeps every existing frame pin byte-identical; on is the A11
+// reading and needs --animation-blend posegrid to reach the pose grid.
+inline bool g_cliFootOrientation = false;
 // P4 (2026-11-22) --gameplay-fx on|off: heal beams, flamethrower flames and
 // airblast, Ubercharge / Kritzkrieg / Quick-Fix / Vaccinator looks on bodies and
 // in first person, all read from the recording's entity state
@@ -329,6 +334,18 @@ inline const FlagSpec kFeatureFlagTable[] = {
       env.animationBlendArgumentRejected = true;
     }
     return true;
+  }},
+  // A11: draw the body at its feet yaw and feed the eye-feet offset to the
+  // body_yaw/body_pitch pose parameters. Refused on a typo, like every other
+  // switch that a gate needs to distinguish "asked for" from "left alone".
+  {L"--foot-orientation", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[i + 1];
+    if (value == L"on") { g_cliFootOrientation = true; ++i; return true; }
+    if (value == L"off") { g_cliFootOrientation = false; ++i; return true; }
+    std::fprintf(stderr, "--foot-orientation: expected on or off\n");
+    std::fflush(stderr);
+    return false;
   }},
   {L"--outline", FlagArity::One, [](CliParseEnv& env, LPWSTR* arguments, int argumentCount, int& i) {
     if (i + 1 >= argumentCount) {
