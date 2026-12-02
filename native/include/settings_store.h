@@ -6,8 +6,20 @@
 
 namespace tf2::native {
 
+// SET-1 (2026-12-02): UI-exposed feature toggles persisted in [renderer] of
+// settings.ini with "asked" write protection. Stored here instead of
+// RenderSettings so native_renderer.h stays untouched and legacy settings.ini
+// files without these keys stay byte-for-byte identical.
+struct FeatureSettings {
+  bool firstPersonBundle = true;
+  bool switchAnimation = true;
+  bool bulletTracer = true;
+  bool cosmetics = true;
+};
+
 struct PersistentSettings {
   RenderSettings render;
+  FeatureSettings features;
   // Owner 2026-11-26 20:15 (lead): whether this run ASKED for the two texture keys
   // -- the command line passed the switch, or the file being loaded already carried
   // the key. Only an asked-for key is written back. Deriving "asked" from the value
@@ -18,6 +30,14 @@ struct PersistentSettings {
   // a legacy file whose `preset=1` has no mip key.
   bool textureMipBiasGiven = false;
   bool textureAtlasMaxGiven = false;
+  // SET-1: same "asked" guard for the four feature toggles above. Because all
+  // four default to true, value-based checks cannot tell "never asked" from
+  // "enabled", so each key has an explicit *Given flag set when loaded from
+  // settings.ini or toggled by the UI/CLI.
+  bool firstPersonBundleGiven = false;
+  bool switchAnimationGiven = false;
+  bool bulletTracerGiven = false;
+  bool cosmeticsGiven = false;
   std::filesystem::path tfRoot;
   // T50: the two sections this struct does NOT own but must not destroy. They
   // live in the same file, and saveSettings rewrites the file through a

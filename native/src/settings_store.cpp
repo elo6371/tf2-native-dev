@@ -166,6 +166,20 @@ PersistentSettings loadSettings() {
   result.render.trajectoryLingerMs = readInt(file, L"trajectoryLingerMs", 500);
   result.render.trajectoryQuality = readInt(file, L"trajectoryQuality", 1) == 0
     ? RenderSettings::TrajectoryQuality::Low : RenderSettings::TrajectoryQuality::High;
+  // SET-1: feature toggles in [renderer], tracked with hasKey() so an untouched
+  // settings.ini keeps its exact bytes on save.
+  result.features.firstPersonBundle =
+    readBool(file, L"firstPersonBundle", result.features.firstPersonBundle);
+  result.features.switchAnimation =
+    readBool(file, L"switchAnimation", result.features.switchAnimation);
+  result.features.bulletTracer =
+    readBool(file, L"bulletTracer", result.features.bulletTracer);
+  result.features.cosmetics =
+    readBool(file, L"cosmetics", result.features.cosmetics);
+  result.firstPersonBundleGiven = hasKey(file, L"firstPersonBundle");
+  result.switchAnimationGiven = hasKey(file, L"switchAnimation");
+  result.bulletTracerGiven = hasKey(file, L"bulletTracer");
+  result.cosmeticsGiven = hasKey(file, L"cosmetics");
   result.render.normalize();
   std::wstring root(32768, L'\0');
   GetPrivateProfileStringW(kSection, L"tfRoot", L"", root.data(),
@@ -222,6 +236,16 @@ bool saveSettings(const PersistentSettings& settings) {
                        static_cast<int>(render.viewModelSourceFovDegrees + 0.5f)))
       || ((render.viewModelUnifiedProjection || hasKey(file, L"viewModelUnifiedProjection"))
           && !writeBool(temporary, L"viewModelUnifiedProjection", render.viewModelUnifiedProjection))
+      // SET-1: write feature toggles only when asked (*Given) or already present
+      // in settings.ini, so existing tests/pins stay byte-for-byte identical.
+      || ((settings.firstPersonBundleGiven || hasKey(file, L"firstPersonBundle"))
+          && !writeBool(temporary, L"firstPersonBundle", settings.features.firstPersonBundle))
+      || ((settings.switchAnimationGiven || hasKey(file, L"switchAnimation"))
+          && !writeBool(temporary, L"switchAnimation", settings.features.switchAnimation))
+      || ((settings.bulletTracerGiven || hasKey(file, L"bulletTracer"))
+          && !writeBool(temporary, L"bulletTracer", settings.features.bulletTracer))
+      || ((settings.cosmeticsGiven || hasKey(file, L"cosmetics"))
+          && !writeBool(temporary, L"cosmetics", settings.features.cosmetics))
       // T52: the overlay's two keys, written here so there is ONE ini writer. A
       // second writer racing this one is how a settings file ends up with half of
       // one round's keys.

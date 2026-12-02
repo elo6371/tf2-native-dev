@@ -30,6 +30,7 @@
 #include "main_hud.h"
 #include "native_ui.h"
 #include "playback_state.h"
+#include "settings_panel.h"
 
 namespace tf2::native::main_internal {
 
@@ -617,5 +618,58 @@ bool runFullscreenSelfTest(HWND window, int cycles, bool sizePinned) {
     static_cast<unsigned long>(style0), visible0 ? 1 : 0,
     refused ? "refused" : (pass ? "pass" : "fail"));
   return pass;
+}
+
+bool openSettingsPanel(HWND owner, HINSTANCE instance) {
+  tf2::native::SettingsPanelContext* ctx = ::tf2::native::boundSettingsPanelContext();
+  if (!ctx || !ctx->persistent) return false;
+  return openSettingsPanel(owner, instance, *ctx->persistent, ctx->bindings);
+}
+
+bool openSettingsPanel(HWND owner, HINSTANCE instance,
+    tf2::native::PersistentSettings& persistent,
+    const tf2::native::SettingsRuntimeBindings& bindings) {
+  tf2::native::SettingsPanelContext context;
+  context.persistent = &persistent;
+  context.bindings = bindings;
+  if (!context.bindings.onToggled) {
+    context.bindings.onToggled = [](const char* key, bool value, bool saved) {
+      traceFmt("settings: toggle key=%s value=%d saved=%d",
+        key ? key : "-", value ? 1 : 0, saved ? 1 : 0);
+    };
+  }
+  traceFmt("settings: panel open");
+  const bool ok = ::tf2::native::openSettingsPanel(owner, instance, context);
+  traceFmt("settings: panel close ok=%d", ok ? 1 : 0);
+  return ok;
+}
+
+bool handleSettingsPanelCommand(HWND owner, HINSTANCE instance, int commandId) {
+  if (commandId != ::tf2::native::kUiSettingsOpen) return false;
+  openSettingsPanel(owner, instance);
+  return true;
+}
+
+bool handleSettingsPanelCommand(HWND owner, HINSTANCE instance, int commandId,
+    tf2::native::PersistentSettings& persistent,
+    const tf2::native::SettingsRuntimeBindings& bindings) {
+  if (commandId != ::tf2::native::kUiSettingsOpen) return false;
+  openSettingsPanel(owner, instance, persistent, bindings);
+  return true;
+}
+
+bool handleSettingsPanelKeyDown(HWND owner, HINSTANCE instance, WPARAM wParam,
+    LPARAM lParam) {
+  if (!::tf2::native::isSettingsPanelOpenHotkey(wParam, lParam)) return false;
+  openSettingsPanel(owner, instance);
+  return true;
+}
+
+bool handleSettingsPanelKeyDown(HWND owner, HINSTANCE instance, WPARAM wParam,
+    LPARAM lParam, tf2::native::PersistentSettings& persistent,
+    const tf2::native::SettingsRuntimeBindings& bindings) {
+  if (!::tf2::native::isSettingsPanelOpenHotkey(wParam, lParam)) return false;
+  openSettingsPanel(owner, instance, persistent, bindings);
+  return true;
 }
 }  // namespace tf2::native::main_internal
