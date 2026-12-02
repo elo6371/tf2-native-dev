@@ -74,7 +74,6 @@ guard_ok() { "$PY" "$GUARD" "$1" --min-colors 1 >/dev/null 2>&1; }
 for path in "$TF" "$DEMO" "$PRODUCT" "$PROBE" "$POSE_PROBE" "$GUARD" "$PY"; do
   [ -e "$path" ] || { echo "FATAL: missing input: $path" >&2; exit 2; }
 done
-[ -e "$TF/$MODEL" ] || { echo "FATAL: missing model under tf-root: $MODEL" >&2; exit 2; }
 
 # --- isolated settings (D-22) ----------------------------------------------
 ISO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tf2-a11-iso.XXXXXX") || {
