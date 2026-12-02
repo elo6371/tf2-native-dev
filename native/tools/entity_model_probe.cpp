@@ -337,7 +337,28 @@ bool runSelfTest() {
   if (tf2::native::resolveEntityWorldMatrix(hierarchy, 2, composed, poseError)) return false;
   setPose(2, 0, 0, std::numeric_limits<float>::quiet_NaN(), 0);
   if (tf2::native::resolveEntityWorldMatrix(hierarchy, 2, composed, poseError)) return false;
-  std::cout << "map-model-transform-selftest=PASS sourceZ=1 parentRotation=1 parentHandle=1 missingParent=1 cycle=1 attachmentRefused=1 overflowRefused=1\n";
+
+  // DB-1 Class A (owner ruling 2026-12-02): an ancestor link with no
+  // m_vecOrigin (the networked CTFViewModel is not in the moveparent hierarchy
+  // -- [S] baseviewmodel_shared.cpp:254-262) is a unit transform, so the child
+  // resolves at its own local origin, exactly as the reference's world_of()
+  // falls through to Some((e.origin, rotation)) ([DA]
+  // /d/tmp-analyser/db1-harness/src/main.rs:114-134). The origin-less
+  // REQUESTED entity is a different case: it has no local transform to report
+  // and must stay a refusal. Together these two assertions are the falsifiable
+  // control for the fallback: reverting it to the old combined refusal makes
+  // the first one fail.
+  hierarchy.assign(2, tf2::native::EntityState{});
+  setPose(0, 10.0f, 20.0f, 30.0f, 0.0f);
+  setPose(1, 1.0f, 2.0f, 3.0f, 0.0f);
+  setParent(1, "DT_BaseEntity.moveparent", 0);
+  hierarchy[0].properties.erase("DT_BaseEntity.m_vecOrigin");
+  if (!tf2::native::resolveEntityWorldMatrix(hierarchy, 1, composed, poseError)
+      || !near(composed[3], 1.0f) || !near(composed[7], 2.0f)
+      || !near(composed[11], 3.0f)) return false;
+  hierarchy[1].properties.erase("DT_BaseEntity.m_vecOrigin");
+  if (tf2::native::resolveEntityWorldMatrix(hierarchy, 1, composed, poseError)) return false;
+  std::cout << "map-model-transform-selftest=PASS sourceZ=1 parentRotation=1 parentHandle=1 missingParent=1 cycle=1 attachmentRefused=1 overflowRefused=1 ancestorOriginless=1 requestedOriginlessRefused=1\n";
   const tf2::native::ModelMeshMaterialRun bodygroupRange{0, 3, 0, 1, 4, 0};
   if (!bodygroupRange.selectedForBody(0) || bodygroupRange.selectedForBody(1)
       || !bodygroupRange.selectedForBody(4) || !bodygroupRange.selectedForBody(8)) return false;

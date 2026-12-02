@@ -27,6 +27,11 @@
 #      tick 11390) and are absent after it; entity 1055 merges the class-303
 #      baseline created by svc_UpdateStringTable (origin 0,0,0 parent 8) at the
 #      two ticks the reference names it as CTFShotgunBuildingRescue.
+#   3c Class A (owner ruling 2026-12-02): a parent link with no m_vecOrigin (the
+#      CTFViewModel case) is a unit transform, so the child resolves with its own
+#      local origin as the reference's world_of() does. Rows 472@11871,
+#      815@39704 and 757@79235 must resolve at their local origin; the
+#      origin-less viewmodel itself must still be refused.
 #   4  The comparator's verdict is exactly DB1-PARENT-PARITY=PASS (rc 0). Its
 #      full PASS condition is: every reference row paired and within 1.0 unit,
 #      AND over == unpaired == product_only == 0. product_only (rows the product
@@ -347,6 +352,44 @@ for spec in "11871:622.2500,1069.8750,558.6250" "39704:-93.2500,-171.0000,720.00
   if [ "$world_ok" != "1" ]; then bad "C 1055@$t world=$world farther than 1.0 from $want"; C_FAIL=1; fi
 done
 [ "$C_FAIL" -eq 0 ] && ok "C 1055 origin=0,0,0 parent=8 resolved at 11871 and 39704"
+
+echo "== 3c. DB-1 Class A: an origin-less CTFViewModel ancestor is a unit transform =="
+# Owner ruling (2026-12-02): where a parent link carries no m_vecOrigin, the
+# ancestor is a unit transform and the child resolves with its own local origin.
+# This is the CTFViewModel case: the networked viewmodel is deliberately not in
+# the moveparent hierarchy ([S] CBaseViewModel::SetOwner(), SetParent commented
+# out, baseviewmodel_shared.cpp:254-262), so it has no transmitted origin. The
+# reference does the same: world_of() returns None for an origin-less entity and
+# the caller falls through to the child's own local origin ([DA]
+# /d/tmp-analyser/db1-harness/src/main.rs:114-134). Reverting the fallback in
+# resolveEntityWorldMatrix() puts these three rows back to ok=0 ("map model has
+# no finite live transform"), and this section then goes red by name.
+A_FAIL=0
+for spec in "11871:472:703" "39704:815:715" "79235:757:703"; do
+  t=${spec%%:*}; rest=${spec#*:}; ent=${rest%%:*}; par=${rest#*:}
+  row=$(awk -F'\t' -v t="$t" -v e="$ent" '$1=="parent_row" && $2==t && $4==e' "$DUMP" | head -1)
+  if [ -z "$row" ]; then bad "A CVGuiScreen $ent@$t row missing"; A_FAIL=1; continue; fi
+  cls=$(printf '%s\n' "$row" | cut -f5)
+  parent=$(printf '%s\n' "$row" | cut -f9)
+  okflag=$(printf '%s\n' "$row" | cut -f11)
+  world=$(printf '%s\n' "$row" | cut -f12)
+  [ "$cls" = "CVGuiScreen" ] || { bad "A $ent@$t class=$cls want CVGuiScreen"; A_FAIL=1; }
+  [ "$parent" = "$par" ] || { bad "A $ent@$t parentIndex=$parent want $par"; A_FAIL=1; }
+  # The child's own local origin is (0,0,0), so a unit-transform ancestor must
+  # leave its world at (0,0,0) -- exactly the reference row.
+  [ "$okflag" = "1" ] || { bad "A $ent@$t ok=$okflag want 1 (origin-less ancestor refused again?)"; A_FAIL=1; }
+  [ "$world" = "0.0000,0.0000,0.0000" ] || { bad "A $ent@$t world=$world want 0.0000,0.0000,0.0000"; A_FAIL=1; }
+  # The origin-less ancestor itself is NOT the fallback case: the requested
+  # entity has no local transform to report, so it must still be refused. This
+  # is the distinction the fallback comment names.
+  prow=$(awk -F'\t' -v t="$t" -v p="$par" '$1=="parent_row" && $2==t && $4==p' "$DUMP" | head -1)
+  if [ -z "$prow" ]; then bad "A parent $par@$t row missing"; A_FAIL=1; continue; fi
+  pcls=$(printf '%s\n' "$prow" | cut -f5)
+  pok=$(printf '%s\n' "$prow" | cut -f11)
+  [ "$pcls" = "CTFViewModel" ] || { bad "A parent $par@$t class=$pcls want CTFViewModel"; A_FAIL=1; }
+  [ "$pok" = "0" ] || { bad "A parent $par@$t ok=$pok want 0 (a requested entity with no origin must stay a refusal)"; A_FAIL=1; }
+done
+[ "$A_FAIL" -eq 0 ] && ok "A 472@11871, 815@39704, 757@79235 resolve through the origin-less CTFViewModel ancestor; the viewmodel itself still refuses"
 
 echo "== 4. the comparator verdict =="
 REF_WIN="$(win_path "$REFERENCE")"

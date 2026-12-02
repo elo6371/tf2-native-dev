@@ -1081,11 +1081,48 @@ bool resolveEntityWorldMatrix(const std::vector<EntityState>& statesByIndex,
   world.horizontalScale = 1.0f;
   world.zScale = 1.0f;
   matrix = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+  // chain.front() is the requested entity: the chain is built child->root and
+  // the composition below walks it root->child. Kept so the two kinds of
+  // missing origin can be told apart (see the branch below).
+  const std::size_t requestedIndex = chain.front();
   for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
     const auto pose = EntityModelResolver::extractTransform(statesByIndex[*it]);
+    if (!pose.hasOrigin) {
+      // TWO DIFFERENT ABSENCES, deliberately not the same refusal:
+      //
+      //   * The REQUESTED entity has no origin. Its own world position is
+      //     simply not in the snapshot, so there is no local transform to
+      //     report; that is a genuine unresolved case and stays a refusal.
+      //
+      //   * An ANCESTOR link has no origin. This is the CTFViewModel case: the
+      //     networked viewmodel is deliberately not placed in the moveparent
+      //     hierarchy -- CBaseViewModel::SetOwner() has its SetParent() call
+      //     commented out ([S] game/shared/baseviewmodel_shared.cpp:254-262),
+      //     so the entity has no transmitted m_vecOrigin at all. There is no
+      //     parent transform to compose, and inventing one would fabricate a
+      //     placement. Source's own parent-less branch copies the local origin
+      //     unchanged ([S] CBaseEntity::CalcAbsolutePosition,
+      //     game/server/baseentity.cpp:5747-5754: AngleMatrix() of the local
+      //     origin/angles, and "if (!pMoveParent) { m_vecAbsOrigin =
+      //     m_vecOrigin; }"), i.e. composing with the identity is the neutral
+      //     default. The DB-1 reference does exactly this: world_of() returns
+      //     None for an entity with no origin, and the caller then falls
+      //     through to Some((e.origin, rotation)) -- the child's own local
+      //     origin ([DA] /d/tmp-analyser/db1-harness/src/main.rs:114-134).
+      //     Adopt that same unit transform. Reset the accumulated ancestor
+      //     matrix too: world_of() stops at the origin-less link, so nothing
+      //     above it may leak into the child.
+      if (*it == requestedIndex) {
+        error = "map model has no finite live transform"; return false;
+      }
+      matrix = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+      continue;
+    }
     EntityModelInstanceRows rows;
-    if (!pose.hasOrigin || !buildEntityModelInstanceRows(pose.origin, pose.angles,
+    if (!buildEntityModelInstanceRows(pose.origin, pose.angles,
           pose.hasAngles, world, rows, true)) {
+      // Origin present but degenerate (a non-finite angle/origin component):
+      // not the transform-less-parent case above; refuse it.
       error = "map model has no finite live transform"; return false;
     }
     // Cancel the +0.1 render-space z bias buildEntityModelInstanceRows() adds at :871,
