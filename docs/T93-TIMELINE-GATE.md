@@ -11,7 +11,7 @@
 
 **测**：产品自己的播放时钟仪器是否还准 —— 抓帧落点、同 tick 跨倍速的字节一致性、暂停冻结与恢复不补跳、越界 seek 的钳位。
 
-**不测**：画面内容对不对（材质/光照/姿态属其它门禁）；后退 seek 的动画相位（T61 有意取舍，D-26）；反向播放与 Stop（产品侧无脚本化生产者，且本门禁不注入输入）。
+**不测**：画面内容对不对（材质/光照/姿态属其它门禁）；后退 seek 的动画相位（D-26 已改为独立门禁 `phase-seek-check.sh`，本门禁不脚本化反向播放）；反向播放与 Stop（产品侧无脚本化生产者，且本门禁不注入输入）。
 
 一句话判据：**"时钟还准" 不等于 "画面还对"，也不等于 "seek 已被验证"** —— 见 §2 的 `--capture-tick` 语义。
 
@@ -134,7 +134,7 @@ named_red() { grep -a -qF "FAIL $2" "$OUT/gates/$1/gate.log"; }
 
 ## 7. 与 D 表的关系
 
-- **D-26**（后退 seek 相位复位）：本门禁**不覆盖**，理由写在脚本头注释（`timeline-check.sh:43-49`）—— 那是 T61 的有意取舍（`main.cpp:9339-9346`），对其变红等于要求推翻既有决策。
+- **D-26**（后退 seek 相位复位）：2026-12-02 所有者批准语义变更（范围=玩家+全部 skinned 实体）。`timeline-check.sh` 本身仍**不覆盖**（它不脚本化反向播放），但 D-26 已有独立门禁 `phase-seek-check.sh`：从 demo 的 tick 索引轨迹构造正放/真 seek/倒放三条路径，断言同 tick 的 `cycle`/`time` bit-exact 相同（玩家 + 非玩家 skinned 实体各一条具名断言），并要求把 pure return 换回积分累积的变异体变红。`docs/T85-DEBT-LIST.md` D-26 行已改为 `CAN-RED gate:phase-seek-check.sh#same tick yields the same phase`。产品 `main.cpp` 的 draw 接线仍待完成，本门禁覆盖的是运行时相位算术。
 - **D-27（提案，待 D 表所有者落盘）**：`--capture-tick` 被误读成 seek。整行文本在 `docs/reports/TIMELINE-GATE.md` §10，落盘时末列先写 `CAN-RED-UNANCHORED`（门禁尚未进主线树），进主线后改 `CAN-RED gate:timeline-check.sh#captured frame drawn at the requested tick`。
 - 门禁可判红但**未接入**时的口径：本条门禁建议作为 `verify-all.sh` 第 31 步（需要 GPU 抓帧，与 step 16 同类），不进 `verify-fast.sh`（不读 demo、不开窗），也不进"只判定已有证据"的发布判定层 —— 详见 `docs/reports/TIMELINE-GATE.md` §7。
 

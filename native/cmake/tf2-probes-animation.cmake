@@ -42,3 +42,14 @@ target_include_directories(animation_phase_tick_pure_probe PRIVATE include)
 target_link_libraries(animation_phase_tick_pure_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
 target_compile_definitions(animation_phase_tick_pure_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
 set_target_properties(animation_phase_tick_pure_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# D-26/R5: three-path (forward / real seek / reverse) same-tick phase, for a
+# player and a non-player skinned entity. The gate phase-seek-check.sh builds
+# this target, and mutates animation_phase_for_tick.cpp to prove it can go red.
+add_executable(phase_seek_probe
+  tools/phase_seek_probe.cpp)
+target_include_directories(phase_seek_probe PRIVATE include third_party/lzma)
+target_compile_definitions(phase_seek_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(phase_seek_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
+target_compile_definitions(phase_seek_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
+set_target_properties(phase_seek_probe PROPERTIES WIN32_EXECUTABLE OFF)

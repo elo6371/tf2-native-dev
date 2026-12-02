@@ -62,12 +62,14 @@
 #   (D-27, proposed to the debt list) so the misreading has a place to be found.
 
 # WHAT THIS GATE DOES NOT COVER (deliberate)
-#   * The animation phase reset after a BACKWARD seek is not asserted. That is a
-#     deliberate T61 trade-off, not a defect: a rewound demo clears the per-player
-#     clocks so they cannot integrate across the seek (native/src/main.cpp:9339-9346;
-#     debt entry D-26). T85 measured its user-visible cost (same tick, XOR=1,952,690,
-#     reproducible); a gate that reddened on it would be asking for the opposite of
-#     the recorded decision.
+#   * The animation phase after a BACKWARD seek is still not asserted HERE: this
+#     gate does not script reverse playback. Since the 2026-12-02 owner ruling,
+#     D-26 changed semantics (same tick must yield the same phase for every
+#     skinned entity) and has its own gate, phase-seek-check.sh, which drives the
+#     forward / real-seek / reverse paths at the phase runtime and requires an
+#     integration mutation to turn its named assertion red. The old T61 trade-off
+#     this comment used to describe is superseded; the product main.cpp draw
+#     wiring is tracked as the remaining D-26 work.
 #   * Reverse playback and Stop are not driven: the product has no scripted
 #     producer for either (Stop: PlaybackRequestKind::Stop has no producer outside
 #     the probe; reverse only through the keyboard/UI), and this gate does not

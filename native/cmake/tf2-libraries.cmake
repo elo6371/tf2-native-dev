@@ -97,6 +97,10 @@ add_library(tf2_core STATIC
   src/instance_digest.cpp
   # D84-3/X1: tick-pure animation phase core (pure functions; armed by --tick-phase-pure).
   src/animation_phase_tick_pure.cpp
+  # D-26/R5: same phase rule for EVERY skinned entity (player, prop, vehicle).
+  # The tick-indexed track makes travelled(tick) a read-only function, so a
+  # seek or a reverse scrub cannot change the answer.
+  src/animation_phase_for_tick.cpp
   src/entity_model.cpp
   src/viewmodel.cpp
   src/viewmodel_material.cpp
