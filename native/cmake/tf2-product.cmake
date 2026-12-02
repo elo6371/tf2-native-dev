@@ -127,6 +127,8 @@ add_executable(tf2_demo_native WIN32
   # clock. In the product for the same reason map_overview.cpp is: its inputs live in
   # TUs that link d3d11/dwrite, and the gate drives the same compose the product draws.
   src/broadcast_hud.cpp
+  # A17 (2026-12-02): first-person seekerOL crosshair overlay geometry.
+  src/crosshair_overlay.cpp
   # E11: the demos.tf basemap package reader (boundaries.json + PNG decode) and
   # the product's only image decoder, WIC. PNG because that is what the package
   # ships; WIC because it is part of Windows, so the product gains no library.

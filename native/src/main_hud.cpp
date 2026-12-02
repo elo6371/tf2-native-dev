@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "broadcast_hud.h"
+#include "crosshair_overlay.h"
 #include "gameplay_effects.h"
 #include "hud_import.h"
 #include "hud_state.h"
@@ -140,6 +141,53 @@ struct HudLiveLayout {
   int regionW = 0;
 };
 HudLiveLayout hudLiveLayoutFor(HWND window, const std::string lines[3]);
+
+// A17 (2026-12-02): first-person seekerOL crosshair state. Integrated here so
+// setHudPrimitives() never clobbers imported panels or the live readout, and so
+// the crosshair still draws when --hud-live is off (unless suppressed).
+bool g_hudCrosshairActive = false;
+bool g_hudCrosshairNeedsPush = false;
+int g_hudCrosshairLastClientW = 0;
+int g_hudCrosshairLastClientH = 0;
+bool g_hudCrosshairTraceHasState = false;
+bool g_hudCrosshairTraceActive = false;
+int g_hudCrosshairTraceW = 0;
+int g_hudCrosshairTraceH = 0;
+
+void hudClientDimensions(HWND window, int& outW, int& outH) {
+  RECT client{};
+  if (window != nullptr && GetClientRect(window, &client)
+      && client.right > 0 && client.bottom > 0) {
+    outW = static_cast<int>(client.right);
+    outH = static_cast<int>(client.bottom);
+  } else {
+    outW = 1280;
+    outH = 720;
+  }
+}
+
+void hudAppendCrosshair(HWND window, std::vector<tf2::native::Renderer::HudPrimitive>& out) {
+  g_hudCrosshairNeedsPush = false;
+  if (!g_hudCrosshairActive) return;
+  int w = 1280;
+  int h = 720;
+  hudClientDimensions(window, w, h);
+  const std::vector<tf2::native::Renderer::HudPrimitive> ch =
+    tf2::native::buildCrosshairPrimitives(w, h);
+  out.insert(out.end(), ch.begin(), ch.end());
+  g_hudCrosshairLastClientW = w;
+  g_hudCrosshairLastClientH = h;
+  if (!g_hudCrosshairTraceHasState || !g_hudCrosshairTraceActive
+      || g_hudCrosshairTraceW != w || g_hudCrosshairTraceH != h) {
+    g_hudCrosshairTraceHasState = true;
+    g_hudCrosshairTraceActive = true;
+    g_hudCrosshairTraceW = w;
+    g_hudCrosshairTraceH = h;
+    const tf2::native::CrosshairMetrics m = tf2::native::computeCrosshairMetrics(w, h);
+    traceFmt("hud: crosshair active=1 primitives=%zu size=%d center=%d,%d box=%d,%d,%d,%d client=%dx%d",
+      ch.size(), m.sizePx, m.centerX, m.centerY, m.boxX, m.boxY, m.boxW, m.boxH, w, h);
+  }
+}
 
 }  // namespace
 
@@ -602,6 +650,7 @@ void hudApplyRects(HWND window) {
         panels.unresolved, panels.unknownPanels);
     }
   }
+  const bool importedActive = g_hud.settings().enabled && panels.drawn > 0;
   if (g_hudLiveActive) {
     // setHudPrimitives() replaces the whole primitive list, so publishing the
     // layout alone would delete the readout: the panels go underneath, the
@@ -629,16 +678,23 @@ void hudApplyRects(HWND window) {
     }
     merged.insert(merged.end(), g_hudLiveExtraPrimitives.begin(),
       g_hudLiveExtraPrimitives.end());
+    hudAppendCrosshair(window, merged);
+    g_renderer->setHudPrimitives(merged);
+  } else if (g_hudCrosshairActive) {
+    std::vector<tf2::native::Renderer::HudPrimitive> merged;
+    if (importedActive) {
+      merged = std::move(primitives);
+    }
+    hudAppendCrosshair(window, merged);
     g_renderer->setHudPrimitives(merged);
   } else {
+    g_hudCrosshairNeedsPush = false;
     g_renderer->setHudPrimitives(primitives);
   }
   // The pass draws only when there is something to draw: the user enabled the
   // imported layout AND the document produced rectangles, or the live readout has
-  // primitives in the renderer. Both terms are readings, not assumptions -- the
-  // trace above prints enabled= and the last hud: live line prints the readout, so
-  // "the pass was on" can be checked against the numbers that asked for it.
-  g_renderer->setHudEnabled((g_hud.settings().enabled && panels.drawn > 0) || g_hudLiveActive);
+  // primitives in the renderer, or the first-person crosshair is active.
+  g_renderer->setHudEnabled(importedActive || g_hudLiveActive || g_hudCrosshairActive);
 }
 
 void hudUpdateStatus(HWND window) {
@@ -1872,6 +1928,22 @@ void hudSetBroadcastFx(const tf2::native::GameplayFxReading* reading) {
   g_hudBroadcastFx = reading;
 }
 
+void hudSetCrosshairActive(bool active, HWND window) {
+  int w = 1280;
+  int h = 720;
+  hudClientDimensions(window, w, h);
+  if (active != g_hudCrosshairActive) {
+    g_hudCrosshairActive = active;
+    g_hudCrosshairNeedsPush = true;
+    if (!active && g_hudCrosshairTraceHasState && g_hudCrosshairTraceActive) {
+      g_hudCrosshairTraceActive = false;
+      traceFmt("hud: crosshair active=0 primitives=0");
+    }
+  } else if (active && (w != g_hudCrosshairLastClientW || h != g_hudCrosshairLastClientH)) {
+    g_hudCrosshairNeedsPush = true;
+  }
+}
+
 void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     const std::string& mapName,
     const tf2::native::main_internal::PlaybackState& playback,
@@ -1927,10 +1999,17 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       traceFmt("hud: live enabled=0 reason=%s drawn=0",
         hudOff ? "cli-hud-off" : "evidence-run");
     }
+    if (hudOff && g_hudCrosshairActive) {
+      hudSetCrosshairActive(false, window);
+    }
+    const bool liveWasActive = g_hudLiveActive;
     if (g_hudLiveActive) {
       g_hudLiveActive = false;
       g_hudLivePrimitives.clear();
-      g_renderer->setHudPrimitives({});
+      g_hudLiveLastKey.clear();
+    }
+    if (liveWasActive || g_hudCrosshairNeedsPush) {
+      hudApplyRects(window);
     }
     return;
   }
@@ -2221,6 +2300,16 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     key += ':';
     key += std::to_string(timelineClientW);
   }
+  if (g_hudCrosshairActive) {
+    int chW = 1280;
+    int chH = 720;
+    hudClientDimensions(window, chW, chH);
+    key += '\n';
+    key += "crosshair:1:";
+    key += std::to_string(chW);
+    key += 'x';
+    key += std::to_string(chH);
+  }
   if (key == g_hudLiveLastKey) {
     ++g_hudLiveSkips;
     return;
@@ -2373,9 +2462,10 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     // panels are rebuilt here rather than cached because their labels answer from
     // this frame's values.
     std::vector<tf2::native::Renderer::HudPrimitive> withPanels;
-    withPanels.reserve(primitives.size() + 8);
+    withPanels.reserve(primitives.size() + 8 + (g_hudCrosshairActive ? 64u : 0u));
     hudPanelPrimitives(withPanels);
     withPanels.insert(withPanels.end(), primitives.begin(), primitives.end());
+    hudAppendCrosshair(window, withPanels);
     g_renderer->setHudPrimitives(withPanels);
   }
   g_hudLiveActive = true;
