@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -1119,6 +1120,42 @@ struct DemoNetworkSummary {
   bool entityHistoryHasGap = false;
   std::int32_t entityHistoryGapTick = 0;
   std::vector<EntityHistoryCheckpoint> entityHistoryArchive;
+  // D-29: per-entity dual-slot instance baselines.
+  //
+  // This is a DIFFERENT mechanism from instanceBaselines below, which is the
+  // class-keyed `instancebaseline` string table. Source keeps two baseline slots
+  // per entity index and toggles between them:
+  //   [DA] tf-demo-parser demo/parser/state.rs:44  `instance_baselines: [Baseline; 2]`
+  //   [S]  engine/baseclientstate.cpp:1633-1697    Get/Set/CopyEntityBaseline
+  // The svc_PacketEntities header carries a 1-bit baseline index naming the slot
+  // the packet's EnterPVS deltas are based on ([S] common/netmessages.cpp:1657
+  // writes it, :1687 reads it; engine/sv_ents_write.cpp:938). When the
+  // updateBaseline bit is 1, the client copies the used slot into the other one
+  // and merges each Enter entity's full state into it ([S]
+  // engine/cl_ents_parse.cpp:645 and :389; [DA] state.rs:288-317). The result is
+  // the client's baseline for the following delta packets; the server flips its
+  // own used slot once the CLC_BaselineAck arrives ([S]
+  // engine/baseclient.cpp:998-1003, flip at :1001).
+  //
+  // Stored through shared_ptr so a slot copy (one per baseline-update packet) is
+  // a pointer copy; only the entities Entering in that packet are deep-copied.
+  // A null entry means "the class baseline is used instead", matching
+  // cl_ents_parse.cpp:354-370. The slot's tick is the packet tick at which that
+  // slot was written, and is the tick the D-29 history-gap fallback reports.
+  std::vector<std::shared_ptr<const EntityState>> entityBaselineSlots[2];
+  std::int32_t entityBaselineSlotTick[2] = {-1, -1};
+  std::size_t entityBaselineUpdatePackets = 0;   // packets that carried updateBaseline=1
+  std::size_t entityBaselineSlotCopies = 0;      // slots successfully written
+  std::size_t entityBaselineEnterWrites = 0;     // Enter entities merged into a slot
+  std::size_t entityBaselineSkippedIncomplete = 0;  // updateBaseline packet that did not decode
+  std::size_t entityBaselineEnterAvailable = 0;  // delta Enters whose baseline slot matched
+  std::size_t entityBaselineEnterMisses = 0;     // delta Enters with no matching slot
+  std::size_t entityBaselineEnterFallbacks = 0;  // such Enters decoded from the slot
+  std::size_t entityBaselineEnterFallbackMisses = 0;  // gap and no slot either
+  // D-29: how many times the history became unusable (false -> true). The
+  // end-of-scan boolean cannot show a mid-recording gap that a later full packet
+  // repaired, so this counts the transitions the repair clears.
+  std::size_t entityHistoryGapEvents = 0;
   // `entityHistoryDroppedPackets` counts two different things: packets the live
   // window gave up because it had accumulated maxEvents updates, and packets
   // dropped because a delta arrived with no base. Reading them as one number hid

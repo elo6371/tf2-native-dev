@@ -2586,6 +2586,8 @@ int main(int argc, char** argv) {
   bool animationPropsDump = false;
   bool historyStats = false;
   std::size_t historyCoverageSamples = 0;
+  bool baselineStats = false;
+  std::size_t baselineGapSamples = 0;
   bool renderedOrigins = false;
   bool playerModelAudit = false;
   bool modelFingerprints = false;
@@ -2607,6 +2609,8 @@ int main(int argc, char** argv) {
     else if (arg == "--anim-props") animationPropsDump = true;
     else if (arg == "--history-stats") historyStats = true;
     else if (arg == "--history-coverage" && i + 1 < argc) historyCoverageSamples = std::strtoul(argv[++i], nullptr, 10);
+    else if (arg == "--baseline-stats") baselineStats = true;
+    else if (arg == "--baseline-gap-coverage" && i + 1 < argc) baselineGapSamples = std::strtoul(argv[++i], nullptr, 10);
     else if (arg == "--rendered") renderedOrigins = true;
     else if (arg == "--entity" && i + 1 < argc) propsAtEntity = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
     else if (arg == "--props-at" && i + 1 < argc) parseTickList(argv[++i], propsAt);
@@ -3202,6 +3206,42 @@ int main(int argc, char** argv) {
         coverage.archiveBytes, coverage.liveBytes,
         coverage.archiveCount > 0 ? coverage.archiveBytes / coverage.archiveCount : 0,
         coverage.packetBytes, summary.entityHistoryEvents.size(), coverage.eventBytes);
+      std::fflush(stderr);
+    }
+    if (baselineStats) {
+      // D-29 coverage. `update_packets` is the population the server flagged;
+      // `slot_copies`/`enter_writes` are what this decoder stored; the Enter
+      // counters say how many delta Enters would have a protocol baseline to
+      // decode against. A build that ignores updateBaseline reads 0 for all of
+      // the storage counters while update_packets stays non-zero.
+      std::fprintf(stderr,
+        "baseline update_packets=%zu slot_copies=%zu enter_writes=%zu skipped_incomplete=%zu "
+        "enter_available=%zu enter_misses=%zu enter_fallbacks=%zu enter_fallback_misses=%zu "
+        "slot0_tick=%d slot1_tick=%d history_gap_events=%zu\n",
+        summary.entityBaselineUpdatePackets, summary.entityBaselineSlotCopies,
+        summary.entityBaselineEnterWrites, summary.entityBaselineSkippedIncomplete,
+        summary.entityBaselineEnterAvailable, summary.entityBaselineEnterMisses,
+        summary.entityBaselineEnterFallbacks, summary.entityBaselineEnterFallbackMisses,
+        summary.entityBaselineSlotTick[0], summary.entityBaselineSlotTick[1],
+        summary.entityHistoryGapEvents);
+      std::fflush(stderr);
+    }
+    if (baselineGapSamples > 0) {
+      // Same sweep as --history-coverage, but with the history marked unusable,
+      // which is the condition D-29's fallback is defined for. Before this
+      // change every sample answered Gap (the old query returned Gap on the
+      // first line); now the samples at or after a written baseline slot answer
+      // Checkpoint from that slot. The count is the same-demo before/after.
+      const bool savedGap = summary.entityHistoryHasGap;
+      summary.entityHistoryHasGap = true;
+      HistoryCoverage coverage;
+      measureHistoryCoverage(summary, baselineGapSamples, coverage);
+      summary.entityHistoryHasGap = savedGap;
+      std::fprintf(stderr,
+        "baseline gap-coverage samples=%zu checkpoint=%zu unavailable=%zu "
+        "slot0_tick=%d slot1_tick=%d\n",
+        coverage.samples, coverage.checkpoint, coverage.unavailable,
+        summary.entityBaselineSlotTick[0], summary.entityBaselineSlotTick[1]);
       std::fflush(stderr);
     }
     return (selfTest && demoRenderable + uniqueRenderable == 0) ? 2 : 0;

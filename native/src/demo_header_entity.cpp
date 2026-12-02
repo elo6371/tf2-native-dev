@@ -17,6 +17,7 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <memory>
 #include <queue>
 #include <chrono>
 #include <unordered_map>
@@ -261,6 +262,17 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   if (payloadBits > bits.remaining()) return false;
   const std::size_t payloadEnd = bits.remaining() - payloadBits;
   bits.setMinimumRemaining(payloadEnd);
+  // D-29: the two per-entity baseline slots are indexed by entity slot, like the
+  // live table and like Source's m_pEntityBaselines[2][MAX_EDICTS]
+  // ([S] engine/baseclientstate.cpp:1633-1641). Allocate them on first use so a
+  // fixture can call this function on a default-constructed summary.
+  if (summary.entityBaselineSlots[0].size() < 2048u) {
+    summary.entityBaselineSlots[0].resize(2048u);
+  }
+  if (summary.entityBaselineSlots[1].size() < 2048u) {
+    summary.entityBaselineSlots[1].resize(2048u);
+  }
+  if (updateBaseline != 0) ++summary.entityBaselineUpdatePackets;
   const bool deltaBaseUnavailable = isDelta != 0 &&
       (summary.entityHistoryHasGap ||
        summary.entityHistoryPackets.empty() ||
@@ -291,6 +303,11 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   std::int32_t lastEntity = -1;
   bool entityUpdatesComplete = true;
   std::vector<EntityHistoryEvent> historyEvents;
+  // D-29: entities that took the EnterPVS path in this packet, with the state the
+  // alternate baseline slot must receive. Only these are merged into that slot;
+  // every other entry is the pure copy of the used slot (see the update block
+  // after the decode).
+  std::vector<std::pair<std::uint16_t, EntityState>> baselineEnterStates;
   for (std::uint32_t i = 0; i < updatedEntries; ++i) {
     const std::size_t updateBitOffset = bits.offsetBits();
     std::uint32_t diff = 0, updateType = 0;
@@ -387,25 +404,59 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       EntityState candidate;
       candidate.classId = static_cast<std::int32_t>(classId);
       const auto* table = tableForClass(summary, classId);
-      const auto baselineEntry = summary.instanceBaselines.find(static_cast<std::uint16_t>(classId));
-      if (summary.firstInstanceBaselineClassId < 0) {
-        summary.firstInstanceBaselineClassId = static_cast<std::int32_t>(classId);
+      // D-29: the header's 1-bit baseline index names which per-entity slot this
+      // packet's EnterPVS deltas are based on ([S] common/netmessages.cpp:1657
+      // writes it, :1687 reads it; engine/cl_ents_parse.cpp:354,658-659).
+      const std::size_t baselineSlotIndex = static_cast<std::size_t>(baseline & 1u);
+      const auto& baselineSlot = summary.entityBaselineSlots[baselineSlotIndex];
+      const std::size_t baselineSlotEntity = static_cast<std::size_t>(lastEntity);
+      const bool baselineSlotMatch = isDelta != 0 &&
+          baselineSlotEntity < baselineSlot.size() &&
+          baselineSlot[baselineSlotEntity] != nullptr &&
+          baselineSlot[baselineSlotEntity]->classId == static_cast<std::int32_t>(classId);
+      if (isDelta != 0) {
+        if (baselineSlotMatch) ++summary.entityBaselineEnterAvailable;
+        else ++summary.entityBaselineEnterMisses;
       }
-      if (summary.firstInstanceBaselineLookupClassId < 0) {
-        summary.firstInstanceBaselineLookupClassId = static_cast<std::int32_t>(classId);
-        summary.firstInstanceBaselineLookupHasTable = table != nullptr;
-        summary.firstInstanceBaselineLookupHasEntry = baselineEntry != summary.instanceBaselines.end();
+      bool seededFromBaselineSlot = false;
+      if (summary.entityHistoryHasGap && isDelta != 0) {
+        // D-29 fallback: the history-based reference is unusable, so use the
+        // protocol's own per-entity baseline. [S] engine/cl_ents_parse.cpp:354-370
+        // reads baseline [m_nBaseline][entity] for an Enter on a delta packet;
+        // the class baseline is only the fallback when that slot is absent.
+        if (baselineSlotMatch) {
+          candidate = *baselineSlot[baselineSlotEntity];
+          seededFromBaselineSlot = true;
+          ++summary.entityBaselineEnterFallbacks;
+        } else {
+          ++summary.entityBaselineEnterFallbackMisses;
+        }
       }
-      if (table && baselineEntry != summary.instanceBaselines.end()) {
-        MessageBits baselineBits(baselineEntry->second);
-        if (readEntityPropUpdates(baselineBits, table, candidate, &summary, packetTick, lastEntity, "baseline")) {
-          ++summary.instanceBaselineAppliedCount;
-          if (summary.firstInstanceBaselineLookupClassId == static_cast<std::int32_t>(classId)) summary.firstInstanceBaselineLookupApplied = true;
-        } else ++summary.instanceBaselineApplyFailures;
-      } else {
-        ++summary.instanceBaselineLookupMisses;
+      if (!seededFromBaselineSlot) {
+        const auto baselineEntry = summary.instanceBaselines.find(static_cast<std::uint16_t>(classId));
+        if (summary.firstInstanceBaselineClassId < 0) {
+          summary.firstInstanceBaselineClassId = static_cast<std::int32_t>(classId);
+        }
+        if (summary.firstInstanceBaselineLookupClassId < 0) {
+          summary.firstInstanceBaselineLookupClassId = static_cast<std::int32_t>(classId);
+          summary.firstInstanceBaselineLookupHasTable = table != nullptr;
+          summary.firstInstanceBaselineLookupHasEntry = baselineEntry != summary.instanceBaselines.end();
+        }
+        if (table && baselineEntry != summary.instanceBaselines.end()) {
+          MessageBits baselineBits(baselineEntry->second);
+          if (readEntityPropUpdates(baselineBits, table, candidate, &summary, packetTick, lastEntity, "baseline")) {
+            ++summary.instanceBaselineAppliedCount;
+            if (summary.firstInstanceBaselineLookupClassId == static_cast<std::int32_t>(classId)) summary.firstInstanceBaselineLookupApplied = true;
+          } else ++summary.instanceBaselineApplyFailures;
+        } else {
+          ++summary.instanceBaselineLookupMisses;
+        }
       }
-      if (!readEntityPropUpdates(bits, table, candidate, &summary, packetTick, lastEntity, "enter")) { ++summary.packetEntityDecodeFailures; entityUpdatesComplete = false; break; }
+      // D-29: keep the Enter props only on a baseline-update packet; the slot
+      // state is rebuilt from the protocol's reference plus exactly these writes.
+      std::vector<EntityPropChange> enterChanges;
+      if (!readEntityPropUpdates(bits, table, candidate, &summary, packetTick, lastEntity, "enter",
+                                 updateBaseline != 0 ? &enterChanges : nullptr)) { ++summary.packetEntityDecodeFailures; entityUpdatesComplete = false; break; }
       auto& classSlot = summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)];
       if (classSlot < 0) ++summary.activeEntityCount;
       classSlot = static_cast<std::int32_t>(classId);
@@ -428,6 +479,29 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       }
       summary.maxActiveEntityCount = std::max(summary.maxActiveEntityCount, summary.activeEntityCount);
       summary.entityStates[static_cast<std::size_t>(lastEntity)] = std::move(candidate);
+      // D-29: the alternate slot takes the state the protocol says this Enter
+      // was encoded against ([S] cl_ents_parse.cpp:354-370 uses baseline
+      // [m_nBaseline][entity] when the packet is a delta and the class matches;
+      // [DA] state.rs:288-317 clones that entry and applies the packet props).
+      // The live decode above deliberately keeps the pre-D-29 class-baseline
+      // seed, so on a re-enter the live state can differ from this one; copying
+      // the live state here would poison the cache.
+      if (updateBaseline != 0 && lastEntity >= 0 && lastEntity < 2048) {
+        EntityState baselineState;
+        if (baselineSlotMatch && !seededFromBaselineSlot) {
+          baselineState = *baselineSlot[baselineSlotEntity];
+          if (table) {
+            for (const auto& change : enterChanges) {
+              if (static_cast<std::size_t>(change.propIndex) >= table->flattenedProps.size()) continue;
+              const auto& prop = table->flattenedProps[static_cast<std::size_t>(change.propIndex)];
+              baselineState.properties[prop.ownerTable.empty() ? prop.name : prop.ownerTable + "." + prop.name] = change.value;
+            }
+          }
+        } else {
+          baselineState = summary.entityStates[static_cast<std::size_t>(lastEntity)];
+        }
+        baselineEnterStates.emplace_back(static_cast<std::uint16_t>(lastEntity), std::move(baselineState));
+      }
       historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(lastEntity),
                                static_cast<std::int32_t>(classId), false, true,
                                summary.entityStates[static_cast<std::size_t>(lastEntity)], {}});
@@ -463,13 +537,37 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
     summary.entityHistoryEvents.clear();
     summary.entityHistoryPackets.clear();
     summary.entityHistoryCheckpoints.clear();
+    if (!summary.entityHistoryHasGap) ++summary.entityHistoryGapEvents;
     summary.entityHistoryHasGap = true;
     summary.entityHistoryGapTick = packetTick;
+    if (updateBaseline != 0) ++summary.entityBaselineSkippedIncomplete;
     // Source keeps the live entity directory across packet decode failures and
     // delta gaps. Clearing it turns the next Preserve updates into a cascade
     // of false unknown-state failures; history remains unavailable until a
     // complete packet re-establishes a checkpoint.
     return true;
+  }
+  if (updateBaseline != 0) {
+    // D-29: store this packet's full state as the alternate baseline slot.
+    // [S] engine/cl_ents_parse.cpp:645 copies baseline `m_nBaseline` into
+    // the other slot on the message, then :389 merges each Enter entity's
+    // post-decode state into that slot. [DA] state.rs:288-317 does the same:
+    // copy_from the used slot, then set() an Enter entity to its merged props.
+    // Only a completely decoded packet qualifies; a half-applied packet would
+    // store a state the wire never described.
+    const std::size_t sourceSlot = static_cast<std::size_t>(baseline & 1u);
+    const std::size_t targetSlot = sourceSlot ^ 1u;
+    summary.entityBaselineSlots[targetSlot] = summary.entityBaselineSlots[sourceSlot];
+    for (auto& entered : baselineEnterStates) {
+      const std::size_t slot = static_cast<std::size_t>(entered.first);
+      if (slot < summary.entityBaselineSlots[targetSlot].size()) {
+        summary.entityBaselineSlots[targetSlot][slot] =
+            std::make_shared<const EntityState>(std::move(entered.second));
+      }
+    }
+    summary.entityBaselineSlotTick[targetSlot] = packetTick;
+    ++summary.entityBaselineSlotCopies;
+    summary.entityBaselineEnterWrites += baselineEnterStates.size();
   }
   appendEntityHistory(summary, packetTick, isDelta != 0, static_cast<std::int32_t>(deltaFrom), std::move(historyEvents));
   // T53: additive per-tick projectile retention. Placed after the existing
@@ -494,7 +592,39 @@ EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
     const DemoNetworkSummary& summary, std::int32_t tick, std::vector<EntityState>& states,
     std::int32_t* resolvedTick, std::vector<std::uint8_t>* dormantByIndex) {
   if (dormantByIndex) dormantByIndex->clear();
-  if (summary.entityHistoryHasGap) return EntitySnapshotQueryStatus::Gap;
+  if (summary.entityHistoryHasGap) {
+    // D-29 fallback, in place of the unconditional Gap this used to return.
+    // The history-based reference is unusable, so answer from the protocol's
+    // per-entity dual-slot baseline instead: the newest slot written at or
+    // before the requested tick. This is the same state Source's client keeps
+    // as its delta reference across a flush ([S] engine/cl_ents_parse.cpp:354,
+    // engine/baseclientstate.cpp:1633-1697; [DA] demo/parser/state.rs:44,
+    // :174-198 get_baseline, :288-317 update).
+    // The answer is a Checkpoint by construction: the slot carries the state at
+    // the tick it was written, which is why `resolvedTick` reports that tick and
+    // not the requested one. It is baseline memory, not a live directory --
+    // Source only rewrites a slot entry on a later Enter or copy, so an entity
+    // deleted after the slot was written can still be present here.
+    std::int32_t slot = -1;
+    for (std::int32_t candidate = 0; candidate < 2; ++candidate) {
+      const std::int32_t slotTick = summary.entityBaselineSlotTick[candidate];
+      if (slotTick < 0 || slotTick > tick) continue;
+      if (slot < 0 || slotTick > summary.entityBaselineSlotTick[slot]) slot = candidate;
+    }
+    if (slot >= 0) {
+      const auto& slotStates = summary.entityBaselineSlots[slot];
+      states.assign(std::max<std::size_t>(2048u, slotStates.size()), EntityState{});
+      for (std::size_t entityIndex = 0; entityIndex < slotStates.size(); ++entityIndex) {
+        if (slotStates[entityIndex]) states[entityIndex] = *slotStates[entityIndex];
+      }
+      if (resolvedTick) *resolvedTick = summary.entityBaselineSlotTick[slot];
+      // The slots do not carry PVS residency, so an all-resident bitmap is the
+      // honest reading here: "this snapshot does not know about dormancy".
+      if (dormantByIndex) dormantByIndex->assign(states.size(), 0u);
+      return EntitySnapshotQueryStatus::Checkpoint;
+    }
+    return EntitySnapshotQueryStatus::Gap;
+  }
   const bool liveWindow = !summary.entityHistoryCheckpoints.empty()
       && tick >= summary.entityHistoryCheckpoints.front().tick;
   if (!liveWindow) {

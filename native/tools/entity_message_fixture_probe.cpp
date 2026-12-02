@@ -164,14 +164,15 @@ bool sentinelReached(const DemoNetworkSummary& summary, const RunOutcome& outcom
 
 void writePacketEntitiesHeader(BitWriter& out, std::uint32_t maxEntries, bool isDelta,
                                std::uint32_t deltaFrom, std::uint32_t updatedEntries,
-                               std::uint32_t payloadBits) {
+                               std::uint32_t payloadBits, std::uint32_t baselineIndex = 0,
+                               bool updateBaseline = false) {
   out.write(maxEntries, 11);
   out.write(isDelta ? 1u : 0u, 1);
   if (isDelta) out.write(deltaFrom, 32);
-  out.write(0, 1);              // baseline
+  out.write(baselineIndex & 1u, 1);  // baseline slot this packet's Enter deltas use
   out.write(updatedEntries, 11);
   out.write(payloadBits, 20);
-  out.write(0, 1);              // updateBaseline
+  out.write(updateBaseline ? 1u : 0u, 1);
 }
 
 void writeUpdate(BitWriter& out, std::uint32_t diff, std::uint32_t type) {
@@ -191,10 +192,11 @@ void writePropListEnd(BitWriter& out) { out.write(0, 1); }
 // carry its exact bit length, which readPacketEntities requires.
 void writePacketEntities(BitWriter& out, std::uint32_t maxEntries, bool isDelta,
                          std::uint32_t deltaFrom, std::uint32_t updatedEntries,
-                         const BitWriter& body) {
+                         const BitWriter& body, std::uint32_t baselineIndex = 0,
+                         bool updateBaseline = false) {
   out.write(26, 6);             // svc_PacketEntities
   writePacketEntitiesHeader(out, maxEntries, isDelta, deltaFrom, updatedEntries,
-                            static_cast<std::uint32_t>(body.bit));
+                            static_cast<std::uint32_t>(body.bit), baselineIndex, updateBaseline);
   out.append(body);
 }
 
@@ -576,6 +578,271 @@ void fixtureEntityUpdates() {
   }
 }
 
+// ------------------------------------- D-29 per-entity dual-slot baselines
+//
+// The wire layout is the one this probe already exercises: a 1-bit baseline
+// index and a 1-bit updateBaseline flag after the payload length ([S]
+// common/netmessages.cpp:1657/:1687, engine/sv_ents_write.cpp:938/:1020-1029).
+// What is new here is the client-side meaning: updateBaseline=1 copies the used
+// slot into the other one and merges this packet's Enter entities into it
+// ([S] engine/cl_ents_parse.cpp:645, :389; [DA] demo/parser/state.rs:288-317).
+// The fallback under test is D-29's: when entityHistoryHasGap makes
+// the tick history unusable, both the Enter decode and the snapshot query read
+// that per-entity slot instead. A build that ignores updateBaseline stores no
+// slot, so the Enter loses the properties the class baseline does not carry and
+// the query still reports Gap.
+void fixtureBaselineSlots() {
+  std::cout << "-- D-29 per-entity dual-slot baselines\n";
+  const std::string healthKey = "DT_TestEntity.m_iHealth";
+  const std::string teamKey = "DT_TestEntity.m_iTeamNum";
+  DemoNetworkSummary summary = makeSummary();
+
+  const auto propertyValue = [](const tf2::native::EntityState& state,
+                                const std::string& key, std::int64_t* out) {
+    const auto it = state.properties.find(key);
+    if (it == state.properties.end()) return false;
+    *out = it->second.intValue;
+    return true;
+  };
+  std::int64_t value = 0;
+
+  // Tick 100: full packet, Enter entity 0, updateBaseline=1, header baseline 0.
+  // Source copies slot 0 into slot 1, then writes entity 0's full state there.
+  {
+    BitWriter body;
+    writeUpdate(body, 0, 2);       // entity 0, Enter
+    body.write(0, 1);              // class id 0 (one class bit)
+    body.write(1, 10);             // serial 1
+    writeProp(body, 0, 100);       // m_iHealth = 100
+    writeProp(body, 0, 200);       // m_iTeamNum = 200 (next flattened prop)
+    writePropListEnd(body);
+
+    BitWriter out;
+    writePacketEntities(out, 16, false, 0, 1, body, 0, true);
+    BitWriter stream;
+    stream.write(3, 6);
+    stream.write(100, 32);
+    stream.write(0, 16);
+    stream.write(0, 16);
+    stream.append(out);
+    writeSentinelTick(stream);
+
+    const RunOutcome outcome = run(summary, stream);
+    check(sentinelReached(summary, outcome), "baseline slots: first Enter packet reached sentinel");
+    check(summary.packetEntityDecodeFailures == 0,
+          "baseline slots: first Enter packet decoded completely");
+    check(summary.entityBaselineUpdatePackets == 1,
+          "baseline slots: updateBaseline=1 was counted");
+    check(summary.entityBaselineSlotCopies == 1,
+          "baseline slots: one slot copy (mutation: ignoring updateBaseline gives 0)");
+    check(summary.entityBaselineEnterWrites == 1,
+          "baseline slots: the Enter entity was merged into the alternate slot");
+    check(summary.entityBaselineSlotTick[1] == 100,
+          "baseline slots: alternate slot is stamped with the packet tick");
+    const auto& slotOne = summary.entityBaselineSlots[1];
+    const bool slotPresent = slotOne.size() > 0 && slotOne[0] != nullptr;
+    check(slotPresent, "baseline slots: alternate slot holds entity 0");
+    check(slotPresent && slotOne[0]->classId == 0,
+          "baseline slots: the slot keeps the entity class");
+    check(slotPresent && propertyValue(*slotOne[0], healthKey, &value) && value == 100,
+          "baseline slots: the slot holds the full post-Enter state");
+    check(slotPresent && propertyValue(*slotOne[0], teamKey, &value) && value == 200,
+          "baseline slots: the slot holds every property, not only the changed one");
+  }
+
+  // Tick 110: delta Preserve, updateBaseline=1 with header baseline 1. The
+  // reverse slot receives a COPY of slot 1 (health stays 100); the preserve
+  // update's health=150 belongs to the live entity only, because only Enter
+  // entities are merged into the baseline ([S] engine/cl_ents_parse.cpp:380-399).
+  {
+    BitWriter body;
+    writeUpdate(body, 0, 0);       // Preserve entity 0
+    writeProp(body, 0, 150);       // m_iHealth = 150
+    writePropListEnd(body);
+    body.write(0, 1);              // no removed entities
+
+    BitWriter out;
+    writePacketEntities(out, 16, true, 100, 1, body, 1, true);
+    BitWriter stream;
+    stream.write(3, 6);
+    stream.write(110, 32);
+    stream.write(0, 16);
+    stream.write(0, 16);
+    stream.append(out);
+    writeSentinelTick(stream);
+
+    const RunOutcome outcome = run(summary, stream);
+    check(sentinelReached(summary, outcome), "baseline slots: preserve packet reached sentinel");
+    check(summary.entityBaselineSlotCopies == 2, "baseline slots: second updateBaseline copied the used slot");
+    check(summary.entityBaselineSlotTick[0] == 110, "baseline slots: reverse slot is stamped at tick 110");
+    check(summary.entityBaselineEnterWrites == 1,
+          "baseline slots: a Preserve entity is not merged into the baseline");
+    const auto& slotZero = summary.entityBaselineSlots[0];
+    const bool slotZeroPresent = slotZero.size() > 0 && slotZero[0] != nullptr;
+    check(slotZeroPresent && propertyValue(*slotZero[0], healthKey, &value) && value == 100,
+          "baseline slots: the copied slot keeps the previous baseline value, not the live delta");
+    check(slotZeroPresent && propertyValue(*slotZero[0], teamKey, &value) && value == 200,
+          "baseline slots: slot copy carries the untouched property too");
+    check(summary.entityStates.size() > 0 &&
+              propertyValue(summary.entityStates[0], healthKey, &value) && value == 150,
+          "baseline slots: the live entity did take the preserve delta");
+  }
+
+  // Cache correctness without a gap. On a normal re-enter the server encodes the
+  // Enter delta against the per-entity baseline slot, while the live decode above
+  // (pre-D-29 behaviour) still seeds from the class baseline. The slot state must
+  // therefore be rebuilt from the protocol reference + the packet's Enter props,
+  // not copied from the live entity -- otherwise the cache inherits the live
+  // decode's missing properties.
+  {
+    DemoNetworkSummary reenter = makeSummary();
+    {
+      BitWriter body;
+      writeUpdate(body, 0, 2);     // entity 0, Enter
+      body.write(0, 1);            // class 0
+      body.write(1, 10);           // serial 1
+      writeProp(body, 0, 100);     // m_iHealth = 100
+      writeProp(body, 0, 200);     // m_iTeamNum = 200
+      writePropListEnd(body);
+      BitWriter out;
+      writePacketEntities(out, 16, false, 0, 1, body, 0, true);
+      BitWriter stream;
+      stream.write(3, 6);
+      stream.write(200, 32);
+      stream.write(0, 16);
+      stream.write(0, 16);
+      stream.append(out);
+      writeSentinelTick(stream);
+      const RunOutcome outcome = run(reenter, stream);
+      check(sentinelReached(reenter, outcome), "baseline cache: re-enter baseline packet reached sentinel");
+    }
+    {
+      BitWriter body;
+      writeUpdate(body, 0, 2);     // entity 0, Enter (new lifetime)
+      body.write(0, 1);            // class 0
+      body.write(2, 10);           // serial 2
+      writeProp(body, 0, 120);     // m_iHealth = 120
+      writePropListEnd(body);
+      BitWriter out;
+      writePacketEntities(out, 16, true, 200, 1, body, 1, true);
+      BitWriter stream;
+      stream.write(3, 6);
+      stream.write(210, 32);
+      stream.write(0, 16);
+      stream.write(0, 16);
+      stream.append(out);
+      writeSentinelTick(stream);
+      const RunOutcome outcome = run(reenter, stream);
+      check(sentinelReached(reenter, outcome), "baseline cache: no-gap re-enter packet reached sentinel");
+      check(reenter.entityBaselineSlotCopies == 2,
+            "baseline cache: the re-enter's updateBaseline wrote its slot (mutation: 0)");
+      const bool livePresent = reenter.entityStates.size() > 0;
+      check(livePresent, "baseline cache: entity 0 live state present");
+      check(livePresent && propertyValue(reenter.entityStates[0], healthKey, &value) && value == 120,
+            "baseline cache: the live decode took the packet health");
+      check(livePresent && reenter.entityStates[0].properties.find(teamKey) == reenter.entityStates[0].properties.end(),
+            "baseline cache: the live class-baseline seed does not carry m_iTeamNum (pre-D-29 path)");
+      const auto& slotZero = reenter.entityBaselineSlots[0];
+      const bool present = slotZero.size() > 0 && slotZero[0] != nullptr;
+      check(present && propertyValue(*slotZero[0], healthKey, &value) && value == 120,
+            "baseline cache: the slot took the packet health");
+      check(present && propertyValue(*slotZero[0], teamKey, &value) && value == 200,
+            "baseline cache: the slot kept m_iTeamNum from the protocol reference");
+    }
+  }
+
+  // Tick 120: a packet that cannot decode (Preserve for an unknown entity)
+  // makes the history unusable, which is the D-29 trigger. This is the same
+  // failure class the orphan-delta fixture above records, not a hand-set flag.
+  {
+    BitWriter body;
+    writeUpdate(body, 7, 0);       // entity 7 is not bound to any class
+
+    BitWriter out;
+    writePacketEntities(out, 16, false, 0, 1, body, 0, false);
+    BitWriter stream;
+    stream.write(3, 6);
+    stream.write(120, 32);
+    stream.write(0, 16);
+    stream.write(0, 16);
+    stream.append(out);
+    writeSentinelTick(stream);
+
+    const RunOutcome outcome = run(summary, stream);
+    check(sentinelReached(summary, outcome), "baseline slots: incomplete packet reached sentinel");
+    check(summary.entityUnknownStateFailures == 1,
+          "baseline slots: the unbound entity was counted as an unknown state");
+    check(summary.entityHistoryHasGap, "baseline slots: the decode failure made history unusable");
+    check(summary.entityHistoryGapEvents == 1, "baseline slots: the gap transition was counted");
+  }
+
+  // Tick 130: a delta Enter while history is unusable. The per-entity baseline
+  // slot is the only reference that can carry m_iTeamNum; the class baseline
+  // path has nothing for this class (fixture has no instancebaseline entry).
+  {
+    BitWriter body;
+    writeUpdate(body, 0, 2);       // entity 0, Enter
+    body.write(0, 1);              // class id 0
+    body.write(2, 10);             // serial 2 (a new lifetime)
+    writeProp(body, 0, 175);       // m_iHealth = 175
+    writePropListEnd(body);
+
+    BitWriter out;
+    writePacketEntities(out, 16, true, 110, 1, body, 0, true);
+    BitWriter stream;
+    stream.write(3, 6);
+    stream.write(130, 32);
+    stream.write(0, 16);
+    stream.write(0, 16);
+    stream.append(out);
+    writeSentinelTick(stream);
+
+    const RunOutcome outcome = run(summary, stream);
+    check(sentinelReached(summary, outcome), "baseline slots: gap-window Enter reached sentinel");
+    check(summary.entityBaselineEnterAvailable == 1,
+          "baseline slots: the Enter found a matching slot (mutation: 0)");
+    check(summary.entityBaselineEnterFallbacks == 1,
+          "baseline slots: the gap-window Enter decoded from the slot (mutation: 0)");
+    check(summary.entityBaselineEnterFallbackMisses == 0,
+          "baseline slots: no fallback miss when the slot is present");
+    const bool livePresent = summary.entityStates.size() > 0;
+    check(livePresent, "baseline slots: entity 0 live state present");
+    check(livePresent && propertyValue(summary.entityStates[0], healthKey, &value) && value == 175,
+          "baseline slots: the packet's enter delta overwrote the slot value");
+    check(livePresent && propertyValue(summary.entityStates[0], teamKey, &value) && value == 200,
+          "baseline slots: the untouched property survived from the slot (mutation: missing)");
+    check(summary.entityBaselineSlotTick[1] == 130, "baseline slots: the Enter refreshed the alternate slot");
+    const auto& refreshed = summary.entityBaselineSlots[1];
+    const bool refreshedPresent = refreshed.size() > 0 && refreshed[0] != nullptr;
+    check(refreshedPresent && propertyValue(*refreshed[0], healthKey, &value) && value == 175,
+          "baseline slots: refreshed slot holds the post-Enter health");
+  }
+
+  // While the gap is still set, the snapshot query must answer from the newest
+  // baseline slot instead of returning Gap. The old unconditional return was the
+  // defect D-29 was approved to fix.
+  {
+    std::vector<tf2::native::EntityState> states;
+    std::int32_t resolved = -1;
+    const auto status = tf2::native::queryEntitySnapshotAtOrBeforeTick(
+        summary, 135, states, &resolved);
+    check(status == tf2::native::EntitySnapshotQueryStatus::Checkpoint,
+          "baseline slots: gap query falls back to a baseline checkpoint (mutation: Gap)");
+    check(resolved == 130, "baseline slots: the fallback reports the slot's tick as resolvedTick");
+    check(states.size() > 0 && propertyValue(states[0], healthKey, &value) && value == 175,
+          "baseline slots: the fallback snapshot carries the slot state");
+    check(states.size() > 0 && propertyValue(states[0], teamKey, &value) && value == 200,
+          "baseline slots: the fallback snapshot carries the full state");
+
+    // A tick before every written slot has nothing to fall back to: the honest
+    // answer is still Gap, not an invented snapshot.
+    const auto early = tf2::native::queryEntitySnapshotAtOrBeforeTick(
+        summary, 90, states, &resolved);
+    check(early == tf2::native::EntitySnapshotQueryStatus::Gap,
+          "baseline slots: a tick before the first slot still reports Gap");
+  }
+}
+
 // ------------------------------------------------- CA-09 array properties
 
 // A data table shaped like a viewmodel's: one scalar next to an array whose
@@ -880,6 +1147,7 @@ int main() {
   std::cout << "entity_message_fixture_probe\n";
   fixtureMessageLayouts();
   fixtureEntityUpdates();
+  fixtureBaselineSlots();
   fixtureArrayProperty();
   fixtureDataTableArrayElement();
   std::cout << "fixture_failures=" << g_failures << '\n';
