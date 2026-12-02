@@ -208,15 +208,28 @@ assert_eq "over-global-2048.malformed" "$(field malformed_packets "$OUT/over-glo
 assert_eq "over-global-2048.instance_baselines" "$(field instance_baselines "$OUT/over-global-2048.txt")" "1024"
 
 # 16-20: the real bagel demo is the no-regression control.
+#
+# RE-PIN (2026-12-02, ef232c11): the three bagel counters moved because the
+# product now files `instancebaseline` entries delivered by
+# svc_UpdateStringTable (a class whose first entity enters the PVS after signon;
+# [S] engine/sv_packedentities.cpp:62-98 creates it, engine/networkstringtable.cpp:
+# 502-530 writes the update). This decoder used to handle only the signon
+# create/dem_stringtables paths, so those classes were missing and every
+# EnterPVS delta against them counted as a lookup miss. Measured before -> after
+# on the same demo and probe: instance_baselines 126 -> 130 (+4 classes),
+# baseline_misses 16 -> 0 (all resolved), baseline_applied 10035 -> 10051
+# (+16 = the 16 former misses). The fixtures above are unchanged, so the
+# retention caps still hold; this is the fix, not a regression. Do not lower
+# these numbers back without reverting the decoder.
 run_case bagel "$BAGEL"
 assert_eq "bagel.rc" "$(cat "$OUT/bagel.rc")" "0"
 assert_eq "bagel.malformed" "$(field malformed_packets "$OUT/bagel.txt")" "0"
-assert_eq "bagel.instance_baselines" "$(field instance_baselines "$OUT/bagel.txt")" "126"
-assert_eq "bagel.baseline_misses" "$(field baseline_misses "$OUT/bagel.txt")" "16"
+assert_eq "bagel.instance_baselines" "$(field instance_baselines "$OUT/bagel.txt")" "130"
+assert_eq "bagel.baseline_misses" "$(field baseline_misses "$OUT/bagel.txt")" "0"
 if [ "${INSTANCEBASELINE_SKIP_ONE:-0}" = "1" ]; then
   echo "  selftest: INSTANCEBASELINE_SKIP_ONE=1 -> last assertion deliberately skipped (the floor must FAIL)"
 else
-  assert_eq "bagel.baseline_applied" "$(field baseline_applied "$OUT/bagel.txt")" "10035"
+  assert_eq "bagel.baseline_applied" "$(field baseline_applied "$OUT/bagel.txt")" "10051"
 fi
 
 finish
