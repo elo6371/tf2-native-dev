@@ -129,7 +129,10 @@ run_product() { # run_product <name> <tick> [extra...]
   local trace_win; trace_win=$(cygpath -w "$trace")
   local camera=()
   [ -n "$FOOT_CAMERA" ] && camera=(--debug-camera $FOOT_CAMERA)
-  TF2_NATIVE_TRACE="$trace_win" TF2_NATIVE_POSECHECK=1 timeout "$TIMEOUT" "$PRODUCT"     --window-size 1280x720 --quality standard     --tf-root "$TF" --hidden-window --audio-disabled     --settings-file "$ISO_SETTINGS" --ui-settings-file "$ISO_UI"     --demo "$demo" --capture-tick "$tick" --playback-speed 8     --capture-frame "$bmp" "${camera[@]}"     --player-animation on --animation-blend posegrid     "$@" > "$log" 2>&1
+  local settings="$OUT/$name.settings.ini" ui="$OUT/$name.ui.ini"
+  cp "$(iso_fixture_settings)" "$settings" || return 1
+  : > "$ui"
+  TF2_NATIVE_TRACE="$trace_win" TF2_NATIVE_POSECHECK=1 timeout "$TIMEOUT" "$PRODUCT" --window-size 1280x720 --quality standard --tf-root "$TF" --hidden-window --audio-disabled --settings-file "$settings" --ui-settings-file "$ui" --demo "$demo" --capture-tick "$tick" --playback-speed 8 --capture-frame "$bmp" "${camera[@]}" --player-animation on --animation-blend posegrid "$@" > "$log" 2>&1
   echo "$?" > "$OUT/$name.rc"
   return 0
 }
@@ -172,10 +175,13 @@ run_pin() { # run_pin <name> <tick> [argv...]
   local bmp="$OUT/$name.bmp" trace="$OUT/$name.trace" log="$OUT/$name.log"
   rm -f "$bmp" "$trace" "$log"
   local trace_win; trace_win=$(cygpath -w "$trace")
+  local settings="$OUT/$name.settings.ini" ui="$OUT/$name.ui.ini"
+  cp "$(iso_fixture_settings)" "$settings" || return 1
+  : > "$ui"
   TF2_NATIVE_TRACE="$trace_win" timeout "$TIMEOUT" "$PRODUCT" \
     --window-size 1280x720 --quality standard \
     --tf-root "$TF" --hidden-window --audio-disabled \
-    --settings-file "$ISO_SETTINGS" --ui-settings-file "$ISO_UI" \
+    --settings-file "$settings" --ui-settings-file "$ui" \
     --demo "$DEMO" --capture-tick "$tick" --playback-speed 8 \
     --capture-frame "$bmp" "$@" > "$log" 2>&1
   echo "$?" > "$OUT/$name.rc"
