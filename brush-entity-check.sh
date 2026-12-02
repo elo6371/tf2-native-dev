@@ -36,8 +36,10 @@
 #     S9  two stages. S9a compares the built exe's .text section sha256 with DB3_TEXT_PIN;
 #         with no pin it prints SKIP reason=pin-not-set and passes (--require-pin makes it
 #         fatal), because the only meaningful pin is the first DB-3 build's .text and that
-#         value cannot exist before the build. S9b the switch must not repaint: frame
-#         sha256 off == on on both maps.
+#         value cannot exist before the build. S9b the switch must not repaint a STATIC-class
+#         entity (DB-4b owner ruling 2026-12-02): the static drawn-model/face counts off == on
+#         on both maps, while the dynamic classes are excluded because the on arm now draws
+#         them; the default-off frame guarantee is held by the DB-4 gate's default==off arm.
 #     S10 the checker must refuse a real trace it should refuse: four mutations of the
 #         up-off trace (bumped counter, deleted census block, renamed reason, deleted
 #         legacy ledger line) each have to turn it red
@@ -325,15 +327,29 @@ arm sw-on  sw-on  "$DEMO_SW" 63000 on \
   --playback-speed 32 --debug-camera 4207.3 -791.8 3.8 4.1 0.0 --player-animation --window-size 1280x720
 
 # ------------------------------------------------------- S9: the switch does not repaint
-say "=== S9/10 the switch must not change the picture ==="
+say "=== S9/10 the switch must not repaint STATIC-class entities ==="
+# DB-4b ruling: compare STATIC-class counts only (dynamic brushes are drawn on the on arm); default-off frame identity is dynamic-brush-check.sh section 1.
 s9a_pin
+static_counts() { # <trace> -> "drawn/facesDrawn/originModels/originFaces"
+  local line
+  line=$(grep -a "gpu: world brush models total=" "$1" | tail -1)
+  local drawn faces
+  drawn=$(sfield "$line" drawn)
+  faces=$(sfield "$line" facesDrawn)
+  line=$(grep -a "gpu: world brush origin applied" "$1" | tail -1)
+  printf '%s/%s/%s/%s' "${drawn:-<none>}" "${faces:-<none>}" \
+    "$(sfield "$line" models)" "$(sfield "$line" faces)"
+}
 for pair in "up-off up-on" "sw-off sw-on"; do
   set -- $pair
-  if [ -s "$OUT/$1.bmp" ] && [ -s "$OUT/$2.bmp" ]; then
-    a=$(sha256sum "$OUT/$1.bmp" | cut -d' ' -f1); b=$(sha256sum "$OUT/$2.bmp" | cut -d' ' -f1)
-    assert_eq "$1 vs $2 frame sha256" "$a" "$b"
+  if [ -s "$OUT/$1.trace" ] && [ -s "$OUT/$2.trace" ]; then
+    a=$(static_counts "$OUT/$1.trace"); b=$(static_counts "$OUT/$2.trace")
+    assert_eq "$1 vs $2 static drawn/faces/origin" "$a" "$b"
+    dyline=$(grep -a "gpu: world brush dynamic enabled=1 models=" "$OUT/$2.trace" | tail -1)
+    dy=$(sfield "$dyline" models)
+    assert_num_gt "$2 dynamic classes excluded (models)" "${dy:-0}" 0
   else
-    say "  NOT-RUN $1 vs $2 frame (no frame written)"; notrun=$((notrun + 1))
+    say "  NOT-RUN $1 vs $2 static counts (no trace written)"; notrun=$((notrun + 1))
   fi
 done
 

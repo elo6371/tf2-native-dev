@@ -1343,6 +1343,10 @@ void Renderer::shutdown() {
   worldDisplacedTriangleCount_ = 0;
   worldWaterTriangleCount_ = 0;
   worldVertexBuffer_.Reset();
+  worldDynamicBrushVertexBuffer_.Reset();
+  worldDynamicBrushVertexCount_ = 0;
+  worldDynamicBrushDrawCalls_ = 0;
+  worldDynamicBrushSampleVertex_[0] = worldDynamicBrushSampleVertex_[1] = worldDynamicBrushSampleVertex_[2] = 0.0f;
   // N05 step 3: the clip-capture channel. The cached reading describes a device
   // that no longer exists, so it goes with the resources -- a stale clip quad
   // surviving a device reset would be read as "this frame's vertex stage". The

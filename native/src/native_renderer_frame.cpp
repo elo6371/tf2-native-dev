@@ -1555,6 +1555,35 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // covered.
   auto* lightView = worldLightmapTexture_.view();
   context_->PSSetShaderResources(3, 1, &lightView);
+  // DB-4b: the moving brushes are the world pass's geometry, drawn with its
+  // vertices, shaders and constants. They go after the static world so the
+  // depth buffer it wrote culls them exactly as it culls the map; an empty
+  // buffer (the default/off arm) makes this a no-op, which is what keeps the
+  // off frame byte-identical.
+  const auto drawDynamicBrushPass = [this]() {
+    if (worldDiagnosticIsolation_) return;
+    if (!worldDynamicBrushVertexBuffer_ || worldDynamicBrushVertexCount_ == 0) return;
+    if (!worldVertexShader_ || !worldPixelShader_ || !worldInputLayout_ || !worldConstants_) return;
+    const UINT stride = sizeof(WorldVertex), offset = 0;
+    auto* buffer = worldDynamicBrushVertexBuffer_.Get();
+    auto* constants = worldConstants_.Get();
+    ID3D11Buffer* noIndex = nullptr;
+    context_->IASetIndexBuffer(noIndex, DXGI_FORMAT_R32_UINT, 0);
+    context_->IASetInputLayout(worldInputLayout_.Get());
+    context_->IASetVertexBuffers(0, 1, &buffer, &stride, &offset);
+    context_->VSSetShader(worldVertexShader_.Get(), nullptr, 0);
+    context_->VSSetConstantBuffers(0, 1, &constants);
+    context_->PSSetShader(worldPixelShader_.Get(), nullptr, 0);
+    context_->PSSetConstantBuffers(0, 1, &constants);
+    context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
+    context_->RSSetState(worldBackfaceCull_ ? rasterizerState_.Get()
+                                            : worldNoCullRasterizerState_.Get());
+    context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+    context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
+    noteDepthState("world:dynamic-brush");
+    context_->Draw(worldDynamicBrushVertexCount_, 0);
+    ++worldDynamicBrushDrawCalls_;
+  };
   const bool hasWorldGeometry = worldVertexBuffer_ && worldVertexCount_ > 0;
   if (worldVertexShader_ && worldPixelShader_ && worldInputLayout_ && hasWorldGeometry) {
     const UINT stride = sizeof(WorldVertex), offset = 0;
@@ -1796,6 +1825,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       // OMSetBlendState is device state, not a per-draw argument.
       context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
       if (blendedStateSet) context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
+      drawDynamicBrushPass();
       worldVisDrewIndexed_ = !worldDiagnosticIsolation_ && worldVisClipApplied_;
     capturePassDepth("30-world-done");
       ID3D11Buffer* noIndex = nullptr;
@@ -1811,6 +1841,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       context_->Draw(worldVertexCount_, 0);
       ++worldBatchDrawCalls_;
       flushSkyPasses();
+      drawDynamicBrushPass();
     capturePassDepth("30-world-done");
     }
     if (worldDebugView_ != 0 && frameConstantsValid) {

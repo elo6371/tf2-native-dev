@@ -401,6 +401,21 @@ inline const char* leafCubeAbsenceName(EntityLeafCubeAbsence absence) {
   return "notAsked";
 }
 
+// DB-4b (2026-12-02): one drawable dynamic brush model for ONE scene tick.
+// `modelRow` indexes BspMap::dynamicBrushModels and therefore also names the
+// triangle range in BspMap::dynamicBrushTriangles. `rows` is a row-major 3x4
+// MODEL -> MAP matrix in the same "v' = rows * v" convention the entity path
+// uses; it is composed in main.cpp from m_vecOrigin/m_angRotation and MUST NOT
+// carry the entity model path's -0.1 / centre normalisation (DB-2 4.5).
+// `visible` is EF_NODRAW's inverse, decided by the caller from m_fEffects.
+struct DynamicBrushDraw {
+  std::size_t modelRow = 0;
+  float rows[12] = {1.0f, 0.0f, 0.0f, 0.0f,
+                    0.0f, 1.0f, 0.0f, 0.0f,
+                    0.0f, 0.0f, 1.0f, 0.0f};
+  bool visible = false;
+};
+
 struct EntityModelDrawInstance {
   std::string cacheKey;
   // The entity state index this instance belongs to, or -1 when the caller has
@@ -1553,6 +1568,26 @@ public:
   // two-argument spelling working.
   bool uploadWorldGeometry(const BspMap& map, const std::vector<WorldTexture>& textures,
     HRESULT* uploadResult = nullptr);
+  // DB-4b: rebuild the world-pass vertex buffer for the dynamic brush models of
+  // ONE scene tick. `triangles` is BspMap::dynamicBrushTriangles (MODEL space)
+  // and `models` its row table; each draw poses its row by `rows` and converts
+  // the result into the SAME normalized box the static world uses (the
+  // centre/scale published by worldCenterX/Y/MinZ/HorizontalScale), so a door
+  // lands where the world geometry around it lives. Vertices carry the world
+  // format, the face's own uv/lightUv and the fog bit; an empty draw list
+  // releases the buffer and the world pass draws exactly what it drew before
+  // DB-4b. Called once per scene tick; a paused demo simply never calls it.
+  bool setWorldDynamicBrushes(const std::vector<BspTriangle>& triangles,
+    const std::vector<BspDynamicBrushModel>& models,
+    const std::vector<DynamicBrushDraw>& draws);
+  // Vertices the last call uploaded (what the world pass will draw). 0 is the
+  // default-off state and the reason the draw site is a no-op.
+  UINT worldDynamicBrushVertexCount() const { return worldDynamicBrushVertexCount_; }
+  // How many world-pass draws those vertices took, and the box-space position
+  // of the first one. Both are readings about the draw that happened, printed
+  // beside the upload so "uploaded" and "rasterised" cannot be confused.
+  UINT worldDynamicBrushDrawCalls() const { return worldDynamicBrushDrawCalls_; }
+  const float* worldDynamicBrushSampleVertex() const { return worldDynamicBrushSampleVertex_; }
   bool uploadWorldAuxTextures(const std::vector<std::uint8_t>& bumpRgba, UINT bumpWidth, UINT bumpHeight,
     const std::vector<std::uint8_t>& envRgba, UINT envWidth, UINT envHeight);
   bool uploadWorldLightmap(const std::vector<std::uint8_t>& rgba, UINT width, UINT height);
@@ -2605,6 +2640,13 @@ private:
   float worldClipCaptureViewport_[4] = {};
   unsigned int worldClipCaptureConstantsHash_ = 0;
   Microsoft::WRL::ComPtr<ID3D11Buffer> worldVertexBuffer_;
+  // DB-4b: the moving brushes' own buffer. It is rebuilt once per scene tick
+  // from the pose list; independent of worldVertexBuffer_ so the static world
+  // (and its PVS index buffer) is never re-uploaded to move a door.
+  Microsoft::WRL::ComPtr<ID3D11Buffer> worldDynamicBrushVertexBuffer_;
+  UINT worldDynamicBrushVertexCount_ = 0;
+  UINT worldDynamicBrushDrawCalls_ = 0;
+  float worldDynamicBrushSampleVertex_[3] = {0.0f, 0.0f, 0.0f};
   Microsoft::WRL::ComPtr<ID3D11Buffer> worldConstants_;
   Microsoft::WRL::ComPtr<ID3D11Buffer> worldMaterialProxyConstants_;
   Microsoft::WRL::ComPtr<ID3D11Buffer> modelSkinningConstants_;

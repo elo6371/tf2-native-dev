@@ -26,10 +26,10 @@
 #   2  ON IS A DIFFERENT FRAME: '--world-dynamic-brush on' at tick A changes the
 #      frame, prints the dynamic header, prints 'check=pass', and names at least
 #      one drawable 'brush: dyn' row.
-#      DB-4a BOUNDARY: the product has no dynamic-brush DRAW path until DB-4b,
-#      so with only DB-4a this assertion is expected RED -- the trace carries
-#      the per-tick pose but the frame stays byte-identical. Sections 3 and 5
-#      still measure the pose and the mutation on that red baseline.
+#      DB-4b: the renderer uploads dynamicBrushTriangles posed by the same
+#      per-tick matrix section 3 reads and draws them in the world pass, so
+#      this assertion is GREEN once the draw path is in. Default/off remain
+#      byte-identical (section 1).
 #   3  THE POSE FOLLOWS THE ENTITY: at ticks A and B the product's origin for one
 #      named dynamic entity is within 1.0 unit of the entity world position
 #      resolved from the recording by demo_open_probe, and the product's
@@ -103,6 +103,12 @@ TICK_A=""
 TICK_B=""
 TF_ROOT="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 OUT="$REPO_ROOT/evidence/db4-dynamic-brush"
+# DB-4b: the door-framing camera the A/B frames use (map units, then pitch and
+# yaw as --debug-camera parses them). It stands inside the pl_upward spawn
+# corridor and looks at entity 483's doorway, which is where the DB-4a probe
+# measured the 63-unit displacement; the default observer camera never frames a
+# dynamic brush, so a whole-frame comparison from it could not see the draw.
+DOOR_CAMERA=${DB4_CAMERA:-"512 900 640 0 90"}
 CLASS_RE="func_(door|door_rotating|movelinear|rotating|tracktrain|breakable|physbox|wall_toggle|physbox_multiplayer|respawnroomvisualizer)"
 SPEED="32"
 UNLOCKED=0
@@ -326,7 +332,8 @@ run_direct() { # run_direct <tag> <on|off|default> <tick> [extra...]
   local -a args=(--tf-root "$TF_WIN" --demo "$DEMO_WIN" --audio-disabled --hidden-window
     --settings-file "$ISO_SETTINGS" --ui-settings-file "$ISO_UI"
     --playback-speed "$SPEED" --capture-tick "$tick" --capture-frame "$bmp_win"
-    --window-size 1280x720 --quality standard)
+    --window-size 1280x720 --quality standard
+    --debug-camera $DOOR_CAMERA)
   [ "$mode" = "default" ] || args+=(--world-dynamic-brush "$mode")
   TF2_NATIVE_TRACE="$trace_win" timeout 1800 "$EXE" "${args[@]}" "$@" >"$log" 2>&1 || rc=$?
   echo "$rc" > "$OUT/$tag.rc"
@@ -383,7 +390,7 @@ fi
 ON_B_SHA=$(sha_of "$OUT/on-b.bmp")
 [ -n "$ON_B_SHA" ] && [ "$ON_B_SHA" != "$ON_A_SHA" ] \
   && ok "frame at B differs from A (the door moved)" \
-  || bad "frames at A and B are identical: the trace moves but the renderer does not redraw it (DB-4b boundary)"
+  || bad "frames at A and B are identical: the trace moves but the renderer does not redraw it"
 server_tick_of() { # <trace> <playback tick>
   grep -a "scene: clock tick=$2 " "$1" | tail -1 \
     | sed -n 's/.* serverTick=\([0-9][0-9]*\) serverTickKnown=1.*/\1/p'
@@ -487,6 +494,7 @@ TF2_NATIVE_TRACE="$(win_path "$OUT/script.trace")" timeout 1800 "$EXE" \
   --playback-speed "$SPEED" \
   --window-size 1280x720 --quality standard \
   --world-dynamic-brush on \
+  --debug-camera $DOOR_CAMERA \
   --camera-script "$(win_path "$SCRIPT")" \
   > "$OUT/script.log" 2>&1 || script_rc=$?
 echo "$script_rc" > "$OUT/script.rc"
