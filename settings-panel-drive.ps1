@@ -25,6 +25,7 @@ param(
   [int]$TimeoutSeconds = 150,
   [int]$SettleMs = 4000,
   [int]$ClickGapMs = 300,
+  [switch]$EscapeClose,
   [switch]$QuitMain
 )
 
@@ -49,7 +50,7 @@ public static class SettingsPanelDrive {
 
   public const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_CLOSE = 0x0010;
   public const uint BM_CLICK = 0x00F5, BM_GETCHECK = 0x00F0;
-  public const int VK_CONTROL = 0x11, VK_OEM_COMMA = 0xBC;
+  public const int VK_CONTROL = 0x11, VK_OEM_COMMA = 0xBC, VK_ESCAPE = 0x1B;
 
   public static IntPtr FindMainWindow(uint pid) {
     IntPtr found = IntPtr.Zero;
@@ -207,12 +208,23 @@ foreach ($token in $Controls.Split(",")) {
 $lines.Add("drive.clicked=$clicked")
 
 # Close through the dialog's own Close button so the WM_COMMAND path is the one
-# the user takes; fall back to WM_CLOSE if the control is missing.
-$close = [SettingsPanelDrive]::GetDlgItem($dialog, 4405)
-if ($close -ne [IntPtr]::Zero) {
-  [void][SettingsPanelDrive]::SendMessage($close, [SettingsPanelDrive]::BM_CLICK, [IntPtr]::Zero, [IntPtr]::Zero)
+# the user takes; -EscapeClose posts Esc instead so the product's real modal
+# pump (IsDialogMessage -> WM_COMMAND IDCANCEL) is the path under test. Fall
+# back to WM_CLOSE only if the control is missing.
+if ($EscapeClose) {
+  [void][SettingsPanelDrive]::PostMessage($dialog, [SettingsPanelDrive]::WM_KEYDOWN,
+    [IntPtr][SettingsPanelDrive]::VK_ESCAPE, [IntPtr]1)
+  Start-Sleep -Milliseconds 60
+  [void][SettingsPanelDrive]::PostMessage($dialog, [SettingsPanelDrive]::WM_KEYUP,
+    [IntPtr][SettingsPanelDrive]::VK_ESCAPE, [IntPtr]1)
+  $lines.Add("drive.escape=1")
 } else {
-  [void][SettingsPanelDrive]::PostMessage($dialog, [SettingsPanelDrive]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
+  $close = [SettingsPanelDrive]::GetDlgItem($dialog, 4405)
+  if ($close -ne [IntPtr]::Zero) {
+    [void][SettingsPanelDrive]::SendMessage($close, [SettingsPanelDrive]::BM_CLICK, [IntPtr]::Zero, [IntPtr]::Zero)
+  } else {
+    [void][SettingsPanelDrive]::PostMessage($dialog, [SettingsPanelDrive]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
+  }
 }
 
 $closed = 0

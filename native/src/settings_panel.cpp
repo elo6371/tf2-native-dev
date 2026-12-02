@@ -10,17 +10,38 @@ constexpr wchar_t kSettingsDialogClass[] = L"TF2DemoPlayerSettingsDialog";
 HWND g_activeSettingsDialog = nullptr;
 SettingsPanelContext g_boundContext{};
 
+struct SettingsDialogState;
+
+struct SettingsControlHook {
+  HWND control = nullptr;
+  WNDPROC original = nullptr;
+  SettingsDialogState* state = nullptr;
+};
+
+constexpr int kSettingsFocusOrder[] = {
+  kSettingsCheckFirstPerson, kSettingsCheckSwitchAnim, kSettingsCheckBulletTracer,
+  kSettingsCheckCosmetics, kSettingsButtonReset, kSettingsButtonApply,
+  kSettingsButtonClose
+};
+constexpr int kSettingsFocusCount =
+  static_cast<int>(sizeof(kSettingsFocusOrder) / sizeof(kSettingsFocusOrder[0]));
+
 struct SettingsDialogState {
   SettingsPanelContext* context = nullptr;
   HFONT font = nullptr;
   bool closed = false;
+  HWND dialog = nullptr;
   HWND titleLabel = nullptr;
   HWND firstPersonCheck = nullptr;
   HWND switchAnimCheck = nullptr;
   HWND bulletTracerCheck = nullptr;
   HWND cosmeticsCheck = nullptr;
   HWND hintLabel = nullptr;
+  HWND resetButton = nullptr;
+  HWND applyButton = nullptr;
   HWND closeButton = nullptr;
+  SettingsControlHook hooks[kSettingsFocusCount] = {};
+  int hookCount = 0;
 };
 
 int scaleDip(int dip, float dpiScale) {
@@ -39,7 +60,7 @@ void applyFontToControls(const SettingsDialogState& state, HFONT font) {
   const HWND controls[] = {
     state.titleLabel, state.firstPersonCheck, state.switchAnimCheck,
     state.bulletTracerCheck, state.cosmeticsCheck, state.hintLabel,
-    state.closeButton
+    state.resetButton, state.applyButton, state.closeButton
   };
   for (HWND control : controls) {
     if (control) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
@@ -58,6 +79,8 @@ void applyLayoutToDialog(HWND dialog, SettingsDialogState& state, float dpiScale
   move(state.bulletTracerCheck, plan.bulletTracer);
   move(state.cosmeticsCheck, plan.cosmetics);
   move(state.hintLabel, plan.hint);
+  move(state.resetButton, plan.resetButton);
+  move(state.applyButton, plan.applyButton);
   move(state.closeButton, plan.closeButton);
   InvalidateRect(dialog, nullptr, TRUE);
 }
@@ -119,6 +142,91 @@ bool applyCheckboxToggle(SettingsDialogState& state, int id, bool checked) {
   return true;
 }
 
+constexpr UINT kDmGetDefId = WM_USER + 0;
+constexpr UINT kDmSetDefId = WM_USER + 1;
+constexpr LRESULT kDcHasDefId = 0x534B;
+
+void moveSettingsFocus(SettingsDialogState& state, int targetId) {
+  HWND target = settingsPanelControl(state.dialog, targetId);
+  if (target) SetFocus(target);
+}
+
+void setCheckboxChecked(HWND control, bool checked) {
+  if (control) {
+    SendMessageW(control, BM_SETCHECK, checked ? BST_CHECKED : BST_UNCHECKED, 0);
+  }
+}
+
+void stageCompiledDefaults(SettingsDialogState& state) {
+  const FeatureSettings defaults{};
+  setCheckboxChecked(state.firstPersonCheck, defaults.firstPersonBundle);
+  setCheckboxChecked(state.switchAnimCheck, defaults.switchAnimation);
+  setCheckboxChecked(state.bulletTracerCheck, defaults.bulletTracer);
+  setCheckboxChecked(state.cosmeticsCheck, defaults.cosmetics);
+}
+
+// Returns true when the key was consumed. Tab/arrows move focus; Enter applies
+// staged changes; Esc cancels them and closes the dialog.
+bool handleSettingsDialogKey(HWND hwnd, SettingsDialogState& state, WPARAM key) {
+  if (key == VK_RETURN) {
+    applySettingsPanelChanges(hwnd);
+    return true;
+  }
+  if (key == VK_ESCAPE) {
+    state.closed = true;
+    DestroyWindow(hwnd);
+    return true;
+  }
+  const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+  const HWND focus = GetFocus();
+  const int currentId = focus && GetParent(focus) == hwnd
+    ? GetDlgCtrlID(focus) : kSettingsFocusOrder[0];
+  const int next = settingsPanelNavigate(currentId,
+    static_cast<unsigned int>(key), shift);
+  if (next != 0) {
+    moveSettingsFocus(state, next);
+    return true;
+  }
+  return false;
+}
+
+LRESULT CALLBACK settingsControlKeyboardProc(HWND hwnd, UINT message,
+    WPARAM wParam, LPARAM lParam) {
+  SettingsControlHook* hook = reinterpret_cast<SettingsControlHook*>(
+    GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  if (!hook || !hook->state || !hook->original) {
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+  }
+  if (message == WM_KEYDOWN
+      && handleSettingsDialogKey(hook->state->dialog, *hook->state, wParam)) {
+    return 0;
+  }
+  return CallWindowProcW(hook->original, hwnd, message, wParam, lParam);
+}
+
+void installControlHook(SettingsDialogState& state, HWND control) {
+  if (!control || state.hookCount >= kSettingsFocusCount) return;
+  SettingsControlHook& hook = state.hooks[state.hookCount];
+  hook.control = control;
+  hook.state = &state;
+  SetWindowLongPtrW(control, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&hook));
+  hook.original = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(control,
+    GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(settingsControlKeyboardProc)));
+  if (hook.original) ++state.hookCount;
+}
+
+void removeControlHooks(SettingsDialogState& state) {
+  for (int i = 0; i < state.hookCount; ++i) {
+    SettingsControlHook& hook = state.hooks[i];
+    if (hook.control && IsWindow(hook.control) && hook.original) {
+      SetWindowLongPtrW(hook.control, GWLP_USERDATA, 0);
+      SetWindowLongPtrW(hook.control, GWLP_WNDPROC,
+        reinterpret_cast<LONG_PTR>(hook.original));
+    }
+  }
+  state.hookCount = 0;
+}
+
 LRESULT CALLBACK settingsDialogProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
   SettingsDialogState* state = reinterpret_cast<SettingsDialogState*>(
     GetWindowLongPtrW(hwnd, GWLP_USERDATA));
@@ -128,6 +236,7 @@ LRESULT CALLBACK settingsDialogProc(HWND hwnd, UINT message, WPARAM wParam, LPAR
     state = create ? static_cast<SettingsDialogState*>(create->lpCreateParams) : nullptr;
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
     if (!state) return -1;
+    state->dialog = hwnd;
     const UINT dpi = GetDpiForWindow(hwnd);
     const float dpiScale = static_cast<float>(dpi) / 96.0f;
     const SettingsPanelLayout plan = planSettingsPanelLayout(dpiScale);
@@ -149,25 +258,46 @@ LRESULT CALLBACK settingsDialogProc(HWND hwnd, UINT message, WPARAM wParam, LPAR
       BS_AUTOCHECKBOX | WS_TABSTOP, kSettingsCheckBulletTracer, plan.bulletTracer);
     state->cosmeticsCheck = make(L"BUTTON", L"Player cosmetics",
       BS_AUTOCHECKBOX | WS_TABSTOP, kSettingsCheckCosmetics, plan.cosmetics);
-    state->hintLabel = make(L"STATIC", L"Changes apply immediately and save to settings.ini",
+    state->hintLabel = make(L"STATIC", L"Changes apply immediately; Reset stages defaults",
       SS_LEFT, kSettingsLabelHint, plan.hint);
+    state->resetButton = make(L"BUTTON", L"Reset to defaults",
+      BS_PUSHBUTTON | WS_TABSTOP, kSettingsButtonReset, plan.resetButton);
+    state->applyButton = make(L"BUTTON", L"Apply",
+      BS_DEFPUSHBUTTON | WS_TABSTOP, kSettingsButtonApply, plan.applyButton);
     state->closeButton = make(L"BUTTON", L"Close",
-      BS_DEFPUSHBUTTON | WS_TABSTOP, kSettingsButtonClose, plan.closeButton);
+      BS_PUSHBUTTON | WS_TABSTOP, kSettingsButtonClose, plan.closeButton);
     state->font = createDialogFont(dpi);
     applyFontToControls(*state, state->font);
     syncCheckboxesFromState(*state);
+    const HWND interactive[] = {
+      state->firstPersonCheck, state->switchAnimCheck, state->bulletTracerCheck,
+      state->cosmeticsCheck, state->resetButton, state->applyButton,
+      state->closeButton
+    };
+    for (HWND control : interactive) installControlHook(*state, control);
     return 0;
   }
   case WM_COMMAND: {
     if (!state) break;
     const int id = LOWORD(wParam);
     const int notification = HIWORD(wParam);
+    // IsDialogMessageW reports Esc as WM_COMMAND(IDCANCEL) and Enter as
+    // WM_COMMAND(default ID) with no BN_CLICKED, so these are not gated on the
+    // notification code.
+    if (id == kSettingsButtonClose || id == IDCANCEL) {
+      state->closed = true;
+      DestroyWindow(hwnd);
+      return 0;
+    }
+    if (id == kSettingsButtonReset) {
+      resetSettingsPanelDefaults(hwnd);
+      return 0;
+    }
+    if (id == kSettingsButtonApply || id == IDOK) {
+      applySettingsPanelChanges(hwnd);
+      return 0;
+    }
     if (notification == BN_CLICKED) {
-      if (id == kSettingsButtonClose || id == IDCANCEL) {
-        state->closed = true;
-        DestroyWindow(hwnd);
-        return 0;
-      }
       HWND control = settingsPanelControl(hwnd, id);
       if (!control && lParam) control = reinterpret_cast<HWND>(lParam);
       if (control) {
@@ -178,12 +308,14 @@ LRESULT CALLBACK settingsDialogProc(HWND hwnd, UINT message, WPARAM wParam, LPAR
     break;
   }
   case WM_KEYDOWN:
-    if (wParam == VK_ESCAPE) {
-      if (state) state->closed = true;
-      DestroyWindow(hwnd);
-      return 0;
-    }
+    if (state && handleSettingsDialogKey(hwnd, *state, wParam)) return 0;
     break;
+  case kDmGetDefId:
+    // IsDialogMessageW asks the dialog for its default push button; without
+    // this a plain window class has none and Enter would not reach Apply.
+    return static_cast<LRESULT>(MAKELRESULT(kSettingsButtonApply, kDcHasDefId));
+  case kDmSetDefId:
+    return DefWindowProcW(hwnd, message, wParam, lParam);
   case WM_DPICHANGED: {
     if (!state) break;
     const UINT newDpi = HIWORD(wParam);
@@ -216,7 +348,10 @@ LRESULT CALLBACK settingsDialogProc(HWND hwnd, UINT message, WPARAM wParam, LPAR
     DestroyWindow(hwnd);
     return 0;
   case WM_DESTROY:
-    if (state) state->closed = true;
+    if (state) {
+      removeControlHooks(*state);
+      state->closed = true;
+    }
     if (g_activeSettingsDialog == hwnd) g_activeSettingsDialog = nullptr;
     return 0;
   case WM_NCDESTROY:
@@ -257,6 +392,7 @@ SettingsPanelLayout planSettingsPanelLayout(float dpiScale) {
   const int gap = scaleDip(10, scale);
   const int hintHeight = scaleDip(20, scale);
   const int buttonWidth = scaleDip(96, scale);
+  const int resetWidth = scaleDip(132, scale);
   const int buttonHeight = scaleDip(30, scale);
 
   int y = margin;
@@ -273,9 +409,65 @@ SettingsPanelLayout planSettingsPanelLayout(float dpiScale) {
   plan.hint = {margin, y, rowWidth, hintHeight};
   y += hintHeight + scaleDip(14, scale);
   plan.closeButton = {plan.clientWidth - margin - buttonWidth, y, buttonWidth, buttonHeight};
+  plan.applyButton = {plan.closeButton.x - gap - buttonWidth, y, buttonWidth, buttonHeight};
+  plan.resetButton = {margin, y, resetWidth, buttonHeight};
   plan.clientHeight = y + buttonHeight + margin;
   plan.valid = plan.clientWidth > 0 && plan.clientHeight > 0 && rowWidth > 0;
   return plan;
+}
+
+int settingsPanelNavigate(int currentId, unsigned int virtualKey, bool shift) {
+  int index = -1;
+  for (int i = 0; i < kSettingsFocusCount; ++i) {
+    if (kSettingsFocusOrder[i] == currentId) {
+      index = i;
+      break;
+    }
+  }
+  if (index < 0) return 0;
+  bool previous = false;
+  switch (virtualKey) {
+  case VK_TAB: previous = shift; break;
+  case VK_UP:
+  case VK_LEFT: previous = true; break;
+  case VK_DOWN:
+  case VK_RIGHT: previous = false; break;
+  default: return 0;
+  }
+  const int next = previous
+    ? (index + kSettingsFocusCount - 1) % kSettingsFocusCount
+    : (index + 1) % kSettingsFocusCount;
+  return kSettingsFocusOrder[next];
+}
+
+void resetSettingsPanelDefaults(HWND dialog) {
+  if (!dialog || !IsWindow(dialog)) return;
+  SettingsDialogState* state = reinterpret_cast<SettingsDialogState*>(
+    GetWindowLongPtrW(dialog, GWLP_USERDATA));
+  if (state) stageCompiledDefaults(*state);
+}
+
+int applySettingsPanelChanges(HWND dialog) {
+  if (!dialog || !IsWindow(dialog)) return -1;
+  SettingsDialogState* state = reinterpret_cast<SettingsDialogState*>(
+    GetWindowLongPtrW(dialog, GWLP_USERDATA));
+  if (!state || !state->context || !state->context->persistent) return -1;
+  struct Staged { int id; HWND control; bool current; };
+  const FeatureSettings& features = state->context->persistent->features;
+  const Staged staged[] = {
+    {kSettingsCheckFirstPerson, state->firstPersonCheck, features.firstPersonBundle},
+    {kSettingsCheckSwitchAnim, state->switchAnimCheck, features.switchAnimation},
+    {kSettingsCheckBulletTracer, state->bulletTracerCheck, features.bulletTracer},
+    {kSettingsCheckCosmetics, state->cosmeticsCheck, features.cosmetics}
+  };
+  int applied = 0;
+  for (const Staged& item : staged) {
+    if (!item.control) continue;
+    const bool value = SendMessageW(item.control, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    if (value == item.current) continue;
+    if (applyCheckboxToggle(*state, item.id, value)) ++applied;
+  }
+  return applied;
 }
 
 HWND createSettingsPanelWindow(HWND owner, HINSTANCE instance,
@@ -323,6 +515,9 @@ HWND createSettingsPanelWindow(HWND owner, HINSTANCE instance,
   if (showWindow) {
     ShowWindow(dialog, SW_SHOW);
     UpdateWindow(dialog);
+    // Start keyboard navigation on the first feature checkbox, not on the
+    // frame, so Tab/arrows reach every control immediately.
+    if (state->firstPersonCheck) SetFocus(state->firstPersonCheck);
   }
   return dialog;
 }
@@ -382,6 +577,8 @@ HWND settingsPanelControl(HWND dialog, int controlId) {
   case kSettingsCheckBulletTracer: return state->bulletTracerCheck;
   case kSettingsCheckCosmetics: return state->cosmeticsCheck;
   case kSettingsLabelHint: return state->hintLabel;
+  case kSettingsButtonReset: return state->resetButton;
+  case kSettingsButtonApply: return state->applyButton;
   case kSettingsButtonClose: return state->closeButton;
   default: return nullptr;
   }
