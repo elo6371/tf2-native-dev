@@ -26,6 +26,10 @@
 #   2  ON IS A DIFFERENT FRAME: '--world-dynamic-brush on' at tick A changes the
 #      frame, prints the dynamic header, prints 'check=pass', and names at least
 #      one drawable 'brush: dyn' row.
+#      DB-4a BOUNDARY: the product has no dynamic-brush DRAW path until DB-4b,
+#      so with only DB-4a this assertion is expected RED -- the trace carries
+#      the per-tick pose but the frame stays byte-identical. Sections 3 and 5
+#      still measure the pose and the mutation on that red baseline.
 #   3  THE POSE FOLLOWS THE ENTITY: at ticks A and B the product's origin for one
 #      named dynamic entity is within 1.0 unit of the entity world position
 #      resolved from the recording by demo_open_probe, and the product's
@@ -36,7 +40,10 @@
 #      captures twice, seeks to B, captures, seeks back to A, captures. The two
 #      paused-at-A frames and the frame captured after seeking back to A are
 #      byte-identical; the frame at B is not. The trace must show both seeks
-#      accepted and the final transport at paused cursor=A.
+#      accepted and the final transport at paused cursor=A. The first paused
+#      capture waits 24 frames for the seek's camera state to settle: at 8
+#      frames the same tick can still differ by a few pixels (measured at
+#      playback 2643, 3 px), which is a seek settle, not a moving door.
 #   5  MUTATION RED (--mutation): the forward gate passes; a source mutation that
 #      makes the dynamic-brush transform identity is applied, rebuilt, and the
 #      same assertions must FAIL; the source is restored, rebuilt, and the gate
@@ -44,15 +51,16 @@
 #      not guessed -- see MUTATION below.
 #
 # MUTATION
-#   The identity-transform edit is the DB-2 pose function, which is not in this
-#   base tree (the DB-2 commit here is parse-only: it emits 'gpu: world brush
-#   dynamic model=' and no per-tick pose line). The anchor text is therefore a
-#   TODO pin, supplied at run time:
-#     DB4_MUTATION_FILE=<file>
-#     DB4_MUTATION_SEARCH=<exact text>   DB4_MUTATION_REPLACE=<exact text>
-#     DB4_REBUILD_CMD='<command that rebuilds --exe>'
-#   With any of them unset, --mutation FAILS with reason=mutation-anchor-not-set
-#   (TODO: pin after first locked run). It never invents an edit.
+#   DB-4a pins the identity-transform edit to the row that writes the composed
+#   translation in native/src/main.cpp:
+#     rows[3] = origin[0]; rows[7] = origin[1]; rows[11] = origin[2];
+#   The default mutation zeroes all three, then `bash build-cmake.sh` rebuilds.
+#   DB4_MUTATION_FILE / DB4_MUTATION_SEARCH / DB4_MUTATION_REPLACE /
+#   DB4_REBUILD_CMD override the four values; none is required.
+#   NOTE: while DB-4a is landed alone, section 2 is expected red (no DB-4b draw
+#   path), so the wrapper stops at reason=mutation-baseline-red. The §3 pose
+#   comparison is what names the mutation: with the translation zeroed the
+#   product origin reads 0,0,0 while the probe still sees the door move.
 #
 # SETTINGS
 #   Every product arm seeds native/tests/fixtures/gate-settings.ini through
@@ -157,6 +165,25 @@ dist3() { # dist3 "x,y,z" "x,y,z"
     printf "%.4f", sqrt(dx*dx+dy*dy+dz*dz)
   }'
 }
+# The emitted line is "<ms> brush: dyn ..." (traceFmt prefixes every line with a
+# timestamp). Anchoring at ^ never matched and silently emptied the on arm; the
+# bind-refused rows name a model that is not drawn, so they are not pose rows.
+all_dynamic_rows() { grep -a 'brush: dyn ' "$1" || true; }
+dynamic_rows() { all_dynamic_rows "$1" | grep -av 'bind-refused' || true; }
+bind_refused_rows() { grep -a 'brush: dyn bind-refused ' "$1" || true; }
+# The trace carries one row per model per scene tick the run drew. The capture
+# tick is the LAST scene tick, so one row per entity (the last) is the state at
+# the tick the frame was taken at. The last row is selected BEFORE refused rows
+# are dropped: a model refused at the capture tick must not fall back to a stale
+# pose from an earlier tick.
+latest_rows() {
+  all_dynamic_rows "$1" | awk '
+    { ent = ""; for (i = 1; i <= NF; ++i) if ($i ~ /^ent=/) { ent = $i; break }
+      if (ent == "") next
+      if (!(ent in seen)) { seen[ent] = 1; order[++n] = ent }
+      last[ent] = $0 }
+    END { for (i = 1; i <= n; ++i) print last[order[i]] }' | grep -av 'bind-refused' || true
+}
 
 if [ "$SELF_TEST" -eq 1 ]; then
   d=$(dist3 "1,2,3" "2,2,3")
@@ -165,6 +192,16 @@ if [ "$SELF_TEST" -eq 1 ]; then
   [ "$(field_of "$line" model)" = "*7" ] || { verdict FAIL "reason=self-test"; exit 1; }
   [ "$(field_of "$line" ent)" = "42" ] || { verdict FAIL "reason=self-test"; exit 1; }
   [ "$(field_of "$line" origin)" = "10.0000,20.0000,30.0000" ] || { verdict FAIL "reason=self-test"; exit 1; }
+  st=$(mktemp) || { verdict FAIL "reason=self-test"; exit 1; }
+  {
+    echo "12.3 brush: dyn bind-refused model=*7 ent=42 class=func_door reason=no-origin"
+    echo "12.3 $line"
+    echo "13.7 brush: dyn model=*8 ent=43 class=func_door origin=1.0000,2.0000,3.0000 angles=0.0000,0.0000,0.0000 effects=0x0 hidden=0 draw=1 pvs=1 frustum=1 faces=4 tris=8"
+  } > "$st"
+  [ "$(dynamic_rows "$st" | wc -l | tr -d ' ')" = "2" ] || { rm -f "$st"; echo "SELF-TEST=FAIL dynamic_rows did not match timestamped pose rows" >&2; verdict FAIL "reason=self-test"; exit 1; }
+  dynamic_rows "$st" | grep -q 'bind-refused' && { rm -f "$st"; echo "SELF-TEST=FAIL dynamic_rows kept a bind-refused row" >&2; verdict FAIL "reason=self-test"; exit 1; }
+  [ "$(bind_refused_rows "$st" | wc -l | tr -d ' ')" = "1" ] || { rm -f "$st"; echo "SELF-TEST=FAIL bind_refused_rows count" >&2; verdict FAIL "reason=self-test"; exit 1; }
+  rm -f "$st"
   echo "SELF-TEST=PASS script=$SCRIPT_DIR/dynamic-brush-check.sh"
   verdict PASS "mode=self-test"
   exit 0
@@ -215,13 +252,15 @@ find_python() {
 # recursively (without --mutation), then mutates/rebuilds and requires the body
 # to go red, then restores/rebuilds and requires it green again.
 if [ "$MUTATION" -eq 1 ]; then
-  MUT_FILE="${DB4_MUTATION_FILE:-}"
-  MUT_SEARCH="${DB4_MUTATION_SEARCH:-}"
-  MUT_REPLACE="${DB4_MUTATION_REPLACE:-}"
-  MUT_BUILD="${DB4_REBUILD_CMD:-}"
+  # DB-4a pins the mutation here (plan section 3.3). The anchor is the row that
+  # writes the composed translation; zeroing it makes the transform identity in
+  # translation. The environment can override all four, but a default run no
+  # longer pretends the anchor is unknown.
+  MUT_FILE="${DB4_MUTATION_FILE:-$REPO_ROOT/native/src/main.cpp}"
+  MUT_SEARCH="${DB4_MUTATION_SEARCH:-rows[3] = origin[0]; rows[7] = origin[1]; rows[11] = origin[2];}"
+  MUT_REPLACE="${DB4_MUTATION_REPLACE:-rows[3] = 0.0f; rows[7] = 0.0f; rows[11] = 0.0f;}"
+  MUT_BUILD="${DB4_REBUILD_CMD:-bash $REPO_ROOT/build-cmake.sh}"
   if [ -z "$MUT_FILE" ] || [ -z "$MUT_SEARCH" ] || [ -z "$MUT_REPLACE" ] || [ -z "$MUT_BUILD" ]; then
-    echo "TODO: pin after first locked run -- the DB-2 pose transform is not in this base tree;" >&2
-    echo "      set DB4_MUTATION_FILE, DB4_MUTATION_SEARCH, DB4_MUTATION_REPLACE and DB4_REBUILD_CMD." >&2
     verdict FAIL "reason=mutation-anchor-not-set"
     exit 2
   fi
@@ -251,7 +290,7 @@ if [ "$MUTATION" -eq 1 ]; then
   MUT_FILE="$(abs_path "$MUT_FILE")"
   cp "$MUT_FILE" "$BACKUP" || { verdict FAIL "reason=mutation-backup"; exit 1; }
   { printf '%s\n' "$MUT_SEARCH"; printf '%%%%\n'; printf '%s\n' "$MUT_REPLACE"; } \
-    | "$PY_BIN" "$REPO_ROOT/tools/patch-source.py" "$MUT_FILE" \
+    | "$PY_BIN" "$REPO_ROOT/patch-source.py" "$MUT_FILE" \
     || { verdict FAIL "reason=mutation-patch"; exit 1; }
   $MUT_BUILD >/dev/null 2>&1 || { verdict FAIL "reason=mutation-build"; exit 1; }
   mut_rc=0
@@ -297,10 +336,8 @@ run_direct() { # run_direct <tag> <on|off|default> <tick> [extra...]
   return 0
 }
 
-dynamic_rows() { grep -a '^brush: dyn ' "$1" || true; }
-
 row_for_entity() { # row_for_entity <trace> <ent>
-  dynamic_rows "$1" | grep -a " ent=$2 " | tail -1
+  latest_rows "$1" | grep -a " ent=$2 " | tail -1
 }
 
 echo "== 1. default is off and byte-identical =="
@@ -321,8 +358,8 @@ ON_A_SHA=$(sha_of "$OUT/on-a.bmp")
 [ "$ON_A_SHA" != "$OFF_A_SHA" ] && ok "on frame differs from off ($ON_A_SHA)" || bad "on frame is byte-identical to off: the switch drew nothing"
 grep -aq 'gpu: world brush dynamic enabled=1' "$OUT/on-a.trace" && ok "dynamic header present" || bad "on trace lacks 'gpu: world brush dynamic enabled=1' (fail-closed)"
 grep -aq 'gpu: world brush dynamic check=pass' "$OUT/on-a.trace" && ok "row tiling check=pass" || bad "on trace lacks 'gpu: world brush dynamic check=pass'"
-rows_a=$(dynamic_rows "$OUT/on-a.trace" | wc -l | tr -d ' ')
-[ "${rows_a:-0}" -gt 0 ] && ok "$rows_a brush: dyn row(s) at tick $TICK_A" || bad "no 'brush: dyn' row (fail-closed: the DB-2 pose trace is the contract this gate reads)"
+rows_a=$(latest_rows "$OUT/on-a.trace" | wc -l | tr -d ' ')
+[ "${rows_a:-0}" -gt 0 ] && ok "$rows_a brush: dyn entity row(s) at tick $TICK_A" || bad "no 'brush: dyn' row (fail-closed: the DB-2 pose trace is the contract this gate reads)"
 # The row must carry the fields the entity-follow assertion consumes.
 badrow=0
 while IFS= read -r row; do
@@ -331,13 +368,34 @@ while IFS= read -r row; do
     case " $row " in *" $key="*) : ;; *) badrow=$((badrow + 1)) ;; esac
   done
 done <<EOF
-$(dynamic_rows "$OUT/on-a.trace")
+$(latest_rows "$OUT/on-a.trace")
 EOF
 [ "$badrow" -eq 0 ] && ok "every brush: dyn row carries model/ent/class/origin/angles/draw" || bad "$badrow field(s) missing from brush: dyn rows"
 
 echo "== 3. the pose follows the entity (probe reference) =="
+# TICK DOMAIN SPLIT: --capture-tick is a PLAYBACK tick, while --parent-rows
+# wants SERVER ticks. The product's own "scene: clock" line is the mapping that
+# cannot drift from the frame that was captured, so tick B is captured first and
+# both server ticks are taken from the traces before the probe is asked.
+if ! run_direct on-b on "$TICK_B"; then
+  bad "tick-B run failed (cannot compare displacement)"
+fi
+ON_B_SHA=$(sha_of "$OUT/on-b.bmp")
+[ -n "$ON_B_SHA" ] && [ "$ON_B_SHA" != "$ON_A_SHA" ] \
+  && ok "frame at B differs from A (the door moved)" \
+  || bad "frames at A and B are identical: the trace moves but the renderer does not redraw it (DB-4b boundary)"
+server_tick_of() { # <trace> <playback tick>
+  grep -a "scene: clock tick=$2 " "$1" | tail -1 \
+    | sed -n 's/.* serverTick=\([0-9][0-9]*\) serverTickKnown=1.*/\1/p'
+}
+SERVER_A=$(server_tick_of "$OUT/on-a.trace" "$TICK_A")
+SERVER_B=$(server_tick_of "$OUT/on-b.trace" "$TICK_B")
+echo "  playback ticks A=$TICK_A B=$TICK_B -> server ticks A=${SERVER_A:-<none>} B=${SERVER_B:-<none>}"
+if ! is_num "$SERVER_A" || ! is_num "$SERVER_B"; then
+  bad "could not read a known server tick for both playback ticks from 'scene: clock'"
+else
 PROBE_DUMP="$OUT/probe-parent-rows.txt"
-PROBE_TICKS="$TICK_A,$TICK_B"
+PROBE_TICKS="$SERVER_A,$SERVER_B"
 probe_rc=0
 "$PROBE" --scan --parent-rows "$PROBE_TICKS" --tf-root "$TF_WIN" "$DEMO_WIN" > "$PROBE_DUMP" 2> "$OUT/probe-parent-rows.err" || probe_rc=$?
 echo "$probe_rc" > "$OUT/probe-parent-rows.rc"
@@ -355,51 +413,45 @@ else
     draw=$(field_of "$row" draw)
     printf '%s\n' "$cls" | grep -Eq "$CLASS_RE" || continue
     [ "$draw" = "1" ] || continue
-    wa=$(awk -F'\t' -v t="$TICK_A" -v e="$ent" '$1==t && $2==e{print $3}' "$OUT/probe-world.txt" | head -1)
-    wb=$(awk -F'\t' -v t="$TICK_B" -v e="$ent" '$1==t && $2==e{print $3}' "$OUT/probe-world.txt" | head -1)
+    wa=$(awk -F'\t' -v t="$SERVER_A" -v e="$ent" '$1==t && $2==e{print $3}' "$OUT/probe-world.txt" | head -1)
+    wb=$(awk -F'\t' -v t="$SERVER_B" -v e="$ent" '$1==t && $2==e{print $3}' "$OUT/probe-world.txt" | head -1)
     [ -n "$wa" ] && [ -n "$wb" ] && [ "$wa" != "-" ] && [ "$wb" != "-" ] || continue
     move=$(dist3 "$wa" "$wb")
     printf '%s\t%s\t%s\t%s\t%s\n' "$move" "$ent" "$cls" "$wa" "$wb" >> "$OUT/candidates.txt"
   done <<EOF
-$(dynamic_rows "$OUT/on-a.trace")
+$(latest_rows "$OUT/on-a.trace")
 EOF
   best=$(awk -F'\t' 'BEGIN{m=-1} {v=$1+0; if(v>m){m=v; line=$0}} END{print line}' "$OUT/candidates.txt")
   if [ -z "$best" ]; then
-    bad "no drawable dynamic entity from the trace is present in the probe dump at both ticks"
+    bad "no drawable dynamic entity from the trace is present in the probe dump at both server ticks"
   else
     ENT=$(printf '%s\n' "$best" | cut -f2)
     CLS=$(printf '%s\n' "$best" | cut -f3)
     WA=$(printf '%s\n' "$best" | cut -f4)
     WB=$(printf '%s\n' "$best" | cut -f5)
     echo "  follow entity=$ENT class=$CLS probe A=$WA B=$WB"
-    # Run tick B and read the same entity's product pose at both ticks.
-    if ! run_direct on-b on "$TICK_B"; then
-      bad "tick-B run failed (cannot compare displacement)"
+    row_a=$(row_for_entity "$OUT/on-a.trace" "$ENT")
+    row_b=$(row_for_entity "$OUT/on-b.trace" "$ENT")
+    OA=$(field_of "$row_a" origin)
+    OB=$(field_of "$row_b" origin)
+    echo "  product origin A=${OA:-<none>} B=${OB:-<none>}"
+    if [ -z "$OA" ] || [ -z "$OB" ]; then
+      bad "the followed entity has no brush: dyn origin at one of the two ticks"
     else
-      ON_B_SHA=$(sha_of "$OUT/on-b.bmp")
-      [ "$ON_B_SHA" != "$ON_A_SHA" ] && ok "frame at B differs from A (the door moved)" || bad "frames at A and B are identical: the door did not move"
-      row_a=$(row_for_entity "$OUT/on-a.trace" "$ENT")
-      row_b=$(row_for_entity "$OUT/on-b.trace" "$ENT")
-      OA=$(field_of "$row_a" origin)
-      OB=$(field_of "$row_b" origin)
-      echo "  product origin A=${OA:-<none>} B=${OB:-<none>}"
-      if [ -z "$OA" ] || [ -z "$OB" ]; then
-        bad "the followed entity has no brush: dyn origin at one of the two ticks"
-      else
-        da=$(dist3 "$OA" "$WA")
-        db=$(dist3 "$OB" "$WB")
-        dmove=$(dist3 "$OA" "$OB")
-        bref=$(dist3 "$WA" "$WB")
-        echo "  |productA-probeA|=$da |productB-probeB|=$db |productMove|=$dmove |probeMove|=$bref"
-        awk -v d="$da" 'BEGIN{exit !(d+0 <= 1.0)}' && ok "at tick A the product is within 1.0 unit of the entity world" || bad "at tick A |product-probe|=$da > 1.0"
-        awk -v d="$db" 'BEGIN{exit !(d+0 <= 1.0)}' && ok "at tick B the product is within 1.0 unit of the entity world" || bad "at tick B |product-probe|=$db > 1.0"
-        awk -v a="$dmove" -v b="$bref" 'BEGIN{d=a-b; if(d<0)d=-d; exit !(d <= 1.0)}' \
-          && ok "the product displacement matches the entity's within 1.0 ($dmove vs $bref)" \
-          || bad "product displacement $dmove does not match entity displacement $bref (tolerance 1.0)"
-        awk -v d="$bref" 'BEGIN{exit !(d+0 > 0.01)}' && ok "the followed entity moves between A and B ($bref)" || bad "the followed entity does not move between A and B ($bref): the displacement assertion would be vacuous"
-      fi
+      da=$(dist3 "$OA" "$WA")
+      db=$(dist3 "$OB" "$WB")
+      dmove=$(dist3 "$OA" "$OB")
+      bref=$(dist3 "$WA" "$WB")
+      echo "  |productA-probeA|=$da |productB-probeB|=$db |productMove|=$dmove |probeMove|=$bref"
+      awk -v d="$da" 'BEGIN{exit !(d+0 <= 1.0)}' && ok "at tick A the product is within 1.0 unit of the entity world" || bad "at tick A |product-probe|=$da > 1.0"
+      awk -v d="$db" 'BEGIN{exit !(d+0 <= 1.0)}' && ok "at tick B the product is within 1.0 unit of the entity world" || bad "at tick B |product-probe|=$db > 1.0"
+      awk -v a="$dmove" -v b="$bref" 'BEGIN{d=a-b; if(d<0)d=-d; exit !(d <= 1.0)}' \
+        && ok "the product displacement matches the entity's within 1.0 ($dmove vs $bref)" \
+        || bad "product displacement $dmove does not match entity displacement $bref (tolerance 1.0)"
+      awk -v d="$bref" 'BEGIN{exit !(d+0 > 0.01)}' && ok "the followed entity moves between A and B ($bref)" || bad "the followed entity does not move between A and B ($bref): the displacement assertion would be vacuous"
     fi
   fi
+fi
 fi
 
 echo "== 4. pause freezes, seek restores =="
@@ -408,7 +460,12 @@ CAP_A="$OUT/frozen-a.bmp"; CAP_A2="$OUT/frozen-a2.bmp"; CAP_B="$OUT/moved-b.bmp"
 {
   echo "pause"
   echo "seek $TICK_A"
-  echo "frames 8"
+  # Let the paused scene settle before the first capture. At 8 frames a seek's
+  # camera/HUD state can still differ by a few pixels (measured at playback
+  # 2643: 3 px), while at 24 frames frozen-a, frozen-a2 and after-seek-a are
+  # byte-identical and the frame at B still differs. The 16-frame gap between
+  # the two paused captures is unchanged, so the freeze assertion is intact.
+  echo "frames 24"
   echo "capture $(win_path "$CAP_A") frozen-a"
   echo "frames 16"
   echo "capture $(win_path "$CAP_A2") frozen-a2"

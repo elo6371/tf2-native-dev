@@ -1,0 +1,295 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index 58c2276e..d18a9ea3 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -30,6 +30,7 @@
+ #include "viewmodel.h"
+ #include "entity_model.h"
+ #include "entity_interp_view.h"
++#include "entity_transform_track.h"
+ #include "entity_overlay.h"
+ // T61.1 review 2, P1: the id->colour mapping and its 255 ceiling live in one
+ // place so the product and the gate cannot disagree about the encoding.
+@@ -1034,6 +1035,177 @@ bool readIntSlot(const tf2::native::EntityState& state, const char* suffix, std:
+   return true;
+ }
+ 
++// DB-4a (2026-12-02): the per-tick dynamic-brush pose. Brush vertices are
++// Source model space, so the entity pose is the plain m_vecOrigin/m_angRotation
++// transform composed up the moveparent chain -- NOT
++// EntityModelResolver::extractTransform and NOT the entity-model path's
++// -0.1/centre normalisation (DB-2 sections 2.2 and 4.5). m_angEyeAngles is
++// deliberately never read: it belongs to players, not brushes.
++bool readDynamicBrushAngles(const tf2::native::EntityState& state, float out[3]) {
++  const std::vector<tf2::native::PropertyCandidate> ranked =
++      tf2::native::rankPropertyCandidates(state, "m_angRotation");
++  if (ranked.empty()) return false;
++  const auto found = state.properties.find(ranked.front().name);
++  if (found == state.properties.end()) return false;
++  const tf2::native::EntityPropertyValue& value = found->second;
++  if (value.type == tf2::native::SendPropType::Vector) {
++    out[0] = value.x; out[1] = value.y; out[2] = value.z;
++    return true;
++  }
++  if (value.type == tf2::native::SendPropType::VectorXY) {
++    out[0] = value.x; out[1] = value.y; out[2] = 0.0f;
++    return true;
++  }
++  return false;
++}
++
++// A missing m_nModelIndex is not a mismatch (DB-2 section 4.4/risk 6): the
++// class name already bound the entity, so absence is reported as "no token".
++bool readDynamicBrushModelIndex(const tf2::native::EntityState& state, std::int32_t& out) {
++  const std::vector<tf2::native::PropertyCandidate> ranked =
++      tf2::native::rankPropertyCandidates(state, "m_nModelIndex");
++  if (ranked.empty()) return false;
++  const auto found = state.properties.find(ranked.front().name);
++  if (found == state.properties.end()) return false;
++  const tf2::native::EntityPropertyValue& value = found->second;
++  if (value.type == tf2::native::SendPropType::Int) {
++    out = static_cast<std::int32_t>(value.intValue);
++    return true;
++  }
++  if (value.type == tf2::native::SendPropType::Float) {
++    out = static_cast<std::int32_t>(value.x);
++    return true;
++  }
++  return false;
++}
++
++// DB-2 section 4.4: m_nModelIndex indexes the demo's modelprecache, and a
++// brush model's precache string is "*N" where N is the dmodel index the parse
++// recorded. Parsing the token is the binding test; the precache INDEX is not N.
++bool parseDynamicBrushModelToken(const std::string& path, std::int32_t& out) {
++  if (path.size() < 2 || path[0] != '*') return false;
++  std::int64_t value = 0;
++  for (std::size_t i = 1; i < path.size(); ++i) {
++    if (path[i] < '0' || path[i] > '9') return false;
++    value = value * 10 + static_cast<int>(path[i] - '0');
++    if (value > 0x7fffffff) return false;
++  }
++  out = static_cast<std::int32_t>(value);
++  return true;
++}
++
++// The BSP key is the LINK_ENTITY_TO_CLASS name; the demo's server class table
++// carries the C++ class instead. This table is the Source mapping read from
++// tf2_src on 2026-12-02 (bmodels.cpp:115/460, doors.cpp:95/100/1342,
++// func_break.cpp:136, func_movelinear.cpp:24/25/30, physobj.cpp:370,
++// props.cpp:5504, tf/func_respawnroom.cpp:372, trains.cpp:1233). Only classes
++// in bspBrushDynamicClassNames() have a row here.
++bool serverClassMatchesDynamicBrush(const std::string& bspClass, const std::string& serverClass) {
++  struct Pair { const char* bsp; const char* server; };
++  static const Pair kPairs[] = {
++    {"func_wall_toggle", "CFuncWallToggle"},
++    {"func_door", "CBaseDoor"},
++    {"func_door_rotating", "CRotDoor"},
++    {"func_movelinear", "CFuncMoveLinear"},
++    {"func_water", "CBaseDoor"},
++    {"func_water_analog", "CFuncMoveLinear"},
++    {"momentary_door", "CFuncMoveLinear"},
++    {"func_rotating", "CFuncRotating"},
++    {"func_tracktrain", "CFuncTrackTrain"},
++    {"func_breakable", "CBreakable"},
++    {"func_physbox", "CPhysBox"},
++    {"func_physbox_multiplayer", "CPhysBoxMultiplayer"},
++    {"func_respawnroomvisualizer", "CFuncRespawnRoomVisualizer"},
++  };
++  for (const Pair& pair : kPairs) {
++    if (bspClass == pair.bsp) return serverClass == pair.server;
++  }
++  return false;
++}
++
++// Euler degrees to the row-major 3x4 the world pass composes with: the same
++// rotation rows buildEntityModelInstanceRows produces for source model space,
++// with no translation (the caller writes it).
++void dynamicBrushRotationRows(const float angles[3], float rows[12]) {
++  constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
++  const float sp = std::sin(angles[0] * kDegToRad), cp = std::cos(angles[0] * kDegToRad);
++  const float sy = std::sin(angles[1] * kDegToRad), cy = std::cos(angles[1] * kDegToRad);
++  const float sr = std::sin(angles[2] * kDegToRad), cr = std::cos(angles[2] * kDegToRad);
++  const float m00 = cp * cy, m01 = sr * sp * cy + cr * -sy, m02 = cr * sp * cy + sr * sy;
++  const float m10 = cp * sy, m11 = sr * sp * sy + cr * cy, m12 = cr * sp * sy + -sr * cy;
++  const float m20 = -sp, m21 = sr * cp, m22 = cr * cp;
++  rows[0] = m00; rows[1] = m02; rows[2] = m01;
++  rows[4] = m10; rows[5] = m12; rows[6] = m11;
++  rows[8] = m20; rows[9] = m22; rows[10] = m21;
++}
++
++// DB-4a: composed absolute pose of one dynamic brush model -- the translation
++// the gate compares against demo_open_probe --parent-rows. Refusals are named
++// so a bind-refused row says which rule rejected it.
++bool composeDynamicBrushPose(const std::vector<tf2::native::EntityState>& states,
++    std::size_t entityIndex, float rows[12], std::string& refusal) {
++  rows[0] = 1.0f; rows[1] = 0.0f; rows[2] = 0.0f; rows[3] = 0.0f;
++  rows[4] = 0.0f; rows[5] = 1.0f; rows[6] = 0.0f; rows[7] = 0.0f;
++  rows[8] = 0.0f; rows[9] = 0.0f; rows[10] = 1.0f; rows[11] = 0.0f;
++  std::vector<std::size_t> chain;
++  std::size_t current = entityIndex;
++  for (std::size_t depth = 0; ; ++depth) {
++    if (current >= states.size() || states[current].classId < 0) {
++      refusal = "no-entity"; return false;
++    }
++    if (depth >= 32 || std::find(chain.begin(), chain.end(), current) != chain.end()) {
++      refusal = "parent-cycle"; return false;
++    }
++    chain.push_back(current);
++    std::int32_t parent = 0;
++    bool hasParent = readIntSlot(states[current], "moveparent", parent);
++    if (!hasParent) hasParent = readIntSlot(states[current], "m_hMoveParent", parent);
++    const std::uint32_t parentBits = static_cast<std::uint32_t>(parent);
++    if (!hasParent || parentBits == 0x1fffffu || parentBits == 0xffffffffu) break;
++    std::int32_t attachment = 0;
++    const bool hasAttachment = readIntSlot(states[current], "m_iParentAttachment", attachment);
++    if (hasAttachment && attachment > 0) { refusal = "parent-attachment"; return false; }
++    current = static_cast<std::size_t>(parentBits & 0x7ffu);
++  }
++  for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
++    float origin[3] = {0.0f, 0.0f, 0.0f};
++    if (!tf2::native::readEntityTransformOrigin(states[*it], origin)) {
++      refusal = "no-origin"; return false;
++    }
++    float angles[3] = {0.0f, 0.0f, 0.0f};
++    const bool hasAngles = readDynamicBrushAngles(states[*it], angles);
++    float local[12] = {1.0f, 0.0f, 0.0f, 0.0f,
++                       0.0f, 1.0f, 0.0f, 0.0f,
++                       0.0f, 0.0f, 1.0f, 0.0f};
++    if (hasAngles) dynamicBrushRotationRows(angles, local);
++    local[3] = origin[0]; local[7] = origin[1]; local[11] = origin[2];
++    float composed[12] = {0.0f, 0.0f, 0.0f, 0.0f,
++                          0.0f, 0.0f, 0.0f, 0.0f,
++                          0.0f, 0.0f, 0.0f, 0.0f};
++    for (int row = 0; row < 3; ++row) {
++      for (int column = 0; column < 3; ++column) {
++        for (int k = 0; k < 3; ++k) {
++          composed[row * 4 + column] += rows[row * 4 + k] * local[k * 4 + column];
++        }
++      }
++      composed[row * 4 + 3] = rows[row * 4 + 3];
++      for (int k = 0; k < 3; ++k) {
++        composed[row * 4 + 3] += rows[row * 4 + k] * local[k * 4 + 3];
++      }
++    }
++    for (int k = 0; k < 12; ++k) rows[k] = composed[k];
++  }
++  for (int k = 0; k < 12; ++k) {
++    if (!std::isfinite(rows[k])) { refusal = "pose-not-finite"; return false; }
++  }
++  // DB-4a mutation anchor (plan section 3.3): zeroing this translation makes
++  // the dynamic-brush transform identity in translation.
++  float origin[3] = {rows[3], rows[7], rows[11]};
++  rows[3] = origin[0]; rows[7] = origin[1]; rows[11] = origin[2];
++  refusal.clear();
++  return true;
++}
++
+ // N12-C step 2: ask the per-tick camera row track for this scene tick's eye.
+ //
+ // The track holds one row per data packet, stamped with the packet's final server
+@@ -14910,6 +15082,104 @@ bool outlineVertexExtent = false;
+               pose.origin, bracket.hasOrigin, pose.angles, bracket.hasAngles);
+         }
+       }
++      // DB-4a (2026-12-02): one pose row per dynamic brush model per NEW scene
++      // tick, emitted after CA-02c's write-back so it reports the values every
++      // consumer sees. Guarded by the switch, a known scene tick and a resolved
++      // snapshot; a paused demo never enters this block, so the pose freezes.
++      // A row here is a reading, not a draw: pvs/frustum stay 1 until DB-4b.
++      //
++      // BINDING (DB-2 4.4): the wire identity of a brush model is
++      // m_nModelIndex -> modelprecache -> "*N", where N is the dmodel index the
++      // parse recorded. The BSP lump index is only a hint: on pl_upward the two
++      // orders diverge (BSP entity 742 is a func_door while edict 742 is a
++      // different class), so the join is by token and the row reports the
++      // ACTUAL snapshot index it bound to. An entity whose m_nModelIndex is
++      // absent falls back to the parse-time hint -- absent is not a mismatch.
++      if (worldDynamicBrushRequested && sceneTickKnown && sceneTickResolved) {
++        std::unordered_map<std::int32_t, std::int32_t> brushEntityByModel;
++        brushEntityByModel.reserve(displayMap.dynamicBrushModels.size() * 2u + 1u);
++        for (std::size_t slot = 0; slot < currentEntityStates.size(); ++slot) {
++          const auto& slotState = currentEntityStates[slot];
++          if (slotState.classId < 0) continue;
++          std::int32_t modelIndex = 0;
++          if (!readDynamicBrushModelIndex(slotState, modelIndex)) continue;
++          if (modelIndex < 1 || modelIndex > 0xffff) continue;
++          const auto precache = demoNetworkSummary.modelPrecache.find(
++              static_cast<std::uint16_t>(modelIndex));
++          if (precache == demoNetworkSummary.modelPrecache.end()
++              || precache->second.empty()) continue;
++          std::int32_t token = 0;
++          if (!parseDynamicBrushModelToken(precache->second, token)) continue;
++          if (brushEntityByModel.find(token) == brushEntityByModel.end()) {
++            brushEntityByModel.emplace(token, static_cast<std::int32_t>(slot));
++          }
++        }
++        for (const auto& dynamic : displayMap.dynamicBrushModels) {
++          const char* refused = nullptr;
++          std::string poseRefusal;
++          float rows[12] = {1.0f, 0.0f, 0.0f, 0.0f,
++                            0.0f, 1.0f, 0.0f, 0.0f,
++                            0.0f, 0.0f, 1.0f, 0.0f};
++          float angleValues[3] = {0.0f, 0.0f, 0.0f};
++          std::int32_t effects = 0;
++          bool effectsPresent = false;
++          std::int32_t reportEntity = dynamic.entityIndex;
++          std::size_t entityIndex = 0u;
++          bool haveEntity = false;
++          const auto binding = brushEntityByModel.find(dynamic.modelIndex);
++          if (binding != brushEntityByModel.end()) {
++            entityIndex = static_cast<std::size_t>(binding->second);
++            reportEntity = binding->second;
++            haveEntity = true;
++          } else if (dynamic.entityIndex >= 0
++                     && static_cast<std::size_t>(dynamic.entityIndex) < currentEntityStates.size()) {
++            entityIndex = static_cast<std::size_t>(dynamic.entityIndex);
++            haveEntity = true;
++          }
++          if (!haveEntity) {
++            refused = "no-entity";
++          } else {
++            const auto& state = currentEntityStates[entityIndex];
++            const std::string* serverName = nullptr;
++            if (state.classId >= 0) {
++              for (const auto& schema : demoNetworkSummary.serverClassSchemas) {
++                if (schema.id == static_cast<std::uint32_t>(state.classId)) {
++                  serverName = &schema.name;
++                  break;
++                }
++              }
++            }
++            if (state.classId < 0 || serverName == nullptr || serverName->empty()) {
++              refused = "no-class";
++            } else if (!serverClassMatchesDynamicBrush(dynamic.className, *serverName)) {
++              refused = "class-mismatch";
++            } else if (!composeDynamicBrushPose(currentEntityStates, entityIndex, rows, poseRefusal)) {
++              refused = poseRefusal.c_str();
++            } else {
++              (void)readDynamicBrushAngles(state, angleValues);
++              effectsPresent = readIntSlot(state, "m_fEffects", effects);
++            }
++          }
++          if (refused != nullptr) {
++            traceFmt("brush: dyn bind-refused model=*%d ent=%d class=%s reason=%s",
++              dynamic.modelIndex, reportEntity,
++              dynamic.className.empty() ? "(none)" : dynamic.className.c_str(), refused);
++            continue;
++          }
++          const bool hidden = effectsPresent && (effects & 0x20) != 0;
++          traceFmt("brush: dyn model=*%d ent=%d class=%s origin=%.4f,%.4f,%.4f"
++                   " angles=%.4f,%.4f,%.4f effects=0x%x hidden=%d draw=%d"
++                   " pvs=1 frustum=1 faces=%d tris=%zu",
++            dynamic.modelIndex, reportEntity,
++            dynamic.className.empty() ? "(none)" : dynamic.className.c_str(),
++            static_cast<double>(rows[3]), static_cast<double>(rows[7]),
++            static_cast<double>(rows[11]),
++            static_cast<double>(angleValues[0]), static_cast<double>(angleValues[1]),
++            static_cast<double>(angleValues[2]),
++            static_cast<unsigned int>(effects), hidden ? 1 : 0, hidden ? 0 : 1,
++            dynamic.faceCount, dynamic.triangleCount);
++        }
++      }
+       // ---- P4: the gameplay-effects reading for this scene tick ---------------
+       // Read once, from the snapshot just resolved; the tint below, the draw list
+       // at the end of the scene block and the per-frame first-person glow all use
