@@ -59,7 +59,7 @@ FOOT_CAMERA=${A11_FOOT_CAMERA:-}
 # alpha is anim-off + posegrid at 64161; beta is the product default (legacy
 # animation) + outline at 26866. A11 must leave both byte-identical.
 ALPHA_PIN=${A11_ALPHA_PIN:-68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b}
-BETA_PIN=${A11_BETA_PIN:-b4da48ee990baf893793a8bc52d11977ee479c52ce5e3dec2ae6cdd24e182f3b}
+BETA_PIN=${A11_BETA_PIN:-4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5}
 WINDOW=${A11_WINDOW:-14000,16000}
 TIMEOUT=${A11_TIMEOUT:-1200}
 GUARD=${A11_GUARD:-/d/TF2_Native_Worktrees/_shared/bmp-guard.py}

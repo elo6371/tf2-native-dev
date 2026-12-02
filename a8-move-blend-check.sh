@@ -46,7 +46,7 @@ ALPHA_TICK=${A8_ALPHA_TICK:-64161}
 PIN2_TICK=${A8_PIN2_TICK:-26866}
 # The registered families (D84-7-PIN-REREGISTRATION-PLAN §1.2/§1.3).
 ALPHA_PIN=${A8_ALPHA_PIN:-68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b}
-BETA_PIN=${A8_BETA_PIN:-b4da48ee990baf893793a8bc52d11977ee479c52ce5e3dec2ae6cdd24e182f3b}
+BETA_PIN=${A8_BETA_PIN:-4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5}
 TIMEOUT=${A8_TIMEOUT:-1200}
 GUARD=${A8_GUARD:-/d/TF2_Native_Worktrees/_shared/bmp-guard.py}
 PY=${A8_PYTHON:-C:/Users/Administrator/.workbuddy-ai/binaries/python/versions/3.13.12/python.exe}

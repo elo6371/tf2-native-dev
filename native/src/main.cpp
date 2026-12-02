@@ -21,6 +21,7 @@
 #include "demo_tick_audit.h"
 #include "audio_player.h"
 #include "effects_timeline.h"
+#include "bullet_tracer.h"
 #include "gameplay_effects.h"
 #include "playback_hud.h"
 #include "model_loader.h"
@@ -28,6 +29,7 @@
 // and the published reading cannot disagree.
 #include "material_slot_resolution.h"
 #include "viewmodel.h"
+#include "viewmodel_switch.h"
 #include "entity_model.h"
 #include "entity_interp_view.h"
 #include "entity_transform_track.h"
@@ -114,7 +116,10 @@
 #include "main_cli.h"
 #include "playback_state.h"
 #include "main_hud.h"
+#include "crosshair_overlay.h"
 #include "target_identity.h"
+// SET-1 (wiring for F): the owned settings panel and its runtime bindings.
+#include "settings_panel.h"
 // E9: the minimap panel's tables, projection and frame hand-off. Header-only by
 // design -- the product does not link src/minimap.cpp (that object belongs to the
 // probe target), so the drawing half calls the inline rules the header carries.
@@ -3269,6 +3274,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return 0;
   }
   case WM_COMMAND: {
+    // SET-1 (wiring for F): the owned settings panel's one command entry point.
+    if (tf2::native::main_internal::handleSettingsPanelCommand(window,
+          GetModuleHandleW(nullptr), static_cast<int>(LOWORD(wParam)))) {
+      return 0;
+    }
     // T50: a text field owns the keyboard while it has focus, and this is where
     // that state is decided. The edit control's own notifications are the
     // authority (no polling, no subclass): every key path in the window
@@ -3500,6 +3510,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (wParam == VK_RETURN) return 0;
     return DefWindowProcW(window, message, wParam, lParam);
   case WM_KEYDOWN: {
+    // SET-1 (wiring for F): Ctrl+, opens the owned settings panel. Checked before
+    // the repeat filter because isSettingsPanelOpenHotkey rejects repeats itself.
+    if (tf2::native::main_internal::handleSettingsPanelKeyDown(window,
+          GetModuleHandleW(nullptr), wParam, lParam)) {
+      return 0;
+    }
     // Toggle commands must be edge-triggered; Windows may repeat WM_KEYDOWN
     // while a key is held, which otherwise flips state several times. 'P' is
     // in this list for the same reason: a held P would flip pause every repeat,
@@ -4119,6 +4135,19 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     }
   }
   auto persistent = tf2::native::loadSettings();
+  // SET-1 (wiring for F): an ini that asked for the first-person bundle seeds
+  // the runtime here, before the argument loop below -- a flag passed on the
+  // command line therefore still wins over the stored value, and a legacy file
+  // that never carried the key leaves the compiled default alone.
+  {
+    tf2::native::SettingsRuntimeBindings settingsStartup;
+    settingsStartup.firstPerson = &tf2::native::main_internal::g_cliFirstPerson;
+    settingsStartup.gestureLayer = &tf2::native::main_internal::g_cliGestureLayer;
+    settingsStartup.footOrientation = &tf2::native::main_internal::g_cliFootOrientation;
+    settingsStartup.switchAnimation = &tf2::native::main_internal::g_cliSwitchAnimation;
+    settingsStartup.bulletTracer = &tf2::native::main_internal::g_cliBulletTracer;
+    tf2::native::applyGivenFeatureSettingsToRuntime(persistent, settingsStartup);
+  }
   // T50: the durable camera state, read from the same file. A settings file that
   // does not exist leaves both at their compiled defaults -- which is what makes
   // "--settings-file <new path>" a hermetic run with no bookmarks and the shipped
@@ -4413,16 +4442,16 @@ bool outlineVertexExtent = false;
   // or "the two frames differ" measures a default change instead of the attach.
   bool playerWeaponAttachEnabled = false;
   bool playerWeaponAttachArgumentRejected = false;
-  // task-41: third-person cosmetic cosmetics, OFF by default, for the same two
-  // reasons the attach above is off. (1) A drawn cosmetic REPLACES the standalone
-  // instance of the same wearable entity, so switching this on changes the picture
-  // of every dressed player. (2) `off` is the A/B control: it has to be the frame
-  // every existing gate was captured on, so "the two frames differ" measures the
-  // cosmetic and not a default change. The off path draws nothing new, prints no
-  // new ledger line and allocates no bone matrix -- the flag is read at exactly
-  // three sites and every one of them is a test on this enum.
-  enum class CosmeticsMode { Off, Basic };
-  CosmeticsMode cosmeticsMode = CosmeticsMode::Off;
+  // A16 (2026-12-02): player cosmetics, ON by default per the owner ruling.
+  // The switch lives in main_cli.h as g_cliCosmetics so the draw site, this
+  // parser and the startup settings read agree on one value. `--cosmetics on`
+  // is an alias of the historical `basic`; `--cosmetics off` keeps the pre-A16
+  // picture. `cosmeticsCliGiven` separates "the command line asked" from "the
+  // settings file supplied the value" -- only the former makes the exit-save
+  // write the key (settings_store.cpp's asked rule).
+  // The OFF path enters no cosmetic pre-pass, prints no ledger line, allocates
+  // no bone matrix and pushes no draw: the switch is tested at every entry.
+  bool cosmeticsCliGiven = false;
   bool cosmeticsArgumentRejected = false;
   std::size_t viewModelBoneLimit = 0;   // 0 = upload the whole table
   // Which model the first-person pass draws.
@@ -5199,23 +5228,26 @@ bool outlineVertexExtent = false;
         continue;
       }
 
-      // task-41: --cosmetics off|basic. A ladder arm for the reason the blocks
-      // above state: the else-if chain is at the compiler nesting limit (C1061).
+      // task-41/A16: --cosmetics on|basic|off. A ladder arm for the reason the
+      // blocks above state: the else-if chain is at the compiler nesting limit
+      // (C1061). `on` is an alias of the historical `basic`; both draw the
+      // wearables, and the two spellings stay accepted so existing gates and
+      // scripts keep working unchanged.
       //
-      // A value is REQUIRED and an unreadable one is REFUSED, not defaulted. `off`
-      // is the value every pinned capture on this tree was taken with, so a run
-      // whose value could not be read must fail rather than pick one: picking
-      // `off` would make a mistyped `--cosmetics basik` look like a clean baseline
-      // re-run, and picking `basic` would move a baseline someone else compares
-      // against.
+      // A value is REQUIRED and an unreadable one is REFUSED, not defaulted. A
+      // silent fallback would make a mistyped `--cosmetics basik` measure a
+      // default instead of the arm the caller asked for, and an on/off
+      // comparison would then compare nothing.
       if (wcscmp(arguments[i], L"--cosmetics") == 0) {
         if (i + 1 < argumentCount) {
           const wchar_t* value = arguments[i + 1];
-          if (wcscmp(value, L"basic") == 0) {
-            cosmeticsMode = CosmeticsMode::Basic;
+          if (wcscmp(value, L"on") == 0 || wcscmp(value, L"basic") == 0) {
+            tf2::native::main_internal::g_cliCosmetics = true;
+            cosmeticsCliGiven = true;
             ++i;
           } else if (wcscmp(value, L"off") == 0) {
-            cosmeticsMode = CosmeticsMode::Off;
+            tf2::native::main_internal::g_cliCosmetics = false;
+            cosmeticsCliGiven = true;
             ++i;
           } else {
             cosmeticsArgumentRejected = true;
@@ -6472,6 +6504,18 @@ bool outlineVertexExtent = false;
   if (g_cliWorldLightsBspGiven) persistent.render.worldlightsBsp = g_cliWorldLightsBspRequested;
   // CA-03: same cluster, same reason -- applied after `--quality` replaced settings.
   if (g_cliWorldLightmapEncodeGiven) persistent.render.worldLightmapEncodeGamma = g_cliWorldLightmapEncodeRequested;
+  // A16 (2026-12-02): the startup value. The command line wins; without it the
+  // settings file's `cosmetics` key (default true) supplies the value. Applied
+  // here, after the argument loop and after `--quality` may have replaced
+  // RenderSettings wholesale, for the same reason every switch in this cluster
+  // is applied here rather than at parse time. The field is copied back so the
+  // exit-save persists an explicit --cosmetics decision (the "asked" rule in
+  // settings_store.cpp decides whether the key is written at all).
+  if (!cosmeticsCliGiven) {
+    tf2::native::main_internal::g_cliCosmetics = persistent.render.cosmetics;
+  }
+  persistent.render.cosmetics = tf2::native::main_internal::g_cliCosmetics;
+  if (cosmeticsCliGiven) persistent.cosmeticsGiven = true;
   if (worldSpecularGiven) persistent.render.specular = worldSpecularRequested;
   if (worldBumpGiven) persistent.render.bumpMapping = worldBumpRequested;
   if (worldMaterialBumpGiven) persistent.render.materialBump = worldMaterialBumpRequested;
@@ -6577,8 +6621,36 @@ bool outlineVertexExtent = false;
     // task-41: same rule as the switches above, and it matters more here: this
     // switch decides whether a second draw happens at all, and a silent fallback
     // would make an on/off comparison measure nothing.
-    OutputDebugStringW(L"TF2 Demo Player: invalid --cosmetics; it takes off or basic and nothing else.\n");
+    OutputDebugStringW(L"TF2 Demo Player: invalid --cosmetics; it takes on, basic or off and nothing else.\n");
     return 13;
+  }
+  // SET-1 (wiring for F): the panel's runtime targets. The first-person bundle is
+  // ONE checkbox for three flags; A13/A15/A16 are individual switches. All are
+  // live pointers, so a checkbox toggles the same value the CLI writes.
+  {
+    tf2::native::SettingsRuntimeBindings settingsBindings;
+    settingsBindings.firstPerson = &tf2::native::main_internal::g_cliFirstPerson;
+    settingsBindings.gestureLayer = &tf2::native::main_internal::g_cliGestureLayer;
+    settingsBindings.footOrientation = &tf2::native::main_internal::g_cliFootOrientation;
+    settingsBindings.switchAnimation = &tf2::native::main_internal::g_cliSwitchAnimation;
+    settingsBindings.bulletTracer = &tf2::native::main_internal::g_cliBulletTracer;
+    settingsBindings.cosmetics = &tf2::native::main_internal::g_cliCosmetics;
+    settingsBindings.onToggled = [&settingsBindings](
+        const char* key, bool value, bool saved) {
+      const int switchRuntime = settingsBindings.switchAnimation
+        ? (*settingsBindings.switchAnimation ? 1 : 0) : -1;
+      const int tracerRuntime = settingsBindings.bulletTracer
+        ? (*settingsBindings.bulletTracer ? 1 : 0) : -1;
+      traceFmt("settings: toggle key=%s value=%d saved=%d firstPerson=%d gesture=%d foot=%d"
+        " switch=%d tracer=%d cosmetics=%d",
+        key ? key : "-", value ? 1 : 0, saved ? 1 : 0,
+        tf2::native::main_internal::g_cliFirstPerson ? 1 : 0,
+        tf2::native::main_internal::g_cliGestureLayer ? 1 : 0,
+        tf2::native::main_internal::g_cliFootOrientation ? 1 : 0,
+        switchRuntime, tracerRuntime,
+        tf2::native::main_internal::g_cliCosmetics ? 1 : 0);
+    };
+    tf2::native::bindSettingsPanelContext(&persistent, settingsBindings);
   }
   if (persistent.render.modelLightingTrace
       && persistent.render.modelLighting == tf2::native::RenderSettings::ModelLightingMode::Off) {
@@ -6718,7 +6790,7 @@ bool outlineVertexExtent = false;
   DemoSessionRequest demoRequest{commandDemo, candidates, commandTfRoot,
     persistent.tfRoot, nativeUi, g_timelineReview, g_timelineReviewOffset,
     g_timelineReviewOpenedByArgument, demoTickAuditRequested, analysisScanEnabled,
-    cosmeticsMode == CosmeticsMode::Basic || tickPhasePure, tickPhasePure,
+    tf2::native::main_internal::g_cliCosmetics || tickPhasePure, tickPhasePure,
     tf2::native::main_internal::g_cliEntityInterp,
     tf2::native::main_internal::g_cliEntityInterpTrace,
     resultsSelectCli, g_cliHudReview, g_cliHudTimelineFocus};
@@ -7314,7 +7386,7 @@ bool outlineVertexExtent = false;
     // on the owner's skeleton, and the loader's metadata is gone by the time the
     // draw loop runs. Kept only when the switch is on: an `off` run must not pay
     // for a table nothing reads.
-    if (cosmeticsMode == CosmeticsMode::Basic) {
+    if (tf2::native::main_internal::g_cliCosmetics) {
       entityWearableBindingsByCacheKey[cacheKey] =
         tf2::native::wearableBoneBindings(metadata.bones);
     }
@@ -10842,6 +10914,23 @@ bool outlineVertexExtent = false;
     viewModelWeaponMeshBufferPath = uploaded ? path : std::string();
     return uploaded;
   };
+  // A13: the first-person weapon-switch state machine. It is owned here, beside
+  // the two viewmodel caches, because its identity is the ViewModel entity's
+  // m_hWeapon and the arms model path -- both re-derived from the same snapshot
+  // those caches read. `lastBinding` points into viewModelAnimations' stable
+  // node-based storage, so the previous weapon's holster sequence can be looked
+  // up on the frame the weapon entity changes.
+  struct WeaponSwitchRuntime {
+    tf2::native::WeaponSwitchState state;
+    const tf2::native::AnimationBinding* lastBinding = nullptr;
+    std::string lastArmsPath;
+    std::uint32_t lastViewEntity = 0;
+    bool hasLastViewEntity = false;
+    tf2::native::WeaponSwitchPhase lastPhase = tf2::native::WeaponSwitchPhase::None;
+    std::int32_t lastLoggedTick = -1;
+    std::size_t traceLines = 0;
+  };
+  WeaponSwitchRuntime weaponSwitch;
   if (viewModelRequested) {
     const std::string relative = normalizedModelPath(commandViewModel.string(), assets.tfDirectory);
     // The stored setting is the source of truth; --viewmodel-fov is an explicit
@@ -16475,7 +16564,7 @@ bool outlineVertexExtent = false;
           return value.find("%s") != std::string::npos
             || value.find('%') != std::string::npos;
         };
-        if (cosmeticsMode == CosmeticsMode::Basic && sceneTickResolved) {
+        if (tf2::native::main_internal::g_cliCosmetics && sceneTickResolved) {
           tf2::native::WearableTableRequest cosmeticRequest;
           cosmeticRequest.tick = resolvedSceneTick;
           cosmeticRequest.schema = itemSchema.get();
@@ -16566,7 +16655,7 @@ bool outlineVertexExtent = false;
             ++attachSkippedStandalone;
             continue;
           }
-          if (cosmeticsMode == CosmeticsMode::Basic
+          if (tf2::native::main_internal::g_cliCosmetics
               && cosmeticOwnedEntities.count(static_cast<std::int32_t>(instance.entityIndex))) {
             // task-41, T83 shape: this wearable is about to ride its owner's
             // skeleton. Drawing it here as well would put the same hat on the map
@@ -17877,7 +17966,7 @@ bool outlineVertexExtent = false;
             //   worldRenderable = noOwnerBody + templateRefused + noMesh
             //                     + drawn + overBudget + poseUnavailable.
             const auto notePiecesWithoutOwnerPose = [&]() {
-              if (cosmeticsMode != CosmeticsMode::Basic) return;
+              if (!tf2::native::main_internal::g_cliCosmetics) return;
               const auto owned = cosmeticsByOwner.find(
                 static_cast<std::int32_t>(instance.entityIndex));
               if (owned != cosmeticsByOwner.end()) {
@@ -18355,7 +18444,7 @@ bool outlineVertexExtent = false;
                 // bone -- measured origin/angles on every wearable instance of this
                 // recording is 0,0,0, so there is no other placement to fall back
                 // to, and placing by them would stand the hat on the map origin.
-                if (cosmeticsMode == CosmeticsMode::Basic) {
+                if (tf2::native::main_internal::g_cliCosmetics) {
                   const auto ownedCosmetics =
                     cosmeticsByOwner.find(static_cast<std::int32_t>(instance.entityIndex));
                   if (ownedCosmetics != cosmeticsByOwner.end()) {
@@ -18697,17 +18786,24 @@ bool outlineVertexExtent = false;
             } else if (attachWanted) {
               ++attachPoseMissing;
             }
-            // task-41: the pieces ride AFTER their body and after its weapon, so
-            // the body keeps the draw index (and the debug entity id) it had before
-            // this feature existed. A piece with no slot left is counted, not
-            // dropped quietly -- an unhatted player and a budget refusal look
+            // task-41/A16: the pieces ride AFTER their body and after its weapon,
+            // so the body keeps the draw index (and the debug entity id) it had
+            // before this feature existed. A piece with no slot left is counted,
+            // not dropped quietly -- an unhatted player and a budget refusal look
             // identical in a frame, and only the counter tells them apart.
-            for (auto& cosmeticDraw : cosmeticDraws) {
-              if (cosmeticDrawn < cosmeticBudget) {
-                draws.push_back(std::move(cosmeticDraw));
-                ++cosmeticDrawn;
-              } else {
-                ++cosmeticOverBudget;
+            //
+            // A16: the DRAW ENTRY itself is behind the switch, not just the fill
+            // above. With `--cosmetics off` the vector is empty anyway, but a
+            // gate that mutates the fill must not leave this loop able to submit
+            // a stale piece: the submission is the operation the toggle names.
+            if (tf2::native::main_internal::g_cliCosmetics) {
+              for (auto& cosmeticDraw : cosmeticDraws) {
+                if (cosmeticDrawn < cosmeticBudget) {
+                  draws.push_back(std::move(cosmeticDraw));
+                  ++cosmeticDrawn;
+                } else {
+                  ++cosmeticOverBudget;
+                }
               }
             }
           } else if (fallbackMarkers.size() < 32) {
@@ -18902,7 +18998,7 @@ bool outlineVertexExtent = false;
           // after every upload site and after the instance list -- not here, where it
           // would duplicate the same account from a half-built frame.)
         }
-        if (cosmeticsMode == CosmeticsMode::Basic) {
+        if (tf2::native::main_internal::g_cliCosmetics) {
           // task-41 RECONCILIATION. The two identities the ledger promises are
           // closed here, not hoped for:
           //   worldRenderable = noOwnerBody + templateRefused + noMesh + demand
@@ -18920,7 +19016,7 @@ bool outlineVertexExtent = false;
             cosmeticPoseUnavailable += cosmeticDemand - cosmeticAccounted;
           }
         }
-        if (cosmeticsMode == CosmeticsMode::Basic) {
+        if (tf2::native::main_internal::g_cliCosmetics) {
           // task-41. One reading per frame, every count additive, and the same
           // vocabulary the weapon attach uses (drawn / poseUnavailable /
           // overBudget) so a reviewer reads one dialect for both riders.
@@ -19354,6 +19450,78 @@ bool outlineVertexExtent = false;
           animationInput.hasModelIndex = readSlotValue("m_nModelIndex", modelIndex);
           animationInput.modelIndex = animationInput.hasModelIndex
             ? static_cast<int>(modelIndex) : -1;
+        }
+        // ---- A13: holster / deploy override --------------------------------
+        // The switch identity is the ViewModel entity's m_hWeapon, the same
+        // handle findViewModelWeaponBodyInput walks, and the arms path is the
+        // model the entity's own m_nModelIndex names. On a change the pure
+        // state machine owns both the sequence and the cycle for the length of
+        // the previous weapon's holster clip followed by the new weapon's draw
+        // clip; between switches it releases ownership so the recorded
+        // m_nSequence path below is exactly what it was before A13.
+        if (tf2::native::main_internal::g_cliSwitchAnimation) {
+          if (weaponSwitch.hasLastViewEntity && lookup.viewEntity != weaponSwitch.lastViewEntity) {
+            // A spectate target change is a different player, not a weapon
+            // switch in the middle of this one.
+            tf2::native::resetWeaponSwitchState(weaponSwitch.state);
+            weaponSwitch.lastBinding = nullptr;
+            weaponSwitch.lastArmsPath.clear();
+          }
+          weaponSwitch.lastViewEntity = lookup.viewEntity;
+          weaponSwitch.hasLastViewEntity = true;
+
+          const auto switchWeapon = tf2::native::findViewModelWeaponBodyInput(
+            currentEntityStates, demoNetworkSummary.serverClassSchemas,
+            lookup.input.entityIndex, animationInput.entityModelPath,
+            demoNetworkSummary.modelPrecache);
+          const std::int32_t switchWeaponEntity = switchWeapon.weaponEntityPresent
+            ? switchWeapon.weaponEntityIndex : -1;
+
+          tf2::native::AnimationInputStatus switchStatus =
+            tf2::native::AnimationInputStatus::ModelMissing;
+          std::string switchReason;
+          const tf2::native::AnimationBinding* switchBinding =
+            !animationInput.entityModelPath.empty()
+            ? viewModelAnimations.resolve(animationInput.entityModelPath, switchStatus, switchReason)
+            : nullptr;
+
+          const auto switchOutcome = tf2::native::advanceWeaponSwitch(
+            weaponSwitch.state, resolvedSceneTick,
+            static_cast<float>(g_playback.tickRate), switchWeaponEntity,
+            animationInput.entityModelPath, weaponSwitch.lastBinding, switchBinding);
+
+          if ((switchOutcome.triggered
+               || switchOutcome.phase != weaponSwitch.lastPhase)
+              && weaponSwitch.traceLines < 128) {
+            ++weaponSwitch.traceLines;
+            traceFmt("scene: weaponSwitch tick=%d phase=%s triggered=%d prevWeapon=%d weapon=%d holsterSeq=%d holsterTicks=%d deploySeq=%d deployTicks=%d cycle=%.3f model=%s binding=%s",
+              static_cast<int>(resolvedSceneTick),
+              tf2::native::weaponSwitchPhaseName(switchOutcome.phase),
+              switchOutcome.triggered ? 1 : 0,
+              weaponSwitch.state.prevWeaponEntityIndex,
+              switchWeaponEntity,
+              weaponSwitch.state.holsterSequence,
+              weaponSwitch.state.holsterDurationTicks,
+              weaponSwitch.state.deploySequence,
+              weaponSwitch.state.deployDurationTicks,
+              static_cast<double>(switchOutcome.activeCycle),
+              animationInput.entityModelPath.empty()
+                ? "-" : animationInput.entityModelPath.c_str(),
+              switchBinding != nullptr ? "ok" : switchReason.c_str());
+          }
+          weaponSwitch.lastPhase = switchOutcome.phase;
+
+          if (switchOutcome.overrideActive) {
+            animationInput.hasSequence = true;
+            animationInput.sequence = switchOutcome.activeSequence;
+            // The transition owns the cursor: the cycle comes from elapsed
+            // ticks, not from the entity's last-written sequence tick.
+            animationInput.sequenceStartTick = -1;
+            animationInput.hasCycle = true;
+            animationInput.cycle = switchOutcome.activeCycle;
+          }
+          weaponSwitch.lastBinding = switchBinding;
+          weaponSwitch.lastArmsPath = animationInput.entityModelPath;
         }
         // The override, applied after the entity has been read so it REPLACES a
         // value rather than supplying one: with the flag set the line reports the
@@ -19844,6 +20012,26 @@ bool outlineVertexExtent = false;
         renderer.setProjectileTrackPoints(track, sceneTick);
       }
       hudTrajectoryVertices = renderer.projectileTrackVertexCount();
+      // A15: hitscan bullet tracers, fed from the decoded CTEFireBullets events
+      // and independent of the observed projectile track above. When the setting
+      // is false the list is empty and setBulletTracerSegments leaves the pass
+      // with zero vertices, so the frame is what it was before this feature.
+      {
+        tf2::native::BulletTracerBuildRequest tracerRequest;
+        tf2::native::BulletTracerBuildStats tracerStats{};
+        std::vector<tf2::native::BulletTracerSegment> tracerSegments;
+        if (persistent.render.bulletTracer && sceneTickKnown) {
+          tracerSegments = tf2::native::buildBulletTracerSegments(
+            effectTimeline, currentEntityStates, sceneTick,
+            static_cast<double>(g_playback.tickRate), tracerRequest, &tracerStats);
+        }
+        renderer.setBulletTracerSegments(tracerSegments, sceneTick);
+        traceFmt("tracer: tick=%d segments=%zu window=%d events=%zu expired=%zu missing=%zu filter=%zu",
+          static_cast<int>(sceneTick), tracerSegments.size(),
+          static_cast<int>(tracerStats.windowTicks), tracerStats.eventsInWindow,
+          tracerStats.skippedExpired, tracerStats.skippedMissingFields,
+          tracerStats.skippedFilter);
+      }
       lastSceneTick = g_playback.tick;
       traceCheckpoint("scene: done");
     }
@@ -20134,6 +20322,14 @@ bool outlineVertexExtent = false;
           static_cast<int>(g_sceneResolvedServerTick), g_activePane);
       }
     }
+    // A17 (2026-12-02): push this frame's first-person crosshair state before
+    // the HUD block consumes it. --debug-camera and chase are FreeLook-class
+    // lenses (chaseCameraActive is the same predicate the body-hiding rule
+    // uses), so neither may draw the crosshair even when g_cameraMode still
+    // reports FirstPerson. --first-person off and --hud-off suppress it.
+    hudSetCrosshairActive(g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
+      && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson && !hudOffCli,
+      window);
     {
       FramePanels framePanels{window, nativeUi, hudState, currentEntityStates,
         demoNetworkSummary, demoHeader, g_spectateDirector,

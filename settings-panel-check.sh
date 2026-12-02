@@ -463,13 +463,13 @@ else
   grep -qa '^switchAnimation=0' "$TOGGLE_INI" || toggle_ok=0
   grep -qa '^bulletTracer=0' "$TOGGLE_INI" || toggle_ok=0
   grep -qa '^cosmetics=1' "$TOGGLE_INI" || toggle_ok=0
-  grep -qa 'settings: toggle key=firstPersonBundle value=0 saved=1 firstPerson=0 gesture=0 foot=0 switch=-1 tracer=-1 cosmetics=0' "$TOGGLE_TRACE" || toggle_ok=0
-  grep -qa 'settings: toggle key=firstPersonBundle value=1 saved=1 firstPerson=1 gesture=1 foot=1 switch=-1 tracer=-1 cosmetics=0' "$TOGGLE_TRACE" || toggle_ok=0
-  grep -qa 'settings: toggle key=switchAnimation value=0 saved=1 .*switch=-1' "$TOGGLE_TRACE" || toggle_ok=0
-  grep -qa 'settings: toggle key=bulletTracer value=0 saved=1 .*tracer=-1' "$TOGGLE_TRACE" || toggle_ok=0
+  grep -qa 'settings: toggle key=firstPersonBundle value=0 saved=1 firstPerson=0 gesture=0 foot=0 switch=1 tracer=1 cosmetics=1' "$TOGGLE_TRACE" || toggle_ok=0
+  grep -qa 'settings: toggle key=firstPersonBundle value=1 saved=1 firstPerson=1 gesture=1 foot=1 switch=1 tracer=1 cosmetics=1' "$TOGGLE_TRACE" || toggle_ok=0
+  grep -qa 'settings: toggle key=switchAnimation value=0 saved=1 .*switch=0' "$TOGGLE_TRACE" || toggle_ok=0
+  grep -qa 'settings: toggle key=bulletTracer value=0 saved=1 .*tracer=0' "$TOGGLE_TRACE" || toggle_ok=0
   grep -qa 'settings: toggle key=cosmetics value=1 saved=1 .*cosmetics=1' "$TOGGLE_TRACE" || toggle_ok=0
   if [ "$toggle_drive_rc" -eq 0 ] && [ "$toggle_rc" -eq 0 ] && [ "$toggle_ok" -eq 1 ]; then
-    say_ok "B toggle wrote the ini and hot-applied (bundle=3 flags; stored-only placeholders report -1)"
+    say_ok "B toggle wrote the ini and hot-applied (bundle=3 flags; A13/A15 pointers live)"
   else
     echo "  TOGGLE=no drive_rc=$toggle_drive_rc product_rc=$toggle_rc ok=$toggle_ok"
     say_fail "B toggle did not write/hot-apply as expected"
