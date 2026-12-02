@@ -23,7 +23,12 @@
 #      - --debug-camera suppresses crosshair (protects alpha/beta pins);
 #      - --chase-camera suppresses crosshair;
 #   5. Resolution scaling (--window-size 1920x1080):
-#      - size=72 at (960, 540) with zero differing pixels outside the 1080p box.
+#      - the crosshair grows with the CLIENT height and stays centred, with zero
+#        differing pixels outside the 1080p box.
+#   --window-size and TF2_NATIVE_WINDOW_SIZE pin the OUTER window (W1), so the
+#   client is 1264x681 for a 1280x720 request and 1904x1041 for a 1920x1080
+#   request at DPI 96. Expected size/centre/probes are derived from the trace's
+#   client rect; the pure geometry self-test above pins the 32/480 rule itself.
 #   6. --mutation: drops the center dot or outline in crosshair_overlay.cpp and
 #      requires the gate to go red, then restores byte-identically via gl_restore.
 #
@@ -238,6 +243,15 @@ capture_at_tick() { # capture_at_tick <name> <target_tick> [extra_args...]
   local trace="$SCRATCH/$name.trace"
   local log="$SCRATCH/$name.log"
   local attempt rc ftick
+  # CLAUDE rule: every arm names --window-size 1280x720 and --quality. The
+  # 1080p arm supplies its own --window-size, so do not duplicate that flag.
+  # The pre-scan takes the last --window-size; the fixture already writes the
+  # standard preset, and --quality standard names it explicitly.
+  local extra=(--quality standard) have_size=0 arg
+  for arg in "$@"; do
+    [ "$arg" = "--window-size" ] && have_size=1
+  done
+  [ "$have_size" -eq 1 ] || extra=(--window-size 1280x720 "${extra[@]}")
   for attempt in 1 2 3 4 5 6; do
     rm -f "$bmp" "$trace"
     TF2_NATIVE_TRACE="$(cygpath -m "$trace")" timeout -k 5 "$RUN_TIMEOUT" "$EXE_ABS" \
@@ -246,7 +260,7 @@ capture_at_tick() { # capture_at_tick <name> <target_tick> [extra_args...]
       --settings-file "$ISO_SETTINGS" --ui-settings-file "$ISO_UI" \
       --playback-speed 8 --capture-tick "$target" \
       --capture-frame "$(cygpath -m "$bmp")" \
-      "$@" > "$log" 2>&1
+      "$@" "${extra[@]}" > "$log" 2>&1
     rc=$?
     ftick=$(grep -oE 'capture: wrote tick=[0-9]+' "$trace" 2>/dev/null | tail -1 | cut -d= -f2 || true)
     if [ "$rc" -eq 0 ] && [ "$ftick" = "$TICK" ] && [ -s "$bmp" ]; then
@@ -283,6 +297,7 @@ fi
 echo "=== 3. trace and pixel verification ==="
 verify_captures() {
 "$PY" - "$SCRATCH" <<'PYEOF'
+import math
 import os
 import re
 import struct
@@ -360,15 +375,32 @@ tr_dbg = read_trace("debug_cam")
 tr_chase = read_trace("chase_cam")
 tr_1080 = read_trace("res_1080")
 
+def cround(value):
+    # C++ std::round is half away from zero; Python's round() is half to even,
+    # which would disagree at a 0.5 pixel such as client height 681 / 2.
+    return int(math.floor(value + 0.5))
+
+def window_rect(trace):
+    m = re.search(r"window: created outer=(\d+)x(\d+) client=(\d+)x(\d+)", trace)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+def expected_size(client_height):
+    return max(16, cround(client_height * 32.0 / 480.0))
+
 m_on = re.search(r"hud: crosshair active=1 primitives=(\d+) size=(\d+) center=(\d+),(\d+) box=(\d+),(\d+),(\d+),(\d+) client=(\d+)x(\d+)", tr_on)
 check(m_on is not None, "fp_on trace has hud: crosshair active=1 (without --hud-live)")
-box_720 = (616, 336, 48, 48)
-cx_720, cy_720, size_720 = 640, 360, 48
+box_720 = (615, 327, 35, 28)
+cx_720, cy_720, size_720, cw_720, ch_720 = 632, 341, 45, 1264, 681
 if m_on:
-    prims, size_720, cx_720, cy_720, bx, by, bw, bh, cw, ch = [int(x) for x in m_on.groups()]
+    prims, size_720, cx_720, cy_720, bx, by, bw, bh, cw_720, ch_720 = [int(x) for x in m_on.groups()]
     box_720 = (bx, by, bw, bh)
-    check(size_720 == 48 and cx_720 == 640 and cy_720 == 360 and cw == 1280 and ch == 720,
-          f"fp_on 720p metrics size={size_720} center={cx_720},{cy_720} client={cw}x{ch}")
+    win = window_rect(tr_on)
+    want_size = expected_size(ch_720)
+    check(win == (1280, 720, cw_720, ch_720),
+          f"fp_on window outer=1280x720 client={cw_720}x{ch_720} (trace says {win})")
+    check(size_720 == want_size and cx_720 == cround(cw_720 * 0.5)
+          and cy_720 == cround(ch_720 * 0.5),
+          f"fp_on metrics size={size_720} (expect {want_size}) center={cx_720},{cy_720} client={cw_720}x{ch_720}")
 
 check("hud: crosshair active=1" not in tr_off, "--hud-off has no crosshair active=1")
 check("hud: crosshair active=1" in tr_live and "hud: live " in tr_live and "enabled=1" in tr_live,
@@ -378,12 +410,20 @@ check("hud: crosshair active=1" not in tr_dbg, "--debug-camera has no crosshair 
 check("hud: crosshair active=1" not in tr_chase, "--chase-camera has no crosshair active=1")
 
 m_1080 = re.search(r"hud: crosshair active=1 primitives=\d+ size=(\d+) center=(\d+),(\d+) box=(\d+),(\d+),(\d+),(\d+) client=(\d+)x(\d+)", tr_1080)
-box_1080 = (924, 504, 72, 72)
+box_1080 = (925, 499, 54, 44)
+cx1080, cy1080, s1080, cw_1080, ch_1080 = 952, 521, 69, 1904, 1041
 if m_1080:
-    s1080, cx1080, cy1080, bx, by, bw, bh, cw, ch = [int(x) for x in m_1080.groups()]
+    s1080, cx1080, cy1080, bx, by, bw, bh, cw_1080, ch_1080 = [int(x) for x in m_1080.groups()]
     box_1080 = (bx, by, bw, bh)
-    check(s1080 == 72 and cx1080 == 960 and cy1080 == 540 and cw == 1920 and ch == 1080,
-          f"1080p metrics size={s1080} center={cx1080},{cy1080} client={cw}x{ch}")
+    win = window_rect(tr_1080)
+    want_size = expected_size(ch_1080)
+    check(win == (1920, 1080, cw_1080, ch_1080),
+          f"1080p window outer=1920x1080 client={cw_1080}x{ch_1080} (trace says {win})")
+    check(s1080 == want_size and cx1080 == cround(cw_1080 * 0.5)
+          and cy1080 == cround(ch_1080 * 0.5),
+          f"1080p metrics size={s1080} (expect {want_size}) center={cx1080},{cy1080} client={cw_1080}x{ch_1080}")
+    check(s1080 > size_720,
+          f"crosshair scales with resolution ({s1080}px at client height {ch_1080} > {size_720}px at {ch_720})")
 else:
     check(False, "1080p trace has hud: crosshair active=1")
 
@@ -398,32 +438,49 @@ check(ins >= 80 and out == 0, f"fp_on vs fp_hudoff: insideDiff={ins} outsideDiff
 is_white = lambda p: p[0] >= 250 and p[1] >= 250 and p[2] >= 250
 is_black = lambda p: p[0] <= 10 and p[1] <= 10 and p[2] <= 10
 
+# Probe offsets follow the measured sizePx (the client-derived size), not the
+# requested outer window. [DA] arc radius ratio 0.34, half-angle 55 degrees,
+# stroke = 2/32 of size, outline = floor(size/32), dot = 2/32 of size.
+dot_w = max(2, cround(size_720 * 2.0 / 32.0))
+outline_px = max(1, int(math.floor(size_720 / 32.0)))
+arc_radius = cround(size_720 * 0.34)
+dot_black_off = (dot_w - 1) // 2 + outline_px
+arc_black_off = arc_radius + outline_px + 1
+tip_dy = cround(arc_radius * math.sin(math.radians(55.0)))
+tip_dx = cround(arc_radius * math.cos(math.radians(55.0)))
+
 check(is_white(rgb(img_on, cx_720, cy_720)), f"center dot ({cx_720},{cy_720}) is white {rgb(img_on, cx_720, cy_720)}")
-check(is_black(rgb(img_on, cx_720 - 2, cy_720)) and is_black(rgb(img_on, cx_720 + 2, cy_720)),
-      "center dot has black outline horizontally")
-check(is_black(rgb(img_on, cx_720, cy_720 - 2)) and is_black(rgb(img_on, cx_720, cy_720 + 2)),
-      "center dot has black outline vertically")
+check(is_black(rgb(img_on, cx_720 - dot_black_off, cy_720))
+      and is_black(rgb(img_on, cx_720 + dot_black_off, cy_720)),
+      f"center dot has black outline horizontally (cx+-{dot_black_off})")
+check(is_black(rgb(img_on, cx_720, cy_720 - dot_black_off))
+      and is_black(rgb(img_on, cx_720, cy_720 + dot_black_off)),
+      f"center dot has black outline vertically (cy+-{dot_black_off})")
 
-# Arcs at midline (radius = 48 * 0.34 = 16.32 -> dist 16)
-check(is_white(rgb(img_on, cx_720 - 16, cy_720)) and is_white(rgb(img_on, cx_720 + 16, cy_720)),
-      "left '(' and right ')' arc midlines are white at cx+-16")
-check(is_black(rgb(img_on, cx_720 - 18, cy_720)) and is_black(rgb(img_on, cx_720 + 18, cy_720)),
-      "left '(' and right ')' arc midlines have black outer outline")
+# Arcs at midline (radius = size * 0.34 rounded)
+check(is_white(rgb(img_on, cx_720 - arc_radius, cy_720))
+      and is_white(rgb(img_on, cx_720 + arc_radius, cy_720)),
+      f"left '(' and right ')' arc midlines are white at cx+-{arc_radius}")
+check(is_black(rgb(img_on, cx_720 - arc_black_off, cy_720))
+      and is_black(rgb(img_on, cx_720 + arc_black_off, cy_720)),
+      f"left '(' and right ')' arc midlines have black outer outline (cx+-{arc_black_off})")
 
-# Inward curvature: at top tip (y=cy-13=347), cx+-10 is drawn whereas cx+-16 matches fp_hudoff
-check(rgb(img_on, cx_720 - 10, cy_720 - 13) != rgb(img_off, cx_720 - 10, cy_720 - 13)
-      and rgb(img_on, cx_720 + 10, cy_720 - 13) != rgb(img_off, cx_720 + 10, cy_720 - 13),
-      "arcs curve inward at top tips (cx+-10, cy-13 lit)")
-check(rgb(img_on, cx_720 - 16, cy_720 - 13) == rgb(img_off, cx_720 - 16, cy_720 - 13)
-      and rgb(img_on, cx_720 + 16, cy_720 - 13) == rgb(img_off, cx_720 + 16, cy_720 - 13),
-      "arcs curve away from straight vertical (cx+-16, cy-13 untouched)")
+# Inward curvature: the top tip sits at cy - radius*sin(55) and cx +- radius*cos(55),
+# while the midline distance (cx +- radius) is untouched at that row.
+tip_y = cy_720 - tip_dy
+check(rgb(img_on, cx_720 - tip_dx, tip_y) != rgb(img_off, cx_720 - tip_dx, tip_y)
+      and rgb(img_on, cx_720 + tip_dx, tip_y) != rgb(img_off, cx_720 + tip_dx, tip_y),
+      f"arcs curve inward at top tips (cx+-{tip_dx}, cy-{tip_dy} lit)")
+check(rgb(img_on, cx_720 - arc_radius, tip_y) == rgb(img_off, cx_720 - arc_radius, tip_y)
+      and rgb(img_on, cx_720 + arc_radius, tip_y) == rgb(img_off, cx_720 + arc_radius, tip_y),
+      f"arcs curve away from straight vertical (cx+-{arc_radius}, cy-{tip_dy} untouched)")
 
 # Coexistence with --hud-live
 check(is_white(rgb(img_live, cx_720, cy_720))
-      and is_white(rgb(img_live, cx_720 - 16, cy_720))
-      and is_white(rgb(img_live, cx_720 + 16, cy_720)),
+      and is_white(rgb(img_live, cx_720 - arc_radius, cy_720))
+      and is_white(rgb(img_live, cx_720 + arc_radius, cy_720)),
       "--hud-live keeps center dot and arcs")
-hdr_ins, _ = diff_counts(img_live, img_off, (0, 20, 1280, 68))
+hdr_ins, _ = diff_counts(img_live, img_off, (0, 20, cw_720, 68))
 check(hdr_ins > 20, f"--hud-live header text also rendered (headerDiff={hdr_ins})")
 
 # Suppression controls
@@ -442,7 +499,8 @@ img_1080 = read_bmp(os.path.join(scratch, "res_1080.bmp"))
 img_1080_off = read_bmp(os.path.join(scratch, "res_1080_hudoff.bmp"))
 ins_1080, out_1080 = diff_counts(img_1080, img_1080_off, box_1080)
 check(ins_1080 >= 150 and out_1080 == 0, f"1080p vs --hud-off: insideDiff={ins_1080} outsideDiff={out_1080}")
-check(is_white(rgb(img_1080, 960, 540)), f"1080p center (960,540) is white {rgb(img_1080, 960, 540)}")
+check(is_white(rgb(img_1080, cx1080, cy1080)),
+      f"1080p center ({cx1080},{cy1080}) is white {rgb(img_1080, cx1080, cy1080)}")
 
 if failures:
     sys.exit(1)
