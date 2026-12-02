@@ -194,7 +194,9 @@ void printSummary(const DemoNetworkSummary& summary) {
   std::cout << "instance_baselines=" << summary.instanceBaselineEntryCount
             << " baseline_applied=" << summary.instanceBaselineAppliedCount
             << " baseline_misses=" << summary.instanceBaselineLookupMisses
-            << " baseline_apply_failures=" << summary.instanceBaselineApplyFailures << "\n";
+            << " baseline_apply_failures=" << summary.instanceBaselineApplyFailures
+            << " instance_baseline_updates=" << summary.instanceBaselineUpdateCount
+            << " instance_baseline_table_id=" << summary.instanceBaselineTableId << "\n";
 
   std::cout << "active_entities=" << summary.activeEntityCount
             << " max_active_entities=" << summary.maxActiveEntityCount << "\n";

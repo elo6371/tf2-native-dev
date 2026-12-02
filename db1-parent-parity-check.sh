@@ -22,6 +22,11 @@
 #   3  demo_open_probe emits a 'parent_rows tick=... rows=...' summary for every
 #      tick the reference names, and at least one 'parent_row' row. A missing
 #      summary/row is a FAIL, never an empty comparison.
+#   3b The two lifecycle readings the unpaired rows are classified against:
+#      entity 605/476 resolve before the wire's explicit-delete list (server
+#      tick 11390) and are absent after it; entity 1055 merges the class-303
+#      baseline created by svc_UpdateStringTable (origin 0,0,0 parent 8) at the
+#      two ticks the reference names it as CTFShotgunBuildingRescue.
 #   4  The comparator's verdict is exactly DB1-PARENT-PARITY=PASS (rc 0). Its
 #      full PASS condition is: every reference row paired and within 1.0 unit,
 #      AND over == unpaired == product_only == 0. product_only (rows the product
@@ -261,6 +266,71 @@ else
     bad "probe wrote no parent_row lines (fail-closed: an empty dump is not a pass)"
   fi
 fi
+
+echo "== 3b. DB-1 lifecycle pins (B: explicit delete, C: instance-baseline update) =="
+# B -- entity 605 (CDynamicProp) and its parent 476 (CBaseDoor) are alive at the
+# first checkpoint (net tick 11057, packet 1) and resolved there; the wire's
+# explicit-delete list names BOTH at server tick 11390 / packet 334
+# (SV_WriteDeletions, engine/sv_ents_write.cpp:813-857; consumed by
+# engine/client.cpp:1313-1323 ReadDeletions). The product applies that list, so
+# 605/476 are absent at every later tick. The DB-1 reference harness keeps them
+# only because it ignores packet.removed_entities -- the analyser's own
+# recording handler forgets them (work/_refs_demostf is not the harness:
+# src/player/recording.rs:1097-1099). This pins the product's lifecycle reading
+# so a change that stops applying the delete list (or stops resolving the
+# pre-delete checkpoint) is named.
+LIFE_DUMP="$OUT/lifecycle-early-rows.txt"
+life_rc=0
+timeout 1800 "$PROBE" --scan --parent-rows 11389 --tf-root "$TF_WIN" "$DEMO_WIN" > "$LIFE_DUMP" 2> "$LIFE_DUMP.err" || life_rc=$?
+if [ "$life_rc" -ne 0 ]; then
+  bad "B lifecycle probe rc=$life_rc (stderr: $LIFE_DUMP.err)"
+else
+  alive=$(awk -F'\t' '$1=="parent_row" && $2==11389 && $4==605 && $5=="CDynamicProp" && $9==476 && $11==1 && $12=="762.0000,544.0000,710.0000"' "$LIFE_DUMP" | head -1)
+  if [ -n "$alive" ]; then
+    ok "B 605 alive at resolved tick 11057: parent=476 world=762.0000,544.0000,710.0000"
+  else
+    bad "B 605 not resolved under parent 476 before the explicit delete (first checkpoint lost or baseline/parent decode broke)"
+  fi
+fi
+removed_rows=0
+for t in 11871 39704 79235; do
+  n=$(awk -F'\t' -v t="$t" '$1=="parent_row" && $2==t && ($4==605 || $4==476){n++} END{print n+0}' "$DUMP")
+  removed_rows=$((removed_rows + n))
+done
+if [ "$removed_rows" -eq 0 ]; then
+  ok "B 605/476 absent at 11871/39704/79235 (explicit-delete list at server tick 11390 is applied)"
+else
+  bad "B 605/476 present in $removed_rows rows after the explicit delete (the delete list is no longer applied)"
+fi
+
+# C -- class 303 (CTFShotgunBuildingRescue) has no baseline at signon. Source
+# creates it when the first instance enters the PVS (SV_EnsureInstanceBaseline,
+# engine/sv_packedentities.cpp:63-98), and the demo carries it as
+# svc_UpdateStringTable in the SAME packet as entity 1055's EnterPVS. The Enter
+# itself carries no props (they equal the baseline), so m_vecOrigin=(0,0,0) and
+# m_hMoveParent=8 exist only if the update-string-table entry was filed before
+# the entity decode. Both reference rows are world-parented to entity 8.
+C_FAIL=0
+for spec in "11871:622.2500,1069.8750,558.6250" "39704:-93.2500,-171.0000,720.0000"; do
+  t=${spec%%:*}
+  want=${spec#*:}
+  row=$(awk -F'\t' -v t="$t" '$1=="parent_row" && $2==t && $4==1055 && $5=="CTFShotgunBuildingRescue"' "$DUMP" | head -1)
+  if [ -z "$row" ]; then bad "C 1055@$t row missing"; C_FAIL=1; continue; fi
+  origin=$(printf '%s\n' "$row" | cut -f6)
+  parent=$(printf '%s\n' "$row" | cut -f9)
+  okflag=$(printf '%s\n' "$row" | cut -f11)
+  world=$(printf '%s\n' "$row" | cut -f12)
+  if [ "$origin" != "0.0000,0.0000,0.0000" ]; then bad "C 1055@$t origin=$origin want 0.0000,0.0000,0.0000 (class baseline m_vecOrigin not merged)"; C_FAIL=1; fi
+  if [ "$parent" != "8" ]; then bad "C 1055@$t parentIndex=$parent want 8 (class baseline moveparent not merged)"; C_FAIL=1; fi
+  if [ "$okflag" != "1" ]; then bad "C 1055@$t ok=$okflag want 1"; C_FAIL=1; fi
+  # Same 1.0-unit acceptance the comparator applies; the world itself is checked
+  # there too, but this pins it even if the row were later dropped from pairing.
+  world_ok=$(printf '%s\n' "$row" | awk -F'\t' -v want="$want" '
+    { n=split($12,p,","); m=split(want,w,","); if (n!=3 || m!=3) { print 0; exit }
+      d=sqrt((p[1]-w[1])^2+(p[2]-w[2])^2+(p[3]-w[3])^2); print (d<=1.0 ? 1 : 0) }')
+  if [ "$world_ok" != "1" ]; then bad "C 1055@$t world=$world farther than 1.0 from $want"; C_FAIL=1; fi
+done
+[ "$C_FAIL" -eq 0 ] && ok "C 1055 origin=0,0,0 parent=8 resolved at 11871 and 39704"
 
 echo "== 4. the comparator verdict =="
 REF_WIN="$(win_path "$REFERENCE")"

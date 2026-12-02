@@ -1377,6 +1377,21 @@ struct DemoNetworkSummary {
   std::vector<std::uint32_t> stringTableUpdateIds;
   std::vector<std::uint32_t> stringTableUpdateEntries;
   std::unordered_map<std::uint16_t, std::vector<std::uint8_t>> instanceBaselines;
+  // The `instancebaseline` table is created at signon with the classes the
+  // server already knows, but a class whose first entity enters the PVS later
+  // gets its baseline through svc_UpdateStringTable. Source creates it at that
+  // moment with SV_EnsureInstanceBaseline (engine/sv_packedentities.cpp:63-98),
+  // so the create/update split is an artifact of WHEN the class first appears,
+  // not two different mechanisms. The decoder used to handle only the create
+  // path; the update path therefore dropped baselines such as class 303
+  // (CTFShotgunBuildingRescue) on pl_upward, and the EnterPVS that referenced
+  // them decoded with no origin/parent. These fields let the update branch find
+  // the table and reuse the same entry walker.
+  std::uint32_t instanceBaselineTableId = 0xffffffffu;
+  std::uint32_t instanceBaselineMaxEntries = 0;
+  bool instanceBaselineFixedUserData = false;
+  std::uint32_t instanceBaselineFixedUserDataBits = 0;
+  std::size_t instanceBaselineUpdateCount = 0;
   std::size_t instanceBaselineEntryCount = 0;
   std::size_t instanceBaselineDecodeFailures = 0;
   std::size_t instanceBaselineCompressedCount = 0;

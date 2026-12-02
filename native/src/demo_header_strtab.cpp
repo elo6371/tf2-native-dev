@@ -342,6 +342,16 @@ struct UserInfoSink {
 };
 } // namespace
 
+// Defined after this function (with the other instancebaseline helpers), but the
+// update-string-table branch below needs it for the same reason the create
+// branch does: a class baseline added mid-demo arrives as an update. Declared
+// here rather than moving the definition, so the create/update paths keep one
+// entry-application point.
+namespace {
+bool recordInstanceBaselineEntry(const std::string& text, std::vector<std::uint8_t> raw,
+                                 DemoNetworkSummary& summary);
+}  // namespace
+
 bool readUpdateStringTable(MessageBits& bits, DemoNetworkSummary& summary,
                            std::int32_t packetTick) {
   std::uint32_t tableId = 0;
@@ -399,6 +409,34 @@ bool readUpdateStringTable(MessageBits& bits, DemoNetworkSummary& summary,
                                 summary.userInfoFixedUserData, summary.userInfoFixedUserDataBits,
                                 summary, UserInfoSink{summary, packetTick});
     if (!ok) ++summary.userInfoDecodeFailures;
+  } else if (tableId < 32u && tableId == summary.instanceBaselineTableId) {
+    // A class baseline first needed after signon arrives here. The entry text is
+    // the server class id and the user data is the packed baseline, exactly as
+    // on the create path; reuse the same walker so the two cannot drift
+    // ([DA] demo/parser/handler.rs:172-180 routes CreateStringTable and
+    // UpdateStringTable entries through one handle_string_entry;
+    // [S] engine/sv_packedentities.cpp:83-97 AddString is what creates it).
+    ++summary.instanceBaselineUpdateCount;
+    // Prefer the create's declared max_entries. The dem_stringtables snapshot
+    // repeats only the live count, and if it happened to be seen first the
+    // per-id map could hold that smaller (non-power-of-two) value; the create
+    // branch always overwrites instanceBaselineMaxEntries with the authoritative
+    // width, so it wins whenever a create was seen at all.
+    std::uint32_t maxEntries = summary.instanceBaselineMaxEntries;
+    if (maxEntries == 0) {
+      const auto maxIt = summary.stringTableMaxEntries.find(tableId);
+      if (maxIt != summary.stringTableMaxEntries.end()) maxEntries = maxIt->second;
+    }
+    const auto baselineSink = [&summary](const StringTableEntryView& view) {
+      if (!view.hasUserData) return true;
+      return recordInstanceBaselineEntry(*view.text, *view.userData, summary);
+    };
+    const bool ok = maxEntries != 0
+      && walkStringTablePayload(payload, changedEntries, indexBitsForMaxEntries(maxEntries),
+                                summary.instanceBaselineFixedUserData,
+                                summary.instanceBaselineFixedUserDataBits,
+                                summary, baselineSink);
+    if (!ok) ++summary.instanceBaselineDecodeFailures;
   }
   ++summary.updateStringTableCount;
   return true;
@@ -593,6 +631,22 @@ bool readDemoStringTablesPayload(const std::vector<std::uint8_t>& payload,
       summary.userInfoFixedUserData = false;
       summary.userInfoFixedUserDataBits = 0u;
     }
+    if (name == "instancebaseline" && summary.instanceBaselineTableId == 0xffffffffu) {
+      // Only if no signon svc_CreateStringTable has already named this table.
+      // The demo writes the live string tables twice: the signon block carries
+      // svc_CreateStringTable messages (whose order IS the client table id, and
+      // whose 16-bit max_entries is the update index width), and then the
+      // dem_stringtables snapshot repeats the same names. This function's
+      // running summary.stringTableCount is past the signon block by the time
+      // it sees the snapshot, so using it here would rename table 5 to 5+N and
+      // every svc_UpdateStringTable for the table would miss its own branch.
+      // The signon create is authoritative; the snapshot is only a fallback for
+      // a recording that starts after the creates.
+      summary.instanceBaselineTableId = static_cast<std::uint32_t>(summary.stringTableCount);
+      summary.instanceBaselineMaxEntries = entryCount;
+      summary.instanceBaselineFixedUserData = false;
+      summary.instanceBaselineFixedUserDataBits = 0u;
+    }
     ++summary.stringTableCount;
   }
   return true;
@@ -691,6 +745,21 @@ bool readCreateStringTable(MessageBits& bits, DemoNetworkSummary& summary,
     summary.userInfoMaxEntries = maxEntries;
     summary.userInfoFixedUserData = fixedUserData != 0u;
     summary.userInfoFixedUserDataBits = fixedUserData ? fixedUserDataBits : 0u;
+  } else if (name == "instancebaseline") {
+    // Remember the table so a later svc_UpdateStringTable (a class first seen
+    // mid-demo) files its entries in the same map as this create. The first
+    // create owns the id; a duplicate (the client-side mirror the recorder also
+    // writes through dem_stringtables) must not move it. The create's
+    // max_entries is always authoritative: it is the width
+    // svc_UpdateStringTable's entry indexes are written with
+    // (engine/networkstringtable.cpp:225,530), while the dem_stringtables
+    // snapshot repeats only the live item count.
+    if (summary.instanceBaselineTableId == 0xffffffffu) {
+      summary.instanceBaselineTableId = static_cast<std::uint32_t>(summary.stringTableCount);
+    }
+    summary.instanceBaselineMaxEntries = maxEntries;
+    summary.instanceBaselineFixedUserData = fixedUserData != 0u;
+    summary.instanceBaselineFixedUserDataBits = fixedUserData ? fixedUserDataBits : 0u;
   }
   ++summary.stringTableCount;
   if (summary.stringTableNames.size() < 32) summary.stringTableNames.push_back(name);
