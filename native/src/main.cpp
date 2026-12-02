@@ -6507,47 +6507,11 @@ bool outlineVertexExtent = false;
     candidates.insert(candidates.end(), steamCandidates.begin(), steamCandidates.end());
   }
   if (arguments) LocalFree(arguments);
-  if (!commandDemo.empty()) {
-    // T93-A (T85 defect A): this call's result used to be discarded. A --demo
-    // that could not be opened then produced a normal-looking run -- the default
-    // map loaded, the window opened, no error was printed, exit 0 (measured on
-    // `no-such.dem`, whose name never even appeared in the trace). A named demo
-    // that cannot be opened is a hard refusal, decided HERE: before the window,
-    // before the VPK pass, before the 17-20 s of resource startup the T85 audit
-    // timed. Reported twice, because two callers need different things -- stderr
-    // for a script that only reads exit status and stderr, the trace for the gate.
-    const bool demoOpened = nativeUi.openDemo(commandDemo);
-    if (demoOpened && nativeUi.snapshot().screen == tf2::native::UiScreen::ImportReview) {
-      nativeUi.confirmImport();
-    }
-    if (!demoOpened) {
-      const std::string demoError = nativeUi.snapshot().error;
-      traceFmt("demo: open failed path=%s reason=%s",
-        commandDemo.u8string().c_str(), demoError.c_str());
-      std::fprintf(stderr, "demo open failed: %s: %s\n",
-        commandDemo.u8string().c_str(), demoError.c_str());
-      std::fflush(stderr);
-      return 2;
-    }
-  }
-  const auto assets = tf2::native::AssetRoot::findInstalled(candidates);
-  // T32: the root this run was asked for and the root it resolved to, as two
-  // separate fields. They differ exactly when the request was refused, and the
-  // refusal used to have no reading at all: an explicit --tf-root that did not
-  // exist produced only a title that said the resources were not found, with no
-  // path and no exit status to say which root was tried.
-  traceFmt("resources: requested=%s tf_root=%s valid=%d",
-    commandTfRoot.empty() ? "-" : commandTfRoot.string().c_str(),
-    assets.tfDirectory.empty() ? "-" : assets.tfDirectory.string().c_str(),
-    assets.valid() ? 1 : 0);
-  nativeUi.setTfRoot(assets.valid() ? assets.tfDirectory : persistent.tfRoot);
-  // E11: the class-icon chain reads materials out of this same install.
-  tf2::native::mapOverviewSetTfRoot(assets.valid() ? assets.tfDirectory.string()
-    : persistent.tfRoot.string());
+  tf2::native::AssetRoot assets;
   std::string cacheStatus;
-  const auto cacheDirectory = localCacheDirectory(cacheStatus);
-  std::string hashStatus = commandDemo.empty() ? "missing" : "failed";
-  const std::string demoSha256 = commandDemo.empty() ? std::string{} : sha256File(commandDemo, hashStatus);
+  std::filesystem::path cacheDirectory;
+  std::string hashStatus;
+  std::string demoSha256;
   std::size_t modelCompanionMissing = 0;
   std::size_t modelVpkHits = 0;
   std::size_t modelLooseHits = 0;
@@ -6563,232 +6527,29 @@ bool outlineVertexExtent = false;
   bool modelPosePreflight = false;
   std::string itemSchemaStatus = "missing";
   std::unique_ptr<tf2::native::ItemSchema> itemSchema;
-  if (assets.valid()) {
-    std::string itemSchemaError;
-    itemSchema = tf2::native::ItemSchema::load(
-      assets.tfDirectory / L"scripts/items/items_game.txt", itemSchemaError);
-    if (itemSchema) itemSchemaStatus = "ready";
-  }
   tf2::native::DemoHeader demoHeader;
   tf2::native::DemoIndex demoIndex;
   tf2::native::DemoNetworkSummary demoNetworkSummary;
-  // CA-02c: the bracket index and limits, built only when --entity-interp on.
-  // Both are inert at their defaults; nothing reads them unless enabled.
   tf2::native::EntityInterpIndex g_entityInterpIndex;
   tf2::native::EntityInterpLimits g_entityInterpLimits;
-  // task-35: the audit capture only exists for a run that asked for it, and the
-  // summary holds it behind a pointer, so an ordinary run records no packet row
-  // and no simulation sample.
   tf2::native::DemoTickAuditCapture demoTickAuditCapture;
-  // I3 (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md section 9.4): the analysis screen's
-  // result list reads the same per-tick entity samples the --tick-audit run records, so
-  // the capture is armed here -- before the scan below, which is what records them. An
-  // interactive launch pays for it because that is the screen it will show; a scripted
-  // run (camera script, hidden window, capture tick) does not unless it passes
-  // --analysis-scan, so every existing runner keeps its old load time.
   const bool analysisScanEnabled = analysisScanRequested
       || (cameraScriptPath.empty() && !hiddenWindow && captureTick < 0);
-  if (demoTickAuditRequested || analysisScanEnabled) {
-    demoNetworkSummary.tickAuditCapture = &demoTickAuditCapture;
-    if (analysisScanEnabled) demoTickAuditCapture.enableMotionCensus(true);
-  }
-  // task-41: the wearable slot-lifetime capture. Armed HERE, before the scan
-  // below, for the same reason the audit capture is: the scan is what records the
-  // Enter/Delete that advance a slot's generation, and scanKnownDemoMessages
-  // preserves the pointer across its own summary reset
-  // (native/src/demo_header.cpp:249). Armed only when the switch asked for it, so
-  // an `off` run allocates nothing and records nothing.
-  // D84-3/B3: --tick-phase-pure needs the (slot, generation) that was live at the
-  // DRAWN tick, not the value the counter holds when the scan ends. The capture is
-  // the only per-tick record of those advances, so the pure switch arms it too. An
-  // `off` run keeps the cosmetics-only test and therefore the old pointer state.
   tf2::native::WearableSlotCapture wearableSlotCapture;
-  if (cosmeticsMode == CosmeticsMode::Basic || tickPhasePure) {
-    demoNetworkSummary.wearableSlotCapture = &wearableSlotCapture;
-  }
-  // N12-C step 2: the product's eyes (POV and relay) read the per-tick camera row
-  // track, so the product opts in BEFORE the scan below -- scanKnownDemoMessages
-  // keeps cameraTrackLimits across its own summary reset, so setting it here is
-  // what makes the rows exist. Cost on the POV sample: 300,642 rows x 56 B =
-  // 16.8 MB, capped at maxSamples (400k rows / 22.4 MB).
-  demoNetworkSummary.cameraTrackLimits.enabled = true;
-  // D84-3/X1: the tick-pure phase needs distance BY TICK, and the only honest source
-  // is a table built during the scan -- queryEntitySnapshotAtOrBeforeTick is stale by
-  // design (8 checkpoints x 128 ticks). Armed here, before the scan, for the same
-  // reason as the camera track: scanKnownDemoMessages keeps the limits across its own
-  // summary reset, so setting them here is what makes the rows exist. OFF runs pay
-  // nothing: appendTravelledSamples returns on the first line when disabled.
-  if (tickPhasePure) demoNetworkSummary.travelledTrackLimits.enabled = true;
-  // I3b (design section 9.1): the rows the analysis screen draws, kept past the scan so
-  // --results-select can address them. Empty until a scan ran.
-  g_analysisResultRows.clear();
-  // The queued click. It waits for the frame loop because a seek request is refused
-  // until the demo session is bound; applying it here would spend it on a refusal.
-  g_resultsSelectPending = resultsSelectCli;
-  if (!commandDemo.empty()) {
-    if (tf2::native::parseDemoHeaderFile(commandDemo, demoHeader)) {
-      tf2::native::indexDemoFile(commandDemo, demoHeader, demoIndex);
-      demoNetworkSummary.networkProtocol = demoHeader.networkProtocol;
-      // CA-02c: retention and dormancy must be armed BEFORE the scan, because
-      // the row bits are written as the packets are read.
-      if (tf2::native::main_internal::g_cliEntityInterp) {
-        demoNetworkSummary.entityTransformLimits.enabled = true;
-        tf2::native::setEntityDormantEnabled(demoNetworkSummary, true);
-      }
-      tf2::native::scanKnownDemoMessages(commandDemo, demoIndex, demoNetworkSummary);
-      if (tf2::native::main_internal::g_cliEntityInterp) {
-        g_entityInterpIndex =
-            tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
-        g_entityInterpLimits.enabled = true;
-        g_entityInterpLimits.trace = tf2::native::main_internal::g_cliEntityInterpTrace;
-        traceFmt("interp: index rows=%zu series=%zu",
-                 demoNetworkSummary.entityTransformSamples.size(), g_entityInterpIndex.series.size());
-      }
-      if (demoTickAuditRequested || analysisScanEnabled) {
-        const tf2::native::DemoTickAuditReport demoTickAuditReport =
-            tf2::native::auditDemoTicks(demoHeader, demoIndex, &demoTickAuditCapture);
-        if (demoTickAuditRequested) {
-          for (const std::string& line : tf2::native::formatDemoTickAuditLines(demoTickAuditReport)) {
-            traceFmt("%s", line.c_str());
-          }
-        }
-        if (analysisScanEnabled) {
-          const tf2::native::MotionDetectReport motionReport = tf2::native::detectMotionAnomalies(
-              demoTickAuditCapture.packetRows(), demoTickAuditCapture.motionCensus());
-          for (const std::string& line : tf2::native::formatMotionDetectLines(motionReport)) {
-            traceFmt("%s", line.c_str());
-          }
-          // The shell renders what the product measured: converted once here so the UI
-          // library keeps no dependency on the audit internals.
-          tf2::native::UiMotionAnalysis motionAnalysis;
-          motionAnalysis.valid = true;
-          motionAnalysis.stalls = motionReport.stalls;
-          motionAnalysis.teleports = motionReport.teleports;
-          motionAnalysis.sharpTurns = motionReport.sharpTurns;
-          motionAnalysis.sceneResets = motionReport.sceneResets;
-          motionAnalysis.teleportsOmitted = motionReport.teleportsOmitted;
-          const auto convert = [](const tf2::native::MotionAnomaly& anomaly) {
-            tf2::native::UiMotionAnomaly out;
-            out.kind = static_cast<int>(anomaly.kind);
-            out.startTick = anomaly.startTick;
-            out.endTick = anomaly.endTick;
-            out.durationTicks = anomaly.durationTicks;
-            out.entity = anomaly.entity;
-            out.metric = anomaly.metric;
-            return out;
-          };
-          for (const tf2::native::MotionAnomaly& anomaly : motionReport.anomalies) {
-            motionAnalysis.anomalies.push_back(convert(anomaly));
-          }
-          for (const tf2::native::MotionAnomaly& hint : motionReport.hints) {
-            motionAnalysis.hints.push_back(convert(hint));
-          }
-          nativeUi.setMotionAnalysis(motionAnalysis);
-          traceFmt("analysis: motion anomalies=%zu hints=%zu sceneResets=%zu omitted=%zu",
-              motionAnalysis.anomalies.size(), motionAnalysis.hints.size(),
-              motionAnalysis.sceneResets, motionAnalysis.teleportsOmitted);
-          // I3b (design section 9.1): the result list, built once from the report the
-          // lines above were printed from. Printed here because a scripted run cannot
-          // click a list: --results-select addresses these same rows, and the trace is
-          // the only place the rows can be read back.
-          g_analysisResultRows = tf2::native::buildResultRows(motionAnalysis);
-          constexpr std::size_t kResultRowsPrinted = 24;
-          for (std::size_t row = 0;
-               row < g_analysisResultRows.size() && row < kResultRowsPrinted; ++row) {
-            traceFmt("%s", tf2::native::formatResultRowLine(g_analysisResultRows[row], 66).c_str());
-          }
-          traceFmt("analysis: results rows=%zu printed=%zu", g_analysisResultRows.size(),
-              (std::min)(g_analysisResultRows.size(), kResultRowsPrinted));
-          // I6 (section 9.2): the per-round timeline the workspace draws. Built from the
-          // same pass as above and printed WITHOUT the kill rows: a long recording has
-          // hundreds of kills, and the round rows already carry their counts. The offset
-          // is what a caller needs to turn a server-tick mark into a playback position.
-          const tf2::native::MatchTimelineReport matchTimeline =
-              tf2::native::buildMatchTimeline(demoNetworkSummary, &motionReport);
-          for (const std::string& line : tf2::native::formatMatchTimelineLines(matchTimeline, false)) {
-            traceFmt("%s", line.c_str());
-          }
-          for (const tf2::native::MatchTimelineRound& round : matchTimeline.rounds) {
-            traceFmt("analysis: round index=%d kills=%zu anomalies=%zu window=%d..%d", round.index,
-                round.kills, round.stalls + round.teleports + round.sharpTurns,
-                round.startServerTick, round.endServerTick);
-          }
-          // I6 step 2: hand the same report to the HUD so the strip is drawn from the
-          // measurement this block just printed, never from a second pass.
-          tf2::native::main_internal::hudSetMatchTimeline(matchTimeline);
-          // A3 (section 9.2, the exception track): the same anomalies the shell above was
-          // given, in the strip's own type. One scan, three products -- the shell's list,
-          // the round counts, and the blocks under the track -- so a reader can never see a
-          // red block that the count line does not account for. Empty when nothing was
-          // detected: the lane still draws its base rect, which is the honest reading of
-          // "scanned, found none".
-          std::vector<tf2::native::TimelineHudAnomaly> timelineAnomalies;
-          timelineAnomalies.reserve(motionAnalysis.anomalies.size() + motionAnalysis.hints.size());
-          for (const tf2::native::UiMotionAnomaly& anomaly : motionAnalysis.anomalies) {
-            tf2::native::TimelineHudAnomaly mark;
-            mark.kind = anomaly.kind;
-            mark.startTick = anomaly.startTick;
-            mark.endTick = anomaly.endTick;
-            // A5: the banner names the player and the measured value, so the review list has
-            // to carry them -- the same two numbers the shell's list shows.
-            mark.entity = anomaly.entity;
-            mark.metric = anomaly.metric;
-            timelineAnomalies.push_back(mark);
-          }
-          for (const tf2::native::UiMotionAnomaly& hint : motionAnalysis.hints) {
-            tf2::native::TimelineHudAnomaly mark;
-            mark.kind = hint.kind;
-            mark.startTick = hint.startTick;
-            mark.endTick = hint.endTick;
-            mark.entity = hint.entity;
-            mark.metric = hint.metric;
-            timelineAnomalies.push_back(mark);
-          }
-          tf2::native::main_internal::hudSetTimelineAnomalies(timelineAnomalies);
-          // A5 (section 9.2, 逐条复查): the review walks the SAME list the lane drew, on the
-          // same axis, so "item 3" means one thing in the banner and in the blocks. Bounds
-          // are the report's, so the machine drops what the axis cannot show: on snakewater
-          // that is the 19 marks the lane clips into its after= column, which is why the
-          // banner counts 119 while the lane drew 138. Seeks stay inside the axis.
-          g_timelineReviewOffset = matchTimeline.serverToEntryOffset;
-          g_timelineReview.setAnomalies(timelineAnomalies, matchTimeline.firstServerTick,
-                                        matchTimeline.lastServerTick);
-          // A5: --hud-review parks the banner on one item for a capture. Taken here, once,
-          // because this is the one place that knows both the anomaly list and the offset
-          // that turns a server tick into a playback tick.
-          if (g_cliHudReview >= 0 && !g_timelineReviewOpenedByArgument) {
-            g_timelineReviewOpenedByArgument = true;
-            g_timelineReview.openAt(g_cliHudReview, g_playback.tick + g_timelineReviewOffset);
-            traceFmt("review: active=%d reason=argument index=%d items=%zu savedPlaybackTick=%d",
-                     g_timelineReview.active() ? 1 : 0, g_timelineReview.view().index,
-                     g_timelineReview.itemCount(), static_cast<int>(g_playback.tick));
-          }
-          // A3b: --hud-timeline-focus opens the per-tick row on one exception. Read after
-          // the list is set, because the flag's index means a position in THAT list.
-          if (tf2::native::main_internal::g_cliHudTimelineFocus >= 0) {
-            tf2::native::main_internal::hudSetTimelineFocusIndex(
-                tf2::native::main_internal::g_cliHudTimelineFocus);
-          }
-          // A4 (section 9.2 items 1 and 3): the follow-only layers read the census this
-          // pass just filled, not a second scan. Copied as a value so the strip keeps
-          // describing this demo after the capture is gone, and so a spectator switching
-          // player re-derives instead of rescanning.
-          tf2::native::main_internal::hudSetTimelineMotionCensus(
-              demoTickAuditCapture.motionCensus());
-        }
-      }
-      tf2::native::buildAssetReferenceList(demoNetworkSummary, demoNetworkSummary.assetReferences);
-      for (const auto& reference : demoNetworkSummary.assetReferences) {
-        const auto candidate = tf2::native::ModelLoader::resolveAssetReference(assets, reference, itemSchema.get());
-        if (candidate.resolution == tf2::native::ModelAssetResolution::FoundLoose) ++modelLooseHits;
-        else if (candidate.resolution == tf2::native::ModelAssetResolution::FoundVpk) ++modelVpkHits;
-        else if (candidate.resolution == tf2::native::ModelAssetResolution::Unknown) ++modelUnknownPaths;
-        if (reference.hasItemDefIndex) {
-          if (itemSchema && itemSchema->find(static_cast<int>(reference.itemDefIndex))) ++itemSchemaHits;
-          else ++itemSchemaMisses;
-        }
-      }
-    }
+  DemoSessionRequest demoRequest{commandDemo, candidates, commandTfRoot,
+    persistent.tfRoot, nativeUi, g_timelineReview, g_timelineReviewOffset,
+    g_timelineReviewOpenedByArgument, demoTickAuditRequested, analysisScanEnabled,
+    cosmeticsMode == CosmeticsMode::Basic || tickPhasePure, tickPhasePure,
+    tf2::native::main_internal::g_cliEntityInterp,
+    tf2::native::main_internal::g_cliEntityInterpTrace,
+    resultsSelectCli, g_cliHudReview, g_cliHudTimelineFocus};
+  DemoSession demoSession{assets, cacheStatus, cacheDirectory, hashStatus,
+    demoSha256, itemSchemaStatus, itemSchema, demoHeader, demoIndex, demoNetworkSummary,
+    g_entityInterpIndex, g_entityInterpLimits, demoTickAuditCapture, wearableSlotCapture,
+    modelLooseHits, modelVpkHits, modelUnknownPaths, itemSchemaHits, itemSchemaMisses};
+  if (openDemoSession(demoSession, demoRequest)
+      == DemoSessionStatus::DemoOpenFailed) {
+    return 2;
   }
   // T71/T72: bind the workspace to the demo that was just decoded. Done before
   // the loop so a workspace that failed to load is in the trace before any step

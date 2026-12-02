@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "demo_header.h"
+#include "entity_interp_view.h"
 #include "entity_model.h"
 #include "keybinds.h"
 #include "native_ui.h"
@@ -50,9 +51,11 @@ class Renderer;
 class AudioEventScheduler;
 class SoundEventTimeline;
 class SpectateDirector;
+class ItemSchema;
 struct GameplayFxReading;
 struct AssetRoot;
 struct PersistentSettings;
+class TimelineReviewMachine;
 }  // namespace tf2::native
 
 namespace tf2::native::main_internal {
@@ -268,6 +271,58 @@ struct FramePanels {
   int hudTimelineEntity;
 };
 void pushFramePanels(FramePanels& panels);
+
+// ---------------------------------------------- demo session (G0-4)
+// Moved out of wWinMain (2026-12-02) as pure code motion: demo open, asset root,
+// cache/hash, item schema, header/index/scan, the CA-02c interp index, the
+// analysis pass and the asset-reference loop keep their order (arm-before-scan
+// inside the function). Everything travels by reference because the declarations
+// stay in main and later code reads them; a field-based session would rename
+// ~310 uses, which is a rewrite, not motion.
+struct DemoSession {
+  tf2::native::AssetRoot& assets;
+  std::string& cacheStatus;
+  std::filesystem::path& cacheDirectory;
+  std::string& hashStatus;
+  std::string& demoSha256;
+  std::string& itemSchemaStatus;
+  std::unique_ptr<tf2::native::ItemSchema>& itemSchema;
+  tf2::native::DemoHeader& header;
+  tf2::native::DemoIndex& index;
+  tf2::native::DemoNetworkSummary& networkSummary;
+  tf2::native::EntityInterpIndex& interpIndex;
+  tf2::native::EntityInterpLimits& interpLimits;
+  tf2::native::DemoTickAuditCapture& tickAuditCapture;
+  tf2::native::WearableSlotCapture& wearableSlotCapture;
+  std::size_t& modelLooseHits;
+  std::size_t& modelVpkHits;
+  std::size_t& modelUnknownPaths;
+  std::size_t& itemSchemaHits;
+  std::size_t& itemSchemaMisses;
+};
+
+struct DemoSessionRequest {
+  const std::filesystem::path& demoPath;
+  const std::vector<std::filesystem::path>& candidates;
+  const std::filesystem::path& requestedTfRoot;
+  const std::filesystem::path& fallbackTfRoot;
+  tf2::native::NativeUiController& nativeUi;
+  tf2::native::TimelineReviewMachine& timelineReview;
+  std::int32_t& timelineReviewOffset;
+  bool& timelineReviewOpenedByArgument;
+  bool demoTickAuditRequested;
+  bool analysisScanEnabled;
+  bool wearableCaptureEnabled;
+  bool tickPhasePure;
+  bool entityInterp;
+  bool entityInterpTrace;
+  int resultsSelectCli;
+  int hudReview;
+  int hudTimelineFocus;
+};
+
+enum class DemoSessionStatus { Ok, DemoOpenFailed };
+DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest& request);
 
 // ----------------------------------------------------- installer lifecycle
 // T37 (moved out of main.cpp:72-151): four modes, not "a playback run with a
