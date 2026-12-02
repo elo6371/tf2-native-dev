@@ -1,0 +1,104 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index 433bb1b3..6a34dadc 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -115,6 +115,8 @@
+ #include "playback_state.h"
+ #include "main_hud.h"
+ #include "target_identity.h"
++// SET-1 (wiring for F): the owned settings panel and its runtime bindings.
++#include "settings_panel.h"
+ // E9: the minimap panel's tables, projection and frame hand-off. Header-only by
+ // design -- the product does not link src/minimap.cpp (that object belongs to the
+ // probe target), so the drawing half calls the inline rules the header carries.
+@@ -3269,6 +3271,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
+     return 0;
+   }
+   case WM_COMMAND: {
++    // SET-1 (wiring for F): the owned settings panel's one command entry point.
++    if (tf2::native::main_internal::handleSettingsPanelCommand(window,
++          GetModuleHandleW(nullptr), static_cast<int>(LOWORD(wParam)))) {
++      return 0;
++    }
+     // T50: a text field owns the keyboard while it has focus, and this is where
+     // that state is decided. The edit control's own notifications are the
+     // authority (no polling, no subclass): every key path in the window
+@@ -3500,6 +3507,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
+     if (wParam == VK_RETURN) return 0;
+     return DefWindowProcW(window, message, wParam, lParam);
+   case WM_KEYDOWN: {
++    // SET-1 (wiring for F): Ctrl+, opens the owned settings panel. Checked before
++    // the repeat filter because isSettingsPanelOpenHotkey rejects repeats itself.
++    if (tf2::native::main_internal::handleSettingsPanelKeyDown(window,
++          GetModuleHandleW(nullptr), wParam, lParam)) {
++      return 0;
++    }
+     // Toggle commands must be edge-triggered; Windows may repeat WM_KEYDOWN
+     // while a key is held, which otherwise flips state several times. 'P' is
+     // in this list for the same reason: a held P would flip pause every repeat,
+@@ -4119,6 +4132,17 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
+     }
+   }
+   auto persistent = tf2::native::loadSettings();
++  // SET-1 (wiring for F): an ini that asked for the first-person bundle seeds
++  // the runtime here, before the argument loop below -- a flag passed on the
++  // command line therefore still wins over the stored value, and a legacy file
++  // that never carried the key leaves the compiled default alone.
++  {
++    tf2::native::SettingsRuntimeBindings settingsStartup;
++    settingsStartup.firstPerson = &tf2::native::main_internal::g_cliFirstPerson;
++    settingsStartup.gestureLayer = &tf2::native::main_internal::g_cliGestureLayer;
++    settingsStartup.footOrientation = &tf2::native::main_internal::g_cliFootOrientation;
++    tf2::native::applyGivenFeatureSettingsToRuntime(persistent, settingsStartup);
++  }
+   // T50: the durable camera state, read from the same file. A settings file that
+   // does not exist leaves both at their compiled defaults -- which is what makes
+   // "--settings-file <new path>" a hermetic run with no bookmarks and the shipped
+@@ -4423,6 +4447,11 @@ bool outlineVertexExtent = false;
+   // three sites and every one of them is a test on this enum.
+   enum class CosmeticsMode { Off, Basic };
+   CosmeticsMode cosmeticsMode = CosmeticsMode::Off;
++  // SET-1 (wiring for F): an ini that asked for `cosmetics` seeds the enum
++  // before the argument loop can override it with --cosmetics.
++  if (persistent.cosmeticsGiven) {
++    cosmeticsMode = persistent.features.cosmetics ? CosmeticsMode::Basic : CosmeticsMode::Off;
++  }
+   bool cosmeticsArgumentRejected = false;
+   std::size_t viewModelBoneLimit = 0;   // 0 = upload the whole table
+   // Which model the first-person pass draws.
+@@ -6580,6 +6609,35 @@ bool outlineVertexExtent = false;
+     OutputDebugStringW(L"TF2 Demo Player: invalid --cosmetics; it takes off or basic and nothing else.\n");
+     return 13;
+   }
++  // SET-1 (wiring for F): the panel's runtime targets. The first-person bundle is
++  // ONE checkbox for three flags. A13/A15 have no runtime flag on this branch, so
++  // their checkboxes persist the key only (settings_store owns the value, and the
++  // trace reports switch/tracer=-1 rather than pretending to hot-apply); the
++  // cosmetics enum is reached through the hook because it is not a bool.
++  {
++    tf2::native::SettingsRuntimeBindings settingsBindings;
++    settingsBindings.firstPerson = &tf2::native::main_internal::g_cliFirstPerson;
++    settingsBindings.gestureLayer = &tf2::native::main_internal::g_cliGestureLayer;
++    settingsBindings.footOrientation = &tf2::native::main_internal::g_cliFootOrientation;
++    settingsBindings.onCosmeticsChanged = [&cosmeticsMode](bool enabled) {
++      cosmeticsMode = enabled ? CosmeticsMode::Basic : CosmeticsMode::Off;
++    };
++    settingsBindings.onToggled = [&settingsBindings, &cosmeticsMode](
++        const char* key, bool value, bool saved) {
++      const int switchRuntime = settingsBindings.switchAnimation
++        ? (*settingsBindings.switchAnimation ? 1 : 0) : -1;
++      const int tracerRuntime = settingsBindings.bulletTracer
++        ? (*settingsBindings.bulletTracer ? 1 : 0) : -1;
++      traceFmt("settings: toggle key=%s value=%d saved=%d firstPerson=%d gesture=%d foot=%d"
++        " switch=%d tracer=%d cosmetics=%d",
++        key ? key : "-", value ? 1 : 0, saved ? 1 : 0,
++        tf2::native::main_internal::g_cliFirstPerson ? 1 : 0,
++        tf2::native::main_internal::g_cliGestureLayer ? 1 : 0,
++        tf2::native::main_internal::g_cliFootOrientation ? 1 : 0,
++        switchRuntime, tracerRuntime, cosmeticsMode == CosmeticsMode::Basic ? 1 : 0);
++    };
++    tf2::native::bindSettingsPanelContext(&persistent, settingsBindings);
++  }
+   if (persistent.render.modelLightingTrace
+       && persistent.render.modelLighting == tf2::native::RenderSettings::ModelLightingMode::Off) {
+     // T105: a trace of an unlit frame is a picture of the albedo, not of a
