@@ -57,3 +57,10 @@
 - 最终 parity：`paired=436 over=0 unpaired=3 product_only=0 parent_mismatch=0 attachment_mismatch=0 bad_rows=0 max_delta=0.180228`；3 条 unpaired **全部是 A 类**（CVGuiScreen/CTFViewModel，待裁决）。
 - `instancebaseline-budget-check.sh` 因 C 类修复（`ef232c11`）重钉：bagel `instance_baselines 126→130`、`baseline_misses 16→0`、`baseline_applied 10035→10051`；重钉后 `INSTANCEBASELINE-BUDGET=PASS (20 assertions)`。
 - 提交：`f5071e2b`（harness/ref pin）、`cf13a838`（budget pin）。
+
+## 9. A 类裁决 A1 与 DB-1 关闭（2026-12-02）
+
+- 所有者裁决 A1：无原点祖先按单位变换，子实体用自己的 local origin；[S] 依据 `baseentity.cpp:5750-5754`（无父时 `m_vecAbsOrigin = m_vecOrigin`，即单位变换）与 `base_viewmodel_shared.cpp:255-262`（`CBaseViewModel::SetOwner` 的 `SetParent` 被注释，viewmodel 本就不在 moveparent 链）；[DA] `world_of` 同样回退到子实体 local origin。
+- 实现：`entity_model.cpp:1087-1120` 区分「请求实体无原点（仍拒绝）」与「祖先无原点（单位变换继续）」；探针自检 `ancestorOriginless` / `requestedOriginlessRefused`；门禁 3c。
+- 结果：`paired=439 unpaired=0 over=0 product_only=0 parent_mismatch=0 attachment_mismatch=0 bad_rows=0 max_delta=0.180228`，`DB1-PARENT-PARITY-CHECK=PASS`；两族 pin SAME，无需重钉。
+- **DB-1 关闭**（提交 `caa10d8b`）。
