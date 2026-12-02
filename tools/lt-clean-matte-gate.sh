@@ -30,8 +30,8 @@ VIEWMODEL="models/weapons/v_models/v_scattergun_scout.mdl"
 DEFAULT_DEMO="D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem"
 
 # 两族注册 pin（与 MASTER-TASKLIST §1 同步）
-PIN_ALPHA_SHA="ea5ac37e5d11f12991368ff1f82cdf1c0bbb85563afe84424cbe5202facc30b3"
-PIN_BETA_SHA="605c78ea8d891aefbcd7331dda16c27cd46239d5d0af26150003cad828a57251"
+PIN_ALPHA_SHA="68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b"
+PIN_BETA_SHA="b4da48ee990baf893793a8bc52d11977ee479c52ce5e3dec2ae6cdd24e182f3b"
 
 usage() {
   cat <<'EOF'
