@@ -49,6 +49,7 @@ OUT=${A11_OUT:-/d/tmp-a11-evidence}
 TRACE_TICK=${A11_TRACE_TICK:-20000}
 TRACE_DEMO=${A11_TRACE_DEMO:-D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem}
 FOOT_TICK=$TRACE_TICK
+ALPHA_TICK=${A11_ALPHA_TICK:-64161}
 PIN2_TICK=${A11_PIN2_TICK:-26866}
 CROUCH_TICK=${A11_CROUCH_TICK:-14765}
 # No forced camera for the trace run: the foot/posecheck lines are emitted for
@@ -187,7 +188,7 @@ run_pin() { # run_pin <name> <tick> [argv...]
   echo "$?" > "$OUT/$name.rc"
   return 0
 }
-run_pin alpha "$FOOT_TICK" --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
+run_pin alpha "$ALPHA_TICK" --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
   --animation-blend posegrid --player-animation off
 run_pin beta "$PIN2_TICK" --outline on --debug-camera 3747 -860 73 16.7 0
 alpha_rc=$(cat "$OUT/alpha.rc"); beta_rc=$(cat "$OUT/beta.rc")
