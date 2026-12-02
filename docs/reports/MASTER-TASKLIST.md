@@ -295,7 +295,7 @@
 > 2. D-21 整链：step 13（observer NOT-OBSERVED）、step 28（缺 07-02 录像）仍为具名 SKIP；自 12-01 后未整链复跑；`verify-release 14/14` 未跑（裁决：本批只跑子集）。
 > 3. 既有环境/输入红：`quality-audit`（缺 07-02 录像）、`quiet-capture --device`（本机音频）、`map-geometry-lighting`（不在链内；12-03 复核：16 条 FAIL，15/16 与旧二进制一致，8 条陈旧帧/cull 参考 + 8 条缺录像/仪器，无产品回归；先补输入/修仪器再归因重钉，见 `docs/reports/MAP-GEOMETRY-LIGHTING-RECHECK-2026-12-03.md`）。
 > 4. A13 局限：只有 `c_spy_arms` 带 holster 序列，其他 arms 模型只有 draw——holster 阶段对多数武器不可见，已在门禁中记录；A15 线宽/颜色/淡出为风格草案，待产品微调；A15 默认 on 已定。
-> 5. SET-1 后续：面板尚无“重置/应用”流程与键盘导航审计；A13/A15 复选框在集成后已实时（非占位）。
+> 5. SET-1 后续：**已完成（`5cc96b28`）**——Reset/Apply/Esc 流程 + Tab/方向键导航（7 个 tabstop 双向循环）、Enter 应用、Esc 丢弃；门禁 `SETTINGS-PANEL=PASS`、5/5 变异红、LIVE_SAME、两族 SAME；A13/A15 复选框在集成后已实时（非占位）。
 > 6. M2~M7：M2 clean-matte 默认（等 Phase1-3 全绿+所有者确认）、M3 基线+目视、M4/M5 第二台 Windows（12-05 前）、M6/M7 v0.1.0（12-23~28）。
 > 7. `PROJECT-STATUS` 需再同步到今晚的集成状态。
 

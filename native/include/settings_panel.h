@@ -9,7 +9,7 @@
 namespace tf2::native {
 
 // SET-1 (2026-12-02): Win32 modal/owned settings dialog for feature toggles.
-// Control IDs sit in 4401..4407 (toolbar uses 4101..4131, logs panel uses
+// Control IDs sit in 4401..4409 (toolbar uses 4101..4131, logs panel uses
 // 4301..4306) so there is zero overlap with main window controls.
 inline constexpr int kUiSettingsOpen = 4141;
 inline constexpr int kSettingsCheckFirstPerson = 4401;
@@ -19,6 +19,8 @@ inline constexpr int kSettingsCheckCosmetics = 4404;
 inline constexpr int kSettingsButtonClose = 4405;
 inline constexpr int kSettingsLabelTitle = 4406;
 inline constexpr int kSettingsLabelHint = 4407;
+inline constexpr int kSettingsButtonReset = 4408;
+inline constexpr int kSettingsButtonApply = 4409;
 
 struct SettingsRect {
   int x = 0;
@@ -36,6 +38,8 @@ struct SettingsPanelLayout {
   SettingsRect bulletTracer;
   SettingsRect cosmetics;
   SettingsRect hint;
+  SettingsRect resetButton;
+  SettingsRect applyButton;
   SettingsRect closeButton;
   bool valid = false;
 };
@@ -81,6 +85,23 @@ bool closeSettingsPanel(HWND dialog);
 
 // Pushes current `PersistentSettings::features` to the dialog's checkboxes.
 void syncSettingsPanelCheckboxes(HWND dialog);
+
+// Keyboard/tab model: returns the control ID focus moves to for Tab (with
+// `shift`), Up/Left (previous) or Down/Right (next), wrapping in both
+// directions. Returns 0 for keys that are not traversal keys, so callers can
+// leave Space/Enter/Esc to the control and dialog handlers.
+int settingsPanelNavigate(int currentId, unsigned int virtualKey, bool shift);
+
+// Stages the compiled FeatureSettings defaults in the dialog's checkboxes.
+// Nothing is written to settings.ini or hot-applied until the user presses
+// Apply/Enter; Close/Esc discards the staged state.
+void resetSettingsPanelDefaults(HWND dialog);
+
+// Writes and hot-applies every checkbox whose staged state differs from
+// `context.persistent->features`, through the same applyCheckboxToggle ->
+// saveSettings path a click uses. Returns the number of settings applied, or
+// -1 when the dialog/context is invalid.
+int applySettingsPanelChanges(HWND dialog);
 
 // Returns the child control HWND for one of `kSettings*` IDs, or nullptr.
 HWND settingsPanelControl(HWND dialog, int controlId);
