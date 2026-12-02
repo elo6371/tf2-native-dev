@@ -208,6 +208,13 @@ const char* classStem(std::int32_t cls) {
   return row ? row->name : "";
 }
 
+// [S] tf_shareddefs.cpp:1861-1905: scoreboard / class_icons stems use "demo"
+// for TF_CLASS_DEMOMAN, whereas g_pszItemClassImagesRed (:1907-1928) uses "demoman".
+const char* classIconShortStem(std::int32_t cls) {
+  if (cls == 4) return "demo";
+  return classStem(cls);
+}
+
 void resolveClassIcon(std::int32_t cls) {
   if (cls < 1 || cls > 9) return;
   ClassIcon& icon = g_classIcons[static_cast<std::size_t>(cls)];
@@ -215,13 +222,17 @@ void resolveClassIcon(std::int32_t cls) {
   icon.tried = true;
   if (!ensureChain()) { icon.reason = g_chainReason; return; }
   const std::string name = classStem(cls);
+  const std::string shortName = classIconShortStem(cls);
   if (name.empty()) { icon.reason = "no-class-name"; return; }
-  const std::array<std::string, 5> stems = {
-    "materials/vgui/hud/class_icons/" + name,
-    "materials/vgui/hud/class_icons_32/" + name,
-    "materials/vgui/hud/class_portraits/" + name,
-    "materials/vgui/hud/classicon_" + name,
-    "materials/vgui/hud/class_icons/class_" + name,
+  // [S] tf_shareddefs.cpp:1907-1928 (class_portraits/<name>, also overridden by
+  // community HUDs), tf_teamstatus.cpp:194 (<name>_alpha), tf_shareddefs.cpp:1861-1882
+  // (../hud/leaderboard_class_<short>), tf_shareddefs.cpp:1884-1905 (class_icons/
+  // class_icon_orange_<short>). VGUI resolves relative paths under materials/vgui/.
+  const std::array<std::string, 4> stems = {
+    "materials/vgui/class_portraits/" + name,
+    "materials/vgui/class_portraits/" + name + "_alpha",
+    "materials/hud/leaderboard_class_" + shortName,
+    "materials/vgui/class_icons/class_icon_orange_" + shortName,
   };
   for (const std::string& stem : stems) {
     const std::string vmtPath = VmtParser::resourcePath(stem, ".vmt");

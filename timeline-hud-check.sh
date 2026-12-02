@@ -921,6 +921,10 @@ assert_eq "every placed row prints a line" "$(printf '%s\n' "$brows" | grep -ac 
   "$(nfield "$bhud" rows)"
 assert_eq "the class chips account for every row" \
   "$(( $(nfield "$bhud" chips) + $(nfield "$bhud" chipFallbacks) ))" "$(nfield "$bhud" rows)"
+assert_eq "every broadcast row resolves its VGUI class portrait" \
+  "$(nfield "$bhud" chips)" "$(nfield "$bhud" rows)"
+assert_eq "broadcast class chip fallbacks are zero with TF2 assets" \
+  "$(nfield "$bhud" chipFallbacks)" "0"
 assert_eq "each column opens with its medic" "$(nfield "$bhud" medic)" "2"
 bbluefirst=$(printf '%s\n' "$brows" | grep -a "team=3 " | head -1)
 bredfirst=$(printf '%s\n' "$brows" | grep -a "team=2 " | head -1)

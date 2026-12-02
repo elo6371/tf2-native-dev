@@ -223,6 +223,8 @@ section_ab() {
   assert_eq "no marker missing an origin" "$iconsnopos" 0
   assert_eq "no marker outside the map" "$iconsoffmap" 0
   assert_eq "portrait-or-chip accounting" $((classicons + chips)) "$icons"
+  assert_eq "all markers resolve VGUI class portraits (no two-letter fallback)" "$classicons" "$icons"
+  assert_eq "chip fallback count is zero with TF2 assets" "$chips" 0
   assert_ge "a marker is drawn for a living player" "$icons" 1
   assert_le "arrows never exceed markers" "$arrows" "$icons"
   assert_eq "exactly one image primitive carries the basemap (not a mosaic)" "$(field "$summ" images)" 1
