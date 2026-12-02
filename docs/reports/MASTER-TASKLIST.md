@@ -60,6 +60,42 @@
 
 > **2026-12-02 18:58 所有者汇报（本批次进展）**：a 项（A11+A12+first-person 默认翻转）已合入推送（见上）；DB-1/DB-4b/DB-3.text（Phase 3 五项批次，见本节 1/2 条目）同批合入推送。**本批接触文件子集验证全过**：repin、A11、A12、dynamic-brush、phase-seek、db1 parity、budget、pin-only 全部 PASS（按 `OWNER-RULING-2026-12-02.md` 第5条裁决，不跑全链 verify-all/verify-release）。**仍在进行**：A8（8向移动混合）长时间等锁，尚未完成；b/c/d/e/f/g/h（换弹覆盖范围已核实、切枪动画、子弹轨迹、玩家饰品开关、第一人称准心、设置面板）均未开工，c/e/f/g 的具体规格见本节 b–g 小项正文。
 
+> **2026-12-02 20:40 所有者汇报（五功能集成完成）**：A13/A15/A16/A17/SET-1 五支功能分支已全部合入 `task/merge-all` 并由 F 统一接线 `main.cpp`（`0ba34378`），集成构建 0/0。五项门禁在集成构建上全过：`A13-VIEWMODEL-SWITCH=PASS`（tick 4842）、`A15-BULLET-TRACER=PASS`（segments 1/0，on/off 帧不同；同时修复 TE FireBullets `m_vecAngles[0]/[1]` 解码）、`A16-COSMETICS=PASS`（默认 on，off delta 6518 px）、`CROSSHAIR-CHECK=PASS`（第一人称居中，四种抑制零像素）、`SETTINGS-PANEL=PASS`（LIVE_SAME、四复选框热应用）。两族 pin：alpha `68fc0c59…` SAME；**beta 因 A16 默认绘制 14 个饰品归因重钉 `b4da48ee…→4dc4f051…`（colors 26937→26990）**，`REPIN=PASS`。DB-3 `.text` 最终 `eee28d30…`，`--pin-only` PASS。HEAD `e9572f61`。`MASTER-TASKLIST` 保持并行会话的编辑一并提交；`PROJECT-STATUS` 待同步。
+>
+> **仍未做（按优先级）**：
+> 1. 把 8 个新门禁（a8/a11/a12/viewmodel-switch/bullet-tracer/cosmetics/crosshair/settings-panel）注册进 `verify-all`/`verify-release`；`gate-registry-check` 现有 13 个既有未注册门禁需一并收口。
+> 2. D-21 整链：step 13（observer NOT-OBSERVED）、step 28（缺 07-02 录像）仍为具名 SKIP；自 12-01 后未整链复跑；`verify-release 14/14` 未跑（裁决：本批只跑子集）。
+> 3. 既有环境/输入红：`quality-audit`（缺 07-02 录像）、`quiet-capture --device`（本机音频）、`map-geometry-lighting`（不在链内，旧二进制+仪器问题）。
+> 4. A13 局限：只有 `c_spy_arms` 带 holster 序列，其他 arms 模型只有 draw——holster 阶段对多数武器不可见，已在门禁中记录；A15 线宽/颜色/淡出为风格草案，待产品微调；A15 默认 on 已定。
+> 5. SET-1 后续：面板尚无“重置/应用”流程与键盘导航审计；A13/A15 复选框在集成后已实时（非占位）。
+> 6. M2~M7：M2 clean-matte 默认（等 Phase1-3 全绿+所有者确认）、M3 基线+目视、M4/M5 第二台 Windows（12-05 前）、M6/M7 v0.1.0（12-23~28）。
+> 7. `PROJECT-STATUS` 需再同步到今晚的集成状态。
+
+> **2026-12-02 19:34 所有者汇报（本轮收尾，全部合入并推送）**：
+> | 范围 | 提交 |
+> |---|---|
+> | G0-1..G0-4 main.cpp 拆分 | `63ea0a1d` → `824d9aff` |
+> | DB-1（QAngles + 参考重生成 + lifecycle + A1） CLOSED | `eff2c2a1` / `25d67f81`+`5a155649` / `ef232c11` / `caa10d8b` |
+> | DB-4a/b 动态 brush trace + 绘制 CLOSED | `14fe6f6a` / `c5663c09` |
+> | D-26（运行层 + 接线 + Checkpoint widening） | `2c6952dd` / `a12a6c48` / `33be80b9` |
+> | D-28 / D-29 | `1f57958b` / `3102449c` |
+> | A8（8向移动混合）CLOSED / A11+B-1 CLOSED / A12（手势层完整实现）CLOSED | `9f959ede` / `1bcd06f8` / `59a5e936` |
+> | 三项默认翻转（第一人称/脚部/手势） | `835e9582` |
+> | DB-3 `.text` 最终重钉 | `43f83c08…`，`--pin-only --require-pin PASS` |
+> | 清单/现状/裁决存档 | `ffef6568` 等 |
+>
+> **2026-12-02 20:11 停工交接快照（均停留在各自功能分支，均未合入 `task/merge-all`，`main.cpp` 均未接线）**：
+> | 项 | Worktree / 分支 | 最新提交 | 已验证（模块级 / 单测 / Lint） | 未验证 / 阻塞（`NOT RUN` / `FAIL`） |
+> |---|---|---|---|---|
+> | **A13 切枪动画** | `t93-a13` / `task/a13` | `651a63a9` | `bash -n` PASS；`GATE-LINT=PASS`；`A13_SKIP_PRODUCT=1 bash viewmodel-switch-check.sh` → `A13-VIEWMODEL-SWITCH=PASS`（18/18 `/W4 /WX`，4/4 变异红） | `main.cpp` 接线 `NOT RUN`；产品端到端截帧与 OFF pin parity `NOT RUN`；`warn-check.sh` `NOT RUN` |
+> | **A15 子弹轨迹** | `t94-a15` / `task/a15` | `6845d8fd` | `bash -n` PASS；`GATE-LINT=PASS`；`A15_SKIP_PRODUCT=1 bash bullet-tracer-check.sh` → `A15-BULLET-TRACER=PASS`（12/12 `/W4 /WX`，4/4 变异红）；`build-target.sh tf2_demo_native` `rc=0` | `warn-check.sh` 失败（`WARN-GATE=FAIL reason=compile-failed tus=187`，bare Git Bash 未加载 MSVC 环境）；`main.cpp` 接线 `NOT RUN`；产品端到端截帧/trace `NOT RUN` |
+> | **A16 玩家饰品开关** | `t95-a16` / `task/a16` | `ffef6568`（未改动源码） | 只读实测确认 `main.cpp:4424/5211-5227` 已有 `--cosmetics basic|off`（默认 `Off`）；所有者在先裁决允许默认翻 `Basic` + `--cosmetics on` 别名 + 重钉 pin；`.scratch/a16-probe` `sw_off.bmp` vs `sw_basic.bmp` 实测 `diff_total=6518` px | 源码默认翻转、`--cosmetics on`、`cosmetics-check.sh` 均未编写（`NOT RUN`） |
+> | **A17 第一人称准心** | `t96-a17` / `task/a17` | `60c59145` | `bash -n` PASS；`GATE-LINT=PASS`；`bash crosshair-check.sh --selftest-geometry` → `CROSSHAIR-SELFTEST=PASS`（480p=32, 720p=48, 1080p=72, 100p=16, 62 Rects） | `main.cpp` 接线（须带 `!g_debugCamera && !chaseCameraActive()`）`NOT RUN`；完整三件套产品门禁与变异 `NOT RUN`；`build-target` / `warn-check` `NOT RUN` |
+> | **SET-1 设置面板** | `t97-set1` / `task/set1` | `dac122b1` | `bash -n` PASS；`GATE-LINT=PASS`；`SET1_SKIP_PRODUCT=1 bash settings-panel-check.sh` → `SETTINGS-PANEL=PASS`（`/W4 /WX` 探针全过，3/3 变异红，源码逐字节恢复）；子智能体曾测 `build-target tf2_demo_native` `rc=0` 与 `LIVE_SAME=yes` | 本轮改完 `settings-panel-check.sh` 链接列表后未重跑 `tf2_demo_native`、`warn-check.sh` 与含产品段的完整 `settings-panel-check.sh`（`NOT RUN`）；`main.cpp` 启动绑定与 `WM_COMMAND`/`WM_KEYDOWN` 接线 `NOT RUN` |
+>
+> **磁盘与清理**：已清理 43 棵干净已关闭 worktree 及 `.scratch` 临时树（保留脏 tree `t44-lt4-r2`、`t70-g03`、`t71-g04`），`D:` 可用空间由 ~26 GB 恢复至 **60 GB**；`verify-all.lock` 已释放。
+> **按所有者安排留后**：A12 换弹动作覆盖范围的核实结论已记录在本节 b 项（第三人称身体骨骼而非第一人称 viewmodel），不需要再查；`verify-all`/`verify-release` 全链与 M2 统一默认档仍按 `OWNER-RULING-2026-12-02.md` 第5条裁决延后，不在本轮触发。
+
 
 > **单源真相声明**：本文件（仓库内 `docs/reports/MASTER-TASKLIST.md`）是项目唯一有效的总任务清单。**立即废止**仓库外 `D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md` 双写同步，避免旧快照反向覆盖主库（2026-11-30 `df2c7e5f` 已发生旧版覆盖事故）。
 > **本次修订依据**：对 `elo6371/tf2-native-dev`（`task/merge-all` @ `df2c7e5f`、`wip/lt2-worldlights-20261130` @ `18fd53f5`）及近期合入提交（`63e51d80`、`426d4530`、`28ced450`）逐行审计，并对照 [ValveSoftware/source-sdk-2013](https://github.com/valvesoftware/source-sdk-2013)、[NPAR 2007](https://steamcdn-a.akamaihd.net/apps/valve/2007/NPAR07_IllustrativeRenderingInTeamFortress2.pdf)、[SIGGRAPH 2006](http://www.pixelmaven.com/jason/articles/SIGGRAPH06_Course_ShadingInValvesSourceEngine.pdf) 与 [demostf/parser](https://codeberg.org/demostf/parser) 核验后更新。
@@ -96,7 +132,7 @@
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
 | 主分支 HEAD | `7fb8998e`（文档提交后见 git log） | 12-02 下午合入：G0-2a/b、G0-3、G0-4、D-28、D-29、D-26（运行层 + 产品接线，默认关）、DB-1（QAngles + 参考重生成 + lifecycle）、DB-4a（trace，默认关）、A11+B-1（默认关） |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
-| 工作树与磁盘 | 40+ 棵工作树；**D: 约 26 GB 可用** | 构建目录约 250 MB/棵；新增代理前需留意磁盘 |
+| 工作树与磁盘 | 5 棵活跃分支树 + 主合并树 + 3 棵保留脏树；**D: 60 GB 可用（`df -BG D:/`）** | 已清 43 棵干净已关闭 worktree；构建目录约 250 MB/棵 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
 | 两族默认关 pin | `alpha`: `68fc0c59…`（`colors=29295`）；`beta`: `b4da48ee…`（`colors=26944`） | DB-1 QAngles 修复后按裁决 A 重钉（`8c8de695`），驱动与门禁同步 |
 | **M0（D-95 & D84-7）** | **已全部收口（CLOSED）** | `D-95` (`b27ca295`, 20/20 零容差 PASS)、`D84-7` (`808327d6`)；**清除 `PROJECT-STATUS` 中过时的 11-29 冲突描述** |
@@ -250,11 +286,11 @@
 ### Phase 3（P1 功能补齐与架构解耦）
 
 > **2026-12-02 11:54 所有者裁决：优先级插队。** 下述五项（动画细节线，2026-12-02 从 v0.2 拉回）在本轮就绪队列里排在最前面，先于 Phase 3 其余项（包括 `G0-5+`/`main_cli`/`playback_loop`/`scene_frame` 设计文档）。四项已批准可立即开工，一项（D-29）批准实现：
-> 1. **DB-1**（父级旋转 parity）——影响 Payload 弯道挂载物位置/朝向。**根因已实证（`docs/reports/DB-1-ROOT-CAUSE-2026-12-02.md`）：`demo_header_net.cpp` 的 Vector/VectorXY 未传播 QAngles 的 low/high，`m_angRotation` 是原始 13 位整数（4096 应为 180.021975°）；组合顺序与挂点本身正确。** 另有门禁契约缺陷（无父实体行）与重放/CBeam 独立阻塞。 **已合入（`eff2c2a1`）：** 范围传播修复 + fixture 111/0 + 角度读数正确；两族 pin 经裁决重钉（`8c8de695`：alpha `68fc0c59…` colors 29295，beta `b4da48ee…` colors 26944），修复后 exe `REPIN-TWO-FAMILIES=PASS`。**2026-12-02 18:58 所有者汇报：DB-1 CLOSED**——parity 重跑 `439/0 PASS`（按 A1 裁决：无origin祖先按单位变换，子实体用自己local origin）。DB-3 的 `.text` pin 已归因重钉完成：`50f8ad6a…`，`--pin-only --require-pin PASS`。
+> 1. **DB-1**（父级旋转 parity）——影响 Payload 弯道挂载物位置/朝向。**根因已实证（`docs/reports/DB-1-ROOT-CAUSE-2026-12-02.md`）：`demo_header_net.cpp` 的 Vector/VectorXY 未传播 QAngles 的 low/high，`m_angRotation` 是原始 13 位整数（4096 应为 180.021975°）；组合顺序与挂点本身正确。** 另有门禁契约缺陷（无父实体行）与重放/CBeam 独立阻塞。 **已合入（`eff2c2a1`）：** 范围传播修复 + fixture 111/0 + 角度读数正确；两族 pin 经裁决重钉（`8c8de695`：alpha `68fc0c59…` colors 29295，beta `b4da48ee…` colors 26944），修复后 exe `REPIN-TWO-FAMILIES=PASS`。**2026-12-02 18:58 所有者汇报：DB-1 CLOSED**——parity 重跑 `439/0 PASS`（按 A1 裁决：无origin祖先按单位变换，子实体用自己local origin）。DB-3 的 `.text` pin 已归因重钉完成：`50f8ad6a…`，`--pin-only --require-pin PASS`；**2026-12-02 19:34 因 A8/A12 等后续合入再次改变 exe，最终重钉 `43f83c08…`，`--pin-only --require-pin PASS`**。
 > 2. **DB-4**（动态 brush per-tick pose）——影响会动的门/电梯/吊桥（如 `pl_upward` 电梯）。**方案已出（`docs/reports/DB-4-PLAN-2026-12-02.md`）：必须拆 4a（F：per-tick trace）与 4b（渲染器绘制）；只做 4a 不能关闭 DB-4（on/off 帧仍相同），且 4b 与 DB-3 S9b 的 off==on 断言冲突，需裁决。** **DB-4a 已合入（`14fe6f6a`）：** per-tick `brush: dyn` 行（`--world-dynamic-brush` 默认关），绑定 `m_nModelIndex→modelprecache "*N"`、位姿来自 `m_vecOrigin/m_angRotation`+父链；off/default 逐字节一致；546 行=21×26；`ent=483` 移动 63 单位、product−probe=0.0000；变异红 §3；门禁 `^` 锚点与 playback/server tick 分歧修复。**2026-12-02 18:58 所有者汇报：DB-4b 已合入并推送（`c5663c09`）——渲染器绘制 + S9b 收紧（断言改为只比对静态类实体，排除动态brush）。`DYNAMIC-BRUSH=PASS`，门移动 10,607 px，变异红。§2（on 帧变化）现已正确变化，DB-4 CLOSED。**
 > 3. **D-28**——纯文档收口（已确认不用改代码，归档即可）。
 > 4. **D-29**——批准实现（见 `D-29-IMPLEMENTATION-APPROVED-2026-12-02.md`）：实现 per-entity 双槽基线缓存，强调先查 `[S]` 协议源码定位 `updateBaseline` 位触发时机的精确语义。**已完成并合入（`3102449c`）**：[S] 证实 `updateBaseline` 是包级位（`common/netmessages.cpp:1657/1687`），客户端两槽复制/Enter 合并；实现双槽 + gap 回退。证据：5 份语料 `entityHistoryHasGap` 0/5（STV 从不置位；POV 10,116 次更新、163,735 次槽匹配 Enter）；强制 gap 扫描从 Gap 32/32 → 1 checkpoint/31 unavailable；解码报告字节一致；两族 SAME；变异 25 FAIL、恢复 143 PASS。
-> 5. **D-26**（范围=全部，玩家+实体动画一起做）——见 `D-26-SEMANTICS-APPROVED-SCOPE-ALL-2026-12-02.md`：`phaseForTick()` 纯函数相位计算套用到所有 skinned 实体，工作量需按扩大范围重新估。**运行层增量已合入（`2c6952dd`）：`animation_phase_for_tick` + `phase_seek_probe` + `phase-seek-check`，`PHASE-SEEK-CHECK=PASS`、变异红、两族 SAME；玩家与非玩家（CDynamicProp）三路径同 tick bit-exact。`main.cpp` 接线未做（F-only），剩余 7 项：回退 seek 清理 `:15501`、`advanceAnimationClock` 替换 `:16610`、非玩家 skinned 相位提交 `:17016/:15575`、`travelled_track` 扩展、退役积分契约、产品级三路径抓帧与注册、prop/vehicle 地面速度解析。**产品接线已合入（`a12a6c48`，`--tick-phase-pure` 默认关）：** 回退 seek 清理、`phaseAt` 替换、非玩家相位提交、`travelled_track` 扩展、积分契约降级；`PHASE-SEEK-CHECK=PASS`（32 断言）、变异红、OFF 两族 SAME、产品 `tickphase`/`tickphase-np` 实证。**仍余**：item 6（`verify-all` 注册 + 产品级三路径抓帧）、item 7（prop/vehicle 地面速度 300 fallback）、`R-D26-SNAPSHOT-1`（玩家相位仅在 exact Available 快照激活；放宽到 Checkpoint 需所有者裁决）。** **2026-12-02 增量（task/d26wire）**：`travelled_track` 的类掩码已扩到共享 `skinnedEntityKindForClass()` 的全部 skinned 类（新增 `PhaseTickTrack::appendTravelled` 供加载期 track）；`animation_clock.cpp:90-149` 已标为 LEGACY/OFF-state fallback，具名建议 **R-D26-SWITCH-1**（`--tick-phase-pure` 维持默认 OFF，待产品三路径 + 两族 re-pin）。剩余 ①②③ 与 prop 地面速度的 `main.cpp` 接线在 `native/patches/d26-main-cpp-wiring.patch`（F 应用）；prop/vehicle ground speed 来源仍需 owner 裁决。**
+> 5. **D-26**（范围=全部，玩家+实体动画一起做）——见 `D-26-SEMANTICS-APPROVED-SCOPE-ALL-2026-12-02.md`：`phaseForTick()` 纯函数相位计算套用到所有 skinned 实体，工作量需按扩大范围重新估。**运行层增量已合入（`2c6952dd`）：`animation_phase_for_tick` + `phase_seek_probe` + `phase-seek-check`，`PHASE-SEEK-CHECK=PASS`、变异红、两族 SAME；玩家与非玩家（CDynamicProp）三路径同 tick bit-exact。`main.cpp` 接线未做（F-only），剩余 7 项：回退 seek 清理 `:15501`、`advanceAnimationClock` 替换 `:16610`、非玩家 skinned 相位提交 `:17016/:15575`、`travelled_track` 扩展、退役积分契约、产品级三路径抓帧与注册、prop/vehicle 地面速度解析。**产品接线已合入（`a12a6c48`，`--tick-phase-pure` 默认关）：** 回退 seek 清理、`phaseAt` 替换、非玩家相位提交、`travelled_track` 扩展、积分契约降级；`PHASE-SEEK-CHECK=PASS`（32 断言）、变异红、OFF 两族 SAME、产品 `tickphase`/`tickphase-np` 实证。**仍余**：item 6（`verify-all` 注册 + 产品级三路径抓帧）、item 7（prop/vehicle 地面速度 300 fallback）、`R-D26-SNAPSHOT-1`（玩家相位仅在 exact Available 快照激活；放宽到 Checkpoint 需所有者裁决）。** **2026-12-02 增量（task/d26wire）**：`travelled_track` 的类掩码已扩到共享 `skinnedEntityKindForClass()` 的全部 skinned 类（新增 `PhaseTickTrack::appendTravelled` 供加载期 track）；`animation_clock.cpp:90-149` 已标为 LEGACY/OFF-state fallback，具名建议 **R-D26-SWITCH-1**（`--tick-phase-pure` 维持默认 OFF，待产品三路径 + 两族 re-pin）。**2026-12-02 19:34 所有者汇报：D-26 运行层+接线+Checkpoint widening 已合入（`33be80b9`）**——`R-D26-SNAPSHOT-1`（玩家纯相位放宽到 Checkpoint，按三路径+两族复核裁决）已落地；剩余 ①②③ 与 prop 地面速度的 `main.cpp` 接线在 `native/patches/d26-main-cpp-wiring.patch`（F 应用）；prop/vehicle ground speed 来源仍需 owner 裁决，**D-26 其余细项仍开放**。**
 >
 > 五项互相独立，可并行开工，各自独立 worktree 实现，合入仍须其三件套齐备。
 
@@ -274,7 +310,7 @@
 ## 6. v0.2 范围与永久不做清单
 
 - **移出 v0.1（v0.2 排期）**：`T96/L8 v8c`（四臂未过已移出）、高配光照（`dlight`、实时阴影、高配 Phong/Rim/Bump/HDR/Bloom）。
-- **2026-12-02 所有者裁决拉回 v0.1 活跃范围**（原在此列，见 `V02-BUFFER-RECLAIM-2026-12-02.md`）：`DB-1`（父级旋转 parity，影响 Payload 弯道挂载物）、`DB-4`（动态 brush per-tick pose，影响会动的门/电梯/吊桥）、`A8/A11/A12`（动画移植，含蹲姿旁路+修 B-1 aimYaw恒 0 bug）均批准排期。`D-28` 已按同日裁决完成文档收口（见 §3 与 `D-28-CLOSEOUT-2026-12-02.md`），不再占活跃实现范围。`D-29` **2026-12-02 11:47 所有者裁决：批准实现**（见 `D-29-IMPLEMENTATION-APPROVED-2026-12-02.md`）。确认结论：class-keyed instancebaseline（`demo_header_strtab.cpp:460-493`，已实现，按class静态基线）与 `svc_PacketEntities` 的 per-entity 双槽翻转位（`demo_header_entity.cpp:255,258`，**读到但从未使用**——确认是两套独立机制，与那13类差异无关。真实缺口已坐实：当前 `deltaBaseUnavailable`（`:264-276`）完全依赖`entityHistoryPackets`历史查找，没有利用协议设计的双槽机制，`entityHistoryHasGap`时会比协议本身能做到的更容易判定解码不可用。排入 Phase 3 就绪队列。 **A11+B-1 已合入（`1bcd06f8`）：** 纯脚部/aim 状态机 + 蹲姿/受击族优先级；`--foot-orientation` 默认关，OFF `aimYaw=0`（B-1 原状）、ON `-32.419`/`+74.648`；新 pin alpha `68fc0c59…`/beta `b4da48ee…` SAME，OFF 双跑 `66612fac…`、ON `acdb3ad4…`，ZERO_AIM 负控与 clamp/rate/family 三变异全红；`A11-FOOT-ORIENTATION=PASS`。**默认翻开关是所有者待决项；A8（3路/8向混合）与 A12（手势层）仍待做。**
+- **2026-12-02 所有者裁决拉回 v0.1 活跃范围**（原在此列，见 `V02-BUFFER-RECLAIM-2026-12-02.md`）：`DB-1`（父级旋转 parity，影响 Payload 弯道挂载物）、`DB-4`（动态 brush per-tick pose，影响会动的门/电梯/吊桥）、`A8/A11/A12`（动画移植，含蹲姿旁路+修 B-1 aimYaw恒 0 bug）均批准排期。`D-28` 已按同日裁决完成文档收口（见 §3 与 `D-28-CLOSEOUT-2026-12-02.md`），不再占活跃实现范围。`D-29` **2026-12-02 11:47 所有者裁决：批准实现**（见 `D-29-IMPLEMENTATION-APPROVED-2026-12-02.md`）。确认结论：class-keyed instancebaseline（`demo_header_strtab.cpp:460-493`，已实现，按class静态基线）与 `svc_PacketEntities` 的 per-entity 双槽翻转位（`demo_header_entity.cpp:255,258`，**读到但从未使用**——确认是两套独立机制，与那13类差异无关。真实缺口已坐实：当前 `deltaBaseUnavailable`（`:264-276`）完全依赖`entityHistoryPackets`历史查找，没有利用协议设计的双槽机制，`entityHistoryHasGap`时会比协议本身能做到的更容易判定解码不可用。排入 Phase 3 就绪队列。 **A11+B-1 已合入（`1bcd06f8`）：** 纯脚部/aim 状态机 + 蹲姿/受击族优先级；`--foot-orientation` 默认关，OFF `aimYaw=0`（B-1 原状）、ON `-32.419`/`+74.648`；新 pin alpha `68fc0c59…`/beta `b4da48ee…` SAME，OFF 双跑 `66612fac…`、ON `acdb3ad4…`，ZERO_AIM 负控与 clamp/rate/family 三变异全红；`A11-FOOT-ORIENTATION=PASS`。**2026-12-02 19:34 所有者汇报：A8（8向移动混合）已合入（`9f959ede`）——CLOSED；A12（手势层完整实现，区别于本节前文已完成的默认翻转）已合入（`59a5e936`）——CLOSED。**
 - **`D-26` 2026-12-02 11:44 所有者裁决：批准语义变更，范围=全部（玩家+实体动画一起做，不是设计稿推荐的仅玩家保守范围）**（见 `D-26-SEMANTICS-APPROVED-SCOPE-ALL-2026-12-02.md`）。`timeline-check.sh` D-26 行判定从 CANNOT-RED 改为 CAN-RED；所有 skinned 实体（不仅玩家）都要套用 `phaseForTick()` 纯函数相位计算，原设计稿工作量估计（1.5-2天实现+1天门禁证据）仅覆盖玩家范围，扩大后实现方应重新估算，不能套用原估。排入 Phase 3 就绪队列。
 - **永久不做**：`LOD1+`、受击动作（`R4`/FLINCH）、布娃娃。
 
