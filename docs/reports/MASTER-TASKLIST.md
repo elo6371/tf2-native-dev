@@ -306,6 +306,16 @@
 > - **13 个既有未注册门禁**：这个数字来自所有者本机汇报，本会话没有本机执行权限跑 `gate-registry-check.sh` 拿实时清单，无法核实具体是哪 13 个、也不替所有者编造名单。`docs/GATES-UNREGISTERED.md` 当前有 61 条排除记录（segmented 48、external 4、tooling 1、historical 2、out-of-scope 4、blocked 2），这是现有的完整排除表，13 个"未注册"大概率是指这 61 条之外、三条链也未引用的另一批孤儿脚本——需要实际跑一次 `gate-registry-check.sh` 才能拿到准确清单。
 > - **处理顺序建议**：先跑 `bash gate-registry-check.sh`（或 `--selftest` 确认探测逻辑本身没坏）拿到权威的孤儿清单，而不是先假设清单内容去写注册代码；六个真孤儿逐一决定"接入某条链"还是"写进 `GATES-UNREGISTERED.md` 并注明 class+理由"——参照同表里 `dynamic-brush-check.sh`（class=`blocked`，因产品/pin未就绪）或 `cosmetics-check.sh`（class=`segmented`，因需要宿主锁+多次重建）的现成写法，不要发明新的 class 名目。
 
+13. **P4 玩法特效（治疗束/火焰/Uber/暴击/第一人称发光）默认翻转为 on（2026-12-03 00:46 所有者指示，走三件套重钉）**：
+> **现状核实（只读，非转述）**：功能本身早在 11-22（P4 批次）就已完整落地，不是待开发项——`native/include/gameplay_effects.h`+`.cpp` 提供纯函数 `readGameplayFx`/`buildGameplayFxDrawList`（不含任何 D3D 类型，可脱离设备用 `temp_effect_probe --gameplay-fx` 自测），`main.cpp` 三处消费点（身体着色、特效列表、第一人称发光）均已接好，渲染器有独立的 `drawGameplayFxPass`（不占叠加层 pass 序号，自己的着色器）。医疗枪治疗束读 `CWeaponMedigun.m_bHealing/m_hHealingTarget`（二次曲线沿视线弯到伤者胸口）；Pyro 火焰读 `CTFFlameThrower.m_iWeaponState`（1/2=喷火，3=气爆）+`m_bCritFire`（56个软粒子，蓝白芯→黄→橙→暗红，暴击偏队伍色35%，气爆为三圈半透明气团）；另有 Uber 队伍金属色、Kritzkrieg 锯齿电弧、第一人称发光。
+> **真实问题（2026-12-03 00:37 核实发现）**：① `main_cli.h:158` `g_cliGameplayFx` 默认 `false`，不加 `--gameplay-fx on` 平时看不到；② **门禁空白**——遍历 `docs/GATES-UNREGISTERED.md` 与三条链入口脚本（`verify-all.sh`/`verify-release.sh`/`verify-fast.sh`）全部零命中，只有一个自测探针编译产物（`temp_effect_probe.exe`）而没有任何 `*-check.sh` 包装它接入门禁体系——这是任务清单此前完全没有记录过的缺口，不是遗漏登记，是从未登记。
+> **执行步骤**：
+> 1. `main_cli.h:158` 把 `g_cliGameplayFx` 默认值 `false`→`true`（同 A11/A12/first-person 三项默认翻转的改法，仅改默认值，不改参数解析逻辑）；`--gameplay-fx-parts` 默认保持全开（`kGameplayFxPartAll`）、`--gameplay-fx-uber-source` 默认保持 `medigun`，这两个子开关不在本次翻转范围内。
+> 2. **新建 `gameplay-fx-check.sh`**（当前完全不存在，需从零写，不是改既有脚本）：参照 `cosmetics-check.sh`/`a16-main-cpp-wiring.patch` 的结构——OFF 态两族 pin 必须与现状逐字节 SAME（翻转前的默认行为是 off，这部分历史像素包袱必须保住）；ON 态需要含医生+Pyro 交战的录像（bagel 或 pl_upward 的 POV 均已验证含该场景，见 `README-P4.md` §3 普查结果）截帧，断言治疗束/火焰像素确实出现；变异测试破坏 `m_bHealing`/`m_iWeaponState` 读取或 `drawGameplayFxPass` 调用条件必须让门禁红。
+> 3. **新基线重钉**：翻转后默认态变成 ON，这是新默认行为，两族 pin 需要新钉（同 A16 饰品开关翻转时 beta 因默认绘制饰品而重钉的先例，`b4da48ee…→4dc4f051…`）；OFF 态（现在要显式传 `--gameplay-fx off` 才能达到）保留旧 pin 作为回归基线。
+> 4. **门禁注册**：新脚本写好后一并注册进 `verify-all.sh`（或按 `docs/GATES-UNREGISTERED.md` 的 class 体系记为 `segmented`，需要战斗录像+宿主锁，理由对齐 `cosmetics-check.sh` 的记法），不要翻转完默认值却仍让这个功能继续零门禁覆盖。
+> 5. 三件套齐备（OFF SAME + ON 真实触发 PASS + 变异红）后才能把本项标 CLOSED，缺一不可。
+
 ### Phase 4（M2 → M7 发布收口）
 | 里程碑 | 触发条件 | 目标时间 |
 |---|---|---|
