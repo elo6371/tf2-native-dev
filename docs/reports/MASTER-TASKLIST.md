@@ -1,101 +1,4 @@
-
-11. **第一人称与射击体验补完批（owner 2026-12-02 直接指示，插在本轮 Phase 3 收尾，优先于 Phase 4）**：
-
-> 2026-12-02 用户直接指示：第一人称武器与开枪动作默认开启——**覆盖本清单原先"A11/A12 默认翻转是所有者待决项，等 M2 统一翻"的安排**，按最新指示提前到本批次执行；M2 其余默认翻转项（如把 clean-matte 设为默认视觉档）仍按原计划等 Phase 1–3 全绿。另需补齐换弹动作、切枪动画、视角切换过渡、子弹轨迹开关、玩家饰品开关、第一人称准心，并要求一个设置面板统一承载这些开关。
-
-   a. **A11+A12+`--first-person` 默认翻转：2026-12-02 18:58 所有者汇报已合入并推送（`835e9582`）——CLOSED**。`g_cliFootOrientation`/`g_cliGestureLayer`/`g_cliFirstPerson` 三者默认值 `false`→`true`；两族 pin 仍 SAME；`A11-FOOT-ORIENTATION` 门禁 PASS；`A12-GESTURE-LAYER` 按新语义（见本节 b 项核实结论：A12 驱动第三人称身体，不驱动第一人称 viewmodel）更新后 PASS（默认态 `af148ca1…`、off 态 `042e3d6e…`）；默认轨迹新增 `viewmodel: first-person on`。
-   b. **A12 换弹动作覆盖范围：2026-12-02 18:25 只读核实完成，结论与原猜测相反**。`animation_gesture.h:81-83/370-384` 把 `kAnimEventReload/ReloadLoop/ReloadEnd` 路由进 `GestureSlot::AttackAndReload`，与开枪共用同一个 A12 开关——不是新功能。实读 `main.cpp:17508-17635` 调用点上下文：该循环构建的 `request`（含 `request.pose`/`request.blendLayers`/`request.action`，紧邻 A11 脚部朝向、posegrid 混合逻辑同一个 `instance` 循环）是**玩家实体的整条身体骨骼姿态请求**，即第三人称世界模型骨骼——A12 的 `request.action.sequence/cycle` 写的正是这个请求。
-     再查第一人称 viewmodel 路径（`main.cpp:19263-19280` `findViewModelAnimationInput`，`entity_model.cpp:430+`）：viewmodel 的手臂动作完全读取 **ViewModel 实体自己联网的 `m_nSequence`**（demo 录像自带的值），函数签名和实现都没有引用 `runtime.gesture`/`request.action` 或任何 A12 状态——两条路径互不相干。
-     **结论（推翻原 main.cpp:17635/:17729 注释周边的猜测）**：A12 换弹手势驱动的是**第三人称身体骨骼**，不是第一人称视角模型；第一人称手臂动作目前由demo 原始录制的 `m_nSequence` 独立驱动，完全不经过 A12 状态机。实际影响：开 `--gesture-layer on` 能让第三人称看到的换弹动作生效，但同时开 `--first-person on` 看到的第一人称手部动作**不会**跟着变——除非 demo 本身录到了该 ViewModel 实体当时切过的 `m_nSequence`。这条影响了 A13（切枪动画）的落点：holster/deploy 过渡如果要在第一人称手臂上可见，必须新建一条单独路径去驱动 ViewModel 的 `m_nSequence` 或等效机制，不能挂在 A12 已有的身体 `request` 上。
-   c. **A13 切枪动画（holster/deploy 序列与过渡）：时长公式已按 `[S]` 核实，待实现**。全仓库现无任何 holster/deploy 选择逻辑（已核实零命中），需新开发。`[S]` `tf_weaponbase.cpp:1026-1130` `CTFWeaponBase::Deploy()` 实测公式：`flWeaponSwitchTime=0.5f`（:1052）、`flDeployTimeMultiplier` 默认 `1.0f`（录像回放无玩家属性加成，多数武器取默认值；`MAX(...,0.00001f)` 下限见 :1100）、`flDeployTime = flWeaponSwitchTime * flDeployTimeMultiplier`（:1101，默认即 **0.5 秒**，这是"切枪后可以开火"的硬计时，`m_flNextPrimaryAttack` 据此推 :1114）、viewmodel 动画播放速率 `flPlaybackRate = Clamp((1/flDeployTimeMultiplier)*(0.67/flWeaponSwitchTime), -4, 12)`（:1102，默认即 **1.34×**，含义是把本身按 0.67 秒做的 `ACT_VM_DRAW` 序列加速播到 0.5 秒）。`[S]` `tf_weaponbase.cpp:998-1021` `CTFWeaponBase::Holster()`：**没有自己的计时覆盖**，只做 honorbound 伤害结算后直接调 `BaseClass::Holster()`——说明 holster 过渡的实际时长不是一个写死的数，是**该武器模型自带的 `ACT_VM_HOLSTER` 序列长度**（烘焙在 .mdl 里）。因此实现必须从已加载模型读取该序列的真实播放时长（`model_loader`/`viewmodel.h` 现有的序列查找接口应可取到），不能凑一个通用数字；`ACT_VM_DRAW` 同理可直接读序列长度核对是否接近 0.67s×(1/1.34)=0.5s 的播放结果。独立 worktree。
-     **详细开工步骤（2026-12-02 19:02 规划，worktree 建议新开 `t9X-a13switch`）**：
-     1. [S]核实序列真实时长：先查 `model_loader.h`/`.cpp` 现有的按名取序列接口（`entity_model.h` 的 `ViewModelAnimationInput`/`ViewModelAnimationOutcome` 已有按索引取 `AnimationBinding::sequences[i]` 的路径），确认能否按序列名子串（含 `holster`/`deploy`，或按激活标签 `ACT_VM_HOLSTER`/`ACT_VM_DRAW`）在 arms 模型（`c_<class>_arms.mdl`）表里查到对应序列号，再用其 `frameCount/fps` 算真实播放时长（同 A12 路径 `main.cpp:17614-17615` 的 `durationTicks = frameCount/fps*tickRate` 算法）。若某把武器模型没有专门的 holster/deploy 序列（只有待用/射击序列），要标 `UNVERIFIED` 并退化为不做过渡（直接切换，不编时长）。
-     2. 新建 `native/include/viewmodel_switch.h` + `native/src/viewmodel_switch.cpp`（仿 `animation_gesture.h` 的小文件模式，不并入 main.cpp）：`WeaponSwitchState` 记录上一帧的武器 entityIndex、切换发生的 demo tick、阶段枚举 `{None, Holstering, Deploying}`；驱动函数 `advanceWeaponSwitch(state, currentWeaponEntityIndex, tick)`，武器 entityIndex 变化时置 `Holstering`，经过旧武器 holster 序列真实时长后切 `Deploying`，经过新武器 deploy 序列真实时长后回 `None`。
-     3. 过渡期内的动画来源：`Holstering` 阶段用**上一把武器**的 arms 模型 + 其 holster 序列采样；`Deploying` 阶段用**当前武器**的 arms 模型 + 其 deploy 序列采样；`None` 阶段完全交还现有 `findViewModelAnimationInput`/`m_nSequence` 路径，不接管。
-     4. main.cpp 接线点（**F 落刀，不得其他代理并发改**）：`main.cpp:19276-19330`（`if (viewModelRequested) { ... lookup = findViewModelAnimationInput(...) }`），在读出 `animationInput` 后加一层判断——若 `WeaponSwitchState` 不是 `None`，用步骤2的过渡序列/cycle 覆盖 `animationInput.sequence`/`.cycle`，否则保持现有读法不变（保证 off 态逐字节不变）。
-     5. CLI/设置：`--switch-animation on|off`，建议默认 `on`（这是本批用户明确要的新体验，无历史像素包袱，但仍需新钉 on/off 两条基线）；`main_cli.h` 加 `g_cliSwitchAnimation`。
-     6. 三件套验收：①off 态与现状逐字节一致（SAME）；②on 态做一个武器切换瞬间的截帧对比，应观察到旧武器手臂先收回（holster 姿态）再新武器举起（deploy 姿态），而非瞬间跳变，新建 `viewmodel-switch-check.sh`；③变异测试破坏时长计算或阶段切换条件必须让门禁红。
-   d. **A14 第一⇄第三人称视角切换：所有者 2026-12-02 17:44 裁决——维持瞬切，不做过渡动画**。现状本就是瞬切（`native_ui.cpp` 相机状态机硬切；`camera_director.h:100` "returns to first-person" 是瞬切语义），与 TF2 原版行为一致；11-23 设计文档里参照 CS2 的"0.6–1.2s 弧线"过渡方案作废，不再推进。**CLOSED（不做）**。
-   e. **A15 子弹轨迹开关：所有者 2026-12-02 17:45/17:47/18:02 三次裁决——风格化拖尾线特效，非原版还原，视觉参数已对照 `[DA]` wombo14/tf2-demo-analyser 本机完整源码核实**。现有 `projectileTrajectory`（`settings_store.cpp:161/234`）是选中玩家的火箭/粘弹等**已联网实体**的轨迹覆盖层，不是 hitscan 子弹拖尾；仓库搜"tracer"零命中。明确为自定义视觉效果（风格化拖尾线），**不标 `[S]`、不冒充原版还原**：hitscan 子弹（撞击瞬间到达，无逐tick位置）需要从开火事件（`CTEFireBullets`，`effects_timeline.h` 已解析但仅计数未渲染）合成一条短时存在的轨迹线——起点取武器枪口/眼位，终点取命中点或最大射程方向。**`[DA]` 核实结果（`docs/REF-TF2-DEMO-ANALYSER-2026-11-20.md` §2.1/§2.2，2026-11-20 既有复查）**：该项目确实渲染"弹道线与命中点"，管线里有专门的 `TRACE` GLSL 着色器（`src/player/renderer.rs`），证明"开火合成一条短时轨迹线+命中点"是这个问题空间里已有先例的设计方向，不是我们凑的。**但本机当前只有这份复查文档，没有该项目的 `.rs` 源码副本可读**（`_refs/` 下只有 TeamFortress2/tf2_src，未见 tf2-demo-analyser 的源码目录），复查文档当时聚焦 N18/N11 两个问题，没有记录 `TRACE` 着色器的具体线宽/颜色/淡出时长数值——这些数值本来也拿不到：项目 GPLv3，`[DA]` 规则是"只对算法、不抄代码"，数值风格参数属于实现细节而非算法，仍需产品侧自定（线宽/颜色/淡出时长待定），不能从这份文档里引用不存在的数字。若要进一步参考其分段/淡出算法思路，**2026-12-02 18:02 用户提供本机实际路径 `C:\Users\Administrator\Desktop\TF2-Demo-Analyser-build-4\Demo Analysis\source`（完整 Rust 源码，非之前复查文档凭截图推断），已读取 `src/player/view.rs` 的 `traces()` 函数（:2488-2557）与 `src/player/renderer.rs` 的 `TRACE` 着色器，取得真实视觉参数（仅记录数值供自定义实现参考，不照抄代码，遵守 GPLv3 `[DA]` 规则）**：
-     - 轨迹存在时长：`TRACE_SECONDS=0.6` 秒（view.rs:80），淡出是线性 `fade = 1.0 - (已过时间/0.6s)`（:2508），不是指数衰减。
-     - 线宽：`TRACE_WIDTH=0.0025`（按到摄像机距离的比例缩放，让近处和远处看起来一样粗，:177）、`TRACE_MIN_WIDTH=0.15` 世界单位下限（:178）；投射物拖尾比子弹线宽 `TRAIL_WIDEN=2.2` 倍（:180，本项目不适用，我们子弹轨迹只对标 hitscan 这一支）。
-     - 颜色按命中类型分支（:2523-2528）：暴击 `[1.0, 0.85, 0.35]`（金黄）、红队非暴击 `[1.0, 0.45, 0.35]`、蓝队非暴击 `[0.45, 0.75, 1.0]`、其余（如無队伍信息）`[1.0, 1.0, 0.85]`（近白）。
-     - 透明度不是单一值，`push_strip(..., [0.9*fade, 0.3*fade], 1.0)`（:2529）传了两个 alpha（起止两端不同强度，让线段本身带一点近头亮、远尾暗的渐变，不是均匀一条线）。
-     - 起点取武器枪口（`muzzles` 缓存，命中记录里的 muzzle 位置，:2513），枪口数据不可用或太远时才退回眼位+固定偏移（:2514-2522）——与我们原裁决"起点取武器枪口/眼位"方向一致，但口径是"优先枪口，眼位只做兜底"，不是两者并列。
-     - 命中点/未命中终点沿用现有 `BULLET_RANGE` 类的最大射程回退（该项目 `BULLET_RANGE=8192.0`，与我们 TF2 常识一致，可做参考上限，非强制抄用）。
-     以上数值作为**风格化参数的起点草案**而非强制规范（产品侧仍可调整线宽/颜色/淡出曲线），实现时独立重写，不摘抄 `view.rs`/`renderer.rs` 原文。需用户提供该项目源码（或指出本机实际路径）后才能再查。独立开关（如 `--bullet-tracer on\\|off` + 设置项 `bulletTracer`），不与现有 `projectileTrajectory` 复用，默认建议先 `on`（与"子弹轨迹也要可以开关"的原始诉求一致，开关本身默认态待设置面板统一裁决）。独立 worktree。
-     **详细开工步骤（2026-12-02 19:02 规划，worktree 建议新开 `t9X-a15tracer`）**：
-     1. 先读 `effects_timeline.h`/`.cpp` 的 `addFireBulletsEvent`（已解析 `CTEFireBullets`，见 `effects_timeline.h:56-58`）实际解出的字段——需只读核实它是否携带开火者实体、起点（眼位或武器位置）、瞄准方向/角度三者齐全；若角度缺失需从同 tick 的玩家视角（`EntityState` 的 `m_angEyeAngles` 类字段，参照 A12 核实时用过的 `rankPropertyCandidates` 路径）兜底补全。
-     2. 新建 `native/include/bullet_tracer.h` + `native/src/bullet_tracer.cpp`，仿照 `projectile_overlay.h` 的 `TrajectoryBuildRequest`/`buildProjectileTrajectoryPoints` 模式：`BulletTracerBuildRequest{ selectedPlayerEntity=-1, lingerSeconds=0.6 }`（0.6 秒取自 `[DA]` 核实的 `TRACE_SECONDS`，见本节 e 项正文）、`buildBulletTracerSegments(summary, sceneTick, request)` 返回 `vector<BulletTracerSegment>{start, end, teamColor, fadeAlpha}`。
-     3. 渐变与颜色按已核实的 `[DA]` 草案实现（线性淡出 `fade=1-(elapsed/0.6s)`；颜色按队伍/暴击分支；起点优先取武器枪口位置、枪口数据缺失才退回眼位+偏移），参数集中放在本文件顶部的 `constexpr` 常量区，方便产品侧后续单独调整而不翻实现代码。
-     4. 渲染接入：仿照 `native_renderer.h:1237` 的 `setProjectileTrackPoints`，新增 `setBulletTracerSegments(const std::vector<BulletTracerSegment>&, std::int32_t tick)`，复用现有轨迹渲染通道的线段绘制管线（同一 shader pair，不新开 pass），避免和 T53 轨迹覆盖层抢资源。
-     5. main.cpp 接线点：紧邻现有 `--projectile-trajectory` 的 `TrajectoryBuildRequest` 构建处（`main.cpp:19790` 附近），新增一段独立的 `if (persistent.render.bulletTracer) { ... }`，与投射物轨迹**并列不复用**（两者语义不同：一个是已联网实体真实位置、一个是 hitscan 合成的视觉特效）。
-     6. CLI/设置：`--bullet-tracer on|off`，`settings_store.h`/`.cpp` 加 `bulletTracer` 字段（沿用 `projectileTrajectory` 同样的 false-fallback 读法，但默认建议 CLI 层 `on`——与用户原始诉求"子弹轨迹也要可以开关"一致，具体默认态留给 h 项设置面板统一裁决前先定为 on）。
-     7. 三件套：①off 态逐字节 SAME；②on 态选一局有明显连续开火的录像（如霰弹枪/机枪职业），截帧应能看到轨迹线出现并在 0.6 秒窗口内淡出，新建 `bullet-tracer-check.sh`；③变异测试破坏淡出公式/颜色分支必须让门禁红。
-   f. **A16（新）玩家饰品显示开关**：目前 `wearable_instance.cpp` 无条件渲染（`main.cpp:18905` trace 行没有开关位）。加一个默认 `on` 的开关（如 `--cosmetics on\\|off` + 设置项 `cosmetics`），`off` 时跳过该渲染调用；三件套照常走（`off` 为新默认行为需新钉基线，`on` 走既有基线）。
-     **详细开工步骤（2026-12-02 19:02 规划，worktree 建议新开 `t9X-a16cosmetics`）**：
-     1. 先只读定位真正的饰品收集入口：`main.cpp:18908` 的 `traceFmt("scene: cosmetics on=1 ...")` 是统计输出，不是绘制开关位；需往上找到调用 `wearable_instance.cpp` 里实际枚举/绘制 wearable 实例的那段循环（`cosmeticExamined`/`cosmeticRenderable`/`cosmeticDrawn` 等计数变量的赋值源头），开关应加在循环入口而不是 trace 行上，否则统计行会继续打印但画面没变。
-     2. `main_cli.h` 加 `g_cliCosmetics`，默认 `true`（用户要求可开关、不是默认关闭）；`settings_store.h`/`.cpp` 加 `cosmetics` 字段。
-     3. main.cpp 接线点：在步骤1定位的循环入口加 `if (!tf2::native::main_internal::g_cliCosmetics)` 判断，保证 off 时连 examined 计数也归零（不是"算了但不画"，是"直接不进入这段逻辑"，和 A12/A11 现有开关的写法一致）。
-     4. 三件套：①on 态（新默认）与现状逐字节一致（因为饰品本来就一直在画，SAME 基线不变）；②off 态是**新基线**，需要新钉一版无饰品画面的 pin；③变异测试破坏开关判断必须让门禁红。注意这与 c/e/g 三项相反——A16 的"没有历史像素包袱"说的是 off 态，不是 on 态。
-   g. **A17 第一人称准心：所有者 2026-12-02 18:21 裁决——样式取用户本人 TF2 准心切换配置里最常用的 `seekerOL`**。仓库零 "crosshair" 命中，需新开发。用户本机 `D:\SteamLibrary\steamapps\common\Team Fortress 2\tf\custom\crosshairs\`（Crosshair Switcher 插件，每把武器一个 `tf_weapon_*.txt`，共 66 个武器脚本、288 种可选样式贴图）实测统计：`seekerOL` 覆盖 24/66 把武器（霰弹枪、医疗枪、近战武器等大多数），是用户实际使用频率最高的样式，用户确认选它。
-     **已读取真实贴图并解码验证样式**（`materials/vgui/replay/thumbnails/seekerOL.vtf`，64×64 DXT5 压缩，手工解析 VTF 7.2 头+DXT5 块解码，非目测截图猜测）：两条向内弯曲的括号状弧线分布在准心左右两侧（形似 "( )"），正中一个小圆点；像素为**白色填充+黑色描边**（"OL" = outline，黑边保证在任何背景色/地图亮度下都能看清轮廓，不会被背景同色淹没），无额外装饰。
-     实现要点：`--first-person on` 且相机处于第一人称时，在屏幕中心绘制该图案（Direct2D/DirectWrite 路径下用矢量弧线+圆点重绘，不是贴图采样，避免引入 Valve 素材文件到仓库——参照 §0.1 GPL/发布边界规则，只借用"两弧+点、白底黑边"这个视觉设计，不拷贝 .vtf 原始像素数据）；大小按视口高度等比缩放（可参照同一套配置文件里 `view.rs` 的 `CROSSHAIR_SCALE = 32/480` 做法，按屏幕高度百分比定义，而非固定像素值）；不随第三人称显示。
-     **详细开工步骤（2026-12-02 19:02 规划，worktree 建议新开 `t9X-a17crosshair`）**：
-     1. 新建 `native/include/crosshair_overlay.h` + `native/src/crosshair_overlay.cpp`：纯函数 `buildCrosshairPrimitives(viewportWidth, viewportHeight)` 返回一组 `HudPrimitive`（复用 `hud_import.h` 已有的图元结构，不新发明一套绘制系统），按已解码的 seekerOL 真实比例关系（两条向内弯曲弧线分居左右、正中一个小圆点，白底黑边）用线段/小矩形近似拼出矢量图案——弧线可用 6-8 段短线逼近，不需要真贝塞尔曲线。
-     2. 尺寸基准仿照 `[DA]` 核实出的 `CROSSHAIR_SCALE = 32/480`（按屏幕高度百分比，而非固定像素），保证不同分辨率下准心大小一致。
-     3. 渲染接入：复用 `native_renderer.h:1858` 已有的 `setHudPrimitives(const std::vector<HudPrimitive>&)` 机制提交图元，不新开渲染 pass。
-     4. 触发条件：每帧检查 `g_cliFirstPerson` 开且 `g_cameraMode.mode() == CameraMode::FirstPerson`（`native_ui.cpp:498` 已有该枚举值），满足则调用步骤1函数并 `setHudPrimitives`；否则传空列表清除（同现有 HUD 开关的「空列表=禁用通道而非 enabled 置假」写法，见 `native_renderer.h:1855-1857` 注释）。
-     5. CLI：不新增独立开关，跟随已有 `--first-person on|off`（用户没要求对准心单独开关；若后续要独立关闭，再加 `--crosshair on|off`）。
-     6. 三件套：①第三人称/非first-person 态完全不绘制，与现状 SAME；②`--first-person on` 且相机为第一人称时截帧应能看到准心出现在屏幕正中，新建 `crosshair-check.sh`；③变异测试破坏触发条件判断或尺寸公式必须让门禁红。
-   h. **SET-1（新）设置面板**：以上开关目前只能靠命令行或手改 `settings.ini`，无图形界面（`native_ui.cpp`/`main_ui.cpp` 现无 `BS_AUTOCHECKBOX`/按钮类控件，全新工作）。至少需要：第一人称武器与动作（含开枪/换弹）、切枪动画（A13 落地后再加）、子弹轨迹（A15）、玩家饰品（A16）四个复选框，改值即写 `settings.ini` 并热应用（沿用 `saveSettings`/`loadSettings` 的"asked"字段模式，新键写法照 CA-04/N18 先例，不得让旧 ini 文件因新键污染既有像素基线）。
-     **详细开工步骤（2026-12-02 19:02 规划，worktree 建议 c/e/f 各自开关名合入后再开 `t9X-set1panel`，骨架可先搭）**：
-     1. UI 框架复用现有模式：`main_ui.cpp:303-311` 的 `createNativeUiControls` 已有一个 `make()` lambda 封装 `CreateWindowExW`，按同样的 planner 驱动几何（DPI 感知）新增一个设置面板（建议做成模态对话框而非再加一排主窗口控件，避免和现有工具栏布局抢位置），复用 `make(L"BUTTON", ..., BS_AUTOCHECKBOX, id, x, y, w, h)` 的写法加 4 个复选框：第一人称武器与动作（`g_cliFirstPerson`+`g_cliGestureLayer`+`g_cliFootOrientation` 三者一个勾选位，因为用户是把它们当一组开的）、切枪动画（A13 落地后再加，初版骨架可先放一个禁用态占位）、子弹轨迹（A15）、玩家饰品（A16）。
-     2. 打开入口：菜单栏新增「设置」项（若现有菜单栏骨架已有占位则直接挂；若没有，先只做一个独立快捷键触发，比如 `Ctrl+,`，避免把菜单栏设计也卷进本项范围）。
-     3. 初始化：对话框打开时从当前 `PersistentSettings`（`loadSettings()` 已读入的那份运行期副本）读四个字段设初始勾选状态；`WM_COMMAND` 里勾选框状态变化时更新内存中的 `RenderSettings` 对应字段并立即热应用（不等对话框关闭）。
-     4. 落盘：复选框变化时调用 `saveSettings`，沿用 `settings_store.cpp:212-224` 的"asked"字段模式（`(value || hasKey(file, key)) && writeBool(...)`），确保从未碰过这些新键的旧 settings.ini 在其它字段不变的前提下不会被意外写入新键。
-     5. 三件套：这类纯 UI 功能性验收为主，像素断言意义有限（是叠加面板不是世界渐变）；参照 `camera-ui-check.sh` 之类现有 UI 门禁的做法，新建 `settings-panel-check.sh` 断言：面板能打开、四个勾选框初始状态与 ini 读值一致、勾选后对应 CLI 行为开关确实翻转（可通过读 trace 行验证，比如翻转饰品勾选框后 `scene: cosmetics` 计数应归零/恢复）。变异测试破坏勾选框与设置字段的绑定关系必须让门禁红。
-
-> 八项大部分互相独立：a/b 几乎零成本；c/d/e/f/g 各自独立 worktree 并行；h 依赖 c/e/f 的最终开关名定下来才能画复选框，但面板骨架可先搭。合入仍各自走三件套；f/g/h 这类纯新增没有"旧画面须 SAME"的历史包袱，但仍需新钉基线。
-
-> **2026-12-02 18:58 所有者汇报（本批次进展）**：a 项（A11+A12+first-person 默认翻转）已合入推送（见上）；DB-1/DB-4b/DB-3.text（Phase 3 五项批次，见本节 1/2 条目）同批合入推送。**本批接触文件子集验证全过**：repin、A11、A12、dynamic-brush、phase-seek、db1 parity、budget、pin-only 全部 PASS（按 `OWNER-RULING-2026-12-02.md` 第5条裁决，不跑全链 verify-all/verify-release）。**仍在进行**：A8（8向移动混合）长时间等锁，尚未完成；b/c/d/e/f/g/h（换弹覆盖范围已核实、切枪动画、子弹轨迹、玩家饰品开关、第一人称准心、设置面板）均未开工，c/e/f/g 的具体规格见本节 b–g 小项正文。
-
-> **2026-12-02 20:40 所有者汇报（五功能集成完成）**：A13/A15/A16/A17/SET-1 五支功能分支已全部合入 `task/merge-all` 并由 F 统一接线 `main.cpp`（`0ba34378`），集成构建 0/0。五项门禁在集成构建上全过：`A13-VIEWMODEL-SWITCH=PASS`（tick 4842）、`A15-BULLET-TRACER=PASS`（segments 1/0，on/off 帧不同；同时修复 TE FireBullets `m_vecAngles[0]/[1]` 解码）、`A16-COSMETICS=PASS`（默认 on，off delta 6518 px）、`CROSSHAIR-CHECK=PASS`（第一人称居中，四种抑制零像素）、`SETTINGS-PANEL=PASS`（LIVE_SAME、四复选框热应用）。两族 pin：alpha `68fc0c59…` SAME；**beta 因 A16 默认绘制 14 个饰品归因重钉 `b4da48ee…→4dc4f051…`（colors 26937→26990）**，`REPIN=PASS`。DB-3 `.text` 最终 `eee28d30…`，`--pin-only` PASS。HEAD `e9572f61`。`MASTER-TASKLIST` 保持并行会话的编辑一并提交；`PROJECT-STATUS` 待同步。
->
-> **仍未做（按优先级）**：
-> 1. 把 8 个新门禁（a8/a11/a12/viewmodel-switch/bullet-tracer/cosmetics/crosshair/settings-panel）注册进 `verify-all`/`verify-release`；`gate-registry-check` 现有 13 个既有未注册门禁需一并收口。
-> 2. D-21 整链：step 13（observer NOT-OBSERVED）、step 28（缺 07-02 录像）仍为具名 SKIP；自 12-01 后未整链复跑；`verify-release 14/14` 未跑（裁决：本批只跑子集）。
-> 3. 既有环境/输入红：`quality-audit`（缺 07-02 录像）、`quiet-capture --device`（本机音频）、`map-geometry-lighting`（不在链内，旧二进制+仪器问题）。
-> 4. A13 局限：只有 `c_spy_arms` 带 holster 序列，其他 arms 模型只有 draw——holster 阶段对多数武器不可见，已在门禁中记录；A15 线宽/颜色/淡出为风格草案，待产品微调；A15 默认 on 已定。
-> 5. SET-1 后续：面板尚无“重置/应用”流程与键盘导航审计；A13/A15 复选框在集成后已实时（非占位）。
-> 6. M2~M7：M2 clean-matte 默认（等 Phase1-3 全绿+所有者确认）、M3 基线+目视、M4/M5 第二台 Windows（12-05 前）、M6/M7 v0.1.0（12-23~28）。
-> 7. `PROJECT-STATUS` 需再同步到今晚的集成状态。
-
-> **2026-12-02 19:34 所有者汇报（本轮收尾，全部合入并推送）**：
-> | 范围 | 提交 |
-> |---|---|
-> | G0-1..G0-4 main.cpp 拆分 | `63ea0a1d` → `824d9aff` |
-> | DB-1（QAngles + 参考重生成 + lifecycle + A1） CLOSED | `eff2c2a1` / `25d67f81`+`5a155649` / `ef232c11` / `caa10d8b` |
-> | DB-4a/b 动态 brush trace + 绘制 CLOSED | `14fe6f6a` / `c5663c09` |
-> | D-26（运行层 + 接线 + Checkpoint widening） | `2c6952dd` / `a12a6c48` / `33be80b9` |
-> | D-28 / D-29 | `1f57958b` / `3102449c` |
-> | A8（8向移动混合）CLOSED / A11+B-1 CLOSED / A12（手势层完整实现）CLOSED | `9f959ede` / `1bcd06f8` / `59a5e936` |
-> | 三项默认翻转（第一人称/脚部/手势） | `835e9582` |
-> | DB-3 `.text` 最终重钉 | `43f83c08…`，`--pin-only --require-pin PASS` |
-> | 清单/现状/裁决存档 | `ffef6568` 等 |
->
-> **2026-12-02 20:11 停工交接快照（均停留在各自功能分支，均未合入 `task/merge-all`，`main.cpp` 均未接线）**：
-> | 项 | Worktree / 分支 | 最新提交 | 已验证（模块级 / 单测 / Lint） | 未验证 / 阻塞（`NOT RUN` / `FAIL`） |
-> |---|---|---|---|---|
-> | **A13 切枪动画** | `t93-a13` / `task/a13` | `651a63a9` | `bash -n` PASS；`GATE-LINT=PASS`；`A13_SKIP_PRODUCT=1 bash viewmodel-switch-check.sh` → `A13-VIEWMODEL-SWITCH=PASS`（18/18 `/W4 /WX`，4/4 变异红） | `main.cpp` 接线 `NOT RUN`；产品端到端截帧与 OFF pin parity `NOT RUN`；`warn-check.sh` `NOT RUN` |
-> | **A15 子弹轨迹** | `t94-a15` / `task/a15` | `6845d8fd` | `bash -n` PASS；`GATE-LINT=PASS`；`A15_SKIP_PRODUCT=1 bash bullet-tracer-check.sh` → `A15-BULLET-TRACER=PASS`（12/12 `/W4 /WX`，4/4 变异红）；`build-target.sh tf2_demo_native` `rc=0` | `warn-check.sh` 失败（`WARN-GATE=FAIL reason=compile-failed tus=187`，bare Git Bash 未加载 MSVC 环境）；`main.cpp` 接线 `NOT RUN`；产品端到端截帧/trace `NOT RUN` |
-> | **A16 玩家饰品开关** | `t95-a16` / `task/a16` | `ffef6568`（未改动源码） | 只读实测确认 `main.cpp:4424/5211-5227` 已有 `--cosmetics basic|off`（默认 `Off`）；所有者在先裁决允许默认翻 `Basic` + `--cosmetics on` 别名 + 重钉 pin；`.scratch/a16-probe` `sw_off.bmp` vs `sw_basic.bmp` 实测 `diff_total=6518` px | 源码默认翻转、`--cosmetics on`、`cosmetics-check.sh` 均未编写（`NOT RUN`） |
-> | **A17 第一人称准心** | `t96-a17` / `task/a17` | `60c59145` | `bash -n` PASS；`GATE-LINT=PASS`；`bash crosshair-check.sh --selftest-geometry` → `CROSSHAIR-SELFTEST=PASS`（480p=32, 720p=48, 1080p=72, 100p=16, 62 Rects） | `main.cpp` 接线（须带 `!g_debugCamera && !chaseCameraActive()`）`NOT RUN`；完整三件套产品门禁与变异 `NOT RUN`；`build-target` / `warn-check` `NOT RUN` |
-> | **SET-1 设置面板** | `t97-set1` / `task/set1` | `dac122b1` | `bash -n` PASS；`GATE-LINT=PASS`；`SET1_SKIP_PRODUCT=1 bash settings-panel-check.sh` → `SETTINGS-PANEL=PASS`（`/W4 /WX` 探针全过，3/3 变异红，源码逐字节恢复）；子智能体曾测 `build-target tf2_demo_native` `rc=0` 与 `LIVE_SAME=yes` | 本轮改完 `settings-panel-check.sh` 链接列表后未重跑 `tf2_demo_native`、`warn-check.sh` 与含产品段的完整 `settings-panel-check.sh`（`NOT RUN`）；`main.cpp` 启动绑定与 `WM_COMMAND`/`WM_KEYDOWN` 接线 `NOT RUN` |
->
-> **磁盘与清理**：已清理 43 棵干净已关闭 worktree 及 `.scratch` 临时树（保留脏 tree `t44-lt4-r2`、`t70-g03`、`t71-g04`），`D:` 可用空间由 ~26 GB 恢复至 **60 GB**；`verify-all.lock` 已释放。
-> **按所有者安排留后**：A12 换弹动作覆盖范围的核实结论已记录在本节 b 项（第三人称身体骨骼而非第一人称 viewmodel），不需要再查；`verify-all`/`verify-release` 全链与 M2 统一默认档仍按 `OWNER-RULING-2026-12-02.md` 第5条裁决延后，不在本轮触发。
-
+# TF2 Native 总任务清单（2026-11-30 晚间审计修订版，唯一有效版本；本轮 2026-12-02 夜间再修订）
 
 > **单源真相声明**：本文件（仓库内 `docs/reports/MASTER-TASKLIST.md`）是项目唯一有效的总任务清单。**立即废止**仓库外 `D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md` 双写同步，避免旧快照反向覆盖主库（2026-11-30 `df2c7e5f` 已发生旧版覆盖事故）。
 > **本次修订依据**：对 `elo6371/tf2-native-dev`（`task/merge-all` @ `df2c7e5f`、`wip/lt2-worldlights-20261130` @ `18fd53f5`）及近期合入提交（`63e51d80`、`426d4530`、`28ced450`）逐行审计，并对照 [ValveSoftware/source-sdk-2013](https://github.com/valvesoftware/source-sdk-2013)、[NPAR 2007](https://steamcdn-a.akamaihd.net/apps/valve/2007/NPAR07_IllustrativeRenderingInTeamFortress2.pdf)、[SIGGRAPH 2006](http://www.pixelmaven.com/jason/articles/SIGGRAPH06_Course_ShadingInValvesSourceEngine.pdf) 与 [demostf/parser](https://codeberg.org/demostf/parser) 核验后更新。
@@ -298,6 +201,110 @@
 8. **`CA-02c`（B / F，`task-24`）（已完成并合入：`42192c7f`）**：单点插值接入（所有消费者读同一份，OFF 逐字节不变）——P0 行读取器对等（`VectorXY` z 兄弟 + `preferCandidate` 排序；z 错配 1216→0）、分数 tick、bracket API、写回 helper；OFF 两族 SAME，ON 可见玩家帧 `b7bb34e8…` ≠ OFF `60ad1620…`（1277 条 `src=lerp`），变异 M1（frac=0）`52f566c3…` 偏离正确 ON 基线；探针 54/54 + 146、CA-02b 门禁 PASS。
 9. **`D-32 (a)+(c)`（C / F，`task-21`）（已完成）** + **`D-22`（F，`task-20`）（已完成并合入：`0b1970c3` + `ef5ad2a3`）**：抓帧确定性固化（(a) tick 64161 同完整 argv 连跑 10 次，SHA 10/10 = `cb21645a…`，`evidence/d32/ten-run-determinism.txt`）+ 门禁不改写用户配置与显式 exe（7 脚本 settings 隔离 + `entity-material-check` 绝对路径；`ENTITY-MATERIAL=PASS`、真实配置 `LIVE_SAME=yes`，`evidence/d22/d22-verification.txt`）。
 10. **`G0-1..G0-4`（F，`task-16..19`）**：拆分 `main.cpp`（选项表 / `wWinMain` / 相机挂接点 / 插值插入点），降低并行合并冲突。**G0-3 已完成并合入（`c62178e4`）**：每帧 HUD/相机块（camera trace、setPlaybackState、controls sync、results click、title/minimap/timeline/broadcast、hudApplyLive）搬入 `hud_shell.cpp`；`writeMetrics` 留在 main 紧随其后；跨帧 minimap 姿态引用传入，标题刷新 lambda 以 `std::function` 传入。证据：构建 0；两个 exe 两族 pin SAME；`WARN-GATE=PASS`；HUD 轨迹确定性行一致，唯一差异是变化打印的 `title:/spectate:` 行，且同一 exe 双跑也差（alpha 1179 vs 1183）。**G0-4 已完成并合入（`824d9aff`）**：纯引用式 `DemoSession`（0 改名），demo 打开/资源根/缓存哈希/schema/header/index/scan/插值索引/analysis/资源引用循环按原序搬入 `demo_session.cpp`，`arm-before-scan` 保持，工作区绑定留 main。证据：构建 0；两族 pin SAME；`WARN-GATE=PASS`；`playback-error-paths` 33 PASS/2 红（D-first/E-timeline）与 `demo-clock` A5 在 G0-3 对照 exe 上同样复现（既有），demo-clock m1–m4 变异全抓。**main.cpp 的机械可搬部分到此完成**；`main_cli`/`playback_loop`/`scene_frame` 需先出新设计文档再动（G0-5+）。**G0-2b 已完成并合入（`9d482a06`）**：退出摘要 H13 与 N12-C 眼统计搬入 `diagnostics.cpp`；`CameraEyeStats` 移入 `main_internal.h`，匿名命名空间的 follow/spectate/camera 计数经 `ExitSummaryInputs` 传值/引用；`runShutdownPersistence` 留在 main 两段之间。证据：构建 0；两个 exe（G0-2a/G0-2b）两族 pin 均 SAME；45 行退出摘要逐字节一致（掩码实时 `prog=/focus=`；alpha 未掩码也一致），同 exe 双跑对照确认这两字段是唯一运行间抖动；`WARN-GATE=PASS`。**G0-2 完成；下一项 G0-3 `hud_shell`**。**G0-2a 已完成并合入（`445fa28d` + `897864ad`）**：capture 武装/读数/退出三块搬入 `capture_export.cpp`（`PostQuitMessage`/`continue` 留在调用方，可变输入全引用）；`quiet-capture` 的 m3 锚点改为双参并指向新 TU、按文件备份/恢复；探针新增 trace 路径掩码（第三个既有门禁缺陷）。证据：构建 0；`FRAME-CAPTURE=PASS` + 变异 2/2 红；`QUIET-CAPTURE=PASS`（pinned + headless live，device-pair=SKIPPED）；m3 变异 `capture_written/exit/bmp` 三红；两族 pin SAME；`WARN-GATE=PASS`、`BUILD-IDENTITY=PASS`、`AUDIT-TREE=PASS`。**G0-2b（diagnostics）为下一项**。`quality-audit` 因缺失 `autorecord_2026-07-02_13-26-46.dem` 仍红（缺输入，非本改动）；`quiet-capture --device` 臂因本机音频设备与门禁环境期望不符而红（既有环境依赖）。**G0-2 搬迁方案已出并经所有者批准（`docs/reports/G0-2-EXTRACTION-PLAN-2026-12-01.md`）**：实测四块（capture 武装 19892-19998、读数/退出 20211-20297、退出摘要 20358-20568、眼统计 20584-20612）、`CapturePlan` 引用字段、四个 `[&]` lambda 不搬、退出 `continue` 必须留在调用方；**同提交须修 `quiet-capture` 的 m3 过期锚点与单 `MUTABLE` 缺陷**。实现顺序 G0-2a capture → G0-2b diagnostics。**G0-1 已完成并合入（`63ea0a1d`）**：`docs/G0-1-DESIGN.md` 实测 20,618 行、`wWinMain` 16,856 行、14 个区域；建议模块 `capture_export` / `diagnostics` / `hud_shell` / `demo_session`（tail-first），`playback_loop` / `scene_frame` / CLI 表暂缓；列全 43 个变异锚点、10 个结构 grep、以及只 hash/看 mtime `main.cpp` 的「盲区」脚本（新 TU 必须加入其列表）。**DB-3 裁决（2026-12-01）**：A 恢复历史基线、B git 跟踪 106 MB 基线、C 漂移由 F 带归因重钉；执行中。**hole-trace 复核**：`map-geometry-lighting-check.sh` 16 条 FAIL 全部来自旧二进制 `a4089a62`（早于 `4526902d`），且多数是 11 月以来真实画面/刷模型漂移与 open-sky 2× 平涂的仪器问题；符号修复只影响诊断，不重钉；待缺失录像恢复后再单跑。
+
+11. **第一人称与射击体验补完批（owner 2026-12-02 直接指示，插在本轮 Phase 3 收尾，优先于 Phase 4）**：
+
+> 2026-12-02 用户直接指示：第一人称武器与开枪动作默认开启——**覆盖本清单原先"A11/A12 默认翻转是所有者待决项，等 M2 统一翻"的安排**，按最新指示提前到本批次执行；M2 其余默认翻转项（如把 clean-matte 设为默认视觉档）仍按原计划等 Phase 1–3 全绿。另需补齐换弹动作、切枪动画、视角切换过渡、子弹轨迹开关、玩家饰品开关、第一人称准心，并要求一个设置面板统一承载这些开关。
+
+   a. **A11+A12+`--first-person` 默认翻转：2026-12-02 18:58 所有者汇报已合入并推送（`835e9582`）——CLOSED**。`g_cliFootOrientation`/`g_cliGestureLayer`/`g_cliFirstPerson` 三者默认值 `false`→`true`；两族 pin 仍 SAME；`A11-FOOT-ORIENTATION` 门禁 PASS；`A12-GESTURE-LAYER` 按新语义（见本节 b 项核实结论：A12 驱动第三人称身体，不驱动第一人称 viewmodel）更新后 PASS（默认态 `af148ca1…`、off 态 `042e3d6e…`）；默认轨迹新增 `viewmodel: first-person on`。
+   b. **A12 换弹动作覆盖范围：2026-12-02 18:25 只读核实完成，结论与原猜测相反**。`animation_gesture.h:81-83/370-384` 把 `kAnimEventReload/ReloadLoop/ReloadEnd` 路由进 `GestureSlot::AttackAndReload`，与开枪共用同一个 A12 开关——不是新功能。实读 `main.cpp:17508-17635` 调用点上下文：该循环构建的 `request`（含 `request.pose`/`request.blendLayers`/`request.action`，紧邻 A11 脚部朝向、posegrid 混合逻辑同一个 `instance` 循环）是**玩家实体的整条身体骨骼姿态请求**，即第三人称世界模型骨骼——A12 的 `request.action.sequence/cycle` 写的正是这个请求。
+     再查第一人称 viewmodel 路径（`main.cpp:19263-19280` `findViewModelAnimationInput`，`entity_model.cpp:430+`）：viewmodel 的手臂动作完全读取 **ViewModel 实体自己联网的 `m_nSequence`**（demo 录像自带的值），函数签名和实现都没有引用 `runtime.gesture`/`request.action` 或任何 A12 状态——两条路径互不相干。
+     **结论（推翻原 main.cpp:17635/:17729 注释周边的猜测）**：A12 换弹手势驱动的是**第三人称身体骨骼**，不是第一人称视角模型；第一人称手臂动作目前由demo 原始录制的 `m_nSequence` 独立驱动，完全不经过 A12 状态机。实际影响：开 `--gesture-layer on` 能让第三人称看到的换弹动作生效，但同时开 `--first-person on` 看到的第一人称手部动作**不会**跟着变——除非 demo 本身录到了该 ViewModel 实体当时切过的 `m_nSequence`。这条影响了 A13（切枪动画）的落点：holster/deploy 过渡如果要在第一人称手臂上可见，必须新建一条单独路径去驱动 ViewModel 的 `m_nSequence` 或等效机制，不能挂在 A12 已有的身体 `request` 上。
+   c. **A13 切枪动画（holster/deploy 序列与过渡）：时长公式已按 `[S]` 核实，待实现**。全仓库现无任何 holster/deploy 选择逻辑（已核实零命中），需新开发。`[S]` `tf_weaponbase.cpp:1026-1130` `CTFWeaponBase::Deploy()` 实测公式：`flWeaponSwitchTime=0.5f`（:1052）、`flDeployTimeMultiplier` 默认 `1.0f`（录像回放无玩家属性加成，多数武器取默认值；`MAX(...,0.00001f)` 下限见 :1100）、`flDeployTime = flWeaponSwitchTime * flDeployTimeMultiplier`（:1101，默认即 **0.5 秒**，这是"切枪后可以开火"的硬计时，`m_flNextPrimaryAttack` 据此推 :1114）、viewmodel 动画播放速率 `flPlaybackRate = Clamp((1/flDeployTimeMultiplier)*(0.67/flWeaponSwitchTime), -4, 12)`（:1102，默认即 **1.34×**，含义是把本身按 0.67 秒做的 `ACT_VM_DRAW` 序列加速播到 0.5 秒）。`[S]` `tf_weaponbase.cpp:998-1021` `CTFWeaponBase::Holster()`：**没有自己的计时覆盖**，只做 honorbound 伤害结算后直接调 `BaseClass::Holster()`——说明 holster 过渡的实际时长不是一个写死的数，是**该武器模型自带的 `ACT_VM_HOLSTER` 序列长度**（烘焙在 .mdl 里）。因此实现必须从已加载模型读取该序列的真实播放时长（`model_loader`/`viewmodel.h` 现有的序列查找接口应可取到），不能凑一个通用数字；`ACT_VM_DRAW` 同理可直接读序列长度核对是否接近 0.67s×(1/1.34)=0.5s 的播放结果。独立 worktree。
+     **详细开工步骤（2026-12-02 19:02 规划，worktree 建议新开 `t9X-a13switch`）**：
+     1. [S]核实序列真实时长：先查 `model_loader.h`/`.cpp` 现有的按名取序列接口（`entity_model.h` 的 `ViewModelAnimationInput`/`ViewModelAnimationOutcome` 已有按索引取 `AnimationBinding::sequences[i]` 的路径），确认能否按序列名子串（含 `holster`/`deploy`，或按激活标签 `ACT_VM_HOLSTER`/`ACT_VM_DRAW`）在 arms 模型（`c_<class>_arms.mdl`）表里查到对应序列号，再用其 `frameCount/fps` 算真实播放时长（同 A12 路径 `main.cpp:17614-17615` 的 `durationTicks = frameCount/fps*tickRate` 算法）。若某把武器模型没有专门的 holster/deploy 序列（只有待用/射击序列），要标 `UNVERIFIED` 并退化为不做过渡（直接切换，不编时长）。
+     2. 新建 `native/include/viewmodel_switch.h` + `native/src/viewmodel_switch.cpp`（仿 `animation_gesture.h` 的小文件模式，不并入 main.cpp）：`WeaponSwitchState` 记录上一帧的武器 entityIndex、切换发生的 demo tick、阶段枚举 `{None, Holstering, Deploying}`；驱动函数 `advanceWeaponSwitch(state, currentWeaponEntityIndex, tick)`，武器 entityIndex 变化时置 `Holstering`，经过旧武器 holster 序列真实时长后切 `Deploying`，经过新武器 deploy 序列真实时长后回 `None`。
+     3. 过渡期内的动画来源：`Holstering` 阶段用**上一把武器**的 arms 模型 + 其 holster 序列采样；`Deploying` 阶段用**当前武器**的 arms 模型 + 其 deploy 序列采样；`None` 阶段完全交还现有 `findViewModelAnimationInput`/`m_nSequence` 路径，不接管。
+     4. main.cpp 接线点（**F 落刀，不得其他代理并发改**）：`main.cpp:19276-19330`（`if (viewModelRequested) { ... lookup = findViewModelAnimationInput(...) }`），在读出 `animationInput` 后加一层判断——若 `WeaponSwitchState` 不是 `None`，用步骤2的过渡序列/cycle 覆盖 `animationInput.sequence`/`.cycle`，否则保持现有读法不变（保证 off 态逐字节不变）。
+     5. CLI/设置：`--switch-animation on|off`，建议默认 `on`（这是本批用户明确要的新体验，无历史像素包袱，但仍需新钉 on/off 两条基线）；`main_cli.h` 加 `g_cliSwitchAnimation`。
+     6. 三件套验收：①off 态与现状逐字节一致（SAME）；②on 态做一个武器切换瞬间的截帧对比，应观察到旧武器手臂先收回（holster 姿态）再新武器举起（deploy 姿态），而非瞬间跳变，新建 `viewmodel-switch-check.sh`；③变异测试破坏时长计算或阶段切换条件必须让门禁红。
+   d. **A14 第一⇄第三人称视角切换：所有者 2026-12-02 17:44 裁决——维持瞬切，不做过渡动画**。现状本就是瞬切（`native_ui.cpp` 相机状态机硬切；`camera_director.h:100` "returns to first-person" 是瞬切语义），与 TF2 原版行为一致；11-23 设计文档里参照 CS2 的"0.6–1.2s 弧线"过渡方案作废，不再推进。**CLOSED（不做）**。
+   e. **A15 子弹轨迹开关：所有者 2026-12-02 17:45/17:47/18:02 三次裁决——风格化拖尾线特效，非原版还原，视觉参数已对照 `[DA]` wombo14/tf2-demo-analyser 本机完整源码核实**。现有 `projectileTrajectory`（`settings_store.cpp:161/234`）是选中玩家的火箭/粘弹等**已联网实体**的轨迹覆盖层，不是 hitscan 子弹拖尾；仓库搜"tracer"零命中。明确为自定义视觉效果（风格化拖尾线），**不标 `[S]`、不冒充原版还原**：hitscan 子弹（撞击瞬间到达，无逐tick位置）需要从开火事件（`CTEFireBullets`，`effects_timeline.h` 已解析但仅计数未渲染）合成一条短时存在的轨迹线——起点取武器枪口/眼位，终点取命中点或最大射程方向。**`[DA]` 核实结果（`docs/REF-TF2-DEMO-ANALYSER-2026-11-20.md` §2.1/§2.2，2026-11-20 既有复查）**：该项目确实渲染"弹道线与命中点"，管线里有专门的 `TRACE` GLSL 着色器（`src/player/renderer.rs`），证明"开火合成一条短时轨迹线+命中点"是这个问题空间里已有先例的设计方向，不是我们凑的。**但本机当前只有这份复查文档，没有该项目的 `.rs` 源码副本可读**（`_refs/` 下只有 TeamFortress2/tf2_src，未见 tf2-demo-analyser 的源码目录），复查文档当时聚焦 N18/N11 两个问题，没有记录 `TRACE` 着色器的具体线宽/颜色/淡出时长数值——这些数值本来也拿不到：项目 GPLv3，`[DA]` 规则是"只对算法、不抄代码"，数值风格参数属于实现细节而非算法，仍需产品侧自定（线宽/颜色/淡出时长待定），不能从这份文档里引用不存在的数字。若要进一步参考其分段/淡出算法思路，**2026-12-02 18:02 用户提供本机实际路径 `C:\Users\Administrator\Desktop\TF2-Demo-Analyser-build-4\Demo Analysis\source`（完整 Rust 源码，非之前复查文档凭截图推断），已读取 `src/player/view.rs` 的 `traces()` 函数（:2488-2557）与 `src/player/renderer.rs` 的 `TRACE` 着色器，取得真实视觉参数（仅记录数值供自定义实现参考，不照抄代码，遵守 GPLv3 `[DA]` 规则）**：
+     - 轨迹存在时长：`TRACE_SECONDS=0.6` 秒（view.rs:80），淡出是线性 `fade = 1.0 - (已过时间/0.6s)`（:2508），不是指数衰减。
+     - 线宽：`TRACE_WIDTH=0.0025`（按到摄像机距离的比例缩放，让近处和远处看起来一样粗，:177）、`TRACE_MIN_WIDTH=0.15` 世界单位下限（:178）；投射物拖尾比子弹线宽 `TRAIL_WIDEN=2.2` 倍（:180，本项目不适用，我们子弹轨迹只对标 hitscan 这一支）。
+     - 颜色按命中类型分支（:2523-2528）：暴击 `[1.0, 0.85, 0.35]`（金黄）、红队非暴击 `[1.0, 0.45, 0.35]`、蓝队非暴击 `[0.45, 0.75, 1.0]`、其余（如無队伍信息）`[1.0, 1.0, 0.85]`（近白）。
+     - 透明度不是单一值，`push_strip(..., [0.9*fade, 0.3*fade], 1.0)`（:2529）传了两个 alpha（起止两端不同强度，让线段本身带一点近头亮、远尾暗的渐变，不是均匀一条线）。
+     - 起点取武器枪口（`muzzles` 缓存，命中记录里的 muzzle 位置，:2513），枪口数据不可用或太远时才退回眼位+固定偏移（:2514-2522）——与我们原裁决"起点取武器枪口/眼位"方向一致，但口径是"优先枪口，眼位只做兜底"，不是两者并列。
+     - 命中点/未命中终点沿用现有 `BULLET_RANGE` 类的最大射程回退（该项目 `BULLET_RANGE=8192.0`，与我们 TF2 常识一致，可做参考上限，非强制抄用）。
+     以上数值作为**风格化参数的起点草案**而非强制规范（产品侧仍可调整线宽/颜色/淡出曲线），实现时独立重写，不摘抄 `view.rs`/`renderer.rs` 原文。需用户提供该项目源码（或指出本机实际路径）后才能再查。独立开关（如 `--bullet-tracer on\\|off` + 设置项 `bulletTracer`），不与现有 `projectileTrajectory` 复用，默认建议先 `on`（与"子弹轨迹也要可以开关"的原始诉求一致，开关本身默认态待设置面板统一裁决）。独立 worktree。
+     **详细开工步骤（2026-12-02 19:02 规划，worktree 建议新开 `t9X-a15tracer`）**：
+     1. 先读 `effects_timeline.h`/`.cpp` 的 `addFireBulletsEvent`（已解析 `CTEFireBullets`，见 `effects_timeline.h:56-58`）实际解出的字段——需只读核实它是否携带开火者实体、起点（眼位或武器位置）、瞄准方向/角度三者齐全；若角度缺失需从同 tick 的玩家视角（`EntityState` 的 `m_angEyeAngles` 类字段，参照 A12 核实时用过的 `rankPropertyCandidates` 路径）兜底补全。
+     2. 新建 `native/include/bullet_tracer.h` + `native/src/bullet_tracer.cpp`，仿照 `projectile_overlay.h` 的 `TrajectoryBuildRequest`/`buildProjectileTrajectoryPoints` 模式：`BulletTracerBuildRequest{ selectedPlayerEntity=-1, lingerSeconds=0.6 }`（0.6 秒取自 `[DA]` 核实的 `TRACE_SECONDS`，见本节 e 项正文）、`buildBulletTracerSegments(summary, sceneTick, request)` 返回 `vector<BulletTracerSegment>{start, end, teamColor, fadeAlpha}`。
+     3. 渐变与颜色按已核实的 `[DA]` 草案实现（线性淡出 `fade=1-(elapsed/0.6s)`；颜色按队伍/暴击分支；起点优先取武器枪口位置、枪口数据缺失才退回眼位+偏移），参数集中放在本文件顶部的 `constexpr` 常量区，方便产品侧后续单独调整而不翻实现代码。
+     4. 渲染接入：仿照 `native_renderer.h:1237` 的 `setProjectileTrackPoints`，新增 `setBulletTracerSegments(const std::vector<BulletTracerSegment>&, std::int32_t tick)`，复用现有轨迹渲染通道的线段绘制管线（同一 shader pair，不新开 pass），避免和 T53 轨迹覆盖层抢资源。
+     5. main.cpp 接线点：紧邻现有 `--projectile-trajectory` 的 `TrajectoryBuildRequest` 构建处（`main.cpp:19790` 附近），新增一段独立的 `if (persistent.render.bulletTracer) { ... }`，与投射物轨迹**并列不复用**（两者语义不同：一个是已联网实体真实位置、一个是 hitscan 合成的视觉特效）。
+     6. CLI/设置：`--bullet-tracer on|off`，`settings_store.h`/`.cpp` 加 `bulletTracer` 字段（沿用 `projectileTrajectory` 同样的 false-fallback 读法，但默认建议 CLI 层 `on`——与用户原始诉求"子弹轨迹也要可以开关"一致，具体默认态留给 h 项设置面板统一裁决前先定为 on）。
+     7. 三件套：①off 态逐字节 SAME；②on 态选一局有明显连续开火的录像（如霰弹枪/机枪职业），截帧应能看到轨迹线出现并在 0.6 秒窗口内淡出，新建 `bullet-tracer-check.sh`；③变异测试破坏淡出公式/颜色分支必须让门禁红。
+   f. **A16（新）玩家饰品显示开关**：目前 `wearable_instance.cpp` 无条件渲染（`main.cpp:18905` trace 行没有开关位）。加一个默认 `on` 的开关（如 `--cosmetics on\\|off` + 设置项 `cosmetics`），`off` 时跳过该渲染调用；三件套照常走（`off` 为新默认行为需新钉基线，`on` 走既有基线）。
+     **详细开工步骤（2026-12-02 19:02 规划，worktree 建议新开 `t9X-a16cosmetics`）**：
+     1. 先只读定位真正的饰品收集入口：`main.cpp:18908` 的 `traceFmt("scene: cosmetics on=1 ...")` 是统计输出，不是绘制开关位；需往上找到调用 `wearable_instance.cpp` 里实际枚举/绘制 wearable 实例的那段循环（`cosmeticExamined`/`cosmeticRenderable`/`cosmeticDrawn` 等计数变量的赋值源头），开关应加在循环入口而不是 trace 行上，否则统计行会继续打印但画面没变。
+     2. `main_cli.h` 加 `g_cliCosmetics`，默认 `true`（用户要求可开关、不是默认关闭）；`settings_store.h`/`.cpp` 加 `cosmetics` 字段。
+     3. main.cpp 接线点：在步骤1定位的循环入口加 `if (!tf2::native::main_internal::g_cliCosmetics)` 判断，保证 off 时连 examined 计数也归零（不是"算了但不画"，是"直接不进入这段逻辑"，和 A12/A11 现有开关的写法一致）。
+     4. 三件套：①on 态（新默认）与现状逐字节一致（因为饰品本来就一直在画，SAME 基线不变）；②off 态是**新基线**，需要新钉一版无饰品画面的 pin；③变异测试破坏开关判断必须让门禁红。注意这与 c/e/g 三项相反——A16 的"没有历史像素包袱"说的是 off 态，不是 on 态。
+   g. **A17 第一人称准心：所有者 2026-12-02 18:21 裁决——样式取用户本人 TF2 准心切换配置里最常用的 `seekerOL`**。仓库零 "crosshair" 命中，需新开发。用户本机 `D:\SteamLibrary\steamapps\common\Team Fortress 2\tf\custom\crosshairs\`（Crosshair Switcher 插件，每把武器一个 `tf_weapon_*.txt`，共 66 个武器脚本、288 种可选样式贴图）实测统计：`seekerOL` 覆盖 24/66 把武器（霰弹枪、医疗枪、近战武器等大多数），是用户实际使用频率最高的样式，用户确认选它。
+     **已读取真实贴图并解码验证样式**（`materials/vgui/replay/thumbnails/seekerOL.vtf`，64×64 DXT5 压缩，手工解析 VTF 7.2 头+DXT5 块解码，非目测截图猜测）：两条向内弯曲的括号状弧线分布在准心左右两侧（形似 "( )"），正中一个小圆点；像素为**白色填充+黑色描边**（"OL" = outline，黑边保证在任何背景色/地图亮度下都能看清轮廓，不会被背景同色淹没），无额外装饰。
+     实现要点：`--first-person on` 且相机处于第一人称时，在屏幕中心绘制该图案（Direct2D/DirectWrite 路径下用矢量弧线+圆点重绘，不是贴图采样，避免引入 Valve 素材文件到仓库——参照 §0.1 GPL/发布边界规则，只借用"两弧+点、白底黑边"这个视觉设计，不拷贝 .vtf 原始像素数据）；大小按视口高度等比缩放（可参照同一套配置文件里 `view.rs` 的 `CROSSHAIR_SCALE = 32/480` 做法，按屏幕高度百分比定义，而非固定像素值）；不随第三人称显示。
+     **详细开工步骤（2026-12-02 19:02 规划，worktree 建议新开 `t9X-a17crosshair`）**：
+     1. 新建 `native/include/crosshair_overlay.h` + `native/src/crosshair_overlay.cpp`：纯函数 `buildCrosshairPrimitives(viewportWidth, viewportHeight)` 返回一组 `HudPrimitive`（复用 `hud_import.h` 已有的图元结构，不新发明一套绘制系统），按已解码的 seekerOL 真实比例关系（两条向内弯曲弧线分居左右、正中一个小圆点，白底黑边）用线段/小矩形近似拼出矢量图案——弧线可用 6-8 段短线逼近，不需要真贝塞尔曲线。
+     2. 尺寸基准仿照 `[DA]` 核实出的 `CROSSHAIR_SCALE = 32/480`（按屏幕高度百分比，而非固定像素），保证不同分辨率下准心大小一致。
+     3. 渲染接入：复用 `native_renderer.h:1858` 已有的 `setHudPrimitives(const std::vector<HudPrimitive>&)` 机制提交图元，不新开渲染 pass。
+     4. 触发条件：每帧检查 `g_cliFirstPerson` 开且 `g_cameraMode.mode() == CameraMode::FirstPerson`（`native_ui.cpp:498` 已有该枚举值），满足则调用步骤1函数并 `setHudPrimitives`；否则传空列表清除（同现有 HUD 开关的「空列表=禁用通道而非 enabled 置假」写法，见 `native_renderer.h:1855-1857` 注释）。
+     5. CLI：不新增独立开关，跟随已有 `--first-person on|off`（用户没要求对准心单独开关；若后续要独立关闭，再加 `--crosshair on|off`）。
+     6. 三件套：①第三人称/非first-person 态完全不绘制，与现状 SAME；②`--first-person on` 且相机为第一人称时截帧应能看到准心出现在屏幕正中，新建 `crosshair-check.sh`；③变异测试破坏触发条件判断或尺寸公式必须让门禁红。
+   h. **SET-1（新）设置面板**：以上开关目前只能靠命令行或手改 `settings.ini`，无图形界面（`native_ui.cpp`/`main_ui.cpp` 现无 `BS_AUTOCHECKBOX`/按钮类控件，全新工作）。至少需要：第一人称武器与动作（含开枪/换弹）、切枪动画（A13 落地后再加）、子弹轨迹（A15）、玩家饰品（A16）四个复选框，改值即写 `settings.ini` 并热应用（沿用 `saveSettings`/`loadSettings` 的"asked"字段模式，新键写法照 CA-04/N18 先例，不得让旧 ini 文件因新键污染既有像素基线）。
+     **详细开工步骤（2026-12-02 19:02 规划，worktree 建议 c/e/f 各自开关名合入后再开 `t9X-set1panel`，骨架可先搭）**：
+     1. UI 框架复用现有模式：`main_ui.cpp:303-311` 的 `createNativeUiControls` 已有一个 `make()` lambda 封装 `CreateWindowExW`，按同样的 planner 驱动几何（DPI 感知）新增一个设置面板（建议做成模态对话框而非再加一排主窗口控件，避免和现有工具栏布局抢位置），复用 `make(L"BUTTON", ..., BS_AUTOCHECKBOX, id, x, y, w, h)` 的写法加 4 个复选框：第一人称武器与动作（`g_cliFirstPerson`+`g_cliGestureLayer`+`g_cliFootOrientation` 三者一个勾选位，因为用户是把它们当一组开的）、切枪动画（A13 落地后再加，初版骨架可先放一个禁用态占位）、子弹轨迹（A15）、玩家饰品（A16）。
+     2. 打开入口：菜单栏新增「设置」项（若现有菜单栏骨架已有占位则直接挂；若没有，先只做一个独立快捷键触发，比如 `Ctrl+,`，避免把菜单栏设计也卷进本项范围）。
+     3. 初始化：对话框打开时从当前 `PersistentSettings`（`loadSettings()` 已读入的那份运行期副本）读四个字段设初始勾选状态；`WM_COMMAND` 里勾选框状态变化时更新内存中的 `RenderSettings` 对应字段并立即热应用（不等对话框关闭）。
+     4. 落盘：复选框变化时调用 `saveSettings`，沿用 `settings_store.cpp:212-224` 的"asked"字段模式（`(value || hasKey(file, key)) && writeBool(...)`），确保从未碰过这些新键的旧 settings.ini 在其它字段不变的前提下不会被意外写入新键。
+     5. 三件套：这类纯 UI 功能性验收为主，像素断言意义有限（是叠加面板不是世界渐变）；参照 `camera-ui-check.sh` 之类现有 UI 门禁的做法，新建 `settings-panel-check.sh` 断言：面板能打开、四个勾选框初始状态与 ini 读值一致、勾选后对应 CLI 行为开关确实翻转（可通过读 trace 行验证，比如翻转饰品勾选框后 `scene: cosmetics` 计数应归零/恢复）。变异测试破坏勾选框与设置字段的绑定关系必须让门禁红。
+
+> 八项大部分互相独立：a/b 几乎零成本；c/d/e/f/g 各自独立 worktree 并行；h 依赖 c/e/f 的最终开关名定下来才能画复选框，但面板骨架可先搭。合入仍各自走三件套；f/g/h 这类纯新增没有"旧画面须 SAME"的历史包袱，但仍需新钉基线。
+
+> **2026-12-02 18:58 所有者汇报（本批次进展）**：a 项（A11+A12+first-person 默认翻转）已合入推送（见上）；DB-1/DB-4b/DB-3.text（Phase 3 五项批次，见本节 1/2 条目）同批合入推送。**本批接触文件子集验证全过**：repin、A11、A12、dynamic-brush、phase-seek、db1 parity、budget、pin-only 全部 PASS（按 `OWNER-RULING-2026-12-02.md` 第5条裁决，不跑全链 verify-all/verify-release）。**仍在进行**：A8（8向移动混合）长时间等锁，尚未完成；b/c/d/e/f/g/h（换弹覆盖范围已核实、切枪动画、子弹轨迹、玩家饰品开关、第一人称准心、设置面板）均未开工，c/e/f/g 的具体规格见本节 b–g 小项正文。
+
+> **2026-12-02 19:34 所有者汇报（本轮收尾，全部合入并推送）**：
+> | 范围 | 提交 |
+> |---|---|
+> | G0-1..G0-4 main.cpp 拆分 | `63ea0a1d` → `824d9aff` |
+> | DB-1（QAngles + 参考重生成 + lifecycle + A1） CLOSED | `eff2c2a1` / `25d67f81`+`5a155649` / `ef232c11` / `caa10d8b` |
+> | DB-4a/b 动态 brush trace + 绘制 CLOSED | `14fe6f6a` / `c5663c09` |
+> | D-26（运行层 + 接线 + Checkpoint widening） | `2c6952dd` / `a12a6c48` / `33be80b9` |
+> | D-28 / D-29 | `1f57958b` / `3102449c` |
+> | A8（8向移动混合）CLOSED / A11+B-1 CLOSED / A12（手势层完整实现）CLOSED | `9f959ede` / `1bcd06f8` / `59a5e936` |
+> | 三项默认翻转（第一人称/脚部/手势） | `835e9582` |
+> | DB-3 `.text` 最终重钉 | `43f83c08…`，`--pin-only --require-pin PASS` |
+> | 清单/现状/裁决存档 | `ffef6568` 等 |
+>
+> **2026-12-02 20:11 停工交接快照（均停留在各自功能分支，均未合入 `task/merge-all`，`main.cpp` 均未接线）**：
+> | 项 | Worktree / 分支 | 最新提交 | 已验证（模块级 / 单测 / Lint） | 未验证 / 阻塞（`NOT RUN` / `FAIL`） |
+> |---|---|---|---|---|
+> | **A13 切枪动画** | `t93-a13` / `task/a13` | `651a63a9` | `bash -n` PASS；`GATE-LINT=PASS`；`A13_SKIP_PRODUCT=1 bash viewmodel-switch-check.sh` → `A13-VIEWMODEL-SWITCH=PASS`（18/18 `/W4 /WX`，4/4 变异红） | `main.cpp` 接线 `NOT RUN`；产品端到端截帧与 OFF pin parity `NOT RUN`；`warn-check.sh` `NOT RUN` |
+> | **A15 子弹轨迹** | `t94-a15` / `task/a15` | `6845d8fd` | `bash -n` PASS；`GATE-LINT=PASS`；`A15_SKIP_PRODUCT=1 bash bullet-tracer-check.sh` → `A15-BULLET-TRACER=PASS`（12/12 `/W4 /WX`，4/4 变异红）；`build-target.sh tf2_demo_native` `rc=0` | `warn-check.sh` 失败（`WARN-GATE=FAIL reason=compile-failed tus=187`，bare Git Bash 未加载 MSVC 环境）；`main.cpp` 接线 `NOT RUN`；产品端到端截帧/trace `NOT RUN` |
+> | **A16 玩家饰品开关** | `t95-a16` / `task/a16` | `ffef6568`（未改动源码） | 只读实测确认 `main.cpp:4424/5211-5227` 已有 `--cosmetics basic|off`（默认 `Off`）；所有者在先裁决允许默认翻 `Basic` + `--cosmetics on` 别名 + 重钉 pin；`.scratch/a16-probe` `sw_off.bmp` vs `sw_basic.bmp` 实测 `diff_total=6518` px | 源码默认翻转、`--cosmetics on`、`cosmetics-check.sh` 均未编写（`NOT RUN`） |
+> | **A17 第一人称准心** | `t96-a17` / `task/a17` | `60c59145` | `bash -n` PASS；`GATE-LINT=PASS`；`bash crosshair-check.sh --selftest-geometry` → `CROSSHAIR-SELFTEST=PASS`（480p=32, 720p=48, 1080p=72, 100p=16, 62 Rects） | `main.cpp` 接线（须带 `!g_debugCamera && !chaseCameraActive()`）`NOT RUN`；完整三件套产品门禁与变异 `NOT RUN`；`build-target` / `warn-check` `NOT RUN` |
+> | **SET-1 设置面板** | `t97-set1` / `task/set1` | `dac122b1` | `bash -n` PASS；`GATE-LINT=PASS`；`SET1_SKIP_PRODUCT=1 bash settings-panel-check.sh` → `SETTINGS-PANEL=PASS`（`/W4 /WX` 探针全过，3/3 变异红，源码逐字节恢复）；子智能体曾测 `build-target tf2_demo_native` `rc=0` 与 `LIVE_SAME=yes` | 本轮改完 `settings-panel-check.sh` 链接列表后未重跑 `tf2_demo_native`、`warn-check.sh` 与含产品段的完整 `settings-panel-check.sh`（`NOT RUN`）；`main.cpp` 启动绑定与 `WM_COMMAND`/`WM_KEYDOWN` 接线 `NOT RUN` |
+>
+> **磁盘与清理**：已清理 43 棵干净已关闭 worktree 及 `.scratch` 临时树（保留脏 tree `t44-lt4-r2`、`t70-g03`、`t71-g04`），`D:` 可用空间由 ~26 GB 恢复至 **60 GB**；`verify-all.lock` 已释放。
+> **按所有者安排留后**：A12 换弹动作覆盖范围的核实结论已记录在本节 b 项（第三人称身体骨骼而非第一人称 viewmodel），不需要再查；`verify-all`/`verify-release` 全链与 M2 统一默认档仍按 `OWNER-RULING-2026-12-02.md` 第5条裁决延后，不在本轮触发。
+
+> **2026-12-02 20:40 所有者汇报（五功能集成完成）**：A13/A15/A16/A17/SET-1 五支功能分支已全部合入 `task/merge-all` 并由 F 统一接线 `main.cpp`（`0ba34378`），集成构建 0/0。五项门禁在集成构建上全过：`A13-VIEWMODEL-SWITCH=PASS`（tick 4842）、`A15-BULLET-TRACER=PASS`（segments 1/0，on/off 帧不同；同时修复 TE FireBullets `m_vecAngles[0]/[1]` 解码）、`A16-COSMETICS=PASS`（默认 on，off delta 6518 px）、`CROSSHAIR-CHECK=PASS`（第一人称居中，四种抑制零像素）、`SETTINGS-PANEL=PASS`（LIVE_SAME、四复选框热应用）。两族 pin：alpha `68fc0c59…` SAME；**beta 因 A16 默认绘制 14 个饰品归因重钉 `b4da48ee…→4dc4f051…`（colors 26937→26990）**，`REPIN=PASS`。DB-3 `.text` 最终 `eee28d30…`，`--pin-only` PASS。HEAD `e9572f61`。`MASTER-TASKLIST` 保持并行会话的编辑一并提交；`PROJECT-STATUS` 待同步。
+>
+> **仍未做（按优先级）**：
+> 1. 把 8 个新门禁（a8/a11/a12/viewmodel-switch/bullet-tracer/cosmetics/crosshair/settings-panel）注册进 `verify-all`/`verify-release`；`gate-registry-check` 现有 13 个既有未注册门禁需一并收口。**详细核实与处理顺序见本节第 12 项。**
+> 2. D-21 整链：step 13（observer NOT-OBSERVED）、step 28（缺 07-02 录像）仍为具名 SKIP；自 12-01 后未整链复跑；`verify-release 14/14` 未跑（裁决：本批只跑子集）。
+> 3. 既有环境/输入红：`quality-audit`（缺 07-02 录像）、`quiet-capture --device`（本机音频）、`map-geometry-lighting`（不在链内；12-03 复核：16 条 FAIL，15/16 与旧二进制一致，8 条陈旧帧/cull 参考 + 8 条缺录像/仪器，无产品回归；先补输入/修仪器再归因重钉，见 `docs/reports/MAP-GEOMETRY-LIGHTING-RECHECK-2026-12-03.md`）。
+> 4. A13 局限：只有 `c_spy_arms` 带 holster 序列，其他 arms 模型只有 draw——holster 阶段对多数武器不可见，已在门禁中记录；A15 线宽/颜色/淡出为风格草案，待产品微调；A15 默认 on 已定。
+> 5. SET-1 后续：面板尚无“重置/应用”流程与键盘导航审计；A13/A15 复选框在集成后已实时（非占位）。
+> 6. M2~M7：M2 clean-matte 默认（等 Phase1-3 全绿+所有者确认）、M3 基线+目视、M4/M5 第二台 Windows（12-05 前）、M6/M7 v0.1.0（12-23~28）。
+> 7. `PROJECT-STATUS` 需再同步到今晚的集成状态。
+
+12. **门禁注册收口（2026-12-02 23:56 所有者指示立项，只读核实已完成，待执行）**：
+> 8 个"新门禁"实测现状（直读 `docs/GATES-UNREGISTERED.md` 与 `verify-all.sh`/`verify-release.sh`/`verify-fast.sh`，非转述）：
+> - **`a8-move-blend-check.sh`、`cosmetics-check.sh` 其实已经登记**——两者都在 `docs/GATES-UNREGISTERED.md` 的排除表里，class=`segmented`，各有记录在案的理由（A8 需要 snakewater 录像+宿主锁跑两次产品；A16/cosmetics 需要重建+四次 snakewater 截帧）。这两个不是遗漏，是刻意排除在日常链之外、留给对应 owner 分段跑的常规状态，**不需要新增动作**，除非所有者想改变它们的分级。
+> - **`a11-foot-orientation-check.sh`、`a12-gesture-layer-check.sh`、`viewmodel-switch-check.sh`、`bullet-tracer-check.sh`、`crosshair-check.sh`、`settings-panel-check.sh` 六个才是真正的孤儿**：脚本文件都已在仓库根目录确认存在，但 `grep` 遍历 `docs/GATES-UNREGISTERED.md` 全文零命中、遍历 `verify-all.sh`/`verify-release.sh`/`verify-fast.sh` 全文也零命中——既没被三条链任何一条引用，也没被排除表记录理由。`gate-registry-check.sh` 的规则是"每个 `*-check.sh` 要么在链里、要么在排除表里，否则判孤儿"，这六个现在两头都不占，下次跑 `gate-registry-check.sh` 应该会把它们报出来。
+> - **13 个既有未注册门禁**：这个数字来自所有者本机汇报，本会话没有本机执行权限跑 `gate-registry-check.sh` 拿实时清单，无法核实具体是哪 13 个、也不替所有者编造名单。`docs/GATES-UNREGISTERED.md` 当前有 61 条排除记录（segmented 48、external 4、tooling 1、historical 2、out-of-scope 4、blocked 2），这是现有的完整排除表，13 个"未注册"大概率是指这 61 条之外、三条链也未引用的另一批孤儿脚本——需要实际跑一次 `gate-registry-check.sh` 才能拿到准确清单。
+> - **处理顺序建议**：先跑 `bash gate-registry-check.sh`（或 `--selftest` 确认探测逻辑本身没坏）拿到权威的孤儿清单，而不是先假设清单内容去写注册代码；六个真孤儿逐一决定"接入某条链"还是"写进 `GATES-UNREGISTERED.md` 并注明 class+理由"——参照同表里 `dynamic-brush-check.sh`（class=`blocked`，因产品/pin未就绪）或 `cosmetics-check.sh`（class=`segmented`，因需要宿主锁+多次重建）的现成写法，不要发明新的 class 名目。
 
 ### Phase 4（M2 → M7 发布收口）
 | 里程碑 | 触发条件 | 目标时间 |
