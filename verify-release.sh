@@ -3,7 +3,7 @@
 #
 # WHY THIS EXISTS
 # docs/RELEASE-POLICY.md ran the "full chain" through verify-all.sh alone. That
-# is 30 steps calling 29 of the 99 gate scripts in this tree. The four P0 gates
+# is 35 steps calling 34 of the 99 gate scripts in this tree. The four P0 gates
 # named by the handoff -- outline, third-person weapon, body appearance, class
 # pixels -- are NOT in verify-all.sh (grep -c returns 0 for all four), and the
 # seven standalone mutation harnesses are not either. A green VERIFY=PASS was
@@ -41,6 +41,15 @@
 #   hud-live              2400   VERIFY_RELEASE_TIMEOUT_HUD_LIVE      (forward + three
 #                               mutation rebuilds; the readout is drawn, so this one
 #                               is a pixel gate with a build per negative control)
+#   cosmetics             5400   VERIFY_RELEASE_TIMEOUT_COSMETICS     (A16: three
+#                               tf2_demo_native rebuilds around a mutation and four
+#                               captures -- too long for the daily chain)
+#   crosshair             5400   VERIFY_RELEASE_TIMEOUT_CROSSHAIR     (A17: ten
+#                               captures at 720p and 1080p plus two product rebuilds;
+#                               window-size dependent, so it is a release-window gate)
+#   settings-panel        3600   VERIFY_RELEASE_TIMEOUT_SETTINGS_PANEL (SET-1: drives
+#                               the real Ctrl+, Win32 dialog via PowerShell and posts
+#                               keys, so it needs an interactive desktop)
 #   pin-provenance         600   VERIFY_RELEASE_TIMEOUT_PIN_PROVENANCE  (static: hashes files, starts no process)
 #
 # Step 2 is debt-claim-check.sh (task-20): it is static (no build, no product,
@@ -49,7 +58,7 @@
 # because the mutation suites inside verify-all restore sources with a new mtime:
 # without it the capture steps read a binary the tree no longer vouches for.
 #
-# Every one of the fifteen steps has a script in this tree. A step whose script
+# Every one of the eighteen steps has a script in this tree. A step whose script
 # is missing still records STUB-ABSENT=FAIL and fails the chain: a chain that
 # silently omits a step is the defect this file is meant to end.
 #
@@ -66,7 +75,7 @@
 #
 # ARTEFACTS: evidence/release/<utc>-<step>.log, <utc>-summary.txt,
 #            <utc>-machine-before.txt, <utc>-machine-after.txt
-# VERDICT:   VERIFY-RELEASE=PASS|FAIL steps_ok=N steps_total=15  (last stdout line)
+# VERDICT:   VERIFY-RELEASE=PASS|FAIL steps_ok=N steps_total=18  (last stdout line)
 #
 # Exit: 0 PASS, 1 FAIL, 9 refused (not under the host lock / owner mismatch).
 #
@@ -92,7 +101,12 @@ DRY=${VERIFY_RELEASE_DRY_RUN:-0}
 # body-appearance -- this chain redirects them to its own OUT, but the order must
 # not depend on that) all run before it, and nothing runs after it, so its pass
 # describes the tree at the end of the chain, not a state a later step can disturb.
-STEPS=(launch-hygiene debt-claim verify-all rebuild outline third-person-weapon body-appearance class-pixels build-identity world-geometry-budget install-cli-contract playback-error-paths timeline hud-live pin-provenance)
+# A16/A17/SET-1 are release-only. A16 rebuilds tf2_demo_native three times
+# around a main.cpp mutation; A17 captures at two window sizes and rebuilds the
+# product twice; SET-1 drives the real Win32 dialog. All three are too long or
+# too desktop-bound for the daily chain, and none may precede pin-provenance,
+# which must describe the tree at the end of the run.
+STEPS=(launch-hygiene debt-claim verify-all rebuild outline third-person-weapon body-appearance class-pixels build-identity world-geometry-budget install-cli-contract playback-error-paths timeline hud-live cosmetics crosshair settings-panel pin-provenance)
 TOTAL=${#STEPS[@]}
 
 step_file() {
@@ -111,6 +125,9 @@ step_file() {
     playback-error-paths)  echo playback-error-paths-check.sh ;;
     timeline)              echo timeline-check.sh ;;
     hud-live)              echo hud-live-check.sh ;;
+    cosmetics)             echo cosmetics-check.sh ;;
+    crosshair)             echo crosshair-check.sh ;;
+    settings-panel)        echo settings-panel-check.sh ;;
     pin-provenance)        echo pin-provenance-check.sh ;;
     *)                     echo "" ;;
   esac
@@ -139,6 +156,9 @@ step_timeout() {
     # Forward plus three mutation rebuilds; each mutation recompiles main_hud and
     # relaunches the product, and the forward run captures five times.
     hud-live)              echo "${VERIFY_RELEASE_TIMEOUT_HUD_LIVE:-2400}" ;;
+    cosmetics)             echo "${VERIFY_RELEASE_TIMEOUT_COSMETICS:-5400}" ;;
+    crosshair)             echo "${VERIFY_RELEASE_TIMEOUT_CROSSHAIR:-5400}" ;;
+    settings-panel)        echo "${VERIFY_RELEASE_TIMEOUT_SETTINGS_PANEL:-3600}" ;;
     # Static: it reads four provenance.json files and hashes the pinned BMPs; no
     # build, no product, no lock. 600 s bounds a pathological filesystem, not work.
     pin-provenance)        echo "${VERIFY_RELEASE_TIMEOUT_PIN_PROVENANCE:-600}" ;;
@@ -165,6 +185,9 @@ step_verdict() {
     playback-error-paths)  echo PLAYBACK-ERROR-PATHS ;;
     timeline)              echo TIMELINE-CHECK ;;
     hud-live)              echo HUD-LIVE-CHECK ;;
+    cosmetics)             echo A16-COSMETICS ;;
+    crosshair)             echo CROSSHAIR-CHECK ;;
+    settings-panel)        echo SETTINGS-PANEL ;;
     pin-provenance)        echo PIN-PROVENANCE ;;
     *)                     echo "" ;;
   esac
@@ -395,6 +418,11 @@ for step in "${STEPS[@]}"; do
       # the readout gate writes its frames and readings into evidence/t97-hud by
       # default; a chain run must not rewrite that checked-in directory.
       hud-live) step_env=(env HUD_LIVE_CHECK_OUT="$OUT/$STAMP-hud-live") ;;
+      # the same rule for the three release-only feature gates: their default
+      # scratch dirs are shared (.scratch or /d/tmp-*), so each run gets its own.
+      cosmetics) step_env=(env A16_OUT="$OUT/$STAMP-cosmetics") ;;
+      crosshair) step_env=(env CROSSHAIR_CHECK_OUT="$OUT/$STAMP-crosshair/captures" CROSSHAIR_CHECK_SCRATCH="$OUT/$STAMP-crosshair/work") ;;
+      settings-panel) step_env=(env SET1_OUT="$OUT/$STAMP-settings-panel") ;;
     esac
     if command -v timeout >/dev/null 2>&1; then
       "${step_env[@]}" timeout --kill-after=30s "${timeout_s}s" bash "$ROOT/$script" ${step_args[@]+"${step_args[@]}"} >> "$log" 2>&1
