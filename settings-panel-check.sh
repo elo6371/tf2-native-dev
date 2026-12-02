@@ -367,37 +367,112 @@ else
   say_fail "A settings_panel_probe failed (rc=$probe_rc)"
 fi
 
-echo "=== B: live product LIVE_SAME on settings.ini without new keys ==="
+echo "=== B: live product: panel open/close LIVE_SAME; checkbox hot-apply ==="
+PS_DRIVE="$ROOT/settings-panel-drive.ps1"
 if [ "$SKIP_PRODUCT" = "1" ]; then
   say_ok "B live product skipped by SET1_SKIP_PRODUCT=1"
 elif [ ! -x "$PRODUCT" ] || [ ! -e "$TF" ] || [ ! -e "$DEMO" ]; then
   say_fail "B missing product/tf/demo ($PRODUCT)"
+elif [ ! -e "$PS_DRIVE" ]; then
+  say_fail "B missing input: $PS_DRIVE"
 else
-  LIVE_INI="$ISO_DIR/live-settings.ini"
   LIVE_UI="$ISO_DIR/live-ui.ini"
-  cp "$ROOT/native/tests/fixtures/gate-settings.ini" "$LIVE_INI"
   : > "$LIVE_UI"
+  FIXTURE="$ROOT/native/tests/fixtures/gate-settings.ini"
+  TICK=64161
+
+  # B1: control frame and ini from a pristine copy of the fail-closed fixture.
+  LIVE_SEED_INI="$ISO_DIR/live-seed-settings.ini"
+  cp "$FIXTURE" "$LIVE_SEED_INI"
   timeout "$TIMEOUT" "$PRODUCT" --window-size 1280x720 --quality standard \
     --tf-root "$TF" --hidden-window --audio-disabled \
-    --settings-file "$LIVE_INI" --ui-settings-file "$LIVE_UI" \
-    --demo "$DEMO" --capture-tick 64161 --playback-speed 8 \
+    --settings-file "$LIVE_SEED_INI" --ui-settings-file "$LIVE_UI" \
+    --demo "$DEMO" --capture-tick "$TICK" --playback-speed 8 \
     --capture-frame "$OUT/live-seed.bmp" > "$OUT/live-seed.log" 2>&1
   seed_rc=$?
-  before_sha=$(sha_of "$LIVE_INI")
-  timeout "$TIMEOUT" "$PRODUCT" --window-size 1280x720 --quality standard \
+  seed_sha=$(sha_of "$LIVE_SEED_INI")
+
+  # B2: the same seed, but the panel is opened and closed mid-run through the
+  # product's real Ctrl+, hotkey (settings-panel-drive.ps1 posts it with the
+  # modifier held until the dialog proves dispatch). The captured frame and the
+  # settings file must both stay byte-identical to B1: opening settings cannot
+  # move what the user was looking at, and an un-asked ini must not gain keys.
+  LIVE_OPEN_INI="$ISO_DIR/live-openclose-settings.ini"
+  cp "$FIXTURE" "$LIVE_OPEN_INI"
+  OPEN_TRACE="$OUT/live-openclose.trace"
+  TF2_NATIVE_TRACE="$(cygpath -w "$OPEN_TRACE")" \
+    timeout "$TIMEOUT" "$PRODUCT" --window-size 1280x720 --quality standard \
     --tf-root "$TF" --hidden-window --audio-disabled \
-    --settings-file "$LIVE_INI" --ui-settings-file "$LIVE_UI" \
-    --demo "$DEMO" --capture-tick 64161 --playback-speed 8 \
-    --capture-frame "$OUT/live-check.bmp" > "$OUT/live-check.log" 2>&1
-  check_rc=$?
-  after_sha=$(sha_of "$LIVE_INI")
-  leaked=$(grep -cE '^(firstPersonBundle|switchAnimation|bulletTracer|cosmetics)=' "$LIVE_INI" || true)
-  if [ "$seed_rc" -eq 0 ] && [ "$check_rc" -eq 0 ] && [ "$before_sha" = "$after_sha" ] && [ "${leaked:-0}" -eq 0 ]; then
-    echo "  LIVE_SAME=yes sha=$after_sha"
-    say_ok "B live product left untouched settings.ini byte-identical (LIVE_SAME=yes)"
+    --settings-file "$LIVE_OPEN_INI" --ui-settings-file "$LIVE_UI" \
+    --demo "$DEMO" --capture-tick "$TICK" --playback-speed 8 \
+    --capture-frame "$OUT/live-openclose.bmp" > "$OUT/live-openclose.log" 2>&1 &
+  open_prod=$!
+  MSYS2_ARG_CONV_EXCL='*' powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+    -File "$(cygpath -w "$PS_DRIVE")" -ProcessName tf2_demo_native \
+    -CommandLineMatch "live-openclose.bmp" \
+    -Out "$(cygpath -w "$OUT/live-openclose-drive.txt")" \
+    -Controls "" -SettleMs 4000 -TimeoutSeconds 300 \
+    > "$OUT/live-openclose-drive.log" 2>&1
+  open_drive_rc=$?
+  wait "$open_prod"
+  open_rc=$?
+  open_sha=$(sha_of "$LIVE_OPEN_INI")
+  open_leaked=$(grep -cE '^(firstPersonBundle|switchAnimation|bulletTracer|cosmetics)=' "$LIVE_OPEN_INI" || true)
+  open_frame_same=0
+  cmp -s "$OUT/live-seed.bmp" "$OUT/live-openclose.bmp" && open_frame_same=1
+  if [ "$seed_rc" -eq 0 ] && [ "$open_rc" -eq 0 ] && [ "$open_drive_rc" -eq 0 ] \
+      && grep -qa '^DRIVE=PASS' "$OUT/live-openclose-drive.txt" \
+      && [ "$seed_sha" = "$open_sha" ] && [ "${open_leaked:-0}" -eq 0 ] \
+      && [ "$open_frame_same" -eq 1 ] \
+      && grep -qa 'settings: panel open' "$OPEN_TRACE" \
+      && grep -qa 'settings: panel close ok=1' "$OPEN_TRACE"; then
+    echo "  LIVE_SAME=yes sha=$open_sha frame_same=1 panel_open=1 panel_close=1"
+    say_ok "B panel open/close left the frame and settings.ini byte-identical (LIVE_SAME=yes)"
   else
-    echo "  LIVE_SAME=no seed_rc=$seed_rc check_rc=$check_rc before=$before_sha after=$after_sha leaked=${leaked:-0}"
-    say_fail "B live product modified untouched settings.ini"
+    echo "  LIVE_SAME=no seed_rc=$seed_rc open_rc=$open_rc drive_rc=$open_drive_rc before=$seed_sha after=$open_sha leaked=${open_leaked:-0} frame_same=$open_frame_same"
+    say_fail "B panel open/close changed the frame or settings.ini"
+  fi
+
+  # B3: toggle checkboxes. 4401 is the first-person BUNDLE (one checkbox, three
+  # runtime flags: person/gesture/foot) and is clicked twice to prove both
+  # directions; 4402/4403 are the A13/A15 placeholders on this branch (settings
+  # keys exist, runtime flags do not, so the trace reports switch/tracer=-1);
+  # 4404 is cosmetics, which reaches the existing enum through the hook.
+  TOGGLE_INI="$ISO_DIR/toggle-settings.ini"
+  { cat "$FIXTURE"; printf '\r\nfirstPersonBundle=1\r\nswitchAnimation=1\r\nbulletTracer=1\r\ncosmetics=0\r\n'; } > "$TOGGLE_INI"
+  TOGGLE_TRACE="$OUT/toggle.trace"
+  TF2_NATIVE_TRACE="$(cygpath -w "$TOGGLE_TRACE")" \
+    timeout "$TIMEOUT" "$PRODUCT" --window-size 1280x720 --quality standard \
+    --tf-root "$TF" --hidden-window --audio-disabled \
+    --settings-file "$TOGGLE_INI" --ui-settings-file "$LIVE_UI" \
+    --demo "$DEMO" --playback-speed 8 > "$OUT/toggle.log" 2>&1 &
+  toggle_prod=$!
+  MSYS2_ARG_CONV_EXCL='*' powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+    -File "$(cygpath -w "$PS_DRIVE")" -ProcessName tf2_demo_native \
+    -CommandLineMatch "toggle-settings.ini" \
+    -Out "$(cygpath -w "$OUT/toggle-drive.txt")" \
+    -Controls "4401,4401,4402,4403,4404" -SettleMs 4000 -TimeoutSeconds 300 -QuitMain \
+    > "$OUT/toggle-drive.log" 2>&1
+  toggle_drive_rc=$?
+  wait "$toggle_prod"
+  toggle_rc=$?
+  toggle_ok=1
+  grep -qa '^DRIVE=PASS' "$OUT/toggle-drive.txt" || toggle_ok=0
+  # The writer emits CRLF, so these match the key/value and not the line end.
+  grep -qa '^firstPersonBundle=1' "$TOGGLE_INI" || toggle_ok=0
+  grep -qa '^switchAnimation=0' "$TOGGLE_INI" || toggle_ok=0
+  grep -qa '^bulletTracer=0' "$TOGGLE_INI" || toggle_ok=0
+  grep -qa '^cosmetics=1' "$TOGGLE_INI" || toggle_ok=0
+  grep -qa 'settings: toggle key=firstPersonBundle value=0 saved=1 firstPerson=0 gesture=0 foot=0 switch=-1 tracer=-1 cosmetics=0' "$TOGGLE_TRACE" || toggle_ok=0
+  grep -qa 'settings: toggle key=firstPersonBundle value=1 saved=1 firstPerson=1 gesture=1 foot=1 switch=-1 tracer=-1 cosmetics=0' "$TOGGLE_TRACE" || toggle_ok=0
+  grep -qa 'settings: toggle key=switchAnimation value=0 saved=1 .*switch=-1' "$TOGGLE_TRACE" || toggle_ok=0
+  grep -qa 'settings: toggle key=bulletTracer value=0 saved=1 .*tracer=-1' "$TOGGLE_TRACE" || toggle_ok=0
+  grep -qa 'settings: toggle key=cosmetics value=1 saved=1 .*cosmetics=1' "$TOGGLE_TRACE" || toggle_ok=0
+  if [ "$toggle_drive_rc" -eq 0 ] && [ "$toggle_rc" -eq 0 ] && [ "$toggle_ok" -eq 1 ]; then
+    say_ok "B toggle wrote the ini and hot-applied (bundle=3 flags; stored-only placeholders report -1)"
+  else
+    echo "  TOGGLE=no drive_rc=$toggle_drive_rc product_rc=$toggle_rc ok=$toggle_ok"
+    say_fail "B toggle did not write/hot-apply as expected"
   fi
 fi
 
