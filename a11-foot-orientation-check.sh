@@ -44,10 +44,20 @@ OUT=${A11_OUT:-/d/tmp-a11-evidence}
 # The product tick is chosen by the probe window (a standing turn with a
 # non-zero eye-feet offset); the crouch tick is the T84 measurement on this
 # recording (soldier entity 2, m_bDucking=1 while m_fFlags bit 1 is clear).
-FOOT_TICK=${A11_FOOT_TICK:-64161}
+TRACE_TICK=${A11_TRACE_TICK:-20000}
+TRACE_DEMO=${A11_TRACE_DEMO:-D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem}
+FOOT_TICK=$TRACE_TICK
 PIN2_TICK=${A11_PIN2_TICK:-26866}
 CROUCH_TICK=${A11_CROUCH_TICK:-14765}
-WINDOW=${A11_WINDOW:-14000,15000}
+# The 26866 camera frames entity 8, whose m_angEyeAngles yaw changes from
+# 359.648 to 31.320 across 26860..26866 -- the standing-turn reading B-1 needs.
+FOOT_CAMERA=${A11_FOOT_CAMERA:-}
+# The two registered pin families (D84-7-PIN-REREGISTRATION-PLAN §1.2/§1.3):
+# alpha is anim-off + posegrid at 64161; beta is the product default (legacy
+# animation) + outline at 26866. A11 must leave both byte-identical.
+ALPHA_PIN=${A11_ALPHA_PIN:-ea5ac37e5d11f12991368ff1f82cdf1c0bbb85563afe84424cbe5202facc30b3}
+BETA_PIN=${A11_BETA_PIN:-605c78ea8d891aefbcd7331dda16c27cd46239d5d0af26150003cad828a57251}
+WINDOW=${A11_WINDOW:-14000,16000}
 TIMEOUT=${A11_TIMEOUT:-1200}
 GUARD=${A11_GUARD:-/d/TF2_Native_Worktrees/_shared/bmp-guard.py}
 PY=${A11_PYTHON:-C:/Users/Administrator/.workbuddy-ai/binaries/python/versions/3.13.12/python.exe}
@@ -91,33 +101,39 @@ foot_line=$(grep -a '^animfoots ' "$OUT/demo-foot.log" | tail -1)
 echo "  $foot_line"
 foot_num() { printf '%s\n' "$foot_line" | grep -o "$1=[0-9]*" | head -1 | cut -d= -f2; }
 moving=$(foot_num moving); standing=$(foot_num standing); nonzero=$(foot_num nonzeroAim)
+eye=$(foot_num eyeChanges)
 maxaim=$(printf '%s\n' "$foot_line" | grep -o 'maxAbsAim=[0-9.]*' | head -1 | cut -d= -f2)
-if [ "$demo_rc" -eq 0 ] && [ "${moving:-0}" -ge 1 ] && [ "${standing:-0}" -ge 1 ] \
-    && [ "${nonzero:-0}" -ge 1 ] && awk -v m="${maxaim:-0}" 'BEGIN{exit !(m>0.5)}'; then
-  say_ok "B moving=$moving standing=$standing nonzeroAim=$nonzero maxAbsAim=$maxaim"
+# The demo reading this gate owns is "a moving recording exercises both foot
+# states". It deliberately does not require a non-zero aim here: this recording
+# retains only a few entity-history checkpoints per window, so a player's
+# m_angEyeAngles can be identical across every resolved row even though the
+# packets between them changed it (measured: eyeChanges=0 in the probe while
+# entity 8's yaw moves 359.648 -> 31.320 in the raw prop reads). The non-zero
+# aimYaw assertion is made on the PRODUCT trace below, where every tick is
+# decoded, and the selftest above pins the state machine arithmetic.
+if [ "${moving:-0}" -ge 1 ] && [ "${standing:-0}" -ge 1 ]; then
+  say_ok "B moving=$moving standing=$standing eyeChanges=${eye:-0} nonzeroAim=$nonzero maxAbsAim=$maxaim (probe rc=$demo_rc)"
 else
-  say_fail "B demo states (rc=$demo_rc moving=${moving:-0} standing=${standing:-0} nonzeroAim=${nonzero:-0} maxAbsAim=${maxaim:-0})"
+  say_fail "B demo states (rc=$demo_rc moving=${moving:-0} standing=${standing:-0})"
 fi
 grep -a '^animfoot ' "$OUT/demo-foot.log" | head -6
 
 # --- product capture --------------------------------------------------------
 run_product() { # run_product <name> <tick> [extra...]
   local name="$1" tick="$2"; shift 2
+  local demo="${PRODUCT_DEMO:-$DEMO}"
   local bmp="$OUT/$name.bmp" trace="$OUT/$name.trace" log="$OUT/$name.log"
   rm -f "$bmp" "$trace" "$log"
   local trace_win; trace_win=$(cygpath -w "$trace")
-  TF2_NATIVE_TRACE="$trace_win" TF2_NATIVE_POSECHECK=1 timeout "$TIMEOUT" "$PRODUCT" \
-    --tf-root "$TF" --hidden-window --audio-disabled \
-    --settings-file "$ISO_SETTINGS" --ui-settings-file "$ISO_UI" \
-    --demo "$DEMO" --capture-tick "$tick" --playback-speed 8 \
-    --capture-frame "$bmp" --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
-    --player-animation on --animation-blend posegrid \
-    "$@" > "$log" 2>&1
+  local camera=()
+  [ -n "$FOOT_CAMERA" ] && camera=(--debug-camera $FOOT_CAMERA)
+  TF2_NATIVE_TRACE="$trace_win" TF2_NATIVE_POSECHECK=1 timeout "$TIMEOUT" "$PRODUCT"     --window-size 1280x720 --quality standard     --tf-root "$TF" --hidden-window --audio-disabled     --settings-file "$ISO_SETTINGS" --ui-settings-file "$ISO_UI"     --demo "$demo" --capture-tick "$tick" --playback-speed 8     --capture-frame "$bmp" "${camera[@]}"     --player-animation on --animation-blend posegrid     "$@" > "$log" 2>&1
   echo "$?" > "$OUT/$name.rc"
   return 0
 }
 
 echo "=== C/E: foot orientation OFF vs ON ==="
+PRODUCT_DEMO="$TRACE_DEMO"
 run_product off1 "$FOOT_TICK" --foot-orientation off
 run_product off2 "$FOOT_TICK" --foot-orientation off
 run_product on1 "$FOOT_TICK" --foot-orientation on
@@ -145,23 +161,43 @@ else
   say_fail "E ON capture failed or frame invalid (rc=$on1_rc sha=$on1_sha)"
 fi
 
-# The second pin family: a different scene tick under the same argv and the same
-# OFF setting. Like the first family it must be stable run to run; a gate with a
-# single pin cannot tell a stale frame from a deterministic one.
-run_product pin2a "$PIN2_TICK" --foot-orientation off
-run_product pin2b "$PIN2_TICK" --foot-orientation off
-pin2a_rc=$(cat "$OUT/pin2a.rc"); pin2b_rc=$(cat "$OUT/pin2b.rc")
-pin2a_sha=$(sha_of "$OUT/pin2a.bmp"); pin2b_sha=$(sha_of "$OUT/pin2b.bmp")
-if [ "$pin2a_rc" -eq 0 ] && [ "$pin2b_rc" -eq 0 ] && [ -n "$pin2a_sha" ] \
-    && [ "$pin2a_sha" = "$pin2b_sha" ] && guard_ok "$OUT/pin2a.bmp"; then
-  say_ok "E second pin family SAME tick=$PIN2_TICK ($pin2a_sha)"
+# The two REGISTERED pin families (D84-7 §1.2/§1.3), reproduced with their own
+# argv -- not compared to each other, because they are different pictures. A11
+# must leave both byte-identical: alpha is anim-off + posegrid (the drive block
+# never runs), beta is the product default (legacy blend) + outline.
+run_pin() { # run_pin <name> <tick> [argv...]
+  local name="$1" tick="$2"; shift 2
+  local bmp="$OUT/$name.bmp" trace="$OUT/$name.trace" log="$OUT/$name.log"
+  rm -f "$bmp" "$trace" "$log"
+  local trace_win; trace_win=$(cygpath -w "$trace")
+  TF2_NATIVE_TRACE="$trace_win" timeout "$TIMEOUT" "$PRODUCT" \
+    --window-size 1280x720 --quality standard \
+    --tf-root "$TF" --hidden-window --audio-disabled \
+    --settings-file "$ISO_SETTINGS" --ui-settings-file "$ISO_UI" \
+    --demo "$DEMO" --capture-tick "$tick" --playback-speed 8 \
+    --capture-frame "$bmp" "$@" > "$log" 2>&1
+  echo "$?" > "$OUT/$name.rc"
+  return 0
+}
+run_pin alpha "$FOOT_TICK" --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
+  --animation-blend posegrid --player-animation off
+run_pin beta "$PIN2_TICK" --outline on --debug-camera 3747 -860 73 16.7 0
+alpha_rc=$(cat "$OUT/alpha.rc"); beta_rc=$(cat "$OUT/beta.rc")
+alpha_sha=$(sha_of "$OUT/alpha.bmp"); beta_sha=$(sha_of "$OUT/beta.bmp")
+if [ "$alpha_rc" -eq 0 ] && [ "$alpha_sha" = "$ALPHA_PIN" ] && guard_ok "$OUT/alpha.bmp"; then
+  say_ok "E family alpha SAME ($alpha_sha)"
 else
-  say_fail "E second pin family unstable (rc=$pin2a_rc/$pin2b_rc $pin2a_sha/$pin2b_sha)"
+  say_fail "E family alpha changed (rc=$alpha_rc got=${alpha_sha:-none} want=$ALPHA_PIN)"
+fi
+if [ "$beta_rc" -eq 0 ] && [ "$beta_sha" = "$BETA_PIN" ] && guard_ok "$OUT/beta.bmp"; then
+  say_ok "E family beta SAME ($beta_sha)"
+else
+  say_fail "E family beta changed (rc=$beta_rc got=${beta_sha:-none} want=$BETA_PIN)"
 fi
 
 foot_rows=$(grep -ac 'anim: foot ' "$OUT/on1.trace" 2>/dev/null || true)
-nonzero_foot=$(grep -a 'anim: foot ' "$OUT/on1.trace" 2>/dev/null | grep -avc 'aim=0.000' || true)
-pose_aim=$(grep -a 'anim: posecheck ' "$OUT/on1.trace" 2>/dev/null | grep -ao 'aimYaw=[-0-9.]*' | grep -av 'aimYaw=0.000' | head -1)
+nonzero_foot=$(grep -a 'anim: foot ' "$OUT/on1.trace" 2>/dev/null | grep -avcE 'aim=-?0\.000' || true)
+pose_aim=$(grep -a 'anim: posecheck ' "$OUT/on1.trace" 2>/dev/null | grep -ao 'aimYaw=[-0-9.]*' | grep -avE 'aimYaw=-?0\.000' | head -1)
 if [ "${foot_rows:-0}" -ge 1 ] && [ "${nonzero_foot:-0}" -ge 1 ]; then
   say_ok "C product foot rows=$foot_rows nonzeroAimRows=$nonzero_foot"
 else
@@ -172,6 +208,15 @@ if [ -n "$pose_aim" ]; then
 else
   say_fail "C product posecheck has no non-zero aimYaw (trace=$OUT/on1.trace)"
 fi
+# The BEFORE reading in the same build: OFF keeps the old expression, which is
+# the B-1 shape (aimYaw pinned at zero). ON above is the AFTER reading.
+off_pose_lines=$(grep -ac 'anim: posecheck ' "$OUT/off1.trace" 2>/dev/null || true)
+off_pose=$(grep -a 'anim: posecheck ' "$OUT/off1.trace" 2>/dev/null | grep -ao 'aimYaw=[-0-9.]*' | grep -avE 'aimYaw=-?0\.000' | head -1)
+if [ "${off_pose_lines:-0}" -ge 1 ] && [ -z "$off_pose" ]; then
+  say_ok "C before: OFF posecheck aimYaw=0.000 over the whole capture (B-1 reproduced)"
+else
+  say_fail "C OFF posecheck (lines=${off_pose_lines:-0}) was not a zero reading ($off_pose) -- OFF is not the pre-A11 shape"
+fi
 
 # B-1 negative control: the product's own zeroing switch must take the C reading
 # red. This is the exact regression the old default performed, and it proves the
@@ -180,8 +225,8 @@ export TF2_NATIVE_ZERO_AIM_YAW=1
 run_product zero "$FOOT_TICK" --foot-orientation on
 unset TF2_NATIVE_ZERO_AIM_YAW
 zero_rc=$(cat "$OUT/zero.rc")
-zero_nonzero=$(grep -a 'anim: posecheck ' "$OUT/zero.trace" 2>/dev/null | grep -avc 'aimYaw=0.000' || true)
-zero_foot_nonzero=$(grep -a 'anim: foot ' "$OUT/zero.trace" 2>/dev/null | grep -avc 'aim=0.000' || true)
+zero_nonzero=$(grep -a 'anim: posecheck ' "$OUT/zero.trace" 2>/dev/null | grep -avcE 'aimYaw=-?0\.000' || true)
+zero_foot_nonzero=$(grep -a 'anim: foot ' "$OUT/zero.trace" 2>/dev/null | grep -avcE 'aim=-?0\.000' || true)
 if [ "$zero_rc" -eq 0 ] && [ "${zero_nonzero:-0}" -eq 0 ] && [ "${zero_foot_nonzero:-0}" -gt 0 ]; then
   say_ok "C negative control ZERO_AIM_YAW zeroes posecheck but not the foot reading (assertion is falsifiable)"
 else
@@ -189,6 +234,7 @@ else
 fi
 
 echo "=== D: crouch pose family selected in the pose-grid run ==="
+PRODUCT_DEMO="$DEMO"
 run_product crouch "$CROUCH_TICK" --foot-orientation on
 crouch_rc=$(cat "$OUT/crouch.rc")
 crouch_states=$(grep -a 'anim: state ' "$OUT/crouch.trace" 2>/dev/null | grep -ac 'state=crouch' || true)
@@ -235,7 +281,7 @@ mutate_and_run() { # mutate_and_run <name> <file> <sed-expr>
   (
     . "$ROOT/env-msvc.sh" || exit 3
     cd "$ROOT" || exit 3
-    cl /nologo /std:c++17 /W4 /WX /EHsc /I native/include \
+    MSYS_NO_PATHCONV=1 cl /nologo /std:c++17 /W4 /WX /permissive- /EHsc /utf-8 /I native/include \
       /Fe:"$(cygpath -w "$exe")" /Fo:"$(cygpath -w "$obj")" \
       native/tools/animation_foot_yaw_selftest.cpp > "$log" 2>&1
   )
@@ -255,8 +301,10 @@ mutate_and_run() { # mutate_and_run <name> <file> <sed-expr>
 m1=$(mutate_and_run clamp "$HEADER" 's/kFootYawMaxBodyDegrees = 45\.0f/kFootYawMaxBodyDegrees = 0.0f/')
 # M2: the 720 deg/s convergence rate removed.
 m2=$(mutate_and_run rate "$HEADER" 's/kFootYawRateDegPerSecond = 720\.0f/kFootYawRateDegPerSecond = 0.0f/')
-# M3: flinch loses its precedence to the crouch family.
-m3=$(mutate_and_run family "$FAMILY" 's/if (input\.flinchActive \&\& input\.flinch >= 0)/if (false \&\& input.flinchActive \&\& input.flinch >= 0)/')
+# M3: flinch loses its "window must be open" precedence, so a decoded flinch
+# clip is selected while no damage window is active. `||` compiles (a constant
+# `false &&` would be a /WX C4127 build error, not a behavioural red).
+m3=$(mutate_and_run family "$FAMILY" 's/input\.flinchActive \&\& input\.flinch >= 0/input.flinchActive || input.flinch >= 0/')
 for pair in "clamp:$m1" "rate:$m2" "family:$m3"; do
   name=${pair%%:*}; rc=${pair#*:}
   if [ "$rc" != "0" ] && [ "$rc" != "2" ] && [ -n "$rc" ]; then

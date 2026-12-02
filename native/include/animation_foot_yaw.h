@@ -55,14 +55,16 @@ inline constexpr float kFootYawMaxBodyDegrees = 45.0f;   // [S] :1687
 inline constexpr float kFootYawRateDegPerSecond = 720.0f; // [S] :1709 / tf:47
 inline constexpr float kFootYawFadeTurnDegrees = 60.0f;   // [S] :1745
 
-// AngleNormalize, the shape Source uses: wrap into [-180, 180). Non-finite is
+// AngleNormalize, the shape Source uses: wrap into [-180, 180]. Non-finite is
 // not a heading; returning zero keeps the caller on the bind direction instead
 // of propagating a NaN into the pose.
 inline float footYawNormalizeDegrees(float degrees) {
   if (!std::isfinite(degrees)) return 0.0f;
   double value = std::fmod(static_cast<double>(degrees), 360.0);
+  // [S] mathlib_base.cpp:3508-3519 keeps +180 as +180 and -180 as -180;
+  // only the strict comparisons move a value.
+  if (value > 180.0) value -= 360.0;
   if (value < -180.0) value += 360.0;
-  if (value >= 180.0) value -= 360.0;
   return static_cast<float>(value);
 }
 

@@ -1,5 +1,5 @@
 diff --git a/native/src/main.cpp b/native/src/main.cpp
-index 849e1ed..ce5f63f 100644
+index 849e1ed..58c2276 100644
 --- a/native/src/main.cpp
 +++ b/native/src/main.cpp
 @@ -51,6 +51,8 @@
@@ -32,17 +32,18 @@ index 849e1ed..ce5f63f 100644
          // T61: the draw budget. The renderer accepts 96 instances per update
          // and the resolver appends the player-class bodies AFTER every world
          // prop, so a first-come-first-served ceiling spends the whole budget on
-@@ -16529,7 +16538,8 @@ bool outlineVertexExtent = false;
+@@ -16529,7 +16538,9 @@ bool outlineVertexExtent = false;
                    choice.reloadStart, choice.reloadStartLabel.c_str(),
                    choice.reloadLoop, choice.reloadLoopLabel.c_str(),
                    choice.reloadEnd, choice.reloadEndLabel.c_str());
 -                if (animationDriveStates) {
 +                if (animationDriveStates
-+                    || animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid) {
++                    || (tf2::native::main_internal::g_cliFootOrientation
++                        && animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid)) {
                    // One line per model for the state picks, so a gate can name
                    // the clip each layer would play WITHOUT relying on a body
                    // being on screen at that tick.
-@@ -16592,6 +16602,37 @@ bool outlineVertexExtent = false;
+@@ -16592,6 +16603,37 @@ bool outlineVertexExtent = false;
                runtime.lastOrigin[1] = instance.transform.origin[1];
                runtime.lastOrigin[2] = instance.transform.origin[2];
                runtime.lastOriginTick = resolvedSceneTick;
@@ -80,7 +81,7 @@ index 849e1ed..ce5f63f 100644
                float idleRate = 0.0f;
                if (choice.idle >= 0) {
                  const std::size_t idleIndex = static_cast<std::size_t>(choice.idle);
-@@ -16794,10 +16835,18 @@ bool outlineVertexExtent = false;
+@@ -16794,10 +16836,18 @@ bool outlineVertexExtent = false;
                  tf2::native::locomotionBlendWeights(step.speed);
                const float viewYaw = instance.transform.hasAngles
                  ? instance.transform.angles[1] : 0.0f;
@@ -103,7 +104,7 @@ index 849e1ed..ce5f63f 100644
                  : 0.0f;
                const std::int32_t aimSequence = runtime.moving ? choice.aimMoving : choice.aimIdle;
                const bool additiveAim = animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid
-@@ -16853,7 +16902,13 @@ bool outlineVertexExtent = false;
+@@ -16853,7 +16903,14 @@ bool outlineVertexExtent = false;
                // occurrences of the only die-sized candidate, and the event's
                // player field never equals the game event's userid), so reading
                // an enum out of it would be a guess wearing a number.
@@ -114,11 +115,12 @@ index 849e1ed..ce5f63f 100644
 +              // standing grid. The server-state block is the same code, so the
 +              // family names, reasons and counters stay one implementation.
 +              if (animationDriveStates
-+                  || animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid) {
++                  || (tf2::native::main_internal::g_cliFootOrientation
++                      && animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid)) {
                  PlayerDriveSignals signals;
                  readPlayerDriveSignals(instance.entityIndex, signals);
                  const bool newTick = !runtime.hasLastHealth || runtime.lastHealthTick != resolvedSceneTick;
-@@ -17055,25 +17110,17 @@ bool outlineVertexExtent = false;
+@@ -17055,25 +17112,22 @@ bool outlineVertexExtent = false;
                    // a right strafe was fed as a left one, which is what a per-cell
                    // walk/run pick keys on. The forward component was already correct.
                    request.pose.moveY = normalisedSpeed * static_cast<float>(std::sin(relative));
@@ -141,21 +143,26 @@ index 849e1ed..ce5f63f 100644
 -                    : -tf2::native::wrappedDegreeDifference(viewYaw,
 -                        static_cast<float>(bodyHeadingDegrees));
 -                  request.pose.aimPitch = -instance.transform.angles[0];
-+                  // B-1 (A11): the pose angles come from the foot state machine,
-+                  // NOT from the weight strategy. The old expression gated aimYaw
-+                  // on aimAgainstView (the default `view`) and therefore pinned it
-+                  // at zero in every default configuration -- the bug B-1 names.
++                  // B-1 (A11): with --foot-orientation on the pose angles come
++                  // from the foot state machine, NOT from the weight strategy.
++                  // The old expression gated aimYaw on aimAgainstView (the default
++                  // `view`) and therefore pinned it at zero -- the bug B-1 names.
 +                  // body_yaw = -(eye - feet) and body_pitch = -eye pitch, exactly
 +                  // what Source writes to the pose parameters ([S] :1718-1722,
-+                  // :1640-1646). hasAim says "these numbers exist", not "the aim
-+                  // layer has weight"; the weight is still decided above.
-+                  request.pose.hasAim = instance.transform.hasAngles;
-+                  request.pose.aimYaw = foot.poseAimYaw;
-+                  request.pose.aimPitch = foot.poseAimPitch;
++                  // :1640-1646). Off keeps the old expression so every posegrid
++                  // pin (not just the legacy ones) stays byte-identical.
++                  const bool footOn = tf2::native::main_internal::g_cliFootOrientation;
++                  request.pose.hasAim = footOn ? instance.transform.hasAngles : haveAimLayer;
++                  request.pose.aimYaw = footOn ? foot.poseAimYaw
++                    : (aimAgainstView || !hasBodyHeading ? 0.0f
++                        : -tf2::native::wrappedDegreeDifference(viewYaw,
++                            static_cast<float>(bodyHeadingDegrees)));
++                  request.pose.aimPitch = footOn ? foot.poseAimPitch
++                    : -instance.transform.angles[0];
                    if (std::getenv("TF2_NATIVE_NEUTRAL_AIM") != nullptr) {
                      request.pose.aimYaw = 0.0f;
                      request.pose.aimPitch = 0.0f;
-@@ -17715,6 +17762,14 @@ bool outlineVertexExtent = false;
+@@ -17715,6 +17769,14 @@ bool outlineVertexExtent = false;
                        float cosmeticAngles[3];
                        tf2::native::playerBodyDrawAngles(
                          player, instance.transform.angles, cosmeticAngles);
@@ -170,7 +177,7 @@ index 849e1ed..ce5f63f 100644
                        cosmeticDraw.angles[0] = cosmeticAngles[0];
                        cosmeticDraw.angles[1] = cosmeticAngles[1];
                        cosmeticDraw.angles[2] = cosmeticAngles[2];
-@@ -17802,6 +17857,14 @@ bool outlineVertexExtent = false;
+@@ -17802,6 +17864,14 @@ bool outlineVertexExtent = false;
                      float attachAngles[3];
                      tf2::native::playerBodyDrawAngles(
                        player, instance.transform.angles, attachAngles);
