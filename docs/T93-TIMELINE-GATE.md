@@ -134,7 +134,7 @@ named_red() { grep -a -qF "FAIL $2" "$OUT/gates/$1/gate.log"; }
 
 ## 7. 与 D 表的关系
 
-- **D-26**（后退 seek 相位复位）：2026-12-02 所有者批准语义变更（范围=玩家+全部 skinned 实体）。`timeline-check.sh` 本身仍**不覆盖**（它不脚本化反向播放），但 D-26 已有独立门禁 `phase-seek-check.sh`：从 demo 的 tick 索引轨迹构造正放/真 seek/倒放三条路径，断言同 tick 的 `cycle`/`time` bit-exact 相同（玩家 + 非玩家 skinned 实体各一条具名断言），并要求把 pure return 换回积分累积的变异体变红。`docs/T85-DEBT-LIST.md` D-26 行已改为 `CAN-RED gate:phase-seek-check.sh#same tick yields the same phase`。产品 `main.cpp` 的 draw 接线仍待完成，本门禁覆盖的是运行时相位算术。
+- **D-26**（后退 seek 相位复位）：2026-12-02 所有者批准语义变更（范围=玩家+全部 skinned 实体）。`timeline-check.sh` 本身仍**不覆盖**（它不脚本化反向播放），但 D-26 已有独立门禁 `phase-seek-check.sh`：从 demo 的 tick 索引轨迹构造正放/真 seek/倒放三条路径，断言同 tick 的 `cycle`/`time` bit-exact 相同（玩家 + 非玩家 skinned 实体各一条具名断言），并要求把 pure return 换回积分累积的变异体变红。`docs/T85-DEBT-LIST.md` D-26 行已改为 `CAN-RED gate:phase-seek-check.sh#same tick yields the same phase`。积分时钟 `animation_clock.cpp:90-149` 已标为 LEGACY/默认 OFF 路径（具名建议 R-D26-SWITCH-1：先维持默认 OFF）；travelled sink 已扩到全部 skinned 类。产品 `main.cpp` 的 draw 接线仍待 `native/patches/d26-main-cpp-wiring.patch` 应用，本门禁覆盖的是运行时相位算术（含由累计轨迹建 track 的 `appendTravelled` 自检）。
 - **D-27（提案，待 D 表所有者落盘）**：`--capture-tick` 被误读成 seek。整行文本在 `docs/reports/TIMELINE-GATE.md` §10，落盘时末列先写 `CAN-RED-UNANCHORED`（门禁尚未进主线树），进主线后改 `CAN-RED gate:timeline-check.sh#captured frame drawn at the requested tick`。
 - 门禁可判红但**未接入**时的口径：本条门禁建议作为 `verify-all.sh` 第 31 步（需要 GPU 抓帧，与 step 16 同类），不进 `verify-fast.sh`（不读 demo、不开窗），也不进"只判定已有证据"的发布判定层 —— 详见 `docs/reports/TIMELINE-GATE.md` §7。
 

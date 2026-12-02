@@ -40,6 +40,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "animation_phase_tick_pure.h"
@@ -58,6 +59,20 @@ enum class SkinnedEntityKind : std::uint8_t {
 };
 
 const char* skinnedEntityKindName(SkinnedEntityKind kind);
+
+// Classify a server class name for D-26. THE TEST IS THE NAME, NEVER THE ID:
+// class ids belong to one recording (CTFViewModel measures 320 on one demo and
+// 18 on another), so a pinned id would silently stop matching. Player is the
+// CTFPlayer* family; Vehicle wins over Prop because CPropVehicleDriveable
+// contains both markers; the Prop family is the animating model classes the
+// travelled sink and the probes retain (dynamic/physics/breakable props, prop
+// doors, ragdolls, taunt props, sentries/dispensers/teleporters, pickups).
+// Other means "not a D-26 skinned entity" -- do not invent a phase for it.
+SkinnedEntityKind skinnedEntityKindForClass(const std::string& className);
+
+// True for Player/Prop/Vehicle. One predicate shared by the retention mask,
+// the probe and the product wiring so the three cannot disagree about scope.
+bool isSkinnedEntityClass(const std::string& className);
 
 struct PhaseTickInput {
   SkinnedEntityKind kind = SkinnedEntityKind::Player;
@@ -113,6 +128,16 @@ class PhaseTickTrack {
   // was not stored: a non-increasing tick, a non-finite origin, or a slot with
   // no prior origin (the first sample only establishes the baseline).
   bool appendOrigin(std::int32_t tick, float x, float y, float z);
+
+  // Appends one row directly from a CUMULATIVE travelled reading, for a caller
+  // that already has a change-only distance sink (travelled_track.cpp rows)
+  // instead of origins. Same validity rules as appendOrigin -- non-increasing
+  // ticks, non-finite distances and ticks before firstTick are refused -- and
+  // no arithmetic is done here: the caller's sink owns the accumulation, so the
+  // product and the probe replay the same stored numbers. Do not mix this with
+  // appendOrigin on one track: the origin accumulator would not know about the
+  // seeded rows.
+  bool appendTravelled(std::int32_t tick, float travelled);
 
   bool valid() const { return valid_; }
   std::size_t sampleCount() const { return rows_.size(); }

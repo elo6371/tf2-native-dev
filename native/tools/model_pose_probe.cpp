@@ -1118,6 +1118,10 @@ std::int32_t findContinuitySequence(const tf2::native::AnimationBinding& binding
   // Validate with the exact sweep C runs. The sparse ranking can miss a single
   // frame jump, and the sampler's frame mapping is its own: only this sweep
   // measures the number the gate will assert on.
+  // D-26: this probe deliberately keeps advanceAnimationClock as the
+  // LEGACY-REFERENCE cursor. It tests pose continuity under an integral clock,
+  // which is still the default (--tick-phase-pure OFF) product path; the
+  // D-26 phase semantics are covered by phase-seek-check.sh, not here.
   const auto sweepMaxStep = [&](std::int32_t sequence, float* out) {
     tf2::native::AnimationClockState clock;
     tf2::native::AnimationSampleRequest request;

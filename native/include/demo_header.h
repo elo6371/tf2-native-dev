@@ -611,7 +611,9 @@ struct EntityTransformLimits {
   bool measureAppendCost = false;
 };
 // D84-3/X1: the tick-pure animation phase's travelled-distance sink. A row is the
-// cumulative XY(+Z) distance a player has travelled since its lifetime began, stamped
+// cumulative XY(+Z) distance a SKINNED ENTITY (a player, or -- since the 2026-12-02
+// D-26 owner ruling -- a prop/vehicle/buildable/ragdoll) has travelled since its
+// lifetime began, stamped
 // with the server tick it was measured on, so the phase can be a pure function of
 // (tick, class, stance) instead of an accumulator that depends on which frames the
 // renderer happened to draw. The 8 B row is the whole point: the transform track's
@@ -1269,7 +1271,7 @@ struct DemoNetworkSummary {
   // demo_header.cpp for the same reason the other three do.
   TravelledTrackLimits travelledTrackLimits{};
   std::vector<TravelledSeries> travelledSeries;  // 2048: one series per entity slot
-  std::vector<std::uint8_t> travelledClassMask;  // class id -> 1 when CTFPlayer*
+  std::vector<std::uint8_t> travelledClassMask;  // class id -> 1 when a D-26 skinned class
   std::size_t travelledTrackRows = 0;
   std::size_t travelledRowsDropped = 0;  // 1 when the cap stopped the capture, not a row count
   std::size_t travelledTrackPacketsScanned = 0;

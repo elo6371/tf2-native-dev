@@ -40,6 +40,35 @@ const char* skinnedEntityKindName(SkinnedEntityKind kind) {
   return "unknown";
 }
 
+SkinnedEntityKind skinnedEntityKindForClass(const std::string& className) {
+  // Prefix, not exact match: the existing player mask has always covered the
+  // CTFPlayer family this way, and changing it here would move a registered
+  // pin for a reason D-26 does not own. A CTFPlayerResource has no origin and
+  // therefore never reaches a track.
+  if (className.rfind("CTFPlayer", 0) == 0) return SkinnedEntityKind::Player;
+  // A vehicle is checked first: CPropVehicleDriveable matches a prop needle
+  // too, but its phase speed comes from the driveable clip, not a prop clip.
+  if (className.find("Vehicle") != std::string::npos) return SkinnedEntityKind::Vehicle;
+  // The animating model families measured in this corpus' server class table
+  // (evidence/animation-availability/oracle-all-classes.txt). Substring rules
+  // are documented rather than inferred: "Anim" covers CBaseAnimating*,
+  // "Dynamic" CDynamicProp*, "Physics" CPhysicsProp*, "Prop" the breakable /
+  // door / ragdoll / taunt families, "Object" CBaseObject* and CObject*,
+  // "Sentry"/"Dispenser" the buildables, "Item" the pickup/taunt props.
+  static const char* const kSkinnedNeedles[] = {
+    "Anim", "Dynamic", "Physics", "Prop", "Ragdoll", "Taunt",
+    "Object", "Sentry", "Dispenser", "Item",
+  };
+  for (const char* needle : kSkinnedNeedles) {
+    if (className.find(needle) != std::string::npos) return SkinnedEntityKind::Prop;
+  }
+  return SkinnedEntityKind::Other;
+}
+
+bool isSkinnedEntityClass(const std::string& className) {
+  return skinnedEntityKindForClass(className) != SkinnedEntityKind::Other;
+}
+
 TickPhaseStance phaseStanceForDrive(SkinnedEntityKind kind, bool moving,
                                     bool ducked, bool swimming,
                                     bool airborne, bool jumping) {
@@ -127,6 +156,20 @@ bool PhaseTickTrack::appendOrigin(std::int32_t tick, float x, float y, float z) 
   lastTravelled_ = static_cast<float>(
     static_cast<double>(lastTravelled_) + step);
   rows_.push_back(PhaseTrackRow{tick, lastTravelled_});
+  return true;
+}
+
+bool PhaseTickTrack::appendTravelled(std::int32_t tick, float travelled) {
+  if (!valid_) return false;
+  if (!std::isfinite(travelled)) return false;
+  if (tick < firstTick_) return false;
+  if (!rows_.empty() && tick <= rows_.back().tick) return false;
+  // The sink's first row is a measured zero (it establishes the body's
+  // baseline), so a negative reading can only be a caller error. Refuse it
+  // instead of letting a backwards phase enter the table.
+  if (travelled < 0.0f) return false;
+  lastTravelled_ = travelled;
+  rows_.push_back(PhaseTrackRow{tick, travelled});
   return true;
 }
 

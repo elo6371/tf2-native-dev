@@ -4,6 +4,25 @@
 // T61: THE ANIMATION CLOCK -- a pure function from (tick, speed) to cycle.
 // T105-n17: the IDLE contract changed -- see "IDLE ADVANCES" below.
 //
+// D-26 STATUS (2026-12-02): DEMOTED TO LEGACY / OFF-STATE FALLBACK.
+//   The owner ruling of 2026-12-02 approved tick-pure phase for EVERY skinned
+//   entity and D-26 replaced this integral cursor with phaseForTick() /
+//   PhaseTickTrack (animation_phase_for_tick.h). advanceAnimationClock() below
+//   is still the DEFAULT-OFF product path and the independent reference the
+//   continuity tests in model_pose_probe.cpp use, but it is no longer a phase
+//   source to extend:
+//     * Its `cycle += rate * dt` (animation_clock.cpp:90-149) is a function of
+//       the draws that happened, not of the tick. Forward playback, a seek and
+//       reverse playback therefore disagree at the same tick -- the exact
+//       history dependence D-26 removes.
+//     * New pose/phase consumers must call animation_phase_for_tick.h. Only
+//       the --tick-phase-pure OFF compatibility path may call this clock.
+//   R-D26-SWITCH-1 (named recommendation): keep --tick-phase-pure DEFAULT OFF
+//   in this increment, because flipping a default that moves every animation
+//   pixel requires the product-level three-path capture and the re-pinned two
+//   families that are still outstanding. Flip it only after those evidence
+//   rows are accepted; do not let a probe-only PASS change the default.
+//
 // WHY THIS IS SEPARATE FROM EVERYTHING ELSE
 //   The product needs a per-player animation cursor that is a function of the
 //   demo's own ticks and the player's own speed, not of wall-clock time. A

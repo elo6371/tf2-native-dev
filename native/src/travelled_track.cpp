@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "animation_phase_for_tick.h"
 #include "demo_header_internal.h"
 
 namespace tf2::native {
@@ -70,14 +71,21 @@ bool readTravelledAlive(const EntityState& state) {
 // The class mask: one byte per class id, built once from the recording's own server class
 // table. THE TEST IS THE NAME, NEVER THE ID -- class ids belong to one recording (CTFViewModel
 // measures 320 on one demo and 18 on another), so a pinned id is a rule that quietly stops
-// matching. Only player classes get a series: the phase consumer is per-player, and retaining
-// every prop would spend the budget on geometry nothing reads.
+// matching.
+//
+// D-26 (2026-12-02 owner ruling: all skinned entities, not players only): the mask now
+// covers every class the shared skinned-entity classifier names -- players, dynamic/physics
+// props, vehicles, buildables and ragdolls. Retaining a class costs nothing until a body of
+// that class MOVES: rows are change-only (see the step <= 0 rule below), so a static prop
+// keeps its single baseline row. The classifier lives in animation_phase_for_tick.h and is
+// also what the probe and the product wiring call, so retention cannot silently cover a
+// different set than the phase consumer reads.
 void ensureTravelledClassMask(DemoNetworkSummary& summary) {
   if (!summary.travelledClassMask.empty()) return;
   summary.travelledClassMask.assign(65536u, 0u);
   for (std::size_t classId = 0; classId < summary.serverClassSchemas.size(); ++classId) {
     const std::string& name = summary.serverClassSchemas[classId].name;
-    if (name.rfind("CTFPlayer", 0) == 0) summary.travelledClassMask[classId] = 1u;
+    if (isSkinnedEntityClass(name)) summary.travelledClassMask[classId] = 1u;
   }
 }
 

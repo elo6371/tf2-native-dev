@@ -89,13 +89,11 @@ std::string classOf(const DemoNetworkSummary& summary, int classId) {
 }
 
 bool looksSkinnedNonPlayer(const std::string& className) {
-  static const char* const kNeedles[] = {
-    "Prop", "Vehicle", "Anim", "Dynamic", "Physics", "Item", "BaseAnimating"
-  };
-  for (const char* needle : kNeedles) {
-    if (className.find(needle) != std::string::npos) return true;
-  }
-  return false;
+  // D-26: the classifier is SHARED with the product's travelled retention
+  // (animation_phase_for_tick.cpp). A probe-local keyword list was one more
+  // place the two could disagree about what "skinned entity" means.
+  const SkinnedEntityKind kind = skinnedEntityKindForClass(className);
+  return kind == SkinnedEntityKind::Prop || kind == SkinnedEntityKind::Vehicle;
 }
 
 struct SlotInfo {
@@ -257,6 +255,41 @@ bool runSelf() {
   assertThreePaths(player, 900, "player");
   assertThreePaths(prop, 900, "prop");
 
+  // D-26 item 4: a track seeded from the travelled sink's CUMULATIVE rows
+  // (appendTravelled) must answer the same phase as the origin-built track.
+  // This is the shape the product builds at load time from travelled_track.cpp.
+  {
+    PhaseTickTrack seeded;
+    seeded.configure(prop.track.firstTick(), prop.track.tickRate(),
+                     SkinnedEntityKind::Prop, prop.slot);
+    for (std::int32_t tick = prop.track.firstTick();
+         tick <= prop.track.lastSampleTick(); ++tick) {
+      seeded.appendTravelled(tick, prop.track.travelledAt(tick));
+    }
+    const TickPhaseResult fromOrigins = prop.track.phaseAt(
+      900, TickPhaseStance::Run, prop.clipSeconds, prop.runSpeed);
+    const TickPhaseResult fromSink = seeded.phaseAt(
+      900, TickPhaseStance::Run, prop.clipSeconds, prop.runSpeed);
+    check("travelled-seeded track matches origin-built phase",
+          seeded.sampleCount() > 1000
+          && sameBits(fromOrigins.cycle, fromSink.cycle)
+          && sameBits(fromOrigins.time, fromSink.time));
+    check("travelled-seeded track refuses a backwards row",
+          seeded.appendTravelled(900, 1.0f) == false);
+  }
+
+  // D-26 item 4: one classifier for the retention mask, the probe and the
+  // product. The names are the corpus' real server classes
+  // (evidence/animation-availability/oracle-all-classes.txt).
+  check("classifier player", skinnedEntityKindForClass("CTFPlayer") == SkinnedEntityKind::Player);
+  check("classifier dynamic prop", skinnedEntityKindForClass("CDynamicProp") == SkinnedEntityKind::Prop);
+  check("classifier physics prop", skinnedEntityKindForClass("CPhysicsPropMultiplayer") == SkinnedEntityKind::Prop);
+  check("classifier vehicle", skinnedEntityKindForClass("CPropVehicleDriveable") == SkinnedEntityKind::Vehicle);
+  check("classifier buildable", skinnedEntityKindForClass("CObjectSentrygun") == SkinnedEntityKind::Prop);
+  check("classifier pickup", skinnedEntityKindForClass("CTFItem") == SkinnedEntityKind::Prop);
+  check("classifier non-skinned weapon", skinnedEntityKindForClass("CTFSniperRifle") == SkinnedEntityKind::Other);
+  check("classifier non-skinned brush", skinnedEntityKindForClass("func_brush") == SkinnedEntityKind::Other);
+
   // A repeated tick is the same body state, not a second step.
   const float travel = prop.track.travelledAt(500);
   check("duplicate tick is idempotent",
@@ -391,8 +424,10 @@ bool runDemo(const std::string& demoPath, std::int32_t requestedTick,
   }
 
   const std::string propClass = classOf(summary, info[static_cast<std::size_t>(propSlot)].classId);
-  const SkinnedEntityKind propKind = propClass.find("Vehicle") != std::string::npos
-    ? SkinnedEntityKind::Vehicle : SkinnedEntityKind::Prop;
+  // The same classifier the retention mask uses; Other cannot reach here
+  // because looksSkinnedNonPlayer() admitted the slot.
+  SkinnedEntityKind propKind = skinnedEntityKindForClass(propClass);
+  if (propKind == SkinnedEntityKind::Other) propKind = SkinnedEntityKind::Prop;
   const TrackSpec player = buildTrack(summary, info, playerSlot,
                                       SkinnedEntityKind::Player, tickRate);
   const TrackSpec prop = buildTrack(summary, info, propSlot, propKind, tickRate);

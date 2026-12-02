@@ -87,6 +87,14 @@ float animationRateForSpeed(float speed, const AnimationClockConfig& config) {
   return std::clamp(raw, cfg.minMovingRate, cfg.maxMovingRate);
 }
 
+// D-26 (2026-12-02): LEGACY / OFF-STATE FALLBACK. This body is the integral
+// contract D-26 demoted -- `cycle += rate*dt` integrated over the ticks that
+// were DRAWN, so the answer at a tick depends on how the playhead reached it.
+// The pure replacement is phaseForTick()/PhaseTickTrack in
+// animation_phase_for_tick.cpp. Keep this function bit-identical for the
+// default (--tick-phase-pure OFF) pins and for the continuity selftests; do not
+// add consumers or new semantics here. R-D26-SWITCH-1 recommends leaving the
+// switch default OFF until product three-path evidence exists.
 AnimationClockStep advanceAnimationClock(
     AnimationClockState& state,
     std::int32_t tick,

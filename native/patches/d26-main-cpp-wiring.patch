@@ -1,0 +1,385 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index 58c2276e..dffc7bab 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -59,6 +59,9 @@
+ // D84-3/X1: the tick-pure animation phase. Default off; when armed the cycle is a
+ // pure function of the tick instead of an accumulator over the ticks that were drawn.
+ #include "animation_phase_tick_pure.h"
++// D-26: the runtime phase track shared with the phase-seek gate. Used only when
++// --tick-phase-pure is armed; the OFF path keeps the legacy clock above.
++#include "animation_phase_for_tick.h"
+ #include "item_schema.h"
+ #include "wearable_instance.h"
+ #include "wearable_pose.h"
+@@ -9493,6 +9496,44 @@ bool outlineVertexExtent = false;
+   // CA-02c: the speed rule compares per-tick distance against units/second.
+   g_entityInterpLimits.tickIntervalSeconds =
+       g_playback.tickRate > 0.0 ? (1.0 / g_playback.tickRate) : (1.0 / 66.0);
++  // D-26 item 2: one tick-indexed phase track per entity slot, built ONCE from
++  // the scan's change-only travelled rows. This is the "load-time per-entity
++  // track" the remaining D-26 wiring asks for: after this point the draw path
++  // calls PhaseTickTrack::phaseAt instead of rebuilding the tick inputs per
++  // frame. The track is read-only, so a seek cannot invalidate it and reverse
++  // playback reads exactly the row a forward query would have read.
++  //
++  // The rows are the same ones queryTravelledAt used to read; time-base origin
++  // is the recording's first retained row (fixed for the whole recording, as
++  // the header requires). A slot whose generation was recycled has had its
++  // rows cleared by the sink, so a tick before this lifetime's first row is
++  // refused by readPureTrackMotion below rather than borrowing a stranger's
++  // distance.
++  std::vector<tf2::native::PhaseTickTrack> tickPhaseTracks;
++  if (tickPhasePure) {
++    const std::size_t phaseSlots = demoNetworkSummary.travelledSeries.size();
++    tickPhaseTracks.resize(phaseSlots);
++    const std::int32_t phaseFirstTick = demoNetworkSummary.travelledTrackFirstTick >= 0
++      ? demoNetworkSummary.travelledTrackFirstTick : 0;
++    const float phaseTickRate = static_cast<float>(g_playback.tickRate);
++    for (std::size_t slot = 0; slot < phaseSlots; ++slot) {
++      tf2::native::SkinnedEntityKind kind = tf2::native::SkinnedEntityKind::Other;
++      if (slot < demoNetworkSummary.entityStates.size()) {
++        const std::int32_t classId = demoNetworkSummary.entityStates[slot].classId;
++        if (classId >= 0
++            && static_cast<std::size_t>(classId) < demoNetworkSummary.serverClassSchemas.size()) {
++          kind = tf2::native::skinnedEntityKindForClass(
++            demoNetworkSummary.serverClassSchemas[static_cast<std::size_t>(classId)].name);
++        }
++      }
++      const tf2::native::TravelledSeries& series = demoNetworkSummary.travelledSeries[slot];
++      tickPhaseTracks[slot].configure(phaseFirstTick, phaseTickRate, kind,
++                                      static_cast<int>(slot));
++      for (const tf2::native::TravelledSample& row : series.rows) {
++        tickPhaseTracks[slot].appendTravelled(row.tick, row.travelled);
++      }
++    }
++  }
+   tf2::native::SoundEventTimeline soundTimeline;
+   // TWO ORIGINS, because a demo carries two tick spaces and they are not the
+   // same number:
+@@ -15502,10 +15543,13 @@ bool outlineVertexExtent = false;
+         entityBoneMatrices.reserve(1024);
+         if (animationStats.hasObservedTick && sceneTick < animationStats.lastObservedTick) {
+           animationStats = AnimationSceneStats{};
+-          // A rewound demo is a different run: the per-player clocks would
+-          // otherwise integrate across the seek and report a cycle the new run
+-          // never produced.
+-          playerAnimationRuntimes.clear();
++          // D-26 item 1: the pure phase is a function of the tick and the
++          // read-only load-time track in demoNetworkSummary, so a backwards
++          // seek cannot reset it. Keep the legacy clear only on the OFF path:
++          // there the per-player clocks would integrate across the seek and
++          // report a cycle the new run never produced, and clearing them is
++          // what keeps the default pins byte-identical.
++          if (!tickPhasePure) playerAnimationRuntimes.clear();
+         }
+         animationStats.hasObservedTick = true;
+         animationStats.lastObservedTick = sceneTick;
+@@ -15612,6 +15656,40 @@ bool outlineVertexExtent = false;
+           }
+           if (request.sequence < 0) missingReason = "m_nSequence is absent";
+         };
++        // D-26: the stance window, read from ONE load-time track. Both phase
++        // consumers (a player and a non-player skinned entity) call this, so
++        // they cannot classify the same body differently. Everything here is a
++        // function of (track, tick): no drawn-frame delta, no call history.
++        // A tick the track cannot answer is FALSE, never a fabricated zero --
++        // the caller then keeps the legacy reading.
++        const auto readPureTrackMotion = [&](const tf2::native::PhaseTickTrack& track,
++                                             std::int32_t tick, float* travelled,
++                                             float* speed, bool* moving) -> bool {
++          if (!tickPhasePure) return false;
++          if (!track.valid() || track.sampleCount() == 0) return false;
++          if (tick < track.firstSampleTick()) return false;
++          if (demoNetworkSummary.travelledTrackCaptureStopped
++              && tick > track.lastSampleTick()) return false;
++          constexpr std::int32_t kSpeedWindowTicks = 8;
++          const std::int32_t windowStartTick = tick - kSpeedWindowTicks;
++          const float trackTickRate = static_cast<float>(g_playback.tickRate);
++          if (trackTickRate <= 0.0f || windowStartTick < track.firstTick()) return false;
++          const float atTick = track.travelledAt(tick);
++          const float beforeTick = track.travelledAt(windowStartTick);
++          const float travelledDelta = atTick - beforeTick;
++          const float windowSeconds =
++            static_cast<float>(kSpeedWindowTicks) / trackTickRate;
++          if (!std::isfinite(travelledDelta) || travelledDelta < 0.0f) return false;
++          if (!(windowSeconds > 0.0f)) return false;
++          const float trackSpeed = travelledDelta / windowSeconds;
++          if (!std::isfinite(trackSpeed)) return false;
++          if (travelled != nullptr) *travelled = atTick;
++          if (speed != nullptr) *speed = trackSpeed;
++          if (moving != nullptr) {
++            *moving = trackSpeed >= playerAnimationConfig.movingSpeedThreshold;
++          }
++          return true;
++        };
+         // T66: the SourceTV relay. The demo names ONE entity (svc_SetView ->
+         // lastViewEntity) and on this recording that entity is the camera's own
+         // spectator slot, dead at every tick -- so the observed player is a
+@@ -15795,6 +15873,11 @@ bool outlineVertexExtent = false;
+         // D84-3/X1: same cap as the other trace counters. Only incremented when
+         // --tick-phase-pure is armed, so a default run cannot emit the line.
+         std::size_t tickPhaseTraceLines = 0;
++        // D-26 item 3: the non-player submissions get their OWN cap. Sharing
++        // the counter above let hundreds of props fill it before the player
++        // block ran, which suppressed the player's tickphase evidence at the
++        // exact ticks it became valid.
++        std::size_t tickPhaseNpTraceLines = 0;
+         // D84-3/B6: the pure validity counts the review asked for (C6-1 / G-4).
+         // Same rule as the line above: only a --tick-phase-pure run can reach the
+         // increments, so a default run cannot emit the tickpure line that prints
+@@ -16435,6 +16518,71 @@ bool outlineVertexExtent = false;
+             request.tickRate = static_cast<float>(g_playback.tickRate);
+             std::string missingReason;
+             readPlaybackState(instance.entityIndex, request, missingReason);
++            // ===== D-26 item 3: non-player skinned entities ===================
++            // Before this block a prop/vehicle/buildable submitted only the
++            // server's m_flCycle (when the demo carried one) or nothing. D-26's
++            // rule is the same arithmetic for every skinned entity, so a
++            // non-player gets the tick-pure cycle from its load-time track.
++            //
++            // Inputs and where they come from:
++            //   tick      resolvedSceneTick (the drawn tick)
++            //   travelled the change-only sink, replayed by PhaseTickTrack
++            //   stance    the same 8-tick window the player path uses
++            //   clip      the clip the entity is already playing (m_nSequence)
++            //   kind      skinnedEntityKindForClass() from the server class name
++            //   runSpeed  0 -> phaseForTick's documented 300 fallback: the clip
++            //             ground-speed source is D-26 item 7 and still needs an
++            //             owner decision. This is recorded, not silently guessed.
++            // OFF: the whole block is skipped and the server cycle is untouched.
++            if (tickPhasePure && playerAnimationEnabled && !player && binding != nullptr) {
++              const std::size_t pureSlot = static_cast<std::size_t>(instance.entityIndex);
++              if (pureSlot < tickPhaseTracks.size()
++                  && request.sequence >= 0
++                  && static_cast<std::size_t>(request.sequence)
++                       < binding->anims.sequences.size()) {
++                const tf2::native::PhaseTickTrack& pureTrack = tickPhaseTracks[pureSlot];
++                const std::int32_t npDesc =
++                  binding->anims.sequences[static_cast<std::size_t>(request.sequence)].animDesc;
++                float npTravelled = 0.0f;
++                float npSpeed = 0.0f;
++                bool npMoving = false;
++                if (npDesc >= 0
++                    && static_cast<std::size_t>(npDesc) < binding->anims.animations.size()
++                    && readPureTrackMotion(pureTrack, resolvedSceneTick, &npTravelled,
++                                           &npSpeed, &npMoving)) {
++                  const auto& npAnim = binding->anims.animations[static_cast<std::size_t>(npDesc)];
++                  if (npAnim.fps > 0.0f && npAnim.frameCount > 0) {
++                    const float npClipSeconds = static_cast<float>(
++                      static_cast<double>(npAnim.frameCount) / static_cast<double>(npAnim.fps));
++                    const tf2::native::TickPhaseStance npStance =
++                      tf2::native::phaseStanceForDrive(pureTrack.kind(), npMoving,
++                                                       false, false, false, false);
++                    const tf2::native::TickPhaseResult npPhase = pureTrack.phaseAt(
++                      resolvedSceneTick, npStance, npClipSeconds, 0.0f);
++                    if (npPhase.valid) {
++                      request.cycle = npPhase.cycle;
++                      request.hasCycle = true;
++                      if (tickPhaseNpTraceLines < 24) {
++                        ++tickPhaseNpTraceLines;
++                        traceFmt("tickphase-np: ent=%d tick=%d kind=%s stance=%s valid=1 cycle=%.6f time=%.6f rate=%.6f travelled=%.3f clip=%.6f runSpeed=%.1f slot=%d speed=%.3f",
++                          static_cast<int>(instance.entityIndex),
++                          static_cast<int>(resolvedSceneTick),
++                          tf2::native::skinnedEntityKindName(pureTrack.kind()),
++                          tf2::native::tickPhaseStanceName(npStance),
++                          static_cast<double>(npPhase.cycle),
++                          static_cast<double>(npPhase.time),
++                          static_cast<double>(npPhase.rate),
++                          static_cast<double>(npTravelled),
++                          static_cast<double>(npClipSeconds),
++                          0.0,
++                          static_cast<int>(instance.entityIndex),
++                          static_cast<double>(npSpeed));
++                      }
++                    }
++                  }
++                }
++              }
++            }
+             // T61: the third-person drive. Only when asked for, only for a
+             // player body, and only once the binding resolved -- a clock whose
+             // cycle nothing samples is a number with no picture behind it.
+@@ -16649,6 +16797,11 @@ bool outlineVertexExtent = false;
+               }
+               tf2::native::AnimationClockConfig clockConfig = playerAnimationConfig;
+               clockConfig.idleRate = idleRate;
++              // D-26 item 2: the clock is still stepped on the OFF path and for
++              // the speed/drive-state it derives here. When --tick-phase-pure
++              // is armed the CYCLE is taken from PhaseTickTrack::phaseAt below
++              // (purePhaseFor), so this integral value is only the fallback for
++              // a tick the track cannot prove -- not the phase source.
+               const tf2::native::AnimationClockStep step = tf2::native::advanceAnimationClock(
+                 runtime.clock, resolvedSceneTick, tickRate, speed, clockConfig);
+               runtime.speed = step.speed;
+@@ -16676,7 +16829,6 @@ bool outlineVertexExtent = false;
+                 bool moving = false;     // sink travelled says the body is moving
+                 bool ducked = false;     // duck state, from an exact-at-tick snapshot
+                 std::uint16_t slot = 0;
+-                std::uint32_t generation = 0;
+                 float travelled = 0.0f;  // cumulative sink distance at this tick
+                 float speed = 0.0f;      // sink speed over the window, units/second
+               };
+@@ -16684,44 +16836,8 @@ bool outlineVertexExtent = false;
+                 PureInputs inputs;
+                 inputs.slot = static_cast<std::uint16_t>(instance.entityIndex);
+                 if (!tickPhasePure) return inputs;
+-                // B3: the identity is the generation that was live AT THE TICK. The
+-                // counter in the summary is its value at the END OF THE SCAN; after a
+-                // slot is recycled it names a lifetime whose rows were cleared, and the
+-                // query would answer from a table that no longer describes this body.
+-                // generationAt reports only advances it recorded, and `known` says so.
+-                if (wearableSlotCapture.entries.empty()) return inputs;
+-                bool generationKnown = false;
+-                inputs.generation = wearableSlotCapture.generationAt(
+-                  resolvedSceneTick, static_cast<std::uint32_t>(inputs.slot), &generationKnown);
+-                if (!generationKnown) return inputs;
+-                const auto slot = inputs.slot;
+-                const std::uint32_t generation = inputs.generation;
+-                float travelled = 0.0f;
+-                if (!tf2::native::queryTravelledAt(demoNetworkSummary, slot, generation,
+-                                                   resolvedSceneTick, &travelled)) {
+-                  return inputs;
+-                }
+-                // B2: the motion verdict is the SINK's distance delta, not the
+-                // drawn-origin delta at :15884-15926. That one is a difference of two
+-                // DRAWN frames, which is exactly the quantity that made two runs of the
+-                // same tick disagree (D-84). A window that cannot be read back, or whose
+-                // delta is negative (a lifetime reset / teleport the sink zeroed), proves
+-                // nothing and leaves the phase invalid.
+-                constexpr std::int32_t kSpeedWindowTicks = 8;
+-                const std::int32_t windowStartTick = resolvedSceneTick - kSpeedWindowTicks;
+-                if (tickRate <= 0.0f || windowStartTick < 0) return inputs;
+-                float travelledBefore = 0.0f;
+-                if (!tf2::native::queryTravelledAt(demoNetworkSummary, slot, generation,
+-                                                   windowStartTick, &travelledBefore)) {
+-                  return inputs;
+-                }
+-                const float travelledDelta = travelled - travelledBefore;
+-                const float windowSeconds =
+-                  static_cast<float>(kSpeedWindowTicks) / tickRate;
+-                if (!std::isfinite(travelledDelta) || travelledDelta < 0.0f) return inputs;
+-                if (!(windowSeconds > 0.0f)) return inputs;
+-                const float sinkSpeed = travelledDelta / windowSeconds;
+-                if (!std::isfinite(sinkSpeed)) return inputs;
++                const std::size_t pureSlot = static_cast<std::size_t>(inputs.slot);
++                if (pureSlot >= tickPhaseTracks.size()) return inputs;
+                 // B1: duck state and player class are property reads and the only
+                 // property source is the resolved snapshot. It is admitted only when the
+                 // query is EXACT at this tick (Available AND the tick it resolved to is
+@@ -16733,14 +16849,34 @@ bool outlineVertexExtent = false;
+                     || resolvedSceneTick != sceneTick) {
+                   return inputs;
+                 }
+-                PlayerDriveSignals pureSignals;
+-                readPlayerDriveSignals(instance.entityIndex, pureSignals);
+-                const bool pureDuckFlags = pureSignals.hasFlags && (pureSignals.flags & 0x2) != 0;
+-                const bool pureDuckFields = (pureSignals.hasDucked && pureSignals.ducked)
+-                  || (pureSignals.hasDucking && pureSignals.ducking)
+-                  || (pureSignals.hasDucktime && pureSignals.ducktime > 0.0f);
+-                inputs.ducked = pureDuckFlags || pureDuckFields;
+-                inputs.moving = sinkSpeed >= playerAnimationConfig.movingSpeedThreshold;
++                // B2: the motion verdict is the SINK's distance delta, read
++                // through the load-time track, not the drawn-origin delta above.
++                // That one is a difference of two DRAWN frames, which is exactly
++                // the quantity that made two runs of the same tick disagree
++                // (D-84). A window that cannot be read back, or whose delta is
++                // negative (a lifetime reset / teleport the sink zeroed), proves
++                // nothing and leaves the phase invalid.
++                float travelled = 0.0f;
++                float sinkSpeed = 0.0f;
++                bool moving = false;
++                if (!readPureTrackMotion(tickPhaseTracks[pureSlot], resolvedSceneTick,
++                                         &travelled, &sinkSpeed, &moving)) {
++                  return inputs;
++                }
++                // The duck read is a player signal. A prop/vehicle has no such
++                // property and keeps ducked=false, which phaseStanceForDrive
++                // classifies with the same rule.
++                if (tickPhaseTracks[pureSlot].kind() == tf2::native::SkinnedEntityKind::Player) {
++                  PlayerDriveSignals pureSignals;
++                  readPlayerDriveSignals(instance.entityIndex, pureSignals);
++                  const bool pureDuckFlags = pureSignals.hasFlags
++                    && (pureSignals.flags & 0x2) != 0;
++                  const bool pureDuckFields = (pureSignals.hasDucked && pureSignals.ducked)
++                    || (pureSignals.hasDucking && pureSignals.ducking)
++                    || (pureSignals.hasDucktime && pureSignals.ducktime > 0.0f);
++                  inputs.ducked = pureDuckFlags || pureDuckFields;
++                }
++                inputs.moving = moving;
+                 inputs.travelled = travelled;
+                 inputs.speed = sinkSpeed;
+                 inputs.settled = true;
+@@ -16757,6 +16893,10 @@ bool outlineVertexExtent = false;
+                 out = tf2::native::TickPhaseResult{};
+                 if (!tickPhasePure || binding == nullptr || seqIndex < 0) return;
+                 if (!pureInputs.settled) return;
++                const std::size_t pureSlot = static_cast<std::size_t>(instance.entityIndex);
++                if (pureSlot >= tickPhaseTracks.size()) return;
++                const tf2::native::PhaseTickTrack& pureTrack = tickPhaseTracks[pureSlot];
++                if (!pureTrack.valid() || pureTrack.sampleCount() == 0) return;
+                 const std::size_t seq = static_cast<std::size_t>(seqIndex);
+                 if (seq >= binding->anims.sequences.size()) return;
+                 const std::int32_t desc = binding->anims.sequences[seq].animDesc;
+@@ -16766,35 +16906,34 @@ bool outlineVertexExtent = false;
+                 if (phaseAnim.fps <= 0.0f || phaseAnim.frameCount <= 0) return;
+                 const float clipSeconds = static_cast<float>(
+                   static_cast<double>(phaseAnim.frameCount) / static_cast<double>(phaseAnim.fps));
+-                tf2::native::TickPhaseInput phaseInput;
+-                phaseInput.tick = resolvedSceneTick;
+-                phaseInput.firstTick = 0;
+-                phaseInput.stance = pureInputs.moving
+-                  ? (pureInputs.ducked ? tf2::native::TickPhaseStance::CrouchWalk
+-                                       : tf2::native::TickPhaseStance::Run)
+-                  : (pureInputs.ducked ? tf2::native::TickPhaseStance::Crouch
+-                                       : tf2::native::TickPhaseStance::Stand);
+-                phaseInput.travelled = static_cast<double>(pureInputs.travelled);
+-                phaseInput.secondsSinceFirst = tickRate > 0.0f
+-                  ? static_cast<double>(resolvedSceneTick) / static_cast<double>(tickRate)
+-                  : 0.0;
+-                phaseInput.airSeconds = 0.0;
+-                phaseInput.clipLengthSeconds = clipSeconds;
+-                // The class is a property read too (entity_model.cpp takes m_iClass out of
+-                // the same snapshot), and it is only reached when the B1 gate above proved
+-                // that snapshot exact at this tick.
+-                std::int64_t phaseClass = 0;
+-                if (instance.transform.hasPlayerClass) phaseClass = instance.transform.playerClass;
+-                if (phaseClass < 0) phaseClass = 0;
+-                if (phaseClass > 255) phaseClass = 255;
+-                phaseInput.runSpeed = tf2::native::tickPhaseRunSpeedForClass(
+-                  static_cast<std::uint8_t>(phaseClass));
+-                phaseInput.slot = static_cast<int>(instance.entityIndex);
+-                phaseInput.looping = true;
++                // D-26 item 2: the phase comes from the load-time track, not a
++                // per-frame TickPhaseInput. The track owns firstTick/tickRate
++                // (recording-fixed) and the kind, so the product and the probe
++                // run the same arithmetic on the same time base.
++                const tf2::native::SkinnedEntityKind phaseKind = pureTrack.kind();
++                const tf2::native::TickPhaseStance phaseStance =
++                  tf2::native::phaseStanceForDrive(phaseKind, pureInputs.moving,
++                                                   pureInputs.ducked, false, false, false);
++                float phaseRunSpeed = 0.0f;
++                if (phaseKind == tf2::native::SkinnedEntityKind::Player) {
++                  // The class is a property read too (entity_model.cpp takes m_iClass out of
++                  // the same snapshot), and it is only reached when the B1 gate above proved
++                  // that snapshot exact at this tick.
++                  std::int64_t phaseClass = 0;
++                  if (instance.transform.hasPlayerClass) phaseClass = instance.transform.playerClass;
++                  if (phaseClass < 0) phaseClass = 0;
++                  if (phaseClass > 255) phaseClass = 255;
++                  phaseRunSpeed = tf2::native::tickPhaseRunSpeedForClass(
++                    static_cast<std::uint8_t>(phaseClass));
++                }
++                // A non-player clip has no resolved ground-speed source yet
++                // (D-26 item 7, owner decision). 0 makes phaseForTick use its
++                // documented 300 u/s fallback instead of an invented constant.
+                 pureLastTravelled = pureInputs.travelled;
+                 pureLastClipSeconds = clipSeconds;
+-                pureLastRunSpeed = phaseInput.runSpeed;
+-                out = tf2::native::tickPhaseAt(phaseInput);
++                pureLastRunSpeed = phaseRunSpeed;
++                out = pureTrack.phaseAt(resolvedSceneTick, phaseStance, clipSeconds,
++                                        phaseRunSpeed);
+               };
+               tf2::native::TickPhaseResult purePhase;
+               purePhaseFor(driveMoving ? choice.moving : choice.idle, purePhase);
