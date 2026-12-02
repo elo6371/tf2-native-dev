@@ -41,6 +41,12 @@ OUT=${A12_OUT:-/d/tmp-a12-evidence}
 ENTITY=${A12_ENTITY:-0}
 ALPHA_TICK=${A12_ALPHA_TICK:-64161}
 PIN2_TICK=${A12_PIN2_TICK:-26866}
+# A capture where a player body with an active gesture is inside the frame.
+# The alpha family runs --player-animation off, so ON cannot move that picture
+# by construction; this pair is the ON-differs reading. The camera is aimed at
+# entity 15's origin near tick 26320 on snakewater.
+ON_TICK=${A12_ON_TICK:-26320}
+ON_CAMERA=${A12_ON_CAMERA:-442 -794 128.7 0 -10}
 ALPHA_PIN=${A12_ALPHA_PIN:-68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b}
 BETA_PIN=${A12_BETA_PIN:-b4da48ee990baf893793a8bc52d11977ee479c52ce5e3dec2ae6cdd24e182f3b}
 TIMEOUT=${A12_TIMEOUT:-1200}
@@ -230,35 +236,80 @@ else
   else
     say_fail "D family beta changed (rc=$beta_rc got=${beta_sha:-none} want=$BETA_PIN)"
   fi
-  # The wiring patch is default-off. When the binary carries it, an explicit
-  # `off` must reproduce the same alpha pin, and the parser must refuse a typo
-  # instead of silently leaving the layer off.
-  if "$PRODUCT" --gesture-layer off --tf-root "$TF" --hidden-window --audio-disabled \
-      --settings-file "$OUT/probe.settings.ini" --ui-settings-file "$OUT/probe.ui.ini" \
-      --demo "$PIN_DEMO" --capture-tick "$ALPHA_TICK" --playback-speed 8 \
-      --capture-frame "$OUT/off.bmp" --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
-      --animation-blend posegrid --player-animation off > "$OUT/off.log" 2>&1; then
-    off_sha=$(sha_of "$OUT/off.bmp")
-    if [ "$off_sha" = "$ALPHA_PIN" ]; then
-      say_ok "D --gesture-layer off reproduces the alpha pin ($off_sha)"
+  # The wiring patch is default-off. The explicit `off` arm must use EXACTLY
+  # the alpha family's argv, settings and window/quality: the earlier version
+  # of this gate omitted --window-size/--quality and used an unseeded settings
+  # file, so it measured the window/quality difference, not the switch.
+  run_pin alpha_off "$ALPHA_TICK" --gesture-layer off \
+    --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
+    --animation-blend posegrid --player-animation off
+  alpha_off_rc=$(cat "$OUT/alpha_off.rc" 2>/dev/null || echo 1)
+  alpha_off_sha=$(sha_of "$OUT/alpha_off.bmp")
+  if [ "$alpha_off_rc" -eq 13 ] && [ -z "$alpha_off_sha" ]; then
+    say_ok "D product binary does not carry the wiring patch yet; default-off is asserted by the patch text"
+    grep -q 'g_cliGestureLayer = false' native/patches/a12-main-cpp-wiring.patch \
+      && say_ok "D patch declares the gesture layer default-off" \
+      || say_fail "D patch does not declare the default-off flag"
+  else
+    if [ "$alpha_off_rc" -eq 0 ] && [ "$alpha_off_sha" = "$ALPHA_PIN" ]; then
+      say_ok "D --gesture-layer off reproduces the alpha pin byte-identically ($alpha_off_sha)"
     else
-      say_fail "D --gesture-layer off moved the alpha pin (got=${off_sha:-none})"
+      say_fail "D --gesture-layer off moved the alpha pin (rc=$alpha_off_rc got=${alpha_off_sha:-none} want=$ALPHA_PIN)"
     fi
-    "$PRODUCT" --gesture-layer bogus --tf-root "$TF" --hidden-window --audio-disabled \
-      --settings-file "$OUT/probe.settings.ini" --ui-settings-file "$OUT/probe.ui.ini" \
-      --demo "$PIN_DEMO" --capture-tick "$ALPHA_TICK" --playback-speed 8 \
-      --capture-frame "$OUT/bogus.bmp" > "$OUT/bogus.log" 2>&1
-    bogus_rc=$?
+    # A typo is refused rather than silently treated as off.
+    run_pin bogus "$ALPHA_TICK" --gesture-layer bogus \
+      --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
+      --animation-blend posegrid --player-animation off
+    bogus_rc=$(cat "$OUT/bogus.rc" 2>/dev/null || echo 1)
     if [ "$bogus_rc" -eq 13 ]; then
       say_ok "D --gesture-layer typo is refused (rc=13)"
     else
       say_fail "D --gesture-layer typo was not refused (rc=$bogus_rc)"
     fi
-  else
-    say_ok "D product binary does not carry the wiring patch yet; default-off is asserted by the patch text"
-    grep -q 'g_cliGestureLayer = false' native/patches/a12-main-cpp-wiring.patch \
-      && say_ok "D patch declares the gesture layer default-off" \
-      || say_fail "D patch does not declare the default-off flag"
+
+    # ON must move the picture where an animated body with an active gesture
+    # is in frame. `plain` (no switch) and `off` must agree byte-for-byte,
+    # including trace content, because off is the old path.
+    # shellcheck disable=SC2206
+    on_camera=($ON_CAMERA)
+    run_pin on_plain "$ON_TICK" --debug-camera "${on_camera[@]}"
+    run_pin on_off "$ON_TICK" --gesture-layer off --debug-camera "${on_camera[@]}"
+    run_pin on_on "$ON_TICK" --gesture-layer on --debug-camera "${on_camera[@]}"
+    on_plain_rc=$(cat "$OUT/on_plain.rc" 2>/dev/null || echo 1)
+    on_off_rc=$(cat "$OUT/on_off.rc" 2>/dev/null || echo 1)
+    on_on_rc=$(cat "$OUT/on_on.rc" 2>/dev/null || echo 1)
+    on_plain_sha=$(sha_of "$OUT/on_plain.bmp")
+    on_off_sha=$(sha_of "$OUT/on_off.bmp")
+    on_on_sha=$(sha_of "$OUT/on_on.bmp")
+    if [ "$on_plain_rc" -eq 0 ] && [ "$on_plain_sha" = "$on_off_sha" ] \
+        && guard_ok "$OUT/on_off.bmp"; then
+      say_ok "D ON-tick default == explicit off byte-identically ($on_off_sha)"
+    else
+      say_fail "D ON-tick default/off differ (plain=${on_plain_sha:-none} off=${on_off_sha:-none})"
+    fi
+    if [ "$on_on_rc" -eq 0 ] && [ -n "$on_on_sha" ] && [ "$on_on_sha" != "$on_off_sha" ] \
+        && guard_ok "$OUT/on_on.bmp"; then
+      say_ok "D --gesture-layer on changes the picture ($on_on_sha != $on_off_sha)"
+    else
+      say_fail "D --gesture-layer on did not change the picture (off=${on_off_sha:-none} on=${on_on_sha:-none})"
+    fi
+    # Trace audit: off adds no gesture rows and its anim rows are the default
+    # run's anim rows (timings and the args line are the only trace differences).
+    trace_norm() {
+      grep -a " anim: posecheck \| anim: ent=\| anim: state \| anim: gesture " "$1" \
+        | sed -E 's/^[0-9.]+ //' | sort
+    }
+    norm_plain="$OUT/on_plain.animrows"; norm_off="$OUT/on_off.animrows"
+    trace_norm "$OUT/on_plain.trace" > "$norm_plain"
+    trace_norm "$OUT/on_off.trace" > "$norm_off"
+    off_gesture_rows=$(grep -ac 'anim: gesture' "$norm_off" 2>/dev/null || true)
+    plain_gesture_rows=$(grep -ac 'anim: gesture' "$norm_plain" 2>/dev/null || true)
+    if cmp -s "$norm_plain" "$norm_off" && [ "${off_gesture_rows:-0}" -eq 0 ] \
+        && [ "${plain_gesture_rows:-0}" -eq 0 ]; then
+      say_ok "D off trace executes the old path (animRows=$(wc -l < "$norm_off") identical, gestureRows=0)"
+    else
+      say_fail "D off trace differs (plainRows=$(wc -l < "$norm_plain") offRows=$(wc -l < "$norm_off") offGesture=${off_gesture_rows:-0})"
+    fi
   fi
 fi
 
