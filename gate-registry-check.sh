@@ -23,12 +23,21 @@
 #   mention as an invocation is how a registry says "covered" while the gate
 #   never runs. Only non-comment text counts.
 #
+# WHY WHOLE FILENAMES, NOT SUBSTRINGS
+#   A chain names the script it runs as a path token, e.g.
+#   `bash world-sky3d-fog-check.sh`. A substring search for the excluded gate
+#   `fog-check.sh` matches inside that longer name and falsely reports it as
+#   both registered and excluded; `timeline-hud-check.sh` does the same to
+#   `hud-check.sh`. The match therefore extracts gate-shaped filename tokens
+#   and compares them for equality.
+#
 # SELFTEST
 #   `--selftest` builds a temporary tree with two gates and a one-line chain,
-#   then proves five things: a listed gate passes, an unlisted gate fails, a
-#   registered gate listed as excluded fails, an empty reason fails, and a row
-#   for a missing gate fails. The failure text names the gate so a reader can
-#   act on it.
+#   then proves six things: a listed gate passes, an unlisted gate fails, a
+#   registered gate listed as excluded fails, an empty reason fails, a row for
+#   a missing gate fails, and a longer filename that merely ends in another
+#   gate's name does not register it. The failure text names the gate so a
+#   reader can act on it.
 #
 # USAGE
 #   bash gate-registry-check.sh [--root DIR] [--selftest]
@@ -73,12 +82,16 @@ audit() { # audit <root>
     total=$((total + 1))
   done
 
-  # A gate is registered when its filename occurs on a non-comment line.
+  # A gate is registered when its filename occurs as a whole path token on a
+  # non-comment line. Extracting the tokens first (rather than a substring
+  # grep) keeps `world-sky3d-fog-check.sh` from registering `fog-check.sh`, and
+  # `timeline-hud-check.sh` from registering `hud-check.sh`.
   for gate in "${gates[@]}"; do
     local hit=0
     for chain in "${CHAIN_NAMES[@]}"; do
       [ -f "$root/$chain" ] || continue
-      if sed 's/#.*//' "$root/$chain" | grep -qF -- "$gate"; then hit=1; break; fi
+      if sed 's/#.*//' "$root/$chain" | grep -oE '[A-Za-z0-9_.-]+-check\.sh' \
+           | grep -qxF -- "$gate"; then hit=1; break; fi
     done
     if [ "$hit" -eq 1 ]; then registered+=("$gate"); nreg=$((nreg + 1)); fi
   done
@@ -184,11 +197,20 @@ EOF
   printf '| `ghost-check.sh` | segmented | a named reason long enough to pass | owner |\n' >> "$tmp/docs/GATES-UNREGISTERED.md"
   run_case missing-gate 1 'FAIL registry-row-for-missing-gate name=ghost-check.sh'
 
+  # A longer gate name that ends in an excluded gate's name must not register
+  # it: with a substring match, `sub-gate-a-check.sh` made gate-a look
+  # registered. The chain names only the longer script here.
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/sub-gate-a-check.sh"
+  printf 'bash sub-gate-a-check.sh\n' > "$tmp/verify-fast.sh"
+  run_case substring-not-registration 1 'FAIL unregistered-gate name=gate-a-check.sh'
+  rm -f "$tmp/sub-gate-a-check.sh"
+  printf 'bash gate-a-check.sh\n' > "$tmp/verify-fast.sh"
+
   cat "$tmp/doc.bak" > "$tmp/docs/GATES-UNREGISTERED.md"
   run_case restored 0 'GATE-REGISTRY=PASS gates=2 registered=1 excluded=1'
 
   rm -rf "$tmp"
-  if [ "$bad" -eq 0 ]; then echo "GATE-REGISTRY-SELFTEST=PASS controls=5"; return 0; fi
+  if [ "$bad" -eq 0 ]; then echo "GATE-REGISTRY-SELFTEST=PASS controls=6"; return 0; fi
   echo "GATE-REGISTRY-SELFTEST=FAIL"; return 1
 }
 

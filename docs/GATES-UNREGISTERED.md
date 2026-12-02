@@ -8,8 +8,8 @@ that deliberately omits a gate.
 The three entry points are:
 
 - `verify-fast.sh` -- compile + probe self-tests + this registry check.
-- `verify-all.sh` -- the 35-step P0 evidence chain.
-- `verify-release.sh` -- the 18-step release chain (which includes `verify-all`).
+- `verify-all.sh` -- the 43-step P0 evidence chain.
+- `verify-release.sh` -- the 21-step release chain (which includes `verify-all`).
 
 A gate listed here is **not** claimed to pass. It is a named exclusion from the
 daily chains: the class says why, and the last column says when the owner runs

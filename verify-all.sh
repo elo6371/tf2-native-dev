@@ -252,7 +252,7 @@ skip_names=""
 
 step() { printf '\n=== %s ===\n' "$1"; }
 
-step "1/35 clean full Release build"
+step "1/43 clean full Release build"
 bash build-cmake.sh > "$OUT/1-build.txt" 2>&1
 tail -6 "$OUT/1-build.txt"
 # exe_count pins that the build actually produced the targets: rc=0 with zero
@@ -436,7 +436,7 @@ else
   echo "BUILD=FAIL"; rc_all=1
 fi
 
-step "2/35 nine-demo census"
+step "2/43 nine-demo census"
 bash run-demos.sh evidence/final | tee "$OUT/2-census.txt"
 if [ "$(grep -c 'entity_failures=0 malformed_packets=0 unknown_message_packets=0' "$OUT/2-census.txt")" -eq 9 ]; then
   echo "CENSUS=PASS (9/9 demos at zero)"
@@ -450,7 +450,7 @@ else
   echo "COVERAGE=FAIL"; rc_all=1
 fi
 
-step "3/35 wire fixtures"
+step "3/43 wire fixtures"
 native/build-nmake/entity_message_fixture_probe.exe > "$OUT/3-fixture.txt" 2>&1
 FIXTURES=$(grep -c '^PASS' "$OUT/3-fixture.txt" || true)
 echo "fixture_pass_count=$FIXTURES"
@@ -471,7 +471,7 @@ else
   echo "FIXTURE=FAIL"; rc_all=1
 fi
 
-step "4/35 oracle cross-check (nine demos)"
+step "4/43 oracle cross-check (nine demos)"
 bash check-oracle.sh "D:/TF2_Demo_Player_Deliverable/tools/ent-oracle/target/release/ent-oracle.exe" evidence/final \
   | tee "$OUT/4-oracle.txt"
 if grep -q 'ORACLE-GATE=PASS' "$OUT/4-oracle.txt"; then
@@ -480,7 +480,7 @@ else
   echo "ORACLE=FAIL"; rc_all=1
 fi
 
-step "5/35 oracle cross-check on a corpus sample (n=$ORACLE_SAMPLE)"
+step "5/43 oracle cross-check on a corpus sample (n=$ORACLE_SAMPLE)"
 # The input set is pinned, not sampled from the live directory. `sorted(glob())`
 # plus evenly spaced sampling is a property of the machine: the live corpus grew
 # from 1656 to 1658 recordings mid-round on 2026-10-08, every index moved, and the
@@ -518,7 +518,7 @@ else
   echo "ORACLE-CORPUS-SELFTEST=FAIL"; rc_all=1
 fi
 
-step "6/35 oracle demo recording types"
+step "6/43 oracle demo recording types"
 bash oracle-recording-types.sh | tee "$OUT/6-recording-types.txt"
 if grep -q 'ORACLE-RECORDING-TYPES=PASS' "$OUT/6-recording-types.txt"; then
   echo "RECORDING-TYPES=PASS"
@@ -526,7 +526,7 @@ else
   echo "RECORDING-TYPES=FAIL"; rc_all=1
 fi
 
-step "7/35 probe output is additive"
+step "7/43 probe output is additive"
 bash check-probe-output-additive.sh | tee "$OUT/7-probe-additive.txt"
 if grep -q 'PROBE-OUTPUT-ADDITIVE=PASS' "$OUT/7-probe-additive.txt"; then
   echo "PROBE-ADDITIVE=PASS"
@@ -534,7 +534,7 @@ else
   echo "PROBE-ADDITIVE=FAIL"; rc_all=1
 fi
 
-step "8/35 mutation suite (C++)"
+step "8/43 mutation suite (C++)"
 VERIFY_ALL_LOCK_HELD=1 bash mutate.sh > "$OUT/8-mutation.txt" 2>&1
 tail -8 "$OUT/8-mutation.txt"
 # Counting the verdict lines is what stops this step from passing on an empty
@@ -576,7 +576,7 @@ else
   echo "MUTATION=FAIL"; rc_all=1
 fi
 
-step "9/35 census verdict is falsifiable"
+step "9/43 census verdict is falsifiable"
 bash census-negative-test.sh | tee "$OUT/9-census-negative.txt"
 # The report count is asserted so this step cannot pass on an empty pinned set:
 # CENSUS-NEGATIVE=PASS is also what a suite that mutated zero reports would
@@ -591,7 +591,7 @@ else
   echo "CENSUS-NEGATIVE=FAIL (pinned_reports=${NEG_REPORTS:-0})"; rc_all=1
 fi
 
-step "10/35 reconstructed positions vs the independent oracle, per value"
+step "10/43 reconstructed positions vs the independent oracle, per value"
 # Steps 4-6 compare *counts* against the Rust oracle. Counts cannot see a value
 # that is decoded correctly and then read from the wrong property -- which is
 # exactly the P1 z defect: every counter stayed green while every player rendered
@@ -611,7 +611,7 @@ else
   echo "TRAJECTORY-ORACLE=FAIL (rc=$TRAJ_RC compared=${COMPARED:-0} mutation_rc=$MUT_RC)"; rc_all=1
 fi
 
-step "11/35 entity history coverage (how old a Checkpoint answer may be)"
+step "11/43 entity history coverage (how old a Checkpoint answer may be)"
 # Step 10 compares values only inside the ~70-packet live window, because that is
 # the only place the answer is tick-exact. Everywhere else the answer falls back
 # to a retained checkpoint, and nothing bounded how old that could be -- measured
@@ -629,7 +629,7 @@ else
   echo "HISTORY-COVERAGE=FAIL"; rc_all=1
 fi
 
-step "12/35 weapon world model (a weapon must not be drawn as its arms)"
+step "12/43 weapon world model (a weapon must not be drawn as its arms)"
 # Step 10 compares values but only for positions; a model path is the other half
 # of "the picture is right", and it fails differently. A weapon entity carries
 # two indices: m_nModelIndex is the first-person composite (its class's c_*_arms
@@ -652,7 +652,7 @@ else
   echo "WEAPON-WORLD-MODEL=FAIL (fixture_ok=$WS_FIXTURE, live_window_packets=${WS_PACKETS:-0})"; rc_all=1
 fi
 
-step "13/35 observer focus (who a spectator is watching, and what it would cost)"
+step "13/43 observer focus (who a spectator is watching, and what it would cost)"
 # A camera driven by the view entity alone is right for a live player and wrong
 # for a spectator: TF2 names the subject in m_iObserverMode / m_hObserverTarget,
 # and this pipeline read neither. Step 13 asserts the pair resolves, that it agrees
@@ -698,7 +698,7 @@ else
   echo "OBSERVER-FOCUS-MUTATION=FAIL (a perturbation went unnoticed)"; rc_all=1
 fi
 
-step "14/35 entity property slot freshness (the rule must take the later write)"
+step "14/43 entity property slot freshness (the rule must take the later write)"
 # Step 10 compares positions but only inside one demo's live window, and on that
 # demo the rank rule happens to be right. A player's origin arrives in two slots --
 # DT_TFLocalPlayerExclusive (full precision, sent to the owning client) and
@@ -734,7 +734,7 @@ else
   echo "SLOT-FRESHNESS-MUTATION=FAIL (a perturbation went unnoticed)"; rc_all=1
 fi
 
-step "15/35 real SourceTV coverage (the four SourceTV recordings, end to end)"
+step "15/43 real SourceTV coverage (the four SourceTV recordings, end to end)"
 # The pinned v0.1 calibration set is five demos, of which four are SourceTV
 # (measured: recording_stream=SourceTV on those four rows; the fifth is the
 # cp_sultry POV recording and is not a SourceTV input), so this step decodes the
@@ -769,7 +769,7 @@ else
   echo "SOURCE-TV-COVERAGE-MUTATION=FAIL (a perturbation went unnoticed)"; rc_all=1
 fi
 
-step "16/35 frame capture (the picture can be taken out of the running program)"
+step "16/43 frame capture (the picture can be taken out of the running program)"
 # Steps 1-15 are all counters and decoded values. Not one of them can speak to
 # whether the picture is right, and the gap is structural rather than a missing
 # assertion: step 12's weapon drawn as its arms resolved to a real asset and drew
@@ -812,7 +812,7 @@ else
   echo "FRAME-CAPTURE-MUTATION=FAIL (a one-byte change went unnoticed)"; rc_all=1
 fi
 
-step "17/35 resource reachability (what the demo scene can actually load)"
+step "17/43 resource reachability (what the demo scene can actually load)"
 # Step 16 pins the instrument but never asks what is *in* the frame it takes. That
 # gap was not hypothetical on this machine: the demo named in frame-capture-check.sh
 # is koth_bagel_rc13, whose BSP is not installed here, so the renderer fell through
@@ -856,7 +856,7 @@ else
   echo "RESOURCE-REACHABILITY-MUTATION=FAIL (a wrong expectation went unnoticed)"; rc_all=1
 fi
 
-step "18/35 idle spin (the loop must sleep until the next frame is due)"
+step "18/43 idle spin (the loop must sleep until the next frame is due)"
 # Every step above reads what the program *produced*: counters, decoded values,
 # resources, pixels. None of them could see the loop running hot between frames,
 # because a hot loop produces the same output -- it just produces it while
@@ -904,7 +904,7 @@ else
   echo "IDLE-SPIN-MUTATION=FAIL (the defect stayed at or above the floor)"; rc_all=1
 fi
 
-step "19/35 entity property lookup (the class sweep must not transform what it discards)"
+step "19/43 entity property lookup (the class sweep must not transform what it discards)"
 # The class-fallback sweep in EntityModelResolver::buildInstances used to build a
 # full transform for every player-named entity it walked, then throw the work away
 # when the transform came back without a player class. extractTransform scans the
@@ -947,7 +947,7 @@ else
   echo "ENTITY-PROPERTY-LOOKUP-MUTATION=FAIL (the pre-check's absence moved nothing)"; rc_all=1
 fi
 
-step "20/35 entity material (a model must carry its own paint, past the entity boundary)"
+step "20/43 entity material (a model must carry its own paint, past the entity boundary)"
 ENTITY_MAT="$OUT/20-entity-material.txt"
 bash entity-material-check.sh > "$ENTITY_MAT" 2>&1
 cat "$ENTITY_MAT"
@@ -976,7 +976,7 @@ else
   echo "ENTITY-MATERIAL-MUTATION=FAIL (the atlas-painted input was not caught)"; rc_all=1
 fi
 
-step "21/35 animation availability (a demo does not carry a player's sequence)"
+step "21/43 animation availability (a demo does not carry a player's sequence)"
 ANIM_AVAIL="$OUT/21-animation-availability.txt"
 bash animation-availability-check.sh > "$ANIM_AVAIL" 2>&1
 cat "$ANIM_AVAIL"
@@ -1008,7 +1008,7 @@ else
   echo "ANIMATION-AVAILABILITY-MUTATION=FAIL (a reading was assumed rather than extracted)"; rc_all=1
 fi
 
-step "22/35 weapon animation (the product skins models from real demo input)"
+step "22/43 weapon animation (the product skins models from real demo input)"
 # The gate's default output directory holds frozen witness frames. The chain
 # redirects it, and the trace directory, into this step's own output, so a chain
 # run cannot rewrite a committed frame. The frames are the point: the gate's
@@ -1148,7 +1148,7 @@ else
   echo "WEAPON-ANIMATION-MUTATION-IDENTITY=FAIL (the silhouette rule did not catch a moved transform)"; rc_all=1
 fi
 
-step "23/35 viewmodel animation (the entity's sequence is refused by the drawn model's own table)"
+step "23/43 viewmodel animation (the entity's sequence is refused by the drawn model's own table)"
 # T2.5. T2 drew the ViewModel in its bind pose and reported animationInput=missing;
 # this step is what turns that string into a measurement. Its machine products
 # (a trace and two 2.5 MB witness frames per launch) go to the ignored
@@ -1253,7 +1253,7 @@ else
   echo "VIEWMODEL-ANIMATION-MUTATION=FAIL (the range branch was not load bearing)"; rc_all=1
 fi
 
-step "24/35 viewmodel companion proof (the pass draws the model named by the entity)"
+step "24/43 viewmodel companion proof (the pass draws the model named by the entity)"
 # The companion path is the product-side closure of T2.5: owner, model index,
 # model path equality, sequence table membership and bone coverage are checked
 # against the model actually uploaded by the pass. It runs under the chain lock,
@@ -1357,7 +1357,7 @@ else
   echo "VIEWMODEL-COMPANION-MUTATION=SKIPPED (the product image did not settle; see the wait above)"; rc_all=1
 fi
 
-step "25/35 player animation (the demo's ticks drive a player's cycle, one link at a time)"
+step "25/43 player animation (the demo's ticks drive a player's cycle, one link at a time)"
 # T61. The demo does not carry a player's m_nSequence, so the product derives the
 # animation input from the entity's own velocity and the playback tick. Each link
 # of that chain is asserted separately (sequence table, pose, continuity, clock
@@ -1421,7 +1421,7 @@ else
   echo "PLAYER-ANIMATION-CHECK=FAIL (rc=$ANIMATION_RC ok=$ANIMATION_OK expected 313)"; rc_all=1
 fi
 
-step "26/35 player animation pixels (the body is a shaded surface, and the drive moves it)"
+step "26/43 player animation pixels (the body is a shaded surface, and the drive moves it)"
 # T61. The end of the chain above, measured in the frame: the entity pass's own
 # mask, the body's colours and luminance inside it, and the share of those pixels
 # that change when --player-animation is removed at the same scene tick. The mask
@@ -1485,7 +1485,7 @@ else
   echo "PLAYER-ANIMATION-PIXELS=FAIL (rc=$ANIM_PIXEL_RC ok=$ANIM_PIXEL_OK expected 33)"; rc_all=1
 fi
 
-step "27/35 SourceTV relay camera (the death handover runs on the wall clock, and the corpse leaves the set)"
+step "27/43 SourceTV relay camera (the death handover runs on the wall clock, and the corpse leaves the set)"
 # T66. A SourceTV recording is watched by nobody in particular: the camera has to
 # follow the match itself. Three clauses of that are asserted here, and each one is
 # invisible to the reading the others use.
@@ -1543,7 +1543,7 @@ else
   echo "SPECTATE-CHECK=FAIL (rc=$SPECTATE_RC ok=$SPECTATE_OK floor 93)"; rc_all=1
 fi
 
-step "28/35 world geometry at the pinned pose (every empty pixel is the map's own sky)"
+step "28/43 world geometry at the pinned pose (every empty pixel is the map's own sky)"
 # T58. This gate was NOT in the chain, and that is exactly how its pins rotted:
 # T26's frames were photographed on a tree that predates the T63-F1 clock fix
 # (5ee9642). Before that fix, scene queries resolved entity history by the signon
@@ -1658,7 +1658,7 @@ elif [ "$WORLD_SKY_RC" -eq 0 ] && grep -q '^W-1 SKY GATE: [0-9]* passed, 0 faile
 else
   echo "WORLD-SKY-GATE=FAIL (rc=$WORLD_SKY_RC ok=$WORLD_SKY_OK expected 17)"; rc_all=1
 fi
-step "29/35 world materials: a patch wrapper's include reaches the pixels"
+step "29/43 world materials: a patch wrapper's include reaches the pixels"
 # T59. A map's own pak ships "patch" VMTs: the wrapper is only {include, replace}
 # and the shader with its $basetexture lives in the included file. The product used
 # to read the wrapper's root only, refuse it as "no $basetexture", and paint it a
@@ -1740,7 +1740,7 @@ fi
 # 186 is the count measured on this tree (2026-10-25, owner lead-t71-gate3:
 # 186 OK / 0 FAIL). Pinned for the same reason as every other step, and the same
 # rule applies: do not re-pin to make this chain green.
-step "30/35 review workspace (the product writes a file it can read back)"
+step "30/43 review workspace (the product writes a file it can read back)"
 WS_OUT="$OUT/30-review-workspace"
 mkdir -p "$WS_OUT"
 WS_LOG="$WS_OUT/check.txt"
@@ -1770,7 +1770,7 @@ fi
 #
 # A8/A11/A12 also build probes with the product toolchain; a toolchain failure
 # is the gate's own rc=3/2 and is reported as FAIL, never silently skipped.
-step "31/35 A8 movement blend (eight directions, 3x3 grid, three-way triangle)"
+step "31/43 A8 movement blend (eight directions, 3x3 grid, three-way triangle)"
 A8_OUT="$OUT/31-move-blend" \
   A8_ALPHA_PIN=68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b \
   A8_BETA_PIN=4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5 \
@@ -1783,7 +1783,7 @@ else
   echo "A8-MOVE-BLEND-CHECK=FAIL (rc=$A8_RC; see $OUT/31-move-blend.txt)"; rc_all=1
 fi
 
-step "32/35 A11 foot orientation (state machine, aimYaw, crouch/flinch family)"
+step "32/43 A11 foot orientation (state machine, aimYaw, crouch/flinch family)"
 A11_OUT="$OUT/32-foot-orientation" \
   A11_ALPHA_PIN=68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b \
   A11_BETA_PIN=4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5 \
@@ -1796,7 +1796,7 @@ else
   echo "A11-FOOT-ORIENTATION-CHECK=FAIL (rc=$A11_RC; see $OUT/32-foot-orientation.txt)"; rc_all=1
 fi
 
-step "33/35 A12 gesture layer (TE event table, flinch mapping, default-off pin)"
+step "33/43 A12 gesture layer (TE event table, flinch mapping, default-off pin)"
 A12_OUT="$OUT/33-gesture-layer" \
   A12_ALPHA_PIN=68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b \
   A12_BETA_PIN=4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5 \
@@ -1809,7 +1809,7 @@ else
   echo "A12-GESTURE-LAYER-CHECK=FAIL (rc=$A12_RC; see $OUT/33-gesture-layer.txt)"; rc_all=1
 fi
 
-step "34/35 A13 viewmodel switch (holster/deploy durations, CLI refusal, on/off)"
+step "34/43 A13 viewmodel switch (holster/deploy durations, CLI refusal, on/off)"
 A13_OUT="$OUT/34-viewmodel-switch" \
   bash viewmodel-switch-check.sh > "$OUT/34-viewmodel-switch.txt" 2>&1
 A13_RC=$?
@@ -1820,7 +1820,7 @@ else
   echo "A13-VIEWMODEL-SWITCH-CHECK=FAIL (rc=$A13_RC; see $OUT/34-viewmodel-switch.txt)"; rc_all=1
 fi
 
-step "35/35 A15 bullet tracer (builder contract, mutations, on/off captures)"
+step "35/43 A15 bullet tracer (builder contract, mutations, on/off captures)"
 A15_OUT="$OUT/35-bullet-tracer" \
   bash bullet-tracer-check.sh > "$OUT/35-bullet-tracer.txt" 2>&1
 A15_RC=$?
@@ -1830,19 +1830,120 @@ if [ "$A15_RC" -eq 0 ] && grep -q '^A15-BULLET-TRACER=PASS' "$OUT/35-bullet-trac
 else
   echo "A15-BULLET-TRACER-CHECK=FAIL (rc=$A15_RC; see $OUT/35-bullet-tracer.txt)"; rc_all=1
 fi
+# 36-43. the N16/N27/I3b/I3c/I5/I6/T105 gates ------------------------------
+# These eight were delivered and merged but no chain called them, so
+# gate-registry-check named them unregistered. They belong here beside steps
+# 31-35 rather than in verify-release: each is bounded and headless, every
+# product run is --hidden-window with isolated settings (D-22), and the gates
+# write only under the ignored .scratch/ tree. None rewrites source, and each
+# builds at most the probes it needs on the warm step-1 tree (capture-sequence
+# adds video_export and export_audio_mix_probe; the rest reuse step-1 targets).
+# A pixel claim carries its own determinism reading where the gate makes one
+# (capture-sequence: two byte-identical frame sets; match-timeline: two
+# byte-identical probe runs).
+#
+# A gate whose input is absent exits non-zero and is reported as FAIL here,
+# never as a silent pass. All of their inputs are present on this host: the
+# bagel rc11 / snakewater / pl_upward_f12 recordings under
+# D:/TF2_Demo_Player/testdata/demos and the TF2 install. The lost 07-02
+# recording that makes step 13 a named skip is not an input to any of these.
+#
+# The three long or rebuilding gates -- phase-seek (a source mutation and two
+# probe rebuilds), pose-invariant (many captures under a capture lock) and
+# timeline-hud (twelve sections, ~10 product launches) -- are release-only and
+# live in verify-release.sh.
+step "36/43 capture sequence (export frames are a function of the demo, not the load)"
+bash capture-sequence-check.sh > "$OUT/36-capture-sequence.txt" 2>&1
+CSEQ_RC=$?
+tail -8 "$OUT/36-capture-sequence.txt"
+if [ "$CSEQ_RC" -eq 0 ] && grep -q '^CAPTURE-SEQUENCE=PASS' "$OUT/36-capture-sequence.txt"; then
+  echo "CAPTURE-SEQUENCE-CHECK=PASS"
+else
+  echo "CAPTURE-SEQUENCE-CHECK=FAIL (rc=$CSEQ_RC; see $OUT/36-capture-sequence.txt)"; rc_all=1
+fi
+
+step "37/43 match timeline (rounds, kills and anomalies partitioned exactly once)"
+bash match-timeline-check.sh > "$OUT/37-match-timeline.txt" 2>&1
+MT_RC=$?
+tail -8 "$OUT/37-match-timeline.txt"
+if [ "$MT_RC" -eq 0 ] && grep -q '^MATCH-TIMELINE=PASS' "$OUT/37-match-timeline.txt"; then
+  echo "MATCH-TIMELINE-CHECK=PASS"
+else
+  echo "MATCH-TIMELINE-CHECK=FAIL (rc=$MT_RC; see $OUT/37-match-timeline.txt)"; rc_all=1
+fi
+
+step "38/43 P4 fx aura (the uber aura and body tint change the pixels they should)"
+bash p4-fx-aura-check.sh > "$OUT/38-p4-fx-aura.txt" 2>&1
+P4_RC=$?
+tail -8 "$OUT/38-p4-fx-aura.txt"
+if [ "$P4_RC" -eq 0 ] && grep -q '^P4-FX-AURA=PASS' "$OUT/38-p4-fx-aura.txt"; then
+  echo "P4-FX-AURA-CHECK=PASS"
+else
+  echo "P4-FX-AURA-CHECK=FAIL (rc=$P4_RC; see $OUT/38-p4-fx-aura.txt)"; rc_all=1
+fi
+
+step "39/43 pane picture-in-picture (inset is legal, the split rules still hold)"
+bash pane-pip-check.sh > "$OUT/39-pane-pip.txt" 2>&1
+PIP_RC=$?
+tail -8 "$OUT/39-pane-pip.txt"
+if [ "$PIP_RC" -eq 0 ] && grep -q '^PANE-PIP=PASS' "$OUT/39-pane-pip.txt"; then
+  echo "PANE-PIP-CHECK=PASS"
+else
+  echo "PANE-PIP-CHECK=FAIL (rc=$PIP_RC; see $OUT/39-pane-pip.txt)"; rc_all=1
+fi
+
+step "40/43 results list (the analysis rows project, sort, and a click is a seek)"
+bash results-check.sh > "$OUT/40-results.txt" 2>&1
+RES_RC=$?
+tail -8 "$OUT/40-results.txt"
+if [ "$RES_RC" -eq 0 ] && grep -q '^RESULTS=PASS' "$OUT/40-results.txt"; then
+  echo "RESULTS-CHECK=PASS"
+else
+  echo "RESULTS-CHECK=FAIL (rc=$RES_RC; see $OUT/40-results.txt)"; rc_all=1
+fi
+
+step "41/43 results list control (the listbox is filled and both clicks land)"
+bash results-list-check.sh > "$OUT/41-results-list.txt" 2>&1
+RESL_RC=$?
+tail -8 "$OUT/41-results-list.txt"
+if [ "$RESL_RC" -eq 0 ] && grep -q '^RESULTS-LIST=PASS' "$OUT/41-results-list.txt"; then
+  echo "RESULTS-LIST-CHECK=PASS"
+else
+  echo "RESULTS-LIST-CHECK=FAIL (rc=$RESL_RC; see $OUT/41-results-list.txt)"; rc_all=1
+fi
+
+step "42/43 world 3D skybox (the pass stays off by default and draws when asked)"
+bash world-sky3d-check.sh > "$OUT/42-world-sky3d.txt" 2>&1
+SKY3D_RC=$?
+tail -8 "$OUT/42-world-sky3d.txt"
+if [ "$SKY3D_RC" -eq 0 ] && grep -q '^WORLD-SKY3D=PASS' "$OUT/42-world-sky3d.txt"; then
+  echo "WORLD-SKY3D-CHECK=PASS"
+else
+  echo "WORLD-SKY3D-CHECK=FAIL (rc=$SKY3D_RC; see $OUT/42-world-sky3d.txt)"; rc_all=1
+fi
+
+step "43/43 world 3D skybox fog (the sky copies the world's fog only when enabled)"
+bash world-sky3d-fog-check.sh > "$OUT/43-world-sky3d-fog.txt" 2>&1
+SKYFOG_RC=$?
+tail -8 "$OUT/43-world-sky3d-fog.txt"
+if [ "$SKYFOG_RC" -eq 0 ] && grep -q '^WORLD-SKY3D-FOG=PASS' "$OUT/43-world-sky3d-fog.txt"; then
+  echo "WORLD-SKY3D-FOG-CHECK=PASS"
+else
+  echo "WORLD-SKY3D-FOG-CHECK=FAIL (rc=$SKYFOG_RC; see $OUT/43-world-sky3d-fog.txt)"; rc_all=1
+fi
 # The summary carries the skip count beside the verdict, so a skipped gate is
 # visible here and cannot be mistaken for a green one (it is not a FAIL either:
 # a missing input is not a disagreement about pixels).
 if [ -n "$skip_names" ]; then
   if [ "$rc_all" -eq 0 ]; then
-    echo "VERIFY=PASS (35 steps, $skip_all skipped: $skip_names)"
+    echo "VERIFY=PASS (43 steps, $skip_all skipped: $skip_names)"
   else
-    echo "VERIFY=FAIL (35 steps, $skip_all skipped: $skip_names)"
+    echo "VERIFY=FAIL (43 steps, $skip_all skipped: $skip_names)"
   fi
 elif [ "$rc_all" -eq 0 ]; then
-  echo "VERIFY=PASS (35 steps, 0 skipped)"
+  echo "VERIFY=PASS (43 steps, 0 skipped)"
 else
-  echo "VERIFY=FAIL (35 steps, 0 skipped)"
+  echo "VERIFY=FAIL (43 steps, 0 skipped)"
 fi
 exit "$rc_all"
 

@@ -3,7 +3,7 @@
 #
 # WHY THIS EXISTS
 # docs/RELEASE-POLICY.md ran the "full chain" through verify-all.sh alone. That
-# is 35 steps calling 34 of the 99 gate scripts in this tree. The four P0 gates
+# is 43 steps calling 34 of the 113 gate scripts in this tree. The four P0 gates
 # named by the handoff -- outline, third-person weapon, body appearance, class
 # pixels -- are NOT in verify-all.sh (grep -c returns 0 for all four), and the
 # seven standalone mutation harnesses are not either. A green VERIFY=PASS was
@@ -50,6 +50,17 @@
 #   settings-panel        3600   VERIFY_RELEASE_TIMEOUT_SETTINGS_PANEL (SET-1: drives
 #                               the real Ctrl+, Win32 dialog via PowerShell and posts
 #                               keys, so it needs an interactive desktop)
+#   phase-seek            2400   VERIFY_RELEASE_TIMEOUT_PHASE_SEEK     (D-26/R5: the
+#                               --mutation arm rewrites animation_phase_for_tick.cpp and
+#                               rebuilds the probe twice; release-only because a
+#                               source-mutating gate does not belong in the daily chain)
+#   pose-invariant        3600   VERIFY_RELEASE_TIMEOUT_POSE_INVARIANT (C2/C3: a
+#                               rootdiag selftest plus an upright, a bind negative-control
+#                               and four motion captures, each under its own capture lock;
+#                               long, and it needs explicit demo/model arguments)
+#   timeline-hud          5400   VERIFY_RELEASE_TIMEOUT_TIMELINE_HUD    (I6/A3b/A5/H1/H1b:
+#                               twelve sections, ~10 product launches and five full-demo
+#                               scan probes -- too long for the daily chain)
 #   pin-provenance         600   VERIFY_RELEASE_TIMEOUT_PIN_PROVENANCE  (static: hashes files, starts no process)
 #
 # Step 2 is debt-claim-check.sh (task-20): it is static (no build, no product,
@@ -58,7 +69,7 @@
 # because the mutation suites inside verify-all restore sources with a new mtime:
 # without it the capture steps read a binary the tree no longer vouches for.
 #
-# Every one of the eighteen steps has a script in this tree. A step whose script
+# Every one of the twenty-one steps has a script in this tree. A step whose script
 # is missing still records STUB-ABSENT=FAIL and fails the chain: a chain that
 # silently omits a step is the defect this file is meant to end.
 #
@@ -75,7 +86,7 @@
 #
 # ARTEFACTS: evidence/release/<utc>-<step>.log, <utc>-summary.txt,
 #            <utc>-machine-before.txt, <utc>-machine-after.txt
-# VERDICT:   VERIFY-RELEASE=PASS|FAIL steps_ok=N steps_total=18  (last stdout line)
+# VERDICT:   VERIFY-RELEASE=PASS|FAIL steps_ok=N steps_total=21  (last stdout line)
 #
 # Exit: 0 PASS, 1 FAIL, 9 refused (not under the host lock / owner mismatch).
 #
@@ -94,6 +105,12 @@ OUT=${VERIFY_RELEASE_OUT:-"$ROOT/evidence/release"}
 STAMP=${VERIFY_RELEASE_STAMP:-$(date -u +%Y%m%dT%H%M%SZ)}
 OWNER=${VERIFY_RELEASE_OWNER:-}
 DRY=${VERIFY_RELEASE_DRY_RUN:-0}
+# Inputs for the release-only feature gates. These are the same TF2 install and
+# snakewater recording the daily product steps use; they are overridable so a
+# re-pin run can point the chain elsewhere without editing this file.
+TF2_TF_ROOT=${TF2_TF_ROOT:-"D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"}
+POSE_INVARIANT_DEMO=${POSE_INVARIANT_DEMO:-"D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem"}
+POSE_INVARIANT_TICK=${POSE_INVARIANT_TICK:-64161}
 
 # ORDER, NOT PREFERENCE: pin-provenance is LAST because it asserts the bytes of
 # evidence/t62-matrix/class-pixels against their provenance.json. The steps whose
@@ -106,7 +123,12 @@ DRY=${VERIFY_RELEASE_DRY_RUN:-0}
 # product twice; SET-1 drives the real Win32 dialog. All three are too long or
 # too desktop-bound for the daily chain, and none may precede pin-provenance,
 # which must describe the tree at the end of the run.
-STEPS=(launch-hygiene debt-claim verify-all rebuild outline third-person-weapon body-appearance class-pixels build-identity world-geometry-budget install-cli-contract playback-error-paths timeline hud-live cosmetics crosshair settings-panel pin-provenance)
+# phase-seek / pose-invariant / timeline-hud are the same rule. phase-seek's
+# --mutation rewrites a source file and rebuilds the probe twice; pose-invariant
+# runs a rootdiag selftest plus an upright capture, a bind negative-control and
+# four motion captures under its own capture lock; timeline-hud is a twelve-
+# section pixel gate with ~10 product launches. None is a per-commit gate.
+STEPS=(launch-hygiene debt-claim verify-all rebuild outline third-person-weapon body-appearance class-pixels build-identity world-geometry-budget install-cli-contract playback-error-paths timeline hud-live cosmetics crosshair settings-panel phase-seek pose-invariant timeline-hud pin-provenance)
 TOTAL=${#STEPS[@]}
 
 step_file() {
@@ -128,6 +150,9 @@ step_file() {
     cosmetics)             echo cosmetics-check.sh ;;
     crosshair)             echo crosshair-check.sh ;;
     settings-panel)        echo settings-panel-check.sh ;;
+    phase-seek)            echo phase-seek-check.sh ;;
+    pose-invariant)        echo pose-invariant-check.sh ;;
+    timeline-hud)          echo timeline-hud-check.sh ;;
     pin-provenance)        echo pin-provenance-check.sh ;;
     *)                     echo "" ;;
   esac
@@ -159,6 +184,14 @@ step_timeout() {
     cosmetics)             echo "${VERIFY_RELEASE_TIMEOUT_COSMETICS:-5400}" ;;
     crosshair)             echo "${VERIFY_RELEASE_TIMEOUT_CROSSHAIR:-5400}" ;;
     settings-panel)        echo "${VERIFY_RELEASE_TIMEOUT_SETTINGS_PANEL:-3600}" ;;
+    # The product activation scan has its own 1200 s bound; the step adds two
+    # probe rebuilds around the mutation, so 2400 s is the wall-clock bound.
+    phase-seek)            echo "${VERIFY_RELEASE_TIMEOUT_PHASE_SEEK:-2400}" ;;
+    # Selftest + rootdiag + upright + bind control + four motion captures, each
+    # a separate product launch behind the capture lock (LOCK_TIMEOUT 1800).
+    pose-invariant)        echo "${VERIFY_RELEASE_TIMEOUT_POSE_INVARIANT:-3600}" ;;
+    # Five 420 s scan ceilings and ~10 600 s product ceilings; serial.
+    timeline-hud)          echo "${VERIFY_RELEASE_TIMEOUT_TIMELINE_HUD:-5400}" ;;
     # Static: it reads four provenance.json files and hashes the pinned BMPs; no
     # build, no product, no lock. 600 s bounds a pathological filesystem, not work.
     pin-provenance)        echo "${VERIFY_RELEASE_TIMEOUT_PIN_PROVENANCE:-600}" ;;
@@ -188,6 +221,9 @@ step_verdict() {
     cosmetics)             echo A16-COSMETICS ;;
     crosshair)             echo CROSSHAIR-CHECK ;;
     settings-panel)        echo SETTINGS-PANEL ;;
+    phase-seek)            echo PHASE-SEEK-CHECK ;;
+    pose-invariant)        echo POSE-INVARIANTS ;;
+    timeline-hud)          echo TIMELINE-HUD ;;
     pin-provenance)        echo PIN-PROVENANCE ;;
     *)                     echo "" ;;
   esac
@@ -423,6 +459,28 @@ for step in "${STEPS[@]}"; do
       cosmetics) step_env=(env A16_OUT="$OUT/$STAMP-cosmetics") ;;
       crosshair) step_env=(env CROSSHAIR_CHECK_OUT="$OUT/$STAMP-crosshair/captures" CROSSHAIR_CHECK_SCRATCH="$OUT/$STAMP-crosshair/work") ;;
       settings-panel) step_env=(env SET1_OUT="$OUT/$STAMP-settings-panel") ;;
+      # phase-seek must run its mutation arm: the gate exists to prove the pure
+      # phase can go red. It restores the module itself and the gate refuses a
+      # dirty starting tree, so the rebuild step before it is what it relies on.
+      phase-seek)
+        step_env=(env PHASE_SEEK_OUT="$OUT/$STAMP-phase-seek")
+        step_args=(--mutation)
+        ;;
+      # pose-invariant has no default demo/tick by design. Pass the recording
+      # and tick the C2/C3 acceptance was measured on (64161), and scope its
+      # capture lock to this run so a stale shared lock cannot stall the chain.
+      pose-invariant)
+        step_env=(env CAPTURE_LOCK="$OUT/$STAMP-pose-invariant.lock")
+        step_args=(run
+          --exe "$ROOT/native/build-nmake/tf2_demo_native.exe"
+          --tf-root "$TF2_TF_ROOT"
+          --demo "$POSE_INVARIANT_DEMO"
+          --tick "$POSE_INVARIANT_TICK"
+          --probe "$ROOT/native/build-nmake/model_pose_probe.exe"
+          --models models/player/scout.mdl
+          --strict-product
+          --out "$OUT/$STAMP-pose-invariant")
+        ;;
     esac
     if command -v timeout >/dev/null 2>&1; then
       "${step_env[@]}" timeout --kill-after=30s "${timeout_s}s" bash "$ROOT/$script" ${step_args[@]+"${step_args[@]}"} >> "$log" 2>&1
