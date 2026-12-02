@@ -165,7 +165,7 @@
 > 1. **DB-1**（父级旋转 parity）——影响 Payload 弯道挂载物位置/朝向。**根因已实证（`docs/reports/DB-1-ROOT-CAUSE-2026-12-02.md`）：`demo_header_net.cpp` 的 Vector/VectorXY 未传播 QAngles 的 low/high，`m_angRotation` 是原始 13 位整数（4096 应为 180.021975°）；组合顺序与挂点本身正确。** 另有门禁契约缺陷（无父实体行）与重放/CBeam 独立阻塞。
 > 2. **DB-4**（动态 brush per-tick pose）——影响会动的门/电梯/吊桥（如 `pl_upward` 电梯）。**方案已出（`docs/reports/DB-4-PLAN-2026-12-02.md`）：必须拆 4a（F：per-tick trace）与 4b（渲染器绘制）；只做 4a 不能关闭 DB-4（on/off 帧仍相同），且 4b 与 DB-3 S9b 的 off==on 断言冲突，需裁决。**
 > 3. **D-28**——纯文档收口（已确认不用改代码，归档即可）。
-> 4. **D-29**——批准实现（见 `D-29-IMPLEMENTATION-APPROVED-2026-12-02.md`）：实现 per-entity 双槽基线缓存，强调先查 `[S]` 协议源码定位 `updateBaseline` 位触发时机的精确语义。
+> 4. **D-29**——批准实现（见 `D-29-IMPLEMENTATION-APPROVED-2026-12-02.md`）：实现 per-entity 双槽基线缓存，强调先查 `[S]` 协议源码定位 `updateBaseline` 位触发时机的精确语义。**已完成并合入（`3102449c`）**：[S] 证实 `updateBaseline` 是包级位（`common/netmessages.cpp:1657/1687`），客户端两槽复制/Enter 合并；实现双槽 + gap 回退。证据：5 份语料 `entityHistoryHasGap` 0/5（STV 从不置位；POV 10,116 次更新、163,735 次槽匹配 Enter）；强制 gap 扫描从 Gap 32/32 → 1 checkpoint/31 unavailable；解码报告字节一致；两族 SAME；变异 25 FAIL、恢复 143 PASS。
 > 5. **D-26**（范围=全部，玩家+实体动画一起做）——见 `D-26-SEMANTICS-APPROVED-SCOPE-ALL-2026-12-02.md`：`phaseForTick()` 纯函数相位计算套用到所有 skinned 实体，工作量需按扩大范围重新估。**运行层增量已合入（`2c6952dd`）：`animation_phase_for_tick` + `phase_seek_probe` + `phase-seek-check`，`PHASE-SEEK-CHECK=PASS`、变异红、两族 SAME；玩家与非玩家（CDynamicProp）三路径同 tick bit-exact。`main.cpp` 接线未做（F-only），剩余 7 项：回退 seek 清理 `:15501`、`advanceAnimationClock` 替换 `:16610`、非玩家 skinned 相位提交 `:17016/:15575`、`travelled_track` 扩展、退役积分契约、产品级三路径抓帧与注册、prop/vehicle 地面速度解析。未完成前不得声称 D-26 关闭。**
 >
 > 五项互相独立，可并行开工，各自独立 worktree 实现，合入仍须其三件套齐备。
