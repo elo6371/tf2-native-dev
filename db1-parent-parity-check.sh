@@ -103,7 +103,23 @@ REFERENCE="/d/tmp-analyser/db1-harness/out/parents-3ticks.txt"
 # the .scratch comparison was: paired=434, of which 430 are within 1.0 (4 exceed
 # it); plus product_only=1589 (all unparented). That reading was against the
 # stale 2026-11-26 dump and is superseded by the regeneration above.
-REFERENCE_SHA="2fc53ce04758967d1c9535ae399a418e13cb8c3dfa12e8246843f25f2fae5e3d"
+#
+# HARNESS FIX (2026-12-02, follow-up to ef232c11): the 2fc53ce0 dump was still
+# produced by a harness that kept a slot named in packet.removed_entities. That
+# list is the server's explicit-delete path ([S] engine/sv_ents_write.cpp:813-857
+# SV_WriteDeletions; engine/client.cpp:1313-1323 ReadDeletions), and the
+# analyser's own handler forgets those ids ([DA] src/player/recording.rs:
+# 1097-1099 "for removed in &packet.removed_entities { self.forget(*id) }").
+# Keeping them put three phantom rows in the dump: entity 605 (CDynamicProp) and
+# its parent 476 (CBaseDoor), deleted at server tick 11390, appeared at 11871,
+# 39704 and 79235. The harness now applies recording.rs's rule
+# (/d/tmp-analyser/db1-harness/src/main.rs, after the entity loop); the same
+# three ticks were regenerated and the dump lost exactly those three rows
+# (442 -> 439, 605/476 gone, 1055's two rows unchanged). The old dump is kept at
+# /d/tmp-analyser/db1-harness/out/parents-3ticks-preharnessfix-20261202.txt
+# (sha256 2fc53ce0...) with a source copy at src/main.rs.pre-removed-entities-
+# 20261202.bak. This pin is the regenerated dump; do not substitute one silently.
+REFERENCE_SHA="ae6de58e035c340a1a82a5a2cbec89b39e702593066df2b4a2496cdecfdcb33c"
 TF_ROOT="D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
 OUT="$REPO_ROOT/evidence/db1-parent-parity"
 UNLOCKED=0
