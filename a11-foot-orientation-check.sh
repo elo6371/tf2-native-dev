@@ -36,21 +36,23 @@ ROOT=$PWD
 
 TF=${A11_TF_ROOT:-D:/SteamLibrary/steamapps/common/Team Fortress 2/tf}
 DEMO=${A11_DEMO:-D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem}
-MODEL=${A11_MODEL:-$TF/models/player/scout.mdl}
+MODEL=${A11_MODEL:-models/player/scout.mdl}
 PRODUCT=${A11_PRODUCT:-$ROOT/native/build-nmake/tf2_demo_native.exe}
 PROBE=${A11_PROBE:-$ROOT/native/build-nmake/animation_foot_yaw_probe.exe}
 POSE_PROBE=${A11_POSE_PROBE:-$ROOT/native/build-nmake/model_pose_probe.exe}
 OUT=${A11_OUT:-/d/tmp-a11-evidence}
-# The product tick is chosen by the probe window (a standing turn with a
-# non-zero eye-feet offset); the crouch tick is the T84 measurement on this
-# recording (soldier entity 2, m_bDucking=1 while m_fFlags bit 1 is clear).
+# The product trace run uses pl_upward at tick 20000: on the way there it
+# decodes tick 14901, where two standing soldiers have a non-zero eye-feet
+# offset (aimYaw -32.419 / +74.648) -- the B-1 after reading. The crouch tick
+# is the T84 measurement on snakewater (soldier entity 2, m_bDucking=1 while
+# m_fFlags bit 1 is clear).
 TRACE_TICK=${A11_TRACE_TICK:-20000}
 TRACE_DEMO=${A11_TRACE_DEMO:-D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem}
 FOOT_TICK=$TRACE_TICK
 PIN2_TICK=${A11_PIN2_TICK:-26866}
 CROUCH_TICK=${A11_CROUCH_TICK:-14765}
-# The 26866 camera frames entity 8, whose m_angEyeAngles yaw changes from
-# 359.648 to 31.320 across 26860..26866 -- the standing-turn reading B-1 needs.
+# No forced camera for the trace run: the foot/posecheck lines are emitted for
+# every draw candidate, not for what the camera happens to frame.
 FOOT_CAMERA=${A11_FOOT_CAMERA:-}
 # The two registered pin families (D84-7-PIN-REREGISTRATION-PLAN §1.2/§1.3):
 # alpha is anim-off + posegrid at 64161; beta is the product default (legacy
@@ -69,9 +71,10 @@ say_ok() { echo "  OK   $*"; }
 sha_of() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 guard_ok() { "$PY" "$GUARD" "$1" --min-colors 1 >/dev/null 2>&1; }
 
-for path in "$TF" "$DEMO" "$MODEL" "$PRODUCT" "$PROBE" "$POSE_PROBE" "$GUARD" "$PY"; do
+for path in "$TF" "$DEMO" "$PRODUCT" "$PROBE" "$POSE_PROBE" "$GUARD" "$PY"; do
   [ -e "$path" ] || { echo "FATAL: missing input: $path" >&2; exit 2; }
 done
+[ -e "$TF/$MODEL" ] || { echo "FATAL: missing model under tf-root: $MODEL" >&2; exit 2; }
 
 # --- isolated settings (D-22) ----------------------------------------------
 ISO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tf2-a11-iso.XXXXXX") || {
