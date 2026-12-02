@@ -291,7 +291,7 @@
 > **2026-12-02 20:40 所有者汇报（五功能集成完成）**：A13/A15/A16/A17/SET-1 五支功能分支已全部合入 `task/merge-all` 并由 F 统一接线 `main.cpp`（`0ba34378`），集成构建 0/0。五项门禁在集成构建上全过：`A13-VIEWMODEL-SWITCH=PASS`（tick 4842）、`A15-BULLET-TRACER=PASS`（segments 1/0，on/off 帧不同；同时修复 TE FireBullets `m_vecAngles[0]/[1]` 解码）、`A16-COSMETICS=PASS`（默认 on，off delta 6518 px）、`CROSSHAIR-CHECK=PASS`（第一人称居中，四种抑制零像素）、`SETTINGS-PANEL=PASS`（LIVE_SAME、四复选框热应用）。两族 pin：alpha `68fc0c59…` SAME；**beta 因 A16 默认绘制 14 个饰品归因重钉 `b4da48ee…→4dc4f051…`（colors 26937→26990）**，`REPIN=PASS`。DB-3 `.text` 最终 `eee28d30…`，`--pin-only` PASS。HEAD `e9572f61`。`MASTER-TASKLIST` 保持并行会话的编辑一并提交；`PROJECT-STATUS` 待同步。
 >
 > **仍未做（按优先级）**：
-> 1. 把 8 个新门禁（a8/a11/a12/viewmodel-switch/bullet-tracer/cosmetics/crosshair/settings-panel）注册进 `verify-all`/`verify-release`；`gate-registry-check` 现有 13 个既有未注册门禁需一并收口。**详细核实与处理顺序见本节第 12 项。**
+> 1. **已完成（`da7b539e`）**：8 个新门禁 + 剩余 11 个既有门禁全部注册；`verify-all` 43 步、`verify-release` 21 步；**`GATE-REGISTRY=PASS gates=113 registered=54 excluded=59`，未注册为空**；同时修复 registry 的子串匹配 bug（`world-sky3d-fog`/`timeline-hud` 不再误注册短名），自测 6 项。**详细核实与处理顺序见本节第 12 项。**
 > 2. D-21 整链：step 13（observer NOT-OBSERVED）、step 28（缺 07-02 录像）仍为具名 SKIP；自 12-01 后未整链复跑；`verify-release 14/14` 未跑（裁决：本批只跑子集）。
 > 3. 既有环境/输入红：`quality-audit`（缺 07-02 录像）、`quiet-capture --device`（本机音频）、`map-geometry-lighting`（不在链内；12-03 复核：16 条 FAIL，15/16 与旧二进制一致，8 条陈旧帧/cull 参考 + 8 条缺录像/仪器，无产品回归；先补输入/修仪器再归因重钉，见 `docs/reports/MAP-GEOMETRY-LIGHTING-RECHECK-2026-12-03.md`）。
 > 4. A13 局限：只有 `c_spy_arms` 带 holster 序列，其他 arms 模型只有 draw——holster 阶段对多数武器不可见，已在门禁中记录；A15 线宽/颜色/淡出为风格草案，待产品微调；A15 默认 on 已定。
