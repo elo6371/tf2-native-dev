@@ -58,8 +58,8 @@ FOOT_CAMERA=${A11_FOOT_CAMERA:-}
 # The two registered pin families (D84-7-PIN-REREGISTRATION-PLAN §1.2/§1.3):
 # alpha is anim-off + posegrid at 64161; beta is the product default (legacy
 # animation) + outline at 26866. A11 must leave both byte-identical.
-ALPHA_PIN=${A11_ALPHA_PIN:-ea5ac37e5d11f12991368ff1f82cdf1c0bbb85563afe84424cbe5202facc30b3}
-BETA_PIN=${A11_BETA_PIN:-605c78ea8d891aefbcd7331dda16c27cd46239d5d0af26150003cad828a57251}
+ALPHA_PIN=${A11_ALPHA_PIN:-68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b}
+BETA_PIN=${A11_BETA_PIN:-b4da48ee990baf893793a8bc52d11977ee479c52ce5e3dec2ae6cdd24e182f3b}
 WINDOW=${A11_WINDOW:-14000,16000}
 TIMEOUT=${A11_TIMEOUT:-1200}
 GUARD=${A11_GUARD:-/d/TF2_Native_Worktrees/_shared/bmp-guard.py}

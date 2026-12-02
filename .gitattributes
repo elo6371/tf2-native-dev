@@ -74,3 +74,9 @@ evidence/t100-userinfo/** -text
 /native/tools/** text eol=lf
 /native/cmake/** text eol=lf
 /tools/** text eol=lf
+
+# A wiring patch is applied byte-for-byte by `git apply`; core.autocrlf=true
+# would rewrite its context lines with CRLF and make the patch fail to apply
+# (measured 2026-12-02 after rebasing A11). Keep patch files as stored.
+*.patch -text
+native/patches/** -text
