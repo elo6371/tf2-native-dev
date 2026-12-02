@@ -28,16 +28,16 @@
 - **禁客套与自夸**：不说“已完美完成”“非常顺利”“感谢您的反馈”，不复述过程流水账。
 - **诚实标态**：没跑写 `NOT RUN`，没查到写 `UNVERIFIED`，静态分析无法确认的单独列 `待证项`，绝不把骨架或仅测默认关的代码写成“已落地”。
 
-## 1. 当前实测状态（截至 2026-12-01 12:30）
+## 1. 当前实测状态（截至 2026-12-02 下午）
 
 | 项 | 实测值 | 备注 / 纠偏 |
 |---|---|---|
 | 开发主库 | [elo6371/tf2-native-dev](https://www.google.com/search?q=https://github.com/elo6371/tf2-native-dev)（私有），分支 `task/merge-all` | 公开库 `tf2-demo-player-native` 保持 `DISABLED` 至 3A 完成 |
-| 主分支 HEAD | `b253cd9d`（`class-icons` + `timeline-sample-fix` 已合入；文档提交后见 git log） | Phase 1 四项 + 尾项门禁 + D-21 输入迁移 + Step A `present()` 修复 + **CA-03** + **D-22** + **语料收敛 4 份**均已合入；D-32(a) 10/10；`entity-material-check` 绝对路径修复后 PASS |
+| 主分支 HEAD | `7fb8998e`（文档提交后见 git log） | 12-02 下午合入：G0-2a/b、G0-3、G0-4、D-28、D-29、D-26（运行层 + 产品接线，默认关）、DB-1（QAngles + 参考重生成 + lifecycle）、DB-4a（trace，默认关）、A11+B-1（默认关） |
 | 未验证 WIP 分支 | `wip/lt2-worldlights-20261130` @ `18fd53f5`（历史快照） | LT-2 重做于 `task/lt2-r3`（基于 `681cdddd`）；修复未过三件套前仍禁止合入 |
-| 工作树与磁盘 | 14 棵工作树（含 2 棵历史树）；**D: 59 GB 可用** | 本轮多棵干净构建占用约 44 GB；仍远高于 M1 的 15 GB 门槛 |
+| 工作树与磁盘 | 40+ 棵工作树；**D: 约 26 GB 可用** | 构建目录约 250 MB/棵；新增代理前需留意磁盘 |
 | 唯一锁 | `bash /d/TF2_Native_Delivery/proven/tools/lockrun.sh <owner> -- <cmd>` | 驱动层持锁，被调脚本统一带 `--unlocked` |
-| 两族默认关 pin | `alpha`: `ea5ac37e…`（`colors=29883`）；`beta`: `605c78ea…`（`colors=26637`） | `LT-1 / LT-3 / chase / LT-4` 合入后均 `SAME` |
+| 两族默认关 pin | `alpha`: `68fc0c59…`（`colors=29295`）；`beta`: `b4da48ee…`（`colors=26944`） | DB-1 QAngles 修复后按裁决 A 重钉（`8c8de695`），驱动与门禁同步 |
 | **M0（D-95 & D84-7）** | **已全部收口（CLOSED）** | `D-95` (`b27ca295`, 20/20 零容差 PASS)、`D84-7` (`808327d6`)；**清除 `PROJECT-STATUS` 中过时的 11-29 冲突描述** |
 | **v0.1 目标日期** | **2026-12-23～12-28** | 统一口径；`PROJECT-STATUS` §0 误写的 `2026-12-11` 作废 |
 
@@ -52,6 +52,24 @@
 | 二级协议 | Parser | [demostf/parser (Codeberg)](https://codeberg.org/demostf/parser) / [allprops.txt](https://git.demos.tf/demostf/parser/src/commit/cf9cb4826712421f888574baf61e4eda6ce801d1/test_data/allprops.txt) | `.dem` 协议与 Netprop（`m_hObserverTarget`/`m_iObserverMode`/`m_iClass`/`m_flSimulationTime`）核对 |
 | 三级对拍 | `[T3-DS]` | [programmer1o1/demoscope](https://github.com/programmer1o1)、[bryjch/dribble.tf](https://github.com/bryjch/dribble.tf) | 仅作第三方 3D/CSV 对拍，不当实现依据 |
 | 明确排除 | — | `demostf/demo.js`、`Nocrex/tf2-demo-player` | 已归档或非渲染器 |
+
+
+### 2026-12-02 下午合入与待决（相对 11-30 快照）
+
+| 项 | 提交 | 证据/状态 |
+|---|---|---|
+| G0-2a capture / G0-2b diagnostics | `445fa28d`+`897864ad` / `9d482a06` | main.cpp 机械拆分；frame/quiet capture、摘要逐字节、两族 SAME |
+| G0-3 hud_shell / G0-4 demo_session | `c62178e4` / `824d9aff` | HUD 轨迹一致；demo 打开/扫描/analysis；两族 SAME |
+| D-28 文档收口 | `1f57958b`（`39faf0f4`） | `[S]` 证据确认无需改码 |
+| D-29 双槽基线 | `3102449c`（`bf132f46`） | 包级 `updateBaseline`；POV 10,116 次更新；变异 25 FAIL、恢复 143 PASS |
+| D-26 运行层 + 产品接线 | `2c6952dd` / `a12a6c48`（`a5540165`） | 三路径 bit-exact；`--tick-phase-pure` 默认关；产品 `tickphase` 实证 |
+| DB-1 QAngles + 参考 + lifecycle | `eff2c2a1` / `25d67f81`+`5a155649` / `ef232c11` | fixture 111/0；parity 436 配对、仅 3 条 A 类；budget 重钉 PASS |
+| DB-4a per-tick trace | `14fe6f6a`（`266fac6d`） | 546 行=21×26；位移 63.0、误差 0.0000；变异红 §3；§2 待 DB-4b |
+| A11 + B-1 | `1bcd06f8`（`408bd446`） | `--foot-orientation` 默认关；OFF aimYaw=0、ON −32.419/＋74.648；变异 3/3 |
+| A12 手势层 | 代理修正中 | selftest 80、门禁差一条 off 惰性（已退回修正） |
+| A8 8 向混合 | 代理运行中 | — |
+
+**待决**：DB-1 A 类契约（A1 参考回退 / A2 双侧不可解析）；DB-4b（渲染器绘制 + DB-3 S9b 冲突裁决）；`R-D26-SNAPSHOT-1`（Checkpoint 放宽）；A11/A12 默认翻转；`verify-release` 是否放行。
 
 ## 2. 本轮代码与文档审计揪出的阻断缺陷（P0 立即返工清单）
 
