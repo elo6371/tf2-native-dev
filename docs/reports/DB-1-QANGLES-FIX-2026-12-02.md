@@ -49,3 +49,11 @@
   - **B 类（3 条，实体 605）**：产品快照完全缺失（父 476 也缺），参考有；生命周期/delta-remove 分歧，待修（`demo_header_entity.cpp`）。
   - **C 类（2 条，实体 1055）**：类与部分属性在，但 `m_vecOrigin`/`moveparent` 未合并，父 8 在产品中可解析；instance-baseline 应用缺口，待修。
 - B/C 已派 E-DB1-LIFE 修复；A 类等待所有者裁决。
+
+## 8. 参考 harness 修复与最终 parity（2026-12-02）
+
+- B 类不是产品缺口：605/476 在 wire 的显式删除列表（`[S] sv_ents_write.cpp:813-857`、`client.cpp:1313-1323`；`[DA] recording.rs:1097-1099`）。参考 harness 缺 `removed_entities` 循环，留下幽灵行；已按 `[DA]` 规则补上并重生成。
+- 新 dump `ae6de58e…`（442→439 行，恰好去掉 605/476 三条幽灵行；1055 两行不变），备份 `parents-3ticks-preharnessfix-20261202.txt` 与 `main.rs.pre-removed-entities-20261202.bak`。
+- 最终 parity：`paired=436 over=0 unpaired=3 product_only=0 parent_mismatch=0 attachment_mismatch=0 bad_rows=0 max_delta=0.180228`；3 条 unpaired **全部是 A 类**（CVGuiScreen/CTFViewModel，待裁决）。
+- `instancebaseline-budget-check.sh` 因 C 类修复（`ef232c11`）重钉：bagel `instance_baselines 126→130`、`baseline_misses 16→0`、`baseline_applied 10035→10051`；重钉后 `INSTANCEBASELINE-BUDGET=PASS (20 assertions)`。
+- 提交：`f5071e2b`（harness/ref pin）、`cf13a838`（budget pin）。
