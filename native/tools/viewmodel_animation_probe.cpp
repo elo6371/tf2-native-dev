@@ -45,6 +45,7 @@
 #include "vpk_archive.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1122,6 +1123,25 @@ int reportModelSequences(const tf2::native::AssetRoot& root, const std::string& 
         binding->anims.animations[static_cast<std::size_t>(animDesc)].frameCount;
       if (frames > maxFrames) maxFrames = frames;
       if (frames > 1) ++multiFrame;
+      // A13: the weapon-switch state machine selects the holster ("holster")
+      // and deploy ("draw"/"deploy") clips from this same table, so the label,
+      // frame count and fps it would use are printed here. Without this the
+      // only way to ask "does this arms model have a holster clip?" is to run
+      // the product and read its trace.
+      std::string lower = binding->anims.sequences[index].label;
+      for (char& character : lower) {
+        character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+      }
+      const bool holster = lower == "holster" || lower.find("holster") != std::string::npos;
+      const bool deploy = lower == "draw" || lower == "deploy"
+        || lower.find("draw") != std::string::npos || lower.find("deploy") != std::string::npos;
+      if (holster || deploy) {
+        std::fprintf(stderr,
+          "modelseq-switch path=%s index=%zu label=%s frames=%d fps=%.3f kind=%s\n",
+          path.c_str(), index, binding->anims.sequences[index].label.c_str(), frames,
+          static_cast<double>(binding->anims.animations[static_cast<std::size_t>(animDesc)].fps),
+          holster ? "holster" : "deploy");
+      }
     }
   }
   std::fprintf(stderr,

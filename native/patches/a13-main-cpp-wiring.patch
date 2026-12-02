@@ -1,0 +1,115 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index 433bb1b3..073f9b6d 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -28,6 +28,7 @@
+ // and the published reading cannot disagree.
+ #include "material_slot_resolution.h"
+ #include "viewmodel.h"
++#include "viewmodel_switch.h"
+ #include "entity_model.h"
+ #include "entity_interp_view.h"
+ #include "entity_transform_track.h"
+@@ -10842,6 +10843,23 @@ bool outlineVertexExtent = false;
+     viewModelWeaponMeshBufferPath = uploaded ? path : std::string();
+     return uploaded;
+   };
++  // A13: the first-person weapon-switch state machine. It is owned here, beside
++  // the two viewmodel caches, because its identity is the ViewModel entity's
++  // m_hWeapon and the arms model path -- both re-derived from the same snapshot
++  // those caches read. `lastBinding` points into viewModelAnimations' stable
++  // node-based storage, so the previous weapon's holster sequence can be looked
++  // up on the frame the weapon entity changes.
++  struct WeaponSwitchRuntime {
++    tf2::native::WeaponSwitchState state;
++    const tf2::native::AnimationBinding* lastBinding = nullptr;
++    std::string lastArmsPath;
++    std::uint32_t lastViewEntity = 0;
++    bool hasLastViewEntity = false;
++    tf2::native::WeaponSwitchPhase lastPhase = tf2::native::WeaponSwitchPhase::None;
++    std::int32_t lastLoggedTick = -1;
++    std::size_t traceLines = 0;
++  };
++  WeaponSwitchRuntime weaponSwitch;
+   if (viewModelRequested) {
+     const std::string relative = normalizedModelPath(commandViewModel.string(), assets.tfDirectory);
+     // The stored setting is the source of truth; --viewmodel-fov is an explicit
+@@ -19355,6 +19373,78 @@ bool outlineVertexExtent = false;
+           animationInput.modelIndex = animationInput.hasModelIndex
+             ? static_cast<int>(modelIndex) : -1;
+         }
++        // ---- A13: holster / deploy override --------------------------------
++        // The switch identity is the ViewModel entity's m_hWeapon, the same
++        // handle findViewModelWeaponBodyInput walks, and the arms path is the
++        // model the entity's own m_nModelIndex names. On a change the pure
++        // state machine owns both the sequence and the cycle for the length of
++        // the previous weapon's holster clip followed by the new weapon's draw
++        // clip; between switches it releases ownership so the recorded
++        // m_nSequence path below is exactly what it was before A13.
++        if (tf2::native::main_internal::g_cliSwitchAnimation) {
++          if (weaponSwitch.hasLastViewEntity && lookup.viewEntity != weaponSwitch.lastViewEntity) {
++            // A spectate target change is a different player, not a weapon
++            // switch in the middle of this one.
++            tf2::native::resetWeaponSwitchState(weaponSwitch.state);
++            weaponSwitch.lastBinding = nullptr;
++            weaponSwitch.lastArmsPath.clear();
++          }
++          weaponSwitch.lastViewEntity = lookup.viewEntity;
++          weaponSwitch.hasLastViewEntity = true;
++
++          const auto switchWeapon = tf2::native::findViewModelWeaponBodyInput(
++            currentEntityStates, demoNetworkSummary.serverClassSchemas,
++            lookup.input.entityIndex, animationInput.entityModelPath,
++            demoNetworkSummary.modelPrecache);
++          const std::int32_t switchWeaponEntity = switchWeapon.weaponEntityPresent
++            ? switchWeapon.weaponEntityIndex : -1;
++
++          tf2::native::AnimationInputStatus switchStatus =
++            tf2::native::AnimationInputStatus::ModelMissing;
++          std::string switchReason;
++          const tf2::native::AnimationBinding* switchBinding =
++            !animationInput.entityModelPath.empty()
++            ? viewModelAnimations.resolve(animationInput.entityModelPath, switchStatus, switchReason)
++            : nullptr;
++
++          const auto switchOutcome = tf2::native::advanceWeaponSwitch(
++            weaponSwitch.state, resolvedSceneTick,
++            static_cast<float>(g_playback.tickRate), switchWeaponEntity,
++            animationInput.entityModelPath, weaponSwitch.lastBinding, switchBinding);
++
++          if ((switchOutcome.triggered
++               || switchOutcome.phase != weaponSwitch.lastPhase)
++              && weaponSwitch.traceLines < 128) {
++            ++weaponSwitch.traceLines;
++            traceFmt("scene: weaponSwitch tick=%d phase=%s triggered=%d prevWeapon=%d weapon=%d holsterSeq=%d holsterTicks=%d deploySeq=%d deployTicks=%d cycle=%.3f model=%s binding=%s",
++              static_cast<int>(resolvedSceneTick),
++              tf2::native::weaponSwitchPhaseName(switchOutcome.phase),
++              switchOutcome.triggered ? 1 : 0,
++              weaponSwitch.state.prevWeaponEntityIndex,
++              switchWeaponEntity,
++              weaponSwitch.state.holsterSequence,
++              weaponSwitch.state.holsterDurationTicks,
++              weaponSwitch.state.deploySequence,
++              weaponSwitch.state.deployDurationTicks,
++              static_cast<double>(switchOutcome.activeCycle),
++              animationInput.entityModelPath.empty()
++                ? "-" : animationInput.entityModelPath.c_str(),
++              switchBinding != nullptr ? "ok" : switchReason.c_str());
++          }
++          weaponSwitch.lastPhase = switchOutcome.phase;
++
++          if (switchOutcome.overrideActive) {
++            animationInput.hasSequence = true;
++            animationInput.sequence = switchOutcome.activeSequence;
++            // The transition owns the cursor: the cycle comes from elapsed
++            // ticks, not from the entity's last-written sequence tick.
++            animationInput.sequenceStartTick = -1;
++            animationInput.hasCycle = true;
++            animationInput.cycle = switchOutcome.activeCycle;
++          }
++          weaponSwitch.lastBinding = switchBinding;
++          weaponSwitch.lastArmsPath = animationInput.entityModelPath;
++        }
+         // The override, applied after the entity has been read so it REPLACES a
+         // value rather than supplying one: with the flag set the line reports the
+         // same owner, the same model index and the same entity, and the only
