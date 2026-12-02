@@ -1,0 +1,39 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index 433bb1b3..f96a2459 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -21,6 +21,7 @@
+ #include "demo_tick_audit.h"
+ #include "audio_player.h"
+ #include "effects_timeline.h"
++#include "bullet_tracer.h"
+ #include "gameplay_effects.h"
+ #include "playback_hud.h"
+ #include "model_loader.h"
+@@ -19844,6 +19845,26 @@ bool outlineVertexExtent = false;
+         renderer.setProjectileTrackPoints(track, sceneTick);
+       }
+       hudTrajectoryVertices = renderer.projectileTrackVertexCount();
++      // A15: hitscan bullet tracers, fed from the decoded CTEFireBullets events
++      // and independent of the observed projectile track above. When the setting
++      // is false the list is empty and setBulletTracerSegments leaves the pass
++      // with zero vertices, so the frame is what it was before this feature.
++      {
++        tf2::native::BulletTracerBuildRequest tracerRequest;
++        tf2::native::BulletTracerBuildStats tracerStats{};
++        std::vector<tf2::native::BulletTracerSegment> tracerSegments;
++        if (persistent.render.bulletTracer && sceneTickKnown) {
++          tracerSegments = tf2::native::buildBulletTracerSegments(
++            effectTimeline, currentEntityStates, sceneTick,
++            static_cast<double>(g_playback.tickRate), tracerRequest, &tracerStats);
++        }
++        renderer.setBulletTracerSegments(tracerSegments, sceneTick);
++        traceFmt("tracer: tick=%d segments=%zu window=%d events=%zu expired=%zu missing=%zu filter=%zu",
++          static_cast<int>(sceneTick), tracerSegments.size(),
++          static_cast<int>(tracerStats.windowTicks), tracerStats.eventsInWindow,
++          tracerStats.skippedExpired, tracerStats.skippedMissingFields,
++          tracerStats.skippedFilter);
++      }
+       lastSceneTick = g_playback.tick;
+       traceCheckpoint("scene: done");
+     }
