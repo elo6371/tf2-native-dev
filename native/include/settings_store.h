@@ -37,6 +37,11 @@ struct PersistentSettings {
   bool firstPersonBundleGiven = false;
   bool switchAnimationGiven = false;
   bool bulletTracerGiven = false;
+  // A16: whether this run ASKED for the cosmetics key -- `--cosmetics` was
+  // passed, or the file being loaded already carried it. Default-on means a
+  // value-based "write when it differs" test would add the key to every old
+  // ini; the "asked" predicate leaves an untouched file alone while still
+  // persisting an explicit off/on.
   bool cosmeticsGiven = false;
   std::filesystem::path tfRoot;
   // T50: the two sections this struct does NOT own but must not destroy. They

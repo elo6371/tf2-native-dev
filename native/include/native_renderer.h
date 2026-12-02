@@ -192,6 +192,20 @@ struct RenderSettings {
   enum class TrajectoryQuality { Low, High };
   TrajectoryQuality trajectoryQuality = TrajectoryQuality::High;
 
+  // ---- A16 (2026-12-02): the player-cosmetics toggle -----------------------
+  //
+  // Draw the wearables a player body is dressed with (hats, badges, campaign
+  // items). TRUE by default: the 2026-12-02 owner ruling is a toggle for an
+  // always-drawn feature, not a feature that starts hidden. `--cosmetics off`
+  // is the opt-out; `on` is an alias of the historical `basic`.
+  //
+  // The key is READ with a true fallback, so a settings file written before it
+  // existed (or no file at all) leaves the feature on. It is WRITTEN only when
+  // the run asked for it -- `--cosmetics` was passed, or the loaded file
+  // already carried the key (the "asked" rule in settings_store.cpp) -- so an
+  // old ini does not gain a key for a run that never touched the toggle.
+  bool cosmetics = true;
+
   // ---- T105 (2026-11-21): the model lighting switch ------------------------
   //
   // DEFAULT OFF, for the same reason the trajectory overlay above is: every

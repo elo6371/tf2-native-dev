@@ -145,6 +145,12 @@ PersistentSettings loadSettings() {
   // it; a missing key stays missing, so the writer never invents one from a preset.
   result.textureMipBiasGiven = hasKey(file, L"textureMipBias");
   result.textureAtlasMaxGiven = hasKey(file, L"textureAtlasMax");
+  // A16 (2026-12-02): player cosmetics. TRUE fallback: the owner asked for a
+  // toggle, and the compiled default must draw them. `cosmeticsGiven` is
+  // presence in the file, so a file that never carried the key is not rewritten
+  // by the save path below (the same "asked" rule as the two knobs above).
+  result.render.cosmetics = readBool(file, L"cosmetics", true);
+  result.cosmeticsGiven = hasKey(file, L"cosmetics");
   // T52: the overlay's two keys. They are read here, with everything else, so a
   // gate that pins its own settings file makes the COMPILED default the input --
   // "no stored value" is then reachable from a gate instead of being whatever
@@ -223,6 +229,13 @@ bool saveSettings(const PersistentSettings& settings) {
           && !writeInt(temporary, L"textureMipBias", render.textureMipBias))
       || (settings.textureAtlasMaxGiven
           && !writeInt(temporary, L"textureAtlasMax", render.textureAtlasMax))
+      // A16 (2026-12-02): written only when this run asked for it, for the same
+      // reason as the two knobs above and one more: the field defaults to TRUE,
+      // so "write when it differs from the default" would add `cosmetics=1` to
+      // every old ini the first time it was loaded. `cosmeticsGiven` is the
+      // predicate that still persists an explicit --cosmetics off.
+      || (settings.cosmeticsGiven
+          && !writeBool(temporary, L"cosmetics", render.cosmetics))
       // CA-04/N18 (task-25): the same "asked" rule as the two knobs above, with
       // "asked" = the switch is on OR the file already carries the key. A run that
       // never touched these switches, on a file that never carried the keys, leaves

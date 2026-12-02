@@ -445,3 +445,71 @@ command lines are the ones spelled out above.
   drawn at a wrong place.
 - **View-model route.** `CTFWearableVM` pieces are not merged onto world bodies (task-40
   decision). They are therefore not part of the world-path sums by construction.
+
+## 12. A16 (2026-12-02): default flipped to ON
+
+This section is an addendum. Sections 1-11 describe the task-41 build, whose switch
+defaulted OFF; they are kept as the record of that build and are not rewritten. The owner
+ruling of 2026-12-02 makes player cosmetics a feature the user may turn OFF, not one that
+starts hidden.
+
+**Switch and settings**
+
+- `--cosmetics on` is an alias of the historical `--cosmetics basic`; both draw.
+  `--cosmetics off` is the opt-out and the only arm that skips the wearables. A value is
+  still required and an unreadable one is refused (exit 13).
+- Compiled default: ON (`native/src/main_cli.h:126`, `g_cliCosmetics = true`). The
+  `[renderer] cosmetics=` key (true fallback) supplies the startup value when the command
+  line does not speak (`native/src/settings_store.cpp`, load and save).
+- The key is written only when the run ASKED for it -- `--cosmetics` was passed, or the
+  loaded file already carried it. A default run on an old ini therefore leaves no
+  `cosmetics=` key behind (the gate asserts this), so no old ini is polluted and no pinned
+  frame inherits a key it did not ask for. This is the CA-04/N18 "asked" pattern.
+- The wiring patch `native/patches/a16-main-cpp-wiring.patch` aims the switch at every
+  entry, not at the ledger line: the pre-pass that builds the wearable table
+  (`main.cpp:16478` on the base, `:16493` patched), the per-piece owner-pose merge
+  (`:18358` / `:18373`), the draw submission itself (`:18705` / `:18725`) and the
+  standalone cull (`:16569` / `:16584`). With OFF the stage is not entered, so
+  examined/renderable/drawn stay at zero and no `scene: cosmetics` line is printed -- the
+  same shape as the weapon-attach stage.
+
+**Evidence: `cosmetics-check.sh`** (snakewater tick 64161, camera
+5363.8 -1102.1 5.9 4.1 0.0; eight captures in the gate, six named here plus the
+two mutation arms)
+
+- OFF: rc=0 and zero `scene: cosmetics` / zero `cosmetic:` lines -- the draw is skipped.
+- ON and DEFAULT: rc=0, ledger `on=1`, examined/renderable/drawn all >0, both ledger
+  identities close, and the default frame is byte-identical to the explicit ON frame.
+- OFF vs ON: 6518 differing pixels (the bound is 100), so the toggle changes the
+  picture and not only a counter.
+- The settings READ path: a fresh fixture carrying `cosmetics=0`, run with no
+  `--cosmetics` and no `--quality`, renders exactly the explicit-off frame and
+  prints no ledger. (The `--quality` arms replace RenderSettings wholesale, so
+  they cannot exercise the file value; these two arms drop it.)
+- Mutation: `--cosmetics off` made to assign the ON value in a copied `main.cpp`. The
+  off/on delta collapses and the off trace gains the ledger line, so the gate's own
+  assertions go red; the source is then restored byte-identically and rebuilt.
+
+**Pin implication (recorded, NOT re-pinned in this commit)**
+
+The two registered family pins were reproduced with their own argv (a11/a12/a8: alpha
+64161 anim-off+posegrid, beta 26866 default+outline) on the default-ON build:
+
+- alpha `68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b` is **SAME**.
+  That run passes `--player-animation off`; the cosmetics pass examines 35 rows but draws
+  0 (`poseUnavailable=1`, `noOwnerBody=16`), so no cosmetic pixel exists to move.
+- beta `b4da48ee990baf893793a8bc52d11977ee479c52ce5e3dec2ae6cdd24e182f3b` **CHANGED to
+  `4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5`**. At tick 26866 the
+  default-animation run draws 14 pieces (`examined=37 renderable=18 worldRenderable=17
+  drawn=14 skippedStandalone=2 noOwnerBody=3`). Those pixels were suppressed by the old
+  OFF default; the delta is the wearables, not a pose change -- the ON arm is exactly the
+  task-41 `basic` arm.
+- The task-41 section-5 pin for the NO-SWITCH arm (`2ddade35...0c254bcb`) no
+  longer describes the default. At stv tick 600 the default now draws, so the
+  documented no-switch frame becomes the `basic` arm (`15cbd4a9...11b655b`).
+  No script in this tree asserts that pin (the hash has no hits outside the
+  docs); it is recorded here so a reader does not apply the old default claim.
+
+Per the task routing the registered pins are NOT updated here. The integrator or owner
+must choose: pass `--cosmetics off` in the family pin argv to preserve the registered
+hashes, or re-register the beta frame with the new default. Do not re-pin silently.

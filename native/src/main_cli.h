@@ -116,6 +116,14 @@ inline bool g_cliFootOrientation = true;
 // top active slot drive the action layer. Default on per the 2026-12-02 17:48
 // owner override; --gesture-layer off keeps the pre-flip picture.
 inline bool g_cliGestureLayer = true;
+// A16 (2026-12-02 owner ruling): draw the wearables (hats, badges, campaign
+// items) a player body is dressed with. ON by default -- the owner asked for a
+// toggle, not for the feature to be hidden. `--cosmetics off` is the opt-out
+// and keeps the pre-A16 picture (the switch this tree carried before this task
+// defaulted off, so its OFF captures are the existing pins); `--cosmetics on`
+// is an alias of the historical `basic`. The settings file's `cosmetics` key
+// (default true) supplies the startup value when no switch is passed.
+inline bool g_cliCosmetics = true;
 // A8: feed the pose grid Source's movement rule instead of the historic
 // circular scaling. On, move_x/move_y are the 9-way box-edge parameters
 // ([S] multiplayer_animstate.cpp:1516-1599) and an interior 2x2 lookup uses the

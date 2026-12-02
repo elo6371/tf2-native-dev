@@ -1,0 +1,204 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index 433bb1b3..ba6233cb 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -4413,16 +4413,16 @@ bool outlineVertexExtent = false;
+   // or "the two frames differ" measures a default change instead of the attach.
+   bool playerWeaponAttachEnabled = false;
+   bool playerWeaponAttachArgumentRejected = false;
+-  // task-41: third-person cosmetic cosmetics, OFF by default, for the same two
+-  // reasons the attach above is off. (1) A drawn cosmetic REPLACES the standalone
+-  // instance of the same wearable entity, so switching this on changes the picture
+-  // of every dressed player. (2) `off` is the A/B control: it has to be the frame
+-  // every existing gate was captured on, so "the two frames differ" measures the
+-  // cosmetic and not a default change. The off path draws nothing new, prints no
+-  // new ledger line and allocates no bone matrix -- the flag is read at exactly
+-  // three sites and every one of them is a test on this enum.
+-  enum class CosmeticsMode { Off, Basic };
+-  CosmeticsMode cosmeticsMode = CosmeticsMode::Off;
++  // A16 (2026-12-02): player cosmetics, ON by default per the owner ruling.
++  // The switch lives in main_cli.h as g_cliCosmetics so the draw site, this
++  // parser and the startup settings read agree on one value. `--cosmetics on`
++  // is an alias of the historical `basic`; `--cosmetics off` keeps the pre-A16
++  // picture. `cosmeticsCliGiven` separates "the command line asked" from "the
++  // settings file supplied the value" -- only the former makes the exit-save
++  // write the key (settings_store.cpp's asked rule).
++  // The OFF path enters no cosmetic pre-pass, prints no ledger line, allocates
++  // no bone matrix and pushes no draw: the switch is tested at every entry.
++  bool cosmeticsCliGiven = false;
+   bool cosmeticsArgumentRejected = false;
+   std::size_t viewModelBoneLimit = 0;   // 0 = upload the whole table
+   // Which model the first-person pass draws.
+@@ -5199,23 +5199,26 @@ bool outlineVertexExtent = false;
+         continue;
+       }
+ 
+-      // task-41: --cosmetics off|basic. A ladder arm for the reason the blocks
+-      // above state: the else-if chain is at the compiler nesting limit (C1061).
++      // task-41/A16: --cosmetics on|basic|off. A ladder arm for the reason the
++      // blocks above state: the else-if chain is at the compiler nesting limit
++      // (C1061). `on` is an alias of the historical `basic`; both draw the
++      // wearables, and the two spellings stay accepted so existing gates and
++      // scripts keep working unchanged.
+       //
+-      // A value is REQUIRED and an unreadable one is REFUSED, not defaulted. `off`
+-      // is the value every pinned capture on this tree was taken with, so a run
+-      // whose value could not be read must fail rather than pick one: picking
+-      // `off` would make a mistyped `--cosmetics basik` look like a clean baseline
+-      // re-run, and picking `basic` would move a baseline someone else compares
+-      // against.
++      // A value is REQUIRED and an unreadable one is REFUSED, not defaulted. A
++      // silent fallback would make a mistyped `--cosmetics basik` measure a
++      // default instead of the arm the caller asked for, and an on/off
++      // comparison would then compare nothing.
+       if (wcscmp(arguments[i], L"--cosmetics") == 0) {
+         if (i + 1 < argumentCount) {
+           const wchar_t* value = arguments[i + 1];
+-          if (wcscmp(value, L"basic") == 0) {
+-            cosmeticsMode = CosmeticsMode::Basic;
++          if (wcscmp(value, L"on") == 0 || wcscmp(value, L"basic") == 0) {
++            tf2::native::main_internal::g_cliCosmetics = true;
++            cosmeticsCliGiven = true;
+             ++i;
+           } else if (wcscmp(value, L"off") == 0) {
+-            cosmeticsMode = CosmeticsMode::Off;
++            tf2::native::main_internal::g_cliCosmetics = false;
++            cosmeticsCliGiven = true;
+             ++i;
+           } else {
+             cosmeticsArgumentRejected = true;
+@@ -6472,6 +6475,18 @@ bool outlineVertexExtent = false;
+   if (g_cliWorldLightsBspGiven) persistent.render.worldlightsBsp = g_cliWorldLightsBspRequested;
+   // CA-03: same cluster, same reason -- applied after `--quality` replaced settings.
+   if (g_cliWorldLightmapEncodeGiven) persistent.render.worldLightmapEncodeGamma = g_cliWorldLightmapEncodeRequested;
++  // A16 (2026-12-02): the startup value. The command line wins; without it the
++  // settings file's `cosmetics` key (default true) supplies the value. Applied
++  // here, after the argument loop and after `--quality` may have replaced
++  // RenderSettings wholesale, for the same reason every switch in this cluster
++  // is applied here rather than at parse time. The field is copied back so the
++  // exit-save persists an explicit --cosmetics decision (the "asked" rule in
++  // settings_store.cpp decides whether the key is written at all).
++  if (!cosmeticsCliGiven) {
++    tf2::native::main_internal::g_cliCosmetics = persistent.render.cosmetics;
++  }
++  persistent.render.cosmetics = tf2::native::main_internal::g_cliCosmetics;
++  if (cosmeticsCliGiven) persistent.cosmeticsGiven = true;
+   if (worldSpecularGiven) persistent.render.specular = worldSpecularRequested;
+   if (worldBumpGiven) persistent.render.bumpMapping = worldBumpRequested;
+   if (worldMaterialBumpGiven) persistent.render.materialBump = worldMaterialBumpRequested;
+@@ -6577,7 +6592,7 @@ bool outlineVertexExtent = false;
+     // task-41: same rule as the switches above, and it matters more here: this
+     // switch decides whether a second draw happens at all, and a silent fallback
+     // would make an on/off comparison measure nothing.
+-    OutputDebugStringW(L"TF2 Demo Player: invalid --cosmetics; it takes off or basic and nothing else.\n");
++    OutputDebugStringW(L"TF2 Demo Player: invalid --cosmetics; it takes on, basic or off and nothing else.\n");
+     return 13;
+   }
+   if (persistent.render.modelLightingTrace
+@@ -6718,7 +6733,7 @@ bool outlineVertexExtent = false;
+   DemoSessionRequest demoRequest{commandDemo, candidates, commandTfRoot,
+     persistent.tfRoot, nativeUi, g_timelineReview, g_timelineReviewOffset,
+     g_timelineReviewOpenedByArgument, demoTickAuditRequested, analysisScanEnabled,
+-    cosmeticsMode == CosmeticsMode::Basic || tickPhasePure, tickPhasePure,
++    tf2::native::main_internal::g_cliCosmetics || tickPhasePure, tickPhasePure,
+     tf2::native::main_internal::g_cliEntityInterp,
+     tf2::native::main_internal::g_cliEntityInterpTrace,
+     resultsSelectCli, g_cliHudReview, g_cliHudTimelineFocus};
+@@ -7314,7 +7329,7 @@ bool outlineVertexExtent = false;
+     // on the owner's skeleton, and the loader's metadata is gone by the time the
+     // draw loop runs. Kept only when the switch is on: an `off` run must not pay
+     // for a table nothing reads.
+-    if (cosmeticsMode == CosmeticsMode::Basic) {
++    if (tf2::native::main_internal::g_cliCosmetics) {
+       entityWearableBindingsByCacheKey[cacheKey] =
+         tf2::native::wearableBoneBindings(metadata.bones);
+     }
+@@ -16475,7 +16490,7 @@ bool outlineVertexExtent = false;
+           return value.find("%s") != std::string::npos
+             || value.find('%') != std::string::npos;
+         };
+-        if (cosmeticsMode == CosmeticsMode::Basic && sceneTickResolved) {
++        if (tf2::native::main_internal::g_cliCosmetics && sceneTickResolved) {
+           tf2::native::WearableTableRequest cosmeticRequest;
+           cosmeticRequest.tick = resolvedSceneTick;
+           cosmeticRequest.schema = itemSchema.get();
+@@ -16566,7 +16581,7 @@ bool outlineVertexExtent = false;
+             ++attachSkippedStandalone;
+             continue;
+           }
+-          if (cosmeticsMode == CosmeticsMode::Basic
++          if (tf2::native::main_internal::g_cliCosmetics
+               && cosmeticOwnedEntities.count(static_cast<std::int32_t>(instance.entityIndex))) {
+             // task-41, T83 shape: this wearable is about to ride its owner's
+             // skeleton. Drawing it here as well would put the same hat on the map
+@@ -17877,7 +17892,7 @@ bool outlineVertexExtent = false;
+             //   worldRenderable = noOwnerBody + templateRefused + noMesh
+             //                     + drawn + overBudget + poseUnavailable.
+             const auto notePiecesWithoutOwnerPose = [&]() {
+-              if (cosmeticsMode != CosmeticsMode::Basic) return;
++              if (!tf2::native::main_internal::g_cliCosmetics) return;
+               const auto owned = cosmeticsByOwner.find(
+                 static_cast<std::int32_t>(instance.entityIndex));
+               if (owned != cosmeticsByOwner.end()) {
+@@ -18355,7 +18370,7 @@ bool outlineVertexExtent = false;
+                 // bone -- measured origin/angles on every wearable instance of this
+                 // recording is 0,0,0, so there is no other placement to fall back
+                 // to, and placing by them would stand the hat on the map origin.
+-                if (cosmeticsMode == CosmeticsMode::Basic) {
++                if (tf2::native::main_internal::g_cliCosmetics) {
+                   const auto ownedCosmetics =
+                     cosmeticsByOwner.find(static_cast<std::int32_t>(instance.entityIndex));
+                   if (ownedCosmetics != cosmeticsByOwner.end()) {
+@@ -18697,17 +18712,24 @@ bool outlineVertexExtent = false;
+             } else if (attachWanted) {
+               ++attachPoseMissing;
+             }
+-            // task-41: the pieces ride AFTER their body and after its weapon, so
+-            // the body keeps the draw index (and the debug entity id) it had before
+-            // this feature existed. A piece with no slot left is counted, not
+-            // dropped quietly -- an unhatted player and a budget refusal look
++            // task-41/A16: the pieces ride AFTER their body and after its weapon,
++            // so the body keeps the draw index (and the debug entity id) it had
++            // before this feature existed. A piece with no slot left is counted,
++            // not dropped quietly -- an unhatted player and a budget refusal look
+             // identical in a frame, and only the counter tells them apart.
+-            for (auto& cosmeticDraw : cosmeticDraws) {
+-              if (cosmeticDrawn < cosmeticBudget) {
+-                draws.push_back(std::move(cosmeticDraw));
+-                ++cosmeticDrawn;
+-              } else {
+-                ++cosmeticOverBudget;
++            //
++            // A16: the DRAW ENTRY itself is behind the switch, not just the fill
++            // above. With `--cosmetics off` the vector is empty anyway, but a
++            // gate that mutates the fill must not leave this loop able to submit
++            // a stale piece: the submission is the operation the toggle names.
++            if (tf2::native::main_internal::g_cliCosmetics) {
++              for (auto& cosmeticDraw : cosmeticDraws) {
++                if (cosmeticDrawn < cosmeticBudget) {
++                  draws.push_back(std::move(cosmeticDraw));
++                  ++cosmeticDrawn;
++                } else {
++                  ++cosmeticOverBudget;
++                }
+               }
+             }
+           } else if (fallbackMarkers.size() < 32) {
+@@ -18902,7 +18924,7 @@ bool outlineVertexExtent = false;
+           // after every upload site and after the instance list -- not here, where it
+           // would duplicate the same account from a half-built frame.)
+         }
+-        if (cosmeticsMode == CosmeticsMode::Basic) {
++        if (tf2::native::main_internal::g_cliCosmetics) {
+           // task-41 RECONCILIATION. The two identities the ledger promises are
+           // closed here, not hoped for:
+           //   worldRenderable = noOwnerBody + templateRefused + noMesh + demand
+@@ -18920,7 +18942,7 @@ bool outlineVertexExtent = false;
+             cosmeticPoseUnavailable += cosmeticDemand - cosmeticAccounted;
+           }
+         }
+-        if (cosmeticsMode == CosmeticsMode::Basic) {
++        if (tf2::native::main_internal::g_cliCosmetics) {
+           // task-41. One reading per frame, every count additive, and the same
+           // vocabulary the weapon attach uses (drawn / poseUnavailable /
+           // overBudget) so a reviewer reads one dialect for both riders.
