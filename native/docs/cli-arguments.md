@@ -26,3 +26,15 @@ spellings this loop never learned, and turning a silently-ignored flag into a
 hard failure by default would break them without proving anything about the
 build. `build-identity-check.sh` (section 1c/5) covers both halves and fails on
 an *empty* reading, so "the argument was counted" is proven, not assumed.
+
+## A11: `--foot-orientation on|off`
+
+Draws a player body at its **feet** yaw instead of the eye yaw and feeds the
+eye-feet offset to the `body_yaw` / `body_pitch` pose parameters, as Source's
+`CMultiPlayerAnimState::ComputePoseParam_AimYaw` does
+(`multiplayer_animstate.cpp:1715-1722`), with the 45-degree standing clamp and
+720 deg/s convergence from `:1681-1710`. It only changes a pose the pose grid
+is sampling, so pair it with `--animation-blend posegrid`; without that sampler
+the flag has no picture to move. Default `off` keeps every existing frame pin
+byte-identical. `--aim-layer-heading view|velocity` still selects the aim
+layer's WEIGHT; the pose angles no longer depend on it (B-1).

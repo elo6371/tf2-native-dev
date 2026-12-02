@@ -168,6 +168,7 @@ void poseFamilySelection() {
   check(pick.family == PoseFamily::Locomotion && !pick.layered, "family locomotion");
 
   input.crouched = true;
+  input.moving = false;
   input.crouchIdle = -1;
   input.crouchMoving = -1;
   pick = selectPoseFamily(input);
