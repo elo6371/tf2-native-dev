@@ -54,6 +54,7 @@
 #include "animation_blend.h"
 #include "animation_gesture.h"
 #include "animation_foot_yaw.h"
+#include "animation_move_blend.h"
 #include "animation_pose_family.h"
 // D84-1: stable per-instance digest for the default-off --trace-instance-digest
 // capture-frame diagnostic.
@@ -17567,13 +17568,35 @@ bool outlineVertexExtent = false;
                     * (3.14159265358979323846 / 180.0);
                   request.blendMode = animationBlendMode;
                   request.pose.hasMove = step.speed > 0.0f;
-                  request.pose.moveX = normalisedSpeed * static_cast<float>(std::cos(relative));
-                  // T105-n30: the grid's lateral contract is move_y positive = right,
-                  // and right is +sin(viewYaw - heading). The old leading minus made the
-                  // lateral input the exact negation of the direction the body travels:
-                  // a right strafe was fed as a left one, which is what a per-cell
-                  // walk/run pick keys on. The forward component was already correct.
-                  request.pose.moveY = normalisedSpeed * static_cast<float>(std::sin(relative));
+                  // A8: Source's movement rule, off by default. On, the heading
+                  // is pushed onto the [-1,1] box edge and scaled by speed/ground
+                  // speed ([S] multiplayer_animstate.cpp:1516-1599), and an
+                  // interior lookup uses the 3-way triangle instead of bilinear
+                  // ([S] public/bone_setup.cpp:1845-1922). Off keeps the two
+                  // legacy expressions below byte-identical.
+                  if (tf2::native::main_internal::g_cliMoveBlendSource) {
+                    tf2::native::SourceMoveBlendInput moveInput;
+                    moveInput.eyeYaw = viewYaw;
+                    moveInput.gaitYaw = static_cast<float>(bodyHeadingDegrees);
+                    moveInput.speed = step.speed;
+                    // The demo carries no per-class ground-speed table, so this
+                    // is the same 300 the legacy normalisation above divides by.
+                    moveInput.maxGroundSpeed = 300.0f;
+                    moveInput.moving = step.speed > tf2::native::kSourceMovingMinimumSpeed;
+                    const tf2::native::SourceMoveBlend moveBlend =
+                      tf2::native::computeSourceMoveBlend(moveInput);
+                    request.pose.moveX = moveBlend.moveX;
+                    request.pose.moveY = moveBlend.moveY;
+                    request.pose.sourceThreeWay = true;
+                  } else {
+                    request.pose.moveX = normalisedSpeed * static_cast<float>(std::cos(relative));
+                    // T105-n30: the grid's lateral contract is move_y positive = right,
+                    // and right is +sin(viewYaw - heading). The old leading minus made the
+                    // lateral input the exact negation of the direction the body travels:
+                    // a right strafe was fed as a left one, which is what a per-cell
+                    // walk/run pick keys on. The forward component was already correct.
+                    request.pose.moveY = normalisedSpeed * static_cast<float>(std::sin(relative));
+                  }
                   // B-1 (A11): with --foot-orientation on the pose angles come
                   // from the foot state machine, NOT from the weight strategy.
                   // The old expression gated aimYaw on aimAgainstView (the default
