@@ -15,6 +15,13 @@
 #   4. synthetic checks: a duplicate tick adds no travel, a teleport is not
 #      travel, a missing tick rate is refused, a non-player run speed falls
 #      back to the class table's 300.
+#   5. PRODUCT ACTIVATION (R-D26-SNAPSHOT-1). The product, armed with
+#      --tick-phase-pure, must activate the player phase across the recording,
+#      not only on the one exact-snapshot tick. The probe counts the active
+#      updates in the product's own `tickpure:` lines and requires a floor
+#      (default 100). The ruling relaxed the player snapshot gate to
+#      Available || Checkpoint; a mutation back to Available-only measures 1
+#      active update and reds this assertion.
 #
 # WHY THIS GATE EXISTS
 #   D-26 was CANNOT-RED: the old clock integrated rate*dt over the draws that
@@ -34,7 +41,9 @@
 # INPUTS
 #   phase-seek-check.sh [--demo <path>] [--tick <n>] [--exe <path>]
 #                       [--out <dir>] [--no-build] [--self-only]
-#                       [--mutation] [--unlocked]
+#                       [--no-product] [--mutation] [--unlocked]
+#   Env: PHASE_SEEK_PRODUCT (product exe), PHASE_SEEK_TF_ROOT, PHASE_SEEK_FLOOR
+#        (active-update floor), PHASE_SEEK_TIMEOUT.
 #   Default demo: the snakewater recording the timeline gates use. If it is
 #   absent the gate runs the synthetic family only and says NOT-OBSERVED for
 #   the real-demo family; it does not silently pass.
@@ -49,11 +58,19 @@ EXE="${PHASE_SEEK_EXE:-native/build-nmake/phase_seek_probe.exe}"
 SELFTEST_EXE="${PHASE_SELFTEST_EXE:-native/build-nmake/animation_phase_tick_pure_probe.exe}"
 DEMO="${PHASE_SEEK_DEMO:-D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem}"
 TICK="${PHASE_SEEK_TICK:-64161}"
+# R-D26-SNAPSHOT-1: the product arm. PRODUCT must be built from a main.cpp that
+# carries the Available || Checkpoint relaxation; FLOOR is the number of updates
+# the player phase must be active on (measured 1 before the ruling, ~500 after).
+PRODUCT="${PHASE_SEEK_PRODUCT:-native/build-nmake/tf2_demo_native.exe}"
+TF_ROOT="${PHASE_SEEK_TF_ROOT:-D:/SteamLibrary/steamapps/common/Team Fortress 2/tf}"
+PRODUCT_FLOOR="${PHASE_SEEK_FLOOR:-100}"
+TIMEOUT="${PHASE_SEEK_TIMEOUT:-1200}"
 # Ephemeral output: this gate runs under lockrun, whose D40/D49 guard reddens
 # when a run leaves tracked evidence/ dirty. .scratch/ is ignored.
 OUT="${PHASE_SEEK_OUT:-.scratch/d26/phase-seek}"
 BUILD=1
 SELF_ONLY=0
+PRODUCT_CHECK=1
 MUTATION=0
 UNLOCKED=0
 PY="${PYTHON:-python}"
@@ -70,6 +87,7 @@ while [ $# -gt 0 ]; do
     --out) OUT="${2:?--out needs a path}"; shift 2 ;;
     --no-build) BUILD=0; shift ;;
     --self-only) SELF_ONLY=1; shift ;;
+    --no-product) PRODUCT_CHECK=0; shift ;;
     --mutation) MUTATION=1; shift ;;
     --unlocked) UNLOCKED=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -96,7 +114,14 @@ count_pass() {
 
 build_targets() {
   [ "$BUILD" -eq 1 ] || return 0
-  if ! bash build-target.sh phase_seek_probe animation_phase_tick_pure_probe >>"$OUT/build.log" 2>&1; then
+  # The product arm must run the binary built from THIS tree, otherwise a stale
+  # exe could answer the activation floor from an old gate. Build it with the
+  # probes whenever that arm is enabled.
+  local targets=(phase_seek_probe animation_phase_tick_pure_probe)
+  if [ "$PRODUCT_CHECK" -eq 1 ] && [ "$SELF_ONLY" -eq 0 ]; then
+    targets+=(tf2_demo_native)
+  fi
+  if ! bash build-target.sh "${targets[@]}" >>"$OUT/build.log" 2>&1; then
     fail "build failed (see $OUT/build.log)"
     return 1
   fi
@@ -189,7 +214,67 @@ else
   fail "missing selftest probe: $SELFTEST_EXE"
 fi
 
-# --- 4. mutation: reintroduce integration and require the named FAIL ------
+# --- 4. product: --tick-phase-pure activates the player phase --------------
+# R-D26-SNAPSHOT-1 (owner ruling 2026-12-02) relaxed the player snapshot gate
+# to Available || Checkpoint. On this recording the capture-stepped product
+# resolves a Checkpoint on almost every update, so the player phase must now
+# cover the recording; before the ruling it activated on the one exact-snapshot
+# tick only (measured: 1 of 502 updates). The probe reads the product's own
+# `tickpure:` lines and requires the floor, so a mutation back to Available-only
+# reds a named assertion instead of leaving a human to read a count.
+if [ "$PRODUCT_CHECK" -eq 1 ] && [ "$SELF_ONLY" -eq 0 ]; then
+  if [ ! -x "$PRODUCT" ]; then
+    say "FAIL product activation: missing product exe: $PRODUCT"
+    say "  build it with: bash build-target.sh tf2_demo_native, or pass --no-product"
+    say "PHASE-SEEK-CHECK=FAIL assertions=$ASSERTIONS"
+    exit 2
+  fi
+  if [ ! -e "$TF_ROOT" ]; then
+    say "FAIL product activation: missing --tf-root: $TF_ROOT"
+    say "PHASE-SEEK-CHECK=FAIL assertions=$ASSERTIONS"
+    exit 2
+  fi
+  PTAG=product
+  PTRACE="$OUT/$PTAG.trace"
+  PSET="$OUT/$PTAG.settings.ini"
+  PUI="$OUT/$PTAG.ui.ini"
+  rm -f "$PTRACE" "$OUT/$PTAG.bmp"
+  if ! cp native/tests/fixtures/gate-settings.ini "$PSET"; then
+    say "FAIL product activation: cannot seed the gate settings"
+    say "PHASE-SEEK-CHECK=FAIL assertions=$ASSERTIONS"
+    exit 2
+  fi
+  : > "$PUI"
+  trace_win=$(cygpath -w "$PTRACE")
+  TF2_NATIVE_TRACE="$trace_win" timeout "$TIMEOUT" "$PRODUCT" \
+    --window-size 1280x720 --quality standard --tf-root "$TF_ROOT" \
+    --hidden-window --audio-disabled \
+    --settings-file "$PSET" --ui-settings-file "$PUI" \
+    --demo "$DEMO" --capture-tick "$TICK" --playback-speed 8 \
+    --tick-phase-pure --capture-frame "$OUT/$PTAG.bmp" > "$OUT/$PTAG.log" 2>&1
+  prc=$?
+  if [ "$prc" -ne 0 ] || [ ! -f "$OUT/$PTAG.bmp" ]; then
+    fail "product activation run failed (rc=$prc, see $OUT/$PTAG.log)"
+  else
+    "$EXE" --product-trace "$PTRACE" --min-active-player-updates "$PRODUCT_FLOOR" \
+      > "$OUT/$PTAG-probe.log" 2>&1
+    prb=$?
+    grep -E '^product-phase:' "$OUT/$PTAG-probe.log" | sed 's/^/  /'
+    if [ "$prb" -eq 0 ] \
+       && grep -qF 'PASS player phase activates across the recording' "$OUT/$PTAG-probe.log"; then
+      n=$(count_pass "$OUT/$PTAG-probe.log"); n=${n:-0}
+      ASSERTIONS=$((ASSERTIONS + n))
+      say "  product: player phase active on >= $PRODUCT_FLOOR updates"
+      # The trace is tens of MB and the counts above are the evidence; keep it
+      # only when a reader asked (PHASE_SEEK_KEEP_TRACE=1 or a red run).
+      [ "${PHASE_SEEK_KEEP_TRACE:-0}" = "1" ] || rm -f "$PTRACE"
+    else
+      fail "product: player phase did not activate across the recording (see $OUT/$PTAG-probe.log)"
+    fi
+  fi
+fi
+
+# --- 5. mutation: reintroduce integration and require the named FAIL ------
 if [ "$MUTATION" -eq 1 ]; then
   if [ -n "$(git status --porcelain -- "$MODULE")" ]; then
     fail "tree is dirty at $MODULE; commit before --mutation"

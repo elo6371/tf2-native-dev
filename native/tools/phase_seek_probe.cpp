@@ -14,6 +14,8 @@
 // Named assertions are printed for the gate:
 //   PASS same tick yields the same phase kind=player ...
 //   FAIL same tick yields the same phase kind=prop a=... b=... c=...
+//   PASS player phase activates across the recording
+//        (--product-trace: a --tick-phase-pure product trace, R-D26-SNAPSHOT-1)
 // Exit 0 only when every check held.
 
 #include "animation_phase_for_tick.h"
@@ -26,6 +28,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -476,10 +479,83 @@ bool runDemo(const std::string& demoPath, std::int32_t requestedTick,
   return g_failed == 0;
 }
 
+// D-26/R-D26-SNAPSHOT-1: read a PRODUCT trace armed with --tick-phase-pure and
+// count the updates on which the player phase was actually active. The product
+// emits one `tickpure: tick=... valid=N invalid=M` line per update; the owner
+// ruling relaxed the player snapshot gate to Available || Checkpoint, so the
+// player phase must now cover the recording instead of the single exact-snapshot
+// tick. The gate runs the product and pipes its trace here so this floor is a
+// named assertion rather than a number a human reads. A mutation that reverts
+// the gate to Available-only drops activePlayerUpdates back to ~1 and reds it.
+std::size_t fieldValue(const std::string& line, const char* key) {
+  const std::string needle = std::string(key) + "=";
+  std::size_t at = 0;
+  while ((at = line.find(needle, at)) != std::string::npos) {
+    bool boundary = at == 0;
+    if (!boundary) {
+      const char prev = line[at - 1];
+      boundary = !((prev >= '0' && prev <= '9') || (prev >= 'A' && prev <= 'Z')
+                   || (prev >= 'a' && prev <= 'z') || prev == '_');
+    }
+    if (boundary) {
+      std::size_t end = at + needle.size();
+      std::size_t value = 0;
+      bool any = false;
+      while (end < line.size() && line[end] >= '0' && line[end] <= '9') {
+        value = value * 10 + static_cast<std::size_t>(line[end] - '0');
+        ++end;
+        any = true;
+      }
+      if (any) return value;
+    }
+    at += needle.size();
+  }
+  return 0;
+}
+
+bool runProductTrace(const std::string& path, std::size_t floor) {
+  std::ifstream in(path);
+  if (!in) {
+    check("product trace is readable", false);
+    return false;
+  }
+  std::size_t updates = 0;
+  std::size_t activePlayerUpdates = 0;
+  std::size_t playerPhaseLines = 0;
+  std::size_t nonPlayerPhaseLines = 0;
+  std::string line;
+  while (std::getline(in, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.find("tickpure: tick=") != std::string::npos) {
+      ++updates;
+      if (fieldValue(line, "valid") > 0) ++activePlayerUpdates;
+    }
+    if (line.find("tickphase: ent=") != std::string::npos
+        && fieldValue(line, "valid") > 0) {
+      ++playerPhaseLines;
+    }
+    if (line.find("tickphase-np: ent=") != std::string::npos
+        && fieldValue(line, "valid") > 0) {
+      ++nonPlayerPhaseLines;
+    }
+  }
+  std::printf("product-phase: updates=%zu activePlayerUpdates=%zu floor=%zu "
+              "playerPhaseLines=%zu nonPlayerPhaseLines=%zu\n",
+              updates, activePlayerUpdates, floor, playerPhaseLines,
+              nonPlayerPhaseLines);
+  check("product trace carries tick-pure updates", updates > 0);
+  check("player phase activates across the recording", activePlayerUpdates >= floor);
+  check("player tickphase evidence is present", playerPhaseLines > 0);
+  check("non-player tickphase evidence is still present", nonPlayerPhaseLines > 0);
+  return g_failed == 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
   std::string demo;
+  std::string productTrace;
+  std::size_t minActivePlayerUpdates = 100;
   std::int32_t tick = 64161;
   int playerSlot = -1;
   int propSlot = -1;
@@ -491,9 +567,15 @@ int main(int argc, char** argv) {
     else if (arg == "--tick" && i + 1 < argc) { tick = std::atoi(argv[++i]); }
     else if (arg == "--player-slot" && i + 1 < argc) { playerSlot = std::atoi(argv[++i]); }
     else if (arg == "--prop-slot" && i + 1 < argc) { propSlot = std::atoi(argv[++i]); }
+    else if (arg == "--product-trace" && i + 1 < argc) { productTrace = argv[++i]; }
+    else if (arg == "--min-active-player-updates" && i + 1 < argc) {
+      const long long value = std::atoll(argv[++i]);
+      if (value > 0) minActivePlayerUpdates = static_cast<std::size_t>(value);
+    }
     else {
       std::printf("usage: phase_seek_probe [--self] [--demo <path>] [--tick <n>] "
-                  "[--player-slot <n>] [--prop-slot <n>]\n");
+                  "[--player-slot <n>] [--prop-slot <n>] "
+                  "[--product-trace <path>] [--min-active-player-updates <n>]\n");
       return 2;
     }
   }
@@ -501,6 +583,7 @@ int main(int argc, char** argv) {
   bool ok = true;
   if (self) ok = runSelf() && ok;
   if (!demo.empty()) ok = runDemo(demo, tick, playerSlot, propSlot) && ok;
+  if (!productTrace.empty()) ok = runProductTrace(productTrace, minActivePlayerUpdates) && ok;
   std::printf("PHASE-SEEK=%s checks=%d failed=%d maxCycleDelta=0\n",
               ok ? "PASS" : "FAIL", g_checks, g_failed);
   return ok ? 0 : 1;

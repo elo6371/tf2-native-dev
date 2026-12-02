@@ -1,0 +1,31 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index eb6e9921..d1265abc 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -17138,15 +17138,18 @@ bool outlineVertexExtent = false;
+                 if (!tickPhasePure) return inputs;
+                 const std::size_t pureSlot = static_cast<std::size_t>(inputs.slot);
+                 if (pureSlot >= tickPhaseTracks.size()) return inputs;
+-                // B1: duck state and player class are property reads and the only
+-                // property source is the resolved snapshot. It is admitted only when the
+-                // query is EXACT at this tick (Available AND the tick it resolved to is
+-                // the tick that was asked for). The Checkpoint answer is the stale one C
+-                // measured at 1707.8 ticks average / 4576 worst, and it is refused here
+-                // rather than used; the phase then stays invalid and every consumer
+-                // keeps its legacy reading.
++                // R-D26-SNAPSHOT-1 (owner ruling, 2026-12-02): the snapshot may be
++                // Available OR Checkpoint. The phase is derived from the tick and the
++                // sink's position track, not from a decoded live pose, so a Checkpoint's
++                // stale-by-construction properties (duck and class) are acceptable
++                // inputs for it; the phase is queried at resolvedSceneTick, the tick the
++                // whole drawn scene actually came from, so the staleness cannot move the
++                // phase off the body the frame shows. D84-3/B1's exact-tick rule is
++                // superseded for the phase path by this ruling. Before it the
++                // capture-stepped recording resolved a Checkpoint on 501 of 502 updates
++                // and the player phase activated on only 1.
+                 if (entitySnapshotStatus != tf2::native::EntitySnapshotQueryStatus::Available
+-                    || resolvedSceneTick != sceneTick) {
++                    && entitySnapshotStatus != tf2::native::EntitySnapshotQueryStatus::Checkpoint) {
+                   return inputs;
+                 }
+                 // B2: the motion verdict is the SINK's distance delta, read
