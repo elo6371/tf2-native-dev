@@ -1,4 +1,30 @@
-# TF2 Native 总任务清单（2026-11-30 晚间审计修订版，唯一有效版本）
+
+11. **第一人称与射击体验补完批（owner 2026-12-02 直接指示，插在本轮 Phase 3 收尾，优先于 Phase 4）**：
+
+> 2026-12-02 用户直接指示：第一人称武器与开枪动作默认开启——**覆盖本清单原先"A11/A12 默认翻转是所有者待决项，等 M2 统一翻"的安排**，按最新指示提前到本批次执行；M2 其余默认翻转项（如把 clean-matte 设为默认视觉档）仍按原计划等 Phase 1–3 全绿。另需补齐换弹动作、切枪动画、视角切换过渡、子弹轨迹开关、玩家饰品开关、第一人称准心，并要求一个设置面板统一承载这些开关。
+
+   a. **A11+A12+`--first-person` 默认翻转（F；无需新开发，只改默认值+重钉）**：`g_cliFootOrientation`/`g_cliGestureLayer`/`g_cliFirstPerson` 三个独立开关（`main_cli.h:88/118` 附近）默认值从 `false` 改 `true`。三者一次性翻转，重钉两族 pin + 全量变异门禁；验收走三件套（OFF/ON pin 对调、变异门禁红、`A11-FOOT-ORIENTATION`/`A12-GESTURE-LAYER` 现有门禁改跑新默认值）。
+   b. **A12 换弹动作覆盖范围：2026-12-02 18:25 只读核实完成，结论与原猜测相反**。`animation_gesture.h:81-83/370-384` 把 `kAnimEventReload/ReloadLoop/ReloadEnd` 路由进 `GestureSlot::AttackAndReload`，与开枪共用同一个 A12 开关——不是新功能。实读 `main.cpp:17508-17635` 调用点上下文：该循环构建的 `request`（含 `request.pose`/`request.blendLayers`/`request.action`，紧邻 A11 脚部朝向、posegrid 混合逻辑同一个 `instance` 循环）是**玩家实体的整条身体骨骼姿态请求**，即第三人称世界模型骨骼——A12 的 `request.action.sequence/cycle` 写的正是这个请求。
+     再查第一人称 viewmodel 路径（`main.cpp:19263-19280` `findViewModelAnimationInput`，`entity_model.cpp:430+`）：viewmodel 的手臂动作完全读取 **ViewModel 实体自己联网的 `m_nSequence`**（demo 录像自带的值），函数签名和实现都没有引用 `runtime.gesture`/`request.action` 或任何 A12 状态——两条路径互不相干。
+     **结论（推翻原 main.cpp:17635/:17729 注释周边的猜测）**：A12 换弹手势驱动的是**第三人称身体骨骼**，不是第一人称视角模型；第一人称手臂动作目前由demo 原始录制的 `m_nSequence` 独立驱动，完全不经过 A12 状态机。实际影响：开 `--gesture-layer on` 能让第三人称看到的换弹动作生效，但同时开 `--first-person on` 看到的第一人称手部动作**不会**跟着变——除非 demo 本身录到了该 ViewModel 实体当时切过的 `m_nSequence`。这条影响了 A13（切枪动画）的落点：holster/deploy 过渡如果要在第一人称手臂上可见，必须新建一条单独路径去驱动 ViewModel 的 `m_nSequence` 或等效机制，不能挂在 A12 已有的身体 `request` 上。
+   c. **A13 切枪动画（holster/deploy 序列与过渡）：时长公式已按 `[S]` 核实，待实现**。全仓库现无任何 holster/deploy 选择逻辑（已核实零命中），需新开发。`[S]` `tf_weaponbase.cpp:1026-1130` `CTFWeaponBase::Deploy()` 实测公式：`flWeaponSwitchTime=0.5f`（:1052）、`flDeployTimeMultiplier` 默认 `1.0f`（录像回放无玩家属性加成，多数武器取默认值；`MAX(...,0.00001f)` 下限见 :1100）、`flDeployTime = flWeaponSwitchTime * flDeployTimeMultiplier`（:1101，默认即 **0.5 秒**，这是"切枪后可以开火"的硬计时，`m_flNextPrimaryAttack` 据此推 :1114）、viewmodel 动画播放速率 `flPlaybackRate = Clamp((1/flDeployTimeMultiplier)*(0.67/flWeaponSwitchTime), -4, 12)`（:1102，默认即 **1.34×**，含义是把本身按 0.67 秒做的 `ACT_VM_DRAW` 序列加速播到 0.5 秒）。`[S]` `tf_weaponbase.cpp:998-1021` `CTFWeaponBase::Holster()`：**没有自己的计时覆盖**，只做 honorbound 伤害结算后直接调 `BaseClass::Holster()`——说明 holster 过渡的实际时长不是一个写死的数，是**该武器模型自带的 `ACT_VM_HOLSTER` 序列长度**（烘焙在 .mdl 里）。因此实现必须从已加载模型读取该序列的真实播放时长（`model_loader`/`viewmodel.h` 现有的序列查找接口应可取到），不能凑一个通用数字；`ACT_VM_DRAW` 同理可直接读序列长度核对是否接近 0.67s×(1/1.34)=0.5s 的播放结果。独立 worktree。
+   d. **A14 第一⇄第三人称视角切换：所有者 2026-12-02 17:44 裁决——维持瞬切，不做过渡动画**。现状本就是瞬切（`native_ui.cpp` 相机状态机硬切；`camera_director.h:100` "returns to first-person" 是瞬切语义），与 TF2 原版行为一致；11-23 设计文档里参照 CS2 的"0.6–1.2s 弧线"过渡方案作废，不再推进。**CLOSED（不做）**。
+   e. **A15 子弹轨迹开关：所有者 2026-12-02 17:45/17:47/18:02 三次裁决——风格化拖尾线特效，非原版还原，视觉参数已对照 `[DA]` wombo14/tf2-demo-analyser 本机完整源码核实**。现有 `projectileTrajectory`（`settings_store.cpp:161/234`）是选中玩家的火箭/粘弹等**已联网实体**的轨迹覆盖层，不是 hitscan 子弹拖尾；仓库搜"tracer"零命中。明确为自定义视觉效果（风格化拖尾线），**不标 `[S]`、不冒充原版还原**：hitscan 子弹（撞击瞬间到达，无逐tick位置）需要从开火事件（`CTEFireBullets`，`effects_timeline.h` 已解析但仅计数未渲染）合成一条短时存在的轨迹线——起点取武器枪口/眼位，终点取命中点或最大射程方向。**`[DA]` 核实结果（`docs/REF-TF2-DEMO-ANALYSER-2026-11-20.md` §2.1/§2.2，2026-11-20 既有复查）**：该项目确实渲染"弹道线与命中点"，管线里有专门的 `TRACE` GLSL 着色器（`src/player/renderer.rs`），证明"开火合成一条短时轨迹线+命中点"是这个问题空间里已有先例的设计方向，不是我们凑的。**但本机当前只有这份复查文档，没有该项目的 `.rs` 源码副本可读**（`_refs/` 下只有 TeamFortress2/tf2_src，未见 tf2-demo-analyser 的源码目录），复查文档当时聚焦 N18/N11 两个问题，没有记录 `TRACE` 着色器的具体线宽/颜色/淡出时长数值——这些数值本来也拿不到：项目 GPLv3，`[DA]` 规则是"只对算法、不抄代码"，数值风格参数属于实现细节而非算法，仍需产品侧自定（线宽/颜色/淡出时长待定），不能从这份文档里引用不存在的数字。若要进一步参考其分段/淡出算法思路，**2026-12-02 18:02 用户提供本机实际路径 `C:\Users\Administrator\Desktop\TF2-Demo-Analyser-build-4\Demo Analysis\source`（完整 Rust 源码，非之前复查文档凭截图推断），已读取 `src/player/view.rs` 的 `traces()` 函数（:2488-2557）与 `src/player/renderer.rs` 的 `TRACE` 着色器，取得真实视觉参数（仅记录数值供自定义实现参考，不照抄代码，遵守 GPLv3 `[DA]` 规则）**：
+     - 轨迹存在时长：`TRACE_SECONDS=0.6` 秒（view.rs:80），淡出是线性 `fade = 1.0 - (已过时间/0.6s)`（:2508），不是指数衰减。
+     - 线宽：`TRACE_WIDTH=0.0025`（按到摄像机距离的比例缩放，让近处和远处看起来一样粗，:177）、`TRACE_MIN_WIDTH=0.15` 世界单位下限（:178）；投射物拖尾比子弹线宽 `TRAIL_WIDEN=2.2` 倍（:180，本项目不适用，我们子弹轨迹只对标 hitscan 这一支）。
+     - 颜色按命中类型分支（:2523-2528）：暴击 `[1.0, 0.85, 0.35]`（金黄）、红队非暴击 `[1.0, 0.45, 0.35]`、蓝队非暴击 `[0.45, 0.75, 1.0]`、其余（如無队伍信息）`[1.0, 1.0, 0.85]`（近白）。
+     - 透明度不是单一值，`push_strip(..., [0.9*fade, 0.3*fade], 1.0)`（:2529）传了两个 alpha（起止两端不同强度，让线段本身带一点近头亮、远尾暗的渐变，不是均匀一条线）。
+     - 起点取武器枪口（`muzzles` 缓存，命中记录里的 muzzle 位置，:2513），枪口数据不可用或太远时才退回眼位+固定偏移（:2514-2522）——与我们原裁决"起点取武器枪口/眼位"方向一致，但口径是"优先枪口，眼位只做兜底"，不是两者并列。
+     - 命中点/未命中终点沿用现有 `BULLET_RANGE` 类的最大射程回退（该项目 `BULLET_RANGE=8192.0`，与我们 TF2 常识一致，可做参考上限，非强制抄用）。
+     以上数值作为**风格化参数的起点草案**而非强制规范（产品侧仍可调整线宽/颜色/淡出曲线），实现时独立重写，不摘抄 `view.rs`/`renderer.rs` 原文。需用户提供该项目源码（或指出本机实际路径）后才能再查。独立开关（如 `--bullet-tracer on\\|off` + 设置项 `bulletTracer`），不与现有 `projectileTrajectory` 复用，默认建议先 `on`（与"子弹轨迹也要可以开关"的原始诉求一致，开关本身默认态待设置面板统一裁决）。独立 worktree。
+   f. **A16（新）玩家饰品显示开关**：目前 `wearable_instance.cpp` 无条件渲染（`main.cpp:18905` trace 行没有开关位）。加一个默认 `on` 的开关（如 `--cosmetics on\\|off` + 设置项 `cosmetics`），`off` 时跳过该渲染调用；三件套照常走（`off` 为新默认行为需新钉基线，`on` 走既有基线）。
+   g. **A17 第一人称准心：所有者 2026-12-02 18:21 裁决——样式取用户本人 TF2 准心切换配置里最常用的 `seekerOL`**。仓库零 "crosshair" 命中，需新开发。用户本机 `D:\SteamLibrary\steamapps\common\Team Fortress 2\tf\custom\crosshairs\`（Crosshair Switcher 插件，每把武器一个 `tf_weapon_*.txt`，共 66 个武器脚本、288 种可选样式贴图）实测统计：`seekerOL` 覆盖 24/66 把武器（霰弹枪、医疗枪、近战武器等大多数），是用户实际使用频率最高的样式，用户确认选它。
+     **已读取真实贴图并解码验证样式**（`materials/vgui/replay/thumbnails/seekerOL.vtf`，64×64 DXT5 压缩，手工解析 VTF 7.2 头+DXT5 块解码，非目测截图猜测）：两条向内弯曲的括号状弧线分布在准心左右两侧（形似 "( )"），正中一个小圆点；像素为**白色填充+黑色描边**（"OL" = outline，黑边保证在任何背景色/地图亮度下都能看清轮廓，不会被背景同色淹没），无额外装饰。
+     实现要点：`--first-person on` 且相机处于第一人称时，在屏幕中心绘制该图案（Direct2D/DirectWrite 路径下用矢量弧线+圆点重绘，不是贴图采样，避免引入 Valve 素材文件到仓库——参照 §0.1 GPL/发布边界规则，只借用"两弧+点、白底黑边"这个视觉设计，不拷贝 .vtf 原始像素数据）；大小按视口高度等比缩放（可参照同一套配置文件里 `view.rs` 的 `CROSSHAIR_SCALE = 32/480` 做法，按屏幕高度百分比定义，而非固定像素值）；不随第三人称显示。
+   h. **SET-1（新）设置面板**：以上开关目前只能靠命令行或手改 `settings.ini`，无图形界面（`native_ui.cpp`/`main_ui.cpp` 现无 `BS_AUTOCHECKBOX`/按钮类控件，全新工作）。至少需要：第一人称武器与动作（含开枪/换弹）、切枪动画（A13 落地后再加）、子弹轨迹（A15）、玩家饰品（A16）四个复选框，改值即写 `settings.ini` 并热应用（沿用 `saveSettings`/`loadSettings` 的"asked"字段模式，新键写法照 CA-04/N18 先例，不得让旧 ini 文件因新键污染既有像素基线）。
+
+> 八项大部分互相独立：a/b 几乎零成本；c/d/e/f/g 各自独立 worktree 并行；h 依赖 c/e/f 的最终开关名定下来才能画复选框，但面板骨架可先搭。合入仍各自走三件套；f/g/h 这类纯新增没有"旧画面须 SAME"的历史包袱，但仍需新钉基线。
+
 
 > **单源真相声明**：本文件（仓库内 `docs/reports/MASTER-TASKLIST.md`）是项目唯一有效的总任务清单。**立即废止**仓库外 `D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md` 双写同步，避免旧快照反向覆盖主库（2026-11-30 `df2c7e5f` 已发生旧版覆盖事故）。
 > **本次修订依据**：对 `elo6371/tf2-native-dev`（`task/merge-all` @ `df2c7e5f`、`wip/lt2-worldlights-20261130` @ `18fd53f5`）及近期合入提交（`63e51d80`、`426d4530`、`28ced450`）逐行审计，并对照 [ValveSoftware/source-sdk-2013](https://github.com/valvesoftware/source-sdk-2013)、[NPAR 2007](https://steamcdn-a.akamaihd.net/apps/valve/2007/NPAR07_IllustrativeRenderingInTeamFortress2.pdf)、[SIGGRAPH 2006](http://www.pixelmaven.com/jason/articles/SIGGRAPH06_Course_ShadingInValvesSourceEngine.pdf) 与 [demostf/parser](https://codeberg.org/demostf/parser) 核验后更新。
@@ -70,6 +96,15 @@
 | A8 8 向混合 | 代理运行中 | — |
 
 **待决**：DB-1 A 类契约（A1 参考回退 / A2 双侧不可解析）；DB-4b（渲染器绘制 + DB-3 S9b 冲突裁决）；`R-D26-SNAPSHOT-1`（Checkpoint 放宽）；A11/A12 默认翻转；`verify-release` 是否放行。
+
+### 2026-12-02 17:48 覆盖裁决与后续合入
+
+> 原始裁决存档 `docs/reports/OWNER-RULING-2026-12-02.md`；本节为任务清单侧的同步。
+
+- **默认翻转提前（覆盖 11:54 的“等 M2”裁决）**：`g_cliFirstPerson`（第一人称武器）、`g_cliFootOrientation`（A11 脚部/aimYaw）、`g_cliGestureLayer`（A12 手势层）三项默认改为 `true`（`835e9582`）。验证：两族 pin 仍 SAME（族 argv 用 `--debug-camera`，不进第一人称通道）；A11 门禁 PASS；A12 门禁按新语义更新后 PASS（默认 `af148ca1`、显式 off `042e3d6e`、默认有 gesture 行而 off 为零）；默认轨迹有 `viewmodel: first-person on`，`--first-person off` 无。M2 其余默认（clean-matte 等）不受影响。
+- **DB-4b 渲染器绘制**（`c5663c09`）：动态 brush 顶点缓冲 + 逐 tick 绘制，默认关；`DYNAMIC-BRUSH=PASS`（off `30988d52` / on `84a1fbdf`，位姿误差 0.0000，门移动 10,607 px，变异红）；S9b 收紧为只比静态类。
+- **DB-3 `.text` 重钉**（`tools/db3-text-pin.txt`）：本批产品源码变化后为新 `50f8ad6a…`（原 `6bb88252…`）；`--pin-only --require-pin` PASS。
+- **A8 8 向混合**：代理仍在队列中（长时间锁竞争），未合入。
 
 ## 2. 本轮代码与文档审计揪出的阻断缺陷（P0 立即返工清单）
 
