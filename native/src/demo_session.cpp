@@ -160,11 +160,20 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           motionAnalysis.sharpTurns = motionReport.sharpTurns;
           motionAnalysis.sceneResets = motionReport.sceneResets;
           motionAnalysis.teleportsOmitted = motionReport.teleportsOmitted;
-          const auto convert = [](const tf2::native::MotionAnomaly& anomaly) {
+          // The detector measures SERVER ticks; the transport and the result list
+          // speak playback ticks. The session's first data packet is the offset
+          // the demo header carries (server net tick - entry tick); without it a
+          // row at server tick 425k clamped every click to endTick -- the tick
+          // moved and the picture stayed at the end of the recording.
+          const std::int32_t motionTickOffset =
+              (demoNetworkSummary.firstDataNetTick > 0 && demoNetworkSummary.firstDataEntryTick >= 0
+               && demoNetworkSummary.firstDataNetTick > demoNetworkSummary.firstDataEntryTick)
+              ? demoNetworkSummary.firstDataNetTick - demoNetworkSummary.firstDataEntryTick : 0;
+          const auto convert = [motionTickOffset](const tf2::native::MotionAnomaly& anomaly) {
             tf2::native::UiMotionAnomaly out;
             out.kind = static_cast<int>(anomaly.kind);
-            out.startTick = anomaly.startTick;
-            out.endTick = anomaly.endTick;
+            out.startTick = (std::max)(0, anomaly.startTick - motionTickOffset);
+            out.endTick = (std::max)(0, anomaly.endTick - motionTickOffset);
             out.durationTicks = anomaly.durationTicks;
             out.entity = anomaly.entity;
             out.metric = anomaly.metric;

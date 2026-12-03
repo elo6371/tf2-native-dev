@@ -3076,46 +3076,42 @@ tf2::native::UiSnapshot d2dSnapshotCallback(void*) {
 // pollImport() call site, and a worker would need the product's globals that
 // this path is committing.
 bool d2dOpenDemoPath(std::filesystem::path path) {
-  // By value on purpose: openDemo() -> rememberDemo() replaces the controller's
-  // recentDemos vector, so a reference into that vector (the recent-row click's
-  // argument) is dangling after the first line of the session. A copy keeps the
-  // request's demoPath alive for the whole scan.
-  if (!g_nativeUi || !g_d2dDemoSession || path.empty()) return false;
-  g_nativeUi->setImportState(tf2::native::ImportStatus::ReadingHeader, 5);
-  tf2::native::main_internal::DemoSessionRequest request{
-    path, g_d2dTfCandidates, g_d2dRequestedTfRoot, g_d2dFallbackTfRoot,
-    *g_nativeUi, g_timelineReview, g_timelineReviewOffset,
-    g_timelineReviewOpenedByArgument, false, true, false, false, false, false,
-    -1, -1, -1, false};
-  g_nativeUi->setImportState(tf2::native::ImportStatus::Indexing, 50);
-  const auto status = openDemoSession(*g_d2dDemoSession, request);
-  if (status != tf2::native::main_internal::DemoSessionStatus::Ok) {
-    traceFmt("analysis: d2d open failed path=%s", path.u8string().c_str());
+  if (path.empty()) return false;
+  // Owner 2026-12-03: opening a recording from the launcher must show the same
+  // picture as `--demo`, because that is the only path that loads the map, the
+  // entity models and the weapon. Opening the session in place bound the
+  // transport but left the launch world behind, so the tick advanced while the
+  // scene (and the viewmodel) did not change. Relaunching into the verified
+  // --demo path is the smallest correct step until an in-place map swap exists.
+  wchar_t modulePath[MAX_PATH]{};
+  const DWORD moduleLength = GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
+  if (moduleLength == 0 || moduleLength >= MAX_PATH) {
+    traceFmt("analysis: d2d open relaunch failed reason=exe-path");
     return false;
   }
-  // Bind the transport to the demo the scan just read. This is the same subset
-  // wWinMain applies after --demo; the BSP/world pass is still the one loaded at
-  // launch, so a demo opened after startup analyses and seeks against the
-  // launch map until restart (the next step's map swap is out of scope here).
-  const auto& header = g_d2dDemoSession->header;
-  const auto& summary = g_d2dDemoSession->networkSummary;
-  g_playback.enabled = header.valid;
-  g_playback.endTick = (std::max)(0, header.ticks);
-  g_playback.tick = 0;
-  g_playback.paused = true;
-  g_playback.reverse = false;
-  g_playback.tickRate = tf2::native::demoTickRate(header);
-  if (header.valid) {
-    g_playbackControl.setDemo(g_playback.endTick, g_playback.tickRate,
-      summary.firstDataEntryTick, summary.firstDataEntryTick >= 0, true);
-  } else {
-    g_playbackControl.clear();
+  std::wstring commandLine;
+  commandLine.reserve(MAX_PATH + path.wstring().size() + 32);
+  commandLine += L'"';
+  commandLine += modulePath;
+  commandLine += L"\" --demo \"";
+  commandLine += path.wstring();
+  commandLine += L"\" --ui-shell-d2d on";
+  STARTUPINFOW startupInfo{};
+  startupInfo.cb = sizeof(startupInfo);
+  PROCESS_INFORMATION processInfo{};
+  const BOOL created = CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr,
+    FALSE, 0, nullptr, nullptr, &startupInfo, &processInfo);
+  if (!created) {
+    traceFmt("analysis: d2d open relaunch failed reason=create-process error=%lu",
+      static_cast<unsigned long>(GetLastError()));
+    return false;
   }
-  const auto snapshot = g_nativeUi->snapshot();
-  traceFmt("analysis: d2d open path=%s map=%s ticks=%d rows=%zu anomalies=%zu",
-    path.u8string().c_str(), header.mapName.c_str(), static_cast<int>(header.ticks),
-    g_analysisResultRows.size(),
-    snapshot.motionAnalysis.anomalies.size());
+  CloseHandle(processInfo.hThread);
+  CloseHandle(processInfo.hProcess);
+  traceFmt("analysis: d2d open relaunch path=%s", path.u8string().c_str());
+  if (g_productWindow) {
+    PostMessageW(g_productWindow, WM_CLOSE, 0, 0);
+  }
   return true;
 }
 
@@ -3148,14 +3144,11 @@ bool d2dActivateRowCallback(void*, std::size_t index) {
       g_analysisResultRows.size());
     return false;
   }
-  // The detector writes anomalies in SERVER ticks; the transport moves in
-  // playback ticks. openDemoSession sets g_timelineReviewOffset to the match
-  // timeline's server->entry offset, the same conversion the timeline review
-  // uses. Subtracting it here keeps activateResultRow's start-200 arithmetic
-  // intact while landing the cursor where the tick actually exists; the clamp
-  // then refuses nothing the header can show (an out-of-range seek would be
-  // refused by the ledger and the shell would stay on the startup panel).
-  std::int32_t seekTick = activation.row.seekTick - g_timelineReviewOffset;
+  // The analysis projection already converted the detector's SERVER ticks to
+  // playback ticks (firstDataNetTick - firstDataEntryTick), so the row arithmetic
+  // is in the transport's range. Subtracting an offset again would double-convert
+  // and clamp every click to endTick.
+  std::int32_t seekTick = activation.row.seekTick;
   const std::int32_t lastTick = (std::max)(std::int32_t(0), g_playback.endTick);
   seekTick = (std::max)(std::int32_t(0), (std::min)(seekTick, lastTick));
   tf2::native::PlaybackRequest seek;
@@ -3199,6 +3192,24 @@ void d2dCloseWindowCallback(void*) {
 void d2dPrePresentCallback(void*, ID3D11Device* device,
     ID3D11DeviceContext* context, IDXGISwapChain* swapChain,
     unsigned width, unsigned height) {
+  static tf2::native::ShellStage lastLoggedStage = tf2::native::ShellStage::Startup;
+  static int d2dPrePresentCalls = 0;
+  const tf2::native::ShellStage stage = g_d2dRuntime.stage();
+  if (d2dPrePresentCalls < 3) {
+    ++d2dPrePresentCalls;
+    std::string error;
+    const std::wstring wideError = g_d2dRuntime.lastError();
+    for (const wchar_t ch : wideError) error.push_back(ch < 0x80 ? static_cast<char>(ch) : '?');
+    traceFmt("d2d: prepresent call=%d stage=%s size=%ux%u errors=%u error=%s", d2dPrePresentCalls,
+      stage == tf2::native::ShellStage::Workspace ? "workspace" : "startup",
+      width, height, g_d2dRuntime.drawErrorCount(),
+      error.empty() ? "-" : error.c_str());
+  }
+  if (stage != lastLoggedStage) {
+    traceFmt("d2d: stage=%s",
+      stage == tf2::native::ShellStage::Workspace ? "workspace" : "startup");
+    lastLoggedStage = stage;
+  }
   g_d2dRuntime.render(device, context, swapChain, width, height);
 }
 
@@ -3206,6 +3217,15 @@ namespace tf2::native::main_internal {
 
 bool toggleProductFullscreen(const char* source) {
   if (!g_productWindow) return false;
+  // Owner 2026-12-03: the launcher (D2D startup) stage does not support
+  // fullscreen -- F11/Alt+Enter/menu must be ignored there. Fullscreen stays a
+  // workspace/playback action (S1). The arm is central so every caller obeys it.
+  if (g_d2dShellMode && g_d2dRuntime.enabled()
+      && g_d2dRuntime.stage() == tf2::native::ShellStage::Startup) {
+    traceFmt("window: fullscreen refused source=%s reason=launcher",
+      source ? source : "-");
+    return false;
+  }
   const bool wanted = !windowFullscreen();
   const bool applied = setWindowFullscreen(g_productWindow, wanted, g_windowSizePinned, source);
   // The reading the gate pins: what was asked, whether it happened, and the state
@@ -21170,6 +21190,32 @@ bool outlineVertexExtent = false;
       // U4 step 2b: one window, one surface, one frame -- composed from two
       // viewports when --pane-split asked for it. Same clear colour and same demo
       // clock; the panes differ only in the camera each one draws with.
+      // D2D shell (plan B): the Direct2D window owns the chrome and, in the
+      // workspace, the player/panel surfaces. The legacy D3D HUD would otherwise
+      // stay composed and leave stale text over the new window (owner 2026-12-03:
+      // residual NAME/HP/RED/BLU text at the top-left). Disabled per frame -- the
+      // HUD push above re-enables it, so a one-time call would not hold.
+      if (g_d2dShellMode && g_renderer) g_renderer->setHudEnabled(false);
+      // Test-only (env, no product path): drive the D2D startup flow without a
+      // mouse so the workspace smoke can capture two frames. TF2_D2D_AUTO_DEMO
+      // opens that recording; the first anomaly row is activated 30 frames later.
+      if (g_d2dShellMode) {
+        static int d2dAutoStage = 0;
+        static int d2dAutoFrames = 0;
+        ++d2dAutoFrames;
+        if (d2dAutoStage == 0 && !g_playback.enabled) {
+          if (const char* autoDemo = std::getenv("TF2_D2D_AUTO_DEMO")) {
+            if (*autoDemo) {
+              (void)d2dOpenDemoPath(std::filesystem::u8path(autoDemo));
+              d2dAutoStage = 1;
+            }
+          }
+        } else if (d2dAutoStage < 2 && g_playback.enabled && d2dAutoFrames > 30
+            && std::getenv("TF2_D2D_AUTO_ROW") && !g_analysisResultRows.empty()) {
+          (void)d2dActivateRowCallback(nullptr, 0);
+          d2dAutoStage = 2;
+        }
+      }
       firstPersonGate(renderer);
       gameplayFxFirstPerson(renderer);
       const bool drewFrame = g_renderer && (paneSplit

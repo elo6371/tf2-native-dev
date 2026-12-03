@@ -221,7 +221,7 @@ struct UiSettings {
   bool standardQuality = false;
   float fov = 90.0f;
   bool vsync = false;
-  float volume = 1.0f;
+  float volume = 0.25f;
   std::filesystem::path tfRoot;
   std::vector<std::filesystem::path> recentDemos;
 };
@@ -349,7 +349,7 @@ struct UiSnapshot {
   float fov = 90.0f;
   bool standardQuality = false;
   bool vsync = false;
-  float volume = 1.0f;
+  float volume = 0.25f;
   bool exportAvailable = false;
   ImportStatus importStatus = ImportStatus::Idle;
   unsigned importProgress = 0;

@@ -1398,9 +1398,13 @@ struct D2dShellRuntime::Impl {
     // A flip-model swap chain must not be Presented while anything still holds
     // the back buffer, so the D2D bitmap is released every frame.
     targetBitmap.Reset();
-    if (result == D2DERR_RECREATE_TARGET) {
-      releaseGraphics();
-      noteError(L"target recreated (device lost)");
+    if (FAILED(result)) {
+      if (result == D2DERR_RECREATE_TARGET) {
+        releaseGraphics();
+        noteError(L"target recreated (device lost)");
+      } else {
+        noteError(L"EndDraw failed");
+      }
       return false;
     }
     if (FAILED(result)) {

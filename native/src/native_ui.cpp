@@ -67,7 +67,7 @@ void loadUiSettings(UiSettings& settings) {
   settings.standardQuality = readUiInt(path, L"standardQuality", 0) != 0;
   settings.fov = static_cast<float>(migrateLegacyViewModelFov(readUiInt(path, L"fov", kDefaultViewModelFovInt)));
   settings.vsync = readUiInt(path, L"vsync", 0) != 0;
-  settings.volume = static_cast<float>(readUiInt(path, L"volumePercent", 100)) / 100.0f;
+  settings.volume = static_cast<float>(readUiInt(path, L"volumePercent", 25)) / 100.0f;
   std::wstring buffer(32768, L'\0');
   GetPrivateProfileStringW(L"ui", L"tfRoot", L"", buffer.data(),
     static_cast<DWORD>(buffer.size()), path.c_str());
