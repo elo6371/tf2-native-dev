@@ -108,6 +108,9 @@
 #include "review_session.h"
 #include "ui_shell.h"
 #include "ui_strings.h"
+// D2D step 2 (owner 2026-12-03): the startup shell's pure model and its
+// device-bound runtime. The wiring below is the only main.cpp surface it needs.
+#include "ui_d2d.h"
 
 // T76 (2026-10-29): the T37 installer lifecycle and the TF2_NATIVE_TRACE
 // channel moved out of this file -- src/main_lifecycle.cpp and
@@ -183,6 +186,10 @@ tf2::native::KeyBindTable g_keybinds;
 // keeps the initialisation order main.cpp already had; only the linkage
 // changes, and the declarations live in main_internal.h.
 tf2::native::NativeUiController* g_nativeUi = nullptr;
+// D2D step 2 (owner 2026-12-03): inert unless --ui-shell-d2d on survived the
+// scripted-path gate. The mode is resolved before the window is sized.
+tf2::native::D2dShellRuntime g_d2dRuntime;
+bool g_d2dShellMode = false;
 HWND g_uiStatus = nullptr;
 HWND g_uiOpen = nullptr;
 HWND g_uiCancel = nullptr;
@@ -3008,6 +3015,71 @@ static bool g_windowSizePinned = false;
 // one (C2039 on logsPanelLayout, paneForClientX, UiCommand, ...).
 static HWND g_productWindow = nullptr;
 
+// D2D step 2 (owner 2026-12-03): the startup window is 940x640 logical DIPs,
+// scaled to the monitor DPI and centred, unless --window-size / the environment
+// pinned the rect. The client size is what the design specifies; the outer rect
+// is derived with the window's own style so the client matches at every DPI.
+static void applyD2dStartupWindowSize(HWND window) {
+  if (!window || g_windowSizePinned) return;
+  UINT dpi = GetDpiForWindow(window);
+  if (dpi < 48u || dpi > 768u) dpi = 96u;
+  RECT rect{};
+  rect.right = MulDiv(940, static_cast<int>(dpi), 96);
+  rect.bottom = MulDiv(640, static_cast<int>(dpi), 96);
+  if (!AdjustWindowRectExForDpi(&rect, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi)) return;
+  const int width = rect.right - rect.left;
+  const int height = rect.bottom - rect.top;
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+  int x = CW_USEDEFAULT;
+  int y = CW_USEDEFAULT;
+  if (monitor && GetMonitorInfoW(monitor, &info)) {
+    const int workWidth = info.rcWork.right - info.rcWork.left;
+    const int workHeight = info.rcWork.bottom - info.rcWork.top;
+    x = info.rcWork.left + (workWidth - width) / 2;
+    y = info.rcWork.top + (workHeight - height) / 2;
+  }
+  SetWindowPos(window, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+// D2D step 2: the runtime owns drawing and startup input only; every action it
+// performs goes through an existing product path (chooseDemoFile/openDemo,
+// openRecentDemo, cancelImport, WM_CLOSE).
+tf2::native::UiSnapshot d2dSnapshotCallback(void*) {
+  return g_nativeUi ? g_nativeUi->snapshot() : tf2::native::UiSnapshot{};
+}
+
+void d2dOpenFileCallback(void*) {
+  if (!g_nativeUi || !g_productWindow) return;
+  std::filesystem::path path;
+  if (chooseDemoFile(g_productWindow, path)) g_nativeUi->openDemo(path);
+}
+
+void d2dOpenRecentCallback(void*, std::size_t index) {
+  if (!g_nativeUi) return;
+  // Use the same synchronous openDemo path as WM_DROPFILES and the Open button.
+  // openRecentDemo() starts the controller's import worker, and the product has
+  // no pollImport() call site, so a D2D click must not leave the startup screen
+  // waiting on a worker nobody joins.
+  const auto& recent = g_nativeUi->settings().recentDemos;
+  if (index < recent.size()) (void)g_nativeUi->openDemo(recent[index]);
+}
+
+void d2dCancelImportCallback(void*) {
+  if (g_nativeUi) g_nativeUi->cancelImport();
+}
+
+void d2dCloseWindowCallback(void*) {
+  if (g_productWindow) PostMessageW(g_productWindow, WM_CLOSE, 0, 0);
+}
+
+void d2dPrePresentCallback(void*, ID3D11Device* device,
+    ID3D11DeviceContext* context, IDXGISwapChain* swapChain,
+    unsigned width, unsigned height) {
+  g_d2dRuntime.render(device, context, swapChain, width, height);
+}
+
 namespace tf2::native::main_internal {
 
 bool toggleProductFullscreen(const char* source) {
@@ -3350,6 +3422,10 @@ bool mouseClickEnd(int button, LPARAM lParam) {
 }
 
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+  // D2D step 2: the startup shell owns mouse/keyboard input only while the
+  // controller is not in the player screen. In every other mode the runtime is
+  // disabled and this returns false without touching the existing routing.
+  if (g_d2dRuntime.handleMessage(window, message, wParam, lParam)) return 0;
   switch (message) {
   case WM_SIZE:
     if (g_renderer) g_renderer->resize(LOWORD(lParam), HIWORD(lParam));
@@ -4418,12 +4494,58 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       }
     }
   }
+  // D2D step 2 (owner 2026-12-03): the shell mode and the startup size have to
+  // be known before the window exists, exactly like --window-size above. This
+  // pre-scan only answers "does this run ask for D2D" and "is it a scripted
+  // capture"; the main argument loop parses the same switch again.
+  bool d2dRequested = false;
+  bool legacyRequested = false;
+  bool scriptedWindow = false;
+  bool scriptedCapture = false;
+  {
+    int preCount = 0;
+    LPWSTR* preArguments = CommandLineToArgvW(GetCommandLineW(), &preCount);
+    for (int i = 1; preArguments && i < preCount; ++i) {
+      const std::wstring argument = preArguments[i];
+      if (argument == L"--hidden-window") scriptedWindow = true;
+      if (argument.rfind(L"--capture", 0) == 0) scriptedCapture = true;
+      if (argument == L"--ui-shell-legacy") legacyRequested = true;
+      if (argument != L"--ui-shell-d2d") continue;
+      if (i + 1 >= preCount) {
+        LocalFree(preArguments);
+        OutputDebugStringW(L"TF2 Demo Player: --ui-shell-d2d needs on or off.\n");
+        return 13;
+      }
+      const std::wstring value = preArguments[i + 1];
+      if (value == L"on") {
+        d2dRequested = true;
+        ++i;
+      } else if (value == L"off") {
+        d2dRequested = false;
+        ++i;
+      } else {
+        LocalFree(preArguments);
+        OutputDebugStringW(L"TF2 Demo Player: --ui-shell-d2d takes on or off and nothing else.\n");
+        return 13;
+      }
+    }
+    if (preArguments) LocalFree(preArguments);
+  }
+  const tf2::native::ShellModeDecision shellMode = tf2::native::resolveShellMode(
+    tf2::native::ShellModeRequest{d2dRequested, legacyRequested,
+      scriptedWindow, scriptedCapture});
+  if (!shellMode.valid) {
+    OutputDebugStringW(L"TF2 Demo Player: --ui-shell-d2d and --ui-shell-legacy cannot both be on.\n");
+    return 13;
+  }
+  g_d2dShellMode = shellMode.mode == tf2::native::ShellMode::D2D;
   HWND window = CreateWindowExW(
     0, className, L"TF2 Demo Player - Native D3D11",
     WS_OVERLAPPEDWINDOW, windowX, windowY, windowWidth, windowHeight,
     nullptr, nullptr, processInstance, nullptr);
   if (!window) return 11;
   g_productWindow = window;
+  if (g_d2dShellMode) applyD2dStartupWindowSize(window);
   {
     RECT createdClient{};
     GetClientRect(window, &createdClient);
@@ -4537,7 +4659,21 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   nativeUi.setTfRoot(persistent.tfRoot);
   g_nativeUi = &nativeUi;
   DragAcceptFiles(window, TRUE);
-  createNativeUiControls(window, processInstance);
+  // D2D step 2: in D2D mode the legacy controls are not created at all, which is
+  // the owner's "retire createNativeUiControls" decision. The legacy path (and
+  // the default, which is legacy) keeps every control it had.
+  if (!g_d2dShellMode) {
+    createNativeUiControls(window, processInstance);
+  } else {
+    tf2::native::D2dRuntimeCallbacks callbacks;
+    callbacks.user = nullptr;
+    callbacks.snapshot = &d2dSnapshotCallback;
+    callbacks.openFile = &d2dOpenFileCallback;
+    callbacks.openRecent = &d2dOpenRecentCallback;
+    callbacks.cancelImport = &d2dCancelImportCallback;
+    callbacks.closeWindow = &d2dCloseWindowCallback;
+    g_d2dRuntime.enable(callbacks, window);
+  }
   // T54: the logs panel is attached AFTER the argument loop, not here. Attached
   // here it copied the options as they stood -- defaults -- because the loop that
   // fills g_logsPanelOptions runs four hundred lines below: every scripted run
@@ -7105,6 +7241,20 @@ bool outlineVertexExtent = false;
     OutputDebugStringW(L"TF2 Demo Player: invalid --ui-shell; it takes on or off and nothing else.\n");
     return 13;
   }
+  if (tf2::native::main_internal::g_cliUiShellD2dRejected > 0) {
+    OutputDebugStringW(L"TF2 Demo Player: invalid --ui-shell-d2d; it takes on or off and nothing else.\n");
+    return 13;
+  }
+  if (tf2::native::main_internal::g_cliUiShellD2d
+      && tf2::native::main_internal::g_cliUiShellLegacy) {
+    OutputDebugStringW(L"TF2 Demo Player: --ui-shell-d2d and --ui-shell-legacy cannot both be on.\n");
+    return 13;
+  }
+  // The legacy switch names the existing Win32 shell explicitly; it must not be
+  // defeated by a later --ui-shell off on the same command line.
+  if (tf2::native::main_internal::g_cliUiShellLegacy) {
+    tf2::native::main_internal::g_cliUiShell = true;
+  }
   renderer.setSettings(persistent.render);
   // D-33b: the budget goes in after the settings, so a --quality preset that
   // replaced RenderSettings wholesale cannot drop the value, and before anything
@@ -7153,6 +7303,13 @@ bool outlineVertexExtent = false;
       persistent.tfRoot = startup.root;
       tf2::native::saveSettings(persistent);
     }
+  }
+  // D2D step 2: the startup window reads TF2 Build/Secondary from the same root
+  // the renderer is about to load. On a first run the controller was built
+  // before AUTOCFG discovered that root, so refresh it here -- D2D mode only, so
+  // every other run's controller state is exactly what it was.
+  if (g_d2dShellMode && !candidates.empty()) {
+    nativeUi.setTfRoot(candidates.front());
   }
   if (arguments) LocalFree(arguments);
   tf2::native::AssetRoot assets;
@@ -10737,6 +10894,9 @@ bool outlineVertexExtent = false;
   const bool captureDeviceRequested = !captureFramePath.empty()
     || !captureSequenceDir.empty() || captureTick >= 0;
   renderer.setDeterministicDeviceScheduling(captureDeviceRequested);
+  // D2D step 2: Direct2D interop needs BGRA support on the shared device. The
+  // flag is off in every non-D2D run, so their device creation is unchanged.
+  renderer.setDirect2DInterop(g_d2dShellMode);
   {
     const RendererHudInitInputs rendererHudInit{
         renderer,
@@ -10754,6 +10914,13 @@ bool outlineVertexExtent = false;
       DestroyWindow(window);
       return 12;
     }
+  }
+  // D2D step 2: the hook is installed only after the device exists and only in
+  // D2D mode. It survives a device-recovery re-initialize because the renderer
+  // object is the same; the runtime re-binds when the raw device pointer moves.
+  if (g_d2dRuntime.enabled()) {
+    renderer.setPrePresentHook(&d2dPrePresentCallback, nullptr);
+    traceFmt("ui: shell mode=d2d switch=--ui-shell-d2d size=940x640");
   }
   // D-95 (J) reading: the flags the device was created with and the adapter it
   // landed on. One line per run, none at all when the trace is closed.
@@ -14688,7 +14855,7 @@ bool outlineVertexExtent = false;
   if (tf2::native::main_internal::g_cliFullscreen) {
     setWindowFullscreen(window, true, g_windowSizePinned, "cli");
   }
-  if (tf2::native::main_internal::g_cliUiShell) {
+  if (tf2::native::main_internal::g_cliUiShell && !g_d2dShellMode) {
     tf2::native::main_internal::initializeUiShell(window, processInstance, &g_keyBinds);
     tf2::native::main_internal::uiShellRefreshTimelineBookmarks(&g_cameraBookmarks);
     tf2::native::main_internal::refreshUiShellRuntimeUi(window, g_playback.enabled,
