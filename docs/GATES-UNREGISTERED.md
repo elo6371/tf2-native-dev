@@ -72,6 +72,7 @@ Classes:
 | `stability-release-check.sh` | segmented | Judges the 19-case stability matrix; the matrix itself is a long isolated sweep, not a daily gate. | Stability sweep; QA owner. |
 | `terrain-blend-check.sh` | segmented | Pins the reference terrain's WorldVertexTransition chain and pixels; map-specific evidence. | R2-4 material acceptance; map renderer owner. |
 | `trajectory-overlay-check.sh` | out-of-scope | Projectile trajectory overlay is a historical feature request, not in the first-release target. | Only if the product owner revives it. |
+| `ui-shell-check.sh` | segmented | S2 UI chrome gate (`--ui-shell on\|off\|bogus`): verifies `planShellLayout` DPI/size containment across 96 cases, Win32 menu/toolbar/statusbar chrome & live `KeyBindTable` shortcut labels, three source mutations, and product `--ui-shell off` frame parity; needs the demo, product exe and host lock. | UI shell S2-S6 work; UI owner. |
 | `userinfo-check.sh` | segmented | Player-identity decoder gate; player-name semantics (I-16) are still open, so this is P3 evidence. | P3 name work; UI/playback owner. |
 | `viewmodel-apply-check.sh` | segmented | T18 applied-pose pixel gate; part of the P4 ViewModel chain. | P4 ViewModel changes; character/weapon owner. |
 | `viewmodel-contract-check.sh` | segmented | First-person projection/attachment/hand-mirror contract; P4 domain gate. | P4 ViewModel changes; character/weapon owner. |

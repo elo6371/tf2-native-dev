@@ -150,6 +150,7 @@ add_executable(tf2_demo_native WIN32
   src/texture2d.cpp
   src/settings_store.cpp
   src/settings_panel.cpp
+  src/ui_shell.cpp
   # T50: the camera director, the named bookmark store and the ONE key table.
   # In the product rather than only in the probe because the probe has to drive
   # the same freeze rule and the same [camera]/[keys] file the product writes; a

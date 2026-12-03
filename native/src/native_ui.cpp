@@ -853,4 +853,55 @@ std::string composePlaybackHudLine(const PlaybackHudLine& fields) {
   return line;
 }
 
+UiShellLayoutPlan planShellLayout(int clientWidth, int clientHeight, float dpiScale,
+    bool playerPanelVisible, bool fullscreen) {
+  UiShellLayoutPlan plan;
+  if (clientWidth <= 0 || clientHeight <= 0 || !(dpiScale > 0.0f) || !std::isfinite(dpiScale)) {
+    return plan;
+  }
+  plan.clientWidth = clientWidth;
+  plan.clientHeight = clientHeight;
+  plan.playerPanelVisible = playerPanelVisible;
+  plan.fullscreen = fullscreen;
+  plan.valid = true;
+
+  auto& tb = plan.rects[static_cast<std::size_t>(UiShellRegionId::Toolbar)];
+  auto& vp = plan.rects[static_cast<std::size_t>(UiShellRegionId::Viewport)];
+  auto& panel = plan.rects[static_cast<std::size_t>(UiShellRegionId::PlayerPanel)];
+  auto& tl = plan.rects[static_cast<std::size_t>(UiShellRegionId::Timeline)];
+  auto& sb = plan.rects[static_cast<std::size_t>(UiShellRegionId::StatusBar)];
+
+  if (fullscreen) {
+    tb = UiRect{0, 0, clientWidth, 0};
+    vp = UiRect{0, 0, clientWidth, clientHeight};
+    panel = UiRect{clientWidth, 0, 0, clientHeight};
+    tl = UiRect{0, clientHeight, clientWidth, 0};
+    sb = UiRect{0, clientHeight, clientWidth, 0};
+    return plan;
+  }
+
+  // Design §1 base metrics at 96 DPI: toolbar=36, timeline=32, statusbar=22, playerPanel=220.
+  const int tbH = (std::min)(scaleDimension(36, dpiScale), clientHeight);
+  tb = UiRect{0, 0, clientWidth, tbH};
+
+  const int remAfterTop = (std::max)(0, clientHeight - tbH);
+  const int sbH = (std::min)(scaleDimension(22, dpiScale), remAfterTop);
+  const int sbY = clientHeight - sbH;
+  sb = UiRect{0, sbY, clientWidth, sbH};
+
+  const int remAfterSb = (std::max)(0, remAfterTop - sbH);
+  const int tlH = (std::min)(scaleDimension(32, dpiScale), remAfterSb);
+  const int tlY = tbH + (remAfterSb - tlH);
+  tl = UiRect{0, tlY, clientWidth, tlH};
+
+  const int midY = tbH;
+  const int midH = (std::max)(0, remAfterSb - tlH);
+  const int panelW = playerPanelVisible
+    ? (std::min)(scaleDimension(220, dpiScale), clientWidth) : 0;
+  const int vpW = (std::max)(0, clientWidth - panelW);
+  vp = UiRect{0, midY, vpW, midH};
+  panel = UiRect{vpW, midY, panelW, midH};
+  return plan;
+}
+
 } // namespace tf2::native
