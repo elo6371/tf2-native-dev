@@ -405,6 +405,15 @@
 > - **性能设计稿**：`PERFORMANCE-OPTIMIZATION-DESIGN-2026-12-03.md` 与 `SNAPSHOT-MODEL-DESIGN-2026-12-03.md` 已入库；三组 per-tick 写入分支（`task/perf-hud`/`perf-entity`/`perf-pose`）已提交但**未完成验证，不合并**。
 > - **新增约束（2026-12-03 所有者指示，待实现）**：**启动器（D2D Startup）阶段不支持全屏**——F11/Alt+Enter 在启动态必须忽略，不进入全屏；全屏只允许在工作区/播放态（S1）。当前实现尚未拦截，列为下一次实现项（`ui_d2d.cpp` 的 `ShellStage::Startup` 分支 + `main.cpp` 全屏快捷键路由）。
 > - **停工记录（2026-12-03）**：所有者指示停工；工作区五轨代理与第二轮性能审计代理已停止，均未产生未提交的产品代码（工作区代理尚未提交）。
+> - **D2D 启动/工作区缺陷修复（2026-12-03 晚，`3240931a`）**：
+>   1. 启动器开档改为**重启进入已验证的 `--demo` 路径**（原地开会话只绑定传输、世界仍是启动时地图，导致 tick 走画面不动、无武器）。
+>   2. 异常行 tick 由服务器 tick 换算为播放 tick（`firstDataNetTick-firstDataEntryTick`），修复点击一律被钳到 endTick。
+>   3. D2D 模式下每帧关闭旧 D3D HUD——左上角 TIME/RED/BLU/NAME 残留消失；工作区由 D2D chrome 接管。
+>   4. 启动器阶段拒绝 F11/Alt+Enter/菜单全屏；全屏仅工作区/播放态。
+>   5. 默认主音量 25%（已有 ui.ini 尊重用户值）。
+>   6. D2D EndDraw 失败会记录（不再只处理 RECREATE_TARGET）；`TF2_D2D_AUTO_DEMO/AUTO_ROW` 为仅环境变量测试钩子。
+>   - 验证：单进程 trace `seek=1050/2710 applied, sceneTick 递增, drawable=1`；启动面板/工作区顶栏 PrintWindow 正常；HUD 文本不再出现。
+>   - 注意：PrintWindow 对 flip-model D3D 世界区域返回陈旧帧，不能用它判断是否冻结；以 trace 的 sceneTick/drawable 为准。
 > - **D2D 启动/工作区实测缺陷（2026-12-03 所有者人眼，待开工修复，按优先级）**：
 >   1. **P0 画面不随 tick 更新**：tick 在走、声音正常，但人物/场景不动。怀疑 D2D Workspace 阶段只做 D2D 合成，world/entity/pose 更新被跳过或只在前一帧应用；也可能是点击跳转后 `applyPlaybackRequest` 只改了 tick 没驱动场景同步。验证：同一 demo 在 Workspace 下间隔 64 tick 抓两帧，SHA 必须不同且实体位置移动；若相同即坐实"只画一次"。
 >   2. **P0 手上无武器**：第一人称默认开，但 Workspace/播放态看不到 viewmodel。需确认该路径是否跳过 viewmodel 绘制（vs 观战视角本就没有武器——若属后者需在 UI 说明并用 POV demo 复核）。验证：同一 tick `--hidden-window` 采集帧与 D2D 窗口帧对比 viewmodel 区域像素。
