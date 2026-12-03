@@ -331,6 +331,15 @@
 > - **S2b（新增，依赖 S2 结构完成）：深色主题实现**。已读取 `TF2_Native_第三版界面.html` 的真实色值：棕黑三层 `#1E1A18`/`#28231F`/`#322C28`、红队 `#B8383B`、蓝队 `#5885A2`、异常红 `#FF5544`、提示黄 `#D9873F`、正常绿 `#8FC25B`。标准 Win32 菜单栏/工具栏/状态栏默认不支持换色，需要走 owner-draw（`WM_MEASUREITEM`/`WM_DRAWITEM` 处理菜单项，工具栏发 `TBSTYLE_CUSTOMERASE`/`NM_CUSTOMDRAW` 自绘按钮，状态栏同样处理 `NM_CUSTOMDRAW`）或者窗口整体用 `DWMWA_USE_IMMERSIVE_DARK_MODE`（仅处理非客户区标题栏变暗，不解决菜单项本身的颜色）；菜单项自绘是主要工作量，工具栏/状态栏相对简单。字体仍用系统默认（TF2 Build/Secondary 字体授权问题见 §9.1 原文“运行时从用户TF2目录读取，不放进仓库”，字体渲染本身属于 S2b 子任务，不单独立项）。
 > - **验收**：OFF 态（`--ui-shell off` 或未到 S6 翻默认前）不受影响；ON 态截屏应观察到菜单栏/工具栏/状态栏背景色匹配上述三层棕黑色值，红蓝队标识元素使用对应队伍色，不再是系统白色默认外观。
 
+> **BUG-UI-2（2026-12-03 16:45 所有者实测截图发现，已读代码确认根因，待修复）**：所有者打包测试 v0.1.0 便携版（`tf2_demo_native.exe`，4,116,480 字节，15:44 编译）截图显示：①旧版 "Open Demo.../Cancel/**Import**/Play-Pause/Stop/< Tick/Tick >/Reverse" 一排散落按钮与新菜单栏/HP/RED/BLU 信息行重叠显示在同一窗口（"Import" 按钮悬浮压在队伍比分行上）；②导入 demo 后状态栏显示 `tick 0/95502`、`cp_process_f12`（说明 demo 已解析，不是完全无反应），但 3D 场景区域纯白无任何几何体渲染（白屏）。
+> **根因（①已读代码确认；②无法在此确认，标 UNVERIFIED）**：
+> ① `main.cpp:4533` 无条件调用 `createNativeUiControls(window, processInstance)`（`main_ui.cpp:397-442`），该函数创建的正是这套 11-22 设计之前的旧版散落按钮（`g_uiOpen`/`g_uiCancel`/`g_uiConfirm`="Import"/`g_uiPlay`/`g_uiStop`/`g_uiBack`/`g_uiForward`/`g_uiReverse` 等，硬编码旧坐标）。`--ui-shell on` 成为默认后（`main.cpp:14688` `initializeUiShell`），新 chrome（菜单栏/工具栏/状态栏/玩家面板）被创建并显示，但`ui_shell.cpp`里仅有的 `ShowWindow` 调用（:903/:919/:936）只管新建的工具栏/状态栏/玩家面板三个控件，**没有任何代码隐藏或销毁旧版按钮**——两套 UI 同时画在同一窗口上。这与本任务清单 S6 自己写的"旧的散落按钮布局保留一个版本供回退"的设计意图矛盾：意图是旧布局应随 `--ui-shell on` 默认而不可见、只在 `--ui-shell off` 时才回退显示，但代码没做这一步切换，等于 S6 的"旧布局退役"只做了一半（新建了 shell，没收起旧控件）。
+> ② 白屏现象本会话无法实机复现确认根因——没有执行权限运行 exe 或抓运行期 trace/日志。有一条相关线索但不足以定论：`docs/reports/MAP-GEOMETRY-LIGHTING-RECHECK-2026-12-03.md` 记录过 `map-geometry-lighting-check.sh` 16 条 FAIL 与旧二进制一致、8 条是"陈旧帧/cull 参考"问题，但那是针对既有门禁录像的诊断，不等同于"全新 release 包、全新地图首次加载"场景，不能照搬为这次白屏的解释；也可能是渲染管线对这个特定 release 构建（CRT 静态链接、着色器内嵌）的某个初始化步骤失败但吞掉了错误。**标 UNVERIFIED，需所有者本机跑一次带 `--trace` 或类似详细日志的版本，把输出贴回才能定位。**
+> **影响范围**：①是 UI 外壳 S6"旧布局退役"步骤缺失，不是测试代码残留，也不是新 bug——从 `--ui-shell` 默认翻转那一刻起就该出现，只是此前都是用命令行测，没人用打包好的便携版实际点开看过;②严重阻断，用户导入 demo 后拿不到任何画面，v0.1 验收标准（"所有者本人能正常使用"）不满足。
+> **修复方向（①）**：在 `main.cpp:14688` 的 `if (tf2::native::main_internal::g_cliUiShell) { ... }` 块里，初始化 UI shell 成功后对 `createNativeUiControls` 创建的全部旧控件句柄调用 `ShowWindow(handle, SW_HIDE)`；并在 `g_cliUiShell` 为 `false`（即 `--ui-shell off`）路径上确保旧控件保持可见（回归基线不能破）。涉及文件 `main.cpp`、`main_ui.cpp`（可能需要新导出一个 `hideLegacyUiControls()`/`showLegacyUiControls(bool)` 函数，比在 main.cpp 里枚举每个句柄更不容易漏）。F 落刀。
+> **修复方向（②）**：所有者本机跑 `tf2_demo_native.exe --tf-root <TF2目录> --demo <该cp_process_f12录像路径> --trace all`（或查 `--help` 确认实际 trace 开关名）附带这次复现用的 demo 文件路径，把完整 stdout/stderr 贴回；如果没有现成的详细 trace 开关，先确认这个 release 包是不是漏链了某个着色器/资源（4,116,480 字节比之前记录的集成构建小很多，需要核实是否资源裁剪出了问题，但这也是推测，需实测验证不能当结论）。
+> **三件套**：①修复后 `--ui-shell off` 回归基线逐字节不变；②`--ui-shell on`（新默认）截屏应只看到新 chrome，无任何旧按钮残留，白屏问题解决后能看到正常渲染画面；③变异测试破坏隐藏调用条件必须让门禁红；`ui-shell-check.sh` 需要补一条断言专门检查旧控件在 on 态下不可见。
+
 14. **P4 玩法特效（治疗束/火焰/Uber/暴击/第一人称发光）默认翻转为 on（2026-12-03 00:46 所有者指示，走三件套重钉）**：
 > **2026-12-03 01:28 所有者排序指示：本项延后到 13 项（UI 外壳）之后执行**；本轮不跑全链验证，由所有者本人手动测试，三件套重钉/门禁注册等自动化验证步骤保留原计划，待所有者安排时再执行。
 > **现状核实（只读，非转述）**：功能本身早在 11-22（P4 批次）就已完整落地，不是待开发项——`native/include/gameplay_effects.h`+`.cpp` 提供纯函数 `readGameplayFx`/`buildGameplayFxDrawList`（不含任何 D3D 类型，可脱离设备用 `temp_effect_probe --gameplay-fx` 自测），`main.cpp` 三处消费点（身体着色、特效列表、第一人称发光）均已接好，渲染器有独立的 `drawGameplayFxPass`（不占叠加层 pass 序号，自己的着色器）。医疗枪治疗束读 `CWeaponMedigun.m_bHealing/m_hHealingTarget`（二次曲线沿视线弯到伤者胸口）；Pyro 火焰读 `CTFFlameThrower.m_iWeaponState`（1/2=喷火，3=气爆）+`m_bCritFire`（56个软粒子，蓝白芯→黄→橙→暗红，暴击偏队伍色35%，气爆为三圈半透明气团）；另有 Uber 队伍金属色、Kritzkrieg 锯齿电弧、第一人称发光。
@@ -351,7 +360,33 @@
      4. 归档动作本身不需要三件套（纯文档移动，不触碰 `native/`、不触碰门禁脚本），但完成后在本条下补「完成记录」写清移动了哪些文件、删除了哪些文件、确认过哪些引用点。
    - **不在本项范围内**：`tools/lockrun.sh` 双实现合并（复查第1条）、`gate-lib.sh` 推广（复查第4条）、GPL 合规扫描工具（复查第7条）——这些是所有者后续另行决定是否立项的独立项，不要在本项顺手做掉。
 
-> **2026-12-03 完成记录（`task/doc15` @ `1886d9e9`）**：
+16. **启动窗口→分析→工作区（设计文档第9节）从未排期，且与 UI 外壳 S1-S6 方案互斥（2026-12-03 17:00 所有者指出"启动窗口和工作区也没做出来"，只读核实后立项，待所有者裁决）**：
+   - **现状核实**：`docs/UI-SHELL-DESIGN-2026-11-22.md` 第9节（11-23 定稿）完整规划了「启动窗口（约940×640，拖入/打开.dem、最近打开列表、分析结果异常列表）→ 点异常跳进工作区 → 工作区（顶部比分、右侧玩家面板+异常列表、底部五条轨道：视角转速曲线/按局时间轴/在场条/异常轨道/逐tick条）→ 逐条复查」完整流程。**数据层已落地**：`native/src/demo_motion_detect.cpp`（卡顿/瞬移/急转检测）、`native/src/demo_match_timeline.cpp`+`native/include/demo_match_timeline.h`（按局时间轴数据）、`native/src/timeline_hud.cpp`+`native/include/timeline_hud.h`（时间轴绘制层）均已实现并接入产品。**但启动窗口本体从未实现**：全仓库搜索 `Direct2D`/`D2D1` 零命中，产品启动后直接进入的是 `main_ui.cpp` 里那套 11-22 之前的老对话框（`createNativeUiControls`，"Open Demo.../Cancel/Import/Play-Pause..."散落按钮），不是设计文档规划的940×640自绘启动窗口；没有"最近打开"列表、没有分析结果异常列表、没有点击跳转。这份设计从11-23定稿至今，和此前发现的 UI 外壳 S1-S6 一样，**完整漏在 11-30 清单大审计之外，从未被排入 Phase 1-4 任何一个阶段**，本项是它第一次正式进入 `MASTER-TASKLIST`。
+   - **真正的问题：第9节原文与 S1-S6 方案互相排斥，不是互补关系**。第9节原文结尾明确写：「启动窗口和工作区的 TF2 外观（棕黑底色、TF2 Build/TF2 Secondary 字体）……需要自绘 UI（Direct2D + DirectWrite），**这部分取代 §1 的 Win32 菜单方案**」。也就是这份设计文档自己的意图是用 Direct2D 自绘界面**整体替换**掉标准 Win32 菜单栏/工具栏/状态栏方案——而 2026-12-03 11:57 刚合入 `task/merge-all` 的 S1-S6（`task/ui-s2`→`task/ui-s6`）走的正是被要求替换掉的那条 Win32 路线，且已经默认开启（`g_cliUiShell` 默认 `true`）。两条路线互斥：不可能同时「用 Win32 菜单栏+工具栏+状态栏」又「用 Direct2D 自绘整个窗口外观」。这个冲突从 11-23 写下那句话起就存在，但从未被任何任务条目处理——S1-S6 批次开工时没人翻到第9节，第9节写下时 S1-S6 还不存在。
+   - **已做的事（只读，不改产品）**：三份当时做的 HTML 交互预览稿原先只存在于对话工作区（会话外不可见，交接的智能体/人工看不到），现已存入仓库 `docs/design-previews/`（`09-1-startup-window.html` 启动窗口、`09-2-anomaly-jump-to-workspace.html` 点异常跳转工作区、`09-3-workspace-review-walkthrough.html` 逐条复查+三条底部轨道样式），供后续任何智能体直接打开查看，不需要重新口述设计。见该目录 `README.md`。
+   - **所有者需要裁决（排入"待拍板"而非直接执行）**：
+     1. **路线选择**——二选一，不能都要：
+        - **方案甲：保留 S1-S6（Win32），废弃第9节的 Direct2D 自绘设想**。代价：第9节里"启动窗口/工作区"的 TF2 风格外观（棕黑底色、TF2 字体）需要重新设计成能在标准 Win32 控件上实现的版本（类似已经做的 S2b owner-draw 深色主题思路），而不是整窗口自绘；三份预览稿里的视觉细节需要重新评估哪些能在 Win32 控件体系下复刻。
+        - **方案乙：按第9节执行，用 Direct2D 自绘启动窗口与工作区，回退/废弃已合入的 S1-S6 Win32 方案**。代价：S1-S6 五个子分支（`task/ui-s2`~`task/ui-s6`）、`ui_shell.cpp`/`ui_shell.h`、相关门禁（`ui-shell-check.sh`）全部作废或改向，是已完成工作量的报废，且需要重新从零实现自绘窗口（标题栏、控件、分析扫描流程）。
+        - **方案丙（折中，未经所有者确认，仅供参考）**：S1-S6 的菜单栏/工具栏/状态栏继续服务"播放器工作区"内的操作；启动阶段（选择/分析 .dem）单独用一个轻量 Direct2D 欢迎窗口，两者衔接而非互斥——但这需要重新核实第9节"取代§1"那句话是否还适用，相当于否定设计文档原意，所有者需要明确认可才能走这条路。
+     2. **若选方案甲或丙**：异常检测的数据层（`demo_motion_detect.cpp`/`demo_match_timeline.cpp`）已经就位，缺的只是 UI 呈现层——异常列表、点击跳转、工作区五条底部轨道（视角转速/在场条/逐tick条三条尚未接 UI，仅时间轴+异常轨道已接）需要排期实现，用 Win32/owner-draw 方式还是维持原定的部分自绘（如轨道这类图形密集区域本就更适合自绘，不冲突"外壳用Win32"的决定）需要所有者一并确认。
+     3. **若选方案乙**：需要先给出 S1-S6 回退/报废的具体执行计划（哪些提交revert、哪些门禁脚本删除或改写），不能一句话移除——`task/merge-all` 已经是12-03 11:57集成过的状态，F 需要重新梳理依赖关系。
+   - **本项不自动触发任何代码改动**，等所有者裁决路线后再拆解为具体实现任务单。
+
+> **2026-12-03 17:03 所有者裁决：选方案乙——按第9节/预览稿执行，Direct2D 自绘启动窗口与工作区；S1-S6 Win32 外壳方案废弃**。所有者原话"我要的UI设计和你的预览版一样"，即以 `docs/design-previews/09-1/09-2/09-3` 三份预览稿与 `docs/UI-SHELL-DESIGN-2026-11-22.md` 第9节为准，不是上面列的方案甲（保留Win32）或丙（折中）。
+> **后续执行步骤（待排期，本次仅记录裁决，不直接动代码）**：
+> 1. **S1-S6 回退范围核实（只读任务，先于任何改动）**：列出 `task/ui-s2`→`task/ui-s6` 五个子分支的合入提交（`276d2159`→`7991f1a0`、`bd9f2617`→`6358eccc`、`4b691a2e`→`fccc304c`、`9de32e3d`→`9e383448`、`5babd084`→`d15afbe3`，均已在 `44f4d1aa` 集成），以及 `ui_shell.cpp`/`ui_shell.h`/`ui_strings.cpp`、`ui-shell-check.sh` 门禁的完整文件清单；确认哪些产物（如 S1 全屏切换、S4 的 `demo_match_timeline`/时间轴数据层）是第9节自绘方案仍要复用的，不属于"要回退"的范围——**数据层不动，只回退/废弃 Win32 呈现层**。
+> 2. **`g_cliUiShell` 默认值与接线点**：`main.cpp:14688` 的 `if (g_cliUiShell) { initializeUiShell(...) }` 整块在新方案下不再是默认路径；是直接删除调用还是保留开关供回退期对照，由 F 评估后决定，需要保留至少一次可验证的"回退前最终状态"记录（如 tag 或分支）以防裁决后续有变。
+> 3. **BUG-UI-2（本清单第13项，旧按钮与新菜单重叠、白屏）随本次裁决自然消解**：该 bug 的根因是 Win32 旧控件与 S2-S6 新 chrome 并存未隐藏；若 S1-S6 整体废弃，不需要再单独修"隐藏旧控件"这一步，但 `main.cpp:4533` 的 `createNativeUiControls` 本身（真正的旧版"Open Demo.../Import"等按钮）在自绘方案下也要同步废弃或仅保留为开发期调试入口，不能让它在新窗口里继续创建和显示。白屏（②）的根因此前标 `UNVERIFIED`，自绘重做后需要重新验证是否还存在，不能假定随 UI 重做自动解决。
+> 4. **实现顺序建议**（仿第9节 §9.4 原定顺序，结合已完成的数据层重新排）：
+>    - 第一步：Direct2D/DirectWrite 渲染基础设施——新窗口类/消息循环是否复用现有 `wWinMain`、还是新开一个独立启动窗口进程/窗口再切换到现有播放窗口，需要先出设计文档（参照 G0 系列"先设计再动"的先例），**不要直接在 main.cpp 里改**。
+>    - 第二步：启动窗口（09-1）——拖入/打开.dem、最近打开列表（`ui.ini` 的 `recentDemo0..7`）、分析扫描（复用已有的 `--analysis-scan`/`demo_motion_detect`/`demo_match_timeline`，数据层已就位只需接 UI）、异常列表渲染。
+>    - 第三步：点异常跳转工作区（09-2）——复用现有的 tick 跳转机制（`g_nativeUi`/`playback_state`），接自绘列表的点击事件。
+>    - 第四步：工作区五条底部轨道——时间轴与异常轨道的**数据+部分绘制层已落地**（`timeline_hud.cpp`），视角转速曲线、在场条、逐tick条三条仍缺 UI；09-3 预览稿的视觉样式是这步的参照。
+>    - 第五步：逐条复查流程（09-3）——0.25×慢放→倒数3-2-1→停留1秒→1×播放2秒的播放速率控制状态机，新建小文件（仿 `animation_gesture.h`/`viewmodel_switch.h` 的独立小文件模式）。
+> 5. **三件套适用性**：这是 UI 呈现层重做，不是渲染世界几何/光照的功能开关，像素级 OFF/ON pin 对比意义有限（没有"OFF态"概念——新窗口就是唯一入口）；验收方式参照本清单第13项已定的"所有者人眼实测"（而非 verify-all 像素断言），但仍需保证：①不破坏现有播放/相机/HUD 等已验收功能的底层调用；②变异测试（如破坏 recentDemo 读取或异常列表数据绑定）必须让相关门禁红；③新窗口自身需要至少一个自检脚本（参照 `native_ui_probe.exe --self-test` 的模式）证明基本渲染不崩溃。
+> 6. **工作量提示（供排期参考，非所有者已确认的估算）**：这是从零实现一套 Direct2D 窗口与控件体系，并行废弃掉刚合入的五个 S1-S6 分支的工作量，不是小改动；建议所有者在正式派工前，先让一个只读子智能体核实"数据层到底多少可以直接复用、UI层到底要新写多少"给出更准的工时估算，而不是直接按当前列的五步开工。
+
 > - **删除（仓库外，非 git；删前记录 size/sha256/mtime）**：
 >   - `D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md`：size=135186，sha256=`612686b6f6b3525f219384da8c28a3d847bf6fd752d97b5fa377cf08dd15775a`，mtime=2026-11-30 17:39:17 +0800。
 >   - `D:/TF2_Native_Delivery/handoff/PROJECT-STATUS-2026-11-30.md`：size=11312，sha256=`3c6a914616387e530cf99929f5ea82606b73ac55b1174632a16805e755db2309`，mtime=2026-11-30 17:35:33 +0800。
@@ -362,6 +397,12 @@
 >   - `_shared`：`/d/TF2_Native_Worktrees/_shared/lt2-wip-ref/native_renderer.h:2272` 注释引用仓库内主清单，不涉及 handoff 路径。
 > - **引用更新**：`docs/G0-1-DESIGN.md:251` 的 `CURRENT-BLOCKERS-2026-11-29.md` 路径已改为 `docs/reports/archive/CURRENT-BLOCKERS-2026-11-29.md`。`MASTER-TASKLIST.md` 与 `OWNER-RULING-2026-12-02.md`（本基线无此文件；检查了 `t117-merge` 旁支副本）对四个移动文件均无引用。
 > - **零死链复核**：全仓库 re-grep 四个移动文件名，仓库内唯一引用为 `docs/G0-1-DESIGN.md`（已改）；`docs/PROJECT-STATUS-2026-11-30.md:99/:134` 指向 `D:/TF2_Native_Delivery/handoff/2026-11-28/CURRENT-BLOCKERS-2026-11-29.md`（仍存在，非本次移动对象，未改）。无 live script 引用已删文件。
+
+> **2026-12-03 18:40 执行记录（F）**：
+> - **家族 pin 规则修正**：`repin-two-families.sh` 与 a8/a11/a12/lt-clean-matte 门禁统一加 `--ui-shell off`。原因：Win32 外壳使客户区少 20px，复现帧 1264×661（登记 681），pin 门禁误红；复跑 alpha `68fc0c59…`/beta `4dc4f051…` SAME（colors 29295/26990），A11 门禁复跑 PASS。
+> - **发布级缺陷修复（`79566e21`）**：饰品默认开使实体网格表 96 满（player 44 / weapon 43 / overlay 9），新网格拒绝把 `lastError_` 写成 `E_OUTOFMEMORY`，设备错误策略在首帧前 `exit 3`。改为独立 `lastRefusal_`（缓存上限，非设备故障），计数器与 trace 保留；A11 复跑 `foot rows=2369` PASS，容量拒绝不再退出。
+> - **D2D 方案乙进度**：七项决策已记录（`f5bf50c5`）；Direct2D 基础设施 + 940×640 启动窗口已合入（`0dbdd18f`/`9ed7658b`），`--ui-shell-d2d on` 默认关（legacy/采集路径不变），`d2d_shell_probe --self-test` 174 项与 smoke PASS，截屏 `D:\tmp-d2d-evidence\d2d-startup.png`。
+> - **性能设计稿**：`PERFORMANCE-OPTIMIZATION-DESIGN-2026-12-03.md` 与 `SNAPSHOT-MODEL-DESIGN-2026-12-03.md` 已入库；三组 per-tick 写入分支（`task/perf-hud`/`perf-entity`/`perf-pose`）已提交但**未完成验证，不合并**。
 
 ### Phase 4（M2 → M7 发布收口）
 | 里程碑 | 触发条件 | 目标时间 |
