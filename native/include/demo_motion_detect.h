@@ -58,6 +58,13 @@ struct MotionDetectThresholds {
   // retained ones against the demo's player_death events, which is what separates a
   // respawn from a warp; that correlation is not available here.
   std::size_t teleportMaxReported = 32;
+  // A respawn moves a player from where he died to the spawn room -- thousands of
+  // units in one step, indistinguishable from a warp in the entity stream alone.
+  // The census records every player m_lifeState change, so the detector demotes a
+  // step whose entity was dead at the step, or died and came back alive within this
+  // window (18 s at 66.7 tick/s), instead of listing the respawn as a teleport.
+  // Measured on the two SourceTV demos: 703 and 959 candidates, almost all respawns.
+  std::int32_t respawnWindowTicks = 1200;
   // A flick shot is a sharp turn, and a sharp turn is what a viewer is watching for
   // when the shot lands. It is a HINT -- drawn on the turn-rate curve, never a red
   // entry in the anomaly list -- because the census cannot tell a flick from a snap
@@ -90,6 +97,7 @@ struct MotionDetectReport {
   std::size_t teleports = 0;
   std::size_t sharpTurns = 0;
   std::size_t sceneResets = 0;      // ticks demoted because too many entities jumped
+  std::size_t respawnsDemoted = 0;  // steps demoted because the player was dead/respawning
   std::size_t teleportCandidates = 0;  // steps above the per-tick floor, before grouping
   std::size_t teleportsOmitted = 0;    // detected, not reported (see teleportMaxReported)
 };

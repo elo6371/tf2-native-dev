@@ -86,6 +86,27 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
     if (entry.second > thresholds.teleportSceneResetEntities) ++report.sceneResets;
   }
 
+  // A respawn is a death and a return to life; the census's life edges are the only
+  // place that transition exists. A step is demoted when the player was dead at the
+  // step, or came back alive within the window after a death edge.
+  std::map<std::int32_t, std::vector<const DemoMotionLifeEdge*>> lifeByEntity;
+  for (const DemoMotionLifeEdge& edge : census.lifeEdges) {
+    lifeByEntity[edge.entity].push_back(&edge);
+  }
+  const auto demoteRespawn = [&](std::int32_t entity, std::int32_t tick) {
+    const auto found = lifeByEntity.find(entity);
+    if (found == lifeByEntity.end()) return false;
+    const auto& edges = found->second;  // census keeps them in tick order
+    const auto after = std::upper_bound(edges.begin(), edges.end(), tick,
+        [](std::int32_t value, const DemoMotionLifeEdge* edge) { return value < edge->tick; });
+    if (after == edges.begin()) return false;
+    const DemoMotionLifeEdge* last = *(after - 1);
+    if (last->life != 0) return true;
+    if (after - 1 == edges.begin()) return false;
+    const DemoMotionLifeEdge* previous = *(after - 2);
+    return previous->life != 0 && tick - previous->tick <= thresholds.respawnWindowTicks;
+  };
+
   std::vector<MotionAnomaly> teleports;
   std::map<std::int32_t, std::vector<TeleportStep>> perEntity;
   for (const DemoMotionRate& rate : census.moveRates) {
@@ -93,6 +114,10 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
     ++report.teleportCandidates;
     const auto jumpers = jumpersPerTick.find(rate.tick);
     if (jumpers != jumpersPerTick.end() && jumpers->second > thresholds.teleportSceneResetEntities) continue;
+    if (demoteRespawn(rate.entity, rate.tick)) {
+      ++report.respawnsDemoted;
+      continue;
+    }
     TeleportStep step;
     step.tick = rate.tick;
     step.perTick = static_cast<double>(rate.perTick);
@@ -192,9 +217,9 @@ std::vector<std::string> formatMotionDetectLines(const MotionDetectReport& repor
       num(report.thresholds.sharpTurnDegPerTick).c_str());
   lines.emplace_back(buffer);
   std::snprintf(buffer, sizeof(buffer),
-      "motion-detect dataPackets=%zu stalls=%zu teleports=%zu sharpTurns=%zu sceneResets=%zu candidates=%zu omitted=%zu",
+      "motion-detect dataPackets=%zu stalls=%zu teleports=%zu sharpTurns=%zu sceneResets=%zu respawns=%zu candidates=%zu omitted=%zu",
       report.dataPackets, report.stalls, report.teleports, report.sharpTurns,
-      report.sceneResets, report.teleportCandidates, report.teleportsOmitted);
+      report.sceneResets, report.respawnsDemoted, report.teleportCandidates, report.teleportsOmitted);
   lines.emplace_back(buffer);
   for (const MotionAnomaly& anomaly : report.anomalies) {
     std::snprintf(buffer, sizeof(buffer),
