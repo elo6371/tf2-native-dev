@@ -4507,6 +4507,13 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     }
   }
   auto persistent = tf2::native::loadSettings();
+  // AUTOCFG: settings.ini lives beside the executable when that directory is
+  // writable, so a portable package keeps its configuration in the software
+  // folder. The fallback to %LOCALAPPDATA% is recorded here (the trace is the
+  // only place a double-click run can say it).
+  traceFmt("settings: path=%s storage=%s",
+    tf2::native::settingsPath().u8string().c_str(),
+    tf2::native::settingsStorageName(tf2::native::settingsStorage()));
   // SET-1 (wiring for F): an ini that asked for the first-person bundle seeds
   // the runtime here, before the argument loop below -- a flag passed on the
   // command line therefore still wins over the stored value, and a legacy file
@@ -7113,43 +7120,39 @@ bool outlineVertexExtent = false;
   }
   // The native shell uses the installed TF2 `tf` directory as its first
   // resource boundary; Demo header parsing and the first resource selection pass are active.
-  std::vector<std::filesystem::path> candidates = {
-    L"D:\\SteamLibrary\\steamapps\\common\\Team Fortress 2\\tf",
-    L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Team Fortress 2\\tf",
-    L"C:\\Program Files\\Steam\\steamapps\\common\\Team Fortress 2\\tf",
-  };
+  std::vector<std::filesystem::path> candidates;
   if (!commandTfRoot.empty()) {
     // An explicit command-line root is an operator decision. Do not silently
     // switch to another Steam installation when that path is moved or missing.
-    // The Steam-library candidates below are therefore NOT appended in this
-    // branch: with them in the list, findInstalled silently connects the
-    // D:\SteamLibrary install whenever the operator's path is missing or
-    // moved -- the wrong-path use this comment promises not to do. T4
-    // reproduced exactly that: --tf-root pointing at a nonexistent directory
-    // still started with the Steam install connected, and the window title
-    // read as if the TF2 resources were fine. A valid explicit root is
-    // unaffected: it is the only candidate here, so findInstalled either
-    // returns it or the program reports the root as missing.
+    // The search below is therefore NOT run in this branch: with another
+    // install in the list, findInstalled silently connects the D:\SteamLibrary
+    // install whenever the operator's path is missing or moved -- the
+    // wrong-path use this comment promises not to do. T4 reproduced exactly
+    // that: --tf-root pointing at a nonexistent directory still started with
+    // the Steam install connected, and the window title read as if the TF2
+    // resources were fine. A valid explicit root is unaffected: it is the only
+    // candidate here, so findInstalled either returns it or the program reports
+    // the root as missing.
     candidates = {commandTfRoot};
   } else {
-    if (!persistent.tfRoot.empty()) {
-      candidates.insert(candidates.begin(), persistent.tfRoot);
+    // AUTOCFG (owner 2026-12-03): no --tf-root means an ordinary double-click.
+    // Search the ordered candidate list the helper builds, remember the answer
+    // so the next launch is instant, and refuse with a window (not a console)
+    // when there is nothing to connect to.
+    const auto startup = tf2::native::resolveStartupTfRoot(
+      autoTfRootCandidates(tf2::native::executableDirectory(), persistent.tfRoot), {});
+    if (!startup.found) {
+      if (arguments) LocalFree(arguments);
+      showTfRootMissingPopup(startup.searched);
+      return 17;
     }
-    wchar_t* steamRoot = nullptr;
-    size_t steamRootLength = 0;
-    if (_wdupenv_s(&steamRoot, &steamRootLength, L"STEAM_DIR") == 0 && steamRoot) {
-      candidates.emplace_back(std::filesystem::path(steamRoot)
-        / L"steamapps\\common\\Team Fortress 2\\tf");
-      free(steamRoot);
+    candidates = {startup.root};
+    if (persistent.tfRoot != startup.root) {
+      // Same "asked" discipline as the other persisted keys: only a root this
+      // run discovered is written, and it goes through the one ini writer.
+      persistent.tfRoot = startup.root;
+      tf2::native::saveSettings(persistent);
     }
-    std::vector<std::filesystem::path> steamRoots = {
-      L"C:\\Program Files (x86)\\Steam",
-      L"C:\\Program Files\\Steam",
-      L"D:\\SteamLibrary",
-    };
-    addSteamRegistryRoots(steamRoots);
-    const auto steamCandidates = tf2::native::AssetRoot::steamLibraryCandidates(steamRoots);
-    candidates.insert(candidates.end(), steamCandidates.begin(), steamCandidates.end());
   }
   if (arguments) LocalFree(arguments);
   tf2::native::AssetRoot assets;
