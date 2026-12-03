@@ -80,6 +80,15 @@
 - **DB-3 `.text` 重钉**（`tools/db3-text-pin.txt`）：本批产品源码变化后为新 `50f8ad6a…`（原 `6bb88252…`）；`--pin-only --require-pin` PASS。
 - **A8 8 向混合**：代理仍在队列中（长时间锁竞争），未合入。
 
+### 2026-12-03 v0.1.0 发布候选（RC）
+
+- **版本**：`0.1.0`（`versionCode=100`，`VERSION.txt` + `.identity` 随包；`--version` 实测 `sourceTree=107a6abd`）。
+- **便携包**：`C:\Users\Administrator\Desktop\TF2-Demo-Player-Portable\` 与同名 `.zip`（1.9 MB）；含 exe、VERSION、README、RELEASE-NOTES、LICENSE、THIRD-PARTY-NOTICES、run.bat、identity。复制到包目录后冒烟运行 `rc=0` 并出帧。
+- **本批新增合入**：UI S2b 深色主题（`107a6abd`，owner-draw 菜单/工具栏/状态栏，`UI-SHELL=PASS`，off pin SAME）；P4 玩法特效默认开（`7e19b2f2`）；D-21 step 28 Step A 诊断（`f58bc569`，默认关、Step 28 仍 SKIP）；文档治理（`e66ca3d0`）。
+- **发布说明**：`docs/reports/V0.1.0-RELEASE-NOTES-2026-12-03.md`。
+- **按所有者 14:03 裁决**：本批以**人眼实测**为验收；`verify-all`（43 步）/`verify-release`（21 步）全链仍延后，不作为本批闸门。
+- **发布前剩余**：M2 clean-matte 默认确认（owner）、M3 基线目视（owner）、M4/M5 第二台 Windows（12-05 前）、M6/M7 v0.1.0 正式 Release（12-23~28）；D-21 step 13/28 具名 SKIP 与既有输入/仪器红（不阻断手动体验）。
+
 ## 2. 本轮代码与文档审计揪出的阻断缺陷（P0 立即返工清单）
 
 > **2026-11-30 22:30 状态**：本表全部 Phase 1 缺陷（`BUG-LT3-1/2/3`、`BUG-LT4-1/2`、`BUG-LT2-1/2`、`BUG-CH-1`）均已关闭并合入，见 §3；未验证残留见 §3 表下的「待证项」。
