@@ -26,7 +26,34 @@ namespace {
 const char* kDefaultRoot = "E:/demo测试/demos_tf_maps";
 
 std::string g_root = kDefaultRoot;
+bool g_rootExplicit = false;
 std::string g_imageOverride;
+
+std::string narrowUtf8(const std::wstring& wide) {
+  if (wide.empty()) return {};
+  const int needed = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+    static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+  if (needed <= 0) return {};
+  std::string out(static_cast<std::size_t>(needed), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+    static_cast<int>(wide.size()), &out[0], needed, nullptr, nullptr);
+  return out;
+}
+
+std::string bundledBasemapRoot() {
+  wchar_t modulePath[MAX_PATH]{};
+  const DWORD len = GetModuleFileNameW(nullptr, modulePath, static_cast<DWORD>(std::size(modulePath)));
+  if (len == 0 || len >= std::size(modulePath)) return {};
+  const std::filesystem::path exeDir = std::filesystem::path(modulePath).parent_path();
+  std::error_code ec;
+  for (const wchar_t* sub : {L"demos_tf_maps", L"basemaps"}) {
+    const auto dir = exeDir / sub;
+    if (std::filesystem::exists(dir / L"boundaries.json", ec) && !ec) {
+      return narrowUtf8(dir.wstring());
+    }
+  }
+  return {};
+}
 
 bool widenUtf8(const std::string& text, std::wstring& out) {
   if (text.empty()) return false;
@@ -247,6 +274,13 @@ bool readNumberMember(const JsonValue* object, const char* name, double& out) {
 }
 
 void loadBoundaries() {
+  if (!g_rootExplicit) {
+    const std::string bundled = bundledBasemapRoot();
+    if (!bundled.empty() && g_root != bundled) {
+      g_root = bundled;
+      g_boundaries = BoundaryTable{};
+    }
+  }
   if (g_boundaries.loaded && g_boundaries.root == g_root) return;
   g_boundaries = BoundaryTable{};
   g_boundaries.root = g_root;
@@ -293,6 +327,7 @@ std::unordered_map<std::string, CacheEntry> g_cache;  // mapName -> entry
 }  // namespace
 
 void basemapSetRoot(const std::string& root) {
+  g_rootExplicit = true;
   if (g_root == root) return;
   g_root = root;
   g_boundaries = BoundaryTable{};
