@@ -495,27 +495,33 @@ else
     fi
 
     run_product default
+    run_product on_plain --ui-shell on
     run_product off --ui-shell off
     run_product on --ui-shell on --ui-shell-select-player 0 --analysis-scan
     def_rc=$(cat "$OUT/default.rc" 2>/dev/null || echo 1)
+    onp_rc=$(cat "$OUT/on_plain.rc" 2>/dev/null || echo 1)
     off_rc=$(cat "$OUT/off.rc" 2>/dev/null || echo 1)
     on_rc=$(cat "$OUT/on.rc" 2>/dev/null || echo 1)
     def_sha=$(sha_of "$OUT/default.bmp")
+    onp_sha=$(sha_of "$OUT/on_plain.bmp")
     off_sha=$(sha_of "$OUT/off.bmp")
     on_sha=$(sha_of "$OUT/on.bmp")
 
-    if [ "$def_rc" -eq 0 ] && [ "$off_rc" -eq 0 ] && [ "$on_rc" -eq 0 ] \
-        && [ -n "$def_sha" ] && [ "$def_sha" = "$off_sha" ] && [ -n "$on_sha" ]; then
-      say_ok "B default and --ui-shell off byte-identical ($off_sha), --ui-shell on rc=0"
+    LEGACY_SHA="a3051ef4ba4f8c840e4536b8427a088967fd0b5f6a0e95f812854d5973d8d187"
+    if [ "$def_rc" -eq 0 ] && [ "$onp_rc" -eq 0 ] && [ "$off_rc" -eq 0 ] && [ "$on_rc" -eq 0 ] \
+        && [ -n "$def_sha" ] && [ "$def_sha" = "$onp_sha" ] \
+        && [ "$off_sha" = "$LEGACY_SHA" ] && [ "$def_sha" != "$off_sha" ]; then
+      say_ok "B S6 default matches --ui-shell on ($def_sha), --ui-shell off matches legacy pin ($off_sha)"
     else
-      say_fail "B product capture mismatch (def_rc=$def_rc off_rc=$off_rc on_rc=$on_rc def=$def_sha off=$off_sha on=$on_sha)"
+      say_fail "B S6 default/on/off mismatch (def=$def_sha onp=$onp_sha off=$off_sha legacy=$LEGACY_SHA rc=$def_rc/$onp_rc/$off_rc/$on_rc)"
     fi
 
-    if grep -qa 'ui: shell active=1 toolbar=1 statusbar=1' "$OUT/on.trace" \
+    if grep -qa 'ui: shell active=1 toolbar=1 statusbar=1' "$OUT/default.trace" \
+        && grep -qa 'ui: shell active=1 toolbar=1 statusbar=1' "$OUT/on.trace" \
         && ! grep -qa 'ui: shell active=1' "$OUT/off.trace"; then
-      say_ok "B trace reports ui: shell active=1 only when --ui-shell on"
+      say_ok "B trace reports ui: shell active=1 by default & --ui-shell on, absent on --ui-shell off"
     else
-      say_fail "B trace missing expected ui: shell active=1 split"
+      say_fail "B trace missing expected S6 ui: shell active=1 split"
     fi
 
     if grep -qa 'ui: shell player-panel rows=[1-9]' "$OUT/on.trace" \

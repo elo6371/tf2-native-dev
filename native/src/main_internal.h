@@ -424,8 +424,8 @@ bool uiControlsUnchanged(
 bool updateNativeUiControls(HWND window);
 void createNativeUiControls(HWND window, HINSTANCE instance);
 
-// S2 (docs/UI-SHELL-DESIGN-2026-11-22.md): optional Chrome shell (--ui-shell on).
-inline bool g_cliUiShell = false;
+// S2/S6 (docs/UI-SHELL-DESIGN-2026-11-22.md): Chrome shell defaults ON (--ui-shell off restores legacy layout).
+inline bool g_cliUiShell = true;
 inline int g_cliUiShellRejected = 0;
 inline bool g_cliUiShellPlayerPanel = true;
 inline int g_cliUiShellSelectPlayer = -1;
