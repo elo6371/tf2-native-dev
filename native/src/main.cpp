@@ -3207,6 +3207,9 @@ bool dispatchUiShellCommand(HWND window, int id) {
     break;
   case tf2::native::kMenuViewHudToggle:
     g_hud.setEnabled(!g_hud.settings().enabled);
+    if (tf2::native::main_internal::uiShellFullscreenActive()) {
+      tf2::native::main_internal::toggleUiShellOverlayVisible();
+    }
     hudApplyRects(window);
     hudUpdateStatus(window);
     hudPublishTrace(window);
@@ -3324,6 +3327,7 @@ constexpr int kMouseClickSlopPixels = 4;
 constexpr std::uint64_t kMouseClickMaxMs = 400;
 struct MouseClickState { bool down = false; int x = 0; int y = 0; std::uint64_t ms = 0; };
 MouseClickState g_mouseClick[2];
+bool g_shellBarClickConsumed = false;
 
 void mouseClickBegin(int button, LPARAM lParam) {
   MouseClickState& state = g_mouseClick[button];
@@ -3389,6 +3393,64 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     // T54: the panel's splitter. Consumed only when the press landed on the
     // splitter, so ordinary left clicks still reach the default procedure.
     if (tf2::native::logsPanelMouse(window, message, wParam, lParam)) return 0;
+    if (message == WM_LBUTTONUP && g_shellBarClickConsumed) {
+      g_shellBarClickConsumed = false;
+      return 0;
+    }
+    if (message == WM_LBUTTONDOWN) {
+      const int fsClickX = static_cast<int>(static_cast<short>(LOWORD(lParam)));
+      const int fsClickY = static_cast<int>(static_cast<short>(HIWORD(lParam)));
+      const auto fsHit = tf2::native::main_internal::hitTestUiShellFullscreen(fsClickX, fsClickY);
+      if (fsHit.kind != tf2::native::UiShellFullscreenHitKind::None) {
+        g_shellBarClickConsumed = true;
+        tf2::native::main_internal::notifyUiShellFullscreenMouseMove(fsClickX, fsClickY);
+        const char* kindName = "none";
+        std::int32_t traceTick = g_playback.tick;
+        switch (fsHit.kind) {
+          case tf2::native::UiShellFullscreenHitKind::ExitFullscreen:
+            kindName = "exit-fullscreen";
+            tf2::native::main_internal::toggleProductFullscreen("overlay-button");
+            break;
+          case tf2::native::UiShellFullscreenHitKind::PlayPause:
+            kindName = "play-pause";
+            dispatchUiShellCommand(window, tf2::native::kMenuPlayPause);
+            break;
+          case tf2::native::UiShellFullscreenHitKind::StepBack:
+            kindName = "step-back";
+            dispatchUiShellCommand(window, tf2::native::kMenuPlaySecBack);
+            break;
+          case tf2::native::UiShellFullscreenHitKind::StepForward:
+            kindName = "step-forward";
+            dispatchUiShellCommand(window, tf2::native::kMenuPlaySecForward);
+            break;
+          case tf2::native::UiShellFullscreenHitKind::Slower:
+            kindName = "slower";
+            dispatchUiShellCommand(window, tf2::native::kMenuPlaySlower);
+            break;
+          case tf2::native::UiShellFullscreenHitKind::Faster:
+            kindName = "faster";
+            dispatchUiShellCommand(window, tf2::native::kMenuPlayFaster);
+            break;
+          case tf2::native::UiShellFullscreenHitKind::Track:
+            kindName = "track";
+            traceTick = fsHit.scrubTick;
+            if (g_playback.enabled) {
+              tf2::native::PlaybackRequest req;
+              req.kind = tf2::native::PlaybackRequestKind::Scrub;
+              req.tick = fsHit.scrubTick;
+              req.source = "ui-shell-bar";
+              req.textFieldFocused = g_textFieldFocused;
+              applyPlaybackRequest(req);
+            }
+            break;
+          default:
+            break;
+        }
+        traceFmt("ui: shell fullscreen-bar click kind=%s x=%d y=%d tick=%d",
+          kindName, fsClickX, fsClickY, static_cast<int>(traceTick));
+        return 0;
+      }
+    }
     // A3b (section 9 line 238): a left press on the match timeline is a seek, and on the
     // per-tick row it is a seek to THAT tick. Checked before the pane and player-click
     // logic so a press on the strip scrubs instead of switching the watched player, and
@@ -3490,6 +3552,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   case WM_MOUSEMOVE:
     // T54: a splitter drag owns the mouse until the button comes up.
     if (tf2::native::logsPanelMouse(window, message, wParam, lParam)) return 0;
+    tf2::native::main_internal::notifyUiShellFullscreenMouseMove(
+      static_cast<int>(static_cast<short>(LOWORD(lParam))),
+      static_cast<int>(static_cast<short>(HIWORD(lParam))));
     if (g_orbiting && g_renderer) {
       const POINT current{static_cast<int>(static_cast<short>(LOWORD(lParam))), static_cast<int>(static_cast<short>(HIWORD(lParam)))};
       const float deltaX = static_cast<float>(current.x - g_lastMouse.x);
@@ -3876,6 +3941,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
           traceFmt("hud: keys dispatch action=%s", action.c_str());
           if (action == "hud.toggle") {
             g_hud.setEnabled(!g_hud.settings().enabled);
+            if (tf2::native::main_internal::uiShellFullscreenActive()) {
+              tf2::native::main_internal::toggleUiShellOverlayVisible();
+            }
           } else if (action == "hud.preview") {
             g_hud.setPreview(!g_hud.settings().preview);
             g_hud.setEnabled(g_hud.settings().preview);
@@ -20645,8 +20713,11 @@ bool outlineVertexExtent = false;
     // lenses (chaseCameraActive is the same predicate the body-hiding rule
     // uses), so neither may draw the crosshair even when g_cameraMode still
     // reports FirstPerson. --first-person off and --hud-off suppress it.
+    const bool shellFsHudHidden = tf2::native::main_internal::uiShellFullscreenActive()
+      && !tf2::native::main_internal::uiShellFullscreenHudVisible();
     hudSetCrosshairActive(g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
-      && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson && !hudOffCli,
+      && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson && !hudOffCli
+      && !shellFsHudHidden,
       window);
     {
       FramePanels framePanels{window, nativeUi, hudState, currentEntityStates,

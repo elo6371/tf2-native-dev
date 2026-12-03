@@ -107,11 +107,20 @@ enum class UiTextId {
   PanelClassSpy,
   PanelStatusDead,
 
+  OverlayExitFullscreen,
+  OverlayShortcutHint,
+  OverlayKillLabel,
+  OverlayUberLabel,
+  OverlayHpLabel,
+
   Count,
 };
 
 // Returns the localized Chinese label for `id`. Never returns null or empty.
 const wchar_t* uiText(UiTextId id);
+
+// Converts `uiText(id)` to UTF-8 for D3D HUD rendering without duplicating tables.
+std::string uiTextUtf8(UiTextId id);
 
 // Appends "\t<shortcut>" to `uiText(labelId)` when `shortcut` is non-empty,
 // so Win32 menu items always show live rebound hotkeys on the right column.

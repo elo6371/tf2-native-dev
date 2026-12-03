@@ -54,6 +54,13 @@ tf2::native::MatchTimelineReport g_shellMatchTimeline;
 std::int32_t g_shellTotalPlaybackTicks = 0;
 const tf2::native::CameraBookmarkStore* g_shellBookmarks = nullptr;
 tf2::native::UiShellTimelineMarkerTable g_shellMarkerTable;
+std::uint64_t g_shellFullscreenLastMoveMs = 0;
+bool g_shellFullscreenMoveInit = false;
+int g_shellFullscreenLastMouseX = -1;
+int g_shellFullscreenLastMouseY = -1;
+bool g_shellFullscreenHoverPinned = false;
+tf2::native::UiShellFullscreenBarLayout g_shellFullscreenBarLayout;
+float g_shellFullscreenBarAlpha = 0.0f;
 
 // I3c: the listbox is filled from the same rows the product prints, and only when the
 // rows change -- LB_ADDSTRING on every frame would reset the scroll position and the
@@ -611,6 +618,8 @@ bool setWindowFullscreen(HWND window, bool wanted, bool sizePinned, const char* 
     SetWindowPos(window, HWND_TOP, target.left, target.top,
       target.right - target.left, target.bottom - target.top,
       SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    // Wait: reset S5 fullscreen bar idle timer when entering fullscreen.
+    resetUiShellFullscreenBarFade();
     applyUiLayout(window);
     ++g_fullscreen.enters;
     RECT client{};
@@ -814,7 +823,7 @@ void refreshUiShellRuntimeUi(HWND window, bool hasDemo, bool minimapOpen,
   checks.reverse = state.reverse;
   checks.muted = state.muted;
   checks.fullscreen = windowFullscreen();
-  checks.hudVisible = g_hud.settings().enabled;
+  checks.hudVisible = checks.fullscreen ? g_uiShellOverlayVisible : g_hud.settings().enabled;
   checks.hudPreview = g_hud.settings().preview;
   checks.minimapOpen = minimapOpen;
   checks.outlineEnabled = outlineEnabled;
@@ -909,4 +918,86 @@ bool uiShellHandleTimelineCustomDraw(LPARAM lParam, LRESULT& result) {
 std::size_t uiShellTimelineUberCount() { return g_shellMarkerTable.uberCount; }
 std::size_t uiShellTimelineKillCount() { return g_shellMarkerTable.killCount; }
 std::size_t uiShellTimelineBookmarkCount() { return g_shellMarkerTable.bookmarkCount; }
+
+void resetUiShellFullscreenBarFade() {
+  g_shellFullscreenLastMoveMs = GetTickCount64();
+  g_shellFullscreenMoveInit = true;
+}
+
+void notifyUiShellFullscreenMouseMove(int clientX, int clientY) {
+  if (!uiShellFullscreenActive()) {
+    g_shellFullscreenHoverPinned = false;
+    return;
+  }
+  const bool inBar = g_shellFullscreenBarLayout.valid
+    && clientX >= g_shellFullscreenBarLayout.barX
+    && clientX < (g_shellFullscreenBarLayout.barX + g_shellFullscreenBarLayout.barW)
+    && clientY >= g_shellFullscreenBarLayout.barY
+    && clientY < (g_shellFullscreenBarLayout.barY + g_shellFullscreenBarLayout.barH);
+  if (!g_shellFullscreenMoveInit || clientX != g_shellFullscreenLastMouseX
+      || clientY != g_shellFullscreenLastMouseY || inBar) {
+    g_shellFullscreenLastMouseX = clientX;
+    g_shellFullscreenLastMouseY = clientY;
+    g_shellFullscreenLastMoveMs = GetTickCount64();
+    g_shellFullscreenMoveInit = true;
+  }
+  g_shellFullscreenHoverPinned = inBar;
+}
+
+void toggleUiShellOverlayVisible() {
+  g_uiShellOverlayVisible = !g_uiShellOverlayVisible;
+}
+
+bool uiShellFullscreenActive() {
+  return uiShellActive() && windowFullscreen();
+}
+
+bool uiShellFullscreenHudVisible() {
+  return g_uiShellOverlayVisible;
+}
+
+bool uiShellAutoBroadcastEnabled(bool hudBroadcastCli) {
+  return hudBroadcastCli || (uiShellFullscreenActive() && g_uiShellOverlayVisible);
+}
+
+tf2::native::UiShellFullscreenHit hitTestUiShellFullscreen(int clientX, int clientY) {
+  if (!uiShellFullscreenActive() || !uiShellFullscreenHudVisible()
+      || g_shellFullscreenBarAlpha <= 0.05f) {
+    return {};
+  }
+  return tf2::native::hitTestUiShellFullscreenBar(
+    g_shellFullscreenBarLayout, clientX, clientY, g_shellTotalPlaybackTicks);
+}
+
+const tf2::native::MatchTimelineReport& uiShellMatchTimeline() {
+  return g_shellMatchTimeline;
+}
+
+const tf2::native::UiShellTimelineMarkerTable& uiShellTimelineMarkers() {
+  return g_shellMarkerTable;
+}
+
+std::int32_t uiShellTotalPlaybackTicks() {
+  return g_shellTotalPlaybackTicks;
+}
+
+std::uint64_t uiShellFullscreenBarIdleMs() {
+  if (!g_shellFullscreenMoveInit) {
+    g_shellFullscreenLastMoveMs = GetTickCount64();
+    g_shellFullscreenMoveInit = true;
+  }
+  const std::uint64_t now = GetTickCount64();
+  return now >= g_shellFullscreenLastMoveMs ? (now - g_shellFullscreenLastMoveMs) : 0;
+}
+
+bool uiShellFullscreenBarHoverPinned() {
+  return g_shellFullscreenHoverPinned;
+}
+
+void uiShellSetFullscreenBarLayout(
+    const tf2::native::UiShellFullscreenBarLayout& layout,
+    float alpha) {
+  g_shellFullscreenBarLayout = layout;
+  g_shellFullscreenBarAlpha = alpha;
+}
 }  // namespace tf2::native::main_internal

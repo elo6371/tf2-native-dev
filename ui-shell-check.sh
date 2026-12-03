@@ -317,6 +317,82 @@ int main() {
     tf2::native::drawUiShellTimelineMarkers(hostDc, ctrlRc, chanRc, markers);
     if (hostDc) ReleaseDC(host, hostDc);
 
+    // S5: fullscreen overlay idle fade, killfeed (max 5, 6s TTL), hit-test, and HUD hide.
+    const float a0 = tf2::native::computeUiShellBarAlpha(0, false, false);
+    const float a2000 = tf2::native::computeUiShellBarAlpha(2000, false, false);
+    const float a2100 = tf2::native::computeUiShellBarAlpha(2100, false, false);
+    const float a2200 = tf2::native::computeUiShellBarAlpha(2200, false, false);
+    const float aPaused = tf2::native::computeUiShellBarAlpha(5000, true, false);
+    const float aPinned = tf2::native::computeUiShellBarAlpha(5000, false, true);
+    check(a0 > 0.99f && a2000 > 0.99f && a2100 > 0.45f && a2100 < 0.55f
+        && a2200 < 0.001f && aPaused > 0.99f && aPinned > 0.99f,
+      "fullscreen-bar-alpha-idle-fade");
+
+    tf2::native::MatchTimelineReport kfReport;
+    for (int ki = 0; ki < 7; ++ki) {
+      tf2::native::MatchTimelineKill kk;
+      kk.playbackTick = 500 + ki * 60;  // 500, 560, 620, 680, 740, 800, 860
+      kk.attackerTeam = (ki % 2 == 0) ? 2 : 3;
+      kk.attackerName = "Attacker";
+      kk.victimName = "Victim";
+      kk.weapon = "scattergun";
+      kfReport.kills.push_back(kk);
+    }
+    const auto kfRows = tf2::native::buildUiShellKillfeedRows(kfReport, 900, 66.6667);
+    check(kfRows.size() == 5 && kfRows[0].playbackTick == 860 && kfRows[4].playbackTick == 620,
+      "fullscreen-killfeed-max5-newest-first");
+    const auto kfExpired = tf2::native::buildUiShellKillfeedRows(kfReport, 1400, 66.6667);
+    check(kfExpired.empty(), "fullscreen-killfeed-6s-ttl");
+
+    const auto fsBar = tf2::native::layoutUiShellFullscreenBar(1920, 1080);
+    const int midTrackX = fsBar.trackX + fsBar.trackW / 2;
+    const int midTrackY = fsBar.trackY + fsBar.trackH / 2;
+    const auto hitTrack = tf2::native::hitTestUiShellFullscreenBar(fsBar, midTrackX, midTrackY, 2000);
+    bool allButtonsHit = fsBar.valid && fsBar.barH == 96 && fsBar.buttons.size() == 6;
+    for (const auto& btn : fsBar.buttons) {
+      const auto bh = tf2::native::hitTestUiShellFullscreenBar(
+        fsBar, btn.x + btn.w / 2, btn.y + btn.h / 2, 2000);
+      if (bh.kind != btn.kind) allButtonsHit = false;
+    }
+    const auto hitMiss = tf2::native::hitTestUiShellFullscreenBar(fsBar, 10, fsBar.barY - 20, 2000);
+    check(allButtonsHit && hitTrack.kind == tf2::native::UiShellFullscreenHitKind::Track
+        && hitTrack.scrubTick >= 995 && hitTrack.scrubTick <= 1005
+        && hitMiss.kind == tf2::native::UiShellFullscreenHitKind::None,
+      "fullscreen-bar-hit-test-buttons-and-track");
+
+    tf2::native::UiShellFullscreenOverlayInput fsIn;
+    fsIn.clientW = 1920;
+    fsIn.clientH = 1080;
+    fsIn.hudVisible = true;
+    fsIn.broadcastActive = true;
+    fsIn.playbackTick = 900;
+    fsIn.totalPlaybackTicks = 2000;
+    fsIn.playing = true;
+    fsIn.speed = 1.0;
+    fsIn.barIdleMs = 0;
+    fsIn.redScoreKnown = true;
+    fsIn.redScore = 3;
+    fsIn.bluScoreKnown = true;
+    fsIn.bluScore = 2;
+    fsIn.observedName = "Med";
+    fsIn.observedTeam = 2;
+    fsIn.observedClass = 5;
+    fsIn.observedHealthKnown = true;
+    fsIn.observedHealth = 150;
+    fsIn.observedChargeKnown = true;
+    fsIn.observedChargePercent = 87;
+    fsIn.timeline = &kfReport;
+    fsIn.markers = &markers;
+    const auto fsDrawVis = tf2::native::composeUiShellFullscreenOverlay(fsIn);
+    fsIn.barIdleMs = 2500;
+    const auto fsDrawFaded = tf2::native::composeUiShellFullscreenOverlay(fsIn);
+    fsIn.hudVisible = false;
+    const auto fsDrawHidden = tf2::native::composeUiShellFullscreenOverlay(fsIn);
+    check(!fsDrawVis.shapes.empty() && fsDrawVis.killfeedCount == 5 && fsDrawVis.barAlpha > 0.99f
+        && fsDrawFaded.barAlpha < 0.01f && fsDrawFaded.shapes.size() < fsDrawVis.shapes.size()
+        && fsDrawHidden.shapes.empty(),
+      "fullscreen-overlay-hud-toggle-and-fade");
+
     tf2::native::destroyUiShellChrome(host, chrome);
     DestroyWindow(host);
     UnregisterClassW(wc.lpszClassName, instance);
@@ -460,6 +536,57 @@ else
     else
       say_fail "B S4 timeline markers count mismatch ($tm_line)"
     fi
+
+    run_product_fullscreen() {
+      local name="$1"
+      shift
+      local trace="$OUT/$name.trace"
+      local log="$OUT/$name.log"
+      local ini="$ISO_DIR/$name-settings.ini"
+      local ui_ini="$ISO_DIR/$name-ui.ini"
+      local bmp="$OUT/$name.bmp"
+      rm -f "$trace" "$bmp" "$log"
+      cp "$ROOT/native/tests/fixtures/gate-settings.ini" "$ini"
+      : > "$ui_ini"
+      env -u TF2_NATIVE_WINDOW_SIZE \
+      TF2_NATIVE_TRACE="$(cygpath -m "$trace")" \
+      "$PRODUCT" \
+        --settings-file "$(cygpath -w "$ini")" \
+        --ui-settings-file "$(cygpath -w "$ui_ini")" \
+        --tf-root "$(cygpath -w "$TF")" \
+        --demo "$(cygpath -w "$DEMO")" \
+        --fullscreen on \
+        --hidden-window --audio-disabled \
+        --quality standard \
+        --capture-tick 64161 --playback-speed 8 \
+        --capture-frame "$(cygpath -w "$bmp")" "$@" > "$log" 2>&1
+      echo "$?" > "$OUT/$name.rc"
+    }
+
+    run_product_fullscreen fs_off_hudoff --ui-shell off --hud-off
+    run_product_fullscreen fs_on_hudoff --ui-shell on --hud-off
+    run_product_fullscreen fs_off --ui-shell off
+    run_product_fullscreen fs_on --ui-shell on
+    fs_off_hudo_rc=$(cat "$OUT/fs_off_hudoff.rc" 2>/dev/null || echo 1)
+    fs_on_hudo_rc=$(cat "$OUT/fs_on_hudoff.rc" 2>/dev/null || echo 1)
+    fs_off_rc=$(cat "$OUT/fs_off.rc" 2>/dev/null || echo 1)
+    fs_on_rc=$(cat "$OUT/fs_on.rc" 2>/dev/null || echo 1)
+    if [ "$fs_off_hudo_rc" -eq 0 ] && [ "$fs_on_hudo_rc" -eq 0 ] \
+        && [ -f "$OUT/fs_off_hudoff.bmp" ] && [ -f "$OUT/fs_on_hudoff.bmp" ] \
+        && [ "$(sha_of "$OUT/fs_off_hudoff.bmp")" = "$(sha_of "$OUT/fs_on_hudoff.bmp")" ]; then
+      say_ok "B S5 fullscreen --hud-off byte-identical between --ui-shell off and on"
+    else
+      say_fail "B S5 fullscreen --hud-off parity failed (rc=$fs_off_hudo_rc/$fs_on_hudo_rc)"
+    fi
+    fs_trace=$(grep -a 'ui: shell fullscreen-overlay active=1' "$OUT/fs_on.trace" | tail -1 || true)
+    if [ "$fs_off_rc" -eq 0 ] && [ "$fs_on_rc" -eq 0 ] \
+        && [ -n "$fs_trace" ] \
+        && [ "$(sha_of "$OUT/fs_on.bmp")" != "$(sha_of "$OUT/fs_off.bmp")" ] \
+        && [ "$(sha_of "$OUT/fs_on.bmp")" != "$(sha_of "$OUT/fs_on_hudoff.bmp")" ]; then
+      say_ok "B S5 fullscreen overlay active ($fs_trace)"
+    else
+      say_fail "B S5 fullscreen overlay missing or unaltered ($fs_trace)"
+    fi
   fi
 fi
 
@@ -526,6 +653,10 @@ run_mutation "m4-broken-panel-entity" "$UI_SHELL_CPP" \
 run_mutation "m5-drop-timeline-kills" "$UI_SHELL_CPP" \
   "table.killCount = timeline.kills.size();" \
   "table.killCount = 0; (void)timeline;"
+
+run_mutation "m6-drop-fullscreen-overlay" "$UI_SHELL_CPP" \
+  "if (!input.hudVisible || input.clientW < 320 || input.clientH < 240) {" \
+  "if (true) { (void)input;"
 
 restore_sources
 if [ "$(sha_of "$UI_SHELL_CPP")" = "$SHELL_ORIG_SHA" ] \

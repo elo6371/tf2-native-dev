@@ -5,6 +5,7 @@
 #include <commctrl.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <iterator>
 #include <string>
@@ -663,6 +664,406 @@ void drawUiShellTimelineMarkers(HDC hdc, const RECT& controlRect, const RECT& ch
   if (bluBrush) DeleteObject(bluBrush);
   if (neutralBrush) DeleteObject(neutralBrush);
   if (bookmarkBrush) DeleteObject(bookmarkBrush);
+}
+
+namespace {
+
+void pushOverlayRect(std::vector<UiShellOverlayShape>& out, float x, float y, float w, float h,
+    float r, float g, float b, float a) {
+  if (w <= 0.0f || h <= 0.0f || a <= 0.005f) return;
+  UiShellOverlayShape shape;
+  shape.isText = false;
+  shape.x = x;
+  shape.y = y;
+  shape.w = w;
+  shape.h = h;
+  shape.colour[0] = r;
+  shape.colour[1] = g;
+  shape.colour[2] = b;
+  shape.colour[3] = a;
+  shape.filled = true;
+  out.push_back(std::move(shape));
+}
+
+void pushOverlayText(std::vector<UiShellOverlayShape>& out, float x, float y, float pixelSize,
+    const std::string& text, float r, float g, float b, float a,
+    UiShellOverlayAlign align = UiShellOverlayAlign::Left,
+    float maxWidth = 0.0f,
+    UiShellOverlayFont font = UiShellOverlayFont::UiSemiBold) {
+  if (text.empty() || a <= 0.005f) return;
+  UiShellOverlayShape shape;
+  shape.isText = true;
+  shape.x = x;
+  shape.y = y;
+  shape.w = maxWidth;
+  shape.h = pixelSize;
+  shape.colour[0] = r;
+  shape.colour[1] = g;
+  shape.colour[2] = b;
+  shape.colour[3] = a;
+  shape.text = text;
+  shape.font = font;
+  shape.pixelSize = pixelSize;
+  shape.align = align;
+  shape.maxWidth = maxWidth;
+  out.push_back(std::move(shape));
+}
+
+void teamRgb(std::int32_t team, float& r, float& g, float& b) {
+  if (team == 2) {
+    r = 0.90f;
+    g = 0.28f;
+    b = 0.25f;
+  } else if (team == 3) {
+    r = 0.30f;
+    g = 0.56f;
+    b = 0.94f;
+  } else {
+    r = 0.78f;
+    g = 0.78f;
+    b = 0.80f;
+  }
+}
+
+std::string classLabelUtf8(std::int32_t cls) {
+  switch (cls) {
+    case 1: return uiTextUtf8(UiTextId::PanelClassScout);
+    case 2: return uiTextUtf8(UiTextId::PanelClassSniper);
+    case 3: return uiTextUtf8(UiTextId::PanelClassSoldier);
+    case 4: return uiTextUtf8(UiTextId::PanelClassDemoman);
+    case 5: return uiTextUtf8(UiTextId::PanelClassMedic);
+    case 6: return uiTextUtf8(UiTextId::PanelClassEngineer);
+    case 7: return uiTextUtf8(UiTextId::PanelClassHeavy);
+    case 8: return uiTextUtf8(UiTextId::PanelClassPyro);
+    case 9: return uiTextUtf8(UiTextId::PanelClassSpy);
+    default: return uiTextUtf8(UiTextId::PanelClassUnknown);
+  }
+}
+
+std::string formatTimeMmSs(double seconds) {
+  const int totalSec = (std::max)(0, static_cast<int>(std::floor(seconds + 0.001)));
+  char buf[32]{};
+  std::snprintf(buf, sizeof(buf), "%d:%02d", totalSec / 60, totalSec % 60);
+  return std::string(buf);
+}
+
+}  // namespace
+
+float computeUiShellBarAlpha(std::uint64_t idleMs, bool paused, bool pinnedVisible) {
+  constexpr std::uint64_t kFadeDelayMs = 2000;
+  constexpr std::uint64_t kFadeDurationMs = 200;
+  if (paused || pinnedVisible || idleMs <= kFadeDelayMs) return 1.0f;
+  if (idleMs >= kFadeDelayMs + kFadeDurationMs) return 0.0f;
+  const std::uint64_t remaining = (kFadeDelayMs + kFadeDurationMs) - idleMs;
+  return static_cast<float>(remaining) / static_cast<float>(kFadeDurationMs);
+}
+
+std::vector<UiShellKillfeedEntry> buildUiShellKillfeedRows(
+    const MatchTimelineReport& timeline,
+    std::int32_t playbackTick,
+    double tickRate) {
+  constexpr double kKillfeedTtlSeconds = 6.0;
+  constexpr double kKillfeedFadeSeconds = 0.5;
+  constexpr std::size_t kMaxKillfeedRows = 5;
+
+  const double rate = tickRate > 1.0 ? tickRate : 66.6667;
+  std::vector<UiShellKillfeedEntry> active;
+  for (std::size_t i = timeline.kills.size(); i > 0 && active.size() < kMaxKillfeedRows; --i) {
+    const MatchTimelineKill& kill = timeline.kills[i - 1];
+    if (kill.playbackTick > playbackTick) continue;
+    const double age = static_cast<double>(playbackTick - kill.playbackTick) / rate;
+    if (age > kKillfeedTtlSeconds) continue;
+    UiShellKillfeedEntry row;
+    row.playbackTick = kill.playbackTick;
+    row.attackerTeam = kill.attackerTeam;
+    row.attackerName = kill.attackerName;
+    row.victimName = kill.victimName;
+    row.weapon = kill.weapon;
+    row.ageSeconds = static_cast<float>(age);
+    if (age <= (kKillfeedTtlSeconds - kKillfeedFadeSeconds)) {
+      row.alpha = 1.0f;
+    } else {
+      const double rem = (std::max)(0.0, kKillfeedTtlSeconds - age);
+      row.alpha = static_cast<float>(rem / kKillfeedFadeSeconds);
+    }
+    active.push_back(std::move(row));
+  }
+  return active;
+}
+
+UiShellFullscreenBarLayout layoutUiShellFullscreenBar(int clientW, int clientH) {
+  UiShellFullscreenBarLayout layout;
+  if (clientW < 320 || clientH < 240) return layout;
+
+  const double scale = (std::clamp)(static_cast<double>(clientH) / 1080.0, 0.6667, 1.0);
+  const int barH = static_cast<int>(std::lround(96.0 * scale));
+  const int padX = static_cast<int>(std::lround(24.0 * scale));
+  const int trackH = (std::max)(8, static_cast<int>(std::lround(12.0 * scale)));
+  const int trackYOffset = static_cast<int>(std::lround(14.0 * scale));
+  const int rowGap = static_cast<int>(std::lround(10.0 * scale));
+
+  layout.valid = true;
+  layout.barX = 0;
+  layout.barY = clientH - barH;
+  layout.barW = clientW;
+  layout.barH = barH;
+  layout.trackX = padX;
+  layout.trackY = layout.barY + trackYOffset;
+  layout.trackW = (std::max)(120, clientW - 2 * padX);
+  layout.trackH = trackH;
+
+  const int btnY = layout.trackY + layout.trackH + rowGap;
+  const int btnH = (std::max)(22, barH - (btnY - layout.barY) - static_cast<int>(std::lround(8.0 * scale)));
+  const int btnGap = static_cast<int>(std::lround(8.0 * scale));
+  const int btnW = (std::max)(42, static_cast<int>(std::lround(52.0 * scale)));
+  const int playBtnW = (std::max)(52, static_cast<int>(std::lround(64.0 * scale)));
+
+  int cursorX = padX;
+  layout.buttons.push_back({UiShellFullscreenHitKind::StepBack, cursorX, btnY, btnW, btnH, "-1s"});
+  cursorX += btnW + btnGap;
+  layout.buttons.push_back({UiShellFullscreenHitKind::PlayPause, cursorX, btnY, playBtnW, btnH, "Play"});
+  cursorX += playBtnW + btnGap;
+  layout.buttons.push_back({UiShellFullscreenHitKind::StepForward, cursorX, btnY, btnW, btnH, "+1s"});
+  cursorX += btnW + btnGap;
+  layout.buttons.push_back({UiShellFullscreenHitKind::Slower, cursorX, btnY, btnW, btnH, "-0.5x"});
+  cursorX += btnW + btnGap;
+  layout.buttons.push_back({UiShellFullscreenHitKind::Faster, cursorX, btnY, btnW, btnH, "+0.5x"});
+
+  const int exitW = (std::max)(96, static_cast<int>(std::lround(136.0 * scale)));
+  const int exitX = (std::max)(cursorX + btnGap, clientW - padX - exitW);
+  layout.buttons.push_back({UiShellFullscreenHitKind::ExitFullscreen, exitX, btnY, exitW, btnH,
+    uiTextUtf8(UiTextId::OverlayExitFullscreen)});
+  return layout;
+}
+
+UiShellFullscreenHit hitTestUiShellFullscreenBar(
+    const UiShellFullscreenBarLayout& layout,
+    int x,
+    int y,
+    std::int32_t totalPlaybackTicks) {
+  UiShellFullscreenHit hit;
+  if (!layout.valid) return hit;
+
+  for (const auto& btn : layout.buttons) {
+    if (x >= btn.x && x < (btn.x + btn.w) && y >= btn.y && y < (btn.y + btn.h)) {
+      hit.kind = btn.kind;
+      return hit;
+    }
+  }
+
+  constexpr int kTrackPadY = 6;
+  if (layout.trackW > 0 && x >= layout.trackX && x <= (layout.trackX + layout.trackW)
+      && y >= (layout.trackY - kTrackPadY) && y <= (layout.trackY + layout.trackH + kTrackPadY)) {
+    const double frac = (std::clamp)(
+      static_cast<double>(x - layout.trackX) / static_cast<double>(layout.trackW), 0.0, 1.0);
+    hit.kind = UiShellFullscreenHitKind::Track;
+    hit.scrubTick = totalPlaybackTicks > 0
+      ? static_cast<std::int32_t>(std::lround(frac * static_cast<double>(totalPlaybackTicks)))
+      : 0;
+    return hit;
+  }
+  return hit;
+}
+
+UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
+    const UiShellFullscreenOverlayInput& input) {
+  UiShellFullscreenOverlayDraw draw;
+  if (!input.hudVisible || input.clientW < 320 || input.clientH < 240) {
+    return draw;
+  }
+
+  draw.barLayout = layoutUiShellFullscreenBar(input.clientW, input.clientH);
+  draw.barAlpha = computeUiShellBarAlpha(input.barIdleMs, !input.playing, input.barPinnedVisible);
+  const double scale = (std::clamp)(static_cast<double>(input.clientH) / 1080.0, 0.6667, 1.0);
+  const float margin = static_cast<float>(std::lround(16.0 * scale));
+  const double rate = input.tickRate > 1.0 ? input.tickRate : 66.6667;
+
+  // 1. Compact score & round clock header when broadcast HUD is not already painting the top bar.
+  if (!input.broadcastActive) {
+    const float headerW = static_cast<float>(std::lround(380.0 * scale));
+    const float headerH = static_cast<float>(std::lround(40.0 * scale));
+    const float headerX = (static_cast<float>(input.clientW) - headerW) * 0.5f;
+    const float headerY = static_cast<float>(std::lround(14.0 * scale));
+    pushOverlayRect(draw.shapes, headerX, headerY, headerW, headerH, 0.055f, 0.065f, 0.085f, 0.80f);
+    pushOverlayRect(draw.shapes, headerX, headerY, 5.0f, headerH, 0.30f, 0.56f, 0.94f, 0.95f);
+    pushOverlayRect(draw.shapes, headerX + headerW - 5.0f, headerY, 5.0f, headerH,
+      0.90f, 0.28f, 0.25f, 0.95f);
+
+    const float scoreFont = static_cast<float>(std::lround(18.0 * scale));
+    const float clockFont = static_cast<float>(std::lround(17.0 * scale));
+    const std::string bluText = "BLU " + (input.bluScoreKnown ? std::to_string(input.bluScore) : "?");
+    const std::string redText = (input.redScoreKnown ? std::to_string(input.redScore) : "?") + " RED";
+    const std::string clkText = input.roundClockKnown
+      ? formatTimeMmSs(input.roundClockSeconds) + (input.roundTimerPaused ? " [PAUSE]" : "")
+      : formatTimeMmSs(static_cast<double>(input.playbackTick) / rate);
+    pushOverlayText(draw.shapes, headerX + 16.0f, headerY + (headerH - scoreFont) * 0.5f,
+      scoreFont, bluText, 0.65f, 0.82f, 1.0f, 1.0f, UiShellOverlayAlign::Left,
+      110.0f, UiShellOverlayFont::UiBold);
+    pushOverlayText(draw.shapes, headerX + headerW * 0.5f, headerY + (headerH - clockFont) * 0.5f,
+      clockFont, clkText, 0.96f, 0.96f, 0.98f, 1.0f, UiShellOverlayAlign::Center,
+      130.0f, UiShellOverlayFont::UiBold);
+    pushOverlayText(draw.shapes, headerX + headerW - 16.0f, headerY + (headerH - scoreFont) * 0.5f,
+      scoreFont, redText, 1.0f, 0.68f, 0.66f, 1.0f, UiShellOverlayAlign::Right,
+      110.0f, UiShellOverlayFont::UiBold);
+  }
+
+  // 2. Top-right killfeed (up to 5 recent kills, 6s TTL).
+  if (input.timeline) {
+    const auto rows = buildUiShellKillfeedRows(*input.timeline, input.playbackTick, rate);
+    draw.killfeedCount = rows.size();
+    const float rowH = static_cast<float>(std::lround(24.0 * scale));
+    const float rowGap = static_cast<float>(std::lround(4.0 * scale));
+    const float rowW = static_cast<float>(std::lround(320.0 * scale));
+    const float fontPx = static_cast<float>(std::lround(13.0 * scale));
+    const float rightX = static_cast<float>(input.clientW) - margin;
+    float y = static_cast<float>(std::lround(14.0 * scale));
+
+    for (const auto& row : rows) {
+      const float a = row.alpha;
+      const float rx = rightX - rowW;
+      pushOverlayRect(draw.shapes, rx, y, rowW, rowH, 0.055f, 0.065f, 0.085f, 0.76f * a);
+
+      float ar = 0.8f, ag = 0.8f, ab = 0.8f;
+      teamRgb(row.attackerTeam, ar, ag, ab);
+      pushOverlayRect(draw.shapes, rx, y, 3.0f, rowH, ar, ag, ab, 0.95f * a);
+
+      const std::string attacker = row.attackerName.empty() ? "World" : row.attackerName;
+      const std::string weaponTag = row.weapon.empty()
+        ? uiTextUtf8(UiTextId::OverlayKillLabel)
+        : row.weapon;
+      const std::string victim = row.victimName.empty() ? "?" : row.victimName;
+      const std::string line = attacker + " [" + weaponTag + "] " + victim;
+      pushOverlayText(draw.shapes, rx + 10.0f, y + (rowH - fontPx) * 0.5f, fontPx,
+        line, ar, ag, ab, a, UiShellOverlayAlign::Left, rowW - 16.0f,
+        UiShellOverlayFont::UiSemiBold);
+      y += rowH + rowGap;
+    }
+  }
+
+  // 3. Bottom-left observed player bar (HP, class, Uber%) & bottom-right shortcut hint.
+  const float barTop = static_cast<float>(draw.barLayout.valid ? draw.barLayout.barY : input.clientH);
+  const float cardH = static_cast<float>(std::lround(52.0 * scale));
+  const float cardW = static_cast<float>(std::lround(280.0 * scale));
+  const float cardY = barTop - cardH - static_cast<float>(std::lround(10.0 * scale));
+  if (!input.observedName.empty() || input.observedHealthKnown || input.observedClass > 0) {
+    pushOverlayRect(draw.shapes, margin, cardY, cardW, cardH, 0.055f, 0.065f, 0.085f, 0.78f);
+    float tr = 0.7f, tg = 0.7f, tb = 0.75f;
+    teamRgb(input.observedTeam, tr, tg, tb);
+    pushOverlayRect(draw.shapes, margin, cardY, 4.0f, cardH, tr, tg, tb, 0.95f);
+
+    const float titlePx = static_cast<float>(std::lround(14.0 * scale));
+    const float metaPx = static_cast<float>(std::lround(13.0 * scale));
+    const std::string playerTitle = (input.observedName.empty() ? "?" : input.observedName)
+      + " · " + classLabelUtf8(input.observedClass);
+    pushOverlayText(draw.shapes, margin + 12.0f, cardY + 6.0f, titlePx,
+      playerTitle, 0.95f, 0.96f, 0.98f, 1.0f, UiShellOverlayAlign::Left,
+      cardW - 20.0f, UiShellOverlayFont::UiBold);
+
+    std::string statLine = uiTextUtf8(UiTextId::OverlayHpLabel) + " "
+      + (input.observedHealthKnown ? std::to_string(input.observedHealth) : std::string("?"));
+    if (input.observedChargeKnown) {
+      statLine += "  |  " + uiTextUtf8(UiTextId::OverlayUberLabel) + " "
+        + std::to_string(input.observedChargePercent) + "%";
+    }
+    pushOverlayText(draw.shapes, margin + 12.0f, cardY + 28.0f, metaPx,
+      statLine, 0.78f, 0.92f, 0.72f, 1.0f, UiShellOverlayAlign::Left,
+      cardW - 20.0f, UiShellOverlayFont::UiSemiBold);
+  }
+
+  const float hintPx = static_cast<float>(std::lround(13.0 * scale));
+  pushOverlayText(draw.shapes, static_cast<float>(input.clientW) - margin,
+    barTop - hintPx - static_cast<float>(std::lround(10.0 * scale)),
+    hintPx, uiTextUtf8(UiTextId::OverlayShortcutHint), 0.85f, 0.88f, 0.93f, 0.90f,
+    UiShellOverlayAlign::Right, 420.0f, UiShellOverlayFont::UiSemiBold);
+
+  // 4. Bottom fullscreen D3D playback bar (auto-fades after 2s idle).
+  if (draw.barLayout.valid && draw.barAlpha > 0.01f) {
+    const float a = draw.barAlpha;
+    const UiShellFullscreenBarLayout& bar = draw.barLayout;
+    pushOverlayRect(draw.shapes, static_cast<float>(bar.barX), static_cast<float>(bar.barY),
+      static_cast<float>(bar.barW), static_cast<float>(bar.barH), 0.045f, 0.055f, 0.075f, 0.84f * a);
+    pushOverlayRect(draw.shapes, static_cast<float>(bar.barX), static_cast<float>(bar.barY),
+      static_cast<float>(bar.barW), 1.0f, 0.35f, 0.40f, 0.48f, 0.65f * a);
+
+    // Track background + progress fill.
+    pushOverlayRect(draw.shapes, static_cast<float>(bar.trackX), static_cast<float>(bar.trackY),
+      static_cast<float>(bar.trackW), static_cast<float>(bar.trackH), 0.16f, 0.18f, 0.22f, 0.92f * a);
+    const double progress = input.totalPlaybackTicks > 0
+      ? (std::clamp)(static_cast<double>(input.playbackTick)
+          / static_cast<double>(input.totalPlaybackTicks), 0.0, 1.0)
+      : 0.0;
+    const float fillW = static_cast<float>(std::lround(progress * static_cast<double>(bar.trackW)));
+    pushOverlayRect(draw.shapes, static_cast<float>(bar.trackX), static_cast<float>(bar.trackY),
+      fillW, static_cast<float>(bar.trackH), 0.30f, 0.62f, 0.96f, 0.95f * a);
+
+    // S4 timeline markers along the fullscreen scrub track.
+    if (input.markers && bar.trackW > 0) {
+      const int right = bar.trackX + bar.trackW;
+      for (const auto& mark : input.markers->marks) {
+        const int mx = computeUiShellMarkerX(mark.playbackTick, input.markers->totalPlaybackTicks,
+          bar.trackX, right);
+        float mr = 0.85f, mg = 0.85f, mb = 0.80f;
+        if (mark.kind == UiShellTimelineMarkKind::Bookmark) {
+          mr = 0.96f; mg = 0.65f; mb = 0.15f;
+        } else {
+          teamRgb(mark.team, mr, mg, mb);
+        }
+        const float mw = (mark.kind == UiShellTimelineMarkKind::Uber) ? 3.0f
+          : ((mark.kind == UiShellTimelineMarkKind::Bookmark) ? 3.0f : 2.0f);
+        pushOverlayRect(draw.shapes, static_cast<float>(mx) - mw * 0.5f,
+          static_cast<float>(bar.trackY) - 2.0f, mw, static_cast<float>(bar.trackH) + 4.0f,
+          mr, mg, mb, 0.92f * a);
+      }
+    }
+
+    // Playhead thumb.
+    const float thumbX = static_cast<float>(bar.trackX) + fillW;
+    pushOverlayRect(draw.shapes, thumbX - 2.0f, static_cast<float>(bar.trackY) - 3.0f,
+      4.0f, static_cast<float>(bar.trackH) + 6.0f, 0.98f, 0.98f, 0.98f, a);
+
+    // Transport buttons.
+    const float btnFont = static_cast<float>(std::lround(13.0 * scale));
+    int statusLeftX = bar.trackX;
+    int statusRightX = bar.trackX + bar.trackW;
+    for (const auto& btn : bar.buttons) {
+      const bool isExit = btn.kind == UiShellFullscreenHitKind::ExitFullscreen;
+      if (isExit) {
+        statusRightX = btn.x - 12;
+      } else {
+        statusLeftX = (std::max)(statusLeftX, btn.x + btn.w + 14);
+      }
+      const std::string caption = (btn.kind == UiShellFullscreenHitKind::PlayPause)
+        ? (input.playing ? "||" : ">")
+        : btn.label;
+      pushOverlayRect(draw.shapes, static_cast<float>(btn.x), static_cast<float>(btn.y),
+        static_cast<float>(btn.w), static_cast<float>(btn.h),
+        isExit ? 0.22f : 0.14f, isExit ? 0.26f : 0.17f, isExit ? 0.34f : 0.22f, 0.90f * a);
+      pushOverlayText(draw.shapes, static_cast<float>(btn.x) + static_cast<float>(btn.w) * 0.5f,
+        static_cast<float>(btn.y) + (static_cast<float>(btn.h) - btnFont) * 0.5f,
+        btnFont, caption, 0.94f, 0.95f, 0.97f, a, UiShellOverlayAlign::Center,
+        static_cast<float>(btn.w) - 6.0f, UiShellOverlayFont::UiSemiBold);
+    }
+
+    // Playback time / speed status label between left controls and exit button.
+    if (statusRightX > statusLeftX + 60) {
+      const double curSec = static_cast<double>((std::max)(0, input.playbackTick)) / rate;
+      const double totSec = static_cast<double>((std::max)(0, input.totalPlaybackTicks)) / rate;
+      char info[96]{};
+      std::snprintf(info, sizeof(info), "%s / %s  |  Tick %d/%d  |  %.2fx",
+        formatTimeMmSs(curSec).c_str(), formatTimeMmSs(totSec).c_str(),
+        static_cast<int>(input.playbackTick), static_cast<int>(input.totalPlaybackTicks),
+        input.speed);
+      const float infoY = bar.buttons.empty()
+        ? static_cast<float>(bar.trackY + bar.trackH + 10)
+        : static_cast<float>(bar.buttons.front().y)
+          + (static_cast<float>(bar.buttons.front().h) - btnFont) * 0.5f;
+      pushOverlayText(draw.shapes, static_cast<float>(statusLeftX), infoY, btnFont,
+        info, 0.86f, 0.90f, 0.95f, a, UiShellOverlayAlign::Left,
+        static_cast<float>(statusRightX - statusLeftX), UiShellOverlayFont::UiSemiBold);
+    }
+  }
+
+  return draw;
 }
 
 }  // namespace tf2::native

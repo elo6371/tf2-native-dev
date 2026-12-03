@@ -47,6 +47,7 @@
 #include "playback_hud.h"
 #include "playback_state.h"
 #include "target_identity.h"
+#include "ui_shell.h"
 
 namespace tf2::native {
 class ReviewSession;
@@ -454,6 +455,24 @@ bool uiShellHandleTimelineCustomDraw(LPARAM lParam, LRESULT& result);
 std::size_t uiShellTimelineUberCount();
 std::size_t uiShellTimelineKillCount();
 std::size_t uiShellTimelineBookmarkCount();
+
+// S5: fullscreen D3D overlay + auto-fading bottom playback bar state.
+inline bool g_uiShellOverlayVisible = true;
+void toggleUiShellOverlayVisible();
+void notifyUiShellFullscreenMouseMove(int clientX, int clientY);
+void resetUiShellFullscreenBarFade();
+bool uiShellFullscreenActive();
+bool uiShellFullscreenHudVisible();
+bool uiShellAutoBroadcastEnabled(bool hudBroadcastCli);
+tf2::native::UiShellFullscreenHit hitTestUiShellFullscreen(int clientX, int clientY);
+const tf2::native::MatchTimelineReport& uiShellMatchTimeline();
+const tf2::native::UiShellTimelineMarkerTable& uiShellTimelineMarkers();
+std::int32_t uiShellTotalPlaybackTicks();
+std::uint64_t uiShellFullscreenBarIdleMs();
+bool uiShellFullscreenBarHoverPinned();
+void uiShellSetFullscreenBarLayout(
+    const tf2::native::UiShellFullscreenBarLayout& layout,
+    float alpha);
 
 // S1 (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md): borderless fullscreen.
 // One implementation for every entry point (Alt+Enter, Esc, --fullscreen, the
