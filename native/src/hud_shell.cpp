@@ -192,7 +192,8 @@ void pushFramePanels(FramePanels& panels) {
     // -- the same object the world pass consumed -- or null when the recording gave
     // no reading at all, in which case the overlay draws its rows without charge
     // numbers instead of inventing zeroes.
-    tf2::native::main_internal::hudSetBroadcast(hudBroadcastCli);
+    tf2::native::main_internal::hudSetBroadcast(
+      tf2::native::main_internal::uiShellAutoBroadcastEnabled(hudBroadcastCli));
     tf2::native::main_internal::hudSetBroadcastFx(
       g_gameplayFxReadingValid ? &g_gameplayFxReading : nullptr);
     // I3b (design sections 9.1/9.4): a click on one result row lands the workspace three

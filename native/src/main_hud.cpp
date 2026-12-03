@@ -628,6 +628,13 @@ void hudApplyRects(HWND window) {
   if (!g_renderer) return;
   if (g_hudTextTest) { hudApplyTextTest(); return; }
   if (g_hudFontTest) { hudApplyFontTest(); return; }
+  if (tf2::native::main_internal::uiShellFullscreenActive()
+      && !tf2::native::main_internal::uiShellFullscreenHudVisible()) {
+    g_hudCrosshairNeedsPush = false;
+    g_renderer->setHudPrimitives({});
+    g_renderer->setHudEnabled(false);
+    return;
+  }
   RECT client{};
   if (!window || !GetClientRect(window, &client)) { client.right = 1280; client.bottom = 720; }
   const float dpiScale = window ? static_cast<float>(GetDpiForWindow(window)) / 96.0f : 1.0f;
@@ -1920,6 +1927,45 @@ const tf2::native::GameplayFxReading* g_hudBroadcastFx = nullptr;
 // the remux no longer follows, so the map is emptied rather than carried across.
 std::map<std::int32_t, std::int32_t> g_hudUberStartedTick;
 std::int32_t g_hudUberLastServerTick = -1;
+int g_shellFsLastActive = -1;
+std::string g_shellFsLastReason;
+int g_shellFsLastBarPct = -1;
+std::size_t g_shellFsLastKf = 0;
+
+void appendUiShellShapes(const std::vector<tf2::native::UiShellOverlayShape>& shapes,
+    std::vector<tf2::native::Renderer::HudPrimitive>& out) {
+  for (const auto& s : shapes) {
+    tf2::native::Renderer::HudPrimitive p;
+    p.kind = s.isText ? tf2::native::Renderer::HudPrimitiveKind::Text
+                      : tf2::native::Renderer::HudPrimitiveKind::Rect;
+    p.x = s.x;
+    p.y = s.y;
+    p.w = s.w;
+    p.h = s.h;
+    for (int ch = 0; ch < 4; ++ch) p.colour[ch] = s.colour[ch];
+    p.filled = s.filled;
+    p.text = s.text;
+    if (s.isText) {
+      if (s.font == tf2::native::UiShellOverlayFont::UiBold) {
+        p.font = tf2::native::HudTextFont::UiBold;
+      } else if (s.font == tf2::native::UiShellOverlayFont::Bitmap8) {
+        p.font = tf2::native::HudTextFont::Bitmap8;
+      } else {
+        p.font = tf2::native::HudTextFont::UiSemiBold;
+      }
+      p.pixelSize = s.pixelSize;
+      if (s.align == tf2::native::UiShellOverlayAlign::Center) {
+        p.align = tf2::native::HudTextAlign::Center;
+      } else if (s.align == tf2::native::UiShellOverlayAlign::Right) {
+        p.align = tf2::native::HudTextAlign::Right;
+      } else {
+        p.align = tf2::native::HudTextAlign::Left;
+      }
+      p.maxWidth = s.maxWidth;
+    }
+    out.push_back(std::move(p));
+  }
+}
 }  // namespace
 
 void hudSetBroadcast(bool enabled) { g_hudBroadcast = enabled; }
@@ -1990,9 +2036,30 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // H1 (2026-11-23): --hud-broadcast sits on that same footing. The overlay is the
   // thing such a run exists to photograph; suppressing it would leave a gate
   // comparing an empty screen against an empty screen.
+  const bool shellFs = tf2::native::main_internal::uiShellFullscreenActive();
+  const char* shellHideReason = hudOff ? "cli-hud-off" : "hud-toggle";
+  if (shellFs && (hudOff || !tf2::native::main_internal::uiShellFullscreenHudVisible())) {
+    if (g_shellFsLastActive != 0 || g_shellFsLastReason != shellHideReason) {
+      g_shellFsLastActive = 0;
+      g_shellFsLastReason = shellHideReason;
+      traceFmt("ui: shell fullscreen-overlay active=0 reason=%s", shellHideReason);
+    }
+    if (g_hudCrosshairActive) hudSetCrosshairActive(false, window);
+    const bool liveWasActive = g_hudLiveActive;
+    if (g_hudLiveActive) {
+      g_hudLiveActive = false;
+      g_hudLivePrimitives.clear();
+      g_hudLiveExtraPrimitives.clear();
+      g_hudLiveLastKey.clear();
+    }
+    if (liveWasActive || g_hudCrosshairNeedsPush || g_renderer->hudEnabled()) {
+      hudApplyRects(window);
+    }
+    return;
+  }
   const bool suppressed = hudOff || (evidenceRun && !hudLive
     && !tf2::native::mapOverviewOpen() && !tf2::native::minimapHudFramePushed()
-    && !g_hudBroadcast);
+    && !g_hudBroadcast && !shellFs);
   if (suppressed) {
     if (!g_hudLiveOffReported) {
       g_hudLiveOffReported = true;
@@ -2310,6 +2377,69 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     key += 'x';
     key += std::to_string(chH);
   }
+  tf2::native::UiShellFullscreenOverlayDraw fsOverlay;
+  if (shellFs) {
+    tf2::native::UiShellFullscreenOverlayInput fsIn;
+    fsIn.clientW = timelineClientW;
+    fsIn.clientH = timelineClientH;
+    fsIn.hudVisible = true;
+    fsIn.broadcastActive = broadcast.active && broadcast.visible;
+    fsIn.playbackTick = playback.tick;
+    fsIn.totalPlaybackTicks = tf2::native::main_internal::uiShellTotalPlaybackTicks();
+    fsIn.tickRate = playback.tickRate;
+    fsIn.playing = !playback.paused;
+    fsIn.speed = playback.speed;
+    fsIn.barIdleMs = evidenceRun ? 0 : tf2::native::main_internal::uiShellFullscreenBarIdleMs();
+    fsIn.barPinnedVisible = evidenceRun
+      || tf2::native::main_internal::uiShellFullscreenBarHoverPinned();
+    fsIn.redScoreKnown = reading.redKnown;
+    fsIn.redScore = reading.red;
+    fsIn.bluScoreKnown = reading.bluKnown;
+    fsIn.bluScore = reading.blu;
+    fsIn.roundClockKnown = reading.roundTimerKnown;
+    fsIn.roundClockSeconds = reading.roundTimerSeconds;
+    fsIn.roundTimerPaused = reading.roundTimerPaused;
+    fsIn.observedName = name.display;
+    fsIn.observedTeam = target.teamKnown ? target.team : -1;
+    fsIn.observedClass = target.classKnown ? target.playerClass : 0;
+    fsIn.observedHealthKnown = target.healthKnown;
+    fsIn.observedHealth = target.health;
+    const std::int32_t observedEnt = relayUsable ? relayEntity : name.entity;
+    if (g_hudBroadcastFx != nullptr && observedEnt >= 1) {
+      for (const tf2::native::FxMedigun& gun : g_hudBroadcastFx->mediguns) {
+        if (gun.owner == observedEnt && gun.hasChargeLevel) {
+          fsIn.observedChargeKnown = true;
+          fsIn.observedChargePercent = static_cast<int>(std::lround(gun.chargeLevel * 100.0f));
+          break;
+        }
+      }
+    }
+    fsIn.timeline = &tf2::native::main_internal::uiShellMatchTimeline();
+    fsIn.markers = &tf2::native::main_internal::uiShellTimelineMarkers();
+    fsOverlay = tf2::native::composeUiShellFullscreenOverlay(fsIn);
+    tf2::native::main_internal::uiShellSetFullscreenBarLayout(
+      fsOverlay.barLayout, fsOverlay.barAlpha);
+    key += "\nshellfs:";
+    key += std::to_string(playback.tick);
+    key += ':';
+    key += std::to_string(fsIn.totalPlaybackTicks);
+    key += ':';
+    key += playback.paused ? '1' : '0';
+    key += ':';
+    key += std::to_string(static_cast<int>(std::lround(playback.speed * 100.0)));
+    key += ':';
+    key += std::to_string(static_cast<int>(std::lround(fsOverlay.barAlpha * 100.0f)));
+    key += ':';
+    key += std::to_string(fsOverlay.killfeedCount);
+    key += ':';
+    key += std::to_string(timelineClientW);
+    key += 'x';
+    key += std::to_string(timelineClientH);
+  } else if (g_shellFsLastActive == 1) {
+    g_shellFsLastActive = 0;
+    g_shellFsLastReason = "windowed";
+    traceFmt("ui: shell fullscreen-overlay active=0 reason=windowed");
+  }
   if (key == g_hudLiveLastKey) {
     ++g_hudLiveSkips;
     return;
@@ -2448,6 +2578,21 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   if (broadcast.active) {
     for (const std::string& line : tf2::native::formatBroadcastHudLines(broadcast)) {
       traceFmt("%s", line.c_str());
+    }
+  }
+  if (shellFs && !fsOverlay.shapes.empty()) {
+    appendUiShellShapes(fsOverlay.shapes, g_hudLiveExtraPrimitives);
+    const int barPct = static_cast<int>(std::lround(fsOverlay.barAlpha * 100.0f));
+    if (g_shellFsLastActive != 1 || barPct != g_shellFsLastBarPct
+        || fsOverlay.killfeedCount != g_shellFsLastKf) {
+      g_shellFsLastActive = 1;
+      g_shellFsLastReason = "visible";
+      g_shellFsLastBarPct = barPct;
+      g_shellFsLastKf = fsOverlay.killfeedCount;
+      traceFmt("ui: shell fullscreen-overlay active=1 shapes=%zu killfeed=%zu"
+        " barAlpha=%.2f barH=%d client=%dx%d",
+        fsOverlay.shapes.size(), fsOverlay.killfeedCount, fsOverlay.barAlpha,
+        fsOverlay.barLayout.barH, timelineClientW, timelineClientH);
     }
   }
   primitives.insert(primitives.end(), g_hudLiveExtraPrimitives.begin(),

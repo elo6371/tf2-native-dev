@@ -1,5 +1,7 @@
 #include "ui_strings.h"
 
+#include <Windows.h>
+
 #include <iterator>
 
 namespace tf2::native {
@@ -103,12 +105,28 @@ const wchar_t* uiText(UiTextId id) {
     L"狙击",
     L"间谍",
     L"阵亡",
+
+    L"退出全屏 (F11)",
+    L"F11 退出全屏 · Tab 选人 · Shift+H 隐藏界面",
+    L"击杀",
+    L"Uber",
+    L"HP",
   };
   static_assert(std::size(kTable) == static_cast<std::size_t>(UiTextId::Count),
     "ui_strings kTable size must match UiTextId::Count");
   const std::size_t index = static_cast<std::size_t>(id);
   if (index >= std::size(kTable)) return L"";
   return kTable[index];
+}
+
+std::string uiTextUtf8(UiTextId id) {
+  const wchar_t* wide = uiText(id);
+  if (!wide || !*wide) return {};
+  const int needed = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
+  if (needed <= 1) return {};
+  std::string utf8(static_cast<std::size_t>(needed - 1), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide, -1, &utf8[0], needed, nullptr, nullptr);
+  return utf8;
 }
 
 std::wstring formatMenuItemLabel(UiTextId labelId, const std::string& shortcut) {

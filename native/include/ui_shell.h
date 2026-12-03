@@ -190,4 +190,127 @@ int computeUiShellMarkerX(std::int32_t playbackTick, std::int32_t totalPlaybackT
 void drawUiShellTimelineMarkers(HDC hdc, const RECT& controlRect, const RECT& channelRect,
     const UiShellTimelineMarkerTable& table);
 
+// S5 (docs/UI-SHELL-DESIGN-2026-11-22.md section 3): fullscreen D3D overlay +
+// auto-fading bottom playback bar (--ui-shell on & fullscreen).
+enum class UiShellOverlayFont { UiSemiBold = 0, UiBold = 1, Bitmap8 = 2 };
+enum class UiShellOverlayAlign { Left = 0, Center = 1, Right = 2 };
+
+struct UiShellOverlayShape {
+  bool isText = false;
+  float x = 0.0f;
+  float y = 0.0f;
+  float w = 0.0f;
+  float h = 0.0f;
+  float colour[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+  bool filled = true;
+  std::string text;
+  UiShellOverlayFont font = UiShellOverlayFont::UiSemiBold;
+  float pixelSize = 14.0f;
+  UiShellOverlayAlign align = UiShellOverlayAlign::Left;
+  float maxWidth = 0.0f;
+};
+
+struct UiShellKillfeedEntry {
+  std::int32_t playbackTick = 0;
+  std::int32_t attackerTeam = -1;
+  std::string attackerName;
+  std::string victimName;
+  std::string weapon;
+  float ageSeconds = 0.0f;
+  float alpha = 1.0f;
+};
+
+enum class UiShellFullscreenHitKind {
+  None = 0,
+  Track,
+  PlayPause,
+  StepBack,
+  StepForward,
+  Slower,
+  Faster,
+  ExitFullscreen,
+};
+
+struct UiShellFullscreenBarButton {
+  UiShellFullscreenHitKind kind = UiShellFullscreenHitKind::None;
+  int x = 0;
+  int y = 0;
+  int w = 0;
+  int h = 0;
+  std::string label;
+};
+
+struct UiShellFullscreenBarLayout {
+  bool valid = false;
+  int barX = 0;
+  int barY = 0;
+  int barW = 0;
+  int barH = 0;
+  int trackX = 0;
+  int trackY = 0;
+  int trackW = 0;
+  int trackH = 0;
+  std::vector<UiShellFullscreenBarButton> buttons;
+};
+
+struct UiShellFullscreenHit {
+  UiShellFullscreenHitKind kind = UiShellFullscreenHitKind::None;
+  std::int32_t scrubTick = -1;
+};
+
+struct UiShellFullscreenOverlayInput {
+  int clientW = 1280;
+  int clientH = 720;
+  bool hudVisible = true;
+  bool broadcastActive = false;
+  std::int32_t playbackTick = 0;
+  std::int32_t totalPlaybackTicks = 0;
+  double tickRate = 66.6667;
+  bool playing = false;
+  double speed = 1.0;
+  std::uint64_t barIdleMs = 0;
+  bool barPinnedVisible = false;
+  bool redScoreKnown = false;
+  int redScore = 0;
+  bool bluScoreKnown = false;
+  int bluScore = 0;
+  bool roundClockKnown = false;
+  double roundClockSeconds = 0.0;
+  bool roundTimerPaused = false;
+  std::string observedName;
+  std::int32_t observedTeam = -1;
+  std::int32_t observedClass = 0;
+  bool observedHealthKnown = false;
+  std::int32_t observedHealth = 0;
+  bool observedChargeKnown = false;
+  int observedChargePercent = 0;
+  const MatchTimelineReport* timeline = nullptr;
+  const UiShellTimelineMarkerTable* markers = nullptr;
+};
+
+struct UiShellFullscreenOverlayDraw {
+  std::vector<UiShellOverlayShape> shapes;
+  UiShellFullscreenBarLayout barLayout;
+  float barAlpha = 0.0f;
+  std::size_t killfeedCount = 0;
+};
+
+float computeUiShellBarAlpha(std::uint64_t idleMs, bool paused, bool pinnedVisible);
+
+std::vector<UiShellKillfeedEntry> buildUiShellKillfeedRows(
+    const MatchTimelineReport& timeline,
+    std::int32_t playbackTick,
+    double tickRate);
+
+UiShellFullscreenBarLayout layoutUiShellFullscreenBar(int clientW, int clientH);
+
+UiShellFullscreenHit hitTestUiShellFullscreenBar(
+    const UiShellFullscreenBarLayout& layout,
+    int x,
+    int y,
+    std::int32_t totalPlaybackTicks);
+
+UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
+    const UiShellFullscreenOverlayInput& input);
+
 }  // namespace tf2::native
