@@ -569,4 +569,100 @@ std::int32_t uiShellPlayerPanelEntityAtRow(const UiShellChrome& chrome, int rowI
   return static_cast<std::int32_t>(item.lParam);
 }
 
+UiShellTimelineMarkerTable buildUiShellTimelineMarkers(
+    const std::vector<DemoFxChargeEdge>& chargeEdges,
+    std::int32_t serverToEntryOffset,
+    const MatchTimelineReport& timeline,
+    const CameraBookmarkStore* bookmarks,
+    std::int32_t totalPlaybackTicks) {
+  UiShellTimelineMarkerTable table;
+  table.totalPlaybackTicks = totalPlaybackTicks > 0 ? totalPlaybackTicks : 0;
+  table.uberCount = chargeEdges.size();
+  table.killCount = timeline.kills.size();
+  table.marks.reserve(table.uberCount + table.killCount + kCameraBookmarkSlots);
+
+  for (const auto& edge : chargeEdges) {
+    UiShellTimelineMark mark;
+    mark.kind = UiShellTimelineMarkKind::Uber;
+    mark.playbackTick = edge.tick - serverToEntryOffset;
+    mark.team = edge.ownerTeam;
+    mark.uberOn = edge.on;
+    table.marks.push_back(mark);
+  }
+  for (const auto& kill : timeline.kills) {
+    UiShellTimelineMark mark;
+    mark.kind = UiShellTimelineMarkKind::Kill;
+    mark.playbackTick = kill.playbackTick;
+    mark.team = kill.attackerTeam;
+    mark.uberOn = false;
+    table.marks.push_back(mark);
+  }
+  if (bookmarks) {
+    for (std::size_t slot = 1; slot <= kCameraBookmarkSlots; ++slot) {
+      const CameraBookmark& bm = bookmarks->at(slot);
+      if (!bm.saved || bm.tick < 0) continue;
+      UiShellTimelineMark mark;
+      mark.kind = UiShellTimelineMarkKind::Bookmark;
+      mark.playbackTick = bm.tick;
+      mark.team = -1;
+      mark.uberOn = false;
+      table.marks.push_back(mark);
+      ++table.bookmarkCount;
+    }
+  }
+  return table;
+}
+
+int computeUiShellMarkerX(std::int32_t playbackTick, std::int32_t totalPlaybackTicks,
+    int channelLeft, int channelRight) {
+  if (channelRight <= channelLeft) return channelLeft;
+  if (totalPlaybackTicks <= 0) return channelLeft;
+  const std::int64_t clamped = std::clamp<std::int64_t>(
+    playbackTick, 0, static_cast<std::int64_t>(totalPlaybackTicks));
+  const std::int64_t span = static_cast<std::int64_t>(channelRight - channelLeft);
+  return channelLeft + static_cast<int>((clamped * span) / totalPlaybackTicks);
+}
+
+void drawUiShellTimelineMarkers(HDC hdc, const RECT& controlRect, const RECT& channelRect,
+    const UiShellTimelineMarkerTable& table) {
+  if (!hdc || table.marks.empty()) return;
+  const int left = channelRect.right > channelRect.left ? channelRect.left : controlRect.left + 8;
+  const int right = channelRect.right > channelRect.left ? channelRect.right : controlRect.right - 8;
+  if (right <= left || controlRect.bottom <= controlRect.top) return;
+
+  HBRUSH redBrush = CreateSolidBrush(RGB(224, 56, 48));
+  HBRUSH bluBrush = CreateSolidBrush(RGB(56, 128, 240));
+  HBRUSH neutralBrush = CreateSolidBrush(RGB(220, 215, 200));
+  HBRUSH bookmarkBrush = CreateSolidBrush(RGB(245, 165, 35));
+
+  for (const auto& mark : table.marks) {
+    const int x = computeUiShellMarkerX(mark.playbackTick, table.totalPlaybackTicks, left, right);
+    RECT rect{};
+    HBRUSH brush = neutralBrush;
+    const int topPx = static_cast<int>(controlRect.top);
+    const int botPx = static_cast<int>(controlRect.bottom);
+    if (mark.kind == UiShellTimelineMarkKind::Bookmark) {
+      brush = bookmarkBrush;
+      rect = RECT{x - 1, topPx + 2, x + 2, (std::min)(botPx, topPx + 10)};
+    } else if (mark.kind == UiShellTimelineMarkKind::Uber) {
+      brush = (mark.team == 2) ? redBrush : ((mark.team == 3) ? bluBrush : neutralBrush);
+      const int yTop = topPx + 2;
+      const int yBot = (std::max)(yTop + 4, botPx - 2);
+      rect = RECT{x - 1, yTop, x + (mark.uberOn ? 2 : 1), yBot};
+    } else {
+      brush = (mark.team == 2) ? redBrush : ((mark.team == 3) ? bluBrush : neutralBrush);
+      const int midY = (topPx + botPx) / 2;
+      const int yTop = (mark.team == 3) ? midY : topPx + 3;
+      const int yBot = (mark.team == 3) ? botPx - 3 : midY;
+      rect = RECT{x, yTop, x + 1, (std::max)(yTop + 2, yBot)};
+    }
+    if (brush) FillRect(hdc, &rect, brush);
+  }
+
+  if (redBrush) DeleteObject(redBrush);
+  if (bluBrush) DeleteObject(bluBrush);
+  if (neutralBrush) DeleteObject(neutralBrush);
+  if (bookmarkBrush) DeleteObject(bookmarkBrush);
+}
+
 }  // namespace tf2::native

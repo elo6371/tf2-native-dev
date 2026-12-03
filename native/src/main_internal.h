@@ -35,7 +35,10 @@
 #include <unordered_map>
 #include <vector>
 
+#include "camera_bookmarks.h"
 #include "demo_header.h"
+#include "demo_match_timeline.h"
+#include "demo_tick_audit.h"
 #include "entity_interp_view.h"
 #include "entity_model.h"
 #include "keybinds.h"
@@ -439,6 +442,18 @@ void updateUiShellPlayers(const std::vector<tf2::native::EntityState>& states,
 std::int32_t uiShellPlayerEntityAtRow(int rowIndex);
 HWND uiShellPlayerPanelWindow();
 bool requestFollowPlayerEntity(std::int32_t entity, const char* source);
+
+// S4: timeline markers cache shared between scan time (demo_session.cpp),
+// bookmark edits (main.cpp), Win32 trackbar custom draw (main_ui.cpp), and S5.
+void uiShellSetScanTimelineData(
+    const std::vector<tf2::native::DemoFxChargeEdge>& chargeEdges,
+    const tf2::native::MatchTimelineReport& timeline,
+    std::int32_t totalPlaybackTicks);
+void uiShellRefreshTimelineBookmarks(const tf2::native::CameraBookmarkStore* bookmarks);
+bool uiShellHandleTimelineCustomDraw(LPARAM lParam, LRESULT& result);
+std::size_t uiShellTimelineUberCount();
+std::size_t uiShellTimelineKillCount();
+std::size_t uiShellTimelineBookmarkCount();
 
 // S1 (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md): borderless fullscreen.
 // One implementation for every entry point (Alt+Enter, Esc, --fullscreen, the

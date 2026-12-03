@@ -256,6 +256,12 @@ void DemoTickAuditCapture::observeFxProperty(const DemoNetworkSummary& summary,
   const bool medigun = std::strcmp(className, "CWeaponMedigun") == 0;
   const bool flamethrower = std::strcmp(className, "CTFFlameThrower") == 0;
   const bool player = std::strcmp(className, "CTFPlayer") == 0;
+  if (player && std::strcmp(propName, "m_iTeamNum") == 0) {
+    const std::int32_t teamVal = static_cast<std::int32_t>(
+      value.type == SendPropType::Float ? value.x : value.intValue);
+    fxCensus_.playerTeam[entityIndex] = teamVal;
+    return;
+  }
   if (!medigun && !flamethrower && !player) return;
   static const char* const kMedigunProps[] = {"m_bHealing", "m_hHealingTarget", "m_bChargeRelease",
     "m_flChargeLevel", "m_iItemDefinitionIndex", "m_hOwnerEntity", "m_hOwner", "m_nChargeResistType"};
@@ -308,6 +314,8 @@ void DemoTickAuditCapture::observeFxProperty(const DemoNetworkSummary& summary,
           edge.owner = owner == fxCensus_.medigunOwner.end() ? -1 : static_cast<std::int32_t>(owner->second);
           edge.target = target == fxCensus_.medigunTarget.end() ? -1 : static_cast<std::int32_t>(target->second);
           edge.item = item == fxCensus_.medigunItem.end() ? -1 : item->second;
+          const auto pteam = fxCensus_.playerTeam.find(edge.owner);
+          edge.ownerTeam = pteam == fxCensus_.playerTeam.end() ? -1 : pteam->second;
           edge.on = number != 0;
           fxCensus_.chargeEdges.push_back(edge);
         }

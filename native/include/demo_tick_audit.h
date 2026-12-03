@@ -254,6 +254,7 @@ struct DemoFxChargeEdge {
   std::int32_t owner = -1;
   std::int32_t target = -1;
   std::int64_t item = -1;
+  std::int32_t ownerTeam = -1;
   bool on = false;
 };
 struct DemoFxCondEdge {
@@ -274,6 +275,7 @@ struct DemoFxCensus {
   std::map<std::int32_t, std::int64_t> medigunTarget;
   std::map<std::int32_t, std::int64_t> medigunItem;
   std::map<std::int32_t, std::int64_t> medigunCharge;
+  std::map<std::int32_t, std::int32_t> playerTeam;
   std::map<std::pair<std::int32_t, std::int32_t>, std::uint32_t> lastCond;  // (entity, word*2+list)
 };
 

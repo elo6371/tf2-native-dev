@@ -279,6 +279,44 @@ int main() {
     const bool panelClosedStyle = (GetWindowLongPtrW(chrome.playerPanel, GWL_STYLE) & WS_VISIBLE) != 0;
     check(panelOpenStyle && !panelClosedStyle, "player-panel-visible-when-open");
 
+    // S4: timeline markers exact count parity (uber edges + kills + bookmarks) & pixel math.
+    std::vector<tf2::native::DemoFxChargeEdge> edges(2);
+    edges[0].tick = 1100;
+    edges[0].ownerTeam = 2;
+    edges[0].on = true;
+    edges[1].tick = 1600;
+    edges[1].ownerTeam = 3;
+    edges[1].on = false;
+    tf2::native::MatchTimelineReport report;
+    report.serverToEntryOffset = 100;
+    tf2::native::MatchTimelineKill k0;
+    k0.playbackTick = 200;
+    k0.attackerTeam = 2;
+    tf2::native::MatchTimelineKill k1;
+    k1.playbackTick = 900;
+    k1.attackerTeam = 3;
+    report.kills.push_back(k0);
+    report.kills.push_back(k1);
+    report.killCount = 2;
+    tf2::native::CameraBookmarkStore bmStore;
+    tf2::native::CameraPose bmPose;
+    bmPose.valid = true;
+    bmStore.save(1, "mid", bmPose, "first-person", 500, 90.0f);
+    const auto markers = tf2::native::buildUiShellTimelineMarkers(
+      edges, report.serverToEntryOffset, report, &bmStore, 2000);
+    check(markers.uberCount == 2 && markers.killCount == 2 && markers.bookmarkCount == 1
+        && markers.marks.size() == 5
+        && markers.marks[0].playbackTick == 1000 && markers.marks[0].team == 2,
+      "timeline-markers-exact-counts-and-offset");
+    const int xMid = tf2::native::computeUiShellMarkerX(1000, 2000, 100, 500);
+    const int xClamp = tf2::native::computeUiShellMarkerX(5000, 2000, 100, 500);
+    check(xMid == 300 && xClamp == 500, "timeline-marker-x-clamp");
+    HDC hostDc = GetDC(host);
+    RECT ctrlRc{0, 0, 600, 32};
+    RECT chanRc{10, 8, 590, 24};
+    tf2::native::drawUiShellTimelineMarkers(hostDc, ctrlRc, chanRc, markers);
+    if (hostDc) ReleaseDC(host, hostDc);
+
     tf2::native::destroyUiShellChrome(host, chrome);
     DestroyWindow(host);
     UnregisterClassW(wc.lpszClassName, instance);
@@ -311,7 +349,7 @@ compile_probe() {
       native/src/ui_strings.cpp \
       native/src/native_ui.cpp \
       "$core_lib_win" \
-      /link user32.lib comctl32.lib > "$log" 2>&1
+      /link user32.lib gdi32.lib comctl32.lib > "$log" 2>&1
   )
 }
 
@@ -382,7 +420,7 @@ else
 
     run_product default
     run_product off --ui-shell off
-    run_product on --ui-shell on --ui-shell-select-player 0
+    run_product on --ui-shell on --ui-shell-select-player 0 --analysis-scan
     def_rc=$(cat "$OUT/default.rc" 2>/dev/null || echo 1)
     off_rc=$(cat "$OUT/off.rc" 2>/dev/null || echo 1)
     on_rc=$(cat "$OUT/on.rc" 2>/dev/null || echo 1)
@@ -409,6 +447,18 @@ else
       say_ok "B S3 player-panel populated and NM_CLICK select queued follow target"
     else
       say_fail "B S3 player-panel roster or NM_CLICK follow missing in on.trace"
+    fi
+
+    tm_line=$(grep -a 'ui: shell timeline-markers ' "$OUT/on.trace" | tail -1 || true)
+    tm_uber=$(echo "$tm_line" | sed -n 's/.*uber=\([0-9]*\).*/\1/p')
+    tm_kills=$(echo "$tm_line" | sed -n 's/.*kills=\([0-9]*\).*/\1/p')
+    c_uber=$(echo "$tm_line" | sed -n 's/.*censusUber=\([0-9]*\).*/\1/p')
+    c_kills=$(echo "$tm_line" | sed -n 's/.*timelineKills=\([0-9]*\).*/\1/p')
+    if [ -n "$tm_line" ] && [ "${tm_uber:-0}" = "${c_uber:-x}" ] \
+        && [ "${tm_kills:-0}" = "${c_kills:-x}" ] && [ "${tm_kills:-0}" -ge 1 ]; then
+      say_ok "B S4 timeline markers match scan counts (uber=$tm_uber kills=$tm_kills)"
+    else
+      say_fail "B S4 timeline markers count mismatch ($tm_line)"
     fi
   fi
 fi
@@ -472,6 +522,10 @@ run_mutation "m3-stale-shortcut" "$UI_SHELL_CPP" \
 run_mutation "m4-broken-panel-entity" "$UI_SHELL_CPP" \
   "item.lParam = static_cast<LPARAM>(r.entity);" \
   "item.lParam = static_cast<LPARAM>(-1); (void)r.entity;"
+
+run_mutation "m5-drop-timeline-kills" "$UI_SHELL_CPP" \
+  "table.killCount = timeline.kills.size();" \
+  "table.killCount = 0; (void)timeline;"
 
 restore_sources
 if [ "$(sha_of "$UI_SHELL_CPP")" = "$SHELL_ORIG_SHA" ] \

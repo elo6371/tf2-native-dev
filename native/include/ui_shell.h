@@ -1,5 +1,8 @@
 #pragma once
 
+#include "camera_bookmarks.h"
+#include "demo_match_timeline.h"
+#include "demo_tick_audit.h"
 #include "keybinds.h"
 #include "map_overview.h"
 #include "native_ui.h"
@@ -154,5 +157,37 @@ std::vector<UiShellPlayerRow> buildUiShellPlayerRows(const std::vector<OverviewP
 bool updateUiShellPlayerPanel(UiShellChrome& chrome, const std::vector<UiShellPlayerRow>& rows,
     std::int32_t activeEntity);
 std::int32_t uiShellPlayerPanelEntityAtRow(const UiShellChrome& chrome, int rowIndex);
+
+// S4 (docs/UI-SHELL-DESIGN-2026-11-22.md): timeline scrub bar marks built once
+// at scan time from Uber charge edges, player_death kills, and bookmarks.
+enum class UiShellTimelineMarkKind { Uber = 0, Kill, Bookmark };
+
+struct UiShellTimelineMark {
+  UiShellTimelineMarkKind kind = UiShellTimelineMarkKind::Kill;
+  std::int32_t playbackTick = 0;
+  std::int32_t team = -1;  // 2 RED, 3 BLU, -1 neutral/unknown
+  bool uberOn = true;
+};
+
+struct UiShellTimelineMarkerTable {
+  std::vector<UiShellTimelineMark> marks;
+  std::size_t uberCount = 0;
+  std::size_t killCount = 0;
+  std::size_t bookmarkCount = 0;
+  std::int32_t totalPlaybackTicks = 0;
+};
+
+UiShellTimelineMarkerTable buildUiShellTimelineMarkers(
+    const std::vector<DemoFxChargeEdge>& chargeEdges,
+    std::int32_t serverToEntryOffset,
+    const MatchTimelineReport& timeline,
+    const CameraBookmarkStore* bookmarks,
+    std::int32_t totalPlaybackTicks);
+
+int computeUiShellMarkerX(std::int32_t playbackTick, std::int32_t totalPlaybackTicks,
+    int channelLeft, int channelRight);
+
+void drawUiShellTimelineMarkers(HDC hdc, const RECT& controlRect, const RECT& channelRect,
+    const UiShellTimelineMarkerTable& table);
 
 }  // namespace tf2::native
