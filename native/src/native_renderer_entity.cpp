@@ -6,6 +6,7 @@
 #include "native_renderer.h"
 #include "renderer_internal.h"
 
+#include "entity_id_color.h"
 #include "entity_model.h"
 #include "hud_font.h"
 #include "leaf_ambient_table.h"
@@ -492,6 +493,10 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
   entityModelInstanceCount_ = 0;
   mapStaticPropInstanceCount_ = 0;
   mapStaticPropInstanceRejected_ = 0;
+  // D-21 Step 28: per-update, like every other counter here. The prop-id pass is
+  // the only writer; every other view leaves both at 0.
+  worldPropIdInstanceCount_ = 0;
+  worldPropIdInstanceOverflow_ = 0;
   entityModelInstanceSlotCount_ = 0;
   entityModelSkinnedInstanceCount_ = 0;
   entityModelTexturedRangeCount_ = 0;
@@ -569,8 +574,15 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
   entityModelInstanceRejectedBudget_ = 0;
   // G-2: only rows uploaded THIS update may vouch for an entity.
   entityModelUploadedRowsHash_.clear();
+  // D-21 Step 28: the prop-id image must contain props and nothing else. View 9
+  // (entity-id) paints every instance the caller submits with that instance's
+  // own colour; this pass narrows the set to mapStaticProp first and then writes
+  // its own one-byte id, so a player body cannot be decoded as a prop (and no
+  // colour in this frame is ever a coincidence of a player's palette).
+  const bool propIdPass = worldPropIdPass_;
   for (std::size_t i = 0; i < instances.size(); ++i) {
     const auto& instance = instances[i];
+    if (propIdPass && !instance.mapStaticProp) continue;
     const auto reject = [&](std::size_t& entityCounter) {
       if (instance.mapStaticProp) ++mapStaticPropInstanceRejected_;
       else ++entityCounter;
@@ -808,6 +820,29 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     gpu.color[1] = instance.color[1];
     gpu.color[2] = instance.color[2];
     gpu.color[3] = instance.color[3];
+    if (propIdPass) {
+      // The entity-id arm of the pixel shader returns `colour.rgb` unchanged
+      // (native_renderer_shaders.cpp:437-439), so the id is this instance's
+      // vertex colour. encodeEntityId writes {id/255, 0, 0, 1}: a prop pixel is
+      // exactly (id, 0, 0) in the shader's order, which is what lets the join
+      // tell an id from the flat world colour without a background constant.
+      float idColour[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+      const int propId = static_cast<int>(worldPropIdInstanceCount_) + 1;
+      if (encodeEntityId(propId, idColour)) {
+        gpu.color[0] = idColour[0];
+        gpu.color[1] = idColour[1];
+        gpu.color[2] = idColour[2];
+        gpu.color[3] = idColour[3];
+        ++worldPropIdInstanceCount_;
+      } else {
+        // Past the one-byte ceiling. Black is "no id", and the overflow counter
+        // is the reading that says pixels were left out; clamping would give two
+        // props the same id and the join would decode one as the other.
+        gpu.color[0] = gpu.color[1] = gpu.color[2] = 0.0f;
+        gpu.color[3] = 1.0f;
+        ++worldPropIdInstanceOverflow_;
+      }
+    }
     // `skinned` (computed before the rows) is true only when the caller supplied
     // matrices for this instance and its boneOffset lies inside the uploaded
     // buffer. An instance that fails either is drawn unskinned rather than

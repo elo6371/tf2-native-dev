@@ -981,6 +981,16 @@ inline const FlagSpec kValueLessFlagTable[] = {
   {L"--world-flip-disp-winding", FlagArity::Zero, [](CliParseEnv&, LPWSTR*, int, int&) {
     return true;
   }},
+  // D-21 Step 28 (2026-12-01): both switches are PARSED by the pre-scan in
+  // main.cpp beside the two rows above (C1061). These rows only CLAIM the names,
+  // because an unclaimed "--" switch is refused before the frame that needs it
+  // (the T105 refusal the rows above exist for). The handlers have nothing to do.
+  {L"--world-hole-classify", FlagArity::Zero, [](CliParseEnv&, LPWSTR*, int, int&) {
+    return true;
+  }},
+  {L"--world-prop-id", FlagArity::Zero, [](CliParseEnv&, LPWSTR*, int, int&) {
+    return true;
+  }},
 };
 
 inline bool dispatchFeatureSwitch(CliParseEnv& env, LPWSTR* arguments, int argumentCount, int& i) {

@@ -1,0 +1,12 @@
+{"reading":"worldHoleClassify","status":"ok","source":"demo:autorecord_2026-06-16_21-42-44.dem","map":"cp_sultry_b8a","rows":664,"skippedBrushFaces":318,"skippedBrushTriangles":664,"nodrawFaces":0,"nodrawTriangles":0,"hintSkipFaces":0,"hintSkipTriangles":0,"contentsPopulated":false}
+{"reading":"worldHoleClassify.class","reason":"skipped-brush","className":"func_door","faces":68,"triangles":136}
+{"reading":"worldHoleClassify.class","reason":"skipped-brush","className":"func_nobuild","faces":24,"triangles":48}
+{"reading":"worldHoleClassify.class","reason":"skipped-brush","className":"func_nogrenades","faces":12,"triangles":24}
+{"reading":"worldHoleClassify.class","reason":"skipped-brush","className":"func_regenerate","faces":24,"triangles":48}
+{"reading":"worldHoleClassify.class","reason":"skipped-brush","className":"func_respawnroom","faces":36,"triangles":72}
+{"reading":"worldHoleClassify.class","reason":"skipped-brush","className":"func_respawnroomvisualizer","faces":8,"triangles":16}
+{"reading":"worldHoleClassify.class","reason":"skipped-brush","className":"trigger_apply_impulse","faces":32,"triangles":80}
+{"reading":"worldHoleClassify.class","reason":"skipped-brush","className":"trigger_capture_area","faces":36,"triangles":84}
+{"reading":"worldHoleClassify.class","reason":"skipped-brush","className":"trigger_multiple","faces":60,"triangles":120}
+{"reading":"worldHoleClassify.class","reason":"skipped-brush","className":"trigger_push","faces":18,"triangles":36}
+{"reading":"worldHoleClassify.dump","path":".scratch/skipped-rows.csv","rows":664}

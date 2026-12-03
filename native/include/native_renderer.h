@@ -43,6 +43,17 @@
 
 namespace tf2::native {
 
+// D-21 Step 28 (2026-12-01): the debug-view number that paints each DRAWN BSP
+// static prop with a per-instance id and suppresses every non-prop entity. The
+// skipped-face audit needs a prop-id image at the same camera as the hole
+// account, and the existing entity-id view (9) cannot supply it: its id writer
+// runs only on player draws, and static props are appended to the draw list
+// after that loop with a white colour (main.cpp:18102 vs :18251). A number of
+// its own keeps view 9 byte-identical and lets the entity pass select only
+// `EntityModelDrawInstance::mapStaticProp`. Selected by main's `--world-prop-id`
+// (F-owned patch); no other mode reads it, so the default run is inert.
+inline constexpr int kWorldDebugViewPropId = 19;
+
 constexpr float clampViewModelFov(float value) {
   return value < 40.0f ? 40.0f : (value > 120.0f ? 120.0f : value);
 }
@@ -1371,6 +1382,12 @@ public:
   void uploadLeafAmbientCubes(const std::vector<LeafAmbientCubeFace>& distinct);
   std::size_t entitySkinnedInstanceCount() const { return entityModelSkinnedInstanceCount_; }
   std::size_t entityBoneMatrixCount() const { return entityBoneMatrixCount_; }
+  // D-21 Step 28: the prop-id pass's own reading. Assigned counts the static
+  // props that got an exact one-byte id this update; overflow counts props the
+  // 255-id ceiling refused. A non-zero overflow is a bounded fact the trace can
+  // print, not a silent collision (entity_id_color.h:14-28).
+  std::size_t worldPropIdInstanceCount() const { return worldPropIdInstanceCount_; }
+  std::size_t worldPropIdOverflowCount() const { return worldPropIdInstanceOverflow_; }
   std::size_t entityModelMeshCount() const { return entityModelMeshes_.size() - mapStaticPropMeshCount(); }
   // Instances DRAWN: one per accepted entity, at most the entity pass's cap.
   // T105/task-37 Half B: the per-leaf ambient account for the LAST instance
@@ -1768,6 +1785,22 @@ public:
   // world transform. The product never draws this buffer -- sky faces are not
   // in `map.triangles` at all.
   void setWorldSkyFaceOnly(bool skyOnly) { worldSkyFaceOnly_ = skyOnly; }
+  // D-21 Step 28: `--world-geometry skipped` uploads BspMap::skippedAuditTriangles
+  // (filled only when the parser ran with collectSkippedForAudit=true) through
+  // the same flat single-material path, the same id encoding and -- because the
+  // bounds and the transform still come from map.triangles -- the same camera
+  // and box as `--world-geometry sky`. The product never draws this buffer; it
+  // is the rasterizer's answer to "which dropped face owns this empty pixel".
+  // The atlas overload refuses it so a miswired caller cannot silently draw the
+  // full world instead (native_renderer_world.cpp).
+  void setWorldSkippedFaceOnly(bool skippedOnly) { worldSkippedFaceOnly_ = skippedOnly; }
+  // D-21 Step 28: the prop-id pass's INSTANCE filter, set before the scene
+  // builds its instances (setWorldDebugView is a draw-time call, so keying the
+  // instance walk on it would read the previous frame's view). True keeps only
+  // mapStaticProp instances and writes encodeEntityId(ordinal) into their vertex
+  // colour; the draw-time view number kWorldDebugViewPropId then selects the
+  // entity id arm of the pixel shader. Default false.
+  void setWorldPropIdPass(bool enabled) { worldPropIdPass_ = enabled; }
   // T26: bake the face index into the vertex colour so the flat debug view can
   // output a face-id frame. Set before the upload, because the colour is a
   // vertex property; the draw side is `setWorldDebugView(4)`.
@@ -3026,6 +3059,10 @@ private:
   std::size_t entityModelInstanceCount_ = 0;
   std::size_t mapStaticPropInstanceCount_ = 0;
   std::size_t mapStaticPropInstanceRejected_ = 0;
+  // D-21 Step 28 prop-id pass readings, per instance update (see the header
+  // getters). They stay 0 in every other mode.
+  std::size_t worldPropIdInstanceCount_ = 0;
+  std::size_t worldPropIdInstanceOverflow_ = 0;
   std::size_t entityModelInstanceSlotCount_ = 0;
   std::size_t entityModelSkinnedInstanceCount_ = 0;
   std::size_t entityModelTexturedRangeCount_ = 0;
@@ -3394,6 +3431,14 @@ private:
   // both are read by `uploadWorldGeometry`, which is why they are set before the
   // upload rather than before the draw.
   bool worldSkyFaceOnly_ = false;
+  // D-21 Step 28: rasterize BspMap::skippedAuditTriangles through the same
+  // single-material upload. Default false; the source selection below is the
+  // previous `sky ? skyTriangles : triangles` expression when it is false.
+  bool worldSkippedFaceOnly_ = false;
+  // D-21 Step 28: filter the entity instance walk to mapStaticProp and write
+  // the per-prop ids (native_renderer_entity.cpp). Set before the scene build;
+  // false on every pre-existing path.
+  bool worldPropIdPass_ = false;
   bool worldFaceIdUpload_ = false;
   bool worldDiagnosticIsolation_ = false;
   float worldBlendWeightMin_ = -1.0f;
