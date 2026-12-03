@@ -342,6 +342,18 @@
      4. 归档动作本身不需要三件套（纯文档移动，不触碰 `native/`、不触碰门禁脚本），但完成后在本条下补「完成记录」写清移动了哪些文件、删除了哪些文件、确认过哪些引用点。
    - **不在本项范围内**：`tools/lockrun.sh` 双实现合并（复查第1条）、`gate-lib.sh` 推广（复查第4条）、GPL 合规扫描工具（复查第7条）——这些是所有者后续另行决定是否立项的独立项，不要在本项顺手做掉。
 
+> **2026-12-03 完成记录（`task/doc15` @ `1886d9e9`）**：
+> - **删除（仓库外，非 git；删前记录 size/sha256/mtime）**：
+>   - `D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md`：size=135186，sha256=`612686b6f6b3525f219384da8c28a3d847bf6fd752d97b5fa377cf08dd15775a`，mtime=2026-11-30 17:39:17 +0800。
+>   - `D:/TF2_Native_Delivery/handoff/PROJECT-STATUS-2026-11-30.md`：size=11312，sha256=`3c6a914616387e530cf99929f5ea82606b73ac55b1174632a16805e755db2309`，mtime=2026-11-30 17:35:33 +0800。
+> - **移动（git mv → `docs/reports/archive/`）**：`CURRENT-BLOCKERS-2026-11-29.md`、`ISSUES-AND-PLANS-2026-11-29.md`、`PHASE2-SCOPE-RULINGS-2026-12-01-1519.md`。`PHASE2-3-APPROVED-SCOPE-2026-12-01.md` 在基线不存在，未移动；`OWNER-RULING-*`/`*-REOPEN-RULING-*`/`*-APPROVED-*` 决策记录一律未动。
+> - **引用检查（删除前）**：无任何 live `.sh/.py/.bat/.cmd/.ps1` 引用两个待删 handoff 文件；命中均为历史文档：
+>   - 仓库内：`docs/DEFECT-REGISTER-MASTER-2026-11-14.md:82`、`docs/PROJECT-STATUS-2026-11-30.md:130`、`docs/reports/MASTER-TASKLIST.md:3/:99`（均为“已废止/历史快照”陈述）。
+>   - 仓库外 `D:/TF2_Native_Delivery`：`handoff/MASTER-TASKLIST.md`（自引用）、`handoff/PROJECT-STATUS-2026-11-30.md`（自引用）、`handoff/2026-11-27/C-D84-MECHANISM.md`、`handoff/2026-11-28/D84-7-CLOSEOUT-RUNBOOK.md`、`handoff/2026-11-28/D84-7-PIN-INVENTORY.md`、`handoff/2026-11-28/MAIN-CPP-LINE-ACCOUNTING.md`、`handoff/2026-11-28/V01-GAP-ROLLUP.md`、`handoff/HANDOFF-COMPLETE-20261127.md`、`handoff/archive/HANDOFF-COMPLETE-20261127.md`、`handoff/archive/HANDOFF-COMPLETE-20261127-manager-draft.md`（均为历史回执）。
+>   - `_shared`：`/d/TF2_Native_Worktrees/_shared/lt2-wip-ref/native_renderer.h:2272` 注释引用仓库内主清单，不涉及 handoff 路径。
+> - **引用更新**：`docs/G0-1-DESIGN.md:251` 的 `CURRENT-BLOCKERS-2026-11-29.md` 路径已改为 `docs/reports/archive/CURRENT-BLOCKERS-2026-11-29.md`。`MASTER-TASKLIST.md` 与 `OWNER-RULING-2026-12-02.md`（本基线无此文件；检查了 `t117-merge` 旁支副本）对四个移动文件均无引用。
+> - **零死链复核**：全仓库 re-grep 四个移动文件名，仓库内唯一引用为 `docs/G0-1-DESIGN.md`（已改）；`docs/PROJECT-STATUS-2026-11-30.md:99/:134` 指向 `D:/TF2_Native_Delivery/handoff/2026-11-28/CURRENT-BLOCKERS-2026-11-29.md`（仍存在，非本次移动对象，未改）。无 live script 引用已删文件。
+
 ### Phase 4（M2 → M7 发布收口）
 | 里程碑 | 触发条件 | 目标时间 |
 |---|---|---|
