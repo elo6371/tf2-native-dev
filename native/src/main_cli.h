@@ -155,7 +155,7 @@ constexpr unsigned kGameplayFxPartKritz = 4u;
 constexpr unsigned kGameplayFxPartUber = 8u;
 constexpr unsigned kGameplayFxPartFirstPerson = 16u;
 constexpr unsigned kGameplayFxPartAll = 31u;
-inline bool g_cliGameplayFx = false;
+inline bool g_cliGameplayFx = true;
 inline unsigned g_cliGameplayFxParts = kGameplayFxPartAll;
 inline int g_cliGameplayFxUberSource = 0;
 // CA-02c (task-24): single-point entity interpolation. Off by default; when on,

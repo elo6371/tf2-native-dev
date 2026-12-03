@@ -74,7 +74,7 @@ capture() {
 }
 
 echo "=== 1/3 capture the pair (fx off, fx on) ==="
-capture aura-off
+capture aura-off --gameplay-fx off
 assert_eq "the fx-off run exits 0" "$?" "0"
 capture aura-on --gameplay-fx on --gameplay-fx-parts uber
 assert_eq "the fx-on run exits 0" "$?" "0"
