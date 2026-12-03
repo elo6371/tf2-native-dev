@@ -775,6 +775,7 @@ bool initializeUiShell(HWND window, HINSTANCE instance,
     const tf2::native::KeyBindTable* cameraKeybinds) {
   if (!g_cliUiShell || !window) return false;
   g_shellCamKeybinds = cameraKeybinds;
+  g_uiShellChrome.playerPanelVisible = g_cliUiShellPlayerPanel;
   if (!tf2::native::createUiShellChrome(window, instance, g_shellCamKeybinds,
         &g_keybinds, g_uiShellChrome, windowFullscreen())) {
     return false;
@@ -838,5 +839,25 @@ void refreshUiShellRuntimeUi(HWND window, bool hasDemo, bool minimapOpen,
   fields.fxEnabled = gameplayFx || projectileTrajectory || bulletTracer || cosmetics;
   tf2::native::updateUiShellStatusBar(g_uiShellChrome, fields,
     static_cast<int>(client.right));
+}
+
+void updateUiShellPlayers(const std::vector<tf2::native::EntityState>& states,
+    const tf2::native::DemoNetworkSummary& summary, const std::string& mapName,
+    std::int32_t tick, double tickRate, std::int32_t activeEntity) {
+  if (!uiShellActive()) return;
+  const auto overview = tf2::native::mapOverviewBuildInput(
+    states, summary, mapName, 1280, 720, tick, tickRate);
+  const auto rows = tf2::native::buildUiShellPlayerRows(overview.players);
+  if (tf2::native::updateUiShellPlayerPanel(g_uiShellChrome, rows, activeEntity)) {
+    traceFmt("ui: shell player-panel rows=%zu active=%d", rows.size(), activeEntity);
+  }
+}
+
+std::int32_t uiShellPlayerEntityAtRow(int rowIndex) {
+  return tf2::native::uiShellPlayerPanelEntityAtRow(g_uiShellChrome, rowIndex);
+}
+
+HWND uiShellPlayerPanelWindow() {
+  return g_uiShellChrome.playerPanel;
 }
 }  // namespace tf2::native::main_internal

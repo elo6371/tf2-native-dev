@@ -237,6 +237,48 @@ int main() {
     tf2::native::layoutUiShellChrome(host, chrome, winPlan);
     check(GetMenu(host) == chrome.menuBar, "windowed-restores-menu");
 
+    // S3: player panel ListView sorting, 4 columns, and entity lParam lookup.
+    std::vector<tf2::native::OverviewPlayer> samplePlayers(3);
+    samplePlayers[0].entity = 7;
+    samplePlayers[0].team = 3;
+    samplePlayers[0].cls = 5;
+    samplePlayers[0].name = "BlueMed";
+    samplePlayers[0].nameKnown = true;
+    samplePlayers[0].health = 150;
+    samplePlayers[0].healthKnown = true;
+    samplePlayers[0].alive = true;
+
+    samplePlayers[1].entity = 3;
+    samplePlayers[1].team = 2;
+    samplePlayers[1].cls = 1;
+    samplePlayers[1].name = "RedScout";
+    samplePlayers[1].nameKnown = true;
+    samplePlayers[1].health = 125;
+    samplePlayers[1].healthKnown = true;
+    samplePlayers[1].alive = true;
+
+    samplePlayers[2].entity = 9;
+    samplePlayers[2].team = 0;  // spectator/unassigned ignored
+    samplePlayers[2].cls = 1;
+
+    const auto sortedRows = tf2::native::buildUiShellPlayerRows(samplePlayers);
+    check(sortedRows.size() == 2 && sortedRows[0].entity == 3 && sortedRows[1].entity == 7,
+      "player-panel-sorts-red-then-blu-and-filters");
+    const bool updated = tf2::native::updateUiShellPlayerPanel(chrome, sortedRows, 7);
+    const LRESULT rowCount = SendMessageW(chrome.playerPanel, LVM_GETITEMCOUNT, 0, 0);
+    const auto row0Entity = tf2::native::uiShellPlayerPanelEntityAtRow(chrome, 0);
+    const auto row1Entity = tf2::native::uiShellPlayerPanelEntityAtRow(chrome, 1);
+    check(updated && chrome.playerPanel != nullptr && rowCount == 2
+        && row0Entity == 3 && row1Entity == 7,
+      "player-panel-listview-populated-and-entity-lparam");
+
+    const auto panelPlan = tf2::native::planShellLayout(1280, 720, 1.0f, true, false);
+    tf2::native::layoutUiShellChrome(host, chrome, panelPlan);
+    const bool panelOpenStyle = (GetWindowLongPtrW(chrome.playerPanel, GWL_STYLE) & WS_VISIBLE) != 0;
+    tf2::native::layoutUiShellChrome(host, chrome, winPlan);
+    const bool panelClosedStyle = (GetWindowLongPtrW(chrome.playerPanel, GWL_STYLE) & WS_VISIBLE) != 0;
+    check(panelOpenStyle && !panelClosedStyle, "player-panel-visible-when-open");
+
     tf2::native::destroyUiShellChrome(host, chrome);
     DestroyWindow(host);
     UnregisterClassW(wc.lpszClassName, instance);
@@ -340,7 +382,7 @@ else
 
     run_product default
     run_product off --ui-shell off
-    run_product on --ui-shell on
+    run_product on --ui-shell on --ui-shell-select-player 0
     def_rc=$(cat "$OUT/default.rc" 2>/dev/null || echo 1)
     off_rc=$(cat "$OUT/off.rc" 2>/dev/null || echo 1)
     on_rc=$(cat "$OUT/on.rc" 2>/dev/null || echo 1)
@@ -360,6 +402,13 @@ else
       say_ok "B trace reports ui: shell active=1 only when --ui-shell on"
     else
       say_fail "B trace missing expected ui: shell active=1 split"
+    fi
+
+    if grep -qa 'ui: shell player-panel rows=[1-9]' "$OUT/on.trace" \
+        && grep -qa 'ui: shell player-panel select entity=[0-9]* source=player-panel ok=1' "$OUT/on.trace"; then
+      say_ok "B S3 player-panel populated and NM_CLICK select queued follow target"
+    else
+      say_fail "B S3 player-panel roster or NM_CLICK follow missing in on.trace"
     fi
   fi
 fi
@@ -419,6 +468,10 @@ run_mutation "m2-drop-menu" "$UI_SHELL_CPP" \
 run_mutation "m3-stale-shortcut" "$UI_SHELL_CPP" \
   "actionShortcut(keybinds, secondaryKeybinds, binding.actionName, binding.staticShortcut)" \
   "((void)keybinds, (void)secondaryKeybinds, std::string(binding.staticShortcut ? binding.staticShortcut : \"\"))"
+
+run_mutation "m4-broken-panel-entity" "$UI_SHELL_CPP" \
+  "item.lParam = static_cast<LPARAM>(r.entity);" \
+  "item.lParam = static_cast<LPARAM>(-1); (void)r.entity;"
 
 restore_sources
 if [ "$(sha_of "$UI_SHELL_CPP")" = "$SHELL_ORIG_SHA" ] \
