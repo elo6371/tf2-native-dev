@@ -102,7 +102,10 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
   }
   if (demoTickAuditRequested || analysisScanEnabled) {
     demoNetworkSummary.tickAuditCapture = &demoTickAuditCapture;
-    if (analysisScanEnabled) demoTickAuditCapture.enableMotionCensus(true);
+    if (analysisScanEnabled) {
+      demoTickAuditCapture.enableMotionCensus(true);
+      demoTickAuditCapture.enableFxCensus(true);
+    }
   }
   if (wearableCaptureEnabled) {
     demoNetworkSummary.wearableSlotCapture = &wearableSlotCapture;
@@ -202,6 +205,14 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           // I6 step 2: hand the same report to the HUD so the strip is drawn from the
           // measurement this block just printed, never from a second pass.
           tf2::native::main_internal::hudSetMatchTimeline(matchTimeline);
+          tf2::native::main_internal::uiShellSetScanTimelineData(
+            demoTickAuditCapture.fxCensus().chargeEdges, matchTimeline, demoHeader.ticks);
+          traceFmt("ui: shell timeline-markers uber=%zu kills=%zu bookmarks=%zu censusUber=%zu timelineKills=%zu",
+            tf2::native::main_internal::uiShellTimelineUberCount(),
+            tf2::native::main_internal::uiShellTimelineKillCount(),
+            tf2::native::main_internal::uiShellTimelineBookmarkCount(),
+            demoTickAuditCapture.fxCensus().chargeEdges.size(),
+            matchTimeline.killCount);
           // A3 (section 9.2, the exception track): the same anomalies the shell above was
           // given, in the strip's own type. One scan, three products -- the shell's list,
           // the round counts, and the blocks under the track -- so a reader can never see a

@@ -49,6 +49,11 @@ bool g_shellGameplayFx = false;
 bool g_shellProjectile = false;
 bool g_shellBulletTracer = true;
 bool g_shellCosmetics = true;
+std::vector<tf2::native::DemoFxChargeEdge> g_shellChargeEdges;
+tf2::native::MatchTimelineReport g_shellMatchTimeline;
+std::int32_t g_shellTotalPlaybackTicks = 0;
+const tf2::native::CameraBookmarkStore* g_shellBookmarks = nullptr;
+tf2::native::UiShellTimelineMarkerTable g_shellMarkerTable;
 
 // I3c: the listbox is filled from the same rows the product prints, and only when the
 // rows change -- LB_ADDSTRING on every frame would reset the scroll position and the
@@ -860,4 +865,48 @@ std::int32_t uiShellPlayerEntityAtRow(int rowIndex) {
 HWND uiShellPlayerPanelWindow() {
   return g_uiShellChrome.playerPanel;
 }
+
+void uiShellSetScanTimelineData(
+    const std::vector<tf2::native::DemoFxChargeEdge>& chargeEdges,
+    const tf2::native::MatchTimelineReport& timeline,
+    std::int32_t totalPlaybackTicks) {
+  g_shellChargeEdges = chargeEdges;
+  g_shellMatchTimeline = timeline;
+  g_shellTotalPlaybackTicks = totalPlaybackTicks;
+  g_shellMarkerTable = tf2::native::buildUiShellTimelineMarkers(
+    g_shellChargeEdges, g_shellMatchTimeline.serverToEntryOffset,
+    g_shellMatchTimeline, g_shellBookmarks, g_shellTotalPlaybackTicks);
+  if (g_uiTimeline) InvalidateRect(g_uiTimeline, nullptr, TRUE);
+}
+
+void uiShellRefreshTimelineBookmarks(const tf2::native::CameraBookmarkStore* bookmarks) {
+  g_shellBookmarks = bookmarks;
+  g_shellMarkerTable = tf2::native::buildUiShellTimelineMarkers(
+    g_shellChargeEdges, g_shellMatchTimeline.serverToEntryOffset,
+    g_shellMatchTimeline, g_shellBookmarks, g_shellTotalPlaybackTicks);
+  if (g_uiTimeline) InvalidateRect(g_uiTimeline, nullptr, TRUE);
+}
+
+bool uiShellHandleTimelineCustomDraw(LPARAM lParam, LRESULT& result) {
+  if (!uiShellActive() || !lParam) return false;
+  auto* nm = reinterpret_cast<LPNMCUSTOMDRAW>(lParam);
+  if (nm->dwDrawStage == CDDS_PREPAINT) {
+    result = CDRF_NOTIFYPOSTPAINT;
+    return true;
+  }
+  if (nm->dwDrawStage == CDDS_POSTPAINT && g_uiTimeline) {
+    RECT ctrlRect{};
+    RECT chanRect{};
+    GetClientRect(g_uiTimeline, &ctrlRect);
+    SendMessageW(g_uiTimeline, TBM_GETCHANNELRECT, 0, reinterpret_cast<LPARAM>(&chanRect));
+    tf2::native::drawUiShellTimelineMarkers(nm->hdc, ctrlRect, chanRect, g_shellMarkerTable);
+    result = CDRF_DODEFAULT;
+    return true;
+  }
+  return false;
+}
+
+std::size_t uiShellTimelineUberCount() { return g_shellMarkerTable.uberCount; }
+std::size_t uiShellTimelineKillCount() { return g_shellMarkerTable.killCount; }
+std::size_t uiShellTimelineBookmarkCount() { return g_shellMarkerTable.bookmarkCount; }
 }  // namespace tf2::native::main_internal

@@ -3546,6 +3546,14 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         return 0;
       }
+      if (hdr->idFrom == static_cast<UINT_PTR>(kUiTimeline)
+          && hdr->code == NM_CUSTOMDRAW) {
+        LRESULT customDrawResult = CDRF_DODEFAULT;
+        if (tf2::native::main_internal::uiShellHandleTimelineCustomDraw(
+              lParam, customDrawResult)) {
+          return customDrawResult;
+        }
+      }
     }
     return DefWindowProcW(window, message, wParam, lParam);
   }
@@ -3641,10 +3649,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       std::string name;
       tf2::native::wideToUtf8(typed, name);
       saveCameraBookmark(g_uiBookmarkSlot, name);
+      tf2::native::main_internal::uiShellRefreshTimelineBookmarks(&g_cameraBookmarks);
     } else if (id == kUiBookmarkDelete) {
       if (g_cameraBookmarks.remove(g_uiBookmarkSlot) && g_renderer) {
         g_renderer->clearCameraPreset(g_uiBookmarkSlot - 1);
       }
+      tf2::native::main_internal::uiShellRefreshTimelineBookmarks(&g_cameraBookmarks);
     } else if (id == kUiBookmarkList) {
       // Cycle 1..8. The next slot keeps the cycler one click away from every
       // bookmark, which is the whole point of having eight.
@@ -14563,6 +14573,7 @@ bool outlineVertexExtent = false;
   }
   if (tf2::native::main_internal::g_cliUiShell) {
     tf2::native::main_internal::initializeUiShell(window, processInstance, &g_keyBinds);
+    tf2::native::main_internal::uiShellRefreshTimelineBookmarks(&g_cameraBookmarks);
     tf2::native::main_internal::refreshUiShellRuntimeUi(window, g_playback.enabled,
       tf2::native::mapOverviewOpen(), g_overlayToggle.enabled(), g_paneSplit,
       tf2::native::main_internal::g_cliGameplayFx,
