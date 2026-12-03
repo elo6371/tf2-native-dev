@@ -67,6 +67,8 @@ cat > "$PROBE_SRC" <<'CPP'
 
 #include <cstdio>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <string>
 
 namespace {
@@ -107,15 +109,69 @@ bool rectPositiveValid(const tf2::native::UiShellLayoutPlan& plan) {
 }
 
 std::wstring menuItemString(HMENU menuBar, UINT id) {
-  wchar_t buf[256]{};
+  // S2b: menu items are MF_OWNERDRAW now, so MIIM_STRING no longer sees the
+  // label; uiShellMenuItemLabel reads the owner-draw item data.
+  return tf2::native::uiShellMenuItemLabel(menuBar, id);
+}
+
+ULONG_PTR menuItemData(HMENU menuBar, UINT id) {
   MENUITEMINFOW info{};
   info.cbSize = sizeof(info);
-  info.fMask = MIIM_STRING;
-  info.dwTypeData = buf;
-  info.cch = 255;
-  if (!GetMenuItemInfoW(menuBar, id, FALSE, &info)) return {};
-  return std::wstring(buf);
+  info.fMask = MIIM_FTYPE | MIIM_DATA;
+  if (!GetMenuItemInfoW(menuBar, id, FALSE, &info)) return 0;
+  return (info.fType & MF_OWNERDRAW) ? info.dwItemData : 0;
 }
+
+// A 256x64 top-down 32bpp DIB so the real WM_DRAWITEM / NM_CUSTOMDRAW code
+// paints into a surface the probe can sample. pixelAt converts the DIB's
+// 0x00RRGGBB layout back to COLORREF.
+struct SampleSurface {
+  HDC dc = nullptr;
+  HBITMAP bitmap = nullptr;
+  HGDIOBJ oldBitmap = nullptr;
+  std::uint32_t* bits = nullptr;
+  int width = 256;
+  int height = 64;
+
+  bool create() {
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* raw = nullptr;
+    bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &raw, nullptr, 0);
+    dc = CreateCompatibleDC(nullptr);
+    if (!bitmap || !dc) return false;
+    bits = static_cast<std::uint32_t*>(raw);
+    oldBitmap = SelectObject(dc, bitmap);
+    return true;
+  }
+  void clear() {
+    if (bits) std::memset(bits, 0, static_cast<std::size_t>(width) * height * 4u);
+  }
+  COLORREF pixelAt(int x, int y) const {
+    if (!bits || x < 0 || y < 0 || x >= width || y >= height) return CLR_INVALID;
+    const std::uint32_t v = bits[static_cast<std::size_t>(y) * width + x];
+    return RGB((v >> 16) & 0xFFu, (v >> 8) & 0xFFu, v & 0xFFu);
+  }
+  bool hasInk(COLORREF background) const {
+    if (!bits) return false;
+    for (int y = 0; y < height; ++y) {
+      for (int x = 0; x < width; ++x) {
+        if (pixelAt(x, y) != background) return true;
+      }
+    }
+    return false;
+  }
+  void destroy() {
+    if (dc && oldBitmap) SelectObject(dc, oldBitmap);
+    if (bitmap) DeleteObject(bitmap);
+    if (dc) DeleteDC(dc);
+  }
+};
 
 }  // namespace
 
@@ -192,6 +248,8 @@ int main() {
     check(created && chrome.menuBar != nullptr && chrome.toolbar != nullptr
         && chrome.statusBar != nullptr,
       "shell-chrome-created");
+    check((GetWindowLongPtrW(host, GWL_STYLE) & WS_CLIPCHILDREN) != 0,
+      "dark-parent-clips-children");
     check(GetMenuItemCount(chrome.menuBar) == 7, "menu-bar-has-7-menus");
 
     // Verify dynamic shortcut reading from KeyBindTable.
@@ -392,6 +450,135 @@ int main() {
         && fsDrawFaded.barAlpha < 0.01f && fsDrawFaded.shapes.size() < fsDrawVis.shapes.size()
         && fsDrawHidden.shapes.empty(),
       "fullscreen-overlay-hud-toggle-and-fade");
+
+    // S2b: dark chrome. The menu is owner drawn (MF_OWNERDRAW) and the toolbar
+    // and status bar answer NM_CUSTOMDRAW; sample the real paint paths into a
+    // DIB and assert the palette, so "the binary contains a dark RGB" cannot
+    // pass without the messages actually drawing.
+    {
+      check(tf2::native::uiShellTeamColour(2) == tf2::native::kUiShellColourRed
+          && tf2::native::uiShellTeamColour(3) == tf2::native::kUiShellColourBlue
+          && tf2::native::uiShellTeamColour(0) == tf2::native::kUiShellColourTextMuted,
+        "dark-team-colour-mapping");
+
+      MENUITEMINFOW ownerdraw{};
+      ownerdraw.cbSize = sizeof(ownerdraw);
+      ownerdraw.fMask = MIIM_FTYPE | MIIM_DATA;
+      const bool haveOwnerdraw = GetMenuItemInfoW(chrome.menuBar,
+        tf2::native::kMenuViewMinimap, FALSE, &ownerdraw) != FALSE
+        && (ownerdraw.fType & MF_OWNERDRAW) != 0u && ownerdraw.dwItemData != 0;
+      check(haveOwnerdraw, "dark-menu-item-owner-draw");
+
+      // The bar titles (File/Play/...) are ownerdraw popup items too; that is
+      // the piece that removes the white system menu bar.
+      MENUITEMINFOW barItem{};
+      barItem.cbSize = sizeof(barItem);
+      barItem.fMask = MIIM_FTYPE | MIIM_DATA | MIIM_SUBMENU;
+      const bool haveBarOwnerdraw = GetMenuItemInfoW(chrome.menuBar, 0, TRUE, &barItem) != FALSE
+        && (barItem.fType & MF_OWNERDRAW) != 0u && barItem.dwItemData != 0
+        && barItem.hSubMenu != nullptr;
+      check(haveBarOwnerdraw, "dark-menu-bar-owner-draw");
+
+      MEASUREITEMSTRUCT measure{};
+      measure.CtlType = ODT_MENU;
+      measure.itemData = ownerdraw.dwItemData;
+      const LRESULT measured = SendMessageW(host, WM_MEASUREITEM, 0,
+        reinterpret_cast<LPARAM>(&measure));
+      check(measured == TRUE && measure.itemHeight >= 10 && measure.itemWidth >= 40,
+        "dark-menu-measure-item");
+
+      SampleSurface surface;
+      check(surface.create(), "dark-probe-dib-created");
+      if (surface.dc) {
+        DRAWITEMSTRUCT draw{};
+        draw.CtlType = ODT_MENU;
+        draw.itemID = tf2::native::kMenuViewMinimap;
+        draw.itemData = ownerdraw.dwItemData;
+        draw.hDC = surface.dc;
+        draw.rcItem = RECT{0, 0, 220, 26};
+        surface.clear();
+        const LRESULT drawn = SendMessageW(host, WM_DRAWITEM, 0,
+          reinterpret_cast<LPARAM>(&draw));
+        check(drawn == TRUE
+            && surface.pixelAt(2, 2) == tf2::native::kUiShellColourPanelMid
+            && surface.hasInk(tf2::native::kUiShellColourPanelMid),
+          "dark-menu-draw-background-and-text");
+
+        draw.itemState = ODS_SELECTED;
+        surface.clear();
+        SendMessageW(host, WM_DRAWITEM, 0, reinterpret_cast<LPARAM>(&draw));
+        check(surface.pixelAt(2, 2) == tf2::native::kUiShellColourHover,
+          "dark-menu-draw-selected-layer");
+
+        MEASUREITEMSTRUCT barMeasure{};
+        barMeasure.CtlType = ODT_MENU;
+        barMeasure.itemData = barItem.dwItemData;
+        const LRESULT barMeasured = SendMessageW(host, WM_MEASUREITEM, 0,
+          reinterpret_cast<LPARAM>(&barMeasure));
+        DRAWITEMSTRUCT barDraw{};
+        barDraw.CtlType = ODT_MENU;
+        barDraw.itemData = barItem.dwItemData;
+        barDraw.hDC = surface.dc;
+        barDraw.rcItem = RECT{0, 0, 120, 24};
+        surface.clear();
+        const LRESULT barDrawn = SendMessageW(host, WM_DRAWITEM, 0,
+          reinterpret_cast<LPARAM>(&barDraw));
+        check(barMeasured == TRUE && barMeasure.itemHeight >= 10
+            && barDrawn == TRUE
+            && surface.pixelAt(2, 2) == tf2::native::kUiShellColourPanelMid
+            && surface.hasInk(tf2::native::kUiShellColourPanelMid),
+          "dark-menu-bar-draw-background-and-text");
+
+        NMTBCUSTOMDRAW toolbar{};
+        toolbar.nmcd.hdr.hwndFrom = chrome.toolbar;
+        toolbar.nmcd.hdr.idFrom = static_cast<UINT_PTR>(tf2::native::kUiShellToolbar);
+        toolbar.nmcd.hdr.code = NM_CUSTOMDRAW;
+        toolbar.nmcd.hdc = surface.dc;
+        toolbar.nmcd.rc = RECT{0, 0, 400, 36};
+        toolbar.nmcd.dwDrawStage = CDDS_PREPAINT;
+        surface.clear();
+        const LRESULT tbPre = SendMessageW(host, WM_NOTIFY, 0,
+          reinterpret_cast<LPARAM>(&toolbar));
+        check(tbPre == CDRF_NOTIFYITEMDRAW
+            && surface.pixelAt(1, 1) == tf2::native::kUiShellColourPanelDeep,
+          "dark-toolbar-prepaint");
+
+        toolbar.nmcd.dwDrawStage = CDDS_ITEMPREPAINT;
+        toolbar.nmcd.dwItemSpec = static_cast<UINT_PTR>(tf2::native::kMenuFileOpen);
+        toolbar.nmcd.rc = RECT{0, 0, 80, 36};
+        surface.clear();
+        const LRESULT tbItem = SendMessageW(host, WM_NOTIFY, 0,
+          reinterpret_cast<LPARAM>(&toolbar));
+        check(tbItem == CDRF_SKIPDEFAULT
+            && surface.pixelAt(2, 2) == tf2::native::kUiShellColourPanelMid,
+          "dark-toolbar-item-background");
+
+        NMCUSTOMDRAW status{};
+        status.hdr.hwndFrom = chrome.statusBar;
+        status.hdr.idFrom = static_cast<UINT_PTR>(tf2::native::kUiShellStatusBar);
+        status.hdr.code = NM_CUSTOMDRAW;
+        status.hdc = surface.dc;
+        status.rc = RECT{0, 0, 400, 22};
+        status.dwDrawStage = CDDS_PREPAINT;
+        surface.clear();
+        const LRESULT sbPre = SendMessageW(host, WM_NOTIFY, 0,
+          reinterpret_cast<LPARAM>(&status));
+        check(sbPre == CDRF_NOTIFYITEMDRAW
+            && surface.pixelAt(1, 1) == tf2::native::kUiShellColourPanelDeep,
+          "dark-status-prepaint");
+
+        status.dwDrawStage = CDDS_ITEMPREPAINT;
+        status.dwItemSpec = 0;
+        status.rc = RECT{0, 0, 140, 22};
+        surface.clear();
+        const LRESULT sbItem = SendMessageW(host, WM_NOTIFY, 0,
+          reinterpret_cast<LPARAM>(&status));
+        check(sbItem == CDRF_SKIPDEFAULT
+            && surface.pixelAt(2, 6) == tf2::native::kUiShellColourPanelMid,
+          "dark-status-item-background");
+      }
+      surface.destroy();
+    }
 
     tf2::native::destroyUiShellChrome(host, chrome);
     DestroyWindow(host);
@@ -645,7 +832,7 @@ run_mutation "m1-overlap-layout" "$NATIVE_UI_CPP" \
   "const int tlY = sbY;"
 
 run_mutation "m2-drop-menu" "$UI_SHELL_CPP" \
-  "AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(helpMenu), uiText(UiTextId::MenuHelp));" \
+  "appendPopupItem(bar, helpMenu, UiTextId::MenuHelp);" \
   "(void)helpMenu;"
 
 run_mutation "m3-stale-shortcut" "$UI_SHELL_CPP" \
@@ -663,6 +850,17 @@ run_mutation "m5-drop-timeline-kills" "$UI_SHELL_CPP" \
 run_mutation "m6-drop-fullscreen-overlay" "$UI_SHELL_CPP" \
   "if (!input.hudVisible || input.clientW < 320 || input.clientH < 240) {" \
   "if (true) { (void)input;"
+
+# S2b: the palette must be load-bearing. These two mutations change the drawn
+# colour (not a data-only constant), so the probe's DIB samples / team mapping
+# go red only when WM_DRAWITEM / NM_CUSTOMDRAW actually paint.
+run_mutation "m7-dark-panel-colour" "$UI_SHELL_CPP" \
+  "fillSolid(draw->hDC, draw->rcItem, selected ? kUiShellColourHover : kUiShellColourPanelMid);" \
+  "fillSolid(draw->hDC, draw->rcItem, selected ? kUiShellColourHover : kUiShellColourPanelHigh);"
+
+run_mutation "m8-team-colour-swap" "$UI_SHELL_CPP" \
+  "if (team == 2) return kUiShellColourRed;" \
+  "if (team == 2) return kUiShellColourBlue;"
 
 restore_sources
 if [ "$(sha_of "$UI_SHELL_CPP")" = "$SHELL_ORIG_SHA" ] \

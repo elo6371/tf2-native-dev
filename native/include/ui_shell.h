@@ -15,6 +15,37 @@
 
 namespace tf2::native {
 
+// S2b (2026-12-03 13:55 owner feedback): dark theme for the packaged Win32
+// chrome. Values are the ones from the third-revision HTML preview; the owner
+// saw the system-default white menu/toolbar/status bar after packaging, so the
+// chrome is owner/custom drawn instead of themed by the OS.
+// Panel layers: deep #1E1A18, mid #28231F, high #322C28.
+inline constexpr COLORREF kUiShellColourPanelDeep = RGB(0x1E, 0x1A, 0x18);
+inline constexpr COLORREF kUiShellColourPanelMid = RGB(0x28, 0x23, 0x1F);
+inline constexpr COLORREF kUiShellColourPanelHigh = RGB(0x32, 0x2C, 0x28);
+// Team, alarm, warning, ok.
+inline constexpr COLORREF kUiShellColourRed = RGB(0xB8, 0x38, 0x3B);
+inline constexpr COLORREF kUiShellColourBlue = RGB(0x58, 0x85, 0xA2);
+inline constexpr COLORREF kUiShellColourAlarm = RGB(0xFF, 0x55, 0x44);
+inline constexpr COLORREF kUiShellColourWarning = RGB(0xD9, 0x87, 0x3F);
+inline constexpr COLORREF kUiShellColourOk = RGB(0x8F, 0xC2, 0x5B);
+// Warm text layers derived from the preview's cream-on-brown hierarchy.
+inline constexpr COLORREF kUiShellColourText = RGB(0xED, 0xE6, 0xDD);
+inline constexpr COLORREF kUiShellColourTextMuted = RGB(0x9C, 0x90, 0x86);
+inline constexpr COLORREF kUiShellColourDisabled = RGB(0x5C, 0x55, 0x50);
+inline constexpr COLORREF kUiShellColourHover = RGB(0x3A, 0x32, 0x2D);
+inline constexpr COLORREF kUiShellColourSeam = RGB(0x4A, 0x40, 0x3A);
+
+// RED team (2) / BLU team (3) colour for team-tinted chrome elements; neutral
+// text colour otherwise. Shared by the timeline markers, the fullscreen
+// overlay and the gate probe so one map governs every team colour.
+COLORREF uiShellTeamColour(std::int32_t team);
+
+// S2b probe accessor: owner-drawn menu items keep their label in the item data
+// (MF_OWNERDRAW cannot also carry MF_STRING), so GetMenuItemInfo(MIIM_STRING)
+// no longer sees it. Returns the label including the "\t<shortcut>" suffix.
+std::wstring uiShellMenuItemLabel(HMENU menuBar, UINT id);
+
 // S2 (docs/UI-SHELL-DESIGN-2026-11-22.md): standard Windows chrome (--ui-shell on).
 // Control & menu command IDs occupy 4201..4259 so they never collide with legacy
 // controls (4101..4141), logs panel (4301..4306) or settings panel (4401..4409).

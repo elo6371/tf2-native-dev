@@ -8,11 +8,426 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace tf2::native {
 namespace {
+
+// ---------------------------------------------------------------------------
+// S2b dark chrome (2026-12-03 13:55 owner feedback)
+//
+// The Win32 menu bar, toolbar and status bar are owner/custom drawn so the
+// packaged build no longer shows the operating system's white chrome. All
+// drawing is confined to this translation unit and only runs while
+// --ui-shell on has created the shell (the subclass is installed by
+// createUiShellChrome and removed by destroyUiShellChrome), which is what keeps
+// --ui-shell off byte-identical to the pre-S2b build.
+// ---------------------------------------------------------------------------
+
+struct DarkMenuItemData {
+  std::wstring label;
+  bool barItem = false;
+};
+
+struct DarkToolbarItem {
+  UINT commandId = 0;
+  std::wstring label;
+  bool separator = false;
+};
+
+std::vector<std::unique_ptr<DarkMenuItemData>> g_darkMenuItemData;
+std::vector<DarkToolbarItem> g_darkToolbarItems;
+COLORREF g_darkStatusColours[6] = {
+  kUiShellColourText, kUiShellColourText, kUiShellColourText,
+  kUiShellColourText, kUiShellColourText, kUiShellColourTextMuted,
+};
+HBRUSH g_darkMenuBrush = nullptr;
+HFONT g_darkFont = nullptr;
+UINT g_darkFontDpi = 0;
+HWND g_darkWindow = nullptr;
+UiShellChrome* g_darkChrome = nullptr;
+constexpr UINT_PTR kDarkSubclassId = 0x54463244u;  // 'TF2D'
+
+UINT darkDpi(HWND window) {
+  const UINT dpi = window ? GetDpiForWindow(window) : 96u;
+  return dpi ? dpi : 96u;
+}
+
+DarkMenuItemData* knownMenuItemData(ULONG_PTR raw) {
+  if (!raw) return nullptr;
+  auto* candidate = reinterpret_cast<DarkMenuItemData*>(raw);
+  for (const auto& entry : g_darkMenuItemData) {
+    if (entry.get() == candidate) return candidate;
+  }
+  return nullptr;
+}
+
+HFONT darkMenuFont(HWND window) {
+  const UINT dpi = darkDpi(window);
+  if (g_darkFont && g_darkFontDpi == dpi) return g_darkFont;
+  if (g_darkFont) {
+    DeleteObject(g_darkFont);
+    g_darkFont = nullptr;
+  }
+  LOGFONTW lf{};
+  NONCLIENTMETRICSW metrics{};
+  metrics.cbSize = sizeof(metrics);
+  if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0)) {
+    lf = metrics.lfMenuFont;
+  } else {
+    lf.lfHeight = -MulDiv(12, static_cast<int>(dpi), 96);
+    lf.lfWeight = FW_NORMAL;
+    wcscpy_s(lf.lfFaceName, L"Segoe UI");
+  }
+  // The model view returned by SystemParametersInfo is scaled for the system
+  // dpi; scale it to this window's monitor dpi so the chrome tracks per-monitor
+  // scaling, but keep the face/weight the user's system already chose.
+  lf.lfHeight = MulDiv(lf.lfHeight, static_cast<int>(dpi), 96);
+  g_darkFont = CreateFontIndirectW(&lf);
+  g_darkFontDpi = dpi;
+  return g_darkFont;
+}
+
+void fillSolid(HDC dc, const RECT& rect, COLORREF colour) {
+  if (!dc || rect.right <= rect.left || rect.bottom <= rect.top) return;
+  HBRUSH brush = CreateSolidBrush(colour);
+  if (!brush) return;
+  FillRect(dc, &rect, brush);
+  DeleteObject(brush);
+}
+
+void drawDarkText(HDC dc, RECT rect, const std::wstring& text, COLORREF colour, UINT format) {
+  if (!dc || text.empty()) return;
+  SetBkMode(dc, TRANSPARENT);
+  SetTextColor(dc, colour);
+  DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, format);
+}
+
+void splitMenuLabel(const std::wstring& label, std::wstring& main, std::wstring& shortcut) {
+  const std::size_t tab = label.find(L'\t');
+  if (tab == std::wstring::npos) {
+    main = label;
+    shortcut.clear();
+  } else {
+    main = label.substr(0, tab);
+    shortcut = label.substr(tab + 1);
+  }
+}
+
+void drawDarkCheck(HDC dc, const RECT& rect, COLORREF colour) {
+  const int w = rect.right - rect.left;
+  const int h = rect.bottom - rect.top;
+  if (w < 4 || h < 4) return;
+  const int stroke = (std::max)(1, h / 6);
+  HPEN pen = CreatePen(PS_SOLID, stroke, colour);
+  if (!pen) return;
+  const HGDIOBJ oldPen = SelectObject(dc, pen);
+  MoveToEx(dc, rect.left + w / 8, rect.top + h / 2, nullptr);
+  LineTo(dc, rect.left + (w * 2) / 5, rect.bottom - h / 4);
+  LineTo(dc, rect.right - w / 8, rect.top + h / 4);
+  SelectObject(dc, oldPen);
+  DeleteObject(pen);
+}
+
+void appendPopupItem(HMENU bar, HMENU popup, UiTextId textId) {
+  auto data = std::make_unique<DarkMenuItemData>();
+  data->label = uiText(textId);
+  data->barItem = true;
+  DarkMenuItemData* raw = data.get();
+  g_darkMenuItemData.push_back(std::move(data));
+  AppendMenuW(bar, MF_POPUP | MF_OWNERDRAW, reinterpret_cast<UINT_PTR>(popup),
+    reinterpret_cast<LPCWSTR>(raw));
+}
+
+bool handleDarkMeasureItem(HWND window, MEASUREITEMSTRUCT* item, LRESULT& result) {
+  if (!item || item->CtlType != ODT_MENU) return false;
+  DarkMenuItemData* data = knownMenuItemData(item->itemData);
+  if (!data) return false;
+
+  const UINT dpi = darkDpi(window);
+  const int padX = MulDiv(10, static_cast<int>(dpi), 96);
+  const int padY = MulDiv(4, static_cast<int>(dpi), 96);
+  const int checkW = MulDiv(20, static_cast<int>(dpi), 96);
+  const int shortcutGap = MulDiv(24, static_cast<int>(dpi), 96);
+  std::wstring main;
+  std::wstring shortcut;
+  splitMenuLabel(data->label, main, shortcut);
+
+  HDC dc = GetDC(window);
+  SIZE mainSize{};
+  SIZE shortcutSize{};
+  TEXTMETRICW metrics{};
+  if (dc) {
+    const HGDIOBJ oldFont = SelectObject(dc, darkMenuFont(window));
+    GetTextExtentPoint32W(dc, main.c_str(), static_cast<int>(main.size()), &mainSize);
+    if (!shortcut.empty()) {
+      GetTextExtentPoint32W(dc, shortcut.c_str(), static_cast<int>(shortcut.size()),
+        &shortcutSize);
+    }
+    GetTextMetricsW(dc, &metrics);
+    SelectObject(dc, oldFont);
+    ReleaseDC(window, dc);
+  }
+  const int textH = metrics.tmHeight > 0 ? metrics.tmHeight : MulDiv(16, static_cast<int>(dpi), 96);
+  item->itemHeight = static_cast<UINT>(textH + padY * 2);
+  if (data->barItem) {
+    item->itemWidth = static_cast<UINT>(mainSize.cx + padX * 2);
+  } else {
+    int width = checkW + padX + mainSize.cx + padX;
+    if (!shortcut.empty()) width += shortcutGap + shortcutSize.cx;
+    item->itemWidth = static_cast<UINT>(width);
+  }
+  result = TRUE;
+  return true;
+}
+
+bool handleDarkDrawItem(HWND window, DRAWITEMSTRUCT* draw, LRESULT& result) {
+  if (!draw || draw->CtlType != ODT_MENU) return false;
+  DarkMenuItemData* data = knownMenuItemData(draw->itemData);
+  if (!data) return false;
+
+  const UINT dpi = darkDpi(window);
+  const int padX = MulDiv(10, static_cast<int>(dpi), 96);
+  const int checkW = MulDiv(20, static_cast<int>(dpi), 96);
+  const int shortcutGap = MulDiv(24, static_cast<int>(dpi), 96);
+  const bool disabled = (draw->itemState & ODS_DISABLED) != 0u;
+  const bool selected = (draw->itemState & ODS_SELECTED) != 0u;
+
+  fillSolid(draw->hDC, draw->rcItem, selected ? kUiShellColourHover : kUiShellColourPanelMid);
+  if (data->barItem && selected) {
+    RECT underline = draw->rcItem;
+    underline.top = (std::max)(underline.top, underline.bottom - MulDiv(2,
+      static_cast<int>(dpi), 96));
+    fillSolid(draw->hDC, underline, kUiShellColourWarning);
+  }
+
+  const HGDIOBJ oldFont = SelectObject(draw->hDC, darkMenuFont(window));
+  std::wstring main;
+  std::wstring shortcut;
+  splitMenuLabel(data->label, main, shortcut);
+  const COLORREF textColour = disabled ? kUiShellColourDisabled : kUiShellColourText;
+  const COLORREF shortcutColour = disabled ? kUiShellColourDisabled : kUiShellColourTextMuted;
+
+  RECT textRect = draw->rcItem;
+  if (data->barItem) {
+    InflateRect(&textRect, -padX, 0);
+    drawDarkText(draw->hDC, textRect, main, textColour,
+      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+  } else {
+    textRect.left += checkW;
+    textRect.right -= padX;
+    if ((draw->itemState & ODS_CHECKED) != 0u) {
+      RECT checkRect{};
+      checkRect.left = draw->rcItem.left + MulDiv(4, static_cast<int>(dpi), 96);
+      checkRect.right = checkRect.left + checkW - MulDiv(4, static_cast<int>(dpi), 96);
+      checkRect.top = draw->rcItem.top;
+      checkRect.bottom = draw->rcItem.bottom;
+      drawDarkCheck(draw->hDC, checkRect, disabled ? kUiShellColourDisabled : kUiShellColourOk);
+    }
+    if (!shortcut.empty()) {
+      SIZE shortcutSize{};
+      GetTextExtentPoint32W(draw->hDC, shortcut.c_str(), static_cast<int>(shortcut.size()),
+        &shortcutSize);
+      RECT shortcutRect = textRect;
+      shortcutRect.left = (std::max)(textRect.left,
+        textRect.right - shortcutSize.cx - shortcutGap);
+      drawDarkText(draw->hDC, shortcutRect, shortcut, shortcutColour,
+        DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+      textRect.right = shortcutRect.left - shortcutGap;
+    }
+    drawDarkText(draw->hDC, textRect, main, textColour,
+      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+  }
+  SelectObject(draw->hDC, oldFont);
+  result = TRUE;
+  return true;
+}
+
+const DarkToolbarItem* findDarkToolbarItem(UINT spec) {
+  if (spec != 0) {
+    for (const auto& item : g_darkToolbarItems) {
+      if (!item.separator && item.commandId == spec) return &item;
+    }
+  }
+  if (spec < g_darkToolbarItems.size()) return &g_darkToolbarItems[spec];
+  return nullptr;
+}
+
+bool handleDarkToolbarCustomDraw(const NMTBCUSTOMDRAW* custom, LRESULT& result) {
+  if (!custom) return false;
+  const NMCUSTOMDRAW& nm = custom->nmcd;
+  if (nm.dwDrawStage == CDDS_PREPAINT) {
+    fillSolid(nm.hdc, nm.rc, kUiShellColourPanelDeep);
+    result = CDRF_NOTIFYITEMDRAW;
+    return true;
+  }
+  if ((nm.dwDrawStage & CDDS_ITEM) != 0u && (nm.dwDrawStage & CDDS_PREPAINT) != 0u) {
+    const DarkToolbarItem* item = findDarkToolbarItem(static_cast<UINT>(nm.dwItemSpec));
+    if (!item || item->separator) {
+      fillSolid(nm.hdc, nm.rc, kUiShellColourPanelDeep);
+      RECT seam = nm.rc;
+      const int mid = (seam.left + seam.right) / 2;
+      seam.left = mid;
+      seam.right = mid + 1;
+      seam.top += 4;
+      seam.bottom -= 4;
+      fillSolid(nm.hdc, seam, kUiShellColourSeam);
+      result = CDRF_SKIPDEFAULT;
+      return true;
+    }
+    const bool hot = (nm.uItemState & (CDIS_HOT | CDIS_SELECTED | CDIS_FOCUS)) != 0u;
+    fillSolid(nm.hdc, nm.rc, hot ? kUiShellColourHover : kUiShellColourPanelMid);
+    const UINT dpi = darkDpi(g_darkWindow);
+    RECT textRect = nm.rc;
+    InflateRect(&textRect, -MulDiv(8, static_cast<int>(dpi), 96), 0);
+    const HGDIOBJ oldFont = SelectObject(nm.hdc, darkMenuFont(g_darkWindow));
+    const COLORREF colour = (nm.uItemState & CDIS_DISABLED) != 0u
+      ? kUiShellColourDisabled : kUiShellColourText;
+    drawDarkText(nm.hdc, textRect, item->label, colour,
+      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(nm.hdc, oldFont);
+    result = CDRF_SKIPDEFAULT;
+    return true;
+  }
+  return false;
+}
+
+bool handleDarkStatusCustomDraw(const NMCUSTOMDRAW* nm, LRESULT& result) {
+  if (!nm) return false;
+  if (nm->dwDrawStage == CDDS_PREPAINT) {
+    RECT client{};
+    if (GetClientRect(nm->hdr.hwndFrom, &client)) {
+      fillSolid(nm->hdc, client, kUiShellColourPanelDeep);
+    } else {
+      fillSolid(nm->hdc, nm->rc, kUiShellColourPanelDeep);
+    }
+    result = CDRF_NOTIFYITEMDRAW;
+    return true;
+  }
+  if ((nm->dwDrawStage & CDDS_ITEM) != 0u && (nm->dwDrawStage & CDDS_PREPAINT) != 0u) {
+    fillSolid(nm->hdc, nm->rc, kUiShellColourPanelMid);
+    RECT seam = nm->rc;
+    seam.bottom = (std::min)(seam.bottom, seam.top + 1);
+    fillSolid(nm->hdc, seam, kUiShellColourSeam);
+
+    wchar_t text[512]{};
+    SendMessageW(nm->hdr.hwndFrom, SB_GETTEXTW, static_cast<WPARAM>(nm->dwItemSpec),
+      reinterpret_cast<LPARAM>(text));
+    const UINT dpi = darkDpi(g_darkWindow);
+    RECT textRect = nm->rc;
+    textRect.left += MulDiv(8, static_cast<int>(dpi), 96);
+    textRect.right -= MulDiv(8, static_cast<int>(dpi), 96);
+    const std::size_t part = static_cast<std::size_t>(nm->dwItemSpec);
+    const COLORREF colour = part < 6 ? g_darkStatusColours[part] : kUiShellColourText;
+    const HGDIOBJ oldFont = SelectObject(nm->hdc, darkMenuFont(g_darkWindow));
+    drawDarkText(nm->hdc, textRect, text, colour,
+      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(nm->hdc, oldFont);
+    result = CDRF_SKIPDEFAULT;
+    return true;
+  }
+  return false;
+}
+
+void destroyDarkThemeResources() {
+  g_darkMenuItemData.clear();
+  g_darkToolbarItems.clear();
+  if (g_darkMenuBrush) {
+    DeleteObject(g_darkMenuBrush);
+    g_darkMenuBrush = nullptr;
+  }
+  if (g_darkFont) {
+    DeleteObject(g_darkFont);
+    g_darkFont = nullptr;
+    g_darkFontDpi = 0;
+  }
+  g_darkWindow = nullptr;
+  g_darkChrome = nullptr;
+}
+
+constexpr UINT_PTR kPlayerPanelSubclassId = 0x5446504Cu;  // 'TFPL'
+
+// The ListView header is a child of the ListView, so its NM_CUSTOMDRAW goes to
+// the ListView and never reaches the main window subclass. A small subclass on
+// the panel paints the header with the same palette; the body is covered by
+// ListView_SetBkColor/SetTextColor.
+LRESULT CALLBACK playerPanelSubclassProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+    UINT_PTR subclassId, DWORD_PTR refData) {
+  (void)subclassId;
+  (void)refData;
+  if (message == WM_NOTIFY && lParam && g_darkChrome) {
+    auto* header = reinterpret_cast<NMHDR*>(lParam);
+    const HWND headerWindow = reinterpret_cast<HWND>(
+      SendMessageW(window, LVM_GETHEADER, 0, 0));
+    if (header && header->code == NM_CUSTOMDRAW && header->hwndFrom == headerWindow) {
+      auto* custom = reinterpret_cast<NMCUSTOMDRAW*>(lParam);
+      if (custom->dwDrawStage == CDDS_PREPAINT) {
+        RECT client{};
+        if (GetClientRect(headerWindow, &client)) {
+          fillSolid(custom->hdc, client, kUiShellColourPanelHigh);
+        }
+        return CDRF_NOTIFYITEMDRAW;
+      }
+      if ((custom->dwDrawStage & CDDS_ITEM) != 0u
+          && (custom->dwDrawStage & CDDS_PREPAINT) != 0u) {
+        fillSolid(custom->hdc, custom->rc, kUiShellColourPanelHigh);
+        RECT seam = custom->rc;
+        seam.left = (std::max)(seam.left, seam.right - 1);
+        fillSolid(custom->hdc, seam, kUiShellColourSeam);
+        wchar_t text[256]{};
+        HDITEMW item{};
+        item.mask = HDI_TEXT;
+        item.pszText = text;
+        item.cchTextMax = static_cast<int>(std::size(text) - 1u);
+        SendMessageW(headerWindow, HDM_GETITEMW, static_cast<WPARAM>(custom->dwItemSpec),
+          reinterpret_cast<LPARAM>(&item));
+        const UINT dpi = darkDpi(g_darkWindow);
+        RECT textRect = custom->rc;
+        textRect.left += MulDiv(6, static_cast<int>(dpi), 96);
+        textRect.right -= MulDiv(4, static_cast<int>(dpi), 96);
+        const HGDIOBJ oldFont = SelectObject(custom->hdc, darkMenuFont(g_darkWindow));
+        drawDarkText(custom->hdc, textRect, text, kUiShellColourText,
+          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(custom->hdc, oldFont);
+        return CDRF_SKIPDEFAULT;
+      }
+    }
+  }
+  return DefSubclassProc(window, message, wParam, lParam);
+}
+
+LRESULT CALLBACK darkChromeSubclassProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+    UINT_PTR subclassId, DWORD_PTR refData) {
+  (void)subclassId;
+  (void)refData;
+  if (message == WM_MEASUREITEM && g_darkChrome) {
+    LRESULT result = FALSE;
+    if (handleDarkMeasureItem(window, reinterpret_cast<MEASUREITEMSTRUCT*>(lParam), result)) {
+      return result;
+    }
+  } else if (message == WM_DRAWITEM && g_darkChrome) {
+    LRESULT result = FALSE;
+    if (handleDarkDrawItem(window, reinterpret_cast<DRAWITEMSTRUCT*>(lParam), result)) {
+      return result;
+    }
+  } else if (message == WM_NOTIFY && g_darkChrome) {
+    auto* header = reinterpret_cast<NMHDR*>(lParam);
+    if (header && header->code == NM_CUSTOMDRAW) {
+      LRESULT result = CDRF_DODEFAULT;
+      if (header->hwndFrom == g_darkChrome->toolbar
+          && handleDarkToolbarCustomDraw(reinterpret_cast<NMTBCUSTOMDRAW*>(lParam), result)) {
+        return result;
+      }
+      if (header->hwndFrom == g_darkChrome->statusBar
+          && handleDarkStatusCustomDraw(reinterpret_cast<NMCUSTOMDRAW*>(lParam), result)) {
+        return result;
+      }
+    }
+  }
+  return DefSubclassProc(window, message, wParam, lParam);
+}
 
 std::string actionShortcut(const KeyBindTable* primary, const KeyBindTable* secondary,
     const char* action, const char* fallback) {
@@ -28,13 +443,29 @@ std::string actionShortcut(const KeyBindTable* primary, const KeyBindTable* seco
 }
 
 void appendItem(HMENU menu, UINT id, UiTextId textId, const std::string& shortcut) {
-  const std::wstring label = formatMenuItemLabel(textId, shortcut);
-  AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(id), label.c_str());
+  auto data = std::make_unique<DarkMenuItemData>();
+  data->label = formatMenuItemLabel(textId, shortcut);
+  DarkMenuItemData* raw = data.get();
+  g_darkMenuItemData.push_back(std::move(data));
+  // MF_OWNERDRAW cannot be combined with MF_STRING; the label lives in the
+  // item data and is painted by handleDarkDrawItem.
+  AppendMenuW(menu, MF_OWNERDRAW, static_cast<UINT_PTR>(id),
+    reinterpret_cast<LPCWSTR>(raw));
 }
 
 void modifyShortcut(HMENU menuBar, UINT id, UiTextId textId, const std::string& shortcut) {
   if (!menuBar) return;
   const std::wstring label = formatMenuItemLabel(textId, shortcut);
+  MENUITEMINFOW ownerDraw{};
+  ownerDraw.cbSize = sizeof(ownerDraw);
+  ownerDraw.fMask = MIIM_FTYPE | MIIM_DATA;
+  if (GetMenuItemInfoW(menuBar, id, FALSE, &ownerDraw)
+      && (ownerDraw.fType & MF_OWNERDRAW) != 0u) {
+    if (auto* data = knownMenuItemData(ownerDraw.dwItemData)) {
+      data->label = label;
+      return;
+    }
+  }
   MENUITEMINFOW info{};
   info.cbSize = sizeof(info);
   info.fMask = MIIM_STRING;
@@ -143,7 +574,7 @@ HMENU createUiShellMenuBar(const KeyBindTable* keybinds,
   appendItem(fileMenu, kMenuFileConfirm, UiTextId::MenuFileConfirm, "");
   AppendMenuW(fileMenu, MF_SEPARATOR, 0, nullptr);
   appendItem(fileMenu, kMenuFileExit, UiTextId::MenuFileExit, "");
-  AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(fileMenu), uiText(UiTextId::MenuFile));
+  appendPopupItem(bar, fileMenu, UiTextId::MenuFile);
 
   HMENU playMenu = CreatePopupMenu();
   appendItem(playMenu, kMenuPlayPause, UiTextId::MenuPlayPause, "P");
@@ -163,7 +594,7 @@ HMENU createUiShellMenuBar(const KeyBindTable* keybinds,
   appendItem(playMenu, kMenuPlayVolumeDown, UiTextId::MenuPlayVolumeDown, "[");
   appendItem(playMenu, kMenuPlayVolUp, UiTextId::MenuPlayVolumeUp, "]");
   appendItem(playMenu, kMenuPlayMute, UiTextId::MenuPlayMute, "Ctrl+M");
-  AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(playMenu), uiText(UiTextId::MenuPlayback));
+  appendPopupItem(bar, playMenu, UiTextId::MenuPlayback);
 
   HMENU viewMenu = CreatePopupMenu();
   appendItem(viewMenu, kMenuViewFullscreen, UiTextId::MenuViewFullscreen, "F11");
@@ -180,7 +611,7 @@ HMENU createUiShellMenuBar(const KeyBindTable* keybinds,
     actionShortcut(keybinds, secondaryKeybinds, "hud.outline", "H"));
   appendItem(viewMenu, kMenuViewPaneSplit, UiTextId::MenuViewPaneSplit, "");
   appendItem(viewMenu, kMenuViewPlayerPanel, UiTextId::MenuViewPlayerPanel, "Tab");
-  AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(viewMenu), uiText(UiTextId::MenuView));
+  appendPopupItem(bar, viewMenu, UiTextId::MenuView);
 
   HMENU camMenu = CreatePopupMenu();
   appendItem(camMenu, kMenuCamModeCycle, UiTextId::MenuCameraModeCycle, "Space");
@@ -193,14 +624,14 @@ HMENU createUiShellMenuBar(const KeyBindTable* keybinds,
   AppendMenuW(camMenu, MF_SEPARATOR, 0, nullptr);
   appendItem(camMenu, kMenuCamBookmarkSave, UiTextId::MenuCameraBookmarkSave, "");
   appendItem(camMenu, kMenuCamBookmarkDelete, UiTextId::MenuCameraBookmarkDelete, "");
-  AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(camMenu), uiText(UiTextId::MenuCamera));
+  appendPopupItem(bar, camMenu, UiTextId::MenuCamera);
 
   HMENU fxMenu = CreatePopupMenu();
   appendItem(fxMenu, kMenuFxGameplay, UiTextId::MenuFxGameplay, "");
   appendItem(fxMenu, kMenuFxProjectile, UiTextId::MenuFxProjectile, "");
   appendItem(fxMenu, kMenuFxBulletTracer, UiTextId::MenuFxBulletTracer, "");
   appendItem(fxMenu, kMenuFxCosmetics, UiTextId::MenuFxCosmetics, "");
-  AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(fxMenu), uiText(UiTextId::MenuEffects));
+  appendPopupItem(bar, fxMenu, UiTextId::MenuEffects);
 
   HMENU toolsMenu = CreatePopupMenu();
   appendItem(toolsMenu, kMenuToolsSettings, UiTextId::MenuToolsSettings, "Ctrl+,");
@@ -208,13 +639,38 @@ HMENU createUiShellMenuBar(const KeyBindTable* keybinds,
   appendItem(toolsMenu, kMenuToolsHudImport, UiTextId::MenuToolsHudImport, "");
   appendItem(toolsMenu, kMenuToolsHudReset, UiTextId::MenuToolsHudReset, "");
   appendItem(toolsMenu, kMenuToolsKeybindReset, UiTextId::MenuToolsKeybindReset, "");
-  AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(toolsMenu), uiText(UiTextId::MenuTools));
+  appendPopupItem(bar, toolsMenu, UiTextId::MenuTools);
 
   HMENU helpMenu = CreatePopupMenu();
   appendItem(helpMenu, kMenuHelpShortcuts, UiTextId::MenuHelpShortcuts, "");
-  AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(helpMenu), uiText(UiTextId::MenuHelp));
+  appendPopupItem(bar, helpMenu, UiTextId::MenuHelp);
 
   return bar;
+}
+
+COLORREF uiShellTeamColour(std::int32_t team) {
+  if (team == 2) return kUiShellColourRed;
+  if (team == 3) return kUiShellColourBlue;
+  return kUiShellColourTextMuted;
+}
+
+std::wstring uiShellMenuItemLabel(HMENU menuBar, UINT id) {
+  if (!menuBar) return {};
+  MENUITEMINFOW info{};
+  info.cbSize = sizeof(info);
+  info.fMask = MIIM_FTYPE | MIIM_DATA;
+  if (GetMenuItemInfoW(menuBar, id, FALSE, &info)
+      && (info.fType & MF_OWNERDRAW) != 0u) {
+    if (auto* data = knownMenuItemData(info.dwItemData)) return data->label;
+  }
+  wchar_t buffer[512]{};
+  MENUITEMINFOW text{};
+  text.cbSize = sizeof(text);
+  text.fMask = MIIM_STRING;
+  text.dwTypeData = buffer;
+  text.cch = static_cast<UINT>(std::size(buffer) - 1u);
+  if (GetMenuItemInfoW(menuBar, id, FALSE, &text)) return std::wstring(buffer);
+  return {};
 }
 
 void refreshUiShellMenuShortcuts(HMENU menuBar, const KeyBindTable* keybinds,
@@ -253,8 +709,38 @@ bool createUiShellChrome(HWND window, HINSTANCE instance, const KeyBindTable* ke
   INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_BAR_CLASSES | ICC_LISTVIEW_CLASSES};
   InitCommonControlsEx(&icc);
 
+  // S2b: without WS_CLIPCHILDREN the D3D present is not clipped out of the
+  // child rectangles, so the game view paints over the toolbar, status bar and
+  // player panel (measured: adding the style live turned the toolbar sample at
+  // window (14,57) from the scene's 36,29,28 to #28231F). The parent window is
+  // created WS_OVERLAPPEDWINDOW, which does not include this style.
+  const LONG_PTR parentStyle = GetWindowLongPtrW(window, GWL_STYLE);
+  if ((parentStyle & WS_CLIPCHILDREN) == 0) {
+    SetWindowLongPtrW(window, GWL_STYLE, parentStyle | WS_CLIPCHILDREN);
+    SetWindowPos(window, nullptr, 0, 0, 0, 0,
+      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  }
+
+  // S2b: the owner-drawn menu needs WM_MEASUREITEM/WM_DRAWITEM and the two
+  // bars need NM_CUSTOMDRAW, none of which the product window procedure routes.
+  // A subclass keeps the whole dark theme in this file instead of adding a
+  // main.cpp arm; it is installed only when --ui-shell on created the chrome,
+  // so --ui-shell off never sees it.
+  g_darkWindow = window;
+  g_darkChrome = &chrome;
+  SetWindowSubclass(window, darkChromeSubclassProc, kDarkSubclassId,
+    reinterpret_cast<DWORD_PTR>(&chrome));
+  g_darkMenuBrush = CreateSolidBrush(kUiShellColourPanelMid);
+
   chrome.menuBar = createUiShellMenuBar(keybinds, secondaryKeybinds);
   if (!chrome.menuBar) return false;
+  {
+    MENUINFO menuInfo{};
+    menuInfo.cbSize = sizeof(menuInfo);
+    menuInfo.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
+    menuInfo.hbrBack = g_darkMenuBrush;
+    SetMenuInfo(chrome.menuBar, &menuInfo);
+  }
 
   chrome.toolbar = CreateWindowExW(
     0,
@@ -289,11 +775,13 @@ bool createUiShellChrome(HWND window, HINSTANCE instance, const KeyBindTable* ke
     };
     std::vector<TBBUTTON> items;
     items.reserve(std::size(kButtons) * 2u);
+    g_darkToolbarItems.clear();
     for (const auto& spec : kButtons) {
       if (spec.separatorBefore) {
         TBBUTTON sep{};
         sep.fsStyle = BTNS_SEP;
         items.push_back(sep);
+        g_darkToolbarItems.push_back(DarkToolbarItem{0, L"", true});
       }
       TBBUTTON btn{};
       btn.iBitmap = I_IMAGENONE;
@@ -302,6 +790,8 @@ bool createUiShellChrome(HWND window, HINSTANCE instance, const KeyBindTable* ke
       btn.fsStyle = BTNS_BUTTON | BTNS_AUTOSIZE | BTNS_SHOWTEXT;
       btn.iString = reinterpret_cast<INT_PTR>(uiText(spec.textId));
       items.push_back(btn);
+      g_darkToolbarItems.push_back(DarkToolbarItem{
+        static_cast<UINT>(spec.commandId), uiText(spec.textId), false});
     }
     SendMessageW(chrome.toolbar, TB_ADDBUTTONSW, static_cast<WPARAM>(items.size()),
       reinterpret_cast<LPARAM>(items.data()));
@@ -332,6 +822,12 @@ bool createUiShellChrome(HWND window, HINSTANCE instance, const KeyBindTable* ke
   if (chrome.playerPanel) {
     ListView_SetExtendedListViewStyle(chrome.playerPanel,
       LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    // S2b: the report body follows the panel palette. The header is a child
+    // common control and keeps the system theme for now; the three bars the
+    // owner called out are fully owner/custom drawn above.
+    ListView_SetBkColor(chrome.playerPanel, kUiShellColourPanelMid);
+    ListView_SetTextBkColor(chrome.playerPanel, kUiShellColourPanelMid);
+    ListView_SetTextColor(chrome.playerPanel, kUiShellColourText);
     struct ColumnSpec {
       UiTextId textId;
       int width;
@@ -351,6 +847,7 @@ bool createUiShellChrome(HWND window, HINSTANCE instance, const KeyBindTable* ke
       SendMessageW(chrome.playerPanel, LVM_INSERTCOLUMNW,
         static_cast<WPARAM>(col), reinterpret_cast<LPARAM>(&lvc));
     }
+    SetWindowSubclass(chrome.playerPanel, playerPanelSubclassProc, kPlayerPanelSubclassId, 0);
   }
 
   if (!fullscreen) {
@@ -365,7 +862,10 @@ bool createUiShellChrome(HWND window, HINSTANCE instance, const KeyBindTable* ke
 
 void destroyUiShellChrome(HWND window, UiShellChrome& chrome) {
   if (!chrome.active) return;
-  if (window) SetMenu(window, nullptr);
+  if (window) {
+    SetMenu(window, nullptr);
+    RemoveWindowSubclass(window, darkChromeSubclassProc, kDarkSubclassId);
+  }
   if (chrome.menuBar) {
     DestroyMenu(chrome.menuBar);
     chrome.menuBar = nullptr;
@@ -379,9 +879,11 @@ void destroyUiShellChrome(HWND window, UiShellChrome& chrome) {
     chrome.statusBar = nullptr;
   }
   if (chrome.playerPanel) {
+    RemoveWindowSubclass(chrome.playerPanel, playerPanelSubclassProc, kPlayerPanelSubclassId);
     DestroyWindow(chrome.playerPanel);
     chrome.playerPanel = nullptr;
   }
+  destroyDarkThemeResources();
   chrome.active = false;
   chrome.playerPanelPopulated = false;
   chrome.playerPanelSignature = 0;
@@ -474,6 +976,17 @@ void updateUiShellStatusBar(const UiShellChrome& chrome, const UiShellStatusFiel
     : widenAscii(fields.mapName);
   const wchar_t* fxText = fields.fxEnabled
     ? uiText(UiTextId::StatusFxOn) : uiText(UiTextId::StatusFxOff);
+
+  // S2b: colour roles for the custom-drawn parts. Reverse is the warning role,
+  // active playback and enabled effects are the ok role, and absent data is
+  // muted -- so the status bar carries the palette rather than one flat colour.
+  g_darkStatusColours[0] = fields.hasDemo ? kUiShellColourText : kUiShellColourTextMuted;
+  g_darkStatusColours[1] = fields.reverse ? kUiShellColourWarning
+    : (fields.playing ? kUiShellColourOk : kUiShellColourTextMuted);
+  g_darkStatusColours[2] = kUiShellColourText;
+  g_darkStatusColours[3] = kUiShellColourText;
+  g_darkStatusColours[4] = fields.fxEnabled ? kUiShellColourOk : kUiShellColourTextMuted;
+  g_darkStatusColours[5] = kUiShellColourTextMuted;
 
   SendMessageW(chrome.statusBar, SB_SETTEXTW, 0, reinterpret_cast<LPARAM>(tickText));
   SendMessageW(chrome.statusBar, SB_SETTEXTW, 1, reinterpret_cast<LPARAM>(speedText));
@@ -631,10 +1144,10 @@ void drawUiShellTimelineMarkers(HDC hdc, const RECT& controlRect, const RECT& ch
   const int right = channelRect.right > channelRect.left ? channelRect.right : controlRect.right - 8;
   if (right <= left || controlRect.bottom <= controlRect.top) return;
 
-  HBRUSH redBrush = CreateSolidBrush(RGB(224, 56, 48));
-  HBRUSH bluBrush = CreateSolidBrush(RGB(56, 128, 240));
-  HBRUSH neutralBrush = CreateSolidBrush(RGB(220, 215, 200));
-  HBRUSH bookmarkBrush = CreateSolidBrush(RGB(245, 165, 35));
+  HBRUSH redBrush = CreateSolidBrush(kUiShellColourRed);
+  HBRUSH bluBrush = CreateSolidBrush(kUiShellColourBlue);
+  HBRUSH neutralBrush = CreateSolidBrush(kUiShellColourText);
+  HBRUSH bookmarkBrush = CreateSolidBrush(kUiShellColourWarning);
 
   for (const auto& mark : table.marks) {
     const int x = computeUiShellMarkerX(mark.playbackTick, table.totalPlaybackTicks, left, right);
@@ -710,19 +1223,10 @@ void pushOverlayText(std::vector<UiShellOverlayShape>& out, float x, float y, fl
 }
 
 void teamRgb(std::int32_t team, float& r, float& g, float& b) {
-  if (team == 2) {
-    r = 0.90f;
-    g = 0.28f;
-    b = 0.25f;
-  } else if (team == 3) {
-    r = 0.30f;
-    g = 0.56f;
-    b = 0.94f;
-  } else {
-    r = 0.78f;
-    g = 0.78f;
-    b = 0.80f;
-  }
+  const COLORREF colour = uiShellTeamColour(team);
+  r = static_cast<float>(GetRValue(colour)) / 255.0f;
+  g = static_cast<float>(GetGValue(colour)) / 255.0f;
+  b = static_cast<float>(GetBValue(colour)) / 255.0f;
 }
 
 std::string classLabelUtf8(std::int32_t cls) {

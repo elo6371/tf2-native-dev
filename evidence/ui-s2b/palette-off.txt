@@ -1,0 +1,9 @@
+window=1280x720 printwindow=True windowPng=D:\TF2_Native_Worktrees\t103-ui-s2b\evidence\ui-s2b\chrome-off.png screenPng=D:\TF2_Native_Worktrees\t103-ui-s2b\evidence\ui-s2b\chrome-off-screen.png
+panel-deep #1E1A18: pixels=3 first=428,66
+panel-mid #28231F: pixels=19 first=423,54
+panel-high #322C28: pixels=3 first=487,31
+red #B8383B: pixels=0 first=
+blue #5885A2: pixels=0 first=
+warning #D9873F: pixels=0 first=
+ok #8FC25B: pixels=0 first=
+exit=0

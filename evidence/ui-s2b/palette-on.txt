@@ -1,0 +1,12 @@
+window=1280x720 printwindow=True windowPng=D:\TF2_Native_Worktrees\t103-ui-s2b\evidence\ui-s2b\chrome-on.png screenPng=D:\TF2_Native_Worktrees\t103-ui-s2b\evidence\ui-s2b\chrome-on-screen.png
+panel-deep #1E1A18: pixels=34478 first=43,51
+panel-mid #28231F: pixels=132289 first=8,31
+panel-high #322C28: pixels=3832 first=1053,88
+red #B8383B: pixels=948 first=120,660
+blue #5885A2: pixels=1350 first=171,660
+warning #D9873F: pixels=0 first=
+ok #8FC25B: pixels=0 first=
+chromeSample id=4201 at=14,57 rgb=40,35,31
+chromeSample id=4202 at=14,696 rgb=240,206,135
+chromeSample id=4203 at=1058,93 rgb=50,44,40
+exit=0
