@@ -403,6 +403,8 @@
 > - **发布级缺陷修复（`79566e21`）**：饰品默认开使实体网格表 96 满（player 44 / weapon 43 / overlay 9），新网格拒绝把 `lastError_` 写成 `E_OUTOFMEMORY`，设备错误策略在首帧前 `exit 3`。改为独立 `lastRefusal_`（缓存上限，非设备故障），计数器与 trace 保留；A11 复跑 `foot rows=2369` PASS，容量拒绝不再退出。
 > - **D2D 方案乙进度**：七项决策已记录（`f5bf50c5`）；Direct2D 基础设施 + 940×640 启动窗口已合入（`0dbdd18f`/`9ed7658b`），`--ui-shell-d2d on` 默认关（legacy/采集路径不变），`d2d_shell_probe --self-test` 174 项与 smoke PASS，截屏 `D:\tmp-d2d-evidence\d2d-startup.png`。
 > - **性能设计稿**：`PERFORMANCE-OPTIMIZATION-DESIGN-2026-12-03.md` 与 `SNAPSHOT-MODEL-DESIGN-2026-12-03.md` 已入库；三组 per-tick 写入分支（`task/perf-hud`/`perf-entity`/`perf-pose`）已提交但**未完成验证，不合并**。
+> - **新增约束（2026-12-03 所有者指示，待实现）**：**启动器（D2D Startup）阶段不支持全屏**——F11/Alt+Enter 在启动态必须忽略，不进入全屏；全屏只允许在工作区/播放态（S1）。当前实现尚未拦截，列为下一次实现项（`ui_d2d.cpp` 的 `ShellStage::Startup` 分支 + `main.cpp` 全屏快捷键路由）。
+> - **停工记录（2026-12-03）**：所有者指示停工；工作区五轨代理与第二轮性能审计代理已停止，均未产生未提交的产品代码（工作区代理尚未提交）。
 
 ### Phase 4（M2 → M7 发布收口）
 | 里程碑 | 触发条件 | 目标时间 |
