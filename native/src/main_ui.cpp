@@ -31,10 +31,24 @@
 #include "native_ui.h"
 #include "playback_state.h"
 #include "settings_panel.h"
+#include "ui_shell.h"
 
 namespace tf2::native::main_internal {
 
 namespace {
+
+tf2::native::UiShellChrome g_uiShellChrome;
+const tf2::native::KeyBindTable* g_shellCamKeybinds = nullptr;
+bool g_shellLastFullscreen = false;
+bool g_shellLastPanel = false;
+bool g_shellHasDemo = false;
+bool g_shellMinimapOpen = false;
+bool g_shellOutlineEnabled = false;
+bool g_shellPaneSplit = false;
+bool g_shellGameplayFx = false;
+bool g_shellProjectile = false;
+bool g_shellBulletTracer = true;
+bool g_shellCosmetics = true;
 
 // I3c: the listbox is filled from the same rows the product prints, and only when the
 // rows change -- LB_ADDSTRING on every frame would reset the scroll position and the
@@ -71,8 +85,36 @@ void applyUiLayout(HWND window) {
   RECT client{};
   if (!GetClientRect(window, &client)) return;
   const UINT dpi = GetDpiForWindow(window);
-  const auto plan = tf2::native::planUiLayout(client.right, client.bottom,
-    static_cast<float>(dpi) / 96.0f);
+  const float dpiScale = static_cast<float>(dpi) / 96.0f;
+  if (g_cliUiShell && g_uiShellChrome.active) {
+    const auto shellPlan = tf2::native::planShellLayout(client.right, client.bottom,
+      dpiScale, g_uiShellChrome.playerPanelVisible, windowFullscreen());
+    if (shellPlan.valid) {
+      tf2::native::layoutUiShellChrome(window, g_uiShellChrome, shellPlan);
+      const auto& tl = shellPlan.rects[
+        static_cast<std::size_t>(tf2::native::UiShellRegionId::Timeline)];
+      if (g_uiTimeline) MoveWindow(g_uiTimeline, tl.x, tl.y, tl.w, tl.h, TRUE);
+      const auto& vp = shellPlan.rects[
+        static_cast<std::size_t>(tf2::native::UiShellRegionId::Viewport)];
+      if (g_uiConfirm) {
+        const int btnW = (std::min)(120, (std::max)(0, vp.w - 24));
+        const int btnH = (std::min)(30, (std::max)(0, vp.h - 24));
+        MoveWindow(g_uiConfirm, vp.x + 12, vp.y + 12, btnW, btnH, TRUE);
+      }
+      if (g_uiResultsList) {
+        const int listY = vp.y + 48;
+        const int listW = (std::max)(0, vp.w - 24);
+        const int listH = (std::max)(0, (vp.y + vp.h) - listY - 12);
+        MoveWindow(g_uiResultsList, vp.x + 12, listY, listW, listH, TRUE);
+      }
+      if (g_nativeUi) {
+        g_nativeUi->setDisplayMetrics(dpi, static_cast<unsigned>(client.right),
+          static_cast<unsigned>(client.bottom), windowFullscreen());
+      }
+    }
+    return;
+  }
+  const auto plan = tf2::native::planUiLayout(client.right, client.bottom, dpiScale);
   if (!plan.valid) return;
   const auto move = [&](tf2::native::UiControlId id, HWND control) {
     if (!control) return;
@@ -187,9 +229,16 @@ bool updateNativeUiControls(HWND window) {
       state.reverse, state.mapName, state.recordingType, state.bspAvailable,
       state.missingResourceCount, state.error, cameraMode, g_uiBookmarkSlot,
       g_cameraDirector.freeFly(), g_textFieldFocused};
-  if (signatureValid && uiControlsUnchanged(state, cameraMode, lastSignature)) return false;
+  const bool shellMode = g_cliUiShell && g_uiShellChrome.active;
+  if (signatureValid && uiControlsUnchanged(state, cameraMode, lastSignature)
+      && (!shellMode || (g_shellLastFullscreen == windowFullscreen()
+          && g_shellLastPanel == g_uiShellChrome.playerPanelVisible))) {
+    return false;
+  }
   lastSignature = signature;
   signatureValid = true;
+  g_shellLastFullscreen = windowFullscreen();
+  g_shellLastPanel = g_uiShellChrome.playerPanelVisible;
   const bool opening = state.screen == tf2::native::UiScreen::Opening;
   const bool review = state.screen == tf2::native::UiScreen::ImportReview;
   const bool player = state.screen == tf2::native::UiScreen::Player;
@@ -220,28 +269,60 @@ bool updateNativeUiControls(HWND window) {
       traceFmt("analysis: results list items=%zu count=%d", rows.size(), count);
     }
   }
-  setUiControlVisible(g_uiOpen, opening || error);
-  setUiControlVisible(g_uiCancel, review || error);
-  setUiControlVisible(g_uiConfirm, review);
-  setUiControlVisible(g_uiPlay, player);
-  setUiControlVisible(g_uiStop, player);
-  setUiControlVisible(g_uiBack, player);
-  setUiControlVisible(g_uiForward, player);
-  setUiControlVisible(g_uiReverse, player);
-  setUiControlVisible(g_uiTimeline, player);
-  // T50: the camera controls are player-screen controls, like the transport.
-  setUiControlVisible(g_uiCameraMode, player);
-  setUiControlVisible(g_uiFreeFly, player);
-  setUiControlVisible(g_uiResetToPlayer, player);
-  setUiControlVisible(g_uiResetView, player);
-  setUiControlVisible(g_uiBookmarkSave, player);
-  setUiControlVisible(g_uiBookmarkName, player);
-  setUiControlVisible(g_uiBookmarkDelete, player);
-  setUiControlVisible(g_uiBookmarkList, player);
-  setUiControlVisible(g_uiKeybindReset, player);
-  // I3c: the result list belongs to the analysis (import review) screen. Hidden on the
-  // player screen, where it would compete with the transport; its rows stay loaded.
-  setUiControlVisible(g_uiResultsList, review);
+  if (g_cliUiShell && g_uiShellChrome.active) {
+    const bool showBars = !windowFullscreen();
+    setUiControlVisible(g_uiStatus, false);
+    setUiControlVisible(g_uiOpen, false);
+    setUiControlVisible(g_uiCancel, false);
+    setUiControlVisible(g_uiConfirm, showBars && review);
+    setUiControlVisible(g_uiPlay, false);
+    setUiControlVisible(g_uiStop, false);
+    setUiControlVisible(g_uiBack, false);
+    setUiControlVisible(g_uiForward, false);
+    setUiControlVisible(g_uiReverse, false);
+    setUiControlVisible(g_uiTimeline, showBars && player);
+    setUiControlVisible(g_uiCameraMode, false);
+    setUiControlVisible(g_uiFreeFly, false);
+    setUiControlVisible(g_uiResetToPlayer, false);
+    setUiControlVisible(g_uiResetView, false);
+    setUiControlVisible(g_uiBookmarkSave, false);
+    setUiControlVisible(g_uiBookmarkName, false);
+    setUiControlVisible(g_uiBookmarkDelete, false);
+    setUiControlVisible(g_uiBookmarkList, false);
+    setUiControlVisible(g_uiKeybindReset, false);
+    setUiControlVisible(g_uiHudImport, false);
+    setUiControlVisible(g_uiHudPreview, false);
+    setUiControlVisible(g_uiHudScale, false);
+    setUiControlVisible(g_uiHudReset, false);
+    setUiControlVisible(g_uiHudStatus, false);
+    setUiControlVisible(g_uiResultsList, showBars && review);
+    refreshUiShellRuntimeUi(window, g_shellHasDemo || player || review,
+      g_shellMinimapOpen, g_shellOutlineEnabled, g_shellPaneSplit,
+      g_shellGameplayFx, g_shellProjectile, g_shellBulletTracer, g_shellCosmetics);
+  } else {
+    setUiControlVisible(g_uiOpen, opening || error);
+    setUiControlVisible(g_uiCancel, review || error);
+    setUiControlVisible(g_uiConfirm, review);
+    setUiControlVisible(g_uiPlay, player);
+    setUiControlVisible(g_uiStop, player);
+    setUiControlVisible(g_uiBack, player);
+    setUiControlVisible(g_uiForward, player);
+    setUiControlVisible(g_uiReverse, player);
+    setUiControlVisible(g_uiTimeline, player);
+    // T50: the camera controls are player-screen controls, like the transport.
+    setUiControlVisible(g_uiCameraMode, player);
+    setUiControlVisible(g_uiFreeFly, player);
+    setUiControlVisible(g_uiResetToPlayer, player);
+    setUiControlVisible(g_uiResetView, player);
+    setUiControlVisible(g_uiBookmarkSave, player);
+    setUiControlVisible(g_uiBookmarkName, player);
+    setUiControlVisible(g_uiBookmarkDelete, player);
+    setUiControlVisible(g_uiBookmarkList, player);
+    setUiControlVisible(g_uiKeybindReset, player);
+    // I3c: the result list belongs to the analysis (import review) screen. Hidden on the
+    // player screen, where it would compete with the transport; its rows stay loaded.
+    setUiControlVisible(g_uiResultsList, review);
+  }
   if (player) {
     // The camera row is a readout: the mode the frame is drawing from, plus
     // whether a text field currently owns the keyboard. Both are state a user
@@ -671,5 +752,91 @@ bool handleSettingsPanelKeyDown(HWND owner, HINSTANCE instance, WPARAM wParam,
   if (!::tf2::native::isSettingsPanelOpenHotkey(wParam, lParam)) return false;
   openSettingsPanel(owner, instance, persistent, bindings);
   return true;
+}
+
+bool uiShellActive() {
+  return g_cliUiShell && g_uiShellChrome.active;
+}
+
+bool uiShellPlayerPanelVisible() {
+  return g_uiShellChrome.playerPanelVisible;
+}
+
+void toggleUiShellPlayerPanel(HWND window, const char* source) {
+  if (!uiShellActive()) return;
+  g_uiShellChrome.playerPanelVisible = !g_uiShellChrome.playerPanelVisible;
+  applyUiLayout(window);
+  updateNativeUiControls(window);
+  traceFmt("ui: shell-panel visible=%d source=%s",
+    g_uiShellChrome.playerPanelVisible ? 1 : 0, source ? source : "-");
+}
+
+bool initializeUiShell(HWND window, HINSTANCE instance,
+    const tf2::native::KeyBindTable* cameraKeybinds) {
+  if (!g_cliUiShell || !window) return false;
+  g_shellCamKeybinds = cameraKeybinds;
+  if (!tf2::native::createUiShellChrome(window, instance, g_shellCamKeybinds,
+        &g_keybinds, g_uiShellChrome, windowFullscreen())) {
+    return false;
+  }
+  applyUiLayout(window);
+  updateNativeUiControls(window);
+  traceFmt("ui: shell active=1 toolbar=%d statusbar=%d fullscreen=%d panel=%d",
+    g_uiShellChrome.toolbar ? 1 : 0, g_uiShellChrome.statusBar ? 1 : 0,
+    windowFullscreen() ? 1 : 0, g_uiShellChrome.playerPanelVisible ? 1 : 0);
+  return true;
+}
+
+void refreshUiShellRuntimeUi(HWND window, bool hasDemo, bool minimapOpen,
+    bool outlineEnabled, bool paneSplit, bool gameplayFx,
+    bool projectileTrajectory, bool bulletTracer, bool cosmetics) {
+  g_shellHasDemo = hasDemo;
+  g_shellMinimapOpen = minimapOpen;
+  g_shellOutlineEnabled = outlineEnabled;
+  g_shellPaneSplit = paneSplit;
+  g_shellGameplayFx = gameplayFx;
+  g_shellProjectile = projectileTrajectory;
+  g_shellBulletTracer = bulletTracer;
+  g_shellCosmetics = cosmetics;
+  if (!uiShellActive() || !g_nativeUi) return;
+
+  const auto state = g_nativeUi->snapshot();
+  tf2::native::UiShellMenuChecks checks;
+  checks.hasDemo = hasDemo;
+  checks.canConfirmImport = state.screen == tf2::native::UiScreen::ImportReview;
+  checks.playing = state.playing;
+  checks.reverse = state.reverse;
+  checks.muted = state.muted;
+  checks.fullscreen = windowFullscreen();
+  checks.hudVisible = g_hud.settings().enabled;
+  checks.hudPreview = g_hud.settings().preview;
+  checks.minimapOpen = minimapOpen;
+  checks.outlineEnabled = outlineEnabled;
+  checks.paneSplit = paneSplit;
+  checks.playerPanelVisible = g_uiShellChrome.playerPanelVisible;
+  checks.freeFly = g_cameraDirector.freeFly();
+  checks.gameplayFx = gameplayFx;
+  checks.projectileTrajectory = projectileTrajectory;
+  checks.bulletTracer = bulletTracer;
+  checks.cosmetics = cosmetics;
+  tf2::native::refreshUiShellMenuShortcuts(g_uiShellChrome.menuBar,
+    g_shellCamKeybinds, &g_keybinds);
+  tf2::native::syncUiShellMenuChecks(g_uiShellChrome.menuBar, checks);
+
+  RECT client{};
+  if (window) GetClientRect(window, &client);
+  tf2::native::UiShellStatusFields fields;
+  fields.hasDemo = hasDemo || state.screen == tf2::native::UiScreen::Player;
+  fields.tick = state.tick;
+  fields.totalTicks = state.ticks;
+  fields.playing = state.playing;
+  fields.reverse = state.reverse;
+  fields.speed = state.speed;
+  fields.cameraMode = static_cast<int>(g_cameraMode.mode());
+  fields.freeFly = g_cameraDirector.freeFly();
+  fields.mapName = state.mapName;
+  fields.fxEnabled = gameplayFx || projectileTrajectory || bulletTracer || cosmetics;
+  tf2::native::updateUiShellStatusBar(g_uiShellChrome, fields,
+    static_cast<int>(client.right));
 }
 }  // namespace tf2::native::main_internal

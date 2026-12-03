@@ -420,6 +420,18 @@ bool uiControlsUnchanged(
 bool updateNativeUiControls(HWND window);
 void createNativeUiControls(HWND window, HINSTANCE instance);
 
+// S2 (docs/UI-SHELL-DESIGN-2026-11-22.md): optional Chrome shell (--ui-shell on).
+inline bool g_cliUiShell = false;
+inline int g_cliUiShellRejected = 0;
+bool uiShellActive();
+bool uiShellPlayerPanelVisible();
+void toggleUiShellPlayerPanel(HWND window, const char* source);
+bool initializeUiShell(HWND window, HINSTANCE instance,
+    const tf2::native::KeyBindTable* cameraKeybinds = nullptr);
+void refreshUiShellRuntimeUi(HWND window, bool hasDemo, bool minimapOpen,
+    bool outlineEnabled, bool paneSplit, bool gameplayFx,
+    bool projectileTrajectory, bool bulletTracer, bool cosmetics);
+
 // S1 (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md): borderless fullscreen.
 // One implementation for every entry point (Alt+Enter, Esc, --fullscreen, the
 // future menu item): the window drops its frame, covers the monitor it is on,

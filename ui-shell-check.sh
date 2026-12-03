@@ -1,0 +1,443 @@
+#!/usr/bin/env bash
+# ui-shell-check.sh -- S2 gate (--ui-shell on|off): planShellLayout DPI/size
+# invariants, Win32 menu/toolbar/statusbar chrome, dynamic hotkey labels,
+# --ui-shell on/off CLI & off-mode invariance, and targeted mutations.
+#
+# Usage: bash ui-shell-check.sh [--unlocked]
+# Exit:  0 = PASS, 1 = assertion failed, 2 = missing input / setup error.
+set -uo pipefail
+export TF2_NATIVE_WINDOW_SIZE="${TF2_NATIVE_WINDOW_SIZE:-1280x720}"
+cd "$(dirname "$0")"
+ROOT=$PWD
+export LC_ALL=C
+
+UNLOCKED=0
+for arg in "$@"; do
+  if [ "$arg" = "--unlocked" ]; then
+    UNLOCKED=1
+  fi
+done
+export TF2_UI_SHELL_UNLOCKED=$UNLOCKED
+
+. "$ROOT/env-msvc.sh" || { echo "FATAL: cannot enter MSVC environment" >&2; exit 2; }
+
+PRODUCT=${UISHELL_PRODUCT:-$ROOT/native/build-nmake/tf2_demo_native.exe}
+TF=${UISHELL_TF_ROOT:-D:/SteamLibrary/steamapps/common/Team Fortress 2/tf}
+DEMO=${UISHELL_DEMO:-D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem}
+OUT=${UISHELL_OUT:-$ROOT/.scratch/ui-shell}
+PY=${UISHELL_PYTHON:-C:/Users/Administrator/.workbuddy-ai/binaries/python/versions/3.13.12/python.exe}
+[ -x "$PY" ] || PY="C:/Users/Administrator/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe"
+SKIP_PRODUCT=${UISHELL_SKIP_PRODUCT:-0}
+
+mkdir -p "$OUT"
+fail=0
+say_ok() { echo "  OK   $*"; }
+say_fail() { echo "  FAIL $*"; fail=1; }
+sha_of() { sha256sum < "$1" 2>/dev/null | cut -d' ' -f1; }
+
+UI_SHELL_CPP="$ROOT/native/src/ui_shell.cpp"
+NATIVE_UI_CPP="$ROOT/native/src/native_ui.cpp"
+UI_STRINGS_CPP="$ROOT/native/src/ui_strings.cpp"
+CORE_LIB="$ROOT/native/build-nmake/tf2_core.lib"
+
+for path in "$UI_SHELL_CPP" "$NATIVE_UI_CPP" "$UI_STRINGS_CPP" \
+            "$ROOT/native/include/ui_shell.h" \
+            "$ROOT/native/include/ui_strings.h" \
+            "$ROOT/native/include/native_ui.h" \
+            "$PY"; do
+  [ -e "$path" ] || { echo "FATAL: missing input: $path" >&2; exit 2; }
+done
+
+ISO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tf2-uis2-iso.XXXXXX") || {
+  echo "FATAL: cannot create isolated directory" >&2; exit 2; }
+. "$ROOT/verify-iso.sh"
+iso_chain_exit "$ISO_DIR"
+
+PROBE_SRC="$OUT/ui_shell_probe.cpp"
+PROBE_EXE="$OUT/ui_shell_probe.exe"
+
+cat > "$PROBE_SRC" <<'CPP'
+#include "keybinds.h"
+#include "native_ui.h"
+#include "ui_shell.h"
+#include "ui_strings.h"
+
+#include <Windows.h>
+#include <commctrl.h>
+
+#include <cstdio>
+#include <cstddef>
+#include <string>
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool condition, const char* label) {
+  if (condition) {
+    std::printf("PASS %s\n", label);
+  } else {
+    std::printf("FAIL %s\n", label);
+    ++g_failures;
+  }
+}
+
+bool insideClient(const tf2::native::UiRect& r, int width, int height) {
+  return r.x >= 0 && r.y >= 0 && r.w >= 0 && r.h >= 0
+    && (r.x + r.w) <= width && (r.y + r.h) <= height;
+}
+
+bool rectPositiveValid(const tf2::native::UiShellLayoutPlan& plan) {
+  if (!plan.valid) return false;
+  constexpr std::size_t count = static_cast<std::size_t>(tf2::native::UiShellRegionId::Count);
+  for (std::size_t i = 0; i < count; ++i) {
+    if (!insideClient(plan.rects[i], plan.clientWidth, plan.clientHeight)) return false;
+    for (std::size_t j = i + 1; j < count; ++j) {
+      if (tf2::native::uiRectsOverlap(plan.rects[i], plan.rects[j])) return false;
+    }
+  }
+  const auto& tb = plan.rects[static_cast<std::size_t>(tf2::native::UiShellRegionId::Toolbar)];
+  const auto& vp = plan.rects[static_cast<std::size_t>(tf2::native::UiShellRegionId::Viewport)];
+  const auto& panel = plan.rects[static_cast<std::size_t>(tf2::native::UiShellRegionId::PlayerPanel)];
+  const auto& tl = plan.rects[static_cast<std::size_t>(tf2::native::UiShellRegionId::Timeline)];
+  const auto& sb = plan.rects[static_cast<std::size_t>(tf2::native::UiShellRegionId::StatusBar)];
+  if ((tb.h + vp.h + tl.h + sb.h) != plan.clientHeight) return false;
+  if ((vp.w + panel.w) != plan.clientWidth) return false;
+  return true;
+}
+
+std::wstring menuItemString(HMENU menuBar, UINT id) {
+  wchar_t buf[256]{};
+  MENUITEMINFOW info{};
+  info.cbSize = sizeof(info);
+  info.fMask = MIIM_STRING;
+  info.dwTypeData = buf;
+  info.cch = 255;
+  if (!GetMenuItemInfoW(menuBar, id, FALSE, &info)) return {};
+  return std::wstring(buf);
+}
+
+}  // namespace
+
+int main() {
+  // 1. Pure layout planner verification across DPI scales x sizes x modes.
+  {
+    const float dpis[] = {1.0f, 1.25f, 1.5f, 2.0f};
+    const int widths[] = {200, 640, 1024, 1280, 1920, 3840};
+    const int heights[] = {150, 480, 600, 720, 1080, 2160};
+    bool allOk = true;
+    int cases = 0;
+    for (float dpi : dpis) {
+      for (int i = 0; i < 6; ++i) {
+        const int w = widths[i];
+        const int h = heights[i];
+        for (int panel = 0; panel <= 1; ++panel) {
+          for (int fs = 0; fs <= 1; ++fs) {
+            const auto plan = tf2::native::planShellLayout(w, h, dpi, panel != 0, fs != 0);
+            if (!rectPositiveValid(plan)) allOk = false;
+            ++cases;
+          }
+        }
+      }
+    }
+    check(allOk && cases == 96, "shell-layout-96-cases");
+    const auto invalidZero = tf2::native::planShellLayout(0, 720, 1.0f);
+    const auto invalidDpi = tf2::native::planShellLayout(1280, 720, 0.0f);
+    check(!invalidZero.valid && !invalidDpi.valid, "shell-layout-refuses-invalid");
+
+    const auto winPlan = tf2::native::planShellLayout(1280, 720, 1.0f, true, false);
+    const auto& vp = winPlan.rects[static_cast<std::size_t>(tf2::native::UiShellRegionId::Viewport)];
+    const auto& panel = winPlan.rects[static_cast<std::size_t>(tf2::native::UiShellRegionId::PlayerPanel)];
+    check(vp.w == 1060 && panel.w == 220 && vp.h == 630, "shell-layout-1280x720-panel");
+
+    const auto fsPlan = tf2::native::planShellLayout(1920, 1080, 1.0f, true, true);
+    const auto& fsVp = fsPlan.rects[static_cast<std::size_t>(tf2::native::UiShellRegionId::Viewport)];
+    const auto& fsTb = fsPlan.rects[static_cast<std::size_t>(tf2::native::UiShellRegionId::Toolbar)];
+    check(fsVp.w == 1920 && fsVp.h == 1080 && fsTb.h == 0, "shell-layout-fullscreen-collapses-bars");
+  }
+
+  // 2. Chinese UI string table integrity.
+  {
+    bool allNonEmpty = true;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(tf2::native::UiTextId::Count); ++i) {
+      const wchar_t* text = tf2::native::uiText(static_cast<tf2::native::UiTextId>(i));
+      if (!text || text[0] == L'\0') allNonEmpty = false;
+    }
+    check(allNonEmpty, "ui-strings-all-populated");
+  }
+
+  // 3. Hidden Win32 window + menu bar + TOOLBARWINDOW32 + STATUSBAR_CLASSW.
+  {
+    HINSTANCE instance = GetModuleHandleW(nullptr);
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.hInstance = instance;
+    wc.lpszClassName = L"Tf2UiShellProbeClass";
+    RegisterClassExW(&wc);
+
+    HWND host = CreateWindowExW(
+      0, wc.lpszClassName, L"probe",
+      WS_OVERLAPPEDWINDOW, 0, 0, 1280, 720,
+      nullptr, nullptr, instance, nullptr);
+    check(host != nullptr, "probe-host-window-created");
+
+    tf2::native::KeyBindTable keybinds = tf2::native::defaultKeyBindings();
+    keybinds.registerDefault("hud.overview", tf2::native::parseChord("M"));
+    keybinds.registerDefault("hud.toggle", tf2::native::parseChord("Shift+H"));
+
+    tf2::native::UiShellChrome chrome;
+    const bool created = tf2::native::createUiShellChrome(host, instance, &keybinds, nullptr,
+      chrome, false);
+    check(created && chrome.menuBar != nullptr && chrome.toolbar != nullptr
+        && chrome.statusBar != nullptr,
+      "shell-chrome-created");
+    check(GetMenuItemCount(chrome.menuBar) == 7, "menu-bar-has-7-menus");
+
+    // Verify dynamic shortcut reading from KeyBindTable.
+    const std::wstring initialLabel = menuItemString(chrome.menuBar, tf2::native::kMenuViewMinimap);
+    check(initialLabel.find(L"\tM") != std::wstring::npos, "menu-shortcut-initial");
+    keybinds.set("hud.overview", tf2::native::parseChord("Ctrl+K"));
+    tf2::native::refreshUiShellMenuShortcuts(chrome.menuBar, &keybinds, nullptr);
+    const std::wstring reboundLabel = menuItemString(chrome.menuBar, tf2::native::kMenuViewMinimap);
+    check(reboundLabel.find(L"\tCtrl+K") != std::wstring::npos, "menu-shortcut-tracks-rebind");
+
+    // Verify toolbar buttons & menu check sync & fullscreen hide.
+    const LRESULT tbCount = SendMessageW(chrome.toolbar, TB_BUTTONCOUNT, 0, 0);
+    check(tbCount >= 12, "toolbar-buttons-populated");
+
+    const auto winPlan = tf2::native::planShellLayout(1280, 720, 1.0f, false, false);
+    tf2::native::layoutUiShellChrome(host, chrome, winPlan);
+    tf2::native::UiShellStatusFields fields;
+    fields.hasDemo = true;
+    fields.tick = 1234;
+    fields.totalTicks = 5000;
+    fields.playing = true;
+    fields.speed = 1.0;
+    fields.mapName = "cp_snakewater_final1";
+    fields.fxEnabled = true;
+    tf2::native::updateUiShellStatusBar(chrome, fields, 1280);
+    wchar_t part0[128]{};
+    SendMessageW(chrome.statusBar, SB_GETTEXTW, 0, reinterpret_cast<LPARAM>(part0));
+    check(std::wstring(part0).find(L"1234 / 5000") != std::wstring::npos,
+      "statusbar-part0-has-ticks");
+
+    tf2::native::UiShellMenuChecks checks{};
+    checks.fullscreen = true;
+    checks.cosmetics = true;
+    tf2::native::syncUiShellMenuChecks(chrome.menuBar, checks);
+    const UINT fsState = GetMenuState(chrome.menuBar, tf2::native::kMenuViewFullscreen, MF_BYCOMMAND);
+    check((fsState & MF_CHECKED) != 0, "menu-check-syncs-state");
+
+    const auto fsPlan = tf2::native::planShellLayout(1280, 720, 1.0f, false, true);
+    tf2::native::layoutUiShellChrome(host, chrome, fsPlan);
+    check(GetMenu(host) == nullptr && IsWindowVisible(chrome.toolbar) == FALSE,
+      "fullscreen-detaches-menu-and-hides-toolbar");
+
+    tf2::native::layoutUiShellChrome(host, chrome, winPlan);
+    check(GetMenu(host) == chrome.menuBar, "windowed-restores-menu");
+
+    tf2::native::destroyUiShellChrome(host, chrome);
+    DestroyWindow(host);
+    UnregisterClassW(wc.lpszClassName, instance);
+  }
+
+  if (g_failures == 0) {
+    std::printf("UI-SHELL-PROBE=PASS\n");
+    return 0;
+  }
+  std::printf("UI-SHELL-PROBE=FAIL failures=%d\n", g_failures);
+  return 1;
+}
+CPP
+
+compile_probe() {
+  local log="$1"
+  local probe_win probe_src_win out_win core_lib_win
+  probe_win=$(cygpath -w "$PROBE_EXE")
+  probe_src_win=$(cygpath -w "$PROBE_SRC")
+  out_win=$(cygpath -w "$OUT")
+  core_lib_win=$(cygpath -w "$CORE_LIB")
+  (
+    cd "$ROOT" || exit 2
+    MSYS_NO_PATHCONV=1 cl /nologo /std:c++17 /MT /W4 /WX /permissive- /EHsc /utf-8 \
+      /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN \
+      /I native/include \
+      /Fo:"$out_win\\" /Fe:"$probe_win" \
+      "$probe_src_win" \
+      native/src/ui_shell.cpp \
+      native/src/ui_strings.cpp \
+      native/src/native_ui.cpp \
+      "$core_lib_win" \
+      /link user32.lib comctl32.lib > "$log" 2>&1
+  )
+}
+
+echo "=== A: compile & run ui_shell_probe under /W4 /WX ==="
+if [ ! -e "$CORE_LIB" ]; then
+  echo "  note: building tf2_core first"
+  bash "$ROOT/build-target.sh" tf2_core > "$OUT/tf2-core-build.log" 2>&1 || {
+    echo "FAIL A tf2_core build failed"
+    exit 2
+  }
+fi
+if compile_probe "$OUT/probe-build.log"; then
+  say_ok "A probe compiled cleanly under /W4 /WX"
+else
+  cat "$OUT/probe-build.log"
+  say_fail "A probe compile failed"
+fi
+
+"$PROBE_EXE" > "$OUT/probe-run.log" 2>&1
+probe_rc=$?
+cat "$OUT/probe-run.log"
+if [ "$probe_rc" -eq 0 ] && grep -qa '^UI-SHELL-PROBE=PASS' "$OUT/probe-run.log"; then
+  say_ok "A ui_shell_probe PASS"
+else
+  say_fail "A ui_shell_probe failed (rc=$probe_rc)"
+fi
+
+echo "=== B: product --ui-shell bogus / off / on checks ==="
+if [ "$SKIP_PRODUCT" = "1" ]; then
+  say_ok "B product skipped by UISHELL_SKIP_PRODUCT=1"
+else
+  if [ ! -x "$PRODUCT" ]; then
+    say_fail "B missing product exe: $PRODUCT"
+  else
+    run_product() {
+      local name="$1"
+      shift
+      local trace="$OUT/$name.trace"
+      local log="$OUT/$name.log"
+      local ini="$ISO_DIR/$name-settings.ini"
+      local ui_ini="$ISO_DIR/$name-ui.ini"
+      local bmp="$OUT/$name.bmp"
+      rm -f "$trace" "$bmp" "$log"
+      cp "$ROOT/native/tests/fixtures/gate-settings.ini" "$ini"
+      : > "$ui_ini"
+      TF2_NATIVE_TRACE="$(cygpath -m "$trace")" \
+      TF2_NATIVE_WINDOW_SIZE=1280x720 \
+      "$PRODUCT" \
+        --settings-file "$(cygpath -w "$ini")" \
+        --ui-settings-file "$(cygpath -w "$ui_ini")" \
+        --tf-root "$(cygpath -w "$TF")" \
+        --demo "$(cygpath -w "$DEMO")" \
+        --window-size 1280x720 \
+        --hidden-window --audio-disabled \
+        --quality standard \
+        --capture-tick 64161 --playback-speed 8 \
+        --capture-frame "$(cygpath -w "$bmp")" "$@" > "$log" 2>&1
+      echo "$?" > "$OUT/$name.rc"
+    }
+
+    run_product bogus --ui-shell bogus
+    bogus_rc=$(cat "$OUT/bogus.rc" 2>/dev/null || echo 1)
+    if [ "$bogus_rc" -eq 13 ]; then
+      say_ok "B --ui-shell bogus refused (rc=13)"
+    else
+      say_fail "B --ui-shell bogus was not refused (rc=$bogus_rc)"
+    fi
+
+    run_product default
+    run_product off --ui-shell off
+    run_product on --ui-shell on
+    def_rc=$(cat "$OUT/default.rc" 2>/dev/null || echo 1)
+    off_rc=$(cat "$OUT/off.rc" 2>/dev/null || echo 1)
+    on_rc=$(cat "$OUT/on.rc" 2>/dev/null || echo 1)
+    def_sha=$(sha_of "$OUT/default.bmp")
+    off_sha=$(sha_of "$OUT/off.bmp")
+    on_sha=$(sha_of "$OUT/on.bmp")
+
+    if [ "$def_rc" -eq 0 ] && [ "$off_rc" -eq 0 ] && [ "$on_rc" -eq 0 ] \
+        && [ -n "$def_sha" ] && [ "$def_sha" = "$off_sha" ] && [ -n "$on_sha" ]; then
+      say_ok "B default and --ui-shell off byte-identical ($off_sha), --ui-shell on rc=0"
+    else
+      say_fail "B product capture mismatch (def_rc=$def_rc off_rc=$off_rc on_rc=$on_rc def=$def_sha off=$off_sha on=$on_sha)"
+    fi
+
+    if grep -qa 'ui: shell active=1 toolbar=1 statusbar=1' "$OUT/on.trace" \
+        && ! grep -qa 'ui: shell active=1' "$OUT/off.trace"; then
+      say_ok "B trace reports ui: shell active=1 only when --ui-shell on"
+    else
+      say_fail "B trace missing expected ui: shell active=1 split"
+    fi
+  fi
+fi
+
+echo "=== C: mutations must go red ==="
+SHELL_ORIG_SHA=$(sha_of "$UI_SHELL_CPP")
+UI_ORIG_SHA=$(sha_of "$NATIVE_UI_CPP")
+SHELL_BAK="$OUT/ui_shell.cpp.orig"
+UI_BAK="$OUT/native_ui.cpp.orig"
+cp "$UI_SHELL_CPP" "$SHELL_BAK"
+cp "$NATIVE_UI_CPP" "$UI_BAK"
+
+restore_sources() {
+  [ -f "$SHELL_BAK" ] && cp "$SHELL_BAK" "$UI_SHELL_CPP"
+  [ -f "$UI_BAK" ] && cp "$UI_BAK" "$NATIVE_UI_CPP"
+}
+trap 'restore_sources' EXIT
+
+run_mutation() {
+  local name="$1" target="$2" old="$3" new="$4"
+  "$PY" -I - "$target" "$old" "$new" <<'PYMUT'
+import sys
+path, old, new = sys.argv[1], sys.argv[2], sys.argv[3]
+text = open(path, encoding="utf-8").read()
+if text.count(old) != 1:
+    raise SystemExit(f"anchor count={text.count(old)} for {old!r}")
+open(path, "w", encoding="utf-8", newline="\n").write(text.replace(old, new, 1))
+PYMUT
+  if [ $? -ne 0 ]; then
+    restore_sources
+    say_fail "C mutation $name anchor failed"
+    return
+  fi
+  if ! compile_probe "$OUT/mut-$name-build.log"; then
+    restore_sources
+    say_fail "C mutation $name failed to compile"
+    return
+  fi
+  "$PROBE_EXE" > "$OUT/mut-$name-run.log" 2>&1
+  local rc=$?
+  restore_sources
+  if [ "$rc" -ne 0 ] && grep -qa '^UI-SHELL-PROBE=FAIL' "$OUT/mut-$name-run.log"; then
+    say_ok "C mutation $name went red (rc=$rc)"
+  else
+    say_fail "C mutation $name did not go red (rc=$rc)"
+  fi
+}
+
+run_mutation "m1-overlap-layout" "$NATIVE_UI_CPP" \
+  "const int tlY = tbH + (remAfterSb - tlH);" \
+  "const int tlY = sbY;"
+
+run_mutation "m2-drop-menu" "$UI_SHELL_CPP" \
+  "AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(helpMenu), uiText(UiTextId::MenuHelp));" \
+  "(void)helpMenu;"
+
+run_mutation "m3-stale-shortcut" "$UI_SHELL_CPP" \
+  "actionShortcut(keybinds, secondaryKeybinds, binding.actionName, binding.staticShortcut)" \
+  "((void)keybinds, (void)secondaryKeybinds, std::string(binding.staticShortcut ? binding.staticShortcut : \"\"))"
+
+restore_sources
+if [ "$(sha_of "$UI_SHELL_CPP")" = "$SHELL_ORIG_SHA" ] \
+    && [ "$(sha_of "$NATIVE_UI_CPP")" = "$UI_ORIG_SHA" ]; then
+  say_ok "C sources restored byte-identically"
+else
+  say_fail "C source restore sha mismatch"
+fi
+
+if compile_probe "$OUT/restored-build.log" && "$PROBE_EXE" > "$OUT/restored-run.log" 2>&1 \
+    && grep -qa '^UI-SHELL-PROBE=PASS' "$OUT/restored-run.log"; then
+  say_ok "C restored probe PASS"
+else
+  say_fail "C restored probe failed"
+fi
+
+if [ "$fail" -eq 0 ]; then
+  echo "UI-SHELL=PASS"
+  exit 0
+fi
+echo "UI-SHELL=FAIL"
+exit 1

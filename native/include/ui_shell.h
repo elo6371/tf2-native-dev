@@ -1,0 +1,135 @@
+#pragma once
+
+#include "keybinds.h"
+#include "native_ui.h"
+
+#include <Windows.h>
+
+#include <cstdint>
+#include <string>
+
+namespace tf2::native {
+
+// S2 (docs/UI-SHELL-DESIGN-2026-11-22.md): standard Windows chrome (--ui-shell on).
+// Control & menu command IDs occupy 4201..4259 so they never collide with legacy
+// controls (4101..4141), logs panel (4301..4306) or settings panel (4401..4409).
+inline constexpr int kUiShellToolbar = 4201;
+inline constexpr int kUiShellStatusBar = 4202;
+
+inline constexpr int kMenuFileOpen = 4210;
+inline constexpr int kMenuFileConfirm = 4211;
+inline constexpr int kMenuFileExit = 4212;
+
+inline constexpr int kMenuPlayPause = 4215;
+inline constexpr int kMenuPlayStop = 4216;
+inline constexpr int kMenuPlayStepBack = 4217;
+inline constexpr int kMenuPlayStepForward = 4218;
+inline constexpr int kMenuPlaySecBack = 4219;
+inline constexpr int kMenuPlaySecForward = 4220;
+inline constexpr int kMenuPlayJumpStart = 4221;
+inline constexpr int kMenuPlayJumpEnd = 4222;
+inline constexpr int kMenuPlayReverse = 4223;
+inline constexpr int kMenuPlaySlower = 4224;
+inline constexpr int kMenuPlayFaster = 4225;
+inline constexpr int kMenuPlayVolumeDown = 4226;
+inline constexpr int kMenuPlayVolUp = 4227;
+inline constexpr int kMenuPlayMute = 4228;
+
+inline constexpr int kMenuViewFullscreen = 4230;
+inline constexpr int kMenuViewHudToggle = 4231;
+inline constexpr int kMenuViewHudPreview = 4232;
+inline constexpr int kMenuViewHudReset = 4233;
+inline constexpr int kMenuViewMinimap = 4234;
+inline constexpr int kMenuViewOutline = 4235;
+inline constexpr int kMenuViewPaneSplit = 4236;
+inline constexpr int kMenuViewPlayerPanel = 4237;
+
+inline constexpr int kMenuCamModeCycle = 4240;
+inline constexpr int kMenuCamFreeFly = 4241;
+inline constexpr int kMenuCamResetToPlayer = 4242;
+inline constexpr int kMenuCamResetView = 4243;
+inline constexpr int kMenuCamBookmarkSave = 4244;
+inline constexpr int kMenuCamBookmarkDelete = 4245;
+
+inline constexpr int kMenuFxGameplay = 4248;
+inline constexpr int kMenuFxProjectile = 4249;
+inline constexpr int kMenuFxBulletTracer = 4250;
+inline constexpr int kMenuFxCosmetics = 4251;
+
+inline constexpr int kMenuToolsSettings = 4253;
+inline constexpr int kMenuToolsHudImport = 4254;
+inline constexpr int kMenuToolsHudReset = 4255;
+inline constexpr int kMenuToolsKeybindReset = 4256;
+
+inline constexpr int kMenuHelpShortcuts = 4258;
+
+struct UiShellMenuChecks {
+  bool hasDemo = false;
+  bool canConfirmImport = false;
+  bool playing = false;
+  bool reverse = false;
+  bool muted = false;
+  bool fullscreen = false;
+  bool hudVisible = true;
+  bool hudPreview = false;
+  bool minimapOpen = false;
+  bool outlineEnabled = false;
+  bool paneSplit = false;
+  bool playerPanelVisible = false;
+  bool freeFly = false;
+  bool gameplayFx = false;
+  bool projectileTrajectory = false;
+  bool bulletTracer = true;
+  bool cosmetics = true;
+};
+
+struct UiShellStatusFields {
+  bool hasDemo = false;
+  std::int32_t tick = 0;
+  std::int32_t totalTicks = 0;
+  bool playing = false;
+  bool reverse = false;
+  double speed = 1.0;
+  int cameraMode = 0;  // matches CameraMode::FirstPerson..FreeLook
+  bool freeFly = false;
+  std::string mapName;
+  bool fxEnabled = false;
+};
+
+struct UiShellChrome {
+  HMENU menuBar = nullptr;
+  HWND toolbar = nullptr;
+  HWND statusBar = nullptr;
+  bool active = false;
+  bool playerPanelVisible = false;
+};
+
+// Builds the 7-menu Windows menu bar using localized labels from ui_strings and
+// live hotkey text read from `keybinds` / `secondaryKeybinds` (either may be null).
+HMENU createUiShellMenuBar(const KeyBindTable* keybinds,
+    const KeyBindTable* secondaryKeybinds = nullptr);
+
+// Updates checkmarks and enabled state on an existing shell menu bar.
+void syncUiShellMenuChecks(HMENU menuBar, const UiShellMenuChecks& checks);
+
+// Rebuilds localized menu item labels + hotkeys in-place (for live rebinds).
+void refreshUiShellMenuShortcuts(HMENU menuBar, const KeyBindTable* keybinds,
+    const KeyBindTable* secondaryKeybinds = nullptr);
+
+// Creates the TOOLBARWINDOW32 toolbar and STATUSBAR_CLASSW status bar under
+// `window`, attaches `menuBar` when `!fullscreen`, and lays out child chrome.
+bool createUiShellChrome(HWND window, HINSTANCE instance, const KeyBindTable* keybinds,
+    const KeyBindTable* secondaryKeybinds, UiShellChrome& chrome, bool fullscreen);
+
+// Releases GDI/USER resources owned by `chrome` (detaches menu, destroys bars).
+void destroyUiShellChrome(HWND window, UiShellChrome& chrome);
+
+// Applies `plan` and visibility (`!fullscreen`) to `chrome` and attaches/detaches
+// the menu bar so fullscreen mode hides every Win32 child control and menu.
+void layoutUiShellChrome(HWND window, UiShellChrome& chrome, const UiShellLayoutPlan& plan);
+
+// Updates the 6 status-bar sections from `fields`.
+void updateUiShellStatusBar(const UiShellChrome& chrome, const UiShellStatusFields& fields,
+    int statusBarWidth);
+
+}  // namespace tf2::native

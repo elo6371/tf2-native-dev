@@ -106,6 +106,8 @@
 // T71/T72: the review workspace + bookmark session, so the product (not only a
 // probe) can open a workspace, remember the camera and list bookmarks.
 #include "review_session.h"
+#include "ui_shell.h"
+#include "ui_strings.h"
 
 // T76 (2026-10-29): the T37 installer lifecycle and the TF2_NATIVE_TRACE
 // channel moved out of this file -- src/main_lifecycle.cpp and
@@ -3053,6 +3055,254 @@ bool isTextFieldFocused() {
     || _wcsicmp(className, L"RichEdit50W") == 0;
 }
 
+// S2: one dispatcher for both the Win32 menu bar and TOOLBARWINDOW32 buttons,
+// forwarding to existing UiCommand / PlaybackRequest / camera / HUD paths so
+// the shell adds zero parallel state machines.
+bool dispatchUiShellCommand(HWND window, int id) {
+  if (!tf2::native::main_internal::uiShellActive() || !g_nativeUi) return false;
+  auto syncTransportFromUi = [&]() {
+    const auto state = g_nativeUi->snapshot();
+    if (g_playback.enabled) {
+      if (state.tick != g_playback.tick) {
+        tf2::native::PlaybackRequest req;
+        req.kind = tf2::native::PlaybackRequestKind::Scrub;
+        req.tick = state.tick;
+        req.source = "ui-shell";
+        applyPlaybackRequest(req);
+      }
+      if ((!state.playing) != g_playback.paused) {
+        tf2::native::PlaybackRequest req;
+        req.kind = tf2::native::PlaybackRequestKind::SetPaused;
+        req.paused = !state.playing;
+        req.source = "ui-shell";
+        applyPlaybackRequest(req);
+      }
+      if (state.reverse != g_playback.reverse) {
+        tf2::native::PlaybackRequest req;
+        req.kind = tf2::native::PlaybackRequestKind::SetReverse;
+        req.reverse = state.reverse;
+        req.source = "ui-shell";
+        applyPlaybackRequest(req);
+      }
+    } else {
+      g_playback.tick = state.tick;
+      g_playback.paused = !state.playing;
+      g_playback.reverse = state.reverse;
+    }
+  };
+  bool handled = true;
+  switch (id) {
+  case tf2::native::kMenuFileOpen: {
+    std::filesystem::path path;
+    if (chooseDemoFile(window, path)) g_nativeUi->openDemo(path);
+    applyUiLayout(window);
+    break;
+  }
+  case tf2::native::kMenuFileConfirm:
+    SendMessageW(window, WM_COMMAND, MAKEWPARAM(kUiConfirm, BN_CLICKED), 0);
+    return true;
+  case tf2::native::kMenuFileExit:
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    return true;
+  case tf2::native::kMenuPlayPause:
+    g_nativeUi->command(tf2::native::UiCommand::PlayPause);
+    syncTransportFromUi();
+    break;
+  case tf2::native::kMenuPlayStop:
+    g_nativeUi->command(tf2::native::UiCommand::Stop);
+    syncTransportFromUi();
+    break;
+  case tf2::native::kMenuPlayStepBack:
+    g_nativeUi->command(tf2::native::UiCommand::StepBackward);
+    syncTransportFromUi();
+    break;
+  case tf2::native::kMenuPlayStepForward:
+    g_nativeUi->command(tf2::native::UiCommand::StepForward);
+    syncTransportFromUi();
+    break;
+  case tf2::native::kMenuPlaySecBack:
+    if (g_playback.enabled) {
+      tf2::native::PlaybackRequest req;
+      req.kind = tf2::native::PlaybackRequestKind::JumpSeconds;
+      req.seconds = -1.0;
+      req.source = "ui-shell";
+      applyPlaybackRequest(req);
+    }
+    break;
+  case tf2::native::kMenuPlaySecForward:
+    if (g_playback.enabled) {
+      tf2::native::PlaybackRequest req;
+      req.kind = tf2::native::PlaybackRequestKind::JumpSeconds;
+      req.seconds = 1.0;
+      req.source = "ui-shell";
+      applyPlaybackRequest(req);
+    }
+    break;
+  case tf2::native::kMenuPlayJumpStart:
+    if (g_playback.enabled) {
+      tf2::native::PlaybackRequest req;
+      req.kind = tf2::native::PlaybackRequestKind::JumpTicks;
+      req.tick = 0;
+      req.source = "ui-shell";
+      applyPlaybackRequest(req);
+    }
+    break;
+  case tf2::native::kMenuPlayJumpEnd:
+    if (g_playback.enabled) {
+      tf2::native::PlaybackRequest req;
+      req.kind = tf2::native::PlaybackRequestKind::JumpTicks;
+      req.tick = g_playback.endTick;
+      req.source = "ui-shell";
+      applyPlaybackRequest(req);
+    }
+    break;
+  case tf2::native::kMenuPlayReverse:
+    g_nativeUi->command(tf2::native::UiCommand::Reverse);
+    syncTransportFromUi();
+    break;
+  case tf2::native::kMenuPlaySlower:
+    if (g_playback.enabled) {
+      tf2::native::PlaybackRequest req;
+      req.kind = tf2::native::PlaybackRequestKind::SetSpeed;
+      req.speed = (std::max)(0.125, g_playback.speed * 0.5);
+      req.source = "ui-shell";
+      applyPlaybackRequest(req);
+    }
+    break;
+  case tf2::native::kMenuPlayFaster:
+    if (g_playback.enabled) {
+      tf2::native::PlaybackRequest req;
+      req.kind = tf2::native::PlaybackRequestKind::SetSpeed;
+      req.speed = (std::min)(8.0, g_playback.speed * 2.0);
+      req.source = "ui-shell";
+      applyPlaybackRequest(req);
+    }
+    break;
+  case tf2::native::kMenuPlayVolumeDown:
+  case tf2::native::kMenuPlayVolUp: {
+    if (g_nativeUi->muted()) g_nativeUi->toggleMute();
+    int percent = static_cast<int>(g_nativeUi->volume() * 100.0f + 0.5f)
+      + (id == tf2::native::kMenuPlayVolUp ? 10 : -10);
+    percent = (std::clamp)(percent, 0, 100);
+    g_nativeUi->setVolume(static_cast<float>(percent) / 100.0f);
+    g_nativeUi->saveSettings();
+    break;
+  }
+  case tf2::native::kMenuPlayMute:
+    g_nativeUi->toggleMute();
+    g_nativeUi->saveSettings();
+    break;
+  case tf2::native::kMenuViewFullscreen:
+    tf2::native::main_internal::toggleProductFullscreen("menu");
+    break;
+  case tf2::native::kMenuViewHudToggle:
+    g_hud.setEnabled(!g_hud.settings().enabled);
+    hudApplyRects(window);
+    hudUpdateStatus(window);
+    hudPublishTrace(window);
+    break;
+  case tf2::native::kMenuViewHudPreview:
+    g_hud.setPreview(!g_hud.settings().preview);
+    g_hud.setEnabled(g_hud.settings().preview);
+    hudApplyRects(window);
+    hudUpdateStatus(window);
+    hudPublishTrace(window);
+    break;
+  case tf2::native::kMenuViewHudReset:
+    hudResetToDefault(window);
+    break;
+  case tf2::native::kMenuViewMinimap:
+    tf2::native::mapOverviewToggle();
+    traceFmt("overview: toggle open=%d source=menu",
+      tf2::native::mapOverviewOpen() ? 1 : 0);
+    break;
+  case tf2::native::kMenuViewOutline:
+    g_overlayToggle.toggle(tf2::native::OverlaySlotOwner::Outline);
+    traceFmt("overlay: outline toggle source=menu enabled=%d presses=%u",
+      g_overlayToggle.enabled() ? 1 : 0, static_cast<unsigned>(g_overlayToggle.presses()));
+    break;
+  case tf2::native::kMenuViewPaneSplit:
+    g_paneSplit = !g_paneSplit;
+    break;
+  case tf2::native::kMenuViewPlayerPanel:
+    tf2::native::main_internal::toggleUiShellPlayerPanel(window, "menu");
+    break;
+  case tf2::native::kMenuCamModeCycle:
+    cycleActivePaneCameraMode(static_cast<std::uint32_t>(GetTickCount64()));
+    break;
+  case tf2::native::kMenuCamFreeFly: {
+    std::string reason;
+    handleCameraAction(tf2::native::camera_actions::kFreeFly, reason);
+    break;
+  }
+  case tf2::native::kMenuCamResetToPlayer: {
+    std::string reason;
+    handleCameraAction(tf2::native::camera_actions::kResetToPlayer, reason);
+    break;
+  }
+  case tf2::native::kMenuCamResetView: {
+    std::string reason;
+    handleCameraAction(tf2::native::camera_actions::kResetView, reason);
+    break;
+  }
+  case tf2::native::kMenuCamBookmarkSave:
+    SendMessageW(window, WM_COMMAND, MAKEWPARAM(kUiBookmarkSave, BN_CLICKED), 0);
+    return true;
+  case tf2::native::kMenuCamBookmarkDelete:
+    SendMessageW(window, WM_COMMAND, MAKEWPARAM(kUiBookmarkDelete, BN_CLICKED), 0);
+    return true;
+  case tf2::native::kMenuFxGameplay:
+    tf2::native::main_internal::g_cliGameplayFx = !tf2::native::main_internal::g_cliGameplayFx;
+    break;
+  case tf2::native::kMenuFxProjectile:
+    if (g_renderer) {
+      auto s = g_renderer->settings();
+      s.projectileTrajectory = !s.projectileTrajectory;
+      g_renderer->setSettings(s);
+    }
+    break;
+  case tf2::native::kMenuFxBulletTracer:
+    tf2::native::main_internal::g_cliBulletTracer =
+      !tf2::native::main_internal::g_cliBulletTracer;
+    if (auto* ctx = tf2::native::boundSettingsPanelContext(); ctx && ctx->persistent) {
+      ctx->persistent->render.bulletTracer = tf2::native::main_internal::g_cliBulletTracer;
+    }
+    break;
+  case tf2::native::kMenuFxCosmetics:
+    tf2::native::main_internal::g_cliCosmetics = !tf2::native::main_internal::g_cliCosmetics;
+    break;
+  case tf2::native::kMenuToolsSettings:
+    tf2::native::main_internal::openSettingsPanel(window, GetModuleHandleW(nullptr));
+    break;
+  case tf2::native::kMenuToolsHudImport:
+    hudImportInteractive(window);
+    return true;
+  case tf2::native::kMenuToolsHudReset:
+    hudResetToDefault(window);
+    break;
+  case tf2::native::kMenuToolsKeybindReset:
+    g_keyBinds.resetAll();
+    g_keyBinds.saveToSettings(tf2::native::settingsPath());
+    break;
+  case tf2::native::kMenuHelpShortcuts:
+    MessageBoxW(window, tf2::native::uiText(tf2::native::UiTextId::HelpShortcutsBody),
+      tf2::native::uiText(tf2::native::UiTextId::MenuHelpShortcuts),
+      MB_OK | MB_ICONINFORMATION);
+    break;
+  default:
+    handled = false;
+    break;
+  }
+  if (!handled) return false;
+  const bool projectileOn = g_renderer ? g_renderer->settings().projectileTrajectory : false;
+  tf2::native::main_internal::refreshUiShellRuntimeUi(window, g_playback.enabled,
+    tf2::native::mapOverviewOpen(), g_overlayToggle.enabled(), g_paneSplit,
+    tf2::native::main_internal::g_cliGameplayFx, projectileOn,
+    tf2::native::main_internal::g_cliBulletTracer, tf2::native::main_internal::g_cliCosmetics);
+  updateNativeUiControls(window);
+  return true;
+}
+
 // T76 (2026-10-29): hudActionForKey, chooseHudFolder, discoverHudLayout,
 // hudPublishTrace, uiSettingsFilePath and the hud* window/renderer helpers
 // moved to src/main_hud.cpp.
@@ -3279,6 +3529,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
           GetModuleHandleW(nullptr), static_cast<int>(LOWORD(wParam)))) {
       return 0;
     }
+    if (tf2::native::main_internal::uiShellActive()
+        && dispatchUiShellCommand(window, static_cast<int>(LOWORD(wParam)))) {
+      return 0;
+    }
     // T50: a text field owns the keyboard while it has focus, and this is where
     // that state is decided. The edit control's own notifications are the
     // authority (no polling, no subclass): every key path in the window
@@ -3493,17 +3747,20 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       return 0;
     }
     // F10 also arrives here, not as WM_KEYDOWN: Windows reserves it for the menu
-    // bar. So the shipped F10 binding (camera.resetToPlayer, keybinds.cpp:400) has
-    // never fired from a real keyboard -- only the acceptance driver, which calls
-    // dispatchHotkey directly, ever reached it. Hand bare F10 to the key handler.
-    if (wParam == VK_F10 && (lParam & (1u << 29)) == 0u) {
+    // bar. Under --ui-shell on (windowed), hand bare F10 to DefWindowProcW so the
+    // real menu bar activates; under legacy mode (or fullscreen), preserve camera.resetToPlayer.
+    if (wParam == VK_F10 && (lParam & (1u << 29)) == 0u
+        && (!tf2::native::main_internal::uiShellActive() || windowFullscreen())) {
       return windowProc(window, WM_KEYDOWN, wParam, lParam);
     }
     return DefWindowProcW(window, message, wParam, lParam);
   case WM_SYSKEYUP:
     // The matching key-up: left to DefWindowProc, a bare F10 release enters menu
     // mode, and the next key press is eaten by a menu bar that does not exist.
-    if (wParam == VK_F10 && (lParam & (1u << 29)) == 0u) return 0;
+    if (wParam == VK_F10 && (lParam & (1u << 29)) == 0u
+        && (!tf2::native::main_internal::uiShellActive() || windowFullscreen())) {
+      return 0;
+    }
     return DefWindowProcW(window, message, wParam, lParam);
   case WM_SYSCHAR:
     // The character Alt+Enter produces. DefWindowProc answers it with a beep.
@@ -3515,6 +3772,17 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (tf2::native::main_internal::handleSettingsPanelKeyDown(window,
           GetModuleHandleW(nullptr), wParam, lParam)) {
       return 0;
+    }
+    if (tf2::native::main_internal::uiShellActive() && !isTextFieldFocused()) {
+      const bool repeat = (lParam & (1u << 30)) != 0u;
+      if (!repeat && wParam == 'O' && (GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+        dispatchUiShellCommand(window, tf2::native::kMenuFileOpen);
+        return 0;
+      }
+      if (!repeat && wParam == VK_TAB) {
+        tf2::native::main_internal::toggleUiShellPlayerPanel(window, "tab");
+        return 0;
+      }
     }
     // Toggle commands must be edge-triggered; Windows may repeat WM_KEYDOWN
     // while a key is held, which otherwise flips state several times. 'P' is
@@ -6702,6 +6970,10 @@ bool outlineVertexExtent = false;
     // CA-03: --world-lightmap-encode takes linear|gamma only; a typo must not
     // draw the ordinary frame and be reported as "the switch did nothing".
     OutputDebugStringW(L"TF2 Demo Player: invalid --world-lightmap-encode; it takes linear or gamma and nothing else.\n");
+    return 13;
+  }
+  if (tf2::native::main_internal::g_cliUiShellRejected > 0) {
+    OutputDebugStringW(L"TF2 Demo Player: invalid --ui-shell; it takes on or off and nothing else.\n");
     return 13;
   }
   renderer.setSettings(persistent.render);
@@ -14262,6 +14534,15 @@ bool outlineVertexExtent = false;
   }
   if (tf2::native::main_internal::g_cliFullscreen) {
     setWindowFullscreen(window, true, g_windowSizePinned, "cli");
+  }
+  if (tf2::native::main_internal::g_cliUiShell) {
+    tf2::native::main_internal::initializeUiShell(window, processInstance, &g_keyBinds);
+    tf2::native::main_internal::refreshUiShellRuntimeUi(window, g_playback.enabled,
+      tf2::native::mapOverviewOpen(), g_overlayToggle.enabled(), g_paneSplit,
+      tf2::native::main_internal::g_cliGameplayFx,
+      persistent.render.projectileTrajectory,
+      tf2::native::main_internal::g_cliBulletTracer,
+      tf2::native::main_internal::g_cliCosmetics);
   }
   // F0: the font card owns the HUD from here on (hudApplyRects re-applies it on
   // resize and before a capture, like the T67 card).

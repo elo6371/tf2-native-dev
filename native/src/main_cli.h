@@ -173,6 +173,8 @@ inline bool g_cliEntityInterpTrace = false;
 // so a capture taken after it must equal one taken without it.
 inline bool g_cliFullscreen = false;
 inline int g_cliFullscreenSelfTest = 0;
+// g_cliUiShell and g_cliUiShellRejected live in main_internal.h so main_ui.cpp
+// does not have to pull in the CLI parse table.
 // F0 (2026-11-23) --hud-font-test: draw the DirectWrite text card (main_hud.cpp
 // hudApplyFontTest) instead of any HUD, and print one "hud: font-test" line.
 // --hud-font-family <name>: put a font family in front of the built-in list
@@ -735,6 +737,17 @@ inline const FlagSpec kFeatureFlagTable[] = {
     std::fprintf(stderr, "--fullscreen: expected on or off\n");
     std::fflush(stderr);
     return false;
+  }},
+  {L"--ui-shell", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) { ++g_cliUiShellRejected; return true; }
+    const std::wstring value = arguments[i + 1];
+    if (value == L"on") { g_cliUiShell = true; ++i; return true; }
+    if (value == L"off") { g_cliUiShell = false; ++i; return true; }
+    std::fprintf(stderr, "--ui-shell: expected on or off\n");
+    std::fflush(stderr);
+    ++g_cliUiShellRejected;
+    ++i;
+    return true;
   }},
   {L"--hud-font-test", FlagArity::Zero, [](CliParseEnv&, LPWSTR*, int, int&) {
     g_cliHudFontTest = true;

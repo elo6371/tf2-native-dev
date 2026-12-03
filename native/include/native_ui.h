@@ -495,5 +495,28 @@ UiAnalysisLayoutPlan planAnalysisLayout(const UiLayoutPlan& base,
 // for the same reason as the ids: one enum, one owner.
 enum class UiHudCommand { ImportFolder, ImportFile, TogglePreview, SetScale, Reset };
 
+// S2 (docs/UI-SHELL-DESIGN-2026-11-22.md section 4): pure DPI-aware layout
+// planner for --ui-shell on. Deliberately separate from planUiLayout so the
+// legacy pinned contract (camera-ui-check) stays untouched until S6.
+enum class UiShellRegionId {
+  Toolbar = 0,
+  Viewport,
+  PlayerPanel,
+  Timeline,
+  StatusBar,
+  Count,
+};
+
+struct UiShellLayoutPlan {
+  UiRect rects[static_cast<std::size_t>(UiShellRegionId::Count)]{};
+  int clientWidth = 0;
+  int clientHeight = 0;
+  bool playerPanelVisible = false;
+  bool fullscreen = false;
+  bool valid = false;
+};
+
+UiShellLayoutPlan planShellLayout(int clientWidth, int clientHeight, float dpiScale,
+  bool playerPanelVisible = false, bool fullscreen = false);
 
 } // namespace tf2::native
