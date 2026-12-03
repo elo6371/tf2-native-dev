@@ -323,6 +323,10 @@ struct DemoSessionRequest {
   int resultsSelectCli;
   int hudReview;
   int hudTimelineFocus;
+  // D2D step 3: the startup window wants the ImportReview state after the open
+  // (it confirms only when a row is clicked); every other caller keeps the
+  // historical confirm-after-open behaviour.
+  bool confirmAfterOpen = true;
 };
 
 enum class DemoSessionStatus { Ok, DemoOpenFailed };

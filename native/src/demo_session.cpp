@@ -69,7 +69,11 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
     // timed. Reported twice, because two callers need different things -- stderr
     // for a script that only reads exit status and stderr, the trace for the gate.
     const bool demoOpened = nativeUi.openDemo(commandDemo);
-    if (demoOpened && nativeUi.snapshot().screen == tf2::native::UiScreen::ImportReview) {
+    // D2D step 3: the startup window keeps the ImportReview state until a row
+    // click, so it asks for the scan without confirming the import. The legacy
+    // startup path keeps confirming, unchanged.
+    if (request.confirmAfterOpen && demoOpened
+        && nativeUi.snapshot().screen == tf2::native::UiScreen::ImportReview) {
       nativeUi.confirmImport();
     }
     if (!demoOpened) {
@@ -272,6 +276,38 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           // player re-derives instead of rescanning.
           tf2::native::main_internal::hudSetTimelineMotionCensus(
               demoTickAuditCapture.motionCensus());
+          // D2D step 3 (owner 2026-12-03): the startup window's integrity line
+          // and the anomaly rows' name join. Read-only projections of the two
+          // reports this block already built -- the audit's packet/clock
+          // readings and the match timeline's kill/round counts -- so the shell
+          // can never show a number this run did not measure. The name table is
+          // mapOverviewBuildInput's player reading (the same reader the minimap
+          // uses), keyed by entity index, which is what a MotionAnomaly carries.
+          tf2::native::UiIntegritySummary integrity;
+          integrity.valid = demoTickAuditReport.valid;
+          integrity.ticks = demoHeader.ticks;
+          integrity.tickBackwards = demoTickAuditReport.tickBackwards;
+          integrity.clockJumps = demoTickAuditReport.clockJumps;
+          integrity.clockSamples = demoTickAuditReport.clockSamples;
+          integrity.anomalyCount = motionReport.anomalies.size();
+          integrity.hintCount = motionReport.hints.size();
+          integrity.killCount = matchTimeline.killCount;
+          integrity.roundCount = matchTimeline.rounds.size();
+          nativeUi.setIntegritySummary(integrity);
+          const tf2::native::OverviewInput overview =
+              tf2::native::mapOverviewBuildInput(demoNetworkSummary.entityStates,
+                  demoNetworkSummary, demoHeader.mapName, 0, 0, 0, 66.6666667);
+          std::vector<tf2::native::UiPlayerName> playerNames;
+          playerNames.reserve(overview.players.size());
+          for (const tf2::native::OverviewPlayer& player : overview.players) {
+            if (player.name.empty()) continue;  // a row without a name stays nameless
+            playerNames.push_back(tf2::native::UiPlayerName{player.entity, player.name});
+          }
+          nativeUi.setPlayerNames(playerNames);
+          traceFmt("analysis: projection integrity=%d backwards=%zu clockJumps=%zu anomalies=%zu kills=%zu rounds=%zu names=%zu",
+              integrity.valid ? 1 : 0, integrity.tickBackwards, integrity.clockJumps,
+              integrity.anomalyCount, integrity.killCount, integrity.roundCount,
+              playerNames.size());
         }
       }
       tf2::native::buildAssetReferenceList(demoNetworkSummary, demoNetworkSummary.assetReferences);

@@ -163,6 +163,19 @@ void NativeUiController::setMotionAnalysis(const UiMotionAnalysis& analysis) {
   motionAnalysis_ = analysis;
 }
 
+void NativeUiController::setIntegritySummary(const UiIntegritySummary& summary) {
+  integrity_ = summary;
+}
+
+void NativeUiController::setPlayerNames(const std::vector<UiPlayerName>& names) {
+  playerNames_ = names;
+}
+
+void NativeUiController::setImportState(ImportStatus status, unsigned progress) {
+  importStatus_ = status;
+  importProgress_.store((std::min)(progress, 100u), std::memory_order_release);
+}
+
 void NativeUiController::setTfRoot(const std::filesystem::path& root) {
   settings_.tfRoot = root;
   refreshResourceState();
@@ -187,6 +200,12 @@ bool NativeUiController::openDemo(const std::filesystem::path& path) {
   playing_ = false;
   reverse_ = false;
   tick_ = 0;
+  // A new open invalidates the previous demo's scan: keeping the old rows while
+  // the new header/index is read would show one recording's anomalies beside
+  // another recording's name. Cleared here, filled by the product's scan.
+  motionAnalysis_ = {};
+  integrity_ = {};
+  playerNames_.clear();
   if (!isDemoPath(path)) {
     setError("Demo file must have a .dem extension");
     return false;
@@ -241,6 +260,9 @@ bool NativeUiController::beginOpenDemo(const std::filesystem::path& path) {
   index_ = {};
   screen_ = UiScreen::Opening;
   playing_ = false;
+  motionAnalysis_ = {};
+  integrity_ = {};
+  playerNames_.clear();
   cancelImportRequested_.store(false, std::memory_order_release);
   importWorkerDone_.store(false, std::memory_order_release);
   importProgress_.store(1, std::memory_order_release);
@@ -479,6 +501,8 @@ UiSnapshot NativeUiController::snapshot() const {
   result.recentDemos = settings_.recentDemos;
   result.tfRoot = settings_.tfRoot;
   result.motionAnalysis = motionAnalysis_;
+  result.integrity = integrity_;
+  result.playerNames = playerNames_;
   return result;
 }
 

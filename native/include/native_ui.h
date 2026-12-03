@@ -295,6 +295,31 @@ std::string formatResultRowLine(const UiResultRow& row, std::int32_t tickRate);
 // would render as a replacement glyph instead of as text.
 std::string formatResultRowLabel(const UiResultRow& row, std::int32_t tickRate);
 
+// D2D step 3 (owner 2026-12-03): the startup window's read-only projections.
+//
+// The anomaly list needs a display name for a row that names an entity, and the
+// integrity line above it needs the audit's own numbers. Neither is invented
+// here: the product fills both from the reports it already built (the audit and
+// the match timeline), exactly as the trace lines were printed. The UI library
+// only stores and renders them, so a probe can assert the projection without
+// linking the audit internals.
+struct UiPlayerName {
+  std::int32_t entity = -1;  // matches UiMotionAnomaly::entity
+  std::string name;
+};
+
+struct UiIntegritySummary {
+  bool valid = false;
+  std::int32_t ticks = 0;       // header tick count
+  std::size_t tickBackwards = 0;  // DemoTickAuditReport::tickBackwards
+  std::size_t clockJumps = 0;     // DemoTickAuditReport::clockJumps
+  std::size_t clockSamples = 0;   // how many clock readings those jumps came from
+  std::size_t anomalyCount = 0;   // detector anomalies (stalls + teleports)
+  std::size_t hintCount = 0;      // detector hints (sharp turns)
+  std::size_t killCount = 0;      // MatchTimelineReport::killCount
+  std::size_t roundCount = 0;     // MatchTimelineReport::rounds.size()
+};
+
 struct UiResultActivation {
   bool valid = false;
   UiResultRow row;
@@ -329,6 +354,8 @@ struct UiSnapshot {
   ImportStatus importStatus = ImportStatus::Idle;
   unsigned importProgress = 0;
   UiMotionAnalysis motionAnalysis;
+  UiIntegritySummary integrity;
+  std::vector<UiPlayerName> playerNames;
   unsigned dpi = 96;
   unsigned clientWidth = 1280;
   unsigned clientHeight = 720;
@@ -383,6 +410,14 @@ public:
   // I3: the analysis screen's numbers. Set once per load by the product, which owns the
   // scan; the shell only renders it, so the UI never decides what counts as an anomaly.
   void setMotionAnalysis(const UiMotionAnalysis& analysis);
+  // D2D step 3: the startup window's integrity line and the name join for its
+  // anomaly rows. Both are projections of the same scan the product just ran.
+  void setIntegritySummary(const UiIntegritySummary& summary);
+  void setPlayerNames(const std::vector<UiPlayerName>& names);
+  // D2D step 3: the product runs the analysis synchronously on the existing
+  // openDemoSession path, so it publishes the two phases it can name. The shell
+  // already reads ImportStatus/importProgress every frame.
+  void setImportState(ImportStatus status, unsigned progress);
 
   UiSnapshot snapshot() const;
 
@@ -419,6 +454,8 @@ private:
   std::uint32_t missingResourceCount_ = 0;
   std::string error_;
   UiMotionAnalysis motionAnalysis_{};
+  UiIntegritySummary integrity_{};
+  std::vector<UiPlayerName> playerNames_;
   ImportStatus importStatus_ = ImportStatus::Idle;
   std::atomic<unsigned> importProgress_{0};
   std::atomic<bool> cancelImportRequested_{false};

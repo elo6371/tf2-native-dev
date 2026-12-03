@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -230,6 +231,14 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
   layout.statusPanel = place(origin, scale, 488.0f, 214.0f, 428.0f, 176.0f);
   layout.progressBar = place(origin, scale, 504.0f, 356.0f, 396.0f, 8.0f);
   layout.anomalyPanel = place(origin, scale, 488.0f, 402.0f, 428.0f, 188.0f);
+  layout.anomalyTitle = place(origin, scale, 504.0f, 410.0f, 396.0f, 18.0f);
+  layout.anomalySummary = place(origin, scale, 504.0f, 432.0f, 396.0f, 18.0f);
+  for (int chip = 0; chip < 4; ++chip) {
+    layout.anomalyFilters[chip] = place(origin, scale,
+      504.0f + static_cast<float>(chip) * 78.0f, 454.0f, 72.0f, 22.0f);
+  }
+  layout.anomalyIntegrity = place(origin, scale, 504.0f, 480.0f, 396.0f, 16.0f);
+  layout.anomalyList = place(origin, scale, 504.0f, 500.0f, 396.0f, 80.0f);
   layout.footer = place(origin, scale, 24.0f, 602.0f, 892.0f, 34.0f);
 
   const std::size_t rows = (std::min)(recentCount, kStartupMaxRecent);
@@ -253,9 +262,16 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
     && layout.statusPanel.inside(layout.rightColumn)
     && layout.progressBar.inside(layout.statusPanel)
     && layout.anomalyPanel.inside(layout.rightColumn)
+    && layout.anomalyTitle.inside(layout.anomalyPanel)
+    && layout.anomalySummary.inside(layout.anomalyPanel)
+    && layout.anomalyIntegrity.inside(layout.anomalyPanel)
+    && layout.anomalyList.inside(layout.anomalyPanel)
     && layout.footer.inside(layout.background)
     && layout.leftColumn.right() <= layout.rightColumn.x
     && layout.brand.bottom() <= layout.leftColumn.y;
+  for (const UiRectF& chip : layout.anomalyFilters) {
+    valid = valid && chip.inside(layout.anomalyPanel);
+  }
   for (const UiRectF& row : layout.recentRows) {
     valid = valid && row.inside(layout.recentList);
   }
@@ -336,7 +352,7 @@ StartupStatus buildStartupStatus(const UiSnapshot& snapshot) {
       break;
     case UiScreen::ImportReview:
       status.phase = L"分析完成";
-      status.detail = L"可开始播放；异常列表绑定在下一步";
+      status.detail = L"可开始播放；点击异常行跳转";
       status.progress = 1.0f;
       status.complete = true;
       break;
@@ -356,12 +372,20 @@ StartupStatus buildStartupStatus(const UiSnapshot& snapshot) {
     default:
       break;
   }
-  if (snapshot.screen == UiScreen::ImportReview && snapshot.motionAnalysis.valid) {
-    status.integrity = L"完整性检查：待下一步绑定（暂不声明无剪辑）";
-  } else {
-    status.integrity = L"完整性检查：分析后显示";
-  }
+  status.integrity = buildIntegrityLine(snapshot);
   return status;
+}
+
+std::wstring buildIntegrityLine(const UiSnapshot& snapshot) {
+  const UiIntegritySummary& integrity = snapshot.integrity;
+  if (!integrity.valid) return L"完整性检查：分析后显示";
+  const std::int32_t ticks = integrity.ticks > 0 ? integrity.ticks : snapshot.ticks;
+  return L"Tick " + std::to_wstring(ticks)
+    + L" · 回退 " + std::to_wstring(integrity.tickBackwards)
+    + L" · 时钟跳变 " + std::to_wstring(integrity.clockJumps)
+    + L" · 异常 " + std::to_wstring(integrity.anomalyCount)
+    + L" · 击杀 " + std::to_wstring(integrity.killCount)
+    + L" · 回合 " + std::to_wstring(integrity.roundCount);
 }
 
 StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent) {
@@ -421,6 +445,229 @@ StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent) {
 }
 
 // ---------------------------------------------------------------------------
+// Anomaly list model (D2D step 3)
+// ---------------------------------------------------------------------------
+const char* anomalyFilterKey(AnomalyFilter filter) {
+  switch (filter) {
+    case AnomalyFilter::All: return "all";
+    case AnomalyFilter::Stutter: return "stutter";
+    case AnomalyFilter::Teleport: return "teleport";
+    case AnomalyFilter::Turn: return "turn";
+    default: return "unknown";
+  }
+}
+
+std::wstring anomalyFilterLabel(AnomalyFilter filter) {
+  switch (filter) {
+    case AnomalyFilter::All: return L"全部";
+    case AnomalyFilter::Stutter: return L"卡顿";
+    case AnomalyFilter::Teleport: return L"瞬移";
+    case AnomalyFilter::Turn: return L"急转";
+    default: return L"未知";
+  }
+}
+
+bool anomalyFilterMatches(AnomalyFilter filter, int kind) {
+  switch (filter) {
+    case AnomalyFilter::All: return true;
+    case AnomalyFilter::Stutter: return kind == 0;
+    case AnomalyFilter::Teleport: return kind == 1;
+    case AnomalyFilter::Turn: return kind == 2;
+    default: return false;
+  }
+}
+
+std::wstring anomalyKindLabel(int kind) {
+  switch (kind) {
+    case 0: return L"卡顿";
+    case 1: return L"瞬移";
+    case 2: return L"急转";
+    default: return L"未知";
+  }
+}
+
+UiPalette anomalyKindPalette(int kind) {
+  switch (kind) {
+    case 1: return UiPalette::Accent;
+    case 2: return UiPalette::Text;
+    case 0: return UiPalette::Bad;
+    default: return UiPalette::Muted;
+  }
+}
+
+std::wstring formatAnomalyRowTime(double seconds) {
+  if (!(seconds >= 0.0)) return L"—";
+  const int total = static_cast<int>(seconds);
+  const int minutes = total / 60;
+  const int remainder = total % 60;
+  std::wstring out = std::to_wstring(minutes) + L":";
+  if (remainder < 10) out += L"0";
+  out += std::to_wstring(remainder);
+  return out;
+}
+
+std::wstring formatAnomalyRowDuration(double seconds) {
+  if (!(seconds >= 0.0)) return L"—";
+  wchar_t buffer[32]{};
+  _snwprintf_s(buffer, _TRUNCATE, L"%.1fs", seconds);
+  return std::wstring(buffer);
+}
+
+std::vector<AnomalyRowView> filterAnomalyRows(const std::vector<AnomalyRowView>& rows,
+    AnomalyFilter filter) {
+  if (filter == AnomalyFilter::All) return rows;
+  std::vector<AnomalyRowView> out;
+  out.reserve(rows.size());
+  for (const AnomalyRowView& row : rows) {
+    if (anomalyFilterMatches(filter, row.kind)) out.push_back(row);
+  }
+  return out;
+}
+
+std::vector<AnomalyRowView> buildAnomalyRows(const std::vector<UiResultRow>& rows,
+    const std::vector<UiPlayerName>& names, AnomalyFilter filter) {
+  std::vector<AnomalyRowView> out;
+  out.reserve(rows.size());
+  const double tickRate = kResultTickRate > 0
+    ? static_cast<double>(kResultTickRate) : 66.0;
+  for (std::size_t index = 0; index < rows.size(); ++index) {
+    const UiResultRow& row = rows[index];
+    AnomalyRowView view;
+    view.sourceIndex = static_cast<int>(index);
+    view.kind = row.kind;
+    view.startTick = row.startTick;
+    view.endTick = row.endTick;
+    view.durationTicks = row.durationTicks;
+    view.seekTick = row.seekTick;
+    view.entity = row.entity;
+    view.startSeconds = static_cast<double>(row.startTick) / tickRate;
+    view.durationSeconds = static_cast<double>(row.durationTicks) / tickRate;
+    view.type = anomalyKindLabel(row.kind);
+    view.player = L"—";
+    if (row.entity >= 0) {
+      for (const UiPlayerName& name : names) {
+        if (name.entity == row.entity && !name.name.empty()) {
+          view.player = widenUtf8(name.name);
+          break;
+        }
+      }
+    }
+    out.push_back(std::move(view));
+  }
+  // Stable sort: equal start ticks keep the detector's order, and the source
+  // index still addresses the row activateResultRow was given.
+  std::stable_sort(out.begin(), out.end(),
+    [](const AnomalyRowView& left, const AnomalyRowView& right) {
+      if (left.startTick != right.startTick) return left.startTick < right.startTick;
+      return left.sourceIndex < right.sourceIndex;
+    });
+  return filterAnomalyRows(out, filter);
+}
+
+AnomalyListLayout computeAnomalyListLayout(const StartupLayout& layout,
+    std::size_t rowCount, int scrollRows) {
+  AnomalyListLayout list;
+  if (!layout.valid || !layout.anomalyList.valid()) return list;
+  list.valid = true;
+  const float scale = layout.scale > 0.0f ? layout.scale : 1.0f;
+  const float rowHeight = 19.0f * scale;
+  if (!(rowHeight > 0.0f)) return list;
+  list.visibleRows = static_cast<std::size_t>(layout.anomalyList.h / rowHeight);
+  list.maxScroll = rowCount > list.visibleRows ? rowCount - list.visibleRows : 0u;
+  const int requested = scrollRows < 0 ? 0 : scrollRows;
+  list.scrollRows = static_cast<int>((std::min)(static_cast<std::size_t>(requested),
+    list.maxScroll));
+  const std::size_t shown = (std::min)(list.visibleRows,
+    rowCount - static_cast<std::size_t>(list.scrollRows));
+  list.rows.reserve(shown);
+  for (std::size_t index = 0; index < shown; ++index) {
+    UiRectF rect;
+    rect.x = layout.anomalyList.x;
+    rect.y = layout.anomalyList.y + static_cast<float>(index) * rowHeight;
+    rect.w = layout.anomalyList.w;
+    rect.h = rowHeight;
+    if (rect.bottom() > layout.anomalyList.bottom() + 0.01f) break;
+    list.rows.push_back(rect);
+  }
+  return list;
+}
+
+AnomalyPanelHit hitTestAnomalyPanel(const StartupLayout& layout,
+    const std::vector<AnomalyRowView>& rows, int scrollRows, float x, float y) {
+  AnomalyPanelHit hit;
+  if (!layout.valid) return hit;
+  for (int chip = 0; chip < static_cast<int>(AnomalyFilter::Count); ++chip) {
+    if (layout.anomalyFilters[chip].contains(x, y)) {
+      hit.kind = AnomalyPanelHit::Kind::FilterChip;
+      hit.filter = static_cast<AnomalyFilter>(chip);
+      return hit;
+    }
+  }
+  const AnomalyListLayout list = computeAnomalyListLayout(layout, rows.size(),
+    scrollRows);
+  if (!list.valid || !layout.anomalyList.contains(x, y)) return hit;
+  for (std::size_t index = 0; index < list.rows.size(); ++index) {
+    if (list.rows[index].contains(x, y)) {
+      const std::size_t row = static_cast<std::size_t>(list.scrollRows) + index;
+      if (row < rows.size()) {
+        hit.kind = AnomalyPanelHit::Kind::Row;
+        hit.row = static_cast<int>(row);
+      }
+      return hit;
+    }
+  }
+  return hit;
+}
+
+// ---------------------------------------------------------------------------
+// Startup <-> workspace
+// ---------------------------------------------------------------------------
+ShellStage nextShellStage(ShellStage stage, ShellEvent event) {
+  switch (event) {
+    // A fresh open returns to the startup panel; a row activation enters the
+    // workspace from either state (a second row click keeps it there).
+    case ShellEvent::OpenDemo: return ShellStage::Startup;
+    case ShellEvent::ActivateRow: return ShellStage::Workspace;
+    // Esc from the workspace goes back to the panel; Esc in the panel is the
+    // existing cancel/close key and never invents a state change here.
+    case ShellEvent::Escape: return ShellStage::Startup;
+    default: return stage;
+  }
+}
+
+const char* shellStageName(ShellStage stage) {
+  return stage == ShellStage::Workspace ? "workspace" : "startup";
+}
+
+WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeight,
+    float dpiScale) {
+  WorkspaceLayout layout;
+  if (clientWidth == 0u || clientHeight == 0u) return layout;
+  const float scale = (dpiScale > 0.0f && std::isfinite(dpiScale)) ? dpiScale : 1.0f;
+  const float width = static_cast<float>(clientWidth);
+  const float height = static_cast<float>(clientHeight);
+  const float barHeight = (std::min)(44.0f * scale, height);
+  layout.scale = scale;
+  layout.client = UiRectF{0.0f, 0.0f, width, height};
+  layout.topBar = UiRectF{0.0f, 0.0f, width, barHeight};
+  const float pad = 16.0f * scale;
+  const float innerWidth = (std::max)(0.0f, width - 2.0f * pad);
+  const float titleWidth = innerWidth * 0.34f;
+  const float statusWidth = innerWidth * 0.30f;
+  const float hintWidth = (std::max)(0.0f, innerWidth - titleWidth - statusWidth);
+  const float textHeight = (std::min)(24.0f * scale, barHeight - 8.0f * scale);
+  const float textY = (barHeight - textHeight) * 0.5f;
+  layout.title = UiRectF{pad, textY, titleWidth, textHeight};
+  layout.status = UiRectF{pad + titleWidth, textY, statusWidth, textHeight};
+  layout.hint = UiRectF{pad + titleWidth + statusWidth, textY, hintWidth, textHeight};
+  layout.valid = layout.topBar.valid() && textHeight > 0.0f
+    && layout.title.inside(layout.topBar)
+    && layout.status.inside(layout.topBar)
+    && layout.hint.inside(layout.topBar);
+  return layout;
+}
+
+// ---------------------------------------------------------------------------
 // Hit testing
 // ---------------------------------------------------------------------------
 StartupHit hitTestStartup(const StartupLayout& layout, std::size_t recentCount,
@@ -462,6 +709,10 @@ struct D2dShellRuntime::Impl {
   HWND window = nullptr;
   D2dRuntimeCallbacks callbacks{};
   int selectedRecent = 0;
+  ShellStage stage = ShellStage::Startup;
+  AnomalyFilter filter = AnomalyFilter::All;
+  int anomalyScroll = 0;
+  std::wstring lastDemoPath;
   StartupInteraction interaction;
   bool mouseTracking = false;
   unsigned frames = 0;
@@ -811,7 +1062,10 @@ struct D2dShellRuntime::Impl {
   }
 
   void drawFrame(const StartupView& view, const StartupLayout& layout,
-      const StartupInteraction& state, float scale) const {
+      const StartupInteraction& state, float scale,
+      const std::vector<AnomalyRowView>& allRows,
+      const std::vector<AnomalyRowView>& shownRows,
+      AnomalyFilter activeFilter, int scrollRows) const {
     // Backdrop ------------------------------------------------------------
     fill(layout.background, UiPalette::Background);
 
@@ -947,21 +1201,84 @@ struct D2dShellRuntime::Impl {
     }
 
     fill(layout.anomalyPanel, UiPalette::Panel);
-    text(FontSlot::Label, L"异常列表",
-      UiRectF{layout.anomalyPanel.x + 16.0f * scale,
-        layout.anomalyPanel.y + 10.0f * scale,
-        layout.anomalyPanel.w - 32.0f * scale, 20.0f * scale},
-      UiPalette::Bad, DWRITE_TEXT_ALIGNMENT_LEADING);
-    text(FontSlot::Body, view.anomalySummary,
-      UiRectF{layout.anomalyPanel.x + 16.0f * scale,
-        layout.anomalyPanel.y + 38.0f * scale,
-        layout.anomalyPanel.w - 32.0f * scale, 24.0f * scale},
+    text(FontSlot::Label, L"异常列表", layout.anomalyTitle, UiPalette::Bad,
+      DWRITE_TEXT_ALIGNMENT_LEADING);
+    text(FontSlot::Small, view.anomalySummary, layout.anomalySummary,
       UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
-    text(FontSlot::Small, L"占位容器：逐条绑定与点击跳转在下一步",
-      UiRectF{layout.anomalyPanel.x + 16.0f * scale,
-        layout.anomalyPanel.y + 70.0f * scale,
-        layout.anomalyPanel.w - 32.0f * scale, 18.0f * scale},
-      UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+    // Filter chips: label + the count of that kind in the current scan. The
+    // counts come from the same rows the list draws, never from a second read.
+    for (int chip = 0; chip < static_cast<int>(AnomalyFilter::Count); ++chip) {
+      const AnomalyFilter token = static_cast<AnomalyFilter>(chip);
+      std::size_t count = 0;
+      for (const AnomalyRowView& row : allRows) {
+        if (anomalyFilterMatches(token, row.kind)) ++count;
+      }
+      const bool active = token == activeFilter;
+      const bool hovered = state.hoverFilter == chip;
+      const bool pressed = state.pressFilter == chip;
+      if (active || pressed) fill(layout.anomalyFilters[chip], UiPalette::Highlight);
+      stroke(layout.anomalyFilters[chip],
+        active ? UiPalette::Accent : (hovered ? UiPalette::Text : UiPalette::Line),
+        1.0f * scale, false);
+      const std::wstring label = anomalyFilterLabel(token) + L" "
+        + std::to_wstring(count);
+      text(FontSlot::Small, label, layout.anomalyFilters[chip],
+        active ? UiPalette::Text : (hovered ? UiPalette::Text : UiPalette::Muted),
+        DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    text(FontSlot::Small, view.status.integrity, layout.anomalyIntegrity,
+      view.status.error.empty() ? UiPalette::Muted : UiPalette::Bad,
+      DWRITE_TEXT_ALIGNMENT_LEADING);
+    // Rows: the empty/scanning/failed states are named, not blank. The list is
+    // clipped by construction: only the rects computeAnomalyListLayout returned
+    // are drawn, so a scroll index can never paint outside the panel.
+    const AnomalyListLayout listLayout = computeAnomalyListLayout(layout,
+      shownRows.size(), scrollRows);
+    if (shownRows.empty()) {
+      const std::wstring emptyText = !view.status.error.empty() ? L"分析失败"
+        : (view.status.active ? L"正在分析…"
+          : (!view.hasAnalysis ? L"分析后在这里显示异常行"
+            : (activeFilter == AnomalyFilter::All ? L"未检测到异常"
+              : L"没有符合条件的异常")));
+      text(FontSlot::Small, emptyText, layout.anomalyList,
+        view.status.error.empty() ? UiPalette::Muted : UiPalette::Bad,
+        DWRITE_TEXT_ALIGNMENT_LEADING);
+    } else if (listLayout.valid) {
+      const float pad = 8.0f * scale;
+      const float typeWidth = 44.0f * scale;
+      const float rangeWidth = 126.0f * scale;
+      const float durationWidth = 52.0f * scale;
+      const float timeWidth = 50.0f * scale;
+      for (std::size_t index = 0; index < listLayout.rows.size(); ++index) {
+        const std::size_t rowIndex =
+          static_cast<std::size_t>(listLayout.scrollRows) + index;
+        if (rowIndex >= shownRows.size()) break;
+        const AnomalyRowView& row = shownRows[rowIndex];
+        const UiRectF& rect = listLayout.rows[index];
+        const bool hovered = static_cast<int>(rowIndex) == state.hoverAnomalyRow;
+        const bool pressed = static_cast<int>(rowIndex) == state.pressAnomalyRow;
+        if (pressed) fill(rect, UiPalette::Highlight);
+        else if (hovered) fill(rect, UiPalette::Highlight);
+        float x = rect.x + pad;
+        const auto cell = [&](float width) {
+          UiRectF out{ x, rect.y, width, rect.h };
+          x += width;
+          return out;
+        };
+        text(FontSlot::Small, row.type, cell(typeWidth),
+          anomalyKindPalette(row.kind), DWRITE_TEXT_ALIGNMENT_LEADING);
+        text(FontSlot::Small,
+          std::to_wstring(row.startTick) + L"→" + std::to_wstring(row.endTick),
+          cell(rangeWidth), UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+        text(FontSlot::Small, formatAnomalyRowDuration(row.durationSeconds),
+          cell(durationWidth), UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+        text(FontSlot::Small, formatAnomalyRowTime(row.startSeconds),
+          cell(timeWidth), UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+        text(FontSlot::Small, row.player,
+          cell((std::max)(0.0f, rect.right() - x - pad)), UiPalette::Text,
+          DWRITE_TEXT_ALIGNMENT_LEADING);
+      }
+    }
 
     // Footer --------------------------------------------------------------
     line(layout.footer.x, layout.footer.y - 8.0f * scale, layout.footer.right(),
@@ -977,6 +1294,33 @@ struct D2dShellRuntime::Impl {
       UiRectF{layout.footer.x + layout.footer.w * 0.62f, layout.footer.y,
         layout.footer.w * 0.38f, 16.0f * scale},
       UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_TRAILING);
+  }
+
+  // D2D step 3: the minimal workspace frame. One bar over the existing D3D
+  // playback surface; the five tracks are the next step, so this draws no
+  // picture of its own and never hides the world pass.
+  void drawWorkspace(const UiSnapshot& snapshot,
+      const WorkspaceLayout& layout) const {
+    fill(layout.topBar, UiPalette::Background);
+    line(layout.topBar.x, layout.topBar.bottom() - 1.0f, layout.topBar.right(),
+      layout.topBar.bottom() - 1.0f, UiPalette::Line, 1.0f);
+    const std::wstring map = snapshot.mapName.empty()
+      ? std::wstring(L"TF2 NATIVE") : widenUtf8(snapshot.mapName);
+    text(FontSlot::Label, map, layout.title, UiPalette::Text,
+      DWRITE_TEXT_ALIGNMENT_LEADING);
+    const std::int32_t ticks = snapshot.ticks > 0 ? snapshot.ticks : 0;
+    const std::wstring state = snapshot.playing ? L"播放中"
+      : (snapshot.tick > 0 ? L"暂停" : L"就绪");
+    text(FontSlot::Small,
+      L"tick " + std::to_wstring(snapshot.tick) + L" / " + std::to_wstring(ticks)
+        + L" · " + state,
+      layout.status, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+    const std::size_t anomalies = snapshot.integrity.valid
+      ? snapshot.integrity.anomalyCount
+      : snapshot.motionAnalysis.anomalies.size();
+    text(FontSlot::Small,
+      L"Esc 返回启动 · 异常 " + std::to_wstring(anomalies),
+      layout.hint, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_TRAILING);
   }
 
   bool draw(ID3D11Device* d3dDevice, IDXGISwapChain* swapChain,
@@ -1004,20 +1348,51 @@ struct D2dShellRuntime::Impl {
       targetBitmap.Reset();
       return false;
     }
+    // A new demo clears the view state: an old filter or scroll offset must not
+    // carry onto another recording's list.
+    const std::wstring demoPath = snapshot.demoPath.wstring();
+    if (demoPath != lastDemoPath) {
+      lastDemoPath = demoPath;
+      filter = AnomalyFilter::All;
+      anomalyScroll = 0;
+      interaction.pressAnomalyRow = -1;
+      interaction.pressFilter = -1;
+    }
+
+    StartupLayout layout;
+    WorkspaceLayout workspace;
     const StartupView view = buildStartupView(snapshot, selectedRecent);
-    const StartupLayout layout = computeStartupLayout(width, height, scale,
-      view.recent.size());
-    if (!layout.valid) {
-      noteError(L"startup layout is invalid");
-      targetBitmap.Reset();
-      return false;
+    std::vector<AnomalyRowView> allRows;
+    std::vector<AnomalyRowView> shownRows;
+    if (stage == ShellStage::Startup) {
+      layout = computeStartupLayout(width, height, scale, view.recent.size());
+      if (!layout.valid) {
+        noteError(L"startup layout is invalid");
+        targetBitmap.Reset();
+        return false;
+      }
+      allRows = buildAnomalyRows(buildResultRows(snapshot.motionAnalysis),
+        snapshot.playerNames, AnomalyFilter::All);
+      shownRows = filterAnomalyRows(allRows, filter);
+    } else {
+      workspace = computeWorkspaceLayout(width, height, scale);
+      if (!workspace.valid) {
+        noteError(L"workspace layout is invalid");
+        targetBitmap.Reset();
+        return false;
+      }
     }
 
     context->SetTarget(targetBitmap.Get());
     context->BeginDraw();
     context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
-    drawFrame(view, layout, interaction, scale);
+    if (stage == ShellStage::Startup) {
+      drawFrame(view, layout, interaction, scale, allRows, shownRows, filter,
+        anomalyScroll);
+    } else {
+      drawWorkspace(snapshot, workspace);
+    }
     const HRESULT result = context->EndDraw();
     context->SetTarget(nullptr);
     // A flip-model swap chain must not be Presented while anything still holds
@@ -1091,9 +1466,10 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
     IDXGISwapChain* swapChain, unsigned width, unsigned height) {
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return;
   const UiSnapshot snapshot = impl_->callbacks.snapshot(impl_->callbacks.user);
-  // The startup chrome is the non-player state. The workspace and the analysis
-  // list binding are later steps, so the player screen keeps its existing path.
-  if (snapshot.screen == UiScreen::Player) return;
+  // D2D step 3: the stage, not UiScreen, decides what this hook draws. A demo
+  // opened with --demo leaves the controller in Player, but the startup panel
+  // still owns the picture until a row is clicked; the workspace stage draws
+  // only its top bar over the existing D3D playback surface.
   impl_->draw(device, swapChain, width, height, snapshot);
 }
 
@@ -1101,7 +1477,20 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     LPARAM lParam) {
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return false;
   const UiSnapshot snapshot = impl_->callbacks.snapshot(impl_->callbacks.user);
-  if (snapshot.screen == UiScreen::Player) return false;
+
+  // Workspace: the only key this shell owns is Esc (back to the startup panel
+  // without destroying the session). Every other message goes to the product so
+  // the playback hotkeys keep working.
+  if (impl_->stage == ShellStage::Workspace) {
+    if (message == WM_KEYDOWN && wParam == VK_ESCAPE
+        && (lParam & (1u << 30)) == 0u) {
+      impl_->stage = ShellStage::Startup;
+      impl_->interaction = StartupInteraction{};
+      InvalidateRect(window, nullptr, FALSE);
+      return true;
+    }
+    return false;
+  }
 
   RECT client{};
   if (!GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0) {
@@ -1115,9 +1504,17 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
     scale, view.recent.size());
   if (!layout.valid) return false;
+  const std::vector<AnomalyRowView> allRows = buildAnomalyRows(
+    buildResultRows(snapshot.motionAnalysis), snapshot.playerNames,
+    AnomalyFilter::All);
+  const std::vector<AnomalyRowView> shownRows =
+    filterAnomalyRows(allRows, impl_->filter);
 
   const float x = static_cast<float>(static_cast<short>(LOWORD(lParam)));
   const float y = static_cast<float>(static_cast<short>(HIWORD(lParam)));
+  const auto anomalyHit = [&]() {
+    return hitTestAnomalyPanel(layout, shownRows, impl_->anomalyScroll, x, y);
+  };
   switch (message) {
     case WM_MOUSEMOVE: {
       if (!impl_->mouseTracking) {
@@ -1128,10 +1525,16 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         if (TrackMouseEvent(&track)) impl_->mouseTracking = true;
       }
       const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
+      const AnomalyPanelHit panel = anomalyHit();
       impl_->interaction.hoverOpen = hit.kind == StartupHitKind::OpenButton;
       impl_->interaction.hoverDrop = hit.kind == StartupHitKind::DropZone;
       impl_->interaction.hoverRecent =
         hit.kind == StartupHitKind::RecentRow ? hit.index : -1;
+      impl_->interaction.hoverAnomalyRow =
+        panel.kind == AnomalyPanelHit::Kind::Row ? panel.row : -1;
+      impl_->interaction.hoverFilter =
+        panel.kind == AnomalyPanelHit::Kind::FilterChip
+          ? static_cast<int>(panel.filter) : -1;
       InvalidateRect(window, nullptr, FALSE);
       return true;
     }
@@ -1140,25 +1543,83 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       impl_->interaction.hoverOpen = false;
       impl_->interaction.hoverDrop = false;
       impl_->interaction.hoverRecent = -1;
+      impl_->interaction.hoverAnomalyRow = -1;
+      impl_->interaction.hoverFilter = -1;
       InvalidateRect(window, nullptr, FALSE);
       return true;
+    case WM_MOUSEWHEEL: {
+      POINT point{ static_cast<LONG>(static_cast<short>(LOWORD(lParam))),
+        static_cast<LONG>(static_cast<short>(HIWORD(lParam))) };
+      ScreenToClient(window, &point);
+      if (!layout.anomalyPanel.contains(static_cast<float>(point.x),
+            static_cast<float>(point.y))) {
+        return false;
+      }
+      const AnomalyListLayout list = computeAnomalyListLayout(layout,
+        shownRows.size(), impl_->anomalyScroll);
+      const int notches = GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
+      const int next = impl_->anomalyScroll
+        - (notches > 0 ? 1 : (notches < 0 ? -1 : 0));
+      impl_->anomalyScroll = next < 0 ? 0
+        : (next > static_cast<int>(list.maxScroll)
+          ? static_cast<int>(list.maxScroll) : next);
+      InvalidateRect(window, nullptr, FALSE);
+      return true;
+    }
     case WM_LBUTTONDOWN: {
       SetCapture(window);
       const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
+      const AnomalyPanelHit panel = anomalyHit();
       impl_->interaction.pressOpen = hit.kind == StartupHitKind::OpenButton;
       impl_->interaction.pressRecent =
         hit.kind == StartupHitKind::RecentRow ? hit.index : -1;
+      impl_->interaction.pressAnomalyRow =
+        panel.kind == AnomalyPanelHit::Kind::Row ? panel.row : -1;
+      impl_->interaction.pressFilter =
+        panel.kind == AnomalyPanelHit::Kind::FilterChip
+          ? static_cast<int>(panel.filter) : -1;
       InvalidateRect(window, nullptr, FALSE);
       return true;
     }
     case WM_LBUTTONUP: {
-      ReleaseCapture();
+      // Read the press state and hit-test BEFORE ReleaseCapture: losing the
+      // capture sends WM_CAPTURECHANGED straight back into this window, and the
+      // handler below clears every press field. Releasing first made every
+      // click look like a press on nothing.
       const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
+      const AnomalyPanelHit panel = anomalyHit();
       const bool pressedOpen = impl_->interaction.pressOpen;
       const int pressedRecent = impl_->interaction.pressRecent;
+      const int pressedRow = impl_->interaction.pressAnomalyRow;
+      const int pressedFilter = impl_->interaction.pressFilter;
       impl_->interaction.pressOpen = false;
       impl_->interaction.pressRecent = -1;
+      impl_->interaction.pressAnomalyRow = -1;
+      impl_->interaction.pressFilter = -1;
+      ReleaseCapture();
       InvalidateRect(window, nullptr, FALSE);
+      if (pressedFilter >= 0 && panel.kind == AnomalyPanelHit::Kind::FilterChip
+          && pressedFilter == static_cast<int>(panel.filter)) {
+        impl_->filter = panel.filter;
+        impl_->anomalyScroll = 0;
+        return true;
+      }
+      // A row click is the one action that leaves the startup panel. The
+      // product's activateRow seeks start-200 and follows the player; the
+      // workspace is entered only when that path accepted the request.
+      if (pressedRow >= 0 && panel.kind == AnomalyPanelHit::Kind::Row
+          && pressedRow == panel.row
+          && panel.row >= 0 && static_cast<std::size_t>(panel.row) < shownRows.size()
+          && impl_->callbacks.activateRow) {
+        const int sourceIndex = shownRows[static_cast<std::size_t>(panel.row)].sourceIndex;
+        if (sourceIndex >= 0
+            && impl_->callbacks.activateRow(impl_->callbacks.user,
+              static_cast<std::size_t>(sourceIndex))) {
+          impl_->stage = nextShellStage(impl_->stage, ShellEvent::ActivateRow);
+          impl_->interaction = StartupInteraction{};
+        }
+        return true;
+      }
       if (pressedOpen && hit.kind == StartupHitKind::OpenButton) {
         if (impl_->callbacks.openFile) impl_->callbacks.openFile(impl_->callbacks.user);
         return true;
@@ -1177,6 +1638,8 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     case WM_CAPTURECHANGED:
       impl_->interaction.pressOpen = false;
       impl_->interaction.pressRecent = -1;
+      impl_->interaction.pressAnomalyRow = -1;
+      impl_->interaction.pressFilter = -1;
       return false;
     case WM_KEYDOWN: {
       const bool repeat = (lParam & (1u << 30)) != 0u;
@@ -1203,6 +1666,14 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     default:
       return false;
   }
+}
+
+ShellStage D2dShellRuntime::stage() const {
+  return impl_ ? impl_->stage : ShellStage::Startup;
+}
+
+AnomalyFilter D2dShellRuntime::anomalyFilter() const {
+  return impl_ ? impl_->filter : AnomalyFilter::All;
 }
 
 }  // namespace tf2::native
