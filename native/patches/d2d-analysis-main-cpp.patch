@@ -1,0 +1,183 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index 5be95cc6..d41bdee0 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -190,6 +190,14 @@ tf2::native::NativeUiController* g_nativeUi = nullptr;
+ // scripted-path gate. The mode is resolved before the window is sized.
+ tf2::native::D2dShellRuntime g_d2dRuntime;
+ bool g_d2dShellMode = false;
++// D2D step 3 (owner 2026-12-03): the session the startup window re-opens into.
++// Set once the product's DemoSession exists in wWinMain; the callbacks below
++// only run after the window is shown, so the pointer is live by then. The roots
++// are copies because the request's references must outlive the click.
++DemoSession* g_d2dDemoSession = nullptr;
++std::vector<std::filesystem::path> g_d2dTfCandidates;
++std::filesystem::path g_d2dRequestedTfRoot;
++std::filesystem::path g_d2dFallbackTfRoot;
+ HWND g_uiStatus = nullptr;
+ HWND g_uiOpen = nullptr;
+ HWND g_uiCancel = nullptr;
+@@ -3047,23 +3055,137 @@ static void applyD2dStartupWindowSize(HWND window) {
+ // performs goes through an existing product path (chooseDemoFile/openDemo,
+ // openRecentDemo, cancelImport, WM_CLOSE).
+ tf2::native::UiSnapshot d2dSnapshotCallback(void*) {
+-  return g_nativeUi ? g_nativeUi->snapshot() : tf2::native::UiSnapshot{};
++  tf2::native::UiSnapshot snapshot = g_nativeUi
++    ? g_nativeUi->snapshot() : tf2::native::UiSnapshot{};
++  // The workspace bar reports the transport the frame loop actually moves. The
++  // controller's own tick only follows the HUD shell, which D2D does not run.
++  if (g_playback.enabled) {
++    snapshot.tick = g_playback.tick;
++    snapshot.ticks = g_playback.endTick;
++    snapshot.playing = !g_playback.paused;
++    snapshot.reverse = g_playback.reverse;
++  }
++  return snapshot;
++}
++
++// D2D step 3: one open path for the startup window. It runs the product's
++// existing analysis session -- the same openDemoSession call wWinMain makes for
++// --demo -- with the scan armed, so the anomaly rows, integrity line and name
++// join all come from the one scan the legacy startup path already runs. The
++// import is synchronous on this thread: the existing controller has no
++// pollImport() call site, and a worker would need the product's globals that
++// this path is committing.
++bool d2dOpenDemoPath(std::filesystem::path path) {
++  // By value on purpose: openDemo() -> rememberDemo() replaces the controller's
++  // recentDemos vector, so a reference into that vector (the recent-row click's
++  // argument) is dangling after the first line of the session. A copy keeps the
++  // request's demoPath alive for the whole scan.
++  if (!g_nativeUi || !g_d2dDemoSession || path.empty()) return false;
++  g_nativeUi->setImportState(tf2::native::ImportStatus::ReadingHeader, 5);
++  tf2::native::main_internal::DemoSessionRequest request{
++    path, g_d2dTfCandidates, g_d2dRequestedTfRoot, g_d2dFallbackTfRoot,
++    *g_nativeUi, g_timelineReview, g_timelineReviewOffset,
++    g_timelineReviewOpenedByArgument, false, true, false, false, false, false,
++    -1, -1, -1, false};
++  g_nativeUi->setImportState(tf2::native::ImportStatus::Indexing, 50);
++  const auto status = openDemoSession(*g_d2dDemoSession, request);
++  if (status != tf2::native::main_internal::DemoSessionStatus::Ok) {
++    traceFmt("analysis: d2d open failed path=%s", path.u8string().c_str());
++    return false;
++  }
++  // Bind the transport to the demo the scan just read. This is the same subset
++  // wWinMain applies after --demo; the BSP/world pass is still the one loaded at
++  // launch, so a demo opened after startup analyses and seeks against the
++  // launch map until restart (the next step's map swap is out of scope here).
++  const auto& header = g_d2dDemoSession->header;
++  const auto& summary = g_d2dDemoSession->networkSummary;
++  g_playback.enabled = header.valid;
++  g_playback.endTick = (std::max)(0, header.ticks);
++  g_playback.tick = 0;
++  g_playback.paused = true;
++  g_playback.reverse = false;
++  g_playback.tickRate = tf2::native::demoTickRate(header);
++  if (header.valid) {
++    g_playbackControl.setDemo(g_playback.endTick, g_playback.tickRate,
++      summary.firstDataEntryTick, summary.firstDataEntryTick >= 0, true);
++  } else {
++    g_playbackControl.clear();
++  }
++  const auto snapshot = g_nativeUi->snapshot();
++  traceFmt("analysis: d2d open path=%s map=%s ticks=%d rows=%zu anomalies=%zu",
++    path.u8string().c_str(), header.mapName.c_str(), static_cast<int>(header.ticks),
++    g_analysisResultRows.size(),
++    snapshot.motionAnalysis.anomalies.size());
++  return true;
+ }
+ 
+ void d2dOpenFileCallback(void*) {
+   if (!g_nativeUi || !g_productWindow) return;
+   std::filesystem::path path;
+-  if (chooseDemoFile(g_productWindow, path)) g_nativeUi->openDemo(path);
++  if (chooseDemoFile(g_productWindow, path)) (void)d2dOpenDemoPath(path);
+ }
+ 
+ void d2dOpenRecentCallback(void*, std::size_t index) {
+   if (!g_nativeUi) return;
+-  // Use the same synchronous openDemo path as WM_DROPFILES and the Open button.
++  // Use the same synchronous analysis path as the Open button and WM_DROPFILES.
+   // openRecentDemo() starts the controller's import worker, and the product has
+   // no pollImport() call site, so a D2D click must not leave the startup screen
+   // waiting on a worker nobody joins.
+   const auto& recent = g_nativeUi->settings().recentDemos;
+-  if (index < recent.size()) (void)g_nativeUi->openDemo(recent[index]);
++  if (index < recent.size()) (void)d2dOpenDemoPath(recent[index]);
++}
++
++// D2D step 3: an anomaly row click is the legacy I3b action, unchanged:
++// activateResultRow picks the row, JumpTicks seeks start-200, SetPaused(false)
++// plays, and a teleport/turn also becomes the followed entity. The shell enters
++// the workspace only on an accepted seek.
++bool d2dActivateRowCallback(void*, std::size_t index) {
++  if (!g_nativeUi) return false;
++  const tf2::native::UiResultActivation activation =
++    tf2::native::activateResultRow(g_analysisResultRows, index);
++  if (!activation.valid) {
++    traceFmt("analysis: d2d results click index=%zu refused rows=%zu", index,
++      g_analysisResultRows.size());
++    return false;
++  }
++  // The detector writes anomalies in SERVER ticks; the transport moves in
++  // playback ticks. openDemoSession sets g_timelineReviewOffset to the match
++  // timeline's server->entry offset, the same conversion the timeline review
++  // uses. Subtracting it here keeps activateResultRow's start-200 arithmetic
++  // intact while landing the cursor where the tick actually exists; the clamp
++  // then refuses nothing the header can show (an out-of-range seek would be
++  // refused by the ledger and the shell would stay on the startup panel).
++  std::int32_t seekTick = activation.row.seekTick - g_timelineReviewOffset;
++  const std::int32_t lastTick = (std::max)(std::int32_t(0), g_playback.endTick);
++  seekTick = (std::max)(std::int32_t(0), (std::min)(seekTick, lastTick));
++  tf2::native::PlaybackRequest seek;
++  seek.kind = tf2::native::PlaybackRequestKind::JumpTicks;
++  seek.tick = seekTick;
++  seek.source = "d2d-results";
++  const tf2::native::PlaybackResult seekResult = applyPlaybackRequest(seek);
++  tf2::native::PlaybackRequest resume;
++  resume.kind = tf2::native::PlaybackRequestKind::SetPaused;
++  resume.paused = false;
++  resume.source = "d2d-results";
++  const tf2::native::PlaybackResult resumeResult = applyPlaybackRequest(resume);
++  const bool seekAccepted =
++    seekResult.status == tf2::native::PlaybackRequestStatus::Applied
++    || seekResult.status == tf2::native::PlaybackRequestStatus::SameTick;
++  if (activation.row.switchesPlayer && activation.row.entity >= 0) {
++    g_spectateManualTarget = activation.row.entity;
++  }
++  if (g_nativeUi->snapshot().screen == tf2::native::UiScreen::ImportReview) {
++    (void)g_nativeUi->confirmImport();
++  }
++  traceFmt("analysis: d2d results click index=%d start=%d seek=%d kind=%s entity=%d switch=%d seeked=%d playing=%d tick=%d",
++    activation.row.index, static_cast<int>(activation.row.startTick),
++    static_cast<int>(seekTick),
++    tf2::native::uiMotionAnomalyKindName(activation.row.kind),
++    static_cast<int>(activation.row.entity), activation.row.switchesPlayer ? 1 : 0,
++    seekAccepted ? 1 : 0,
++    resumeResult.status == tf2::native::PlaybackRequestStatus::Applied ? 1 : 0,
++    static_cast<int>(g_playback.tick));
++  return seekAccepted;
+ }
+ 
+ void d2dCancelImportCallback(void*) {
+@@ -4672,6 +4794,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
+     callbacks.openRecent = &d2dOpenRecentCallback;
+     callbacks.cancelImport = &d2dCancelImportCallback;
+     callbacks.closeWindow = &d2dCloseWindowCallback;
++    callbacks.activateRow = &d2dActivateRowCallback;
+     g_d2dRuntime.enable(callbacks, window);
+   }
+   // T54: the logs panel is attached AFTER the argument loop, not here. Attached
+@@ -7352,6 +7475,13 @@ bool outlineVertexExtent = false;
+     demoSha256, itemSchemaStatus, itemSchema, demoHeader, demoIndex, demoNetworkSummary,
+     g_entityInterpIndex, g_entityInterpLimits, demoTickAuditCapture, wearableSlotCapture,
+     modelLooseHits, modelVpkHits, modelUnknownPaths, itemSchemaHits, itemSchemaMisses};
++  // D2D step 3: the startup window re-opens through this same session object, so
++  // the analysis scan and the playback binding see the product's one set of
++  // globals. Set before the first ShowWindow, i.e. before a click can arrive.
++  g_d2dDemoSession = &demoSession;
++  g_d2dTfCandidates = candidates;
++  g_d2dRequestedTfRoot = commandTfRoot;
++  g_d2dFallbackTfRoot = persistent.tfRoot;
+   if (openDemoSession(demoSession, demoRequest)
+       == DemoSessionStatus::DemoOpenFailed) {
+     return 2;

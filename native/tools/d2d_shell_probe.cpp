@@ -257,6 +257,251 @@ void checkHitTesting() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// D2D step 3: anomaly row model, filter, click seek and stage transitions.
+// ---------------------------------------------------------------------------
+tf2::native::UiMotionAnomaly makeAnomaly(int kind, std::int32_t start,
+    std::int32_t end, std::int32_t entity, double metric) {
+  tf2::native::UiMotionAnomaly anomaly;
+  anomaly.kind = kind;
+  anomaly.startTick = start;
+  anomaly.endTick = end;
+  anomaly.durationTicks = end - start;
+  anomaly.entity = entity;
+  anomaly.metric = metric;
+  return anomaly;
+}
+
+void checkAnomalyRowModel() {
+  tf2::native::UiMotionAnalysis analysis;
+  analysis.valid = true;
+  // Deliberately out of tick order in the detector's two lists: buildResultRows
+  // is the one sort, and the view must preserve it.
+  analysis.anomalies.push_back(makeAnomaly(1, 5000, 5002, 13, 300.0));  // teleport
+  analysis.anomalies.push_back(makeAnomaly(0, 1000, 1040, -1, 40.0));   // stall
+  analysis.hints.push_back(makeAnomaly(2, 3000, 3001, 7, 150.0));       // sharp turn
+  const auto rows = tf2::native::buildResultRows(analysis);
+  check(rows.size() == 3u, "result rows: one per anomaly and hint");
+  check(rows[0].startTick == 1000 && rows[1].startTick == 3000
+      && rows[2].startTick == 5000, "result rows are sorted by start tick");
+  check(rows[0].index == 0 && rows[1].index == 1 && rows[2].index == 2,
+    "row index is assigned after the sort");
+
+  const std::vector<tf2::native::UiPlayerName> names = {
+    {13, "Alice"}, {7, "Bob"},
+  };
+  const auto all = tf2::native::buildAnomalyRows(rows, names);
+  check(all.size() == 3u, "row view: one per result row");
+  check(all[0].kind == 0 && all[1].kind == 2 && all[2].kind == 1,
+    "row view keeps start-tick order");
+  check(all[0].type == L"卡顿" && all[1].type == L"急转" && all[2].type == L"瞬移",
+    "row view names each kind");
+  check(all[0].player == L"—", "a stall (entity -1) stays nameless");
+  check(all[1].player == L"Bob", "a turn joins its player name");
+  check(all[2].player == L"Alice", "a teleport joins its player name");
+  check(all[0].sourceIndex == 0 && all[1].sourceIndex == 1 && all[2].sourceIndex == 2,
+    "row view preserves the click payload index");
+  check(almostEqual(static_cast<float>(all[0].durationSeconds), 40.0f / 66.0f),
+    "row duration is ticks / the list tick rate");
+  check(tf2::native::formatAnomalyRowDuration(all[0].durationSeconds) == L"0.6s",
+    "duration renders with one decimal");
+  check(tf2::native::formatAnomalyRowTime(all[0].startSeconds) == L"0:15",
+    "time renders as m:ss");
+  check(all[0].seekTick == 800 && all[2].seekTick == 4800,
+    "row seek is start - 200");
+
+  // Unsorted input still lists by tick, and the source index follows the row,
+  // not the visible position -- that is what makes a filtered click correct.
+  std::vector<tf2::native::UiResultRow> unsorted(rows.rbegin(), rows.rend());
+  const auto sortedAgain = tf2::native::buildAnomalyRows(unsorted, names);
+  check(sortedAgain.size() == 3u && sortedAgain[0].startTick == 1000,
+    "row view sorts unsorted input by tick");
+  check(sortedAgain[0].sourceIndex == 2,
+    "row view's source index addresses the input row, not the visible slot");
+
+  const auto stutter = tf2::native::buildAnomalyRows(rows, names,
+    tf2::native::AnomalyFilter::Stutter);
+  check(stutter.size() == 1u && stutter[0].kind == 0, "stutter filter keeps stalls");
+  const auto teleport = tf2::native::buildAnomalyRows(rows, names,
+    tf2::native::AnomalyFilter::Teleport);
+  check(teleport.size() == 1u && teleport[0].player == L"Alice",
+    "teleport filter keeps teleports");
+  const auto turn = tf2::native::buildAnomalyRows(rows, names,
+    tf2::native::AnomalyFilter::Turn);
+  check(turn.size() == 1u && turn[0].player == L"Bob", "turn filter keeps sharp turns");
+  const auto none = tf2::native::buildAnomalyRows({}, names);
+  check(none.empty(), "no result rows yields no view rows");
+
+  check(tf2::native::anomalyFilterMatches(tf2::native::AnomalyFilter::All, 9),
+    "all filter matches any kind");
+  check(!tf2::native::anomalyFilterMatches(tf2::native::AnomalyFilter::Teleport, 0),
+    "teleport filter refuses a stall");
+  check(std::string(tf2::native::anomalyFilterKey(
+      tf2::native::AnomalyFilter::Stutter)) == "stutter", "filter key is stable");
+  check(tf2::native::anomalyKindPalette(0) == tf2::native::UiPalette::Bad
+      && tf2::native::anomalyKindPalette(1) == tf2::native::UiPalette::Accent
+      && tf2::native::anomalyKindPalette(2) == tf2::native::UiPalette::Text,
+    "kind colors are existing palette tokens");
+}
+
+void checkResultActivation() {
+  check(tf2::native::analysisResultSeekTick(0) == 0, "seek clamps at zero");
+  check(tf2::native::analysisResultSeekTick(199) == 0, "seek clamps below 200");
+  check(tf2::native::analysisResultSeekTick(200) == 0, "seek at 200 lands on zero");
+  check(tf2::native::analysisResultSeekTick(12000) == 11800,
+    "seek is start - 200");
+  tf2::native::UiMotionAnalysis analysis;
+  analysis.valid = true;
+  analysis.anomalies.push_back(makeAnomaly(0, 12000, 12040, -1, 40.0));
+  analysis.hints.push_back(makeAnomaly(2, 400, 401, 5, 140.0));
+  const auto rows = tf2::native::buildResultRows(analysis);
+  // rows[0] is the sharp turn at tick 400 (sorted first), rows[1] the stall.
+  const auto activation = tf2::native::activateResultRow(rows, 0u);
+  check(activation.valid, "row activation returns the addressed row");
+  check(activation.row.seekTick == 200, "activated row carries its seek tick");
+  check(activation.row.switchesPlayer, "a sharp turn switches the followed player");
+  const auto stallActivation = tf2::native::activateResultRow(rows, 1u);
+  check(stallActivation.valid && stallActivation.row.seekTick == 11800,
+    "a stall row seeks start - 200");
+  check(!stallActivation.row.switchesPlayer, "a stall does not switch the player");
+  const auto refused = tf2::native::activateResultRow(rows, 9u);
+  check(!refused.valid, "an out-of-range click is refused");
+}
+
+void checkAnomalyPanelLayout() {
+  const StartupLayout layout = tf2::native::computeStartupLayout(940u, 640u,
+    1.0f, 5u);
+  check(layout.valid, "anomaly panel layout is valid");
+  check(layout.anomalyTitle.inside(layout.anomalyPanel), "list title inside panel");
+  check(layout.anomalySummary.inside(layout.anomalyPanel), "list summary inside panel");
+  check(layout.anomalyIntegrity.inside(layout.anomalyPanel), "integrity inside panel");
+  check(layout.anomalyList.inside(layout.anomalyPanel), "list viewport inside panel");
+  for (const UiRectF& chip : layout.anomalyFilters) {
+    check(chip.inside(layout.anomalyPanel), "filter chip inside panel");
+    check(chip.valid(), "filter chip has positive area");
+  }
+  check(noOverlap(layout.anomalySummary, layout.anomalyFilters[0]),
+    "summary and chips do not overlap");
+  check(noOverlap(layout.anomalyFilters[3], layout.anomalyIntegrity),
+    "last chip and integrity do not overlap");
+  check(noOverlap(layout.anomalyIntegrity, layout.anomalyList),
+    "integrity and list do not overlap");
+
+  const auto list = tf2::native::computeAnomalyListLayout(layout, 12u, 0);
+  check(list.valid, "list layout is valid with rows");
+  check(list.visibleRows >= 3u, "at least three rows fit");
+  check(list.rows.size() == list.visibleRows, "one rect per visible row");
+  check(list.maxScroll == 12u - list.visibleRows, "max scroll is rows - visible");
+  check(noOverlap(list.rows[0], list.rows[1]), "visible rows do not overlap");
+  check(list.rows.back().inside(layout.anomalyList), "last visible row inside list");
+
+  const auto scrolled = tf2::native::computeAnomalyListLayout(layout, 12u, 2);
+  check(scrolled.scrollRows == 2, "scroll offset is applied");
+  check(scrolled.rows.size() == list.rows.size(), "scrolling keeps the same window");
+  check(almostEqual(scrolled.rows[0].y, list.rows[0].y),
+    "the viewport stays put; the scroll offset picks the content");
+  const auto clampedHigh = tf2::native::computeAnomalyListLayout(layout, 12u, 999);
+  check(clampedHigh.scrollRows == static_cast<int>(clampedHigh.maxScroll),
+    "scroll clamps at max");
+  const auto clampedLow = tf2::native::computeAnomalyListLayout(layout, 12u, -5);
+  check(clampedLow.scrollRows == 0, "scroll clamps at zero");
+  const auto shortList = tf2::native::computeAnomalyListLayout(layout, 1u, 0);
+  check(shortList.maxScroll == 0u && shortList.rows.size() == 1u,
+    "a short list needs no scroll");
+
+  const auto centre = [](const UiRectF& rect) {
+    return std::pair<float, float>(rect.x + rect.w * 0.5f,
+      rect.y + rect.h * 0.5f);
+  };
+  {
+    const auto point = centre(layout.anomalyFilters[2]);
+    const auto hit = tf2::native::hitTestAnomalyPanel(layout, {}, 0, point.first,
+      point.second);
+    check(hit.kind == tf2::native::AnomalyPanelHit::Kind::FilterChip
+        && hit.filter == tf2::native::AnomalyFilter::Teleport, "teleport chip hit");
+  }
+  tf2::native::UiMotionAnalysis analysis;
+  analysis.valid = true;
+  for (int index = 0; index < 12; ++index) {
+    analysis.hints.push_back(makeAnomaly(2, 100 * (index + 1), 100 * (index + 1) + 1,
+      index, 140.0));
+  }
+  const auto rows = tf2::native::buildAnomalyRows(
+    tf2::native::buildResultRows(analysis), {});
+  {
+    const auto point = centre(list.rows[1]);
+    const auto hit = tf2::native::hitTestAnomalyPanel(layout, rows, 0, point.first,
+      point.second);
+    check(hit.kind == tf2::native::AnomalyPanelHit::Kind::Row && hit.row == 1,
+      "first window row hit reports its filtered position");
+  }
+  {
+    const auto point = centre(list.rows[0]);
+    const auto hit = tf2::native::hitTestAnomalyPanel(layout, rows, 2, point.first,
+      point.second);
+    check(hit.kind == tf2::native::AnomalyPanelHit::Kind::Row && hit.row == 2,
+      "scrolled row hit adds the scroll offset");
+  }
+  {
+    const auto hit = tf2::native::hitTestAnomalyPanel(layout, rows, 0, -1.0f, -1.0f);
+    check(hit.kind == tf2::native::AnomalyPanelHit::Kind::None,
+      "outside the panel is no anomaly hit");
+  }
+}
+
+void checkIntegrityAndStages() {
+  tf2::native::UiSnapshot snapshot;
+  check(tf2::native::buildIntegrityLine(snapshot).find(L"分析后显示")
+      != std::wstring::npos, "integrity says so before a scan");
+  snapshot.integrity.valid = true;
+  snapshot.integrity.ticks = 120000;
+  snapshot.integrity.tickBackwards = 3;
+  snapshot.integrity.clockJumps = 2;
+  snapshot.integrity.anomalyCount = 14;
+  snapshot.integrity.killCount = 120;
+  snapshot.integrity.roundCount = 9;
+  const std::wstring line = tf2::native::buildIntegrityLine(snapshot);
+  check(line.find(L"Tick 120000") != std::wstring::npos, "integrity carries ticks");
+  check(line.find(L"回退 3") != std::wstring::npos, "integrity carries backwards ticks");
+  check(line.find(L"时钟跳变 2") != std::wstring::npos, "integrity carries clock jumps");
+  check(line.find(L"异常 14") != std::wstring::npos, "integrity carries anomaly count");
+  check(line.find(L"击杀 120") != std::wstring::npos, "integrity carries kill count");
+  check(line.find(L"回合 9") != std::wstring::npos, "integrity carries round count");
+
+  using tf2::native::ShellEvent;
+  using tf2::native::ShellStage;
+  check(tf2::native::nextShellStage(ShellStage::Startup, ShellEvent::ActivateRow)
+      == ShellStage::Workspace, "a row activation enters the workspace");
+  check(tf2::native::nextShellStage(ShellStage::Workspace, ShellEvent::Escape)
+      == ShellStage::Startup, "Esc returns to the startup panel");
+  check(tf2::native::nextShellStage(ShellStage::Startup, ShellEvent::Escape)
+      == ShellStage::Startup, "Esc in the panel keeps the panel");
+  check(tf2::native::nextShellStage(ShellStage::Workspace, ShellEvent::ActivateRow)
+      == ShellStage::Workspace, "a second activation stays in the workspace");
+  check(tf2::native::nextShellStage(ShellStage::Workspace, ShellEvent::OpenDemo)
+      == ShellStage::Startup, "a new open returns to the panel");
+  check(std::string(tf2::native::shellStageName(ShellStage::Workspace)) == "workspace",
+    "workspace stage is named");
+
+  const unsigned dpis[] = {96u, 144u, 192u};
+  for (const unsigned dpi : dpis) {
+    const float scale = static_cast<float>(dpi) / 96.0f;
+    const unsigned width = static_cast<unsigned>(std::ceil(940.0f * scale));
+    const unsigned height = static_cast<unsigned>(std::ceil(640.0f * scale));
+    const auto workspace = tf2::native::computeWorkspaceLayout(width, height, scale);
+    check(workspace.valid, "workspace layout is valid at every DPI");
+    check(almostEqual(workspace.topBar.w, static_cast<float>(width)),
+      "workspace bar spans the client");
+    check(workspace.topBar.h <= static_cast<float>(height),
+      "workspace bar never exceeds the client");
+    check(workspace.title.inside(workspace.topBar), "workspace title inside the bar");
+    check(workspace.status.inside(workspace.topBar), "workspace status inside the bar");
+    check(workspace.hint.inside(workspace.topBar), "workspace hint inside the bar");
+  }
+  const auto empty = tf2::native::computeWorkspaceLayout(0u, 0u, 1.0f);
+  check(!empty.valid, "a zero-sized workspace is invalid");
+}
+
 void checkModeGating() {
   const auto defaultMode = tf2::native::resolveShellMode({});
   check(defaultMode.valid, "default mode is valid");
@@ -443,6 +688,10 @@ int main(int argc, char** argv) {
     checkRecentModel();
     checkStatusAndView();
     checkHitTesting();
+    checkAnomalyRowModel();
+    checkResultActivation();
+    checkAnomalyPanelLayout();
+    checkIntegrityAndStages();
     checkModeGating();
     if (g_failures == 0u) {
       std::cout << "SELFTEST=PASS checks=" << g_checks << "\n";

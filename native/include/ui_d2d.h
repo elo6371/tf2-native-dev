@@ -130,6 +130,14 @@ struct StartupLayout {
   UiRectF statusPanel;
   UiRectF progressBar;
   UiRectF anomalyPanel;
+  // D2D step 3: the anomaly panel's own rows -- title, count summary, the four
+  // filter chips (All/Stutter/Teleport/Turn, in AnomalyFilter order), the
+  // integrity line and the scrolling list below it.
+  UiRectF anomalyTitle;
+  UiRectF anomalySummary;
+  UiRectF anomalyFilters[4];
+  UiRectF anomalyIntegrity;
+  UiRectF anomalyList;
   std::vector<UiRectF> recentRows;
 };
 
@@ -166,6 +174,12 @@ struct StartupStatus {
 
 StartupStatus buildStartupStatus(const UiSnapshot& snapshot);
 
+// D2D step 3: the one integrity/summary line above the anomaly list, built
+// only from the product's report projection (UiSnapshot::integrity). No value
+// is recomputed here; "unknown" is a named absence, never a zero pretending to
+// be a measurement.
+std::wstring buildIntegrityLine(const UiSnapshot& snapshot);
+
 struct StartupView {
   std::wstring brand;
   std::wstring tagline;
@@ -189,6 +203,111 @@ struct StartupView {
 // buildStartupView consumes the snapshot the controller already publishes: no
 // second copy of recentDemos, screen or motion analysis.
 StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent);
+
+// ---------------------------------------------------------------------------
+// D2D step 3: the anomaly list model.
+//
+// The list is a projection of three things the product already measured:
+//   * UiResultRow, built once by buildResultRows (sorted by start tick; the
+//     index is the click payload the existing activateResultRow answers with);
+//   * the player-name table, joined by entity index (a stall has entity = -1,
+//     so it stays nameless by construction, not by a failed lookup);
+//   * the filter choice, which is a view over the same rows and never a second
+//     scan.
+// No color outside UiPalette is introduced; anomalyKindPalette returns one of
+// the preview tokens the palette check already asserts.
+// ---------------------------------------------------------------------------
+enum class AnomalyFilter { All = 0, Stutter, Teleport, Turn, Count };
+
+const char* anomalyFilterKey(AnomalyFilter filter);   // "all"/"stutter"/"teleport"/"turn"
+std::wstring anomalyFilterLabel(AnomalyFilter filter);  // 全部/卡顿/瞬移/急转
+bool anomalyFilterMatches(AnomalyFilter filter, int kind);
+
+std::wstring anomalyKindLabel(int kind);   // 卡顿/瞬移/急转/未知
+UiPalette anomalyKindPalette(int kind);    // Bad / Accent / Text
+
+struct AnomalyRowView {
+  int sourceIndex = -1;          // index into the UiResultRow list (click payload)
+  int kind = 0;
+  std::int32_t startTick = 0;
+  std::int32_t endTick = 0;
+  std::int32_t durationTicks = 0;
+  std::int32_t seekTick = 0;
+  std::int32_t entity = -1;
+  double startSeconds = 0.0;
+  double durationSeconds = 0.0;
+  std::wstring type;    // 卡顿/瞬移/急转
+  std::wstring player;  // name, or "—" when the row has no entity / no name
+};
+
+// Rows sorted by start tick (then by their source position, so equal starts
+// keep the detector's order). `filter` applies after the sort; the source index
+// is preserved so a click addresses the row activateResultRow saw.
+std::vector<AnomalyRowView> buildAnomalyRows(const std::vector<UiResultRow>& rows,
+    const std::vector<UiPlayerName>& names, AnomalyFilter filter = AnomalyFilter::All);
+std::vector<AnomalyRowView> filterAnomalyRows(const std::vector<AnomalyRowView>& rows,
+    AnomalyFilter filter);
+
+// "m:ss" for a start position; "—" for a non-positive time. Duration is
+// rendered with one decimal and an "s" suffix ("0.6s").
+std::wstring formatAnomalyRowTime(double seconds);
+std::wstring formatAnomalyRowDuration(double seconds);
+
+// The viewport of a scrolling list inside StartupLayout::anomalyList. visibleRows
+// is how many whole rows fit; maxScroll is rowCount - visibleRows (0 when the
+// list fits); scrollRows is the clamped input. Every returned rect is inside
+// anomalyList, so drawing and hit testing share one arithmetic.
+struct AnomalyListLayout {
+  bool valid = false;
+  std::size_t visibleRows = 0;
+  std::size_t maxScroll = 0;
+  int scrollRows = 0;
+  std::vector<UiRectF> rows;
+};
+
+AnomalyListLayout computeAnomalyListLayout(const StartupLayout& layout,
+    std::size_t rowCount, int scrollRows);
+
+struct AnomalyPanelHit {
+  enum class Kind { None = 0, FilterChip, Row };
+  Kind kind = Kind::None;
+  AnomalyFilter filter = AnomalyFilter::All;
+  int row = -1;  // index into the filtered row vector, not the source list
+};
+
+// `rows` is the already-filtered vector. A row hit reports its position in that
+// vector; the caller resolves the click payload through rows[row].sourceIndex.
+AnomalyPanelHit hitTestAnomalyPanel(const StartupLayout& layout,
+    const std::vector<AnomalyRowView>& rows, int scrollRows, float x, float y);
+
+// ---------------------------------------------------------------------------
+// D2D step 3: startup <-> workspace.
+//
+// The shell state is deliberately separate from UiScreen: the controller can be
+// in Player while the startup panel still owns the picture (a demo opened with
+// --demo must be reviewable before a row is clicked), and Esc from the workspace
+// returns to the panel without touching the controller's session.
+// ---------------------------------------------------------------------------
+enum class ShellStage { Startup = 0, Workspace };
+enum class ShellEvent { OpenDemo = 0, ActivateRow, Escape, Count };
+
+ShellStage nextShellStage(ShellStage stage, ShellEvent event);
+const char* shellStageName(ShellStage stage);
+
+struct WorkspaceLayout {
+  bool valid = false;
+  float scale = 1.0f;
+  UiRectF client;
+  UiRectF topBar;
+  UiRectF title;
+  UiRectF status;
+  UiRectF hint;
+};
+
+// The minimal workspace frame: one top bar over the existing D3D playback
+// surface (the five tracks are the next step). Every rect is inside the client.
+WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeight,
+    float dpiScale);
 
 // ---------------------------------------------------------------------------
 // Hit testing (physical pixels, the same rectangles drawing uses).
@@ -216,6 +335,11 @@ struct StartupInteraction {
   bool hoverDrop = false;
   int pressRecent = -1;
   bool pressOpen = false;
+  // D2D step 3: the anomaly panel's own hover/press state. -1 means none.
+  int hoverAnomalyRow = -1;
+  int pressAnomalyRow = -1;
+  int hoverFilter = -1;   // index into AnomalyFilter order
+  int pressFilter = -1;
 };
 
 // ---------------------------------------------------------------------------
@@ -230,6 +354,12 @@ struct D2dRuntimeCallbacks {
   void (*openRecent)(void* user, std::size_t index) = nullptr;
   void (*cancelImport)(void* user) = nullptr;
   void (*closeWindow)(void* user) = nullptr;
+  // D2D step 3: one anomaly row clicked. `index` is the UiResultRow index the
+  // product's activateResultRow path expects. The product seeks/follows and
+  // answers whether the session accepted it; the shell enters the workspace
+  // only on true, so a refused click cannot leave a blank picture claiming to
+  // play.
+  bool (*activateRow)(void* user, std::size_t index) = nullptr;
 };
 
 class D2dShellRuntime {
@@ -258,6 +388,8 @@ public:
 
   int selectedRecent() const;
   void setSelectedRecent(int index);
+  ShellStage stage() const;
+  AnomalyFilter anomalyFilter() const;
   std::wstring lastError() const;
   unsigned frameCount() const;
   unsigned drawErrorCount() const;
