@@ -405,6 +405,13 @@
 > - **性能设计稿**：`PERFORMANCE-OPTIMIZATION-DESIGN-2026-12-03.md` 与 `SNAPSHOT-MODEL-DESIGN-2026-12-03.md` 已入库；三组 per-tick 写入分支（`task/perf-hud`/`perf-entity`/`perf-pose`）已提交但**未完成验证，不合并**。
 > - **新增约束（2026-12-03 所有者指示，待实现）**：**启动器（D2D Startup）阶段不支持全屏**——F11/Alt+Enter 在启动态必须忽略，不进入全屏；全屏只允许在工作区/播放态（S1）。当前实现尚未拦截，列为下一次实现项（`ui_d2d.cpp` 的 `ShellStage::Startup` 分支 + `main.cpp` 全屏快捷键路由）。
 > - **停工记录（2026-12-03）**：所有者指示停工；工作区五轨代理与第二轮性能审计代理已停止，均未产生未提交的产品代码（工作区代理尚未提交）。
+> - **D2D 启动/工作区实测缺陷（2026-12-03 所有者人眼，待开工修复，按优先级）**：
+>   1. **P0 画面不随 tick 更新**：tick 在走、声音正常，但人物/场景不动。怀疑 D2D Workspace 阶段只做 D2D 合成，world/entity/pose 更新被跳过或只在前一帧应用；也可能是点击跳转后 `applyPlaybackRequest` 只改了 tick 没驱动场景同步。验证：同一 demo 在 Workspace 下间隔 64 tick 抓两帧，SHA 必须不同且实体位置移动；若相同即坐实"只画一次"。
+>   2. **P0 手上无武器**：第一人称默认开，但 Workspace/播放态看不到 viewmodel。需确认该路径是否跳过 viewmodel 绘制（vs 观战视角本就没有武器——若属后者需在 UI 说明并用 POV demo 复核）。验证：同一 tick `--hidden-window` 采集帧与 D2D 窗口帧对比 viewmodel 区域像素。
+>   3. **P1 左上角残留文字**：启动态/摘要的文字未清屏或 HUD 文本图集未重置，进入 Workspace 后仍残留。修法：每帧整窗清底色（已在 startup 有，Workspace 需同样），阶段切换时重置 HUD 文本图集/缓存与脏键，D2D 文本按帧重排。
+>   4. **P1 启动器阶段禁全屏**（前条已记录）：Startup 态忽略 F11/Alt+Enter；全屏只允许 Workspace/播放态。
+>   - **验证与回归**：为 1–3 增加 D2D 播放冒烟（两帧差异 + viewmodel 像素 + 无残留文字），并保留 legacy/采集路径不变、两族 pin SAME；全部修完后重打最终便携包。
+>   - **开工条件**：所有者说开工后再动代码（当前仅记录）。
 
 ### Phase 4（M2 → M7 发布收口）
 | 里程碑 | 触发条件 | 目标时间 |
