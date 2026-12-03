@@ -17,9 +17,12 @@ Two rules describe what happens to an argument the loop does not recognise:
 
 Exit code 2 is the strictness refusal. It is distinct from 13 (the player
 *understood* a value and refused it, e.g. `--playback-speed 0`), from 15
-(unreadable camera script), 16 (capture failed) and 10/11/12 (window/device
-init failures). A gate that sees 2 knows the command line was wrong, not the
-tree.
+(unreadable camera script), 16 (capture failed), 17 (a launch without
+`--tf-root` found no TF2 `tf` directory and showed the missing-root window) and
+10/11/12 (window/device init failures). A gate that sees 2 knows the command
+line was wrong, not the tree. An explicit `--tf-root`, even an invalid one,
+never takes the exit-17 path: it keeps the pre-existing "requested root, report
+it missing" behaviour.
 
 Why the default stays "ignore": `verify-all.sh` drives older scripts that carry
 spellings this loop never learned, and turning a silently-ignored flag into a

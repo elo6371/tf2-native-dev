@@ -16,8 +16,7 @@ namespace tf2::native {
 
 namespace {
 constexpr wchar_t kSection[] = L"renderer";
-constexpr wchar_t kSettingsFile[] = L"settings.ini";
-// Empty means "the user's real settings file". Set by setSettingsFileOverride.
+// Empty means "resolve automatically". Set by setSettingsFileOverride.
 std::filesystem::path g_settingsFileOverride;
 
 int readInt(const std::filesystem::path& file, const wchar_t* key, int fallback) {
@@ -47,10 +46,8 @@ bool writeInt(const std::filesystem::path& file, const wchar_t* key, int value) 
 bool writeBool(const std::filesystem::path& file, const wchar_t* key, bool value) {
   return writeInt(file, key, value ? 1 : 0);
 }
-}
 
-std::filesystem::path settingsPath() {
-  if (!g_settingsFileOverride.empty()) return g_settingsFileOverride;
+std::filesystem::path localAppDataDirectory() {
   PWSTR appData = nullptr;
   std::filesystem::path base;
   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &appData))) {
@@ -64,8 +61,60 @@ std::filesystem::path settingsPath() {
       free(fallback);
     }
   }
-  if (base.empty()) return {};
-  return base / L"TF2 Demo Player" / kSettingsFile;
+  return base;
+}
+
+// Whether a settings file can be created in this directory. A permissions test
+// is not enough (an ACL can deny a directory that the read-only attribute does
+// not mention), so the answer is the operation itself: create a uniquely named
+// probe with DELETE_ON_CLOSE and close it. Failure is the only durable reading
+// needed, and no file is left behind on the success path.
+bool directoryWritable(const std::filesystem::path& directory) {
+  if (directory.empty()) return false;
+  wchar_t name[64]{};
+  _snwprintf_s(name, _TRUNCATE, L".tf2-settings-probe-%lu-%llu.tmp",
+    GetCurrentProcessId(), static_cast<unsigned long long>(GetTickCount64()));
+  const std::filesystem::path probe = directory / name;
+  HANDLE handle = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+    FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+  if (handle == INVALID_HANDLE_VALUE) return false;
+  CloseHandle(handle);
+  return true;
+}
+}
+
+std::filesystem::path executableDirectory() {
+  // GetModuleFileNameW can truncate, so grow the buffer until the returned
+  // length fits. An empty path means the API failed and the caller must not
+  // silently fall back to a bare name.
+  std::wstring buffer(MAX_PATH, L'\0');
+  for (;;) {
+    const DWORD length = GetModuleFileNameW(
+      nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (length == 0) return {};
+    if (length < buffer.size()) {
+      buffer.resize(length);
+      return std::filesystem::path(buffer).parent_path();
+    }
+    buffer.resize(buffer.size() * 2);
+  }
+}
+
+SettingsPathDecision settingsPathDecision() {
+  const auto executable = executableDirectory();
+  // The executable cannot move within one process, so the directory probe runs
+  // once even though settingsPath() is called on load and on every save.
+  static const bool portableWritable = directoryWritable(executable);
+  return resolveSettingsPath(g_settingsFileOverride, executable,
+    localAppDataDirectory(), portableWritable);
+}
+
+SettingsStorage settingsStorage() {
+  return settingsPathDecision().storage;
+}
+
+std::filesystem::path settingsPath() {
+  return settingsPathDecision().path;
 }
 
 PersistentSettings loadSettings() {

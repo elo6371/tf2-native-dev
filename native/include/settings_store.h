@@ -52,6 +52,56 @@ struct PersistentSettings {
   // reason.
 };
 
+// AUTOCFG (owner 2026-12-03): the portable package keeps settings.ini beside
+// the executable, so double-clicking the exe creates a configuration file in
+// the software folder instead of hiding it in %LOCALAPPDATA%. An explicit
+// --settings-file still wins; when the executable's directory is not writable
+// (Program Files, a read-only medium) the old per-user location is used and the
+// product traces that fallback.
+enum class SettingsStorage { Override, PortableExe, LocalAppData, Unavailable };
+
+constexpr const char* settingsStorageName(SettingsStorage storage) {
+  switch (storage) {
+    case SettingsStorage::Override: return "override";
+    case SettingsStorage::PortableExe: return "portable-exe";
+    case SettingsStorage::LocalAppData: return "localappdata";
+    case SettingsStorage::Unavailable: return "unavailable";
+  }
+  return "unavailable";
+}
+
+struct SettingsPathDecision {
+  std::filesystem::path path;
+  SettingsStorage storage = SettingsStorage::Unavailable;
+};
+
+// The resolution rule as a value, so a probe can assert all four branches
+// without creating a read-only directory or touching the user's real files.
+inline SettingsPathDecision resolveSettingsPath(
+    const std::filesystem::path& overridePath,
+    const std::filesystem::path& exeDirectory,
+    const std::filesystem::path& localAppDataDirectory,
+    bool exeDirectoryWritable) {
+  if (!overridePath.empty()) {
+    return {overridePath, SettingsStorage::Override};
+  }
+  if (!exeDirectory.empty() && exeDirectoryWritable) {
+    return {exeDirectory / L"settings.ini", SettingsStorage::PortableExe};
+  }
+  if (!localAppDataDirectory.empty()) {
+    return {localAppDataDirectory / L"TF2 Demo Player" / L"settings.ini",
+      SettingsStorage::LocalAppData};
+  }
+  return {{}, SettingsStorage::Unavailable};
+}
+
+// Where this process's settings live and why. settingsPath() is the path alone;
+// settingsStorage() is the provenance the startup trace records.
+SettingsPathDecision settingsPathDecision();
+SettingsStorage settingsStorage();
+// The directory the running executable sits in. Empty when Windows cannot
+// answer; callers must not fall back to a bare name.
+std::filesystem::path executableDirectory();
 std::filesystem::path settingsPath();
 // Read settings from, and write them to, this path for the whole process. For
 // callers that must not touch the user's real settings file: an acceptance run

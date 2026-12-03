@@ -59,6 +59,21 @@ bool hasAssetStore(const std::filesystem::path& root, const wchar_t* directory) 
   return hasVpkArchive(root, directory);
 }
 
+// One spelling per directory for the searched list: a stored key and a Steam
+// library path can name the same install, and Windows paths differ in case and
+// a trailing separator without differing in meaning. The list says what was
+// examined, so it must not claim two locations where there is one.
+std::wstring candidateKey(const std::filesystem::path& candidate) {
+  std::wstring key = candidate.lexically_normal().wstring();
+  while (key.size() > 1 && (key.back() == L'\\' || key.back() == L'/')) {
+    key.pop_back();
+  }
+  for (wchar_t& character : key) {
+    character = static_cast<wchar_t>(std::towlower(character));
+  }
+  return key;
+}
+
 std::string unescapeVdfPath(std::string value) {
   std::string result;
   result.reserve(value.size());
@@ -92,6 +107,44 @@ AssetRoot AssetRoot::findInstalled(const std::vector<std::filesystem::path>& can
     if (root.valid()) return root;
   }
   return {};
+}
+
+StartupTfRootResolution resolveStartupTfRoot(
+    const std::vector<std::filesystem::path>& candidates,
+    const std::filesystem::path& explicitRoot,
+    const TfRootValidator& isValid) {
+  TfRootValidator accepts = isValid;
+  if (!accepts) {
+    accepts = [](const std::filesystem::path& candidate) {
+      return AssetRoot::fromPath(candidate).valid();
+    };
+  }
+  StartupTfRootResolution result;
+  if (!explicitRoot.empty()) {
+    // T4 semantics: an explicit root is not merged with anything found on the
+    // machine. The caller still gets `found` so it can report the root invalid,
+    // but the path it asked for is the path it is told about.
+    result.explicitRoot = true;
+    result.searched.push_back(explicitRoot);
+    result.root = explicitRoot;
+    result.found = accepts(explicitRoot);
+    return result;
+  }
+  // Deduplicate the trace, not the search: the same install can arrive from the
+  // stored key and a Steam library folder, and reporting it twice would read as
+  // two places that were tried.
+  std::unordered_set<std::wstring> seen;
+  for (const auto& candidate : candidates) {
+    if (candidate.empty()) continue;
+    if (!seen.insert(candidateKey(candidate)).second) continue;
+    result.searched.push_back(candidate);
+    if (accepts(candidate)) {
+      result.root = candidate;
+      result.found = true;
+      break;
+    }
+  }
+  return result;
 }
 
 std::vector<std::filesystem::path> AssetRoot::steamLibraryCandidates(

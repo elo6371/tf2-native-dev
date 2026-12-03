@@ -26,3 +26,12 @@ add_executable(hltv_camera_d48_probe tools/hltv_camera_d48_test.cpp)
 target_link_libraries(hltv_camera_d48_probe PRIVATE tf2_core)
 target_include_directories(hltv_camera_d48_probe PRIVATE include)
 set_target_properties(hltv_camera_d48_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# AUTOCFG (owner 2026-12-03): the startup tf-root search and portable
+# settings.ini resolution rules. Both are pure values, so the missing-root case
+# is asserted here instead of by renaming this host's TF2 install. Appended last
+# in the last probe module so no existing target's build order moves.
+add_executable(startup_root_probe tools/startup_root_selftest.cpp)
+target_link_libraries(startup_root_probe PRIVATE tf2_core)
+target_include_directories(startup_root_probe PRIVATE include)
+set_target_properties(startup_root_probe PROPERTIES WIN32_EXECUTABLE OFF)

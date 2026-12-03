@@ -363,6 +363,16 @@ std::string narrowAscii(const wchar_t* value);
 std::string normalizedModelPath(const std::string& rawPath, const std::filesystem::path& tfRoot);
 const wchar_t* entitySnapshotStatusName(tf2::native::EntitySnapshotQueryStatus status);
 void addSteamRegistryRoots(std::vector<std::filesystem::path>& roots);
+
+// AUTOCFG (owner 2026-12-03): the ordered automatic tf-root search and the
+// console-less "nothing found" refusal. The decision itself is
+// tf2::native::resolveStartupTfRoot (asset_root.cpp, unit-tested by
+// startup_root_probe); these two functions are the product-only edges around it
+// -- registry/Steam discovery and a Win32 message box.
+std::vector<std::filesystem::path> autoTfRootCandidates(
+  const std::filesystem::path& exeDirectory,
+  const std::filesystem::path& storedRoot);
+void showTfRootMissingPopup(const std::vector<std::filesystem::path>& searched);
 std::vector<std::uint8_t> readFile(const std::filesystem::path& path);
 std::string sha256File(const std::filesystem::path& path, std::string& status);
 std::filesystem::path localCacheDirectory(std::string& status);

@@ -31,7 +31,9 @@
 #include <string>
 #include <vector>
 
+#include "asset_root.h"
 #include "demo_header.h"
+#include "settings_store.h"
 
 namespace tf2::native::main_internal {
 
@@ -174,6 +176,77 @@ std::string sha256File(const std::filesystem::path& path, std::string& status) {
   BCryptCloseAlgorithmProvider(algorithm, 0);
   if (result.empty()) status = "failed";
   return result;
+}
+
+// AUTOCFG (owner 2026-12-03): the ordered startup search when --tf-root was not
+// given. The list is built here rather than in main.cpp so the search policy is
+// one function and the product's only wiring is the call. Order is deliberate:
+//   1. the root the previous launch saved (next launch is instant);
+//   2. a `tf` directory beside the executable (portable/self-contained package);
+//   3. STEAM_DIR, when the user's shell exports it;
+//   4. Steam's registry roots and every library folder they name.
+// Nothing here writes the registry; the discovered root is persisted through
+// settings_store.cpp's settings.ini.
+std::vector<std::filesystem::path> autoTfRootCandidates(
+    const std::filesystem::path& exeDirectory,
+    const std::filesystem::path& storedRoot) {
+  std::vector<std::filesystem::path> candidates;
+  if (!storedRoot.empty()) candidates.push_back(storedRoot);
+  if (!exeDirectory.empty()) candidates.push_back(exeDirectory / L"tf");
+  wchar_t* steamRoot = nullptr;
+  size_t steamRootLength = 0;
+  if (_wdupenv_s(&steamRoot, &steamRootLength, L"STEAM_DIR") == 0 && steamRoot) {
+    candidates.emplace_back(std::filesystem::path(steamRoot)
+      / L"steamapps\\common\\Team Fortress 2\\tf");
+    free(steamRoot);
+  }
+  // The same Steam roots the pre-AUTOCFG product hard-coded, in the same order,
+  // plus whatever the registry names. D:\SteamLibrary stays first because it is
+  // where this host's install lives; a machine without it simply continues.
+  std::vector<std::filesystem::path> steamRoots = {
+    L"D:\\SteamLibrary",
+    L"C:\\Program Files (x86)\\Steam",
+    L"C:\\Program Files\\Steam",
+  };
+  addSteamRegistryRoots(steamRoots);
+  const auto steamCandidates = tf2::native::AssetRoot::steamLibraryCandidates(steamRoots);
+  candidates.insert(candidates.end(), steamCandidates.begin(), steamCandidates.end());
+  return candidates;
+}
+
+// AUTOCFG: the double-click case has no console, so "not found" has to be a
+// window and the process has to stop: continuing would open the player on the
+// default map with no resources and look like a bug rather than a refusal.
+void showTfRootMissingPopup(const std::vector<std::filesystem::path>& searched) {
+  std::wstring message =
+    L"未找到 Team Fortress 2 的 tf 目录。\n\n已搜索以下位置：\n";
+  constexpr std::size_t kListed = 8;
+  for (std::size_t i = 0; i < searched.size() && i < kListed; ++i) {
+    message += L"  ";
+    message += searched[i].wstring();
+    message += L"\n";
+  }
+  if (searched.size() > kListed) {
+    message += L"  ...（另有 ";
+    message += std::to_wstring(searched.size() - kListed);
+    message += L" 个位置）\n";
+  }
+  message +=
+    L"\n修复方法：\n"
+    L"  1. 安装 Team Fortress 2（Steam 会自动登记安装位置）；\n"
+    L"  2. 或把游戏 tf 目录放到本程序旁边的 tf 文件夹；\n"
+    L"  3. 或用命令行指定：\n"
+    L"     tf2_demo_native.exe --tf-root \"<TF2 安装目录>\\tf\"\n\n"
+    L"程序将退出。";
+  MessageBoxW(nullptr, message.c_str(), L"TF2 Demo Player - TF2 资源未找到",
+    MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+  std::wstring debug = L"TF2 Demo Player: tf root not found; searched:\n";
+  for (const auto& path : searched) {
+    debug += L"  ";
+    debug += path.wstring();
+    debug += L"\n";
+  }
+  OutputDebugStringW(debug.c_str());
 }
 
 std::filesystem::path localCacheDirectory(std::string& status) {
