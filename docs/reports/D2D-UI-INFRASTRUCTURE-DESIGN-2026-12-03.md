@@ -49,7 +49,17 @@
 - 回归保护：现有播放/相机/HUD/采集路径的调用不变；`--hidden-window`/`--capture-*` 与 `--ui-shell-legacy` 下的旧路径仍可跑；两族 pin 不因 UI 改动移动（D2D 只在窗口态绘制，不进 D3D 帧）。
 - 白屏（BUG-UI-2 ②）在 D2D 重做后**重新验证**，不假定自动消失。
 
-## 8. 需要你确认的决策
+## 8. 决策记录（2026-12-03，所有者授权 F 代拍）
+
+- **D1 单窗口**：复用现有 `wWinMain`/窗口过程，增加 Startup/Workspace 状态；不另起进程。
+- **D2 D2D 复用 DXGI**：`IDXGISurface` → D2D bitmap，跟随同一 D3D11 设备/交换链重建。
+- **D3 调色板以预览稿为准**：`#2B2725/#36302C/#463E38/#EBE2CA/#BD3B3B/#5B7A8C/#CF6A32/#FF4B3E`。
+- **D4 启动窗口 940×640**（09-2/09-3/§9.1）。
+- **D5 过渡期保留 `--ui-shell-legacy`**；D2D 验收后（S6 等价步骤）删除 Win32 层。
+- **D6 首版不做 sha256 分析缓存**；缓存单独立项。
+- **D7 `createNativeUiControls` 彻底退役**（含 Import/Open/Play/Stop/Tick/Reverse/时间轴/HUD/结果 listbox）。
+
+## 9. 原始待确认问题（已由 §8 决策回答）
 
 1. 窗口模型：单窗口启动态→工作态（推荐）还是独立启动窗口？
 2. D2D 复用现有 D3D11/DXGI 后缓冲（推荐）还是独立设备？
