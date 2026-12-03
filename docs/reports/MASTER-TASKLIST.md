@@ -306,7 +306,24 @@
 > - **13 个既有未注册门禁**：这个数字来自所有者本机汇报，本会话没有本机执行权限跑 `gate-registry-check.sh` 拿实时清单，无法核实具体是哪 13 个、也不替所有者编造名单。`docs/GATES-UNREGISTERED.md` 当前有 61 条排除记录（segmented 48、external 4、tooling 1、historical 2、out-of-scope 4、blocked 2），这是现有的完整排除表，13 个"未注册"大概率是指这 61 条之外、三条链也未引用的另一批孤儿脚本——需要实际跑一次 `gate-registry-check.sh` 才能拿到准确清单。
 > - **处理顺序建议**：先跑 `bash gate-registry-check.sh`（或 `--selftest` 确认探测逻辑本身没坏）拿到权威的孤儿清单，而不是先假设清单内容去写注册代码；六个真孤儿逐一决定"接入某条链"还是"写进 `GATES-UNREGISTERED.md` 并注明 class+理由"——参照同表里 `dynamic-brush-check.sh`（class=`blocked`，因产品/pin未就绪）或 `cosmetics-check.sh`（class=`segmented`，因需要宿主锁+多次重建）的现成写法，不要发明新的 class 名目。
 
-13. **P4 玩法特效（治疗束/火焰/Uber/暴击/第一人称发光）默认翻转为 on（2026-12-03 00:46 所有者指示，走三件套重钉）**：
+13. **UI 外壳（菜单栏/工具栏/状态栏/玩家面板）补回排期（2026-12-03 01:24 所有者指示，只读核实后立项）**：
+> **2026-12-03 14:03 所有者验收标准指示（覆盖本批次 13/14 两项的收尾条件）**：本批（13 UI 外壳 + 14 P4 玩法特效，含新增 S2b 深色主题）做完后，要求交付一个**所有者本人能正常使用、达到 v0.1 发布标准的软件**；**不要求跑 `verify-all`/`verify-release` 等自动化全链门禁**，验收方式是**所有者人眼实测**（导入真实录像、肉眼检查UI外观与玩法特效是否正确）。这条只替换本批次的验收闭环方式（用人眼验收代替自动化门禁判定是否可以视为完成），不改变各子项内部仍应有的基本正确性标准（比如 OFF 态不应该把现有功能跑坏）；`verify-all`/`verify-release` 全链本身仍按 `OWNER-RULING-2026-12-02.md` 第5条裁决延后，不因为这条指示而被取消或忽略，只是本批次收尾不等它们做验收闸门。
+> **2026-12-03 01:28 所有者排序指示：本项优先于下方 14 项（P4 玩法特效）执行**——所有者要求先能看到软件UI交互、能导入demo、能看到正确画面，再做 Pyro 粒子和医生治疗束；且本轮**不跑全链验证**，由所有者本人手动测试软件（非 `verify-all`/`verify-release` 自动化门禁）。
+> **现状核实（只读，非转述）**：`docs/UI-SHELL-DESIGN-2026-11-22.md`（11-23 定稿）把界面分两种状态共用一个窗口——窗口模式（C，标准菜单栏+工具栏+画面+进度条+状态栏+可收起玩家面板）与全屏模式（A，画面铺满+叠加比分/小地图/击杀信息），并排了 S1-S6 六步分阶段计划。实读代码确认：**只有 S1（全屏切换）落地**——`--fullscreen on`、Alt+Enter/F11 已在 main.cpp 接好；**S2-S6 全部未做**：`CreateMenu`/`AppendMenu` 全仓库零命中（没有菜单栏）、设计文档规划的 `planShellLayout` 函数不存在、`--ui-shell` 开关在 CLI 解析里零命中（连触发开关都没有）、`native/src/ui_strings.cpp`（设计里规划的中文界面字符串表）文件不存在。`main_ui.cpp` 里实际创建的控件仍是 11-22 设计文档之前的老布局——一排散落的 Win32 原生按钮（Open Demo.../Play-Pause/Stop/`< Tick`/`Tick >`/Reverse/Free-fly/To player/Reset view等），未被这份设计替换。**这份 S1-S6 计划此前完整漏在 11-30 清单大审计之外，从未被排入 Phase 1-4 任何一个阶段**，本项是它第一次正式进入 `MASTER-TASKLIST`。
+> **排期方案**（沿用原设计文档 §4 的步骤顺序与依赖关系，S1 已完成不再列）：
+> - **S2（工具栏+状态栏，窗口模式骨架）**：按设计文档 §1 的 ASCII 布局图，新建 `planShellLayout`（仿 `planUiLayout` 的 DPI 感知布局函数，不改后者，供 `--ui-shell on` 专用），工具栏用 `TOOLBARWINDOW32` 常控件承载现有 Play/Pause/Stop/Tick/Reverse 等按钮（不是重新发明功能，是把散落按钮收进工具栏容器），状态栏用 `STATUSBAR_CLASSW`。`--ui-shell on|off` 新开关默认 `off`（这是全新界面骨架，默认关才能保证不加开关时现状逐字节不变）。
+> - **S3（玩家面板，ListView）**：右侧可收起面板，列 RED/BLU 名单，点选 = `--follow` 目标；依赖 S2 先把窗口分区骨架搭出来。
+> - **S4（进度条标记）**：Uber开关沿、击杀、书签在进度条上标点，扫描时一次建表；依赖 S2 的进度条控件就位。
+> - **S5（全屏叠加层）**：比分/击杀信息/视角读数/D3D播放条+淡出，叠加在全屏模式（A）画面上；依赖 S4 的事件表（复用同一份数据源，不重新扫描）。
+> - **S6（`--ui-shell` 翻默认开+旧布局退役）**：S2-S5 门禁写好、跑绿后，把默认值从 `off` 翻 `on`；旧的散落按钮布局保留一个版本供回退，之后再移除。**本步骤走三件套，同 A11/A12/first-person 等既有默认翻转项的先例**：旧布局(off)两族 pin SAME，新布局(on)新钉基线，变异测试破坏菜单/工具栏事件绑定必须红。
+> - 中文界面字符串表 `native/src/ui_strings.cpp`（`uiText(UiTextId)`）随 S2 一起建，trace/命令行开关/按键名/ini键名继续保持英文不翻译（沿用项目既有的硬规则）。
+> **排期顺序**：S2→S3/S4（可并行，互不依赖）→S5（依赖S4）→S6（收尾，依赖S2-S5全部完成）。本项不阻塞当前 M2-M7 发布线任何一个节点——是否在 v0.1 前后完成由所有者另行决定，这里只是把计划拉回可追踪状态，不代表立即开工。
+> **2026-12-03 13:55 所有者指出的真实缺口（本项之前的疏漏，现补上）**：所有者反馈刚打包测试的 v0.1.0 便携版菜单栏/工具栏是系统默认白色外观，和此前讨论的深色 TF2 风格预览不符。**只读核实结论**：深色视觉主题从未被写进本条目的实现范围——S2-S6 原文只规定了结构功能（菜单/工具栏/状态栏/面板用标准 Win32 控件），完全没提颜色；连 `UI-SHELL-DESIGN-2026-11-22.md` 本身也只在 §9.1（启动窗口部分）提过一句“棕黑底色、TF2 Build 字体”，没有具体数值，也不覆盖菜单栏主体。真正带具体色值的方案只存在于当时做的 HTML 预览稿（`TF2_Native_第三版界面.html`），从未转化为代码实现任务——这是任务定义的疏漏，不是实现方按错了需求。现予补充：
+> - **S2b（新增，依赖 S2 结构完成）：深色主题实现**。已读取 `TF2_Native_第三版界面.html` 的真实色值：棕黑三层 `#1E1A18`/`#28231F`/`#322C28`、红队 `#B8383B`、蓝队 `#5885A2`、异常红 `#FF5544`、提示黄 `#D9873F`、正常绿 `#8FC25B`。标准 Win32 菜单栏/工具栏/状态栏默认不支持换色，需要走 owner-draw（`WM_MEASUREITEM`/`WM_DRAWITEM` 处理菜单项，工具栏发 `TBSTYLE_CUSTOMERASE`/`NM_CUSTOMDRAW` 自绘按钮，状态栏同样处理 `NM_CUSTOMDRAW`）或者窗口整体用 `DWMWA_USE_IMMERSIVE_DARK_MODE`（仅处理非客户区标题栏变暗，不解决菜单项本身的颜色）；菜单项自绘是主要工作量，工具栏/状态栏相对简单。字体仍用系统默认（TF2 Build/Secondary 字体授权问题见 §9.1 原文“运行时从用户TF2目录读取，不放进仓库”，字体渲染本身属于 S2b 子任务，不单独立项）。
+> - **验收**：OFF 态（`--ui-shell off` 或未到 S6 翻默认前）不受影响；ON 态截屏应观察到菜单栏/工具栏/状态栏背景色匹配上述三层棕黑色值，红蓝队标识元素使用对应队伍色，不再是系统白色默认外观。
+
+14. **P4 玩法特效（治疗束/火焰/Uber/暴击/第一人称发光）默认翻转为 on（2026-12-03 00:46 所有者指示，走三件套重钉）**：
+> **2026-12-03 01:28 所有者排序指示：本项延后到 13 项（UI 外壳）之后执行**；本轮不跑全链验证，由所有者本人手动测试，三件套重钉/门禁注册等自动化验证步骤保留原计划，待所有者安排时再执行。
 > **现状核实（只读，非转述）**：功能本身早在 11-22（P4 批次）就已完整落地，不是待开发项——`native/include/gameplay_effects.h`+`.cpp` 提供纯函数 `readGameplayFx`/`buildGameplayFxDrawList`（不含任何 D3D 类型，可脱离设备用 `temp_effect_probe --gameplay-fx` 自测），`main.cpp` 三处消费点（身体着色、特效列表、第一人称发光）均已接好，渲染器有独立的 `drawGameplayFxPass`（不占叠加层 pass 序号，自己的着色器）。医疗枪治疗束读 `CWeaponMedigun.m_bHealing/m_hHealingTarget`（二次曲线沿视线弯到伤者胸口）；Pyro 火焰读 `CTFFlameThrower.m_iWeaponState`（1/2=喷火，3=气爆）+`m_bCritFire`（56个软粒子，蓝白芯→黄→橙→暗红，暴击偏队伍色35%，气爆为三圈半透明气团）；另有 Uber 队伍金属色、Kritzkrieg 锯齿电弧、第一人称发光。
 > **真实问题（2026-12-03 00:37 核实发现）**：① `main_cli.h:158` `g_cliGameplayFx` 默认 `false`，不加 `--gameplay-fx on` 平时看不到；② **门禁空白**——遍历 `docs/GATES-UNREGISTERED.md` 与三条链入口脚本（`verify-all.sh`/`verify-release.sh`/`verify-fast.sh`）全部零命中，只有一个自测探针编译产物（`temp_effect_probe.exe`）而没有任何 `*-check.sh` 包装它接入门禁体系——这是任务清单此前完全没有记录过的缺口，不是遗漏登记，是从未登记。
 > **执行步骤**：
@@ -315,6 +332,15 @@
 > 3. **新基线重钉**：翻转后默认态变成 ON，这是新默认行为，两族 pin 需要新钉（同 A16 饰品开关翻转时 beta 因默认绘制饰品而重钉的先例，`b4da48ee…→4dc4f051…`）；OFF 态（现在要显式传 `--gameplay-fx off` 才能达到）保留旧 pin 作为回归基线。
 > 4. **门禁注册**：新脚本写好后一并注册进 `verify-all.sh`（或按 `docs/GATES-UNREGISTERED.md` 的 class 体系记为 `segmented`，需要战斗录像+宿主锁，理由对齐 `cosmetics-check.sh` 的记法），不要翻转完默认值却仍让这个功能继续零门禁覆盖。
 > 5. 三件套齐备（OFF SAME + ON 真实触发 PASS + 变异红）后才能把本项标 CLOSED，缺一不可。
+
+15. **文档治理收口（2026-12-03 14:20 所有者指示立项，源自 `PROJECT-OPTIMIZATION-REVIEW-2026-12-02.md` 第2条，只读复查发现，非 bug）**：
+   - **现状核实（2026-12-03 二次核实，比 12-02 17:23 写复查时无变化）**：`D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md`（135,186 字节）与 `handoff/PROJECT-STATUS-2026-11-30.md`（11,312 字节）仍原样留在 `handoff/`，mtime 均为 2026-11-30 17:3x，即「应废止」裁定给出之后从未被动过；`MASTER-TASKLIST.md` §0.1 的硬规则本身已经写着「严禁从仓库外 `handoff/` 拷旧文件覆盖主库」，但没人执行删除动作本身。`t117-merge/docs/` 根目录约 198 个文件、`docs/reports/` 下现有 93 个文件（12-02 复查时为 90，`PROJECT-OPTIMIZATION-REVIEW-2026-12-02.md`/`MAP-GEOMETRY-LIGHTING-RECHECK-2026-12-03.md` 等新报告仍在继续堆积）。
+   - **范围（只处理文档，不改代码、不改门禁）**：
+     1. 删除（不是重写、不是移动留痕）`D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md` 与 `handoff/PROJECT-STATUS-2026-11-30.md` 这两个已被点名废止的双写文件；删前确认 `handoff/` 下没有任何脚本或文档引用这两个路径（先 `ripgrep` 全仓库+`_shared/`+`TF2_Native_Delivery` 搜文件名字符串）。
+     2. 在 `docs/reports/` 下新建 `archive/` 子目录，把已经被 `MASTER-TASKLIST.md` 吸收、且超过一定天数（建议 7 天）的状态报告搬进去——候选：`CURRENT-BLOCKERS-2026-11-29.md`、`ISSUES-AND-PLANS-2026-11-29.md`、`PHASE2-3-APPROVED-SCOPE-2026-12-01.md`、`PHASE2-SCOPE-RULINGS-2026-12-01-1519.md` 等「本轮状态入口」类文档；**裁决文档类（`OWNER-RULING-*`、`*-REOPEN-RULING-*`、`*-APPROVED-*`）不挪**，它们是可追溯的决策记录，不是过时状态快照，归档标准是「被吸收的状态汇总」而非「旧」。
+     3. 搬移前逐个核对 `MASTER-TASKLIST.md` 和 `OWNER-RULING-2026-12-02.md` 里有没有引用候选文件的路径（这几份文档互相引用很密集），搬移后用 `ripgrep` 复查一次零残留死链接。
+     4. 归档动作本身不需要三件套（纯文档移动，不触碰 `native/`、不触碰门禁脚本），但完成后在本条下补「完成记录」写清移动了哪些文件、删除了哪些文件、确认过哪些引用点。
+   - **不在本项范围内**：`tools/lockrun.sh` 双实现合并（复查第1条）、`gate-lib.sh` 推广（复查第4条）、GPL 合规扫描工具（复查第7条）——这些是所有者后续另行决定是否立项的独立项，不要在本项顺手做掉。
 
 ### Phase 4（M2 → M7 发布收口）
 | 里程碑 | 触发条件 | 目标时间 |
@@ -335,3 +361,23 @@
 1. **第二台 Windows 电脑（12-05 前）**：用于 M5 N29 干净走查及 AMD/Intel 跨厂商复核 `deviceFlags=0x8`。
 2. **M2 翻默认档位确认**：`LT-1..4` + `CA-03` 返工全绿后，确认 M2 是否直接将 `clean-matte` 设为默认视觉档。
 3. **3A 公开库解封**：完成 3A 阶段 1–2 前，保持 `tf2-demo-player-native` 推送 `DISABLED`。
+
+---
+
+> **2026-12-03 11:57 所有者汇报（UI 外壳 S2–S6 与 P4 默认翻转全部合入 `task/merge-all`）**：
+> - **UI 外壳 S2–S6**：
+>   - `task/ui-s2`（`276d2159` → merge `7991f1a0`）：`planShellLayout`、7 组 Win32 中文菜单/工具栏/状态栏、`ui_strings.cpp`、快捷键实时追踪、`--ui-shell on|off|bogus`。
+>   - `task/ui-s3`（`bd9f2617` → merge `6358eccc`）：右侧可折叠 `WC_LISTVIEWW` 玩家面板（RED→BLU 排序、单击/双击触发 `requestFollowPlayerEntity`、`Tab`/菜单折叠）。
+>   - `task/ui-s4`（`4b691a2e` → merge `fccc304c`）：扫描期预计算时间轴标记（Uber 边、击杀、书签），`NM_CUSTOMDRAW` 绘制并随书签增删刷新（`uber=18 kills=109`）。
+>   - `task/ui-s5`（`9de32e3d` → merge `9e383448`）：全屏 D3D 叠层（独立开关 `g_uiShellOverlayVisible`、`Shift+H`/菜单/`--hud-off` 一键全隐与 `--ui-shell off` 全屏像素字节一致、右上角 6s TTL 最多 5 行击杀播报、左下角观察玩家 HP/Uber、右下角提示、底部 2 秒闲置淡出播放条及点击/拖拽分发、全屏自动广播 HUD）。
+>   - `task/ui-s6`（`5babd084` → merge `d15afbe3`）：翻转 `g_cliUiShell` 默认 `false` → `true`（`native/src/main_internal.h`），`--ui-shell off` 保留旧布局基线（`a3051ef4...`），默认与 `--ui-shell on` 字节一致（`691d60d2...`）。
+> - **P4 游戏内玩法特效默认开启**：
+>   - `task/p4-gameplay-fx`（`7e19b2f2` → merge `44f4d1aa`）：翻转 `native/src/main_cli.h:158` `g_cliGameplayFx` `false` → `true`（维持 `kGameplayFxPartAll`、`uber-source=medigun`）；修正 `p4-fx-aura-check.sh` 显式传入 `--gameplay-fx off`；新建并登记 `gameplay-fx-check.sh`（于 `docs/GATES-UNREGISTERED.md`）。
+> - **`task/merge-all` (`44f4d1aa`) 集成验证结果**：
+>   - `GATE-LINT=PASS`（3 files, 0 findings）；`GATE-REGISTRY=PASS gates=115 registered=54 excluded=61`；
+>   - `build-target.sh tf2_core tf2_demo_native native_ui_probe` `rc=0`；`native_ui_probe.exe --self-test` PASS；
+>   - `ui-shell-check.sh --unlocked` → `UI-SHELL=PASS`（25/25 探针项 + S2–S6 实机项 + 6/6 变异全红）；
+>   - `gameplay-fx-check.sh --unlocked` → `GAMEPLAY-FX=PASS`（6/6 探针项 + 默认与 `--gameplay-fx on` `5709d056...` 一致、与 `--gameplay-fx off` 差异 `69675` 字节、`beams=1 auras=1 sprites=11 ribbons=40` + `m_bHealing`/`m_iWeaponState`/`drawGameplayFxPass` 3/3 变异全红）；
+>   - `p4-fx-aura-check.sh` → `P4-FX-AURA=PASS checks=16`（`69733` 字节差异）；
+>   - `MSYS_NO_PATHCONV=1 bash tools/warn-check.sh` → `WARN-GATE=PASS new=0 fixed=0 same=0`（`tus=192`）；所有临时功能 worktree（`t102`–`t107`）已清理，锁已释放。
+> - **按所有者安排仍留待后续**：D-21 整链复跑（`verify-all` / `verify-release`）、既有输入/仪器红（`quality-audit`、`quiet-capture --device`、`map-geometry-lighting`）、桌面便携包随 `44f4d1aa` 重打包、M2–M7 发布线。
