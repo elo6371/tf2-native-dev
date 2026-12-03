@@ -248,7 +248,7 @@ bash tools/lt-clean-matte-gate.sh --unlocked --mode all \
 The gate asserts OFF repeat equality and ON≠OFF but **does not compare `OFF1_SHA` to
 `PIN_ALPHA_SHA`/`PIN_BETA_SHA`** — the constants are declared and unused
 (`tools/lt-clean-matte-gate.sh:33-34`, no other reference). The `repin-two-families.sh`
-driver named in `docs/reports/CURRENT-BLOCKERS-2026-11-29.md:36` is not present in this
+driver named in `docs/reports/archive/CURRENT-BLOCKERS-2026-11-29.md:36` is not present in this
 worktree. Therefore the stage driver must compare the two OFF sha256 values to the pins
 itself and record `REPIN=alpha SAME|CHANGED` and `REPIN=beta SAME|CHANGED`, the shape
 `evidence/ca03/acceptance.txt:7-8` already uses.
