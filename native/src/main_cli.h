@@ -749,6 +749,23 @@ inline const FlagSpec kFeatureFlagTable[] = {
     ++i;
     return true;
   }},
+  // D2D step 2 (owner 2026-12-03): opt-in Direct2D startup shell. OFF is the
+  // shipped default; --ui-shell-legacy names the Win32 shell so A/B is explicit.
+  {L"--ui-shell-d2d", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) { ++g_cliUiShellD2dRejected; return true; }
+    const std::wstring value = arguments[i + 1];
+    if (value == L"on") { g_cliUiShellD2d = true; ++i; return true; }
+    if (value == L"off") { g_cliUiShellD2d = false; ++i; return true; }
+    std::fprintf(stderr, "--ui-shell-d2d: expected on or off\n");
+    std::fflush(stderr);
+    ++g_cliUiShellD2dRejected;
+    ++i;
+    return true;
+  }},
+  {L"--ui-shell-legacy", FlagArity::Zero, [](CliParseEnv&, LPWSTR*, int, int&) {
+    g_cliUiShellLegacy = true;
+    return true;
+  }},
   {L"--ui-shell-panel", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
     if (i + 1 >= argumentCount) { ++g_cliUiShellRejected; return true; }
     const std::wstring value = arguments[i + 1];
