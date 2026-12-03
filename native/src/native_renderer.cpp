@@ -141,9 +141,13 @@ bool Renderer::initialize(HWND window) {
   // (D95-P1-FINDINGS section 3). The flag is only accepted at creation, so the
   // decision is taken here, once, from the setter the product calls before
   // initialize(). 0 is today's value and stays 0 for every non-capture run.
-  const UINT deviceFlags = deterministicDeviceScheduling_
+  UINT deviceFlags = deterministicDeviceScheduling_
     ? static_cast<UINT>(D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS)
     : 0u;
+  // D2D step 2: Direct2D's CreateDevice refuses a D3D11 device that was not
+  // created with BGRA support. Only the opt-in D2D shell asks for the flag, so
+  // every other run keeps the device flags it pinned.
+  if (direct2DInterop_) deviceFlags |= D3D11_CREATE_DEVICE_BGRA_SUPPORT;
   auto create = [&](D3D_DRIVER_TYPE driver, const D3D_FEATURE_LEVEL* requested,
                     UINT requestedCount) {
     return D3D11CreateDeviceAndSwapChain(

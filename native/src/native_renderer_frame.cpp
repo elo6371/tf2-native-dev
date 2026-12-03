@@ -2725,6 +2725,19 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // facts the scissor rule needs, taken after the pass rather than guessed.
   paneBoundary_.hudPasses = hudPassOrdinal_ != 0 ? 1u : 0u;
   paneBoundary_.hudScissorApplied = hudScissorApplied_;
+  // D2D step 2 (owner 2026-12-03): the shell draws after every D3D pass and
+  // before the capture/Present. Unbinding the render target and flushing first
+  // is what makes the D2D and D3D contexts agree on the frame boundary; the
+  // hook itself drops its target bitmap before returning.
+  if (paneIndex + 1u == paneCount && prePresentHook_) {
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    context_->Flush();
+    prePresentHook_(prePresentUser_, device_.Get(), context_.Get(),
+      swapChain_.Get(), width_, height_);
+    // D2D's EndDraw submits its own work; flushing the D3D context after it is
+    // the frame boundary the interop sample uses before Present.
+    context_->Flush();
+  }
   // Capture before Present: once Present has run the back buffer contents are
   // no longer defined, so this is the only point at which "the frame we just
   // composed" is still readable.

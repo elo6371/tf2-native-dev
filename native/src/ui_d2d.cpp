@@ -1,0 +1,1208 @@
+// Owner ruling 2026-12-03 (task list item 16, plan B): Direct2D infrastructure
+// and the 940x640 startup window (docs/design-previews/09-1).
+//
+// The pure half of this file (palette, layout, recent-list model, mode gating,
+// hit testing, status text) knows nothing about D2D and is asserted by
+// native/tools/d2d_shell_probe.cpp at 96/144/192 DPI. The device half binds D2D
+// to the renderer's existing D3D11 device and DXGI swap chain -- no second
+// device, no second window -- and is called from the renderer's pre-present hook
+// so it draws after the world pass and before Present.
+
+#include "ui_d2d.h"
+
+#include <d2d1_1.h>
+#include <d2d1_1helper.h>
+#include <d2d1helper.h>
+#include <d3d11.h>
+#include <dwrite_3.h>
+#include <dxgi.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace tf2::native {
+namespace {
+
+using Microsoft::WRL::ComPtr;
+
+std::uint32_t colourRgb(std::uint32_t rgb) {
+  return rgb & 0x00FFFFFFu;
+}
+
+std::wstring widenUtf8(const std::string& text) {
+  if (text.empty()) return {};
+  const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(),
+    static_cast<int>(text.size()), nullptr, 0);
+  if (length <= 0) return {};
+  std::wstring out(static_cast<std::size_t>(length), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+    out.data(), length);
+  return out;
+}
+
+std::wstring formatDuration(float seconds) {
+  if (!(seconds > 0.0f)) return L"—";
+  const int total = static_cast<int>(seconds + 0.5f);
+  const int minutes = total / 60;
+  const int remainder = total % 60;
+  std::wstring out = std::to_wstring(minutes) + L":";
+  if (remainder < 10) out += L"0";
+  out += std::to_wstring(remainder);
+  return out;
+}
+
+bool samePath(const std::filesystem::path& left, const std::filesystem::path& right) {
+  if (left.empty() || right.empty()) return false;
+  return left.lexically_normal() == right.lexically_normal();
+}
+
+UiRectF place(const UiRectF& origin, float scale, float x, float y, float w, float h) {
+  UiRectF result;
+  result.x = origin.x + x * scale;
+  result.y = origin.y + y * scale;
+  result.w = w * scale;
+  result.h = h * scale;
+  return result;
+}
+
+D2D1_COLOR_F d2dColour(const UiColor& colour) {
+  D2D1_COLOR_F result{};
+  result.r = colour.r;
+  result.g = colour.g;
+  result.b = colour.b;
+  result.a = colour.a;
+  return result;
+}
+
+D2D1_COLOR_F paletteBrush(UiPalette token) {
+  return d2dColour(uiPaletteColor(token));
+}
+
+D2D1_RECT_F d2dRect(const UiRectF& rect) {
+  return D2D1::RectF(rect.x, rect.y, rect.right(), rect.bottom());
+}
+
+// Font slot indices. The names are the product's three text roles; the DPI
+// scale is folded into the point size when the formats are rebuilt.
+enum class FontSlot {
+  Brand = 0,
+  Tagline,
+  Label,
+  Title,
+  Body,
+  Small,
+  Status,
+  Count
+};
+
+DWRITE_FONT_WEIGHT slotWeight(FontSlot slot) {
+  switch (slot) {
+    case FontSlot::Brand:
+    case FontSlot::Title:
+      return DWRITE_FONT_WEIGHT_BOLD;
+    case FontSlot::Tagline:
+    case FontSlot::Label:
+      return DWRITE_FONT_WEIGHT_SEMI_BOLD;
+    default:
+      return DWRITE_FONT_WEIGHT_NORMAL;
+  }
+}
+
+float slotBaseSize(FontSlot slot) {
+  switch (slot) {
+    case FontSlot::Brand: return 34.0f;
+    case FontSlot::Tagline: return 14.0f;
+    case FontSlot::Label: return 13.0f;
+    case FontSlot::Title: return 22.0f;
+    case FontSlot::Body: return 15.0f;
+    case FontSlot::Small: return 12.5f;
+    case FontSlot::Status: return 14.0f;
+    default: return 12.0f;
+  }
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// Palette
+// ---------------------------------------------------------------------------
+std::uint32_t UiColor::rgb() const {
+  const auto channel = [](float value) -> std::uint32_t {
+    const float clamped = (std::max)(0.0f, (std::min)(1.0f, value));
+    return static_cast<std::uint32_t>(clamped * 255.0f + 0.5f) & 0xFFu;
+  };
+  return (channel(r) << 16) | (channel(g) << 8) | channel(b);
+}
+
+std::uint32_t uiPaletteRgb(UiPalette token) {
+  switch (token) {
+    case UiPalette::Background: return 0x2B2725u;
+    case UiPalette::Panel: return 0x36302Cu;
+    case UiPalette::Highlight: return 0x463E38u;
+    case UiPalette::Text: return 0xEBE2CAu;
+    case UiPalette::Red: return 0xBD3B3Bu;
+    case UiPalette::Blu: return 0x5B7A8Cu;
+    case UiPalette::Accent: return 0xCF6A32u;
+    case UiPalette::Bad: return 0xFF4B3Eu;
+    case UiPalette::Muted: return 0x8F8576u;
+    case UiPalette::Line: return 0x5A5048u;
+    default: return 0x000000u;
+  }
+}
+
+UiColor uiPaletteColor(UiPalette token) {
+  const std::uint32_t rgb = colourRgb(uiPaletteRgb(token));
+  UiColor colour;
+  colour.r = static_cast<float>((rgb >> 16) & 0xFFu) / 255.0f;
+  colour.g = static_cast<float>((rgb >> 8) & 0xFFu) / 255.0f;
+  colour.b = static_cast<float>(rgb & 0xFFu) / 255.0f;
+  colour.a = 1.0f;
+  return colour;
+}
+
+// ---------------------------------------------------------------------------
+// Mode gating
+// ---------------------------------------------------------------------------
+ShellModeDecision resolveShellMode(const ShellModeRequest& request) {
+  ShellModeDecision decision;
+  if (request.d2dOn && request.legacyOn) {
+    decision.mode = ShellMode::LegacyWin32;
+    decision.valid = false;
+    decision.reason = "conflict";
+    return decision;
+  }
+  if (request.hiddenWindow || request.capturePath) {
+    decision.mode = ShellMode::LegacyWin32;
+    decision.reason = request.d2dOn ? "scripted"
+      : (request.legacyOn ? "legacy" : "default");
+    return decision;
+  }
+  if (request.d2dOn) {
+    decision.mode = ShellMode::D2D;
+    decision.reason = "d2d";
+    return decision;
+  }
+  decision.mode = ShellMode::LegacyWin32;
+  decision.reason = request.legacyOn ? "legacy" : "default";
+  return decision;
+}
+
+const char* shellModeName(ShellMode mode) {
+  return mode == ShellMode::D2D ? "d2d" : "legacy";
+}
+
+// ---------------------------------------------------------------------------
+// Layout
+// ---------------------------------------------------------------------------
+StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
+    float dpiScale, std::size_t recentCount) {
+  StartupLayout layout;
+  if (clientWidth == 0u || clientHeight == 0u) return layout;
+  const float baseScale = dpiScale > 0.0f ? dpiScale : 1.0f;
+  const float fitWidth = static_cast<float>(clientWidth) / kStartupDesignWidth;
+  const float fitHeight = static_cast<float>(clientHeight) / kStartupDesignHeight;
+  const float scale = (std::min)(baseScale, (std::min)(fitWidth, fitHeight));
+  if (!(scale > 0.0f) || !std::isfinite(scale)) return layout;
+
+  const float contentWidth = kStartupDesignWidth * scale;
+  const float contentHeight = kStartupDesignHeight * scale;
+  UiRectF origin;
+  origin.x = (static_cast<float>(clientWidth) - contentWidth) * 0.5f;
+  origin.y = (static_cast<float>(clientHeight) - contentHeight) * 0.5f;
+
+  layout.scale = scale;
+  layout.background = UiRectF{0.0f, 0.0f, static_cast<float>(clientWidth),
+    static_cast<float>(clientHeight)};
+  layout.brand = place(origin, scale, 24.0f, 14.0f, 560.0f, 44.0f);
+  layout.tagline = place(origin, scale, 24.0f, 58.0f, 560.0f, 20.0f);
+  layout.leftColumn = place(origin, scale, 24.0f, 96.0f, 440.0f, 494.0f);
+  layout.rightColumn = place(origin, scale, 488.0f, 96.0f, 428.0f, 494.0f);
+  layout.dropZone = place(origin, scale, 24.0f, 96.0f, 440.0f, 96.0f);
+  layout.dropText = place(origin, scale, 40.0f, 118.0f, 250.0f, 52.0f);
+  layout.openButton = place(origin, scale, 318.0f, 124.0f, 130.0f, 40.0f);
+  layout.recentLabel = place(origin, scale, 24.0f, 208.0f, 440.0f, 24.0f);
+  layout.recentList = place(origin, scale, 24.0f, 236.0f, 440.0f, 354.0f);
+  layout.selectedTitle = place(origin, scale, 488.0f, 96.0f, 428.0f, 36.0f);
+  layout.statusPanel = place(origin, scale, 488.0f, 214.0f, 428.0f, 176.0f);
+  layout.progressBar = place(origin, scale, 504.0f, 356.0f, 396.0f, 8.0f);
+  layout.anomalyPanel = place(origin, scale, 488.0f, 402.0f, 428.0f, 188.0f);
+  layout.footer = place(origin, scale, 24.0f, 602.0f, 892.0f, 34.0f);
+
+  const std::size_t rows = (std::min)(recentCount, kStartupMaxRecent);
+  layout.recentRows.reserve(rows);
+  for (std::size_t index = 0; index < rows; ++index) {
+    layout.recentRows.push_back(place(origin, scale, 24.0f,
+      236.0f + static_cast<float>(index) * 44.0f, 440.0f, 40.0f));
+  }
+
+  // The containment/non-overlap contract the probe asserts. Kept here rather
+  // than only in the probe: a layout that fails one of these has no consumer.
+  bool valid = layout.background.valid() && layout.brand.inside(layout.background)
+    && layout.tagline.inside(layout.background)
+    && layout.leftColumn.inside(layout.background)
+    && layout.rightColumn.inside(layout.background)
+    && layout.dropZone.inside(layout.leftColumn)
+    && layout.openButton.inside(layout.dropZone)
+    && layout.recentLabel.inside(layout.leftColumn)
+    && layout.recentList.inside(layout.leftColumn)
+    && layout.selectedTitle.inside(layout.rightColumn)
+    && layout.statusPanel.inside(layout.rightColumn)
+    && layout.progressBar.inside(layout.statusPanel)
+    && layout.anomalyPanel.inside(layout.rightColumn)
+    && layout.footer.inside(layout.background)
+    && layout.leftColumn.right() <= layout.rightColumn.x
+    && layout.brand.bottom() <= layout.leftColumn.y;
+  for (const UiRectF& row : layout.recentRows) {
+    valid = valid && row.inside(layout.recentList);
+  }
+  layout.valid = valid;
+  return layout;
+}
+
+// ---------------------------------------------------------------------------
+// Recent-demos model
+// ---------------------------------------------------------------------------
+std::vector<StartupRecentRow> buildStartupRecentRows(
+    const std::vector<std::filesystem::path>& paths, std::size_t maxRows) {
+  std::vector<StartupRecentRow> rows;
+  const std::size_t limit = (std::min)(maxRows, kStartupMaxRecent);
+  rows.reserve((std::min)(paths.size(), limit));
+  for (std::size_t index = 0; index < paths.size() && rows.size() < limit; ++index) {
+    const std::filesystem::path& path = paths[index];
+    StartupRecentRow row;
+    row.path = path;
+    row.name = path.filename().wstring();
+    if (row.name.empty()) row.name = path.wstring();
+    std::error_code error;
+    row.exists = std::filesystem::exists(path, error) && !error;
+    const std::filesystem::path parent = path.parent_path();
+    row.detail = parent.empty() ? std::wstring(L"—") : parent.wstring();
+    row.analyzed = false;
+    row.status = row.exists ? std::wstring(L"未分析")
+                            : std::wstring(L"文件缺失");
+    rows.push_back(std::move(row));
+  }
+  return rows;
+}
+
+StartupStatus buildStartupStatus(const UiSnapshot& snapshot) {
+  StartupStatus status;
+  const auto progressPercent = [](unsigned value) {
+    const unsigned clamped = (std::min)(value, 100u);
+    return static_cast<float>(clamped) / 100.0f;
+  };
+  switch (snapshot.screen) {
+    case UiScreen::Opening:
+      switch (snapshot.importStatus) {
+        case ImportStatus::ReadingHeader:
+          status.phase = L"正在分析";
+          status.detail = L"读文件头";
+          status.progress = progressPercent(snapshot.importProgress);
+          status.active = true;
+          break;
+        case ImportStatus::Indexing:
+          status.phase = L"正在分析";
+          status.detail = L"解析数据包 · 完整性 · 异常检测";
+          status.progress = progressPercent(snapshot.importProgress);
+          status.active = true;
+          break;
+        case ImportStatus::CancelRequested:
+          status.phase = L"正在取消";
+          status.detail = L"等待当前阶段结束";
+          status.active = true;
+          break;
+        case ImportStatus::Cancelled:
+          status.phase = L"已取消";
+          status.detail = L"可重新拖入或打开";
+          break;
+        case ImportStatus::Failed:
+          status.phase = L"分析失败";
+          status.error = widenUtf8(snapshot.error);
+          break;
+        case ImportStatus::Complete:
+          status.phase = L"分析完成";
+          status.progress = 1.0f;
+          status.complete = true;
+          break;
+        default:
+          status.phase = L"拖入或打开 .dem";
+          status.detail = L"选一个录像开始分析";
+          break;
+      }
+      break;
+    case UiScreen::ImportReview:
+      status.phase = L"分析完成";
+      status.detail = L"可开始播放；异常列表绑定在下一步";
+      status.progress = 1.0f;
+      status.complete = true;
+      break;
+    case UiScreen::Player:
+      status.phase = L"播放中";
+      status.progress = 1.0f;
+      status.complete = true;
+      break;
+    case UiScreen::Settings:
+      status.phase = L"设置";
+      status.detail = L"设置面板";
+      break;
+    case UiScreen::Error:
+      status.phase = L"打开失败";
+      status.error = widenUtf8(snapshot.error);
+      break;
+    default:
+      break;
+  }
+  if (snapshot.screen == UiScreen::ImportReview && snapshot.motionAnalysis.valid) {
+    status.integrity = L"完整性检查：待下一步绑定（暂不声明无剪辑）";
+  } else {
+    status.integrity = L"完整性检查：分析后显示";
+  }
+  return status;
+}
+
+StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent) {
+  StartupView view;
+  view.brand = L"TF2 NATIVE";
+  view.tagline = L"Demo Player";
+  view.recent = buildStartupRecentRows(snapshot.recentDemos, kStartupMaxRecent);
+
+  int selected = -1;
+  if (!view.recent.empty()) {
+    selected = (std::max)(0, (std::min)(selectedRecent,
+      static_cast<int>(view.recent.size()) - 1));
+  }
+  view.selectedRecent = selected;
+
+  const bool hasDemo = !snapshot.demoPath.empty();
+  for (StartupRecentRow& row : view.recent) {
+    if (hasDemo && samePath(row.path, snapshot.demoPath) && snapshot.motionAnalysis.valid) {
+      row.analyzed = true;
+      row.status = L"已分析";
+    }
+  }
+
+  const std::wstring mapName = widenUtf8(snapshot.mapName);
+  const std::wstring recording = widenUtf8(snapshot.recordingType);
+  const std::wstring fileName = snapshot.demoPath.empty()
+    ? (selected >= 0 ? view.recent[static_cast<std::size_t>(selected)].name : std::wstring())
+    : snapshot.demoPath.filename().wstring();
+  view.selectedTitle = !mapName.empty() ? mapName
+    : (!fileName.empty() ? fileName : std::wstring(L"未选择录像"));
+  view.mapLine = L"地图    " + (mapName.empty() ? std::wstring(L"—") : mapName);
+  view.typeLine = L"录制    " + (recording.empty() ? std::wstring(L"—") : recording);
+  view.lengthLine = snapshot.ticks > 0
+    ? L"时长    " + formatDuration(snapshot.durationSeconds) + L" · "
+      + std::to_wstring(snapshot.ticks) + L" tick"
+    : std::wstring(L"时长    分析后显示");
+  view.pathLine = L"文件    " + (fileName.empty() ? std::wstring(L"—") : fileName);
+
+  view.status = buildStartupStatus(snapshot);
+  if (view.status.error.empty() && !snapshot.error.empty()) {
+    view.status.error = widenUtf8(snapshot.error);
+  }
+  view.hasAnalysis = snapshot.motionAnalysis.valid;
+  view.stalls = snapshot.motionAnalysis.stalls;
+  view.teleports = snapshot.motionAnalysis.teleports;
+  view.sharpTurns = snapshot.motionAnalysis.sharpTurns;
+  if (view.hasAnalysis) {
+    view.anomalySummary = L"卡顿 " + std::to_wstring(view.stalls)
+      + L" · 瞬移 " + std::to_wstring(view.teleports)
+      + L" · 急转 " + std::to_wstring(view.sharpTurns);
+  } else {
+    view.anomalySummary = L"分析完成后在这里显示异常行";
+  }
+  view.tfRootLine = snapshot.tfRoot.wstring();
+  view.tfRootAvailable = snapshot.tfRootAvailable && !view.tfRootLine.empty();
+  return view;
+}
+
+// ---------------------------------------------------------------------------
+// Hit testing
+// ---------------------------------------------------------------------------
+StartupHit hitTestStartup(const StartupLayout& layout, std::size_t recentCount,
+    float x, float y) {
+  StartupHit hit;
+  if (!layout.valid) return hit;
+  if (layout.openButton.contains(x, y)) {
+    hit.kind = StartupHitKind::OpenButton;
+    return hit;
+  }
+  const std::size_t rows = (std::min)(recentCount, layout.recentRows.size());
+  for (std::size_t index = 0; index < rows; ++index) {
+    if (layout.recentRows[index].contains(x, y)) {
+      hit.kind = StartupHitKind::RecentRow;
+      hit.index = static_cast<int>(index);
+      return hit;
+    }
+  }
+  if (layout.dropZone.contains(x, y)) {
+    hit.kind = StartupHitKind::DropZone;
+    return hit;
+  }
+  if (layout.statusPanel.contains(x, y)) {
+    hit.kind = StartupHitKind::StatusPanel;
+    return hit;
+  }
+  if (layout.anomalyPanel.contains(x, y)) {
+    hit.kind = StartupHitKind::AnomalyPanel;
+    return hit;
+  }
+  return hit;
+}
+
+// ---------------------------------------------------------------------------
+// The device-bound runtime
+// ---------------------------------------------------------------------------
+struct D2dShellRuntime::Impl {
+  bool enabled = false;
+  HWND window = nullptr;
+  D2dRuntimeCallbacks callbacks{};
+  int selectedRecent = 0;
+  StartupInteraction interaction;
+  bool mouseTracking = false;
+  unsigned frames = 0;
+  unsigned drawErrors = 0;
+  std::wstring lastError;
+
+  ComPtr<ID2D1Factory1> factory;
+  ComPtr<ID2D1Device> device;
+  ComPtr<ID2D1DeviceContext> context;
+  ComPtr<IDWriteFactory5> dwrite;
+  ComPtr<ID2D1SolidColorBrush> brushes[static_cast<int>(UiPalette::Count)];
+  ComPtr<ID2D1StrokeStyle> dashedStroke;
+
+  ComPtr<IDWriteFontCollection1> buildFontCollection;
+  ComPtr<IDWriteFontCollection1> secondaryFontCollection;
+  ComPtr<IDWriteFontCollection> systemFontCollection;
+  std::wstring buildFamily = L"Bahnschrift";
+  std::wstring secondaryFamily = L"Segoe UI";
+  std::wstring buildSource = L"fallback:Bahnschrift";
+  std::wstring secondarySource = L"fallback:Segoe UI";
+  bool buildCustom = false;
+  bool secondaryCustom = false;
+  bool fontsLoaded = false;
+  std::wstring fontRoot;
+
+  ComPtr<IDWriteTextFormat> formats[static_cast<int>(FontSlot::Count)];
+  ComPtr<IDWriteInlineObject> ellipsis[static_cast<int>(FontSlot::Count)];
+  float formatScale = -1.0f;
+
+  ID3D11Device* boundDevice = nullptr;
+  IDXGISwapChain* boundSwapChain = nullptr;
+  ComPtr<ID2D1Bitmap1> targetBitmap;
+  bool initialised = false;
+
+  void noteError(const wchar_t* text) {
+    lastError = text;
+    ++drawErrors;
+    if (drawErrors == 1u) {
+      OutputDebugStringW(L"TF2 Demo Player: D2D shell: ");
+      OutputDebugStringW(text);
+      OutputDebugStringW(L"\n");
+    }
+  }
+
+  void releaseGraphics() {
+    for (auto& format : formats) format.Reset();
+    for (auto& sign : ellipsis) sign.Reset();
+    formatScale = -1.0f;
+    buildFontCollection.Reset();
+    secondaryFontCollection.Reset();
+    systemFontCollection.Reset();
+    buildCustom = false;
+    secondaryCustom = false;
+    fontsLoaded = false;
+    fontRoot.clear();
+    for (auto& brush : brushes) brush.Reset();
+    dashedStroke.Reset();
+    targetBitmap.Reset();
+    context.Reset();
+    device.Reset();
+    dwrite.Reset();
+    factory.Reset();
+    boundDevice = nullptr;
+    boundSwapChain = nullptr;
+    initialised = false;
+  }
+
+  bool ensureFactories() {
+    if (!factory) {
+      D2D1_FACTORY_OPTIONS options{};
+      const HRESULT result = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
+        __uuidof(ID2D1Factory1), &options,
+        reinterpret_cast<void**>(factory.GetAddressOf()));
+      if (FAILED(result) || !factory) return false;
+    }
+    if (!dwrite) {
+      const HRESULT result = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
+        __uuidof(IDWriteFactory5),
+        reinterpret_cast<IUnknown**>(dwrite.GetAddressOf()));
+      if (FAILED(result) || !dwrite) return false;
+    }
+    return true;
+  }
+
+  bool pickSystemFamily(const std::vector<const wchar_t*>& candidates,
+      std::wstring& family) {
+    if (!dwrite) return false;
+    if (!systemFontCollection) {
+      ComPtr<IDWriteFontCollection> collection;
+      IDWriteFactory* base = dwrite.Get();
+      if (FAILED(base->GetSystemFontCollection(collection.GetAddressOf(), FALSE))
+          || !collection) return false;
+      systemFontCollection = collection;
+    }
+    for (const wchar_t* candidate : candidates) {
+      UINT32 index = 0;
+      BOOL exists = FALSE;
+      if (SUCCEEDED(systemFontCollection->FindFamilyName(candidate, &index, &exists))
+          && exists) {
+        family = candidate;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool loadFontFile(const std::filesystem::path& path, const wchar_t* fallbackName,
+      std::wstring& family, std::wstring& source, bool& custom,
+      ComPtr<IDWriteFontCollection1>& collection) {
+    std::error_code error;
+    if (!path.empty() && std::filesystem::exists(path, error) && !error) {
+      ComPtr<IDWriteFontFile> file;
+      if (SUCCEEDED(dwrite->CreateFontFileReference(path.c_str(), nullptr,
+            file.GetAddressOf())) && file) {
+        ComPtr<IDWriteFontSetBuilder1> builder;
+        ComPtr<IDWriteFontSet> set;
+        if (SUCCEEDED(dwrite->CreateFontSetBuilder(builder.GetAddressOf())) && builder
+            && SUCCEEDED(builder->AddFontFile(file.Get()))
+            && SUCCEEDED(builder->CreateFontSet(set.GetAddressOf())) && set) {
+          ComPtr<IDWriteFontCollection1> loaded;
+          if (SUCCEEDED(dwrite->CreateFontCollectionFromFontSet(set.Get(),
+                loaded.GetAddressOf())) && loaded) {
+            const UINT32 familyCount = loaded->GetFontFamilyCount();
+            ComPtr<IDWriteFontFamily> fontFamily;
+            ComPtr<IDWriteLocalizedStrings> names;
+            if (familyCount > 0u
+                && SUCCEEDED(loaded->GetFontFamily(0, fontFamily.GetAddressOf()))
+                && fontFamily
+                && SUCCEEDED(fontFamily->GetFamilyNames(names.GetAddressOf())) && names) {
+              UINT32 length = 0;
+              if (SUCCEEDED(names->GetStringLength(0, &length)) && length > 0u
+                  && length <= 256u) {
+                std::vector<wchar_t> buffer(static_cast<std::size_t>(length) + 1u, L'\0');
+                if (SUCCEEDED(names->GetString(0, buffer.data(), length + 1u))) {
+                  family.assign(buffer.data(), static_cast<std::size_t>(length));
+                  collection = loaded;
+                  custom = true;
+                  source = L"tf2:" + family;
+                  return !family.empty();
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    // Fall through: the user's TF2 directory does not carry the face on this
+    // machine, so use the documented Windows fallback.
+    const std::vector<const wchar_t*> candidates = {
+      fallbackName, L"Bahnschrift", L"Segoe UI",
+    };
+    if (!pickSystemFamily(candidates, family)) family = L"Segoe UI";
+    custom = false;
+    collection.Reset();
+    source = L"fallback:" + family;
+    return true;
+  }
+
+  bool loadFonts(const std::wstring& tfRoot) {
+    if (!dwrite) return false;
+    const std::filesystem::path root(tfRoot);
+    const std::filesystem::path buildFont = root.empty()
+      ? std::filesystem::path{} : root / L"resource" / L"tf2build.ttf";
+    const std::filesystem::path secondaryFont = root.empty()
+      ? std::filesystem::path{} : root / L"resource" / L"tf2secondary.ttf";
+    const bool buildOk = loadFontFile(buildFont, L"Bahnschrift", buildFamily,
+      buildSource, buildCustom, buildFontCollection);
+    const bool secondaryOk = loadFontFile(secondaryFont, L"Segoe UI", secondaryFamily,
+      secondarySource, secondaryCustom, secondaryFontCollection);
+    return buildOk && secondaryOk;
+  }
+
+  IDWriteTextFormat* formatFor(FontSlot slot) const {
+    const std::size_t index = static_cast<std::size_t>(slot);
+    return index < static_cast<std::size_t>(FontSlot::Count)
+      ? formats[index].Get() : nullptr;
+  }
+
+  IDWriteInlineObject* signFor(FontSlot slot) const {
+    const std::size_t index = static_cast<std::size_t>(slot);
+    return index < static_cast<std::size_t>(FontSlot::Count)
+      ? ellipsis[index].Get() : nullptr;
+  }
+
+  bool makeFormats(float scale) {
+    if (!context || !dwrite) return false;
+    if (formatScale > 0.0f && std::fabs(formatScale - scale) < 0.001f) return true;
+    for (auto& format : formats) format.Reset();
+    for (auto& sign : ellipsis) sign.Reset();
+    for (int index = 0; index < static_cast<int>(FontSlot::Count); ++index) {
+      const FontSlot slot = static_cast<FontSlot>(index);
+      const bool useSecondary = slot == FontSlot::Body || slot == FontSlot::Small
+        || slot == FontSlot::Status;
+      const std::wstring& family = useSecondary ? secondaryFamily : buildFamily;
+      IDWriteFontCollection* collection = useSecondary
+        ? (secondaryCustom ? secondaryFontCollection.Get() : nullptr)
+        : (buildCustom ? buildFontCollection.Get() : nullptr);
+      const float size = slotBaseSize(slot) * scale;
+      ComPtr<IDWriteTextFormat> format;
+      if (FAILED(dwrite->CreateTextFormat(family.c_str(), collection,
+            slotWeight(slot), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+            size, L"", format.GetAddressOf())) || !format) {
+        // Last resort: the system collection with a known face.
+        if (FAILED(dwrite->CreateTextFormat(L"Segoe UI", nullptr, slotWeight(slot),
+              DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"",
+              format.GetAddressOf())) || !format) {
+          return false;
+        }
+      }
+      format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+      format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+      ComPtr<IDWriteInlineObject> sign;
+      if (FAILED(dwrite->CreateEllipsisTrimmingSign(format.Get(),
+            sign.GetAddressOf()))) {
+        sign.Reset();
+      }
+      formats[index] = format;
+      ellipsis[index] = sign;
+    }
+    formatScale = scale;
+    return true;
+  }
+
+  bool ensureDevice(ID3D11Device* d3dDevice, IDXGISwapChain* swapChain) {
+    if (initialised && boundDevice == d3dDevice && boundSwapChain == swapChain) {
+      return true;
+    }
+    releaseGraphics();
+    if (!d3dDevice || !swapChain) return false;
+    if (!ensureFactories()) {
+      noteError(L"factory creation failed");
+      return false;
+    }
+    ComPtr<IDXGIDevice> dxgiDevice;
+    if (FAILED(d3dDevice->QueryInterface(IID_PPV_ARGS(dxgiDevice.GetAddressOf())))
+        || !dxgiDevice) {
+      noteError(L"D3D11 device has no IDXGIDevice");
+      return false;
+    }
+    if (FAILED(factory->CreateDevice(dxgiDevice.Get(), device.GetAddressOf()))
+        || !device) {
+      noteError(L"D2D CreateDevice failed");
+      return false;
+    }
+    if (FAILED(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
+          context.GetAddressOf())) || !context) {
+      noteError(L"D2D CreateDeviceContext failed");
+      return false;
+    }
+    // One D2D unit is one back-buffer pixel. The DPI scale is folded into the
+    // layout rectangles and font sizes instead, so a context that inherited the
+    // desktop DPI cannot scale the shell twice.
+    context->SetDpi(96.0f, 96.0f);
+    for (int index = 0; index < static_cast<int>(UiPalette::Count); ++index) {
+      if (FAILED(context->CreateSolidColorBrush(
+            paletteBrush(static_cast<UiPalette>(index)),
+            brushes[index].GetAddressOf()))) {
+        noteError(L"D2D brush creation failed");
+        return false;
+      }
+    }
+    D2D1_STROKE_STYLE_PROPERTIES stroke{};
+    stroke.dashStyle = D2D1_DASH_STYLE_DASH;
+    stroke.dashCap = D2D1_CAP_STYLE_FLAT;
+    stroke.startCap = D2D1_CAP_STYLE_FLAT;
+    stroke.endCap = D2D1_CAP_STYLE_FLAT;
+    if (FAILED(factory->CreateStrokeStyle(stroke, nullptr, 0,
+          dashedStroke.GetAddressOf()))) {
+      dashedStroke.Reset();
+    }
+    boundDevice = d3dDevice;
+    boundSwapChain = swapChain;
+    initialised = true;
+    return true;
+  }
+
+  bool ensureTarget(IDXGISwapChain* swapChain, unsigned width, unsigned height) {
+    if (!context || !swapChain || width == 0u || height == 0u) return false;
+    targetBitmap.Reset();
+    ComPtr<IDXGISurface> surface;
+    if (FAILED(swapChain->GetBuffer(0, IID_PPV_ARGS(surface.GetAddressOf())))
+        || !surface) {
+      noteError(L"IDXGISwapChain::GetBuffer(0) failed");
+      return false;
+    }
+    D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
+      static_cast<D2D1_BITMAP_OPTIONS>(D2D1_BITMAP_OPTIONS_TARGET
+        | D2D1_BITMAP_OPTIONS_CANNOT_DRAW),
+      D2D1::PixelFormat(DXGI_FORMAT_R8G8B8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
+      96.0f, 96.0f);
+    if (FAILED(context->CreateBitmapFromDxgiSurface(surface.Get(), &properties,
+          targetBitmap.GetAddressOf())) || !targetBitmap) {
+      noteError(L"CreateBitmapFromDxgiSurface failed");
+      return false;
+    }
+    return true;
+  }
+
+  ID2D1SolidColorBrush* brush(UiPalette token) const {
+    const int index = static_cast<int>(token);
+    if (index < 0 || index >= static_cast<int>(UiPalette::Count)) return nullptr;
+    return brushes[index].Get();
+  }
+
+  void fill(const UiRectF& rect, UiPalette token) const {
+    if (context && rect.valid() && brush(token)) {
+      context->FillRectangle(d2dRect(rect), brush(token));
+    }
+  }
+
+  void stroke(const UiRectF& rect, UiPalette token, float width, bool dashed) const {
+    if (context && rect.valid() && brush(token)) {
+      const D2D1_ROUNDED_RECT rounded{d2dRect(rect), 4.0f, 4.0f};
+      context->DrawRoundedRectangle(&rounded, brush(token), width,
+        dashed ? dashedStroke.Get() : nullptr);
+    }
+  }
+
+  void line(float x0, float y0, float x1, float y1, UiPalette token,
+      float width) const {
+    if (context && brush(token)) {
+      context->DrawLine(D2D1::Point2F(x0, y0), D2D1::Point2F(x1, y1),
+        brush(token), width);
+    }
+  }
+
+  void text(FontSlot slot, const std::wstring& value, const UiRectF& rect,
+      UiPalette token, DWRITE_TEXT_ALIGNMENT alignment) const {
+    if (!context || !dwrite || value.empty() || !rect.valid()) return;
+    IDWriteTextFormat* format = formatFor(slot);
+    if (!format) return;
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dwrite->CreateTextLayout(value.c_str(),
+          static_cast<UINT32>(value.size()), format, rect.w, rect.h,
+          layout.GetAddressOf())) || !layout) {
+      return;
+    }
+    layout->SetTextAlignment(alignment);
+    layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    if (IDWriteInlineObject* sign = signFor(slot)) {
+      DWRITE_TRIMMING trimming{};
+      trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
+      layout->SetTrimming(&trimming, sign);
+    }
+    context->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout.Get(),
+      brush(token), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+  }
+
+  void drawFrame(const StartupView& view, const StartupLayout& layout,
+      const StartupInteraction& state, float scale) const {
+    // Backdrop ------------------------------------------------------------
+    fill(layout.background, UiPalette::Background);
+
+    // Header --------------------------------------------------------------
+    text(FontSlot::Brand, view.brand, layout.brand, UiPalette::Text,
+      DWRITE_TEXT_ALIGNMENT_LEADING);
+    text(FontSlot::Tagline, view.tagline, layout.tagline, UiPalette::Muted,
+      DWRITE_TEXT_ALIGNMENT_LEADING);
+    line(layout.brand.x, layout.brand.bottom() + 6.0f * scale,
+      layout.footer.right(), layout.brand.bottom() + 6.0f * scale,
+      UiPalette::Line, 1.0f);
+
+    // Left: drag-drop and recent demos -----------------------------------
+    fill(layout.dropZone, UiPalette::Panel);
+    stroke(layout.dropZone, state.hoverDrop ? UiPalette::Text : UiPalette::Line,
+      2.0f * scale, true);
+    {
+      UiRectF mainLine = layout.dropText;
+      mainLine.h = 24.0f * scale;
+      text(FontSlot::Body, L"把 .dem 拖到这里",
+        mainLine, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+      UiRectF sub = layout.dropText;
+      sub.y = layout.dropText.y + 26.0f * scale;
+      sub.h = 18.0f * scale;
+      text(FontSlot::Small, L"或点右侧打开按钮",
+        sub, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+    }
+    {
+      const UiPalette buttonFill = state.pressOpen ? UiPalette::Accent
+        : (state.hoverOpen ? UiPalette::Text : UiPalette::Highlight);
+      const UiPalette buttonInk =
+        (state.hoverOpen || state.pressOpen)
+          ? UiPalette::Background : UiPalette::Text;
+      fill(layout.openButton, buttonFill);
+      text(FontSlot::Label, L"打开…", layout.openButton, buttonInk,
+        DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    text(FontSlot::Label, L"最近打开", layout.recentLabel,
+      UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+    if (view.recent.empty()) {
+      UiRectF empty = layout.recentList;
+      empty.x += 12.0f * scale;
+      empty.w -= 24.0f * scale;
+      text(FontSlot::Body, L"还没有最近打开的录像",
+        empty, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+    } else {
+      for (std::size_t index = 0; index < view.recent.size()
+          && index < layout.recentRows.size(); ++index) {
+        const UiRectF& rowRect = layout.recentRows[index];
+        const bool selected = static_cast<int>(index) == view.selectedRecent;
+        const bool hovered = static_cast<int>(index) == state.hoverRecent;
+        const bool pressed = static_cast<int>(index) == state.pressRecent;
+        if (selected) {
+          fill(rowRect, UiPalette::Highlight);
+          fill(UiRectF{rowRect.x, rowRect.y, 3.0f * scale, rowRect.h},
+            UiPalette::Accent);
+        } else if (pressed) {
+          fill(rowRect, UiPalette::Highlight);
+        } else if (hovered) {
+          fill(rowRect, UiPalette::Panel);
+        }
+        const StartupRecentRow& row = view.recent[index];
+        UiRectF nameRect{rowRect.x + 12.0f * scale, rowRect.y + 2.0f * scale,
+          rowRect.w - 104.0f * scale, 20.0f * scale};
+        UiRectF detailRect{rowRect.x + 12.0f * scale, rowRect.y + 20.0f * scale,
+          rowRect.w - 104.0f * scale, 16.0f * scale};
+        UiRectF statusRect{rowRect.right() - 88.0f * scale,
+          rowRect.y + 8.0f * scale, 76.0f * scale, 22.0f * scale};
+        text(FontSlot::Body, row.name, nameRect, UiPalette::Text,
+          DWRITE_TEXT_ALIGNMENT_LEADING);
+        text(FontSlot::Small, row.detail, detailRect, UiPalette::Muted,
+          DWRITE_TEXT_ALIGNMENT_LEADING);
+        text(FontSlot::Small, row.status, statusRect,
+          row.analyzed ? UiPalette::Accent : UiPalette::Muted,
+          DWRITE_TEXT_ALIGNMENT_TRAILING);
+      }
+    }
+
+    // Right: selected demo, status and the anomaly placeholder -----------
+    text(FontSlot::Title, view.selectedTitle, layout.selectedTitle,
+      UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+    {
+      float y = layout.selectedTitle.bottom() + 8.0f * scale;
+      const float rowHeight = 20.0f * scale;
+      for (const std::wstring* lineText : {&view.mapLine, &view.typeLine,
+          &view.lengthLine, &view.pathLine}) {
+        text(FontSlot::Small, *lineText,
+          UiRectF{layout.rightColumn.x, y, layout.rightColumn.w, rowHeight},
+          UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+        y += rowHeight;
+      }
+    }
+
+    fill(layout.statusPanel, UiPalette::Panel);
+    text(FontSlot::Label, L"分析状态",
+      UiRectF{layout.statusPanel.x + 16.0f * scale,
+        layout.statusPanel.y + 10.0f * scale,
+        layout.statusPanel.w - 32.0f * scale, 20.0f * scale},
+      UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+    text(FontSlot::Status, view.status.phase,
+      UiRectF{layout.statusPanel.x + 16.0f * scale,
+        layout.statusPanel.y + 34.0f * scale,
+        layout.statusPanel.w - 32.0f * scale, 24.0f * scale},
+      view.status.error.empty() ? UiPalette::Text : UiPalette::Bad,
+      DWRITE_TEXT_ALIGNMENT_LEADING);
+    text(FontSlot::Small, view.status.detail,
+      UiRectF{layout.statusPanel.x + 16.0f * scale,
+        layout.statusPanel.y + 60.0f * scale,
+        layout.statusPanel.w - 32.0f * scale, 18.0f * scale},
+      UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+    fill(layout.progressBar, UiPalette::Highlight);
+    {
+      const float progress = (std::max)(0.0f, (std::min)(1.0f, view.status.progress));
+      if (progress > 0.0f) {
+        UiRectF done = layout.progressBar;
+        done.w *= progress;
+        fill(done, UiPalette::Accent);
+      }
+    }
+    {
+      UiRectF integrityRect{layout.statusPanel.x + 16.0f * scale,
+        layout.progressBar.bottom() + 8.0f * scale,
+        layout.statusPanel.w - 32.0f * scale, 18.0f * scale};
+      text(FontSlot::Small, view.status.integrity, integrityRect,
+        UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+    }
+    if (!view.status.error.empty()) {
+      UiRectF errorRect{layout.statusPanel.x + 16.0f * scale,
+        layout.progressBar.bottom() + 8.0f * scale,
+        layout.statusPanel.w - 32.0f * scale, 18.0f * scale};
+      text(FontSlot::Small, view.status.error, errorRect, UiPalette::Bad,
+        DWRITE_TEXT_ALIGNMENT_LEADING);
+    }
+
+    fill(layout.anomalyPanel, UiPalette::Panel);
+    text(FontSlot::Label, L"异常列表",
+      UiRectF{layout.anomalyPanel.x + 16.0f * scale,
+        layout.anomalyPanel.y + 10.0f * scale,
+        layout.anomalyPanel.w - 32.0f * scale, 20.0f * scale},
+      UiPalette::Bad, DWRITE_TEXT_ALIGNMENT_LEADING);
+    text(FontSlot::Body, view.anomalySummary,
+      UiRectF{layout.anomalyPanel.x + 16.0f * scale,
+        layout.anomalyPanel.y + 38.0f * scale,
+        layout.anomalyPanel.w - 32.0f * scale, 24.0f * scale},
+      UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+    text(FontSlot::Small, L"占位容器：逐条绑定与点击跳转在下一步",
+      UiRectF{layout.anomalyPanel.x + 16.0f * scale,
+        layout.anomalyPanel.y + 70.0f * scale,
+        layout.anomalyPanel.w - 32.0f * scale, 18.0f * scale},
+      UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+
+    // Footer --------------------------------------------------------------
+    line(layout.footer.x, layout.footer.y - 8.0f * scale, layout.footer.right(),
+      layout.footer.y - 8.0f * scale, UiPalette::Line, 1.0f);
+    text(FontSlot::Small,
+      view.tfRootAvailable ? L"TF2 目录  " + view.tfRootLine
+                           : std::wstring(L"TF2 目录：未连接"),
+      UiRectF{layout.footer.x, layout.footer.y, layout.footer.w * 0.62f,
+        16.0f * scale},
+      view.tfRootAvailable ? UiPalette::Text : UiPalette::Muted,
+      DWRITE_TEXT_ALIGNMENT_LEADING);
+    text(FontSlot::Small, L"字体  " + buildSource + L" / " + secondarySource,
+      UiRectF{layout.footer.x + layout.footer.w * 0.62f, layout.footer.y,
+        layout.footer.w * 0.38f, 16.0f * scale},
+      UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_TRAILING);
+  }
+
+  bool draw(ID3D11Device* d3dDevice, IDXGISwapChain* swapChain,
+      unsigned width, unsigned height, const UiSnapshot& snapshot) {
+    if (!ensureDevice(d3dDevice, swapChain)) return false;
+    const std::wstring requestedRoot = snapshot.tfRoot.wstring();
+    if (!fontsLoaded || requestedRoot != fontRoot) {
+      if (!loadFonts(requestedRoot)) {
+        noteError(L"font load failed");
+        return false;
+      }
+      fontRoot = requestedRoot;
+      fontsLoaded = true;
+      formatScale = -1.0f;
+    }
+    if (!ensureTarget(swapChain, width, height)) return false;
+
+    float scale = 1.0f;
+    if (window) {
+      const UINT dpi = GetDpiForWindow(window);
+      if (dpi >= 48u && dpi <= 768u) scale = static_cast<float>(dpi) / 96.0f;
+    }
+    if (!makeFormats(scale)) {
+      noteError(L"text format creation failed");
+      targetBitmap.Reset();
+      return false;
+    }
+    const StartupView view = buildStartupView(snapshot, selectedRecent);
+    const StartupLayout layout = computeStartupLayout(width, height, scale,
+      view.recent.size());
+    if (!layout.valid) {
+      noteError(L"startup layout is invalid");
+      targetBitmap.Reset();
+      return false;
+    }
+
+    context->SetTarget(targetBitmap.Get());
+    context->BeginDraw();
+    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+    drawFrame(view, layout, interaction, scale);
+    const HRESULT result = context->EndDraw();
+    context->SetTarget(nullptr);
+    // A flip-model swap chain must not be Presented while anything still holds
+    // the back buffer, so the D2D bitmap is released every frame.
+    targetBitmap.Reset();
+    if (result == D2DERR_RECREATE_TARGET) {
+      releaseGraphics();
+      noteError(L"target recreated (device lost)");
+      return false;
+    }
+    if (FAILED(result)) {
+      noteError(L"EndDraw failed");
+      return false;
+    }
+    ++frames;
+    return true;
+  }
+};
+
+D2dShellRuntime::D2dShellRuntime() : impl_(new Impl()) {}
+
+D2dShellRuntime::~D2dShellRuntime() {
+  if (impl_) {
+    impl_->releaseGraphics();
+    delete impl_;
+    impl_ = nullptr;
+  }
+}
+
+bool D2dShellRuntime::enable(const D2dRuntimeCallbacks& callbacks, HWND window) {
+  if (!impl_ || !callbacks.snapshot) return false;
+  impl_->callbacks = callbacks;
+  impl_->window = window;
+  impl_->enabled = true;
+  return true;
+}
+
+void D2dShellRuntime::disable() {
+  if (!impl_) return;
+  impl_->enabled = false;
+  impl_->mouseTracking = false;
+  impl_->interaction = StartupInteraction{};
+  impl_->releaseGraphics();
+}
+
+bool D2dShellRuntime::enabled() const {
+  return impl_ && impl_->enabled;
+}
+
+int D2dShellRuntime::selectedRecent() const {
+  return impl_ ? impl_->selectedRecent : -1;
+}
+
+void D2dShellRuntime::setSelectedRecent(int index) {
+  if (impl_) impl_->selectedRecent = index;
+}
+
+std::wstring D2dShellRuntime::lastError() const {
+  return impl_ ? impl_->lastError : std::wstring();
+}
+
+unsigned D2dShellRuntime::frameCount() const {
+  return impl_ ? impl_->frames : 0u;
+}
+
+unsigned D2dShellRuntime::drawErrorCount() const {
+  return impl_ ? impl_->drawErrors : 0u;
+}
+
+void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*context*/,
+    IDXGISwapChain* swapChain, unsigned width, unsigned height) {
+  if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return;
+  const UiSnapshot snapshot = impl_->callbacks.snapshot(impl_->callbacks.user);
+  // The startup chrome is the non-player state. The workspace and the analysis
+  // list binding are later steps, so the player screen keeps its existing path.
+  if (snapshot.screen == UiScreen::Player) return;
+  impl_->draw(device, swapChain, width, height, snapshot);
+}
+
+bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
+    LPARAM lParam) {
+  if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return false;
+  const UiSnapshot snapshot = impl_->callbacks.snapshot(impl_->callbacks.user);
+  if (snapshot.screen == UiScreen::Player) return false;
+
+  RECT client{};
+  if (!GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0) {
+    return false;
+  }
+  const UINT dpi = GetDpiForWindow(window);
+  const float scale = (dpi >= 48u && dpi <= 768u)
+    ? static_cast<float>(dpi) / 96.0f : 1.0f;
+  const StartupView view = buildStartupView(snapshot, impl_->selectedRecent);
+  const StartupLayout layout = computeStartupLayout(
+    static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
+    scale, view.recent.size());
+  if (!layout.valid) return false;
+
+  const float x = static_cast<float>(static_cast<short>(LOWORD(lParam)));
+  const float y = static_cast<float>(static_cast<short>(HIWORD(lParam)));
+  switch (message) {
+    case WM_MOUSEMOVE: {
+      if (!impl_->mouseTracking) {
+        TRACKMOUSEEVENT track{};
+        track.cbSize = sizeof(track);
+        track.dwFlags = TME_LEAVE;
+        track.hwndTrack = window;
+        if (TrackMouseEvent(&track)) impl_->mouseTracking = true;
+      }
+      const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
+      impl_->interaction.hoverOpen = hit.kind == StartupHitKind::OpenButton;
+      impl_->interaction.hoverDrop = hit.kind == StartupHitKind::DropZone;
+      impl_->interaction.hoverRecent =
+        hit.kind == StartupHitKind::RecentRow ? hit.index : -1;
+      InvalidateRect(window, nullptr, FALSE);
+      return true;
+    }
+    case WM_MOUSELEAVE:
+      impl_->mouseTracking = false;
+      impl_->interaction.hoverOpen = false;
+      impl_->interaction.hoverDrop = false;
+      impl_->interaction.hoverRecent = -1;
+      InvalidateRect(window, nullptr, FALSE);
+      return true;
+    case WM_LBUTTONDOWN: {
+      SetCapture(window);
+      const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
+      impl_->interaction.pressOpen = hit.kind == StartupHitKind::OpenButton;
+      impl_->interaction.pressRecent =
+        hit.kind == StartupHitKind::RecentRow ? hit.index : -1;
+      InvalidateRect(window, nullptr, FALSE);
+      return true;
+    }
+    case WM_LBUTTONUP: {
+      ReleaseCapture();
+      const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
+      const bool pressedOpen = impl_->interaction.pressOpen;
+      const int pressedRecent = impl_->interaction.pressRecent;
+      impl_->interaction.pressOpen = false;
+      impl_->interaction.pressRecent = -1;
+      InvalidateRect(window, nullptr, FALSE);
+      if (pressedOpen && hit.kind == StartupHitKind::OpenButton) {
+        if (impl_->callbacks.openFile) impl_->callbacks.openFile(impl_->callbacks.user);
+        return true;
+      }
+      if (pressedRecent >= 0 && hit.kind == StartupHitKind::RecentRow
+          && pressedRecent == hit.index) {
+        impl_->selectedRecent = hit.index;
+        if (impl_->callbacks.openRecent) {
+          impl_->callbacks.openRecent(impl_->callbacks.user,
+            static_cast<std::size_t>(hit.index));
+        }
+        return true;
+      }
+      return true;
+    }
+    case WM_CAPTURECHANGED:
+      impl_->interaction.pressOpen = false;
+      impl_->interaction.pressRecent = -1;
+      return false;
+    case WM_KEYDOWN: {
+      const bool repeat = (lParam & (1u << 30)) != 0u;
+      if (repeat) return false;
+      if (wParam == VK_ESCAPE) {
+        const bool importing = snapshot.importStatus == ImportStatus::ReadingHeader
+          || snapshot.importStatus == ImportStatus::Indexing
+          || snapshot.importStatus == ImportStatus::CancelRequested;
+        if (importing) {
+          if (impl_->callbacks.cancelImport) {
+            impl_->callbacks.cancelImport(impl_->callbacks.user);
+          }
+        } else if (impl_->callbacks.closeWindow) {
+          impl_->callbacks.closeWindow(impl_->callbacks.user);
+        }
+        return true;
+      }
+      if (wParam == VK_RETURN) {
+        if (impl_->callbacks.openFile) impl_->callbacks.openFile(impl_->callbacks.user);
+        return true;
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+}  // namespace tf2::native

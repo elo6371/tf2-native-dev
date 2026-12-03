@@ -1208,6 +1208,12 @@ public:
   void setDeterministicDeviceScheduling(bool deterministic) {
     deterministicDeviceScheduling_ = deterministic;
   }
+  // D2D step 2: Direct2D requires the shared D3D11 device to be created with
+  // D3D11_CREATE_DEVICE_BGRA_SUPPORT. Set before initialize(); false is the
+  // shipped default, so non-D2D runs create exactly the device they always did.
+  // It is a member, not a one-shot, because a device-recovery re-initialize has
+  // to recreate the same device.
+  void setDirect2DInterop(bool enabled) { direct2DInterop_ = enabled; }
   void resize(UINT width, UINT height);
   void orbitCamera(float deltaX, float deltaY);
   void zoomCamera(float delta);
@@ -1603,6 +1609,18 @@ public:
   // camera is where the demo eye is" needs the map-space answer.
   bool cameraEyeMapWorld(float& x, float& y, float& z) const;
   bool draw(float clearRed, float clearGreen, float clearBlue);
+  // D2D step 2 (owner 2026-12-03): the UI shell's pre-present hook. It runs on
+  // the last pane of a frame, after every world/HUD pass and before the capture
+  // and Present. The renderer unbinds its render target and flushes first, and
+  // the hook must release any D2D target bitmap before returning: a flip-model
+  // swap chain cannot be Presented while the back buffer is still referenced.
+  using PrePresentHook = void (*)(void* user, ID3D11Device* device,
+    ID3D11DeviceContext* context, IDXGISwapChain* swapChain,
+    unsigned width, unsigned height);
+  void setPrePresentHook(PrePresentHook hook, void* user) {
+    prePresentHook_ = hook;
+    prePresentUser_ = user;
+  }
   bool uploadTexture(const std::vector<std::uint8_t>& rgba, UINT width, UINT height);
   bool uploadWorldGeometry(const BspMap& map, const std::string& texturedMaterial, UINT textureWidth, UINT textureHeight);
   // D-33b rev7 (C): the atlas overload reports ITS OWN result through this out
@@ -3553,6 +3571,10 @@ private:
   bool worldLightmapEnabled_ = true;
   bool worldLightmapGammaEncoded_ = false;
   HRESULT lastError_ = S_OK;
+  // D2D step 2: the optional pre-present UI hook. Null is the default, so every
+  // existing path composes exactly the frame it did before.
+  PrePresentHook prePresentHook_ = nullptr;
+  void* prePresentUser_ = nullptr;
   // F0-c: the armed fault plan (surface -> remaining hits; kFaultEveryCall never
   // decrements) and the refusal accounting the passes report. They sit next to
   // lastError_ because they describe the same thing: what the device -- or the
@@ -3564,6 +3586,9 @@ private:
   const char* initStage_ = "none";
   // D-95 (J): decided once, at device creation; see setDeterministicDeviceScheduling.
   bool deterministicDeviceScheduling_ = false;
+  // D2D step 2: adds D3D11_CREATE_DEVICE_BGRA_SUPPORT at creation. Off by
+  // default so the legacy device flags stay byte-for-byte what they were.
+  bool direct2DInterop_ = false;
   unsigned deviceCreationFlags_ = 0;
   std::string deviceAdapterName_;
   std::wstring capturePath_;

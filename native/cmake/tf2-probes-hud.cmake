@@ -23,3 +23,18 @@ target_link_libraries(hud_probe PRIVATE tf2_core ${TF2_DEMO_HEADER_LIBS})
 target_include_directories(hud_probe PRIVATE include)
 target_compile_definitions(hud_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 set_target_properties(hud_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
+# ---------------------------------------------------------------------------
+# D2D step 2 (owner 2026-12-03): the startup shell's pure contract and its
+# one-frame smoke. Appended after every existing target so no build order moves.
+# The probe links src/ui_d2d.cpp through tf2_core, so layout/palette/mode gating
+# are the product's implementation rather than a probe copy.
+# ---------------------------------------------------------------------------
+add_executable(d2d_shell_probe tools/d2d_shell_probe.cpp)
+target_link_libraries(d2d_shell_probe PRIVATE tf2_core d3d11 dxgi d2d1 dwrite)
+target_include_directories(d2d_shell_probe PRIVATE include)
+# The probe's Chinese literals need /utf-8 (the product and tf2_core already
+# compile with it); UNICODE selects the W entry points the probe calls.
+target_compile_definitions(d2d_shell_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+target_compile_options(d2d_shell_probe PRIVATE /utf-8)
+set_target_properties(d2d_shell_probe PROPERTIES WIN32_EXECUTABLE OFF)

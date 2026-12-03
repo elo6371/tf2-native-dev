@@ -153,6 +153,10 @@ add_library(tf2_core STATIC
   src/ini_section.cpp
   src/native_ui.cpp
   src/ui_strings.cpp
+  # D2D step 2 (owner 2026-12-03): the Direct2D startup shell. Pure layout and
+  # palette live in the same TU as the device half so the probe and the product
+  # run one implementation of the arithmetic they both report.
+  src/ui_d2d.cpp
   src/logstf_viewer.cpp
   src/review_workspace.cpp
   src/review_bookmarks.cpp
@@ -179,4 +183,4 @@ target_compile_options(tf2_core PRIVATE /W4 /permissive- /utf-8 /EHsc)
 # entry points the WRL smart pointers go through). PUBLIC because a static
 # library does not carry its own import libraries: every consumer links them too,
 # and repeating the list per target is how the copies drift apart.
-target_link_libraries(tf2_core PUBLIC winmm msacm32 mfplat mfreadwrite mfuuid ole32)
+target_link_libraries(tf2_core PUBLIC winmm msacm32 mfplat mfreadwrite mfuuid ole32 d2d1 dwrite)
