@@ -2410,6 +2410,13 @@ public:
   // sampler refresh failure from patch 09, for instance -- just because the atlas
   // recovered.
   void clearLastErrorIf(HRESULT expected) { if (lastError_ == expected) lastError_ = S_OK; }
+  // A capacity refusal is a cache bound, not a device failure: the mesh table
+  // declining a newcomer is published through entityModelMeshCapacityRefusals_
+  // and the caller's trace. It is recorded here so the refusal still names its
+  // HRESULT without reaching the loop's device-error policy, which used to exit
+  // 3 on a full table (cosmetics default-on filled the 96-entry table on
+  // pl_upward before the first draw).
+  HRESULT lastRefusal() const { return lastRefusal_; }
 
   // Owner 2026-11-26 20:15 (lead): release the world atlases an upload may have
   // partly built before it failed. A retry needs the failed attempt's textures gone
@@ -3571,6 +3578,7 @@ private:
   bool worldLightmapEnabled_ = true;
   bool worldLightmapGammaEncoded_ = false;
   HRESULT lastError_ = S_OK;
+  HRESULT lastRefusal_ = S_OK;
   // D2D step 2: the optional pre-present UI hook. Null is the default, so every
   // existing path composes exactly the frame it did before.
   PrePresentHook prePresentHook_ = nullptr;

@@ -214,6 +214,9 @@ std::string Renderer::evictableEntityModelMeshKey() const {
 bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vector<ModelDrawVertex>& vertices,
     const std::vector<ModelMeshMaterialRun>& runs, EntityMeshPriority priority, bool mapStaticProp) {
   if (!device_ || cacheKey.empty() || vertices.size() < 3) { lastError_ = E_INVALIDARG; return false; }
+  // A previous call's cache refusal is not this call's reading; clear it so a
+  // successful upload never leaves a stale reason behind.
+  lastRefusal_ = S_OK;
   // T85 P0: THE TABLE IS A BUDGETED CACHE, NOT A WALL.
   //
   // 96 is kept (2026-10-22 added it for the world pass's 64 models plus the
@@ -237,7 +240,7 @@ bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vec
     return false;
   }
   if (!wasResident && mapStaticProp && mapStaticPropMeshCount() >= mapStaticPropMeshCapacityLimit) {
-    lastError_ = E_OUTOFMEMORY;
+    lastRefusal_ = E_OUTOFMEMORY;
     return false;
   }
   // T57 measured this line cutting every one of the nine player models at 12000
@@ -400,7 +403,7 @@ bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vec
       // drawn by the last instance update. Refuse, with the reason on the record:
       // ++capacityRefusals is the published "the table was full of things it may
       // not spend" counter, and the caller names the key.
-      lastError_ = E_OUTOFMEMORY;
+      lastRefusal_ = E_OUTOFMEMORY;
       ++entityModelMeshCapacityRefusals_;
       return false;
     }

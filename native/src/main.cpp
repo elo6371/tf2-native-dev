@@ -8462,8 +8462,9 @@ bool outlineVertexExtent = false;
     // population a model belonged to when the table refused it.
     if (!renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
           priority)) {
-      traceFmt("%s: mesh result=refused stage=upload key=%s lastError=0x%08lX evictions=%zu capacityRefusals=%zu",
+      traceFmt("%s: mesh result=refused stage=upload key=%s lastError=0x%08lX refusal=0x%08lX evictions=%zu capacityRefusals=%zu",
         stage, prepared.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()),
+        static_cast<unsigned long>(renderer.lastRefusal()),
         renderer.entityModelMeshEvictions(), renderer.entityModelMeshCapacityRefusals());
       return false;
     }
@@ -12762,9 +12763,10 @@ bool outlineVertexExtent = false;
       const auto& prepared = preparedEntityMeshes[preparedIndex];
       if (!renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
             prepared.priority)) {
-        traceFmt("gpu: model %zu/%zu mesh-refused key=%s lastError=0x%08lX", preparedIndex,
+        traceFmt("gpu: model %zu/%zu mesh-refused key=%s lastError=0x%08lX refusal=0x%08lX", preparedIndex,
           preparedEntityMeshes.size(), prepared.cacheKey.c_str(),
-          static_cast<unsigned long>(renderer.lastError()));
+          static_cast<unsigned long>(renderer.lastError()),
+          static_cast<unsigned long>(renderer.lastRefusal()));
         continue;
       }
       // Stage two of the paint path: decode one (slot, family) at a time so only
@@ -12824,8 +12826,9 @@ bool outlineVertexExtent = false;
       if (!renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
             tf2::native::EntityMeshPriority::WorldProp, true)) {
         ++staticPropMeshesRejected;
-        traceFmt("gpu: static-prop mesh-refused key=%s lastError=0x%08lX",
-          prepared.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()));
+        traceFmt("gpu: static-prop mesh-refused key=%s lastError=0x%08lX refusal=0x%08lX",
+          prepared.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()),
+          static_cast<unsigned long>(renderer.lastRefusal()));
         continue;
       }
       std::size_t painted = 0;
@@ -12869,8 +12872,9 @@ bool outlineVertexExtent = false;
       if (!renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
             prepared.priority)) {
         ++overlayMeshesRejected;
-        traceFmt("gpu: overlay mesh refused key=%s lastError=0x%08lX",
-          prepared.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()));
+        traceFmt("gpu: overlay mesh refused key=%s lastError=0x%08lX refusal=0x%08lX",
+          prepared.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()),
+          static_cast<unsigned long>(renderer.lastRefusal()));
         continue;
       }
       // The body is black and the textures are not. Separate the two halves of
