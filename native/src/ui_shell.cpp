@@ -94,6 +94,41 @@ std::wstring widenAscii(const std::string& text) {
   return wide;
 }
 
+const wchar_t* classDisplayName(std::int32_t cls) {
+  switch (cls) {
+  case 1: return uiText(UiTextId::PanelClassScout);
+  case 2: return uiText(UiTextId::PanelClassSniper);
+  case 3: return uiText(UiTextId::PanelClassSoldier);
+  case 4: return uiText(UiTextId::PanelClassDemoman);
+  case 5: return uiText(UiTextId::PanelClassMedic);
+  case 6: return uiText(UiTextId::PanelClassEngineer);
+  case 7: return uiText(UiTextId::PanelClassHeavy);
+  case 8: return uiText(UiTextId::PanelClassPyro);
+  case 9: return uiText(UiTextId::PanelClassSpy);
+  default: return uiText(UiTextId::PanelClassUnknown);
+  }
+}
+
+std::uint64_t playerRowsSignature(const std::vector<UiShellPlayerRow>& rows,
+    std::int32_t activeEntity) {
+  std::uint64_t hash = 1469598103934665603ull;
+  const auto mix = [&hash](std::uint64_t value) {
+    hash ^= value;
+    hash *= 1099511628211ull;
+  };
+  mix(static_cast<std::uint64_t>(rows.size()));
+  mix(static_cast<std::uint64_t>(static_cast<std::uint32_t>(activeEntity)));
+  for (const auto& r : rows) {
+    mix(static_cast<std::uint64_t>(static_cast<std::uint32_t>(r.entity)));
+    mix(static_cast<std::uint64_t>(static_cast<std::uint32_t>(r.team)));
+    mix(static_cast<std::uint64_t>(static_cast<std::uint32_t>(r.cls)));
+    mix(static_cast<std::uint64_t>(static_cast<std::uint32_t>(r.health)));
+    mix(r.alive ? 1ull : 0ull);
+    for (const unsigned char ch : r.name) mix(static_cast<std::uint64_t>(ch));
+  }
+  return hash;
+}
+
 }  // namespace
 
 HMENU createUiShellMenuBar(const KeyBindTable* keybinds,
@@ -214,7 +249,7 @@ void syncUiShellMenuChecks(HMENU menuBar, const UiShellMenuChecks& checks) {
 bool createUiShellChrome(HWND window, HINSTANCE instance, const KeyBindTable* keybinds,
     const KeyBindTable* secondaryKeybinds, UiShellChrome& chrome, bool fullscreen) {
   if (!window || chrome.active) return false;
-  INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_BAR_CLASSES};
+  INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_BAR_CLASSES | ICC_LISTVIEW_CLASSES};
   InitCommonControlsEx(&icc);
 
   chrome.menuBar = createUiShellMenuBar(keybinds, secondaryKeybinds);
@@ -283,11 +318,47 @@ bool createUiShellChrome(HWND window, HINSTANCE instance, const KeyBindTable* ke
     instance,
     nullptr);
 
+  chrome.playerPanel = CreateWindowExW(
+    0,
+    WC_LISTVIEWW,
+    L"",
+    WS_CHILD | WS_BORDER | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+    0, 0, 0, 0,
+    window,
+    reinterpret_cast<HMENU>(static_cast<INT_PTR>(kUiShellPlayerPanel)),
+    instance,
+    nullptr);
+  if (chrome.playerPanel) {
+    ListView_SetExtendedListViewStyle(chrome.playerPanel,
+      LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    struct ColumnSpec {
+      UiTextId textId;
+      int width;
+    };
+    static constexpr ColumnSpec kCols[] = {
+      {UiTextId::PanelColTeam, 40},
+      {UiTextId::PanelColPlayer, 86},
+      {UiTextId::PanelColClass, 48},
+      {UiTextId::PanelColHealth, 42},
+    };
+    for (int col = 0; col < static_cast<int>(std::size(kCols)); ++col) {
+      LVCOLUMNW lvc{};
+      lvc.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_FMT;
+      lvc.fmt = LVCFMT_LEFT;
+      lvc.cx = kCols[col].width;
+      lvc.pszText = const_cast<LPWSTR>(uiText(kCols[col].textId));
+      SendMessageW(chrome.playerPanel, LVM_INSERTCOLUMNW,
+        static_cast<WPARAM>(col), reinterpret_cast<LPARAM>(&lvc));
+    }
+  }
+
   if (!fullscreen) {
     SetMenu(window, chrome.menuBar);
     DrawMenuBar(window);
   }
   chrome.active = true;
+  chrome.playerPanelPopulated = false;
+  chrome.playerPanelSignature = 0;
   return true;
 }
 
@@ -306,7 +377,13 @@ void destroyUiShellChrome(HWND window, UiShellChrome& chrome) {
     DestroyWindow(chrome.statusBar);
     chrome.statusBar = nullptr;
   }
+  if (chrome.playerPanel) {
+    DestroyWindow(chrome.playerPanel);
+    chrome.playerPanel = nullptr;
+  }
   chrome.active = false;
+  chrome.playerPanelPopulated = false;
+  chrome.playerPanelSignature = 0;
 }
 
 void layoutUiShellChrome(HWND window, UiShellChrome& chrome, const UiShellLayoutPlan& plan) {
@@ -337,6 +414,23 @@ void layoutUiShellChrome(HWND window, UiShellChrome& chrome, const UiShellLayout
       SendMessageW(chrome.statusBar, SB_SETPARTS, 6, reinterpret_cast<LPARAM>(rightEdges));
     }
     ShowWindow(chrome.statusBar, (showBars && sb.h > 0) ? SW_SHOW : SW_HIDE);
+  }
+  const auto& panel = plan.rects[static_cast<std::size_t>(UiShellRegionId::PlayerPanel)];
+  if (chrome.playerPanel) {
+    const bool showPanel = showBars && plan.playerPanelVisible && panel.w > 0 && panel.h > 0;
+    MoveWindow(chrome.playerPanel, panel.x, panel.y, panel.w, panel.h, TRUE);
+    if (showPanel) {
+      const int innerW = (std::max)(40, panel.w - 4);
+      const int wTeam = (std::max)(32, (innerW * 18) / 100);
+      const int wClass = (std::max)(36, (innerW * 22) / 100);
+      const int wHealth = (std::max)(36, (innerW * 20) / 100);
+      const int wPlayer = (std::max)(24, innerW - wTeam - wClass - wHealth);
+      SendMessageW(chrome.playerPanel, LVM_SETCOLUMNWIDTH, 0, static_cast<LPARAM>(wTeam));
+      SendMessageW(chrome.playerPanel, LVM_SETCOLUMNWIDTH, 1, static_cast<LPARAM>(wPlayer));
+      SendMessageW(chrome.playerPanel, LVM_SETCOLUMNWIDTH, 2, static_cast<LPARAM>(wClass));
+      SendMessageW(chrome.playerPanel, LVM_SETCOLUMNWIDTH, 3, static_cast<LPARAM>(wHealth));
+    }
+    ShowWindow(chrome.playerPanel, showPanel ? SW_SHOW : SW_HIDE);
   }
 }
 
@@ -387,6 +481,92 @@ void updateUiShellStatusBar(const UiShellChrome& chrome, const UiShellStatusFiel
   SendMessageW(chrome.statusBar, SB_SETTEXTW, 4, reinterpret_cast<LPARAM>(fxText));
   SendMessageW(chrome.statusBar, SB_SETTEXTW, 5,
     reinterpret_cast<LPARAM>(uiText(UiTextId::StatusHintDefault)));
+}
+
+std::vector<UiShellPlayerRow> buildUiShellPlayerRows(const std::vector<OverviewPlayer>& players) {
+  std::vector<UiShellPlayerRow> rows;
+  rows.reserve(players.size());
+  for (const auto& p : players) {
+    if (p.entity < 0 || (p.team != 2 && p.team != 3)) continue;
+    UiShellPlayerRow row;
+    row.entity = p.entity;
+    row.team = p.team;
+    row.cls = p.cls;
+    row.health = p.healthKnown ? p.health : 0;
+    row.maxHealth = p.maxHealth;
+    row.alive = p.alive;
+    row.name = p.nameKnown && !p.name.empty()
+      ? p.name : ("player " + std::to_string(p.entity));
+    rows.push_back(std::move(row));
+  }
+  std::sort(rows.begin(), rows.end(), [](const UiShellPlayerRow& a, const UiShellPlayerRow& b) {
+    if (a.team != b.team) return a.team < b.team;
+    if (a.cls != b.cls) return a.cls < b.cls;
+    return a.entity < b.entity;
+  });
+  return rows;
+}
+
+bool updateUiShellPlayerPanel(UiShellChrome& chrome, const std::vector<UiShellPlayerRow>& rows,
+    std::int32_t activeEntity) {
+  if (!chrome.active || !chrome.playerPanel) return false;
+  const std::uint64_t sig = playerRowsSignature(rows, activeEntity);
+  if (chrome.playerPanelPopulated && sig == chrome.playerPanelSignature) return false;
+  chrome.playerPanelPopulated = true;
+  chrome.playerPanelSignature = sig;
+
+  SendMessageW(chrome.playerPanel, WM_SETREDRAW, FALSE, 0);
+  SendMessageW(chrome.playerPanel, LVM_DELETEALLITEMS, 0, 0);
+  for (int idx = 0; idx < static_cast<int>(rows.size()); ++idx) {
+    const auto& r = rows[static_cast<std::size_t>(idx)];
+    const wchar_t* teamText = (r.team == 2)
+      ? uiText(UiTextId::PanelTeamRed) : uiText(UiTextId::PanelTeamBlu);
+    LVITEMW item{};
+    item.mask = LVIF_TEXT | LVIF_PARAM | LVIF_STATE;
+    item.iItem = idx;
+    item.pszText = const_cast<LPWSTR>(teamText);
+    item.lParam = static_cast<LPARAM>(r.entity);
+    if (r.entity == activeEntity) {
+      item.state = LVIS_SELECTED | LVIS_FOCUSED;
+      item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+    }
+    const int inserted = static_cast<int>(SendMessageW(
+      chrome.playerPanel, LVM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&item)));
+    if (inserted < 0) continue;
+
+    const std::wstring nameW = widenAscii(r.name);
+    const wchar_t* clsW = classDisplayName(r.cls);
+    wchar_t hpBuf[32]{};
+    if (!r.alive) {
+      _snwprintf_s(hpBuf, _TRUNCATE, L"%s", uiText(UiTextId::PanelStatusDead));
+    } else {
+      _snwprintf_s(hpBuf, _TRUNCATE, L"%d", r.health);
+    }
+
+    auto setCol = [&](int sub, const wchar_t* text) {
+      LVITEMW subItem{};
+      subItem.iSubItem = sub;
+      subItem.pszText = const_cast<LPWSTR>(text);
+      SendMessageW(chrome.playerPanel, LVM_SETITEMTEXTW,
+        static_cast<WPARAM>(inserted), reinterpret_cast<LPARAM>(&subItem));
+    };
+    setCol(1, nameW.c_str());
+    setCol(2, clsW);
+    setCol(3, hpBuf);
+  }
+  SendMessageW(chrome.playerPanel, WM_SETREDRAW, TRUE, 0);
+  return true;
+}
+
+std::int32_t uiShellPlayerPanelEntityAtRow(const UiShellChrome& chrome, int rowIndex) {
+  if (!chrome.active || !chrome.playerPanel || rowIndex < 0) return -1;
+  LVITEMW item{};
+  item.mask = LVIF_PARAM;
+  item.iItem = rowIndex;
+  if (!SendMessageW(chrome.playerPanel, LVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&item))) {
+    return -1;
+  }
+  return static_cast<std::int32_t>(item.lParam);
 }
 
 }  // namespace tf2::native

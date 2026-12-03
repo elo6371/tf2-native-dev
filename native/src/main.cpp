@@ -2974,6 +2974,16 @@ bool requestPlayerSwitch(bool next, const char* source, std::string* reasonOut) 
   if (reasonOut) *reasonOut = reason;
   return accepted;
 }
+
+bool requestFollowPlayerEntity(std::int32_t entity, const char* source) {
+  bool ok = false;
+  if (g_playback.enabled && entity >= 0) {
+    ok = followQueuePush(tf2::native::FollowAction::Select, entity);
+  }
+  traceFmt("ui: shell player-panel select entity=%d source=%s ok=%d",
+    static_cast<int>(entity), source ? source : "-", ok ? 1 : 0);
+  return ok;
+}
 }  // namespace tf2::native::main_internal
 
 // --window-size pins the OUTER window rect for the whole run. The flag is
@@ -3522,6 +3532,22 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       DragFinish(drop);
     }
     return 0;
+  }
+  case WM_NOTIFY: {
+    if (lParam && tf2::native::main_internal::uiShellActive()) {
+      const auto* hdr = reinterpret_cast<const NMHDR*>(lParam);
+      if (hdr->idFrom == static_cast<UINT_PTR>(tf2::native::kUiShellPlayerPanel)
+          && (hdr->code == NM_CLICK || hdr->code == NM_DBLCLK)) {
+        const auto* act = reinterpret_cast<const NMITEMACTIVATE*>(lParam);
+        const std::int32_t entity =
+          tf2::native::main_internal::uiShellPlayerEntityAtRow(act->iItem);
+        if (entity >= 0) {
+          tf2::native::main_internal::requestFollowPlayerEntity(entity, "player-panel");
+        }
+        return 0;
+      }
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
   }
   case WM_COMMAND: {
     // SET-1 (wiring for F): the owned settings panel's one command entry point.

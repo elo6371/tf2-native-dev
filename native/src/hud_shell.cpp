@@ -5,6 +5,8 @@
 // main; its call follows this function, so the order it always ran in is kept.
 #include "main_internal.h"
 
+#include <commctrl.h>
+
 #include <string>
 #include <vector>
 
@@ -15,6 +17,7 @@
 #include "minimap.h"
 #include "playback_state.h"
 #include "spectate_target.h"
+#include "ui_shell.h"
 
 namespace tf2::native::main_internal {
 
@@ -232,6 +235,20 @@ void pushFramePanels(FramePanels& panels) {
             g_analysisResultRows.size());
       }
       g_resultsSelectPending = -1;
+    }
+    updateUiShellPlayers(currentEntityStates, demoNetworkSummary, demoHeader.mapName,
+      g_playback.tick, g_playback.tickRate,
+      g_spectateDirector.focusValid() ? g_spectateDirector.targetIndex() : -1);
+    if (g_cliUiShellSelectPlayer >= 0 && uiShellActive() && uiShellPlayerPanelWindow()) {
+      NMITEMACTIVATE click{};
+      click.hdr.hwndFrom = uiShellPlayerPanelWindow();
+      click.hdr.idFrom = static_cast<UINT_PTR>(tf2::native::kUiShellPlayerPanel);
+      click.hdr.code = NM_CLICK;
+      click.iItem = g_cliUiShellSelectPlayer;
+      click.iSubItem = 0;
+      SendMessageW(window, WM_NOTIFY, static_cast<WPARAM>(click.hdr.idFrom),
+        reinterpret_cast<LPARAM>(&click));
+      g_cliUiShellSelectPlayer = -1;
     }
     hudApplyLive(window, !captureFramePath.empty(), hudOffCli, hudLiveCli,
       demoHeader.mapName,

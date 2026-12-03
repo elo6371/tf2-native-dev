@@ -89,6 +89,24 @@ enum class UiTextId {
   StatusFxOff,
   StatusHintDefault,
 
+  PanelColTeam,
+  PanelColPlayer,
+  PanelColClass,
+  PanelColHealth,
+  PanelTeamRed,
+  PanelTeamBlu,
+  PanelClassUnknown,
+  PanelClassScout,
+  PanelClassSoldier,
+  PanelClassPyro,
+  PanelClassDemoman,
+  PanelClassHeavy,
+  PanelClassEngineer,
+  PanelClassMedic,
+  PanelClassSniper,
+  PanelClassSpy,
+  PanelStatusDead,
+
   Count,
 };
 

@@ -749,6 +749,23 @@ inline const FlagSpec kFeatureFlagTable[] = {
     ++i;
     return true;
   }},
+  {L"--ui-shell-panel", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) { ++g_cliUiShellRejected; return true; }
+    const std::wstring value = arguments[i + 1];
+    if (value == L"on") { g_cliUiShellPlayerPanel = true; ++i; return true; }
+    if (value == L"off") { g_cliUiShellPlayerPanel = false; ++i; return true; }
+    std::fprintf(stderr, "--ui-shell-panel: expected on or off\n");
+    std::fflush(stderr);
+    ++g_cliUiShellRejected;
+    ++i;
+    return true;
+  }},
+  {L"--ui-shell-select-player", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const long parsed = std::wcstol(arguments[++i], nullptr, 10);
+    g_cliUiShellSelectPlayer = parsed < 0 ? -1 : static_cast<int>(parsed);
+    return true;
+  }},
   {L"--hud-font-test", FlagArity::Zero, [](CliParseEnv&, LPWSTR*, int, int&) {
     g_cliHudFontTest = true;
     return true;

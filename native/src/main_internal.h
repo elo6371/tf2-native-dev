@@ -423,6 +423,8 @@ void createNativeUiControls(HWND window, HINSTANCE instance);
 // S2 (docs/UI-SHELL-DESIGN-2026-11-22.md): optional Chrome shell (--ui-shell on).
 inline bool g_cliUiShell = false;
 inline int g_cliUiShellRejected = 0;
+inline bool g_cliUiShellPlayerPanel = true;
+inline int g_cliUiShellSelectPlayer = -1;
 bool uiShellActive();
 bool uiShellPlayerPanelVisible();
 void toggleUiShellPlayerPanel(HWND window, const char* source);
@@ -431,6 +433,12 @@ bool initializeUiShell(HWND window, HINSTANCE instance,
 void refreshUiShellRuntimeUi(HWND window, bool hasDemo, bool minimapOpen,
     bool outlineEnabled, bool paneSplit, bool gameplayFx,
     bool projectileTrajectory, bool bulletTracer, bool cosmetics);
+void updateUiShellPlayers(const std::vector<tf2::native::EntityState>& states,
+    const tf2::native::DemoNetworkSummary& summary, const std::string& mapName,
+    std::int32_t tick, double tickRate, std::int32_t activeEntity);
+std::int32_t uiShellPlayerEntityAtRow(int rowIndex);
+HWND uiShellPlayerPanelWindow();
+bool requestFollowPlayerEntity(std::int32_t entity, const char* source);
 
 // S1 (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md): borderless fullscreen.
 // One implementation for every entry point (Alt+Enter, Esc, --fullscreen, the

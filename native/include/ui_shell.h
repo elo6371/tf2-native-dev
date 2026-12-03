@@ -1,12 +1,14 @@
 #pragma once
 
 #include "keybinds.h"
+#include "map_overview.h"
 #include "native_ui.h"
 
 #include <Windows.h>
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace tf2::native {
 
@@ -15,6 +17,7 @@ namespace tf2::native {
 // controls (4101..4141), logs panel (4301..4306) or settings panel (4401..4409).
 inline constexpr int kUiShellToolbar = 4201;
 inline constexpr int kUiShellStatusBar = 4202;
+inline constexpr int kUiShellPlayerPanel = 4203;
 
 inline constexpr int kMenuFileOpen = 4210;
 inline constexpr int kMenuFileConfirm = 4211;
@@ -96,12 +99,25 @@ struct UiShellStatusFields {
   bool fxEnabled = false;
 };
 
+struct UiShellPlayerRow {
+  std::int32_t entity = -1;
+  std::int32_t team = 0;  // 2 RED, 3 BLU
+  std::int32_t cls = 0;   // 1..9 TF_CLASS_*
+  std::int32_t health = 0;
+  std::int32_t maxHealth = 0;
+  bool alive = true;
+  std::string name;
+};
+
 struct UiShellChrome {
   HMENU menuBar = nullptr;
   HWND toolbar = nullptr;
   HWND statusBar = nullptr;
+  HWND playerPanel = nullptr;
   bool active = false;
-  bool playerPanelVisible = false;
+  bool playerPanelVisible = true;
+  std::uint64_t playerPanelSignature = 0;
+  bool playerPanelPopulated = false;
 };
 
 // Builds the 7-menu Windows menu bar using localized labels from ui_strings and
@@ -131,5 +147,12 @@ void layoutUiShellChrome(HWND window, UiShellChrome& chrome, const UiShellLayout
 // Updates the 6 status-bar sections from `fields`.
 void updateUiShellStatusBar(const UiShellChrome& chrome, const UiShellStatusFields& fields,
     int statusBarWidth);
+
+// S3: builds ordered RED/BLU roster rows from OverviewPlayer input and updates
+// the right-hand WC_LISTVIEWW player panel when rows/selection change.
+std::vector<UiShellPlayerRow> buildUiShellPlayerRows(const std::vector<OverviewPlayer>& players);
+bool updateUiShellPlayerPanel(UiShellChrome& chrome, const std::vector<UiShellPlayerRow>& rows,
+    std::int32_t activeEntity);
+std::int32_t uiShellPlayerPanelEntityAtRow(const UiShellChrome& chrome, int rowIndex);
 
 }  // namespace tf2::native
