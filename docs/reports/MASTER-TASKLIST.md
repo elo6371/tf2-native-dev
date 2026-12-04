@@ -89,6 +89,13 @@
 - **按所有者 14:03 裁决**：本批以**人眼实测**为验收；`verify-all`（43 步）/`verify-release`（21 步）全链仍延后，不作为本批闸门。
 - **发布前剩余**：M2 clean-matte 默认确认（owner）、M3 基线目视（owner）、M4/M5 第二台 Windows（12-05 前）、M6/M7 v0.1.0 正式 Release（12-23~28）；D-21 step 13/28 具名 SKIP 与既有输入/仪器红（不阻断手动体验）。
 
+### 2026-12-04 第三人称武器默认挂载与 pin 重钉
+
+- **默认翻转**（`5201612c`）：`native/src/main.cpp` `playerWeaponAttachEnabled` `false` → `true`。owner 口径：第三人称玩家手上必须有（第三人称）武器，看不到是缺陷不是视角预期；`--player-weapon-attach off` 保留为 A/B 基线。
+- **门禁口径**（`ccfb4a78`）：`class-pixels-check.sh`、A8/A11/A12、`tools/lt-clean-matte-gate.sh` 显式加 `--player-weapon-attach off`（这些 pin 的世界绘制基线是在无挂载语义下抓的，不能让新默认烤进基线）；`third-person-weapon-check.sh` 与 `class-pixels-check.sh` 另加 `--ui-shell off`（沿用 2026-12-03 家族 pin 口径，Win32 外壳 20px 客户区差异曾使 pin 误红）。
+- **像素检查器修正**：`t83-weapon-pixels.py` 按产品实际的正 `biHeight` bottom-up 写盘翻转读行（`native_renderer_capture.cpp:379-382`）；未翻转时 demo 行 `centreShareFromTop` 从脚量起、手部枪被读成腰下枪（`0.832 FAIL`），翻转后 `0.211 PASS`。`synth_checker_test.py` 同步改为 bottom-up 写入并换算 Source 空间坐标。
+- **重钉第 2 步补实现**：`propose-refresh.py` 在仓库中从未存在（2026-11-10 那次在临时目录运行、未提交），本次补 `tools/propose-class-pixel-refresh.py`，从 `entity-id.txt` receipt 重写 4 份 `provenance.json`，并在 receipt 记录的二进制与磁盘 exe 不一致时拒绝写入。
+
 ## 2. 本轮代码与文档审计揪出的阻断缺陷（P0 立即返工清单）
 
 > **2026-11-30 22:30 状态**：本表全部 Phase 1 缺陷（`BUG-LT3-1/2/3`、`BUG-LT4-1/2`、`BUG-LT2-1/2`、`BUG-CH-1`）均已关闭并合入，见 §3；未验证残留见 §3 表下的「待证项」。
