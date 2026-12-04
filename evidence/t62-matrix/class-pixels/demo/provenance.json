@@ -1,12 +1,12 @@
 {
   "schema": "t62-class-pixels-provenance/1",
   "class": "demo",
-  "captured_at": "2026-11-10T17:04:11+08:00",
-  "read_at": "2026-11-10T17:32:44+08:00",
-  "exe_sha256": "c59157617ed1e9d64e4cebc020178e189f761121254308774385d502aea8639a",
-  "exe_sha256_at_capture": "c59157617ed1e9d64e4cebc020178e189f761121254308774385d502aea8639a",
-  "git_head": "9fea1d10f05c6b4ce675ec5282819008848d6d43",
-  "native_tree_sha256": "18f88f18fa8b50437b52df95a3fd0020ab1a9c2b78aa7b813ee73f0529abcdfa",
+  "captured_at": "2026-12-04T11:33:02+08:00",
+  "read_at": "2026-12-04T12:40:29+08:00",
+  "exe_sha256": "8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3",
+  "exe_sha256_at_capture": "8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3",
+  "git_head": "4292fb88a466746ecf2e2dceac8d59ffcd3eb049",
+  "native_tree_sha256": "561824bb107457029c8acaf1646549394cbc4677a9f94384a6f83a7c055edd68",
   "request": {
     "demo": "D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem",
     "tick": 64161,
@@ -21,10 +21,10 @@
     "flags": "--player-animation --world-entity-id"
   },
   "expected_bmp_sha256": {
-    "animated": "68a0e9d97ad182b0a96db08af35e7595c01f39a8264e3bab613a4975ce57aa36",
-    "identity": "148e244a28712f50c5e6711bf8547fcf9d0cd201c62ea5bf216de4d30b572225",
-    "identity-2": "148e244a28712f50c5e6711bf8547fcf9d0cd201c62ea5bf216de4d30b572225",
-    "off": "59dfe0abfdba3e361804579531d50c8f79cbe2e797d05764dca0abb38ffe1592"
+    "animated": "5b7ebb2b41c8bd287e41c044f6d9e0d13e13b8c0c7ea3b851ef709a5a953b336",
+    "identity": "f1653219ac2c5d0bbc70f4ca0478cc89e24f865994c8b917435043b55aab002f",
+    "identity-2": "f1653219ac2c5d0bbc70f4ca0478cc89e24f865994c8b917435043b55aab002f",
+    "off": "040154726f20aabb6b56c9a2b6bf692976bf890bb55f3573e40812b71aa4be4b"
   },
   "identity": {
     "ent": 5,
@@ -33,12 +33,13 @@
   },
   "fields": {
     "captured_at": "mtime of entity-id.txt in this directory",
-    "exe_sha256": "binary measured by the pin-provenance refresh; T4 re-ran the demo frame with it and reproduced these BMPs byte-for-byte",
-    "exe_sha256_at_capture": "value the capture log itself recorded; historical, asserted by nothing",
-    "git_head": "t91 HEAD when the pin was re-verified (see read_at)",
-    "native_tree_sha256": "sha256 of 'git ls-tree -r HEAD -- native' output at git_head, so a reader can tell which native/ tree the re-verification ran against",
-    "expected_bmp_sha256": "asserted against the files by pin-provenance-check.sh",
-    "identity": "the class body the identity frame was judged on"
+    "exe_sha256": "the binary that produced these pins; equals exe_sha256_at_capture because the refresh refuses a ledger whose binary is no longer on disk",
+    "exe_sha256_at_capture": "value the capture receipt recorded in the same run that wrote the BMPs; asserted by pin-provenance-check.sh A18/A19",
+    "git_head": "HEAD when the pins were re-verified; pin-provenance-check.sh A20 re-hashes native/ at this commit",
+    "native_tree_sha256": "sha256 of 'git ls-tree -r <git_head> -- native' output, so a reader can tell which native/ tree the re-verification ran against",
+    "expected_bmp_sha256": "asserted against the files by pin-provenance-check.sh A14 and against the receipt by A18",
+    "identity": "the class body the identity frame was judged on",
+    "request": "the drive request copied out of the receipt: which demo, which tick, speed, camera and the flags that DRIVE the frame. The launch itself also pins --ui-shell off and --player-weapon-attach off (class-pixels-check.sh run_frame) so the frames stay shell-free and weapon-free like the baseline; those two are capture hygiene, not part of the drive set the animated/off pair is defined by."
   },
-  "notes": "exe_sha256 is the binary that produced these pins at read_at and is the binary pin-provenance re-measures; git_head/native_tree_sha256 are measured at the same moment. The pin bytes were re-captured by class-pixels-check.sh at captured_at; the 2026-11-07 bytes no longer match after the world-drawing changes merged on 2026-11-09 (see the re-pin commit message)."
+  "notes": "expected_bmp_sha256 and request are copied out of entity-id.txt, the receipt written in the same run; git_head and native_tree_sha256 are measured in the repository at refresh time. Re-run class-pixels-check.sh before this tool: a ledger refreshed against a receipt from another binary is exactly what A18 refuses."
 }

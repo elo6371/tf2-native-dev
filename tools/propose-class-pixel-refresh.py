@@ -196,11 +196,18 @@ def main(argv):
                 problems.append("%s: %s.bmp does not hash to the receipt value" % (cls, tag))
                 break
         else:
+            # The FIRST BODY line, which is the subject: t61 prints the bodies
+            # largest mask first, and a frame may carry more than one body (the
+            # Scout reframe also shows a Soldier in a corner). pin-provenance-check
+            # A19 reads the receipt's first BODY line too, so taking the last one
+            # here wrote a ledger that named the wrong body and the two channels
+            # disagreed -- which is exactly what A19 exists to catch.
             body = None
             with open(os.path.join(here, "entity-id.txt"), "r", encoding="utf-8", errors="replace") as fh:
                 for line in fh:
                     if line.startswith("BODY "):
                         body = line.rstrip("\r\n")
+                        break
             ident = {"ent": None, "model": None,
                      "capture_twice_byte_identical": got["bmp"]["identity"] == got["bmp"]["identity-2"]}
             if body:
