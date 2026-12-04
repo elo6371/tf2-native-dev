@@ -749,8 +749,10 @@ inline const FlagSpec kFeatureFlagTable[] = {
     ++i;
     return true;
   }},
-  // D2D step 2 (owner 2026-12-03): opt-in Direct2D startup shell. OFF is the
-  // shipped default; --ui-shell-legacy names the Win32 shell so A/B is explicit.
+  // D2D step 2 (owner 2026-12-03): Direct2D startup shell, opt-in then, the
+  // default since owner 2026-12-04. "off" still works and is now the shortest way
+  // to ask for the Win32 shell; --ui-shell-legacy names the same shell so A/B
+  // stays explicit.
   {L"--ui-shell-d2d", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
     if (i + 1 >= argumentCount) { ++g_cliUiShellD2dRejected; return true; }
     const std::wstring value = arguments[i + 1];

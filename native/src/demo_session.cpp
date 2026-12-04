@@ -310,7 +310,15 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           playerNames.reserve(overview.players.size());
           for (const tf2::native::OverviewPlayer& player : overview.players) {
             if (player.name.empty()) continue;  // a row without a name stays nameless
-            playerNames.push_back(tf2::native::UiPlayerName{player.entity, player.name});
+            tf2::native::UiPlayerName row;
+            row.entity = player.entity;
+            row.name = player.name;
+            row.team = player.team;
+            row.cls = player.cls;
+            row.health = player.health;
+            row.maxHealth = player.maxHealth;
+            row.alive = player.alive;
+            playerNames.push_back(row);
           }
           nativeUi.setPlayerNames(playerNames);
           traceFmt("analysis: projection integrity=%d backwards=%zu clockJumps=%zu anomalies=%zu kills=%zu rounds=%zu names=%zu",

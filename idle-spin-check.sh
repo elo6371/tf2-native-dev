@@ -202,8 +202,12 @@ run_sample() {
   # leaving an old CSV that makes a failed child process look like a fresh run.
   # Truncation is enough and guarantees a stale file cannot satisfy the gate.
   : > "$csv" || { echo "FAIL cannot truncate metrics file: $csv" >&2; return 1; }
+  # --hidden-window is the scripted marker every sampling gate carries: it also
+  # keeps the run on the Win32 shell, which is what --ui-shell-d2d turning default
+  # (owner 2026-12-04) would otherwise change under this gate's feet.
   "$EXE" --tf-root "$TF" --audio-device "$AUDIO_DEVICE" \
     --settings-file "$ISO_SETTINGS" --ui-settings-file "$ISO_UI" \
+    --hidden-window \
     "$@" \
     --metrics-file "$csv" > "$log" 2>&1 &
   local pid=$!

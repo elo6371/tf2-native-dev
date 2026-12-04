@@ -108,6 +108,12 @@ void hudSetTimelineReviewView(const tf2::native::TimelineReviewView& view);
 // Which of the banner's five buttons the point is on; kTimelineReviewButtonCount when none.
 int hudTimelineReviewButtonAt(int clientX, int clientY);
 
+// Step 4: the D2D workspace paints the same tracks, marks and banner this file
+// composes for the HUD, so it reads them back instead of building a second copy.
+const std::vector<tf2::native::TimelineHudAnomaly>& hudTimelineAnomalies();
+tf2::native::TimelineHudFocus hudTimelineFocus();
+tf2::native::TimelineHudView hudTimelineView();
+
 void hudSetTimelineMotionCensus(const tf2::native::DemoMotionCensus& census);
 void hudSetTimelineFollowEntity(std::int32_t entity);
 

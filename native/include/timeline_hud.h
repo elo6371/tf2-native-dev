@@ -29,6 +29,15 @@ namespace tf2::native {
 
 // The team colours are shared with the minimap: the strip and the minimap sit in the
 // same frame and must agree on what RED looks like, so there is one definition.
+// The strip's own footprint, exported because a second shell (the D2D workspace)
+// has to reserve exactly this band at the bottom of the client: if the two
+// disagreed by a pixel the tracks and the picture above them would drift apart.
+inline constexpr float kTimelineStripHeight = 76.0f;
+inline constexpr float kTimelineStripMargin = 12.0f;
+// The review banner's own height, exported for the same reason: the D2D workspace
+// reserves a row for it directly above the strip.
+inline constexpr float kTimelineReviewBarHeight = 22.0f;
+
 inline constexpr float kTeamRedColour[4] = {0.90f, 0.20f, 0.18f, 1.0f};
 inline constexpr float kTeamBluColour[4] = {0.20f, 0.42f, 0.95f, 1.0f};
 inline constexpr float kTeamNeutralColour[4] = {0.92f, 0.90f, 0.85f, 1.0f};

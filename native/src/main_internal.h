@@ -441,10 +441,12 @@ void createNativeUiControls(HWND window, HINSTANCE instance);
 // S2/S6 (docs/UI-SHELL-DESIGN-2026-11-22.md): Chrome shell defaults ON (--ui-shell off restores legacy layout).
 inline bool g_cliUiShell = true;
 inline int g_cliUiShellRejected = 0;
-// D2D step 2 (owner 2026-12-03): --ui-shell-d2d on|off defaults OFF, and
-// --ui-shell-legacy names the existing Win32 shell for A/B. Asking for both is
-// refused by resolveShellMode() before a window is created.
-inline bool g_cliUiShellD2d = false;
+// D2D step 2 (owner 2026-12-03) shipped it opt-in; owner 2026-12-04 made it the
+// default, so the launcher's own relaunch no longer has to re-state the switch.
+// --ui-shell-legacy names the existing Win32 shell for A/B, and --ui-shell-d2d
+// off does the same thing; asking for both D2D and legacy is refused by
+// resolveShellMode() before a window is created.
+inline bool g_cliUiShellD2d = true;
 inline int g_cliUiShellD2dRejected = 0;
 inline bool g_cliUiShellLegacy = false;
 inline bool g_cliUiShellPlayerPanel = true;

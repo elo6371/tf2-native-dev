@@ -17,8 +17,8 @@ namespace {
 // draw there, and the curve cannot use the 12 px the exception lane left free because the
 // RED ticks draw through those rows -- a bar over the threshold and a RED kill would be the
 // same red in the same band.
-constexpr float kMargin = 12.0f;
-constexpr float kStripHeight = 76.0f;
+constexpr float kMargin = kTimelineStripMargin;
+constexpr float kStripHeight = kTimelineStripHeight;
 constexpr float kAnomalyLaneTop = 20.0f;
 constexpr float kAnomalyLaneHeight = 6.0f;
 constexpr float kAnomalyHintHeight = 2.0f;
@@ -623,7 +623,7 @@ constexpr float kReviewButtonHoldColour[4] = {0.55f, 0.72f, 0.92f, 0.96f};
 
 // The banner sits at the top of the client, above the strip and its layers: 22 px is one
 // 14 px line with 4 px of breathing room top and bottom.
-constexpr float kReviewBarHeight = 22.0f;
+constexpr float kReviewBarHeight = kTimelineReviewBarHeight;
 constexpr float kReviewBarTop = 6.0f;
 constexpr float kReviewButtonW = 74.0f;
 constexpr float kReviewButtonH = 16.0f;

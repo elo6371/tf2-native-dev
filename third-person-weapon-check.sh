@@ -106,6 +106,29 @@ SIDE_DISTANCE=250
 # pixels pass would be tuning the gate to the answer.
 SIDE_YAW=${T83_WEAPON_SIDE_YAW:-45.0}
 
+# --- WINDOW PIN: the capture has a size, and this gate now says which one -----
+# Measured 2026-12-04 (this gate, scout/attached): the FIRST capture of the run
+# came out 2560x1417 while every later capture of the SAME request came out
+# 1264x681 -- same exe, same argv, same demo tick, same camera. The hidden window
+# had been resized to the monitor work area before the frame was read, so the two
+# "identical" attached captures were compared across two window sizes and the
+# determinism assertion fired on a geometry difference, not on a rendering one.
+# The same defect is already recorded twice in this suite: minimap-hud-check.sh
+# (2026-11-23: on.bmp 1264x681 against offbase.bmp 2560x1417, same exe and argv)
+# and outline-check.sh (2026-11-07: a speed=1 capture at 2560x1417 against
+# 1264x681 for every other run).
+#   TF2_NATIVE_WINDOW_SIZE (exported above) only pins the rect the window is
+# CREATED with; it does not stop a later WM_GETMINMAXINFO/WM_DPICHANGED from
+# resizing the frame. --window-size pins the same rect AND sets the product's
+# g_windowSizePinned, which is what makes the DPI handler REFUSE the
+# system-suggested rect. So the launch below names the size instead of relying on
+# the environment, and every capture's size is asserted rather than assumed.
+WINDOW_PIN=${T83_WEAPON_WINDOW_PIN:-1280x720}
+# 1280x720 outer is 1264x681 client at 96 dpi: that is the size every pin in
+# evidence/t62-matrix/class-pixels was measured at, so a run that lands anywhere
+# else cannot be compared to them by sha256 no matter how right the pixels look.
+FRAME_SIZE=${T83_WEAPON_FRAME_SIZE:-1264x681}
+
 fail=0
 say_fail() { echo "  FAIL $*"; fail=1; }
 sha_of() {
@@ -146,17 +169,50 @@ want_phase() {
   esac
 }
 
+# capture_size_of <trace>: the "WxH" the product says it captured at, or empty.
+# Read from the line the product prints for the frame it actually wrote, not from
+# the created rect: those two disagreed on 2026-12-04 and only this one describes
+# the BMP that is about to be hashed.
+capture_size_of() {
+  grep -a "capture: frame " "$1" 2>/dev/null | tail -1 |
+    sed -n 's/.*width=\([0-9]*\) height=\([0-9]*\).*/\1x\2/p'
+}
+
+# frame_size_of <summary file>: the "WxH" recorded for the frame that was written,
+# or empty when the summary predates the size line. The trace itself is deleted
+# after the window is cut out of it, so the summary is the copy that survives.
+frame_size_of() {
+  [ -f "$1" ] || return 0
+  grep -a '^frame: size=' "$1" 2>/dev/null | tail -1 |
+    sed -n 's/^frame: size=\([0-9]*x[0-9]*\) .*/\1/p'
+}
+
 # run_frame_until_phase <dir> <tag> <wantPhase|-> <tick> <eyeX> <eyeY> <eyeZ> <pitch> <yaw> <flags...>
 # The same request repeated in a NEW process until it lands on <wantPhase>, the
 # attempt budget runs out, or <wantPhase> is '-'. Leaves the last attempt's files
 # in <dir> and prints ONE line on stdout:  rc frameTick sceneTick phase attempts
 run_frame_until_phase() {
   local dir="$1" tag="$2" want="$3"; shift 3
-  local attempt=1 out rc ft st ph
+  local attempt=1 out rc ft st ph size
   while : ; do
     out=$(run_frame "$dir" "$tag" "$@")
     read -r rc ft st <<<"$out"
     ph=$(phase_of "$dir" "$tag")
+    size=$(frame_size_of "$dir/$tag.summary")
+    # GEOMETRY FIRST, then phase. A capture of the wrong size is not a comparison
+    # at all -- and on 2026-12-04 one came out 2560x1417 in a run whose every
+    # later capture of the same request was 1264x681, so "retry until it is
+    # comparable" is the honest response, with the same bounded budget and the
+    # same loud report when the budget runs out.
+    if [ -n "$size" ] && [ "$size" != "$FRAME_SIZE" ]; then
+      if [ "$attempt" -ge "$PHASE_ATTEMPTS" ]; then
+        echo "  GEOMETRY $tag: landed ${size:-<no size line>} on every one of $attempt attempt(s), wanted $FRAME_SIZE" >&2
+        break
+      fi
+      attempt=$((attempt + 1))
+      echo "  RETRY $tag: frame came out ${size:-<no size line>}, wanted $FRAME_SIZE (attempt $attempt of $PHASE_ATTEMPTS)" >&2
+      continue
+    fi
     [ "$want" = "-" ] && break
     [ -z "$want" ] && break
     [ "$ph" = "$want" ] && break
@@ -230,6 +286,7 @@ run_frame() {
   rm -f "$bmp" "$trace"
   TF2_NATIVE_TRACE="$trace" timeout 1200 "$PRODUCT" \
     --tf-root "$TF" --hidden-window --audio-disabled --ui-shell off \
+    --window-size "$WINDOW_PIN" \
     --settings-file "$TP_SETTINGS" --ui-settings-file "$TP_UI" \
     --demo "$DEMO" --capture-tick "$tick" --playback-speed "$SPEED" \
     --capture-frame "$bmp" \
@@ -279,6 +336,10 @@ run_frame() {
     grep -a 'animsum:' "$dir/$tag.capture.txt" 2>/dev/null | tail -1
     grep -a 'weaponAttach: ' "$dir/$tag.capture.txt" 2>/dev/null
     cat "$dir/$tag.entity.txt" 2>/dev/null
+    # The size the frame was READ at, not the size the window was created at.
+    # A BMP of another size cannot be hashed against a pin, so this line is what
+    # lets the row say "geometry" instead of "rendering" when they disagree.
+    echo "frame: size=$(capture_size_of "$trace") pinned=$WINDOW_PIN"
     echo "frame: bmp=$tag.bmp sha256=$(sha_of "$bmp")"
     echo "frame: product sha256=$PRODUCT_SHA"
     echo "frame: request demo=$DEMO tick=$tick speed=$SPEED camera=$eyeX,$eyeY,$eyeZ,$pitch,$yaw flags=$*"
@@ -306,6 +367,7 @@ attach_ok=0            # rows that held a weapon AND painted it at the hand
 refused_ok=0           # rows where the recording gives the class no weapon at all
 baseline_ok=0
 phase_ok=0             # rows whose every capture sat in the baseline frame's phase
+geometry_ok=0          # rows whose every capture came out at the pinned frame size
 pixels_ok=0
 # W2 (2026-11-25): the rows come from an in-memory array, never from fd 0.
 # This loop used to read "$TARGETS" on stdin, and every child in the capture
@@ -396,6 +458,25 @@ for __row in "${TARGET_ROWS[@]}"; do
   echo "    sha attached=$ON_SHA attached-2=$ON2_SHA"
   echo "    sha identity=$ID_SHA baseline(identity)=$BASE_ID_SHA"
   echo "    sha identity-attached=$IA_SHA"
+
+  # 0a. GEOMETRY FIRST: every capture of this row has to be the size the pins were
+  #     measured at, because every comparison below is a byte comparison. Measured
+  #     2026-12-04 on this gate: scout/attached came out 2560x1417 while its own
+  #     repeat came out 1264x681, and the determinism assertion fired on that
+  #     difference and reported it as non-deterministic rendering. It is not a
+  #     rendering finding; it is the window, and it is named here.
+  row_geometry=1
+  for pair in "off:off" "attached:attached" "attached-2:attached-2" \
+              "identity:identity" "identity-attached:identity-attached"; do
+    size_tag=${pair%%:*}
+    size_seen=$(frame_size_of "$dir/${pair##*:}.summary")
+    if [ "$size_seen" = "$FRAME_SIZE" ]; then
+      continue
+    fi
+    row_geometry=0
+    say_fail "$CLASS: the $size_tag capture came out ${size_seen:-<no size line>}, not $FRAME_SIZE (window pinned to $WINDOW_PIN): the frame has the wrong shape, so it is not comparable to the pins"
+  done
+  [ "$row_geometry" = "1" ] && geometry_ok=$((geometry_ok + 1))
 
   # 1. off, and the identity pass with the flag absent, are the baseline.
   if [ "$BASE_OFF_SHA" = "<none>" ]; then
@@ -587,6 +668,7 @@ N3_LOG="$OUT/negative-flag.log"
 N3_BMP="$OUT/n3-refused.bmp"
 rm -f "$N3_BMP"
 "$PRODUCT" --tf-root "$TF" --hidden-window --audio-disabled \
+  --window-size "$WINDOW_PIN" \
   --settings-file "$TP_SETTINGS" --ui-settings-file "$TP_UI" \
   --demo "$DEMO" --capture-tick 0 --playback-speed "$SPEED" \
   --capture-frame "$N3_BMP" \
@@ -618,7 +700,7 @@ echo "==========================================================================
 # it counts rows whose five captures all landed on the phase the baseline frame
 # was taken in, i.e. rows where "off is the baseline" and "on twice is the same
 # frame" are statements about the product rather than about the replay clock.
-echo "cases=$cases phase-pinned=$phase_ok attached-deterministic=$attach_det_ok off-is-baseline=$baseline_ok attach-row=$attach_ok refused-row=$refused_ok weapon-pixels=$pixels_ok"
+echo "cases=$cases frame-size=$geometry_ok phase-pinned=$phase_ok attached-deterministic=$attach_det_ok off-is-baseline=$baseline_ok attach-row=$attach_ok refused-row=$refused_ok weapon-pixels=$pixels_ok"
 if [ "$fail" = "0" ] && [ "$cases" -gt 0 ]; then
   echo "THIRD-PERSON-WEAPON=PASS"
 else

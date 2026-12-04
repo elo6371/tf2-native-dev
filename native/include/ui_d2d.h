@@ -1,8 +1,10 @@
 #pragma once
 // Owner ruling 2026-12-03 (task list item 16, plan B): the Direct2D self-drawn
 // shell. Step 2 is the infrastructure plus the 940x640 startup window from
-// docs/design-previews/09-1; the workspace and the analysis-list binding are
-// later steps.
+// docs/design-previews/09-1. Step 4 is the workspace: the five tracks over the
+// playback surface (docs/design-previews/09-3), the player panel, and the
+// per-anomaly review banner, all painted from the same pure composers the HUD
+// path already uses so the two shells cannot disagree about what a tick means.
 //
 // This header carries two layers:
 //
@@ -28,6 +30,11 @@
 #include <vector>
 
 #include "native_ui.h"
+// The workspace draws the timeline strip, the review banner and the player
+// panel. Those composers are pure (no D3D, no window, no renderer) and already
+// shared with the HUD path, so the shell reads them rather than keeping a second
+// copy of the geometry that a click would then disagree with.
+#include "timeline_hud.h"
 
 struct ID3D11Device;
 struct ID3D11DeviceContext;
@@ -36,29 +43,35 @@ struct IDXGISwapChain;
 namespace tf2::native {
 
 // ---------------------------------------------------------------------------
-// Mode gating (owner ruling: --ui-shell-d2d on|off, default off; the Win32 shell
-// stays reachable with --ui-shell-legacy during the transition).
+// Mode gating (owner ruling 2026-12-04: D2D is the DEFAULT shell; the Win32
+// shell stays reachable with --ui-shell-legacy, and --ui-shell-d2d on|off still
+// names either side explicitly).
 // ---------------------------------------------------------------------------
 enum class ShellMode { LegacyWin32 = 0, D2D = 1 };
 
 struct ShellModeRequest {
-  bool d2dOn = false;
+  // Tri-state on purpose. "--ui-shell-d2d on/off" was the shipped spelling and
+  // has to keep meaning what it says; what changed is only what "said nothing"
+  // resolves to, and a bool default cannot tell "off" from "absent".
+  enum class D2dAsk { Unstated = 0, On, Off };
+  D2dAsk d2d = D2dAsk::Unstated;
   bool legacyOn = false;
   bool hiddenWindow = false;   // --hidden-window: scripted capture path
   bool capturePath = false;    // any --capture-* switch
 };
 
 struct ShellModeDecision {
-  ShellMode mode = ShellMode::LegacyWin32;
+  ShellMode mode = ShellMode::D2D;
   bool valid = true;
-  // Stable names gates can parse: "default", "d2d", "legacy", "scripted",
-  // "conflict".
-  const char* reason = "default";
+  // Stable names gates can parse: "default", "d2d", "d2d-default", "legacy",
+  // "scripted", "conflict".
+  const char* reason = "d2d-default";
 };
 
-// D2D is opt-in. A scripted run (hidden window or any capture switch) never
-// enters D2D, because those paths are the existing byte-pinned ones. Asking for
-// both D2D and legacy is a refusal, not a precedence rule.
+// A scripted run (hidden window or any capture switch) never enters D2D, because
+// those paths are the byte-pinned ones. Asking for both D2D and legacy is a
+// refusal, not a precedence rule. --ui-shell-d2d off is honoured: it is the only
+// way left to ask for the Win32 shell without also naming --ui-shell-legacy.
 ShellModeDecision resolveShellMode(const ShellModeRequest& request);
 const char* shellModeName(ShellMode mode);
 
@@ -107,6 +120,14 @@ struct UiRectF {
       && right() <= outer.right() + 0.01f && bottom() <= outer.bottom() + 0.01f;
   }
 };
+
+// Step 4: the workspace chrome. Sizes are in DIPs and multiply by the client's
+// DPI scale, like every other rect here.
+inline constexpr float kTimelineReviewBarGap = 4.0f;
+inline constexpr float kWorkspacePlayerPanelWidth = 260.0f;
+inline constexpr float kWorkspacePlayerPanelMaxHeight = 420.0f;
+inline constexpr float kWorkspacePlayerListTop = 30.0f;
+inline constexpr float kWorkspacePlayerRowHeight = 22.0f;
 
 constexpr float kStartupDesignWidth = 940.0f;
 constexpr float kStartupDesignHeight = 640.0f;
@@ -302,12 +323,91 @@ struct WorkspaceLayout {
   UiRectF title;
   UiRectF status;
   UiRectF hint;
+  // Step 4: the picture under the bar. The player column is on the right, the
+  // review banner and the five-track strip share the band left of it. Each of
+  // the three is invalid when the client is too short to hold it, and the
+  // painter then leaves that part out instead of drawing a sliver: a strip with
+  // no room for a tick axis is worse than no strip.
+  UiRectF playerPanel;
+  UiRectF reviewBar;
+  UiRectF strip;
 };
 
-// The minimal workspace frame: one top bar over the existing D3D playback
-// surface (the five tracks are the next step). Every rect is inside the client.
+// The workspace frame: one top bar over the existing D3D playback surface, the
+// player column on the right, and (when the client is tall enough) the review
+// banner over the five tracks at the bottom. Every rect is inside the client.
 WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeight,
     float dpiScale);
+
+// ---------------------------------------------------------------------------
+// Step 4: the workspace data, and the geometry composed from it.
+//
+// The split mirrors the HUD path: the product hands over the reports it already
+// built (the match timeline, the anomaly list, the review machine view, the
+// player table) and the shell turns them into rectangles. Every composer used
+// here is the one the HUD path uses, so a click and a red block cannot disagree
+// about which tick they are on.
+// ---------------------------------------------------------------------------
+struct D2dPlayerRow {
+  std::int32_t entity = -1;
+  std::int32_t team = 0;  // the demo own numbering: 2 RED, 3 BLU, else unknown
+  std::int32_t cls = 0;   // 1..9, the demo's class index
+  std::int32_t health = 0;
+  std::int32_t maxHealth = 0;
+  bool alive = true;
+  std::string name;
+};
+
+struct D2dWorkspaceInput {
+  // valid = false leaves the tracks off the picture (no demo loaded, or a
+  // recording whose timeline could not be built).
+  MatchTimelineReport timeline;
+  std::vector<TimelineHudAnomaly> anomalies;
+  TimelineHudFocus focus;
+  TimelineHudView view;  // the follow-only layers, derived by the product
+  TimelineReviewView review;
+  std::vector<D2dPlayerRow> players;
+  // Playback ticks, not server ticks: the strip converts with the report own
+  // serverToEntryOffset, exactly as the HUD compositions do.
+  std::int32_t playheadPlaybackTick = -1;
+  std::int32_t followedEntity = -1;
+};
+
+struct D2dWorkspaceModel {
+  bool tracksVisible = false;
+  TimelineHudStrip strip;  // composed in CLIENT pixels, placed inside layout.strip
+  TimelineReviewOverlay review;  // placed in layout.reviewBar when the banner draws
+  std::vector<D2dPlayerRow> players;
+  std::int32_t followedEntity = -1;
+  // The strip reports server ticks; playback runs on entry ticks. Carrying the
+  // report's own offset keeps the conversion beside the geometry it belongs to.
+  std::int32_t serverToEntryOffset = 0;
+};
+
+// Pure: no device, no window. The probe asserts it at 96/144/192 DPI.
+void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& layout,
+    D2dWorkspaceModel& model);
+
+// The player rows rectangles, top to bottom in player order. Drawing and hit
+// testing both call this, so a click lands on the row the pixels show.
+std::vector<UiRectF> workspacePlayerRows(const WorkspaceLayout& layout,
+    std::size_t playerCount);
+
+enum class D2dWorkspaceHitKind {
+  None = 0,
+  StripTick,     // a point on the tick axis; serverTick carries the tick
+  ReviewButton,  // index = the TimelineReviewButton index
+  PlayerRow,     // index = the row position in D2dWorkspaceModel::players
+};
+
+struct D2dWorkspaceHit {
+  D2dWorkspaceHitKind kind = D2dWorkspaceHitKind::None;
+  int index = -1;
+  std::int32_t serverTick = -1;
+};
+
+D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
+    const D2dWorkspaceModel& model, float x, float y);
 
 // ---------------------------------------------------------------------------
 // Hit testing (physical pixels, the same rectangles drawing uses).
@@ -360,6 +460,21 @@ struct D2dRuntimeCallbacks {
   // only on true, so a refused click cannot leave a blank picture claiming to
   // play.
   bool (*activateRow)(void* user, std::size_t index) = nullptr;
+
+  // Step 4: the workspace. The product fills `input` from the reports it already
+  // built (the same ones the HUD path reads) and the shell composes the tracks.
+  void (*workspaceData)(void* user, D2dWorkspaceInput& input) = nullptr;
+  // A point on the tick axis, in PLAYBACK ticks. The product scrubs, exactly as
+  // a click on the HUD strip does, and answers whether the transport took it.
+  bool (*seekTick)(void* user, std::int32_t playbackTick) = nullptr;
+  // A player row clicked: follow that entity. -1 means stop following.
+  void (*followEntity)(void* user, std::int32_t entity) = nullptr;
+  // The review banner five buttons (TimelineReviewButton): prev / replay / next /
+  // auto / exit. Kept as one callback so the shell never owns the machine.
+  void (*reviewAction)(void* user, int button) = nullptr;
+  // Plain toggle: open the review at the current tick, or stop it. The product
+  // keeps the seek offset and the anomaly list, so the shell only asks.
+  void (*toggleReview)(void* user) = nullptr;
 };
 
 class D2dShellRuntime {

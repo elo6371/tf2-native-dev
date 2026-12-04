@@ -502,42 +502,241 @@ void checkIntegrityAndStages() {
   check(!empty.valid, "a zero-sized workspace is invalid");
 }
 
+// Step 4: the picture under the bar. These are the readings the painters and the
+// click handlers both consume, so a probe here is what keeps a click on the tick
+// the user saw: the same strip, composed once, hit tested again.
+tf2::native::MatchTimelineReport syntheticTimeline() {
+  tf2::native::MatchTimelineReport report;
+  report.valid = true;
+  report.serverToEntryOffset = 1000;
+  report.firstServerTick = 1000;
+  report.lastServerTick = 13000;
+  tf2::native::MatchTimelineRound first;
+  first.index = 0;
+  first.startServerTick = 1000;
+  first.winServerTick = 6000;
+  first.winTeam = 2;
+  first.endServerTick = 7000;
+  first.closed = true;
+  first.kills = 4;
+  tf2::native::MatchTimelineRound second;
+  second.index = 1;
+  second.startServerTick = 7000;
+  second.endServerTick = 13000;
+  second.kills = 3;
+  report.rounds = {first, second};
+  report.roundStarts = 2;
+  report.roundWins = 1;
+  report.roundsWithWinTeam = 1;
+  report.killCount = 7;
+  report.killsWithTeam = 7;
+  for (int index = 0; index < 7; ++index) {
+    tf2::native::MatchTimelineKill kill;
+    kill.serverTick = 1500 + index * 1600;
+    kill.playbackTick = kill.serverTick - report.serverToEntryOffset;
+    kill.roundIndex = index < 4 ? 0 : 1;
+    kill.attackerTeam = index % 2 == 0 ? 2 : 3;
+    kill.weapon = "tf_projectile_rocket";
+    report.kills.push_back(kill);
+  }
+  return report;
+}
+
+void checkWorkspace() {
+  using tf2::native::D2dPlayerRow;
+  using tf2::native::D2dWorkspaceHitKind;
+  using tf2::native::D2dWorkspaceInput;
+  using tf2::native::D2dWorkspaceModel;
+  using tf2::native::UiRectF;
+
+  const unsigned dpis[] = {96u, 144u, 192u};
+  const tf2::native::MatchTimelineReport timeline = syntheticTimeline();
+  for (const unsigned dpi : dpis) {
+    const float scale = static_cast<float>(dpi) / 96.0f;
+    const unsigned width = static_cast<unsigned>(std::ceil(940.0f * scale));
+    const unsigned height = static_cast<unsigned>(std::ceil(640.0f * scale));
+    const auto layout = tf2::native::computeWorkspaceLayout(width, height, scale);
+    check(layout.valid, "workspace layout is valid at every DPI");
+    // The band under the bar: the strip keeps its own height, the banner sits
+    // above it, and neither may reach into the bar or off the client.
+    check(layout.strip.valid(), "the track strip has a band at every DPI");
+    check(layout.reviewBar.valid(), "the review banner has a band at every DPI");
+    check(layout.reviewBar.bottom() <= layout.strip.y + 0.01f,
+      "the banner sits above the strip");
+    check(layout.strip.y >= layout.topBar.bottom() - 0.01f,
+      "the strip starts below the bar");
+    check(layout.strip.bottom() <= static_cast<float>(height),
+      "the strip stays on the client");
+    check(almostEqual(layout.strip.h, tf2::native::kTimelineStripHeight * scale),
+      "the strip keeps its own height");
+    check(layout.playerPanel.valid(), "the player column is placed");
+    check(noOverlap(layout.playerPanel, layout.topBar)
+        || layout.playerPanel.y >= layout.topBar.bottom() - 0.01f,
+      "the player column sits below the bar");
+    check(layout.playerPanel.right() <= static_cast<float>(width) + 0.01f,
+      "the player column stays on the client");
+
+    D2dWorkspaceInput input;
+    input.timeline = timeline;
+    input.playheadPlaybackTick = 2000;
+    input.players = {D2dPlayerRow{1, 2, 1, 125, 125, true, "alpha"},
+      D2dPlayerRow{2, 3, 5, 80, 125, true, "beta"}};
+    D2dWorkspaceModel model;
+    tf2::native::composeWorkspace(input, layout, model);
+    check(model.tracksVisible, "a valid timeline produces a visible strip");
+    check(!model.strip.primitives.empty(), "the strip carries primitives to paint");
+    check(model.strip.y >= layout.topBar.bottom() - 0.01f,
+      "the composed strip is placed below the bar, not at the client bottom");
+    check(almostEqual(model.strip.x, layout.strip.x),
+      "the composed strip lands on the layout's own band");
+    check(model.players.size() == 2u, "the model carries the player rows");
+
+    // A click on the playhead's own cell must answer with the tick it paints.
+    const auto strip = model.strip;
+    const float playheadY = strip.trackY + strip.trackH * 0.5f;
+    const auto playheadHit = tf2::native::hitTestWorkspace(layout, model,
+      strip.playheadX, playheadY);
+    check(playheadHit.kind == D2dWorkspaceHitKind::StripTick,
+      "a click on the track answers a tick");
+    check(playheadHit.serverTick >= strip.firstServerTick
+        && playheadHit.serverTick <= strip.lastServerTick,
+      "the answered tick is inside the strip's range");
+
+    // A click on a player row answers that row, and its entity is the row's.
+    const std::vector<UiRectF> rows = tf2::native::workspacePlayerRows(layout,
+      model.players.size());
+    check(!rows.empty(), "the player column lists the players that fit");
+    if (!rows.empty()) {
+      const auto rowHit = tf2::native::hitTestWorkspace(layout, model,
+        rows[0].x + 4.0f * scale, rows[0].y + rows[0].h * 0.5f);
+      check(rowHit.kind == D2dWorkspaceHitKind::PlayerRow,
+        "a click on a player row answers that row");
+      check(rowHit.index == 0, "the row index is the one that was clicked");
+    }
+
+    // Nothing under the bar but off every control is not a hit.
+    const auto missHit = tf2::native::hitTestWorkspace(layout, model,
+      layout.client.w * 0.5f, layout.topBar.bottom() + 2.0f * scale);
+    check(missHit.kind == D2dWorkspaceHitKind::None,
+      "a click on empty workspace answers nothing");
+  }
+
+  // An empty input composes nothing: a shell that never got a timeline must not
+  // paint a strip out of an all-zero report.
+  {
+    const auto layout = tf2::native::computeWorkspaceLayout(940u, 640u, 1.0f);
+    D2dWorkspaceModel model;
+    tf2::native::composeWorkspace(D2dWorkspaceInput{}, layout, model);
+    check(!model.tracksVisible, "an empty input composes no tracks");
+    check(!model.review.active, "an empty input composes no banner");
+    check(tf2::native::hitTestWorkspace(layout, model, 100.0f, 300.0f).kind
+        == D2dWorkspaceHitKind::None, "an empty model answers no click");
+  }
+
+  // The banner is a control of its own: its buttons answer before the strip does.
+  {
+    const auto layout = tf2::native::computeWorkspaceLayout(940u, 640u, 1.0f);
+    D2dWorkspaceInput input;
+    input.timeline = syntheticTimeline();
+    input.playheadPlaybackTick = 2000;
+    tf2::native::TimelineReviewView review;
+    review.active = true;
+    review.index = 1;
+    review.count = 4;
+    review.startTick = 2000;
+    review.endTick = 2300;
+    input.review = review;
+    D2dWorkspaceModel model;
+    tf2::native::composeWorkspace(input, layout, model);
+    check(model.review.active, "an active review composes a banner");
+    check(!model.review.buttons.empty(), "the banner carries its buttons");
+    if (!model.review.buttons.empty()) {
+      const tf2::native::TimelineHudShape& button = model.review.buttons[0];
+      const auto buttonHit = tf2::native::hitTestWorkspace(layout, model,
+        button.x + button.w * 0.5f, button.y + button.h * 0.5f);
+      check(buttonHit.kind == D2dWorkspaceHitKind::ReviewButton,
+        "a click on a banner button is a button, not a tick");
+      check(buttonHit.index == 0, "the banner answers the button that was clicked");
+      check(button.y >= layout.reviewBar.y - 0.01f,
+        "the banner's buttons land inside the reserved band");
+    }
+  }
+
+  // A short client gives the tracks up rather than drawing a sliver of them.
+  {
+    const auto shortLayout = tf2::native::computeWorkspaceLayout(940u, 120u, 1.0f);
+    check(shortLayout.valid, "a short workspace is still a valid frame");
+    check(!shortLayout.strip.valid(), "a short client gives the strip up");
+    check(!shortLayout.reviewBar.valid(), "a short client gives the banner up too");
+  }
+}
+
 void checkModeGating() {
+  using Ask = tf2::native::ShellModeRequest::D2dAsk;
+  // Owner 2026-12-04: D2D is the default. A run that names no shell switch gets
+  // the Direct2D shell, and "default" in a trace now means "nobody asked".
   const auto defaultMode = tf2::native::resolveShellMode({});
   check(defaultMode.valid, "default mode is valid");
-  check(defaultMode.mode == tf2::native::ShellMode::LegacyWin32,
-    "default mode is the existing Win32 shell");
-  check(std::string(defaultMode.reason) == "default", "default reason is named");
+  check(defaultMode.mode == tf2::native::ShellMode::D2D,
+    "default mode is the Direct2D shell");
+  check(std::string(defaultMode.reason) == "d2d-default", "default reason is named");
 
-  const auto d2d = tf2::native::resolveShellMode({true, false, false, false});
+  const auto d2d = tf2::native::resolveShellMode({Ask::On, false, false, false});
   check(d2d.valid && d2d.mode == tf2::native::ShellMode::D2D, "--ui-shell-d2d on selects D2D");
+  check(std::string(d2d.reason) == "d2d", "an explicit ask says so");
   check(std::string(tf2::native::shellModeName(d2d.mode)) == "d2d", "mode name is d2d");
 
-  const auto off = tf2::native::resolveShellMode({false, false, false, false});
-  check(off.mode == tf2::native::ShellMode::LegacyWin32, "--ui-shell-d2d off leaves the default");
+  // "off" is not "unstated" any more: it is the shortest way to ask for Win32.
+  const auto off = tf2::native::resolveShellMode({Ask::Off, false, false, false});
+  check(off.valid && off.mode == tf2::native::ShellMode::LegacyWin32,
+    "--ui-shell-d2d off selects the Win32 shell");
+  check(std::string(off.reason) == "legacy", "--ui-shell-d2d off reports legacy");
 
-  const auto legacy = tf2::native::resolveShellMode({false, true, false, false});
+  const auto legacy = tf2::native::resolveShellMode({Ask::Unstated, true, false, false});
   check(legacy.valid && legacy.mode == tf2::native::ShellMode::LegacyWin32,
     "--ui-shell-legacy selects the Win32 shell");
   check(std::string(legacy.reason) == "legacy", "legacy reason is named");
 
-  const auto conflict = tf2::native::resolveShellMode({true, true, false, false});
+  const auto bothOff = tf2::native::resolveShellMode({Ask::Off, true, false, false});
+  check(bothOff.valid && bothOff.mode == tf2::native::ShellMode::LegacyWin32,
+    "--ui-shell-d2d off beside --ui-shell-legacy agrees");
+
+  const auto conflict = tf2::native::resolveShellMode({Ask::On, true, false, false});
   check(!conflict.valid, "d2d and legacy together are refused");
 
-  const auto hidden = tf2::native::resolveShellMode({true, false, true, false});
+  const auto hidden = tf2::native::resolveShellMode({Ask::On, false, true, false});
   check(hidden.valid && hidden.mode == tf2::native::ShellMode::LegacyWin32,
     "--hidden-window keeps the scripted legacy path");
   check(std::string(hidden.reason) == "scripted", "scripted reason is named");
 
-  const auto capture = tf2::native::resolveShellMode({true, false, false, true});
+  // The gate that matters most for the pins: a scripted run that says nothing
+  // about the shell must still land on Win32.
+  const auto hiddenDefault = tf2::native::resolveShellMode({Ask::Unstated, false, true, false});
+  check(hiddenDefault.valid && hiddenDefault.mode == tf2::native::ShellMode::LegacyWin32,
+    "--hidden-window alone never enters D2D");
+  check(std::string(hiddenDefault.reason) == "scripted-default",
+    "a scripted default says so");
+
+  const auto capture = tf2::native::resolveShellMode({Ask::On, false, false, true});
   check(capture.valid && capture.mode == tf2::native::ShellMode::LegacyWin32,
     "--capture-* keeps the scripted legacy path");
+
+  const auto captureDefault = tf2::native::resolveShellMode({Ask::Unstated, false, false, true});
+  check(captureDefault.valid && captureDefault.mode == tf2::native::ShellMode::LegacyWin32,
+    "--capture-* alone never enters D2D");
 }
 
 // ---------------------------------------------------------------------------
 // Smoke: a hidden window, one frame, one Present.
 // ---------------------------------------------------------------------------
 tf2::native::UiSnapshot g_smokeSnapshot;
+int g_smokeSeeks = 0;
+std::int32_t g_smokeLastSeekTick = -1;
+int g_smokeFollows = 0;
+std::int32_t g_smokeFollowEntity = -2;
+int g_smokeReviewButtons = 0;
+int g_smokeReviewButton = -1;
+int g_smokeToggles = 0;
 
 tf2::native::UiSnapshot smokeSnapshot(void*) {
   return g_smokeSnapshot;
@@ -547,6 +746,49 @@ void smokeOpenFile(void*) {}
 void smokeOpenRecent(void*, std::size_t) {}
 void smokeCancelImport(void*) {}
 void smokeCloseWindow(void*) {}
+
+// The workspace arm: the strip only exists once a timeline arrives, so this is
+// the reading that proves the shell asks for it and not just paints the bar.
+void smokeWorkspaceData(void*, tf2::native::D2dWorkspaceInput& input) {
+  input.timeline = syntheticTimeline();
+  input.playheadPlaybackTick = 2000;
+  input.followedEntity = 1;
+  input.players = {
+    tf2::native::D2dPlayerRow{1, 2, 1, 125, 125, true, "alpha"},
+    tf2::native::D2dPlayerRow{2, 3, 5, 0, 125, false, "beta"}};
+  tf2::native::TimelineReviewView review;
+  review.active = true;
+  review.index = 0;
+  review.count = 2;
+  review.startTick = 2000;
+  review.endTick = 2040;
+  input.review = review;
+}
+
+bool smokeSeekTick(void*, std::int32_t playbackTick) {
+  ++g_smokeSeeks;
+  g_smokeLastSeekTick = playbackTick;
+  return true;
+}
+
+void smokeFollowEntity(void*, std::int32_t entity) {
+  ++g_smokeFollows;
+  g_smokeFollowEntity = entity;
+}
+
+void smokeReviewAction(void*, int button) {
+  ++g_smokeReviewButtons;
+  g_smokeReviewButton = button;
+}
+
+void smokeToggleReview(void*) { ++g_smokeToggles; }
+
+// The row activation the workspace entry depends on: the shell only moves on when
+// the product accepted the row, so a stub that always accepts is what lets the
+// smoke arm reach the workspace at all.
+bool smokeActivateRow(void*, std::size_t index) {
+  return index < 8u;
+}
 
 LRESULT CALLBACK smokeWindowProc(HWND window, UINT message, WPARAM wParam,
     LPARAM lParam) {
@@ -626,6 +868,12 @@ bool runSmoke(const std::wstring& tfRoot) {
   callbacks.openRecent = &smokeOpenRecent;
   callbacks.cancelImport = &smokeCancelImport;
   callbacks.closeWindow = &smokeCloseWindow;
+  callbacks.activateRow = &smokeActivateRow;
+  callbacks.workspaceData = &smokeWorkspaceData;
+  callbacks.seekTick = &smokeSeekTick;
+  callbacks.followEntity = &smokeFollowEntity;
+  callbacks.reviewAction = &smokeReviewAction;
+  callbacks.toggleReview = &smokeToggleReview;
 
   tf2::native::D2dShellRuntime runtime;
   check(runtime.enable(callbacks, window), "runtime enables");
@@ -639,6 +887,113 @@ bool runSmoke(const std::wstring& tfRoot) {
       MAKELPARAM(20, 20)), "startup chrome consumes mouse move");
   const HRESULT present = swapChain->Present(0, 0);
   check(SUCCEEDED(present), "smoke frame presents");
+
+  // The workspace picture. A demo carrying anomalies is what the panel lists;
+  // clicking its first row is the documented way in, and the row click is the
+  // product's own callback, so it also proves the shell reaches it.
+  g_smokeSnapshot.screen = tf2::native::UiScreen::Player;
+  g_smokeSnapshot.demoPath = L"D:/demos/one.dem";
+  g_smokeSnapshot.mapName = "ctf_2fort";
+  g_smokeSnapshot.ticks = 13200;
+  g_smokeSnapshot.tick = 2000;
+  g_smokeSnapshot.playing = true;
+  g_smokeSnapshot.motionAnalysis.valid = true;
+  g_smokeSnapshot.motionAnalysis.anomalies = {
+    tf2::native::UiMotionAnomaly{0, 12000, 12040, 40, -1, 40.0},
+    tf2::native::UiMotionAnomaly{1, 6000, 6010, 10, 13, 220.0}};
+  g_smokeSnapshot.motionAnalysis.hints = {
+    tf2::native::UiMotionAnomaly{2, 400, 401, 1, 5, 140.0}};
+  g_smokeSnapshot.motionAnalysis.stalls = 1;
+  g_smokeSnapshot.motionAnalysis.teleports = 1;
+  g_smokeSnapshot.motionAnalysis.sharpTurns = 1;
+  g_smokeSnapshot.playerNames = {
+    tf2::native::UiPlayerName{1, "alpha", 2, 1, 125, 125, true},
+    tf2::native::UiPlayerName{2, "beta", 3, 5, 0, 125, false}};
+
+  const auto startupLayout = tf2::native::computeStartupLayout(width, height,
+    1.0f, 0u);
+  const auto startupRows = tf2::native::buildAnomalyRows(
+    tf2::native::buildResultRows(g_smokeSnapshot.motionAnalysis),
+    g_smokeSnapshot.playerNames, tf2::native::AnomalyFilter::All);
+  check(startupRows.size() == 3u, "smoke snapshot lists three anomalies");
+  const auto listLayout = tf2::native::computeAnomalyListLayout(startupLayout,
+    startupRows.size(), 0);
+  check(!startupLayout.valid || !listLayout.rows.empty(),
+    "the anomaly list has a row to click at this size");
+  if (startupLayout.valid && !listLayout.rows.empty()) {
+    const tf2::native::UiRectF& firstRow = listLayout.rows[0];
+    const LPARAM rowPoint = MAKELPARAM(
+      static_cast<int>(firstRow.x + firstRow.w * 0.5f),
+      static_cast<int>(firstRow.y + firstRow.h * 0.5f));
+    runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, rowPoint);
+    const bool consumed = runtime.handleMessage(window, WM_LBUTTONUP, 0,
+      rowPoint);
+    check(consumed, "the workspace row click is consumed by the shell");
+    check(runtime.stage() == tf2::native::ShellStage::Workspace,
+      "clicking a result row enters the workspace");
+  }
+
+  runtime.render(device.Get(), context.Get(), swapChain.Get(), width, height);
+  check(runtime.lastError().empty(), "the workspace frame has no draw error");
+  check(runtime.frameCount() == 2u, "smoke composed the workspace frame too");
+  swapChain->Present(0, 0);
+
+  // F12 toggles the review machine; the shell must hand it over, not keep it.
+  check(runtime.handleMessage(window, WM_KEYDOWN, VK_F12, 0),
+    "F12 is consumed in the workspace");
+  check(g_smokeToggles == 1, "F12 asks the product to toggle the review");
+
+  // A click on the strip answers a tick and asks the product to seek it, with
+  // the entry-tick conversion already applied.
+  {
+    const auto workspace = tf2::native::computeWorkspaceLayout(width, height,
+      static_cast<float>((unsigned)GetDpiForWindow(window)) / 96.0f);
+    tf2::native::D2dWorkspaceInput input;
+    smokeWorkspaceData(nullptr, input);
+    tf2::native::D2dWorkspaceModel model;
+    tf2::native::composeWorkspace(input, workspace, model);
+    if (model.tracksVisible && workspace.strip.valid()) {
+      const float clickX = model.strip.playheadX;
+      const float clickY = model.strip.trackY + model.strip.trackH * 0.5f;
+      const LPARAM stripPoint = MAKELPARAM(static_cast<int>(clickX),
+        static_cast<int>(clickY));
+      // What the click answers is the cell under the pointer, which is what the
+      // hit test says -- not necessarily the playhead's own tick. WM_* carries
+      // integers, so the expectation is taken at the truncated point: the
+      // playhead sits on a cell edge and the pixel below it is the cell before.
+      const auto expected = tf2::native::hitTestWorkspace(workspace, model,
+        static_cast<float>(static_cast<int>(clickX)),
+        static_cast<float>(static_cast<int>(clickY)));
+      runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, stripPoint);
+      runtime.handleMessage(window, WM_LBUTTONUP, 0, stripPoint);
+      check(g_smokeSeeks == 1, "a strip click asks the product to seek");
+      check(g_smokeLastSeekTick >= 0,
+        "the seek tick is a playback tick, never negative");
+      check(expected.kind == tf2::native::D2dWorkspaceHitKind::StripTick,
+        "the smoke strip point is on the tick axis");
+      check(g_smokeLastSeekTick
+          == expected.serverTick - model.serverToEntryOffset,
+        "the seek tick is the clicked server tick minus the entry offset");
+    }
+    // And a player row click asks the product to follow that entity.
+    const auto rows = tf2::native::workspacePlayerRows(workspace,
+      model.players.size());
+    if (!rows.empty()) {
+      const LPARAM rowPoint = MAKELPARAM(
+        static_cast<int>(rows[0].x + 4.0f),
+        static_cast<int>(rows[0].y + rows[0].h * 0.5f));
+      runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, rowPoint);
+      runtime.handleMessage(window, WM_LBUTTONUP, 0, rowPoint);
+      check(g_smokeFollows == 1, "a player row click asks the product to follow");
+      check(g_smokeFollowEntity == 1, "the followed entity is the row's entity");
+    }
+  }
+
+  // Esc leaves the workspace and the next frame is the panel again.
+  check(runtime.handleMessage(window, WM_KEYDOWN, VK_ESCAPE, 0),
+    "Esc is consumed in the workspace");
+  check(runtime.stage() == tf2::native::ShellStage::Startup,
+    "Esc returns to the startup panel");
   runtime.disable();
   DestroyWindow(window);
   return g_failures == 0u;
@@ -692,6 +1047,7 @@ int main(int argc, char** argv) {
     checkResultActivation();
     checkAnomalyPanelLayout();
     checkIntegrityAndStages();
+    checkWorkspace();
     checkModeGating();
     if (g_failures == 0u) {
       std::cout << "SELFTEST=PASS checks=" << g_checks << "\n";
@@ -700,7 +1056,7 @@ int main(int argc, char** argv) {
   if (smoke) {
     runSmoke(tfRoot);
     if (g_failures == 0u) {
-      std::cout << "SMOKE=PASS checks=" << g_checks << " frame=1\n";
+      std::cout << "SMOKE=PASS checks=" << g_checks << " frames=2\n";
     }
   }
   if (g_failures != 0u) {

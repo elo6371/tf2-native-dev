@@ -170,25 +170,30 @@ UiColor uiPaletteColor(UiPalette token) {
 // ---------------------------------------------------------------------------
 ShellModeDecision resolveShellMode(const ShellModeRequest& request) {
   ShellModeDecision decision;
-  if (request.d2dOn && request.legacyOn) {
+  const bool d2dOn = request.d2d == ShellModeRequest::D2dAsk::On;
+  const bool d2dOff = request.d2d == ShellModeRequest::D2dAsk::Off;
+  if (d2dOn && request.legacyOn) {
     decision.mode = ShellMode::LegacyWin32;
     decision.valid = false;
     decision.reason = "conflict";
     return decision;
   }
+  // Ask for both spellings of the Win32 shell and there is nothing to argue
+  // about: --ui-shell-d2d off already means legacy, so --ui-shell-legacy beside
+  // it is agreement, not a conflict.
   if (request.hiddenWindow || request.capturePath) {
     decision.mode = ShellMode::LegacyWin32;
-    decision.reason = request.d2dOn ? "scripted"
-      : (request.legacyOn ? "legacy" : "default");
+    decision.reason = d2dOn ? "scripted"
+      : (request.legacyOn || d2dOff ? "legacy" : "scripted-default");
     return decision;
   }
-  if (request.d2dOn) {
-    decision.mode = ShellMode::D2D;
-    decision.reason = "d2d";
+  if (request.legacyOn || d2dOff) {
+    decision.mode = ShellMode::LegacyWin32;
+    decision.reason = "legacy";
     return decision;
   }
-  decision.mode = ShellMode::LegacyWin32;
-  decision.reason = request.legacyOn ? "legacy" : "default";
+  decision.mode = ShellMode::D2D;
+  decision.reason = d2dOn ? "d2d" : "d2d-default";
   return decision;
 }
 
@@ -664,7 +669,158 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
     && layout.title.inside(layout.topBar)
     && layout.status.inside(layout.topBar)
     && layout.hint.inside(layout.topBar);
+  if (!layout.valid) return layout;
+
+  // Step 4: the band under the bar. The strip keeps its own height (the composer
+  // in timeline_hud.cpp places it there) and the banner sits directly above it;
+  // the player column takes the right edge for the panel height it needs. Both
+  // give way on a short client rather than overlapping the bar or each other, and
+  // a rect that cannot be placed stays invalid so the painter skips it.
+  const float stripHeight = kTimelineStripHeight * scale;
+  const float bannerHeight = kTimelineReviewBarHeight * scale;
+  const float bottom = height - kTimelineStripMargin * scale;
+  const float stripTop = bottom - stripHeight;
+  const float bannerTop = stripTop - bannerHeight - kTimelineReviewBarGap * scale;
+  if (stripTop >= layout.topBar.bottom()) {
+    layout.strip = UiRectF{kTimelineStripMargin * scale, stripTop,
+      (std::max)(0.0f, width - 2.0f * kTimelineStripMargin * scale), stripHeight};
+  }
+  if (stripTop <= layout.topBar.bottom()) {
+    // Not enough height for the tracks: leaving them invalid is the honest
+    // answer -- a strip squeezed to a few pixels shows no tick axis at all.
+    layout.strip = UiRectF{};
+    layout.reviewBar = UiRectF{};
+  } else if (bannerTop >= layout.topBar.bottom()) {
+    layout.reviewBar = UiRectF{kTimelineStripMargin * scale, bannerTop,
+      (std::max)(0.0f, width - 2.0f * kTimelineStripMargin * scale), bannerHeight};
+  }
+  const float panelWidth = (std::min)(kWorkspacePlayerPanelWidth * scale,
+    width - 2.0f * pad);
+  const float panelHeight = (std::min)(kWorkspacePlayerPanelMaxHeight * scale,
+    (std::max)(0.0f, bottom - layout.topBar.bottom()));
+  if (panelWidth > 0.0f && panelHeight > 0.0f) {
+    layout.playerPanel = UiRectF{width - pad - panelWidth, layout.topBar.bottom() + pad,
+      panelWidth, panelHeight};
+  }
   return layout;
+}
+
+// ---------------------------------------------------------------------------
+// Step 4: the workspace geometry
+// ---------------------------------------------------------------------------
+void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& layout,
+    D2dWorkspaceModel& model) {
+  model = D2dWorkspaceModel{};
+  model.players = input.players;
+  model.followedEntity = input.followedEntity;
+  model.serverToEntryOffset = input.timeline.serverToEntryOffset;
+  if (!layout.valid || !input.timeline.valid) return;
+
+  // The strip is composed at the client size so its own margin and avoid logic
+  // stay in one place, then translated onto the band the layout reserved. The
+  // translation is what makes a click map back: timelineStripTickAt reads the
+  // composed strip, and the shell only ever adds this offset to the point.
+  const int clientW = static_cast<int>(layout.client.w);
+  const int clientH = static_cast<int>(layout.client.h);
+  TimelineHudStrip strip = composeTimelineStrip(input.timeline, clientW, clientH,
+    input.playheadPlaybackTick, TimelineHudAvoidRect{}, 0.0f, input.anomalies,
+    input.focus, input.view);
+  if (!strip.visible) return;
+  const float dx = layout.strip.x - strip.x;
+  const float dy = layout.strip.y - strip.y;
+  if (dx != 0.0f || dy != 0.0f) {
+    strip.x += dx;
+    strip.y += dy;
+    strip.trackY += dy;
+    strip.anomalyLaneY += dy;
+    strip.cellsY += dy;
+    strip.presenceY += dy;
+    strip.curveY += dy;
+    strip.curveThresholdY += dy;
+    strip.playheadX += dx;
+    strip.trackX0 += dx;
+    strip.trackX1 += dx;
+    for (TimelineHudShape& shape : strip.primitives) {
+      shape.x += dx;
+      shape.y += dy;
+    }
+  }
+  model.strip = strip;
+  model.tracksVisible = true;
+
+  // The banner is composed at the panel width and pinned inside layout.reviewBar,
+  // so its right-hand buttons line up with the panel instead of the client edge.
+  TimelineReviewOverlay overlay = composeReviewOverlay(input.review,
+    static_cast<int>(layout.reviewBar.w));
+  if (!overlay.active) return;
+  const float bx = layout.reviewBar.x - overlay.x;
+  const float by = layout.reviewBar.y - overlay.y;
+  overlay.x += bx;
+  overlay.y += by;
+  for (TimelineHudShape& shape : overlay.primitives) {
+    shape.x += bx;
+    shape.y += by;
+  }
+  for (TimelineHudShape& button : overlay.buttons) {
+    button.x += bx;
+    button.y += by;
+  }
+  model.review = overlay;
+}
+
+std::vector<UiRectF> workspacePlayerRows(const WorkspaceLayout& layout,
+    std::size_t playerCount) {
+  std::vector<UiRectF> rows;
+  if (!layout.valid || !layout.playerPanel.valid() || playerCount == 0) return rows;
+  const float scale = layout.scale;
+  const float pad = 8.0f * scale;
+  const float listTop = layout.playerPanel.y + kWorkspacePlayerListTop * scale;
+  const float rowHeight = kWorkspacePlayerRowHeight * scale;
+  const float listHeight = (std::max)(0.0f,
+    layout.playerPanel.bottom() - listTop - pad);
+  if (listHeight <= 0.0f || rowHeight <= 0.0f) return rows;
+  const std::size_t fit = static_cast<std::size_t>(listHeight / rowHeight);
+  const std::size_t count = (std::min)(playerCount, fit);
+  rows.reserve(count);
+  for (std::size_t index = 0; index < count; ++index) {
+    rows.push_back(UiRectF{layout.playerPanel.x + pad,
+      listTop + static_cast<float>(index) * rowHeight,
+      (std::max)(0.0f, layout.playerPanel.w - 2.0f * pad), rowHeight});
+  }
+  return rows;
+}
+
+D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
+    const D2dWorkspaceModel& model, float x, float y) {
+  D2dWorkspaceHit hit;
+  if (!layout.valid) return hit;
+  // The banner is drawn over the tracks and owns its buttons, so it answers first:
+  // a button that overlaps a strip lane must stay a button.
+  if (model.review.active) {
+    const int button = reviewButtonAt(model.review, x, y);
+    if (button >= 0 && button < kTimelineReviewButtonCount) {
+      hit.kind = D2dWorkspaceHitKind::ReviewButton;
+      hit.index = button;
+      return hit;
+    }
+  }
+  if (model.tracksVisible) {
+    std::int32_t serverTick = -1;
+    if (timelineStripTickAt(model.strip, x, y, serverTick)) {
+      hit.kind = D2dWorkspaceHitKind::StripTick;
+      hit.serverTick = serverTick;
+      return hit;
+    }
+  }
+  const std::vector<UiRectF> rows = workspacePlayerRows(layout, model.players.size());
+  for (std::size_t index = 0; index < rows.size(); ++index) {
+    if (rows[index].contains(x, y)) {
+      hit.kind = D2dWorkspaceHitKind::PlayerRow;
+      hit.index = static_cast<int>(index);
+      return hit;
+    }
+  }
+  return hit;
 }
 
 // ---------------------------------------------------------------------------
@@ -714,6 +870,11 @@ struct D2dShellRuntime::Impl {
   int anomalyScroll = 0;
   std::wstring lastDemoPath;
   StartupInteraction interaction;
+  // The workspace model the last frame composed. handleMessage() hit tests this
+  // very object, so a click can never land on geometry the user did not see.
+  D2dWorkspaceModel workspaceModel;
+  int pressWorkspaceRow = -1;
+  bool pressWorkspaceButton = false;
   bool mouseTracking = false;
   unsigned frames = 0;
   unsigned drawErrors = 0;
@@ -724,6 +885,11 @@ struct D2dShellRuntime::Impl {
   ComPtr<ID2D1DeviceContext> context;
   ComPtr<IDWriteFactory5> dwrite;
   ComPtr<ID2D1SolidColorBrush> brushes[static_cast<int>(UiPalette::Count)];
+  // The palette brushes are one per token and never change colour. The timeline
+  // composer hands out arbitrary RGBA (team red, warning amber, per-shape alpha),
+  // so it gets one extra brush that is recoloured per primitive instead of a
+  // token that would quantise those colours back to the shell palette.
+  ComPtr<ID2D1SolidColorBrush> scratch;
   ComPtr<ID2D1StrokeStyle> dashedStroke;
 
   ComPtr<IDWriteFontCollection1> buildFontCollection;
@@ -741,6 +907,15 @@ struct D2dShellRuntime::Impl {
   ComPtr<IDWriteTextFormat> formats[static_cast<int>(FontSlot::Count)];
   ComPtr<IDWriteInlineObject> ellipsis[static_cast<int>(FontSlot::Count)];
   float formatScale = -1.0f;
+  // The timeline composer states its own label size per shape (11 px today, in
+  // device pixels, matching what the HUD draws). Reusing the palette slots would
+  // silently restyle the tracks, so sizes outside the slots are built on demand
+  // and kept per frame for the shapes that share them.
+  struct SizedFormat {
+    float size = 0.0f;
+    ComPtr<IDWriteTextFormat> format;
+  };
+  std::vector<SizedFormat> sizedFormats;
 
   ID3D11Device* boundDevice = nullptr;
   IDXGISwapChain* boundSwapChain = nullptr;
@@ -768,7 +943,9 @@ struct D2dShellRuntime::Impl {
     secondaryCustom = false;
     fontsLoaded = false;
     fontRoot.clear();
+    sizedFormats.clear();
     for (auto& brush : brushes) brush.Reset();
+    scratch.Reset();
     dashedStroke.Reset();
     targetBitmap.Reset();
     context.Reset();
@@ -974,6 +1151,11 @@ struct D2dShellRuntime::Impl {
         return false;
       }
     }
+    if (FAILED(context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f),
+          scratch.GetAddressOf()))) {
+      noteError(L"D2D scratch brush creation failed");
+      return false;
+    }
     D2D1_STROKE_STYLE_PROPERTIES stroke{};
     stroke.dashStyle = D2D1_DASH_STYLE_DASH;
     stroke.dashCap = D2D1_CAP_STYLE_FLAT;
@@ -1059,6 +1241,88 @@ struct D2dShellRuntime::Impl {
     }
     context->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout.Get(),
       brush(token), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+  }
+
+  // The same three primitives for colours that are not palette tokens. They share
+  // one brush because it is painted and read back inside a single call, so no
+  // state leaks between shapes.
+  ID2D1SolidColorBrush* rgbBrush(const float colour[4]) const {
+    if (!scratch) return nullptr;
+    const D2D1_COLOR_F value = D2D1::ColorF(colour[0], colour[1], colour[2], colour[3]);
+    scratch->SetColor(value);
+    return scratch.Get();
+  }
+
+  void fillRgb(const UiRectF& rect, const float colour[4]) const {
+    if (context && rect.valid() && rgbBrush(colour)) {
+      context->FillRectangle(d2dRect(rect), scratch.Get());
+    }
+  }
+
+  void strokeRgb(const UiRectF& rect, const float colour[4], float width) const {
+    if (context && rect.valid() && rgbBrush(colour)) {
+      context->DrawRectangle(d2dRect(rect), scratch.Get(), width);
+    }
+  }
+
+  // A text format at an arbitrary pixel size, reusing the family and weight of
+  // FontSlot::Label (the closest role to a composer label) and kept for the rest
+  // of the frame. Non-const because the cache is filled lazily.
+  IDWriteTextFormat* sizedFormatFor(float size) {
+    if (!dwrite || size <= 0.0f) return nullptr;
+    for (const SizedFormat& cached : sizedFormats) {
+      if (std::fabs(cached.size - size) < 0.01f) return cached.format.Get();
+    }
+    const bool useSecondary = false;
+    const std::wstring& family = useSecondary ? secondaryFamily : buildFamily;
+    IDWriteFontCollection* collection = useSecondary
+      ? (secondaryCustom ? secondaryFontCollection.Get() : nullptr)
+      : (buildCustom ? buildFontCollection.Get() : nullptr);
+    ComPtr<IDWriteTextFormat> format;
+    if (FAILED(dwrite->CreateTextFormat(family.c_str(), collection,
+          DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
+          DWRITE_FONT_STRETCH_NORMAL, size, L"", format.GetAddressOf()))
+        || !format) {
+      return nullptr;
+    }
+    format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    sizedFormats.push_back(SizedFormat{size, format});
+    return sizedFormats.back().format.Get();
+  }
+
+  void textSized(const std::wstring& value, const UiRectF& rect, float pixelSize,
+      const float colour[4], DWRITE_TEXT_ALIGNMENT alignment) {
+    if (!context || !dwrite || value.empty() || !rect.valid()) return;
+    IDWriteTextFormat* format = sizedFormatFor(pixelSize);
+    if (!format || !rgbBrush(colour)) return;
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dwrite->CreateTextLayout(value.c_str(),
+          static_cast<UINT32>(value.size()), format, rect.w, rect.h,
+          layout.GetAddressOf())) || !layout) {
+      return;
+    }
+    layout->SetTextAlignment(alignment);
+    layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    context->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout.Get(),
+      scratch.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+  }
+
+  void textRgb(FontSlot slot, const std::wstring& value, const UiRectF& rect,
+      const float colour[4], DWRITE_TEXT_ALIGNMENT alignment) const {
+    if (!context || !dwrite || value.empty() || !rect.valid()) return;
+    IDWriteTextFormat* format = formatFor(slot);
+    if (!format || !rgbBrush(colour)) return;
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dwrite->CreateTextLayout(value.c_str(),
+          static_cast<UINT32>(value.size()), format, rect.w, rect.h,
+          layout.GetAddressOf())) || !layout) {
+      return;
+    }
+    layout->SetTextAlignment(alignment);
+    layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    context->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout.Get(),
+      scratch.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
   }
 
   void drawFrame(const StartupView& view, const StartupLayout& layout,
@@ -1296,11 +1560,72 @@ struct D2dShellRuntime::Impl {
       UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_TRAILING);
   }
 
-  // D2D step 3: the minimal workspace frame. One bar over the existing D3D
-  // playback surface; the five tracks are the next step, so this draws no
-  // picture of its own and never hides the world pass.
+  // The five tracks, the banner and the player column are composed by
+  // timeline_hud.cpp and composedWorkspace(): this only paints the shapes it is
+  // handed, so a pixel here is the same pixel the HUD would have drawn and the
+  // hit test in hitTestWorkspace() reads the geometry that was painted.
+  void drawHudShapes(const std::vector<TimelineHudShape>& shapes,
+      float scale) {
+    for (const TimelineHudShape& shape : shapes) {
+      const UiRectF rect{shape.x, shape.y, shape.w, shape.h};
+      if (!rect.valid()) continue;
+      if (shape.kind == TimelineHudShape::Kind::Rect) {
+        fillRgb(rect, shape.colour);
+      } else {
+        // The composer states its size in device pixels (it also feeds the HUD,
+        // which never scales). The strip body already carries the DPI scale in
+        // its rects, so the label follows the same scale here.
+        const float size = shape.pixelSize > 0.0f ? shape.pixelSize * scale
+          : slotBaseSize(FontSlot::Label) * scale;
+        textSized(widenUtf8(shape.text), rect, size, shape.colour,
+          DWRITE_TEXT_ALIGNMENT_LEADING);
+      }
+    }
+  }
+
+  void drawPlayerPanel(const WorkspaceLayout& layout,
+      const D2dWorkspaceModel& model) {
+    if (!layout.playerPanel.valid()) return;
+    const float scale = layout.scale;
+    fill(layout.playerPanel, UiPalette::Panel);
+    stroke(layout.playerPanel, UiPalette::Line, 1.0f, false);
+    const UiRectF heading{layout.playerPanel.x + 8.0f * scale,
+      layout.playerPanel.y + 6.0f * scale,
+      layout.playerPanel.w - 16.0f * scale, 18.0f * scale};
+    text(FontSlot::Label, L"玩家", heading, UiPalette::Muted,
+      DWRITE_TEXT_ALIGNMENT_LEADING);
+    const std::vector<UiRectF> rows = workspacePlayerRows(layout,
+      model.players.size());
+    for (std::size_t index = 0; index < rows.size(); ++index) {
+      const D2dPlayerRow& player = model.players[index];
+      const UiRectF& row = rows[index];
+      const bool followed = player.entity >= 0
+        && player.entity == model.followedEntity;
+      if (followed) fill(row, UiPalette::Highlight);
+      // 2 is RED and 3 is BLU in the demo's own team numbering; anything else is
+      // unassigned and gets the neutral ink rather than a made-up colour.
+      const float* team = player.team == 2 ? kTeamRedColour
+        : (player.team == 3 ? kTeamBluColour : kTeamNeutralColour);
+      const UiRectF mark{row.x + 2.0f * scale, row.y + 4.0f * scale,
+        3.0f * scale, row.h - 8.0f * scale};
+      fillRgb(mark, team);
+      const float nameWidth = (std::max)(0.0f, row.w - 54.0f * scale);
+      const UiRectF nameRect{row.x + 10.0f * scale, row.y, nameWidth, row.h};
+      text(FontSlot::Small, widenUtf8(player.name), nameRect,
+        player.alive ? UiPalette::Text : UiPalette::Muted,
+        DWRITE_TEXT_ALIGNMENT_LEADING);
+      const UiRectF healthRect{row.x + row.w - 44.0f * scale, row.y,
+        38.0f * scale, row.h};
+      const std::wstring health = player.alive
+        ? std::to_wstring(player.health) + L"/" + std::to_wstring(player.maxHealth)
+        : std::wstring(L"阵亡");
+      text(FontSlot::Small, health, healthRect, UiPalette::Muted,
+        DWRITE_TEXT_ALIGNMENT_TRAILING);
+    }
+  }
+
   void drawWorkspace(const UiSnapshot& snapshot,
-      const WorkspaceLayout& layout) const {
+      const WorkspaceLayout& layout, const D2dWorkspaceModel& model) {
     fill(layout.topBar, UiPalette::Background);
     line(layout.topBar.x, layout.topBar.bottom() - 1.0f, layout.topBar.right(),
       layout.topBar.bottom() - 1.0f, UiPalette::Line, 1.0f);
@@ -1318,9 +1643,16 @@ struct D2dShellRuntime::Impl {
     const std::size_t anomalies = snapshot.integrity.valid
       ? snapshot.integrity.anomalyCount
       : snapshot.motionAnalysis.anomalies.size();
-    text(FontSlot::Small,
-      L"Esc 返回启动 · 异常 " + std::to_wstring(anomalies),
-      layout.hint, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_TRAILING);
+    const std::wstring hint = model.tracksVisible
+      ? L"Esc 返回启动 · F12 逐条复查 · 异常 " + std::to_wstring(anomalies)
+      : L"Esc 返回启动 · 异常 " + std::to_wstring(anomalies);
+    text(FontSlot::Small, hint, layout.hint, UiPalette::Muted,
+      DWRITE_TEXT_ALIGNMENT_TRAILING);
+    drawPlayerPanel(layout, model);
+    // The strip and then the banner: the banner is composed over the tracks, so
+    // painting it last is what keeps its buttons clickable-looking at the top.
+    if (model.tracksVisible) drawHudShapes(model.strip.primitives, layout.scale);
+    if (model.review.active) drawHudShapes(model.review.primitives, layout.scale);
   }
 
   bool draw(ID3D11Device* d3dDevice, IDXGISwapChain* swapChain,
@@ -1357,10 +1689,14 @@ struct D2dShellRuntime::Impl {
       anomalyScroll = 0;
       interaction.pressAnomalyRow = -1;
       interaction.pressFilter = -1;
+      pressWorkspaceRow = -1;
+      pressWorkspaceButton = false;
+      workspaceModel = D2dWorkspaceModel{};
     }
 
     StartupLayout layout;
     WorkspaceLayout workspace;
+    D2dWorkspaceModel model;
     const StartupView view = buildStartupView(snapshot, selectedRecent);
     std::vector<AnomalyRowView> allRows;
     std::vector<AnomalyRowView> shownRows;
@@ -1381,6 +1717,13 @@ struct D2dShellRuntime::Impl {
         targetBitmap.Reset();
         return false;
       }
+      // The shell asks the product for the timeline once per frame and composes
+      // it here, so the geometry that is painted is the geometry handleMessage()
+      // hit tests -- and a stale strip cannot outlive the demo it described.
+      D2dWorkspaceInput input;
+      if (callbacks.workspaceData) callbacks.workspaceData(callbacks.user, input);
+      composeWorkspace(input, workspace, model);
+      workspaceModel = model;
     }
 
     context->SetTarget(targetBitmap.Get());
@@ -1391,7 +1734,7 @@ struct D2dShellRuntime::Impl {
       drawFrame(view, layout, interaction, scale, allRows, shownRows, filter,
         anomalyScroll);
     } else {
-      drawWorkspace(snapshot, workspace);
+      drawWorkspace(snapshot, workspace, model);
     }
     const HRESULT result = context->EndDraw();
     context->SetTarget(nullptr);
@@ -1482,16 +1825,91 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return false;
   const UiSnapshot snapshot = impl_->callbacks.snapshot(impl_->callbacks.user);
 
-  // Workspace: the only key this shell owns is Esc (back to the startup panel
-  // without destroying the session). Every other message goes to the product so
-  // the playback hotkeys keep working.
+  // Workspace: this shell owns Esc (back to the startup panel without destroying
+  // the session), F12 (arm or disarm the review walk) and clicks that land on
+  // geometry it painted. Everything else goes to the product so the playback
+  // hotkeys keep working.
   if (impl_->stage == ShellStage::Workspace) {
-    if (message == WM_KEYDOWN && wParam == VK_ESCAPE
-        && (lParam & (1u << 30)) == 0u) {
-      impl_->stage = ShellStage::Startup;
-      impl_->interaction = StartupInteraction{};
+    if (message == WM_KEYDOWN && (lParam & (1u << 30)) == 0u) {
+      if (wParam == VK_ESCAPE) {
+        impl_->stage = ShellStage::Startup;
+        impl_->interaction = StartupInteraction{};
+        impl_->pressWorkspaceRow = -1;
+        impl_->pressWorkspaceButton = false;
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
+      if (wParam == VK_F12 && impl_->callbacks.toggleReview) {
+        impl_->callbacks.toggleReview(impl_->callbacks.user);
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
+      return false;
+    }
+    if (message != WM_LBUTTONDOWN && message != WM_LBUTTONUP) return false;
+    RECT workspaceClient{};
+    if (!GetClientRect(window, &workspaceClient) || workspaceClient.right <= 0
+        || workspaceClient.bottom <= 0) {
+      return false;
+    }
+    const UINT workspaceDpi = GetDpiForWindow(window);
+    const float workspaceScale = (workspaceDpi >= 48u && workspaceDpi <= 768u)
+      ? static_cast<float>(workspaceDpi) / 96.0f : 1.0f;
+    const WorkspaceLayout workspaceLayout = computeWorkspaceLayout(
+      static_cast<unsigned>(workspaceClient.right),
+      static_cast<unsigned>(workspaceClient.bottom), workspaceScale);
+    if (!workspaceLayout.valid) return false;
+    const float clickX = static_cast<float>(static_cast<short>(LOWORD(lParam)));
+    const float clickY = static_cast<float>(static_cast<short>(HIWORD(lParam)));
+    const D2dWorkspaceHit hit = hitTestWorkspace(workspaceLayout,
+      impl_->workspaceModel, clickX, clickY);
+    if (message == WM_LBUTTONDOWN) {
+      // Press state is kept so a press that drags off the control does not fire,
+      // which is the same rule the startup panel follows.
+      if (hit.kind == D2dWorkspaceHitKind::PlayerRow) {
+        impl_->pressWorkspaceRow = hit.index;
+        return true;
+      }
+      if (hit.kind == D2dWorkspaceHitKind::ReviewButton) {
+        impl_->pressWorkspaceButton = true;
+        return true;
+      }
+      return false;
+    }
+    const int pressedRow = impl_->pressWorkspaceRow;
+    const bool pressedButton = impl_->pressWorkspaceButton;
+    impl_->pressWorkspaceRow = -1;
+    impl_->pressWorkspaceButton = false;
+    if (hit.kind == D2dWorkspaceHitKind::ReviewButton && pressedButton
+        && impl_->callbacks.reviewAction) {
+      impl_->callbacks.reviewAction(impl_->callbacks.user, hit.index);
       InvalidateRect(window, nullptr, FALSE);
       return true;
+    }
+    if (hit.kind == D2dWorkspaceHitKind::StripTick && impl_->callbacks.seekTick) {
+      // The strip works in server ticks; playback starts at entry 0, so the
+      // report's own offset is what turns one into the other.
+      const std::int32_t offset = impl_->workspaceModel.strip.visible
+        ? impl_->workspaceModel.serverToEntryOffset : 0;
+      std::int32_t playbackTick = hit.serverTick - offset;
+      if (playbackTick < 0) playbackTick = 0;
+      if (impl_->callbacks.seekTick(impl_->callbacks.user, playbackTick)) {
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
+      return false;
+    }
+    if (hit.kind == D2dWorkspaceHitKind::PlayerRow && pressedRow == hit.index
+        && hit.index >= 0
+        && static_cast<std::size_t>(hit.index) < impl_->workspaceModel.players.size()
+        && impl_->callbacks.followEntity) {
+      const std::int32_t entity = impl_->workspaceModel.players[
+        static_cast<std::size_t>(hit.index)].entity;
+      if (entity >= 0) {
+        impl_->callbacks.followEntity(impl_->callbacks.user, entity);
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
     }
     return false;
   }

@@ -1908,6 +1908,47 @@ int hudTimelineReviewButtonAt(int clientX, int clientY) {
       static_cast<float>(clientX), static_cast<float>(clientY));
 }
 
+// Step 4: the D2D workspace draws the same three layers this file composes for the
+// HUD. It reads them back rather than composing its own copy, so the tracks, the
+// marks and the banner cannot describe a different recording than the HUD's.
+const std::vector<tf2::native::TimelineHudAnomaly>& hudTimelineAnomalies() {
+  return g_hudTimelineAnomalies;
+}
+
+tf2::native::TimelineHudFocus hudTimelineFocus() {
+  tf2::native::TimelineHudFocus focus;
+  if (g_hudTimelineFocusIndex < 0
+      || g_hudTimelineFocusIndex >= static_cast<int>(g_hudTimelineAnomalies.size())) {
+    return focus;
+  }
+  const tf2::native::TimelineHudAnomaly& focused =
+      g_hudTimelineAnomalies[static_cast<std::size_t>(g_hudTimelineFocusIndex)];
+  focus.valid = true;
+  focus.kind = focused.kind;
+  focus.startTick = focused.startTick;
+  focus.endTick = focused.endTick;
+  return focus;
+}
+
+// The follow-only layers, derived the way the publish path derives them: only when
+// the census revision or the followed entity changed, because the derivation walks
+// every tick of the recording.
+tf2::native::TimelineHudView hudTimelineView() {
+  if (!g_hudTimelineCensusValid || g_hudTimelineFollowEntity < 0
+      || !g_hudMatchTimeline.valid
+      || g_hudMatchTimeline.lastServerTick <= g_hudMatchTimeline.firstServerTick) {
+    return tf2::native::TimelineHudView{};
+  }
+  if (g_hudTimelineViewRevision != g_hudTimelineCensusRevision
+      || g_hudTimelineView.entity != g_hudTimelineFollowEntity) {
+    g_hudTimelineView = tf2::native::buildMotionViewHistory(g_hudTimelineCensus,
+        g_hudTimelineFollowEntity, g_hudMatchTimeline.firstServerTick,
+        g_hudMatchTimeline.lastServerTick);
+    g_hudTimelineViewRevision = g_hudTimelineCensusRevision;
+  }
+  return tf2::native::timelineHudViewFromHistory(g_hudTimelineView);
+}
+
 // H1 (2026-11-23, UI shell design section 7): the broadcast overlay's switch and
 // its gameplay-FX input.
 //

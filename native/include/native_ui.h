@@ -306,6 +306,15 @@ std::string formatResultRowLabel(const UiResultRow& row, std::int32_t tickRate);
 struct UiPlayerName {
   std::int32_t entity = -1;  // matches UiMotionAnomaly::entity
   std::string name;
+  // The workspace's player column groups by team and shows health, so the same
+  // projection carries them. They default to "unknown" so a caller that only has
+  // a name (and every probe written before teams existed) still compiles and
+  // renders as an unassigned, unnamed-team row instead of a fabricated one.
+  std::int32_t team = 0;       // 2 RED, 3 BLU, anything else unassigned
+  std::int32_t cls = 0;        // 1..9
+  std::int32_t health = 0;
+  std::int32_t maxHealth = 0;
+  bool alive = true;
 };
 
 struct UiIntegritySummary {

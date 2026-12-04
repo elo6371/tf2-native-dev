@@ -186,10 +186,13 @@ tf2::native::KeyBindTable g_keybinds;
 // keeps the initialisation order main.cpp already had; only the linkage
 // changes, and the declarations live in main_internal.h.
 tf2::native::NativeUiController* g_nativeUi = nullptr;
-// D2D step 2 (owner 2026-12-03): inert unless --ui-shell-d2d on survived the
-// scripted-path gate. The mode is resolved before the window is sized.
+// D2D step 2 (owner 2026-12-03): inert on the scripted paths, which the mode
+// gate keeps out of D2D. The mode is resolved before the window is sized, and
+// since owner 2026-12-04 (D2D default) the resolved reason rides along so the
+// trace can say whether a run asked for D2D or simply got it.
 tf2::native::D2dShellRuntime g_d2dRuntime;
 bool g_d2dShellMode = false;
+const char* g_d2dShellModeReason = "d2d-default";
 // D2D step 3 (owner 2026-12-03): the session the startup window re-opens into.
 // Set once the product's DemoSession exists in wWinMain; the callbacks below
 // only run after the window is shown, so the pointer is live by then. The roots
@@ -3095,7 +3098,10 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
   commandLine += modulePath;
   commandLine += L"\" --demo \"";
   commandLine += path.wstring();
-  commandLine += L"\" --ui-shell-d2d on";
+  // No --ui-shell-d2d here: D2D is the default since 2026-12-04, so a relaunch
+  // that re-stated it would keep the launcher coupled to a switch the product no
+  // longer needs -- and would break the moment the default is renamed.
+  commandLine += L"\"";
   STARTUPINFOW startupInfo{};
   startupInfo.cb = sizeof(startupInfo);
   PROCESS_INFORMATION processInfo{};
@@ -3179,6 +3185,99 @@ bool d2dActivateRowCallback(void*, std::size_t index) {
     resumeResult.status == tf2::native::PlaybackRequestStatus::Applied ? 1 : 0,
     static_cast<int>(g_playback.tick));
   return seekAccepted;
+}
+
+// Step 4: the workspace's own inputs. The five tracks, the review banner and the
+// player column are composed by the pure timeline composers in the shell; this is
+// where the product hands over what they need, from the same state the HUD uses.
+void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
+  input.timeline = tf2::native::main_internal::uiShellMatchTimeline();
+  input.anomalies = tf2::native::main_internal::hudTimelineAnomalies();
+  input.focus = tf2::native::main_internal::hudTimelineFocus();
+  input.view = tf2::native::main_internal::hudTimelineView();
+  input.review = g_timelineReview.view();
+  // The strip and the review both count server ticks; playback runs on entry ticks.
+  // The composer is handed the playback tick and adds this back, exactly as
+  // hudTimelineHitTest() does for the HUD's own clicks.
+  input.playheadPlaybackTick = g_playback.tick;
+  input.followedEntity = g_spectateDirector.focusValid()
+    ? g_spectateDirector.targetIndex()
+    : (g_spectateManualTarget >= 0 ? g_spectateManualTarget : -1);
+  input.players.clear();
+  const tf2::native::UiSnapshot snapshot = d2dSnapshotCallback(nullptr);
+  input.players.reserve(snapshot.playerNames.size());
+  for (const tf2::native::UiPlayerName& player : snapshot.playerNames) {
+    tf2::native::D2dPlayerRow row;
+    row.entity = player.entity;
+    row.team = player.team;
+    row.cls = player.cls;
+    row.health = player.health;
+    row.maxHealth = player.maxHealth;
+    row.alive = player.alive;
+    row.name = player.name;
+    input.players.push_back(row);
+  }
+}
+
+bool d2dSeekTickCallback(void*, std::int32_t playbackTick) {
+  if (!g_playback.enabled) return false;
+  tf2::native::PlaybackRequest request;
+  request.kind = tf2::native::PlaybackRequestKind::Scrub;
+  request.tick = playbackTick;
+  request.source = "d2d-timeline";
+  request.textFieldFocused = g_textFieldFocused;
+  const tf2::native::PlaybackResult result = applyPlaybackRequest(request);
+  const bool accepted = result.status == tf2::native::PlaybackRequestStatus::Applied
+    || result.status == tf2::native::PlaybackRequestStatus::SameTick
+    || result.status == tf2::native::PlaybackRequestStatus::ClampedStart
+    || result.status == tf2::native::PlaybackRequestStatus::ClampedEnd;
+  traceFmt("timeline: d2d click tick=%d accepted=%d playingTick=%d",
+    static_cast<int>(playbackTick), accepted ? 1 : 0,
+    static_cast<int>(g_playback.tick));
+  return accepted;
+}
+
+void d2dFollowEntityCallback(void*, std::int32_t entity) {
+  if (entity < 0) return;
+  // The frame loop consumes this and calls pickManual() on the director, which is
+  // the same path a result-row click takes.
+  g_spectateManualTarget = entity;
+  traceFmt("workspace: d2d follow entity=%d", static_cast<int>(entity));
+}
+
+void d2dReviewActionCallback(void*, int button) {
+  switch (button) {
+    case 0: g_timelineReview.step(-1); break;
+    case 1: g_timelineReview.replay(); break;
+    case 2: g_timelineReview.step(1); break;
+    case 3: g_timelineReview.toggleAuto(); break;
+    case 4:
+    default: {
+      const std::int32_t restoreTick = g_timelineReview.restoreTick();
+      g_timelineReview.stop();
+      traceFmt("review: active=0 reason=d2d-button-exit restoreServerTick=%d items=%zu",
+        restoreTick, g_timelineReview.itemCount());
+      break;
+    }
+  }
+  const tf2::native::TimelineReviewView view = g_timelineReview.view();
+  traceFmt("review: d2d button=%d index=%d phase=%s auto=%d", button, view.index,
+    tf2::native::timelineReviewPhaseName(view.phase), view.autoNext ? 1 : 0);
+}
+
+void d2dToggleReviewCallback(void*) {
+  if (g_timelineReview.active()) {
+    const std::int32_t restoreTick = g_timelineReview.restoreTick();
+    g_timelineReview.stop();
+    traceFmt("review: active=0 reason=d2d-key-f12 restoreServerTick=%d items=%zu",
+      restoreTick, g_timelineReview.itemCount());
+    return;
+  }
+  if (!g_playback.enabled) return;
+  g_timelineReview.start(g_playback.tick + g_timelineReviewOffset);
+  traceFmt("review: active=%d reason=d2d-key-f12 index=%d items=%zu savedPlaybackTick=%d",
+    g_timelineReview.active() ? 1 : 0, 0, g_timelineReview.itemCount(),
+    static_cast<int>(g_playback.tick));
 }
 
 void d2dCancelImportCallback(void*) {
@@ -4640,7 +4739,8 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   // be known before the window exists, exactly like --window-size above. This
   // pre-scan only answers "does this run ask for D2D" and "is it a scripted
   // capture"; the main argument loop parses the same switch again.
-  bool d2dRequested = false;
+  tf2::native::ShellModeRequest::D2dAsk d2dAsk =
+    tf2::native::ShellModeRequest::D2dAsk::Unstated;
   bool legacyRequested = false;
   bool scriptedWindow = false;
   bool scriptedCapture = false;
@@ -4660,10 +4760,10 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       }
       const std::wstring value = preArguments[i + 1];
       if (value == L"on") {
-        d2dRequested = true;
+        d2dAsk = tf2::native::ShellModeRequest::D2dAsk::On;
         ++i;
       } else if (value == L"off") {
-        d2dRequested = false;
+        d2dAsk = tf2::native::ShellModeRequest::D2dAsk::Off;
         ++i;
       } else {
         LocalFree(preArguments);
@@ -4674,13 +4774,14 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     if (preArguments) LocalFree(preArguments);
   }
   const tf2::native::ShellModeDecision shellMode = tf2::native::resolveShellMode(
-    tf2::native::ShellModeRequest{d2dRequested, legacyRequested,
+    tf2::native::ShellModeRequest{d2dAsk, legacyRequested,
       scriptedWindow, scriptedCapture});
   if (!shellMode.valid) {
     OutputDebugStringW(L"TF2 Demo Player: --ui-shell-d2d and --ui-shell-legacy cannot both be on.\n");
     return 13;
   }
   g_d2dShellMode = shellMode.mode == tf2::native::ShellMode::D2D;
+  g_d2dShellModeReason = shellMode.reason;
   HWND window = CreateWindowExW(
     0, className, L"TF2 Demo Player - Native D3D11",
     WS_OVERLAPPEDWINDOW, windowX, windowY, windowWidth, windowHeight,
@@ -4802,8 +4903,9 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   g_nativeUi = &nativeUi;
   DragAcceptFiles(window, TRUE);
   // D2D step 2: in D2D mode the legacy controls are not created at all, which is
-  // the owner's "retire createNativeUiControls" decision. The legacy path (and
-  // the default, which is legacy) keeps every control it had.
+  // the owner's "retire createNativeUiControls" decision. D2D has been the default
+  // since the owner's 2026-12-04 request; --ui-shell-d2d off selects the legacy
+  // shell, which still keeps every control it had.
   if (!g_d2dShellMode) {
     createNativeUiControls(window, processInstance);
   } else {
@@ -4815,6 +4917,13 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     callbacks.cancelImport = &d2dCancelImportCallback;
     callbacks.closeWindow = &d2dCloseWindowCallback;
     callbacks.activateRow = &d2dActivateRowCallback;
+    // Step 4: the workspace's tracks, banner and player column read their data and
+    // write their actions through these five; the shell owns no playback state.
+    callbacks.workspaceData = &d2dWorkspaceDataCallback;
+    callbacks.seekTick = &d2dSeekTickCallback;
+    callbacks.followEntity = &d2dFollowEntityCallback;
+    callbacks.reviewAction = &d2dReviewActionCallback;
+    callbacks.toggleReview = &d2dToggleReviewCallback;
     g_d2dRuntime.enable(callbacks, window);
   }
   // T54: the logs panel is attached AFTER the argument loop, not here. Attached
@@ -11074,7 +11183,10 @@ bool outlineVertexExtent = false;
   // object is the same; the runtime re-binds when the raw device pointer moves.
   if (g_d2dRuntime.enabled()) {
     renderer.setPrePresentHook(&d2dPrePresentCallback, nullptr);
-    traceFmt("ui: shell mode=d2d switch=--ui-shell-d2d size=940x640");
+    // The switch field names where the mode came from, not which switch exists:
+    // "d2d-default" is the shipped path now, so a reader counting default runs
+    // does not have to infer it from an argument nobody passed.
+    traceFmt("ui: shell mode=d2d switch=%s size=940x640", g_d2dShellModeReason);
   }
   // D-95 (J) reading: the flags the device was created with and the adapter it
   // landed on. One line per run, none at all when the trace is closed.
