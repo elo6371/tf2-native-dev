@@ -636,6 +636,10 @@ ShellStage nextShellStage(ShellStage stage, ShellEvent event) {
     // Esc from the workspace goes back to the panel; Esc in the panel is the
     // existing cancel/close key and never invents a state change here.
     case ShellEvent::Escape: return ShellStage::Startup;
+    // Step 5: an open session enters the workspace with no click at all, and the
+    // top-bar button is the same door back that Esc is.
+    case ShellEvent::SessionOpen: return ShellStage::Workspace;
+    case ShellEvent::ReturnToStartup: return ShellStage::Startup;
     default: return stage;
   }
 }
@@ -657,18 +661,26 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   layout.topBar = UiRectF{0.0f, 0.0f, width, barHeight};
   const float pad = 16.0f * scale;
   const float innerWidth = (std::max)(0.0f, width - 2.0f * pad);
-  const float titleWidth = innerWidth * 0.34f;
-  const float statusWidth = innerWidth * 0.30f;
-  const float hintWidth = (std::max)(0.0f, innerWidth - titleWidth - statusWidth);
   const float textHeight = (std::min)(24.0f * scale, barHeight - 8.0f * scale);
   const float textY = (barHeight - textHeight) * 0.5f;
+  // Step 5: the launcher button owns the right end of the bar and the text row is
+  // measured against what is left, so the button can never cover the hint.
+  const float buttonWidth = (std::min)(kWorkspaceReturnButtonWidth * scale, innerWidth);
+  const float buttonGap = buttonWidth > 0.0f ? kWorkspaceReturnButtonGap * scale : 0.0f;
+  const float textAreaWidth = (std::max)(0.0f, innerWidth - buttonWidth - buttonGap);
+  const float titleWidth = textAreaWidth * 0.34f;
+  const float statusWidth = textAreaWidth * 0.30f;
+  const float hintWidth = (std::max)(0.0f, textAreaWidth - titleWidth - statusWidth);
   layout.title = UiRectF{pad, textY, titleWidth, textHeight};
   layout.status = UiRectF{pad + titleWidth, textY, statusWidth, textHeight};
   layout.hint = UiRectF{pad + titleWidth + statusWidth, textY, hintWidth, textHeight};
+  layout.returnButton = UiRectF{width - pad - buttonWidth, textY, buttonWidth,
+    textHeight};
   layout.valid = layout.topBar.valid() && textHeight > 0.0f
     && layout.title.inside(layout.topBar)
     && layout.status.inside(layout.topBar)
-    && layout.hint.inside(layout.topBar);
+    && layout.hint.inside(layout.topBar)
+    && layout.returnButton.inside(layout.topBar);
   if (!layout.valid) return layout;
 
   // Step 4: the band under the bar. The strip keeps its own height (the composer
@@ -794,6 +806,12 @@ D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
     const D2dWorkspaceModel& model, float x, float y) {
   D2dWorkspaceHit hit;
   if (!layout.valid) return hit;
+  // Step 5: the launcher button lives in the bar, which nothing else reaches, so
+  // it answers before any band of the picture is consulted.
+  if (layout.returnButton.contains(x, y)) {
+    hit.kind = D2dWorkspaceHitKind::ReturnButton;
+    return hit;
+  }
   // The banner is drawn over the tracks and owns its buttons, so it answers first:
   // a button that overlaps a strip lane must stay a button.
   if (model.review.active) {
@@ -875,6 +893,11 @@ struct D2dShellRuntime::Impl {
   D2dWorkspaceModel workspaceModel;
   int pressWorkspaceRow = -1;
   bool pressWorkspaceButton = false;
+  bool pressWorkspaceReturn = false;
+  // Step 5: the launcher the user went back to stays up until they open or
+  // activate something; without this latch the open session would pull the shell
+  // straight back into the workspace on the next frame.
+  bool launcherPinned = false;
   bool mouseTracking = false;
   unsigned frames = 0;
   unsigned drawErrors = 0;
@@ -1624,6 +1647,17 @@ struct D2dShellRuntime::Impl {
     }
   }
 
+  // Step 5: the one control in the bar. Filled and outlined so it reads as a
+  // button on a bar that is otherwise text, and the only way back to the launcher
+  // that exists on the picture itself.
+  void drawReturnButton(const WorkspaceLayout& layout) {
+    if (!layout.returnButton.valid()) return;
+    fill(layout.returnButton, UiPalette::Panel);
+    stroke(layout.returnButton, UiPalette::Line, 1.0f, false);
+    text(FontSlot::Small, L"← 启动器", layout.returnButton, UiPalette::Text,
+      DWRITE_TEXT_ALIGNMENT_CENTER);
+  }
+
   void drawWorkspace(const UiSnapshot& snapshot,
       const WorkspaceLayout& layout, const D2dWorkspaceModel& model) {
     fill(layout.topBar, UiPalette::Background);
@@ -1648,6 +1682,7 @@ struct D2dShellRuntime::Impl {
       : L"Esc 返回启动 · 异常 " + std::to_wstring(anomalies);
     text(FontSlot::Small, hint, layout.hint, UiPalette::Muted,
       DWRITE_TEXT_ALIGNMENT_TRAILING);
+    drawReturnButton(layout);
     drawPlayerPanel(layout, model);
     // The strip and then the banner: the banner is composed over the tracks, so
     // painting it last is what keeps its buttons clickable-looking at the top.
@@ -1691,12 +1726,27 @@ struct D2dShellRuntime::Impl {
       interaction.pressFilter = -1;
       pressWorkspaceRow = -1;
       pressWorkspaceButton = false;
+      pressWorkspaceReturn = false;
       workspaceModel = D2dWorkspaceModel{};
+      // A different recording is a different session: the latch that keeps the
+      // launcher up belongs to the session that was open before it.
+      launcherPinned = false;
     }
 
     StartupLayout layout;
     WorkspaceLayout workspace;
     D2dWorkspaceModel model;
+    // Step 5: a session that is already open moves the shell into the workspace
+    // on this very frame, instead of leaving the launcher up over a running demo
+    // (the owner's 2026-12-04 report: the demo opened, played, and the launcher
+    // stayed). The product has a recording loaded exactly when the controller is
+    // on the player screen with a path for it, so no extra callback is needed --
+    // and the latch keeps the user's own way back (Esc, or the bar button) from
+    // being undone on the next frame by the same reading.
+    if (stage == ShellStage::Startup && !launcherPinned
+        && snapshot.screen == UiScreen::Player && !snapshot.demoPath.empty()) {
+      stage = nextShellStage(stage, ShellEvent::SessionOpen);
+    }
     const StartupView view = buildStartupView(snapshot, selectedRecent);
     std::vector<AnomalyRowView> allRows;
     std::vector<AnomalyRowView> shownRows;
@@ -1813,10 +1863,10 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
     IDXGISwapChain* swapChain, unsigned width, unsigned height) {
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return;
   const UiSnapshot snapshot = impl_->callbacks.snapshot(impl_->callbacks.user);
-  // D2D step 3: the stage, not UiScreen, decides what this hook draws. A demo
-  // opened with --demo leaves the controller in Player, but the startup panel
-  // still owns the picture until a row is clicked; the workspace stage draws
-  // only its top bar over the existing D3D playback surface.
+  // D2D step 3: the stage, not UiScreen, decides what this hook draws. Step 5
+  // moves that stage into the workspace as soon as the session is open, so the
+  // launcher is a place the user leaves by opening a recording -- not one they
+  // sit in while the demo plays behind it.
   impl_->draw(device, swapChain, width, height, snapshot);
 }
 
@@ -1833,9 +1883,11 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     if (message == WM_KEYDOWN && (lParam & (1u << 30)) == 0u) {
       if (wParam == VK_ESCAPE) {
         impl_->stage = ShellStage::Startup;
+        impl_->launcherPinned = true;
         impl_->interaction = StartupInteraction{};
         impl_->pressWorkspaceRow = -1;
         impl_->pressWorkspaceButton = false;
+        impl_->pressWorkspaceReturn = false;
         InvalidateRect(window, nullptr, FALSE);
         return true;
       }
@@ -1874,12 +1926,27 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         impl_->pressWorkspaceButton = true;
         return true;
       }
+      if (hit.kind == D2dWorkspaceHitKind::ReturnButton) {
+        impl_->pressWorkspaceReturn = true;
+        return true;
+      }
       return false;
     }
     const int pressedRow = impl_->pressWorkspaceRow;
     const bool pressedButton = impl_->pressWorkspaceButton;
+    const bool pressedReturn = impl_->pressWorkspaceReturn;
     impl_->pressWorkspaceRow = -1;
     impl_->pressWorkspaceButton = false;
+    impl_->pressWorkspaceReturn = false;
+    if (hit.kind == D2dWorkspaceHitKind::ReturnButton && pressedReturn) {
+      // Same door as Esc, and the latch is what makes it stick: the session is
+      // still open behind the launcher, and it must not drag the shell back.
+      impl_->stage = nextShellStage(impl_->stage, ShellEvent::ReturnToStartup);
+      impl_->launcherPinned = true;
+      impl_->interaction = StartupInteraction{};
+      InvalidateRect(window, nullptr, FALSE);
+      return true;
+    }
     if (hit.kind == D2dWorkspaceHitKind::ReviewButton && pressedButton
         && impl_->callbacks.reviewAction) {
       impl_->callbacks.reviewAction(impl_->callbacks.user, hit.index);
@@ -2038,6 +2105,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
             && impl_->callbacks.activateRow(impl_->callbacks.user,
               static_cast<std::size_t>(sourceIndex))) {
           impl_->stage = nextShellStage(impl_->stage, ShellEvent::ActivateRow);
+          impl_->launcherPinned = false;
           impl_->interaction = StartupInteraction{};
         }
         return true;

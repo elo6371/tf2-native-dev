@@ -39,6 +39,10 @@ using tf2::native::UiRectF;
 
 std::uint32_t g_checks = 0;
 std::uint32_t g_failures = 0;
+// Frames the smoke arm actually composed. It used to be the literal 2 in the
+// summary line, which stopped being true when the arm grew the return-button and
+// latch frames; a printed number that nothing measured is a number that lies.
+std::uint32_t g_smokeFrames = 0;
 
 void check(bool ok, const char* what) {
   ++g_checks;
@@ -888,9 +892,12 @@ bool runSmoke(const std::wstring& tfRoot) {
   const HRESULT present = swapChain->Present(0, 0);
   check(SUCCEEDED(present), "smoke frame presents");
 
-  // The workspace picture. A demo carrying anomalies is what the panel lists;
-  // clicking its first row is the documented way in, and the row click is the
-  // product's own callback, so it also proves the shell reaches it.
+  // The workspace picture. A demo carrying anomalies is what the panel lists.
+  // A loaded session is itself the way in: the controller is on the player
+  // screen with a path for it, and the shell has to follow -- the owner's
+  // 2026-12-04 report was exactly a demo playing behind a launcher that stayed.
+  check(runtime.stage() == tf2::native::ShellStage::Startup,
+    "the empty shell sits on the launcher");
   g_smokeSnapshot.screen = tf2::native::UiScreen::Player;
   g_smokeSnapshot.demoPath = L"D:/demos/one.dem";
   g_smokeSnapshot.mapName = "ctf_2fort";
@@ -920,6 +927,57 @@ bool runSmoke(const std::wstring& tfRoot) {
     startupRows.size(), 0);
   check(!startupLayout.valid || !listLayout.rows.empty(),
     "the anomaly list has a row to click at this size");
+  runtime.render(device.Get(), context.Get(), swapChain.Get(), width, height);
+  check(runtime.stage() == tf2::native::ShellStage::Workspace,
+    "a loaded session lands on the workspace without anyone clicking");
+  check(runtime.lastError().empty(), "the workspace frame has no draw error");
+  check(runtime.frameCount() == 2u, "smoke composed the workspace frame too");
+  swapChain->Present(0, 0);
+
+  // The bar carries one button, and it is the way back out: nothing else on the
+  // screen is the launcher.
+  {
+    const auto workspace = tf2::native::computeWorkspaceLayout(width, height,
+      static_cast<float>((unsigned)GetDpiForWindow(window)) / 96.0f);
+    check(workspace.returnButton.valid(),
+      "the workspace bar lays out a return button");
+    check(workspace.returnButton.inside(workspace.topBar),
+      "the return button sits in the bar");
+    if (workspace.returnButton.valid()) {
+      const LPARAM buttonPoint = MAKELPARAM(
+        static_cast<int>(workspace.returnButton.x
+          + workspace.returnButton.w * 0.5f),
+        static_cast<int>(workspace.returnButton.y
+          + workspace.returnButton.h * 0.5f));
+      tf2::native::D2dWorkspaceInput input;
+      smokeWorkspaceData(nullptr, input);
+      tf2::native::D2dWorkspaceModel model;
+      tf2::native::composeWorkspace(input, workspace, model);
+      const auto hit = tf2::native::hitTestWorkspace(workspace, model,
+        static_cast<float>(static_cast<int>(workspace.returnButton.x
+          + workspace.returnButton.w * 0.5f)),
+        static_cast<float>(static_cast<int>(workspace.returnButton.y
+          + workspace.returnButton.h * 0.5f)));
+      check(hit.kind == tf2::native::D2dWorkspaceHitKind::ReturnButton,
+        "the bar button hit-tests as the return button");
+      runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, buttonPoint);
+      const bool consumed = runtime.handleMessage(window, WM_LBUTTONUP, 0,
+        buttonPoint);
+      check(consumed, "the return button click is consumed by the shell");
+      check(runtime.stage() == tf2::native::ShellStage::Startup,
+        "the bar button goes back to the launcher");
+    }
+  }
+
+  // And the launcher stays put: the session is still open, so a shell without
+  // the latch would pull the picture straight back into the workspace.
+  runtime.render(device.Get(), context.Get(), swapChain.Get(), width, height);
+  check(runtime.stage() == tf2::native::ShellStage::Startup,
+    "the launcher the user returned to survives the next frame");
+  check(runtime.frameCount() == 3u, "the launcher frame after it was composed");
+
+  // Back to the workspace for the rest of the arm: a row activation is the way
+  // in once the launcher is up again.
   if (startupLayout.valid && !listLayout.rows.empty()) {
     const tf2::native::UiRectF& firstRow = listLayout.rows[0];
     const LPARAM rowPoint = MAKELPARAM(
@@ -932,11 +990,6 @@ bool runSmoke(const std::wstring& tfRoot) {
     check(runtime.stage() == tf2::native::ShellStage::Workspace,
       "clicking a result row enters the workspace");
   }
-
-  runtime.render(device.Get(), context.Get(), swapChain.Get(), width, height);
-  check(runtime.lastError().empty(), "the workspace frame has no draw error");
-  check(runtime.frameCount() == 2u, "smoke composed the workspace frame too");
-  swapChain->Present(0, 0);
 
   // F12 toggles the review machine; the shell must hand it over, not keep it.
   check(runtime.handleMessage(window, WM_KEYDOWN, VK_F12, 0),
@@ -994,6 +1047,11 @@ bool runSmoke(const std::wstring& tfRoot) {
     "Esc is consumed in the workspace");
   check(runtime.stage() == tf2::native::ShellStage::Startup,
     "Esc returns to the startup panel");
+  runtime.render(device.Get(), context.Get(), swapChain.Get(), width, height);
+  check(runtime.stage() == tf2::native::ShellStage::Startup,
+    "Esc's launcher also survives the next frame");
+  check(runtime.frameCount() == 4u, "the launcher frame after Esc was composed");
+  g_smokeFrames = runtime.frameCount();
   runtime.disable();
   DestroyWindow(window);
   return g_failures == 0u;
@@ -1056,7 +1114,8 @@ int main(int argc, char** argv) {
   if (smoke) {
     runSmoke(tfRoot);
     if (g_failures == 0u) {
-      std::cout << "SMOKE=PASS checks=" << g_checks << " frames=2\n";
+      std::cout << "SMOKE=PASS checks=" << g_checks
+      << " frames=" << g_smokeFrames << "\n";
     }
   }
   if (g_failures != 0u) {

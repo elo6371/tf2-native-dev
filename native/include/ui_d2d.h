@@ -128,6 +128,11 @@ inline constexpr float kWorkspacePlayerPanelWidth = 260.0f;
 inline constexpr float kWorkspacePlayerPanelMaxHeight = 420.0f;
 inline constexpr float kWorkspacePlayerListTop = 30.0f;
 inline constexpr float kWorkspacePlayerRowHeight = 22.0f;
+// Step 5 (owner 2026-12-04): the top bar carries one button, "back to the
+// launcher". Opening a recording now lands in the workspace, so the way back has
+// to be a thing on the picture and not only a key the user has to be told about.
+inline constexpr float kWorkspaceReturnButtonWidth = 96.0f;
+inline constexpr float kWorkspaceReturnButtonGap = 12.0f;
 
 constexpr float kStartupDesignWidth = 940.0f;
 constexpr float kStartupDesignHeight = 640.0f;
@@ -310,7 +315,7 @@ AnomalyPanelHit hitTestAnomalyPanel(const StartupLayout& layout,
 // returns to the panel without touching the controller's session.
 // ---------------------------------------------------------------------------
 enum class ShellStage { Startup = 0, Workspace };
-enum class ShellEvent { OpenDemo = 0, ActivateRow, Escape, Count };
+enum class ShellEvent { OpenDemo = 0, ActivateRow, Escape, SessionOpen, ReturnToStartup, Count };
 
 ShellStage nextShellStage(ShellStage stage, ShellEvent event);
 const char* shellStageName(ShellStage stage);
@@ -331,6 +336,10 @@ struct WorkspaceLayout {
   UiRectF playerPanel;
   UiRectF reviewBar;
   UiRectF strip;
+  // The launcher button, at the right end of the bar. It is the last rect the
+  // title/status/hint row is measured against, so it stays valid wherever the
+  // other three are, and it never overlaps them.
+  UiRectF returnButton;
 };
 
 // The workspace frame: one top bar over the existing D3D playback surface, the
@@ -398,6 +407,7 @@ enum class D2dWorkspaceHitKind {
   StripTick,     // a point on the tick axis; serverTick carries the tick
   ReviewButton,  // index = the TimelineReviewButton index
   PlayerRow,     // index = the row position in D2dWorkspaceModel::players
+  ReturnButton,  // the top-bar button that goes back to the launcher
 };
 
 struct D2dWorkspaceHit {
