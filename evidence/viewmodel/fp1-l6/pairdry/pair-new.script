@@ -1,0 +1,7 @@
+tick 1200
+pause
+jump 1
+snapshot pair-new
+capture D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/pairdry/pair-new.bmp
+frames 2
+quit

@@ -1,0 +1,8 @@
+pause
+jump 1
+seek 1200
+frames 2
+snapshot a1fix
+capture D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/a1fix/a1fix.bmp
+frames 2
+quit

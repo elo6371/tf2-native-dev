@@ -1,0 +1,51 @@
+[l6] preflight hostlock: LOCKED owner=viewmodel-clock heartbeat_age=0s;queue=head=;reservation=none;product_processes=0
+[l6] preflight vlock: viewmodel-clock
+[l6] preflight process count: tf2_demo_native.exe=0 (powershell; 0 required)
+[l6] HEAD before: 054fb628
+[l6] patch applied; diff --stat in D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/patch-applied.txt
+[l6] build rc=0 (log D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/cmake-build.log, stdout build-target.stdout.log)
+[l6] build errors=0 warnings=0
+[l6] probe exe dfabd54c1b67e68c32c3eaaec4dbee752c8d1940a93fc1af7b64270afd127daf
+[l6] new exe b27cc353c1a61c2fbabaec1f7e8460c02cbcd3e6afd42f869be8b6c6923abeae
+[l6] base exe 71eae6a781b2d4b313b977ea67b64a1408df6abf20188a871fba46b49bee2abf
+[l6] seed rc=0
+[l6] tp-new rc=0
+[l6] FAIL A1 last viewmodel line is not drawn=0 reason=camera-mode
+[l6] clock 13:25:34 A1 done bmp=beafc6a828bb39c647d1bd40d14ecc5bd1dbe2c5ece2b73a5769f921266f3c41
+[l6] ff-new rc=0
+[l6] FAIL A2 last viewmodel line is not drawn=0 reason=camera-mode
+[l6] clock 13:27:42 A2 done bmp=beafc6a828bb39c647d1bd40d14ecc5bd1dbe2c5ece2b73a5769f921266f3c41
+[l6] orb-new rc=0
+[l6] FAIL A3 last viewmodel line is not drawn=0 reason=camera-mode
+[l6] clock 13:29:48 A3 done bmp=056f4aaaa075cb26dee885d716bc501b7799f00dac6056f3e938be6a97c24f74
+[l6] A trace tp-new: 1 viewmodel lines
+123536.3 viewmodel: drawn=1 owner=9 source=in-eye-camera entity=685 model=models/weapons/c_models/c_sniper_arms.mdl reason=-
+[l6] A trace ff-new: 1 viewmodel lines
+122621.1 viewmodel: drawn=1 owner=9 source=in-eye-camera entity=685 model=models/weapons/c_models/c_sniper_arms.mdl reason=-
+[l6] A trace orb-new: 1 viewmodel lines
+123745.8 viewmodel: drawn=1 owner=9 source=in-eye-camera entity=685 model=models/weapons/c_models/c_sniper_arms.mdl reason=-
+[l6] bagel-probe rc=0
+probe tick=600 39029.9 viewmodel: drawn=1 owner=3 source=in-eye-camera entity=160 model=models/weapons/c_models/c_soldier_arms.mdl reason=-
+probe tick=1200 39029.9 viewmodel: drawn=1 owner=3 source=in-eye-camera entity=160 model=models/weapons/c_models/c_soldier_arms.mdl reason=-
+probe tick=1800 39029.9 viewmodel: drawn=1 owner=3 source=in-eye-camera entity=160 model=models/weapons/c_models/c_soldier_arms.mdl reason=-
+probe tick=2400 39029.9 viewmodel: drawn=1 owner=3 source=in-eye-camera entity=160 model=models/weapons/c_models/c_soldier_arms.mdl reason=-
+PICKED_TICK=600
+[l6] FP-1 in-eye at tick 600 (clock 13:30:31)
+model=models/weapons/c_models/c_soldier_arms.mdl
+[l6] off off-a frame byte-identical
+[l6] off off-a raw stdout diff lines: 0
+[l6] off off-a stdout equal after timing filter
+[l6] off off-b frame byte-identical
+[l6] off off-b raw stdout diff lines: 0
+[l6] off off-b stdout equal after timing filter
+[l6] clock 13:40:00 off arms done
+[l6] ff-new2 rc=0
+[l6] FAIL A2 run2 last viewmodel line is not drawn=0 reason=camera-mode
+A2-STABILITY=identical run2_sha=beafc6a828bb39c647d1bd40d14ecc5bd1dbe2c5ece2b73a5769f921266f3c41
+[l6] clock 13:42:04 A2 spare done
+[l6] finalize: diff sha=a82227ae86d435cb8baf72b7d6fbdac5cbbc71da341724b05cfa57157d60f4b4 lines=294
+PATCH-SHA-CHECK=HASH-DIFFERS-REVERSE-APPLY-OK diff=a82227ae86d435cb8baf72b7d6fbdac5cbbc71da341724b05cfa57157d60f4b4 patch=3cda0b60a26d42cf248c9f9368bf6fbd32a04b67f0d2f85a8a269f00db60d4b4 (same change, different bytes)
+[l6] FAIL finalize: native/ still dirty before restore ( M native/include/entity_model.h; M native/src/entity_model.cpp; M native/src/main.cpp; M native/tools/weapon_body_probe.cpp); keeping the tree
+[l6] finalize reported a failure; see runl6.log
+[l6] done: D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6 (clock 13:42:06)
+[l6] L6 FAILURES=4

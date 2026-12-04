@@ -1,0 +1,49 @@
+[  0%] build identity: content hash -> generated/tf2_build_stamp.cpp, provenance -> generated/tf2_build_stamp.identity
+-- build identity: content=7b6cc45c76db6c58f052fb832ddd875b858af0155ba88618177b219cfd230d74 method=git-clean-v1 inputs untracked=0/0 ignored=0/0 generated=2 tree=054fb628104b epoch=1795665866 dirty=1/1585 stamp=rewritten
+[  0%] Built target tf2_build_stamp
+[  0%] Building CXX object CMakeFiles/tf2_core.dir/src/demo_header_camera.cpp.obj
+demo_header_camera.cpp
+[  0%] Building CXX object CMakeFiles/tf2_core.dir/src/wearable_instance.cpp.obj
+wearable_instance.cpp
+[  2%] Building CXX object CMakeFiles/tf2_core.dir/src/entity_model.cpp.obj
+entity_model.cpp
+[  4%] Building CXX object CMakeFiles/tf2_core.dir/src/gameplay_effects.cpp.obj
+gameplay_effects.cpp
+[  4%] Building CXX object CMakeFiles/tf2_core.dir/src/entity_overlay.cpp.obj
+entity_overlay.cpp
+[  6%] Linking CXX static library tf2_core.lib
+[ 63%] Built target tf2_core
+[ 63%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main.cpp.obj
+main.cpp
+[ 63%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer.cpp.obj
+native_renderer.cpp
+[ 63%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_settings.cpp.obj
+native_renderer_settings.cpp
+[ 65%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_capture.cpp.obj
+native_renderer_capture.cpp
+[ 65%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_camera.cpp.obj
+native_renderer_camera.cpp
+[ 65%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_entity.cpp.obj
+native_renderer_entity.cpp
+[ 67%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_overlay.cpp.obj
+native_renderer_overlay.cpp
+[ 67%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_viewmodel.cpp.obj
+native_renderer_viewmodel.cpp
+[ 69%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_world_material.cpp.obj
+native_renderer_world_material.cpp
+[ 69%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_world.cpp.obj
+native_renderer_world.cpp
+[ 71%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/native_renderer_frame.cpp.obj
+native_renderer_frame.cpp
+[ 71%] Building CXX object CMakeFiles/tf2_demo_native.dir/generated/tf2_build_stamp.cpp.obj
+tf2_build_stamp.cpp
+[ 71%] Linking CXX executable tf2_demo_native.exe
+build identity sidecar: tf2_demo_native.identity beside tf2_demo_native.exe
+-- build identity sidecar: tf2_demo_native -> D:/TF2_Native_Worktrees/t117-merge/native/build-nmake/tf2_demo_native.identity (content=7b6cc45c76db6c58f052fb832ddd875b858af0155ba88618177b219cfd230d74 binding=recompiled)
+Copying WebView2Loader.dll next to tf2_demo_native.exe
+[100%] Built target tf2_demo_native
+[ 96%] Built target tf2_core
+[ 96%] Building CXX object CMakeFiles/weapon_body_probe.dir/tools/weapon_body_probe.cpp.obj
+weapon_body_probe.cpp
+[100%] Linking CXX executable weapon_body_probe.exe
+[100%] Built target weapon_body_probe

@@ -1,0 +1,4 @@
+== 0 precheck 2026-11-26 12:39:50 ==
+precheck-ok head=054fb628 patch=9eb6708c26f9fddbe877a1a2ac30a1be51f2f4f05fef17bee2040a071e12e348
+== 1 apply patch + build ==
+BUILD-FAIL patched

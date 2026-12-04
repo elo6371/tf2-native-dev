@@ -1,0 +1,149 @@
+
+=== 1/4 the positive frame: the rescue batch exists ===
+  OK positive rc = 0
+  OK atlas-plan batches = 4
+  OK atlas-plan blendBatches = 1
+  OK atlas-plan tiled = 202
+  OK atlas-plan refused = 48
+  OK atlas-plan budget = 48
+  OK atlas-plan translucentRefused = 0
+  OK atlas-plan layerBytes = 350852288
+  OK atlas atlases = 4
+  OK atlas totalBytes = 215583936
+  OK atlas size = 4112
+  OK atlas bytes = 67634176
+  OK atlas state = bound
+  OK world blend accepted = 202
+  OK isolation slot0Binds = 7
+  OK isolation batchDraws = 7
+  OK isolation texturedBatchDraws = 7
+  OK isolation weaponDrawsWithWorldAtlas = 0
+  OK isolation worldDrawsWithWeaponTexture = 0
+  OK alpha blendedTriangles = 1376
+  OK alpha cutoutTriangles = 32
+  OK alpha blendedBatches = 4
+  OK alpha blendState = 1
+  OK alpha depthWriteOff = 1
+  OK tile WATERGATE/ILLUSION_SEA batch = 3
+  OK tile WATERGATE/ILLUSION_SEA reason = tiled
+  OK alpha WATERGATE/ILLUSION_SEA mode = blended
+  OK alpha WATERGATE/ILLUSION_SEA reason = $translucent
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001a_-1409_-44_640 batch = 3
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001a_-1409_-44_640 reason = tiled
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001a_-1409_-44_640 mode = blended
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001a_-1409_-44_640 reason = $translucent
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001a_1346_12_640 batch = 3
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001a_1346_12_640 reason = tiled
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001a_1346_12_640 mode = blended
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001a_1346_12_640 reason = $translucent
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001a_-713_984_704 batch = 3
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001a_-713_984_704 reason = tiled
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001a_-713_984_704 mode = blended
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001a_-713_984_704 reason = $translucent
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704 batch = 3
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704 reason = tiled
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704 mode = blended
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704 reason = $translucent
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001b_-1394_1562_736 batch = 3
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001b_-1394_1562_736 reason = tiled
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001b_-1394_1562_736 mode = blended
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001b_-1394_1562_736 reason = $translucent
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001b_1331_-1594_736 batch = 3
+  OK tile maps/cp_sultry_b8a/glass/glasswindow001b_1331_-1594_736 reason = tiled
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001b_1331_-1594_736 mode = blended
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow001b_1331_-1594_736 reason = $translucent
+  OK tile CP_MOUNTAINLAB/MISC/BALLOON batch = 3
+  OK tile CP_MOUNTAINLAB/MISC/BALLOON reason = tiled
+  OK alpha CP_MOUNTAINLAB/MISC/BALLOON mode = blended
+  OK alpha CP_MOUNTAINLAB/MISC/BALLOON reason = $translucent
+  OK tile maps/cp_sultry_b8a/glass/glasswindow002a_-2017_-483_704 batch = 3
+  OK tile maps/cp_sultry_b8a/glass/glasswindow002a_-2017_-483_704 reason = tiled
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow002a_-2017_-483_704 mode = blended
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow002a_-2017_-483_704 reason = $translucent
+  OK tile maps/cp_sultry_b8a/glass/glasswindow002a_1954_450_704 batch = 3
+  OK tile maps/cp_sultry_b8a/glass/glasswindow002a_1954_450_704 reason = tiled
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow002a_1954_450_704 mode = blended
+  OK alpha maps/cp_sultry_b8a/glass/glasswindow002a_1954_450_704 reason = $translucent
+
+=== 2/4 the negative frame: the off switch still names all ten ===
+  OK negative rc = 0
+  OK negative atlas-plan batches = 3
+  OK negative atlas-plan blendBatches = 1
+  OK negative atlas-plan tiled = 192
+  OK negative atlas-plan refused = 58
+  OK negative atlas-plan budget = 58
+  OK negative atlas-plan translucentRefused = 10
+  OK negative atlas-plan layerBytes = 338170880
+  OK negative atlas atlases = 3
+  OK negative atlas totalBytes = 202902528
+  OK negative isolation slot0Binds = 6
+  OK negative isolation batchDraws = 6
+  OK negative isolation texturedBatchDraws = 6
+  OK negative alpha blendedTriangles = 1334
+  OK negative alpha blendedBatches = 3
+  OK negative tile WATERGATE/ILLUSION_SEA batch = -1
+  OK negative tile WATERGATE/ILLUSION_SEA reason = atlas-budget
+  OK negative alpha WATERGATE/ILLUSION_SEA mode = refused
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001a_-1409_-44_640 batch = -1
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001a_-1409_-44_640 reason = atlas-budget
+  OK negative alpha maps/cp_sultry_b8a/glass/glasswindow001a_-1409_-44_640 mode = refused
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001a_1346_12_640 batch = -1
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001a_1346_12_640 reason = atlas-budget
+  OK negative alpha maps/cp_sultry_b8a/glass/glasswindow001a_1346_12_640 mode = refused
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001a_-713_984_704 batch = -1
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001a_-713_984_704 reason = atlas-budget
+  OK negative alpha maps/cp_sultry_b8a/glass/glasswindow001a_-713_984_704 mode = refused
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704 batch = -1
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704 reason = atlas-budget
+  OK negative alpha maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704 mode = refused
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001b_-1394_1562_736 batch = -1
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001b_-1394_1562_736 reason = atlas-budget
+  OK negative alpha maps/cp_sultry_b8a/glass/glasswindow001b_-1394_1562_736 mode = refused
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001b_1331_-1594_736 batch = -1
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow001b_1331_-1594_736 reason = atlas-budget
+  OK negative alpha maps/cp_sultry_b8a/glass/glasswindow001b_1331_-1594_736 mode = refused
+  OK negative tile CP_MOUNTAINLAB/MISC/BALLOON batch = -1
+  OK negative tile CP_MOUNTAINLAB/MISC/BALLOON reason = atlas-budget
+  OK negative alpha CP_MOUNTAINLAB/MISC/BALLOON mode = refused
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow002a_-2017_-483_704 batch = -1
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow002a_-2017_-483_704 reason = atlas-budget
+  OK negative alpha maps/cp_sultry_b8a/glass/glasswindow002a_-2017_-483_704 mode = refused
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow002a_1954_450_704 batch = -1
+  OK negative tile maps/cp_sultry_b8a/glass/glasswindow002a_1954_450_704 reason = atlas-budget
+  OK negative alpha maps/cp_sultry_b8a/glass/glasswindow002a_1954_450_704 mode = refused
+
+=== 3/4 P=0: a map with no budget refusal has nothing to rescue ===
+  OK P=0 rc = 0
+  OK P=0 atlas-plan batches = 3
+  OK P=0 atlas-plan tiled = 165
+  OK P=0 atlas-plan refused = 0
+  OK P=0 atlas-plan budget = 0
+  OK P=0 atlas-plan translucentRefused = 0
+  OK P=0 atlas-plan layerBytes = 314921632
+  OK P=0 atlas atlases = 3
+  OK P=0 atlas totalBytes = 179653280
+  OK P=0 alpha blendedTriangles = 977
+  OK P=0 alpha cutoutTriangles = 133
+  OK P=0 alpha blendedBatches = 3
+
+=== 4/4 pixel attribution: a camera that sees the rescued glass ===
+  OK pixel positive rc = 0
+  OK pixel negative rc = 0
+  OK pixel on atlas-plan batches = 4
+  OK pixel on atlas-plan translucentRefused = 0
+  OK pixel off atlas-plan batches = 3
+  OK pixel off atlas-plan translucentRefused = 10
+  OK pixel on batchDraws = 7
+  OK pixel off batchDraws = 6
+  OK pixel on blendedTriangles = 1376
+  OK pixel off blendedTriangles = 1334
+  FAIL pixels changed by the rescue: got '11530' want '84965'
+  FAIL pixel hole 1100,300 material: got 'METAL/WALL019A' want 'maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704'
+  FAIL pixel hole 1150,200 material: got 'BRICK/BRICKWALL002B' want 'maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704'
+  FAIL pixel hole 1200,100 material: got 'METAL/WALL019' want 'maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704'
+  FAIL pixel hole 1250,400 material: got 'BRICK/WALL028' want 'maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704'
+  FAIL pixel hole 1230,50 material: got 'METAL/WALL019' want 'maps/cp_sultry_b8a/glass/glasswindow001a_649_-1016_704'
+  FAIL pixel hole 1050,500 control material: got 'BRICK/BRICKWALL002B' want 'BRICK/WALL028'
+  OK pixel hole points run = 6
+
+SULTRY-TRANSLUCENT-ATLAS=FAIL

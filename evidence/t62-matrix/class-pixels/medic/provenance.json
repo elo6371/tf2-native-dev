@@ -1,12 +1,12 @@
 {
   "schema": "t62-class-pixels-provenance/1",
   "class": "medic",
-  "captured_at": "2026-12-04T11:43:59+08:00",
-  "read_at": "2026-12-04T12:40:29+08:00",
-  "exe_sha256": "8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3",
-  "exe_sha256_at_capture": "8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3",
-  "git_head": "4292fb88a466746ecf2e2dceac8d59ffcd3eb049",
-  "native_tree_sha256": "561824bb107457029c8acaf1646549394cbc4677a9f94384a6f83a7c055edd68",
+  "captured_at": "2026-12-04T17:01:09+08:00",
+  "read_at": "2026-12-04T17:01:19+08:00",
+  "exe_sha256": "3dbc43c772bf96a2d3d76b42917734bf54b1b93cbdf959d2bcf3da29af00fc9d",
+  "exe_sha256_at_capture": "3dbc43c772bf96a2d3d76b42917734bf54b1b93cbdf959d2bcf3da29af00fc9d",
+  "git_head": "7db18e768e25576b46e304a7922c6939130ceef8",
+  "native_tree_sha256": "7ef91ac3f6823caf6f2c75a769898122c444e27356736035d4ffea08b3175276",
   "request": {
     "demo": "D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem",
     "tick": 64000,
@@ -21,7 +21,7 @@
     "flags": "--player-animation --world-entity-id"
   },
   "expected_bmp_sha256": {
-    "animated": "f93d69d210a4ab1b958d9b10f86f90eccb133cd76392b3effcffbe5e5b51c87d",
+    "animated": "2635325835e50bba266456cd84c71ab01870e9aebdf61fa54ed9b35291e06d9b",
     "identity": "f76c724e9d4ce58731aa9109fcc37ea646ef9cf06a1d3ff3aaae471f7cdfa847",
     "identity-2": "f76c724e9d4ce58731aa9109fcc37ea646ef9cf06a1d3ff3aaae471f7cdfa847",
     "off": "256354b7e15063e1d8c420ada84b8ff306b4b71da3f18e4bb0f06b5f21dca3e9"

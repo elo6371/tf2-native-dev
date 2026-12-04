@@ -1,11 +1,12 @@
 tag=attached-2 rc=0 frameTick=64161 sceneTick=74481
-49815.7 scene: begin tick=64161 sceneTick=74481
-49856.7 scene: setInstances draws=405 markers=32 playerDraws=2 propDraws=91 playerBudget=2 propBudget=91
-49856.7 scene: weaponAttach on=1 held=2 drawn=2 poseMissing=0 overBudget=0 refused=0 noHoldPoint=0 noWorldMesh=0 skippedStandalone=2 firstRefusal=- refusedNoDraw=0 refusedInactive=0 slotMissing=0 slotMissingFirst=-
-49856.7 attach: meshSource supplied=6 refused=0 meshes=23 resupply=0
-49856.7 animsum: tick=74481 players=2 moving=2 idle=0 advanced=2 skipped=0 maxDeltaCycle=0.838676
-49856.0 weaponAttach: class=CTFPlayer ent=5 sceneTick=74481 serverTick=74481 source=bone bone=21 body=models/player/demo.mdl weaponEnt=744 weaponClass=CTFPipebombLauncher weapon=models/weapons/c_models/c_stickybomb_launcher/c_stickybomb_launcher.mdl worldIndex=208 family=1 boneAt=2.9,-12.6,54.1 holdAt=2.9,-12.6,54.1
-49856.1 weaponAttach: class=CTFPlayer ent=15 sceneTick=74481 serverTick=74481 source=attachment bone=23 body=models/player/scout.mdl weaponEnt=188 weaponClass=CTFScatterGun weapon=models/weapons/c_models/c_scattergun.mdl worldIndex=201 family=1 boneAt=0.8,0.8,47.8 holdAt=0.8,0.8,47.8
-frame: bmp=attached-2.bmp sha256=8e11c215a461f7dfc7fc8c1d6d2055d43b82e488210191f5e79b44f9223a52da
-frame: product sha256=8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3
+48886.2 scene: begin tick=64161 sceneTick=74481
+48920.5 scene: setInstances draws=405 markers=32 playerDraws=2 propDraws=91 playerBudget=2 propBudget=91
+48920.5 scene: weaponAttach on=1 held=2 drawn=2 poseMissing=0 overBudget=0 refused=0 noHoldPoint=0 noWorldMesh=0 skippedStandalone=2 firstRefusal=- refusedNoDraw=0 refusedInactive=0 slotMissing=0 slotMissingFirst=-
+48920.5 attach: meshSource supplied=6 refused=0 meshes=23 resupply=0
+48920.5 animsum: tick=74481 players=2 moving=2 idle=0 advanced=2 skipped=0 maxDeltaCycle=0.838676
+48920.0 weaponAttach: class=CTFPlayer ent=5 sceneTick=74481 serverTick=74481 source=bone bone=21 body=models/player/demo.mdl weaponEnt=744 weaponClass=CTFPipebombLauncher weapon=models/weapons/c_models/c_stickybomb_launcher/c_stickybomb_launcher.mdl worldIndex=208 family=1 boneAt=2.9,-12.6,54.1 holdAt=2.9,-12.6,54.1
+48920.1 weaponAttach: class=CTFPlayer ent=15 sceneTick=74481 serverTick=74481 source=attachment bone=23 body=models/player/scout.mdl weaponEnt=188 weaponClass=CTFScatterGun weapon=models/weapons/c_models/c_scattergun.mdl worldIndex=201 family=1 boneAt=0.8,0.8,47.8 holdAt=0.8,0.8,47.8
+frame: size=1264x681 pinned=1280x720
+frame: bmp=attached-2.bmp sha256=38179615ba8284297ce977e9873556b0d9ab065cefe1379363658a77ffa5acc2
+frame: product sha256=3dbc43c772bf96a2d3d76b42917734bf54b1b93cbdf959d2bcf3da29af00fc9d
 frame: request demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem tick=64161 speed=8 camera=5363.8,-1102.1,5.9,4.1,0.0 flags=--player-animation --player-weapon-attach on

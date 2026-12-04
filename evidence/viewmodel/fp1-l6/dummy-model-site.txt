@@ -1,0 +1,1 @@
+5658:    commandViewModel = L"models/weapons/c_models/first_person_entity_model.mdl";

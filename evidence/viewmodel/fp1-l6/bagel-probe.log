@@ -1,0 +1,24 @@
+capture: fov source=settings.worldFov horizontal=90.0000 vertical=73.7398 rule=sourceHorizontalFovToVertical aspect=1.829011 near=0.0008 far=100.0000
+capture: camera eye=(0.2596,-0.3148,0.1966) forward=(-0.042562,0.953836,-0.297298) hflip=1 vfov=73.7398 aspect=1.829011 worldCenter=(0.0000,1088.0027) worldMinZ=-5.0000 worldScale=0.000211
+capture: lights enabled=0 sun=1 uploaded=0 declared=128 rejected=0 sunIntensity=0.600 ambientIntensity=0.350
+capture: model-lighting arm=0 trace=0 sunPresent=1 sun=(-0.309,0.951,-0.000) intensity=0.900 sky=(0.781,0.713,0.680) ground=(0.594,0.540,0.500) side=(0.714,0.650,0.610)
+capture: leaf-ambient arm=0 slots=0 instances=329 withCube=0 withCubeEmpty=0 noCubeInLeaf=0 outsideLeaf=0 noLump=0 notAsked=0 requests=0 identity=n/a traceTick=0 tracePrinted=0 traceSkipped=0
+capture: sky drew=1 farplane=1 dedicated=1 sky3d_enabled=0 sky3d_present=1 sky3d_triangles=0 sky3d_drawn=0 cluster=0
+capture: fov source=settings.worldFov horizontal=90.0000 vertical=73.7398 rule=sourceHorizontalFovToVertical aspect=1.829011 near=0.0008 far=100.0000
+capture: camera eye=(0.7360,-0.2762,0.1899) forward=(-0.892372,0.328932,-0.308990) hflip=1 vfov=73.7398 aspect=1.829011 worldCenter=(0.0000,1088.0027) worldMinZ=-5.0000 worldScale=0.000211
+capture: lights enabled=0 sun=1 uploaded=0 declared=128 rejected=0 sunIntensity=0.600 ambientIntensity=0.350
+capture: model-lighting arm=0 trace=0 sunPresent=1 sun=(-0.309,0.951,-0.000) intensity=0.900 sky=(0.781,0.713,0.680) ground=(0.594,0.540,0.500) side=(0.714,0.650,0.610)
+capture: leaf-ambient arm=0 slots=0 instances=330 withCube=0 withCubeEmpty=0 noCubeInLeaf=0 outsideLeaf=0 noLump=0 notAsked=0 requests=0 identity=n/a traceTick=0 tracePrinted=0 traceSkipped=0
+capture: sky drew=1 farplane=1 dedicated=1 sky3d_enabled=0 sky3d_present=1 sky3d_triangles=0 sky3d_drawn=0 cluster=0
+capture: fov source=settings.worldFov horizontal=90.0000 vertical=73.7398 rule=sourceHorizontalFovToVertical aspect=1.829011 near=0.0008 far=100.0000
+capture: camera eye=(0.7360,-0.2762,0.1899) forward=(-0.892372,0.328932,-0.308990) hflip=1 vfov=73.7398 aspect=1.829011 worldCenter=(0.0000,1088.0027) worldMinZ=-5.0000 worldScale=0.000211
+capture: lights enabled=0 sun=1 uploaded=0 declared=128 rejected=0 sunIntensity=0.600 ambientIntensity=0.350
+capture: model-lighting arm=0 trace=0 sunPresent=1 sun=(-0.309,0.951,-0.000) intensity=0.900 sky=(0.781,0.713,0.680) ground=(0.594,0.540,0.500) side=(0.714,0.650,0.610)
+capture: leaf-ambient arm=0 slots=0 instances=393 withCube=0 withCubeEmpty=0 noCubeInLeaf=0 outsideLeaf=0 noLump=0 notAsked=0 requests=0 identity=n/a traceTick=0 tracePrinted=0 traceSkipped=0
+capture: sky drew=1 farplane=1 dedicated=1 sky3d_enabled=0 sky3d_present=1 sky3d_triangles=0 sky3d_drawn=0 cluster=0
+capture: fov source=settings.worldFov horizontal=90.0000 vertical=73.7398 rule=sourceHorizontalFovToVertical aspect=1.829011 near=0.0008 far=100.0000
+capture: camera eye=(0.1933,-0.4415,0.2203) forward=(-0.830828,0.347523,-0.434686) hflip=1 vfov=73.7398 aspect=1.829011 worldCenter=(0.0000,1088.0027) worldMinZ=-5.0000 worldScale=0.000211
+capture: lights enabled=0 sun=1 uploaded=0 declared=128 rejected=0 sunIntensity=0.600 ambientIntensity=0.350
+capture: model-lighting arm=0 trace=0 sunPresent=1 sun=(-0.309,0.951,-0.000) intensity=0.900 sky=(0.781,0.713,0.680) ground=(0.594,0.540,0.500) side=(0.714,0.650,0.610)
+capture: leaf-ambient arm=0 slots=0 instances=393 withCube=0 withCubeEmpty=0 noCubeInLeaf=0 outsideLeaf=0 noLump=0 notAsked=0 requests=0 identity=n/a traceTick=0 tracePrinted=0 traceSkipped=0
+capture: sky drew=1 farplane=1 dedicated=1 sky3d_enabled=0 sky3d_present=1 sky3d_triangles=0 sky3d_drawn=0 cluster=0

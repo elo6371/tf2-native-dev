@@ -1,0 +1,28 @@
+=== L6 precheck 2026-11-26 13:17:45 ===
+--- hostlock status ---
+FREE
+queue=head=
+reservation=none
+product_processes=0
+--- product processes (tf2_demo_native) ---
+0
+--- entity probes ---
+0
+--- cl/link build procs (informational) ---
+0
+--- runl6.sh sha ---
+8f6ece041cc54a98b2cd3e2f82a6d6b0e359da44de6e0e39bf818bbfc298edec  D:\TF2_Native_Worktrees\t108-viewmodel\.scratch\vm-five-20261125b\l6\runl6.sh
+--- HEAD / git status ---
+054fb628 D78: no --capture-tick captures the first frame (sentinel -1)
+?? .scratch-diag-gate2.sh
+?? .scratch-merge-build.log
+?? .scratch-merge-build2.log
+?? evidence/.process-watch.count
+?? evidence/.process-watch.lock/
+?? evidence/A/
+?? evidence/l5-buildfail/
+?? evidence/process-watch.log
+?? evidence/viewmodel/fp1-l6/
+?? native/build-final/
+--- df ---
+D:\        586G 575G   12G  99% D:\

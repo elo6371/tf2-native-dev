@@ -1,0 +1,454 @@
+2026-11-26 11:39:40 already running (4) -> exit
+2026-11-26 11:40:20 WATCH-START pid=58668
+2026-11-26 11:40:21 CHECK procs=1 pids=20136, lock=LOCKED owner=t52-outline heartbeat_age=40s queue=head= reservation=none product_processes=1 
+2026-11-26 11:40:21 WATCH-END after 1 check(s)
+2026-11-26 11:40:42 WATCH-START pid=50372
+2026-11-26 11:40:43 CHECK procs=1 pids=20136, lock=LOCKED owner=t52-outline heartbeat_age=1s queue=head= reservation=none product_processes=1 
+2026-11-26 11:45:44 CHECK procs=1 pids=20136, lock=LOCKED owner=t52-outline heartbeat_age=2s queue=head= reservation=none product_processes=1 
+2026-11-26 11:50:45 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 11:55:46 CHECK procs=1 pids=60348, lock=LOCKED owner=lead-l4 heartbeat_age=31s queue=head= reservation=none product_processes=1 
+2026-11-26 12:00:47 CHECK procs=1 pids=2968, lock=LOCKED owner=lead-l4 heartbeat_age=32s queue=head= reservation=none product_processes=1 
+2026-11-26 12:05:48 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 12:10:49 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 12:11:19 INCIDENT BUILD-ONLY-BREACH owner=t52-outline hostlock=FREE pid=45112 cl.exe (t118-repin clean build); 12:11:20 lead killed cl/link; classification=BUILD-ONLY-BREACH (no demo, no frame evidence), not counted toward third-violation; from 12:12 watch also kills unlocked cl/link/tf2_demo_native/entity_model_probe
+2026-11-26 12:13:25 WATCH-START pid=33924 v3
+2026-11-26 12:13:26 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 12:13:26 WATCH-END after 1 check(s)
+2026-11-26 12:13:26 WATCH-START pid=45412 v3
+2026-11-26 12:13:27 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 12:18:29 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 12:23:30 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 12:28:31 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 12:33:32 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 12:38:33 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 12:43:34 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 12:40:14 LEAD-KILL-INCIDENT: lead killed cl/link indiscriminately; killed L5 build cl (t117 lock owner=anim-root); caused L5 BUILD-FAIL LNK1136 (0-byte main.cpp.obj); retry authorized
+2026-11-26 12:48:35 CHECK procs=1 build=0 pids=56980, lock=LOCKED owner=anim-root heartbeat_age=27s queue=head= reservation=none product_processes=1 
+2026-11-26 12:53:36 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 12:58:37 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 13:03:38 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+13:05:53 BREACH-3 pose-gate build-only: 13:02-13:04 rm -rf native/build-nmake && bash build-target.sh tf2_demo_native in t118-repin (head d75af375); rc=0 exe 3773952 B; no product/no capture/no commit; self-reported 13:05; prior breach 12:11; owner ruling pending
+2026-11-26 13:08:39 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 13:13:40 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 13:18:41 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 13:23:42 CHECK procs=1 build=0 pids=61816, lock=LOCKED owner=viewmodel-clock heartbeat_age=42s queue=head= reservation=none product_processes=1 
+2026-11-26 13:28:43 CHECK procs=1 build=0 pids=61604, lock=LOCKED owner=viewmodel-clock heartbeat_age=43s queue=head= reservation=none product_processes=1 
+2026-11-26 13:33:44 CHECK procs=1 build=0 pids=45572, lock=LOCKED owner=viewmodel-clock heartbeat_age=44s queue=head= reservation=none product_processes=1 
+2026-11-26 13:38:46 CHECK procs=1 build=0 pids=6136, lock=LOCKED owner=viewmodel-clock heartbeat_age=46s queue=head= reservation=none product_processes=1 
+2026-11-26 13:43:47 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 14:11:05 WATCH-RESTART by F: previous watcher job lost (last CHECK 13:43:47, job no longer in job list); oldpid=45412; starting fresh v3
+2026-11-26 14:11:05 WATCH-START pid=56516 v3
+2026-11-26 14:11:06 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 14:16:07 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 14:21:08 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 14:26:09 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 14:31:11 CHECK procs=0 build=1 pids=, lock=LOCKED owner=pose-gate heartbeat_age=4s queue=head= reservation=none product_processes=0 
+2026-11-26 14:36:12 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 14:41:13 CHECK procs=1 build=0 pids=64164, lock=LOCKED owner=pose-gate heartbeat_age=15s queue=head= reservation=none product_processes=1 
+2026-11-26 14:46:14 CHECK procs=1 build=0 pids=62828, lock=LOCKED owner=pose-gate heartbeat_age=16s queue=head= reservation=none product_processes=1 
+2026-11-26 14:51:15 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 14:56:16 CHECK procs=0 lock=LOCKED owner=pose-gate heartbeat_age=2s queue=head= reservation=none product_processes=0 
+2026-11-26 15:01:17 CHECK procs=1 build=0 pids=3728, lock=LOCKED owner=pose-gate heartbeat_age=3s queue=head= reservation=none product_processes=1 
+2026-11-26 15:06:18 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 15:11:20 CHECK procs=1 build=0 pids=12052, lock=LOCKED owner=pose-gate heartbeat_age=6s queue=head= reservation=none product_processes=1 
+2026-11-26 15:16:21 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 15:21:22 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 15:26:23 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 15:31:24 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 15:36:25 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 15:41:26 CHECK procs=1 build=0 pids=56188, lock=LOCKED owner=map-materials heartbeat_age=16s queue=head= reservation=none product_processes=1 
+2026-11-26 15:46:27 CHECK procs=0 lock=LOCKED owner=map-materials heartbeat_age=17s queue=head= reservation=none product_processes=0 
+2026-11-26 15:51:28 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 15:56:29 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 16:01:30 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 16:06:32 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 16:11:33 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 16:16:34 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 16:21:35 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 16:26:36 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 16:31:37 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 16:36:38 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 16:41:39 CHECK procs=0 lock=LOCKED owner=code-delivery heartbeat_age=56s queue=head= reservation=none product_processes=0 
+2026-11-26 16:46:40 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 16:51:41 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 16:56:42 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 17:01:44 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 17:06:45 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 17:11:46 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 17:16:47 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 17:21:48 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 17:26:49 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 17:31:50 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 17:36:51 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 17:41:52 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 17:46:53 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 17:51:54 CHECK procs=0 build=1 pids=, lock=LOCKED owner=code-delivery heartbeat_age=52s queue=head= reservation=none product_processes=0 
+2026-11-26 17:56:56 CHECK procs=1 build=0 pids=68896, lock=LOCKED owner=code-delivery heartbeat_age=54s queue=1795686833544507900-map-materials-68072 head=1795686833544507900-map-materials-68072 reservation=none product_processes=1 
+2026-11-26 18:01:57 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-26 18:06:58 CHECK procs=0 lock=FREE queue=head= reservation=none product_processes=0 
+2026-11-29 18:07:15 WATCH-START pid=30776
+2026-11-29 18:07:15 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=24s queue=head=- reservation=none product_processes=0
+2026-11-29 18:07:15 WATCH-END after 1 check(s)
+2026-11-29 18:07:36 WATCH-START pid=30776
+2026-11-29 18:07:36 CHECK procs=1 build=0 pids=17004 lock=LOCKED owner=f-window1 heartbeat_age=15s queue=head=- reservation=none product_processes=1
+2026-11-29 18:07:36 WATCH-END after 1 check(s)
+2026-11-29 18:07:57 WATCH-START pid=30776
+2026-11-29 18:07:57 CHECK procs=1 build=0 pids=17004 lock=LOCKED owner=f-window1 heartbeat_age=7s queue=head=- reservation=none product_processes=1
+2026-11-29 18:07:57 WATCH-END after 1 check(s)
+2026-11-29 18:08:19 WATCH-START pid=30776
+2026-11-29 18:08:19 CHECK procs=1 build=0 pids=67820 lock=LOCKED owner=f-window1 heartbeat_age=28s queue=head=- reservation=none product_processes=1
+2026-11-29 18:08:19 WATCH-END after 1 check(s)
+2026-11-29 18:08:40 WATCH-START pid=30776
+2026-11-29 18:08:40 CHECK procs=1 build=0 pids=67820 lock=LOCKED owner=f-window1 heartbeat_age=19s queue=head=- reservation=none product_processes=1
+2026-11-29 18:08:40 WATCH-END after 1 check(s)
+2026-11-29 18:09:01 WATCH-START pid=30776
+2026-11-29 18:09:01 CHECK procs=1 build=0 pids=15600 lock=LOCKED owner=f-window1 heartbeat_age=10s queue=head=- reservation=none product_processes=1
+2026-11-29 18:09:01 WATCH-END after 1 check(s)
+2026-11-29 18:09:22 WATCH-START pid=30776
+2026-11-29 18:09:22 CHECK procs=1 build=0 pids=15600 lock=LOCKED owner=f-window1 heartbeat_age=1s queue=head=- reservation=none product_processes=1
+2026-11-29 18:09:22 WATCH-END after 1 check(s)
+2026-11-29 18:09:43 WATCH-START pid=30776
+2026-11-29 18:09:43 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=23s queue=head=- reservation=none product_processes=0
+2026-11-29 18:09:43 WATCH-END after 1 check(s)
+2026-11-29 18:10:05 WATCH-START pid=30776
+2026-11-29 18:10:05 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=14s queue=head=- reservation=none product_processes=0
+2026-11-29 18:10:05 WATCH-END after 1 check(s)
+2026-11-29 18:10:26 WATCH-START pid=30776
+2026-11-29 18:10:26 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=5s queue=head=- reservation=none product_processes=0
+2026-11-29 18:10:26 WATCH-END after 1 check(s)
+2026-11-29 18:10:47 WATCH-START pid=30776
+2026-11-29 18:10:47 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=26s queue=head=- reservation=none product_processes=0
+2026-11-29 18:10:47 WATCH-END after 1 check(s)
+2026-11-29 18:11:08 WATCH-START pid=30776
+2026-11-29 18:11:08 CHECK procs=1 build=0 pids=65424 lock=LOCKED owner=f-window1 heartbeat_age=17s queue=head=- reservation=none product_processes=1
+2026-11-29 18:11:08 WATCH-END after 1 check(s)
+2026-11-29 18:11:29 WATCH-START pid=30776
+2026-11-29 18:11:29 CHECK procs=1 build=0 pids=65424 lock=LOCKED owner=f-window1 heartbeat_age=9s queue=head=- reservation=none product_processes=1
+2026-11-29 18:11:29 WATCH-END after 1 check(s)
+2026-11-29 18:11:51 WATCH-START pid=30776
+2026-11-29 18:11:51 CHECK procs=1 build=0 pids=65992 lock=LOCKED owner=f-window1 heartbeat_age=30s queue=head=- reservation=none product_processes=1
+2026-11-29 18:11:51 WATCH-END after 1 check(s)
+2026-11-29 18:12:12 WATCH-START pid=30776
+2026-11-29 18:12:12 CHECK procs=1 build=0 pids=65992 lock=LOCKED owner=f-window1 heartbeat_age=21s queue=head=- reservation=none product_processes=1
+2026-11-29 18:12:12 WATCH-END after 1 check(s)
+2026-11-29 18:12:33 WATCH-START pid=30776
+2026-11-29 18:12:33 CHECK procs=1 build=0 pids=17572 lock=LOCKED owner=f-window1 heartbeat_age=12s queue=head=- reservation=none product_processes=1
+2026-11-29 18:12:33 WATCH-END after 1 check(s)
+2026-11-29 18:12:54 WATCH-START pid=30776
+2026-11-29 18:12:54 CHECK procs=1 build=0 pids=17572 lock=LOCKED owner=f-window1 heartbeat_age=3s queue=head=- reservation=none product_processes=1
+2026-11-29 18:12:54 WATCH-END after 1 check(s)
+2026-11-29 18:13:15 WATCH-START pid=30776
+2026-11-29 18:13:15 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=25s queue=head=- reservation=none product_processes=0
+2026-11-29 18:13:15 WATCH-END after 1 check(s)
+2026-11-29 18:13:37 WATCH-START pid=30776
+2026-11-29 18:13:37 CHECK procs=1 build=0 pids=66792 lock=LOCKED owner=f-window1 heartbeat_age=16s queue=head=- reservation=none product_processes=1
+2026-11-29 18:13:37 WATCH-END after 1 check(s)
+2026-11-29 18:13:58 WATCH-START pid=30776
+2026-11-29 18:13:58 CHECK procs=1 build=0 pids=66792 lock=LOCKED owner=f-window1 heartbeat_age=7s queue=head=- reservation=none product_processes=1
+2026-11-29 18:13:58 WATCH-END after 1 check(s)
+2026-11-29 18:14:19 WATCH-START pid=30776
+2026-11-29 18:14:19 CHECK procs=1 build=0 pids=66792 lock=LOCKED owner=f-window1 heartbeat_age=28s queue=head=- reservation=none product_processes=1
+2026-11-29 18:14:19 WATCH-END after 1 check(s)
+2026-11-29 18:14:40 WATCH-START pid=30776
+2026-11-29 18:14:40 CHECK procs=1 build=0 pids=66792 lock=LOCKED owner=f-window1 heartbeat_age=19s queue=head=- reservation=none product_processes=1
+2026-11-29 18:14:40 WATCH-END after 1 check(s)
+2026-11-29 18:15:01 WATCH-START pid=30776
+2026-11-29 18:15:01 CHECK procs=1 build=0 pids=66792 lock=LOCKED owner=f-window1 heartbeat_age=10s queue=head=- reservation=none product_processes=1
+2026-11-29 18:15:01 WATCH-END after 1 check(s)
+2026-11-29 18:15:22 WATCH-START pid=30776
+2026-11-29 18:15:22 CHECK procs=1 build=0 pids=66792 lock=LOCKED owner=f-window1 heartbeat_age=2s queue=head=- reservation=none product_processes=1
+2026-11-29 18:15:22 WATCH-END after 1 check(s)
+2026-11-29 18:15:44 WATCH-START pid=30776
+2026-11-29 18:15:44 CHECK procs=1 build=0 pids=71752 lock=LOCKED owner=f-window1 heartbeat_age=23s queue=head=- reservation=none product_processes=1
+2026-11-29 18:15:44 WATCH-END after 1 check(s)
+2026-11-29 18:16:05 WATCH-START pid=30776
+2026-11-29 18:16:05 CHECK procs=1 build=0 pids=71752 lock=LOCKED owner=f-window1 heartbeat_age=14s queue=head=- reservation=none product_processes=1
+2026-11-29 18:16:05 WATCH-END after 1 check(s)
+2026-11-29 18:16:26 WATCH-START pid=30776
+2026-11-29 18:16:26 CHECK procs=1 build=0 pids=71752 lock=LOCKED owner=f-window1 heartbeat_age=5s queue=head=- reservation=none product_processes=1
+2026-11-29 18:16:26 WATCH-END after 1 check(s)
+2026-11-29 18:16:47 WATCH-START pid=30776
+2026-11-29 18:16:47 CHECK procs=1 build=0 pids=71752 lock=LOCKED owner=f-window1 heartbeat_age=26s queue=head=- reservation=none product_processes=1
+2026-11-29 18:16:47 WATCH-END after 1 check(s)
+2026-11-29 18:17:08 WATCH-START pid=30776
+2026-11-29 18:17:08 CHECK procs=1 build=0 pids=71752 lock=LOCKED owner=f-window1 heartbeat_age=18s queue=head=- reservation=none product_processes=1
+2026-11-29 18:17:08 WATCH-END after 1 check(s)
+2026-11-29 18:17:30 WATCH-START pid=30776
+2026-11-29 18:17:30 CHECK procs=1 build=0 pids=71752 lock=LOCKED owner=f-window1 heartbeat_age=9s queue=head=- reservation=none product_processes=1
+2026-11-29 18:17:30 WATCH-END after 1 check(s)
+2026-11-29 18:17:51 WATCH-START pid=30776
+2026-11-29 18:17:51 CHECK procs=1 build=0 pids=71752 lock=LOCKED owner=f-window1 heartbeat_age=30s queue=head=- reservation=none product_processes=1
+2026-11-29 18:17:51 WATCH-END after 1 check(s)
+2026-11-29 18:18:12 WATCH-START pid=30776
+2026-11-29 18:18:12 CHECK procs=1 build=0 pids=67968 lock=LOCKED owner=f-window1 heartbeat_age=21s queue=head=- reservation=none product_processes=1
+2026-11-29 18:18:12 WATCH-END after 1 check(s)
+2026-11-29 18:18:33 WATCH-START pid=30776
+2026-11-29 18:18:33 CHECK procs=1 build=0 pids=67968 lock=LOCKED owner=f-window1 heartbeat_age=12s queue=head=- reservation=none product_processes=1
+2026-11-29 18:18:33 WATCH-END after 1 check(s)
+2026-11-29 18:18:54 WATCH-START pid=30776
+2026-11-29 18:18:54 CHECK procs=1 build=0 pids=67968 lock=LOCKED owner=f-window1 heartbeat_age=3s queue=head=- reservation=none product_processes=1
+2026-11-29 18:18:54 WATCH-END after 1 check(s)
+2026-11-29 18:19:15 WATCH-START pid=30776
+2026-11-29 18:19:15 CHECK procs=1 build=0 pids=67968 lock=LOCKED owner=f-window1 heartbeat_age=25s queue=head=- reservation=none product_processes=1
+2026-11-29 18:19:15 WATCH-END after 1 check(s)
+2026-11-29 18:19:37 WATCH-START pid=30776
+2026-11-29 18:19:37 CHECK procs=1 build=0 pids=67968 lock=LOCKED owner=f-window1 heartbeat_age=16s queue=head=- reservation=none product_processes=1
+2026-11-29 18:19:37 WATCH-END after 1 check(s)
+2026-11-29 18:19:58 WATCH-START pid=30776
+2026-11-29 18:19:58 CHECK procs=1 build=0 pids=67968 lock=LOCKED owner=f-window1 heartbeat_age=7s queue=head=- reservation=none product_processes=1
+2026-11-29 18:19:58 WATCH-END after 1 check(s)
+2026-11-29 18:20:19 WATCH-START pid=30776
+2026-11-29 18:20:19 CHECK procs=1 build=0 pids=67968 lock=LOCKED owner=f-window1 heartbeat_age=28s queue=head=- reservation=none product_processes=1
+2026-11-29 18:20:19 WATCH-END after 1 check(s)
+2026-11-29 18:20:40 WATCH-START pid=30776
+2026-11-29 18:20:40 CHECK procs=1 build=0 pids=71944 lock=LOCKED owner=f-window1 heartbeat_age=18s queue=head=- reservation=none product_processes=1
+2026-11-29 18:20:40 WATCH-END after 1 check(s)
+2026-11-29 18:21:01 WATCH-START pid=30776
+2026-11-29 18:21:01 CHECK procs=1 build=0 pids=71944 lock=LOCKED owner=f-window1 heartbeat_age=10s queue=head=- reservation=none product_processes=1
+2026-11-29 18:21:01 WATCH-END after 1 check(s)
+2026-11-29 18:21:23 WATCH-START pid=30776
+2026-11-29 18:21:23 CHECK procs=1 build=0 pids=71944 lock=LOCKED owner=f-window1 heartbeat_age=1s queue=head=- reservation=none product_processes=1
+2026-11-29 18:21:23 WATCH-END after 1 check(s)
+2026-11-29 18:21:44 WATCH-START pid=30776
+2026-11-29 18:21:44 CHECK procs=1 build=0 pids=71944 lock=LOCKED owner=f-window1 heartbeat_age=22s queue=head=- reservation=none product_processes=1
+2026-11-29 18:21:44 WATCH-END after 1 check(s)
+2026-11-29 18:22:05 WATCH-START pid=30776
+2026-11-29 18:22:05 CHECK procs=1 build=0 pids=71944 lock=LOCKED owner=f-window1 heartbeat_age=13s queue=head=- reservation=none product_processes=1
+2026-11-29 18:22:05 WATCH-END after 1 check(s)
+2026-11-29 18:22:26 WATCH-START pid=30776
+2026-11-29 18:22:26 CHECK procs=1 build=0 pids=71944 lock=LOCKED owner=f-window1 heartbeat_age=4s queue=head=- reservation=none product_processes=1
+2026-11-29 18:22:26 WATCH-END after 1 check(s)
+2026-11-29 18:22:47 WATCH-START pid=30776
+2026-11-29 18:22:47 CHECK procs=1 build=0 pids=68792 lock=LOCKED owner=f-window1 heartbeat_age=25s queue=head=- reservation=none product_processes=1
+2026-11-29 18:22:47 WATCH-END after 1 check(s)
+2026-11-29 18:23:08 WATCH-START pid=30776
+2026-11-29 18:23:08 CHECK procs=1 build=0 pids=68792 lock=LOCKED owner=f-window1 heartbeat_age=17s queue=head=- reservation=none product_processes=1
+2026-11-29 18:23:08 WATCH-END after 1 check(s)
+2026-11-29 18:23:30 WATCH-START pid=30776
+2026-11-29 18:23:30 CHECK procs=1 build=0 pids=68792 lock=LOCKED owner=f-window1 heartbeat_age=8s queue=head=- reservation=none product_processes=1
+2026-11-29 18:23:30 WATCH-END after 1 check(s)
+2026-11-29 18:23:51 WATCH-START pid=30776
+2026-11-29 18:23:51 CHECK procs=1 build=0 pids=68792 lock=LOCKED owner=f-window1 heartbeat_age=29s queue=head=- reservation=none product_processes=1
+2026-11-29 18:23:51 WATCH-END after 1 check(s)
+2026-11-29 18:24:12 WATCH-START pid=30776
+2026-11-29 18:24:12 CHECK procs=1 build=0 pids=68792 lock=LOCKED owner=f-window1 heartbeat_age=20s queue=head=- reservation=none product_processes=1
+2026-11-29 18:24:12 WATCH-END after 1 check(s)
+2026-11-29 18:24:33 WATCH-START pid=30776
+2026-11-29 18:24:33 CHECK procs=1 build=0 pids=68792 lock=LOCKED owner=f-window1 heartbeat_age=11s queue=head=- reservation=none product_processes=1
+2026-11-29 18:24:33 WATCH-END after 1 check(s)
+2026-11-29 18:24:54 WATCH-START pid=30776
+2026-11-29 18:24:54 CHECK procs=1 build=0 pids=68792 lock=LOCKED owner=f-window1 heartbeat_age=3s queue=head=- reservation=none product_processes=1
+2026-11-29 18:24:54 WATCH-END after 1 check(s)
+2026-11-29 18:25:16 WATCH-START pid=30776
+2026-11-29 18:25:16 CHECK procs=1 build=0 pids=30612 lock=LOCKED owner=f-window1 heartbeat_age=24s queue=head=- reservation=none product_processes=1
+2026-11-29 18:25:16 WATCH-END after 1 check(s)
+2026-11-29 18:25:37 WATCH-START pid=30776
+2026-11-29 18:25:37 CHECK procs=1 build=0 pids=30612 lock=LOCKED owner=f-window1 heartbeat_age=15s queue=head=- reservation=none product_processes=1
+2026-11-29 18:25:37 WATCH-END after 1 check(s)
+2026-11-29 18:25:58 WATCH-START pid=30776
+2026-11-29 18:25:58 CHECK procs=1 build=0 pids=58680 lock=LOCKED owner=f-window1 heartbeat_age=6s queue=head=- reservation=none product_processes=1
+2026-11-29 18:25:58 WATCH-END after 1 check(s)
+2026-11-29 18:26:19 WATCH-START pid=30776
+2026-11-29 18:26:19 CHECK procs=1 build=0 pids=58680 lock=LOCKED owner=f-window1 heartbeat_age=27s queue=head=- reservation=none product_processes=1
+2026-11-29 18:26:19 WATCH-END after 1 check(s)
+2026-11-29 18:26:40 WATCH-START pid=30776
+2026-11-29 18:26:40 CHECK procs=1 build=0 pids=58680 lock=LOCKED owner=f-window1 heartbeat_age=18s queue=head=- reservation=none product_processes=1
+2026-11-29 18:26:40 WATCH-END after 1 check(s)
+2026-11-29 18:27:02 WATCH-START pid=30776
+2026-11-29 18:27:02 CHECK procs=1 build=0 pids=58680 lock=LOCKED owner=f-window1 heartbeat_age=10s queue=head=- reservation=none product_processes=1
+2026-11-29 18:27:02 WATCH-END after 1 check(s)
+2026-11-29 18:27:23 WATCH-START pid=30776
+2026-11-29 18:27:23 CHECK procs=1 build=0 pids=58680 lock=LOCKED owner=f-window1 heartbeat_age=1s queue=head=- reservation=none product_processes=1
+2026-11-29 18:27:23 WATCH-END after 1 check(s)
+2026-11-29 18:27:44 WATCH-START pid=30776
+2026-11-29 18:27:44 CHECK procs=2 build=0 pids=58680,58800 lock=LOCKED owner=f-window1 heartbeat_age=22s queue=head=- reservation=none product_processes=2
+2026-11-29 18:27:44 WATCH-END after 1 check(s)
+2026-11-29 18:28:05 WATCH-START pid=30776
+2026-11-29 18:28:05 CHECK procs=2 build=0 pids=58680,58800 lock=LOCKED owner=f-window1 heartbeat_age=13s queue=head=- reservation=none product_processes=2
+2026-11-29 18:28:05 WATCH-END after 1 check(s)
+2026-11-29 18:28:26 WATCH-START pid=30776
+2026-11-29 18:28:26 CHECK procs=2 build=0 pids=58800,11896 lock=LOCKED owner=f-window1 heartbeat_age=4s queue=head=- reservation=none product_processes=2
+2026-11-29 18:28:26 WATCH-END after 1 check(s)
+2026-11-29 18:28:47 WATCH-START pid=30776
+2026-11-29 18:28:47 CHECK procs=2 build=0 pids=58800,11896 lock=LOCKED owner=f-window1 heartbeat_age=26s queue=head=- reservation=none product_processes=2
+2026-11-29 18:28:47 WATCH-END after 1 check(s)
+2026-11-29 18:29:09 WATCH-START pid=30776
+2026-11-29 18:29:09 CHECK procs=2 build=0 pids=58800,11896 lock=LOCKED owner=f-window1 heartbeat_age=17s queue=head=- reservation=none product_processes=2
+2026-11-29 18:29:09 WATCH-END after 1 check(s)
+2026-11-29 18:29:30 WATCH-START pid=30776
+2026-11-29 18:29:30 CHECK procs=2 build=0 pids=58800,11896 lock=LOCKED owner=f-window1 heartbeat_age=8s queue=head=- reservation=none product_processes=2
+2026-11-29 18:29:30 WATCH-END after 1 check(s)
+2026-11-29 18:29:51 WATCH-START pid=30776
+2026-11-29 18:29:51 CHECK procs=2 build=0 pids=58800,11896 lock=LOCKED owner=f-window1 heartbeat_age=29s queue=head=- reservation=none product_processes=2
+2026-11-29 18:29:51 WATCH-END after 1 check(s)
+2026-11-29 18:30:12 WATCH-START pid=30776
+2026-11-29 18:30:12 CHECK procs=2 build=0 pids=11896,66212 lock=LOCKED owner=f-window1 heartbeat_age=20s queue=head=- reservation=none product_processes=2
+2026-11-29 18:30:12 WATCH-END after 1 check(s)
+2026-11-29 18:30:33 WATCH-START pid=30776
+2026-11-29 18:30:33 CHECK procs=2 build=0 pids=11896,66212 lock=LOCKED owner=f-window1 heartbeat_age=11s queue=head=- reservation=none product_processes=2
+2026-11-29 18:30:33 WATCH-END after 1 check(s)
+2026-11-29 18:30:54 WATCH-START pid=30776
+2026-11-29 18:30:54 CHECK procs=2 build=0 pids=66212,70532 lock=LOCKED owner=f-window1 heartbeat_age=3s queue=head=- reservation=none product_processes=2
+2026-11-29 18:30:54 WATCH-END after 1 check(s)
+2026-11-29 18:31:16 WATCH-START pid=30776
+2026-11-29 18:31:16 CHECK procs=2 build=0 pids=66212,70532 lock=LOCKED owner=f-window1 heartbeat_age=24s queue=head=- reservation=none product_processes=2
+2026-11-29 18:31:16 WATCH-END after 1 check(s)
+2026-11-29 18:31:37 WATCH-START pid=30776
+2026-11-29 18:31:37 CHECK procs=2 build=0 pids=66212,70532 lock=LOCKED owner=f-window1 heartbeat_age=15s queue=head=- reservation=none product_processes=2
+2026-11-29 18:31:37 WATCH-END after 1 check(s)
+2026-11-29 18:31:58 WATCH-START pid=30776
+2026-11-29 18:31:58 CHECK procs=2 build=0 pids=66212,70532 lock=LOCKED owner=f-window1 heartbeat_age=6s queue=head=- reservation=none product_processes=2
+2026-11-29 18:31:58 WATCH-END after 1 check(s)
+2026-11-29 18:32:19 WATCH-START pid=30776
+2026-11-29 18:32:19 CHECK procs=2 build=0 pids=66212,70532 lock=LOCKED owner=f-window1 heartbeat_age=27s queue=head=- reservation=none product_processes=2
+2026-11-29 18:32:19 WATCH-END after 1 check(s)
+2026-11-29 18:32:40 WATCH-START pid=30776
+2026-11-29 18:32:40 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=18s queue=head=- reservation=none product_processes=0
+2026-11-29 18:32:40 WATCH-END after 1 check(s)
+2026-11-29 18:33:01 WATCH-START pid=30776
+2026-11-29 18:33:01 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=39s queue=head=- reservation=none product_processes=0
+2026-11-29 18:33:01 WATCH-END after 1 check(s)
+2026-11-29 18:33:22 WATCH-START pid=30776
+2026-11-29 18:33:22 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=61s queue=head=- reservation=none product_processes=0
+2026-11-29 18:33:22 WATCH-END after 1 check(s)
+2026-11-29 18:33:44 WATCH-START pid=30776
+2026-11-29 18:33:44 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=82s queue=head=- reservation=none product_processes=0
+2026-11-29 18:33:44 WATCH-END after 1 check(s)
+2026-11-29 18:34:05 WATCH-START pid=30776
+2026-11-29 18:34:05 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=103s queue=head=- reservation=none product_processes=0
+2026-11-29 18:34:05 WATCH-END after 1 check(s)
+2026-11-29 18:34:26 WATCH-START pid=30776
+2026-11-29 18:34:26 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1 heartbeat_age=124s queue=head=- reservation=none product_processes=0
+2026-11-29 18:34:26 WATCH-END after 1 check(s)
+2026-11-29 18:34:47 WATCH-START pid=30776
+2026-11-29 18:34:47 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1-tail heartbeat_age=3s queue=head=- reservation=none product_processes=0
+2026-11-29 18:34:47 WATCH-END after 1 check(s)
+2026-11-29 18:35:08 WATCH-START pid=30776
+2026-11-29 18:35:08 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1-tail heartbeat_age=24s queue=head=- reservation=none product_processes=0
+2026-11-29 18:35:08 WATCH-END after 1 check(s)
+2026-11-29 18:35:29 WATCH-START pid=30776
+2026-11-29 18:35:29 CHECK procs=1 build=0 pids=59784 lock=LOCKED owner=f-window1-tail heartbeat_age=16s queue=head=- reservation=none product_processes=1
+2026-11-29 18:35:29 WATCH-END after 1 check(s)
+2026-11-29 18:35:51 WATCH-START pid=30776
+2026-11-29 18:35:51 CHECK procs=1 build=0 pids=59784 lock=LOCKED owner=f-window1-tail heartbeat_age=7s queue=head=- reservation=none product_processes=1
+2026-11-29 18:35:51 WATCH-END after 1 check(s)
+2026-11-29 18:36:12 WATCH-START pid=30776
+2026-11-29 18:36:12 CHECK procs=1 build=0 pids=59784 lock=LOCKED owner=f-window1-tail heartbeat_age=28s queue=head=- reservation=none product_processes=1
+2026-11-29 18:36:12 WATCH-END after 1 check(s)
+2026-11-29 18:36:33 WATCH-START pid=30776
+2026-11-29 18:36:33 CHECK procs=1 build=0 pids=40424 lock=LOCKED owner=f-window1-tail heartbeat_age=19s queue=head=- reservation=none product_processes=1
+2026-11-29 18:36:33 WATCH-END after 1 check(s)
+2026-11-29 18:36:54 WATCH-START pid=30776
+2026-11-29 18:36:54 CHECK procs=1 build=0 pids=40424 lock=LOCKED owner=f-window1-tail heartbeat_age=10s queue=head=- reservation=none product_processes=1
+2026-11-29 18:36:54 WATCH-END after 1 check(s)
+2026-11-29 18:37:15 WATCH-START pid=30776
+2026-11-29 18:37:15 CHECK procs=1 build=0 pids=34480 lock=LOCKED owner=f-window1-tail heartbeat_age=1s queue=head=- reservation=none product_processes=1
+2026-11-29 18:37:15 WATCH-END after 1 check(s)
+2026-11-29 18:37:36 WATCH-START pid=30776
+2026-11-29 18:37:36 CHECK procs=1 build=0 pids=34480 lock=LOCKED owner=f-window1-tail heartbeat_age=23s queue=head=- reservation=none product_processes=1
+2026-11-29 18:37:36 WATCH-END after 1 check(s)
+2026-11-29 18:37:58 WATCH-START pid=30776
+2026-11-29 18:37:58 CHECK procs=1 build=0 pids=34480 lock=LOCKED owner=f-window1-tail heartbeat_age=14s queue=head=- reservation=none product_processes=1
+2026-11-29 18:37:58 WATCH-END after 1 check(s)
+2026-11-29 18:38:19 WATCH-START pid=30776
+2026-11-29 18:38:19 CHECK procs=1 build=0 pids=58600 lock=LOCKED owner=f-window1-tail heartbeat_age=5s queue=head=- reservation=none product_processes=1
+2026-11-29 18:38:19 WATCH-END after 1 check(s)
+2026-11-29 18:38:40 WATCH-START pid=30776
+2026-11-29 18:38:40 CHECK procs=1 build=0 pids=58600 lock=LOCKED owner=f-window1-tail heartbeat_age=26s queue=head=- reservation=none product_processes=1
+2026-11-29 18:38:40 WATCH-END after 1 check(s)
+2026-11-29 18:39:01 WATCH-START pid=30776
+2026-11-29 18:39:01 CHECK procs=1 build=0 pids=68976 lock=LOCKED owner=f-window1-tail heartbeat_age=17s queue=head=- reservation=none product_processes=1
+2026-11-29 18:39:01 WATCH-END after 1 check(s)
+2026-11-29 18:39:22 WATCH-START pid=30776
+2026-11-29 18:39:22 CHECK procs=1 build=0 pids=68976 lock=LOCKED owner=f-window1-tail heartbeat_age=9s queue=head=- reservation=none product_processes=1
+2026-11-29 18:39:22 WATCH-END after 1 check(s)
+2026-11-29 18:39:44 WATCH-START pid=30776
+2026-11-29 18:39:44 CHECK procs=1 build=0 pids=68976 lock=LOCKED owner=f-window1-tail heartbeat_age=30s queue=head=- reservation=none product_processes=1
+2026-11-29 18:39:44 WATCH-END after 1 check(s)
+2026-11-29 18:40:05 WATCH-START pid=30776
+2026-11-29 18:40:05 CHECK procs=1 build=0 pids=26180 lock=LOCKED owner=f-window1-tail heartbeat_age=21s queue=head=- reservation=none product_processes=1
+2026-11-29 18:40:05 WATCH-END after 1 check(s)
+2026-11-29 18:40:26 WATCH-START pid=30776
+2026-11-29 18:40:26 CHECK procs=1 build=0 pids=26180 lock=LOCKED owner=f-window1-tail heartbeat_age=12s queue=head=- reservation=none product_processes=1
+2026-11-29 18:40:26 WATCH-END after 1 check(s)
+2026-11-29 18:40:47 WATCH-START pid=30776
+2026-11-29 18:40:47 CHECK procs=0 build=0 pids=, lock=LOCKED owner=f-window1-tail heartbeat_age=3s queue=head=- reservation=none product_processes=0
+2026-11-29 18:40:47 WATCH-END after 1 check(s)
+2026-11-29 18:41:08 WATCH-START pid=30776
+2026-11-29 18:41:08 CHECK procs=0 build=0 pids=, lock=FREE owner=- heartbeat_age=-s queue=head=- reservation=none product_processes=0
+2026-11-29 18:41:08 WATCH-END after 1 check(s)
+2026-11-29 18:41:29 WATCH-START pid=30776
+2026-11-29 18:41:29 CHECK procs=0 build=0 pids=, lock=FREE owner=- heartbeat_age=-s queue=head=- reservation=none product_processes=0
+2026-11-29 18:41:29 WATCH-END after 1 check(s)
+2026-11-29 18:41:51 WATCH-START pid=30776
+2026-11-29 18:41:51 CHECK procs=0 build=0 pids=, lock=FREE owner=- heartbeat_age=-s queue=head=- reservation=none product_processes=0
+2026-11-29 18:41:51 WATCH-END after 1 check(s)
+2026-11-29 18:42:12 WATCH-START pid=30776
+2026-11-29 18:42:12 CHECK procs=0 build=0 pids=, lock=FREE owner=- heartbeat_age=-s queue=head=- reservation=none product_processes=0
+2026-11-29 18:42:12 WATCH-END after 1 check(s)
+2026-11-29 18:42:33 WATCH-START pid=30776
+2026-11-29 18:42:33 CHECK procs=0 build=0 pids=, lock=FREE owner=- heartbeat_age=-s queue=head=- reservation=none product_processes=0
+2026-11-29 18:42:33 WATCH-END after 1 check(s)
+2026-11-29 18:42:54 WATCH-START pid=30776
+2026-11-29 18:42:54 CHECK procs=0 build=0 pids=, lock=FREE owner=- heartbeat_age=-s queue=head=- reservation=none product_processes=0
+2026-11-29 18:42:54 WATCH-END after 1 check(s)
+2026-11-29 18:43:15 WATCH-START pid=30776
+2026-11-29 18:43:15 CHECK procs=0 build=0 pids=, lock=FREE owner=- heartbeat_age=-s queue=head=- reservation=none product_processes=0
+2026-11-29 18:43:15 WATCH-END after 1 check(s)
+2026-11-29 18:43:36 WATCH-START pid=30776
+2026-11-29 18:43:36 CHECK procs=0 build=0 pids=, lock=FREE owner=- heartbeat_age=-s queue=head=- reservation=none product_processes=0
+2026-11-29 18:43:36 WATCH-END after 1 check(s)
+2026-11-29 18:43:57 WATCH-START pid=30776
+2026-11-29 18:43:57 CHECK procs=0 build=0 pids=, lock=FREE owner=- heartbeat_age=-s queue=head=- reservation=none product_processes=0
+2026-11-29 18:43:57 WATCH-END after 1 check(s)
+2026-11-29 18:44:18 WATCH-START pid=30776
+2026-11-29 18:44:18 CHECK procs=0 build=1 pids=, lock=LOCKED owner=e-window2 heartbeat_age=8s queue=head=- reservation=none product_processes=0
+2026-11-29 18:44:18 WATCH-END after 1 check(s)
+2026-11-29 18:44:40 WATCH-START pid=30776
+2026-11-29 18:44:40 CHECK procs=0 build=1 pids=, lock=LOCKED owner=e-window2 heartbeat_age=29s queue=head=- reservation=none product_processes=0
+2026-11-29 18:44:40 WATCH-END after 1 check(s)
+2026-11-29 18:45:01 WATCH-START pid=30776
+2026-11-29 18:45:01 CHECK procs=0 build=1 pids=, lock=LOCKED owner=e-window2 heartbeat_age=20s queue=head=- reservation=none product_processes=0
+2026-11-29 18:45:01 WATCH-END after 1 check(s)
+2026-11-29 18:45:22 WATCH-START pid=30776
+2026-11-29 18:45:22 CHECK procs=0 build=1 pids=, lock=LOCKED owner=e-window2 heartbeat_age=11s queue=head=- reservation=none product_processes=0
+2026-11-29 18:45:22 WATCH-END after 1 check(s)
+2026-11-29 18:45:43 WATCH-START pid=30776
+2026-11-29 18:45:43 CHECK procs=0 build=1 pids=, lock=LOCKED owner=e-window2 heartbeat_age=1s queue=head=- reservation=none product_processes=0
+2026-11-29 18:45:43 WATCH-END after 1 check(s)
+2026-11-29 18:46:04 WATCH-START pid=30776
+2026-11-29 18:46:04 CHECK procs=0 build=0 pids=, lock=LOCKED owner=e-window2 heartbeat_age=22s queue=head=- reservation=none product_processes=0
+2026-11-29 18:46:04 WATCH-END after 1 check(s)
+2026-11-29 18:46:25 WATCH-START pid=30776
+2026-11-29 18:46:25 CHECK procs=0 build=0 pids=, lock=LOCKED owner=e-window2 heartbeat_age=13s queue=head=- reservation=none product_processes=0
+2026-11-29 18:46:25 WATCH-END after 1 check(s)
+2026-11-29 18:46:46 WATCH-START pid=30776
+2026-11-29 18:46:46 CHECK procs=0 build=0 pids=, lock=LOCKED owner=e-window2 heartbeat_age=5s queue=head=- reservation=none product_processes=0
+2026-11-29 18:46:46 WATCH-END after 1 check(s)
+2026-11-29 18:47:08 WATCH-START pid=30776
+2026-11-29 18:47:08 CHECK procs=0 build=0 pids=, lock=LOCKED owner=e-window2 heartbeat_age=26s queue=head=- reservation=none product_processes=0
+2026-11-29 18:47:08 WATCH-END after 1 check(s)
+2026-11-29 18:47:29 WATCH-START pid=30776
+2026-11-29 18:47:29 CHECK procs=1 build=0 pids=51264 lock=LOCKED owner=e-window2 heartbeat_age=17s queue=head=- reservation=none product_processes=1
+2026-11-29 18:47:29 WATCH-END after 1 check(s)
+2026-11-29 18:47:50 WATCH-START pid=30776
+2026-11-29 18:47:50 CHECK procs=1 build=0 pids=51264 lock=LOCKED owner=e-window2 heartbeat_age=8s queue=head=- reservation=none product_processes=1
+2026-11-29 18:47:50 WATCH-END after 1 check(s)
+2026-11-29 18:48:11 WATCH-START pid=30776
+2026-11-29 18:48:11 CHECK procs=1 build=0 pids=51264 lock=LOCKED owner=e-window2 heartbeat_age=29s queue=head=- reservation=none product_processes=1
+2026-11-29 18:48:11 WATCH-END after 1 check(s)
+2026-11-29 18:48:32 WATCH-START pid=30776
+2026-11-29 18:48:32 CHECK procs=1 build=0 pids=50580 lock=LOCKED owner=e-window2 heartbeat_age=21s queue=head=- reservation=none product_processes=1
+2026-11-29 18:48:32 WATCH-END after 1 check(s)
+2026-11-29 18:48:54 WATCH-START pid=30776
+2026-11-29 18:48:54 CHECK procs=1 build=0 pids=50580 lock=LOCKED owner=e-window2 heartbeat_age=12s queue=head=- reservation=none product_processes=1
+2026-11-29 18:48:54 WATCH-END after 1 check(s)
+2026-11-29 18:49:15 WATCH-START pid=30776
+2026-11-29 18:49:15 CHECK procs=1 build=0 pids=46668 lock=LOCKED owner=e-window2 heartbeat_age=3s queue=head=- reservation=none product_processes=1
+2026-11-29 18:49:15 WATCH-END after 1 check(s)
+2026-11-29 18:49:36 WATCH-START pid=30776
+2026-11-29 18:49:36 CHECK procs=1 build=0 pids=46668 lock=LOCKED owner=e-window2 heartbeat_age=24s queue=head=- reservation=none product_processes=1
+2026-11-29 18:49:36 WATCH-END after 1 check(s)
+2026-11-29 18:49:57 WATCH-START pid=30776
+2026-11-29 18:49:57 CHECK procs=1 build=0 pids=26100 lock=LOCKED owner=e-window2 heartbeat_age=15s queue=head=- reservation=none product_processes=1
+2026-11-29 18:49:57 WATCH-END after 1 check(s)

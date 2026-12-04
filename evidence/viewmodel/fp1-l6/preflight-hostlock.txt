@@ -1,0 +1,4 @@
+LOCKED owner=viewmodel-clock heartbeat_age=0s
+queue=head=
+reservation=none
+product_processes=0

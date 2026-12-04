@@ -1,0 +1,3 @@
+=== build tf2_demo_native weapon_body_probe ===
+note: headers newer than native/build-nmake/.headers-stamp appear in the depend files; nmake rebuilds their dependents
+rc=0

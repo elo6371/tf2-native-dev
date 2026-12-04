@@ -1,0 +1,1261 @@
+0.0 trace open
+0.1 flag TRACE raw=D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/tp-new.trace source=env
+0.1 flag WORLD_VIEW raw=<unset> source=default
+0.1 flag RANGE_LIST raw=<unset> source=default
+0.1 flag DUMP_ATLAS raw=<unset> source=default
+0.2 flag HIDE_MATERIAL raw=<unset> source=default
+0.2 flag ONLY_MATERIAL raw=<unset> source=default
+0.2 flag MODEL_WINDING raw=<unset> source=default
+0.2 flag UV_PS raw=<unset> source=default
+0.2 flag FLIP_X raw=<unset> source=default
+0.2 flag LM_BORDER raw=<unset> source=default
+0.2 flag LM_DROPS raw=<unset> source=default
+0.2 flag WINDOW_SIZE raw=<unset> source=default
+0.2 flag VIEWMODEL_PATH raw=<unset> source=default
+0.2 flag BODY_MUTATION raw=<unset> source=default
+0.3 flag ROWSHASH_MUTATION raw=<unset> source=default
+0.3 flag WORLD_ALPHA_TEST_REFERENCE raw=<unset> source=default
+0.3 flag POSECHECK raw=<unset> source=default
+0.3 flag POSECHECK2 raw=<unset> source=default
+0.4 flag NO_AIM_MATRIX raw=<unset> source=default
+0.4 flag NEUTRAL_AIM raw=<unset> source=default
+0.4 flag ZERO_AIM_YAW raw=<unset> source=default
+0.4 flag ZERO_AIM_PITCH raw=<unset> source=default
+0.4 flag UV_DUMP raw=<unset> source=default
+0.4 flag EVIDENCE_ROOT raw=<unset> source=default
+0.4 flag EVIDENCE_OUT raw=<unset> source=default
+3.8 window: created outer=1920x1080 client=1904x1041 dpi=96 pinned=0
+3.8 window: size src=default default=1920x1080 work=2560x1392 clamped=0 placed=centred
+15.3 analysis: results list items=0 count=0
+50.0 viewmodel: first-person on (entity model, animation applied, held off-player)
+50.0 args: unrecognized=0 first=- all=-
+50.0 args: world alpha test=1
+50.0 args: world show own body=0
+830.6 resources: requested=D:/SteamLibrary/steamapps/common/Team Fortress 2/tf tf_root=D:\SteamLibrary\steamapps\common\Team Fortress 2\tf valid=1
+115482.0 budget: prepare capacity=64 candidates=46 admitted=46 built=46 deferred=0 failed=0 admittedByPriority=player:9,weapon:29,overlay:0,prop:7,firstPersonOnly:1 deferredByPriority=player:0,weapon:0,overlay:0,prop:0,firstPersonOnly:0
+115490.6 gpu: overlay meshes prepared=9 of 9
+115626.2 vpk: archives opened=4 refused=0
+115642.9 map: lookup map=pl_upward_f12 store=maps selected=maps/pl_upward_f12.bsp bytes=25252306 reason=found
+116155.8 map: geometry budget capacity=400000 requested=66737 dropped=0 facesDropped=0 brushFacesDropped=0 brushModelsDropped=0 firstFace=-1 firstBrush=- state=within
+116155.8 map: geometry winding keepMapWinding=0 flipDisp=0 flipped=0 misfaced=17505 misfacedDisplaced=2467
+116175.5 gpu: world blend material=COALMINES/BLENDGROUNDTOGRASS_COALMINES first=materials/coalmines/dirtground003.vtf second=materials/coalmines/dirtground004.vtf source=1024x1024 tile=512x512 modulate=
+116189.0 gpu: world blend material=COALMINES/BLENDGROUNDTOWALL_COALMINES first=materials/coalmines/rockwall012.vtf second=materials/coalmines/dirtground004.vtf source=1024x1024 tile=512x512 modulate=
+116203.0 gpu: world blend material=COALMINES/BLENDBEACH_TO_BEACH first=materials/coalmines/beach_dry.vtf second=materials/coalmines/beach_wet.vtf source=1024x1024 tile=512x512 modulate=
+116217.4 gpu: world blend material=NATURE/BLENDROCKGROUNDWALLFOREST002 first=materials/Nature/dirtground010.vtf second=materials/Nature/rockwall001forest.vtf source=1024x1024 tile=512x512 modulate=Nature/dirtground002_blendmask
+116224.6 gpu: world blend-modulate material=NATURE/BLENDROCKGROUNDWALLFOREST002 path=materials/Nature/dirtground002_blendmask.vtf source=1024x1024 tile=512x512
+116379.3 gpu: world alpha material=METAL/CHICKEN_WIRE001 stage=declared translucent=0 alphatest=1 source=materials/METAL/CHICKEN_WIRE001.vmt reference=0.2500
+116509.8 gpu: world alpha material=GLASS/GLASSWINDOW005A stage=declared translucent=1 alphatest=0 source=materials/GLASS/GLASSWINDOW005A.vmt reference=0.5000
+116517.3 gpu: world alpha material=OVERLAYS/BLACK_GRADIENT stage=declared translucent=1 alphatest=0 source=materials/OVERLAYS/BLACK_GRADIENT.vmt reference=0.5000
+116529.0 gpu: world alpha material=HARRIS0N/AMMO_OVERLAY_WOODBEAM03 stage=declared translucent=1 alphatest=0 source=materials/HARRIS0N/AMMO_OVERLAY_WOODBEAM03.vmt reference=0.5000
+116553.5 gpu: world alpha material=HARRIS0N/HEALTH_OVERLAY_WOODBRIDGE002 stage=declared translucent=1 alphatest=0 source=materials/HARRIS0N/HEALTH_OVERLAY_WOODBRIDGE002.vmt reference=0.5000
+116634.1 gpu: world alpha material=HARRIS0N/AMMO_OVERLAY_METAL01 stage=declared translucent=1 alphatest=0 source=materials/HARRIS0N/AMMO_OVERLAY_METAL01.vmt reference=0.5000
+116646.3 gpu: world alpha material=METAL/METALGRATE013A2 stage=declared translucent=1 alphatest=0 source=materials/METAL/METALGRATE013A2.vmt reference=0.5000
+116646.9 gpu: world alpha material=HARRIS0N/HEALTH_OVERLAY_METAL03 stage=declared translucent=1 alphatest=0 source=materials/HARRIS0N/HEALTH_OVERLAY_METAL03.vmt reference=0.5000
+116659.0 gpu: world alpha material=maps/pl_upward_f12/glass/glasswindow001a_-59_384_617 stage=declared translucent=1 alphatest=0 source=materials/maps/pl_upward_f12/glass/glasswindow001a_-59_384_617.vmt reference=0.5000
+116659.0 gpu: world transform-applied material=maps/pl_upward_f12/glass/glasswindow001a_-59_384_617 transform=center .5 .5 scale 4 4 rotate 45 translate 0 0 center=0.5000 0.5000 scale=4.0000 4.0000 rotate=45.0000 translate=0.0000 0.0000
+116659.3 gpu: world alpha material=maps/pl_upward_f12/glass/glasswindow001a_205_520_617 stage=declared translucent=1 alphatest=0 source=materials/maps/pl_upward_f12/glass/glasswindow001a_205_520_617.vmt reference=0.5000
+116659.3 gpu: world transform-applied material=maps/pl_upward_f12/glass/glasswindow001a_205_520_617 transform=center .5 .5 scale 4 4 rotate 45 translate 0 0 center=0.5000 0.5000 scale=4.0000 4.0000 rotate=45.0000 translate=0.0000 0.0000
+116659.5 gpu: world alpha material=maps/pl_upward_f12/glass/glasswindow001b_384_368_585 stage=declared translucent=1 alphatest=0 source=materials/maps/pl_upward_f12/glass/glasswindow001b_384_368_585.vmt reference=0.5000
+116659.5 gpu: world transform-applied material=maps/pl_upward_f12/glass/glasswindow001b_384_368_585 transform=center .5 .5 scale 4 4 rotate 45 translate 0 0 center=0.5000 0.5000 scale=4.0000 4.0000 rotate=45.0000 translate=0.0000 0.0000
+116677.6 gpu: world material-fetch distinct=86 tiled=84 capped=0 vmtMissing=1 vmtNoBase=0 vmtUnparsable=0 waterShader=1 vtfMissing=0 vtfTooLarge=65 decodeEmpty=0 maxWidth=1024 maxHeight=2048 fromPakfile=15 downscaled=65 blendFirst=4 blendLastRank=4 blendCapped=0 patchDeclared=7 patchResolved=7 patchUnparsable=0 transformRefused=0 transformApplied=3
+116677.6 gpu: world alpha-fetch declared=11 translucent=10 alphatest=1 tiledTranslucent=10 tiledAlphatest=1 aggregateTranslucent=1 aggregateAlphatest=1
+116677.6 gpu: world blend-fetch declared=4 resolved=4 refused=0 disabled=0 resampled=4 modulateDeclared=1 modulateResolved=1 modulateRefused=0
+116677.6 gpu: world feature-fetch bumpSwitch=0 bumpDeclared=0 bumpResolved=0 bumpMissing=0 bumpSsBump=0 bump2Switch=0 bump2Declared=0 bump2Resolved=0 bump2Missing=0 bump2SsBump=0 bump2Forced=0 detailSwitch=0 detailDeclared=0 detailResolved=0 detailNoVmt=0 detailNoBase=0 detailVtfMissing=0 detailModeRefused=0 detailForced=0 detailModes=-
+117105.9 map: static-prop model-refused path=models/props_debris/concrete_chunk02a.mdl stage=resources mdl=0 vvd=0 vtx=0
+117107.0 map: static-prop model-refused path=models/props_debris/concrete_chunk03a.mdl stage=resources mdl=0 vvd=0 vtx=0
+117107.9 map: static-prop model-refused path=models/props_debris/concrete_chunk07a.mdl stage=resources mdl=0 vvd=0 vtx=0
+117108.8 map: static-prop model-refused path=models/props_debris/concrete_chunk08a.mdl stage=resources mdl=0 vvd=0 vtx=0
+117109.7 map: static-prop model-refused path=models/props_debris/concrete_chunk09a.mdl stage=resources mdl=0 vvd=0 vtx=0
+117404.3 map: static-props available=1 instances=1107 modelCandidates=268 modelsPrepared=268 modelBudget=512 reason=decoded static-prop v10 records
+117404.3 map: model-bank networkCandidates=43 modelsPrepared=304 meshBudget=512
+117410.5 map: material path=models/effects/cappoint_hologram.mdl slot=0 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_lines_n.vtf scroll=1 rate=0.100 angle=90.000 sine=1 period=2.000 min=0.600 max=1.000
+117410.6 map: material path=models/effects/cappoint_hologram.mdl slot=1 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_lines.vtf scroll=1 rate=0.100 angle=90.000 sine=0 period=0.000 min=1.000 max=1.000
+117410.8 map: material path=models/effects/cappoint_hologram.mdl slot=2 family=0 shaderFlags=3072 second=- scroll=0 rate=0.000 angle=0.000 sine=0 period=0.000 min=1.000 max=1.000
+117410.9 map: material path=models/effects/cappoint_hologram.mdl slot=3 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_lines.vtf scroll=1 rate=0.100 angle=90.000 sine=0 period=0.000 min=1.000 max=1.000
+117411.1 map: material path=models/effects/cappoint_hologram.mdl slot=4 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_lines_r.vtf scroll=1 rate=0.100 angle=90.000 sine=1 period=1.000 min=0.800 max=1.000
+117411.2 map: material path=models/effects/cappoint_hologram.mdl slot=5 family=0 shaderFlags=3072 second=- scroll=0 rate=0.000 angle=0.000 sine=0 period=0.000 min=1.000 max=1.000
+117411.4 map: material path=models/effects/cappoint_hologram.mdl slot=6 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_lines_b.vtf scroll=1 rate=0.100 angle=90.000 sine=1 period=1.000 min=0.800 max=1.000
+117411.4 map: material path=models/effects/cappoint_hologram.mdl slot=7 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_blue.vtf scroll=0 rate=0.000 angle=0.000 sine=0 period=0.000 min=1.000 max=1.000
+117411.6 map: material path=models/effects/cappoint_hologram.mdl slot=8 family=0 shaderFlags=3072 second=- scroll=0 rate=0.000 angle=0.000 sine=0 period=0.000 min=1.000 max=1.000
+117919.2 map: material path=models/effects/cappoint_hologram.mdl slot=0 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_lines_n.vtf scroll=1 rate=0.100 angle=90.000 sine=1 period=2.000 min=0.600 max=1.000
+117925.4 map: material path=models/effects/cappoint_hologram.mdl slot=1 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_lines.vtf scroll=1 rate=0.100 angle=90.000 sine=0 period=0.000 min=1.000 max=1.000
+117925.6 map: material path=models/effects/cappoint_hologram.mdl slot=2 family=0 shaderFlags=3072 second=- scroll=0 rate=0.000 angle=0.000 sine=0 period=0.000 min=1.000 max=1.000
+117925.7 map: material path=models/effects/cappoint_hologram.mdl slot=3 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_lines.vtf scroll=1 rate=0.100 angle=90.000 sine=0 period=0.000 min=1.000 max=1.000
+117925.9 map: material path=models/effects/cappoint_hologram.mdl slot=4 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_lines_r.vtf scroll=1 rate=0.100 angle=90.000 sine=1 period=1.000 min=0.800 max=1.000
+117926.0 map: material path=models/effects/cappoint_hologram.mdl slot=5 family=0 shaderFlags=3072 second=- scroll=0 rate=0.000 angle=0.000 sine=0 period=0.000 min=1.000 max=1.000
+117926.1 map: material path=models/effects/cappoint_hologram.mdl slot=6 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_lines_b.vtf scroll=1 rate=0.100 angle=90.000 sine=1 period=1.000 min=0.800 max=1.000
+117926.2 map: material path=models/effects/cappoint_hologram.mdl slot=7 family=0 shaderFlags=576 second=materials/models/effects/cappoint_beam_blue.vtf scroll=0 rate=0.000 angle=0.000 sine=0 period=0.000 min=1.000 max=1.000
+117926.3 map: material path=models/effects/cappoint_hologram.mdl slot=8 family=0 shaderFlags=3072 second=- scroll=0 rate=0.000 angle=0.000 sine=0 period=0.000 min=1.000 max=1.000
+118326.9 audio: timeline firstPacketTick=0 soundOriginTick=0 originFound=1 read=65536 scheduled=60078 unresolved=5458 unplaceable=0 refused=0 kinds=w15215/f24480/u174/o15093/v5077/a35/m4
+118329.8 title: TF2 Demo Player - TF2 资源已连接: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 75549, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: 66737 tris, lightmap: samples=2326749 faces=14480 tris=66677 bytes=4999052 state=source-equivalent tone=ldr-clamp atlas=4096x1342, mapmat: METAL/METALSTAIR001A, deps: base2=none bump=none, maptex: 512x128] playback=0/306131 req=none act=none frame=pending fdelta=na speed=1.000000 rate=66.666669 anchorAbs=136781@1072 forward playing HUD[tick=0 demo=autorecord_2026-08-08_21-43-59.dem state=playing camera=first-person error=none speed=1.000000 entity=no-history stale=0 audio=0/0 health=? team=? class=? clip=? uber=? snd=15215/24480/174 fxDue=0 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:14b4943a8d7e866677091bb5a4843882bfed1105bc5ef27d955bbc4cd3ad00e8 modelMissing=0 vpkHits=188 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=0 entityModels=0 entitySlots=0 entityModelVerts=0 entityMaterials=0/0 entityMaterialRanges=0/0 entityMaterialModels=0/46 entityPaintedSlots=0 animSkinned=0/0 animBones=0 animSeq=-1 animFrame=0/0 animSource=none animBindings=0/0 animCache=0 animAdv=0 animWitness=- gpuSkin=0/0 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: pl_upward_f12 POV ticks=306131 commands=636252 packets=300648 serverinfo=1 signon=4 state=7 classes=363 setview=1 viewent=9 nettick=300620 print=3 setconvar=74 convars=118 temp=90330 teheaders=168514 tefail=0 teprops=453885 teproj=0 teparticle=1493 teexplosion=4289 tebullets=13573 teanim=116730 tefbhits=6251 tepehits=10 teexhits=0 teanimhits=14487 tecached=16384 projectileTimeline=2222 assetRefs=641 modelKnown=446 weaponKnown=38 itemKnown=110 paintKnown=0 skinKnown=233 qualityKnown=110...[TRUNCATED]
+118815.4 hud: settings-file path=C:\Users\Administrator\AppData\Local\TF2 Demo Player\ui.ini status=ok loaded=1 repaired=0
+118815.4 hud: cli import=0 reset=0 scale=-1 enabled=-1 result=nothing-to-do discover=-
+118815.5 hud: keys action=hud.toggle chord=Shift+H bound=1
+118815.5 hud: keys action=hud.preview chord=Ctrl+P bound=1
+118815.5 hud: keys action=hud.reset chord=Ctrl+Shift+H bound=1
+118815.5 hud: keys action=hud.overview chord=M bound=1
+118815.5 hud: keys action=hud.outline chord=H bound=1
+118815.5 hud: keys minimap=M mute=ctrl+m (mute moved off M 2026-11-17 by user)
+118815.5 hud: keys mute-candidates ctrl+m=chosen f9=camera.freeFly oem5=free pause=free insert=unused home=playback end=playback prior=unused next=unused delete=reserved-n16
+118815.5 hud: panels drawn=0 labelled=0 glyphs=0 truncated=0 unresolved=0 unknown=0
+118815.5 hudpanel: cases=12 pass=12 fail=0
+118815.5 hud: settings enabled=0 scale=100 preview=1 root=- layout=- imported=0
+118815.5 hud: layout ok=0 document=- panels=0 refused=0 nesting=0 unknownKeys=0 duplicates=0 includes=0
+118815.5 hud: rects resolved=0 visible=0 invalid=0 union=0,0,0,0 empty=1
+118815.5 hud: refuse accepted=0 refused=0 lastReason=none detail=-
+118815.6 hud: draw drawn=0 rects=0 ordinal=0 scissor=0 region=0,0,0,0
+118815.6 gpu: viewmodel request path=models/weapons/c_models/first_person_entity_model.mdl status=failed resolution=1 companions=0 meshReady=0 attachments=0 valid=0 partial=0 invalid=0 alignment=- fov=90.0 hand=right reason=path is not a viewmodel
+118815.6 gpu: reload begin
+118815.8 gpu: reload-stage stage=texture lastError=0x00000000
+118815.8 gpu: reload-stage stage=aux lastError=0x00000000
+118825.7 gpu: reload-stage stage=lightmap lastError=0x00000000
+118825.8 gpu: reload-stage stage=cubemap lastError=0x00000000
+118835.0 gpu: reload-stage stage=sky lastError=0x00000000
+118835.1 gpu: world sky-upload state=active vertices=36 triangles=12 faces=6 side=512 resampled=1 reason=six sides, 36 vertices
+118835.1 gpu: world sky-face index=0 dir=+X suffix=rt vmt=materials/skybox/sky_upwardrt.vmt vtf=materials/skybox/sky_upwardside.vtf rgba=107,138,162,255
+118835.1 gpu: world sky-face index=1 dir=-X suffix=lf vmt=materials/skybox/sky_upwardlf.vmt vtf=materials/skybox/sky_upwardside.vtf rgba=107,138,162,255
+118835.1 gpu: world sky-face index=2 dir=+Y suffix=bk vmt=materials/skybox/sky_upwardbk.vmt vtf=materials/skybox/sky_upwardside.vtf rgba=107,138,162,255
+118835.1 gpu: world sky-face index=3 dir=-Y suffix=ft vmt=materials/skybox/sky_upwardft.vmt vtf=materials/skybox/sky_upwardside.vtf rgba=107,138,162,255
+118835.1 gpu: world sky-face index=4 dir=+Z suffix=up vmt=materials/skybox/sky_upwardup.vmt vtf=materials/skybox/sky_upwardup.vtf rgba=92,127,154,255
+118835.1 gpu: world sky-face index=5 dir=-Z suffix=dn vmt=materials/skybox/sky_upwarddn.vmt vtf=materials/skybox/sky_upwarddn.vtf rgba=173,194,203,255
+118835.3 gpu: world isolation requested=-1 stored=-1
+118835.3 lights: requested=0 read=204 sun=1 sunIntensity=1.000 ambientIntensity=0.450 point=53 spot=151 rejected=0 source=bsp
+118991.8 gpu: world isolation indexCount=200211 batches=4 firstBatchIndices=199356 isolated=-1
+118991.9 gpu: world geometry=all blend=on
+118991.9 sky3d: enabled=0 present=1 scale=16.0 cluster=9 vertices=0 triangles=0 batches=0 source=bsp
+118991.9 sky3d: fog requested=0 enabled=0 reason=default off; --world-sky-3d-fog turns it on
+118991.9 gpu: world fog enabled=0 start=100.00 end=6000.00 maxdensity=0.850 color=174,193,205 boxScaleXZ=6826.668457 boxScaleZ=6826.668457 verticesFogged=0 featureMaskFogBit=32 source=off passes=world-brush-only reason=default off; --world-fog turns it on
+118993.5 gpu: reload-stage stage=water lastError=0x00000000
+118993.7 gpu: world water-upload state=unavailable faces=0 triangles=0 warpPlanned=0 textureBound=1 textureSource=shipped-water-colour texture=water/water_hydro_base uvSpan=0.0000,0.0000 uvOrigin=0.0000,0.0000 bumpBound=1 bumpTexture=- rippleBaked=0 waterMap=5120.0,-4096.0,-256.0..9216.0,0.0,-256.0 fallback=0 reflection=unavailable refraction=unavailable reason=water draw disabled by the caller
+118993.8 gpu: world lightmap status=active intensity=0.634 atlas=1 bump=0 env=0 vertices=200211 lightmapped=200031 bounds=(-0.90,-0.52,0.10)..(0.90,0.52,0.69) lightmapEnabled=1
+118993.8 gpu: world geometry displacedTriangles=18560 waterTriangles=170
+118993.8 gpu: world blend enabled=1 terrainOnly=0 textures=84 layers=4 accepted=84 acceptedLayers=4 tiles=4 modulateTiles=1 malformedLayers=0 weightedVertices=52416 modulatedVertices=3072 weightMin=0.000 weightMax=1.000 distinctWeights=7
+118993.8 gpu: world atlas size=4112 bytes=67634176 atlases=2 totalBytes=88769856 state=bound
+118993.8 gpu: world brush origin applied models=100 faces=1182 skipped=0 noOrigin=0 maxShift=2754.0
+118993.8 gpu: world brush model refused class=func_nobuild model=*2 entity=7 firstface=13508 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_physbox_multiplayer model=*9 entity=45 firstface=13750 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_physbox_multiplayer model=*10 entity=46 firstface=13756 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_physbox_multiplayer model=*11 entity=47 firstface=13762 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_nogrenades model=*12 entity=48 firstface=13768 faces=16 reason=moving
+118993.8 gpu: world brush model refused class=func_physbox_multiplayer model=*13 entity=49 firstface=13784 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_nogrenades model=*96 entity=133 firstface=14597 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_respawnroom model=*98 entity=136 firstface=14611 faces=19 reason=moving
+118993.8 gpu: world brush model refused class=func_nobuild model=*99 entity=209 firstface=14630 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_regenerate model=*100 entity=241 firstface=14636 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_regenerate model=*101 entity=243 firstface=14642 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=trigger_multiple model=*102 entity=245 firstface=14648 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_door model=*103 entity=246 firstface=14654 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_regenerate model=*104 entity=248 firstface=14660 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_regenerate model=*105 entity=310 firstface=14666 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_regenerate model=*106 entity=334 firstface=14672 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_regenerate model=*108 entity=515 firstface=14747 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=trigger_capture_area model=*109 entity=586 firstface=14753 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=trigger_hurt model=*111 entity=588 firstface=14759 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=trigger_once model=*112 entity=730 firstface=14765 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=dispenser_touch_trigger model=*113 entity=735 firstface=14771 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=trigger_multiple model=*114 entity=736 firstface=14777 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_respawnroomvisualizer model=*115 entity=737 firstface=14783 faces=1 reason=moving
+118993.8 gpu: world brush model refused class=func_door model=*116 entity=738 firstface=14784 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_respawnroomvisualizer model=*117 entity=739 firstface=14790 faces=1 reason=moving
+118993.8 gpu: world brush model refused class=trigger_multiple model=*118 entity=740 firstface=14791 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_door model=*119 entity=742 firstface=14797 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=trigger_multiple model=*120 entity=744 firstface=14803 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_door model=*121 entity=745 firstface=14809 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_respawnroomvisualizer model=*122 entity=746 firstface=14815 faces=1 reason=moving
+118993.8 gpu: world brush model refused class=trigger_multiple model=*123 entity=758 firstface=14816 faces=6 reason=moving
+118993.8 gpu: world brush model refused class=func_door model=*124 entity=759 firstface=14822 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_respawnroomvisualizer model=*125 entity=760 firstface=14828 faces=1 reason=moving
+118993.9 gpu: world brush model refused class=func_respawnroom model=*126 entity=761 firstface=14829 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=trigger_hurt model=*128 entity=782 firstface=14837 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_respawnroom model=*129 entity=792 firstface=14843 faces=58 reason=moving
+118993.9 gpu: world brush model refused class=func_door model=*130 entity=793 firstface=14901 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_door model=*131 entity=794 firstface=14907 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_door model=*132 entity=795 firstface=14913 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_door model=*133 entity=796 firstface=14919 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_door model=*134 entity=797 firstface=14925 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_door model=*135 entity=798 firstface=14931 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_respawnroomvisualizer model=*136 entity=819 firstface=14937 faces=1 reason=moving
+118993.9 gpu: world brush model refused class=func_respawnroomvisualizer model=*137 entity=820 firstface=14938 faces=1 reason=moving
+118993.9 gpu: world brush model refused class=func_respawnroomvisualizer model=*138 entity=821 firstface=14939 faces=1 reason=moving
+118993.9 gpu: world brush model refused class=func_respawnroomvisualizer model=*139 entity=826 firstface=14940 faces=1 reason=moving
+118993.9 gpu: world brush model refused class=func_door model=*140 entity=837 firstface=14941 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=trigger_multiple model=*141 entity=839 firstface=14947 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_door model=*142 entity=846 firstface=14953 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=trigger_multiple model=*143 entity=847 firstface=14959 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=trigger_multiple model=*145 entity=858 firstface=14975 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_respawnroom model=*146 entity=863 firstface=14981 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=trigger_multiple model=*147 entity=894 firstface=14987 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=trigger_hurt model=*148 entity=895 firstface=14993 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=trigger_multiple model=*151 entity=1069 firstface=15003 faces=9 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*152 entity=1073 firstface=15012 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*153 entity=1074 firstface=15018 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*154 entity=1075 firstface=15024 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*155 entity=1076 firstface=15030 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*156 entity=1077 firstface=15036 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*157 entity=1078 firstface=15042 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*158 entity=1079 firstface=15048 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*159 entity=1080 firstface=15054 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*160 entity=1081 firstface=15060 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*161 entity=1082 firstface=15066 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*162 entity=1083 firstface=15072 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*163 entity=1084 firstface=15078 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*164 entity=1085 firstface=15084 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*165 entity=1087 firstface=15090 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_nobuild model=*166 entity=1088 firstface=15096 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_regenerate model=*170 entity=1093 firstface=15123 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_regenerate model=*171 entity=1095 firstface=15129 faces=6 reason=moving
+118993.9 gpu: world brush model refused class=func_door model=*174 entity=1098 firstface=15149 faces=6 reason=moving
+118994.0 gpu: world brush models total=173 drawn=100 skippedMoving=73 skippedUnknown=0 facesDrawn=1182 facesSkipped=476 worldFaces=13497 brushFaces=1658
+118994.0 gpu: world cubemap status=six-face mode=0 preset=performance declared=0 faces=6 size=32 source=materials/maps/pl_upward_f12/c-2488_-1226_41.vtf reason=all six faces decoded
+119061.3 gpu: model 0/46 slots=12 painted=12 67.3ms
+119062.7 map: material-upload path=models/effects/cappoint_hologram.mdl slot=0 family=0 flags=576 secondBytes=65536
+119063.0 map: material-upload path=models/effects/cappoint_hologram.mdl slot=1 family=0 flags=576 secondBytes=16384
+119063.8 map: material-upload path=models/effects/cappoint_hologram.mdl slot=2 family=0 flags=3072 secondBytes=0
+119064.1 map: material-upload path=models/effects/cappoint_hologram.mdl slot=3 family=0 flags=576 secondBytes=16384
+119065.1 map: material-upload path=models/effects/cappoint_hologram.mdl slot=4 family=0 flags=576 secondBytes=65536
+119066.0 map: material-upload path=models/effects/cappoint_hologram.mdl slot=5 family=0 flags=3072 secondBytes=0
+119067.0 map: material-upload path=models/effects/cappoint_hologram.mdl slot=6 family=0 flags=576 secondBytes=65536
+119067.2 map: material-upload path=models/effects/cappoint_hologram.mdl slot=7 family=0 flags=576 secondBytes=65536
+119068.0 map: material-upload path=models/effects/cappoint_hologram.mdl slot=8 family=0 flags=3072 secondBytes=0
+119068.0 gpu: model 1/46 slots=9 painted=9 6.7ms
+119071.3 gpu: model 2/46 slots=1 painted=1 3.3ms
+119104.0 gpu: model 3/46 slots=1 painted=1 32.7ms
+119114.7 gpu: model 4/46 slots=4 painted=4 10.7ms
+119155.7 gpu: model 5/46 slots=12 painted=12 40.9ms
+119160.3 gpu: model 6/46 slots=1 painted=1 4.6ms
+119198.8 gpu: model 7/46 slots=12 painted=12 38.5ms
+119259.6 gpu: model 8/46 slots=2 painted=2 60.7ms
+119321.7 gpu: model 9/46 slots=2 painted=2 62.1ms
+119324.6 gpu: model 10/46 slots=1 painted=1 2.9ms
+119333.3 gpu: model 11/46 slots=1 painted=1 8.7ms
+119409.0 gpu: model 12/46 slots=2 painted=2 75.7ms
+119475.0 gpu: model 13/46 slots=2 painted=2 66.0ms
+119492.0 gpu: model 14/46 slots=4 painted=4 16.9ms
+119501.0 gpu: model 15/46 slots=1 painted=1 9.0ms
+119510.4 gpu: model 16/46 slots=1 painted=1 9.4ms
+119517.8 gpu: model 17/46 slots=2 painted=2 7.4ms
+119535.1 gpu: model 18/46 slots=2 painted=2 17.3ms
+119551.6 gpu: model 19/46 slots=1 painted=1 16.4ms
+119561.0 gpu: model 20/46 slots=2 painted=2 9.3ms
+119589.3 gpu: model 21/46 slots=2 painted=2 28.3ms
+119591.7 gpu: model 22/46 slots=1 painted=1 2.3ms
+119608.6 gpu: model 23/46 slots=2 painted=2 16.9ms
+119617.1 gpu: model 24/46 slots=1 painted=1 8.5ms
+119650.7 gpu: model 25/46 slots=1 painted=1 33.6ms
+119668.4 gpu: model 26/46 slots=2 painted=2 17.6ms
+119673.0 gpu: model 27/46 slots=2 painted=2 4.5ms
+119738.7 gpu: model 28/46 slots=2 painted=2 65.7ms
+119806.7 gpu: model 29/46 slots=4 painted=4 67.9ms
+119866.5 gpu: model 30/46 slots=2 painted=2 59.8ms
+119870.9 gpu: model 31/46 slots=1 painted=1 4.4ms
+119931.6 gpu: model 32/46 slots=2 painted=2 60.6ms
+119936.7 gpu: model 33/46 slots=2 painted=2 5.0ms
+119937.9 gpu: model 34/46 slots=1 painted=1 1.2ms
+119941.6 gpu: model 35/46 slots=1 painted=1 3.7ms
+119942.9 gpu: model 36/46 slots=1 painted=1 1.3ms
+119967.4 gpu: model 37/46 slots=8 painted=8 24.4ms
+119982.5 gpu: model 38/46 slots=12 painted=12 15.1ms
+119997.1 gpu: model 39/46 slots=12 painted=12 14.6ms
+120016.6 gpu: model 40/46 slots=8 painted=8 19.5ms
+120046.8 gpu: model 41/46 slots=10 painted=10 30.1ms
+120083.6 gpu: model 42/46 slots=10 painted=10 36.8ms
+120100.0 gpu: model 43/46 slots=2 painted=2 16.4ms
+120111.7 gpu: model 44/46 slots=10 painted=10 11.7ms
+120142.0 gpu: model 45/46 slots=6 painted=6 30.2ms
+120142.0 gpu: models done 46 uploaded=46
+122975.9 gpu: static-prop meshes prepared=304 uploaded=304 rejected=0 paintedModels=304 paintedSlots=747
+122976.6 gpu: overlay uv key=models/player/scout.mdl#class-fallback verts=23442 uvMin=0.0038,0.0028 uvMax=0.9967,0.9995 nonFinite=0
+122982.6 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=0 family=0 size=2048x1024 uploaded=1 meanRGBA=110.1,64.5,58.6,255.0 samples=513 vtf=materials/models/player/scout/scout_red.vtf
+122982.7 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=0 family=0 uv=0.0873,0.4797 rgba=90,80,82,255
+122982.7 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=0 family=0 runs=2 verts=1060 black=1 blackPct=0.1 meshVerts=23442
+122985.9 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=1 family=0 size=1024x1024 uploaded=1 meanRGBA=117.2,75.0,58.5,255.0 samples=257 vtf=materials/models/player/scout/scout_head.vtf
+122985.9 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=1 family=0 uv=0.0873,0.4797 rgba=133,81,57,255
+122986.0 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=1 family=0 runs=1 verts=531 black=0 blackPct=0.0 meshVerts=23442
+122986.2 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+122986.2 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=2 family=0 uv=0.0873,0.4797 rgba=174,147,120,255
+122986.2 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=2 family=0 runs=1 verts=60 black=0 blackPct=0.0 meshVerts=23442
+122986.2 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=3 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+122986.2 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=3 family=0 uv=0.0873,0.4797 rgba=174,147,120,255
+122986.2 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=3 family=0 runs=1 verts=60 black=0 blackPct=0.0 meshVerts=23442
+122991.6 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=0 family=1 size=2048x1024 uploaded=1 meanRGBA=79.7,80.6,84.0,255.0 samples=513 vtf=materials/models/player/scout/scout_blue.vtf
+122991.6 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=0 family=1 uv=0.0873,0.4797 rgba=90,80,82,255
+122991.7 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=0 family=1 runs=2 verts=1060 black=1 blackPct=0.1 meshVerts=23442
+122994.9 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=1 family=1 size=1024x1024 uploaded=1 meanRGBA=117.2,75.0,58.5,255.0 samples=257 vtf=materials/models/player/scout/scout_head.vtf
+122995.0 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=1 family=1 uv=0.0873,0.4797 rgba=133,81,57,255
+122995.0 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=1 family=1 runs=1 verts=531 black=0 blackPct=0.0 meshVerts=23442
+122995.2 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+122995.2 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=2 family=1 uv=0.0873,0.4797 rgba=174,147,120,255
+122995.2 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=2 family=1 runs=1 verts=60 black=0 blackPct=0.0 meshVerts=23442
+122995.2 gpu: overlay texture key=models/player/scout.mdl#class-fallback slot=3 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+122995.2 gpu: overlay texel key=models/player/scout.mdl#class-fallback slot=3 family=1 uv=0.0873,0.4797 rgba=174,147,120,255
+122995.2 gpu: overlay runscan key=models/player/scout.mdl#class-fallback slot=3 family=1 runs=1 verts=60 black=0 blackPct=0.0 meshVerts=23442
+122996.0 gpu: overlay uv key=models/player/sniper.mdl#class-fallback verts=23595 uvMin=-0.9879,0.0002 uvMax=1.9879,0.9988 nonFinite=0
+122997.3 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=0 family=0 size=1024x512 uploaded=1 meanRGBA=34.7,29.1,24.6,255.0 samples=129 vtf=materials/models/player/sniper/sniper_red.vtf
+122997.3 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=0 family=0 uv=0.6263,0.6483 rgba=32,16,16,255
+122997.4 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=0 family=0 runs=2 verts=1071 black=94 blackPct=8.8 meshVerts=23595
+122997.9 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=1 family=0 size=256x256 uploaded=1 meanRGBA=29.0,20.8,12.4,139.6 samples=17 vtf=materials/models/player/sniper/sniper_lens.vtf
+122997.9 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=1 family=0 uv=0.6263,0.6483 rgba=62,46,29,141
+122997.9 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=1 family=0 runs=1 verts=240 black=6 blackPct=2.5 meshVerts=23595
+122998.0 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+122998.0 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=2 family=0 uv=0.6263,0.6483 rgba=174,147,120,255
+122998.1 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=2 family=0 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=23595
+123000.8 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=3 family=0 size=1024x1024 uploaded=1 meanRGBA=77.6,50.9,39.3,255.0 samples=257 vtf=materials/models/player/sniper/sniper_head.vtf
+123000.8 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=3 family=0 uv=0.6263,0.6483 rgba=109,73,57,255
+123000.8 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=3 family=0 runs=1 verts=523 black=0 blackPct=0.0 meshVerts=23595
+123001.0 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=4 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123001.0 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=4 family=0 uv=0.6263,0.6483 rgba=174,147,120,255
+123001.0 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=4 family=0 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=23595
+123002.6 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=5 family=0 size=1024x256 uploaded=1 meanRGBA=36.4,31.2,25.4,10.2 samples=65 vtf=materials/models/weapons/c_items/c_arrow.vtf
+123002.7 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=5 family=0 uv=0.6263,0.6483 rgba=68,56,43,15
+123002.7 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=5 family=0 runs=1 verts=517 black=0 blackPct=0.0 meshVerts=23595
+123004.1 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=0 family=1 size=1024x512 uploaded=1 meanRGBA=29.6,27.1,27.1,255.0 samples=129 vtf=materials/models/player/sniper/sniper_blue.vtf
+123004.1 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=0 family=1 uv=0.6263,0.6483 rgba=32,16,16,255
+123004.2 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=0 family=1 runs=2 verts=1071 black=95 blackPct=8.9 meshVerts=23595
+123004.7 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=1 family=1 size=256x256 uploaded=1 meanRGBA=29.0,20.8,12.4,139.6 samples=17 vtf=materials/models/player/sniper/sniper_lens.vtf
+123004.7 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=1 family=1 uv=0.6263,0.6483 rgba=62,46,29,141
+123004.7 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=1 family=1 runs=1 verts=240 black=6 blackPct=2.5 meshVerts=23595
+123004.7 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+123004.7 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=2 family=1 uv=0.6263,0.6483 rgba=174,147,120,255
+123004.7 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=2 family=1 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=23595
+123007.5 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=3 family=1 size=1024x1024 uploaded=1 meanRGBA=77.6,50.9,39.3,255.0 samples=257 vtf=materials/models/player/sniper/sniper_head.vtf
+123007.5 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=3 family=1 uv=0.6263,0.6483 rgba=109,73,57,255
+123007.5 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=3 family=1 runs=1 verts=523 black=0 blackPct=0.0 meshVerts=23595
+123007.8 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=4 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123007.8 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=4 family=1 uv=0.6263,0.6483 rgba=174,147,120,255
+123007.8 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=4 family=1 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=23595
+123009.4 gpu: overlay texture key=models/player/sniper.mdl#class-fallback slot=5 family=1 size=1024x256 uploaded=1 meanRGBA=36.4,31.2,25.4,10.2 samples=65 vtf=materials/models/weapons/c_items/c_arrow.vtf
+123009.4 gpu: overlay texel key=models/player/sniper.mdl#class-fallback slot=5 family=1 uv=0.6263,0.6483 rgba=68,56,43,15
+123009.4 gpu: overlay runscan key=models/player/sniper.mdl#class-fallback slot=5 family=1 runs=1 verts=517 black=0 blackPct=0.0 meshVerts=23595
+123010.2 gpu: overlay uv key=models/player/soldier.mdl#class-fallback verts=26922 uvMin=-0.9591,0.0017 uvMax=1.9591,0.9976 nonFinite=0
+123011.6 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=0 family=0 size=1024x512 uploaded=1 meanRGBA=102.5,34.4,33.8,255.0 samples=129 vtf=materials/models/player/soldier/soldier_red.vtf
+123011.6 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=0 family=0 uv=0.6042,0.3079 rgba=57,49,43,255
+123011.7 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=0 family=0 runs=3 verts=1553 black=48 blackPct=3.1 meshVerts=26922
+123011.8 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=1 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+123011.8 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=1 family=0 uv=0.6042,0.3079 rgba=174,147,120,255
+123011.8 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=1 family=0 runs=1 verts=102 black=0 blackPct=0.0 meshVerts=26922
+123014.3 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=2 family=0 size=1024x1024 uploaded=1 meanRGBA=120.5,79.6,64.3,255.0 samples=257 vtf=materials/models/player/soldier/soldier_head.vtf
+123014.3 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=2 family=0 uv=0.6042,0.3079 rgba=180,117,82,255
+123014.3 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=2 family=0 runs=1 verts=514 black=0 blackPct=0.0 meshVerts=26922
+123014.5 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=3 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123014.5 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=3 family=0 uv=0.6042,0.3079 rgba=174,147,120,255
+123014.5 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=3 family=0 runs=1 verts=102 black=0 blackPct=0.0 meshVerts=26922
+123015.1 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=4 family=0 size=256x256 uploaded=1 meanRGBA=31.6,30.1,30.2,16.8 samples=17 vtf=materials/models/weapons/w_rocketlauncher/w_rocket01.vtf
+123015.1 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=4 family=0 uv=0.6042,0.3079 rgba=68,65,65,43
+123015.1 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=4 family=0 runs=1 verts=540 black=6 blackPct=1.1 meshVerts=26922
+123015.6 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=5 family=0 size=256x256 uploaded=1 meanRGBA=64.8,17.8,13.5,12.1 samples=17 vtf=materials/models/player/items/soldier/medals.vtf
+123015.6 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=5 family=0 uv=0.6042,0.3079 rgba=0,0,0,0
+123015.6 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=5 family=0 runs=1 verts=912 black=12 blackPct=1.3 meshVerts=26922
+123017.0 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=0 family=1 size=1024x512 uploaded=1 meanRGBA=66.4,83.6,90.1,255.0 samples=129 vtf=materials/models/player/soldier/soldier_blue.vtf
+123017.0 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=0 family=1 uv=0.6042,0.3079 rgba=57,49,43,255
+123017.0 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=0 family=1 runs=3 verts=1553 black=48 blackPct=3.1 meshVerts=26922
+123017.1 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=1 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+123017.1 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=1 family=1 uv=0.6042,0.3079 rgba=174,147,120,255
+123017.1 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=1 family=1 runs=1 verts=102 black=0 blackPct=0.0 meshVerts=26922
+123019.7 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=2 family=1 size=1024x1024 uploaded=1 meanRGBA=120.5,79.6,64.3,255.0 samples=257 vtf=materials/models/player/soldier/soldier_head.vtf
+123019.7 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=2 family=1 uv=0.6042,0.3079 rgba=180,117,82,255
+123019.7 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=2 family=1 runs=1 verts=514 black=0 blackPct=0.0 meshVerts=26922
+123019.9 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=3 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123019.9 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=3 family=1 uv=0.6042,0.3079 rgba=174,147,120,255
+123019.9 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=3 family=1 runs=1 verts=102 black=0 blackPct=0.0 meshVerts=26922
+123020.4 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=4 family=1 size=256x256 uploaded=1 meanRGBA=31.6,30.1,30.2,16.8 samples=17 vtf=materials/models/weapons/w_rocketlauncher/w_rocket01.vtf
+123020.4 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=4 family=1 uv=0.6042,0.3079 rgba=68,65,65,43
+123020.4 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=4 family=1 runs=1 verts=540 black=6 blackPct=1.1 meshVerts=26922
+123020.8 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=5 family=1 size=256x256 uploaded=1 meanRGBA=30.5,41.8,46.7,12.1 samples=17 vtf=materials/models/player/items/soldier/medals_blue.vtf
+123020.8 gpu: overlay texel key=models/player/soldier.mdl#class-fallback slot=5 family=1 uv=0.6042,0.3079 rgba=0,0,0,0
+123020.8 gpu: overlay runscan key=models/player/soldier.mdl#class-fallback slot=5 family=1 runs=1 verts=912 black=12 blackPct=1.3 meshVerts=26922
+123021.5 gpu: overlay uv key=models/player/demo.mdl#class-fallback verts=25755 uvMin=-0.9786,0.0000 uvMax=1.0000,1.0015 nonFinite=0
+123022.9 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=0 family=0 size=1024x512 uploaded=1 meanRGBA=63.5,33.5,32.6,255.0 samples=129 vtf=materials/models/player/demo/demoman_red.vtf
+123022.9 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=0 family=0 uv=0.5541,0.6801 rgba=49,48,49,255
+123022.9 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=0 family=0 runs=2 verts=1041 black=36 blackPct=3.5 meshVerts=25755
+123025.7 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=1 family=0 size=1024x1024 uploaded=1 meanRGBA=49.3,35.1,30.5,255.0 samples=257 vtf=materials/models/player/demo/demoman_head.vtf
+123025.7 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=1 family=0 uv=0.5541,0.6801 rgba=81,53,43,255
+123025.7 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=1 family=0 runs=1 verts=530 black=1 blackPct=0.2 meshVerts=25755
+123025.9 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123025.9 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=2 family=0 uv=0.5541,0.6801 rgba=174,147,120,255
+123025.9 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=2 family=0 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=25755
+123026.0 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=3 family=0 size=64x64 uploaded=1 meanRGBA=78.0,78.5,78.0,255.0 samples=2 vtf=materials/models/effects/smiley.vtf
+123026.0 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=3 family=0 uv=0.5541,0.6801 rgba=197,198,197,255
+123026.0 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=3 family=0 runs=1 verts=429 black=6 blackPct=1.4 meshVerts=25755
+123027.5 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=0 family=1 size=1024x512 uploaded=1 meanRGBA=32.7,37.0,40.0,255.0 samples=129 vtf=materials/models/player/demo/demoman_blue.vtf
+123027.5 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=0 family=1 uv=0.5541,0.6801 rgba=41,44,41,255
+123027.5 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=0 family=1 runs=2 verts=1041 black=47 blackPct=4.5 meshVerts=25755
+123030.8 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=1 family=1 size=1024x1024 uploaded=1 meanRGBA=49.3,35.1,30.5,255.0 samples=257 vtf=materials/models/player/demo/demoman_head.vtf
+123030.8 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=1 family=1 uv=0.5541,0.6801 rgba=81,53,43,255
+123030.8 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=1 family=1 runs=1 verts=530 black=1 blackPct=0.2 meshVerts=25755
+123031.3 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123031.3 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=2 family=1 uv=0.5541,0.6801 rgba=174,147,120,255
+123031.3 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=2 family=1 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=25755
+123031.4 gpu: overlay texture key=models/player/demo.mdl#class-fallback slot=3 family=1 size=64x64 uploaded=1 meanRGBA=78.0,78.5,78.0,255.0 samples=2 vtf=materials/models/effects/smiley.vtf
+123031.4 gpu: overlay texel key=models/player/demo.mdl#class-fallback slot=3 family=1 uv=0.5541,0.6801 rgba=197,198,197,255
+123031.5 gpu: overlay runscan key=models/player/demo.mdl#class-fallback slot=3 family=1 runs=1 verts=429 black=6 blackPct=1.4 meshVerts=25755
+123032.2 gpu: overlay uv key=models/player/medic.mdl#class-fallback verts=24864 uvMin=0.0008,0.0032 uvMax=0.9985,0.9924 nonFinite=0
+123037.7 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=0 family=0 size=2048x1024 uploaded=1 meanRGBA=108.5,83.9,73.0,255.0 samples=513 vtf=materials/models/player/medic/medic_red.vtf
+123037.8 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=0 family=0 uv=0.3084,0.0663 rgba=246,232,230,255
+123037.8 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=0 family=0 runs=1 verts=514 black=19 blackPct=3.7 meshVerts=24864
+123041.0 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=1 family=0 size=1024x1024 uploaded=1 meanRGBA=77.3,46.6,34.3,255.0 samples=257 vtf=materials/models/player/medic/medic_head.vtf
+123041.0 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=1 family=0 uv=0.3084,0.0663 rgba=32,22,16,255
+123041.0 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=1 family=0 runs=1 verts=532 black=0 blackPct=0.0 meshVerts=24864
+123041.1 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123041.2 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=2 family=0 uv=0.3084,0.0663 rgba=174,147,120,255
+123041.2 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=2 family=0 runs=1 verts=72 black=0 blackPct=0.0 meshVerts=24864
+123041.2 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=3 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+123041.2 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=3 family=0 uv=0.3084,0.0663 rgba=174,147,120,255
+123041.2 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=3 family=0 runs=1 verts=72 black=0 blackPct=0.0 meshVerts=24864
+123044.0 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=4 family=0 size=1024x1024 uploaded=1 meanRGBA=57.5,51.9,50.6,255.0 samples=257 vtf=materials/models/player/medic/medic_backpack_red.vtf
+123044.0 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=4 family=0 uv=0.3084,0.0663 rgba=100,95,95,255
+123044.0 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=4 family=0 runs=1 verts=544 black=18 blackPct=3.3 meshVerts=24864
+123049.8 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=0 family=1 size=2048x1024 uploaded=1 meanRGBA=92.5,85.0,81.8,255.0 samples=513 vtf=materials/models/player/medic/medic_blue.vtf
+123049.8 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=0 family=1 uv=0.3084,0.0663 rgba=235,230,205,255
+123049.8 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=0 family=1 runs=1 verts=514 black=17 blackPct=3.3 meshVerts=24864
+123052.8 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=1 family=1 size=1024x1024 uploaded=1 meanRGBA=77.3,46.6,34.3,255.0 samples=257 vtf=materials/models/player/medic/medic_head.vtf
+123052.8 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=1 family=1 uv=0.3084,0.0663 rgba=32,22,16,255
+123052.8 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=1 family=1 runs=1 verts=532 black=0 blackPct=0.0 meshVerts=24864
+123053.0 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123053.0 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=2 family=1 uv=0.3084,0.0663 rgba=174,147,120,255
+123053.0 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=2 family=1 runs=1 verts=72 black=0 blackPct=0.0 meshVerts=24864
+123053.0 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=3 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+123053.0 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=3 family=1 uv=0.3084,0.0663 rgba=174,147,120,255
+123053.0 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=3 family=1 runs=1 verts=72 black=0 blackPct=0.0 meshVerts=24864
+123055.8 gpu: overlay texture key=models/player/medic.mdl#class-fallback slot=4 family=1 size=1024x1024 uploaded=1 meanRGBA=50.9,55.1,59.4,255.0 samples=257 vtf=materials/models/player/medic/medic_backpack_blue.vtf
+123055.8 gpu: overlay texel key=models/player/medic.mdl#class-fallback slot=4 family=1 uv=0.3084,0.0663 rgba=95,91,98,255
+123055.8 gpu: overlay runscan key=models/player/medic.mdl#class-fallback slot=4 family=1 runs=1 verts=544 black=23 blackPct=4.2 meshVerts=24864
+123056.9 gpu: overlay uv key=models/player/heavy.mdl#class-fallback verts=28944 uvMin=0.0009,0.0021 uvMax=0.9980,0.9971 nonFinite=0
+123059.7 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=0 family=0 size=1024x1024 uploaded=1 meanRGBA=126.4,75.8,61.8,255.0 samples=257 vtf=materials/models/player/hvyweapon/heavy_head.vtf
+123059.7 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=0 family=0 uv=0.4497,0.1768 rgba=38,6,5,255
+123059.7 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=0 family=0 runs=1 verts=527 black=0 blackPct=0.0 meshVerts=28944
+123060.0 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=1 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123060.0 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=1 family=0 uv=0.4497,0.1768 rgba=174,147,120,255
+123060.0 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=1 family=0 runs=1 verts=57 black=0 blackPct=0.0 meshVerts=28944
+123060.0 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+123060.0 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=2 family=0 uv=0.4497,0.1768 rgba=174,147,120,255
+123060.0 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=2 family=0 runs=1 verts=57 black=0 blackPct=0.0 meshVerts=28944
+123065.7 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=3 family=0 size=2048x1024 uploaded=1 meanRGBA=78.7,49.3,39.2,255.0 samples=513 vtf=materials/models/player/hvyweapon/hvyweapon_red.vtf
+123065.8 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=3 family=0 uv=0.4497,0.1768 rgba=18,14,13,255
+123065.8 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=3 family=0 runs=2 verts=1032 black=70 blackPct=6.8 meshVerts=28944
+123071.9 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=4 family=0 size=2048x1024 uploaded=1 meanRGBA=78.7,49.3,39.2,255.0 samples=513 vtf=materials/models/player/hvyweapon/hvyweapon_red.vtf
+123071.9 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=4 family=0 uv=0.4497,0.1768 rgba=18,14,13,255
+123071.9 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=4 family=0 runs=1 verts=528 black=45 blackPct=8.5 meshVerts=28944
+123075.8 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=0 family=1 size=1024x1024 uploaded=1 meanRGBA=126.4,75.8,61.8,255.0 samples=257 vtf=materials/models/player/hvyweapon/heavy_head.vtf
+123075.8 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=0 family=1 uv=0.4497,0.1768 rgba=38,6,5,255
+123075.8 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=0 family=1 runs=1 verts=527 black=0 blackPct=0.0 meshVerts=28944
+123076.0 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=1 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123076.0 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=1 family=1 uv=0.4497,0.1768 rgba=174,147,120,255
+123076.0 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=1 family=1 runs=1 verts=57 black=0 blackPct=0.0 meshVerts=28944
+123076.0 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+123076.0 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=2 family=1 uv=0.4497,0.1768 rgba=174,147,120,255
+123076.0 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=2 family=1 runs=1 verts=57 black=0 blackPct=0.0 meshVerts=28944
+123081.9 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=3 family=1 size=2048x1024 uploaded=1 meanRGBA=70.0,55.6,47.8,255.0 samples=513 vtf=materials/models/player/hvyweapon/hvyweapon_blue.vtf
+123082.0 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=3 family=1 uv=0.4497,0.1768 rgba=18,14,13,255
+123082.0 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=3 family=1 runs=2 verts=1032 black=70 blackPct=6.8 meshVerts=28944
+123088.1 gpu: overlay texture key=models/player/heavy.mdl#class-fallback slot=4 family=1 size=2048x1024 uploaded=1 meanRGBA=70.0,55.6,47.8,255.0 samples=513 vtf=materials/models/player/hvyweapon/hvyweapon_blue.vtf
+123088.1 gpu: overlay texel key=models/player/heavy.mdl#class-fallback slot=4 family=1 uv=0.4497,0.1768 rgba=18,14,13,255
+123088.1 gpu: overlay runscan key=models/player/heavy.mdl#class-fallback slot=4 family=1 runs=1 verts=528 black=45 blackPct=8.5 meshVerts=28944
+123088.8 gpu: overlay uv key=models/player/pyro.mdl#class-fallback verts=12603 uvMin=0.0012,0.0008 uvMax=0.9993,0.9990 nonFinite=0
+123094.7 gpu: overlay texture key=models/player/pyro.mdl#class-fallback slot=0 family=0 size=2048x1024 uploaded=1 meanRGBA=71.8,43.5,40.2,255.0 samples=513 vtf=materials/models/player/pyro/pyro_red.vtf
+123094.8 gpu: overlay texel key=models/player/pyro.mdl#class-fallback slot=0 family=0 uv=0.2293,0.4424 rgba=26,26,26,255
+123094.8 gpu: overlay runscan key=models/player/pyro.mdl#class-fallback slot=0 family=0 runs=1 verts=526 black=5 blackPct=1.0 meshVerts=12603
+123101.4 gpu: overlay texture key=models/player/pyro.mdl#class-fallback slot=0 family=1 size=2048x1024 uploaded=1 meanRGBA=45.5,53.1,58.4,255.0 samples=513 vtf=materials/models/player/pyro/pyro_blue.vtf
+123101.4 gpu: overlay texel key=models/player/pyro.mdl#class-fallback slot=0 family=1 uv=0.2293,0.4424 rgba=26,26,26,255
+123101.4 gpu: overlay runscan key=models/player/pyro.mdl#class-fallback slot=0 family=1 runs=1 verts=526 black=0 blackPct=0.0 meshVerts=12603
+123102.6 gpu: overlay uv key=models/player/spy.mdl#class-fallback verts=16980 uvMin=-0.9548,-0.0001 uvMax=1.9548,1.0000 nonFinite=0
+123105.7 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=0 family=0 size=1024x1024 uploaded=1 meanRGBA=71.4,41.8,41.0,255.0 samples=257 vtf=materials/models/player/spy/spy_head_red.vtf
+123105.7 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=0 family=0 uv=0.6284,0.2580 rgba=70,34,26,255
+123105.7 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=0 family=0 runs=1 verts=527 black=0 blackPct=0.0 meshVerts=16980
+123106.1 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=1 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+123106.1 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=1 family=0 uv=0.6284,0.2580 rgba=174,147,120,255
+123106.1 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=1 family=0 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=16980
+123106.1 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=2 family=0 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123106.1 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=2 family=0 uv=0.6284,0.2580 rgba=174,147,120,255
+123106.1 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=2 family=0 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=16980
+123107.7 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=3 family=0 size=1024x512 uploaded=1 meanRGBA=82.7,58.2,53.6,255.0 samples=129 vtf=materials/models/player/spy/spy_red.vtf
+123107.7 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=3 family=0 uv=0.6284,0.2580 rgba=51,34,32,255
+123107.7 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=3 family=0 runs=1 verts=528 black=28 blackPct=5.3 meshVerts=16980
+123108.1 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=4 family=0 size=256x256 uploaded=1 meanRGBA=209.1,207.0,207.2,255.0 samples=17 vtf=materials/models/player/spy/mask_spy.vtf
+123108.1 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=4 family=0 uv=0.6284,0.2580 rgba=98,90,90,255
+123108.1 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=4 family=0 runs=1 verts=900 black=0 blackPct=0.0 meshVerts=16980
+123111.1 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=0 family=1 size=1024x1024 uploaded=1 meanRGBA=52.4,42.9,53.8,255.0 samples=257 vtf=materials/models/player/spy/spy_head_blue.vtf
+123111.1 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=0 family=1 uv=0.6284,0.2580 rgba=70,34,26,255
+123111.1 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=0 family=1 runs=1 verts=527 black=0 blackPct=0.0 meshVerts=16980
+123111.3 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=1 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_l.vtf
+123111.3 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=1 family=1 uv=0.6284,0.2580 rgba=174,147,120,255
+123111.3 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=1 family=1 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=16980
+123111.4 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=2 family=1 size=64x32 uploaded=1 meanRGBA=174.0,147.0,120.0,255.0 samples=1 vtf=materials/models/player/shared/dxlevel80/eyeball_r.vtf
+123111.4 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=2 family=1 uv=0.6284,0.2580 rgba=174,147,120,255
+123111.4 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=2 family=1 runs=1 verts=132 black=0 blackPct=0.0 meshVerts=16980
+123112.8 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=3 family=1 size=1024x512 uploaded=1 meanRGBA=41.2,52.1,70.8,255.0 samples=129 vtf=materials/models/player/spy/spy_blue.vtf
+123112.8 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=3 family=1 uv=0.6284,0.2580 rgba=24,34,51,255
+123112.9 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=3 family=1 runs=1 verts=528 black=22 blackPct=4.2 meshVerts=16980
+123113.2 gpu: overlay texture key=models/player/spy.mdl#class-fallback slot=4 family=1 size=256x256 uploaded=1 meanRGBA=209.1,207.0,207.2,255.0 samples=17 vtf=materials/models/player/spy/mask_spy.vtf
+123113.2 gpu: overlay texel key=models/player/spy.mdl#class-fallback slot=4 family=1 uv=0.6284,0.2580 rgba=98,90,90,255
+123113.2 gpu: overlay runscan key=models/player/spy.mdl#class-fallback slot=4 family=1 runs=1 verts=900 black=0 blackPct=0.0 meshVerts=16980
+123114.1 gpu: overlay uv key=models/player/engineer.mdl#class-fallback verts=32724 uvMin=0.0000,0.0002 uvMax=1.0000,0.9985 nonFinite=0
+123120.3 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=0 family=0 size=2048x1024 uploaded=1 meanRGBA=72.5,36.1,31.8,255.0 samples=513 vtf=materials/models/player/engineer/engineer_red.vtf
+123120.3 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=0 family=0 uv=0.5751,0.5858 rgba=87,60,46,255
+123120.3 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=0 family=0 runs=2 verts=1035 black=2 blackPct=0.2 meshVerts=32724
+123123.8 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=1 family=0 size=1024x1024 uploaded=1 meanRGBA=111.4,73.6,56.8,255.0 samples=257 vtf=materials/models/player/engineer/engineer_head.vtf
+123123.8 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=1 family=0 uv=0.5751,0.5858 rgba=169,110,79,255
+123123.9 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=1 family=0 runs=1 verts=518 black=4 blackPct=0.8 meshVerts=32724
+123126.7 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=2 family=0 size=1024x1024 uploaded=1 meanRGBA=56.2,51.3,47.8,255.0 samples=257 vtf=materials/models/player/engineer/engineer_mech_hand.vtf
+123126.7 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=2 family=0 uv=0.5751,0.5858 rgba=46,46,43,255
+123126.7 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=2 family=0 runs=1 verts=521 black=6 blackPct=1.2 meshVerts=32724
+123133.1 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=0 family=1 size=2048x1024 uploaded=1 meanRGBA=50.6,52.7,52.5,255.0 samples=513 vtf=materials/models/player/engineer/engineer_blue.vtf
+123133.1 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=0 family=1 uv=0.5751,0.5858 rgba=87,60,46,255
+123133.1 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=0 family=1 runs=2 verts=1035 black=8 blackPct=0.8 meshVerts=32724
+123136.2 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=1 family=1 size=1024x1024 uploaded=1 meanRGBA=111.4,73.6,56.8,255.0 samples=257 vtf=materials/models/player/engineer/engineer_head.vtf
+123136.2 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=1 family=1 uv=0.5751,0.5858 rgba=169,110,79,255
+123136.2 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=1 family=1 runs=1 verts=518 black=4 blackPct=0.8 meshVerts=32724
+123139.0 gpu: overlay texture key=models/player/engineer.mdl#class-fallback slot=2 family=1 size=1024x1024 uploaded=1 meanRGBA=54.1,52.7,50.0,255.0 samples=257 vtf=materials/models/player/engineer/engineer_mech_hand_blue.vtf
+123139.0 gpu: overlay texel key=models/player/engineer.mdl#class-fallback slot=2 family=1 uv=0.5751,0.5858 rgba=46,46,43,255
+123139.0 gpu: overlay runscan key=models/player/engineer.mdl#class-fallback slot=2 family=1 runs=1 verts=521 black=6 blackPct=1.2 meshVerts=32724
+123139.2 gpu: overlay meshes prepared=9 uploaded=9 rejected=0 painted=9 paintedSlots=78
+123139.2 budget: meshTable capacity=96 resident=55 evictions=0 capacityRefusals=0 reuploads=0 residentByPriority=player:9,weapon:29,overlay:9,prop:7,firstPersonOnly:1
+123139.2 gpu: reload-stage stage=models lastError=0x00000000
+123139.2 gpu: viewmodel upload mesh=0 vertices=0 bones=0 alignment=- enabled=0 reason=path is not a viewmodel
+123139.2 gpu: reload end
+123139.2 gpu: post-reload lastError=0x00000000
+123142.3 mode: window_created=1 window_visible=0 hidden=1 audio_mode=disabled
+123142.4 camera: accept result=loaded steps=8
+123142.4 loop n=1 tick=0
+123142.4 audio: listener tick=0 valid=0 src=none model=linear pos=(0.00,0.00,0.25)
+123142.5 audio: advance tick=0 cursor=0 seen=1 played=0 skippedVoice=1 missing=0 dup=0
+123142.5 scene: begin tick=0 sceneTick=2177
+123142.5 scene: clock tick=0 entryTick=0 serverTick=2177 serverTickKnown=1
+123149.2 scene: snapshot status=1 stale=0 states=2048
+123149.2 scene: eye origin=375.1,-2871.0,213.9 offsetZ=75.0001 eye=375.1,-2871.0,288.9 viewEntity=9 originTick=2177 offsetTick=2177 offsetAge=0 life=0 obs=0 reason=applied
+123149.2 scene: eye row src=camera reqTick=2177 rowTick=2177 backfill=0 flags=31 rowOrigin=375.0630,-2871.0098,213.9317 rowOffsetZ=75.0001 srcOrigin=375.0630,-2871.0098,213.9317 offsetAge=0 miss=
+123149.2 scene: observer done
+123149.3 scene: hud fxDue=0 drawable=1
+123153.0 map: model entity=238 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=-2092.00,-999.12,128.16 parent=2097151
+123153.0 map: model entity=243 path=models/props_gameplay/door_grate002_top.mdl skin=0 body=0 origin=-863.97,-2215.97,263.88 parent=874999
+123153.1 map: model entity=244 path=models/props_gameplay/door_grate002_bottom.mdl skin=0 body=0 origin=-863.97,-2215.97,23.84 parent=1765880
+123153.1 map: model entity=245 path=models/props_gameplay/door_grate002_top.mdl skin=0 body=0 origin=-1247.97,-951.97,327.84 parent=70138
+123153.1 map: model entity=246 path=models/props_gameplay/door_grate002_bottom.mdl skin=0 body=0 origin=-1247.97,-951.97,87.84 parent=1962489
+123153.2 map: model entity=247 path=models/props_gameplay/door_grate003_top.mdl skin=0 body=0 origin=-1816.00,-1535.97,199.88 parent=1763830
+123153.2 map: model entity=248 path=models/props_gameplay/door_grate003_bottom.mdl skin=0 body=0 origin=-1816.00,-1535.97,-40.12 parent=1282549
+123153.2 map: model entity=261 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=-1809.00,-2464.84,-63.81 parent=2097151
+123153.2 map: model entity=262 path=models/props_trainyard/track_midcap.mdl skin=0 body=0 origin=1024.00,-1536.00,128.00 parent=2097151
+123153.3 map: model entity=318 path=models/effects/cappoint_hologram.mdl skin=0 body=2 origin=1024.00,-1536.00,136.00 parent=2097151
+123153.3 map: model entity=320 path=models/props_trainyard/bomb_cart.mdl skin=0 body=0 origin=-1653.97,-1536.00,30.94 parent=2097151
+123153.3 map: model entity=363 path=models/effects/cappoint_hologram.mdl skin=0 body=2 origin=1536.00,1088.00,264.00 parent=2097151
+123153.3 map: model entity=419 path=models/effects/cappoint_hologram.mdl skin=0 body=2 origin=-1024.00,624.00,516.00 parent=2097151
+123153.4 map: model entity=527 path=models/props_trainyard/train_billboard001.mdl skin=0 body=0 origin=2290.94,761.34,333.25 parent=2097151
+123153.4 map: model entity=529 path=models/props_gameplay/sign_gameplay01.mdl skin=11 body=0 origin=1612.00,-1204.00,248.00 parent=2097151
+123153.4 map: model entity=530 path=models/props_gameplay/sign_gameplay01.mdl skin=11 body=0 origin=1404.00,-848.00,528.00 parent=2097151
+123153.5 map: model entity=535 path=models/props_trainyard/train_billboard001.mdl skin=0 body=0 origin=1655.12,-1079.12,828.62 parent=2097151
+123153.5 map: model entity=536 path=models/props_trainyard/train_billboard001.mdl skin=0 body=0 origin=-1003.00,-748.00,808.00 parent=2097151
+123153.5 map: model entity=659 path=models/props_gameplay/sign_gameplay01_witharrow_r.mdl skin=11 body=0 origin=2028.00,-736.00,140.00 parent=2097151
+123153.9 scene: mapModels observed=19 submitted=19 hidden=0 missingMesh=0 poseRefused=0
+123153.9 scene: buildInstances=322 requests=309 states=2048 scanned=1739 classLookups=13 cap=256
+123158.0 scene: cameraFilter removed=1 indices=9 candidates=320 submitted=322 hidden0=9 hidden1=-1
+123158.0 scene: corpseFilter removed=1 indices=4 candidates=320 submitted=322
+123408.4 anim: pick model=models/player/engineer.mdl idleSeq=176 idleLabel=stand_PRIMARY movingSeq=265 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=6 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=7 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=9 attackLabel=AttackStand_PRIMARY reloadStartSeq=25 reloadStartLabel=layer_reload_arms_PRIMARY reloadLoopSeq=27 reloadLoopLabel=layer_reload_arms_PRIMARY_loop reloadEndSeq=29 reloadEndLabel=layer_reload_arms_PRIMARY_end
+123408.9 anim: GRID-SUMMARY model=models/player/engineer.mdl sequences=351 multi=71 nine=29 twelve=40 oneDim=2 other=0 nbMismatch=0 cellsBad=0 gridsValid=71 weights=71 poseParams=6
+123408.9 anim: GRID-CORNERS model=models/player/engineer.mdl seq=4 label=r_handposes cells=17x1 param0=2 pos0=0.00..16.00 param1=-1 pos1=0.00..0.00 pass=1 rows=saxxy_pose,bread_bagged_pose,bread_baguette_pose,bread_burnt_pose,bread_cinnamon_pose,bread_cornbread_pose,bread_crumpet_pose,bread_pretzel_pose,bread_ration_pose,bread_robo_pose,bread_russianblack_pose,bread_shortbread_pose,SPELL_hand_pose,@r_handposes,grapple_hand_pose,hand_pose_01,hand_pose_02
+123408.9 anim: GRID-CORNERS model=models/player/engineer.mdl seq=5 label=r_armposes cells=4x1 param0=3 pos0=0.00..3.00 param1=-1 pos1=0.00..0.00 pass=1 rows=MELEE_allclass_idle_arm,SPELL_arm_pose,grapple_arm_pose,arm_pose_01
+123408.9 anim: GRID-CORNERS model=models/player/engineer.mdl seq=6 label=PRIMARY_aimmatrix_idle cells=3x4 param0=1 pos0=45.00..-45.00 param1=0 pos1=90.00..-45.00 pass=1 rows=a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up|a_PRIMARY_aimmatrix_idle_up_right,a_PRIMARY_aimmatrix_idle_up_center,a_PRIMARY_aimmatrix_idle_up_left|a_PRIMARY_aimmatrix_idle_mid_right,a_PRIMARY_aimmatrix_idle_mid_center,a_PRIMARY_aimmatrix_idle_mid_left|a_PRIMARY_aimmatrix_idle_down_right,a_PRIMARY_aimmatrix_idle_down_center,a_PRIMARY_aimmatrix_idle_down_left
+123408.9 anim: GRID-FRAMES seq=4 label=r_handposes frames=1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 uniform=1 center=1
+123408.9 anim: GRID-FRAMES seq=238 label=swim_PRIMARY frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123408.9 anim: GRID-FRAMES seq=241 label=swim_SECONDARY frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123408.9 anim: GRID-FRAMES seq=244 label=swim_MELEE frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123408.9 anim: GRID-FRAMES seq=247 label=swim_MELEE_ALLCLASS frames=31,31,31,31,77,31,31,39,31 uniform=0 center=77
+123408.9 anim: GRID-FRAMES seq=250 label=swim_ITEM1 frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123408.9 anim: GRID-FRAMES seq=253 label=swim_ITEM2 frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123408.9 anim: GRID-FRAMES seq=256 label=swim_PDA frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123408.9 anim: GRID-FRAMES-SUMMARY model=models/player/engineer.mdl grids=71 uniform=54 varying=17 centerFlat=54 centerMissing=0
+123408.9 anim: WEIGHTLIST seq=4 label=r_handposes bones=73 zero=57 sum=16.000 min=0.000 max=1.000
+123408.9 anim: WEIGHTLIST seq=5 label=r_armposes bones=73 zero=65 sum=8.000 min=0.000 max=1.000
+123408.9 anim: WEIGHTLIST seq=6 label=PRIMARY_aimmatrix_idle bones=73 zero=8 sum=65.000 min=0.000 max=1.000
+123408.9 anim: WEIGHTLIST seq=7 label=PRIMARY_aimmatrix_run bones=73 zero=8 sum=65.000 min=0.000 max=1.000
+123408.9 anim: WEIGHTLIST seq=8 label=PRIMARY_aimmatrix_crouch_idle bones=73 zero=8 sum=65.000 min=0.000 max=1.000
+123408.9 anim: WEIGHTLIST seq=40 label=SECONDARY_aimmatrix_idle bones=73 zero=8 sum=65.000 min=0.000 max=1.000
+123408.9 anim: WEIGHTLIST seq=41 label=SECONDARY_aimmatrix_run bones=73 zero=8 sum=65.000 min=0.000 max=1.000
+123408.9 anim: WEIGHTLIST seq=42 label=SECONDARY_aimmatrix_crouch_idle bones=73 zero=8 sum=65.000 min=0.000 max=1.000
+123408.9 anim: WEIGHTLIST-SUMMARY model=models/player/engineer.mdl grids=71 allOnes=29 allZero=0 partial=42 unreadable=0
+123408.9 anim: GRID-POSE-PARAMS model=models/player/engineer.mdl slots=6 0:body_pitch[-45.0..90.0] 1:body_yaw[-45.0..45.0] 2:r_hand_grip[0.0..16.0] 3:r_arm[0.0..3.0] 4:move_y[-1.0..1.0] 5:move_x[-1.0..1.0]
+123408.9 anim: GRID-GATE seq=4 label=r_handposes bones=73 supplied=16 animated=16 both=16 disagree=-
+123408.9 anim: GRID-GATE seq=5 label=r_armposes bones=73 supplied=8 animated=7 both=7 disagree=63
+123408.9 anim: GRID-DELTA seq=6 label=PRIMARY_aimmatrix_idle cells=12 cellsWithDelta=11 deltaChannels=183 failures=0
+123408.9 anim: GRID-GATE seq=6 label=PRIMARY_aimmatrix_idle bones=73 supplied=65 animated=17 both=17 disagree=23-26,28-34,36-72
+123408.9 anim: GRID-DELTA seq=7 label=PRIMARY_aimmatrix_run cells=12 cellsWithDelta=11 deltaChannels=183 failures=0
+123408.9 anim: GRID-GATE seq=7 label=PRIMARY_aimmatrix_run bones=73 supplied=65 animated=17 both=17 disagree=23-26,28-34,36-72
+123408.9 anim: GRID-DELTA seq=8 label=PRIMARY_aimmatrix_crouch_idle cells=12 cellsWithDelta=11 deltaChannels=154 failures=0
+123408.9 anim: GRID-GATE seq=8 label=PRIMARY_aimmatrix_crouch_idle bones=73 supplied=65 animated=15 both=15 disagree=6,14,22-26,28-29,31-34,36-72
+123408.9 anim: GRID-DELTA seq=9 label=AttackStand_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=28 failures=0
+123408.9 anim: GRID-DELTA seq=10 label=AttackCrouch_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=28 failures=0
+123408.9 anim: GRID-DELTA seq=11 label=AttackSwim_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=28 failures=0
+123408.9 anim: GRID-DELTA seq=12 label=ReloadStand_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=37 failures=0
+123409.0 anim: GRID-DELTA seq=13 label=ReloadCrouch_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=35 failures=0
+123409.0 anim: GRID-GATE seq=25 label=layer_reload_arms_PRIMARY bones=73 supplied=53 animated=47 both=47 disagree=23-25,61-63
+123409.0 anim: GRID-GATE seq=27 label=layer_reload_arms_PRIMARY_loop bones=73 supplied=53 animated=47 both=47 disagree=23-25,61-63
+123409.0 anim: GRID-GATE seq=29 label=layer_reload_arms_PRIMARY_end bones=73 supplied=53 animated=47 both=47 disagree=23-25,61-63
+123409.0 anim: GRID-DELTA-SUMMARY model=models/player/engineer.mdl cells=1041 cellsWithDelta=460 deltaChannels=6688 cellFailures=0
+123409.0 anim: GRID-GATE-SUMMARY model=models/player/engineer.mdl grids=71 partial=106 allZero=41
+123409.0 anim: ent=3 model=models/player/engineer.mdl state=idle speed=0.000 rate=0.638298 cycle=0.000000 delta=0.000000 seq=176 label=stand_PRIMARY advanced=0 origin=-1147.0,-2327.9,268.3
+123409.0 anim: blend tick=2177 ent=3 model=models/player/engineer.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.638298 cycle=0.000000 idleRate=0.638298 viewYaw=349.091 bodyYaw=0.000 seqs=176,265,265,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123409.0 anim: frame tick=2177 ent=3 model=models/player/engineer.mdl seq=176 frame=0/47 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=93353373f4e5007e
+123424.8 anim: pick model=models/player/pyro.mdl idleSeq=89 idleLabel=stand_PRIMARY movingSeq=141 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=6 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=7 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=19 attackLabel=AttackStand_PRIMARY reloadStartSeq=46 reloadStartLabel=layer_reload_flaregun_arms_ITEM1 reloadLoopSeq=55 reloadLoopLabel=layer_reload_arms_ITEM1_loop reloadEndSeq=57 reloadEndLabel=layer_reload_arms_ITEM1_end
+123425.1 anim: GRID-SUMMARY model=models/player/pyro.mdl sequences=270 multi=40 nine=18 twelve=20 oneDim=2 other=0 nbMismatch=0 cellsBad=0 gridsValid=40 weights=40 poseParams=6
+123425.2 anim: GRID-CORNERS model=models/player/pyro.mdl seq=4 label=r_handposes cells=17x1 param0=2 pos0=0.00..16.00 param1=-1 pos1=0.00..0.00 pass=1 rows=saxxy_pose,bread_bagged_pose,bread_baguette_pose,bread_burnt_pose,bread_cinnamon_pose,bread_cornbread_pose,bread_crumpet_pose,bread_pretzel_pose,bread_ration_pose,bread_robo_pose,bread_russianblack_pose,bread_shortbread_pose,SPELL_hand_pose,@r_handposes,grapple_hand_pose,hand_pose_01,hand_pose_02
+123425.2 anim: GRID-CORNERS model=models/player/pyro.mdl seq=5 label=r_armposes cells=4x1 param0=3 pos0=0.00..3.00 param1=-1 pos1=0.00..0.00 pass=1 rows=MELEE_allclass_idle_arm,SPELL_arm_pose,grapple_arm_pose,arm_pose_01
+123425.2 anim: GRID-CORNERS model=models/player/pyro.mdl seq=6 label=PRIMARY_aimmatrix_idle cells=3x4 param0=1 pos0=45.00..-45.00 param1=0 pos1=90.00..-45.00 pass=1 rows=a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up|a_PRIMARY_aimmatrix_idle_up_right,a_PRIMARY_aimmatrix_idle_up_center,a_PRIMARY_aimmatrix_idle_up_left|a_PRIMARY_aimmatrix_idle_mid_right,a_PRIMARY_aimmatrix_idle_mid_center,a_PRIMARY_aimmatrix_idle_mid_left|a_PRIMARY_aimmatrix_idle_down_right,a_PRIMARY_aimmatrix_idle_down_center,a_PRIMARY_aimmatrix_idle_down_left
+123425.2 anim: GRID-FRAMES seq=4 label=r_handposes frames=1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 uniform=1 center=1
+123425.2 anim: GRID-FRAMES seq=127 label=swim_PRIMARY frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123425.2 anim: GRID-FRAMES seq=130 label=swim_SECONDARY frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123425.2 anim: GRID-FRAMES seq=133 label=swim_MELEE frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123425.2 anim: GRID-FRAMES seq=135 label=swim_MELEE_ALLCLASS frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123425.2 anim: GRID-FRAMES seq=138 label=swim_ITEM1 frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123425.2 anim: GRID-FRAMES seq=140 label=swim_LOSER frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123425.2 anim: GRID-FRAMES seq=145 label=crouch_walk_PRIMARY frames=27,27,27,27,61,27,27,27,27 uniform=0 center=61
+123425.2 anim: GRID-FRAMES-SUMMARY model=models/player/pyro.mdl grids=40 uniform=29 varying=11 centerFlat=29 centerMissing=0
+123425.2 anim: WEIGHTLIST seq=4 label=r_handposes bones=76 zero=60 sum=16.000 min=0.000 max=1.000
+123425.2 anim: WEIGHTLIST seq=5 label=r_armposes bones=76 zero=66 sum=10.000 min=0.000 max=1.000
+123425.2 anim: WEIGHTLIST seq=6 label=PRIMARY_aimmatrix_idle bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123425.2 anim: WEIGHTLIST seq=7 label=PRIMARY_aimmatrix_run bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123425.2 anim: WEIGHTLIST seq=8 label=PRIMARY_aimmatrix_walk bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123425.2 anim: WEIGHTLIST seq=9 label=PRIMARY_aimmatrix_crouch_idle bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123425.2 anim: WEIGHTLIST seq=29 label=SECONDARY_aimmatrix_idle bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123425.2 anim: WEIGHTLIST seq=30 label=SECONDARY_aimmatrix_run bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123425.2 anim: WEIGHTLIST-SUMMARY model=models/player/pyro.mdl grids=40 allOnes=18 allZero=0 partial=22 unreadable=0
+123425.2 anim: GRID-POSE-PARAMS model=models/player/pyro.mdl slots=6 0:body_pitch[-45.0..90.0] 1:body_yaw[-45.0..45.0] 2:r_hand_grip[0.0..16.0] 3:r_arm[0.0..3.0] 4:move_y[-1.0..1.0] 5:move_x[-1.0..1.0]
+123425.2 anim: GRID-GATE seq=4 label=r_handposes bones=76 supplied=16 animated=16 both=16 disagree=-
+123425.2 anim: GRID-GATE seq=5 label=r_armposes bones=76 supplied=10 animated=5 both=5 disagree=26-29,31
+123425.2 anim: GRID-DELTA seq=6 label=PRIMARY_aimmatrix_idle cells=12 cellsWithDelta=11 deltaChannels=140 failures=0
+123425.2 anim: GRID-GATE seq=6 label=PRIMARY_aimmatrix_idle bones=76 supplied=68 animated=15 both=15 disagree=23-75
+123425.2 anim: GRID-DELTA seq=7 label=PRIMARY_aimmatrix_run cells=12 cellsWithDelta=11 deltaChannels=140 failures=0
+123425.2 anim: GRID-GATE seq=7 label=PRIMARY_aimmatrix_run bones=76 supplied=68 animated=15 both=15 disagree=23-75
+123425.2 anim: GRID-DELTA seq=8 label=PRIMARY_aimmatrix_walk cells=12 cellsWithDelta=11 deltaChannels=140 failures=0
+123425.2 anim: GRID-GATE seq=8 label=PRIMARY_aimmatrix_walk bones=76 supplied=68 animated=15 both=15 disagree=23-75
+123425.2 anim: GRID-DELTA seq=9 label=PRIMARY_aimmatrix_crouch_idle cells=12 cellsWithDelta=11 deltaChannels=111 failures=0
+123425.2 anim: GRID-GATE seq=9 label=PRIMARY_aimmatrix_crouch_idle bones=76 supplied=68 animated=13 both=13 disagree=3-4,23-75
+123425.2 anim: GRID-DELTA seq=13 label=a_flinch01 cells=1 cellsWithDelta=1 deltaChannels=21 failures=0
+123425.2 anim: GRID-DELTA seq=15 label=AttackCrouch_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=21 failures=0
+123425.2 anim: GRID-GATE seq=15 label=AttackCrouch_PRIMARY bones=76 supplied=68 animated=21 both=21 disagree=0-6,23-25,27-53,66-75
+123425.2 anim: GRID-DELTA seq=16 label=AttackCrouch_PRIMARY_spoolup cells=1 cellsWithDelta=1 deltaChannels=21 failures=0
+123425.2 anim: GRID-DELTA seq=17 label=AttackCrouch_PRIMARY_spooldown cells=1 cellsWithDelta=1 deltaChannels=21 failures=0
+123425.2 anim: GRID-GATE seq=17 label=AttackCrouch_PRIMARY_spooldown bones=76 supplied=68 animated=21 both=21 disagree=0-6,23-25,27-53,66-75
+123425.2 anim: GRID-DELTA-SUMMARY model=models/player/pyro.mdl cells=651 cellsWithDelta=292 deltaChannels=4760 cellFailures=0
+123425.2 anim: GRID-GATE-SUMMARY model=models/player/pyro.mdl grids=40 partial=83 allZero=25
+123425.2 anim: ent=5 model=models/player/pyro.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=89 label=stand_PRIMARY advanced=0 origin=353.6,-2309.8,205.6
+123425.3 anim: blend tick=2177 ent=5 model=models/player/pyro.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=281.173 bodyYaw=0.000 seqs=89,141,141,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123425.3 anim: frame tick=2177 ent=5 model=models/player/pyro.mdl seq=89 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=7cf169257ed4b5a7
+123425.3 anim: ent=6 model=models/player/engineer.mdl state=idle speed=0.000 rate=0.638298 cycle=0.000000 delta=0.000000 seq=176 label=stand_PRIMARY advanced=0 origin=-240.6,-1961.0,113.4
+123425.4 anim: blend tick=2177 ent=6 model=models/player/engineer.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.638298 cycle=0.000000 idleRate=0.638298 viewYaw=160.821 bodyYaw=0.000 seqs=176,265,265,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123425.4 anim: frame tick=2177 ent=6 model=models/player/engineer.mdl seq=176 frame=0/47 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=93353373f4e5007e
+123425.4 anim: ent=8 model=models/player/pyro.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=89 label=stand_PRIMARY advanced=0 origin=-489.0,-2437.9,313.4
+123425.4 anim: blend tick=2177 ent=8 model=models/player/pyro.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=143.930 bodyYaw=0.000 seqs=89,141,141,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123425.4 anim: frame tick=2177 ent=8 model=models/player/pyro.mdl seq=89 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=7cf169257ed4b5a7
+123448.2 anim: pick model=models/player/scout.mdl idleSeq=175 idleLabel=stand_PRIMARY movingSeq=212 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=6 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=7 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=9 attackLabel=AttackStand_PRIMARY reloadStartSeq=12 reloadStartLabel=layer_reload_standing_arms_primary_start reloadLoopSeq=13 reloadLoopLabel=layer_reload_standing_arms_primary_loop reloadEndSeq=14 reloadEndLabel=layer_reload_standing_arms_primary_end
+123448.7 anim: GRID-SUMMARY model=models/player/scout.mdl sequences=306 multi=64 nine=37 twelve=25 oneDim=2 other=0 nbMismatch=0 cellsBad=0 gridsValid=64 weights=64 poseParams=6
+123448.7 anim: GRID-CORNERS model=models/player/scout.mdl seq=4 label=r_handposes cells=17x1 param0=2 pos0=0.00..16.00 param1=-1 pos1=0.00..0.00 pass=1 rows=saxxy_pose,bread_bagged_pose,bread_baguette_pose,bread_burnt_pose,bread_cinnamon_pose,bread_cornbread_pose,bread_crumpet_pose,bread_pretzel_pose,bread_ration_pose,bread_robo_pose,bread_russianblack_pose,bread_shortbread_pose,SPELL_hand_pose,@r_handposes,grapple_hand_pose,hand_pose_01,hand_pose_02
+123448.7 anim: GRID-CORNERS model=models/player/scout.mdl seq=5 label=r_armposes cells=4x1 param0=3 pos0=0.00..3.00 param1=-1 pos1=0.00..0.00 pass=1 rows=MELEE_allclass_idle_arm,SPELL_arm_pose,grapple_arm_pose,arm_pose_01
+123448.7 anim: GRID-CORNERS model=models/player/scout.mdl seq=6 label=PRIMARY_aimmatrix_idle cells=3x4 param0=1 pos0=45.00..-45.00 param1=0 pos1=90.00..-45.00 pass=1 rows=a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up|a_PRIMARY_aimmatrix_idle_up_right,a_PRIMARY_aimmatrix_idle_up_center,a_PRIMARY_aimmatrix_idle_up_left|a_PRIMARY_aimmatrix_idle_mid_right,a_PRIMARY_aimmatrix_idle_mid_center,a_PRIMARY_aimmatrix_idle_mid_left|a_PRIMARY_aimmatrix_idle_down_right,a_PRIMARY_aimmatrix_idle_down_center,a_PRIMARY_aimmatrix_idle_down_left
+123448.7 anim: GRID-FRAMES seq=4 label=r_handposes frames=1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 uniform=1 center=1
+123448.7 anim: GRID-FRAMES seq=193 label=swim_PRIMARY frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123448.7 anim: GRID-FRAMES seq=196 label=Swim_SECONDARY frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123448.7 anim: GRID-FRAMES seq=199 label=Swim_MELEE frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123448.7 anim: GRID-FRAMES seq=202 label=Swim_MELEE_ALLCLASS frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123448.7 anim: GRID-FRAMES seq=205 label=Swim_ITEM1 frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123448.7 anim: GRID-FRAMES seq=208 label=swim_ITEM2 frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123448.7 anim: GRID-FRAMES seq=210 label=swim_LOSER frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123448.7 anim: GRID-FRAMES-SUMMARY model=models/player/scout.mdl grids=64 uniform=50 varying=14 centerFlat=50 centerMissing=0
+123448.7 anim: WEIGHTLIST seq=4 label=r_handposes bones=76 zero=56 sum=20.000 min=0.000 max=1.000
+123448.7 anim: WEIGHTLIST seq=5 label=r_armposes bones=76 zero=66 sum=10.000 min=0.000 max=1.000
+123448.7 anim: WEIGHTLIST seq=6 label=PRIMARY_aimmatrix_idle bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123448.7 anim: WEIGHTLIST seq=7 label=PRIMARY_aimmatrix_run bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123448.7 anim: WEIGHTLIST seq=8 label=PRIMARY_aimmatrix_crouch_idle bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123448.7 anim: WEIGHTLIST seq=29 label=SECONDARY_aimmatrix_idle bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123448.7 anim: WEIGHTLIST seq=30 label=SECONDARY_aimmatrix_run bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123448.7 anim: WEIGHTLIST seq=31 label=SECONDARY_aimmatrix_crouch_idle bones=76 zero=8 sum=68.000 min=0.000 max=1.000
+123448.7 anim: WEIGHTLIST-SUMMARY model=models/player/scout.mdl grids=64 allOnes=37 allZero=0 partial=27 unreadable=0
+123448.7 anim: GRID-POSE-PARAMS model=models/player/scout.mdl slots=6 0:body_pitch[-45.0..90.0] 1:body_yaw[-45.0..45.0] 2:r_hand_grip[0.0..16.0] 3:r_arm[0.0..3.0] 4:move_x[-1.0..1.0] 5:move_y[-1.0..1.0]
+123448.8 anim: GRID-GATE seq=4 label=r_handposes bones=76 supplied=20 animated=20 both=20 disagree=-
+123448.8 anim: GRID-GATE seq=5 label=r_armposes bones=76 supplied=10 animated=5 both=5 disagree=24-27,32
+123448.8 anim: GRID-DELTA seq=6 label=PRIMARY_aimmatrix_idle cells=12 cellsWithDelta=11 deltaChannels=134 failures=0
+123448.8 anim: GRID-GATE seq=6 label=PRIMARY_aimmatrix_idle bones=76 supplied=68 animated=16 both=16 disagree=24-75
+123448.8 anim: GRID-DELTA seq=7 label=PRIMARY_aimmatrix_run cells=12 cellsWithDelta=11 deltaChannels=150 failures=0
+123448.8 anim: GRID-GATE seq=7 label=PRIMARY_aimmatrix_run bones=76 supplied=68 animated=18 both=18 disagree=24-33,35-41,43-75
+123448.8 anim: GRID-DELTA seq=8 label=PRIMARY_aimmatrix_crouch_idle cells=12 cellsWithDelta=11 deltaChannels=134 failures=0
+123448.8 anim: GRID-GATE seq=8 label=PRIMARY_aimmatrix_crouch_idle bones=76 supplied=68 animated=16 both=16 disagree=24-75
+123448.8 anim: GRID-DELTA seq=9 label=AttackStand_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=22 failures=0
+123448.8 anim: GRID-DELTA seq=10 label=AttackCrouch_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=22 failures=0
+123448.8 anim: GRID-DELTA seq=11 label=AttackSwim_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=12 failures=0
+123448.8 anim: GRID-GATE seq=11 label=AttackSwim_PRIMARY bones=76 supplied=47 animated=12 both=12 disagree=1,4-5,24-27,29-30,32-38,40,44,46,48,50,54,56,58,60,64,66,68-75
+123448.8 anim: GRID-GATE seq=12 label=layer_reload_standing_arms_primary_start bones=76 supplied=46 animated=40 both=40 disagree=25-28,31-32
+123448.8 anim: GRID-GATE seq=13 label=layer_reload_standing_arms_primary_loop bones=76 supplied=46 animated=40 both=40 disagree=25-28,31-32
+123448.8 anim: GRID-DELTA seq=15 label=PRIMARY_reload_start cells=1 cellsWithDelta=1 deltaChannels=44 failures=0
+123448.8 anim: GRID-DELTA seq=16 label=PRIMARY_reload_loop cells=1 cellsWithDelta=1 deltaChannels=44 failures=0
+123448.8 anim: GRID-DELTA-SUMMARY model=models/player/scout.mdl cells=895 cellsWithDelta=378 deltaChannels=5529 cellFailures=0
+123448.8 anim: GRID-GATE-SUMMARY model=models/player/scout.mdl grids=64 partial=107 allZero=33
+123448.8 anim: ent=10 model=models/player/scout.mdl state=idle speed=0.000 rate=0.666667 cycle=0.000000 delta=0.000000 seq=175 label=stand_PRIMARY advanced=0 origin=1657.0,-186.8,556.1
+123448.8 anim: blend tick=2177 ent=10 model=models/player/scout.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.666667 cycle=0.000000 idleRate=0.666667 viewYaw=319.883 bodyYaw=0.000 seqs=175,212,212,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123448.8 anim: frame tick=2177 ent=10 model=models/player/scout.mdl seq=175 frame=0/45 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=d6bddac2ebb087c3
+123474.7 anim: pick model=models/player/medic.mdl idleSeq=60 idleLabel=stand_PRIMARY movingSeq=80 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=6 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=7 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=9 attackLabel=AttackStand_PRIMARY reloadStartSeq=12 reloadStartLabel=layer_reload_standing_arms_primary reloadLoopSeq=-1 reloadLoopLabel= reloadEndSeq=-1 reloadEndLabel=
+123475.1 anim: GRID-SUMMARY model=models/player/medic.mdl sequences=213 multi=44 nine=29 twelve=13 oneDim=2 other=0 nbMismatch=0 cellsBad=0 gridsValid=44 weights=44 poseParams=6
+123475.2 anim: GRID-CORNERS model=models/player/medic.mdl seq=4 label=r_handposes cells=17x1 param0=2 pos0=0.00..16.00 param1=-1 pos1=0.00..0.00 pass=1 rows=saxxy_pose,bread_bagged_pose,bread_baguette_pose,bread_burnt_pose,bread_cinnamon_pose,bread_cornbread_pose,bread_crumpet_pose,bread_pretzel_pose,bread_ration_pose,bread_robo_pose,bread_russianblack_pose,bread_shortbread_pose,SPELL_hand_pose,@r_handposes,grapple_hand_pose,hand_pose_01,hand_pose_02
+123475.2 anim: GRID-CORNERS model=models/player/medic.mdl seq=5 label=r_armposes cells=4x1 param0=3 pos0=0.00..3.00 param1=-1 pos1=0.00..0.00 pass=1 rows=MELEE_allclass_idle_arm,SPELL_arm_pose,grapple_arm_pose,arm_pose_01
+123475.2 anim: GRID-CORNERS model=models/player/medic.mdl seq=6 label=PRIMARY_aimmatrix_idle cells=3x4 param0=1 pos0=45.00..-45.00 param1=0 pos1=90.00..-45.00 pass=1 rows=a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up|a_PRIMARY_aimmatrix_idle_up_right,a_PRIMARY_aimmatrix_idle_up_center,a_PRIMARY_aimmatrix_idle_up_left|a_PRIMARY_aimmatrix_idle_mid_right,a_PRIMARY_aimmatrix_idle_mid_center,a_PRIMARY_aimmatrix_idle_mid_left|a_PRIMARY_aimmatrix_idle_down_right,a_PRIMARY_aimmatrix_idle_down_center,a_PRIMARY_aimmatrix_idle_down_left
+123475.2 anim: GRID-FRAMES seq=4 label=r_handposes frames=1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 uniform=1 center=1
+123475.2 anim: GRID-FRAMES seq=71 label=swim_PRIMARY frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123475.2 anim: GRID-FRAMES seq=73 label=swim_SECONDARY frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123475.2 anim: GRID-FRAMES seq=75 label=swim_MELEE frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123475.2 anim: GRID-FRAMES seq=77 label=swim_MELEE_ALLCLASS frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123475.2 anim: GRID-FRAMES seq=79 label=swim_LOSER frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123475.2 anim: GRID-FRAMES seq=81 label=crouch_walk_PRIMARY frames=27,27,27,27,31,27,27,27,27 uniform=0 center=31
+123475.2 anim: GRID-FRAMES seq=83 label=crouch_walk_SECONDARY frames=27,27,27,27,31,27,27,27,27 uniform=0 center=31
+123475.2 anim: GRID-FRAMES-SUMMARY model=models/player/medic.mdl grids=44 uniform=35 varying=9 centerFlat=35 centerMissing=0
+123475.2 anim: WEIGHTLIST seq=4 label=r_handposes bones=92 zero=75 sum=17.000 min=0.000 max=1.000
+123475.2 anim: WEIGHTLIST seq=5 label=r_armposes bones=92 zero=85 sum=7.000 min=0.000 max=1.000
+123475.2 anim: WEIGHTLIST seq=6 label=PRIMARY_aimmatrix_idle bones=92 zero=8 sum=84.000 min=0.000 max=1.000
+123475.2 anim: WEIGHTLIST seq=7 label=PRIMARY_aimmatrix_run bones=92 zero=8 sum=84.000 min=0.000 max=1.000
+123475.2 anim: WEIGHTLIST seq=8 label=PRIMARY_aimmatrix_crouch_idle bones=92 zero=8 sum=84.000 min=0.000 max=1.000
+123475.2 anim: WEIGHTLIST seq=20 label=SECONDARY_aimmatrix_idle bones=92 zero=38 sum=54.000 min=0.000 max=1.000
+123475.2 anim: WEIGHTLIST seq=21 label=SECONDARY_aimmatrix_run bones=92 zero=38 sum=54.000 min=0.000 max=1.000
+123475.2 anim: WEIGHTLIST seq=22 label=SECONDARY_aimmatrix_crouch_idle bones=92 zero=38 sum=54.000 min=0.000 max=1.000
+123475.2 anim: WEIGHTLIST-SUMMARY model=models/player/medic.mdl grids=44 allOnes=29 allZero=0 partial=15 unreadable=0
+123475.2 anim: GRID-POSE-PARAMS model=models/player/medic.mdl slots=6 0:body_pitch[-45.0..90.0] 1:body_yaw[-45.0..45.0] 2:r_hand_grip[0.0..16.0] 3:r_arm[0.0..3.0] 4:move_y[-1.0..1.0] 5:move_x[-1.0..1.0]
+123475.2 anim: GRID-GATE seq=4 label=r_handposes bones=92 supplied=17 animated=17 both=17 disagree=-
+123475.2 anim: GRID-GATE seq=5 label=r_armposes bones=92 supplied=7 animated=7 both=7 disagree=-
+123475.2 anim: GRID-DELTA seq=6 label=PRIMARY_aimmatrix_idle cells=12 cellsWithDelta=11 deltaChannels=257 failures=0
+123475.2 anim: GRID-GATE seq=6 label=PRIMARY_aimmatrix_idle bones=92 supplied=84 animated=34 both=34 disagree=20-33,38-39,41-42,47-48,51-54,56-57,62,64-66,70,72,74-91
+123475.2 anim: GRID-DELTA seq=7 label=PRIMARY_aimmatrix_run cells=12 cellsWithDelta=11 deltaChannels=121 failures=0
+123475.2 anim: GRID-GATE seq=7 label=PRIMARY_aimmatrix_run bones=92 supplied=84 animated=14 both=14 disagree=8,19-33,38-91
+123475.2 anim: GRID-DELTA seq=8 label=PRIMARY_aimmatrix_crouch_idle cells=12 cellsWithDelta=11 deltaChannels=257 failures=0
+123475.2 anim: GRID-GATE seq=8 label=PRIMARY_aimmatrix_crouch_idle bones=92 supplied=84 animated=34 both=34 disagree=20-33,38-39,41-42,47-48,51-54,56-57,62,64-66,70,72,74-91
+123475.2 anim: GRID-DELTA seq=9 label=AttackStand_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=28 failures=0
+123475.2 anim: GRID-DELTA seq=10 label=AttackCrouch_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=28 failures=0
+123475.2 anim: GRID-DELTA seq=11 label=AttackSwim_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=28 failures=0
+123475.2 anim: GRID-GATE seq=12 label=layer_reload_standing_arms_primary bones=92 supplied=27 animated=21 both=21 disagree=21,24-27,31
+123475.2 anim: GRID-DELTA seq=13 label=ReloadStand_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=41 failures=0
+123475.2 anim: GRID-DELTA seq=14 label=ReloadCrouch_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=41 failures=0
+123475.2 anim: GRID-GATE seq=18 label=layer_placeSapper_ArmL bones=92 supplied=27 animated=21 both=21 disagree=21,24-27,31
+123475.2 anim: GRID-GATE seq=20 label=SECONDARY_aimmatrix_idle bones=92 supplied=54 animated=27 both=27 disagree=19-20,22,28-33,38-39,41-44,47,51-54,85-91
+123475.2 anim: GRID-DELTA-SUMMARY model=models/player/medic.mdl cells=606 cellsWithDelta=180 deltaChannels=4223 cellFailures=0
+123475.2 anim: GRID-GATE-SUMMARY model=models/player/medic.mdl grids=44 partial=61 allZero=34
+123475.2 anim: ent=12 model=models/player/medic.mdl state=idle speed=0.000 rate=0.612245 cycle=0.000000 delta=0.000000 seq=60 label=stand_PRIMARY advanced=0 origin=-2038.1,-1636.0,4.9
+123475.3 anim: blend tick=2177 ent=12 model=models/player/medic.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.612245 cycle=0.000000 idleRate=0.612245 viewYaw=231.554 bodyYaw=0.000 seqs=60,80,80,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123475.3 anim: frame tick=2177 ent=12 model=models/player/medic.mdl seq=60 frame=0/49 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=1c9bb5ee3bc10261
+123505.2 anim: pick model=models/player/heavy.mdl idleSeq=65 idleLabel=stand_PRIMARY movingSeq=115 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=7 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=8 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=143 attackLabel=attackStand_PRIMARY reloadStartSeq=19 reloadStartLabel=a_SECONDARY_reload reloadLoopSeq=21 reloadLoopLabel=SECONDARY_reload_loop reloadEndSeq=22 reloadEndLabel=a_SECONDARY_reload_end
+123505.5 anim: GRID-SUMMARY model=models/player/heavy.mdl sequences=259 multi=48 nine=19 twelve=27 oneDim=2 other=0 nbMismatch=0 cellsBad=0 gridsValid=48 weights=48 poseParams=6
+123505.5 anim: GRID-CORNERS model=models/player/heavy.mdl seq=5 label=r_handposes cells=17x1 param0=2 pos0=0.00..16.00 param1=-1 pos1=0.00..0.00 pass=1 rows=saxxy_pose,bread_bagged_pose,bread_baguette_pose,bread_burnt_pose,bread_cinnamon_pose,bread_cornbread_pose,bread_crumpet_pose,bread_pretzel_pose,bread_ration_pose,bread_robo_pose,bread_russianblack_pose,bread_shortbread_pose,SPELL_hand_pose,@r_handposes,grapple_hand_pose,hand_pose_01,hand_pose_02
+123505.5 anim: GRID-CORNERS model=models/player/heavy.mdl seq=6 label=r_armposes cells=4x1 param0=3 pos0=0.00..3.00 param1=-1 pos1=0.00..0.00 pass=1 rows=MELEE_allclass_idle_arm,SPELL_arm_pose,grapple_arm_pose,arm_pose_01
+123505.5 anim: GRID-CORNERS model=models/player/heavy.mdl seq=7 label=PRIMARY_aimmatrix_idle cells=3x4 param0=1 pos0=45.00..-45.00 param1=0 pos1=90.00..-45.00 pass=1 rows=a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up|a_PRIMARY_aimmatrix_idle_up_right,a_PRIMARY_aimmatrix_idle_up_center,a_PRIMARY_aimmatrix_idle_up_left|a_PRIMARY_aimmatrix_idle_mid_right,a_PRIMARY_aimmatrix_idle_mid_center,a_PRIMARY_aimmatrix_idle_mid_left|a_PRIMARY_aimmatrix_idle_down_right,a_PRIMARY_aimmatrix_idle_down_center,a_PRIMARY_aimmatrix_idle_down_left
+123505.5 anim: GRID-FRAMES seq=5 label=r_handposes frames=1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 uniform=1 center=1
+123505.5 anim: GRID-FRAMES seq=100 label=swim_PRIMARY frames=25,25,25,25,61,25,25,25,25 uniform=0 center=61
+123505.5 anim: GRID-FRAMES seq=103 label=swim_SECONDARY frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123505.5 anim: GRID-FRAMES seq=106 label=swim_MELEE frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123505.5 anim: GRID-FRAMES seq=109 label=swim_MELEE_ALLCLASS frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123505.5 anim: GRID-FRAMES seq=112 label=swim_ITEM1 frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123505.5 anim: GRID-FRAMES seq=114 label=swim_LOSER frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123505.5 anim: GRID-FRAMES seq=118 label=PRIMARY_deployed_movement frames=25,25,25,25,24,25,25,25,25 uniform=0 center=24
+123505.5 anim: GRID-FRAMES-SUMMARY model=models/player/heavy.mdl grids=48 uniform=38 varying=10 centerFlat=38 centerMissing=0
+123505.5 anim: WEIGHTLIST seq=5 label=r_handposes bones=77 zero=61 sum=16.000 min=0.000 max=1.000
+123505.5 anim: WEIGHTLIST seq=6 label=r_armposes bones=77 zero=68 sum=9.000 min=0.000 max=1.000
+123505.5 anim: WEIGHTLIST seq=7 label=PRIMARY_aimmatrix_idle bones=77 zero=8 sum=69.000 min=0.000 max=1.000
+123505.5 anim: WEIGHTLIST seq=8 label=PRIMARY_aimmatrix_run bones=77 zero=8 sum=69.000 min=0.000 max=1.000
+123505.5 anim: WEIGHTLIST seq=9 label=PRIMARY_aimmatrix_crouch_idle bones=77 zero=8 sum=69.000 min=0.000 max=1.000
+123505.5 anim: WEIGHTLIST seq=10 label=PRIMARY_aimmatrix_deployed bones=77 zero=8 sum=69.000 min=0.000 max=1.000
+123505.5 anim: WEIGHTLIST seq=11 label=PRIMARY_aimmatrix_crouch_walk bones=77 zero=8 sum=69.000 min=0.000 max=1.000
+123505.5 anim: WEIGHTLIST seq=12 label=PRIMARY_aimmatrix_deployed_crouch bones=77 zero=8 sum=69.000 min=0.000 max=1.000
+123505.5 anim: WEIGHTLIST-SUMMARY model=models/player/heavy.mdl grids=48 allOnes=19 allZero=0 partial=29 unreadable=0
+123505.5 anim: GRID-POSE-PARAMS model=models/player/heavy.mdl slots=6 0:body_pitch[-45.0..90.0] 1:body_yaw[-45.0..45.0] 2:r_hand_grip[0.0..16.0] 3:r_arm[0.0..3.0] 4:move_x[-1.0..1.0] 5:move_y[-1.0..1.0]
+123505.5 anim: GRID-GATE seq=5 label=r_handposes bones=77 supplied=16 animated=16 both=16 disagree=-
+123505.6 anim: GRID-GATE seq=6 label=r_armposes bones=77 supplied=9 animated=8 both=8 disagree=33
+123505.6 anim: GRID-DELTA seq=7 label=PRIMARY_aimmatrix_idle cells=12 cellsWithDelta=11 deltaChannels=167 failures=0
+123505.6 anim: GRID-GATE seq=7 label=PRIMARY_aimmatrix_idle bones=77 supplied=69 animated=16 both=16 disagree=19-28,33-35,37-76
+123505.6 anim: GRID-DELTA seq=8 label=PRIMARY_aimmatrix_run cells=12 cellsWithDelta=11 deltaChannels=167 failures=0
+123505.6 anim: GRID-GATE seq=8 label=PRIMARY_aimmatrix_run bones=77 supplied=69 animated=16 both=16 disagree=19-28,33-35,37-76
+123505.6 anim: GRID-DELTA seq=9 label=PRIMARY_aimmatrix_crouch_idle cells=12 cellsWithDelta=11 deltaChannels=141 failures=0
+123505.6 anim: GRID-GATE seq=9 label=PRIMARY_aimmatrix_crouch_idle bones=77 supplied=69 animated=14 both=14 disagree=5,7,19-28,33-35,37-76
+123505.6 anim: GRID-DELTA seq=10 label=PRIMARY_aimmatrix_deployed cells=12 cellsWithDelta=11 deltaChannels=172 failures=0
+123505.6 anim: GRID-GATE seq=10 label=PRIMARY_aimmatrix_deployed bones=77 supplied=69 animated=20 both=20 disagree=19-28,33-35,40,42-76
+123505.6 anim: GRID-DELTA seq=11 label=PRIMARY_aimmatrix_crouch_walk cells=12 cellsWithDelta=11 deltaChannels=140 failures=0
+123505.6 anim: GRID-GATE seq=11 label=PRIMARY_aimmatrix_crouch_walk bones=77 supplied=69 animated=15 both=15 disagree=8,19-28,33-35,37-76
+123505.6 anim: GRID-DELTA seq=12 label=PRIMARY_aimmatrix_deployed_crouch cells=12 cellsWithDelta=11 deltaChannels=175 failures=0
+123505.6 anim: GRID-GATE seq=12 label=PRIMARY_aimmatrix_deployed_crouch bones=77 supplied=69 animated=22 both=22 disagree=5,20-28,33-35,37-45,47,49-55,57,59-65,67,69-76
+123505.6 anim: GRID-DELTA seq=13 label=SECONDARY_aimmatrix_idle cells=12 cellsWithDelta=11 deltaChannels=206 failures=0
+123505.6 anim: GRID-DELTA seq=14 label=SECONDARY_aimmatrix_run cells=12 cellsWithDelta=11 deltaChannels=166 failures=0
+123505.6 anim: GRID-DELTA-SUMMARY model=models/player/heavy.mdl cells=725 cellsWithDelta=334 deltaChannels=5412 cellFailures=0
+123505.6 anim: GRID-GATE-SUMMARY model=models/player/heavy.mdl grids=48 partial=79 allZero=34
+123505.6 anim: ent=13 model=models/player/heavy.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=65 label=stand_PRIMARY advanced=0 origin=1915.8,-1241.4,416.0
+123505.6 anim: blend tick=2177 ent=13 model=models/player/heavy.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=27.097 bodyYaw=0.000 seqs=65,115,115,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123505.6 anim: frame tick=2177 ent=13 model=models/player/heavy.mdl seq=65 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=a6162aad17b90877
+123505.7 anim: ent=14 model=models/player/heavy.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=65 label=stand_PRIMARY advanced=0 origin=508.5,-1299.9,328.2
+123505.7 anim: blend tick=2177 ent=14 model=models/player/heavy.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=329.384 bodyYaw=0.000 seqs=65,115,115,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123505.7 anim: frame tick=2177 ent=14 model=models/player/heavy.mdl seq=65 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=a6162aad17b90877
+123532.8 anim: pick model=models/player/soldier.mdl idleSeq=150 idleLabel=stand_PRIMARY movingSeq=201 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=6 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=7 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=10 attackLabel=AttackStand_PRIMARY reloadStartSeq=19 reloadStartLabel=layer_reload_standing_arms reloadLoopSeq=23 reloadLoopLabel=layer_reload_standing_arms_loop reloadEndSeq=27 reloadEndLabel=layer_reload_standing_arms_end
+123533.2 anim: GRID-SUMMARY model=models/player/soldier.mdl sequences=361 multi=39 nine=17 twelve=20 oneDim=2 other=0 nbMismatch=0 cellsBad=0 gridsValid=39 weights=39 poseParams=6
+123533.2 anim: GRID-CORNERS model=models/player/soldier.mdl seq=4 label=r_handposes cells=17x1 param0=2 pos0=0.00..16.00 param1=-1 pos1=0.00..0.00 pass=1 rows=saxxy_pose,bread_bagged_pose,bread_baguette_pose,bread_burnt_pose,bread_cinnamon_pose,bread_cornbread_pose,bread_crumpet_pose,bread_pretzel_pose,bread_ration_pose,bread_robo_pose,bread_russianblack_pose,bread_shortbread_pose,SPELL_hand_pose,@r_handposes,grapple_hand_pose,hand_pose_01,hand_pose_02
+123533.2 anim: GRID-CORNERS model=models/player/soldier.mdl seq=5 label=r_armposes cells=4x1 param0=3 pos0=0.00..3.00 param1=-1 pos1=0.00..0.00 pass=1 rows=MELEE_allclass_idle_arm,SPELL_arm_pose,grapple_arm_pose,arm_pose_01
+123533.2 anim: GRID-CORNERS model=models/player/soldier.mdl seq=6 label=PRIMARY_aimmatrix_idle cells=3x4 param0=1 pos0=45.00..-45.00 param1=0 pos1=90.00..-45.00 pass=1 rows=a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up,a_PRIMARY_aimmatrix_idle_straight_up|a_PRIMARY_aimmatrix_idle_up_right,a_PRIMARY_aimmatrix_idle_up_center,a_PRIMARY_aimmatrix_idle_up_left|a_PRIMARY_aimmatrix_idle_mid_right,a_PRIMARY_aimmatrix_idle_mid_center,a_PRIMARY_aimmatrix_idle_mid_left|a_PRIMARY_aimmatrix_idle_down_right,a_PRIMARY_aimmatrix_idle_down_center,a_PRIMARY_aimmatrix_idle_down_left
+123533.2 anim: GRID-FRAMES seq=4 label=r_handposes frames=1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 uniform=1 center=1
+123533.2 anim: GRID-FRAMES seq=186 label=swim_PRIMARY frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123533.2 anim: GRID-FRAMES seq=189 label=swim_SECONDARY frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123533.2 anim: GRID-FRAMES seq=192 label=swim_SECONDARY2 frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123533.2 anim: GRID-FRAMES seq=195 label=swim_MELEE frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123533.2 anim: GRID-FRAMES seq=198 label=swim_MELEE_ALLCLASS frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123533.2 anim: GRID-FRAMES seq=200 label=swim_LOSER frames=31,31,31,31,61,31,31,31,31 uniform=0 center=61
+123533.3 anim: GRID-FRAMES seq=202 label=crouch_walk_PRIMARY frames=27,27,27,27,31,27,27,27,27 uniform=0 center=31
+123533.3 anim: GRID-FRAMES-SUMMARY model=models/player/soldier.mdl grids=39 uniform=29 varying=10 centerFlat=29 centerMissing=0
+123533.3 anim: WEIGHTLIST seq=4 label=r_handposes bones=86 zero=69 sum=17.000 min=0.000 max=1.000
+123533.3 anim: WEIGHTLIST seq=5 label=r_armposes bones=86 zero=78 sum=8.000 min=0.000 max=1.000
+123533.3 anim: WEIGHTLIST seq=6 label=PRIMARY_aimmatrix_idle bones=86 zero=8 sum=78.000 min=0.000 max=1.000
+123533.3 anim: WEIGHTLIST seq=7 label=PRIMARY_aimmatrix_run bones=86 zero=8 sum=78.000 min=0.000 max=1.000
+123533.3 anim: WEIGHTLIST seq=8 label=PRIMARY_aimmatrix_crouch_idle bones=86 zero=8 sum=78.000 min=0.000 max=1.000
+123533.3 anim: WEIGHTLIST seq=76 label=SECONDARY_aimmatrix_idle bones=86 zero=8 sum=78.000 min=0.000 max=1.000
+123533.3 anim: WEIGHTLIST seq=77 label=SECONDARY_aimmatrix_run bones=86 zero=8 sum=78.000 min=0.000 max=1.000
+123533.3 anim: WEIGHTLIST seq=78 label=SECONDARY_aimmatrix_crouch_idle bones=86 zero=8 sum=78.000 min=0.000 max=1.000
+123533.3 anim: WEIGHTLIST-SUMMARY model=models/player/soldier.mdl grids=39 allOnes=17 allZero=0 partial=22 unreadable=0
+123533.3 anim: GRID-POSE-PARAMS model=models/player/soldier.mdl slots=6 0:body_pitch[-45.0..90.0] 1:body_yaw[-45.0..45.0] 2:r_hand_grip[0.0..16.0] 3:r_arm[0.0..3.0] 4:move_y[-1.0..1.0] 5:move_x[-1.0..1.0]
+123533.3 anim: GRID-GATE seq=4 label=r_handposes bones=86 supplied=17 animated=16 both=16 disagree=27
+123533.3 anim: GRID-GATE seq=5 label=r_armposes bones=86 supplied=8 animated=7 both=7 disagree=27
+123533.3 anim: GRID-DELTA seq=6 label=PRIMARY_aimmatrix_idle cells=12 cellsWithDelta=12 deltaChannels=210 failures=0
+123533.3 anim: GRID-GATE seq=6 label=PRIMARY_aimmatrix_idle bones=86 supplied=78 animated=20 both=20 disagree=21-29,33-37,42-85
+123533.3 anim: GRID-DELTA seq=7 label=PRIMARY_aimmatrix_run cells=12 cellsWithDelta=12 deltaChannels=217 failures=0
+123533.3 anim: GRID-GATE seq=7 label=PRIMARY_aimmatrix_run bones=86 supplied=78 animated=20 both=20 disagree=21-29,33-37,42-85
+123533.3 anim: GRID-DELTA seq=8 label=PRIMARY_aimmatrix_crouch_idle cells=12 cellsWithDelta=12 deltaChannels=210 failures=0
+123533.3 anim: GRID-GATE seq=8 label=PRIMARY_aimmatrix_crouch_idle bones=86 supplied=78 animated=20 both=20 disagree=21-29,33-37,42-85
+123533.3 anim: GRID-DELTA seq=10 label=AttackStand_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=31 failures=0
+123533.3 anim: GRID-DELTA seq=11 label=AttackCrouch_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=31 failures=0
+123533.3 anim: GRID-DELTA seq=12 label=AttackSwim_PRIMARY cells=1 cellsWithDelta=1 deltaChannels=27 failures=0
+123533.3 anim: GRID-DELTA seq=13 label=AttackStand_PRIMARY2 cells=1 cellsWithDelta=1 deltaChannels=31 failures=0
+123533.3 anim: GRID-DELTA seq=14 label=AttackCrouch_PRIMARY2 cells=1 cellsWithDelta=1 deltaChannels=32 failures=0
+123533.3 anim: GRID-GATE seq=19 label=layer_reload_standing_arms bones=86 supplied=45 animated=41 both=41 disagree=21-22,26-27
+123533.3 anim: GRID-GATE seq=23 label=layer_reload_standing_arms_loop bones=86 supplied=45 animated=41 both=41 disagree=21-22,26-27
+123533.3 anim: GRID-GATE seq=27 label=layer_reload_standing_arms_end bones=86 supplied=45 animated=41 both=41 disagree=21-22,26-27
+123533.3 anim: GRID-DELTA-SUMMARY model=models/player/soldier.mdl cells=730 cellsWithDelta=356 deltaChannels=7333 cellFailures=0
+123533.3 anim: GRID-GATE-SUMMARY model=models/player/soldier.mdl grids=39 partial=106 allZero=35
+123533.9 scene: staticProps available=1 instances=1107 visible=410 pvsRejected=697 drawn=410 missingMesh=0 budget=4077 eyeCluster=1067 eye=375.1,-2871.0,213.9
+123533.9 scene: PLAYER-MODEL-ASSERT=PASS tick=2177 checked=11 indexResolved=0 noIndex=11 classFallback=11 mismatched=0 unresolved=0 firstMismatch=-
+123533.9 animsum: tick=2177 players=11 moving=0 idle=11 advanced=0 skipped=0 maxDeltaCycle=0.000000
+123533.9 scene: setInstances draws=477 markers=32 playerDraws=11 propDraws=56 playerBudget=11 propBudget=85
+123533.9 budget: draw capacity=96 playerBudget=11 propBudgetAfterAttach=85 playerDrawn=11 propDrawn=56 attachReserved=0 attachDrawn=0 droppedPlayers=0 droppedProps=0
+123534.8 budget: instances capacity=96 submitted=67 accepted=67 slots=641 rejected=missingMesh:0,deferredNotResident:0,badMesh:0,nonFinite:0,budget:0
+123534.8 budget: mapModels meshCapacity=512 resident=304 instanceCapacity=4096 submitted=429 accepted=429 rejected=0
+123534.8 budget: meshTable capacity=96 resident=55 evictions=0 capacityRefusals=0 reuploads=0 resupply=0 residentByPriority=player:9,weapon:29,overlay:9,prop:7,firstPersonOnly:1
+123534.9 scene: entityRanges ranges=258 texturedRanges=258 texturedInstances=67 skinnedInstances=39 meshes=55 textures=1005
+123534.9 scene: anim skinned=39 bindPose=28 matrices=988 gpuSkin=39/988 boneMismatch=0 poseChanges=0 targetInstances=21 targetPose=0 advances=0 targetAdv=0 cycle=16/0 tick=2177 status=ok reason=stand_PRIMARY
+123534.9 scene: animwitness any=- ent=-1 seq=-1 frame=0/0 lf=0/0 poseChanges=0 seen=0 target=- ent=-1 seq=-1 frame=0/0 lf=0/0 seen=0
+123534.9 scene: instances set
+123536.0 overlay: corpseFilter removed=2 samples=13 kept=11
+123536.3 viewmodel: drawn=1 owner=9 source=in-eye-camera entity=685 model=models/weapons/c_models/c_sniper_arms.mdl reason=-
+123644.9 gpu: viewmodel companion path=models/weapons/c_models/c_sniper_arms.mdl status=ok meshReady=1 sequences=43 bones=58 attachment=weapon_bone reason=-
+123799.5 gpu: viewmodel weaponBody model=models/weapons/c_models/c_sniperrifle/c_sniperrifle.mdl class=CTFSniperRifle entity=734 worldModelIndex=208 path=models/weapons/c_models/c_sniperrifle/c_sniperrifle.mdl status=ok meshReady=1 sequences=1 bones=6 vertices=23061 materials=2/2/2/2 attachment=- reason=-
+123864.4 scene: weaponBody entity=734 class=CTFSniperRifle worldModelIndex=208 path=models/weapons/c_models/c_sniperrifle/c_sniperrifle.mdl refusal=none fallback=- reason=the weapon entity's own m_iWorldModelIndex names the weapon body observations=1 named=1 present=1 refusals=none:1
+123871.3 gpu: viewmodel materials path=models/weapons/c_models/c_sniper_arms.mdl slots=3 resolved=3 decoded=3 decodeFailed=0 uploadSlot=-2 uploads=3 cache=5 drawnSlot=0 source=mdl-mesh-table meshTable=1 meshStride=116 meshStrideExercised=1 meshCount=2 descriptorsValidated=2 strideSource=unexercised reason=-
+123874.4 gpu: viewmodel ranges path=models/weapons/c_models/c_sniper_arms.mdl ranges=2 firstRange=(slot 0, 600 vertices, textured=1 translucent=0 alphatest=0) uploaded=1 rangeSlots=0,1 rangeVertices=600,9396 rangeTextured=1,1
+123878.4 gpu: viewmodel pose extent bindCenter=(0.000,52.050,-1.801) bindRadius=29.880 posedCenter=(14.564,-4.855,-18.030) posedRadius=32.574 centerShift=60.940 vertices=9996 posedVertices=9996 nonFinite=0 maxDisplacement=89.438 valid=1 reason=-
+123878.4 scene: vmAnim entity=685 sequence=28 entitySequence=28 rate=1.31 cyclePresent=0 model=models/weapons/c_models/c_sniper_arms.mdl status=ok poseAvailable=1 applied=1 frame=0/31 entityRule=the viewmodel entity with a model that holds the owner's active weapon reason=- owner=9 viewEntity=9 modelIndex=998 drawnModel=models/weapons/c_models/c_sniper_arms.mdl entityModelMatchesDrawn=1 sequenceInRange=1 bindPose=0 sequenceOverride=-1
+123878.4 scene: vmAnim summary observations=1 entities=1 sequences=1 cycles=0 ok=1 applied=1 outOfRange=0 boneMismatch=0 missing=0 changes=0 range=28..28 lastEntity=685 lastStatus=ok modelMismatch=0 modelMatches=1 sequenceInRange=1 companionFrames=1 lastDrawnModel=models/weapons/c_models/c_sniper_arms.mdl
+123878.5 scene: done
+123878.5 scene: camera mode=first-person target=1 follows=1 holds=0 freeze=0 eye=375.1,-2871.0,288.9 pitch=2.15 yaw=105.87 src=demo
+123878.5 spectate: tick=2177 dead=4 corpses=0 target=3 src=director tr=0 prog=0.000 focus=-1147.0,-2327.9,268.3 deaths=0 handovers=0 notarget=0 resync=0 manual=0 rejected=0 director=1 stable=0 hidden=1 lastdeath=-1
+123878.8 title: TF2 Demo Player - TF2 资源已连接: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 75549, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: 66737 tris, lightmap: samples=2326749 faces=14480 tris=66677 bytes=4999052 state=source-equivalent tone=ldr-clamp atlas=4096x1342, mapmat: METAL/METALSTAIR001A, deps: base2=none bump=none, maptex: 512x128] playback=0/306131 req=none act=none frame=pending fdelta=na speed=1.000000 rate=66.666669 anchorAbs=136781@1072 forward playing HUD[tick=0 demo=autorecord_2026-08-08_21-43-59.dem state=playing camera=first-person error=none speed=1.000000 entity=checkpoint stale=0 audio=0/0 health=125 team=2 class=2 clip=? uber=? snd=15215/24480/174 fxDue=0 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:14b4943a8d7e866677091bb5a4843882bfed1105bc5ef27d955bbc4cd3ad00e8 modelMissing=0 vpkHits=188 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=55 entityModels=67 entitySlots=641 entityModelVerts=974121 entityMaterials=67/67 entityMaterialRanges=258/258 entityMaterialModels=46/46 entityPaintedSlots=180 animSkinned=39/67 animBones=988 animSeq=150 animFrame=0/51 animSource=ok animBindings=67/67 animCache=32 animAdv=0 animWitness=- gpuSkin=39/988 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: pl_upward_f12 POV ticks=306131 commands=636252 packets=300648 serverinfo=1 signon=4 state=7 classes=363 setview=1 viewent=9 nettick=300620 print=3 setconvar=74 convars=118 temp=90330 teheaders=168514 tefail=0 teprops=453885 teproj=0 teparticle=1493 teexplosion=4289 tebullets=13573 teanim=116730 tefbhits=6251 tepehits=10 teexhits=0 teanimhits=14487 tecached=16384 projectileTimeline=2222 assetRefs=641 modelKnown=446 weaponKnown=38 itemKnown=110 paintKnown=0 ...[TRUNCATED]
+123878.8 hud: name nameEntity=3 nameSlot=2 nameKnown=1 nameFallback=0 nameReason=ok nameSlug=lunarexpress nameDisplay="lunarexpress" relay=3 relayValid=1
+123878.9 review active=0 index=-1 count=0 phase=idle countdown=0 phaseT=0 kind=-1 entity=-1 metric=0 start=0 end=0 auto=0 saved=0 buttons=0 x=0 y=0 w=0 h=0
+123878.9 hud: live tick=0 enabled=1 mode=interactive source=round-timer text1="TIME 1:10 PAUSED" text2="RED ?  BLU ?" text3="NAME lunarexpress  HP 125  SNIPER  RED" glyphs=66 region=24,24,1056,60 updates=1 skips=0 name=lunarexpress reason=text-changed nameReason=ok nameMissing=0 nameTick=2177 nameBaseTick=0 nameEntity=3 nameSlot=2 nameRawHex=6c756e617265787072657373 targetAbsent=0 scoreMissing=1 timerFallback=0 red=-1 blu=-1 paused=0 lineX=824,856,24 lineW=256,192,608 header=824,24,256,38 nameBlock=24,68,608,16
+123899.1 loop n=2 tick=0
+123899.5 audio: advance tick=16 cursor=16 seen=3 played=0 skippedVoice=1 missing=0 dup=0
+123899.5 scene: begin tick=16 sceneTick=2219
+123899.5 scene: clock tick=16 entryTick=16 serverTick=2219 serverTickKnown=1
+123901.2 scene: snapshot status=1 stale=42 states=2048
+123901.2 scene: eye origin=345.5,-2797.1,180.5 offsetZ=75.0001 eye=345.5,-2797.1,255.5 viewEntity=9 originTick=2219 offsetTick=2219 offsetAge=0 life=0 obs=0 reason=applied
+123901.2 scene: eye row src=camera reqTick=2219 rowTick=2219 backfill=0 flags=31 rowOrigin=345.5262,-2797.1426,180.4796 rowOffsetZ=75.0001 srcOrigin=345.5262,-2797.1426,180.4796 offsetAge=0 miss=
+123901.2 scene: observer done
+123901.2 scene: hud fxDue=1 drawable=1
+123904.2 map: model entity=238 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=-2092.00,-999.12,128.16 parent=2097151
+123904.2 map: model entity=243 path=models/props_gameplay/door_grate002_top.mdl skin=0 body=0 origin=-863.97,-2215.97,263.88 parent=874999
+123904.3 map: model entity=244 path=models/props_gameplay/door_grate002_bottom.mdl skin=0 body=0 origin=-863.97,-2215.97,23.84 parent=1765880
+123904.3 map: model entity=245 path=models/props_gameplay/door_grate002_top.mdl skin=0 body=0 origin=-1247.97,-951.97,327.84 parent=70138
+123904.3 map: model entity=246 path=models/props_gameplay/door_grate002_bottom.mdl skin=0 body=0 origin=-1247.97,-951.97,87.84 parent=1962489
+123904.4 map: model entity=247 path=models/props_gameplay/door_grate003_top.mdl skin=0 body=0 origin=-1816.00,-1535.97,199.88 parent=1763830
+123904.4 map: model entity=248 path=models/props_gameplay/door_grate003_bottom.mdl skin=0 body=0 origin=-1816.00,-1535.97,-40.12 parent=1282549
+123904.4 map: model entity=261 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=-1809.00,-2464.84,-63.81 parent=2097151
+123904.4 map: model entity=262 path=models/props_trainyard/track_midcap.mdl skin=0 body=0 origin=1024.00,-1536.00,128.00 parent=2097151
+123904.5 map: model entity=318 path=models/effects/cappoint_hologram.mdl skin=0 body=2 origin=1024.00,-1536.00,136.00 parent=2097151
+123904.5 map: model entity=320 path=models/props_trainyard/bomb_cart.mdl skin=0 body=0 origin=-1653.97,-1536.00,30.94 parent=2097151
+123904.5 map: model entity=363 path=models/effects/cappoint_hologram.mdl skin=0 body=2 origin=1536.00,1088.00,264.00 parent=2097151
+123904.5 map: model entity=419 path=models/effects/cappoint_hologram.mdl skin=0 body=2 origin=-1024.00,624.00,516.00 parent=2097151
+123904.6 map: model entity=527 path=models/props_trainyard/train_billboard001.mdl skin=0 body=0 origin=2290.94,761.34,333.25 parent=2097151
+123904.6 map: model entity=529 path=models/props_gameplay/sign_gameplay01.mdl skin=11 body=0 origin=1612.00,-1204.00,248.00 parent=2097151
+123904.6 map: model entity=530 path=models/props_gameplay/sign_gameplay01.mdl skin=11 body=0 origin=1404.00,-848.00,528.00 parent=2097151
+123904.6 map: model entity=535 path=models/props_trainyard/train_billboard001.mdl skin=0 body=0 origin=1655.12,-1079.12,828.62 parent=2097151
+123904.7 map: model entity=536 path=models/props_trainyard/train_billboard001.mdl skin=0 body=0 origin=-1003.00,-748.00,808.00 parent=2097151
+123904.7 map: model entity=659 path=models/props_gameplay/sign_gameplay01_witharrow_r.mdl skin=11 body=0 origin=2028.00,-736.00,140.00 parent=2097151
+123905.1 scene: mapModels observed=19 submitted=19 hidden=0 missingMesh=0 poseRefused=0
+123905.1 scene: buildInstances=322 requests=309 states=2048 scanned=1739 classLookups=13 cap=256
+123909.7 anim: ent=3 model=models/player/engineer.mdl state=idle speed=0.000 rate=0.638298 cycle=0.000000 delta=0.000000 seq=176 label=stand_PRIMARY advanced=0 origin=-1147.0,-2327.9,268.3
+123909.7 anim: blend tick=2177 ent=3 model=models/player/engineer.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.638298 cycle=0.000000 idleRate=0.638298 viewYaw=349.091 bodyYaw=0.000 seqs=176,265,265,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123909.7 anim: frame tick=2177 ent=3 model=models/player/engineer.mdl seq=176 frame=0/47 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=93353373f4e5007e
+123909.7 anim: ent=5 model=models/player/pyro.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=89 label=stand_PRIMARY advanced=0 origin=353.6,-2309.8,205.6
+123909.8 anim: blend tick=2177 ent=5 model=models/player/pyro.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=281.173 bodyYaw=0.000 seqs=89,141,141,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123909.8 anim: frame tick=2177 ent=5 model=models/player/pyro.mdl seq=89 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=7cf169257ed4b5a7
+123909.9 anim: ent=6 model=models/player/engineer.mdl state=idle speed=0.000 rate=0.638298 cycle=0.000000 delta=0.000000 seq=176 label=stand_PRIMARY advanced=0 origin=-240.6,-1961.0,113.4
+123909.9 anim: blend tick=2177 ent=6 model=models/player/engineer.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.638298 cycle=0.000000 idleRate=0.638298 viewYaw=160.821 bodyYaw=0.000 seqs=176,265,265,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123910.0 anim: frame tick=2177 ent=6 model=models/player/engineer.mdl seq=176 frame=0/47 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=93353373f4e5007e
+123910.0 anim: ent=8 model=models/player/pyro.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=89 label=stand_PRIMARY advanced=0 origin=-489.0,-2437.9,313.4
+123910.0 anim: blend tick=2177 ent=8 model=models/player/pyro.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=143.930 bodyYaw=0.000 seqs=89,141,141,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123910.0 anim: frame tick=2177 ent=8 model=models/player/pyro.mdl seq=89 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=7cf169257ed4b5a7
+123910.1 anim: ent=10 model=models/player/scout.mdl state=idle speed=0.000 rate=0.666667 cycle=0.000000 delta=0.000000 seq=175 label=stand_PRIMARY advanced=0 origin=1657.0,-186.8,556.1
+123910.2 anim: blend tick=2177 ent=10 model=models/player/scout.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.666667 cycle=0.000000 idleRate=0.666667 viewYaw=319.883 bodyYaw=0.000 seqs=175,212,212,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123910.2 anim: frame tick=2177 ent=10 model=models/player/scout.mdl seq=175 frame=0/45 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=d6bddac2ebb087c3
+123910.2 anim: ent=12 model=models/player/medic.mdl state=idle speed=0.000 rate=0.612245 cycle=0.000000 delta=0.000000 seq=60 label=stand_PRIMARY advanced=0 origin=-2038.1,-1636.0,4.9
+123910.2 anim: blend tick=2177 ent=12 model=models/player/medic.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.612245 cycle=0.000000 idleRate=0.612245 viewYaw=231.554 bodyYaw=0.000 seqs=60,80,80,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123910.2 anim: frame tick=2177 ent=12 model=models/player/medic.mdl seq=60 frame=0/49 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=1c9bb5ee3bc10261
+123910.3 anim: ent=13 model=models/player/heavy.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=65 label=stand_PRIMARY advanced=0 origin=1915.8,-1241.4,416.0
+123910.3 anim: blend tick=2177 ent=13 model=models/player/heavy.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=27.097 bodyYaw=0.000 seqs=65,115,115,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123910.3 anim: frame tick=2177 ent=13 model=models/player/heavy.mdl seq=65 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=a6162aad17b90877
+123910.3 anim: ent=14 model=models/player/heavy.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=65 label=stand_PRIMARY advanced=0 origin=508.5,-1299.9,328.2
+123910.4 anim: blend tick=2177 ent=14 model=models/player/heavy.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=329.384 bodyYaw=0.000 seqs=65,115,115,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+123910.4 anim: frame tick=2177 ent=14 model=models/player/heavy.mdl seq=65 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=a6162aad17b90877
+123910.9 scene: staticProps available=1 instances=1107 visible=410 pvsRejected=697 drawn=410 missingMesh=0 budget=4077 eyeCluster=1067 eye=345.5,-2797.1,255.5
+123911.0 scene: PLAYER-MODEL-ASSERT=PASS tick=2177 checked=11 indexResolved=0 noIndex=11 classFallback=11 mismatched=0 unresolved=0 firstMismatch=-
+123911.0 animsum: tick=2177 players=11 moving=0 idle=11 advanced=0 skipped=0 maxDeltaCycle=0.000000
+123911.0 scene: setInstances draws=477 markers=32 playerDraws=11 propDraws=56 playerBudget=11 propBudget=85
+123911.0 budget: draw capacity=96 playerBudget=11 propBudgetAfterAttach=85 playerDrawn=11 propDrawn=56 attachReserved=0 attachDrawn=0 droppedPlayers=0 droppedProps=0
+123911.7 budget: instances capacity=96 submitted=67 accepted=67 slots=641 rejected=missingMesh:0,deferredNotResident:0,badMesh:0,nonFinite:0,budget:0
+123911.7 budget: mapModels meshCapacity=512 resident=304 instanceCapacity=4096 submitted=429 accepted=429 rejected=0
+123911.7 budget: meshTable capacity=96 resident=55 evictions=0 capacityRefusals=0 reuploads=0 resupply=0 residentByPriority=player:9,weapon:29,overlay:9,prop:7,firstPersonOnly:1
+123911.7 scene: entityRanges ranges=258 texturedRanges=258 texturedInstances=67 skinnedInstances=39 meshes=55 textures=1005
+123911.7 scene: anim skinned=39 bindPose=28 matrices=988 gpuSkin=39/988 boneMismatch=0 poseChanges=0 targetInstances=21 targetPose=0 advances=0 targetAdv=0 cycle=32/0 tick=2177 status=ok reason=stand_PRIMARY
+123911.7 scene: animwitness any=- ent=-1 seq=-1 frame=0/0 lf=0/0 poseChanges=0 seen=0 target=- ent=-1 seq=-1 frame=0/0 lf=0/0 seen=0
+123911.7 scene: instances set
+123912.6 overlay: corpseFilter removed=2 samples=13 kept=11
+123912.9 scene: weaponBody entity=734 class=CTFSniperRifle worldModelIndex=208 path=models/weapons/c_models/c_sniperrifle/c_sniperrifle.mdl refusal=none fallback=- reason=the weapon entity's own m_iWorldModelIndex names the weapon body observations=2 named=2 present=2 refusals=none:2
+123913.1 gpu: viewmodel pose extent bindCenter=(0.000,52.050,-1.801) bindRadius=29.880 posedCenter=(14.564,-4.855,-18.030) posedRadius=32.574 centerShift=60.940 vertices=9996 posedVertices=9996 nonFinite=0 maxDisplacement=89.438 valid=1 reason=-
+123913.1 scene: vmAnim entity=685 sequence=28 entitySequence=28 rate=1.31 cyclePresent=0 model=models/weapons/c_models/c_sniper_arms.mdl status=ok poseAvailable=1 applied=1 frame=0/31 entityRule=the viewmodel entity with a model that holds the owner's active weapon reason=- owner=9 viewEntity=9 modelIndex=998 drawnModel=models/weapons/c_models/c_sniper_arms.mdl entityModelMatchesDrawn=1 sequenceInRange=1 bindPose=0 sequenceOverride=-1
+123913.1 scene: vmAnim summary observations=2 entities=2 sequences=2 cycles=0 ok=2 applied=2 outOfRange=0 boneMismatch=0 missing=0 changes=0 range=28..28 lastEntity=685 lastStatus=ok modelMismatch=0 modelMatches=2 sequenceInRange=2 companionFrames=2 lastDrawnModel=models/weapons/c_models/c_sniper_arms.mdl
+123913.1 scene: done
+123913.1 scene: camera mode=first-person target=1 follows=2 holds=0 freeze=0 eye=345.5,-2797.1,255.5 pitch=6.41 yaw=124.15 src=demo
+123913.5 title: TF2 Demo Player - TF2 资源已连接: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 75549, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: 66737 tris, lightmap: samples=2326749 faces=14480 tris=66677 bytes=4999052 state=source-equivalent tone=ldr-clamp atlas=4096x1342, mapmat: METAL/METALSTAIR001A, deps: base2=none bump=none, maptex: 512x128] playback=16/306131 req=none act=none frame=pending fdelta=na speed=1.000000 rate=66.666669 anchorAbs=136781@1072 forward playing HUD[tick=16 demo=autorecord_2026-08-08_21-43-59.dem state=playing camera=first-person error=none speed=1.000000 entity=checkpoint stale=42 audio=0/0 health=125 team=2 class=2 clip=? uber=? snd=15215/24480/174 fxDue=1 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:14b4943a8d7e866677091bb5a4843882bfed1105bc5ef27d955bbc4cd3ad00e8 modelMissing=0 vpkHits=188 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=55 entityModels=67 entitySlots=641 entityModelVerts=974121 entityMaterials=67/67 entityMaterialRanges=258/258 entityMaterialModels=46/46 entityPaintedSlots=180 animSkinned=39/67 animBones=988 animSeq=150 animFrame=0/51 animSource=ok animBindings=67/134 animCache=99 animAdv=0 animWitness=- gpuSkin=39/988 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: pl_upward_f12 POV ticks=306131 commands=636252 packets=300648 serverinfo=1 signon=4 state=7 classes=363 setview=1 viewent=9 nettick=300620 print=3 setconvar=74 convars=118 temp=90330 teheaders=168514 tefail=0 teprops=453885 teproj=0 teparticle=1493 teexplosion=4289 tebullets=13573 teanim=116730 tefbhits=6251 tepehits=10 teexhits=0 teanimhits=14487 tecached=16384 projectileTimeline=2222 assetRefs=641 modelKnown=446 weaponKnown=38 itemKnown=110 paintKnow...[TRUNCATED]
+123913.5 playback: request id=1 kind=set-paused source=camera-script requestedTick=16 requestedSeconds=0.000000 appliedTick=16 appliedSeconds=0.000000 deltaTicks=0 deltaSeconds=0.000000 speedBefore=1.000000 speedAfter=1.000000 strict=0 status=applied reason=
+123913.5 camera: accept step=0 cmd=pause result=ok detail=paused
+123913.5 draw: begin tick=16 frames=0
+123926.0 gpu: world geometry budget capacity=400000 requested=66737 dropped=0 facesDropped=0 brushFacesDropped=0 brushModelsDropped=0 drawTriangles=66737 state=within
+123926.1 gpu: world sky state=active vertices=36 triangles=12 faces=6 draws=1 side=512 resampled=1 farplane=1 shader=dedicated reason=six sides, 36 vertices
+123926.1 gpu: world clip near=0.00058594 far=100.000000 nearMapUnits=4.00 farMapUnits=682667 horizontalScale=0.00014648 state=published
+123926.1 gpu: world metric scale=0.000146484337 center=3071.99854,-512 minZ=-2048 spanZ=4040
+123926.1 gpu: world metric-mvp row=0 values=0.603277326,-0.0836081579,-0.557881474,-0.557878196
+123926.1 gpu: world metric-mvp row=1 values=0.409249455,0.12324734,0.822376728,0.8223719
+123926.1 gpu: world metric-mvp row=2 values=0,1.32498956,-0.111698374,-0.111697719
+123926.1 gpu: world metric-mvp row=3 values=0.377931356,-0.571718216,0.100744233,0.101329587
+123926.1 gpu: world water state=unavailable faces=0 triangles=0 draws=0 visible=0 warp=0 textureBound=1 fallback=0 reflection=unavailable refraction=unavailable reason=water draw disabled by the caller
+123926.2 gpu: world vis cameraCluster=1403 visibleFromCamera=515 clusters=1479 clusteredTriangles=45673 hiddenTriangles=29888 withoutCluster=21064 inputTriangles=66737 drawnTriangles=36849 clipApplied=1 state=active eyeMap=(-1147.0,-2327.9,268.3) reason=hid 29888 of 66737 triangles from cluster 1403 (1191 kept by a cluster past the first)
+123926.2 gpu: world cull backfaces=1 mode=cull-back
+123926.2 gpu: world debug view=textured
+123926.2 gpu: world atlas-plan batches=2 blendBatches=1 tiled=84 refused=0 malformed=0 duplicate=0 budget=0 translucentRefused=0 layerBytes=224038208 reason=84 of 84 materials tiled in 2 batch(es); refused=0 (malformed=0, duplicate=0, budget=0); layers=84+64+64+0+0 MiB
+123928.4 gpu: world tile material=COALMINES/BLENDGROUNDTOGRASS_COALMINES tris=8640 visible=8640 batch=0 tile=0 size=512x512 blend=1 modulate=0 reason=tiled
+123928.4 gpu: world tile material=COALMINES/BLENDGROUNDTOWALL_COALMINES tris=6272 visible=6272 batch=0 tile=1 size=512x512 blend=1 modulate=0 reason=tiled
+123928.4 gpu: world tile material=COALMINES/BLENDBEACH_TO_BEACH tris=1536 visible=1536 batch=0 tile=2 size=512x512 blend=1 modulate=0 reason=tiled
+123928.4 gpu: world tile material=NATURE/BLENDROCKGROUNDWALLFOREST002 tris=1024 visible=1024 batch=0 tile=3 size=512x512 blend=1 modulate=1 reason=tiled
+123928.4 gpu: world tile material=COALMINES/RED_BEAM1 tris=23379 visible=10683 batch=0 tile=4 size=512x512 blend=0 modulate=0 reason=tiled
+123928.4 gpu: world tile material=WOOD/WOOD_FLOOR002 tris=7154 visible=2580 batch=0 tile=5 size=512x512 blend=0 modulate=0 reason=tiled
+123928.4 gpu: world tile material=COALMINES/RED_BEAM2_MIDDLE tris=1738 visible=687 batch=0 tile=6 size=512x512 blend=0 modulate=0 reason=tiled
+123928.4 gpu: world tile material=COALMINES/RED_WALL1_BOTTOM tris=1123 visible=318 batch=0 tile=7 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=WOOD/WALL007A tris=1083 visible=0 batch=0 tile=8 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=CONCRETE/CONCRETEFLOOR003 tris=975 visible=198 batch=0 tile=9 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/WALL027 tris=947 visible=832 batch=0 tile=10 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=TOOLS/TOOLSBLACK tris=871 visible=336 batch=0 tile=11 size=64x64 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=BRICK/BRICKWALL004D tris=673 visible=14 batch=0 tile=12 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=CONCRETE/COMPUTERWALL003E tris=657 visible=0 batch=0 tile=13 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/IBEAM001B tris=634 visible=150 batch=0 tile=14 size=256x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/WALL015 tris=620 visible=533 batch=0 tile=15 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=CONCRETE/COMPUTERWALL003C tris=582 visible=0 batch=0 tile=16 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/IBEAM001 tris=566 visible=0 batch=0 tile=17 size=128x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=CP_MANOR/WOOD_BEAM03B_BURNT tris=447 visible=447 batch=0 tile=18 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=COALMINES/RED_WALL1_MIDDLE tris=441 visible=209 batch=0 tile=19 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=COALMINES/BLUE_WALL2_BOTTOM tris=435 visible=265 batch=0 tile=20 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=COALMINES/BLUE_WALL1_MIDDLE tris=434 visible=299 batch=0 tile=21 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/METALSTAIR001A tris=428 visible=29 batch=0 tile=22 size=512x128 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=COALMINES/RED_WALL2_BOTTOM tris=427 visible=202 batch=0 tile=23 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=COALMINES/RED_WALL4_MIDDLE tris=408 visible=220 batch=0 tile=24 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=COALMINES/RED_WALL4_MIDDLE_BROKEN tris=363 visible=237 batch=0 tile=25 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/IBEAM003B tris=325 visible=0 batch=0 tile=26 size=256x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=COALMINES/RED_WALL2_MIDDLE tris=304 visible=196 batch=0 tile=27 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/WALL029B tris=278 visible=0 batch=0 tile=28 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/CHICKEN_WIRE001 tris=267 visible=220 batch=0 tile=29 size=128x128 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world alpha material=METAL/CHICKEN_WIRE001 stage=consumed mode=cutout reason=$alphatest reference=0.2500
+123928.5 gpu: world tile material=BRICK/BRICKWALL002C tris=258 visible=0 batch=0 tile=30 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/WALL029 tris=244 visible=2 batch=0 tile=31 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/WALL011D tris=238 visible=0 batch=0 tile=32 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=CONCRETE/CONCRETEFLOOR007 tris=198 visible=0 batch=0 tile=33 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=CONCRETE/COMPUTERWALL003A tris=193 visible=0 batch=0 tile=34 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/WALL028 tris=187 visible=159 batch=0 tile=35 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/IBEAM002 tris=153 visible=66 batch=0 tile=36 size=32x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/METALTRIM01 tris=147 visible=0 batch=0 tile=37 size=512x32 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=CONCRETE/WALL025 tris=128 visible=128 batch=0 tile=38 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=TILE/FLOOR_TILE_006A tris=127 visible=0 batch=0 tile=39 size=512x512 blend=0 modulate=0 reason=tiled
+123928.5 gpu: world tile material=METAL/METALTRIM02 tris=125 visible=0 batch=0 tile=40 size=512x32 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=METAL/METALTRACK001 tris=122 visible=0 batch=0 tile=41 size=512x32 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=COALMINES/BLUE_WALL2_MIDDLE tris=99 visible=99 batch=0 tile=42 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=TILE/TILE_CEILING_WORN tris=99 visible=0 batch=0 tile=43 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=METAL/WALL014 tris=91 visible=91 batch=0 tile=44 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=METAL/IMETAL003 tris=90 visible=0 batch=0 tile=45 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=METAL/METALDOOR001 tris=88 visible=4 batch=0 tile=46 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=maps/pl_upward_f12/water/water_hydro_cheap_dx80_7168_-2048_128 tris=85 visible=0 batch=0 tile=47 size=256x256 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=METAL/IMETAL005 tris=78 visible=0 batch=0 tile=48 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=METAL/WALL029A tris=76 visible=0 batch=0 tile=49 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=PROPS/METALDOOR01_192 tris=76 visible=0 batch=0 tile=50 size=512x256 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=COALMINES/RED_WALL2_MIDDLE_BROKEN tris=75 visible=41 batch=0 tile=51 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=WOOD/WOOD_WALL006 tris=63 visible=8 batch=0 tile=52 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=GLASS/GLASSWINDOW005A tris=59 visible=0 batch=0 tile=53 size=256x256 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world alpha material=GLASS/GLASSWINDOW005A stage=consumed mode=blended reason=$translucent reference=0.5000
+123928.6 gpu: world tile material=CONCRETE/CONCRETEFLOOR002 tris=44 visible=0 batch=0 tile=54 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=OVERLAYS/BLACK_GRADIENT tris=42 visible=38 batch=0 tile=55 size=128x128 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world alpha material=OVERLAYS/BLACK_GRADIENT stage=consumed mode=blended reason=$translucent reference=0.5000
+123928.6 gpu: world tile material=CONCRETE/CONCRETEWALL003 tris=34 visible=0 batch=0 tile=56 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=METAL/FLOORPLATE01 tris=29 visible=0 batch=0 tile=57 size=32x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=METAL/IMETAL001B tris=29 visible=0 batch=0 tile=58 size=256x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=HARRIS0N/AMMO_OVERLAY_WOODBEAM03 tris=24 visible=24 batch=0 tile=59 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world alpha material=HARRIS0N/AMMO_OVERLAY_WOODBEAM03 stage=consumed mode=blended reason=$translucent reference=0.5000
+123928.6 gpu: world tile material=HARRIS0N/HEALTH_OVERLAY_WOODBRIDGE002 tris=24 visible=24 batch=0 tile=60 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world alpha material=HARRIS0N/HEALTH_OVERLAY_WOODBRIDGE002 stage=consumed mode=blended reason=$translucent reference=0.5000
+123928.6 gpu: world tile material=CONCRETE/CONCRETEWALL005 tris=21 visible=0 batch=0 tile=61 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=CONCRETE/CONCRETEWALL011 tris=21 visible=4 batch=0 tile=62 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=METAL/WALL015G tris=15 visible=2 batch=0 tile=63 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=PROPS/METALDOOR01_96_NOENTRY tris=14 visible=8 batch=1 tile=0 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=SIGNS/HAZARD_YELLOW001 tris=14 visible=0 batch=1 tile=1 size=256x64 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=maps/pl_upward_f12/props/metalduct001a_640_-1067_752 tris=12 visible=0 batch=1 tile=2 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=maps/pl_upward_f12/props/metalduct001a_280_-1424_760 tris=11 visible=0 batch=1 tile=3 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=BRICK/WALL028 tris=10 visible=0 batch=1 tile=4 size=256x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=WOOD/WOOD_WALL001 tris=10 visible=0 batch=1 tile=5 size=512x512 blend=0 modulate=0 reason=tiled
+123928.6 gpu: world tile material=COALMINES/RED_WALL1_MIDDLE_BROKEN tris=9 visible=9 batch=1 tile=6 size=512x512 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world tile material=CONCRETE/COMPUTERWALL004 tris=9 visible=0 batch=1 tile=7 size=512x512 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world tile material=HARRIS0N/AMMO_OVERLAY_METAL01 tris=8 visible=8 batch=1 tile=8 size=512x512 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world alpha material=HARRIS0N/AMMO_OVERLAY_METAL01 stage=consumed mode=blended reason=$translucent reference=0.5000
+123928.7 gpu: world tile material=METAL/METALGRATE013A2 tris=8 visible=0 batch=1 tile=9 size=256x256 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world alpha material=METAL/METALGRATE013A2 stage=consumed mode=blended reason=$translucent reference=0.5000
+123928.7 gpu: world tile material=HARRIS0N/HEALTH_OVERLAY_METAL03 tris=4 visible=4 batch=1 tile=10 size=512x512 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world alpha material=HARRIS0N/HEALTH_OVERLAY_METAL03 stage=consumed mode=blended reason=$translucent reference=0.5000
+123928.7 gpu: world tile material=maps/pl_upward_f12/glass/glasswindow001a_-59_384_617 tris=4 visible=0 batch=1 tile=11 size=128x128 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world alpha material=maps/pl_upward_f12/glass/glasswindow001a_-59_384_617 stage=consumed mode=blended reason=$translucent reference=0.5000
+123928.7 gpu: world tile material=maps/pl_upward_f12/glass/glasswindow001a_205_520_617 tris=4 visible=0 batch=1 tile=12 size=128x128 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world alpha material=maps/pl_upward_f12/glass/glasswindow001a_205_520_617 stage=consumed mode=blended reason=$translucent reference=0.5000
+123928.7 gpu: world tile material=maps/pl_upward_f12/glass/glasswindow001b_384_368_585 tris=4 visible=0 batch=1 tile=13 size=128x128 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world alpha material=maps/pl_upward_f12/glass/glasswindow001b_384_368_585 stage=consumed mode=blended reason=$translucent reference=0.5000
+123928.7 gpu: world tile material=maps/pl_upward_f12/icarus/glasschrome003_384_176_541 tris=4 visible=0 batch=1 tile=14 size=256x256 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world tile material=CONCRETE/CONCRETEWALL011A tris=3 visible=3 batch=1 tile=15 size=512x512 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world tile material=CONCRETE/COMPUTERWALL007 tris=2 visible=0 batch=1 tile=16 size=512x512 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world tile material=METAL/OFFICEDOOR001B tris=2 visible=0 batch=1 tile=17 size=256x512 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world tile material=METAL/STEELDOOR001 tris=2 visible=0 batch=1 tile=18 size=256x512 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world tile material=PROPS/METALDOOR01_96 tris=2 visible=0 batch=1 tile=19 size=512x512 blend=0 modulate=0 reason=tiled
+123928.7 gpu: world draw branch batchesIndexed=1 indexCount=110547 batchDrawCalls=4 isolated=-1
+123928.7 gpu: world isolation weaponDrawsWithWorldAtlas=0 worldDrawsWithWeaponTexture=0 slot0Binds=6 batchDraws=4 texturedBatchDraws=4
+123928.7 gpu: world alpha frame blendedTriangles=181 cutoutTriangles=267 blendedBatches=2 blendState=1 depthWriteOff=1
+123962.4 gpu: world features materials=85 bumpmap=23(visible 11, resolved 23, missing 0, distinct 18) bumpmap2=1(visible 1) ssbump=13(visible 8) detail=20(visible 7, resolved 0, types 0)
+123962.4 gpu: world feature feature=bumpmap declared=23 visible=11 resolved=23 missing=0 first=COALMINES/BLENDGROUNDTOGRASS_COALMINES resource=materials/Nature/dirtground006_height-ssbump.vtf reason=the materials name 18 distinct $bumpmap textures, so the one sampler slot the pass started with cannot apply each material's own; per-material binding is the --world-material-bump switch, and with it on the 10 that do not set $ssbump sample their own tile through a texinfo-axis tangent basis while the 13 that do stay refused (see the $ssbump row)
+123962.4 gpu: world feature feature=bumpmap2 declared=1 visible=1 resolved=1 missing=0 first=COALMINES/BLENDGROUNDTOGRASS_COALMINES resource=materials/Nature/dirtground003_height-ssbump.vtf reason=$bumpmap2 is layer 2's normal map: it is lerped into layer 1's normal by the vertex blend weight, so it is sampled only when --world-material-bump and --world-bump2 are both on; with either off it is refused, not silently replaced by layer 1's; 1/1 of those materials also declare $ssbump, so their second-layer texel is a bumpBasis weight and stays refused even with both switches on (--world-bump2-texture measures the layer with a diagnostic normal map instead)
+123962.4 gpu: world feature feature=ssbump declared=13 visible=8 resolved=13 missing=0 first=COALMINES/BLENDGROUNDTOGRASS_COALMINES resource=Nature/dirtground006_height-ssbump reason=$ssbump selects `BUMPMAP == 2`, where the texel is not a signed normal but three bumpBasis weights against three lightmap directions; this pass samples one lightmap and one tangent-space normal, so these materials are refused by name even when --world-material-bump is on
+123962.4 gpu: world feature feature=detail declared=20 visible=7 resolved=0 missing=20 first=WOOD/WOOD_FLOOR002 resource=materials/overlays/detail006.vmt reason=detail layers are the --world-detail switch: the detail material's $basetexture is sampled at the atlas uv scaled by $detailscale and combined with the albedo by $detailblendmode; with the switch off the layer is refused
+123962.4 gpu: world feature-detail distinctBumpPaths=18 detailTypesRead=0 firstDetailType=-
+124000.1 gpu: world lighting dynamic=0 specular=0 bump=0 requestedDynamic=0 requestedSpecular=0 requestedBump=0 bumpOwner=METAL/METALSTAIR001A bumpTexture=- bumpTextureSource=none bumpOwnerDeclared=0
+124000.1 gpu: world lighting-summary controls=6 applied=0 refused=4 disabled=2 notDeclared=0 phong=0(visible 0, exponents 0/0) bumpOwner=METAL/METALSTAIR001A
+124000.1 gpu: world feature-apply bump enabled=0 tiles=0 materials=0 vertices=0 bump2 enabled=0 tiles=0 materials=0 vertices=0 weights=0(-1.000..-1.000) detail enabled=0 tiles=0 materials=0 vertices=0
+124000.1 gpu: world lighting-control control=dynamicLighting kind=pass-switch state=disabled declared=0 visible=0 resolved=0 missing=0 materials=43 triangles=36849 requested=0 effective=0 parsed=0 first=- resource=- reason=a pass constant, not a material key: the pixel shader replaces the lightmap-only factor with 0.62+0.38*dot(normal, lightDirection) for 43 visible materials / 36849 visible triangles; no VMT declares it, so every surface is shaded by the same guessed direction and the baked lightmap's own direct light is counted twice; off
+124000.1 gpu: world lighting-control control=specular kind=pass-switch state=disabled declared=0 visible=0 resolved=0 missing=0 materials=43 triangles=36849 requested=0 effective=0 parsed=0 first=- resource=- reason=a pass constant: one lobe (boost 0.12, exponent 32) for 43 visible materials / 36849 visible triangles; no visible material declares $phong, so the lobe is added to materials that never asked for one; off
+124000.1 gpu: world lighting-control control=bump kind=pass-switch state=refused declared=23 visible=11 resolved=23 missing=0 materials=11 triangles=16656 requested=0 effective=0 parsed=1 first=COALMINES/BLENDGROUNDTOGRASS_COALMINES resource=materials/Nature/dirtground006_height-ssbump.vtf reason=off: the world pass has one bump sampler slot (--world-bump) and the per-material path is off too (--world-material-bump), so the 11 visible materials that name one of 18 distinct $bumpmap textures are drawn with no normal map at all
+124000.1 gpu: world lighting-control control=$bumpmap2 kind=material-key state=refused declared=1 visible=1 resolved=1 missing=0 materials=1 triangles=8640 requested=0 effective=0 parsed=1 first=COALMINES/BLENDGROUNDTOGRASS_COALMINES resource=materials/Nature/dirtground003_height-ssbump.vtf reason=$bumpmap2 is layer 2's normal map: it is lerped into layer 1's normal by the vertex blend weight, so it is sampled only when --world-material-bump and --world-bump2 are both on; with either off it is refused, not silently replaced by layer 1's; 1/1 of those materials also declare $ssbump, so their second-layer texel is a bumpBasis weight and stays refused even with both switches on (--world-bump2-texture measures the layer with a diagnostic normal map instead)
+124000.1 gpu: world lighting-control control=%detailtype kind=material-key state=refused declared=20 visible=7 resolved=0 missing=20 materials=7 triangles=3368 requested=0 effective=0 parsed=0 first=WOOD/WOOD_FLOOR002 resource=materials/overlays/detail006.vmt reason=detail layers are the --world-detail switch: the detail material's $basetexture is sampled at the atlas uv scaled by $detailscale and combined with the albedo by $detailblendmode; with the switch off the layer is refused; 20 of 20 referenced detail VMTs are absent from this install, so the layer's own texture and blend mode cannot be resolved here; %detailtype is a key in the material that names the layer, not in the detail VMT, and is read above; %detailtype names a detail-prop group that VBSP consumes at map compile time (it emits prop_detail sprites and models there), so the key never reaches a runtime shader and has no consumer here
+124000.1 gpu: world lighting-control control=$ssbump kind=material-key state=refused declared=13 visible=8 resolved=13 missing=0 materials=8 triangles=15562 requested=0 effective=0 parsed=1 first=COALMINES/BLENDGROUNDTOGRASS_COALMINES resource=Nature/dirtground006_height-ssbump reason=$ssbump selects `BUMPMAP == 2`, where the texel is not a signed normal but three bumpBasis weights against three lightmap directions; this pass samples one lightmap and one tangent-space normal, so these materials are refused by name even when --world-material-bump is on
+124000.2 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=8 orderOk=1 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=11 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=11 sampledTicks=2 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+124000.2 draw: end frames=1 pending=0
+124000.2 loop n=3 tick=16
+124000.6 title: TF2 Demo Player - TF2 资源已连接: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 75549, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: 66737 tris, lightmap: samples=2326749 faces=14480 tris=66677 bytes=4999052 state=source-equivalent tone=ldr-clamp atlas=4096x1342, mapmat: METAL/METALSTAIR001A, deps: base2=none bump=none, maptex: 512x128] playback=16/306131 req=16 act=16 frame=pending fdelta=na speed=1.000000 rate=66.666669 anchorAbs=136781@1072 forward paused HUD[tick=16 demo=autorecord_2026-08-08_21-43-59.dem state=paused camera=first-person error=none speed=1.000000 entity=checkpoint stale=42 audio=0/0 health=125 team=2 class=2 clip=? uber=? snd=15215/24480/174 fxDue=1 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:14b4943a8d7e866677091bb5a4843882bfed1105bc5ef27d955bbc4cd3ad00e8 modelMissing=0 vpkHits=188 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=55 entityModels=67 entitySlots=641 entityModelVerts=974121 entityMaterials=67/67 entityMaterialRanges=258/258 entityMaterialModels=46/46 entityPaintedSlots=180 animSkinned=39/67 animBones=988 animSeq=150 animFrame=0/51 animSource=ok animBindings=67/134 animCache=99 animAdv=0 animWitness=- gpuSkin=39/988 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: pl_upward_f12 POV ticks=306131 commands=636252 packets=300648 serverinfo=1 signon=4 state=7 classes=363 setview=1 viewent=9 nettick=300620 print=3 setconvar=74 convars=118 temp=90330 teheaders=168514 tefail=0 teprops=453885 teproj=0 teparticle=1493 teexplosion=4289 tebullets=13573 teanim=116730 tefbhits=6251 tepehits=10 teexhits=0 teanimhits=14487 tecached=16384 projectileTimeline=2222 assetRefs=641 modelKnown=446 weaponKnown=38 itemKnown=110 paintKnown=0 sk...[TRUNCATED]
+124000.6 playback: request id=2 kind=jump-ticks source=camera-script requestedTick=1200 requestedSeconds=0.000000 appliedTick=1200 appliedSeconds=0.000000 deltaTicks=1184 deltaSeconds=0.000000 speedBefore=1.000000 speedAfter=1.000000 strict=0 status=applied reason=
+124000.6 camera: accept step=1 cmd=seek result=ok detail=tick=1200
+124000.6 draw: begin tick=1200 frames=1
+124003.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=8 orderOk=1 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=11 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=11 sampledTicks=2 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+124003.0 draw: end frames=2 pending=0
+124003.0 loop n=4 tick=1200
+124003.0 scene: begin tick=1200 sceneTick=3402
+124003.0 scene: clock tick=1200 entryTick=1200 serverTick=3402 serverTickKnown=1
+124004.9 scene: snapshot status=1 stale=1225 states=2048
+124004.9 scene: eye origin=1811.5,-1375.4,297.0 offsetZ=75.0001 eye=1811.5,-1375.4,372.0 viewEntity=9 originTick=1200 offsetTick=2177 offsetAge=0 life=0 obs=0 reason=applied
+124004.9 scene: eye row src=snapshot reqTick=3402 rowTick=3402 backfill=0 flags=31 rowOrigin=1811.4580,-1375.4357,296.9913 rowOffsetZ=0.0000 srcOrigin=1811.4580,-1375.4357,296.9913 offsetAge=0 miss=offset-out-of-range
+124004.9 scene: observer done
+124004.9 scene: hud fxDue=36 drawable=1
+124008.2 map: model entity=238 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=-2092.00,-999.12,128.16 parent=2097151
+124008.2 map: model entity=243 path=models/props_gameplay/door_grate002_top.mdl skin=0 body=0 origin=-863.97,-2215.97,263.88 parent=874999
+124008.2 map: model entity=244 path=models/props_gameplay/door_grate002_bottom.mdl skin=0 body=0 origin=-863.97,-2215.97,23.84 parent=1765880
+124008.3 map: model entity=245 path=models/props_gameplay/door_grate002_top.mdl skin=0 body=0 origin=-1247.97,-951.97,327.84 parent=70138
+124008.3 map: model entity=246 path=models/props_gameplay/door_grate002_bottom.mdl skin=0 body=0 origin=-1247.97,-951.97,87.84 parent=1962489
+124008.3 map: model entity=247 path=models/props_gameplay/door_grate003_top.mdl skin=0 body=0 origin=-1816.00,-1535.97,199.88 parent=1763830
+124008.3 map: model entity=248 path=models/props_gameplay/door_grate003_bottom.mdl skin=0 body=0 origin=-1816.00,-1535.97,-40.12 parent=1282549
+124008.4 map: model entity=261 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=-1809.00,-2464.84,-63.81 parent=2097151
+124008.4 map: model entity=262 path=models/props_trainyard/track_midcap.mdl skin=0 body=0 origin=1024.00,-1536.00,128.00 parent=2097151
+124008.4 map: model entity=318 path=models/effects/cappoint_hologram.mdl skin=0 body=2 origin=1024.00,-1536.00,136.00 parent=2097151
+124008.5 map: model entity=320 path=models/props_trainyard/bomb_cart.mdl skin=0 body=0 origin=-1653.97,-1536.00,30.94 parent=2097151
+124008.5 map: model entity=363 path=models/effects/cappoint_hologram.mdl skin=0 body=2 origin=1536.00,1088.00,264.00 parent=2097151
+124008.5 map: model entity=419 path=models/effects/cappoint_hologram.mdl skin=0 body=2 origin=-1024.00,624.00,516.00 parent=2097151
+124008.6 map: model entity=527 path=models/props_trainyard/train_billboard001.mdl skin=0 body=0 origin=2290.94,761.34,333.25 parent=2097151
+124008.6 map: model entity=529 path=models/props_gameplay/sign_gameplay01.mdl skin=11 body=0 origin=1612.00,-1204.00,248.00 parent=2097151
+124008.6 map: model entity=530 path=models/props_gameplay/sign_gameplay01.mdl skin=11 body=0 origin=1404.00,-848.00,528.00 parent=2097151
+124008.7 map: model entity=535 path=models/props_trainyard/train_billboard001.mdl skin=0 body=0 origin=1655.12,-1079.12,828.62 parent=2097151
+124008.7 map: model entity=536 path=models/props_trainyard/train_billboard001.mdl skin=0 body=0 origin=-1003.00,-748.00,808.00 parent=2097151
+124008.7 map: model entity=659 path=models/props_gameplay/sign_gameplay01_witharrow_r.mdl skin=11 body=0 origin=2028.00,-736.00,140.00 parent=2097151
+124009.1 scene: mapModels observed=19 submitted=19 hidden=0 missingMesh=0 poseRefused=0
+124009.1 scene: buildInstances=322 requests=309 states=2048 scanned=1739 classLookups=13 cap=256
+124013.3 anim: ent=3 model=models/player/engineer.mdl state=idle speed=0.000 rate=0.638298 cycle=0.000000 delta=0.000000 seq=176 label=stand_PRIMARY advanced=0 origin=-1147.0,-2327.9,268.3
+124013.4 anim: blend tick=2177 ent=3 model=models/player/engineer.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.638298 cycle=0.000000 idleRate=0.638298 viewYaw=349.091 bodyYaw=0.000 seqs=176,265,265,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+124013.4 anim: frame tick=2177 ent=3 model=models/player/engineer.mdl seq=176 frame=0/47 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=93353373f4e5007e
+124013.4 anim: ent=5 model=models/player/pyro.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=89 label=stand_PRIMARY advanced=0 origin=353.6,-2309.8,205.6
+124013.4 anim: blend tick=2177 ent=5 model=models/player/pyro.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=281.173 bodyYaw=0.000 seqs=89,141,141,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+124013.4 anim: frame tick=2177 ent=5 model=models/player/pyro.mdl seq=89 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=7cf169257ed4b5a7
+124013.5 anim: ent=6 model=models/player/engineer.mdl state=idle speed=0.000 rate=0.638298 cycle=0.000000 delta=0.000000 seq=176 label=stand_PRIMARY advanced=0 origin=-240.6,-1961.0,113.4
+124013.5 anim: blend tick=2177 ent=6 model=models/player/engineer.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.638298 cycle=0.000000 idleRate=0.638298 viewYaw=160.821 bodyYaw=0.000 seqs=176,265,265,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+124013.5 anim: frame tick=2177 ent=6 model=models/player/engineer.mdl seq=176 frame=0/47 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=93353373f4e5007e
+124013.6 anim: ent=8 model=models/player/pyro.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=89 label=stand_PRIMARY advanced=0 origin=-489.0,-2437.9,313.4
+124013.6 anim: blend tick=2177 ent=8 model=models/player/pyro.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=143.930 bodyYaw=0.000 seqs=89,141,141,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+124013.6 anim: frame tick=2177 ent=8 model=models/player/pyro.mdl seq=89 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=7cf169257ed4b5a7
+124013.6 anim: ent=10 model=models/player/scout.mdl state=idle speed=0.000 rate=0.666667 cycle=0.000000 delta=0.000000 seq=175 label=stand_PRIMARY advanced=0 origin=1657.0,-186.8,556.1
+124013.7 anim: blend tick=2177 ent=10 model=models/player/scout.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.666667 cycle=0.000000 idleRate=0.666667 viewYaw=319.883 bodyYaw=0.000 seqs=175,212,212,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+124013.7 anim: frame tick=2177 ent=10 model=models/player/scout.mdl seq=175 frame=0/45 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=d6bddac2ebb087c3
+124013.7 anim: ent=12 model=models/player/medic.mdl state=idle speed=0.000 rate=0.612245 cycle=0.000000 delta=0.000000 seq=60 label=stand_PRIMARY advanced=0 origin=-2038.1,-1636.0,4.9
+124013.7 anim: blend tick=2177 ent=12 model=models/player/medic.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.612245 cycle=0.000000 idleRate=0.612245 viewYaw=231.554 bodyYaw=0.000 seqs=60,80,80,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+124013.8 anim: frame tick=2177 ent=12 model=models/player/medic.mdl seq=60 frame=0/49 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=1c9bb5ee3bc10261
+124013.8 anim: ent=13 model=models/player/heavy.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=65 label=stand_PRIMARY advanced=0 origin=1915.8,-1241.4,416.0
+124013.8 anim: blend tick=2177 ent=13 model=models/player/heavy.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=27.097 bodyYaw=0.000 seqs=65,115,115,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+124013.8 anim: frame tick=2177 ent=13 model=models/player/heavy.mdl seq=65 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=a6162aad17b90877
+124013.9 anim: ent=14 model=models/player/heavy.mdl state=idle speed=0.000 rate=0.491803 cycle=0.000000 delta=0.000000 seq=65 label=stand_PRIMARY advanced=0 origin=508.5,-1299.9,328.2
+124013.9 anim: blend tick=2177 ent=14 model=models/player/heavy.mdl state=idle idle=1.000000 walk=0.000000 run=0.000000 aim=0.000000 sum=1.000000 rate=0.491803 cycle=0.000000 idleRate=0.491803 viewYaw=329.384 bodyYaw=0.000 seqs=65,115,115,-1 walkFallback=1 layers=1 dropped=2 appliedSum=1.000000 blendReason=-
+124013.9 anim: frame tick=2177 ent=14 model=models/player/heavy.mdl seq=65 frame=0/61 localFrame=0 sectionFrames=0 cycle=0.000000 frameAdvanced=0 poseChanged=0 poseHash=a6162aad17b90877
+124014.5 scene: staticProps available=1 instances=1107 visible=392 pvsRejected=715 drawn=392 missingMesh=0 budget=4077 eyeCluster=733 eye=1811.5,-1375.4,372.0
+124014.5 scene: PLAYER-MODEL-ASSERT=PASS tick=2177 checked=11 indexResolved=0 noIndex=11 classFallback=11 mismatched=0 unresolved=0 firstMismatch=-
+124014.5 animsum: tick=2177 players=11 moving=0 idle=11 advanced=0 skipped=0 maxDeltaCycle=0.000000
+124014.5 scene: setInstances draws=459 markers=32 playerDraws=11 propDraws=56 playerBudget=11 propBudget=85
+124014.5 budget: draw capacity=96 playerBudget=11 propBudgetAfterAttach=85 playerDrawn=11 propDrawn=56 attachReserved=0 attachDrawn=0 droppedPlayers=0 droppedProps=0
+124015.1 budget: instances capacity=96 submitted=67 accepted=67 slots=623 rejected=missingMesh:0,deferredNotResident:0,badMesh:0,nonFinite:0,budget:0
+124015.1 budget: mapModels meshCapacity=512 resident=304 instanceCapacity=4096 submitted=411 accepted=411 rejected=0
+124015.1 budget: meshTable capacity=96 resident=55 evictions=0 capacityRefusals=0 reuploads=0 resupply=0 residentByPriority=player:9,weapon:29,overlay:9,prop:7,firstPersonOnly:1
+124015.1 scene: entityRanges ranges=248 texturedRanges=248 texturedInstances=67 skinnedInstances=39 meshes=55 textures=1005
+124015.1 scene: anim skinned=39 bindPose=28 matrices=988 gpuSkin=39/988 boneMismatch=0 poseChanges=0 targetInstances=21 targetPose=0 advances=0 targetAdv=0 cycle=48/0 tick=2177 status=ok reason=stand_PRIMARY
+124015.1 scene: animwitness any=- ent=-1 seq=-1 frame=0/0 lf=0/0 poseChanges=0 seen=0 target=- ent=-1 seq=-1 frame=0/0 lf=0/0 seen=0
+124015.2 scene: instances set
+124016.1 overlay: corpseFilter removed=2 samples=13 kept=11
+124016.4 scene: weaponBody entity=734 class=CTFSniperRifle worldModelIndex=208 path=models/weapons/c_models/c_sniperrifle/c_sniperrifle.mdl refusal=none fallback=- reason=the weapon entity's own m_iWorldModelIndex names the weapon body observations=3 named=3 present=3 refusals=none:3
+124016.6 gpu: viewmodel pose extent bindCenter=(0.000,52.050,-1.801) bindRadius=29.880 posedCenter=(14.564,-4.855,-18.030) posedRadius=32.574 centerShift=60.940 vertices=9996 posedVertices=9996 nonFinite=0 maxDisplacement=89.438 valid=1 reason=-
+124016.6 scene: vmAnim entity=685 sequence=28 entitySequence=28 rate=1.31 cyclePresent=0 model=models/weapons/c_models/c_sniper_arms.mdl status=ok poseAvailable=1 applied=1 frame=0/31 entityRule=the viewmodel entity with a model that holds the owner's active weapon reason=- owner=9 viewEntity=9 modelIndex=998 drawnModel=models/weapons/c_models/c_sniper_arms.mdl entityModelMatchesDrawn=1 sequenceInRange=1 bindPose=0 sequenceOverride=-1
+124016.6 scene: vmAnim summary observations=3 entities=3 sequences=3 cycles=0 ok=3 applied=3 outOfRange=0 boneMismatch=0 missing=0 changes=0 range=28..28 lastEntity=685 lastStatus=ok modelMismatch=0 modelMatches=3 sequenceInRange=3 companionFrames=3 lastDrawnModel=models/weapons/c_models/c_sniper_arms.mdl
+124016.6 scene: done
+124016.6 scene: camera mode=first-person target=1 follows=3 holds=0 freeze=0 eye=1811.5,-1375.4,372.0 pitch=-4.31 yaw=70.90 src=demo
+124019.2 title: TF2 Demo Player - TF2 资源已连接: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 75549, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: 66737 tris, lightmap: samples=2326749 faces=14480 tris=66677 bytes=4999052 state=source-equivalent tone=ldr-clamp atlas=4096x1342, mapmat: METAL/METALSTAIR001A, deps: base2=none bump=none, maptex: 512x128] playback=1200/306131 req=1200 act=1200 frame=checkpoint fdelta=1225 speed=1.000000 rate=66.666669 anchorAbs=137981@66637178 forward paused HUD[tick=1200 demo=autorecord_2026-08-08_21-43-59.dem state=paused camera=first-person error=none speed=1.000000 entity=checkpoint stale=1225 audio=0/0 health=125 team=2 class=2 clip=? uber=? snd=15215/24480/174 fxDue=36 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:14b4943a8d7e866677091bb5a4843882bfed1105bc5ef27d955bbc4cd3ad00e8 modelMissing=0 vpkHits=188 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=55 entityModels=67 entitySlots=623 entityModelVerts=953469 entityMaterials=67/67 entityMaterialRanges=248/248 entityMaterialModels=46/46 entityPaintedSlots=180 animSkinned=39/67 animBones=988 animSeq=150 animFrame=0/51 animSource=ok animBindings=67/201 animCache=166 animAdv=0 animWitness=- gpuSkin=39/988 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: pl_upward_f12 POV ticks=306131 commands=636252 packets=300648 serverinfo=1 signon=4 state=7 classes=363 setview=1 viewent=9 nettick=300620 print=3 setconvar=74 convars=118 temp=90330 teheaders=168514 tefail=0 teprops=453885 teproj=0 teparticle=1493 teexplosion=4289 tebullets=13573 teanim=116730 tefbhits=6251 tepehits=10 teexhits=0 teanimhits=14487 tecached=16384 projectileTimeline=2222 assetRefs=641 modelKnown=446 weaponKnown=38 itemKnow...[TRUNCATED]
+124038.0 loop n=5 tick=1200
+124038.1 camera: accept step=2 cmd=frames result=ok detail=wait=2
+124038.1 draw: begin tick=1200 frames=2
+124038.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=8 orderOk=1 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=11 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=11 sampledTicks=3 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+124038.5 draw: end frames=3 pending=0
+124038.5 loop n=6 tick=1200
+124052.9 loop n=7 tick=1200
+124053.1 draw: begin tick=1200 frames=3
+124053.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=8 orderOk=1 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=11 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=11 sampledTicks=3 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+124053.5 draw: end frames=4 pending=0
+124053.5 loop n=8 tick=1200
+124068.8 loop n=9 tick=1200
+124069.0 draw: begin tick=1200 frames=4
+124069.4 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=8 orderOk=1 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=11 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=11 sampledTicks=3 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+124069.4 draw: end frames=5 pending=0
+124069.4 loop n=10 tick=1200
+124083.7 loop n=11 tick=1200
+124083.9 camera: bookmark action=jump slot=1 ok=1 reason=ok focus=-0.618022,-0.266007,0.439298 yaw=0.000000 pitch=0.360000 dist=1.650000
+124083.9 camera: accept step=3 cmd=jump result=ok detail=ok
+124083.9 draw: begin tick=1200 frames=5
+124086.3 viewmodel: first-person hold suppressions=1 mode=1 debugCam=0 hidden=9
+124086.6 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=8 orderOk=1 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=11 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=11 sampledTicks=3 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+124086.6 draw: end frames=6 pending=0
+124086.6 loop n=12 tick=1200
+124086.6 camera: mode applied=third-person tick=1200 paused=1
+124087.1 title: TF2 Demo Player - TF2 资源已连接: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 75549, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: 66737 tris, lightmap: samples=2326749 faces=14480 tris=66677 bytes=4999052 state=source-equivalent tone=ldr-clamp atlas=4096x1342, mapmat: METAL/METALSTAIR001A, deps: base2=none bump=none, maptex: 512x128] playback=1200/306131 req=1200 act=1200 frame=checkpoint fdelta=1225 speed=1.000000 rate=66.666669 anchorAbs=137981@66637178 forward paused HUD[tick=1200 demo=autorecord_2026-08-08_21-43-59.dem state=paused camera=third-person error=none speed=1.000000 entity=checkpoint stale=1225 audio=0/0 health=125 team=2 class=2 clip=? uber=? snd=15215/24480/174 fxDue=36 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:14b4943a8d7e866677091bb5a4843882bfed1105bc5ef27d955bbc4cd3ad00e8 modelMissing=0 vpkHits=188 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=55 entityModels=67 entitySlots=623 entityModelVerts=953469 entityMaterials=67/67 entityMaterialRanges=248/248 entityMaterialModels=46/46 entityPaintedSlots=180 animSkinned=39/67 animBones=988 animSeq=150 animFrame=0/51 animSource=ok animBindings=67/201 animCache=166 animAdv=0 animWitness=- gpuSkin=39/988 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: pl_upward_f12 POV ticks=306131 commands=636252 packets=300648 serverinfo=1 signon=4 state=7 classes=363 setview=1 viewent=9 nettick=300620 print=3 setconvar=74 convars=118 temp=90330 teheaders=168514 tefail=0 teprops=453885 teproj=0 teparticle=1493 teexplosion=4289 tebullets=13573 teanim=116730 tefbhits=6251 tepehits=10 teexhits=0 teanimhits=14487 tecached=16384 projectileTimeline=2222 assetRefs=641 modelKnown=446 weaponKnown=38 itemKnow...[TRUNCATED]
+124099.8 loop n=13 tick=1200
+124099.9 camera: snapshot label=third-person valid=1 tick=1200 paused=1 mode=third-person demoView=0 fov=90.000000 focus=-0.618022,-0.266007,0.439298 yaw=0.000000 pitch=0.360000 dist=1.650000
+124099.9 camera: accept step=4 cmd=snapshot result=ok detail=third-person
+124099.9 draw: begin tick=1200 frames=6
+124100.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=8 orderOk=1 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=11 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=11 sampledTicks=3 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+124100.1 draw: end frames=7 pending=0
+124100.1 loop n=14 tick=1200
+124115.2 loop n=15 tick=1200
+124115.4 camera: accept step=5 cmd=capture result=ok detail=armed=D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp0/third-person.bmp
+124115.4 draw: begin tick=1200 frames=7
+124115.4 camera: capture label=D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp0/third-person.bmp tick=1200 paused=1 frames=7 path=D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp0/third-person.bmp
+124115.4 camera: snapshot label=D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp0/third-person.bmp valid=1 tick=1200 paused=1 mode=third-person demoView=0 fov=90.000000 focus=-0.618022,-0.266007,0.439298 yaw=0.000000 pitch=0.360000 dist=1.650000
+124171.8 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=8 orderOk=1 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=11 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=11 sampledTicks=3 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+124171.9 draw: end frames=8 pending=0
+124171.9 loop n=16 tick=1200
+124172.1 metrics t=1.03 tick=1200 iter=16
+124172.1 viewModelPath=models/weapons/c_models/first_person_entity_model.mdl resourceStatus=incomplete(mdl=0,vvd=0,vtx=0,mesh=0) attachmentStatus=absent sequenceCount=0 fov=90.0 settingsFov=90.0 hand=right drawn=5 reason=--first-person: the camera is not standing inside a player
+124172.1 gpu: viewmodel materialReadings passRan=1 materialSlots=3 materialResolved=3 texturesUploaded=5 texturesReused=10 fallbackSlots=0 alphaSlots=0 alphaAppliedRanges=0 phongSlots=3 phongAppliedRanges=2 bumpSlots=3 bumpAppliedRanges=2 selfillumSlots=0 selfillumAppliedRanges=0 decodedSlots=3 drawRanges=2 fallbackRanges=0 boundSlots=2 blendedRanges=0 alphaTestedRanges=0 flatColor=0 slotOverride=-1 missingSlotInjected=-1 decodeFailure=-
+124172.2 gpu: viewmodel effects slot=0 parsed=1 phongState=active phongDeclared=1 phongParsed=1 phongUploaded=1 phongApplied=1 phongAppliedRanges=2 phongExponent=20.000 phongBoost=0.300 phongFresnel=0.300..1.000 bumpState=active bumpDeclared=1 bumpParsed=1 bumpUploaded=1 bumpApplied=1 bumpAppliedRanges=2 selfillumState=unavailable selfillumDeclared=0 selfillumParsed=0 selfillumUploaded=0 selfillumApplied=0 selfillumAppliedRanges=0 selfillumMaskDeclared=0 selfillumMaskBound=0
+124172.2 gpu: viewmodel effects-texture phongFallback=0 bumpFallback=0 selfillumFallback=0 bumpTextureResolved=1 bumpTextureUploaded=1 bumpTextureReused=1 bumpUploads=1
+124172.2 gpu: viewmodel effects-switch selfillumForce=0 phongSwitch=material bumpSwitch=material selfillumSwitch=material texturesUploaded=5 texturesReused=10
+124172.2 gpu: viewmodel effects-reason phong=the material declares $phong; $phongexponent=20.000000; $phongboost=0.300000; $phongfresnelranges=0.300000..1.000000 (3 components); every present parameter parsed bump=normal map models/player/sniper/sniper_normal named by $bumpmap; no env mask from the normal map's alpha selfillum=the material declares no $selfillum
+124172.2 gpu: viewmodel pass order worldPass=1 viewModelPass=8 afterWorld=1 drawCalls=5 vertices=9996 depthWrite=1 depthFunc=less_equal skinning=0 boneTableCoverage=58/58 animationInput=ok meshRadius=29.88 alignment=weapon_bone vmAnimInput=ok vmAnimApplied=1 drawnModel=models/weapons/c_models/c_sniper_arms.mdl entityModelMatchesDrawn=1 sequenceInRange=1 sequenceAccepted=1 sequenceOverride=-1 modelMismatch=0 boneMismatch=0 bindPose=0 ranges=2 boundSlots=2
+124172.2 gpu: viewmodel frame eye=(0.93,-0.27,1.02) forward=(-0.936,0.000,-0.352) placement=(66.71,46.08,-35.37) fov=90.00 near=0.0000 far=0.0000 distance=0.0000 radius=0.0000 hand=(1,0,0,0,0,1,0,0,0,0,1,0) attachment=weapon_bone
+124172.2 gpu: viewmodel centre viewSpace=(-48.09,-40.64,62.68) clip=(26.294,-40.641,61.679,62.676) ndc=(0.420,-0.648) onScreen=1
+124172.2 gpu: viewmodel weaponBodyReading armDrawCalls=5 weaponDrawCalls=5 weaponModelIndex=208 weaponModelPath=models/weapons/c_models/c_sniperrifle/c_sniperrifle.mdl weaponMaterials=2/2/2/2 weaponFallback=- weaponVisible=0 weaponReason=the pass did not draw weaponEntity=734 weaponClass=CTFSniperRifle weaponMeshRadius=33.83 weaponVertices=23061 weaponClip=(0.000,0.000,0.000,0.000) weaponMaterialsFailure=-
+124172.2 gpu: viewmodel grip armsGrip=(0.00,0.00,0.00) weaponGrip=(0.00,0.00,0.00) residual=-1.0000 armsCentreModel=(0.00,52.05,-1.80) weaponCentreModel=(0.76,6.25,14.08)
+124172.2 gpu: viewmodel weaponAttach attachMode=none gripBone=- weaponWorld=(0.00,0.00,0.00) gripToHand=-1.0000
+124172.2 gpu: viewmodel weaponBodyMaterial ranges=1 texturedRanges=1 fallbackRanges=0 boundSlots=1 keys=materials/models/weapons/c_models/c_sniperrifle/c_sniperrifle.vtf runtimeFailure=- unboundReason=- flatColor=0 override=0 slotOverride=-1
+124172.2 camera: accept step=6 cmd=frames result=ok detail=wait=2
+124172.2 draw: begin tick=1200 frames=8
+124172.9 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=8 orderOk=1 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=11 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=11 sampledTicks=3 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+124172.9 draw: end frames=9 pending=0
+124172.9 loop n=17 tick=1200
+124191.5 loop n=18 tick=1200
+124191.7 draw: begin tick=1200 frames=9
+124192.0 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=8 orderOk=1 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=11 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=11 sampledTicks=3 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+124192.0 draw: end frames=10 pending=0
+124192.0 loop n=19 tick=1200
+124207.1 loop n=20 tick=1200
+124207.2 draw: begin tick=1200 frames=10
+124207.5 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=8 orderOk=1 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=11 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=11 sampledTicks=3 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+124207.5 draw: end frames=11 pending=0
+124207.5 loop n=21 tick=1200
+124222.6 loop n=22 tick=1200
+124222.7 camera: accept steps=8 failures=0 captures=1
+124222.7 mode: summary window_created=1 window_visible=0 audio_mode=disabled audio_device_opened=0 audio_device_open_attempts=0 audio_device_opens_ok=0 events_seen=3 events_played=0 events_skipped=1 events_skipped_disabled=2 events_missing=0 drawn=11 capture_written=0 capture_depth_written=0 capture_depth_bytes=0 pass_depth_written=0 metrics_written=0 exit=1 audio_master_volume=1.0000 audio_muted=0
+124222.8 audio: summary soundEventsRead=65536 soundEventsScheduled=60078 soundEventsPlayed=0 soundEventsSkippedVoice=1 soundEventsMissingResource=0 firstPacketTick=0 soundOriginTick=0 reverseRecoveries=0 duplicateTicks=0 soundEventsMp3Seen=0 soundEventsMp3Played=0 soundEventsMp3Skipped=0 soundEventsMp3Failed=0 soundEventsMp3Inaudible=0 soundEventsInaudible=0 soundEventsSkippedDisabled=2
+124222.8 camera: summary mode=third-person modeChanges=1 spacePresses=0 spaceSingles=0 spaceDoubles=0 doubleWindowMs=300 pauseToggles=0 follows=3 holdsNoTarget=0 freezeFrames=0 modeApplies=1
+124222.8 spectate: summary rejectedFlags=0 corpses=0 hiddenInstances=3 target=3 src=director tr=0 prog=0.000 focus=-1147.0,-2327.9,268.3 deaths=0 handovers=0 notarget=0 resync=1 manual=0 rejected=0 director=1 stable=0 hidden=1 lastdeath=-1
+124222.8 camera: director frozen=19 advanced=1 violations=1 tick=1200 moves=1 movesWhilePaused=1 freeFlySteps=0 bookmarkApplies=1 resetToPlayer=0/0 resetView=0 focusSuppressed=0 captures=1
+124222.8 camera: bookmarks saved=1 of=8 saves=0 deletes=0 jumps=1 refusals=0
+124222.8 playback: summary requests=2 landings=1 rejected=0 clampedStart=0 clampedEnd=0 interruptedSeeks=0 superseded=0 staleLandings=0 sameTick=0 speedChanges=0 advanceTicks=16 stepsForward=0 stepsBackward=0 jumps1s=0 jumps5s=0 exact=0 checkpoint=1 unavailable=0 focusSuppressed=0 elapsedSeconds=0.250141 maxFrameDelta=1225 lastRequestedTick=1200 lastLandedTick=1200 lastStatus=applied lastFrameStatus=checkpoint
+124222.8 keys: table actions=27 sets=0 conflicts=0 resets=0 dispatched=0 unbound=0 suppressed=0 last=-
+124222.8 keys: bind action=camera.bookmark.delete1 chord=Ctrl+Shift+F1
+124222.8 keys: bind action=camera.bookmark.delete2 chord=Ctrl+Shift+F2
+124222.8 keys: bind action=camera.bookmark.delete3 chord=Ctrl+Shift+F3
+124222.8 keys: bind action=camera.bookmark.delete4 chord=Ctrl+Shift+F4
+124222.8 keys: bind action=camera.bookmark.delete5 chord=Ctrl+Shift+F5
+124222.8 keys: bind action=camera.bookmark.delete6 chord=Ctrl+Shift+F6
+124222.8 keys: bind action=camera.bookmark.delete7 chord=Ctrl+Shift+F7
+124222.8 keys: bind action=camera.bookmark.delete8 chord=Ctrl+Shift+F8
+124222.8 keys: bind action=camera.bookmark.jump1 chord=F1
+124222.8 keys: bind action=camera.bookmark.jump2 chord=F2
+124222.8 keys: bind action=camera.bookmark.jump3 chord=F3
+124222.8 keys: bind action=camera.bookmark.jump4 chord=F4
+124222.8 keys: bind action=camera.bookmark.jump5 chord=F5
+124222.8 keys: bind action=camera.bookmark.jump6 chord=F6
+124222.8 keys: bind action=camera.bookmark.jump7 chord=F7
+124222.8 keys: bind action=camera.bookmark.jump8 chord=F8
+124222.8 keys: bind action=camera.bookmark.save1 chord=Ctrl+F1
+124222.8 keys: bind action=camera.bookmark.save2 chord=Ctrl+F2
+124222.8 keys: bind action=camera.bookmark.save3 chord=Ctrl+F3
+124222.8 keys: bind action=camera.bookmark.save4 chord=Ctrl+F4
+124222.8 keys: bind action=camera.bookmark.save5 chord=Ctrl+F5
+124222.8 keys: bind action=camera.bookmark.save6 chord=Ctrl+F6
+124222.8 keys: bind action=camera.bookmark.save7 chord=Ctrl+F7
+124222.8 keys: bind action=camera.bookmark.save8 chord=Ctrl+F8
+124222.8 keys: bind action=camera.freeFly chord=F9
+124222.8 keys: bind action=camera.resetToPlayer chord=F10
+124222.8 keys: bind action=camera.resetView chord=F11
+124222.8 camera: bookmark slot=1 saved=1 name=L6 third mode=third-person tick=1200 focus=-0.618022,-0.266007,0.439298 yaw=0.000000 pitch=0.360000 dist=1.650000
+124222.9 camera: bookmark slot=2 saved=0
+124222.9 camera: bookmark slot=3 saved=0
+124222.9 camera: bookmark slot=4 saved=0
+124222.9 camera: bookmark slot=5 saved=0
+124222.9 camera: bookmark slot=6 saved=0
+124222.9 camera: bookmark slot=7 saved=0
+124222.9 camera: bookmark slot=8 saved=0
+126028.9 logstf: summary attached=1 script=- state=closed host=none panel=0 content=0 client=1904,1041 dpiScale=1.00 url=- navigations=0 accepted=0 refused=0 opens=0 closes=0 hostStarts=0 hostFailures=0 scrollCalls=0 scriptFailures=0 canBack=0 canForward=0 refusal=- refusalReason=- unavailable=- scrollOffset=0 scrollRaw=none scrollPage=0 scrollViewport=0 urlBeforeHistory=- urlAfterHistory=- historyMoved=0
+126029.3 logstf: runtime kind=webview2 available=1 source=registry version=158.0.4370.33 loader=present
+127410.8 hud: keys actions=32 registered=1 dispatched=0 suppressed=0 conflicts=0
+127411.1 hud: summary imported=0 accepted=0 refused=0 panels=0 visible=0 invalid=0 scale=100 enabled=0 lastReason=none
+127412.0 camera: eye summary trackEnabled=1 trackRows=300642 trackBytes=16835952 trackOrdered=1 povQueries=3 povExact=3 povBackfill=0 povBackfillMaxTicks=-1 povFallbackNoSample=0 povFallbackDistance=0 povFallbackTickUnresolved=0 povIdentityMismatch=0 povRowMissingOrigin=0 povRowMissingOffset=0 povRowOffsetOutOfRange=1 povRowIncomplete=0 povRowDead=0 povRowObserving=0 povApplied=2 povSnapshotFallbacks=1 relayQueries=0 relayExact=0 relayBackfill=0 relayBackfillMaxTicks=-1 relayFallbackNoSample=0 relayFallbackDistance=0 relayFallbackTickUnresolved=0 relayIdentityMismatch=0 relayRowMissingOrigin=0 relayRowMissingOffset=0 relayRowOffsetOutOfRange=0 relayRowIncomplete=0 relayRowDead=0 relayRowObserving=0 relayApplied=0 relaySnapshotFallbacks=0
+128267.7 hud: live summary calls=22 updates=1 skips=21 published=1 nameMissing=0 targetAbsent=0 scoreMissing=22 timerFallback=0 nameFallbackCalls=0 lastSource=round-timer lastText1="TIME 1:10 PAUSED" lastText2="RED ?  BLU ?" lastText3="NAME lunarexpress  HP 125  SNIPER  RED"

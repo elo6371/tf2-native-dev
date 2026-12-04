@@ -1,0 +1,8 @@
+pause
+seek 1200
+frames 2
+freefly on
+snapshot free-look-2
+capture D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp0/free-look-2.bmp
+frames 2
+quit

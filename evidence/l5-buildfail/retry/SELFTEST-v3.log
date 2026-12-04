@@ -1,0 +1,10 @@
+== item1 harness v3 self-test 2026-11-26 13:08:33 (no build, no product) ==
+SELFTEST baseline-clean=ok expect=ok OK
+SELFTEST baseline-mismatch=bad expect=bad OK
+SELFTEST mutation-red=ok expect=ok OK
+SELFTEST mutation-silent=bad expect=bad OK
+SELFTEST negctl-fixed-pass=ok expect=ok OK
+SELFTEST negctl-fixed-mismatch=bad expect=bad OK
+SELFTEST negctl-unpatched-red=ok expect=ok OK
+SELFTEST negctl-unpatched-green=bad expect=bad OK
+SELFTEST=PASS

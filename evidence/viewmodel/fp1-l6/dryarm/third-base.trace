@@ -1,0 +1,33 @@
+0.0 trace open
+0.1 flag TRACE raw=D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/dryarm/third-base.trace source=env
+0.1 flag WORLD_VIEW raw=<unset> source=default
+0.2 flag RANGE_LIST raw=<unset> source=default
+0.2 flag DUMP_ATLAS raw=<unset> source=default
+0.2 flag HIDE_MATERIAL raw=<unset> source=default
+0.2 flag ONLY_MATERIAL raw=<unset> source=default
+0.3 flag MODEL_WINDING raw=<unset> source=default
+0.3 flag UV_PS raw=<unset> source=default
+0.3 flag FLIP_X raw=<unset> source=default
+0.3 flag LM_BORDER raw=<unset> source=default
+0.3 flag LM_DROPS raw=<unset> source=default
+0.3 flag WINDOW_SIZE raw=<unset> source=default
+0.3 flag VIEWMODEL_PATH raw=<unset> source=default
+0.3 flag BODY_MUTATION raw=<unset> source=default
+0.4 flag ROWSHASH_MUTATION raw=<unset> source=default
+0.4 flag WORLD_ALPHA_TEST_REFERENCE raw=<unset> source=default
+0.4 flag POSECHECK raw=<unset> source=default
+0.4 flag POSECHECK2 raw=<unset> source=default
+0.4 flag NO_AIM_MATRIX raw=<unset> source=default
+0.4 flag NEUTRAL_AIM raw=<unset> source=default
+0.4 flag ZERO_AIM_YAW raw=<unset> source=default
+0.4 flag ZERO_AIM_PITCH raw=<unset> source=default
+0.4 flag UV_DUMP raw=<unset> source=default
+0.4 flag EVIDENCE_ROOT raw=<unset> source=default
+0.4 flag EVIDENCE_OUT raw=<unset> source=default
+4.0 window: created outer=1920x1080 client=1904x1041 dpi=96 pinned=0
+4.0 window: size src=default default=1920x1080 work=2560x1392 clamped=0 placed=centred
+15.0 analysis: results list items=0 count=0
+49.7 args: unrecognized=0 first=- all=-
+49.7 args: world alpha test=1
+49.7 args: world show own body=0
+867.7 resources: requested=D:/SteamLibrary/steamapps/common/Team Fortress 2/tf tf_root=D:\SteamLibrary\steamapps\common\Team Fortress 2\tf valid=1

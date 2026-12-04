@@ -1,0 +1,3 @@
+L5 判词: HARNESS-FAIL / NOT-PASS (2026-11-26 12:44-12:51)
+FRAME-64161 SAME 2892cc3a... / FRAME-26866 SAME 1fa0a68d... (patched_exe e16ac07c...)
+negctl 构建 rc=2: main.cpp(18453) C3490 const overlayRowsHash; 未执行 negctl-fixed/unpatched/restore/commit

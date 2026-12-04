@@ -1,7 +1,7 @@
 tag=off rc=0 view=textured frameTick=64161 sceneTick=74481
-32645.1 gpu: world debug view=textured
-46346.0 capture: armed requested=64161 frame_tick=64161 frames=500
-46344.0 scene: anim skinned=65 bindPose=30 matrices=264 gpuSkin=65/264 boneMismatch=0 poseChanges=2692 targetInstances=13 targetPose=6 advances=2692 targetAdv=6 cycle=897/0 tick=74481 status=missing reason=entity carried no m_nSequence
+32464.9 gpu: world debug view=textured
+46588.1 capture: armed requested=64161 frame_tick=64161 frames=500
+46585.8 scene: anim skinned=65 bindPose=30 matrices=264 gpuSkin=65/264 boneMismatch=0 poseChanges=2692 targetInstances=13 targetPose=6 advances=2692 targetAdv=6 cycle=897/0 tick=74481 status=missing reason=entity carried no m_nSequence
 frame: bmp=off.bmp sha256=040154726f20aabb6b56c9a2b6bf692976bf890bb55f3573e40812b71aa4be4b
-frame: product sha256=8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3
+frame: product sha256=3dbc43c772bf96a2d3d76b42917734bf54b1b93cbdf959d2bcf3da29af00fc9d
 frame: request demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem tick=64161 speed=8 camera=5363.8,-1102.1,5.9,4.1,0.0 flags=--player-animation off

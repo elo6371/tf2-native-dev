@@ -1,0 +1,8 @@
+tick 1200
+pause
+reset-view
+frames 1
+freefly on
+save-bookmark 1 L6 third
+save-settings
+quit

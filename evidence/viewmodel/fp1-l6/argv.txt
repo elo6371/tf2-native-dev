@@ -1,0 +1,4 @@
+argv: D:\TF2_Native_Worktrees\t108-viewmodel\.scratch\vm-five-20261125b\l6\runl6.sh 
+RESTORE_NATIVE=1 RUN_ATTEMPTS=2 GATES=0
+HEAD=054fb628104b6d78cb5174abc5d443403ad81e79
+patch=/d/TF2_Native_Worktrees/t108-viewmodel/.scratch/vm-five-20261125b/fp1/FP-1-viewmodel-owner.patch

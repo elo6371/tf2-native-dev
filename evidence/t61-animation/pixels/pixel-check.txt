@@ -1,10 +1,13 @@
-MASK pixels=3497 of 860784 (0.41%) sentinel=(255,0,255)
-MASK non-sentinel top=[((89, 158, 97), 668469), ((14, 18, 22), 188818)]
-OK   mask size 3497 in [2000, 215196]
-BODY over mask: distinct=841 mean_lum=100.6 pure_black=0.100 top=[((0, 0, 0), 196), ((7, 8, 10), 138), ((6, 7, 9), 111)]
-OK   body distinct colours 841 >= 200 (not a flat fill)
-OK   body mean luminance 100.6 >= 12.0
-OK   body pure-black share 0.100 <= 0.35
-animation-off vs animated over mask: differ=2268 (64.86%) differ_by_>=24=1625 (46.47%)
-OK   animation-off moved 64.86% >= 5.0% of body pixels
+MASK pixels=260164 of 835504 (31.14%) sentinel=(255,0,255)
+MASK non-sentinel top=[((89, 158, 97), 575277), ((94, 94, 136), 63)]
+MASK identity-coloured=7931 scenery=252233 (30.19% of the frame carries no entity id, so it cannot animate)
+OK   mask size 7931 in [2000, 208876]
+BODY over mask: distinct=2527 mean_lum=100.3 pure_black=0.005 top=[((180, 178, 180), 275), ((230, 226, 230), 170), ((230, 230, 230), 152)]
+OK   body distinct colours 2527 >= 200 (not a flat fill)
+OK   body mean luminance 100.3 >= 12.0
+OK   body pure-black share 0.005 <= 0.35
+animation-off vs animated over mask: differ=5045 (63.61%) differ_by_>=24=4350 (54.85%)
+OK   animation-off moved 63.61% >= 5.0% of body pixels
+SCENERY vs animated over the excluded pixels: differ=420 (0.17%)
+OK   scenery is still: 0.17% <= 1.0% of the excluded pixels moved, so the exclusion removed props and not a body
 PIXEL-CHECK=PASS

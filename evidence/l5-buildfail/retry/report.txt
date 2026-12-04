@@ -1,0 +1,15 @@
+== 0 precheck 2026-11-26 12:44:07 ==
+precheck-ok head=054fb628 patch=9eb6708c26f9fddbe877a1a2ac30a1be51f2f4f05fef17bee2040a071e12e348
+== 1 apply patch + build ==
+patched_exe=e16ac07c7bd9b29451a136ffa004ee52591f4877df3c80f0f3130a16887acd15
+== 2 two reference frames (must be byte-identical) ==
+frame-64161 rc=0 frame=2892cc3a486875ef709ae3abda9fd2da3cfcab0dbe03af9957d74ac758d1dbc3 summary=
+frame-26866 rc=0 frame=1fa0a68dc3c2355cf1faa17bcff71c09984e31cb60d7c5a3fcdec2a93b4f6823 summary=
+FRAME-64161 SAME
+FRAME-26866 SAME
+SUMMARY-MISSING-OVERLAYUNVERIFIED
+== 3 pre-existing rowscheck mutation must still go red ==
+mut-rowshash rc=0 frame=2892cc3a486875ef709ae3abda9fd2da3cfcab0dbe03af9957d74ac758d1dbc3 summary=
+MUT-ROWSHASH-NOT-RED 
+== 4 negative control: hash=0 with the fix must count unverified, not mismatched ==
+BUILD-FAIL negctl

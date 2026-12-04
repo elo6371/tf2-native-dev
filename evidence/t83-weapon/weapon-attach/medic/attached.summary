@@ -1,12 +1,13 @@
 tag=attached rc=0 frameTick=64000 sceneTick=74320
-48786.6 scene: begin tick=64000 sceneTick=74320
-48825.5 scene: setInstances draws=450 markers=32 playerDraws=3 propDraws=87 playerBudget=3 propBudget=87
-48825.5 scene: weaponAttach on=1 held=3 drawn=3 poseMissing=0 overBudget=0 refused=0 noHoldPoint=0 noWorldMesh=0 skippedStandalone=3 firstRefusal=- refusedNoDraw=0 refusedInactive=0 slotMissing=0 slotMissingFirst=-
-48825.5 attach: meshSource supplied=6 refused=0 meshes=23 resupply=0
-48825.5 animsum: tick=73961 players=3 moving=3 idle=0 advanced=0 skipped=0 maxDeltaCycle=0.000000
-48824.4 weaponAttach: class=CTFPlayer ent=5 sceneTick=73961 serverTick=73961 source=bone bone=21 body=models/player/demo.mdl weaponEnt=744 weaponClass=CTFPipebombLauncher weapon=models/weapons/c_models/c_stickybomb_launcher/c_stickybomb_launcher.mdl worldIndex=208 family=1 boneAt=7.7,-13.1,52.1 holdAt=7.7,-13.1,52.1
-48824.6 weaponAttach: class=CTFPlayer ent=13 sceneTick=73961 serverTick=73961 source=bone bone=19 body=models/player/medic.mdl weaponEnt=535 weaponClass=CWeaponMedigun weapon=models/weapons/c_models/c_medigun/c_medigun.mdl worldIndex=217 family=0 boneAt=4.0,-11.4,53.2 holdAt=4.0,-11.4,53.2
-48824.8 weaponAttach: class=CTFPlayer ent=15 sceneTick=73961 serverTick=73961 source=attachment bone=23 body=models/player/scout.mdl weaponEnt=188 weaponClass=CTFScatterGun weapon=models/weapons/c_models/c_scattergun.mdl worldIndex=201 family=1 boneAt=2.3,-0.7,47.2 holdAt=2.3,-0.7,47.2
-frame: bmp=attached.bmp sha256=a1379895c7fc0ab8b1efa9c4e7c1dc932cb597818ab316246a2edcd8dae793b7
-frame: product sha256=8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3
+53854.0 scene: begin tick=64000 sceneTick=74320
+53873.8 scene: setInstances draws=450 markers=32 playerDraws=3 propDraws=87 playerBudget=3 propBudget=87
+53873.8 scene: weaponAttach on=1 held=3 drawn=3 poseMissing=0 overBudget=0 refused=0 noHoldPoint=0 noWorldMesh=0 skippedStandalone=3 firstRefusal=- refusedNoDraw=0 refusedInactive=0 slotMissing=0 slotMissingFirst=-
+53873.8 attach: meshSource supplied=6 refused=0 meshes=23 resupply=0
+53873.8 animsum: tick=73961 players=3 moving=3 idle=0 advanced=0 skipped=0 maxDeltaCycle=0.000000
+53873.1 weaponAttach: class=CTFPlayer ent=5 sceneTick=73961 serverTick=73961 source=bone bone=21 body=models/player/demo.mdl weaponEnt=744 weaponClass=CTFPipebombLauncher weapon=models/weapons/c_models/c_stickybomb_launcher/c_stickybomb_launcher.mdl worldIndex=208 family=1 boneAt=7.7,-13.1,52.1 holdAt=7.7,-13.1,52.1
+53873.3 weaponAttach: class=CTFPlayer ent=13 sceneTick=73961 serverTick=73961 source=bone bone=19 body=models/player/medic.mdl weaponEnt=535 weaponClass=CWeaponMedigun weapon=models/weapons/c_models/c_medigun/c_medigun.mdl worldIndex=217 family=0 boneAt=4.0,-11.4,53.2 holdAt=4.0,-11.4,53.2
+53873.4 weaponAttach: class=CTFPlayer ent=15 sceneTick=73961 serverTick=73961 source=attachment bone=23 body=models/player/scout.mdl weaponEnt=188 weaponClass=CTFScatterGun weapon=models/weapons/c_models/c_scattergun.mdl worldIndex=201 family=1 boneAt=2.3,-0.7,47.2 holdAt=2.3,-0.7,47.2
+frame: size=1264x681 pinned=1280x720
+frame: bmp=attached.bmp sha256=46b0f755df7687eba2e32a58fed418f764e8302e06396e04b05c142dd2a61777
+frame: product sha256=3dbc43c772bf96a2d3d76b42917734bf54b1b93cbdf959d2bcf3da29af00fc9d
 frame: request demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem tick=64000 speed=8 camera=4529.4,-2001.4,-30.0,4.1,0.0 flags=--player-animation --player-weapon-attach on

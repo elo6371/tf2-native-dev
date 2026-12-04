@@ -1,0 +1,5 @@
+ native/include/entity_model.h      | 44 +++++++++++++++---
+ native/src/entity_model.cpp        | 40 ++++++++++------
+ native/src/main.cpp                | 93 ++++++++++++++++++++++++++++++++++++--
+ native/tools/weapon_body_probe.cpp | 15 ++++--
+ 4 files changed, 165 insertions(+), 27 deletions(-)

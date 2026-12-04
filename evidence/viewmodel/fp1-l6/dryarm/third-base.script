@@ -1,0 +1,7 @@
+tick 1200
+pause
+jump 1
+snapshot third-base
+capture D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/dryarm/third-base.bmp
+frames 2
+quit

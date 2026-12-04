@@ -1,0 +1,22 @@
+pause
+seek 600
+frames 2
+snapshot bagel-600
+capture D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp1/bagel-600.bmp
+frames 2
+seek 1200
+frames 2
+snapshot bagel-1200
+capture D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp1/bagel-1200.bmp
+frames 2
+seek 1800
+frames 2
+snapshot bagel-1800
+capture D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp1/bagel-1800.bmp
+frames 2
+seek 2400
+frames 2
+snapshot bagel-2400
+capture D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp1/bagel-2400.bmp
+frames 2
+quit

@@ -1,0 +1,20 @@
+L5 retry pre-start 2026-11-26 12:44:05
+df:
+D:\        586G 577G  9.9G  99% D:\
+obj0:
+ls: cannot access 'native/build-nmake/CMakeFiles/tf2_demo_native.dir/src/main.cpp.obj': No such file or directory
+zero-objs:
+scriptsha:
+7012e21664f7472e8723965e7f31fdfc6a01a0b1a56f4ca7268bc37238e00ca3  .scratch/a1d/a1d3-item1-run.sh
+patchsha:
+9eb6708c26f9fddbe877a1a2ac30a1be51f2f4f05fef17bee2040a071e12e348  .scratch/a1d/a1d3-item1-main.cpp.patch
+head:
+054fb628 D78: no --capture-tick captures the first frame (sentinel -1)
+main:
+lock:
+FREE
+queue=head=
+reservation=none
+product_processes=0
+procs:
+none

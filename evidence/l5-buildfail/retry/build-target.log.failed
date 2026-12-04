@@ -1,0 +1,15 @@
+[  0%] build identity: content hash -> generated/tf2_build_stamp.cpp, provenance -> generated/tf2_build_stamp.identity
+-- build identity: content=39835a2d89e68c4233b77aa8756dddebeddcc2b1ebfaedf6564590687650b618 method=git-clean-v1 inputs untracked=0/0 ignored=0/0 generated=2 tree=054fb628104b epoch=1795665866 dirty=1/1560 stamp=unchanged
+[  0%] Built target tf2_build_stamp
+[ 63%] Built target tf2_core
+[ 63%] Building CXX object CMakeFiles/tf2_demo_native.dir/src/main.cpp.obj
+main.cpp
+D:\TF2_Native_Worktrees\t117-merge\native\src\main.cpp(18453): error C3490: 鐢变簬姝ｅ湪閫氳繃甯搁噺瀵硅薄璁块棶鈥渙verlayRowsHash鈥濓紝鍥犳鏃犳硶瀵瑰叾杩涜淇敼
+NMAKE : fatal error U1077: “"C:\Program Files\CMake\bin\cmake.exe" -E cmake_cl_compile_depends --dep-file=CMakeFiles\tf2_demo_native.dir\src\main.cpp.obj.d --working-dir=D:\TF2_Native_Worktrees\t117-merge\native\build-nmake --filter-prefix="注意: 包含文件:  " -- "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\cl.exe" @C:\Users\ADMINI~1\AppData\Local\Temp\nm1E0C.tmp”: 返回代码“0x2”
+Stop.
+NMAKE : fatal error U1077: “"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\nmake.exe" -s -f CMakeFiles\tf2_demo_native.dir\build.make /nologo -SL                 CMakeFiles\tf2_demo_native.dir\build”: 返回代码“0x2”
+Stop.
+NMAKE : fatal error U1077: “"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\nmake.exe" -s -f CMakeFiles\Makefile2 /nologo -SL                 CMakeFiles\tf2_demo_native.dir\all”: 返回代码“0x2”
+Stop.
+NMAKE : fatal error U1077: “"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\nmake.exe" -s -f CMakeFiles\Makefile2 /nologo -LS                 tf2_demo_native”: 返回代码“0x2”
+Stop.

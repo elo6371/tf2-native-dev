@@ -1,0 +1,294 @@
+diff --git a/native/include/entity_model.h b/native/include/entity_model.h
+index 8d8f8534..5c404285 100644
+--- a/native/include/entity_model.h
++++ b/native/include/entity_model.h
+@@ -143,14 +143,45 @@ ObserverFocusResolution resolveObserverFocus(
+ // DT_BaseViewModel carries m_nSequence and m_flPlaybackRate and does NOT carry
+ // m_flCycle, so `hasSequence` and `hasCycle` are independent answers and one
+ // "animation state present" flag would hide exactly the finding that matters.
++// FP-1 (2026-11-26): whose ViewModel the first-person pass may draw.
++//
++// Source answers the question twice, once per recipient kind, and both answers
++// reduce to "the player the camera stands in":
++//   [S] game/client/c_baseviewmodel.cpp:262-266 -- under HLTV, draw only when the
++//       camera is in eye and its primary target is this entity's owner;
++//   [S] game/server/baseviewmodel.cpp:85-88 -- under HLTV/Replay the server sends
++//       every ViewModel in the recipient's PVS (FL_EDICT_PVSCHECK), so the client
++//       is the only place that decides which one is drawn.
++// The other branch ([S] c_baseviewmodel.cpp:274-277, BaseClass::ShouldDraw) is
++// the local player's first person, the same "camera inside a player" answer.
++//
++// KEPT AS A VALUE, resolved by the caller from the camera. The lookup used to
++// read svc_SetView itself; an STV recording carries every player's ViewModel and
++// names no view entity, so that rule could only ever say "none".
++enum class ViewModelOwnerSource {
++  None = 0,
++  InEyeCamera,  // the camera stands inside this player (STV in-eye or POV first person)
++  SetView,      // no camera owner; fall back to the entity svc_SetView named (legacy path)
++};
++
++const char* viewModelOwnerSourceName(ViewModelOwnerSource source);
++
++struct ViewModelOwnerResolution {
++  bool known = false;
++  std::int32_t entity = -1;
++  ViewModelOwnerSource source = ViewModelOwnerSource::None;
++  std::string reason;
++};
++
+ struct ViewModelEntityLookup {
+-  bool viewEntityKnown = false;
+-  std::uint32_t viewEntity = 0;
++  bool ownerKnown = false;
++  std::int32_t ownerEntity = -1;
++  ViewModelOwnerSource ownerSource = ViewModelOwnerSource::None;
+   // How many entities in the snapshot are ViewModel entities at all, and how many
+-  // of those name the view entity in m_hOwner. Both are work counts: "no entity
+-  // was found" has to be distinguishable from "nothing was looked at".
++  // of those name the owner in m_hOwner. Both are work counts: "no entity was
++  // found" has to be distinguishable from "nothing was looked at".
+   std::size_t viewModelEntitiesSeen = 0;
+-  std::size_t candidatesOwnedByViewEntity = 0;
++  std::size_t candidatesOwnedByOwner = 0;
+   ViewModelAnimationInput input;
+   // Which rule chose the entity, or why none was chosen.
+   std::string reason;
+@@ -159,8 +190,7 @@ struct ViewModelEntityLookup {
+ ViewModelEntityLookup findViewModelAnimationInput(
+   const std::vector<EntityState>& statesByIndex,
+   const std::vector<ServerClassSchema>& classSchemas,
+-  bool viewEntityKnown,
+-  std::uint32_t viewEntity,
++  const ViewModelOwnerResolution& ownerResolution,
+   const std::unordered_map<std::uint16_t, std::string>& modelPrecache);
+ 
+ // Which weapon entity the ViewModel entity names, and which model the weapon's
+diff --git a/native/src/entity_model.cpp b/native/src/entity_model.cpp
+index aaf4a0ee..d83e14d7 100644
+--- a/native/src/entity_model.cpp
++++ b/native/src/entity_model.cpp
+@@ -297,22 +297,34 @@ ObserverFocusResolution resolveObserverFocus(
+   return result;
+ }
+ 
++const char* viewModelOwnerSourceName(ViewModelOwnerSource source) {
++  switch (source) {
++    case ViewModelOwnerSource::None: return "none";
++    case ViewModelOwnerSource::InEyeCamera: return "in-eye-camera";
++    case ViewModelOwnerSource::SetView: return "svc-set-view";
++  }
++  return "unknown";
++}
++
+ ViewModelEntityLookup findViewModelAnimationInput(
+     const std::vector<EntityState>& statesByIndex,
+     const std::vector<ServerClassSchema>& classSchemas,
+-    bool viewEntityKnown,
+-    std::uint32_t viewEntity,
++    const ViewModelOwnerResolution& ownerResolution,
+     const std::unordered_map<std::uint16_t, std::string>& modelPrecache) {
+   ViewModelEntityLookup lookup;
+-  lookup.viewEntityKnown = viewEntityKnown;
+-  lookup.viewEntity = viewEntity;
+-  if (!viewEntityKnown) {
+-    // Without svc_SetView there is no principled way to choose between the
+-    // snapshot's ViewModel entities, so nothing is chosen and the caller is told
+-    // which of the two failures this is rather than handed an arbitrary one.
+-    lookup.reason = "svc_SetView did not name a view entity";
++  lookup.ownerKnown = ownerResolution.known;
++  lookup.ownerEntity = ownerResolution.entity;
++  lookup.ownerSource = ownerResolution.source;
++  if (!ownerResolution.known) {
++    // FP-1: neither the camera nor svc_SetView named a player, so nothing is
++    // chosen and the caller is told which failure this is rather than handed an
++    // arbitrary ViewModel entity from the snapshot.
++    lookup.reason = ownerResolution.reason.empty()
++      ? "no ViewModel owner: the camera is not in eye and svc_SetView named no view entity"
++      : ownerResolution.reason;
+     return lookup;
+   }
++  const std::uint32_t viewEntity = static_cast<std::uint32_t>(ownerResolution.entity);
+   std::vector<std::int32_t> viewModelClassIds;
+   for (const auto& schema : classSchemas) {
+     if (isViewModelClassName(schema.name)) {
+@@ -359,7 +371,7 @@ ViewModelEntityLookup findViewModelAnimationInput(
+     // slot, and that limit is stated rather than worked around.
+     if (!hasOwner || owner <= 0) continue;
+     if ((static_cast<std::uint32_t>(owner) & kEntityHandleIndexMask) != viewEntity) continue;
+-    ++lookup.candidatesOwnedByViewEntity;
++    ++lookup.candidatesOwnedByOwner;
+     bool hasWeapon = false;
+     const std::int64_t weapon = readIntSlot(state, "m_hWeapon", hasWeapon);
+     bool hasViewModelIndex = false;
+@@ -399,7 +411,7 @@ ViewModelEntityLookup findViewModelAnimationInput(
+   if (bestIndex < 0) {
+     lookup.reason = lookup.viewModelEntitiesSeen == 0
+       ? "the snapshot holds no ViewModel entity"
+-      : "no ViewModel entity names the view entity in m_hOwner";
++      : "no ViewModel entity names the owner in m_hOwner";
+     return lookup;
+   }
+   const auto& state = statesByIndex[static_cast<std::size_t>(bestIndex)];
+@@ -428,13 +440,13 @@ ViewModelEntityLookup findViewModelAnimationInput(
+   lookup.input.cycle = hasCycle ? static_cast<float>(cycle) : 0.0f;
+   lookup.input.entityModelPath = bestModelPath;
+   if (bestHasModel && bestWeaponMatches) {
+-    lookup.reason = "the viewmodel entity with a model that holds the view entity's active weapon";
++    lookup.reason = "the viewmodel entity with a model that holds the owner's active weapon";
+   } else if (bestHasModel) {
+     lookup.reason = "the viewmodel entity with a resolvable model and the lowest m_nViewModelIndex";
+   } else if (bestWeaponMatches) {
+-    lookup.reason = "the viewmodel entity holding the view entity's active weapon; no candidate has a resolvable model";
++    lookup.reason = "the viewmodel entity holding the owner's active weapon; no candidate has a resolvable model";
+   } else {
+-    lookup.reason = "the lowest m_nViewModelIndex among the entities the view entity owns; no candidate has a resolvable model";
++    lookup.reason = "the lowest m_nViewModelIndex among the entities the owner owns; no candidate has a resolvable model";
+   }
+   return lookup;
+ }
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index 54ad86f1..bc6f6342 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -1685,6 +1685,52 @@ void firstPersonGate(tf2::native::Renderer& renderer) {
+   }
+ }
+ 
++// FP-1 (2026-11-26): who owns the ViewModel the first-person pass draws.
++//
++// Source decides this on the CLIENT, from the camera, and the server has already
++// sent every candidate: [S] game/server/baseviewmodel.cpp:85-88 transmits all
++// ViewModels in an HLTV/Replay recipient's PVS (FL_EDICT_PVSCHECK), and
++// [S] game/client/c_baseviewmodel.cpp:262-266 draws one only when the camera is
++// in eye and its primary target owns it. The non-HLTV branch (274-277,
++// BaseClass::ShouldDraw) is the local player's first person -- the same answer.
++//
++// The world pass already resolved "the camera stands in this player" into
++// g_spectateCameraHiddenEntity (see firstPersonGate above). Reusing that value
++// is the point: a second derivation could draw one player's gun while hiding a
++// different player's body. svc_SetView remains only as the fallback for callers
++// that draw a ViewModel without the first-person latch (the --viewmodel gates),
++// because those runs have no in-eye camera and their pinned frames must not move.
++tf2::native::ViewModelOwnerResolution resolveViewModelOwner(
++    const tf2::native::DemoNetworkSummary& summary) {
++  tf2::native::ViewModelOwnerResolution owner;
++  // Only under the latch. Without it, the explicit --viewmodel gates keep the
++  // svc_SetView rule they shipped with, so their pinned frames cannot move; the
++  // latch is what asks for "draw only when the camera stands in the player",
++  // and FP-1 extends that same question to STV recordings.
++  const bool cameraStandsInPlayer = tf2::native::main_internal::g_cliFirstPerson
++    && !g_debugCamera
++    && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
++    && g_spectateCameraHiddenEntity >= 0;
++  if (cameraStandsInPlayer) {
++    owner.known = true;
++    owner.entity = g_spectateCameraHiddenEntity;
++    owner.source = tf2::native::ViewModelOwnerSource::InEyeCamera;
++    owner.reason = "the camera stands inside this player";
++    return owner;
++  }
++  if (!tf2::native::main_internal::g_cliFirstPerson && summary.setViewCount > 0) {
++    owner.known = true;
++    owner.entity = static_cast<std::int32_t>(summary.lastViewEntity);
++    owner.source = tf2::native::ViewModelOwnerSource::SetView;
++    owner.reason = "the camera is not in eye; svc_SetView named the view entity";
++    return owner;
++  }
++  owner.reason = tf2::native::main_internal::g_cliFirstPerson
++    ? "camera-mode: the camera is not standing inside a player"
++    : "camera-mode: the camera is not standing inside a player and svc_SetView named no view entity";
++  return owner;
++}
++
+ // P4 (2026-11-22) --gameplay-fx: the reading of the newest scene tick, kept so
+ // the per-frame first-person glow and the per-scene draw list read the same
+ // answer. Nothing here runs without the switch.
+@@ -17236,17 +17282,58 @@ bool outlineVertexExtent = false;
+       // snapshot said, and a failure in any of them leaves the bind pose in place
+       // rather than a half-applied pose. viewmodel.h carries the order.
+       if (viewModelRequested) {
++        // FP-1: the owner comes from the camera, not from svc_SetView. An STV
++        // recording carries every player's ViewModel and names no view entity,
++        // so the old rule could only ever answer "none" there; the in-eye camera
++        // is the rule [S] c_baseviewmodel.cpp:262-266 actually states.
++        const tf2::native::ViewModelOwnerResolution vmOwner =
++          resolveViewModelOwner(demoNetworkSummary);
+         const auto lookup = tf2::native::findViewModelAnimationInput(
+-          currentEntityStates, demoNetworkSummary.serverClassSchemas,
+-          demoNetworkSummary.setViewCount > 0, demoNetworkSummary.lastViewEntity,
++          currentEntityStates, demoNetworkSummary.serverClassSchemas, vmOwner,
+           demoNetworkSummary.modelPrecache);
++        // FP-1 trace contract (2026-11-26 L6 acceptance): one line per distinct
++        // scene answer, shaped `viewmodel: drawn=.. reason=..`. drawn is this
++        // pass's decision; reason is why it did not draw, and the three refusals
++        // stay separate because they have different repairs: camera-mode (the
++        // first-person latch is on but the camera is not in eye), no-viewmodel-
++        // entity (the owner is known, the snapshot holds none of its ViewModels)
++        // and the lookup's own refusal. Without the first-person latch the
++        // explicit --viewmodel gates still draw in third person, unchanged.
++        {
++          const bool passHeld = tf2::native::main_internal::g_cliFirstPerson
++            && vmOwner.source != tf2::native::ViewModelOwnerSource::InEyeCamera;
++          const bool drawn = lookup.input.entityPresent && !passHeld;
++          const char* reason = "-";
++          if (!drawn) {
++            if (passHeld) {
++              reason = "camera-mode";
++            } else if (vmOwner.known && !lookup.input.entityPresent) {
++              reason = "no-viewmodel-entity";
++            } else {
++              reason = !lookup.reason.empty() ? lookup.reason.c_str() : vmOwner.reason.c_str();
++            }
++          }
++          char fp1Line[640];
++          std::snprintf(fp1Line, sizeof(fp1Line),
++            "viewmodel: drawn=%d owner=%d source=%s entity=%d model=%s reason=%s",
++            drawn ? 1 : 0, static_cast<int>(vmOwner.known ? vmOwner.entity : -1),
++            tf2::native::viewModelOwnerSourceName(vmOwner.source),
++            lookup.input.entityIndex,
++            lookup.input.entityModelPath.empty() ? "-" : lookup.input.entityModelPath.c_str(),
++            reason);
++          static std::string lastFp1Line;
++          if (lastFp1Line != fp1Line) {
++            lastFp1Line = fp1Line;
++            traceFmt("%s", fp1Line);
++          }
++        }
+         // The proof's own inputs, read here rather than taken on trust from the
+         // lookup's selection. `rankPropertyCandidates` returns the selection
+         // rule's own ordering (entity_model.h), so the value read is the value
+         // the rule would have chosen -- a hand-rolled suffix match in this file
+         // would be a second rule, free to drift from the first.
+         tf2::native::ViewModelAnimationInput animationInput = lookup.input;
+-        animationInput.viewEntity = static_cast<int>(lookup.viewEntity);
++        animationInput.viewEntity = static_cast<int>(lookup.ownerEntity);
+         if (lookup.input.entityPresent
+             && lookup.input.entityIndex >= 0
+             && static_cast<std::size_t>(lookup.input.entityIndex) < currentEntityStates.size()) {
+diff --git a/native/tools/weapon_body_probe.cpp b/native/tools/weapon_body_probe.cpp
+index e2577a2d..6bc5f98b 100644
+--- a/native/tools/weapon_body_probe.cpp
++++ b/native/tools/weapon_body_probe.cpp
+@@ -874,10 +874,19 @@ DemoCase runDemo(const std::string& demoPath, std::int64_t tick) {
+   result.snapshot = true;
+   // The same selection the product makes: the entity the demo's own m_hOwner
+   // pairing points at, found by the product's own rule rather than repeated
+-  // here.
++  // here. The probe has no camera, so it states the svc_SetView fallback the
++  // tool has always used as a ViewModelOwnerResolution -- the selection result is
++  // unchanged; only the rule's input is now named.
++  tf2::native::ViewModelOwnerResolution owner;
++  owner.known = summary.setViewCount > 0;
++  owner.entity = owner.known ? static_cast<std::int32_t>(summary.lastViewEntity) : -1;
++  owner.source = owner.known ? tf2::native::ViewModelOwnerSource::SetView
++                             : tf2::native::ViewModelOwnerSource::None;
++  if (!owner.known) {
++    owner.reason = "camera-mode: the probe has no camera and svc_SetView named no view entity";
++  }
+   const auto lookup = tf2::native::findViewModelAnimationInput(states,
+-    summary.serverClassSchemas, summary.setViewCount > 0, summary.lastViewEntity,
+-    summary.modelPrecache);
++    summary.serverClassSchemas, owner, summary.modelPrecache);
+   if (!lookup.input.entityPresent) {
+     result.reason = "no ViewModel entity was selected in this snapshot";
+     return result;

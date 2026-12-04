@@ -1,0 +1,4 @@
+# picked tick 600 (viewmodel line 830)
+# relay line 754 (delta -76)
+38989.3 spectate: camera relay target=3 eye=1227.5,-400.5,452.0 pitch=17.29 yaw=92.55 behind=0 offsetZ=68.0001 offsetSrc=netprop offsetTick=26668 offsetAge=0 life=0 obs=0 reason=applied
+39029.9 viewmodel: drawn=1 owner=3 source=in-eye-camera entity=160 model=models/weapons/c_models/c_soldier_arms.mdl reason=-

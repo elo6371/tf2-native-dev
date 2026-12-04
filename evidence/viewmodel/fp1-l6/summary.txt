@@ -1,0 +1,153 @@
+== POST-HOC summary regenerated 13:56 from the archived L6 evidence (the in-run block never ran: its python heredoc was missing its PY terminator)
+== exe
+b27cc353c1a61c2fbabaec1f7e8460c02cbcd3e6afd42f869be8b6c6923abeae  D:\TF2_Native_Worktrees\t117-merge\native\build-nmake\tf2_demo_native.exe
+71eae6a781b2d4b313b977ea67b64a1408df6abf20188a871fba46b49bee2abf  D:\TF2_Native_Worktrees\t117-merge\native\build-final\tf2_demo_native.exe
+dfabd54c1b67e68c32c3eaaec4dbee752c8d1940a93fc1af7b64270afd127daf  D:\TF2_Native_Worktrees\t117-merge\native\build-nmake\weapon_body_probe.exe
+{
+  "files": [
+    {
+      "file": "D:\\TF2_Native_Worktrees\\t117-merge\\native\\build-nmake\\tf2_demo_native.exe",
+      "bytes": 3776000,
+      "sections": [
+        {
+          "name": ".text",
+          "vsize": 3062820,
+          "vaddr": 4096,
+          "rawsize": 3063296,
+          "rawptr": 1024,
+          "sha256": "36379773fb95acba8409e09a0034a2f0ed82d31804ce1e5bd8283fb1da8f3314"
+        },
+        {
+          "name": ".rdata",
+          "vsize": 573360,
+          "vaddr": 3067904,
+          "rawsize": 573440,
+          "rawptr": 3064320,
+          "sha256": "512ca6c1acd54e147abd3cb98020dd1319f79707ca33d63fb8241cf87f7d59e1"
+        },
+        {
+          "name": ".data",
+          "vsize": 186900,
+          "vaddr": 3641344,
+          "rawsize": 35328,
+          "rawptr": 3637760,
+          "sha256": "401d7434e573eee73428a37babf9c642e46f8957fe80897d922bc673692516b9"
+        },
+        {
+          "name": ".pdata",
+          "vsize": 96768,
+          "vaddr": 3829760,
+          "rawsize": 96768,
+          "rawptr": 3673088,
+          "sha256": "a1d0bfa97e9cbe51a340c06c034ba1cc11672addcde2f3b1b9e6879adc11e94c"
+        },
+        {
+          "name": ".fptable",
+          "vsize": 256,
+          "vaddr": 3928064,
+          "rawsize": 512,
+          "rawptr": 3769856,
+          "sha256": "076a27c79e5ace2a3d47f9dd2e83e4ff6ea8872b3c2218f66c92b89b55f36560"
+        },
+        {
+          "name": ".rsrc",
+          "vsize": 480,
+          "vaddr": 3932160,
+          "rawsize": 512,
+          "rawptr": 3770368,
+          "sha256": "33d11718861467b0e9d52826756f930c24e025121c0f3a625bcc6d27a41fd3f4"
+        },
+        {
+          "name": ".reloc",
+          "vsize": 4972,
+          "vaddr": 3936256,
+          "rawsize": 5120,
+          "rawptr": 3770880,
+          "sha256": "ab999810b72938b3b11b30cd8cfc27de06cfffb02431509687866aecd11b70b8"
+        }
+      ]
+    },
+    {
+      "file": "D:\\TF2_Native_Worktrees\\t117-merge\\native\\build-final\\tf2_demo_native.exe",
+      "bytes": 3773952,
+      "sections": [
+        {
+          "name": ".text",
+          "vsize": 3061316,
+          "vaddr": 4096,
+          "rawsize": 3061760,
+          "rawptr": 1024,
+          "sha256": "579294a673bab9f1a75eb061239497886185e0de32941a3547a973f47dc1a409"
+        },
+        {
+          "name": ".rdata",
+          "vsize": 572784,
+          "vaddr": 3067904,
+          "rawsize": 572928,
+          "rawptr": 3062784,
+          "sha256": "607ce373dc13aac859ba82ebe2bb2e5ec7491236e2687e50871c13ddfb6067d5"
+        },
+        {
+          "name": ".data",
+          "vsize": 186868,
+          "vaddr": 3641344,
+          "rawsize": 35328,
+          "rawptr": 3635712,
+          "sha256": "4e8991d7ddb3a9dbf5fbc2d3bb18702f535f4d815b5c110a9076857ac3bb9850"
+        },
+        {
+          "name": ".pdata",
+          "vsize": 96708,
+          "vaddr": 3829760,
+          "rawsize": 96768,
+          "rawptr": 3671040,
+          "sha256": "ad55642d961373bf4e456ee6c4125f994cab6f55428953432bb2415d0cae722a"
+        },
+        {
+          "name": ".fptable",
+          "vsize": 256,
+          "vaddr": 3928064,
+          "rawsize": 512,
+          "rawptr": 3767808,
+          "sha256": "076a27c79e5ace2a3d47f9dd2e83e4ff6ea8872b3c2218f66c92b89b55f36560"
+        },
+        {
+          "name": ".rsrc",
+          "vsize": 480,
+          "vaddr": 3932160,
+          "rawsize": 512,
+          "rawptr": 3768320,
+          "sha256": "33d11718861467b0e9d52826756f930c24e025121c0f3a625bcc6d27a41fd3f4"
+        },
+        {
+          "name": ".reloc",
+          "vsize": 4976,
+          "vaddr": 3936256,
+          "rawsize": 5120,
+          "rawptr": 3768832,
+          "sha256": "0c50e1b793baf3db9ad3567741fe41822f750a711b31be970d65d28195719793"
+        }
+      ]
+    }
+  ],
+  "text_equal": false
+}
+== arms: bmp sha | last viewmodel | last snapshot
+-- tp-new beafc6a828bb39c647d1bd40d14ecc5bd1dbe2c5ece2b73a5769f921266f3c41
+    123536.3 viewmodel: drawn=1 owner=9 source=in-eye-camera entity=685 model=models/weapons/c_models/c_sniper_arms.mdl reason=-
+    124115.4 camera: snapshot label=D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp0/third-person.bmp valid=1 tick=1200 paused=1 mode=third-person demoView=0 fov=90.000000 focus=-0.618022,-0.266007,0.439298 yaw=0.000000 pitch=0.360000 dist=1.650000
+-- ff-new beafc6a828bb39c647d1bd40d14ecc5bd1dbe2c5ece2b73a5769f921266f3c41
+    122621.1 viewmodel: drawn=1 owner=9 source=in-eye-camera entity=685 model=models/weapons/c_models/c_sniper_arms.mdl reason=-
+    123166.3 camera: snapshot label=D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp0/free-look.bmp valid=1 tick=1200 paused=1 mode=free-look demoView=0 fov=90.000000 focus=-0.618022,-0.266007,0.439298 yaw=0.000000 pitch=0.360000 dist=1.650000
+-- orb-new 056f4aaaa075cb26dee885d716bc501b7799f00dac6056f3e938be6a97c24f74
+    123745.8 viewmodel: drawn=1 owner=9 source=in-eye-camera entity=685 model=models/weapons/c_models/c_sniper_arms.mdl reason=-
+    124370.2 camera: snapshot label=D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp0/orbit.bmp valid=1 tick=1200 paused=1 mode=third-person demoView=0 fov=90.000000 focus=-0.618022,-0.266007,0.439298 yaw=0.960000 pitch=0.600000 dist=1.650000
+-- bagel-probe ccc347a43f6c12bc27ddc74cf3011156d43fcb45c60c26e7d25105d885634f92
+    39029.9 viewmodel: drawn=1 owner=3 source=in-eye-camera entity=160 model=models/weapons/c_models/c_soldier_arms.mdl reason=-
+    40193.1 camera: snapshot label=D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/fp1/bagel-2400.bmp valid=1 tick=2400 paused=1 mode=first-person demoView=1 fov=90.000000 focus=0.193270,-0.441535,0.220272 yaw=0.000000 pitch=0.360000 dist=1.650000
+== off (new vs baseline, same tick)
+off-a new=83dfd49accd32302aff05416061cc7796f2ae55aed7bd6d683f3cc03132bcda1 base=83dfd49accd32302aff05416061cc7796f2ae55aed7bd6d683f3cc03132bcda1 equal=True
+off-b new=f96623a0f2e8ff1c9fa0902134256bc860a9c1c6ed44732ae372cdf91c83d065 base=f96623a0f2e8ff1c9fa0902134256bc860a9c1c6ed44732ae372cdf91c83d065 equal=True
+== A2 stability: A2-STABILITY=identical run2_sha=beafc6a828bb39c647d1bd40d14ecc5bd1dbe2c5ece2b73a5769f921266f3c41
+== a1fix: ['[a1fix] A1FIX-PASS last viewmodel line 1187 after seek 1074, jump 1064', '[a1fix] A1FIX_RESULT=PASS clock 13:52:44']
+== owner PNGs: 

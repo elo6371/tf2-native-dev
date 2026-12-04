@@ -1,0 +1,5 @@
+probe tick=600 39029.9 viewmodel: drawn=1 owner=3 source=in-eye-camera entity=160 model=models/weapons/c_models/c_soldier_arms.mdl reason=-
+probe tick=1200 39029.9 viewmodel: drawn=1 owner=3 source=in-eye-camera entity=160 model=models/weapons/c_models/c_soldier_arms.mdl reason=-
+probe tick=1800 39029.9 viewmodel: drawn=1 owner=3 source=in-eye-camera entity=160 model=models/weapons/c_models/c_soldier_arms.mdl reason=-
+probe tick=2400 39029.9 viewmodel: drawn=1 owner=3 source=in-eye-camera entity=160 model=models/weapons/c_models/c_soldier_arms.mdl reason=-
+PICKED_TICK=600

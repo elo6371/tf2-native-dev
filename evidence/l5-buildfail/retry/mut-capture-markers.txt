@@ -1,0 +1,2 @@
+152116.2 capture: armed requested=64161 frame_tick=64161 frames=5252
+152136.2 capture: frame width=1904 height=1041 dpi=96

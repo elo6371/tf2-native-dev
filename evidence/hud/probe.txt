@@ -72,4 +72,18 @@ ok bom-is-reported
 scale.49=50 scale.50=50 scale.100=100 scale.200=200 scale.201=200
 ok scale-is-clamped-to-the-contract-window
 ok scale-range-boundaries-are-exact
+ok narrow-client-places-the-panel
+narrow.panel x=8 y=12 w=104 h=160
+ok narrow-client-clamps-width
+ok narrow-client-keeps-height
+ok frame-horizontal-edges-follow-width
+ok frame-side-edges-follow-height
+ok frame-bottom-edge-follows-height
+ok frame-right-edge-follows-width
+ok point-below-formed-width-is-inside-the-height
+ok point-past-the-height-is-outside
+ok point-past-the-width-is-outside
+ok short-client-clamps-height
+ok short-client-keeps-width
+ok anchored-gap-is-not-available-height
 hud_probe.failures=0

@@ -1,0 +1,9 @@
+pause
+seek 1200
+frames 2
+reset-view
+frames 1
+freefly on
+save-bookmark 1 L6 third
+save-settings
+quit

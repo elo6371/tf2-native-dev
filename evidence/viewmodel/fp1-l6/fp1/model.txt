@@ -1,0 +1,1 @@
+model=models/weapons/c_models/c_soldier_arms.mdl

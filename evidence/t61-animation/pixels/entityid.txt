@@ -1,11 +1,13 @@
-LEDGER lines=96 distinct-ids=96
+LEDGER lines=95 distinct-ids=95
 PICKS  models=8
-MASK   distinct-ids=3 pixels=5573
-SUBJECT id=96 ent=5 model=models/player/demo.mdl state=moving seq=147 label=run_PRIMARY pixels=4383
-VISIBLE players=1 props=2
-JOIN   subject matches its own pick: models/player/demo.mdl moving seq=147 label=run_PRIMARY
-DRAWN  1 skinned player instance(s) report their own pick (0 not skinned, not judged)
-SAMPLE 31 per-entity sample line(s), each matching its own model pick
-MOTION subject=96 over-mask=4383 differ=3794 share=86.56%
-DECODED id=96 ent=5 model=models/player/demo.mdl state=moving seq=147 label=run_PRIMARY
+MASK   distinct-ids=4 pixels=7078
+SUBJECT id=92 ent=5 model=models/player/demo.mdl state=moving layer=crouchwalk seq=100 label=crouch_PRIMARY pixels=3709
+VISIBLE players=1 props=3
+JOIN   subject matches its own pick: models/player/demo.mdl moving layer=crouchwalk seq=100 label=crouch_PRIMARY
+DRAWN  2 skinned player instance(s) report their own pick (0 not skinned, not judged)
+SAMPLE 37 per-entity sample line(s), each matching its own model pick
+MOTION subject=92 over-mask=3709 differ=3582 share=96.58%
+BODIES drawn player bodies on screen:
+BODY id=92 ent=5 model=models/player/demo.mdl state=moving seq=100 label=crouch_PRIMARY pixels=3709 differ=3582 share=96.58%
+DECODED id=92 ent=5 model=models/player/demo.mdl state=moving seq=100 label=crouch_PRIMARY
 ENTITY-ID=PASS

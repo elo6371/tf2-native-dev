@@ -1,0 +1,17 @@
+[  0%] build identity: content hash -> generated/tf2_build_stamp.cpp, provenance -> generated/tf2_build_stamp.identity
+-- build identity: content=b4543e3b8dcd14861b2d96e0356da996e4dfed01c19d2b5d91e8683069a3bf02 method=git-clean-v1 inputs untracked=0/0 ignored=0/0 generated=2 tree=054fb628104b epoch=1795665866 dirty=1/1556 stamp=unchanged
+[  0%] Built target tf2_build_stamp
+[ 63%] Built target tf2_core
+[ 63%] Building CXX object CMakeFiles/tf2_demo_native.dir/generated/tf2_build_stamp.cpp.obj
+tf2_build_stamp.cpp
+[ 63%] Linking CXX executable tf2_demo_native.exe
+LINK: command "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\link.exe /nologo @CMakeFiles\tf2_demo_native.dir\objects1.rsp /out:tf2_demo_native.exe /implib:tf2_demo_native.lib /pdb:D:\TF2_Native_Worktrees\t117-merge\native\build-nmake\tf2_demo_native.pdb /version:0.0 /machine:x64 /INCREMENTAL:NO /subsystem:windows /Brepro /DYNAMICBASE /NXCOMPAT tf2_core.lib d3d11.lib dxgi.lib d3dcompiler.lib user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib winmm.lib msacm32.lib bcrypt.lib psapi.lib comctl32.lib comdlg32.lib windowscodecs.lib dwrite.lib mfplat.lib mfreadwrite.lib mfuuid.lib ole32.lib kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib /MANIFEST:EMBED,ID=1" failed (exit code 1136) with the following output:
+CMakeFiles\tf2_demo_native.dir\src\main.cpp.obj : fatal error LNK1136: 鏃犳晥鎴栨崯鍧忕殑鏂囦欢
+NMAKE : fatal error U1077: “"C:\Program Files\CMake\bin\cmake.exe" -E vs_link_exe --msvc-ver=1944 --intdir=CMakeFiles\tf2_demo_native.dir --rc="C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\rc.exe" --mt="C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\mt.exe" --manifests -- "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\link.exe" /nologo @CMakeFiles\tf2_demo_native.dir\objects1.rsp @C:\Users\ADMINI~1\AppData\Local\Temp\nmE1E0.tmp”: 返回代码“0xffffffff”
+Stop.
+NMAKE : fatal error U1077: “"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\nmake.exe" -s -f CMakeFiles\tf2_demo_native.dir\build.make /nologo -SL                 CMakeFiles\tf2_demo_native.dir\build”: 返回代码“0x2”
+Stop.
+NMAKE : fatal error U1077: “"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\nmake.exe" -s -f CMakeFiles\Makefile2 /nologo -SL                 CMakeFiles\tf2_demo_native.dir\all”: 返回代码“0x2”
+Stop.
+NMAKE : fatal error U1077: “"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\nmake.exe" -s -f CMakeFiles\Makefile2 /nologo -LS                 tf2_demo_native”: 返回代码“0x2”
+Stop.

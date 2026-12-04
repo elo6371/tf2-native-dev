@@ -1,0 +1,6 @@
+capture: fov source=settings.worldFov horizontal=90.0000 vertical=73.7398 rule=sourceHorizontalFovToVertical aspect=1.856094 near=0.0006 far=100.0000
+capture: camera eye=(-0.2000,0.0567,0.4224) forward=(0.997447,0.000000,-0.071413) hflip=1 vfov=73.7398 aspect=1.856094 worldCenter=(3071.9985,-512.0000) worldMinZ=-2048.0000 worldScale=0.000146
+capture: lights enabled=0 sun=1 uploaded=0 declared=204 rejected=0 sunIntensity=1.000 ambientIntensity=0.450
+capture: model-lighting arm=0 trace=0 sunPresent=1 sun=(0.819,-0.574,-0.000) intensity=1.500 sky=(1.314,1.315,1.224) ground=(0.997,0.988,0.906) side=(1.200,1.194,1.101)
+capture: leaf-ambient arm=0 slots=0 instances=387 withCube=0 withCubeEmpty=0 noCubeInLeaf=0 outsideLeaf=0 noLump=0 notAsked=0 requests=0 identity=n/a traceTick=30001 tracePrinted=0 traceSkipped=0
+capture: sky drew=1 farplane=1 dedicated=1 sky3d_enabled=0 sky3d_present=1 sky3d_triangles=0 sky3d_drawn=0 cluster=9

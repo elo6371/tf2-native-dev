@@ -1,24 +1,24 @@
 LEDGER lines=95 distinct-ids=95
 PICKS  models=8
 MASK   distinct-ids=3 pixels=7544
-SUBJECT id=94 ent=5 model=models/player/demo.mdl state=moving seq=147 label=run_PRIMARY pixels=4438
+SUBJECT id=94 ent=5 model=models/player/demo.mdl state=moving layer=- seq=147 label=run_PRIMARY pixels=4438
 VISIBLE players=1 props=2
-JOIN   subject matches its own pick: models/player/demo.mdl moving seq=147 label=run_PRIMARY
+JOIN   subject matches its own pick: models/player/demo.mdl moving layer=- seq=147 label=run_PRIMARY
 DRAWN  2 skinned player instance(s) report their own pick (0 not skinned, not judged)
 SAMPLE 24 per-entity sample line(s), each matching its own model pick
-MOTION subject=94 over-mask=4438 differ=3703 share=83.44%
+MOTION subject=94 over-mask=4438 differ=3608 share=81.30%
 BODIES drawn player bodies on screen:
-BODY id=94 ent=5 model=models/player/demo.mdl state=moving seq=147 label=run_PRIMARY pixels=4438 differ=3703 share=83.44%
+BODY id=94 ent=5 model=models/player/demo.mdl state=moving seq=147 label=run_PRIMARY pixels=4438 differ=3608 share=81.30%
 DECODED id=94 ent=5 model=models/player/demo.mdl state=moving seq=147 label=run_PRIMARY
 ENTITY-ID=PASS
 frame: class=demo ent=5 tick=64161
-frame: bmp animated sha256=5b7ebb2b41c8bd287e41c044f6d9e0d13e13b8c0c7ea3b851ef709a5a953b336
+frame: bmp animated sha256=6028d9276a523f47bd88c4c60293a3e4e10bf1b05f4b443c6089e78bc7700af5
 frame: bmp identity sha256=f1653219ac2c5d0bbc70f4ca0478cc89e24f865994c8b917435043b55aab002f
 frame: bmp identity-2 sha256=f1653219ac2c5d0bbc70f4ca0478cc89e24f865994c8b917435043b55aab002f
 frame: bmp off sha256=040154726f20aabb6b56c9a2b6bf692976bf890bb55f3573e40812b71aa4be4b
 frame: identity capture twice byte-identical=yes
 frame: phase identity=maxDeltaCycle=0.838676 identity-2=maxDeltaCycle=0.838676 animated=maxDeltaCycle=0.838676 off=n/a
-frame: product sha256=8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3
+frame: product sha256=3dbc43c772bf96a2d3d76b42917734bf54b1b93cbdf959d2bcf3da29af00fc9d
 frame: request demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem
 frame: request tick=64161 speed=8
 frame: request camera=5363.8,-1102.1,5.9,4.1,0.0

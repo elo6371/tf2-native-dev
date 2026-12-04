@@ -1,0 +1,20 @@
+[a1fix] preflight hostlock: LOCKED owner=viewmodel-clock heartbeat_age=0s;queue=head=;reservation=none;product_processes=0
+[a1fix] preflight process count: tf2_demo_native.exe=0 (0 required; UNKNOWN refuses)
+[a1fix] preflight ok exe=b27cc353c1a61c2fbabaec1f7e8460c02cbcd3e6afd42f869be8b6c6923abeae tree clean clock 13:50:39
+pause
+jump 1
+seek 1200
+frames 2
+snapshot a1fix
+capture D:/TF2_Native_Worktrees/t117-merge/evidence/viewmodel/fp1-l6/a1fix/a1fix.bmp
+frames 2
+quit
+[a1fix] run rc=0 clock 13:52:44
+[a1fix] bmp sha=dcdf063e82039fc63f1f10575f6da6142f7907fc71979d3ef1664ad9a1ab1047
+[a1fix] modes:       2 mode=      10 mode=blended       1 mode=cull-back       1 mode=cutout       2 mode=disabled       2 mode=first-person       1 mode=interactive       5 mode=third-person 
+[a1fix] all viewmodel lines: 2
+121909.2 viewmodel: drawn=1 owner=9 source=in-eye-camera entity=685 model=models/weapons/c_models/c_sniper_arms.mdl reason=-
+122422.7 viewmodel: drawn=0 owner=-1 source=none entity=-1 model=- reason=camera-mode
+[a1fix] lines: jump=1064 seek=1074 last-viewmodel=1187
+[a1fix] A1FIX-PASS last viewmodel line 1187 after seek 1074, jump 1064
+[a1fix] A1FIX_RESULT=PASS clock 13:52:44
