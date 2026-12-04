@@ -1,42 +1,167 @@
-136835.8 scene: begin tick=63000 sceneTick=73320
-136835.8 scene: clock tick=63000 entryTick=63001 serverTick=73320 serverTickKnown=1
-136838.7 scene: snapshot status=1 stale=946 states=2048
-136838.7 scene: observer done
-136838.8 scene: hud fxDue=2029 drawable=1
-136842.4 scene: buildInstances=468 requests=454 states=2048 scanned=1594 classLookups=14 cap=256
-136848.2 anim: ent=2 model=models/player/soldier.mdl state=idle speed=0.000 rate=0.000000 cycle=0.632076 delta=0.000000 seq=10 label=AttackStand_PRIMARY advanced=0 origin=3640.0,-1764.5,-312.0
-136848.2 weaponAttach: class=CTFPlayer ent=2 source=attachment bone=24 body=models/player/soldier.mdl weaponEnt=573 weaponClass=CTFRocketLauncher weapon=models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl worldIndex=206 family=0 boneAt=23.8,53.3,7.8 holdAt=23.8,53.3,7.8
-136848.3 anim: ent=3 model=models/player/scout.mdl state=idle speed=0.000 rate=0.000000 cycle=0.985559 delta=0.000000 seq=9 label=AttackStand_PRIMARY advanced=0 origin=4457.3,-791.8,-54.2
-136848.3 weaponAttach: class=CTFPlayer ent=3 source=attachment bone=23 body=models/player/scout.mdl weaponEnt=523 weaponClass=CTFScatterGun weapon=models/weapons/c_models/c_scattergun.mdl worldIndex=201 family=0 boneAt=21.2,60.8,-6.0 holdAt=21.2,60.8,-6.0
-136848.3 anim: ent=4 model=models/player/demo.mdl state=idle speed=0.000 rate=0.000000 cycle=0.375913 delta=0.000000 seq=9 label=AttackStand_PRIMARY advanced=0 origin=4336.8,-704.3,-39.9
-136848.3 weaponAttach: class=CTFPlayer ent=4 source=bone bone=21 body=models/player/demo.mdl weaponEnt=509 weaponClass=CTFPipebombLauncher weapon=models/weapons/c_models/c_stickybomb_launcher/c_stickybomb_launcher.mdl worldIndex=208 family=0 boneAt=26.1,58.3,0.9 holdAt=26.1,58.3,0.9
-136848.4 anim: ent=5 model=models/player/demo.mdl state=idle speed=0.000 rate=0.000000 cycle=0.095862 delta=0.000000 seq=9 label=AttackStand_PRIMARY advanced=0 origin=3759.9,-1163.8,8.0
-136848.4 weaponAttach: class=CTFPlayer ent=5 source=bone bone=21 body=models/player/demo.mdl weaponEnt=744 weaponClass=CTFPipebombLauncher weapon=models/weapons/c_models/c_stickybomb_launcher/c_stickybomb_launcher.mdl worldIndex=208 family=1 boneAt=23.6,53.7,4.3 holdAt=23.6,53.7,4.3
-136848.4 anim: ent=6 model=models/player/medic.mdl state=idle speed=0.000 rate=0.000000 cycle=0.754945 delta=0.000000 seq=9 label=AttackStand_PRIMARY advanced=0 origin=3835.2,-1302.1,8.0
-136848.5 weaponAttach: class=CTFPlayer ent=6 source=bone bone=19 body=models/player/medic.mdl weaponEnt=760 weaponClass=CWeaponMedigun weapon=models/weapons/c_models/c_medigun/c_medigun.mdl worldIndex=217 family=1 boneAt=-5.6,41.6,2.2 holdAt=-5.6,41.6,2.2
-136848.5 anim: ent=7 model=models/player/heavy.mdl state=idle speed=0.000 rate=0.000000 cycle=0.708545 delta=0.000000 seq=16 label=AttackStand_SECONDARY advanced=0 origin=5046.5,-1737.6,40.0
-136848.5 weaponAttach: class=CTFPlayer ent=7 source=bone bone=19 body=models/player/heavy.mdl weaponEnt=428 weaponClass=CTFMinigun weapon=models/weapons/c_models/c_minigun/c_minigun.mdl worldIndex=203 family=0 boneAt=35.0,52.1,-1.5 holdAt=35.0,52.1,-1.5
-136848.5 anim: ent=8 model=models/player/soldier.mdl state=idle speed=0.000 rate=0.000000 cycle=0.797948 delta=0.000000 seq=10 label=AttackStand_PRIMARY advanced=0 origin=-951.4,94.6,-24.0
-136848.6 weaponAttach: class=CTFPlayer ent=8 source=attachment bone=24 body=models/player/soldier.mdl weaponEnt=300 weaponClass=CTFRocketLauncher weapon=models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.mdl worldIndex=432 family=0 boneAt=24.4,50.3,4.7 holdAt=24.4,50.3,4.7
-136848.6 anim: ent=9 model=models/player/soldier.mdl state=idle speed=0.000 rate=0.000000 cycle=0.438757 delta=0.000000 seq=10 label=AttackStand_PRIMARY advanced=0 origin=1703.6,75.2,-24.0
-136848.6 weaponAttach: class=CTFPlayer ent=9 source=attachment bone=24 body=models/player/soldier.mdl weaponEnt=214 weaponClass=CTFRocketLauncher weapon=models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.mdl worldIndex=432 family=0 boneAt=24.1,51.0,8.3 holdAt=24.1,51.0,8.3
-136848.7 weaponAttach: class=CTFPlayer ent=13 source=bone bone=19 body=models/player/medic.mdl weaponEnt=535 weaponClass=CWeaponMedigun weapon=models/weapons/c_models/c_medigun/c_medigun.mdl worldIndex=217 family=0 boneAt=-5.8,41.5,2.2 holdAt=-5.8,41.5,2.2
-136848.7 scene: PLAYER-MODEL-ASSERT=PASS tick=72374 checked=11 indexResolved=0 noIndex=11 classFallback=11 mismatched=0 unresolved=0 firstMismatch=-
-136848.7 animsum: tick=72374 players=11 moving=0 idle=11 advanced=0 skipped=0 maxDeltaCycle=0.000000
-136848.7 scene: setInstances draws=96 markers=32 playerDraws=11 propDraws=74 playerBudget=11 propBudget=74
-136848.7 budget: draw capacity=96 playerBudget=11 propBudgetAfterAttach=74 playerDrawn=11 propDrawn=74 attachReserved=11 attachDrawn=11 droppedPlayers=0 droppedProps=62
-136848.7 scene: weaponAttach on=1 held=11 drawn=11 poseMissing=0 overBudget=0 refused=0 noHoldPoint=0 noWorldMesh=0 skippedStandalone=10 firstRefusal=-
-136848.8 attach: meshSource supplied=1 refused=0 meshes=1 resupply=0
-136848.8 attach: coverage requested=77953 resolvedFromWorld=77952 uploaded=1 refused=0 retrySkipped=0 unresolvedPath=0 meshes=1
-136848.9 budget: instances capacity=96 submitted=96 accepted=95 slots=206 rejected=missingMesh:0,deferredNotResident:1,badMesh:0,nonFinite:0,budget:0
-136848.9 budget: meshTable capacity=96 resident=69 evictions=0 capacityRefusals=0 reuploads=0 resupply=0 residentByPriority=player:9,weapon:21,overlay:9,prop:24,firstPersonOnly:6
-136848.9 scene: entityRanges ranges=98 texturedRanges=98 texturedInstances=95 skinnedInstances=82 meshes=69 textures=271
-136848.9 scene: anim skinned=83 bindPose=2 matrices=1093 gpuSkin=82/1093 boneMismatch=38468 poseChanges=4218 targetInstances=2 targetPose=3 advances=4020 targetAdv=3 cycle=85912/79617 tick=72374 status=ok reason=AttackStand_PRIMARY
-136848.9 scene: animwitness any=models/player/scout.mdl ent=15 seq=9 frame=0/21 lf=0/0 poseChanges=184 seen=7815 target=models/weapons/c_models/c_spy_arms.mdl ent=289 seq=19 frame=10/11 lf=10/0 seen=593
-136848.9 scene: instances set
-136850.2 overlay: corpseFilter removed=9 samples=20 kept=11
-136850.3 scene: done
-136850.4 scene: camera mode=free-look target=0 follows=0 holds=0 freeze=7920 eye=3390.0,-1764.5,-254.0 pitch=4.10 yaw=0.00 src=debug
-136851.1 title: TF2 Demo Player - TF2 D��ޥ: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 104343, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: 242109 tris, lightmap: samples=2793687 faces=14988 tris=242283 bytes=5053536 state=source-equivalent tone=ldr-clamp atlas=4096x1331, mapmat: WOOD/WOOD_BRIDGE002, deps: base2=none bump=none, maptex: 1024x1024] playback=63000/64352 req=0 act=0 frame=pending fdelta=na speed=8.000000 rate=66.666669 anchorAbs=64352@51830590 forward playing HUD[tick=63000 demo=bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem state=playing camera=first-person error=none speed=8.000000 entity=checkpoint stale=946 audio=0/3513 health=1 team=1 class=0 clip=? uber=? snd=2953/5/14 fxDue=2029 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:308cc1453672b26dfdcc106bcb62eac4a7eea97899adc8830f51711be834607f modelMissing=0 vpkHits=177 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=69 entityModels=95 entitySlots=206 entityModelVerts=525858 entityMaterials=95/95 entityMaterialRanges=98/98 entityMaterialModels=59/59 entityPaintedSlots=191 animSkinned=83/85 animBones=1093 animSeq=9 animFrame=0/21 animSource=ok animBindings=85/682367 animCache=682328 animAdv=4020 animWitness=models/player/scout.mdl gpuSkin=82/1093 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: cp_snakewater_final1 SourceTV ticks=64352 commands=64337 packets=64333 serverinfo=1 signon=3 state=5 classes=363 setview=1 viewent=1 nettick=64331 print=0 setconvar=10 convars=56 temp=14441 teheaders=26921 tefail=0 teprops=79320 teproj=0 teparticle=93 teexplosion=1841 tebullets=1418 teanim=17444 tefbhits=3512 tepehits=2 teexhits=0 teanimhits=15654 tecached=16384 projectileTimeline=202...[TRUNCATED]
-136851.1 draw: begin tick=63000 frames=7918
-136851.1 capture: armed requested=63000 frame_tick=63000 frames=7918
+50570.3 scene: begin tick=63000 sceneTick=73320
+50570.3 scene: clock tick=63000 entryTick=63001 serverTick=73320 serverTickKnown=1
+50573.8 scene: snapshot status=1 stale=946 states=2048
+50575.7 scene: observer done
+50575.7 scene: hud fxDue=2029 drawable=1
+50581.2 map: model entity=40 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=-5048.00,1800.44,-87.81 parent=2097151
+50581.2 map: model entity=45 path=models/props_gameplay/windowed_door.mdl skin=0 body=0 origin=-4607.97,1604.00,-88.00 parent=639023
+50581.3 map: model entity=49 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=2688.00,-1615.53,-223.19 parent=2097151
+50581.3 map: model entity=51 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=2424.00,-1360.44,-223.19 parent=2097151
+50581.3 map: model entity=53 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=-1664.00,2031.53,-223.19 parent=2097151
+50581.3 map: model entity=55 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=-1400.00,1776.44,-223.19 parent=2097151
+50581.4 map: model entity=62 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=1464.00,-911.53,157.72 parent=2097151
+50581.4 map: model entity=64 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=-408.59,1327.53,157.72 parent=2097151
+50581.4 map: model entity=66 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=-964.59,593.53,35.66 parent=2097151
+50581.4 map: model entity=68 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=2020.59,-177.53,35.66 parent=2097151
+50581.4 map: model entity=70 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=3096.00,-1040.44,-215.19 parent=2097151
+50581.5 map: model entity=72 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=-2040.00,1456.44,-215.19 parent=2097151
+50581.5 map: model entity=73 path=models/props_gameplay/windowed_door.mdl skin=0 body=0 origin=5663.97,-2052.00,-88.00 parent=659531
+50581.5 map: model entity=80 path=models/props_gameplay/door_slide_large_door.mdl skin=0 body=0 origin=-3106.16,2589.88,-24.00 parent=933967
+50581.6 map: model entity=89 path=models/props_gameplay/door_slide_large_door.mdl skin=0 body=0 origin=-888.00,2752.97,-120.00 parent=8280
+50581.6 map: model entity=93 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=439.66,-560.81,-59.84 parent=2097151
+50581.6 map: model entity=95 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=594.44,944.91,-59.84 parent=2097151
+50581.6 map: model entity=96 path=models/props_gameplay/windowed_door.mdl skin=0 body=0 origin=5664.00,-1188.00,-87.00 parent=1472610
+50581.6 map: model entity=101 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=-5048.00,2271.56,-87.81 parent=2097151
+50581.7 map: model entity=105 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=-1854.19,949.00,112.25 parent=2097151
+50581.7 map: model entity=106 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=6104.00,-1384.41,-87.81 parent=2097151
+50581.8 map: model entity=118 path=models/props_gameplay/door_slide_large_door.mdl skin=0 body=0 origin=4162.84,-2173.53,-24.00 parent=157778
+50581.8 map: model entity=121 path=models/props_training/target_medic.mdl skin=0 body=0 origin=-4382.51,1934.44,-85.00 parent=352376
+50581.8 map: model entity=122 path=models/props_training/target_scout.mdl skin=1 body=0 origin=-4336.00,2009.01,-88.16 parent=497859
+50581.8 map: model entity=123 path=models/props_training/target_scout.mdl skin=1 body=0 origin=-4285.98,1916.97,-88.88 parent=1355895
+50581.9 map: model entity=124 path=models/props_doomsday/cap_point_small.mdl skin=2 body=0 origin=-4356.97,1949.47,-87.97 parent=2097151
+50581.9 map: model entity=134 path=models/props_gameplay/windowed_door.mdl skin=0 body=0 origin=-4607.47,2468.00,-91.97 parent=2007143
+50581.9 map: model entity=136 path=models/props_ui/bannerflag_comp_l.mdl skin=0 body=0 origin=-14588.00,14281.00,-14506.00 parent=2097151
+50582.0 map: model entity=139 path=models/props_ui/comp_win_banner_scaled.mdl skin=0 body=0 origin=-14483.00,14242.00,-14475.00 parent=2097151
+50582.0 map: model entity=153 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=6104.00,-1855.56,-87.81 parent=2097151
+50582.0 map: model entity=159 path=models/props_gameplay/door_slide_large_door.mdl skin=1 body=0 origin=1963.97,289.00,39.00 parent=2009243
+50582.1 map: model entity=163 path=models/props_gameplay/door_slide_large_door.mdl skin=1 body=0 origin=1945.00,-2335.97,-120.00 parent=2035803
+50582.1 map: model entity=165 path=models/props_gameplay/door_slide_large_door.mdl skin=0 body=0 origin=1944.00,-2336.97,-120.00 parent=2035803
+50582.1 map: model entity=167 path=models/props_gameplay/door_slide_large_door.mdl skin=0 body=0 origin=-908.97,128.00,168.00 parent=190632
+50582.1 map: model entity=171 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=-44.44,3968.75,-217.59 parent=2097151
+50582.2 map: model entity=223 path=models/props_gameplay/cap_point_base.mdl skin=2 body=0 origin=2568.00,-1896.00,-112.00 parent=2097151
+50582.3 map: model entity=235 path=models/props_ui/bannerflag_comp_r.mdl skin=0 body=0 origin=-14364.00,14281.00,-14506.00 parent=2097151
+50582.4 map: model entity=275 path=models/props_gameplay/door_slide_large_door.mdl skin=0 body=0 origin=1964.97,288.00,39.00 parent=2009243
+50582.4 map: model entity=279 path=models/props_gameplay/door_slide_large_door.mdl skin=1 body=0 origin=-907.97,128.00,168.00 parent=190632
+50582.4 map: model entity=284 path=models/props_gameplay/door_slide_large_door.mdl skin=1 body=0 origin=-888.00,2751.97,-120.00 parent=8280
+50582.6 map: model entity=326 path=models/effects/cappoint_hologram.mdl skin=0 body=3 origin=527.97,207.97,67.75 parent=2097151
+50582.6 map: model entity=328 path=models/effects/cappoint_hologram.mdl skin=0 body=3 origin=2568.00,-1896.00,-108.00 parent=2097151
+50582.7 map: model entity=331 path=models/effects/cappoint_hologram.mdl skin=0 body=2 origin=5060.00,-1632.00,-148.00 parent=2097151
+50582.7 map: model entity=332 path=models/props_gameplay/cap_point_base.mdl skin=1 body=0 origin=5060.00,-1632.00,-152.00 parent=2097151
+50582.7 map: model entity=340 path=models/effects/cappoint_hologram.mdl skin=0 body=3 origin=-1512.00,2312.00,-107.75 parent=2097151
+50582.8 map: model entity=341 path=models/props_gameplay/cap_point_base.mdl skin=2 body=0 origin=-1512.00,2312.00,-111.75 parent=2097151
+50582.8 map: model entity=343 path=models/props_gameplay/cap_point_base.mdl skin=2 body=0 origin=-4016.00,2048.00,-152.00 parent=2097151
+50582.8 map: model entity=366 path=models/props_gameplay/sign_gameplay01_witharrow_r.mdl skin=2 body=0 origin=564.00,-36.00,154.00 parent=2097151
+50582.9 map: model entity=367 path=models/props_gameplay/sign_gameplay01_witharrow_r.mdl skin=3 body=0 origin=564.00,452.00,156.00 parent=2097151
+50582.9 map: model entity=371 path=models/props_gameplay/orange_cone001.mdl skin=0 body=0 origin=4946.72,-2050.78,-87.53 parent=2097151
+50582.9 map: model entity=379 path=models/props_gameplay/orange_cone001.mdl skin=0 body=0 origin=-3888.00,1415.97,-87.59 parent=2097151
+50583.0 map: model entity=381 path=models/props_gameplay/orange_cone001.mdl skin=0 body=0 origin=-3863.97,1072.00,-87.62 parent=2097151
+50583.0 map: model entity=388 path=models/props_gameplay/orange_cone001.mdl skin=0 body=0 origin=4944.00,-1000.00,-87.59 parent=2097151
+50583.0 map: model entity=389 path=models/props_gameplay/orange_cone001.mdl skin=0 body=0 origin=4919.97,-656.00,-87.59 parent=2097151
+50583.1 map: model entity=450 path=models/props_gameplay/orange_cone001.mdl skin=0 body=0 origin=-3902.03,2484.00,-87.59 parent=2097151
+50583.1 map: model entity=469 path=models/effects/cappoint_hologram.mdl skin=0 body=3 origin=-4015.50,2046.94,-144.47 parent=2097151
+50583.2 map: model entity=479 path=models/props_forest/sawblade_moving.mdl skin=0 body=0 origin=-1134.00,-225.66,274.03 parent=2097151
+50583.2 map: model entity=482 path=models/props_gameplay/orange_cone001.mdl skin=0 body=0 origin=4381.66,-556.41,8.34 parent=2097151
+50583.2 map: model entity=484 path=models/props_gameplay/orange_cone001.mdl skin=0 body=0 origin=4456.97,-492.00,8.38 parent=2097151
+50583.3 map: model entity=486 path=models/props_gameplay/orange_cone001.mdl skin=0 body=0 origin=-3396.06,903.62,8.41 parent=2097151
+50583.3 map: model entity=487 path=models/props_gameplay/orange_cone001.mdl skin=0 body=0 origin=-3320.75,968.03,8.44 parent=2097151
+50583.4 map: model entity=539 path=models/props_gameplay/cap_point_base.mdl skin=2 body=0 origin=528.00,208.00,60.00 parent=2097151
+50583.5 map: model entity=550 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=3334.03,-2281.03,-17.91 parent=2097151
+50583.5 map: model entity=552 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=-2277.53,2710.00,-24.59 parent=2097151
+50584.0 scene: mapModels observed=65 submitted=64 hidden=0 missingMesh=1 poseRefused=0
+50584.0 scene: buildInstances=472 requests=458 states=2048 scanned=1590 classLookups=14 cap=256
+50591.8 anim: foot ent=2 tick=72374 eye=64.399 feet=64.399 aim=0.000 phase=feet-match-eye clamped=0
+50591.9 anim: ent=2 model=models/player/soldier.mdl state=moving speed=57.287 rate=0.229149 cycle=0.632076 delta=0.000000 seq=201 label=run_PRIMARY advanced=0 origin=3640.0,-1764.5,-312.0
+50592.0 anim: blend tick=72374 ent=2 model=models/player/soldier.mdl state=moving idle=0.620152 walk=0.379848 run=0.000000 aim=0.000000 sum=1.000000 rate=0.229149 cycle=0.632076 idleRate=0.588235 viewYaw=64.399 bodyYaw=-82.392 seqs=150,201,201,-1 walkFallback=1 layers=2 dropped=1 appliedSum=1.000000 blendReason=-
+50592.0 anim: frame tick=72374 ent=2 model=models/player/soldier.mdl seq=201 frame=31/51 localFrame=31 sectionFrames=0 cycle=0.632076 frameAdvanced=0 poseChanged=0 poseHash=806610536859b988
+50592.0 cosmetic: class=CTFPlayer owner=2 wearable=186 model=models/weapons/c_models/c_rocketboots_soldier.mdl bones=5 merged=4 bindPose=1 invalid=0 reason=merged-partial family=0 skinned=1
+50592.0 cosmetic: class=CTFPlayer owner=2 wearable=545 model=models/workshop/player/items/soldier/short2014_soldier_fedhair/short2014_soldier_fedhair.mdl bones=1 merged=1 bindPose=0 invalid=0 reason=merged family=0 skinned=1
+50592.0 cosmetic: class=CTFPlayer owner=2 wearable=553 model=models/workshop/player/items/soldier/spr18_private_maggot_muncher/spr18_private_maggot_muncher.mdl bones=6 merged=3 bindPose=3 invalid=0 reason=merged-partial family=0 skinned=1
+50592.0 cosmetic: class=CTFPlayer owner=2 wearable=589 model=models/workshop/player/items/soldier/dec24_field_fatigues_style1/dec24_field_fatigues_style1.mdl bones=25 merged=25 bindPose=0 invalid=0 reason=merged family=0 skinned=1
+50592.1 weaponAttach: class=CTFPlayer ent=2 sceneTick=72374 serverTick=72374 source=attachment bone=24 body=models/player/soldier.mdl weaponEnt=573 weaponClass=CTFRocketLauncher weapon=models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl worldIndex=206 family=0 boneAt=20.6,-11.4,61.1 holdAt=20.6,-11.4,61.1
+50592.1 anim: foot ent=3 tick=72374 eye=194.252 feet=-165.748 aim=0.000 phase=feet-match-eye clamped=0
+50592.1 anim: ent=3 model=models/player/scout.mdl state=moving speed=72.503 rate=0.290011 cycle=0.605559 delta=0.000000 seq=212 label=run_PRIMARY advanced=0 origin=4457.3,-791.8,-54.2
+50592.2 anim: blend tick=72374 ent=3 model=models/player/scout.mdl state=moving idle=0.518377 walk=0.481623 run=0.000000 aim=0.000000 sum=1.000000 rate=0.290011 cycle=0.605559 idleRate=0.666667 viewYaw=194.252 bodyYaw=19.491 seqs=175,212,212,-1 walkFallback=1 layers=2 dropped=1 appliedSum=1.000000 blendReason=-
+50592.2 anim: frame tick=72374 ent=3 model=models/player/scout.mdl seq=212 frame=26/45 localFrame=26 sectionFrames=0 cycle=0.605559 frameAdvanced=0 poseChanged=0 poseHash=cf7b2a9aa38fbb90
+50592.2 weaponAttach: class=CTFPlayer ent=3 sceneTick=72374 serverTick=72374 source=attachment bone=23 body=models/player/scout.mdl weaponEnt=523 weaponClass=CTFScatterGun weapon=models/weapons/c_models/c_scattergun.mdl worldIndex=201 family=0 boneAt=2.9,-2.2,44.2 holdAt=2.9,-2.2,44.2
+50592.3 anim: foot ent=4 tick=72374 eye=207.273 feet=-152.727 aim=0.000 phase=feet-match-eye clamped=0
+50592.3 anim: ent=4 model=models/player/demo.mdl state=moving speed=84.307 rate=0.337228 cycle=0.375913 delta=0.000000 seq=147 label=run_PRIMARY advanced=0 origin=4336.8,-704.3,-39.9
+50592.3 anim: blend tick=72374 ent=4 model=models/player/demo.mdl state=moving idle=0.439418 walk=0.560582 run=0.000000 aim=0.000000 sum=1.000000 rate=0.337228 cycle=0.375913 idleRate=0.882353 viewYaw=207.273 bodyYaw=23.108 seqs=94,147,147,-1 walkFallback=1 layers=2 dropped=1 appliedSum=1.000000 blendReason=-
+50592.3 anim: frame tick=72374 ent=4 model=models/player/demo.mdl seq=147 frame=6/19 localFrame=6 sectionFrames=0 cycle=0.375913 frameAdvanced=0 poseChanged=0 poseHash=db484363a5f41e0d
+50592.3 cosmetic: class=CTFPlayer owner=4 wearable=513 model=models/workshop/player/items/demo/sum22_barefoot_brawler/sum22_barefoot_brawler.mdl bones=13 merged=11 bindPose=2 invalid=0 reason=merged-partial family=0 skinned=1
+50592.4 cosmetic: class=CTFPlayer owner=4 wearable=515 model=models/workshop/player/items/demo/jul13_pillagers_barrel/jul13_pillagers_barrel.mdl bones=1 merged=1 bindPose=0 invalid=0 reason=merged family=0 skinned=1
+50592.4 cosmetic: class=CTFPlayer owner=4 wearable=517 model=models/player/items/demo/demo_fiesta_bottles.mdl bones=6 merged=6 bindPose=0 invalid=0 reason=merged family=0 skinned=1
+50592.4 weaponAttach: class=CTFPlayer ent=4 sceneTick=72374 serverTick=72374 source=bone bone=21 body=models/player/demo.mdl weaponEnt=509 weaponClass=CTFPipebombLauncher weapon=models/weapons/c_models/c_stickybomb_launcher/c_stickybomb_launcher.mdl worldIndex=208 family=0 boneAt=6.8,-13.0,55.4 holdAt=6.8,-13.0,55.4
+50592.4 anim: foot ent=5 tick=72374 eye=61.232 feet=61.232 aim=0.000 phase=feet-match-eye clamped=0
+50592.4 anim: ent=5 model=models/player/demo.mdl state=moving speed=95.372 rate=0.381489 cycle=0.095862 delta=0.000000 seq=147 label=run_PRIMARY advanced=0 origin=3759.9,-1163.8,8.0
+50592.5 anim: blend tick=72374 ent=5 model=models/player/demo.mdl state=moving idle=0.365404 walk=0.634596 run=0.000000 aim=0.000000 sum=1.000000 rate=0.381489 cycle=0.095862 idleRate=0.882353 viewYaw=61.232 bodyYaw=41.545 seqs=94,147,147,-1 walkFallback=1 layers=2 dropped=1 appliedSum=1.000000 blendReason=-
+50592.5 anim: frame tick=72374 ent=5 model=models/player/demo.mdl seq=147 frame=1/19 localFrame=1 sectionFrames=0 cycle=0.095862 frameAdvanced=0 poseChanged=0 poseHash=51e1cd8cd82038ee
+50592.5 cosmetic: class=CTFPlayer owner=5 wearable=748 model=models/player/items/demo/demo_hood.mdl bones=6 merged=5 bindPose=1 invalid=0 reason=merged-partial family=1 skinned=1
+50592.5 weaponAttach: class=CTFPlayer ent=5 sceneTick=72374 serverTick=72374 source=bone bone=21 body=models/player/demo.mdl weaponEnt=744 weaponClass=CTFPipebombLauncher weapon=models/weapons/c_models/c_stickybomb_launcher/c_stickybomb_launcher.mdl worldIndex=208 family=1 boneAt=6.8,-13.0,52.3 holdAt=6.8,-13.0,52.3
+50592.5 anim: foot ent=6 tick=72374 eye=136.540 feet=136.540 aim=0.000 phase=feet-match-eye clamped=0
+50592.5 anim: ent=6 model=models/player/medic.mdl state=moving speed=113.457 rate=0.453830 cycle=0.754945 delta=0.000000 seq=80 label=run_PRIMARY advanced=0 origin=3835.2,-1302.1,8.0
+50592.6 anim: blend tick=72374 ent=6 model=models/player/medic.mdl state=moving idle=0.244432 walk=0.755568 run=0.000000 aim=0.000000 sum=1.000000 rate=0.453830 cycle=0.754945 idleRate=0.612245 viewYaw=136.540 bodyYaw=29.274 seqs=60,80,80,-1 walkFallback=1 layers=2 dropped=1 appliedSum=1.000000 blendReason=-
+50592.6 anim: frame tick=72374 ent=6 model=models/player/medic.mdl seq=80 frame=13/19 localFrame=13 sectionFrames=0 cycle=0.754945 frameAdvanced=0 poseChanged=0 poseHash=66d42c3a85a2bc09
+50592.6 cosmetic: class=CTFPlayer owner=6 wearable=768 model=models/player/items/medic/medic_blighted_beak.mdl bones=1 merged=1 bindPose=0 invalid=0 reason=merged family=1 skinned=1
+50592.6 weaponAttach: class=CTFPlayer ent=6 sceneTick=72374 serverTick=72374 source=bone bone=19 body=models/player/medic.mdl weaponEnt=760 weaponClass=CWeaponMedigun weapon=models/weapons/c_models/c_medigun/c_medigun.mdl worldIndex=217 family=1 boneAt=3.0,-10.6,54.8 holdAt=3.0,-10.6,54.8
+50592.6 anim: foot ent=7 tick=72374 eye=171.730 feet=171.730 aim=0.000 phase=feet-match-eye clamped=0
+50592.6 anim: ent=7 model=models/player/heavy.mdl state=moving speed=91.855 rate=0.367419 cycle=0.708545 delta=0.000000 seq=115 label=run_PRIMARY advanced=0 origin=5046.5,-1737.6,40.0
+50592.7 anim: blend tick=72374 ent=7 model=models/player/heavy.mdl state=moving idle=0.388932 walk=0.611068 run=0.000000 aim=0.000000 sum=1.000000 rate=0.367419 cycle=0.708545 idleRate=0.491803 viewYaw=171.730 bodyYaw=-2.154 seqs=65,115,115,-1 walkFallback=1 layers=2 dropped=1 appliedSum=1.000000 blendReason=-
+50592.7 anim: frame tick=72374 ent=7 model=models/player/heavy.mdl seq=115 frame=11/17 localFrame=11 sectionFrames=0 cycle=0.708545 frameAdvanced=0 poseChanged=0 poseHash=e55d35d9d398a37f
+50592.7 weaponAttach: class=CTFPlayer ent=7 sceneTick=72374 serverTick=72374 source=bone bone=19 body=models/player/heavy.mdl weaponEnt=428 weaponClass=CTFMinigun weapon=models/weapons/c_models/c_minigun/c_minigun.mdl worldIndex=203 family=0 boneAt=-2.8,-14.7,45.2 holdAt=-2.8,-14.7,45.2
+50592.7 anim: foot ent=8 tick=72374 eye=360.000 feet=0.000 aim=0.000 phase=feet-match-eye clamped=0
+50592.7 anim: ent=8 model=models/player/soldier.mdl state=moving speed=109.710 rate=0.438841 cycle=0.797948 delta=0.000000 seq=201 label=run_PRIMARY advanced=0 origin=-951.4,94.6,-24.0
+50592.8 anim: blend tick=72374 ent=8 model=models/player/soldier.mdl state=moving idle=0.269497 walk=0.730503 run=0.000000 aim=0.000000 sum=1.000000 rate=0.438841 cycle=0.797948 idleRate=0.588235 viewYaw=360.000 bodyYaw=157.702 seqs=150,201,201,-1 walkFallback=1 layers=2 dropped=1 appliedSum=1.000000 blendReason=-
+50592.8 anim: frame tick=72374 ent=8 model=models/player/soldier.mdl seq=201 frame=17/22 localFrame=17 sectionFrames=0 cycle=0.797948 frameAdvanced=0 poseChanged=0 poseHash=ad4a008cac426f40
+50592.8 cosmetic: class=CTFPlayer owner=8 wearable=380 model=models/weapons/c_models/c_rocketboots_soldier.mdl bones=5 merged=4 bindPose=1 invalid=0 reason=merged-partial family=0 skinned=1
+50592.8 weaponAttach: class=CTFPlayer ent=8 sceneTick=72374 serverTick=72374 source=attachment bone=24 body=models/player/soldier.mdl weaponEnt=300 weaponClass=CTFRocketLauncher weapon=models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.mdl worldIndex=432 family=0 boneAt=17.7,-8.4,64.8 holdAt=17.7,-8.4,64.8
+50592.8 anim: foot ent=9 tick=72374 eye=213.255 feet=-146.745 aim=0.000 phase=feet-match-eye clamped=0
+50592.8 anim: ent=9 model=models/player/soldier.mdl state=moving speed=56.714 rate=0.226854 cycle=0.438757 delta=0.000000 seq=201 label=run_PRIMARY advanced=0 origin=1703.6,75.2,-24.0
+50592.8 anim: blend tick=72374 ent=9 model=models/player/soldier.mdl state=moving idle=0.623990 walk=0.376010 run=0.000000 aim=0.000000 sum=1.000000 rate=0.226854 cycle=0.438757 idleRate=0.588235 viewYaw=213.255 bodyYaw=126.683 seqs=150,201,201,-1 walkFallback=1 layers=2 dropped=1 appliedSum=1.000000 blendReason=-
+50592.9 anim: frame tick=72374 ent=9 model=models/player/soldier.mdl seq=201 frame=22/51 localFrame=22 sectionFrames=0 cycle=0.438757 frameAdvanced=0 poseChanged=0 poseHash=d1072b5cacaad021
+50592.9 cosmetic: class=CTFPlayer owner=9 wearable=541 model=models/weapons/c_models/c_rocketboots_soldier.mdl bones=5 merged=4 bindPose=1 invalid=0 reason=merged-partial family=0 skinned=1
+50592.9 cosmetic: class=CTFPlayer owner=9 wearable=625 model=models/player/items/all_class/stampable_medal.mdl bones=1 merged=1 bindPose=0 invalid=0 reason=merged family=1 skinned=1
+50592.9 weaponAttach: class=CTFPlayer ent=9 sceneTick=72374 serverTick=72374 source=attachment bone=24 body=models/player/soldier.mdl weaponEnt=214 weaponClass=CTFRocketLauncher weapon=models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.mdl worldIndex=432 family=0 boneAt=20.0,-11.9,61.0 holdAt=20.0,-11.9,61.0
+50592.9 anim: foot ent=10 tick=72374 eye=347.331 feet=-12.669 aim=0.000 phase=feet-match-eye clamped=0
+50593.0 weaponAttach: class=CTFPlayer ent=10 sceneTick=72374 serverTick=72374 source=attachment bone=23 body=models/player/scout.mdl weaponEnt=329 weaponClass=CTFScatterGun weapon=models/weapons/c_models/c_scattergun.mdl worldIndex=201 family=1 boneAt=-0.2,-0.9,49.4 holdAt=-0.2,-0.9,49.4
+50593.0 anim: foot ent=13 tick=72374 eye=191.085 feet=-168.915 aim=0.000 phase=feet-match-eye clamped=0
+50593.1 cosmetic: class=CTFPlayer owner=13 wearable=643 model=models/player/items/mvm_loot/medic/fob_h_medigun_diamond.mdl bones=11 merged=8 bindPose=3 invalid=0 reason=merged-partial family=0 skinned=1
+50593.1 cosmetic: class=CTFPlayer owner=13 wearable=727 model=models/workshop/player/items/medic/grimm_hatte/grimm_hatte.mdl bones=1 merged=1 bindPose=0 invalid=0 reason=merged family=0 skinned=1
+50593.1 weaponAttach: class=CTFPlayer ent=13 sceneTick=72374 serverTick=72374 source=bone bone=19 body=models/player/medic.mdl weaponEnt=535 weaponClass=CWeaponMedigun weapon=models/weapons/c_models/c_medigun/c_medigun.mdl worldIndex=217 family=0 boneAt=3.3,-10.7,54.1 holdAt=3.3,-10.7,54.1
+50593.2 anim: foot ent=15 tick=72374 eye=74.604 feet=74.604 aim=0.000 phase=feet-match-eye clamped=0
+50593.2 weaponAttach: class=CTFPlayer ent=15 sceneTick=72374 serverTick=72374 source=attachment bone=23 body=models/player/scout.mdl weaponEnt=188 weaponClass=CTFScatterGun weapon=models/weapons/c_models/c_scattergun.mdl worldIndex=201 family=1 boneAt=2.5,-0.4,45.3 holdAt=2.5,-0.4,45.3
+50594.3 scene: staticProps available=1 instances=1625 visible=1625 pvsRejected=0 drawn=1625 missingMesh=0 budget=4032 eyeCluster=-1 eye=3390.0,-1764.5,-254.0
+50594.3 scene: PLAYER-MODEL-ASSERT=PASS tick=72374 checked=11 indexResolved=0 noIndex=11 classFallback=11 mismatched=0 unresolved=0 firstMismatch=-
+50594.3 animsum: tick=72374 players=11 moving=11 idle=0 advanced=0 skipped=0 maxDeltaCycle=0.000000
+50594.3 scene: setInstances draws=1721 markers=32 playerDraws=11 propDraws=60 playerBudget=11 propBudget=60
+50594.3 budget: draw capacity=96 playerBudget=11 propBudgetAfterAttach=74 playerDrawn=11 propDrawn=60 attachReserved=11 attachDrawn=11 droppedPlayers=0 droppedProps=12
+50594.3 scene: weaponAttach on=1 held=11 drawn=11 poseMissing=0 overBudget=0 refused=0 noHoldPoint=0 noWorldMesh=0 skippedStandalone=11 firstRefusal=- refusedNoDraw=0 refusedInactive=0 slotMissing=0 slotMissingFirst=-
+50594.3 attach: meshSource supplied=6 refused=0 meshes=23 resupply=0
+50594.3 attach: coverage requested=0 resolvedFromWorld=0 uploaded=6 refused=0 retrySkipped=0 unresolvedPath=0 meshes=23
+50594.3 scene: cosmetics on=1 examined=35 renderable=18 worldRenderable=17 drawn=14 poseUnavailable=0 skippedStandalone=1 noOwnerBody=3 noMesh=0 overBudget=0 templateRefused=0 reserved=14 demand=14 bonesMerged=75 bonesBindPose=12 bonesInvalid=0 meshSupplied=17 meshRefused=0
+50594.3 cosmetic: meshSource requested=6939 resolvedFromWorld=6922 uploaded=17 refused=0 retrySkipped=0 unresolvedPath=0
+50596.4 budget: instances capacity=96 submitted=96 accepted=96 slots=1982 rejected=missingMesh:0,deferredNotResident:0,badMesh:0,nonFinite:0,budget:0
+50596.4 budget: mapModels meshCapacity=512 resident=279 instanceCapacity=4096 submitted=1689 accepted=1689 rejected=0
+50596.4 budget: meshTable capacity=96 resident=94 evictions=0 capacityRefusals=0 reuploads=0 resupply=0 residentByPriority=player:26,weapon:29,overlay:9,prop:24,firstPersonOnly:6
+50596.4 scene: entityRanges ranges=435 texturedRanges=435 texturedInstances=96 skinnedInstances=75 meshes=94 textures=1070
+50596.4 scene: anim skinned=61 bindPose=10 matrices=1212 gpuSkin=75/1212 boneMismatch=0 poseChanges=3439 targetInstances=5 targetPose=5 advances=3417 targetAdv=6 cycle=5806/4941 tick=72374 status=ok reason=run_PRIMARY
+50596.4 scene: animwitness any=models/player/scout.mdl ent=15 seq=212 frame=0/49 lf=0/0 poseChanges=92 seen=486 target=models/weapons/c_models/c_spy_arms.mdl ent=289 seq=19 frame=10/11 lf=10/0 seen=60
+50596.4 scene: instances set
+50598.0 overlay: corpseFilter removed=9 samples=20 kept=11
+50598.6 scene: weaponBody entity=-1 class=- worldModelIndex=0 path=- refusal=noViewModelEntity fallback=noViewModelEntity reason=no ViewModel entity was selected, so no weapon entity can be named observations=493 named=0 present=0 refusals=noViewModelEntity:493
+50598.6 scene: vmAnim entity=-1 sequence=-1 entitySequence=-1 rate=0.00 cyclePresent=0 model=- status=missing poseAvailable=0 applied=0 frame=0/0 entityRule=no ViewModel entity names the view entity in m_hOwner reason=the drawn model was not resolved: path is not a viewmodel owner=-1 viewEntity=1 modelIndex=-1 drawnModel=models/weapons/c_models/first_person_entity_model.mdl entityModelMatchesDrawn=0 sequenceInRange=0 bindPose=1 sequenceOverride=-1
+50598.6 scene: vmAnim summary observations=493 entities=0 sequences=0 cycles=0 ok=0 applied=0 outOfRange=0 boneMismatch=0 missing=493 changes=0 range=-1..-1 lastEntity=-1 lastStatus=missing modelMismatch=493 modelMatches=0 sequenceInRange=0 companionFrames=0 lastDrawnModel=models/weapons/c_models/first_person_entity_model.mdl
+50598.6 fx: sprite i=0 x=4627.68 y=-700.14 z=-29.63 r=3.40 blend=0 a=0.850
+50598.6 fx: sprite i=1 x=4576.65 y=-703.77 z=-25.90 r=3.40 blend=0 a=0.850
+50598.6 fx: sprite i=2 x=4524.34 y=-706.10 z=-21.19 r=3.40 blend=0 a=0.850
+50598.6 fx: sprite i=3 x=4470.74 y=-707.13 z=-15.50 r=3.40 blend=0 a=0.850
+50598.6 fx: sprite i=4 x=4415.85 y=-706.86 z=-8.84 r=3.40 blend=0 a=0.850
+50598.6 fx: sprite i=5 x=4359.55 y=-705.29 z=-1.17 r=3.40 blend=0 a=0.850
+50598.7 fx: sprite i=6 x=4773.04 y=-681.45 z=-34.94 r=3.40 blend=0 a=0.850
+50598.7 fx: sprite i=7 x=4725.88 y=-688.98 z=-34.15 r=3.40 blend=0 a=0.850
+50598.7 tracer: tick=73320 segments=0 window=40 events=0 expired=0 missing=0 filter=0
+50598.7 scene: done
+50598.7 scene: camera mode=free-look target=0 follows=0 holds=0 freeze=493 eye=3390.0,-1764.5,-254.0 pitch=4.10 yaw=0.00 src=debug
+50812.0 title: TF2 Demo Player - TF2 资源已连接: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 75549, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: 242361 tris, lightmap: samples=2793687 faces=14988 tris=242283 bytes=5053536 state=source-equivalent tone=ldr-clamp atlas=4096x1331, mapmat: WOOD/WOOD_BRIDGE002, deps: base2=none bump=none, maptex: 1024x1024] playback=63000/64352 req=0 act=0 frame=pending fdelta=na speed=8.000000 rate=66.666669 anchorAbs=64352@51830590 forward playing HUD[tick=63000 demo=bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem state=playing camera=first-person error=none speed=8.000000 entity=checkpoint stale=946 audio=0/10845 health=1 team=1 class=0 clip=? uber=? snd=8791/9/68 fxDue=2029 trailVerts=0/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:308cc1453672b26dfdcc106bcb62eac4a7eea97899adc8830f51711be834607f modelMissing=0 vpkHits=180 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=94 entityModels=96 entitySlots=1982 entityModelVerts=1589220 entityMaterials=96/96 entityMaterialRanges=435/435 entityMaterialModels=62/62 entityPaintedSlots=213 animSkinned=61/71 animBones=1212 animSeq=212 animFrame=0/49 animSource=ok animBindings=71/35271 animCache=35223 animAdv=3417 animWitness=models/player/scout.mdl gpuSkin=75/1212 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=missing] export=unavailable(native-encoder-missing) | Demo: cp_snakewater_final1 SourceTV ticks=64352 commands=64337 packets=64333 serverinfo=1 signon=3 state=5 classes=363 setview=1 viewent=1 nettick=64331 print=0 setconvar=10 convars=56 temp=14441 teheaders=26921 tefail=0 teprops=79320 teproj=0 teparticle=93 teexplosion=1841 tebullets=1418 teanim=17444 tefbhits=5064 tepehits=2 teexhits=0 teanimhits=15654 tecached=16384 projecti...[TRUNCATED]
+50812.0 draw: begin tick=63000 frames=491
+50812.0 lighting-trace: gate closed tick=63000 printed=0 skipped=0
+50812.0 capture: armed requested=63000 frame_tick=63000 frames=491

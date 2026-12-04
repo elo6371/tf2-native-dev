@@ -1,13 +1,13 @@
-BODY id=93 ent=5 model=models/player/demo.mdl pixels=1599 bbox=622,309,687,369
-WEAPON ids=[94] pixels=181 bbox=654,342,691,355 centre=672.5,348.5 size=38x14
-HAND distance=1 shareInsideBody=0.000 centreShareFromTop=0.648 bodyHeight=61 weaponHeightShare=0.230
-HOLDPOINT source=bone bone=21 boneAt=-13.5,55.6,4.1 holdAt=-13.5,55.6,4.1 radius=57.4
+BODY id=92 ent=5 model=models/player/demo.mdl pixels=4358 bbox=578,273,648,410
+WEAPON ids=[93] pixels=402 bbox=576,299,608,329 centre=592.0,314.0 size=33x31
+HAND distance=1 shareInsideBody=0.000 centreShareFromTop=0.297 bodyHeight=138 weaponHeightShare=0.225
+HOLDPOINT source=bone space=source bone=21 boneAt=2.9,-12.6,54.1 holdAt=2.9,-12.6,54.1 yUpHoldAt=-12.6,54.1,2.9 radius=55.6
 HOLDPOINT driftFromBone=0.00
 WEAPON-PIXELS=PASS
 frame: class=demo ent=5 tick=64161
-frame: bmp off sha256=68a0e9d97ad182b0a96db08af35e7595c01f39a8264e3bab613a4975ce57aa36 baseline=68a0e9d97ad182b0a96db08af35e7595c01f39a8264e3bab613a4975ce57aa36
-frame: bmp attached sha256=33f1b839f02806ffdc68ecda9daf592f6c48597895916015f6998e5c48b24b68 attached-2 sha256=33f1b839f02806ffdc68ecda9daf592f6c48597895916015f6998e5c48b24b68
-frame: bmp identity sha256=148e244a28712f50c5e6711bf8547fcf9d0cd201c62ea5bf216de4d30b572225 baseline=148e244a28712f50c5e6711bf8547fcf9d0cd201c62ea5bf216de4d30b572225
-frame: bmp identity-attached sha256=520e893e7845566e8c68aff486ee4999fb43cf46a28e69c9b041c66df388ee74
+frame: bmp off sha256=5b7ebb2b41c8bd287e41c044f6d9e0d13e13b8c0c7ea3b851ef709a5a953b336 baseline=5b7ebb2b41c8bd287e41c044f6d9e0d13e13b8c0c7ea3b851ef709a5a953b336
+frame: bmp attached sha256=8e11c215a461f7dfc7fc8c1d6d2055d43b82e488210191f5e79b44f9223a52da attached-2 sha256=8e11c215a461f7dfc7fc8c1d6d2055d43b82e488210191f5e79b44f9223a52da
+frame: bmp identity sha256=f1653219ac2c5d0bbc70f4ca0478cc89e24f865994c8b917435043b55aab002f baseline=f1653219ac2c5d0bbc70f4ca0478cc89e24f865994c8b917435043b55aab002f
+frame: bmp identity-attached sha256=8eb42e311bc18ada0575c971ca9db7588a9349173752954d858fd86bfce811fe
 frame: attach held=2 drawn=2 skipped=2 pixels_rc=0 n1_rc=1 n2_rc=1
-frame: product sha256=c59157617ed1e9d64e4cebc020178e189f761121254308774385d502aea8639a
+frame: product sha256=8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3

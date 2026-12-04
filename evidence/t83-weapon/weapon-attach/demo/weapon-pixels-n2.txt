@@ -1,7 +1,7 @@
-BODY id=93 ent=5 model=models/player/demo.mdl pixels=1599 bbox=622,309,687,369
-WEAPON ids=[93] pixels=1599 bbox=622,309,687,369 centre=654.5,339.0 size=66x61
-HAND distance=0 shareInsideBody=1.000 centreShareFromTop=0.492 bodyHeight=61 weaponHeightShare=1.000
-FAIL the weapon blob is 61 px tall against a 61 px body (> 0.90x): that is a second body, not a held weapon
-HOLDPOINT source=bone bone=21 boneAt=-13.5,55.6,4.1 holdAt=-13.5,55.6,4.1 radius=57.4
+BODY id=92 ent=5 model=models/player/demo.mdl pixels=4358 bbox=578,273,648,410
+WEAPON ids=[92] pixels=4358 bbox=578,273,648,410 centre=613.0,341.5 size=71x138
+HAND distance=0 shareInsideBody=1.000 centreShareFromTop=0.496 bodyHeight=138 weaponHeightShare=1.000
+FAIL the weapon blob is 138 px tall against a 138 px body (> 0.90x): that is a second body, not a held weapon
+HOLDPOINT source=bone space=source bone=21 boneAt=2.9,-12.6,54.1 holdAt=2.9,-12.6,54.1 yUpHoldAt=-12.6,54.1,2.9 radius=55.6
 HOLDPOINT driftFromBone=0.00
 WEAPON-PIXELS=FAIL

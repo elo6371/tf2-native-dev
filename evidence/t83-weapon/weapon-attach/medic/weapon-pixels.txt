@@ -1,13 +1,13 @@
-BODY id=93 ent=13 model=models/player/medic.mdl pixels=1791 bbox=613,320,700,382
-WEAPON ids=[94] pixels=182 bbox=600,324,666,357 centre=633.0,340.5 size=67x34
-HAND distance=1 shareInsideBody=0.000 centreShareFromTop=0.325 bodyHeight=63 weaponHeightShare=0.540
-HOLDPOINT source=bone bone=19 boneAt=-6.5,41.5,2.2 holdAt=-6.5,41.5,2.2 radius=42.1
+BODY id=90 ent=13 model=models/player/medic.mdl pixels=6306 bbox=603,268,681,417
+WEAPON ids=[91] pixels=176 bbox=650,304,685,322 centre=667.5,313.0 size=36x19
+HAND distance=1 shareInsideBody=0.000 centreShareFromTop=0.300 bodyHeight=150 weaponHeightShare=0.127
+HOLDPOINT source=bone space=source bone=19 boneAt=4.0,-11.4,53.2 holdAt=4.0,-11.4,53.2 yUpHoldAt=-11.4,53.2,4.0 radius=54.6
 HOLDPOINT driftFromBone=0.00
 WEAPON-PIXELS=PASS
 frame: class=medic ent=13 tick=64000
-frame: bmp off sha256=290724233f12fba8b77f59a16f991b97950f73a53d661a7918142a22c5fc79bb baseline=290724233f12fba8b77f59a16f991b97950f73a53d661a7918142a22c5fc79bb
-frame: bmp attached sha256=710b9b1493877ee4c02a6228cc240a217046624e7c37b9b822d204a53fe47138 attached-2 sha256=710b9b1493877ee4c02a6228cc240a217046624e7c37b9b822d204a53fe47138
-frame: bmp identity sha256=ecd578e7a5f516268d0184c0e45b7ef14ed6baa991923a4a6c103f00b146580e baseline=ecd578e7a5f516268d0184c0e45b7ef14ed6baa991923a4a6c103f00b146580e
-frame: bmp identity-attached sha256=56748934734af8449c7c4a87a106e8fc703408b864b5a26105a32b69babfdd75
+frame: bmp off sha256=f93d69d210a4ab1b958d9b10f86f90eccb133cd76392b3effcffbe5e5b51c87d baseline=f93d69d210a4ab1b958d9b10f86f90eccb133cd76392b3effcffbe5e5b51c87d
+frame: bmp attached sha256=a1379895c7fc0ab8b1efa9c4e7c1dc932cb597818ab316246a2edcd8dae793b7 attached-2 sha256=a1379895c7fc0ab8b1efa9c4e7c1dc932cb597818ab316246a2edcd8dae793b7
+frame: bmp identity sha256=f76c724e9d4ce58731aa9109fcc37ea646ef9cf06a1d3ff3aaae471f7cdfa847 baseline=f76c724e9d4ce58731aa9109fcc37ea646ef9cf06a1d3ff3aaae471f7cdfa847
+frame: bmp identity-attached sha256=9210e447960d1afedc1bda32d8dac7939adaed596908ca7301cd828c0f7b3f3f
 frame: attach held=3 drawn=3 skipped=3 pixels_rc=0 n1_rc=1 n2_rc=1
-frame: product sha256=c59157617ed1e9d64e4cebc020178e189f761121254308774385d502aea8639a
+frame: product sha256=8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3

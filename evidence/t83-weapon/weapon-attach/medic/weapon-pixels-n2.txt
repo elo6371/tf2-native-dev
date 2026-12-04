@@ -1,7 +1,7 @@
-BODY id=93 ent=13 model=models/player/medic.mdl pixels=1791 bbox=613,320,700,382
-WEAPON ids=[93] pixels=1791 bbox=613,320,700,382 centre=656.5,351.0 size=88x63
-HAND distance=0 shareInsideBody=1.000 centreShareFromTop=0.492 bodyHeight=63 weaponHeightShare=1.000
-FAIL the weapon blob is 63 px tall against a 63 px body (> 0.90x): that is a second body, not a held weapon
-HOLDPOINT source=bone bone=19 boneAt=-6.5,41.5,2.2 holdAt=-6.5,41.5,2.2 radius=42.1
+BODY id=90 ent=13 model=models/player/medic.mdl pixels=6306 bbox=603,268,681,417
+WEAPON ids=[90] pixels=6306 bbox=603,268,681,417 centre=642.0,342.5 size=79x150
+HAND distance=0 shareInsideBody=1.000 centreShareFromTop=0.497 bodyHeight=150 weaponHeightShare=1.000
+FAIL the weapon blob is 150 px tall against a 150 px body (> 0.90x): that is a second body, not a held weapon
+HOLDPOINT source=bone space=source bone=19 boneAt=4.0,-11.4,53.2 holdAt=4.0,-11.4,53.2 yUpHoldAt=-11.4,53.2,4.0 radius=54.6
 HOLDPOINT driftFromBone=0.00
 WEAPON-PIXELS=FAIL

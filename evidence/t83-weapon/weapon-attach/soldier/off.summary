@@ -1,7 +1,7 @@
 tag=off rc=0 frameTick=63000 sceneTick=73320
-136979.2 scene: begin tick=63000 sceneTick=73320
-136992.0 scene: setInstances draws=96 markers=32 playerDraws=11 propDraws=85 playerBudget=11 propBudget=85
-136992.0 animsum: tick=72374 players=11 moving=0 idle=11 advanced=0 skipped=0 maxDeltaCycle=0.000000
-frame: bmp=off.bmp sha256=3b0dcba565ae4efa54a6b6c00a99f301f5ee7c068f6a03795b2036dcd0c17565
-frame: product sha256=c59157617ed1e9d64e4cebc020178e189f761121254308774385d502aea8639a
-frame: request demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem tick=63000 speed=8 camera=3390.0,-1764.5,-254.0,4.1,0.0 flags=--player-animation
+50850.4 scene: begin tick=63000 sceneTick=73320
+50873.4 scene: setInstances draws=1721 markers=32 playerDraws=11 propDraws=71 playerBudget=11 propBudget=71
+50873.4 animsum: tick=72374 players=11 moving=11 idle=0 advanced=0 skipped=0 maxDeltaCycle=0.000000
+frame: bmp=off.bmp sha256=7fe944f4be0c4f6c16f0bbee3dbe86e39a466714309a3ff9d6c5381c773e94dc
+frame: product sha256=8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3
+frame: request demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem tick=63000 speed=8 camera=3390.0,-1764.5,-254.0,4.1,0.0 flags=--player-animation --player-weapon-attach off

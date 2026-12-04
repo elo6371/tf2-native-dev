@@ -1,2 +1,2 @@
-BODY id=95 ent=13 model=models/player/medic.mdl pixels=1400 bbox=617,320,683,384
+BODY id=92 ent=13 model=models/player/medic.mdl pixels=6307 bbox=601,268,676,413
 FAIL the ledger carries no entity: attach=1 heldEnt=13 line: this frame has no attached weapon instance to measure

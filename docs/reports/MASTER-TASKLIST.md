@@ -468,3 +468,15 @@
 >   - `p4-fx-aura-check.sh` → `P4-FX-AURA=PASS checks=16`（`69733` 字节差异）；
 >   - `MSYS_NO_PATHCONV=1 bash tools/warn-check.sh` → `WARN-GATE=PASS new=0 fixed=0 same=0`（`tus=192`）；所有临时功能 worktree（`t102`–`t107`）已清理，锁已释放。
 > - **按所有者安排仍留待后续**：D-21 整链复跑（`verify-all` / `verify-release`）、既有输入/仪器红（`quality-audit`、`quiet-capture --device`、`map-geometry-lighting`）、桌面便携包随 `44f4d1aa` 重打包、M2–M7 发布线。
+
+
+> **2026-12-04 12:45 四职业像素链重钉完成（T62 class-pixels）**：
+> - **两个缺陷都是「门禁在读自己」**，不是世界绘制回归：
+>   1. `--world-entity-id`（view 9）把每个没有 id 的实例按自身调色板颜色提交，paint-family 网格即白色 `(1,1,1)`，id 分支原样返回 —— 实测 snakewater tick 64161 整帧 100% 白、身体掩膜 0 px。修复：在 push 点（地图网络模型、BSP 静态道具、饰品）把这一类挡掉并计数（`scene: idPass withheld mapModels=64` / `staticProps=428 cosmetics=1`），写 id 颜色的那一处再加 `!draw.mapStaticProp` 护栏。**计数而不是静默缩小绘制表**，否则这条读法不能当证据。
+>   2. 台账 `label=` 写的是 PoseGrid 权重最大的 layer，或「无绑定/无采样」分支里的整句诊断，而 t61 把 `label=` 与 `anim: pick` 的 chosen clip 对齐。走路中的身体会报 `stand_PRIMARY`，soldier/medic 因此被一个「从来不是所选 clip」的字符串判红。修复：drive 块把真正提交的 clip 带到 `ledgerPickedLabel`，两个无 clip 分支写 `-`，整句留在 `animationStats.lastReason`。
+> - **Scout 行换 tick**：旧 pin 抓在 `9fea1d10`（2026-11-10），**早于静态道具组装 `8fea2539`（2026-11-12）** —— 旧纹理帧是一个没有道具的世界，所以它「能动」。道具画出来后 e15 身后的眼睛（`-250,0,+58`）正好在一摞原木里：id 视图仍画出 3193 px 的身体，同一块像素在纹理帧里是原木断面，animated/off 逐字节相同、读 0.00%。绕转扫描显示身体只在 yaw≥90 才露出，那不是本文件的相机契约。改抓 tick 20371 的 **Scout e3**（4749.5,-1386.2,-146.3），相机几何一字未动，只换 tick —— 与 Soldier(63000)、Medic(64000) 两行既有做法一致；新帧里 Scout 3237 px、角落里 Soldier 300 px，主体差一个量级。
+> - **`tools/propose-class-pixel-refresh.py` 取错身体**：它取 receipt 的**最后**一条 `BODY ` 行，`pin-provenance-check.sh` A19 取**第一条**；新 Scout 帧有两具身体，台账写了 Soldier，A19 把 4 类判红 2 类。t61 按掩膜从大到小打印，第一条即主体，工具改为取第一条。
+> - **实测结果**（product `8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3`）：`class-pixels-check.sh` 四职业 **4/4 PASS** —— demo 4438 px / 83.44%、scout 3237 px / 85.54%、soldier 4591 px / 87.87%、medic 6307 px / 65.67%，identity 两次抓取逐字节相同、四类 phase 全 `maxDeltaCycle=0.000000`；`propose-class-pixel-refresh.py --apply` 重写 4 份 `provenance.json`；`pin-provenance-check.sh` → **`PIN-PROVENANCE=PASS (84 assertions)`**。
+> - 提交：`4292fb88`（源码 + targets + 16 帧 pin）、`17e6a555`（refresh 工具取首条 BODY + 台账重写）。
+> - 另记一条诊断教训：`anim: ent=N` 行只表示该实体**被采样**，不代表它**被提交成 draw** —— 用「换一个 scout 身体（e3/e10）」绕开取景问题时发现它们根本不在 `entity: id=` 台账里；`animsum: tick=` 报的是采样时刻的 tick，与 `--capture-tick` 不是同一个数，挑候选不能拿它当基准。
+> - **T83 复跑**（`third-person-weapon-check.sh`，吃同一份 targets.txt）：四类 **4/4 `WEAPON-PIXELS=PASS`**，`cases=4 phase-pinned=4 attached-deterministic=4 off-is-baseline=4 attach-row=4 refused-row=0 weapon-pixels=4` → **`THIRD-PERSON-WEAPON=PASS`**；scout 新身体 `BODY id=59 ent=3 scout.mdl pixels=3485`、`WEAPON ids=[60] pixels=251`、`HAND centreShareFromTop=0.356`、`HOLDPOINT source=attachment bone=23 boneAt=3.8,-1.4,43.7 driftFromBone=0.00`；三条负控（N1 off 帧喂检查器、N2 attach id 改写成身体 id、N3 `--player-weapon-attach bogus` 退出 13 且不写帧）全按预期红。✓

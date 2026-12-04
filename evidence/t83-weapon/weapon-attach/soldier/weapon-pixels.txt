@@ -1,13 +1,13 @@
-BODY id=75 ent=2 model=models/player/soldier.mdl pixels=1502 bbox=623,331,693,380
-WEAPON ids=[76] pixels=207 bbox=638,335,686,374 centre=662.0,354.5 size=49x40
-HAND distance=1 shareInsideBody=0.000 centreShareFromTop=0.470 bodyHeight=50 weaponHeightShare=0.800
-HOLDPOINT source=attachment bone=24 boneAt=23.8,53.3,7.8 holdAt=23.8,53.3,7.8 radius=58.9
+BODY id=61 ent=2 model=models/player/soldier.mdl pixels=4529 bbox=591,277,668,410
+WEAPON ids=[62] pixels=811 bbox=635,277,677,308 centre=656.0,292.5 size=43x32
+HAND distance=1 shareInsideBody=0.000 centreShareFromTop=0.116 bodyHeight=134 weaponHeightShare=0.239
+HOLDPOINT source=attachment space=source bone=24 boneAt=20.6,-11.4,61.1 holdAt=20.6,-11.4,61.1 yUpHoldAt=-11.4,61.1,20.6 radius=65.5
 HOLDPOINT driftFromBone=0.00
 WEAPON-PIXELS=PASS
 frame: class=soldier ent=2 tick=63000
-frame: bmp off sha256=3b0dcba565ae4efa54a6b6c00a99f301f5ee7c068f6a03795b2036dcd0c17565 baseline=3b0dcba565ae4efa54a6b6c00a99f301f5ee7c068f6a03795b2036dcd0c17565
-frame: bmp attached sha256=d574191581ed6aa3498fb28a61a3171a15a05846d1fbc822a77a7b4df5fba7f6 attached-2 sha256=d574191581ed6aa3498fb28a61a3171a15a05846d1fbc822a77a7b4df5fba7f6
-frame: bmp identity sha256=4e54b73ce17392fbf3a69c2c74e685b1128c7bbfba4afc7b7cb7d59ecbc0037e baseline=4e54b73ce17392fbf3a69c2c74e685b1128c7bbfba4afc7b7cb7d59ecbc0037e
-frame: bmp identity-attached sha256=eabce1d8d425e80c3b5d87e7bb0ce24a41412ddd4a99a8dc92cd3e7951d2ee19
-frame: attach held=11 drawn=11 skipped=10 pixels_rc=0 n1_rc=1 n2_rc=1
-frame: product sha256=c59157617ed1e9d64e4cebc020178e189f761121254308774385d502aea8639a
+frame: bmp off sha256=7fe944f4be0c4f6c16f0bbee3dbe86e39a466714309a3ff9d6c5381c773e94dc baseline=7fe944f4be0c4f6c16f0bbee3dbe86e39a466714309a3ff9d6c5381c773e94dc
+frame: bmp attached sha256=9fdc08fd5f60ca5f2613c0d8652b0a2f031b97ffa91e5ddaec70b97f1a9d8bd3 attached-2 sha256=9fdc08fd5f60ca5f2613c0d8652b0a2f031b97ffa91e5ddaec70b97f1a9d8bd3
+frame: bmp identity sha256=54fb39cbb158a466f5e588502872fa045f34842eda96a158362af3d997a184ab baseline=54fb39cbb158a466f5e588502872fa045f34842eda96a158362af3d997a184ab
+frame: bmp identity-attached sha256=019cb7852a8ab41797850b438439ab0b4b2bb64cd79d6021f3e14d0fa3f8469d
+frame: attach held=11 drawn=11 skipped=11 pixels_rc=0 n1_rc=1 n2_rc=1
+frame: product sha256=8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3
