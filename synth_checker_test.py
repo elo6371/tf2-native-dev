@@ -35,7 +35,13 @@ def write_bmp(path, width, height, body_rect, weapon_rect):
             return
         x0, y0, x1, y1 = rect
         for y in range(y0, y1 + 1):
-            row = y * stride                      # product writes rows top-down
+            # The product writes rows BOTTOM-UP with a positive biHeight
+            # (native_renderer_capture.cpp:379-382), so a display row y lands in
+            # file row height-1-y. Painting top-down here would let the checker
+            # pass this test while reading product frames upside down: with the
+            # rows this way round, the feet case (S5) only fails when the checker
+            # flips, which is the whole point of the case.
+            row = (height - 1 - y) * stride
             for x in range(x0, x1 + 1):
                 at = row + x * 3
                 pixels[at + 0] = 0        # blue
@@ -49,6 +55,20 @@ def write_bmp(path, width, height, body_rect, weapon_rect):
         handle.write(header + info + bytes(pixels))
 
 
+def to_source(triple):
+    """Y-up model space -> Source model space, which is what the product prints.
+
+    The product's weaponAttach: line carries holdAt/boneAt in SOURCE space
+    (main.cpp:19428-19441, no space= token, so the checker's default 'source'
+    applies) and the Y-up value is (source_y, source_z, source_x). The numbers in
+    this file are the model-space Y-up ones because that is how the hand band is
+    documented (t83-weapon-pixels.py:39-48), so convert on the way out instead of
+    quietly handing the checker a different frame than the product does.
+    """
+    x, y, z = [float(v) for v in triple.split(',')]
+    return '%.1f,%.1f,%.1f' % (z, x, y)
+
+
 def summary(path, attach_id=None, hold='-19.3,40.2,6.4', bone='-19.3,40.2,6.4', origin='-19.3,40.2,6.4'):
     lines = ['tag=synth rc=0 frameTick=1 sceneTick=1',
              'scene: weaponAttach on=1 held=1 drawn=1 poseMissing=0 overBudget=0 refused=0'
@@ -56,7 +76,8 @@ def summary(path, attach_id=None, hold='-19.3,40.2,6.4', bone='-19.3,40.2,6.4', 
              'weaponAttach: class=CTFPlayer ent=5 source=bone bone=21 body=models/player/demo.mdl'
              ' weaponEnt=744 weaponClass=CTFPipebombLauncher'
              ' weapon=models/weapons/c_models/c_stickybomb_launcher/c_stickybomb_launcher.mdl'
-             ' worldIndex=208 family=0 boneAt=%s holdAt=%s' % (bone, hold),
+             ' worldIndex=208 family=0 boneAt=%s holdAt=%s'
+             % (to_source(bone), to_source(hold)),
              'entity: id=95 ent=5 model=models/player/demo.mdl team=3 family=0 state=active seq=-1'
              ' label=player skinned=1 origin=0.0,0.0,0.0']
     if attach_id is not None:
@@ -81,7 +102,8 @@ def summary_rows(path, rows, attach_id=WEAPON_ID):
         lines.append('weaponAttach: class=CTFPlayer ent=%d source=bone bone=21 body=%s'
                      ' weaponEnt=744 weaponClass=CTFPipebombLauncher'
                      ' weapon=models/weapons/c_models/c_stickybomb_launcher/c_stickybomb_launcher.mdl'
-                     ' worldIndex=208 family=0 boneAt=%s holdAt=%s' % (ent, body_model, bone_at, hold))
+                     ' worldIndex=208 family=0 boneAt=%s holdAt=%s'
+                     % (ent, body_model, to_source(bone_at), to_source(hold)))
     lines.append('entity: id=95 ent=5 model=models/player/demo.mdl team=3 family=0 state=active seq=-1'
                  ' label=player skinned=1 origin=0.0,0.0,0.0')
     lines.append('entity: id=%d ent=744 model=models/weapons/c_models/c_stickybomb_launcher/'

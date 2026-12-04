@@ -229,7 +229,7 @@ run_frame() {
   local bmp="$dir/$tag.bmp" trace="$dir/$tag.trace"
   rm -f "$bmp" "$trace"
   TF2_NATIVE_TRACE="$trace" timeout 1200 "$PRODUCT" \
-    --tf-root "$TF" --hidden-window --audio-disabled \
+    --tf-root "$TF" --hidden-window --audio-disabled --ui-shell off \
     --settings-file "$TP_SETTINGS" --ui-settings-file "$TP_UI" \
     --demo "$DEMO" --capture-tick "$tick" --playback-speed "$SPEED" \
     --capture-frame "$bmp" \
@@ -345,10 +345,10 @@ for __row in "${TARGET_ROWS[@]}"; do
   # phase-A frame to a phase-B baseline and calling the difference a regression.
   off_want=$(phase_of_summary "$BASELINE/$CLASS/animated.summary")
   id_want=$(phase_of_summary "$BASELINE/$CLASS/identity.summary")
-  read -r off_rc off_ft off_st off_ph off_try < <(run_frame_until_phase "$dir" off "$(want_phase "$off_want")" "$TICK" "$eyeX" "$eyeY" "$eyeZ" "$CAMERA_PITCH" 0.0 --player-animation)
+  read -r off_rc off_ft off_st off_ph off_try < <(run_frame_until_phase "$dir" off "$(want_phase "$off_want")" "$TICK" "$eyeX" "$eyeY" "$eyeZ" "$CAMERA_PITCH" 0.0 --player-animation --player-weapon-attach off)
   read -r on_rc on_ft on_st on_ph on_try < <(run_frame_until_phase "$dir" attached "$(want_phase "$off_ph")" "$TICK" "$eyeX" "$eyeY" "$eyeZ" "$CAMERA_PITCH" 0.0 --player-animation --player-weapon-attach on)
   read -r on2_rc on2_ft on2_st on2_ph on2_try < <(run_frame_until_phase "$dir" attached-2 "$(want_phase "$off_ph")" "$TICK" "$eyeX" "$eyeY" "$eyeZ" "$CAMERA_PITCH" 0.0 --player-animation --player-weapon-attach on)
-  read -r id_rc id_ft id_st id_ph id_try < <(run_frame_until_phase "$dir" identity "$(want_phase "${id_want:-$off_ph}")" "$TICK" "$eyeX" "$eyeY" "$eyeZ" "$CAMERA_PITCH" 0.0 --player-animation --world-entity-id)
+  read -r id_rc id_ft id_st id_ph id_try < <(run_frame_until_phase "$dir" identity "$(want_phase "${id_want:-$off_ph}")" "$TICK" "$eyeX" "$eyeY" "$eyeZ" "$CAMERA_PITCH" 0.0 --player-animation --world-entity-id --player-weapon-attach off)
   read -r ia_rc ia_ft ia_st ia_ph ia_try < <(run_frame_until_phase "$dir" identity-attached "$(want_phase "$id_ph")" "$TICK" "$sideX" "$sideY" "$sideZ" "$CAMERA_PITCH" "$SIDE_YAW" --player-animation --world-entity-id --player-weapon-attach on)
   echo "    rc/landed: off=$off_rc/$off_ft attached=$on_rc/$on_ft attached-2=$on2_rc/$on2_ft identity=$id_rc/$id_ft identity-attached=$ia_rc/$ia_ft"
   echo "    phase: off=$off_ph($off_try) attached=$on_ph($on_try) attached-2=$on2_ph($on2_try) identity=$id_ph($id_try) identity-attached=$ia_ph($ia_try)"

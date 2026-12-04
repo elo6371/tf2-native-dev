@@ -204,12 +204,20 @@ PRODUCT_SHA=$(sha_of "$PRODUCT")
 # Every argument except the tag and the flag list is identical across the three
 # passes, so the only difference between the animated and the off frame is the
 # drive flag -- the same construction player-animation-pixels.sh uses.
+#
+# 2026-12-04: the launch pins --player-weapon-attach off on purpose. The owner's
+# decision made the third-person player hold its weapon by default, but these
+# pins measure the world-draw path; letting the default leak in would bake a
+# weapon into every baseline frame and blur "the world moved" with "a weapon is
+# attached". third-person-weapon-check.sh owns the attached side and passes the
+# flag explicitly in both directions.
 run_frame() {
   local dir="$1" tag="$2" eyeX="$3" eyeY="$4" eyeZ="$5"; shift 5
   local bmp="$dir/$tag.bmp" trace="$dir/$tag.trace"
   rm -f "$bmp" "$trace"
   TF2_NATIVE_TRACE="$trace" timeout 1200 "$PRODUCT" \
-    --tf-root "$TF" --hidden-window --audio-disabled \
+    --tf-root "$TF" --hidden-window --audio-disabled --ui-shell off \
+    --player-weapon-attach off \
     --settings-file "$ISO_SETTINGS" --ui-settings-file "$ISO_UI" \
     --demo "$DEMO" --capture-tick "$TICK" --playback-speed "$SPEED" \
     --capture-frame "$bmp" \

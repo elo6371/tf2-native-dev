@@ -66,6 +66,15 @@ def load_rgb(path):
     rows = abs(height)
     body = data[offset:offset + stride * rows].reshape(rows, stride)
     body = body[:, :width * nbytes].reshape(rows, width, nbytes)
+    # A POSITIVE biHeight means the rows are stored BOTTOM-UP, which is exactly
+    # what the product writes (native_renderer_capture.cpp:379-382 "BMP rows run
+    # bottom-up, so walk the source from its last row downwards"). Row 0 of the
+    # file is therefore the BOTTOM of the picture, so flip it and make y=0 the
+    # top, or every "share from the top" reading is measured from the feet -- and
+    # a gun held in the hands reads as a gun below the hips. Negative biHeight is
+    # the top-down variant and is already in display order.
+    if height > 0:
+        body = body[::-1]
     return body[:, :, 2].copy(), body[:, :, 1].copy(), body[:, :, 0].copy()
 
 

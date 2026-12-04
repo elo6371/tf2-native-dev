@@ -148,7 +148,7 @@ run_capture() {
   "${EXE_PATH}" \
     --tf-root "${TF_WIN}" \
     --demo "${DEMO_WIN}" \
-    --audio-disabled --hidden-window --ui-shell off \
+    --audio-disabled --hidden-window --ui-shell off --player-weapon-attach off \
     --settings-file "${ISO_SETTINGS_WIN}" \
     --ui-settings-file "${ISO_UI_WIN}" \
     --playback-speed "${SPEED}" \

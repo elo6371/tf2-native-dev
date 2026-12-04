@@ -191,9 +191,9 @@ run_pin() { # run_pin <name> <tick> [argv...]
   echo "$?" > "$OUT/$name.rc"
   return 0
 }
-run_pin alpha "$ALPHA_TICK" --ui-shell off --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
+run_pin alpha "$ALPHA_TICK" --ui-shell off --player-weapon-attach off --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
   --animation-blend posegrid --player-animation off
-run_pin beta "$PIN2_TICK" --ui-shell off --outline on --debug-camera 3747 -860 73 16.7 0
+run_pin beta "$PIN2_TICK" --ui-shell off --player-weapon-attach off --outline on --debug-camera 3747 -860 73 16.7 0
 alpha_rc=$(cat "$OUT/alpha.rc"); beta_rc=$(cat "$OUT/beta.rc")
 alpha_sha=$(sha_of "$OUT/alpha.bmp"); beta_sha=$(sha_of "$OUT/beta.bmp")
 if [ "$alpha_rc" -eq 0 ] && [ "$alpha_sha" = "$ALPHA_PIN" ] && guard_ok "$OUT/alpha.bmp"; then
