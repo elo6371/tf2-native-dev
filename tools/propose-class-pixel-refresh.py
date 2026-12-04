@@ -51,6 +51,11 @@ FIELDS = {
     "native_tree_sha256": "sha256 of 'git ls-tree -r <git_head> -- native' output, so a reader can tell which native/ tree the re-verification ran against",
     "expected_bmp_sha256": "asserted against the files by pin-provenance-check.sh A14 and against the receipt by A18",
     "identity": "the class body the identity frame was judged on",
+    "request": ("the drive request copied out of the receipt: which demo, which tick, speed, camera and the "
+                "flags that DRIVE the frame. The launch itself also pins --ui-shell off and "
+                "--player-weapon-attach off (class-pixels-check.sh run_frame) so the frames stay shell-free and "
+                "weapon-free like the baseline; those two are capture hygiene, not part of the drive set the "
+                "animated/off pair is defined by."),
 }
 NOTES = ("expected_bmp_sha256 and request are copied out of entity-id.txt, the receipt written in the same run; "
          "git_head and native_tree_sha256 are measured in the repository at refresh time. Re-run "

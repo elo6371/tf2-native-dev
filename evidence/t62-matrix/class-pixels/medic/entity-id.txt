@@ -1,26 +1,26 @@
-LEDGER lines=96 distinct-ids=96
+LEDGER lines=93 distinct-ids=93
 PICKS  models=8
-MASK   distinct-ids=7 pixels=5025
-SUBJECT id=95 ent=13 model=models/player/medic.mdl state=idle seq=9 label=AttackStand_PRIMARY pixels=1400
-VISIBLE players=3 props=4
-JOIN   subject matches its own pick: models/player/medic.mdl idle seq=9 label=AttackStand_PRIMARY
+MASK   distinct-ids=8 pixels=8451
+SUBJECT id=92 ent=13 model=models/player/medic.mdl state=moving seq=80 label=run_PRIMARY pixels=6307
+VISIBLE players=3 props=5
+JOIN   subject matches its own pick: models/player/medic.mdl moving seq=80 label=run_PRIMARY
 DRAWN  3 skinned player instance(s) report their own pick (0 not skinned, not judged)
-SAMPLE 31 per-entity sample line(s), each matching its own model pick
-MOTION subject=95 over-mask=1400 differ=904 share=64.57%
+SAMPLE 24 per-entity sample line(s), each matching its own model pick
+MOTION subject=92 over-mask=6307 differ=4142 share=65.67%
 BODIES drawn player bodies on screen:
-BODY id=95 ent=13 model=models/player/medic.mdl state=idle seq=9 label=AttackStand_PRIMARY pixels=1400 differ=904 share=64.57%
-BODY id=94 ent=5 model=models/player/demo.mdl state=idle seq=9 label=AttackStand_PRIMARY pixels=777 differ=638 share=82.11%
-BODY id=96 ent=15 model=models/player/scout.mdl state=idle seq=9 label=AttackStand_PRIMARY pixels=296 differ=176 share=59.46%
-DECODED id=95 ent=13 model=models/player/medic.mdl state=idle seq=9 label=AttackStand_PRIMARY
+BODY id=92 ent=13 model=models/player/medic.mdl state=moving seq=80 label=run_PRIMARY pixels=6307 differ=4142 share=65.67%
+BODY id=93 ent=15 model=models/player/scout.mdl state=moving seq=212 label=run_PRIMARY pixels=798 differ=603 share=75.56%
+BODY-SKIP id=91 ent=5 model=models/player/demo.mdl pixels=20 (< 200, too few to judge)
+DECODED id=92 ent=13 model=models/player/medic.mdl state=moving seq=80 label=run_PRIMARY
 ENTITY-ID=PASS
 frame: class=medic ent=13 tick=64000
-frame: bmp animated sha256=290724233f12fba8b77f59a16f991b97950f73a53d661a7918142a22c5fc79bb
-frame: bmp identity sha256=ecd578e7a5f516268d0184c0e45b7ef14ed6baa991923a4a6c103f00b146580e
-frame: bmp identity-2 sha256=ecd578e7a5f516268d0184c0e45b7ef14ed6baa991923a4a6c103f00b146580e
-frame: bmp off sha256=a7f46f9625115b385af7212a76f96a93b2f2ea7c868b25b866849b3af3ce5945
+frame: bmp animated sha256=f93d69d210a4ab1b958d9b10f86f90eccb133cd76392b3effcffbe5e5b51c87d
+frame: bmp identity sha256=f76c724e9d4ce58731aa9109fcc37ea646ef9cf06a1d3ff3aaae471f7cdfa847
+frame: bmp identity-2 sha256=f76c724e9d4ce58731aa9109fcc37ea646ef9cf06a1d3ff3aaae471f7cdfa847
+frame: bmp off sha256=256354b7e15063e1d8c420ada84b8ff306b4b71da3f18e4bb0f06b5f21dca3e9
 frame: identity capture twice byte-identical=yes
 frame: phase identity=maxDeltaCycle=0.000000 identity-2=maxDeltaCycle=0.000000 animated=maxDeltaCycle=0.000000 off=n/a
-frame: product sha256=c59157617ed1e9d64e4cebc020178e189f761121254308774385d502aea8639a
+frame: product sha256=8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3
 frame: request demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem
 frame: request tick=64000 speed=8
 frame: request camera=4529.4,-2001.4,-30.0,4.1,0.0

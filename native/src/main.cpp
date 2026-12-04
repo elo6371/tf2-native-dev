@@ -16625,6 +16625,20 @@ bool outlineVertexExtent = false;
         };
         std::unordered_set<std::size_t> mapNetworkEntities;
         std::vector<tf2::native::EntityModelDrawInstance> mapNetworkDraws;
+        // T62: the entity-id capture pass (view 9) measures bodies by their id
+        // colour. Every instance that carries no id -- map models, BSP static
+        // props, cosmetics -- is submitted with its OWN palette colour, which for
+        // a paint-family-tinted mesh is white (1,1,1), and the shader's id branch
+        // returns it verbatim. Measured on cp_snakewater tick 64161 that made the
+        // frame 100% white and the body mask empty: the pass was reading its own
+        // props instead of the players. So the pass withholds those populations
+        // and counts what it withheld; the numbers go out on the instance line,
+        // because a silently smaller draw list is not a reading.
+        const bool idPassWithholdsProps = worldDebugView == 9 && captureArmed
+          && captureTick >= 0 && g_playback.tick >= captureTick;
+        std::size_t idPassWithheldMapModels = 0;
+        std::size_t idPassWithheldStaticProps = 0;
+        std::size_t idPassWithheldCosmetics = 0;
         std::size_t mapNetworkHidden = 0, mapNetworkMissing = 0, mapNetworkPoseRefused = 0;
         const auto readMapInt = [](const tf2::native::EntityState& state,
             const std::string& suffix, std::int64_t fallback) {
@@ -16653,6 +16667,13 @@ bool outlineVertexExtent = false;
           if (!tf2::native::resolveEntityWorldMatrix(currentEntityStates, entity, matrix, reason)) {
             ++mapNetworkPoseRefused;
             traceFmt("map: model pose-refused entity=%zu path=%s reason=%s", entity, path.c_str(), reason.c_str());
+            continue;
+          }
+          // T62: a map model has no id in this pass (it is named by the
+          // world-prop view, not this one), so submitting it here paints an
+          // opaque block over the body the frame is measuring. Withheld, counted.
+          if (idPassWithholdsProps) {
+            ++idPassWithheldMapModels;
             continue;
           }
           tf2::native::EntityModelDrawInstance draw;
@@ -16691,6 +16712,10 @@ bool outlineVertexExtent = false;
         }
         traceFmt("scene: mapModels observed=%zu submitted=%zu hidden=%zu missingMesh=%zu poseRefused=%zu",
           mapNetworkEntities.size(), mapNetworkDraws.size(), mapNetworkHidden, mapNetworkMissing, mapNetworkPoseRefused);
+        if (idPassWithholdsProps) {
+          traceFmt("scene: idPass withheld mapModels=%zu: the instance-id view paints"
+                   " only instances that carry an id", idPassWithheldMapModels);
+        }
         // The cap is a reading, not a constant: when the request loop fills it,
         // the player-class sweep below never runs and every player silently
         // vanishes while the instance count still looks healthy. Publish the
@@ -17664,6 +17689,16 @@ bool outlineVertexExtent = false;
             std::string ledgerState = "-";
             std::int32_t ledgerSeq = -1;
             std::string ledgerLabel = "-";
+            // T61.1: the clip the drive block ACTUALLY submitted this frame. It is
+            // not sampled.sequenceLabel: under the pose-grid blend that name is the
+            // heaviest contributing layer, so a body that is walking reports
+            // stand_PRIMARY while its pixels move (that is the false red T62 hit on
+            // soldier and medic). The gate joins the ledger's label= to the anim:
+            // pick line's movingLabel/idleLabel, which is the CHOSEN clip, and this
+            // is the only place where the chosen clip is still in scope when the
+            // ledger prints -- the PlayerAnimationRuntime reference lives inside the
+            // drive block, one scope down.
+            std::string ledgerPickedLabel = "-";
             std::int32_t ledgerFrame = -1;
             std::int32_t ledgerFrameCount = 0;
             std::int32_t ledgerLocalFrame = -1;
@@ -18376,6 +18411,7 @@ bool outlineVertexExtent = false;
               if (chosen >= 0) {
                 runtime.sequence = chosen;
                 runtime.sequenceLabel = chosenLabel;
+                ledgerPickedLabel = chosenLabel;
                 // Feed the clock's cycle through the existing sampling path:
                 // the sequence and cycle the demo would have supplied are
                 // replaced, everything downstream (binding, sampling, upload)
@@ -19066,7 +19102,11 @@ bool outlineVertexExtent = false;
                 animationStats.lastModel = instance.modelPath;
                 animationStats.lastReason = sampled.sequenceLabel;
                 ledgerSeq = request.sequence;
-                ledgerLabel = sampled.sequenceLabel;
+                // T61.1: label= is the chosen clip (what anim: pick published) and
+                // only falls back to the sampler's layer name when the drive block
+                // did not choose one.
+                ledgerLabel = ledgerPickedLabel.empty() || ledgerPickedLabel == "-"
+                  ? sampled.sequenceLabel : ledgerPickedLabel;
                 // Two readings that fail independently, kept apart on purpose:
                 //   * the frame cursor advancing per tick (advances / target)
                 //   * the uploaded pose actually changing (poseChanges / witness)
@@ -19453,7 +19493,11 @@ bool outlineVertexExtent = false;
                 animationStats.lastReason = sampled.reason;
                 animationStats.lastModel = instance.modelPath;
                 ledgerSeq = request.sequence;
-                ledgerLabel = sampled.reason;
+                // T61.1: no sampled sequence means no clip, and the ledger's label=
+                // is read as a clip name by the gate. sampled.reason is a diagnostic
+                // sentence ("sequence 26 is past the model's 1 sequences"), so it
+                // stays on lastReason and the label says there is none.
+                ledgerLabel = "-";
               }
             } else {
               ++animationStats.instancesBindPose;
@@ -19465,7 +19509,8 @@ bool outlineVertexExtent = false;
               animationStats.lastReason = animReason;
               animationStats.lastModel = instance.modelPath;
               ledgerSeq = request.sequence;
-              ledgerLabel = animReason;
+              // T61.1: no binding, no clip; see the bind-pose branch above.
+              ledgerLabel = "-";
             }
             if (request.sequence >= 0) ++animationStats.instancesWithAnimationInput;
             // T61.1: the per-entity id. A unique red channel per drawn
@@ -19475,7 +19520,11 @@ bool outlineVertexExtent = false;
             // Only on the frame that is about to be captured: the capture
             // arms on this same iteration and prints its own frame_tick,
             // so the ledger and the picture are the same moment.
-            if (worldDebugView == 9 && captureArmed && captureTick >= 0
+            // T62: an instance that carries no id must not be given one here. The
+            // populations that do that are already withheld at their push sites;
+            // this is the second line of defence at the single place the id colour
+            // is written, so a new pusher cannot silently paint white over a body.
+            if (worldDebugView == 9 && !draw.mapStaticProp && captureArmed && captureTick >= 0
                 && g_playback.tick >= captureTick) {
               const int entityId = static_cast<int>(draws.size()) + 1;
               if (tf2::native::encodeEntityId(entityId, draw.color)) {
@@ -19555,7 +19604,14 @@ bool outlineVertexExtent = false;
             // above. With `--cosmetics off` the vector is empty anyway, but a
             // gate that mutates the fill must not leave this loop able to submit
             // a stale piece: the submission is the operation the toggle names.
-            if (tf2::native::main_internal::g_cliCosmetics) {
+            if (idPassWithholdsProps) {
+              // T62: a painted piece is submitted white (see the colour rule
+              // above), and a white piece sits ON its owner's body: in the id view
+              // it eats the very mask the frame exists to measure. Counted, not
+              // dropped quietly.
+              idPassWithheldCosmetics += cosmeticDraws.size();
+            }
+            if (tf2::native::main_internal::g_cliCosmetics && !idPassWithholdsProps) {
               for (auto& cosmeticDraw : cosmeticDraws) {
                 if (cosmeticDrawn < cosmeticBudget) {
                   draws.push_back(std::move(cosmeticDraw));
@@ -19629,6 +19685,12 @@ bool outlineVertexExtent = false;
           const auto& prop = displayMap.staticProps[candidate.index];
           const auto found = staticPropMeshByPath.find(tf2::native::normalizeModelPath(prop.modelPath));
           if (found == staticPropMeshByPath.end()) { ++staticPropMissingMesh; continue; }
+          // T62: BSP props have no id in this pass either, and there are 400+ of
+          // them in view; submitting them white is what emptied scout's id frame.
+          if (idPassWithholdsProps) {
+            ++idPassWithheldStaticProps;
+            continue;
+          }
           if (staticPropDrawn >= staticPropBudget) continue;
           const auto& mesh = staticPropMeshes[found->second];
           tf2::native::EntityModelDrawInstance draw;
@@ -19713,6 +19775,11 @@ bool outlineVertexExtent = false;
         }
         traceFmt("scene: setInstances draws=%zu markers=%zu playerDraws=%zu propDraws=%zu playerBudget=%zu propBudget=%zu",
           draws.size(), fallbackMarkers.size(), playerDraws, propDraws, playerBudget, propBudget);
+        if (idPassWithholdsProps) {
+          traceFmt("scene: idPass withholds mapModels=%zu staticProps=%zu cosmetics=%zu:"
+                   " this pass paints only instances that carry an id",
+            idPassWithheldMapModels, idPassWithheldStaticProps, idPassWithheldCosmetics);
+        }
         // T85 P0: LAYER D'S LEDGER. The draw budget is the THIRD capacity in the
         // chain (prepare 64, cache 96, instances 96, draw 96) and the one a
         // viewer sees: what the frame spent its slots on. playerBudget and
@@ -19823,7 +19890,13 @@ bool outlineVertexExtent = false;
         renderer.setEntityBoneMatrices(entityBoneMatrices);
         renderer.setEntityModelTime(sceneTickKnown && g_playback.tickRate > 0.0
           ? static_cast<double>(sceneTick) / g_playback.tickRate : 0.0);
-        draws.insert(draws.end(), mapNetworkDraws.begin(), mapNetworkDraws.begin() + mapNetworkSubmitted);
+        // T62: with the instance-id view armed the map models were withheld
+        // (idPassWithholdsProps), so the whole vector is empty and this merge is a
+        // no-op; the iterator form is kept so the ordinary path still honours the
+        // instance-capacity read.
+        draws.insert(draws.end(), mapNetworkDraws.begin(),
+          idPassWithholdsProps ? mapNetworkDraws.begin()
+                               : mapNetworkDraws.begin() + static_cast<std::ptrdiff_t>(mapNetworkSubmitted));
         // T105/task-37 Half B: the per-instance lighting trace follows the
         // capture frame, not the first frame that happens to reach this code.
         //

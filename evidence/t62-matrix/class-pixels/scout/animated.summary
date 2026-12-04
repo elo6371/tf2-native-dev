@@ -1,47 +1,37 @@
-tag=animated rc=0 view=textured frameTick=64161 sceneTick=74481
-139582.9 animsum: tick=74481 players=2 moving=2 idle=0 advanced=2 skipped=0 maxDeltaCycle=0.838676
-19393.7 anim: pick model=models/player/soldier.mdl idleSeq=10 idleLabel=AttackStand_PRIMARY movingSeq=201 movingLabel=run_PRIMARY
-19419.2 anim: pick model=models/player/sniper.mdl idleSeq=11 idleLabel=AttackStand_PRIMARY movingSeq=213 movingLabel=run_PRIMARY
-19444.5 anim: pick model=models/player/demo.mdl idleSeq=9 idleLabel=AttackStand_PRIMARY movingSeq=147 movingLabel=run_PRIMARY
-19472.7 anim: pick model=models/player/medic.mdl idleSeq=9 idleLabel=AttackStand_PRIMARY movingSeq=80 movingLabel=run_PRIMARY
-19494.5 anim: pick model=models/player/scout.mdl idleSeq=9 idleLabel=AttackStand_PRIMARY movingSeq=212 movingLabel=run_PRIMARY
-32361.2 anim: pick model=models/player/heavy.mdl idleSeq=16 idleLabel=AttackStand_SECONDARY movingSeq=115 movingLabel=run_PRIMARY
-50365.0 anim: pick model=models/player/engineer.mdl idleSeq=9 idleLabel=AttackStand_PRIMARY movingSeq=265 movingLabel=run_PRIMARY
-115664.9 anim: pick model=models/player/spy.mdl idleSeq=10 idleLabel=AttackStand_SECONDARY movingSeq=145 movingLabel=run_SECONDARY
-anim: ent=10 model=models/player/scout.mdl state=idle seq=9 label=AttackStand_PRIMARY
+tag=animated rc=0 view=textured frameTick=20371 sceneTick=30479
+39357.9 animsum: tick=30479 players=12 moving=12 idle=0 advanced=0 skipped=0 maxDeltaCycle=0.000000
+33899.0 anim: pick model=models/player/soldier.mdl idleSeq=150 idleLabel=stand_PRIMARY movingSeq=201 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=6 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=7 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=10 attackLabel=AttackStand_PRIMARY reloadStartSeq=19 reloadStartLabel=layer_reload_standing_arms reloadLoopSeq=23 reloadLoopLabel=layer_reload_standing_arms_loop reloadEndSeq=27 reloadEndLabel=layer_reload_standing_arms_end
+33927.7 anim: pick model=models/player/sniper.mdl idleSeq=143 idleLabel=stand_PRIMARY movingSeq=213 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=6 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=7 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=11 attackLabel=AttackStand_PRIMARY reloadStartSeq=32 reloadStartLabel=layer_reload_standing_arms_SECONDARY reloadLoopSeq=-1 reloadLoopLabel= reloadEndSeq=-1 reloadEndLabel=
+33957.3 anim: pick model=models/player/demo.mdl idleSeq=94 idleLabel=stand_PRIMARY movingSeq=147 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=6 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=7 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=9 attackLabel=AttackStand_PRIMARY reloadStartSeq=12 reloadStartLabel=a_PRIMARY_reload reloadLoopSeq=14 reloadLoopLabel=a_PRIMARY_reload_loop reloadEndSeq=15 reloadEndLabel=a_PRIMARY_reload_end
+33987.7 anim: pick model=models/player/medic.mdl idleSeq=60 idleLabel=stand_PRIMARY movingSeq=80 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=6 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=7 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=9 attackLabel=AttackStand_PRIMARY reloadStartSeq=12 reloadStartLabel=layer_reload_standing_arms_primary reloadLoopSeq=-1 reloadLoopLabel= reloadEndSeq=-1 reloadEndLabel=
+34014.8 anim: pick model=models/player/scout.mdl idleSeq=175 idleLabel=stand_PRIMARY movingSeq=212 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=6 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=7 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=9 attackLabel=AttackStand_PRIMARY reloadStartSeq=12 reloadStartLabel=layer_reload_standing_arms_primary_start reloadLoopSeq=13 reloadLoopLabel=layer_reload_standing_arms_primary_loop reloadEndSeq=14 reloadEndLabel=layer_reload_standing_arms_primary_end
+36198.8 anim: pick model=models/player/heavy.mdl idleSeq=65 idleLabel=stand_PRIMARY movingSeq=115 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=7 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=8 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=143 attackLabel=attackStand_PRIMARY reloadStartSeq=19 reloadStartLabel=a_SECONDARY_reload reloadLoopSeq=21 reloadLoopLabel=SECONDARY_reload_loop reloadEndSeq=22 reloadEndLabel=a_SECONDARY_reload_end
+38465.8 anim: pick model=models/player/engineer.mdl idleSeq=176 idleLabel=stand_PRIMARY movingSeq=265 movingLabel=run_PRIMARY walkSeq=-1 walkLabel= aimIdleSeq=6 aimIdleLabel=PRIMARY_aimmatrix_idle aimMoveSeq=7 aimMoveLabel=PRIMARY_aimmatrix_run attackSeq=9 attackLabel=AttackStand_PRIMARY reloadStartSeq=25 reloadStartLabel=layer_reload_arms_PRIMARY reloadLoopSeq=27 reloadLoopLabel=layer_reload_arms_PRIMARY_loop reloadEndSeq=29 reloadEndLabel=layer_reload_arms_PRIMARY_end
 anim: ent=10 model=models/player/scout.mdl state=moving seq=212 label=run_PRIMARY
-anim: ent=11 model=models/player/soldier.mdl state=idle seq=10 label=AttackStand_PRIMARY
 anim: ent=11 model=models/player/soldier.mdl state=moving seq=201 label=run_PRIMARY
-anim: ent=13 model=models/player/medic.mdl state=idle seq=9 label=AttackStand_PRIMARY
 anim: ent=13 model=models/player/medic.mdl state=moving seq=80 label=run_PRIMARY
-anim: ent=15 model=models/player/scout.mdl state=idle seq=9 label=AttackStand_PRIMARY
 anim: ent=15 model=models/player/scout.mdl state=moving seq=212 label=run_PRIMARY
-anim: ent=2 model=models/player/soldier.mdl state=idle seq=10 label=AttackStand_PRIMARY
+anim: ent=2 model=models/player/soldier.mdl state=idle seq=150 label=stand_PRIMARY
 anim: ent=2 model=models/player/soldier.mdl state=moving seq=201 label=run_PRIMARY
-anim: ent=3 model=models/player/scout.mdl state=idle seq=9 label=AttackStand_PRIMARY
 anim: ent=3 model=models/player/scout.mdl state=moving seq=212 label=run_PRIMARY
-anim: ent=3 model=models/player/sniper.mdl state=idle seq=11 label=AttackStand_PRIMARY
-anim: ent=4 model=models/player/demo.mdl state=idle seq=9 label=AttackStand_PRIMARY
+anim: ent=3 model=models/player/sniper.mdl state=idle seq=143 label=stand_PRIMARY
+anim: ent=4 model=models/player/demo.mdl state=idle seq=94 label=stand_PRIMARY
 anim: ent=4 model=models/player/demo.mdl state=moving seq=147 label=run_PRIMARY
-anim: ent=5 model=models/player/demo.mdl state=idle seq=9 label=AttackStand_PRIMARY
+anim: ent=5 model=models/player/demo.mdl state=idle seq=94 label=stand_PRIMARY
 anim: ent=5 model=models/player/demo.mdl state=moving seq=147 label=run_PRIMARY
-anim: ent=6 model=models/player/medic.mdl state=idle seq=9 label=AttackStand_PRIMARY
+anim: ent=6 model=models/player/medic.mdl state=idle seq=60 label=stand_PRIMARY
 anim: ent=6 model=models/player/medic.mdl state=moving seq=80 label=run_PRIMARY
-anim: ent=7 model=models/player/engineer.mdl state=idle seq=9 label=AttackStand_PRIMARY
 anim: ent=7 model=models/player/engineer.mdl state=moving seq=265 label=run_PRIMARY
-anim: ent=7 model=models/player/heavy.mdl state=idle seq=16 label=AttackStand_SECONDARY
 anim: ent=7 model=models/player/heavy.mdl state=moving seq=115 label=run_PRIMARY
-anim: ent=7 model=models/player/scout.mdl state=idle seq=9 label=AttackStand_PRIMARY
+anim: ent=7 model=models/player/scout.mdl state=idle seq=175 label=stand_PRIMARY
 anim: ent=7 model=models/player/scout.mdl state=moving seq=212 label=run_PRIMARY
-anim: ent=7 model=models/player/spy.mdl state=idle seq=10 label=AttackStand_SECONDARY
-anim: ent=7 model=models/player/spy.mdl state=moving seq=145 label=run_SECONDARY
-anim: ent=8 model=models/player/soldier.mdl state=idle seq=10 label=AttackStand_PRIMARY
+anim: ent=8 model=models/player/soldier.mdl state=idle seq=150 label=stand_PRIMARY
 anim: ent=8 model=models/player/soldier.mdl state=moving seq=201 label=run_PRIMARY
-anim: ent=9 model=models/player/soldier.mdl state=idle seq=10 label=AttackStand_PRIMARY
+anim: ent=9 model=models/player/soldier.mdl state=idle seq=150 label=stand_PRIMARY
 anim: ent=9 model=models/player/soldier.mdl state=moving seq=201 label=run_PRIMARY
-19548.7 gpu: world debug view=textured
-139585.7 capture: armed requested=64161 frame_tick=64161 frames=7321
-139583.0 scene: anim skinned=89 bindPose=7 matrices=364 gpuSkin=88/364 boneMismatch=35473 poseChanges=4681 targetInstances=3 targetPose=3 advances=4480 targetAdv=3 cycle=89836/73332 tick=74481 status=ok reason=run_PRIMARY
-frame: bmp=animated.bmp sha256=4cf6098c37fa8761a20fa55e0c333fcfb50fc75a7b2b7538f1d4071249df2800
-frame: product sha256=c59157617ed1e9d64e4cebc020178e189f761121254308774385d502aea8639a
-frame: request demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem tick=64161 speed=8 camera=2492.7,-1327.1,-54.0,4.1,0.0 flags=--player-animation
+34101.5 gpu: world debug view=textured
+39361.9 capture: armed requested=20371 frame_tick=20371 frames=158
+39358.8 scene: anim skinned=49 bindPose=30 matrices=1201 gpuSkin=66/1201 boneMismatch=0 poseChanges=1198 targetInstances=5 targetPose=2 advances=1185 targetAdv=1 cycle=1850/1572 tick=30479 status=ok reason=stand_PRIMARY
+frame: bmp=animated.bmp sha256=a5807a0fc55df609ca5ee4db4a6effed040a0a8aff5d44ccfd3844ffb722d780
+frame: product sha256=8fbb22f46b26a3083209df61292a5d4ef047856a9f1e6566a3dcfb58ef5662b3
+frame: request demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem tick=20371 speed=8 camera=4499.5,-1386.2,-88.3,4.1,0.0 flags=--player-animation
