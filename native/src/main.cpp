@@ -5098,7 +5098,10 @@ bool outlineVertexExtent = false;
   // player -- not something a default should do silently. (2) The flag is the
   // A/B control: `off` has to be the frame the existing gates were captured on,
   // or "the two frames differ" measures a default change instead of the attach.
-  bool playerWeaponAttachEnabled = false;
+  // Owner 2026-12-03: a third-person player carries a third-person weapon; the
+  // attach path is the feature that puts it in the hand, so it is on by default.
+  // --player-weapon-attach off stays the A/B baseline for the pixel gates.
+  bool playerWeaponAttachEnabled = true;
   bool playerWeaponAttachArgumentRejected = false;
   // A16 (2026-12-02): player cosmetics, ON by default per the owner ruling.
   // The switch lives in main_cli.h as g_cliCosmetics so the draw site, this
