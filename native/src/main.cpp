@@ -17699,6 +17699,11 @@ bool outlineVertexExtent = false;
             // ledger prints -- the PlayerAnimationRuntime reference lives inside the
             // drive block, one scope down.
             std::string ledgerPickedLabel = "-";
+            // T61.1: the state layer the drive block picked through ("crouch",
+            // "crouchwalk", "flinch"), or "-" when it picked none. The gate joins
+            // this tag to the matching pick so a crouch-walk body is not read as a
+            // mismatch against the plain moving pick.
+            std::string ledgerLayerTag = "-";
             std::int32_t ledgerFrame = -1;
             std::int32_t ledgerFrameCount = 0;
             std::int32_t ledgerLocalFrame = -1;
@@ -18229,6 +18234,13 @@ bool outlineVertexExtent = false;
               // body, so the blend must not stack its rungs over them. Set by
               // the state block, read by the submit block below.
               bool driveLayerApplied = false;
+              // T61.1: WHICH state layer picked this frame's clip, as a tag both
+              // the per-entity sample line and the id ledger line can carry. "-"
+              // means the drive block chose nothing, so the plain idle/moving pick
+              // from "anim: pick" is what played. Without this tag a crouch-walk
+              // body reports a clip that no published pick names, and a gate that
+              // joins sample-to-pick reads the honest choice as a mismatch.
+              const char* driveLayerTag = "-";
               // T84: the server-data-driven layer. legacy never enters this
               // block, so the pre-T84 pick -- and the picture it produced -- is
               // untouched by the flag being absent.
@@ -18364,6 +18376,7 @@ bool outlineVertexExtent = false;
                 }
                 if (!layered) ++playerAnimFallback;
                 driveLayerApplied = layered;
+                if (layered && layerName != nullptr) driveLayerTag = layerName;
                 // T84: trace state TRANSITIONS per entity, not every frame. A
                 // full-playback cover run draws bodies on thousands of frames; a
                 // line per frame would be a huge trace that hides the one thing a
@@ -18412,6 +18425,7 @@ bool outlineVertexExtent = false;
                 runtime.sequence = chosen;
                 runtime.sequenceLabel = chosenLabel;
                 ledgerPickedLabel = chosenLabel;
+                ledgerLayerTag = driveLayerTag;
                 // Feed the clock's cycle through the existing sampling path:
                 // the sequence and cycle the demo would have supplied are
                 // replaced, everything downstream (binding, sampling, upload)
@@ -18717,9 +18731,9 @@ bool outlineVertexExtent = false;
                 // diagnostic camera at THIS body. Without it the only map
                 // positions in the trace belong to the camera, and "frame the
                 // subject" becomes a guess made from a screen-space box.
-                traceFmt("anim: ent=%d model=%s state=%s speed=%.3f rate=%.6f cycle=%.6f delta=%.6f seq=%d label=%s advanced=%d origin=%.1f,%.1f,%.1f",
+                traceFmt("anim: ent=%d model=%s state=%s layer=%s speed=%.3f rate=%.6f cycle=%.6f delta=%.6f seq=%d label=%s advanced=%d origin=%.1f,%.1f,%.1f",
                   static_cast<int>(instance.entityIndex), instance.modelPath.c_str(),
-                  tf2::native::animationDriveStateName(step.state),
+                  tf2::native::animationDriveStateName(step.state), driveLayerTag,
                   step.speed, step.rate, step.cycle, step.deltaCycle,
                   static_cast<int>(request.sequence),
                   runtime.sequenceLabel.empty() ? "-" : runtime.sequenceLabel.c_str(),
@@ -19534,11 +19548,11 @@ bool outlineVertexExtent = false;
                 // line as the id: family is what the draw asked the material
                 // atlas for, team is the demo's own m_iTeamNum, and the id is
                 // only meaningful for the pixels if it can be located.
-                traceFmt("entity: id=%d ent=%d model=%s team=%d family=%d state=%s seq=%d label=%s skinned=%d origin=%.1f,%.1f,%.1f frame_tick=%d cycle=%.6f frame=%d/%d localFrame=%d sectionFrames=%d skinBones=%zu validBones=%zu",
+                traceFmt("entity: id=%d ent=%d model=%s team=%d family=%d state=%s layer=%s seq=%d label=%s skinned=%d origin=%.1f,%.1f,%.1f frame_tick=%d cycle=%.6f frame=%d/%d localFrame=%d sectionFrames=%d skinBones=%zu validBones=%zu",
                   entityId, static_cast<int>(instance.entityIndex), instance.modelPath.c_str(),
                   instance.transform.hasTeam ? static_cast<int>(instance.transform.team) : -1,
                   static_cast<int>(draw.skinFamily),
-                  ledgerState.c_str(), static_cast<int>(ledgerSeq), ledgerLabel.c_str(),
+                  ledgerState.c_str(), ledgerLayerTag.c_str(), static_cast<int>(ledgerSeq), ledgerLabel.c_str(),
                   draw.skinningEnabled ? 1 : 0,
                   instance.transform.origin[0], instance.transform.origin[1],
                   instance.transform.origin[2], static_cast<int>(g_playback.tick),

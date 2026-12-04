@@ -91,6 +91,7 @@ def fields_of(line, marker, lead_key):
 
 def parse_summary(path):
     ledger, order, picks, samples, duplicates = {}, [], {}, [], []
+    staterefs = {}
     for line in open(path, 'r', errors='replace'):
         row = fields_of(line, 'entity: id=', 'id')
         if row is not None:
@@ -114,17 +115,47 @@ def parse_summary(path):
         if row is not None:
             picks[row['model']] = row
             continue
+        row = fields_of(line, 'anim: staterefs model=', 'model')
+        if row is not None:
+            # One line per model, whatever the per-entity trace cap is: the
+            # layer picks for bodies the capped sample line never printed.
+            staterefs[row['model']] = row
+            continue
         row = fields_of(line, 'anim: ent=', 'ent')
         if row is not None:
             samples.append(row)
-    return ledger, order, picks, samples, duplicates
+    return ledger, order, picks, samples, duplicates, staterefs
 
 
-def pick_for(picks, model, state):
+def pick_for(picks, refs, model, state, layer='-'):
+    """The clip this body's model pick says the given state layer plays.
+
+    T61.2: a body can be driven through a STATE LAYER -- a crouch-walk, a
+    crouch pose, a flinch -- and the layer picks its own clip, which is not
+    the plain idle/moving pick. The product names the layer on the sample and
+    ledger lines (layer=- when the drive picked none) and publishes the layer
+    picks on "anim: staterefs": crouchIdle for the crouch pose, crouchMoving
+    for the crouch walk, flinch for the flinch. Joining a crouch-walk body to
+    the plain moving pick reads an honest choice as a mismatch -- measured on
+    cp_snakewater tick 64161, demo ent=5 is driven through crouchwalk and
+    plays crouch_PRIMARY while the moving pick is run_PRIMARY, so the old
+    join reported 18 false failures. A layer the product does not publish a
+    pick for is not judged (None), and that is reported, not silently passed.
+    """
     row = picks.get(model)
     if row is None or state not in ('idle', 'moving'):
         return None, None
-    return row.get(state + 'Seq'), row.get(state + 'Label')
+    if layer in (None, '', '-'):
+        return row.get(state + 'Seq'), row.get(state + 'Label')
+    row = refs.get(model)
+    if row is None:
+        return None, None
+    key = {'crouch': ('crouchPoseSeq', 'crouchPoseLabel'),
+           'crouchwalk': ('crouchMoveSeq', 'crouchMoveLabel'),
+           'flinch': ('flinchSeq', 'flinchLabel')}.get(layer)
+    if key is None:
+        return None, None
+    return row.get(key[0]), row.get(key[1])
 
 
 def main(argv):
@@ -132,7 +163,8 @@ def main(argv):
         raise SystemExit('usage: t61_entityid.py <identity.bmp> <identity.summary>'
                          ' <animated.bmp> <off.bmp>')
     ident_path, summary_path, anim_path, off_path = argv[1:5]
-    ledger, order, picks, samples, duplicates = parse_summary(summary_path)
+    (ledger, order, picks, samples, duplicates,
+     staterefs) = parse_summary(summary_path)
     if not ledger:
         raise SystemExit('ENTITY-ID=FAIL no ledger line in ' + summary_path)
     print('LEDGER lines=%d distinct-ids=%d'
@@ -186,10 +218,10 @@ def main(argv):
     player_ids = set(i for i, _ in players)
     subject_id, subject_px = players[0]
     subject = ledger[subject_id]
-    print('SUBJECT id=%d ent=%s model=%s state=%s seq=%s label=%s pixels=%d'
+    print('SUBJECT id=%d ent=%s model=%s state=%s layer=%s seq=%s label=%s pixels=%d'
           % (subject_id, subject.get('ent'), subject.get('model'),
-             subject.get('state'), subject.get('seq'), subject.get('label'),
-             subject_px))
+             subject.get('state'), subject.get('layer', '-'),
+             subject.get('seq'), subject.get('label'), subject_px))
     print('VISIBLE players=%d props=%d' % (len(players),
           len([i for i in counts if i not in player_ids])))
 
@@ -199,10 +231,13 @@ def main(argv):
     if state not in ('idle', 'moving'):
         failures.append('subject drive state is %r, so there is no pick to agree with' % state)
     else:
-        want_seq, want_label = pick_for(picks, subject.get('model'), state)
+        slayer = subject.get('layer', '-')
+        want_seq, want_label = pick_for(picks, staterefs, subject.get('model'),
+                                        state, slayer)
         if want_seq is None:
-            failures.append('no pick line for %s, so the subject %s cannot be joined'
-                            % (subject.get('model'), state))
+            failures.append('no %s pick for %s, so the subject %s cannot be joined'
+                            % ('pick line' if slayer in (None, '', '-')
+                               else 'layer pick line', subject.get('model'), state))
         else:
             if subject.get('seq') != want_seq:
                 failures.append('subject seq=%s but its own model pick for %s is %s'
@@ -211,8 +246,9 @@ def main(argv):
                 failures.append('subject label=%s but its own model pick for %s is %s'
                                 % (subject.get('label'), state, want_label))
             if not failures:
-                print('JOIN   subject matches its own pick: %s %s seq=%s label=%s'
-                      % (subject.get('model'), state, want_seq, want_label))
+                print('JOIN   subject matches its own pick: %s %s layer=%s'
+                      ' seq=%s label=%s'
+                      % (subject.get('model'), state, slayer, want_seq, want_label))
 
     # T61.1 P1: the per-instance half. The ledger carries one row per pushed
     # instance with no cap, so this band judges bodies the eight-line sample
@@ -231,16 +267,18 @@ def main(argv):
             drawn_skipped += 1
             continue
         drawn_judged += 1
-        want_seq, want_label = pick_for(picks, row.get('model'), dstate)
+        dlayer = row.get('layer', '-')
+        want_seq, want_label = pick_for(picks, staterefs, row.get('model'),
+                                        dstate, dlayer)
         if want_seq is None:
-            failures.append('ledger id=%d %s state=%s has no pick line'
-                            % (ident, row.get('model'), dstate))
+            failures.append('ledger id=%d %s state=%s layer=%s has no pick line'
+                            % (ident, row.get('model'), dstate, dlayer))
         elif row.get('seq') != want_seq or row.get('label') != want_label:
-            failures.append('ledger id=%d ent=%s %s %s sampled seq=%s label=%s'
-                            ' but its pick is seq=%s label=%s'
+            failures.append('ledger id=%d ent=%s %s %s layer=%s sampled seq=%s'
+                            ' label=%s but its pick is seq=%s label=%s'
                             % (ident, row.get('ent'), row.get('model'), dstate,
-                               row.get('seq'), row.get('label'), want_seq,
-                               want_label))
+                               dlayer, row.get('seq'), row.get('label'),
+                               want_seq, want_label))
     if drawn_judged < 1:
         failures.append('no drawn player body carries a drive state and a'
                         ' skinned sequence: the per-instance half of the chain'
@@ -256,14 +294,17 @@ def main(argv):
         if sstate not in ('idle', 'moving'):
             continue
         judged += 1
-        want_seq, want_label = pick_for(picks, model, sstate)
+        slayer = row.get('layer', '-')
+        want_seq, want_label = pick_for(picks, staterefs, model, sstate, slayer)
         if want_seq is None:
-            bad_samples.append('%s state=%s has no pick line' % (model, sstate))
+            bad_samples.append('%s state=%s layer=%s has no pick line'
+                               % (model, sstate, slayer))
         elif row.get('seq') != want_seq or row.get('label') != want_label:
-            bad_samples.append('ent=%s %s %s sampled seq=%s label=%s but its pick is'
-                               ' seq=%s label=%s'
-                               % (row.get('ent'), model, sstate, row.get('seq'),
-                                  row.get('label'), want_seq, want_label))
+            bad_samples.append('ent=%s %s %s layer=%s sampled seq=%s label=%s'
+                               ' but its pick is seq=%s label=%s'
+                               % (row.get('ent'), model, sstate, slayer,
+                                  row.get('seq'), row.get('label'), want_seq,
+                                  want_label))
     if bad_samples:
         for reason in bad_samples:
             failures.append(reason)

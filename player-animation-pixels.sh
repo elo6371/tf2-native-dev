@@ -131,6 +131,11 @@ run_frame() {
     # T61.1: one line per model, printed when the pick is resolved. The capped
     # "anim: ent=" lines cannot carry this -- they stop at eight bodies.
     grep -a 'anim: pick ' "$trace" 2>/dev/null
+    # T61.2: one line per model with the clip each STATE LAYER would play.
+    # A body driven through crouchwalk/crouch/flinch plays a layer clip, not
+    # the plain idle/moving pick, and the sample and ledger lines name the
+    # layer they were driven through; this is the pick they must match.
+    grep -a 'anim: staterefs model=' "$trace" 2>/dev/null
     # T61.1 step (b): the per-entity witness lines and, when the id view is
     # on, one ledger line per drawn instance. Both are what binds a label to
     # a body instead of to the whole scene.

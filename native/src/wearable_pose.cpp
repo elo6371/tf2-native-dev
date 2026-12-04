@@ -31,32 +31,25 @@ bool finiteColumnMajor(const std::array<float, 16>& m) {
   return true;
 }
 
-// The bone's own bind frame, i.e. the inverse of its inverse bind. This is the
-// same algebra native/src/animation_binding.cpp:1107-1114 performs for a bone no
-// animation channel reached: poseToBone maps MODEL space into BONE space, so the
-// bone's frame in model space is its inverse, and reading it the other way is
-// what put a held weapon under the floor on the first attempt.
+// THE INVERSE-BIND TRAP, twice paid for. poseToBone maps MODEL space into BONE
+// space, so a bone's FRAME in model space is its inverse -- that is the right
+// reading for a bone whose parent frame you hold (native/src/animation_binding.cpp:1366-1397),
+// and it is the WRONG reading here. The skinning formula the body itself uses is
 //
-// A bone this function cannot invert gets the identity instead of a guess, and
-// the caller counts it: an unusable inverse bind is a property of the asset, and
-// substituting a translation would move geometry nobody measured.
-std::array<float, 12> inverseBindOrIdentity(const WearableBoneBinding& bone, bool& inverted) {
-  std::array<float, 12> out{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
-  inverted = false;
-  if (!bone.poseToBoneValid || !finiteTransform(bone.poseToBone)) return out;
-  for (int r = 0; r < 3; ++r) {
-    for (int c = 0; c < 3; ++c) out[r * 4 + c] = bone.poseToBone[c * 4 + r];
-    out[r * 4 + 3] = -(out[r * 4 + 0] * bone.poseToBone[3]
-      + out[r * 4 + 1] * bone.poseToBone[7]
-      + out[r * 4 + 2] * bone.poseToBone[11]);
-  }
-  if (!finiteTransform(out)) {
-    out = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
-    return out;
-  }
-  inverted = true;
-  return out;
-}
+//   skin[i] = boneModel[i] * poseToBone[i]
+//
+// with poseToBone taken as stored (native/src/animation_binding.cpp:1400). The
+// substitution this module makes is only the FIRST factor: the owner's frame
+// replaces the wearable's own boneModel. The second factor must stay the raw
+// poseToBone, because it is what carries the wearable's Y-up bind mesh into that
+// bone's space.
+//
+// Inverting it here made every merged bone land at owner*inverse(poseToBone),
+// i.e. the owner translation came out as (T - t) instead of (T + t): measured on
+// cp_snakewater tick 64161 the hood's six bones landed 50-90 units from the body
+// (bip_spine_3 at -50.87,21.18,26.62 against the owner's 4.46,-1.39,62.71) and
+// the skinned pieces sprayed white triangles across the frame. The self-test
+// below pins the sign of that translation so it cannot come back.
 
 }  // namespace
 
@@ -106,14 +99,16 @@ WearableBoneMerge buildWearableBoneMatrices(
   merge.matrices.assign(wearableBones.size(), kIdentityColumnMajor);
   for (std::size_t i = 0; i < wearableBones.size(); ++i) {
     const WearableBoneBinding& bone = wearableBones[i];
-    bool inverted = false;
-    const auto ownFrame = inverseBindOrIdentity(bone, inverted);
-    if (!inverted) {
+    // The second factor of the skinning formula, taken EXACTLY as stored: the
+    // wearable's own inverse bind, mapping its bind-pose model space into this
+    // bone's space. Not inverted -- see the note above.
+    if (!bone.poseToBoneValid || !finiteTransform(bone.poseToBone)) {
       // No usable inverse bind: identity, counted. The vertex stays where the
       // wearable's own bind pose puts it rather than being flung by a guess.
       ++merge.invalidBones;
       continue;
     }
+    const auto& ownInverseBind = bone.poseToBone;
     const auto found = bone.name.empty() ? ownerIndexByName.end()
                                          : ownerIndexByName.find(bone.name);
     if (found == ownerIndexByName.end()) {
@@ -132,7 +127,7 @@ WearableBoneMerge buildWearableBoneMatrices(
       ++merge.invalidBones;
       continue;
     }
-    const auto skin = multiplyTransforms(ownerFrame, ownFrame);
+    const auto skin = multiplyTransforms(ownerFrame, ownInverseBind);
     const std::array<float, 16> columnMajor = {
       skin[0], skin[4], skin[8], 0.0f,
       skin[1], skin[5], skin[9], 0.0f,
@@ -177,22 +172,45 @@ std::size_t runWearablePoseSelftest(std::vector<std::string>& report) {
 
   const std::array<float, 12> identity12 = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
 
-  // 1. An identity owner frame reproduces exactly the wearable's own skin
-  //    matrix, which is the definition of "the piece did not move".
+  // 1. An identity owner frame gives back the wearable's own inverse bind, taken
+  //    AS STORED. The skinning formula is ownerFrame * poseToBone
+  //    (native/src/animation_binding.cpp:1400), so with an identity owner the
+  //    product IS poseToBone -- translation included, sign included. This case
+  //    used to expect its INVERSE, which is the defect that flung every cosmetic
+  //    50-90 units off the body; the translation sign here is the pin.
   {
     WearableBoneBinding bone;
     bone.name = "bip_head";
     bone.poseToBone = {1, 0, 0, -4.0f, 0, 1, 0, -8.0f, 0, 0, 1, -2.0f};
     bone.poseToBoneValid = true;
     const auto merge = buildWearableBoneMatrices({bone}, {"bip_head"}, {identity12});
-    // poseToBone maps model->bone; the bone's own frame is its inverse, and
-    // owner * ownFrame with owner == identity must give back that inverse.
-    const std::array<float, 16> expected = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4.0f, 8.0f, 2.0f, 1};
+    const std::array<float, 16> expected = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -4.0f, -8.0f, -2.0f, 1};
     bool same = merge.ownerPoseAvailable && merge.matrices.size() == 1;
     for (std::size_t k = 0; same && k < 16; ++k) same = closeTo(merge.matrices[0][k], expected[k], 1e-5f);
-    check(same, "identity-owner-reproduces-bind-frame");
+    check(same, "identity-owner-reproduces-inverse-bind");
     check(merge.mergedBones == 1 && merge.bindPoseBones == 0 && merge.invalidBones == 0,
           "identity-owner-counts-merged");
+  }
+
+  // 1b. THE REGRESSION THAT MATTERS: the owner's translation and the wearable's
+  //     inverse-bind translation must ADD, not subtract. owner = +10 on Y,
+  //     poseToBone = -3 on Y => the bone lands at +7. The buggy algebra
+  //     (owner * inverse(poseToBone)) produced 10 - (-3) = 13 here, and on real
+  //     assets it put bones 50-90 units off the body.
+  {
+    WearableBoneBinding bone;
+    bone.name = "bip_neck";
+    bone.poseToBone = {1, 0, 0, 0.0f, 0, 1, 0, -3.0f, 0, 0, 1, 0.0f};
+    bone.poseToBoneValid = true;
+    std::array<float, 12> owner = identity12;
+    owner[7] = 10.0f;
+    const auto merge = buildWearableBoneMatrices({bone}, {"bip_neck"}, {owner});
+    const bool adds = merge.matrices.size() == 1
+      && closeTo(merge.matrices[0][13], 7.0f, 1e-5f);
+    check(adds, "owner-and-inverse-bind-translations-add");
+    // And explicitly NOT the subtractive answer the defect produced.
+    check(!(merge.matrices.size() == 1 && closeTo(merge.matrices[0][13], 13.0f, 1e-5f)),
+          "owner-and-inverse-bind-translations-do-not-subtract");
   }
 
   // 2. The owner's TRANSLATION lands in the last column of the column-major
