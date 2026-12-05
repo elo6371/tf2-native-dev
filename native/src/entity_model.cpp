@@ -569,6 +569,47 @@ ViewModelEntityLookup findViewModelAnimationInput(
   return lookup;
 }
 
+ViewModelAnimationInput findViewModelOffhandInput(const DemoNetworkSummary& demo,
+    std::uint32_t viewEntity, int primaryEntity, std::int32_t tick) {
+  ViewModelAnimationInput input;
+  if (viewEntity == 0 || tick < 0
+      || (demo.viewModelSequenceLimitTick >= 0 && tick >= demo.viewModelSequenceLimitTick)) {
+    return input;
+  }
+  std::int32_t latestTick = -1;
+  for (const auto& [slot, rows] : demo.viewModelSequences) {
+    if (slot == primaryEntity) continue;
+    const auto after = std::upper_bound(rows.begin(), rows.end(), tick,
+      [](std::int32_t target, const ViewModelSequenceSample& sample) { return target < sample.tick; });
+    if (after == rows.begin()) continue;
+    const auto& row = *(after - 1);
+    if (row.viewModelIndex != 1 || row.hidden || row.sequence < 0
+        || (row.owner & kEntityHandleIndexMask) != viewEntity
+        || row.model == 0 || row.model > UINT16_MAX || row.tick <= latestTick) {
+      continue;
+    }
+    const auto model = demo.modelPrecache.find(static_cast<std::uint16_t>(row.model));
+    if (model == demo.modelPrecache.end() || model->second.empty()) continue;
+    latestTick = row.tick;
+    input.entityPresent = true;
+    input.entityIndex = slot;
+    input.entityModelPath = model->second;
+    input.hasOwner = true;
+    input.ownerEntity = static_cast<int>(viewEntity);
+    input.viewEntity = static_cast<int>(viewEntity);
+    input.hasModelIndex = true;
+    input.modelIndex = static_cast<int>(row.model);
+    input.hasSequence = true;
+    input.sequence = row.sequence;
+    input.sequenceStartTick = row.startTick;
+    input.hasPlaybackRate = row.hasPlaybackRate;
+    input.playbackRate = row.playbackRate;
+    input.hasCycle = row.hasCycle;
+    input.cycle = row.cycle;
+  }
+  return input;
+}
+
 const char* viewModelWeaponBodyRefusalName(ViewModelWeaponBodyRefusal refusal) {
   switch (refusal) {
     case ViewModelWeaponBodyRefusal::None: return "none";

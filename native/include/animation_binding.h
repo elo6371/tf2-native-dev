@@ -35,6 +35,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -114,7 +115,8 @@ private:
     std::string reason;
   };
   const AssetRoot* root_ = nullptr;
-  std::vector<Entry> entries_;
+  // Weapon transitions can retain a binding while another model loads.
+  std::deque<Entry> entries_;
   std::vector<std::string> keys_;
   std::size_t resolveCalls_ = 0;
   std::size_t cacheHits_ = 0;

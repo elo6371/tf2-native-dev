@@ -1423,6 +1423,10 @@ void Renderer::shutdown() {
   // First-person pass objects.
   viewModelVertexBuffer_.Reset();
   viewModelVertexCount_ = 0;
+  viewModelOffhandVertexBuffer_.Reset();
+  viewModelOffhandVertexCount_ = 0;
+  viewModelOffhandDrawRanges_.clear();
+  setViewModelOffhandPose(0, 0);
   viewModelWeaponVertexBuffer_.Reset();
   viewModelWeaponVertexCount_ = 0;
   viewModelWeaponMeshRadius_ = 0.0f;

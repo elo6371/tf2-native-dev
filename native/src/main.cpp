@@ -11600,7 +11600,10 @@ bool outlineVertexExtent = false;
     tf2::native::ViewModelDrawState baseState;
   };
   ViewModelCompanionCache viewModelCompanion;
-  // The pass has ONE vertex buffer, so whichever model is drawn has to be the one
+  tf2::native::ViewModelRequest viewModelOffhandRequest;
+  std::string viewModelOffhandPath;
+  bool viewModelOffhandUploaded = false;
+  // The primary slot has one vertex buffer, so its model has to be the one
   // in it. This records which mesh is in it, and it is why a switch in either
   // direction -- `--viewmodel` -> companion, or companion -> `--viewmodel` when a
   // recording's entity stops naming a model -- re-uploads instead of drawing the
@@ -11990,9 +11993,8 @@ bool outlineVertexExtent = false;
   // A13: the first-person weapon-switch state machine. It is owned here, beside
   // the two viewmodel caches, because its identity is the ViewModel entity's
   // m_hWeapon and the arms model path -- both re-derived from the same snapshot
-  // those caches read. `lastBinding` points into viewModelAnimations' stable
-  // node-based storage, so the previous weapon's holster sequence can be looked
-  // up on the frame the weapon entity changes.
+  // those caches read. The animation cache keeps the previous binding valid
+  // while another model loads during a weapon switch.
   struct WeaponSwitchRuntime {
     tf2::native::WeaponSwitchState state;
     const tf2::native::AnimationBinding* lastBinding = nullptr;
@@ -13685,6 +13687,8 @@ bool outlineVertexExtent = false;
     // reset frees the buffer, and the scene update re-uploads whichever model it
     // then decides to draw.
     viewModelMeshBufferPath.clear();
+    viewModelOffhandPath.clear();
+    viewModelOffhandUploaded = false;
     // The weapon body's slot is freed by the same reset and re-uploaded the same
     // way -- it is a separate buffer, so it needs its own record of what was in
     // it; leaving this one behind would let a post-reset scene update skip the
@@ -21644,6 +21648,56 @@ bool outlineVertexExtent = false;
             merge.mergedBones, merge.bones, merge.bindPoseBones, merge.invalidBones,
             weaponDrawState.skinningEnabled ? 1 : 0);
         }
+        std::uint32_t offhandBoneOffset = 0;
+        std::uint32_t offhandBoneCount = 0;
+        if (viewModelRenderCompanion && viewModelApplyAnimation && !viewModelIdentityBones
+            && sceneTickKnown && lookup.viewEntityKnown && state.enabled) {
+          const auto offhand = tf2::native::findViewModelOffhandInput(
+            demoNetworkSummary, lookup.viewEntity, lookup.input.entityIndex, sceneTick);
+          if (offhand.entityPresent) {
+            if (viewModelOffhandPath != offhand.entityModelPath) {
+              viewModelOffhandPath = offhand.entityModelPath;
+              viewModelOffhandRequest = tf2::native::buildViewModelCompanionRequest(
+                assets, viewModelOffhandPath, tf2::native::ViewModelHand::Left, state.fov);
+              viewModelOffhandUploaded = false;
+              if (viewModelOffhandRequest.status == tf2::native::ViewModelStatus::Ok) {
+                const auto uploader = [&](const std::string& key, std::uint32_t width, std::uint32_t height,
+                    const std::vector<std::uint8_t>& rgba) {
+                  return renderer.uploadViewModelMaterialTexture(key, rgba, width, height);
+                };
+                tf2::native::decodeViewModelMaterialSlots(viewModelOffhandRequest.materials,
+                  viewModelFlatColor ? -1 : -2, uploader);
+                const auto ranges = viewModelDrawRangesFor(viewModelOffhandRequest, viewModelFlatColor,
+                  viewModelMaterialSlotOverride);
+                viewModelOffhandUploaded = !ranges.empty()
+                  && renderer.uploadViewModelMesh(viewModelOffhandRequest.mesh.vertices, ranges, true);
+              }
+            }
+            if (viewModelOffhandUploaded) {
+              const auto* offhandBinding =
+                viewModelAnimations.resolve(viewModelOffhandRequest.path, bindingStatus, bindingReason);
+              auto offhandTiming = timing;
+              offhandTiming.tick = sceneTick;
+              const auto offhandPose = tf2::native::resolveViewModelAnimationInput(
+                offhand, viewModelOffhandRequest, offhandBinding, offhandTiming);
+              if (!offhandPose.bindPose && !offhandPose.skinMatrices.empty()) {
+                if (combinedSkinMatrices.empty()) combinedSkinMatrices = *skinMatrices;
+                offhandBoneOffset = static_cast<std::uint32_t>(combinedSkinMatrices.size());
+                offhandBoneCount = static_cast<std::uint32_t>(offhandPose.skinMatrices.size());
+                combinedSkinMatrices.insert(combinedSkinMatrices.end(),
+                  offhandPose.skinMatrices.begin(), offhandPose.skinMatrices.end());
+                skinMatrices = &combinedSkinMatrices;
+              }
+              traceFmt("scene: vmOffhand tick=%d slot=%d seq=%d label=%s frame=%d/%d bones=%u model=%s",
+                sceneTick, offhand.entityIndex, offhand.sequence, offhandPose.sequenceLabel.c_str(),
+                offhandPose.frame, offhandPose.frameCount, offhandBoneCount,
+                viewModelOffhandRequest.path.c_str());
+            }
+          }
+        }
+        const bool poseUploaded = !viewModelIdentityBones && viewModelApplyAnimation
+          && (poseAvailable || offhandBoneCount > 0) && renderer.uploadViewModelBones(*skinMatrices);
+        renderer.setViewModelOffhandPose(offhandBoneOffset, poseUploaded ? offhandBoneCount : 0);
         if (viewModelIdentityBones) {
           // The identity-bone instrument owns the pass state. It uploads one
           // matrix per bone at reload so the skinning branch runs without moving
@@ -21654,8 +21708,7 @@ bool outlineVertexExtent = false;
           // that way. `state` is a copy of the base state, so doing nothing here
           // *is* leaving the instrument alone -- and the contract reading is still
           // reported on the same frame, which is why the two are separate fields.
-        } else if (poseAvailable && viewModelApplyAnimation
-                   && renderer.uploadViewModelBones(*skinMatrices)) {
+        } else if (poseAvailable && poseUploaded) {
           // All-or-nothing, the same rule the pass applies to the entity path: a
           // pose that cannot be uploaded leaves the bind pose in place rather than
           // a half-updated table.
@@ -21691,7 +21744,7 @@ bool outlineVertexExtent = false;
           state.skinningEnabled = false;
           state.boneCount = 0;
           state.animationApplied = false;
-          renderer.clearViewModelBones();
+          if (!poseUploaded) renderer.clearViewModelBones();
         }
         // WHERE THE POSE ACTUALLY PUTS THE MESH. The pass frames the model from
         // the bounding box of the vertices that were uploaded, and that box

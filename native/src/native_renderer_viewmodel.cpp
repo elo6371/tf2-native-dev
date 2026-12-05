@@ -122,21 +122,26 @@ static bool uploadViewModelMeshInto(ID3D11Device* device,
 }
 
 bool Renderer::uploadViewModelMesh(const std::vector<ModelDrawVertex>& vertices,
-    const std::vector<ViewModelDrawRange>& ranges) {
-  if (!uploadViewModelMeshInto(device_.Get(), vertices, viewModelVertexBuffer_,
-      viewModelVertexCount_, viewModelMeshCenter_, viewModelMeshRadius_)) {
-    viewModelVertexCount_ = 0;
+    const std::vector<ViewModelDrawRange>& ranges, bool offhand) {
+  auto& buffer = offhand ? viewModelOffhandVertexBuffer_ : viewModelVertexBuffer_;
+  auto& count = offhand ? viewModelOffhandVertexCount_ : viewModelVertexCount_;
+  auto& drawRanges = offhand ? viewModelOffhandDrawRanges_ : viewModelDrawRanges_;
+  float offhandCenter[3]{};
+  float offhandRadius = 0.0f;
+  if (!uploadViewModelMeshInto(device_.Get(), vertices, buffer, count,
+      offhand ? offhandCenter : viewModelMeshCenter_, offhand ? offhandRadius : viewModelMeshRadius_)) {
+    count = 0;
     lastError_ = E_INVALIDARG;
     return false;
   }
-  viewModelDrawRanges_.clear();
+  drawRanges.clear();
   for (const auto& range : ranges) {
-    if (range.firstVertex >= viewModelVertexCount_) continue;
+    if (range.firstVertex >= count) continue;
     ViewModelDrawRange clamped = range;
-    const auto available = static_cast<std::uint32_t>(viewModelVertexCount_) - range.firstVertex;
+    const auto available = static_cast<std::uint32_t>(count) - range.firstVertex;
     clamped.vertexCount = std::min(range.vertexCount, available);
     clamped.vertexCount -= clamped.vertexCount % 3u;
-    if (clamped.vertexCount != 0) viewModelDrawRanges_.push_back(std::move(clamped));
+    if (clamped.vertexCount != 0) drawRanges.push_back(std::move(clamped));
   }
   return true;
 }
@@ -1231,6 +1236,44 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
     ++viewModelWeaponDrawCallCount_;
     viewModelWeaponDrawReason_ = "drawn";
+  }
+  if (viewModelOffhandVertexBuffer_ && viewModelOffhandVertexCount_ >= 3
+      && viewModelOffhandBoneCount_ > 0 && viewModelOffhandBoneOffset_ <= viewModelBoneUploadCount_
+      && viewModelOffhandBoneCount_ <= viewModelBoneUploadCount_ - viewModelOffhandBoneOffset_) {
+    // Source viewmodels share the camera basis and the perspective of the weapon.
+    const float handSign = viewModelState_.leftHand ? -1.0f : 1.0f;
+    const auto& axes = frameView_.m;
+    const XMMATRIX cameraWorld(
+      axes[0][2], axes[1][2], axes[2][2], 0.0f,
+      handSign * axes[0][0], handSign * axes[1][0], handSign * axes[2][0], 0.0f,
+      axes[0][1], axes[1][1], axes[2][1], 0.0f,
+      frameEye_[0], frameEye_[1], frameEye_[2], 1.0f);
+    ViewModelConstantsData offhandConstants{};
+    XMStoreFloat4x4(&offhandConstants.mvp, cameraWorld * view * projection);
+    XMStoreFloat4x4(&offhandConstants.viewMatrix, view);
+    offhandConstants.tint = constants.tint;
+    offhandConstants.skinInfo = XMFLOAT4(static_cast<float>(viewModelOffhandBoneCount_),
+      static_cast<float>(viewModelOffhandBoneOffset_), 0.0f, 0.0f);
+    auto* offhandBuffer = viewModelOffhandVertexBuffer_.Get();
+    context_->IASetVertexBuffers(0, 1, &offhandBuffer, &stride, &offset);
+    for (const auto& range : viewModelOffhandDrawRanges_) {
+      const auto cached = viewModelMaterialTextures_.find(range.materialKey);
+      const bool textured = cached != viewModelMaterialTextures_.end();
+      auto* texture = textured ? cached->second.Get() : nullptr;
+      offhandConstants.material = XMFLOAT4(textured ? 1.0f : 0.0f,
+        range.alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
+      context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &offhandConstants, 0, 0);
+      bindSlot0(texture, "offhand-range");
+      context_->OMSetBlendState(range.translucent ? viewModelAlphaBlendState_.Get() : nullptr,
+        nullptr, 0xffffffffu);
+      context_->Draw(range.vertexCount, range.firstVertex);
+    }
+    bindSlot0(nullptr, "offhand-clear");
+    context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+    if (!capturePath_.empty()) {
+      std::printf("capture: viewmodel offhand vertices=%u ranges=%zu bones=%u\n",
+        viewModelOffhandVertexCount_, viewModelOffhandDrawRanges_.size(), viewModelOffhandBoneCount_);
+    }
   }
   // ---- CA-04 + N18 (task-25): the projection this pass actually used --------
   // Capture path only, like the world FOV line in native_renderer_frame.cpp: an

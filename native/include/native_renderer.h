@@ -2211,7 +2211,11 @@ public:
   // and occluded by it. Reusing `worldConstants_` here would be exactly that
   // mistake, which is why the pass owns `viewModelConstants_` instead.
   bool uploadViewModelMesh(const std::vector<ModelDrawVertex>& vertices,
-    const std::vector<ViewModelDrawRange>& ranges = {});
+    const std::vector<ViewModelDrawRange>& ranges = {}, bool offhand = false);
+  void setViewModelOffhandPose(std::uint32_t offset, std::uint32_t count) {
+    viewModelOffhandBoneOffset_ = offset;
+    viewModelOffhandBoneCount_ = count;
+  }
   // The material cache, keyed by the **normalized resource path** of the VTF
   // (`materials/models/weapons/v_scattergun/v_scattergun.vtf`). Never keyed by
   // the VMT's raw `$basetexture` value: on this install that value is written
@@ -3139,6 +3143,11 @@ private:
   // Empty means "no range information was supplied", in which case the whole
   // buffer is one range with no material -- exactly the pre-T1 draw.
   std::vector<ViewModelDrawRange> viewModelDrawRanges_;
+  Microsoft::WRL::ComPtr<ID3D11Buffer> viewModelOffhandVertexBuffer_;
+  UINT viewModelOffhandVertexCount_ = 0;
+  std::vector<ViewModelDrawRange> viewModelOffhandDrawRanges_;
+  std::uint32_t viewModelOffhandBoneOffset_ = 0;
+  std::uint32_t viewModelOffhandBoneCount_ = 0;
   // GPU textures for this pass, keyed by the normalized VTF resource path.
   std::map<std::string, Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> viewModelMaterialTextures_;
   std::size_t viewModelTexturesUploaded_ = 0;

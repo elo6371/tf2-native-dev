@@ -184,6 +184,11 @@ ViewModelEntityLookup findViewModelAnimationInput(
   std::uint32_t viewEntity,
   const std::unordered_map<std::uint16_t, std::string>& modelPrecache);
 
+// The recorded secondary ViewModel, sampled at server time independently of the
+// primary weapon. Hidden and removed entities produce an empty input.
+ViewModelAnimationInput findViewModelOffhandInput(const DemoNetworkSummary& demo,
+  std::uint32_t viewEntity, int primaryEntity, std::int32_t tick);
+
 // Which weapon entity the ViewModel entity names, and which model the weapon's
 // OWN m_iWorldModelIndex resolves to. This is the second half of the first-person
 // composite the T2.5 investigation established: the ViewModel entity names the
