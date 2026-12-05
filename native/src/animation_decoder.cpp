@@ -14,6 +14,7 @@ constexpr std::size_t kMaxFileBytes = 64ull * 1024ull * 1024ull;
 constexpr std::size_t kHeaderBytes = 408;
 constexpr std::size_t kBoneStride = 216;
 constexpr std::size_t kAnimStride = 100;
+constexpr std::size_t kMovementStride = 44; // mstudiomovement_t
 constexpr std::size_t kSequenceStride = 212;
 constexpr std::size_t kIncludeStride = 8;
 constexpr int kMaxBones = 1024;
@@ -503,6 +504,25 @@ AnimationStatus decodeAnimationModel(const std::uint8_t* bytes, std::size_t size
     readAt(bytes, size, offset + 8, anim.fps);
     readAt(bytes, size, offset + 12, anim.flags);
     readAt(bytes, size, offset + 16, anim.frameCount);
+    std::int32_t movementCount = 0, movementIndex = 0;
+    readAt(bytes, size, offset + 20, movementCount);
+    readAt(bytes, size, offset + 24, movementIndex);
+    // The terminal movement block stores cumulative displacement, excluding
+    // the root transform applied separately by the entity renderer.
+    std::size_t movementTable = 0;
+    if (anim.frameCount > 1 && movementCount > 0 && movementIndex >= static_cast<std::int32_t>(kAnimStride)
+        && addOffset(offset, static_cast<std::size_t>(movementIndex), size, movementTable)
+        && rangeFits(movementTable, static_cast<std::size_t>(movementCount), kMovementStride, size)) {
+      const auto last = movementTable + static_cast<std::size_t>(movementCount - 1) * kMovementStride;
+      std::int32_t endFrame = 0;
+      float x = 0.0f, y = 0.0f;
+      readAt(bytes, size, last, endFrame);
+      readAt(bytes, size, last + 32, x);
+      readAt(bytes, size, last + 36, y);
+      if (endFrame == anim.frameCount - 1 && std::isfinite(x) && std::isfinite(y)) {
+        anim.cycleDisplacement = {x, y};
+      }
+    }
     readAt(bytes, size, offset + 52, anim.animBlock);
     readAt(bytes, size, offset + 56, anim.animIndex);
     readAt(bytes, size, offset + 80, anim.sectionIndex);

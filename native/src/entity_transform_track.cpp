@@ -1,6 +1,8 @@
 #include "entity_transform_track.h"
+#include "demo_header_internal.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -207,7 +209,8 @@ bool readEntityTransformAngles(const EntityState& state, float out[3]) {
 // network update when a field changes, not once per tick), applied on the
 // receiving side so that "changed" means "the value differs from the value last
 // retained", not "the wire carried it".
-void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick) {
+void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick,
+    const std::vector<EntityHistoryEvent>* packetEvents) {
   if (!summary.entityTransformLimits.enabled) return;
   // CA-02a tags rows with CA-01's dormancy bit. Arming here is a LATE SAFETY NET only:
   // this function runs after the packet's decode hooks, so a scan that was not armed
@@ -256,9 +259,13 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
   const auto started = std::chrono::steady_clock::now();
   std::size_t walked = 0;
   const std::size_t walk = std::min(kEntityTransformSlots, summary.entityStates.size());
-  for (std::size_t slot = 0; slot < walk; ++slot) {
+  const auto sampleSlot = [&](std::size_t slot) {
     const std::int32_t classId = slot < summary.entityClassByIndex.size() ? summary.entityClassByIndex[slot] : -1;
-    if (classId < 0) continue;
+    if (classId < 0) return;
+    const auto classIndex = static_cast<std::size_t>(classId);
+    const std::uint16_t classBits = classIndex < summary.entityTransformClassMask.size()
+        ? summary.entityTransformClassMask[classIndex] : static_cast<std::uint16_t>(0u);
+    if (limits.playersOnly && (classBits & kEntityTransformPlayerClass) == 0) return;
     ++walked;
     const std::uint32_t generation = slot < summary.projectileTrackSlotGeneration.size()
         ? summary.projectileTrackSlotGeneration[slot] : 0u;
@@ -267,18 +274,13 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
     // properties for m_nModelIndex once per packet for every slot on the map is
     // the same mistake T53 measured at 727k string comparisons per packet.
     if (summary.entityTransformSlotGeneration[slot] != generation || (slotFlags & kEntityTransformSlotClassified) == 0) {
-      // A plain conditional over two uint16_t promotes to int, and narrowing that
-      // back would trip C4244 under /W4 /WX; the branch keeps every step uint16_t.
-      std::uint16_t classBits = static_cast<std::uint16_t>(0u);
-      if (static_cast<std::size_t>(classId) < summary.entityTransformClassMask.size()) {
-        classBits = summary.entityTransformClassMask[static_cast<std::size_t>(classId)];
-      }
       slotFlags = kEntityTransformSlotClassified;
       if ((classBits & kEntityTransformPlayerClass) != 0) {
         slotFlags = static_cast<std::uint16_t>(slotFlags | kEntityTransformPlayerClass);
       }
       std::int64_t modelIndex = 0;
-      if (findTransformModelIndex(summary.entityStates[slot], &modelIndex) && modelIndex != 0) {
+      if (!limits.playersOnly && findTransformModelIndex(summary.entityStates[slot], &modelIndex)
+          && modelIndex != 0) {
         slotFlags = static_cast<std::uint16_t>(slotFlags | kEntityTransformDrawableByModel);
       }
       if ((slotFlags & (kEntityTransformPlayerClass | kEntityTransformDrawableByModel)) == 0) {
@@ -290,7 +292,7 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
     const std::uint16_t drawableBits = static_cast<std::uint16_t>(slotFlags & (kEntityTransformPlayerClass | kEntityTransformDrawableByModel));
     if (drawableBits == 0) {
       ++summary.entityTransformSlotsSkipped;
-      continue;
+      return;
     }
     const EntityState& state = summary.entityStates[slot];
     float origin[3] = {0.0f, 0.0f, 0.0f};
@@ -320,7 +322,7 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
         const bool sameAngles = std::memcmp(last.angles, angles, sizeof(angles)) == 0;
         if (sameFlags && sameParent && sameOrigin && sameAngles) {
           ++summary.entityTransformRowsUnchanged;
-          continue;
+          return;
         }
         // Stride downsamples MOVEMENT only. A structural transition (dormancy,
         // parent, attachment, or a flag appearing/disappearing) must keep its
@@ -330,14 +332,14 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
         const bool structural = !sameFlags || !sameParent;
         if (!structural && stride > 1 && tick - last.tick < stride) {
           ++summary.entityTransformRowsStrideSkipped;
-          continue;
+          return;
         }
       }
     }
     if (summary.entityTransformSamples.size() >= maxSamples) {
       summary.entityTransformCaptureStopped = true;
       ++summary.entityTransformRowsDropped;
-      break;
+      return;
     }
     if (summary.entityTransformSamples.size() == summary.entityTransformSamples.capacity()) {
       const std::size_t remaining = maxSamples - summary.entityTransformSamples.size();
@@ -358,6 +360,46 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
     summary.entityTransformSamples.push_back(sample);
     if (summary.entityTransformFirstTick < 0) summary.entityTransformFirstTick = tick;
     summary.entityTransformLastTick = tick;
+  };
+  if (limits.playersOnly && packetEvents && stride == 1) {
+    std::array<bool, kEntityTransformSlots> sampled{};
+    for (const auto& event : *packetEvents) {
+      const std::size_t slot = event.entityIndex;
+      if (summary.entityTransformCaptureStopped) break;
+      if (slot >= walk || sampled[slot]) continue;
+      const auto classIndex = static_cast<std::size_t>(summary.entityStates[slot].classId);
+      if (classIndex >= summary.entityTransformClassMask.size()
+          || (summary.entityTransformClassMask[classIndex] & kEntityTransformPlayerClass) == 0) {
+        continue;
+      }
+      const auto lastIndex = summary.entityTransformSlotSample[slot];
+      const bool dormant = slot < summary.entityDormant.size() && summary.entityDormant[slot] != 0;
+      // Sampling sees the final state after all updates in the packet.
+      if (!event.fullState && lastIndex < summary.entityTransformSamples.size()
+          && dormant == ((summary.entityTransformSamples[lastIndex].flags & kEntityTransformDormant) != 0)) {
+        const auto* table = tableForClass(summary, static_cast<std::uint32_t>(classIndex));
+        const bool transformChanged = !table || std::any_of(event.changes.begin(), event.changes.end(),
+            [&](const EntityPropChange& change) {
+              if (change.propIndex >= table->flattenedProps.size()) return true;
+              const auto& name = table->flattenedProps[change.propIndex].name;
+              return transformSuffixMatch(name, "m_vecOrigin")
+                  || transformSuffixMatch(name, "m_vecOrigin[2]")
+                  || transformSuffixMatch(name, "m_angEyeAngles")
+                  || transformSuffixMatch(name, "m_angEyeAngles[0]")
+                  || transformSuffixMatch(name, "m_angEyeAngles[1]")
+                  || transformSuffixMatch(name, "m_angRotation")
+                  || transformSuffixMatch(name, "m_hMoveParent")
+                  || transformSuffixMatch(name, "m_iParentAttachment");
+            });
+        if (!transformChanged) continue;
+      }
+      sampled[slot] = true;
+      sampleSlot(slot);
+    }
+  } else {
+    for (std::size_t slot = 0; slot < walk && !summary.entityTransformCaptureStopped; ++slot) {
+      sampleSlot(slot);
+    }
   }
   summary.entityTransformSlotsWalked += walked;
   // The append's cost is a CA-02c reading (it runs on the decode path), so it is

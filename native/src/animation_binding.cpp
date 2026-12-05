@@ -609,10 +609,35 @@ bool samplePoseGrid(const AnimationBinding& binding, const AnimationSequence& se
     }
     const auto& cellAnim = model.animations[static_cast<std::size_t>(cell)];
     out.frames[corner] = cellAnim.frameCount;
-    std::int32_t cellTick = request.tick;
-    if (!cycleToSampleTick(cellAnim, request, hasCycle, cycle, cellTick, reason)) return false;
-    AnimationSample cellSample = sampleAnimDesc(model, cell, sequence.looping,
-      cellTick, request.tickRate);
+    AnimationSample cellSample;
+    if (request.interpolateGridCycle && hasCycle && std::isfinite(cycle) && cellAnim.frameCount > 1) {
+      const double phase = sequence.looping ? cycle - std::floor(cycle) : std::clamp(cycle, 0.0f, 1.0f);
+      const double cursor = phase * (cellAnim.frameCount - 1);
+      const auto frame = static_cast<std::int32_t>(cursor);
+      const auto fraction = static_cast<float>(cursor - frame);
+      // One decoder tick per authored frame avoids quantizing via demo ticks.
+      cellSample = sampleAnimDesc(model, cell, false, frame, cellAnim.fps);
+      if (cellSample.status == AnimationStatus::Ok && fraction > 0.0f) {
+        const auto next = sampleAnimDesc(model, cell, false, frame + 1, cellAnim.fps);
+        if (next.status != AnimationStatus::Ok) {
+          reason = "blend grid cell " + cellAnim.name + ": " + next.reason;
+          return false;
+        }
+        for (std::size_t bone = 0; bone < cellSample.localPosition.size(); ++bone) {
+          for (std::size_t axis = 0; axis < 3; ++axis) {
+            auto& position = cellSample.localPosition[bone][axis];
+            position += fraction * (next.localPosition[bone][axis] - position);
+          }
+          cellSample.localRotation[bone] = quaternionSlerp(
+            cellSample.localRotation[bone], next.localRotation[bone], fraction);
+          cellSample.boneAnimated[bone] |= next.boneAnimated[bone];
+        }
+      }
+    } else {
+      std::int32_t cellTick = request.tick;
+      if (!cycleToSampleTick(cellAnim, request, hasCycle, cycle, cellTick, reason)) return false;
+      cellSample = sampleAnimDesc(model, cell, sequence.looping, cellTick, request.tickRate);
+    }
     if (cellSample.status != AnimationStatus::Ok) {
       reason = "blend grid cell " + cellAnim.name + ": " + cellSample.reason;
       return false;
@@ -756,6 +781,34 @@ bool parseAnimationBlendMode(const std::string& value, AnimationBlendMode& out) 
   if (value == "legacy") { out = AnimationBlendMode::Legacy; return true; }
   if (value == "posegrid") { out = AnimationBlendMode::PoseGrid; return true; }
   return false;
+}
+
+AnimationMovementTiming animationMovementTiming(const AnimationModel& model,
+    std::int32_t sequenceIndex, AnimationPoseInput pose) {
+  if (sequenceIndex < 0 || static_cast<std::size_t>(sequenceIndex) >= model.sequences.size()) return {};
+  pose.sourceThreeWay = false;
+  PoseGridCoordinate cells;
+  std::string reason;
+  const auto& sequence = model.sequences[static_cast<std::size_t>(sequenceIndex)];
+  if (!poseGridCoordinates(model, sequence, pose, cells, reason)) return {};
+  if (!std::any_of(cells.role.begin(), cells.role.end(), [](auto role) {
+        return role == PoseGridAxisRole::MoveX || role == PoseGridAxisRole::MoveY;
+      })) return {};
+
+  AnimationMovementTiming timing;
+  float x = 0.0f, y = 0.0f;
+  for (std::size_t i = 0; i < cells.cell.size(); ++i) {
+    if (cells.weight[i] <= 0.0f) continue;
+    const auto& anim = model.animations[static_cast<std::size_t>(cells.cell[i])];
+    if (anim.frameCount > 1 && std::isfinite(anim.fps) && anim.fps > 0.0f) {
+      timing.cycleRate += anim.fps / static_cast<float>(anim.frameCount - 1) * cells.weight[i];
+    }
+    x += anim.cycleDisplacement[0] * cells.weight[i];
+    y += anim.cycleDisplacement[1] * cells.weight[i];
+  }
+  timing.groundSpeed = std::hypot(x, y) * timing.cycleRate;
+  if (!std::isfinite(timing.groundSpeed) || !std::isfinite(timing.cycleRate)) return {};
+  return timing;
 }
 
 const char* poseGridAxisRoleName(PoseGridAxisRole role) {

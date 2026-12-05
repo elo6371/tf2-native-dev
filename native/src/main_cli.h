@@ -69,6 +69,7 @@ struct CliParseEnv {
   bool& entityBindPoseMutation;
   bool& playerAnimationEnabled;
   AnimationBlendMode& animationBlendMode;
+  bool& animationBlendModeSpecified;
   bool& animationBlendArgumentRejected;
   std::string (*narrowAscii)(const wchar_t*);
 };
@@ -164,6 +165,7 @@ inline int g_cliGameplayFxUberSource = 0;
 // --entity-interp-trace prints the bracket it used. Off is structural: no
 // retention, no index, no property reads or writes.
 inline bool g_cliEntityInterp = false;
+inline bool g_cliEntityInterpSpecified = false;
 inline bool g_cliEntityInterpTrace = false;
 // S1 (2026-11-23) --fullscreen on|off: start in borderless fullscreen (Alt+Enter
 // and Esc toggle it at run time). Refused, with a trace line, under --window-size.
@@ -354,6 +356,7 @@ inline const FlagSpec kFeatureFlagTable[] = {
       return true;
     }
     const std::wstring value = arguments[++i];
+    env.animationBlendModeSpecified = true;
     if (value == L"posegrid") {
       env.animationBlendMode = AnimationBlendMode::PoseGrid;
       // The grid is filled by the driven clock, so asking for the sampler
@@ -945,8 +948,12 @@ inline const FlagSpec kFeatureFlagTable[] = {
   {L"--entity-interp", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
     if (i + 1 >= argumentCount) return false;
     const std::wstring value = arguments[i + 1];
-    if (value == L"on") { g_cliEntityInterp = true; ++i; return true; }
-    if (value == L"off") { g_cliEntityInterp = false; ++i; return true; }
+    if (value == L"on" || value == L"off") {
+      g_cliEntityInterp = value == L"on";
+      g_cliEntityInterpSpecified = true;
+      ++i;
+      return true;
+    }
     std::fprintf(stderr, "--entity-interp: expected on or off\n");
     std::fflush(stderr);
     return false;

@@ -206,6 +206,16 @@ struct PoseGridCoordinate {
 bool poseGridCoordinates(const AnimationModel& model, const AnimationSequence& sequence,
   const AnimationPoseInput& input, PoseGridCoordinate& out, std::string& reason);
 
+struct AnimationMovementTiming {
+  float groundSpeed = 0.0f;
+  float cycleRate = 0.0f;
+};
+
+// Source's sequence timing uses bilinear weights even when bone poses use
+// three-way interpolation. Ground speed is blended displacement times CPS.
+AnimationMovementTiming animationMovementTiming(const AnimationModel& model,
+  std::int32_t sequenceIndex, AnimationPoseInput pose);
+
 // T105-n17 Step 3: the per-bone gate a weight list applies. A list that did not
 // decode, or a bone past its end, supplies the bone to every layer -- an
 // unreadable table must degrade to the legacy blend, not freeze the skeleton.
@@ -261,6 +271,7 @@ struct AnimationSampleRequest {
   AnimationBlendMode blendMode = AnimationBlendMode::Legacy;
   AnimationPoseInput pose;
   bool poseBoneMask = false;
+  bool interpolateGridCycle = false;
 };
 
 struct AnimationSampleResult {

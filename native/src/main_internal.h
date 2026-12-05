@@ -318,6 +318,7 @@ struct DemoSessionRequest {
   bool wearableCaptureEnabled;
   bool tickPhasePure;
   bool entityInterp;
+  bool entityInterpPlayersOnly;
   bool entityInterpTrace;
   int resultsSelectCli;
   int hudReview;

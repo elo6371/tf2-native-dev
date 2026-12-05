@@ -609,9 +609,11 @@ struct ViewModelDrawState {
   // mode then falls back to the attachment placement instead of drawing the body
   // at the model origin.
   bool weaponAttachBone = false;
+  bool weaponPreferMatchingGrip = false;
   bool gripBoneValid = false;
   bool gripHandValid = false;
   std::array<float, 12> gripBoneWorld{};
+  std::array<float, 12> gripBoneInverseBind{};
   std::array<float, 12> gripHandWorld{};
   std::string gripBoneName;
   // Bind pose is `skinningEnabled = false`: the mesh is drawn through the

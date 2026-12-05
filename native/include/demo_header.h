@@ -614,6 +614,8 @@ struct EntityTransformLimits {
   // OPT-IN APPEND TIMING, DEFAULT OFF, same reason as T53's: the append runs on
   // the decode path and a product run must not pay a clock read per packet.
   bool measureAppendCost = false;
+  // Interactive playback collects player positions without sampling props.
+  bool playersOnly = false;
 };
 // D84-3/X1: the tick-pure animation phase's travelled-distance sink. A row is the
 // cumulative XY(+Z) distance a SKINNED ENTITY (a player, or -- since the 2026-12-02
@@ -1589,7 +1591,8 @@ struct DemoMessageStreamResult {
 // Called from readPacketEntities immediately after captureCameraTickSample, on
 // exactly the packets that decoded completely. Walks the live entity table and
 // retains a row per CHANGE (see EntityTransformSample).
-void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick);
+void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick,
+    const std::vector<EntityHistoryEvent>* packetEvents = nullptr);
 
 // ---------------------------------------------------------------------------
 // D84-3/X1: the travelled-distance track's API. Same placement, same condition as the

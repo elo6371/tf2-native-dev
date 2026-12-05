@@ -1016,7 +1016,16 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     // bone (a model with no `weapon_bone` carries none); otherwise the
     // attachment placement stays and the reading says `bone-missing`, rather
     // than letting a body drawn at the model origin pass for a bone-placed one.
-    if (viewModelWeaponState_.weaponAttachBone) {
+    if (viewModelWeaponState_.weaponPreferMatchingGrip
+        && viewModelArmsWorldValid_ && viewModelArmGripBoneValid_
+        && viewModelWeaponState_.gripBoneValid
+        && viewModelGripBoneName_ == viewModelWeaponState_.gripBoneName) {
+      // A rigid mesh's bind-space vertices must enter the weapon's own bone
+      // space before they can follow the animated bone with the same name.
+      const auto gripWorld = multiply34(viewModelArmsWorld_, viewModelArmGripBoneWorld_);
+      weaponWorld = multiply34(gripWorld, viewModelWeaponState_.gripBoneInverseBind);
+      viewModelWeaponAttachSource_ = "bone-bind";
+    } else if (viewModelWeaponState_.weaponAttachBone) {
       if (viewModelArmsWorldValid_ && viewModelArmGripBoneValid_) {
         weaponWorld = multiply34(viewModelArmsWorld_, viewModelArmGripBoneWorld_);
         viewModelWeaponAttachSource_ = "bone";

@@ -39,6 +39,7 @@ struct AnimationDesc {
   std::int32_t animIndex = 0;
   std::int32_t sectionIndex = 0;
   std::int32_t sectionFrames = 0;
+  std::array<float, 2> cycleDisplacement{};
 };
 
 // mstudioseqdesc_t::flags and mstudioanimdesc_t::flags share the STUDIO_* bit

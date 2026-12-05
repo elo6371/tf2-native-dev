@@ -747,6 +747,9 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
     ++summary.entityBaselineSlotCopies;
     summary.entityBaselineEnterWrites += baselineEnterStates.size();
   }
+  if (summary.entityTransformLimits.playersOnly) {
+    appendEntityTransformSamples(summary, packetTick, isDelta ? &historyEvents : nullptr);
+  }
   appendEntityHistory(summary, packetTick, isDelta != 0, static_cast<std::int32_t>(deltaFrom), std::move(historyEvents));
   // T53: additive per-tick projectile retention. Placed after the existing
   // history append and after the incomplete-packet early return above, so it runs
@@ -759,7 +762,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   // CA-02a: retention runs after the camera sample so both see the same packet, and
   // only on packets that decoded completely (this function returns false earlier
   // otherwise).
-  appendEntityTransformSamples(summary, packetTick);
+  if (!summary.entityTransformLimits.playersOnly) appendEntityTransformSamples(summary, packetTick);
   // D84-3/X1: same placement, same condition -- one travelled-distance sample per
   // completely decoded packet, after the transform row so both see the same packet state.
   appendTravelledSamples(summary, packetTick);

@@ -5311,6 +5311,7 @@ bool outlineVertexExtent = false;
   // into the bilinear grid sample and the per-bone weight_list gate. Refused
   // rather than defaulted on a typo, for the same reason as --animation-drive.
   tf2::native::AnimationBlendMode animationBlendMode = tf2::native::AnimationBlendMode::Legacy;
+  bool animationBlendModeSpecified = false;
   bool animationBlendArgumentRejected = false;
   // T83: third-person weapon attach, OFF by default. Two reasons, and the
   // second decides it. (1) A held weapon REPLACES the standalone instance of the
@@ -5372,8 +5373,8 @@ bool outlineVertexExtent = false;
   // so an unmodified run is exactly today's picture. `Bone` replaces it with the
   // arms' own `weapon_bone` world frame, the placement the P1 offline proof says
   // is exact for a rigid body. See the `--viewmodel-weapon-attach` parse site.
-  enum class ViewModelWeaponAttachMode { Attachment, Bone };
-  ViewModelWeaponAttachMode viewModelWeaponAttachMode = ViewModelWeaponAttachMode::Attachment;
+  enum class ViewModelWeaponAttachMode { Automatic, Attachment, Bone };
+  ViewModelWeaponAttachMode viewModelWeaponAttachMode = ViewModelWeaponAttachMode::Automatic;
   // An INPUT OVERRIDE: draw this model as the body instead of the one the weapon
   // entity's own `m_iWorldModelIndex` names. It exists because the recording's
   // weapon (`c_pro_rifle.mdl`) names two material slots that resolve to the SAME
@@ -5799,6 +5800,7 @@ bool outlineVertexExtent = false;
       entityBindPoseMutation,
       playerAnimationEnabled,
       animationBlendMode,
+      animationBlendModeSpecified,
       animationBlendArgumentRejected,
       narrowAscii};
   const auto parseFeatureArgument = [&](int& i) -> bool {
@@ -7713,13 +7715,17 @@ bool outlineVertexExtent = false;
   tf2::native::EntityInterpLimits g_entityInterpLimits;
   const bool interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
   g_workspaceCameraEnabled = interactivePlayback && g_d2dShellMode && !g_debugCamera && !g_chaseCamera;
+  const bool useAuthoredGait = interactivePlayback && !animationBlendModeSpecified && !tickPhasePure;
+  if (useAuthoredGait) animationBlendMode = tf2::native::AnimationBlendMode::PoseGrid;
   const bool analysisScanEnabled = analysisScanRequested || interactivePlayback;
+  const bool defaultPlayerInterp =
+      interactivePlayback && !tf2::native::main_internal::g_cliEntityInterpSpecified;
   tf2::native::WearableSlotCapture wearableSlotCapture;
   DemoSessionRequest demoRequest{commandDemo, candidates, commandTfRoot,
     persistent.tfRoot, nativeUi, g_timelineReview, g_timelineReviewOffset,
     g_timelineReviewOpenedByArgument, demoTickAuditRequested, analysisScanEnabled,
     tf2::native::main_internal::g_cliCosmetics || tickPhasePure, tickPhasePure,
-    tf2::native::main_internal::g_cliEntityInterp,
+    defaultPlayerInterp || tf2::native::main_internal::g_cliEntityInterp, defaultPlayerInterp,
     tf2::native::main_internal::g_cliEntityInterpTrace,
     resultsSelectCli, g_cliHudReview, g_cliHudTimelineFocus};
   demoRequest.archiveEntityStatesOnDisk = interactivePlayback
@@ -7892,6 +7898,8 @@ bool outlineVertexExtent = false;
     bool hasLastOrigin = false;
     float lastOrigin[3] = {0.0f, 0.0f, 0.0f};
     std::int32_t lastOriginTick = 0;
+    bool lastOriginInterpolated = false;
+    std::int32_t lastAuthoredGaitSequence = -1;
     // T105-n17: the heading this body was last seen travelling in, in degrees,
     // and whether one has ever been measured. The scene update runs several
     // frames per demo tick and only the first frame of a tick can measure an
@@ -11481,6 +11489,10 @@ bool outlineVertexExtent = false;
     }
     return true;
   };
+  const bool viewModelPreferMatchingGrip = interactivePlayback
+      && viewModelWeaponAttachMode == ViewModelWeaponAttachMode::Automatic;
+  const bool viewModelResolveGrip = viewModelPreferMatchingGrip
+      || viewModelWeaponAttachMode == ViewModelWeaponAttachMode::Bone;
   const auto viewModelDrawStateFor = [&](const tf2::native::ViewModelRequest& request,
       bool leftHand) {
     tf2::native::ViewModelDrawState state;
@@ -11491,6 +11503,7 @@ bool outlineVertexExtent = false;
     // after the state it was built from and reads its own copy, so the command
     // line is asked exactly once, here, and never again at draw time.
     state.weaponAttachBone = viewModelWeaponAttachMode == ViewModelWeaponAttachMode::Bone;
+    state.weaponPreferMatchingGrip = viewModelPreferMatchingGrip;
     state.attachmentValid = request.alignmentIndex >= 0
       && static_cast<std::size_t>(request.alignmentIndex) < request.attachments.size();
     if (state.attachmentValid) {
@@ -11507,7 +11520,7 @@ bool outlineVertexExtent = false;
     // same preference table the attachment alignment uses, so the bone and the
     // attachment name the same grip; a model with neither leaves the state
     // invalid and the pass keeps the attachment placement.
-    if (viewModelWeaponAttachMode == ViewModelWeaponAttachMode::Bone) {
+    if (viewModelResolveGrip) {
       const auto hand = leftHand
         ? tf2::native::ViewModelHand::Left : tf2::native::ViewModelHand::Right;
       for (const auto& name : tf2::native::defaultViewModelAlignmentPreferences(hand)) {
@@ -11516,6 +11529,7 @@ bool outlineVertexExtent = false;
           if (viewModelBoneRestModelMatrix(bone, state.gripBoneWorld)) {
             state.gripBoneValid = true;
             state.gripBoneName = name;
+            state.gripBoneInverseBind = bone.poseToBone;
           }
           break;
         }
@@ -16366,7 +16380,9 @@ bool outlineVertexExtent = false;
       // frac in (0,1), while a hold/ambiguous/absent bracket leaves the integer
       // snapshot untouched. OFF is structural: g_entityInterpLimits.enabled is
       // false and this block does no reads or writes.
+      std::vector<std::uint8_t> interpolatedOrigin;
       if (g_entityInterpLimits.enabled && sceneTickResolved && sceneTickKnown) {
+        interpolatedOrigin.resize(currentEntityStates.size());
         const auto sample = tf2::native::mapPlaybackTickToServerTick(
             demoNetworkSummary.packetServerTicks, demoNetworkSummary.packetServerTickKnown,
             g_playbackControl.fractionalTick());
@@ -16382,8 +16398,10 @@ bool outlineVertexExtent = false;
           if (!bracket.valid || (!bracket.hasOrigin && !bracket.hasAngles)) continue;
           const auto pose = tf2::native::evaluateSinglePointInterp(
               bracket.prev, bracket.curr, static_cast<float>(bracket.frac), true, false);
+          if (reuseDiskSnapshot && reusableCheckpointTick >= 0) interpolatedSlots.push_back(interpSlot);
           tf2::native::applyInterpolatedPose(currentEntityStates[interpSlot],
               pose.origin, bracket.hasOrigin, pose.angles, bracket.hasAngles);
+          interpolatedOrigin[interpSlot] = bracket.hasOrigin ? 1u : 0u;
         }
       }
       // DB-4a (2026-12-02): one pose row per dynamic brush model per NEW scene
@@ -18227,6 +18245,21 @@ bool outlineVertexExtent = false;
                   binding->anims.sequences.size(), labelAt, frameCountAt, &crouchLocomotionLabel);
                 choice.crouchMoving = crouchLocomotion;
                 choice.crouchMovingLabel = crouchLocomotionLabel;
+                if (useAuthoredGait) {
+                  tf2::native::AnimationPoseInput forward;
+                  forward.hasMove = true;
+                  forward.moveX = 1.0f;
+                  for (std::size_t index = 0; index < binding->anims.sequences.size(); ++index) {
+                    const auto& label = labelAt(index);
+                    if (!tf2::native::sequenceLabelPrimaryTokenMatches(label, "crouch")
+                        || !tf2::native::sequenceLabelHasSubstring(label, "crouch_walk_")) continue;
+                    const auto sequence = static_cast<std::int32_t>(index);
+                    if (tf2::native::animationMovementTiming(binding->anims, sequence, forward).groundSpeed <= 0.0f) continue;
+                    choice.crouchMoving = sequence;
+                    choice.crouchMovingLabel = label;
+                    break;
+                  }
+                }
                 const std::int32_t crouchPose = tf2::native::chooseCrouchPoseSequence(
                   binding->anims.sequences.size(), labelAt, frameCountAt, &choice.crouchIdleLabel);
                 // Standing still: the pose wins when there is one, because a
@@ -18305,31 +18338,50 @@ bool outlineVertexExtent = false;
               // before the pick meant stepping at an idle rate nobody had
               // resolved yet -- which is why a standing body stayed at cycle 0.
               const float tickRate = static_cast<float>(g_playback.tickRate);
+              const auto animationSlot = static_cast<std::size_t>(instance.entityIndex);
+              const bool usesInterpolatedOrigin = animationSlot < interpolatedOrigin.size()
+                  && interpolatedOrigin[animationSlot] != 0;
+              // The position sampled at the scene tick and its locomotion clock
+              // must advance together, even while other properties use a checkpoint.
+              const std::int32_t locomotionTick = usesInterpolatedOrigin ? sceneTick : resolvedSceneTick;
+              const bool interpolationChanged = runtime.hasLastOrigin
+                  && usesInterpolatedOrigin != runtime.lastOriginInterpolated;
               float speed = 0.0f;
               bool hasBodyHeading = false;
               double bodyHeadingDegrees = 0.0;
-              if (runtime.hasLastOrigin && resolvedSceneTick > runtime.lastOriginTick) {
+              if (interpolationChanged) runtime.clock.hasPrevious = false;
+              if (runtime.hasLastOrigin && !interpolationChanged
+                  && locomotionTick > runtime.lastOriginTick) {
                 const double dx = static_cast<double>(instance.transform.origin[0])
                   - static_cast<double>(runtime.lastOrigin[0]);
                 const double dy = static_cast<double>(instance.transform.origin[1])
                   - static_cast<double>(runtime.lastOrigin[1]);
                 const double dz = static_cast<double>(instance.transform.origin[2])
                   - static_cast<double>(runtime.lastOrigin[2]);
-                const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const double elapsedTicks = static_cast<double>(resolvedSceneTick - runtime.lastOriginTick);
+                const double elapsedTicks = static_cast<double>(locomotionTick)
+                    - static_cast<double>(runtime.lastOriginTick);
+                const double distance = usesInterpolatedOrigin
+                    ? std::hypot(dx, dy) : std::sqrt(dx * dx + dy * dy + dz * dz);
                 speed = static_cast<float>(distance * static_cast<double>(tickRate) / elapsedTicks);
+                if (usesInterpolatedOrigin
+                    && (!std::isfinite(speed) || speed > g_entityInterpLimits.playerSpeedLimit
+                        || elapsedTicks > g_entityInterpLimits.maxGapTicks)) {
+                  speed = 0.0f;
+                  runtime.clock.hasPrevious = false;
+                }
                 // T105-n17: the body's heading comes from the direction it
                 // actually travelled. CTFPlayer does not network m_angRotation,
                 // so the origin delta is the only heading the demo carries;
                 // m_angEyeAngles is the VIEW, which is the other side of the
                 // aim comparison.
-                if (distance > 1.0e-6) {
+                if (speed > 0.0f && distance > 1.0e-6) {
                   bodyHeadingDegrees = std::atan2(dy, dx) * (180.0 / 3.14159265358979323846);
                   hasBodyHeading = true;
                   runtime.hasHeading = true;
                   runtime.headingDegrees = static_cast<float>(bodyHeadingDegrees);
                 }
-              } else {
+              } else if (runtime.hasLastOrigin && !interpolationChanged
+                  && locomotionTick == runtime.lastOriginTick) {
                 // The same tick drawn twice is not a still body and is not a
                 // reason to re-weight the blend: keep the measured speed.
                 speed = runtime.speed;
@@ -18346,7 +18398,8 @@ bool outlineVertexExtent = false;
               runtime.lastOrigin[0] = instance.transform.origin[0];
               runtime.lastOrigin[1] = instance.transform.origin[1];
               runtime.lastOrigin[2] = instance.transform.origin[2];
-              runtime.lastOriginTick = resolvedSceneTick;
+              runtime.lastOriginTick = locomotionTick;
+              runtime.lastOriginInterpolated = usesInterpolatedOrigin;
               // A11: the foot-orientation state machine. Source's render yaw is
               // the FEET yaw, not the eye yaw, and the body_yaw pose parameter is
               // the eye-feet offset ([S] multiplayer_animstate.cpp:1662-1722,
@@ -18357,7 +18410,7 @@ bool outlineVertexExtent = false;
               const float footEyePitch = instance.transform.hasAngles
                 ? instance.transform.angles[0] : 0.0f;
               const tf2::native::FootYawResult foot = tf2::native::advanceFootYaw(
-                runtime.footYaw, resolvedSceneTick,
+                runtime.footYaw, locomotionTick,
                 static_cast<float>(g_playback.tickRate), footEyeYaw, footEyePitch,
                 speed > 1.0f, false, &runtime.footYawCache);
               // A11 switch: replace the view yaw the body is drawn at with the
@@ -18378,28 +18431,100 @@ bool outlineVertexExtent = false;
                     tf2::native::footYawPhaseName(foot.phase), foot.clamped ? 1 : 0);
                 }
               }
-              float idleRate = 0.0f;
-              if (choice.idle >= 0) {
-                const std::size_t idleIndex = static_cast<std::size_t>(choice.idle);
-                if (idleIndex < binding->anims.sequences.size()) {
-                  const std::int32_t idleDesc = binding->anims.sequences[idleIndex].animDesc;
-                  if (idleDesc >= 0
-                      && static_cast<std::size_t>(idleDesc) < binding->anims.animations.size()) {
-                    const auto& idleAnim =
-                      binding->anims.animations[static_cast<std::size_t>(idleDesc)];
-                    idleRate = tf2::native::animationCycleRate(idleAnim.frameCount, idleAnim.fps);
+              const auto clipCycleRate = [&](std::int32_t sequence) {
+                const auto index = static_cast<std::size_t>(sequence);
+                if (index >= binding->anims.sequences.size()) return 0.0f;
+                const auto desc = static_cast<std::size_t>(binding->anims.sequences[index].animDesc);
+                if (desc >= binding->anims.animations.size()) return 0.0f;
+                const auto& anim = binding->anims.animations[desc];
+                return tf2::native::animationCycleRate(anim.frameCount, anim.fps);
+              };
+              tf2::native::AnimationClockConfig clockConfig = playerAnimationConfig;
+              const float idleRate = clipCycleRate(choice.idle);
+              clockConfig.idleRate = idleRate;
+              if (usesInterpolatedOrigin) {
+                const float runRate = clipCycleRate(choice.moving);
+                const auto playerClass = static_cast<std::uint8_t>(
+                    std::clamp<std::int64_t>(instance.transform.playerClass, 0, 255));
+                const float classSpeed = instance.transform.hasPlayerClass
+                    ? tf2::native::tickPhaseRunSpeedForClass(playerClass) : 0.0f;
+                const float referenceSpeed = classSpeed > 0.0f ? classSpeed : 300.0f;
+                if (runRate > 0.0f && referenceSpeed > 0.0f) {
+                  // Use the authored cadence as a ceiling. The replay does not
+                  // yet have per-direction sequence ground speed.
+                  clockConfig.strideUnits = referenceSpeed / runRate;
+                  clockConfig.maxMovingRate = (std::min)(clockConfig.maxMovingRate, runRate);
+                  clockConfig.minMovingRate = (std::min)(clockConfig.minMovingRate,
+                      clockConfig.maxMovingRate);
+                }
+              }
+              const bool useDriveStates = animationDriveStates
+                || (tf2::native::main_internal::g_cliFootOrientation
+                    && animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid);
+              PlayerDriveSignals signals;
+              if (useDriveStates) readPlayerDriveSignals(instance.entityIndex, signals);
+              const bool alive = !signals.hasLifeState || signals.lifeState == 0;
+              const bool duckFlags = signals.hasFlags && (signals.flags & 0x2) != 0;
+              const bool duckFields = (signals.hasDucked && signals.ducked)
+                || (signals.hasDucking && signals.ducking)
+                || (signals.hasDucktime && signals.ducktime > 0.0f);
+              const bool crouched = duckFlags || duckFields;
+              const auto gaitSequence = crouched && alive ? choice.crouchMoving : choice.moving;
+              tf2::native::SourceMoveBlend authoredMove;
+              tf2::native::AnimationMovementTiming authoredTiming;
+              if (useAuthoredGait && usesInterpolatedOrigin && hasBodyHeading
+                  && speed > tf2::native::kSourceMovingMinimumSpeed) {
+                tf2::native::SourceMoveBlendInput move;
+                move.eyeYaw = footEyeYaw;
+                move.gaitYaw = static_cast<float>(bodyHeadingDegrees);
+                move.speed = speed;
+                move.moving = true;
+                const auto direction = tf2::native::computeSourceMoveBlend(move);
+                tf2::native::AnimationPoseInput movementPose;
+                movementPose.hasMove = true;
+                movementPose.moveX = direction.moveX;
+                movementPose.moveY = direction.moveY;
+                const auto fullSpeedTiming =
+                  tf2::native::animationMovementTiming(binding->anims, gaitSequence, movementPose);
+                if (fullSpeedTiming.groundSpeed > 0.0f) {
+                  move.maxGroundSpeed = fullSpeedTiming.groundSpeed;
+                  authoredMove = tf2::native::computeSourceMoveBlend(move);
+                  movementPose.moveX = authoredMove.moveX;
+                  movementPose.moveY = authoredMove.moveY;
+                  authoredTiming =
+                    tf2::native::animationMovementTiming(binding->anims, gaitSequence, movementPose);
+                  if (authoredTiming.cycleRate > 0.0f) {
+                    // Nine-way TF2 varies the stride with its pose parameters.
+                    // Advance at the blended clip's CPS without scaling it a
+                    // second time by player speed.
+                    clockConfig.strideUnits = speed / authoredTiming.cycleRate;
+                    clockConfig.minMovingRate = 0.0f;
+                    clockConfig.maxMovingRate = playerAnimationConfig.maxMovingRate;
+                    static const bool traceGait = std::getenv("TF2_NATIVE_POSECHECK2") != nullptr;
+                    if (traceGait) {
+                      traceFmt("anim: gait ent=%d groundSpeed=%.4f cycleRate=%.6f move=%.6f,%.6f",
+                        instance.entityIndex, fullSpeedTiming.groundSpeed,
+                        authoredTiming.cycleRate, authoredMove.moveX, authoredMove.moveY);
+                    }
                   }
                 }
               }
-              tf2::native::AnimationClockConfig clockConfig = playerAnimationConfig;
-              clockConfig.idleRate = idleRate;
               // D-26 item 2: the clock is still stepped on the OFF path and for
               // the speed/drive-state it derives here. When --tick-phase-pure
               // is armed the CYCLE is taken from PhaseTickTrack::phaseAt below
               // (purePhaseFor), so this integral value is only the fallback for
               // a tick the track cannot prove -- not the phase source.
+              if (useAuthoredGait) {
+                const auto activeGait = authoredTiming.cycleRate > 0.0f ? gaitSequence : -1;
+                if (activeGait >= 0 && activeGait != runtime.lastAuthoredGaitSequence) {
+                  // Start a newly selected locomotion clip at its first pose.
+                  runtime.clock.cycle = 0.0f;
+                  runtime.clock.hasPrevious = false;
+                }
+                runtime.lastAuthoredGaitSequence = activeGait;
+              }
               const tf2::native::AnimationClockStep step = tf2::native::advanceAnimationClock(
-                runtime.clock, resolvedSceneTick, tickRate, speed, clockConfig);
+                runtime.clock, locomotionTick, tickRate, speed, clockConfig);
               runtime.speed = step.speed;
               runtime.moving = step.state == tf2::native::AnimationDriveState::Moving;
               ledgerState = tf2::native::animationDriveStateName(step.state);
@@ -18610,6 +18735,12 @@ bool outlineVertexExtent = false;
               blendReading.seqIdle = choice.idle;
               blendReading.seqWalk = walkRung;
               blendReading.seqRun = choice.moving;
+              if (useAuthoredGait && authoredTiming.cycleRate > 0.0f) {
+                blendReading.idle = 0.0f;
+                blendReading.walk = 0.0f;
+                blendReading.run = locomotionShare;
+                blendReading.sum = locomotionShare + (additiveAim ? 0.0f : blendReading.aim);
+              }
               blendReading.seqAim = haveAimLayer ? aimSequence : -1;
               blendReading.walkFallback = choice.walk < 0;
               // B2 (the clip half): the SAME verdict the phase used, so a body can
@@ -18653,17 +18784,8 @@ bool outlineVertexExtent = false;
               // only under --animation-drive left a crouched body sampling the
               // standing grid. The server-state block is the same code, so the
               // family names, reasons and counters stay one implementation.
-              if (animationDriveStates
-                  || (tf2::native::main_internal::g_cliFootOrientation
-                      && animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid)) {
-                PlayerDriveSignals signals;
-                readPlayerDriveSignals(instance.entityIndex, signals);
+              if (useDriveStates) {
                 const bool newTick = !runtime.hasLastHealth || runtime.lastHealthTick != resolvedSceneTick;
-                // A body with no m_lifeState is treated as alive: the field is on
-                // the wire in every sample the census took, so its absence means
-                // "this entity did not send it", not "this body is a corpse".
-                bool alive = true;
-                if (signals.hasLifeState) alive = signals.lifeState == 0;
                 if (signals.hasHealth && newTick) {
                   if (!tf2::native::main_internal::g_cliGestureLayer
                       && runtime.hasLastHealth && signals.health < runtime.lastHealth
@@ -18678,11 +18800,6 @@ bool outlineVertexExtent = false;
                   runtime.lastHealth = signals.health;
                   runtime.lastHealthTick = resolvedSceneTick;
                 }
-                const bool duckFlags = signals.hasFlags && (signals.flags & 0x2) != 0;
-                const bool duckFields = (signals.hasDucked && signals.ducked)
-                  || (signals.hasDucking && signals.ducking)
-                  || (signals.hasDucktime && signals.ducktime > 0.0f);
-                const bool crouched = duckFlags || duckFields;
                 // D84-3/N-1: the crouch layer's ENTRY test was still reading duck out of
                 // the same snapshot B1 taught the phase to refuse. With the switch armed
                 // and the snapshot a Checkpoint, the two duck verdicts could disagree --
@@ -18860,7 +18977,12 @@ bool outlineVertexExtent = false;
                   // interior lookup uses the 3-way triangle instead of bilinear
                   // ([S] public/bone_setup.cpp:1845-1922). Off keeps the two
                   // legacy expressions below byte-identical.
-                  if (tf2::native::main_internal::g_cliMoveBlendSource) {
+                  if (useAuthoredGait && authoredTiming.cycleRate > 0.0f && chosen == gaitSequence) {
+                    request.pose.moveX = authoredMove.moveX;
+                    request.pose.moveY = authoredMove.moveY;
+                    request.pose.sourceThreeWay = true;
+                    request.interpolateGridCycle = true;
+                  } else if (tf2::native::main_internal::g_cliMoveBlendSource || useAuthoredGait) {
                     tf2::native::SourceMoveBlendInput moveInput;
                     moveInput.eyeYaw = viewYaw;
                     moveInput.gaitYaw = static_cast<float>(bodyHeadingDegrees);
@@ -19343,6 +19465,14 @@ bool outlineVertexExtent = false;
                   const auto headPos = boneAt(namedBone("bip_head", 6));
                   const auto neckPos = boneAt(namedBone("bip_neck", 5));
                   const auto hipLPos = boneAt(namedBone("bip_hip_L", 13));
+                  const int leftFoot = tf2::native::pose_upright_detail::renderBone(*binding, "bip_foot_L");
+                  const int rightFoot = tf2::native::pose_upright_detail::renderBone(*binding, "bip_foot_R");
+                  if (leftFoot >= 0 && rightFoot >= 0) {
+                    const auto left = boneAt(static_cast<std::size_t>(leftFoot));
+                    const auto right = boneAt(static_cast<std::size_t>(rightFoot));
+                    traceFmt("anim: gait-feet ent=%d left=(%.3f,%.3f,%.3f) right=(%.3f,%.3f,%.3f)",
+                      instance.entityIndex, left[0], left[1], left[2], right[0], right[1], right[2]);
+                  }
                   const auto handLPos = boneAt(namedBone("bip_hand_L", 19));
                   const auto handRPos = boneAt(namedBone("bip_hand_R", 20));
                   traceFmt("anim: posebones tick=%d sceneTick=%d serverTick=%d ent=%d model=%s mode=%s bones=%zu bonesByName=%d bbox=(%.3f,%.3f,%.3f)..(%.3f,%.3f,%.3f) head=(%.3f,%.3f,%.3f) neck=(%.3f,%.3f,%.3f) hipL=(%.3f,%.3f,%.3f) handL=(%.3f,%.3f,%.3f) handR=(%.3f,%.3f,%.3f)",
@@ -20652,9 +20782,13 @@ bool outlineVertexExtent = false;
       // snapshot said, and a failure in any of them leaves the bind pose in place
       // rather than a half-applied pose. viewmodel.h carries the order.
       if (viewModelRequested) {
+        const bool useObservedViewModel = interactivePlayback
+          && tf2::native::main_internal::g_cliFirstPerson && observedPlayer > 0;
         const auto lookup = tf2::native::findViewModelAnimationInput(
           currentEntityStates, demoNetworkSummary.serverClassSchemas,
-          demoNetworkSummary.setViewCount > 0, demoNetworkSummary.lastViewEntity,
+          useObservedViewModel || demoNetworkSummary.setViewCount > 0,
+          useObservedViewModel ? static_cast<std::uint32_t>(observedPlayer)
+                               : demoNetworkSummary.lastViewEntity,
           demoNetworkSummary.modelPrecache);
         // The proof's own inputs, read here rather than taken on trust from the
         // lookup's selection. `rankPropertyCandidates` returns the selection
@@ -21009,7 +21143,10 @@ bool outlineVertexExtent = false;
         // startup upload is what keeps the two from disagreeing after a switch.
         state.enabled = viewModelMeshBufferPath == drawnRequest.path;
         tf2::native::AnimationSampleRequest timing;
-        timing.tick = resolvedSceneTick;
+        // An archived snapshot supplies the sequence and its start tick.
+        // Sample that sequence at the current server tick as playback advances.
+        timing.tick = useObservedViewModel && sceneTickKnown && sceneTick >= resolvedSceneTick
+          ? sceneTick : resolvedSceneTick;
         // The demo's own tick rate, not a constant: it is what turns a tick into
         // an animation cursor, and it varies with the recording.
         timing.tickRate = static_cast<float>(g_playback.tickRate);
@@ -21058,7 +21195,7 @@ bool outlineVertexExtent = false;
           // remap, no second solve. The base state carries the REST frame, and
           // `state` is a copy of it at the top of this block, which is what
           // restores that rest frame on any frame that applies no pose.
-          if (viewModelWeaponAttachMode == ViewModelWeaponAttachMode::Bone
+          if (viewModelResolveGrip
               && (state.gripBoneValid || state.gripHandValid)
               && outcome.boneModelMatrices.size() == drawnRequest.bones.size()) {
             const std::string handBoneName = state.leftHand ? "bip_hand_L" : "bip_hand_R";

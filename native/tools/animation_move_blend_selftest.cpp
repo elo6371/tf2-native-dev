@@ -263,6 +263,34 @@ std::int32_t unitCell(const PoseGridCoordinate& coordinate) {
   return -1;
 }
 
+void movementTiming() {
+  GridFixture fixture = makeGrid(3);
+  auto& animations = fixture.model.animations;
+  animations[4].frameCount = 31;
+  animations[5].frameCount = 16;
+  animations[5].cycleDisplacement = {120.0f, 0.0f};
+  animations[8].frameCount = 21;
+  animations[8].cycleDisplacement = {80.0f, 80.0f};
+  AnimationPoseInput pose;
+  pose.hasMove = true;
+  pose.moveX = 1.0f;
+  const auto forward = animationMovementTiming(fixture.model, 0, pose);
+  check(near(forward.cycleRate, 2.0f) && near(forward.groundSpeed, 240.0f),
+    "movement-timing-forward");
+  pose.moveY = 0.5f;
+  const auto diagonal = animationMovementTiming(fixture.model, 0, pose);
+  check(near(diagonal.cycleRate, 1.75f)
+      && near(diagonal.groundSpeed, std::hypot(100.0f, 40.0f) * 1.75f),
+    "movement-timing-direction-blends-displacement");
+  pose.moveX = 0.5f;
+  pose.moveY = 0.0f;
+  const auto half = animationMovementTiming(fixture.model, 0, pose);
+  check(near(half.cycleRate, 1.5f) && near(half.groundSpeed, 90.0f),
+    "movement-timing-interpolates-in-place-cell");
+  check(animationMovementTiming(fixture.model, -1, pose).groundSpeed == 0.0f,
+    "movement-timing-invalid-sequence");
+}
+
 void gridSelection() {
   GridFixture fixture = makeGrid(3);
   // Cell k = row * 3 + column. forward is (max move_x, centre move_y) = row 1,
@@ -361,6 +389,7 @@ int main() {
   eightWayAndActivity();
   threeWayTable();
   gridSelection();
+  movementTiming();
   if (failures == 0) {
     std::printf("A8-MOVE-BLEND=PASS\n");
     return 0;

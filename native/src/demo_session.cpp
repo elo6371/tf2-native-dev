@@ -126,6 +126,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       // the row bits are written as the packets are read.
       if (entityInterp) {
         demoNetworkSummary.entityTransformLimits.enabled = true;
+        demoNetworkSummary.entityTransformLimits.playersOnly = request.entityInterpPlayersOnly;
         tf2::native::setEntityDormantEnabled(demoNetworkSummary, true);
       }
       demoNetworkSummary.entityHistoryLimits.archiveOnDisk = request.archiveEntityStatesOnDisk;
@@ -145,8 +146,10 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
             tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
         g_entityInterpLimits.enabled = true;
         g_entityInterpLimits.trace = entityInterpTrace;
-        traceFmt("interp: index rows=%zu series=%zu",
-                 demoNetworkSummary.entityTransformSamples.size(), g_entityInterpIndex.series.size());
+        traceFmt("interp: index rows=%zu series=%zu playersOnly=%d stopped=%d",
+                 demoNetworkSummary.entityTransformSamples.size(), g_entityInterpIndex.series.size(),
+                 request.entityInterpPlayersOnly ? 1 : 0,
+                 demoNetworkSummary.entityTransformCaptureStopped ? 1 : 0);
       }
       if (demoTickAuditRequested || analysisScanEnabled) {
         const tf2::native::DemoTickAuditReport demoTickAuditReport =
