@@ -17873,6 +17873,56 @@ bool outlineVertexExtent = false;
             ++attachSkippedStandalone;
             continue;
           }
+          // When weapon attachment is active, hide EF_NODRAW entities, carried
+          // weapons (m_iState=1/2 or EF_BONEMERGE with owner), and inactive or
+          // projectile-occupied slots so they do not pile up at (0,0,0) or float
+          // when a player dies or switches, while real CTFDroppedWeapon entities
+          // stay visible. Gated on playerWeaponAttachEnabled so off-baseline
+          // gates keep identical pixels.
+          if (playerWeaponAttachEnabled
+              && static_cast<std::size_t>(instance.entityIndex) < currentEntityStates.size()) {
+            const auto& liveState =
+              currentEntityStates[static_cast<std::size_t>(instance.entityIndex)];
+            if (liveState.classId < 0) continue;
+            const std::string* liveClass =
+              static_cast<std::size_t>(liveState.classId)
+                < demoNetworkSummary.serverClassSchemas.size()
+              ? &demoNetworkSummary.serverClassSchemas[static_cast<std::size_t>(liveState.classId)].name
+              : nullptr;
+            if (!liveClass || tf2::native::isProjectileTrackClass(*liveClass)) continue;
+            const auto readStandaloneInt = [&liveState](const char* propName,
+                                                        std::int64_t& outValue) {
+              const auto* prop = tf2::native::findPropertyCandidate(liveState, propName);
+              if (!prop || prop->type != tf2::native::SendPropType::Int) return false;
+              outValue = prop->intValue;
+              return true;
+            };
+            std::int64_t liveEffects = 0;
+            const bool hasEffects = readStandaloneInt("m_fEffects", liveEffects);
+            if (hasEffects && (liveEffects & 0x20) != 0) {
+              continue;
+            }
+            const bool weaponCandidate =
+              instance.className == "CTFDroppedWeapon"
+              || instance.className.find("Weapon") != std::string::npos
+              || instance.modelPath.find("weapons/") != std::string::npos;
+            if (weaponCandidate) {
+              if (!hasEffects) continue;
+              std::int64_t weaponState = -1;
+              if (readStandaloneInt("m_iState", weaponState)
+                  && (weaponState == 1 || weaponState == 2)) {
+                continue;
+              }
+              std::int64_t ownerHandle = -1;
+              const bool hasOwner = readStandaloneInt("m_hOwnerEntity", ownerHandle)
+                && ownerHandle >= 0
+                && static_cast<std::uint32_t>(ownerHandle) != 0xffffffffu
+                && (ownerHandle & 0x7ff) != 0x7ff;
+              if ((liveEffects & 0x01) != 0 && hasOwner) {
+                continue;
+              }
+            }
+          }
           if (tf2::native::main_internal::g_cliCosmetics
               && cosmeticOwnedEntities.count(static_cast<std::int32_t>(instance.entityIndex))) {
             // task-41, T83 shape: this wearable is about to ride its owner's
