@@ -8669,9 +8669,8 @@ bool outlineVertexExtent = false;
   std::unordered_map<std::string, WorldMaterialChainRecord> worldMaterialChain;
   std::vector<std::shared_ptr<tf2::native::VpkArchive>> soundArchives;
   // The lookup policy as an object rather than as the six copied loops this
-  // file used to carry. Sound keeps using `soundArchives` directly -- it wants
-  // the archive objects, not a resolved byte range -- and the chain shares those
-  // same objects, so nothing is opened twice.
+  // file used to carry. Sound shares the TF archives and adds a base-game
+  // fallback to its own search list.
   tf2::native::AssetStoreChain assetChain(assets.tfDirectory);
   // T24: the map's bytes must outlive the block that loads them. The pakfile
   // reader registered on the chain is its last store and is called from the
@@ -9001,6 +9000,11 @@ bool outlineVertexExtent = false;
         archiveAttribution, std::filesystem::path(name).string().c_str());
     }
     traceFmt("vpk: archives opened=%zu refused=%zu", soundArchives.size(), refusedVpkCount);
+    const auto baseSoundPath = assets.tfDirectory.parent_path() / L"hl2" / L"hl2_sound_misc_dir.vpk";
+    auto baseSoundArchive = std::make_shared<tf2::native::VpkArchive>();
+    const bool baseSoundMounted = baseSoundArchive->open(baseSoundPath);
+    if (baseSoundMounted) soundArchives.push_back(std::move(baseSoundArchive));
+    traceFmt("audio: base archive mounted=%d name=hl2_sound_misc_dir.vpk", baseSoundMounted ? 1 : 0);
     if (!mapPlan.nameUsable) {
       // Refused by name, before any store is touched. Reported as the refusal
       // it is, not as "not found": a map called `..\..\x` was never searched
@@ -10723,9 +10727,12 @@ bool outlineVertexExtent = false;
   constexpr std::size_t kSoundCacheLimit = 32u * 1024u * 1024u;
   constexpr std::size_t kSoundCacheEntryLimit = 512u;
   std::size_t soundCacheBytes = 0;
-  soundScheduler.setResolver([&soundArchives, &soundCache, &soundCacheBytes](const std::string& name, tf2::native::WavPcmData& out) {
+  std::size_t soundResolutionFailures = 0;
+  soundScheduler.setResolver([&soundArchives, &soundCache, &soundCacheBytes,
+      &soundResolutionFailures](const std::string& name, tf2::native::WavPcmData& out) {
     const auto cached = soundCache.find(name);
     if (cached != soundCache.end()) { out = cached->second; return true; }
+    std::string failure;
     for (const auto& archive : soundArchives) {
       tf2::native::SoundResource resource;
       // The pre-T7 form of this condition also required `codec ==
@@ -10750,6 +10757,14 @@ bool outlineVertexExtent = false;
         }
         return true;
       }
+      if (!resource.archivePath.empty()) {
+        failure = resource.error.empty() ? "PCM format is not playable" : std::move(resource.error);
+      }
+    }
+    if (soundResolutionFailures < 64) {
+      ++soundResolutionFailures;
+      traceFmt("audio: resource-refused name=%s reason=%s", name.c_str(),
+        failure.empty() ? "sound not found in registered VPK archives" : failure.c_str());
     }
     return false;
   });
@@ -15910,10 +15925,11 @@ bool outlineVertexExtent = false;
         if (g_playback.tick != lastAudioTick) {
           const auto& advanceStats = soundScheduler.stats();
           traceFmt("audio: advance tick=%d cursor=%d seen=%zu played=%zu skippedVoice=%zu"
-            " missing=%zu dup=%zu",
+            " missing=%zu dup=%zu inaudible=%zu skippedDisabled=%zu",
             static_cast<int>(g_playback.tick), static_cast<int>(soundScheduler.lastTick()),
             advanceStats.eventsSeen, advanceStats.eventsPlayed, advanceStats.eventsSkippedVoice,
-            advanceStats.eventsMissingResource, advanceStats.duplicateTicks);
+            advanceStats.eventsMissingResource, advanceStats.duplicateTicks,
+            advanceStats.eventsInaudible, advanceStats.eventsSkippedDisabled);
         }
         hudAudioPlayed = soundScheduler.stats().eventsPlayed;
         hudAudioMissing = soundScheduler.stats().eventsMissingResource;
