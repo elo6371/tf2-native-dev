@@ -103,8 +103,7 @@ struct WavPcmData {
   std::uint32_t byteRate = 0;
   std::vector<std::uint8_t> pcm;
   // The file's own loop points, in sample frames; absent on the overwhelming
-  // majority of sounds. parseWav fills it from 'cue ' and 'smpl' chunks; nothing
-  // reads it yet -- see WavLoopInfo for why the reading precedes the behaviour.
+  // majority of sounds. parseWav fills it from 'cue ' and 'smpl' chunks.
   WavLoopInfo loop;
   bool valid = false;
   std::string error;

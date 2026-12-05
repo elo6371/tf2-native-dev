@@ -668,7 +668,10 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   const float buttonWidth = (std::min)(kWorkspaceReturnButtonWidth * scale, innerWidth);
   const float buttonGap = buttonWidth > 0.0f ? kWorkspaceReturnButtonGap * scale : 0.0f;
   const float controlsWidth = innerWidth >= 530.0f * scale ? 228.0f * scale : 0.0f;
-  const float textAreaWidth = (std::max)(0.0f, innerWidth - buttonWidth - buttonGap - controlsWidth);
+  const float outlineWidth = innerWidth >= 360.0f * scale ? 76.0f * scale : 0.0f;
+  const float damageWidth = innerWidth >= 440.0f * scale ? 100.0f * scale : 0.0f;
+  const float textAreaWidth = (std::max)(0.0f,
+    innerWidth - buttonWidth - buttonGap - controlsWidth - outlineWidth - damageWidth);
   const float titleWidth = textAreaWidth * 0.34f;
   const float statusWidth = textAreaWidth * 0.30f;
   const float hintWidth = (std::max)(0.0f, textAreaWidth - titleWidth - statusWidth);
@@ -677,6 +680,13 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   layout.hint = UiRectF{pad + titleWidth + statusWidth, textY, hintWidth, textHeight};
   layout.returnButton = UiRectF{width - pad - buttonWidth, textY, buttonWidth,
     textHeight};
+  if (outlineWidth > 0.0f) {
+    layout.outlineButton = {pad + textAreaWidth, textY, outlineWidth - 4.0f * scale, textHeight};
+  }
+  if (damageWidth > 0.0f) {
+    layout.damageModeButton = {pad + textAreaWidth + outlineWidth, textY,
+      damageWidth - 4.0f * scale, textHeight};
+  }
   if (controlsWidth > 0.0f) {
     const float left = layout.returnButton.x - buttonGap - controlsWidth;
     for (int index = 0; index < 3; ++index) {
@@ -715,18 +725,31 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
     layout.reviewBar = UiRectF{kTimelineStripMargin * scale, bannerTop,
       (std::max)(0.0f, width - 2.0f * kTimelineStripMargin * scale), bannerHeight};
   }
+  const float panelWidth = (std::min)(kWorkspacePlayerPanelWidth * scale, width * 0.35f);
   if (layout.strip.valid() && transportTop >= layout.topBar.bottom()) {
     layout.transport = UiRectF{0.0f, transportTop, width, stripTop - transportTop};
     layout.playButton = UiRectF{layout.strip.x, transportTop + 3.0f * scale,
       (std::min)(96.0f * scale, layout.strip.w), 26.0f * scale};
-    const float volumeLeft = layout.strip.right() - 154.0f * scale;
+    constexpr float kVolumeControlsWidth = 154.0f;
+    constexpr float kCameraControlsWidth = 228.0f;
+    const float controlGap = 8.0f * scale;
+    float controlRight = layout.strip.right() - panelWidth;
+    const float cameraLeft = controlRight - kCameraControlsWidth * scale;
+    if (cameraLeft - controlGap - kVolumeControlsWidth * scale
+        >= layout.playButton.right() + controlGap) {
+      for (int index = 0; index < 3; ++index) {
+        layout.cameraButtons[index] = {cameraLeft + index * 76.0f * scale,
+          layout.playButton.y, 72.0f * scale, layout.playButton.h};
+      }
+      controlRight = cameraLeft - controlGap;
+    }
+    const float volumeLeft = controlRight - kVolumeControlsWidth * scale;
     if (volumeLeft >= layout.playButton.right() + 8.0f * scale) {
       layout.volumeButtons[0] = {volumeLeft, layout.playButton.y, 26.0f * scale, layout.playButton.h};
       layout.volumeButtons[1] = {volumeLeft + 30.0f * scale, layout.playButton.y, 94.0f * scale, layout.playButton.h};
       layout.volumeButtons[2] = {volumeLeft + 128.0f * scale, layout.playButton.y, 26.0f * scale, layout.playButton.h};
     }
   }
-  const float panelWidth = (std::min)(kWorkspacePlayerPanelWidth * scale, width * 0.35f);
   const float panelTop = layout.topBar.bottom();
   const float panelBottom = layout.transport.valid() ? layout.transport.y
     : (layout.strip.valid() ? layout.strip.y : height);
@@ -760,6 +783,8 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
   model.volumePercent = input.volumePercent;
   model.muted = input.muted;
   model.cameraMode = input.cameraMode;
+  model.outlineEnabled = input.outlineEnabled;
+  model.stackDamageNumbers = input.stackDamageNumbers;
   model.serverToEntryOffset = input.timeline.serverToEntryOffset;
   if (layout.anomalyList.valid()) {
     const auto fit = static_cast<std::size_t>(layout.anomalyList.h
@@ -858,6 +883,14 @@ D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
   }
   if (layout.playButton.contains(x, y)) {
     hit.kind = D2dWorkspaceHitKind::PlayButton;
+    return hit;
+  }
+  if (layout.outlineButton.contains(x, y)) {
+    hit.kind = D2dWorkspaceHitKind::OutlineButton;
+    return hit;
+  }
+  if (layout.damageModeButton.contains(x, y)) {
+    hit.kind = D2dWorkspaceHitKind::DamageModeButton;
     return hit;
   }
   for (int index = 0; index < 3; ++index) {
@@ -970,6 +1003,8 @@ struct D2dShellRuntime::Impl {
   bool pressWorkspacePlay = false;
   int pressWorkspaceVolume = -1;
   int pressWorkspaceCamera = -1;
+  bool pressWorkspaceOutline = false;
+  bool pressWorkspaceDamageMode = false;
   bool pressWorkspaceReviewStart = false;
   int pressWorkspaceAnomaly = -1;
   int workspaceAnomalyScroll = 0;
@@ -1762,15 +1797,6 @@ struct D2dShellRuntime::Impl {
     text(FontSlot::Small, hint, layout.hint, UiPalette::Muted,
       DWRITE_TEXT_ALIGNMENT_TRAILING);
     drawReturnButton(layout);
-    if (layout.cameraButtons[0].valid()) {
-      const wchar_t* labels[] = {L"第一人称", L"第三人称", L"自由视角"};
-      for (int index = 0; index < 3; ++index) {
-        const auto& button = layout.cameraButtons[index];
-        fill(button, index == static_cast<int>(model.cameraMode) ? UiPalette::Highlight : UiPalette::Panel);
-        stroke(button, UiPalette::Line, 1.0f, false);
-        text(FontSlot::Small, labels[index], button, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
-      }
-    }
     drawPlayerPanel(layout, model);
     if (layout.anomalyPanel.valid()) {
       const float scale = layout.scale;
@@ -1813,6 +1839,28 @@ struct D2dShellRuntime::Impl {
           text(FontSlot::Small, labels[index], button, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
         }
       }
+    }
+    if (layout.cameraButtons[0].valid()) {
+      const wchar_t* labels[] = {L"第一人称", L"第三人称", L"自由视角"};
+      for (int index = 0; index < 3; ++index) {
+        const auto& button = layout.cameraButtons[index];
+        fill(button, index == static_cast<int>(model.cameraMode) ? UiPalette::Highlight : UiPalette::Panel);
+        stroke(button, UiPalette::Line, 1.0f, false);
+        text(FontSlot::Small, labels[index], button, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+      }
+    }
+    if (layout.outlineButton.valid()) {
+      fill(layout.outlineButton, model.outlineEnabled ? UiPalette::Highlight : UiPalette::Panel);
+      stroke(layout.outlineButton, UiPalette::Line, 1.0f, false);
+      text(FontSlot::Small, L"\u900f\u89c6", layout.outlineButton,
+        UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    if (layout.damageModeButton.valid()) {
+      fill(layout.damageModeButton, UiPalette::Panel);
+      stroke(layout.damageModeButton, UiPalette::Line, 1.0f, false);
+      text(FontSlot::Small, model.stackDamageNumbers
+        ? L"\u4f24\u5bb3\uff1a\u5e76\u5217" : L"\u4f24\u5bb3\uff1a\u6de1\u51fa",
+        layout.damageModeButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     // The strip and then the banner: the banner is composed over the tracks, so
     // painting it last is what keeps its buttons clickable-looking at the top.
@@ -2058,6 +2106,10 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     const D2dWorkspaceHit hit = hitTestWorkspace(workspaceLayout,
       impl_->workspaceModel, clickX, clickY);
     if (message == WM_LBUTTONDOWN) {
+      impl_->pressWorkspaceDamageMode = hit.kind == D2dWorkspaceHitKind::DamageModeButton;
+      if (impl_->pressWorkspaceDamageMode) return true;
+      impl_->pressWorkspaceOutline = hit.kind == D2dWorkspaceHitKind::OutlineButton;
+      if (impl_->pressWorkspaceOutline) return true;
       impl_->pressWorkspacePlay = hit.kind == D2dWorkspaceHitKind::PlayButton;
       if (impl_->pressWorkspacePlay) return true;
       impl_->pressWorkspaceVolume = hit.kind == D2dWorkspaceHitKind::VolumeButton ? hit.index : -1;
@@ -2092,6 +2144,10 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     impl_->pressWorkspaceVolume = -1;
     const int pressedCamera = impl_->pressWorkspaceCamera;
     impl_->pressWorkspaceCamera = -1;
+    const bool pressedOutline = impl_->pressWorkspaceOutline;
+    impl_->pressWorkspaceOutline = false;
+    const bool pressedDamageMode = impl_->pressWorkspaceDamageMode;
+    impl_->pressWorkspaceDamageMode = false;
     const bool pressedReviewStart = impl_->pressWorkspaceReviewStart;
     const int pressedAnomaly = impl_->pressWorkspaceAnomaly;
     impl_->pressWorkspacePlay = false;
@@ -2100,6 +2156,20 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     impl_->pressWorkspaceRow = -1;
     impl_->pressWorkspaceButton = false;
     impl_->pressWorkspaceReturn = false;
+    if (pressedDamageMode) {
+      if (hit.kind == D2dWorkspaceHitKind::DamageModeButton && impl_->callbacks.toggleDamageMode) {
+        impl_->callbacks.toggleDamageMode(impl_->callbacks.user);
+        InvalidateRect(window, nullptr, FALSE);
+      }
+      return true;
+    }
+    if (pressedOutline) {
+      if (hit.kind == D2dWorkspaceHitKind::OutlineButton && impl_->callbacks.toggleOutline) {
+        impl_->callbacks.toggleOutline(impl_->callbacks.user);
+        InvalidateRect(window, nullptr, FALSE);
+      }
+      return true;
+    }
     if (pressedCamera >= 0) {
       if (hit.kind == D2dWorkspaceHitKind::CameraButton && hit.index == pressedCamera
           && impl_->callbacks.setCameraMode) {

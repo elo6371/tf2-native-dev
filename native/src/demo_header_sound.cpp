@@ -22,6 +22,11 @@ namespace tf2::native {
 
 namespace {
 
+constexpr std::uint16_t kSoundStop = 1u << 2;
+constexpr std::uint16_t kSoundChangeVolume = 1u << 0;
+constexpr std::uint16_t kSoundChangePitch = 1u << 1;
+constexpr std::uint8_t kSoundChannelStatic = 6;
+
 // P3b/N21 (task B): the single place a designed drop is recorded, so the total and the
 // per-reason counters cannot drift apart. The budgets live in readSounds(); this changes
 // nothing about whether a message is captured, only how the decision is named.
@@ -113,8 +118,11 @@ bool readSounds(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t pac
   };
   // A message skipped whole for payload size still declares soundCount (it is real network data)
   // but has nothing to parse: zero failures recorded, the drop already counted above.
+  // SoundInfo_t deltas start at defaults in every svc_Sounds message.
+  DecodedSoundEvent previousSound{};
+  previousSound.channel = kSoundChannelStatic;
   for (std::uint32_t eventIndex = 0; decodable && eventIndex < soundCount; ++eventIndex) {
-    DecodedSoundEvent event = summary.soundDeltaStateValid ? summary.soundDeltaState : DecodedSoundEvent{};
+    DecodedSoundEvent event = previousSound;
     event.tick = packetTick;
     std::uint32_t value = 0;
     if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; }
@@ -132,17 +140,15 @@ bool readSounds(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t pac
     if (value) { if (!soundBits.read(3, value)) { ++summary.decodedSoundEventFailures; break; } event.channel = static_cast<std::uint8_t>(value); }
     if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; } event.ambient = value != 0;
     if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; } event.sentence = value != 0;
-    if ((event.flags & 4u) == 0) {
+    if (event.flags != kSoundStop) {
       if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; }
       if (!value) { if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; } if (!value && !soundBits.read(10, value)) { ++summary.decodedSoundEventFailures; break; } }
       if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; }
-      if (value && (!soundBits.read(7, value))) { ++summary.decodedSoundEventFailures; break; }
-      if (value) event.volume = static_cast<float>(value) / 127.0f;
+      if (value) { if (!soundBits.read(7, value)) { ++summary.decodedSoundEventFailures; break; } event.volume = static_cast<float>(value) / 127.0f; }
       if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; }
       if (value && !soundBits.read(9, value)) { ++summary.decodedSoundEventFailures; break; }
       if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; }
-      if (value && !soundBits.read(8, value)) { ++summary.decodedSoundEventFailures; break; }
-      if (value) event.pitch = static_cast<std::uint8_t>(value);
+      if (value) { if (!soundBits.read(8, value)) { ++summary.decodedSoundEventFailures; break; } event.pitch = static_cast<std::uint8_t>(value); }
       if (summary.networkProtocol > 21) { if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; } if (value && !soundBits.read(8, value)) { ++summary.decodedSoundEventFailures; break; } }
       if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; }
       if (value) {
@@ -168,9 +174,14 @@ bool readSounds(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t pac
         if (!readSigned(12, speakerEntity)) { ++summary.decodedSoundEventFailures; break; }
       }
     }
+    if (event.flags == kSoundStop) {
+      event.volume = 0.0f;
+      event.pitch = 100;
+      event.delaySeconds = 0.0f;
+      std::fill_n(event.origin, 3, 0.0f);
+    }
     event.valid = event.soundIndex != 0;
-    summary.soundDeltaState = event;
-    summary.soundDeltaStateValid = true;
+    previousSound = event;
     if (event.valid) {
       // N21(c): the event budget is a memory guard, not a decoding decision. 16384 was below what
       // one corpus demo declares (matcha: soundEventCount=15942), so the tail was dropped with no
@@ -214,6 +225,12 @@ SoundTimelineBuildCounts buildSoundTimeline(const std::vector<DecodedSoundEvent>
     sound.origin[0] = source.origin[0];
     sound.origin[1] = source.origin[1];
     sound.origin[2] = source.origin[2];
+    sound.entityIndex = source.entityIndex;
+    sound.channel = source.channel;
+    sound.stop = (source.flags & kSoundStop) != 0;
+    sound.pitch = source.pitch;
+    sound.changeVolume = (source.flags & kSoundChangeVolume) != 0;
+    sound.changePitch = (source.flags & kSoundChangePitch) != 0;
     // scheduleSoundEvent rather than scheduleGameplaySound: voice, announcer and
     // music stay in the timeline flagged as skipped so the scheduler's
     // eventsSkippedVoice counter is a reading that can move. They are still never

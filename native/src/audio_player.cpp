@@ -59,7 +59,13 @@ void writeS16(std::uint8_t* bytes, std::int32_t sample) {
 } // namespace
 
 const WinMmBackend& productionWinMmBackend() {
-  static const WinMmBackend backend{};
+  static const WinMmBackend backend = [] {
+    WinMmBackend result;
+    // WinMM device volume can be shared by multiple waveOut handles.
+    // Apply gain and stereo balance to each voice's PCM at submission.
+    result.setPlaybackRate = &waveOutSetPlaybackRate;
+    return result;
+  }();
   return backend;
 }
 
@@ -166,7 +172,15 @@ AudioPlayer::~AudioPlayer() {
   // leak is a reading instead of a surprise.
   if (playback_ != nullptr) g_retainedAtExitCount.fetch_add(1, std::memory_order_relaxed);
 }
-bool AudioPlayer::play(const WavPcmData& wav, float volume, float pan) {
+static DWORD winMmStereoGain(float gain, float pan) {
+  const float level = std::clamp(gain, 0.0f, 1.0f) * 65535.0f;
+  const float balance = std::clamp(pan, -1.0f, 1.0f);
+  const auto left = static_cast<WORD>(std::lround(level * (1.0f - std::max(balance, 0.0f))));
+  const auto right = static_cast<WORD>(std::lround(level * (1.0f + std::min(balance, 0.0f))));
+  return MAKELONG(left, right);
+}
+
+bool AudioPlayer::play(const WavPcmData& wav, float volume, float pan, std::uint8_t pitch) {
   // A voice the driver will not release is not a retry point. Retrying here
   // repeats the failing cleanup on every scheduled sound -- one device fault
   // becomes a stream of driver calls that buries the error which caused it.
@@ -187,14 +201,17 @@ bool AudioPlayer::play(const WavPcmData& wav, float volume, float pan) {
       || expectedBlockAlign == 0 || wav.blockAlign != expectedBlockAlign
       || expectedByteRate > std::numeric_limits<std::uint32_t>::max()
       || wav.byteRate != expectedByteRate || wav.pcm.size() % wav.blockAlign != 0
-      || wav.pcm.size() > std::numeric_limits<DWORD>::max() || !std::isfinite(volume)) {
+      || wav.pcm.size() > std::numeric_limits<DWORD>::max()
+      || !std::isfinite(volume) || !std::isfinite(pan)) {
     lastError_ = "WAV format is unsupported by the native output path";
     return false;
   }
 
   std::vector<std::uint8_t> mixedPcm = wav.pcm;
   std::uint16_t outputChannels = wav.channels;
-  if (!applyPcmPan(mixedPcm, outputChannels, wav.bitsPerSample, volume, pan)) {
+  const auto setVolume = winMmBackend().setVolume;
+  if (!applyPcmPan(mixedPcm, outputChannels, wav.bitsPerSample,
+        setVolume ? 1.0f : volume, setVolume ? 0.0f : pan)) {
     lastError_ = "PCM pan conversion failed";
     return false;
   }
@@ -205,10 +222,16 @@ bool AudioPlayer::play(const WavPcmData& wav, float volume, float pan) {
   WAVEFORMATEX format{};
   format.wFormatTag = WAVE_FORMAT_PCM;
   format.nChannels = outputChannels;
-  format.nSamplesPerSec = wav.sampleRate;
   format.wBitsPerSample = wav.bitsPerSample;
   format.nBlockAlign = static_cast<WORD>(outputChannels * (wav.bitsPerSample / 8u));
-  format.nAvgBytesPerSec = wav.sampleRate * format.nBlockAlign;
+  const auto outputRate = (static_cast<std::uint64_t>(wav.sampleRate) * pitch + 50u) / 100u;
+  const auto outputByteRate = outputRate * format.nBlockAlign;
+  if (outputRate == 0 || outputByteRate > std::numeric_limits<DWORD>::max()) {
+    lastError_ = "pitched PCM rate is unsupported by the native output path";
+    return false;
+  }
+  format.nSamplesPerSec = static_cast<DWORD>(outputRate);
+  format.nAvgBytesPerSec = static_cast<DWORD>(outputByteRate);
   format.cbSize = 0;
   auto* playback = new PlaybackState{};
   ++g_waveOutOpenCallCount;
@@ -236,35 +259,66 @@ bool AudioPlayer::play(const WavPcmData& wav, float volume, float pan) {
     return false;
   }
   playback_ = playback;
+  playback_->initialPitch = pitch;
+  playback_->adjustableGain = setVolume
+    && setVolume(playback_->output, winMmStereoGain(volume, pan)) == MMSYSERR_NOERROR;
+  if (setVolume && !playback_->adjustableGain) {
+    applyPcmPan(mixedPcm, outputChannels, wav.bitsPerSample, volume, pan);
+  }
 
   playback_->pcm = std::move(mixedPcm);
   g_retainedStateCount.fetch_add(1, std::memory_order_relaxed);
   g_retainedByteCount.fetch_add(static_cast<std::uint64_t>(playback_->pcm.size()),
     std::memory_order_relaxed);
-  format.nChannels = outputChannels;
-  format.nBlockAlign = static_cast<WORD>(outputChannels * (wav.bitsPerSample / 8u));
-  format.nAvgBytesPerSec = wav.sampleRate * format.nBlockAlign;
-  playback_->header.lpData = reinterpret_cast<LPSTR>(playback_->pcm.data());
-  playback_->header.dwBufferLength = static_cast<DWORD>(playback_->pcm.size());
-  result = winMmBackend().prepare(playback_->output, &playback_->header, sizeof(playback_->header));
-  if (result != MMSYSERR_NOERROR) {
-    // The root cause has to outlive the cleanup. stop() can fail too, and that
-    // failure describes the cleanup, not why playback never started -- before
-    // this the last writer won and lastError() named the wrong step (QA2-03).
-    const std::string primary = mmError(result, "waveOutPrepareHeader");
-    stop();
-    lastError_ = primary;
-    return false;
-  }
-  prepared_ = true;
-  result = winMmBackend().write(playback_->output, &playback_->header, sizeof(playback_->header));
-  if (result != MMSYSERR_NOERROR) {
-    const std::string primary = mmError(result, "waveOutWrite");
-    stop();
-    lastError_ = primary;
-    return false;
+  // Source plays the intro once, then wraps from the end to the WAV loop point.
+  const auto frames = playback_->pcm.size() / format.nBlockAlign;
+  const bool loop = wav.loop.hasLoop && wav.loop.loopStart < frames;
+  const std::size_t introBytes = loop ? wav.loop.loopStart * std::size_t{format.nBlockAlign} : 0;
+  playback_->bufferCount = introBytes == 0 ? 1 : 2;
+  for (std::size_t i = 0; i < playback_->bufferCount; ++i) {
+    auto& buffer = playback_->buffers[i];
+    auto& header = buffer.header;
+    const bool last = i + 1 == playback_->bufferCount;
+    const std::size_t offset = last ? introBytes : 0;
+    const auto length = last ? playback_->pcm.size() - offset : introBytes;
+    header.lpData = reinterpret_cast<LPSTR>(playback_->pcm.data() + offset);
+    header.dwBufferLength = static_cast<DWORD>(length);
+    result = winMmBackend().prepare(playback_->output, &header, sizeof(header));
+    if (result != MMSYSERR_NOERROR) {
+      const std::string primary = mmError(result, "waveOutPrepareHeader");
+      stop();
+      lastError_ = primary;
+      return false;
+    }
+    buffer.prepared = true;
+    if (last && loop) {
+      header.dwFlags |= WHDR_BEGINLOOP | WHDR_ENDLOOP;
+      header.dwLoops = std::numeric_limits<DWORD>::max();
+    }
+    result = winMmBackend().write(playback_->output, &header, sizeof(header));
+    if (result != MMSYSERR_NOERROR) {
+      const std::string primary = mmError(result, "waveOutWrite");
+      stop();
+      lastError_ = primary;
+      return false;
+    }
   }
   return true;
+}
+
+void AudioPlayer::updateGain(float gain, float pan) {
+  const auto setVolume = winMmBackend().setVolume;
+  if (playback_ && playback_->adjustableGain && !stuck_ && !finished() && setVolume) {
+    setVolume(playback_->output, winMmStereoGain(gain, pan));
+  }
+}
+
+void AudioPlayer::updatePitch(std::uint8_t pitch) {
+  const auto setRate = winMmBackend().setPlaybackRate;
+  if (pitch != 0 && playback_ && !stuck_ && !finished() && setRate) {
+    const auto base = static_cast<DWORD>(playback_->initialPitch);
+    setRate(playback_->output, (static_cast<DWORD>(pitch) * 65536u + base / 2u) / base);
+  }
 }
 
 void AudioPlayer::releaseState() {
@@ -274,7 +328,6 @@ void AudioPlayer::releaseState() {
     std::memory_order_relaxed);
   delete playback_;
   playback_ = nullptr;
-  prepared_ = false;
   stuck_ = false;
 }
 
@@ -314,12 +367,14 @@ void AudioPlayer::stop() {
   // Unprepare is attempted whenever this process prepared the buffer, including
   // after a refused reset: the driver can still accept it, and the header's
   // WHDR_PREPARED bit is not ours to trust (QA2-09).
-  if (prepared_) {
-    result = winMmBackend().unprepare(playback_->output, &playback_->header, sizeof(playback_->header));
+  for (std::size_t i = 0; i < playback_->bufferCount; ++i) {
+    auto& buffer = playback_->buffers[i];
+    if (!buffer.prepared) continue;
+    result = winMmBackend().unprepare(playback_->output, &buffer.header, sizeof(buffer.header));
     if (result == MMSYSERR_NOERROR || result == WAVERR_UNPREPARED) {
       // WAVERR_UNPREPARED means the driver had already dropped it: the buffer
       // is in the state this step wanted, so it is not a cleanup failure.
-      prepared_ = false;
+      buffer.prepared = false;
     } else {
       noteCleanupFailure(result, "waveOutUnprepareHeader");
     }
@@ -377,15 +432,33 @@ void AudioEventScheduler::reset(std::int32_t tick) {
   stats_.duplicateTicks = keepDuplicateTicks;
   nextVoice_ = 0;
   for (auto& player : players_) player.stop();
+  voiceSources_.fill(VoiceSource{});
   stopped_ = activeVoiceCount() != 0;
 }
 
 void AudioEventScheduler::stop() {
   for (auto& player : players_) player.stop();
+  voiceSources_.fill(VoiceSource{});
   stopped_ = true;
 }
 
+void AudioEventScheduler::setMasterVolume(float volume) {
+  if (!std::isfinite(volume)) return;
+  const float gain = std::clamp(volume, 0.0f, 1.0f);
+  if (gain == 0.0f && masterVolume_ > 0.0f) {
+    for (auto& player : players_) player.stop();
+    voiceSources_.fill(VoiceSource{});
+  } else if (gain != masterVolume_) {
+    for (std::size_t i = 0; i < players_.size(); ++i) {
+      const auto& source = voiceSources_[i];
+      players_[i].updateGain(source.volume * source.spatialGain * gain, source.pan);
+    }
+  }
+  masterVolume_ = gain;
+}
+
 void AudioEventScheduler::setListenerPosition(float x, float y, float z) {
+  listenerYawKnown_ = false;
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
     listenerValid_ = false;
     lastSpatialMix_ = {};
@@ -393,6 +466,12 @@ void AudioEventScheduler::setListenerPosition(float x, float y, float z) {
   }
   listener_[0] = x; listener_[1] = y; listener_[2] = z;
   listenerValid_ = true;
+}
+
+void AudioEventScheduler::setListenerPose(float x, float y, float z, float yawDegrees) {
+  setListenerPosition(x, y, z);
+  listenerYawKnown_ = listenerValid_ && std::isfinite(yawDegrees);
+  listenerYawDegrees_ = yawDegrees;
 }
 
 std::size_t AudioEventScheduler::activeVoiceCount() const {
@@ -416,12 +495,64 @@ std::size_t AudioEventScheduler::stuckVoiceCount() const {
   return stuck;
 }
 
+SpatialMix AudioEventScheduler::mixFor(const float origin[3]) const {
+  if (!listenerValid_) return {1.0f, 0.0f};
+  auto mix = spatialReference_ ? computeSpatialMixReference(origin, listener_)
+                               : computeSpatialMix(origin, listener_);
+  if (listenerYawKnown_) {
+    const float dx = origin[0] - listener_[0];
+    const float dy = origin[1] - listener_[1];
+    const float distance = std::hypot(dx, dy);
+    const float yaw = listenerYawDegrees_ * 0.017453292519943295f;
+    // Source AngleVectors gives right = (sin(yaw), -cos(yaw), 0) at zero roll.
+    mix.pan = distance > 0.0001f
+      ? std::clamp((dx * std::sin(yaw) - dy * std::cos(yaw)) / distance, -1.0f, 1.0f)
+      : 0.0f;
+  }
+  return mix;
+}
+
 AudioScheduleStats AudioEventScheduler::advance(const SoundEventTimeline& timeline, std::int32_t tick) {
   if (tick < 0 || stopped_) return stats_;
+  for (std::size_t i = 0; i < players_.size(); ++i) {
+    auto& player = players_[i];
+    if (!player.playing() || player.stuck() || player.finished()) continue;
+    auto& source = voiceSources_[i];
+    const auto mix = mixFor(source.origin);
+    if (mix.gain == source.spatialGain && mix.pan == source.pan) continue;
+    source.spatialGain = mix.gain;
+    source.pan = mix.pan;
+    player.updateGain(source.volume * mix.gain * masterVolume_, mix.pan);
+  }
   if (lastTick_ >= tick) { ++stats_.duplicateTicks; return stats_; }
   stopped_ = false;
   timeline.forEachRange(lastTick_ + 1, tick, [&](const auto& event) {
     ++stats_.eventsSeen;
+    if (event.stop) {
+      ++stats_.eventsStopCommands;
+      for (std::size_t i = 0; i < players_.size(); ++i) {
+        const auto& source = voiceSources_[i];
+        if (source.soundIndex == event.soundIndex && source.entityIndex == event.entityIndex
+            && source.channel == event.channel) {
+          players_[i].stop();
+          voiceSources_[i] = {};
+        }
+      }
+      return;
+    }
+    if (event.changeVolume || event.changePitch) {
+      for (std::size_t i = 0; i < players_.size(); ++i) {
+        auto& source = voiceSources_[i];
+        if (source.soundIndex != event.soundIndex || source.entityIndex != event.entityIndex
+            || source.channel != event.channel) continue;
+        if (event.changeVolume) {
+          source.volume = event.volume;
+          players_[i].updateGain(source.volume * source.spatialGain * masterVolume_, source.pan);
+        }
+        if (event.changePitch) players_[i].updatePitch(event.pitch);
+      }
+      return;
+    }
     if (event.skipVoice) {
       ++stats_.eventsSkippedVoice;
       return;
@@ -431,14 +562,7 @@ AudioScheduleStats AudioEventScheduler::advance(const SoundEventTimeline& timeli
       return;
     }
     WavPcmData wav;
-    auto& player = players_[nextVoice_++ % kVoiceCount];
-    if (!listenerValid_) {
-      lastSpatialMix_ = SpatialMix{1.0f, 0.0f};
-    } else if (spatialReference_) {
-      lastSpatialMix_ = computeSpatialMixReference(event.origin, listener_);
-    } else {
-      lastSpatialMix_ = computeSpatialMix(event.origin, listener_);
-    }
+    lastSpatialMix_ = mixFor(event.origin);
     // AUD-03: the master gain multiplies the event volume here -- before the
     // missing/inaudible decision below and before applyPcmPan scales the buffer,
     // so a muted master writes silence instead of full-scale samples.
@@ -500,9 +624,42 @@ AudioScheduleStats AudioEventScheduler::advance(const SoundEventTimeline& timeli
           return;
       }
     }
-    const bool played = wavPcmIsPlayable(wav) && (playbackSink_
-      ? playbackSink_(wav, volume, lastSpatialMix_.pan)
-      : player.play(wav, volume, lastSpatialMix_.pan));
+    bool played = false;
+    if (volume == 0.0f && !playbackSink_) {
+      ++stats_.eventsSkippedDisabled;
+      if (fromMp3) ++stats_.mp3EventsSkipped;
+      observe("skipped");
+      return;
+    }
+    if (wavPcmIsPlayable(wav)) {
+      if (playbackSink_) {
+        played = playbackSink_(wav, volume, lastSpatialMix_.pan);
+      } else {
+        std::size_t voice = kVoiceCount;
+        for (std::size_t offset = 0; offset < kVoiceCount; ++offset) {
+          const auto candidate = (nextVoice_ + offset) % kVoiceCount;
+          const auto& player = players_[candidate];
+          if (player.stuck()) continue;
+          if (voice == kVoiceCount) voice = candidate;
+          if (!player.playing() || player.finished()) {
+            voice = candidate;
+            break;
+          }
+        }
+        if (voice < kVoiceCount) {
+          auto& player = players_[voice];
+          played = player.play(wav, volume, lastSpatialMix_.pan, event.pitch);
+          nextVoice_ = (voice + 1) % kVoiceCount;
+          if (played) {
+            voiceSources_[voice] = {event.entityIndex, event.soundIndex, event.channel,
+              event.volume, lastSpatialMix_.gain, lastSpatialMix_.pan,
+              {event.origin[0], event.origin[1], event.origin[2]}};
+          } else if (!player.playing()) {
+            voiceSources_[voice] = {};
+          }
+        }
+      }
+    }
     if (!played) {
       ++stats_.eventsMissingResource;
       if (fromMp3) ++stats_.mp3EventsFailed;

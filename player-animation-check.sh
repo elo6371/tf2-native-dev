@@ -253,7 +253,7 @@ for mdl in $CLASSES; do
   assert_contains "A $mdl animSource" "$(field "$table" animSource)" "_animations.mdl"
   actions=$(grep '^animactions ' "$log" | head -1)
   aim=$(grep '^animaim .*state=idle ' "$log" | head -1)
-  assert_ne "A $mdl aim grid is delta" "$(field "$aim" delta)" "0"
+  assert_eq "A $mdl aim grid is delta" "$(field "$aim" delta)" "1"
   assert_eq "A $mdl aim grid is complete" "$(field "$aim" gridValid)" "1"
   assert_eq "A $mdl aim grid has 12 cells" "$(field "$aim" cells)" "12"
   attack_index="$(field "$actions" attack)"; attack_index="${attack_index%%:*}"

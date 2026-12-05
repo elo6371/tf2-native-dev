@@ -555,6 +555,14 @@ void checkWorkspace() {
 
   const unsigned dpis[] = {96u, 144u, 192u};
   const tf2::native::MatchTimelineReport timeline = syntheticTimeline();
+  const auto compact = tf2::native::computeWorkspaceLayout(600u, 640u, 1.0f);
+  check(compact.valid, "compact workspace layout is valid");
+  for (const auto& button : compact.cameraButtons) {
+    check(button.valid() && button.inside(compact.topBar)
+        && noOverlap(button, compact.returnButton)
+        && (!compact.hint.valid() || noOverlap(button, compact.hint)),
+      "compact camera controls fit in the top bar");
+  }
   for (const unsigned dpi : dpis) {
     const float scale = static_cast<float>(dpi) / 96.0f;
     const unsigned width = static_cast<unsigned>(std::ceil(940.0f * scale));
@@ -580,6 +588,15 @@ void checkWorkspace() {
     check(layout.playButton.valid() && layout.playButton.inside(layout.transport)
         && noOverlap(layout.transport, layout.strip),
       "the play button is in a separate row above the tracks");
+    for (const auto& button : layout.cameraButtons) {
+      check(button.valid() && button.inside(layout.transport)
+          && button.right() <= layout.viewport.right() && noOverlap(button, layout.playButton),
+        "the camera selector is in the playback row under the viewport");
+      for (const auto& volume : layout.volumeButtons) {
+        check(volume.valid() && noOverlap(button, volume),
+          "playback camera and volume controls do not overlap");
+      }
+    }
     check(noOverlap(layout.playerPanel, layout.topBar)
         || layout.playerPanel.y >= layout.topBar.bottom() - 0.01f,
       "the player column sits below the bar");
@@ -591,6 +608,8 @@ void checkWorkspace() {
     input.playheadPlaybackTick = 2000;
     input.volumePercent = 40;
     input.muted = true;
+    input.outlineEnabled = true;
+    input.stackDamageNumbers = false;
     input.anomalies = {{0, 2030, 2040}, {1, 2050, 2051}};
     input.players = {D2dPlayerRow{1, 2, 1, 125, 125, true, "alpha"},
       D2dPlayerRow{2, 3, 5, 80, 125, true, "beta"}};
@@ -605,15 +624,28 @@ void checkWorkspace() {
     check(model.players.size() == 2u, "the model carries the player rows");
     for (int index = 0; index < 3; ++index) {
       const auto& button = layout.cameraButtons[index];
-      check(button.valid() && button.inside(layout.topBar)
-          && noOverlap(button, layout.hint) && noOverlap(button, layout.returnButton),
-        "the camera control fits in the top bar");
       const auto cameraHit = tf2::native::hitTestWorkspace(layout, model,
         button.x + 1.0f, button.y + 1.0f);
       check(cameraHit.kind == tf2::native::D2dWorkspaceHitKind::CameraButton
           && cameraHit.index == index, "each camera button selects its own mode");
     }
     check(model.volumePercent == 40 && model.muted, "the workspace reads the transport audio settings");
+    check(model.outlineEnabled && layout.outlineButton.valid()
+        && layout.outlineButton.inside(layout.topBar)
+        && noOverlap(layout.outlineButton, layout.returnButton),
+      "the workspace shows the active outline control in the top bar");
+    const auto outlineHit = tf2::native::hitTestWorkspace(layout, model,
+      layout.outlineButton.x + 1.0f, layout.outlineButton.y + 1.0f);
+    check(outlineHit.kind == tf2::native::D2dWorkspaceHitKind::OutlineButton,
+      "the outline button has its own hit target");
+    const auto& damageButton = layout.damageModeButton;
+    check(!model.stackDamageNumbers && damageButton.valid() && damageButton.inside(layout.topBar)
+        && noOverlap(damageButton, layout.outlineButton) && noOverlap(damageButton, layout.returnButton),
+      "the workspace shows the damage mode beside the outline control");
+    const auto damageHit = tf2::native::hitTestWorkspace(layout, model,
+      damageButton.x + 1.0f, damageButton.y + 1.0f);
+    check(damageHit.kind == tf2::native::D2dWorkspaceHitKind::DamageModeButton,
+      "the damage mode button has its own hit target");
     for (int index = 0; index < 3; ++index) {
       const auto& button = layout.volumeButtons[index];
       check(button.valid() && button.inside(layout.transport)
@@ -916,6 +948,11 @@ bool runSmoke(const std::wstring& tfRoot) {
   callbacks.followEntity = &smokeFollowEntity;
   callbacks.reviewAction = &smokeReviewAction;
   callbacks.toggleReview = &smokeToggleReview;
+  static std::vector<int> volumeActions;
+  volumeActions.clear();
+  callbacks.changeVolume = [](void*, int deltaPercent) {
+    volumeActions.push_back(deltaPercent);
+  };
 
   tf2::native::D2dShellRuntime runtime;
   check(runtime.enable(callbacks, window), "runtime enables");
@@ -1066,6 +1103,20 @@ bool runSmoke(const std::wstring& tfRoot) {
           == expected.serverTick - model.serverToEntryOffset,
         "the seek tick is the clicked server tick minus the entry offset");
     }
+    for (const auto& button : workspace.volumeButtons) {
+      check(button.valid() && button.right() <= workspace.viewport.right(),
+        "volume control fits under the viewport");
+      if (!button.valid()) continue;
+      const LPARAM point = MAKELPARAM(static_cast<int>(button.x + button.w * 0.5f),
+        static_cast<int>(button.y + button.h * 0.5f));
+      check(runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, point),
+        "volume press is consumed by the shell");
+      check(runtime.handleMessage(window, WM_LBUTTONUP, 0, point),
+        "volume release is consumed by the shell");
+    }
+    check(volumeActions == std::vector<int>{-5, 0, 5},
+      "volume buttons request decrease, mute toggle, and increase in order");
+
     // And a player row click asks the product to follow that entity.
     const auto rows = tf2::native::workspacePlayerRows(workspace,
       model.players.size());

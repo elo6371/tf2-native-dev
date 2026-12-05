@@ -100,6 +100,302 @@ int selfTest() {
   check(!tf2::native::soundEventRelativeTick(100, intMin, out),
         "an INT_MIN origin is refused rather than wrapped onto tick 0");
 
+  tf2::native::SoundEventTimeline spatialTimeline;
+  tf2::native::ScheduledSound source;
+  source.soundIndex = 1;
+  source.name = "weapons/test.wav";
+  source.origin[1] = 64.0f;
+  check(tf2::native::scheduleSoundEvent(spatialTimeline, source, 66.0),
+        "a spatial sound can be scheduled");
+  tf2::native::AudioEventScheduler scheduler;
+  scheduler.setResolver([](const std::string&, tf2::native::WavPcmData&) { return false; });
+  scheduler.setListenerPose(0.0f, 0.0f, 0.0f, 0.0f);
+  scheduler.reset(0);
+  scheduler.advance(spatialTimeline, 0);
+  const auto facingForward = scheduler.lastSpatialMix();
+  tf2::native::AudioEventScheduler turnedScheduler;
+  turnedScheduler.setResolver([](const std::string&, tf2::native::WavPcmData&) { return false; });
+  turnedScheduler.setListenerPose(0.0f, 0.0f, 0.0f, 180.0f);
+  turnedScheduler.reset(0);
+  turnedScheduler.advance(spatialTimeline, 0);
+  const auto facingBack = turnedScheduler.lastSpatialMix();
+  check(facingForward.pan < -0.99f && facingBack.pan > 0.99f
+          && facingForward.gain == facingBack.gain,
+        "turning the listener reverses stereo pan and keeps distance gain");
+
+  tf2::native::SoundEventTimeline stopTimeline;
+  source.tick = 1;
+  source.entityIndex = 12;
+  source.channel = 1;
+  check(tf2::native::scheduleSoundEvent(stopTimeline, source, 66.0),
+        "a weapon sound can be scheduled on an entity channel");
+  source.tick = 2;
+  source.stop = true;
+  check(tf2::native::scheduleSoundEvent(stopTimeline, source, 66.0),
+        "the stop command is retained at its tick");
+  source.tick = 3;
+  source.stop = false;
+  check(tf2::native::scheduleSoundEvent(stopTimeline, source, 66.0),
+        "the weapon sound can be scheduled again after a stop");
+  std::size_t resourceRequests = 0;
+  tf2::native::AudioEventScheduler stopScheduler;
+  stopScheduler.setResolver([&](const std::string&, tf2::native::WavPcmData&) {
+    ++resourceRequests;
+    return false;
+  });
+  stopScheduler.reset(0);
+  const auto stopStats = stopScheduler.advance(stopTimeline, 3);
+  check(stopStats.eventsSeen == 3 && stopStats.eventsStopCommands == 1 && resourceRequests == 2,
+        "a stop command never resolves or restarts its sample");
+
+  check(tf2::native::productionWinMmBackend().setVolume == nullptr,
+        "the system output never sets shared device volume for an individual voice");
+  static std::vector<DWORD> outputSampleRates;
+  outputSampleRates.clear();
+  const auto* previousBackend = &tf2::native::winMmBackend();
+  tf2::native::WinMmBackend backend;
+  backend.open = [](LPHWAVEOUT, UINT, LPCWAVEFORMATEX format,
+      DWORD_PTR, DWORD_PTR, DWORD) -> MMRESULT {
+    outputSampleRates.push_back(format->nSamplesPerSec);
+    return MMSYSERR_NOTSUPPORTED;
+  };
+  tf2::native::installWinMmBackend(&backend);
+  tf2::native::AudioEventScheduler pitchScheduler;
+  pitchScheduler.setResolver([](const std::string&, tf2::native::WavPcmData& wav) {
+    wav.valid = true;
+    wav.encoding = tf2::native::WavEncoding::Pcm;
+    wav.channels = 1;
+    wav.sampleRate = 22050;
+    wav.bitsPerSample = 16;
+    wav.blockAlign = 2;
+    wav.byteRate = 44100;
+    wav.pcm.assign(128, 0);
+    return true;
+  });
+  tf2::native::DecodedSoundEvent pitchedSound;
+  pitchedSound.tick = 1;
+  pitchedSound.soundIndex = 1;
+  pitchedSound.resourceName = "weapons/test.wav";
+  auto normalSound = pitchedSound;
+  normalSound.tick = 2;
+  auto zeroPitchSound = pitchedSound;
+  zeroPitchSound.tick = 3;
+  zeroPitchSound.pitch = 0;
+  pitchedSound.pitch = 150;
+  tf2::native::SoundEventTimeline pitchTimeline;
+  const auto pitchBuild = tf2::native::buildSoundTimeline(
+    {pitchedSound, normalSound, zeroPitchSound}, true, 0, 66.0, pitchTimeline);
+  pitchScheduler.reset(0);
+  pitchScheduler.advance(pitchTimeline, 3);
+  tf2::native::installWinMmBackend(
+    previousBackend == &tf2::native::productionWinMmBackend() ? nullptr : previousBackend);
+  check(pitchBuild.read == 3 && pitchTimeline.size() == 3
+          && outputSampleRates == std::vector<DWORD>{33075, 22050},
+        "recorded pitch scales the WinMM rate, and zero pitch never opens output");
+
+  static unsigned openedVoices = 0;
+  static std::vector<HWAVEOUT> resetVoices;
+  openedVoices = 0;
+  resetVoices.clear();
+  backend.open = [](LPHWAVEOUT handle, UINT, LPCWAVEFORMATEX,
+      DWORD_PTR, DWORD_PTR, DWORD) -> MMRESULT {
+    *handle = reinterpret_cast<HWAVEOUT>(static_cast<std::uintptr_t>(++openedVoices));
+    return MMSYSERR_NOERROR;
+  };
+  backend.prepare = [](HWAVEOUT, LPWAVEHDR, UINT) -> MMRESULT { return MMSYSERR_NOERROR; };
+  backend.write = backend.prepare;
+  backend.unprepare = backend.prepare;
+  backend.reset = [](HWAVEOUT handle) -> MMRESULT {
+    resetVoices.push_back(handle);
+    return MMSYSERR_NOERROR;
+  };
+  backend.close = [](HWAVEOUT) -> MMRESULT { return MMSYSERR_NOERROR; };
+  {
+    static std::vector<WAVEHDR*> queued;
+    static std::size_t unprepared;
+    queued.clear();
+    unprepared = 0;
+    auto loopBackend = backend;
+    loopBackend.open = [](LPHWAVEOUT handle, UINT, LPCWAVEFORMATEX,
+        DWORD_PTR, DWORD_PTR, DWORD) -> MMRESULT {
+      *handle = reinterpret_cast<HWAVEOUT>(static_cast<std::uintptr_t>(1));
+      return MMSYSERR_NOERROR;
+    };
+    loopBackend.reset = [](HWAVEOUT) -> MMRESULT { return MMSYSERR_NOERROR; };
+    loopBackend.write = [](HWAVEOUT, LPWAVEHDR header, UINT) -> MMRESULT {
+      queued.push_back(header);
+      return MMSYSERR_NOERROR;
+    };
+    loopBackend.unprepare = [](HWAVEOUT, LPWAVEHDR, UINT) -> MMRESULT {
+      ++unprepared;
+      return MMSYSERR_NOERROR;
+    };
+    tf2::native::installWinMmBackend(&loopBackend);
+    tf2::native::WavPcmData wav;
+    wav.valid = true;
+    wav.encoding = tf2::native::WavEncoding::Pcm;
+    wav.channels = 2;
+    wav.sampleRate = 22050;
+    wav.bitsPerSample = 16;
+    wav.blockAlign = 4;
+    wav.byteRate = 88200;
+    wav.pcm.assign(128, 0);
+    wav.loop.hasLoop = true;
+    wav.loop.loopStart = 8;
+    tf2::native::AudioPlayer player;
+    const bool started = player.play(wav);
+    const bool hasBothBuffers = started && queued.size() == 2;
+    check(hasBothBuffers && queued[0]->dwBufferLength == 32
+          && queued[1]->dwBufferLength == 96
+          && queued[1]->lpData == queued[0]->lpData + 32
+          && (queued[0]->dwFlags & (WHDR_BEGINLOOP | WHDR_ENDLOOP)) == 0
+          && (queued[1]->dwFlags & (WHDR_BEGINLOOP | WHDR_ENDLOOP))
+            == (WHDR_BEGINLOOP | WHDR_ENDLOOP) && queued[1]->dwLoops > 1,
+          "a WAV intro plays once and only its loop region repeats");
+    if (hasBothBuffers) queued[0]->dwFlags |= WHDR_DONE;
+    check(hasBothBuffers && !player.finished(), "a finished intro does not end a looping voice");
+    player.stop();
+    check(!player.playing() && unprepared == 2, "stopping a loop releases both wave buffers");
+    queued.clear();
+    wav.loop.loopStart = 0;
+    const bool wholeLoopStarted = player.play(wav);
+    check(wholeLoopStarted && queued.size() == 1 && queued[0]->dwBufferLength == 128
+          && (queued[0]->dwFlags & (WHDR_BEGINLOOP | WHDR_ENDLOOP))
+            == (WHDR_BEGINLOOP | WHDR_ENDLOOP) && queued[0]->dwLoops > 1,
+          "a loop at frame zero needs no intro buffer");
+    player.stop();
+    queued.clear();
+    static std::vector<DWORD> stereoGains;
+    stereoGains.clear();
+    loopBackend.setVolume = [](HWAVEOUT, DWORD gain) -> MMRESULT {
+      stereoGains.push_back(gain);
+      return MMSYSERR_NOERROR;
+    };
+    tf2::native::AudioEventScheduler turningVoice;
+    turningVoice.setResolver([&](const std::string&, tf2::native::WavPcmData& result) {
+      result = wav;
+      return true;
+    });
+    tf2::native::ScheduledSound rotatingSound;
+    rotatingSound.tick = 1;
+    rotatingSound.entityIndex = 12;
+    rotatingSound.soundIndex = 1;
+    rotatingSound.channel = 1;
+    rotatingSound.name = "weapons/test.wav";
+    rotatingSound.origin[1] = 64.0f;
+    tf2::native::SoundEventTimeline rotatingTimeline;
+    tf2::native::scheduleSoundEvent(rotatingTimeline, rotatingSound, 66.0);
+    turningVoice.setListenerPose(0.0f, 0.0f, 0.0f, 0.0f);
+    turningVoice.reset(0);
+    turningVoice.advance(rotatingTimeline, 1);
+    turningVoice.setListenerPose(0.0f, 0.0f, 0.0f, 180.0f);
+    turningVoice.advance(rotatingTimeline, 1);
+    check(stereoGains.size() == 2 && LOWORD(stereoGains[0]) > 0
+          && HIWORD(stereoGains[0]) == 0 && LOWORD(stereoGains[1]) == 0
+          && HIWORD(stereoGains[1]) > 0 && queued.size() == 1,
+          "turning repositions an ongoing loop without submitting another buffer");
+    turningVoice.setMasterVolume(0.5f);
+    check(stereoGains.size() == 3 && LOWORD(stereoGains[2]) == 0
+          && HIWORD(stereoGains[2]) > 0 && HIWORD(stereoGains[2]) < HIWORD(stereoGains[1]),
+          "changing master gain preserves the active voice's pan");
+    turningVoice.stop();
+    queued.clear();
+    tf2::native::installWinMmBackend(
+      previousBackend == &tf2::native::productionWinMmBackend() ? nullptr : previousBackend);
+  }
+  static std::vector<DWORD> voiceGains;
+  static std::vector<DWORD> voiceRates;
+  backend.setVolume = [](HWAVEOUT, DWORD gain) -> MMRESULT {
+    voiceGains.push_back(gain);
+    return MMSYSERR_NOERROR;
+  };
+  backend.setPlaybackRate = [](HWAVEOUT, DWORD rate) -> MMRESULT {
+    voiceRates.push_back(rate);
+    return MMSYSERR_NOERROR;
+  };
+  tf2::native::installWinMmBackend(&backend);
+  {
+    tf2::native::AudioEventScheduler voices;
+    voices.setResolver([](const std::string& name, tf2::native::WavPcmData& wav) {
+      if (name == "weapons/missing.wav") return false;
+      wav.valid = true;
+      wav.encoding = tf2::native::WavEncoding::Pcm;
+      wav.channels = 1;
+      wav.sampleRate = 22050;
+      wav.bitsPerSample = 16;
+      wav.blockAlign = 2;
+      wav.byteRate = 44100;
+      wav.pcm.assign(128, 0);
+      return true;
+    });
+    tf2::native::SoundEventTimeline voiceTimeline;
+    source.tick = 1;
+    source.name = "weapons/first.wav";
+    source.soundIndex = 1;
+    tf2::native::scheduleSoundEvent(voiceTimeline, source, 66.0);
+    source.tick = 2;
+    source.name = "weapons/missing.wav";
+    for (int i = 0; i < 7; ++i) tf2::native::scheduleSoundEvent(voiceTimeline, source, 66.0);
+    source.tick = 3;
+    source.name = "weapons/second.wav";
+    source.soundIndex = 2;
+    tf2::native::scheduleSoundEvent(voiceTimeline, source, 66.0);
+    source.tick = 4;
+    source.soundIndex = 1;
+    source.name = "weapons/first.wav";
+    source.stop = true;
+    tf2::native::scheduleSoundEvent(voiceTimeline, source, 66.0);
+    voices.reset(0);
+    voices.advance(voiceTimeline, 3);
+    check(openedVoices == 2 && resetVoices.empty() && voices.activeVoiceCount() == 2,
+          "unresolved events do not cause an active voice to be cut off");
+    voices.advance(voiceTimeline, 4);
+    check(resetVoices == std::vector<HWAVEOUT>{reinterpret_cast<HWAVEOUT>(1)}
+            && voices.activeVoiceCount() == 1,
+          "a stop resets only the matching active voice");
+    voices.setMasterVolume(0.0f);
+    check(resetVoices == std::vector<HWAVEOUT>{reinterpret_cast<HWAVEOUT>(1),
+              reinterpret_cast<HWAVEOUT>(2)} && voices.activeVoiceCount() == 0,
+          "muting immediately stops voices already playing");
+    voices.advance(voiceTimeline, 5);
+    check(voices.lastTick() == 5, "muting keeps the audio cursor advancing");
+    source.stop = false;
+    source.tick = 6;
+    tf2::native::scheduleSoundEvent(voiceTimeline, source, 66.0);
+    voices.advance(voiceTimeline, 6);
+    check(openedVoices == 2 && voices.activeVoiceCount() == 0,
+          "events arriving during mute do not open a WinMM voice");
+    voices.setMasterVolume(1.0f);
+    source.tick = 7;
+    tf2::native::scheduleSoundEvent(voiceTimeline, source, 66.0);
+    voices.advance(voiceTimeline, 7);
+    check(openedVoices == 3 && voices.activeVoiceCount() == 1 && voices.lastTick() == 7,
+          "unmute plays the next event without replaying sounds skipped during mute");
+    tf2::native::DecodedSoundEvent update;
+    update.tick = 8;
+    update.soundIndex = source.soundIndex;
+    update.resourceName = source.name;
+    update.entityIndex = source.entityIndex;
+    update.channel = source.channel;
+    update.flags = 3;  // Source SND_CHANGE_VOL | SND_CHANGE_PITCH.
+    update.volume = 0.25f;
+    update.pitch = 150;
+    tf2::native::SoundEventTimeline updateTimeline;
+    tf2::native::buildSoundTimeline({update}, true, 0, 66.0, updateTimeline);
+    voiceGains.clear();
+    voiceRates.clear();
+    voices.advance(updateTimeline, 8);
+    check(openedVoices == 3 && voices.activeVoiceCount() == 1,
+          "a volume and pitch change does not start a new voice");
+    voices.setMasterVolume(0.5f);
+    check(voiceGains == std::vector<DWORD>{0x40004000u, 0x20002000u},
+          "recorded volume and master volume update the existing voice");
+    check(voiceRates == std::vector<DWORD>{0x00018000u},
+          "the existing voice receives the recorded playback rate");
+  }
+  tf2::native::installWinMmBackend(
+    previousBackend == &tf2::native::productionWinMmBackend() ? nullptr : previousBackend);
+
   std::cout << "{\"status\":\"" << (ok == total ? kStatusOk : kStatusFailed) << "\""
             << ",\"mode\":\"self-test\""
             << ",\"assertions_ok\":" << ok << ",\"assertions_total\":" << total << "}\n";

@@ -510,3 +510,26 @@
 >   - **exe/侧车**：exe `a48ca02a…`（4236800 B）、侧车 `sourceTree=052a3866a3c1`、`dirtyTracked=0`、`buildUtc=2026-12-04T10:56:34Z`。
 
 > - **T83 复跑（12-04 首轮）**（`third-person-weapon-check.sh`，吃同一份 targets.txt）：四类 **4/4 `WEAPON-PIXELS=PASS`**，`cases=4 phase-pinned=4 attached-deterministic=4 off-is-baseline=4 attach-row=4 refused-row=0 weapon-pixels=4` → **`THIRD-PERSON-WEAPON=PASS`**；scout 新身体 `BODY id=59 ent=3 scout.mdl pixels=3485`、`WEAPON ids=[60] pixels=251`、`HAND centreShareFromTop=0.356`、`HOLDPOINT source=attachment bone=23 boneAt=3.8,-1.4,43.7 driftFromBone=0.00`；三条负控（N1 off 帧喂检查器、N2 attach id 改写成身体 id、N3 `--player-weapon-attach bogus` 退出 13 且不写帧）全按预期红。✓
+
+> **2026-12-05 功能拆分提交、同帧 A/B 验收与副武器漏画修复**：
+> - **功能提交拆分**（基于 `21b05426`，按功能拆分为 7 个独立编译通过的提交，合并后 `native/` 与验收版逐字节一致）：
+>   1. `57d3c547` `feat(audio): mount base hl2 sound archive fallback and log resolution stats`
+>   2. `f9b69009` `feat(memory): add LowMemory quality preset, disk entity archive, and compact BSP/VTF`
+>   3. `8a112048` `feat(ui): wire D2D workspace controls, viewport inset, and FreeLook/ThirdPerson camera`
+>   4. `0e354578` `feat(anim): use authored gait timing, matching grip, observed viewmodel, and players-only interp`
+>   5. `982e7956` `feat(visibility): add opt-in --death-visibility and --hide-ragdolls switches (default off)`
+>   6. `29de02f1` `fix(weapons): hide EF_NODRAW, carried, and stale weapon slots from standalone draw`
+>   7. `8fbcb5ed` `feat(projectiles): add opt-in --projectile-models capture and render path (default off)`
+> - **保留现有 `alpha`/`beta` pin 与逐项 A/B 验收（`cp_snakewater_final1.dem`）**：
+>   - **投射物 (`--projectile-models off|on`, `pb=26..48` & `245..260`)**：维持默认 `off`。实测 3 项差异：(1) 缺客户端 `0.2s`（火箭）/ `0.1s`（粘弹/榴弹）初始隐藏，`pb=27` 发射当帧即悬空出现（`changed_px=378`）；(2) `w_rocket.mdl` 未经骨骼绑定、`sample.matrix` 第 0 列对齐初速度而模型鼻尖沿局部 `-Y`，视觉旋转偏移 `90°`；(3) 绘制仅取 `sampleTick <= sceneTick` 最后一笔、无快照间插值。粘弹 `ent=559` 空中旋转与 `ent=194` 贴墙后固定符合预期。
+>   - **死亡可见性 (`--death-visibility off|on`, `--hide-ragdolls off|on`)**：维持默认 `off` 以保持现有基线。实测 `p11` 于死亡 tick `pb=2453 / st=12773` 立即隐藏玩家与手持武器（`changed_px=278`）；`p2`/`p7`/`p10` 于重生 tick `pb=333 / st=10653` 立即恢复显示并重建 `weaponAttach`；该窗口无 `CTFRagdoll` 进入 `drawCandidates`（`0` px 差）。
+>   - **副武器 / 旧武器槽漏画修复 (`29de02f1`)**：复现定位到 `drawCandidates` 原先未对 `playerWeaponAttachEnabled` 路径过滤 `EF_NODRAW (0x20)`、`m_iState == 1/2`、无 `m_fEffects` 槽、含有效持有者的 `EF_BONEMERGE (0x01)` 及复用为投射物的旧槽（如 `ent=633`），导致原点 `(0,0,0)` 堆叠与死亡后残影；修复后原点堆叠与旧槽幽灵消失，切枪仅见当前手持武器，真实 `CTFDroppedWeapon`（`ent=559`、`ent=595`）保留可见。
+> - **最终提交 `8fbcb5ed` 实测门禁与冒烟结果**：
+>   - 构建 12 个目标（`build-target.sh`）：`rc=0`；独立探针 `d2d_shell_probe --self-test`（`PASS checks=406`）、`--smoke`（`PASS checks=32 frames=4`）、`animation_move_blend_probe`（`A8-MOVE-BLEND=PASS`）、`entity_dormant_probe --self-test`（`SELF-TEST OK: 94 assertions`）、`material_coverage_probe --self-test`（`VTF-AUTHORED-MIP=PASS`）全部 `rc=0`。
+>   - `verify-fast.sh --no-build` → `VERIFY-FAST=PASS (assertions_ok=43, gate_registry=PASS)`；`tools/warn-check.sh` → `WARN-GATE=PASS new=0 fixed=0 same=0`（`tus=196`）。
+>   - `a8-move-blend-check.sh` → `OK D family alpha SAME (68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b)`（既有 `beta` 漂移仍在：`got=a21079ff... want=4dc4f051...`、`A8-MOVE-BLEND=FAIL rc=1`）。
+>   - `third-person-weapon-check.sh --unlocked` → **`THIRD-PERSON-WEAPON=PASS`**（4 职业 `WEAPON-PIXELS=PASS`、`off-is-baseline=4`、`attached-deterministic=4`、`N1..N3` 负控正常触发）。
+>   - `player-animation-check.sh` 原缺少 `assert_ne`，现用已有 `assert_eq` 检查 `delta=1`。定向负控拒绝 `0` 和缺字段，整门静音复跑 `rc=0`、`BINARY-FRESH=1`，9 个职业的 delta 断言均通过（`.scratch/t117-followup-XsBqDN/animation.log`）。
+>   - `beta` 对拍：历史发布 exe `3dbc43c7…` 与 `8fbcb5ed` 构建用同一现行 A8 命令均得到 `a21079ff…`。旧包去掉 `--player-weapon-attach off` 后为 `91818155…`，仍未重现登记的 `4dc4f051…`；保持基准，追查登记帧捕获配置（`.scratch/t117-beta-compare-PFe7r8/run.log`、`.scratch/t117-beta-config-DXdI2C/run.log`）。
+>   - 低内存静音截帧到 tick 4500，进程 `rc=0`，26.2 秒采样 13 次，工作集峰值 686.3 MiB，采样私有内存最高 984.8 MiB（`.scratch/t117-memory-20261205-131153/samples.csv`）。200 MB 未达标，长时间顺播的内存稳定性待验。
+>   - `--quality low-memory` Snakewater `tick=1500` 冒烟：`rc=0`，`history: archive diskWrites=293 writeFallbacks=0 retained=96`、`audio: base archive mounted=1 name=hl2_sound_misc_dir.vpk`、`map: runtime BSP originalBytes=59590420 retainedBytes=21123993`。

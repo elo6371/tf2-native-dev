@@ -2295,23 +2295,18 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         // The frame's own mvp: the overlay is aligned with the world it is drawn
         // over, so it must be the SAME camera. Re-deriving it here would let the
         // two disagree the first time the camera code changes.
-        if (frameConstantsValid) {
-          struct OverlayConstantsData {
-            DirectX::XMFLOAT4X4 mvp;
-            DirectX::XMFLOAT4 cameraPositionAndExpand;
-            DirectX::XMFLOAT4 mode;
-          } overlayConstants{};
-          overlayConstants.mvp = frameConstants.mvp;
-          overlayConstants.cameraPositionAndExpand = DirectX::XMFLOAT4(
-            frameEye_[0], frameEye_[1], frameEye_[2], kOverlaySilhouetteExpandPixels);
-          // mode.x = expansion on (silhouettes; 0 for a trail), mode.yz = the NDC
-          // size of one pixel on each axis, so the shader's expansion is in pixels.
-          overlayConstants.mode = DirectX::XMFLOAT4(1.0f,
-            2.0f / static_cast<float>(width_), 2.0f / static_cast<float>(height_), 0.0f);
-          context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &overlayConstants, 0, 0);
-        } else {
-          return false;
-        }
+        if (!frameConstantsValid) return false;
+        struct OverlayConstantsData {
+          DirectX::XMFLOAT4X4 mvp;
+          DirectX::XMFLOAT4 cameraPositionAndExpand;
+          DirectX::XMFLOAT4 mode;
+        } overlayConstants{};
+        overlayConstants.mvp = frameConstants.mvp;
+        overlayConstants.cameraPositionAndExpand = DirectX::XMFLOAT4(
+          frameEye_[0], frameEye_[1], frameEye_[2], kOverlaySilhouetteExpandPixels);
+        overlayConstants.mode = DirectX::XMFLOAT4(1.0f,
+          2.0f / static_cast<float>(paneWidth), 2.0f / static_cast<float>(paneHeight), 0.0f);
+        context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &overlayConstants, 0, 0);
         // Its own rasterizer and depth state, so the world's cull and depth
         // settings cannot leak in and the overlay's cannot leak out.
         context_->RSSetState(overlayRasterizerState_.Get());
@@ -2346,6 +2341,26 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           auto* boneView = entityBoneView_.Get();
           context_->VSSetShaderResources(4, 1, &boneView);
           auto* instanceBuffer = overlayInstanceBuffer_.Get();
+          // Mark the original coverage, then draw the expanded mesh outside it.
+          // Each pane and depth mode starts with an empty stencil mask.
+          const std::size_t depthIndex = xraySlot ? 0u : 1u;
+          context_->ClearDepthStencilView(depthStencilView_.Get(), D3D11_CLEAR_STENCIL, 1.0f, 0);
+          overlayConstants.mode.x = 0.0f;
+          context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &overlayConstants, 0, 0);
+          context_->OMSetDepthStencilState(overlayOutlineMaskState_[depthIndex].Get(), kOutlineStencilBit);
+          context_->PSSetShader(nullptr, nullptr, 0);
+          for (const auto& range : overlayDrawRanges_) {
+            if (range.depth != list.depth || !range.vertexBuffer
+                || range.vertexCount < 3 || range.instanceCount == 0) continue;
+            ID3D11Buffer* buffers[2] = {range.vertexBuffer, instanceBuffer};
+            context_->IASetVertexBuffers(0, 2, buffers, strides, offsets);
+            context_->DrawInstanced(range.vertexCount, range.instanceCount, 0, range.instanceStart);
+            ++overlayPassReading_.drawCalls;
+          }
+          overlayConstants.mode.x = 1.0f;
+          context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &overlayConstants, 0, 0);
+          context_->PSSetShader(overlayPixelShader_.Get(), nullptr, 0);
+          context_->OMSetDepthStencilState(overlayOutlineEdgeState_[depthIndex].Get(), 0);
           // One item per frame gets the vertex-level box: 12000 vertices through a
           // matrix is not something to repeat for every silhouette.
           bool vertexBoxDone = false;
@@ -2554,6 +2569,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           overlayPassReading_.vertexCount += entityModelVertexCount_;
         }
         if (hasLines) {
+          context_->OMSetDepthStencilState(boundDepthState, 0);
           const UINT lineStride = sizeof(WorldVertex), lineOffset = 0;
           auto* lineBuffer = overlayLineBuffer_.Get();
           context_->IASetInputLayout(overlayLineInputLayout_.Get());
@@ -2721,8 +2737,77 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // speaks in back-buffer coordinates and scissors itself to client-sized
   // rectangles, so the last pane restores the full-client viewport and runs it;
   // in a single-pane frame the viewport above already is that viewport.
-  if (hudEnabled_ && paneIndex + 1u == paneCount) {
-    if (paneCount > 1u) {
+  if (paneIndex == 0u) projectedSceneText_.clear();
+  if (frameConstantsValid && worldDebugView_ == 0 && !sceneText_.empty()) {
+    using namespace DirectX;
+    // Reuse the exact projection of this pane, including the D2D viewport and
+    // the world projection's horizontal correction.
+    const XMMATRIX projection = XMLoadFloat4x4(&frameConstants.mvp);
+    const float left = static_cast<float>(paneX);
+    const float top = static_cast<float>(paneY);
+    const float width = static_cast<float>(paneWidth);
+    const float height = static_cast<float>(paneHeight);
+    const float right = left + width;
+    const float bottom = top + height;
+    const float margin = 2.0f;
+    const bool isInset = paneIndex != 0u && paneLayout_ == PaneLayout::Pip;
+    if (isInset) {
+      const auto covered = [&](const HudPrimitive& text) {
+        return text.x + text.maxWidth * 0.5f > left && text.x - text.maxWidth * 0.5f < right
+          && text.y + text.pixelSize + 3.0f > top && text.y < bottom;
+      };
+      projectedSceneText_.erase(std::remove_if(projectedSceneText_.begin(),
+        projectedSceneText_.end(), covered), projectedSceneText_.end());
+    }
+    const auto hiddenPlayer = paneIndex == 0u ? sceneTextHiddenEntity_ : sceneTextHiddenPane1_;
+    unsigned names = 0, damageNumbers = 0, firstPersonDamage = 0;
+    for (const SceneText& text : sceneText_) {
+      const bool insidePlayer = hiddenPlayer >= 0 && text.entity == hiddenPlayer;
+      if (insidePlayer && text.playerName) continue;
+      float x = left + 0.5f * width;
+      float y = top + 0.43f * height;
+      if (!insidePlayer) {
+        const auto& origin = text.origin;
+        const XMVECTOR mapPoint = XMVectorSet(
+          (origin[0] - worldCenterX_) * worldHorizontalScale_,
+          (origin[1] - worldCenterY_) * worldHorizontalScale_,
+          (origin[2] - worldMinZ_) * worldHorizontalScale_ + 0.1f, 1.0f);
+        XMFLOAT4 clip{};
+        XMStoreFloat4(&clip, XMVector4Transform(mapPoint, projection));
+        if (!(clip.w > 0.0f && clip.z >= 0.0f && clip.z <= clip.w)) continue;
+        x = left + (0.5f + 0.5f * clip.x / clip.w) * width;
+        y = top + (0.5f - 0.5f * clip.y / clip.w) * height;
+      }
+      y += text.offsetY;
+      const float fontSize = text.playerName ? 12.0f : 13.0f;
+      const float maxWidth = (std::min)(140.0f, 2.0f * ((std::min)(x - left, right - x) - margin));
+      if (!(maxWidth >= 24.0f && y >= top + margin && y + fontSize + 3.0f <= bottom)) continue;
+      HudPrimitive primitive;
+      primitive.kind = HudPrimitiveKind::Text;
+      primitive.font = text.playerName ? HudTextFont::UiSemiBold : HudTextFont::UiBold;
+      primitive.align = HudTextAlign::Center;
+      primitive.pixelSize = fontSize;
+      primitive.maxWidth = maxWidth;
+      primitive.x = x;
+      primitive.y = y;
+      primitive.w = maxWidth;
+      primitive.h = fontSize;
+      primitive.text = text.text;
+      std::copy_n(text.colour, 4, primitive.colour);
+      projectedSceneText_.push_back(std::move(primitive));
+      if (text.playerName) ++names;
+      else {
+        ++damageNumbers;
+        if (insidePlayer) ++firstPersonDamage;
+      }
+    }
+    if (!capturePath_.empty()) {
+      std::printf("capture: scene-text pane=%u names=%u damage=%u firstPersonDamage=%u\n",
+        paneIndex, names, damageNumbers, firstPersonDamage);
+    }
+  }
+  if ((hudEnabled_ || !projectedSceneText_.empty()) && paneIndex + 1u == paneCount) {
+    if (paneCount > 1u || sceneViewport) {
       D3D11_VIEWPORT fullViewport{};
       fullViewport.Width = static_cast<float>(width_);
       fullViewport.Height = static_cast<float>(height_);
@@ -2818,7 +2903,7 @@ void Renderer::drawHudPass() {
   // An empty primitive list is "this document has no panels this build can
   // place"; it is NOT an error and it is NOT the same as `enabled == false`,
   // which is the user's switch. Both are reported separately by the caller.
-  if (hudPrimitives_.empty()) return;
+  if ((!hudEnabled_ || hudPrimitives_.empty()) && projectedSceneText_.empty()) return;
   // F0-c: the counters below are incremented while the vertices are generated,
   // which is before the device has accepted a buffer to put them in. A pass that
   // returns after that point drew nothing, so the readings that describe what the
@@ -2843,7 +2928,9 @@ void Renderer::drawHudPass() {
   // known after the list is expanded; build into a vector, size the buffer from
   // the result.
   std::vector<float> vertices;
-  vertices.reserve(hudPrimitives_.size() * 6u * 11u);
+  const std::size_t legacyCount = hudEnabled_ ? hudPrimitives_.size() : 0u;
+  const std::size_t primitiveCount = legacyCount + projectedSceneText_.size();
+  vertices.reserve(primitiveCount * 6u * 11u);
   int regionLeft = width_, regionTop = height_, regionRight = 0, regionBottom = 0;
   auto pushQuad = [&vertices](float left, float top, float right, float bottom,
                               const float colour[4], const float locals[4], const float uv[4],
@@ -2891,7 +2978,9 @@ void Renderer::drawHudPass() {
     regionLeft = width_; regionTop = height_; regionRight = 0; regionBottom = 0;
     uiGenerationKnown = false;
   }
-  for (const HudPrimitive& primitive : hudPrimitives_) {
+  for (std::size_t index = 0; index < primitiveCount; ++index) {
+    const HudPrimitive& primitive = index < legacyCount
+      ? hudPrimitives_[index] : projectedSceneText_[index - legacyCount];
     const float width = primitive.w;
     const float height = primitive.h;
     const bool uiFont = primitive.kind == HudPrimitiveKind::Text && primitive.font != HudTextFont::Bitmap8;

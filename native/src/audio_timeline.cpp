@@ -327,6 +327,12 @@ bool scheduleSoundEvent(SoundEventTimeline& timeline, ScheduledSound sound, doub
   event.origin[0] = sound.origin[0];
   event.origin[1] = sound.origin[1];
   event.origin[2] = sound.origin[2];
+  event.entityIndex = sound.entityIndex;
+  event.channel = sound.channel;
+  event.stop = sound.stop;
+  event.pitch = sound.pitch;
+  event.changeVolume = sound.changeVolume;
+  event.changePitch = sound.changePitch;
   // `add` re-derives the kind from the name and sets skipVoice for the filtered
   // kinds, so this assignment is a placeholder the container overwrites. It is
   // written as false rather than left default so the intent -- "not filtered by

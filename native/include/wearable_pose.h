@@ -56,6 +56,7 @@ namespace tf2::native {
 // bone, in the order the model's vertex bone indices use.
 struct WearableBoneBinding {
   std::string name;
+  std::int32_t parent = -1;
   // The wearable's own inverse bind: maps the wearable's bind-pose MODEL space
   // into this bone's space. Row-major 3x4, v' = M*v.
   std::array<float, 12> poseToBone{};
@@ -72,8 +73,8 @@ struct WearableBoneMerge {
   // Non-null, short, ASCII: why the merge was refused or partly degraded.
   const char* reason = "owner-pose-unavailable";
   std::size_t bones = 0;           // render bones the wearable model has
-  std::size_t mergedBones = 0;     // bones that took the owner's frame
-  std::size_t bindPoseBones = 0;   // bones the owner's model does not name
+  std::size_t mergedBones = 0;     // bones driven by the owner's pose, directly or through a parent
+  std::size_t bindPoseBones = 0;   // bones with no connection to the owner's pose
   std::size_t invalidBones = 0;    // bones with no usable inverse bind
   // Column-major 4x4 per wearable render bone. Empty when ownerPoseAvailable is
   // false, so a caller that ignores the flag draws nothing rather than drawing

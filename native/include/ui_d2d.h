@@ -342,6 +342,8 @@ struct WorkspaceLayout {
   UiRectF playButton;
   UiRectF volumeButtons[3]{};
   UiRectF cameraButtons[3]{};
+  UiRectF outlineButton;
+  UiRectF damageModeButton;
   UiRectF reviewBar;
   UiRectF strip;
   // The launcher button, at the right end of the bar. It is the last rect the
@@ -392,6 +394,8 @@ struct D2dWorkspaceInput {
   int volumePercent = 0;
   bool muted = false;
   CameraMode cameraMode = CameraMode::FirstPerson;
+  bool outlineEnabled = false;
+  bool stackDamageNumbers = true;
 };
 
 struct D2dWorkspaceModel {
@@ -405,6 +409,8 @@ struct D2dWorkspaceModel {
   int volumePercent = 0;
   bool muted = false;
   CameraMode cameraMode = CameraMode::FirstPerson;
+  bool outlineEnabled = false;
+  bool stackDamageNumbers = true;
   std::int32_t followedEntity = -1;
   // The strip reports server ticks; playback runs on entry ticks. Carrying the
   // report's own offset keeps the conversion beside the geometry it belongs to.
@@ -429,6 +435,8 @@ enum class D2dWorkspaceHitKind {
   PlayButton,
   VolumeButton,
   CameraButton,
+  OutlineButton,
+  DamageModeButton,
   ReviewStart,
   AnomalyRow,
 };
@@ -511,6 +519,8 @@ struct D2dRuntimeCallbacks {
   void (*togglePlayback)(void* user) = nullptr;
   void (*changeVolume)(void* user, int deltaPercent) = nullptr;
   void (*setCameraMode)(void* user, CameraMode mode) = nullptr;
+  void (*toggleOutline)(void* user) = nullptr;
+  void (*toggleDamageMode)(void* user) = nullptr;
   void (*activateAnomaly)(void* user, int index) = nullptr;
 };
 

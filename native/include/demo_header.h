@@ -1049,8 +1049,6 @@ struct DemoNetworkSummary {
   std::size_t decodedSoundEventFailures = 0;
   std::size_t decodedSoundResourceMatches = 0;
   std::size_t decodedSoundResourceMisses = 0;
-  bool soundDeltaStateValid = false;
-  DecodedSoundEvent soundDeltaState{};
   std::size_t voiceInitCount = 0;
   std::size_t voiceDataCount = 0;
   std::size_t voicePayloadBits = 0;

@@ -59,6 +59,7 @@ std::vector<WearableBoneBinding> wearableBoneBindings(const std::vector<ModelBon
   for (const ModelBone& bone : bones) {
     WearableBoneBinding binding;
     binding.name = bone.name;
+    binding.parent = bone.parent;
     binding.poseToBone = bone.poseToBone;
     binding.poseToBoneValid = bone.poseToBoneValid;
     out.push_back(std::move(binding));
@@ -97,6 +98,7 @@ WearableBoneMerge buildWearableBoneMatrices(
   }
 
   merge.matrices.assign(wearableBones.size(), kIdentityColumnMajor);
+  std::vector<bool> followsOwner(wearableBones.size(), false);
   for (std::size_t i = 0; i < wearableBones.size(); ++i) {
     const WearableBoneBinding& bone = wearableBones[i];
     // The second factor of the skinning formula, taken EXACTLY as stored: the
@@ -112,10 +114,16 @@ WearableBoneMerge buildWearableBoneMatrices(
     const auto found = bone.name.empty() ? ownerIndexByName.end()
                                          : ownerIndexByName.find(bone.name);
     if (found == ownerIndexByName.end()) {
-      // The owner's model does not name this bone. The piece keeps its own bind
-      // frame -- which, composed with its own inverse bind, is the identity, so
-      // this bone does not move relative to the wearable's authored pose.
-      ++merge.bindPoseBones;
+      const auto parent = static_cast<std::size_t>(bone.parent);
+      if (parent < i && followsOwner[parent]) {
+        // Keeping the child's bind-local transform under its posed parent
+        // gives the same skin matrix: posedParent * inverseBindParent.
+        merge.matrices[i] = merge.matrices[parent];
+        followsOwner[i] = true;
+        ++merge.mergedBones;
+      } else {
+        ++merge.bindPoseBones;
+      }
       continue;
     }
     // The substitution that makes this a merge: the OWNER's model-space frame
@@ -142,6 +150,7 @@ WearableBoneMerge buildWearableBoneMatrices(
       continue;
     }
     merge.matrices[i] = columnMajor;
+    followsOwner[i] = true;
     ++merge.mergedBones;
   }
   merge.ownerPoseAvailable = true;
@@ -268,7 +277,27 @@ std::size_t runWearablePoseSelftest(std::vector<std::string>& report) {
     check(std::string(merge.reason) == "merged-partial", "partial-merge-reason");
   }
 
-  // 5. No owner pose => refused, and NO matrices. The drawer keys its
+  {
+    WearableBoneBinding root;
+    root.name = "bip_head";
+    root.poseToBone = identity12;
+    root.poseToBoneValid = true;
+    WearableBoneBinding child = root;
+    child.name = "ribbon";
+    child.parent = 0;
+    child.poseToBone[3] = -5.0f;
+    WearableBoneBinding tip = child;
+    tip.name = "ribbon_tip";
+    tip.parent = 1;
+    tip.poseToBone[3] = -9.0f;
+    const std::array<float, 12> posedHead = {0,-1,0,17, 1,0,0,4, 0,0,1,65};
+    const auto merge = buildWearableBoneMatrices({root, child, tip}, {"bip_head"}, {posedHead});
+    check(merge.matrices.size() == 3 && merge.mergedBones == 3 && merge.bindPoseBones == 0
+        && merge.matrices[0] == merge.matrices[1] && merge.matrices[1] == merge.matrices[2],
+      "unmatched-descendants-inherit-parent-skinning");
+  }
+
+  // No owner pose => refused, and NO matrices. The drawer keys its
   //    poseUnavailable counter off this, so an empty list here is what stops a
   //    cosmetic from being placed at the entity origin.
   {

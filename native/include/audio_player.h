@@ -78,6 +78,8 @@ struct WinMmBackend {
   decltype(&waveOutUnprepareHeader) unprepare = &waveOutUnprepareHeader;
   decltype(&waveOutClose) close = &waveOutClose;
   decltype(&waveOutGetErrorTextA) errorText = &waveOutGetErrorTextA;
+  decltype(&waveOutSetVolume) setVolume = nullptr;
+  decltype(&waveOutSetPlaybackRate) setPlaybackRate = nullptr;
 };
 
 // The table that names the real WinMM entry points.
@@ -100,10 +102,17 @@ public:
   AudioPlayer(const AudioPlayer&) = delete;
   AudioPlayer& operator=(const AudioPlayer&) = delete;
 
-  bool play(const WavPcmData& wav, float volume = 1.0f, float pan = 0.0f);
+  bool play(const WavPcmData& wav, float volume = 1.0f, float pan = 0.0f,
+    std::uint8_t pitch = 100);
+  void updateGain(float gain, float pan);
+  void updatePitch(std::uint8_t pitch);
   void setDeviceId(UINT deviceId) { deviceId_ = deviceId; }
   void stop();
   bool playing() const { return playback_ != nullptr; }
+  bool finished() const {
+    return playback_ != nullptr
+      && (playback_->buffers[playback_->bufferCount - 1].header.dwFlags & WHDR_DONE) != 0;
+  }
   const std::string& lastError() const { return lastError_; }
   // True while the device has not let go of this voice's buffer. play() refuses
   // instead of retrying, activeVoiceCount() does not count the voice, and stop()
@@ -118,9 +127,17 @@ public:
 
 private:
   struct PlaybackState {
+    struct Buffer {
+      WAVEHDR header{};
+      bool prepared = false;
+    };
+
     HWAVEOUT output = nullptr;
-    WAVEHDR header{};
+    Buffer buffers[2];
+    std::size_t bufferCount = 1;
     std::vector<std::uint8_t> pcm;
+    bool adjustableGain = false;
+    std::uint8_t initialPitch = 100;
   };
 
   // Frees the state and puts the voice back in service. Only reachable once the
@@ -133,11 +150,6 @@ private:
 
   UINT deviceId_ = WAVE_MAPPER;
   PlaybackState* playback_ = nullptr;
-  // Set by a successful waveOutPrepareHeader and cleared only when the driver
-  // confirms the buffer is no longer prepared. The header's WHDR_PREPARED bit
-  // is written by the driver and cannot be trusted to say that this process
-  // prepared the buffer (QA2-09), so the player tracks it itself.
-  bool prepared_ = false;
   // Buffer is retained because the driver refused to release it. Bounded: one
   // per voice, at most kVoiceCount per scheduler.
   bool stuck_ = false;
@@ -147,6 +159,7 @@ private:
 
 struct AudioScheduleStats {
   std::size_t eventsSeen = 0;
+  std::size_t eventsStopCommands = 0;
   std::size_t eventsPlayed = 0;
   std::size_t eventsSkippedVoice = 0;
   std::size_t eventsMissingResource = 0;
@@ -237,15 +250,11 @@ public:
   // that ends with a non-zero value here kept device state alive.
   std::size_t stuckVoiceCount() const;
   void setListenerPosition(float x, float y, float z);
+  void setListenerPose(float x, float y, float z, float yawDegrees);
   SpatialMix lastSpatialMix() const { return lastSpatialMix_; }
   // AUD-03: master gain applied to every event on top of the event's own volume
-  // and the spatial mix. The product drives it from the UI settings once per
-  // frame; it stays a plain gain here so a probe can assert the arithmetic
-  // without a device. Clamped, because a sample pushed past full scale clips
-  // instead of getting louder.
-  void setMasterVolume(float volume) {
-    masterVolume_ = volume < 0.0f ? 0.0f : (volume > 1.0f ? 1.0f : volume);
-  }
+  // and the spatial mix. Muting also stops buffers already submitted.
+  void setMasterVolume(float volume);
   float masterVolume() const { return masterVolume_; }
   // N21(a2): which distance model advance() applies. false is the shipped
   // linear (1 - d/maxDistance)^rolloff curve, true the reference 36 u inverse
@@ -256,7 +265,18 @@ public:
 
 private:
   static constexpr std::size_t kVoiceCount = 8;
+  struct VoiceSource {
+    std::int32_t entityIndex = 0;
+    std::uint32_t soundIndex = 0;
+    std::uint8_t channel = 0;
+    float volume = 1.0f;
+    float spatialGain = 1.0f;
+    float pan = 0.0f;
+    float origin[3]{};
+  };
+  SpatialMix mixFor(const float origin[3]) const;
   std::array<AudioPlayer, kVoiceCount> players_{};
+  std::array<VoiceSource, kVoiceCount> voiceSources_{};
   std::size_t nextVoice_ = 0;
   Resolver resolver_;
   PlaybackSink playbackSink_;
@@ -267,6 +287,8 @@ private:
   bool stopped_ = true;
   float listener_[3] = {0.0f, 0.0f, 0.25f};
   bool listenerValid_ = false;
+  bool listenerYawKnown_ = false;
+  float listenerYawDegrees_ = 0.0f;
   bool spatialReference_ = false;
   SpatialMix lastSpatialMix_{};
   // 1.0 until the product says otherwise, so a run that never touches it keeps

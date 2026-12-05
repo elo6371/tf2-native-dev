@@ -84,6 +84,12 @@ struct SoundPlaybackEvent {
   // music). The scheduler counts those events as skipped and never resolves or
   // plays them.
   bool skipVoice = true;
+  std::int32_t entityIndex = 0;
+  std::uint8_t channel = 0;
+  bool stop = false;
+  std::uint8_t pitch = 100;
+  bool changeVolume = false;
+  bool changePitch = false;
 };
 
 struct SpatialMix {
@@ -151,6 +157,12 @@ struct ScheduledSound {
   float volume = 1.0f;
   float delaySeconds = 0.0f;
   float origin[3] = {0.0f, 0.0f, 0.0f};
+  std::int32_t entityIndex = 0;
+  std::uint8_t channel = 0;
+  bool stop = false;
+  std::uint8_t pitch = 100;
+  bool changeVolume = false;
+  bool changePitch = false;
 };
 
 struct SoundKindCounts {

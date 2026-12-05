@@ -146,6 +146,7 @@ using namespace tf2::native::main_internal;
 #include <psapi.h>
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -616,6 +617,7 @@ const char* g_worldAtlasFallbackReason = nullptr;
 // owner and no other feature may change the flag while it holds the slot, which
 // is what the class enforces rather than documents.
 tf2::native::OverlayToggleState g_overlayToggle;
+bool g_stackDamageNumbers = true;
 // The overlay's OWN mesh source (2026-10-22). The entity pass uploads a mesh
 // per drawn instance and the outline joins against those; measured on the
 // reference recording it uploads 59 models and never one under "models/player",
@@ -3207,6 +3209,8 @@ bool d2dActivateRowCallback(void*, std::size_t index) {
 // where the product hands over what they need, from the same state the HUD uses.
 void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
   input.cameraMode = g_cameraMode.mode();
+  input.outlineEnabled = g_overlayToggle.enabled();
+  input.stackDamageNumbers = g_stackDamageNumbers;
   if (g_nativeUi) {
     input.volumePercent = static_cast<int>(g_nativeUi->volume() * 100.0f + 0.5f);
     input.muted = g_nativeUi->muted();
@@ -3259,6 +3263,16 @@ bool d2dSeekTickCallback(void*, std::int32_t playbackTick) {
 
 void d2dSetCameraModeCallback(void*, tf2::native::CameraMode mode) {
   g_cameraMode.setMode(mode);
+}
+
+void d2dToggleOutlineCallback(void*) {
+  g_overlayToggle.toggle(tf2::native::OverlaySlotOwner::Outline);
+  traceFmt("overlay: outline toggle source=d2d enabled=%d presses=%u",
+    g_overlayToggle.enabled() ? 1 : 0, static_cast<unsigned>(g_overlayToggle.presses()));
+}
+
+void d2dToggleDamageModeCallback(void*) {
+  g_stackDamageNumbers = !g_stackDamageNumbers;
 }
 
 void d2dChangeVolumeCallback(void*, int deltaPercent) {
@@ -5034,6 +5048,8 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     callbacks.togglePlayback = &d2dTogglePlaybackCallback;
     callbacks.changeVolume = &d2dChangeVolumeCallback;
     callbacks.setCameraMode = &d2dSetCameraModeCallback;
+    callbacks.toggleOutline = &d2dToggleOutlineCallback;
+    callbacks.toggleDamageMode = &d2dToggleDamageModeCallback;
     callbacks.activateAnomaly = &d2dActivateWorkspaceAnomaly;
     g_d2dRuntime.enable(callbacks, window);
   }
@@ -7758,6 +7774,15 @@ bool outlineVertexExtent = false;
   }
   tf2::native::ModelRenderRequestStats modelRequestStats;
   std::vector<tf2::native::ModelRenderRequest> modelRenderRequests;
+  std::vector<const tf2::native::DemoGameEvent*> damageEvents;
+  for (const auto& event : demoNetworkSummary.gameEvents) {
+    if (event.name == "player_hurt" || event.name == "npc_hurt") damageEvents.push_back(&event);
+  }
+  std::stable_sort(damageEvents.begin(), damageEvents.end(), [](const auto* a, const auto* b) {
+    return a->tick < b->tick;
+  });
+  bool lastSceneOutline = g_overlayToggle.enabled();
+  bool lastSceneDamageMode = g_stackDamageNumbers;
   // Per-modelPath animation cache. It is filled lazily on the first scene update
   // that references a model, so a demo that never spawns a weapon never pays for
   // decoding one, and no model is decoded twice.
@@ -16152,6 +16177,7 @@ bool outlineVertexExtent = false;
         float listenerX = 0.0f, listenerY = 0.0f, listenerZ = 0.25f;
         const char* listenerSource = "none";
         bool listenerValid = false;
+        float listenerYaw = std::numeric_limits<float>::quiet_NaN();
         if (g_cameraDemoViewUsable && !g_debugCamera && !chaseCameraActive()
             && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
             && g_scenePovEye.hasOrigin && std::isfinite(g_scenePovEye.eye[0])
@@ -16161,12 +16187,20 @@ bool outlineVertexExtent = false;
           listenerZ = g_scenePovEye.eye[2];
           listenerSource = "pov";
           listenerValid = true;
-        } else if (renderer.cameraEyeMapWorld(listenerX, listenerY, listenerZ)) {
-          listenerSource = "camera";
-          listenerValid = true;
+          listenerYaw = g_workspaceDemoAngles[1];
+        } else {
+          float eye[3]{};
+          float pitch = 0.0f;
+          if (renderer.cameraPoseMapWorld(eye, pitch, listenerYaw)) {
+            listenerX = eye[0];
+            listenerY = eye[1];
+            listenerZ = eye[2];
+            listenerSource = "camera";
+            listenerValid = true;
+          }
         }
         if (listenerValid) {
-          soundScheduler.setListenerPosition(listenerX, listenerY, listenerZ);
+          soundScheduler.setListenerPose(listenerX, listenerY, listenerZ, listenerYaw);
         } else {
           const float noListener = std::numeric_limits<float>::quiet_NaN();
           soundScheduler.setListenerPosition(noListener, noListener, noListener);
@@ -16298,10 +16332,15 @@ bool outlineVertexExtent = false;
     const bool deferWorkspaceScene = interactivePlayback
       && renderer.settings().preset == tf2::native::QualityPreset::LowMemory
       && elapsed < targetFrameSeconds;
-    if (g_renderer && g_playback.enabled && g_playback.tick != lastSceneTick
+    const bool outlineChanged = g_overlayToggle.enabled() != lastSceneOutline;
+    const bool damageModeChanged = g_stackDamageNumbers != lastSceneDamageMode;
+    if (g_renderer && g_playback.enabled
+        && (g_playback.tick != lastSceneTick || outlineChanged || damageModeChanged)
         && !deferWorkspaceScene) {
       // T63-F1: the entry-tick space and the server-tick space are separate.
       // View samples are entry ticks; entity history, effects and projectiles
+      lastSceneOutline = g_overlayToggle.enabled();
+      lastSceneDamageMode = g_stackDamageNumbers;
       // are server ticks. `sceneTick` stays the SERVER tick because the existing
       // gates read it from "scene: begin" with a greedy sed; the entry tick is
       // published on its own "scene: clock" line.
@@ -16983,6 +17022,118 @@ bool outlineVertexExtent = false;
       hudEffectsDue = sceneTickKnown ? effectTimeline.countThrough(sceneTick) : 0;
       traceFmt("scene: hud fxDue=%d drawable=%d", static_cast<int>(hudEffectsDue),
         snapshotDrawable ? 1 : 0);
+      std::vector<tf2::native::Renderer::SceneText> sceneText;
+      if (sceneTickResolved) {
+        struct PlayerTextAnchor {
+          std::uint32_t userId = 0;
+          std::int32_t entity = -1;
+          std::array<float, 3> origin{};
+        };
+        std::unordered_map<std::uint32_t, PlayerTextAnchor> anchors;
+        const auto identities = tf2::native::userInfosAtTick(demoNetworkSummary, sceneTick);
+        for (const auto& identity : identities) {
+          const std::size_t entity = identity.entityIndex;
+          if (entity == 0 || entity >= currentEntityStates.size()) continue;
+          const auto& state = currentEntityStates[entity];
+          if (state.classId < 0) continue;
+          const auto pose = tf2::native::EntityModelResolver::extractTransform(state);
+          if (!pose.hasOrigin || !pose.hasPlayerClass || !pose.hasTeam
+              || (pose.team != 2 && pose.team != 3)) continue;
+          std::int32_t ducked = 0;
+          (void)readIntSlot(state, "m_bDucked", ducked);
+          const std::array<float, 3> origin = {pose.origin[0], pose.origin[1],
+            pose.origin[2] + (ducked != 0 ? 66.0f : 88.0f)};
+          anchors.emplace(identity.entryIndex,
+            PlayerTextAnchor{identity.userId, static_cast<std::int32_t>(entity), origin});
+          std::int32_t lifeState = 0;
+          std::int32_t health = 1;
+          (void)readIntSlot(state, "m_lifeState", lifeState);
+          (void)readIntSlot(state, "m_iHealth", health);
+          if (!g_overlayToggle.enabled() || identity.name.empty() || lifeState != 0 || health <= 0
+              || playerVisibilityAtTick(static_cast<std::uint16_t>(entity))
+                == tf2::native::PlayerVisibility::Hidden) continue;
+          auto& label = sceneText.emplace_back();
+          label.origin = origin;
+          label.entity = static_cast<std::int32_t>(entity);
+          label.text = identity.name;
+          label.colour[0] = pose.team == 2 ? 1.0f : 0.42f;
+          label.colour[1] = pose.team == 2 ? 0.4f : 0.72f;
+          label.colour[2] = pose.team == 2 ? 0.4f : 1.0f;
+          label.playerName = true;
+        }
+        const double tickRate = g_playback.tickRate;
+        if (sceneEntryTick >= 0 && tickRate > 0.0 && !damageEvents.empty()) {
+          // Derive the active window from the playhead so seeks and reverse
+          // playback give the same numbers as linear playback at that tick.
+          const double firstVisibleTick = sceneEntryTick - 0.4 * tickRate;
+          const auto first = std::upper_bound(damageEvents.begin(), damageEvents.end(), firstVisibleTick,
+            [](double tick, const auto* event) { return tick < event->tick; });
+          auto next = std::upper_bound(first, damageEvents.end(), sceneEntryTick,
+            [](std::int32_t tick, const auto* event) { return tick < event->tick; });
+          std::unordered_map<std::int32_t, std::pair<std::int32_t, unsigned>> newerHits;
+          for (; next != first;) {
+            const auto& event = **--next;
+            const bool playerDamage = event.name == "player_hurt";
+            const char* victimKey = playerDamage ? "userid" : "entindex";
+            std::int32_t victim = 0;
+            std::int32_t damage = 0;
+            for (const auto& [key, value] : event.fields) {
+              auto* field = key == victimKey ? &victim : key == "damageamount" ? &damage : nullptr;
+              if (!field) continue;
+              const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), *field);
+              if (error != std::errc{} || end != value.data() + value.size()) *field = 0;
+            }
+            if (victim <= 0 || damage <= 0) continue;
+            const auto packetRow = static_cast<std::int64_t>(event.tick) - firstPacketTick;
+            if (packetRow < 0 || static_cast<std::size_t>(packetRow)
+                >= demoNetworkSummary.packetServerTicks.size()
+                || !demoNetworkSummary.packetServerTickKnown[static_cast<std::size_t>(packetRow)]) continue;
+            const auto hitServerTick = demoNetworkSummary.packetServerTicks[static_cast<std::size_t>(packetRow)];
+            PlayerTextAnchor npcAnchor;
+            const PlayerTextAnchor* anchor = nullptr;
+            if (playerDamage) {
+              for (const auto& [slot, candidate] : anchors) {
+                if (candidate.userId != static_cast<std::uint32_t>(victim)) continue;
+                tf2::native::DemoUserInfoEntry hitIdentity;
+                if (tf2::native::findUserInfoAtTick(demoNetworkSummary, hitServerTick, slot, hitIdentity)
+                    && hitIdentity.userId == candidate.userId) anchor = &candidate;
+                break;
+              }
+            } else if (static_cast<std::size_t>(victim) < currentEntityStates.size()) {
+              const auto& state = currentEntityStates[static_cast<std::size_t>(victim)];
+              if (state.classId >= 0) {
+                const auto pose = tf2::native::EntityModelResolver::extractTransform(state);
+                if (pose.hasOrigin && !pose.hasPlayerClass) {
+                  npcAnchor.entity = victim;
+                  npcAnchor.origin = {pose.origin[0], pose.origin[1], pose.origin[2] + 54.0f};
+                  anchor = &npcAnchor;
+                }
+              }
+            }
+            if (!anchor) continue;
+            const float age = static_cast<float>((sceneEntryTick - event.tick) / tickRate);
+            float alpha = std::clamp((0.4f - age) / 0.1f, 0.0f, 1.0f);
+            auto [entry, newest] = newerHits.try_emplace(anchor->entity, event.tick, 0u);
+            const unsigned column = entry->second.second++;
+            if (!g_stackDamageNumbers && !newest) {
+              const float fadeAge = static_cast<float>((sceneEntryTick - entry->second.first) / tickRate);
+              alpha = (std::min)(alpha, std::clamp(1.0f - fadeAge / 0.1f, 0.0f, 1.0f));
+            }
+            entry->second.first = event.tick;
+            if (!(alpha > 0.0f)) continue;
+            auto& label = sceneText.emplace_back();
+            label.origin = anchor->origin;
+            label.entity = anchor->entity;
+            label.text = std::to_string(damage);
+            label.colour[0] = 1.0f;
+            label.colour[1] = 0.82f;
+            label.colour[2] = 0.42f;
+            label.colour[3] = alpha * alpha * (3.0f - 2.0f * alpha);
+            label.offsetY = -16.0f - age * 28.0f - 14.0f * static_cast<float>(column);
+          }
+        }
+      }
+      renderer.setSceneText(std::move(sceneText));
       if (snapshotDrawable) {
         // TEMP DIAGNOSTIC: the last checkpoint before the unhandled 0xE06D7363
         // is the one above, so the throw is inside this call. Print what() and
@@ -20550,6 +20701,49 @@ bool outlineVertexExtent = false;
         }
         renderer.setEntityBoneMatrices(entityBoneMatrices);
         renderer.setEntityModelTime(sceneTickKnown && g_playback.tickRate > 0.0
+        // The regenerate trigger animates the cabinet doors through the prop's
+        // networked sequence and cycle. Its origin and yaw remain in the map matrix.
+        for (std::size_t index = 0; index < mapNetworkSubmitted; ++index) {
+          auto& prop = mapNetworkDraws[index];
+          if (prop.entityIndex < 0
+              || static_cast<std::size_t>(prop.entityIndex) >= currentEntityStates.size()) continue;
+          const auto& state = currentEntityStates[static_cast<std::size_t>(prop.entityIndex)];
+          const auto modelIndex = readMapInt(state, "m_nModelIndex", -1);
+          if (modelIndex < 0 || modelIndex > 0xffff) continue;
+          const auto model = demoNetworkSummary.modelPrecache.find(static_cast<std::uint16_t>(modelIndex));
+          if (model == demoNetworkSummary.modelPrecache.end()
+              || tf2::native::normalizeModelPath(model->second)
+                != "models/props_gameplay/resupply_locker.mdl") continue;
+          tf2::native::AnimationSampleRequest request;
+          std::string reason;
+          readPlaybackState(static_cast<std::uint16_t>(prop.entityIndex), request, reason);
+          if (request.sequence < 0 || (!request.hasCycle && request.sequence != 0)) {
+            if (!captureFramePath.empty()) {
+              traceFmt("map: locker pose unavailable entity=%d sequence=%d hasCycle=%d",
+                prop.entityIndex, request.sequence, request.hasCycle ? 1 : 0);
+            }
+            continue;
+          }
+          request.hasCycle = true;
+          tf2::native::AnimationInputStatus bindingStatus{};
+          const auto* binding = animationBindings.resolve(model->second, bindingStatus, reason);
+          if (!binding) continue;
+          const auto pose = tf2::native::buildAnimationSkinMatrices(binding, request);
+          if (pose.bindPose || pose.skinMatrices.empty()
+              || pose.skinMatrices.size() > tf2::native::kMaxSkinningBones) {
+            traceFmt("map: locker pose refused entity=%d sequence=%d reason=%s",
+              prop.entityIndex, request.sequence, pose.reason.c_str());
+            continue;
+          }
+          prop.boneOffset = static_cast<std::uint32_t>(entityBoneMatrices.size());
+          prop.boneCount = static_cast<std::uint16_t>(pose.skinMatrices.size());
+          prop.skinningEnabled = true;
+          entityBoneMatrices.insert(entityBoneMatrices.end(), pose.skinMatrices.begin(), pose.skinMatrices.end());
+          if (!captureFramePath.empty()) {
+            traceFmt("map: locker pose entity=%d sequence=%d cycle=%.5f bones=%u",
+              prop.entityIndex, request.sequence, request.cycle, static_cast<unsigned>(prop.boneCount));
+          }
+        }
           ? static_cast<double>(sceneTick) / g_playback.tickRate : 0.0);
         // T62: with the instance-id view armed the map models were withheld
         // (idPassWithholdsProps), so the whole vector is empty and this merge is a
@@ -20780,7 +20974,7 @@ bool outlineVertexExtent = false;
         // which is what makes a stride a cost saving rather than a flicker.
         {
           const bool sampled = tf2::native::overlayTickSampled(overlaySampleTier, sceneTick);
-          if (sampled) {
+          if (sampled || outlineChanged) {
             ++g_overlaySampledTicks;
             std::vector<tf2::native::OverlayEntitySample> samples = tf2::native::sampleOverlayEntities(
               currentEntityStates, demoNetworkSummary.serverClassSchemas,
@@ -21938,7 +22132,8 @@ bool outlineVertexExtent = false;
             resolved = placeSpectatorView(renderer, currentEntityStates, target, focus,
               targetEye, angles, demoNetworkSummary, g_sceneResolvedServerTick);
           }
-          applyChaseCamera(renderer, targetEye, resolved, angles[0], angles[1],
+          // Match the single-target HLTV chase: aiming up or down does not move the camera vertically.
+          applyChaseCamera(renderer, targetEye, resolved, 0.0f, angles[1],
             g_sceneResolvedServerTick, target, -1, "workspace");
         }
         g_spectateCameraHiddenEntity = -1;
@@ -22030,6 +22225,7 @@ bool outlineVertexExtent = false;
       }
       const bool drewFrame = g_renderer && (paneSplit
         ? renderer.drawSplit(clearR, clearG, clearB)
+      renderer.setSceneTextHiddenPlayers(g_spectateCameraHiddenEntity, g_pane1CameraHiddenEntity);
         : renderer.draw(clearR, clearG, clearB, sceneViewport));
       if (drewFrame) {
         ++renderedFrames;

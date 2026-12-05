@@ -1949,6 +1949,19 @@ public:
   // touching `enabled`, so "no HUD in this document" and "the user turned it
   // off" stay distinguishable in the readings.
   void setHudPrimitives(const std::vector<HudPrimitive>& primitives);
+  struct SceneText {
+    std::array<float, 3> origin{};
+    std::int32_t entity = -1;
+    std::string text;
+    float colour[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    float offsetY = 0.0f;
+    bool playerName = false;
+  };
+  void setSceneText(std::vector<SceneText> text) { sceneText_ = std::move(text); }
+  void setSceneTextHiddenPlayers(std::int32_t primary, std::int32_t secondary) {
+    sceneTextHiddenEntity_ = primary;
+    sceneTextHiddenPane1_ = secondary;
+  }
   // The T51 entry point is kept: each rect maps to a bordered Rect primitive, so
   // the existing import path and its readings keep working unchanged.
   void setHudRects(const std::vector<HudDrawRect>& rects);
@@ -2796,6 +2809,9 @@ private:
   // the depth buffer the later passes and the capture read back.
   Microsoft::WRL::ComPtr<ID3D11DepthStencilState> overlayXRayDepthState_;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilState> overlayDepthTestedState_;
+  std::array<Microsoft::WRL::ComPtr<ID3D11DepthStencilState>, 2> overlayOutlineMaskState_;
+  std::array<Microsoft::WRL::ComPtr<ID3D11DepthStencilState>, 2> overlayOutlineEdgeState_;
+  static constexpr UINT kOutlineStencilBit = 0x80;
   // Read back from those two state objects (GetDesc) once, at init, so the trace
   // publishes the state the GPU was given instead of a literal copied from the
   // code that created it.
@@ -3656,6 +3672,10 @@ private:
   UINT hudRectVertexCount_ = 0;
   std::size_t hudRectCapacity_ = 0;
   std::vector<HudPrimitive> hudPrimitives_;
+  std::vector<SceneText> sceneText_;
+  std::int32_t sceneTextHiddenEntity_ = -1;
+  std::int32_t sceneTextHiddenPane1_ = -1;
+  std::vector<HudPrimitive> projectedSceneText_;
   bool hudEnabled_ = false;
   std::size_t hudDrawnRects_ = 0;
   std::size_t hudDrawnPrimitives_ = 0;

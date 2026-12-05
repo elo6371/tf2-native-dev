@@ -740,6 +740,24 @@ bool Renderer::createPipeline() {
     overlayDepthTestedStateCreatedWriteMask_ = static_cast<std::uint32_t>(overlayDescription.DepthWriteMask);
     if (FAILED(device_->CreateDepthStencilState(&overlayDescription,
         overlayDepthTestedState_.GetAddressOf()))) return false;
+    for (std::size_t index = 0; index < overlayOutlineMaskState_.size(); ++index) {
+      auto outline = overlayDescription;
+      outline.DepthEnable = index != 0;
+      outline.StencilEnable = TRUE;
+      outline.StencilReadMask = kOutlineStencilBit;
+      outline.StencilWriteMask = kOutlineStencilBit;
+      outline.FrontFace = {D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP,
+        D3D11_STENCIL_OP_REPLACE, D3D11_COMPARISON_ALWAYS};
+      outline.BackFace = outline.FrontFace;
+      if (FAILED(device_->CreateDepthStencilState(&outline,
+          overlayOutlineMaskState_[index].GetAddressOf()))) return false;
+      outline.StencilWriteMask = 0;
+      outline.FrontFace.StencilPassOp = D3D11_STENCIL_OP_KEEP;
+      outline.FrontFace.StencilFunc = D3D11_COMPARISON_EQUAL;
+      outline.BackFace = outline.FrontFace;
+      if (FAILED(device_->CreateDepthStencilState(&outline,
+          overlayOutlineEdgeState_[index].GetAddressOf()))) return false;
+    }
     if (overlayDepthTestedState_) {
       D3D11_DEPTH_STENCIL_DESC created{};
       overlayDepthTestedState_->GetDesc(&created);
