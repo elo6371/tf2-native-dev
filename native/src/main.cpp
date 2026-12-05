@@ -22429,9 +22429,9 @@ bool outlineVertexExtent = false;
           }
         }
       }
+      renderer.setSceneTextHiddenPlayers(g_spectateCameraHiddenEntity, g_pane1CameraHiddenEntity);
       const bool drewFrame = g_renderer && (paneSplit
         ? renderer.drawSplit(clearR, clearG, clearB)
-      renderer.setSceneTextHiddenPlayers(g_spectateCameraHiddenEntity, g_pane1CameraHiddenEntity);
         : renderer.draw(clearR, clearG, clearB, sceneViewport));
       if (drewFrame) {
         ++renderedFrames;
