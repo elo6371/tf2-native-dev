@@ -423,6 +423,78 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
                                                 summary.entityDormant, {}});
   }
 }
+std::uint32_t readProjectileInt(const EntityState& state, const char* name) {
+  const auto ranked = rankPropertyCandidates(state, name);
+  if (ranked.empty()) return 0;
+  const auto& value = state.properties.at(ranked.front().name);
+  return value.type == SendPropType::Int && value.intValue >= 0
+      && value.intValue <= UINT32_MAX ? static_cast<std::uint32_t>(value.intValue) : 0u;
+}
+
+void appendProjectileModel(DemoNetworkSummary& summary, std::uint16_t slot,
+    ProjectileModelSample sample) {
+  if (summary.projectileModelLimitTick >= 0) return;
+  const auto found = summary.projectileModels.find(slot);
+  if (found == summary.projectileModels.end() && sample.modelIndex == 0) return;
+  auto& rows = summary.projectileModels[slot];
+  if (!rows.empty()) {
+    const auto& last = rows.back();
+    if (sample.tick < last.tick) return;
+    if (sample.modelIndex == last.modelIndex && sample.skin == last.skin
+        && sample.body == last.body && sample.matrix == last.matrix) return;
+    if (sample.tick == last.tick) {
+      rows.back() = sample;
+      return;
+    }
+  }
+  constexpr std::size_t maxRows = 131072;
+  if (summary.projectileModelRows >= maxRows) {
+    summary.projectileModelLimitTick = sample.tick;
+    return;
+  }
+  rows.push_back(sample);
+  ++summary.projectileModelRows;
+}
+
+void captureProjectileModels(DemoNetworkSummary& summary, std::int32_t tick,
+    const std::vector<EntityHistoryEvent>& events, bool reset) {
+  if (!summary.captureProjectileModels || tick < 0 || summary.projectileModelLimitTick >= 0) return;
+  if (reset) {
+    for (auto& entry : summary.projectileModels) {
+      appendProjectileModel(summary, entry.first, ProjectileModelSample{tick});
+    }
+  }
+  if (summary.projectileTrackClassMask.size() != summary.serverClassSchemas.size()) {
+    summary.projectileTrackClassMask.assign(summary.serverClassSchemas.size(), 0);
+    for (const auto& schema : summary.serverClassSchemas) {
+      if (schema.id >= summary.projectileTrackClassMask.size()) continue;
+      summary.projectileTrackClassMask[schema.id] = isProjectileTrackClass(schema.name) ? 1 : 0;
+    }
+  }
+  for (const auto& event : events) {
+    ProjectileModelSample sample{tick};
+    const auto slot = event.entityIndex;
+    if (!event.removed && !event.dormant && slot < summary.entityStates.size()) {
+      const auto& state = summary.entityStates[slot];
+      const auto classIndex = static_cast<std::size_t>(state.classId);
+      if (classIndex < summary.projectileTrackClassMask.size()
+          && summary.projectileTrackClassMask[classIndex]
+          && (readProjectileInt(state, "m_fEffects") & 0x20u) == 0) {
+        const auto modelIndex = readProjectileInt(state, "m_nModelIndex");
+        std::string reason;
+        if (modelIndex > 0 && modelIndex <= UINT16_MAX
+            && resolveEntityWorldMatrix(summary.entityStates, slot, sample.matrix, reason)) {
+          sample.modelIndex = static_cast<std::uint16_t>(modelIndex);
+          sample.skin = readProjectileInt(state, "m_nSkin");
+          sample.body = readProjectileInt(state, "m_nBody");
+          summary.projectileModelIndices.insert(sample.modelIndex);
+        }
+      }
+    }
+    if (sample.modelIndex == 0) sample.matrix = {};
+    appendProjectileModel(summary, slot, sample);
+  }
+}
 
 void capturePlayerVisibility(DemoNetworkSummary& summary, std::int32_t tick,
     const std::vector<EntityHistoryEvent>& events, bool reset) {
@@ -597,6 +669,13 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
                                    leaveClassId, false, false, {}, {}, true});
         }
       }
+      if (!summary.entityDormantEnabled && summary.captureProjectileModels
+          && lastEntity >= 0 && lastEntity < 2048) {
+        const auto slot = static_cast<std::uint16_t>(lastEntity);
+        if (summary.projectileModels.count(slot)) {
+          historyEvents.push_back({packetTick, 0, slot, -1, false, false, {}, {}, true});
+        }
+      }
       markEntityTransformDeparted(summary, lastEntity);
     } else if (updateType == 3) {
       ++summary.packetEntityDeleteCount;
@@ -766,6 +845,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   if (bits.remaining() > payloadEnd) return false;
   if (maxEntries > 2048) return false;
   if (!entityUpdatesComplete) {
+    captureProjectileModels(summary, packetTick, {}, true);
     summary.entityHistoryEvents.clear();
     summary.entityHistoryPackets.clear();
     summary.entityHistoryCheckpoints.clear();
@@ -801,6 +881,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
     ++summary.entityBaselineSlotCopies;
     summary.entityBaselineEnterWrites += baselineEnterStates.size();
   }
+  captureProjectileModels(summary, packetTick, historyEvents, isDelta == 0);
   capturePlayerVisibility(summary, packetTick, historyEvents, isDelta == 0);
   if (summary.entityTransformLimits.playersOnly) {
     appendEntityTransformSamples(summary, packetTick, isDelta ? &historyEvents : nullptr);

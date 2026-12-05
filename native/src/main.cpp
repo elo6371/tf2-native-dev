@@ -7730,6 +7730,7 @@ bool outlineVertexExtent = false;
     resultsSelectCli, g_cliHudReview, g_cliHudTimelineFocus};
   demoRequest.archiveEntityStatesOnDisk = interactivePlayback
     || persistent.render.preset == tf2::native::QualityPreset::LowMemory;
+  demoRequest.captureProjectileModels = tf2::native::main_internal::g_cliProjectileModels;
   demoRequest.capturePlayerVisibility = tf2::native::main_internal::g_cliDeathVisibility;
   DemoSession demoSession{assets, cacheStatus, cacheDirectory, hashStatus,
     demoSha256, itemSchemaStatus, itemSchema, demoHeader, demoIndex, demoNetworkSummary,
@@ -8197,6 +8198,7 @@ bool outlineVertexExtent = false;
   std::vector<PreparedEntityMesh> staticPropMeshes;
   std::unordered_map<std::string, std::size_t> staticPropMeshByPath;
   std::unordered_set<std::string> mapNetworkModelPaths;
+  std::unordered_set<std::string> projectileModelPaths;
   std::size_t staticPropModelCandidates = 0;
   std::size_t staticPropModelsPrepared = 0;
   // The overlay's own bind-pose player meshes. Separate list so the world pass's
@@ -10624,6 +10626,14 @@ bool outlineVertexExtent = false;
         }
       }
       std::vector<std::pair<std::string, std::size_t>> rankedPaths(pathFrequency.begin(), pathFrequency.end());
+      for (const auto index : demoNetworkSummary.projectileModelIndices) {
+        const auto model = demoNetworkSummary.modelPrecache.find(index);
+        if (model == demoNetworkSummary.modelPrecache.end()) continue;
+        const auto path = tf2::native::normalizeModelPath(model->second);
+        if (projectileModelPaths.insert(path).second && !pathFrequency.count(path)) {
+          rankedPaths.emplace_back(path, 0);
+        }
+      }
       std::sort(rankedPaths.begin(), rankedPaths.end(), [](const auto& left, const auto& right) {
         if (left.second != right.second) return left.second > right.second;
         return left.first < right.first;
@@ -10668,8 +10678,10 @@ bool outlineVertexExtent = false;
       displayMap.staticPropsAvailable ? 1 : 0, displayMap.staticProps.size(),
       staticPropModelCandidates, staticPropModelsPrepared, renderer.mapStaticPropMeshCapacityLimit,
       displayMap.staticPropsReason.empty() ? "-" : displayMap.staticPropsReason.c_str());
-    traceFmt("map: model-bank networkCandidates=%zu modelsPrepared=%zu meshBudget=%zu",
-      mapNetworkModelPaths.size(), staticPropMeshes.size(), renderer.mapStaticPropMeshCapacityLimit);
+    traceFmt("map: model-bank networkCandidates=%zu modelsPrepared=%zu meshBudget=%zu projectileCandidates=%zu projectileRows=%zu projectileLimitTick=%d",
+      mapNetworkModelPaths.size(), staticPropMeshes.size(), renderer.mapStaticPropMeshCapacityLimit,
+      projectileModelPaths.size(), demoNetworkSummary.projectileModelRows,
+      demoNetworkSummary.projectileModelLimitTick);
     g_overlayPaintedModels = 0;
     g_overlayPaintedSlots = 0;
     g_staticPropPaintedModels = 0;
@@ -17133,6 +17145,43 @@ bool outlineVertexExtent = false;
           resolveLeafCube(matrix[3], matrix[7], matrix[11], draw);
           mapNetworkDraws.push_back(std::move(draw));
         }
+        if (sceneTickKnown && !idPassWithholdsProps
+            && (demoNetworkSummary.projectileModelLimitTick < 0
+                || sceneTick < demoNetworkSummary.projectileModelLimitTick)) {
+          for (const auto& entry : demoNetworkSummary.projectileModels) {
+            const auto& rows = entry.second;
+            const auto next = std::upper_bound(rows.begin(), rows.end(), sceneTick,
+              [](std::int32_t tick, const tf2::native::ProjectileModelSample& row) {
+                return tick < row.tick;
+              });
+            if (next == rows.begin()) continue;
+            const auto& sample = *std::prev(next);
+            if (sample.modelIndex == 0) continue;
+            const auto precache = demoNetworkSummary.modelPrecache.find(sample.modelIndex);
+            if (precache == demoNetworkSummary.modelPrecache.end()) continue;
+            const auto path = tf2::native::normalizeModelPath(precache->second);
+            const auto found = staticPropMeshByPath.find(path);
+            if (found == staticPropMeshByPath.end()) continue;
+            const auto& mesh = staticPropMeshes[found->second];
+            tf2::native::EntityModelDrawInstance draw;
+            draw.entityIndex = entry.first;
+            draw.cacheKey = mesh.cacheKey;
+            draw.mapStaticProp = true;
+            draw.sourceModelSpace = true;
+            draw.hasLocalMatrix = true;
+            std::copy(sample.matrix.begin(), sample.matrix.end(), draw.localPositionRows);
+            draw.body = sample.body;
+            draw.skinFamily = tf2::native::effectiveSkinFamily(
+              std::max(1u, mesh.skinFamilies.skinFamilyCount), sample.skin);
+            draw.color[0] = draw.color[1] = draw.color[2] = draw.color[3] = 1.0f;
+            const auto& matrix = sample.matrix;
+            resolveLeafCube(matrix[3], matrix[7], matrix[11], draw);
+            mapNetworkDraws.push_back(std::move(draw));
+            traceFmt("projectile: model entity=%u path=%s sceneTick=%d sampleTick=%d origin=%.2f,%.2f,%.2f",
+              static_cast<unsigned>(entry.first), path.c_str(), sceneTick, sample.tick,
+              matrix[3], matrix[7], matrix[11]);
+          }
+        }
         traceFmt("scene: mapModels observed=%zu submitted=%zu hidden=%zu missingMesh=%zu poseRefused=%zu",
           mapNetworkEntities.size(), mapNetworkDraws.size(), mapNetworkHidden, mapNetworkMissing, mapNetworkPoseRefused);
         if (idPassWithholdsProps) {
@@ -17853,6 +17902,8 @@ bool outlineVertexExtent = false;
         }
         for (const auto& instance : drawCandidates) {
           if (mapNetworkEntities.count(instance.entityIndex)) continue;
+          if (tf2::native::main_internal::g_cliProjectileModels
+              && tf2::native::isProjectileTrackClass(instance.className)) continue;
           if (!instance.transform.hasOrigin) continue;
           // T66 rule 1: a dead player left the candidate set above, at the tick
           // m_lifeState stopped being 0, so it can neither be drawn nor become the

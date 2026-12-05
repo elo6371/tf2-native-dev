@@ -130,6 +130,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         tf2::native::setEntityDormantEnabled(demoNetworkSummary, true);
       }
       demoNetworkSummary.entityHistoryLimits.archiveOnDisk = request.archiveEntityStatesOnDisk;
+      demoNetworkSummary.captureProjectileModels = request.captureProjectileModels;
       demoNetworkSummary.capturePlayerVisibility = request.capturePlayerVisibility;
       const double scanStartMs = traceNowMs();
       tf2::native::scanKnownDemoMessages(commandDemo, demoIndex, demoNetworkSummary);

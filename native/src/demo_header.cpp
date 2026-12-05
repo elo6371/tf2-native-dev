@@ -230,6 +230,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   // asked for the measurement. Zero-value limits (a caller that set nothing) still
   // resolve to the struct's own defaults, so the reset stays the default path.
   const ProjectileTrackLimits projectileTrackLimits = summary.projectileTrackLimits;
+  const bool captureProjectileModels = summary.captureProjectileModels;
   const bool capturePlayerVisibility = summary.capturePlayerVisibility;
   // N12-C: same rule, same reason, for the camera retention's limits. A caller
   // that sets enabled/maxSamples expects to keep them across this reset, and a
@@ -268,6 +269,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   summary = {};
   setParserBudgetRejectReason(nullptr);
   summary.projectileTrackLimits = projectileTrackLimits;
+  summary.captureProjectileModels = captureProjectileModels;
   summary.capturePlayerVisibility = capturePlayerVisibility;
   summary.cameraTrackLimits = cameraTrackLimits;
   summary.entityTransformLimits = entityTransformLimits;

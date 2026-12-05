@@ -402,6 +402,14 @@ struct EntityHistoryLimits {
 // in a few MB. The bound is enforced (dropped rows are counted) and reported,
 // not assumed.
 // ===========================================================================
+struct ProjectileModelSample {
+  std::int32_t tick = -1;
+  std::uint16_t modelIndex = 0;
+  std::uint32_t skin = 0;
+  std::uint32_t body = 0;
+  std::array<float, 12> matrix{};
+};
+
 enum class PlayerVisibility : std::uint8_t { Unknown, Alive, Hidden };
 
 struct PlayerVisibilitySample {
@@ -1202,6 +1210,14 @@ struct DemoNetworkSummary {
   // appendProjectileTrackSamples -- resolving the class name per entity per packet
   // was 727k string comparisons per packet.
   std::vector<std::uint8_t> projectileTrackClassMask;
+  // Model precache indices seen on projectile entities, including those deleted
+  // before the scan ends. The world pass binds each live entity's current index.
+  std::unordered_set<std::uint16_t> projectileModelIndices;
+  // Sparse changes per slot. A zero model closes the visible lifetime.
+  std::map<std::uint16_t, std::vector<ProjectileModelSample>> projectileModels;
+  std::size_t projectileModelRows = 0;
+  std::int32_t projectileModelLimitTick = -1;
+  bool captureProjectileModels = false;
   bool capturePlayerVisibility = false;
   std::map<std::uint16_t, std::vector<PlayerVisibilitySample>> playerVisibility;
   std::size_t playerVisibilityRows = 0;

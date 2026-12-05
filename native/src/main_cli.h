@@ -169,6 +169,7 @@ inline bool g_cliEntityInterpSpecified = false;
 inline bool g_cliEntityInterpTrace = false;
 // Explicit opt-in switches (identical in interactive & headless modes) kept off
 // by default until item-by-item A/B acceptance approves pixel baseline updates.
+inline bool g_cliProjectileModels = false;
 inline bool g_cliDeathVisibility = false;
 inline bool g_cliHideRagdolls = false;
 
@@ -978,6 +979,9 @@ inline const FlagSpec kFeatureFlagTable[] = {
   }},
   {L"--entity-interp-trace", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
     return parseOnOffCliFlag("--entity-interp-trace", g_cliEntityInterpTrace, arguments, argumentCount, i);
+  }},
+  {L"--projectile-models", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    return parseOnOffCliFlag("--projectile-models", g_cliProjectileModels, arguments, argumentCount, i);
   }},
   {L"--death-visibility", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
     return parseOnOffCliFlag("--death-visibility", g_cliDeathVisibility, arguments, argumentCount, i);

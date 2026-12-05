@@ -328,6 +328,7 @@ struct DemoSessionRequest {
   // historical confirm-after-open behaviour.
   bool confirmAfterOpen = true;
   bool archiveEntityStatesOnDisk = false;
+  bool captureProjectileModels = false;
   bool capturePlayerVisibility = false;
 };
 
