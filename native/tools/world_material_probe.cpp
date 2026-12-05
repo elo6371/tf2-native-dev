@@ -1922,25 +1922,30 @@ bool worldDrawSelfTest() {
   clipRequest.enabled = true;
   clipRequest.cameraCluster = 0;
   const auto clip = tf2::native::clipWorldTrianglesByVis(clipMap, clipMap.triangles,
-    clipRequest, kept, &keptIndices);
+    clipRequest, &kept, &keptIndices);
+  std::vector<std::size_t> gpuIndices;
+  const auto gpuClip = tf2::native::clipWorldTrianglesByVis(clipMap, clipMap.triangles,
+    clipRequest, nullptr, &gpuIndices);
   const bool clipHides = clip.state == WorldVisClipState::Active && clip.clipApplied
     && clip.inputTriangles == 6 && clip.outputTriangles == 4 && clip.hiddenTriangles == 2
     && clip.trianglesWithoutCluster == 0 && clip.cameraCluster == 0;
   // The indices are what the renderer turns into a draw list, so they are the
   // half of this that can be wrong while the counts are right.
-  const bool clipIndices = keptIndices.size() == kept.size() && keptIndices.size() == 4
+  const bool clipIndices = gpuIndices == keptIndices && gpuClip.reason == clip.reason
+    && gpuClip.outputTriangles == clip.outputTriangles
+    && keptIndices.size() == kept.size() && keptIndices.size() == 4
     && keptIndices[0] == 0 && keptIndices[1] == 1 && keptIndices[2] == 2 && keptIndices[3] == 3;
   clipRequest.cameraCluster = 2;
   std::vector<BspTriangle> keptFromTwo;
   const auto clipFromTwo = tf2::native::clipWorldTrianglesByVis(clipMap, clipMap.triangles,
-    clipRequest, keptFromTwo);
+    clipRequest, &keptFromTwo);
   const bool clipFollowsCamera = clipFromTwo.state == WorldVisClipState::Active
     && clipFromTwo.outputTriangles == 2 && clipFromTwo.hiddenTriangles == 4;
   clipRequest.enabled = false;
   std::vector<BspTriangle> keptWhenOff;
   std::vector<std::size_t> indicesWhenOff;
   const auto clipOff = tf2::native::clipWorldTrianglesByVis(clipMap, clipMap.triangles,
-    clipRequest, keptWhenOff, &indicesWhenOff);
+    clipRequest, &keptWhenOff, &indicesWhenOff);
   const bool clipDisabled = clipOff.state == WorldVisClipState::Disabled
     && !clipOff.clipApplied && clipOff.outputTriangles == 6 && keptWhenOff.size() == 6
     && indicesWhenOff.size() == 6;
@@ -1948,7 +1953,7 @@ bool worldDrawSelfTest() {
   clipRequest.cameraCluster = -1;
   std::vector<BspTriangle> keptNoCamera;
   const auto clipNoCamera = tf2::native::clipWorldTrianglesByVis(clipMap, clipMap.triangles,
-    clipRequest, keptNoCamera);
+    clipRequest, &keptNoCamera);
   const bool clipNeedsCamera = clipNoCamera.state == WorldVisClipState::Unavailable
     && !clipNoCamera.clipApplied && clipNoCamera.outputTriangles == 6
     && clipNoCamera.reason.find("no named cluster") != std::string::npos;
@@ -1959,7 +1964,7 @@ bool worldDrawSelfTest() {
   tf2::native::BspParser::parse(noVisBytes, noVisMap);
   std::vector<BspTriangle> keptNoPvs;
   const auto clipNoPvs = tf2::native::clipWorldTrianglesByVis(noVisMap, noVisMap.triangles,
-    clipRequest, keptNoPvs);
+    clipRequest, &keptNoPvs);
   const bool clipWithoutPvs = clipNoPvs.state == WorldVisClipState::Unavailable
     && !clipNoPvs.clipApplied && clipNoPvs.outputTriangles == noVisMap.triangles.size()
     && clipNoPvs.reason.find("no cluster pvs") != std::string::npos;

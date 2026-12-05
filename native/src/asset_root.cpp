@@ -195,7 +195,8 @@ std::filesystem::path AssetRoot::resolve(const std::filesystem::path& relative) 
 
 const VpkArchiveSet& AssetRoot::archives() const {
   if (!vpkArchives) {
-    vpkArchives = std::make_shared<const VpkArchiveSet>(VpkArchiveSet::openDirectory(tfDirectory));
+    vpkArchives = std::make_shared<const VpkArchiveSet>(
+      VpkArchiveSet::openDirectory(tfDirectory, mountedArchives));
   }
   return *vpkArchives;
 }

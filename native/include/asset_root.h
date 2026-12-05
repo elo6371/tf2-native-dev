@@ -8,6 +8,7 @@
 
 namespace tf2::native {
 
+class VpkArchive;
 class VpkArchiveSet;
 
 // AUTOCFG (owner 2026-12-03): where the startup tf root came from and which
@@ -37,6 +38,8 @@ StartupTfRootResolution resolveStartupTfRoot(
 
 struct AssetRoot {
   std::filesystem::path tfDirectory;
+  // Archives already mounted by the product before the model lookup cache opens.
+  std::vector<std::shared_ptr<const VpkArchive>> mountedArchives;
   // Filled on first use by archives(). Shared so that copies of AssetRoot stay
   // cheap and every lookup in one process reuses the same parsed directory
   // trees. See VpkArchiveSet for why re-opening them per lookup was fatal.

@@ -289,20 +289,25 @@ std::vector<std::uint8_t> VpkArchive::read(const std::string& path, std::string*
   return std::move(result.bytes);
 }
 
-VpkArchiveSet VpkArchiveSet::openDirectory(const std::filesystem::path& tfDirectory) {
+VpkArchiveSet VpkArchiveSet::openDirectory(const std::filesystem::path& tfDirectory,
+    const std::vector<std::shared_ptr<const VpkArchive>>& mounted) {
   VpkArchiveSet set;
-  std::error_code error;
-  const auto mount = [&set](const std::filesystem::path& directory) {
+  const auto mount = [&set, &mounted](const std::filesystem::path& directory) {
     std::error_code walkError;
     for (const auto& entry : std::filesystem::directory_iterator(directory, walkError)) {
       if (walkError) break;
       if (!entry.is_regular_file(walkError) || walkError) continue;
       const auto name = entry.path().filename().string();
       if (name.size() < 8 || name.substr(name.size() - 8) != "_dir.vpk") continue;
-      Held held;
-      held.path = entry.path();
-      if (!held.archive.open(held.path)) continue;
-      set.archives_.push_back(std::move(held));
+      const auto existing = std::find_if(mounted.begin(), mounted.end(), [&](const auto& archive) {
+        return archive && archive->directoryFile() == entry.path();
+      });
+      if (existing != mounted.end()) {
+        set.archives_.push_back(*existing);
+        continue;
+      }
+      auto archive = std::make_shared<VpkArchive>();
+      if (archive->open(entry.path())) set.archives_.push_back(std::move(archive));
     }
   };
   mount(tfDirectory);
@@ -319,20 +324,20 @@ VpkArchiveSet VpkArchiveSet::openDirectory(const std::filesystem::path& tfDirect
 void VpkArchiveSet::collectContaining(const std::string& normalizedPath,
     std::vector<std::filesystem::path>& out) const {
   for (const auto& held : archives_) {
-    if (held.archive.contains(normalizedPath)) out.push_back(held.path);
+    if (held->contains(normalizedPath)) out.push_back(held->directoryFile());
   }
 }
 
 const VpkArchive* VpkArchiveSet::find(const std::filesystem::path& archivePath) const {
   for (const auto& held : archives_) {
-    if (held.path == archivePath) return &held.archive;
+    if (held->directoryFile() == archivePath) return held.get();
   }
   return nullptr;
 }
 
 std::size_t VpkArchiveSet::totalEntryCount() const {
   std::size_t total = 0;
-  for (const auto& held : archives_) total += held.archive.entryCount();
+  for (const auto& held : archives_) total += held->entryCount();
   return total;
 }
 

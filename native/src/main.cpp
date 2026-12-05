@@ -9209,6 +9209,7 @@ bool outlineVertexExtent = false;
     auto baseSoundArchive = std::make_shared<tf2::native::VpkArchive>();
     const bool baseSoundMounted = baseSoundArchive->open(baseSoundPath);
     if (baseSoundMounted) soundArchives.push_back(std::move(baseSoundArchive));
+    assets.mountedArchives.assign(soundArchives.begin(), soundArchives.end());
     traceFmt("audio: base archive mounted=%d name=hl2_sound_misc_dir.vpk", baseSoundMounted ? 1 : 0);
     if (!mapPlan.nameUsable) {
       // Refused by name, before any store is touched. Reported as the refusal
@@ -13787,22 +13788,7 @@ bool outlineVertexExtent = false;
   // whatever the observer walked towards. So the decision is re-made whenever
   // the camera's cluster changes, and the frame that draws is the frame that
   // decided -- the reading below is emitted from there for the same reason.
-  std::vector<tf2::native::BspTriangle> worldVisKept;
   std::vector<std::size_t> worldVisKeptIndices;
-  // A cluster-only projection of map.triangles, index-aligned with it. The clip
-  // reads nothing but `cluster`, and handing it the real triangles would copy
-  // 200k materials (and their strings) every time the observer crossed a leaf.
-  // Built once, and asserted below to be the same length as the geometry it
-  // stands for.
-  std::vector<tf2::native::BspTriangle> worldVisProbe;
-  worldVisProbe.resize(displayMap.triangles.size());
-  for (std::size_t index = 0; index < displayMap.triangles.size(); ++index) {
-    worldVisProbe[index].cluster = displayMap.triangles[index].cluster;
-    // T82: the clip now tests every cluster the face carries, which it finds
-    // through this field. Copying only the cluster would leave the probe with no
-    // face and the clip would silently fall back to the one-cluster rule.
-    worldVisProbe[index].faceIndex = displayMap.triangles[index].faceIndex;
-  }
   int worldVisAppliedCluster = -2;
   bool worldDrawTraceEmitted = false;
   tf2::native::WorldVisClipReading worldVisReading;
@@ -13831,9 +13817,8 @@ bool outlineVertexExtent = false;
     tf2::native::WorldVisClipRequest request;
     request.enabled = true;
     request.cameraCluster = cameraCluster;
-    worldVisKeptIndices.clear();
-    worldVisReading = tf2::native::clipWorldTrianglesByVis(displayMap, worldVisProbe,
-      request, worldVisKept, &worldVisKeptIndices);
+    worldVisReading = tf2::native::clipWorldTrianglesByVis(displayMap, displayMap.triangles,
+      request, nullptr, &worldVisKeptIndices);
     tf2::native::WorldVisDrawList list;
     list.state = worldVisReading.state;
     list.applied = worldVisReading.clipApplied;

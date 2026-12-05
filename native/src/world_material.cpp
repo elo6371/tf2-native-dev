@@ -768,22 +768,19 @@ const char* worldVisClipStateName(WorldVisClipState state) {
 
 WorldVisClipReading clipWorldTrianglesByVis(const BspMap& map,
     const std::vector<BspTriangle>& input, const WorldVisClipRequest& request,
-    std::vector<BspTriangle>& output, std::vector<std::size_t>* keptIndices) {
+    std::vector<BspTriangle>* output, std::vector<std::size_t>* keptIndices) {
   WorldVisClipReading reading;
-  output.clear();
+  if (output) output->clear();
   if (keptIndices) keptIndices->clear();
   reading.inputTriangles = input.size();
   reading.cameraCluster = request.cameraCluster;
-  // Every early return copies the input through, because each of them means the
-  // clip did not run and a caller that draws what it was given then draws the
-  // whole map -- which is the behaviour the pass had before the clip existed.
   const auto keepEverything = [&]() {
-    output = input;
+    if (output) *output = input;
     if (keptIndices) {
       keptIndices->reserve(input.size());
       for (std::size_t index = 0; index < input.size(); ++index) keptIndices->push_back(index);
     }
-    reading.outputTriangles = output.size();
+    reading.outputTriangles = input.size();
     return reading;
   };
   if (!request.enabled) {
@@ -805,8 +802,13 @@ WorldVisClipReading clipWorldTrianglesByVis(const BspMap& map,
     reading.reason = "the camera is in no named cluster, so nothing can be hidden";
     return keepEverything();
   }
-  output.reserve(input.size());
+  if (output) output->reserve(input.size());
   if (keptIndices) keptIndices->reserve(input.size());
+  const auto keep = [&](std::size_t index) {
+    ++reading.outputTriangles;
+    if (output) output->push_back(input[index]);
+    if (keptIndices) keptIndices->push_back(index);
+  };
   for (std::size_t index = 0; index < input.size(); ++index) {
     const auto& triangle = input[index];
     if (triangle.cluster < 0) {
@@ -814,8 +816,7 @@ WorldVisClipReading clipWorldTrianglesByVis(const BspMap& map,
       // would be a claim the data does not support. Kept, and counted, so the
       // reading cannot inflate how much the clip actually did.
       ++reading.trianglesWithoutCluster;
-      output.push_back(triangle);
-      if (keptIndices) keptIndices->push_back(index);
+      keep(index);
       continue;
     }
     // T82: test every cluster the face carries, not just the first one. Source
@@ -841,15 +842,13 @@ WorldVisClipReading clipWorldTrianglesByVis(const BspMap& map,
     }
     if (visible) {
       if (clustersTested > 1) ++reading.trianglesRescuedByLaterCluster;
-      output.push_back(triangle);
-      if (keptIndices) keptIndices->push_back(index);
+      keep(index);
     } else {
       ++reading.hiddenTriangles;
     }
   }
   reading.state = WorldVisClipState::Active;
   reading.clipApplied = true;
-  reading.outputTriangles = output.size();
   reading.reason = "hid " + std::to_string(reading.hiddenTriangles) + " of "
     + std::to_string(reading.inputTriangles) + " triangles from cluster "
     + std::to_string(request.cameraCluster) + " ("

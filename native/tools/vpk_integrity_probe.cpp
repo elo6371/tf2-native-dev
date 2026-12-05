@@ -279,6 +279,19 @@ int main(int argc, char** argv) {
     const bool opened = archive.open(validInline, &reason);
     emitNumber("vpk.valid.inline.open", opened ? 1 : 0);
     if (!opened) fail("valid inline archive did not open", reason);
+    auto mounted = std::make_shared<tf2::native::VpkArchive>();
+    if (!mounted->open(validInline, &reason)) {
+      fail("mount inline archive for sharing", reason);
+    } else {
+      const auto set = tf2::native::VpkArchiveSet::openDirectory(outDirectory, {mounted});
+      const bool reused = set.find(validInline) == mounted.get();
+      emitNumber("vpk.valid.inline.reused", reused ? 1 : 0);
+      if (!reused) fail("inline archive index was reopened", "expected the mounted instance");
+      const auto* volume = set.find(validVolumeDir);
+      if (!volume || bytesToString(volume->read(resourcePath)) != volumeText) {
+        fail("unmounted volume missing from archive set", "expected directory discovery to read the volume");
+      }
+    }
     const auto entry = archive.readEntry(resourcePath);
     emit("vpk.valid.inline.bytes", bytesToString(entry.bytes));
     emit("vpk.valid.inline.store",

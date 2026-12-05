@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -38,6 +39,7 @@ public:
   std::vector<std::uint8_t> read(const std::string& path, std::string* error = nullptr) const;
   ReadResult readEntry(const std::string& path) const;
   std::size_t entryCount() const { return entries_.size(); }
+  const std::filesystem::path& directoryFile() const { return directoryFile_; }
 
 private:
   struct Entry {
@@ -72,7 +74,8 @@ private:
 // they took vpkArchives.front().
 class VpkArchiveSet {
 public:
-  static VpkArchiveSet openDirectory(const std::filesystem::path& tfDirectory);
+  static VpkArchiveSet openDirectory(const std::filesystem::path& tfDirectory,
+    const std::vector<std::shared_ptr<const VpkArchive>>& mounted = {});
   // Archive paths holding normalizedPath, appended in directory order.
   void collectContaining(const std::string& normalizedPath,
     std::vector<std::filesystem::path>& out) const;
@@ -82,11 +85,7 @@ public:
   std::size_t totalEntryCount() const;
 
 private:
-  struct Held {
-    std::filesystem::path path;
-    VpkArchive archive;
-  };
-  std::vector<Held> archives_;
+  std::vector<std::shared_ptr<const VpkArchive>> archives_;
 };
 
 } // namespace tf2::native

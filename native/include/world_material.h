@@ -658,15 +658,11 @@ struct WorldVisClipReading {
 // Per-triangle PVS clip. The PVS is a cluster-to-cluster bitmap, so a triangle
 // is hidden when its cluster exists and the camera's cluster cannot see it.
 //
-// `keptIndices` is optional and, when given, receives the input indices of the
-// triangles that survived, in order. It exists so a caller that already owns a
-// vertex buffer can build a draw list without re-deriving the decision: the
-// alternative -- a second function that reports visibility -- would be a second
-// implementation of the clip, and a gate that tests that one can pass while
-// this one is wrong.
+// Supply output for CPU geometry, or keptIndices for a draw list over an
+// existing vertex buffer. Both outputs preserve the order of the input.
 WorldVisClipReading clipWorldTrianglesByVis(const BspMap& map,
   const std::vector<BspTriangle>& input, const WorldVisClipRequest& request,
-  std::vector<BspTriangle>& output, std::vector<std::size_t>* keptIndices = nullptr);
+  std::vector<BspTriangle>* output, std::vector<std::size_t>* keptIndices = nullptr);
 
 // ---------------------------------------------------------------------------
 // 6. VIS clipping
