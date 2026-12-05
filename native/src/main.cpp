@@ -7100,7 +7100,9 @@ bool outlineVertexExtent = false;
   // names no file, its request reports `viewmodel was not found`, and if the
   // entity's model cannot be drawn either the pass draws nothing rather than some
   // other class's arms. An explicit --viewmodel (or the env path) still wins.
-  if (commandViewModel.empty() && tf2::native::main_internal::g_cliFirstPerson) {
+  const bool useFirstPersonEntityModel =
+    commandViewModel.empty() && tf2::native::main_internal::g_cliFirstPerson;
+  if (useFirstPersonEntityModel) {
     commandViewModel = L"models/weapons/c_models/first_person_entity_model.mdl";
     viewModelApplyAnimation = true;
     traceFmt("viewmodel: first-person on (entity model, animation applied, held off-player)");
@@ -11527,7 +11529,7 @@ bool outlineVertexExtent = false;
     }
     return true;
   };
-  const bool viewModelPreferMatchingGrip = interactivePlayback
+  const bool viewModelPreferMatchingGrip = (interactivePlayback || useFirstPersonEntityModel)
       && viewModelWeaponAttachMode == ViewModelWeaponAttachMode::Automatic;
   const bool viewModelResolveGrip = viewModelPreferMatchingGrip
       || viewModelWeaponAttachMode == ViewModelWeaponAttachMode::Bone;
@@ -21468,7 +21470,7 @@ bool outlineVertexExtent = false;
         tf2::native::AnimationSampleRequest timing;
         // An archived snapshot supplies the sequence and its start tick.
         // Sample that sequence at the current server tick as playback advances.
-        timing.tick = useObservedViewModel && sceneTickKnown && sceneTick >= resolvedSceneTick
+        timing.tick = sceneTickKnown && sceneTick >= resolvedSceneTick
           ? sceneTick : resolvedSceneTick;
         // The demo's own tick rate, not a constant: it is what turns a tick into
         // an animation cursor, and it varies with the recording.

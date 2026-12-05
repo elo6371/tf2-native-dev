@@ -637,9 +637,13 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   // the arms' depth mapping for nothing.
   const bool weaponBodyWillDraw = viewModelWeaponState_.enabled
     && viewModelWeaponVertexBuffer_.Get() != nullptr && viewModelWeaponVertexCount_ >= 3u;
+  const bool matchingGrip = weaponBodyWillDraw && viewModelWeaponState_.weaponPreferMatchingGrip
+    && viewModelState_.gripBoneValid && viewModelWeaponState_.gripBoneValid
+    && viewModelState_.gripBoneName == viewModelWeaponState_.gripBoneName;
+  const bool unifiedProjection = settings_.viewModelUnifiedProjection || matchingGrip;
   const ViewModelProjectionPlanes projectionPlanes = resolveViewModelProjectionPlanes(
     viewModelVerticalFov, radius, distance, weaponBodyWillDraw,
-    std::max(viewModelWeaponMeshRadius_, 1e-3f), settings_.viewModelUnifiedProjection);
+    std::max(viewModelWeaponMeshRadius_, 1e-3f), unifiedProjection);
   // N18 framing. The mesh centre is placed at a chosen point ON THE PANE, not on
   // the eye's forward axis: a first-person weapon belongs in the lower right
   // corner, and that is a statement about the picture, not about the model. The
@@ -679,7 +683,23 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     + frameRight_[2] * rightOffset + frameUp_[2] * downOffset;
   viewModelPlacementTarget_ = { targetX, targetY, targetZ };
   const auto placement = translation34(targetX - centerX, targetY - centerY, targetZ - centerZ);
-  const auto world = multiply34(placement, attachmentHand);
+  auto world = multiply34(placement, attachmentHand);
+  if (matchingGrip) {
+    // Source viewmodel axes are forward, left, up. The LH view's right
+    // column corresponds to Source's left before the projection flip.
+    const float handSign = viewModelState_.leftHand ? -1.0f : 1.0f;
+    const auto& view = frameView_.m;
+    world = {
+      view[0][2], handSign * view[0][0], view[0][1], frameEye_[0],
+      view[1][2], handSign * view[1][0], view[1][1], frameEye_[1],
+      view[2][2], handSign * view[2][0], view[2][1], frameEye_[2],
+    };
+    viewModelPlacementTarget_ = {
+      world[0] * cx + world[1] * cy + world[2] * cz + world[3],
+      world[4] * cx + world[5] * cy + world[6] * cz + world[7],
+      world[8] * cx + world[9] * cy + world[10] * cz + world[11],
+    };
+  }
   // N18 P2: publish the arms' own world matrix and the grip frames this state
   // carried, for the weapon body pass that runs later in this same draw. The
   // framing placement is already folded into `world`, so the body inherits the
@@ -1016,14 +1036,12 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     // bone (a model with no `weapon_bone` carries none); otherwise the
     // attachment placement stays and the reading says `bone-missing`, rather
     // than letting a body drawn at the model origin pass for a bone-placed one.
-    if (viewModelWeaponState_.weaponPreferMatchingGrip
-        && viewModelArmsWorldValid_ && viewModelArmGripBoneValid_
-        && viewModelWeaponState_.gripBoneValid
-        && viewModelGripBoneName_ == viewModelWeaponState_.gripBoneName) {
+    if (matchingGrip && viewModelArmsWorldValid_ && viewModelArmGripBoneValid_) {
       // A rigid mesh's bind-space vertices must enter the weapon's own bone
       // space before they can follow the animated bone with the same name.
       const auto gripWorld = multiply34(viewModelArmsWorld_, viewModelArmGripBoneWorld_);
       weaponWorld = multiply34(gripWorld, viewModelWeaponState_.gripBoneInverseBind);
+      viewModelGripArmsWorld_ = {gripWorld[3], gripWorld[7], gripWorld[11]};
       viewModelWeaponAttachSource_ = "bone-bind";
     } else if (viewModelWeaponState_.weaponAttachBone) {
       if (viewModelArmsWorldValid_ && viewModelArmGripBoneValid_) {
@@ -1041,14 +1059,6 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     // "not measured", not as "zero".
     viewModelWeaponAttachWorld_ = {
       weaponWorld[3], weaponWorld[7], weaponWorld[11] };
-    if (viewModelArmsWorldValid_ && viewModelArmGripHandValid_) {
-      const auto gripHandWorld = multiply34(viewModelArmsWorld_, viewModelArmGripHandWorld_);
-      const float attachDx = viewModelWeaponAttachWorld_[0] - gripHandWorld[3];
-      const float attachDy = viewModelWeaponAttachWorld_[1] - gripHandWorld[7];
-      const float attachDz = viewModelWeaponAttachWorld_[2] - gripHandWorld[11];
-      viewModelWeaponAttachHandDistance_ =
-        std::sqrt(attachDx * attachDx + attachDy * attachDy + attachDz * attachDz);
-    }
     // The same anchor through the finished placement: the measured grip. It is
     // read back rather than assumed, so a regression in the placement above shows
     // up here as a non-zero residual instead of hiding.
@@ -1059,6 +1069,18 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
         + weaponWorld[6] * weaponAnchorModel[2] + weaponWorld[7],
       weaponWorld[8] * weaponAnchorModel[0] + weaponWorld[9] * weaponAnchorModel[1]
         + weaponWorld[10] * weaponAnchorModel[2] + weaponWorld[11] };
+    if (matchingGrip) {
+      const auto& bind = viewModelWeaponState_.gripBoneWorld;
+      const auto weaponGrip = multiply34(weaponWorld, bind);
+      viewModelGripWeaponWorld_ = {weaponGrip[3], weaponGrip[7], weaponGrip[11]};
+    }
+    if (viewModelArmsWorldValid_ && viewModelArmGripHandValid_) {
+      const auto handWorld = multiply34(viewModelArmsWorld_, viewModelArmGripHandWorld_);
+      const float dx = viewModelGripWeaponWorld_[0] - handWorld[3];
+      const float dy = viewModelGripWeaponWorld_[1] - handWorld[7];
+      const float dz = viewModelGripWeaponWorld_[2] - handWorld[11];
+      viewModelWeaponAttachHandDistance_ = std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
     {
       const float gripDx = viewModelGripArmsWorld_[0] - viewModelGripWeaponWorld_[0];
       const float gripDy = viewModelGripArmsWorld_[1] - viewModelGripWeaponWorld_[1];
@@ -1080,7 +1102,6 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     // CA-04 applies to whichever angle is used: the setting is horizontal at 4:3
     // while `viewModelSourceFov` is on, and the unified path already carries the
     // arms' converted angle.
-    const bool unifiedProjection = settings_.viewModelUnifiedProjection;
     const float weaponVerticalFov = unifiedProjection
       ? projectionPlanes.verticalFov
       : (settings_.viewModelSourceFov
@@ -1235,7 +1256,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       static_cast<double>(viewModelState_.fov),
       static_cast<double>(viewModelProjection_[0]),
       settings_.viewModelSourceFov ? "sourceHorizontalFovToVertical" : "identity",
-      settings_.viewModelUnifiedProjection ? 1 : 0,
+      unifiedProjection ? 1 : 0,
       bodyDrew ? 1 : 0,
       static_cast<double>(armsNear), static_cast<double>(armsFar),
       static_cast<double>(weaponNear), static_cast<double>(weaponFar),
