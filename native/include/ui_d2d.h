@@ -333,7 +333,15 @@ struct WorkspaceLayout {
   // the three is invalid when the client is too short to hold it, and the
   // painter then leaves that part out instead of drawing a sliver: a strip with
   // no room for a tick axis is worse than no strip.
+  UiRectF viewport;
   UiRectF playerPanel;
+  UiRectF anomalyPanel;
+  UiRectF anomalyList;
+  UiRectF reviewButton;
+  UiRectF transport;
+  UiRectF playButton;
+  UiRectF volumeButtons[3]{};
+  UiRectF cameraButtons[3]{};
   UiRectF reviewBar;
   UiRectF strip;
   // The launcher button, at the right end of the bar. It is the last rect the
@@ -380,6 +388,10 @@ struct D2dWorkspaceInput {
   // serverToEntryOffset, exactly as the HUD compositions do.
   std::int32_t playheadPlaybackTick = -1;
   std::int32_t followedEntity = -1;
+  int anomalyScroll = 0;
+  int volumePercent = 0;
+  bool muted = false;
+  CameraMode cameraMode = CameraMode::FirstPerson;
 };
 
 struct D2dWorkspaceModel {
@@ -387,6 +399,12 @@ struct D2dWorkspaceModel {
   TimelineHudStrip strip;  // composed in CLIENT pixels, placed inside layout.strip
   TimelineReviewOverlay review;  // placed in layout.reviewBar when the banner draws
   std::vector<D2dPlayerRow> players;
+  std::vector<TimelineHudAnomaly> visibleAnomalies;
+  int firstAnomaly = 0;
+  int maxAnomalyScroll = 0;
+  int volumePercent = 0;
+  bool muted = false;
+  CameraMode cameraMode = CameraMode::FirstPerson;
   std::int32_t followedEntity = -1;
   // The strip reports server ticks; playback runs on entry ticks. Carrying the
   // report's own offset keeps the conversion beside the geometry it belongs to.
@@ -408,6 +426,11 @@ enum class D2dWorkspaceHitKind {
   ReviewButton,  // index = the TimelineReviewButton index
   PlayerRow,     // index = the row position in D2dWorkspaceModel::players
   ReturnButton,  // the top-bar button that goes back to the launcher
+  PlayButton,
+  VolumeButton,
+  CameraButton,
+  ReviewStart,
+  AnomalyRow,
 };
 
 struct D2dWorkspaceHit {
@@ -485,6 +508,10 @@ struct D2dRuntimeCallbacks {
   // Plain toggle: open the review at the current tick, or stop it. The product
   // keeps the seek offset and the anomaly list, so the shell only asks.
   void (*toggleReview)(void* user) = nullptr;
+  void (*togglePlayback)(void* user) = nullptr;
+  void (*changeVolume)(void* user, int deltaPercent) = nullptr;
+  void (*setCameraMode)(void* user, CameraMode mode) = nullptr;
+  void (*activateAnomaly)(void* user, int index) = nullptr;
 };
 
 class D2dShellRuntime {

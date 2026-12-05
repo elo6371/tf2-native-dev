@@ -1805,7 +1805,9 @@ void hudSetTimelineAnomalies(const std::vector<tf2::native::TimelineHudAnomaly>&
 }
 
 void hudSetTimelineMotionCensus(const tf2::native::DemoMotionCensus& census) {
-  g_hudTimelineCensus = census;
+  g_hudTimelineCensus.playerSpans = census.playerSpans;
+  g_hudTimelineCensus.lifeEdges = census.lifeEdges;
+  g_hudTimelineCensus.turnRates = census.turnRates;
   g_hudTimelineCensusValid = true;
   // A new census invalidates the derived view, not the selection: the anomaly list came
   // from its own setter and that one already cleared the focus.

@@ -1618,7 +1618,9 @@ public:
   // The bookmark store keeps the box-space focus; a gate that wants to say "the
   // camera is where the demo eye is" needs the map-space answer.
   bool cameraEyeMapWorld(float& x, float& y, float& z) const;
+  bool cameraPoseMapWorld(float (&eye)[3], float& pitch, float& yaw) const;
   bool draw(float clearRed, float clearGreen, float clearBlue);
+  bool draw(float clearRed, float clearGreen, float clearBlue, const RECT* viewport);
   // D2D step 2 (owner 2026-12-03): the UI shell's pre-present hook. It runs on
   // the last pane of a frame, after every world/HUD pass and before the capture
   // and Present. The renderer unbinds its render target and flushes first, and
@@ -2569,7 +2571,8 @@ private:
   // paneCount 1; drawSplit() once per pane. paneCount is a parameter rather than
   // a member read so a call cannot see a count from a different frame.
   bool drawPaneInternal(float clearRed, float clearGreen, float clearBlue,
-                        std::uint32_t paneIndex, std::uint32_t paneCount);
+                        std::uint32_t paneIndex, std::uint32_t paneCount,
+                        const RECT* sceneViewport = nullptr);
   // Copy the orbit/observer members into paneCameras_[0] at frame start.
   void syncPrimaryPaneCamera();
   void drawHudPass();

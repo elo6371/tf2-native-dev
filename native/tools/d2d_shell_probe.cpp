@@ -574,6 +574,12 @@ void checkWorkspace() {
     check(almostEqual(layout.strip.h, tf2::native::kTimelineStripHeight * scale),
       "the strip keeps its own height");
     check(layout.playerPanel.valid(), "the player column is placed");
+    check(layout.viewport.valid() && layout.viewport.inside(layout.client)
+        && noOverlap(layout.viewport, layout.playerPanel) && noOverlap(layout.viewport, layout.strip),
+      "the scene has its own viewport beside the players and above the tracks");
+    check(layout.playButton.valid() && layout.playButton.inside(layout.transport)
+        && noOverlap(layout.transport, layout.strip),
+      "the play button is in a separate row above the tracks");
     check(noOverlap(layout.playerPanel, layout.topBar)
         || layout.playerPanel.y >= layout.topBar.bottom() - 0.01f,
       "the player column sits below the bar");
@@ -583,6 +589,9 @@ void checkWorkspace() {
     D2dWorkspaceInput input;
     input.timeline = timeline;
     input.playheadPlaybackTick = 2000;
+    input.volumePercent = 40;
+    input.muted = true;
+    input.anomalies = {{0, 2030, 2040}, {1, 2050, 2051}};
     input.players = {D2dPlayerRow{1, 2, 1, 125, 125, true, "alpha"},
       D2dPlayerRow{2, 3, 5, 80, 125, true, "beta"}};
     D2dWorkspaceModel model;
@@ -594,6 +603,35 @@ void checkWorkspace() {
     check(almostEqual(model.strip.x, layout.strip.x),
       "the composed strip lands on the layout's own band");
     check(model.players.size() == 2u, "the model carries the player rows");
+    for (int index = 0; index < 3; ++index) {
+      const auto& button = layout.cameraButtons[index];
+      check(button.valid() && button.inside(layout.topBar)
+          && noOverlap(button, layout.hint) && noOverlap(button, layout.returnButton),
+        "the camera control fits in the top bar");
+      const auto cameraHit = tf2::native::hitTestWorkspace(layout, model,
+        button.x + 1.0f, button.y + 1.0f);
+      check(cameraHit.kind == tf2::native::D2dWorkspaceHitKind::CameraButton
+          && cameraHit.index == index, "each camera button selects its own mode");
+    }
+    check(model.volumePercent == 40 && model.muted, "the workspace reads the transport audio settings");
+    for (int index = 0; index < 3; ++index) {
+      const auto& button = layout.volumeButtons[index];
+      check(button.valid() && button.inside(layout.transport)
+          && noOverlap(button, layout.playButton), "volume controls fit beside play");
+      const auto hit = tf2::native::hitTestWorkspace(layout, model, button.x + 1.0f, button.y + 1.0f);
+      check(hit.kind == tf2::native::D2dWorkspaceHitKind::VolumeButton
+          && hit.index == index, "each volume control has its own hit target");
+    }
+    check(layout.anomalyList.inside(layout.anomalyPanel) && model.visibleAnomalies.size() == 2u,
+      "the sidebar displays anomaly rows alongside the scene");
+    const auto anomalyHit = tf2::native::hitTestWorkspace(layout, model,
+      layout.anomalyList.x + 1.0f, layout.anomalyList.y + 1.0f);
+    check(anomalyHit.kind == tf2::native::D2dWorkspaceHitKind::AnomalyRow && anomalyHit.index == 0,
+      "the sidebar anomaly points to the corresponding source row");
+    const auto reviewHit = tf2::native::hitTestWorkspace(layout, model,
+      layout.reviewButton.x + 1.0f, layout.reviewButton.y + 1.0f);
+    check(reviewHit.kind == tf2::native::D2dWorkspaceHitKind::ReviewStart,
+      "the sidebar review button is actionable");
 
     // A click on the playhead's own cell must answer with the tick it paints.
     const auto strip = model.strip;

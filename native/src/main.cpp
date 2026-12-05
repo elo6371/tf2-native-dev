@@ -199,6 +199,8 @@ const char* g_d2dShellModeReason = "d2d-default";
 // only run after the window is shown, so the pointer is live by then. The roots
 // are copies because the request's references must outlive the click.
 DemoSession* g_d2dDemoSession = nullptr;
+bool g_d2dRelaunchAudioDisabled = false;
+bool g_d2dRelaunchLowMemory = false;
 std::vector<std::filesystem::path> g_d2dTfCandidates;
 std::filesystem::path g_d2dRequestedTfRoot;
 std::filesystem::path g_d2dFallbackTfRoot;
@@ -578,6 +580,16 @@ std::int32_t choosePlayerAnimationSequence(
 // T51: the HUD row's own ids. Chosen above the base block (4110+) rather than
 // interleaved with it, so a later base control cannot collide with one of these.
 bool g_orbiting = false;
+bool g_workspaceFreeDrag = false;
+bool g_workspaceCameraEnabled = false;
+struct WorkspaceCameraPose {
+  float eye[3]{};
+  float pitch = 0.0f;
+  float yaw = 0.0f;
+  bool valid = false;
+};
+WorkspaceCameraPose g_workspaceFreeCamera;
+float g_workspaceDemoAngles[2]{};
 POINT g_lastMouse{};
 
 // T54: the logs panel's startup options. Parsed in the main argument loop and
@@ -813,7 +825,7 @@ bool cycleActivePaneCameraMode(std::uint32_t nowMs) {
     return true;
   }
   if (!g_cameraMode.spacePress(nowMs)) return false;
-  if (g_cameraMode.mode() != CameraMode::FirstPerson && g_renderer) {
+  if (!g_workspaceCameraEnabled && g_cameraMode.mode() != CameraMode::FirstPerson && g_renderer) {
     // Leaving first-person must release the demo eye immediately, not at the next
     // scene tick, or the orbit would fight a stale observer view for one frame.
     g_renderer->clearObserverDemoView();
@@ -3103,6 +3115,8 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
   // that re-stated it would keep the launcher coupled to a switch the product no
   // longer needs -- and would break the moment the default is renamed.
   commandLine += L"\"";
+  if (g_d2dRelaunchAudioDisabled) commandLine += L" --audio-disabled";
+  if (g_d2dRelaunchLowMemory) commandLine += L" --quality low-memory";
   STARTUPINFOW startupInfo{};
   startupInfo.cb = sizeof(startupInfo);
   PROCESS_INFORMATION processInfo{};
@@ -3192,6 +3206,11 @@ bool d2dActivateRowCallback(void*, std::size_t index) {
 // player column are composed by the pure timeline composers in the shell; this is
 // where the product hands over what they need, from the same state the HUD uses.
 void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
+  input.cameraMode = g_cameraMode.mode();
+  if (g_nativeUi) {
+    input.volumePercent = static_cast<int>(g_nativeUi->volume() * 100.0f + 0.5f);
+    input.muted = g_nativeUi->muted();
+  }
   input.timeline = tf2::native::main_internal::uiShellMatchTimeline();
   input.anomalies = tf2::native::main_internal::hudTimelineAnomalies();
   input.focus = tf2::native::main_internal::hudTimelineFocus();
@@ -3236,6 +3255,48 @@ bool d2dSeekTickCallback(void*, std::int32_t playbackTick) {
     static_cast<int>(playbackTick), accepted ? 1 : 0,
     static_cast<int>(g_playback.tick));
   return accepted;
+}
+
+void d2dSetCameraModeCallback(void*, tf2::native::CameraMode mode) {
+  g_cameraMode.setMode(mode);
+}
+
+void d2dChangeVolumeCallback(void*, int deltaPercent) {
+  if (!g_nativeUi) return;
+  if (deltaPercent == 0) {
+    g_nativeUi->toggleMute();
+    return;
+  }
+  const int current = static_cast<int>(g_nativeUi->volume() * 100.0f + 0.5f);
+  if (g_nativeUi->muted()) g_nativeUi->toggleMute();
+  g_nativeUi->setVolume(static_cast<float>(std::clamp(current + deltaPercent, 0, 100)) / 100.0f);
+}
+
+void d2dTogglePlaybackCallback(void*) {
+  if (!g_playback.enabled) return;
+  tf2::native::PlaybackRequest request;
+  request.kind = tf2::native::PlaybackRequestKind::SetPaused;
+  request.paused = !g_playback.paused;
+  request.source = "d2d-transport";
+  applyPlaybackRequest(request);
+}
+
+void d2dActivateWorkspaceAnomaly(void*, int index) {
+  if (!g_playback.enabled || index < 0) return;
+  const auto& anomalies = tf2::native::main_internal::hudTimelineAnomalies();
+  if (static_cast<std::size_t>(index) >= anomalies.size()) return;
+  const auto& anomaly = anomalies[static_cast<std::size_t>(index)];
+  const auto leadTicks = static_cast<std::int32_t>(g_playback.tickRate * 3.0);
+  const auto playbackTick = (std::max)(std::int32_t{0},
+    anomaly.startTick - g_timelineReviewOffset - leadTicks);
+  if (!d2dSeekTickCallback(nullptr, playbackTick)) return;
+  tf2::native::main_internal::hudSetTimelineFocusIndex(index);
+  if (anomaly.entity >= 0) g_spectateManualTarget = anomaly.entity;
+  tf2::native::PlaybackRequest resume;
+  resume.kind = tf2::native::PlaybackRequestKind::SetPaused;
+  resume.paused = false;
+  resume.source = "d2d-workspace-anomaly";
+  applyPlaybackRequest(resume);
 }
 
 void d2dFollowEntityCallback(void*, std::int32_t entity) {
@@ -3292,6 +3353,7 @@ void d2dCloseWindowCallback(void*) {
 void d2dPrePresentCallback(void*, ID3D11Device* device,
     ID3D11DeviceContext* context, IDXGISwapChain* swapChain,
     unsigned width, unsigned height) {
+  if (windowFullscreen()) return;
   static tf2::native::ShellStage lastLoggedStage = tf2::native::ShellStage::Startup;
   static int d2dPrePresentCalls = 0;
   const tf2::native::ShellStage stage = g_d2dRuntime.stage();
@@ -3667,7 +3729,30 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   // D2D step 2: the startup shell owns mouse/keyboard input only while the
   // controller is not in the player screen. In every other mode the runtime is
   // disabled and this returns false without touching the existing routing.
-  if (g_d2dRuntime.handleMessage(window, message, wParam, lParam)) return 0;
+  const bool releaseFreeDrag = g_workspaceFreeDrag && message == WM_LBUTTONUP;
+  if (!releaseFreeDrag && !windowFullscreen()
+      && g_d2dRuntime.handleMessage(window, message, wParam, lParam)) return 0;
+  if (!windowFullscreen() && g_d2dRuntime.enabled()
+      && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace
+      && (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP
+          || message == WM_LBUTTONDBLCLK || message == WM_RBUTTONDOWN
+          || message == WM_RBUTTONUP || message == WM_RBUTTONDBLCLK
+          || message == WM_MOUSEWHEEL)) {
+    RECT client{};
+    if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
+      const auto layout = tf2::native::computeWorkspaceLayout(
+        static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
+        static_cast<float>(GetDpiForWindow(window)) / 96.0f);
+      POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+      if (message == WM_MOUSEWHEEL) ScreenToClient(window, &point);
+      const bool capturedRelease = (message == WM_RBUTTONUP || message == WM_LBUTTONUP)
+        && GetCapture() == window;
+      if (layout.viewport.valid() && !capturedRelease
+          && !layout.viewport.contains(static_cast<float>(point.x), static_cast<float>(point.y))) {
+        return 0;
+      }
+    }
+  }
   switch (message) {
   case WM_SIZE:
     if (g_renderer) g_renderer->resize(LOWORD(lParam), HIWORD(lParam));
@@ -3708,6 +3793,19 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   }
   case WM_LBUTTONDOWN:
   case WM_LBUTTONUP:
+    if (g_workspaceFreeDrag && message == WM_LBUTTONUP) {
+      g_workspaceFreeDrag = false;
+      if (GetCapture() == window) ReleaseCapture();
+      return 0;
+    }
+    if (message == WM_LBUTTONDOWN && g_workspaceCameraEnabled && !windowFullscreen()
+        && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace
+        && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
+      g_workspaceFreeDrag = true;
+      g_lastMouse = {static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+      SetCapture(window);
+      return 0;
+    }
     // T54: the panel's splitter. Consumed only when the press landed on the
     // splitter, so ordinary left clicks still reach the default procedure.
     if (tf2::native::logsPanelMouse(window, message, wParam, lParam)) return 0;
@@ -3853,6 +3951,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       requestPlayerSwitch(true, "mouse-left", nullptr);
     }
     return DefWindowProcW(window, message, wParam, lParam);
+  case WM_CAPTURECHANGED:
+    g_workspaceFreeDrag = false;
+    g_orbiting = false;
+    return 0;
   case WM_RBUTTONDOWN:
     g_orbiting = true;
     g_lastMouse = POINT{static_cast<int>(static_cast<short>(LOWORD(lParam))), static_cast<int>(static_cast<short>(HIWORD(lParam)))};
@@ -3868,6 +3970,15 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (mouseClickEnd(1, lParam)) requestPlayerSwitch(false, "mouse-right", nullptr);
     return 0;
   case WM_MOUSEMOVE:
+    if (g_workspaceFreeDrag) {
+      const POINT current{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+      g_workspaceFreeCamera.yaw = std::remainder(g_workspaceFreeCamera.yaw
+        - static_cast<float>(current.x - g_lastMouse.x) * 0.18f, 360.0f);
+      g_workspaceFreeCamera.pitch = std::clamp(g_workspaceFreeCamera.pitch
+        + static_cast<float>(current.y - g_lastMouse.y) * 0.18f, -89.0f, 89.0f);
+      g_lastMouse = current;
+      return 0;
+    }
     // T54: a splitter drag owns the mouse until the button comes up.
     if (tf2::native::logsPanelMouse(window, message, wParam, lParam)) return 0;
     tf2::native::main_internal::notifyUiShellFullscreenMouseMove(
@@ -4350,21 +4461,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       request.fromKeyboard = true;
       request.textFieldFocused = g_textFieldFocused;
       applyPlaybackRequest(request);
-    } else if (wParam == VK_SPACE && g_playback.enabled) {
-      // SPACE is the camera cycle key now; P owns pause (see the 'P' arm
-      // below). One edge press advances the mode; a second press inside the
-      // controller's double-click window jumps to free-look. The controller
-      // is pure, so the window is a number a gate measures, not a feeling.
+    } else if (wParam == VK_SPACE && g_playback.enabled && windowFullscreen()) {
       if (cycleActivePaneCameraMode(static_cast<std::uint32_t>(GetTickCount64()))) {
         updateNativeUiControls(window);
       }
-    } else if (wParam == 'P' && g_playback.enabled) {
-      // Pause moved from SPACE to P (T4): the pause toggle and the camera
-      // cycle no longer share a key.
+    } else if (g_playback.enabled && (wParam == VK_SPACE || wParam == 'P')) {
       tf2::native::PlaybackRequest request;
       request.kind = tf2::native::PlaybackRequestKind::SetPaused;
+      g_pauseKey.paused = g_playback.paused;
       request.paused = g_pauseKey.toggle();
-      request.source = "key-p";
+      request.source = wParam == VK_SPACE ? "key-space" : "key-p";
       request.fromKeyboard = true;
       request.textFieldFocused = g_textFieldFocused;
       applyPlaybackRequest(request);
@@ -4925,6 +5031,10 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     callbacks.followEntity = &d2dFollowEntityCallback;
     callbacks.reviewAction = &d2dReviewActionCallback;
     callbacks.toggleReview = &d2dToggleReviewCallback;
+    callbacks.togglePlayback = &d2dTogglePlaybackCallback;
+    callbacks.changeVolume = &d2dChangeVolumeCallback;
+    callbacks.setCameraMode = &d2dSetCameraModeCallback;
+    callbacks.activateAnomaly = &d2dActivateWorkspaceAnomaly;
     g_d2dRuntime.enable(callbacks, window);
   }
   // T54: the logs panel is attached AFTER the argument loop, not here. Attached
@@ -5758,7 +5868,11 @@ bool outlineVertexExtent = false;
         if (i + 1 < argumentCount) g_uiListClickCli = static_cast<int>(wcstol(arguments[++i], nullptr, 10));
         continue;
       }
-      if (wcscmp(arguments[i], L"--audio-disabled") == 0) { audioDisabled = true; continue; }
+      if (wcscmp(arguments[i], L"--audio-disabled") == 0) {
+        audioDisabled = true;
+        g_d2dRelaunchAudioDisabled = true;
+        continue;
+      }
       // GATE-T62-2 R1 (2026-11-26): chase camera switches are consumed here,
       // before the else-if ladder. The ladder already sits at MSVC's block-nesting
       // limit (C1061; same reason as the D-23 flags above), so the two switches
@@ -7519,6 +7633,7 @@ bool outlineVertexExtent = false;
   // replaced RenderSettings wholesale cannot drop the value, and before anything
   // uploads, so the world's plan is the first reader. 0 = derive from the adapter.
   renderer.setAtlasBudgetMib(textureBudgetMibGiven ? textureBudgetMibValue : 0);
+  g_d2dRelaunchLowMemory = persistent.render.preset == tf2::native::QualityPreset::LowMemory;
   // C2: apply --world-fov once, here -- the settings are in and nothing has drawn
   // yet. The clamp lives with the setter, so 10 is reported as 40 rather than
   // silently kept.
@@ -7597,6 +7712,7 @@ bool outlineVertexExtent = false;
   tf2::native::EntityInterpIndex g_entityInterpIndex;
   tf2::native::EntityInterpLimits g_entityInterpLimits;
   const bool interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
+  g_workspaceCameraEnabled = interactivePlayback && g_d2dShellMode && !g_debugCamera && !g_chaseCamera;
   const bool analysisScanEnabled = analysisScanRequested || interactivePlayback;
   tf2::native::WearableSlotCapture wearableSlotCapture;
   DemoSessionRequest demoRequest{commandDemo, candidates, commandTfRoot,
@@ -10634,7 +10750,7 @@ bool outlineVertexExtent = false;
   g_playback.enabled = demoHeader.valid;
   g_playback.endTick = std::max<std::int32_t>(0, demoHeader.ticks);
   g_playback.tick = 0;
-  g_playback.paused = startPaused;
+  g_playback.paused = startPaused || (interactivePlayback && g_d2dShellMode);
   if (playbackSpeed > 0.0) {
     // 64x is the ceiling on purpose: the loop steps ONE tick at a time, so a
     // larger multiplier only makes each drawn frame span more ticks without
@@ -15686,6 +15802,8 @@ bool outlineVertexExtent = false;
   std::int32_t lastAudioTick = -1;
   std::uint64_t lastAudioSeeks = 0;
   std::int32_t lastSceneTick = -1;
+  std::int32_t lastWorkspaceChaseTick = -1;
+  std::int32_t lastWorkspaceChaseTarget = -1;
   bool lastReverse = false;
   bool lastPaused = false;
   std::vector<tf2::native::EntityState> currentEntityStates;
@@ -16007,7 +16125,9 @@ bool outlineVertexExtent = false;
         float listenerX = 0.0f, listenerY = 0.0f, listenerZ = 0.25f;
         const char* listenerSource = "none";
         bool listenerValid = false;
-        if (g_scenePovEye.hasOrigin && std::isfinite(g_scenePovEye.eye[0])
+        if (g_cameraDemoViewUsable && !g_debugCamera && !chaseCameraActive()
+            && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
+            && g_scenePovEye.hasOrigin && std::isfinite(g_scenePovEye.eye[0])
             && std::isfinite(g_scenePovEye.eye[1]) && std::isfinite(g_scenePovEye.eye[2])) {
           listenerX = g_scenePovEye.eye[0];
           listenerY = g_scenePovEye.eye[1];
@@ -16092,6 +16212,21 @@ bool outlineVertexExtent = false;
         (g_debugCamera || chaseCameraActive())
         ? tf2::native::CameraMode::FreeLook : g_cameraMode.mode();
       if (pendingCameraMode != g_frameAppliedCameraMode) {
+        if (g_workspaceCameraEnabled && pendingCameraMode == tf2::native::CameraMode::FreeLook) {
+          g_workspaceFreeCamera.valid = renderer.cameraPoseMapWorld(g_workspaceFreeCamera.eye,
+            g_workspaceFreeCamera.pitch, g_workspaceFreeCamera.yaw);
+        }
+        if (g_workspaceCameraEnabled) {
+          lastSceneTick = -1;
+          g_chaseCameraState = {};
+          g_chaseCameraHasPose = false;
+          lastWorkspaceChaseTick = -1;
+          lastWorkspaceChaseTarget = -1;
+          if (g_workspaceFreeDrag) {
+            g_workspaceFreeDrag = false;
+            if (GetCapture() == window) ReleaseCapture();
+          }
+        }
         // Same transition rule as the tick-side block: entering any mode other
         // than first-person drops the demo view, which is the only thing that
         // makes the orbit pose the drawn lens.
@@ -16451,6 +16586,8 @@ bool outlineVertexExtent = false;
         cameraEyeX = g_scenePovEye.eye[0];
         cameraEyeY = g_scenePovEye.eye[1];
         cameraEyeZ = g_scenePovEye.eye[2];
+        g_workspaceDemoAngles[0] = observerView.angles[0];
+        g_workspaceDemoAngles[1] = observerView.angles[1];
       }
       // N18-B step 2: deciding this where the CAMERA is decided (the relay block
       // near the end of the frame) put the hide after the draw list had already
@@ -21517,6 +21654,55 @@ bool outlineVertexExtent = false;
       // Everything between the scene tick and this line can clear the demo
       // view, so the diagnostic pose is re-stated immediately before the draw.
       if (g_renderer) applyDiagnosticView(*g_renderer);
+      if (g_workspaceCameraEnabled && g_cameraMode.mode() == tf2::native::CameraMode::ThirdPerson) {
+        const auto target = g_spectateDirector.targetIndex();
+        if (lastWorkspaceChaseTick != g_playback.tick || lastWorkspaceChaseTarget != target) {
+          lastWorkspaceChaseTick = g_playback.tick;
+          lastWorkspaceChaseTarget = target;
+          float targetEye[3]{};
+          float angles[2]{};
+          bool resolved = false;
+          if (g_cameraDemoViewUsable && g_scenePovEye.hasOrigin) {
+            resolved = true;
+            std::copy_n(g_scenePovEye.eye, 3, targetEye);
+            std::copy_n(g_workspaceDemoAngles, 2, angles);
+          } else if (g_spectateDirector.focusValid() && target >= 0) {
+            float focus[3]{};
+            g_spectateDirector.focus(focus);
+            resolved = placeSpectatorView(renderer, currentEntityStates, target, focus,
+              targetEye, angles, demoNetworkSummary, g_sceneResolvedServerTick);
+          }
+          applyChaseCamera(renderer, targetEye, resolved, angles[0], angles[1],
+            g_sceneResolvedServerTick, target, -1, "workspace");
+        }
+        g_spectateCameraHiddenEntity = -1;
+        if (g_chaseCameraHasPose) {
+          renderer.setObserverDemoViewWorld(g_chaseCameraEye[0], g_chaseCameraEye[1],
+            g_chaseCameraEye[2], g_chaseCameraPitch, g_chaseCameraYaw);
+        } else {
+          renderer.setObserverOrbitDistanceWorld(kSpectateOrbitWorldUnits);
+        }
+      }
+      if (g_workspaceCameraEnabled && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
+        auto& camera = g_workspaceFreeCamera;
+        if (!camera.valid) camera.valid = renderer.cameraPoseMapWorld(camera.eye, camera.pitch, camera.yaw);
+        if (camera.valid) {
+          auto keyDown = [](int key) { return (GetAsyncKeyState(key) & 0x8000) ? 1 : 0; };
+          if (!windowFullscreen() && GetForegroundWindow() == window && !isTextFieldFocused()) {
+            const int forward = keyDown('W') - keyDown('S');
+            const int right = keyDown('D') - keyDown('A');
+            constexpr float radiansPerDegree = 3.14159265358979323846f / 180.0f;
+            const float pitch = camera.pitch * radiansPerDegree;
+            const float yaw = camera.yaw * radiansPerDegree;
+            const float distance = (keyDown(VK_SHIFT) ? 1050.0f : 320.0f)
+              * static_cast<float>(elapsed) * (forward != 0 && right != 0 ? 0.70710678f : 1.0f);
+            camera.eye[0] += distance * (forward * std::cos(pitch) * std::cos(yaw) + right * std::sin(yaw));
+            camera.eye[1] += distance * (forward * std::cos(pitch) * std::sin(yaw) - right * std::cos(yaw));
+            camera.eye[2] -= distance * forward * std::sin(pitch);
+          }
+          renderer.setObserverDemoViewWorld(camera.eye[0], camera.eye[1], camera.eye[2], camera.pitch, camera.yaw);
+        }
+      }
       // T52 (2026-11-02): a --world-depth frame clears to black. The depth view
       // writes one scalar into R, G and B, so every non-grey pixel in a real
       // capture was the tinted clear colour showing through where the world drew
@@ -21559,9 +21745,26 @@ bool outlineVertexExtent = false;
       }
       firstPersonGate(renderer);
       gameplayFxFirstPerson(renderer);
+      RECT workspaceViewport{};
+      const RECT* sceneViewport = nullptr;
+      if (interactivePlayback && !windowFullscreen()
+          && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
+        RECT client{};
+        if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
+          const auto layout = tf2::native::computeWorkspaceLayout(
+            static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
+            static_cast<float>(GetDpiForWindow(window)) / 96.0f);
+          if (layout.viewport.valid()) {
+            workspaceViewport = {static_cast<LONG>(layout.viewport.x),
+              static_cast<LONG>(layout.viewport.y), static_cast<LONG>(layout.viewport.right()),
+              static_cast<LONG>(layout.viewport.bottom())};
+            sceneViewport = &workspaceViewport;
+          }
+        }
+      }
       const bool drewFrame = g_renderer && (paneSplit
         ? renderer.drawSplit(clearR, clearG, clearB)
-        : renderer.draw(clearR, clearG, clearB));
+        : renderer.draw(clearR, clearG, clearB, sceneViewport));
       if (drewFrame) {
         ++renderedFrames;
         // T54: the responsiveness reading, taken where a FRAME exists. The

@@ -203,10 +203,11 @@ bool Renderer::setOrbitPose(float focusX, float focusY, float focusZ,
 
 bool Renderer::cameraEyeMapWorld(float& x, float& y, float& z) const {
   if (observerDemoView_) {
-    // A demo view already stores its eye in the box; convert that one back
-    // rather than reading the demo degrees, so one direction of conversion is
-    // used for both camera kinds.
-    return observerFocusMapWorld(x, y, z);
+    if (!std::isfinite(worldHorizontalScale_) || worldHorizontalScale_ <= 0.0f) return false;
+    x = observerDemoEyeX_ / worldHorizontalScale_ + worldCenterX_;
+    y = observerDemoEyeY_ / worldHorizontalScale_ + worldCenterY_;
+    z = (observerDemoEyeZ_ - 0.1f) / worldHorizontalScale_ + worldMinZ_;
+    return std::isfinite(x) && std::isfinite(y) && std::isfinite(z);
   }
   if (!observerFocusValid_ || !std::isfinite(cameraYaw_) || !std::isfinite(cameraPitch_)
       || !std::isfinite(cameraDistance_) || !std::isfinite(worldHorizontalScale_)
@@ -225,6 +226,14 @@ bool Renderer::cameraEyeMapWorld(float& x, float& y, float& z) const {
   y = (boxY - 0.0f) / worldHorizontalScale_ + worldCenterY_;
   z = (boxZ - 0.1f) / worldHorizontalScale_ + worldMinZ_;
   return std::isfinite(x) && std::isfinite(y) && std::isfinite(z);
+}
+
+bool Renderer::cameraPoseMapWorld(float (&eye)[3], float& pitch, float& yaw) const {
+  if (!cameraEyeMapWorld(eye[0], eye[1], eye[2])) return false;
+  constexpr float degreesPerRadian = 180.0f / 3.14159265358979323846f;
+  pitch = observerDemoView_ ? observerDemoPitchDeg_ : cameraPitch_ * degreesPerRadian;
+  yaw = observerDemoView_ ? observerDemoYawDeg_ : cameraYaw_ * degreesPerRadian + 180.0f;
+  return std::isfinite(pitch) && std::isfinite(yaw);
 }
 
 } // namespace tf2::native

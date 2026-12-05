@@ -226,10 +226,14 @@ ModelLightingConstantsData Renderer::buildModelLightingConstants() const {
 }
 
 bool Renderer::draw(float clearRed, float clearGreen, float clearBlue) {
+  return draw(clearRed, clearGreen, clearBlue, nullptr);
+}
+
+bool Renderer::draw(float clearRed, float clearGreen, float clearBlue, const RECT* viewport) {
   paneCountThisDraw_ = 1;
   paneIndexThisDraw_ = 0;
   syncPrimaryPaneCamera();
-  return drawPaneInternal(clearRed, clearGreen, clearBlue, 0, 1);
+  return drawPaneInternal(clearRed, clearGreen, clearBlue, 0, 1, viewport);
 }
 
 // U4 step 2b: two panes, one surface, one clock. The panes are composed by
@@ -389,7 +393,8 @@ void Renderer::zoomPaneCamera(std::uint32_t pane, float delta) {
 }
 
 bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlue,
-                                std::uint32_t paneIndex, std::uint32_t paneCount) {
+                                std::uint32_t paneIndex, std::uint32_t paneCount,
+                                const RECT* sceneViewport) {
   if (!context_ || !target_ || !swapChain_) return false;
   // The back-buffer rectangle this pane owns: the whole surface in a single-pane
   // frame, half of it in a split (the remainder goes to the right pane, so an odd
@@ -398,7 +403,15 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   std::uint32_t paneY = 0;
   std::uint32_t paneWidth = width_;
   std::uint32_t paneHeight = height_;
-  if (paneCount > 1u && paneLayout_ == PaneLayout::Pip) {
+  if (sceneViewport && sceneViewport->left >= 0 && sceneViewport->top >= 0
+      && sceneViewport->left < sceneViewport->right && sceneViewport->top < sceneViewport->bottom
+      && static_cast<std::uint32_t>(sceneViewport->right) <= width_
+      && static_cast<std::uint32_t>(sceneViewport->bottom) <= height_) {
+    paneX = static_cast<std::uint32_t>(sceneViewport->left);
+    paneY = static_cast<std::uint32_t>(sceneViewport->top);
+    paneWidth = static_cast<std::uint32_t>(sceneViewport->right - sceneViewport->left);
+    paneHeight = static_cast<std::uint32_t>(sceneViewport->bottom - sceneViewport->top);
+  } else if (paneCount > 1u && paneLayout_ == PaneLayout::Pip) {
     // N16: picture in picture. Pane 0 keeps the whole surface; every later pane
     // is an inset over it -- here the bottom-right corner, three tenths of the
     // client in each direction, one part in sixteen of the client away from the
