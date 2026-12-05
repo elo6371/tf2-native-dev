@@ -863,12 +863,8 @@ int wmain(int argc, wchar_t** argv) {
     firstPath += 2;
   }
 
-  // N12-C step 3 evidence: --props <entityIndex> dumps every property the engine
-  // actually put in the LIVE entity table for that index, sorted by name, with the
-  // stored type and values. The camera row builder reads the SAME table, so this is
-  // the only honest way to learn which names this engine sends: a guessed alias
-  // ("m_vecViewOffset_Z", "m_vecViewOffset2", ...) would miss silently and the
-  // flags counter would still read zero without saying why.
+  // --props <entityIndex> reads the final entity table, or the retained table
+  // at or before --snapshot when both options are supplied.
   int propsEntity = -1;
   if (scan && firstPath + 1 < argc && std::wstring(argv[firstPath]) == L"--props") {
     wchar_t* end = nullptr;
@@ -2602,7 +2598,16 @@ int wmain(int argc, wchar_t** argv) {
         }
       }
       if (propsEntity >= 0) {
-        const auto& table = summary.entityStates;
+        std::vector<tf2::native::EntityState> snapshot;
+        if (snapshotTick >= 0) {
+          std::int32_t resolvedTick = snapshotTick;
+          const auto status = tf2::native::queryEntitySnapshotAtOrBeforeTick(
+            summary, snapshotTick, snapshot, &resolvedTick);
+          propsDumpText += "props-at\trequested\t" + std::to_string(snapshotTick)
+            + "\tstatus\t" + std::to_string(static_cast<int>(status))
+            + "\tresolved\t" + std::to_string(snapshot.empty() ? -1 : resolvedTick) + "\n";
+        }
+        const auto& table = snapshotTick >= 0 ? snapshot : summary.entityStates;
         if (static_cast<std::size_t>(propsEntity) < table.size()) {
           const tf2::native::EntityState& state = table[static_cast<std::size_t>(propsEntity)];
           std::set<std::string> names;

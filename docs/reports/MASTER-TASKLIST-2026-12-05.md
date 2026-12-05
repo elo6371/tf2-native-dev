@@ -11,7 +11,7 @@ Windows 原生 TF2 Demo 播放与复盘工具。使用 C++、D3D11 与 D2D，从
 | 项目 | 状态 |
 |---|---|
 | 开发工作树 | `D:/TF2_Native_Worktrees/t117-merge`，分支 `task/merge-all` |
-| 本轮代码提交 | `37514d2545071d257f34a9fb457efff663243f77`，父提交 `fd46e4b5`，15 个源码和探针文件，本地分支相对本地远程跟踪引用领先 25 笔 |
+| 本轮代码提交 | `37514d25` 第一人称、开镜和地图摆放，`02581ef2` Spy 副手与动画缓存，`bf583bd3` VPK 共享及地图可见性内存优化，`0f4a0229` 音频声道更新回退 |
 | 工作树 | `native/src/main.cpp` 仍有进任务前已有的行序调整，单独保留；未跟踪日志等本地资料另存 |
 | 产品与探针 | 定向构建目录 `.scratch/t117-audio-clean-EJ0Mt0/build`，产品 `tf2_demo_native.exe`，探针 `demo_open_probe.exe`、`model_pose_probe.exe` |
 | 录像 | `E:/demo测试/koth_bagel_rc11/POV/testdemo111.dem`，SHA-256 `19554a89b8a0d1a7671a1e6fa79ed44c632a5477496e7225ded04dac7032360c` |
@@ -49,7 +49,7 @@ Windows 原生 TF2 Demo 播放与复盘工具。使用 C++、D3D11 与 D2D，从
 
 ### P0 · 第一人称还原与用户复验
 
-- [ ] **Spy 隐身表与左轮。** 先用 `demo_open_probe` 在 `660/900` 对应服务器 tick 核对玩家条件、两路 ViewModel 持有者、模型和可见性，追 Source 的 `tf_weapon_invis.cpp`、`tf_player_shared.cpp`、`baseviewmodel_shared.cpp`。分别按同一 tick 选主手和副手，处理隐身表的左手握骨、切出、待机和收起，验收隐身期间左轮按游戏规则隐藏。为左轮开火、换弹找独立 POV 片段，优先短录像或专录，记录实际模型序列与首末帧。此录像里 `c_spy_arms` 的 `4=fire`、`5=reload`、`6=reload2` 没出现在左轮时间线内。其他录像的限时扫描超时，不能据此判断这些录像无动作。
+- [ ] **Spy 隐身表与左轮。** 副手本身已接入并通过空槽、隐藏、同屏、自由视角和回跳验收，见第 6 节。剩余项包括和原版同机位核对动画、怀表切出与收起、第三人称与切换观察目标、隐身过程中主武器的显示条件，以及未隐身左轮开火和换弹。优先短 POV 或专录，记录序列名与首末帧。当前录像的左轮时间线只出现 `2/3`。
 - [ ] **榴弹弹巢。** 看 `tf_weapon_grenadelauncher.cpp::UpdateBarrelMovement` 和 `ViewModelAttachmentBlending`。先普查 `m_iCurrentTube/m_iGoalTube` 和变化 tick，再按录像时钟复现原版旋转曲线。只更新 `procedural_chamber` 及其子骨骼，保留第 `10444` 帧已经验证的手、弹、枪对齐。验收开火后换管、循环完成和倒退跳转。
 - [ ] **动作覆盖与时间线边界。** 验证 PVS 离开、实体槽复用、独立武器实体更新、同序列 parity 重启、稀疏行上限、循环结束及非循环停末帧。用 Source 的 `c_baseviewmodel.cpp` 和 `baseviewmodel_shared.cpp` 定义时钟。覆盖 9 职业的切出、待机、开火、换弹，给默认扳手以外的武器分别留证。保留士兵雷神火箭发射器原本可见的左臂。同步查开镜退镜过渡、Classic 镜框、换目标、分屏和画中画。
 - [ ] **人体动作与死亡。** 对当前分支核对 `animation_binding.cpp`、`pose_accumulate`、Source `bone_setup.cpp` 与 `tf_playeranimstate.cpp`。逐项验证 delta aim、二维网格、骨骼权重、gesture、脚速和步幅、蹲跳与落地。对照游戏验证身体倒置、平移、步频过快和死亡残留，确保配饰和第三人称武器按同名骨骼绑定，收起的副武器不会出现在脚下。优先复用当前解码、混合和时间线接口。
@@ -81,13 +81,34 @@ Windows 原生 TF2 Demo 播放与复盘工具。使用 C++、D3D11 与 D2D，从
 
 定向构建通过。`demo_open_probe --scan --snapshot <服务器 tick> --viewmodel-census <demo>` 现可读产品稀疏时间线的 `vm-at-tick`，包含 ViewModel 槽位、持有者、序列、模型和 `EF_NODRAW`。以下样本的副手是实体槽 217、ViewModel index 1。
 
-| 播放 tick | 服务器 tick | 录像里的副手 | 下步验收 |
+| 播放 tick | 服务器 tick | 录像里的副手 | 产品验收 |
 |---|---|---|---|
-| 660 | 2766 | 空槽 | 核对原版同帧，保持空槽的语义 |
-| 900 | 3006 | `v_watch_pocket_spy.mdl`，`EF_NODRAW=1` | 核对怀表的真正可见区间和原版同帧 |
-| 1408 | 3514 | `v_watch_spy.mdl`，`EF_NODRAW=0`，序列 1；主手另有左轮 | 用这一帧验收两路同屏，再验收隐藏、切换目标和回跳 |
+| 660 | 2766 | 空槽 | 截图无副手 |
+| 900 | 3006 | `v_watch_pocket_spy.mdl`，`EF_NODRAW=1` | 截图无副手 |
+| 1408 | 3514 | `v_watch_spy.mdl`，`EF_NODRAW=0`，序列 1；主手另有左轮 | 左轮、腕表同屏。腕表 `idle 40/61`，26 根骨骼、2 个材质段、10707 顶点 |
+| 1492 | 3598 | 腕表 `idle 10/61` | 武器切换后可回跳到 1408，前后截图 SHA-256 相同 |
 
-证据见 `.scratch/t117-switch-regression-e29YK1/spy-offhand-flags-{2766,3006,3514}.log`。后续按 Source 的 `CTFWeaponInvis::SetWeaponVisible` 接渲染，副手独立取样，遵守录像的 `EF_NODRAW`。本次完成诊断与字段保留，副手绘制和左轮开火/换弹像素验收仍待完成。
+副手由独立录像时间线取样，沿用同一第一人称相机、深度和材质缓存。取样查 `spy-offhand-flags-{2766,3006,3514}.log`，验收查 `offhand-camera.txt`、`offhand-seek-cache.trace` 和配套 `.stdout`。自由视角和空槽、隐藏对照都完成了截帧。切到 1492 曾触发 `0xC0000005`，切枪状态保留了动画绑定指针，而旧动画缓存使用会搬迁元素的 `std::vector`。改为 `std::deque` 后，同一脚本完成回跳和自由视角切换。正控截图见 [Spy 腕表与左轮](../../.scratch/t117-switch-regression-e29YK1/offhand-forward-1408.png)。
+
+### 低内存档实测
+
+| 改动 | 证据 |
+|---|---|
+| VPK 索引复用 | 地图与音频挂载的 VPK 与模型查询共享同一索引，原有查询顺序保留。探针 10 个格式用例通过，实装抽样 180/180，`memory-vpk-before.bmp` 和 `memory-vpk-after.bmp` 哈希一致 |
+| 地图可见性筛选 | 使用 BSP 原有三角形读取簇信息，仅产出索引，去掉两份完整三角形容器。探针 `visClipIndices=true`，`memory-pvs-before.bmp` 和 `memory-pvs-after.bmp` 哈希一致 |
+| PVS 同帧短测 | `koth_bagel_rc11`、静音、相同低内存设置，100 ms 进程采样。工作集峰值 `555565056 → 525361152 B`，私有字节峰值 `938029056 → 899936256 B`，原始数据见 `memory-pvs-{before,after}.samples.csv` |
+| 75 秒实速冒烟 | PVS 改动后、音频改动前，静音播放到 tick 4395，峰值工作集 `501899264 B`，峰值私有内存 `899190784 B`，结束前分别为 `481550336 B` 和 `887812096 B`。记录见 `memory-audio-realtime.samples.csv`。采样到时由脚本停止进程 |
+| 性能目标 | 200 MB 与多小时稳定性均待验收，下一轮按快照、地图 CPU 数据、GPU 上传、播放中的新增资源分段量测 |
+
+### 音频声道更新
+
+Source 的 `snd_dma.cpp::S_StartDynamicSound` 在改音量或音高找不到活动声道时启动样本，停止命令仍直接返回。播放器原来无条件返回，丢掉了应启动的音频。`sound_timeline_census_probe --self-test` 新增两条断言，修复前 `33/35`，修复后 `35/35`。现有活动声道仍原地更新，也继续通过停止、静音和恢复检查。
+
+相同录像和设置在播放 tick `4395` 均读到 102 条事件，到达静音输出端的数量从 18 增至 41。继续到 tick `24000`，音频游标跟上播放，501 条已处理，372 条到达静音输出端，`missing=23` 包含 20 条空间不可闻。证据在 `audio-channel-{before,after,late}.trace`。实际扬声器输出、原版音质对照和设备恢复仍待验收。源码参考 [TF2 声道启动逻辑](https://github.com/OthmanAba/TeamFortress2/blob/1b81dded673d49adebf4d0958e52236ecc28a956/tf2_src/engine/audio/private/snd_dma.cpp#L5088)。
+
+### 榴弹弹巢实测
+
+探针可用 `demo_open_probe --scan --snapshot 12550 --props 289 <demo>` 查看留存实体。输出给出实际快照 tick，便于核对是否采到了动作。该请求解析到服务器 tick `12508`，武器实体 289 的 `DT_WeaponGrenadeLauncher.m_iCurrentTube=4`，最后写入 `12245`，`m_iGoalTube=4`，最后写入 `12227`。请求 `12380/12700/13380` 同样读到 `4 → 4`。留 `10444` 做换弹对齐对照。接下来从两次属性写入间找开火正控，核对 Source 的 0.2666 秒 Hermite 曲线及 `procedural_chamber` 局部旋转，再验收切换前后和回跳。
 
 ### 重跑示例
 
