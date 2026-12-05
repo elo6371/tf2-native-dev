@@ -800,6 +800,8 @@ public:
   static const char* leafAmbientModeName(BspLeafAmbientMode mode);
   // Decodes one raw VBSP lump (supporting uncompressed and "LZMA"-packed lumps)
   // using the same LzmaDecode path BspParser::parse uses.
+  // Keeps the pakfile and both world-light lumps needed after map preparation.
+  static bool retainRuntimeLumps(std::vector<std::uint8_t>& fileBytes);
   static bool decodeLumpBytes(const std::vector<std::uint8_t>& fileBytes,
     int lumpIndex, std::vector<std::uint8_t>& outBytes, std::string* error = nullptr);
   // task-37/LT-2: decode the compiled world light list into records, preferring

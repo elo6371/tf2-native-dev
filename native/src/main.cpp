@@ -138,6 +138,7 @@
 using namespace tf2::native::main_internal;
 
 #include <Windows.h>
+#include <Psapi.h>
 #include <commctrl.h>
 #include <commdlg.h>
 #include <bcrypt.h>
@@ -6323,6 +6324,9 @@ bool outlineVertexExtent = false;
         if (wcscmp(arguments[++i], L"standard") == 0) {
           persistent.render = tf2::native::RenderSettings::fromPreset(
             tf2::native::QualityPreset::Standard);
+        } else if (wcscmp(arguments[i], L"low-memory") == 0) {
+          persistent.render = tf2::native::RenderSettings::fromPreset(
+            tf2::native::QualityPreset::LowMemory);
         } else if (wcscmp(arguments[i], L"performance") == 0) {
           persistent.render = tf2::native::RenderSettings::fromPreset(
             tf2::native::QualityPreset::Performance);
@@ -7056,7 +7060,7 @@ bool outlineVertexExtent = false;
     persistent.textureMipBiasGiven = true;
     traceFmt("texture: mipBias=%d source=--texture-mip-bias preset=%s",
       persistent.render.textureMipBias,
-      persistent.render.preset == tf2::native::QualityPreset::Standard ? "standard" : "performance");
+      tf2::native::qualityPresetName(persistent.render.preset));
   }
   if (textureAtlasMaxGiven) {
     persistent.render.textureAtlasMax = textureAtlasMaxValue;
@@ -7592,9 +7596,8 @@ bool outlineVertexExtent = false;
   tf2::native::DemoNetworkSummary demoNetworkSummary;
   tf2::native::EntityInterpIndex g_entityInterpIndex;
   tf2::native::EntityInterpLimits g_entityInterpLimits;
-  tf2::native::DemoTickAuditCapture demoTickAuditCapture;
-  const bool analysisScanEnabled = analysisScanRequested
-      || (cameraScriptPath.empty() && !hiddenWindow && captureTick < 0);
+  const bool interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
+  const bool analysisScanEnabled = analysisScanRequested || interactivePlayback;
   tf2::native::WearableSlotCapture wearableSlotCapture;
   DemoSessionRequest demoRequest{commandDemo, candidates, commandTfRoot,
     persistent.tfRoot, nativeUi, g_timelineReview, g_timelineReviewOffset,
@@ -7603,9 +7606,11 @@ bool outlineVertexExtent = false;
     tf2::native::main_internal::g_cliEntityInterp,
     tf2::native::main_internal::g_cliEntityInterpTrace,
     resultsSelectCli, g_cliHudReview, g_cliHudTimelineFocus};
+  demoRequest.archiveEntityStatesOnDisk = interactivePlayback
+    || persistent.render.preset == tf2::native::QualityPreset::LowMemory;
   DemoSession demoSession{assets, cacheStatus, cacheDirectory, hashStatus,
     demoSha256, itemSchemaStatus, itemSchema, demoHeader, demoIndex, demoNetworkSummary,
-    g_entityInterpIndex, g_entityInterpLimits, demoTickAuditCapture, wearableSlotCapture,
+    g_entityInterpIndex, g_entityInterpLimits, wearableSlotCapture,
     modelLooseHits, modelVpkHits, modelUnknownPaths, itemSchemaHits, itemSchemaMisses};
   // D2D step 3: the startup window re-opens through this same session object, so
   // the analysis scan and the playback binding see the product's one set of
@@ -8291,7 +8296,15 @@ bool outlineVertexExtent = false;
     }
     auto classRequests = tf2::native::ModelLoader::buildRenderRequests(
       assets, classFallbacks, itemSchema.get(), nullptr);
-    std::vector<tf2::native::ModelRenderRequest> meshSource = modelRenderRequests;
+    // Scene lookup needs the request identity and resolution, while mesh
+    // preparation owns the geometry and its source files.
+    std::vector<tf2::native::ModelRenderRequest> meshSource;
+    meshSource.reserve(modelRenderRequests.size());
+    for (auto& request : modelRenderRequests) {
+      auto inspection = std::exchange(request.inspection, {});
+      meshSource.push_back(request);
+      meshSource.back().inspection = std::move(inspection);
+    }
     meshSource.insert(meshSource.end(), classRequests.begin(), classRequests.end());
     // T85 P0: LAYER A IS A BUDGET, NOT A FIRST-COME-FIRST-SERVED CUT.
     //
@@ -8679,13 +8692,49 @@ bool outlineVertexExtent = false;
   // pakfile-only `$bumpmap` VTFs came back missing for exactly that reason,
   // while a reader that owns the bytes (the probe) found all 44. The owner
   // below is the fix; `mapPakfileBytes` is what the chain and the scan use.
-  std::shared_ptr<const std::vector<std::uint8_t>> mapPakfileBytes;
+  std::shared_ptr<std::vector<std::uint8_t>> mapPakfileBytes;
   std::unordered_map<std::string, std::vector<std::uint8_t>> materialVtfCache;
+  const bool measureResourceMemory = std::getenv("TF2_NATIVE_MEMORY_TRACE") != nullptr;
+  const auto traceResourceMemory = [&](const char* stage) {
+    if (!measureResourceMemory) return;
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    counters.cb = sizeof(counters);
+    if (!K32GetProcessMemoryInfo(GetCurrentProcess(),
+          reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters))) {
+      traceFmt("memory: stage=%s status=unavailable", stage);
+      return;
+    }
+    std::size_t cachedBytes = 0;
+    for (const auto& entry : materialVtfCache) cachedBytes += entry.second.capacity();
+    traceFmt("memory: stage=%s privateBytes=%zu workingSetBytes=%zu peakWorkingSetBytes=%zu vtfCacheBytes=%zu",
+        stage, static_cast<std::size_t>(counters.PrivateUsage),
+        static_cast<std::size_t>(counters.WorkingSetSize),
+        static_cast<std::size_t>(counters.PeakWorkingSetSize), cachedBytes);
+  };
+  traceResourceMemory("before-map-assets");
   const auto readMaterialVtf = [&](const std::string& path) -> const std::vector<std::uint8_t>& {
     auto found = materialVtfCache.find(path);
     if (found != materialVtfCache.end()) return found->second;
     auto looked = assetChain.lookup(path);
     return materialVtfCache.emplace(path, std::move(looked.bytes)).first->second;
+  };
+  const auto decodeModelVtf = [&](const std::vector<std::uint8_t>& bytes,
+      UINT& width, UINT& height, std::size_t* sourcePixels = nullptr,
+      std::size_t* decodedPixels = nullptr) -> std::vector<std::uint8_t> {
+    tf2::native::VtfTexture texture;
+    if (bytes.empty() || !texture.parse(bytes)) return {};
+    const auto& header = texture.header();
+    width = header.width;
+    height = header.height;
+    if (renderer.settings().preset != tf2::native::QualityPreset::LowMemory) {
+      return texture.decodeRgba(bytes);
+    }
+    auto rgba = texture.decodeRgbaAtMost(bytes, 128u, width, height);
+    if (!rgba.empty() && sourcePixels && decodedPixels) {
+      *sourcePixels += static_cast<std::size_t>(header.width) * header.height;
+      *decodedPixels += static_cast<std::size_t>(width) * height;
+    }
+    return rgba;
   };
   // T83 B1: THE ATTACH'S OWN MESH SOURCE, built on demand.
   //
@@ -8730,20 +8779,19 @@ bool outlineVertexExtent = false;
       return false;
     }
     std::size_t painted = 0;
+    const bool lowMemoryAttachment = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
     for (const auto& paintedSlot : prepared.paintedSlots) {
-      const auto& paintedVtf = readMaterialVtf(paintedSlot.vtfPath);
-      tf2::native::VtfTexture paintedTexture;
-      std::vector<std::uint8_t> paintedRgba;
-      if (paintedVtf.empty() || !paintedTexture.parse(paintedVtf)
-          || (paintedRgba = paintedTexture.decodeRgba(paintedVtf)).empty()) {
+      const auto paintedVtf = assetChain.lookup(paintedSlot.vtfPath).bytes;
+      UINT width = 0, height = 0;
+      const auto paintedRgba = decodeModelVtf(paintedVtf, width, height);
+      if (paintedRgba.empty()) {
         traceFmt("attach: texture result=decode-failed key=%s slot=%u family=%u path=%s",
           prepared.cacheKey.c_str(), paintedSlot.materialSlot, paintedSlot.skinFamily,
           paintedSlot.vtfPath.c_str());
         continue;
       }
       if (!renderer.uploadEntityModelTexture(prepared.cacheKey, paintedSlot.materialSlot,
-            paintedSlot.skinFamily, paintedRgba, paintedTexture.header().width,
-            paintedTexture.header().height)) {
+            paintedSlot.skinFamily, paintedRgba, width, height)) {
         traceFmt("attach: texture result=refused key=%s slot=%u family=%u lastError=0x%08lX",
           prepared.cacheKey.c_str(), paintedSlot.materialSlot, paintedSlot.skinFamily,
           static_cast<unsigned long>(renderer.lastError()));
@@ -8751,6 +8799,7 @@ bool outlineVertexExtent = false;
       }
       ++painted;
     }
+    if (lowMemoryAttachment && painted > 0) traceResourceMemory("after-attachment-upload");
     // A mesh with no texture still draws (flat, tinted), and on this product a
     // gun that is present but unpainted is a much smaller error than a gun that
     // is absent: the presence question is what this stage exists to answer.
@@ -9265,7 +9314,7 @@ bool outlineVertexExtent = false;
     // T24: the bytes now live in an owner that survives this block, because the
     // pakfile reader below is called from outside it. `mapBytesView` is the
     // local name for the same bytes; `mapBytes` must not be used again.
-    mapPakfileBytes = std::make_shared<const std::vector<std::uint8_t>>(std::move(mapBytes));
+    mapPakfileBytes = std::make_shared<std::vector<std::uint8_t>>(std::move(mapBytes));
     const auto& mapBytesView = *mapPakfileBytes;
     // F1 (owner ruling 2026-11-30): build the chase camera's collision world
     // once from these same BSP bytes. A parse refusal is reported and leaves the
@@ -11805,8 +11854,16 @@ bool outlineVertexExtent = false;
       viewModelRequest.fov, viewModelLeftHand ? "left" : "right",
       viewModelRequest.reason.empty() ? "-" : viewModelRequest.reason.c_str());
   }
+  if (persistent.render.preset == tf2::native::QualityPreset::LowMemory && mapPakfileBytes) {
+    const std::size_t originalSize = mapPakfileBytes->size();
+    if (tf2::native::BspParser::retainRuntimeLumps(*mapPakfileBytes)) {
+      traceFmt("map: runtime BSP originalBytes=%zu retainedBytes=%zu",
+        originalSize, mapPakfileBytes->size());
+    }
+  }
   const auto reloadGpuResources = [&]() {
     traceCheckpoint("gpu: reload begin");
+    traceResourceMemory("before-gpu-upload");
     bool uploadedTexture = mapRgba.empty() && displayRgba.empty();
     if (!mapRgba.empty()) uploadedTexture = renderer.uploadTexture(mapRgba, mapWidth, mapHeight);
     else if (!displayRgba.empty()) uploadedTexture = renderer.uploadTexture(displayRgba, displayWidth, displayHeight);
@@ -13030,7 +13087,7 @@ bool outlineVertexExtent = false;
     }
     traceFmt("gpu: world cubemap status=%s mode=%u preset=%s declared=%d faces=%u size=%u source=%s reason=%s",
       tf2::native::worldCubemapStatusName(worldSample.cubemapStatus), worldSample.envMode,
-      renderer.settings().preset == tf2::native::QualityPreset::Standard ? "standard" : "performance",
+      tf2::native::qualityPresetName(renderer.settings().preset),
       renderer.worldMaterialParams().envMap ? 1 : 0,
       worldSample.cubemapFaces, worldSample.cubemapSize,
       mapCubemapSource.empty() ? "-" : mapCubemapSource.c_str(),
@@ -13053,24 +13110,20 @@ bool outlineVertexExtent = false;
       // one RGBA buffer is alive, then hand it to the renderer keyed by the pair.
       std::size_t preparedPainted = 0;
       for (const auto& painted : prepared.paintedSlots) {
-        const auto& preparedVtf = readMaterialVtf(painted.vtfPath);
-        tf2::native::VtfTexture preparedTexture;
-        std::vector<std::uint8_t> preparedRgba;
-        if (preparedVtf.empty() || !preparedTexture.parse(preparedVtf)
-            || (preparedRgba = preparedTexture.decodeRgba(preparedVtf)).empty()) {
+        UINT preparedWidth = 0, preparedHeight = 0;
+        const auto preparedRgba = decodeModelVtf(
+            readMaterialVtf(painted.vtfPath), preparedWidth, preparedHeight);
+        if (preparedRgba.empty()) {
           traceFmt("gpu: model %zu/%zu slot=%u family=%u decode-failed %.1fms %s", preparedIndex,
             preparedEntityMeshes.size(), painted.materialSlot, painted.skinFamily,
             traceNowMs() - modelBeginMs, painted.vtfPath.c_str());
           continue;
         }
-        const UINT preparedWidth = preparedTexture.header().width;
-        const UINT preparedHeight = preparedTexture.header().height;
         std::vector<std::uint8_t> secondRgba;
-        tf2::native::VtfTexture secondTexture;
+        UINT secondWidth = 0, secondHeight = 0;
         if (!painted.secondVtfPath.empty()) {
-          const auto& secondBytes = readMaterialVtf(painted.secondVtfPath);
-          if (!secondBytes.empty() && secondTexture.parse(secondBytes))
-            secondRgba = secondTexture.decodeRgba(secondBytes);
+          secondRgba = decodeModelVtf(
+              readMaterialVtf(painted.secondVtfPath), secondWidth, secondHeight);
           if (secondRgba.empty()) {
             traceFmt("gpu: map-model second-texture-refused path=%s material=%s texture=%s",
               prepared.path.c_str(), painted.vmtPath.c_str(), painted.secondVtfPath.c_str());
@@ -13079,7 +13132,7 @@ bool outlineVertexExtent = false;
         }
         if (renderer.uploadEntityModelTexture(prepared.cacheKey, painted.materialSlot, painted.skinFamily,
               preparedRgba, preparedWidth, preparedHeight, painted.materialFlags,
-              secondRgba, secondTexture.header().width, secondTexture.header().height,
+              secondRgba, secondWidth, secondHeight,
               painted.proxy)) {
           ++preparedPainted;
           if (prepared.path.rfind("models/effects/cappoint", 0) == 0) {
@@ -13102,7 +13155,35 @@ bool outlineVertexExtent = false;
       entityMaterialUploadedModels);
     std::size_t staticPropMeshesUploaded = 0;
     std::size_t staticPropMeshesRejected = 0;
-    for (const auto& prepared : staticPropMeshes) {
+    std::unordered_map<std::string, tf2::native::Texture2D> staticPropTextures;
+    std::size_t staticPropTextureReuses = 0;
+    const bool lowMemoryProps = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
+    std::size_t sourcePropPixels = 0;
+    std::size_t decodedPropPixels = 0;
+    std::size_t releasedPropVertexBytes = 0;
+    const auto readPropResource = [&](const std::string& path) {
+      return assetChain.lookup(path).bytes;
+    };
+    const auto decodeProp = [&](const std::vector<std::uint8_t>& bytes,
+        UINT& width, UINT& height) -> std::vector<std::uint8_t> {
+      return decodeModelVtf(bytes, width, height, &sourcePropPixels, &decodedPropPixels);
+    };
+    if (lowMemoryProps) materialVtfCache.clear();
+    for (auto& prepared : staticPropMeshes) {
+      if (prepared.vertices.empty()) {
+        auto inspection = tf2::native::ModelLoader::inspectResources(prepared.path, readPropResource);
+        std::string error;
+        if (!inspection.renderableResourceSet || !inspection.metadata.valid
+            || prepared.cacheKey != "bsp-static:" + prepared.path + "#"
+                + std::to_string(inspection.metadata.checksum)
+            || !tf2::native::ModelLoader::buildBindPoseMeshLod0(inspection.metadata, error)
+            || inspection.metadata.bindPoseVertices.size() < 3) {
+          traceFmt("gpu: static-prop rebuild-failed key=%s reason=%s",
+            prepared.cacheKey.c_str(), error.empty() ? "resources-changed" : error.c_str());
+          return false;
+        }
+        prepared.vertices = std::move(inspection.metadata.bindPoseVertices);
+      }
       if (!renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
             tf2::native::EntityMeshPriority::WorldProp, true)) {
         ++staticPropMeshesRejected;
@@ -13111,31 +13192,49 @@ bool outlineVertexExtent = false;
           static_cast<unsigned long>(renderer.lastRefusal()));
         continue;
       }
+      if (lowMemoryProps) {
+        releasedPropVertexBytes += prepared.vertices.capacity() * sizeof(tf2::native::ModelDrawVertex);
+        std::vector<tf2::native::ModelDrawVertex>{}.swap(prepared.vertices);
+      }
       std::size_t painted = 0;
       for (const auto& slot : prepared.paintedSlots) {
-        const auto& bytes = readMaterialVtf(slot.vtfPath);
-        tf2::native::VtfTexture texture;
-        const auto rgba = bytes.empty() || !texture.parse(bytes)
-          ? std::vector<std::uint8_t>{} : texture.decodeRgba(bytes);
-        if (rgba.empty()) continue;
+        auto& base = staticPropTextures[slot.vtfPath];
+        UINT width = 0, height = 0;
+        std::vector<std::uint8_t> rgba;
+        if (!base.view()) {
+          rgba = decodeProp(readPropResource(slot.vtfPath), width, height);
+          if (rgba.empty()) continue;
+        } else {
+          ++staticPropTextureReuses;
+        }
+        tf2::native::Texture2D* second = nullptr;
         std::vector<std::uint8_t> secondRgba;
-        tf2::native::VtfTexture secondTexture;
+        UINT secondWidth = 0, secondHeight = 0;
         if (!slot.secondVtfPath.empty()) {
-          const auto& secondBytes = readMaterialVtf(slot.secondVtfPath);
-          if (!secondBytes.empty() && secondTexture.parse(secondBytes))
-            secondRgba = secondTexture.decodeRgba(secondBytes);
-          if (secondRgba.empty()) {
-            traceFmt("gpu: map-model second-texture-refused path=%s material=%s texture=%s",
-              prepared.path.c_str(), slot.vmtPath.c_str(), slot.secondVtfPath.c_str());
-            continue;
+          second = &staticPropTextures[slot.secondVtfPath];
+          if (!second->view()) {
+            secondRgba = decodeProp(readPropResource(slot.secondVtfPath), secondWidth, secondHeight);
+            if (secondRgba.empty()) {
+              traceFmt("gpu: map-model second-texture-refused path=%s material=%s texture=%s",
+                prepared.path.c_str(), slot.vmtPath.c_str(), slot.secondVtfPath.c_str());
+              continue;
+            }
+          } else {
+            ++staticPropTextureReuses;
           }
         }
         if (renderer.uploadEntityModelTexture(prepared.cacheKey, slot.materialSlot,
-              slot.skinFamily, rgba, texture.header().width, texture.header().height,
-              slot.materialFlags, secondRgba, secondTexture.header().width,
-              secondTexture.header().height, slot.proxy)) ++painted;
+              slot.skinFamily, rgba, width, height, slot.materialFlags, secondRgba,
+              secondWidth, secondHeight, slot.proxy, &base, second)) ++painted;
       }
       if (painted > 0) ++staticPropMeshesUploaded;
+    }
+    traceFmt("gpu: static-prop textures assets=%zu reuses=%zu",
+      staticPropTextures.size(), staticPropTextureReuses);
+    staticPropTextures.clear();
+    if (lowMemoryProps) {
+      traceFmt("gpu: static-prop mip sourcePixels=%zu decodedPixels=%zu", sourcePropPixels, decodedPropPixels);
+      traceFmt("gpu: static-prop cpu-vertices releasedBytes=%zu", releasedPropVertexBytes);
     }
     traceFmt("gpu: static-prop meshes prepared=%zu uploaded=%zu rejected=%zu paintedModels=%zu paintedSlots=%zu",
       staticPropMeshes.size(), staticPropMeshesUploaded, staticPropMeshesRejected,
@@ -13485,6 +13584,9 @@ bool outlineVertexExtent = false;
     // is not a reload failure. Every other mode still has to produce a world
     // buffer, which is the invariant this line has always carried.
     const bool worldRequired = worldGeometry != WorldGeometryFilter::None;
+    traceResourceMemory("after-gpu-upload");
+    decltype(materialVtfCache){}.swap(materialVtfCache);
+    traceResourceMemory("after-vtf-release");
     return uploadedTexture && (uploadedWorld || !worldRequired) && uploadedModel && uploadedBones;
   };
   if (!reloadGpuResources()) {
@@ -15587,6 +15689,9 @@ bool outlineVertexExtent = false;
   bool lastReverse = false;
   bool lastPaused = false;
   std::vector<tf2::native::EntityState> currentEntityStates;
+  std::int32_t reusableCheckpointTick = -1;
+  std::vector<std::size_t> interpolatedSlots;
+  const bool reuseDiskSnapshot = demoRequest.archiveEntityStatesOnDisk;
   // T66: the relay's INPUT is refreshed only when a new demo tick arrives (the
   // snapshot is what changes), but its CLOCK is the wall clock, so the decision
   // itself runs on every frame. It used to live inside the tick-changed branch,
@@ -15697,6 +15802,7 @@ bool outlineVertexExtent = false;
     entityTintDeferredInstances, entityTintMutation, entityBindPoseMutation,
     entityBindPoseMutationInstances, entityBodyMutationInstances, entityTintFallbackKeyCounts,
     captureReadings};
+  LARGE_INTEGER lastLoopSample = lastFrame;
   while (running) {
     ++mainLoopIterations;
     traceFmt("loop n=%llu tick=%d", static_cast<unsigned long long>(mainLoopIterations),
@@ -15710,6 +15816,11 @@ bool outlineVertexExtent = false;
 
     LARGE_INTEGER now{};
     QueryPerformanceCounter(&now);
+    // Playback and review consume wall time once per loop, including loops that only wait.
+    const double loopSeconds = std::clamp(
+      static_cast<double>(now.QuadPart - lastLoopSample.QuadPart)
+        / static_cast<double>(frequency.QuadPart), 0.0, 0.25);
+    lastLoopSample = now;
     const double measuredElapsed = static_cast<double>(now.QuadPart - lastFrame.QuadPart)
       / static_cast<double>(frequency.QuadPart);
     // T66: a monotonic WALL clock for the relay handover. Deliberately not derived
@@ -15720,6 +15831,8 @@ bool outlineVertexExtent = false;
     // Do not fast-forward a long interval after a debugger break, resize, or
     // temporary OS stall. The next frame resumes at the current playback rate.
     const double elapsed = std::clamp(measuredElapsed, 0.0, 0.25);
+    const double targetFrameSeconds = renderer.settings().preset == tf2::native::QualityPreset::LowMemory
+      ? 1.0 / 30.0 : kTargetFrameSeconds;
     if (measuredElapsed > 0.25) tickAccumulator = 0.0;
     // A5 (section 9.2, 逐条复查): the review runs on wall time and the tick the ledger
     // reports -- NOT inside the "playing" branch below, because half of the review's phases
@@ -15727,7 +15840,7 @@ bool outlineVertexExtent = false;
     // applyPlaybackRequest like any key press, so the ledger never sees a cursor move it did
     // not order.
     if (g_timelineReview.active()) {
-      g_timelineReview.update(elapsed, g_playback.tick + g_timelineReviewOffset);
+      g_timelineReview.update(loopSeconds, g_playback.tick + g_timelineReviewOffset);
     }
     for (const tf2::native::TimelineReviewCommand& reviewCommand : g_timelineReview.takeCommands()) {
       tf2::native::PlaybackRequest reviewRequest;
@@ -15794,7 +15907,7 @@ bool outlineVertexExtent = false;
       // step / (tickRate * speed) is the wall time that many ticks cover at the live
       // speed, which is the input advance() expects. Without a capture this stays the
       // wall-clock elapsed, unchanged.
-      double advanceElapsed = elapsed;
+      double advanceElapsed = loopSeconds;
       if (captureArmed && captureTick >= 0) {
         const std::int32_t remainingTicks =
           static_cast<std::int32_t>(captureTick) - g_playback.tick;
@@ -16018,7 +16131,13 @@ bool outlineVertexExtent = false;
       g_playbackControl.noteSceneUnavailable(sceneRequestId,
         tf2::native::FrameStatus::NoRenderer);
     }
-    if (g_renderer && g_playback.enabled && g_playback.tick != lastSceneTick) {
+    // The low-memory workspace can advance transport while waiting to draw.
+    // Resolve and skin only the tick that can actually be presented.
+    const bool deferWorkspaceScene = interactivePlayback
+      && renderer.settings().preset == tf2::native::QualityPreset::LowMemory
+      && elapsed < targetFrameSeconds;
+    if (g_renderer && g_playback.enabled && g_playback.tick != lastSceneTick
+        && !deferWorkspaceScene) {
       // T63-F1: the entry-tick space and the server-tick space are separate.
       // View samples are entry ticks; entity history, effects and projectiles
       // are server ticks. `sceneTick` stays the SERVER tick because the existing
@@ -16070,7 +16189,8 @@ bool outlineVertexExtent = false;
       std::int32_t resolvedSceneTick = -1;
       if (sceneTickKnown) {
         entitySnapshotStatus = tf2::native::queryEntitySnapshotAtOrBeforeTick(
-            demoNetworkSummary, sceneTick, currentEntityStates, &resolvedSceneTick);
+            demoNetworkSummary, sceneTick, currentEntityStates, &resolvedSceneTick,
+            nullptr, reusableCheckpointTick, reuseDiskSnapshot ? &interpolatedSlots : nullptr);
         // Staleness is defined only when a tick was resolved. With the -1 seed,
         // the old expression would read sceneTick + 1 here -- a value that looks
         // like a measurement and is an artifact of the sentinel.
@@ -16084,6 +16204,9 @@ bool outlineVertexExtent = false;
         entitySnapshotStaleness = -1;
         traceFmt("scene: snapshot skipped reason=server-tick-unknown");
       }
+      interpolatedSlots.clear();
+      reusableCheckpointTick = entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Checkpoint
+        ? resolvedSceneTick : -1;
       traceFmt("scene: snapshot status=%d stale=%d states=%zu",
         static_cast<int>(entitySnapshotStatus), static_cast<int>(entitySnapshotStaleness),
         currentEntityStates.size());
@@ -21335,10 +21458,10 @@ bool outlineVertexExtent = false;
     // "two jumps to the same bookmark capture the same frame" a statement about
     // the same code path a user takes.
     if (g_cameraScriptMode) {
-      if (elapsed >= kTargetFrameSeconds) runCameraScriptStep();
+      if (elapsed >= targetFrameSeconds) runCameraScriptStep();
       if (g_cameraScriptDone) break;
     }
-    if (elapsed >= kTargetFrameSeconds) {
+    if (elapsed >= targetFrameSeconds) {
       traceFmt("draw: begin tick=%d frames=%llu", static_cast<int>(g_playback.tick),
         static_cast<unsigned long long>(renderedFrames));
       // A script capture is armed on the frame the step ran, so the frame that
@@ -21607,7 +21730,7 @@ bool outlineVertexExtent = false;
       continue;
     }
 
-    const double remainingMs = (kTargetFrameSeconds - elapsed) * 1000.0;
+    const double remainingMs = (targetFrameSeconds - elapsed) * 1000.0;
     // Wait until the next frame is actually due, not for at most 1 ms. The old
     // `min(remainingMs, 1.0)` meant a pending frame 15 ms out was still waited
     // for in fifteen 1-ms slices, and each slice ran the whole loop body: ~1000

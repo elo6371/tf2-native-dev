@@ -5,6 +5,7 @@
 
 #include "native_renderer.h"
 #include "renderer_internal.h"
+#include "world_material.h"
 
 #include "entity_id_color.h"
 #include "entity_model.h"
@@ -441,21 +442,51 @@ bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vec
 bool Renderer::uploadEntityModelTexture(const std::string& cacheKey, std::uint32_t materialSlot,
     std::uint32_t skinFamily, const std::vector<std::uint8_t>& rgba, UINT width, UINT height,
     std::uint32_t materialFlags, const std::vector<std::uint8_t>& secondRgba,
-    UINT secondWidth, UINT secondHeight, const VmtMaterialProxy& proxy) {
-  if (!device_ || cacheKey.empty() || rgba.empty() || width == 0 || height == 0) { lastError_ = E_INVALIDARG; return false; }
+    UINT secondWidth, UINT secondHeight, const VmtMaterialProxy& proxy,
+    Texture2D* sharedBase, Texture2D* sharedSecond) {
+  const bool reuseBase = sharedBase && sharedBase->view();
+  const bool reuseSecond = sharedSecond && sharedSecond->view();
+  if (!device_ || cacheKey.empty() || (!reuseBase && (rgba.empty() || width == 0 || height == 0))) {
+    lastError_ = E_INVALIDARG;
+    return false;
+  }
   const auto mesh = entityModelMeshes_.find(cacheKey);
   if (mesh == entityModelMeshes_.end()) { lastError_ = E_INVALIDARG; return false; }
+  const auto createTexture = [&](Texture2D& texture, const std::vector<std::uint8_t>& pixels,
+      UINT width, UINT height, std::string& error) {
+    constexpr UINT lowMemoryTextureExtent = 128;
+    const UINT longestSide = (std::max)(width, height);
+    if (settings_.preset != QualityPreset::LowMemory || longestSide <= lowMemoryTextureExtent) {
+      return texture.create(device_.Get(), pixels, width, height, &error);
+    }
+    const auto scaledExtent = [longestSide](UINT extent) {
+      return (std::max)(1u, static_cast<UINT>(
+          static_cast<std::uint64_t>(extent) * lowMemoryTextureExtent / longestSide));
+    };
+    const UINT scaledWidth = scaledExtent(width);
+    const UINT scaledHeight = scaledExtent(height);
+    std::vector<std::uint8_t> scaled;
+    if (!resampleRgba(pixels, width, height, scaledWidth, scaledHeight, scaled)) {
+      error = "low-memory model texture resize failed";
+      return false;
+    }
+    return texture.create(device_.Get(), scaled, scaledWidth, scaledHeight, &error);
+  };
   Texture2D texture;
   std::string error;
-  if (!texture.create(device_.Get(), rgba, width, height, &error)) {
+  if (reuseBase) {
+    texture = *sharedBase;
+  } else if (!createTexture(texture, rgba, width, height, error)) {
     if (!error.empty()) OutputDebugStringA(("Entity model texture upload failed: " + error + "\n").c_str());
     lastError_ = E_INVALIDARG;
     return false;
   }
   const auto key = EntityModelMesh::textureKey(materialSlot, skinFamily);
   Texture2D secondTexture;
-  if (!secondRgba.empty()) {
-    if (!secondTexture.create(device_.Get(), secondRgba, secondWidth, secondHeight, &error)) {
+  if (reuseSecond || !secondRgba.empty()) {
+    if (reuseSecond) {
+      secondTexture = *sharedSecond;
+    } else if (!createTexture(secondTexture, secondRgba, secondWidth, secondHeight, error)) {
       lastError_ = E_INVALIDARG;
       return false;
     }
@@ -464,10 +495,12 @@ bool Renderer::uploadEntityModelTexture(const std::string& cacheKey, std::uint32
     materialFlags &= ~128u;
   }
   const bool existed = mesh->second.textures.find(key) != mesh->second.textures.end();
+  if (sharedBase) *sharedBase = texture;
+  if (sharedSecond && secondTexture.view()) *sharedSecond = secondTexture;
   mesh->second.textures[key] = std::move(texture);
   mesh->second.materialFlags[key] = materialFlags;
   mesh->second.materialProxies[key] = proxy;
-  if (!secondRgba.empty()) mesh->second.secondTextures[key] = std::move(secondTexture);
+  if (secondTexture.view()) mesh->second.secondTextures[key] = std::move(secondTexture);
   else mesh->second.secondTextures.erase(key);
   if (!existed) ++entityModelTextureCount_;
   return true;

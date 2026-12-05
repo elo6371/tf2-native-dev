@@ -52,7 +52,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
   auto& demoNetworkSummary = session.networkSummary;
   auto& g_entityInterpIndex = session.interpIndex;
   auto& g_entityInterpLimits = session.interpLimits;
-  auto& demoTickAuditCapture = session.tickAuditCapture;
+  tf2::native::DemoTickAuditCapture demoTickAuditCapture;
   auto& wearableSlotCapture = session.wearableSlotCapture;
   auto& modelLooseHits = session.modelLooseHits;
   auto& modelVpkHits = session.modelVpkHits;
@@ -128,7 +128,18 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         demoNetworkSummary.entityTransformLimits.enabled = true;
         tf2::native::setEntityDormantEnabled(demoNetworkSummary, true);
       }
+      demoNetworkSummary.entityHistoryLimits.archiveOnDisk = request.archiveEntityStatesOnDisk;
+      const double scanStartMs = traceNowMs();
       tf2::native::scanKnownDemoMessages(commandDemo, demoIndex, demoNetworkSummary);
+      demoNetworkSummary.tickAuditCapture = nullptr;
+      if (request.archiveEntityStatesOnDisk) {
+        traceFmt("history: archive diskWrites=%zu writeFallbacks=%zu retained=%zu",
+          demoNetworkSummary.entityArchiveDiskWrites, demoNetworkSummary.entityArchiveDiskFallbacks,
+          demoNetworkSummary.entityHistoryArchive.size());
+        traceFmt("demo: scan elapsedMs=%.1f packets=%zu malformed=%zu",
+          traceNowMs() - scanStartMs, demoNetworkSummary.packetsScanned,
+          demoNetworkSummary.malformedPackets);
+      }
       if (entityInterp) {
         g_entityInterpIndex =
             tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);

@@ -2483,6 +2483,51 @@ BspBrushKind classifyBrushEntityClass(
 }
 
 
+bool BspParser::retainRuntimeLumps(std::vector<std::uint8_t>& fileBytes) {
+  constexpr std::size_t lumpTable = 8;
+  constexpr std::size_t lumpEntry = 16;
+  constexpr std::size_t headerBytes = lumpTable + 64 * lumpEntry + 4;
+  constexpr int pakfileLump = 40;
+  if (fileBytes.size() < headerBytes || std::memcmp(fileBytes.data(), "VBSP", 4) != 0) return false;
+  struct RuntimeLump {
+    int index;
+    std::int32_t offset = 0;
+    std::int32_t length = 0;
+  };
+  RuntimeLump lumps[] = {{kLumpWorldLights}, {pakfileLump}, {kLumpWorldLightsHdr}};
+  std::size_t required = headerBytes;
+  for (auto& lump : lumps) {
+    const auto entry = lumpTable + static_cast<std::size_t>(lump.index) * lumpEntry;
+    std::memcpy(&lump.offset, fileBytes.data() + entry, sizeof(lump.offset));
+    std::memcpy(&lump.length, fileBytes.data() + entry + 4, sizeof(lump.length));
+    if (lump.length == 0) continue;
+    if (lump.offset < static_cast<std::int32_t>(headerBytes) || lump.length < 0) return false;
+    const auto start = static_cast<std::size_t>(lump.offset);
+    const auto size = static_cast<std::size_t>(lump.length);
+    if (start > fileBytes.size() || size > fileBytes.size() - start
+        || size > fileBytes.size() - required) return false;
+    required += size;
+  }
+  if (required >= fileBytes.size() || required > 0x7fffffffu) return false;
+
+  std::vector<std::uint8_t> runtime;
+  runtime.reserve(required);
+  runtime.resize(headerBytes, 0);
+  std::memcpy(runtime.data(), fileBytes.data(), lumpTable);
+  std::memcpy(runtime.data() + headerBytes - 4, fileBytes.data() + headerBytes - 4, 4);
+  for (const auto& lump : lumps) {
+    if (lump.length == 0) continue;
+    const auto entry = lumpTable + static_cast<std::size_t>(lump.index) * lumpEntry;
+    const auto offset = static_cast<std::int32_t>(runtime.size());
+    std::memcpy(runtime.data() + entry, &offset, sizeof(offset));
+    std::memcpy(runtime.data() + entry + 4, fileBytes.data() + entry + 4, lumpEntry - 4);
+    runtime.insert(runtime.end(), fileBytes.begin() + lump.offset,
+      fileBytes.begin() + static_cast<std::size_t>(lump.offset) + lump.length);
+  }
+  fileBytes.swap(runtime);
+  return true;
+}
+
 bool BspParser::decodeLumpBytes(const std::vector<std::uint8_t>& fileBytes,
     int lumpIndex, std::vector<std::uint8_t>& outBytes, std::string* error) {
   outBytes.clear();

@@ -61,7 +61,16 @@ constexpr float clampViewModelFov(float value) {
 enum class QualityPreset {
   Performance,
   Standard,
+  LowMemory,
 };
+
+constexpr const char* qualityPresetName(QualityPreset preset) {
+  switch (preset) {
+    case QualityPreset::Standard: return "standard";
+    case QualityPreset::LowMemory: return "low-memory";
+    default: return "performance";
+  }
+}
 
 struct RenderSettings {
   QualityPreset preset = QualityPreset::Performance;
@@ -1357,7 +1366,8 @@ public:
   bool uploadEntityModelTexture(const std::string& cacheKey, std::uint32_t materialSlot, std::uint32_t skinFamily,
     const std::vector<std::uint8_t>& rgba, UINT width, UINT height, std::uint32_t materialFlags = 0,
     const std::vector<std::uint8_t>& secondRgba = {}, UINT secondWidth = 0, UINT secondHeight = 0,
-    const VmtMaterialProxy& proxy = {});
+    const VmtMaterialProxy& proxy = {}, Texture2D* sharedBase = nullptr,
+    Texture2D* sharedSecond = nullptr);
   void setEntityModelTime(double seconds) { entityModelTimeSeconds_ = seconds; }
   // T105/task-37 Half B: arm the per-instance lighting trace for ONE frame.
   //

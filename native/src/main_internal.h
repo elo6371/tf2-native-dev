@@ -296,7 +296,6 @@ struct DemoSession {
   tf2::native::DemoNetworkSummary& networkSummary;
   tf2::native::EntityInterpIndex& interpIndex;
   tf2::native::EntityInterpLimits& interpLimits;
-  tf2::native::DemoTickAuditCapture& tickAuditCapture;
   tf2::native::WearableSlotCapture& wearableSlotCapture;
   std::size_t& modelLooseHits;
   std::size_t& modelVpkHits;
@@ -327,6 +326,7 @@ struct DemoSessionRequest {
   // (it confirms only when a row is clicked); every other caller keeps the
   // historical confirm-after-open behaviour.
   bool confirmAfterOpen = true;
+  bool archiveEntityStatesOnDisk = false;
 };
 
 enum class DemoSessionStatus { Ok, DemoOpenFailed };

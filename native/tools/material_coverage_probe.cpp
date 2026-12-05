@@ -459,6 +459,23 @@ std::vector<std::uint8_t> controlVtf(std::uint16_t width, std::uint16_t height) 
   return bytes;
 }
 
+bool checkAuthoredMip() {
+  auto bytes = controlVtf(4, 2);
+  bytes[56] = 2;
+  bytes.insert(bytes.begin() + 64, {11, 22, 33, 44, 55, 66, 77, 88});
+  tf2::native::VtfTexture texture;
+  if (!texture.parse(bytes)) return false;
+  std::uint32_t width = 0, height = 0;
+  const std::vector<std::uint8_t> expected{11, 22, 33, 44, 55, 66, 77, 88};
+  const auto mip = texture.decodeRgbaAtMost(bytes, 2, width, height);
+  if (width != 2 || height != 1 || mip != expected) return false;
+  const auto top = texture.decodeRgbaAtMost(bytes, 4, width, height);
+  if (width != 4 || height != 2 || top.size() != 32 || top != texture.decodeRgba(bytes)) return false;
+  bytes = controlVtf(4, 2);
+  return texture.parse(bytes) && texture.decodeRgbaAtMost(bytes, 2, width, height) == top
+    && width == 4 && height == 2;
+}
+
 struct VpkName {
   std::string extension;
   std::string path;
@@ -992,7 +1009,12 @@ int main(int argc, char** argv) {
     return 2;
   }
   int result = 0;
-  if (selfTest) result |= runSelfTest();
+  if (selfTest) {
+    const bool mipOk = checkAuthoredMip();
+    std::cout << "VTF-AUTHORED-MIP=" << (mipOk ? "PASS" : "FAIL") << '\n';
+    result |= mipOk ? 0 : 1;
+    result |= runSelfTest();
+  }
   if (fixture) result |= runFixture();
   if (!mapPath.empty()) result |= runMap(mapPath, tfRoot, expectMaterial);
   if (controls) result |= runControls();

@@ -59,6 +59,10 @@ public:
   std::vector<std::uint8_t> topMip(const std::vector<std::uint8_t>& bytes) const;
   std::vector<std::uint8_t> decodeRgba(const std::vector<std::uint8_t>& bytes,
     std::string* error = nullptr) const;
+  // Prefer the first authored 2D mip that fits maxExtent, or the smallest
+  // available mip. Report the dimensions of the image actually decoded.
+  std::vector<std::uint8_t> decodeRgbaAtMost(const std::vector<std::uint8_t>& bytes,
+    std::uint32_t maxExtent, std::uint32_t& width, std::uint32_t& height) const;
   // One face of a cubemap VTF, decoded as a plain 2D RGBA image.
   //
   // The face order is Source's own: 0=+X(rt) 1=-X(lf) 2=+Y(bk) 3=-Y(ft)

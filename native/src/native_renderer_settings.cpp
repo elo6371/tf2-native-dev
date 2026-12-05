@@ -40,6 +40,10 @@ RenderSettings RenderSettings::fromPreset(QualityPreset preset) {
     settings.waterSurface = true;
     settings.skybox = true;
     settings.modelLod = 0;
+  } else if (preset == QualityPreset::LowMemory) {
+    settings.textureMipBias = 3;
+    settings.textureAtlasMax = 128;
+    settings.renderScale = 0.5f;
   }
   settings.normalize();
   return settings;
@@ -52,7 +56,11 @@ void RenderSettings::normalize() {
   // Every other value snaps back to 512 rather than being carried: a settings file
   // written by hand (or by a build that accepted other numbers) must not hand the
   // planner a tile extent it has never been reasoned about.
-  if (textureAtlasMax != 512 && textureAtlasMax != 1024) textureAtlasMax = 512;
+  if (preset == QualityPreset::LowMemory) {
+    textureAtlasMax = 128;
+  } else if (textureAtlasMax != 512 && textureAtlasMax != 1024) {
+    textureAtlasMax = 512;
+  }
   antiAliasingQuality = clampValue(antiAliasingQuality, 0, 8);
   anisotropicLevel = clampValue(anisotropicLevel, 1, 16);
   modelLod = clampValue(modelLod, 0, 8);

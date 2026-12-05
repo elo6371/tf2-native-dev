@@ -1800,6 +1800,7 @@ std::uint64_t Renderer::atlasBudgetBytes() {
   // adapter could give, which is how the 512 fallback is exercised on a machine
   // whose memory would otherwise cover the larger plan.
   if (atlasBudgetMib_ > 0) return static_cast<std::uint64_t>(atlasBudgetMib_) * kMib;
+  if (settings_.preset == QualityPreset::LowMemory) return 32ull * kMib;
   // At or below the baseline extent the historical budget stands, byte for byte:
   // a 512 run must price, plan and trace exactly as it did before this existed.
   if (settings_.textureAtlasMax <= 512) return 384ull * kMib;

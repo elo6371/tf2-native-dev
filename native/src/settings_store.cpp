@@ -126,9 +126,11 @@ PersistentSettings loadSettings() {
   result.render.skybox = true;
   const auto file = settingsPath();
   if (file.empty()) return result;
-  const bool standardQuality = readInt(file, L"preset", 0) == 1;
-  result.render.preset = standardQuality
-    ? QualityPreset::Standard : QualityPreset::Performance;
+  switch (readInt(file, L"preset", 0)) {
+    case 1: result.render.preset = QualityPreset::Standard; break;
+    case 2: result.render = RenderSettings::fromPreset(QualityPreset::LowMemory); break;
+    default: break;
+  }
   // T17: `preset` is a label the rest of the program reads -- the env pass asks
   // `preset == Standard` before it samples a cube -- so a settings file that
   // says standard while every flag holds Performance's value is a contradiction
@@ -163,7 +165,9 @@ PersistentSettings loadSettings() {
   // so the old frame stays reachable by hand; a UI toggle would write it the
   // same way.
   result.render.skybox = readBool(file, L"skybox", true);
-  result.render.renderScale = static_cast<float>(readInt(file, L"renderScalePercent", 100)) / 100.0f;
+  const auto defaultScalePercent = static_cast<int>(result.render.renderScale * 100.0f + 0.5f);
+  result.render.renderScale =
+      static_cast<float>(readInt(file, L"renderScalePercent", defaultScalePercent)) / 100.0f;
   // CA-04/N18 (task-25): the two switches. Both default to false, so a file that
   // has never carried them draws the frame the pinned captures came from -- the
   // vertical 90 and the two separate near/far solvers.
@@ -257,7 +261,9 @@ bool saveSettings(const PersistentSettings& settings) {
   RenderSettings render = settings.render;
   render.normalize();
   DeleteFileW(temporary.c_str());
-  if (!writeInt(temporary, L"preset", render.preset == QualityPreset::Standard ? 1 : 0)
+  const int presetValue = render.preset == QualityPreset::LowMemory ? 2
+    : (render.preset == QualityPreset::Standard ? 1 : 0);
+  if (!writeInt(temporary, L"preset", presetValue)
       || !writeInt(temporary, L"renderScalePercent", static_cast<int>(render.renderScale * 100.0f + 0.5f))
       || !writeInt(temporary, L"viewModelFov", static_cast<int>(render.viewModelFov + 0.5f))
       || !writeInt(temporary, L"worldFov", static_cast<int>(render.worldFov + 0.5f))

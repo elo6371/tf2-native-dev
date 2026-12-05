@@ -239,6 +239,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   // sets enabled/maxSamples/minTickStride expects to keep them across this reset; a
   // dropped `enabled` would report zero rows on the run that asked for them.
   const EntityTransformLimits entityTransformLimits = summary.entityTransformLimits;
+  const bool archiveOnDisk = summary.entityHistoryLimits.archiveOnDisk;
   // D84-3/X1: same rule, same reason, for the travelled-distance retention. A caller that
   // arms `enabled`/`maxSamples`/`maxStrideUnits` expects to keep them across this reset; a
   // dropped `enabled` would report zero rows on the run that asked for them, which reads
@@ -268,6 +269,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   summary.projectileTrackLimits = projectileTrackLimits;
   summary.cameraTrackLimits = cameraTrackLimits;
   summary.entityTransformLimits = entityTransformLimits;
+  summary.entityHistoryLimits.archiveOnDisk = archiveOnDisk;
   summary.travelledTrackLimits = travelledTrackLimits;
   summary.entityDormantEnabled = entityDormantEnabled;
   summary.entityDormantSuppressed = entityDormantSuppressed;
@@ -278,6 +280,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   summary.entityClassByIndex.assign(2048u, -1);
   summary.entityStates.assign(2048u, EntityState{});
   std::ifstream file(path, std::ios::binary); if (!file) return false;
+  std::vector<std::uint8_t> payload;
   for (std::size_t entryIndex = 0; entryIndex < index.entries.size(); ++entryIndex) {
     const DemoIndexEntry& entry = index.entries[entryIndex];
     if (entry.command == 6) {
@@ -325,7 +328,9 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
         }
       }
     }
-    std::vector<std::uint8_t> payload;
+    // Reuse normal packet storage without retaining an oversized allocation
+    // from a single packet for the rest of the scan.
+    if (payload.capacity() > 1024u * 1024u) std::vector<std::uint8_t>{}.swap(payload);
     if (!readEntryPayload(file, entry, payload, 128u * 1024u * 1024u)) { ++summary.malformedPackets; continue; }
     // N12-C: the camera capture is per-packet scratch, and readPacketEntities runs
     // inside decodeDemoMessageStream below. Reset it at the packet boundary so a

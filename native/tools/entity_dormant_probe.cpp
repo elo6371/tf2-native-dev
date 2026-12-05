@@ -307,12 +307,13 @@ void testWireLifecycleAndHistoryReplay() {
   }
 }
 
-void testCheckpointArchiveCarry() {
+void testCheckpointArchiveCarry(bool disk) {
   tf2::native::DemoNetworkSummary summary = makeSummary();
   summary.entityHistoryLimits.maxEvents = 2u;
   summary.entityHistoryLimits.maxCheckpoints = 2u;
   summary.entityHistoryLimits.checkpointStride = 1u;
   summary.entityHistoryLimits.archiveMax = 8u;
+  summary.entityHistoryLimits.archiveOnDisk = disk;
 
   BitWriter enterBody;
   writeUpdate(enterBody, 0u, 2u);
@@ -342,6 +343,9 @@ void testCheckpointArchiveCarry() {
   check(decodePacketEntities(summary, 40, true, 30u, 1u, preserve1), "archive flush 2 decodes");
 
   check(!summary.entityHistoryArchive.empty(), "history checkpoints flushed into archive");
+  for (const auto& checkpoint : summary.entityHistoryArchive) {
+    check(checkpoint.states.empty() == disk, "archive uses requested state storage");
+  }
   std::vector<tf2::native::EntityState> states;
   std::vector<std::uint8_t> dormantByIndex;
   std::int32_t resolved = -1;
@@ -354,6 +358,27 @@ void testCheckpointArchiveCarry() {
   check(nearOrigin(tf2::native::resolveEntityDormantStatePlacement(states, 0u),
                    50.0f, 60.0f, 70.0f),
         "archived checkpoint preserves frozen origin");
+  if (!states.empty()) states[0].properties.clear();
+  const auto replay = tf2::native::queryEntitySnapshotAtOrBeforeTick(
+      summary, 25, states, &resolved, &dormantByIndex);
+  check(replay == tf2::native::EntitySnapshotQueryStatus::Checkpoint && resolved == 20
+      && nearOrigin(tf2::native::resolveEntityDormantStatePlacement(states, 0u), 50.0f, 60.0f, 70.0f),
+      "query mutations do not change the archived state");
+  if (disk && states.size() > 1) {
+    states[0].properties.clear();
+    const std::vector<std::size_t> editedSlots{0};
+    const auto reused = tf2::native::queryEntitySnapshotAtOrBeforeTick(
+        summary, 26, states, &resolved, &dormantByIndex, 20, &editedSlots);
+    check(reused == tf2::native::EntitySnapshotQueryStatus::Checkpoint && resolved == 20
+        && nearOrigin(tf2::native::resolveEntityDormantStatePlacement(states, 0u), 50.0f, 60.0f, 70.0f)
+        && !tf2::native::entityDormantShouldDraw(dormantByIndex, 0u),
+        "reusing a disk checkpoint restores edited slots and retains dormancy");
+    const auto backward = tf2::native::queryEntitySnapshotAtOrBeforeTick(
+        summary, 10, states, &resolved, &dormantByIndex, 20, &editedSlots);
+    check(backward == tf2::native::EntitySnapshotQueryStatus::Checkpoint && resolved == 10
+        && tf2::native::entityDormantShouldDraw(dormantByIndex, 0u),
+        "backward seek to another checkpoint replaces the reused result");
+  }
 }
 
 void testPreserveClearsDormantReturn() {
@@ -503,7 +528,8 @@ void runEnabledScanDemo() {
 int runSelfTest() {
   testDisabledGateIsBaseBehavior();
   testWireLifecycleAndHistoryReplay();
-  testCheckpointArchiveCarry();
+  testCheckpointArchiveCarry(false);
+  testCheckpointArchiveCarry(true);
   testPreserveClearsDormantReturn();
   testWiringSuspectMutation();
   testDrawGateAndSnapshots();

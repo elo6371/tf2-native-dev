@@ -342,6 +342,9 @@ struct EntityHistoryEvent {
   bool dormant = false;
 };
 
+struct ArchivedEntityStates;
+struct ArchivedEntityStateCache;
+
 struct EntityHistoryCheckpoint {
   std::int32_t tick = 0;
   std::uint32_t packetOrdinal = 0;
@@ -350,6 +353,7 @@ struct EntityHistoryCheckpoint {
   // CA-01: PVS residency bitmap (2048 slots; 1 = dormant, 0 = resident) at the
   // checkpoint tick so live and archived snapshots retain dormancy state.
   std::vector<std::uint8_t> dormantByIndex;
+  std::shared_ptr<const ArchivedEntityStates> diskStates;
 };
 
 struct EntityHistoryPacket {
@@ -366,6 +370,7 @@ struct EntityHistoryLimits {
   std::size_t maxCheckpoints = 8;
   std::size_t checkpointStride = 128;
   std::size_t archiveMax = 96;
+  bool archiveOnDisk = false;
 };
 
 // ===========================================================================
@@ -1122,6 +1127,9 @@ struct DemoNetworkSummary {
   bool entityHistoryHasGap = false;
   std::int32_t entityHistoryGapTick = 0;
   std::vector<EntityHistoryCheckpoint> entityHistoryArchive;
+  std::shared_ptr<ArchivedEntityStateCache> archivedEntityStateCache;
+  std::size_t entityArchiveDiskWrites = 0;
+  std::size_t entityArchiveDiskFallbacks = 0;
   // D-29: per-entity dual-slot instance baselines.
   //
   // This is a DIFFERENT mechanism from instanceBaselines below, which is the
@@ -1497,6 +1505,12 @@ EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
     const DemoNetworkSummary& summary, std::int32_t tick, std::vector<EntityState>& states,
     std::int32_t* resolvedTick = nullptr,
     std::vector<std::uint8_t>* dormantByIndex = nullptr);
+// A caller reusing its output may supply the previous Checkpoint tick
+// and every slot it edited. Only disk-backed checkpoints use this hint.
+EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
+    const DemoNetworkSummary& summary, std::int32_t tick, std::vector<EntityState>& states,
+    std::int32_t* resolvedTick, std::vector<std::uint8_t>* dormantByIndex,
+    std::int32_t previousCheckpointTick, const std::vector<std::size_t>* editedSlots);
 // CA-01: PVS residency edge hooks called from readPacketEntities on
 // Leave/Enter/Preserve/Delete (engine/baseclientstate.cpp:243-275,
 // cl_ents_parse.cpp:530-535).

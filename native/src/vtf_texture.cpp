@@ -277,6 +277,33 @@ std::vector<std::uint8_t> VtfTexture::decodeRgba(const std::vector<std::uint8_t>
   return output;
 }
 
+std::vector<std::uint8_t> VtfTexture::decodeRgbaAtMost(
+    const std::vector<std::uint8_t>& bytes, std::uint32_t maxExtent,
+    std::uint32_t& width, std::uint32_t& height) const {
+  width = header_.width;
+  height = header_.height;
+  if (maxExtent == 0 || header_.isCubemap() || header_.frames != 1 || header_.depth != 1
+      || std::max(width, height) <= maxExtent || header_.mipCount < 2) {
+    return decodeRgba(bytes);
+  }
+
+  auto remainingMips = header_.mipCount;
+  while (remainingMips > 1 && std::max(width, height) > maxExtent) {
+    width = std::max(1u, width / 2);
+    height = std::max(1u, height / 2);
+    --remainingMips;
+  }
+
+  // VTF stores the selected mip after all the smaller levels.
+  VtfTexture selected = *this;
+  selected.header_.width = static_cast<std::uint16_t>(width);
+  selected.header_.height = static_cast<std::uint16_t>(height);
+  selected.topMipBytes_ = mipSpan(header_.format, width, height, 1, 1);
+  selected.topMipOffset_ = header_.mipStart
+    + mipSpan(header_.format, width, height, remainingMips, 1) - selected.topMipBytes_;
+  return selected.decodeRgba(bytes);
+}
+
 std::vector<std::uint8_t> VtfTexture::decodeCubeFaceRgba(const std::vector<std::uint8_t>& bytes,
     int face, std::uint32_t& width, std::uint32_t& height, std::string* error) const {
   width = 0;

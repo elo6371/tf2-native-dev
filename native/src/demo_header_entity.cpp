@@ -18,6 +18,8 @@
 #include <initializer_list>
 #include <iterator>
 #include <memory>
+#include <mutex>
+#include <Windows.h>
 #include <queue>
 #include <chrono>
 #include <unordered_map>
@@ -26,6 +28,21 @@
 #include "demo_header_internal.h"
 
 namespace tf2::native {
+
+struct ArchivedEntityStates {
+  HANDLE file = INVALID_HANDLE_VALUE;
+  DWORD size = 0;
+
+  ~ArchivedEntityStates() {
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+  }
+};
+
+struct ArchivedEntityStateCache {
+  std::mutex mutex;
+  std::weak_ptr<const ArchivedEntityStates> file;
+  std::vector<EntityState> states;
+};
 
 bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, EntityState& state, DemoNetworkSummary* summary,
     std::int32_t packetTick, std::int32_t entityIndex, const char* stage,
@@ -105,6 +122,152 @@ bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, Enti
   return false;
 }
 namespace {
+
+constexpr std::size_t kMaxArchivedEntityBytes = 64u * 1024u * 1024u;
+constexpr std::size_t kArchivePropertyHeaderBytes =
+    sizeof(SendPropType) + sizeof(std::int32_t) + sizeof(std::int64_t)
+    + 3 * sizeof(float) + 2 * sizeof(std::uint32_t);
+
+struct ArchiveWriter {
+  std::vector<std::uint8_t> bytes;
+
+  bool write(const void* data, std::size_t size) {
+    if (size > kMaxArchivedEntityBytes - bytes.size()) return false;
+    const auto* first = static_cast<const std::uint8_t*>(data);
+    bytes.insert(bytes.end(), first, first + size);
+    return true;
+  }
+};
+
+struct ArchiveReader {
+  const std::uint8_t* next;
+  std::size_t remaining;
+
+  bool read(void* data, std::size_t size) {
+    if (size > remaining) return false;
+    std::memcpy(data, next, size);
+    next += size;
+    remaining -= size;
+    return true;
+  }
+};
+
+bool writeArchiveString(ArchiveWriter& writer, const std::string& text) {
+  if (text.size() > kMaxArchivedEntityBytes) return false;
+  const auto length = static_cast<std::uint32_t>(text.size());
+  return writer.write(&length, sizeof(length)) && writer.write(text.data(), length);
+}
+
+bool readArchiveString(ArchiveReader& reader, std::string& text) {
+  std::uint32_t length = 0;
+  if (!reader.read(&length, sizeof(length)) || length > reader.remaining) return false;
+  text.assign(reinterpret_cast<const char*>(reader.next), length);
+  reader.next += length;
+  reader.remaining -= length;
+  return true;
+}
+
+bool writeArchiveProperty(ArchiveWriter& writer, const EntityPropertyValue& value) {
+  const float coordinates[] = {value.x, value.y, value.z};
+  if (value.arrayElements.size() > kMaxArchivedEntityBytes) return false;
+  const auto elements = static_cast<std::uint32_t>(value.arrayElements.size());
+  if (!writer.write(&value.type, sizeof(value.type))
+      || !writer.write(&value.lastWriteTick, sizeof(value.lastWriteTick))
+      || !writer.write(&value.intValue, sizeof(value.intValue))
+      || !writer.write(coordinates, sizeof(coordinates))
+      || !writeArchiveString(writer, value.stringValue)
+      || !writer.write(&elements, sizeof(elements))) return false;
+  for (const auto& element : value.arrayElements) {
+    if (!writeArchiveProperty(writer, element)) return false;
+  }
+  return true;
+}
+
+bool readArchiveProperty(ArchiveReader& reader, EntityPropertyValue& value, unsigned depth = 0) {
+  float coordinates[3]{};
+  std::uint32_t elements = 0;
+  if (depth > 16
+      || !reader.read(&value.type, sizeof(value.type))
+      || !reader.read(&value.lastWriteTick, sizeof(value.lastWriteTick))
+      || !reader.read(&value.intValue, sizeof(value.intValue))
+      || !reader.read(coordinates, sizeof(coordinates))
+      || !readArchiveString(reader, value.stringValue)
+      || !reader.read(&elements, sizeof(elements))
+      || elements > reader.remaining / kArchivePropertyHeaderBytes) return false;
+  value.x = coordinates[0];
+  value.y = coordinates[1];
+  value.z = coordinates[2];
+  value.arrayElements.resize(elements);
+  for (auto& element : value.arrayElements) {
+    if (!readArchiveProperty(reader, element, depth + 1)) return false;
+  }
+  return true;
+}
+
+std::shared_ptr<const ArchivedEntityStates> writeArchivedStates(const std::vector<EntityState>& states) {
+  ArchiveWriter writer;
+  const auto slots = static_cast<std::uint32_t>(states.size());
+  if (!writer.write(&slots, sizeof(slots))) return {};
+  for (const auto& state : states) {
+    const auto properties = static_cast<std::uint32_t>(state.properties.size());
+    if (!writer.write(&state.classId, sizeof(state.classId))
+        || !writer.write(&properties, sizeof(properties))) return {};
+    for (const auto& property : state.properties) {
+      if (!writeArchiveString(writer, property.first)
+          || !writeArchiveProperty(writer, property.second)) return {};
+    }
+  }
+
+  wchar_t directory[MAX_PATH]{};
+  const DWORD directoryLength = GetTempPathW(MAX_PATH, directory);
+  if (directoryLength == 0 || directoryLength >= MAX_PATH) return {};
+  wchar_t path[MAX_PATH]{};
+  if (!GetTempFileNameW(directory, L"tfc", 0, path)) return {};
+
+  auto archive = std::make_shared<ArchivedEntityStates>();
+  archive->file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+      FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+  if (archive->file == INVALID_HANDLE_VALUE) {
+    DeleteFileW(path);
+    return {};
+  }
+  archive->size = static_cast<DWORD>(writer.bytes.size());
+  DWORD written = 0;
+  if (!WriteFile(archive->file, writer.bytes.data(), archive->size, &written, nullptr)
+      || written != archive->size) return {};
+  return archive;
+}
+
+bool readArchivedStates(const ArchivedEntityStates& archive, std::vector<EntityState>& states) {
+  const HANDLE mapping = CreateFileMappingW(archive.file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+  if (!mapping) return false;
+  const void* view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, archive.size);
+  CloseHandle(mapping);
+  if (!view) return false;
+  const auto unmap = [](const void* address) { UnmapViewOfFile(address); };
+  const std::unique_ptr<const void, decltype(unmap)> mapped(view, unmap);
+  ArchiveReader reader{static_cast<const std::uint8_t*>(mapped.get()), archive.size};
+  std::uint32_t slots = 0;
+  if (!reader.read(&slots, sizeof(slots)) || slots > 2048u) return false;
+
+  std::vector<EntityState> decoded(slots);
+  for (auto& state : decoded) {
+    std::uint32_t properties = 0;
+    if (!reader.read(&state.classId, sizeof(state.classId))
+        || !reader.read(&properties, sizeof(properties))
+        || properties > reader.remaining / (kArchivePropertyHeaderBytes + sizeof(std::uint32_t))) return false;
+    state.properties.reserve(properties);
+    for (std::uint32_t index = 0; index < properties; ++index) {
+      std::string key;
+      EntityPropertyValue value;
+      if (!readArchiveString(reader, key) || !readArchiveProperty(reader, value)) return false;
+      if (!state.properties.emplace(std::move(key), std::move(value)).second) return false;
+    }
+  }
+  if (reader.remaining != 0) return false;
+  states.swap(decoded);
+  return true;
+}
 
 // One gap between two retained checkpoints, ordered so that a max-heap yields
 // the widest tick gap first. Ties break on the left index, so the retained set is
@@ -205,9 +368,24 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
     ++summary.entityHistoryDroppedPackets;
     ++summary.entityHistoryFlushes;
     summary.entityHistoryArchive.insert(summary.entityHistoryArchive.end(),
-                                        summary.entityHistoryCheckpoints.begin(),
-                                        summary.entityHistoryCheckpoints.end());
+        std::make_move_iterator(summary.entityHistoryCheckpoints.begin()),
+        std::make_move_iterator(summary.entityHistoryCheckpoints.end()));
     thinHistoryArchive(summary.entityHistoryArchive, archiveMax);
+    if (summary.entityHistoryLimits.archiveOnDisk) {
+      if (!summary.archivedEntityStateCache) {
+        summary.archivedEntityStateCache = std::make_shared<ArchivedEntityStateCache>();
+      }
+      for (auto& checkpoint : summary.entityHistoryArchive) {
+        if (checkpoint.diskStates || checkpoint.states.empty()) continue;
+        checkpoint.diskStates = writeArchivedStates(checkpoint.states);
+        if (checkpoint.diskStates) {
+          std::vector<EntityState>{}.swap(checkpoint.states);
+          ++summary.entityArchiveDiskWrites;
+        } else {
+          ++summary.entityArchiveDiskFallbacks;
+        }
+      }
+    }
     summary.entityHistoryEvents.clear();
     summary.entityHistoryPackets.clear();
     summary.entityHistoryCheckpoints.clear();
@@ -241,7 +419,7 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
     summary.entityHistoryCheckpoints.push_back({tick, packetOrdinal,
                                                 summary.entityClassByIndex,
                                                 summary.entityStates,
-                                                summary.entityDormant});
+                                                summary.entityDormant, {}});
   }
 }
 } // namespace
@@ -591,6 +769,14 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
 EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
     const DemoNetworkSummary& summary, std::int32_t tick, std::vector<EntityState>& states,
     std::int32_t* resolvedTick, std::vector<std::uint8_t>* dormantByIndex) {
+  return queryEntitySnapshotAtOrBeforeTick(
+      summary, tick, states, resolvedTick, dormantByIndex, -1, nullptr);
+}
+
+EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
+    const DemoNetworkSummary& summary, std::int32_t tick, std::vector<EntityState>& states,
+    std::int32_t* resolvedTick, std::vector<std::uint8_t>* dormantByIndex,
+    std::int32_t previousCheckpointTick, const std::vector<std::size_t>* editedSlots) {
   if (dormantByIndex) dormantByIndex->clear();
   if (summary.entityHistoryHasGap) {
     // D-29 fallback, in place of the unconditional Gap this used to return.
@@ -641,8 +827,27 @@ EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
         // snapshot at or before the query tick, not the query tick itself. The
         // caller gets the tick it actually came from so the staleness is a reading
         // rather than an inference from the archive's tick list.
+        if (fallback.diskStates) {
+          auto& cache = *summary.archivedEntityStateCache;
+          const std::lock_guard<std::mutex> lock(cache.mutex);
+          if (cache.file.lock() != fallback.diskStates) {
+            if (!readArchivedStates(*fallback.diskStates, cache.states)) {
+              states.clear();
+              return EntitySnapshotQueryStatus::Gap;
+            }
+            cache.file = fallback.diskStates;
+          }
+          if (editedSlots && previousCheckpointTick == fallback.tick && states.size() == cache.states.size()
+              && std::all_of(editedSlots->begin(), editedSlots->end(),
+                  [&](std::size_t slot) { return slot < states.size(); })) {
+            for (const std::size_t slot : *editedSlots) states[slot] = cache.states[slot];
+          } else {
+            states = cache.states;
+          }
+        } else {
+          states = fallback.states;
+        }
         if (resolvedTick) *resolvedTick = fallback.tick;
-        states = fallback.states;
         if (dormantByIndex) *dormantByIndex = fallback.dormantByIndex;
         return EntitySnapshotQueryStatus::Checkpoint;
       }
