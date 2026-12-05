@@ -147,6 +147,22 @@ int selfTest() {
   const auto stopStats = stopScheduler.advance(stopTimeline, 3);
   check(stopStats.eventsSeen == 3 && stopStats.eventsStopCommands == 1 && resourceRequests == 2,
         "a stop command never resolves or restarts its sample");
+  auto updateWithoutVoice = source;
+  updateWithoutVoice.tick = 4;
+  updateWithoutVoice.changeVolume = true;
+  check(tf2::native::scheduleSoundEvent(stopTimeline, updateWithoutVoice, 66.0),
+        "a sound update can be scheduled after its voice has ended");
+  stopScheduler.advance(stopTimeline, 4);
+  check(resourceRequests == 3,
+        "a volume update with no active matching voice still resolves the sample");
+  updateWithoutVoice.tick = 5;
+  updateWithoutVoice.changeVolume = false;
+  updateWithoutVoice.changePitch = true;
+  check(tf2::native::scheduleSoundEvent(stopTimeline, updateWithoutVoice, 66.0),
+        "a pitch update can be scheduled without an active voice");
+  stopScheduler.advance(stopTimeline, 5);
+  check(resourceRequests == 4,
+        "a pitch update with no active matching voice still resolves the sample");
 
   check(tf2::native::productionWinMmBackend().setVolume == nullptr,
         "the system output never sets shared device volume for an individual voice");

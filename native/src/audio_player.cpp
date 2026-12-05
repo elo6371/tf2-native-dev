@@ -541,17 +541,22 @@ AudioScheduleStats AudioEventScheduler::advance(const SoundEventTimeline& timeli
       return;
     }
     if (event.changeVolume || event.changePitch) {
+      bool altered = false;
       for (std::size_t i = 0; i < players_.size(); ++i) {
+        auto& player = players_[i];
         auto& source = voiceSources_[i];
-        if (source.soundIndex != event.soundIndex || source.entityIndex != event.entityIndex
+        if (!player.playing() || player.stuck() || player.finished()
+            || source.soundIndex != event.soundIndex || source.entityIndex != event.entityIndex
             || source.channel != event.channel) continue;
         if (event.changeVolume) {
           source.volume = event.volume;
-          players_[i].updateGain(source.volume * source.spatialGain * masterVolume_, source.pan);
+          player.updateGain(source.volume * source.spatialGain * masterVolume_, source.pan);
         }
-        if (event.changePitch) players_[i].updatePitch(event.pitch);
+        if (event.changePitch) player.updatePitch(event.pitch);
+        altered = true;
       }
-      return;
+      // Source starts the sample when a volume or pitch update finds no active voice.
+      if (altered) return;
     }
     if (event.skipVoice) {
       ++stats_.eventsSkippedVoice;
