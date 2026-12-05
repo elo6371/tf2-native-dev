@@ -1,6 +1,7 @@
 #include "demo_header.h"
 
 #include "demo_tick_audit.h"
+#include "entity_model.h"
 // task-40: the slot-lifetime capture is defined here, and the two sites below are
 // the only two that advance the per-slot counter. Including it keeps the capture
 // type out of demo_header.h, which only forward declares it.
@@ -422,6 +423,59 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
                                                 summary.entityDormant, {}});
   }
 }
+
+void capturePlayerVisibility(DemoNetworkSummary& summary, std::int32_t tick,
+    const std::vector<EntityHistoryEvent>& events, bool reset) {
+  if (!summary.capturePlayerVisibility || tick < 0 || summary.playerVisibilityLimitTick >= 0) return;
+  const auto append = [&](std::uint16_t slot, PlayerVisibility visibility) {
+    if (summary.playerVisibilityLimitTick >= 0) return;
+    auto& rows = summary.playerVisibility[slot];
+    if (!rows.empty()) {
+      if (tick < rows.back().tick || visibility == rows.back().visibility) return;
+      if (tick == rows.back().tick) {
+        rows.back().visibility = visibility;
+        return;
+      }
+    }
+    constexpr std::size_t maxRows = 65536;
+    if (summary.playerVisibilityRows >= maxRows) {
+      summary.playerVisibilityLimitTick = tick;
+      return;
+    }
+    rows.push_back({tick, visibility});
+    ++summary.playerVisibilityRows;
+  };
+  if (reset) {
+    for (const auto& entry : summary.playerVisibility) append(entry.first, PlayerVisibility::Hidden);
+  }
+  for (const auto& event : events) {
+    const auto slot = event.entityIndex;
+    if (event.dormant || slot >= summary.entityStates.size()) continue;
+    const auto& state = summary.entityStates[slot];
+    const auto classIndex = static_cast<std::size_t>(state.classId);
+    if (event.removed || classIndex >= summary.serverClassSchemas.size()
+        || summary.serverClassSchemas[classIndex].name != "CTFPlayer") {
+      if (summary.playerVisibility.count(slot)) append(slot, PlayerVisibility::Hidden);
+      continue;
+    }
+    const auto read = [&state](const char* name, std::int64_t& result) {
+      const auto ranked = rankPropertyCandidates(state, name);
+      if (ranked.empty()) return false;
+      const auto& value = state.properties.at(ranked.front().name);
+      if (value.type != SendPropType::Int) return false;
+      result = value.intValue;
+      return true;
+    };
+    std::int64_t life = 0;
+    std::int64_t health = 0;
+    const bool hasLife = read("m_lifeState", life);
+    const bool hasHealth = read("m_iHealth", health);
+    if (hasLife || hasHealth) {
+      const bool hidden = (hasLife && life != 0) || (hasHealth && health <= 0);
+      append(slot, hidden ? PlayerVisibility::Hidden : PlayerVisibility::Alive);
+    }
+  }
+}
 } // namespace
 
 bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t packetTick) {
@@ -747,6 +801,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
     ++summary.entityBaselineSlotCopies;
     summary.entityBaselineEnterWrites += baselineEnterStates.size();
   }
+  capturePlayerVisibility(summary, packetTick, historyEvents, isDelta == 0);
   if (summary.entityTransformLimits.playersOnly) {
     appendEntityTransformSamples(summary, packetTick, isDelta ? &historyEvents : nullptr);
   }

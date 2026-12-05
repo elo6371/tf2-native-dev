@@ -1,11 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 #include <filesystem>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "audio_timeline.h"
@@ -399,6 +402,13 @@ struct EntityHistoryLimits {
 // in a few MB. The bound is enforced (dropped rows are counted) and reported,
 // not assumed.
 // ===========================================================================
+enum class PlayerVisibility : std::uint8_t { Unknown, Alive, Hidden };
+
+struct PlayerVisibilitySample {
+  std::int32_t tick = -1;
+  PlayerVisibility visibility = PlayerVisibility::Unknown;
+};
+
 struct ProjectileTrackSample {
   std::int32_t tick = 0;
   std::uint16_t entityIndex = 0;
@@ -1192,6 +1202,10 @@ struct DemoNetworkSummary {
   // appendProjectileTrackSamples -- resolving the class name per entity per packet
   // was 727k string comparisons per packet.
   std::vector<std::uint8_t> projectileTrackClassMask;
+  bool capturePlayerVisibility = false;
+  std::map<std::uint16_t, std::vector<PlayerVisibilitySample>> playerVisibility;
+  std::size_t playerVisibilityRows = 0;
+  std::int32_t playerVisibilityLimitTick = -1;
   // Filled only when projectileTrackLimits.measureAppendCost is true. Real
   // elapsed time, because the rule it is held to is stated in milliseconds.
   std::vector<double> projectileTrackAppendMillis;

@@ -7730,6 +7730,7 @@ bool outlineVertexExtent = false;
     resultsSelectCli, g_cliHudReview, g_cliHudTimelineFocus};
   demoRequest.archiveEntityStatesOnDisk = interactivePlayback
     || persistent.render.preset == tf2::native::QualityPreset::LowMemory;
+  demoRequest.capturePlayerVisibility = tf2::native::main_internal::g_cliDeathVisibility;
   DemoSession demoSession{assets, cacheStatus, cacheDirectory, hashStatus,
     demoSha256, itemSchemaStatus, itemSchema, demoHeader, demoIndex, demoNetworkSummary,
     g_entityInterpIndex, g_entityInterpLimits, wearableSlotCapture,
@@ -16374,6 +16375,22 @@ bool outlineVertexExtent = false;
           entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Available
           || entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Checkpoint;
       g_sceneResolvedServerTick = sceneTickResolved ? resolvedSceneTick : -1;
+      const auto playerVisibilityAtTick = [&](std::uint16_t entity) {
+        const auto limit = demoNetworkSummary.playerVisibilityLimitTick;
+        if (!sceneTickKnown || (limit >= 0 && sceneTick >= limit)) {
+          return tf2::native::PlayerVisibility::Unknown;
+        }
+        const auto found = demoNetworkSummary.playerVisibility.find(entity);
+        if (found == demoNetworkSummary.playerVisibility.end()) {
+          return tf2::native::PlayerVisibility::Unknown;
+        }
+        const auto& rows = found->second;
+        const auto next = std::upper_bound(rows.begin(), rows.end(), sceneTick,
+          [](std::int32_t tick, const tf2::native::PlayerVisibilitySample& row) {
+            return tick < row.tick;
+          });
+        return next == rows.begin() ? tf2::native::PlayerVisibility::Unknown : std::prev(next)->visibility;
+      };
       // CA-02c: ONE interpolated pose per entity, written back into the same
       // slots extractTransform reads, before any consumer. The bracket comes
       // from the CA-02a rows; a fractional scene tick between two rows yields
@@ -17323,6 +17340,16 @@ bool outlineVertexExtent = false;
           };
           slot.hasHealth = readSpectateInt("m_iHealth", slot.health);
           slot.hasLifeState = readSpectateInt("m_lifeState", slot.lifeState);
+          if (tf2::native::main_internal::g_cliDeathVisibility && slot.isPlayer
+              && playerVisibilityAtTick(static_cast<std::uint16_t>(slotIndex))
+              == tf2::native::PlayerVisibility::Hidden) {
+            if ((!slot.hasLifeState || slot.lifeState == 0) && (!slot.hasHealth || slot.health > 0)) {
+              traceFmt("scene: death removed entity=%zu sceneTick=%d snapshotTick=%d",
+                slotIndex, sceneTick, resolvedSceneTick);
+            }
+            slot.hasLifeState = true;
+            slot.lifeState = 1;
+          }
           slot.hasTeam = readSpectateInt("m_iTeamNum", slot.team);
           const auto slotTransform = tf2::native::EntityModelResolver::extractTransform(slotState);
           if (slotTransform.hasOrigin) {
@@ -17396,7 +17423,8 @@ bool outlineVertexExtent = false;
             continue;
           }
           if (!g_spectateShowCorpses
-              && g_spectateDirector.hidesModel(static_cast<std::int32_t>(candidate.entityIndex))) {
+              && ((tf2::native::main_internal::g_cliHideRagdolls && candidate.className == "CTFRagdoll")
+                  || g_spectateDirector.hidesModel(static_cast<std::int32_t>(candidate.entityIndex)))) {
             ++g_spectateHiddenInstances;
             if (!corpseSignature.empty()) corpseSignature += ',';
             corpseSignature += std::to_string(candidate.entityIndex);

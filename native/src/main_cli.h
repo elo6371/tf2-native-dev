@@ -167,6 +167,24 @@ inline int g_cliGameplayFxUberSource = 0;
 inline bool g_cliEntityInterp = false;
 inline bool g_cliEntityInterpSpecified = false;
 inline bool g_cliEntityInterpTrace = false;
+// Explicit opt-in switches (identical in interactive & headless modes) kept off
+// by default until item-by-item A/B acceptance approves pixel baseline updates.
+inline bool g_cliDeathVisibility = false;
+inline bool g_cliHideRagdolls = false;
+
+inline bool parseOnOffCliFlag(const char* name, bool& target, LPWSTR* arguments,
+    int argumentCount, int& i) {
+  if (i + 1 >= argumentCount) return false;
+  const std::wstring value = arguments[i + 1];
+  if (value == L"on" || value == L"off") {
+    target = (value == L"on");
+    ++i;
+    return true;
+  }
+  std::fprintf(stderr, "%s: expected on or off\n", name);
+  std::fflush(stderr);
+  return false;
+}
 // S1 (2026-11-23) --fullscreen on|off: start in borderless fullscreen (Alt+Enter
 // and Esc toggle it at run time). Refused, with a trace line, under --window-size.
 // --fullscreen-selftest N (1..100): N enter/exit cycles before the first frame,
@@ -959,13 +977,13 @@ inline const FlagSpec kFeatureFlagTable[] = {
     return false;
   }},
   {L"--entity-interp-trace", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
-    if (i + 1 >= argumentCount) return false;
-    const std::wstring value = arguments[i + 1];
-    if (value == L"on") { g_cliEntityInterpTrace = true; ++i; return true; }
-    if (value == L"off") { g_cliEntityInterpTrace = false; ++i; return true; }
-    std::fprintf(stderr, "--entity-interp-trace: expected on or off\n");
-    std::fflush(stderr);
-    return false;
+    return parseOnOffCliFlag("--entity-interp-trace", g_cliEntityInterpTrace, arguments, argumentCount, i);
+  }},
+  {L"--death-visibility", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    return parseOnOffCliFlag("--death-visibility", g_cliDeathVisibility, arguments, argumentCount, i);
+  }},
+  {L"--hide-ragdolls", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    return parseOnOffCliFlag("--hide-ragdolls", g_cliHideRagdolls, arguments, argumentCount, i);
   }},
 };
 
