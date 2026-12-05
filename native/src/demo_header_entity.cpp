@@ -496,16 +496,93 @@ void captureProjectileModels(DemoNetworkSummary& summary, std::int32_t tick,
   }
 }
 
+void captureViewModelSequenceChanges(DemoNetworkSummary& summary, std::int32_t tick,
+    const std::vector<EntityHistoryEvent>& events, bool reset) {
+  if (!summary.captureViewModelSequences || tick < 0 || summary.viewModelSequenceLimitTick >= 0) return;
+  const auto append = [&](std::uint16_t slot, const ViewModelSequenceSample& sample) {
+    auto& rows = summary.viewModelSequences[slot];
+    if (!rows.empty()) {
+      const auto& previous = rows.back();
+      if (tick < previous.tick) return;
+      if (tick == previous.tick) { rows.back() = sample; return; }
+      if (sample.owner == previous.owner && sample.weapon == previous.weapon
+          && sample.model == previous.model && sample.sequence == previous.sequence
+          && sample.weaponModel == previous.weaponModel && sample.weaponClass == previous.weaponClass
+          && sample.startTick == previous.startTick && sample.hasCycle == previous.hasCycle
+          && sample.cycle == previous.cycle && sample.hasPlaybackRate == previous.hasPlaybackRate
+          && sample.playbackRate == previous.playbackRate) return;
+    }
+    constexpr std::size_t maxRows = 65536;
+    if (summary.viewModelSequenceRows >= maxRows) {
+      summary.viewModelSequenceLimitTick = tick;
+      return;
+    }
+    rows.push_back(sample);
+    ++summary.viewModelSequenceRows;
+  };
+  if (reset) {
+    for (const auto& entry : summary.viewModelSequences) {
+      append(entry.first, ViewModelSequenceSample{tick});
+    }
+  }
+  for (const auto& event : events) {
+    if (summary.viewModelSequenceLimitTick >= 0) break;
+    const auto slot = event.entityIndex;
+    const bool tracked = summary.viewModelSequences.count(slot) != 0;
+    ViewModelSequenceSample sample{tick};
+    if (!event.removed && !event.dormant && slot < summary.entityStates.size()) {
+      const auto& state = summary.entityStates[slot];
+      const auto classIndex = static_cast<std::size_t>(state.classId);
+      if (classIndex < summary.serverClassSchemas.size()
+          && summary.serverClassSchemas[classIndex].name.find("ViewModel") != std::string::npos) {
+        const auto read = [&](const char* name) -> const EntityPropertyValue* {
+          const auto candidates = rankPropertyCandidates(state, name);
+          return candidates.empty() ? nullptr : &state.properties.at(candidates.front().name);
+        };
+        const auto* sequence = read("m_nSequence");
+        if (sequence && sequence->type == SendPropType::Int) {
+          sample.sequence = static_cast<std::int32_t>(sequence->intValue);
+          const auto* parity = read("m_nAnimationParity");
+          sample.startTick = std::max(sequence->lastWriteTick, parity ? parity->lastWriteTick : -1);
+          sample.owner = readProjectileInt(state, "m_hOwner");
+          sample.weapon = readProjectileInt(state, "m_hWeapon");
+          sample.model = readProjectileInt(state, "m_nModelIndex");
+          const auto weaponSlot = static_cast<std::size_t>(sample.weapon & 0x7ffu);
+          if (sample.weapon != 0 && weaponSlot != 0x7ffu && weaponSlot < summary.entityStates.size()) {
+            const auto& weaponState = summary.entityStates[weaponSlot];
+            sample.weaponClass = weaponState.classId;
+            if (sample.weaponClass >= 0) {
+              sample.weaponModel = readProjectileInt(weaponState, "m_iWorldModelIndex");
+            }
+          }
+          const auto* rate = read("m_flPlaybackRate");
+          if (rate && rate->type == SendPropType::Float) {
+            sample.hasPlaybackRate = true;
+            sample.playbackRate = rate->x;
+          }
+          const auto* cycle = read("m_flCycle");
+          if (cycle && cycle->type == SendPropType::Float) {
+            sample.hasCycle = true;
+            sample.cycle = cycle->x;
+          }
+        }
+      }
+    }
+    if (tracked || sample.sequence >= 0) append(slot, sample);
+  }
+}
+
 void capturePlayerVisibility(DemoNetworkSummary& summary, std::int32_t tick,
     const std::vector<EntityHistoryEvent>& events, bool reset) {
   if (!summary.capturePlayerVisibility || tick < 0 || summary.playerVisibilityLimitTick >= 0) return;
-  const auto append = [&](std::uint16_t slot, PlayerVisibility visibility) {
+  const auto append = [&](std::uint16_t slot, PlayerVisibility visibility, bool zoomed = false) {
     if (summary.playerVisibilityLimitTick >= 0) return;
     auto& rows = summary.playerVisibility[slot];
     if (!rows.empty()) {
-      if (tick < rows.back().tick || visibility == rows.back().visibility) return;
+      if (tick < rows.back().tick) return;
+      if (visibility == rows.back().visibility && zoomed == rows.back().zoomed) return;
       if (tick == rows.back().tick) {
-        rows.back().visibility = visibility;
+        rows.back() = {tick, visibility, zoomed};
         return;
       }
     }
@@ -514,7 +591,7 @@ void capturePlayerVisibility(DemoNetworkSummary& summary, std::int32_t tick,
       summary.playerVisibilityLimitTick = tick;
       return;
     }
-    rows.push_back({tick, visibility});
+    rows.push_back({tick, visibility, zoomed});
     ++summary.playerVisibilityRows;
   };
   if (reset) {
@@ -542,9 +619,16 @@ void capturePlayerVisibility(DemoNetworkSummary& summary, std::int32_t tick,
     std::int64_t health = 0;
     const bool hasLife = read("m_lifeState", life);
     const bool hasHealth = read("m_iHealth", health);
-    if (hasLife || hasHealth) {
+    std::int64_t conditions = 0;
+    std::int64_t conditionList = 0;
+    const bool hasConditions = read("m_nPlayerCond", conditions);
+    const bool hasConditionList = read("_condition_bits", conditionList);
+    if (hasLife || hasHealth || hasConditions || hasConditionList) {
       const bool hidden = (hasLife && life != 0) || (hasHealth && health <= 0);
-      append(slot, hidden ? PlayerVisibility::Hidden : PlayerVisibility::Alive);
+      const auto visibility = hidden ? PlayerVisibility::Hidden
+        : (hasLife || hasHealth ? PlayerVisibility::Alive : PlayerVisibility::Unknown);
+      constexpr std::int64_t kZoomed = 1 << 1;  // TF_COND_ZOOMED
+      append(slot, visibility, !hidden && ((conditions | conditionList) & kZoomed) != 0);
     }
   }
 }
@@ -729,19 +813,14 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
         if (baselineSlotMatch) ++summary.entityBaselineEnterAvailable;
         else ++summary.entityBaselineEnterMisses;
       }
-      bool seededFromBaselineSlot = false;
+      // A delta Enter is encoded against the matching per-entity baseline.
+      const bool seededFromBaselineSlot = baselineSlotMatch;
+      if (seededFromBaselineSlot) {
+        candidate = *baselineSlot[baselineSlotEntity];
+      }
       if (summary.entityHistoryHasGap && isDelta != 0) {
-        // D-29 fallback: the history-based reference is unusable, so use the
-        // protocol's own per-entity baseline. [S] engine/cl_ents_parse.cpp:354-370
-        // reads baseline [m_nBaseline][entity] for an Enter on a delta packet;
-        // the class baseline is only the fallback when that slot is absent.
-        if (baselineSlotMatch) {
-          candidate = *baselineSlot[baselineSlotEntity];
-          seededFromBaselineSlot = true;
-          ++summary.entityBaselineEnterFallbacks;
-        } else {
-          ++summary.entityBaselineEnterFallbackMisses;
-        }
+        if (seededFromBaselineSlot) ++summary.entityBaselineEnterFallbacks;
+        else ++summary.entityBaselineEnterFallbackMisses;
       }
       if (!seededFromBaselineSlot) {
         const auto baselineEntry = summary.instanceBaselines.find(static_cast<std::uint16_t>(classId));
@@ -763,11 +842,11 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
           ++summary.instanceBaselineLookupMisses;
         }
       }
-      // D-29: keep the Enter props only on a baseline-update packet; the slot
-      // state is rebuilt from the protocol's reference plus exactly these writes.
-      std::vector<EntityPropChange> enterChanges;
-      if (!readEntityPropUpdates(bits, table, candidate, &summary, packetTick, lastEntity, "enter",
-                                 updateBaseline != 0 ? &enterChanges : nullptr)) { ++summary.packetEntityDecodeFailures; entityUpdatesComplete = false; break; }
+      if (!readEntityPropUpdates(bits, table, candidate, &summary, packetTick, lastEntity, "enter")) {
+        ++summary.packetEntityDecodeFailures;
+        entityUpdatesComplete = false;
+        break;
+      }
       auto& classSlot = summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)];
       if (classSlot < 0) ++summary.activeEntityCount;
       classSlot = static_cast<std::int32_t>(classId);
@@ -790,28 +869,10 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       }
       summary.maxActiveEntityCount = std::max(summary.maxActiveEntityCount, summary.activeEntityCount);
       summary.entityStates[static_cast<std::size_t>(lastEntity)] = std::move(candidate);
-      // D-29: the alternate slot takes the state the protocol says this Enter
-      // was encoded against ([S] cl_ents_parse.cpp:354-370 uses baseline
-      // [m_nBaseline][entity] when the packet is a delta and the class matches;
-      // [DA] state.rs:288-317 clones that entry and applies the packet props).
-      // The live decode above deliberately keeps the pre-D-29 class-baseline
-      // seed, so on a re-enter the live state can differ from this one; copying
-      // the live state here would poison the cache.
+      // Store the Enter state in the alternate baseline slot.
       if (updateBaseline != 0 && lastEntity >= 0 && lastEntity < 2048) {
-        EntityState baselineState;
-        if (baselineSlotMatch && !seededFromBaselineSlot) {
-          baselineState = *baselineSlot[baselineSlotEntity];
-          if (table) {
-            for (const auto& change : enterChanges) {
-              if (static_cast<std::size_t>(change.propIndex) >= table->flattenedProps.size()) continue;
-              const auto& prop = table->flattenedProps[static_cast<std::size_t>(change.propIndex)];
-              baselineState.properties[prop.ownerTable.empty() ? prop.name : prop.ownerTable + "." + prop.name] = change.value;
-            }
-          }
-        } else {
-          baselineState = summary.entityStates[static_cast<std::size_t>(lastEntity)];
-        }
-        baselineEnterStates.emplace_back(static_cast<std::uint16_t>(lastEntity), std::move(baselineState));
+        baselineEnterStates.emplace_back(static_cast<std::uint16_t>(lastEntity),
+          summary.entityStates[static_cast<std::size_t>(lastEntity)]);
       }
       historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(lastEntity),
                                static_cast<std::int32_t>(classId), false, true,
@@ -846,6 +907,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   if (maxEntries > 2048) return false;
   if (!entityUpdatesComplete) {
     captureProjectileModels(summary, packetTick, {}, true);
+    captureViewModelSequenceChanges(summary, packetTick, {}, true);
     summary.entityHistoryEvents.clear();
     summary.entityHistoryPackets.clear();
     summary.entityHistoryCheckpoints.clear();
@@ -883,6 +945,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   }
   captureProjectileModels(summary, packetTick, historyEvents, isDelta == 0);
   capturePlayerVisibility(summary, packetTick, historyEvents, isDelta == 0);
+  captureViewModelSequenceChanges(summary, packetTick, historyEvents, isDelta == 0);
   if (summary.entityTransformLimits.playersOnly) {
     appendEntityTransformSamples(summary, packetTick, isDelta ? &historyEvents : nullptr);
   }

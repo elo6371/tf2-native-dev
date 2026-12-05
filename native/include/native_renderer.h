@@ -616,6 +616,7 @@ struct ViewModelDrawState {
   std::array<float, 12> gripBoneInverseBind{};
   std::array<float, 12> gripHandWorld{};
   std::string gripBoneName;
+  std::uint32_t skinBoneOffset = 0;
   // Bind pose is `skinningEnabled = false`: the mesh is drawn through the
   // unskinned path rather than being skinned with a matrix table the caller
   // could not build. The plan is explicit that a bone-mapping failure refuses
@@ -2190,6 +2191,7 @@ public:
   void setViewModelUnifiedProjection(bool on) { settings_.viewModelUnifiedProjection = on; }
   bool viewModelUnifiedProjection() const { return settings_.viewModelUnifiedProjection; }
   void setWorldFov(float fov) { settings_.worldFov = clampViewModelFov(fov); }
+  void setSniperZoomed(bool zoomed) { sniperZoomed_ = zoomed; }
   // C2: --world-fov is an explicit override of the stored value. It is a separate
   // entry point rather than a bool on setWorldFov because the trace has to say
   // which of the two the frame was drawn through, and a bookmark applied later
@@ -2590,7 +2592,7 @@ private:
                         const RECT* sceneViewport = nullptr);
   // Copy the orbit/observer members into paneCameras_[0] at frame start.
   void syncPrimaryPaneCamera();
-  void drawHudPass();
+  void drawHudPass(std::uint32_t paneCount);
   void releaseTarget();
   bool createTarget(UINT width, UINT height);
   // F0-c: the seam's one decision point. True means "pretend this call failed":
@@ -3573,6 +3575,7 @@ private:
   std::size_t worldLightsUploaded_ = 0;
   RenderSettings settings_{};
   bool worldFovFromCli_ = false;
+  bool sniperZoomed_ = false;
   float cameraYaw_ = 0.0f;
   float cameraPitch_ = 0.36f;
   float cameraDistance_ = 1.65f;

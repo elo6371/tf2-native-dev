@@ -884,7 +884,10 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     const float worldFarPlane = 100.0f;
     worldNearPlaneNormalized_ = worldNearPlane;
     worldFarPlaneNormalized_ = worldFarPlane;
-    const float worldVerticalFov = sourceHorizontalFovToVertical(settings_.worldFov);
+    constexpr float kSniperZoomFov = 20.0f;
+    const bool scopedPane = sniperZoomed_ && paneIndex == 0u;
+    const float worldHorizontalFov = scopedPane ? kSniperZoomFov : settings_.worldFov;
+    const float worldVerticalFov = sourceHorizontalFovToVertical(worldHorizontalFov);
     // N17 item 5: state the projection this frame actually used. 5a599d1e fixed
     // the world FOV conversion; this line is what makes the fix readable in a
     // capture log (horizontal 90 -> vertical 73.7398 through the 4:3 Source
@@ -895,8 +898,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       // what was asked for.
       std::printf("capture: fov source=%s horizontal=%.4f vertical=%.4f"
         " rule=sourceHorizontalFovToVertical aspect=%.6f near=%.4f far=%.4f\n",
-        worldFovFromCli_ ? "cli.worldFov" : "settings.worldFov",
-        settings_.worldFov, worldVerticalFov, aspect, worldNearPlane, worldFarPlane);
+        scopedPane ? "demo.sniperZoom" : (worldFovFromCli_ ? "cli.worldFov" : "settings.worldFov"),
+        worldHorizontalFov, worldVerticalFov, aspect, worldNearPlane, worldFarPlane);
       // T105/task-37 Half B acceptance: the eye and the forward axis this
       // frame actually used. A leaf trace names a world origin; without
       // these two vectors that origin maps to no pixel, and "one player
@@ -2720,7 +2723,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // behaves exactly as before.
   const bool paneStandsInPlayer =
     paneIndex == 0u && paneBoundary_.panes[paneIndex].camera == PaneCameraSource::DemoView;
-  if (paneCount == 1u || paneStandsInPlayer) {
+  if ((paneCount == 1u || paneStandsInPlayer) && !(sniperZoomed_ && paneIndex == 0u)) {
     drawViewModel(paneWidth, paneHeight);
   }
   context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
@@ -2806,7 +2809,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         paneIndex, names, damageNumbers, firstPersonDamage);
     }
   }
-  if ((hudEnabled_ || !projectedSceneText_.empty()) && paneIndex + 1u == paneCount) {
+  if ((sniperZoomed_ || hudEnabled_ || !projectedSceneText_.empty()) && paneIndex + 1u == paneCount) {
     if (paneCount > 1u || sceneViewport) {
       D3D11_VIEWPORT fullViewport{};
       fullViewport.Width = static_cast<float>(width_);
@@ -2815,7 +2818,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       fullViewport.MaxDepth = 1.0f;
       context_->RSSetViewports(1, &fullViewport);
     }
-    drawHudPass();
+    drawHudPass(paneCount);
   }
   // U4 step 1: the HUD half of the pane contract. hudPassOrdinal_ is non-zero
   // only when the pass actually ran (drawHudPass returns early on missing
@@ -2895,7 +2898,7 @@ void Renderer::setHudRects(const std::vector<HudDrawRect>& rects) {
   setHudPrimitives(primitives);
 }
 
-void Renderer::drawHudPass() {
+void Renderer::drawHudPass(std::uint32_t paneCount) {
   if (!context_ || !target_ || width_ == 0 || height_ == 0) return;
   if (!hudVertexShader_ || !hudPixelShader_ || !hudInputLayout_ || !hudConstants_
       || !hudRasterizerState_ || !hudDepthStencilState_ || !hudBlendState_
@@ -2903,7 +2906,9 @@ void Renderer::drawHudPass() {
   // An empty primitive list is "this document has no panels this build can
   // place"; it is NOT an error and it is NOT the same as `enabled == false`,
   // which is the user's switch. Both are reported separately by the caller.
-  if ((!hudEnabled_ || hudPrimitives_.empty()) && projectedSceneText_.empty()) return;
+  const auto& scopePane = paneBoundary_.panes[0];
+  const bool drawScope = sniperZoomed_ && scopePane.width > 0 && scopePane.height > 0;
+  if (!drawScope && (!hudEnabled_ || hudPrimitives_.empty()) && projectedSceneText_.empty()) return;
   // F0-c: the counters below are incremented while the vertices are generated,
   // which is before the device has accepted a buffer to put them in. A pass that
   // returns after that point drew nothing, so the readings that describe what the
@@ -2977,6 +2982,44 @@ void Renderer::drawHudPass() {
     vertices.clear();
     regionLeft = width_; regionTop = height_; regionRight = 0; regionBottom = 0;
     uiGenerationKnown = false;
+  }
+  if (drawScope) {
+    const float left = static_cast<float>(scopePane.x);
+    const float top = static_cast<float>(scopePane.y);
+    const float right = left + static_cast<float>(scopePane.width);
+    const float bottom = top + static_cast<float>(scopePane.height);
+    const float cx = (left + right) * 0.5f;
+    const float cy = (top + bottom) * 0.5f;
+    const float radius = static_cast<float>(std::min(scopePane.width, scopePane.height)) * 0.43f;
+    const auto pushScope = [&](float x0, float y0, float x1, float y1) {
+      if (x0 >= x1 || y0 >= y1) return;
+      const float colour[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+      const float local[4] = {(x0 - cx) / radius, (y0 - cy) / radius,
+                              (x1 - cx) / radius, (y1 - cy) / radius};
+      const float uv[4] = {};
+      pushQuad(x0, y0, x1, y1, colour, local, uv, 6.0f);
+    };
+    // Keep the inset camera visible when pane 1 overlaps the scoped view.
+    float insetLeft = right, insetTop = bottom, insetRight = right, insetBottom = bottom;
+    if (paneCount > 1u) {
+      const auto& inset = paneBoundary_.panes[1];
+      insetLeft = std::max(left, static_cast<float>(inset.x));
+      insetTop = std::max(top, static_cast<float>(inset.y));
+      insetRight = std::min(right, static_cast<float>(inset.x + inset.width));
+      insetBottom = std::min(bottom, static_cast<float>(inset.y + inset.height));
+    }
+    if (insetLeft < insetRight && insetTop < insetBottom) {
+      pushScope(left, top, right, insetTop);
+      pushScope(left, insetBottom, right, bottom);
+      pushScope(left, insetTop, insetLeft, insetBottom);
+      pushScope(insetRight, insetTop, right, insetBottom);
+    } else {
+      pushScope(left, top, right, bottom);
+    }
+    regionLeft = static_cast<int>(left);
+    regionTop = static_cast<int>(top);
+    regionRight = static_cast<int>(right);
+    regionBottom = static_cast<int>(bottom);
   }
   for (std::size_t index = 0; index < primitiveCount; ++index) {
     const HudPrimitive& primitive = index < legacyCount

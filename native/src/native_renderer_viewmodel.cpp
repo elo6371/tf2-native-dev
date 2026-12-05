@@ -1036,13 +1036,19 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     // bone (a model with no `weapon_bone` carries none); otherwise the
     // attachment placement stays and the reading says `bone-missing`, rather
     // than letting a body drawn at the model origin pass for a bone-placed one.
+    const auto weaponBoneOffset = viewModelWeaponState_.skinBoneOffset;
+    const auto weaponBoneCount = viewModelWeaponState_.boneCount;
+    const bool weaponSkinned = matchingGrip && viewModelArmsWorldValid_ && viewModelArmGripBoneValid_
+      && viewModelWeaponState_.skinningEnabled && weaponBoneCount > 0
+      && weaponBoneOffset <= viewModelBoneUploadCount_
+      && weaponBoneCount <= viewModelBoneUploadCount_ - weaponBoneOffset;
     if (matchingGrip && viewModelArmsWorldValid_ && viewModelArmGripBoneValid_) {
-      // A rigid mesh's bind-space vertices must enter the weapon's own bone
-      // space before they can follow the animated bone with the same name.
       const auto gripWorld = multiply34(viewModelArmsWorld_, viewModelArmGripBoneWorld_);
-      weaponWorld = multiply34(gripWorld, viewModelWeaponState_.gripBoneInverseBind);
+      // Merged weapon bones already place the mesh in arms model space.
+      weaponWorld = weaponSkinned ? viewModelArmsWorld_
+        : multiply34(gripWorld, viewModelWeaponState_.gripBoneInverseBind);
       viewModelGripArmsWorld_ = {gripWorld[3], gripWorld[7], gripWorld[11]};
-      viewModelWeaponAttachSource_ = "bone-bind";
+      viewModelWeaponAttachSource_ = weaponSkinned ? "bone-merge" : "bone-bind";
     } else if (viewModelWeaponState_.weaponAttachBone) {
       if (viewModelArmsWorldValid_ && viewModelArmGripBoneValid_) {
         weaponWorld = multiply34(viewModelArmsWorld_, viewModelArmGripBoneWorld_);
@@ -1071,7 +1077,9 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
         + weaponWorld[10] * weaponAnchorModel[2] + weaponWorld[11] };
     if (matchingGrip) {
       const auto& bind = viewModelWeaponState_.gripBoneWorld;
-      const auto weaponGrip = multiply34(weaponWorld, bind);
+      const auto weaponGrip = weaponSkinned
+        ? multiply34(viewModelArmsWorld_, viewModelArmGripBoneWorld_)
+        : multiply34(weaponWorld, bind);
       viewModelGripWeaponWorld_ = {weaponGrip[3], weaponGrip[7], weaponGrip[11]};
     }
     if (viewModelArmsWorldValid_ && viewModelArmGripHandValid_) {
@@ -1131,11 +1139,9 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     XMStoreFloat4x4(&weaponConstants.mvp, weaponMvp);
     weaponConstants.tint = XMFLOAT4(viewModelWeaponState_.tint[0], viewModelWeaponState_.tint[1],
       viewModelWeaponState_.tint[2], viewModelWeaponState_.tint[3]);
-    // No skinning for this draw: a weapon body is a static mesh and the arms'
-    // bone table does not describe its skeleton. The shader reads skinInfo from
-    // this last update, so it has to be zeroed rather than left at the arms'
-    // count -- otherwise the body would be skinned by the arms' matrices.
-    weaponConstants.skinInfo = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+    weaponConstants.skinInfo = weaponSkinned
+      ? XMFLOAT4(static_cast<float>(weaponBoneCount), static_cast<float>(weaponBoneOffset), 0.0f, 0.0f)
+      : XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
     // The weapon has its own albedo and intentionally does not inherit the
     // arms' advanced effects.
     XMStoreFloat4x4(&weaponConstants.viewMatrix, view);

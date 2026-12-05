@@ -415,6 +415,22 @@ enum class PlayerVisibility : std::uint8_t { Unknown, Alive, Hidden };
 struct PlayerVisibilitySample {
   std::int32_t tick = -1;
   PlayerVisibility visibility = PlayerVisibility::Unknown;
+  bool zoomed = false;
+};
+
+struct ViewModelSequenceSample {
+  std::int32_t tick = -1;
+  std::int32_t startTick = -1;
+  std::int32_t sequence = -1;
+  std::uint32_t owner = 0;
+  std::uint32_t weapon = 0;
+  std::uint32_t model = 0;
+  std::uint32_t weaponModel = 0;
+  std::int32_t weaponClass = -1;
+  float playbackRate = 1.0f;
+  float cycle = 0.0f;
+  bool hasPlaybackRate = false;
+  bool hasCycle = false;
 };
 
 struct ProjectileTrackSample {
@@ -1217,6 +1233,10 @@ struct DemoNetworkSummary {
   std::int32_t projectileModelLimitTick = -1;
   bool captureProjectileModels = false;
   bool capturePlayerVisibility = false;
+  bool captureViewModelSequences = false;
+  std::map<std::uint16_t, std::vector<ViewModelSequenceSample>> viewModelSequences;
+  std::size_t viewModelSequenceRows = 0;
+  std::int32_t viewModelSequenceLimitTick = -1;
   std::map<std::uint16_t, std::vector<PlayerVisibilitySample>> playerVisibility;
   std::size_t playerVisibilityRows = 0;
   std::int32_t playerVisibilityLimitTick = -1;

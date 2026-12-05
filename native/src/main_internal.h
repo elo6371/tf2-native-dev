@@ -330,6 +330,7 @@ struct DemoSessionRequest {
   bool archiveEntityStatesOnDisk = false;
   bool captureProjectileModels = false;
   bool capturePlayerVisibility = false;
+  bool captureViewModelSequences = false;
 };
 
 enum class DemoSessionStatus { Ok, DemoOpenFailed };

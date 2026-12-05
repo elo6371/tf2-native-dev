@@ -232,6 +232,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   const ProjectileTrackLimits projectileTrackLimits = summary.projectileTrackLimits;
   const bool captureProjectileModels = summary.captureProjectileModels;
   const bool capturePlayerVisibility = summary.capturePlayerVisibility;
+  const bool captureViewModelSequences = summary.captureViewModelSequences;
   // N12-C: same rule, same reason, for the camera retention's limits. A caller
   // that sets enabled/maxSamples expects to keep them across this reset, and a
   // reset that dropped them would report zero rows on the run that asked for
@@ -271,6 +272,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   summary.projectileTrackLimits = projectileTrackLimits;
   summary.captureProjectileModels = captureProjectileModels;
   summary.capturePlayerVisibility = capturePlayerVisibility;
+  summary.captureViewModelSequences = captureViewModelSequences;
   summary.cameraTrackLimits = cameraTrackLimits;
   summary.entityTransformLimits = entityTransformLimits;
   summary.entityHistoryLimits.archiveOnDisk = archiveOnDisk;

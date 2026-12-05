@@ -2444,6 +2444,11 @@ int lodReport(int argc, char** argv) {
     for (std::size_t lod = 1; lod < meta.vvdLodVertexCounts.size(); ++lod) {
       if (meta.vvdLodVertexCounts[lod] > meta.vvdLodVertexCounts[lod - 1]) monotone = false;
     }
+    for (const auto& diagnostic : meta.diagnostics) {
+      if (diagnostic.rfind("render indices ", 0) == 0) {
+        std::cout << "lod-vertex-mapping model=" << modelPath << " " << diagnostic << '\n';
+      }
+    }
     std::cout << "lod-model model=" << modelPath << " valid=1"
               << " vvdLods=" << meta.vvdLodCount
               << " vvdCounts=" << meta.vvdLodVertexCounts.size()

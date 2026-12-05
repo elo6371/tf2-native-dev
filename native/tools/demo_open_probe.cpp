@@ -2263,6 +2263,13 @@ int wmain(int argc, wchar_t** argv) {
         std::map<std::string, std::size_t> chargesByKind;
         std::map<std::pair<int, bool>, std::size_t> totalRises;
         for (const auto& edge : census.condEdges) {
+          constexpr std::uint32_t kZoomed = 1u << 1;  // TF_COND_ZOOMED
+          if (edge.word == 0 && ((edge.rose | edge.fell) & kZoomed) != 0u) {
+            tempDumpText += "fx-zoom tick=" + std::to_string(edge.tick)
+              + " entity=" + std::to_string(edge.entity)
+              + " source=" + (edge.conditionList ? "condition_bits" : "m_nPlayerCond")
+              + " on=" + ((edge.rose & kZoomed) != 0u ? "1" : "0") + '\n';
+          }
           for (int b = 0; b < 32; ++b) {
             if ((edge.rose >> b) & 1u) ++totalRises[{edge.word * 32 + b, edge.conditionList}];
           }

@@ -7749,7 +7749,9 @@ bool outlineVertexExtent = false;
   demoRequest.archiveEntityStatesOnDisk = interactivePlayback
     || persistent.render.preset == tf2::native::QualityPreset::LowMemory;
   demoRequest.captureProjectileModels = tf2::native::main_internal::g_cliProjectileModels;
-  demoRequest.capturePlayerVisibility = tf2::native::main_internal::g_cliDeathVisibility;
+  demoRequest.capturePlayerVisibility = tf2::native::main_internal::g_cliDeathVisibility
+    || tf2::native::main_internal::g_cliFirstPerson;
+  demoRequest.captureViewModelSequences = tf2::native::main_internal::g_cliFirstPerson;
   DemoSession demoSession{assets, cacheStatus, cacheDirectory, hashStatus,
     demoSha256, itemSchemaStatus, itemSchema, demoHeader, demoIndex, demoNetworkSummary,
     g_entityInterpIndex, g_entityInterpLimits, wearableSlotCapture,
@@ -20701,8 +20703,6 @@ bool outlineVertexExtent = false;
             cosmeticMeshBooks.supplied, cosmeticMeshBooks.refused,
             cosmeticMeshBooks.retrySkipped, cosmeticMeshBooks.unresolvedPath);
         }
-        renderer.setEntityBoneMatrices(entityBoneMatrices);
-        renderer.setEntityModelTime(sceneTickKnown && g_playback.tickRate > 0.0
         // The regenerate trigger animates the cabinet doors through the prop's
         // networked sequence and cycle. Its origin and yaw remain in the map matrix.
         for (std::size_t index = 0; index < mapNetworkSubmitted; ++index) {
@@ -20719,14 +20719,33 @@ bool outlineVertexExtent = false;
           tf2::native::AnimationSampleRequest request;
           std::string reason;
           readPlaybackState(static_cast<std::uint16_t>(prop.entityIndex), request, reason);
-          if (request.sequence < 0 || (!request.hasCycle && request.sequence != 0)) {
+          if (request.sequence < 0) {
             if (!captureFramePath.empty()) {
               traceFmt("map: locker pose unavailable entity=%d sequence=%d hasCycle=%d",
                 prop.entityIndex, request.sequence, request.hasCycle ? 1 : 0);
             }
             continue;
           }
-          request.hasCycle = true;
+          if (!request.hasCycle) {
+            if (request.sequence == 0) {
+              request.hasCycle = true;
+            } else {
+              std::int32_t startTick = -1;
+              for (const char* name : {"m_nSequence", "m_nNewSequenceParity"}) {
+                const auto slots = tf2::native::rankPropertyCandidates(state, name);
+                if (!slots.empty()) {
+                  startTick = (std::max)(startTick, state.properties.at(slots.front().name).lastWriteTick);
+                }
+              }
+              if (!sceneTickKnown || startTick < 0 || startTick > sceneTick) continue;
+              const double rate = request.hasPlaybackRate && std::isfinite(request.playbackRate)
+                && request.playbackRate >= 0.0f ? request.playbackRate : 1.0;
+              request.tick = static_cast<std::int32_t>((std::min)(
+                (static_cast<double>(sceneTick) - startTick) * rate,
+                static_cast<double>((std::numeric_limits<std::int32_t>::max)())));
+              request.tickRate = static_cast<float>(g_playback.tickRate);
+            }
+          }
           tf2::native::AnimationInputStatus bindingStatus{};
           const auto* binding = animationBindings.resolve(model->second, bindingStatus, reason);
           if (!binding) continue;
@@ -20742,10 +20761,13 @@ bool outlineVertexExtent = false;
           prop.skinningEnabled = true;
           entityBoneMatrices.insert(entityBoneMatrices.end(), pose.skinMatrices.begin(), pose.skinMatrices.end());
           if (!captureFramePath.empty()) {
-            traceFmt("map: locker pose entity=%d sequence=%d cycle=%.5f bones=%u",
-              prop.entityIndex, request.sequence, request.cycle, static_cast<unsigned>(prop.boneCount));
+            traceFmt("map: locker pose entity=%d sequence=%d cycle=%.5f bones=%u frame=%d/%d source=%s",
+              prop.entityIndex, request.sequence, request.cycle, static_cast<unsigned>(prop.boneCount),
+              pose.frame, pose.frameCount, request.hasCycle ? "cycle" : "elapsed");
           }
         }
+        renderer.setEntityBoneMatrices(entityBoneMatrices);
+        renderer.setEntityModelTime(sceneTickKnown && g_playback.tickRate > 0.0
           ? static_cast<double>(sceneTick) / g_playback.tickRate : 0.0);
         // T62: with the instance-id view armed the map models were withheld
         // (idPassWithholdsProps), so the whole vector is empty and this merge is a
@@ -21122,6 +21144,7 @@ bool outlineVertexExtent = false;
         // would be a second rule, free to drift from the first.
         tf2::native::ViewModelAnimationInput animationInput = lookup.input;
         animationInput.viewEntity = static_cast<int>(lookup.viewEntity);
+        const tf2::native::ViewModelSequenceSample* sequenceSample = nullptr;
         if (lookup.input.entityPresent
             && lookup.input.entityIndex >= 0
             && static_cast<std::size_t>(lookup.input.entityIndex) < currentEntityStates.size()) {
@@ -21149,7 +21172,86 @@ bool outlineVertexExtent = false;
           animationInput.hasModelIndex = readSlotValue("m_nModelIndex", modelIndex);
           animationInput.modelIndex = animationInput.hasModelIndex
             ? static_cast<int>(modelIndex) : -1;
+          std::int64_t weaponHandle = 0;
+          const auto limit = demoNetworkSummary.viewModelSequenceLimitTick;
+          const auto samples = demoNetworkSummary.viewModelSequences.find(
+            static_cast<std::uint16_t>(lookup.input.entityIndex));
+          if (sceneTickKnown && sceneTick >= resolvedSceneTick
+              && (limit < 0 || sceneTick < limit) && animationInput.hasOwner
+              && animationInput.hasModelIndex && readSlotValue("m_hWeapon", weaponHandle)
+              && samples != demoNetworkSummary.viewModelSequences.end()) {
+            const auto& rows = samples->second;
+            const auto after = std::upper_bound(rows.begin(), rows.end(), sceneTick,
+              [](std::int32_t tick, const tf2::native::ViewModelSequenceSample& row) {
+                return tick < row.tick;
+              });
+            if (after != rows.begin()) {
+              const auto& row = *(after - 1);
+              const auto arms = row.model > 0 && row.model <= UINT16_MAX
+                ? demoNetworkSummary.modelPrecache.find(static_cast<std::uint16_t>(row.model))
+                : demoNetworkSummary.modelPrecache.end();
+              const auto weapon = row.weaponModel > 0 && row.weaponModel <= UINT16_MAX
+                ? demoNetworkSummary.modelPrecache.find(static_cast<std::uint16_t>(row.weaponModel))
+                : demoNetworkSummary.modelPrecache.end();
+              const bool sameModels = row.weapon == static_cast<std::uint32_t>(weaponHandle)
+                && row.model == static_cast<std::uint32_t>(modelIndex);
+              const bool knownModels = arms != demoNetworkSummary.modelPrecache.end()
+                && weapon != demoNetworkSummary.modelPrecache.end()
+                && !arms->second.empty() && !weapon->second.empty() && row.weaponClass >= 0;
+              if (row.tick >= resolvedSceneTick && row.sequence >= 0
+                  && row.owner == static_cast<std::uint32_t>(ownerHandle)
+                  && (sameModels || knownModels)) {
+                animationInput.hasSequence = true;
+                animationInput.sequence = row.sequence;
+                animationInput.sequenceStartTick = row.startTick;
+                animationInput.hasPlaybackRate = row.hasPlaybackRate;
+                animationInput.playbackRate = row.playbackRate;
+                animationInput.hasCycle = row.hasCycle;
+                animationInput.cycle = row.cycle;
+                if (knownModels) {
+                  animationInput.modelIndex = static_cast<int>(row.model);
+                  animationInput.entityModelPath = tf2::native::normalizeModelPath(arms->second);
+                  sequenceSample = &row;
+                }
+              }
+            }
+          }
         }
+        const auto readViewModelWeapon = [&]() {
+          if (sequenceSample == nullptr) {
+            return tf2::native::findViewModelWeaponBodyInput(
+              currentEntityStates, demoNetworkSummary.serverClassSchemas,
+              lookup.input.entityIndex, animationInput.entityModelPath,
+              demoNetworkSummary.modelPrecache);
+          }
+          tf2::native::ViewModelWeaponBodyLookup weapon;
+          weapon.hasViewModelEntity = true;
+          weapon.viewModelEntityIndex = animationInput.entityIndex;
+          weapon.hasWeaponHandle = true;
+          weapon.weaponHandle = sequenceSample->weapon;
+          weapon.weaponEntityIndex = static_cast<int>(sequenceSample->weapon & 0x7ffu);
+          weapon.weaponEntityPresent = true;
+          weapon.weaponClassId = sequenceSample->weaponClass;
+          for (const auto& schema : demoNetworkSummary.serverClassSchemas) {
+            if (schema.id == static_cast<std::uint32_t>(weapon.weaponClassId)) {
+              weapon.weaponClassName = schema.name;
+              break;
+            }
+          }
+          weapon.hasWorldModelIndex = true;
+          weapon.worldModelIndex = sequenceSample->weaponModel;
+          const auto& path = demoNetworkSummary.modelPrecache.at(
+            static_cast<std::uint16_t>(weapon.worldModelIndex));
+          if (tf2::native::normalizeModelPath(path) == animationInput.entityModelPath) {
+            weapon.refusal = tf2::native::ViewModelWeaponBodyRefusal::WorldModelIsArms;
+            weapon.reason = "the recorded weapon model resolves to the arms composite";
+          } else {
+            weapon.worldModelPath = path;
+            weapon.refusal = tf2::native::ViewModelWeaponBodyRefusal::None;
+            weapon.reason = "the recorded viewmodel sample names the weapon body";
+          }
+          return weapon;
+        };
         // ---- A13: holster / deploy override --------------------------------
         // The switch identity is the ViewModel entity's m_hWeapon, the same
         // handle findViewModelWeaponBodyInput walks, and the arms path is the
@@ -21169,10 +21271,7 @@ bool outlineVertexExtent = false;
           weaponSwitch.lastViewEntity = lookup.viewEntity;
           weaponSwitch.hasLastViewEntity = true;
 
-          const auto switchWeapon = tf2::native::findViewModelWeaponBodyInput(
-            currentEntityStates, demoNetworkSummary.serverClassSchemas,
-            lookup.input.entityIndex, animationInput.entityModelPath,
-            demoNetworkSummary.modelPrecache);
+          const auto switchWeapon = readViewModelWeapon();
           const std::int32_t switchWeaponEntity = switchWeapon.weaponEntityPresent
             ? switchWeapon.weaponEntityIndex : -1;
 
@@ -21184,17 +21283,20 @@ bool outlineVertexExtent = false;
             ? viewModelAnimations.resolve(animationInput.entityModelPath, switchStatus, switchReason)
             : nullptr;
 
+          const std::int32_t switchTick = sceneTickKnown && sceneTick >= resolvedSceneTick
+            ? sceneTick : resolvedSceneTick;
           const auto switchOutcome = tf2::native::advanceWeaponSwitch(
-            weaponSwitch.state, resolvedSceneTick,
+            weaponSwitch.state, switchTick,
             static_cast<float>(g_playback.tickRate), switchWeaponEntity,
-            animationInput.entityModelPath, weaponSwitch.lastBinding, switchBinding);
+            animationInput.entityModelPath, weaponSwitch.lastBinding, switchBinding,
+            0.0f, 0.0f, sequenceSample ? sequenceSample->tick : resolvedSceneTick);
 
           if ((switchOutcome.triggered
                || switchOutcome.phase != weaponSwitch.lastPhase)
               && weaponSwitch.traceLines < 128) {
             ++weaponSwitch.traceLines;
-            traceFmt("scene: weaponSwitch tick=%d phase=%s triggered=%d prevWeapon=%d weapon=%d holsterSeq=%d holsterTicks=%d deploySeq=%d deployTicks=%d cycle=%.3f model=%s binding=%s",
-              static_cast<int>(resolvedSceneTick),
+            traceFmt("scene: weaponSwitch tick=%d phase=%s triggered=%d prevWeapon=%d weapon=%d holsterSeq=%d holsterTicks=%d deploySeq=%d deployTicks=%d cycle=%.3f model=%s binding=%s snapshotTick=%d",
+              static_cast<int>(switchTick),
               tf2::native::weaponSwitchPhaseName(switchOutcome.phase),
               switchOutcome.triggered ? 1 : 0,
               weaponSwitch.state.prevWeaponEntityIndex,
@@ -21206,11 +21308,25 @@ bool outlineVertexExtent = false;
               static_cast<double>(switchOutcome.activeCycle),
               animationInput.entityModelPath.empty()
                 ? "-" : animationInput.entityModelPath.c_str(),
-              switchBinding != nullptr ? "ok" : switchReason.c_str());
+              switchBinding != nullptr ? "ok" : switchReason.c_str(),
+              static_cast<int>(resolvedSceneTick));
           }
           weaponSwitch.lastPhase = switchOutcome.phase;
 
-          if (switchOutcome.overrideActive) {
+          // The recorded sequence can be weapon-specific or already be an
+          // attack. Only synthesize a switch when it has no animation binding.
+          bool recordedSequenceBound = false;
+          if (switchBinding != nullptr && animationInput.hasSequence
+              && animationInput.sequence >= 0
+              && static_cast<std::size_t>(animationInput.sequence)
+                < switchBinding->anims.sequences.size()) {
+            const auto& recorded = switchBinding->anims.sequences[
+              static_cast<std::size_t>(animationInput.sequence)];
+            recordedSequenceBound = recorded.animDesc >= 0
+              && static_cast<std::size_t>(recorded.animDesc)
+                < switchBinding->anims.animations.size();
+          }
+          if (switchOutcome.overrideActive && !recordedSequenceBound) {
             animationInput.hasSequence = true;
             animationInput.sequence = switchOutcome.activeSequence;
             // The transition owns the cursor: the cycle comes from elapsed
@@ -21311,10 +21427,7 @@ bool outlineVertexExtent = false;
           viewModelWeaponStats.lastUnboundReason.clear();
         } else {
           ++viewModelWeaponStats.observations;
-          const auto weaponBody = tf2::native::findViewModelWeaponBodyInput(
-            currentEntityStates, demoNetworkSummary.serverClassSchemas,
-            lookup.input.entityIndex, animationInput.entityModelPath,
-            demoNetworkSummary.modelPrecache);
+          const auto weaponBody = readViewModelWeapon();
           viewModelWeaponStats.lastWeaponEntity = weaponBody.weaponEntityIndex;
           viewModelWeaponStats.lastWorldModelIndex =
             static_cast<int>(weaponBody.worldModelIndex);
@@ -21496,6 +21609,41 @@ bool outlineVertexExtent = false;
         // byte comparison is how "the pose moved the picture" is measured rather
         // than asserted. `vmAnimApplied` reports which of the two happened.
         const bool poseAvailable = !outcome.bindPose && !outcome.skinMatrices.empty();
+        auto weaponDrawState = viewModelWeaponBody.baseState;
+        const auto* skinMatrices = &outcome.skinMatrices;
+        std::vector<std::array<float, 16>> combinedSkinMatrices;
+        const auto& weaponBones = viewModelWeaponBody.request.bones;
+        if (!viewModelIdentityBones && poseAvailable && viewModelApplyAnimation
+            && weaponDrawState.enabled && weaponDrawState.weaponPreferMatchingGrip
+            && state.gripBoneValid && weaponDrawState.gripBoneValid
+            && state.gripBoneName == weaponDrawState.gripBoneName
+            && std::any_of(weaponBones.begin(), weaponBones.end(), [](const auto& bone) {
+                 return bone.name == "procedural_chamber";
+               })) {
+          std::vector<tf2::native::WearableBoneBinding> bindings;
+          bindings.reserve(weaponBones.size());
+          for (const auto& bone : weaponBones) {
+            bindings.push_back({bone.name, bone.parent, bone.poseToBone, bone.poseToBoneValid});
+          }
+          std::vector<std::string> ownerNames;
+          ownerNames.reserve(drawnRequest.bones.size());
+          for (const auto& bone : drawnRequest.bones) ownerNames.push_back(bone.name);
+          const auto merge = tf2::native::buildWearableBoneMatrices(
+            bindings, ownerNames, outcome.boneModelMatrices);
+          if (merge.ownerPoseAvailable && merge.mergedBones == weaponBones.size()
+              && merge.invalidBones == 0 && merge.matrices.size() == weaponBones.size()) {
+            combinedSkinMatrices = outcome.skinMatrices;
+            combinedSkinMatrices.insert(combinedSkinMatrices.end(),
+              merge.matrices.begin(), merge.matrices.end());
+            skinMatrices = &combinedSkinMatrices;
+            weaponDrawState.skinningEnabled = true;
+            weaponDrawState.skinBoneOffset = static_cast<std::uint32_t>(outcome.skinMatrices.size());
+            weaponDrawState.boneCount = static_cast<std::uint32_t>(merge.matrices.size());
+          }
+          traceFmt("scene: vmWeaponPose merged=%zu bones=%zu bind=%zu invalid=%zu enabled=%d",
+            merge.mergedBones, merge.bones, merge.bindPoseBones, merge.invalidBones,
+            weaponDrawState.skinningEnabled ? 1 : 0);
+        }
         if (viewModelIdentityBones) {
           // The identity-bone instrument owns the pass state. It uploads one
           // matrix per bone at reload so the skinning branch runs without moving
@@ -21507,7 +21655,7 @@ bool outlineVertexExtent = false;
           // *is* leaving the instrument alone -- and the contract reading is still
           // reported on the same frame, which is why the two are separate fields.
         } else if (poseAvailable && viewModelApplyAnimation
-                   && renderer.uploadViewModelBones(outcome.skinMatrices)) {
+                   && renderer.uploadViewModelBones(*skinMatrices)) {
           // All-or-nothing, the same rule the pass applies to the entity path: a
           // pose that cannot be uploaded leaves the bind pose in place rather than
           // a half-updated table.
@@ -21576,7 +21724,8 @@ bool outlineVertexExtent = false;
         // was already derived from what is in the weapon slot, and its reason is
         // empty exactly when the body is drawable -- the pass reports its own
         // refusal otherwise (see drawViewModel).
-        renderer.setViewModelWeaponState(viewModelWeaponBody.baseState);
+        if (!state.animationApplied) weaponDrawState.skinningEnabled = false;
+        renderer.setViewModelWeaponState(weaponDrawState);
         ++viewModelAnimationStats.observations;
         if (lookup.input.entityPresent) ++viewModelAnimationStats.entitiesFound;
         if (lookup.input.hasSequence) ++viewModelAnimationStats.sequencesFound;
@@ -22031,7 +22180,24 @@ bool outlineVertexExtent = false;
     // reports FirstPerson. --first-person off and --hud-off suppress it.
     const bool shellFsHudHidden = tf2::native::main_internal::uiShellFullscreenActive()
       && !tf2::native::main_internal::uiShellFullscreenHudVisible();
-    hudSetCrosshairActive(g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
+    bool sniperZoomed = false;
+    if (g_followSnapshotReady && g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
+        && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson) {
+      const auto target = g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
+        ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateCameraHiddenEntity;
+      const auto limit = demoNetworkSummary.playerVisibilityLimitTick;
+      if (target > 0 && (limit < 0 || spectateSceneTick < limit)) {
+        const auto found = demoNetworkSummary.playerVisibility.find(static_cast<std::uint16_t>(target));
+        if (found != demoNetworkSummary.playerVisibility.end()) {
+          const auto& rows = found->second;
+          const auto after = std::upper_bound(rows.begin(), rows.end(), spectateSceneTick,
+            [](std::int32_t tick, const tf2::native::PlayerVisibilitySample& row) { return tick < row.tick; });
+          sniperZoomed = after != rows.begin() && (after - 1)->zoomed;
+        }
+      }
+    }
+    renderer.setSniperZoomed(sniperZoomed);
+    hudSetCrosshairActive(!sniperZoomed && g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
       && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson && !hudOffCli
       && !shellFsHudHidden,
       window);

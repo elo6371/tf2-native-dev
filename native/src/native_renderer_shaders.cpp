@@ -1499,8 +1499,9 @@ Output main(Input input) {
       float3 skinnedNormal = float3(0.0, 0.0, 0.0);
       for (uint i = 0; i < 3; ++i) {
         if (normalizedWeights[i] > 0.0 && input.boneIndices[i] < (uint)skinInfo.x) {
-          skinnedPos += skinByBone(input.position, 1.0, input.boneIndices[i]).xyz * normalizedWeights[i];
-          skinnedNormal += skinByBone(input.normal, 0.0, input.boneIndices[i]).xyz * normalizedWeights[i];
+          const uint boneSlot = input.boneIndices[i] + (uint)skinInfo.y;
+          skinnedPos += skinByBone(input.position, 1.0, boneSlot).xyz * normalizedWeights[i];
+          skinnedNormal += skinByBone(input.normal, 0.0, boneSlot).xyz * normalizedWeights[i];
         }
       }
       local = float4(skinnedPos, 1.0);
@@ -1804,6 +1805,13 @@ float4 main(Input input) : SV_TARGET {
     const float coverage = uiAtlas.Sample(uiSampler, input.uv);
     if (coverage <= 0.0) discard;
     return float4(input.colour.rgb, input.colour.a * coverage);
+  }
+  if (kind == 6) {
+    const float radius = length(input.local);
+    const float rim = smoothstep(1.0 - fwidth(radius), 1.0, radius);
+    const float2 halfPixel = fwidth(input.local) * 0.5;
+    const float2 reticle = 1.0 - smoothstep(halfPixel, 3.0 * halfPixel, abs(input.local));
+    return float4(input.colour.rgb, max(rim, max(reticle.x, reticle.y)));
   }
   if (kind == 1) return input.colour;
   const float edge = min(min(input.local.x, input.local.y),

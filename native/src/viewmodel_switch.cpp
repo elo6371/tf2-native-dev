@@ -144,7 +144,8 @@ WeaponSwitchOutcome advanceWeaponSwitch(
     const AnimationBinding* prevBinding,
     const AnimationBinding* currentBinding,
     float holsterPlaybackRate,
-    float deployPlaybackRate) {
+    float deployPlaybackRate,
+    std::int32_t switchObservedTick) {
   if (tick < 0 || !(tickRate > 0.0f) || !std::isfinite(tickRate)) {
     return makeInactiveOutcome(state);
   }
@@ -195,7 +196,8 @@ WeaponSwitchOutcome advanceWeaponSwitch(
     state.prevArmsModelPath = state.lastArmsModelPath;
     state.lastWeaponEntityIndex = currentWeaponEntityIndex;
     state.lastArmsModelPath = currentArmsModelPath;
-    state.switchStartTick = tick;
+    state.switchStartTick = switchObservedTick >= 0 && switchObservedTick <= tick
+      ? switchObservedTick : tick;
     state.holsterSequence = -1;
     state.holsterDurationTicks = 0;
     state.deploySequence = -1;
@@ -433,6 +435,18 @@ bool runViewModelSwitchSelftest(std::string* report) {
     check(!done.overrideActive && done.phase == WeaponSwitchPhase::None
       && done.activeSequence == -1,
       "deploy-complete-returns-none-and-releases-ownership");
+
+    resetWeaponSwitchState(state);
+    advanceWeaponSwitch(state, 90, 67.0f, 10, "arms_a.mdl", nullptr, &armsA);
+    const auto delayed = advanceWeaponSwitch(
+      state, 144, 67.0f, 20, "arms_b.mdl", &armsA, &armsB, 0.0f, 0.0f, 100);
+    check(delayed.triggered && delayed.phase == WeaponSwitchPhase::Deploying
+      && std::fabs(delayed.activeCycle - 0.2f) < 1.0e-5f,
+      "delayed-snapshot-enters-deploy-at-playback-cycle");
+    const auto completed = advanceWeaponSwitch(
+      state, 184, 67.0f, 20, "arms_b.mdl", &armsA, &armsB, 0.0f, 0.0f, 100);
+    check(!completed.overrideActive && completed.phase == WeaponSwitchPhase::None,
+      "unchanged-snapshot-does-not-hold-the-transition");
   }
 
   // 5. Missing holster skips directly to Deploying; missing both degrades to None.

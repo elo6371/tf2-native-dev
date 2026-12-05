@@ -111,7 +111,8 @@ struct WeaponSwitchOutcome {
 
 void resetWeaponSwitchState(WeaponSwitchState& state);
 
-// Advances the weapon-switch state machine for `tick`.
+// Advances the weapon-switch state machine for playback `tick`. A delayed
+// entity snapshot can supply the tick when the new weapon was observed.
 // When lastWeaponEntityIndex >= 0 && currentWeaponEntityIndex >= 0 &&
 // currentWeaponEntityIndex != lastWeaponEntityIndex, triggers Holstering (if
 // holsterDurationTicks > 0), else Deploying (if deployDurationTicks > 0), else
@@ -126,7 +127,8 @@ WeaponSwitchOutcome advanceWeaponSwitch(
   const AnimationBinding* prevBinding,
   const AnimationBinding* currentBinding,
   float holsterPlaybackRate = 0.0f,
-  float deployPlaybackRate = 0.0f);
+  float deployPlaybackRate = 0.0f,
+  std::int32_t switchObservedTick = -1);
 
 // Pure self-test for sequence lookup, duration math, and state transitions.
 bool runViewModelSwitchSelftest(std::string* report = nullptr);

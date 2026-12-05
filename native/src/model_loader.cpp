@@ -968,6 +968,27 @@ bool applyVvdPoolMapping(ModelMetadata& out) {
     applyModelVertexBaseFallback(out, "the origMeshVertID stream is missing");
     return false;
   }
+  // With no fixups, Source reads the VVD pool in file order.
+  // A lower LOD can leave vertices in its prefix unreferenced.
+  const auto& bases = out.meshMaterials.modelVertexBase;
+  if (out.vvdFixups.empty() && out.meshMaterials.available
+      && bases.size() == 1 && bases.front().size() == 1 && bases.front().front() == 0
+      && !out.indices.empty() && !out.vvdLodVertexCounts.empty()
+      && std::all_of(out.indices.begin(), out.indices.end(), [&out](const auto& descriptor) {
+        if (descriptor.bodyPart != 0 || descriptor.model != 0 || descriptor.mesh != 0
+            || descriptor.lod >= out.vvdLodVertexCounts.size()) return false;
+        const auto& indices = out.renderIndicesOriginal;
+        const std::size_t first = descriptor.renderIndexStart;
+        const std::size_t count = descriptor.renderIndexCount;
+        if (first > indices.size() || count > indices.size() - first) return false;
+        const auto limit = out.vvdLodVertexCounts[descriptor.lod];
+        return std::all_of(indices.begin() + first, indices.begin() + first + count,
+                           [limit](std::uint32_t index) { return index < limit; });
+      })) {
+    out.renderIndices = out.renderIndicesOriginal;
+    out.diagnostics.push_back("render indices resolved from the native VVD pool: single mesh without fixups");
+    return true;
+  }
   if (out.vtxLodOids.empty()) {
     applyModelVertexBaseFallback(out, "the VTX LOD vertex table was not decoded");
     return false;
