@@ -427,6 +427,8 @@ struct ViewModelSequenceSample {
   std::uint32_t model = 0;
   std::uint32_t weaponModel = 0;
   std::int32_t weaponClass = -1;
+  std::uint8_t viewModelIndex = 0;
+  bool hidden = false;
   float playbackRate = 1.0f;
   float cycle = 0.0f;
   bool hasPlaybackRate = false;

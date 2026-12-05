@@ -1308,7 +1308,10 @@ int wmain(int argc, wchar_t** argv) {
       if (tickAudit || viewModelCensus || fxCensus || motionCensus || motionDetect || matchTimeline) {
         summary.tickAuditCapture = &tickAuditCapture;
       }
-      if (viewModelCensus) tickAuditCapture.enableViewModelCensus(true);
+      if (viewModelCensus) {
+        tickAuditCapture.enableViewModelCensus(true);
+        summary.captureViewModelSequences = snapshotTick >= 0;
+      }
       if (fxCensus) tickAuditCapture.enableFxCensus(true);
       // The timeline counts the anomalies the detector found, so asking for the timeline
       // implies the detector's input: without the census the rate rows are empty and
@@ -2192,6 +2195,42 @@ int wmain(int argc, wchar_t** argv) {
       if (viewModelCensus) {
         const auto& census = tickAuditCapture.viewModelCensus();
         tempDumpText += "vm-census entities=" + std::to_string(census.size()) + '\n';
+        if (snapshotTick >= 0) {
+          const auto limit = summary.viewModelSequenceLimitTick;
+          tempDumpText += "vm-timeline requested=" + std::to_string(snapshotTick)
+            + " rows=" + std::to_string(summary.viewModelSequenceRows)
+            + " limitTick=" + std::to_string(limit) + '\n';
+          if (limit < 0 || snapshotTick < limit) {
+            const auto modelPath = [&](std::uint32_t index) {
+              if (index == 0 || index > UINT16_MAX) return std::string("-");
+              const auto model = summary.modelPrecache.find(static_cast<std::uint16_t>(index));
+              return model == summary.modelPrecache.end() ? std::string("-") : model->second;
+            };
+            for (const auto& series : summary.viewModelSequences) {
+              const auto& rows = series.second;
+              const auto after = std::upper_bound(rows.begin(), rows.end(), snapshotTick,
+                [](std::int32_t tick, const tf2::native::ViewModelSequenceSample& row) {
+                  return tick < row.tick;
+                });
+              if (after == rows.begin()) continue;
+              const auto& row = *(after - 1);
+              const auto classIndex = static_cast<std::size_t>(row.weaponClass);
+              const std::string weaponClass = classIndex < summary.serverClassSchemas.size()
+                ? summary.serverClassSchemas[classIndex].name : "-";
+              tempDumpText += "vm-at-tick slot=" + std::to_string(series.first)
+                + " tick=" + std::to_string(row.tick)
+                + " start=" + std::to_string(row.startTick)
+                + " index=" + std::to_string(row.viewModelIndex)
+                + " hidden=" + (row.hidden ? "1" : "0")
+                + " owner=" + std::to_string(row.owner)
+                + " weapon=" + std::to_string(row.weapon)
+                + " class=" + weaponClass
+                + " sequence=" + std::to_string(row.sequence)
+                + " model=" + modelPath(row.model)
+                + " weaponModel=" + modelPath(row.weaponModel) + '\n';
+            }
+          }
+        }
         for (const auto& item : census) {
           const auto& e = item.second;
           tempDumpText += "vm-entity index=" + std::to_string(e.entityIndex)

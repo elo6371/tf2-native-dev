@@ -508,6 +508,7 @@ void captureViewModelSequenceChanges(DemoNetworkSummary& summary, std::int32_t t
       if (sample.owner == previous.owner && sample.weapon == previous.weapon
           && sample.model == previous.model && sample.sequence == previous.sequence
           && sample.weaponModel == previous.weaponModel && sample.weaponClass == previous.weaponClass
+          && sample.viewModelIndex == previous.viewModelIndex && sample.hidden == previous.hidden
           && sample.startTick == previous.startTick && sample.hasCycle == previous.hasCycle
           && sample.cycle == previous.cycle && sample.hasPlaybackRate == previous.hasPlaybackRate
           && sample.playbackRate == previous.playbackRate) return;
@@ -547,6 +548,9 @@ void captureViewModelSequenceChanges(DemoNetworkSummary& summary, std::int32_t t
           sample.owner = readProjectileInt(state, "m_hOwner");
           sample.weapon = readProjectileInt(state, "m_hWeapon");
           sample.model = readProjectileInt(state, "m_nModelIndex");
+          sample.viewModelIndex = static_cast<std::uint8_t>(readProjectileInt(state, "m_nViewModelIndex"));
+          constexpr std::uint32_t kNoDraw = 0x20u;  // EF_NODRAW
+          sample.hidden = (readProjectileInt(state, "m_fEffects") & kNoDraw) != 0;
           const auto weaponSlot = static_cast<std::size_t>(sample.weapon & 0x7ffu);
           if (sample.weapon != 0 && weaponSlot != 0x7ffu && weaponSlot < summary.entityStates.size()) {
             const auto& weaponState = summary.entityStates[weaponSlot];

@@ -1,0 +1,123 @@
+# TF2 Demo Player Native 完整交接清单 · 2026-12-05
+
+## 1. 项目总览
+
+Windows 原生 TF2 Demo 播放与复盘工具。使用 C++、D3D11 与 D2D，从本机 TF2 安装读取地图、模型、材质和声音，解析 POV 与 STV 录像，并提供第一人称、第三人称、自由视角、时间轴、异常扫描和逐条复查。交付目标是画面、动作和声音尽量忠实于 TF2，拖动进度和倒退跳转可复现，低配机可长时间使用。
+
+主流程为 `DemoSession → 录像索引和协议解码 → 实体、相机、事件与动作时间线 → 当前 tick 的姿态、声音与场景 → D3D11/D2D 工作区`。重点入口是 `native/src/demo_session.cpp`、`demo_header*.cpp`、`main.cpp`、`native_renderer_*.cpp`、`main_hud.cpp` 与 `ui_d2d.cpp`。历史里程碑见 [项目现状](../PROJECT-STATUS-2026-12-04.md)、[原总任务清单](MASTER-TASKLIST.md) 和 [11-23 交接](../HANDOFF-2026-11-23.md)，其中的构建和发布结论以各自 SHA 为准。
+
+## 2. 接手基线
+
+| 项目 | 状态 |
+|---|---|
+| 开发工作树 | `D:/TF2_Native_Worktrees/t117-merge`，分支 `task/merge-all` |
+| 本轮代码提交 | `37514d2545071d257f34a9fb457efff663243f77`，父提交 `fd46e4b5`，15 个源码和探针文件，本地分支相对本地远程跟踪引用领先 25 笔 |
+| 工作树 | `native/src/main.cpp` 仍有进任务前已有的行序调整，单独保留；未跟踪日志等本地资料另存 |
+| 产品与探针 | 定向构建目录 `.scratch/t117-audio-clean-EJ0Mt0/build`，产品 `tf2_demo_native.exe`，探针 `demo_open_probe.exe`、`model_pose_probe.exe` |
+| 录像 | `E:/demo测试/koth_bagel_rc11/POV/testdemo111.dem`，SHA-256 `19554a89b8a0d1a7671a1e6fa79ed44c632a5477496e7225ded04dac7032360c` |
+| TF 资源 | `D:/SteamLibrary/steamapps/common/Team Fortress 2/tf` |
+| 本地证据 | `.scratch/t117-switch-regression-e29YK1/`，含 PNG、BMP、trace 和探针日志 |
+| 发布 | 本轮是本地源码提交。桌面便携包、公开仓库和历史发布记录需要分别按包内 identity 与远端 SHA 核对；本轮未打包、未推送 |
+| 验收范围 | 产品与探针定向构建、样本录像实拍、模型加载与回退对照通过。全量 `verify-all`、`verify-release`、第二台机器和全职业矩阵未在本提交验收 |
+
+## 3. 参考代码库与资料
+
+| 优先级 | 参考 | 用法 |
+|---|---|---|
+| 1 | [OthmanAba/TeamFortress2](https://github.com/OthmanAba/TeamFortress2) | 按所有者要求优先对照。本地 `D:/TF2_Native_Worktrees/_refs/TeamFortress2/tf2_src`，检出的参考版本 `1b81dde`。重点查 TF2 武器、Spy、相机、协议、材质和音频 |
+| 2 | [ValveSoftware/source-sdk-2013](https://github.com/ValveSoftware/source-sdk-2013) | 官方 SDK，交叉核对姿态混合、骨骼、实体、镜头、材质和声音语义 |
+| 3 | [ValveSoftware/Source-1-Games](https://github.com/ValveSoftware/Source-1-Games)、[pmrowla/hl2sdk-csgo](https://github.com/pmrowla/hl2sdk-csgo) | 补充 Source 工程资料与跨分支对照，涉及 TF2 版本差异时回到主参考与实际录像 |
+| 4 | [elo6371/tf2-native-dev](https://github.com/elo6371/tf2-native-dev)、[elo6371/tf2-demo-player-native](https://github.com/elo6371/tf2-demo-player-native) | 本项目开发主库与公开导出仓，修改和门禁以本地开发分支为准 |
+| 5 | [bryjch/dribble.tf](https://github.com/bryjch/dribble.tf)、历史清单中的 demoscope、[本机 TF2 Demo Analyser build 4](<C:/Users/Administrator/Downloads/TF2-Demo-Analyser-build-4>) | 用于事件、时间轴与外部结果对照，demoscope 的精确仓库地址待核对 |
+
+工作区 UI 参照 [启动窗口](../design-previews/09-1-startup-window.html)、[异常跳转](../design-previews/09-2-anomaly-jump-to-workspace.html) 和 [逐条复查](../design-previews/09-3-workspace-review-walkthrough.html)，并与用户提供的窗口与全屏原始预览比对。
+
+## 4. 本轮验收
+
+| 用户样本 | 实际结果 | 本地证据文件 |
+|---|---|---|
+| 狙击 `5038 / 5090` | 录像玩家 1 在服务器 tick `7098–7189` 开镜，`5038 → 7144` 用 20° 和圆形镜框，`5090 → 7196` 回 90°。圆形遮罩是程序绘制，原版镜片与开退镜过渡待完善 | `scope-after-winger-5038.png`、`scope-final-5090.png` |
+| SMG `5382` | `5344–5439` 共 96 帧，确认 `smg_draw → smg_reload → smg_fire → smg_reload`；`5382` 是开火序列 `2/4` | `verified-actions-smg-3717dcd0/` |
+| 边锋球员 `6875 / 7151` | `6855–6966` 共 112 帧，`p_fire → p_reload → p_idle`。`6875` 是换弹起点，换弹推进到 `30/37` 后接待机。`7151` 的破面源于无 fixup 的 VVD 映射回退，修正后轮廓可见 | `verified-actions-winger-c3699581/`、`winger-7151-remapped-before.png`、`winger-7151-remapped-after.png` |
+| 前后跳转 | `5382 / 6875` 连续或单帧捕获比对相同，前后跳转比对相同。统一关闭 HUD 后两种捕获方式等同于跳转整帧；HUD 开启时差异集中在暂停文本 | `seek-back-hud-off-34cd62a0/`、`single-hud-off-b061439e/` |
+| Spy `2673` | `2649` 是 PDA，`2673` 是 `knife_draw 13/31`，`2687` 回 PDA；左右手隐身表路径待查。左轮另在 `1384–1426` 切出、`1427–1474` 待机；整份样本的左轮序列普查仅见 2 和 3 | `spy-transition-2673.png`、`spy-revolver-sequence-a9f8354d/`、`spy-followup-85930027/`、`spy-action-census.log` |
+| 榴弹 `10444 / 10450 / 10460` | 换弹姿态 `2/21 → 4/21 → 9/21`，枪身应用 7 根骨骼，弹体回到左手旁。现有合并路径用于带 `procedural_chamber` 且同名握骨匹配的武器；原版按弹巢状态做的额外旋转待实现 | `grenade-verified-10444-pair.png`、`grenade-continuity-10450.png`、`grenade-continuity-10460.png` |
+| 道具 `6110 / 16528` | 服务器 tick `8216 / 18634` 的重叠门记录 14→1，西侧卷帘门恢复 `(-3464,-115,416)`；`16528` 补给柜使用 3 根骨骼，帧 `29/30`。另需与 TF2 同机位核对柜门实际开合 | `map-baseline-verified-6110.png`、`map-baseline-verified-16528.png`、`parent-final-regression.log` |
+| 工程师 | 原版扳手与 Jag 的 `pdq_idle_tap` 均在推进，分别覆盖 `11520–11543` 和 `13824–13847`，其他变体未跑 | `wrench-check-wrench-d8f689b1/`、`wrench-check-jag-a5f8cca3/` |
+
+## 5. 交给接手者的执行顺序
+
+### P0 · 第一人称还原与用户复验
+
+- [ ] **Spy 隐身表与左轮。** 先用 `demo_open_probe` 在 `660/900` 对应服务器 tick 核对玩家条件、两路 ViewModel 持有者、模型和可见性，追 Source 的 `tf_weapon_invis.cpp`、`tf_player_shared.cpp`、`baseviewmodel_shared.cpp`。分别按同一 tick 选主手和副手，处理隐身表的左手握骨、切出、待机和收起，验收隐身期间左轮按游戏规则隐藏。为左轮开火、换弹找独立 POV 片段，优先短录像或专录，记录实际模型序列与首末帧。此录像里 `c_spy_arms` 的 `4=fire`、`5=reload`、`6=reload2` 没出现在左轮时间线内。其他录像的限时扫描超时，不能据此判断这些录像无动作。
+- [ ] **榴弹弹巢。** 看 `tf_weapon_grenadelauncher.cpp::UpdateBarrelMovement` 和 `ViewModelAttachmentBlending`。先普查 `m_iCurrentTube/m_iGoalTube` 和变化 tick，再按录像时钟复现原版旋转曲线。只更新 `procedural_chamber` 及其子骨骼，保留第 `10444` 帧已经验证的手、弹、枪对齐。验收开火后换管、循环完成和倒退跳转。
+- [ ] **动作覆盖与时间线边界。** 验证 PVS 离开、实体槽复用、独立武器实体更新、同序列 parity 重启、稀疏行上限、循环结束及非循环停末帧。用 Source 的 `c_baseviewmodel.cpp` 和 `baseviewmodel_shared.cpp` 定义时钟。覆盖 9 职业的切出、待机、开火、换弹，给默认扳手以外的武器分别留证。保留士兵雷神火箭发射器原本可见的左臂。同步查开镜退镜过渡、Classic 镜框、换目标、分屏和画中画。
+- [ ] **人体动作与死亡。** 对当前分支核对 `animation_binding.cpp`、`pose_accumulate`、Source `bone_setup.cpp` 与 `tf_playeranimstate.cpp`。逐项验证 delta aim、二维网格、骨骼权重、gesture、脚速和步幅、蹲跳与落地。对照游戏验证身体倒置、平移、步频过快和死亡残留，确保配饰和第三人称武器按同名骨骼绑定，收起的副武器不会出现在脚下。优先复用当前解码、混合和时间线接口。
+- [ ] **地图道具和投射物。** 对 `6110 / 16528` 与 TF2 同机位验收柜门和卷帘门，补 PVS 重新进入、父句柄复用、动态 brush 与骨骼门板对照。投射物核对火箭、粘弹、榴弹的发射起点、模型轴向和生命周期，对照 TF2 相应发射器源码和录像实体；检查默认和低内存模式是否都接线。
+
+### P1 · 工作区、声音与画质
+
+- [ ] **D2D 工作区。** 用 HTML 逐区核对启动、分析、工作区、五轨、复查、玩家列表和音量按钮，补 D2D 产品交互门禁。开档初始暂停。窗口 Space 播放/暂停，全屏 Space 切视角、P 播放/暂停；工作区控件与地图画面分开命中测试。确认顶部视角切换、自由视角 WASD、左键拖动、Shift 加速和从第三人称接管机位。核对玩家描边按队色、名字和伤害数字在所有视角的效果，伤害数字约 0.4 秒，验证合并与渐隐两种模式。
+- [ ] **重现开局响一阵后无声及加载慢。** 先把录像解码、事件调度、静音输出和真实设备分段量测，检查发声实体、声道、音高、控制标志、循环停止与相机相对声像。验收开局/中段/后段、暂停恢复、前后跳转、音量持久化。先用现有 WinMM 做定向修复，再依据实测决定是否切 XAudio2。自动测试默认静音，最终听感与换设备用人工硬件复验。
+- [ ] **世界材质与黑块。** 复用原截图选同机位，分别抓正常、`--world-albedo`、`--world-depth` 和 `--world-hole-trace` 定位到面。区分缺面、材质解析、图集采样和三向光照贴图，覆盖位移面、天空、水、动态门、道具及低内存档。以 TF2 `LightmappedGeneric`、`gameinfo.txt` SearchPaths、BSP pakfile 与 VPK 为依据。保留 Clean-Matte 历史验收目标，默认翻转前做同机位原版对拍。
+- [ ] **相机。** 第一人称检查 Source FOV、手枪与手臂投影及显示条件，第三人称按 Source 的参考机位规则验证平视、抬头、低头、贴墙，自由视角按一秒位移验证普通和 Shift 速度并检查切换连续性。
+
+### P2 · 低配性能、架构与交付
+
+- [ ] **性能与长时间运行。** 记录首次打开至首帧、冷/热加载、FPS、帧耗 p50/p95、峰值/稳态工作集、私有字节、GPU 专用/共享内存、缓存和句柄数，按进程和资源归因之前报告的约 2–2.5 GB。低内存档把 **200 MB** 作为 CPU 内存目标，明确测试的内存指标与平台，同时报告画质和帧率。用 POV、STV 和大地图执行多小时播放、反复前后拖动、换录像与关窗口，检查内存和句柄能否稳定回落。优先查模型/材质驻留、快照归档、音频缓存、异步加载和每帧分配。
+- [ ] **功能接入。** 核对 H1 转播 HUD 的实际工作区入口、职业头像 fallback 和医疗兵充能像素证据，接入并验收 N27 导出的视频与音轨，确认 N13 broadcaster、HUD 图集及第二台机器的音频恢复状态。以可见产品入口与真实输出判定完成度。
+- [ ] **架构。** 固化输入与证据后再拆 `main.cpp` 的第一人称驱动、时钟、声音和诊断，保留现有进入路径。统一 Source flags、环境变量和启动 trace；视测量结果评估材质数组或按材质分批、共享着色器常量与构建期校验。将门禁逐步改成可移植的行为测试，减少源码变异对布局和时间戳的依赖。先做能支撑验收的拆分，再做大规模整理。
+- [ ] **发布收口。** 恢复并记录 D-21 全链具名 SKIP 和缺失素材，冻结候选 SHA、基准输入和验证结果，在第二台 Windows 低配机做干净首启与安装/卸载，覆盖不同显卡和音频设备。跑当前 checkout 实际登记的 `verify-all` 与 `verify-release`，留存构建 identity 和包哈希。默认画质档、发布与推送按所有者批准执行，历史发布记录从旧 SHA 和远端实际状态核对。
+
+## 6. 接手者怎么跑
+
+1. 从 `37514d25` 或后续已核对的提交开始，先看 `git status --short --branch`、`git diff --check`。PowerShell 如果在原会话目录报 `os error 267`，从 `C:\` 启动后用 `Set-Location -LiteralPath` 进入工作树。
+2. 复现时固定同一录像、静音、机位、窗口和 settings。播放 tick 用 `scene: clock` 映射服务器 tick，另记 `scene: snapshot` 的 staleness。协议、时钟、骨骼、网格和最终像素各有独立观察点。在 `demo_open_probe --props` 中看到的扫描末尾属性不能用来宣称历史 tick 的实体状态。
+3. 优先看 TF2 对应的属性、类、模型、骨骼、动作和实体生命周期。先跑原始证据和最小负控，再修有证据的环节。随手留下前后截帧和 trace；语义相同的顺播、直接跳和回跳用相同 HUD 状态比较整帧。比较武器模型时先锁定 `actual model、sequence、frame、grip、bones`。
+4. 取构建锁使用 `tools/lockrun.sh`，本地已有构建复用其 CMake 配置。先跑定向门禁，状态记录为 `PASS / FAIL / NOT RUN / BLOCKED`；素材或机器缺失时记录确切条件。公开导出与私有门禁的可复现范围分别记录。
+5. 每次只提交闭环的源码、门禁和必要文档。提交前核对 staged diff、工作树本来已有的改动与产物，保留证据在本地输出目录；完整门禁随候选一起复验。
+
+### Spy 副手最新数据
+
+定向构建通过。`demo_open_probe --scan --snapshot <服务器 tick> --viewmodel-census <demo>` 现可读产品稀疏时间线的 `vm-at-tick`，包含 ViewModel 槽位、持有者、序列、模型和 `EF_NODRAW`。以下样本的副手是实体槽 217、ViewModel index 1。
+
+| 播放 tick | 服务器 tick | 录像里的副手 | 下步验收 |
+|---|---|---|---|
+| 660 | 2766 | 空槽 | 核对原版同帧，保持空槽的语义 |
+| 900 | 3006 | `v_watch_pocket_spy.mdl`，`EF_NODRAW=1` | 核对怀表的真正可见区间和原版同帧 |
+| 1408 | 3514 | `v_watch_spy.mdl`，`EF_NODRAW=0`，序列 1；主手另有左轮 | 用这一帧验收两路同屏，再验收隐藏、切换目标和回跳 |
+
+证据见 `.scratch/t117-switch-regression-e29YK1/spy-offhand-flags-{2766,3006,3514}.log`。后续按 Source 的 `CTFWeaponInvis::SetWeaponVisible` 接渲染，副手独立取样，遵守录像的 `EF_NODRAW`。本次完成诊断与字段保留，副手绘制和左轮开火/换弹像素验收仍待完成。
+
+### 重跑示例
+
+在 Git Bash 的项目根运行，首个目录变量改成当前 checkout 的构建位置。设置文件取样本里已经验证过的那份；新机器需把资源路径和设置文件换成当地值，并记录差异。
+
+```bash
+build_dir=.scratch/t117-audio-clean-EJ0Mt0/build
+evidence_dir=.scratch/t117-switch-regression-e29YK1
+demo='E:/demo测试/koth_bagel_rc11/POV/testdemo111.dem'
+tf='D:/SteamLibrary/steamapps/common/Team Fortress 2/tf'
+
+tools/lockrun.sh replay-handoff -- bash -c '
+  source tools/tf2-toolchain.sh &&
+  cmake --build "$1" --target tf2_demo_native demo_open_probe model_pose_probe
+' bash "$build_dir" >"$evidence_dir/handoff-build.log" 2>&1
+build_rc=$?
+tail -c 4000 "$evidence_dir/handoff-build.log"
+test "$build_rc" -eq 0 || exit "$build_rc"
+
+"$build_dir/demo_open_probe.exe" --scan --parent-rows 8216,18634 "$demo" \
+  >"$evidence_dir/handoff-parent.log" 2>&1
+
+TF2_NATIVE_TRACE="$(cygpath -am "$evidence_dir/handoff-10444.trace")" \
+  "$build_dir/tf2_demo_native.exe" --tf-root "$tf" --demo "$demo" \
+  --hidden-window --audio-disabled --first-person on \
+  --settings-file "$(cygpath -am "$evidence_dir/pov-5038-settings.ini")" \
+  --window-size 1920x1080 --playback-speed 16 --capture-tick 10444 \
+  --capture-frame "$(cygpath -am "$evidence_dir/handoff-10444.bmp")" \
+  >"$evidence_dir/handoff-10444.log" 2>&1
+tail -c 4000 "$evidence_dir/handoff-10444.log"
+```
+
+现有定向入口包括 `viewmodel-switch-check.sh`、`viewmodel-animation-check.sh`、`viewmodel-presentation-check.sh`、`db1-parent-parity-check.sh`、`playback-control-check.sh`、`third-person-weapon-check.sh`、`player-animation-pixels.sh`、`timeline-hud-check.sh` 和 `verify-audio.sh`。先查各脚本的参数、产品路径、是否改源码做变异及证据位置。
