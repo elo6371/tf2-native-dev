@@ -75,3 +75,5 @@ Operational notes that are not tied to a date:
 | 2026-10-21 | [T48-RASTER-SAMPLE-2026-10-21.md](T48-RASTER-SAMPLE-2026-10-21.md) | T48 -- the one-sample identity-skinning difference: measured and bounded |
 | 2026-10-22 | [T49-RELEASE-REPORT-2026-10-22.md](T49-RELEASE-REPORT-2026-10-22.md) | T49 发布验收报告 — 2026-10-21/22 |
 | 2026-10-25 | [T58-GEOMETRY-VERIFIED-POSE-2026-10-25.md](T58-GEOMETRY-VERIFIED-POSE-2026-10-25.md) | T58 — 世界几何空洞：旧基线是从地图内部拍的，正确时钟下重测全部通过 |
+| 2026-12-06 | [GRENADE-BARREL-2026-12-06.md](GRENADE-BARREL-2026-12-06.md) | 榴弹弹巢旋转：录像时钟上的 0.2666 秒曲线（P0，门禁 green） |
+| 2026-12-06 | [SPY-OFFHAND-2026-12-06.md](SPY-OFFHAND-2026-12-06.md) | Spy 副手与左轮：序列名表、逐帧开火/换弹曲线、第三人称与观察目标（P0，隐身项按穷举阻塞） |
