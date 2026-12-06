@@ -38,18 +38,11 @@ std::vector<std::uint8_t> readAssetResource(const AssetRoot& root, const std::st
   }
   return {};
 }
-} // namespace
-
-// The material chain, slot by slot, stopping at the VTF existing. See
-// ViewModelMaterialReading for why it stops there and what the count is for.
-//
-// Defined outside the anonymous namespace because it is exported: the probe
-// drives this function with a hand-built inspection to reach the two chain
-// states a shipped model cannot show (a texture slot naming a material that is
-// not installed, and a material naming a texture that is not installed), which
-// is the same code path the product runs on its own real inspection.
-ViewModelMaterialReading resolveViewModelMaterialChain(const AssetRoot& root,
-    const ModelInspection& inspection) {
+// A parsed texture on the first candidate proves the diagnostic chain also
+// reached it. Other slots still need the existence-only walk because a bad
+// first candidate can make the diagnostic and renderer stop at different paths.
+ViewModelMaterialReading readMaterialChain(const AssetRoot& root,
+    const ModelInspection& inspection, const ViewModelMaterialTable* materials) {
   ViewModelMaterialReading reading;
   reading.slots = inspection.metadata.textureCandidates.size();
   for (std::size_t slot = 0; slot < inspection.metadata.textureCandidates.size(); ++slot) {
@@ -61,6 +54,15 @@ ViewModelMaterialReading resolveViewModelMaterialChain(const AssetRoot& root,
       continue;
     }
     ++reading.named;
+    if (materials && slot < materials->slots.size()) {
+      const auto& resolved = materials->slots[slot];
+      if (resolved.vtfBytes != 0
+          && resolved.vmtPath == VmtParser::resourcePath(candidates.front(), ".vmt")) {
+        ++reading.vmtResolved;
+        ++reading.vtfResolved;
+        continue;
+      }
+    }
     bool vmtRead = false;
     bool vtfRead = false;
     std::string failure;
@@ -99,8 +101,6 @@ ViewModelMaterialReading resolveViewModelMaterialChain(const AssetRoot& root,
   }
   return reading;
 }
-
-namespace {
 
 // Kept as a local name, but there is only one rule: model_loader.h exports it
 // because entity_model.cpp needs the same answer when it checks that a weapon's
@@ -377,7 +377,6 @@ ViewModelRequest buildRequest(const AssetRoot& root, const std::string& path,
   // not gate the draw: a model whose materials are missing is still drawable in
   // flat colour, and the reading is what names that state rather than hiding it
   // behind an identical picture.
-  request.materialReading = resolveViewModelMaterialChain(root, inspection);
   // The material chain, resolved against the same inspection. `descriptorIndex`
   // is the descriptor the mesh was built from, and it is passed rather than
   // assumed: `request.mesh.descriptorIndex` is set by the builder, so the slot
@@ -385,6 +384,7 @@ ViewModelRequest buildRequest(const AssetRoot& root, const std::string& path,
   // from a default that happens to agree with it on the shipped models.
   request.materials = resolveViewModelMaterialTable(root, inspection.metadata,
     request.resources.meshReady ? static_cast<std::int32_t>(request.mesh.descriptorIndex) : -1);
+  request.materialReading = readMaterialChain(root, inspection, &request.materials);
   // `materialCount` is a property of the MDL and is final here. `materialResolved`
   // and `flatColorFallback` are not: they depend on whether the decoder produced
   // pixels, which happens in the caller, on the device side, one slot at a time.
@@ -399,6 +399,11 @@ ViewModelRequest buildRequest(const AssetRoot& root, const std::string& path,
 }
 
 } // namespace
+
+ViewModelMaterialReading resolveViewModelMaterialChain(const AssetRoot& root,
+    const ModelInspection& inspection) {
+  return readMaterialChain(root, inspection, nullptr);
+}
 
 ViewModelRequest buildViewModelRequest(const AssetRoot& root, const std::string& path,
     ViewModelHand hand, std::optional<float> fov) {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <utility>
 
 #include "vmt_material.h"
 #include "vtf_texture.h"
@@ -189,7 +190,7 @@ void resolveSlot(const AssetRoot& root, std::size_t slotIndex, const std::string
       ? ("texture " + std::to_string(out.width) + "x" + std::to_string(out.height)
          + " exceeds the " + std::to_string(kMaxViewModelTextureSide) + " side cap")
       : std::string();
-    out.vtfBytesData = vtfRead.bytes;
+    out.vtfBytesData = std::move(vtfRead.bytes);
     // The VTF parsed and the decoder has not been asked for pixels yet. Whether
     // the slot reaches `Resolved` is decided by the decode pass, which is where
     // the probe decides it too -- a cubemap parses perfectly and yields nothing.

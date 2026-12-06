@@ -651,6 +651,14 @@ MaterialTotals selfTestMaterials(const AssetRoot& root, Checks& checks,
 
     // The shipped reading: how far the real chain gets.
     const auto real = tf2::native::resolveViewModelMaterialChain(root, inspection);
+    const auto request = tf2::native::buildViewModelCompanionRequest(
+      root, path, tf2::native::ViewModelHand::Right);
+    const auto& reused = request.materialReading;
+    checks.check(request.status == tf2::native::ViewModelStatus::Ok
+      && reused.slots == real.slots && reused.named == real.named
+      && reused.vmtResolved == real.vmtResolved && reused.vtfResolved == real.vtfResolved
+      && reused.firstFailure == real.firstFailure,
+      ("the product request and the existence-only chain agree" + padded).c_str());
     ++totals.models;
     totals.slots += real.slots;
     totals.named += real.named;
