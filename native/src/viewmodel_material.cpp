@@ -320,8 +320,11 @@ ViewModelMaterialTable resolveViewModelMaterialTable(const AssetRoot& root,
   return table;
 }
 
-bool decodeViewModelMaterialSlot(const ViewModelMaterialSlot& slot,
-    std::vector<std::uint8_t>& rgba, std::string& error) {
+namespace {
+
+bool decodeViewModelPixels(const ViewModelMaterialSlot& slot,
+    std::vector<std::uint8_t>& rgba, std::string& error, std::uint32_t maxExtent,
+    std::uint32_t& width, std::uint32_t& height) {
   rgba.clear();
   error.clear();
   if (slot.vtfBytesData.empty()) {
@@ -333,7 +336,13 @@ bool decodeViewModelMaterialSlot(const ViewModelMaterialSlot& slot,
     error = "the retained VTF bytes did not re-parse";
     return false;
   }
-  rgba = texture.decodeRgba(slot.vtfBytesData, &error);
+  width = texture.header().width;
+  height = texture.header().height;
+  if (maxExtent != 0 && (std::max)(width, height) > maxExtent) {
+    rgba = texture.decodeRgbaAtMost(slot.vtfBytesData, maxExtent, width, height);
+  } else {
+    rgba = texture.decodeRgba(slot.vtfBytesData, &error);
+  }
   if (rgba.empty()) {
     if (error.empty()) error = "the decoder returned no pixels";
     return false;
@@ -341,15 +350,24 @@ bool decodeViewModelMaterialSlot(const ViewModelMaterialSlot& slot,
   return true;
 }
 
+}  // namespace
+
+bool decodeViewModelMaterialSlot(const ViewModelMaterialSlot& slot,
+    std::vector<std::uint8_t>& rgba, std::string& error) {
+  std::uint32_t width = 0, height = 0;
+  return decodeViewModelPixels(slot, rgba, error, 0, width, height);
+}
+
 ViewModelMaterialDecodeSummary decodeViewModelMaterialSlots(ViewModelMaterialTable& table,
-    std::int32_t uploadSlot, const ViewModelMaterialUploader& uploader) {
+    std::int32_t uploadSlot, const ViewModelMaterialUploader& uploader, std::uint32_t maxExtent) {
   ViewModelMaterialDecodeSummary summary;
   std::vector<std::uint8_t> rgba;
   for (auto& slot : table.slots) {
     slot.pixelsDecoded = false;
     if (slot.status != ViewModelMaterialStatus::Resolved) continue;
     std::string error;
-    if (!decodeViewModelMaterialSlot(slot, rgba, error)) {
+    std::uint32_t width = 0, height = 0;
+    if (!decodeViewModelPixels(slot, rgba, error, maxExtent, width, height)) {
       // A slot that parsed but decoded to nothing is not `missing-texture`: the
       // file is right there and its header is consistent. It moves to the same
       // class the probe uses, and the reason carries the decoder's own words.
@@ -364,13 +382,13 @@ ViewModelMaterialDecodeSummary decodeViewModelMaterialSlots(ViewModelMaterialTab
     summary.decodedBytes += rgba.size();
     if (uploader && (uploadSlot == -2 || (uploadSlot >= 0
         && static_cast<std::size_t>(uploadSlot) == slot.slot))) {
-      if (uploader(slot.vtfPath, slot.width, slot.height, rgba)) ++summary.uploaded;
+      if (uploader(slot.vtfPath, width, height, rgba)) ++summary.uploaded;
     }
   }
   // The retained VTF bytes have done their job. Keeping them would hold one
   // compressed copy of every slot alive for the whole run to serve a bind path
   // that reads the GPU cache instead.
-  for (auto& slot : table.slots) slot.vtfBytesData.clear();
+  for (auto& slot : table.slots) std::vector<std::uint8_t>{}.swap(slot.vtfBytesData);
   return summary;
 }
 

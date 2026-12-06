@@ -123,6 +123,7 @@
 #include "main_cli.h"
 #include "playback_state.h"
 #include "main_hud.h"
+#include "main_viewmodel.h"
 #include "crosshair_overlay.h"
 #include "target_identity.h"
 // SET-1 (wiring for F): the owned settings panel and its runtime bindings.
@@ -11950,83 +11951,11 @@ bool outlineVertexExtent = false;
   // as a row-major 3x4, the three basis vectors as its columns and the origin as
   // its translation column -- the "attachment local -> owning bone / model space"
   // stage of the chain.
-  // N18 P2: `mstudio_bone_t::poseToBone` is model -> bone (the inverse bind), a
-  // row-major 3x4 with `v' = M * v`, so its inverse is the bone's rest frame in
-  // model space: the transpose of the 3x3 and `-R^T t`. The rotation is
-  // orthonormal by construction, which is what makes the transpose legal -- the
-  // same identity animation_binding.cpp applies to un-animated bones, just done
-  // once per request instead of per frame.
-  const auto viewModelBoneRestModelMatrix = [](const tf2::native::ModelBone& bone,
-      std::array<float, 12>& out) {
-    if (!bone.poseToBoneValid) return false;
-    const auto& m = bone.poseToBone;
-    out = {
-      m[0], m[4], m[8],
-      -(m[0] * m[3] + m[4] * m[7] + m[8] * m[11]),
-      m[1], m[5], m[9],
-      -(m[1] * m[3] + m[5] * m[7] + m[9] * m[11]),
-      m[2], m[6], m[10],
-      -(m[2] * m[3] + m[6] * m[7] + m[10] * m[11]),
-    };
-    for (const float value : out) {
-      if (!std::isfinite(value)) return false;
-    }
-    return true;
-  };
   const bool viewModelPreferMatchingGrip = (interactivePlayback || useFirstPersonEntityModel)
       && viewModelWeaponAttachMode == ViewModelWeaponAttachMode::Automatic;
-  const bool viewModelResolveGrip = viewModelPreferMatchingGrip
-      || viewModelWeaponAttachMode == ViewModelWeaponAttachMode::Bone;
-  const auto viewModelDrawStateFor = [&](const tf2::native::ViewModelRequest& request,
-      bool leftHand) {
-    tf2::native::ViewModelDrawState state;
-    state.fov = request.fov;
-    state.leftHand = leftHand;
-    state.handTransform = request.handTransform;
-    // N18 P2: the placement choice travels with the state. The body pass runs
-    // after the state it was built from and reads its own copy, so the command
-    // line is asked exactly once, here, and never again at draw time.
-    state.weaponAttachBone = viewModelWeaponAttachMode == ViewModelWeaponAttachMode::Bone;
-    state.weaponPreferMatchingGrip = viewModelPreferMatchingGrip;
-    state.attachmentValid = request.alignmentIndex >= 0
-      && static_cast<std::size_t>(request.alignmentIndex) < request.attachments.size();
-    if (state.attachmentValid) {
-      const auto& attachment = request.attachments[static_cast<std::size_t>(request.alignmentIndex)];
-      state.attachmentName = attachment.name;
-      state.attachmentTransform = {
-        attachment.axisX[0], attachment.axisY[0], attachment.axisZ[0], attachment.origin[0],
-        attachment.axisX[1], attachment.axisY[1], attachment.axisZ[1], attachment.origin[1],
-        attachment.axisX[2], attachment.axisY[2], attachment.axisZ[2], attachment.origin[2],
-      };
-    }
-    // N18 P2: the arms' grip frame, in ARMS model space, and the hand frame the
-    // upstream `GRIP_DISTANCE` check measures against. The name comes from the
-    // same preference table the attachment alignment uses, so the bone and the
-    // attachment name the same grip; a model with neither leaves the state
-    // invalid and the pass keeps the attachment placement.
-    if (viewModelResolveGrip) {
-      const auto hand = leftHand
-        ? tf2::native::ViewModelHand::Left : tf2::native::ViewModelHand::Right;
-      for (const auto& name : tf2::native::defaultViewModelAlignmentPreferences(hand)) {
-        for (const auto& bone : request.bones) {
-          if (bone.name != name) continue;
-          if (viewModelBoneRestModelMatrix(bone, state.gripBoneWorld)) {
-            state.gripBoneValid = true;
-            state.gripBoneName = name;
-            state.gripBoneInverseBind = bone.poseToBone;
-          }
-          break;
-        }
-        if (state.gripBoneValid) break;
-      }
-      const std::string handBoneName = leftHand ? "bip_hand_L" : "bip_hand_R";
-      for (const auto& bone : request.bones) {
-        if (bone.name != handBoneName) continue;
-        state.gripHandValid = viewModelBoneRestModelMatrix(bone, state.gripHandWorld);
-        break;
-      }
-    }
-    return state;
+  const auto viewModelDrawStateFor = [&](const tf2::native::ViewModelRequest& request, bool leftHand) {
+    return buildViewModelDrawState(request, leftHand,
+      viewModelWeaponAttachMode == ViewModelWeaponAttachMode::Bone, viewModelPreferMatchingGrip);
   };
   // The entity's own model: built and uploaded at most once per distinct path,
   // and rebuilt only when the path changes. `requestedPath` starts empty, which
@@ -12044,40 +11973,11 @@ bool outlineVertexExtent = false;
   ViewModelCompanionCache viewModelCompanion;
   // Retain a small LRU of undecoded requests. GPU uploads can still read the
   // original VTF after a device reset, without reloading each model on a swap.
-  struct CachedViewModelRequest {
-    tf2::native::ViewModelRequest request;
-    std::size_t bytes = 0;
-  };
-  std::vector<CachedViewModelRequest> viewModelRequestCache;
-  std::size_t viewModelRequestCacheBytes = 0;
+  ObservedViewModelCache viewModelRequestCache;
   const auto requestObservedViewModel = [&](const std::string& path) {
-    if (interactivePlayback) {
-      for (auto entry = viewModelRequestCache.begin(); entry != viewModelRequestCache.end(); ++entry) {
-        if (entry->request.path != path) continue;
-        std::rotate(entry, entry + 1, viewModelRequestCache.end());
-        traceFmt("viewmodel: request-cache hit path=%s", path.c_str());
-        return viewModelRequestCache.back().request;
-      }
-    }
-    auto request = tf2::native::buildViewModelCompanionRequest(assets, path,
+    return viewModelRequestCache.request(assets, path,
       viewModelLeftHand ? tf2::native::ViewModelHand::Left : tf2::native::ViewModelHand::Right,
-      viewModelFovGiven ? viewModelFov : persistent.render.viewModelFov);
-    if (interactivePlayback && request.resources.meshReady) {
-      std::size_t bytes = request.mesh.vertices.size() * sizeof(tf2::native::ModelDrawVertex)
-        + request.mesh.indices.size() * sizeof(std::uint32_t);
-      for (const auto& slot : request.materials.slots) bytes += slot.vtfBytesData.size();
-      constexpr std::size_t budget = 12u * 1024u * 1024u;
-      if (bytes <= budget) {
-        while (!viewModelRequestCache.empty()
-            && (viewModelRequestCache.size() >= 8 || viewModelRequestCacheBytes + bytes > budget)) {
-          viewModelRequestCacheBytes -= viewModelRequestCache.front().bytes;
-          viewModelRequestCache.erase(viewModelRequestCache.begin());
-        }
-        viewModelRequestCache.push_back({request, bytes});
-        viewModelRequestCacheBytes += bytes;
-      }
-    }
-    return request;
+      viewModelFovGiven ? viewModelFov : persistent.render.viewModelFov, interactivePlayback);
   };
   tf2::native::ViewModelRequest viewModelOffhandRequest;
   std::string viewModelOffhandPath;
@@ -12129,41 +12029,6 @@ bool outlineVertexExtent = false;
   // `--viewmodel-flat-color` empties the key on purpose: it is the control the
   // pixel claim is measured against, and it is the same state a slot that failed
   // to resolve reaches, so the control and the fallback cannot diverge.
-  const auto viewModelDrawRangesFor = [&](const tf2::native::ViewModelRequest& request,
-      bool flatColor, std::int32_t slotOverride) {
-    std::vector<tf2::native::ViewModelDrawRange> ranges;
-    if (!request.resources.meshReady || request.mesh.vertices.size() < 3) return ranges;
-    for (const auto& source : request.mesh.ranges) {
-      tf2::native::ViewModelDrawRange range;
-      range.firstVertex = source.firstVertex;
-      range.vertexCount = source.vertexCount;
-      const std::int32_t slot = slotOverride >= 0
-        ? slotOverride : source.materialSlot;
-      if (!flatColor && slot >= 0
-          && static_cast<std::size_t>(slot) < request.materials.slots.size()) {
-        const auto& materialSlot = request.materials.slots[static_cast<std::size_t>(slot)];
-        if (materialSlot.pixelsDecoded && !materialSlot.vtfPath.empty()) {
-          range.slot = slot;
-          range.materialKey = materialSlot.vtfPath;
-          range.translucent = materialSlot.translucent;
-          range.alphaTest = materialSlot.alphaTest;
-        }
-      }
-      const auto bluSlot = request.skinFamilies.textureSlotFor(1u, source.materialSlot);
-      if (!flatColor && slotOverride < 0 && bluSlot >= 0 && bluSlot != slot
-          && static_cast<std::size_t>(bluSlot) < request.materials.slots.size()) {
-        const auto& materialSlot = request.materials.slots[static_cast<std::size_t>(bluSlot)];
-        if (materialSlot.pixelsDecoded && !materialSlot.vtfPath.empty()) {
-          range.bluSlot = bluSlot;
-          range.bluMaterialKey = materialSlot.vtfPath;
-          range.bluTranslucent = materialSlot.translucent;
-          range.bluAlphaTest = materialSlot.alphaTest;
-        }
-      }
-      ranges.push_back(std::move(range));
-    }
-    return ranges;
-  };
   const auto ensureViewModelMesh = [&](const std::string& path,
       tf2::native::ViewModelRequest& request) {
     if (!path.empty() && viewModelMeshBufferPath == path) return true;
@@ -12192,12 +12057,7 @@ bool outlineVertexExtent = false;
     // The material pass first: the ranges are derived from what the decoder
     // produced, so running it after the upload would build ranges against a table
     // whose `pixelsDecoded` flags are all still false and bind nothing.
-    const auto uploader = [&](const std::string& key, std::uint32_t width, std::uint32_t height,
-        const std::vector<std::uint8_t>& rgba) {
-      return renderer.uploadViewModelMaterialTexture(key, rgba, width, height);
-    };
-    auto summary = tf2::native::decodeViewModelMaterialSlots(request.materials,
-      viewModelFlatColor ? -1 : -2, uploader);
+    const auto summary = uploadViewModelMaterials(renderer, request.materials, viewModelFlatColor);
     const std::int32_t uploadSlot = viewModelFlatColor ? -1 : -2;
     tf2::native::applyViewModelMaterialResult(request);
     viewModelMaterialReadings.table = &request.materials;
@@ -12447,12 +12307,7 @@ bool outlineVertexExtent = false;
     //   mesh table pointed at, so the scope's own albedo was never uploaded and
     //   the whole body was painted with the rifle's. The arms' pass has decoded
     //   every slot since T2.5; this is the body reaching the same rule.
-    const auto summary = tf2::native::decodeViewModelMaterialSlots(request.materials,
-      viewModelWeaponFlatColor ? -1 : -2,
-      [&](const std::string& key, std::uint32_t width, std::uint32_t height,
-          const std::vector<std::uint8_t>& rgba) {
-        return renderer.uploadViewModelMaterialTexture(key, rgba, width, height);
-      });
+    const auto summary = uploadViewModelMaterials(renderer, request.materials, viewModelWeaponFlatColor);
     tf2::native::applyViewModelMaterialResult(request);
     viewModelWeaponStats.lastRuntimeFailure = summary.firstFailure;
     viewModelWeaponBody.ranges = viewModelDrawRangesFor(request, viewModelWeaponFlatColor,
@@ -22327,12 +22182,7 @@ bool outlineVertexExtent = false;
                 assets, viewModelOffhandPath, tf2::native::ViewModelHand::Left, state.fov);
               viewModelOffhandUploaded = false;
               if (viewModelOffhandRequest.status == tf2::native::ViewModelStatus::Ok) {
-                const auto uploader = [&](const std::string& key, std::uint32_t width, std::uint32_t height,
-                    const std::vector<std::uint8_t>& rgba) {
-                  return renderer.uploadViewModelMaterialTexture(key, rgba, width, height);
-                };
-                tf2::native::decodeViewModelMaterialSlots(viewModelOffhandRequest.materials,
-                  viewModelFlatColor ? -1 : -2, uploader);
+                uploadViewModelMaterials(renderer, viewModelOffhandRequest.materials, viewModelFlatColor);
                 const auto ranges = viewModelDrawRangesFor(viewModelOffhandRequest, viewModelFlatColor,
                   viewModelMaterialSlotOverride);
                 viewModelOffhandUploaded = !ranges.empty()
@@ -22387,7 +22237,7 @@ bool outlineVertexExtent = false;
           // remap, no second solve. The base state carries the REST frame, and
           // `state` is a copy of it at the top of this block, which is what
           // restores that rest frame on any frame that applies no pose.
-          if (viewModelResolveGrip
+          if ((state.weaponAttachBone || state.weaponPreferMatchingGrip)
               && (state.gripBoneValid || state.gripHandValid)
               && outcome.boneModelMatrices.size() == drawnRequest.bones.size()) {
             const std::string handBoneName = state.leftHand ? "bip_hand_L" : "bip_hand_R";

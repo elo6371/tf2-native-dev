@@ -52,6 +52,7 @@ add_executable(tf2_demo_native WIN32
   # hud: readings). registerKeybinds stays in main.cpp -- hud-check.sh mutates
   # its text there.
   src/main_hud.cpp
+  src/main_viewmodel.cpp
   # N24 B2-2 (2026-11-20): renderer initialize & T51/T67 HUD startup block moved
   # out of wWinMain (main.cpp:8296-8376) as pure code motion -- order verbatim.
   src/main_renderer_hud.cpp

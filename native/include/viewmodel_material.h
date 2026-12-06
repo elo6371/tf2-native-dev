@@ -171,7 +171,7 @@ struct ViewModelMaterialDecodeSummary {
 // The rest are decoded and discarded. That asymmetry is the
 // whole reason `texturesUploaded` and `materialResolved` are separate readings.
 ViewModelMaterialDecodeSummary decodeViewModelMaterialSlots(ViewModelMaterialTable& table,
-  std::int32_t uploadSlot, const ViewModelMaterialUploader& uploader);
+  std::int32_t uploadSlot, const ViewModelMaterialUploader& uploader, std::uint32_t maxExtent = 0);
 
 // ---------------------------------------------------------------------------
 // T2 interface freeze (2026-10-14): Phong, Bump and Selfillum
