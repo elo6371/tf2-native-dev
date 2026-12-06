@@ -121,6 +121,7 @@
 // and the using-directive below keeps every call site spelled exactly as it
 // was: this was a move, not a rewrite.
 #include "main_internal.h"
+#include "main_frame_wait.h"
 #include "main_cli.h"
 #include "playback_state.h"
 #include "main_hud.h"
@@ -11961,7 +11962,7 @@ bool outlineVertexExtent = false;
     // The material pass first: the ranges are derived from what the decoder
     // produced, so running it after the upload would build ranges against a table
     // whose `pixelsDecoded` flags are all still false and bind nothing.
-    const auto summary = uploadViewModelMaterials(renderer, request.materials, viewModelFlatColor);
+    const auto summary = uploadViewModelMaterials(renderer, request.materials, viewModelFlatColor, interactivePlayback);
     const std::int32_t uploadSlot = viewModelFlatColor ? -1 : -2;
     tf2::native::applyViewModelMaterialResult(request);
     viewModelMaterialReadings.table = &request.materials;
@@ -12211,7 +12212,7 @@ bool outlineVertexExtent = false;
     //   mesh table pointed at, so the scope's own albedo was never uploaded and
     //   the whole body was painted with the rifle's. The arms' pass has decoded
     //   every slot since T2.5; this is the body reaching the same rule.
-    const auto summary = uploadViewModelMaterials(renderer, request.materials, viewModelWeaponFlatColor);
+    const auto summary = uploadViewModelMaterials(renderer, request.materials, viewModelWeaponFlatColor, interactivePlayback);
     tf2::native::applyViewModelMaterialResult(request);
     viewModelWeaponStats.lastRuntimeFailure = summary.firstFailure;
     viewModelWeaponBody.ranges = viewModelDrawRangesFor(request, viewModelWeaponFlatColor,
@@ -16236,6 +16237,7 @@ bool outlineVertexExtent = false;
     entityTintDeferredInstances, entityTintMutation, entityBindPoseMutation,
     entityBindPoseMutationInstances, entityBodyMutationInstances, entityTintFallbackKeyCounts,
     captureReadings};
+  FrameWaiter frameWaiter(interactivePlayback && g_playback.enabled);
   LARGE_INTEGER lastLoopSample = lastFrame;
   while (running) {
     ++mainLoopIterations;
@@ -22086,7 +22088,7 @@ bool outlineVertexExtent = false;
                 assets, viewModelOffhandPath, tf2::native::ViewModelHand::Left, state.fov);
               viewModelOffhandUploaded = false;
               if (viewModelOffhandRequest.status == tf2::native::ViewModelStatus::Ok) {
-                uploadViewModelMaterials(renderer, viewModelOffhandRequest.materials, viewModelFlatColor);
+                uploadViewModelMaterials(renderer, viewModelOffhandRequest.materials, viewModelFlatColor, interactivePlayback);
                 const auto ranges = viewModelDrawRangesFor(viewModelOffhandRequest, viewModelFlatColor,
                   viewModelMaterialSlotOverride);
                 viewModelOffhandUploaded = !ranges.empty()
@@ -23132,22 +23134,11 @@ bool outlineVertexExtent = false;
       continue;
     }
 
-    const double remainingMs = (targetFrameSeconds - elapsed) * 1000.0;
-    // Wait until the next frame is actually due, not for at most 1 ms. The old
-    // `min(remainingMs, 1.0)` meant a pending frame 15 ms out was still waited
-    // for in fifteen 1-ms slices, and each slice ran the whole loop body: ~1000
-    // iterations a second doing nothing but re-testing state that had not moved.
-    // The clamp keeps a floor of 1 ms so the wait is never zero (a zero-timeout
-    // MsgWait is a poll, which is the spin this removes) and a ceiling of 16 ms
-    // so message processing stays responsive without a tight slice. The call is
-    // still MsgWaitForMultipleObjectsEx with QS_ALLINPUT|MWMO_INPUTAVAILABLE, so
-    // an arriving message wakes it immediately -- the wait is a sleeping wait,
-    // not a busy one.
-    const double waitMs = std::clamp(std::ceil(remainingMs), 1.0, 16.0);
-    ++waitCalls;
-    waitMsTotal += static_cast<std::uint64_t>(waitMs);
-    MsgWaitForMultipleObjectsEx(0, nullptr, static_cast<DWORD>(waitMs), QS_ALLINPUT,
-      MWMO_INPUTAVAILABLE);
+    const DWORD waitMs = frameWaiter.wait((targetFrameSeconds - elapsed) * 1000.0, now, frequency);
+    if (waitMs != 0) {
+      ++waitCalls;
+      waitMsTotal += waitMs;
+    }
 
     if (g_renderer && renderer.lastError() != S_OK) {
       const HRESULT error = renderer.lastError();

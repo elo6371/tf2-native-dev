@@ -148,7 +148,7 @@ ViewModelRequest ObservedViewModelCache::request(const AssetRoot& assets,
 }
 
 ViewModelMaterialDecodeSummary uploadViewModelMaterials(Renderer& renderer,
-    ViewModelMaterialTable& materials, bool flatColor) {
+    ViewModelMaterialTable& materials, bool flatColor, bool reuseTextures) {
   // Keep more detail in close-up weapons than the low-memory world model pass.
   const std::uint32_t maxExtent = renderer.settings().preset == QualityPreset::LowMemory ? 512u : 0u;
   std::size_t uploadedBytes = 0;
@@ -160,10 +160,20 @@ ViewModelMaterialDecodeSummary uploadViewModelMaterials(Renderer& renderer,
     maxUploadedExtent = (std::max)(maxUploadedExtent, (std::max)(width, height));
     return true;
   };
-  const auto summary = decodeViewModelMaterialSlots(materials, flatColor ? -1 : -2, uploader, maxExtent);
+  std::size_t reused = 0;
+  std::function<bool(const std::string&)> hasTexture;
+  if (reuseTextures) {
+    hasTexture = [&](const std::string& key) {
+      if (!renderer.hasViewModelMaterialTexture(key)) return false;
+      ++reused;
+      return true;
+    };
+  }
+  const auto summary = decodeViewModelMaterialSlots(materials, flatColor ? -1 : -2,
+    uploader, maxExtent, hasTexture);
   if (summary.decoded > 0) {
-    traceFmt("viewmodel: material-memory mipTarget=%u decodedBytes=%zu uploadedBytes=%zu maxUploadedExtent=%u",
-      maxExtent, summary.decodedBytes, uploadedBytes, maxUploadedExtent);
+    traceFmt("viewmodel: material-memory mipTarget=%u decodedBytes=%zu uploadedBytes=%zu maxUploadedExtent=%u reused=%zu",
+      maxExtent, summary.decodedBytes, uploadedBytes, maxUploadedExtent, reused);
   }
   return summary;
 }

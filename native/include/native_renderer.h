@@ -2243,6 +2243,9 @@ public:
     const std::vector<std::uint8_t>& rgba, UINT width, UINT height);
   void clearViewModelMaterials();
   std::size_t viewModelMaterialCacheSize() const { return viewModelMaterialTextures_.size(); }
+  bool hasViewModelMaterialTexture(const std::string& key) const {
+    return viewModelMaterialTextures_.find(key) != viewModelMaterialTextures_.end();
+  }
   // GPU textures created for this pass over the whole run. Monotone: it only ever
   // moves when a key was not already cached.
   std::size_t viewModelTexturesUploaded() const { return viewModelTexturesUploaded_; }

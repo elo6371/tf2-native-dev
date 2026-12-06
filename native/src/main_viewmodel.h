@@ -34,6 +34,6 @@ class ObservedViewModelCache {
 };
 
 ViewModelMaterialDecodeSummary uploadViewModelMaterials(Renderer& renderer,
-    ViewModelMaterialTable& materials, bool flatColor);
+    ViewModelMaterialTable& materials, bool flatColor, bool reuseTextures);
 
 }  // namespace tf2::native::main_internal

@@ -359,12 +359,20 @@ bool decodeViewModelMaterialSlot(const ViewModelMaterialSlot& slot,
 }
 
 ViewModelMaterialDecodeSummary decodeViewModelMaterialSlots(ViewModelMaterialTable& table,
-    std::int32_t uploadSlot, const ViewModelMaterialUploader& uploader, std::uint32_t maxExtent) {
+    std::int32_t uploadSlot, const ViewModelMaterialUploader& uploader, std::uint32_t maxExtent,
+    const std::function<bool(const std::string&)>& hasTexture) {
   ViewModelMaterialDecodeSummary summary;
   std::vector<std::uint8_t> rgba;
   for (auto& slot : table.slots) {
     slot.pixelsDecoded = false;
     if (slot.status != ViewModelMaterialStatus::Resolved) continue;
+    // An existing texture proves this key decoded successfully for this device.
+    // The fallback still decodes when the device or its material cache resets.
+    if (hasTexture && hasTexture(slot.vtfPath)) {
+      slot.pixelsDecoded = true;
+      ++summary.decoded;
+      continue;
+    }
     std::string error;
     std::uint32_t width = 0, height = 0;
     if (!decodeViewModelPixels(slot, rgba, error, maxExtent, width, height)) {
