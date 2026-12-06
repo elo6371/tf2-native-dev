@@ -122,6 +122,7 @@
 #include "main_entity_snapshot.h"
 #include "main_world_textures.h"
 #include "main_static_props.h"
+#include "main_mesh_staging.h"
 #include "main_cli.h"
 #include "playback_state.h"
 #include "main_hud.h"
@@ -8367,6 +8368,7 @@ bool outlineVertexExtent = false;
     std::string path;
     std::string cacheKey;
     std::vector<tf2::native::ModelDrawVertex> vertices;
+    StagedMeshVertices stagedVertices;
     // T60: one draw run per mesh material slot, in bind-pose vertex order. The
     // renderer binds one texture per run; without this a model with six meshes
     // and four materials is one draw with one texture.
@@ -8404,6 +8406,13 @@ bool outlineVertexExtent = false;
     tf2::native::EntityMeshPriority priority = tf2::native::EntityMeshPriority::WorldProp;
   };
   std::vector<PreparedEntityMesh> preparedEntityMeshes;
+  MeshStagingFile meshStagingFile;
+  const auto stagePreparedMesh = [&](PreparedEntityMesh& mesh) {
+    if (persistent.render.preset == tf2::native::QualityPreset::LowMemory
+        && !meshStagingFile.stage(mesh.vertices, mesh.stagedVertices)) {
+      traceFmt("gpu: mesh staging fallback key=%s", mesh.cacheKey.c_str());
+    }
+  };
   // Map-owned models have their own bounded residency and instance allowance;
   // they never take a player's or held weapon's slot or overwrite its path key.
   std::vector<PreparedEntityMesh> staticPropMeshes;
@@ -8637,13 +8646,14 @@ bool outlineVertexExtent = false;
     // Scene lookup needs the request identity and resolution, while mesh
     // preparation owns the geometry and its source files.
     std::vector<tf2::native::ModelRenderRequest> meshSource;
-    meshSource.reserve(modelRenderRequests.size());
+    meshSource.reserve(modelRenderRequests.size() + classRequests.size());
     for (auto& request : modelRenderRequests) {
       auto inspection = std::exchange(request.inspection, {});
       meshSource.push_back(request);
       meshSource.back().inspection = std::move(inspection);
     }
-    meshSource.insert(meshSource.end(), classRequests.begin(), classRequests.end());
+    const auto firstClassRequest = meshSource.size();
+    for (auto& request : classRequests) meshSource.push_back(std::move(request));
     // T85 P0: LAYER A IS A BUDGET, NOT A FIRST-COME-FIRST-SERVED CUT.
     //
     // Until this change the loop below walked the demo's asset list in entity
@@ -8810,6 +8820,7 @@ bool outlineVertexExtent = false;
       entitySkinFamilyCountByKey[request.cacheKey] =
         static_cast<std::uint32_t>(prepared.skinFamilies.families.size());
       rememberEntityRig(request.cacheKey, request.inspection.metadata);
+      stagePreparedMesh(prepared);
       preparedEntityMeshes.push_back(std::move(prepared));
     }
     // THE PREPARE LEDGER. One line, every number additive:
@@ -8846,7 +8857,8 @@ bool outlineVertexExtent = false;
     // pass does not draw" section; when that is fixed these uploads retire by
     // themselves (poseSourceBind goes to 0 and a gate that asserted "bind > 0"
     // would be the thing that had to change).
-    for (auto& request : classRequests) {
+    for (std::size_t index = firstClassRequest; index < meshSource.size(); ++index) {
+      auto& request = meshSource[index];
       if (request.inspection.metadata.bindPoseVertices.size() < 3) {
         std::string meshError;
         if (!tf2::native::ModelLoader::buildBindPoseMeshLod0(request.inspection.metadata, meshError)) {
@@ -8902,6 +8914,7 @@ bool outlineVertexExtent = false;
       prepared.vertices = std::move(request.inspection.metadata.bindPoseVertices);
       prepared.textureSlots = request.inspection.metadata.textureCount;
       prepared.textureNamesRead = request.inspection.metadata.textureNames.size();
+      stagePreparedMesh(prepared);
       overlayBindMeshes.push_back(std::move(prepared));
     }
     traceFmt("gpu: overlay meshes prepared=%zu of 9%s", overlayBindMeshes.size(),
@@ -9272,6 +9285,11 @@ bool outlineVertexExtent = false;
     entityPaintedSlotCountByKey[cacheKey] = static_cast<std::uint32_t>(paintedCount);
     entityPaintedSlotCountByNormalizedPath[normalized] = static_cast<std::uint32_t>(paintedCount);
     rememberEntityRig(cacheKey, request.inspection.metadata);
+    const auto vertexCount = prepared.vertices.size();
+    if (renderer.settings().preset == tf2::native::QualityPreset::LowMemory) {
+      // Attachment geometry is rebuilt by its on-demand provider after reset.
+      std::vector<tf2::native::ModelDrawVertex>{}.swap(prepared.vertices);
+    }
     attachEntityMeshes.push_back(std::move(prepared));
     ++books.supplied;
     // task-41: the WEAPON counters are mirrored from the weapon books only. They
@@ -9283,7 +9301,7 @@ bool outlineVertexExtent = false;
       attachMeshRefused = books.refused;
     }
     traceFmt("%s: mesh result=supplied path=%s key=%s verts=%zu runs=%zu painted=%zu supplied=%zu refused=%zu",
-      stage, modelPath.c_str(), cacheKey.c_str(), attachEntityMeshes.back().vertices.size(),
+      stage, modelPath.c_str(), cacheKey.c_str(), vertexCount,
       attachEntityMeshes.back().runs.size(), paintedCount, books.supplied, books.refused);
     return cacheKey;
   };
@@ -10845,6 +10863,7 @@ bool outlineVertexExtent = false;
         }
         prepared.skinFamilies = std::move(inspection.metadata.skinFamilies);
         prepared.textureCandidates = std::move(inspection.metadata.textureCandidates);
+        stagePreparedMesh(prepared);
         staticPropMeshByPath[candidate.first] = staticPropMeshes.size();
         staticPropMeshes.push_back(std::move(prepared));
       }
@@ -12107,6 +12126,16 @@ bool outlineVertexExtent = false;
   const auto reloadGpuResources = [&]() {
     traceCheckpoint("gpu: reload begin");
     traceResourceMemory("before-gpu-upload");
+    std::vector<tf2::native::ModelDrawVertex> stagedScratch;
+    const auto uploadVertices = [&](const PreparedEntityMesh& mesh)
+        -> const std::vector<tf2::native::ModelDrawVertex>* {
+      if (mesh.stagedVertices.count == 0) return &mesh.vertices;
+      if (!meshStagingFile.read(mesh.stagedVertices, stagedScratch)) {
+        traceFmt("gpu: staged-mesh read failed key=%s", mesh.cacheKey.c_str());
+        return nullptr;
+      }
+      return &stagedScratch;
+    };
     bool uploadedTexture = mapRgba.empty() && displayRgba.empty();
     if (!mapRgba.empty()) uploadedTexture = renderer.uploadTexture(mapRgba, mapWidth, mapHeight);
     else if (!displayRgba.empty()) uploadedTexture = renderer.uploadTexture(displayRgba, displayWidth, displayHeight);
@@ -13341,7 +13370,9 @@ bool outlineVertexExtent = false;
     for (std::size_t preparedIndex = 0; preparedIndex < preparedEntityMeshes.size(); ++preparedIndex) {
       const double modelBeginMs = traceNowMs();
       const auto& prepared = preparedEntityMeshes[preparedIndex];
-      if (!renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
+      const auto* vertices = uploadVertices(prepared);
+      if (!vertices) return false;
+      if (!renderer.uploadEntityModelMesh(prepared.cacheKey, *vertices, prepared.runs,
             prepared.priority)) {
         traceFmt("gpu: model %zu/%zu mesh-refused key=%s lastError=0x%08lX refusal=0x%08lX", preparedIndex,
           preparedEntityMeshes.size(), prepared.cacheKey.c_str(),
@@ -13403,7 +13434,6 @@ bool outlineVertexExtent = false;
     const bool lowMemoryProps = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
     std::size_t sourcePropPixels = 0;
     std::size_t decodedPropPixels = 0;
-    std::size_t releasedPropVertexBytes = 0;
     const auto readPropResource = [&](const std::string& path) {
       return assetChain.lookup(path).bytes;
     };
@@ -13412,32 +13442,16 @@ bool outlineVertexExtent = false;
       return decodeModelVtf(bytes, width, height, &sourcePropPixels, &decodedPropPixels);
     };
     if (lowMemoryProps) materialVtfCache.clear();
-    for (auto& prepared : staticPropMeshes) {
-      if (prepared.vertices.empty()) {
-        auto inspection = tf2::native::ModelLoader::inspectResources(prepared.path, readPropResource);
-        std::string error;
-        if (!inspection.renderableResourceSet || !inspection.metadata.valid
-            || prepared.cacheKey != "bsp-static:" + prepared.path + "#"
-                + std::to_string(inspection.metadata.checksum)
-            || !tf2::native::ModelLoader::buildBindPoseMeshLod0(inspection.metadata, error)
-            || inspection.metadata.bindPoseVertices.size() < 3) {
-          traceFmt("gpu: static-prop rebuild-failed key=%s reason=%s",
-            prepared.cacheKey.c_str(), error.empty() ? "resources-changed" : error.c_str());
-          return false;
-        }
-        prepared.vertices = std::move(inspection.metadata.bindPoseVertices);
-      }
-      if (!renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
+    for (const auto& prepared : staticPropMeshes) {
+      const auto* vertices = uploadVertices(prepared);
+      if (!vertices) return false;
+      if (!renderer.uploadEntityModelMesh(prepared.cacheKey, *vertices, prepared.runs,
             tf2::native::EntityMeshPriority::WorldProp, true)) {
         ++staticPropMeshesRejected;
         traceFmt("gpu: static-prop mesh-refused key=%s lastError=0x%08lX refusal=0x%08lX",
           prepared.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()),
           static_cast<unsigned long>(renderer.lastRefusal()));
         continue;
-      }
-      if (lowMemoryProps) {
-        releasedPropVertexBytes += prepared.vertices.capacity() * sizeof(tf2::native::ModelDrawVertex);
-        std::vector<tf2::native::ModelDrawVertex>{}.swap(prepared.vertices);
       }
       std::size_t painted = 0;
       for (const auto& slot : prepared.paintedSlots) {
@@ -13477,7 +13491,6 @@ bool outlineVertexExtent = false;
     staticPropTextures.clear();
     if (lowMemoryProps) {
       traceFmt("gpu: static-prop mip sourcePixels=%zu decodedPixels=%zu", sourcePropPixels, decodedPropPixels);
-      traceFmt("gpu: static-prop cpu-vertices releasedBytes=%zu", releasedPropVertexBytes);
     }
     traceFmt("gpu: static-prop meshes prepared=%zu uploaded=%zu rejected=%zu paintedModels=%zu paintedSlots=%zu",
       staticPropMeshes.size(), staticPropMeshesUploaded, staticPropMeshesRejected,
@@ -13491,7 +13504,10 @@ bool outlineVertexExtent = false;
     std::size_t overlayMeshesUploaded = 0;
     std::size_t overlayMeshesRejected = 0;
     for (const auto& prepared : overlayBindMeshes) {
-      if (!renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
+      const auto* loadedVertices = uploadVertices(prepared);
+      if (!loadedVertices) return false;
+      const auto& vertices = *loadedVertices;
+      if (!renderer.uploadEntityModelMesh(prepared.cacheKey, vertices, prepared.runs,
             prepared.priority)) {
         ++overlayMeshesRejected;
         traceFmt("gpu: overlay mesh refused key=%s lastError=0x%08lX refusal=0x%08lX",
@@ -13506,7 +13522,7 @@ bool outlineVertexExtent = false;
       float overlayUvMin[2] = {1.0e30f, 1.0e30f};
       float overlayUvMax[2] = {-1.0e30f, -1.0e30f};
       std::size_t overlayUvNonFinite = 0;
-      for (const auto& overlayVertex : prepared.vertices) {
+      for (const auto& overlayVertex : vertices) {
         for (int overlayAxis = 0; overlayAxis < 2; ++overlayAxis) {
           const float overlayUv = overlayVertex.texcoord[overlayAxis];
           if (!std::isfinite(overlayUv)) { ++overlayUvNonFinite; continue; }
@@ -13515,7 +13531,7 @@ bool outlineVertexExtent = false;
         }
       }
       traceFmt("gpu: overlay uv key=%s verts=%zu uvMin=%.4f,%.4f uvMax=%.4f,%.4f nonFinite=%zu",
-        prepared.cacheKey.c_str(), prepared.vertices.size(),
+        prepared.cacheKey.c_str(), vertices.size(),
         overlayUvMin[0], overlayUvMin[1], overlayUvMax[0], overlayUvMax[1], overlayUvNonFinite);
       // Same two-stage paint the world pass uses: decode one (slot, family) at a
       // time and hand it over keyed by the pair. A mesh whose ranges carry no
@@ -13553,9 +13569,9 @@ bool outlineVertexExtent = false;
         float overlayTexel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         const UINT overlayTexWidth = overlayTexture.header().width;
         const UINT overlayTexHeight = overlayTexture.header().height;
-        if (!prepared.vertices.empty() && overlayTexWidth > 0 && overlayTexHeight > 0) {
-          const float overlaySampleU = prepared.vertices.front().texcoord[0];
-          const float overlaySampleV = prepared.vertices.front().texcoord[1];
+        if (!vertices.empty() && overlayTexWidth > 0 && overlayTexHeight > 0) {
+          const float overlaySampleU = vertices.front().texcoord[0];
+          const float overlaySampleV = vertices.front().texcoord[1];
           if (std::isfinite(overlaySampleU) && std::isfinite(overlaySampleV)) {
             long overlayPx = static_cast<long>(std::floor(
               (overlaySampleU - std::floor(overlaySampleU)) * static_cast<float>(overlayTexWidth)));
@@ -13585,8 +13601,8 @@ bool outlineVertexExtent = false;
           overlaySamples, painted.vtfPath.c_str());
         traceFmt("gpu: overlay texel key=%s slot=%u family=%u uv=%.4f,%.4f rgba=%.0f,%.0f,%.0f,%.0f",
           prepared.cacheKey.c_str(), painted.materialSlot, painted.skinFamily,
-          prepared.vertices.empty() ? 0.0f : prepared.vertices.front().texcoord[0],
-          prepared.vertices.empty() ? 0.0f : prepared.vertices.front().texcoord[1],
+          vertices.empty() ? 0.0f : vertices.front().texcoord[0],
+          vertices.empty() ? 0.0f : vertices.front().texcoord[1],
           overlayTexel[0], overlayTexel[1], overlayTexel[2], overlayTexel[3]);
 
         // A sheet that is healthy on AVERAGE can still be black everywhere this
@@ -13607,13 +13623,13 @@ bool outlineVertexExtent = false;
             ++slotRunCount;
             const std::size_t runEnd = std::min<std::size_t>(
               static_cast<std::size_t>(overlayRun.vertexStart) + overlayRun.vertexCount,
-              prepared.vertices.size());
+              vertices.size());
             const std::size_t runBegin = std::min<std::size_t>(overlayRun.vertexStart, runEnd);
             const std::size_t runSpan = runEnd - runBegin;
             const std::size_t runStride = runSpan > 512 ? runSpan / 512 : 1;
             for (std::size_t runIndex = runBegin; runIndex < runEnd; runIndex += runStride) {
-              const float runU = prepared.vertices[runIndex].texcoord[0];
-              const float runV = prepared.vertices[runIndex].texcoord[1];
+              const float runU = vertices[runIndex].texcoord[0];
+              const float runV = vertices[runIndex].texcoord[1];
               if (!std::isfinite(runU) || !std::isfinite(runV)) continue;
               long runPx = static_cast<long>(std::floor((runU - std::floor(runU)) * static_cast<float>(overlayTexWidth)));
               long runPy = static_cast<long>(std::floor((runV - std::floor(runV)) * static_cast<float>(overlayTexHeight)));
@@ -13633,7 +13649,7 @@ bool outlineVertexExtent = false;
             ? (100.0 * static_cast<double>(slotRunBlack) / static_cast<double>(slotRunVertices)) : 0.0;
           traceFmt("gpu: overlay runscan key=%s slot=%u family=%u runs=%zu verts=%zu black=%zu blackPct=%.1f meshVerts=%zu",
             prepared.cacheKey.c_str(), painted.materialSlot, painted.skinFamily,
-            slotRunCount, slotRunVertices, slotRunBlack, slotBlackPct, prepared.vertices.size());
+            slotRunCount, slotRunVertices, slotRunBlack, slotBlackPct, vertices.size());
         }
         if (!overlayUploaded) {
           traceFmt("gpu: overlay texture refused key=%s slot=%u family=%u lastError=0x%08lX",
@@ -13825,6 +13841,12 @@ bool outlineVertexExtent = false;
         viewModelState.reason.empty() ? "-" : viewModelState.reason.c_str());
     }
     traceCheckpoint("gpu: reload end");
+    if (measureResourceMemory) {
+      traceFmt("gpu: mesh staging bytes=%llu scratchBytes=%zu",
+        static_cast<unsigned long long>(meshStagingFile.size()),
+        stagedScratch.capacity() * sizeof(tf2::native::ModelDrawVertex));
+    }
+    std::vector<tf2::native::ModelDrawVertex>{}.swap(stagedScratch);
     // T12: `--world-geometry none` uploads no world on purpose, so its absence
     // is not a reload failure. Every other mode still has to produce a world
     // buffer, which is the invariant this line has always carried.

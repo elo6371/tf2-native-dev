@@ -47,6 +47,7 @@ add_executable(tf2_demo_native WIN32
   src/main_entity_snapshot.cpp
   src/main_world_textures.cpp
   src/main_static_props.cpp
+  src/main_mesh_staging.cpp
   # G-8 trace hygiene: new animation-trace code goes here, not into main.cpp.
   # This round the file is an empty destination; it is compiled so the build
   # graph already carries it before the first reader/writer moves.
