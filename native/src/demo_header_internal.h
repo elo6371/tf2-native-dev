@@ -38,8 +38,19 @@ public:
   bool read(std::uint32_t count, std::uint32_t& value) {
     if (count > 32 || count > remaining() || remaining() - count < minimumRemaining_) return false;
     value = 0;
-    for (std::uint32_t i = 0; i < count; ++i) { const std::size_t bit = offset_ + i; value |= static_cast<std::uint32_t>((bytes_[bit / 8] >> (bit % 8)) & 1u) << i; }
-    offset_ += count; return true;
+    if (count == 0) return true;
+
+    const auto first = offset_ / 8;
+    const auto shift = static_cast<unsigned>(offset_ % 8);
+    const auto byteCount = (shift + count + 7u) / 8u;
+    std::uint64_t word = bytes_[first];
+    for (unsigned i = 1; i < byteCount; ++i) {
+      word |= static_cast<std::uint64_t>(bytes_[first + i]) << (i * 8u);
+    }
+    const auto mask = (std::uint64_t{1} << count) - 1;
+    value = static_cast<std::uint32_t>((word >> shift) & mask);
+    offset_ += count;
+    return true;
   }
   bool readString(std::string& value, std::size_t maxLength = 1024) {
     value.clear();

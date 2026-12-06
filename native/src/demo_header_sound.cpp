@@ -62,51 +62,23 @@ bool readSounds(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t pac
   raw.reliable = reliable != 0;
   raw.count = static_cast<std::uint8_t>(soundCount);
   raw.payloadBits = static_cast<std::uint16_t>(payloadBits);
-  std::vector<std::uint8_t> soundPayload;
-  // P3b/N21 (task B): the two budgets are unchanged (payload < 64 KiB, fewer than 4096 kept
-  // messages). The 64 KiB half is currently unreachable on this wire: payloadBits is read from
-  // 8 bits on the reliable path and 16 bits otherwise, so it cannot exceed 65535. That is why
-  // every corpus demo reports sound_dropped_payload_too_large=0 -- the guard is kept for a wider
-  // field, and the reachable budget is the 4096-message one.
-  // A message past a budget is recorded as a designed drop with its reason. N21(c) changed what
-  // happens next: a message past the RETENTION budget is still parsed from a scratch buffer and
-  // only the retained copy is dropped, so the decoded event stream covers the whole recording.
-  // Measured on bb841c6d..._matcha: 12402 messages, 8306 of them past the budget, and the old
-  // code stopped at 5292 decoded events spanning ticks 3..21554 of a 10252..64352 packet range --
-  // the first 40% of the demo. The missing 60% was unparsed, not silent.
-  // A message whose payload is too large to read is still skipped whole: there is nothing to
-  // decode, and reading the first bit of an empty reader is what once turned 20921 designed
-  // drops into 20923 "decode failures" on pl_upward_f12 (20921 + 2 real).
-  bool captured = false;
-  bool decodable = false;
-  if (payloadBits < 64u * 1024u && summary.rawSoundMessages.size() < 4096u) {
-    raw.payload.assign((static_cast<std::size_t>(payloadBits) + 7u) / 8u, 0);
-    for (std::size_t bit = 0; bit < payloadBits; ++bit) {
+  // Decode every bounded message even after the retained raw payload limit.
+  const bool decodable = payloadBits < 64u * 1024u;
+  const bool keep = decodable && summary.rawSoundMessages.size() < 4096u;
+  if (decodable) {
+    if (!keep) recordDroppedSoundMessage(summary, DemoNetworkSummary::SoundDropReason::MessageCap);
+    raw.payload.resize((payloadBits + 7u) / 8u);
+    for (std::uint32_t bit = 0; bit < payloadBits; bit += 8u) {
       std::uint32_t value = 0;
-      if (!bits.read(1, value)) return false;
-      raw.payload[bit / 8u] |= static_cast<std::uint8_t>(value << (bit % 8u));
+      if (!bits.read(std::min(8u, payloadBits - bit), value)) return false;
+      raw.payload[bit / 8u] = static_cast<std::uint8_t>(value);
     }
-    soundPayload = raw.payload;
-    summary.rawSoundMessages.push_back(std::move(raw));
-    captured = true;
-    decodable = true;
-  } else if (payloadBits < 64u * 1024u) {
-    // N21(c): over the retention budget, still decoded. The payload is read into the same scratch
-    // vector the decoder reads from; nothing keeps a copy, so the memory the budget guarded is
-    // still bounded by 4096 retained messages.
-    recordDroppedSoundMessage(summary, DemoNetworkSummary::SoundDropReason::MessageCap);
-    soundPayload.assign((static_cast<std::size_t>(payloadBits) + 7u) / 8u, 0);
-    for (std::size_t bit = 0; bit < payloadBits; ++bit) {
-      std::uint32_t value = 0;
-      if (!bits.read(1, value)) return false;
-      soundPayload[bit / 8u] |= static_cast<std::uint8_t>(value << (bit % 8u));
-    }
-    decodable = true;
+    if (keep) summary.rawSoundMessages.push_back(std::move(raw));
   } else {
     recordDroppedSoundMessage(summary, DemoNetworkSummary::SoundDropReason::PayloadTooLarge);
     if (!bits.skip(payloadBits)) return false;
   }
-  MessageBits soundBits(soundPayload);
+  MessageBits soundBits(keep ? summary.rawSoundMessages.back().payload : raw.payload);
   auto readSigned = [&](std::uint32_t width, std::int32_t& value) {
     std::uint32_t rawValue = 0;
     if (!soundBits.read(width, rawValue)) return false;

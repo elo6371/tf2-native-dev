@@ -468,38 +468,31 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   }
   // T63-F1 fix: partition anything that is not a data-packet cmdinfo sample out
   // of the data sequence, then check the sequence the query actually consumes.
-  {
-    std::vector<DemoViewSample> dataSamples;
-    dataSamples.reserve(summary.viewSamples.size());
-    for (auto& sample : summary.viewSamples) {
-      if (sample.fromSignon) continue;
-      if (sample.source == DemoViewSource::FixAngle) { summary.fixAngleSamples.push_back(sample); continue; }
-      dataSamples.push_back(sample);
+  auto& viewSamples = summary.viewSamples;
+  std::size_t dataCount = 0;
+  for (const auto& sample : viewSamples) {
+    if (sample.fromSignon) continue;
+    if (sample.source == DemoViewSource::FixAngle) {
+      summary.fixAngleSamples.push_back(sample);
+    } else {
+      viewSamples[dataCount++] = sample;
     }
-    summary.viewSamples.swap(dataSamples);
   }
-  // POV demos interleave cmdinfo samples out of tick order (measured 505 of
-  // 5051 out of order on pl_frontier). upper_bound over an unsorted vector
-  // finds nothing, so the camera read back as "no view at or before this
-  // tick"; the product then held its default pose. Sort, then keep the LAST
-  // sample for a repeated tick.
-  std::stable_sort(summary.viewSamples.begin(), summary.viewSamples.end(),
-      [](const tf2::native::DemoViewSample& a, const tf2::native::DemoViewSample& b) {
-        return a.tick < b.tick;
-      });
-  if (!summary.viewSamples.empty()) {
-    std::vector<tf2::native::DemoViewSample> deduped;
-    deduped.reserve(summary.viewSamples.size());
-    for (const auto& sample : summary.viewSamples) {
-      if (!deduped.empty() && deduped.back().tick == sample.tick) {
-        ++summary.viewSamplesDuplicates;
-        deduped.back() = sample;
-      } else {
-        deduped.push_back(sample);
-      }
+  viewSamples.resize(dataCount);
+  // POV recordings can interleave cmdinfo ticks. Preserve packet order for
+  // equal ticks so the last sample at each tick still wins.
+  std::stable_sort(viewSamples.begin(), viewSamples.end(),
+      [](const DemoViewSample& a, const DemoViewSample& b) { return a.tick < b.tick; });
+  std::size_t kept = 0;
+  for (const auto& sample : viewSamples) {
+    if (kept > 0 && viewSamples[kept - 1].tick == sample.tick) {
+      ++summary.viewSamplesDuplicates;
+      viewSamples[kept - 1] = sample;
+    } else {
+      viewSamples[kept++] = sample;
     }
-    summary.viewSamples.swap(deduped);
   }
+  viewSamples.resize(kept);
   summary.viewSamplesOrdered = true;
   summary.viewSamplesOutOfOrderAfterRepair = 0;
   for (std::size_t i = 1; i < summary.viewSamples.size(); ++i) {
