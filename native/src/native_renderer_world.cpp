@@ -349,13 +349,14 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
       ? source.bump2Rgba.size() : 0;
     requests.push_back(std::move(request));
   }
-  // Owner 2026-11-26 19:45: the plan's tile size follows the tiles the caller
-  // actually handed over. The floor is the 514 the plan has always used (a
-  // 512-texel tile plus the replicated border on each side), so a run that did not
-  // ask for a larger tile builds the identical plan and draws the identical
-  // frame; an extent above 512 raises the ceiling here instead of the planner
-  // refusing every tile as TileTooLarge.
+  // The low-memory fetch already limits tiles to its smaller texture extent.
+  // Price those tiles at their actual grid size, including the replicated border.
   WorldAtlasPlanOptions planOptions;
+  const bool compactTiles = settings_.preset == QualityPreset::LowMemory;
+  if (compactTiles) {
+    planOptions.tileSize = static_cast<std::uint32_t>(settings_.textureAtlasMax)
+      + 2u * planOptions.tileBorder;
+  }
   // D-33b: the budget the plan prices against, from the adapter when the extent
   // asked for is above the baseline and from the historical constant otherwise.
   // Set here, before the tiles raise the ceiling, so the planner sees both the
@@ -372,7 +373,10 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
   // translucent material in a refused batch never gets a tile and therefore never
   // reaches the tiled alpha branch. Rescue exactly those materials into a batch
   // priced against the budget that is left; the planner itself is unchanged.
-  if (worldAtlasTranslucentRescue_) worldTileRescueTranslucent(plan, requests);
+  if (worldAtlasTranslucentRescue_) {
+    worldTileRescueTranslucent(plan, requests,
+      compactTiles ? planOptions : WorldAtlasPlanOptions{});
+  }
   worldAtlasPlanReason_ = plan.reason;
   worldTilesTiled_ = plan.accepted;
   worldTilesRefused_ = plan.refused;
@@ -755,6 +759,14 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     } else {
       worldDetailAtlasTextures_.emplace_back();
     }
+    // These staging pixels have been copied into the device textures. Release
+    // them before allocating the world geometry buffers below.
+    std::vector<std::uint8_t>{}.swap(atlasPixels[batch]);
+    std::vector<std::uint8_t>{}.swap(blendPixels[batch]);
+    std::vector<std::uint8_t>{}.swap(modulatePixels[batch]);
+    std::vector<std::uint8_t>{}.swap(bumpPixels[batch]);
+    std::vector<std::uint8_t>{}.swap(bump2Pixels[batch]);
+    std::vector<std::uint8_t>{}.swap(detailPixels[batch]);
   }
   worldAtlasReason_ = "bound";
   // The old single-atlas members keep their meaning for the two other passes

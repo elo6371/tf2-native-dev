@@ -198,6 +198,27 @@ int runSelfTest() {
         && worldTileRefusalName(plan.refusals[64]) == std::string("atlas-budget"),
       worldTileRefusalName(plan.refusals[64]));
   }
+  {
+    WorldAtlasPlanOptions options;
+    options.tileSize = 130;
+    constexpr std::uint64_t tileBytes = 130ull * 130 * 4;
+    options.budgetBytes = 64 * tileBytes;
+    std::vector<WorldTileSource> sources;
+    for (int index = 0; index < 66; ++index) {
+      sources.push_back(makeSource("compact-" + std::to_string(index), 128));
+    }
+    sources[64].blendBytes = sources[64].rgbaBytes;
+    sources[65].translucent = true;
+    auto plan = planWorldTiles(sources, options);
+    check("compact.rescue.budget", plan.accepted == 64
+        && worldTileRescueTranslucent(plan, sources, options) == 0,
+      "translucent rescue must fit the remaining budget");
+    options.budgetBytes += tileBytes;
+    const auto rescued = worldTileRescueTranslucent(plan, sources, options);
+    check("compact.rescue.tile", rescued == 1 && plan.batches.size() == 2
+        && plan.batches.back().width == 130 && plan.albedoBytes == options.budgetBytes,
+      "rescued tile uses the same extent and spends only the spare tile's bytes");
+  }
   // The uv: texel centre, wrap, and bounded by the tile.
   {
     const float atOrigin = worldTileCoord(0.0f, 512, 1, 512, 514);
