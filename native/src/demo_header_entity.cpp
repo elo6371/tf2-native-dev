@@ -440,8 +440,13 @@ void appendProjectileModel(DemoNetworkSummary& summary, std::uint16_t slot,
   if (!rows.empty()) {
     const auto& last = rows.back();
     if (sample.tick < last.tick) return;
+    if (last.modelIndex > 0 && sample.modelIndex > 0 && last.classId == sample.classId) {
+      sample.spawnTick = last.spawnTick;
+    }
     if (sample.modelIndex == last.modelIndex && sample.skin == last.skin
-        && sample.body == last.body && sample.matrix == last.matrix) return;
+        && sample.body == last.body && sample.classId == last.classId
+        && sample.spawnTick == last.spawnTick && sample.hideSeconds == last.hideSeconds
+        && sample.matrix == last.matrix) return;
     if (sample.tick == last.tick) {
       rows.back() = sample;
       return;
@@ -454,6 +459,15 @@ void appendProjectileModel(DemoNetworkSummary& summary, std::uint16_t slot,
   }
   rows.push_back(sample);
   ++summary.projectileModelRows;
+}
+
+float projectileClientHideSeconds(const std::string& className) {
+  if (className == "CTFProjectile_Rocket"
+      || className == "CTFProjectile_SentryRocket"
+      || className == "CTFProjectile_EnergyBall") {
+    return 0.2f;
+  }
+  return 0.1f;
 }
 
 void captureProjectileModels(DemoNetworkSummary& summary, std::int32_t tick,
@@ -484,9 +498,13 @@ void captureProjectileModels(DemoNetworkSummary& summary, std::int32_t tick,
         std::string reason;
         if (modelIndex > 0 && modelIndex <= UINT16_MAX
             && resolveEntityWorldMatrix(summary.entityStates, slot, sample.matrix, reason)) {
+          sample.spawnTick = tick;
+          sample.classId = state.classId;
           sample.modelIndex = static_cast<std::uint16_t>(modelIndex);
           sample.skin = readProjectileInt(state, "m_nSkin");
           sample.body = readProjectileInt(state, "m_nBody");
+          sample.hideSeconds = projectileClientHideSeconds(
+            summary.serverClassSchemas[classIndex].name);
           summary.projectileModelIndices.insert(sample.modelIndex);
         }
       }

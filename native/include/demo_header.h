@@ -404,9 +404,12 @@ struct EntityHistoryLimits {
 // ===========================================================================
 struct ProjectileModelSample {
   std::int32_t tick = -1;
+  std::int32_t spawnTick = -1;
+  std::int32_t classId = -1;
   std::uint16_t modelIndex = 0;
   std::uint32_t skin = 0;
   std::uint32_t body = 0;
+  float hideSeconds = 0.0f;
   std::array<float, 12> matrix{};
 };
 

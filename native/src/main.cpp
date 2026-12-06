@@ -10739,6 +10739,64 @@ bool outlineVertexExtent = false;
         prepared.cacheKey = "bsp-static:" + tf2::native::normalizeModelPath(candidate.first)
           + "#" + std::to_string(inspection.metadata.checksum);
         prepared.vertices = std::move(inspection.metadata.bindPoseVertices);
+        // Rigidly bake each projectile model's MDL idle/bind bone matrices into
+        // its unskinned LOD0 vertices so authored axes (e.g. w_rocket.mdl -Y nose)
+        // align with Source +X forward before world AngleMatrix placement.
+        if (projectileModelPaths.count(candidate.first) != 0) {
+          tf2::native::AnimationInputStatus projStatus = tf2::native::AnimationInputStatus::ModelMissing;
+          std::string projReason;
+          const auto* projBinding = animationBindings.resolve(candidate.first, projStatus, projReason);
+          if (projBinding != nullptr && !projBinding->anims.sequences.empty()) {
+            int idleSeq = 0;
+            for (std::size_t sq = 0; sq < projBinding->anims.sequences.size(); ++sq) {
+              std::string lowerName = projBinding->anims.sequences[sq].label;
+              for (char& ch : lowerName) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+              if (lowerName == "idle" || lowerName == "ref") {
+                idleSeq = static_cast<int>(sq);
+                break;
+              }
+            }
+            tf2::native::AnimationSampleRequest req;
+            req.sequence = idleSeq;
+            req.hasCycle = true;
+            req.cycle = 0.0f;
+            req.tick = 0;
+            req.tickRate = 66.66667f;
+            const auto projPose = tf2::native::buildAnimationSkinMatrices(projBinding, req);
+            if (!projPose.bindPose && !projPose.skinMatrices.empty()) {
+              for (auto& vertex : prepared.vertices) {
+                float px = 0.0f, py = 0.0f, pz = 0.0f;
+                float nx = 0.0f, ny = 0.0f, nz = 0.0f;
+                const std::uint8_t count = std::min<std::uint8_t>(vertex.boneCount, 3u);
+                float totalW = 0.0f;
+                for (std::uint8_t bi = 0; bi < count; ++bi) {
+                  const std::uint8_t bone = vertex.boneIndices[bi];
+                  const float w = vertex.weights[bi];
+                  if (w <= 0.0f || bone >= projPose.skinMatrices.size()) continue;
+                  const auto& m = projPose.skinMatrices[bone];
+                  px += w * (m[0] * vertex.position[0] + m[4] * vertex.position[1] + m[8] * vertex.position[2] + m[12]);
+                  py += w * (m[1] * vertex.position[0] + m[5] * vertex.position[1] + m[9] * vertex.position[2] + m[13]);
+                  pz += w * (m[2] * vertex.position[0] + m[6] * vertex.position[1] + m[10] * vertex.position[2] + m[14]);
+                  nx += w * (m[0] * vertex.normal[0] + m[4] * vertex.normal[1] + m[8] * vertex.normal[2]);
+                  ny += w * (m[1] * vertex.normal[0] + m[5] * vertex.normal[1] + m[9] * vertex.normal[2]);
+                  nz += w * (m[2] * vertex.normal[0] + m[6] * vertex.normal[1] + m[10] * vertex.normal[2]);
+                  totalW += w;
+                }
+                if (totalW > 0.0f && std::isfinite(px) && std::isfinite(py) && std::isfinite(pz)) {
+                  vertex.position[0] = px;
+                  vertex.position[1] = py;
+                  vertex.position[2] = pz;
+                  const float nLen = std::sqrt(nx * nx + ny * ny + nz * nz);
+                  if (nLen > 1e-6f && std::isfinite(nLen)) {
+                    vertex.normal[0] = nx / nLen;
+                    vertex.normal[1] = ny / nLen;
+                    vertex.normal[2] = nz / nLen;
+                  }
+                }
+              }
+            }
+          }
+        }
         if (!tf2::native::ModelLoader::buildMaterialRuns(inspection.metadata, prepared.runs, error, true)) {
           traceFmt("map: static-prop model-refused path=%s stage=material-runs reason=%s",
             candidate.first.c_str(), error.c_str());
@@ -17352,16 +17410,46 @@ bool outlineVertexExtent = false;
         if (sceneTickKnown && !idPassWithholdsProps
             && (demoNetworkSummary.projectileModelLimitTick < 0
                 || sceneTick < demoNetworkSummary.projectileModelLimitTick)) {
+          const auto fractionalSample = tf2::native::mapPlaybackTickToServerTick(
+              demoNetworkSummary.packetServerTicks, demoNetworkSummary.packetServerTickKnown,
+              g_playbackControl.fractionalTick());
+          const double evalTick = fractionalSample.known
+              ? fractionalSample.tick : static_cast<double>(sceneTick);
+          const double tickInterval = g_playback.tickRate > 0.0
+              ? (1.0 / g_playback.tickRate)
+              : (1.0 / 66.6666667);
           for (const auto& entry : demoNetworkSummary.projectileModels) {
             const auto& rows = entry.second;
-            const auto next = std::upper_bound(rows.begin(), rows.end(), sceneTick,
-              [](std::int32_t tick, const tf2::native::ProjectileModelSample& row) {
-                return tick < row.tick;
+            const auto next = std::upper_bound(rows.begin(), rows.end(), evalTick,
+              [](double tick, const tf2::native::ProjectileModelSample& row) {
+                return tick < static_cast<double>(row.tick);
               });
             if (next == rows.begin()) continue;
-            const auto& sample = *std::prev(next);
-            if (sample.modelIndex == 0) continue;
-            const auto precache = demoNetworkSummary.modelPrecache.find(sample.modelIndex);
+            const auto& prevSample = *std::prev(next);
+            if (prevSample.modelIndex == 0) continue;
+            if (prevSample.spawnTick >= 0 && prevSample.hideSeconds > 0.0f) {
+              const double ageSeconds =
+                (evalTick - static_cast<double>(prevSample.spawnTick)) * tickInterval;
+              if (ageSeconds < static_cast<double>(prevSample.hideSeconds)) continue;
+            }
+            std::array<float, 12> renderMatrix = prevSample.matrix;
+            if (next != rows.end() && next->modelIndex == prevSample.modelIndex
+                && next->classId == prevSample.classId && next->tick > prevSample.tick) {
+              const double spanTicks = static_cast<double>(next->tick - prevSample.tick);
+              if (spanTicks <= 66.0) {
+                const double dx = static_cast<double>(next->matrix[3] - prevSample.matrix[3]);
+                const double dy = static_cast<double>(next->matrix[7] - prevSample.matrix[7]);
+                const double dz = static_cast<double>(next->matrix[11] - prevSample.matrix[11]);
+                const double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+                const double maxStep = 4000.0 * spanTicks * tickInterval;
+                if (dist <= maxStep) {
+                  const double frac = (evalTick - static_cast<double>(prevSample.tick)) / spanTicks;
+                  tf2::native::interp_quat::slerpTransformRows(
+                    prevSample.matrix.data(), next->matrix.data(), frac, renderMatrix.data());
+                }
+              }
+            }
+            const auto precache = demoNetworkSummary.modelPrecache.find(prevSample.modelIndex);
             if (precache == demoNetworkSummary.modelPrecache.end()) continue;
             const auto path = tf2::native::normalizeModelPath(precache->second);
             const auto found = staticPropMeshByPath.find(path);
@@ -17373,17 +17461,16 @@ bool outlineVertexExtent = false;
             draw.mapStaticProp = true;
             draw.sourceModelSpace = true;
             draw.hasLocalMatrix = true;
-            std::copy(sample.matrix.begin(), sample.matrix.end(), draw.localPositionRows);
-            draw.body = sample.body;
+            std::copy(renderMatrix.begin(), renderMatrix.end(), draw.localPositionRows);
+            draw.body = prevSample.body;
             draw.skinFamily = tf2::native::effectiveSkinFamily(
-              std::max(1u, mesh.skinFamilies.skinFamilyCount), sample.skin);
+              std::max(1u, mesh.skinFamilies.skinFamilyCount), prevSample.skin);
             draw.color[0] = draw.color[1] = draw.color[2] = draw.color[3] = 1.0f;
-            const auto& matrix = sample.matrix;
-            resolveLeafCube(matrix[3], matrix[7], matrix[11], draw);
+            resolveLeafCube(renderMatrix[3], renderMatrix[7], renderMatrix[11], draw);
             mapNetworkDraws.push_back(std::move(draw));
             traceFmt("projectile: model entity=%u path=%s sceneTick=%d sampleTick=%d origin=%.2f,%.2f,%.2f",
-              static_cast<unsigned>(entry.first), path.c_str(), sceneTick, sample.tick,
-              matrix[3], matrix[7], matrix[11]);
+              static_cast<unsigned>(entry.first), path.c_str(), sceneTick, prevSample.tick,
+              renderMatrix[3], renderMatrix[7], renderMatrix[11]);
           }
         }
         traceFmt("scene: mapModels observed=%zu submitted=%zu hidden=%zu missingMesh=%zu poseRefused=%zu",

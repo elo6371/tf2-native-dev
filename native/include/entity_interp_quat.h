@@ -125,6 +125,28 @@ inline Quaternion quaternionSlerp(const Quaternion& a, const Quaternion& b, doub
   return normalizeQuaternion(blended);
 }
 
+// Shared MatrixAngles decomposition matching Source's mathlib layout: forward
+// column is (m00, m01, m02) = (R[0][0], R[1][0], R[2][0]).
+inline void matrixAngles(float m00, float m01, float m02,
+                         float m10, float m11, float m12, float m22,
+                         float angles[3]) {
+  const float xyDistance = std::sqrt(m00 * m00 + m01 * m01);
+  if (xyDistance > 0.001f) {
+    angles[1] = static_cast<float>(std::atan2(static_cast<double>(m01),
+                                              static_cast<double>(m00)) * kRadiansToDegrees);
+    angles[0] = static_cast<float>(std::atan2(-static_cast<double>(m02),
+                                              static_cast<double>(xyDistance)) * kRadiansToDegrees);
+    angles[2] = static_cast<float>(std::atan2(static_cast<double>(m12),
+                                              static_cast<double>(m22)) * kRadiansToDegrees);
+    return;
+  }
+  angles[1] = static_cast<float>(std::atan2(-static_cast<double>(m10),
+                                            static_cast<double>(m11)) * kRadiansToDegrees);
+  angles[0] = static_cast<float>(std::atan2(-static_cast<double>(m02),
+                                            static_cast<double>(xyDistance)) * kRadiansToDegrees);
+  angles[2] = 0.0f;
+}
+
 // Source's QuaternionMatrix + MatrixAngles, so the blend comes back out in the
 // same QAngle convention the rows went in with.
 inline void quaternionAngles(const Quaternion& q, float angles[3]) {
@@ -140,25 +162,7 @@ inline void quaternionAngles(const Quaternion& q, float angles[3]) {
   // below; they match Source's QuaternionMatrix layout).
   const float m12 = 2.0f * q.y * q.z + 2.0f * q.w * q.x;
   const float m22 = 1.0f - 2.0f * xx - 2.0f * yy;
-  const float xyDistance = std::sqrt(m00 * m00 + m01 * m01);
-  if (xyDistance > 0.001f) {
-    angles[1] = static_cast<float>(std::atan2(static_cast<double>(m01),
-                                              static_cast<double>(m00)) * kRadiansToDegrees);
-    angles[0] = static_cast<float>(std::atan2(-static_cast<double>(m02),
-                                              static_cast<double>(xyDistance)) * kRadiansToDegrees);
-    angles[2] = static_cast<float>(std::atan2(static_cast<double>(m12),
-                                              static_cast<double>(m22)) * kRadiansToDegrees);
-    return;
-  }
-  // Pitch +/-90 degenerates: the xy plane collapses, so yaw and roll are not
-  // separable and any particular split is a convention choice. Nothing pins these
-  // values (group-c F9 -> NOT COVERED): a wrong but self-consistent split would
-  // satisfy whatever number an assertion picked.
-  angles[1] = static_cast<float>(std::atan2(-static_cast<double>(m10),
-                                            static_cast<double>(m11)) * kRadiansToDegrees);
-  angles[0] = static_cast<float>(std::atan2(-static_cast<double>(m02),
-                                            static_cast<double>(xyDistance)) * kRadiansToDegrees);
-  angles[2] = 0.0f;
+  matrixAngles(m00, m01, m02, m10, m11, m12, m22, angles);
 }
 
 // THE single angle blend. One quaternion slerp of the whole (pitch, yaw, roll)
@@ -176,6 +180,43 @@ inline void slerpAnglesDeg(const float from[3], const float to[3], double t,
     return;
   }
   quaternionAngles(quaternionSlerp(angleQuaternion(from), angleQuaternion(to), t), out);
+}
+
+// Interpolates two row-major 3x4 entity world matrices via linear translation
+// blend and shared quaternion slerp over the rotation block.
+inline void slerpTransformRows(const float from[12], const float to[12], double t,
+                               float out[12]) {
+  if (t <= 0.0 || std::memcmp(from, to, sizeof(float) * 12u) == 0) {
+    std::memcpy(out, from, sizeof(float) * 12u);
+    return;
+  }
+  if (t >= 1.0) {
+    std::memcpy(out, to, sizeof(float) * 12u);
+    return;
+  }
+  float fromAngles[3]{};
+  float toAngles[3]{};
+  float blendedAngles[3]{};
+  matrixAngles(from[0], from[4], from[8], from[1], from[5], from[9], from[10], fromAngles);
+  matrixAngles(to[0], to[4], to[8], to[1], to[5], to[9], to[10], toAngles);
+  slerpAnglesDeg(fromAngles, toAngles, t, blendedAngles);
+  const Quaternion q = angleQuaternion(blendedAngles);
+  const float xx = q.x * q.x;
+  const float yy = q.y * q.y;
+  const float zz = q.z * q.z;
+  out[0] = 1.0f - 2.0f * yy - 2.0f * zz;
+  out[1] = 2.0f * q.x * q.y - 2.0f * q.w * q.z;
+  out[2] = 2.0f * q.x * q.z + 2.0f * q.w * q.y;
+  out[4] = 2.0f * q.x * q.y + 2.0f * q.w * q.z;
+  out[5] = 1.0f - 2.0f * xx - 2.0f * zz;
+  out[6] = 2.0f * q.y * q.z - 2.0f * q.w * q.x;
+  out[8] = 2.0f * q.x * q.z - 2.0f * q.w * q.y;
+  out[9] = 2.0f * q.y * q.z + 2.0f * q.w * q.x;
+  out[10] = 1.0f - 2.0f * xx - 2.0f * yy;
+  const float f = static_cast<float>(t);
+  out[3] = from[3] + (to[3] - from[3]) * f;
+  out[7] = from[7] + (to[7] - from[7]) * f;
+  out[11] = from[11] + (to[11] - from[11]) * f;
 }
 
 }  // namespace interp_quat
