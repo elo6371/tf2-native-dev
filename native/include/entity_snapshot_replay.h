@@ -4,6 +4,10 @@
 
 namespace tf2::native {
 
+// Called after scanning is complete. The live window keeps its event deltas
+// and exact query semantics, with only its base snapshots stored on disk.
+std::size_t spillLiveEntityCheckpoints(DemoNetworkSummary& summary);
+
 // Owns the playback view of a snapshot and temporary edits made for a frame.
 class EntitySnapshotReplay {
 public:

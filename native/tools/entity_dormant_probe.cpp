@@ -337,6 +337,7 @@ void testCheckpointArchiveCarry(bool disk) {
   enter1.write(0u, 1u);
   check(decodePacketEntities(summary, 30, true, 20u, 1u, enter1), "archive flush 1 decodes");
 
+  summary.entityHistoryLimits.checkpointStride = 2u;
   BitWriter preserve1;
   writeUpdate(preserve1, 1u, 0u);
   writeOriginProp(preserve1, 4.0f, 5.0f, 6.0f);
@@ -365,6 +366,30 @@ void testCheckpointArchiveCarry(bool disk) {
   check(replay == tf2::native::EntitySnapshotQueryStatus::Checkpoint && resolved == 20
       && nearOrigin(tf2::native::resolveEntityDormantStatePlacement(states, 0u), 50.0f, 60.0f, 70.0f),
       "query mutations do not change the archived state");
+  const auto liveCount = summary.entityHistoryCheckpoints.size();
+  const auto spilled = tf2::native::spillLiveEntityCheckpoints(summary);
+  check(liveCount != 0 && spilled == (disk ? liveCount : 0u),
+        "finished scan spills exactly the live checkpoints in disk mode");
+  check(tf2::native::spillLiveEntityCheckpoints(summary) == 0u,
+        "finished scan does not spill the same checkpoint twice");
+  for (const auto& checkpoint : summary.entityHistoryCheckpoints) {
+    check(checkpoint.states.empty() == disk && static_cast<bool>(checkpoint.diskStates) == disk,
+          "live checkpoint uses the requested storage");
+  }
+  std::vector<tf2::native::EntityState> liveStates;
+  std::vector<std::uint8_t> liveDormancy;
+  std::int32_t liveResolved = -1;
+  for (const std::int32_t tick : {30, 40, 30}) {
+    const auto statusAtTick = tf2::native::queryEntitySnapshotAtOrBeforeTick(
+        summary, tick, liveStates, &liveResolved, &liveDormancy);
+    check(statusAtTick == tf2::native::EntitySnapshotQueryStatus::Available && liveResolved == tick,
+          "the live window still answers forward and backward seeks exactly");
+    const float expectedX = tick == 30 ? 1.0f : 4.0f;
+    check(nearOrigin(tf2::native::resolveEntityDormantStatePlacement(liveStates, 1u),
+                     expectedX, expectedX + 1.0f, expectedX + 2.0f)
+        && !tf2::native::entityDormantShouldDraw(liveDormancy, 0u),
+        "live replay preserves property changes and dormancy");
+  }
   if (disk && states.size() > 1) {
     states[0].properties.clear();
     const std::vector<std::size_t> editedSlots{0};

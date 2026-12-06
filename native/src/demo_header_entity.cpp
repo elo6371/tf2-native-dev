@@ -271,6 +271,15 @@ bool readArchivedStates(const ArchivedEntityStates& archive, std::vector<EntityS
   return true;
 }
 
+// The caller holds cache.mutex while loading and copying the cached state.
+bool loadCachedStates(ArchivedEntityStateCache& cache,
+                      const std::shared_ptr<const ArchivedEntityStates>& diskStates) {
+  if (cache.file.lock() == diskStates) return true;
+  if (!readArchivedStates(*diskStates, cache.states)) return false;
+  cache.file = diskStates;
+  return true;
+}
+
 // One gap between two retained checkpoints, ordered so that a max-heap yields
 // the widest tick gap first. Ties break on the left index, so the retained set is
 // a pure function of the input and two runs cannot disagree.
@@ -1025,6 +1034,23 @@ const EntityHistoryCheckpoint* findArchiveAt(const DemoNetworkSummary& summary, 
 
 }  // namespace
 
+std::size_t spillLiveEntityCheckpoints(DemoNetworkSummary& summary) {
+  if (!summary.entityHistoryLimits.archiveOnDisk || summary.entityHistoryCheckpoints.empty()) return 0;
+  if (!summary.archivedEntityStateCache) {
+    summary.archivedEntityStateCache = std::make_shared<ArchivedEntityStateCache>();
+  }
+  std::size_t spilled = 0;
+  for (auto& checkpoint : summary.entityHistoryCheckpoints) {
+    if (checkpoint.diskStates || checkpoint.states.empty()) continue;
+    checkpoint.diskStates = writeArchivedStates(checkpoint.states);
+    if (checkpoint.diskStates) {
+      std::vector<EntityState>{}.swap(checkpoint.states);
+      ++spilled;
+    }
+  }
+  return spilled;
+}
+
 EntitySnapshotQueryStatus EntitySnapshotReplay::read(
     const DemoNetworkSummary& summary, std::int32_t tick,
     std::int32_t* resolvedTick, std::vector<std::uint8_t>* dormantByIndex) {
@@ -1142,12 +1168,9 @@ EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
       if (fallback.diskStates) {
         auto& cache = *summary.archivedEntityStateCache;
         const std::lock_guard<std::mutex> lock(cache.mutex);
-        if (cache.file.lock() != fallback.diskStates) {
-          if (!readArchivedStates(*fallback.diskStates, cache.states)) {
-            states.clear();
-            return EntitySnapshotQueryStatus::Gap;
-          }
-          cache.file = fallback.diskStates;
+        if (!loadCachedStates(cache, fallback.diskStates)) {
+          states.clear();
+          return EntitySnapshotQueryStatus::Gap;
         }
         if (editedSlots && previousCheckpointTick == fallback.tick && states.size() == cache.states.size()
             && std::all_of(editedSlots->begin(), editedSlots->end(),
@@ -1170,8 +1193,18 @@ EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
       [](std::int32_t value, const EntityHistoryCheckpoint& item) { return value < item.tick; });
   if (checkpoint == summary.entityHistoryCheckpoints.begin()) return EntitySnapshotQueryStatus::TickBeforeHistory;
   const auto& base = *std::prev(checkpoint);
+  if (base.diskStates) {
+    auto& cache = *summary.archivedEntityStateCache;
+    const std::lock_guard<std::mutex> lock(cache.mutex);
+    if (!loadCachedStates(cache, base.diskStates)) {
+      states.clear();
+      return EntitySnapshotQueryStatus::Gap;
+    }
+    states = cache.states;
+  } else {
+    states = base.states;
+  }
   if (resolvedTick) *resolvedTick = tick;  // replayed through `tick` exactly
-  states = base.states;
   if (dormantByIndex) {
     *dormantByIndex = base.dormantByIndex;
     if (dormantByIndex->size() < 2048u) dormantByIndex->resize(2048u, 0u);

@@ -14,6 +14,7 @@
 
 #include "asset_root.h"
 #include "demo_header.h"
+#include "entity_snapshot_replay.h"
 #include "item_schema.h"
 #include "main_hud.h"
 #include "map_overview.h"
@@ -152,9 +153,12 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       if (request.importProgress && !request.importProgress(96)) return DemoSessionStatus::DemoOpenFailed;
       demoNetworkSummary.tickAuditCapture = nullptr;
       if (request.archiveEntityStatesOnDisk) {
+        const std::size_t liveSpilled = tf2::native::spillLiveEntityCheckpoints(demoNetworkSummary);
         traceFmt("history: archive diskWrites=%zu writeFallbacks=%zu retained=%zu",
           demoNetworkSummary.entityArchiveDiskWrites, demoNetworkSummary.entityArchiveDiskFallbacks,
           demoNetworkSummary.entityHistoryArchive.size());
+        traceFmt("history: live diskWrites=%zu retained=%zu", liveSpilled,
+          demoNetworkSummary.entityHistoryCheckpoints.size());
         traceFmt("demo: scan elapsedMs=%.1f packets=%zu malformed=%zu",
           traceNowMs() - scanStartMs, demoNetworkSummary.packetsScanned,
           demoNetworkSummary.malformedPackets);
