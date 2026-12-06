@@ -3118,8 +3118,17 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
   // that re-stated it would keep the launcher coupled to a switch the product no
   // longer needs -- and would break the moment the default is renamed.
   commandLine += L"\"";
+  if (!g_d2dRequestedTfRoot.empty()) {
+    commandLine += L" --tf-root \"";
+    commandLine += g_d2dRequestedTfRoot.wstring();
+    commandLine += L"\"";
+  }
   if (g_d2dRelaunchAudioDisabled) commandLine += L" --audio-disabled";
   if (g_d2dRelaunchLowMemory) commandLine += L" --quality low-memory";
+  if (tf2::native::main_internal::g_cliProjectileModels) commandLine += L" --projectile-models on";
+  if (tf2::native::main_internal::g_cliDeathVisibility) commandLine += L" --death-visibility on";
+  if (tf2::native::main_internal::g_cliHideRagdolls) commandLine += L" --hide-ragdolls on";
+  if (tf2::native::main_internal::g_cliMoveBlendSource) commandLine += L" --move-blend source";
   STARTUPINFOW startupInfo{};
   startupInfo.cb = sizeof(startupInfo);
   PROCESS_INFORMATION processInfo{};
