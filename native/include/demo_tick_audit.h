@@ -279,6 +279,40 @@ struct DemoFxCensus {
   std::map<std::pair<std::int32_t, std::int32_t>, std::uint32_t> lastCond;  // (entity, word*2+list)
 };
 
+// 2026-12-05 (MASTER-TASKLIST-2026-12-05.md P0 "grenade barrel"): --tube-census.
+// shared/tf/tf_weapon_grenadelauncher.cpp::UpdateBarrelMovement drives the
+// "procedural_chamber" bone from two networked ints, m_iCurrentTube and
+// m_iGoalTube, and starts a 0.2666 s Hermite blend the moment the pair stops
+// being equal. Whether a recording carries that pair often enough to drive the
+// blend -- and on which ticks the writes land -- is a wire question, so this
+// records every write with both values as they stood after it. Same per-write
+// hook and opt-in rule as the other censuses: off, nothing is recorded.
+struct DemoTubCensusWrite {
+  std::int32_t tick = 0;
+  bool haveCurrent = false;
+  bool haveGoal = false;
+  std::int64_t current = 0;
+  std::int64_t goal = 0;
+};
+struct DemoTubCensusEntity {
+  std::int32_t entityIndex = -1;
+  std::string className;
+  std::size_t currentWrites = 0;
+  std::size_t goalWrites = 0;
+  std::size_t pairChanges = 0;   // writes whose (current, goal) pair differs from the last
+  std::int32_t firstTick = 0;
+  std::int32_t lastTick = 0;
+  bool haveCurrent = false;
+  bool haveGoal = false;
+  std::int64_t lastCurrent = 0;
+  std::int64_t lastGoal = 0;
+  std::vector<DemoTubCensusWrite> writes;   // first 4096 writes
+  std::size_t writesDropped = 0;
+};
+struct DemoTubeCensus {
+  std::map<std::int32_t, DemoTubCensusEntity> entities;  // keyed by entity index
+};
+
 // A1 (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md section 9): --motion-census.
 // The analysis window will list three anomaly kinds -- a stall (server ticks
 // skipped between two data packets), a teleport (a player moved further in one
@@ -374,6 +408,8 @@ class DemoTickAuditCapture {
   const DemoFxCensus& fxCensus() const { return fxCensus_; }
   void enableMotionCensus(bool enabled) { motionCensusEnabled_ = enabled; }
   const DemoMotionCensus& motionCensus() const { return motionCensus_; }
+  void enableTubeCensus(bool enabled) { tubeCensusEnabled_ = enabled; }
+  const DemoTubeCensus& tubeCensus() const { return tubeCensus_; }
   const std::map<std::int32_t, DemoViewModelCensusEntity>& viewModelCensus() const {
     return viewModelCensus_;
   }
@@ -428,6 +464,11 @@ class DemoTickAuditCapture {
       const EntityPropertyValue& value);
   bool fxCensusEnabled_ = false;
   DemoFxCensus fxCensus_;
+  void observeTubeProperty(const DemoNetworkSummary& summary, std::int32_t serverTick,
+      std::int32_t entityIndex, std::int32_t classId, const char* propName,
+      const EntityPropertyValue& value);
+  bool tubeCensusEnabled_ = false;
+  DemoTubeCensus tubeCensus_;
   // A1: per-entity running state for --motion-census. Writes are gathered per
   // packet (x/y and z arrive as separate properties, and a delta packet carries
   // only the ones that changed) and settled once, in endPacket.

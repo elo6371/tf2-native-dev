@@ -144,8 +144,9 @@ WearableBoneMerge buildWearableBoneMatrices(
     };
     if (!finiteColumnMajor(columnMajor)) {
       // One non-finite element rejects the renderer's WHOLE bone upload
-      // (native/src/native_renderer_entity.cpp:796-800), which would take every
-      // skinned body in the frame with it. Drop this bone to identity and count.
+      // (Renderer::uploadBoneMatrices, native/src/native_renderer_entity.cpp:78-86),
+      // which would take every skinned body in the frame with it. Drop this bone to
+      // identity and count.
       ++merge.invalidBones;
       continue;
     }

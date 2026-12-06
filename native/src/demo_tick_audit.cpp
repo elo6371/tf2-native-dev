@@ -159,6 +159,9 @@ void DemoTickAuditCapture::observeEntityProperty(const DemoNetworkSummary& summa
   if (motionCensusEnabled_) {
     observeMotionProperty(summary, serverTick, entityIndex, classId, propName, value);
   }
+  if (tubeCensusEnabled_) {
+    observeTubeProperty(summary, serverTick, entityIndex, classId, propName, value);
+  }
   if (!thresholds_.playerEnabled) return;
   if (propName == nullptr || std::strcmp(propName, "m_flSimulationTime") != 0) return;
   if (!isPlayerClass(classNameForClassId(summary, classId))) return;
@@ -348,6 +351,61 @@ void DemoTickAuditCapture::observeFxProperty(const DemoNetworkSummary& summary,
       }
     }
     fxCensus_.lastCond[key] = bits;
+  }
+}
+
+void DemoTickAuditCapture::observeTubeProperty(const DemoNetworkSummary& summary,
+    std::int32_t serverTick, std::int32_t entityIndex, std::int32_t classId,
+    const char* propName, const EntityPropertyValue& value) {
+  if (propName == nullptr || entityIndex < 0) return;
+  const bool isCurrent = std::strcmp(propName, "m_iCurrentTube") == 0;
+  const bool isGoal = std::strcmp(propName, "m_iGoalTube") == 0;
+  if (!isCurrent && !isGoal) return;
+  // The class name is the only identity this hook has, and only the grenade
+  // launcher carries the pair (tf_weapon_grenadelauncher.h:91-98).
+  const char* className = classNameForClassId(summary, classId);
+  if (className == nullptr || std::strstr(className, "GrenadeLauncher") == nullptr) return;
+  DemoTubCensusEntity& entry = tubeCensus_.entities[entityIndex];
+  if (entry.entityIndex < 0) {
+    entry.entityIndex = entityIndex;
+    entry.className = className;
+    entry.firstTick = serverTick;
+  }
+  entry.lastTick = serverTick;
+  const std::int64_t number = value.type == SendPropType::Float
+    ? static_cast<std::int64_t>(value.x) : value.intValue;
+  if (isCurrent) {
+    ++entry.currentWrites;
+    entry.haveCurrent = true;
+    entry.lastCurrent = number;
+  } else {
+    ++entry.goalWrites;
+    entry.haveGoal = true;
+    entry.lastGoal = number;
+  }
+  // Record the pair as it stands AFTER this write: the blend only starts on the
+  // write that makes the two unequal, so the pair is what has to be dated.
+  if (entry.haveCurrent && entry.haveGoal) {
+    DemoTubCensusWrite row;
+    row.tick = serverTick;
+    row.haveCurrent = true;
+    row.haveGoal = true;
+    row.current = entry.lastCurrent;
+    row.goal = entry.lastGoal;
+    if (!entry.writes.empty()) {
+      const DemoTubCensusWrite& prev = entry.writes.back();
+      if (!prev.haveCurrent || !prev.haveGoal || prev.current != row.current
+          || prev.goal != row.goal) {
+        ++entry.pairChanges;
+      }
+    } else {
+      ++entry.pairChanges;
+    }
+    if (entry.writes.size() < 4096u) {
+      entry.writes.push_back(row);
+    } else {
+      ++entry.writesDropped;
+    }
   }
 }
 

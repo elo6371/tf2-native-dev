@@ -19,6 +19,7 @@
 // task-41: the bone merge and the fixture suite that proves the attribution rules
 // it consumes. Both are linked into this probe only.
 #include "wearable_fixture.h"
+#include "grenade_barrel.h"
 #include "wearable_pose.h"
 
 #include <algorithm>
@@ -754,6 +755,21 @@ int wmain(int argc, wchar_t** argv) {
     std::wcerr << L"wearable_selftest checks=" << ran << L" failed=" << failed << L'\n';
     return failed == 0 ? 0 : 1;
   }
+  // P0 (2026-12-05): the grenade launcher's procedural drum. Same shape as the
+  // wearable self-test above -- one line per check, the count on stderr, the exit
+  // status carrying the verdict -- because the curve and the bone insertion have
+  // to be assertable without a device and without a recording.
+  if (std::wstring(argv[1]) == L"--grenade-barrel-selftest") {
+    std::vector<std::string> report;
+    const std::size_t failed = tf2::native::runGrenadeBarrelSelftest(report);
+    for (const std::string& line : report) {
+      std::cout << line << '\n';
+    }
+    std::cout.flush();
+    std::wcerr << L"grenade_barrel_selftest checks=" << report.size()
+               << L" failed=" << failed << L'\n';
+    return failed == 0 ? 0 : 1;
+  }
   bool scan = false;
   // --camera-track: opt in to the N12-C per-tick camera row track. Recording it
   // costs a row per stamped packet (56 B each) and nothing reads it in the
@@ -1034,6 +1050,18 @@ int wmain(int argc, wchar_t** argv) {
     fxCensus = true;
     ++firstPath;
   }
+  // 2026-12-05 (MASTER-TASKLIST-2026-12-05.md P0 "grenade barrel"): --tube-census
+  // prints every m_iCurrentTube / m_iGoalTube write on a grenade launcher, with
+  // the pair as it stood after each write. Those two ints are the whole input to
+  // UpdateBarrelMovement's 0.2666 s Hermite blend, so the ticks printed here are
+  // the only ticks on which the barrel can start or finish rotating. Must follow
+  // --fx-census and precede --userinfo: this scan reads its switches in a fixed
+  // order.
+  bool tubeCensus = false;
+  if (scan && firstPath < argc && std::wstring(argv[firstPath]) == L"--tube-census") {
+    tubeCensus = true;
+    ++firstPath;
+  }
   // H0 (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md section 7): --hud-census
   // <serverTick[,serverTick...]> dumps, from the snapshot at each tick, every
   // property of the entities a broadcast HUD reads -- player resource (health,
@@ -1301,7 +1329,8 @@ int wmain(int argc, wchar_t** argv) {
       }
       // task-35: the capture is opt-in, so without the switch no packet row, sim
       // sample or anim event is recorded and every existing line stays identical.
-      if (tickAudit || viewModelCensus || fxCensus || motionCensus || motionDetect || matchTimeline) {
+      if (tickAudit || viewModelCensus || fxCensus || tubeCensus || motionCensus || motionDetect
+          || matchTimeline) {
         summary.tickAuditCapture = &tickAuditCapture;
       }
       if (viewModelCensus) {
@@ -1309,6 +1338,7 @@ int wmain(int argc, wchar_t** argv) {
         summary.captureViewModelSequences = snapshotTick >= 0;
       }
       if (fxCensus) tickAuditCapture.enableFxCensus(true);
+      if (tubeCensus) tickAuditCapture.enableTubeCensus(true);
       // The timeline counts the anomalies the detector found, so asking for the timeline
       // implies the detector's input: without the census the rate rows are empty and
       // every count would read zero while looking authoritative.
@@ -2341,6 +2371,86 @@ int wmain(int argc, wchar_t** argv) {
               + " ownerHits=" + std::to_string(bit.second.owner)
               + " targetHits=" + std::to_string(bit.second.target)
               + " risesAnywhere=" + std::to_string(total == totalRises.end() ? 0u : total->second) + '\n';
+          }
+        }
+      }
+      if (tubeCensus) {
+        const auto& census = tickAuditCapture.tubeCensus();
+        tempDumpText += "tube-census entities=" + std::to_string(census.entities.size()) + '\n';
+        for (const auto& item : census.entities) {
+          const auto& e = item.second;
+          std::size_t unequal = 0;
+          for (const auto& row : e.writes) {
+            if (row.haveCurrent && row.haveGoal && row.current != row.goal) ++unequal;
+          }
+          tempDumpText += "tube-entity index=" + std::to_string(e.entityIndex)
+            + " class=" + e.className
+            + " currentWrites=" + std::to_string(e.currentWrites)
+            + " goalWrites=" + std::to_string(e.goalWrites)
+            + " pairChanges=" + std::to_string(e.pairChanges)
+            + " unequalRows=" + std::to_string(unequal)
+            + " firstTick=" + std::to_string(e.firstTick)
+            + " lastTick=" + std::to_string(e.lastTick)
+            + " lastCurrent=" + std::to_string(e.haveCurrent ? e.lastCurrent : -1)
+            + " lastGoal=" + std::to_string(e.haveGoal ? e.lastGoal : -1)
+            + " dropped=" + std::to_string(e.writesDropped) + '\n';
+          for (const auto& row : e.writes) {
+            tempDumpText += "tube-write index=" + std::to_string(e.entityIndex)
+              + " tick=" + std::to_string(row.tick)
+              + " current=" + std::to_string(row.haveCurrent ? row.current : -1)
+              + " goal=" + std::to_string(row.haveGoal ? row.goal : -1)
+              + " equal=" + ((row.haveCurrent && row.haveGoal && row.current == row.goal) ? "1" : "0")
+              + '\n';
+          }
+          // The blend curve, sampled from the measured write ticks instead of
+          // invented ones. A transition is a row where the pair turns UNEQUAL:
+          // that tick's goal write is the tick Source stamps
+          // m_flBarrelRotateBeginTime on and only there
+          // (tf_weapon_grenadelauncher.cpp:622-630), and the next EQUAL row is
+          // the server closing the 0.2666 s window. Printing the angle the
+          // product would use at every tick between the two is what turns a
+          // pair of ints into a curve a gate can read.
+          for (std::size_t writeIndex = 1; writeIndex < e.writes.size(); ++writeIndex) {
+            const auto& row = e.writes[writeIndex];
+            if (!row.haveCurrent || !row.haveGoal || row.current == row.goal) continue;
+            const auto& previous = e.writes[writeIndex - 1];
+            tf2::native::GrenadeBarrelInput curve;
+            curve.haveCurrent = true;
+            curve.haveGoal = true;
+            curve.current = static_cast<std::int32_t>(
+              previous.haveCurrent ? previous.current : row.current);
+            curve.goal = static_cast<std::int32_t>(row.goal);
+            curve.blendBeginTick = row.tick;
+            // The demo's own rate: 0.2666 s is 17.77 ticks at 66.6667 tps, which
+            // is why the pair re-equalises 18 ticks later rather than 17.
+            curve.tickRate = 66.6666641f;
+            std::string values;
+            std::string settledAt;
+            float peak = 0.0f;
+            for (std::int32_t step = 0; step <= 24; ++step) {
+              curve.tick = row.tick + step;
+              const auto angle = tf2::native::evaluateGrenadeBarrelAngle(curve);
+              char cell[64];
+              std::snprintf(cell, sizeof(cell), "%.3f", static_cast<double>(angle.angleDegrees));
+              if (!values.empty()) values += ';';
+              values += cell;
+              if (angle.angleDegrees - static_cast<float>(curve.current) * 60.0f > peak) {
+                peak = angle.partialDegrees;
+              }
+              if (angle.settled && settledAt.empty()) settledAt = std::to_string(step);
+              if (angle.settled) break;
+            }
+            char numbers[128];
+            std::snprintf(numbers, sizeof(numbers), " base=%.3f peak=%.3f settledAt=%s",
+              static_cast<double>(static_cast<float>(curve.current) * 60.0f),
+              static_cast<double>(peak),
+              settledAt.empty() ? "-" : settledAt.c_str());
+            tempDumpText += "tube-curve index=" + std::to_string(e.entityIndex)
+              + " from=" + std::to_string(curve.current)
+              + " to=" + std::to_string(curve.goal)
+              + " begin=" + std::to_string(row.tick)
+              + numbers
+              + " values=" + values + '\n';
           }
         }
       }

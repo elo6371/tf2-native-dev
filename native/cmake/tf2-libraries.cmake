@@ -87,6 +87,11 @@ add_library(tf2_core STATIC
   # table, and putting it here means the product and the probe compile one copy of
   # the arithmetic that decides where a cosmetic sits.
   src/wearable_pose.cpp
+  # P0 (2026-12-05): the grenade launcher's procedural drum. Here for the same
+  # reason as wearable_pose.cpp: the curve and the bone-rotation insertion are
+  # asserted by demo_open_probe --grenade-barrel-selftest and consumed by the
+  # product's first-person pass, so there is one copy of each.
+  src/grenade_barrel.cpp
 
   # Animation.
   src/animation_decoder.cpp

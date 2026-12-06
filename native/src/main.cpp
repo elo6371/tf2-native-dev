@@ -70,6 +70,7 @@
 #include "item_schema.h"
 #include "wearable_instance.h"
 #include "wearable_pose.h"
+#include "grenade_barrel.h"
 #include "native_ui.h"
 #include "pane_input.h"
 // T70: the request/landing ledger. Pure logic (no Win32/D3D) so the probe
@@ -5377,6 +5378,20 @@ bool outlineVertexExtent = false;
   // as the A/B control that makes "the body changed the picture" a measured
   // statement instead of a claim. See the `--viewmodel-weapon-body` parse site.
   bool viewModelWeaponBodyEnabled = true;
+  // P0 (2026-12-05): the grenade launcher's procedural drum.
+  //
+  // TF2's grenade launcher is not animated by its sequence: the drum's rotation
+  // comes from the two networked tube counters, through the curve in
+  // tf_weapon_grenadelauncher.cpp:635-677, and Source inserts it into the barrel
+  // bone after the sequence pose is resolved (:679-698 first person, :606-617
+  // third person). Nothing upstream of this file can produce it -- the v_ and w_
+  // models do not even carry a `procedural_chamber` bone (measured with
+  // model_pose_probe), only the c_ weapon body does -- so without this the reel
+  // is a static drum for the whole demo.
+  //
+  // On by default, because it IS the observed behaviour; `off` exists as the
+  // A/B control that makes "the drum turned" two bitmaps rather than a claim.
+  bool viewModelBarrelEnabled = true;
   // The weapon body's own flat-colour control. Separate from
   // `--viewmodel-flat-color` on purpose: the T14 claim is "the material change is
   // limited to the weapon body", and a switch that also flattened the hands would
@@ -5876,6 +5891,28 @@ bool outlineVertexExtent = false;
       // ("refused"), not silently ignored, so a typo cannot look like a no-op.
       if (wcscmp(arguments[i], L"--results-select") == 0) {
         if (i + 1 < argumentCount) resultsSelectCli = static_cast<int>(wcstol(arguments[++i], nullptr, 10));
+        continue;
+      }
+      // P0 (2026-12-05): the grenade launcher's procedural drum, A/B control.
+      // Consumed here for the same reason D-23 hoisted the flags above: the ladder
+      // is already at MSVC's block-nesting limit (C1061) and one more link in it
+      // stops the whole translation unit compiling. Taking its value from the next
+      // argument means it advances `i` itself, which is why it is a block and not
+      // a one-liner like its neighbours above.
+      //
+      // `on` and `off` and nothing else, and a missing or mistyped value is a
+      // refusal: a switch that accepts a typo silently runs the default, and the
+      // gate then compares a frame against itself.
+      if (wcscmp(arguments[i], L"--viewmodel-barrel") == 0) {
+        if (i + 1 < argumentCount && wcscmp(arguments[i + 1], L"on") == 0) {
+          ++i;
+          viewModelBarrelEnabled = true;
+        } else if (i + 1 < argumentCount && wcscmp(arguments[i + 1], L"off") == 0) {
+          ++i;
+          viewModelBarrelEnabled = false;
+        } else {
+          viewModelArgumentRejected = true;
+        }
         continue;
       }
       // I3c: --ui-list-click <index> drives the MOUSE path -- select that row in the
@@ -7776,8 +7813,6 @@ bool outlineVertexExtent = false;
     beginReviewSession(workspacePath, commandDemo, demoSha256, workspaceEndTick,
       demoNetworkSummary.gameEvents);
   }
-  tf2::native::ModelRenderRequestStats modelRequestStats;
-  std::vector<tf2::native::ModelRenderRequest> modelRenderRequests;
   std::vector<const tf2::native::DemoGameEvent*> damageEvents;
   for (const auto& event : demoNetworkSummary.gameEvents) {
     if (event.name == "player_hurt" || event.name == "npc_hurt") damageEvents.push_back(&event);
@@ -7787,6 +7822,8 @@ bool outlineVertexExtent = false;
   });
   bool lastSceneOutline = g_overlayToggle.enabled();
   bool lastSceneDamageMode = g_stackDamageNumbers;
+  tf2::native::ModelRenderRequestStats modelRequestStats;
+  std::vector<tf2::native::ModelRenderRequest> modelRenderRequests;
   // Per-modelPath animation cache. It is filled lazily on the first scene update
   // that references a model, so a demo that never spawns a weapon never pays for
   // decoding one, and no model is decoded twice.
@@ -8138,6 +8175,19 @@ bool outlineVertexExtent = false;
     int lastWorldModelIndex = 0;
     std::string lastWeaponClass;
     std::string lastPath;
+    // P0 (2026-12-05): the procedural drum.
+    //
+    // Reported in DEGREES from the network counters, not in the radians inserted
+    // into the bone: the counters are what the demo carries, 60 degrees per tube is
+    // Source's own table, and a reading in the inserted unit would only say "a
+    // number was computed". `lastBarrelApplied` is what separates "the drum is
+    // settled on tube 3" from "the rotation was refused" -- both draw a drum, and
+    // only one of them is the behaviour under test.
+    int lastBarrelTube = -1;
+    int lastBarrelGoal = -1;
+    float lastBarrelAngleDegrees = 0.0f;
+    bool lastBarrelApplied = false;
+    std::string lastBarrelReason = "off";
     std::string lastReason;
     // The refusal, in the form the reading prints: `-` when the body drew, and
     // the specific condition when it did not. This is the field a gate reads to
@@ -11924,6 +11974,16 @@ bool outlineVertexExtent = false;
     std::string requestedPath;
     tf2::native::ViewModelRequest request;
     tf2::native::ViewModelDrawState baseState;
+    // P0 (2026-12-05): the entity the body was named by, which is the entity that
+    // carries the grenade launcher's two tube counters. Kept here rather than
+    // re-derived at the merge site because the merge runs at a different point in
+    // the same frame and re-running the lookup there would either repeat it or
+    // silently disagree with the body that was built.
+    //
+    // -1 when no body was built, including the switched-off and refused cases: a
+    // stale index would read the PREVIOUS weapon's counters and carve that drum's
+    // angle onto this one's bone.
+    int lastWeaponEntity = -1;
     // The body's range table, built once per distinct path with the material
     // table that was decoded on the same pass. It lives here rather than in the
     // renderer because it is a property of the model the entity named, and a
@@ -16168,9 +16228,9 @@ bool outlineVertexExtent = false;
         // neither exists tell the scheduler (non-finite listener = no
         // attenuation) instead of swallowing events against a stale point.
         float listenerX = 0.0f, listenerY = 0.0f, listenerZ = 0.25f;
+        float listenerYaw = std::numeric_limits<float>::quiet_NaN();
         const char* listenerSource = "none";
         bool listenerValid = false;
-        float listenerYaw = std::numeric_limits<float>::quiet_NaN();
         if (g_cameraDemoViewUsable && !g_debugCamera && !chaseCameraActive()
             && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
             && g_scenePovEye.hasOrigin && std::isfinite(g_scenePovEye.eye[0])
@@ -16178,9 +16238,9 @@ bool outlineVertexExtent = false;
           listenerX = g_scenePovEye.eye[0];
           listenerY = g_scenePovEye.eye[1];
           listenerZ = g_scenePovEye.eye[2];
+          listenerYaw = g_workspaceDemoAngles[1];
           listenerSource = "pov";
           listenerValid = true;
-          listenerYaw = g_workspaceDemoAngles[1];
         } else {
           float eye[3]{};
           float pitch = 0.0f;
@@ -16330,10 +16390,10 @@ bool outlineVertexExtent = false;
     if (g_renderer && g_playback.enabled
         && (g_playback.tick != lastSceneTick || outlineChanged || damageModeChanged)
         && !deferWorkspaceScene) {
-      // T63-F1: the entry-tick space and the server-tick space are separate.
-      // View samples are entry ticks; entity history, effects and projectiles
       lastSceneOutline = g_overlayToggle.enabled();
       lastSceneDamageMode = g_stackDamageNumbers;
+      // T63-F1: the entry-tick space and the server-tick space are separate.
+      // View samples are entry ticks; entity history, effects and projectiles
       // are server ticks. `sceneTick` stays the SERVER tick because the existing
       // gates read it from "scene: begin" with a greedy sed; the entry tick is
       // published on its own "scene: clock" line.
@@ -17013,8 +17073,6 @@ bool outlineVertexExtent = false;
         ? tf2::native::readPlaybackHud(currentEntityStates, demoNetworkSummary.lastViewEntity)
         : tf2::native::PlaybackHudState{};
       hudEffectsDue = sceneTickKnown ? effectTimeline.countThrough(sceneTick) : 0;
-      traceFmt("scene: hud fxDue=%d drawable=%d", static_cast<int>(hudEffectsDue),
-        snapshotDrawable ? 1 : 0);
       std::vector<tf2::native::Renderer::SceneText> sceneText;
       if (sceneTickResolved) {
         struct PlayerTextAnchor {
@@ -17127,6 +17185,8 @@ bool outlineVertexExtent = false;
         }
       }
       renderer.setSceneText(std::move(sceneText));
+      traceFmt("scene: hud fxDue=%d drawable=%d", static_cast<int>(hudEffectsDue),
+        snapshotDrawable ? 1 : 0);
       if (snapshotDrawable) {
         // TEMP DIAGNOSTIC: the last checkpoint before the unhandled 0xE06D7363
         // is the one above, so the throw is inside this call. Print what() and
@@ -21414,9 +21474,11 @@ bool outlineVertexExtent = false;
           // them would let the `off` frame explain a material it never bound.
           viewModelWeaponStats.lastRuntimeFailure.clear();
           viewModelWeaponStats.lastUnboundReason.clear();
+          viewModelWeaponBody.lastWeaponEntity = -1;
         } else {
           ++viewModelWeaponStats.observations;
           const auto weaponBody = readViewModelWeapon();
+          viewModelWeaponBody.lastWeaponEntity = weaponBody.weaponEntityIndex;
           viewModelWeaponStats.lastWeaponEntity = weaponBody.weaponEntityIndex;
           viewModelWeaponStats.lastWorldModelIndex =
             static_cast<int>(weaponBody.worldModelIndex);
@@ -21601,6 +21663,12 @@ bool outlineVertexExtent = false;
         auto weaponDrawState = viewModelWeaponBody.baseState;
         const auto* skinMatrices = &outcome.skinMatrices;
         std::vector<std::array<float, 16>> combinedSkinMatrices;
+        // The weapon body's bone table in the merge's own vocabulary, hoisted out
+        // of the merge block below because the drum's rotation needs the SAME
+        // table: it inverts the bone's pose-to-bone to recover the barrel's frame,
+        // and a second copy built at the rotation site could disagree with the one
+        // the matrices were merged from.
+        std::vector<tf2::native::WearableBoneBinding> weaponBoneBindings;
         const auto& weaponBones = viewModelWeaponBody.request.bones;
         if (!viewModelIdentityBones && poseAvailable && viewModelApplyAnimation
             && weaponDrawState.enabled && weaponDrawState.weaponPreferMatchingGrip
@@ -21609,16 +21677,16 @@ bool outlineVertexExtent = false;
             && std::any_of(weaponBones.begin(), weaponBones.end(), [](const auto& bone) {
                  return bone.name == "procedural_chamber";
                })) {
-          std::vector<tf2::native::WearableBoneBinding> bindings;
-          bindings.reserve(weaponBones.size());
+          weaponBoneBindings.clear();
+          weaponBoneBindings.reserve(weaponBones.size());
           for (const auto& bone : weaponBones) {
-            bindings.push_back({bone.name, bone.parent, bone.poseToBone, bone.poseToBoneValid});
+            weaponBoneBindings.push_back({bone.name, bone.parent, bone.poseToBone, bone.poseToBoneValid});
           }
           std::vector<std::string> ownerNames;
           ownerNames.reserve(drawnRequest.bones.size());
           for (const auto& bone : drawnRequest.bones) ownerNames.push_back(bone.name);
           const auto merge = tf2::native::buildWearableBoneMatrices(
-            bindings, ownerNames, outcome.boneModelMatrices);
+            weaponBoneBindings, ownerNames, outcome.boneModelMatrices);
           if (merge.ownerPoseAvailable && merge.mergedBones == weaponBones.size()
               && merge.invalidBones == 0 && merge.matrices.size() == weaponBones.size()) {
             combinedSkinMatrices = outcome.skinMatrices;
@@ -21633,6 +21701,98 @@ bool outlineVertexExtent = false;
             merge.mergedBones, merge.bones, merge.bindPoseBones, merge.invalidBones,
             weaponDrawState.skinningEnabled ? 1 : 0);
         }
+        // The grenade launcher's procedural drum, after the merge and never before
+        // it: Source inserts this rotation into the barrel bone of the pose the
+        // sequence produced (tf_weapon_grenadelauncher.cpp:679-698), which is the
+        // merged weapon skeleton and not the arms' one. Rotating earlier would put
+        // the angle on a different matrix than the one the drum's vertices read.
+        //
+        // The switch is an A/B control, not a mode: with `off` this block costs
+        // nothing and the frame is the pre-feature frame, which is what makes
+        // "the drum turned" a pair of bitmaps.
+        // The arithmetic lives in a lambda rather than being spelled inline: this
+        // translation unit's scene update is already close to the compiler's block
+        // nesting limit (C1061), and a lambda body is its own function, so the
+        // reads and the refusal ladder below cost no nesting at the call site.
+        // (A named lambda rather than an immediately-invoked one: MSVC reads a
+        // statement that opens with `[&]` as an attribute block.)
+        const auto applyBarrelRotation = [&]() {
+        viewModelWeaponStats.lastBarrelApplied = false;
+        viewModelWeaponStats.lastBarrelReason = viewModelBarrelEnabled ? "no-merged-body" : "off";
+        const int barrelEntity = viewModelWeaponBody.lastWeaponEntity;
+        if (!viewModelBarrelEnabled || !weaponDrawState.skinningEnabled
+            || combinedSkinMatrices.empty() || barrelEntity < 0
+            || static_cast<std::size_t>(barrelEntity) >= currentEntityStates.size()) {
+          return;
+        }
+            std::size_t barrelBone = weaponBones.size();
+            for (std::size_t index = 0; index < weaponBones.size(); ++index) {
+              if (weaponBones[index].name == "procedural_chamber") {
+                barrelBone = index;
+                break;
+              }
+            }
+            // The two counters, read from the entity the body was built from. They
+            // are networked props rather than animation channels, so a snapshot that
+            // predates the weapon entity legitimately has neither.
+            const auto& barrelState = currentEntityStates[static_cast<std::size_t>(barrelEntity)];
+            const auto readBarrelInt = [&barrelState](const char* propName,
+                                                      std::int32_t& outValue,
+                                                      std::int32_t& outWriteTick) {
+              const auto* prop = tf2::native::findPropertyCandidate(barrelState, propName);
+              if (!prop || prop->type != tf2::native::SendPropType::Int) return false;
+              outValue = static_cast<std::int32_t>(prop->intValue);
+              outWriteTick = prop->lastWriteTick;
+              return true;
+            };
+            tf2::native::GrenadeBarrelInput barrelInput;
+            tf2::native::GrenadeBarrelApplyReport barrelReport;
+            std::int32_t goalWriteTick = 0;
+            barrelInput.haveCurrent =
+              readBarrelInt("m_iCurrentTube", barrelInput.current, goalWriteTick);
+            barrelInput.haveGoal =
+              readBarrelInt("m_iGoalTube", barrelInput.goal, goalWriteTick);
+            // The blend begins on the tick the pair TURNS unequal, which is the tick
+            // m_iGoalTube was written (:622-630 stamps the begin time there and only
+            // there), so the goal's own write tick is the clock origin. Measured on
+            // demo testdemo111: goal at server 12106, current at 12124 -- 18 ticks,
+            // which is one 0.2666 s window at 66.67 tps.
+            barrelInput.blendBeginTick = goalWriteTick;
+            barrelInput.tickRate = timing.tickRate;
+            barrelInput.tick = timing.tick;
+            const auto barrelAngle = tf2::native::evaluateGrenadeBarrelAngle(barrelInput);
+            viewModelWeaponStats.lastBarrelTube = barrelInput.current;
+            viewModelWeaponStats.lastBarrelGoal = barrelInput.goal;
+            if (!barrelAngle.valid) {
+              viewModelWeaponStats.lastBarrelReason = barrelAngle.reason;
+            } else {
+              viewModelWeaponStats.lastBarrelAngleDegrees = barrelAngle.angleDegrees;
+              viewModelWeaponStats.lastBarrelReason = barrelAngle.reason;
+              const auto offset = static_cast<std::size_t>(weaponDrawState.skinBoneOffset);
+              std::vector<std::array<float, 16>> barrelMatrices(
+                combinedSkinMatrices.begin() + static_cast<std::ptrdiff_t>(offset),
+                combinedSkinMatrices.end());
+              if (barrelBone < weaponBones.size()
+                  && tf2::native::applyGrenadeBarrelRotation(
+                       barrelMatrices, weaponBoneBindings, barrelBone,
+                       barrelAngle.angleRadians, barrelReport)) {
+                std::copy(barrelMatrices.begin(), barrelMatrices.end(),
+                  combinedSkinMatrices.begin() + static_cast<std::ptrdiff_t>(offset));
+                viewModelWeaponStats.lastBarrelApplied = true;
+                viewModelWeaponStats.lastBarrelReason = barrelAngle.settled
+                  ? "settled" : "blending";
+              } else {
+                viewModelWeaponStats.lastBarrelReason =
+                  barrelBone < weaponBones.size() ? barrelReport.reason : "no-barrel-bone";
+              }
+            }
+            traceFmt("scene: vmBarrel entity=%d bone=%zu tube=%d goal=%d angle=%.3f settled=%d applied=%d rotated=%zu reason=%s",
+              barrelEntity, barrelBone, barrelInput.current, barrelInput.goal,
+              static_cast<double>(barrelAngle.angleDegrees), barrelAngle.settled ? 1 : 0,
+              viewModelWeaponStats.lastBarrelApplied ? 1 : 0, barrelReport.rotatedBones,
+              viewModelWeaponStats.lastBarrelReason.c_str());
+        };
+        applyBarrelRotation();
         std::uint32_t offhandBoneOffset = 0;
         std::uint32_t offhandBoneCount = 0;
         if (viewModelRenderCompanion && viewModelApplyAnimation && !viewModelIdentityBones
@@ -22429,9 +22589,9 @@ bool outlineVertexExtent = false;
           }
         }
       }
+      renderer.setSceneTextHiddenPlayers(g_spectateCameraHiddenEntity, g_pane1CameraHiddenEntity);
       const bool drewFrame = g_renderer && (paneSplit
         ? renderer.drawSplit(clearR, clearG, clearB)
-      renderer.setSceneTextHiddenPlayers(g_spectateCameraHiddenEntity, g_pane1CameraHiddenEntity);
         : renderer.draw(clearR, clearG, clearB, sceneViewport));
       if (drewFrame) {
         ++renderedFrames;
