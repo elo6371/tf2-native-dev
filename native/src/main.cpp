@@ -122,6 +122,7 @@
 // was: this was a move, not a rewrite.
 #include "main_internal.h"
 #include "main_frame_wait.h"
+#include "main_entity_snapshot.h"
 #include "main_cli.h"
 #include "playback_state.h"
 #include "main_hud.h"
@@ -16123,10 +16124,8 @@ bool outlineVertexExtent = false;
   std::int32_t lastWorkspaceChaseTarget = -1;
   bool lastReverse = false;
   bool lastPaused = false;
-  std::vector<tf2::native::EntityState> currentEntityStates;
-  std::int32_t reusableCheckpointTick = -1;
-  std::vector<std::size_t> interpolatedSlots;
-  const bool reuseDiskSnapshot = demoRequest.archiveEntityStatesOnDisk;
+  tf2::native::EntitySnapshotReplay sceneSnapshot;
+  const auto& currentEntityStates = sceneSnapshot.states();
   // T66: the relay's INPUT is refreshed only when a new demo tick arrives (the
   // snapshot is what changes), but its CLOCK is the wall clock, so the decision
   // itself runs on every frame. It used to live inside the tick-changed branch,
@@ -16671,9 +16670,7 @@ bool outlineVertexExtent = false;
       // unknown and let the status decide.
       std::int32_t resolvedSceneTick = -1;
       if (sceneTickKnown) {
-        entitySnapshotStatus = tf2::native::queryEntitySnapshotAtOrBeforeTick(
-            demoNetworkSummary, sceneTick, currentEntityStates, &resolvedSceneTick,
-            nullptr, reusableCheckpointTick, reuseDiskSnapshot ? &interpolatedSlots : nullptr);
+        entitySnapshotStatus = sceneSnapshot.read(demoNetworkSummary, sceneTick, &resolvedSceneTick);
         // Staleness is defined only when a tick was resolved. With the -1 seed,
         // the old expression would read sceneTick + 1 here -- a value that looks
         // like a measurement and is an artifact of the sentinel.
@@ -16682,14 +16679,11 @@ bool outlineVertexExtent = false;
         // A packet before the first svc_NetTick has no server tick. Querying it
         // would quietly use an entry tick as a server tick, which is the defect;
         // report the unknown instead of guessing one.
-        currentEntityStates.clear();
+        sceneSnapshot.clear();
         entitySnapshotStatus = tf2::native::EntitySnapshotQueryStatus::NoHistory;
         entitySnapshotStaleness = -1;
         traceFmt("scene: snapshot skipped reason=server-tick-unknown");
       }
-      interpolatedSlots.clear();
-      reusableCheckpointTick = entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Checkpoint
-        ? resolvedSceneTick : -1;
       traceFmt("scene: snapshot status=%d stale=%d states=%zu",
         static_cast<int>(entitySnapshotStatus), static_cast<int>(entitySnapshotStaleness),
         currentEntityStates.size());
@@ -16732,27 +16726,8 @@ bool outlineVertexExtent = false;
       // false and this block does no reads or writes.
       std::vector<std::uint8_t> interpolatedOrigin;
       if (g_entityInterpLimits.enabled && sceneTickResolved && sceneTickKnown) {
-        interpolatedOrigin.resize(currentEntityStates.size());
-        const auto sample = tf2::native::mapPlaybackTickToServerTick(
-            demoNetworkSummary.packetServerTicks, demoNetworkSummary.packetServerTickKnown,
-            g_playbackControl.fractionalTick());
-        const double interpTick = sample.known ? sample.tick : static_cast<double>(sceneTick);
-        for (std::size_t interpSlot = 0; interpSlot < currentEntityStates.size(); ++interpSlot) {
-          if (currentEntityStates[interpSlot].classId < 0) continue;
-          const auto bracket = tf2::native::entityInterpBracketAt(
-              demoNetworkSummary.entityTransformSamples, g_entityInterpIndex,
-              static_cast<std::uint16_t>(interpSlot), interpTick, g_entityInterpLimits);
-          if (g_entityInterpLimits.trace) {
-            traceFmt("%s", tf2::native::formatEntityInterpBracketTrace(bracket).c_str());
-          }
-          if (!bracket.valid || (!bracket.hasOrigin && !bracket.hasAngles)) continue;
-          const auto pose = tf2::native::evaluateSinglePointInterp(
-              bracket.prev, bracket.curr, static_cast<float>(bracket.frac), true, false);
-          if (reuseDiskSnapshot && reusableCheckpointTick >= 0) interpolatedSlots.push_back(interpSlot);
-          tf2::native::applyInterpolatedPose(currentEntityStates[interpSlot],
-              pose.origin, bracket.hasOrigin, pose.angles, bracket.hasAngles);
-          interpolatedOrigin[interpSlot] = bracket.hasOrigin ? 1u : 0u;
-        }
+        interpolatedOrigin = interpolateSceneEntities(sceneSnapshot, demoNetworkSummary,
+            g_entityInterpIndex, g_entityInterpLimits, g_playbackControl.fractionalTick(), sceneTick);
       }
       // DB-4a (2026-12-02): one pose row per dynamic brush model per NEW scene
       // tick, emitted after CA-02c's write-back so it reports the values every

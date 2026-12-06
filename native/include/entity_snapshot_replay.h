@@ -1,0 +1,27 @@
+#pragma once
+
+#include "entity_model.h"
+
+namespace tf2::native {
+
+// Owns the playback view of a snapshot and temporary edits made for a frame.
+class EntitySnapshotReplay {
+public:
+  EntitySnapshotReplay() = default;
+  EntitySnapshotReplay(const EntitySnapshotReplay&) = delete;
+  EntitySnapshotReplay& operator=(const EntitySnapshotReplay&) = delete;
+
+  EntitySnapshotQueryStatus read(const DemoNetworkSummary& summary, std::int32_t tick,
+      std::int32_t* resolvedTick = nullptr, std::vector<std::uint8_t>* dormantByIndex = nullptr);
+  void clear();
+  void applyPose(std::size_t slot, const float origin[3], bool hasOrigin,
+      const float angles[3], bool hasAngles);
+  const std::vector<EntityState>& states() const { return states_; }
+
+private:
+  std::vector<EntityState> states_;
+  std::weak_ptr<const ArchivedEntityStates> archive_;
+  std::vector<EntityPoseEdit> poseEdits_;
+};
+
+}  // namespace tf2::native

@@ -18,6 +18,7 @@
 
 #include "demo_header.h"
 #include "entity_dormant.h"
+#include "entity_snapshot_replay.h"
 
 #include <cmath>
 #include <cstddef>
@@ -378,6 +379,34 @@ void testCheckpointArchiveCarry(bool disk) {
     check(backward == tf2::native::EntitySnapshotQueryStatus::Checkpoint && resolved == 10
         && tf2::native::entityDormantShouldDraw(dormantByIndex, 0u),
         "backward seek to another checkpoint replaces the reused result");
+
+    tf2::native::EntitySnapshotReplay playback;
+    std::vector<std::uint8_t> playbackDormancy;
+    std::int32_t playbackTick = -1;
+    const auto checkPlayback = [&](std::int32_t tick) {
+      const auto expected = tf2::native::queryEntitySnapshotAtOrBeforeTick(
+          summary, tick, states, &resolved, &dormantByIndex);
+      const auto actual = playback.read(summary, tick, &playbackTick, &playbackDormancy);
+      check(actual == expected && playbackTick == resolved && playbackDormancy == dormantByIndex,
+            "playback resolves the same checkpoint and dormancy as the stateless query");
+      check(nearOrigin(tf2::native::resolveEntityDormantStatePlacement(playback.states(), 0u),
+                       50.0f, 60.0f, 70.0f),
+            "playback preserves the archived origin");
+    };
+    checkPlayback(25);
+    const float firstOrigin[] = {100.0f, 200.0f, 300.0f};
+    const float nextOrigin[] = {110.0f, 210.0f, 310.0f};
+    playback.applyPose(0u, firstOrigin, true, nullptr, false);
+    playback.applyPose(0u, nextOrigin, true, nullptr, false);
+    check(nearOrigin(tf2::native::resolveEntityDormantStatePlacement(playback.states(), 0u),
+                     110.0f, 210.0f, 310.0f),
+          "playback exposes the most recent interpolated pose");
+    checkPlayback(26);
+    playback.applyPose(0u, firstOrigin, true, nullptr, false);
+    checkPlayback(10);
+    checkPlayback(25);
+    playback.clear();
+    checkPlayback(26);
   }
 }
 

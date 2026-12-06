@@ -2,6 +2,7 @@
 
 #include "demo_tick_audit.h"
 #include "entity_model.h"
+#include "entity_snapshot_replay.h"
 // task-40: the slot-lifetime capture is defined here, and the two sites below are
 // the only two that advance the per-slot counter. Including it keeps the capture
 // type out of demo_header.h, which only forward declares it.
@@ -1008,6 +1009,81 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   return true;
 }
 
+namespace {
+
+bool tickUsesLiveHistory(const DemoNetworkSummary& summary, std::int32_t tick) {
+  return !summary.entityHistoryCheckpoints.empty()
+      && tick >= summary.entityHistoryCheckpoints.front().tick;
+}
+
+const EntityHistoryCheckpoint* findArchiveAt(const DemoNetworkSummary& summary, std::int32_t tick) {
+  const auto& checkpoints = summary.entityHistoryArchive;
+  const auto it = std::upper_bound(checkpoints.begin(), checkpoints.end(), tick,
+      [](std::int32_t value, const EntityHistoryCheckpoint& item) { return value < item.tick; });
+  return it == checkpoints.begin() ? nullptr : &*std::prev(it);
+}
+
+}  // namespace
+
+EntitySnapshotQueryStatus EntitySnapshotReplay::read(
+    const DemoNetworkSummary& summary, std::int32_t tick,
+    std::int32_t* resolvedTick, std::vector<std::uint8_t>* dormantByIndex) {
+  const auto* checkpoint = !summary.entityHistoryHasGap && !tickUsesLiveHistory(summary, tick)
+    ? findArchiveAt(summary, tick) : nullptr;
+  if (!checkpoint || !checkpoint->diskStates) {
+    archive_.reset();
+    poseEdits_.clear();
+    return queryEntitySnapshotAtOrBeforeTick(summary, tick, states_, resolvedTick, dormantByIndex);
+  }
+
+  if (archive_.lock() == checkpoint->diskStates) {
+    for (auto it = poseEdits_.rbegin(); it != poseEdits_.rend(); ++it) {
+      it->slot->intValue = it->intValue;
+      it->slot->x = it->x;
+      it->slot->y = it->y;
+      it->slot->z = it->z;
+    }
+  } else {
+    poseEdits_.clear();
+    states_.clear();
+    archive_.reset();
+    bool reused = false;
+    if (summary.archivedEntityStateCache) {
+      auto& cache = *summary.archivedEntityStateCache;
+      const std::lock_guard<std::mutex> lock(cache.mutex);
+      if (cache.file.lock() == checkpoint->diskStates) {
+        states_.swap(cache.states);
+        reused = true;
+      }
+      // The playback snapshot now owns its decode. Release any copy left
+      // behind by a stateless lookup during import.
+      std::vector<EntityState>{}.swap(cache.states);
+      cache.file.reset();
+    }
+    if (!reused && !readArchivedStates(*checkpoint->diskStates, states_)) {
+      if (dormantByIndex) dormantByIndex->clear();
+      return EntitySnapshotQueryStatus::Gap;
+    }
+    archive_ = checkpoint->diskStates;
+  }
+  poseEdits_.clear();
+  if (resolvedTick) *resolvedTick = checkpoint->tick;
+  if (dormantByIndex) *dormantByIndex = checkpoint->dormantByIndex;
+  return EntitySnapshotQueryStatus::Checkpoint;
+}
+
+void EntitySnapshotReplay::clear() {
+  poseEdits_.clear();
+  archive_.reset();
+  states_.clear();
+}
+
+void EntitySnapshotReplay::applyPose(std::size_t slot, const float origin[3], bool hasOrigin,
+    const float angles[3], bool hasAngles) {
+  applyInterpolatedPose(states_[slot], origin, hasOrigin, angles, hasAngles,
+      archive_.expired() ? nullptr : &poseEdits_);
+}
+
 EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
     const DemoNetworkSummary& summary, std::int32_t tick, std::vector<EntityState>& states,
     std::int32_t* resolvedTick, std::vector<std::uint8_t>* dormantByIndex) {
@@ -1053,46 +1129,39 @@ EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
     }
     return EntitySnapshotQueryStatus::Gap;
   }
-  const bool liveWindow = !summary.entityHistoryCheckpoints.empty()
-      && tick >= summary.entityHistoryCheckpoints.front().tick;
-  if (!liveWindow) {
+  if (!tickUsesLiveHistory(summary, tick)) {
     if (summary.entityHistoryArchive.empty() && summary.entityHistoryCheckpoints.empty()) {
       return EntitySnapshotQueryStatus::NoHistory;
     }
-    if (!summary.entityHistoryArchive.empty()) {
-      const auto archived = std::upper_bound(
-          summary.entityHistoryArchive.begin(), summary.entityHistoryArchive.end(), tick,
-          [](std::int32_t value, const EntityHistoryCheckpoint& item) { return value < item.tick; });
-      if (archived != summary.entityHistoryArchive.begin()) {
-        const auto& fallback = *std::prev(archived);
-        // A Checkpoint answer is stale by construction: it is the newest archived
-        // snapshot at or before the query tick, not the query tick itself. The
-        // caller gets the tick it actually came from so the staleness is a reading
-        // rather than an inference from the archive's tick list.
-        if (fallback.diskStates) {
-          auto& cache = *summary.archivedEntityStateCache;
-          const std::lock_guard<std::mutex> lock(cache.mutex);
-          if (cache.file.lock() != fallback.diskStates) {
-            if (!readArchivedStates(*fallback.diskStates, cache.states)) {
-              states.clear();
-              return EntitySnapshotQueryStatus::Gap;
-            }
-            cache.file = fallback.diskStates;
+    if (const auto* archived = findArchiveAt(summary, tick)) {
+      const auto& fallback = *archived;
+      // A Checkpoint answer is stale by construction: it is the newest archived
+      // snapshot at or before the query tick, not the query tick itself. The
+      // caller gets the tick it actually came from so the staleness is a reading
+      // rather than an inference from the archive's tick list.
+      if (fallback.diskStates) {
+        auto& cache = *summary.archivedEntityStateCache;
+        const std::lock_guard<std::mutex> lock(cache.mutex);
+        if (cache.file.lock() != fallback.diskStates) {
+          if (!readArchivedStates(*fallback.diskStates, cache.states)) {
+            states.clear();
+            return EntitySnapshotQueryStatus::Gap;
           }
-          if (editedSlots && previousCheckpointTick == fallback.tick && states.size() == cache.states.size()
-              && std::all_of(editedSlots->begin(), editedSlots->end(),
-                  [&](std::size_t slot) { return slot < states.size(); })) {
-            for (const std::size_t slot : *editedSlots) states[slot] = cache.states[slot];
-          } else {
-            states = cache.states;
-          }
-        } else {
-          states = fallback.states;
+          cache.file = fallback.diskStates;
         }
-        if (resolvedTick) *resolvedTick = fallback.tick;
-        if (dormantByIndex) *dormantByIndex = fallback.dormantByIndex;
-        return EntitySnapshotQueryStatus::Checkpoint;
+        if (editedSlots && previousCheckpointTick == fallback.tick && states.size() == cache.states.size()
+            && std::all_of(editedSlots->begin(), editedSlots->end(),
+                [&](std::size_t slot) { return slot < states.size(); })) {
+          for (const std::size_t slot : *editedSlots) states[slot] = cache.states[slot];
+        } else {
+          states = cache.states;
+        }
+      } else {
+        states = fallback.states;
       }
+      if (resolvedTick) *resolvedTick = fallback.tick;
+      if (dormantByIndex) *dormantByIndex = fallback.dormantByIndex;
+      return EntitySnapshotQueryStatus::Checkpoint;
     }
     return EntitySnapshotQueryStatus::TickBeforeHistory;
   }

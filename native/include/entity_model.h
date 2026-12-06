@@ -98,9 +98,15 @@ const EntityPropertyValue* findPropertyCandidate(const EntityState& state, const
 // snapshot lacks, rounds Int-typed scalar slots, and leaves lastWriteTick alone.
 // A channel whose flag is false is not written (the caller keeps that channel's
 // snapshot value).
+struct EntityPoseEdit {
+  EntityPropertyValue* slot;
+  std::int64_t intValue;
+  float x, y, z;
+};
 void applyInterpolatedPose(EntityState& state,
                            const float origin[3], bool hasOrigin,
-                           const float angles[3], bool hasAngles);
+                           const float angles[3], bool hasAngles,
+                           std::vector<EntityPoseEdit>* edits = nullptr);
 
 // How a demo player's observer target resolves against one snapshot. A player
 // whose entity owns the camera ("the view entity") can be watching somebody

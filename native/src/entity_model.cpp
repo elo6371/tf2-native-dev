@@ -331,18 +331,24 @@ ModelInstanceTransform EntityModelResolver::extractTransform(const EntityState& 
 //     not a packet write, and the next query re-assigns states from a checkpoint
 //     anyway (demo_header_entity.cpp:515,528).
 void applyInterpolatedPose(EntityState& state, const float origin[3], bool hasOrigin,
-                           const float angles[3], bool hasAngles) {
-  const auto writeScalar = [&state](const std::string& name, SendPropType type, float value) {
-    EntityPropertyValue& slot = state.properties[name];
+                           const float angles[3], bool hasAngles,
+                           std::vector<EntityPoseEdit>* edits) {
+  const auto save = [edits](EntityPropertyValue& slot) {
+    if (edits) edits->push_back({&slot, slot.intValue, slot.x, slot.y, slot.z});
+  };
+  const auto writeScalar = [&](const std::string& name, SendPropType type, float value) {
+    auto& slot = state.properties.find(name)->second;
+    save(slot);
     if (type == SendPropType::Int) {
       slot.intValue = static_cast<std::int64_t>(std::lround(value));
     } else {
       slot.x = value;
     }
   };
-  const auto writeVector = [&state](const std::string& name, SendPropType type,
-                                    const float values[3]) {
-    EntityPropertyValue& slot = state.properties[name];
+  const auto writeVector = [&](const std::string& name, SendPropType type,
+                               const float values[3]) {
+    auto& slot = state.properties.find(name)->second;
+    save(slot);
     slot.x = values[0];
     slot.y = values[1];
     if (type == SendPropType::Vector) slot.z = values[2];

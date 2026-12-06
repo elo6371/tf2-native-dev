@@ -44,6 +44,7 @@ add_executable(tf2_demo_native WIN32
   # the trace text and the exit codes are unchanged.
   src/main_trace.cpp
   src/main_frame_wait.cpp
+  src/main_entity_snapshot.cpp
   # G-8 trace hygiene: new animation-trace code goes here, not into main.cpp.
   # This round the file is an empty destination; it is compiled so the build
   # graph already carries it before the first reader/writer moves.

@@ -238,7 +238,7 @@ struct FramePanels {
   HWND window;
   tf2::native::NativeUiController& nativeUi;
   tf2::native::PlaybackHudState& hudState;
-  std::vector<tf2::native::EntityState>& currentEntityStates;
+  const std::vector<tf2::native::EntityState>& currentEntityStates;
   tf2::native::DemoNetworkSummary& demoNetworkSummary;
   const tf2::native::DemoHeader& demoHeader;
   tf2::native::SpectateDirector& spectateDirector;
