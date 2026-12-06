@@ -21,3 +21,8 @@ target_compile_definitions(video_export PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN ${T
 # avoids. ole32 is likewise inherited.
 target_link_libraries(video_export PRIVATE tf2_core)
 set_target_properties(video_export PROPERTIES WIN32_EXECUTABLE OFF)
+
+add_executable(export_audio_mix_probe tools/export_audio_mix_probe.cpp)
+target_compile_definitions(export_audio_mix_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(export_audio_mix_probe PRIVATE tf2_core bcrypt)
+set_target_properties(export_audio_mix_probe PROPERTIES WIN32_EXECUTABLE OFF)

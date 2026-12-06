@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -245,7 +246,8 @@ TimelineHudStrip composeTimelineStrip(const MatchTimelineReport& report,
                                       const std::vector<TimelineHudAnomaly>& anomalies =
                                           std::vector<TimelineHudAnomaly>{},
                                       const TimelineHudFocus& focus = TimelineHudFocus{},
-                                      const TimelineHudView& view = TimelineHudView{});
+                                      const TimelineHudView& view = TimelineHudView{},
+                                      std::optional<std::int32_t> killUserId = std::nullopt);
 
 // A3b: where a client point lands on the strip. Inside the per-tick row the answer is
 // that cell's own server tick -- the row is one cell per tick, so a click on a cell is a

@@ -71,15 +71,15 @@ const EntityPropertyValue* findProperty(const EntityState& state, const char* su
   // instead, so the same state always yields the same property. This matters for
   // every suffix a player carries twice (m_vecOrigin, m_angEyeAngles[i], ...).
   const EntityPropertyValue* best = nullptr;
-  std::string bestName;
+  const std::string* bestName = nullptr;
   for (const auto& [name, value] : state.properties) {
     if (!suffixMatch(name, suffix)) continue;
-    if (!best || preferCandidate(name, value.lastWriteTick, bestName, best->lastWriteTick)) {
+    if (!best || preferCandidate(name, value.lastWriteTick, *bestName, best->lastWriteTick)) {
       best = &value;
-      bestName = name;
+      bestName = &name;
     }
   }
-  if (best != nullptr && bestNameOut != nullptr) *bestNameOut = bestName;
+  if (bestName && bestNameOut) *bestNameOut = *bestName;
   return best;
 }
 

@@ -312,6 +312,61 @@ std::vector<std::uint8_t> fanDataTableBody(std::size_t childCount, std::size_t p
   return writer.take();
 }
 
+int runMotionContinuitySelfTest() {
+  using namespace tf2::native;
+  DemoNetworkSummary summary;
+  summary.serverClassNames = {"CTFPlayer"};
+  DemoTickAuditCapture capture;
+  capture.enableMotionCensus(true);
+  const auto packet = [&](int tick, float x, int life) {
+    capture.beginPacket(tick - 100, 2, tick);
+    EntityPropertyValue lifeState;
+    lifeState.intValue = life;
+    capture.observeEntityProperty(summary, tick, 1, 0, "m_lifeState", lifeState);
+    EntityPropertyValue origin;
+    origin.type = SendPropType::Vector;
+    origin.x = x;
+    capture.observeEntityProperty(summary, tick, 1, 0, "m_vecOrigin", origin);
+    capture.endPacket(summary, tick, true);
+  };
+
+  packet(100, 0.0f, 0);
+  packet(101, 8.0f, 0);
+  capture.resetMotionEntity(1);
+  packet(102, 1500.0f, 0);
+  packet(103, 1508.0f, 0);
+  packet(104, 2208.0f, 0);
+  packet(200, 2216.0f, 1);
+  packet(267, 2224.0f, 1);
+  packet(268, 3024.0f, 1);
+
+  const auto& census = capture.motionCensus();
+  const auto report = detectMotionAnomalies(capture.packetRows(), census);
+  MotionDetectReport review = report;
+  review.anomalies = {{MotionAnomalyKind::Stall, 90, 110, 20, -1, 20.0},
+    {MotionAnomalyKind::Teleport, 200, 200, 0, 1, 700.0},
+    {MotionAnomalyKind::Teleport, 300, 300, 0, 2, 700.0},
+    {MotionAnomalyKind::Teleport, 20200, 20200, 0, 1, 900.0},
+    {MotionAnomalyKind::Teleport, 40500, 40500, 0, 1, 700.0}};
+  review.hints = {{MotionAnomalyKind::SharpTurn, 300, 300, 0, 2, 150.0}};
+  filterMotionReview(review);
+  const bool reviewFiltered = review.anomalies.size() == 2 && review.teleports == 1
+      && review.anomalies.back().startTick == 20200 && review.hints.empty();
+  const bool pass = census.moveRates.size() == 3
+      && census.moveRates[0].tick == 101 && census.moveRates[1].tick == 103
+      && census.moveRates[2].tick == 104 && census.moveExcluded == 1
+      && report.teleportCandidates == 1 && report.teleports == 1 && reviewFiltered
+      && std::any_of(report.anomalies.begin(), report.anomalies.end(), [](const auto& row) {
+        return row.kind == MotionAnomalyKind::Teleport && row.entity == 1
+            && row.startTick == 104 && row.endTick == 104;
+      });
+  std::cout << "MOTION-CONTINUITY=" << (pass ? "PASS" : "FAIL")
+            << " rates=" << census.moveRates.size() << " excluded=" << census.moveExcluded
+            << " candidates=" << report.teleportCandidates << " teleports=" << report.teleports
+            << " reviewFiltered=" << reviewFiltered << '\n';
+  return pass ? 0 : 1;
+}
+
 int runParserBoundsSelfTest() {
   tf2::native::DemoHeader header;
   header.valid = true;
@@ -732,6 +787,9 @@ int wmain(int argc, wchar_t** argv) {
   }
   if (std::wstring(argv[1]) == L"--parser-bounds-selftest") {
     return runParserBoundsSelfTest();
+  }
+  if (std::wstring(argv[1]) == L"--motion-continuity-selftest") {
+    return runMotionContinuitySelfTest();
   }
   // task-41: the five attribution fixtures the card requires, run against the
   // real table builder, plus the bone-merge self-test. Both print one line per

@@ -218,6 +218,8 @@ PersistentSettings loadSettings() {
   // capture's pixels exactly where they were. That is the whole reason the field
   // is read with a false fallback rather than being enabled anywhere.
   result.render.projectileTrajectory = readBool(file, L"projectileTrajectory", false);
+  result.render.workspaceFollowOnlyKills = readBool(file, L"workspaceFollowOnlyKills", true);
+  result.render.showDamageNumbers = readBool(file, L"showDamageNumbers", true);
   // -1 is "all players" and it is the fallback, so an unset key means "all", not
   // "entity 0" -- 0 is the world entity and is a real index.
   result.render.selectedPlayerEntity = static_cast<std::int32_t>(
@@ -324,6 +326,8 @@ bool saveSettings(const PersistentSettings& settings) {
       // appeared when non-default would leave the reader unable to tell "off" from
       // "never written".
       || !writeBool(temporary, L"projectileTrajectory", render.projectileTrajectory)
+      || !writeBool(temporary, L"workspaceFollowOnlyKills", render.workspaceFollowOnlyKills)
+      || !writeBool(temporary, L"showDamageNumbers", render.showDamageNumbers)
       || !writeInt(temporary, L"selectedPlayerEntity", static_cast<int>(render.selectedPlayerEntity))
       || !writeInt(temporary, L"trajectoryLingerMs", render.trajectoryLingerMs)
       || !writeInt(temporary, L"trajectoryQuality",

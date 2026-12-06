@@ -241,6 +241,87 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
   return report;
 }
 
+DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
+  DemoMatchStats result;
+  std::map<std::int32_t, DemoMatchPlayerStats> players;
+  const auto player = [&](std::int32_t id) -> DemoMatchPlayerStats* {
+    if (id <= 0 || id >= 65535) return nullptr;
+    auto& row = players[id];
+    row.userId = id;
+    return &row;
+  };
+  std::map<std::int32_t, std::int32_t> teams;
+  for (const auto& event : summary.gameEvents) {
+    if (event.name == "player_team") {
+      const auto id = eventFieldInt(event, "userid");
+      const auto team = eventFieldInt(event, "team");
+      if (team == 2 || team == 3) teams[id] = team;
+    } else if (event.name == "player_death") {
+      auto* victim = player(eventFieldInt(event, "userid"));
+      if (!victim) continue;
+      ++victim->deaths;
+      auto* attacker = player(eventFieldInt(event, "attacker"));
+      if (attacker && attacker != victim) {
+        ++attacker->kills;
+        ++result.kills;
+        auto* assister = player(eventFieldInt(event, "assister"));
+        if (assister && assister != attacker && assister != victim) ++assister->assists;
+      }
+    } else if (event.name == "player_hurt") {
+      const auto amount = eventFieldInt(event, "damageamount");
+      if (amount <= 0) continue;
+      auto* victim = player(eventFieldInt(event, "userid"));
+      if (!victim) continue;
+      result.damageRecorded = true;
+      victim->damageTaken += amount;
+      auto* attacker = player(eventFieldInt(event, "attacker"));
+      if (attacker && attacker != victim) attacker->damage += amount;
+    } else if (event.name == "player_healed") {
+      const auto amount = eventFieldInt(event, "amount");
+      if (amount <= 0) continue;
+      auto* healer = player(eventFieldInt(event, "healer"));
+      if (healer && healer->userId != eventFieldInt(event, "patient")) {
+        healer->healing += amount;
+        result.healingRecorded = true;
+      }
+    } else if (event.name == "teamplay_round_win") {
+      auto team = eventFieldInt(event, "team");
+      if (team != 2 && team != 3) team = eventFieldInt(event, "winteam");
+      if (team == 2) ++result.redWins;
+      else if (team == 3) ++result.bluWins;
+    }
+  }
+  for (const auto& entry : summary.userInfoSamples) {
+    const auto row = players.find(static_cast<std::int32_t>(entry.userId));
+    if (row != players.end() && !entry.name.empty()) row->second.name = entry.name;
+  }
+  for (const auto& entry : summary.userInfos) {
+    const auto row = players.find(static_cast<std::int32_t>(entry.userId));
+    if (row == players.end()) continue;
+    if (!entry.name.empty()) row->second.name = entry.name;
+    if (entry.entityIndex < summary.entityStates.size()) {
+      int team = 0;
+      if (readEntityInt(summary.entityStates[entry.entityIndex], "m_iTeamNum", team)
+          && (team == 2 || team == 3)) teams[row->first] = team;
+    }
+  }
+  for (auto& entry : players) {
+    auto& row = entry.second;
+    const auto team = teams.find(entry.first);
+    if (team != teams.end()) row.team = team->second;
+    if (row.name.empty()) row.name = "#" + std::to_string(row.userId);
+    result.players.push_back(std::move(row));
+  }
+  std::sort(result.players.begin(), result.players.end(), [](const auto& a, const auto& b) {
+    if (a.team != b.team) return a.team > b.team;
+    if (a.damage != b.damage) return a.damage > b.damage;
+    if (a.kills != b.kills) return a.kills > b.kills;
+    return a.userId < b.userId;
+  });
+  result.valid = !result.players.empty() || result.redWins > 0 || result.bluWins > 0;
+  return result;
+}
+
 std::vector<std::string> formatMatchTimelineLines(const MatchTimelineReport& report,
                                                   bool includeKills) {
   std::vector<std::string> lines;

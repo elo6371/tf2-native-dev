@@ -681,7 +681,8 @@ void Renderer::setGameplayFx(const GameplayFxDrawList& list) {
   gameplayFxList_ = list;
 }
 
-bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp) {
+bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
+                                  const DirectX::XMFLOAT2* viewModelMuzzleNdc) {
   gameplayFxReading_ = GameplayFxPassReading{};
   if (!gameplayFxList_.enabled) return false;
   if (gameplayFxList_.sprites.empty() && gameplayFxList_.ribbons.empty()) return false;
@@ -749,10 +750,39 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp) {
     total += 6;
     ++gameplayFxReading_.sprites;
   }
+  XMFLOAT3 muzzleDelta{};
+  if (viewModelMuzzleNdc && viewModelWeaponState_.healingBeamOwner > 0) {
+    const auto first = std::find_if(gameplayFxList_.ribbons.begin(), gameplayFxList_.ribbons.end(),
+      [&](const FxRibbon& ribbon) {
+        return ribbon.beamOwner == viewModelWeaponState_.healingBeamOwner
+          && ribbon.beamMuzzleWeightA == 1.0f;
+      });
+    if (first != gameplayFxList_.ribbons.end()) {
+      const auto from = normalize(first->a);
+      const auto worldMvp = DirectX::XMLoadFloat4x4(&mvp);
+      const auto clip = DirectX::XMVector3Transform(DirectX::XMLoadFloat3(&from), worldMvp);
+      const float w = DirectX::XMVectorGetW(clip);
+      if (w > 0.0f) {
+        const float z = std::clamp(DirectX::XMVectorGetZ(clip) / w, 0.001f, 0.999999f);
+        const auto ndc = DirectX::XMVectorSet(viewModelMuzzleNdc->x, viewModelMuzzleNdc->y, z, 1.0f);
+        XMFLOAT3 muzzle;
+        DirectX::XMStoreFloat3(&muzzle, DirectX::XMVector3TransformCoord(ndc,
+          DirectX::XMMatrixInverse(nullptr, worldMvp)));
+        if (std::isfinite(muzzle.x) && std::isfinite(muzzle.y) && std::isfinite(muzzle.z)) {
+          muzzleDelta = subv(muzzle, from);
+          gameplayFxReading_.viewModelBeamOwner = viewModelWeaponState_.healingBeamOwner;
+        }
+      }
+    }
+  }
   for (const auto& ribbon : gameplayFxList_.ribbons) {
     if (total + 6 > kMaxVertices) { ++gameplayFxReading_.truncated; continue; }
-    const XMFLOAT3 a = normalize(ribbon.a);
-    const XMFLOAT3 b = normalize(ribbon.b);
+    XMFLOAT3 a = normalize(ribbon.a);
+    XMFLOAT3 b = normalize(ribbon.b);
+    if (viewModelMuzzleNdc && ribbon.beamOwner == viewModelWeaponState_.healingBeamOwner) {
+      a = addv(a, mulv(muzzleDelta, ribbon.beamMuzzleWeightA));
+      b = addv(b, mulv(muzzleDelta, ribbon.beamMuzzleWeightB));
+    }
     const XMFLOAT3 along = subv(b, a);
     const XMFLOAT3 middle = mulv(addv(a, b), 0.5f);
     // Across the strip: perpendicular to both the strip and the line of sight,

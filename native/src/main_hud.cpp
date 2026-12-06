@@ -931,6 +931,8 @@ struct HudLiveReading {
   std::int32_t red = 0;
   bool bluKnown = false;
   std::int32_t blu = 0;
+  std::string redTeamName;
+  std::string bluTeamName;
 };
 
 struct HudLiveText {
@@ -1037,17 +1039,20 @@ HudLiveReading hudLiveRead(const std::vector<tf2::native::EntityState>& states,
       reading.roundTimerKnown = true;
       reading.roundTimerSeconds = static_cast<double>(remaining);
       reading.roundTimerPaused = hudLiveInt(state, "m_bTimerPaused", paused) && paused != 0;
-    } else if (*name == "CTeam") {
+    } else if (*name == "CTeam" || *name == "CTFTeam") {
       std::int32_t team = 0;
       std::int32_t score = 0;
       if (!hudLiveInt(state, "m_iTeamNum", team)) continue;
-      if (!hudLiveInt(state, "m_iScore", score)) continue;
+      const bool scoreKnown = hudLiveInt(state, "m_iScore", score);
+      const auto* teamName = hudLiveFind(state, "m_szTeamname");
       if (team == 2) {
-        reading.redKnown = true;
+        reading.redKnown = scoreKnown;
         reading.red = score;
+        if (teamName) reading.redTeamName = teamName->stringValue;
       } else if (team == 3) {
-        reading.bluKnown = true;
+        reading.bluKnown = scoreKnown;
         reading.blu = score;
+        if (teamName) reading.bluTeamName = teamName->stringValue;
       }
     }
   }
@@ -1962,6 +1967,9 @@ tf2::native::TimelineHudView hudTimelineView() {
 // answer to the same question in the same frame.
 namespace {
 bool g_hudBroadcast = false;
+RECT g_hudBroadcastViewport{};
+std::vector<tf2::native::Renderer::HudPrimitive> g_workspaceBroadcastPrimitives;
+std::vector<tf2::native::Renderer::HudPrimitive> g_workspaceMapPrimitives;
 const tf2::native::GameplayFxReading* g_hudBroadcastFx = nullptr;
 // H1b (2026-11-23): when each medic's gun started firing, so the overlay can count
 // the 8 s down without the effects reader carrying a per-tick history. Keyed by the
@@ -2012,6 +2020,17 @@ void appendUiShellShapes(const std::vector<tf2::native::UiShellOverlayShape>& sh
 }  // namespace
 
 void hudSetBroadcast(bool enabled) { g_hudBroadcast = enabled; }
+void hudSetBroadcastViewport(const RECT& viewport) { g_hudBroadcastViewport = viewport; }
+void hudApplyWorkspaceOverlays() {
+  if (!g_renderer) return;
+  auto primitives = g_hudBroadcast ? g_workspaceBroadcastPrimitives
+    : std::vector<tf2::native::Renderer::HudPrimitive>{};
+  if (tf2::native::mapOverviewOpen()) {
+    primitives.insert(primitives.end(), g_workspaceMapPrimitives.begin(), g_workspaceMapPrimitives.end());
+  }
+  if (!primitives.empty()) g_renderer->setHudPrimitives(primitives);
+  g_renderer->setHudEnabled(!primitives.empty());
+}
 bool hudBroadcastEnabled() { return g_hudBroadcast; }
 void hudSetBroadcastFx(const tf2::native::GameplayFxReading* reading) {
   g_hudBroadcastFx = reading;
@@ -2046,6 +2065,16 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // While the T67 probe runs it owns the primitive list. Two writers would make
   // the probe's pixel assertions depend on whether this build also has a readout.
   if (g_hudTextTest || g_hudFontTest) return;
+  const bool workspace = g_hudBroadcastViewport.right > g_hudBroadcastViewport.left;
+  if (workspace && !g_hudBroadcast && !tf2::native::mapOverviewOpen()) {
+    if (g_hudLiveActive) {
+      g_hudLiveActive = false;
+      g_hudLivePrimitives.clear();
+      g_hudLiveExtraPrimitives.clear();
+      g_hudLiveLastKey.clear();
+    }
+    return;
+  }
   hudLiveRegisterSummary();
   ++g_hudLiveCalls;
   // The imported layout's label tokens are answered from the SAME reader the
@@ -2200,17 +2229,24 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   HudMinimapDraw minimap;
   if (!overviewOpen) minimap = hudMinimapCompose(window);
   tf2::native::OverviewDraw overview;
+  g_workspaceMapPrimitives.clear();
   if (overviewOpen) {
     tf2::native::OverviewInput overviewInput = tf2::native::mapOverviewBuildInput(
       states, summary, mapName, 0, 0, playback.tick, playback.tickRate);
     // The readout block, so the panel can drop itself rather than overlap it.
+    overviewInput.sceneViewport = g_hudBroadcastViewport;
     overviewInput.readoutX = layout.regionX;
     overviewInput.readoutY = static_cast<int>(kHudLiveY);
     overviewInput.readoutW = layout.regionW;
     overviewInput.readoutH = static_cast<int>(kHudLiveLineHeight * 2.0f + kHudLiveCell);
     // g_renderer is the device the basemap texture uploads into; the compose
     // call is the only place that knows both the panel and the GPU.
+    if (overviewInput.sceneViewport.right > overviewInput.sceneViewport.left) {
+      overviewInput.readoutW = 0;
+      overviewInput.readoutH = 0;
+    }
     overview = tf2::native::mapOverviewCompose(window, overviewInput, g_renderer);
+    g_workspaceMapPrimitives = overview.primitives;
   }
   // I6 step 2: the match timeline strip, along the bottom of the client. Composed
   // from THIS frame's playback tick, so the playhead is where the player is, and it
@@ -2230,10 +2266,17 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // and the readout cannot disagree about a number. Never composed unless the
   // switch asked for it: a plain launch pays nothing and stays byte-identical.
   tf2::native::BroadcastHudDraw broadcast;
+  g_workspaceBroadcastPrimitives.clear();
   if (g_hudBroadcast) {
     tf2::native::BroadcastHudInput broadcastInput;
     broadcastInput.clientWidth = timelineClientW;
     broadcastInput.clientHeight = timelineClientH;
+    const bool workspaceBroadcast = g_hudBroadcastViewport.right > g_hudBroadcastViewport.left
+      && g_hudBroadcastViewport.bottom > g_hudBroadcastViewport.top;
+    if (workspaceBroadcast) {
+      broadcastInput.clientWidth = g_hudBroadcastViewport.right - g_hudBroadcastViewport.left;
+      broadcastInput.clientHeight = g_hudBroadcastViewport.bottom - g_hudBroadcastViewport.top;
+    }
     broadcastInput.mapName = mapName;
     broadcastInput.live.roundTimerKnown = reading.roundTimerKnown;
     broadcastInput.live.roundTimerSeconds = reading.roundTimerSeconds;
@@ -2242,6 +2285,10 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     broadcastInput.live.red = reading.red;
     broadcastInput.live.bluKnown = reading.bluKnown;
     broadcastInput.live.blu = reading.blu;
+    if (shellFs) {
+      broadcastInput.live.redTeamName = reading.redTeamName;
+      broadcastInput.live.bluTeamName = reading.bluTeamName;
+    }
     broadcastInput.players = tf2::native::mapOverviewBuildInput(states, summary, mapName,
       timelineClientW, timelineClientH, playback.tick, playback.tickRate).players;
     if (g_hudBroadcastFx != nullptr) {
@@ -2285,6 +2332,13 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     broadcastInput.serverTick = playback.tick;
     broadcastInput.tickRate = playback.tickRate;
     broadcast = tf2::native::broadcastHudCompose(broadcastInput);
+    if (workspaceBroadcast) {
+      g_workspaceBroadcastPrimitives = broadcast.primitives;
+      for (auto& primitive : g_workspaceBroadcastPrimitives) {
+        primitive.x += static_cast<float>(g_hudBroadcastViewport.left);
+        primitive.y += static_cast<float>(g_hudBroadcastViewport.top);
+      }
+    }
   }
   tf2::native::TimelineHudStrip timelineStrip;
   if (g_hudMatchTimeline.valid) {
@@ -2439,6 +2493,9 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     fsIn.redScore = reading.red;
     fsIn.bluScoreKnown = reading.bluKnown;
     fsIn.bluScore = reading.blu;
+    fsIn.redTeamName = reading.redTeamName;
+    fsIn.bluTeamName = reading.bluTeamName;
+    key += "\nfullscreen-teams:" + reading.redTeamName + '\n' + reading.bluTeamName;
     fsIn.roundClockKnown = reading.roundTimerKnown;
     fsIn.roundClockSeconds = reading.roundTimerSeconds;
     fsIn.roundTimerPaused = reading.roundTimerPaused;
@@ -2460,6 +2517,29 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     fsIn.timeline = &tf2::native::main_internal::uiShellMatchTimeline();
     fsIn.markers = &tf2::native::main_internal::uiShellTimelineMarkers();
     fsOverlay = tf2::native::composeUiShellFullscreenOverlay(fsIn);
+    if (observedEnt > 0 && (target.healthKnown || target.clipKnown || target.reserveAmmoKnown)) {
+      tf2::native::UiShellOverlayShape vitals;
+      vitals.isText = true;
+      vitals.x = timelineClientW * 0.5f - 110.0f;
+      vitals.y = timelineClientH * 0.5f + 24.0f;
+      vitals.w = vitals.maxWidth = 220.0f;
+      vitals.h = 24.0f;
+      vitals.pixelSize = 18.0f;
+      vitals.align = tf2::native::UiShellOverlayAlign::Center;
+      std::fill_n(vitals.colour, 4, 1.0f);
+      vitals.text = "HP " + (target.healthKnown ? std::to_string(target.health) : "-");
+      if (target.clipKnown || target.reserveAmmoKnown) {
+        vitals.text += "   AMMO ";
+        if (target.clipKnown) vitals.text += std::to_string(target.clip);
+        if (target.reserveAmmoKnown) {
+          if (target.clipKnown) vitals.text += " / ";
+          vitals.text += std::to_string(target.reserveAmmo);
+        }
+      }
+      key += "\nfullscreen-vitals:";
+      key += vitals.text;
+      fsOverlay.shapes.push_back(std::move(vitals));
+    }
     tf2::native::main_internal::uiShellSetFullscreenBarLayout(
       fsOverlay.barLayout, fsOverlay.barAlpha);
     key += "\nshellfs:";
@@ -2502,7 +2582,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // the readout's three lines use, so the text is measured (the trace still
   // publishes its glyph count) but not published: the overlay replaces the readout
   // rather than stacking on top of it.
-  const bool readoutTextVisible = !(broadcast.active && broadcast.visible);
+  const bool readoutTextVisible = !shellFs && !(broadcast.active && broadcast.visible);
   for (std::size_t index = 0; index < 3; ++index) {
     tf2::native::Renderer::HudPrimitive primitive;
     primitive.kind = tf2::native::Renderer::HudPrimitiveKind::Text;
@@ -2633,9 +2713,11 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       g_shellFsLastBarPct = barPct;
       g_shellFsLastKf = fsOverlay.killfeedCount;
       traceFmt("ui: shell fullscreen-overlay active=1 shapes=%zu killfeed=%zu"
-        " barAlpha=%.2f barH=%d client=%dx%d",
+        " barAlpha=%.2f barH=%d client=%dx%d health=%d clip=%d reserve=%d",
         fsOverlay.shapes.size(), fsOverlay.killfeedCount, fsOverlay.barAlpha,
-        fsOverlay.barLayout.barH, timelineClientW, timelineClientH);
+        fsOverlay.barLayout.barH, timelineClientW, timelineClientH,
+        target.healthKnown ? target.health : -1, target.clipKnown ? target.clip : -1,
+        target.reserveAmmoKnown ? target.reserveAmmo : -1);
     }
   }
   primitives.insert(primitives.end(), g_hudLiveExtraPrimitives.begin(),

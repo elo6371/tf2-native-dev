@@ -515,7 +515,8 @@ void Renderer::setViewModelState(const ViewModelDrawState& state) {
   viewModelState_.fov = clampViewModelFov(state.fov);
 }
 
-bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewportHeight) {
+bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewportHeight,
+                             const DirectX::XMFLOAT4X4* gameplayFxWorldMvp) {
   viewModelMvp_.fill(0.0f);
   // Cleared before every early return, so a refusal this frame cannot leave the
   // previous frame's count behind and read as "it skinned".
@@ -824,180 +825,13 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   viewModelBumpFallbackRanges_ = 0;
   viewModelSelfillumFallbackRanges_ = 0;
 
-  // The pass's own depth policy. Depth is cleared first, so the weapon is drawn
-  // over the map it is standing in rather than being clipped by it -- the world
-  // depth state cannot express that, which is why this pass does not use it.
-  if (depthStencilView_) {
-    context_->ClearDepthStencilView(depthStencilView_.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
-    // U4 step 2b: this is a depth clear too, and the budget trace counts every
-    // one of them, not just the frame-start clear -- the ViewModel pass clears the
-    // whole surface a second time, which is exactly the cost a PIP->four-window
-    // budget has to be able to see before it can argue one.
-    ++paneDepthClears_;
-  }
-  context_->OMSetDepthStencilState(viewModelDepthStencilState_.Get(), 0);
-  context_->RSSetState(viewModelRasterizerState_.Get());
-  const UINT stride = sizeof(EntityModelGpuVertex), offset = 0;
-  auto* buffer = viewModelVertexBuffer_.Get();
-  context_->IASetInputLayout(viewModelInputLayout_.Get());
-  context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-  context_->IASetVertexBuffers(0, 1, &buffer, &stride, &offset);
-  context_->VSSetShader(viewModelVertexShader_.Get(), nullptr, 0);
-  auto* constantsBuffer = viewModelConstants_.Get();
-  context_->VSSetConstantBuffers(0, 1, &constantsBuffer);
-  context_->PSSetShader(viewModelPixelShader_.Get(), nullptr, 0);
-  context_->PSSetConstantBuffers(0, 1, &constantsBuffer);
-  // T105: the model lighting block at PIXEL b1 -- free in this stage, which
-  // bound nothing but b0 until now. The buffer is created once at renderer
-  // init and is never null; what selects the off path is lightingParams.x,
-  // which buildModelLightingConstants() writes as 0 unless the switch is on.
-  // With x = 0 both arms below fall through and the weapon shades with the
-  // hardcoded direction, byte for byte as before.
-  ID3D11Buffer* lightingBuffer = modelLightingConstants_.Get();
-  context_->PSSetConstantBuffers(1, 1, &lightingBuffer);
-  context_->PSSetSamplers(0, 1, &sampler_);
-  // t4 is always bound, even when it holds no bones: an unbound structured
-  // buffer is read as garbage, not as zeros.
-  auto* boneView = viewModelBoneView_.Get();
-  context_->VSSetShaderResources(4, 1, &boneView);
-  // t1 and t2 are bound unconditionally too, for the same reason t4 is: the
-  // shader's branch is what decides whether they are sampled, and an unbound
-  // sampler slot is read as garbage rather than as white. A null view here is
-  // the honest "this material has no normal map", and `bumpFeatures.x` is the
-  // flag that stops the branch from sampling it.
-  {
-    auto* bumpView = viewModelBumpView_.Get();
-    auto* maskView = viewModelSelfillumMaskView_.Get();
-    context_->PSSetShaderResources(1, 1, &bumpView);
-    context_->PSSetShaderResources(2, 1, &maskView);
-    // task-37/LT-3: t13, the diffuse warp LUT. Unconditional for the same
-    // reason t1 and t2 are: lightingParams.z in the b1 block above is what
-    // decides whether the shader samples it, and a slot left unbound would be
-    // read as garbage on the frame z did say yes.
-    auto* lightWarpView = modelLightwarpLutView_.Get();
-    context_->PSSetShaderResources(13, 1, &lightWarpView);
-    auto* lightWarpSampler = lightwarpClampSampler_.Get();
-    context_->PSSetSamplers(3, 1, &lightWarpSampler);
-  }
-
-  // One draw per material range. A range with no cached texture for its slot is
-  // the fallback: `material.x = 0` and the flat colour, which is why the
-  // fallback can never be mistaken for a texture that happened to be white.
-  // `viewModelDrawRanges_` empty (no range information was supplied) is the
-  // whole-buffer draw this pass issued before the material chain existed, and it
-  // is kept as that rather than turned into a one-range fallback: the two
-  // produce the same picture, and saying so costs a branch.
-  viewModelFallbackRanges_ = 0;
-  viewModelBoundSlots_ = 0;
-  viewModelBlendedRanges_ = 0;
-  viewModelAlphaTestedRanges_ = 0;
-  ID3D11ShaderResourceView* nullView = nullptr;
-  if (viewModelDrawRanges_.empty()) {
-    constants.material = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
-    context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &constants, 0, 0);
-    context_->PSSetShaderResources(0, 1, &nullView);
-    context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
-    context_->Draw(viewModelVertexCount_, 0);
-    viewModelFallbackRanges_ = 1;
-  } else {
-    std::vector<std::int32_t> boundSlots;
-    for (const auto& range : viewModelDrawRanges_) {
-      auto cached = range.materialKey.empty()
-        ? viewModelMaterialTextures_.end()
-        : viewModelMaterialTextures_.find(range.materialKey);
-      const bool textured = cached != viewModelMaterialTextures_.end();
-      constants.material = XMFLOAT4(textured ? 1.0f : 0.0f, range.alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
-      context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &constants, 0, 0);
-      if (textured) {
-        auto* textureView = cached->second.Get();
-        context_->PSSetShaderResources(0, 1, &textureView);
-        // Alpha blending is the material's own `$translucent`, not a default.
-        context_->OMSetBlendState(range.translucent ? viewModelAlphaBlendState_.Get() : nullptr,
-          nullptr, 0xffffffffu);
-        if (range.translucent) ++viewModelBlendedRanges_;
-        if (range.alphaTest) ++viewModelAlphaTestedRanges_;
-        // A bind served out of the cache. It counts only when a texture was
-        // actually handed to the pass -- an unbound fallback range is not a
-        // reuse of anything.
-        ++viewModelTexturesReused_;
-        if (std::find(boundSlots.begin(), boundSlots.end(), range.slot) == boundSlots.end()) {
-          boundSlots.push_back(range.slot);
-        }
-        // T2 (2026-10-14): the per-range effect counts. Counted here, on the
-        // range that is about to draw with a texture bound, so `applied` is a
-        // fact about this frame's draw and not about the material's own
-        // declaration. A material whose slot resolved but whose range was never
-        // drawn increments nothing, which is the row the task's
-        // "declared is not applied" rule exists for.
-        if (phongOn) ++viewModelPhongAppliedRanges_;
-        if (bumpOn) ++viewModelBumpAppliedRanges_;
-        if (selfillumOn) ++viewModelSelfillumAppliedRanges_;
-      } else {
-        context_->PSSetShaderResources(0, 1, &nullView);
-        context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
-        ++viewModelFallbackRanges_;
-        // The flat-colour range: every advanced branch is off for it, and the
-        // fallback counters are what say so rather than leaving a reader to
-        // infer it from an applied count of zero.
-        if (effects.phong.declared) ++viewModelPhongFallbackRanges_;
-        if (effects.bump.declared) ++viewModelBumpFallbackRanges_;
-        if (effects.selfillum.declared) ++viewModelSelfillumFallbackRanges_;
-      }
-      context_->Draw(range.vertexCount, range.firstVertex);
-    }
-    viewModelBoundSlots_ = boundSlots.size();
-  }
-  context_->PSSetShaderResources(0, 1, &nullView);
-  ID3D11ShaderResourceView* noAux = nullptr;
-  context_->PSSetShaderResources(1, 1, &noAux);
-  context_->PSSetShaderResources(2, 1, &noAux);
-  context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
-
-  ++viewModelDrawCount_;
-  ++viewModelDrawCallCount_;
-  ++viewModelArmDrawCallCount_;
-  viewModelPassOrdinal_ = ++framePassOrdinal_;
-  viewModelDrawReason_ = skinNote.empty() ? std::string("drawn") : skinNote;
-
-  // ---- The weapon body: the second, independent draw request --------------
-  // Same pass, same pipeline objects, same depth clear -- a second Draw with
-  // its own mesh, its own measured bounds and its own transform state. The
-  // depth is NOT cleared again here: the clear above is what keeps the
-  // composite in front of the map, and a second clear would erase the arms the
-  // first draw just wrote.
-  //
-  // The body is placed by the grip it shares with the arms, not by its own
-  // centre. A first-person gun hangs FROM the hand: the arms' `weapon_bone`
-  // attachment origin and the body's own origin are made the same world point,
-  // which is what "held" means. Solving the body's mesh centre onto the arms'
-  // framing target instead (the pre-N18 formula) left the two anchors apart --
-  // measured at capture tick 3000 on pl_upward_f12: 50.58 units, with the arms
-  // model authored feet-origin (its centre sits at y=52.05) and the body
-  // authored inside its own mesh (centre (2.61,8.89) inside a 29.88 radius), so
-  // the body floated beside the arm instead of hanging from it. Its own radius
-  // still drives its own near and far planes, because those are about the
-  // geometry actually being drawn.
-  //
-  // Reaching this point means the arms draw already happened (every early
-  // return above is the whole pass being off -- a first-person composite that
-  // cannot draw its arms does not draw a floating weapon either).
-  // Reset before the branch, not inside the drawn branch: a body that is off or
-  // whose mesh is missing must report zero ranges and zero bound slots rather
-  // than the previous frame's, or the readings would describe a draw that did
-  // not happen this frame.
-  viewModelWeaponDrawnRanges_ = 0;
-  viewModelWeaponTexturedRanges_ = 0;
-  viewModelWeaponFallbackRanges_ = 0;
-  viewModelWeaponBoundSlots_ = 0;
-  viewModelWeaponMaterialKeys_.clear();
+  const auto weaponBoneOffset = viewModelWeaponState_.skinBoneOffset;
+  const auto weaponBoneCount = viewModelWeaponState_.boneCount;
+  bool weaponSkinned = false;
+  XMMATRIX weaponMvp = XMMatrixIdentity();
   viewModelWeaponFramePlanes_.fill(0.0f);
   viewModelWeaponProjectionFov_ = 0.0f;
-  if (!viewModelWeaponState_.enabled) {
-    viewModelWeaponDrawReason_ = viewModelWeaponState_.reason.empty()
-      ? std::string("no weapon body was requested") : viewModelWeaponState_.reason;
-  } else if (!viewModelWeaponVertexBuffer_ || viewModelWeaponVertexCount_ < 3) {
-    viewModelWeaponDrawReason_ = "no weapon body mesh is uploaded";
-  } else {
+  if (weaponBodyWillDraw) {
     const float weaponRadius = std::max(viewModelWeaponMeshRadius_, 1e-3f);
     const std::array<float, 12> weaponAttachment = viewModelWeaponState_.attachmentValid
       ? viewModelWeaponState_.attachmentTransform : identity34();
@@ -1041,9 +875,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     // bone (a model with no `weapon_bone` carries none); otherwise the
     // attachment placement stays and the reading says `bone-missing`, rather
     // than letting a body drawn at the model origin pass for a bone-placed one.
-    const auto weaponBoneOffset = viewModelWeaponState_.skinBoneOffset;
-    const auto weaponBoneCount = viewModelWeaponState_.boneCount;
-    const bool weaponSkinned = matchingGrip && viewModelArmsWorldValid_ && viewModelArmGripBoneValid_
+    weaponSkinned = matchingGrip && viewModelArmsWorldValid_ && viewModelArmGripBoneValid_
       && viewModelWeaponState_.skinningEnabled && weaponBoneCount > 0
       && weaponBoneOffset <= viewModelBoneUploadCount_
       && weaponBoneCount <= viewModelBoneUploadCount_ - weaponBoneOffset;
@@ -1127,7 +959,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     XMMATRIX weaponProjection = XMMatrixPerspectiveFovLH(
       XMConvertToRadians(weaponVerticalFov), aspect, weaponNear, weaponFar);
     if (horizontalFlipCorrectionEnabled()) weaponProjection.r[0] = XMVectorNegate(weaponProjection.r[0]);
-    const XMMATRIX weaponMvp = weaponWorldMatrix * view * weaponProjection;
+    weaponMvp = weaponWorldMatrix * view * weaponProjection;
     // {near, far, distance, radius} of the body's own draw. The N18 acceptance
     // is a comparison between this pair and the arms' pair, so both have to be
     // readings of the draw that happened rather than of the solve that intended
@@ -1140,6 +972,199 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       viewModelWeaponCenterClip_ = { XMVectorGetX(clip), XMVectorGetY(clip),
         XMVectorGetZ(clip), XMVectorGetW(clip) };
     }
+  }
+  if (gameplayFxWorldMvp) {
+    DirectX::XMFLOAT2 muzzleNdc{};
+    const DirectX::XMFLOAT2* muzzle = nullptr;
+    if (weaponBodyWillDraw && viewModelWeaponState_.healingBeamOwner > 0) {
+      const auto& point = viewModelWeaponState_.healingMuzzle;
+      const XMVECTOR clip = XMVector4Transform(XMVectorSet(point[0], point[1], point[2], 1.0f), weaponMvp);
+      const float w = XMVectorGetW(clip);
+      if (w > 0.0f) {
+        muzzleNdc = {XMVectorGetX(clip) / w, XMVectorGetY(clip) / w};
+        if (std::isfinite(muzzleNdc.x) && std::isfinite(muzzleNdc.y)) muzzle = &muzzleNdc;
+      }
+    }
+    drawGameplayFxPass(*gameplayFxWorldMvp, muzzle);
+  }
+
+  // The pass's own depth policy. Depth is cleared first, so the weapon is drawn
+  // over the map it is standing in rather than being clipped by it -- the world
+  // depth state cannot express that, which is why this pass does not use it.
+  if (depthStencilView_) {
+    context_->ClearDepthStencilView(depthStencilView_.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+    // U4 step 2b: this is a depth clear too, and the budget trace counts every
+    // one of them, not just the frame-start clear -- the ViewModel pass clears the
+    // whole surface a second time, which is exactly the cost a PIP->four-window
+    // budget has to be able to see before it can argue one.
+    ++paneDepthClears_;
+  }
+  context_->OMSetDepthStencilState(viewModelDepthStencilState_.Get(), 0);
+  context_->RSSetState(viewModelRasterizerState_.Get());
+  const UINT stride = sizeof(EntityModelGpuVertex), offset = 0;
+  auto* buffer = viewModelVertexBuffer_.Get();
+  context_->IASetInputLayout(viewModelInputLayout_.Get());
+  context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  context_->IASetVertexBuffers(0, 1, &buffer, &stride, &offset);
+  context_->VSSetShader(viewModelVertexShader_.Get(), nullptr, 0);
+  auto* constantsBuffer = viewModelConstants_.Get();
+  context_->VSSetConstantBuffers(0, 1, &constantsBuffer);
+  context_->PSSetShader(viewModelPixelShader_.Get(), nullptr, 0);
+  context_->PSSetConstantBuffers(0, 1, &constantsBuffer);
+  // T105: the model lighting block at PIXEL b1 -- free in this stage, which
+  // bound nothing but b0 until now. The buffer is created once at renderer
+  // init and is never null; what selects the off path is lightingParams.x,
+  // which buildModelLightingConstants() writes as 0 unless the switch is on.
+  // With x = 0 both arms below fall through and the weapon shades with the
+  // hardcoded direction, byte for byte as before.
+  ID3D11Buffer* lightingBuffer = modelLightingConstants_.Get();
+  context_->PSSetConstantBuffers(1, 1, &lightingBuffer);
+  context_->PSSetSamplers(0, 1, &sampler_);
+  // t4 is always bound, even when it holds no bones: an unbound structured
+  // buffer is read as garbage, not as zeros.
+  auto* boneView = viewModelBoneView_.Get();
+  context_->VSSetShaderResources(4, 1, &boneView);
+  // t1 and t2 are bound unconditionally too, for the same reason t4 is: the
+  // shader's branch is what decides whether they are sampled, and an unbound
+  // sampler slot is read as garbage rather than as white. A null view here is
+  // the honest "this material has no normal map", and `bumpFeatures.x` is the
+  // flag that stops the branch from sampling it.
+  {
+    auto* bumpView = viewModelBumpView_.Get();
+    auto* maskView = viewModelSelfillumMaskView_.Get();
+    context_->PSSetShaderResources(1, 1, &bumpView);
+    context_->PSSetShaderResources(2, 1, &maskView);
+    // task-37/LT-3: t13, the diffuse warp LUT. Unconditional for the same
+    // reason t1 and t2 are: lightingParams.z in the b1 block above is what
+    // decides whether the shader samples it, and a slot left unbound would be
+    // read as garbage on the frame z did say yes.
+    auto* lightWarpView = modelLightwarpLutView_.Get();
+    context_->PSSetShaderResources(13, 1, &lightWarpView);
+    auto* lightWarpSampler = lightwarpClampSampler_.Get();
+    context_->PSSetSamplers(3, 1, &lightWarpSampler);
+  }
+
+  // One draw per material range. A range with no cached texture for its slot is
+  // the fallback: `material.x = 0` and the flat colour, which is why the
+  // fallback can never be mistaken for a texture that happened to be white.
+  // `viewModelDrawRanges_` empty (no range information was supplied) is the
+  // whole-buffer draw this pass issued before the material chain existed, and it
+  // is kept as that rather than turned into a one-range fallback: the two
+  // produce the same picture, and saying so costs a branch.
+  viewModelFallbackRanges_ = 0;
+  viewModelBoundSlots_ = 0;
+  viewModelBlendedRanges_ = 0;
+  viewModelAlphaTestedRanges_ = 0;
+  ID3D11ShaderResourceView* nullView = nullptr;
+  if (viewModelDrawRanges_.empty()) {
+    constants.material = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+    context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &constants, 0, 0);
+    context_->PSSetShaderResources(0, 1, &nullView);
+    context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+    context_->Draw(viewModelVertexCount_, 0);
+    viewModelFallbackRanges_ = 1;
+  } else {
+    std::vector<std::int32_t> boundSlots;
+    for (const auto& range : viewModelDrawRanges_) {
+      const bool blu = viewModelState_.useBluSkin && range.bluSlot >= 0;
+      const auto& materialKey = blu ? range.bluMaterialKey : range.materialKey;
+      const auto slot = blu ? range.bluSlot : range.slot;
+      const bool alphaTest = blu ? range.bluAlphaTest : range.alphaTest;
+      const bool translucent = blu ? range.bluTranslucent : range.translucent;
+      auto cached = materialKey.empty()
+        ? viewModelMaterialTextures_.end()
+        : viewModelMaterialTextures_.find(materialKey);
+      const bool textured = cached != viewModelMaterialTextures_.end();
+      constants.material = XMFLOAT4(textured ? 1.0f : 0.0f, alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
+      context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &constants, 0, 0);
+      if (textured) {
+        auto* textureView = cached->second.Get();
+        context_->PSSetShaderResources(0, 1, &textureView);
+        // Alpha blending is the material's own `$translucent`, not a default.
+        context_->OMSetBlendState(translucent ? viewModelAlphaBlendState_.Get() : nullptr,
+          nullptr, 0xffffffffu);
+        if (translucent) ++viewModelBlendedRanges_;
+        if (alphaTest) ++viewModelAlphaTestedRanges_;
+        // A bind served out of the cache. It counts only when a texture was
+        // actually handed to the pass -- an unbound fallback range is not a
+        // reuse of anything.
+        ++viewModelTexturesReused_;
+        if (std::find(boundSlots.begin(), boundSlots.end(), slot) == boundSlots.end()) {
+          boundSlots.push_back(slot);
+        }
+        // T2 (2026-10-14): the per-range effect counts. Counted here, on the
+        // range that is about to draw with a texture bound, so `applied` is a
+        // fact about this frame's draw and not about the material's own
+        // declaration. A material whose slot resolved but whose range was never
+        // drawn increments nothing, which is the row the task's
+        // "declared is not applied" rule exists for.
+        if (phongOn) ++viewModelPhongAppliedRanges_;
+        if (bumpOn) ++viewModelBumpAppliedRanges_;
+        if (selfillumOn) ++viewModelSelfillumAppliedRanges_;
+      } else {
+        context_->PSSetShaderResources(0, 1, &nullView);
+        context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+        ++viewModelFallbackRanges_;
+        // The flat-colour range: every advanced branch is off for it, and the
+        // fallback counters are what say so rather than leaving a reader to
+        // infer it from an applied count of zero.
+        if (effects.phong.declared) ++viewModelPhongFallbackRanges_;
+        if (effects.bump.declared) ++viewModelBumpFallbackRanges_;
+        if (effects.selfillum.declared) ++viewModelSelfillumFallbackRanges_;
+      }
+      context_->Draw(range.vertexCount, range.firstVertex);
+    }
+    viewModelBoundSlots_ = boundSlots.size();
+  }
+  context_->PSSetShaderResources(0, 1, &nullView);
+  ID3D11ShaderResourceView* noAux = nullptr;
+  context_->PSSetShaderResources(1, 1, &noAux);
+  context_->PSSetShaderResources(2, 1, &noAux);
+  context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+
+  ++viewModelDrawCount_;
+  ++viewModelDrawCallCount_;
+  ++viewModelArmDrawCallCount_;
+  viewModelPassOrdinal_ = ++framePassOrdinal_;
+  viewModelDrawReason_ = skinNote.empty() ? std::string("drawn") : skinNote;
+
+  // ---- The weapon body: the second, independent draw request --------------
+  // Same pass, same pipeline objects, same depth clear -- a second Draw with
+  // its own mesh, its own measured bounds and its own transform state. The
+  // depth is NOT cleared again here: the clear above is what keeps the
+  // composite in front of the map, and a second clear would erase the arms the
+  // first draw just wrote.
+  //
+  // The body is placed by the grip it shares with the arms, not by its own
+  // centre. A first-person gun hangs FROM the hand: the arms' `weapon_bone`
+  // attachment origin and the body's own origin are made the same world point,
+  // which is what "held" means. Solving the body's mesh centre onto the arms'
+  // framing target instead (the pre-N18 formula) left the two anchors apart --
+  // measured at capture tick 3000 on pl_upward_f12: 50.58 units, with the arms
+  // model authored feet-origin (its centre sits at y=52.05) and the body
+  // authored inside its own mesh (centre (2.61,8.89) inside a 29.88 radius), so
+  // the body floated beside the arm instead of hanging from it. Its own radius
+  // still drives its own near and far planes, because those are about the
+  // geometry actually being drawn.
+  //
+  // Reaching this point means the arms draw already happened (every early
+  // return above is the whole pass being off -- a first-person composite that
+  // cannot draw its arms does not draw a floating weapon either).
+  // Reset before the branch, not inside the drawn branch: a body that is off or
+  // whose mesh is missing must report zero ranges and zero bound slots rather
+  // than the previous frame's, or the readings would describe a draw that did
+  // not happen this frame.
+  viewModelWeaponDrawnRanges_ = 0;
+  viewModelWeaponTexturedRanges_ = 0;
+  viewModelWeaponFallbackRanges_ = 0;
+  viewModelWeaponBoundSlots_ = 0;
+  viewModelWeaponMaterialKeys_.clear();
+  if (!viewModelWeaponState_.enabled) {
+    viewModelWeaponDrawReason_ = viewModelWeaponState_.reason.empty()
+      ? std::string("no weapon body was requested") : viewModelWeaponState_.reason;
+  } else if (!viewModelWeaponVertexBuffer_ || viewModelWeaponVertexCount_ < 3) {
+    viewModelWeaponDrawReason_ = "no weapon body mesh is uploaded";
+  } else {
     ViewModelConstantsData weaponConstants{};
     XMStoreFloat4x4(&weaponConstants.mvp, weaponMvp);
     weaponConstants.tint = XMFLOAT4(viewModelWeaponState_.tint[0], viewModelWeaponState_.tint[1],
@@ -1189,12 +1214,17 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       // for the whole buffer paints the scope with the rifle's albedo.
       std::vector<std::int32_t> boundSlots;
       for (const auto& range : viewModelWeaponDrawRanges_) {
-        auto cached = range.materialKey.empty()
+        const bool blu = viewModelWeaponState_.useBluSkin && range.bluSlot >= 0;
+        const auto& materialKey = blu ? range.bluMaterialKey : range.materialKey;
+        const auto slot = blu ? range.bluSlot : range.slot;
+        const bool alphaTest = blu ? range.bluAlphaTest : range.alphaTest;
+        const bool translucent = blu ? range.bluTranslucent : range.translucent;
+        auto cached = materialKey.empty()
           ? viewModelMaterialTextures_.end()
-          : viewModelMaterialTextures_.find(range.materialKey);
+          : viewModelMaterialTextures_.find(materialKey);
         const bool textured = cached != viewModelMaterialTextures_.end();
         weaponConstants.material = XMFLOAT4(textured ? 1.0f : 0.0f,
-          range.alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
+          alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
         context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &weaponConstants, 0, 0);
         if (textured) {
           auto* textureView = cached->second.Get();
@@ -1204,14 +1234,14 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
           // gate wants it at 0 and the mutation binds the atlas here to prove
           // the number can move.
           if (isWorldAtlasView(lastSlot0View_)) ++weaponDrawsWithWorldAtlas_;
-          context_->OMSetBlendState(range.translucent ? viewModelAlphaBlendState_.Get() : nullptr,
+          context_->OMSetBlendState(translucent ? viewModelAlphaBlendState_.Get() : nullptr,
             nullptr, 0xffffffffu);
           ++viewModelWeaponTexturedRanges_;
-          if (std::find(boundSlots.begin(), boundSlots.end(), range.slot) == boundSlots.end()) {
-            boundSlots.push_back(range.slot);
+          if (std::find(boundSlots.begin(), boundSlots.end(), slot) == boundSlots.end()) {
+            boundSlots.push_back(slot);
           }
           if (!viewModelWeaponMaterialKeys_.empty()) viewModelWeaponMaterialKeys_ += ",";
-          // The key of the SRV that was actually bound -- NOT range.materialKey.
+          // The key of the SRV that was actually bound -- NOT materialKey.
           // These are the same string on a correct run, and the difference is the
           // whole point: a reading built from what the range ASKED for cannot
           // see a lookup that answered with something else. m3 in

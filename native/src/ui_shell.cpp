@@ -1388,27 +1388,31 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     const float headerH = static_cast<float>(std::lround(40.0 * scale));
     const float headerX = (static_cast<float>(input.clientW) - headerW) * 0.5f;
     const float headerY = static_cast<float>(std::lround(14.0 * scale));
-    pushOverlayRect(draw.shapes, headerX, headerY, headerW, headerH, 0.055f, 0.065f, 0.085f, 0.80f);
-    pushOverlayRect(draw.shapes, headerX, headerY, 5.0f, headerH, 0.30f, 0.56f, 0.94f, 0.95f);
-    pushOverlayRect(draw.shapes, headerX + headerW - 5.0f, headerY, 5.0f, headerH,
-      0.90f, 0.28f, 0.25f, 0.95f);
+    const float teamW = headerW * 0.36f;
+    pushOverlayRect(draw.shapes, headerX, headerY, teamW, headerH, 0.59f, 0.23f, 0.23f, 0.95f);
+    pushOverlayRect(draw.shapes, headerX + teamW, headerY, headerW - 2.0f * teamW, headerH,
+      0.055f, 0.065f, 0.085f, 0.86f);
+    pushOverlayRect(draw.shapes, headerX + headerW - teamW, headerY, teamW, headerH,
+      0.23f, 0.39f, 0.52f, 0.95f);
 
     const float scoreFont = static_cast<float>(std::lround(18.0 * scale));
     const float clockFont = static_cast<float>(std::lround(17.0 * scale));
-    const std::string bluText = "BLU " + (input.bluScoreKnown ? std::to_string(input.bluScore) : "?");
-    const std::string redText = (input.redScoreKnown ? std::to_string(input.redScore) : "?") + " RED";
+    const std::string redText = (input.redTeamName.empty() ? "RED" : input.redTeamName)
+      + "  " + (input.redScoreKnown ? std::to_string(input.redScore) : "?");
+    const std::string bluText = (input.bluScoreKnown ? std::to_string(input.bluScore) : "?")
+      + "  " + (input.bluTeamName.empty() ? "BLU" : input.bluTeamName);
     const std::string clkText = input.roundClockKnown
       ? formatTimeMmSs(input.roundClockSeconds) + (input.roundTimerPaused ? " [PAUSE]" : "")
       : formatTimeMmSs(static_cast<double>(input.playbackTick) / rate);
-    pushOverlayText(draw.shapes, headerX + 16.0f, headerY + (headerH - scoreFont) * 0.5f,
-      scoreFont, bluText, 0.65f, 0.82f, 1.0f, 1.0f, UiShellOverlayAlign::Left,
-      110.0f, UiShellOverlayFont::UiBold);
+    pushOverlayText(draw.shapes, headerX + teamW * 0.5f, headerY + (headerH - scoreFont) * 0.5f,
+      scoreFont, redText, 1.0f, 1.0f, 1.0f, 1.0f, UiShellOverlayAlign::Center,
+      teamW - 8.0f, UiShellOverlayFont::UiBold);
     pushOverlayText(draw.shapes, headerX + headerW * 0.5f, headerY + (headerH - clockFont) * 0.5f,
       clockFont, clkText, 0.96f, 0.96f, 0.98f, 1.0f, UiShellOverlayAlign::Center,
-      130.0f, UiShellOverlayFont::UiBold);
-    pushOverlayText(draw.shapes, headerX + headerW - 16.0f, headerY + (headerH - scoreFont) * 0.5f,
-      scoreFont, redText, 1.0f, 0.68f, 0.66f, 1.0f, UiShellOverlayAlign::Right,
-      110.0f, UiShellOverlayFont::UiBold);
+      headerW - 2.0f * teamW - 4.0f, UiShellOverlayFont::UiBold);
+    pushOverlayText(draw.shapes, headerX + headerW - teamW * 0.5f, headerY + (headerH - scoreFont) * 0.5f,
+      scoreFont, bluText, 1.0f, 1.0f, 1.0f, 1.0f, UiShellOverlayAlign::Center,
+      teamW - 8.0f, UiShellOverlayFont::UiBold);
   }
 
   // 2. Top-right killfeed (up to 5 recent kills, 6s TTL).

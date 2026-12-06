@@ -1,6 +1,7 @@
 #include "demo_header.h"
 
 #include "demo_tick_audit.h"
+#include "entity_transform_track.h"
 
 #include <algorithm>
 #include <cctype>
@@ -146,6 +147,7 @@ bool decodeDemoMessageStream(const std::vector<std::uint8_t>& payload,
                              DemoMessageStreamResult& result,
                              std::uint32_t packetOrdinal) {
   result = {};
+  const auto firstSound = summary.decodedSoundEvents.size();
   // F0-a: the reason is deliberately NOT reset per stream. The packet that sets a
   // budget reason is not always the last one, so clearing here erased the reason
   // before any caller could read it; it is reset once per scan instead.
@@ -202,6 +204,22 @@ bool decodeDemoMessageStream(const std::vector<std::uint8_t>& payload,
     if (!result.packetValid) break;
     ++result.messagesDecoded;
   }
+  // Sounds can precede entity updates in the same packet. Resolve the emitter
+  // after decoding both messages so the fallback uses the current position.
+  if (result.packetValid) {
+    for (auto index = firstSound; index < summary.decodedSoundEvents.size(); ++index) {
+      auto& sound = summary.decodedSoundEvents[index];
+      if (sound.hasWireOrigin || sound.ambient || sound.entityIndex <= 0) continue;
+      const auto slot = static_cast<std::size_t>(sound.entityIndex);
+      if (slot >= summary.entityStates.size()
+          || (slot < summary.entityDormant.size() && summary.entityDormant[slot] != 0)
+          || summary.entityStates[slot].classId < 0) continue;
+      float origin[3];
+      if (readEntityTransformOrigin(summary.entityStates[slot], origin)) {
+        std::copy_n(origin, 3, sound.origin);
+      }
+    }
+  }
   result.bitsConsumed = bits.offsetBits();
   // T63-F1: publish the server tick this packet ends on. A packet with no
   // svc_NetTick of its own keeps the tick carried in from earlier packets; if
@@ -214,7 +232,8 @@ bool decodeDemoMessageStream(const std::vector<std::uint8_t>& payload,
   return true;
 }
 
-bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& index, DemoNetworkSummary& summary) {
+bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& index,
+    DemoNetworkSummary& summary, const std::function<bool(unsigned)>& progress) {
   const int networkProtocol = summary.networkProtocol;
   // A zero here means the caller forgot to copy header.networkProtocol in.
   // Decoding with protocol 0 silently takes the wrong branch in
@@ -287,7 +306,16 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   summary.entityStates.assign(2048u, EntityState{});
   std::ifstream file(path, std::ios::binary); if (!file) return false;
   std::vector<std::uint8_t> payload;
+  unsigned lastProgress = 0;
   for (std::size_t entryIndex = 0; entryIndex < index.entries.size(); ++entryIndex) {
+    if (progress && entryIndex % 256u == 0u) {
+      const auto percent = static_cast<unsigned>(100.0 * static_cast<double>(entryIndex)
+        / static_cast<double>(index.entries.size()));
+      if (percent > lastProgress) {
+        lastProgress = percent;
+        if (!progress(percent)) return false;
+      }
+    }
     const DemoIndexEntry& entry = index.entries[entryIndex];
     if (entry.command == 6) {
       std::vector<std::uint8_t> dataTablePayload;
@@ -499,7 +527,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
       ++summary.decodedSoundResourceMatches;
     }
   }
-  return summary.packetsScanned > 0;
+  return summary.packetsScanned > 0 && (!progress || progress(100));
 }
 
 } // namespace tf2::native

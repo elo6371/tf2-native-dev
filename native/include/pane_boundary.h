@@ -191,6 +191,7 @@ struct PaneBoundaryReadings {
   // reading that never learned about layouts still describes the frame it made.
   PaneLayout layout = PaneLayout::Split;
   PaneBoundaryPaneReadings panes[kPaneMaxPanes]{};
+  std::uint32_t sceneX = 0, sceneY = 0, sceneWidth = 0, sceneHeight = 0;
 };
 
 // One bit per broken rule. A bitmask rather than a bool so a probe can prove
@@ -273,11 +274,17 @@ inline std::uint32_t paneBoundaryMismatches(const PaneBoundaryReadings& readings
       }
     }
   } else {
+    const auto sceneWidth = readings.sceneWidth > 0u ? readings.sceneWidth : readings.clientWidth;
+    const auto sceneHeight = readings.sceneHeight > 0u ? readings.sceneHeight : readings.clientHeight;
+    const auto sceneRight = static_cast<std::uint64_t>(readings.sceneX) + sceneWidth;
+    const auto sceneBottom = static_cast<std::uint64_t>(readings.sceneY) + sceneHeight;
+    if (sceneRight > readings.clientWidth || sceneBottom > readings.clientHeight) layoutBroken = true;
     std::uint64_t coveredArea = 0ull;
     for (std::uint32_t i = 0; i < paneCount && i < kPaneMaxPanes; ++i) {
       const PaneBoundaryPaneReadings& pane = readings.panes[i];
-      if (static_cast<std::uint64_t>(pane.x) + pane.width > readings.clientWidth
-          || static_cast<std::uint64_t>(pane.y) + pane.height > readings.clientHeight) {
+      if (pane.x < readings.sceneX || pane.y < readings.sceneY
+          || static_cast<std::uint64_t>(pane.x) + pane.width > sceneRight
+          || static_cast<std::uint64_t>(pane.y) + pane.height > sceneBottom) {
         layoutBroken = true;
       }
       coveredArea += static_cast<std::uint64_t>(pane.width) * pane.height;
@@ -291,7 +298,7 @@ inline std::uint32_t paneBoundaryMismatches(const PaneBoundaryReadings& readings
         if (!disjoint) layoutBroken = true;
       }
     }
-    if (coveredArea != static_cast<std::uint64_t>(readings.clientWidth) * readings.clientHeight) {
+    if (coveredArea != static_cast<std::uint64_t>(sceneWidth) * sceneHeight) {
       layoutBroken = true;
     }
   }

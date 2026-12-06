@@ -156,7 +156,8 @@ TimelineHudStrip composeTimelineStrip(const MatchTimelineReport& report,
                                       float bottomInset,
                                       const std::vector<TimelineHudAnomaly>& anomalies,
                                       const TimelineHudFocus& focus,
-                                      const TimelineHudView& view) {
+                                      const TimelineHudView& view,
+                                      std::optional<std::int32_t> killUserId) {
   TimelineHudStrip strip;
   if (!report.valid || report.rounds.empty()) return strip;
   const std::int32_t first = report.firstServerTick;
@@ -308,6 +309,8 @@ TimelineHudStrip composeTimelineStrip(const MatchTimelineReport& report,
   // Kills: RED above the midline, BLU below, unknown team as a short centred tick so
   // it reads as "there was a kill, side not recorded" instead of borrowing a side.
   for (const MatchTimelineKill& kill : report.kills) {
+    if (killUserId && (*killUserId <= 0
+        || (kill.victimUserid != *killUserId && kill.attackerUserid != *killUserId))) continue;
     const float killX = tickToX(kill.serverTick);
     if (kill.attackerTeam == 2) {
       addRect(strip, killX, strip.trackY - kKillTickHeight, 1.0f, kKillTickHeight, kTeamRedColour);

@@ -104,6 +104,30 @@ struct MatchTimelineReport {
 MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
                                        const MotionDetectReport* motion);
 
+struct DemoMatchPlayerStats {
+  std::int32_t userId = 0;
+  std::int32_t team = 0;
+  std::string name;
+  std::uint64_t kills = 0;
+  std::uint64_t assists = 0;
+  std::uint64_t deaths = 0;
+  std::uint64_t damage = 0;
+  std::uint64_t damageTaken = 0;
+  std::uint64_t healing = 0;
+};
+
+struct DemoMatchStats {
+  bool valid = false;
+  bool damageRecorded = false;
+  bool healingRecorded = false;
+  std::uint64_t kills = 0;
+  std::uint64_t redWins = 0;
+  std::uint64_t bluWins = 0;
+  std::vector<DemoMatchPlayerStats> players;
+};
+
+DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary);
+
 // Line formats (all fields space-separated, names percent-encoded so one line
 // stays one record):
 //   match-timeline valid=<0|1> offset=<n> first=<tick> last=<tick> rounds=<n>

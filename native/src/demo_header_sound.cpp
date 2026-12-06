@@ -165,6 +165,7 @@ bool readSounds(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t pac
           std::int32_t rawCoordinate = 0;
           if (!readSigned(12, rawCoordinate)) { failed = true; break; }
           coordinate = static_cast<float>(rawCoordinate) * 8.0f;
+          event.hasWireOrigin = true;
         }
       }
       if (failed) { ++summary.decodedSoundEventFailures; break; }
@@ -179,6 +180,7 @@ bool readSounds(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t pac
       event.pitch = 100;
       event.delaySeconds = 0.0f;
       std::fill_n(event.origin, 3, 0.0f);
+      event.hasWireOrigin = false;
     }
     event.valid = event.soundIndex != 0;
     previousSound = event;

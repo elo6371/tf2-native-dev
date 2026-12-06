@@ -155,6 +155,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
 // hudApplyLive from the same rows the overview reads. Declared here so the frame
 // loop never reaches into main_hud.cpp's file-scope state.
 void hudSetBroadcast(bool enabled);
+void hudSetBroadcastViewport(const RECT& viewport);
+void hudApplyWorkspaceOverlays();
 bool hudBroadcastEnabled();
 void hudSetBroadcastFx(const tf2::native::GameplayFxReading* reading);
 void hudUpdateStatus(HWND window);

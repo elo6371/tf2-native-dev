@@ -216,6 +216,37 @@ void checkStatusAndView() {
   check(view.anomalySummary.find(L"瞬移 5") != std::wstring::npos,
     "the anomaly summary counts teleports");
 
+  tf2::native::UiSnapshot pending = review;
+  pending.screen = tf2::native::UiScreen::Opening;
+  pending.motionAnalysis = {};
+  pending.importStatus = tf2::native::ImportStatus::Indexing;
+  pending.importProgress = 25;
+  check(tf2::native::buildStartupView(pending, 0).canPlayDemo,
+    "the pending recording offers playback with confirmation");
+  pending.preparingPlayback = true;
+  check(!tf2::native::buildStartupView(pending, 0).canPlayDemo,
+    "playback preparation cannot be started twice");
+  const auto skipped = tf2::native::computeWorkspaceLayout(940, 640, 1.0f, false);
+  check(skipped.valid && skipped.playButton.valid() && !skipped.strip.valid()
+      && !skipped.anomalyPanel.valid() && !skipped.reviewBar.valid(),
+    "skipping analysis removes its controls and keeps playback controls");
+
+  tf2::native::DemoNetworkSummary match;
+  match.gameEvents = {
+    {1, 0, "player_hurt", {{"userid", "2"}, {"attacker", "1"}, {"damageamount", "80"}}},
+    {2, 0, "player_death", {{"userid", "2"}, {"attacker", "1"}, {"assister", "3"}}},
+    {3, 0, "player_death", {{"userid", "1"}, {"attacker", "1"}}},
+    {4, 0, "player_healed", {{"healer", "3"}, {"patient", "1"}, {"amount", "25"}}},
+    {5, 0, "player_healed", {{"healer", "3"}, {"patient", "3"}, {"amount", "40"}}},
+    {6, 0, "teamplay_round_win", {{"team", "3"}}}
+  };
+  const auto stats = tf2::native::buildDemoMatchStats(match);
+  check(stats.valid && stats.damageRecorded && stats.healingRecorded && stats.bluWins == 1
+      && stats.kills == 1 && stats.players.size() == 3
+      && stats.players[0].kills == 1 && stats.players[0].deaths == 1 && stats.players[0].damage == 80
+      && stats.players[1].damageTaken == 80 && stats.players[2].assists == 1 && stats.players[2].healing == 25,
+    "local match totals count recorded damage, assists, deaths, healing and wins");
+
   tf2::native::UiSnapshot failed;
   failed.screen = tf2::native::UiScreen::Error;
   failed.error = "cannot open demo";
@@ -585,13 +616,25 @@ void checkWorkspace() {
     check(layout.viewport.valid() && layout.viewport.inside(layout.client)
         && noOverlap(layout.viewport, layout.playerPanel) && noOverlap(layout.viewport, layout.strip),
       "the scene has its own viewport beside the players and above the tracks");
+    check(layout.transportTime.valid() && layout.transportTime.inside(layout.transport)
+        && almostEqual(layout.transportTime.x + layout.transportTime.w * 0.5f,
+          layout.transport.x + layout.transport.w * 0.5f)
+        && noOverlap(layout.transportTime, layout.broadcastButton)
+        && noOverlap(layout.transportTime, layout.volumeButtons[0]),
+      "playback time is centred between the transport controls");
+    check(tf2::native::hitTestWorkspace(layout, {}, layout.mapButton.x + scale,
+        layout.mapButton.y + scale).kind == tf2::native::D2dWorkspaceHitKind::MapButton
+        && tf2::native::hitTestWorkspace(layout, {}, layout.splitButton.x + scale,
+          layout.splitButton.y + scale).kind
+        == tf2::native::D2dWorkspaceHitKind::SplitButton,
+      "map and split toolbar controls have independent hit regions");
     check(layout.playButton.valid() && layout.playButton.inside(layout.transport)
         && noOverlap(layout.transport, layout.strip),
       "the play button is in a separate row above the tracks");
     for (const auto& button : layout.cameraButtons) {
-      check(button.valid() && button.inside(layout.transport)
-          && button.right() <= layout.viewport.right() && noOverlap(button, layout.playButton),
-        "the camera selector is in the playback row under the viewport");
+      check(button.valid() && (button.inside(layout.topBar) || button.inside(layout.transport))
+          && noOverlap(button, layout.playButton),
+        "the camera selector is in a toolbar and clear of the play control");
       for (const auto& volume : layout.volumeButtons) {
         check(volume.valid() && noOverlap(button, volume),
           "playback camera and volume controls do not overlap");
@@ -604,7 +647,7 @@ void checkWorkspace() {
       "the player column stays on the client");
 
     D2dWorkspaceInput input;
-    input.timeline = timeline;
+    input.timeline = &timeline;
     input.playheadPlaybackTick = 2000;
     input.volumePercent = 40;
     input.muted = true;
@@ -709,9 +752,36 @@ void checkWorkspace() {
 
   // The banner is a control of its own: its buttons answer before the strip does.
   {
+    auto scopedTimeline = syntheticTimeline();
+    scopedTimeline.kills[0].attackerUserid = 10;
+    scopedTimeline.kills[1].victimUserid = 10;
+    scopedTimeline.kills[2].attackerUserid = 20;
+    D2dWorkspaceInput input;
+    input.timeline = &scopedTimeline;
+    input.playheadPlaybackTick = 2000;
+    input.followOnlyKills = true;
+    input.followedEntity = 1;
+    input.players = {{1, 2, 1, 125, 125, true, "alpha", 10},
+      {2, 3, 5, 125, 125, true, "beta", 20}};
+    const auto layout = tf2::native::computeWorkspaceLayout(940u, 640u, 1.0f);
+    D2dWorkspaceModel model;
+    tf2::native::composeWorkspace(input, layout, model);
+    check(model.strip.ticksRed == 1 && model.strip.ticksBlu == 1,
+      "the focused timeline includes the player's kill and death");
+    input.followedEntity = 2;
+    tf2::native::composeWorkspace(input, layout, model);
+    check(model.strip.ticksRed == 1 && model.strip.ticksBlu == 0,
+      "switching players filters the kill marks immediately");
+    input.followOnlyKills = false;
+    tf2::native::composeWorkspace(input, layout, model);
+    check(model.strip.ticksRed == 4 && model.strip.ticksBlu == 3,
+      "turning off the filter shows all kills");
+  }
+  {
     const auto layout = tf2::native::computeWorkspaceLayout(940u, 640u, 1.0f);
     D2dWorkspaceInput input;
-    input.timeline = syntheticTimeline();
+    const auto reviewTimeline = syntheticTimeline();
+    input.timeline = &reviewTimeline;
     input.playheadPlaybackTick = 2000;
     tf2::native::TimelineReviewView review;
     review.active = true;
@@ -824,7 +894,8 @@ void smokeCloseWindow(void*) {}
 // The workspace arm: the strip only exists once a timeline arrives, so this is
 // the reading that proves the shell asks for it and not just paints the bar.
 void smokeWorkspaceData(void*, tf2::native::D2dWorkspaceInput& input) {
-  input.timeline = syntheticTimeline();
+  static const auto timeline = syntheticTimeline();
+  input.timeline = &timeline;
   input.playheadPlaybackTick = 2000;
   input.followedEntity = 1;
   input.players = {
@@ -943,6 +1014,11 @@ bool runSmoke(const std::wstring& tfRoot) {
   callbacks.cancelImport = &smokeCancelImport;
   callbacks.closeWindow = &smokeCloseWindow;
   callbacks.activateRow = &smokeActivateRow;
+  callbacks.playDemo = [](void*) {
+    if (g_smokeSnapshot.screen == tf2::native::UiScreen::Opening) return false;
+    g_smokeSnapshot.screen = tf2::native::UiScreen::Player;
+    return true;
+  };
   callbacks.workspaceData = &smokeWorkspaceData;
   callbacks.seekTick = &smokeSeekTick;
   callbacks.followEntity = &smokeFollowEntity;
@@ -973,6 +1049,32 @@ bool runSmoke(const std::wstring& tfRoot) {
   // 2026-12-04 report was exactly a demo playing behind a launcher that stayed.
   check(runtime.stage() == tf2::native::ShellStage::Startup,
     "the empty shell sits on the launcher");
+  const auto launchLayout = tf2::native::computeStartupLayout(width, height,
+    static_cast<float>(GetDpiForWindow(window)) / 96.0f, 2u);
+  const auto& playDemo = launchLayout.playDemoButton;
+  const LPARAM playPoint = MAKELPARAM(static_cast<int>(playDemo.x + playDemo.w / 2),
+    static_cast<int>(playDemo.y + playDemo.h / 2));
+  auto clickPlayDemo = [&] {
+    runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, playPoint);
+    runtime.handleMessage(window, WM_LBUTTONUP, 0, playPoint);
+  };
+  g_smokeSnapshot.demoPath = L"D:/demos/one.dem";
+  g_smokeSnapshot.importStatus = tf2::native::ImportStatus::Indexing;
+  clickPlayDemo();
+  check(runtime.stage() == tf2::native::ShellStage::Startup,
+    "declining playback during analysis keeps the launcher open");
+  g_smokeSnapshot.screen = tf2::native::UiScreen::ImportReview;
+  g_smokeSnapshot.importStatus = tf2::native::ImportStatus::Complete;
+  check(runtime.stage() == tf2::native::ShellStage::Startup,
+    "analyzed demo waits on the results screen");
+  clickPlayDemo();
+  check(runtime.stage() == tf2::native::ShellStage::Workspace && !g_smokeSnapshot.playing,
+    "play demo with zero anomalies enters the workspace paused");
+  runtime.handleMessage(window, WM_KEYDOWN, VK_ESCAPE, 0);
+  clickPlayDemo();
+  check(runtime.stage() == tf2::native::ShellStage::Workspace,
+    "returning to results allows playing the same demo again");
+  runtime.handleMessage(window, WM_KEYDOWN, VK_ESCAPE, 0);
   g_smokeSnapshot.screen = tf2::native::UiScreen::Player;
   g_smokeSnapshot.demoPath = L"D:/demos/one.dem";
   g_smokeSnapshot.mapName = "ctf_2fort";

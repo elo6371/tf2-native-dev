@@ -194,6 +194,8 @@ struct RenderSettings {
   // the settings file already reads and writes, and because a control that only
   // existed as a command-line flag would not survive a restart.
   bool projectileTrajectory = false;
+  bool workspaceFollowOnlyKills = true;
+  bool showDamageNumbers = true;
   // "all players" (-1) or one player's entity index. There is no shared notion of
   // a "selected player" anywhere in this tree yet (measured: selectedPlayer /
   // selectedEntity / SelectPlayer are 0 hits across the integration tree and
@@ -582,9 +584,16 @@ struct ViewModelDrawRange {
   // at mesh-build time so the draw does not have to reach back into it.
   bool translucent = false;
   bool alphaTest = false;
+  std::string bluMaterialKey;
+  std::int32_t bluSlot = -1;
+  bool bluTranslucent = false;
+  bool bluAlphaTest = false;
 };
 
 struct ViewModelDrawState {
+  bool useBluSkin = false;
+  std::int32_t healingBeamOwner = -1;
+  std::array<float, 3> healingMuzzle{};
   bool enabled = false;
   float fov = 90.0f;
   bool leftHand = false;
@@ -1957,11 +1966,15 @@ public:
     float colour[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     float offsetY = 0.0f;
     bool playerName = false;
+    std::int32_t attackerEntity = -1;
   };
   void setSceneText(std::vector<SceneText> text) { sceneText_ = std::move(text); }
   void setSceneTextHiddenPlayers(std::int32_t primary, std::int32_t secondary) {
     sceneTextHiddenEntity_ = primary;
     sceneTextHiddenPane1_ = secondary;
+  }
+  void setSceneDamageObservers(std::int32_t primary, std::int32_t secondary) {
+    sceneDamageObservers_ = {primary, secondary};
   }
   // The T51 entry point is kept: each rect maps to a bordered Rect primitive, so
   // the existing import path and its readings keep working unchanged.
@@ -2033,7 +2046,8 @@ public:
   // through disjoint viewports -- the budget statement a second pane makes.
   // Pane 0 is the camera draw() uses; pane 1 is the state setPaneCameraOrbit
   // writes, and camera input never reaches it.
-  bool drawSplit(float clearRed, float clearGreen, float clearBlue);
+  bool drawSplit(float clearRed, float clearGreen, float clearBlue,
+                 const RECT* sceneViewport = nullptr, float splitFraction = 0.5f);
   // Pane 1's camera: orbit pose only. paneCameras_[0], by contrast, is refreshed
   // from the orbit/observer members at the start of every frame, so the
   // single-pane camera stays the one source of truth for pane 0.
@@ -2270,7 +2284,7 @@ public:
   // by the window. Passing 0,0 keeps the window aspect (the pre-split behaviour
   // for any caller that has no pane to name).
   bool drawViewModel(std::uint32_t viewportWidth = 0u,
-    std::uint32_t viewportHeight = 0u);
+    std::uint32_t viewportHeight = 0u, const DirectX::XMFLOAT4X4* gameplayFxWorldMvp = nullptr);
   std::size_t viewModelDrawCount() const { return viewModelDrawCount_; }
   std::size_t viewModelDrawCallCount() const { return viewModelDrawCallCount_; }
   std::size_t viewModelVertexCount() const { return viewModelVertexCount_; }
@@ -2922,7 +2936,8 @@ private:
   Microsoft::WRL::ComPtr<ID3D11InputLayout> gameplayFxInputLayout_;
   Microsoft::WRL::ComPtr<ID3D11Buffer> gameplayFxVertexBuffer_;
   std::size_t gameplayFxVertexCapacity_ = 0;
-  bool drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp);
+  bool drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
+    const DirectX::XMFLOAT2* viewModelMuzzleNdc = nullptr);
   bool drawBulletTracerPass(const DirectX::XMFLOAT4X4& mvp);
   UINT overlayLineVertexCount_ = 0;
   UINT overlayLineStartByDepth_[2] = {0, 0};
@@ -3687,6 +3702,7 @@ private:
   std::vector<SceneText> sceneText_;
   std::int32_t sceneTextHiddenEntity_ = -1;
   std::int32_t sceneTextHiddenPane1_ = -1;
+  std::array<std::int32_t, 2> sceneDamageObservers_{0, 0};
   std::vector<HudPrimitive> projectedSceneText_;
   bool hudEnabled_ = false;
   std::size_t hudDrawnRects_ = 0;

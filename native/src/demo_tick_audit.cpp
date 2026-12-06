@@ -824,6 +824,10 @@ void DemoTickAuditCapture::notePlayerWrite(std::int32_t entity, std::int32_t tic
   spans.push_back(span);
 }
 
+void DemoTickAuditCapture::resetMotionEntity(std::int32_t entity) {
+  if (motionCensusEnabled_) motionState_.erase(entity);
+}
+
 void DemoTickAuditCapture::settleMotion() {
   for (const std::int32_t entity : motionTouched_) {
     const auto found = motionState_.find(entity);
@@ -876,7 +880,8 @@ void DemoTickAuditCapture::recordMotion(bool turn, std::int32_t entity, std::int
   sample.sinceLife = ago(state.lifeTick);
   sample.sinceTeleport = ago(state.teleTick);
   sample.sinceTeam = ago(state.teamTick);
-  sample.excluded = guarded(sample.sinceLife) || guarded(sample.sinceTeleport) || guarded(sample.sinceTeam);
+  sample.excluded = (state.haveLife && state.life != 0)
+    || guarded(sample.sinceLife) || guarded(sample.sinceTeleport) || guarded(sample.sinceTeam);
   if (turn) {
     ++census.turnSamples;
     ++census.turnDt[motionDtBucket(dt)];

@@ -463,7 +463,7 @@ struct LayoutPanel {
   std::string reason = "not-placed";
 };
 
-LayoutPanel placeMinimap(int clientW, int clientH) {
+LayoutPanel placeMinimap(int clientW, int clientH, const RECT& sceneViewport) {
   LayoutPanel panel;
   if (clientW <= 0 || clientH <= 0) { panel.reason = "no-client"; return panel; }
   // Clamp, never crash: a window narrower than the panel shrinks the panel to
@@ -472,13 +472,17 @@ LayoutPanel placeMinimap(int clientW, int clientH) {
   int side = kPanelSide;
   if (clientW - 2 * kMargin < side) side = clientW - 2 * kMargin;
   if (clientH - 2 * kMargin < side) side = clientH - 2 * kMargin;
+  const LONG sceneWidth = sceneViewport.right - sceneViewport.left;
+  const LONG sceneHeight = sceneViewport.bottom - sceneViewport.top;
+  const bool centered = sceneWidth > 0 && sceneHeight > 0;
+  if (centered) side = static_cast<int>((std::min)(sceneWidth, sceneHeight)) * 4 / 5;
   if (side < kMinPanel) { panel.reason = "panel-too-small"; return panel; }
   panel.side = side;
   // BOTTOM-right since the 2026-11-17 alignment change: the top-right corner
   // belongs to the BLU roster now (both rosters share y). Old pin: y = kMargin
   // at the top-right; new pin: y = clientH - kMargin - side. Same 12px margin.
-  panel.x = clientW - kMargin - side;
-  panel.y = clientH - kMargin - side;
+  panel.x = centered ? sceneViewport.left + (sceneWidth - side) / 2 : clientW - kMargin - side;
+  panel.y = centered ? sceneViewport.top + (sceneHeight - side) / 2 : clientH - kMargin - side;
   panel.mapX = panel.x + kBorder + kMapInset;
   panel.mapY = panel.y + kBorder + kMapInset;
   panel.mapSide = side - 2 * (kBorder + kMapInset);
@@ -645,7 +649,7 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
   draw.screenSide = 0;
   draw.reason = "no-client";
   if (clientW <= 0 || clientH <= 0) return draw;
-  const LayoutPanel panel = placeMinimap(clientW, clientH);
+  const LayoutPanel panel = placeMinimap(clientW, clientH, input.sceneViewport);
   draw.screenX = panel.x;
   draw.screenY = panel.y;
   draw.screenSide = panel.side;
@@ -696,8 +700,10 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
   // one team has fewer players (the user asked for the two sides to line up).
   // Each panel still draws only its own rows; the extra slots are background.
   const int commonRows = static_cast<int>(std::max(red.size(), blu.size()));
-  const TeamRect redRect = placeTeam(false, clientW, clientH, commonRows);
-  const TeamRect bluRect = placeTeam(true, clientW, clientH, commonRows);
+  const bool centered = input.sceneViewport.right > input.sceneViewport.left
+    && input.sceneViewport.bottom > input.sceneViewport.top;
+  const TeamRect redRect = centered ? TeamRect{} : placeTeam(false, clientW, clientH, commonRows);
+  const TeamRect bluRect = centered ? TeamRect{} : placeTeam(true, clientW, clientH, commonRows);
   draw.redX = redRect.x;
   draw.redY = redRect.y;
   draw.redW = redRect.w;

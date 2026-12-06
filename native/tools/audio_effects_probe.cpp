@@ -444,6 +444,31 @@ int runPlayerFaultSelfTest() {
     checks.check(scheduler.activeVoiceCount() == 0, "live-recovered");
   }
 
+  {
+    g_fake.clear();
+    AudioEventScheduler scheduler;
+    scheduler.setResolver([](const std::string&, WavPcmData& out) { out = tinyWav(); return true; });
+    SoundEventTimeline timeline;
+    for (std::int32_t tick = 1; tick <= 10; ++tick) {
+      scheduleGameplaySound(timeline, soundAt(tick, "weapons/rocket_shoot.wav", 0.0f), 10.0);
+    }
+    timeline.sortByTick();
+    scheduler.reset(0);
+    scheduler.advance(timeline, 8);
+    g_fake.close.results = {WAVERR_STILLPLAYING};
+    scheduler.reset(8);
+    checks.check(scheduler.stuckVoiceCount() == 8, "pool-all-voices-stuck");
+    g_fake.close.results.clear();
+    scheduler.advance(timeline, 9);
+    checks.check(scheduler.stats().eventsPlayed == 1 && scheduler.stuckVoiceCount() == 7,
+      "pool-recovers-next-sound");
+    const auto closes = g_fake.closes;
+    scheduler.advance(timeline, 10);
+    checks.check(scheduler.stats().eventsPlayed == 2 && g_fake.closes == closes + 1,
+      "pool-reuses-recovered-voice");
+    scheduler.stop();
+  }
+
   // S9: the destructor is the last cleanup opportunity. If close still refuses,
   // the buffer is deliberately kept -- freeing it would hand the device memory
   // the process is about to return to the allocator -- and counted. This runs
@@ -733,10 +758,30 @@ int main(int argc, char** argv) {
   states[2].properties["m_flChargeLevel"] = charge;
   const PlaybackHudState viewed = readPlaybackHud(states, 2);
   const PlaybackHudState absent = readPlaybackHud(states, -1);
+  EntityPropertyValue activeWeapon = clip;
+  activeWeapon.intValue = (4 << 11) | 3;
+  states[2].properties["m_hActiveWeapon"] = activeWeapon;
+  states[3].classId = 10;
+  clip.intValue = 3;
+  states[3].properties["weapon.m_iClip1"] = clip;
+  auto ammoType = clip;
+  ammoType.intValue = 1;
+  states[3].properties["weapon.m_iPrimaryAmmoType"] = ammoType;
+  auto ammoCount = clip;
+  ammoCount.intValue = 32;
+  states[2].properties["local.m_iAmmo.001"] = ammoCount;
+  const PlaybackHudState equipped = readPlaybackHud(states, 2);
+  states[3].properties["weapon.m_iClip1"].intValue = -1;
+  const PlaybackHudState clipless = readPlaybackHud(states, 2);
+  states[3].classId = -1;
+  const PlaybackHudState weaponMissing = readPlaybackHud(states, 2);
   const bool hud = viewed.healthKnown && viewed.health == 125 && viewed.teamKnown && viewed.team == 2
     && viewed.classKnown && viewed.playerClass == 3 && viewed.clipKnown && viewed.clip == 6
     && viewed.uberKnown && viewed.uberCharge == 0.25f
-    && !absent.healthKnown && !absent.teamKnown && !absent.uberKnown;
+    && !absent.healthKnown && !absent.teamKnown && !absent.uberKnown
+    && equipped.clipKnown && equipped.clip == 3 && equipped.reserveAmmoKnown
+    && equipped.reserveAmmo == 32 && !clipless.clipKnown && clipless.reserveAmmoKnown
+    && clipless.reserveAmmo == 32 && !weaponMissing.clipKnown && !weaponMissing.reserveAmmoKnown;
 
   TempEntityEvent particle;
   particle.className = "CTETFParticleEffect";

@@ -30,12 +30,13 @@ namespace {
 // only thing added here is the vectors-only filter readVectorProperty applies.
 const EntityPropertyValue* findRankedProperty(const EntityState& state, const char* suffix,
                                               bool vectorsOnly) {
-  const std::vector<PropertyCandidate> ranked = rankPropertyCandidates(state, suffix);
+  if (!vectorsOnly) return findPropertyCandidate(state, suffix);
+  const auto ranked = rankPropertyCandidates(state, suffix);
   for (const PropertyCandidate& candidate : ranked) {
     const auto entry = state.properties.find(candidate.name);
     if (entry == state.properties.end()) continue;
     const SendPropType type = entry->second.type;
-    if (vectorsOnly && type != SendPropType::Vector && type != SendPropType::VectorXY) {
+    if (type != SendPropType::Vector && type != SendPropType::VectorXY) {
       continue;
     }
     return &entry->second;

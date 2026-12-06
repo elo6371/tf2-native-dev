@@ -314,13 +314,13 @@ ViewModelRequest buildRequest(const AssetRoot& root, const std::string& path,
   if (candidate.resolution == ModelAssetResolution::FoundLoose) {
     inspection = ModelLoader::inspect(candidate.looseMdl);
   } else {
-    VpkArchive archive;
-    std::string error;
-    if (candidate.vpkArchives.size() != 1 || !archive.open(candidate.vpkArchives.front(), &error)) {
-      request.reason = error.empty() ? "viewmodel archive did not open" : error;
+    const auto* archive = candidate.vpkArchives.size() == 1
+      ? root.archives().find(candidate.vpkArchives.front()) : nullptr;
+    if (!archive) {
+      request.reason = "viewmodel archive did not open";
       return request;
     }
-    inspection = ModelLoader::inspectVpk(archive, request.path);
+    inspection = ModelLoader::inspectVpk(*archive, request.path);
   }
   if (!inspection.mdl.signatureValid || !inspection.metadata.valid) {
     request.reason = "viewmodel MDL is missing or invalid";
@@ -329,6 +329,7 @@ ViewModelRequest buildRequest(const AssetRoot& root, const std::string& path,
 
   fillResources(inspection, request.resources);
   request.bones = inspection.metadata.bones;
+  request.skinFamilies = inspection.metadata.skinFamilies;
   request.sequenceLabels.reserve(inspection.metadata.sequences.size());
   for (const auto& sequence : inspection.metadata.sequences) request.sequenceLabels.push_back(sequence.label);
 

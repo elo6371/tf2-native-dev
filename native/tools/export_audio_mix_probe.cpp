@@ -468,7 +468,16 @@ int fail(const std::string& detail, int code = 1) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int wmain(int argc, wchar_t** wideArgs) {
+  std::vector<std::string> utf8Args;
+  std::vector<char*> arguments;
+  utf8Args.reserve(argc);
+  arguments.reserve(argc);
+  for (int index = 0; index < argc; ++index) {
+    utf8Args.push_back(std::filesystem::path(wideArgs[index]).u8string());
+  }
+  for (auto& arg : utf8Args) arguments.push_back(arg.data());
+  char** argv = arguments.data();
   Options opts;
   std::string usageError;
   if (!parseArgs(argc, argv, opts, usageError)) {
@@ -498,7 +507,7 @@ int main(int argc, char** argv) {
   const std::size_t outFrames = static_cast<std::size_t>(requestedFrames);
   const std::size_t outByteCount = outFrames * static_cast<std::size_t>(opts.channels) * 2u;
 
-  const std::filesystem::path demoPath(opts.demoPath);
+  const auto demoPath = std::filesystem::u8path(opts.demoPath);
   std::error_code ec;
   if (!std::filesystem::is_regular_file(demoPath, ec)) {
     return fail("demo not found: " + opts.demoPath);
@@ -528,7 +537,7 @@ int main(int argc, char** argv) {
   std::string archiveDetail;
   for (const char* name : kProductArchiveNames) {
     auto archive = std::make_unique<VpkArchive>();
-    const std::filesystem::path path = std::filesystem::path(opts.tfDir) / name;
+    const auto path = std::filesystem::u8path(opts.tfDir) / name;
     std::string error;
     if (archive->open(path, &error)) {
       archives.push_back(std::move(archive));
@@ -700,13 +709,14 @@ int main(int argc, char** argv) {
   sha.update(out.data(), out.size());
   const std::string digest = sha.finishHex();
 
-  std::ofstream file(opts.outPath, std::ios::binary | std::ios::trunc);
+  const auto outputPath = std::filesystem::u8path(opts.outPath);
+  std::ofstream file(outputPath, std::ios::binary | std::ios::trunc);
   if (!file) return fail("cannot open output: " + opts.outPath);
   file.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
   file.close();
   if (!file) return fail("write failed: " + opts.outPath);
   std::error_code sizeEc;
-  const std::uintmax_t onDisk = std::filesystem::file_size(opts.outPath, sizeEc);
+  const std::uintmax_t onDisk = std::filesystem::file_size(outputPath, sizeEc);
   if (sizeEc || onDisk != outByteCount) {
     return fail("output size mismatch: wrote " + std::to_string(onDisk) + " bytes, expected "
                 + std::to_string(outByteCount));

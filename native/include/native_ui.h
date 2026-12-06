@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace tf2::native {
@@ -362,6 +363,9 @@ struct UiSnapshot {
   bool exportAvailable = false;
   ImportStatus importStatus = ImportStatus::Idle;
   unsigned importProgress = 0;
+  bool preparingPlayback = false;
+  bool analyzeMatch = false;
+  bool skipMotionAnalysis = false;
   UiMotionAnalysis motionAnalysis;
   UiIntegritySummary integrity;
   std::vector<UiPlayerName> playerNames;
@@ -419,6 +423,8 @@ public:
   // I3: the analysis screen's numbers. Set once per load by the product, which owns the
   // scan; the shell only renders it, so the UI never decides what counts as an anomaly.
   void setMotionAnalysis(const UiMotionAnalysis& analysis);
+  const DemoHeader& demoHeader() const { return header_; }
+  DemoIndex takeDemoIndex() { return std::move(index_); }
   // D2D step 3: the startup window's integrity line and the name join for its
   // anomaly rows. Both are projections of the same scan the product just ran.
   void setIntegritySummary(const UiIntegritySummary& summary);
@@ -428,7 +434,7 @@ public:
   // already reads ImportStatus/importProgress every frame.
   void setImportState(ImportStatus status, unsigned progress);
 
-  UiSnapshot snapshot() const;
+  UiSnapshot snapshot(bool includeAnalysisDetails = true) const;
 
 private:
   void refreshResourceState();

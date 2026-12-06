@@ -469,7 +469,7 @@ void NativeUiController::refreshResourceState() {
   if (!bspAvailable_) ++missingResourceCount_;
 }
 
-UiSnapshot NativeUiController::snapshot() const {
+UiSnapshot NativeUiController::snapshot(bool includeAnalysisDetails) const {
   UiSnapshot result;
   result.screen = screen_;
   result.demoPath = demoPath_;
@@ -500,9 +500,11 @@ UiSnapshot NativeUiController::snapshot() const {
   result.dpiScale = static_cast<float>(dpi_) / 96.0f;
   result.recentDemos = settings_.recentDemos;
   result.tfRoot = settings_.tfRoot;
-  result.motionAnalysis = motionAnalysis_;
+  if (includeAnalysisDetails) {
+    result.motionAnalysis = motionAnalysis_;
+    result.playerNames = playerNames_;
+  }
   result.integrity = integrity_;
-  result.playerNames = playerNames_;
   return result;
 }
 

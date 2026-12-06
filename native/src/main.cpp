@@ -1,4 +1,5 @@
 #include "native_renderer.h"
+#include "launcher_surface.h"
 // T105 B: std::function carries the tile-fill reading's downscale so the check
 // runs the same lambda the fetch used rather than a copy of it.
 #include <functional>
@@ -203,6 +204,8 @@ const char* g_d2dShellModeReason = "d2d-default";
 DemoSession* g_d2dDemoSession = nullptr;
 bool g_d2dRelaunchAudioDisabled = false;
 bool g_d2dRelaunchLowMemory = false;
+bool g_d2dBroadcastEnabled = false;
+std::string g_demoBroadcaster;
 std::vector<std::filesystem::path> g_d2dTfCandidates;
 std::filesystem::path g_d2dRequestedTfRoot;
 std::filesystem::path g_d2dFallbackTfRoot;
@@ -584,6 +587,8 @@ std::int32_t choosePlayerAnimationSequence(
 bool g_orbiting = false;
 bool g_workspaceFreeDrag = false;
 bool g_workspaceCameraEnabled = false;
+bool g_workspaceFollowOverride = false;
+std::int32_t g_workspaceViewModelOwner = -1;
 struct WorkspaceCameraPose {
   float eye[3]{};
   float pitch = 0.0f;
@@ -591,6 +596,10 @@ struct WorkspaceCameraPose {
   bool valid = false;
 };
 WorkspaceCameraPose g_workspaceFreeCamera;
+WorkspaceCameraPose g_workspaceDeathCamera;
+enum class WorkspaceDeathView { Killer = 1, Teammate, Hold };
+WorkspaceDeathView g_workspaceDeathView = WorkspaceDeathView::Killer;
+std::vector<tf2::native::D2dPlayerRow> g_workspacePlayerRows;
 float g_workspaceDemoAngles[2]{};
 POINT g_lastMouse{};
 
@@ -771,6 +780,8 @@ tf2::native::CameraMode g_frameAppliedCameraMode = tf2::native::CameraMode::Firs
 // g_paneSplit is true -- which is what keeps the single-pane path the same code
 // it was.
 bool g_paneSplit = false;
+bool g_workspaceSplitDrag = false;
+float g_workspaceSplitFraction = 0.5f;
 std::uint32_t g_activePane = 0;
 // Pane 1's own camera mode, its applied-mode latch and its follow director. The
 // pane starts in FreeLook (set where paneSplit is declared) so a split opens
@@ -1932,7 +1943,8 @@ void firstPersonGate(tf2::native::Renderer& renderer) {
   if (!tf2::native::main_internal::g_cliFirstPerson) return;
   const bool standsInPlayer = !g_debugCamera
     && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
-    && g_spectateCameraHiddenEntity >= 0;
+    && g_spectateCameraHiddenEntity >= 0
+    && (!g_workspaceCameraEnabled || g_workspaceViewModelOwner == g_spectateCameraHiddenEntity);
   const tf2::native::ViewModelDrawState& current = renderer.viewModelState();
   if (!standsInPlayer) {
     // Whatever the scene put there since the last frame is the state to give back
@@ -3041,6 +3053,16 @@ static bool g_windowSizePinned = false;
 // unqualified name in the rest of that block then resolves against the empty inner
 // one (C2039 on logsPanelLayout, paneForClientX, UiCommand, ...).
 static HWND g_productWindow = nullptr;
+enum class LauncherLoad { Inactive, ChooseDemo, Selected, Analyzing, Results, Preparing };
+LauncherLoad g_launcherLoad = LauncherLoad::Inactive;
+std::filesystem::path g_launcherDemo;
+unsigned g_launcherProgress = 0;
+std::string g_launcherError;
+bool g_launcherSkipAnalysis = false;
+bool g_launcherAnalyzeMatch = true;
+tf2::native::DemoMatchStats g_launcherMatchStats;
+std::vector<tf2::native::MatchTimelineKill> g_launcherPlaybackKills;
+int g_launcherSelection = -2;  // -2 waits, -1 plays from the beginning.
 
 // D2D step 2 (owner 2026-12-03): the startup window is 940x640 logical DIPs,
 // scaled to the monitor DPI and centred, unless --window-size / the environment
@@ -3074,8 +3096,33 @@ static void applyD2dStartupWindowSize(HWND window) {
 // performs goes through an existing product path (chooseDemoFile/openDemo,
 // openRecentDemo, cancelImport, WM_CLOSE).
 tf2::native::UiSnapshot d2dSnapshotCallback(void*) {
+  const bool launcherVisible = g_d2dRuntime.stage() == tf2::native::ShellStage::Startup;
   tf2::native::UiSnapshot snapshot = g_nativeUi
-    ? g_nativeUi->snapshot() : tf2::native::UiSnapshot{};
+    ? g_nativeUi->snapshot(launcherVisible) : tf2::native::UiSnapshot{};
+  snapshot.analyzeMatch = g_launcherAnalyzeMatch;
+  snapshot.skipMotionAnalysis = g_launcherSkipAnalysis;
+  if (g_launcherLoad == LauncherLoad::Selected) {
+    snapshot.demoPath = g_launcherDemo;
+    snapshot.motionAnalysis = {};
+    snapshot.mapName.clear();
+    snapshot.recordingType.clear();
+    snapshot.ticks = 0;
+    snapshot.screen = tf2::native::UiScreen::Opening;
+    snapshot.importStatus = tf2::native::ImportStatus::Idle;
+  }
+  if (g_launcherLoad == LauncherLoad::Analyzing || g_launcherLoad == LauncherLoad::Preparing) {
+    snapshot.screen = tf2::native::UiScreen::Opening;
+    snapshot.demoPath = g_launcherDemo;
+    snapshot.importStatus = tf2::native::ImportStatus::Indexing;
+    snapshot.importProgress = g_launcherProgress;
+    snapshot.motionAnalysis = {};
+    snapshot.integrity = {};
+    snapshot.preparingPlayback = g_launcherLoad == LauncherLoad::Preparing || g_launcherSkipAnalysis;
+  }
+  if (!g_launcherError.empty() && g_launcherLoad == LauncherLoad::ChooseDemo) {
+    snapshot.screen = tf2::native::UiScreen::Error;
+    snapshot.error = g_launcherError;
+  }
   // The workspace bar reports the transport the frame loop actually moves. The
   // controller's own tick only follows the HUD shell, which D2D does not run.
   if (g_playback.enabled) {
@@ -3087,15 +3134,24 @@ tf2::native::UiSnapshot d2dSnapshotCallback(void*) {
   return snapshot;
 }
 
-// D2D step 3: one open path for the startup window. It runs the product's
-// existing analysis session -- the same openDemoSession call wWinMain makes for
-// --demo -- with the scan armed, so the anomaly rows, integrity line and name
-// join all come from the one scan the legacy startup path already runs. The
-// import is synchronous on this thread: the existing controller has no
-// pollImport() call site, and a worker would need the product's globals that
-// this path is committing.
+// Relaunch through the normal map and model loader, with an analysis review
+// before the workspace is opened.
 bool d2dOpenDemoPath(std::filesystem::path path) {
   if (path.empty()) return false;
+  if (g_launcherLoad == LauncherLoad::Analyzing || g_launcherLoad == LauncherLoad::Preparing) return false;
+  if (g_launcherLoad == LauncherLoad::ChooseDemo || g_launcherLoad == LauncherLoad::Selected
+      || g_launcherLoad == LauncherLoad::Results) {
+    if (g_launcherLoad == LauncherLoad::Results && path == g_launcherDemo) return true;
+    g_launcherDemo = std::move(path);
+    g_launcherError.clear();
+    g_launcherMatchStats = {};
+    g_launcherPlaybackKills.clear();
+    g_launcherProgress = 0;
+    g_launcherSkipAnalysis = false;
+    g_launcherSelection = -2;
+    g_launcherLoad = LauncherLoad::Analyzing;
+    return true;
+  }
   // Owner 2026-12-03: opening a recording from the launcher must show the same
   // picture as `--demo`, because that is the only path that loads the map, the
   // entity models and the weapon. Opening the session in place bound the
@@ -3112,7 +3168,7 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
   commandLine.reserve(MAX_PATH + path.wstring().size() + 32);
   commandLine += L'"';
   commandLine += modulePath;
-  commandLine += L"\" --demo \"";
+  commandLine += L"\" --launcher-import --demo \"";
   commandLine += path.wstring();
   // No --ui-shell-d2d here: D2D is the default since 2026-12-04, so a relaunch
   // that re-stated it would keep the launcher coupled to a switch the product no
@@ -3125,6 +3181,7 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
   }
   if (g_d2dRelaunchAudioDisabled) commandLine += L" --audio-disabled";
   if (g_d2dRelaunchLowMemory) commandLine += L" --quality low-memory";
+  if (g_d2dBroadcastEnabled) commandLine += L" --hud-broadcast";
   if (tf2::native::main_internal::g_cliProjectileModels) commandLine += L" --projectile-models on";
   if (tf2::native::main_internal::g_cliDeathVisibility) commandLine += L" --death-visibility on";
   if (tf2::native::main_internal::g_cliHideRagdolls) commandLine += L" --hide-ragdolls on";
@@ -3150,24 +3207,59 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
 
 void d2dOpenFileCallback(void*) {
   if (!g_nativeUi || !g_productWindow) return;
+  if (g_launcherLoad == LauncherLoad::Analyzing || g_launcherLoad == LauncherLoad::Preparing) return;
   std::filesystem::path path;
   if (chooseDemoFile(g_productWindow, path)) (void)d2dOpenDemoPath(path);
 }
 
 void d2dOpenRecentCallback(void*, std::size_t index) {
   if (!g_nativeUi) return;
-  // Use the same synchronous analysis path as the Open button and WM_DROPFILES.
-  // openRecentDemo() starts the controller's import worker, and the product has
-  // no pollImport() call site, so a D2D click must not leave the startup screen
-  // waiting on a worker nobody joins.
   const auto& recent = g_nativeUi->settings().recentDemos;
   if (index < recent.size()) (void)d2dOpenDemoPath(recent[index]);
 }
 
-// D2D step 3: an anomaly row click is the legacy I3b action, unchanged:
-// activateResultRow picks the row, JumpTicks seeks start-200, SetPaused(false)
-// plays, and a teleport/turn also becomes the followed entity. The shell enters
-// the workspace only on an accepted seek.
+void d2dSelectRecentCallback(void*, std::size_t index) {
+  if (!g_nativeUi || g_launcherLoad == LauncherLoad::Inactive
+      || g_launcherLoad == LauncherLoad::Analyzing || g_launcherLoad == LauncherLoad::Preparing) return;
+  const auto& recent = g_nativeUi->settings().recentDemos;
+  if (index >= recent.size() || (recent[index] == g_launcherDemo
+      && g_launcherLoad != LauncherLoad::ChooseDemo)) return;
+  g_launcherDemo = recent[index];
+  g_launcherMatchStats = {};
+  g_launcherProgress = 0;
+  g_launcherSkipAnalysis = false;
+  g_launcherLoad = LauncherLoad::Selected;
+}
+
+bool d2dPlayDemoCallback(void*) {
+  if (g_launcherLoad == LauncherLoad::Selected || g_launcherLoad == LauncherLoad::Analyzing) {
+    if (g_launcherSkipAnalysis) return false;
+    const int choice = MessageBoxW(g_productWindow,
+      L"此录像尚未分析完成。直接播放将跳过异常和对局数据分析。", L"直接播放 Demo",
+      MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
+    traceFmt("analysis: launcher skip confirmed=%d", choice == IDYES ? 1 : 0);
+    if (choice == IDYES) {
+      g_launcherSkipAnalysis = true;
+      g_launcherSelection = -1;
+      g_launcherLoad = LauncherLoad::Analyzing;
+    }
+    return false;
+  }
+  if (g_launcherLoad == LauncherLoad::Results) {
+    g_launcherSelection = -1;
+    return false;  // The renderer opens the workspace once the map is ready.
+  }
+  if (!g_nativeUi || !g_playback.enabled) return false;
+  const auto snapshot = g_nativeUi->snapshot();
+  if (snapshot.screen == tf2::native::UiScreen::ImportReview
+      && !g_nativeUi->confirmImport()) return false;
+  traceFmt("analysis: launcher play requested tick=%d paused=%d",
+    static_cast<int>(g_playback.tick), g_playback.paused ? 1 : 0);
+  return snapshot.screen == tf2::native::UiScreen::ImportReview
+    || snapshot.screen == tf2::native::UiScreen::Player;
+}
+
+// The results page enters the workspace at the anomaly's first playback tick.
 bool d2dActivateRowCallback(void*, std::size_t index) {
   if (!g_nativeUi) return false;
   const tf2::native::UiResultActivation activation =
@@ -3177,11 +3269,15 @@ bool d2dActivateRowCallback(void*, std::size_t index) {
       g_analysisResultRows.size());
     return false;
   }
+  if (g_launcherLoad == LauncherLoad::Results) {
+    g_launcherSelection = static_cast<int>(index);
+    return false;
+  }
   // The analysis projection already converted the detector's SERVER ticks to
   // playback ticks (firstDataNetTick - firstDataEntryTick), so the row arithmetic
   // is in the transport's range. Subtracting an offset again would double-convert
   // and clamp every click to endTick.
-  std::int32_t seekTick = activation.row.seekTick;
+  std::int32_t seekTick = activation.row.startTick;
   const std::int32_t lastTick = (std::max)(std::int32_t(0), g_playback.endTick);
   seekTick = (std::max)(std::int32_t(0), (std::min)(seekTick, lastTick));
   tf2::native::PlaybackRequest seek;
@@ -3189,14 +3285,15 @@ bool d2dActivateRowCallback(void*, std::size_t index) {
   seek.tick = seekTick;
   seek.source = "d2d-results";
   const tf2::native::PlaybackResult seekResult = applyPlaybackRequest(seek);
-  tf2::native::PlaybackRequest resume;
-  resume.kind = tf2::native::PlaybackRequestKind::SetPaused;
-  resume.paused = false;
-  resume.source = "d2d-results";
-  const tf2::native::PlaybackResult resumeResult = applyPlaybackRequest(resume);
   const bool seekAccepted =
     seekResult.status == tf2::native::PlaybackRequestStatus::Applied
     || seekResult.status == tf2::native::PlaybackRequestStatus::SameTick;
+  if (!seekAccepted) return false;
+  tf2::native::PlaybackRequest pause;
+  pause.kind = tf2::native::PlaybackRequestKind::SetPaused;
+  pause.paused = true;
+  pause.source = "d2d-results";
+  applyPlaybackRequest(pause);
   if (activation.row.switchesPlayer && activation.row.entity >= 0) {
     g_spectateManualTarget = activation.row.entity;
   }
@@ -3209,7 +3306,7 @@ bool d2dActivateRowCallback(void*, std::size_t index) {
     tf2::native::uiMotionAnomalyKindName(activation.row.kind),
     static_cast<int>(activation.row.entity), activation.row.switchesPlayer ? 1 : 0,
     seekAccepted ? 1 : 0,
-    resumeResult.status == tf2::native::PlaybackRequestStatus::Applied ? 1 : 0,
+    g_playback.paused ? 0 : 1,
     static_cast<int>(g_playback.tick));
   return seekAccepted;
 }
@@ -3218,39 +3315,37 @@ bool d2dActivateRowCallback(void*, std::size_t index) {
 // player column are composed by the pure timeline composers in the shell; this is
 // where the product hands over what they need, from the same state the HUD uses.
 void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
-  input.cameraMode = g_cameraMode.mode();
+  input.broadcaster = g_demoBroadcaster;
+  input.broadcastEnabled = g_d2dBroadcastEnabled;
+  input.mapOpen = tf2::native::mapOverviewOpen();
+  input.splitEnabled = g_paneSplit && g_renderer
+    && g_renderer->paneLayout() == tf2::native::PaneLayout::Split;
+  input.splitFraction = g_workspaceSplitFraction;
+  input.cameraMode = g_paneSplit && g_activePane == 1u
+    ? g_pane1CameraMode.mode() : g_cameraMode.mode();
   input.outlineEnabled = g_overlayToggle.enabled();
   input.stackDamageNumbers = g_stackDamageNumbers;
   if (g_nativeUi) {
     input.volumePercent = static_cast<int>(g_nativeUi->volume() * 100.0f + 0.5f);
     input.muted = g_nativeUi->muted();
   }
-  input.timeline = tf2::native::main_internal::uiShellMatchTimeline();
-  input.anomalies = tf2::native::main_internal::hudTimelineAnomalies();
-  input.focus = tf2::native::main_internal::hudTimelineFocus();
-  input.view = tf2::native::main_internal::hudTimelineView();
-  input.review = g_timelineReview.view();
+  if (!g_launcherSkipAnalysis) {
+    input.timeline = &tf2::native::main_internal::uiShellMatchTimeline();
+    input.anomalies = tf2::native::main_internal::hudTimelineAnomalies();
+    input.focus = tf2::native::main_internal::hudTimelineFocus();
+    input.view = tf2::native::main_internal::hudTimelineView();
+    input.review = g_timelineReview.view();
+  }
   // The strip and the review both count server ticks; playback runs on entry ticks.
   // The composer is handed the playback tick and adds this back, exactly as
   // hudTimelineHitTest() does for the HUD's own clicks.
   input.playheadPlaybackTick = g_playback.tick;
-  input.followedEntity = g_spectateDirector.focusValid()
-    ? g_spectateDirector.targetIndex()
-    : (g_spectateManualTarget >= 0 ? g_spectateManualTarget : -1);
-  input.players.clear();
-  const tf2::native::UiSnapshot snapshot = d2dSnapshotCallback(nullptr);
-  input.players.reserve(snapshot.playerNames.size());
-  for (const tf2::native::UiPlayerName& player : snapshot.playerNames) {
-    tf2::native::D2dPlayerRow row;
-    row.entity = player.entity;
-    row.team = player.team;
-    row.cls = player.cls;
-    row.health = player.health;
-    row.maxHealth = player.maxHealth;
-    row.alive = player.alive;
-    row.name = player.name;
-    input.players.push_back(row);
-  }
+  input.followedEntity = g_paneSplit && g_activePane == 1u ? g_pane1Director.targetIndex()
+    : (g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
+      ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateDirector.targetIndex());
+  if (input.cameraMode == tf2::native::CameraMode::FreeLook) input.followedEntity = -1;
+  input.followOnlyKills = g_renderer && g_renderer->settings().workspaceFollowOnlyKills;
+  input.players = g_workspacePlayerRows;
 }
 
 bool d2dSeekTickCallback(void*, std::int32_t playbackTick) {
@@ -3272,7 +3367,8 @@ bool d2dSeekTickCallback(void*, std::int32_t playbackTick) {
 }
 
 void d2dSetCameraModeCallback(void*, tf2::native::CameraMode mode) {
-  g_cameraMode.setMode(mode);
+  if (g_paneSplit && g_activePane == 1u) g_pane1CameraMode.setMode(mode);
+  else g_cameraMode.setMode(mode);
 }
 
 void d2dToggleOutlineCallback(void*) {
@@ -3329,8 +3425,9 @@ void d2dFollowEntityCallback(void*, std::int32_t entity) {
   if (entity < 0) return;
   // The frame loop consumes this and calls pickManual() on the director, which is
   // the same path a result-row click takes.
-  g_spectateManualTarget = entity;
-  traceFmt("workspace: d2d follow entity=%d", static_cast<int>(entity));
+  if (g_paneSplit && g_activePane == 1u) g_pane1PendingPick = entity;
+  else g_spectateManualTarget = entity;
+  traceFmt("workspace: d2d follow entity=%d pane=%u", static_cast<int>(entity), g_activePane);
 }
 
 void d2dReviewActionCallback(void*, int button) {
@@ -3369,6 +3466,7 @@ void d2dToggleReviewCallback(void*) {
 }
 
 void d2dCancelImportCallback(void*) {
+  if (g_launcherLoad == LauncherLoad::Analyzing || g_launcherLoad == LauncherLoad::Preparing) return;
   if (g_nativeUi) g_nativeUi->cancelImport();
 }
 
@@ -3755,6 +3853,45 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   // D2D step 2: the startup shell owns mouse/keyboard input only while the
   // controller is not in the player screen. In every other mode the runtime is
   // disabled and this returns false without touching the existing routing.
+  if (message == WM_CAPTURECHANGED) g_workspaceSplitDrag = false;
+  if (g_workspaceSplitDrag && message == WM_LBUTTONUP) {
+    g_workspaceSplitDrag = false;
+    if (GetCapture() == window) ReleaseCapture();
+    return 0;
+  }
+  if (!windowFullscreen() && g_paneSplit && g_renderer
+      && g_renderer->paneLayout() == tf2::native::PaneLayout::Split
+      && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace
+      && (message == WM_MOUSEMOVE || message == WM_LBUTTONDOWN)) {
+    RECT client{};
+    if (GetClientRect(window, &client)) {
+      const auto layout = tf2::native::computeWorkspaceLayout(
+        static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
+        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherSkipAnalysis);
+      const float x = static_cast<float>(static_cast<short>(LOWORD(lParam)));
+      const float y = static_cast<float>(static_cast<short>(HIWORD(lParam)));
+      if (layout.viewport.valid()) {
+        if (g_workspaceSplitDrag) {
+          g_workspaceSplitFraction = std::clamp(
+            (x - layout.viewport.x) / layout.viewport.w, 0.2f, 0.8f);
+          return 0;
+        }
+        const float divider = std::floor(layout.viewport.x + layout.viewport.w * g_workspaceSplitFraction);
+        if (layout.viewport.contains(x, y) && std::abs(x - divider) <= 6.0f * layout.scale) {
+          SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+          if (message == WM_LBUTTONDOWN) {
+            g_workspaceSplitDrag = true;
+            SetCapture(window);
+          }
+          return 0;
+        }
+        if (message == WM_LBUTTONDOWN && layout.viewport.contains(x, y)) {
+          g_activePane = x < divider ? 0u : 1u;
+          return 0;
+        }
+      }
+    }
+  }
   const bool releaseFreeDrag = g_workspaceFreeDrag && message == WM_LBUTTONUP;
   if (!releaseFreeDrag && !windowFullscreen()
       && g_d2dRuntime.handleMessage(window, message, wParam, lParam)) return 0;
@@ -3768,7 +3905,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
       const auto layout = tf2::native::computeWorkspaceLayout(
         static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
-        static_cast<float>(GetDpiForWindow(window)) / 96.0f);
+        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherSkipAnalysis);
       POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
       if (message == WM_MOUSEWHEEL) ScreenToClient(window, &point);
       const bool capturedRelease = (message == WM_RBUTTONUP || message == WM_LBUTTONUP)
@@ -4040,6 +4177,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       const HDROP drop = reinterpret_cast<HDROP>(wParam);
       wchar_t path[MAX_PATH]{};
       if (DragQueryFileW(drop, 0, path, static_cast<UINT>(std::size(path))) != 0) {
+        if (g_d2dShellMode) {
+          DragFinish(drop);
+          (void)d2dOpenDemoPath(std::filesystem::path(path));
+          return 0;
+        }
         const bool accepted = g_nativeUi->dropDemo(std::filesystem::path(path));
         const auto state = g_nativeUi->snapshot();
         std::wstring title = L"TF2 Demo Player - ";
@@ -4323,6 +4465,27 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (wParam == VK_RETURN) return 0;
     return DefWindowProcW(window, message, wParam, lParam);
   case WM_KEYDOWN: {
+    if (!windowFullscreen() && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace
+        && g_playback.enabled && !isTextFieldFocused()
+        && (wParam == VK_LEFT || wParam == VK_RIGHT)
+        && (GetKeyState(VK_CONTROL) & 0x8000) == 0) {
+      if ((lParam & (1u << 30)) == 0u) {
+        tf2::native::PlaybackRequest request;
+        request.kind = tf2::native::PlaybackRequestKind::JumpSeconds;
+        request.seconds = wParam == VK_LEFT ? -5.0 : 5.0;
+        request.fromKeyboard = true;
+        request.source = "workspace-arrow";
+        applyPlaybackRequest(request);
+      }
+      return 0;
+    }
+    if (wParam == 'B' && g_d2dShellMode
+        && (GetKeyState(VK_CONTROL) & 0x8000) != 0
+        && (GetKeyState(VK_SHIFT) & 0x8000) != 0
+        && (windowFullscreen() || g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace)) {
+      if ((lParam & (1u << 30)) == 0u) g_d2dBroadcastEnabled = !g_d2dBroadcastEnabled;
+      return 0;
+    }
     // SET-1 (wiring for F): Ctrl+, opens the owned settings panel. Checked before
     // the repeat filter because isSettingsPanelOpenHotkey rejects repeats itself.
     if (tf2::native::main_internal::handleSettingsPanelKeyDown(window,
@@ -4767,6 +4930,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   }
   const wchar_t* className = L"TF2DemoNativeRenderer";
   WNDCLASSW windowClass{};
+  windowClass.style = CS_DBLCLKS;
   windowClass.hInstance = processInstance;
   windowClass.lpfnWndProc = windowProc;
   windowClass.lpszClassName = className;
@@ -5039,17 +5203,32 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   // the owner's "retire createNativeUiControls" decision. D2D has been the default
   // since the owner's 2026-12-04 request; --ui-shell-d2d off selects the legacy
   // shell, which still keeps every control it had.
+  tf2::native::D2dRuntimeCallbacks d2dCallbacks;
   if (!g_d2dShellMode) {
     createNativeUiControls(window, processInstance);
   } else {
-    tf2::native::D2dRuntimeCallbacks callbacks;
+    auto& callbacks = d2dCallbacks;
     callbacks.user = nullptr;
     callbacks.snapshot = &d2dSnapshotCallback;
     callbacks.openFile = &d2dOpenFileCallback;
     callbacks.openRecent = &d2dOpenRecentCallback;
+    callbacks.selectRecent = &d2dSelectRecentCallback;
+    callbacks.toggleMatchAnalysis = [](void*) {
+      if (g_launcherLoad == LauncherLoad::Preparing) return;
+      g_launcherAnalyzeMatch = !g_launcherAnalyzeMatch;
+      if (g_launcherLoad == LauncherLoad::Results) {
+        g_launcherMatchStats = g_launcherAnalyzeMatch && g_d2dDemoSession
+          ? tf2::native::buildDemoMatchStats(g_d2dDemoSession->networkSummary)
+          : tf2::native::DemoMatchStats{};
+      }
+    };
+    callbacks.matchStats = [](void*) -> const tf2::native::DemoMatchStats* {
+      return g_launcherMatchStats.valid ? &g_launcherMatchStats : nullptr;
+    };
     callbacks.cancelImport = &d2dCancelImportCallback;
     callbacks.closeWindow = &d2dCloseWindowCallback;
     callbacks.activateRow = &d2dActivateRowCallback;
+    callbacks.playDemo = &d2dPlayDemoCallback;
     // Step 4: the workspace's tracks, banner and player column read their data and
     // write their actions through these five; the shell owns no playback state.
     callbacks.workspaceData = &d2dWorkspaceDataCallback;
@@ -5061,6 +5240,66 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     callbacks.changeVolume = &d2dChangeVolumeCallback;
     callbacks.setCameraMode = &d2dSetCameraModeCallback;
     callbacks.toggleOutline = &d2dToggleOutlineCallback;
+    callbacks.toggleBroadcast = [](void*) { g_d2dBroadcastEnabled = !g_d2dBroadcastEnabled; };
+    callbacks.toggleMap = [](void*) { tf2::native::mapOverviewToggle(); };
+    callbacks.toggleSplit = [](void*) {
+      g_paneSplit = !g_paneSplit;
+      if (g_paneSplit && g_renderer) g_renderer->setPaneLayout(tf2::native::PaneLayout::Split);
+      if (!g_paneSplit) g_activePane = 0;
+    };
+    callbacks.openWorkspaceSettings = [](void*, HWND owner) {
+      HMENU menu = CreatePopupMenu();
+      if (!menu) return;
+      const auto settings = g_renderer ? g_renderer->settings() : tf2::native::RenderSettings{};
+      const wchar_t* choices[] = {L"死亡后观察击杀者", L"死亡后观察队友", L"死亡后停在原地"};
+      const UINT current = static_cast<UINT>(g_workspaceDeathView);
+      for (UINT id = 1; id <= 3; ++id) {
+        AppendMenuW(menu, MF_STRING | (id == current ? MF_CHECKED : MF_UNCHECKED),
+          id, choices[id - 1]);
+      }
+      AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+      const auto addToggle = [menu](UINT id, const wchar_t* label, bool checked) {
+        AppendMenuW(menu, MF_STRING | (checked ? MF_CHECKED : MF_UNCHECKED), id, label);
+      };
+      addToggle(4, L"时间轴只显示当前玩家的击杀和死亡", settings.workspaceFollowOnlyKills);
+      addToggle(5, L"伤害数字", settings.showDamageNumbers);
+      addToggle(6, L"飞行物轨迹", settings.projectileTrajectory);
+      addToggle(7, L"子弹轨迹", settings.bulletTracer);
+      POINT point{};
+      GetCursorPos(&point);
+      const UINT choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY,
+        point.x, point.y, 0, owner, nullptr);
+      DestroyMenu(menu);
+      if (choice >= 1u && choice <= 3u) {
+        g_workspaceDeathView = static_cast<WorkspaceDeathView>(choice);
+        traceFmt("workspace: death setting choice=%u", choice);
+      }
+      if (choice < 4u || choice > 7u || !g_renderer) return;
+      auto* context = tf2::native::boundSettingsPanelContext();
+      if (!context || !context->persistent) return;
+      auto& persistent = *context->persistent;
+      auto updated = settings;
+      switch (choice) {
+      case 4: updated.workspaceFollowOnlyKills = !settings.workspaceFollowOnlyKills; break;
+      case 5: updated.showDamageNumbers = !settings.showDamageNumbers; break;
+      case 6: updated.projectileTrajectory = !settings.projectileTrajectory; break;
+      case 7:
+        updated.bulletTracer = !settings.bulletTracer;
+        persistent.features.bulletTracer = updated.bulletTracer;
+        persistent.bulletTracerGiven = true;
+        tf2::native::main_internal::g_cliBulletTracer = updated.bulletTracer;
+        break;
+      }
+      persistent.render.workspaceFollowOnlyKills = updated.workspaceFollowOnlyKills;
+      persistent.render.showDamageNumbers = updated.showDamageNumbers;
+      persistent.render.projectileTrajectory = updated.projectileTrajectory;
+      persistent.render.bulletTracer = updated.bulletTracer;
+      g_renderer->setSettings(updated);
+      const bool saved = tf2::native::saveSettings(persistent);
+      traceFmt("workspace: overlay settings followKills=%d damage=%d projectile=%d tracer=%d saved=%d",
+        updated.workspaceFollowOnlyKills, updated.showDamageNumbers,
+        updated.projectileTrajectory, updated.bulletTracer, saved);
+    };
     callbacks.toggleDamageMode = &d2dToggleDamageModeCallback;
     callbacks.activateAnomaly = &d2dActivateWorkspaceAnomaly;
     g_d2dRuntime.enable(callbacks, window);
@@ -5088,6 +5327,8 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   bool hiddenWindow = false;
   bool audioDisabled = false;
   bool startPaused = false;
+  bool launcherImport = false;
+  bool primaryPaneThirdRequested = false;
   // A capture harness pays for every tick it has to play THROUGH to reach the one
   // it wants: this recording is about 64000 ticks at 66.7 ticks/second, so a
   // frame pinned near the end costs sixteen minutes of wall clock at 1x, and a
@@ -5590,7 +5831,6 @@ bool outlineVertexExtent = false;
   // pane 1 (--pane1-orbit, or pane 0's camera when it was not given). The demo
   // clock stays shared by design -- this is a viewport/camera split, not a second
   // playback, and the audit table says so.
-  bool paneSplit = false;
   // U4 step 3: the second pane opens in FreeLook, so a split without any pane
   // command draws exactly the picture step 2b did (pane 1's orbit pose, written
   // by --pane1-orbit). Selecting the pane and pressing SPACE is what starts
@@ -5891,6 +6131,7 @@ bool outlineVertexExtent = false;
       if (wcscmp(arguments[i], L"--hidden-window") == 0) { hiddenWindow = true; continue; }
       if (wcscmp(arguments[i], L"--tick-audit") == 0) { demoTickAuditRequested = true; continue; }
       if (wcscmp(arguments[i], L"--analysis-scan") == 0) { analysisScanRequested = true; continue; }
+      if (wcscmp(arguments[i], L"--launcher-import") == 0) { launcherImport = true; continue; }
       // D84-1: no value. Emit one digest line per drawn animated instance on the
       // capture frame only; default off so no trace line moves.
       if (wcscmp(arguments[i], L"--trace-instance-digest") == 0) { traceInstanceDigest = true; continue; }
@@ -6293,7 +6534,7 @@ bool outlineVertexExtent = false;
       // (no split yet) and --pane-split first has to be visible to everything that
       // follows it. Leaving the latch to the end of the loop is what made a
       // --pane-activate trace say split=0 on a run that was split.
-      if (wcscmp(arguments[i], L"--pane-split") == 0) { paneSplit = true; g_paneSplit = true; continue; }
+      if (wcscmp(arguments[i], L"--pane-split") == 0) { g_paneSplit = true; continue; }
       // N16 (2026-11-23): --pane-split says there ARE two panes; --pane-layout says
       // how they share the client. Inset is picture in picture: pane 0 keeps the
       // whole client and pane 1 is a smaller rectangle in the bottom-right corner.
@@ -6365,6 +6606,7 @@ bool outlineVertexExtent = false;
         const bool known = paneCameraModeFromName(arguments[++i], paneMode);
         if (known && pane >= 0 && pane < static_cast<long>(tf2::native::kPaneMaxPanes)) {
           if (pane == 0) {
+            primaryPaneThirdRequested = paneMode == tf2::native::CameraMode::ThirdPerson;
             g_cameraMode.setMode(paneMode);
             g_lastAppliedCameraMode = paneMode;
           } else {
@@ -7781,9 +8023,13 @@ bool outlineVertexExtent = false;
   tf2::native::EntityInterpLimits g_entityInterpLimits;
   const bool interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
   g_workspaceCameraEnabled = interactivePlayback && g_d2dShellMode && !g_debugCamera && !g_chaseCamera;
+  const bool primaryPaneChaseEnabled = g_workspaceCameraEnabled
+    || (primaryPaneThirdRequested && !g_debugCamera && !g_chaseCamera);
   const bool useAuthoredGait = interactivePlayback && !animationBlendModeSpecified && !tickPhasePure;
   if (useAuthoredGait) animationBlendMode = tf2::native::AnimationBlendMode::PoseGrid;
-  const bool analysisScanEnabled = analysisScanRequested || interactivePlayback;
+  const bool reviewLauncherImport = g_d2dShellMode && interactivePlayback
+    && (launcherImport || commandDemo.empty());
+  const bool analysisScanEnabled = analysisScanRequested || interactivePlayback || reviewLauncherImport;
   const bool defaultPlayerInterp =
       interactivePlayback && !tf2::native::main_internal::g_cliEntityInterpSpecified;
   tf2::native::WearableSlotCapture wearableSlotCapture;
@@ -7800,6 +8046,8 @@ bool outlineVertexExtent = false;
   demoRequest.capturePlayerVisibility = tf2::native::main_internal::g_cliDeathVisibility
     || tf2::native::main_internal::g_cliFirstPerson;
   demoRequest.captureViewModelSequences = tf2::native::main_internal::g_cliFirstPerson;
+  demoRequest.confirmAfterOpen = !reviewLauncherImport;
+  std::unique_ptr<LauncherSurface> launcherSurface;
   DemoSession demoSession{assets, cacheStatus, cacheDirectory, hashStatus,
     demoSha256, itemSchemaStatus, itemSchema, demoHeader, demoIndex, demoNetworkSummary,
     g_entityInterpIndex, g_entityInterpLimits, wearableSlotCapture,
@@ -7811,9 +8059,80 @@ bool outlineVertexExtent = false;
   g_d2dTfCandidates = candidates;
   g_d2dRequestedTfRoot = commandTfRoot;
   g_d2dFallbackTfRoot = persistent.tfRoot;
-  if (openDemoSession(demoSession, demoRequest)
-      == DemoSessionStatus::DemoOpenFailed) {
+  if (reviewLauncherImport) {
+    launcherSurface = std::make_unique<LauncherSurface>();
+    if (!launcherSurface->open(window)) {
+      MessageBoxW(window, L"无法初始化启动器图形界面。", L"TF2 Demo Player", MB_OK | MB_ICONERROR);
+      return 12;
+    }
+    g_launcherLoad = LauncherLoad::ChooseDemo;
+    ShowWindow(window, showCommand);
+    if (!commandDemo.empty()) {
+      d2dOpenDemoPath(commandDemo);
+    } else if (const auto* autoDemo = std::getenv("TF2_D2D_AUTO_DEMO")) {
+      if (*autoDemo) d2dOpenDemoPath(std::filesystem::u8path(autoDemo));
+    }
+    ULONGLONG lastAnalysisFrame = 0;
+    demoRequest.importProgress = [&](unsigned percent) {
+      g_launcherProgress = percent;
+      traceFmt("analysis: launcher progress=%u", percent);
+      const auto now = GetTickCount64();
+      if (percent != 1 && now - lastAnalysisFrame < 32) return IsWindow(window) != FALSE;
+      lastAnalysisFrame = now;
+      return launcherSurface->pump(window, g_d2dRuntime, true);
+    };
+    demoRequest.finishMotionAnalysis = [] { return !g_launcherSkipAnalysis; };
+    while (launcherSurface->pump(window, g_d2dRuntime)) {
+      if (g_launcherLoad == LauncherLoad::Analyzing) {
+        commandDemo = g_launcherDemo;
+        demoRequest.analysisScanEnabled = !g_launcherSkipAnalysis;
+        traceFmt("analysis: launcher scan start motion=%d", demoRequest.analysisScanEnabled ? 1 : 0);
+        if (openDemoSession(demoSession, demoRequest) == DemoSessionStatus::Ok) {
+          g_launcherProgress = 100;
+          g_launcherLoad = LauncherLoad::Results;
+          if (g_launcherSkipAnalysis) {
+            g_launcherPlaybackKills = tf2::native::buildMatchTimeline(demoNetworkSummary, nullptr).kills;
+          } else if (g_launcherAnalyzeMatch) {
+            g_launcherMatchStats = tf2::native::buildDemoMatchStats(demoNetworkSummary);
+          }
+          traceFmt("analysis: launcher progress=100");
+          traceFmt("analysis: launcher results ready rows=%zu paused=1 matchPlayers=%zu skipped=%d",
+            g_analysisResultRows.size(), g_launcherMatchStats.players.size(), g_launcherSkipAnalysis ? 1 : 0);
+          if (std::getenv("TF2_D2D_AUTO_ROW") && !g_analysisResultRows.empty()) g_launcherSelection = 0;
+        } else {
+          if (!IsWindow(window)) return 0;
+          g_launcherError = nativeUi.snapshot().error;
+          if (g_launcherError.empty()) g_launcherError = "Unable to read demo packets";
+          g_launcherLoad = LauncherLoad::ChooseDemo;
+        }
+        if (!launcherSurface->pump(window, g_d2dRuntime, true)) return 0;
+      } else if (g_launcherLoad == LauncherLoad::Results && g_launcherSelection >= -1) {
+        g_launcherLoad = LauncherLoad::Preparing;
+        g_launcherProgress = 0;
+        traceFmt("analysis: launcher selection row=%d", g_launcherSelection);
+        if (!launcherSurface->pump(window, g_d2dRuntime, true)) return 0;
+        break;
+      }
+      MsgWaitForMultipleObjects(0, nullptr, FALSE, 32, QS_ALLINPUT);
+    }
+    if (!IsWindow(window) || g_launcherLoad != LauncherLoad::Preparing) return 0;
+    demoRequest.importProgress = {};
+  } else if (openDemoSession(demoSession, demoRequest) == DemoSessionStatus::DemoOpenFailed) {
     return 2;
+  }
+  g_d2dBroadcastEnabled = hudBroadcastCli;
+  if (g_d2dShellMode && demoHeader.valid) {
+    const bool stv = demoHeader.recordingType == tf2::native::DemoRecordingType::SourceTv;
+    g_demoBroadcaster = stv ? "SourceTV" : "?";
+    for (const auto& identity : demoNetworkSummary.userInfos) {
+      if (!identity.parsed || identity.name.empty()) continue;
+      if (stv ? identity.isHltv
+              : (!identity.isHltv && demoNetworkSummary.setViewCount > 0
+                 && identity.entityIndex == demoNetworkSummary.lastViewEntity)) {
+        g_demoBroadcaster = identity.name;
+        break;
+      }
+    }
   }
   // T71/T72: bind the workspace to the demo that was just decoded. Done before
   // the loop so a workspace that failed to load is in the trace before any step
@@ -7833,6 +8152,8 @@ bool outlineVertexExtent = false;
   });
   bool lastSceneOutline = g_overlayToggle.enabled();
   bool lastSceneDamageMode = g_stackDamageNumbers;
+  bool lastSceneProjectileTrajectory = persistent.render.projectileTrajectory;
+  bool lastSceneBulletTracer = persistent.render.bulletTracer;
   tf2::native::ModelRenderRequestStats modelRequestStats;
   std::vector<tf2::native::ModelRenderRequest> modelRenderRequests;
   // Per-modelPath animation cache. It is filled lazily on the first scene update
@@ -10920,7 +11241,7 @@ bool outlineVertexExtent = false;
   g_playback.enabled = demoHeader.valid;
   g_playback.endTick = std::max<std::int32_t>(0, demoHeader.ticks);
   g_playback.tick = 0;
-  g_playback.paused = startPaused || (interactivePlayback && g_d2dShellMode);
+  g_playback.paused = startPaused || reviewLauncherImport || (interactivePlayback && g_d2dShellMode);
   if (playbackSpeed > 0.0) {
     // 64x is the ceiling on purpose: the loop steps ONE tick at a time, so a
     // larger multiplier only makes each drawn frame span more ticks without
@@ -11510,6 +11831,13 @@ bool outlineVertexExtent = false;
   // D2D step 2: Direct2D interop needs BGRA support on the shared device. The
   // flag is off in every non-D2D run, so their device creation is unchanged.
   renderer.setDirect2DInterop(g_d2dShellMode);
+  if (launcherSurface) {
+    g_launcherProgress = 60;
+    if (!launcherSurface->pump(window, g_d2dRuntime, true)) return 0;
+    g_d2dRuntime.disable();
+    launcherSurface.reset();
+    g_d2dRuntime.enable(d2dCallbacks, window);
+  }
   {
     const RendererHudInitInputs rendererHudInit{
         renderer,
@@ -11720,6 +12048,43 @@ bool outlineVertexExtent = false;
     tf2::native::ViewModelDrawState baseState;
   };
   ViewModelCompanionCache viewModelCompanion;
+  // Retain a small LRU of undecoded requests. GPU uploads can still read the
+  // original VTF after a device reset, without reloading each model on a swap.
+  struct CachedViewModelRequest {
+    tf2::native::ViewModelRequest request;
+    std::size_t bytes = 0;
+  };
+  std::vector<CachedViewModelRequest> viewModelRequestCache;
+  std::size_t viewModelRequestCacheBytes = 0;
+  const auto requestObservedViewModel = [&](const std::string& path) {
+    if (interactivePlayback) {
+      for (auto entry = viewModelRequestCache.begin(); entry != viewModelRequestCache.end(); ++entry) {
+        if (entry->request.path != path) continue;
+        std::rotate(entry, entry + 1, viewModelRequestCache.end());
+        traceFmt("viewmodel: request-cache hit path=%s", path.c_str());
+        return viewModelRequestCache.back().request;
+      }
+    }
+    auto request = tf2::native::buildViewModelCompanionRequest(assets, path,
+      viewModelLeftHand ? tf2::native::ViewModelHand::Left : tf2::native::ViewModelHand::Right,
+      viewModelFovGiven ? viewModelFov : persistent.render.viewModelFov);
+    if (interactivePlayback && request.resources.meshReady) {
+      std::size_t bytes = request.mesh.vertices.size() * sizeof(tf2::native::ModelDrawVertex)
+        + request.mesh.indices.size() * sizeof(std::uint32_t);
+      for (const auto& slot : request.materials.slots) bytes += slot.vtfBytesData.size();
+      constexpr std::size_t budget = 12u * 1024u * 1024u;
+      if (bytes <= budget) {
+        while (!viewModelRequestCache.empty()
+            && (viewModelRequestCache.size() >= 8 || viewModelRequestCacheBytes + bytes > budget)) {
+          viewModelRequestCacheBytes -= viewModelRequestCache.front().bytes;
+          viewModelRequestCache.erase(viewModelRequestCache.begin());
+        }
+        viewModelRequestCache.push_back({request, bytes});
+        viewModelRequestCacheBytes += bytes;
+      }
+    }
+    return request;
+  };
   tf2::native::ViewModelRequest viewModelOffhandRequest;
   std::string viewModelOffhandPath;
   bool viewModelOffhandUploaded = false;
@@ -11788,6 +12153,17 @@ bool outlineVertexExtent = false;
           range.materialKey = materialSlot.vtfPath;
           range.translucent = materialSlot.translucent;
           range.alphaTest = materialSlot.alphaTest;
+        }
+      }
+      const auto bluSlot = request.skinFamilies.textureSlotFor(1u, source.materialSlot);
+      if (!flatColor && slotOverride < 0 && bluSlot >= 0 && bluSlot != slot
+          && static_cast<std::size_t>(bluSlot) < request.materials.slots.size()) {
+        const auto& materialSlot = request.materials.slots[static_cast<std::size_t>(bluSlot)];
+        if (materialSlot.pixelsDecoded && !materialSlot.vtfPath.empty()) {
+          range.bluSlot = bluSlot;
+          range.bluMaterialKey = materialSlot.vtfPath;
+          range.bluTranslucent = materialSlot.translucent;
+          range.bluAlphaTest = materialSlot.alphaTest;
         }
       }
       ranges.push_back(std::move(range));
@@ -15505,6 +15881,13 @@ bool outlineVertexExtent = false;
         << " paintedSlots=" << entityPaintedSlotCount << '\n';
     }
   }
+  if (reviewLauncherImport) {
+    g_launcherLoad = LauncherLoad::Inactive;
+    const bool entered = g_launcherSelection < 0 ? d2dPlayDemoCallback(nullptr)
+      : d2dActivateRowCallback(nullptr, static_cast<std::size_t>(g_launcherSelection));
+    traceFmt("analysis: launcher playback ready accepted=%d tick=%d paused=%d",
+      entered ? 1 : 0, static_cast<int>(g_playback.tick), g_playback.paused ? 1 : 0);
+  }
   if (hiddenWindow) {
     // --hidden-window: the window must exist -- D3D11 needs the HWND, the swap
     // chain binds to it, and close messages still dispatch -- but it is never
@@ -15976,6 +16359,12 @@ bool outlineVertexExtent = false;
   std::int32_t lastAudioTick = -1;
   std::uint64_t lastAudioSeeks = 0;
   std::int32_t lastSceneTick = -1;
+  std::int32_t lastSceneDirectorTarget = -1;
+  bool lastSceneFollowOverride = false;
+  std::int32_t previousWorkspaceTick = -1;
+  std::int32_t previousWorkspaceTarget = -1;
+  std::uint32_t reportedWorkspaceLeftWidth = 0;
+  std::uint32_t reportedWorkspaceRightWidth = 0;
   std::int32_t lastWorkspaceChaseTick = -1;
   std::int32_t lastWorkspaceChaseTarget = -1;
   bool lastReverse = false;
@@ -16124,7 +16513,7 @@ bool outlineVertexExtent = false;
     // temporary OS stall. The next frame resumes at the current playback rate.
     const double elapsed = std::clamp(measuredElapsed, 0.0, 0.25);
     const double targetFrameSeconds = renderer.settings().preset == tf2::native::QualityPreset::LowMemory
-      ? 1.0 / 30.0 : kTargetFrameSeconds;
+      ? 1.0 / 30.0 : (interactivePlayback ? 1.0 / 60.0 : kTargetFrameSeconds);
     if (measuredElapsed > 0.25) tickAccumulator = 0.0;
     // A5 (section 9.2, 逐条复查): the review runs on wall time and the tick the ledger
     // reports -- NOT inside the "playing" branch below, because half of the review's phases
@@ -16451,16 +16840,30 @@ bool outlineVertexExtent = false;
     }
     // The low-memory workspace can advance transport while waiting to draw.
     // Resolve and skin only the tick that can actually be presented.
-    const bool deferWorkspaceScene = interactivePlayback
-      && renderer.settings().preset == tf2::native::QualityPreset::LowMemory
-      && elapsed < targetFrameSeconds;
+    const bool deferWorkspaceScene = interactivePlayback && elapsed < targetFrameSeconds;
     const bool outlineChanged = g_overlayToggle.enabled() != lastSceneOutline;
     const bool damageModeChanged = g_stackDamageNumbers != lastSceneDamageMode;
+    const bool trajectoryChanged = lastSceneProjectileTrajectory != persistent.render.projectileTrajectory
+      || lastSceneBulletTracer != persistent.render.bulletTracer;
+    const bool observerChanged = g_workspaceCameraEnabled
+      && (((!g_cameraDemoViewUsable || g_workspaceFollowOverride)
+        && g_spectateDirector.targetIndex() != lastSceneDirectorTarget)
+        || lastSceneFollowOverride != g_workspaceFollowOverride);
     if (g_renderer && g_playback.enabled
-        && (g_playback.tick != lastSceneTick || outlineChanged || damageModeChanged)
+        && (g_playback.tick != lastSceneTick || outlineChanged || damageModeChanged
+          || trajectoryChanged || observerChanged)
         && !deferWorkspaceScene) {
+      WorkspaceCameraPose previousWorkspacePose;
+      if (g_workspaceCameraEnabled && lastSceneTick >= 0 && g_playback.tick != lastSceneTick) {
+        previousWorkspacePose.valid = renderer.cameraPoseMapWorld(previousWorkspacePose.eye,
+          previousWorkspacePose.pitch, previousWorkspacePose.yaw);
+      }
+      lastSceneDirectorTarget = g_spectateDirector.targetIndex();
+      lastSceneFollowOverride = g_workspaceFollowOverride;
       lastSceneOutline = g_overlayToggle.enabled();
       lastSceneDamageMode = g_stackDamageNumbers;
+      lastSceneProjectileTrajectory = persistent.render.projectileTrajectory;
+      lastSceneBulletTracer = persistent.render.bulletTracer;
       // T63-F1: the entry-tick space and the server-tick space are separate.
       // View samples are entry ticks; entity history, effects and projectiles
       // are server ticks. `sceneTick` stays the SERVER tick because the existing
@@ -16750,7 +17153,7 @@ bool outlineVertexExtent = false;
         && observerView.hasOrigin && observerView.hasAngles
         && tf2::native::observerEyeUsable(observerView.origin[0], observerView.origin[1],
                                           observerView.origin[2]);
-      g_cameraDemoViewUsable = haveObserverView;
+      g_cameraDemoViewUsable = haveObserverView && !g_workspaceFollowOverride;
       // T70: report the landing for the pending seek/step, mapping the entity
       // query status onto the frame status the ledger publishes. This is the
       // only place a request becomes "landed" in the product.
@@ -16820,9 +17223,9 @@ bool outlineVertexExtent = false;
       // --world-show-own-body is the diagnostic arm: same camera matrix, only the
       // submission of that body changes. Default off = byte-identical frame.
       std::int32_t observedPlayer = -1;
-      if (!g_debugCamera && !chaseCameraActive()
+      if (!g_debugCamera && !chaseCameraActive() && !g_workspaceDeathCamera.valid
           && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson) {
-        if (haveObserverView && g_scenePovEye.entityIndex >= 0 && g_scenePovEye.offsetApplied) {
+        if (g_cameraDemoViewUsable && g_scenePovEye.entityIndex >= 0 && g_scenePovEye.offsetApplied) {
           observedPlayer = static_cast<std::int32_t>(g_scenePovEye.entityIndex);
         } else if (!g_cameraDemoViewUsable && g_spectateDirector.targetIndex() >= 0
                    && relayTargetHasPose(currentEntityStates, g_spectateDirector.targetIndex(),
@@ -16831,6 +17234,7 @@ bool outlineVertexExtent = false;
         }
       }
       g_spectateCameraHiddenEntity = g_worldShowOwnBody ? -1 : observedPlayer;
+      g_workspaceViewModelOwner = observedPlayer;
       // Printed on every resolved scene tick, beside the eye it explains: the
       // origin, the offset, the final eye, and each source's tick. The negative
       // controls read this line -- offsetZ=0 on a living player means the
@@ -17139,7 +17543,10 @@ bool outlineVertexExtent = false;
       const bool snapshotDrawable = entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Available
           || entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Checkpoint;
       hudState = snapshotDrawable
-        ? tf2::native::readPlaybackHud(currentEntityStates, demoNetworkSummary.lastViewEntity)
+        ? tf2::native::readPlaybackHud(currentEntityStates, g_workspaceCameraEnabled
+            ? static_cast<std::uint32_t>(observedPlayer >= 0 ? observedPlayer
+                : g_spectateDirector.targetIndex())
+            : demoNetworkSummary.lastViewEntity)
         : tf2::native::PlaybackHudState{};
       hudEffectsDue = sceneTickKnown ? effectTimeline.countThrough(sceneTick) : 0;
       std::vector<tf2::native::Renderer::SceneText> sceneText;
@@ -17195,10 +17602,13 @@ bool outlineVertexExtent = false;
             const auto& event = **--next;
             const bool playerDamage = event.name == "player_hurt";
             const char* victimKey = playerDamage ? "userid" : "entindex";
+            const char* attackerKey = playerDamage ? "attacker" : "attacker_player";
             std::int32_t victim = 0;
+            std::int32_t attacker = 0;
             std::int32_t damage = 0;
             for (const auto& [key, value] : event.fields) {
-              auto* field = key == victimKey ? &victim : key == "damageamount" ? &damage : nullptr;
+              auto* field = key == victimKey ? &victim : key == attackerKey ? &attacker
+                : key == "damageamount" ? &damage : nullptr;
               if (!field) continue;
               const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), *field);
               if (error != std::errc{} || end != value.data() + value.size()) *field = 0;
@@ -17209,6 +17619,18 @@ bool outlineVertexExtent = false;
                 >= demoNetworkSummary.packetServerTicks.size()
                 || !demoNetworkSummary.packetServerTickKnown[static_cast<std::size_t>(packetRow)]) continue;
             const auto hitServerTick = demoNetworkSummary.packetServerTicks[static_cast<std::size_t>(packetRow)];
+            std::int32_t attackerEntity = -1;
+            if (attacker > 0) {
+              for (const auto& identity : identities) {
+                if (identity.userId != static_cast<std::uint32_t>(attacker)) continue;
+                tf2::native::DemoUserInfoEntry hitIdentity;
+                if (tf2::native::findUserInfoAtTick(demoNetworkSummary, hitServerTick,
+                    identity.entryIndex, hitIdentity) && hitIdentity.userId == identity.userId) {
+                  attackerEntity = static_cast<std::int32_t>(identity.entityIndex);
+                }
+                break;
+              }
+            }
             PlayerTextAnchor npcAnchor;
             const PlayerTextAnchor* anchor = nullptr;
             if (playerDamage) {
@@ -17244,6 +17666,7 @@ bool outlineVertexExtent = false;
             auto& label = sceneText.emplace_back();
             label.origin = anchor->origin;
             label.entity = anchor->entity;
+            label.attackerEntity = attackerEntity;
             label.text = std::to_string(damage);
             label.colour[0] = 1.0f;
             label.colour[1] = 0.82f;
@@ -17672,6 +18095,10 @@ bool outlineVertexExtent = false;
             slot.isPlayer = demoNetworkSummary.serverClassSchemas[static_cast<std::size_t>(slotState.classId)]
               .name.find("Player") != std::string::npos;
           }
+          if (!slot.isPlayer && g_workspaceCameraEnabled) {
+            spectateSlots.push_back(slot);
+            continue;
+          }
           // The same suffix rule the transform path uses: a player carries its
           // fields in several slots (Local vs NonLocal exclusive) and every one of
           // them ends in the same suffix.
@@ -17739,6 +18166,99 @@ bool outlineVertexExtent = false;
         // command could produce either frame. Asking the director to recompute the
         // set from the slots just built makes the picture a function of the tick.
         g_spectateDirector.refreshDead(spectateSlots);
+        if (g_workspaceCameraEnabled) {
+          g_workspacePlayerRows.clear();
+          if (snapshotDrawable) {
+            const auto roster = tf2::native::mapOverviewBuildInput(currentEntityStates,
+              demoNetworkSummary, demoHeader.mapName, 0, 0, g_playback.tick, g_playback.tickRate);
+            for (const auto& player : roster.players) {
+              tf2::native::D2dPlayerRow row;
+              row.entity = player.entity;
+              row.team = player.team;
+              row.cls = player.cls;
+              row.health = player.health;
+              row.maxHealth = player.maxHealth;
+              row.alive = player.alive && !g_spectateDirector.hidesModel(player.entity);
+              row.name = player.nameKnown ? player.name : "#" + std::to_string(player.entity);
+              tf2::native::DemoUserInfoEntry identity;
+              if (player.entity > 0 && tf2::native::findUserInfoAtTick(demoNetworkSummary, sceneTick,
+                  static_cast<std::uint32_t>(player.entity - 1), identity)) {
+                row.userId = static_cast<std::int32_t>(identity.userId);
+              }
+              g_workspacePlayerRows.push_back(std::move(row));
+            }
+          }
+        }
+        if (g_workspaceCameraEnabled && snapshotDrawable) {
+          const bool seek = sceneRequestId != 0 || sceneEntryTick < previousWorkspaceTick;
+          if (seek) g_workspaceDeathCamera.valid = false;
+          if (!seek && !g_workspaceDeathCamera.valid && sceneEntryTick > previousWorkspaceTick
+              && previousWorkspaceTick >= 0 && previousWorkspaceTarget > 0
+              && static_cast<std::size_t>(previousWorkspaceTarget) < spectateSlots.size()
+              && g_cameraMode.mode() != tf2::native::CameraMode::FreeLook) {
+            const auto& kills = g_launcherSkipAnalysis ? g_launcherPlaybackKills
+              : tf2::native::main_internal::uiShellMatchTimeline().kills;
+            // DemoGameEvent retains entry ticks, while entity and userinfo
+            // samples use server ticks.
+            const auto entryTick = sceneEntryTick;
+            const auto first = std::upper_bound(kills.begin(), kills.end(), previousWorkspaceTick,
+              [](std::int32_t tick, const auto& kill) { return tick < kill.serverTick; });
+            const auto after = std::upper_bound(first, kills.end(), entryTick,
+              [](std::int32_t tick, const auto& kill) { return tick < kill.serverTick; });
+            auto death = std::find_if(first, after, [&](const auto& kill) {
+              return kill.victimEntity == previousWorkspaceTarget;
+            });
+            if (death == after && first != after) {
+              const auto identities = tf2::native::userInfosAtTick(demoNetworkSummary, sceneTick);
+              const auto victim = std::find_if(identities.begin(), identities.end(), [&](const auto& info) {
+                return info.entityIndex == static_cast<std::uint32_t>(previousWorkspaceTarget);
+              });
+              if (victim != identities.end()) {
+                death = std::find_if(first, after, [&](const auto& kill) {
+                  return kill.victimEntity <= 0 && kill.victimUserid >= 0
+                    && static_cast<std::uint32_t>(kill.victimUserid) == victim->userId;
+                });
+              }
+            }
+            if (death != after) {
+              const auto observable = [&](std::int32_t entity) {
+                return entity > 0 && static_cast<std::size_t>(entity) < spectateSlots.size()
+                  && entity != previousWorkspaceTarget && spectateSlots[entity].isPlayer
+                  && spectateSlots[entity].hasOrigin && !g_spectateDirector.hidesModel(entity);
+              };
+              std::int32_t next = -1;
+              if (g_workspaceDeathView == WorkspaceDeathView::Killer && death->attackerKnown) {
+                const auto deathServerTick = death->serverTick + (sceneTick - entryTick);
+                for (const auto& info : tf2::native::userInfosAtTick(demoNetworkSummary, deathServerTick)) {
+                  if (info.userId == static_cast<std::uint32_t>(death->attackerUserid)
+                      && observable(info.entityIndex)) {
+                    next = info.entityIndex;
+                    break;
+                  }
+                }
+              }
+              if (next < 0 && g_workspaceDeathView != WorkspaceDeathView::Hold) {
+                const auto& victim = spectateSlots[previousWorkspaceTarget];
+                if (victim.hasTeam && (victim.team == 2 || victim.team == 3)) {
+                  for (const auto& slot : spectateSlots) {
+                    if (slot.hasTeam && slot.team == victim.team && observable(slot.entityIndex)) {
+                      next = slot.entityIndex;
+                      break;
+                    }
+                  }
+                }
+              }
+              if (next >= 0) g_spectateManualTarget = next;
+              else g_workspaceDeathCamera = previousWorkspacePose;
+              traceFmt("workspace: death tick=%d victim=%d choice=%u next=%d hold=%d",
+                death->serverTick, previousWorkspaceTarget, static_cast<unsigned>(g_workspaceDeathView),
+                next, g_workspaceDeathCamera.valid ? 1 : 0);
+            }
+          }
+          previousWorkspaceTick = sceneEntryTick;
+          previousWorkspaceTarget = g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
+            ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateDirector.targetIndex();
+        }
         // T66 rule 1 removes a dead player from the SUBMITTED set here, before the
         // budget and focus passes see it, instead of skipping it inside the draw
         // loop. A skip and a removal leave the same picture, but only a removal can
@@ -18232,7 +18752,7 @@ bool outlineVertexExtent = false;
           // when a player dies or switches, while real CTFDroppedWeapon entities
           // stay visible. Gated on playerWeaponAttachEnabled so off-baseline
           // gates keep identical pixels.
-          if (playerWeaponAttachEnabled
+          if ((playerWeaponAttachEnabled || interactivePlayback)
               && static_cast<std::size_t>(instance.entityIndex) < currentEntityStates.size()) {
             const auto& liveState =
               currentEntityStates[static_cast<std::size_t>(instance.entityIndex)];
@@ -18242,7 +18762,8 @@ bool outlineVertexExtent = false;
                 < demoNetworkSummary.serverClassSchemas.size()
               ? &demoNetworkSummary.serverClassSchemas[static_cast<std::size_t>(liveState.classId)].name
               : nullptr;
-            if (!liveClass || tf2::native::isProjectileTrackClass(*liveClass)) continue;
+            const bool liveProjectile = liveClass && tf2::native::isProjectileTrackClass(*liveClass);
+            if (!liveClass || (liveProjectile && playerWeaponAttachEnabled)) continue;
             const auto readStandaloneInt = [&liveState](const char* propName,
                                                         std::int64_t& outValue) {
               const auto* prop = tf2::native::findPropertyCandidate(liveState, propName);
@@ -18255,23 +18776,42 @@ bool outlineVertexExtent = false;
             if (hasEffects && (liveEffects & 0x20) != 0) {
               continue;
             }
-            const bool weaponCandidate =
-              instance.className == "CTFDroppedWeapon"
-              || instance.className.find("Weapon") != std::string::npos
-              || instance.modelPath.find("weapons/") != std::string::npos;
+            // Ammo packs may reuse the dropped weapon's model path and slot.
+            // Only the live weapon properties identify a carried weapon here.
+            const bool weaponCandidate = !liveProjectile
+              && *liveClass != "CTFDroppedWeapon" && *liveClass != "CTFAmmoPack"
+              && (tf2::native::findPropertyCandidate(liveState, "m_iWorldModelIndex")
+                  || tf2::native::findPropertyCandidate(liveState, "m_iClip1"));
             if (weaponCandidate) {
-              if (!hasEffects) continue;
               std::int64_t weaponState = -1;
-              if (readStandaloneInt("m_iState", weaponState)
-                  && (weaponState == 1 || weaponState == 2)) {
-                continue;
-              }
+              const bool stateKnown = readStandaloneInt("m_iState", weaponState);
               std::int64_t ownerHandle = -1;
-              const bool hasOwner = readStandaloneInt("m_hOwnerEntity", ownerHandle)
-                && ownerHandle >= 0
-                && static_cast<std::uint32_t>(ownerHandle) != 0xffffffffu
-                && (ownerHandle & 0x7ff) != 0x7ff;
-              if ((liveEffects & 0x01) != 0 && hasOwner) {
+              const bool ownerKnown = readStandaloneInt("m_hOwner", ownerHandle)
+                || readStandaloneInt("m_hOwnerEntity", ownerHandle);
+              const auto owner = static_cast<std::size_t>(ownerHandle & 0x7ff);
+              const bool hasOwner = ownerKnown && ownerHandle >= 0
+                && owner > 0 && owner < 0x7ff && owner < currentEntityStates.size()
+                && currentEntityStates[owner].classId >= 0;
+              if (interactivePlayback && hasOwner && (stateKnown || instance.worldModelIndexPath)) {
+                const auto* active = tf2::native::findPropertyCandidate(
+                  currentEntityStates[owner], "m_hActiveWeapon");
+                const bool activeKnown = active && active->type == tf2::native::SendPropType::Int;
+                const bool isActive = activeKnown
+                  ? (active->intValue & 0x7ff) == instance.entityIndex
+                  : stateKnown && weaponState == 2;
+                const bool viewedOwner = static_cast<std::int32_t>(owner) == observedPlayer;
+                const bool holstered = (activeKnown && !isActive) || (stateKnown && weaponState != 2);
+                if (holstered || (isActive && viewedOwner)) {
+                  traceFmt("weapon: standalone hidden tick=%d entity=%u owner=%zu class=%s active=%lld state=%lld reason=%s",
+                    sceneTick, static_cast<unsigned>(instance.entityIndex), owner, liveClass->c_str(),
+                    static_cast<long long>(activeKnown ? active->intValue & 0x7ff : -1),
+                    static_cast<long long>(weaponState), holstered ? "holstered" : "first-person");
+                  continue;
+                }
+              }
+              if (playerWeaponAttachEnabled && (!hasEffects
+                  || (stateKnown && (weaponState == 1 || weaponState == 2))
+                  || ((liveEffects & 0x01) != 0 && hasOwner))) {
                 continue;
               }
             }
@@ -21509,9 +22049,7 @@ bool outlineVertexExtent = false;
           viewModelCompanion.baseState = tf2::native::ViewModelDrawState{};
           viewModelCompanion.request = animationInput.entityModelPath.empty()
             ? tf2::native::ViewModelRequest{}
-            : tf2::native::buildViewModelCompanionRequest(assets, animationInput.entityModelPath,
-                viewModelLeftHand ? tf2::native::ViewModelHand::Left : tf2::native::ViewModelHand::Right,
-                viewModelFovGiven ? viewModelFov : persistent.render.viewModelFov);
+            : requestObservedViewModel(animationInput.entityModelPath);
           if (viewModelCompanion.request.status == tf2::native::ViewModelStatus::Ok) {
             viewModelCompanion.baseState =
               viewModelDrawStateFor(viewModelCompanion.request, viewModelLeftHand);
@@ -21628,10 +22166,7 @@ bool outlineVertexExtent = false;
               : normalizedModelPath(commandWeaponModel.string(), assets.tfDirectory);
             if (viewModelWeaponBody.requestedPath != bodyPath) {
               viewModelWeaponBody.requestedPath = bodyPath;
-              viewModelWeaponBody.request = tf2::native::buildViewModelCompanionRequest(
-                assets, bodyPath,
-                viewModelLeftHand ? tf2::native::ViewModelHand::Left : tf2::native::ViewModelHand::Right,
-                viewModelFovGiven ? viewModelFov : persistent.render.viewModelFov);
+              viewModelWeaponBody.request = requestObservedViewModel(bodyPath);
               viewModelWeaponBody.baseState = tf2::native::ViewModelDrawState{};
               viewModelWeaponStats.lastPath = bodyPath;
               if (viewModelWeaponBody.request.status == tf2::native::ViewModelStatus::Ok) {
@@ -21732,7 +22267,9 @@ bool outlineVertexExtent = false;
         // `enabled` means "this state's mesh is the one in the vertex buffer".
         // Deriving it from the buffer's recorded contents rather than from the
         // startup upload is what keeps the two from disagreeing after a switch.
-        state.enabled = viewModelMeshBufferPath == drawnRequest.path && !viewModelHiddenBySample;
+        const bool missingObservedModel = useObservedViewModel && !lookup.input.entityPresent;
+        state.enabled = viewModelMeshBufferPath == drawnRequest.path
+          && !viewModelHiddenBySample && !missingObservedModel;
         tf2::native::AnimationSampleRequest timing;
         // An archived snapshot supplies the sequence and its start tick.
         // Sample that sequence at the current server tick as playback advances.
@@ -21763,6 +22300,11 @@ bool outlineVertexExtent = false;
         // than asserted. `vmAnimApplied` reports which of the two happened.
         const bool poseAvailable = !outcome.bindPose && !outcome.skinMatrices.empty();
         auto weaponDrawState = viewModelWeaponBody.baseState;
+        const bool medigun = viewModelWeaponStats.lastWeaponClass == "CWeaponMedigun";
+        const bool medicArms = drawnRequest.path.find("/c_medic_arms.mdl") != std::string::npos;
+        const bool bluMedic = useObservedViewModel && hudState.teamKnown && hudState.team == 3;
+        state.useBluSkin = bluMedic && medicArms;
+        weaponDrawState.useBluSkin = bluMedic && medigun;
         const auto* skinMatrices = &outcome.skinMatrices;
         std::vector<std::array<float, 16>> combinedSkinMatrices;
         // The weapon body's bone table in the merge's own vocabulary, hoisted out
@@ -21776,9 +22318,10 @@ bool outlineVertexExtent = false;
             && weaponDrawState.enabled && weaponDrawState.weaponPreferMatchingGrip
             && state.gripBoneValid && weaponDrawState.gripBoneValid
             && state.gripBoneName == weaponDrawState.gripBoneName
-            && std::any_of(weaponBones.begin(), weaponBones.end(), [](const auto& bone) {
-                 return bone.name == "procedural_chamber";
-               })) {
+            && ((interactivePlayback && medigun)
+                || std::any_of(weaponBones.begin(), weaponBones.end(), [](const auto& bone) {
+                     return bone.name == "procedural_chamber";
+                   }))) {
           weaponBoneBindings.clear();
           weaponBoneBindings.reserve(weaponBones.size());
           for (const auto& bone : weaponBones) {
@@ -22003,7 +22546,7 @@ bool outlineVertexExtent = false;
         // just uploaded, so the number describes the draw rather than a second
         // model of it.
         tf2::native::ViewModelPoseExtent poseExtent;
-        if (state.animationApplied && state.skinningEnabled) {
+        if (!interactivePlayback && state.animationApplied && state.skinningEnabled) {
           poseExtent = tf2::native::measureViewModelPoseExtent(
             drawnRequest.mesh.vertices, outcome.skinMatrices, state.boneCount);
           traceFmt("gpu: viewmodel pose extent bindCenter=(%.3f,%.3f,%.3f) bindRadius=%.3f "
@@ -22026,7 +22569,49 @@ bool outlineVertexExtent = false;
         // empty exactly when the body is drawable -- the pass reports its own
         // refusal otherwise (see drawViewModel).
         if (!state.animationApplied) weaponDrawState.skinningEnabled = false;
+        if (medigun && useObservedViewModel && state.enabled && weaponDrawState.enabled
+            && g_gameplayFxReadingValid) {
+          const auto activeHealing = std::find_if(g_gameplayFxReading.mediguns.begin(),
+            g_gameplayFxReading.mediguns.end(), [&](const tf2::native::FxMedigun& gun) {
+              return gun.owner == observedPlayer && gun.entity == viewModelWeaponBody.lastWeaponEntity
+                && gun.healing && gun.target >= 0 && (!gun.ownerActiveKnown || gun.ownerActive);
+            });
+          if (activeHealing != g_gameplayFxReading.mediguns.end()) {
+            const auto& attachments = viewModelWeaponBody.request.attachments;
+            for (const auto& attachment : attachments) {
+              if (attachment.name != "muzzle" || attachment.bone < 0
+                  || static_cast<std::size_t>(attachment.bone) >= weaponBones.size()
+                  || attachment.status == tf2::native::ViewModelAttachmentStatus::Invalid) continue;
+              std::array<float, 12> rest{};
+              if (!viewModelBoneRestModelMatrix(weaponBones[attachment.bone], rest)) break;
+              auto& muzzle = weaponDrawState.healingMuzzle;
+              for (std::size_t axis = 0; axis < muzzle.size(); ++axis) {
+                const auto row = axis * 4u;
+                muzzle[axis] = rest[row + 3] + rest[row] * attachment.origin[0]
+                  + rest[row + 1] * attachment.origin[1] + rest[row + 2] * attachment.origin[2];
+              }
+              if (weaponDrawState.skinningEnabled) {
+                const auto offset = static_cast<std::size_t>(weaponDrawState.skinBoneOffset);
+                const auto& skin = combinedSkinMatrices[offset + static_cast<std::size_t>(attachment.bone)];
+                const auto bindPoint = muzzle;
+                for (std::size_t axis = 0; axis < muzzle.size(); ++axis) {
+                  muzzle[axis] = skin[12u + axis] + skin[axis] * bindPoint[0]
+                    + skin[4u + axis] * bindPoint[1] + skin[8u + axis] * bindPoint[2];
+                }
+              }
+              if (std::all_of(muzzle.begin(), muzzle.end(), [](float v) { return std::isfinite(v); })) {
+                weaponDrawState.healingBeamOwner = observedPlayer;
+              }
+              break;
+            }
+          }
+        }
         renderer.setViewModelWeaponState(weaponDrawState);
+        if (interactivePlayback && state.enabled && medicArms) {
+          traceFmt("workspace: medic tick=%d owner=%d team=%d bluSkin=%d medigun=%d weaponSkinning=%d beamOwner=%d",
+            g_playback.tick, observedPlayer, hudState.team, state.useBluSkin ? 1 : 0, medigun ? 1 : 0,
+            weaponDrawState.skinningEnabled ? 1 : 0, weaponDrawState.healingBeamOwner);
+        }
         ++viewModelAnimationStats.observations;
         if (lookup.input.entityPresent) ++viewModelAnimationStats.entitiesFound;
         if (lookup.input.hasSequence) ++viewModelAnimationStats.sequencesFound;
@@ -22096,7 +22681,11 @@ bool outlineVertexExtent = false;
           viewModelAnimationStats.lastDrawnModel.empty()
             ? "-" : viewModelAnimationStats.lastDrawnModel.c_str());
       }
-      renderer.setProjectileTimeline(demoNetworkSummary.projectileTimeline, sceneTick);
+      if (g_workspaceCameraEnabled && !persistent.render.projectileTrajectory) {
+        renderer.setProjectileTimeline({}, sceneTick);
+      } else {
+        renderer.setProjectileTimeline(demoNetworkSummary.projectileTimeline, sceneTick);
+      }
       renderer.setCpuParticleTimeline(demoNetworkSummary.projectileTimeline, sceneTick);
       // ---- P4: the gameplay-effects draw list ----------------------------------
       if (tf2::native::main_internal::g_cliGameplayFx) {
@@ -22244,6 +22833,10 @@ bool outlineVertexExtent = false;
       }
     }
     if (g_followPendingEntity >= 0) {
+      if (g_workspaceCameraEnabled) {
+        g_workspaceFollowOverride = true;
+        g_workspaceDeathCamera.valid = false;
+      }
       g_spectateDirector.pickManual(g_followPendingEntity);
       g_followPendingEntity = -1;
     }
@@ -22264,7 +22857,10 @@ bool outlineVertexExtent = false;
         && g_spectateDirector.targetIndex() == g_followTarget.entityIndex) ? 1 : 0;
     followPublishTrace(demoNetworkSummary, g_sceneResolvedServerTick, false,
       tf2::native::FollowReason::None, followEffect, followPinAccepted);
-    if (g_spectateManualTarget >= 0) {
+    const bool tryWorkspacePick = g_workspaceCameraEnabled && g_followSnapshotReady
+      && g_spectateManualTarget >= 0;
+    const auto previousManualPicks = g_spectateDirector.manualPicks();
+    if (g_spectateManualTarget >= 0 && (!g_workspaceCameraEnabled || g_followSnapshotReady)) {
       g_spectateDirector.pickManual(g_spectateManualTarget);
       g_spectateManualTarget = -1;
     }
@@ -22282,8 +22878,13 @@ bool outlineVertexExtent = false;
       // the wall clock, including while the demo is paused.
       const double directorSeconds = (captureArmed && captureTick >= 0)
         ? captureDirectorSeconds : wallSeconds;
-      g_spectateDirector.update(directorSeconds, spectateSlots, spectateDirectorHandle, spectateSceneTick,
-                                static_cast<double>(g_playback.speed), wallSeconds);
+      g_spectateDirector.update(directorSeconds, spectateSlots,
+        (g_workspaceFollowOverride || tryWorkspacePick) ? 0 : spectateDirectorHandle, spectateSceneTick,
+        static_cast<double>(g_playback.speed), wallSeconds);
+      if (tryWorkspacePick && g_spectateDirector.manualPicks() != previousManualPicks) {
+        g_workspaceFollowOverride = true;
+        g_workspaceDeathCamera.valid = false;
+      }
       // U4 step 3: pane 1's director runs on the SAME snapshot and the same scene
       // tick as pane 0's, which is what keeps the two panes seeking together. The
       // director handle 0 is deliberate: the recording names ONE observer target
@@ -22502,9 +23103,22 @@ bool outlineVertexExtent = false;
     renderer.setSniperZoomed(sniperZoomed);
     hudSetCrosshairActive(!sniperZoomed && g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
       && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson && !hudOffCli
-      && !shellFsHudHidden,
+      && !shellFsHudHidden && !g_workspaceDeathCamera.valid,
       window);
-    {
+    RECT hudViewport{};
+    if (!interactivePlayback || elapsed >= targetFrameSeconds) {
+      if (g_d2dShellMode && !windowFullscreen()
+          && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
+        RECT client{};
+        if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
+          const auto layout = tf2::native::computeWorkspaceLayout(
+            static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
+            static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherSkipAnalysis);
+          hudViewport = {static_cast<LONG>(layout.viewport.x), static_cast<LONG>(layout.viewport.y),
+            static_cast<LONG>(layout.viewport.right()), static_cast<LONG>(layout.viewport.bottom())};
+        }
+      }
+      hudSetBroadcastViewport(hudViewport);
       FramePanels framePanels{window, nativeUi, hudState, currentEntityStates,
         demoNetworkSummary, demoHeader, g_spectateDirector,
         hudOffCli, hudLiveCli, captureFramePath, spectateSceneTick,
@@ -22515,7 +23129,8 @@ bool outlineVertexExtent = false;
         g_spectateManualTarget, g_spectateShowCorpses,
         minimapPoseValid, minimapPoseMap, minimapPoseEyeX, minimapPoseEyeY,
         minimapPoseYaw, refreshWindowTitle, titleUpdateCalls, hudMinimapCli,
-        hudBroadcastCli, g_gameplayFxReading, g_gameplayFxReadingValid,
+        g_d2dShellMode ? g_d2dBroadcastEnabled : hudBroadcastCli,
+        g_gameplayFxReading, g_gameplayFxReadingValid,
         g_cliHudTimelineEntity};
       pushFramePanels(framePanels);
     }
@@ -22585,7 +23200,7 @@ bool outlineVertexExtent = false;
       // Everything between the scene tick and this line can clear the demo
       // view, so the diagnostic pose is re-stated immediately before the draw.
       if (g_renderer) applyDiagnosticView(*g_renderer);
-      if (g_workspaceCameraEnabled && g_cameraMode.mode() == tf2::native::CameraMode::ThirdPerson) {
+      if (primaryPaneChaseEnabled && g_cameraMode.mode() == tf2::native::CameraMode::ThirdPerson) {
         const auto target = g_spectateDirector.targetIndex();
         if (lastWorkspaceChaseTick != g_playback.tick || lastWorkspaceChaseTarget != target) {
           lastWorkspaceChaseTick = g_playback.tick;
@@ -22654,7 +23269,13 @@ bool outlineVertexExtent = false;
       // stay composed and leave stale text over the new window (owner 2026-12-03:
       // residual NAME/HP/RED/BLU text at the top-left). Disabled per frame -- the
       // HUD push above re-enables it, so a one-time call would not hold.
-      if (g_d2dShellMode && g_renderer) g_renderer->setHudEnabled(false);
+      if (g_d2dShellMode && g_renderer && !windowFullscreen()) {
+        if (g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
+          hudApplyWorkspaceOverlays();
+        } else {
+          g_renderer->setHudEnabled(false);
+        }
+      }
       // Test-only (env, no product path): drive the D2D startup flow without a
       // mouse so the workspace smoke can capture two frames. TF2_D2D_AUTO_DEMO
       // opens that recording; the first anomaly row is activated 30 frames later.
@@ -22675,31 +23296,47 @@ bool outlineVertexExtent = false;
           d2dAutoStage = 2;
         }
       }
+      if (g_workspaceDeathCamera.valid && g_cameraMode.mode() != tf2::native::CameraMode::FreeLook) {
+        const auto& hold = g_workspaceDeathCamera;
+        renderer.setObserverDemoViewWorld(hold.eye[0], hold.eye[1], hold.eye[2], hold.pitch, hold.yaw);
+        g_spectateCameraHiddenEntity = -1;
+      }
       firstPersonGate(renderer);
       gameplayFxFirstPerson(renderer);
-      RECT workspaceViewport{};
-      const RECT* sceneViewport = nullptr;
-      if (interactivePlayback && !windowFullscreen()
-          && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
-        RECT client{};
-        if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
-          const auto layout = tf2::native::computeWorkspaceLayout(
-            static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
-            static_cast<float>(GetDpiForWindow(window)) / 96.0f);
-          if (layout.viewport.valid()) {
-            workspaceViewport = {static_cast<LONG>(layout.viewport.x),
-              static_cast<LONG>(layout.viewport.y), static_cast<LONG>(layout.viewport.right()),
-              static_cast<LONG>(layout.viewport.bottom())};
-            sceneViewport = &workspaceViewport;
-          }
-        }
-      }
+      const RECT* sceneViewport = interactivePlayback && hudViewport.right > hudViewport.left
+        && hudViewport.bottom > hudViewport.top ? &hudViewport : nullptr;
       renderer.setSceneTextHiddenPlayers(g_spectateCameraHiddenEntity, g_pane1CameraHiddenEntity);
-      const bool drewFrame = g_renderer && (paneSplit
-        ? renderer.drawSplit(clearR, clearG, clearB)
+      const auto mode = g_cameraMode.mode();
+      const auto watched = g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
+        ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateDirector.targetIndex();
+      renderer.setSceneDamageObservers(
+        (mode == tf2::native::CameraMode::FreeLook || g_debugCamera || g_chaseCamera) ? 0
+          : g_workspaceDeathCamera.valid || watched <= 0 ? -1 : watched,
+        g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook ? 0
+          : (std::max)(-1, g_pane1Director.targetIndex()));
+      const bool drewFrame = g_renderer && (g_paneSplit
+        ? renderer.drawSplit(clearR, clearG, clearB, sceneViewport, g_workspaceSplitFraction)
         : renderer.draw(clearR, clearG, clearB, sceneViewport));
       if (drewFrame) {
+        if (g_paneSplit && sceneViewport) {
+          const auto& panes = renderer.paneBoundary();
+          if (panes.panes[0].width != reportedWorkspaceLeftWidth
+              || panes.panes[1].width != reportedWorkspaceRightWidth) {
+            reportedWorkspaceLeftWidth = panes.panes[0].width;
+            reportedWorkspaceRightWidth = panes.panes[1].width;
+            traceFmt("workspace: split left=%u right=%u height=%u mismatches=0x%x",
+              reportedWorkspaceLeftWidth, reportedWorkspaceRightWidth,
+              panes.panes[0].height, renderer.paneBoundaryMismatches());
+          }
+        } else {
+          reportedWorkspaceLeftWidth = reportedWorkspaceRightWidth = 0;
+        }
         ++renderedFrames;
+        const auto& gameplayFx = renderer.gameplayFxReading();
+        if (interactivePlayback && gameplayFx.drew && gameplayFx.viewModelBeamOwner >= 0) {
+          traceFmt("workspace: healing beam drawn tick=%d owner=%d ribbons=%zu",
+            g_playback.tick, gameplayFx.viewModelBeamOwner, gameplayFx.ribbons);
+        }
         // T54: the responsiveness reading, taken where a FRAME exists. The
         // interval is the time since the previous draw (lastFrame is only moved
         // by the draw branch below), so it is a frame interval and not a loop

@@ -240,7 +240,8 @@ bool Renderer::draw(float clearRed, float clearGreen, float clearBlue, const REC
 // running the same draw body twice with disjoint viewports; the demo playback
 // clock is shared by design (see docs/U4-PANE-OWNERSHIP-2026-11-16.md), so this
 // is a viewport/camera split and not a second simulation.
-bool Renderer::drawSplit(float clearRed, float clearGreen, float clearBlue) {
+bool Renderer::drawSplit(float clearRed, float clearGreen, float clearBlue,
+                         const RECT* sceneViewport, float splitFraction) {
   if (!context_ || !target_ || !swapChain_) return false;
   paneCountThisDraw_ = kPaneMaxPanes;
   syncPrimaryPaneCamera();
@@ -251,9 +252,27 @@ bool Renderer::drawSplit(float clearRed, float clearGreen, float clearBlue) {
   float primaryForward[3] = {};
   float primaryUp[3] = {};
   float primaryRight[3] = {};
+  RECT splitBounds{};
+  if (sceneViewport) splitBounds = *sceneViewport;
+  const LONG splitWidth = splitBounds.right - splitBounds.left;
+  const bool useSceneSplit = paneLayout_ == PaneLayout::Split && splitWidth >= 2;
   for (std::uint32_t pane = 0; pane < kPaneMaxPanes; ++pane) {
     paneIndexThisDraw_ = pane;
-    drawn = drawPaneInternal(clearRed, clearGreen, clearBlue, pane, kPaneMaxPanes) && drawn;
+    RECT paneViewport = splitBounds;
+    if (useSceneSplit) {
+      const LONG divider = splitBounds.left + std::clamp(
+        static_cast<LONG>(splitWidth * splitFraction), 1L, splitWidth - 1L);
+      if (pane == 0) paneViewport.right = divider;
+      else paneViewport.left = divider;
+    }
+    drawn = drawPaneInternal(clearRed, clearGreen, clearBlue, pane, kPaneMaxPanes,
+      useSceneSplit ? &paneViewport : nullptr) && drawn;
+    if (useSceneSplit && pane == 0u && drawn) {
+      paneBoundary_.sceneX = splitBounds.left;
+      paneBoundary_.sceneY = splitBounds.top;
+      paneBoundary_.sceneWidth = splitWidth;
+      paneBoundary_.sceneHeight = splitBounds.bottom - splitBounds.top;
+    }
     if (pane == 0) {
       primaryView = frameView_;
       for (int i = 0; i < 3; ++i) {
@@ -2699,7 +2718,9 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // P4 (2026-11-22): gameplay effects -- heal beams, flames, crit sparks, uber
   // auras. Depth-tested, no depth write, no ordinal (the overlay's 6 is a contract
   // number). Draws nothing unless --gameplay-fx submitted a non-empty list.
-  if (frameConstantsValid) drawGameplayFxPass(frameConstants.mvp);
+  const bool fxFollowsViewModel = frameConstantsValid && paneIndex == 0u
+    && !sniperZoomed_ && viewModelState_.enabled && viewModelWeaponState_.healingBeamOwner > 0;
+  if (frameConstantsValid && !fxFollowsViewModel) drawGameplayFxPass(frameConstants.mvp);
     capturePassDepth("60-overlay");
   // T21: the depth the frame has after the world, water and entity passes and
   // BEFORE the ViewModel pass clears it (the weapon's own pass clears depth so
@@ -2723,9 +2744,12 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // behaves exactly as before.
   const bool paneStandsInPlayer =
     paneIndex == 0u && paneBoundary_.panes[paneIndex].camera == PaneCameraSource::DemoView;
+  bool drewViewModel = false;
   if ((paneCount == 1u || paneStandsInPlayer) && !(sniperZoomed_ && paneIndex == 0u)) {
-    drawViewModel(paneWidth, paneHeight);
+    drewViewModel = drawViewModel(paneWidth, paneHeight,
+      fxFollowsViewModel ? &frameConstants.mvp : nullptr);
   }
+  if (fxFollowsViewModel && !drewViewModel) drawGameplayFxPass(frameConstants.mvp);
   context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
   noteDepthState("post-viewmodel:write-all");
   capturePassDepth("80-post-viewmodel");
@@ -2763,8 +2787,11 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         projectedSceneText_.end(), covered), projectedSceneText_.end());
     }
     const auto hiddenPlayer = paneIndex == 0u ? sceneTextHiddenEntity_ : sceneTextHiddenPane1_;
+    const auto damageObserver = sceneDamageObservers_[paneIndex == 0u ? 0u : 1u];
     unsigned names = 0, damageNumbers = 0, firstPersonDamage = 0;
     for (const SceneText& text : sceneText_) {
+      if (!text.playerName && (!settings_.showDamageNumbers || (damageObserver != 0
+          && (damageObserver < 0 || text.attackerEntity != damageObserver)))) continue;
       const bool insidePlayer = hiddenPlayer >= 0 && text.entity == hiddenPlayer;
       if (insidePlayer && text.playerName) continue;
       float x = left + 0.5f * width;

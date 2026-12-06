@@ -80,6 +80,7 @@ void setParserBudgetRejectReason(const char* reason) { g_budgetRejectReason = re
 const char* parserBudgetRejectReason() { return g_budgetRejectReason; }
 
 bool readDataTableBody(MessageBits& bits, DemoNetworkSummary& summary) {
+  summary.sendTableIndexByClass.clear();
   while (bits.remaining() > 16u) {
     std::uint32_t hasTable = 0;
     if (!bits.read(1, hasTable)) return false;
@@ -156,6 +157,16 @@ bool readDataTableBody(MessageBits& bits, DemoNetworkSummary& summary) {
     summary.serverClassSchemas.push_back(std::move(serverClass));
   }
   if (!flattenSendTableSchemas(summary)) return false;
+  auto& indices = summary.sendTableIndexByClass;
+  for (const auto& schema : summary.serverClassSchemas) {
+    if (schema.id >= indices.size()) indices.resize(schema.id + 1u, summary.sendTableSchemas.size());
+    if (indices[schema.id] < summary.sendTableSchemas.size()) continue;
+    const auto table = std::find_if(summary.sendTableSchemas.begin(), summary.sendTableSchemas.end(),
+      [&](const SendTableSchema& candidate) { return candidate.name == schema.dataTable; });
+    if (table != summary.sendTableSchemas.end()) {
+      indices[schema.id] = static_cast<std::size_t>(table - summary.sendTableSchemas.begin());
+    }
+  }
   ++summary.dataTablePacketCount;
   return true;
 }
@@ -528,6 +539,10 @@ bool readCoordValue(MessageBits& bits, bool integral, bool lowPrecision, bool mu
 } // namespace
 
 const SendTableSchema* tableForClass(const DemoNetworkSummary& summary, std::uint32_t classId) {
+  if (classId < summary.sendTableIndexByClass.size()) {
+    const auto index = summary.sendTableIndexByClass[classId];
+    if (index < summary.sendTableSchemas.size()) return &summary.sendTableSchemas[index];
+  }
   std::string className;
   for (const auto& classSchema : summary.serverClassSchemas) {
     if (classSchema.id != classId) continue;

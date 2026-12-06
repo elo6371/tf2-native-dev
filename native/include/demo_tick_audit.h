@@ -407,6 +407,7 @@ class DemoTickAuditCapture {
   void enableFxCensus(bool enabled) { fxCensusEnabled_ = enabled; }
   const DemoFxCensus& fxCensus() const { return fxCensus_; }
   void enableMotionCensus(bool enabled) { motionCensusEnabled_ = enabled; }
+  void resetMotionEntity(std::int32_t entity);
   const DemoMotionCensus& motionCensus() const { return motionCensus_; }
   void enableTubeCensus(bool enabled) { tubeCensusEnabled_ = enabled; }
   const DemoTubeCensus& tubeCensus() const { return tubeCensus_; }

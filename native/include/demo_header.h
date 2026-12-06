@@ -4,6 +4,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <functional>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -172,6 +173,7 @@ struct DecodedSoundEvent {
   float volume = 1.0f;
   float delaySeconds = 0.0f;
   float origin[3] = {0.0f, 0.0f, 0.0f};
+  bool hasWireOrigin = false;
   bool ambient = false;
   bool sentence = false;
   bool valid = false;
@@ -1390,6 +1392,7 @@ struct DemoNetworkSummary {
   std::vector<std::string> dataTableServerClassNames;
   std::vector<SendTableSchema> sendTableSchemas;
   std::vector<ServerClassSchema> serverClassSchemas;
+  std::vector<std::size_t> sendTableIndexByClass;
   int networkProtocol = 0;
   std::size_t stringTableCount = 0;
   // Largest user-data byte length seen on any string-table entry. The wire
@@ -1502,7 +1505,8 @@ struct DemoNetworkSummary {
   // two layouts is a demo whose tables changed shape mid-recording.
   std::uint32_t userInfoLayoutMask = 0;
 };
-bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& index, DemoNetworkSummary& summary);
+bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& index,
+    DemoNetworkSummary& summary, const std::function<bool(unsigned)>& progress = {});
 
 // Resolve the player identity that was current for `entryIndex` (client slot) at
 // `tick`. Returns false when the demo carries no userinfo entry for that slot,

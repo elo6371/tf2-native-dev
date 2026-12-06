@@ -305,6 +305,8 @@ struct UiShellFullscreenOverlayInput {
   int redScore = 0;
   bool bluScoreKnown = false;
   int bluScore = 0;
+  std::string redTeamName;
+  std::string bluTeamName;
   bool roundClockKnown = false;
   double roundClockSeconds = 0.0;
   bool roundTimerPaused = false;

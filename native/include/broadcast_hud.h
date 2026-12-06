@@ -63,6 +63,8 @@ struct BroadcastHudLive {
   std::int32_t red = 0;
   bool bluKnown = false;
   std::int32_t blu = 0;
+  std::string redTeamName;
+  std::string bluTeamName;
 };
 
 struct BroadcastHudInput {

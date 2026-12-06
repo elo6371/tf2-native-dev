@@ -651,6 +651,16 @@ AudioScheduleStats AudioEventScheduler::advance(const SoundEventTimeline& timeli
             break;
           }
         }
+        if (voice == kVoiceCount) {
+          const auto now = std::chrono::steady_clock::now();
+          if (now >= nextVoiceRecovery_) {
+            nextVoiceRecovery_ = now + std::chrono::seconds(1);
+            const auto candidate = nextVoice_;
+            nextVoice_ = (candidate + 1) % kVoiceCount;
+            players_[candidate].stop();
+            if (!players_[candidate].stuck()) voice = candidate;
+          }
+        }
         if (voice < kVoiceCount) {
           auto& player = players_[voice];
           played = player.play(wav, volume, lastSpatialMix_.pan, event.pitch);

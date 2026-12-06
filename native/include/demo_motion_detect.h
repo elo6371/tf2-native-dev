@@ -104,6 +104,7 @@ struct MotionDetectReport {
 
 MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRow>& packets,
     const DemoMotionCensus& census, const MotionDetectThresholds& thresholds = {});
+void filterMotionReview(MotionDetectReport& report);
 
 // A4 (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md section 9.2 items 1 and 3): the two
 // layers that exist only while the workspace follows a player.

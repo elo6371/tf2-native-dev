@@ -98,6 +98,7 @@ struct OverviewInput {
   // a bottom-right map that would sit on the readout is NOT drawn (reason
   // "no-room") rather than drawn over a reading. Zero width/height means "the
   // caller did not say", and then the readout is not part of the collision test.
+  RECT sceneViewport{};
   int readoutX = 0;
   int readoutY = 0;
   int readoutW = 0;

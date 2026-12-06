@@ -155,7 +155,8 @@ void pushSprite(GameplayFxDrawList& list, V3 c, float radius, const float rgb[3]
   list.sprites.push_back(s);
 }
 
-void pushRibbon(GameplayFxDrawList& list, V3 a, V3 b, float width, const float rgb[3], float alpha, FxBlend blend) {
+void pushRibbon(GameplayFxDrawList& list, V3 a, V3 b, float width, const float rgb[3], float alpha,
+                FxBlend blend, std::int32_t beamOwner = -1, float muzzleA = 0.0f, float muzzleB = 0.0f) {
   if (!std::isfinite(a.x) || !std::isfinite(b.x) || !std::isfinite(a.z) || !std::isfinite(b.z) || !(alpha > 0.0f)) return;
   FxRibbon r;
   r.a[0] = a.x; r.a[1] = a.y; r.a[2] = a.z;
@@ -163,6 +164,9 @@ void pushRibbon(GameplayFxDrawList& list, V3 a, V3 b, float width, const float r
   r.width = std::max(width, 0.5f);
   r.color[0] = rgb[0]; r.color[1] = rgb[1]; r.color[2] = rgb[2]; r.color[3] = std::min(alpha, 1.0f);
   r.blend = blend;
+  r.beamOwner = beamOwner;
+  r.beamMuzzleWeightA = muzzleA;
+  r.beamMuzzleWeightB = muzzleB;
   list.ribbons.push_back(r);
 }
 
@@ -196,8 +200,11 @@ void buildBeam(GameplayFxDrawList& list, const FxPlayer& medic, const FxPlayer& 
     V3 point = add(add(scale(start, u * u), scale(control, 2.0f * u * t)), scale(end, t * t));
     // A gentle vertical shimmer, zero at both ends so the beam stays attached.
     point.z += 1.6f * std::sin(t * kPi) * std::sin(t0 * 0.35f + t * 9.0f + static_cast<float>(gun.entity));
-    pushRibbon(list, previous, point, charged ? 15.0f : 10.0f, rgb, charged ? 0.42f : 0.30f, FxBlend::Additive);
-    pushRibbon(list, previous, point, charged ? 3.6f : 2.4f, core, 0.92f, FxBlend::Additive);
+    const float previousU = 1.0f - static_cast<float>(i - 1) / kSegments;
+    pushRibbon(list, previous, point, charged ? 15.0f : 10.0f, rgb, charged ? 0.42f : 0.30f,
+      FxBlend::Additive, medic.entity, previousU * previousU, u * u);
+    pushRibbon(list, previous, point, charged ? 3.6f : 2.4f, core, 0.92f,
+      FxBlend::Additive, medic.entity, previousU * previousU, u * u);
     previous = point;
   }
   const int sparks = charged ? 16 : 9;

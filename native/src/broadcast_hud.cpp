@@ -231,7 +231,8 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
   pushRect(draw.primitives, barX + 14.0f * static_cast<float>(s), chipY, chipSize, chipSize,
     kTeamBluColour);
   pushText(draw.primitives, barX + 34.0f * static_cast<float>(s), barY + (barH - labelSize) * 0.5f,
-    labelSize, "BLU", kMutedColour);
+    labelSize, input.live.bluTeamName.empty() ? "BLU" : input.live.bluTeamName, kMutedColour,
+    HudTextAlign::Left, 100.0f * static_cast<float>(s));
   pushText(draw.primitives, barX + barW * 0.5f - 24.0f * static_cast<float>(s), cellY, scoreSize,
     input.live.bluKnown ? std::to_string(input.live.blu) : std::string("?"), kTextColour,
     HudTextAlign::Right, 60.0f * static_cast<float>(s), HudTextFont::UiBold);
@@ -239,8 +240,9 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
   pushRect(draw.primitives, barX + barW - 14.0f * static_cast<float>(s) - chipSize, chipY,
     chipSize, chipSize, kTeamRedColour);
   pushText(draw.primitives, barX + barW - 34.0f * static_cast<float>(s),
-    barY + (barH - labelSize) * 0.5f, labelSize, "RED", kMutedColour, HudTextAlign::Right,
-    60.0f * static_cast<float>(s));
+    barY + (barH - labelSize) * 0.5f, labelSize,
+    input.live.redTeamName.empty() ? "RED" : input.live.redTeamName, kMutedColour,
+    HudTextAlign::Right, 100.0f * static_cast<float>(s));
   pushText(draw.primitives, barX + barW * 0.5f + 24.0f * static_cast<float>(s), cellY, scoreSize,
     input.live.redKnown ? std::to_string(input.live.red) : std::string("?"), kTextColour,
     HudTextAlign::Left, 60.0f * static_cast<float>(s), HudTextFont::UiBold);

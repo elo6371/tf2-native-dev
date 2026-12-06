@@ -155,6 +155,8 @@ struct StartupLayout {
   UiRectF selectedTitle;
   UiRectF statusPanel;
   UiRectF progressBar;
+  UiRectF playDemoButton;
+  UiRectF analyzeMatchButton;
   UiRectF anomalyPanel;
   // D2D step 3: the anomaly panel's own rows -- title, count summary, the four
   // filter chips (All/Stutter/Teleport/Turn, in AnomalyFilter order), the
@@ -207,6 +209,8 @@ StartupStatus buildStartupStatus(const UiSnapshot& snapshot);
 std::wstring buildIntegrityLine(const UiSnapshot& snapshot);
 
 struct StartupView {
+  bool canPlayDemo = false;
+  bool analyzeMatch = false;
   std::wstring brand;
   std::wstring tagline;
   std::vector<StartupRecentRow> recent;
@@ -340,6 +344,12 @@ struct WorkspaceLayout {
   UiRectF reviewButton;
   UiRectF transport;
   UiRectF playButton;
+  UiRectF broadcastButton;
+  UiRectF transportTime;
+  UiRectF mapButton;
+  UiRectF splitButton;
+  UiRectF workspaceSettingsButton;
+  UiRectF matchStatsButton;
   UiRectF volumeButtons[3]{};
   UiRectF cameraButtons[3]{};
   UiRectF outlineButton;
@@ -356,7 +366,7 @@ struct WorkspaceLayout {
 // player column on the right, and (when the client is tall enough) the review
 // banner over the five tracks at the bottom. Every rect is inside the client.
 WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeight,
-    float dpiScale);
+    float dpiScale, bool analysisVisible = true);
 
 // ---------------------------------------------------------------------------
 // Step 4: the workspace data, and the geometry composed from it.
@@ -375,12 +385,18 @@ struct D2dPlayerRow {
   std::int32_t maxHealth = 0;
   bool alive = true;
   std::string name;
+  std::int32_t userId = 0;
 };
 
 struct D2dWorkspaceInput {
+  std::string broadcaster;
+  bool broadcastEnabled = false;
+  bool mapOpen = false;
+  bool splitEnabled = false;
+  float splitFraction = 0.5f;
   // valid = false leaves the tracks off the picture (no demo loaded, or a
   // recording whose timeline could not be built).
-  MatchTimelineReport timeline;
+  const MatchTimelineReport* timeline = nullptr;
   std::vector<TimelineHudAnomaly> anomalies;
   TimelineHudFocus focus;
   TimelineHudView view;  // the follow-only layers, derived by the product
@@ -390,6 +406,7 @@ struct D2dWorkspaceInput {
   // serverToEntryOffset, exactly as the HUD compositions do.
   std::int32_t playheadPlaybackTick = -1;
   std::int32_t followedEntity = -1;
+  bool followOnlyKills = false;
   int anomalyScroll = 0;
   int volumePercent = 0;
   bool muted = false;
@@ -399,6 +416,11 @@ struct D2dWorkspaceInput {
 };
 
 struct D2dWorkspaceModel {
+  std::string broadcaster;
+  bool broadcastEnabled = false;
+  bool mapOpen = false;
+  bool splitEnabled = false;
+  float splitFraction = 0.5f;
   bool tracksVisible = false;
   TimelineHudStrip strip;  // composed in CLIENT pixels, placed inside layout.strip
   TimelineReviewOverlay review;  // placed in layout.reviewBar when the banner draws
@@ -436,6 +458,10 @@ enum class D2dWorkspaceHitKind {
   VolumeButton,
   CameraButton,
   OutlineButton,
+  BroadcastButton,
+  MapButton,
+  SplitButton,
+  WorkspaceSettingsButton,
   DamageModeButton,
   ReviewStart,
   AnomalyRow,
@@ -481,6 +507,7 @@ struct StartupInteraction {
   int pressAnomalyRow = -1;
   int hoverFilter = -1;   // index into AnomalyFilter order
   int pressFilter = -1;
+  bool pressPlayDemo = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -493,6 +520,9 @@ struct D2dRuntimeCallbacks {
   // controller's cancelImport. closeWindow posts WM_CLOSE.
   void (*openFile)(void* user) = nullptr;
   void (*openRecent)(void* user, std::size_t index) = nullptr;
+  void (*selectRecent)(void* user, std::size_t index) = nullptr;
+  void (*toggleMatchAnalysis)(void* user) = nullptr;
+  const DemoMatchStats* (*matchStats)(void* user) = nullptr;
   void (*cancelImport)(void* user) = nullptr;
   void (*closeWindow)(void* user) = nullptr;
   // D2D step 3: one anomaly row clicked. `index` is the UiResultRow index the
@@ -501,6 +531,7 @@ struct D2dRuntimeCallbacks {
   // only on true, so a refused click cannot leave a blank picture claiming to
   // play.
   bool (*activateRow)(void* user, std::size_t index) = nullptr;
+  bool (*playDemo)(void* user) = nullptr;
 
   // Step 4: the workspace. The product fills `input` from the reports it already
   // built (the same ones the HUD path reads) and the shell composes the tracks.
@@ -520,6 +551,10 @@ struct D2dRuntimeCallbacks {
   void (*changeVolume)(void* user, int deltaPercent) = nullptr;
   void (*setCameraMode)(void* user, CameraMode mode) = nullptr;
   void (*toggleOutline)(void* user) = nullptr;
+  void (*toggleBroadcast)(void* user) = nullptr;
+  void (*toggleMap)(void* user) = nullptr;
+  void (*toggleSplit)(void* user) = nullptr;
+  void (*openWorkspaceSettings)(void* user, HWND window) = nullptr;
   void (*toggleDamageMode)(void* user) = nullptr;
   void (*activateAnomaly)(void* user, int index) = nullptr;
 };

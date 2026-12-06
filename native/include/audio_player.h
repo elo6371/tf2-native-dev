@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <array>
+#include <chrono>
 #include <string>
 #include <utility>
 #include <vector>
@@ -278,6 +279,7 @@ private:
   std::array<AudioPlayer, kVoiceCount> players_{};
   std::array<VoiceSource, kVoiceCount> voiceSources_{};
   std::size_t nextVoice_ = 0;
+  std::chrono::steady_clock::time_point nextVoiceRecovery_{};
   Resolver resolver_;
   PlaybackSink playbackSink_;
   OutcomeSink outcomeSink_;

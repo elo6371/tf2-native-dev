@@ -63,8 +63,61 @@ int selfTest() {
     if (value) { ++ok; std::cout << "PASS " << what << "\n"; }
     else { std::cout << "FAIL " << what << "\n"; }
   };
-  // The clamp the product used before the fix, kept as the control: it is what
-  // turns "before the origin" into "at the origin".
+  // The final event inherits the explicit zero of the preceding event.
+  std::vector<std::uint8_t> wire;
+  std::size_t bits = 0;
+  const auto write = [&](std::uint32_t value, unsigned width) {
+    for (unsigned bit = 0; bit < width; ++bit, ++bits) {
+      if (bits % 8 == 0) wire.push_back(0);
+      wire.back() |= static_cast<std::uint8_t>(((value >> bit) & 1u) << (bits % 8));
+    }
+  };
+  for (int event = 0; event < 3; ++event) {
+    write(event == 0, 1);
+    if (event == 0) {
+      write(1, 1);
+      write(3, 5);
+    }
+    write(1, 1);
+    write(static_cast<std::uint32_t>(10 + event), 14);
+    write(0, 5);  // flags, channel, ambient, sentence, sequence reuse
+    write(1, 1);  // sequence increment
+    write(0, 5);  // volume, sound level, pitch, DSP, delay
+    write(event == 1, 1);
+    if (event == 1) write(0, 12);
+    write(0, 3);  // y, z, speaker
+  }
+  const auto payload = std::move(wire);
+  const auto payloadBits = bits;
+  wire.clear();
+  bits = 0;
+  write(17, 6);
+  write(0, 1);  // unreliable
+  write(3, 8);
+  write(static_cast<std::uint32_t>(payloadBits), 16);
+  for (std::size_t bit = 0; bit < payloadBits; ++bit) {
+    write((payload[bit / 8] >> (bit % 8)) & 1u, 1);
+  }
+  tf2::native::DemoNetworkSummary packet;
+  packet.networkProtocol = 24;
+  packet.entityStates.resize(4);
+  auto& emitter = packet.entityStates[3];
+  emitter.classId = 1;
+  auto& origin = emitter.properties["m_vecOrigin"];
+  origin.type = tf2::native::SendPropType::Vector;
+  origin.x = 4096.0f;
+  origin.y = -32.0f;
+  origin.z = 64.0f;
+  tf2::native::DemoMessageStreamResult decoded;
+  const bool parsed = tf2::native::decodeDemoMessageStream(wire, bits, 42, 420, packet, decoded);
+  const auto& sounds = packet.decodedSoundEvents;
+  check(parsed && decoded.packetValid && sounds.size() == 3, "sound origin fixture decodes");
+  check(sounds.size() == 3 && sounds[0].origin[0] == 4096.0f && sounds[0].origin[1] == -32.0f
+    && sounds[0].origin[2] == 64.0f, "omitted sound origin follows the live emitter");
+  check(sounds.size() == 3 && sounds[1].origin[0] == 0.0f && sounds[2].origin[0] == 0.0f,
+    "explicit zero and inherited sound origins stay at the wire origin");
+
+  // The legacy clamp collapsed pre-origin events onto playback tick zero.
   const auto legacyClamp = [](std::int32_t tick, std::int32_t origin) {
     return std::max<std::int32_t>(0, tick - origin);
   };

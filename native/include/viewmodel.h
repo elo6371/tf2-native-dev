@@ -158,6 +158,7 @@ struct ViewModelRequest {
   // exists to prevent. The pixels are NOT here -- the caller decodes and uploads
   // one slot at a time, because that is where the device is.
   ViewModelMaterialTable materials;
+  ModelMetadata::SkinFamilyTable skinFamilies;
 };
 
 std::array<float, 12> viewModelHandMatrix(ViewModelHand hand);

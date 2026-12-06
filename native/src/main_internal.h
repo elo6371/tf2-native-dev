@@ -331,6 +331,8 @@ struct DemoSessionRequest {
   bool captureProjectileModels = false;
   bool capturePlayerVisibility = false;
   bool captureViewModelSequences = false;
+  std::function<bool(unsigned)> importProgress;
+  std::function<bool()> finishMotionAnalysis;
 };
 
 enum class DemoSessionStatus { Ok, DemoOpenFailed };
@@ -428,6 +430,7 @@ extern int g_uiListClickCli;
 extern HWND g_uiHudImport;
 extern HWND g_uiHudReset;
 extern tf2::native::NativeUiController* g_nativeUi;
+extern bool g_d2dShellMode;
 extern std::size_t g_uiBookmarkSlot;
 extern bool g_keybindsLoaded;
 extern bool g_textFieldFocused;

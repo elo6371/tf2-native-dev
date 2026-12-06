@@ -18,6 +18,8 @@ struct PlaybackHudState {
   std::int32_t playerClass = 0;
   bool clipKnown = false;
   std::int32_t clip = 0;
+  bool reserveAmmoKnown = false;
+  std::int32_t reserveAmmo = 0;
   bool uberKnown = false;
   float uberCharge = 0.0f;
 };

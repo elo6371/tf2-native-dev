@@ -167,6 +167,9 @@ struct FxRibbon {
   float width = 1.0f;
   float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
   FxBlend blend = FxBlend::Additive;
+  std::int32_t beamOwner = -1;
+  float beamMuzzleWeightA = 0.0f;
+  float beamMuzzleWeightB = 0.0f;
 };
 
 struct FxBuildOptions {
@@ -197,6 +200,7 @@ GameplayFxDrawList buildGameplayFxDrawList(const GameplayFxReading& reading,
 // What the renderer's gameplay-effects pass did on the last frame it ran.
 struct GameplayFxPassReading {
   bool drew = false;
+  std::int32_t viewModelBeamOwner = -1;
   std::size_t sprites = 0;
   std::size_t ribbons = 0;
   std::size_t vertices = 0;

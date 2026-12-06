@@ -200,6 +200,50 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
   return report;
 }
 
+void filterMotionReview(MotionDetectReport& report) {
+  constexpr std::int32_t windowTicks = 20000;
+  const auto filter = [](std::vector<MotionAnomaly>& rows) {
+    // Use one review point for each window of repeated evidence. A packet
+    // stall is recording-wide and already requires a sustained gap.
+    std::map<std::pair<std::int32_t, MotionAnomalyKind>, std::vector<std::size_t>> byPlayerRule;
+    std::vector<bool> keep(rows.size(), false);
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+      const auto& row = rows[i];
+      if (row.kind == MotionAnomalyKind::Stall) {
+        keep[i] = true;
+      } else if (row.entity >= 0) {
+        byPlayerRule[{row.entity, row.kind}].push_back(i);
+      }
+    }
+    for (const auto& [key, indices] : byPlayerRule) {
+      for (std::size_t first = 0; first < indices.size();) {
+        const auto tick = rows[indices[first]].startTick;
+        auto strongest = indices[first];
+        std::size_t next = first + 1;
+        while (next < indices.size()
+            && static_cast<std::int64_t>(rows[indices[next]].startTick) - tick <= windowTicks) {
+          if (rows[indices[next]].metric > rows[strongest].metric) strongest = indices[next];
+          ++next;
+        }
+        if (rows[indices[next - 1]].startTick > tick) keep[strongest] = true;
+        first = next;
+      }
+    }
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+      if (!keep[i]) continue;
+      if (count != i) rows[count] = rows[i];
+      ++count;
+    }
+    rows.resize(count);
+  };
+  filter(report.anomalies);
+  filter(report.hints);
+  report.teleports = std::count_if(report.anomalies.begin(), report.anomalies.end(),
+      [](const auto& row) { return row.kind == MotionAnomalyKind::Teleport; });
+  report.sharpTurns = report.hints.size();
+}
+
 std::vector<std::string> formatMotionDetectLines(const MotionDetectReport& report) {
   std::vector<std::string> lines;
   char buffer[512];

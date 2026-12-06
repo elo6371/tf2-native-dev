@@ -60,6 +60,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
   auto& itemSchemaHits = session.itemSchemaHits;
   auto& itemSchemaMisses = session.itemSchemaMisses;
   if (!commandDemo.empty()) {
+    if (request.importProgress && !request.importProgress(1)) return DemoSessionStatus::DemoOpenFailed;
     // T93-A (T85 defect A): this call's result used to be discarded. A --demo
     // that could not be opened then produced a normal-looking run -- the default
     // map loaded, the window opened, no error was printed, exit 0 (measured on
@@ -105,22 +106,23 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
     if (itemSchema) itemSchemaStatus = "ready";
   }
   if (demoTickAuditRequested || analysisScanEnabled) {
-    demoNetworkSummary.tickAuditCapture = &demoTickAuditCapture;
     if (analysisScanEnabled) {
       demoTickAuditCapture.enableMotionCensus(true);
       demoTickAuditCapture.enableFxCensus(true);
     }
   }
-  if (wearableCaptureEnabled) {
-    demoNetworkSummary.wearableSlotCapture = &wearableSlotCapture;
-  }
+  g_analysisResultRows.clear();
+  demoNetworkSummary = {};
+  // Capture pointers below borrow storage only until this synchronous scan returns.
+  if (demoTickAuditRequested || analysisScanEnabled) demoNetworkSummary.tickAuditCapture = &demoTickAuditCapture;
+  if (wearableCaptureEnabled) demoNetworkSummary.wearableSlotCapture = &wearableSlotCapture;
   demoNetworkSummary.cameraTrackLimits.enabled = true;
   if (tickPhasePure) demoNetworkSummary.travelledTrackLimits.enabled = true;
-  g_analysisResultRows.clear();
   g_resultsSelectPending = resultsSelectCli;
   if (!commandDemo.empty()) {
-    if (tf2::native::parseDemoHeaderFile(commandDemo, demoHeader)) {
-      tf2::native::indexDemoFile(commandDemo, demoHeader, demoIndex);
+    {
+      demoHeader = nativeUi.demoHeader();
+      demoIndex = nativeUi.takeDemoIndex();
       demoNetworkSummary.networkProtocol = demoHeader.networkProtocol;
       // CA-02c: retention and dormancy must be armed BEFORE the scan, because
       // the row bits are written as the packets are read.
@@ -134,7 +136,20 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       demoNetworkSummary.capturePlayerVisibility = request.capturePlayerVisibility;
       demoNetworkSummary.captureViewModelSequences = request.captureViewModelSequences;
       const double scanStartMs = traceNowMs();
-      tf2::native::scanKnownDemoMessages(commandDemo, demoIndex, demoNetworkSummary);
+      std::function<bool(unsigned)> scanProgress;
+      if (request.importProgress) {
+        if (!request.importProgress(5)) return DemoSessionStatus::DemoOpenFailed;
+        scanProgress = [&request](unsigned percent) {
+          return request.importProgress(5 + percent * 90 / 100);
+        };
+      }
+      const bool scanned = tf2::native::scanKnownDemoMessages(commandDemo, demoIndex,
+        demoNetworkSummary, scanProgress);
+      if (!scanned && request.importProgress) {
+        traceFmt("demo: launcher analysis failed reason=no-readable-packets");
+        return DemoSessionStatus::DemoOpenFailed;
+      }
+      if (request.importProgress && !request.importProgress(96)) return DemoSessionStatus::DemoOpenFailed;
       demoNetworkSummary.tickAuditCapture = nullptr;
       if (request.archiveEntityStatesOnDisk) {
         traceFmt("history: archive diskWrites=%zu writeFallbacks=%zu retained=%zu",
@@ -162,12 +177,13 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
             traceFmt("%s", line.c_str());
           }
         }
-        if (analysisScanEnabled) {
-          const tf2::native::MotionDetectReport motionReport = tf2::native::detectMotionAnomalies(
+        if (analysisScanEnabled && (!request.finishMotionAnalysis || request.finishMotionAnalysis())) {
+          auto motionReport = tf2::native::detectMotionAnomalies(
               demoTickAuditCapture.packetRows(), demoTickAuditCapture.motionCensus());
           for (const std::string& line : tf2::native::formatMotionDetectLines(motionReport)) {
             traceFmt("%s", line.c_str());
           }
+          tf2::native::filterMotionReview(motionReport);
           // The shell renders what the product measured: converted once here so the UI
           // library keeps no dependency on the audit internals.
           tf2::native::UiMotionAnalysis motionAnalysis;
@@ -177,30 +193,38 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           motionAnalysis.sharpTurns = motionReport.sharpTurns;
           motionAnalysis.sceneResets = motionReport.sceneResets;
           motionAnalysis.teleportsOmitted = motionReport.teleportsOmitted;
-          // The detector measures SERVER ticks; the transport and the result list
-          // speak playback ticks. The session's first data packet is the offset
-          // the demo header carries (server net tick - entry tick); without it a
-          // row at server tick 425k clamped every click to endTick -- the tick
-          // moved and the picture stayed at the end of the recording.
-          const std::int32_t motionTickOffset =
-              (demoNetworkSummary.firstDataNetTick > 0 && demoNetworkSummary.firstDataEntryTick >= 0
-               && demoNetworkSummary.firstDataNetTick > demoNetworkSummary.firstDataEntryTick)
-              ? demoNetworkSummary.firstDataNetTick - demoNetworkSummary.firstDataEntryTick : 0;
-          const auto convert = [motionTickOffset](const tf2::native::MotionAnomaly& anomaly) {
+          // Index the same packet clock that playback uses. The relative entry
+          // tick depends on the recording, including gaps and nonzero origins.
+          std::vector<std::pair<std::int32_t, std::int32_t>> playbackByServerTick;
+          const auto& ticks = demoNetworkSummary.packetServerTicks;
+          for (std::size_t playback = 0; playback < ticks.size(); ++playback) {
+            if (demoNetworkSummary.packetServerTickKnown[playback]) {
+              playbackByServerTick.emplace_back(ticks[playback], static_cast<std::int32_t>(playback));
+            }
+          }
+          std::sort(playbackByServerTick.begin(), playbackByServerTick.end());
+          const auto playbackTick = [&](std::int32_t serverTick) {
+            const auto found = std::lower_bound(playbackByServerTick.begin(), playbackByServerTick.end(),
+              serverTick, [](const auto& row, std::int32_t tick) { return row.first < tick; });
+            return found != playbackByServerTick.end() && found->first == serverTick ? found->second : -1;
+          };
+          const auto convert = [&](const tf2::native::MotionAnomaly& anomaly) {
             tf2::native::UiMotionAnomaly out;
             out.kind = static_cast<int>(anomaly.kind);
-            out.startTick = (std::max)(0, anomaly.startTick - motionTickOffset);
-            out.endTick = (std::max)(0, anomaly.endTick - motionTickOffset);
-            out.durationTicks = anomaly.durationTicks;
+            out.startTick = playbackTick(anomaly.startTick);
+            out.endTick = playbackTick(anomaly.endTick);
+            out.durationTicks = (std::max)(0, out.endTick - out.startTick);
             out.entity = anomaly.entity;
             out.metric = anomaly.metric;
             return out;
           };
           for (const tf2::native::MotionAnomaly& anomaly : motionReport.anomalies) {
-            motionAnalysis.anomalies.push_back(convert(anomaly));
+            const auto row = convert(anomaly);
+            if (row.startTick >= 0 && row.endTick >= row.startTick) motionAnalysis.anomalies.push_back(row);
           }
           for (const tf2::native::MotionAnomaly& hint : motionReport.hints) {
-            motionAnalysis.hints.push_back(convert(hint));
+            const auto row = convert(hint);
+            if (row.startTick >= 0) motionAnalysis.hints.push_back(row);
           }
           nativeUi.setMotionAnalysis(motionAnalysis);
           traceFmt("analysis: motion anomalies=%zu hints=%zu sceneResets=%zu omitted=%zu",
@@ -222,8 +246,24 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           // same pass as above and printed WITHOUT the kill rows: a long recording has
           // hundreds of kills, and the round rows already carry their counts. The offset
           // is what a caller needs to turn a server-tick mark into a playback position.
-          const tf2::native::MatchTimelineReport matchTimeline =
-              tf2::native::buildMatchTimeline(demoNetworkSummary, &motionReport);
+          const int entryOrigin = (std::max)(0, demoNetworkSummary.firstDataEntryTick);
+          auto entryMotion = motionReport;
+          const auto project = [&](std::vector<tf2::native::MotionAnomaly>& rows) {
+            rows.erase(std::remove_if(rows.begin(), rows.end(), [&](auto& row) {
+              const auto converted = convert(row);
+              if (converted.startTick < 0 || converted.endTick < converted.startTick) return true;
+              row.startTick = converted.startTick + entryOrigin;
+              row.endTick = converted.endTick + entryOrigin;
+              return false;
+            }), rows.end());
+          };
+          project(entryMotion.anomalies);
+          project(entryMotion.hints);
+          auto matchTimeline = tf2::native::buildMatchTimeline(demoNetworkSummary, &entryMotion);
+          // Round and kill events arrive in entry ticks. Use that axis for all
+          // the workspace tracks and its review actions.
+          matchTimeline.serverToEntryOffset = entryOrigin;
+          for (auto& kill : matchTimeline.kills) kill.playbackTick = kill.serverTick - entryOrigin;
           for (const std::string& line : tf2::native::formatMatchTimelineLines(matchTimeline, false)) {
             traceFmt("%s", line.c_str());
           }
@@ -235,8 +275,14 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           // I6 step 2: hand the same report to the HUD so the strip is drawn from the
           // measurement this block just printed, never from a second pass.
           tf2::native::main_internal::hudSetMatchTimeline(matchTimeline);
-          tf2::native::main_internal::uiShellSetScanTimelineData(
-            demoTickAuditCapture.fxCensus().chargeEdges, matchTimeline, demoHeader.ticks);
+          std::vector<tf2::native::DemoFxChargeEdge> entryCharges;
+          for (auto edge : demoTickAuditCapture.fxCensus().chargeEdges) {
+            const auto tick = playbackTick(edge.tick);
+            if (tick < 0) continue;
+            edge.tick = tick + entryOrigin;
+            entryCharges.push_back(edge);
+          }
+          tf2::native::main_internal::uiShellSetScanTimelineData(entryCharges, matchTimeline, demoHeader.ticks);
           traceFmt("ui: shell timeline-markers uber=%zu kills=%zu bookmarks=%zu censusUber=%zu timelineKills=%zu",
             tf2::native::main_internal::uiShellTimelineUberCount(),
             tf2::native::main_internal::uiShellTimelineKillCount(),
@@ -254,8 +300,8 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           for (const tf2::native::UiMotionAnomaly& anomaly : motionAnalysis.anomalies) {
             tf2::native::TimelineHudAnomaly mark;
             mark.kind = anomaly.kind;
-            mark.startTick = anomaly.startTick;
-            mark.endTick = anomaly.endTick;
+            mark.startTick = anomaly.startTick + entryOrigin;
+            mark.endTick = anomaly.endTick + entryOrigin;
             // A5: the banner names the player and the measured value, so the review list has
             // to carry them -- the same two numbers the shell's list shows.
             mark.entity = anomaly.entity;
@@ -265,8 +311,8 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           for (const tf2::native::UiMotionAnomaly& hint : motionAnalysis.hints) {
             tf2::native::TimelineHudAnomaly mark;
             mark.kind = hint.kind;
-            mark.startTick = hint.startTick;
-            mark.endTick = hint.endTick;
+            mark.startTick = hint.startTick + entryOrigin;
+            mark.endTick = hint.endTick + entryOrigin;
             mark.entity = hint.entity;
             mark.metric = hint.metric;
             timelineAnomalies.push_back(mark);
@@ -300,8 +346,30 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           // pass just filled, not a second scan. Copied as a value so the strip keeps
           // describing this demo after the capture is gone, and so a spectator switching
           // player re-derives instead of rescanning.
-          tf2::native::main_internal::hudSetTimelineMotionCensus(
-              demoTickAuditCapture.motionCensus());
+          const auto& networkMotion = demoTickAuditCapture.motionCensus();
+          tf2::native::DemoMotionCensus entryCensus;
+          for (const auto& [player, spans] : networkMotion.playerSpans) {
+            for (const auto& span : spans) {
+              const auto first = playbackTick(span.first);
+              const auto last = playbackTick(span.last);
+              if (first >= 0 && last >= first) {
+                entryCensus.playerSpans[player].push_back({first + entryOrigin, last + entryOrigin});
+              }
+            }
+          }
+          for (auto edge : networkMotion.lifeEdges) {
+            const auto tick = playbackTick(edge.tick);
+            if (tick < 0) continue;
+            edge.tick = tick + entryOrigin;
+            entryCensus.lifeEdges.push_back(edge);
+          }
+          for (auto turn : networkMotion.turnRates) {
+            const auto tick = playbackTick(turn.tick);
+            if (tick < 0) continue;
+            turn.tick = tick + entryOrigin;
+            entryCensus.turnRates.push_back(turn);
+          }
+          tf2::native::main_internal::hudSetTimelineMotionCensus(entryCensus);
           // D2D step 3 (owner 2026-12-03): the startup window's integrity line
           // and the anomaly rows' name join. Read-only projections of the two
           // reports this block already built -- the audit's packet/clock

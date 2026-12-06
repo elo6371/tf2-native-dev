@@ -424,11 +424,9 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
   }
 }
 std::uint32_t readProjectileInt(const EntityState& state, const char* name) {
-  const auto ranked = rankPropertyCandidates(state, name);
-  if (ranked.empty()) return 0;
-  const auto& value = state.properties.at(ranked.front().name);
-  return value.type == SendPropType::Int && value.intValue >= 0
-      && value.intValue <= UINT32_MAX ? static_cast<std::uint32_t>(value.intValue) : 0u;
+  const auto* value = findPropertyCandidate(state, name);
+  return value && value->type == SendPropType::Int && value->intValue >= 0
+      && value->intValue <= UINT32_MAX ? static_cast<std::uint32_t>(value->intValue) : 0u;
 }
 
 void appendProjectileModel(DemoNetworkSummary& summary, std::uint16_t slot,
@@ -554,9 +552,8 @@ void captureViewModelSequenceChanges(DemoNetworkSummary& summary, std::int32_t t
       const auto classIndex = static_cast<std::size_t>(state.classId);
       if (classIndex < summary.serverClassSchemas.size()
           && summary.serverClassSchemas[classIndex].name.find("ViewModel") != std::string::npos) {
-        const auto read = [&](const char* name) -> const EntityPropertyValue* {
-          const auto candidates = rankPropertyCandidates(state, name);
-          return candidates.empty() ? nullptr : &state.properties.at(candidates.front().name);
+        const auto read = [&](const char* name) {
+          return findPropertyCandidate(state, name);
         };
         const auto* sequence = read("m_nSequence");
         if (sequence && sequence->type == SendPropType::Int) {
@@ -638,12 +635,20 @@ void capturePlayerVisibility(DemoNetworkSummary& summary, std::int32_t tick,
       if (summary.playerVisibility.count(slot)) append(slot, PlayerVisibility::Hidden);
       continue;
     }
+    if (!reset && !event.fullState && summary.playerVisibility.count(slot)) {
+      const auto* table = tableForClass(summary, static_cast<std::uint32_t>(state.classId));
+      if (table && std::none_of(event.changes.begin(), event.changes.end(),
+          [&](const EntityPropChange& change) {
+            if (change.propIndex >= table->flattenedProps.size()) return true;
+            const auto& name = table->flattenedProps[change.propIndex].name;
+            return name == "m_lifeState" || name == "m_iHealth" || name == "m_nPlayerCond"
+                || name == "_condition_bits";
+          })) continue;
+    }
     const auto read = [&state](const char* name, std::int64_t& result) {
-      const auto ranked = rankPropertyCandidates(state, name);
-      if (ranked.empty()) return false;
-      const auto& value = state.properties.at(ranked.front().name);
-      if (value.type != SendPropType::Int) return false;
-      result = value.intValue;
+      const auto* value = findPropertyCandidate(state, name);
+      if (!value || value->type != SendPropType::Int) return false;
+      result = value->intValue;
       return true;
     };
     std::int64_t life = 0;
@@ -792,10 +797,12 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
         }
       }
       markEntityTransformDeparted(summary, lastEntity);
+      if (summary.tickAuditCapture) summary.tickAuditCapture->resetMotionEntity(lastEntity);
     } else if (updateType == 3) {
       ++summary.packetEntityDeleteCount;
       if (summary.entityDormantEnabled) clearEntityDormantSlot(summary, lastEntity);
       clearEntityTransformSlot(summary, lastEntity);
+      if (summary.tickAuditCapture) summary.tickAuditCapture->resetMotionEntity(lastEntity);
       if (lastEntity >= 0 && static_cast<std::size_t>(lastEntity) < summary.entityClassByIndex.size() && summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)] >= 0) { summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)] = -1; if (static_cast<std::size_t>(lastEntity) < summary.entityStates.size()) summary.entityStates[static_cast<std::size_t>(lastEntity)] = {}; if (summary.activeEntityCount > 0) --summary.activeEntityCount; }
       // T53: the lifetime in this slot has ended. Advancing here as well as on
       // Enter means a slot that is deleted and later re-enters is separated even
@@ -825,6 +832,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       std::uint32_t classId = 0, serial = 0;
       if (!bits.read(classBits, classId) || !bits.read(10, serial)) { ++summary.packetEntityDecodeFailures; entityUpdatesComplete = false; break; }
       if (lastEntity < 0 || lastEntity >= 2048 || classId >= summary.serverClassSchemas.size()) { ++summary.packetEntityDecodeFailures; entityUpdatesComplete = false; break; }
+      if (summary.tickAuditCapture) summary.tickAuditCapture->resetMotionEntity(lastEntity);
       if (summary.entityClassByIndex.size() < 2048u) summary.entityClassByIndex.resize(2048u, -1);
       if (summary.entityStates.size() < 2048u) summary.entityStates.resize(2048u);
       EntityState candidate;
@@ -922,6 +930,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
         summary.entityClassByIndex[removedEntity] = -1;
         if (removedEntity < summary.entityStates.size()) summary.entityStates[removedEntity] = {};
         clearEntityTransformSlot(summary, static_cast<std::int32_t>(removedEntity));
+        if (summary.tickAuditCapture) summary.tickAuditCapture->resetMotionEntity(removedEntity);
         if (summary.entityDormantEnabled) clearEntityDormantSlot(summary, static_cast<std::int32_t>(removedEntity));
         if (summary.activeEntityCount > 0) --summary.activeEntityCount;
         if (removedEntity < 2048) historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(removedEntity), -1, true, false, {}, {}});

@@ -949,7 +949,7 @@ void toggleUiShellOverlayVisible() {
 }
 
 bool uiShellFullscreenActive() {
-  return uiShellActive() && windowFullscreen();
+  return (uiShellActive() || g_d2dShellMode) && windowFullscreen();
 }
 
 bool uiShellFullscreenHudVisible() {
@@ -957,7 +957,7 @@ bool uiShellFullscreenHudVisible() {
 }
 
 bool uiShellAutoBroadcastEnabled(bool hudBroadcastCli) {
-  return hudBroadcastCli || (uiShellFullscreenActive() && g_uiShellOverlayVisible);
+  return hudBroadcastCli || (uiShellActive() && uiShellFullscreenActive() && g_uiShellOverlayVisible);
 }
 
 tf2::native::UiShellFullscreenHit hitTestUiShellFullscreen(int clientX, int clientY) {
