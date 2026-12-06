@@ -1,5 +1,6 @@
 #include "native_renderer.h"
 #include "launcher_surface.h"
+#include "main_launcher_import.h"
 // T105 B: std::function carries the tile-fill reading's downscale so the check
 // runs the same lambda the fetch used rather than a copy of it.
 #include <functional>
@@ -3053,16 +3054,7 @@ static bool g_windowSizePinned = false;
 // unqualified name in the rest of that block then resolves against the empty inner
 // one (C2039 on logsPanelLayout, paneForClientX, UiCommand, ...).
 static HWND g_productWindow = nullptr;
-enum class LauncherLoad { Inactive, ChooseDemo, Selected, Analyzing, Results, Preparing };
-LauncherLoad g_launcherLoad = LauncherLoad::Inactive;
-std::filesystem::path g_launcherDemo;
-unsigned g_launcherProgress = 0;
-std::string g_launcherError;
-bool g_launcherSkipAnalysis = false;
-bool g_launcherAnalyzeMatch = true;
-tf2::native::DemoMatchStats g_launcherMatchStats;
-std::vector<tf2::native::MatchTimelineKill> g_launcherPlaybackKills;
-int g_launcherSelection = -2;  // -2 waits, -1 plays from the beginning.
+static LauncherImportState g_launcherImport;
 
 // D2D step 2 (owner 2026-12-03): the startup window is 940x640 logical DIPs,
 // scaled to the monitor DPI and centred, unless --window-size / the environment
@@ -3099,10 +3091,10 @@ tf2::native::UiSnapshot d2dSnapshotCallback(void*) {
   const bool launcherVisible = g_d2dRuntime.stage() == tf2::native::ShellStage::Startup;
   tf2::native::UiSnapshot snapshot = g_nativeUi
     ? g_nativeUi->snapshot(launcherVisible) : tf2::native::UiSnapshot{};
-  snapshot.analyzeMatch = g_launcherAnalyzeMatch;
-  snapshot.skipMotionAnalysis = g_launcherSkipAnalysis;
-  if (g_launcherLoad == LauncherLoad::Selected) {
-    snapshot.demoPath = g_launcherDemo;
+  snapshot.analyzeMatch = g_launcherImport.analyzeMatch;
+  snapshot.skipMotionAnalysis = g_launcherImport.skipAnalysis;
+  if (g_launcherImport.load == LauncherLoad::Selected) {
+    snapshot.demoPath = g_launcherImport.demo;
     snapshot.motionAnalysis = {};
     snapshot.mapName.clear();
     snapshot.recordingType.clear();
@@ -3110,18 +3102,18 @@ tf2::native::UiSnapshot d2dSnapshotCallback(void*) {
     snapshot.screen = tf2::native::UiScreen::Opening;
     snapshot.importStatus = tf2::native::ImportStatus::Idle;
   }
-  if (g_launcherLoad == LauncherLoad::Analyzing || g_launcherLoad == LauncherLoad::Preparing) {
+  if (g_launcherImport.load == LauncherLoad::Analyzing || g_launcherImport.load == LauncherLoad::Preparing) {
     snapshot.screen = tf2::native::UiScreen::Opening;
-    snapshot.demoPath = g_launcherDemo;
+    snapshot.demoPath = g_launcherImport.demo;
     snapshot.importStatus = tf2::native::ImportStatus::Indexing;
-    snapshot.importProgress = g_launcherProgress;
+    snapshot.importProgress = g_launcherImport.progress;
     snapshot.motionAnalysis = {};
     snapshot.integrity = {};
-    snapshot.preparingPlayback = g_launcherLoad == LauncherLoad::Preparing || g_launcherSkipAnalysis;
+    snapshot.preparingPlayback = g_launcherImport.load == LauncherLoad::Preparing || g_launcherImport.skipAnalysis;
   }
-  if (!g_launcherError.empty() && g_launcherLoad == LauncherLoad::ChooseDemo) {
+  if (!g_launcherImport.error.empty() && g_launcherImport.load == LauncherLoad::ChooseDemo) {
     snapshot.screen = tf2::native::UiScreen::Error;
-    snapshot.error = g_launcherError;
+    snapshot.error = g_launcherImport.error;
   }
   // The workspace bar reports the transport the frame loop actually moves. The
   // controller's own tick only follows the HUD shell, which D2D does not run.
@@ -3138,18 +3130,18 @@ tf2::native::UiSnapshot d2dSnapshotCallback(void*) {
 // before the workspace is opened.
 bool d2dOpenDemoPath(std::filesystem::path path) {
   if (path.empty()) return false;
-  if (g_launcherLoad == LauncherLoad::Analyzing || g_launcherLoad == LauncherLoad::Preparing) return false;
-  if (g_launcherLoad == LauncherLoad::ChooseDemo || g_launcherLoad == LauncherLoad::Selected
-      || g_launcherLoad == LauncherLoad::Results) {
-    if (g_launcherLoad == LauncherLoad::Results && path == g_launcherDemo) return true;
-    g_launcherDemo = std::move(path);
-    g_launcherError.clear();
-    g_launcherMatchStats = {};
-    g_launcherPlaybackKills.clear();
-    g_launcherProgress = 0;
-    g_launcherSkipAnalysis = false;
-    g_launcherSelection = -2;
-    g_launcherLoad = LauncherLoad::Analyzing;
+  if (g_launcherImport.load == LauncherLoad::Analyzing || g_launcherImport.load == LauncherLoad::Preparing) return false;
+  if (g_launcherImport.load == LauncherLoad::ChooseDemo || g_launcherImport.load == LauncherLoad::Selected
+      || g_launcherImport.load == LauncherLoad::Results) {
+    if (g_launcherImport.load == LauncherLoad::Results && path == g_launcherImport.demo) return true;
+    g_launcherImport.demo = std::move(path);
+    g_launcherImport.error.clear();
+    g_launcherImport.matchStats = {};
+    g_launcherImport.playbackKills.clear();
+    g_launcherImport.progress = 0;
+    g_launcherImport.skipAnalysis = false;
+    g_launcherImport.selection = -2;
+    g_launcherImport.load = LauncherLoad::Analyzing;
     return true;
   }
   // Owner 2026-12-03: opening a recording from the launcher must show the same
@@ -3207,7 +3199,7 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
 
 void d2dOpenFileCallback(void*) {
   if (!g_nativeUi || !g_productWindow) return;
-  if (g_launcherLoad == LauncherLoad::Analyzing || g_launcherLoad == LauncherLoad::Preparing) return;
+  if (g_launcherImport.load == LauncherLoad::Analyzing || g_launcherImport.load == LauncherLoad::Preparing) return;
   std::filesystem::path path;
   if (chooseDemoFile(g_productWindow, path)) (void)d2dOpenDemoPath(path);
 }
@@ -3219,34 +3211,34 @@ void d2dOpenRecentCallback(void*, std::size_t index) {
 }
 
 void d2dSelectRecentCallback(void*, std::size_t index) {
-  if (!g_nativeUi || g_launcherLoad == LauncherLoad::Inactive
-      || g_launcherLoad == LauncherLoad::Analyzing || g_launcherLoad == LauncherLoad::Preparing) return;
+  if (!g_nativeUi || g_launcherImport.load == LauncherLoad::Inactive
+      || g_launcherImport.load == LauncherLoad::Analyzing || g_launcherImport.load == LauncherLoad::Preparing) return;
   const auto& recent = g_nativeUi->settings().recentDemos;
-  if (index >= recent.size() || (recent[index] == g_launcherDemo
-      && g_launcherLoad != LauncherLoad::ChooseDemo)) return;
-  g_launcherDemo = recent[index];
-  g_launcherMatchStats = {};
-  g_launcherProgress = 0;
-  g_launcherSkipAnalysis = false;
-  g_launcherLoad = LauncherLoad::Selected;
+  if (index >= recent.size() || (recent[index] == g_launcherImport.demo
+      && g_launcherImport.load != LauncherLoad::ChooseDemo)) return;
+  g_launcherImport.demo = recent[index];
+  g_launcherImport.matchStats = {};
+  g_launcherImport.progress = 0;
+  g_launcherImport.skipAnalysis = false;
+  g_launcherImport.load = LauncherLoad::Selected;
 }
 
 bool d2dPlayDemoCallback(void*) {
-  if (g_launcherLoad == LauncherLoad::Selected || g_launcherLoad == LauncherLoad::Analyzing) {
-    if (g_launcherSkipAnalysis) return false;
+  if (g_launcherImport.load == LauncherLoad::Selected || g_launcherImport.load == LauncherLoad::Analyzing) {
+    if (g_launcherImport.skipAnalysis) return false;
     const int choice = MessageBoxW(g_productWindow,
       L"此录像尚未分析完成。直接播放将跳过异常和对局数据分析。", L"直接播放 Demo",
       MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
     traceFmt("analysis: launcher skip confirmed=%d", choice == IDYES ? 1 : 0);
     if (choice == IDYES) {
-      g_launcherSkipAnalysis = true;
-      g_launcherSelection = -1;
-      g_launcherLoad = LauncherLoad::Analyzing;
+      g_launcherImport.skipAnalysis = true;
+      g_launcherImport.selection = -1;
+      g_launcherImport.load = LauncherLoad::Analyzing;
     }
     return false;
   }
-  if (g_launcherLoad == LauncherLoad::Results) {
-    g_launcherSelection = -1;
+  if (g_launcherImport.load == LauncherLoad::Results) {
+    g_launcherImport.selection = -1;
     return false;  // The renderer opens the workspace once the map is ready.
   }
   if (!g_nativeUi || !g_playback.enabled) return false;
@@ -3269,8 +3261,8 @@ bool d2dActivateRowCallback(void*, std::size_t index) {
       g_analysisResultRows.size());
     return false;
   }
-  if (g_launcherLoad == LauncherLoad::Results) {
-    g_launcherSelection = static_cast<int>(index);
+  if (g_launcherImport.load == LauncherLoad::Results) {
+    g_launcherImport.selection = static_cast<int>(index);
     return false;
   }
   // The analysis projection already converted the detector's SERVER ticks to
@@ -3329,7 +3321,7 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
     input.volumePercent = static_cast<int>(g_nativeUi->volume() * 100.0f + 0.5f);
     input.muted = g_nativeUi->muted();
   }
-  if (!g_launcherSkipAnalysis) {
+  if (!g_launcherImport.skipAnalysis) {
     input.timeline = &tf2::native::main_internal::uiShellMatchTimeline();
     input.anomalies = tf2::native::main_internal::hudTimelineAnomalies();
     input.focus = tf2::native::main_internal::hudTimelineFocus();
@@ -3466,7 +3458,7 @@ void d2dToggleReviewCallback(void*) {
 }
 
 void d2dCancelImportCallback(void*) {
-  if (g_launcherLoad == LauncherLoad::Analyzing || g_launcherLoad == LauncherLoad::Preparing) return;
+  if (g_launcherImport.load == LauncherLoad::Analyzing || g_launcherImport.load == LauncherLoad::Preparing) return;
   if (g_nativeUi) g_nativeUi->cancelImport();
 }
 
@@ -3867,7 +3859,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (GetClientRect(window, &client)) {
       const auto layout = tf2::native::computeWorkspaceLayout(
         static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
-        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherSkipAnalysis);
+        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis);
       const float x = static_cast<float>(static_cast<short>(LOWORD(lParam)));
       const float y = static_cast<float>(static_cast<short>(HIWORD(lParam)));
       if (layout.viewport.valid()) {
@@ -3905,7 +3897,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
       const auto layout = tf2::native::computeWorkspaceLayout(
         static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
-        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherSkipAnalysis);
+        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis);
       POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
       if (message == WM_MOUSEWHEEL) ScreenToClient(window, &point);
       const bool capturedRelease = (message == WM_RBUTTONUP || message == WM_LBUTTONUP)
@@ -5214,16 +5206,16 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     callbacks.openRecent = &d2dOpenRecentCallback;
     callbacks.selectRecent = &d2dSelectRecentCallback;
     callbacks.toggleMatchAnalysis = [](void*) {
-      if (g_launcherLoad == LauncherLoad::Preparing) return;
-      g_launcherAnalyzeMatch = !g_launcherAnalyzeMatch;
-      if (g_launcherLoad == LauncherLoad::Results) {
-        g_launcherMatchStats = g_launcherAnalyzeMatch && g_d2dDemoSession
+      if (g_launcherImport.load == LauncherLoad::Preparing) return;
+      g_launcherImport.analyzeMatch = !g_launcherImport.analyzeMatch;
+      if (g_launcherImport.load == LauncherLoad::Results) {
+        g_launcherImport.matchStats = g_launcherImport.analyzeMatch && g_d2dDemoSession
           ? tf2::native::buildDemoMatchStats(g_d2dDemoSession->networkSummary)
           : tf2::native::DemoMatchStats{};
       }
     };
     callbacks.matchStats = [](void*) -> const tf2::native::DemoMatchStats* {
-      return g_launcherMatchStats.valid ? &g_launcherMatchStats : nullptr;
+      return g_launcherImport.matchStats.valid ? &g_launcherImport.matchStats : nullptr;
     };
     callbacks.cancelImport = &d2dCancelImportCallback;
     callbacks.closeWindow = &d2dCloseWindowCallback;
@@ -8065,58 +8057,15 @@ bool outlineVertexExtent = false;
       MessageBoxW(window, L"无法初始化启动器图形界面。", L"TF2 Demo Player", MB_OK | MB_ICONERROR);
       return 12;
     }
-    g_launcherLoad = LauncherLoad::ChooseDemo;
+    g_launcherImport.load = LauncherLoad::ChooseDemo;
     ShowWindow(window, showCommand);
     if (!commandDemo.empty()) {
       d2dOpenDemoPath(commandDemo);
     } else if (const auto* autoDemo = std::getenv("TF2_D2D_AUTO_DEMO")) {
       if (*autoDemo) d2dOpenDemoPath(std::filesystem::u8path(autoDemo));
     }
-    ULONGLONG lastAnalysisFrame = 0;
-    demoRequest.importProgress = [&](unsigned percent) {
-      g_launcherProgress = percent;
-      traceFmt("analysis: launcher progress=%u", percent);
-      const auto now = GetTickCount64();
-      if (percent != 1 && now - lastAnalysisFrame < 32) return IsWindow(window) != FALSE;
-      lastAnalysisFrame = now;
-      return launcherSurface->pump(window, g_d2dRuntime, true);
-    };
-    demoRequest.finishMotionAnalysis = [] { return !g_launcherSkipAnalysis; };
-    while (launcherSurface->pump(window, g_d2dRuntime)) {
-      if (g_launcherLoad == LauncherLoad::Analyzing) {
-        commandDemo = g_launcherDemo;
-        demoRequest.analysisScanEnabled = !g_launcherSkipAnalysis;
-        traceFmt("analysis: launcher scan start motion=%d", demoRequest.analysisScanEnabled ? 1 : 0);
-        if (openDemoSession(demoSession, demoRequest) == DemoSessionStatus::Ok) {
-          g_launcherProgress = 100;
-          g_launcherLoad = LauncherLoad::Results;
-          if (g_launcherSkipAnalysis) {
-            g_launcherPlaybackKills = tf2::native::buildMatchTimeline(demoNetworkSummary, nullptr).kills;
-          } else if (g_launcherAnalyzeMatch) {
-            g_launcherMatchStats = tf2::native::buildDemoMatchStats(demoNetworkSummary);
-          }
-          traceFmt("analysis: launcher progress=100");
-          traceFmt("analysis: launcher results ready rows=%zu paused=1 matchPlayers=%zu skipped=%d",
-            g_analysisResultRows.size(), g_launcherMatchStats.players.size(), g_launcherSkipAnalysis ? 1 : 0);
-          if (std::getenv("TF2_D2D_AUTO_ROW") && !g_analysisResultRows.empty()) g_launcherSelection = 0;
-        } else {
-          if (!IsWindow(window)) return 0;
-          g_launcherError = nativeUi.snapshot().error;
-          if (g_launcherError.empty()) g_launcherError = "Unable to read demo packets";
-          g_launcherLoad = LauncherLoad::ChooseDemo;
-        }
-        if (!launcherSurface->pump(window, g_d2dRuntime, true)) return 0;
-      } else if (g_launcherLoad == LauncherLoad::Results && g_launcherSelection >= -1) {
-        g_launcherLoad = LauncherLoad::Preparing;
-        g_launcherProgress = 0;
-        traceFmt("analysis: launcher selection row=%d", g_launcherSelection);
-        if (!launcherSurface->pump(window, g_d2dRuntime, true)) return 0;
-        break;
-      }
-      MsgWaitForMultipleObjects(0, nullptr, FALSE, 32, QS_ALLINPUT);
-    }
-    if (!IsWindow(window) || g_launcherLoad != LauncherLoad::Preparing) return 0;
-    demoRequest.importProgress = {};
+    if (!runLauncherImport(window, *launcherSurface, g_d2dRuntime, g_launcherImport,
+          commandDemo, demoSession, demoRequest)) return 0;
   } else if (openDemoSession(demoSession, demoRequest) == DemoSessionStatus::DemoOpenFailed) {
     return 2;
   }
@@ -11827,7 +11776,7 @@ bool outlineVertexExtent = false;
   // flag is off in every non-D2D run, so their device creation is unchanged.
   renderer.setDirect2DInterop(g_d2dShellMode);
   if (launcherSurface) {
-    g_launcherProgress = 60;
+    g_launcherImport.progress = 60;
     if (!launcherSurface->pump(window, g_d2dRuntime, true)) return 0;
     g_d2dRuntime.disable();
     launcherSurface.reset();
@@ -15731,9 +15680,9 @@ bool outlineVertexExtent = false;
     }
   }
   if (reviewLauncherImport) {
-    g_launcherLoad = LauncherLoad::Inactive;
-    const bool entered = g_launcherSelection < 0 ? d2dPlayDemoCallback(nullptr)
-      : d2dActivateRowCallback(nullptr, static_cast<std::size_t>(g_launcherSelection));
+    g_launcherImport.load = LauncherLoad::Inactive;
+    const bool entered = g_launcherImport.selection < 0 ? d2dPlayDemoCallback(nullptr)
+      : d2dActivateRowCallback(nullptr, static_cast<std::size_t>(g_launcherImport.selection));
     traceFmt("analysis: launcher playback ready accepted=%d tick=%d paused=%d",
       entered ? 1 : 0, static_cast<int>(g_playback.tick), g_playback.paused ? 1 : 0);
   }
@@ -17926,7 +17875,7 @@ bool outlineVertexExtent = false;
               && previousWorkspaceTick >= 0 && previousWorkspaceTarget > 0
               && static_cast<std::size_t>(previousWorkspaceTarget) < spectateSlots.size()
               && g_cameraMode.mode() != tf2::native::CameraMode::FreeLook) {
-            const auto& kills = g_launcherSkipAnalysis ? g_launcherPlaybackKills
+            const auto& kills = g_launcherImport.skipAnalysis ? g_launcherImport.playbackKills
               : tf2::native::main_internal::uiShellMatchTimeline().kills;
             // DemoGameEvent retains entry ticks, while entity and userinfo
             // samples use server ticks.
@@ -22838,7 +22787,7 @@ bool outlineVertexExtent = false;
         if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
           const auto layout = tf2::native::computeWorkspaceLayout(
             static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
-            static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherSkipAnalysis);
+            static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis);
           hudViewport = {static_cast<LONG>(layout.viewport.x), static_cast<LONG>(layout.viewport.y),
             static_cast<LONG>(layout.viewport.right()), static_cast<LONG>(layout.viewport.bottom())};
         }
