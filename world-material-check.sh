@@ -845,7 +845,7 @@ if [ "$MUTATION" -eq 1 ]; then
   # reading a constant.
   CLIP_BACKUP="$SCRATCH/main.cpp.clip.backup"
   cp native/src/main.cpp "$CLIP_BACKUP"
-  sed -i 's|const bool enabled = worldVisClipGiven ? worldVisClipRequested : true;|const bool enabled = false;|' \
+  sed -i 's@!worldVisClipGiven || worldVisClipRequested@false@' \
     native/src/main.cpp
   if cmp -s native/src/main.cpp "$CLIP_BACKUP"; then
     echo "  MUTATION-SETUP=FAIL (vis_clip_deleted: the sed changed nothing)"

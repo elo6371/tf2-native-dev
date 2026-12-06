@@ -121,6 +121,7 @@
 #include "main_frame_wait.h"
 #include "main_entity_snapshot.h"
 #include "main_world_textures.h"
+#include "main_world_visibility.h"
 #include "main_static_props.h"
 #include "main_mesh_staging.h"
 #include "main_cli.h"
@@ -13872,64 +13873,15 @@ bool outlineVertexExtent = false;
   traceFmt("gpu: post-reload lastError=0x%08lX",
     static_cast<unsigned long>(renderer.lastError()));
   renderer.clearLastError();
-  // ---- T1 (2026-10-13): the per-frame pvs clip ----------------------------
-  // The clip has to follow the camera, not the load: a clip decided once at
-  // upload would hide triangles for the whole run and the map would lose
-  // whatever the observer walked towards. So the decision is re-made whenever
-  // the camera's cluster changes, and the frame that draws is the frame that
-  // decided -- the reading below is emitted from there for the same reason.
   std::vector<std::size_t> worldVisKeptIndices;
   StaticPropVisibility staticPropVisibility(displayMap);
   int worldVisAppliedCluster = -2;
   bool worldDrawTraceEmitted = false;
-  tf2::native::WorldVisClipReading worldVisReading;
   const auto applyWorldVisClip = [&]() {
-    // The relay may replace the scene tick's demo view. Select the final
-    // diagnostic view BEFORE querying PVS, not only immediately before draw.
-    // The clip below queries the cluster at the EYE it reads from the renderer,
-    // so the diagnostic pose has to be the current one before that read.
     applyDiagnosticView(renderer);
-    const bool enabled = worldVisClipGiven ? worldVisClipRequested : true;
-    renderer.setWorldVisClipEnabled(enabled);
-    if (!enabled) {
-      worldVisReading = tf2::native::WorldVisClipReading{};
-      worldVisReading.state = tf2::native::WorldVisClipState::Disabled;
-      worldVisReading.reason = "vis clip disabled by the caller";
-      return;
-    }
-    float eyeX = worldVisCameraEye[0], eyeY = worldVisCameraEye[1], eyeZ = worldVisCameraEye[2];
-    // T10 fix: map-space eye for a map-space cluster query (see the fill above).
-    if (renderer.cameraEyeMapWorld(eyeX, eyeY, eyeZ)) {
-      worldVisCameraEye[0] = eyeX; worldVisCameraEye[1] = eyeY; worldVisCameraEye[2] = eyeZ;
-    }
-    const int cameraCluster = tf2::native::BspParser::clusterAt(displayMap, eyeX, eyeY, eyeZ);
-    if (cameraCluster == worldVisAppliedCluster) return;
-    worldVisAppliedCluster = cameraCluster;
-    tf2::native::WorldVisClipRequest request;
-    request.enabled = true;
-    request.cameraCluster = cameraCluster;
-    worldVisReading = tf2::native::clipWorldTrianglesByVis(displayMap, displayMap.triangles,
-      request, nullptr, &worldVisKeptIndices);
-    tf2::native::WorldVisDrawList list;
-    list.state = worldVisReading.state;
-    list.applied = worldVisReading.clipApplied;
-    list.inputTriangles = worldVisReading.inputTriangles;
-    list.outputTriangles = worldVisReading.outputTriangles;
-    list.hiddenTriangles = worldVisReading.hiddenTriangles;
-    list.trianglesWithoutCluster = worldVisReading.trianglesWithoutCluster;
-    list.cameraCluster = worldVisReading.cameraCluster;
-    list.reason = worldVisReading.reason;
-    // Three indices per surviving triangle: the renderer's vertex buffer is
-    // three vertices per triangle in map.triangles order, so index 3i+j is
-    // triangle i's j-th vertex.
-    list.indices.reserve(worldVisKeptIndices.size() * 3u);
-    for (const std::size_t triangle : worldVisKeptIndices) {
-      const auto base = static_cast<std::uint32_t>(triangle * 3u);
-      list.indices.push_back(base);
-      list.indices.push_back(base + 1u);
-      list.indices.push_back(base + 2u);
-    }
-    renderer.setWorldVisDrawList(list);
+    updateWorldVisibility(renderer, displayMap,
+      !worldVisClipGiven || worldVisClipRequested, worldVisCameraEye,
+      worldVisAppliedCluster, worldVisKeptIndices);
   };
   // Both of the readings below are taken from flags the draw calls set inside
   // themselves, so the only honest moment to read them is after a frame has
@@ -22929,6 +22881,7 @@ bool outlineVertexExtent = false;
         }
         renderer.shutdown();
         resetAttachMeshes();
+        worldVisAppliedCluster = -2;
         if (!renderer.initialize(window) || !reloadGpuResources()) {
           PostQuitMessage(2);
         }

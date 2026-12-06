@@ -1135,8 +1135,8 @@ if [ "$MUTATION" -eq 1 ]; then
   cp native/src/native_renderer_world.cpp "$M6_BACKUP"
   M6_HASH=$(git hash-object native/src/native_renderer_world.cpp)
   if ! patch_in native/src/native_renderer_world.cpp \
-      '    perBatch[entry].push_back(index);' \
-      '    perBatch[0].push_back(index);  // mutation: the clip ignores the batch table'; then
+      '    const auto at = static_cast<std::size_t>(sub);' \
+      '    const std::size_t at = 0;  // mutation: the clip ignores the batch table'; then
     echo "  MUTATION-SETUP=FAIL (m6: the patch did not apply)"; cp "$M6_BACKUP" native/src/native_renderer_world.cpp
     echo "MATERIAL-COVERAGE-MUTATION=FAIL"; exit 1
   fi

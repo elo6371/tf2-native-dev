@@ -1636,14 +1636,15 @@ bool Renderer::uploadWorldWaterGeometry(const std::vector<WorldWaterVertex>& ver
   return true;
 }
 
-bool Renderer::setWorldVisDrawList(const WorldVisDrawList& drawList) {
-  worldVisClipState_ = drawList.state;
-  worldVisHiddenTriangles_ = drawList.hiddenTriangles;
-  worldVisTrianglesWithoutCluster_ = drawList.trianglesWithoutCluster;
-  worldVisInputTriangles_ = drawList.inputTriangles;
-  worldVisCameraCluster_ = drawList.cameraCluster;
-  worldVisClipReason_ = drawList.reason;
-  if (!worldVisClipEnabled_ || !drawList.applied || drawList.indices.empty()) {
+bool Renderer::setWorldVisDrawList(const WorldVisClipReading& reading,
+    const std::vector<std::size_t>& triangles) {
+  worldVisClipState_ = reading.state;
+  worldVisHiddenTriangles_ = reading.hiddenTriangles;
+  worldVisTrianglesWithoutCluster_ = reading.trianglesWithoutCluster;
+  worldVisInputTriangles_ = reading.inputTriangles;
+  worldVisCameraCluster_ = reading.cameraCluster;
+  worldVisClipReason_ = reading.reason;
+  if (!worldVisClipEnabled_ || !reading.clipApplied || triangles.empty()) {
     // Everything is drawn, which is what the pass did before the clip existed.
     // The reason word still says why, so "off" and "the pvs could not answer"
     // are not the same line.
@@ -1651,11 +1652,6 @@ bool Renderer::setWorldVisDrawList(const WorldVisDrawList& drawList) {
     worldVisDrawnTriangles_ = worldVertexCount_ / 3u;
     return true;
   }
-  // T19: the draw list arrives in map.triangles order (triangle*3 + j) and the
-  // index buffer is grouped by batch, so the surviving triangles are regrouped
-  // here. `worldTriangleBatch_` is the same mapping the upload built, which is
-  // what keeps the draw list and the atlas from disagreeing about which batch a
-  // triangle belongs to.
   if (worldDrawBatches_.empty()) {
     // No batch table: `--world-geometry terrain` filtered the vertex buffer and
     // the list was computed against the full triangle set, so applying it here
@@ -1666,44 +1662,34 @@ bool Renderer::setWorldVisDrawList(const WorldVisDrawList& drawList) {
     worldVisDrawnTriangles_ = worldVertexCount_ / 3u;
     return true;
   }
-  // Entry index for a sub-batch index. The table is dense and ordered by
-  // DRAW order -- every opaque sub-batch first, then every blended one --
-  // while `worldTriangleBatch_` stores `batch * 2 + mode`. Reading the table
-  // with the sub index directly is therefore a permutation once there is
-  // more than one atlas batch: the entry carries another batch's atlas view
-  // and the triangle's uv, which addresses its OWN batch's rectangles,
-  // lands on the filler. Measured before this mapping existed: the
-  // include-pose --world-albedo frame was one colour (88,88,88).
+  // The draw table stores all opaque entries before all blended entries.
   const std::size_t entryCount = worldDrawBatches_.size();
   const std::size_t atlasBatches = entryCount / 2u;
-  std::vector<std::vector<std::uint32_t>> perBatch(entryCount);
-  for (const std::uint32_t index : drawList.indices) {
-    const std::size_t triangle = static_cast<std::size_t>(index) / 3u;
-    if (worldIsolatedTriangle_ >= 0 && triangle != static_cast<std::size_t>(worldIsolatedTriangle_)) continue;
-    const int sub = triangle < worldTriangleBatch_.size()
-      ? worldTriangleBatch_[triangle] : (worldDrawBatches_.empty() ? -1 : 0);
-    if (sub < 0) continue;
-    const std::size_t at = static_cast<std::size_t>(sub);
-    const std::size_t entry = (at % 2u) * atlasBatches + at / 2u;
-    if (entry >= entryCount) continue;
-    perBatch[entry].push_back(index);
-  }
-  std::vector<std::uint32_t> regrouped;
-  regrouped.reserve(drawList.indices.size());
-  for (std::size_t batch = 0; batch < perBatch.size(); ++batch) {
-    worldDrawBatches_[batch].firstIndex = static_cast<UINT>(regrouped.size());
-    worldDrawBatches_[batch].indexCount = static_cast<UINT>(perBatch[batch].size());
-    regrouped.insert(regrouped.end(), perBatch[batch].begin(), perBatch[batch].end());
-  }
-  // N05: mark what the index buffer references. Everything before this point is
-  // a claim about the vertex buffer; this is the only place that knows what the
-  // draw will actually call.
+  const auto entryFor = [&](std::size_t triangle) -> std::size_t {
+    if (worldIsolatedTriangle_ >= 0 && triangle != static_cast<std::size_t>(worldIsolatedTriangle_)) {
+      return entryCount;
+    }
+    const int sub = triangle < worldTriangleBatch_.size() ? worldTriangleBatch_[triangle] : 0;
+    if (sub < 0) return entryCount;
+    const auto at = static_cast<std::size_t>(sub);
+    return (at % 2u) * atlasBatches + at / 2u;
+  };
+  std::vector<UINT> cursors(entryCount);
   worldTriangleDrawn_.assign(worldTriangleBatch_.size(), 0);
-  for (const std::uint32_t index : regrouped) {
-    const std::size_t triangle = static_cast<std::size_t>(index) / 3u;
+  for (const std::size_t triangle : triangles) {
+    const auto entry = entryFor(triangle);
+    if (entry >= entryCount) continue;
+    cursors[entry] += 3u;
     if (triangle < worldTriangleDrawn_.size()) worldTriangleDrawn_[triangle] = 1;
   }
-  const UINT needed = static_cast<UINT>(regrouped.size());
+  UINT needed = 0;
+  for (std::size_t entry = 0; entry < entryCount; ++entry) {
+    auto& batch = worldDrawBatches_[entry];
+    batch.firstIndex = needed;
+    batch.indexCount = cursors[entry];
+    cursors[entry] = needed;
+    needed += batch.indexCount;
+  }
   if (needed == 0) {
     worldVisClipApplied_ = false;
     worldVisClipReason_ = "the pvs list was empty after regrouping, so the whole buffer is drawn";
@@ -1712,7 +1698,7 @@ bool Renderer::setWorldVisDrawList(const WorldVisDrawList& drawList) {
   }
   if (needed > worldIndexCapacity_ || !worldIndexBuffer_) {
     D3D11_BUFFER_DESC description{};
-    description.ByteWidth = static_cast<UINT>(drawList.indices.size() * sizeof(std::uint32_t));
+    description.ByteWidth = needed * sizeof(std::uint32_t);
     description.Usage = D3D11_USAGE_DYNAMIC;
     description.BindFlags = D3D11_BIND_INDEX_BUFFER;
     description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -1733,12 +1719,20 @@ bool Renderer::setWorldVisDrawList(const WorldVisDrawList& drawList) {
     worldVisDrawnTriangles_ = worldVertexCount_ / 3u;
     return false;
   }
-  std::memcpy(mapped.pData, regrouped.data(),
-    static_cast<std::size_t>(needed) * sizeof(std::uint32_t));
+  auto* indices = static_cast<std::uint32_t*>(mapped.pData);
+  for (const std::size_t triangle : triangles) {
+    const auto entry = entryFor(triangle);
+    if (entry >= entryCount) continue;
+    const auto base = static_cast<std::uint32_t>(triangle * 3u);
+    auto& cursor = cursors[entry];
+    indices[cursor++] = base;
+    indices[cursor++] = base + 1u;
+    indices[cursor++] = base + 2u;
+  }
   context_->Unmap(worldIndexBuffer_.Get(), 0);
   worldIndexCount_ = needed;
   worldVisClipApplied_ = true;
-  worldVisDrawnTriangles_ = drawList.outputTriangles;
+  worldVisDrawnTriangles_ = reading.outputTriangles;
   return true;
 }
 

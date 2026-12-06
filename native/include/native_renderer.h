@@ -1110,22 +1110,6 @@ struct WorldMaterialSampleState {
   std::vector<WorldTileReading> worldTileTable;
 };
 
-// What a per-triangle pvs clip decided, handed to the renderer by the caller
-// that owns the BSP. The renderer stores no map: main.cpp runs the frozen
-// clipWorldTrianglesByVis and passes the verdict, so the decision has one
-// implementation and the draw list cannot disagree with it.
-struct WorldVisDrawList {
-  std::vector<std::uint32_t> indices;
-  WorldVisClipState state = WorldVisClipState::Unavailable;
-  bool applied = false;
-  std::size_t inputTriangles = 0;
-  std::size_t outputTriangles = 0;
-  std::size_t hiddenTriangles = 0;
-  std::size_t trianglesWithoutCluster = 0;
-  int cameraCluster = -1;
-  std::string reason;
-};
-
 // ---------------------------------------------------------------------------
 // T2 (2026-10-14): the water surface and the ViewModel's advanced materials
 // ---------------------------------------------------------------------------
@@ -1746,7 +1730,8 @@ public:
   // T11 diagnostic: 0 = textured (the product path), 1 = flat colour only,
   // 2 = depth greyscale. Diagnostic only; the product's default stays 0.
   void setWorldDebugView(int view) { worldDebugView_ = view; }
-  bool setWorldVisDrawList(const WorldVisDrawList& drawList);
+  bool setWorldVisDrawList(const WorldVisClipReading& reading,
+      const std::vector<std::size_t>& triangles);
   // ---- T2 (2026-10-14): the water surface as its own pass ----------------
   // A second world buffer holding only the water triangles, its own texture and
   // its own constants. It is a separate pass over a separate buffer precisely so
