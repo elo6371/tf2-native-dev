@@ -11,8 +11,8 @@ Windows 原生 TF2 Demo 播放与复盘工具。使用 C++、D3D11 与 D2D，从
 | 项目 | 状态 |
 |---|---|
 | 开发工作树 | `D:/TF2_Native_Worktrees/t117-merge`，分支 `task/merge-all` |
-| 本轮代码提交 | `37514d25` 第一人称、开镜和地图摆放，`02581ef2` Spy 副手与动画缓存，`bf583bd3` VPK 共享及地图可见性内存优化，`0f4a0229` 音频声道更新回退 |
-| 工作树 | `native/src/main.cpp` 仍有进任务前已有的行序调整，单独保留；未跟踪日志等本地资料另存 |
+| 本轮代码提交 | `37514d25` 第一人称、开镜和地图摆放，`02581ef2` Spy 副手与动画缓存，`bf583bd3` VPK 共享及地图可见性内存优化，`0f4a0229` 音频声道更新回退；**2026-12-06 收口提交**：`908f99a5` 榴弹弹巢与门禁、`6d11508c` 榴弹/Spy 报告同步、`004d2d59` `--viewmodel-offhand` 门禁与 `C4244` 清零、`85c9fe61` 投射物 0.2s/0.1s 隐藏与轴向/插值、`a9d69de8` ViewModel parity/`EF_NODRAW` 与 P1 音量持久化/全屏自由视角 |
+| 工作树 | 无已跟踪文件未提交修改（仅保留历史未跟踪 `.scratch-*.log`、`work/` 等本地资料） |
 | 产品与探针 | 定向构建目录 `.scratch/t117-audio-clean-EJ0Mt0/build`，产品 `tf2_demo_native.exe`，探针 `demo_open_probe.exe`、`model_pose_probe.exe` |
 | 录像 | `E:/demo测试/koth_bagel_rc11/POV/testdemo111.dem`，SHA-256 `19554a89b8a0d1a7671a1e6fa79ed44c632a5477496e7225ded04dac7032360c` |
 | TF 资源 | `D:/SteamLibrary/steamapps/common/Team Fortress 2/tf` |
@@ -44,21 +44,23 @@ Windows 原生 TF2 Demo 播放与复盘工具。使用 C++、D3D11 与 D2D，从
 | 榴弹 `10444 / 10450 / 10460` | 换弹姿态 `2/21 → 4/21 → 9/21`，枪身应用 7 根骨骼，弹体回到左手旁。弹巢旋转已接入：按 `0.2666 s / 60° 每管 / 63.546° 过冲` 的 Hermite 曲线只转 `procedural_chamber` 子树，play `10428` 定态读数 `angle=240.000 bone=3 rotated=1`，on/off 帧差 7841 字节且 on 两次逐字节相同；详见 [GRENADE-BARREL-2026-12-06.md](GRENADE-BARREL-2026-12-06.md)。本录像检查点稀疏（约 2300 tick 一个、混合窗口 18 tick），混合中间态由自检证明而非截图 | `grenade-verified-10444-pair.png`、`grenade-continuity-10450.png`、`grenade-continuity-10460.png`、`GRENADE-BARREL-2026-12-06.md` |
 | 道具 `6110 / 16528` | 服务器 tick `8216 / 18634` 的重叠门记录 14→1，西侧卷帘门恢复 `(-3464,-115,416)`；`16528` 补给柜使用 3 根骨骼，帧 `29/30`。另需与 TF2 同机位核对柜门实际开合 | `map-baseline-verified-6110.png`、`map-baseline-verified-16528.png`、`parent-final-regression.log` |
 | 工程师 | 原版扳手与 Jag 的 `pdq_idle_tap` 均在推进，分别覆盖 `11520–11543` 和 `13824–13847`，其他变体未跑 | `wrench-check-wrench-d8f689b1/`、`wrench-check-jag-a5f8cca3/` |
+| 投射物 `snakewater` | 已修 `--projectile-models on` 的 3 项差异（`85c9fe61`，默认仍 `off` 以保基线）：(1) TF2 客户端初始隐藏（火箭 `0.2s` / 榴弹与粘弹 `0.1s`：`s1` `pb=27..34` 隐身、`pb=35/+0.105s` 铁炮弹现身、`pb=41/+0.21s` 火箭现身）；(2) 加载期烘焙 `.mdl` `idle` 骨骼变换，消除 `w_rocket.mdl` 90° 偏转（`r15_641`/`r18_641`/`r21_641` 弹头沿下右飞行方向）；(3) 样本间 `slerpTransformRows` 位置线性+旋转球面插值 | `scratch/ab-diag/proj_fixed/png/{r15_641,r18_641,r21_641}.png` |
+| 门禁收口（`a9d69de8`） | `verify-fast` 43/43 `PASS`、`warn-check` `new=0`、`gate-lint` & `gate-launch-hygiene` 0 违规、`d2d_shell_probe` 449/42 `PASS`、`viewmodel-offhand-check` `PASS`（660 空/900 隐藏/850 口袋表 50 骨差 35579 B/1408 腕表 26 骨差 235721 B）、`grenade-barrel-check` 48/48 `PASS`、`review-workspace` / `audio-keys` / `camera-ui` / `player-animation` 全 `PASS` | `viewmodel-offhand-check.sh`、`grenade-barrel-check.sh` |
 
 ## 5. 交给接手者的执行顺序
 
 ### P0 · 第一人称还原与用户复验
 
-- [ ] **Spy 隐身表与左轮。** 副手本身已接入并通过空槽、隐藏、同屏、自由视角和回跳验收，见第 6 节。**本轮测量结果见 [SPY-OFFHAND-2026-12-06.md](SPY-OFFHAND-2026-12-06.md)。** 已完成：序列名表（`c_spy_arms` 的 `fire`=4/16 帧、`reload`=5/41 帧；`v_watch_spy` 的 `draw`=0/21、`idle`=1/61、`holster`=2/11）；怀表切出 `draw 20/21`@2874 与收起 `holster 9/11`@2956；左轮开火逐帧 `seq=4` tick 30934–31001（68 tick 走完 2 个 16 帧循环，首帧 `0/16`、末帧 `14/16`）与换弹逐帧 `seq=5` tick 31002–31078（姿态 `0→34/41`，被 `idle` 打断）；第三人称用 `--chase-camera` 看到本身体，而 `--pane-mode third/free` 逐字节相同且是俯瞰轨道；切换观察目标在 STV 上被导演句柄覆盖（`manual=1` 但 `src=director`），可用的形状已由 `spectate-check.sh` E 段在 snakewater 样本上钉住。**两项按证据关闭/阻塞：**（1）上一轮「左轮时间线只出现 `2/3`」的原因是 `fire` 段落在 Vm 实体切到 `c_spy_arms`（tick 29568）之前，`TIMELINE.md` 的 29640 实际是 `idle`，正确窗口是 30934–31078，已在本报告 §4 更正；（2）**隐身过程中主武器显示条件复现不了**——两份录像的条件位词表里没有 `TF_COND_STEALTHED`（word 0 的 `1<<9=512` 从未出现），产品侧 `native/` 内也没有任何隐身处理（`grep cloak/STEALTH` 只命中地图名 `cp_cloak`），做这一项需要先拿到确证带隐身位的录像、给探针加原始条件边打印、并在渲染侧加可见性旋钮，故按**阻塞**记录。仍未做：与原版同机位核对动画、`vmOffhand` 至今无门禁（全仓 `* .sh` 零命中）；完整播完的开火 `15/16` 与换弹 `40/41` 仍未取到。
-- [x] **榴弹弹巢。** 已实现并过门禁 `grenade-barrel-check.sh`（普通臂 48 条 OK，`--mutation` 4/4 变异全部打红）。普查、曲线、定态截图与边界见 [GRENADE-BARREL-2026-12-06.md](GRENADE-BARREL-2026-12-06.md)。剩余：混合中间态需一份检查点足够密的录像才能截图对拍；`10444` 那三帧手/弹/枪逐像素关系未重跑。
-- [ ] **动作覆盖与时间线边界。** 验证 PVS 离开、实体槽复用、独立武器实体更新、同序列 parity 重启、稀疏行上限、循环结束及非循环停末帧。用 Source 的 `c_baseviewmodel.cpp` 和 `baseviewmodel_shared.cpp` 定义时钟。覆盖 9 职业的切出、待机、开火、换弹，给默认扳手以外的武器分别留证。保留士兵雷神火箭发射器原本可见的左臂。同步查开镜退镜过渡、Classic 镜框、换目标、分屏和画中画。
-- [ ] **人体动作与死亡。** 对当前分支核对 `animation_binding.cpp`、`pose_accumulate`、Source `bone_setup.cpp` 与 `tf_playeranimstate.cpp`。逐项验证 delta aim、二维网格、骨骼权重、gesture、脚速和步幅、蹲跳与落地。对照游戏验证身体倒置、平移、步频过快和死亡残留，确保配饰和第三人称武器按同名骨骼绑定，收起的副武器不会出现在脚下。优先复用当前解码、混合和时间线接口。
-- [ ] **地图道具和投射物。** 对 `6110 / 16528` 与 TF2 同机位验收柜门和卷帘门，补 PVS 重新进入、父句柄复用、动态 brush 与骨骼门板对照。投射物核对火箭、粘弹、榴弹的发射起点、模型轴向和生命周期，对照 TF2 相应发射器源码和录像实体；检查默认和低内存模式是否都接线。
+- [ ] **Spy 隐身表与左轮。** 副手本身已接入并通过空槽、隐藏、同屏、自由视角和回跳验收，见第 6 节。**测量结果见 [SPY-OFFHAND-2026-12-06.md](SPY-OFFHAND-2026-12-06.md)，已补全 `vmOffhand` 门禁（`004d2d59`）：** `viewmodel-offhand-check.sh`（`--viewmodel-offhand on|off|bogus`）已通过并登记 `docs/GATES-UNREGISTERED.md`（play 660 空槽 0 行、900 `EF_NODRAW` 抑制且 on==off、850 口袋表 `draw 20/21` + `holster 9/11` `bones=50` 差 35579 B、1408 腕表 `idle 40/61` `bones=26` 确定性且差 235721 B、非法值 exit 13）。**阻塞/仍未做：**（1）**隐身过程中主武器显示条件阻塞**——现有录像 word-0 条件位无 `TF_COND_STEALTHED (512)` 且渲染侧无隐身开关；（2）与原版同机位核对动画、完整播完 `fire 15/16` / `reload 40/41` 的短 POV 样本、`--pane-mode third` 追尾机位（仍走俯瞰 orbit）。
+- [x] **榴弹弹巢。** 已实现并过门禁 `grenade-barrel-check.sh`（普通臂 48 条 OK，`--mutation` 4/4 变异全部打红，提交 `908f99a5`）。普查、曲线、定态截图与边界见 [GRENADE-BARREL-2026-12-06.md](GRENADE-BARREL-2026-12-06.md)。剩余：混合中间态需一份检查点足够密的录像才能截图对拍；`10444` 那三帧手/弹/枪逐像素关系未重跑。
+- [ ] **动作覆盖与时间线边界。** 已补接 `m_nNewSequenceParity`、`m_hWeapon`、`m_nModelIndex` `lastWriteTick` 写入起点与稀疏 `row.hidden` (`EF_NODRAW`) 抑制（`a9d69de8`），`player-animation-check` 与 `viewmodel-switch-check` A/B 段通过。仍未做：PVS 离开/槽复用完整边界用例、65536 稀疏上限扩展、循环 `frameCount-1` 分母核对、9 职业非默认武器覆盖、士兵 Original 左臂近裁剪/居中偏移、开退镜 `0.3s` 过渡与 Classic 镜框、分屏/画中画全矩阵。
+- [ ] **人体动作与死亡。** 此前 `0e354578`/`982e7956`/`29de02f1` 已合入 `--death-visibility`、`--hide-ragdolls`（均默认 `off`）与 `drawCandidates` 副武器/失效槽过滤，且当前 `third-person-weapon-check` 4 职业 `WEAPON-PIXELS=PASS`、`identity` 与 `N1..N3` 通过。注意：因历史提交 `37514d25`（VVD 池映射修复）改动了纹理帧像素，当前 `third-person-weapon-check` `off` 帧及 `a8-move-blend-check` `alpha`/`beta` 均离开 12/4 旧基线，需所有者确认后统一重钉并评估 `alpha`/`beta`/死亡开关默认翻转；另需与游戏对照动作步态、aim 网格与权重细节。
+- [ ] **地图道具和投射物。** `--projectile-models`（默认 `off`）已修齐 3 项差异（`85c9fe61`：`0.2s`/`0.1s` 客户端初始隐藏、加载期烘焙 `.mdl` idle 骨骼消除火箭 90° 偏转、`slerpTransformRows` 样本间插值），Snakewater A/B 截帧实测通过；`--quality low-memory` 同步复用。仍未做：对 `6110 / 16528` 与 TF2 同机位验收柜门和卷帘门，补 PVS 重新进入、父句柄复用与动态 brush 对照，以及所有者批准后决定 `--projectile-models` 默认切换与重钉。
 
 ### P1 · 工作区、声音与画质
 
-- [ ] **D2D 工作区。** 用 HTML 逐区核对启动、分析、工作区、五轨、复查、玩家列表和音量按钮，补 D2D 产品交互门禁。开档初始暂停。窗口 Space 播放/暂停，全屏 Space 切视角、P 播放/暂停；工作区控件与地图画面分开命中测试。确认顶部视角切换、自由视角 WASD、左键拖动、Shift 加速和从第三人称接管机位。核对玩家描边按队色、名字和伤害数字在所有视角的效果，伤害数字约 0.4 秒，验证合并与渐隐两种模式。
-- [ ] **重现开局响一阵后无声及加载慢。** 先把录像解码、事件调度、静音输出和真实设备分段量测，检查发声实体、声道、音高、控制标志、循环停止与相机相对声像。验收开局/中段/后段、暂停恢复、前后跳转、音量持久化。先用现有 WinMM 做定向修复，再依据实测决定是否切 XAudio2。自动测试默认静音，最终听感与换设备用人工硬件复验。
+- [ ] **D2D 工作区。** 已修复全屏自由视角 WASD/左键拖动被 `!windowFullscreen()` 阻断、无条件 `setObserverFocusWorld` 覆盖 FreeLook 焦点以及时间轴 `StripTick` 鼠标按下透传泄漏问题（`a9d69de8`）；`d2d_shell_probe` 449/42、`review-workspace-check`、`camera-ui-check` 全部 `PASS`。仍未做：对照 HTML 逐区核对与交互按键/伤害数字/描边实机全量验收。
+- [ ] **重现开局响一阵后无声及加载慢。** 已清零 `sound_timeline_census_probe.cpp:392` `C4244` 警告（`004d2d59`），并修复 D2D 音量回调 `d2dChangeVolumeCallback` 漏调 `saveSettings()` 导致音量/静音不持久化的问题（`a9d69de8`）；`audio-keys-check` `PASS`、`verify-audio` 151 项干跑断言通过（仅 5 项因缺失历史 `.dem` 文件报错）。仍待修与复验：`svc_Sounds` 缺省坐标沿用 `(0,0,0)` 被远处监听器裁掉（需补实体原点回退）、8 语音槽 `stuck_` 卡死与真实音频设备硬件听感回放。
 - [ ] **世界材质与黑块。** 复用原截图选同机位，分别抓正常、`--world-albedo`、`--world-depth` 和 `--world-hole-trace` 定位到面。区分缺面、材质解析、图集采样和三向光照贴图，覆盖位移面、天空、水、动态门、道具及低内存档。以 TF2 `LightmappedGeneric`、`gameinfo.txt` SearchPaths、BSP pakfile 与 VPK 为依据。保留 Clean-Matte 历史验收目标，默认翻转前做同机位原版对拍。
 - [ ] **相机。** 第一人称检查 Source FOV、手枪与手臂投影及显示条件，第三人称按 Source 的参考机位规则验证平视、抬头、低头、贴墙，自由视角按一秒位移验证普通和 Shift 速度并检查切换连续性。
 
