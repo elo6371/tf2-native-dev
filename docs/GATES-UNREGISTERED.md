@@ -79,6 +79,7 @@ Classes:
 | `viewmodel-apply-check.sh` | segmented | T18 applied-pose pixel gate; part of the P4 ViewModel chain. | P4 ViewModel changes; character/weapon owner. |
 | `viewmodel-contract-check.sh` | segmented | First-person projection/attachment/hand-mirror contract; P4 domain gate. | P4 ViewModel changes; character/weapon owner. |
 | `viewmodel-material-check.sh` | segmented | ViewModel material slot -> VMT -> VTF chain; P4 domain gate. | P4 material changes; character/weapon owner. |
+| `viewmodel-offhand-check.sh` | segmented | P0 Spy offhand ViewModel (`--viewmodel-offhand on\|off\|bogus`): verifies empty slot (play 660), `EF_NODRAW` suppression (play 900), pocket watch `draw`/`holster` with 50 bones (play 850), wristwatch `idle` with 26 bones alongside revolver (play 1408), deterministic re-capture, and on/off pixel delta (`>= 2000` bytes) on `koth_bagel_rc11`; needs demo, TF2 root, product exe and host lock. | P0 ViewModel offhand work; weapon/rendering owner. |
 | `viewmodel-presentation-check.sh` | segmented | T22 hand-on-weapon composite gate; P4 domain gate. | P4 ViewModel changes; character/weapon owner. |
 | `viewmodel-range-check.sh` | segmented | T13 arms range/material binding gate; P4 domain gate. | P4 ViewModel changes; character/weapon owner. |
 | `viewmodel-robustness-check.sh` | segmented | T30 multi-range/LOD/damaged-companion gate; P4 domain gate. | P4 model-loader changes; character/weapon owner. |

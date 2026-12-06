@@ -389,7 +389,7 @@ int selfTest() {
           "unmute plays the next event without replaying sounds skipped during mute");
     tf2::native::DecodedSoundEvent update;
     update.tick = 8;
-    update.soundIndex = source.soundIndex;
+    update.soundIndex = static_cast<std::uint16_t>(source.soundIndex);
     update.resourceName = source.name;
     update.entityIndex = source.entityIndex;
     update.channel = source.channel;

@@ -21795,7 +21795,8 @@ bool outlineVertexExtent = false;
         applyBarrelRotation();
         std::uint32_t offhandBoneOffset = 0;
         std::uint32_t offhandBoneCount = 0;
-        if (viewModelRenderCompanion && viewModelApplyAnimation && !viewModelIdentityBones
+        if (tf2::native::main_internal::g_cliViewModelOffhand
+            && viewModelRenderCompanion && viewModelApplyAnimation && !viewModelIdentityBones
             && sceneTickKnown && lookup.viewEntityKnown && state.enabled) {
           const auto offhand = tf2::native::findViewModelOffhandInput(
             demoNetworkSummary, lookup.viewEntity, lookup.input.entityIndex, sceneTick);

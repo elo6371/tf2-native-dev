@@ -172,6 +172,7 @@ inline bool g_cliEntityInterpTrace = false;
 inline bool g_cliProjectileModels = false;
 inline bool g_cliDeathVisibility = false;
 inline bool g_cliHideRagdolls = false;
+inline bool g_cliViewModelOffhand = true;
 
 inline bool parseOnOffCliFlag(const char* name, bool& target, LPWSTR* arguments,
     int argumentCount, int& i) {
@@ -988,6 +989,9 @@ inline const FlagSpec kFeatureFlagTable[] = {
   }},
   {L"--hide-ragdolls", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
     return parseOnOffCliFlag("--hide-ragdolls", g_cliHideRagdolls, arguments, argumentCount, i);
+  }},
+  {L"--viewmodel-offhand", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    return parseOnOffCliFlag("--viewmodel-offhand", g_cliViewModelOffhand, arguments, argumentCount, i);
   }},
 };
 
