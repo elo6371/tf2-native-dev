@@ -121,6 +121,7 @@
 #include "main_frame_wait.h"
 #include "main_entity_snapshot.h"
 #include "main_world_textures.h"
+#include "main_static_props.h"
 #include "main_cli.h"
 #include "playback_state.h"
 #include "main_hud.h"
@@ -13856,6 +13857,7 @@ bool outlineVertexExtent = false;
   // the camera's cluster changes, and the frame that draws is the frame that
   // decided -- the reading below is emitted from there for the same reason.
   std::vector<std::size_t> worldVisKeptIndices;
+  StaticPropVisibility staticPropVisibility(displayMap);
   int worldVisAppliedCluster = -2;
   bool worldDrawTraceEmitted = false;
   tf2::native::WorldVisClipReading worldVisReading;
@@ -20551,55 +20553,20 @@ bool outlineVertexExtent = false;
             fallbackMarkers.push_back(marker);
           }
         }
-        struct VisibleStaticProp {
-          std::size_t index = 0;
-          float distanceSquared = 0.0f;
-        };
-        std::vector<VisibleStaticProp> visibleStaticProps;
-        std::size_t staticPropPvsRejected = 0;
         float staticPropEye[3] = {worldVisCameraEye[0], worldVisCameraEye[1], worldVisCameraEye[2]};
         if (g_debugCamera) {
           std::copy(std::begin(g_debugCameraEye), std::end(g_debugCameraEye), staticPropEye);
         } else {
           renderer.cameraEyeMapWorld(staticPropEye[0], staticPropEye[1], staticPropEye[2]);
         }
-        if (staticPropBudget > 0 && displayMap.staticPropsAvailable) {
-          const float* eye = staticPropEye;
-          const int eyeCluster = tf2::native::BspParser::clusterAt(
-            displayMap, eye[0], eye[1], eye[2]);
-          visibleStaticProps.reserve(displayMap.staticProps.size());
-          for (std::size_t index = 0; index < displayMap.staticProps.size(); ++index) {
-            const auto& prop = displayMap.staticProps[index];
-            bool potentiallyVisible = true;
-            bool hasCluster = false;
-            if (eyeCluster >= 0 && displayMap.visMode == tf2::native::BspVisMode::ClusterPvs) {
-              potentiallyVisible = false;
-              for (const auto leafIndex : prop.leafIndices) {
-                if (leafIndex >= displayMap.leaves.size()) continue;
-                const int cluster = displayMap.leaves[leafIndex].cluster;
-                if (cluster < 0) continue;
-                hasCluster = true;
-                if (tf2::native::BspParser::clusterVisible(displayMap, eyeCluster, cluster)) {
-                  potentiallyVisible = true;
-                  break;
-                }
-              }
-              if (!hasCluster) potentiallyVisible = true;
-            }
-            if (!potentiallyVisible) { ++staticPropPvsRejected; continue; }
-            const float dx = prop.origin[0] - eye[0];
-            const float dy = prop.origin[1] - eye[1];
-            const float dz = prop.origin[2] - eye[2];
-            visibleStaticProps.push_back({index, dx * dx + dy * dy + dz * dz});
-          }
-          std::stable_sort(visibleStaticProps.begin(), visibleStaticProps.end(),
-            [](const VisibleStaticProp& left, const VisibleStaticProp& right) {
-              if (left.distanceSquared != right.distanceSquared) {
-                return left.distanceSquared < right.distanceSquared;
-              }
-              return left.index < right.index;
-            });
-        }
+        const int eyeCluster = tf2::native::BspParser::clusterAt(displayMap,
+          staticPropEye[0], staticPropEye[1], staticPropEye[2]);
+        const bool gatherStaticProps = staticPropBudget > 0 && displayMap.staticPropsAvailable;
+        const std::vector<VisibleStaticProp> noStaticProps;
+        const auto& visibleStaticProps = gatherStaticProps
+          ? staticPropVisibility.rank(eyeCluster, staticPropEye) : noStaticProps;
+        const auto staticPropPvsRejected = gatherStaticProps
+          ? displayMap.staticProps.size() - visibleStaticProps.size() : 0u;
         std::size_t staticPropDrawn = 0;
         std::size_t staticPropMissingMesh = 0;
         for (const auto& candidate : visibleStaticProps) {
@@ -20640,8 +20607,7 @@ bool outlineVertexExtent = false;
           displayMap.staticPropsAvailable ? 1 : 0, displayMap.staticProps.size(),
           visibleStaticProps.size(), staticPropPvsRejected, staticPropDrawn,
           staticPropMissingMesh, staticPropBudget,
-          tf2::native::BspParser::clusterAt(displayMap, staticPropEye[0],
-            staticPropEye[1], staticPropEye[2]),
+          eyeCluster,
           staticPropEye[0], staticPropEye[1], staticPropEye[2]);
         {
           // T85 8.3-2: the gate anchor. PASS requires at least one player body to

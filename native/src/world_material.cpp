@@ -802,6 +802,12 @@ WorldVisClipReading clipWorldTrianglesByVis(const BspMap& map,
     reading.reason = "the camera is in no named cluster, so nothing can be hidden";
     return keepEverything();
   }
+  std::vector<std::uint8_t> visibility;
+  BspParser::readClusterVisibility(map, request.cameraCluster, visibility);
+  const auto clusterKept = [&visibility](int cluster) {
+    const auto index = static_cast<std::size_t>(cluster);
+    return index < visibility.size() && visibility[index] != 0;
+  };
   if (output) output->reserve(input.size());
   if (keptIndices) keptIndices->reserve(input.size());
   const auto keep = [&](std::size_t index) {
@@ -831,14 +837,13 @@ WorldVisClipReading clipWorldTrianglesByVis(const BspMap& map,
       const auto end = static_cast<std::size_t>(map.faceClusterOffsets[faceSlot + 1]);
       for (auto slot = begin; slot < end; ++slot) {
         ++clustersTested;
-        if (BspParser::clusterVisible(map, request.cameraCluster,
-              map.faceClusterValues[slot])) { visible = true; break; }
+        if (clusterKept(map.faceClusterValues[slot])) { visible = true; break; }
       }
     }
     if (!visible && clustersTested == 0) {
       // No list (a triangle this map cannot attribute to a leaf) falls back to the
       // single-cluster field, which is what the parser filled in as its summary.
-      visible = BspParser::clusterVisible(map, request.cameraCluster, triangle.cluster);
+      visible = clusterKept(triangle.cluster);
     }
     if (visible) {
       if (clustersTested > 1) ++reading.trianglesRescuedByLaterCluster;

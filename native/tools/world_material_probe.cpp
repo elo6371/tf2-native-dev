@@ -1976,8 +1976,16 @@ bool worldDrawSelfTest() {
   longVis.visBits = {0, 5, 1, 0, 4};
   const bool longZeroRun = tf2::native::BspParser::clusterVisible(longVis, 0, 40)
     && !tf2::native::BspParser::clusterVisible(longVis, 0, 39);
+  std::vector<std::uint8_t> bulkVisibility;
+  tf2::native::BspParser::readClusterVisibility(longVis, 0, bulkVisibility);
+  const bool bulkZeroRun = bulkVisibility.size() == 80 && bulkVisibility[40] == 1u
+    && tf2::native::BspParser::countVisibleClusters(longVis, 0) == 1;
   longVis.visBits = {0};
   const bool truncatedZeroRunRefused = !tf2::native::BspParser::clusterVisible(longVis, 0, 40);
+  longVis.visBits = {0x81, 0, 20};
+  tf2::native::BspParser::readClusterVisibility(longVis, 0, bulkVisibility);
+  const bool bulkPartialRow = bulkVisibility.size() == 80 && bulkVisibility[0] == 1u
+    && bulkVisibility[7] == 1u && tf2::native::BspParser::countVisibleClusters(longVis, 0) == 2;
 
   // The atlas: the shelf width is chosen now, and the choice is what turns "this
   // map loses faces" from a subtraction into a behaviour. The same seventeen
@@ -2009,7 +2017,8 @@ bool worldDrawSelfTest() {
 
   const bool ok = box && planes && uvs && partialFallback && noSides && disabled
     && clipHides && clipIndices && clipFollowsCamera && clipDisabled && clipNeedsCamera
-    && clipWithoutPvs && longZeroRun && truncatedZeroRunRefused && atlasReason && atlasGrows;
+    && clipWithoutPvs && longZeroRun && truncatedZeroRunRefused && bulkZeroRun
+    && bulkPartialRow && atlasReason && atlasGrows;
   std::cout << "{\"worldDrawSelfTest\":" << (ok ? "true" : "false")
     << ",\"skyBoxVertices\":" << (box ? "true" : "false")
     << ",\"skyBoxPlanes\":" << (planes ? "true" : "false")
@@ -2025,6 +2034,7 @@ bool worldDrawSelfTest() {
     << ",\"visClipWithoutPvs\":" << (clipWithoutPvs ? "true" : "false")
     << ",\"visLongZeroRun\":" << (longZeroRun ? "true" : "false")
     << ",\"visTruncatedZeroRunRefused\":" << (truncatedZeroRunRefused ? "true" : "false")
+    << ",\"visBulkRow\":" << (bulkZeroRun && bulkPartialRow ? "true" : "false")
     << ",\"atlasFitsAt2048\":" << (atlasReason ? "true" : "false")
     << ",\"atlasGrowsWhenFull\":" << (atlasGrows ? "true" : "false") << "}\n";
   return ok;

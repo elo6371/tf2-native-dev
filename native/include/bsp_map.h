@@ -775,6 +775,9 @@ public:
   static const char* lightmapModeName(BspLightmapMode mode);
   static bool skyMaterialPath(const std::string& skyName, int face, std::string& out);
   static bool clusterVisible(const BspMap& map, int fromCluster, int toCluster);
+  // One byte per target cluster. Unreadable bits stay false.
+  static void readClusterVisibility(const BspMap& map, int fromCluster,
+    std::vector<std::uint8_t>& visibility);
   static int clusterAt(const BspMap& map, float x, float y, float z);
   static int countVisibleClusters(const BspMap& map, int fromCluster);
   // T105/task-37: the leaf index a point lands in, -1 when the tree cannot

@@ -2333,28 +2333,56 @@ bool BspParser::skyMaterialPath(const std::string& skyName, int face, std::strin
   return true;
 }
 
-bool BspParser::clusterVisible(const BspMap& map, int fromCluster, int toCluster) {
-  if (map.visMode != BspVisMode::ClusterPvs) return true;
-  if (fromCluster < 0 || toCluster < 0 || fromCluster >= map.visClusterCount || toCluster >= map.visClusterCount) return false;
-  const auto offset = map.visOffsets[static_cast<std::size_t>(fromCluster)];
-  if (offset < 0 || static_cast<std::size_t>(offset) >= map.visBits.size()) return false;
+namespace {
+
+template <typename Visit>
+void visitPvsBytes(const BspMap& map, int fromCluster, int lastCluster, Visit visit) {
+  const auto row = static_cast<std::size_t>(fromCluster);
+  if (fromCluster < 0 || fromCluster >= map.visClusterCount || row >= map.visOffsets.size()) return;
+  const auto offset = map.visOffsets[row];
+  if (offset < 0 || static_cast<std::size_t>(offset) >= map.visBits.size()) return;
   // Source zero-run encoding: a non-zero byte contributes eight cluster bits;
   // zero is followed by a count of zero bytes.
   std::size_t cursor = static_cast<std::size_t>(offset);
   int cluster = 0;
-  while (cluster <= toCluster && cursor < map.visBits.size()) {
+  while (cluster <= lastCluster && cursor < map.visBits.size()) {
     const auto value = map.visBits[cursor++];
     if (value == 0) {
-      if (cursor >= map.visBits.size()) return false;
+      if (cursor >= map.visBits.size()) return;
       const int zeroBytes = map.visBits[cursor++];
-      if (zeroBytes > (map.visClusterCount - cluster + 7) / 8) return false;
+      if (zeroBytes > (map.visClusterCount - cluster + 7) / 8) return;
       cluster += zeroBytes * 8;
       continue;
     }
-    if (toCluster < cluster + 8) return (value & (1u << (toCluster - cluster))) != 0;
+    visit(cluster, value);
     cluster += 8;
   }
-  return false;
+}
+
+}  // namespace
+
+bool BspParser::clusterVisible(const BspMap& map, int fromCluster, int toCluster) {
+  if (map.visMode != BspVisMode::ClusterPvs) return true;
+  if (toCluster < 0 || toCluster >= map.visClusterCount) return false;
+  bool visible = false;
+  visitPvsBytes(map, fromCluster, toCluster, [&](int first, std::uint8_t value) {
+    if (toCluster < first + 8) visible = (value & (1u << (toCluster - first))) != 0;
+  });
+  return visible;
+}
+
+void BspParser::readClusterVisibility(const BspMap& map, int fromCluster,
+    std::vector<std::uint8_t>& visibility) {
+  visibility.clear();
+  if (map.visMode != BspVisMode::ClusterPvs || fromCluster < 0 || fromCluster >= map.visClusterCount) return;
+  visibility.resize(static_cast<std::size_t>(map.visClusterCount), 0);
+  visitPvsBytes(map, fromCluster, map.visClusterCount - 1,
+    [&](int first, std::uint8_t value) {
+      const int bits = std::min(8, map.visClusterCount - first);
+      for (int bit = 0; bit < bits; ++bit) {
+        visibility[static_cast<std::size_t>(first + bit)] = (value >> bit) & 1u;
+      }
+    });
 }
 
 int BspParser::clusterAt(const BspMap& map, float x, float y, float z) {
@@ -2375,12 +2403,9 @@ int BspParser::clusterAt(const BspMap& map, float x, float y, float z) {
 }
 
 int BspParser::countVisibleClusters(const BspMap& map, int fromCluster) {
-  if (map.visMode != BspVisMode::ClusterPvs || fromCluster < 0) return 0;
-  int visible = 0;
-  for (int cluster = 0; cluster < map.visClusterCount; ++cluster) {
-    if (clusterVisible(map, fromCluster, cluster)) ++visible;
-  }
-  return visible;
+  std::vector<std::uint8_t> visibility;
+  readClusterVisibility(map, fromCluster, visibility);
+  return static_cast<int>(std::count(visibility.begin(), visibility.end(), 1u));
 }
 
 // [S] provenance. Source root (never archived, never moved):
