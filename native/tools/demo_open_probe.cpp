@@ -367,6 +367,77 @@ int runMotionContinuitySelfTest() {
   return pass ? 0 : 1;
 }
 
+int runPlayerAuditReviewSelfTest() {
+  using namespace tf2::native;
+  DemoNetworkSummary summary;
+  summary.serverClassNames = {"CTFPlayer"};
+  summary.userInfos.resize(1);
+  summary.userInfoSamples = {{0, 0, 19, "scout"}, {210, 0, 21, "medic"}};
+  DemoTickAuditCapture capture;
+  capture.enableMotionCensus(true);
+  const auto packet = [&](int tick, float angle, int life, std::uint32_t condition) {
+    capture.beginPacket(tick, 2, tick);
+    EntityPropertyValue value;
+    value.intValue = life;
+    capture.observeEntityProperty(summary, tick, 1, 0, "m_lifeState", value);
+    value.intValue = condition;
+    capture.observeEntityProperty(summary, tick, 1, 0, "m_nPlayerCondEx2", value);
+    value.type = SendPropType::Float;
+    value.x = angle;
+    capture.observeEntityProperty(summary, tick, 1, 0, "m_angEyeAngles[0]", value);
+    capture.endPacket(summary, tick, true);
+  };
+  packet(1, 100.0f, 0, 0);
+  packet(95, 271.0f, 0, 0);
+  packet(96, 100.0f, 0, 1u << 18);
+  packet(100, 100.0f, 0, 0);
+  packet(101, 250.0f, 0, 0);
+  packet(102, 110.0f, 1, 0);
+  packet(103, 110.0f, 0, 0);
+  capture.resetMotionEntity(1);
+  packet(200, 110.0f, 0, 0);
+  const auto& census = capture.motionCensus();
+  DemoTickAuditReport audit;
+  DemoTickAuditHit hit;
+  hit.playerEntity = 1;
+  hit.kind = "same-frame";
+  hit.intervalTicks = 2;
+  hit.thresholdTicks = 10;
+  hit.serverTick = 105;
+  audit.hits.push_back(hit);
+  audit.hits.push_back(hit);
+  hit.serverTick = 111;
+  hit.intervalTicks = 1;
+  audit.hits.push_back(hit);
+  hit.serverTick = 212;
+  audit.hits.push_back(hit);
+  MotionDetectReport report;
+  addPlayerAuditFindings(report, audit, census, summary);
+  filterMotionReview(report);
+  audit.fuseTripped = true;
+  MotionDetectReport fused;
+  addPlayerAuditFindings(fused, audit, census, summary);
+  filterMotionReview(fused);
+  const bool pass = census.outOfBoundsPitch.size() == 2 && report.anomalies.size() == 2
+      && census.outOfBoundsPitch[0].tick == 100 && census.outOfBoundsPitch[1].tick == 101
+      && report.anomalies[0].kind == MotionAnomalyKind::OutOfBoundsPitch
+      && report.anomalies[0].startTick == 101 && report.anomalies[0].metric == 110.0
+      && report.anomalies[1].kind == MotionAnomalyKind::RapidFire
+      && report.anomalies[1].startTick == 111 && report.anomalies[1].metric == 9.0
+      && fused.anomalies.size() == 1 && fused.anomalies[0].kind == MotionAnomalyKind::OutOfBoundsPitch;
+  std::cout << "PLAYER-AUDIT-REVIEW=" << (pass ? "PASS" : "FAIL")
+            << " pitchSamples=" << census.outOfBoundsPitch.size() << " rows=" << report.anomalies.size()
+            << " fuseRows=" << fused.anomalies.size();
+  for (const auto& sample : census.outOfBoundsPitch) {
+    std::cout << " pitch@" << sample.tick << "=" << sample.perTick;
+  }
+  for (const auto& row : report.anomalies) {
+    std::cout << " row@" << row.startTick << ":" << static_cast<int>(row.kind);
+  }
+  std::cout << '\n';
+  return pass ? 0 : 1;
+}
+
 int runParserBoundsSelfTest() {
   tf2::native::DemoHeader header;
   header.valid = true;
@@ -790,6 +861,9 @@ int wmain(int argc, wchar_t** argv) {
   }
   if (std::wstring(argv[1]) == L"--motion-continuity-selftest") {
     return runMotionContinuitySelfTest();
+  }
+  if (std::wstring(argv[1]) == L"--player-audit-review-selftest") {
+    return runPlayerAuditReviewSelfTest();
   }
   // task-41: the five attribution fixtures the card requires, run against the
   // real table builder, plus the bone-merge self-test. Both print one line per

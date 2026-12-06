@@ -26,6 +26,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 
 #include "demo_header.h"
@@ -40,6 +41,22 @@
 #include "playback_state.h"
 
 namespace tf2::native::main_internal {
+
+struct HudDamageEvent {
+  std::int32_t tick;
+  std::int32_t victim;
+  std::int32_t attacker;
+  std::int32_t amount;
+  bool playerVictim;
+};
+
+std::vector<HudDamageEvent> hudCollectDamageEvents(const DemoNetworkSummary& summary);
+void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& summary,
+    const std::vector<EntityState>& states, const std::vector<HudDamageEvent>& damageEvents,
+    std::int32_t sceneTick, std::int32_t sceneEntryTick, std::int32_t firstPacketTick, double tickRate,
+    bool showNames, bool stackDamageNumbers,
+    bool (*readIntSlot)(const EntityState&, const char*, std::int32_t&),
+    const std::function<PlayerVisibility(std::uint16_t)>& playerVisibilityAtTick);
 
 // ---------------------------------------------------------------- HUD state
 extern tf2::native::HudState g_hud;

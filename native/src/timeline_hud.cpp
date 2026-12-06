@@ -268,7 +268,7 @@ TimelineHudStrip composeTimelineStrip(const MatchTimelineReport& report,
     } else {
       if (anomaly.kind == 1) {
         ++strip.teleports;
-      } else {
+      } else if (anomaly.kind == 0) {
         ++strip.stalls;
       }
       ++strip.anomalyBlocks;
@@ -680,14 +680,17 @@ std::string reviewBannerText(const TimelineReviewView& view) {
     case 0: out << "STALL"; break;
     case 1: out << "TELEPORT"; break;
     case 2: out << "SHARP TURN"; break;
+    case 3: out << "RAPID FIRE"; break;
+    case 4: out << "OOB PITCH"; break;
     default: out << "UNKNOWN"; break;
   }
   if (view.entity >= 0) out << "   P" << view.entity;
   else out << "   P-";
   out.setf(std::ios::fixed);
-  out.precision(view.kind == 1 ? 0 : (view.kind == 2 ? 1 : 0));
+  out.precision(view.kind == 2 || view.kind == 4 ? 1 : 0);
   out << "   "
-      << (view.kind == 0 ? "ticks " : (view.kind == 1 ? "units " : "deg ")) << view.metric;
+      << (view.kind == 0 ? "ticks " : (view.kind == 1 ? "units "
+        : (view.kind == 3 ? "ticks short " : "deg "))) << view.metric;
   switch (view.phase) {
     case TimelineReviewPhase::Slow: out << "   SLOW 0.25x"; break;
     case TimelineReviewPhase::Countdown: out << "   START IN " << view.countdown; break;

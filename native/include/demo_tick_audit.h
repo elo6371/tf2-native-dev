@@ -381,6 +381,7 @@ struct DemoMotionCensus {
   std::map<std::int32_t, std::size_t> turnDt;
   std::vector<DemoMotionRate> moveRates;       // every counted step, dt <= rateMaxDt
   std::vector<DemoMotionRate> turnRates;
+  std::vector<DemoMotionRate> outOfBoundsPitch;
   std::vector<DemoMotionSample> topMoves;      // largest per-tick steps, excluded ones included
   std::vector<DemoMotionSample> topTurns;
   // A4: see DemoTickSpan above. Capped per entity (see notePlayerWrite) so a recording
@@ -483,12 +484,14 @@ class DemoTickAuditCapture {
     double px = 0.0, py = 0.0, pz = 0.0;
     bool haveAng = false;
     bool pendAng = false;
+    bool pendPitch = false;
     std::int32_t angTick = 0;
     double pitch = 0.0, yaw = 0.0;
     double ppitch = 0.0, pyaw = 0.0;
     bool haveLife = false;
     std::int64_t life = 0;
     std::int32_t lifeTick = -1;
+    std::int32_t firstSeenTick = -1;
     bool haveTeam = false;
     std::int64_t team = 0;
     bool haveClass = false;
@@ -496,6 +499,8 @@ class DemoTickAuditCapture {
     std::int32_t teamTick = -1;
     std::uint32_t cond = 0;
     std::uint32_t condBits = 0;
+    std::uint32_t condEx2 = 0;
+    std::uint32_t condEx3 = 0;
     std::int32_t teleTick = -1;
   };
   void observeMotionProperty(const DemoNetworkSummary& summary, std::int32_t serverTick,

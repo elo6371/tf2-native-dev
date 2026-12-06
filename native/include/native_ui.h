@@ -233,7 +233,7 @@ struct UiSettings {
 // that header -- the product converts, so the shell keeps no dependency on the audit
 // internals and a probe can build a report by hand.
 struct UiMotionAnomaly {
-  int kind = 0;  // 0 stall, 1 teleport, 2 sharpTurn (matches MotionAnomalyKind)
+  int kind = 0;  // Matches MotionAnomalyKind.
   std::int32_t startTick = 0;
   std::int32_t endTick = 0;
   std::int32_t durationTicks = 0;

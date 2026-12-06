@@ -15,6 +15,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -22,10 +23,12 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "broadcast_hud.h"
 #include "crosshair_overlay.h"
+#include "entity_model.h"
 #include "gameplay_effects.h"
 #include "hud_import.h"
 #include "hud_state.h"
@@ -2018,6 +2021,161 @@ void appendUiShellShapes(const std::vector<tf2::native::UiShellOverlayShape>& sh
   }
 }
 }  // namespace
+
+std::vector<HudDamageEvent> hudCollectDamageEvents(const DemoNetworkSummary& summary) {
+  std::vector<HudDamageEvent> damageEvents;
+  for (const auto& event : summary.gameEvents) {
+    const bool playerVictim = event.name == "player_hurt";
+    if (!playerVictim && event.name != "npc_hurt") continue;
+    const char* victimKey = playerVictim ? "userid" : "entindex";
+    const char* attackerKey = playerVictim ? "attacker" : "attacker_player";
+    HudDamageEvent damage{event.tick, 0, 0, 0, playerVictim};
+    for (const auto& [key, value] : event.fields) {
+      auto* field = key == victimKey ? &damage.victim : key == attackerKey ? &damage.attacker
+        : key == "damageamount" ? &damage.amount : nullptr;
+      if (!field) continue;
+      const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), *field);
+      if (error != std::errc{} || end != value.data() + value.size()) *field = 0;
+    }
+    if (damage.victim > 0 && damage.amount > 0) damageEvents.push_back(damage);
+  }
+  std::stable_sort(damageEvents.begin(), damageEvents.end(),
+    [](const auto& a, const auto& b) { return a.tick < b.tick; });
+  return damageEvents;
+}
+
+void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetworkSummary,
+    const std::vector<EntityState>& currentEntityStates, const std::vector<HudDamageEvent>& damageEvents,
+    std::int32_t sceneTick, std::int32_t sceneEntryTick, std::int32_t firstPacketTick, double tickRate,
+    bool showNames, bool stackDamageNumbers,
+    bool (*readIntSlot)(const EntityState&, const char*, std::int32_t&),
+    const std::function<PlayerVisibility(std::uint16_t)>& playerVisibilityAtTick) {
+  std::vector<Renderer::SceneText> sceneText;
+  const auto damageEnd = renderer.settings().showDamageNumbers && tickRate > 0.0 && sceneEntryTick >= 0
+    ? std::upper_bound(damageEvents.begin(), damageEvents.end(), sceneEntryTick,
+        [](std::int32_t tick, const HudDamageEvent& event) { return tick < event.tick; })
+    : damageEvents.begin();
+  const auto damageStart = damageEnd != damageEvents.begin()
+    ? std::upper_bound(damageEvents.begin(), damageEnd, sceneEntryTick - 0.4 * tickRate,
+        [](double tick, const HudDamageEvent& event) { return tick < event.tick; })
+    : damageEnd;
+  if (!showNames && damageEnd == damageStart) {
+    renderer.setSceneText({});
+    return;
+  }
+  struct PlayerTextAnchor {
+    std::uint32_t userId = 0;
+    std::int32_t entity = -1;
+    std::array<float, 3> origin{};
+  };
+  std::unordered_map<std::uint32_t, PlayerTextAnchor> anchors;
+  const auto identities = tf2::native::userInfosAtTick(demoNetworkSummary, sceneTick);
+  for (const auto& identity : identities) {
+    const std::size_t entity = identity.entityIndex;
+    if (entity == 0 || entity >= currentEntityStates.size()) continue;
+    const auto& state = currentEntityStates[entity];
+    if (state.classId < 0) continue;
+    const auto pose = tf2::native::EntityModelResolver::extractTransform(state);
+    if (!pose.hasOrigin || !pose.hasPlayerClass || !pose.hasTeam
+        || (pose.team != 2 && pose.team != 3)) continue;
+    std::int32_t ducked = 0;
+    (void)readIntSlot(state, "m_bDucked", ducked);
+    const std::array<float, 3> origin = {pose.origin[0], pose.origin[1],
+      pose.origin[2] + (ducked != 0 ? 66.0f : 88.0f)};
+    if (damageEnd != damageStart) {
+      anchors.emplace(identity.entryIndex,
+        PlayerTextAnchor{identity.userId, static_cast<std::int32_t>(entity), origin});
+    }
+    if (!showNames || identity.name.empty()) continue;
+    std::int32_t lifeState = 0;
+    std::int32_t health = 1;
+    (void)readIntSlot(state, "m_lifeState", lifeState);
+    (void)readIntSlot(state, "m_iHealth", health);
+    if (lifeState != 0 || health <= 0
+        || playerVisibilityAtTick(static_cast<std::uint16_t>(entity))
+          == tf2::native::PlayerVisibility::Hidden) continue;
+    auto& label = sceneText.emplace_back();
+    label.origin = origin;
+    label.entity = static_cast<std::int32_t>(entity);
+    label.text = identity.name;
+    label.colour[0] = pose.team == 2 ? 1.0f : 0.42f;
+    label.colour[1] = pose.team == 2 ? 0.4f : 0.72f;
+    label.colour[2] = pose.team == 2 ? 0.4f : 1.0f;
+    label.playerName = true;
+  }
+  if (damageEnd != damageStart) {
+    auto next = damageEnd;
+    const auto first = damageStart;
+    std::unordered_map<std::int32_t, std::pair<std::int32_t, unsigned>> newerHits;
+    for (; next != first;) {
+      const auto& event = *--next;
+      const auto victim = event.victim;
+      const auto attacker = event.attacker;
+      const auto damage = event.amount;
+      const bool playerDamage = event.playerVictim;
+      const auto packetRow = static_cast<std::int64_t>(event.tick) - firstPacketTick;
+      if (packetRow < 0 || static_cast<std::size_t>(packetRow)
+          >= demoNetworkSummary.packetServerTicks.size()
+          || !demoNetworkSummary.packetServerTickKnown[static_cast<std::size_t>(packetRow)]) continue;
+      const auto hitServerTick = demoNetworkSummary.packetServerTicks[static_cast<std::size_t>(packetRow)];
+      std::int32_t attackerEntity = -1;
+      if (attacker > 0) {
+        for (const auto& identity : identities) {
+          if (identity.userId != static_cast<std::uint32_t>(attacker)) continue;
+          tf2::native::DemoUserInfoEntry hitIdentity;
+          if (tf2::native::findUserInfoAtTick(demoNetworkSummary, hitServerTick,
+              identity.entryIndex, hitIdentity) && hitIdentity.userId == identity.userId) {
+            attackerEntity = static_cast<std::int32_t>(identity.entityIndex);
+          }
+          break;
+        }
+      }
+      PlayerTextAnchor npcAnchor;
+      const PlayerTextAnchor* anchor = nullptr;
+      if (playerDamage) {
+        for (const auto& [slot, candidate] : anchors) {
+          if (candidate.userId != static_cast<std::uint32_t>(victim)) continue;
+          tf2::native::DemoUserInfoEntry hitIdentity;
+          if (tf2::native::findUserInfoAtTick(demoNetworkSummary, hitServerTick, slot, hitIdentity)
+              && hitIdentity.userId == candidate.userId) anchor = &candidate;
+          break;
+        }
+      } else if (static_cast<std::size_t>(victim) < currentEntityStates.size()) {
+        const auto& state = currentEntityStates[static_cast<std::size_t>(victim)];
+        if (state.classId >= 0) {
+          const auto pose = tf2::native::EntityModelResolver::extractTransform(state);
+          if (pose.hasOrigin && !pose.hasPlayerClass) {
+            npcAnchor.entity = victim;
+            npcAnchor.origin = {pose.origin[0], pose.origin[1], pose.origin[2] + 54.0f};
+            anchor = &npcAnchor;
+          }
+        }
+      }
+      if (!anchor) continue;
+      const float age = static_cast<float>((sceneEntryTick - event.tick) / tickRate);
+      float alpha = std::clamp((0.4f - age) / 0.1f, 0.0f, 1.0f);
+      auto [entry, newest] = newerHits.try_emplace(anchor->entity, event.tick, 0u);
+      const unsigned column = entry->second.second++;
+      if (!stackDamageNumbers && !newest) {
+        const float fadeAge = static_cast<float>((sceneEntryTick - entry->second.first) / tickRate);
+        alpha = (std::min)(alpha, std::clamp(1.0f - fadeAge / 0.1f, 0.0f, 1.0f));
+      }
+      entry->second.first = event.tick;
+      if (!(alpha > 0.0f)) continue;
+      auto& label = sceneText.emplace_back();
+      label.origin = anchor->origin;
+      label.entity = anchor->entity;
+      label.attackerEntity = attackerEntity;
+      label.text = std::to_string(damage);
+      label.colour[0] = 1.0f;
+      label.colour[1] = 0.82f;
+      label.colour[2] = 0.42f;
+      label.colour[3] = alpha * alpha * (3.0f - 2.0f * alpha);
+      label.offsetY = -16.0f - age * 28.0f - 14.0f * static_cast<float>(column);
+    }
+  }
+  renderer.setSceneText(std::move(sceneText));
+}
 
 void hudSetBroadcast(bool enabled) { g_hudBroadcast = enabled; }
 void hudSetBroadcastViewport(const RECT& viewport) { g_hudBroadcastViewport = viewport; }

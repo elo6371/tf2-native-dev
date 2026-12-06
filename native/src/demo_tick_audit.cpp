@@ -731,12 +731,21 @@ void DemoTickAuditCapture::observeMotionProperty(const DemoNetworkSummary& summa
   const bool playerClass = std::strcmp(propName, "m_iClass") == 0;
   const bool cond = std::strcmp(propName, "m_nPlayerCond") == 0;
   const bool condBits = std::strcmp(propName, "_condition_bits") == 0;
-  if (!xy && !z && !pitch && !yaw && !life && !team && !playerClass && !cond && !condBits) return;
+  const bool condEx2 = std::strcmp(propName, "m_nPlayerCondEx2") == 0;
+  const bool condEx3 = std::strcmp(propName, "m_nPlayerCondEx3") == 0;
+  if (!xy && !z && !pitch && !yaw && !life && !team && !playerClass
+      && !cond && !condBits && !condEx2 && !condEx3) return;
   if (!isPlayerClass(classNameForClassId(summary, classId))) return;
   // A4: every accepted write is presence, including the ones that carry no motion (a
   // life, team or class change still means the recording had this player at this tick).
   notePlayerWrite(entityIndex, serverTick);
   MotionState& state = motionState_[entityIndex];
+  if (state.firstSeenTick < 0) state.firstSeenTick = serverTick;
+  if (condEx2 || condEx3) {
+    auto& word = condEx2 ? state.condEx2 : state.condEx3;
+    word = static_cast<std::uint32_t>(value.intValue);
+    return;
+  }
   if (life) {
     if (!state.haveLife || state.life != value.intValue) {
       if (motionCensus_.lifeEdges.size() < kMaxLifeEdges) {
@@ -793,6 +802,7 @@ void DemoTickAuditCapture::observeMotionProperty(const DemoNetworkSummary& summa
   } else if (pitch) {
     state.ppitch = value.x;
     state.pendAng = true;
+    state.pendPitch = true;
   } else {
     state.pyaw = value.x;
     state.pendAng = true;
@@ -835,6 +845,19 @@ void DemoTickAuditCapture::settleMotion() {
     MotionState& state = found->second;
     state.touched = false;
     const std::int32_t tick = state.pendingTick;
+    if (state.pendPitch) {
+      state.pendPitch = false;
+      constexpr std::uint32_t kart = 1u << (82 - 64);
+      constexpr std::uint32_t grappling = 1u << (98 - 96);
+      const auto safeSince = (std::max)({state.firstSeenTick, state.lifeTick, state.teleTick});
+      const double pitch = wrapDegrees(state.ppitch);
+      if (command_ == 2 && state.haveLife && state.life == 0
+          && static_cast<std::int64_t>(tick) - safeSince > motionCensus_.guardTicks
+          && !(state.condEx2 & kart) && !(state.condEx3 & grappling)
+          && pitch > 89.999 && motionCensus_.outOfBoundsPitch.size() < kMaxLifeEdges) {
+        motionCensus_.outOfBoundsPitch.push_back({static_cast<float>(pitch), entity, tick});
+      }
+    }
     if (state.pendPos) {
       state.pendPos = false;
       if (state.havePos && tick > state.posTick) {

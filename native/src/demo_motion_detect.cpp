@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <map>
+#include <tuple>
 
 namespace tf2::native {
 
@@ -26,6 +27,8 @@ const char* motionAnomalyKindName(MotionAnomalyKind kind) {
   case MotionAnomalyKind::Stall: return "stall";
   case MotionAnomalyKind::Teleport: return "teleport";
   case MotionAnomalyKind::SharpTurn: return "sharpTurn";
+  case MotionAnomalyKind::RapidFire: return "rapidFire";
+  case MotionAnomalyKind::OutOfBoundsPitch: return "outOfBoundsPitch";
   }
   return "unknown";
 }
@@ -205,14 +208,14 @@ void filterMotionReview(MotionDetectReport& report) {
   const auto filter = [](std::vector<MotionAnomaly>& rows) {
     // Use one review point for each window of repeated evidence. A packet
     // stall is recording-wide and already requires a sustained gap.
-    std::map<std::pair<std::int32_t, MotionAnomalyKind>, std::vector<std::size_t>> byPlayerRule;
+    std::map<std::tuple<std::int32_t, std::uint32_t, MotionAnomalyKind>, std::vector<std::size_t>> byPlayerRule;
     std::vector<bool> keep(rows.size(), false);
     for (std::size_t i = 0; i < rows.size(); ++i) {
       const auto& row = rows[i];
       if (row.kind == MotionAnomalyKind::Stall) {
         keep[i] = true;
       } else if (row.entity >= 0) {
-        byPlayerRule[{row.entity, row.kind}].push_back(i);
+        byPlayerRule[{row.entity, row.userId, row.kind}].push_back(i);
       }
     }
     for (const auto& [key, indices] : byPlayerRule) {
@@ -242,6 +245,41 @@ void filterMotionReview(MotionDetectReport& report) {
   report.teleports = std::count_if(report.anomalies.begin(), report.anomalies.end(),
       [](const auto& row) { return row.kind == MotionAnomalyKind::Teleport; });
   report.sharpTurns = report.hints.size();
+}
+
+void addPlayerAuditFindings(MotionDetectReport& report, const DemoTickAuditReport& audit,
+    const DemoMotionCensus& census, const DemoNetworkSummary& summary) {
+  const auto append = [&](MotionAnomalyKind kind, std::int32_t entity, std::int32_t tick,
+      double metric) {
+    DemoUserInfoEntry identity;
+    if (entity <= 0 || !findUserInfoAtTick(summary, tick, static_cast<std::uint32_t>(entity - 1), identity)
+        || identity.userId == 0 || identity.fakePlayer || identity.isHltv || identity.isReplay) return;
+    MotionAnomaly anomaly;
+    anomaly.kind = kind;
+    anomaly.startTick = tick;
+    anomaly.endTick = tick;
+    anomaly.entity = entity;
+    anomaly.metric = metric;
+    anomaly.userId = identity.userId;
+    report.anomalies.push_back(anomaly);
+  };
+  if (!audit.fuseTripped) {
+    for (const DemoTickAuditHit& hit : audit.hits) {
+      if ((hit.kind != "same-frame" && hit.kind != "short-interval")
+          || hit.intervalTicks < 0 || hit.thresholdTicks <= hit.intervalTicks) continue;
+      append(MotionAnomalyKind::RapidFire, hit.playerEntity, hit.serverTick,
+        hit.thresholdTicks - hit.intervalTicks);
+    }
+  }
+  for (const DemoMotionRate& sample : census.outOfBoundsPitch) {
+    append(MotionAnomalyKind::OutOfBoundsPitch, sample.entity, sample.tick, sample.perTick);
+  }
+  std::sort(report.anomalies.begin(), report.anomalies.end(),
+    [](const auto& left, const auto& right) {
+      return left.startTick != right.startTick
+        ? left.startTick < right.startTick
+        : static_cast<int>(left.kind) < static_cast<int>(right.kind);
+    });
 }
 
 std::vector<std::string> formatMotionDetectLines(const MotionDetectReport& report) {

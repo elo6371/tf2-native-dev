@@ -493,6 +493,8 @@ std::wstring anomalyKindLabel(int kind) {
     case 0: return L"卡顿";
     case 1: return L"瞬移";
     case 2: return L"急转";
+    case 3: return L"快速开火";
+    case 4: return L"俯仰越界";
     default: return L"未知";
   }
 }

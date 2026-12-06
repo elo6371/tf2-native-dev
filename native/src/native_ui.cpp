@@ -781,6 +781,8 @@ const char* uiMotionAnomalyKindName(int kind) {
     case 0: return "stall";
     case 1: return "teleport";
     case 2: return "sharp-turn";
+    case 3: return "rapid-fire";
+    case 4: return "out-of-bounds-pitch";
     default: return "unknown";
   }
 }
@@ -801,7 +803,7 @@ UiResultRow resultRowFromAnomaly(const UiMotionAnomaly& anomaly) {
   row.entity = anomaly.entity;
   row.metric = anomaly.metric;
   row.seekTick = analysisResultSeekTick(anomaly.startTick);
-  row.switchesPlayer = anomaly.kind == 1 || anomaly.kind == 2;
+  row.switchesPlayer = anomaly.entity > 0 && anomaly.kind >= 1 && anomaly.kind <= 4;
   return row;
 }
 

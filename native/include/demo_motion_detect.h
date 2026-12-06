@@ -72,7 +72,7 @@ struct MotionDetectThresholds {
   double sharpTurnDegPerTick = 135.0;
 };
 
-enum class MotionAnomalyKind { Stall = 0, Teleport = 1, SharpTurn = 2 };
+enum class MotionAnomalyKind { Stall = 0, Teleport = 1, SharpTurn = 2, RapidFire = 3, OutOfBoundsPitch = 4 };
 
 // A stall carries entity = -1 and metric = its duration in server ticks; a teleport
 // carries the entity and metric = the units accumulated over the run; a sharp turn
@@ -84,6 +84,7 @@ struct MotionAnomaly {
   std::int32_t durationTicks = 0;
   std::int32_t entity = -1;
   double metric = 0.0;
+  std::uint32_t userId = 0;
 };
 
 const char* motionAnomalyKindName(MotionAnomalyKind kind);
@@ -105,6 +106,8 @@ struct MotionDetectReport {
 MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRow>& packets,
     const DemoMotionCensus& census, const MotionDetectThresholds& thresholds = {});
 void filterMotionReview(MotionDetectReport& report);
+void addPlayerAuditFindings(MotionDetectReport& report, const DemoTickAuditReport& audit,
+    const DemoMotionCensus& census, const DemoNetworkSummary& summary);
 
 // A4 (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md section 9.2 items 1 and 3): the two
 // layers that exist only while the workspace follows a player.

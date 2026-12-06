@@ -148,7 +148,6 @@ using namespace tf2::native::main_internal;
 #include <psapi.h>
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -8143,15 +8142,10 @@ bool outlineVertexExtent = false;
     beginReviewSession(workspacePath, commandDemo, demoSha256, workspaceEndTick,
       demoNetworkSummary.gameEvents);
   }
-  std::vector<const tf2::native::DemoGameEvent*> damageEvents;
-  for (const auto& event : demoNetworkSummary.gameEvents) {
-    if (event.name == "player_hurt" || event.name == "npc_hurt") damageEvents.push_back(&event);
-  }
-  std::stable_sort(damageEvents.begin(), damageEvents.end(), [](const auto* a, const auto* b) {
-    return a->tick < b->tick;
-  });
+  const auto damageEvents = hudCollectDamageEvents(demoNetworkSummary);
   bool lastSceneOutline = g_overlayToggle.enabled();
   bool lastSceneDamageMode = g_stackDamageNumbers;
+  bool lastSceneDamageNumbers = persistent.render.showDamageNumbers;
   bool lastSceneProjectileTrajectory = persistent.render.projectileTrajectory;
   bool lastSceneBulletTracer = persistent.render.bulletTracer;
   tf2::native::ModelRenderRequestStats modelRequestStats;
@@ -16842,7 +16836,8 @@ bool outlineVertexExtent = false;
     // Resolve and skin only the tick that can actually be presented.
     const bool deferWorkspaceScene = interactivePlayback && elapsed < targetFrameSeconds;
     const bool outlineChanged = g_overlayToggle.enabled() != lastSceneOutline;
-    const bool damageModeChanged = g_stackDamageNumbers != lastSceneDamageMode;
+    const bool damageModeChanged = g_stackDamageNumbers != lastSceneDamageMode
+      || lastSceneDamageNumbers != persistent.render.showDamageNumbers;
     const bool trajectoryChanged = lastSceneProjectileTrajectory != persistent.render.projectileTrajectory
       || lastSceneBulletTracer != persistent.render.bulletTracer;
     const bool observerChanged = g_workspaceCameraEnabled
@@ -16862,6 +16857,7 @@ bool outlineVertexExtent = false;
       lastSceneFollowOverride = g_workspaceFollowOverride;
       lastSceneOutline = g_overlayToggle.enabled();
       lastSceneDamageMode = g_stackDamageNumbers;
+      lastSceneDamageNumbers = persistent.render.showDamageNumbers;
       lastSceneProjectileTrajectory = persistent.render.projectileTrajectory;
       lastSceneBulletTracer = persistent.render.bulletTracer;
       // T63-F1: the entry-tick space and the server-tick space are separate.
@@ -17549,134 +17545,13 @@ bool outlineVertexExtent = false;
             : demoNetworkSummary.lastViewEntity)
         : tf2::native::PlaybackHudState{};
       hudEffectsDue = sceneTickKnown ? effectTimeline.countThrough(sceneTick) : 0;
-      std::vector<tf2::native::Renderer::SceneText> sceneText;
       if (sceneTickResolved) {
-        struct PlayerTextAnchor {
-          std::uint32_t userId = 0;
-          std::int32_t entity = -1;
-          std::array<float, 3> origin{};
-        };
-        std::unordered_map<std::uint32_t, PlayerTextAnchor> anchors;
-        const auto identities = tf2::native::userInfosAtTick(demoNetworkSummary, sceneTick);
-        for (const auto& identity : identities) {
-          const std::size_t entity = identity.entityIndex;
-          if (entity == 0 || entity >= currentEntityStates.size()) continue;
-          const auto& state = currentEntityStates[entity];
-          if (state.classId < 0) continue;
-          const auto pose = tf2::native::EntityModelResolver::extractTransform(state);
-          if (!pose.hasOrigin || !pose.hasPlayerClass || !pose.hasTeam
-              || (pose.team != 2 && pose.team != 3)) continue;
-          std::int32_t ducked = 0;
-          (void)readIntSlot(state, "m_bDucked", ducked);
-          const std::array<float, 3> origin = {pose.origin[0], pose.origin[1],
-            pose.origin[2] + (ducked != 0 ? 66.0f : 88.0f)};
-          anchors.emplace(identity.entryIndex,
-            PlayerTextAnchor{identity.userId, static_cast<std::int32_t>(entity), origin});
-          std::int32_t lifeState = 0;
-          std::int32_t health = 1;
-          (void)readIntSlot(state, "m_lifeState", lifeState);
-          (void)readIntSlot(state, "m_iHealth", health);
-          if (!g_overlayToggle.enabled() || identity.name.empty() || lifeState != 0 || health <= 0
-              || playerVisibilityAtTick(static_cast<std::uint16_t>(entity))
-                == tf2::native::PlayerVisibility::Hidden) continue;
-          auto& label = sceneText.emplace_back();
-          label.origin = origin;
-          label.entity = static_cast<std::int32_t>(entity);
-          label.text = identity.name;
-          label.colour[0] = pose.team == 2 ? 1.0f : 0.42f;
-          label.colour[1] = pose.team == 2 ? 0.4f : 0.72f;
-          label.colour[2] = pose.team == 2 ? 0.4f : 1.0f;
-          label.playerName = true;
-        }
-        const double tickRate = g_playback.tickRate;
-        if (sceneEntryTick >= 0 && tickRate > 0.0 && !damageEvents.empty()) {
-          // Derive the active window from the playhead so seeks and reverse
-          // playback give the same numbers as linear playback at that tick.
-          const double firstVisibleTick = sceneEntryTick - 0.4 * tickRate;
-          const auto first = std::upper_bound(damageEvents.begin(), damageEvents.end(), firstVisibleTick,
-            [](double tick, const auto* event) { return tick < event->tick; });
-          auto next = std::upper_bound(first, damageEvents.end(), sceneEntryTick,
-            [](std::int32_t tick, const auto* event) { return tick < event->tick; });
-          std::unordered_map<std::int32_t, std::pair<std::int32_t, unsigned>> newerHits;
-          for (; next != first;) {
-            const auto& event = **--next;
-            const bool playerDamage = event.name == "player_hurt";
-            const char* victimKey = playerDamage ? "userid" : "entindex";
-            const char* attackerKey = playerDamage ? "attacker" : "attacker_player";
-            std::int32_t victim = 0;
-            std::int32_t attacker = 0;
-            std::int32_t damage = 0;
-            for (const auto& [key, value] : event.fields) {
-              auto* field = key == victimKey ? &victim : key == attackerKey ? &attacker
-                : key == "damageamount" ? &damage : nullptr;
-              if (!field) continue;
-              const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), *field);
-              if (error != std::errc{} || end != value.data() + value.size()) *field = 0;
-            }
-            if (victim <= 0 || damage <= 0) continue;
-            const auto packetRow = static_cast<std::int64_t>(event.tick) - firstPacketTick;
-            if (packetRow < 0 || static_cast<std::size_t>(packetRow)
-                >= demoNetworkSummary.packetServerTicks.size()
-                || !demoNetworkSummary.packetServerTickKnown[static_cast<std::size_t>(packetRow)]) continue;
-            const auto hitServerTick = demoNetworkSummary.packetServerTicks[static_cast<std::size_t>(packetRow)];
-            std::int32_t attackerEntity = -1;
-            if (attacker > 0) {
-              for (const auto& identity : identities) {
-                if (identity.userId != static_cast<std::uint32_t>(attacker)) continue;
-                tf2::native::DemoUserInfoEntry hitIdentity;
-                if (tf2::native::findUserInfoAtTick(demoNetworkSummary, hitServerTick,
-                    identity.entryIndex, hitIdentity) && hitIdentity.userId == identity.userId) {
-                  attackerEntity = static_cast<std::int32_t>(identity.entityIndex);
-                }
-                break;
-              }
-            }
-            PlayerTextAnchor npcAnchor;
-            const PlayerTextAnchor* anchor = nullptr;
-            if (playerDamage) {
-              for (const auto& [slot, candidate] : anchors) {
-                if (candidate.userId != static_cast<std::uint32_t>(victim)) continue;
-                tf2::native::DemoUserInfoEntry hitIdentity;
-                if (tf2::native::findUserInfoAtTick(demoNetworkSummary, hitServerTick, slot, hitIdentity)
-                    && hitIdentity.userId == candidate.userId) anchor = &candidate;
-                break;
-              }
-            } else if (static_cast<std::size_t>(victim) < currentEntityStates.size()) {
-              const auto& state = currentEntityStates[static_cast<std::size_t>(victim)];
-              if (state.classId >= 0) {
-                const auto pose = tf2::native::EntityModelResolver::extractTransform(state);
-                if (pose.hasOrigin && !pose.hasPlayerClass) {
-                  npcAnchor.entity = victim;
-                  npcAnchor.origin = {pose.origin[0], pose.origin[1], pose.origin[2] + 54.0f};
-                  anchor = &npcAnchor;
-                }
-              }
-            }
-            if (!anchor) continue;
-            const float age = static_cast<float>((sceneEntryTick - event.tick) / tickRate);
-            float alpha = std::clamp((0.4f - age) / 0.1f, 0.0f, 1.0f);
-            auto [entry, newest] = newerHits.try_emplace(anchor->entity, event.tick, 0u);
-            const unsigned column = entry->second.second++;
-            if (!g_stackDamageNumbers && !newest) {
-              const float fadeAge = static_cast<float>((sceneEntryTick - entry->second.first) / tickRate);
-              alpha = (std::min)(alpha, std::clamp(1.0f - fadeAge / 0.1f, 0.0f, 1.0f));
-            }
-            entry->second.first = event.tick;
-            if (!(alpha > 0.0f)) continue;
-            auto& label = sceneText.emplace_back();
-            label.origin = anchor->origin;
-            label.entity = anchor->entity;
-            label.attackerEntity = attackerEntity;
-            label.text = std::to_string(damage);
-            label.colour[0] = 1.0f;
-            label.colour[1] = 0.82f;
-            label.colour[2] = 0.42f;
-            label.colour[3] = alpha * alpha * (3.0f - 2.0f * alpha);
-            label.offsetY = -16.0f - age * 28.0f - 14.0f * static_cast<float>(column);
-          }
-        }
+        hudUpdateSceneText(renderer, demoNetworkSummary, currentEntityStates, damageEvents,
+          sceneTick, sceneEntryTick, firstPacketTick, g_playback.tickRate,
+          g_overlayToggle.enabled(), g_stackDamageNumbers, readIntSlot, playerVisibilityAtTick);
+      } else {
+        renderer.setSceneText({});
       }
-      renderer.setSceneText(std::move(sceneText));
       traceFmt("scene: hud fxDue=%d drawable=%d", static_cast<int>(hudEffectsDue),
         snapshotDrawable ? 1 : 0);
       if (snapshotDrawable) {

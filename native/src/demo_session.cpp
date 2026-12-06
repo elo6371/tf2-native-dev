@@ -180,6 +180,8 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         if (analysisScanEnabled && (!request.finishMotionAnalysis || request.finishMotionAnalysis())) {
           auto motionReport = tf2::native::detectMotionAnomalies(
               demoTickAuditCapture.packetRows(), demoTickAuditCapture.motionCensus());
+          tf2::native::addPlayerAuditFindings(motionReport, demoTickAuditReport,
+              demoTickAuditCapture.motionCensus(), demoNetworkSummary);
           for (const std::string& line : tf2::native::formatMotionDetectLines(motionReport)) {
             traceFmt("%s", line.c_str());
           }
