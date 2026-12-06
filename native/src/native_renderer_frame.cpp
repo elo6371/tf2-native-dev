@@ -26,6 +26,21 @@
 namespace tf2::native {
 
 namespace {
+void drawModelRange(ID3D11DeviceContext* context, ID3D11Buffer* vertices,
+    ID3D11Buffer* instances, ID3D11Buffer* indices, UINT first, UINT count,
+    UINT firstInstance, UINT instanceCount) {
+  constexpr UINT strides[] = {sizeof(EntityModelGpuVertex), sizeof(EntityModelInstanceGpu)};
+  ID3D11Buffer* buffers[] = {vertices, instances};
+  const UINT offsets[] = {indices ? 0u : first * strides[0], 0u};
+  context->IASetVertexBuffers(0, 2, buffers, strides, offsets);
+  if (indices) {
+    context->IASetIndexBuffer(indices, DXGI_FORMAT_R32_UINT, 0);
+    context->DrawIndexedInstanced(count, instanceCount, first, 0, firstInstance);
+  } else {
+    context->DrawInstanced(count, instanceCount, 0, firstInstance);
+  }
+}
+
 // T105: the face order the shader and the struct agree on. Named here so the
 // fill below cannot be written in a different order from the one
 // ModelLightingConstants documents.
@@ -2073,8 +2088,6 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   if (!worldDiagnosticIsolation_ && !entityModelDrawRanges_.empty() && entityModelInstanceBuffer_
       && (entityModelInstanceCount_ + mapStaticPropInstanceCount_) > 0
       && entityModelVertexShader_ && entityModelInputLayout_ && worldPixelShader_ && worldConstants_) {
-    const UINT strides[2] = { sizeof(EntityModelGpuVertex), sizeof(EntityModelInstanceGpu) };
-    const UINT offsets[2] = { 0, 0 };
     context_->IASetInputLayout(entityModelInputLayout_.Get());
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context_->VSSetShader(entityModelVertexShader_.Get(), nullptr, 0);
@@ -2244,13 +2257,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         &proxyConstants, 0, 0);
       auto* proxyBuffer = worldMaterialProxyConstants_.Get();
       context_->PSSetConstantBuffers(1, 1, &proxyBuffer);
-      ID3D11Buffer* buffers[2] = { range.vertexBuffer, instanceBuffer };
-      // The run is a window into the model's one vertex buffer: offset the bind
-      // instead of uploading a buffer per material.
-      const UINT rangeOffsets[2] = {
-        range.vertexStart * static_cast<UINT>(sizeof(EntityModelGpuVertex)), 0u };
-      context_->IASetVertexBuffers(0, 2, buffers, strides, rangeOffsets);
-      context_->DrawInstanced(range.vertexCount, range.instanceCount, 0, range.instanceStart);
+      drawModelRange(context_.Get(), range.vertexBuffer, instanceBuffer, range.indexBuffer,
+        range.vertexStart, range.vertexCount, range.instanceStart, range.instanceCount);
       // R1b: this range's own depth, read after it drew and named by the same
       // ordinal the skip control counts, so a control run can name the range it
       // removed.
@@ -2259,6 +2267,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       ++entityRangeOrdinal;
     }
     }
+    context_->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0);
     context_->RSSetState(rasterizerState_.Get());
     context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
     context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
@@ -2353,8 +2362,6 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         context_->PSSetConstantBuffers(0, 1, &overlayConstantsBuffer);
         context_->VSSetConstantBuffers(0, 1, &overlayConstantsBuffer);
         if (hasSilhouettes) {
-          const UINT strides[2] = { sizeof(EntityModelGpuVertex), sizeof(EntityModelInstanceGpu) };
-          const UINT offsets[2] = { 0, 0 };
           context_->IASetInputLayout(entityModelInputLayout_.Get());
           context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
           context_->VSSetShader(overlayVertexShader_.Get(), nullptr, 0);
@@ -2374,9 +2381,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           for (const auto& range : overlayDrawRanges_) {
             if (range.depth != list.depth || !range.vertexBuffer
                 || range.vertexCount < 3 || range.instanceCount == 0) continue;
-            ID3D11Buffer* buffers[2] = {range.vertexBuffer, instanceBuffer};
-            context_->IASetVertexBuffers(0, 2, buffers, strides, offsets);
-            context_->DrawInstanced(range.vertexCount, range.instanceCount, 0, range.instanceStart);
+            drawModelRange(context_.Get(), range.vertexBuffer, instanceBuffer, range.indexBuffer,
+              0, range.vertexCount, range.instanceStart, range.instanceCount);
             ++overlayPassReading_.drawCalls;
           }
           overlayConstants.mode.x = 1.0f;
@@ -2389,9 +2395,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           for (const auto& range : overlayDrawRanges_) {
             if (range.depth != list.depth) continue;
             if (!range.vertexBuffer || range.vertexCount < 3 || range.instanceCount == 0) continue;
-            ID3D11Buffer* buffers[2] = { range.vertexBuffer, instanceBuffer };
-            context_->IASetVertexBuffers(0, 2, buffers, strides, offsets);
-            context_->DrawInstanced(range.vertexCount, range.instanceCount, 0, range.instanceStart);
+            drawModelRange(context_.Get(), range.vertexBuffer, instanceBuffer, range.indexBuffer,
+              0, range.vertexCount, range.instanceStart, range.instanceCount);
             ++overlayPassReading_.silhouettes;
             ++overlayPassReading_.drawCalls;
             // Publish where each drawn silhouette lands, so a gate can ask about
@@ -2588,6 +2593,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
             }
 
           }
+          context_->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0);
           overlayPassReading_.vertexCount += entityModelVertexCount_;
         }
         if (hasLines) {

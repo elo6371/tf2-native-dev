@@ -2900,6 +2900,7 @@ private:
   };
   struct OverlayDrawRange {
     ID3D11Buffer* vertexBuffer = nullptr;
+    ID3D11Buffer* indexBuffer = nullptr;
     UINT vertexCount = 0;
     UINT instanceStart = 0;
     UINT instanceCount = 0;
@@ -2955,6 +2956,8 @@ private:
   ModelGpuStatus modelGpuStatus_ = ModelGpuStatus::NotLoaded;
   struct EntityModelMesh {
     Microsoft::WRL::ComPtr<ID3D11Buffer> vertexBuffer;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> indexBuffer;
+    // Triangle-list length in draw order, including repeated vertex references.
     UINT vertexCount = 0;
     // The mesh's extent in its own space, measured once at upload. The overlay's
     // per-item screen box is the projection of THIS box: the constant +/-20, +/-36
@@ -2967,7 +2970,7 @@ private:
     // box is the same question asked of the vertices instead of of a box around
     // them, so the two answers can be compared.
     std::vector<float> cpuPositions;  // x,y,z per vertex
-    // Per-material runs over vertexBuffer, in vertex order. Each run is drawn with
+    // Per-material runs over the triangle list, in draw order. Each run is drawn with
     // the texture of (run.materialSlot, instance.skinFamily).
     std::vector<ModelMeshMaterialRun> runs;
     // One texture per (material slot << 32 | skin family). The model's own paint,
@@ -3001,7 +3004,8 @@ private:
   };
   struct EntityModelDrawRange {
     ID3D11Buffer* vertexBuffer = nullptr;
-    // Vertex offset into vertexBuffer. One model's runs all share the buffer.
+    ID3D11Buffer* indexBuffer = nullptr;
+    // First vertex or index, depending on which representation the mesh uses.
     UINT vertexStart = 0;
     UINT vertexCount = 0;
     UINT instanceStart = 0;

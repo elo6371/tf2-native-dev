@@ -360,6 +360,7 @@ void Renderer::rebuildOverlayBuffers() {
   // ---- silhouettes, one bucket per (mode, mesh) --------------------------
   struct Bucket {
     ID3D11Buffer* vertexBuffer = nullptr;
+    ID3D11Buffer* indexBuffer = nullptr;
     UINT vertexCount = 0;
     OverlayDepthMode depth = OverlayDepthMode::XRay;
     std::vector<EntityModelInstanceGpu> items;
@@ -396,6 +397,7 @@ void Renderer::rebuildOverlayBuffers() {
       if (inserted.second) {
         Bucket created;
         created.vertexBuffer = mesh->second.vertexBuffer.Get();
+        created.indexBuffer = mesh->second.indexBuffer.Get();
         created.vertexCount = mesh->second.vertexCount;
         created.depth = list.depth;
         buckets.push_back(created);
@@ -491,6 +493,7 @@ void Renderer::rebuildOverlayBuffers() {
       if (bucket.items.empty()) continue;
       OverlayDrawRange range;
       range.vertexBuffer = bucket.vertexBuffer;
+      range.indexBuffer = bucket.indexBuffer;
       range.vertexCount = bucket.vertexCount;
       range.instanceStart = static_cast<UINT>(packed.size());
       range.instanceCount = static_cast<UINT>(bucket.items.size());

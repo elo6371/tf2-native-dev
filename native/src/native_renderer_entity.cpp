@@ -27,6 +27,7 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -352,8 +353,45 @@ bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vec
         worstU[0], worstU[1], worstU[2], worstU[3], worstU[4], worstU[5]);
     }
   }
+  Microsoft::WRL::ComPtr<ID3D11Buffer> indexBuffer;
+  if (mapStaticProp && settings_.preset == QualityPreset::LowMemory) {
+    // The key covers every shader input, so normal/UV seams and bone data
+    // stay distinct. Views point into local until the lookup has been freed.
+    static_assert(sizeof(EntityModelGpuVertex) == 11 * sizeof(float) + 4);
+    std::vector<EntityModelGpuVertex> verticesByIndex;
+    std::vector<std::uint32_t> indices;
+    indices.reserve(count);
+    {
+      std::unordered_map<std::string_view, std::uint32_t> indexByVertex;
+      for (const auto& vertex : local) {
+        const std::string_view key(reinterpret_cast<const char*>(&vertex), sizeof(vertex));
+        const auto [entry, added] = indexByVertex.try_emplace(
+            key, static_cast<std::uint32_t>(verticesByIndex.size()));
+        if (added) verticesByIndex.push_back(vertex);
+        indices.push_back(entry->second);
+      }
+    }
+    const auto indexBytes = indices.size() * sizeof(indices.front());
+    const auto compactBytes = verticesByIndex.size() * sizeof(EntityModelGpuVertex) + indexBytes;
+    if (compactBytes < count * sizeof(EntityModelGpuVertex)) {
+      D3D11_BUFFER_DESC indexDescription{};
+      indexDescription.ByteWidth = static_cast<UINT>(indexBytes);
+      indexDescription.Usage = D3D11_USAGE_IMMUTABLE;
+      indexDescription.BindFlags = D3D11_BIND_INDEX_BUFFER;
+      D3D11_SUBRESOURCE_DATA indexData{};
+      indexData.pSysMem = indices.data();
+      if (SUCCEEDED(device_->CreateBuffer(&indexDescription, &indexData, indexBuffer.GetAddressOf()))) {
+        local.swap(verticesByIndex);
+        static const bool traceMemory = std::getenv("TF2_NATIVE_MEMORY_TRACE") != nullptr;
+        if (traceMemory) {
+          std::printf("static-mesh: originalVertices=%zu uniqueVertices=%zu originalBytes=%zu indexedBytes=%zu\n",
+            count, local.size(), count * sizeof(EntityModelGpuVertex), compactBytes);
+        }
+      }
+    }
+  }
   D3D11_BUFFER_DESC description{};
-  description.ByteWidth = static_cast<UINT>(count * sizeof(EntityModelGpuVertex));
+  description.ByteWidth = static_cast<UINT>(local.size() * sizeof(EntityModelGpuVertex));
   description.Usage = D3D11_USAGE_IMMUTABLE;
   description.BindFlags = D3D11_BIND_VERTEX_BUFFER;
   D3D11_SUBRESOURCE_DATA data{};
@@ -369,7 +407,8 @@ bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vec
   }
   EntityModelMesh mesh;
   mesh.vertexBuffer = std::move(buffer);
-  mesh.cpuPositions.reserve(static_cast<std::size_t>(count) * 3);
+  mesh.indexBuffer = std::move(indexBuffer);
+  mesh.cpuPositions.reserve(local.size() * 3);
   for (const auto& vertex : local) {
     mesh.cpuPositions.push_back(vertex.x);
     mesh.cpuPositions.push_back(vertex.y);
@@ -911,6 +950,7 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
       if (!run.selectedForBody(bucket.body)) continue;
       EntityModelDrawRange range;
       range.vertexBuffer = bucket.mesh->vertexBuffer.Get();
+      range.indexBuffer = bucket.mesh->indexBuffer.Get();
       range.vertexStart = run.vertexStart;
       range.vertexCount = run.vertexCount;
       range.cacheKey = bucket.key;
