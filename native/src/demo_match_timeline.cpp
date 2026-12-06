@@ -1,4 +1,5 @@
 #include "demo_match_timeline.h"
+#include "entity_snapshot_replay.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -185,7 +186,7 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
   // change team between two kills 100 ticks apart. A recording that does not carry the
   // killer's entity leaves attackerTeam at -1 rather than guessing a side.
   constexpr std::size_t kMaxTeamQueries = 2048;
-  std::vector<EntityState> teamStates;
+  EntitySnapshotReplay teamSnapshot;
   std::int32_t teamQueryTick = std::numeric_limits<std::int32_t>::min();
   bool teamStatesValid = false;
   for (MatchTimelineKill& kill : report.kills) {
@@ -196,16 +197,15 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
       teamQueryTick = kill.serverTick;
       teamStatesValid = false;
       if (report.teamResolveQueries >= kMaxTeamQueries) continue;
-      teamStates.clear();
-      std::int32_t resolvedTick = -1;
       const EntitySnapshotQueryStatus status =
-          queryEntitySnapshotAtOrBeforeTick(summary, kill.serverTick, teamStates, &resolvedTick);
+          teamSnapshot.read(summary, kill.serverTick);
       ++report.teamResolveQueries;
       teamStatesValid = status == EntitySnapshotQueryStatus::Available
           || status == EntitySnapshotQueryStatus::Checkpoint;
-      if (!teamStatesValid) teamStates.clear();
+      if (!teamStatesValid) teamSnapshot.clear();
     }
     if (!teamStatesValid) continue;
+    const auto& teamStates = teamSnapshot.states();
     const std::size_t slotIndex = static_cast<std::size_t>(slot->second);
     if (slotIndex >= teamStates.size()) continue;
     std::int32_t team = -1;

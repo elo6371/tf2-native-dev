@@ -46,6 +46,18 @@ struct ArchivedEntityStateCache {
   std::vector<EntityState> states;
 };
 
+namespace {
+
+const std::string& entityPropertyKey(const SendPropSchema& prop, std::string& scratch) {
+  if (prop.ownerTable.empty()) return prop.name;
+  scratch.assign(prop.ownerTable);
+  scratch.push_back('.');
+  scratch.append(prop.name);
+  return scratch;
+}
+
+}  // namespace
+
 bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, EntityState& state, DemoNetworkSummary* summary,
     std::int32_t packetTick, std::int32_t entityIndex, const char* stage,
     std::vector<EntityPropChange>* changes) {
@@ -71,6 +83,7 @@ bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, Enti
     }
     return false;
   }
+  std::string keyScratch;
   while (bits.remaining() > 0) {
     std::uint32_t hasProp = 0;
     if (!bits.read(1, hasProp)) return false;
@@ -100,7 +113,6 @@ bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, Enti
       }
       return false;
     }
-    const std::string key = prop.ownerTable.empty() ? prop.name : prop.ownerTable + "." + prop.name;
     // Stamp before the copy below, so the history record carries the same tick as
     // the state: a replayed value must not look fresher than it is. One stamp here
     // covers all four call sites (preserve / baseline / enter / temp) because they
@@ -112,13 +124,14 @@ bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, Enti
       change.value = value;  // copy for the history record; the state takes the original
       changes->push_back(std::move(change));
     }
-    state.properties[key] = std::move(value);
+    const auto& key = entityPropertyKey(prop, keyScratch);
+    const auto property = state.properties.insert_or_assign(key, std::move(value)).first;
     // task-35: one hook per written property, so the audit sees the same delta
     // stream the renderer does. The capture filters on the property name; the
     // pointer test keeps the cost at one branch when no audit was requested.
     if (summary != nullptr && entityIndex >= 0 && summary->tickAuditCapture != nullptr) {
       summary->tickAuditCapture->observeEntityProperty(*summary, packetTick, entityIndex,
-          state.classId, prop.name.c_str(), state.properties[key]);
+          state.classId, prop.name.c_str(), property->second);
     }
   }
   return false;
@@ -1209,6 +1222,7 @@ EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
     *dormantByIndex = base.dormantByIndex;
     if (dormantByIndex->size() < 2048u) dormantByIndex->resize(2048u, 0u);
   }
+  std::string keyScratch;
   for (const auto& packet : summary.entityHistoryPackets) {
     if (packet.packetOrdinal <= base.packetOrdinal || packet.tick > tick) continue;
     // History events contain the complete post-update state for every changed
@@ -1252,7 +1266,7 @@ EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
           return EntitySnapshotQueryStatus::Gap;
         }
         const auto& prop = table->flattenedProps[change.propIndex];
-        target.properties[prop.ownerTable.empty() ? prop.name : prop.ownerTable + "." + prop.name] = change.value;
+        target.properties.insert_or_assign(entityPropertyKey(prop, keyScratch), change.value);
       }
     }
   }
