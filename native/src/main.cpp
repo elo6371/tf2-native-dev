@@ -9162,7 +9162,7 @@ bool outlineVertexExtent = false;
     std::string reason = "not-reached";
   };
   std::unordered_map<std::string, WorldMaterialChainRecord> worldMaterialChain;
-  std::vector<std::shared_ptr<tf2::native::VpkArchive>> soundArchives;
+  std::vector<std::shared_ptr<const tf2::native::VpkArchive>> soundArchives;
   // The lookup policy as an object rather than as the six copied loops this
   // file used to carry. Sound shares the TF archives and adds a base-game
   // fallback to its own search list.
@@ -9491,52 +9491,7 @@ bool outlineVertexExtent = false;
     std::string mapLookupSelected;
     std::string mapLookupReason;
     std::vector<std::uint8_t> mapBytes;
-    for (const auto* name : { L"pak01_dir.vpk", L"tf2_misc_dir.vpk", L"tf2_textures_dir.vpk", L"tf2_sound_misc_dir.vpk", L"tf2_sound_vo_english_dir.vpk" }) {
-      const auto archivePath = assets.tfDirectory / name;
-      auto archive = std::make_shared<tf2::native::VpkArchive>();
-      std::string archiveError;
-      if (archive->open(archivePath, &archiveError)) {
-        assetChain.addArchive(archive, archivePath);
-        soundArchives.push_back(std::move(archive));
-        continue;
-      }
-      // T32: `open` fails for an archive this install simply does not have, and
-      // that is the normal case -- the name list above is a superset of a real
-      // install. Only a file that is present and still unreadable is a resource
-      // finding; it is named with the archive reader own reason and counted,
-      // instead of being skipped in silence and surfacing later as "map not
-      // found in maps, download/maps or a vpk", which blames the wrong thing.
-      std::error_code presentError;
-      if (!std::filesystem::is_regular_file(archivePath, presentError) || presentError) continue;
-      ++refusedVpkCount;
-      // T42: the same stable attribution words vpk_query prints. A trace reader and
-      // a query reader must not have to guess which failures are format problems,
-      // which are truncated files, and which are permissions -- the three have
-      // different repairs. The category is a function of the reader's own reason,
-      // never of a path or a fixture name.
-      const std::string archiveReason = archiveError.empty()
-        ? std::string("open failed without a reason") : archiveError;
-      const char* archiveAttribution = "open_failed";
-      if (archiveReason == "unsupported VPK header") archiveAttribution = "unsupported";
-      else if (archiveReason.rfind("truncated", 0) == 0) archiveAttribution = "truncated";
-      else if (archiveReason == "cannot read VPK directory file") archiveAttribution = "unreadable";
-      // Two lines, not one extended line. Existing readers take everything after
-      // reason= as the reason and require file= immediately after "refused", so
-      // inserting a field between them would silently rewrite their reading. The
-      // first line is therefore byte-compatible with pre-T42 traces; the second is
-      // the new attribution word, keyed to the same file.
-      traceFmt("vpk: refused file=%s reason=%s",
-        std::filesystem::path(name).string().c_str(), archiveReason.c_str());
-      traceFmt("vpk: refused attribution=%s file=%s",
-        archiveAttribution, std::filesystem::path(name).string().c_str());
-    }
-    traceFmt("vpk: archives opened=%zu refused=%zu", soundArchives.size(), refusedVpkCount);
-    const auto baseSoundPath = assets.tfDirectory.parent_path() / L"hl2" / L"hl2_sound_misc_dir.vpk";
-    auto baseSoundArchive = std::make_shared<tf2::native::VpkArchive>();
-    const bool baseSoundMounted = baseSoundArchive->open(baseSoundPath);
-    if (baseSoundMounted) soundArchives.push_back(std::move(baseSoundArchive));
-    assets.mountedArchives.assign(soundArchives.begin(), soundArchives.end());
-    traceFmt("audio: base archive mounted=%d name=hl2_sound_misc_dir.vpk", baseSoundMounted ? 1 : 0);
+    soundArchives = mountReplayArchives(assets, assetChain, refusedVpkCount);
     if (!mapPlan.nameUsable) {
       // Refused by name, before any store is touched. Reported as the refusal
       // it is, not as "not found": a map called `..\..\x` was never searched

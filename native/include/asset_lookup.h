@@ -53,7 +53,7 @@ public:
 
   // Archives are shared with the caller so the product keeps its existing
   // sound/archive objects instead of opening every *_dir.vpk twice.
-  void addArchive(std::shared_ptr<VpkArchive> archive, std::filesystem::path directoryFile);
+  void addArchive(std::shared_ptr<const VpkArchive> archive, std::filesystem::path directoryFile);
   void setPakfileReader(PakfileReader reader);
 
   AssetLookup lookup(const std::string& path) const;
@@ -63,7 +63,7 @@ public:
 
 private:
   std::filesystem::path looseRoot_;
-  std::vector<std::shared_ptr<VpkArchive>> archives_;
+  std::vector<std::shared_ptr<const VpkArchive>> archives_;
   std::vector<std::filesystem::path> archivePaths_;
   PakfileReader pakfile_;
 };

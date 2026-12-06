@@ -56,6 +56,8 @@ class AudioEventScheduler;
 class SoundEventTimeline;
 class SpectateDirector;
 class ItemSchema;
+class AssetStoreChain;
+class VpkArchive;
 struct GameplayFxReading;
 struct AssetRoot;
 struct PersistentSettings;
@@ -384,6 +386,8 @@ std::vector<std::filesystem::path> autoTfRootCandidates(
   const std::filesystem::path& storedRoot);
 void showTfRootMissingPopup(const std::vector<std::filesystem::path>& searched);
 std::vector<std::uint8_t> readFile(const std::filesystem::path& path);
+std::vector<std::shared_ptr<const VpkArchive>> mountReplayArchives(
+  AssetRoot& assets, AssetStoreChain& chain, std::size_t& refusedCount);
 std::string sha256File(const std::filesystem::path& path, std::string& status);
 std::filesystem::path localCacheDirectory(std::string& status);
 

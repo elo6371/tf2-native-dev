@@ -45,7 +45,7 @@ std::vector<std::uint8_t> readWholeFile(const std::filesystem::path& path, std::
 AssetStoreChain::AssetStoreChain(std::filesystem::path looseRoot)
   : looseRoot_(std::move(looseRoot)) {}
 
-void AssetStoreChain::addArchive(std::shared_ptr<VpkArchive> archive,
+void AssetStoreChain::addArchive(std::shared_ptr<const VpkArchive> archive,
     std::filesystem::path directoryFile) {
   if (!archive) return;
   archives_.push_back(std::move(archive));

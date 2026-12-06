@@ -43,17 +43,16 @@ public:
 
 private:
   struct Entry {
-    std::filesystem::path archiveFile;
     // 64-bit on purpose: a 32-bit offset wrapped when the tree base was added to
     // it, and a wrapped offset is an out-of-range read that still "succeeds".
     std::uint64_t offset = 0;
     std::uint32_t length = 0;
-    bool inlineData = false;
+    std::uint16_t archiveIndex = 0;
     std::vector<std::uint8_t> preload;
   };
 
   std::filesystem::path directoryFile_;
-  std::uint64_t dataBase_ = 0;
+  std::unordered_map<std::uint16_t, std::filesystem::path> volumeFiles_;
   std::unordered_map<std::string, Entry> entries_;
 };
 
@@ -80,6 +79,7 @@ public:
   void collectContaining(const std::string& normalizedPath,
     std::vector<std::filesystem::path>& out) const;
   const VpkArchive* find(const std::filesystem::path& archivePath) const;
+  std::shared_ptr<const VpkArchive> findShared(const std::filesystem::path& archivePath) const;
   bool empty() const { return archives_.empty(); }
   std::size_t size() const { return archives_.size(); }
   std::size_t totalEntryCount() const;

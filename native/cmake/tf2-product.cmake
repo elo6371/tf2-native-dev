@@ -68,6 +68,7 @@ add_executable(tf2_demo_native WIN32
   # entitySnapshotStatusName, addSteamRegistryRoots. No captured state and no
   # globals, so they were the cheapest slice to move next.
   src/main_helpers.cpp
+  src/main_asset_mount.cpp
   # T76 stage 3 (2026-11-02): the native Win32 control layer (layout, per-frame
   # sync, control creation). windowProc and dispatchHotkey stay in main.cpp.
   src/main_ui.cpp

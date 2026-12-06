@@ -61,7 +61,7 @@ bool readFile(const std::filesystem::path& path, std::vector<std::uint8_t>& byte
 bool VpkArchive::open(const std::filesystem::path& directoryFile, std::string* error) {
   entries_.clear();
   directoryFile_.clear();
-  dataBase_ = 0;
+  volumeFiles_.clear();
   std::vector<std::uint8_t> bytes;
   if (!readFile(directoryFile, bytes)) {
     if (error) *error = "cannot read VPK directory file";
@@ -112,6 +112,8 @@ bool VpkArchive::open(const std::filesystem::path& directoryFile, std::string* e
     return true;
   };
   bool sawExtensionTerminator = false;
+  decltype(volumeFiles_) volumeFiles;
+  const auto parent = directoryFile.parent_path();
   auto baseName = directoryFile.filename().wstring();
   constexpr std::wstring_view directorySuffix = L"_dir.vpk";
   if (baseName.size() >= directorySuffix.size()
@@ -164,12 +166,11 @@ bool VpkArchive::open(const std::filesystem::path& directoryFile, std::string* e
         if (cursor + preloadLength > treeEnd) { if (error) *error = "truncated VPK preload data"; entries_.clear(); return false; }
         Entry entry{};
         entry.length = length;
+        entry.archiveIndex = archiveIndex;
         entry.preload.assign(bytes.begin() + static_cast<std::ptrdiff_t>(cursor),
           bytes.begin() + static_cast<std::ptrdiff_t>(cursor + preloadLength));
         cursor += preloadLength;
         if (archiveIndex == kDirectoryArchive) {
-          entry.archiveFile = directoryFile;
-          entry.inlineData = true;
           // The old code stored `treeEnd + offset` in a uint32 and wrapped when
           // the sum passed 4 GiB, so a tree could name an offset that reads from
           // somewhere else entirely and still look like a success. Widened, then
@@ -184,9 +185,12 @@ bool VpkArchive::open(const std::filesystem::path& directoryFile, std::string* e
           }
           entry.offset = absolute;
         } else {
-          entry.archiveFile = directoryFile.parent_path()
-            / (baseName + L"_" + (archiveIndex < 10 ? L"00" : archiveIndex < 100 ? L"0" : L"")
-              + std::to_wstring(archiveIndex) + L".vpk");
+          const auto [volume, inserted] = volumeFiles.try_emplace(archiveIndex);
+          if (inserted) {
+            volume->second = parent
+              / (baseName + L"_" + (archiveIndex < 10 ? L"00" : archiveIndex < 100 ? L"0" : L"")
+                + std::to_wstring(archiveIndex) + L".vpk");
+          }
           entry.offset = static_cast<std::uint64_t>(offset);
         }
         const auto key = normalize(path == " " ? "" : path + "/")
@@ -201,7 +205,7 @@ bool VpkArchive::open(const std::filesystem::path& directoryFile, std::string* e
     return false;
   }
   directoryFile_ = directoryFile;
-  dataBase_ = treeEnd;
+  volumeFiles_ = std::move(volumeFiles);
   return true;
 }
 
@@ -246,12 +250,14 @@ VpkArchive::ReadResult VpkArchive::readEntry(const std::string& path) const {
   result.found = true;
   const Entry& entry = found->second;
   result.bytes = entry.preload;
-  result.store = entry.inlineData ? Store::DirectoryData : Store::NumberedVolume;
+  const bool inlineData = entry.archiveIndex == kDirectoryArchive;
+  result.store = inlineData ? Store::DirectoryData : Store::NumberedVolume;
   if (entry.length == 0) {
     result.store = Store::PreloadOnly;
     return result;
   }
-  std::ifstream file(entry.archiveFile, std::ios::binary);
+  const auto& dataFile = inlineData ? directoryFile_ : volumeFiles_.at(entry.archiveIndex);
+  std::ifstream file(dataFile, std::ios::binary);
   if (!file) {
     result.error = "missing VPK data archive";
     return result;
@@ -273,13 +279,19 @@ VpkArchive::ReadResult VpkArchive::readEntry(const std::string& path) const {
     result.error = "VPK entry range outside data archive";
     return result;
   }
-  file.seekg(static_cast<std::streamoff>(entry.offset));
-  std::vector<std::uint8_t> tail(entry.length);
-  if (!file.read(reinterpret_cast<char*>(tail.data()), static_cast<std::streamsize>(tail.size()))) {
-    result.error = "truncated VPK data entry";
+  const auto preloadSize = result.bytes.size();
+  if (entry.length > result.bytes.max_size() - preloadSize) {
+    result.error = "VPK entry too large";
     return result;
   }
-  result.bytes.insert(result.bytes.end(), tail.begin(), tail.end());
+  file.seekg(static_cast<std::streamoff>(entry.offset));
+  result.bytes.resize(preloadSize + entry.length);
+  if (!file.read(reinterpret_cast<char*>(result.bytes.data() + preloadSize),
+        static_cast<std::streamsize>(entry.length))) {
+    auto preload = entry.preload;
+    result.bytes.swap(preload);
+    result.error = "truncated VPK data entry";
+  }
   return result;
 }
 
@@ -329,10 +341,15 @@ void VpkArchiveSet::collectContaining(const std::string& normalizedPath,
 }
 
 const VpkArchive* VpkArchiveSet::find(const std::filesystem::path& archivePath) const {
+  return findShared(archivePath).get();
+}
+
+std::shared_ptr<const VpkArchive> VpkArchiveSet::findShared(
+    const std::filesystem::path& archivePath) const {
   for (const auto& held : archives_) {
-    if (held->directoryFile() == archivePath) return held.get();
+    if (held->directoryFile() == archivePath) return held;
   }
-  return nullptr;
+  return {};
 }
 
 std::size_t VpkArchiveSet::totalEntryCount() const {
