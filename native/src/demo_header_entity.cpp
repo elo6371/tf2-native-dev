@@ -562,7 +562,16 @@ void captureViewModelSequenceChanges(DemoNetworkSummary& summary, std::int32_t t
         if (sequence && sequence->type == SendPropType::Int) {
           sample.sequence = static_cast<std::int32_t>(sequence->intValue);
           const auto* parity = read("m_nAnimationParity");
-          sample.startTick = std::max(sequence->lastWriteTick, parity ? parity->lastWriteTick : -1);
+          const auto* newParity = read("m_nNewSequenceParity");
+          const auto* weaponProp = read("m_hWeapon");
+          const auto* modelProp = read("m_nModelIndex");
+          sample.startTick = std::max({
+            sequence->lastWriteTick,
+            parity ? parity->lastWriteTick : -1,
+            newParity ? newParity->lastWriteTick : -1,
+            weaponProp ? weaponProp->lastWriteTick : -1,
+            modelProp ? modelProp->lastWriteTick : -1
+          });
           sample.owner = readProjectileInt(state, "m_hOwner");
           sample.weapon = readProjectileInt(state, "m_hWeapon");
           sample.model = readProjectileInt(state, "m_nModelIndex");

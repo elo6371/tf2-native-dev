@@ -542,8 +542,16 @@ ViewModelEntityLookup findViewModelAnimationInput(
   if (hasSequence) {
     const auto* sequenceSlot = findProperty(state, "m_nSequence");
     const auto* parity = findProperty(state, "m_nAnimationParity");
-    lookup.input.sequenceStartTick = std::max(sequenceSlot->lastWriteTick,
-      parity != nullptr ? parity->lastWriteTick : -1);
+    const auto* newParity = findProperty(state, "m_nNewSequenceParity");
+    const auto* weaponProp = findProperty(state, "m_hWeapon");
+    const auto* modelProp = findProperty(state, "m_nModelIndex");
+    lookup.input.sequenceStartTick = std::max({
+      sequenceSlot->lastWriteTick,
+      parity != nullptr ? parity->lastWriteTick : -1,
+      newParity != nullptr ? newParity->lastWriteTick : -1,
+      weaponProp != nullptr ? weaponProp->lastWriteTick : -1,
+      modelProp != nullptr ? modelProp->lastWriteTick : -1
+    });
   }
   bool hasRate = false;
   const double rate = readFloatSlot(state, "m_flPlaybackRate", hasRate);

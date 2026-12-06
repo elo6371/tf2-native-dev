@@ -1000,6 +1000,7 @@ struct D2dShellRuntime::Impl {
   int pressWorkspaceRow = -1;
   bool pressWorkspaceButton = false;
   bool pressWorkspaceReturn = false;
+  bool pressWorkspaceStrip = false;
   bool pressWorkspacePlay = false;
   int pressWorkspaceVolume = -1;
   int pressWorkspaceCamera = -1;
@@ -1905,6 +1906,7 @@ struct D2dShellRuntime::Impl {
       pressWorkspaceRow = -1;
       pressWorkspaceButton = false;
       pressWorkspaceReturn = false;
+      pressWorkspaceStrip = false;
       workspaceModel = D2dWorkspaceModel{};
       // A different recording is a different session: the latch that keeps the
       // launcher up belongs to the session that was open before it.
@@ -2068,6 +2070,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         impl_->pressWorkspaceRow = -1;
         impl_->pressWorkspaceButton = false;
         impl_->pressWorkspaceReturn = false;
+        impl_->pressWorkspaceStrip = false;
         InvalidateRect(window, nullptr, FALSE);
         return true;
       }
@@ -2134,11 +2137,16 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         impl_->pressWorkspaceReturn = true;
         return true;
       }
+      if (hit.kind == D2dWorkspaceHitKind::StripTick) {
+        impl_->pressWorkspaceStrip = true;
+        return true;
+      }
       return false;
     }
     const int pressedRow = impl_->pressWorkspaceRow;
     const bool pressedButton = impl_->pressWorkspaceButton;
     const bool pressedReturn = impl_->pressWorkspaceReturn;
+    const bool pressedStrip = impl_->pressWorkspaceStrip;
     const bool pressedPlay = impl_->pressWorkspacePlay;
     const int pressedVolume = impl_->pressWorkspaceVolume;
     impl_->pressWorkspaceVolume = -1;
@@ -2156,6 +2164,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     impl_->pressWorkspaceRow = -1;
     impl_->pressWorkspaceButton = false;
     impl_->pressWorkspaceReturn = false;
+    impl_->pressWorkspaceStrip = false;
     if (pressedDamageMode) {
       if (hit.kind == D2dWorkspaceHitKind::DamageModeButton && impl_->callbacks.toggleDamageMode) {
         impl_->callbacks.toggleDamageMode(impl_->callbacks.user);
@@ -2219,7 +2228,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       InvalidateRect(window, nullptr, FALSE);
       return true;
     }
-    if (hit.kind == D2dWorkspaceHitKind::StripTick && impl_->callbacks.seekTick) {
+    if (hit.kind == D2dWorkspaceHitKind::StripTick && pressedStrip && impl_->callbacks.seekTick) {
       // The strip works in server ticks; playback starts at entry 0, so the
       // report's own offset is what turns one into the other.
       const std::int32_t offset = impl_->workspaceModel.strip.visible

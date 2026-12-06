@@ -3280,11 +3280,13 @@ void d2dChangeVolumeCallback(void*, int deltaPercent) {
   if (!g_nativeUi) return;
   if (deltaPercent == 0) {
     g_nativeUi->toggleMute();
+    g_nativeUi->saveSettings();
     return;
   }
   const int current = static_cast<int>(g_nativeUi->volume() * 100.0f + 0.5f);
   if (g_nativeUi->muted()) g_nativeUi->toggleMute();
   g_nativeUi->setVolume(static_cast<float>(std::clamp(current + deltaPercent, 0, 100)) / 100.0f);
+  g_nativeUi->saveSettings();
 }
 
 void d2dTogglePlaybackCallback(void*) {
@@ -3813,7 +3815,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       if (GetCapture() == window) ReleaseCapture();
       return 0;
     }
-    if (message == WM_LBUTTONDOWN && g_workspaceCameraEnabled && !windowFullscreen()
+    if (message == WM_LBUTTONDOWN && g_workspaceCameraEnabled
         && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace
         && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
       g_workspaceFreeDrag = true;
@@ -21281,6 +21283,7 @@ bool outlineVertexExtent = false;
         tf2::native::ViewModelAnimationInput animationInput = lookup.input;
         animationInput.viewEntity = static_cast<int>(lookup.viewEntity);
         const tf2::native::ViewModelSequenceSample* sequenceSample = nullptr;
+        bool viewModelHiddenBySample = false;
         if (lookup.input.entityPresent
             && lookup.input.entityIndex >= 0
             && static_cast<std::size_t>(lookup.input.entityIndex) < currentEntityStates.size()) {
@@ -21334,7 +21337,10 @@ bool outlineVertexExtent = false;
               const bool knownModels = arms != demoNetworkSummary.modelPrecache.end()
                 && weapon != demoNetworkSummary.modelPrecache.end()
                 && !arms->second.empty() && !weapon->second.empty() && row.weaponClass >= 0;
-              if (row.tick >= resolvedSceneTick && row.sequence >= 0
+              if (row.tick >= resolvedSceneTick && row.owner == static_cast<std::uint32_t>(ownerHandle)
+                  && row.hidden) {
+                viewModelHiddenBySample = true;
+              } else if (row.tick >= resolvedSceneTick && row.sequence >= 0
                   && row.owner == static_cast<std::uint32_t>(ownerHandle)
                   && (sameModels || knownModels)) {
                 animationInput.hasSequence = true;
@@ -21717,7 +21723,7 @@ bool outlineVertexExtent = false;
         // `enabled` means "this state's mesh is the one in the vertex buffer".
         // Deriving it from the buffer's recorded contents rather than from the
         // startup upload is what keeps the two from disagreeing after a switch.
-        state.enabled = viewModelMeshBufferPath == drawnRequest.path;
+        state.enabled = viewModelMeshBufferPath == drawnRequest.path && !viewModelHiddenBySample;
         tf2::native::AnimationSampleRequest timing;
         // An archived snapshot supplies the sequence and its start tick.
         // Sample that sequence at the current server tick as playback advances.
@@ -22316,7 +22322,9 @@ bool outlineVertexExtent = false;
       float spectateFocus[3] = {0.0f, 0.0f, 0.0f};
       g_spectateDirector.focus(spectateFocus);
       if (std::isfinite(spectateFocus[0]) && std::isfinite(spectateFocus[1]) && std::isfinite(spectateFocus[2])) {
-        renderer.setObserverFocusWorld(spectateFocus[0], spectateFocus[1], spectateFocus[2]);
+        if (g_cameraMode.mode() != tf2::native::CameraMode::FreeLook) {
+          renderer.setObserverFocusWorld(spectateFocus[0], spectateFocus[1], spectateFocus[2]);
+        }
         // T80/T81: with no usable demo eye, the relay has to place the camera
         // itself. A SourceTV recording names no eye at all, and the shipped
         // orbit is a fraction of the normalized map box -- on the KOTH sample it
@@ -22603,7 +22611,7 @@ bool outlineVertexExtent = false;
         if (!camera.valid) camera.valid = renderer.cameraPoseMapWorld(camera.eye, camera.pitch, camera.yaw);
         if (camera.valid) {
           auto keyDown = [](int key) { return (GetAsyncKeyState(key) & 0x8000) ? 1 : 0; };
-          if (!windowFullscreen() && GetForegroundWindow() == window && !isTextFieldFocused()) {
+          if (GetForegroundWindow() == window && !isTextFieldFocused()) {
             const int forward = keyDown('W') - keyDown('S');
             const int right = keyDown('D') - keyDown('A');
             constexpr float radiansPerDegree = 3.14159265358979323846f / 180.0f;
