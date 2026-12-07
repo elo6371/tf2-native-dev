@@ -47,8 +47,14 @@ PIN2_TICK=${A12_PIN2_TICK:-26866}
 # entity 15's origin near tick 26320 on snakewater.
 ON_TICK=${A12_ON_TICK:-26320}
 ON_CAMERA=${A12_ON_CAMERA:-442 -794 128.7 0 -10}
-ALPHA_PIN=${A12_ALPHA_PIN:-68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b}
-BETA_PIN=${A12_BETA_PIN:-4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5}
+# Re-baselined 2026-12-07 (w10-pins) after the 12-05/12-06 renderer work
+# (0dd18cf8 player-model fixes, 122b25db hudUpdateSceneText name labels; beta
+# runs --outline on and therefore carries the labels). Old values kept for audit:
+#   alpha 68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b
+#   beta  4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5
+# Evidence: evidence/pixel-repin/README.md.
+ALPHA_PIN=${A12_ALPHA_PIN:-dcdd0ba75b16101cf568154a3c5f5fc4f548101282e0bd88284e4dd5121c3ad7}
+BETA_PIN=${A12_BETA_PIN:-1ffb8958cb90afb3506dbf8a6d4b07c3757cb973c39f17f6010864ec138917ed}
 TIMEOUT=${A12_TIMEOUT:-1200}
 GUARD=${A12_GUARD:-/d/TF2_Native_Worktrees/_shared/bmp-guard.py}
 PY=${A12_PYTHON:-C:/Users/Administrator/.workbuddy-ai/binaries/python/versions/3.13.12/python.exe}
@@ -267,7 +273,16 @@ else
   # the alpha family's argv, settings and window/quality: the earlier version
   # of this gate omitted --window-size/--quality and used an unseeded settings
   # file, so it measured the window/quality difference, not the switch.
-  run_pin alpha_off "$ALPHA_TICK" --gesture-layer off \
+  # 2026-12-07 (t117-merge, w10-pins): the alpha arm gained --ui-shell off in
+  # ab506ada (2026-12-03) and --player-weapon-attach off in ccfb4a78 (2026-12-04),
+  # but this secondary arm kept the pre-12-03 argv. Without the flags the capture
+  # is 1264x661 -- the Win32 shell costs a 20 px client bar -- while the family
+  # pin is 1264x681, so the comparison could not pass for a reason that has
+  # nothing to do with the gesture switch: a12 was red on a stale argv, not on a
+  # moved pin. Measured 2026-12-07 in /d/tmp-a12-evidence: alpha 1264x681,
+  # alpha_off 1264x661. The arm now runs the family's own argv plus the switch,
+  # which is what the comment above already requires.
+  run_pin alpha_off "$ALPHA_TICK" --ui-shell off --player-weapon-attach off --gesture-layer off \
     --debug-camera 5363.8 -1102.1 5.9 4.1 0.0 \
     --animation-blend posegrid --player-animation off
   alpha_off_rc=$(cat "$OUT/alpha_off.rc" 2>/dev/null || echo 1)

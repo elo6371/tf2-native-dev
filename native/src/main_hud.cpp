@@ -145,6 +145,20 @@ struct HudLiveLayout {
 };
 HudLiveLayout hudLiveLayoutFor(HWND window, const std::string lines[3]);
 
+// T120 §17.3: the crosshair-centred health/ammo readout. The rect type is
+// complete here because hudApplyRects (:630) composes one before the helpers
+// defined with the HUD-live constants (:833) are in scope on a resize.
+struct HudVitalsRect {
+  int x = 0;
+  int y = 0;
+  int w = 0;
+  int h = 0;
+};
+std::string hudVitalsLine(const tf2::native::PlaybackHudState& target, char unknown);
+void hudVitalsRectFor(HWND window, const std::string& text, HudVitalsRect& rect);
+void hudAppendVitalsReadout(const std::string& text, const HudVitalsRect& rect,
+  std::vector<tf2::native::Renderer::HudPrimitive>& out);
+
 // A17 (2026-12-02): first-person seekerOL crosshair state. Integrated here so
 // setHudPrimitives() never clobbers imported panels or the live readout, and so
 // the crosshair still draws when --hud-live is off (unless suppressed).
@@ -156,6 +170,12 @@ bool g_hudCrosshairTraceHasState = false;
 bool g_hudCrosshairTraceActive = false;
 int g_hudCrosshairTraceW = 0;
 int g_hudCrosshairTraceH = 0;
+// T120 §17.3: the text the crosshair readout last published. hudApplyRects
+// rebuilds the frame from scratch on a resize and this line's x depends on the
+// client width, so the string is kept here to recompose it. Both live-teardown
+// branches clear it, so a later resize cannot resurrect a reading the run is no
+// longer publishing.
+std::string g_hudVitalsLastText;
 
 void hudClientDimensions(HWND window, int& outW, int& outH) {
   RECT client{};
@@ -689,6 +709,14 @@ void hudApplyRects(HWND window) {
     merged.insert(merged.end(), g_hudLiveExtraPrimitives.begin(),
       g_hudLiveExtraPrimitives.end());
     hudAppendCrosshair(window, merged);
+    // §17.3: recompose the crosshair readout at the new client width. The text is
+    // cached rather than the primitive because the string, not the old rect, is
+    // the durable record of what the run is publishing.
+    if (!g_hudVitalsLastText.empty()) {
+      HudVitalsRect vitalsRect;
+      hudVitalsRectFor(window, g_hudVitalsLastText, vitalsRect);
+      hudAppendVitalsReadout(g_hudVitalsLastText, vitalsRect, merged);
+    }
     g_renderer->setHudPrimitives(merged);
   } else if (g_hudCrosshairActive) {
     std::vector<tf2::native::Renderer::HudPrimitive> merged;
@@ -831,6 +859,68 @@ constexpr float kHudLiveY = 24.0f;
 constexpr float kHudLiveLineHeight = 22.0f;
 constexpr float kHudLiveScale = 2.0f;
 constexpr float kHudLiveCell = 8.0f * kHudLiveScale;
+
+// T120 §17.3: the health/ammo sentence, composed ONCE for both sites that show
+// it -- the fullscreen overlay above the killfeed (:2678-2700) and the windowed
+// readout under the crosshair. Wording, order and the three-space separator live
+// here and nowhere else; the only thing a caller chooses is the token that
+// spells a value the demo never carried: '-' on the fullscreen overlay, which
+// has always spelled it that way, '?' on the crosshair readout, where the task
+// asks for a self-explaining placeholder.
+//
+// Both halves are always present, including the AMMO half when neither the clip
+// nor the reserve was read: a line that silently changes shape between ticks is
+// harder to read at a glance than "AMMO ? / ?".
+std::string hudVitalsLine(const tf2::native::PlaybackHudState& target, char unknown) {
+  const std::string missing(1, unknown);
+  std::string text = "HP ";
+  text += target.healthKnown ? std::to_string(target.health) : missing;
+  text += "   AMMO ";
+  text += target.clipKnown ? std::to_string(target.clip) : missing;
+  text += " / ";
+  text += target.reserveAmmoKnown ? std::to_string(target.reserveAmmo) : missing;
+  return text;
+}
+
+// The readout's box is derived from the crosshair's own measured geometry
+// (crosshair_overlay.cpp:112-140, the same pure function its fills are drawn
+// from) rather than from a screen fraction: centred on the crosshair centre,
+// starting half a text cell below the bottom of its box, one cell tall. At the
+// gate's 1264x681 client that is centreX 632, box (615,327,35,28), so the line
+// lands at y=363. Width is one 16px cell per character, the same pitch the
+// three-line readout uses, so the gate can predict it from the published text.
+void hudVitalsRectFor(HWND window, const std::string& text, HudVitalsRect& rect) {
+  int clientW = 1280;
+  int clientH = 720;
+  hudClientDimensions(window, clientW, clientH);
+  const tf2::native::CrosshairMetrics metrics =
+    tf2::native::computeCrosshairMetrics(clientW, clientH);
+  rect.w = static_cast<int>(text.size()) * static_cast<int>(kHudLiveCell);
+  rect.h = static_cast<int>(kHudLiveCell);
+  rect.x = metrics.centerX - rect.w / 2;
+  rect.y = metrics.boxY + metrics.boxH + static_cast<int>(kHudLiveCell) / 2;
+}
+
+// Appends the readout as one white text primitive. It rides the same primitive
+// list as the crosshair (both hudApplyRects and the publish path call this right
+// after hudAppendCrosshair), so it inherits the crosshair's visibility rules and
+// survives a resize: hudApplyRects recomposes it from g_hudVitalsLastText.
+void hudAppendVitalsReadout(const std::string& text, const HudVitalsRect& rect,
+    std::vector<tf2::native::Renderer::HudPrimitive>& out) {
+  tf2::native::Renderer::HudPrimitive primitive;
+  primitive.kind = tf2::native::Renderer::HudPrimitiveKind::Text;
+  primitive.x = static_cast<float>(rect.x);
+  primitive.y = static_cast<float>(rect.y);
+  primitive.w = static_cast<float>(rect.w);
+  primitive.h = static_cast<float>(rect.h);
+  primitive.scale = kHudLiveScale;
+  primitive.colour[0] = 1.0f;
+  primitive.colour[1] = 1.0f;
+  primitive.colour[2] = 1.0f;
+  primitive.colour[3] = 1.0f;
+  primitive.text = text;
+  out.push_back(std::move(primitive));
+}
 
 // Lines 1-2 (time, score) are centred on the client; line 3 (name/HP) stays at
 // kHudLiveX. The centring is clamped to the left margin so a window narrower than
@@ -2281,6 +2371,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       g_hudLivePrimitives.clear();
       g_hudLiveExtraPrimitives.clear();
       g_hudLiveLastKey.clear();
+      g_hudVitalsLastText.clear();
     }
     if (liveWasActive || g_hudCrosshairNeedsPush || g_renderer->hudEnabled()) {
       hudApplyRects(window);
@@ -2304,6 +2395,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       g_hudLiveActive = false;
       g_hudLivePrimitives.clear();
       g_hudLiveLastKey.clear();
+      g_hudVitalsLastText.clear();
     }
     if (liveWasActive || g_hudCrosshairNeedsPush) {
       hudApplyRects(window);
@@ -2632,6 +2724,30 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     key += 'x';
     key += std::to_string(chH);
   }
+  // T120 §17.3: the health/ammo line under the crosshair. It is a function of
+  // the observed player, not of the clock, so it joins the change key: without
+  // this, a hit that changed only HP would leave the old number under the
+  // crosshair until the clock moved. The rect joins the key too -- it is derived
+  // from the crosshair's measured geometry, so a resize that moves the box has
+  // to move the text with it. Fullscreen is excluded: the overlay at :2678 draws
+  // this same reading centred on the crosshair, and stacking the two would print
+  // it twice on top of itself.
+  std::string vitalsText;
+  HudVitalsRect vitalsRect;
+  if (!shellFs) {
+    vitalsText = hudVitalsLine(target, '?');
+    hudVitalsRectFor(window, vitalsText, vitalsRect);
+    key += "\nvitals:";
+    key += vitalsText;
+    key += ':';
+    key += std::to_string(vitalsRect.x);
+    key += ',';
+    key += std::to_string(vitalsRect.y);
+    key += ',';
+    key += std::to_string(vitalsRect.w);
+    key += 'x';
+    key += std::to_string(vitalsRect.h);
+  }
   tf2::native::UiShellFullscreenOverlayDraw fsOverlay;
   if (shellFs) {
     tf2::native::UiShellFullscreenOverlayInput fsIn;
@@ -2685,15 +2801,12 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       vitals.pixelSize = 18.0f;
       vitals.align = tf2::native::UiShellOverlayAlign::Center;
       std::fill_n(vitals.colour, 4, 1.0f);
-      vitals.text = "HP " + (target.healthKnown ? std::to_string(target.health) : "-");
-      if (target.clipKnown || target.reserveAmmoKnown) {
-        vitals.text += "   AMMO ";
-        if (target.clipKnown) vitals.text += std::to_string(target.clip);
-        if (target.reserveAmmoKnown) {
-          if (target.clipKnown) vitals.text += " / ";
-          vitals.text += std::to_string(target.reserveAmmo);
-        }
-      }
+      // §17.3: the same sentence the crosshair readout prints, from the same
+      // helper. '-' is this overlay's historical token for a value the demo never
+      // carried; the crosshair readout spells the same gap '?'. Both halves now
+      // always print, so a demo with health but no weapon slot reads
+      // "HP n   AMMO - / -" instead of "HP n".
+      vitals.text = hudVitalsLine(target, '-');
       key += "\nfullscreen-vitals:";
       key += vitals.text;
       fsOverlay.shapes.push_back(std::move(vitals));
@@ -2726,6 +2839,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     return;
   }
   g_hudLiveLastKey = key;
+  g_hudVitalsLastText = vitalsText;
   ++g_hudLiveUpdates;
   ++g_hudLivePublished;
   g_hudLiveLastSource = text.source;
@@ -2761,6 +2875,10 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     if (primitive.w > widest) widest = primitive.w;
     if (readoutTextVisible) primitives.push_back(primitive);
   }
+  // §17.3: the vitals line is drawn beside the crosshair, outside this list, but
+  // it still puts glyphs on the frame; the renderer's hudtext count covers every
+  // primitive, so the publish line has to account for it or the two disagree.
+  glyphs += vitalsText.size();
   // E9: the panel's shapes ride in the same list, after the text. hudApplyRects
   // rebuilds this list on every resize from g_hudLivePrimitives, so a window
   // resize keeps the panel without either module knowing about the other.
@@ -2894,6 +3012,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     hudPanelPrimitives(withPanels);
     withPanels.insert(withPanels.end(), primitives.begin(), primitives.end());
     hudAppendCrosshair(window, withPanels);
+    if (!vitalsText.empty()) hudAppendVitalsReadout(vitalsText, vitalsRect, withPanels);
     g_renderer->setHudPrimitives(withPanels);
   }
   g_hudLiveActive = true;
@@ -2930,7 +3049,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     " reason=text-changed nameReason=%s nameMissing=%zu"
     " nameTick=%d nameBaseTick=%d nameEntity=%d nameSlot=%d nameRawHex=%s"
     " targetAbsent=%zu scoreMissing=%zu timerFallback=%zu red=%d blu=%d paused=%d"
-    " lineX=%d,%d,%d lineW=%d,%d,%d header=%d,%d,%d,%d nameBlock=%d,%d,%d,%d",
+    " lineX=%d,%d,%d lineW=%d,%d,%d header=%d,%d,%d,%d nameBlock=%d,%d,%d,%d"
+    " vitals=%d,%d,%d,%d text4=\"%s\"",
     playback.tick, hudLive ? "forced" : "interactive", text.source.c_str(),
     text.time.c_str(), text.score.c_str(),
     text.target.c_str(), glyphs, regionX, regionY, regionW, regionH,
@@ -2949,7 +3069,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     layout.headerX, static_cast<int>(kHudLiveY), layout.headerW,
     static_cast<int>(kHudLiveLineHeight + kHudLiveCell),
     layout.nameX, static_cast<int>(kHudLiveY + kHudLiveLineHeight * 2.0f), layout.nameW,
-    static_cast<int>(kHudLiveCell));
+    static_cast<int>(kHudLiveCell),
+    vitalsRect.x, vitalsRect.y, vitalsRect.w, vitalsRect.h, vitalsText.c_str());
 }
 
 }  // namespace tf2::native::main_internal
