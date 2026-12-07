@@ -1,0 +1,53 @@
+=== 1. crosshair_overlay pure geometry self-test ===
+PASS 640x480 size=32 prims=62 box=307,230,26,20
+PASS 1280x720 size=48 prims=62 box=622,345,37,30
+PASS 1920x1080 size=72 prims=62 box=932,517,57,46
+PASS 320x100 size=16 prims=62 box=153,44,14,12
+SELFTEST=PASS
+  OK   geometry self-test passed (480p=32, 720p=48, 1080p=72, clamp=16)
+=== 2. product captures (720p + suppression controls + 1080p) ===
+  captured fp_on (attempt=1 tick=2000)
+  captured fp_hudoff (attempt=1 tick=2000)
+  captured fp_live (attempt=1 tick=2000)
+  captured fp_off (attempt=1 tick=2000)
+  captured fp_off_hudoff (attempt=1 tick=2000)
+  captured debug_cam (attempt=1 tick=2000)
+  captured debug_cam_hudoff (attempt=1 tick=2000)
+  captured chase_cam (attempt=1 tick=2000)
+  captured chase_cam_hudoff (attempt=1 tick=2000)
+  captured res_1080 (attempt=1 tick=2000)
+  captured res_1080_hudoff (attempt=1 tick=2000)
+=== 3. trace and pixel verification ===
+  OK   fp_on trace has hud: crosshair active=1 (without --hud-live)
+  OK   fp_on window outer=1280x720 client=1264x661 (trace says (1280, 720, 1264, 681))
+  OK   fp_on metrics size=44 (expect 44) center=632,331 client=1264x661
+  OK   --hud-off has no crosshair active=1
+  OK   --hud-live draws both crosshair and live HUD readout
+  OK   --first-person off has no crosshair active=1
+  OK   --debug-camera has no crosshair active=1
+  OK   --chase-camera has no crosshair active=1
+  OK   1080p window outer=1920x1080 client=1904x1021 (trace says (1920, 1080, 1904, 1041))
+  OK   1080p metrics size=68 (expect 68) center=952,511 client=1904x1021
+  OK   crosshair scales with resolution (68px at client height 1021 > 44px at 661)
+  OK   fp_on frame is the HUD client rect 1264x661 (bitmap 1264x661)
+  OK   fp_on vs fp_hudoff: insideDiff=407 outsideDiff=0
+  OK   center dot (632,331) is white (255, 255, 255)
+  OK   center dot has black outline horizontally (cx+-2)
+  OK   center dot has black outline vertically (cy+-2)
+  OK   left '(' and right ')' arc midlines are white at cx+-15
+  OK   left '(' and right ')' arc midlines have black outer outline (cx+-17)
+  OK   arcs curve inward at top tips (cx+-9, cy-12 lit)
+  OK   arcs curve away from straight vertical (cx+-15, cy-12 untouched)
+  OK   --hud-live keeps center dot and arcs
+  OK   --hud-live header text also rendered (headerDiff=5592)
+  OK   --first-person off vs --hud-off identical (in=0 out=0)
+  OK   --debug-camera vs --hud-off identical (in=0 out=0)
+  OK   --chase-camera vs --hud-off identical (in=0 out=0)
+  OK   1080p frame is the HUD client rect 1904x1021 (bitmap 1904x1021)
+  OK   1080p vs --hud-off: insideDiff=998 outsideDiff=0
+  OK   1080p center (952,511) is white (255, 255, 255)
+=== 4. --mutation negative control (drop center dot) ===
+  captured fp_on (attempt=1 tick=2000)
+  OK   mutation caught by gate (dot drop went red)
+RESTORE-OK path=/d/TF2_Native_Worktrees/t120-hud/native/src/crosshair_overlay.cpp (content restored, mtime refreshed)
+CROSSHAIR-CHECK=PASS

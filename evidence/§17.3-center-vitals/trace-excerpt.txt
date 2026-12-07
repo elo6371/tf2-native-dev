@@ -1,0 +1,32 @@
+# §17.3 trace excerpt -- text4 (the crosshair readout) against the source read it renders
+#
+# Regenerated from the final run, scratch dir .scratch/t97-hudlive/final4 (2026-12-07 15:33-15:35),
+# exe sha256 9a8ba00f4485e612dbdebe201971fbf8974489219b48184c326117ba55224fbf.
+# The NR= numbers are line numbers inside live.trace / advance.trace of that run.
+#
+# Each pair is: the "hud: target" reading main.cpp publishes right before it hands the
+# state to the HUD pass (a20df6b7), then the readout that pass drew. health/clip/reserve
+# print their number when the matching *Known flag is 1 and '?' when it is 0 -- that is
+# exactly what hudVitalsLine() implements, so the two lines must agree field for field.
+
+## live.trace -- tick 0, paused demo, spectator fallback (entity=1: HP 1, no weapon slot)
+NR=584  | 17659.5 hud: target entity=1 spectateTarget=-1 focusValid=0 health=1 healthKnown=1 clip=0 clipKnown=0 reserve=0 reserveKnown=0
+NR=982  | 17963.5 hud: live tick=0 enabled=1 mode=forced source=round-timer text1="TIME 10:00 PAUSED" text2="RED 0  BLU 0" text3="NAME canis canis familiaris  HP 1  ?  ?" ... text4="HP 1   AMMO ? / ?"
+
+## advance.trace -- tick 18000, the camera follows entity 2, then entity 6; real HP throughout
+NR=993   | 17804.7 hud: target entity=2 spectateTarget=2 focusValid=1 health=14 healthKnown=1 clip=1 clipKnown=1 reserve=19 reserveKnown=1
+NR=1152  | hud: live tick=256 ... text4="HP 14   AMMO 1 / 19"
+NR=2381  | 18055.6 hud: target entity=2 spectateTarget=2 focusValid=1 health=236 healthKnown=1 clip=4 clipKnown=1 reserve=19 reserveKnown=1
+NR=2555  | hud: live tick=1152 ... text4="HP 236   AMMO 4 / 19"
+NR=3838  | 18222.3 hud: target entity=2 spectateTarget=2 focusValid=1 health=159 healthKnown=1 clip=3 clipKnown=1 reserve=13 reserveKnown=1
+NR=4017  | hud: live tick=... ... text4="HP 159   AMMO 3 / 13"
+NR=25671 | 20804.4 hud: target entity=6 spectateTarget=6 focusValid=1 health=80 healthKnown=1 clip=0 clipKnown=1 reserve=0 reserveKnown=0
+NR=25848 | hud: live tick=17920 ... text4="HP 80   AMMO 0 / ?"
+
+# The gate helper vitals_src_agreement() walks the whole trace and reports "ok bad".
+# Final run: live 1 0; advance 25 0 (one comparison per published line).
+#
+# CRLF note: the traces are CRLF. Before the fix, the LAST field of a "hud: target"
+# line (reserveKnown=N) kept its trailing \r, so rk never equalled 1 and the expected
+# reserve was always '?' -- 14 of the 25 advance publishes looked like disagreements
+# although every one of them was correct. The helper now strips \r from each value.

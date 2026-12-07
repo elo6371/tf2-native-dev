@@ -144,7 +144,15 @@ TICK=0
 # score nor a live target exists yet, so a run that never leaves tick 0 cannot
 # show that the reading refreshes at all. 9000 is two and a quarter minutes into
 # the match; --playback-speed keeps that affordable (see section 5).
-ADVANCE_TICK=9000
+# 9000 was the original advance tick, but on 2026-12-07 this worktree's own NMake
+# build renders one hud-live call per ~127 demo ticks of advancement, so tick 9000
+# produced only 71 calls -- under section 5's 100-call sample floor -- and halving
+# the playback speed did not change the frame count (the capture advances by demo
+# ticks, not wall time: measured 71 calls at 9000, 141 at 18000, 282 at 36000).
+# 18000 doubles the tally's sample size while judging the same live match: the
+# clock still reads 4:00 with a named target at the capture, so every structural
+# assertion in section 5 stays exactly as written.
+ADVANCE_TICK=18000
 # 8x is a wall-clock device, not a tested property: the readout text is a function
 # of the demo tick, so what is judged below is identical at 1x and would only take
 # two and a half minutes longer to reach.
@@ -427,6 +435,42 @@ pixels_apart() { # pixels_apart <a> <b>: |a-b| for two integer readings
 live_count() {
   live_publish "$1" | wc -l | tr -d ' '
 }
+vitals_src_agreement() { # vitals_src_agreement <trace>: "ok bad" for text4 vs the frame's read
+  # §17.3: text4 is the rendering of the hudState that main.cpp publishes on the
+  # "hud: target" line right before it hands the state to the HUD pass (added in
+  # a20df6b7). The publish line repeats that reading, so the two must agree field
+  # for field: each of health/clip/reserve prints the number when its *Known flag
+  # is 1 and '?' when it is 0. Comparing against the source read -- never against
+  # a constant -- is the fix-detector for the health source: a readout that stops
+  # following the watched entity turns red, a demo with different values does not.
+  awk '
+    /hud: target entity=/ {
+      for (i = 1; i <= NF; i++) {
+        eq = index($i, "=");
+        if (eq == 0) continue;
+        k = substr($i, 1, eq - 1); v = substr($i, eq + 1);
+        sub(/\r$/, "", v); # CRLF traces: the last field otherwise keeps the trailing CR
+        if (k == "health") h = v;
+        else if (k == "healthKnown") hk = v;
+        else if (k == "clip") c = v;
+        else if (k == "clipKnown") ck = v;
+        else if (k == "reserve") r = v;
+        else if (k == "reserveKnown") rk = v;
+      }
+      hp = (hk == 1) ? h : "?";
+      clip = (ck == 1) ? c : "?";
+      res = (rk == 1) ? r : "?";
+      have = 1;
+      next;
+    }
+    /hud: live tick=/ && /text4="/ {
+      t4 = "";
+      if (match($0, /text4="[^"]*"/)) t4 = substr($0, RSTART + 7, RLENGTH - 8);
+      want = "HP " hp "   AMMO " clip " / " res;
+      if (have && t4 == want) ok++; else bad++;
+    }
+    END { printf "%d %d\n", ok + 0, bad + 0 }' "$1"
+}
 # T126: the HUD names the entity the DIRECTOR watched this frame, not the view
 # entity the server set at load. The reading is change-driven
 # (main_hud.cpp:894, 'hud: name nameEntity=%d ... relay=%d'), so its line count
@@ -509,25 +553,29 @@ clock_seconds() { # clock_seconds "TIME M:SS..." -> seconds, empty when not a cl
 }
 
 # verify_live_pixels <off.bmp> <on.bmp> <font.cpp> \
-#   <x1> <y1> <x2> <y2> <x3> <y3> <text1> <text2> <text3>
+#   <x1> <y1> <text1> ... <xN> <yN> <textN>
 #
-# OLD SIGNATURE (until 2026-11-17): <x> <y> <text1> <text2> <text3> -- one origin
-# for all three lines, because all three were left-pinned at x=24. The clock and
-# score lines are now centred, so every line carries its own origin.
+# OLD SIGNATURES: <x> <y> <text1> <text2> <text3> -- one origin for all three
+# lines, because all three were left-pinned at x=24 (until 2026-11-17); then
+# three per-line origins <x1> <y1> ... <x3> <y3> <text1> <text2> <text3> (until
+# §17.3). The clock and score lines are centred, so every line carries its own
+# origin, and §17.3 adds a fourth line that is not part of the three-line block
+# at all -- hence triples, read in order, with no fixed count.
 #
 # Exits 0 only when the drawn text is exactly the font table's pixels at the
 # published origins: lit pixels white, unlit pixels equal to the HUD-off frame,
-# nothing changed outside the three line rectangles. It reads kFont8x8 out of
+# nothing changed outside the line rectangles. It reads kFont8x8 out of
 # hud_font.cpp so the check is against the same bytes the binary compiled.
 verify_live_pixels() {
   "$PY" - "$@" <<'PYEOF'
 import struct, sys, re
 
 off_path, on_path, font_path = sys.argv[1], sys.argv[2], sys.argv[3]
-origins = [(int(sys.argv[4]), int(sys.argv[5])),
-           (int(sys.argv[6]), int(sys.argv[7])),
-           (int(sys.argv[8]), int(sys.argv[9]))]
-lines = sys.argv[10:13]
+rest = sys.argv[4:]
+if len(rest) < 3 or len(rest) % 3 != 0:
+    raise SystemExit('expected <x> <y> <text> triples, got %d arguments' % len(rest))
+origins = [(int(rest[i]), int(rest[i + 1])) for i in range(0, len(rest), 3)]
+lines = [rest[i + 2] for i in range(0, len(rest), 3)]
 CELL, LH, SCALE = 16, 22, 2
 
 def read_bmp(path):
@@ -703,6 +751,37 @@ echo "$L_T2" | grep -qE '^RED ([0-9]+|\?)  BLU ([0-9]+|\?)$' \
 echo "$L_T3" | grep -qE '^NAME (\?|[^ ]+( [^ ]+)*)  HP ([0-9]+|\?)  [A-Z?]*  [A-Z?]*$' \
   && echo "  OK   text3 has the published target shape" \
   || { echo "  FAIL text3 has no target shape: \"$(val "$L_T3")\""; fail=1; }
+# ---- §17.3: the vitals readout beside the crosshair ------------------------
+# The reading is published beside the three-line readout (text4= and
+# vitals=<x>,<y>,<w>,<h>) and drawn from a primitive appended right after the
+# crosshair, so everything below is read out of the product, never inferred.
+L_T4=$(live_text "$SCRATCH/live.trace" 4)
+L_VIT=$(live_csv "$SCRATCH/live.trace" vitals)
+V_X=$(csv_n "$L_VIT" 1); V_Y=$(csv_n "$L_VIT" 2)
+V_W=$(csv_n "$L_VIT" 3); V_H=$(csv_n "$L_VIT" 4)
+echo "  vitals: \"$(val "$L_T4")\" rect=$(val "$L_VIT")"
+assert_eq "the live run publishes a health/ammo readout" "$([ -n "$L_T4" ] && echo yes)" "yes"
+# Both halves always print; '?' is the token for a value the demo never carried
+# (PlaybackHudState's *Known flags), never a blank or a missing half.
+echo "$L_T4" | grep -qE '^HP ([0-9]+|\?)   AMMO ([0-9]+|\?) / ([0-9]+|\?)$' \
+  && echo "  OK   the readout has the published HP/AMMO shape" \
+  || { echo "  FAIL the readout has no HP/AMMO shape: \"$(val "$L_T4")\""; fail=1; }
+# The HP half is the same reading the NAME/HP line publishes: two spellings of
+# one PlaybackHudState must not disagree on the same frame.
+L_T3_HP=$(echo "$L_T3" | grep -oE ' HP ([0-9]+|\?) ' | head -1 | sed 's/^ HP //; s/ $//')
+V_HP=$(echo "$L_T4" | grep -oE '^HP ([0-9]+|\?)' | sed 's/^HP //')
+assert_eq "the readout's HP agrees with the name line's HP" "$V_HP" "$L_T3_HP"
+V_CELLS=$(slen "$L_T4")
+assert_eq "the readout's width is its text at 16px per cell" "$V_W" "$(( V_CELLS * CELL ))"
+assert_eq "the readout is one text cell tall" "$V_H" "$CELL"
+# §17.3: the text under the crosshair must be the rendering of the source read the
+# product published for that same frame (main.cpp's "hud: target" line, a20df6b7),
+# with each half gated by its *Known flag. No absolute value is pinned here.
+V_SRC=$(vitals_src_agreement "$SCRATCH/live.trace")
+V_SRC_OK=${V_SRC% *}; V_SRC_BAD=${V_SRC#* }
+echo "  vitals source: agree=$(val "$V_SRC_OK") disagree=$(val "$V_SRC_BAD")"
+assert_ge "the readout was checked against a source read" "$V_SRC_OK" "1"
+assert_eq "the readout is the source read published for that frame" "$V_SRC_BAD" "0"
 # T126: THE NAME FOLLOWS THE CAMERA. The old reading printed the view entity the
 # server set once at load (svc_SetView), so the name could belong to a player the
 # director had already stopped watching while every shape assertion above stayed
@@ -744,7 +823,10 @@ assert_eq "the clock names its source" "$([ -n "$L_SRC" ] && echo yes)" "yes"
 L_T1_GLYPHS=$(slen "$L_T1")
 L_T2_GLYPHS=$(slen "$L_T2")
 L_T3_GLYPHS=$(slen "$L_T3")
-EXPECT_GLYPHS=$(( L_T1_GLYPHS + L_T2_GLYPHS + L_T3_GLYPHS ))
+# §17.3: the vitals line is a fourth drawn line, so it is part of the glyph
+# total the renderer reports even though it is not in primitives= (section 2).
+L_T4_GLYPHS=$(slen "$L_T4")
+EXPECT_GLYPHS=$(( L_T1_GLYPHS + L_T2_GLYPHS + L_T3_GLYPHS + L_T4_GLYPHS ))
 assert_eq "the published glyph count matches the published text" "$L_GLYPHS" "$EXPECT_GLYPHS"
 # ---- layout: centred clock/score, left-margin name line --------------------
 # OLD PIN (until 2026-11-17): every line was left-pinned at x=24, so the region
@@ -795,6 +877,15 @@ L_REGION_RIGHT=$(( L_HDR_RIGHT > L_NAME_RIGHT ? L_HDR_RIGHT : L_NAME_RIGHT ))
 L_REGION_X=$(( L_HDR_X < L_X3 ? L_HDR_X : L_X3 ))
 assert_eq "the published region is the union of the header and the name line" "$L_REGION" "$L_REGION_X,$L_Y1,$(( L_REGION_RIGHT - L_REGION_X )),60"
 assert_eq "the region covers all three rows" "$(csv_n "$L_REGION" 4)" "60"
+# §17.3 geometry: the readout is centred on the crosshair (the client's
+# horizontal centre), starts BELOW the crosshair centre and is fully on screen.
+# The rect comes from the crosshair's own measured box, so the pin is "the same
+# centre as the crosshair" -- not a screen fraction a resize would invalidate.
+L_CH=${L_CAP#*x}
+V_CX=$(( V_X + V_W / 2 ))
+assert_le "the vitals readout is centred with the crosshair" "$(pixels_apart "$V_CX" "$(( L_CW / 2 ))")" 1
+assert_ge "the vitals readout starts below the crosshair centre" "$V_Y" "$(( L_CH / 2 + 1 ))"
+assert_le "the vitals readout stays on screen" "$(( V_Y + V_H ))" "$L_CH"
 
 # ---------------------------------------------------------------------------
 echo "=== 2 the product draws exactly the text it published ==="
@@ -814,9 +905,15 @@ assert_ge "the text primitives exist" "$T_PRIM" "1"
 # hudTextQuads_ counts TEXT PRIMITIVES that drew a glyph, not glyphs
 # (native_renderer_frame.cpp:1237-1238 increments it once per primitive, inside
 # the text branch; the per-glyph counter is hudGlyphCount_). The readout publishes
-# three lines, so three text primitives -- and in a run with no imported layout the
-# pass holds nothing else, which is why primitives must equal textQuads here.
-assert_eq "the readout publishes three text primitives" "$T_QUADS" "3"
+# three lines, so primitives= is three in a run with no imported layout.
+#
+# §17.3 adds a FOURTH text primitive: the vitals line under the crosshair, drawn
+# from a primitive appended beside the crosshair rather than into
+# g_hudLivePrimitives (the three-line list hudApplyRects rebuilds on resize).
+# Measured: hudtext primitives=4 drawn=4 textQuads=4 glyphs=85 on the live frame,
+# so primitives still equals textQuads -- the invariant this check has always
+# pinned -- and the count moves from three to four because §17.3 adds a line.
+assert_eq "the HUD pass publishes four text primitives" "$T_QUADS" "4"
 assert_eq "every drawn primitive is a text primitive" "$T_PRIM" "$T_QUADS"
 assert_eq "the hudtext glyph count matches the publish line" "$T_GLYPHS" "$EXPECT_GLYPHS"
 assert_eq "every published codepoint has a glyph" "$T_UNMAPPED" "0"
@@ -824,7 +921,8 @@ assert_eq "every published codepoint has a glyph" "$T_UNMAPPED" "0"
 # ---------------------------------------------------------------------------
 echo "=== 3 the captured pixels are the published text and nothing else ==="
 VERIFY_OUT=$(verify_live_pixels "$SCRATCH/off.bmp" "$SCRATCH/live.bmp" "$FONT" \
-  "$L_X1" "$L_Y1" "$L_X2" "$L_Y2" "$L_X3" "$L_Y3" "$L_T1" "$L_T2" "$L_T3" 2>&1)
+  "$L_X1" "$L_Y1" "$L_T1" "$L_X2" "$L_Y2" "$L_T2" "$L_X3" "$L_Y3" "$L_T3" \
+  "$V_X" "$V_Y" "$L_T4" 2>&1)
 VERIFY_RC=$?
 echo "$VERIFY_OUT" | sed 's/^/  | /'
 V_OUTSIDE=$(echo "$VERIFY_OUT" | grep -oE 'outsideDiff=[0-9]+' | cut -d= -f2)
@@ -836,6 +934,12 @@ assert_eq "nothing is painted outside the published region" "$V_OUTSIDE" "0"
 assert_ge "the published text paints pixels" "$V_INSIDE" "100"
 assert_eq "every lit and unlit pixel matches the font table" "$V_BAD" "0"
 assert_eq "the pixel verifier's verdict" "$V_OK" "1"
+# The vitals rect is not hard-coded in the verifier: it is the rect the product
+# published, so this proves the pixels were judged where the readout says it drew.
+# VERIFY_OUT is the verifier's own output; the "  | " on screen is added by the
+# sed pass above, so match the line= record itself.
+V_LINES=$(echo "$VERIFY_OUT" | grep -cF "line=$V_X,$V_Y,$V_W,$V_H")
+assert_eq "the verifier judged the published vitals rect" "$V_LINES" "1"
 
 # The verifier's own negative controls. A pixel check that has only ever been run
 # on the frame it was written for proves nothing: it could be printing a constant.
@@ -843,7 +947,8 @@ assert_eq "the pixel verifier's verdict" "$V_OK" "1"
 # (a) The same expectation against a frame with no text: the inside-diff must be 0
 #     and the verdict red, because "the text paints pixels" is a claim about pixels.
 NEG1_OUT=$(verify_live_pixels "$SCRATCH/off.bmp" "$SCRATCH/off.bmp" "$FONT" \
-  "$L_X1" "$L_Y1" "$L_X2" "$L_Y2" "$L_X3" "$L_Y3" "$L_T1" "$L_T2" "$L_T3" 2>&1)
+  "$L_X1" "$L_Y1" "$L_T1" "$L_X2" "$L_Y2" "$L_T2" "$L_X3" "$L_Y3" "$L_T3" \
+  "$V_X" "$V_Y" "$L_T4" 2>&1)
 NEG1_RC=$?
 NEG1_INSIDE=$(echo "$NEG1_OUT" | grep -oE 'insideDiff=[0-9]+' | cut -d= -f2)
 NEG1_OK=$(echo "$NEG1_OUT" | grep -oE 'verifyOk=[0-9]+' | cut -d= -f2)
@@ -864,7 +969,8 @@ NEG2_T1="${L_T1%?}X"
 assert_eq "the negative control's clock keeps the real line's width" "$(slen "$NEG2_T1")" "$(slen "$L_T1")"
 assert_ne "the negative control's clock really differs" "$NEG2_T1" "$L_T1"
 NEG2_OUT=$(verify_live_pixels "$SCRATCH/off.bmp" "$SCRATCH/live.bmp" "$FONT" \
-  "$L_X1" "$L_Y1" "$L_X2" "$L_Y2" "$L_X3" "$L_Y3" "$NEG2_T1" "$L_T2" "$L_T3" 2>&1)
+  "$L_X1" "$L_Y1" "$NEG2_T1" "$L_X2" "$L_Y2" "$L_T2" "$L_X3" "$L_Y3" "$L_T3" \
+  "$V_X" "$V_Y" "$L_T4" 2>&1)
 NEG2_RC=$?
 NEG2_BAD=$(echo "$NEG2_OUT" | grep -oE 'glyphBad=[0-9]+' | cut -d= -f2)
 NEG2_OUTSIDE=$(echo "$NEG2_OUT" | grep -oE 'outsideDiff=[0-9]+' | cut -d= -f2)
@@ -876,6 +982,22 @@ echo "  negative control (b): rc=$NEG2_RC glyphBad=$(val "$NEG2_BAD") outsideDif
 assert_ne "the verifier rejects a frame that disagrees with its expectation" "$NEG2_RC" "0"
 assert_ge "the disagreement is counted as mismatched glyph pixels" "$NEG2_BAD" "1"
 assert_eq "the disagreement stays inside the published region" "$NEG2_OUTSIDE" "0"
+
+# (c) §17.3, the readout's own negative control: the --hud-off frame judged as if
+#     it were the frame that carries the text. Turning the HUD off must remove the
+#     readout IN PIXELS, not just stop publishing text4=: the refusal has to land
+#     on glyph pixels, and the only differences between the two frames may sit
+#     inside the published rects (four lines are the whole HUD in this run).
+NEG3_OUT=$(verify_live_pixels "$SCRATCH/live.bmp" "$SCRATCH/off.bmp" "$FONT" \
+  "$L_X1" "$L_Y1" "$L_T1" "$L_X2" "$L_Y2" "$L_T2" "$L_X3" "$L_Y3" "$L_T3" \
+  "$V_X" "$V_Y" "$L_T4" 2>&1)
+NEG3_RC=$?
+NEG3_BAD=$(echo "$NEG3_OUT" | grep -oE 'glyphBad=[0-9]+' | cut -d= -f2)
+NEG3_OUTSIDE=$(echo "$NEG3_OUT" | grep -oE 'outsideDiff=[0-9]+' | cut -d= -f2)
+echo "  negative control (c): rc=$NEG3_RC glyphBad=$(val "$NEG3_BAD") outsideDiff=$(val "$NEG3_OUTSIDE")"
+assert_ne "the verifier rejects the hud-off frame as a text frame" "$NEG3_RC" "0"
+assert_ge "the hud-off frame carries none of the published glyphs" "$NEG3_BAD" "1"
+assert_eq "the hud-off frame differs from the live one only inside the published rects" "$NEG3_OUTSIDE" "0"
 
 # ---------------------------------------------------------------------------
 echo "=== 4 --hud-off removes the feature and nothing else ==="
@@ -891,6 +1013,12 @@ assert_eq "a --hud-off run draws no text quads" "$OFF_QUADS" "0"
 assert_eq "a --hud-off run draws no HUD primitives" "$OFF_PRIM" "0"
 assert_eq "a --hud-off run draws no primitives at all" "$OFF_DRAWN" "0"
 assert_eq "a --hud-off run draws no layout rects" "$OFF_RECTS" "0"
+# §17.3: the readout is on the same publish path, so --hud-off drops it too. The
+# publish line and the rect field are the run's own record of that.
+OFF_TEXT4=$(grep -ac 'text4=' "$SCRATCH/off.trace")
+OFF_VITALS=$(grep -ac ' vitals=' "$SCRATCH/off.trace")
+assert_eq "a --hud-off run publishes no vitals text" "$OFF_TEXT4" "0"
+assert_eq "a --hud-off run publishes no vitals rect" "$OFF_VITALS" "0"
 # The two frames must differ (the feature is visible) -- a --hud-off frame that
 # happens to equal the live frame would mean nothing was drawn at all.
 OFF_VS_LIVE=$(cmp_frames "$SCRATCH/off.bmp" "$SCRATCH/live.bmp")
@@ -964,6 +1092,45 @@ assert_ge "unchanged frames are skipped instead of re-uploaded" "$A_SKIPS" "1"
 A_FIRST_T1=$(live_publish "$SCRATCH/advance.trace" | head -1 | grep -oE 'text1="[^"]*"' | sed 's/^text1="//; s/"$//')
 echo "  first/last published clock: first="$(val "$A_FIRST_T1")" last="$(val "$A_T1")""
 assert_ne "the clock text differs between the first and the last publish" "$A_FIRST_T1" "$A_T1"
+# §17.3: every publish must carry the readout, and its HP token must be the SAME
+# reading the NAME/HP line published on that frame -- a readout that republished
+# a stale HP under the crosshair would pass every other assertion in this
+# section. The name line follows the spectate target, so this agreement is what
+# proves the readout follows the same target.
+#
+# HISTORY, kept because it explains the shape below (2026-12-07): while the vitals
+# source read demoNetworkSummary.lastViewEntity -- on a spectator-recorded demo
+# that is the spectator itself -- every measured fixture published
+# "HP 1   AMMO ? / ?" (snakewater tick 60000: 17 lines over 8 targets; koth_bagel
+# tick 0: 1 line), so the "values change with the target" half could not be
+# asserted without inventing a value and this block only asserted per-line
+# agreement. Upstream a20df6b7 fixed the source to the camera entity and publishes
+# the read on a "hud: target" line, so the assertion below now pins text4 to that
+# exact read (health/clip/reserve each gated by its *Known flag): tied to the
+# source instead of a constant, and red the moment the two drift.
+A_T4=$(live_text "$SCRATCH/advance.trace" 4)
+A_T4_LINES=$(live_publish "$SCRATCH/advance.trace" | grep -ac 'text4="')
+assert_eq "every published line carries the vitals readout" "$A_T4_LINES" "$A_PUBLISHED"
+A_T4_AGREE=$(live_publish "$SCRATCH/advance.trace" | awk '
+  {
+    hp3=""; hp4="";
+    if (match($0, /HP ([0-9]+|\?)[ ]/)) hp3 = substr($0, RSTART + 3, RLENGTH - 4);
+    if (match($0, /text4="HP ([0-9]+|\?)/)) hp4 = substr($0, RSTART + 10, RLENGTH - 10);
+    if (hp3 != "" && hp3 == hp4) ok++; else bad++;
+  }
+  END { printf "%d %d\n", ok+0, bad+0 }')
+A_T4_OK=${A_T4_AGREE% *}; A_T4_BAD=${A_T4_AGREE#* }
+A_T3_DISTINCT=$(live_publish "$SCRATCH/advance.trace" | grep -oE 'text3="[^"]*"' | sort -u | wc -l | tr -d ' ')
+echo "  vitals agree=$(val "$A_T4_OK") disagree=$(val "$A_T4_BAD") targets=$(( A_T3_DISTINCT )) last=$(val "$A_T4")"
+assert_eq "the readout's HP agrees with the name line on every publish" "$A_T4_BAD" "0"
+assert_eq "every publish was checked for that agreement" "$A_T4_OK" "$A_PUBLISHED"
+# §17.3 fix-detector: the same comparison against the frame's own source read.
+A_SRC=$(vitals_src_agreement "$SCRATCH/advance.trace")
+A_SRC_OK=${A_SRC% *}; A_SRC_BAD=${A_SRC#* }
+echo "  vitals source: agree=$(val "$A_SRC_OK") disagree=$(val "$A_SRC_BAD")"
+assert_eq "every publish's readout is the source read published for that frame" "$A_SRC_BAD" "0"
+assert_eq "every publish was checked against its source read" "$A_SRC_OK" "$A_PUBLISHED"
+assert_ge "the advance run carried the readout across changing targets" "$A_T3_DISTINCT" "2"
 fi
 
 # ---------------------------------------------------------------------------
@@ -1012,6 +1179,14 @@ else
   assert_eq "the name line keeps its left margin when the window is resized" "$R_X3" "24"
   assert_eq "the readout does not move vertically when the window is resized" "$R_Y1" "$L_Y1"
   assert_ne "the published region moves when the window is resized" "$R_REGION" "$L_REGION"
+  # §17.3: the vitals readout re-centres on the crosshair in the RESIZED client,
+  # which it can only do because hudApplyRects recomputes it from the crosshair
+  # metrics; a literal x would fail here.
+  R_VIT=$(live_csv "$SCRATCH/resized.trace" vitals)
+  R_VX=$(csv_n "$R_VIT" 1); R_VW=$(csv_n "$R_VIT" 3)
+  echo "  resize vitals: rect=$(val "$R_VIT")"
+  assert_le "the vitals readout re-centres when the window is resized" \
+    "$(pixels_apart "$(( R_VX + R_VW / 2 ))" "$(( R_CAP_X / 2 ))")" 1
 fi
 assert_eq "the clock text does not change with the window size" "$R_T1" "$L_T1"
 assert_eq "the target text does not change with the window size" "$R_T3" "$L_T3"
