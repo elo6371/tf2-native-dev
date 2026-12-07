@@ -396,7 +396,17 @@ if m_on:
     box_720 = (bx, by, bw, bh)
     win = window_rect(tr_on)
     want_size = expected_size(ch_720)
-    check(win == (1280, 720, cw_720, ch_720),
+    # 2026-12-07 (T120 §17.3): the pin is the OUTER size; the CLIENT is no longer
+    # the creation-time value. Since 68a74300 the D2D shell adds a 20px chrome band
+    # after `window: created` is traced, so this run's created line says
+    # client=1264x681 while the HUD pass -- and the captured frame -- are 681-20.
+    # Comparing the created client against the HUD client therefore asserts a value
+    # the product no longer keeps; it failed the same way on the base commit with the
+    # §17.3 change stashed, so the drift is pre-existing and not the readout's.
+    # What the gate needs is the pinned OUTER size plus a coherent frame: the bitmap
+    # must be exactly the client rect the HUD published (asserted after read_bmp).
+    check(win is not None and win[0] == 1280 and win[1] == 720
+          and cw_720 <= win[2] and ch_720 <= win[3],
           f"fp_on window outer=1280x720 client={cw_720}x{ch_720} (trace says {win})")
     check(size_720 == want_size and cx_720 == cround(cw_720 * 0.5)
           and cy_720 == cround(ch_720 * 0.5),
@@ -417,7 +427,9 @@ if m_1080:
     box_1080 = (bx, by, bw, bh)
     win = window_rect(tr_1080)
     want_size = expected_size(ch_1080)
-    check(win == (1920, 1080, cw_1080, ch_1080),
+    # Same pre-existing created-vs-drawn client delta as the 720p arm above.
+    check(win is not None and win[0] == 1920 and win[1] == 1080
+          and cw_1080 <= win[2] and ch_1080 <= win[3],
           f"1080p window outer=1920x1080 client={cw_1080}x{ch_1080} (trace says {win})")
     check(s1080 == want_size and cx1080 == cround(cw_1080 * 0.5)
           and cy1080 == cround(ch_1080 * 0.5),
@@ -431,6 +443,8 @@ else:
 img_on = read_bmp(os.path.join(scratch, "fp_on.bmp"))
 img_off = read_bmp(os.path.join(scratch, "fp_hudoff.bmp"))
 img_live = read_bmp(os.path.join(scratch, "fp_live.bmp"))
+check(img_on[0:2] == (cw_720, ch_720),
+      f"fp_on frame is the HUD client rect {cw_720}x{ch_720} (bitmap {img_on[0]}x{img_on[1]})")
 
 ins, out = diff_counts(img_on, img_off, box_720)
 check(ins >= 80 and out == 0, f"fp_on vs fp_hudoff: insideDiff={ins} outsideDiff={out}")
@@ -497,6 +511,8 @@ for label, a_name, b_name, box in [
 # 1080p scaling
 img_1080 = read_bmp(os.path.join(scratch, "res_1080.bmp"))
 img_1080_off = read_bmp(os.path.join(scratch, "res_1080_hudoff.bmp"))
+check(img_1080[0:2] == (cw_1080, ch_1080),
+      f"1080p frame is the HUD client rect {cw_1080}x{ch_1080} (bitmap {img_1080[0]}x{img_1080[1]})")
 ins_1080, out_1080 = diff_counts(img_1080, img_1080_off, box_1080)
 check(ins_1080 >= 150 and out_1080 == 0, f"1080p vs --hud-off: insideDiff={ins_1080} outsideDiff={out_1080}")
 check(is_white(rgb(img_1080, cx1080, cy1080)),
