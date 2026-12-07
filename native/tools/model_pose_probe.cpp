@@ -3234,9 +3234,11 @@ int windupCensus(int argc, char** argv) {
   using namespace tf2::native;
   std::string demoPath;
   long printLimit = 40;
+  bool diag = false;
   for (int i = 1; i < argc; ++i) {
     const std::string argument = argv[i];
     if (argument == "--windup-census") continue;
+    if (argument == "--windup-diag") { diag = true; continue; }
     if (argument == "--demo" && i + 1 < argc) { demoPath = argv[++i]; continue; }
     if (argument == "--windup-limit" && i + 1 < argc) {
       printLimit = std::strtol(argv[++i], nullptr, 10);
@@ -3265,9 +3267,21 @@ int windupCensus(int argc, char** argv) {
   }
 
   const std::size_t classCount = summary.serverClassNames.size();
+  // A scan that does not replay the signon stream leaves serverClassNames empty
+  // (readClassInfo in native/src/demo_header_net.cpp:757-780 only fills it for
+  // the packets it sees). The server class table is still present as the parsed
+  // schemas, so the id resolves the same way the tick audit resolves it
+  // (native/src/demo_tick_audit.cpp:111-121).
   const auto className = [&summary, classCount](std::int32_t classId) -> const char* {
-    if (classId < 0 || static_cast<std::size_t>(classId) >= classCount) return "";
-    return summary.serverClassNames[static_cast<std::size_t>(classId)].c_str();
+    if (classId < 0) return "";
+    const auto index = static_cast<std::size_t>(classId);
+    if (index < classCount && !summary.serverClassNames[index].empty()) {
+      return summary.serverClassNames[index].c_str();
+    }
+    for (const auto& schema : summary.serverClassSchemas) {
+      if (schema.id == classId) return schema.name.c_str();
+    }
+    return "";
   };
   // Property names arrive bare or DataTable-qualified ("DT_TFMinigun.m_..."), so
   // the match is exact-or-dot-suffix, the same rule readInt uses
@@ -3427,6 +3441,83 @@ int windupCensus(int argc, char** argv) {
       if (owner == static_cast<std::int64_t>(entry.first)) { ++matchedOwners; break; }
     }
   }
+  if (diag) {
+    std::printf("windup-diag classCount=%zu schemas=%zu rows=%zu\n",
+      classCount, summary.serverClassSchemas.size(), rows.size());
+    for (std::size_t diagIndex = 0; diagIndex < classCount && diagIndex < 8; ++diagIndex) {
+      std::printf("windup-diag-name index=%zu name=%s\n", diagIndex,
+        summary.serverClassNames[diagIndex].c_str());
+    }
+    std::size_t emptySchemaNames = 0;
+    for (std::size_t schemaIndex = 0; schemaIndex < summary.serverClassSchemas.size(); ++schemaIndex) {
+      const auto& schema = summary.serverClassSchemas[schemaIndex];
+      if (schema.name.empty()) ++emptySchemaNames;
+      if (schemaIndex < 5) {
+        std::printf("windup-diag-schema head=%zu id=%u name=%s table=%s\n", schemaIndex,
+          static_cast<unsigned>(schema.id), schema.name.c_str(), schema.dataTable.c_str());
+      }
+      if (schema.id == 234) {
+        std::printf("windup-diag-schema-minigun id=%u name=%s table=%s\n",
+          static_cast<unsigned>(schema.id), schema.name.c_str(), schema.dataTable.c_str());
+      }
+      const std::string& name = schema.name;
+      if (name.find("Minigun") == std::string::npos && name.find("Weapon") == std::string::npos
+          && name.find("Player") == std::string::npos) continue;
+      std::printf("windup-diag-class id=%u name=%s table=%s\n", schema.id,
+        name.c_str(), schema.dataTable.c_str());
+    }
+    std::printf("windup-diag-classinfo classCount=%zu dataTableServerClassCount=%zu "
+      "classCreateOnClient=%d emptySchemaNames=%zu\n",
+      classCount, summary.dataTableServerClassCount,
+      summary.classCreateOnClient ? 1 : 0, emptySchemaNames);
+    std::map<std::string, std::size_t> nameHistogram;
+    std::size_t stateRows = 0, emptyRows = 0, weaponPropRows = 0, weaponPropPrinted = 0;
+    std::size_t classIdsSeen = 0;
+    for (const auto& row : rows) {
+      ++stateRows;
+      if (row.states->empty()) { ++emptyRows; continue; }
+      for (std::size_t slot = 0; slot < row.states->size(); ++slot) {
+        const EntityState& state = (*row.states)[slot];
+        if (state.classId < 0) continue;
+        ++classIdsSeen;
+        ++nameHistogram[className(state.classId)];
+        bool weaponProp = false;
+        for (const auto& entry : state.properties) {
+          const std::string& key = entry.first;
+          if (key.size() >= 14 && key.compare(key.size() - 14, 14, "m_iWeaponState") == 0) {
+            weaponProp = true;
+            break;
+          }
+        }
+        if (!weaponProp) continue;
+        ++weaponPropRows;
+        if (weaponPropPrinted < 12) {
+          std::int64_t weaponState = -1;
+          propertyInt(state, "m_iWeaponState", weaponState);
+          std::printf("windup-diag-weaponprop tick=%d slot=%zu classId=%d name=%s state=%lld\n",
+            row.tick, slot, state.classId, className(state.classId),
+            static_cast<long long>(weaponState));
+          ++weaponPropPrinted;
+        }
+      }
+    }
+    std::printf("windup-diag-states rows=%zu empty=%zu classSlots=%zu nameKinds=%zu weaponPropRows=%zu\n",
+      stateRows, emptyRows, classIdsSeen, nameHistogram.size(), weaponPropRows);
+    std::vector<std::pair<std::size_t, std::string>> histogram;
+    histogram.reserve(nameHistogram.size());
+    for (const auto& entry : nameHistogram) histogram.push_back({entry.second, entry.first});
+    std::sort(histogram.begin(), histogram.end(),
+      [](const std::pair<std::size_t, std::string>& left,
+         const std::pair<std::size_t, std::string>& right) {
+        if (left.first != right.first) return left.first > right.first;
+        return left.second < right.second;
+      });
+    for (std::size_t histIndex = 0; histIndex < histogram.size() && histIndex < 25; ++histIndex) {
+      std::printf("windup-diag-hist rank=%zu count=%zu name=%s\n", histIndex,
+        histogram[histIndex].first, histogram[histIndex].second.c_str());
+    }
+  }
+
   std::printf("windup-census demo=%s checkpoints=%zu archive=%zu live=%zu "
     "firstCheckpoint=%d lastCheckpoint=%d printLimit=%zu\n",
     demoPath.c_str(), rows.size(), archiveRows,
@@ -3472,7 +3563,7 @@ int main(int argc, char** argv) {
       << " | --gesture-replay --tf-root <tf> --model <model.mdl> --demo <demo.dem>"
       << " [--entity N] [--tick-rate HZ]"
       << " [--demo <demo.dem> --motion-window <first>,<last>]"
-      << " | --windup-census --demo <demo.dem> [--windup-limit N]\n";
+      << " | --windup-census --demo <demo.dem> [--windup-limit N] [--windup-diag]\n";
     return 2;
   }
   auto inspection = tf2::native::ModelLoader::inspect(

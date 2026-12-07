@@ -213,7 +213,7 @@ m6=$(mutate_and_run crouch_filter 's#  return sequenceLabelHasToken(label, "stan
 # standing body keeps the crouch windup the needle chose and the pre-fire
 # assertions go red. The mutated body still references both locals (/W4 /WX).
 m7=$(mutate_and_run prefire_stance 's#  return crouched ? crouching : standing;#  (void)crouched; (void)standing; (void)crouching; return true;#' "$MATCH_HEADER")
-# M8 (\u00a719.3): the windup feed ignores the minigun flag, so any body whose weapon
+# M8 (§19.3): the windup feed ignores the minigun flag, so any body whose weapon
 # is not a minigun starts holding the spoolup clip. The selftest's default-behaviour
 # assertion ("a body that is not winding up is a no-op") goes red; the mutated body
 # stays reachable and still references both parameters (/W4 /WX).
