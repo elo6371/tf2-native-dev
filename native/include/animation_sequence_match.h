@@ -191,6 +191,22 @@ inline bool sequenceLabelIsStandingStance(const std::string& label) {
   return sequenceLabelHasToken(label, "stand") || sequenceLabelHasToken(label, "standing");
 }
 
+// T122 (B): the pre-fire pick is the model's needle table, and that table is one
+// token ("spoolup") rather than a stance family: heavy-sequences.txt:139 and :144
+// both carry it, so the earliest animated spoolup -- a CROUCH layer -- wins for a
+// standing body too. The product therefore asks this question of the label the
+// needle already chose, in gestureClipFor: may this body play that clip?
+//   * swim matches neither stance, the same [S] argument as the crouched block;
+//   * a label with no stance word is stance-neutral, so every stance may play it;
+//   * otherwise the clip has to be in the intent's own family.
+inline bool sequenceLabelStanceMatches(const std::string& label, bool crouched) {
+  if (sequenceLabelHasToken(label, "swim")) return false;
+  const bool standing = sequenceLabelIsStandingStance(label);
+  const bool crouching = sequenceLabelHasToken(label, "crouch");
+  if (!standing && !crouching) return true;
+  return crouched ? crouching : standing;
+}
+
 // T119 (A): the stance term. Source commits to a stance family before a model
 // label is ever consulted, so a ducked body must not be handed a standing clip:
 // [S] _refs/TeamFortress2/tf2_src/game/shared/tf/tf_playeranimstate.cpp:939-941

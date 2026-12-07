@@ -1,0 +1,72 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -8555,6 +8555,12 @@ bool outlineVertexExtent = false;
+     std::string reloadStartCrouchedLabel;
+     std::string reloadLoopCrouchedLabel;
+     std::string reloadEndCrouchedLabel;
++    // T122 (§19.1 follow-up): the windup ("pre-fire") pick. The needle table in
++    // the header is not stance-aware -- see kPrefireNeedles -- so the family is
++    // checked on the chosen label in gestureClipFor instead. -1 means this model
++    // has no spoolup clip at all, which is a real answer and not an error.
++    std::int32_t attackPre = -1;
++    std::string attackPreLabel;
+     // T84: the state layers for this model. -1 is a real answer here and the
+     // trace says so ("no crouch label" / "no flinch label"); the caller must not
+     // substitute the idle pick for a crouch it could not find, because that is
+@@ -19245,15 +19251,29 @@ bool outlineVertexExtent = false;
+                     binding->anims.sequences.size(), labelAt, frameCountAt,
+                     tf2::native::PlayerActionKind::ReloadEnd, usableActionAt,
+                     &choice.reloadEndCrouchedLabel, true);
++                  // T122: the windup family, picked by needle because the table
++                  // spells the windup per stance (heavy-sequences.txt:139-149) and
++                  // the needle is the only token they share. The count is derived
++                  // from this array, and the array is built from the header's
++                  // accessor, so a second spelling joins the pick without a second
++                  // call site and without a second constant here.
++                  const char* const prefireNeedles[] = {
++                    tf2::native::gesturePrefireLabelTokens()};
++                  choice.attackPre = tf2::native::chooseSequenceByNeedles(
++                    binding->anims.sequences.size(), labelAt, frameCountAt, prefireNeedles,
++                    sizeof(prefireNeedles) / sizeof(prefireNeedles[0]),
++                    tf2::native::SequenceMatchMode::WholeToken, &choice.attackPreLabel);
+                   traceFmt("anim: gesture-pick model=%s attackCrouchSeq=%d attackCrouchLabel=%s"
+                     " reloadStartCrouchSeq=%d reloadStartCrouchLabel=%s"
+                     " reloadLoopCrouchSeq=%d reloadLoopCrouchLabel=%s"
+-                    " reloadEndCrouchSeq=%d reloadEndCrouchLabel=%s",
++                    " reloadEndCrouchSeq=%d reloadEndCrouchLabel=%s"
++                    " attackPreSeq=%d attackPreLabel=%s",
+                     instance.modelPath.c_str(), choice.attackPrimaryCrouched,
+                     choice.attackPrimaryCrouchedLabel.c_str(), choice.reloadStartCrouched,
+                     choice.reloadStartCrouchedLabel.c_str(), choice.reloadLoopCrouched,
+                     choice.reloadLoopCrouchedLabel.c_str(), choice.reloadEndCrouched,
+-                    choice.reloadEndCrouchedLabel.c_str());
++                    choice.reloadEndCrouchedLabel.c_str(), choice.attackPre,
++                    choice.attackPreLabel.c_str());
+                 }
+                 // T61.1: one line per model, whatever the per-entity trace cap
+                 // is. The pick is per modelPath and resolved once, so the
+@@ -20087,6 +20107,23 @@ bool outlineVertexExtent = false;
+                       } else if (activity == tf2::native::GestureActivity::ReloadEnd) {
+                         sequence = stanceCrouched && choice.reloadEndCrouched >= 0
+                           ? choice.reloadEndCrouched : choice.reloadEnd;
++                      } else if (activity == tf2::native::GestureActivity::AttackPre) {
++                        // T122: a needle pick carries no stance, so the family is
++                        // enforced on the label here. A windup of the other body
++                        // family is replaced by this stance's attack clip -- the
++                        // same clip the swing itself plays -- rather than layering
++                        // a standing windup over the ducked base pose.
++                        sequence = choice.attackPre;
++                        if (sequence >= 0
++                            && static_cast<std::size_t>(sequence)
++                              < binding->anims.sequences.size()
++                            && !tf2::native::sequenceLabelStanceMatches(
++                              binding->anims.sequences[
++                                static_cast<std::size_t>(sequence)].label,
++                              stanceCrouched)) {
++                          sequence = stanceCrouched && choice.attackPrimaryCrouched >= 0
++                            ? choice.attackPrimaryCrouched : choice.attackPrimary;
++                        }
+                       } else if (activity >= tf2::native::GestureActivity::FlinchChest
+                           && activity <= tf2::native::GestureActivity::FlinchRightLeg) {
+                         sequence = choice.flinch;

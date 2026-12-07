@@ -339,6 +339,52 @@ void prefireLabelTable() {
     "the spool-down clip is not a windup", "attackStand_PRIMARY_spooldown");
 }
 
+// T122 (B): the windup table is stance-blind, so the product's pre-fire arm has
+// to refuse a clip from the other stance and fall back to the stance's own attack
+// arm. These assertions pin both halves: the needle really does pick the crouch
+// layer on the real heavy slice, and the predicate is what makes that pick legal
+// for a ducked body only.
+void attackPreStance() {
+  const char* const crouchSpoolup = "layer_attackCrouch_PRIMARY_spoolup";  // heavy 139
+  const char* const standSpoolup = "layer_attackStand_PRIMARY_spoolup";    // heavy 144
+  check(!sequenceLabelStanceMatches(crouchSpoolup, false),
+    "a standing body refuses a crouch spoolup clip", crouchSpoolup);
+  check(sequenceLabelStanceMatches(crouchSpoolup, true),
+    "a ducked body keeps a crouch spoolup clip", crouchSpoolup);
+  check(!sequenceLabelStanceMatches(standSpoolup, true),
+    "a ducked body refuses a standing spoolup clip", standSpoolup);
+  check(sequenceLabelStanceMatches(standSpoolup, false),
+    "a standing body keeps a standing spoolup clip", standSpoolup);
+  const char* const swimSpoolup = "attackSwim_PRIMARY_spoolup";            // heavy 149
+  check(!sequenceLabelStanceMatches(swimSpoolup, false)
+      && !sequenceLabelStanceMatches(swimSpoolup, true),
+    "a swim spoolup clip fits neither stance", swimSpoolup);
+  check(sequenceLabelStanceMatches("PRIMARY_spoolup", false)
+      && sequenceLabelStanceMatches("PRIMARY_spoolup", true),
+    "a stance-neutral spoolup label fits both stances", "PRIMARY_spoolup");
+
+  // heavy-sequences.txt:138-149, kept in table order after dropping the two
+  // spooldown rows (the needle rejects them anyway).
+  const std::vector<FakeActionClip> heavy = {
+    {"attackCrouch_PRIMARY", 16},                // 138
+    {"layer_attackCrouch_PRIMARY_spoolup", 16},  // 139
+    {"attackCrouch_PRIMARY_spoolup", 16},        // 140
+    {"attackStand_PRIMARY", 21},                 // 143
+    {"layer_attackStand_PRIMARY_spoolup", 16},   // 144
+    {"attackStand_PRIMARY_spoolup", 16},         // 145
+  };
+  const char* const needles[] = {gesturePrefireLabelTokens()};
+  std::string pickedLabel;
+  const std::int32_t picked = chooseSequenceByNeedles(heavy.size(),
+    [&heavy](std::size_t index) -> const std::string& { return heavy[index].label; },
+    [&heavy](std::size_t index) { return heavy[index].frames; },
+    needles, 1, SequenceMatchMode::WholeToken, &pickedLabel);
+  check(picked == 1 && pickedLabel == "layer_attackCrouch_PRIMARY_spoolup",
+    "the spoolup needle alone picks the crouch layer", pickedLabel);
+  check(!sequenceLabelStanceMatches(pickedLabel, false),
+    "so the standing pre-fire arm falls back to its own attack clip", pickedLabel);
+}
+
 void lifecycle() {
   GestureLayerState state;
   GestureContext ctx;
@@ -535,6 +581,7 @@ int main() {
   actionStanceSelection();
   crouchStanceFilter();
   prefireLabelTable();
+  attackPreStance();
   lifecycle();
   noClipDrops();
   flinchRules();
