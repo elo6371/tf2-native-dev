@@ -111,7 +111,7 @@ int main() {
     "CTFMinigun",
   };
 
-  std::vector<tf2::native::EntityState> states(14);
+  std::vector<tf2::native::EntityState> states(15);
   // Entity 1: RED Medic
   states[1].classId = 0;
   setVecProp(states[1], "m_vecOrigin", 100.0f, 200.0f, 300.0f);
