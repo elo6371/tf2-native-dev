@@ -258,6 +258,70 @@ void actionStanceSelection() {
   }
 }
 
+// T119 (A) follow-up: the stance family is a candidate filter when crouched, not
+// just a -20 term. Real pool: scout seq 12 (layer_reload_standing_arms_primary_
+// start) scores 40 layer + 20 arms + 10 standing + 20 primary + 80 start = 170 and
+// the old -20 left it at 150, ahead of PRIMARY_crouch_reload_start at 120, so a
+// ducked scout was handed standing arms. [S] multiplayer_animstate.cpp:179 commits
+// ACT_MP_RELOAD_CROUCH on FL_DUCKING before it looks at any label.
+void crouchStanceFilter() {
+  const std::vector<FakeActionClip> mixed = {
+    {"layer_reload_standing_arms_primary_start", 21, true},  // scout seq 12
+    {"PRIMARY_crouch_reload_start", 21, true},               // scout seq 18
+  };
+  std::string label;
+  check(pickActionClip(mixed, PlayerActionKind::ReloadStart, false, &label) == 0,
+    "standing reload still prefers the arms layer without a stance", label);
+  check(pickActionClip(mixed, PlayerActionKind::ReloadStart, true, &label) == 1,
+    "crouched reload filters the standing arms layer and takes the crouch body", label);
+
+  // Same two labels the other way round: table order must not decide the pick.
+  const std::vector<FakeActionClip> reordered = {
+    {"PRIMARY_crouch_reload_start", 21, true},
+    {"layer_reload_standing_arms_primary_start", 21, true},
+  };
+  check(pickActionClip(reordered, PlayerActionKind::ReloadStart, true, &label) == 0,
+    "crouched reload keeps the crouch body whatever the table order", label);
+  check(pickActionClip(reordered, PlayerActionKind::ReloadStart, false, &label) == 1,
+    "standing reload keeps the arms layer whatever the table order", label);
+
+  // The filter is a family test, not a label whitelist: a standing-only attack
+  // pool has no crouched candidate at all, so the caller falls back to its own
+  // standing pick instead of being handed the wrong stance.
+  const std::vector<FakeActionClip> standingOnly = {
+    {"AttackStand_PRIMARY", 21, true},                // scout seq 9
+    {"layer_attackStand_PRIMARY_spoolup", 16, true},  // heavy seq 144
+  };
+  check(pickActionClip(standingOnly, PlayerActionKind::AttackPrimary, false, &label) == 0,
+    "standing-only attack pool is unchanged without a stance", label);
+  check(pickActionClip(standingOnly, PlayerActionKind::AttackPrimary, true, &label) == -1,
+    "crouched attack filters every standing-family candidate", label);
+
+  // The attack arm with both families still ranks by stance exactly as before.
+  const std::vector<FakeActionClip> attackBoth = {
+    {"AttackStand_PRIMARY", 21, true},
+    {"AttackCrouch_PRIMARY", 21, true},
+  };
+  check(pickActionClip(attackBoth, PlayerActionKind::AttackPrimary, false, &label) == 0,
+    "attack without a stance still picks AttackStand_PRIMARY", label);
+  check(pickActionClip(attackBoth, PlayerActionKind::AttackPrimary, true, &label) == 1,
+    "crouched attack still picks AttackCrouch_PRIMARY", label);
+
+  // crouched == false must score exactly as before the filter existed.
+  const std::vector<FakeActionClip> armsOnly = {
+    {"PRIMARY_reload_start", 21, true},
+    {"layer_reload_standing_arms_primary_start", 21, true},
+  };
+  std::string legacyLabel;
+  std::string explicitLabel;
+  const std::int32_t legacy = pickActionClipLegacy(armsOnly, PlayerActionKind::ReloadStart, &legacyLabel);
+  const std::int32_t explicitFalse =
+    pickActionClip(armsOnly, PlayerActionKind::ReloadStart, false, &explicitLabel);
+  check(legacy == explicitFalse && legacyLabel == explicitLabel,
+    "crouch filter leaves the six-argument reload call byte-identical",
+    legacyLabel + "=" + std::to_string(legacy));
+}
+
 // T119 (B): the windup needle is the model family's token, not Source's activity
 // name, and it must not match the spool DOWN clip.
 void prefireLabelTable() {
@@ -469,6 +533,7 @@ int main() {
   flinchMapping();
   stanceSelection();
   actionStanceSelection();
+  crouchStanceFilter();
   prefireLabelTable();
   lifecycle();
   noClipDrops();

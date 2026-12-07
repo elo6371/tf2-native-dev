@@ -197,7 +197,13 @@ m4=$(mutate_and_run no_clip 's/if (sequence <= 0 || duration <= 0)/if (duration 
 # reload assertions: without the term the crouch reload ties the standing one and
 # the earlier index wins.
 m5=$(mutate_and_run crouch_score 's/if (sequenceLabelHasToken(label, "crouch")) score += 40;/if (sequenceLabelHasToken(label, "crouch")) score -= 40;/' "$MATCH_HEADER")
-for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4" "crouch_score:$m5"; do
+# M6 (T122): the standing-stance predicate always answers "not standing", so the
+# crouched branch stops filtering the standing arms layer and a ducked body is
+# handed standing arms again whenever that layer outscores the crouch body.
+# The mutated body still references its parameter: /W4 /WX rejects C4100 instead
+# of the assertion, and a mutation that does not build is not a red reading.
+m6=$(mutate_and_run crouch_filter 's#  return sequenceLabelHasToken(label, "stand") || sequenceLabelHasToken(label, "standing");#  (void)label; return false;#' "$MATCH_HEADER")
+for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4" "crouch_score:$m5" "crouch_filter:$m6"; do
   name=${pair%%:*}; rc=${pair#*:}
   if [ "$rc" != "0" ] && [ "$rc" != "2" ] && [ -n "$rc" ]; then
     say_ok "E mutation $name went red (rc=$rc)"
