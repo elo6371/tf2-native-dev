@@ -129,6 +129,30 @@ inline constexpr std::size_t kMovingNeedleCount = 3;
 inline constexpr const char* kIdleNeedles[] = {"idle", "stand"};
 inline constexpr std::size_t kIdleNeedleCount = 2;
 
+// T119 (B): the label family a weapon windup rides on, for the gesture layer's
+// PREFIRE activity. Source names that activity by stance (PREFIRE); the model
+// names the clip by its effect (spoolup). This table is the join, and the name
+// that reaches the caller is the model's, because the caller matches labels.
+// [S] _refs/TeamFortress2/tf2_src/game/shared/tf/tf_playeranimstate.cpp:989-1011
+//   -- PLAYERANIMEVENT_ATTACK_PRE sets bAutoKillPreFire for the minigun
+//   (:989-993) and picks ACT_MP_ATTACK_SWIM_PREFIRE (:998), _CROUCH_PREFIRE
+//   (:1003) or _STAND_PREFIRE (:1008); the comment on :1002 reads "Weapon
+//   pre-fire. Used for minigun windup, sniper aiming start, etc in crouch."
+// [DA] evidence/t62-matrix/pose-families/heavy-sequences.txt:140 -- the Heavy
+//   table carries attackCrouch_PRIMARY_spoolup (seq 140), attackStand_PRIMARY_
+//   spoolup (145) and the arms layers (139, 144), so the windup clip family is
+//   the one whose label token is "spoolup", not "prefire".
+// INFERRED: the two dumps carry activity=0, so the PREFIRE -> spoolup join is by
+//   name and effect, not by an activity number. It is not used by any default-on
+//   path; the gesture layer that reads it is behind --gesture-layer.
+inline constexpr const char* kPrefireNeedles[] = {"spoolup"};
+inline constexpr std::size_t kPrefireNeedleCount = 1;
+
+// The needle the gesture layer scans for. Returns the first (primary) needle;
+// kPrefireNeedles/kPrefireNeedleCount are the table, so a second spelling would
+// not need a second function.
+inline const char* gesturePrefireLabelTokens() { return kPrefireNeedles[0]; }
+
 enum class SequenceMatchMode {
   // The pre-T61.1 test: a needle matches anywhere inside the label.
   Substring,

@@ -16,11 +16,12 @@
 //   * the highest-order active slot is the one exposed as `top`;
 //   * a crouched body picks the crouch attack/reload clip and never a swim one,
 //     while the six-argument call still picks exactly what it picked before;
+//   * the windup needle is the model's "spoolup" token and not a spooldown one.
 // Any mutation of those rules must make at least one of these lines FAIL.
 
 #include "animation_gesture.h"
-// T119: the action-clip picker lives here; the gesture layer is what calls it
-// in the product.
+// T119: the action-clip picker and the windup needle table live here; the
+// gesture layer is what calls them in the product.
 #include "animation_sequence_match.h"
 
 #include <cstdio>
@@ -257,6 +258,23 @@ void actionStanceSelection() {
   }
 }
 
+// T119 (B): the windup needle is the model family's token, not Source's activity
+// name, and it must not match the spool DOWN clip.
+void prefireLabelTable() {
+  const std::string needle = gesturePrefireLabelTokens();
+  check(needle == "spoolup", "prefire needle is the model family's token", needle);
+  check(kPrefireNeedleCount == 1 && std::string(kPrefireNeedles[0]) == needle,
+    "prefire needle table and its accessor agree");
+  check(sequenceLabelHasToken("attackStand_PRIMARY_spoolup", needle),
+    "heavy windup clip carries the needle", "attackStand_PRIMARY_spoolup");
+  check(sequenceLabelHasToken("attackCrouch_PRIMARY_spoolup", needle),
+    "heavy crouch windup clip carries the needle", "attackCrouch_PRIMARY_spoolup");
+  check(!sequenceLabelHasToken("attackStand_PRIMARY", needle),
+    "the plain primary attack clip is not a windup");
+  check(!sequenceLabelHasToken("attackStand_PRIMARY_spooldown", needle),
+    "the spool-down clip is not a windup", "attackStand_PRIMARY_spooldown");
+}
+
 void lifecycle() {
   GestureLayerState state;
   GestureContext ctx;
@@ -451,6 +469,7 @@ int main() {
   flinchMapping();
   stanceSelection();
   actionStanceSelection();
+  prefireLabelTable();
   lifecycle();
   noClipDrops();
   flinchRules();
