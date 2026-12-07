@@ -136,6 +136,7 @@ inline bool g_cliSwitchAnimation = true;
 // the old circular parameters and the four-corner bilinear blend, so every pin
 // stays byte-identical. Only has an effect with --animation-blend posegrid.
 inline bool g_cliMoveBlendSource = false;
+inline bool g_cliMoveBlendGiven = false;
 // A15: hitscan bullet tracer toggle (default on). Recorded here as well as on
 // env.persistent.render so a `--quality` preset earlier or later on argv can
 // be overridden cleanly via main.cpp's flag-applied cluster.
@@ -170,8 +171,11 @@ inline bool g_cliEntityInterpTrace = false;
 // Explicit opt-in switches (identical in interactive & headless modes) kept off
 // by default until item-by-item A/B acceptance approves pixel baseline updates.
 inline bool g_cliProjectileModels = false;
+inline bool g_cliProjectileModelsGiven = false;
 inline bool g_cliDeathVisibility = false;
+inline bool g_cliDeathVisibilityGiven = false;
 inline bool g_cliHideRagdolls = false;
+inline bool g_cliHideRagdollsGiven = false;
 inline bool g_cliViewModelOffhand = true;
 
 inline bool parseOnOffCliFlag(const char* name, bool& target, LPWSTR* arguments,
@@ -431,8 +435,8 @@ inline const FlagSpec kFeatureFlagTable[] = {
   {L"--move-blend", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
     if (i + 1 >= argumentCount) return false;
     const std::wstring value = arguments[i + 1];
-    if (value == L"source") { g_cliMoveBlendSource = true; ++i; return true; }
-    if (value == L"legacy") { g_cliMoveBlendSource = false; ++i; return true; }
+    if (value == L"source") { g_cliMoveBlendSource = true; g_cliMoveBlendGiven = true; ++i; return true; }
+    if (value == L"legacy") { g_cliMoveBlendSource = false; g_cliMoveBlendGiven = true; ++i; return true; }
     std::fprintf(stderr, "--move-blend: expected source or legacy\n");
     std::fflush(stderr);
     return false;
@@ -982,13 +986,19 @@ inline const FlagSpec kFeatureFlagTable[] = {
     return parseOnOffCliFlag("--entity-interp-trace", g_cliEntityInterpTrace, arguments, argumentCount, i);
   }},
   {L"--projectile-models", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
-    return parseOnOffCliFlag("--projectile-models", g_cliProjectileModels, arguments, argumentCount, i);
+    if (!parseOnOffCliFlag("--projectile-models", g_cliProjectileModels, arguments, argumentCount, i)) return false;
+    g_cliProjectileModelsGiven = true;
+    return true;
   }},
   {L"--death-visibility", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
-    return parseOnOffCliFlag("--death-visibility", g_cliDeathVisibility, arguments, argumentCount, i);
+    if (!parseOnOffCliFlag("--death-visibility", g_cliDeathVisibility, arguments, argumentCount, i)) return false;
+    g_cliDeathVisibilityGiven = true;
+    return true;
   }},
   {L"--hide-ragdolls", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
-    return parseOnOffCliFlag("--hide-ragdolls", g_cliHideRagdolls, arguments, argumentCount, i);
+    if (!parseOnOffCliFlag("--hide-ragdolls", g_cliHideRagdolls, arguments, argumentCount, i)) return false;
+    g_cliHideRagdollsGiven = true;
+    return true;
   }},
   {L"--viewmodel-offhand", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
     return parseOnOffCliFlag("--viewmodel-offhand", g_cliViewModelOffhand, arguments, argumentCount, i);

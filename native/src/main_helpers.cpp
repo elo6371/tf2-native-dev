@@ -207,6 +207,12 @@ std::vector<std::filesystem::path> autoTfRootCandidates(
     L"D:\\SteamLibrary",
     L"C:\\Program Files (x86)\\Steam",
     L"C:\\Program Files\\Steam",
+    L"D:\\Program Files (x86)\\Steam",
+    L"E:\\SteamLibrary",
+    L"F:\\SteamLibrary",
+    L"G:\\SteamLibrary",
+    L"E:\\Steam",
+    L"F:\\Steam",
   };
   addSteamRegistryRoots(steamRoots);
   const auto steamCandidates = tf2::native::AssetRoot::steamLibraryCandidates(steamRoots);

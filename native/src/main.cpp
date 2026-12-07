@@ -2760,12 +2760,26 @@ void beginReviewSession(const std::filesystem::path& workspacePath,
 
 bool chooseDemoFile(HWND owner, std::filesystem::path& result) {
   std::wstring buffer(32768, L'\0');
+  std::wstring initialDir;
+  if (g_nativeUi) {
+    const auto tfRoot = g_nativeUi->snapshot(false).tfRoot;
+    if (!tfRoot.empty()) {
+      std::error_code ec;
+      const auto demosDir = tfRoot / L"demos";
+      if (std::filesystem::is_directory(demosDir, ec)) {
+        initialDir = demosDir.wstring();
+      } else if (std::filesystem::is_directory(tfRoot, ec)) {
+        initialDir = tfRoot.wstring();
+      }
+    }
+  }
   OPENFILENAMEW dialog{};
   dialog.lStructSize = sizeof(dialog);
   dialog.hwndOwner = owner;
   dialog.lpstrFilter = L"Demo files (*.dem)\0*.dem\0All files (*.*)\0*.*\0\0";
   dialog.lpstrFile = buffer.data();
   dialog.nMaxFile = static_cast<DWORD>(buffer.size());
+  if (!initialDir.empty()) dialog.lpstrInitialDir = initialDir.c_str();
   dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
   if (!GetOpenFileNameW(&dialog)) return false;
   result = std::filesystem::path(buffer.c_str());
@@ -8052,16 +8066,48 @@ bool outlineVertexExtent = false;
     // when there is nothing to connect to.
     const auto startup = tf2::native::resolveStartupTfRoot(
       autoTfRootCandidates(tf2::native::executableDirectory(), persistent.tfRoot), {});
-    if (!startup.found) {
+    std::filesystem::path pickedRoot;
+    const bool interactiveMissingRoot =
+      !startup.found && cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
+    if (interactiveMissingRoot) {
+      const int promptChoice = MessageBoxW(
+        window,
+        L"未能自动找到 Team Fortress 2 的 tf 目录。\n\n"
+        L"点击「确定」手动选择 tf 文件夹（或 Team Fortress 2 安装根目录），点击「取消」退出程序。",
+        L"TF2 Demo Player - 选择 TF2 目录",
+        MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND);
+      if (promptChoice == IDOK) {
+        BROWSEINFOW browse{};
+        browse.hwndOwner = window;
+        browse.lpszTitle = L"请选择 Team Fortress 2 的 tf 目录（或包含 tf 的游戏目录）";
+        browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+        PIDLIST_ABSOLUTE idList = SHBrowseForFolderW(&browse);
+        if (idList) {
+          wchar_t folderPath[MAX_PATH]{};
+          const bool gotPath = SHGetPathFromIDListW(idList, folderPath) != FALSE;
+          CoTaskMemFree(idList);
+          if (gotPath && folderPath[0] != L'\0') {
+            const std::filesystem::path chosen(folderPath);
+            if (tf2::native::AssetRoot{chosen}.valid()) {
+              pickedRoot = chosen;
+            } else if (tf2::native::AssetRoot{chosen / L"tf"}.valid()) {
+              pickedRoot = chosen / L"tf";
+            }
+          }
+        }
+      }
+    }
+    if (!startup.found && pickedRoot.empty()) {
       if (arguments) LocalFree(arguments);
       showTfRootMissingPopup(startup.searched);
       return 17;
     }
-    candidates = {startup.root};
-    if (persistent.tfRoot != startup.root) {
+    const std::filesystem::path resolvedStartupRoot = startup.found ? startup.root : pickedRoot;
+    candidates = {resolvedStartupRoot};
+    if (persistent.tfRoot != resolvedStartupRoot) {
       // Same "asked" discipline as the other persisted keys: only a root this
       // run discovered is written, and it goes through the one ini writer.
-      persistent.tfRoot = startup.root;
+      persistent.tfRoot = resolvedStartupRoot;
       tf2::native::saveSettings(persistent);
     }
   }
@@ -8104,6 +8150,23 @@ bool outlineVertexExtent = false;
     || (primaryPaneThirdRequested && !g_debugCamera && !g_chaseCamera);
   const bool useAuthoredGait = interactivePlayback && !animationBlendModeSpecified && !tickPhasePure;
   if (useAuthoredGait) animationBlendMode = tf2::native::AnimationBlendMode::PoseGrid;
+  if (interactivePlayback) {
+    // Enable the full interactive playback suite automatically when launching
+    // the exe directly without external wrapper switches (headless/gate runs
+    // keep interactivePlayback == false so all baselines stay byte-identical).
+    if (!tf2::native::main_internal::g_cliMoveBlendGiven) {
+      tf2::native::main_internal::g_cliMoveBlendSource = true;
+    }
+    if (!tf2::native::main_internal::g_cliProjectileModelsGiven) {
+      tf2::native::main_internal::g_cliProjectileModels = true;
+    }
+    if (!tf2::native::main_internal::g_cliDeathVisibilityGiven) {
+      tf2::native::main_internal::g_cliDeathVisibility = true;
+    }
+    if (!tf2::native::main_internal::g_cliHideRagdollsGiven) {
+      tf2::native::main_internal::g_cliHideRagdolls = true;
+    }
+  }
   const bool reviewLauncherImport = g_d2dShellMode && interactivePlayback
     && (launcherImport || commandDemo.empty());
   const bool analysisScanEnabled = analysisScanRequested || interactivePlayback || reviewLauncherImport;
