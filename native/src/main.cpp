@@ -11794,6 +11794,7 @@ bool outlineVertexExtent = false;
   // recording, not of the command line.
   struct ViewModelCompanionCache {
     std::string requestedPath;
+    bool loading = false;
     tf2::native::ViewModelRequest request;
     tf2::native::ViewModelDrawState baseState;
   };
@@ -11801,10 +11802,15 @@ bool outlineVertexExtent = false;
   // Retain a small LRU of undecoded requests. GPU uploads can still read the
   // original VTF after a device reset, without reloading each model on a swap.
   ObservedViewModelCache viewModelRequestCache;
-  const auto requestObservedViewModel = [&](const std::string& path) {
-    return viewModelRequestCache.request(assets, path,
-      viewModelLeftHand ? tf2::native::ViewModelHand::Left : tf2::native::ViewModelHand::Right,
-      viewModelFovGiven ? viewModelFov : persistent.render.viewModelFov, interactivePlayback);
+  const auto observedViewModelHand = viewModelLeftHand
+    ? tf2::native::ViewModelHand::Left : tf2::native::ViewModelHand::Right;
+  const auto observedViewModelFov = [&]() {
+    return viewModelFovGiven ? viewModelFov : persistent.render.viewModelFov;
+  };
+  const auto requestObservedViewModel = [&](ObservedViewModelCache::Slot slot,
+      const std::string& path) {
+    return viewModelRequestCache.request(slot, assets, path,
+      observedViewModelHand, observedViewModelFov(), interactivePlayback);
   };
   tf2::native::ViewModelRequest viewModelOffhandRequest;
   std::string viewModelOffhandPath;
@@ -12120,6 +12126,7 @@ bool outlineVertexExtent = false;
   // alive as a stale reading.
   struct ViewModelWeaponBodyCache {
     std::string requestedPath;
+    bool loading = false;
     tf2::native::ViewModelRequest request;
     tf2::native::ViewModelDrawState baseState;
     // P0 (2026-12-05): the entity the body was named by, which is the entity that
@@ -16508,6 +16515,7 @@ bool outlineVertexExtent = false;
     // The low-memory workspace can advance transport while waiting to draw.
     // Resolve and skin only the tick that can actually be presented.
     const bool deferWorkspaceScene = interactivePlayback && elapsed < targetFrameSeconds;
+    const bool viewModelLoadReady = !deferWorkspaceScene && viewModelRequestCache.collectReady()
     const bool outlineChanged = g_overlayToggle.enabled() != lastSceneOutline;
     const bool damageModeChanged = g_stackDamageNumbers != lastSceneDamageMode
       || lastSceneDamageNumbers != persistent.render.showDamageNumbers;
@@ -16519,7 +16527,7 @@ bool outlineVertexExtent = false;
         || lastSceneFollowOverride != g_workspaceFollowOverride);
     if (g_renderer && g_playback.enabled
         && (g_playback.tick != lastSceneTick || outlineChanged || damageModeChanged
-          || trajectoryChanged || observerChanged)
+          || trajectoryChanged || observerChanged || viewModelLoadReady)
         && !deferWorkspaceScene) {
       g_perfScene.active = tf2::native::main_internal::traceActive();
       g_perfScene.reset();
@@ -21498,19 +21506,23 @@ bool outlineVertexExtent = false;
         // drops back to `--viewmodel` instead of keeping the last companion alive
         // as a stale reading.
         if (viewModelRenderCompanion
-            && viewModelCompanion.requestedPath != animationInput.entityModelPath) {
+            && (viewModelCompanion.requestedPath != animationInput.entityModelPath
+              || viewModelCompanion.loading)) {
           viewModelCompanion.requestedPath = animationInput.entityModelPath;
           viewModelCompanion.baseState = tf2::native::ViewModelDrawState{};
-          viewModelCompanion.request = animationInput.entityModelPath.empty()
-            ? tf2::native::ViewModelRequest{}
-            : requestObservedViewModel(animationInput.entityModelPath);
+          auto prepared = requestObservedViewModel(ObservedViewModelCache::Slot::Arms,
+            animationInput.entityModelPath);
+          viewModelCompanion.loading = !prepared.has_value();
+          viewModelCompanion.request = prepared
+            ? std::move(*prepared) : tf2::native::ViewModelRequest{};
           if (viewModelCompanion.request.status == tf2::native::ViewModelStatus::Ok) {
             viewModelCompanion.baseState =
               viewModelDrawStateFor(viewModelCompanion.request, viewModelLeftHand);
           }
           traceFmt("gpu: viewmodel companion path=%s status=%s meshReady=%d sequences=%zu bones=%zu attachment=%s reason=%s",
             viewModelCompanion.requestedPath.empty() ? "-" : viewModelCompanion.requestedPath.c_str(),
-            viewModelCompanion.request.status == tf2::native::ViewModelStatus::Ok ? "ok" : "failed",
+            viewModelCompanion.loading ? "loading"
+              : viewModelCompanion.request.status == tf2::native::ViewModelStatus::Ok ? "ok" : "failed",
             viewModelCompanion.request.resources.meshReady ? 1 : 0,
             viewModelCompanion.request.sequenceLabels.size(),
             viewModelCompanion.request.bones.size(),
@@ -21537,6 +21549,7 @@ bool outlineVertexExtent = false;
         // A `v_*` check here would refuse `c_pro_rifle.mdl`, which is the model
         // the POV recording actually names (precache 533 at tick 16306).
         if (!viewModelWeaponBodyEnabled) {
+          viewModelWeaponBody.loading = false;
           // The A/B control. The arms are drawn exactly as they were before this
           // round and the reading names the switch, so an `off` frame's missing
           // body can never be read as a lookup failure.
@@ -21583,6 +21596,7 @@ bool outlineVertexExtent = false;
           if (weaponBody.weaponEntityPresent) ++viewModelWeaponStats.weaponEntityPresent;
           ++viewModelWeaponStats.refusalCounts[static_cast<std::size_t>(weaponBody.refusal)];
           if (weaponBody.refusal != tf2::native::ViewModelWeaponBodyRefusal::None) {
+            viewModelWeaponBody.loading = false;
             // A refusal has to leave no body behind. Keeping the previous
             // weapon's mesh in the slot would draw it while the reading said
             // the new one was refused -- a stale picture with a green count.
@@ -21618,16 +21632,19 @@ bool outlineVertexExtent = false;
             const std::string bodyPath = commandWeaponModel.empty()
               ? weaponBody.worldModelPath
               : normalizedModelPath(commandWeaponModel.string(), assets.tfDirectory);
-            if (viewModelWeaponBody.requestedPath != bodyPath) {
+            if (viewModelWeaponBody.requestedPath != bodyPath || viewModelWeaponBody.loading) {
               viewModelWeaponBody.requestedPath = bodyPath;
-              viewModelWeaponBody.request = requestObservedViewModel(bodyPath);
+              auto prepared = requestObservedViewModel(ObservedViewModelCache::Slot::Weapon, bodyPath);
+              viewModelWeaponBody.loading = !prepared.has_value();
+              viewModelWeaponBody.request = prepared
+                ? std::move(*prepared) : tf2::native::ViewModelRequest{};
               viewModelWeaponBody.baseState = tf2::native::ViewModelDrawState{};
               viewModelWeaponStats.lastPath = bodyPath;
               if (viewModelWeaponBody.request.status == tf2::native::ViewModelStatus::Ok) {
                 ++viewModelWeaponStats.bodiesBuilt;
                 viewModelWeaponBody.baseState =
                   viewModelDrawStateFor(viewModelWeaponBody.request, viewModelLeftHand);
-              } else {
+              } else if (!viewModelWeaponBody.loading) {
                 ++viewModelWeaponStats.buildFailed;
               }
               traceFmt("gpu: viewmodel weaponBody model=%s class=%s entity=%d worldModelIndex=%d path=%s status=%s meshReady=%d sequences=%zu bones=%zu vertices=%zu materials=%zu/%zu/%zu/%zu attachment=%s reason=%s",
@@ -21636,7 +21653,8 @@ bool outlineVertexExtent = false;
                 weaponBody.weaponEntityIndex, static_cast<int>(weaponBody.worldModelIndex),
                 viewModelWeaponBody.requestedPath.empty()
                   ? "-" : viewModelWeaponBody.requestedPath.c_str(),
-                viewModelWeaponBody.request.status == tf2::native::ViewModelStatus::Ok ? "ok" : "failed",
+                viewModelWeaponBody.loading ? "loading"
+                  : viewModelWeaponBody.request.status == tf2::native::ViewModelStatus::Ok ? "ok" : "failed",
                 viewModelWeaponBody.request.resources.meshReady ? 1 : 0,
                 viewModelWeaponBody.request.sequenceLabels.size(),
                 viewModelWeaponBody.request.bones.size(),
@@ -21675,9 +21693,14 @@ bool outlineVertexExtent = false;
               viewModelWeaponBody.baseState.reason = viewModelWeaponBody.request.reason.empty()
                 ? std::string("the weapon body mesh did not upload")
                 : viewModelWeaponBody.request.reason;
-              viewModelWeaponStats.lastFallback =
-                viewModelWeaponBody.request.status == tf2::native::ViewModelStatus::Ok
-                  ? "uploadFailed" : "buildFailed";
+              if (viewModelWeaponBody.loading) {
+                viewModelWeaponBody.baseState.reason = "the weapon body is loading";
+                viewModelWeaponStats.lastFallback = "loading";
+              } else {
+                viewModelWeaponStats.lastFallback =
+                  viewModelWeaponBody.request.status == tf2::native::ViewModelStatus::Ok
+                    ? "uploadFailed" : "buildFailed";
+              }
             }
           }
         }
@@ -21723,7 +21746,7 @@ bool outlineVertexExtent = false;
         // startup upload is what keeps the two from disagreeing after a switch.
         const bool missingObservedModel = useObservedViewModel && !lookup.input.entityPresent;
         state.enabled = viewModelMeshBufferPath == drawnRequest.path
-          && !viewModelHiddenBySample && !missingObservedModel;
+          && !viewModelHiddenBySample && !missingObservedModel && !viewModelCompanion.loading;
         tf2::native::AnimationSampleRequest timing;
         // An archived snapshot supplies the sequence and its start tick.
         // Sample that sequence at the current server tick as playback advances.
@@ -22059,6 +22082,7 @@ bool outlineVertexExtent = false;
             }
           }
         }
+        if (viewModelCompanion.loading) weaponDrawState.enabled = false;
         renderer.setViewModelWeaponState(weaponDrawState);
         if (interactivePlayback && state.enabled && medicArms) {
           traceFmt("workspace: medic tick=%d owner=%d team=%d bluSkin=%d medigun=%d weaponSkinning=%d beamOwner=%d",
@@ -22263,6 +22287,12 @@ bool outlineVertexExtent = false;
           entityGpuUpMs, vmGpuUpMs);
       }
       traceCheckpoint("scene: done");
+    }
+    if (interactivePlayback && !deferWorkspaceScene && g_workspaceCameraEnabled
+        && viewModelRenderCompanion && g_playback.paused && !g_timelineReview.active()
+        && lastSceneTick >= 0 && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
+      viewModelRequestCache.prewarm(assets, demoNetworkSummary, currentEntityStates, lastSceneTick,
+        observedViewModelHand, observedViewModelFov(), viewModelWeaponBodyEnabled && commandWeaponModel.empty());
     }
     // T66 clause 3: the relay runs once per FRAME with the WALL clock, using the
     // last snapshot decoded. While the demo is paused no new snapshot arrives, but
