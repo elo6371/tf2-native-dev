@@ -4250,6 +4250,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (mouseClickEnd(1, lParam)) requestPlayerSwitch(false, "mouse-right", nullptr);
     return 0;
   case WM_MOUSEMOVE:
+    // UI shell: the player-column splitter drags with the mouse, and a drag only
+    // owns the pointer if every move reaches it. The shell consumes its own
+    // splitter drag and the resize cursor over the splitter; every other move
+    // falls through to the camera code below.
+    if (!windowFullscreen()
+        && g_d2dRuntime.handleMessage(window, message, wParam, lParam)) return 0;
     if (g_workspaceFreeDrag) {
       const POINT current{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
       g_workspaceFreeCamera.yaw = std::remainder(g_workspaceFreeCamera.yaw
@@ -4261,13 +4267,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     // T54: a splitter drag owns the mouse until the button comes up.
     if (tf2::native::logsPanelMouse(window, message, wParam, lParam)) return 0;
-    // UI shell: the player-column splitter keeps pointer ownership from the press
-    // that started it, so every move has to reach the shell even though that press
-    // was handled on the LBUTTON path. The free-drag case above returned already
-    // and the log-panel splitter above has had its turn, so this only sees moves
-    // nothing else owns; the shell answers false unless it is dragging the column.
-    if (!windowFullscreen()
-        && g_d2dRuntime.handleMessage(window, message, wParam, lParam)) return 0;
     tf2::native::main_internal::notifyUiShellFullscreenMouseMove(
       static_cast<int>(static_cast<short>(LOWORD(lParam))),
       static_cast<int>(static_cast<short>(HIWORD(lParam))));
@@ -8544,6 +8543,18 @@ bool outlineVertexExtent = false;
     std::string reloadStartLabel;
     std::string reloadLoopLabel;
     std::string reloadEndLabel;
+    // §19.1 (2026-12-07): the same four picks with the stance handed in, so a
+    // ducked body is not driven by the standing family. -1 means this model has no
+    // clip for that stage in the crouch family, in which case the caller keeps the
+    // standing pick it has always used; only the gesture layer reads these.
+    std::int32_t attackPrimaryCrouched = -1;
+    std::int32_t reloadStartCrouched = -1;
+    std::int32_t reloadLoopCrouched = -1;
+    std::int32_t reloadEndCrouched = -1;
+    std::string attackPrimaryCrouchedLabel;
+    std::string reloadStartCrouchedLabel;
+    std::string reloadLoopCrouchedLabel;
+    std::string reloadEndCrouchedLabel;
     // T84: the state layers for this model. -1 is a real answer here and the
     // trace says so ("no crouch label" / "no flinch label"); the caller must not
     // substitute the idle pick for a crouch it could not find, because that is
@@ -19208,6 +19219,42 @@ bool outlineVertexExtent = false;
                   binding->anims.sequences.size(), labelAt, frameCountAt,
                   tf2::native::PlayerActionKind::ReloadEnd, usableActionAt,
                   &choice.reloadEndLabel);
+                // §19.1: the stance-aware picks, made once per model beside the
+                // standing ones. The source state machine commits to a stance
+                // family before it consults any clip ([S] tf_playeranimstate.cpp:
+                // 939-941 for the attack family, multiplayer_animstate.cpp:179 for
+                // reload), so a ducked body must not be handed the standing
+                // sequence: the gesture layer applies a clip's delta over the T84
+                // crouch base pose, and a standing delta over a crouched base is
+                // the twist the owner reported. Guarded so a layer-off run does no
+                // extra work and prints nothing new.
+                if (tf2::native::main_internal::g_cliGestureLayer) {
+                  choice.attackPrimaryCrouched = tf2::native::choosePlayerActionSequence(
+                    binding->anims.sequences.size(), labelAt, frameCountAt,
+                    tf2::native::PlayerActionKind::AttackPrimary, usableActionAt,
+                    &choice.attackPrimaryCrouchedLabel, true);
+                  choice.reloadStartCrouched = tf2::native::choosePlayerActionSequence(
+                    binding->anims.sequences.size(), labelAt, frameCountAt,
+                    tf2::native::PlayerActionKind::ReloadStart, usableActionAt,
+                    &choice.reloadStartCrouchedLabel, true);
+                  choice.reloadLoopCrouched = tf2::native::choosePlayerActionSequence(
+                    binding->anims.sequences.size(), labelAt, frameCountAt,
+                    tf2::native::PlayerActionKind::ReloadLoop, usableActionAt,
+                    &choice.reloadLoopCrouchedLabel, true);
+                  choice.reloadEndCrouched = tf2::native::choosePlayerActionSequence(
+                    binding->anims.sequences.size(), labelAt, frameCountAt,
+                    tf2::native::PlayerActionKind::ReloadEnd, usableActionAt,
+                    &choice.reloadEndCrouchedLabel, true);
+                  traceFmt("anim: gesture-pick model=%s attackCrouchSeq=%d attackCrouchLabel=%s"
+                    " reloadStartCrouchSeq=%d reloadStartCrouchLabel=%s"
+                    " reloadLoopCrouchSeq=%d reloadLoopCrouchLabel=%s"
+                    " reloadEndCrouchSeq=%d reloadEndCrouchLabel=%s",
+                    instance.modelPath.c_str(), choice.attackPrimaryCrouched,
+                    choice.attackPrimaryCrouchedLabel.c_str(), choice.reloadStartCrouched,
+                    choice.reloadStartCrouchedLabel.c_str(), choice.reloadLoopCrouched,
+                    choice.reloadLoopCrouchedLabel.c_str(), choice.reloadEndCrouched,
+                    choice.reloadEndCrouchedLabel.c_str());
+                }
                 // T61.1: one line per model, whatever the per-entity trace cap
                 // is. The pick is per modelPath and resolved once, so the
                 // capped "anim: ent=" lines can only ever show the first eight
@@ -20018,17 +20065,28 @@ bool outlineVertexExtent = false;
                     // and the event still routes to the same slot.
                     gestureContext.swimming = gestureSignals.hasFlags
                       && (gestureSignals.flags & 0x20) != 0;
-                    const auto gestureClipFor = [&](tf2::native::GestureActivity activity) {
+                    const auto gestureClipFor = [&](tf2::native::GestureActivity activity,
+                        tf2::native::GestureStance stance) {
                       tf2::native::GestureClipInfo info;
+                      // §19.1: stance first, exactly like the source state
+                      // machine. When this model has no clip for the stage in the
+                      // crouch family the standing pick stays, which is what every
+                      // pre-T119 run did, so a table without crouch variants is
+                      // unchanged rather than gesture-less.
+                      const bool stanceCrouched = stance == tf2::native::GestureStance::Crouch;
                       std::int32_t sequence = -1;
                       if (activity == tf2::native::GestureActivity::AttackPrimary) {
-                        sequence = choice.attackPrimary;
+                        sequence = stanceCrouched && choice.attackPrimaryCrouched >= 0
+                          ? choice.attackPrimaryCrouched : choice.attackPrimary;
                       } else if (activity == tf2::native::GestureActivity::Reload) {
-                        sequence = choice.reloadStart;
+                        sequence = stanceCrouched && choice.reloadStartCrouched >= 0
+                          ? choice.reloadStartCrouched : choice.reloadStart;
                       } else if (activity == tf2::native::GestureActivity::ReloadLoop) {
-                        sequence = choice.reloadLoop;
+                        sequence = stanceCrouched && choice.reloadLoopCrouched >= 0
+                          ? choice.reloadLoopCrouched : choice.reloadLoop;
                       } else if (activity == tf2::native::GestureActivity::ReloadEnd) {
-                        sequence = choice.reloadEnd;
+                        sequence = stanceCrouched && choice.reloadEndCrouched >= 0
+                          ? choice.reloadEndCrouched : choice.reloadEnd;
                       } else if (activity >= tf2::native::GestureActivity::FlinchChest
                           && activity <= tf2::native::GestureActivity::FlinchRightLeg) {
                         sequence = choice.flinch;
@@ -20088,7 +20146,7 @@ bool outlineVertexExtent = false;
                           static_cast<std::int32_t>(gestureEvent.event), gestureContext);
                       tf2::native::applyGestureEvent(runtime.gesture, gestureEvent.tick,
                         static_cast<std::int32_t>(gestureEvent.event), gestureContext,
-                        gestureClipFor(gestureIntent.activity));
+                        gestureClipFor(gestureIntent.activity, gestureIntent.stance));
                       ++runtime.gestureEventCursor;
                     }
                     runtime.gestureLastTick = resolvedSceneTick;
