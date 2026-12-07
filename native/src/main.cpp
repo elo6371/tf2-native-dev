@@ -3982,7 +3982,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (GetClientRect(window, &client)) {
       const auto layout = tf2::native::computeWorkspaceLayout(
         static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
-        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis);
+        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis,
+        g_d2dRuntime.workspacePlayerPanelWidth());
       const float x = static_cast<float>(static_cast<short>(LOWORD(lParam)));
       const float y = static_cast<float>(static_cast<short>(HIWORD(lParam)));
       if (layout.viewport.valid()) {
@@ -4020,7 +4021,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
       const auto layout = tf2::native::computeWorkspaceLayout(
         static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
-        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis);
+        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis,
+        g_d2dRuntime.workspacePlayerPanelWidth());
       POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
       if (message == WM_MOUSEWHEEL) ScreenToClient(window, &point);
       const bool capturedRelease = (message == WM_RBUTTONUP || message == WM_LBUTTONUP)
@@ -4259,6 +4261,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     // T54: a splitter drag owns the mouse until the button comes up.
     if (tf2::native::logsPanelMouse(window, message, wParam, lParam)) return 0;
+    // UI shell: the player-column splitter keeps pointer ownership from the press
+    // that started it, so every move has to reach the shell even though that press
+    // was handled on the LBUTTON path. The free-drag case above returned already
+    // and the log-panel splitter above has had its turn, so this only sees moves
+    // nothing else owns; the shell answers false unless it is dragging the column.
+    if (!windowFullscreen()
+        && g_d2dRuntime.handleMessage(window, message, wParam, lParam)) return 0;
     tf2::native::main_internal::notifyUiShellFullscreenMouseMove(
       static_cast<int>(static_cast<short>(LOWORD(lParam))),
       static_cast<int>(static_cast<short>(HIWORD(lParam))));
@@ -23115,7 +23124,8 @@ bool outlineVertexExtent = false;
         if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
           const auto layout = tf2::native::computeWorkspaceLayout(
             static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
-            static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis);
+            static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis,
+            g_d2dRuntime.workspacePlayerPanelWidth());
           hudViewport = {static_cast<LONG>(layout.viewport.x), static_cast<LONG>(layout.viewport.y),
             static_cast<LONG>(layout.viewport.right()), static_cast<LONG>(layout.viewport.bottom())};
         }

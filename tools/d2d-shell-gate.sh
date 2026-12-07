@@ -50,6 +50,10 @@ PROBE=native/build-nmake/d2d_shell_probe.exe
 
 "$PROBE" --self-test >"$PROBE_OUT" 2>&1
 probe_rc=$?
+# The probe writes through the Windows CRT in text mode, so the redirected log
+# carries CRLF. Normalise it once here: the whole-line matchers below use -x, and
+# a trailing \r counts as part of the line, which silently misses every assertion.
+tr -d '\r' <"$PROBE_OUT" >"$PROBE_OUT.unix" && mv "$PROBE_OUT.unix" "$PROBE_OUT"
 if [ "$probe_rc" -ne 0 ]; then
   grep -E '^(FAIL|D2D-SHELL=FAIL)' "$PROBE_OUT" | head -40
   fail "probe --self-test exit=$probe_rc"
