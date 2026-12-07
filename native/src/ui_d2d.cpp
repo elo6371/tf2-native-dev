@@ -56,6 +56,22 @@ std::wstring formatDuration(float seconds) {
   return out;
 }
 
+// Task 7: the playback-speed readout. The transport only ever moves by halving or
+// doubling, so every speed is 0.125 * 2^n up to 8 and three decimals is exact;
+// trailing zeros are trimmed so 1x does not read as 1.000x.
+std::wstring formatPlaybackSpeed(double speed) {
+  if (!(speed > 0.0) || !std::isfinite(speed)) return L"1×";
+  const long long milli = static_cast<long long>(speed * 1000.0 + 0.5);
+  std::wstring text = std::to_wstring(milli / 1000);
+  const long long fraction = milli % 1000;
+  if (fraction > 0) {
+    std::wstring digits = std::to_wstring(fraction + 1000).substr(1);
+    while (!digits.empty() && digits.back() == L'0') digits.pop_back();
+    text += L"." + digits;
+  }
+  return text + L"×";
+}
+
 bool samePath(const std::filesystem::path& left, const std::filesystem::path& right) {
   if (left.empty() || right.empty()) return false;
   return left.lexically_normal() == right.lexically_normal();
@@ -826,6 +842,23 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
       layout.anomalyList = UiRectF{layout.reviewButton.x, layout.reviewButton.bottom() + 5.0f * scale,
         layout.reviewButton.w, anomalyHeight - 62.0f * scale};
     }
+    // Task 7: the playback-speed row under the panel heading. It is placed after
+    // the anomaly split because that split shortens the column, and a row that
+    // cannot fit stays invalid so the painter and the hit test both skip it.
+    const float speedRowWidth = (8.0f + kWorkspaceSpeedButtonWidth + kWorkspaceSpeedGap
+      + kWorkspaceSpeedReadoutWidth + kWorkspaceSpeedGap + kWorkspaceSpeedButtonWidth
+      + 8.0f) * scale;
+    if (layout.playerPanel.h >= (kWorkspaceSpeedRowTop + kWorkspaceSpeedRowHeight) * scale
+        && layout.playerPanel.w >= speedRowWidth) {
+      const float rowTop = layout.playerPanel.y + kWorkspaceSpeedRowTop * scale;
+      const float rowHeight = kWorkspaceSpeedRowHeight * scale;
+      layout.speedSlowerButton = UiRectF{layout.playerPanel.x + 8.0f * scale, rowTop,
+        kWorkspaceSpeedButtonWidth * scale, rowHeight};
+      layout.speedReadout = UiRectF{layout.speedSlowerButton.right() + kWorkspaceSpeedGap * scale,
+        rowTop, kWorkspaceSpeedReadoutWidth * scale, rowHeight};
+      layout.speedFasterButton = UiRectF{layout.speedReadout.right() + kWorkspaceSpeedGap * scale,
+        rowTop, kWorkspaceSpeedButtonWidth * scale, rowHeight};
+    }
   }
   return layout;
 }
@@ -848,6 +881,7 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
   model.cameraMode = input.cameraMode;
   model.outlineEnabled = input.outlineEnabled;
   model.stackDamageNumbers = input.stackDamageNumbers;
+  model.playbackSpeed = input.playbackSpeed;
   model.serverToEntryOffset = input.timeline ? input.timeline->serverToEntryOffset : 0;
   if (layout.anomalyList.valid()) {
     const auto fit = static_cast<std::size_t>(layout.anomalyList.h
@@ -989,6 +1023,18 @@ D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
     hit.kind = D2dWorkspaceHitKind::DamageModeButton;
     return hit;
   }
+  // Task 7: the speed row answers as two independent buttons; the readout between
+  // them is text, not a control, so a click there falls through to nothing.
+  if (layout.speedSlowerButton.contains(x, y)) {
+    hit.kind = D2dWorkspaceHitKind::SpeedButton;
+    hit.index = 0;
+    return hit;
+  }
+  if (layout.speedFasterButton.contains(x, y)) {
+    hit.kind = D2dWorkspaceHitKind::SpeedButton;
+    hit.index = 1;
+    return hit;
+  }
   for (int index = 0; index < 3; ++index) {
     if (layout.cameraButtons[index].contains(x, y)) {
       hit.kind = D2dWorkspaceHitKind::CameraButton;
@@ -1099,6 +1145,7 @@ struct D2dShellRuntime::Impl {
   bool pressWorkspaceStrip = false;
   bool pressWorkspacePlay = false;
   int pressWorkspaceVolume = -1;
+  int pressWorkspaceSpeed = -1;
   int pressWorkspaceCamera = -1;
   bool pressWorkspaceOutline = false;
   bool pressWorkspaceBroadcast = false;
@@ -1891,6 +1938,22 @@ struct D2dShellRuntime::Impl {
       ? L"玩家" : L"录制者 · " + widenUtf8(model.broadcaster);
     text(FontSlot::Label, playerHeading, heading, UiPalette::Muted,
       DWRITE_TEXT_ALIGNMENT_LEADING);
+    // Task 7: the speed row. The readout is the product's own speed, verbatim;
+    // the two buttons ask for the next step and never move the value themselves.
+    if (layout.speedSlowerButton.valid() && layout.speedReadout.valid()
+        && layout.speedFasterButton.valid()) {
+      fill(layout.speedSlowerButton, UiPalette::Panel);
+      stroke(layout.speedSlowerButton, UiPalette::Line, 1.0f, false);
+      text(FontSlot::Small, L"−", layout.speedSlowerButton, UiPalette::Text,
+        DWRITE_TEXT_ALIGNMENT_CENTER);
+      fill(layout.speedReadout, UiPalette::Line);
+      text(FontSlot::Small, formatPlaybackSpeed(model.playbackSpeed),
+        layout.speedReadout, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+      fill(layout.speedFasterButton, UiPalette::Panel);
+      stroke(layout.speedFasterButton, UiPalette::Line, 1.0f, false);
+      text(FontSlot::Small, L"+", layout.speedFasterButton, UiPalette::Text,
+        DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
     const std::vector<UiRectF> rows = workspacePlayerRows(layout,
       model.players.size());
     for (std::size_t index = 0; index < rows.size(); ++index) {
@@ -2158,6 +2221,7 @@ struct D2dShellRuntime::Impl {
       interaction.pressAnomalyRow = -1;
       interaction.pressFilter = -1;
       pressWorkspaceRow = -1;
+      pressWorkspaceSpeed = -1;
       pressWorkspaceButton = false;
       pressWorkspaceReturn = false;
       pressWorkspaceStrip = false;
@@ -2462,6 +2526,8 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       if (impl_->pressWorkspacePlay) return true;
       impl_->pressWorkspaceVolume = hit.kind == D2dWorkspaceHitKind::VolumeButton ? hit.index : -1;
       if (impl_->pressWorkspaceVolume >= 0) return true;
+      impl_->pressWorkspaceSpeed = hit.kind == D2dWorkspaceHitKind::SpeedButton ? hit.index : -1;
+      if (impl_->pressWorkspaceSpeed >= 0) return true;
       impl_->pressWorkspaceCamera = hit.kind == D2dWorkspaceHitKind::CameraButton ? hit.index : -1;
       if (impl_->pressWorkspaceCamera >= 0) return true;
       impl_->pressWorkspaceReviewStart = hit.kind == D2dWorkspaceHitKind::ReviewStart;
@@ -2511,6 +2577,8 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     const bool pressedPlay = impl_->pressWorkspacePlay;
     const int pressedVolume = impl_->pressWorkspaceVolume;
     impl_->pressWorkspaceVolume = -1;
+    const int pressedSpeed = impl_->pressWorkspaceSpeed;
+    impl_->pressWorkspaceSpeed = -1;
     const int pressedCamera = impl_->pressWorkspaceCamera;
     impl_->pressWorkspaceCamera = -1;
     const bool pressedOutline = impl_->pressWorkspaceOutline;
@@ -2561,6 +2629,18 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       if (hit.kind == D2dWorkspaceHitKind::VolumeButton && hit.index == pressedVolume
           && impl_->callbacks.changeVolume) {
         impl_->callbacks.changeVolume(impl_->callbacks.user, (pressedVolume - 1) * 5);
+        InvalidateRect(window, nullptr, FALSE);
+      }
+      return true;
+    }
+    if (pressedSpeed >= 0) {
+      // Task 7: the shell sends the step, not a number: the product's callback
+      // binds it to the transport's own clamp and PlaybackRequest, so this button
+      // and the +/- keys cannot drift apart.
+      if (hit.kind == D2dWorkspaceHitKind::SpeedButton && hit.index == pressedSpeed
+          && impl_->callbacks.changePlaybackSpeed) {
+        impl_->callbacks.changePlaybackSpeed(impl_->callbacks.user,
+          pressedSpeed == 0 ? 0.5 : 2.0);
         InvalidateRect(window, nullptr, FALSE);
       }
       return true;

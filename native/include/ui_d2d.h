@@ -133,8 +133,17 @@ inline constexpr float kWorkspacePlayerPanelWidth = 260.0f;
 inline constexpr float kWorkspacePlayerPanelMinWidth = 200.0f;
 inline constexpr float kWorkspaceViewportMinWidth = 320.0f;
 inline constexpr float kWorkspacePlayerPanelMaxHeight = 420.0f;
-inline constexpr float kWorkspacePlayerListTop = 30.0f;
+// Task 7 (owner 2026-12-07): the player column carries the playback-speed row
+// directly under its heading, so the list starts below it. 54 DIP clears the
+// heading (which ends at y+24) and the 20 DIP row at y+26, and still leaves the
+// strip of rows the compact 640 client had before.
+inline constexpr float kWorkspacePlayerListTop = 54.0f;
 inline constexpr float kWorkspacePlayerRowHeight = 22.0f;
+inline constexpr float kWorkspaceSpeedRowTop = 26.0f;
+inline constexpr float kWorkspaceSpeedRowHeight = 20.0f;
+inline constexpr float kWorkspaceSpeedButtonWidth = 34.0f;
+inline constexpr float kWorkspaceSpeedReadoutWidth = 52.0f;
+inline constexpr float kWorkspaceSpeedGap = 6.0f;
 // Step 5 (owner 2026-12-04): the top bar carries one button, "back to the
 // launcher". Opening a recording now lands in the workspace, so the way back has
 // to be a thing on the picture and not only a key the user has to be told about.
@@ -363,6 +372,12 @@ struct WorkspaceLayout {
   UiRectF splitButton;
   UiRectF workspaceSettingsButton;
   UiRectF matchStatsButton;
+  // Task 7: the playback-speed row in the player column -- slower / readout /
+  // faster, left to right, so the number sits between the two buttons that move
+  // it. All three are invalid when the panel is too short to hold the row.
+  UiRectF speedSlowerButton;
+  UiRectF speedReadout;
+  UiRectF speedFasterButton;
   UiRectF volumeButtons[3]{};
   UiRectF cameraButtons[3]{};
   UiRectF outlineButton;
@@ -431,6 +446,10 @@ struct D2dWorkspaceInput {
   CameraMode cameraMode = CameraMode::FirstPerson;
   bool outlineEnabled = false;
   bool stackDamageNumbers = true;
+  // Task 7: the transport's speed, read-only. The shell paints it and asks the
+  // product to change it; it never owns the value, which is why the buttons send
+  // a factor and not a number.
+  double playbackSpeed = 1.0;
 };
 
 struct D2dWorkspaceModel {
@@ -451,6 +470,7 @@ struct D2dWorkspaceModel {
   CameraMode cameraMode = CameraMode::FirstPerson;
   bool outlineEnabled = false;
   bool stackDamageNumbers = true;
+  double playbackSpeed = 1.0;
   std::int32_t followedEntity = -1;
   // The strip reports server ticks; playback runs on entry ticks. Carrying the
   // report's own offset keeps the conversion beside the geometry it belongs to.
@@ -474,6 +494,7 @@ enum class D2dWorkspaceHitKind {
   ReturnButton,  // the top-bar button that goes back to the launcher
   PlayButton,
   VolumeButton,
+  SpeedButton,   // index 0 = slower, 1 = faster (the player column's speed row)
   CameraButton,
   OutlineButton,
   BroadcastButton,
@@ -570,6 +591,11 @@ struct D2dRuntimeCallbacks {
   void (*toggleReview)(void* user) = nullptr;
   void (*togglePlayback)(void* user) = nullptr;
   void (*changeVolume)(void* user, int deltaPercent) = nullptr;
+  // Task 7: the player column's speed row. `factor` is the step to apply (0.5
+  // slower, 2.0 faster); the product multiplies the live speed by it through the
+  // same PlaybackRequest the keyboard takes, so there is one source of truth for
+  // the transport and the readout cannot disagree with the clock.
+  void (*changePlaybackSpeed)(void* user, double factor) = nullptr;
   void (*setCameraMode)(void* user, CameraMode mode) = nullptr;
   void (*toggleOutline)(void* user) = nullptr;
   void (*toggleBroadcast)(void* user) = nullptr;

@@ -12,6 +12,7 @@
 //
 // Exit: 0 = every requested arm passed, 1 = a reading failed.
 
+#include "playback_control.h"
 #include "ui_d2d.h"
 
 #include <Windows.h>
@@ -19,6 +20,7 @@
 #include <dxgi.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -691,6 +693,7 @@ void checkWorkspace() {
     input.muted = true;
     input.outlineEnabled = true;
     input.stackDamageNumbers = false;
+    input.playbackSpeed = 2.0;
     input.anomalies = {{0, 2030, 2040}, {1, 2050, 2051}};
     input.players = {D2dPlayerRow{1, 2, 1, 125, 125, true, "alpha"},
       D2dPlayerRow{2, 3, 5, 80, 125, true, "beta"}};
@@ -711,6 +714,8 @@ void checkWorkspace() {
           && cameraHit.index == index, "each camera button selects its own mode");
     }
     check(model.volumePercent == 40 && model.muted, "the workspace reads the transport audio settings");
+    // Task 7: the speed row is a readout of the product's own transport value.
+    check(model.playbackSpeed == 2.0, "the workspace model carries the playback speed");
     check(model.outlineEnabled && layout.outlineButton.valid()
         && layout.outlineButton.inside(layout.topBar)
         && noOverlap(layout.outlineButton, layout.returnButton),
@@ -727,6 +732,33 @@ void checkWorkspace() {
       damageButton.x + 1.0f, damageButton.y + 1.0f);
     check(damageHit.kind == tf2::native::D2dWorkspaceHitKind::DamageModeButton,
       "the damage mode button has its own hit target");
+    // Task 7: the playback-speed row lives in the player column under the
+    // heading, above the rows, and its two buttons answer separately so a press
+    // on one can never be read as a press on the other.
+    check(layout.speedSlowerButton.valid() && layout.speedReadout.valid()
+        && layout.speedFasterButton.valid()
+        && layout.speedSlowerButton.inside(layout.playerPanel)
+        && layout.speedReadout.inside(layout.playerPanel)
+        && layout.speedFasterButton.inside(layout.playerPanel),
+      "the speed row is placed inside the player column");
+    check(layout.speedReadout.x >= layout.speedSlowerButton.right() - 0.01f
+        && layout.speedFasterButton.x >= layout.speedReadout.right() - 0.01f
+        && noOverlap(layout.speedSlowerButton, layout.speedReadout)
+        && noOverlap(layout.speedReadout, layout.speedFasterButton),
+      "the speed readout sits between the slower and faster buttons");
+    {
+      const auto slowerHit = tf2::native::hitTestWorkspace(layout, model,
+        layout.speedSlowerButton.x + 1.0f, layout.speedSlowerButton.y + 1.0f);
+      const auto fasterHit = tf2::native::hitTestWorkspace(layout, model,
+        layout.speedFasterButton.x + 1.0f, layout.speedFasterButton.y + 1.0f);
+      check(slowerHit.kind == D2dWorkspaceHitKind::SpeedButton && slowerHit.index == 0
+          && fasterHit.kind == D2dWorkspaceHitKind::SpeedButton && fasterHit.index == 1,
+        "each playback-speed button has its own hit target");
+      const auto readoutHit = tf2::native::hitTestWorkspace(layout, model,
+        layout.speedReadout.x + 1.0f, layout.speedReadout.y + 1.0f);
+      check(readoutHit.kind == D2dWorkspaceHitKind::None,
+        "the playback-speed readout is text, not a control");
+    }
     for (int index = 0; index < 3; ++index) {
       const auto& button = layout.volumeButtons[index];
       check(button.valid() && button.inside(layout.transport)
@@ -767,6 +799,8 @@ void checkWorkspace() {
       check(rowHit.kind == D2dWorkspaceHitKind::PlayerRow,
         "a click on a player row answers that row");
       check(rowHit.index == 0, "the row index is the one that was clicked");
+      check(rows[0].y >= layout.speedFasterButton.bottom() - 0.01f,
+        "the player list starts below the speed row");
     }
 
     // Nothing under the bar but off every control is not a hit.
@@ -1502,6 +1536,161 @@ void checkStartupMatchStatsToggle() {
 
 }  // namespace
 
+// Task 7: the playback-speed buttons must reach the transport clock, not just a
+// field. This arm drives the runtime's own mouse path on a hidden window, feeds
+// the factor the callback received into a PlaybackControl -- the same class the
+// product's +/- keys and menu items request through -- and compares the ticks a
+// one-second frame advance moves at 1x and at the speed the button asked for.
+void checkWorkspaceSpeedButtons() {
+  const HINSTANCE instance = GetModuleHandleW(nullptr);
+  const wchar_t* className = L"TF2D2DShellProbeSpeedWindow";
+  WNDCLASSW windowClass{};
+  windowClass.hInstance = instance;
+  windowClass.lpfnWndProc = smokeWindowProc;
+  windowClass.lpszClassName = className;
+  windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  if (!RegisterClassW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+    check(false, "speed button window class registers");
+    return;
+  }
+  HWND window = CreateWindowExW(0, className, L"d2d-shell-probe-speed",
+    WS_POPUP, 0, 0, 940, 640, nullptr, nullptr, instance, nullptr);
+  if (!window) {
+    check(false, "speed button window creates");
+    return;
+  }
+  static tf2::native::UiSnapshot speedSnapshot;
+  speedSnapshot = tf2::native::UiSnapshot{};
+  speedSnapshot.screen = tf2::native::UiScreen::ImportReview;
+  speedSnapshot.importStatus = tf2::native::ImportStatus::Complete;
+  speedSnapshot.demoPath = L"D:/demos/speed.dem";
+  speedSnapshot.recentDemos = {L"D:/demos/speed.dem"};
+  RECT client{};
+  GetClientRect(window, &client);
+  speedSnapshot.clientWidth = static_cast<unsigned>(client.right);
+  speedSnapshot.clientHeight = static_cast<unsigned>(client.bottom);
+
+  // The transport the callback drives. The probe's callback is the product's
+  // rule in miniature: multiply the live speed by the step, clamp it, and ask the
+  // one PlaybackRequest path -- so what this arm proves is the shared path, not
+  // a private arithmetic shortcut.
+  static tf2::native::PlaybackControl speedControl;
+  speedControl.clear();
+  speedControl.setDemo(30000, tf2::native::PlaybackControl::kDefaultTickRate, -1,
+    false, false);
+  static double speedValue = 1.0;
+  static int speedCallbacks = 0;
+
+  tf2::native::D2dRuntimeCallbacks callbacks;
+  callbacks.user = nullptr;
+  callbacks.snapshot = [](void*) -> tf2::native::UiSnapshot { return speedSnapshot; };
+  callbacks.playDemo = [](void*) {
+    if (speedSnapshot.screen == tf2::native::UiScreen::Opening) return false;
+    speedSnapshot.screen = tf2::native::UiScreen::Player;
+    return true;
+  };
+  callbacks.togglePlayback = [](void*) {};
+  callbacks.workspaceData = [](void*, tf2::native::D2dWorkspaceInput& input) {
+    input.playbackSpeed = speedValue;
+  };
+  callbacks.changePlaybackSpeed = [](void*, double factor) {
+    ++speedCallbacks;
+    const double wanted = std::clamp(speedValue * factor, 0.125, 8.0);
+    tf2::native::PlaybackRequest request;
+    request.kind = tf2::native::PlaybackRequestKind::SetSpeed;
+    request.speed = wanted;
+    request.source = "probe";
+    const tf2::native::PlaybackResult result = speedControl.request(request);
+    speedValue = result.speedAfter;
+  };
+  tf2::native::D2dShellRuntime runtime;
+  check(runtime.enable(callbacks, window), "speed button runtime enables");
+  const unsigned dpi = GetDpiForWindow(window);
+  const float scale = (dpi >= 48u && dpi <= 768u)
+    ? static_cast<float>(dpi) / 96.0f : 1.0f;
+  const unsigned width = static_cast<unsigned>(client.right);
+  const unsigned height = static_cast<unsigned>(client.bottom);
+  const auto startLayout = tf2::native::computeStartupLayout(width, height, scale,
+    speedSnapshot.recentDemos.size());
+  check(startLayout.valid, "speed button arm lays out the launcher");
+  if (startLayout.valid) {
+    const auto& play = startLayout.playDemoButton;
+    const LPARAM playPoint = MAKELPARAM(static_cast<int>(play.x + play.w * 0.5f),
+      static_cast<int>(play.y + play.h * 0.5f));
+    runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, playPoint);
+    runtime.handleMessage(window, WM_LBUTTONUP, 0, playPoint);
+  }
+  check(runtime.stage() == tf2::native::ShellStage::Workspace,
+    "speed button arm reaches the workspace");
+  if (runtime.stage() != tf2::native::ShellStage::Workspace) {
+    DestroyWindow(window);
+    return;
+  }
+
+  // Baseline: one wall-clock second at the default speed.
+  speedControl.resetAccumulator();
+  const std::int32_t baselineTicks = speedControl.advance(1.0);
+  check(baselineTicks >= 66 && baselineTicks <= 67,
+    "one second at the default speed advances one tick rate");
+
+  const auto layout = tf2::native::computeWorkspaceLayout(width, height, scale);
+  check(layout.speedSlowerButton.valid() && layout.speedFasterButton.valid(),
+    "the workspace lays out the speed row for the runtime");
+  if (!layout.speedFasterButton.valid()) {
+    DestroyWindow(window);
+    return;
+  }
+  const auto pressButton = [&](const tf2::native::UiRectF& button, const char* pressName,
+      const char* releaseName) {
+    const LPARAM point = MAKELPARAM(static_cast<int>(button.x + button.w * 0.5f),
+      static_cast<int>(button.y + button.h * 0.5f));
+    check(runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, point), pressName);
+    check(runtime.handleMessage(window, WM_LBUTTONUP, 0, point), releaseName);
+  };
+  const int beforeFaster = speedCallbacks;
+  pressButton(layout.speedFasterButton, "pressing the faster speed button is consumed",
+    "releasing the faster speed button is consumed");
+  check(speedCallbacks == beforeFaster + 1,
+    "the faster speed button fires the speed callback once");
+  check(std::abs(speedValue - 2.0) < 1e-9,
+    "the faster speed button doubles the transport speed");
+  {
+    tf2::native::D2dWorkspaceInput input;
+    input.playbackSpeed = speedValue;
+    tf2::native::D2dWorkspaceModel model;
+    tf2::native::composeWorkspace(input, layout, model);
+    check(model.playbackSpeed == speedValue,
+      "the workspace readout carries the speed the callback requested");
+  }
+  speedControl.resetAccumulator();
+  const std::int32_t fastTicks = speedControl.advance(1.0);
+  check(fastTicks >= baselineTicks * 2 - 2 && fastTicks <= baselineTicks * 2 + 2,
+    "the faster button changes the playback clock, not just a field");
+
+  const int beforeSlower = speedCallbacks;
+  pressButton(layout.speedSlowerButton, "pressing the slower speed button is consumed",
+    "releasing the slower speed button is consumed");
+  check(speedCallbacks == beforeSlower + 1,
+    "the slower speed button fires the speed callback once");
+  check(std::abs(speedValue - 1.0) < 1e-9,
+    "the slower speed button halves the transport speed back to 1x");
+  speedControl.resetAccumulator();
+  const std::int32_t backTicks = speedControl.advance(1.0);
+  check(backTicks == baselineTicks,
+    "the slower button returns the playback clock to its baseline");
+
+  // The readout is text: a click there must not reach the transport.
+  const int beforeReadout = speedCallbacks;
+  const LPARAM readoutPoint = MAKELPARAM(
+    static_cast<int>(layout.speedReadout.x + layout.speedReadout.w * 0.5f),
+    static_cast<int>(layout.speedReadout.y + layout.speedReadout.h * 0.5f));
+  runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, readoutPoint);
+  runtime.handleMessage(window, WM_LBUTTONUP, 0, readoutPoint);
+  check(speedCallbacks == beforeReadout && std::abs(speedValue - 1.0) < 1e-9,
+    "a click on the speed readout leaves the transport alone");
+  DestroyWindow(window);
+}
+
 int main(int argc, char** argv) {
   bool selfTest = true;
   bool smoke = false;
@@ -1543,6 +1732,7 @@ int main(int argc, char** argv) {
     checkWorkspace();
     checkWorkspaceSplitterDrag();
     checkStartupMatchStatsToggle();
+    checkWorkspaceSpeedButtons();
     checkModeGating();
     if (g_failures == 0u) {
       std::cout << "SELFTEST=PASS checks=" << g_checks << "\n";
