@@ -17,9 +17,9 @@
 #      identical, and (when the product binary carries the wiring patch) both
 #      --gesture-layer off and the default produce those same pins.
 #   E. Mutations must go red: a wrong FLINCH region, an autokill that never
-#      fires, a flinch that ignores an active slot, and a no-clip gesture that
-#      starts anyway each make the self-test fail. Sources are restored
-#      byte-identically.
+#      fires, a flinch that ignores an active slot, a no-clip gesture that starts
+#      anyway, and an inverted crouch stance preference each make the self-test
+#      fail. Sources are restored byte-identically.
 #
 # The product captures need the shared host lock. Builds are not repeated here:
 #   bash build-target.sh animation_gesture_probe model_pose_probe tf2_demo_native
@@ -139,11 +139,16 @@ fi
 
 echo "=== E: mutations must go red ==="
 HEADER="$ROOT/native/include/animation_gesture.h"
+# T119: the action-clip picker lives in its own header, so a mutation there needs
+# the same backup/restore pair instead of a second gate script.
+MATCH_HEADER="$ROOT/native/include/animation_sequence_match.h"
 TMP_SRC="$OUT/mut-src"
 mkdir -p "$TMP_SRC"
 backup_header=$(mktemp "$OUT/gesture-header.XXXXXX")
 cp "$HEADER" "$backup_header"
-restore_sources() { cp "$backup_header" "$HEADER"; }
+backup_match=$(mktemp "$OUT/match-header.XXXXXX")
+cp "$MATCH_HEADER" "$backup_match"
+restore_sources() { cp "$backup_header" "$HEADER"; cp "$backup_match" "$MATCH_HEADER"; }
 _prev_trap=$(trap -p EXIT)
 if [ -n "$_prev_trap" ]; then
   _prev_action=${_prev_trap#trap -- }
@@ -156,10 +161,10 @@ else
   trap 'restore_sources' EXIT
 fi
 
-mutate_and_run() { # mutate_and_run <name> <sed-expr>
-  local name="$1" expr="$2"
+mutate_and_run() { # mutate_and_run <name> <sed-expr> [header]
+  local name="$1" expr="$2" target="${3:-$HEADER}"
   local exe="$OUT/mut-$name.exe" obj="$OUT/mut-$name.obj" log="$OUT/mut-$name.log"
-  sed -i "$expr" "$HEADER" || return 2
+  sed -i "$expr" "$target" || return 2
   (
     . "$ROOT/env-msvc.sh" || exit 3
     cd "$ROOT" || exit 3
@@ -187,7 +192,12 @@ m2=$(mutate_and_run autokill 's/tick - slot.startTick >= slot.durationTicks/tick
 m3=$(mutate_and_run flinch_block 's/&& gestureSlotActive(state, GestureSlot::Flinch, tick))/\&\& tick - state.slots[static_cast<std::size_t>(GestureSlot::Flinch)].startTick >= state.slots[static_cast<std::size_t>(GestureSlot::Flinch)].durationTicks)/')
 # M4: a gesture with no sequence is started instead of dropped.
 m4=$(mutate_and_run no_clip 's/if (sequence <= 0 || duration <= 0)/if (duration <= 0)/')
-for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4"; do
+# M5 (T119): the crouch stance term is inverted, so a ducked body is handed the
+# standing attack/reload clip again -- the 19.1 shape. It must go red through the
+# reload assertions: without the term the crouch reload ties the standing one and
+# the earlier index wins.
+m5=$(mutate_and_run crouch_score 's/if (sequenceLabelHasToken(label, "crouch")) score += 40;/if (sequenceLabelHasToken(label, "crouch")) score -= 40;/' "$MATCH_HEADER")
+for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4" "crouch_score:$m5"; do
   name=${pair%%:*}; rc=${pair#*:}
   if [ "$rc" != "0" ] && [ "$rc" != "2" ] && [ -n "$rc" ]; then
     say_ok "E mutation $name went red (rc=$rc)"
@@ -195,8 +205,8 @@ for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4"; d
     say_fail "E mutation $name did not go red (rc=${rc:-none})"
   fi
 done
-cmp -s "$backup_header" "$HEADER" \
-  && say_ok "E source restored byte-identically" || say_fail "E source not restored"
+cmp -s "$backup_header" "$HEADER" && cmp -s "$backup_match" "$MATCH_HEADER" \
+  && say_ok "E sources restored byte-identically" || say_fail "E source not restored"
 
 if [ "$SKIP_PINS" = "1" ]; then
   echo "=== D: SKIPPED (A12_SKIP_PINS=1) ==="
