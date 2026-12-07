@@ -696,6 +696,76 @@ inline GestureEventOutcome applyGestureEvent(GestureLayerState& state,
   return outcome;
 }
 
+// ---- the windup feed -------------------------------------------------------
+//
+// The event table cannot see a minigun spin-up: the server dispatches
+// ATTACK_PRE once from WindUp() ([S] tf_weapon_minigun.cpp:276) and then the
+// only signal that the body is still spinning up is the networked state
+// property m_iWeaponState == AC_STATE_STARTFIRING. This feed takes that boolean
+// from the caller's GestureContext and nothing else.
+//
+// It only ever touches the attack/reload slot, and when the context is not
+// winding up it is a no-op WITH a reason and without touching a counter or a
+// slot. That is the default-behaviour guarantee: a demo with no CTFMinigun
+// rows, or a body whose minigun is idle, produces exactly the layer state this
+// function's absence produced.
+//
+// While the windup is still reported the attack-pre clip is held: when its
+// cycle ends it restarts from the current tick, because one spoolup clip is
+// 16 frames (heavy-sequences.txt:140,145,149) and the windup outlasts it.
+struct GestureWindupOutcome {
+  bool applied = false;    // the slot was written
+  bool started = false;    // a new slot started
+  bool restarted = false;  // the same clip restarted after its cycle ended
+  bool replaced = false;   // a different activity was replaced
+  bool held = false;       // the clip is still in its first cycle
+  const char* reason = "no-windup";
+};
+
+inline GestureWindupOutcome applyGestureWindup(GestureLayerState& state,
+    std::int32_t tick, const GestureContext& context, const GestureClipInfo& clip) {
+  GestureWindupOutcome outcome;
+  if (!context.minigun) return outcome;
+  if (clip.sequence < 0) {
+    outcome.reason = "no-clip";
+    return outcome;
+  }
+  const std::size_t index = static_cast<std::size_t>(GestureSlot::AttackAndReload);
+  GestureSlotState& slot = state.slots[index];
+  const bool sameClip = slot.active && slot.activity == GestureActivity::AttackPre
+    && slot.sequence == clip.sequence;
+  if (sameClip) {
+    if (clip.durationTicks > 0 && tick - slot.startTick >= clip.durationTicks) {
+      slot.startTick = tick;
+      slot.durationTicks = clip.durationTicks;
+      slot.stance = context.stance();
+      slot.autoKill = true;
+      ++slot.restarts;
+      outcome.applied = true;
+      outcome.restarted = true;
+      outcome.reason = "windup-restart";
+      return outcome;
+    }
+    outcome.held = true;
+    outcome.reason = "windup-hold";
+    return outcome;
+  }
+  const bool replacing = slot.active;
+  slot.active = true;
+  slot.activity = GestureActivity::AttackPre;
+  slot.stance = context.stance();
+  slot.sequence = clip.sequence;
+  slot.startTick = tick;
+  slot.durationTicks = clip.durationTicks;
+  slot.autoKill = true;
+  ++slot.starts;
+  outcome.applied = true;
+  outcome.started = !replacing;
+  outcome.replaced = replacing;
+  outcome.reason = replacing ? "windup-replace" : "windup-start";
+  return outcome;
+}
+
 struct GestureSlotReading {
   bool active = false;
   GestureActivity activity = GestureActivity::None;

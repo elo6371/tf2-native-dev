@@ -108,9 +108,10 @@ int main() {
     "CTFPlayer",
     "CWeaponMedigun",
     "CTFFlameThrower",
+    "CTFMinigun",
   };
 
-  std::vector<tf2::native::EntityState> states(12);
+  std::vector<tf2::native::EntityState> states(14);
   // Entity 1: RED Medic
   states[1].classId = 0;
   setVecProp(states[1], "m_vecOrigin", 100.0f, 200.0f, 300.0f);
@@ -121,6 +122,7 @@ int main() {
   states[2].classId = 0;
   setVecProp(states[2], "m_vecOrigin", 240.0f, 200.0f, 300.0f);
   setIntProp(states[2], "m_iTeamNum", 2);
+  setIntProp(states[2], "m_hActiveWeapon", 13);
 
   // Entity 3: BLU Pyro (firing flamethrower)
   states[3].classId = 0;
@@ -141,6 +143,18 @@ int main() {
   setIntProp(states[6], "m_hOwnerEntity", 3);
   setIntProp(states[6], "m_iWeaponState", 2);
 
+  // Entity 13: CTFMinigun held by Heavy 2, spinning up (m_iWeaponState=1,
+  // AC_STATE_STARTFIRING per [S] tf_weapon_minigun.h:27-35).
+  states[13].classId = 3;
+  setIntProp(states[13], "m_hOwnerEntity", 2);
+  setIntProp(states[13], "m_iWeaponState", 1);
+
+  // Entity 14: an idle minigun owned by Pyro 3, who is holding a flamethrower:
+  // it must be read, and must not be attributed.
+  states[14].classId = 3;
+  setIntProp(states[14], "m_hOwnerEntity", 3);
+  setIntProp(states[14], "m_iWeaponState", 0);
+
   const tf2::native::GameplayFxReading reading = tf2::native::readGameplayFx(
     states, summary, 500, tf2::native::FxUberSource::Medigun);
   check(reading.players.size() == 3 && reading.mediguns.size() == 1
@@ -149,6 +163,23 @@ int main() {
   check(reading.healingBeams == 1 && reading.chargesReleased == 1
       && reading.flamesFiring == 1 && reading.uberPlayers == 2,
     "read-beam-flame-uber");
+
+  check(reading.miniguns.size() == 2 && reading.minigunWindups == 1,
+    "read-minigun-windup");
+  {
+    const tf2::native::FxPlayer* heavy = reading.player(2);
+    const tf2::native::FxMinigun* held = reading.minigunForPlayer(2);
+    check(heavy != nullptr && heavy->minigunWindup && held != nullptr
+        && held->windingUp() && held->ownerActive,
+      "minigun-windup-attributed");
+  }
+  {
+    const tf2::native::FxPlayer* pyro = reading.player(3);
+    const tf2::native::FxMinigun* other = reading.minigunForPlayer(3);
+    check(pyro != nullptr && !pyro->minigunWindup && other != nullptr
+        && !other->windingUp(),
+      "minigun-idle-read-but-not-attributed");
+  }
 
   tf2::native::FxBuildOptions allOpts;
   allOpts.beam = true;
@@ -366,6 +397,12 @@ run_probe_mutation "m1-drop-m_bHealing" \
 run_probe_mutation "m2-drop-m_iWeaponState" \
   'if (readInt(state, "m_iWeaponState", value)) gun.weaponState = value;' \
   'if (readInt(state, "m_iWeaponState", value)) gun.weaponState = 0; (void)value;'
+
+# m4 (\u00a719.3): the CTFMinigun branch stops publishing its state, so the windup
+# never reaches the player flag. The probe's read-minigun-windup assertion goes red.
+run_probe_mutation "m4-drop-minigun-m_iWeaponState" \
+  '        gun.hasWeaponState = true;' \
+  '        gun.hasWeaponState = false;'
 
 if [ "$SKIP_PRODUCT" != "1" ] && [ -x "$PRODUCT" ]; then
   if patch_file "$RENDERER_OVERLAY_CPP" \

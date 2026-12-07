@@ -539,6 +539,71 @@ void voiceCommandGuard() {
   check(accepted.accepted, "voice command accepted while slot idle");
 }
 
+void windupFeed() {
+  GestureContext idle;
+  const GestureClipInfo spoolup = clip(7, 16);
+  GestureLayerState state;
+  const GestureWindupOutcome noWindup = applyGestureWindup(state, 100, idle, spoolup);
+  check(!noWindup.applied && std::string(noWindup.reason) == "no-windup",
+    "windup: a body that is not winding up is a no-op", noWindup.reason);
+  check(state.eventsSeen == 0 && state.eventsAccepted == 0 && state.eventsIgnored == 0
+      && state.flinchBlocked == 0 && state.noClip == 0,
+    "windup: the no-windup path touches no event counter");
+  check(!state.slots[static_cast<std::size_t>(GestureSlot::AttackAndReload)].active,
+    "windup: the no-windup path starts no slot");
+
+  GestureContext heavy;
+  heavy.minigun = true;
+  heavy.ducked = true;
+  const GestureWindupOutcome start = applyGestureWindup(state, 100, heavy, spoolup);
+  const GestureSlotState& slot = state.slots[static_cast<std::size_t>(GestureSlot::AttackAndReload)];
+  check(start.applied && start.started, "windup: the minigun starts the attack-pre slot", start.reason);
+  check(slot.active && slot.activity == GestureActivity::AttackPre && slot.sequence == 7
+      && slot.durationTicks == 16, "windup: the slot holds the spoolup clip");
+  check(slot.stance == GestureStance::Crouch && slot.autoKill,
+    "windup: the slot takes the context stance and autokills");
+
+  const GestureWindupOutcome hold = applyGestureWindup(state, 101, heavy, spoolup);
+  check(!hold.started && hold.held && slot.starts == 1,
+    "windup: a later tick inside the cycle only holds", hold.reason);
+
+  const GestureWindupOutcome again = applyGestureWindup(state, 116, heavy, spoolup);
+  check(again.restarted && slot.starts == 1 && slot.restarts == 1 && slot.startTick == 116,
+    "windup: the clip restarts when its cycle ends", again.reason);
+  check(advanceGestureLayer(state, 120).slots[static_cast<std::size_t>(GestureSlot::AttackAndReload)].active,
+    "windup: the restarted clip is still on screen");
+
+  GestureContext after;
+  const GestureWindupOutcome stop = applyGestureWindup(state, 132, after, spoolup);
+  check(!stop.applied && std::string(stop.reason) == "no-windup",
+    "windup: the state going idle is again a no-op", stop.reason);
+  check(!advanceGestureLayer(state, 133).slots[static_cast<std::size_t>(GestureSlot::AttackAndReload)].active,
+    "windup: the held clip is retired by autokill after the windup ends");
+
+  GestureContext swim;
+  swim.minigun = true;
+  swim.swimming = true;
+  GestureLayerState swimState;
+  applyGestureWindup(swimState, 10, swim, spoolup);
+  check(swimState.slots[static_cast<std::size_t>(GestureSlot::AttackAndReload)].stance
+      == GestureStance::Swim, "windup: the stance is the context's, swim over crouch");
+
+  GestureContext minigunOnly;
+  minigunOnly.minigun = true;
+  GestureLayerState noClipState;
+  const GestureWindupOutcome noClip = applyGestureWindup(noClipState, 10, minigunOnly, clip(-1, 16));
+  check(!noClip.applied && std::string(noClip.reason) == "no-clip"
+      && !noClipState.slots[static_cast<std::size_t>(GestureSlot::AttackAndReload)].active,
+    "windup: a model without a spoolup clip starts nothing", noClip.reason);
+
+  GestureLayerState swapState;
+  applyGestureEvent(swapState, 10, kAnimEventAttackPrimary, minigunOnly, clip(3, 20));
+  const GestureWindupOutcome swap = applyGestureWindup(swapState, 11, minigunOnly, spoolup);
+  check(swap.replaced && swapState.slots[static_cast<std::size_t>(GestureSlot::AttackAndReload)].activity
+      == GestureActivity::AttackPre, "windup: a live attack is replaced by the windup", swap.reason);
+  check(swapState.eventsSeen == 1, "windup: the feed does not count as a TE event");
+}
+
 void topPriority() {
   GestureLayerState state;
   GestureContext ctx;
@@ -586,6 +651,7 @@ int main() {
   noClipDrops();
   flinchRules();
   autoKillFlags();
+  windupFeed();
   spawnClears();
   voiceCommandGuard();
   topPriority();
