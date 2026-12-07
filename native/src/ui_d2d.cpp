@@ -235,8 +235,9 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
   layout.selectedTitle = place(origin, scale, 488.0f, 96.0f, 428.0f, 36.0f);
   layout.statusPanel = place(origin, scale, 488.0f, 214.0f, 428.0f, 176.0f);
   layout.progressBar = place(origin, scale, 504.0f, 356.0f, 396.0f, 8.0f);
-  layout.playDemoButton = place(origin, scale, 504.0f, 311.0f, 148.0f, 34.0f);
-  layout.analyzeMatchButton = place(origin, scale, 666.0f, 311.0f, 234.0f, 34.0f);
+  layout.analyzeDemoButton = place(origin, scale, 504.0f, 311.0f, 118.0f, 34.0f);
+  layout.playDemoButton = place(origin, scale, 632.0f, 311.0f, 118.0f, 34.0f);
+  layout.analyzeMatchButton = place(origin, scale, 760.0f, 311.0f, 140.0f, 34.0f);
   layout.anomalyPanel = place(origin, scale, 488.0f, 402.0f, 428.0f, 188.0f);
   layout.anomalyTitle = place(origin, scale, 504.0f, 410.0f, 396.0f, 18.0f);
   layout.anomalySummary = place(origin, scale, 504.0f, 432.0f, 396.0f, 18.0f);
@@ -268,7 +269,9 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
     && layout.selectedTitle.inside(layout.rightColumn)
     && layout.statusPanel.inside(layout.rightColumn)
     && layout.progressBar.inside(layout.statusPanel)
+    && layout.analyzeDemoButton.inside(layout.statusPanel)
     && layout.playDemoButton.inside(layout.statusPanel)
+    && layout.analyzeMatchButton.inside(layout.statusPanel)
     && layout.anomalyPanel.inside(layout.rightColumn)
     && layout.anomalyTitle.inside(layout.anomalyPanel)
     && layout.anomalySummary.inside(layout.anomalyPanel)
@@ -434,6 +437,13 @@ StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent) {
   view.pathLine = L"文件    " + (fileName.empty() ? std::wstring(L"—") : fileName);
 
   view.status = buildStartupStatus(snapshot);
+  const bool hasSelectedRecent = selected >= 0
+    && view.recent[static_cast<std::size_t>(selected)].exists;
+  const bool analyzingNow = snapshot.importStatus == ImportStatus::ReadingHeader
+    || snapshot.importStatus == ImportStatus::Indexing
+    || snapshot.importStatus == ImportStatus::CancelRequested;
+  view.canAnalyzeDemo = !analyzingNow && !snapshot.preparingPlayback
+    && (hasDemo || hasSelectedRecent);
   view.canPlayDemo = hasDemo && !snapshot.preparingPlayback && snapshot.screen != UiScreen::Error;
   if (view.status.error.empty() && !snapshot.error.empty()) {
     view.status.error = widenUtf8(snapshot.error);
@@ -1616,8 +1626,8 @@ struct D2dShellRuntime::Impl {
     text(FontSlot::Title, view.selectedTitle, layout.selectedTitle,
       UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
     {
-      float y = layout.selectedTitle.bottom() + 8.0f * scale;
-      const float rowHeight = 20.0f * scale;
+      float y = layout.selectedTitle.bottom() + 6.0f * scale;
+      const float rowHeight = 18.0f * scale;
       for (const std::wstring* lineText : {&view.mapLine, &view.typeLine,
           &view.lengthLine, &view.pathLine}) {
         text(FontSlot::Small, *lineText,
@@ -1673,6 +1683,17 @@ struct D2dShellRuntime::Impl {
         layout.statusPanel.w - 32.0f * scale, 18.0f * scale};
       text(FontSlot::Small, view.status.error, errorRect, UiPalette::Bad,
         DWRITE_TEXT_ALIGNMENT_LEADING);
+    }
+    if (callbacks.analyzeDemo) {
+      const bool ready = view.canAnalyzeDemo;
+      const UiPalette bg = !ready ? UiPalette::Line
+        : (state.pressAnalyzeDemo ? UiPalette::Highlight
+          : (view.hasAnalysis ? UiPalette::Highlight : UiPalette::Accent));
+      const UiPalette fg = !ready ? UiPalette::Muted
+        : ((view.hasAnalysis || state.pressAnalyzeDemo) ? UiPalette::Text : UiPalette::Background);
+      fill(layout.analyzeDemoButton, bg);
+      text(FontSlot::Label, L"分析 Demo", layout.analyzeDemoButton,
+        fg, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (callbacks.playDemo) {
       const bool ready = view.canPlayDemo && view.hasAnalysis;
@@ -2509,6 +2530,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
   const auto anomalyHit = [&]() {
     return hitTestAnomalyPanel(layout, shownRows, impl_->anomalyScroll, x, y);
   };
+  const bool analyzeAvailable = view.canAnalyzeDemo && impl_->callbacks.analyzeDemo;
   const bool playAvailable = view.canPlayDemo && impl_->callbacks.playDemo;
   const auto enterWorkspace = [&]() {
     if (!playAvailable || !impl_->callbacks.playDemo(impl_->callbacks.user)) return false;
@@ -2582,6 +2604,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
       const AnomalyPanelHit panel = anomalyHit();
       impl_->interaction.pressOpen = hit.kind == StartupHitKind::OpenButton;
+      impl_->interaction.pressAnalyzeDemo = analyzeAvailable && layout.analyzeDemoButton.contains(x, y);
       impl_->interaction.pressPlayDemo = playAvailable && layout.playDemoButton.contains(x, y);
       impl_->interaction.pressRecent =
         hit.kind == StartupHitKind::RecentRow ? hit.index : -1;
@@ -2601,17 +2624,23 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
       const AnomalyPanelHit panel = anomalyHit();
       const bool pressedOpen = impl_->interaction.pressOpen;
+      const bool pressedAnalyzeDemo = impl_->interaction.pressAnalyzeDemo;
       const bool pressedPlayDemo = impl_->interaction.pressPlayDemo;
       const int pressedRecent = impl_->interaction.pressRecent;
       const int pressedRow = impl_->interaction.pressAnomalyRow;
       const int pressedFilter = impl_->interaction.pressFilter;
       impl_->interaction.pressOpen = false;
+      impl_->interaction.pressAnalyzeDemo = false;
       impl_->interaction.pressPlayDemo = false;
       impl_->interaction.pressRecent = -1;
       impl_->interaction.pressAnomalyRow = -1;
       impl_->interaction.pressFilter = -1;
       ReleaseCapture();
       InvalidateRect(window, nullptr, FALSE);
+      if (pressedAnalyzeDemo && layout.analyzeDemoButton.contains(x, y) && analyzeAvailable) {
+        impl_->callbacks.analyzeDemo(impl_->callbacks.user, view.selectedRecent);
+        return true;
+      }
       if (layout.analyzeMatchButton.contains(x, y) && impl_->callbacks.toggleMatchAnalysis) {
         impl_->callbacks.toggleMatchAnalysis(impl_->callbacks.user);
         return true;
@@ -2661,6 +2690,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     }
     case WM_CAPTURECHANGED:
       impl_->interaction.pressOpen = false;
+      impl_->interaction.pressAnalyzeDemo = false;
       impl_->interaction.pressPlayDemo = false;
       impl_->interaction.pressRecent = -1;
       impl_->interaction.pressAnomalyRow = -1;

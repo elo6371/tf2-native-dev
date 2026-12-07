@@ -155,6 +155,7 @@ struct StartupLayout {
   UiRectF selectedTitle;
   UiRectF statusPanel;
   UiRectF progressBar;
+  UiRectF analyzeDemoButton;
   UiRectF playDemoButton;
   UiRectF analyzeMatchButton;
   UiRectF anomalyPanel;
@@ -209,6 +210,7 @@ StartupStatus buildStartupStatus(const UiSnapshot& snapshot);
 std::wstring buildIntegrityLine(const UiSnapshot& snapshot);
 
 struct StartupView {
+  bool canAnalyzeDemo = false;
   bool canPlayDemo = false;
   bool analyzeMatch = false;
   std::wstring brand;
@@ -507,6 +509,7 @@ struct StartupInteraction {
   int pressAnomalyRow = -1;
   int hoverFilter = -1;   // index into AnomalyFilter order
   int pressFilter = -1;
+  bool pressAnalyzeDemo = false;
   bool pressPlayDemo = false;
 };
 
@@ -521,6 +524,7 @@ struct D2dRuntimeCallbacks {
   void (*openFile)(void* user) = nullptr;
   void (*openRecent)(void* user, std::size_t index) = nullptr;
   void (*selectRecent)(void* user, std::size_t index) = nullptr;
+  void (*analyzeDemo)(void* user, int selectedRecent) = nullptr;
   void (*toggleMatchAnalysis)(void* user) = nullptr;
   const DemoMatchStats* (*matchStats)(void* user) = nullptr;
   void (*cancelImport)(void* user) = nullptr;

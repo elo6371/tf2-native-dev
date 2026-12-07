@@ -3095,6 +3095,30 @@ void d2dSelectRecentCallback(void*, std::size_t index) {
   g_launcherImport.load = LauncherLoad::Selected;
 }
 
+void d2dAnalyzeDemoCallback(void*, int selectedRecent) {
+  if (!g_nativeUi || g_launcherImport.load == LauncherLoad::Analyzing
+      || g_launcherImport.load == LauncherLoad::Preparing) {
+    return;
+  }
+  std::filesystem::path target;
+  if (g_launcherImport.load == LauncherLoad::Selected || g_launcherImport.load == LauncherLoad::Results) {
+    target = g_launcherImport.demo;
+  } else if (selectedRecent >= 0) {
+    const auto& recent = g_nativeUi->settings().recentDemos;
+    if (static_cast<std::size_t>(selectedRecent) < recent.size()) {
+      target = recent[static_cast<std::size_t>(selectedRecent)];
+    }
+  }
+  if (target.empty()) {
+    d2dOpenFileCallback(nullptr);
+    return;
+  }
+  if (g_launcherImport.load == LauncherLoad::Results && target == g_launcherImport.demo) {
+    g_launcherImport.load = LauncherLoad::Selected;
+  }
+  (void)d2dOpenDemoPath(target);
+}
+
 bool d2dPlayDemoCallback(void*) {
   if (g_launcherImport.load == LauncherLoad::Selected || g_launcherImport.load == LauncherLoad::Analyzing) {
     if (g_launcherImport.skipAnalysis) return false;
@@ -5304,6 +5328,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     callbacks.openFile = &d2dOpenFileCallback;
     callbacks.openRecent = &d2dOpenRecentCallback;
     callbacks.selectRecent = &d2dSelectRecentCallback;
+    callbacks.analyzeDemo = &d2dAnalyzeDemoCallback;
     callbacks.toggleMatchAnalysis = [](void*) {
       if (g_launcherImport.load == LauncherLoad::Preparing) return;
       g_launcherImport.analyzeMatch = !g_launcherImport.analyzeMatch;
