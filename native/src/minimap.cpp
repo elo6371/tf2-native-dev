@@ -35,10 +35,13 @@ MinimapProjection makeMinimapProjection(const MinimapBounds& bounds, float zoom,
   const float spanY = bounds.maxY - bounds.minY;
   const float scaleX = static_cast<float>(bounds.pixelWidth) / spanX;
   const float scaleY = static_cast<float>(bounds.pixelHeight) / spanY;
-  // Equal aspect is part of the contract, not a convenience: the smaller of the
-  // two fits the whole world rectangle inside the bitmap, and the unused axis is
-  // split evenly by the centering term below.
-  const float scale = std::min(scaleX, scaleY) * zoom;
+  // Equal aspect is part of the contract, not a convenience: both axes scale by
+  // the same factor so the world rectangle is not distorted. T-125: the LARGER of
+  // the two, so the bitmap is covered instead of contained -- the smaller factor
+  // fits the whole rectangle inside and leaves the unused axis as a letterbox band.
+  // The centering term below still splits the (possibly negative, i.e. cropped)
+  // remainder evenly, which is what keeps the crop centred.
+  const float scale = std::max(scaleX, scaleY) * zoom;
   if (!(scale > 0.0f) || !std::isfinite(scale)) {
     return projection;
   }

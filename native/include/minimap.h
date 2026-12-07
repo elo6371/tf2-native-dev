@@ -325,11 +325,21 @@ inline MinimapBounds minimapBoundsForRow(const MinimapMapRow& row, int pixelWidt
   return bounds;
 }
 
-// Equal-aspect, centred, unzoomed: exactly makeMinimapProjection(bounds, 1, 0, 0),
+// Cover, centred, unzoomed: exactly makeMinimapProjection(bounds, 1, 0, 0),
 // restated as an inline because the product does not link src/minimap.cpp. The
 // gate recomputes this from the table in Python and compares it with the published
 // scale/offsetX/offsetY and with the pixels, so the two copies cannot drift apart
 // without a red frame.
+//
+// T-125: the LARGER of the two scales. A panel filled with the smaller one fits the
+// whole world rectangle inside the square and leaves the unused axis as bands of
+// solid kMinimapBackgroundColour -- the "black bars" a reader sees at the top and
+// bottom (or left and right) of every non-square map. Cover scales the world until
+// the panel is full, and the centring terms below stay as they are, so the overflow
+// (contentWidth > width or contentHeight > height, hence a negative half-offset) is
+// a centred crop rather than a letterbox. The linework mask and the marker cull are
+// both bounded by the panel, so the part that hangs over the edge is clipped where
+// it is built and never paints on the world.
 inline MinimapProjection minimapPanelProjection(const MinimapBounds& bounds) {
   MinimapProjection projection;
   if (!bounds.valid) return projection;
@@ -339,7 +349,7 @@ inline MinimapProjection minimapPanelProjection(const MinimapBounds& bounds) {
   const float height = static_cast<float>(bounds.pixelHeight);
   const float scaleX = width / spanX;
   const float scaleY = height / spanY;
-  const float scale = scaleX < scaleY ? scaleX : scaleY;
+  const float scale = scaleX > scaleY ? scaleX : scaleY;
   projection.scale = scale;
   projection.offsetX = (width - spanX * scale) * 0.5f - bounds.minX * scale;
   projection.offsetY = (height - spanY * scale) * 0.5f + bounds.maxY * scale;

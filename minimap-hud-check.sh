@@ -148,6 +148,11 @@ fi
 # koth_bagel_rc13 is NOT koth_bagel_rc11: it is a different BSP, its bounds were
 # never measured, and that is A11's whole point.
 DEMO_UNLISTED="D:/TF2_Demo_Player/testdata/demos/4a9bfb9276509d0ec5f5fdc722a95b17_match-20260927-0239-koth_bagel_rc13.dem"
+# T-125 §21: koth_bagel_rc11 is the non-square fixture. 8512 x 5888 world units in a
+# 160 px square panel: a contain fit leaves 24.6 px bands top and bottom -- the black
+# bars -- and the cover scale is 45% larger, so A13 can tell the two fits apart. Same
+# recording the gameplay-fx and grenade-barrel gates already use.
+DEMO_BAGEL="D:/TF2_Demo_Player/testdata/demos/dfbce608c80a4d72a390c70c597f0377_match-20261101-1959-koth_bagel_rc11.dem"
 # x y z pitch yaw: the eye is world (0,-2048); with yaw 33 that is 16 px from the
 # nearest cap, so a ring and the viewer dot cannot be confused for one another, and
 # the three arrow dots ahead land on background.
@@ -181,7 +186,7 @@ AUDIO_DEVICE=6
 FIXTURE_SETTINGS="native/tests/fixtures/gate-settings.ini"
 RUN_TAG="$(date +%Y%m%d%H%M%S)-$$"
 
-SECTIONS="1,2,3,4,5,6,7,8,9,10,11,12"
+SECTIONS="1,2,3,4,5,6,7,8,9,10,11,12,13"
 MUTATION=0
 SELFTEST_PIXELS=0
 PRINT_OUT=0
@@ -254,6 +259,15 @@ MARGIN_BOTTOM = 4
 # from native/include/minimap.h: a gate that trusted the product's table would
 # agree with any transposition made consistently in both.
 MAPS = {
+  # T-125 §21: koth_bagel_rc11 is the strongly non-square entry (8512 x 5888 world
+  # units for a 160 px square panel). A contain fit leaves ~24.6 px bands at the top
+  # and bottom of the panel -- those bands ARE the reported black bars -- and its
+  # cover scale (0.027174) is 45% larger than the contain scale (0.018797). That gap
+  # is what lets A13 tell the two rules apart, which the square maps cannot: on
+  # pl_upward_f12 (7168 x 7168) cover == contain by construction.
+  "koth_bagel_rc11": dict(
+    bounds=(-4256.0, -2816.0, 4256.0, 3072.0),
+    points=[]),
   "pl_upward_f12": dict(
     bounds=(-3072.0, -4096.0, 4096.0, 3072.0),
     points=[("cap_1", 1, 0, 1024.0, -1536.0),
@@ -326,15 +340,32 @@ def classify(c):
 def panel_rect(w, h):
     return (w - INSET - MARGIN - PANEL, INSET + MARGIN, PANEL, PANEL)
 
-# The projection the panel must use: equal aspect, centred, y flipped. Written out
-# here in full rather than imported, so A3/A5 compare two independent computations.
-def projection(bounds, size=PANEL):
+# The projection the panel must use: COVER, centred, y flipped. Written out here in
+# full rather than imported, so A5/A13 compare two independent computations.
+#
+# T-125 §21: this used to be `min(...)` -- a contain fit. Contain fits the WHOLE map
+# inside the panel and leaves the leftover axis as bands of the panel's own
+# near-black background, which is exactly the "black bars" a user sees on a map
+# whose world bounds are not square. The panel now uses the LARGER scale: the map
+# covers the panel and the overflow is cropped. `contain_projection` is kept beside
+# it because A13 asserts the published fit is the cover one and NOT this; a gate
+# that recomputed only one rule could not tell the two apart.
+def projection(bounds, pw=PANEL, ph=PANEL):
     minx, miny, maxx, maxy = bounds
     spanx = maxx - minx
     spany = maxy - miny
-    scale = min(size / spanx, size / spany)
-    offx = (size - spanx * scale) / 2.0 - minx * scale
-    offy = (size - spany * scale) / 2.0 + maxy * scale
+    scale = max(pw / spanx, ph / spany)
+    offx = (pw - spanx * scale) / 2.0 - minx * scale
+    offy = (ph - spany * scale) / 2.0 + maxy * scale
+    return scale, offx, offy
+
+def contain_projection(bounds, pw=PANEL, ph=PANEL):
+    minx, miny, maxx, maxy = bounds
+    spanx = maxx - minx
+    spany = maxy - miny
+    scale = min(pw / spanx, ph / spany)
+    offx = (pw - spanx * scale) / 2.0 - minx * scale
+    offy = (ph - spany * scale) / 2.0 + maxy * scale
     return scale, offx, offy
 
 def project(p, scale, offx, offy, flip=True):
@@ -450,6 +481,47 @@ def cmd_viewer(path, mapname, eyex, eyey, yaw):
         print("ARROWBACK step=%.1f px=%.4f py=%.4f green3=%d" % (
               step, px - step * fx, py - step * fy, count(behind, "viewer")))
 
+def cmd_fit(path, mapname):
+    # T-125 §21. Recomputes BOTH fit rules from the map table above (never from the
+    # product) and prints both, so the caller can assert the published fit is the
+    # cover one and not the contain one. The band below is defined by the CONTAIN
+    # rule on purpose: the region must not move when the product changes its fit,
+    # otherwise the before/after comparison is against a moving target.
+    w, h, rows = read_bmp(path)
+    x0, y0, pw, ph = panel_rect(w, h)
+    bounds = MAPS[mapname]["bounds"]
+    minx, miny, maxx, maxy = bounds
+    scale, offx, offy = projection(bounds, pw, ph)
+    cscale, coffx, coffy = contain_projection(bounds, pw, ph)
+    print("FIT map=%s pw=%d ph=%d" % (mapname, pw, ph))
+    print("FITCOVER scale=%.9f offx=%.6f offy=%.6f" % (scale, offx, offy))
+    print("FITCONTAIN scale=%.9f offx=%.6f offy=%.6f" % (cscale, coffx, coffy))
+    top_row = int(math.floor(coffy - maxy * cscale))
+    bottom_row = int(math.ceil(coffy - miny * cscale))
+    left_col = int(math.floor(coffx + minx * cscale))
+    right_col = int(math.ceil(coffx + maxx * cscale))
+    counts = {}
+    pixels = 0
+    for y in range(2, ph - 2):
+        if not (y < top_row or y >= bottom_row):
+            continue
+        for x in range(2, pw - 2):
+            k = classify(rgb(rows, w, h, x0 + x, y0 + y))
+            counts[k] = counts.get(k, 0) + 1
+            pixels += 1
+    for x in range(2, pw - 2):
+        if not (x < left_col or x >= right_col):
+            continue
+        for y in range(2, ph - 2):
+            k = classify(rgb(rows, w, h, x0 + x, y0 + y))
+            counts[k] = counts.get(k, 0) + 1
+            pixels += 1
+    bg = count(counts, "bg")
+    painted = pixels - bg
+    print("FITBAND top=%d bottom=%d left=%d right=%d pixels=%d bg=%d painted=%d"
+          " painted_pct=%.2f" % (top_row, bottom_row, left_col, right_col, pixels,
+                                 bg, painted, 100.0 * painted / pixels if pixels else 0.0))
+
 def cmd_selftest():
     # Synthesise two frames that follow the same drawing rules as the product and
     # check that this analyzer says the right thing about each. No product, no
@@ -519,6 +591,8 @@ if __name__ == "__main__":
         cmd_rings(sys.argv[2], sys.argv[3])
     elif command == "viewer":
         cmd_viewer(sys.argv[2], sys.argv[3], float(sys.argv[4]), float(sys.argv[5]), float(sys.argv[6]))
+    elif command == "fit":
+        cmd_fit(sys.argv[2], sys.argv[3])
     elif command == "selftest":
         cmd_selftest()
     else:
@@ -554,6 +628,15 @@ assert_le() {
   if [ -n "$2" ] && [ "$2" -le "$3" ] 2>/dev/null; then pass "$1 = $2 (<= $3)";
   else fail_one "$1 = $(val "$2"), expected <= $3"; fi
 }
+# assert_ge_float <what> <got> <want>: the >= form for a measurement that is not an
+# integer (a scale gap, a percentage). assert_ge compares with "test -ge", which a
+# decimal string fails without printing anything: 0.008377 "is not >= 0.008" as far
+# as bash is concerned. Anything judged against a recomputed float uses this one.
+assert_ge_float() {
+  if [ -n "$2" ] && awk -v a="$2" -v b="$3" 'BEGIN { exit !(a + 0 >= b + 0) }'; then
+    pass "$1 = $2 (>= $3)";
+  else fail_one "$1 = $(val "$2"), expected >= $3"; fi
+}
 assert_close() { # assert_close <what> <got> <want> <tol>
   local got="$2" want="$3" tol="$4"
   if [ -n "$got" ] && awk -v a="$got" -v b="$want" -v t="$tol" \
@@ -574,6 +657,10 @@ field_of() { printf '%s\n' "$1" | sed -n "s/.*[[:space:]]$2=\([^[:space:]]*\).*/
 minimap_line() { trace_tail "$1" "minimap: hud state="; }
 cp_line() { grep -a "minimap: cp name=$2 " "$1" 2>/dev/null | tail -n 1; }
 capture_dims() { trace_tail "$1" "capture: frame width=" | grep -oE 'width=[0-9]+ height=[0-9]+' | sed 's/width=//; s/ height=/x/'; }
+# The size the panes were actually drawn at. The capture writes the frame, and the
+# frame is this, not the window's client area: the workspace shell keeps a strip of
+# the client for its toolbar and status bar.
+pane_viewport() { trace_tail "$1" "pane: draw=" | sed -n 's/.* viewport=\([0-9]*x[0-9]*\).*/\1/p'; }
 
 run_python() { "$PY" "$ANALYZER" "$@"; }
 
@@ -625,15 +712,26 @@ run_capture() { # run_capture <name> [extra args...]
 # are both the product's own readings; nothing here assumes a DPI.
 section_a0() {
   echo "== A0  every capture is the size its window was created at"
-  local name trace created captured pinned first=""
-  for name in on offbase sunshine yawback unlisted unlisted_off; do
+  local name trace created captured viewport pinned strip ch vh first=""
+  for name in on offbase sunshine yawback unlisted unlisted_off bagel; do
     trace="$SCRATCH/$name.trace"
     [ -f "$trace" ] || continue
     created="$(trace_tail "$trace" "window: created " | sed -n 's/.* client=\([0-9]*x[0-9]*\).*/\1/p')"
     pinned="$(trace_tail "$trace" "window: created " | sed -n 's/.* pinned=\([0-9]*\).*/\1/p')"
     captured="$(capture_dims "$trace")"
+    viewport="$(pane_viewport "$trace")"
     assert_eq "$name: the window size was pinned" "$pinned" 1
-    assert_eq "$name: captured at the created client size" "$captured" "$(val "$created")"
+    # The capture writes the frame the panes were drawn into, which is the client
+    # area minus the workspace shell's strip (toolbar + status bar). Both numbers
+    # are the product's own readings and both are asserted: the first is the one
+    # the pixel sections depend on, the second names where the rest of the client
+    # went instead of leaving a 20 px hole unexplained. Measured on the bagel run
+    # 2026-12-07: created client=1264x681, pane viewport=1264x661, statusbar=1.
+    assert_eq "$name: captured at the pane viewport size" "$captured" "$(val "$viewport")"
+    strip=0
+    trace_tail "$trace" "ui: shell active=1" | grep -q 'statusbar=1' && strip=20
+    ch="${created#*x}"; vh="${captured#*x}"
+    assert_eq "$name: the frame is the created client minus the shell strip" "$((ch - strip))" "$vh"
     if [ -z "$first" ]; then first="$captured"; else
       assert_eq "$name: same frame size as the first run" "$captured" "$(val "$first")"
     fi
@@ -1017,7 +1115,68 @@ pixel_selftest() {
   return 1
 }
 
-# ---- A12: four injected defects, each must turn the gate red --------------
+# ---- A13: the map covers the panel, it does not letterbox inside it --------
+# T-125 §21. `minimapPanelProjection` used to fit with min(scaleX, scaleY) -- contain.
+# On a map whose world bounds are not square the leftover axis becomes a band of the
+# panel's near-black background: the black bars. koth_bagel_rc11 (8512 x 5888) is the
+# strongly non-square tabulated map this tree has a demo for: contain leaves ~24.6 px
+# bands top and bottom, cover fills them and crops the sides instead.
+#
+# Two independent claims, because either alone can be satisfied by a gate that
+# learned nothing:
+#   A13a ARITHMETIC -- the scale/offsets the product PUBLISHED are the cover fit and
+#        are NOT the contain fit (the two scales differ by 45%, four orders of
+#        magnitude more than the trace's 1e-6 print precision).
+#   A13b PIXELS -- the region a contain fit left empty is painted. Under contain every
+#        pixel of those bands is outside the map's world rectangle and therefore the
+#        panel background by construction, so reverting to min drives painted_pct to 0.
+section_a13() {
+  want 13 || return 0
+  echo "== A13  the fit is cover: no letterbox bands on a non-square map"
+  local line fit pscale poffx poffy scale offx offy cscale gap band view green5
+  line="$(minimap_line "$SCRATCH/bagel.trace")"
+  assert_eq "the bagel frame is a ready panel" "$(field_of "$line" state)" ready
+  assert_eq "the panel reads the map the demo is on" "$(field_of "$line" map)" koth_bagel_rc11
+  fit="$(run_python fit "$SCRATCH/bagel.bmp" koth_bagel_rc11)" || { fail_one "the pixel analyser failed"; return; }
+  printf '%s\n' "$fit" | sed 's/^/  | /'
+  scale="$(printf '%s\n' "$fit" | sed -n 's/^FITCOVER scale=\(.*\) offx=.*/\1/p')"
+  offx="$(printf '%s\n' "$fit" | sed -n 's/^FITCOVER scale=.* offx=\(.*\) offy=.*/\1/p')"
+  offy="$(printf '%s\n' "$fit" | sed -n 's/^FITCOVER scale=.* offx=.* offy=\(.*\)/\1/p')"
+  cscale="$(printf '%s\n' "$fit" | sed -n 's/^FITCONTAIN scale=\(.*\) offx=.*/\1/p')"
+  pscale="$(field_of "$line" scale)"
+  poffx="$(field_of "$line" offsetX)"
+  poffy="$(field_of "$line" offsetY)"
+  # The trace prints %.6f and the recomputation %.9f, but the product keeps both
+  # offsets in float: the 5e-6 seen here is one part in 1.7e7, i.e. 1/200000 of a
+  # pixel, and the two fits are 1.07 PX apart, so this tolerance cannot confuse them.
+  assert_close "the published scale is the cover fit" "$pscale" "$scale" 0.000002
+  assert_close "the published offsetX is the cover fit" "$poffx" "$offx" 0.000002
+  assert_close "the published offsetY is the cover fit" "$poffy" "$offy" 0.00005
+  # ... and NOT the contain fit. On this map the two scales differ by 45%.
+  gap="$(awk -v a="$pscale" -v b="$cscale" 'BEGIN{ d = a - b; if (d < 0) d = -d; printf "%.9f", d }')"
+  assert_ge_float "the published scale is not the contain fit (cover-contain gap)" "$gap" 0.008
+  # A13b: the region a contain fit leaves as an empty band must not be empty. Under
+  # contain those rows map outside the world rectangle, so nearly every pixel of
+  # them is panel background: the m5 mutation measured 0.77% there (53 px, the panel
+  # frame and nothing else). Under cover this recording paints 2.68% of the same
+  # region, because the eye marker and its heading dots sit at py=139 at this eye
+  # position, inside the band. The threshold is 1.5%, halfway between the two
+  # measurements, and the measured value is printed above every run.
+  band="$(printf '%s\n' "$fit" | sed -n 's/^FITBAND .* painted_pct=\(.*\)$/\1/p')"
+  assert_ge_float "the contain-fit bands are painted (painted_pct)" "$band" 1.5
+  # A13c: and the paint that lands there is where the COVER fit puts it. The eye is
+  # this gate's own fixed camera (0,-2048): cover puts it at py=139.13, contain at
+  # py=120.9 -- 18 px away -- so green pixels in a 5x5 window at the cover position
+  # are a second, independent reading of the fit, taken from the frame and not from
+  # the product's own published numbers.
+  view="$(run_python viewer "$SCRATCH/bagel.bmp" koth_bagel_rc11 "$EYE_X" "$EYE_Y" "$YAW")" \
+    || { fail_one "the pixel analyser failed on the eye marker"; return; }
+  printf '%s\n' "$view" | sed 's/^/  | /'
+  green5="$(printf '%s\n' "$view" | sed -n 's/^VIEWER .* green5=\([0-9]*\) .*/\1/p')"
+  assert_ge "the eye marker is drawn at the cover position (green px in 5x5)" "$green5" 2
+}
+
+# ---- A12: five injected defects, each must turn the gate red --------------
 # A mutation that is not caught means the gate is decorative. Each case mutates one
 # line, rebuilds, re-runs only the sections that judge that line, and requires both a
 # non-zero exit AND a red line naming the intended assertion. The source is restored
@@ -1075,7 +1234,7 @@ section_a12() {
     echo "== A12  (skipped: needs --mutation, which builds)"
     return 0
   fi
-  echo "== A12  four injected defects must turn this gate red"
+  echo "== A12  five injected defects must turn this gate red"
   if [ "$fail" -ne 0 ]; then
     fail_one "A12 refuses to judge mutations over a red forward run"
     return 0
@@ -1111,6 +1270,16 @@ section_a12() {
     "if (false) minimapPushRect(draw.primitives, panelFrame.top.x, panelFrame.top.y," \
     "1" \
     "the panel handed over thirteen frame+marker shapes"
+  # m5 is the fit itself. Swapping the comparison back to `<` is exactly the
+  # reported defect (`min` is a contain fit). On the square primary demo this change
+  # is invisible -- cover == contain there -- so the mutation is judged by section 13,
+  # which runs the non-square koth_bagel_rc11 frame.
+  mutation_one m5-contain \
+    native/include/minimap.h \
+    "const float scale = scaleX > scaleY ? scaleX : scaleY;" \
+    "const float scale = scaleX < scaleY ? scaleX : scaleY;" \
+    "13" \
+    "the contain-fit bands are painted"
   echo "   rebuilding the forward tree"
   if ! bash build-target.sh tf2_demo_native > "$SCRATCH/mut-restore-build.log" 2>&1; then
     fail_one "the restore rebuild failed (mut-restore-build.log)"; return 0
@@ -1155,6 +1324,7 @@ echo "  out=$OUT"
   echo "demo_sha256=$(sha256sum "$DEMO" 2>/dev/null | awk '{print $1}')"
   echo "demo_secondary=$DEMO_SUNSHINE"
   echo "demo_unlisted=$DEMO_UNLISTED"
+  echo "demo_bagel=$DEMO_BAGEL"
   echo "camera_args=$CAMERA_ARGS"
   echo "window_args=$WINDOW_ARGS"
   echo "camera_args_turned=--debug-camera 0 -2048 512 0 213"
@@ -1169,7 +1339,7 @@ if [ "$PRINT_OUT" -eq 1 ]; then
   exit 0
 fi
 
-for path in "$EXE" "$DEMO" "$DEMO_SUNSHINE" "$DEMO_UNLISTED"; do
+for path in "$EXE" "$DEMO" "$DEMO_SUNSHINE" "$DEMO_UNLISTED" "$DEMO_BAGEL"; do
   if [ ! -f "$path" ]; then echo "FATAL: missing input $path" >&2; exit 2; fi
 done
 
@@ -1193,6 +1363,9 @@ if want 11; then
   ALT_DEMO="$DEMO_UNLISTED" run_capture unlisted
   ALT_DEMO="$DEMO_UNLISTED" NO_MINIMAP=1 run_capture unlisted_off
 fi
+if want 13; then
+  ALT_DEMO="$DEMO_BAGEL" run_capture bagel
+fi
 
 echo
 section_a0
@@ -1207,6 +1380,7 @@ section_a8
 section_a9
 section_a10
 section_a11
+section_a13
 section_a12
 
 EXE_SHA_AFTER="$(sha256sum "$EXE" 2>/dev/null | awk '{print $1}')"
@@ -1220,7 +1394,7 @@ echo
   echo "head=$HEAD_SHA"
   echo "exe_sha256_before=$(val "$EXE_SHA")"
   echo "exe_sha256_after=$(val "$EXE_SHA_AFTER")"
-  for name in on offbase sunshine yawback oldon oldoff unlisted unlisted_off; do
+  for name in on offbase sunshine yawback oldon oldoff unlisted unlisted_off bagel; do
     rcvar="RC_$name"
     echo "run.$name.rc=$(val "$(eval echo \"\${$rcvar:-}\")")"
   done
