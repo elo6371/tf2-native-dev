@@ -45,8 +45,17 @@ HEADER=$ROOT/native/include/animation_move_blend.h
 ALPHA_TICK=${A8_ALPHA_TICK:-64161}
 PIN2_TICK=${A8_PIN2_TICK:-26866}
 # The registered families (D84-7-PIN-REREGISTRATION-PLAN §1.2/§1.3).
-ALPHA_PIN=${A8_ALPHA_PIN:-68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b}
-BETA_PIN=${A8_BETA_PIN:-4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5}
+# Re-baselined 2026-12-07 (w10-pins) after the 12-05/12-06 renderer work:
+#   0dd18cf8 "Integrate replay audio, workspace overlays and model fixes" fixed
+#            the player model (old beta frame was a flat red silhouette),
+#   122b25db added world-space name labels via hudUpdateSceneText (beta passes
+#            --outline on, so these labels are in the beta frame; alpha does not).
+# Old values, no longer reproducible on this tree (kept for audit):
+#   alpha 68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b
+#   beta  4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5
+# Evidence: evidence/pixel-repin/README.md.
+ALPHA_PIN=${A8_ALPHA_PIN:-dcdd0ba75b16101cf568154a3c5f5fc4f548101282e0bd88284e4dd5121c3ad7}
+BETA_PIN=${A8_BETA_PIN:-1ffb8958cb90afb3506dbf8a6d4b07c3757cb973c39f17f6010864ec138917ed}
 TIMEOUT=${A8_TIMEOUT:-1200}
 GUARD=${A8_GUARD:-/d/TF2_Native_Worktrees/_shared/bmp-guard.py}
 PY=${A8_PYTHON:-C:/Users/Administrator/.workbuddy-ai/binaries/python/versions/3.13.12/python.exe}

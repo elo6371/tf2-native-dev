@@ -58,8 +58,15 @@ FOOT_CAMERA=${A11_FOOT_CAMERA:-}
 # The two registered pin families (D84-7-PIN-REREGISTRATION-PLAN §1.2/§1.3):
 # alpha is anim-off + posegrid at 64161; beta is the product default (legacy
 # animation) + outline at 26866. A11 must leave both byte-identical.
-ALPHA_PIN=${A11_ALPHA_PIN:-68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b}
-BETA_PIN=${A11_BETA_PIN:-4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5}
+# Re-baselined 2026-12-07 (w10-pins) after the 12-05/12-06 renderer work
+# (0dd18cf8 player-model fixes, 122b25db hudUpdateSceneText name labels; beta
+# runs --outline on and therefore carries the labels). Both families still
+# byte-identical between runs; old values kept for audit:
+#   alpha 68fc0c59ea909d147c2392932018afdff0f4c711d62ce7bd2951e6a29801d82b
+#   beta  4dc4f0517ed6b8f59019132d775d15604ed7e1952eaa546a31df56df243359c5
+# Evidence: evidence/pixel-repin/README.md.
+ALPHA_PIN=${A11_ALPHA_PIN:-dcdd0ba75b16101cf568154a3c5f5fc4f548101282e0bd88284e4dd5121c3ad7}
+BETA_PIN=${A11_BETA_PIN:-1ffb8958cb90afb3506dbf8a6d4b07c3757cb973c39f17f6010864ec138917ed}
 WINDOW=${A11_WINDOW:-14000,16000}
 TIMEOUT=${A11_TIMEOUT:-1200}
 GUARD=${A11_GUARD:-/d/TF2_Native_Worktrees/_shared/bmp-guard.py}
