@@ -739,6 +739,7 @@
 - frame size 两条（1264x661 vs 1264x681）根因是 `run_world_fixture` 自带 argv、漏 `--ui-shell off`，已由 `f034e138` 修好并复跑（见 25.5）。
 - 另两条（"items whose region is the drawn extent = 0, expected 11"、"team-coloured pixels inside published regions in overlay-off frame = 3, expected 0"）**已被 w11 定性为同一个产品侧变化**：在 `885017f0` 上 241 条 `outline: item` 全部 `skinned=1`，而产品对 skinned 实例**有意不发布顶点包围盒**——`native/src/native_renderer_frame.cpp:2538-2542` 的 `wantVertexBox` 要求 `overlayVertexExtent_ && instance.skinned == 0 && vertexPositions && count > 0`，注释写明"CPU 手上是绑定姿势的位置，投影出来等于给一个没人看得见的姿势发布盒子"，`:2582-2596` 于是报 `extent=0` 并回退 AABB 角点；`--outline-vertex-extent` 确实在夹具 argv 里（`outline-check.sh:1563`）。
   ⇒ 两条红都不是 argv 伪影：extent 断言在"只发布 skinned 实例"的 exe 上**按构造不可通过**；AABB 回退盒比实际三角形宽，正是 3 个邻身队色像素漏进 published region 的来源（同一批 11 个盒子，只是更大）。采取动作二选一（**留给所有者/后续任务，本轮不动**）：给这些身体发布顶点盒，或让门禁对 skinned 接受 `extent=0` 并把像素容差重新基线。历史红日志里 extent1=9/11 说明当时发布的是非 skinned 实例；排除逻辑本身自 `b366dcd1`（10-30）就有，变的是"发布的身体什么时候起全变 skinned=1"——落在本轮合并区间内，未做逐个 commit 二分（成本约 6 分钟/次构建）。
+  **原始日志**：`evidence/outline-triage/run-lead-head.log`（844 行，w11 的 `a6aae077` 原样并入、未改一字；`assertions=171`、13 红）；本轮修完 argv 后的复跑日志在仓库外 `D:/tmp-lead/post4-184415/outline.log`（`assertions=173`、11 红）。
 
 **验证缺口（已交付但可见性未证）**
 - §19.3 windup：`base_windup_spec = patched_windup_spec = 27ead0aa…`（tick 45309、1264x681 精确一致），但导演在 `tick=10448 target=7 src=manual` 后切走，最终帧是中继相机框 target=15 ⇒ "框住 entity 7"未成立；该 tick 被画集合无 heavy，身份回退全体（indexResolved=0）。**可见性 UNVERIFIED**，原因记录在报告里。
