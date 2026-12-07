@@ -1822,4 +1822,55 @@ float4 main(Input input) : SV_TARGET {
   return colour;
 })HLSL";
 
+// ---- T-125 §21: the minimap blur's two passes -----------------------------
+//
+// A separable gaussian: the horizontal pass and the vertical pass run the SAME
+// pixel shader, and the host picks the axis by writing the per-tap offset into
+// blurStep (xy). One triangle, no vertex buffer and no input layout, so nothing
+// the scene or HUD passes bound can change what this pass reads.
+extern const char blurVertexSource[] = R"HLSL(
+struct Output {
+  float4 position : SV_POSITION;
+  float2 uv : TEXCOORD0;
+};
+Output main(uint id : SV_VertexID) {
+  // (-1,-1), (3,-1), (-1,3): one oversized triangle that covers the viewport,
+  // wound clockwise in clip space (counter-clockwise on screen) so it is front
+  // facing whichever cull mode the caller left bound.
+  float2 position = float2((id == 1) ? 3.0 : -1.0, (id == 2) ? 3.0 : -1.0);
+  Output output;
+  output.position = float4(position, 0.0, 1.0);
+  // Texel (0,0) of a D3D texture is its TOP row, so the flip is here and only
+  // here; every sampling offset after this is in the same orientation as the
+  // back buffer the snapshot was copied from.
+  output.uv = float2((position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
+  return output;
+})HLSL";
+
+extern const char blurPixelSource[] = R"HLSL(
+// 9-tap gaussian, sigma 2.0 (the classic five-weight kernel: taps 0..4 texels).
+// blurStep.xy is the distance ONE tap travels in UV -- (radius / width, 0) for
+// the horizontal pass, (0, radius / height) for the vertical one -- so "radius"
+// means "how many scene pixels land in one pixel of the result" whichever axis
+// the pass is working on.
+Texture2D blurSource : register(t0);
+SamplerState blurSampler : register(s0);
+cbuffer BlurConstants : register(b0) {
+  float4 blurStep;   // xy = per-tap uv offset, zw unused
+};
+float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target {
+  static const float weights[5] = {
+    0.2270270270, 0.1945945946, 0.1216216216, 0.0540540541, 0.0162162162,
+  };
+  float3 colour = blurSource.Sample(blurSampler, uv).rgb * weights[0];
+  [unroll] for (int tap = 1; tap < 5; ++tap) {
+    const float2 offset = blurStep.xy * (float)tap;
+    colour += blurSource.Sample(blurSampler, uv + offset).rgb * weights[tap];
+    colour += blurSource.Sample(blurSampler, uv - offset).rgb * weights[tap];
+  }
+  // Alpha is written as 1: the result is copied back over the scene, and nothing
+  // downstream reads the back buffer's alpha.
+  return float4(colour, 1.0);
+})HLSL";
+
 }  // namespace tf2::native::shaders

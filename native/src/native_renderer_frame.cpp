@@ -2873,6 +2873,11 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       fullViewport.MaxDepth = 1.0f;
       context_->RSSetViewports(1, &fullViewport);
     }
+    // T-125 §21: the scene is complete here -- every world, entity and ViewModel
+    // draw has finished and the HUD has not started, so a blur inserted at this
+    // one point can only ever reach scene pixels. Inert unless TF2_BLUR_MINIMAP
+    // is set, which is what keeps the default frame byte-identical.
+    blurSceneIfEnabled();
     drawHudPass(paneCount);
   }
   // U4 step 1: the HUD half of the pane contract. hudPassOrdinal_ is non-zero

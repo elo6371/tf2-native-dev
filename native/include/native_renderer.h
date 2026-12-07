@@ -2637,6 +2637,13 @@ private:
   // Copy the orbit/observer members into paneCameras_[0] at frame start.
   void syncPrimaryPaneCamera();
   void drawHudPass(std::uint32_t paneCount);
+  // T-125 §21: blur the scene pass before the HUD draws over it. Called from the
+  // compositor at the one point where every world/entity/ViewModel draw has
+  // finished and the HUD has not started, so the blur can only ever reach scene
+  // pixels. Inert unless TF2_BLUR_MINIMAP is set to a non-zero value, which is
+  // what keeps the default frame byte-identical.
+  void blurSceneIfEnabled();
+  bool ensureBlurResources();
   void releaseTarget();
   bool createTarget(UINT width, UINT height);
   // F0-c: the seam's one decision point. True means "pretend this call failed":
@@ -3797,6 +3804,31 @@ private:
   std::size_t hudUiTextQuads_ = 0;
   std::size_t hudUiGlyphs_ = 0;
   std::size_t hudUiMissing_ = 0;
+  // ---- T-125 §21: the minimap blur ---------------------------------------
+  // -1 = the environment has not been read yet, 0 = off (the default frame),
+  // 1 = on. Read once from TF2_BLUR_MINIMAP so a run cannot change its mind
+  // half way through a frame. The three textures are a scene snapshot plus the
+  // two ping-pong targets; they are sized from the back buffer and recreated
+  // whenever that size changes, so a resize or a pane split cannot leave a
+  // stale target behind.
+  int blurState_ = -1;
+  float blurRadius_ = 1.0f;
+  unsigned blurPasses_ = 2u;
+  UINT blurWidth_ = 0;
+  UINT blurHeight_ = 0;
+  std::uint64_t blurFrames_ = 0;
+  Microsoft::WRL::ComPtr<ID3D11VertexShader> blurVertexShader_;
+  Microsoft::WRL::ComPtr<ID3D11PixelShader> blurPixelShader_;
+  Microsoft::WRL::ComPtr<ID3D11Buffer> blurConstants_;
+  Microsoft::WRL::ComPtr<ID3D11SamplerState> blurSampler_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> blurSnapshot_;
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> blurSnapshotView_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> blurTextureA_;
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> blurViewA_;
+  Microsoft::WRL::ComPtr<ID3D11RenderTargetView> blurTargetA_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> blurTextureB_;
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> blurViewB_;
+  Microsoft::WRL::ComPtr<ID3D11RenderTargetView> blurTargetB_;
   std::size_t hudUiFromFallback_ = 0;
   std::size_t hudUiBitmapFallbacks_ = 0;
   std::size_t hudUiRelayouts_ = 0;
