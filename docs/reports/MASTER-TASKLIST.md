@@ -615,6 +615,7 @@
 > **UI/性能类（非渲染bug）：**
 > 13. **逐帧播放**：**已经存在**，main_ui.cpp:439-441的"< Tick"/"Tick >"按钮就是逐帧步进（`StepBackward`/`StepForward`），不是缺口。
 > 14. **倍速播放**：底层`g_playback.speed`已完整打通（`+`/`-`热键、CLI参数、显示字段全齐），**只缺一个可点击的UI按钮**——main_ui.cpp里连"speed/0.5x/2x"这类字符串都没有，只有热键，照`make()`lambda模式加一组按钮复用现成逻辑即可，工作量很小。
+> 14b. **【已修复 2026-12-07（w7-speed，分支 task/speed-buttons）】** 工作区播放控制列新增 0.5x/1x/2x 按钮（`ui_d2d.h`/`ui_d2d.cpp`）；按钮只发步长 factor，产品侧 `std::clamp(g_playback.speed * factor, 0.125, 8.0)` 走 `applyPlaybackRequest` → `tf2::native::PlaybackControl` 的 `SetSpeed`，与 `main.cpp:4929/4937` 的 ± 热键和播放菜单同一条写入路径；shell 不自持速度值，只画 readings 回传的速度。证据：`D2D-SHELL-GATE=PASS checks=551`，新臂 `checkWorkspaceSpeedButtons` 经 `D2dShellRuntime::handleMessage` 发真实 WM_LBUTTONDOWN/UP，断言 1x 一秒 66–67 tick、2x≈2 倍、慢速回基线；变异 `hit.index != pressedSpeed` → `D2D-SHELL=FAIL failures=4`、gate rc=1，还原后 `ui_d2d.cpp` 与变异前逐字节一致。产品侧接线 = `docs/proposals/speed-button-main-cpp.patch`（+42），已在 merge-all 落地并 `BUILD_RC=0`，合并树上复跑仍 `PASS checks=551`。
 > 15. **帧率现状与60帧目标**：12-07性能优化文档记录的实测数字是完整第一人称画面59.9ms（中位数）~101.7ms，换算约10~17fps，离60fps目标差3.5~6倍；文档本身没有给出"优化完成后预计能到多少fps"的量化承诺，只排了P0-1/P0-2/P1-1/P1-2/P2几项优化任务，能到多少帧要等那批做完实测才知道。
 >
 > **背景信息（不是bug，是理解用户诉求用）：**

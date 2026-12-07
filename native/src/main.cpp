@@ -3250,6 +3250,9 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
     input.view = tf2::native::main_internal::hudTimelineView();
     input.review = g_timelineReview.view();
   }
+  // Task 7: the speed row shows the transport's own value; the shell never keeps
+  // a speed of its own, so the readout cannot disagree with the clock.
+  input.playbackSpeed = g_playback.speed;
   // The strip and the review both count server ticks; playback runs on entry ticks.
   // The composer is handed the playback tick and adds this back, exactly as
   // hudTimelineHitTest() does for the HUD's own clicks.
@@ -3538,6 +3541,19 @@ void d2dTogglePlaybackCallback(void*) {
   request.kind = tf2::native::PlaybackRequestKind::SetPaused;
   request.paused = !g_playback.paused;
   request.source = "d2d-transport";
+  applyPlaybackRequest(request);
+}
+
+// Task 7: the workspace's speed row. The shell sends the step (0.5 slower, 2.0
+// faster); this multiplies the live speed, clamps it the way the +/- keys do, and
+// goes through the one PlaybackRequest path -- the button is a second caller, not
+// a second source of truth.
+void d2dChangePlaybackSpeedCallback(void*, double factor) {
+  if (!g_playback.enabled || !(factor > 0.0)) return;
+  tf2::native::PlaybackRequest request;
+  request.kind = tf2::native::PlaybackRequestKind::SetSpeed;
+  request.speed = std::clamp(g_playback.speed * factor, 0.125, 8.0);
+  request.source = "d2d-speed";
   applyPlaybackRequest(request);
 }
 
@@ -5422,6 +5438,9 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     callbacks.toggleReview = &d2dToggleReviewCallback;
     callbacks.togglePlayback = &d2dTogglePlaybackCallback;
     callbacks.changeVolume = &d2dChangeVolumeCallback;
+    // Task 7: the workspace speed row (slower/faster) is a second caller of the
+    // transport's SetSpeed path, not a second source of truth.
+    callbacks.changePlaybackSpeed = &d2dChangePlaybackSpeedCallback;
     callbacks.setCameraMode = &d2dSetCameraModeCallback;
     callbacks.toggleOutline = &d2dToggleOutlineCallback;
     callbacks.toggleBroadcast = [](void*) { g_d2dBroadcastEnabled = !g_d2dBroadcastEnabled; };
