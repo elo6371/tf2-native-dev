@@ -1,0 +1,332 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+index 627728e9..0e487ff3 100644
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -52,6 +52,11 @@
+ // T61: the pure animation clock. In the product rather than inlined because the
+ // probe and the gate drive the same arithmetic (see animation_clock.h).
+ #include "animation_clock.h"
++// §17.4: the workspace free camera's step arithmetic, shared by both panes. The
++// numbers were moved out of the WM_MOUSEMOVE handler and the per-frame free
++// camera block below (see the header's provenance note); the probe and the gate
++// drive the same lines, and pane 0 alone is behaviourally unchanged.
++#include "free_camera_step.h"
+ #include "animation_blend.h"
+ #include "animation_gesture.h"
+ #include "animation_foot_yaw.h"
+@@ -671,6 +676,14 @@ std::int32_t g_pane1TraceHidden = -2;
+ std::int32_t g_pane1PickAwaiting = -1;
+ std::uint32_t g_pane1PickAcceptedBefore = 0;
+ std::uint32_t g_pane1PickRejectedBefore = 0;
++// §17.4: pane 1's free-look pose. Pane 0's is g_workspaceFreeCamera above; a
++// second pane needs a second accumulator, or the two panes would share one eye.
++// valid=false means the pane has not engaged its free camera yet, so its orbit
++// pose keeps drawing until a key or a left drag asks for the free one.
++WorkspaceCameraPose g_pane1FreeCamera;
++// Which pane the live left-drag free camera belongs to. g_lastMouse is shared
++// because only one drag can be in flight at a time.
++std::uint32_t g_freeCameraDragPane = 0;
+ 
+ // U4 step 3: one SPACE edge, routed to whichever pane is active. Pane 0's body is
+ // the pre-existing path unchanged; pane 1 has its own controller and its own
+@@ -1672,6 +1685,12 @@ bool g_followSnapshotReady = false;
+ struct FollowQueuedCommand {
+   tf2::native::FollowAction action = tf2::native::FollowAction::None;
+   std::int32_t entity = -1;
++  // §17.4: the pane the command was issued for. -1 keeps the pre-§17.4 meaning
++  // -- "the pane selected when the snapshot is ready" -- so command-line runs
++  // that never name a pane behave exactly as before; a switch requests the pane
++  // it was made on, so a selection change between request and drain cannot move
++  // the command to the other pane.
++  std::int32_t pane = -1;
+ };
+ constexpr std::size_t kFollowQueueMax = 16;
+ FollowQueuedCommand g_followQueue[kFollowQueueMax];
+@@ -1687,7 +1706,8 @@ extern std::uint32_t g_followArgumentRejected;
+ // Overflow is counted both where every unusable argument is counted
+ // (followArgumentRejected) and on its own counter: "the command line asked for 17
+ // commands" is not the same reading as "one of them did not parse".
+-bool followQueuePush(tf2::native::FollowAction action, std::int32_t entity) {
++bool followQueuePush(tf2::native::FollowAction action, std::int32_t entity,
++    std::int32_t pane = -1) {
+   if (g_followQueueCount >= kFollowQueueMax) {
+     ++g_followArgumentRejected;
+     ++g_followQueueOverflows;
+@@ -1696,6 +1716,7 @@ bool followQueuePush(tf2::native::FollowAction action, std::int32_t entity) {
+   FollowQueuedCommand& slot = g_followQueue[(g_followQueueHead + g_followQueueCount) % kFollowQueueMax];
+   slot.action = action;
+   slot.entity = entity;
++  slot.pane = pane;
+   ++g_followQueueCount;
+   return true;
+ }
+@@ -1704,10 +1725,12 @@ bool followQueuePush(tf2::native::FollowAction action, std::int32_t entity) {
+ // frame and only when the snapshot is ready -- that is what "one command per
+ // frame, held until it can be applied" means: five flags in one argv spread over
+ // five frames, and each prints its own follow: line.
+-bool followQueuePop(tf2::native::FollowAction& action, std::int32_t& entity) {
++bool followQueuePop(tf2::native::FollowAction& action, std::int32_t& entity,
++    std::int32_t& pane) {
+   if (g_followQueueCount == 0) return false;
+   action = g_followQueue[g_followQueueHead].action;
+   entity = g_followQueue[g_followQueueHead].entity;
++  pane = g_followQueue[g_followQueueHead].pane;
+   g_followQueue[g_followQueueHead] = FollowQueuedCommand();
+   g_followQueueHead = (g_followQueueHead + 1) % kFollowQueueMax;
+   --g_followQueueCount;
+@@ -2872,6 +2895,7 @@ bool requestPlayerSwitch(bool next, const char* source, std::string* reasonOut)
+   const char* reason = "queued";
+   bool accepted = false;
+   const CameraMode mode = (g_paneSplit && g_activePane == 1u) ? g_pane1CameraMode.mode() : g_cameraMode.mode();
++  const std::uint32_t switchPane = (g_paneSplit && g_activePane == 1u) ? 1u : 0u;
+   if (!g_playback.enabled) {
+     reason = "no-demo";
+   } else if (mode == CameraMode::FreeLook) {
+@@ -2880,7 +2904,8 @@ bool requestPlayerSwitch(bool next, const char* source, std::string* reasonOut)
+     reason = "free-fly";
+   } else if (tf2::native::mapOverviewOpen()) {
+     reason = "overview-open";
+-  } else if (!followQueuePush(next ? tf2::native::FollowAction::Next : tf2::native::FollowAction::Prev, -1)) {
++  } else if (!followQueuePush(next ? tf2::native::FollowAction::Next : tf2::native::FollowAction::Prev, -1,
++      static_cast<std::int32_t>(switchPane))) {
+     reason = "queue-full";
+   } else {
+     accepted = true;
+@@ -2888,7 +2913,7 @@ bool requestPlayerSwitch(bool next, const char* source, std::string* reasonOut)
+   if (accepted) ++g_playerSwitchRequests; else ++g_playerSwitchRefused;
+   traceFmt("input: player-switch dir=%s source=%s mode=%s pane=%u result=%s reason=%s requests=%u refused=%u",
+     next ? "next" : "prev", source ? source : "-", tf2::native::cameraModeName(mode),
+-    (g_paneSplit && g_activePane == 1u) ? 1u : 0u, accepted ? "ok" : "refused", reason,
++    switchPane, accepted ? "ok" : "refused", reason,
+     static_cast<unsigned>(g_playerSwitchRequests), static_cast<unsigned>(g_playerSwitchRefused));
+   if (reasonOut) *reasonOut = reason;
+   return accepted;
+@@ -2897,7 +2922,8 @@ bool requestPlayerSwitch(bool next, const char* source, std::string* reasonOut)
+ bool requestFollowPlayerEntity(std::int32_t entity, const char* source) {
+   bool ok = false;
+   if (g_playback.enabled && entity >= 0) {
+-    ok = followQueuePush(tf2::native::FollowAction::Select, entity);
++    ok = followQueuePush(tf2::native::FollowAction::Select, entity,
++      static_cast<std::int32_t>((g_paneSplit && g_activePane == 1u) ? 1u : 0u));
+   }
+   traceFmt("ui: shell player-panel select entity=%d source=%s ok=%d",
+     static_cast<int>(entity), source ? source : "-", ok ? 1 : 0);
+@@ -3965,6 +3991,33 @@ bool mouseClickEnd(int button, LPARAM lParam) {
+ }
+ 
+ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
++  // §17.4: a left press starts the free camera drag for the pane it selected. In
++  // a single-pane window that is pane 0 and the mode test is g_cameraMode's --
++  // exactly the condition the WM_LBUTTONDOWN case used before the split
++  // workspace existed. In a split window a free-look pane 0 can no longer
++  // swallow a press meant for pane 1: the pane is a parameter, its pose is its
++  // own, and its mode is g_pane1CameraMode's.
++  auto beginFreeCameraDrag = [&](std::uint32_t pane) {
++    if (!g_workspaceCameraEnabled) return false;
++    if (pane == 1u) {
++      if (!g_paneSplit || !g_renderer
++          || g_pane1CameraMode.mode() != tf2::native::CameraMode::FreeLook) {
++        return false;
++      }
++      if (!g_pane1FreeCamera.valid) {
++        g_pane1FreeCamera.valid = g_renderer->cameraPoseMapWorld(
++          g_pane1FreeCamera.eye, g_pane1FreeCamera.pitch, g_pane1FreeCamera.yaw);
++      }
++      if (!g_pane1FreeCamera.valid) return false;
++    } else if (g_cameraMode.mode() != tf2::native::CameraMode::FreeLook) {
++      return false;
++    }
++    g_workspaceFreeDrag = true;
++    g_freeCameraDragPane = pane;
++    g_lastMouse = {static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
++    SetCapture(window);
++    return true;
++  };
+   // D2D step 2: the startup shell owns mouse/keyboard input only while the
+   // controller is not in the player screen. In every other mode the runtime is
+   // disabled and this returns false without touching the existing routing.
+@@ -4003,6 +4056,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
+         }
+         if (message == WM_LBUTTONDOWN && layout.viewport.contains(x, y)) {
+           g_activePane = x < divider ? 0u : 1u;
++          // §17.4: the press that selects a pane also arms that pane's free
++          // camera when the pane is in free-look; otherwise it is select-only,
++          // as before. Returning 0 keeps the press away from the pane-0 free
++          // drag that used to start here whichever pane was clicked.
++          (void)beginFreeCameraDrag(g_activePane);
+           return 0;
+         }
+       }
+@@ -4078,12 +4136,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
+       if (GetCapture() == window) ReleaseCapture();
+       return 0;
+     }
+-    if (message == WM_LBUTTONDOWN && g_workspaceCameraEnabled
++    if (message == WM_LBUTTONDOWN
+         && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace
+-        && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
+-      g_workspaceFreeDrag = true;
+-      g_lastMouse = {static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+-      SetCapture(window);
++        && beginFreeCameraDrag(g_paneSplit ? g_activePane : 0u)) {
+       return 0;
+     }
+     // T54: the panel's splitter. Consumed only when the press landed on the
+@@ -4233,6 +4288,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
+     return DefWindowProcW(window, message, wParam, lParam);
+   case WM_CAPTURECHANGED:
+     g_workspaceFreeDrag = false;
++    g_freeCameraDragPane = 0;
+     g_orbiting = false;
+     return 0;
+   case WM_RBUTTONDOWN:
+@@ -4258,10 +4314,14 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
+         && g_d2dRuntime.handleMessage(window, message, wParam, lParam)) return 0;
+     if (g_workspaceFreeDrag) {
+       const POINT current{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+-      g_workspaceFreeCamera.yaw = std::remainder(g_workspaceFreeCamera.yaw
+-        - static_cast<float>(current.x - g_lastMouse.x) * 0.18f, 360.0f);
+-      g_workspaceFreeCamera.pitch = std::clamp(g_workspaceFreeCamera.pitch
+-        + static_cast<float>(current.y - g_lastMouse.y) * 0.18f, -89.0f, 89.0f);
++      // §17.4: the drag turns the pose of the pane it started in. In a
++      // single-pane window g_freeCameraDragPane is 0, so this is the pane-0 pose
++      // with the same arithmetic as before, now taken from the shared helper.
++      WorkspaceCameraPose& dragCamera =
++        (g_paneSplit && g_freeCameraDragPane == 1u) ? g_pane1FreeCamera : g_workspaceFreeCamera;
++      tf2::native::applyFreeCameraDrag(dragCamera.pitch, dragCamera.yaw,
++        static_cast<float>(current.x - g_lastMouse.x),
++        static_cast<float>(current.y - g_lastMouse.y));
+       g_lastMouse = current;
+       return 0;
+     }
+@@ -6752,7 +6812,7 @@ bool outlineVertexExtent = false;
+             && pane < static_cast<long>(tf2::native::kPaneMaxPanes)) {
+           if (pane == 0) {
+             followQueuePush(tf2::native::FollowAction::Select,
+-              static_cast<std::int32_t>(paneEntity));
++              static_cast<std::int32_t>(paneEntity), static_cast<std::int32_t>(pane));
+           } else {
+             g_pane1PendingPick = static_cast<std::int32_t>(paneEntity);
+             g_pane1Target = g_pane1PendingPick;
+@@ -16788,7 +16848,7 @@ bool outlineVertexExtent = false;
+           g_chaseCameraHasPose = false;
+           lastWorkspaceChaseTick = -1;
+           lastWorkspaceChaseTarget = -1;
+-          if (g_workspaceFreeDrag) {
++          if (g_workspaceFreeDrag && g_freeCameraDragPane == 0u) {
+             g_workspaceFreeDrag = false;
+             if (GetCapture() == window) ReleaseCapture();
+           }
+@@ -16816,6 +16876,16 @@ bool outlineVertexExtent = false;
+     if (g_paneSplit && g_renderer) {
+       const tf2::native::CameraMode pendingPane1Mode = g_pane1CameraMode.mode();
+       if (pendingPane1Mode != g_pane1ModeApplied) {
++        if (pendingPane1Mode != tf2::native::CameraMode::FreeLook) {
++          // §17.4: pane 1's free camera belongs to free-look. Leaving the mode
++          // drops the pose (and any drag it was in), so the next entry starts
++          // from the workspace view again instead of resurrecting a stale eye.
++          if (g_workspaceFreeDrag && g_freeCameraDragPane == 1u) {
++            g_workspaceFreeDrag = false;
++            if (GetCapture() == window) ReleaseCapture();
++          }
++          g_pane1FreeCamera = WorkspaceCameraPose{};
++        }
+         if (pendingPane1Mode != tf2::native::CameraMode::FirstPerson) {
+           g_renderer->clearPaneCameraDemoView(1u);
+         }
+@@ -22888,13 +22958,21 @@ bool outlineVertexExtent = false;
+     if (g_followSnapshotReady) {
+       tf2::native::FollowAction queuedAction = tf2::native::FollowAction::None;
+       std::int32_t queuedEntity = -1;
+-      if (followQueuePop(queuedAction, queuedEntity)) {
++      std::int32_t queuedPane = -1;
++      if (followQueuePop(queuedAction, queuedEntity, queuedPane)) {
+         std::string followReason;
+         // U4 step 3: a queued follow command acts on the SELECTED pane. Pane 0
+         // keeps the existing handler unchanged; pane 1 has its own director and
+         // its own pinned target, so choosing to watch someone in the right pane
+         // cannot move the left one.
+-        if (g_paneSplit && g_activePane == 1u) {
++        // §17.4: a command that names its pane (a click switch, the player-panel
++        // select, --pane-follow) lands there; -1 means the command line did not
++        // name one, and the pane selected at drain time decides exactly as it did
++        // before this change.
++        const std::uint32_t queuedTargetPane = queuedPane >= 0
++          ? static_cast<std::uint32_t>(queuedPane)
++          : (g_paneSplit && g_activePane == 1u ? 1u : 0u);
++        if (g_paneSplit && queuedTargetPane == 1u) {
+           handlePane1FollowAction(queuedAction, queuedEntity, spectateSlots, followReason);
+         } else {
+           handleFollowAction(queuedAction, queuedEntity, spectateSlots, followReason);
+@@ -23124,8 +23202,40 @@ bool outlineVertexExtent = false;
+           pane1HasFocus = true;
+         }
+       }
+-      // FreeLook: nothing feeds pane 1 -- its orbit pose IS the camera, which is
+-      // what step 2b drew and what a right drag or the wheel now updates.
++      // §17.4: free-look WASD reaches pane 1 through the same step helper pane 0
++      // uses. The pose is pane 1's own (g_pane1FreeCamera): the panes share the
++      // surface and the snapshot, never the camera. The pose is seeded from the
++      // workspace's current view on the pane's first free-camera input, so
++      // selecting the pane leaves its orbit view alone; keys and a left drag
++      // engage the free camera, and leaving the mode releases it.
++      if (pane1Mode == tf2::native::CameraMode::FreeLook && g_workspaceCameraEnabled
++          && g_activePane == 1u && GetForegroundWindow() == window && !isTextFieldFocused()) {
++        auto keyDown = [](int key) { return (GetAsyncKeyState(key) & 0x8000) ? 1 : 0; };
++        const int forward = keyDown('W') - keyDown('S');
++        const int right = keyDown('D') - keyDown('A');
++        if (forward != 0 || right != 0) {
++          if (!g_pane1FreeCamera.valid) {
++            g_pane1FreeCamera.valid = renderer.cameraPoseMapWorld(g_pane1FreeCamera.eye,
++              g_pane1FreeCamera.pitch, g_pane1FreeCamera.yaw);
++          }
++          if (g_pane1FreeCamera.valid) {
++            tf2::native::computeFreeCameraStep(g_pane1FreeCamera.eye,
++              g_pane1FreeCamera.pitch, g_pane1FreeCamera.yaw, forward, right,
++              tf2::native::freeCameraStepDistance(keyDown(VK_SHIFT) != 0,
++                forward != 0 && right != 0, static_cast<float>(elapsed)));
++          }
++        }
++      }
++      if (pane1Mode == tf2::native::CameraMode::FreeLook && g_pane1FreeCamera.valid) {
++        renderer.setPaneCameraDemoViewWorld(1u, g_pane1FreeCamera.eye[0],
++          g_pane1FreeCamera.eye[1], g_pane1FreeCamera.eye[2],
++          g_pane1FreeCamera.pitch, g_pane1FreeCamera.yaw);
++        pane1Eye[0] = g_pane1FreeCamera.eye[0];
++        pane1Eye[1] = g_pane1FreeCamera.eye[1];
++        pane1Eye[2] = g_pane1FreeCamera.eye[2];
++        pane1Source = "free";
++        pane1SourceCode = 4;
++      }
+       // U4 step 3: a first-person pane stands in its target's eye, so that body must
+       // leave the frame's instance list for the same reason pane 0's does. FreeLook
+       // and third-person panes watch from outside and hide nothing.
+@@ -23304,18 +23414,19 @@ bool outlineVertexExtent = false;
+         auto& camera = g_workspaceFreeCamera;
+         if (!camera.valid) camera.valid = renderer.cameraPoseMapWorld(camera.eye, camera.pitch, camera.yaw);
+         if (camera.valid) {
++          // §17.4: only the selected pane's keys move it. In a single-pane window
++          // pane0Steers is constant-true, so this is the run it always was; the
++          // arithmetic now comes from the shared helper, with the same expression
++          // order (see free_camera_step.h).
++          const bool pane0Steers = !g_paneSplit || g_activePane == 0u;
+           auto keyDown = [](int key) { return (GetAsyncKeyState(key) & 0x8000) ? 1 : 0; };
+-          if (GetForegroundWindow() == window && !isTextFieldFocused()) {
++          if (pane0Steers && GetForegroundWindow() == window && !isTextFieldFocused()) {
+             const int forward = keyDown('W') - keyDown('S');
+             const int right = keyDown('D') - keyDown('A');
+-            constexpr float radiansPerDegree = 3.14159265358979323846f / 180.0f;
+-            const float pitch = camera.pitch * radiansPerDegree;
+-            const float yaw = camera.yaw * radiansPerDegree;
+-            const float distance = (keyDown(VK_SHIFT) ? 1050.0f : 320.0f)
+-              * static_cast<float>(elapsed) * (forward != 0 && right != 0 ? 0.70710678f : 1.0f);
+-            camera.eye[0] += distance * (forward * std::cos(pitch) * std::cos(yaw) + right * std::sin(yaw));
+-            camera.eye[1] += distance * (forward * std::cos(pitch) * std::sin(yaw) - right * std::cos(yaw));
+-            camera.eye[2] -= distance * forward * std::sin(pitch);
++            tf2::native::computeFreeCameraStep(camera.eye, camera.pitch, camera.yaw,
++              forward, right,
++              tf2::native::freeCameraStepDistance(keyDown(VK_SHIFT) != 0,
++                forward != 0 && right != 0, static_cast<float>(elapsed)));
+           }
+           renderer.setObserverDemoViewWorld(camera.eye[0], camera.eye[1], camera.eye[2], camera.pitch, camera.yaw);
+         }
