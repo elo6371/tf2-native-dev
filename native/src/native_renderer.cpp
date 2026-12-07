@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -1527,6 +1528,236 @@ bool Renderer::refreshSamplerState() {
   }
   sampler_ = rebuilt;
   return true;
+}
+
+// ---- T-125 §21: the minimap blur, behind TF2_BLUR_MINIMAP -----------------
+//
+// This renderer has no post-processing: the scene is drawn straight into the back
+// buffer and the HUD is drawn over it. The minimum honest blur is this -- the
+// scene pass is copied to an offscreen snapshot, run through a separable gaussian
+// (horizontal into A, vertical A into B, repeated `passes` times) and copied back
+// over the scene at the one point where the HUD has not drawn yet. Nothing below
+// runs unless TF2_BLUR_MINIMAP is set to a non-zero value, so the default frame is
+// byte-identical to the frame this tree produced before the feature existed.
+namespace {
+// A knob that cannot be parsed keeps the default: a broken environment must not
+// quietly become "blur with radius 0", which would look like the feature ran.
+float blurKnobFloat(const char* name, float fallback) {
+  const char* text = std::getenv(name);
+  if (!text || !*text) return fallback;
+  char* end = nullptr;
+  const double value = std::strtod(text, &end);
+  if (end == text || !std::isfinite(value) || !(value > 0.0)) return fallback;
+  return static_cast<float>(value);
+}
+
+unsigned blurKnobUnsigned(const char* name, unsigned fallback) {
+  const char* text = std::getenv(name);
+  if (!text || !*text) return fallback;
+  char* end = nullptr;
+  const long value = std::strtol(text, &end, 10);
+  if (end == text || value <= 0) return fallback;
+  return static_cast<unsigned>(value);
+}
+}  // namespace
+
+bool Renderer::ensureBlurResources() {
+  if (!device_ || !context_ || !swapChain_ || width_ == 0 || height_ == 0) return false;
+  if (!blurVertexShader_ || !blurPixelShader_ || !blurConstants_ || !blurSampler_) {
+    Microsoft::WRL::ComPtr<ID3DBlob> vertexBytecode;
+    Microsoft::WRL::ComPtr<ID3DBlob> pixelBytecode;
+    HRESULT result = S_OK;
+    const bool compiled =
+      compileShader(shaders::blurVertexSource, "main", "vs_5_0", vertexBytecode, &result) &&
+      compileShader(shaders::blurPixelSource, "main", "ps_5_0", pixelBytecode, &result);
+    if (!compiled) {
+      lastError_ = result;
+      blurState_ = 0;
+      std::printf("blur: state=unavailable reason=compile hresult=0x%08lX\n",
+        static_cast<unsigned long>(result));
+      return false;
+    }
+    if (FAILED(device_->CreateVertexShader(vertexBytecode->GetBufferPointer(),
+          vertexBytecode->GetBufferSize(), nullptr, blurVertexShader_.GetAddressOf())) ||
+        FAILED(device_->CreatePixelShader(pixelBytecode->GetBufferPointer(),
+          pixelBytecode->GetBufferSize(), nullptr, blurPixelShader_.GetAddressOf()))) {
+      blurState_ = 0;
+      std::printf("blur: state=unavailable reason=shader-object\n");
+      return false;
+    }
+    D3D11_BUFFER_DESC constantsDescription{};
+    constantsDescription.ByteWidth = 16;   // one float4: the per-tap uv offset
+    constantsDescription.Usage = D3D11_USAGE_DEFAULT;
+    constantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    if (FAILED(device_->CreateBuffer(&constantsDescription, nullptr, blurConstants_.GetAddressOf()))) {
+      blurState_ = 0;
+      return false;
+    }
+    D3D11_SAMPLER_DESC samplerDescription{};
+    samplerDescription.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+    samplerDescription.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+    samplerDescription.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+    samplerDescription.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    samplerDescription.ComparisonFunc = D3D11_COMPARISON_NEVER;
+    samplerDescription.MaxLOD = 0.0f;   // the targets have one mip; more would sample nothing
+    if (FAILED(device_->CreateSamplerState(&samplerDescription, blurSampler_.GetAddressOf()))) {
+      blurState_ = 0;
+      return false;
+    }
+  }
+  // The size is the back buffer's, not the window's: a pane split renders into
+  // the same surface, and a resize changes it. Comparing against the cached size
+  // is what makes the targets follow a resize instead of stretching a stale one.
+  if (blurSnapshot_ && blurTextureA_ && blurTextureB_ && blurWidth_ == width_ && blurHeight_ == height_) {
+    return true;
+  }
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+  if (FAILED(swapChain_->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) {
+    blurState_ = 0;
+    return false;
+  }
+  D3D11_TEXTURE2D_DESC description{};
+  backBuffer->GetDesc(&description);
+  description.Usage = D3D11_USAGE_DEFAULT;
+  description.CPUAccessFlags = 0;
+  description.MiscFlags = 0;
+  description.MipLevels = 1;
+  description.ArraySize = 1;
+  description.SampleDesc.Count = 1;
+  description.SampleDesc.Quality = 0;
+  description.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+  // Replacing the ComPtrs releases the previous size's targets before the new
+  // ones are created, so a resize never holds both sets at once.
+  blurSnapshot_.Reset();
+  blurSnapshotView_.Reset();
+  blurTextureA_.Reset();
+  blurViewA_.Reset();
+  blurTargetA_.Reset();
+  blurTextureB_.Reset();
+  blurViewB_.Reset();
+  blurTargetB_.Reset();
+  blurWidth_ = 0;
+  blurHeight_ = 0;
+  D3D11_TEXTURE2D_DESC snapshotDescription = description;
+  snapshotDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;   // only ever read back
+  if (FAILED(device_->CreateTexture2D(&snapshotDescription, nullptr, blurSnapshot_.GetAddressOf())) ||
+      FAILED(device_->CreateShaderResourceView(blurSnapshot_.Get(), nullptr, blurSnapshotView_.GetAddressOf())) ||
+      FAILED(device_->CreateTexture2D(&description, nullptr, blurTextureA_.GetAddressOf())) ||
+      FAILED(device_->CreateShaderResourceView(blurTextureA_.Get(), nullptr, blurViewA_.GetAddressOf())) ||
+      FAILED(device_->CreateRenderTargetView(blurTextureA_.Get(), nullptr, blurTargetA_.GetAddressOf())) ||
+      FAILED(device_->CreateTexture2D(&description, nullptr, blurTextureB_.GetAddressOf())) ||
+      FAILED(device_->CreateShaderResourceView(blurTextureB_.Get(), nullptr, blurViewB_.GetAddressOf())) ||
+      FAILED(device_->CreateRenderTargetView(blurTextureB_.Get(), nullptr, blurTargetB_.GetAddressOf()))) {
+    lastError_ = E_FAIL;
+    blurState_ = 0;
+    blurSnapshot_.Reset();
+    blurSnapshotView_.Reset();
+    blurTextureA_.Reset();
+    blurViewA_.Reset();
+    blurTargetA_.Reset();
+    blurTextureB_.Reset();
+    blurViewB_.Reset();
+    blurTargetB_.Reset();
+    std::printf("blur: state=unavailable reason=targets\n");
+    return false;
+  }
+  blurWidth_ = width_;
+  blurHeight_ = height_;
+  std::printf("blur: targets=%ux%u radius=%.2f passes=%u\n", blurWidth_, blurHeight_,
+    static_cast<double>(blurRadius_), blurPasses_);
+  return true;
+}
+
+void Renderer::blurSceneIfEnabled() {
+  if (blurState_ < 0) {
+    // Read the environment once. TF2_BLUR_MINIMAP=0 is the explicit off, which is
+    // how the gate's negative control proves that "off" is not just "unset".
+    const char* switchText = std::getenv("TF2_BLUR_MINIMAP");
+    blurState_ = 0;
+    if (switchText && *switchText && std::strtol(switchText, nullptr, 10) != 0) {
+      blurRadius_ = blurKnobFloat("TF2_BLUR_MINIMAP_RADIUS", 1.0f);
+      blurPasses_ = blurKnobUnsigned("TF2_BLUR_MINIMAP_PASSES", 2u);
+      blurState_ = 1;
+      std::printf("blur: state=on radius=%.2f passes=%u\n",
+        static_cast<double>(blurRadius_), blurPasses_);
+    }
+  }
+  if (blurState_ != 1) return;
+  if (!context_ || !swapChain_ || !target_ || !depthStencilView_) return;
+  if (!ensureBlurResources()) return;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+  if (FAILED(swapChain_->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) return;
+  // Save the three pieces of pipeline state this pass must not leak. Everything
+  // else it touches (shaders, constants, SRVs, samplers, blend, depth) is put
+  // back below; the input layout and topology are read back rather than assumed
+  // because the HUD pass draws its own geometry immediately after this.
+  Microsoft::WRL::ComPtr<ID3D11InputLayout> savedInputLayout;
+  context_->IAGetInputLayout(savedInputLayout.GetAddressOf());
+  D3D11_PRIMITIVE_TOPOLOGY savedTopology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
+  context_->IAGetPrimitiveTopology(&savedTopology);
+  D3D11_VIEWPORT savedViewport{};
+  UINT savedViewportCount = 1;
+  context_->RSGetViewports(&savedViewportCount, &savedViewport);
+  context_->CopyResource(blurSnapshot_.Get(), backBuffer.Get());
+  D3D11_VIEWPORT viewport{};
+  viewport.Width = static_cast<float>(width_);
+  viewport.Height = static_cast<float>(height_);
+  viewport.MaxDepth = 1.0f;
+  context_->RSSetViewports(1, &viewport);
+  context_->IASetInputLayout(nullptr);
+  context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  context_->VSSetShader(blurVertexShader_.Get(), nullptr, 0);
+  context_->PSSetShader(blurPixelShader_.Get(), nullptr, 0);
+  ID3D11Buffer* constants = blurConstants_.Get();
+  context_->PSSetConstantBuffers(0, 1, &constants);
+  ID3D11SamplerState* sampler = blurSampler_.Get();
+  context_->PSSetSamplers(0, 1, &sampler);
+  // Opaque and depth-off: the passes read a snapshot and write a target. The
+  // scene's depth buffer is left alone because the HUD pass still uses it.
+  context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
+  context_->OMSetDepthStencilState(nullptr, 0);
+  const float stepX = blurRadius_ / static_cast<float>(width_);
+  const float stepY = blurRadius_ / static_cast<float>(height_);
+  for (unsigned pass = 0; pass < blurPasses_; ++pass) {
+    const float horizontal[4] = {stepX, 0.0f, 0.0f, 0.0f};
+    context_->UpdateSubresource(blurConstants_.Get(), 0, nullptr, horizontal, 0, 0);
+    ID3D11ShaderResourceView* source = (pass == 0u) ? blurSnapshotView_.Get() : blurViewB_.Get();
+    context_->PSSetShaderResources(0, 1, &source);
+    ID3D11RenderTargetView* target = blurTargetA_.Get();
+    context_->OMSetRenderTargets(1, &target, nullptr);
+    context_->Draw(3, 0);
+    const float vertical[4] = {0.0f, stepY, 0.0f, 0.0f};
+    context_->UpdateSubresource(blurConstants_.Get(), 0, nullptr, vertical, 0, 0);
+    source = blurViewA_.Get();
+    context_->PSSetShaderResources(0, 1, &source);
+    target = blurTargetB_.Get();
+    context_->OMSetRenderTargets(1, &target, nullptr);
+    context_->Draw(3, 0);
+    // Unbind the target before the next pass binds it as a source: one resource
+    // may not be a render target and a shader resource in the same draw.
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+  }
+  // The vertical pass wrote B last; hand that back over the scene in place.
+  context_->CopyResource(backBuffer.Get(), blurTextureB_.Get());
+  // Restore the frame's own state so enabling the blur can never move a HUD pixel:
+  // a leftover SRV, sampler, shader or blend state would change what the HUD pass
+  // reads, and the gate's HUD-only region is what would catch it.
+  context_->IASetInputLayout(savedInputLayout.Get());
+  context_->IASetPrimitiveTopology(savedTopology);
+  context_->RSSetViewports(1, &savedViewport);
+  ID3D11ShaderResourceView* noTexture = nullptr;
+  context_->PSSetShaderResources(0, 1, &noTexture);
+  ID3D11SamplerState* noSampler = nullptr;
+  context_->PSSetSamplers(0, 1, &noSampler);
+  ID3D11Buffer* noConstants = nullptr;
+  context_->PSSetConstantBuffers(0, 1, &noConstants);
+  context_->VSSetShader(nullptr, nullptr, 0);
+  context_->PSSetShader(nullptr, nullptr, 0);
+  context_->OMSetRenderTargets(1, target_.GetAddressOf(), depthStencilView_.Get());
+  context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
+  context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
+  context_->RSSetState(rasterizerState_.Get());
+  ++blurFrames_;
 }
 
 } // namespace tf2::native

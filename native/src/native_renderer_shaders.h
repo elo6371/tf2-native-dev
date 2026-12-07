@@ -45,5 +45,8 @@ extern const char viewModelVertexSource[];
 extern const char viewModelPixelSource[];
 extern const char hudVertexSource[];
 extern const char hudPixelSource[];
+// T-125 §21: the minimap blur's full-screen triangle and separable gaussian.
+extern const char blurVertexSource[];
+extern const char blurPixelSource[];
 
 }  // namespace tf2::native::shaders
