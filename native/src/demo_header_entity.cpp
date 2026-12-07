@@ -48,6 +48,39 @@ struct ArchivedEntityStateCache {
 
 namespace {
 
+struct EntityScanProfile {
+  bool enabled = false;
+  double preserveMs = 0.0;
+  double enterMs = 0.0;
+  double leaveDelMs = 0.0;
+  double projVisMs = 0.0;
+  double transformMs = 0.0;
+  double appendHistMs = 0.0;
+  double archiveDiskMs = 0.0;
+  double checkpointPushMs = 0.0;
+  double tailMs = 0.0;
+};
+thread_local EntityScanProfile g_entProf;
+
+}  // namespace
+
+void demoEntityResetScanProfile(bool enabled) {
+  g_entProf = EntityScanProfile{};
+  g_entProf.enabled = enabled;
+}
+
+void demoEntityPrintScanProfile() {
+  if (!g_entProf.enabled) return;
+  std::fprintf(stderr,
+    "entity-scan-profile: preserve=%.1f enter=%.1f leaveDel=%.1f projVis=%.1f "
+    "transform=%.1f appendHist=%.1f (ckptCopy=%.1f archiveDisk=%.1f) tail=%.1f\n",
+    g_entProf.preserveMs, g_entProf.enterMs, g_entProf.leaveDelMs, g_entProf.projVisMs,
+    g_entProf.transformMs, g_entProf.appendHistMs, g_entProf.checkpointPushMs,
+    g_entProf.archiveDiskMs, g_entProf.tailMs);
+}
+
+namespace {
+
 const std::string& entityPropertyKey(const SendPropSchema& prop, std::string& scratch) {
   if (prop.ownerTable.empty()) return prop.name;
   scratch.assign(prop.ownerTable);
@@ -124,7 +157,7 @@ bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, Enti
       change.value = value;  // copy for the history record; the state takes the original
       changes->push_back(std::move(change));
     }
-    const auto& key = entityPropertyKey(prop, keyScratch);
+    const auto& key = prop.fullName.empty() ? entityPropertyKey(prop, keyScratch) : prop.fullName;
     const auto property = state.properties.insert_or_assign(key, std::move(value)).first;
     // task-35: one hook per written property, so the audit sees the same delta
     // stream the renderer does. The capture filters on the property name; the
@@ -183,14 +216,22 @@ bool readArchiveString(ArchiveReader& reader, std::string& text) {
 }
 
 bool writeArchiveProperty(ArchiveWriter& writer, const EntityPropertyValue& value) {
+  if (value.arrayElements.size() > kMaxArchivedEntityBytes ||
+      value.stringValue.size() > kMaxArchivedEntityBytes) return false;
+  // Preserve exact wire layout matching readArchiveProperty while batching fixed
+  // scalar fields into one append instead of 6 separate vector writes.
+  std::uint8_t fixed[sizeof(value.type) + sizeof(value.lastWriteTick) + sizeof(value.intValue) + 3 * sizeof(float)];
+  std::size_t pos = 0;
+  std::memcpy(fixed + pos, &value.type, sizeof(value.type)); pos += sizeof(value.type);
+  std::memcpy(fixed + pos, &value.lastWriteTick, sizeof(value.lastWriteTick)); pos += sizeof(value.lastWriteTick);
+  std::memcpy(fixed + pos, &value.intValue, sizeof(value.intValue)); pos += sizeof(value.intValue);
   const float coordinates[] = {value.x, value.y, value.z};
-  if (value.arrayElements.size() > kMaxArchivedEntityBytes) return false;
+  std::memcpy(fixed + pos, coordinates, sizeof(coordinates));
+  const auto strLen = static_cast<std::uint32_t>(value.stringValue.size());
   const auto elements = static_cast<std::uint32_t>(value.arrayElements.size());
-  if (!writer.write(&value.type, sizeof(value.type))
-      || !writer.write(&value.lastWriteTick, sizeof(value.lastWriteTick))
-      || !writer.write(&value.intValue, sizeof(value.intValue))
-      || !writer.write(coordinates, sizeof(coordinates))
-      || !writeArchiveString(writer, value.stringValue)
+  if (!writer.write(fixed, sizeof(fixed))
+      || !writer.write(&strLen, sizeof(strLen))
+      || !writer.write(value.stringValue.data(), strLen)
       || !writer.write(&elements, sizeof(elements))) return false;
   for (const auto& element : value.arrayElements) {
     if (!writeArchiveProperty(writer, element)) return false;
@@ -221,6 +262,7 @@ bool readArchiveProperty(ArchiveReader& reader, EntityPropertyValue& value, unsi
 
 std::shared_ptr<const ArchivedEntityStates> writeArchivedStates(const std::vector<EntityState>& states) {
   ArchiveWriter writer;
+  writer.bytes.reserve(512u * 1024u);
   const auto slots = static_cast<std::uint32_t>(states.size());
   if (!writer.write(&slots, sizeof(slots))) return {};
   for (const auto& state : states) {
@@ -241,7 +283,7 @@ std::shared_ptr<const ArchivedEntityStates> writeArchivedStates(const std::vecto
 
   auto archive = std::make_shared<ArchivedEntityStates>();
   archive->file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-      FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+      FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
   if (archive->file == INVALID_HANDLE_VALUE) {
     DeleteFileW(path);
     return {};
@@ -401,7 +443,11 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
       }
       for (auto& checkpoint : summary.entityHistoryArchive) {
         if (checkpoint.diskStates || checkpoint.states.empty()) continue;
+        const auto t0 = g_entProf.enabled ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         checkpoint.diskStates = writeArchivedStates(checkpoint.states);
+        if (g_entProf.enabled) {
+          g_entProf.archiveDiskMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
         if (checkpoint.diskStates) {
           std::vector<EntityState>{}.swap(checkpoint.states);
           ++summary.entityArchiveDiskWrites;
@@ -440,10 +486,14 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
                                            events.size(), isDelta});
   if (summary.entityHistoryCheckpoints.empty() ||
       packetOrdinal % stride == 0) {
+    const auto t0 = g_entProf.enabled ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     summary.entityHistoryCheckpoints.push_back({tick, packetOrdinal,
                                                 summary.entityClassByIndex,
                                                 summary.entityStates,
                                                 summary.entityDormant, {}});
+    if (g_entProf.enabled) {
+      g_entProf.checkpointPushMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
   }
 }
 std::uint32_t readProjectileInt(const EntityState& state, const char* name) {
@@ -755,7 +805,12 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   // every other entry is the pure copy of the used slot (see the update block
   // after the decode).
   std::vector<std::pair<std::uint16_t, EntityState>> baselineEnterStates;
+  const bool profEnt = g_entProf.enabled;
+  const auto elapsedMs = [](const std::chrono::steady_clock::time_point& t0) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  };
   for (std::uint32_t i = 0; i < updatedEntries; ++i) {
+    const auto updStart = profEnt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const std::size_t updateBitOffset = bits.offsetBits();
     std::uint32_t diff = 0, updateType = 0;
     if (!bits.readBitVar(diff) || !bits.read(2, updateType)) { ++summary.packetEntityDecodeFailures; ++summary.entityUpdateHeaderFailures; entityUpdatesComplete = false; break; }
@@ -791,6 +846,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       // DemoNetworkSummary::entityDormantEnabled); disabled keeps 054fb628.
       if (summary.entityDormantEnabled) markEntityDormantResident(summary, lastEntity);
       markEntityTransformResident(summary, lastEntity);
+      if (profEnt) g_entProf.preserveMs += elapsedMs(updStart);
     } else if (updateType == 1) {
       ++summary.packetEntityLeaveCount;
       // Leave means the entity left the PVS, not that it was destroyed. Keep
@@ -821,6 +877,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       }
       markEntityTransformDeparted(summary, lastEntity);
       if (summary.tickAuditCapture) summary.tickAuditCapture->resetMotionEntity(lastEntity);
+      if (profEnt) g_entProf.leaveDelMs += elapsedMs(updStart);
     } else if (updateType == 3) {
       ++summary.packetEntityDeleteCount;
       if (summary.entityDormantEnabled) clearEntityDormantSlot(summary, lastEntity);
@@ -843,6 +900,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
                                      summary.projectileTrackSlotGeneration[static_cast<std::size_t>(lastEntity)]);
       }
       if (lastEntity >= 0 && lastEntity < 2048) historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(lastEntity), -1, true, false, {}, {}});
+      if (profEnt) g_entProf.leaveDelMs += elapsedMs(updStart);
     } else if (updateType == 2) {
       if (summary.firstPacketEntitiesEnterTick < 0) {
         summary.firstPacketEntitiesEnterTick = packetTick;
@@ -885,6 +943,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
         else ++summary.entityBaselineEnterFallbackMisses;
       }
       if (!seededFromBaselineSlot) {
+        candidate.properties.reserve(128u);
         const auto baselineEntry = summary.instanceBaselines.find(static_cast<std::uint16_t>(classId));
         if (summary.firstInstanceBaselineClassId < 0) {
           summary.firstInstanceBaselineClassId = static_cast<std::int32_t>(classId);
@@ -895,11 +954,53 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
           summary.firstInstanceBaselineLookupHasEntry = baselineEntry != summary.instanceBaselines.end();
         }
         if (table && baselineEntry != summary.instanceBaselines.end()) {
-          MessageBits baselineBits(baselineEntry->second);
-          if (readEntityPropUpdates(baselineBits, table, candidate, &summary, packetTick, lastEntity, "baseline")) {
+          const auto& rawBytes = baselineEntry->second;
+          if (summary.decodedBaselineCache.size() <= classId) {
+            summary.decodedBaselineCache.resize(static_cast<std::size_t>(classId) + 1u);
+          }
+          auto& cached = summary.decodedBaselineCache[static_cast<std::size_t>(classId)];
+          if (cached.valid && cached.generation == summary.instanceBaselineEntryCount
+              && cached.table == table && cached.rawPtr == rawBytes.data()
+              && cached.rawSize == rawBytes.size() && cached.ok) {
+            std::string cacheKeyScratch;
+            for (const auto& item : cached.changes) {
+              if (item.propIndex >= table->flattenedProps.size()) continue;
+              const auto& prop = table->flattenedProps[item.propIndex];
+              EntityPropertyValue val = item.value;
+              val.lastWriteTick = packetTick;
+              const auto& key = prop.fullName.empty() ? entityPropertyKey(prop, cacheKeyScratch) : prop.fullName;
+              const auto inserted = candidate.properties.insert_or_assign(key, std::move(val)).first;
+              if (summary.tickAuditCapture != nullptr) {
+                summary.tickAuditCapture->observeEntityProperty(summary, packetTick, lastEntity,
+                    candidate.classId, prop.name.c_str(), inserted->second);
+              }
+            }
             ++summary.instanceBaselineAppliedCount;
-            if (summary.firstInstanceBaselineLookupClassId == static_cast<std::int32_t>(classId)) summary.firstInstanceBaselineLookupApplied = true;
-          } else ++summary.instanceBaselineApplyFailures;
+            if (summary.firstInstanceBaselineLookupClassId == static_cast<std::int32_t>(classId)) {
+              summary.firstInstanceBaselineLookupApplied = true;
+            }
+          } else {
+            MessageBits baselineBits(rawBytes);
+            std::vector<EntityPropChange> decodedChanges;
+            decodedChanges.reserve(128u);
+            const bool baselineOk = readEntityPropUpdates(
+                baselineBits, table, candidate, &summary, packetTick, lastEntity, "baseline", &decodedChanges);
+            cached.generation = summary.instanceBaselineEntryCount;
+            cached.table = table;
+            cached.rawPtr = rawBytes.data();
+            cached.rawSize = rawBytes.size();
+            cached.valid = true;
+            cached.ok = baselineOk;
+            cached.changes = baselineOk ? std::move(decodedChanges) : std::vector<EntityPropChange>{};
+            if (baselineOk) {
+              ++summary.instanceBaselineAppliedCount;
+              if (summary.firstInstanceBaselineLookupClassId == static_cast<std::int32_t>(classId)) {
+                summary.firstInstanceBaselineLookupApplied = true;
+              }
+            } else {
+              ++summary.instanceBaselineApplyFailures;
+            }
+          }
         } else {
           ++summary.instanceBaselineLookupMisses;
         }
@@ -939,6 +1040,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(lastEntity),
                                static_cast<std::int32_t>(classId), false, true,
                                summary.entityStates[static_cast<std::size_t>(lastEntity)], {}});
+      if (profEnt) g_entProf.enterMs += elapsedMs(updStart);
     } else { ++summary.packetEntityDecodeFailures; ++summary.entityUpdateHeaderFailures; entityUpdatesComplete = false; break; }
     if (bits.remaining() <= payloadEnd) break;
   }
@@ -1006,13 +1108,20 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
     ++summary.entityBaselineSlotCopies;
     summary.entityBaselineEnterWrites += baselineEnterStates.size();
   }
+  const auto tPost = profEnt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   captureProjectileModels(summary, packetTick, historyEvents, isDelta == 0);
   capturePlayerVisibility(summary, packetTick, historyEvents, isDelta == 0);
   captureViewModelSequenceChanges(summary, packetTick, historyEvents, isDelta == 0);
+  const auto tTrans = profEnt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+  if (profEnt) g_entProf.projVisMs += std::chrono::duration<double, std::milli>(tTrans - tPost).count();
   if (summary.entityTransformLimits.playersOnly) {
     appendEntityTransformSamples(summary, packetTick, isDelta ? &historyEvents : nullptr);
   }
+  const auto tHist = profEnt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+  if (profEnt) g_entProf.transformMs += std::chrono::duration<double, std::milli>(tHist - tTrans).count();
   appendEntityHistory(summary, packetTick, isDelta != 0, static_cast<std::int32_t>(deltaFrom), std::move(historyEvents));
+  const auto tTail = profEnt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+  if (profEnt) g_entProf.appendHistMs += std::chrono::duration<double, std::milli>(tTail - tHist).count();
   // T53: additive per-tick projectile retention. Placed after the existing
   // history append and after the incomplete-packet early return above, so it runs
   // on exactly the packets that decoded completely -- the same condition
@@ -1028,6 +1137,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   // D84-3/X1: same placement, same condition -- one travelled-distance sample per
   // completely decoded packet, after the transform row so both see the same packet state.
   appendTravelledSamples(summary, packetTick);
+  if (profEnt) g_entProf.tailMs += elapsedMs(tTail);
   return true;
 }
 

@@ -149,6 +149,12 @@ std::string formatGameEventFloat(float value) {
   std::snprintf(fallback, sizeof(fallback), "%.9g", static_cast<double>(value));
   return fallback;
 }
+
+std::string formatGameEventUInt(std::uint32_t value) {
+  char buffer[16] = {};
+  const auto converted = std::to_chars(buffer, buffer + sizeof(buffer), value);
+  return std::string(buffer, converted.ptr);
+}
 } // namespace
 
 // svc_GameEvent = 25: 11-bit length in BITS, then a payload of exactly that many
@@ -183,6 +189,7 @@ bool readGameEvent(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t 
     event.name = definition.name;
     event.packetOrdinal = packetOrdinal;
     event.messageBit = messageBit;
+    event.fields.reserve(definition.entries.size());
     bool valuesOk = true;
     for (const auto& entry : definition.entries) {
       std::string rendered;
@@ -203,9 +210,9 @@ bool readGameEvent(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t 
           rendered = formatGameEventFloat(real);
           break;
         }
-        case GameEventValueType::Long: { std::uint32_t number = 0; if (!payload.read(32, number)) { valuesOk = false; break; } rendered = std::to_string(number); break; }
-        case GameEventValueType::Short: { std::uint32_t number = 0; if (!payload.read(16, number)) { valuesOk = false; break; } rendered = std::to_string(number); break; }
-        case GameEventValueType::Byte: { std::uint32_t number = 0; if (!payload.read(8, number)) { valuesOk = false; break; } rendered = std::to_string(number); break; }
+        case GameEventValueType::Long: { std::uint32_t number = 0; if (!payload.read(32, number)) { valuesOk = false; break; } rendered = formatGameEventUInt(number); break; }
+        case GameEventValueType::Short: { std::uint32_t number = 0; if (!payload.read(16, number)) { valuesOk = false; break; } rendered = formatGameEventUInt(number); break; }
+        case GameEventValueType::Byte: { std::uint32_t number = 0; if (!payload.read(8, number)) { valuesOk = false; break; } rendered = formatGameEventUInt(number); break; }
         case GameEventValueType::Boolean: { std::uint32_t flag = 0; if (!payload.read(1, flag)) { valuesOk = false; break; } rendered = flag != 0 ? "true" : "false"; break; }
         case GameEventValueType::Local: break;  // no wire bits; the value is client state
         case GameEventValueType::None: valuesOk = false; break;
@@ -274,13 +281,8 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
   const bool lengthRead = summary.networkProtocol > 23 ? bits.readVarInt(payloadBits) : bits.read(17, payloadBits);
   if (!lengthRead || payloadBits > bits.remaining()) return false;
   summary.tempPayloadBits += payloadBits;
-  std::vector<std::uint8_t> payload((static_cast<std::size_t>(payloadBits) + 7u) / 8u, 0);
-  for (std::size_t bit = 0; bit < payloadBits; ++bit) {
-    std::uint32_t value = 0;
-    if (!bits.read(1, value)) return false;
-    payload[bit / 8u] |= static_cast<std::uint8_t>(value << (bit % 8u));
-  }
-  MessageBits body(payload);
+  MessageBits body = bits.limited(payloadBits);
+  if (!bits.skip(payloadBits)) return false;
   const std::uint32_t eventCount = count == 0 ? 1u : count;
   std::uint32_t lastClassId = 0;
   bool haveClass = false;
@@ -304,15 +306,25 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
     }
     EntityState eventState;
     eventState.classId = static_cast<std::int32_t>(lastClassId);
-    std::string eventClassName;
-    for (const auto& classSchema : summary.serverClassSchemas) if (classSchema.id == lastClassId) {
-      eventClassName = classSchema.name;
-      if (classSchema.name == "CTEClientProjectile") ++summary.tempClientProjectileCount;
-      if (classSchema.name == "CTETFParticleEffect") ++summary.tempParticleEffectCount;
-      if (classSchema.name == "CTETFExplosion" || classSchema.name == "CTEExplosion") ++summary.tempExplosionCount;
-      if (classSchema.name == "CTEFireBullets") ++summary.tempFireBulletsCount;
-      if (classSchema.name == "CTEPlayerAnimEvent") ++summary.tempPlayerAnimEventCount;
-      break;
+    const std::string* foundClassName = nullptr;
+    if (lastClassId < summary.serverClassSchemas.size()
+        && summary.serverClassSchemas[lastClassId].id == lastClassId) {
+      foundClassName = &summary.serverClassSchemas[lastClassId].name;
+    } else {
+      for (const auto& classSchema : summary.serverClassSchemas) {
+        if (classSchema.id == lastClassId) {
+          foundClassName = &classSchema.name;
+          break;
+        }
+      }
+    }
+    std::string eventClassName = foundClassName != nullptr ? *foundClassName : std::string{};
+    if (foundClassName != nullptr) {
+      if (*foundClassName == "CTEClientProjectile") ++summary.tempClientProjectileCount;
+      if (*foundClassName == "CTETFParticleEffect") ++summary.tempParticleEffectCount;
+      if (*foundClassName == "CTETFExplosion" || *foundClassName == "CTEExplosion") ++summary.tempExplosionCount;
+      if (*foundClassName == "CTEFireBullets") ++summary.tempFireBulletsCount;
+      if (*foundClassName == "CTEPlayerAnimEvent") ++summary.tempPlayerAnimEventCount;
     }
     const auto* table = tableForClass(summary, lastClassId);
     if (!readEntityPropUpdates(body, table, eventState, &summary, packetTick, -1, "temp")) {

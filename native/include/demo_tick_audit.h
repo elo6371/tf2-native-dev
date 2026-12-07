@@ -450,6 +450,7 @@ class DemoTickAuditCapture {
   };
 
   const char* classNameForClassId(const DemoNetworkSummary& summary, std::int32_t classId) const;
+  std::uint8_t resolveClassMask(const DemoNetworkSummary& summary, std::int32_t classId);
   static bool isPlayerClass(const char* className);
   std::int64_t decodeSimValue(const EntityPropertyValue& value, std::int32_t serverTick,
       std::int32_t entityIndex) const;
@@ -475,6 +476,7 @@ class DemoTickAuditCapture {
   // packet (x/y and z arrive as separate properties, and a delta packet carries
   // only the ones that changed) and settled once, in endPacket.
   struct MotionState {
+    bool active = false;
     bool touched = false;
     std::int32_t pendingTick = 0;
     bool havePos = false;
@@ -512,14 +514,17 @@ class DemoTickAuditCapture {
       double amount, const MotionState& state);
   bool motionCensusEnabled_ = false;
   DemoMotionCensus motionCensus_;
-  std::map<std::int32_t, MotionState> motionState_;
+  std::vector<MotionState> motionStates_;
+  std::vector<std::vector<DemoTickSpan>*> playerSpanPtrs_;
   std::vector<std::int32_t> motionTouched_;
+  std::vector<std::uint8_t> classMaskCache_;
+  DemoFxCensusProp* fxPropCache_[3][8] = {};
   std::map<std::int32_t, DemoViewModelCensusEntity> viewModelCensus_;
   DemoTickAuditThresholds thresholds_;
   std::vector<DemoTickAuditPacketRow> packets_;
   std::vector<DemoTickAuditHit> hits_;
   std::vector<std::int64_t> pendingPlayers_;
-  std::unordered_map<std::int32_t, std::deque<SimSample>> simHistory_;
+  std::vector<std::deque<SimSample>> simHistory_;
   std::unordered_map<std::int32_t, std::deque<ShotState>> shotsByPlayer_;
   std::unordered_map<std::int32_t, std::int32_t> lastWeaponByPlayer_;
   std::unordered_map<std::int32_t, std::int32_t> lastAttackTickByPlayer_;

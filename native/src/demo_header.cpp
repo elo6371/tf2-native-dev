@@ -8,6 +8,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -41,6 +42,31 @@ namespace {
 // longest local demo (~2 hours). An index equal to the cap would need cap + 1
 // rows, so the refusal is index >= cap and the probe pins that exact boundary.
 constexpr std::int64_t kMaxPlaybackRows = 1ll << 21;
+
+struct ScanBreakdown {
+  bool enabled = false;
+  double ioMs = 0.0;
+  double streamMs = 0.0;
+  double gameEventMs = 0.0;
+  double packetEntMs = 0.0;
+  double tempEntMs = 0.0;
+  double otherMsgMs = 0.0;
+  double auditEndMs = 0.0;
+  double postMs = 0.0;
+};
+
+thread_local ScanBreakdown g_scanBreakdown;
+
+bool scanProfileEnvEnabled() {
+  char* val = nullptr;
+  std::size_t len = 0;
+  if (_dupenv_s(&val, &len, "TF2_SCAN_PROFILE") == 0 && val != nullptr) {
+    const bool on = val[0] != '\0' && val[0] != '0';
+    std::free(val);
+    return on;
+  }
+  return false;
+}
 
 } // namespace
 
@@ -162,12 +188,18 @@ bool decodeDemoMessageStream(const std::vector<std::uint8_t>& payload,
   MessageBits bits(*source);
   std::int32_t networkTick = initialNetworkTick >= 0 ? initialNetworkTick : entryTick;
   bool sawNetTick = false;
+  const bool prof = g_scanBreakdown.enabled;
+  const auto usBetween = [](const std::chrono::steady_clock::time_point& a,
+                            const std::chrono::steady_clock::time_point& b) {
+    return std::chrono::duration<double, std::milli>(b - a).count();
+  };
   while (bits.remaining() > 6) {
     const std::size_t messageBit = bits.offsetBits();
     std::uint32_t type = 0;
     if (!bits.read(6, type)) { result.packetValid = false; break; }
     if (type < DemoNetworkSummary::kMessageTypeHistogramSize) ++summary.messageTypeCounts[type];
     if (type == 0) { result.decodedAny = true; ++result.messagesDecoded; continue; }
+    const auto msgStart = prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if (type == 3) { std::uint32_t tick = 0, frameTime = 0, deviation = 0; if (!bits.read(32, tick) || !bits.read(16, frameTime) || !bits.read(16, deviation)) result.packetValid = false; else { networkTick = tick <= 0x7fffffffu ? static_cast<std::int32_t>(tick) : -1; summary.lastNetworkTick = networkTick; summary.lastNetworkTickRaw = tick; summary.lastNetworkTickRawValid = true; sawNetTick = true; ++summary.netTickCount; result.decodedAny = true; } }
     else if (type == 4) { if (!readStringCommand(bits, summary)) result.packetValid = false; else { result.decodedAny = true; } }
     else if (type == 5) { if (!readSetConVar(bits, summary)) result.packetValid = false; else { result.decodedAny = true; } }
@@ -201,6 +233,13 @@ bool decodeDemoMessageStream(const std::vector<std::uint8_t>& payload,
     else if (type == 29) { if (!readMenu(bits, summary)) result.packetValid = false; else { result.decodedAny = true; } }
     else if (type == 32) { if (!readCmdKeyValues(bits, summary)) result.packetValid = false; else { result.decodedAny = true; } }
     else { ++summary.unknownMessagePackets; if (summary.unknownMessageTypes.size() < 16) summary.unknownMessageTypes.push_back(type); result.hitUnknownType = true; result.unknownType = type; result.packetValid = false; break; }
+    if (prof) {
+      const double elapsed = usBetween(msgStart, std::chrono::steady_clock::now());
+      if (type == 25) g_scanBreakdown.gameEventMs += elapsed;
+      else if (type == 26) g_scanBreakdown.packetEntMs += elapsed;
+      else if (type == 27) g_scanBreakdown.tempEntMs += elapsed;
+      else g_scanBreakdown.otherMsgMs += elapsed;
+    }
     if (!result.packetValid) break;
     ++result.messagesDecoded;
   }
@@ -304,8 +343,39 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   if (index.entries.empty()) return false;
   summary.entityClassByIndex.assign(2048u, -1);
   summary.entityStates.assign(2048u, EntityState{});
-  std::ifstream file(path, std::ios::binary); if (!file) return false;
+  std::vector<char> fileIoBuffer(512u * 1024u);
+  std::ifstream file;
+  file.rdbuf()->pubsetbuf(fileIoBuffer.data(), static_cast<std::streamsize>(fileIoBuffer.size()));
+  file.open(path, std::ios::binary);
+  if (!file) return false;
+  std::uint64_t fileCursor = 0;
+  const auto seekTo = [&](std::uint64_t offset) -> bool {
+    if (fileCursor == offset) return true;
+    file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+    if (!file) return false;
+    fileCursor = offset;
+    return true;
+  };
+  const auto readEntrySeq = [&](const DemoIndexEntry& target, std::vector<std::uint8_t>& out, std::size_t maxBytes) -> bool {
+    out.clear();
+    if (target.payloadSize == 0 || target.payloadSize > maxBytes
+        || target.payloadOffset > std::numeric_limits<std::size_t>::max() - target.payloadSize
+        || target.payloadSize > static_cast<std::size_t>(std::numeric_limits<std::streamsize>::max())) return false;
+    if (!seekTo(target.payloadOffset)) return false;
+    out.resize(target.payloadSize);
+    if (!readExact(file, out.data(), out.size())) {
+      out.clear();
+      fileCursor = std::numeric_limits<std::uint64_t>::max();
+      return false;
+    }
+    fileCursor += target.payloadSize;
+    return true;
+  };
   std::vector<std::uint8_t> payload;
+  g_scanBreakdown = ScanBreakdown{};
+  g_scanBreakdown.enabled = scanProfileEnvEnabled();
+  const bool prof = g_scanBreakdown.enabled;
+  demoEntityResetScanProfile(prof);
   unsigned lastProgress = 0;
   for (std::size_t entryIndex = 0; entryIndex < index.entries.size(); ++entryIndex) {
     if (progress && entryIndex % 256u == 0u) {
@@ -319,7 +389,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
     const DemoIndexEntry& entry = index.entries[entryIndex];
     if (entry.command == 6) {
       std::vector<std::uint8_t> dataTablePayload;
-      if (!readEntryPayload(file, entry, dataTablePayload, 128u * 1024u * 1024u)) {
+      if (!readEntrySeq(entry, dataTablePayload, 128u * 1024u * 1024u)) {
         ++summary.malformedPackets;
       } else {
         MessageBits dataTableBits(dataTablePayload);
@@ -329,7 +399,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
     }
     if (entry.command == 8) {
       std::vector<std::uint8_t> stringTablesPayload;
-      if (!readEntryPayload(file, entry, stringTablesPayload, 128u * 1024u * 1024u)
+      if (!readEntrySeq(entry, stringTablesPayload, 128u * 1024u * 1024u)
           || !readDemoStringTablesPayload(stringTablesPayload, summary, entry.tick)) {
         ++summary.malformedPackets;
       }
@@ -341,12 +411,16 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
       if (summary.firstDataEntryTick < 0) summary.firstDataEntryTick = entry.tick;
       summary.lastDataEntryTick = entry.tick;
     }
+    const auto ioStart = prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if (entry.payloadOffset >= 88) {
-      std::uint8_t cmdInfo[76] = {};
-      file.seekg(static_cast<std::streamoff>(entry.payloadOffset - 88), std::ios::beg);
-      if (readExact(file, cmdInfo, sizeof(cmdInfo))) {
+      // Command 1/2 carries 76B cmdInfo + 12B seq/length directly before payloadOffset;
+      // reading all 88B sequentially lets us advance right onto payloadOffset with 0 extra seeks.
+      std::uint8_t headerBlock[88] = {};
+      const std::uint64_t headerStart = entry.payloadOffset - 88u;
+      if (seekTo(headerStart) && readExact(file, headerBlock, sizeof(headerBlock))) {
+        fileCursor += sizeof(headerBlock);
         DemoViewSample sample;
-        if (parseDemoCmdInfo(cmdInfo, sizeof(cmdInfo), sample)) {
+        if (parseDemoCmdInfo(headerBlock, 76u, sample)) {
           sample.tick = entry.tick;
           sample.fromSignon = entry.command == 1;
           // T63-F1: keep the pre-fix assembly here (signon samples included) so
@@ -360,12 +434,17 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
             summary.viewSamples.push_back(sample);
           }
         }
+      } else {
+        fileCursor = std::numeric_limits<std::uint64_t>::max();
       }
     }
     // Reuse normal packet storage without retaining an oversized allocation
     // from a single packet for the rest of the scan.
     if (payload.capacity() > 1024u * 1024u) std::vector<std::uint8_t>{}.swap(payload);
-    if (!readEntryPayload(file, entry, payload, 128u * 1024u * 1024u)) { ++summary.malformedPackets; continue; }
+    if (!readEntrySeq(entry, payload, 128u * 1024u * 1024u)) { ++summary.malformedPackets; continue; }
+    if (prof) {
+      g_scanBreakdown.ioMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ioStart).count();
+    }
     // N12-C: the camera capture is per-packet scratch, and readPacketEntities runs
     // inside decodeDemoMessageStream below. Reset it at the packet boundary so a
     // packet that carries no svc_PacketEntities reads the live table instead of
@@ -377,13 +456,21 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
     if (summary.tickAuditCapture != nullptr) {
       summary.tickAuditCapture->beginPacket(entry.tick, entry.command, summary.lastNetworkTick);
     }
+    const auto streamStart = prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     DemoMessageStreamResult stream;
     const bool streamOk = decodeDemoMessageStream(payload, payload.size() * 8u, entry.tick,
                                                   summary.lastNetworkTick, summary, stream,
                                                   static_cast<std::uint32_t>(entryIndex));
     ++summary.packetsScanned;
+    const auto auditStart = prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    if (prof) {
+      g_scanBreakdown.streamMs += std::chrono::duration<double, std::milli>(auditStart - streamStart).count();
+    }
     if (summary.tickAuditCapture != nullptr) {
       summary.tickAuditCapture->endPacket(summary, stream.finalNetworkTick, stream.sawNetTick);
+    }
+    if (prof) {
+      g_scanBreakdown.auditEndMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - auditStart).count();
     }
     if (!streamOk || !stream.packetValid || !stream.decodedAny) ++summary.malformedPackets;
     if (entry.command == 2) {
@@ -519,6 +606,16 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
       event.resourceName = it->second;
       ++summary.decodedSoundResourceMatches;
     }
+  }
+  if (prof) {
+    std::fprintf(stderr,
+      "scan-profile: packets=%zu flushes=%zu diskWrites=%zu io=%.1f stream=%.1f "
+      "packetEnt=%.1f gameEvent=%.1f tempEnt=%.1f otherMsg=%.1f auditEnd=%.1f\n",
+      summary.packetsScanned, summary.entityHistoryFlushes, summary.entityArchiveDiskWrites,
+      g_scanBreakdown.ioMs, g_scanBreakdown.streamMs, g_scanBreakdown.packetEntMs,
+      g_scanBreakdown.gameEventMs, g_scanBreakdown.tempEntMs, g_scanBreakdown.otherMsgMs,
+      g_scanBreakdown.auditEndMs);
+    demoEntityPrintScanProfile();
   }
   return summary.packetsScanned > 0 && (!progress || progress(100));
 }

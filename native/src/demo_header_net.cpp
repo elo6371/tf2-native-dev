@@ -269,6 +269,9 @@ bool flattenSendTableSchemas(DemoNetworkSummary& summary) {
       if (propIndex != changesOftenEnd) std::swap(output[propIndex], output[changesOftenEnd]);
       ++changesOftenEnd;
     }
+    for (auto& prop : output) {
+      prop.fullName = prop.ownerTable.empty() ? prop.name : (prop.ownerTable + "." + prop.name);
+    }
     summary.sendTableSchemas[i].flattenedProps = std::move(output);
     summary.dataTableFlattenedPropCount += summary.sendTableSchemas[i].flattenedProps.size();
   }

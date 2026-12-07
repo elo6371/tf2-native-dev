@@ -115,15 +115,7 @@ bool walkStringTablePayload(const std::vector<std::uint8_t>& payload,
         userDataBits = userBytes * 8u;
       }
       if (userDataBits != 0) {
-        // Materialised in the wire's bit order, so byte 0 is the first byte the
-        // server wrote. The old precache walk skipped these bits; nothing could
-        // read them, which is why instancebaseline had its own copy of the loop.
-        userData.assign((static_cast<std::size_t>(userDataBits) + 7u) / 8u, 0);
-        for (std::uint32_t bit = 0; bit < userDataBits; ++bit) {
-          std::uint32_t bitValue = 0;
-          if (!table.read(1, bitValue)) return false;
-          userData[bit / 8u] |= static_cast<std::uint8_t>(bitValue << (bit % 8u));
-        }
+        if (!table.readBitsToBytes(userDataBits, userData)) return false;
       }
     }
     const StringTableEntryView view{index, &text, &userData, userDataBits, hasUserData};
@@ -368,12 +360,8 @@ bool readUpdateStringTable(MessageBits& bits, DemoNetworkSummary& summary,
     summary.stringTableUpdateIds.push_back(tableId);
     summary.stringTableUpdateEntries.push_back(changedEntries);
   }
-  std::vector<std::uint8_t> payload((static_cast<std::size_t>(payloadBits) + 7u) / 8u, 0);
-  for (std::size_t bit = 0; bit < payloadBits; ++bit) {
-    std::uint32_t value = 0;
-    if (!bits.read(1, value)) return false;
-    payload[bit / 8u] |= static_cast<std::uint8_t>(value << (bit % 8u));
-  }
+  std::vector<std::uint8_t> payload;
+  if (!bits.readBitsToBytes(payloadBits, payload)) return false;
   // Both precache tables arrive through the same update path; only the table id,
   // the declared capacity and the destination differ.
   const auto updatePrecache = [&](std::uint32_t maxEntries, std::uint32_t fixedBits,
@@ -579,12 +567,7 @@ bool readDemoStringTablesPayload(const std::vector<std::uint8_t>& payload,
           summary.stringTableUserDataMaxBytes = userBytes;
         }
         if (static_cast<std::size_t>(userBytes) * 8u > bits.remaining()) return false;
-        raw.assign(userBytes, 0);
-        for (std::uint32_t bit = 0; bit < userBytes * 8u; ++bit) {
-          std::uint32_t value = 0;
-          if (!bits.read(1, value)) return false;
-          raw[bit / 8u] |= static_cast<std::uint8_t>(value << (bit % 8u));
-        }
+        if (!bits.readBitsToBytes(static_cast<std::size_t>(userBytes) * 8u, raw)) return false;
       }
       if (isUserInfo && hasUserData) {
         recordUserInfoEntry(summary, packetTick, entry, text, raw,
@@ -665,12 +648,8 @@ bool readCreateStringTable(MessageBits& bits, DemoNetworkSummary& summary,
   if (!bits.read(1, fixedUserData)) return false;
   if (fixedUserData && (!bits.read(12, fixedUserDataSize) || !bits.read(4, fixedUserDataBits))) return false;
   if (!bits.read(1, compressed) || payloadBits > bits.remaining()) return false;
-  std::vector<std::uint8_t> payload((static_cast<std::size_t>(payloadBits) + 7u) / 8u, 0);
-  for (std::size_t bit = 0; bit < payloadBits; ++bit) {
-    std::uint32_t value = 0;
-    if (!bits.read(1, value)) return false;
-    payload[bit / 8u] |= static_cast<std::uint8_t>(value << (bit % 8u));
-  }
+  std::vector<std::uint8_t> payload;
+  if (!bits.readBitsToBytes(payloadBits, payload)) return false;
   // soundprecache and modelprecache share the whole create path: the same
   // compressed wrapper, the same entry encoding, the same fixed-user-data rules.
   // Only the table id and the destination differ. modelprecache used to have no

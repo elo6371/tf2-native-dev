@@ -43,6 +43,12 @@ bool transformSuffixMatch(const std::string& name, const char* suffix) {
   return name.size() == length || name[name.size() - length - 1] == '.';
 }
 
+bool transformSuffixEndsWith(const std::string& name, const char* suffix, std::size_t length) {
+  if (name.size() < length) return false;
+  if (name.compare(name.size() - length, length, suffix, length) != 0) return false;
+  return name.size() == length || name[name.size() - length - 1] == '.';
+}
+
 // THE ORIGIN READER mirrors readTrackOrigin in demo_header_track.cpp, which in
 // turn mirrors EntityModelResolver::extractTransform.
 //
@@ -57,15 +63,15 @@ bool transformSuffixMatch(const std::string& name, const char* suffix) {
 // count-based gate stayed green.
 bool readTransformOrigin(const EntityState& state, float out[3]) {
   const EntityPropertyValue* best = nullptr;
-  std::string bestName;
+  const std::string* bestName = nullptr;
   for (const auto& entry : state.properties) {
-    if (!transformSuffixMatch(entry.first, "m_vecOrigin")) continue;
+    if (!transformSuffixEndsWith(entry.first, "m_vecOrigin", 11)) continue;
     const EntityPropertyValue& value = entry.second;
     if (value.type != SendPropType::Vector && value.type != SendPropType::VectorXY) continue;
     if (best == nullptr
-        || preferPropertyCandidate(entry.first, value.lastWriteTick, bestName, best->lastWriteTick)) {
+        || preferPropertyCandidate(entry.first, value.lastWriteTick, *bestName, best->lastWriteTick)) {
       best = &value;
-      bestName = entry.first;
+      bestName = &entry.first;
     }
   }
   if (best == nullptr) return false;
@@ -184,6 +190,143 @@ bool readTransformInt(const EntityState& state, const char* suffix, std::int32_t
   return false;
 }
 
+// Single-pass extraction of all placement/parent fields for one entity slot,
+// preserving the exact ranked rules (origin/angles) and first-match rules
+// (moveParent/parentAttachment) of the separate readers above.
+void readSlotTransformAll(const EntityState& state,
+                          float origin[3], bool& hasOrigin,
+                          float angles[3], bool& hasAngles,
+                          std::int32_t& moveParent, bool& hasMoveParent,
+                          std::int32_t& parentAttachment, bool& hasParentAttachment) {
+  struct Ranked {
+    const EntityPropertyValue* val = nullptr;
+    const std::string* name = nullptr;
+    void consider(const std::string& n, const EntityPropertyValue& v) {
+      if (val == nullptr || preferPropertyCandidate(n, v.lastWriteTick, *name, val->lastWriteTick)) {
+        val = &v;
+        name = &n;
+      }
+    }
+  };
+  Ranked originVec, originZ, eyeAngles, eyePitch, eyeYaw, rotation;
+  const EntityPropertyValue* firstMoveParent = nullptr;
+  const EntityPropertyValue* firstAttachment = nullptr;
+
+  for (const auto& entry : state.properties) {
+    const std::string& name = entry.first;
+    if (name.empty()) continue;
+    const EntityPropertyValue& value = entry.second;
+    switch (name.back()) {
+      case 'n':
+        if (transformSuffixEndsWith(name, "m_vecOrigin", 11)) {
+          if (value.type == SendPropType::Vector || value.type == SendPropType::VectorXY) {
+            originVec.consider(name, value);
+          }
+        } else if (transformSuffixEndsWith(name, "m_angRotation", 13)) {
+          rotation.consider(name, value);
+        }
+        break;
+      case ']':
+        if (transformSuffixEndsWith(name, "m_vecOrigin[2]", 14)) {
+          originZ.consider(name, value);
+        } else if (transformSuffixEndsWith(name, "m_angEyeAngles[0]", 17)) {
+          eyePitch.consider(name, value);
+        } else if (transformSuffixEndsWith(name, "m_angEyeAngles[1]", 17)) {
+          eyeYaw.consider(name, value);
+        }
+        break;
+      case 's':
+        if (transformSuffixEndsWith(name, "m_angEyeAngles", 14)) {
+          eyeAngles.consider(name, value);
+        }
+        break;
+      case 't':
+        if (firstMoveParent == nullptr && transformSuffixEndsWith(name, "m_hMoveParent", 13)) {
+          firstMoveParent = &value;
+        } else if (firstAttachment == nullptr && transformSuffixEndsWith(name, "m_iParentAttachment", 19)) {
+          firstAttachment = &value;
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  hasOrigin = false;
+  if (originVec.val != nullptr) {
+    const bool carriesZ = originVec.val->type == SendPropType::Vector;
+    origin[0] = originVec.val->x;
+    origin[1] = originVec.val->y;
+    origin[2] = carriesZ ? originVec.val->z : 0.0f;
+    if (!carriesZ && originZ.val != nullptr) {
+      origin[2] = originZ.val->type == SendPropType::Int
+          ? static_cast<float>(originZ.val->intValue) : originZ.val->x;
+    }
+    hasOrigin = std::isfinite(origin[0]) && std::isfinite(origin[1]) && std::isfinite(origin[2]);
+  }
+
+  hasAngles = false;
+  if (eyeAngles.val != nullptr
+      && (eyeAngles.val->type == SendPropType::Vector || eyeAngles.val->type == SendPropType::VectorXY)
+      && std::isfinite(eyeAngles.val->x) && std::isfinite(eyeAngles.val->y)
+      && std::isfinite(eyeAngles.val->z)) {
+    angles[0] = eyeAngles.val->x;
+    angles[1] = eyeAngles.val->y;
+    angles[2] = eyeAngles.val->z;
+    hasAngles = true;
+  } else if (eyePitch.val != nullptr && eyeYaw.val != nullptr
+             && std::isfinite(eyePitch.val->x) && std::isfinite(eyeYaw.val->x)) {
+    const auto scalar = [](const EntityPropertyValue& v) {
+      return v.type == SendPropType::Int ? static_cast<float>(v.intValue) : v.x;
+    };
+    angles[0] = scalar(*eyePitch.val);
+    angles[1] = scalar(*eyeYaw.val);
+    angles[2] = 0.0f;
+    hasAngles = true;
+  } else if (rotation.val != nullptr
+             && (rotation.val->type == SendPropType::Vector || rotation.val->type == SendPropType::VectorXY)
+             && std::isfinite(rotation.val->x) && std::isfinite(rotation.val->y)
+             && std::isfinite(rotation.val->z)) {
+    angles[0] = rotation.val->x;
+    angles[1] = rotation.val->y;
+    angles[2] = rotation.val->z;
+    hasAngles = true;
+  }
+
+  hasMoveParent = false;
+  moveParent = -1;
+  if (firstMoveParent != nullptr) {
+    std::int64_t raw = 0;
+    bool validType = false;
+    if (firstMoveParent->type == SendPropType::Int) {
+      raw = firstMoveParent->intValue;
+      validType = true;
+    } else if (firstMoveParent->type == SendPropType::Float) {
+      raw = static_cast<std::int64_t>(firstMoveParent->x);
+      validType = true;
+    }
+    if (validType) {
+      const auto bits = static_cast<std::uint32_t>(raw);
+      if (bits != kTransformInvalidHandle) {
+        moveParent = static_cast<std::int32_t>(bits & kTransformHandleIndexMask);
+        hasMoveParent = true;
+      }
+    }
+  }
+
+  hasParentAttachment = false;
+  parentAttachment = 0;
+  if (hasMoveParent && firstAttachment != nullptr) {
+    if (firstAttachment->type == SendPropType::Int) {
+      parentAttachment = static_cast<std::int32_t>(firstAttachment->intValue);
+      hasParentAttachment = (parentAttachment != -1);
+    } else if (firstAttachment->type == SendPropType::Float) {
+      parentAttachment = static_cast<std::int32_t>(firstAttachment->x);
+      hasParentAttachment = (parentAttachment != -1);
+    }
+  }
+}
+
 }  // namespace
 
 // CA-02c P0 parity surface: the same readers the append uses, exposed so a probe
@@ -297,17 +440,22 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
     const EntityState& state = summary.entityStates[slot];
     float origin[3] = {0.0f, 0.0f, 0.0f};
     float angles[3] = {0.0f, 0.0f, 0.0f};
-    std::uint16_t sampleFlags = drawableBits;
-    if (readTransformOrigin(state, origin)) sampleFlags = static_cast<std::uint16_t>(sampleFlags | kEntityTransformHasOrigin);
-    if (readTransformAngles(state, angles)) sampleFlags = static_cast<std::uint16_t>(sampleFlags | kEntityTransformHasAngles);
+    bool hasOrigin = false;
+    bool hasAngles = false;
     std::int32_t moveParent = -1;
     std::int32_t parentAttachment = 0;
-    const bool hasMoveParent = readTransformHandle(state, "m_hMoveParent", &moveParent);
+    bool hasMoveParent = false;
+    bool hasParentAttachment = false;
+    readSlotTransformAll(state, origin, hasOrigin, angles, hasAngles,
+                         moveParent, hasMoveParent, parentAttachment, hasParentAttachment);
+    std::uint16_t sampleFlags = drawableBits;
+    if (hasOrigin) sampleFlags = static_cast<std::uint16_t>(sampleFlags | kEntityTransformHasOrigin);
+    if (hasAngles) sampleFlags = static_cast<std::uint16_t>(sampleFlags | kEntityTransformHasAngles);
     if (hasMoveParent) {
       sampleFlags = static_cast<std::uint16_t>(sampleFlags | kEntityTransformHasMoveParent);
       // -1 is the "no attachment point" sentinel, and without a parent the field
       // describes nothing, so flag it only when both are present.
-      if (readTransformInt(state, "m_iParentAttachment", &parentAttachment) && parentAttachment != -1) {
+      if (hasParentAttachment) {
         sampleFlags = static_cast<std::uint16_t>(sampleFlags | kEntityTransformHasParentAttachment);
       }
     }
@@ -382,14 +530,23 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
             [&](const EntityPropChange& change) {
               if (change.propIndex >= table->flattenedProps.size()) return true;
               const auto& name = table->flattenedProps[change.propIndex].name;
-              return transformSuffixMatch(name, "m_vecOrigin")
-                  || transformSuffixMatch(name, "m_vecOrigin[2]")
-                  || transformSuffixMatch(name, "m_angEyeAngles")
-                  || transformSuffixMatch(name, "m_angEyeAngles[0]")
-                  || transformSuffixMatch(name, "m_angEyeAngles[1]")
-                  || transformSuffixMatch(name, "m_angRotation")
-                  || transformSuffixMatch(name, "m_hMoveParent")
-                  || transformSuffixMatch(name, "m_iParentAttachment");
+              if (name.empty()) return false;
+              switch (name.back()) {
+                case 'n':
+                  return transformSuffixEndsWith(name, "m_vecOrigin", 11)
+                      || transformSuffixEndsWith(name, "m_angRotation", 13);
+                case ']':
+                  return transformSuffixEndsWith(name, "m_vecOrigin[2]", 14)
+                      || transformSuffixEndsWith(name, "m_angEyeAngles[0]", 17)
+                      || transformSuffixEndsWith(name, "m_angEyeAngles[1]", 17);
+                case 's':
+                  return transformSuffixEndsWith(name, "m_angEyeAngles", 14);
+                case 't':
+                  return transformSuffixEndsWith(name, "m_hMoveParent", 13)
+                      || transformSuffixEndsWith(name, "m_iParentAttachment", 19);
+                default:
+                  return false;
+              }
             });
         if (!transformChanged) continue;
       }

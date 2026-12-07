@@ -27,81 +27,12 @@ namespace {
 // readVectorProperty apply it. A camera row that picked its own slot would answer
 // a different question from the one the renderer answers today, and the two would
 // disagree invisibly. So every read below goes through the same function, and the
-// only thing added here is the vectors-only filter readVectorProperty applies.
-const EntityPropertyValue* findRankedProperty(const EntityState& state, const char* suffix,
-                                              bool vectorsOnly) {
-  if (!vectorsOnly) return findPropertyCandidate(state, suffix);
-  const auto ranked = rankPropertyCandidates(state, suffix);
-  for (const PropertyCandidate& candidate : ranked) {
-    const auto entry = state.properties.find(candidate.name);
-    if (entry == state.properties.end()) continue;
-    const SendPropType type = entry->second.type;
-    if (type != SendPropType::Vector && type != SendPropType::VectorXY) {
-      continue;
-    }
-    return &entry->second;
-  }
-  return nullptr;
+bool cameraSuffixEndsWith(const std::string& name, const char* suffix, std::size_t length) {
+  if (name.size() < length) return false;
+  if (name.compare(name.size() - length, length, suffix, length) != 0) return false;
+  return name.size() == length || name[name.size() - length - 1] == '.';
 }
 
-// Mirrors entity_model.cpp's readVectorProperty, including its handling of a
-// VectorXY whose z lives in a separate "<base>[2]" sibling: Source flattens that
-// pair, and reading only x/y would turn a real z into 0 without saying so. That is
-// exactly why completeness is reported separately from the finite check -- a z
-// that was never written is not a z of zero. Returns false when the value is
-// absent or not finite; *complete is false when only the xy half could be read.
-bool readVectorRanked(const EntityState& state, const char* base, float out[3], bool* complete) {
-  const EntityPropertyValue* value = findRankedProperty(state, base, true);
-  if (!value) {
-    *complete = false;
-    return false;
-  }
-  const bool carriesZ = value->type == SendPropType::Vector;
-  out[0] = value->x;
-  out[1] = value->y;
-  out[2] = carriesZ ? value->z : 0.0f;
-  *complete = carriesZ;
-  if (!carriesZ) {
-    const std::string zSuffix = std::string(base) + "[2]";
-    const EntityPropertyValue* zSlot = findRankedProperty(state, zSuffix.c_str(), false);
-    if (zSlot) {
-      out[2] = zSlot->x;
-      *complete = true;
-    }
-  }
-  return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
-}
-
-// Mirrors main.cpp's readIntSlot: the best-ranked candidate, Int read as intValue
-// and anything else as its x, which is what the product does for a slot that a
-// class declares as a plain scalar.
-bool readIntRanked(const EntityState& state, const char* suffix, std::int32_t* out) {
-  const EntityPropertyValue* value = findRankedProperty(state, suffix, false);
-  if (!value) return false;
-  const std::int64_t raw = value->type == SendPropType::Int
-      ? value->intValue : static_cast<std::int64_t>(value->x);
-  *out = static_cast<std::int32_t>(raw);
-  return true;
-}
-
-// Same selection rule as readIntRanked, for the Float scalars Source sends when it
-// flattens a vector: the best-ranked candidate's x (Float) or intValue (Int), never
-// a positional guess. Used for the components a whole-vector read cannot see.
-bool readFloatRanked(const EntityState& state, const char* suffix, float* out) {
-  const EntityPropertyValue* value = findRankedProperty(state, suffix, false);
-  if (!value) return false;
-  const double raw = value->type == SendPropType::Int
-      ? static_cast<double>(value->intValue) : static_cast<double>(value->x);
-  if (!std::isfinite(raw)) return false;
-  *out = static_cast<float>(raw);
-  return true;
-}
-
-// Reads one row's worth of state for `entityIndex` out of the live table. Returns
-// false when there is nothing to describe: the index is beyond the table, or the
-// slot holds no entity (classId -1). A row of zeros would be a claim that the
-// entity exists at the origin with no flags, which is a different statement from
-// "there is no entity here"; the caller counts those instead.
 bool buildCameraTickSample(const DemoNetworkSummary& summary, std::uint32_t entityIndex,
                            CameraTickSample& sample) {
   if (entityIndex >= summary.entityStates.size()) return false;
@@ -117,61 +48,130 @@ bool buildCameraTickSample(const DemoNetworkSummary& summary, std::uint32_t enti
     sample.generation = summary.projectileTrackSlotGeneration[entityIndex];
   }
 
-  bool complete = false;
-  if (readVectorRanked(state, "m_vecOrigin", sample.origin, &complete) && complete) {
-    sample.flags |= kCameraHasOrigin;
-  }
-  // The view offset is reported as read, never gated here: the (0, 300] sanity
-  // range the POV camera applies to it is the consumer's policy (main.cpp:517-523),
-  // and a retention that silently dropped an implausible value would hide the very
-  // readings that policy is tested against.
-  //
-  // Source flattens this vector, so the whole-vector read above cannot see it: on
-  // pov_f12 the live table holds DT_LocalPlayerExclusive.m_vecViewOffset[0], [1] and
-  // [2] as Float scalars and no m_vecViewOffset property at all (measured with
-  // demo_open_probe --props 9, which prints the names the decoder actually stored).
-  // PRIORITY, and why: a ranked whole vector wins because it is one slot read in
-  // full; the flat components are consulted only when no ranked vector exists. A flat
-  // [2] is a complete answer for the only component a row stores, so the flag goes
-  // on rather than becoming a zero offset. Components [0]/[1] are deliberately not
-  // synthesized: nothing consumes them, and inventing them here would make the row
-  // claim knowledge of a vector the demo sent only in pieces.
-  float viewOffset[3] = {};
-  complete = false;
-  if (readVectorRanked(state, "m_vecViewOffset", viewOffset, &complete) && complete) {
-    sample.viewOffsetZ = viewOffset[2];
-    sample.flags |= kCameraHasViewOffset;
-  } else if (readFloatRanked(state, "m_vecViewOffset[2]", &viewOffset[2])) {
-    sample.viewOffsetZ = viewOffset[2];
-    sample.flags |= kCameraHasViewOffset;
-  }
-  // Eye angles are what the camera is turned with; m_angRotation is the fallback
-  // for entities that carry no eye angles (a non-player observer body).
-  //
-  // Flattened the same way: DT_TFLocalPlayerExclusive.m_angEyeAngles[0] / [1] are the
-  // only eye-angle properties in the table (measured, same dump as above). Order is
-  // entity_model.cpp's: whole vector, then the flat pitch/yaw pair, then the body
-  // rotation. Roll is not transmitted, so the flat pair leaves angles[2] at 0 --
-  // exactly what extractTransform does at native/src/entity_model.cpp:233.
-  complete = false;
-  if (readVectorRanked(state, "m_angEyeAngles", sample.angles, &complete) && complete) {
-    sample.flags |= kCameraHasAngles;
-  } else if (readFloatRanked(state, "m_angEyeAngles[0]", &sample.angles[0]) &&
-             readFloatRanked(state, "m_angEyeAngles[1]", &sample.angles[1])) {
-    sample.angles[2] = 0.0f;
-    sample.flags |= kCameraHasAngles;
-  } else {
-    complete = false;
-    if (readVectorRanked(state, "m_angRotation", sample.angles, &complete) && complete) {
-      sample.flags |= kCameraHasAngles;
+  // Single-pass ranked extraction over state.properties (zero vector allocations
+  // or string copies), applying the exact preferPropertyCandidate + vector filter
+  // rules of the standalone findRankedProperty helpers.
+  struct Ranked {
+    const EntityPropertyValue* val = nullptr;
+    const std::string* name = nullptr;
+    void consider(const std::string& n, const EntityPropertyValue& v) {
+      if (val == nullptr || preferPropertyCandidate(n, v.lastWriteTick, *name, val->lastWriteTick)) {
+        val = &v;
+        name = &n;
+      }
+    }
+  };
+  Ranked originVec, originZ, viewOffVec, viewOffZVec, viewOffZScalar;
+  Ranked eyeAngVec, eyeAngZ, eyePitch, eyeYaw, rotVec, rotZ;
+  Ranked lifeState, iLifeState, observerMode;
+
+  for (const auto& entry : state.properties) {
+    const std::string& name = entry.first;
+    if (name.empty()) continue;
+    const EntityPropertyValue& value = entry.second;
+    const bool isVec = value.type == SendPropType::Vector || value.type == SendPropType::VectorXY;
+    switch (name.back()) {
+      case 'n':
+        if (isVec && cameraSuffixEndsWith(name, "m_vecOrigin", 11)) {
+          originVec.consider(name, value);
+        } else if (isVec && cameraSuffixEndsWith(name, "m_angRotation", 13)) {
+          rotVec.consider(name, value);
+        }
+        break;
+      case 't':
+        if (isVec && cameraSuffixEndsWith(name, "m_vecViewOffset", 15)) {
+          viewOffVec.consider(name, value);
+        }
+        break;
+      case 's':
+        if (isVec && cameraSuffixEndsWith(name, "m_angEyeAngles", 14)) {
+          eyeAngVec.consider(name, value);
+        }
+        break;
+      case ']':
+        if (cameraSuffixEndsWith(name, "m_vecOrigin[2]", 14)) {
+          originZ.consider(name, value);
+        } else if (cameraSuffixEndsWith(name, "m_vecViewOffset[2]", 18)) {
+          viewOffZScalar.consider(name, value);
+          viewOffZVec.consider(name, value);
+        } else if (cameraSuffixEndsWith(name, "m_angEyeAngles[0]", 17)) {
+          eyePitch.consider(name, value);
+        } else if (cameraSuffixEndsWith(name, "m_angEyeAngles[1]", 17)) {
+          eyeYaw.consider(name, value);
+        } else if (cameraSuffixEndsWith(name, "m_angEyeAngles[2]", 17)) {
+          eyeAngZ.consider(name, value);
+        } else if (cameraSuffixEndsWith(name, "m_angRotation[2]", 16)) {
+          rotZ.consider(name, value);
+        }
+        break;
+      case 'e':
+        if (cameraSuffixEndsWith(name, "m_lifeState", 11)) {
+          lifeState.consider(name, value);
+        } else if (cameraSuffixEndsWith(name, "m_iLifeState", 12)) {
+          iLifeState.consider(name, value);
+        } else if (cameraSuffixEndsWith(name, "m_iObserverMode", 15)) {
+          observerMode.consider(name, value);
+        }
+        break;
+      default:
+        break;
     }
   }
+
+  const auto resolveVec = [](const Ranked& vec, const Ranked& zSlot, float out[3]) -> bool {
+    if (vec.val == nullptr) return false;
+    const bool carriesZ = vec.val->type == SendPropType::Vector;
+    out[0] = vec.val->x;
+    out[1] = vec.val->y;
+    out[2] = carriesZ ? vec.val->z : 0.0f;
+    bool complete = carriesZ;
+    if (!carriesZ && zSlot.val != nullptr) {
+      out[2] = zSlot.val->x;
+      complete = true;
+    }
+    return complete && std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
+  };
+  const auto readFloat = [](const Ranked& r, float* out) -> bool {
+    if (r.val == nullptr) return false;
+    const double raw = r.val->type == SendPropType::Int
+        ? static_cast<double>(r.val->intValue) : static_cast<double>(r.val->x);
+    if (!std::isfinite(raw)) return false;
+    *out = static_cast<float>(raw);
+    return true;
+  };
+  const auto readInt = [](const Ranked& r, std::int32_t* out) -> bool {
+    if (r.val == nullptr) return false;
+    const std::int64_t raw = r.val->type == SendPropType::Int
+        ? r.val->intValue : static_cast<std::int64_t>(r.val->x);
+    *out = static_cast<std::int32_t>(raw);
+    return true;
+  };
+
+  if (resolveVec(originVec, originZ, sample.origin)) {
+    sample.flags |= kCameraHasOrigin;
+  }
+  float viewOffset[3] = {};
+  if (resolveVec(viewOffVec, viewOffZVec, viewOffset)) {
+    sample.viewOffsetZ = viewOffset[2];
+    sample.flags |= kCameraHasViewOffset;
+  } else if (readFloat(viewOffZScalar, &viewOffset[2])) {
+    sample.viewOffsetZ = viewOffset[2];
+    sample.flags |= kCameraHasViewOffset;
+  }
+  if (resolveVec(eyeAngVec, eyeAngZ, sample.angles)) {
+    sample.flags |= kCameraHasAngles;
+  } else if (readFloat(eyePitch, &sample.angles[0]) && readFloat(eyeYaw, &sample.angles[1])) {
+    sample.angles[2] = 0.0f;
+    sample.flags |= kCameraHasAngles;
+  } else if (resolveVec(rotVec, rotZ, sample.angles)) {
+    sample.flags |= kCameraHasAngles;
+  }
   std::int32_t scalar = 0;
-  if (readIntRanked(state, "m_lifeState", &scalar) || readIntRanked(state, "m_iLifeState", &scalar)) {
+  if (readInt(lifeState, &scalar) || readInt(iLifeState, &scalar)) {
     sample.lifeState = scalar;
     sample.flags |= kCameraHasLifeState;
   }
-  if (readIntRanked(state, "m_iObserverMode", &scalar)) {
+  if (readInt(observerMode, &scalar)) {
     sample.observerMode = scalar;
     sample.flags |= kCameraHasObserverMode;
   }

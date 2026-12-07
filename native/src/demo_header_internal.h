@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <string>
 #include <unordered_map>
@@ -42,18 +43,80 @@ public:
 
     const auto first = offset_ / 8;
     const auto shift = static_cast<unsigned>(offset_ % 8);
-    const auto byteCount = (shift + count + 7u) / 8u;
-    std::uint64_t word = bytes_[first];
-    for (unsigned i = 1; i < byteCount; ++i) {
-      word |= static_cast<std::uint64_t>(bytes_[first + i]) << (i * 8u);
+    std::uint64_t word = 0;
+    if (first + sizeof(word) <= bytes_.size()) {
+      std::memcpy(&word, bytes_.data() + first, sizeof(word));
+    } else {
+      const auto byteCount = (shift + count + 7u) / 8u;
+      word = bytes_[first];
+      for (unsigned i = 1; i < byteCount; ++i) {
+        word |= static_cast<std::uint64_t>(bytes_[first + i]) << (i * 8u);
+      }
     }
-    const auto mask = (std::uint64_t{1} << count) - 1;
+    const auto mask = count == 32 ? 0xffffffffull : ((std::uint64_t{1} << count) - 1);
     value = static_cast<std::uint32_t>((word >> shift) & mask);
     offset_ += count;
     return true;
   }
+  bool readBitsToBytes(std::size_t bitCount, std::vector<std::uint8_t>& out) {
+    if (bitCount > remaining() || remaining() - bitCount < minimumRemaining_) return false;
+    const std::size_t outBytes = (bitCount + 7u) / 8u;
+    out.assign(outBytes, 0);
+    if (bitCount == 0) return true;
+    const auto bitOffset = offset_ & 7u;
+    if (bitOffset == 0) {
+      const std::size_t firstByte = offset_ >> 3;
+      const std::size_t wholeBytes = bitCount >> 3;
+      if (wholeBytes > 0) {
+        std::memcpy(out.data(), bytes_.data() + firstByte, wholeBytes);
+      }
+      const std::size_t tailBits = bitCount & 7u;
+      if (tailBits != 0) {
+        const std::uint8_t mask = static_cast<std::uint8_t>((1u << tailBits) - 1u);
+        out[wholeBytes] = bytes_[firstByte + wholeBytes] & mask;
+      }
+      offset_ += bitCount;
+      return true;
+    }
+    std::size_t bytePos = 0;
+    std::size_t bitsLeft = bitCount;
+    while (bitsLeft >= 32u) {
+      std::uint32_t chunk = 0;
+      if (!read(32u, chunk)) return false;
+      std::memcpy(out.data() + bytePos, &chunk, 4u);
+      bytePos += 4u;
+      bitsLeft -= 32u;
+    }
+    while (bitsLeft >= 8u) {
+      std::uint32_t chunk = 0;
+      if (!read(8u, chunk)) return false;
+      out[bytePos++] = static_cast<std::uint8_t>(chunk);
+      bitsLeft -= 8u;
+    }
+    if (bitsLeft > 0) {
+      std::uint32_t tail = 0;
+      if (!read(static_cast<std::uint32_t>(bitsLeft), tail)) return false;
+      out[bytePos] = static_cast<std::uint8_t>(tail);
+    }
+    return true;
+  }
   bool readString(std::string& value, std::size_t maxLength = 1024) {
     value.clear();
+    if ((offset_ & 7u) == 0 && minimumRemaining_ == 0) {
+      const std::size_t firstByte = offset_ >> 3;
+      const std::size_t limitBytes = limitBits_ >> 3;
+      if (firstByte < limitBytes) {
+        const std::size_t scanLimit = (std::min)(maxLength, limitBytes - firstByte);
+        const char* start = reinterpret_cast<const char*>(bytes_.data() + firstByte);
+        if (const void* nul = std::memchr(start, '\0', scanLimit)) {
+          const std::size_t len = static_cast<const char*>(nul) - start;
+          value.assign(start, len);
+          offset_ += (len + 1u) * 8u;
+          return true;
+        }
+        return false;
+      }
+    }
     for (std::size_t i = 0; i < maxLength; ++i) { std::uint32_t byte = 0; if (!read(8, byte)) return false; if (byte == 0) return true; value.push_back(static_cast<char>(byte)); }
     return false;
   }
@@ -88,6 +151,8 @@ bool readVoiceData(MessageBits& bits, DemoNetworkSummary& summary);
 bool readDataTableBody(MessageBits& bits, DemoNetworkSummary& summary);
 bool readSendTable(MessageBits& bits, DemoNetworkSummary& summary);
 bool readEntityMessage(MessageBits& bits, DemoNetworkSummary& summary);
+void demoEntityResetScanProfile(bool enabled);
+void demoEntityPrintScanProfile();
 bool readGetCvarValue(MessageBits& bits, DemoNetworkSummary& summary);
 bool readFixAngle(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t packetTick);
 bool readStringCommand(MessageBits& bits, DemoNetworkSummary& summary);

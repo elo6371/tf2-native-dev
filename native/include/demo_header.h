@@ -95,6 +95,9 @@ struct SendPropSchema {
   float arrayElementLowValue = 0.0f;
   float arrayElementHighValue = 0.0f;
   bool arrayElementHasFloatRange = false;
+  // Precomputed once during flattenSendTableSchemas to avoid per-update string
+  // concatenation and repeated audit-name comparisons during Stage 1 scan.
+  std::string fullName;
 };
 struct SendTableSchema {
   std::string name;
@@ -324,6 +327,16 @@ struct AssetReference {
 struct EntityPropChange {
   std::uint32_t propIndex = 0;
   EntityPropertyValue value;
+};
+
+struct DecodedBaselineCacheEntry {
+  std::size_t generation = 0;
+  const SendTableSchema* table = nullptr;
+  const std::uint8_t* rawPtr = nullptr;
+  std::size_t rawSize = 0;
+  bool valid = false;
+  bool ok = false;
+  std::vector<EntityPropChange> changes;
 };
 
 struct EntityHistoryEvent {
@@ -1231,6 +1244,7 @@ struct DemoNetworkSummary {
   // appendProjectileTrackSamples -- resolving the class name per entity per packet
   // was 727k string comparisons per packet.
   std::vector<std::uint8_t> projectileTrackClassMask;
+  std::vector<DecodedBaselineCacheEntry> decodedBaselineCache;
   // Model precache indices seen on projectile entities, including those deleted
   // before the scan ends. The world pass binds each live entity's current index.
   std::unordered_set<std::uint16_t> projectileModelIndices;
