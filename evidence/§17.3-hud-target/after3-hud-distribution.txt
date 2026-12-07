@@ -1,0 +1,24 @@
+after3: hud: target lines = 141 (all entity == spectateTarget)
+
+      1 entity=1 spectateTarget=-1 focusValid=0 health=1 healthKnown=1 clip=0 clipKnown=0   <- before the director had a target
+     52 entity=6 spectateTarget=6  focusValid=1 health=150
+     11 entity=4 spectateTarget=4  focusValid=1 health=260
+      7 entity=4 spectateTarget=4  focusValid=1 health=245
+      7 entity=2 spectateTarget=2  focusValid=1 health=14
+      5 entity=6 spectateTarget=6  focusValid=1 health=80
+      5 entity=6 spectateTarget=6  focusValid=1 health=107
+      5 entity=4 spectateTarget=4  focusValid=1 health=200
+      5 entity=3 spectateTarget=3  focusValid=1 health=125
+      ... (14/137/141/159/165/185/236/42/52/97 follow)
+
+Window-title health tokens over the same capture (the title is built from hudState):
+  health=1 x4  health=14 x7  health=42 x4  health=52 x3  health=80 x5  health=97 x4
+  health=107 x5  health=125 x5  health=137 x4  health=141 x4  health=150 x52
+  health=159 x5  health=165 x4  health=185 x4  health=200 x8  health=236 x5
+  health=245 x7  health=260 x11  health=? x1
+
+Name line (text3) HP tokens over the same capture -- same value set, fewer lines
+because text3 only publishes when its text changes:
+  HP=1 x4  HP=14 x1  HP=42 x1  HP=52 x1  HP=80 x2  HP=97 x1  HP=107 x1  HP=125 x1
+  HP=137 x1  HP=141 x1  HP=150 x2  HP=159 x1  HP=165 x1  HP=185 x1  HP=200 x2
+  HP=236 x1  HP=245 x1  HP=260 x2

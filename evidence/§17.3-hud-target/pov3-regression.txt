@@ -1,0 +1,14 @@
+pov3: autorecord_2026-06-16_21-42-44.dem, --capture-tick 3000 --playback-speed 8
+hud: target lines = 24, all entity=9 (the POV eye), spectateTarget=13/15
+
+Window-title health tokens (identical to the pre-fix distribution):
+  health=200 x21   health=110 x3   health=? x1
+
+ 20 entity=9 spectateTarget=13 focusValid=1 health=200
+  2 entity=9 spectateTarget=15 focusValid=1 health=110
+  1 entity=9 spectateTarget=13 focusValid=1 health=110
+  1 entity=9 spectateTarget=-1 focusValid=0 health=200
+
+Note: entity 9 is the player the lens is inside, so POV playback is unchanged.
+The name line in POV mode still names the director's target (13/15); that
+mismatch predates this commit and is filed as a §17.3 follow-up.

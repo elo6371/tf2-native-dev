@@ -17552,12 +17552,35 @@ bool outlineVertexExtent = false;
       const bool snapshotDrawable = entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Available
           || entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Checkpoint;
       g_perfMilestones.lastSnapshotDrawable = snapshotDrawable;
+      // §17.3: the reading belongs to the entity the CAMERA is looking through, not
+      // to the demo's last view entity. On a demo recorded from a spectator that
+      // view entity is the spectator itself and never moves -- over an 18000-tick
+      // capture the trace said viewEntity=1 on every frame -- so the readout kept
+      // saying "HP 1  AMMO ? / ?" while the name beside it followed the spectate
+      // target and changed with every handover. observedPlayer is the same
+      // camera-entity answer the first-person paths already use (POV eye when the
+      // lens is inside a player, otherwise the relay's director target), so the
+      // readout and the view cannot disagree. With no camera entity resolved the
+      // workspace keeps its old order, and playback falls back to the name line's
+      // own source (director target when focused, else the last view entity).
+      const std::int32_t hudTargetEntity = observedPlayer >= 0
+        ? observedPlayer
+        : (g_workspaceCameraEnabled
+            ? g_spectateDirector.targetIndex()
+            : (g_spectateDirector.focusValid() && g_spectateDirector.targetIndex() >= 1
+                ? g_spectateDirector.targetIndex()
+                : demoNetworkSummary.lastViewEntity));
       hudState = snapshotDrawable
-        ? tf2::native::readPlaybackHud(currentEntityStates, g_workspaceCameraEnabled
-            ? static_cast<std::uint32_t>(observedPlayer >= 0 ? observedPlayer
-                : g_spectateDirector.targetIndex())
-            : demoNetworkSummary.lastViewEntity)
+        ? tf2::native::readPlaybackHud(currentEntityStates, hudTargetEntity)
         : tf2::native::PlaybackHudState{};
+      // Evidence for the gate: names the entity the reading came from and what was
+      // read from it, so "the readout follows the name line" is assertable from a trace.
+      traceFmt("hud: target entity=%d spectateTarget=%d focusValid=%d health=%d healthKnown=%d clip=%d clipKnown=%d reserve=%d reserveKnown=%d",
+        static_cast<int>(hudTargetEntity), static_cast<int>(g_spectateDirector.targetIndex()),
+        g_spectateDirector.focusValid() ? 1 : 0,
+        static_cast<int>(hudState.health), hudState.healthKnown ? 1 : 0,
+        static_cast<int>(hudState.clip), hudState.clipKnown ? 1 : 0,
+        static_cast<int>(hudState.reserveAmmo), hudState.reserveAmmoKnown ? 1 : 0);
       hudEffectsDue = sceneTickKnown ? effectTimeline.countThrough(sceneTick) : 0;
       if (sceneTickResolved) {
         hudUpdateSceneText(renderer, demoNetworkSummary, currentEntityStates, damageEvents,
