@@ -1,0 +1,33 @@
+VISIBLE-PROBE-RC=0 WALL=30s
+BITMAP_BYTES=2506566
+--- window/capture lines ---
+28832.3 mode: window_created=1 window_visible=1 hidden=0 audio_mode=disabled
+29150.5 capture: armed requested=-1 frame_tick=8 frames=0
+29293.1 capture: frame width=1264 height=661 dpi=96
+--- workspace / shell lines ---
+0.1 flag TRACE raw=D:/TF2_Native_Worktrees/t120-hud/.scratch/t97-hudlive/visible-probe/workspace-firstdraw.trace source=env
+22604.1 ui: shell timeline-markers uber=18 kills=109 bookmarks=0 censusUber=18 timelineKills=109
+28679.2 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=4 family=0 size=256x256 uploaded=1 meanRGBA=31.6,30.1,30.2,16.8 samples=17 vtf=materials/models/weapons/w_rocketlauncher/w_rocket01.vtf
+28684.7 gpu: overlay texture key=models/player/soldier.mdl#class-fallback slot=4 family=1 size=256x256 uploaded=1 meanRGBA=31.6,30.1,30.2,16.8 samples=17 vtf=materials/models/weapons/w_rocketlauncher/w_rocket01.vtf
+28889.2 ui: shell active=1 toolbar=1 statusbar=1 fullscreen=0 panel=1
+29031.2 weaponAttach: class=CTFPlayer ent=2 sceneTick=10320 serverTick=10320 source=attachment bone=24 body=models/player/soldier.mdl weaponEnt=573 weaponClass=CTFRocketLauncher weapon=models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl worldIndex=206 family=0 boneAt=24.3,-11.8,51.8 holdAt=24.3,-11.8,51.8
+29081.3 weaponAttach: class=CTFPlayer ent=4 sceneTick=10320 serverTick=10320 source=bone bone=21 body=models/player/demo.mdl weaponEnt=509 weaponClass=CTFPipebombLauncher weapon=models/weapons/c_models/c_stickybomb_launcher/c_stickybomb_launcher.mdl worldIndex=208 family=0 boneAt=0.0,0.0,0.0 holdAt=0.0,0.0,0.0
+29131.2 weaponAttach: class=CTFPlayer ent=8 sceneTick=10320 serverTick=10320 source=attachment bone=24 body=models/player/soldier.mdl weaponEnt=537 weaponClass=CTFRocketLauncher weapon=models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.mdl worldIndex=432 family=0 boneAt=2.1,0.0,1.6 holdAt=2.1,0.0,1.6
+29131.3 weaponAttach: class=CTFPlayer ent=9 sceneTick=10320 serverTick=10320 source=attachment bone=24 body=models/player/soldier.mdl weaponEnt=214 weaponClass=CTFRocketLauncher weapon=models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.mdl worldIndex=432 family=0 boneAt=24.7,-11.5,56.5 holdAt=24.7,-11.5,56.5
+29131.5 weaponAttach: class=CTFPlayer ent=11 sceneTick=10320 serverTick=10320 source=attachment bone=24 body=models/player/soldier.mdl weaponEnt=627 weaponClass=CTFRocketLauncher weapon=models/workshop_partner/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.mdl worldIndex=432 family=0 boneAt=21.9,-11.0,45.7 holdAt=21.9,-11.0,45.7
+29149.4 ui: shell player-panel rows=12 active=2
+--- hud lines ---
+28918.5 hud: target entity=1 spectateTarget=-1 focusValid=0 health=1 healthKnown=1 clip=0 clipKnown=0 reserve=0 reserveKnown=0
+29150.4 hud: live tick=8 enabled=1 mode=forced source=round-timer text1="TIME 10:00 PAUSED" text2="RED 0  BLU 0" text3="NAME canis canis familiaris  HP 1  ?  ?" glyphs=85 region=24,24,744,60 updates=1 skips=0 name=canis_canis_familiaris reason=text-changed nameReason=ok nameMissing=0 nameTick=10328 nameBaseTick=1 nameEntity=2 nameSlot=1 nameRawHex=63616e69732063616e69732066616d696c6961726973 targetAbsent=0 scoreMissing=0 timerFallback=0 red=0 blu=0 paused=0 lineX=496,536,24 lineW=272,192,624 header=496,24,272,38 nameBlock=24,68,624,16 vitals=496,353,272,16 text4="HP 1   AMMO ? / ?"
+--- leftover processes ---
+ERROR: Invalid argument/option - '//FI'.
+Type "TASKLIST /?" for usage.
+--- trace lines ---
+1363
+--- log tail ---
+capture: model-lightwarp arm=0 path=default state=Absent uploads=0 size=0x0
+capture: ambient-cube smooth=0 boost=0 samples=0 darkened=0 boosted=0 arm=0
+capture: leaf-ambient arm=0 slots=0 instances=1761 withCube=0 withCubeEmpty=0 noCubeInLeaf=0 outsideLeaf=0 noLump=0 notAsked=0 requests=0 identity=n/a traceTick=0 tracePrinted=0 traceSkipped=0
+capture: sky drew=1 farplane=1 dedicated=1 sky3d_enabled=0 sky3d_present=1 sky3d_triangles=0 sky3d_drawn=0 cluster=2643
+capture: scene-text pane=0 names=0 damage=0 firstPersonDamage=0
+PROBE-RC=0

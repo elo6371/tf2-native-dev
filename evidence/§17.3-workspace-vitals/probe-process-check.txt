@@ -1,0 +1,26 @@
+# leftover-process check for the one visible-window probe
+# The probe run itself exited rc=0 after WALL=30s (visible-probe.out), and its trace last
+# line is hud: live summary at 29846.7 ms; the window existed from 28832.3 ms
+# (mode: window_created=1 window_visible=1 hidden=0) to process exit, about 0.5 s of
+# visible window, not the whole 30 s (the demo spent the first ~28 s loading with no window).
+#
+# The probe tasklist line failed because MSYS rewrote its //FI argument
+# (ERROR: Invalid argument/option - //FI). The corrected listing follows.
+#
+# checked 2026-12-07 16:05:29 / 16:05:44 (after the probe and the gate finished):
+#
+#   $ MSYS_NO_PATHCONV=1 tasklist /FI "IMAGENAME eq tf2_demo_native.exe"
+#   tf2_demo_native.exe          63260 Console                    1    116,960 K
+#
+# Its command line (Get-CimInstance Win32_Process) is:
+#   native/build-nmake/tf2_demo_native.exe --tf-root "D:/SteamLibrary/steamapps/common/Team Fortress 2/tf"
+#   --audio-device 6 --audio-disabled --hidden-window
+#   --settings-file D:/TF2_Native_Worktrees/t125-minimap/.scratch/w8-blur/settings/off.ini
+#   --ui-settings-file .../t125-minimap/.scratch/w8-blur/settings/off-ui.ini
+#   --demo ...a9630c65..._pl_upward_f12.dem --capture-frame .../w8-blur/out/off.bmp
+#   --metrics-file ... --window-size 1280x720 --hud-live --hud-minimap --debug-camera 0 -2048 512 0 33
+#
+# i.e. the w8-minimap lane, --hidden-window; no process carries --ui-shell-d2d or a
+# visible-probe path, so the probe left nothing running. (Two other --hidden-window
+# processes seen during the probe, PIDs 48540 t125-minimap and 58092 t117-merge, belonged
+# to other lanes and are gone.)

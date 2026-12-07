@@ -72,6 +72,13 @@
 #      svc_UserInfo decoder (t63 evidence/t63-sourcetv/FIELD_TABLE.md:43,
 #      t68 evidence/t68-events/GAME-EVENT-SPEC.md:435, t70 evidence/t70-t72/
 #      DESIGN.md:1126), so a name here would be a fabrication and this gate reds.
+#   H. the WORKSPACE arm of the §17.3 vitals rule is NOT executed by any run
+#      here: every capture window is hidden, every capture pins an explicit tick
+#      and --debug-camera is on, so g_workspaceCameraEnabled (main.cpp:8260) is
+#      false and the readout's source is the lastViewEntity arm at tick 0 and the
+#      director-target arm in the advancing run. Section 9 reads those three
+#      ingredients back out of each trace and has a synthetic visible-window
+#      trace as its negative control, so the claim is a reading, not a comment.
 #
 # NEGATIVE CONTROLS (--mutation)
 #   m1 drop-text   the composed lines are emptied before publishing  -> A/B red
@@ -1369,6 +1376,115 @@ fi
 assert_eq "section 8 skipped exactly its one documented control" "$SKIPPED_CONTROLS" "1"
 fi
 fi
+
+# ---------------------------------------------------------------------------
+echo "=== 9 the workspace arm of the vitals rule is not executed here ==="
+# §17.3 follow-up (task-9). The readout's HP/AMMO come from hudTargetEntity, whose
+# rule has three arms (native/src/main.cpp:17661-17667):
+#   observedPlayer >= 0                   -> POV
+#   g_workspaceCameraEnabled              -> director target
+#   focusValid() && targetIndex() >= 1    -> director target
+#   otherwise                             -> lastViewEntity
+# and the workspace arm needs both of these (native/src/main.cpp:8259-8260):
+#   interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0
+#   g_workspaceCameraEnabled = interactivePlayback && g_d2dShellMode && !g_debugCamera && !g_chaseCamera
+# Every launch in this gate is --hidden-window with an explicit --capture-tick and
+# --debug-camera (CAMERA_ARGS above), so the arm cannot be taken. This section does
+# not assert that from the command line it believes it passed: it reads the three
+# ingredients back out of each run's own trace. A future run that COULD enter the
+# workspace mode (visible window, no pinned tick, no debug camera) goes red here
+# instead of leaving a comment that claims it cannot happen.
+ws_audit() { # ws_audit <trace>: "visible=.. hidden=.. requested=.. debugcam=.. bad=<n>"
+  awk '
+    function num(line, key,   s) {
+      if (!match(line, key "=-?[0-9]+")) return "";
+      s = substr(line, RSTART + length(key) + 1, RLENGTH - length(key) - 1);
+      return s;
+    }
+    /mode: window_created=/ {
+      v = num($0, "window_visible"); h = num($0, "hidden");
+      if (v != "") visible = v;
+      if (h != "") hidden = h;
+    }
+    /capture: armed requested=/ {
+      r = num($0, "requested"); if (r != "") requested = r;
+    }
+    /viewmodel: first-person hold suppressions=/ {
+      d = num($0, "debugCam"); if (d != "") debugcam = d;
+    }
+    END {
+      bad = 0;
+      if (visible != 0 || hidden != 1) bad++;
+      if (requested == "" || requested < 0) bad++;
+      if (debugcam != 1) bad++;
+      printf "visible=%s hidden=%s requested=%s debugcam=%s bad=%d\n",
+        (visible == "" ? "none" : visible), (hidden == "" ? "none" : hidden),
+        (requested == "" ? "none" : requested), (debugcam == "" ? "none" : debugcam), bad;
+    }' "$1"
+}
+# The reader must be able to fail. This synthetic trace is the shape a run that
+# reached the workspace arm would leave (visible window, first-draw sentinel tick,
+# debug camera off), and the audit has to call all three ingredients violations on
+# it -- otherwise every green below would only prove the audit prints zeros.
+WS_CTL="$SCRATCH/ws-control.trace"
+{
+  echo '1.0 mode: window_created=1 window_visible=1 hidden=0 audio_mode=disabled'
+  echo '2.0 capture: armed requested=-1 frame_tick=-1 frames=0'
+  echo '3.0 viewmodel: first-person hold suppressions=1 mode=0 debugCam=0 hidden=-1'
+} > "$WS_CTL"
+WS_CTL_BAD=$(ws_audit "$WS_CTL" | grep -oE 'bad=[0-9]+' | cut -d= -f2)
+assert_eq "section 9 reads a visible-window first-draw run as three violations" "$WS_CTL_BAD" "3"
+WS_SEEN=0 WS_REQ_SEEN=0
+for ws_name in live off suppress resized live2 advance; do
+  case "$ws_name" in
+    live|off|suppress) ws_required=1 ;;
+    *) ws_required=0 ;;
+  esac
+  ws_trace="$SCRATCH/$ws_name.trace"
+  if [ ! -s "$ws_trace" ]; then
+    if [ "$ws_required" -eq 1 ]; then
+      echo "  FAIL section 9 needs $ws_name.trace (sections 1-4 always make it)"; fail=1
+    fi
+    continue
+  fi
+  ws_r=$(ws_audit "$ws_trace")
+  echo "  reading $ws_name: $ws_r"
+  WS_SEEN=$((WS_SEEN+1))
+  [ "$ws_required" -eq 1 ] && WS_REQ_SEEN=$((WS_REQ_SEEN+1))
+  ws_bad=$(printf '%s' "$ws_r" | grep -oE 'bad=[0-9]+' | cut -d= -f2)
+  if [ "$ws_bad" -ne 0 ]; then
+    echo "  FAIL $ws_name could enter the workspace arm of the vitals rule ($ws_r)"; fail=1
+  fi
+done
+assert_eq "section 9 read the three unconditional runs" "$WS_REQ_SEEN" "3"
+# Which two arms the rest of the gate actually exercises. The runs carry
+# --debug-camera, so observedPlayer is -1 (main.cpp:17329-17338 needs
+# !g_debugCamera): tick 0 has focusValid=0 and no director target, which leaves
+# lastViewEntity; the advancing run has focusValid=1 with a real director target.
+# The text4/source agreement asserted in sections 1, 5 and 7 is therefore a claim
+# about exactly these two arms -- never about the workspace term.
+hud_target_field() { # hud_target_field <trace> <field>: field on the LAST hud: target line
+  grep -a 'hud: target entity=' "$1" | tail -1 | grep -oE " $2=-?[0-9]+" | cut -d= -f2
+}
+if [ -s "$SCRATCH/live.trace" ]; then
+  W0_FOCUS=$(hud_target_field "$SCRATCH/live.trace" focusValid)
+  W0_SPECTATE=$(hud_target_field "$SCRATCH/live.trace" spectateTarget)
+  echo "  reading tick 0: focusValid=$(val "$W0_FOCUS") spectateTarget=$(val "$W0_SPECTATE")"
+  assert_eq "tick 0 leaves the lastViewEntity arm (focus invalid, no director target)" "$W0_FOCUS" "0"
+  assert_eq "tick 0 has no director target" "$W0_SPECTATE" "-1"
+fi
+if [ -s "$SCRATCH/advance.trace" ]; then
+  WA_FOCUS=$(hud_target_field "$SCRATCH/advance.trace" focusValid)
+  WA_SPECTATE=$(hud_target_field "$SCRATCH/advance.trace" spectateTarget)
+  WA_ENTITY=$(hud_target_field "$SCRATCH/advance.trace" entity)
+  echo "  reading advance: entity=$(val "$WA_ENTITY") spectateTarget=$(val "$WA_SPECTATE") focusValid=$(val "$WA_FOCUS")"
+  assert_eq "the advancing run takes the director-target arm (focus valid)" "$WA_FOCUS" "1"
+  assert_ne "the advancing run has a real director target" "$WA_SPECTATE" "-1"
+  assert_eq "the director-target arm publishes the target's entity" "$WA_ENTITY" "$WA_SPECTATE"
+else
+  echo "  note: no advance.trace (section 5 not run), the director-target arm is not named this run"
+fi
+echo "  reading: workspace arm unreachable in $WS_SEEN run(s) (hidden=1, tick pinned, debugCam=1)"
 
 # ---------------------------------------------------------------------------
 # Evidence: keep the readings, not the 2.5 MB bitmaps.

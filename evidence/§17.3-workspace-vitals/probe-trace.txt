@@ -1,0 +1,92 @@
+# workspace-firstdraw.trace excerpt (sibling lines: mode/arm/capture). 1363 lines, 200578 bytes.
+# Full trace under .scratch/t97-hudlive/visible-probe/workspace-firstdraw.trace.
+665: 28801.1 budget: meshTable capacity=96 resident=71 evictions=0 capacityRefusals=0 reuploads=0 residentByPriority=player:9,weapon:23,overlay:9,prop:24,firstPersonOnly:6
+666: 28801.2 gpu: reload-stage stage=models lastError=0x00000000
+667: 28801.2 gpu: viewmodel upload mesh=0 vertices=0 bones=0 alignment=- enabled=0 reason=path is not a viewmodel
+668: 28801.2 gpu: reload end
+669: 28806.6 gpu: post-reload lastError=0x00000000
+670: 28832.3 mode: window_created=1 window_visible=1 hidden=0 audio_mode=disabled
+671: 28876.8 analysis: results list items=15 count=15
+672: 28889.2 ui: shell active=1 toolbar=1 statusbar=1 fullscreen=0 panel=1
+673: 28890.3 perf: prepStages entityMs=375.2 bspVpkMs=2275.8 audioUiMs=709.2 gpuReloadMs=2629.2 totalPrepMs=6074.3
+674: 28890.3 loop n=1 tick=0
+675: 28904.4 audio: master applied volume=0.25 muted=0
+676: 28905.1 audio: advance tick=7 cursor=7 seen=2 played=0 skippedVoice=1 missing=0 dup=0 inaudible=0 skippedDisabled=1
+677: 28907.0 loop n=2 tick=7
+678: 28907.0 audio: advance tick=8 cursor=8 seen=2 played=0 skippedVoice=1 missing=0 dup=0 inaudible=0 skippedDisabled=1
+679: 28907.0 scene: begin tick=8 sceneTick=10328
+680: 28907.0 scene: clock tick=8 entryTick=9 serverTick=10328 serverTickKnown=1
+681: 28914.8 scene: snapshot status=1 stale=8 states=2048
+682: 28918.4 fx: reading valid=1 tick=10328 source=0 players=19 mediguns=2 flamethrowers=0 beams=0 charged=0 flames=0 airblasts=0 uber=0 kritz=0 medigunOnly=0 condOnly=0
+683: 28918.5 scene: observer done
+684: 28918.5 hud: target entity=1 spectateTarget=-1 focusValid=0 health=1 healthKnown=1 clip=0 clipKnown=0 reserve=0 reserveKnown=0
+685: 28918.7 scene: hud fxDue=2 drawable=1
+686: 28919.5 map: model entity=40 path=models/props_gameplay/resupply_locker.mdl skin=0 body=0 origin=-5048.00,1800.44,-87.81 parent=2097151
+687: 28919.6 map: model entity=45 path=models/props_gameplay/windowed_door.mdl skin=0 body=0 origin=-4607.97,1604.00,41.00 parent=614447
+688: 28919.6 map: model entity=49 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=2688.00,-1615.53,-223.19 parent=2097151
+689: 28919.6 map: model entity=51 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=2424.00,-1360.44,-223.19 parent=2097151
+690: 28919.6 map: model entity=53 path=models/props_2fort/lantern001.mdl skin=0 body=0 origin=-1664.00,2031.53,-223.19 parent=2097151
+
+1058: 29142.5 fx: list beams=0 charged=0 flames=0 airblasts=0 kritz=0 auras=0 skippedNoOrigin=0 tick=10328 sprites=0 ribbons=0
+1059: 29142.6 tracer: tick=10328 segments=1 window=40 events=1 expired=0 missing=0 filter=0
+1060: 29142.6 attach: priority-queue count=16 top=models/player/items/demo/demo_hood.mdl stage=cosmetic tier=1 owner=5 dist=18293
+1061: 29142.6 attach: async queued path=models/player/items/demo/demo_hood.mdl stage=cosmetic tier=1 owner=5
+1062: 29142.6 perf: scene tick=8 sceneTick=10328 snapshotMs=7.77 interpMs=0.80 attachLookupMs=1.40 attachBuildMs=0.00 attachTexDecodeMs=0.00 attachUploadMs=0.00 attachCalls=31 attachBuilt=0 vmDecodeMs=0.00 vmBumpMs=0.00 entityUploadMs=1.21 vmUploadMs=0.00
+1063: 29142.6 scene: done
+1064: 29142.7 spectate: camera relay target=2 eye=1363.6,-543.9,32.1 pitch=18.71 yaw=96.36 behind=0 offsetZ=68.0001 offsetSrc=netprop offsetTick=10320 offsetAge=0 life=0 obs=0 reason=applied
+1065: 29142.7 spectate: camera row src=snapshot reqTick=10320 rowTick=10320 rowAge=0 backfill=0 flags=31 camEntity=1 target=2 used=0 miss= reject=identity-mismatch
+1066: 29142.7 scene: camera mode=first-person target=1 follows=1 holds=1 freeze=0 eye=1363.6,-543.9,32.1 pitch=18.71 yaw=96.36 src=follow
+1067: 29142.7 spectate: tick=10328 dead=1,12,14,16,17,18,19 corpses=0 target=2 src=stable tr=0 prog=0.000 focus=1363.6,-543.9,-35.9 deaths=0 handovers=0 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=1 hidden=7 lastdeath=-1
+1068: 29145.4 title: TF2 Demo Player - TF2 资源已连接: D:\SteamLibrary\steamapps\common\Team Fortress 2\tf [VPK entries: 75549, VTF: 256x256, VMT: UnlitGeneric/vgui\logos\11111111, BSP: 242361 tris, lightmap: samples=2793687 faces=14988 tris=242283 bytes=5053536 state=source-equivalent tone=ldr-clamp atlas=4096x1331, mapmat: WOOD/WOOD_BRIDGE002, deps: base2=none bump=none, maptex: 1024x1024] playback=8/64352 req=0 act=0 frame=pending fdelta=na speed=8.000000 rate=66.666669 anchorAbs=10252@8670565 forward playing HUD[tick=8 demo=bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem state=playing camera=first-person error=none speed=8.000000 entity=checkpoint stale=8 audio=0/0 health=1 team=1 class=0 clip=? uber=? snd=8427/0/68 fxDue=2 trailVerts=2/1024 trackVerts=0 trackPoints=0 trackRows=0 trackFiltered=0 trackLifetimes=0 trackOwners=0 trackLinger=0 cache=ready@C:\Users\Administrator\AppData\Local\TF2 Demo Player\cache hash=ready:308cc1453672b26dfdcc106bcb62eac4a7eea97899adc8830f51711be834607f modelMissing=0 vpkHits=180 attachment=unknown bodygroup=unknown viewmodel=unknown entityMeshes=71 entityModels=73 entitySlots=1971 entityModelVerts=1493832 entityMaterials=73/73 entityMaterialRanges=429/429 entityMaterialModels=62/62 entityPaintedSlots=213 animSkinned=39/61 animBones=1100 animSeq=175 animFrame=0/45 animSource=ok animBindings=61/71 animCache=35 animAdv=0 animWitness=- gpuSkin=45/1100 posePreflight=unknown modelSkin=none modelSeq=-1 modelFrame=0/0 modelBones=0/0 bones=0 attachments=0 bodyParts=0 resources=ok] export=unavailable(native-encoder-missing) | Demo: cp_snakewater_final1 SourceTV ticks=64352 commands=64337 packets=64333 serverinfo=1 signon=3 state=5 classes=363 setview=1 viewent=1 nettick=64331 print=0 setconvar=10 convars=56 temp=14441 teheaders=26921 tefail=0 teprops=79320 teproj=0 teparticle=93 teexplosion=1841 tebullets=1418 teanim=17444 tefbhits=5064 tepehits=2 teexhits=0 teanimhits=15654 tecached=16384 projectileTimeline=2029 assetRefs=626 modelKnown=521 weaponKno...[TRUNCATED]
+1069: 29149.4 ui: shell player-panel rows=12 active=2
+1070: 29149.5 hud: name nameEntity=2 nameSlot=1 nameKnown=1 nameFallback=0 nameReason=ok nameSlug=canis_canis_familiaris nameDisplay="canis canis familiaris" relay=2 relayValid=1
+1071: 29150.3 timeline: hud visible=1 revision=2 client=1264x661 rounds=5 shapes=1109 red=34 blu=52 unknown=23 anomalies=7 stalls=0 teleports=7 hints=8 before=0 after=0 x=12 y=573 w=1240 h=76 focus=0 cells=0 anomalyCells=0 hintCells=0 cellW=0 cellsY=641 view=1 viewEntity=2 presenceRuns=45 presenceAlive=33 presenceDead=12 turns=25642 turnsOver=8 maxDeg=180
+1072: 29150.4 review active=0 index=-1 count=15 phase=idle countdown=0 phaseT=0 kind=-1 entity=-1 metric=0 start=0 end=0 auto=0 saved=0 buttons=0 x=0 y=0 w=0 h=0
+1073: 29150.4 hud: crosshair active=1 primitives=62 size=44 center=632,331 box=615,317,35,28 client=1264x661
+1074: 29150.4 hud: live tick=8 enabled=1 mode=forced source=round-timer text1="TIME 10:00 PAUSED" text2="RED 0  BLU 0" text3="NAME canis canis familiaris  HP 1  ?  ?" glyphs=85 region=24,24,744,60 updates=1 skips=0 name=canis_canis_familiaris reason=text-changed nameReason=ok nameMissing=0 nameTick=10328 nameBaseTick=1 nameEntity=2 nameSlot=1 nameRawHex=63616e69732063616e69732066616d696c6961726973 targetAbsent=0 scoreMissing=0 timerFallback=0 red=0 blu=0 paused=0 lineX=496,536,24 lineW=272,192,624 header=496,24,272,38 nameBlock=24,68,624,16 vitals=496,353,272,16 text4="HP 1   AMMO ? / ?"
+1075: 29150.5 draw: begin tick=8 frames=0
+1076: 29150.5 lighting-trace: gate closed tick=0 printed=0 skipped=0
+1077: 29150.5 capture: armed requested=-1 frame_tick=8 frames=0
+1078: 29150.5 capture: wrote tick=8 requested=-1
+1079: 29150.5 gpu: entity tint white=61 fallback=0 deferred=0 mutation=0
+1080: 29180.8 perf: draw frame=1 tick=8 d3dMs=20.75 d2dMs=0.00 presentMs=0.57 captureMs=5.36 totalDrawMs=26.68
+1081: 29180.8 perf: firstFrame frame=1 tick=8 sceneTick=8 drawable=1 sinceLaunchMs=29180.8 sincePrepMs=6364.8
+
+1270: 29293.0 gpu: world lighting-control control=dynamicLighting kind=pass-switch state=disabled declared=0 visible=0 resolved=0 missing=0 materials=63 triangles=212050 requested=0 effective=0 parsed=0 first=- resource=- reason=a pass constant, not a material key: the pixel shader replaces the lightmap-only factor with 0.62+0.38*dot(normal, lightDirection) for 63 visible materials / 212050 visible triangles; no VMT declares it, so every surface is shaded by the same guessed direction and the baked lightmap's own direct light is counted twice; off
+1271: 29293.0 gpu: world lighting-control control=specular kind=pass-switch state=disabled declared=0 visible=0 resolved=0 missing=0 materials=63 triangles=212050 requested=0 effective=0 parsed=0 first=- resource=- reason=a pass constant: one lobe (boost 0.12, exponent 32) for 63 visible materials / 212050 visible triangles; no visible material declares $phong, so the lobe is added to materials that never asked for one; off
+1272: 29293.0 gpu: world lighting-control control=bump kind=pass-switch state=refused declared=57 visible=28 resolved=57 missing=0 materials=28 triangles=41459 requested=0 effective=0 parsed=1 first=NATURE/BLENDGROUNDTOGRASS008 resource=materials/Nature/dirtground001_height-ssbump.vtf reason=off: the world pass has one bump sampler slot (--world-bump) and the per-material path is off too (--world-material-bump), so the 28 visible materials that name one of 31 distinct $bumpmap textures are drawn with no normal map at all
+1273: 29293.0 gpu: world lighting-control control=$bumpmap2 kind=material-key state=refused declared=1 visible=1 resolved=1 missing=0 materials=1 triangles=1024 requested=0 effective=0 parsed=1 first=COALMINES/BLENDGROUNDTOGRASS_COALMINES resource=materials/Nature/dirtground003_height-ssbump.vtf reason=$bumpmap2 is layer 2's normal map: it is lerped into layer 1's normal by the vertex blend weight, so it is sampled only when --world-material-bump and --world-bump2 are both on; with either off it is refused, not silently replaced by layer 1's; 1/1 of those materials also declare $ssbump, so their second-layer texel is a bumpBasis weight and stays refused even with both switches on (--world-bump2-texture measures the layer with a diagnostic normal map instead)
+1274: 29293.0 gpu: world lighting-control control=%detailtype kind=material-key state=refused declared=53 visible=23 resolved=0 missing=53 materials=23 triangles=30065 requested=0 effective=0 parsed=1 first=WOOD/WOOD_BEAM02 resource=materials/overlays/detail006.vmt reason=detail layers are the --world-detail switch: the detail material's $basetexture is sampled at the atlas uv scaled by $detailscale and combined with the albedo by $detailblendmode; with the switch off the layer is refused; 53 of 53 referenced detail VMTs are absent from this install, so the layer's own texture and blend mode cannot be resolved here; %detailtype is a key in the material that names the layer, not in the detail VMT, and is read above; 1 material names a %detailtype group (first=tf_forest_grass); %detailtype names a detail-prop group that VBSP consumes at map compile time (it emits prop_detail sprites and models there), so the key never reaches a runtime shader and has no consumer here
+1275: 29293.1 gpu: world lighting-control control=$ssbump kind=material-key state=refused declared=41 visible=23 resolved=41 missing=0 materials=23 triangles=40289 requested=0 effective=0 parsed=1 first=NATURE/BLENDGROUNDTOGRASS008 resource=Nature/dirtground001_height-ssbump reason=$ssbump selects `BUMPMAP == 2`, where the texel is not a signed normal but three bumpBasis weights against three lightmap directions; this pass samples one lightmap and one tangent-space normal, so these materials are refused by name even when --world-material-bump is on
+1276: 29293.1 outline: draw enabled=0 depth=xray depthTest=0 depthWrite=0 drew=0 ordinal=7 vmOrdinal=0 orderOk=0 silhouettes=0 lines=0 markers=0 vertexCount=0 drawCalls=0 submitted=0 red=0 blue=0 unknown=0 noMesh=0 noOrigin=0 disabled=12 poseWorld=0 poseBind=0 poseJoinMissed=0 samples=12 sampledTicks=1 presses=0 stateChanges=0 refused=0 owner=outline stateTest=0 stateWrite=0 stateBound=0 stateEnable=0 stateMask=1 stateCreated=0 agree=1
+1277: 29293.1 capture: frame width=1264 height=661 dpi=96
+1278: 29293.1 pane: draw=1 viewport=1264x661 client=1264x661 targets=1 depth=1 viewports=1 camera=demo-view hud=1 scissor=1 mismatches=0x0
+1279: 29293.1 pane: layout=split draw=1 panes=1 p0=0,0,1264x661 p1=0,0,0x0 client=1264x661 mismatches=0x0
+1280: 29293.1 panes: count=1 viewports=1 depthTargets=1 depthClears=1 passes=8 hud=1 active=0 mode1=free-look target1=-1 applies1=0 commands1=0 rejected1=0 hidden0=2 hidden1=-1
+1281: 29293.1 hud: draw drawn=1166 rects=1166 ordinal=8 scissor=1 region=17,24,1229,614 union=0,0,0,0
+1282: 29293.1 hudtext: primitives=1175 drawn=1175 textQuads=4 glyphs=85 unmapped=0 region=17,24,1229,614 passOrdinal=8
+1283: 29293.1 viewModelPath=models/weapons/c_models/first_person_entity_model.mdl resourceStatus=incomplete(mdl=0,vvd=0,vtx=0,mesh=0) attachmentStatus=absent sequenceCount=0 fov=90.0 settingsFov=90.0 hand=right drawn=0 reason=path is not a viewmodel
+1284: 29293.1 gpu: viewmodel materialReadings passRan=0 materialSlots=0 materialResolved=0 texturesUploaded=0 texturesReused=0 fallbackSlots=0 alphaSlots=0 alphaAppliedRanges=0 phongSlots=0 phongAppliedRanges=0 bumpSlots=0 bumpAppliedRanges=0 selfillumSlots=0 selfillumAppliedRanges=0 decodedSlots=0 drawRanges=0 fallbackRanges=0 boundSlots=0 blendedRanges=0 alphaTestedRanges=0 flatColor=0 slotOverride=-1 missingSlotInjected=-1 decodeFailure=-
+1285: 29293.1 gpu: viewmodel effects slot=-1 parsed=0 phongState=unavailable phongDeclared=0 phongParsed=0 phongUploaded=0 phongApplied=0 phongAppliedRanges=0 phongExponent=5.000 phongBoost=1.000 phongFresnel=0.000..0.400 bumpState=unavailable bumpDeclared=0 bumpParsed=0 bumpUploaded=0 bumpApplied=0 bumpAppliedRanges=0 selfillumState=unavailable selfillumDeclared=0 selfillumParsed=0 selfillumUploaded=0 selfillumApplied=0 selfillumAppliedRanges=0 selfillumMaskDeclared=0 selfillumMaskBound=0
+1286: 29293.1 gpu: viewmodel effects-texture phongFallback=0 bumpFallback=0 selfillumFallback=0 bumpTextureResolved=0 bumpTextureUploaded=0 bumpTextureReused=0 bumpUploads=0
+1287: 29293.2 gpu: viewmodel effects-switch selfillumForce=0 phongSwitch=material bumpSwitch=material selfillumSwitch=material texturesUploaded=0 texturesReused=0
+1288: 29293.2 gpu: viewmodel effects-reason phong=the viewmodel pixel shader is not ready bump=the viewmodel pixel shader is not ready selfillum=the viewmodel pixel shader is not ready
+1289: 29293.2 gpu: viewmodel lightwarp switch=default key=- vtf=- state=Absent resident=0 uploads=0 size=0x0
+
+# --- trace head ---
+1: 0.0 trace open
+2: 0.1 flag TRACE raw=D:/TF2_Native_Worktrees/t120-hud/.scratch/t97-hudlive/visible-probe/workspace-firstdraw.trace source=env
+3: 0.1 flag WORLD_VIEW raw=<unset> source=default
+
+# --- trace tail (window/process lifecycle: last line 1363 at 29846.7, window created at 28832.3) ---
+1316: 29293.3 camera: summary mode=first-person modeChanges=0 spacePresses=0 spaceSingles=0 spaceDoubles=0 doubleWindowMs=300 pauseToggles=0 follows=1 holdsNoTarget=1 freezeFrames=0 modeApplies=0
+1317: 29293.3 spectate: summary rejectedFlags=0 corpses=0 hiddenInstances=2 target=2 src=stable tr=0 prog=0.000 focus=1363.6,-543.9,-35.9 deaths=0 handovers=0 notarget=0 resync=0 manual=0 rejected=0 director=0 stable=1 hidden=7 lastdeath=-1
+1318: 29293.3 camera: director frozen=0 advanced=1 violations=0 tick=8 moves=0 movesWhilePaused=0 freeFlySteps=0 bookmarkApplies=0 resetToPlayer=0/0 resetView=0 focusSuppressed=0 captures=0
+1319: 29293.3 capture: overshootClamped=0
+1320: 29293.3 camera: bookmarks saved=0 of=8 saves=0 deletes=0 jumps=0 refusals=0
+1358: 29484.8 logstf: summary attached=1 script=- state=closed host=none panel=0 content=0 client=1264,661 dpiScale=1.00 url=- navigations=0 accepted=0 refused=0 opens=0 closes=0 hostStarts=0 hostFailures=0 scrollCalls=0 scriptFailures=0 canBack=0 canForward=0 refusal=- refusalReason=- unavailable=- scrollOffset=0 scrollRaw=none scrollPage=0 scrollViewport=0 urlBeforeHistory=- urlAfterHistory=- historyMoved=0
+1359: 29485.2 logstf: runtime kind=webview2 available=1 source=registry version=158.0.4370.61 loader=present
+1360: 29670.4 hud: keys actions=32 registered=1 dispatched=0 suppressed=0 conflicts=0
+1361: 29670.4 hud: summary imported=0 accepted=0 refused=0 panels=0 visible=0 invalid=0 scale=100 enabled=0 lastReason=none
+1362: 29670.6 camera: eye summary trackEnabled=1 trackRows=64330 trackBytes=3602480 trackOrdered=1 povQueries=1 povExact=1 povBackfill=0 povBackfillMaxTicks=-1 povFallbackNoSample=0 povFallbackDistance=0 povFallbackTickUnresolved=0 povIdentityMismatch=0 povRowMissingOrigin=0 povRowMissingOffset=0 povRowOffsetOutOfRange=1 povRowIncomplete=0 povRowDead=0 povRowObserving=0 povApplied=0 povSnapshotFallbacks=1 relayQueries=1 relayExact=1 relayBackfill=0 relayBackfillMaxTicks=-1 relayFallbackNoSample=0 relayFallbackDistance=0 relayFallbackTickUnresolved=0 relayIdentityMismatch=1 relayRowMissingOrigin=0 relayRowMissingOffset=0 relayRowOffsetOutOfRange=0 relayRowIncomplete=0 relayRowDead=0 relayRowObserving=0 relayApplied=0 relaySnapshotFallbacks=1
+1363: 29846.7 hud: live summary calls=1 updates=1 skips=0 published=1 nameMissing=0 targetAbsent=0 scoreMissing=0 timerFallback=0 nameFallbackCalls=0 lastSource=round-timer lastText1="TIME 10:00 PAUSED" lastText2="RED 0  BLU 0" lastText3="NAME canis canis familiaris  HP 1  ?  ?"
