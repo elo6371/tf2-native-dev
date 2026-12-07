@@ -50,6 +50,9 @@ PROBE=native/build-nmake/d2d_shell_probe.exe
 
 "$PROBE" --self-test >"$PROBE_OUT" 2>&1
 probe_rc=$?
+# Windows CRT text mode writes CRLF into the redirected log; normalize it once so the
+# whole-line matchers below can stay plain grep -Fqx (reported by lead on 2026-12-07).
+tr -d '\r' <"$PROBE_OUT" >"$PROBE_OUT.unix" && mv "$PROBE_OUT.unix" "$PROBE_OUT"
 if [ "$probe_rc" -ne 0 ]; then
   grep -E '^(FAIL|D2D-SHELL=FAIL)' "$PROBE_OUT" | head -40
   fail "probe --self-test exit=$probe_rc"
@@ -72,6 +75,19 @@ required=(
   "dragging left grows the player column"
   "the splitter tracks the cursor in DIPs"
   "the runtime width reaches the laid-out frame"
+  # Task B: the launcher's "data / F8" control and its overlay.
+  "launcher match-stats button has a rectangle"
+  "match-stats button sits inside the status card"
+  "match-stats button keeps its DIP geometry"
+  "match-stats overlay stays inside the launcher"
+  "pressing the match-stats button is consumed"
+  "releasing the match-stats button is consumed"
+  "the match-stats button opens the table"
+  "F8 closes the match table"
+  "F8 reopens the match table"
+  "Escape dismisses the match table"
+  "the open match table is modal on the launcher"
+  "the match table stays closed without stats"
 )
 missing=0
 for name in "${required[@]}"; do
