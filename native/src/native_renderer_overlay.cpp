@@ -881,45 +881,118 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
 
 // ===========================================================================
 // A15: HITSCAN BULLET TRACER PASS
+//
+// §17.5 (2026-12-07): this pass used to draw a D3D11 LINELIST, and D3D11 has no
+// line-width state, so a tracer was exactly one physical pixel at every
+// resolution, distance and DPI. The segments are now stored as a list and
+// expanded into world-space ribbons at DRAW time -- the same reason the
+// gameplay-fx quads above are built here: a camera-facing strip needs THIS
+// pane's camera (frameEye_), and a strip built in setBulletTracerSegments would
+// face the first pane's camera in a split frame. The width is a world-space
+// half width from bullet_tracer.cpp (UNVERIFIED; the rationale and the evidence
+// gap sit next to the constant), so the strip thins with distance instead of
+// staying one pixel wide forever.
 // ===========================================================================
+// Six vertices per segment: two triangles, three vertices each.
+constexpr std::size_t kTracerVerticesPerSegment = 6;
+
 void Renderer::setBulletTracerSegments(const std::vector<BulletTracerSegment>& segments,
   [[maybe_unused]] std::int32_t tick) {
+  bulletTracerSegments_.clear();
   bulletTracerVertexCount_ = 0;
-  bulletTracerSegmentCount_ = segments.size();
+  bulletTracerSegmentCount_ = 0;
   if (!device_ || !context_ || !worldBoundsValid_ || segments.empty()) return;
 
-  std::vector<WorldVertex> vertices;
-  vertices.reserve(std::min<std::size_t>(segments.size() * 2u, 32768u));
-
-  const auto normalize = [this](float x, float y, float z) {
-    return DirectX::XMFLOAT3(
-      (x - worldCenterX_) * worldHorizontalScale_,
-      (y - worldCenterY_) * worldHorizontalScale_,
-      (z - worldMinZ_) * worldHorizontalScale_ + 0.1f);
-  };
-
+  // Validation and storage only: the ribbon vertices are a function of the
+  // camera, so they are built in drawBulletTracerPass (see the comment above).
+  constexpr std::size_t kMaxSegments = 32768u / kTracerVerticesPerSegment;
+  bulletTracerSegments_.reserve(std::min<std::size_t>(segments.size(), kMaxSegments));
   for (const auto& segment : segments) {
     if (!std::isfinite(segment.start[0]) || !std::isfinite(segment.start[1]) || !std::isfinite(segment.start[2])
         || !std::isfinite(segment.end[0]) || !std::isfinite(segment.end[1]) || !std::isfinite(segment.end[2])
         || !std::isfinite(segment.color[0]) || !std::isfinite(segment.color[1]) || !std::isfinite(segment.color[2])
-        || !std::isfinite(segment.color[3]) || !std::isfinite(segment.endAlpha)) {
+        || !std::isfinite(segment.color[3]) || !std::isfinite(segment.endAlpha)
+        || !std::isfinite(segment.halfWidth)) {
       continue;
     }
     const float startAlpha = std::clamp(segment.color[3], 0.0f, 1.0f);
     const float endAlpha = std::clamp(segment.endAlpha, 0.0f, 1.0f);
     if (startAlpha <= 0.0f && endAlpha <= 0.0f) continue;
 
-    const auto start = normalize(segment.start[0], segment.start[1], segment.start[2]);
-    const auto end = normalize(segment.end[0], segment.end[1], segment.end[2]);
-    vertices.push_back({start.x, start.y, start.z,
-                        segment.color[0], segment.color[1], segment.color[2], startAlpha,
-                        0.0f, 0.0f, 0.0f, 0.0f, 1.0f});
-    vertices.push_back({end.x, end.y, end.z,
-                        segment.color[0], segment.color[1], segment.color[2], endAlpha,
-                        0.0f, 0.0f, 0.0f, 0.0f, 1.0f});
-    if (vertices.size() >= 32768u) break;
+    BulletTracerSegment stored = segment;
+    stored.color[3] = startAlpha;
+    stored.endAlpha = endAlpha;
+    bulletTracerSegments_.push_back(stored);
+    if (bulletTracerSegments_.size() >= kMaxSegments) break;
   }
-  if (vertices.empty()) return;
+  bulletTracerSegmentCount_ = bulletTracerSegments_.size();
+  // What the pass would hand D3D11, not how many endpoints were stored.
+  bulletTracerVertexCount_ = static_cast<UINT>(bulletTracerSegments_.size() * kTracerVerticesPerSegment);
+}
+
+bool Renderer::drawBulletTracerPass(const DirectX::XMFLOAT4X4& mvp) {
+  if (!settings_.bulletTracer) return false;
+  if (worldDiagnosticIsolation_ || !device_ || !context_ || !worldBoundsValid_) return false;
+  if (bulletTracerSegments_.empty()) return false;
+  if (!overlayLineVertexShader_ || !overlayPixelShader_ || !overlayLineInputLayout_
+      || !overlayConstants_ || !overlayDepthTestedState_ || !overlayRasterizerState_
+      || !worldAlphaBlendState_) {
+    return false;
+  }
+
+  using DirectX::XMFLOAT3;
+  const float fxScale = worldHorizontalScale_;
+  const auto normalize = [this, fxScale](const float p[3]) {
+    return XMFLOAT3((p[0] - worldCenterX_) * fxScale, (p[1] - worldCenterY_) * fxScale,
+      (p[2] - worldMinZ_) * fxScale + 0.1f);
+  };
+  const auto addv = [](XMFLOAT3 a, XMFLOAT3 b) { return XMFLOAT3(a.x + b.x, a.y + b.y, a.z + b.z); };
+  const auto subv = [](XMFLOAT3 a, XMFLOAT3 b) { return XMFLOAT3(a.x - b.x, a.y - b.y, a.z - b.z); };
+  const auto mulv = [](XMFLOAT3 a, float s) { return XMFLOAT3(a.x * s, a.y * s, a.z * s); };
+  const auto crossv = [](XMFLOAT3 a, XMFLOAT3 b) {
+    return XMFLOAT3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+  };
+  const auto unitv = [](XMFLOAT3 a, XMFLOAT3 fallback) {
+    const float l = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+    return (l > 1.0e-8f && std::isfinite(l)) ? XMFLOAT3(a.x / l, a.y / l, a.z / l) : fallback;
+  };
+  const XMFLOAT3 eye(frameEye_[0], frameEye_[1], frameEye_[2]);
+  const XMFLOAT3 right = unitv(XMFLOAT3(frameRight_[0], frameRight_[1], frameRight_[2]),
+    XMFLOAT3(0.0f, 1.0f, 0.0f));
+  const auto vertex = [](XMFLOAT3 p, const float c[4]) {
+    WorldVertex out{};
+    out.x = p.x; out.y = p.y; out.z = p.z;
+    out.r = c[0]; out.g = c[1]; out.b = c[2]; out.a = c[3];
+    out.u = 0.0f; out.v = 0.0f;
+    out.nx = 0.0f; out.ny = 0.0f; out.nz = 1.0f;
+    return out;
+  };
+
+  // One ribbon per segment: a world-space strip of 2 * halfWidth around the
+  // line, seen face-on from this pane's eye. The endpoints keep the pass's own
+  // alpha ramp (0.9 * fade at the muzzle, 0.3 * fade at range), so the colour
+  // contract is the LINELIST's -- only the geometry gained a width.
+  std::vector<WorldVertex> vertices;
+  vertices.reserve(bulletTracerSegments_.size() * kTracerVerticesPerSegment);
+  for (const auto& segment : bulletTracerSegments_) {
+    const XMFLOAT3 a = normalize(segment.start);
+    const XMFLOAT3 b = normalize(segment.end);
+    const XMFLOAT3 along = subv(b, a);
+    const XMFLOAT3 middle = mulv(addv(a, b), 0.5f);
+    // Across the strip: perpendicular to both the strip and the line of sight,
+    // the same rule the gameplay-fx ribbons above use.
+    const XMFLOAT3 side = unitv(crossv(along, subv(middle, eye)), right);
+    const XMFLOAT3 half = mulv(side, segment.halfWidth * fxScale);
+    const float startColour[4] = {segment.color[0], segment.color[1], segment.color[2], segment.color[3]};
+    const float endColour[4] = {segment.color[0], segment.color[1], segment.color[2], segment.endAlpha};
+    vertices.push_back(vertex(subv(a, half), startColour));
+    vertices.push_back(vertex(subv(b, half), endColour));
+    vertices.push_back(vertex(addv(b, half), endColour));
+    vertices.push_back(vertex(subv(a, half), startColour));
+    vertices.push_back(vertex(addv(b, half), endColour));
+    vertices.push_back(vertex(addv(a, half), startColour));
+  }
+  if (vertices.empty()) return false;
 
   if (!bulletTracerVertexBuffer_ || bulletTracerVertexCapacity_ < vertices.size()) {
     D3D11_BUFFER_DESC description{};
@@ -937,27 +1010,16 @@ void Renderer::setBulletTracerSegments(const std::vector<BulletTracerSegment>& s
         "[renderer-resource] refuse surface=overlay.bullettracer.createbuffer kind=create hresult=0x%08lX vertices=%zu\n",
         static_cast<unsigned long>(tracerBufferResult), vertices.size());
       std::fflush(stderr);
-      return;
+      return false;
     }
     bulletTracerVertexBuffer_ = std::move(tracerBufferTemporary);
     bulletTracerVertexCapacity_ = vertices.size();
   }
   D3D11_MAPPED_SUBRESOURCE mapped{};
-  if (FAILED(context_->Map(bulletTracerVertexBuffer_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
+  if (FAILED(context_->Map(bulletTracerVertexBuffer_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false;
   std::memcpy(mapped.pData, vertices.data(), vertices.size() * sizeof(WorldVertex));
   context_->Unmap(bulletTracerVertexBuffer_.Get(), 0);
   bulletTracerVertexCount_ = static_cast<UINT>(vertices.size());
-}
-
-bool Renderer::drawBulletTracerPass(const DirectX::XMFLOAT4X4& mvp) {
-  if (!settings_.bulletTracer) return false;
-  if (worldDiagnosticIsolation_ || !device_ || !context_ || !worldBoundsValid_) return false;
-  if (!bulletTracerVertexBuffer_ || bulletTracerVertexCount_ == 0) return false;
-  if (!overlayLineVertexShader_ || !overlayPixelShader_ || !overlayLineInputLayout_
-      || !overlayConstants_ || !overlayDepthTestedState_ || !overlayRasterizerState_
-      || !worldAlphaBlendState_) {
-    return false;
-  }
 
   struct TracerConstantsData {
     DirectX::XMFLOAT4X4 mvp;
@@ -975,7 +1037,7 @@ bool Renderer::drawBulletTracerPass(const DirectX::XMFLOAT4X4& mvp) {
   auto* constantsBuffer = overlayConstants_.Get();
   context_->IASetInputLayout(overlayLineInputLayout_.Get());
   context_->IASetVertexBuffers(0, 1, &buffer, &stride, &offset);
-  context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+  context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   context_->VSSetShader(overlayLineVertexShader_.Get(), nullptr, 0);
   context_->VSSetConstantBuffers(0, 1, &constantsBuffer);
   context_->PSSetShader(overlayPixelShader_.Get(), nullptr, 0);
@@ -985,7 +1047,7 @@ bool Renderer::drawBulletTracerPass(const DirectX::XMFLOAT4X4& mvp) {
   noteDepthState("bullettracer:tested-nowrite");
   const float blendFactor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
   context_->OMSetBlendState(worldAlphaBlendState_.Get(), blendFactor, 0xffffffffu);
-  context_->Draw(bulletTracerVertexCount_, 0);
+  context_->Draw(static_cast<UINT>(vertices.size()), 0);
 
   context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);

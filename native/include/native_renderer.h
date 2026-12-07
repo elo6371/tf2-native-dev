@@ -419,6 +419,14 @@ struct BulletTracerSegment {
   float end[3] = {};
   float color[4] = {1.0f, 1.0f, 0.85f, 0.9f};
   float endAlpha = 0.3f;
+  // §17.5: half width of the world-space ribbon this segment becomes, in MAP
+  // units -- the renderer scales it with the same worldHorizontalScale_ it
+  // scales start/end with, so the strip at range is a real width and not a
+  // fixed pixel count. Zero (the default) is a degenerate strip that rasterizes
+  // nothing, which is also the red control the gate mutates. buildBulletTracerSegments
+  // is the only producer and fills it from kTracerHalfWidth in
+  // bullet_tracer.cpp; that value is UNVERIFIED and carries its rationale there.
+  float halfWidth = 0.0f;
 };
 
 // T105/task-37 Half B: why an instance arrived with no leaf cube. The four
@@ -2830,6 +2838,10 @@ private:
   std::size_t projectileTrackVertexCapacity_ = 0;
   UINT projectileTrackVertexCount_ = 0;
   std::size_t projectileTrackPointCount_ = 0;
+  // §17.5: the validated segments, kept here instead of uploaded as LINELIST
+  // endpoints because the pass expands them into camera-facing ribbons at DRAW
+  // time (a strip needs THIS pane's eye; see drawBulletTracerPass).
+  std::vector<BulletTracerSegment> bulletTracerSegments_;
   Microsoft::WRL::ComPtr<ID3D11Buffer> bulletTracerVertexBuffer_;
   std::size_t bulletTracerVertexCapacity_ = 0;
   UINT bulletTracerVertexCount_ = 0;

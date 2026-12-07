@@ -21,6 +21,15 @@
 #        when main.cpp wiring is present, asserts trace `tracer:` counts,
 #        default == on, and on != off pixel difference; otherwise verifies CLI
 #        acceptance and notes pending main.cpp wiring.
+#      - §17.5 width: the on/off ink difference must be a ribbon, not a 1px
+#        LINELIST. It measures the changed-pixel count and the orientation-free
+#        thickness of the tracer ink at the fixed tick/camera and requires both
+#        to clear thresholds a one-pixel line cannot reach (the pre-ribbon
+#        baseline was ink=326 px, thickness=1.0 px). Red control: patch
+#        native/src/bullet_tracer.cpp to emit halfWidth = 0 (degenerate strip =
+#        zero ink), rebuild, and require the width assertion to FAIL; then
+#        restore the source byte-identically, rebuild, and require the capture
+#        to return to the pinned green frame.
 #
 # Exit: 0 = PASS, 1 = FAIL, 2 = missing required input/toolchain.
 set -uo pipefail
@@ -179,6 +188,14 @@ int main() {
                   "pitch_neg45_yaw90_forward") && allOk;
     allOk = check(approx(s2.color[0], 1.0f) && approx(s2.color[1], 1.0f) && approx(s2.color[2], 0.85f),
                   "fallback_color") && allOk;
+
+    // §17.5: every emitted segment must carry the same positive half width;
+    // the renderer scales it into a world-space ribbon, and a zero here is the
+    // degenerate strip the product red control mutates in.
+    const bool widthOk = s0.halfWidth > 0.0f
+                         && approx(s0.halfWidth, s1.halfWidth)
+                         && approx(s1.halfWidth, s2.halfWidth);
+    allOk = check(widthOk, "segments_carry_uniform_positive_half_width") && allOk;
   }
 
   BulletTracerBuildRequest filterReq;
@@ -341,6 +358,163 @@ else
       say_ok "C pixel output differs between --bullet-tracer on ($on_sha) and off ($off_sha)"
     else
       say_fail "C pixel output identical between --bullet-tracer on and off at tick=$TICK"
+    fi
+
+    # §17.5: the pass must draw a widened ribbon, not a 1px LINELIST. D3D11's
+    # LINELIST has no width state, so before the ribbon "on" minus "off" was
+    # exactly the one-pixel line: 326 changed pixels, thickness 1.0 px at this
+    # tick/camera. Require ink and thickness a one-pixel line cannot produce.
+    WIDTH_MIN_INK=900
+    WIDTH_MIN_THICKNESS=3.0
+    WIDTH_PROBE="$OUT/tracer_width_probe.py"
+    cat > "$WIDTH_PROBE" <<'PYEOF'
+import struct
+import sys
+
+def read_bmp(path):
+    data = open(path, 'rb').read()
+    if data[:2] != b'BM':
+        raise SystemExit('not a BMP: %s' % path)
+    off = struct.unpack_from('<I', data, 10)[0]
+    w = struct.unpack_from('<i', data, 18)[0]
+    h = struct.unpack_from('<i', data, 22)[0]
+    bpp = struct.unpack_from('<H', data, 28)[0]
+    if bpp not in (24, 32):
+        raise SystemExit('unsupported bpp %d' % bpp)
+    top_down = h < 0
+    h = abs(h)
+    stride = ((w * (bpp // 8)) + 3) & ~3
+    px = bpp // 8
+    rows = []
+    for y in range(h):
+        base = off + (y if top_down else (h - 1 - y)) * stride
+        rows.append(data[base:base + w * px])
+    return w, h, px, rows
+
+on_path, off_path = sys.argv[1], sys.argv[2]
+thresh = int(sys.argv[3]) if len(sys.argv) > 3 else 8
+w, h, px, on = read_bmp(on_path)
+w2, h2, px2, off = read_bmp(off_path)
+if (w, h, px) != (w2, h2, px2):
+    raise SystemExit('frame size mismatch')
+ink = 0
+max_row_run = 0
+xmin, xmax, ymin, ymax = w, -1, h, -1
+for y in range(h):
+    rowon = on[y]
+    rowoff = off[y]
+    run = 0
+    for x in range(w):
+        i = x * px
+        d0 = abs(rowon[i] - rowoff[i])
+        d1 = abs(rowon[i + 1] - rowoff[i + 1])
+        d2 = abs(rowon[i + 2] - rowoff[i + 2])
+        if d0 >= thresh or d1 >= thresh or d2 >= thresh:
+            ink += 1
+            run += 1
+            if run > max_row_run:
+                max_row_run = run
+            if x < xmin: xmin = x
+            if x > xmax: xmax = x
+            if y < ymin: ymin = y
+            if y > ymax: ymax = y
+        else:
+            run = 0
+bw = (xmax - xmin + 1) if ink else 0
+bh = (ymax - ymin + 1) if ink else 0
+span = max(bw, bh)
+thickness = (float(ink) / float(span)) if span else 0.0
+print('frame=%dx%d' % (w, h))
+print('ink_pixels=%d' % ink)
+print('bbox_w=%d' % bw)
+print('bbox_h=%d' % bh)
+print('max_row_run=%d' % max_row_run)
+print('thickness_px=%.3f' % thickness)
+PYEOF
+
+    width_ink=0
+    width_thickness=0
+    if [ -x "$PY" ]; then
+      "$PY" "$WIDTH_PROBE" "$OUT/on.bmp" "$OUT/off.bmp" > "$OUT/width-on.txt" 2>"$OUT/width-on.err"
+      width_ink=$(sed -n 's/^ink_pixels=//p' "$OUT/width-on.txt" | head -1)
+      width_thickness=$(sed -n 's/^thickness_px=//p' "$OUT/width-on.txt" | head -1)
+      [ -n "$width_ink" ] || width_ink=0
+      [ -n "$width_thickness" ] || width_thickness=0
+    fi
+    width_ok=0
+    if [ "$width_ink" -ge "$WIDTH_MIN_INK" ] \
+        && awk -v t="$width_thickness" -v m="$WIDTH_MIN_THICKNESS" 'BEGIN { exit !(t + 0 >= m + 0) }'; then
+      width_ok=1
+    fi
+    if [ "$width_ok" -eq 1 ]; then
+      say_ok "C tracer ink is a widened ribbon (ink=$width_ink px, thickness=$width_thickness px >= $WIDTH_MIN_INK px / $WIDTH_MIN_THICKNESS px)"
+    else
+      say_fail "C tracer ink is too thin for a ribbon (ink=$width_ink px, thickness=$width_thickness px; require >= $WIDTH_MIN_INK px and >= $WIDTH_MIN_THICKNESS px, a 1px LINELIST measures 326 / 1.0)"
+    fi
+
+    # C red control: the assertion above must measure the ribbon width, not just
+    # "on != off". Force the builder to emit halfWidth = 0 (degenerate strip,
+    # zero area -> no ink), rebuild, and require the width assertion to FAIL.
+    if [ -x "$PY" ] && [ -f "$ROOT/env-msvc.sh" ]; then
+      echo "--- C width red control: halfWidth=0 must fail the width assertion ---"
+      width_bak="$OUT/bullet_tracer.width.bak"
+      width_src="$ROOT/native/src/bullet_tracer.cpp"
+      cp "$width_src" "$width_bak"
+      width_patch_ok=0
+      "$PY" - "$width_src" <<'PYEOF' && width_patch_ok=1
+import sys
+path = sys.argv[1]
+data = open(path, 'r', encoding='utf-8').read()
+old = 'segment.halfWidth = kTracerHalfWidth;'
+new = 'segment.halfWidth = 0.0f;'
+if data.count(old) != 1:
+    sys.stderr.write('halfWidth anchor count %d\n' % data.count(old))
+    raise SystemExit(1)
+open(path, 'w', encoding='utf-8', newline='').write(data.replace(old, new))
+raise SystemExit(0)
+PYEOF
+      if [ "$width_patch_ok" -eq 1 ] \
+          && bash "$ROOT/build-target.sh" tf2_demo_native > "$OUT/width-red-build.log" 2>&1; then
+        run_capture on_width0 --bullet-tracer on
+        width0_ink=0
+        width0_thickness=0
+        "$PY" "$WIDTH_PROBE" "$OUT/on_width0.bmp" "$OUT/off.bmp" > "$OUT/width-on-width0.txt" 2>/dev/null
+        width0_ink=$(sed -n 's/^ink_pixels=//p' "$OUT/width-on-width0.txt" | head -1)
+        width0_thickness=$(sed -n 's/^thickness_px=//p' "$OUT/width-on-width0.txt" | head -1)
+        [ -n "$width0_ink" ] || width0_ink=0
+        [ -n "$width0_thickness" ] || width0_thickness=0
+        width0_ok=0
+        if [ "$width0_ink" -ge "$WIDTH_MIN_INK" ] \
+            && awk -v t="$width0_thickness" -v m="$WIDTH_MIN_THICKNESS" 'BEGIN { exit !(t + 0 >= m + 0) }'; then
+          width0_ok=1
+        fi
+        if [ "$width0_ok" -eq 0 ]; then
+          say_ok "C width red control went red (halfWidth=0: ink=$width0_ink px, thickness=$width0_thickness px)"
+        else
+          say_fail "C width red control stayed green (halfWidth=0 still measures ink=$width0_ink px / $width0_thickness px -- the assertion is not measuring the width)"
+        fi
+        cp "$width_bak" "$width_src"
+        touch "$width_src"
+        if cmp -s "$width_bak" "$width_src" \
+            && bash "$ROOT/build-target.sh" tf2_demo_native > "$OUT/width-restore-build.log" 2>&1; then
+          run_capture on_restored --bullet-tracer on
+          restored_sha=$(sha_of "$OUT/on_restored.bmp")
+          if [ -n "$restored_sha" ] && [ "$restored_sha" = "$on_sha" ]; then
+            say_ok "C width restore rebuilt to the pinned green frame ($restored_sha)"
+          else
+            say_fail "C width restore frame mismatch (restored=$restored_sha pinned=$on_sha)"
+          fi
+        else
+          say_fail "C width restore rebuild failed (see $OUT/width-restore-build.log)"
+        fi
+      else
+        cp "$width_bak" "$width_src" 2>/dev/null
+        touch "$width_src" 2>/dev/null
+        say_fail "C width red control could not run (patch=$width_patch_ok, see $OUT/width-red-build.log)"
+        bash "$ROOT/build-target.sh" tf2_demo_native > "$OUT/width-restore-build.log" 2>&1
+      fi
+    else
+      say_fail "C width red control could not run (needs python and env-msvc.sh)"
     fi
   else
     say_ok "C main.cpp wiring pending F (CLI accepted; pixel/trace diff activates once main.cpp calls setBulletTracerSegments)"

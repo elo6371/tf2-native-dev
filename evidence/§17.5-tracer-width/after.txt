@@ -1,0 +1,27 @@
+§17.5 tracer width — AFTER (world-space ribbon, halfWidth = kTracerHalfWidth = 0.5f)
+
+Build: same worktree with the §17.5 change; product rebuilt by build-target.sh tf2_demo_native tf2_core.
+Frames preserved at .scratch/a15-after/{on.bmp,off.bmp}.
+
+sha256 on.bmp  a8fddeb51c5c4987167dc9cbbd144d12f691561cf6a342c22eda7f22ef7216d4  (--bullet-tracer on)
+sha256 off.bmp 948f2f9b2441cb10ea46158196c475565bdf934251b9ac2a932322ab42d75103  (--bullet-tracer off; byte-identical to the BEFORE off frame -> the off path is untouched)
+
+Probe (identical script/threshold 8):
+
+frame=1264x661
+ink_pixels=2731
+max_row_run=17
+bbox=17x316
+thickness_px=8.642
+
+Comparison (gate camera 809 2.6 287 -5.7 170.1, tick 1920, fresh shot):
+  ink       326 px -> 2731 px   (x8.4)
+  thickness 1.0 px -> 8.642 px  (x8.6)
+
+Trace contract unchanged: 'tracer: tick=28588 segments=1 window=40 events=1 expired=0 missing=0 filter=0'
+(same segment count; alpha 0.9000/0.3000 untouched). The ribbon thins with distance by construction
+(half width is a map-unit quantity, scaled by worldHorizontalScale_), so the far end of the same
+tracer is narrower than the 17 px near end.
+
+Gate thresholds now pinned at WIDTH_MIN_INK=900 px / WIDTH_MIN_THICKNESS=3.0 px, which the 1 px
+LINELIST baseline (326 px / 1.0 px) cannot reach.

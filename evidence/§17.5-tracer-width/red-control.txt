@@ -1,0 +1,24 @@
+§17.5 tracer width — RED CONTROL (halfWidth = 0 -> degenerate strip)
+
+Gate section C patches native/src/bullet_tracer.cpp: 'segment.halfWidth = kTracerHalfWidth;' ->
+'segment.halfWidth = 0.0f;' (exactly one anchor; the gate aborts if the anchor count is not 1),
+rebuilds the product, re-captures the same tick/camera, and requires the width assertion to FAIL.
+
+Output (from gate.log):
+  --- C width red control: halfWidth=0 must fail the width assertion ---
+  OK   C width red control went red (halfWidth=0: ink=0 px, thickness=0.000 px)
+
+Probe output for the mutated frame ($OUT/width-on-width0.txt):
+  frame=1264x661
+  ink_pixels=0
+  bbox_w=0
+  bbox_h=0
+  max_row_run=0
+  thickness_px=0.000
+
+Thresholds are unchanged (900 px / 3.0 px), so the assertion reads 0 px and goes red: the width
+check is measuring the ribbon, not something incidental in the frame.
+
+Restore: the gate then copies the original bullet_tracer.cpp back, rebuilds, re-captures and requires
+the restored frame to equal the pinned green frame byte for byte:
+  OK   C width restore rebuilt to the pinned green frame (a8fddeb51c5c4987167dc9cbbd144d12f691561cf6a342c22eda7f22ef7216d4)
