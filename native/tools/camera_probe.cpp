@@ -1,5 +1,6 @@
 #include "camera_bookmarks.h"
 #include "camera_director.h"
+#include "free_camera_step.h"
 #include "keybinds.h"
 #include "world_fov.h"
 
@@ -519,6 +520,114 @@ void checkKeybinds(Readings& readings, const std::filesystem::path& settingsFile
   readings.set("keyFocusSuppresses", 1u);
 }
 
+// ---------------------------------------------------------------------------
+// §17.4: the pane-routed free camera. include/free_camera_step.h is the one
+// copy of the step arithmetic both panes use; these assertions pin the numbers
+// the product carried before the move and the per-pane independence the routing
+// needs. camera-ui-check.sh pins this probe's verdict line (assert_contains), so
+// extra PASS lines are additive there; tools/pane1-camera-check.sh greps exactly
+// these names.
+// ---------------------------------------------------------------------------
+void pass(bool ok, const char* what) {
+  if (ok) {
+    std::cout << "PASS " << what << "\n";
+  } else {
+    check(false, what);
+  }
+}
+
+void checkFreeCameraStep(Readings& readings) {
+  const float walk = tf2::native::freeCameraStepDistance(false, false, 1.0f);
+  const float run = tf2::native::freeCameraStepDistance(true, false, 1.0f);
+  const float diagonal = tf2::native::freeCameraStepDistance(false, true, 1.0f);
+  pass(std::abs(walk - 320.0f) < 1e-4f, "free-camera walk step is the 320 unit base");
+  pass(std::abs(run - 1050.0f) < 1e-4f, "free-camera shift step is the 1050 unit run");
+  pass(std::abs(diagonal - walk * 0.70710678f) < 1e-4f,
+    "free-camera diagonal step is 0.70710678 of the axial step");
+
+  // W at yaw 0 and pitch 0 travels down +X only.
+  float forwardEye[3] = {10.0f, 20.0f, 30.0f};
+  tf2::native::computeFreeCameraStep(forwardEye, 0.0f, 0.0f, 1, 0, walk);
+  pass(std::abs(forwardEye[0] - (10.0f + walk)) < 1e-3f
+      && std::abs(forwardEye[1] - 20.0f) < 1e-3f
+      && std::abs(forwardEye[2] - 30.0f) < 1e-3f,
+    "free-camera W at yaw 0 moves +X by the walk step");
+
+  // Turning yaw to 90 degrees sends W down +Y instead.
+  float turnedEye[3] = {10.0f, 20.0f, 30.0f};
+  tf2::native::computeFreeCameraStep(turnedEye, 0.0f, 90.0f, 1, 0, walk);
+  pass(std::abs(turnedEye[0] - 10.0f) < 1e-3f
+      && std::abs(turnedEye[1] - (20.0f + walk)) < 1e-3f
+      && std::abs(turnedEye[2] - 30.0f) < 1e-3f,
+    "free-camera W at yaw 90 moves +Y by the walk step");
+
+  // Pitching up 30 degrees trades forward travel for a fall in z, still by the
+  // same distance: eye z changes by -distance*sin(pitch).
+  float pitchedEye[3] = {0.0f, 0.0f, 0.0f};
+  const float pitch = 30.0f * tf2::native::kFreeCameraRadiansPerDegree;
+  tf2::native::computeFreeCameraStep(pitchedEye, 30.0f, 0.0f, 1, 0, walk);
+  pass(std::abs(pitchedEye[0] - walk * std::cos(pitch)) < 1e-3f
+      && std::abs(pitchedEye[1]) < 1e-3f
+      && std::abs(pitchedEye[2] + walk * std::sin(pitch)) < 1e-3f,
+    "free-camera W at pitch 30 lowers eye z by distance sin pitch");
+
+  // D strafes right: with this eye-space convention right = (sin yaw, -cos yaw),
+  // so at yaw 0 D moves -Y (the mirrored reading of W's +X), and W must not
+  // leak into x.
+  float strafeEye[3] = {0.0f, 0.0f, 0.0f};
+  tf2::native::computeFreeCameraStep(strafeEye, 0.0f, 0.0f, 0, 1, walk);
+  pass(std::abs(strafeEye[0]) < 1e-3f && std::abs(strafeEye[1] + walk) < 1e-3f
+      && std::abs(strafeEye[2]) < 1e-3f,
+    "free-camera D at yaw 0 moves -Y by the walk step");
+
+  // The pre-move expression, term for term: a mixed pitch/yaw/diagonal frame
+  // must land on the exact same float the old inline block produced.
+  constexpr float radiansPerDegree = 3.14159265358979323846f / 180.0f;
+  const int forward = 1;
+  const int right = -1;
+  const float mixedPitch = 17.0f * radiansPerDegree;
+  const float mixedYaw = -133.0f * radiansPerDegree;
+  const float mixedDistance = 77.5f;
+  float expected[3] = {1.0f, 2.0f, 3.0f};
+  expected[0] += mixedDistance
+    * (forward * std::cos(mixedPitch) * std::cos(mixedYaw) + right * std::sin(mixedYaw));
+  expected[1] += mixedDistance
+    * (forward * std::cos(mixedPitch) * std::sin(mixedYaw) - right * std::cos(mixedYaw));
+  expected[2] -= mixedDistance * forward * std::sin(mixedPitch);
+  float actual[3] = {1.0f, 2.0f, 3.0f};
+  tf2::native::computeFreeCameraStep(actual, 17.0f, -133.0f, forward, right, mixedDistance);
+  pass(expected[0] == actual[0] && expected[1] == actual[1] && expected[2] == actual[2],
+    "free-camera step matches the pre-move expression component for component");
+
+  // Drag: yaw wraps with remainder(), pitch clamps at +-89.
+  float wrapPitch = 0.0f;
+  float wrapYaw = 350.0f;
+  tf2::native::applyFreeCameraDrag(wrapPitch, wrapYaw, -1000.0f, 0.0f);
+  pass(std::abs(wrapYaw - 170.0f) < 1e-3f && std::abs(wrapYaw) <= 180.0f,
+    "free-camera drag wraps yaw with remainder at 360 degrees");
+
+  float clampPitchUp = 0.0f;
+  float clampPitchDown = 0.0f;
+  float clampYaw = 0.0f;
+  tf2::native::applyFreeCameraDrag(clampPitchUp, clampYaw, 0.0f, 1000.0f);
+  tf2::native::applyFreeCameraDrag(clampPitchDown, clampYaw, 0.0f, -1000.0f);
+  pass(std::abs(clampPitchUp - 89.0f) < 1e-4f && std::abs(clampPitchDown + 89.0f) < 1e-4f,
+    "free-camera drag clamps pitch to the +-89 degree limit");
+
+  // Two panes step the same helper with two arrays; the pane that is not the
+  // selected one must not move.
+  float pane0Eye[3] = {1.0f, 2.0f, 3.0f};
+  float pane1Eye[3] = {40.0f, 50.0f, 60.0f};
+  tf2::native::computeFreeCameraStep(pane1Eye, 0.0f, 0.0f, 1, 0, walk);
+  pass(pane0Eye[0] == 1.0f && pane0Eye[1] == 2.0f && pane0Eye[2] == 3.0f
+      && std::abs(pane1Eye[0] - (40.0f + walk)) < 1e-3f,
+    "free-camera pane 1 eye is independent of the pane 0 eye");
+
+  readings.set("freeCameraStep", 1u);
+  readings.set("freeCameraDrag", 1u);
+  readings.set("freeCameraPane", 2u);
+}
+
 } // namespace
 
 int main() {
@@ -546,6 +655,7 @@ int main() {
   checkCameraOperations(readings);
   checkBookmarks(readings, bookmarkFile);
   checkKeybinds(readings, keyFile);
+  checkFreeCameraStep(readings);
 
   std::error_code cleanup;
   std::filesystem::remove_all(scratch, cleanup);
