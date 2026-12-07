@@ -174,7 +174,7 @@ mutate_and_run() { # mutate_and_run <name> <sed-expr> [header]
   )
   local build_rc=$?
   if [ "$build_rc" -ne 0 ]; then
-    echo "  mutation $name: build failed (rc=$build_rc, $log)"
+    echo "  mutation $name: build failed (rc=$build_rc, $log)" >&2
     restore_sources
     return 2
   fi
@@ -197,9 +197,21 @@ m4=$(mutate_and_run no_clip 's/if (sequence <= 0 || duration <= 0)/if (duration 
 # reload assertions: without the term the crouch reload ties the standing one and
 # the earlier index wins.
 m5=$(mutate_and_run crouch_score 's/if (sequenceLabelHasToken(label, "crouch")) score += 40;/if (sequenceLabelHasToken(label, "crouch")) score -= 40;/' "$MATCH_HEADER")
-for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4" "crouch_score:$m5"; do
+# M6 (T122): the standing-stance predicate always answers "not standing", so the
+# crouched branch stops filtering the standing arms layer and a ducked body is
+# handed standing arms again whenever that layer outscores the crouch body.
+# The mutated body still references its parameter: /W4 /WX rejects C4100 instead
+# of the assertion, and a mutation that does not build is not a red reading.
+m6=$(mutate_and_run crouch_filter 's#  return sequenceLabelHasToken(label, "stand") || sequenceLabelHasToken(label, "standing");#  (void)label; return false;#' "$MATCH_HEADER")
+# M7 (T122 B): the stance predicate always answers "this body may play it", so a
+# standing body keeps the crouch windup the needle chose and the pre-fire
+# assertions go red. The mutated body still references both locals (/W4 /WX).
+m7=$(mutate_and_run prefire_stance 's#  return crouched ? crouching : standing;#  (void)crouched; (void)standing; (void)crouching; return true;#' "$MATCH_HEADER")
+for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4" "crouch_score:$m5" "crouch_filter:$m6" "prefire_stance:$m7"; do
   name=${pair%%:*}; rc=${pair#*:}
-  if [ "$rc" != "0" ] && [ "$rc" != "2" ] && [ -n "$rc" ]; then
+  # A build failure is not a red reading: mutate_and_run returns 2 (and writes
+  # its note to stderr), so only a numeric rc that is neither 0 nor 2 counts.
+  if [[ "$rc" =~ ^[0-9]+$ ]] && [ "$rc" != "0" ] && [ "$rc" != "2" ]; then
     say_ok "E mutation $name went red (rc=$rc)"
   else
     say_fail "E mutation $name did not go red (rc=${rc:-none})"

@@ -183,6 +183,30 @@ enum PlayerAnimEventValue {
   kPlayerAnimEventReloadEnd = 5,
 };
 
+// T119 (A): the standing family in these tables is spelled two ways -- "stand" in
+// AttackStand_PRIMARY / ReloadStand_PRIMARY, "standing" in the arms layers such as
+// layer_reload_standing_arms_primary_start (scout-sequences.txt:12-14). One test
+// keeps the crouched filter and the reload score from disagreeing about the family.
+inline bool sequenceLabelIsStandingStance(const std::string& label) {
+  return sequenceLabelHasToken(label, "stand") || sequenceLabelHasToken(label, "standing");
+}
+
+// T122 (B): the pre-fire pick is the model's needle table, and that table is one
+// token ("spoolup") rather than a stance family: heavy-sequences.txt:139 and :144
+// both carry it, so the earliest animated spoolup -- a CROUCH layer -- wins for a
+// standing body too. The product therefore asks this question of the label the
+// needle already chose, in gestureClipFor: may this body play that clip?
+//   * swim matches neither stance, the same [S] argument as the crouched block;
+//   * a label with no stance word is stance-neutral, so every stance may play it;
+//   * otherwise the clip has to be in the intent's own family.
+inline bool sequenceLabelStanceMatches(const std::string& label, bool crouched) {
+  if (sequenceLabelHasToken(label, "swim")) return false;
+  const bool standing = sequenceLabelIsStandingStance(label);
+  const bool crouching = sequenceLabelHasToken(label, "crouch");
+  if (!standing && !crouching) return true;
+  return crouched ? crouching : standing;
+}
+
 // T119 (A): the stance term. Source commits to a stance family before a model
 // label is ever consulted, so a ducked body must not be handed a standing clip:
 // [S] _refs/TeamFortress2/tf2_src/game/shared/tf/tf_playeranimstate.cpp:939-941
@@ -223,7 +247,7 @@ std::int32_t choosePlayerActionSequence(std::size_t sequenceCount,
     } else {
       if (sequenceLabelHasToken(label, "layer")) score += 40;
       if (sequenceLabelHasToken(label, "arms")) score += 20;
-      if (sequenceLabelHasToken(label, "standing") || sequenceLabelHasToken(label, "stand")) score += 10;
+      if (sequenceLabelIsStandingStance(label)) score += 10;
       if (sequenceLabelHasToken(label, "primary")) score += 20;
       const bool stageMatches = action == PlayerActionKind::ReloadStart
         ? sequenceLabelHasToken(label, "start")
@@ -238,11 +262,13 @@ std::int32_t choosePlayerActionSequence(std::size_t sequenceCount,
     if (crouched) {
       // The swim family is the third stance in [S] (tf_playeranimstate.cpp:907,
       // :998; multiplayer_animstate.cpp:183); no ducked pose blends with it, so
-      // it is not a candidate at all. The two live families are then ranked:
-      // the crouch clip gains the term the standing clip loses.
+      // it is not a candidate at all. The standing family is excluded for the
+      // same reason: Source commits to a stance before a model label is ever
+      // consulted, so a ducked body must not be handed standing arms even when
+      // the arms layer would outscore the body clip on every other term (T119).
       if (sequenceLabelHasToken(label, "swim")) continue;
+      if (sequenceLabelIsStandingStance(label)) continue;
       if (sequenceLabelHasToken(label, "crouch")) score += 40;
-      if (sequenceLabelHasToken(label, "stand") || sequenceLabelHasToken(label, "standing")) score -= 20;
     }
     if (score > bestScore) {
       best = static_cast<std::int32_t>(index);
