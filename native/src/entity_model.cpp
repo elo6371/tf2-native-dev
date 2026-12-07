@@ -25,6 +25,20 @@ bool suffixMatch(const std::string& name, const char* suffix) {
   return false;
 }
 
+// A7: the non-counting half of suffixMatch. The packed cache performs ONE
+// traversal, so it cannot charge the legacy "one whole-map scan per suffix"
+// unit per call; it reports the scan-equivalents the uncached path would have
+// performed instead (legacyTransformScanCount). Keeping propertyComparisons in
+// that unit is what lets entity-property-lookup-check.sh's pinned 19 -- and the
+// 24 of its mutation -- remain meaningful readings rather than numbers to
+// re-pin.
+bool suffixEndsWith(const std::string& name, const char* suffix, std::size_t length) {
+  if (name.size() < length) return false;
+  // The length is supplied, so this does not re-run strlen per property.
+  if (name.compare(name.size() - length, length, suffix, length) != 0) return false;
+  return name.size() == length || name[name.size() - length - 1] == '.';
+}
+
 // Lower is better. A player carries its position twice: the copy the owning
 // client receives (DT_TFLocalPlayerExclusive, full precision) and the quantized
 // copy every other client receives (DT_TFNonLocalPlayerExclusive). Measured on
@@ -210,6 +224,44 @@ double readFloatSlot(const EntityState& state, const char* suffix, bool& found) 
     ? static_cast<double>(value->x) : static_cast<double>(value->intValue);
 }
 
+EntityPackedProperty packedProperty(const EntityPropertyValue& value) {
+  EntityPackedProperty packed;
+  packed.type = value.type;
+  packed.intValue = value.intValue;
+  packed.x = value.x;
+  packed.y = value.y;
+  packed.z = value.z;
+  return packed;
+}
+
+bool eyeAnglesUsable(const EntityPackedFields& fields) {
+  return fields.hasEyeAngles
+      && (fields.eyeAngles.type == SendPropType::Vector
+          || fields.eyeAngles.type == SendPropType::VectorXY)
+      && std::isfinite(fields.eyeAngles.x) && std::isfinite(fields.eyeAngles.y)
+      && std::isfinite(fields.eyeAngles.z);
+}
+
+bool splitAnglesUsable(const EntityPackedFields& fields) {
+  return fields.hasEyePitch && fields.hasEyeYaw
+      && std::isfinite(fields.eyePitch.x) && std::isfinite(fields.eyeYaw.x);
+}
+
+// The number of whole-property-map scans extractTransform would have issued for
+// this state before the cache existed. Same branch shape as the old body, so
+// the counter keeps one definition across the change.
+std::size_t legacyTransformScanCount(const EntityPackedFields& fields) {
+  std::size_t scans = 5u;  // origin, eye, team, skin, class
+  if (fields.hasOriginVector && fields.originVector.type != SendPropType::Vector) {
+    ++scans;  // m_vecOrigin[2] sibling
+  }
+  if (!eyeAnglesUsable(fields)) {
+    scans += 2u;  // m_angEyeAngles[0], [1]
+    if (!splitAnglesUsable(fields)) ++scans;  // m_angRotation
+  }
+  return scans;
+}
+
 } // namespace
 
 // ---- CA-02c: the duplicate-slot rule as a named, callable rule ---------------
@@ -248,68 +300,256 @@ std::vector<PropertyCandidate> rankPropertyCandidates(const EntityState& state, 
   return candidates;
 }
 
-ModelInstanceTransform EntityModelResolver::extractTransform(const EntityState& state) {
-  ++g_resolverStats.transformsBuilt;
-  ModelInstanceTransform transform;
-  bool originComplete = true;
-  if (float origin[3]; readVectorProperty(state, "m_vecOrigin", origin, &originComplete)) {
-    transform.hasOrigin = true;
-    transform.origin[0] = origin[0];
-    transform.origin[1] = origin[1];
-    transform.origin[2] = origin[2];
-    if (!originComplete) transform.diagnostic = "origin-z-sibling-missing";
+// A7: per-tick entity field packing (build/pack/transformFromFields).
+void EntityFieldCache::build(const std::vector<EntityState>& states) {
+  entries_.resize(states.size());
+  for (std::size_t index = 0; index < states.size(); ++index) {
+    entries_[index] = pack(states[index]);
   }
-  if (const auto* angles = findProperty(state, "m_angEyeAngles")) {
-    if ((angles->type == SendPropType::Vector || angles->type == SendPropType::VectorXY)
-        && std::isfinite(angles->x) && std::isfinite(angles->y) && std::isfinite(angles->z)) {
-      transform.hasAngles = true;
-      transform.angles[0] = angles->x;
-      transform.angles[1] = angles->y;
-      transform.angles[2] = angles->z;
-    }
-  }
-  if (!transform.hasAngles) {
-    const auto* pitch = findProperty(state, "m_angEyeAngles[0]");
-    const auto* yaw = findProperty(state, "m_angEyeAngles[1]");
-    if (pitch && yaw && std::isfinite(pitch->x) && std::isfinite(yaw->x)) {
-      transform.hasAngles = true;
-      transform.angles[0] = pitch->type == SendPropType::Float || pitch->type == SendPropType::Int ? (pitch->type == SendPropType::Int ? static_cast<float>(pitch->intValue) : pitch->x) : pitch->x;
-      transform.angles[1] = yaw->type == SendPropType::Int ? static_cast<float>(yaw->intValue) : yaw->x;
-      transform.angles[2] = 0.0f;
-    }
-  }
-  if (!transform.hasAngles) {
-    if (const auto* rotation = findProperty(state, "m_angRotation")) {
-      if ((rotation->type == SendPropType::Vector || rotation->type == SendPropType::VectorXY)
-          && std::isfinite(rotation->x) && std::isfinite(rotation->y) && std::isfinite(rotation->z)) {
-        transform.hasAngles = true;
-        transform.angles[0] = rotation->x;
-        transform.angles[1] = rotation->y;
-        transform.angles[2] = rotation->z;
+}
+
+void EntityFieldCache::clear() { entries_.clear(); }
+
+ModelInstanceTransform EntityFieldCache::transform(std::size_t entityIndex) const {
+  return transformFromFields(entries_[entityIndex]);
+}
+
+EntityPackedFields EntityFieldCache::pack(const EntityState& state) {
+  EntityPackedFields out;
+
+  // Ranked winner for one suffix. `name`/`tick` point into the map node for the
+  // duration of this pass, so a rank comparison is the same rule findProperty
+  // applies, not a second opinion.
+  struct Ranked {
+    const EntityPropertyValue* value = nullptr;
+    const std::string* name = nullptr;
+    std::int32_t tick = 0;
+    void consider(const std::string& candidateName, const EntityPropertyValue& candidateValue) {
+      if (value == nullptr
+          || preferCandidate(candidateName, candidateValue.lastWriteTick, *name, tick)) {
+        value = &candidateValue;
+        name = &candidateName;
+        tick = candidateValue.lastWriteTick;
       }
     }
-  }
-  if (const auto* team = findProperty(state, "m_iTeamNum")) {
-    if (team->type == SendPropType::Int) {
-      transform.hasTeam = true;
-      transform.team = team->intValue;
+  };
+  Ranked originVector, originZ, eyeAngles, eyePitch, eyeYaw, rotation, team, skin, playerClass;
+
+  const auto asInt32 = [](const EntityPropertyValue& value) {
+    return value.type == SendPropType::Float
+      ? static_cast<std::int32_t>(value.x) : static_cast<std::int32_t>(value.intValue);
+  };
+  const auto asInt64 = [](const EntityPropertyValue& value) {
+    return value.type == SendPropType::Float
+      ? static_cast<std::int64_t>(value.x) : value.intValue;
+  };
+  const auto asFloat = [](const EntityPropertyValue& value) {
+    return value.type == SendPropType::Float
+      ? value.x : static_cast<float>(value.intValue);
+  };
+
+  for (const auto& entry : state.properties) {
+    const std::string& name = entry.first;
+    const EntityPropertyValue& value = entry.second;
+    switch (name.empty() ? '\0' : name.back()) {
+      case 'n':
+        if (suffixEndsWith(name, "m_vecOrigin", 11)) {
+          if (value.type == SendPropType::Vector || value.type == SendPropType::VectorXY) {
+            originVector.consider(name, value);
+          }
+        } else if (suffixEndsWith(name, "m_angRotation", 13)) {
+          rotation.consider(name, value);
+        } else if (suffixEndsWith(name, "m_nSkin", 7)) {
+          skin.consider(name, value);
+        }
+        break;
+      case ']':
+        if (suffixEndsWith(name, "m_vecOrigin[2]", 14)) {
+          originZ.consider(name, value);
+        } else if (suffixEndsWith(name, "m_angEyeAngles[0]", 17)) {
+          eyePitch.consider(name, value);
+        } else if (suffixEndsWith(name, "m_angEyeAngles[1]", 17)) {
+          eyeYaw.consider(name, value);
+        }
+        break;
+      case 's':
+        if (suffixEndsWith(name, "m_angEyeAngles", 14)) {
+          eyeAngles.consider(name, value);
+        } else if (suffixEndsWith(name, "m_iClass", 8)) {
+          playerClass.consider(name, value);
+        } else if (suffixEndsWith(name, "m_fFlags", 8)) {
+          out.hasFlags = true;
+          out.flags = asInt32(value);
+        }
+        break;
+      case 'e':
+        if (suffixEndsWith(name, "m_flDucktime", 12)) {
+          out.hasDucktime = true;
+          out.ducktime = asFloat(value);
+        } else if (suffixEndsWith(name, "m_lifeState", 11)) {
+          out.hasLifeState = true;
+          out.lifeState = asInt32(value);
+          if (!out.hasSpectateLifeState) {
+            out.hasSpectateLifeState = true;
+            out.spectateLifeState = asInt64(value);
+          }
+        } else if (suffixEndsWith(name, "m_nSequence", 11)) {
+          out.hasSequence = true;
+          out.sequence = asInt32(value);
+        } else if (suffixEndsWith(name, "m_flCycle", 9)) {
+          out.hasCycle = true;
+          out.cycle = asFloat(value);
+        } else if (suffixEndsWith(name, "m_flPlaybackRate", 16)) {
+          out.hasPlaybackRate = true;
+          out.playbackRate = asFloat(value);
+        }
+        break;
+      case 'm':
+        if (suffixEndsWith(name, "m_iTeamNum", 10)) {
+          team.consider(name, value);
+          if (!out.hasSpectateTeam) {
+            out.hasSpectateTeam = true;
+            out.spectateTeam = asInt64(value);
+          }
+        }
+        break;
+      case 'd':
+        if (suffixEndsWith(name, "m_bDucked", 9)) {
+          out.hasDucked = true;
+          out.ducked = asInt32(value) != 0;
+        }
+        break;
+      case 'g':
+        if (suffixEndsWith(name, "m_bDucking", 10)) {
+          out.hasDucking = true;
+          out.ducking = asInt32(value) != 0;
+        }
+        break;
+      case 'h':
+        if (suffixEndsWith(name, "m_iHealth", 9)) {
+          out.hasHealth = true;
+          out.health = asInt32(value);
+          if (!out.hasSpectateHealth) {
+            out.hasSpectateHealth = true;
+            out.spectateHealth = asInt64(value);
+          }
+        }
+        break;
+      default:
+        break;
     }
   }
-  if (const auto* skin = findProperty(state, "m_nSkin")) {
-    if (skin->type == SendPropType::Int) {
-      transform.hasSkin = true;
-      transform.skin = skin->intValue;
+
+  if (originVector.value != nullptr) {
+    out.hasOriginVector = true;
+    out.originVector = packedProperty(*originVector.value);
+  }
+  if (originZ.value != nullptr) {
+    out.hasOriginZ = true;
+    out.originZ = packedProperty(*originZ.value);
+  }
+  if (eyeAngles.value != nullptr) {
+    out.hasEyeAngles = true;
+    out.eyeAngles = packedProperty(*eyeAngles.value);
+  }
+  if (eyePitch.value != nullptr) {
+    out.hasEyePitch = true;
+    out.eyePitch = packedProperty(*eyePitch.value);
+  }
+  if (eyeYaw.value != nullptr) {
+    out.hasEyeYaw = true;
+    out.eyeYaw = packedProperty(*eyeYaw.value);
+  }
+  if (rotation.value != nullptr) {
+    out.hasRotation = true;
+    out.rotation = packedProperty(*rotation.value);
+  }
+  if (team.value != nullptr) {
+    out.hasTeam = true;
+    out.team = packedProperty(*team.value);
+  }
+  if (skin.value != nullptr) {
+    out.hasSkin = true;
+    out.skin = packedProperty(*skin.value);
+  }
+  if (playerClass.value != nullptr) {
+    out.hasClass = true;
+    out.playerClass = packedProperty(*playerClass.value);
+  }
+  return out;
+}
+
+ModelInstanceTransform EntityFieldCache::transformFromFields(const EntityPackedFields& fields) {
+  ModelInstanceTransform transform;
+  bool originComplete = true;
+  if (fields.hasOriginVector) {
+    const bool carriesZ = fields.originVector.type == SendPropType::Vector;
+    float origin[3] = {fields.originVector.x, fields.originVector.y,
+                       carriesZ ? fields.originVector.z : 0.0f};
+    if (!carriesZ) {
+      if (fields.hasOriginZ) {
+        origin[2] = fields.originZ.type == SendPropType::Int
+          ? static_cast<float>(fields.originZ.intValue) : fields.originZ.x;
+      } else {
+        // The vector really is 2D and its z sibling is absent from this
+        // snapshot. Zero is a guess, so say so rather than letting it pass.
+        originComplete = false;
+      }
+    }
+    if (std::isfinite(origin[0]) && std::isfinite(origin[1]) && std::isfinite(origin[2])) {
+      transform.hasOrigin = true;
+      transform.origin[0] = origin[0];
+      transform.origin[1] = origin[1];
+      transform.origin[2] = origin[2];
+      if (!originComplete) transform.diagnostic = "origin-z-sibling-missing";
     }
   }
-  if (const auto* playerClass = findProperty(state, "m_iClass")) {
-    if (playerClass->type == SendPropType::Int && playerClass->intValue >= 1 && playerClass->intValue <= 9) {
-      transform.hasPlayerClass = true;
-      transform.playerClass = playerClass->intValue;
-    }
+  if (eyeAnglesUsable(fields)) {
+    transform.hasAngles = true;
+    transform.angles[0] = fields.eyeAngles.x;
+    transform.angles[1] = fields.eyeAngles.y;
+    transform.angles[2] = fields.eyeAngles.z;
+  } else if (splitAnglesUsable(fields)) {
+    transform.hasAngles = true;
+    transform.angles[0] = fields.eyePitch.type == SendPropType::Int
+      ? static_cast<float>(fields.eyePitch.intValue) : fields.eyePitch.x;
+    transform.angles[1] = fields.eyeYaw.type == SendPropType::Int
+      ? static_cast<float>(fields.eyeYaw.intValue) : fields.eyeYaw.x;
+    transform.angles[2] = 0.0f;
+  } else if (fields.hasRotation
+             && (fields.rotation.type == SendPropType::Vector
+                 || fields.rotation.type == SendPropType::VectorXY)
+             && std::isfinite(fields.rotation.x) && std::isfinite(fields.rotation.y)
+             && std::isfinite(fields.rotation.z)) {
+    transform.hasAngles = true;
+    transform.angles[0] = fields.rotation.x;
+    transform.angles[1] = fields.rotation.y;
+    transform.angles[2] = fields.rotation.z;
+  }
+  if (fields.hasTeam && fields.team.type == SendPropType::Int) {
+    transform.hasTeam = true;
+    transform.team = fields.team.intValue;
+  }
+  if (fields.hasSkin && fields.skin.type == SendPropType::Int) {
+    transform.hasSkin = true;
+    transform.skin = fields.skin.intValue;
+  }
+  if (fields.hasClass && fields.playerClass.type == SendPropType::Int
+      && fields.playerClass.intValue >= 1 && fields.playerClass.intValue <= 9) {
+    transform.hasPlayerClass = true;
+    transform.playerClass = fields.playerClass.intValue;
   }
   if (!transform.hasOrigin) transform.diagnostic = "origin missing";
   else if (!transform.hasAngles) transform.diagnostic = "angles missing";
   return transform;
+}
+
+ModelInstanceTransform EntityModelResolver::extractTransform(const EntityState& state) {
+  ++g_resolverStats.transformsBuilt;
+  const EntityPackedFields fields = EntityFieldCache::pack(state);
+  g_resolverStats.propertyComparisons +=
+    legacyTransformScanCount(fields) * state.properties.size();
+  return EntityFieldCache::transformFromFields(fields);
 }
 
 // CA-02c plan section 4: write an interpolated pose into the same ranked slots
@@ -940,7 +1180,8 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
     const std::vector<ModelRenderRequest>& requests,
     const std::vector<EntityState>& statesByIndex,
     const std::vector<ServerClassSchema>& classSchemas,
-    std::size_t maxInstances) {
+    std::size_t maxInstances,
+    const EntityFieldCache* fieldCache) {
   if (maxInstances == 0 || maxInstances > kMaxInstances) maxInstances = kMaxInstances;
   g_resolverStats = ResolverStats{};
   g_resolverStats.instanceRequests = requests.size();
@@ -949,11 +1190,32 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
   std::unordered_set<std::uint16_t> covered;
   covered.reserve(requests.size() + 64u);
 
-  auto classNameOf = [&](std::int32_t classId) -> std::string {
-    if (classId < 0) return {};
+  // A7: one packed pass for every entity in this snapshot. The caller's cache
+  // is used when it was built from exactly this vector; otherwise build a local
+  // one, so probes and any direct caller pay the same single pass.
+  EntityFieldCache localCache;
+  const EntityFieldCache* cache = fieldCache;
+  if (cache == nullptr || cache->size() != statesByIndex.size()) {
+    localCache.build(statesByIndex);
+    cache = &localCache;
+  }
+
+  // A property-map walk by name, not a copy: the name is only read here.
+  auto classNameOf = [&](std::int32_t classId) -> const std::string* {
+    if (classId < 0) return nullptr;
     const auto index = static_cast<std::size_t>(classId);
-    if (index >= classSchemas.size()) return {};
-    return classSchemas[index].name;
+    if (index >= classSchemas.size()) return nullptr;
+    return &classSchemas[index].name;
+  };
+
+  // The transform and the legacy scan-equivalent accounting live together so a
+  // caller cannot charge one without the other.
+  const auto transformOf = [&](std::size_t entityIndex) {
+    ++g_resolverStats.transformsBuilt;
+    const auto& packed = cache->fields(entityIndex);
+    g_resolverStats.propertyComparisons +=
+      legacyTransformScanCount(packed) * statesByIndex[entityIndex].properties.size();
+    return EntityFieldCache::transformFromFields(packed);
   };
 
   for (const auto& request : requests) {
@@ -961,7 +1223,11 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
     ModelInstance instance;
     instance.entityIndex = request.entityIndex;
     instance.classId = request.classId;
-    instance.className = request.className.empty() ? classNameOf(request.classId) : request.className;
+    if (!request.className.empty()) {
+      instance.className = request.className;
+    } else if (const auto* className = classNameOf(request.classId)) {
+      instance.className = *className;
+    }
     instance.modelPath = request.modelPath;
     instance.cacheKey = request.cacheKey;
     instance.checksum = request.checksum;
@@ -977,7 +1243,7 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
       instance.diagnostic += "; world pass skips viewmodel";
     }
     if (request.entityIndex < statesByIndex.size()) {
-      instance.transform = extractTransform(statesByIndex[request.entityIndex]);
+      instance.transform = transformOf(request.entityIndex);
     } else {
       instance.transform.diagnostic = "entity index outside snapshot";
     }
@@ -991,25 +1257,27 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
     if (covered.count(index16)) continue;
     ++g_resolverStats.fallbackEntitiesScanned;
     const auto& state = statesByIndex[entityIndex];
-    const auto className = classNameOf(state.classId);
-    if (!isPlayerClassName(className)) continue;
+    const auto* className = classNameOf(state.classId);
+    if (className == nullptr || !isPlayerClassName(*className)) continue;
     // One lookup answers "is this a class we can draw a fallback for". Only an
     // entity that passes pays for the full transform. The check is the same
     // suffix and the same value range extractTransform applies to m_iClass, so
     // the set of entities that get an instance is unchanged -- and that is what
-    // the probe's instance counts are there to confirm.
+    // the probe's instance counts are there to confirm. Kept as its own
+    // findProperty call (not the cache) so entity-property-lookup-check.sh's
+    // mutation, which removes exactly this guard, still describes this code.
     const auto* playerClass = findProperty(state, "m_iClass");
     if (!playerClass || playerClass->type != SendPropType::Int
         || playerClass->intValue < 1 || playerClass->intValue > 9) continue;
     ++g_resolverStats.classLookups;
-    const auto transform = extractTransform(state);
+    const auto transform = transformOf(entityIndex);
     if (!transform.hasPlayerClass) continue;
     const auto path = defaultPlayerModelPath(transform.playerClass);
     if (path.empty()) continue;
     ModelInstance instance;
     instance.entityIndex = index16;
     instance.classId = state.classId;
-    instance.className = className;
+    instance.className = *className;
     instance.modelPath = path;
     instance.cacheKey = path + "#class-fallback";
     instance.transform = transform;

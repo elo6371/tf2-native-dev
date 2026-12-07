@@ -220,7 +220,7 @@ bool uiControlsUnchanged(const tf2::native::UiSnapshot& state, int cameraMode,
 // "work done" reading rather than counting the call itself.
 bool updateNativeUiControls(HWND window) {
   if (!g_nativeUi) return false;
-  const auto state = g_nativeUi->snapshot();
+  const auto state = g_nativeUi->snapshot(false);
   const int cameraMode = static_cast<int>(g_cameraMode.mode());
   // Cached signature of the previous push. A static here is safe: there is one
   // window, hence one call site, and the whole reason this function is called
@@ -255,13 +255,14 @@ bool updateNativeUiControls(HWND window) {
   const bool review = state.screen == tf2::native::UiScreen::ImportReview;
   const bool player = state.screen == tf2::native::UiScreen::Player;
   const bool error = state.screen == tf2::native::UiScreen::Error;
+  const tf2::native::UiMotionAnalysis& motionAnalysis = g_nativeUi->motionAnalysis();
   // I3c: fill or refill the result list. Done on the review screen (where the list is
   // visible) and in a player-screen scripted run too, because the rows are the same
   // rows -- the control is hidden there, and a gate needs to see it populated without
   // a mouse.
   if (g_uiResultsList) {
-    const std::vector<tf2::native::UiResultRow> rows = state.motionAnalysis.valid
-      ? tf2::native::buildResultRows(state.motionAnalysis)
+    const std::vector<tf2::native::UiResultRow> rows = motionAnalysis.valid
+      ? tf2::native::buildResultRows(motionAnalysis)
       : std::vector<tf2::native::UiResultRow>{};
     const std::uint64_t listSignature = resultsListSignature(rows);
     if (!g_resultsListFilled || listSignature != g_resultsListSignature) {
@@ -374,10 +375,10 @@ bool updateNativeUiControls(HWND window) {
       // I3: the motion numbers belong on this line rather than in a new control:
       // planUiLayout's rectangles are pinned by camera-ui-check, so the analysis screen
       // reports what it measured here until the 9.2 chrome replaces the whole shell.
-      + L" | motion stall=" + std::to_wstring(state.motionAnalysis.stalls)
-      + L" teleport=" + std::to_wstring(state.motionAnalysis.teleports)
-      + L" turn=" + std::to_wstring(state.motionAnalysis.sharpTurns)
-      + (state.motionAnalysis.valid ? L"" : L" (not scanned)");
+      + L" | motion stall=" + std::to_wstring(motionAnalysis.stalls)
+      + L" teleport=" + std::to_wstring(motionAnalysis.teleports)
+      + L" turn=" + std::to_wstring(motionAnalysis.sharpTurns)
+      + (motionAnalysis.valid ? L"" : L" (not scanned)");
   } else if (player) {
     status = L"Player: tick " + std::to_wstring(state.tick) + L"/" + std::to_wstring(state.ticks)
       + (state.playing ? L" | playing" : L" | paused")
@@ -859,11 +860,33 @@ void updateUiShellPlayers(const std::vector<tf2::native::EntityState>& states,
     const tf2::native::DemoNetworkSummary& summary, const std::string& mapName,
     std::int32_t tick, double tickRate, std::int32_t activeEntity) {
   if (!uiShellActive()) return;
-  const auto overview = tf2::native::mapOverviewBuildInput(
-    states, summary, mapName, 1280, 720, tick, tickRate);
-  const auto rows = tf2::native::buildUiShellPlayerRows(overview.players);
-  if (tf2::native::updateUiShellPlayerPanel(g_uiShellChrome, rows, activeEntity)) {
-    traceFmt("ui: shell player-panel rows=%zu active=%d", rows.size(), activeEntity);
+  static std::int32_t cachedTick = -2;
+  static std::size_t cachedStates = static_cast<std::size_t>(-1);
+  static const tf2::native::DemoNetworkSummary* cachedSummary = nullptr;
+  static std::string cachedMap;
+  static double cachedTickRate = -1.0;
+  static std::size_t cachedUserInfos = static_cast<std::size_t>(-1);
+  static std::size_t cachedGameEvents = static_cast<std::size_t>(-1);
+  static std::vector<tf2::native::UiShellPlayerRow> cachedRows;
+  const bool cacheHit = cachedSummary == &summary && cachedTick == tick
+      && cachedStates == states.size() && cachedMap == mapName
+      && cachedTickRate == tickRate
+      && cachedUserInfos == summary.userInfos.size()
+      && cachedGameEvents == summary.gameEvents.size();
+  if (!cacheHit) {
+    const auto overview = tf2::native::mapOverviewBuildInput(
+      states, summary, mapName, 1280, 720, tick, tickRate);
+    cachedRows = tf2::native::buildUiShellPlayerRows(overview.players);
+    cachedSummary = &summary;
+    cachedTick = tick;
+    cachedStates = states.size();
+    cachedMap = mapName;
+    cachedTickRate = tickRate;
+    cachedUserInfos = summary.userInfos.size();
+    cachedGameEvents = summary.gameEvents.size();
+  }
+  if (tf2::native::updateUiShellPlayerPanel(g_uiShellChrome, cachedRows, activeEntity)) {
+    traceFmt("ui: shell player-panel rows=%zu active=%d", cachedRows.size(), activeEntity);
   }
 }
 

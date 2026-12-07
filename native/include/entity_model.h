@@ -47,6 +47,108 @@ struct ModelInstance {
   std::string diagnostic;
 };
 
+// A7 (task/perf-pose): ONE packed per-tick field cache per entity.
+//
+// EntityState::properties is an unordered_map and every snapshot consumer used
+// to walk it once per suffix it wanted: extractTransform asks for up to nine
+// (m_vecOrigin, its z sibling, three eye-angle families, team, skin, class),
+// the animation drive asks six more and the playback reader three. On a dense
+// tick those walks are repeated for every entity in the snapshot by the
+// class-fallback sweep and the spectate relay, and per drawn instance by the
+// animation loop.
+//
+// This cache records every one of those winners in a SINGLE ordered pass. It
+// deliberately keeps THREE selection rules, because the consumers have three:
+//   * transform fields use the ranked rule extractTransform already uses
+//     (preferPropertyCandidate: later lastWriteTick, then Local < plain <
+//     NonLocal, then lexicographic name). Same rule, same winner.
+//   * drive/playback candidates keep their readers' rule: the LAST matching
+//     entry in unordered_map iteration order wins.
+//   * spectate health/lifeState/team keep readSpectateInt's rule: the FIRST
+//     match wins.
+// Unifying the latter two on the ranked rule would change which duplicate slot
+// wins and therefore move pixels, so they are separate buckets on purpose.
+// Every bucket carries its own has* flag: absent is never zero.
+struct EntityPackedProperty {
+  SendPropType type = SendPropType::Int;
+  std::int64_t intValue = 0;
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+};
+
+struct EntityPackedFields {
+  // extractTransform winners (ranked; see extractTransform's rule)
+  bool hasOriginVector = false;
+  EntityPackedProperty originVector;
+  bool hasOriginZ = false;
+  EntityPackedProperty originZ;
+  bool hasEyeAngles = false;
+  EntityPackedProperty eyeAngles;
+  bool hasEyePitch = false;
+  EntityPackedProperty eyePitch;
+  bool hasEyeYaw = false;
+  EntityPackedProperty eyeYaw;
+  bool hasRotation = false;
+  EntityPackedProperty rotation;
+  bool hasTeam = false;
+  EntityPackedProperty team;
+  bool hasSkin = false;
+  EntityPackedProperty skin;
+  bool hasClass = false;
+  EntityPackedProperty playerClass;
+
+  // animation drive (last match in iteration order, as main.cpp read it)
+  bool hasFlags = false;
+  std::int32_t flags = 0;
+  bool hasDucked = false;
+  bool ducked = false;
+  bool hasDucking = false;
+  bool ducking = false;
+  bool hasDucktime = false;
+  float ducktime = 0.0f;
+  bool hasHealth = false;
+  std::int32_t health = 0;
+  bool hasLifeState = false;
+  std::int32_t lifeState = 0;
+
+  // playback (last match in iteration order)
+  bool hasSequence = false;
+  std::int32_t sequence = 0;
+  bool hasCycle = false;
+  float cycle = 0.0f;
+  bool hasPlaybackRate = false;
+  float playbackRate = 0.0f;
+
+  // spectate relay (FIRST match in iteration order, as readSpectateInt read it)
+  bool hasSpectateHealth = false;
+  std::int64_t spectateHealth = 0;
+  bool hasSpectateLifeState = false;
+  std::int64_t spectateLifeState = 0;
+  bool hasSpectateTeam = false;
+  std::int64_t spectateTeam = 0;
+};
+
+class EntityFieldCache final {
+ public:
+  void build(const std::vector<EntityState>& states);
+  void clear();
+  bool empty() const { return entries_.empty(); }
+  std::size_t size() const { return entries_.size(); }
+  const EntityPackedFields& fields(std::size_t entityIndex) const {
+    return entries_[entityIndex];
+  }
+  ModelInstanceTransform transform(std::size_t entityIndex) const;
+
+  // One state's one-pass pack. Public so extractTransform and the per-tick
+  // cache build the fields the same way (one implementation, no drift).
+  static EntityPackedFields pack(const EntityState& state);
+  static ModelInstanceTransform transformFromFields(const EntityPackedFields& fields);
+
+ private:
+  std::vector<EntityPackedFields> entries_;
+};
+
 // Work counters for the resolver, so "how much does property lookup cost" can be
 // answered from a reading instead of from an estimate. P1 asked for exactly this
 // before any change: `extractTransform` scans the whole property map once per
@@ -74,11 +176,15 @@ public:
 
   static ModelInstanceTransform extractTransform(const EntityState& state);
   static std::string defaultPlayerModelPath(std::int64_t tfClass);
+  // `fieldCache` is optional. When supplied it MUST have been built from
+  // `statesByIndex` (same size and same snapshot); buildInstances falls back to
+  // its own one-pass build when it is null or its size does not match.
   static std::vector<ModelInstance> buildInstances(
     const std::vector<ModelRenderRequest>& requests,
     const std::vector<EntityState>& statesByIndex,
     const std::vector<ServerClassSchema>& classSchemas = {},
-    std::size_t maxInstances = kMaxInstances);
+    std::size_t maxInstances = kMaxInstances,
+    const EntityFieldCache* fieldCache = nullptr);
 };
 
 // ---- CA-02c: the duplicate-slot ranking, published as one rule --------------

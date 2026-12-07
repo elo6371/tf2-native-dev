@@ -681,6 +681,60 @@ int runSelfTest() {
         + " distinct=" + std::to_string(laneDistinct.size()));
   }
 
+  // ---- 7.2 the hash index assigns the same slots as the linear scan ------
+  //
+  // A8: the renderer dedupes through a hash index (hash, then exact compare
+  // among colliding slots) instead of scanning every distinct cube. The two
+  // paths must be observationally identical: same slots in the same first-seen
+  // order for equal cubes, a new slot for any difference the exact compare
+  // sees, and the signed-zero/padding-lane rules above still holding.
+  {
+    std::vector<tf2::native::LeafAmbientCubeFace> linear;
+    std::vector<tf2::native::LeafAmbientCubeFace> hashed;
+    tf2::native::LeafAmbientDedupe dedupe;
+    bool slotsAgree = true;
+    bool sizesAgree = true;
+    const auto both = [&](const tf2::native::LeafAmbientCubeFace& cube) {
+      const std::uint32_t a = tf2::native::leafAmbientSlotFor(linear, cube);
+      const std::uint32_t b = tf2::native::leafAmbientSlotFor(hashed, cube, &dedupe);
+      slotsAgree = slotsAgree && a == b;
+      sizesAgree = sizesAgree && linear.size() == hashed.size();
+      return b;
+    };
+    tf2::native::LeafAmbientCubeFace base{};
+    base.rgb[0][0] = 3.0f; base.rgb[2][1] = 7.0f; base.rgb[5][2] = 11.0f;
+    tf2::native::LeafAmbientCubeFace padded = base;
+    padded.rgb[4][3] = 99.0f; // padding lane: not identity
+    tf2::native::LeafAmbientCubeFace negativeZero = base;
+    negativeZero.rgb[1][1] = -0.0f; // equal to base's +0
+    tf2::native::LeafAmbientCubeFace different = base;
+    different.rgb[3][2] = base.rgb[3][2] + 0.25f;
+    const std::uint32_t slotBase = both(base);
+    const std::uint32_t slotPadded = both(padded);
+    const std::uint32_t slotNegativeZero = both(negativeZero);
+    const std::uint32_t slotFirstAgain = both(base);
+    const std::uint32_t slotDifferent = both(different);
+    const std::uint32_t slotDifferentAgain = both(different);
+    check("table.hashAgreesWithLinearScan",
+      slotsAgree && sizesAgree && linear.size() == 2,
+      "slotsAgree=" + std::string(slotsAgree ? "1" : "0")
+        + " sizesAgree=" + std::string(sizesAgree ? "1" : "0")
+        + " linear=" + std::to_string(linear.size())
+        + " hashed=" + std::to_string(hashed.size()));
+    check("table.hashEqualCubesOneSlot",
+      slotBase == slotPadded && slotPadded == slotNegativeZero
+        && slotFirstAgain == slotBase,
+      "base=" + std::to_string(slotBase) + " padded=" + std::to_string(slotPadded)
+        + " negativeZero=" + std::to_string(slotNegativeZero)
+        + " again=" + std::to_string(slotFirstAgain));
+    check("table.hashDifferentCubeNewSlot",
+      slotDifferent != slotBase && slotDifferentAgain == slotDifferent
+        && slotDifferent < hashed.size(),
+      "different=" + std::to_string(slotDifferent)
+        + " again=" + std::to_string(slotDifferentAgain)
+        + " slots=" + std::to_string(hashed.size()));
+  }
+
   // ---- 8. the slot BUDGET: rows follow distinct cubes, not samples ------
   //
   // The buffer exists so that N instances standing in one room cost ONE row.

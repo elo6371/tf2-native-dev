@@ -29,6 +29,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 namespace tf2::native {
@@ -118,22 +119,104 @@ static_assert(sizeof(LeafAmbientCubeFace) == kLeafAmbientFaces * sizeof(float) *
   "LeafAmbientCubeFace must be six float4 rows: the shader indexes six float4 rows "
   "per slot (native/src/native_renderer_shaders.cpp:616-618)");
 
+// Exact equality of the six decoded faces. The fourth lane of every row is
+// padding the shader never reads, so it is not part of a cube's identity.
+inline bool leafAmbientCubeEqual(const LeafAmbientCubeFace& a, const LeafAmbientCubeFace& b) {
+  for (int direction = 0; direction < kLeafAmbientFaces; ++direction) {
+    for (int channel = 0; channel < 3; ++channel) {
+      if (a.rgb[direction][channel] != b.rgb[direction][channel]) return false;
+    }
+  }
+  return true;
+}
+
+// The identity hash of a cube: the bit patterns of the 18 decoded channels.
+// -0.0f is folded to +0.0f first because `leafAmbientCubeEqual` uses IEEE
+// equality, which treats the two zeros as the same cube; hashing their distinct
+// bit patterns would put equal cubes in different buckets and split one bake
+// into two slots.
+inline std::uint64_t leafAmbientCubeHash(const LeafAmbientCubeFace& cube) {
+  std::uint64_t hash = 1469598103934665603ULL; // FNV-1a offset basis
+  for (int direction = 0; direction < kLeafAmbientFaces; ++direction) {
+    for (int channel = 0; channel < 3; ++channel) {
+      float value = cube.rgb[direction][channel];
+      if (value == 0.0f) value = 0.0f;
+      std::uint32_t bits = 0;
+      std::memcpy(&bits, &value, sizeof(bits));
+      hash ^= bits;
+      hash *= 1099511628211ULL;
+    }
+  }
+  return hash;
+}
+
+// The frame's hash index over `distinct`: an open-addressed table (linear
+// probing) of (hash, slot), grown by doubling. Two parallel arrays rather than
+// a node-based map so a frame with hundreds of distinct leaf cubes costs a
+// handful of vector growths instead of one heap node per cube; the indexing
+// lives entirely in the caller's frame. A hash collision is resolved by the
+// exact comparison, so the table's meaning is still "the first cube that
+// compares equal", which is what the linear scan implemented.
+//
+// The index must witness every append to `distinct`: the renderer creates the
+// two together and only appends through leafAmbientSlotFor.
+struct LeafAmbientDedupe {
+  static constexpr std::uint32_t kEmptySlot = 0xffffffffu;
+  std::vector<std::uint64_t> hashes;
+  std::vector<std::uint32_t> slots;
+
+  void rehash(std::size_t minimum) {
+    std::size_t size = 16;
+    while (size < minimum * 2) size <<= 1;
+    std::vector<std::uint64_t> nextHashes(size, 0);
+    std::vector<std::uint32_t> nextSlots(size, kEmptySlot);
+    for (std::size_t at = 0; at < slots.size(); ++at) {
+      if (slots[at] == kEmptySlot) continue;
+      std::size_t index = static_cast<std::size_t>(hashes[at]) & (size - 1);
+      while (nextSlots[index] != kEmptySlot) index = (index + 1) & (size - 1);
+      nextHashes[index] = hashes[at];
+      nextSlots[index] = slots[at];
+    }
+    hashes.swap(nextHashes);
+    slots.swap(nextSlots);
+  }
+};
+
 // Append `cube` to `distinct` unless an equal cube is already there, and
-// return its slot. Equality is exact bit equality of the six faces: the cubes
-// come from one decoded lump, so two instances that resolved to the same sample
+// return its slot. Equality is exact equality of the six faces: the cubes come
+// from one decoded lump, so two instances that resolved to the same sample
 // carry identical floats, and near-equality would only merge cubes that are
 // genuinely different readings.
+//
+// With a non-null `dedupe`, the existing slot is found through the frame's hash
+// index (hash, then exact compare among the slots that hash collided) instead of
+// scanning every distinct cube. The probe passes no index and keeps the linear
+// path; both paths assign the same slot numbers.
 inline std::uint32_t leafAmbientSlotFor(std::vector<LeafAmbientCubeFace>& distinct,
-    const LeafAmbientCubeFace& cube) {
-  for (std::size_t slot = 0; slot < distinct.size(); ++slot) {
-    const auto& existing = distinct[slot];
-    bool same = true;
-    for (int direction = 0; direction < kLeafAmbientFaces && same; ++direction) {
-      for (int channel = 0; channel < 3; ++channel) {
-        if (existing.rgb[direction][channel] != cube.rgb[direction][channel]) { same = false; break; }
-      }
+    const LeafAmbientCubeFace& cube, LeafAmbientDedupe* dedupe = nullptr) {
+  if (dedupe != nullptr) {
+    // Keep the load factor under one half so linear probing stays short.
+    if (dedupe->slots.empty() || (distinct.size() + 1) * 2 > dedupe->slots.size()) {
+      dedupe->rehash(distinct.size() + 1);
     }
-    if (same) return static_cast<std::uint32_t>(slot);
+    const std::uint64_t hash = leafAmbientCubeHash(cube);
+    const std::size_t mask = dedupe->slots.size() - 1;
+    std::size_t index = static_cast<std::size_t>(hash) & mask;
+    while (dedupe->slots[index] != LeafAmbientDedupe::kEmptySlot) {
+      if (dedupe->hashes[index] == hash
+          && leafAmbientCubeEqual(distinct[dedupe->slots[index]], cube)) {
+        return dedupe->slots[index];
+      }
+      index = (index + 1) & mask;
+    }
+    distinct.push_back(cube);
+    const auto slot = static_cast<std::uint32_t>(distinct.size() - 1);
+    dedupe->hashes[index] = hash;
+    dedupe->slots[index] = slot;
+    return slot;
+  }
+  for (std::size_t slot = 0; slot < distinct.size(); ++slot) {
+    if (leafAmbientCubeEqual(distinct[slot], cube)) return static_cast<std::uint32_t>(slot);
   }
   distinct.push_back(cube);
   return static_cast<std::uint32_t>(distinct.size() - 1);

@@ -133,6 +133,12 @@ struct EntityInterpIndex {
   // as ambiguous rather than guessing a generation (the caller that knows one
   // still uses interpolatedTransform).
   std::unordered_map<std::uint16_t, std::vector<std::uint32_t>> byEntity;
+  // A16 (task/perf-pose): the same relation as byEntity, but dense and indexed
+  // by entity slot. The per-tick bracket walk is slot-ordered (that is the trace
+  // order), and a dense read answers "which lifetimes own this slot" in O(1)
+  // with no hash lookup; an empty entry is the byEntity miss that used to be a
+  // `find` per slot. Filled once by buildEntityInterpIndex; most entries empty.
+  std::vector<std::vector<std::uint32_t>> slotSeries;
 };
 
 // Builds the grouping once per recording. Rows are appended by CA-02a in packet
@@ -217,6 +223,21 @@ EntityInterpBracket entityInterpBracketAt(
     const std::vector<EntityTransformSample>& rows,
     const EntityInterpIndex& index,
     std::uint16_t entityIndex,
+    double sceneTick,
+    const EntityInterpLimits& limits,
+    const EntityInterpDeathQuery* death = nullptr);
+
+// A16 (task/perf-pose): the same bracket question when the caller already has
+// the entity's series list -- the dense EntityInterpIndex::slotSeries entry for
+// the slot, or byEntity's list. It saves the per-slot hash lookup. The list
+// rule (empty -> no-series, more than one lifetime -> ambiguous) is the same one
+// entityInterpBracketAt applies after its lookup, and entityInterpBracketAt
+// delegates here, so the two cannot drift.
+EntityInterpBracket entityInterpBracketAtSeries(
+    const std::vector<EntityTransformSample>& rows,
+    const EntityInterpIndex& index,
+    std::uint16_t entityIndex,
+    const std::vector<std::uint32_t>& seriesIds,
     double sceneTick,
     const EntityInterpLimits& limits,
     const EntityInterpDeathQuery* death = nullptr);

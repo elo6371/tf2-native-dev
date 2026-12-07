@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <mutex>
 #include <unordered_map>
 #include <utility>
@@ -64,6 +65,44 @@ struct GlyphSlot {
   int offsetX = 0, offsetY = 0;     // bitmap top-left relative to the baseline origin
 };
 
+// T-perf-hud A9 (2026-12-03): one shaped line. Every field below is a pure
+// function of the strings and numbers in LayoutKey, so an unchanged line can
+// reuse the shaping (glyph mapping, advances, kerning, ellipsis) and the quads
+// built from the atlas slots instead of asking DirectWrite for the same
+// metrics again. x/top join the key because the stored quads are absolute.
+struct LayoutKey {
+  std::string utf8;
+  int slot = 0;
+  int px = 0;
+  int align = 0;
+  float x = 0.0f;
+  float top = 0.0f;
+  float maxWidth = 0.0f;
+  std::uint32_t generation = 0;
+  bool operator==(const LayoutKey& other) const {
+    return slot == other.slot && px == other.px && align == other.align
+        && x == other.x && top == other.top && maxWidth == other.maxWidth
+        && generation == other.generation && utf8 == other.utf8;
+  }
+};
+struct LayoutKeyHash {
+  std::size_t operator()(const LayoutKey& key) const {
+    std::size_t hash = std::hash<std::string>()(key.utf8);
+    const auto mix = [&hash](std::size_t value) {
+      hash ^= value + static_cast<std::size_t>(0x9e3779b97f4a7c15ull)
+          + (hash << 6) + (hash >> 2);
+    };
+    mix(static_cast<std::size_t>(key.slot));
+    mix(static_cast<std::size_t>(key.px));
+    mix(static_cast<std::size_t>(key.align));
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &key.x, sizeof(bits)); mix(bits);
+    std::memcpy(&bits, &key.top, sizeof(bits)); mix(bits);
+    std::memcpy(&bits, &key.maxWidth, sizeof(bits)); mix(bits);
+    mix(static_cast<std::size_t>(key.generation));
+    return hash;
+  }
+};
 struct Mapping {
   int face = -1;                    // -1: no face in the chain has the character
   std::uint16_t glyph = 0;
@@ -89,6 +128,8 @@ struct Engine {
   std::uint32_t generation = 0;
   std::unordered_map<GlyphKey, GlyphSlot, GlyphKeyHash> glyphs;
   std::unordered_map<std::uint64_t, Mapping> cmap;  // (slot << 32) | codepoint
+  // T-perf-hud A9: shaped runs; cleared when the atlas is reset.
+  std::unordered_map<LayoutKey, HudTextRun, LayoutKeyHash> layouts;
   std::size_t rasterized = 0, resets = 0, missing = 0, fromFallback = 0;
 };
 
@@ -240,6 +281,7 @@ float advanceOf(Engine& e, int faceIndex, std::uint16_t glyph, int px) {
 void resetAtlas(Engine& e) {
   std::fill(e.atlas.begin(), e.atlas.end(), static_cast<std::uint8_t>(0));
   e.glyphs.clear();
+  e.layouts.clear();
   e.shelfX = 0;
   e.shelfY = 0;
   e.shelfH = 0;
@@ -403,6 +445,25 @@ HudTextRun layoutLocked(Engine& e, const std::string& utf8, HudTextFont font, fl
   if (!e.available || font == HudTextFont::Bitmap8) return run;
   const int slot = slotOf(font);
   const int px = pixelsOf(pixelSize);
+  LayoutKey layoutKey;
+  if (rasterizeGlyphs) {
+    layoutKey.utf8 = utf8;
+    layoutKey.slot = slot;
+    layoutKey.px = px;
+    layoutKey.align = static_cast<int>(align);
+    layoutKey.x = x;
+    layoutKey.top = top;
+    layoutKey.maxWidth = maxWidth;
+    layoutKey.generation = e.generation;
+    const auto cached = e.layouts.find(layoutKey);
+    if (cached != e.layouts.end()) {
+      // The stats are per-call tallies, not per-shape: keep counting a hit
+      // exactly as a re-layout would have.
+      e.missing += cached->second.missing;
+      e.fromFallback += cached->second.fromFallback;
+      return cached->second;
+    }
+  }
   run.available = true;
   run.pixelSize = px;
   lineMetrics(e, slot, px, run.ascent, run.lineHeight);
@@ -474,6 +535,8 @@ HudTextRun layoutLocked(Engine& e, const std::string& utf8, HudTextFont font, fl
   e.missing += run.missing;
   e.fromFallback += run.fromFallback;
   run.generation = e.generation;
+  if (e.layouts.size() >= 1024) e.layouts.clear();
+  e.layouts.emplace(std::move(layoutKey), run);
   return run;
 }
 

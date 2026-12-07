@@ -628,7 +628,23 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     std::vector<EntityModelInstanceGpu> items;
   };
   std::vector<Bucket> buckets;
-  std::unordered_map<std::string, std::size_t> bucketOf;
+  struct BucketKey {
+    const EntityModelMesh* mesh = nullptr;
+    std::uint32_t skinFamily = 0;
+    std::uint32_t body = 0;
+    bool operator==(const BucketKey& other) const {
+      return mesh == other.mesh && skinFamily == other.skinFamily && body == other.body;
+    }
+  };
+  struct BucketKeyHash {
+    std::size_t operator()(const BucketKey& key) const {
+      std::size_t value = std::hash<const EntityModelMesh*>{}(key.mesh);
+      value ^= static_cast<std::size_t>(key.skinFamily) + 0x9e3779b9u + (value << 6) + (value >> 2);
+      value ^= static_cast<std::size_t>(key.body) + 0x9e3779b9u + (value << 6) + (value >> 2);
+      return value;
+    }
+  };
+  std::unordered_map<BucketKey, std::size_t, BucketKeyHash> bucketOf;
   buckets.reserve(8);
   bucketOf.reserve(8);
   // T105/task-37 Half B: the frame's de-duplicated leaf cube table. Distinct
@@ -637,6 +653,7 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
   // uploaded once, below, so the shader indexes cubes rather than instances.
   std::vector<LeafAmbientCubeFace> leafCubes;
   leafCubes.reserve(8);
+  LeafAmbientDedupe leafDedupe;
   std::size_t accepted = 0;
   std::size_t staticAccepted = 0;
   // T85 P0: one frame counter and four refusal counters. Until this change every
@@ -748,15 +765,15 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     // is the neutral value: a model with no bodygroup table has bodyCount == 0,
     // so every run still draws.
     const std::uint32_t selectedBody = instance.body;
-    const std::string bucketKey = instance.cacheKey + "#" + std::to_string(instance.skinFamily)
-      + "#body=" + std::to_string(selectedBody);
+    const BucketKey bucketKey{&mesh->second, instance.skinFamily, selectedBody};
     const auto inserted = bucketOf.emplace(bucketKey, buckets.size());
     if (inserted.second) {
       Bucket created;
       created.mesh = &mesh->second;
       created.skinFamily = instance.skinFamily;
       created.body = selectedBody;
-      created.key = bucketKey;
+      created.key = instance.cacheKey + "#" + std::to_string(instance.skinFamily)
+        + "#body=" + std::to_string(selectedBody);
       buckets.push_back(std::move(created));
     }
     EntityModelInstanceGpu gpu{};
@@ -792,7 +809,7 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
             face.rgb[direction][channel] = instance.leafCubeColor[direction][channel] * kLeafAmbientScale;
           }
         }
-        ambientSlotIndex = static_cast<int>(leafAmbientSlotFor(leafCubes, face));
+        ambientSlotIndex = static_cast<int>(leafAmbientSlotFor(leafCubes, face, &leafDedupe));
         ambientSlotValue = static_cast<float>(ambientSlotIndex);
         ++leafAmbientWithCube_;
         // The empty-but-present cube: counted as a HIT above (it is one)

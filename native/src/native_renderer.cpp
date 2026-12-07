@@ -1367,6 +1367,8 @@ void Renderer::shutdown() {
   worldVertexBuffer_.Reset();
   worldDynamicBrushVertexBuffer_.Reset();
   worldDynamicBrushVertexCount_ = 0;
+  worldDynamicBrushVertexCapacity_ = 0;
+  worldDynamicBrushPoseValid_ = false;
   worldDynamicBrushDrawCalls_ = 0;
   worldDynamicBrushSampleVertex_[0] = worldDynamicBrushSampleVertex_[1] = worldDynamicBrushSampleVertex_[2] = 0.0f;
   // N05 step 3: the clip-capture channel. The cached reading describes a device

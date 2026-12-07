@@ -2797,6 +2797,12 @@ private:
   // (and its PVS index buffer) is never re-uploaded to move a door.
   Microsoft::WRL::ComPtr<ID3D11Buffer> worldDynamicBrushVertexBuffer_;
   UINT worldDynamicBrushVertexCount_ = 0;
+  UINT worldDynamicBrushVertexCapacity_ = 0;
+  std::uint64_t worldDynamicBrushPoseSignature_ = 0;
+  bool worldDynamicBrushPoseValid_ = false;
+  const BspTriangle* worldDynamicBrushShadeTriangles_ = nullptr;
+  std::size_t worldDynamicBrushShadeCount_ = 0;
+  std::vector<float> worldDynamicBrushShade_;
   UINT worldDynamicBrushDrawCalls_ = 0;
   float worldDynamicBrushSampleVertex_[3] = {0.0f, 0.0f, 0.0f};
   Microsoft::WRL::ComPtr<ID3D11Buffer> worldConstants_;

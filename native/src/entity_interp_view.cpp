@@ -273,6 +273,18 @@ EntityInterpIndex buildEntityInterpIndex(const std::vector<EntityTransformSample
     }
   }
 
+  // A16: dense copy of byEntity for the per-tick walk. Source's entity index is
+  // 11 bits (basehandle.h NUM_ENT_ENTRY_BITS), so a 2048-entry table covers
+  // every slot the wire can name; entries the recording never carried stay
+  // empty. The lists are copied, not aliased, because `ids` is moved below and
+  // the unordered_map nodes are not a stable address to hold.
+  constexpr std::size_t kEntitySlots = 1u << 11;
+  index.slotSeries.resize(kEntitySlots);
+  for (const auto& entry : index.byEntity) {
+    if (entry.first < index.slotSeries.size()) {
+      index.slotSeries[entry.first] = entry.second;
+    }
+  }
   index.lookup = std::move(ids);
   return index;
 }
@@ -373,14 +385,36 @@ EntityInterpBracket entityInterpBracketAt(
     bracket.reason = "no-series";
     return bracket;
   }
+  return entityInterpBracketAtSeries(rows, index, entityIndex, found->second,
+                                     sceneTick, limits, death);
+}
+
+EntityInterpBracket entityInterpBracketAtSeries(
+    const std::vector<EntityTransformSample>& rows,
+    const EntityInterpIndex& index,
+    std::uint16_t entityIndex,
+    const std::vector<std::uint32_t>& seriesIds,
+    double sceneTick,
+    const EntityInterpLimits& limits,
+    const EntityInterpDeathQuery* death) {
+  EntityInterpBracket bracket;
+  bracket.entityIndex = entityIndex;
+  if (!limits.enabled) {
+    bracket.reason = "disabled";
+    return bracket;
+  }
+  if (seriesIds.empty()) {
+    bracket.reason = "no-series";
+    return bracket;
+  }
   // A recycled slot carries more than one lifetime. Without a generation an
   // entity-indexed question cannot know which one the caller means, and picking
   // the newest would be a guess that a stale scene tick can expose. Refuse.
-  if (found->second.size() != 1u) {
+  if (seriesIds.size() != 1u) {
     bracket.reason = "ambiguous";
     return bracket;
   }
-  const EntityInterpSeries& series = index.series[found->second.front()];
+  const EntityInterpSeries& series = index.series[seriesIds.front()];
   if (series.rowCount == 0u) {
     bracket.reason = "no-series";
     return bracket;

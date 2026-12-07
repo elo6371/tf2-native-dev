@@ -423,6 +423,7 @@ public:
   // I3: the analysis screen's numbers. Set once per load by the product, which owns the
   // scan; the shell only renders it, so the UI never decides what counts as an anomaly.
   void setMotionAnalysis(const UiMotionAnalysis& analysis);
+  const UiMotionAnalysis& motionAnalysis() const { return motionAnalysis_; }
   const DemoHeader& demoHeader() const { return header_; }
   DemoIndex takeDemoIndex() { return std::move(index_); }
   // D2D step 3: the startup window's integrity line and the name join for its

@@ -16031,6 +16031,10 @@ bool outlineVertexExtent = false;
   bool lastPaused = false;
   tf2::native::EntitySnapshotReplay sceneSnapshot;
   const auto& currentEntityStates = sceneSnapshot.states();
+  // A7: ONE packed field pass per resolved scene tick (entity_model.h). Declared
+  // here so the scene-tick consumers below -- buildInstances, the spectate
+  // relay and the animation drive/playback readers -- share the same winners.
+  tf2::native::EntityFieldCache entityFieldCache;
   // T66: the relay's INPUT is refreshed only when a new demo tick arrives (the
   // snapshot is what changes), but its CLOCK is the wall clock, so the decision
   // itself runs on every frame. It used to live inside the tick-changed branch,
@@ -16649,6 +16653,11 @@ bool outlineVertexExtent = false;
           g_perfScene.interpMs += tf2::native::main_internal::traceNowMs() - interpStartMs;
         }
       }
+      // A7: pack this tick's entity fields once, AFTER CA-02c has written the
+      // interpolated pose back into the snapshot (so the cache sees exactly
+      // what every consumer below will read).
+      if (sceneTickResolved) entityFieldCache.build(currentEntityStates);
+      else entityFieldCache.clear();
       // DB-4a (2026-12-02): one pose row per dynamic brush model per NEW scene
       // tick, emitted after CA-02c's write-back so it reports the values every
       // consumer sees. Guarded by the switch, a known scene tick and a resolved
@@ -17218,7 +17227,8 @@ bool outlineVertexExtent = false;
         const auto buildGuarded = [&]() {
           try {
             return tf2::native::EntityModelResolver::buildInstances(
-              modelRenderRequests, currentEntityStates, demoNetworkSummary.serverClassSchemas, tf2::native::EntityModelResolver::kMaxInstances);
+              modelRenderRequests, currentEntityStates, demoNetworkSummary.serverClassSchemas,
+              tf2::native::EntityModelResolver::kMaxInstances, &entityFieldCache);
           } catch (const std::exception& error) {
             traceFmt("scene: buildInstances THREW %s requests=%zu states=%zu schemas=%zu",
               error.what(), modelRenderRequests.size(), currentEntityStates.size(),
@@ -17503,45 +17513,19 @@ bool outlineVertexExtent = false;
         };
         const auto readPlayerDriveSignals = [&](std::uint16_t entityIndex, PlayerDriveSignals& signals) {
           if (entityIndex >= currentEntityStates.size()) return;
-          const auto& state = currentEntityStates[entityIndex];
-          const auto asInt = [](const tf2::native::EntityPropertyValue& value) {
-            return value.type == tf2::native::SendPropType::Float
-              ? static_cast<std::int32_t>(value.x)
-              : static_cast<std::int32_t>(value.intValue);
-          };
-          const auto asFloat = [](const tf2::native::EntityPropertyValue& value) {
-            return value.type == tf2::native::SendPropType::Float
-              ? value.x
-              : static_cast<float>(value.intValue);
-          };
-          for (const auto& entry : state.properties) {
-            const auto& name = entry.first;
-            const auto matches = [&](const char* suffix) {
-              const std::size_t length = std::strlen(suffix);
-              if (name.size() < length) return false;
-              if (name.compare(name.size() - length, length, suffix) != 0) return false;
-              return name.size() == length || name[name.size() - length - 1] == '.';
-            };
-            if (matches("m_fFlags")) {
-              signals.hasFlags = true;
-              signals.flags = asInt(entry.second);
-            } else if (matches("m_bDucked")) {
-              signals.hasDucked = true;
-              signals.ducked = asInt(entry.second) != 0;
-            } else if (matches("m_bDucking")) {
-              signals.hasDucking = true;
-              signals.ducking = asInt(entry.second) != 0;
-            } else if (matches("m_flDucktime")) {
-              signals.hasDucktime = true;
-              signals.ducktime = asFloat(entry.second);
-            } else if (matches("m_iHealth")) {
-              signals.hasHealth = true;
-              signals.health = asInt(entry.second);
-            } else if (matches("m_lifeState")) {
-              signals.hasLifeState = true;
-              signals.lifeState = asInt(entry.second);
-            }
-          }
+          const auto& packed = entityFieldCache.fields(entityIndex);
+          signals.hasFlags = packed.hasFlags;
+          signals.flags = packed.flags;
+          signals.hasDucked = packed.hasDucked;
+          signals.ducked = packed.ducked;
+          signals.hasDucking = packed.hasDucking;
+          signals.ducking = packed.ducking;
+          signals.hasDucktime = packed.hasDucktime;
+          signals.ducktime = packed.ducktime;
+          signals.hasHealth = packed.hasHealth;
+          signals.health = packed.health;
+          signals.hasLifeState = packed.hasLifeState;
+          signals.lifeState = packed.lifeState;
         };
         const auto readPlaybackState = [&](std::uint16_t entityIndex,
             tf2::native::AnimationSampleRequest& request, std::string& missingReason) {
@@ -17549,31 +17533,12 @@ bool outlineVertexExtent = false;
           request.hasCycle = false;
           request.hasPlaybackRate = false;
           if (entityIndex >= currentEntityStates.size()) { missingReason = "no entity state"; return; }
-          const auto& state = currentEntityStates[entityIndex];
-          for (const auto& entry : state.properties) {
-            const auto& name = entry.first;
-            const auto matches = [&](const char* suffix) {
-              const std::size_t length = std::strlen(suffix);
-              if (name.size() < length) return false;
-              if (name.compare(name.size() - length, length, suffix) != 0) return false;
-              return name.size() == length || name[name.size() - length - 1] == '.';
-            };
-            if (matches("m_nSequence")) {
-              const auto& value = entry.second;
-              request.sequence = value.type == tf2::native::SendPropType::Float
-                ? static_cast<std::int32_t>(value.x) : static_cast<std::int32_t>(value.intValue);
-            } else if (matches("m_flCycle")) {
-              const auto& value = entry.second;
-              request.cycle = value.type == tf2::native::SendPropType::Float
-                ? value.x : static_cast<float>(value.intValue);
-              request.hasCycle = true;
-            } else if (matches("m_flPlaybackRate")) {
-              const auto& value = entry.second;
-              request.playbackRate = value.type == tf2::native::SendPropType::Float
-                ? value.x : static_cast<float>(value.intValue);
-              request.hasPlaybackRate = true;
-            }
-          }
+          const auto& packed = entityFieldCache.fields(entityIndex);
+          if (packed.hasSequence) request.sequence = packed.sequence;
+          request.hasCycle = packed.hasCycle;
+          if (packed.hasCycle) request.cycle = packed.cycle;
+          request.hasPlaybackRate = packed.hasPlaybackRate;
+          if (packed.hasPlaybackRate) request.playbackRate = packed.playbackRate;
           if (request.sequence < 0) missingReason = "m_nSequence is absent";
         };
         // D-26: the stance window, read from ONE load-time track. Both phase
@@ -17631,25 +17596,12 @@ bool outlineVertexExtent = false;
             spectateSlots.push_back(slot);
             continue;
           }
-          // The same suffix rule the transform path uses: a player carries its
-          // fields in several slots (Local vs NonLocal exclusive) and every one of
-          // them ends in the same suffix.
-          const auto readSpectateInt = [&](const char* suffix, std::int64_t& out) {
-            const std::size_t length = std::strlen(suffix);
-            for (const auto& entry : slotState.properties) {
-              const auto& name = entry.first;
-              if (name.size() < length) continue;
-              if (name.compare(name.size() - length, length, suffix) != 0) continue;
-              if (!(name.size() == length || name[name.size() - length - 1] == '.')) continue;
-              const auto& value = entry.second;
-              out = value.type == tf2::native::SendPropType::Float
-                ? static_cast<std::int64_t>(value.x) : value.intValue;
-              return true;
-            }
-            return false;
-          };
-          slot.hasHealth = readSpectateInt("m_iHealth", slot.health);
-          slot.hasLifeState = readSpectateInt("m_lifeState", slot.lifeState);
+          // A7: read spectate scalars and transform from the shared packed cache.
+          const auto& packedFields = entityFieldCache.fields(slotIndex);
+          slot.hasHealth = packedFields.hasSpectateHealth;
+          if (slot.hasHealth) slot.health = packedFields.spectateHealth;
+          slot.hasLifeState = packedFields.hasSpectateLifeState;
+          if (slot.hasLifeState) slot.lifeState = packedFields.spectateLifeState;
           if (tf2::native::main_internal::g_cliDeathVisibility && slot.isPlayer
               && playerVisibilityAtTick(static_cast<std::uint16_t>(slotIndex))
               == tf2::native::PlayerVisibility::Hidden) {
@@ -17660,8 +17612,9 @@ bool outlineVertexExtent = false;
             slot.hasLifeState = true;
             slot.lifeState = 1;
           }
-          slot.hasTeam = readSpectateInt("m_iTeamNum", slot.team);
-          const auto slotTransform = tf2::native::EntityModelResolver::extractTransform(slotState);
+          slot.hasTeam = packedFields.hasSpectateTeam;
+          if (slot.hasTeam) slot.team = packedFields.spectateTeam;
+          const auto slotTransform = entityFieldCache.transform(slotIndex);
           if (slotTransform.hasOrigin) {
             slot.hasOrigin = true;
             slot.origin[0] = slotTransform.origin[0];
