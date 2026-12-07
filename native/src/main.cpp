@@ -1823,6 +1823,13 @@ constexpr const char* kFirstPersonHeldReason =
 
 void firstPersonGate(tf2::native::Renderer& renderer) {
   if (!tf2::native::main_internal::g_cliFirstPerson) return;
+  // An explicit --viewmodel (or env override) wins over the implicit default
+  // --first-person=on so diagnostic captures like --outline --viewmodel work
+  // under --debug-camera unless --first-person on was explicitly requested.
+  if (tf2::native::main_internal::g_cliExplicitViewModel
+      && !tf2::native::main_internal::g_cliFirstPersonGiven) {
+    return;
+  }
   const bool standsInPlayer = !g_debugCamera
     && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
     && g_spectateCameraHiddenEntity >= 0
@@ -7593,6 +7600,7 @@ bool outlineVertexExtent = false;
   // names no file, its request reports `viewmodel was not found`, and if the
   // entity's model cannot be drawn either the pass draws nothing rather than some
   // other class's arms. An explicit --viewmodel (or the env path) still wins.
+  tf2::native::main_internal::g_cliExplicitViewModel = !commandViewModel.empty();
   const bool useFirstPersonEntityModel =
     commandViewModel.empty() && tf2::native::main_internal::g_cliFirstPerson;
   if (useFirstPersonEntityModel) {

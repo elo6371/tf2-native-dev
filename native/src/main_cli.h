@@ -87,6 +87,8 @@ using FlagHandler = bool (*)(CliParseEnv& env, LPWSTR* arguments, int argumentCo
 // placeholder --viewmodel path; the pass is held back on frames whose camera is
 // not standing inside a player (third person, free look, --debug-camera).
 inline bool g_cliFirstPerson = true;
+inline bool g_cliFirstPersonGiven = false;
+inline bool g_cliExplicitViewModel = false;
 // A3b (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md section 9 line 238):
 // --hud-timeline-focus <index> opens the per-tick row on one exception before the first
 // frame. A gate has no pointer to click with, so this is how the row gets photographed;
@@ -682,8 +684,8 @@ inline const FlagSpec kFeatureFlagTable[] = {
   {L"--first-person", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
     if (i + 1 >= argumentCount) return false;
     const std::wstring value = arguments[i + 1];
-    if (value == L"on") { g_cliFirstPerson = true; ++i; return true; }
-    if (value == L"off") { g_cliFirstPerson = false; ++i; return true; }
+    if (value == L"on") { g_cliFirstPerson = true; g_cliFirstPersonGiven = true; ++i; return true; }
+    if (value == L"off") { g_cliFirstPerson = false; g_cliFirstPersonGiven = true; ++i; return true; }
     std::fprintf(stderr, "--first-person: expected on or off\n");
     std::fflush(stderr);
     return false;
