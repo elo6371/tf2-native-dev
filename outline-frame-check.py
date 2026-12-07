@@ -77,11 +77,13 @@ class Frame(object):
         return self.pixels[offset:offset + self.bpp] == other.pixels[offset:offset + self.bpp]
 
 
-# The colour predicate, mirroring entity_overlay.cpp exactly. Kept in two places
-# on purpose: the C++ side classifies an ITEM's colour, this side classifies a
-# PIXEL, and a gate that only had one of them could not tell a wrong colour from
-# a wrong classification.
-MARGIN = 48
+# The colour predicate, mirroring entity_overlay.h/.cpp exactly. Kept in two
+# places on purpose: the C++ side classifies an ITEM's colour, this side
+# classifies a PIXEL, and a gate that only had one of them could not tell a
+# wrong colour from a wrong classification.
+# Margin 96 stays cleanly above lit warm map geometry (max 73 on cp_sunshine)
+# while remaining well below team outline ink (~194 red, ~135 blue).
+MARGIN = 96
 FLOOR = 96
 
 

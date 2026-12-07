@@ -894,16 +894,16 @@ struct OverlayPassReading {
 bool overlayPassOrderValid(std::size_t overlayOrdinal, std::size_t viewModelOrdinal);
 
 // (b) The pixel predicate, in 8-bit channels as the BMP holds them.
-// A red pixel: r >= green + 48 and r >= blue + 48 and r >= 96.
-// A blue pixel: b >= red + 48 and b >= green + 48 and b >= 96.
+// A red pixel: r >= green + 96 and r >= blue + 96 and r >= 96.
+// A blue pixel: b >= red + 96 and b >= green + 96 and b >= 96.
 // A neutral pixel: neither of the above.
-// 48 is ~19% of full scale: well above the map's own warm albedo (whose
-// measured red-minus-green on the reference frames stays under 30) and well
-// below the team colours this contract defines, so the predicate separates
-// them instead of splitting hairs.
+// 96 is ~38% of full scale: cleanly above lit warm map geometry on cp_sunshine
+// (whose measured max red-minus-green in the off frame reached 73 once world
+// lighting landed, up from <30 unlit) and still well below the silhouette team
+// ink (~194 red margin, ~135 blue margin).
 bool overlayPixelMatchesTeam(std::uint8_t r, std::uint8_t g, std::uint8_t b, OverlayTeam team);
 bool overlayPixelIsNeutral(std::uint8_t r, std::uint8_t g, std::uint8_t b);
-constexpr int kOverlayTeamChannelMargin = 48;
+constexpr int kOverlayTeamChannelMargin = 96;
 constexpr int kOverlayTeamChannelFloor = 96;
 
 } // namespace tf2::native

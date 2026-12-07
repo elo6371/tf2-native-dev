@@ -2970,10 +2970,11 @@ private:
   // the silhouettes are drawn from are filled from one vector in one order; this is
   // the reading that says whether that is still true.
   std::vector<std::pair<std::uint32_t, std::uint32_t>> overlayInstanceIdentity_;
-  // T52: when set, the region published for each silhouette is the projected
-  // VERTICES of the mesh the draw consumes, not the entity AABB's corners. Off by
-  // default because it transforms every vertex of every silhouette every frame;
-  // the gate turns it on for the runs it measures.
+  // T52 / §25.7: when set, the region published for each silhouette is the
+  // projected VERTICES of the mesh (bind-pose positions on CPU; extreme crouch
+  // or jump skinning poses can diverge slightly from bind pose), not the 8-corner
+  // entity AABB. Off by default because it transforms every vertex of every
+  // silhouette every frame; the gate turns it on for the runs it measures.
   bool overlayVertexExtent_ = false;
   // Line and marker primitives (T53's), built with the world's own vertex
   // layout so a trail lands on the world it describes. Both modes' vertices

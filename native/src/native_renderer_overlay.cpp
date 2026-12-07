@@ -456,7 +456,20 @@ void Renderer::rebuildOverlayBuffers() {
         cpu.meshBoundsMin[axis] = mesh->second.boundsMin[axis];
         cpu.meshBoundsMax[axis] = mesh->second.boundsMax[axis];
       }
-      // The mesh's own box, through the same rows the instance is drawn with.
+      // Both mesh->second.boundsMin/Max and mesh->second.cpuPositions hold raw
+      // Y-up bind-pose VVD coordinates, whereas `rows` skips the Y-up -> Z-up
+      // permutation whenever GPU skinning already bakes poseToBone into the
+      // bone matrices (`entityDrawSkipsPermutation(false, skinned)`). Transform
+      // bind-pose bounds and vertices through the unpermuted-skipped `bindRows`
+      // (`sourceModelSpace = false`) so published CPU boxes stand upright with
+      // the player instead of rotating 90 degrees onto their side.
+      EntityModelInstanceRows bindRows = rows;
+      if (entityDrawSkipsPermutation(false, skinned)) {
+        if (!buildEntityModelInstanceRows(item.origin, item.angles, item.hasAngles, world, bindRows, false)) {
+          bindRows = rows;
+        }
+      }
+      // The mesh's own box, through the bind-pose placement rows.
       for (int axis = 0; axis < 3; ++axis) {
         cpu.worldMin[axis] = 1.0e30f;
         cpu.worldMax[axis] = -1.0e30f;
@@ -468,7 +481,7 @@ void Renderer::rebuildOverlayBuffers() {
           (corner & 2) ? mesh->second.boundsMax[2] : mesh->second.boundsMin[2],
         };
         for (int axis = 0; axis < 3; ++axis) {
-          const float* row = &rows.positionRows[axis * 4];
+          const float* row = &bindRows.positionRows[axis * 4];
           const float worldComponent = row[0] * modelPoint[0] + row[1] * modelPoint[1]
             + row[2] * modelPoint[2] + row[3];
           cpu.worldMin[axis] = std::min(cpu.worldMin[axis], worldComponent);
@@ -477,7 +490,7 @@ void Renderer::rebuildOverlayBuffers() {
       }
       for (int row = 0; row < 3; ++row) {
         for (int column = 0; column < 4; ++column) {
-          cpu.rows[row * 4 + column] = rows.positionRows[row * 4 + column];
+          cpu.rows[row * 4 + column] = bindRows.positionRows[row * 4 + column];
         }
       }
       cpu.vertexPositions = mesh->second.cpuPositions.data();

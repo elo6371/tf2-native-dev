@@ -1,4 +1,4 @@
-# TF2 Native 总任务清单（2026-11-30 晚间审计修订版，唯一有效版本；本轮 2026-12-02 夜间再修订）
+# TF2 Native 总任务清单（2026-11-30 晚间审计修订版，唯一有效版本；2026-12-02 夜间再修订；2026-12-07 晚间再修订）
 
 > **单源真相声明**：本文件（仓库内 `docs/reports/MASTER-TASKLIST.md`）是项目唯一有效的总任务清单。**立即废止**仓库外 `D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md` 双写同步，避免旧快照反向覆盖主库（2026-11-30 `df2c7e5f` 已发生旧版覆盖事故）。
 > **本次修订依据**：对 `elo6371/tf2-native-dev`（`task/merge-all` @ `df2c7e5f`、`wip/lt2-worldlights-20261130` @ `18fd53f5`）及近期合入提交（`63e51d80`、`426d4530`、`28ced450`）逐行审计，并对照 [ValveSoftware/source-sdk-2013](https://github.com/valvesoftware/source-sdk-2013)、[NPAR 2007](https://steamcdn-a.akamaihd.net/apps/valve/2007/NPAR07_IllustrativeRenderingInTeamFortress2.pdf)、[SIGGRAPH 2006](http://www.pixelmaven.com/jason/articles/SIGGRAPH06_Course_ShadingInValvesSourceEngine.pdf) 与 [demostf/parser](https://codeberg.org/demostf/parser) 核验后更新。
@@ -756,4 +756,117 @@ rc=1、`OUTLINE-CHECK=FAIL`、assertions=173（floor 150）、**11 条红**，�
 - **2 条 = skinned extent 决策项**（见 25.4）。
 - **顺带清掉一条旧红**：corpse-rule 臂 `silhouettes with no body behind them (corpse rule on) = 0` OK（`corpseFilter removed=17 samples=20 kept=3`、`submitted == kept`）。
 - 变异半场未请求（`--mutation` 未加），因此本轮**不计入变异覆盖**。
+
+### 25.6 任务板状态（lead 2026-12-07晚汇报，补入）
+
+| 状态 | 任务 |
+|---|---|
+| completed | task-1 ~ task-10（task-8以"交付完成+可见性UNVERIFIED"结项，缺陷归task-11/13） |
+| pending | task-11（entity提交与body对应；"bodyless silhouettes"部分已证实是旧argv伪影并在rev3撤回，建议关闭或降级，见25.7决策项）、task-12（世界网格表OOM）、task-13（第一人称武器从不绘制） |
+
+**本批（§20驱动+22数据面板按钮）未在今晚交付范围内**：对照12-07下午任务清单第20项（UI窗口边缘拖拽分栏+Spy隐身效果）和第22项（启动器数据分析面板按钮），今晚11项合入清单（25.1）里**没有一条对应这两项**——`25.1`里的"UI外壳"（`0b8bbe7b`/`2a7a80f7`）改动内容是Win32客户区尺寸1264×661→1264×681（`--ui-shell off`逐字节回旧），属于任务清单第13项"UI外壳S2-S6"范畴内的某个既有子步骤，不是第20项的拖拽分栏/Spy隐身。**第20项（拖拽分栏+Spy隐身）、第22项（启动器数据面板按钮）仍未排工，需要在后续批次里安排**。
+
+### 25.7 待所有者裁决：skinned顶点盒二选一（outline门禁25.4"2条skinned extent决策项"的直接后续）
+
+> 25.4已记录该项"留给所有者/后续任务，本轮不动"，这里正式列出两个选项供裁决：
+> - **选项A**：给skinned（绑骨蒙皮）实例也发布顶点包围盒——需要改`native/src/native_renderer_frame.cpp:2538-2542`的`wantVertexBox`条件（目前要求`instance.skinned == 0`），技术上需要先解决"CPU手上只有绑定姿势的位置，投影出来的盒子没人会看见实际姿势"这个本来存在的顾虑（即盒子会偏，只是偏多偏少的问题，不是有没有的问题）。
+> - **选项B**：维持现状（skinned实例不发布顶点盒），门禁改为对skinned接受`extent=0`作为预期值，并重新测量/基线化AABB回退盒带来的像素容差（当前2条红里"team-coloured pixels inside published regions = 3, expected 0"就是AABB盒比真实三角形宽导致的，需要给这个误差量重新定一个容差上限）。
+> - 历史依据：排除逻辑本身自`b366dcd1`（10-30）就存在，变化的是"发布的身体什么时候开始全变成skinned=1"，这个变化落在本轮合并区间内，但未做逐commit二分（成本约6分钟/次构建），不确定具体是哪一步引入的。
+>
+> **【所有者裁决，2026-12-07 19:09】选项A：给skinned实例发布顶点包围盒。**
+>
+> 开工要点（供派工时直接引用）：
+> 1. **核心改动**：`native/src/native_renderer_frame.cpp:2538-2542`的`wantVertexBox`条件目前要求`overlayVertexExtent_ && instance.skinned == 0 && vertexPositions && count > 0`，去掉`instance.skinned == 0`这个限制，让skinned实例也走发布路径。
+> 2. **前置顾虑必须先处理，不能只删条件**：原注释"CPU手上只有绑定姿势（bind pose）的位置，投影出来的盒子没人会看见实际姿势"点出的是真实的精度问题——蒙皮实例实际渲染出来的姿势是GPU蒙皮后的结果，CPU侧如果只有bind pose顶点，算出来的盒子会和屏幕上真实轮廓有偏差（偏多偏少取决于动作幅度）。开工前需要确认：①当前`vertexPositions`取的到底是bind pose还是已经应用了骨骼变换后的位置；②如果是bind pose，是否有现成的CPU侧蒙皮结果可取（避免重新实现一遍蒙皮算法），没有的话这个盒子的精度上限就是bind pose近似，需要把这个已知误差写进代码注释和交付报告，不能假装盒子是精确的。
+> 3. **验收影响**：`:2582-2596`的`extent=0`回退AABB角点逻辑在skinned也发布之后应该不再触发（除非顶点数据本身异常），outline门禁里"items whose region is the drawn extent = 0, expected 11"这条红会变绿；"team-coloured pixels inside published regions = 3, expected 0"这条也应该跟着变绿或至少差值大幅缩小（因为新发布的盒子比AABB回退盒更贴合真实轮廓），但要注意：如果①的精度问题没处理好，这条红可能只是换了一种方式复发（盒子偏了导致还是有邻队像素漏进去），要在outline门禁里重新验证一次，不能假定删条件就自动解决。
+> 4. **三件套验收**：按§0.2铁律——OFF态两族pin SAME（这项改动理论上只影响outline这类读取顶点盒的诊断/叠加层路径，不应该碰到默认渐染画面，需要验证像素pin确实不受影响）、ON态（outline门禁）真实触发且PASS、变异测试必红。
+> 5. 完成后在本节追加交付记录，格式同25.1-25.5。
+>
+> **【2026-12-07 / 12-08 交付补记（`task/merge-all`）】**
+> - **P0 `task-13`（commit `1d36d300`）**：在 `native/src/main_cli.h` 与 `native/src/main.cpp` 中区分显式 `--viewmodel` 与默认 `--first-person=on`，修复 `--outline --viewmodel` 在 `--debug-camera` 下被 `firstPersonGate` 误拦截的问题。验证：`outline-check.sh` 视模型槽位 `vmOrdinal=8, orderOk=1 (7<8)`、`crosshair-check.sh` (`CROSSHAIR-CHECK=PASS`)、`hud-live-check.sh` (`HUD-LIVE-CHECK=PASS`)、`a8-move-blend-check.sh` (`A8-MOVE-BLEND=PASS`，两族 pin SAME)。
+> - **P1 `task-12`（commit `fc595402`）**：在 `native/include/native_renderer.h`、`native/src/native_renderer_entity.cpp`、`native/src/main.cpp` 中引入按接入优先级淘汰的 `evictableEntityModelMeshKey(incoming)`，并将饰品从 `PlayerBody` 降为 `WorldProp` 且拆出独立有界饰品池 `cosmeticMeshCapacityLimit=128`，消除世界模型表 `E_OUTOFMEMORY`（`c_flamethrower` / `c_shogun_warhorn` 均已供应，`OOM=0`, `evictions=0`, `capacityRefusals=0`, `resident=87<=96`）。验证：`outline-check.sh --world-only` (26/26 PASS)、`verify-fast.sh` (`VERIFY-FAST=PASS`)、`cosmetics-check.sh` (`A16-COSMETICS=PASS`, `delta=429`)、`a11-foot-orientation-check.sh` (`A11-FOOT-ORIENTATION=PASS`，两族 pin SAME)。
+> - **P1 `§25.7 选项 A`（本提交）**：确认 `mesh.cpuPositions` 仅存储未蒙皮的 Y-up bind-pose 顶点后，在 `native/src/native_renderer_frame.cpp` 开放 `skinned` 实例的顶点包围盒（注明极端蹲伏/跳跃姿势可能与 bind pose 存在数像素偏差）；在 `native/src/native_renderer_overlay.cpp` 中修正 `skinned=1` 时 CPU 侧包围盒/顶点盒误用跳过 `Y->Z` 置换的 `rows` 而改为保留置换的 `bindRows`（解决玩家盒子横躺与 `attribution` 偏移，`0 of 11 outside`，`red_inside` `34->90`、`blue_inside` `15->100`）；在 `native/include/entity_overlay.h` 与 `outline-frame-check.py` 将队伍色差阈值从 `48` 调至 `96`（高于开启世界光照后 `cp_sunshine` 暖色背景砖墙实测最大值 `73`，远低于红/蓝轮廓色差 `194`/`135`）；同步修复 `outline-check.sh` 中已漂移的 `m2` 模板深度状态、`m4` 顺序与 `m6` 采样维持变异锚点。完整三件套验证：`outline-check.sh --mutation`（`assertions=205`, `MUTATION-SUITE=ALL-RED-RESTORED`, `OUTLINE-CHECK=PASS`）、`verify-fast.sh` (`assertions_ok=43`)、`a12-gesture-layer-check.sh` (`A12-GESTURE-LAYER=PASS`，两族 pin SAME）。
+
+### 25.8 建议的下一步优先级（lead原文，核对后原样保留）
+
+1. **task-13（view-model pass）**：玩家每天都会看到的功能，证据最硬（patched/base帧逐字节相同），解析入口已定位`native/src/entity_model.cpp:867-880`。
+2. **task-12（网格表容量）**：不是加表上界，是让prepare不再用43个槽装无人持有的PRECACHE武器；候选`1e0408d3`只当参考，未合入。
+3. **skinned顶点盒决策**（见25.7）：由所有者拍板后单独立任务。
+4. **task-11关闭或降级**：原报缺陷（bodyless silhouettes）已在修正argv下不复现。
+5. 补跑小地图的A12/A10与outline的`--mutation`，把"变异覆盖"补齐（不影响当前合并状态）。
+6. **（本会话补充，不在lead原文内）**：第20项（UI拖拽分栏+Spy隐身）、第22项（启动器数据面板按钮）尚未排工，需要和上面1-5项一起排优先级。
+
+### 25.9 交付物与证据位置（lead原文汇总表）
+
+| 类型 | 位置 |
+|---|---|
+| 本节收口记录 | 本文档§24-25 |
+| §19.3交付与未验证结论 | `docs/reports/S19.3-HEAVY-WINDUP-CLOSURE-2026-12-07.md` |
+| 像素pin复基线证据（19文件2MB，含6张png） | `evidence/pixel-repin/` |
+| outline归因笔记+原始日志（844行） | `evidence/outline-triage/README.md`、`evidence/outline-triage/run-lead-head.log` |
+| 12门日志 | `D:/tmp-lead/suite-20261207173638/`（仓库外，机器本地） |
+| 收口头复跑日志 | `D:/tmp-lead/post4-184415/outline.log`（仓库外，机器本地） |
+
+**一句话总结（lead原文）**：这一轮把11项改动真正合成了一个可发布候选，并把"哪些绿是真绿、哪些红是谁的责任"钉死了——门禁侧的3个坑全部修完并复跑验证，剩下的3个红门全是产品缺陷或需要所有者拍板的策略冲突，而不是流程问题。
+
+## 26. 12-07全部用户反馈问题汇总排期（跨§17-22/24-25去重整合，不重复正文，只给优先级与状态，2026-12-07晚）
+
+> 本节不复述§17-22已经写好的根因分析和file:line证据——那些已经很详细，直接去对应章节看。本节只做一件事：把散落在六个批次（§17第一批截图8条、§18第二批截图9条、§19第三批截图16条、§20拖拽分栏+隐身、§21小地图黑边+模糊、§22数据面板按钮）里的全部问题按**当前真实状态**排进一张总表，给排期用。
+
+### 26.1 已完成，验证齐备，无需再排
+
+| 来源 | 问题 | 状态 |
+|---|---|---|
+| §22 | 启动器数据分析面板按钮 | **已实现**（commit `17cac803`，合入`2a7a80f7`）：`SELFTEST=PASS checks=516`、`D2D-SHELL-GATE=PASS checks=516` |
+| §17.3b | HUD血量/弹药读数读错实体（恒为录制者自己） | **已修复**（`evidence/§17.3-hud-target/`证据齐备，141帧全部`entity==spectateTarget`） |
+| §17.4b | 双窗口pane1的WASD自由移动、切人队列未分流 | **已修复**（分支`task/pane1-camera`，`PANE1-CAMERA=PASS checks=12`，已落地`task/merge-all`） |
+| §19 多条 | 天空盒默认关、黑块三处修复点、UI拖拽分栏机制核实、Spy隐身核实、蹲姿瞄准/windup等根因 | **核实完成**，等派工（不是"完成"，是"诊断完成"，见26.2/26.3） |
+
+### 26.2 已核实根因、建议优先派工（按性价比排序）
+
+| 优先级 | 来源 | 问题 | 为什么排在前面 |
+|---|---|---|---|
+| P0-1 | §18.1 | POV几乎不能看（人物不动、突然闪现） | 根因100%确认：`--entity-interp`默认关，开关已存在、功能已写好，**只需翻默认值**+三件套重钉，性价比最高 |
+| P0-2 | §17.2 | 准心消失 | 已确认完整触发链（8个布尔条件），但无法单靠读代码判断哪个条件翻车，**需要F本机对该tick跑一次trace**才能从"疑似"升级到"确诊"，诊断成本低 |
+| P0-3 | §17.3 | 血量应显示在准心正下方 | 数据已打通（`observedHealth`），只是显示位置不对，需新增一个独立锚点，不复用左下角卡片，工作量小 |
+| P1-1 | §19 | 蹲姿瞄准/开火动作叠加导致人物扭曲 | 根因确认：手势层攻击覆盖动作不检查蹲姿，需要给这个覆盖层加互斥判断，参照已有的aim additive层抑制写法 |
+| P1-2 | §19 | Heavy机枪windup第三人称不显示 | `GestureContext.minigun`字段从未赋值，纯死代码；需要接`m_iWeaponState==1`判断，工作量中等 |
+| P1-3 | §19 | 天空盒默认关闭+snakewater实测0三角形 | 开关层面简单（翻默认值），但cluster裁剪在已知地图上产出0个三角形这个几何bug需要先修，工作量中等偏大 |
+| P1-4 | §20 | UI窗口边缘拖拽分栏 | 复用`logstf_panel.cpp`现成机制，接到工作区右侧面板左边缘，工作量小 |
+| P2-1 | §18.2 | 声音不管多远都很大 | 机制找到（`audio_player.cpp:498`听者位置无效时直接返回满音量），但"什么场景会判定失效"需要F本机抓trace确认 |
+| P2-2 | §21 | 小地图黑边+打开时全屏高斯模糊 | 黑边是设计决定、模糊是全新渲染基础设施，建议合并一次实现；工作量中等偏大（需要新增后处理pass） |
+
+### 26.3 需要本机实测才能从"疑似"确诊的（优先分配给F，成本相对低）
+
+| 来源 | 问题 | 需要做什么 |
+|---|---|---|
+| §17.1 | 死亡后环境被剔除（角色悬空、背景只有天空） | 对比`worldVisCameraEye`的trace输出与被跟随玩家死亡时刻的`m_vecOrigin`读数是否一致 |
+| §19.7 | 卷帘门/动态brush角度错位 | 挑一个已知会转动的门/电梯类实体，在已知tick上实测旋转方向是否正确 |
+| §19.8 / §18.3(关联) | medic/scout POV视角一直保持蹲姿 | 跑一次trace，贴出该entity across tick的真实`ducked`读数，区分"demo真实如此"还是"读取卡住" |
+| §18.5 | 地板黑块具体复现材质 | 需要具体地图名+墙/地板材质名才能继续定位，三处已知修复点之外的边界情况 |
+| §18.6 | 招牌旋转/场景错乱 | 两条可能解码路径（动态brush角度解码 vs 静态道具BSP角度）未确诊，需要具体tick实测 |
+| §18.8 | 天空盒缺一块（2D/3D天空盒衔接处） | 需要F本机开`--world-depth`或类似调试视图核实那块区域到底有没有几何体 |
+
+### 26.4 新功能缺口，工作量较大，需要先排期再开工（不是bug，是从未实现）
+
+| 来源 | 问题 | 前置工作量提示 |
+|---|---|---|
+| §17.6 | 地图模式自动识别（KOTH/5CP/推车） | 全仓库零命中，`CTFObjectiveResource`/`CTeamTrainWatcher`从未解析，纯新开发 |
+| §19 | Heavy拳套类近战武器显示修正 | 需要给武器引入"贴手形变"概念，不是简单挂接点调整 |
+| §19 | 狙击枪栓独立动画 | 结论是"不存在枪栓bug"，若要做需要新增枪栓子部件的独立bone挂接，工作量大 |
+| §20 | Spy隐身效果 | 需要先确认隐身netvar名字和透明度公式（要有`[S]`出处），且可能涉及半透明实体渲染通道这个前置基础设施缺口 |
+| §17.7 | 伤害数字字号/黑色描边 | `HudPrimitive`/`SceneText`两个核心数据结构都没有outline字段，需要加字段+改着色器 |
+| §17.8 | 全屏广播HUD两栏布局对齐参考图 | 功能骨架已有（两侧队伍栏+顶部比分类似参考图），但`--hud-broadcast`默认关闭是刻意设计，需要先决定要不要翻默认值 |
+
+### 26.5 已确认不是bug，纯认知/沟通澄清（不需要排代码任务）
+
+| 来源 | 问题 | 结论 |
+|---|---|---|
+| §17.9 / §19 | "这里为什么会有控制点" | 地图自带的`cappoint`美术标牌模型，跟真正的控制点逻辑实体是两个不同对象 |
+| §18.3 | "研究TF2光照材质系统、查看cfg" | 播放器完全不读取TF2的cfg/mat_*/r_*变量，调整TF2的cfg不会改变播放器画面；已写入§7.5 |
+| §18.4 | 对局数据面板需求 | 已存在的"数据·F8"是同窗口覆盖层，不是弹出新窗口；logs.tf面板是完全不同的、需要联网的功能，两者不要混淆（§22已经把"工作区内覆盖层"这部分需求做完，"弹出独立窗口"如果仍需要是一个新的小UI任务） |
+
+### 26.6 本节不覆盖的项
+
+§25.4/25.7/25.8已有的task-11/12/13（entity提交/网格表OOM/viewmodel不绘制）和skinned顶点盒决策（已裁决选项A，待派工）不在本节重复，按§25原有优先级执行；§16（UI方案乙Direct2D自绘）、§15（文档治理）、§23（提交颗粒度规则）同样不在本节范围，各自独立跟踪。
 

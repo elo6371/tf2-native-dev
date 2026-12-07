@@ -2675,6 +2675,9 @@ PYEOF
 "      ? overlayXRayDepthState_.Get() : overlayDepthTestedState_.Get();" \
 "      ? overlayDepthTestedState_.Get() : overlayDepthTestedState_.Get();"
   M2_APPLIED=$?
+  patch_in "$MUT_FRAME" \
+"          const std::size_t depthIndex = xraySlot ? 0u : 1u;" \
+"          const std::size_t depthIndex = 1u;  /* mutation m2: depth-tested stencil states */" || M2_APPLIED=1
   if ! mut_applied "$M2_APPLIED"; then
     mut_fail=1
   elif rebuild_product m2; then
@@ -2792,8 +2795,10 @@ must_move "m5" "x-ray depth write state" "$M5_FIXED" "$(outline_value "$OUT/m5.t
   # to land on the requested tick is luck, and a mutation that depends on luck
   # reports green for the wrong reason about one run in N.
   patch_in "$MUT_MAIN" \
-"          g_playback.tick = static_cast<std::int32_t>(captureTick);" \
-"          g_playback.tick = static_cast<std::int32_t>(captureTick) + (g_playback.speed > 2.0 ? 30 : 0);  /* mutation m6 */" || mut_fail=1
+"        if (captureArmed && captureTick >= 0 && g_playback.tick > captureTick) {
+          g_playback.tick = static_cast<std::int32_t>(captureTick);" \
+"        if (captureArmed && captureTick >= 0 && g_playback.tick >= captureTick) {
+          g_playback.tick = static_cast<std::int32_t>(captureTick) + (g_playback.speed > 2.0 ? 30 : 0);  /* mutation m6 */" || mut_fail=1
   if rebuild_product m6; then
     M6_SLOW=$(RUN_TIMEOUT="${T52_SLOW_TIMEOUT:-2400}" SPEED=1 run_frame "$OUT/m6-speed1" --outline on)
     M6_FAST=$(run_frame "$OUT/m6-default" --outline on)
@@ -2952,11 +2957,11 @@ must_move "m5" "x-ray depth write state" "$M5_FIXED" "$(outline_value "$OUT/m5.t
   # and the ordinal is taken where the pass actually ran, not faked with a +2.
   patch_in "$MUT_FRAME" \
 "  drawOverlayPass();
-  // T21: the depth the frame has after the world" \
-"  // T21: the depth the frame has after the world" || mut_fail=1
+  // P4 (2026-11-22): gameplay effects" \
+"  // P4 (2026-11-22): gameplay effects" || mut_fail=1
   patch_in "$MUT_FRAME" \
-"  drawViewModel();" \
-"  drawViewModel();
+"  if (fxFollowsViewModel && !drewViewModel) drawGameplayFxPass(frameConstants.mvp);" \
+"  if (fxFollowsViewModel && !drewViewModel) drawGameplayFxPass(frameConstants.mvp);
   drawOverlayPass();  /* mutation m4: after the pass that clears depth */" || mut_fail=1
   if rebuild_product m4; then
     # WITH a viewmodel: the mutation moves the overlay after the ViewModel pass, and
@@ -3014,13 +3019,13 @@ must_move "m5" "x-ray depth write state" "$M5_FIXED" "$(outline_value "$OUT/m5.t
   # If outsideDiff does not leave the fixed reading, the new region rule is soft and
   # this round proved nothing.
   patch_in "$MUT_FRAME" \
-"          overlayConstants.mvp = frameConstants.mvp;" \
-"          overlayConstants.mvp = frameConstants.mvp;
-          /* mutation m12: shift only what the GPU draws; the published box keeps the
-             unshifted matrix, so region and pixels move apart by 3 px. */
-          for (int shiftRow = 0; shiftRow < 4; ++shiftRow) {
-            overlayConstants.mvp.m[shiftRow][0] += 0.005f * frameConstants.mvp.m[shiftRow][3];
-          }" || mut_fail=1
+"        overlayConstants.mvp = frameConstants.mvp;" \
+"        overlayConstants.mvp = frameConstants.mvp;
+        /* mutation m12: shift only what the GPU draws; the published box keeps the
+           unshifted matrix, so region and pixels move apart by 3 px. */
+        for (int shiftRow = 0; shiftRow < 4; ++shiftRow) {
+          overlayConstants.mvp.m[shiftRow][0] += 0.005f * frameConstants.mvp.m[shiftRow][3];
+        }" || mut_fail=1
   if rebuild_product m12; then
     M12_RC=$(run_frame "$OUT/m12" --outline on)
     M12_NI=$("$PY" outline-frame-check.py noninterference on="$OUT/m12.bmp" off="$OUT/off.bmp" require_inside=0 2>&1)
@@ -3047,9 +3052,9 @@ must_move "m5" "x-ray depth write state" "$M5_FIXED" "$(outline_value "$OUT/m5.t
   # tolerance pair must fail, because the tolerance is built from the declaration.
   # (The declaration-side lie -- publish 0, draw 1.5 -- is m14 below.)
   patch_in "$MUT_FRAME" \
-"            frameEye_[0], frameEye_[1], frameEye_[2], kOverlaySilhouetteExpandPixels);" \
-"            frameEye_[0], frameEye_[1], frameEye_[2],
-            10.0f * kOverlaySilhouetteExpandPixels);  /* mutation m13: 15 px shell */" || mut_fail=1
+"          frameEye_[0], frameEye_[1], frameEye_[2], kOverlaySilhouetteExpandPixels);" \
+"          frameEye_[0], frameEye_[1], frameEye_[2],
+          10.0f * kOverlaySilhouetteExpandPixels);  /* mutation m13: 15 px shell */" || mut_fail=1
   if rebuild_product m13; then
     M13_RC=$(run_frame "$OUT/m13" --outline on)
     M13_NI=$("$PY" outline-frame-check.py noninterference on="$OUT/m13.bmp" off="$OUT/off.bmp" require_inside=0 2>&1)

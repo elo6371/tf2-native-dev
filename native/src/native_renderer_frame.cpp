@@ -2535,7 +2535,11 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
               // so projecting them would publish a box for a pose nobody draws. Those
               // items fall back to the AABB and are counted as extent=2, which the gate
               // reads as "the region is not the drawn extent" instead of trusting it.
-              const bool wantVertexBox = overlayVertexExtent_ && instance.skinned == 0
+              // §25.7 Option A: project the mesh's bind-pose vertices for skinned
+              // silhouettes as well as unskinned ones. Accuracy boundary: GPU
+              // bone skinning is not evaluated on CPU here, so extreme crouch or
+              // jump poses can shift a few pixels relative to the bind-pose hull.
+              const bool wantVertexBox = overlayVertexExtent_
                 && instance.vertexPositions && instance.vertexPositionCount > 0;
               if ((wantVertexBox || (!vertexBoxDone && instance.vertexPositions))
                   && instance.vertexPositionCount > 0) {
