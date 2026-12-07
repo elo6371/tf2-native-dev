@@ -9569,7 +9569,7 @@ bool outlineVertexExtent = false;
     // population a model belonged to when the table refused it.
     const double meshUpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
     const bool meshUploaded = renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
-          priority);
+          priority, false, stage && std::strcmp(stage, "cosmetic") == 0);
     if (g_perfScene.active) {
       g_perfScene.attachUploadMs += tf2::native::main_internal::traceNowMs() - meshUpStartMs;
     }
@@ -9691,7 +9691,7 @@ bool outlineVertexExtent = false;
     }
     const double meshUpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
     const bool meshUploaded = renderer.uploadEntityModelMesh(payload.cacheKey, payload.vertices, payload.runs,
-          payload.priority);
+          payload.priority, false, &books == &cosmeticMeshBooks);
     if (g_perfScene.active) {
       g_perfScene.attachUploadMs += tf2::native::main_internal::traceNowMs() - meshUpStartMs;
     }
@@ -18768,13 +18768,13 @@ bool outlineVertexExtent = false;
               if (!resolvedFast && deferred) {
                 pendingSceneAttach.push_back({
                   cosmetic.modelPath, std::move(normalizedPath),
-                  tf2::native::EntityMeshPriority::PlayerBody, "cosmetic", true,
+                  tf2::native::EntityMeshPriority::WorldProp, "cosmetic", true,
                   ownerIndex, rankedRow.tier, rankedRow.distSq});
               }
             } else {
               cosmetic.cacheKey = supplyAttachMesh(
                 cosmetic.modelPath, cosmeticMeshBooks, cosmeticMeshTried,
-                tf2::native::EntityMeshPriority::PlayerBody, "cosmetic");
+                tf2::native::EntityMeshPriority::WorldProp, "cosmetic");
             }
             if (cosmetic.cacheKey.empty()) {
               ++cosmeticNoMesh;

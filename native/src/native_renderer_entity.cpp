@@ -176,31 +176,27 @@ void Renderer::setEntityMarkers(const std::vector<EntityMarker>& markers) {
   entityMarkerVertexCount_ = static_cast<UINT>(vertices.size());
 }
 
-std::string Renderer::evictableEntityModelMeshKey() const {
-  // Which resident to give up, or end() when every one of them outranks the
-  // newcomer. The order is a policy, not a preference:
-  //   1. never a mesh that outranks the newcomer (a body is never traded for a
-  //      prop, a held weapon never for a world prop);
-  //   2. never a mesh the most recent instance update actually drew. That mesh
-  //      is behind a live draw range, and dropping it is mutation m8's defect --
-  //      a submitted key with an empty frame -- arriving as a cache policy;
+std::string Renderer::evictableEntityModelMeshKey(EntityMeshPriority incoming, bool cosmeticPool) const {
+  // Which resident to give up, or empty when every eligible one outranks the
+  // newcomer or was touched on the most recent instance update. The order is a
+  // policy, not a preference:
+  //   1. never a mesh that outranks the newcomer (`rank < incoming`);
+  //   2. never a mesh the most recent instance update actually drew;
   //   3. among the rest: lowest priority first, then least recently drawn, then
   //      the key itself, so the choice is deterministic across two processes.
   //
-  // T85 P0 review B1/M1: the candidate set is stated by the ladder, not by
-  // comparing ranks with the newcomer (that comparison let the overlay -- rank 2,
-  // and never touched by an instance update -- become the only victim, i.e. the
-  // policy spent the nine MANDATORY silhouettes to admit a gun). Only
-  // WorldProp/Deferred meshes may be spent; bodies, held weapons and the pinned
-  // overlay are protected outright.
+  // T85 P0 outline triage + task-12: the floor is `incoming` (not a fixed
+  // WorldProp bar), so a held weapon can spend a stale unheld precache weapon
+  // instead of returning E_OUTOFMEMORY, while cosmetics live in their own
+  // bounded pool (`cosmeticPool`) and never crowd players/held-weapons.
   std::string bestKey;
   int bestRank = -1;
   std::uint64_t bestTouch = 0;
   for (const auto& entry : entityModelMeshes_) {
     const auto& mesh = entry.second;
-    if (mesh.pinned || mesh.mapStaticProp) continue;
+    if (mesh.pinned || mesh.mapStaticProp || mesh.cosmetic != cosmeticPool) continue;
     const int rank = static_cast<int>(mesh.priority);
-    if (rank < static_cast<int>(EntityMeshPriority::WorldProp)) continue;
+    if (rank < static_cast<int>(incoming)) continue;
     // entityModelMeshFrame_ == 0 means no instance update has run yet (the
     // one-time upload pass), so nothing is live and everything is evictable.
     if (entityModelMeshFrame_ != 0 && mesh.lastTouchedFrame >= entityModelMeshFrame_) continue;
@@ -214,7 +210,8 @@ std::string Renderer::evictableEntityModelMeshKey() const {
 }
 
 bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vector<ModelDrawVertex>& vertices,
-    const std::vector<ModelMeshMaterialRun>& runs, EntityMeshPriority priority, bool mapStaticProp) {
+    const std::vector<ModelMeshMaterialRun>& runs, EntityMeshPriority priority, bool mapStaticProp,
+    bool cosmetic) {
   FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadEntityMeshMs);
   if (!device_ || cacheKey.empty() || vertices.size() < 3) { lastError_ = E_INVALIDARG; return false; }
   // A previous call's cache refusal is not this call's reading; clear it so a
@@ -236,6 +233,7 @@ bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vec
   // more important newcomer (evictableEntityModelMeshKey), and only a newcomer that
   // outranks nothing resident is refused -- with a counter and a reason. Both
   // outcomes are published in "budget: meshTable" (main.cpp).
+  if (mapStaticProp) cosmetic = false;
   const auto existing = entityModelMeshes_.find(cacheKey);
   const bool wasResident = existing != entityModelMeshes_.end();
   if (wasResident && existing->second.mapStaticProp != mapStaticProp) {
@@ -426,28 +424,8 @@ bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vec
   // spend a resident and still fail, turning a D3D error into a hole in the
   // frame. Here a failed build leaves the table exactly as it was.
   EntityMeshPriority residentPriority = priority;
-  if (wasResident) {
-    // Re-uploading a key drops the textures already attached to it, so this is a
-    // reading and not a no-op: a bounded cache that rotates the attach's keys
-    // would unpaint guns. The attach's own rule is "once per key"; the counter
-    // proves it is still true after eviction exists.
-    ++entityModelMeshReuploads_;
-    // Never demote an existing key: the world pass and the attach can both ask
-    // for the same model with different labels, and the higher label must win.
-    if (static_cast<int>(existing->second.priority) < static_cast<int>(priority)) {
-      residentPriority = existing->second.priority;
-    }
-  } else if (!mapStaticProp && entityModelMeshCount() >= kEntityModelMeshCapacity) {
-    const std::string victimKey = evictableEntityModelMeshKey();
-    if (victimKey.empty()) {
-      // Every resident is protected (bodies, held weapons, pinned overlay) or was
-      // drawn by the last instance update. Refuse, with the reason on the record:
-      // ++capacityRefusals is the published "the table was full of things it may
-      // not spend" counter, and the caller names the key.
-      lastRefusal_ = E_OUTOFMEMORY;
-      ++entityModelMeshCapacityRefusals_;
-      return false;
-    }
+  bool residentCosmetic = cosmetic;
+  const auto evictOne = [&](const std::string& victimKey) {
     entityModelMeshes_.erase(victimKey);
     // The evicted mesh owned the vertex buffer the draw ranges point at, so BOTH
     // range sets are cleared in the SAME step: a range holding a released buffer
@@ -463,12 +441,58 @@ bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vec
     // unpublish and re-supply instead of leaving a dead key behind.
     entityModelMeshEvictedKeys_.push_back(victimKey);
     ++entityModelMeshEvictions_;
+  };
+  if (wasResident) {
+    // Re-uploading a key drops the textures already attached to it, so this is a
+    // reading and not a no-op: a bounded cache that rotates the attach's keys
+    // would unpaint guns. The attach's own rule is "once per key"; the counter
+    // proves it is still true after eviction exists.
+    ++entityModelMeshReuploads_;
+    // Never demote an existing key: the world pass and the attach can both ask
+    // for the same model with different labels, and the higher label must win.
+    if (static_cast<int>(existing->second.priority) < static_cast<int>(priority)) {
+      residentPriority = existing->second.priority;
+    }
+    if (!existing->second.cosmetic) {
+      residentCosmetic = false;
+    } else if (!cosmetic && !mapStaticProp && entityModelMeshCount() >= kEntityModelMeshCapacity) {
+      const std::string victimKey = evictableEntityModelMeshKey(residentPriority, false);
+      if (victimKey.empty()) {
+        lastRefusal_ = E_OUTOFMEMORY;
+        ++entityModelMeshCapacityRefusals_;
+        return false;
+      }
+      evictOne(victimKey);
+    }
+  } else if (!mapStaticProp && cosmetic && cosmeticMeshCount() >= cosmeticMeshCapacityLimit) {
+    const std::string victimKey = evictableEntityModelMeshKey(residentPriority, true);
+    if (victimKey.empty()) {
+      lastRefusal_ = E_OUTOFMEMORY;
+      return false;
+    }
+    entityModelMeshes_.erase(victimKey);
+    entityModelDrawRanges_.clear();
+    overlayDrawRanges_.clear();
+    entityModelTexturedRangeCount_ = 0;
+    entityModelTexturedInstanceCount_ = 0;
+    entityModelMeshEvictedKeys_.push_back(victimKey);
+  } else if (!mapStaticProp && !cosmetic && entityModelMeshCount() >= kEntityModelMeshCapacity) {
+    const std::string victimKey = evictableEntityModelMeshKey(priority, false);
+    if (victimKey.empty()) {
+      // Every resident outranks this newcomer or was drawn by the last instance
+      // update. Refuse, with the reason on the record.
+      lastRefusal_ = E_OUTOFMEMORY;
+      ++entityModelMeshCapacityRefusals_;
+      return false;
+    }
+    evictOne(victimKey);
   }
   EntityModelMesh& resident = entityModelMeshes_[cacheKey];
   resident = std::move(mesh);
   resident.priority = residentPriority;
   resident.pinned = residentPriority == EntityMeshPriority::Overlay;
   resident.mapStaticProp = mapStaticProp;
+  resident.cosmetic = residentCosmetic;
   resident.lastTouchedFrame = entityModelMeshFrame_;
   entityModelDrawRanges_.clear();
   entityModelVertexCount_ = 0;

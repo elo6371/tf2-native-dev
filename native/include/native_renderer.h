@@ -1364,7 +1364,8 @@ public:
   // counted; see entityModelMeshEvictions() / entityModelMeshCapacityRefusals().
   bool uploadEntityModelMesh(const std::string& cacheKey, const std::vector<ModelDrawVertex>& vertices,
     const std::vector<ModelMeshMaterialRun>& runs = {},
-    EntityMeshPriority priority = EntityMeshPriority::WorldProp, bool mapStaticProp = false);
+    EntityMeshPriority priority = EntityMeshPriority::WorldProp, bool mapStaticProp = false,
+    bool cosmetic = false);
   // One texture per (material slot, skin family). The draw loop picks the
   // instance's family and binds that texture for the matching runs.
   bool uploadEntityModelTexture(const std::string& cacheKey, std::uint32_t materialSlot, std::uint32_t skinFamily,
@@ -1408,7 +1409,9 @@ public:
   // print, not a silent collision (entity_id_color.h:14-28).
   std::size_t worldPropIdInstanceCount() const { return worldPropIdInstanceCount_; }
   std::size_t worldPropIdOverflowCount() const { return worldPropIdInstanceOverflow_; }
-  std::size_t entityModelMeshCount() const { return entityModelMeshes_.size() - mapStaticPropMeshCount(); }
+  std::size_t entityModelMeshCount() const {
+    return entityModelMeshes_.size() - mapStaticPropMeshCount() - cosmeticMeshCount();
+  }
   // Instances DRAWN: one per accepted entity, at most the entity pass's cap.
   // T105/task-37 Half B: the per-leaf ambient account for the LAST instance
   // update, three absences counted apart because they mean three different
@@ -1486,9 +1489,17 @@ public:
   // instances and 201 distinct models. They must not spend player/weapon slots.
   static constexpr std::size_t mapStaticPropMeshCapacityLimit = 512;
   static constexpr std::size_t mapStaticPropInstanceCapacityLimit = 4096;
+  static constexpr std::size_t cosmeticMeshCapacityLimit = 128;
   std::size_t mapStaticPropMeshCount() const {
     std::size_t count = 0;
     for (const auto& entry : entityModelMeshes_) if (entry.second.mapStaticProp) ++count;
+    return count;
+  }
+  std::size_t cosmeticMeshCount() const {
+    std::size_t count = 0;
+    for (const auto& entry : entityModelMeshes_) {
+      if (entry.second.cosmetic && !entry.second.mapStaticProp) ++count;
+    }
     return count;
   }
   std::size_t mapStaticPropInstanceCount() const { return mapStaticPropInstanceCount_; }
@@ -1508,7 +1519,8 @@ public:
   std::size_t entityModelMeshResident(EntityMeshPriority priority) const {
     std::size_t count = 0;
     for (const auto& entry : entityModelMeshes_) {
-      if (!entry.second.mapStaticProp && entry.second.priority == priority) ++count;
+      if (!entry.second.mapStaticProp && !entry.second.cosmetic
+          && entry.second.priority == priority) ++count;
     }
     return count;
   }
@@ -3038,6 +3050,7 @@ private:
     // property of the mesh, not a rank comparison that a policy could get wrong.
     bool pinned = false;
     bool mapStaticProp = false;
+    bool cosmetic = false;
     static std::uint64_t textureKey(std::uint32_t materialSlot, std::uint32_t skinFamily) {
       return (static_cast<std::uint64_t>(materialSlot) << 32) | skinFamily;
     }
@@ -3079,10 +3092,14 @@ private:
   // it are read in one place.
   std::unordered_map<std::string, EntityModelMesh> entityModelMeshes_;
   // The key to evict to make room for `incoming`, or empty when every resident
-  // outranks it. "Least useful" is, in order: not touched by the most recent
-  // instance update, then strictly lower priority, then the oldest touch, then
-  // the key itself (so the choice is deterministic and two processes agree).
-  std::string evictableEntityModelMeshKey() const;
+  // outranks it OR was drawn by the most recent instance update. "Least useful"
+  // is, in order: not touched by the most recent instance update, then the
+  // lowest priority, then the oldest touch, then the key itself (so the choice
+  // is deterministic and two processes agree). `incoming` is the priority the
+  // table is about to admit: only residents of the same or a lower priority may
+  // be spent for it (T85 P0 -- a held weapon may spend a stale held weapon; the
+  // pinned overlay and dedicated map-prop/cosmetic pools stay separate).
+  std::string evictableEntityModelMeshKey(EntityMeshPriority incoming, bool cosmeticPool = false) const;
   // Keys erased by the last upload(s), handed to the caller so the tables that
   // MAP a path to a cache key can drop them in the same step (review B4): a
   // mapping left behind resolves a dead key, the attach's one-shot trial set
