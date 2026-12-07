@@ -70,6 +70,7 @@ namespace tf2::native::main_internal {
 // TEMP DIAGNOSTIC -- entity-material wiring regression, 2026-10-09 (moved out
 // of main.cpp:236-318). Nothing opens the trace file unless TF2_NATIVE_TRACE
 // names one, so every other run is byte-for-byte unaffected.
+bool traceActive();
 double traceNowMs();
 void traceCheckpoint(const char* what);
 void traceFmt(const char* format, ...);

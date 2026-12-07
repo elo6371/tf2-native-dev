@@ -3198,8 +3198,61 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
   input.players = g_workspacePlayerRows;
 }
 
+struct PerfSceneAccumulator {
+  bool active = false;
+  double snapshotMs = 0.0;
+  double interpMs = 0.0;
+  double attachLookupMs = 0.0;
+  double attachBuildMs = 0.0;
+  double attachTexDecodeMs = 0.0;
+  double attachUploadMs = 0.0;
+  std::size_t attachCalls = 0;
+  std::size_t attachBuilt = 0;
+  double vmBaseDecodeMs = 0.0;
+  double vmBumpDecodeMs = 0.0;
+  double vmTexUploadMs = 0.0;
+  void reset() {
+    snapshotMs = interpMs = attachLookupMs = attachBuildMs = attachTexDecodeMs = attachUploadMs = 0.0;
+    attachCalls = attachBuilt = 0;
+    vmBaseDecodeMs = vmBumpDecodeMs = vmTexUploadMs = 0.0;
+  }
+};
+
+struct PerfMilestoneTracker {
+  double prepStartMs = 0.0;
+  double prepDoneMs = 0.0;
+  bool firstFrameDone = false;
+  bool firstValidWorldDone = false;
+  bool firstArmedDone = false;
+  bool lastSnapshotDrawable = false;
+  std::int32_t lastObservedOwner = -1;
+  bool lastVmAnimated = false;
+  std::string lastArmsPath;
+  std::string lastWeaponPath;
+  bool armedWatchActive = false;
+  double armedWatchStartMs = 0.0;
+  std::int32_t armedWatchOwner = -1;
+  std::string armedWatchSource;
+  unsigned armedWatchFrames = 0;
+  std::int32_t trackedObservedOwner = -1;
+  std::string trackedWeaponPath;
+
+  void armWatch(const char* source, std::int32_t targetOwner) {
+    if (!tf2::native::main_internal::traceActive()) return;
+    armedWatchActive = true;
+    armedWatchStartMs = tf2::native::main_internal::traceNowMs();
+    armedWatchOwner = targetOwner;
+    armedWatchSource = source ? source : "-";
+    armedWatchFrames = 0;
+  }
+};
+
+PerfSceneAccumulator g_perfScene;
+PerfMilestoneTracker g_perfMilestones;
+
 bool d2dSeekTickCallback(void*, std::int32_t playbackTick) {
   if (!g_playback.enabled) return false;
+  const std::int32_t previousTick = g_playback.tick;
   tf2::native::PlaybackRequest request;
   request.kind = tf2::native::PlaybackRequestKind::Scrub;
   request.tick = playbackTick;
@@ -3210,6 +3263,9 @@ bool d2dSeekTickCallback(void*, std::int32_t playbackTick) {
     || result.status == tf2::native::PlaybackRequestStatus::SameTick
     || result.status == tf2::native::PlaybackRequestStatus::ClampedStart
     || result.status == tf2::native::PlaybackRequestStatus::ClampedEnd;
+  if (accepted && g_playback.tick != previousTick) {
+    g_perfMilestones.armWatch("d2d-seek", -1);
+  }
   traceFmt("timeline: d2d click tick=%d accepted=%d playingTick=%d",
     static_cast<int>(playbackTick), accepted ? 1 : 0,
     static_cast<int>(g_playback.tick));
@@ -3276,7 +3332,10 @@ void d2dFollowEntityCallback(void*, std::int32_t entity) {
   // The frame loop consumes this and calls pickManual() on the director, which is
   // the same path a result-row click takes.
   if (g_paneSplit && g_activePane == 1u) g_pane1PendingPick = entity;
-  else g_spectateManualTarget = entity;
+  else {
+    g_spectateManualTarget = entity;
+    g_perfMilestones.armWatch("d2d-follow", entity);
+  }
   traceFmt("workspace: d2d follow entity=%d pane=%u", static_cast<int>(entity), g_activePane);
 }
 
@@ -7919,14 +7978,28 @@ bool outlineVertexExtent = false;
     ShowWindow(window, showCommand);
     if (!commandDemo.empty()) {
       d2dOpenDemoPath(commandDemo);
-    } else if (const auto* autoDemo = std::getenv("TF2_D2D_AUTO_DEMO")) {
-      if (*autoDemo) d2dOpenDemoPath(std::filesystem::u8path(autoDemo));
+    } else {
+      const DWORD autoLen = GetEnvironmentVariableW(L"TF2_D2D_AUTO_DEMO", nullptr, 0);
+      if (autoLen > 1) {
+        std::wstring autoDemo(autoLen, L'\0');
+        const DWORD written = GetEnvironmentVariableW(L"TF2_D2D_AUTO_DEMO", autoDemo.data(), autoLen);
+        if (written > 0 && written < autoLen) {
+          autoDemo.resize(written);
+          d2dOpenDemoPath(std::filesystem::path(autoDemo));
+        }
+      }
     }
     if (!runLauncherImport(window, *launcherSurface, g_d2dRuntime, g_launcherImport,
           commandDemo, demoSession, demoRequest)) return 0;
   } else if (openDemoSession(demoSession, demoRequest) == DemoSessionStatus::DemoOpenFailed) {
     return 2;
   }
+  const double stage2StartMs = tf2::native::main_internal::traceNowMs();
+  g_perfMilestones.prepStartMs = stage2StartMs;
+  double stage2EntityMs = 0.0;
+  double stage2BspVpkMs = 0.0;
+  double stage2AudioUiMs = 0.0;
+  double stage2GpuReloadMs = 0.0;
   g_d2dBroadcastEnabled = hudBroadcastCli;
   if (g_d2dShellMode && demoHeader.valid) {
     const bool stv = demoHeader.recordingType == tf2::native::DemoRecordingType::SourceTv;
@@ -8632,6 +8705,7 @@ bool outlineVertexExtent = false;
   // One flag per prepared mesh, in the same order, so --dump-entity-materials
   // can say which models reached a GPU texture and which did not.
   std::vector<char> entityMaterialUploadFlags;
+  const double stage2EntityStartMs = tf2::native::main_internal::traceNowMs();
   if (assets.valid()) {
     modelRenderRequests = tf2::native::ModelLoader::buildRenderRequests(
       assets, demoNetworkSummary.assetReferences, itemSchema.get(), &modelRequestStats);
@@ -8921,6 +8995,7 @@ bool outlineVertexExtent = false;
     traceFmt("gpu: overlay meshes prepared=%zu of 9%s", overlayBindMeshes.size(),
       overlayBindMeshes.empty() ? " (NONE -- the outline has no mesh source and will submit nothing)" : "");
   }
+  stage2EntityMs = tf2::native::main_internal::traceNowMs() - stage2EntityStartMs;
   std::size_t indexedVpkEntries = 0;
   // T32: archives that are ON DISK but could not be opened. Kept apart from an
   // archive that is simply absent -- the fixed name list this product opens is a
@@ -9122,8 +9197,13 @@ bool outlineVertexExtent = false;
     // player's head bare while the prop in front of him keeps its mesh. The
     // priority is a parameter rather than a constant so this stage can say which
     // population a model belonged to when the table refused it.
-    if (!renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
-          priority)) {
+    const double meshUpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
+    const bool meshUploaded = renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
+          priority);
+    if (g_perfScene.active) {
+      g_perfScene.attachUploadMs += tf2::native::main_internal::traceNowMs() - meshUpStartMs;
+    }
+    if (!meshUploaded) {
       traceFmt("%s: mesh result=refused stage=upload key=%s lastError=0x%08lX refusal=0x%08lX evictions=%zu capacityRefusals=%zu",
         stage, prepared.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()),
         static_cast<unsigned long>(renderer.lastRefusal()),
@@ -9133,17 +9213,26 @@ bool outlineVertexExtent = false;
     std::size_t painted = 0;
     const bool lowMemoryAttachment = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
     for (const auto& paintedSlot : prepared.paintedSlots) {
+      const double texDecStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
       const auto paintedVtf = assetChain.lookup(paintedSlot.vtfPath).bytes;
       UINT width = 0, height = 0;
       const auto paintedRgba = decodeModelVtf(paintedVtf, width, height);
+      if (g_perfScene.active) {
+        g_perfScene.attachTexDecodeMs += tf2::native::main_internal::traceNowMs() - texDecStartMs;
+      }
       if (paintedRgba.empty()) {
         traceFmt("attach: texture result=decode-failed key=%s slot=%u family=%u path=%s",
           prepared.cacheKey.c_str(), paintedSlot.materialSlot, paintedSlot.skinFamily,
           paintedSlot.vtfPath.c_str());
         continue;
       }
-      if (!renderer.uploadEntityModelTexture(prepared.cacheKey, paintedSlot.materialSlot,
-            paintedSlot.skinFamily, paintedRgba, width, height)) {
+      const double texUpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
+      const bool texUploaded = renderer.uploadEntityModelTexture(prepared.cacheKey, paintedSlot.materialSlot,
+            paintedSlot.skinFamily, paintedRgba, width, height);
+      if (g_perfScene.active) {
+        g_perfScene.attachUploadMs += tf2::native::main_internal::traceNowMs() - texUpStartMs;
+      }
+      if (!texUploaded) {
         traceFmt("attach: texture result=refused key=%s slot=%u family=%u lastError=0x%08lX",
           prepared.cacheKey.c_str(), paintedSlot.materialSlot, paintedSlot.skinFamily,
           static_cast<unsigned long>(renderer.lastError()));
@@ -9342,6 +9431,7 @@ bool outlineVertexExtent = false;
     attachMeshRetrySkipped = 0;
     attachMeshUnresolvedPath = 0;
   };
+  const double stage2BspVpkStartMs = tf2::native::main_internal::traceNowMs();
   if (assets.valid()) {
     // ---- T9 (2026-10-16): where the map came from -------------------------
     // `demoHeader.mapName` is a NAME, not a path, and the three stores it may
@@ -10967,6 +11057,8 @@ bool outlineVertexExtent = false;
     for (const auto& overlayPainted : overlayBindMeshes) g_overlayPaintedSlots += overlayPainted.paintedSlots.size();
     for (const auto& propPainted : staticPropMeshes) g_staticPropPaintedSlots += propPainted.paintedSlots.size();
   }
+  stage2BspVpkMs = tf2::native::main_internal::traceNowMs() - stage2BspVpkStartMs;
+  const double stage2AudioUiStartMs = tf2::native::main_internal::traceNowMs();
   g_playback.enabled = demoHeader.valid;
   g_playback.endTick = std::max<std::int32_t>(0, demoHeader.ticks);
   g_playback.tick = 0;
@@ -11595,6 +11687,7 @@ bool outlineVertexExtent = false;
     // does not have to infer it from an argument nobody passed.
     traceFmt("ui: shell mode=d2d switch=%s size=940x640", g_d2dShellModeReason);
   }
+  renderer.setFrameTimingEnabled(tf2::native::main_internal::traceActive());
   // D-95 (J) reading: the flags the device was created with and the adapter it
   // landed on. One line per run, none at all when the trace is closed.
   traceFmt("gpu: deviceFlags=0x%x capture=%d adapter=%s",
@@ -11792,6 +11885,10 @@ bool outlineVertexExtent = false;
     // produced, so running it after the upload would build ranges against a table
     // whose `pixelsDecoded` flags are all still false and bind nothing.
     const auto summary = uploadViewModelMaterials(renderer, request.materials, viewModelFlatColor, interactivePlayback);
+    if (g_perfScene.active) {
+      g_perfScene.vmBaseDecodeMs += summary.decodeMs;
+      g_perfScene.vmTexUploadMs += summary.uploadMs;
+    }
     const std::int32_t uploadSlot = viewModelFlatColor ? -1 : -2;
     tf2::native::applyViewModelMaterialResult(request);
     viewModelMaterialReadings.table = &request.materials;
@@ -11888,15 +11985,24 @@ bool outlineVertexExtent = false;
       // and `$normalmap` both name a VTF and both go here; the albedo cache is
       // keyed by the slot's own path, so this cannot overwrite it.
       if (effects.bump.parsed && !effects.bump.boundPath.empty() && !viewModelFlatColor) {
+        const double bumpDecStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
         const std::string bumpVtfPath =
           tf2::native::VmtParser::resourcePath(effects.bump.boundPath, ".vtf");
         const auto bumpRead = tf2::native::readViewModelResource(assets, bumpVtfPath);
         tf2::native::VtfTexture bumpTexture;
         std::vector<std::uint8_t> bumpRgba;
-        if (!bumpRead.bytes.empty() && bumpTexture.parse(bumpRead.bytes)
-            && !(bumpRgba = bumpTexture.decodeRgba(bumpRead.bytes)).empty()) {
+        const bool bumpDecoded = !bumpRead.bytes.empty() && bumpTexture.parse(bumpRead.bytes)
+          && !(bumpRgba = bumpTexture.decodeRgba(bumpRead.bytes)).empty();
+        if (g_perfScene.active) {
+          g_perfScene.vmBumpDecodeMs += tf2::native::main_internal::traceNowMs() - bumpDecStartMs;
+        }
+        if (bumpDecoded) {
+          const double bumpUpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
           renderer.uploadViewModelBumpTexture(bumpRgba,
             bumpTexture.header().width, bumpTexture.header().height);
+          if (g_perfScene.active) {
+            g_perfScene.vmTexUploadMs += tf2::native::main_internal::traceNowMs() - bumpUpStartMs;
+          }
           effects.bump.uploaded = true;
         } else {
           // A named normal map that did not resolve is a fallback, not a
@@ -11909,15 +12015,24 @@ bool outlineVertexExtent = false;
       // albedo's alpha, which is Source's own default and is reported as such
       // rather than as a missing file.
       if (effects.selfillum.parsed && effects.selfillum.maskDeclared && !viewModelFlatColor) {
+        const double maskDecStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
         const std::string maskVtfPath =
           tf2::native::VmtParser::resourcePath(effects.selfillum.maskPath, ".vtf");
         const auto maskRead = tf2::native::readViewModelResource(assets, maskVtfPath);
         tf2::native::VtfTexture maskTexture;
         std::vector<std::uint8_t> maskRgba;
-        if (!maskRead.bytes.empty() && maskTexture.parse(maskRead.bytes)
-            && !(maskRgba = maskTexture.decodeRgba(maskRead.bytes)).empty()) {
+        const bool maskDecoded = !maskRead.bytes.empty() && maskTexture.parse(maskRead.bytes)
+          && !(maskRgba = maskTexture.decodeRgba(maskRead.bytes)).empty();
+        if (g_perfScene.active) {
+          g_perfScene.vmBumpDecodeMs += tf2::native::main_internal::traceNowMs() - maskDecStartMs;
+        }
+        if (maskDecoded) {
+          const double maskUpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
           renderer.uploadViewModelSelfillumMask(maskRgba,
             maskTexture.header().width, maskTexture.header().height);
+          if (g_perfScene.active) {
+            g_perfScene.vmTexUploadMs += tf2::native::main_internal::traceNowMs() - maskUpStartMs;
+          }
           effects.selfillum.uploaded = true;
         } else {
           effects.selfillum.maskDeclared = false;
@@ -12042,6 +12157,10 @@ bool outlineVertexExtent = false;
     //   the whole body was painted with the rifle's. The arms' pass has decoded
     //   every slot since T2.5; this is the body reaching the same rule.
     const auto summary = uploadViewModelMaterials(renderer, request.materials, viewModelWeaponFlatColor, interactivePlayback);
+    if (g_perfScene.active) {
+      g_perfScene.vmBaseDecodeMs += summary.decodeMs;
+      g_perfScene.vmTexUploadMs += summary.uploadMs;
+    }
     tf2::native::applyViewModelMaterialResult(request);
     viewModelWeaponStats.lastRuntimeFailure = summary.firstFailure;
     viewModelWeaponBody.ranges = viewModelDrawRangesFor(request, viewModelWeaponFlatColor,
@@ -13857,12 +13976,15 @@ bool outlineVertexExtent = false;
     traceResourceMemory("after-vtf-release");
     return uploadedTexture && (uploadedWorld || !worldRequired) && uploadedModel && uploadedBones;
   };
+  stage2AudioUiMs = tf2::native::main_internal::traceNowMs() - stage2AudioUiStartMs;
+  const double stage2GpuStartMs = tf2::native::main_internal::traceNowMs();
   if (!reloadGpuResources()) {
     renderer.shutdown();
     g_renderer = nullptr;
     DestroyWindow(window);
     return 14;
   }
+  stage2GpuReloadMs = tf2::native::main_internal::traceNowMs() - stage2GpuStartMs;
   // T8 (2026-10-16) diagnostic: the device-error policy at the bottom of the
   // loop reads `lastError()` without asking what set it. A load-time refusal that
   // the product deliberately degraded (a cubemap or texture it could not upload)
@@ -16019,6 +16141,10 @@ bool outlineVertexExtent = false;
     entityTintDeferredInstances, entityTintMutation, entityBindPoseMutation,
     entityBindPoseMutationInstances, entityBodyMutationInstances, entityTintFallbackKeyCounts,
     captureReadings};
+  g_perfMilestones.prepDoneMs = tf2::native::main_internal::traceNowMs();
+  traceFmt("perf: prepStages entityMs=%.1f bspVpkMs=%.1f audioUiMs=%.1f gpuReloadMs=%.1f totalPrepMs=%.1f",
+    stage2EntityMs, stage2BspVpkMs, stage2AudioUiMs, stage2GpuReloadMs,
+    g_perfMilestones.prepDoneMs - stage2StartMs);
   FrameWaiter frameWaiter(interactivePlayback && g_playback.enabled);
   LARGE_INTEGER lastLoopSample = lastFrame;
   while (running) {
@@ -16391,6 +16517,9 @@ bool outlineVertexExtent = false;
         && (g_playback.tick != lastSceneTick || outlineChanged || damageModeChanged
           || trajectoryChanged || observerChanged)
         && !deferWorkspaceScene) {
+      g_perfScene.active = tf2::native::main_internal::traceActive();
+      g_perfScene.reset();
+      renderer.resetFrameUploadTiming();
       WorkspaceCameraPose previousWorkspacePose;
       if (g_workspaceCameraEnabled && lastSceneTick >= 0 && g_playback.tick != lastSceneTick) {
         previousWorkspacePose.valid = renderer.cameraPoseMapWorld(previousWorkspacePose.eye,
@@ -16453,7 +16582,11 @@ bool outlineVertexExtent = false;
       // unknown and let the status decide.
       std::int32_t resolvedSceneTick = -1;
       if (sceneTickKnown) {
+        const double snapStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
         entitySnapshotStatus = sceneSnapshot.read(demoNetworkSummary, sceneTick, &resolvedSceneTick);
+        if (g_perfScene.active) {
+          g_perfScene.snapshotMs += tf2::native::main_internal::traceNowMs() - snapStartMs;
+        }
         // Staleness is defined only when a tick was resolved. With the -1 seed,
         // the old expression would read sceneTick + 1 here -- a value that looks
         // like a measurement and is an artifact of the sentinel.
@@ -16509,8 +16642,12 @@ bool outlineVertexExtent = false;
       // false and this block does no reads or writes.
       std::vector<std::uint8_t> interpolatedOrigin;
       if (g_entityInterpLimits.enabled && sceneTickResolved && sceneTickKnown) {
+        const double interpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
         interpolatedOrigin = interpolateSceneEntities(sceneSnapshot, demoNetworkSummary,
             g_entityInterpIndex, g_entityInterpLimits, g_playbackControl.fractionalTick(), sceneTick);
+        if (g_perfScene.active) {
+          g_perfScene.interpMs += tf2::native::main_internal::traceNowMs() - interpStartMs;
+        }
       }
       // DB-4a (2026-12-02): one pose row per dynamic brush model per NEW scene
       // tick, emitted after CA-02c's write-back so it reports the values every
@@ -17057,6 +17194,7 @@ bool outlineVertexExtent = false;
       traceCheckpoint("scene: observer done");
       const bool snapshotDrawable = entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Available
           || entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Checkpoint;
+      g_perfMilestones.lastSnapshotDrawable = snapshotDrawable;
       hudState = snapshotDrawable
         ? tf2::native::readPlaybackHud(currentEntityStates, g_workspaceCameraEnabled
             ? static_cast<std::uint32_t>(observedPlayer >= 0 ? observedPlayer
@@ -17907,14 +18045,15 @@ bool outlineVertexExtent = false;
               ++attachNoHoldPoint;
               continue;
             }
+            const double lookStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
             held.lookup = tf2::native::findPlayerWeaponInput(currentEntityStates,
               demoNetworkSummary.serverClassSchemas,
               static_cast<int>(holder.entityIndex), demoNetworkSummary.modelPrecache);
+            if (g_perfScene.active) {
+              g_perfScene.attachLookupMs += tf2::native::main_internal::traceNowMs() - lookStartMs;
+            }
             if (held.lookup.refusal != tf2::native::PlayerWeaponRefusal::None) {
               ++attachRefused;
-              // A2 WA-1: name the two admission refusals on their own counters so
-              // the ledger can prove they stayed at zero when the feature is off
-              // (task-6 acceptance 2) and so a regression names its own cause.
               if (held.lookup.refusal == tf2::native::PlayerWeaponRefusal::EffectNoDraw) {
                 ++attachRefusedNoDraw;
               } else if (held.lookup.refusal == tf2::native::PlayerWeaponRefusal::WeaponNotActive) {
@@ -18053,9 +18192,13 @@ bool outlineVertexExtent = false;
           cosmeticRequest.schema = itemSchema.get();
           cosmeticRequest.assetRootValid = assets.valid();
           cosmeticRequest.schemaError = itemSchemaStatus;
+          const double cosLookStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
           const tf2::native::WearableInstanceTable cosmeticTable =
             tf2::native::buildWearableInstanceTableFromStates(
               demoNetworkSummary, cosmeticRequest, currentEntityStates, resolvedSceneTick, true);
+          if (g_perfScene.active) {
+            g_perfScene.attachLookupMs += tf2::native::main_internal::traceNowMs() - cosLookStartMs;
+          }
           cosmeticExamined = cosmeticTable.counters.examined;
           cosmeticRenderable = cosmeticTable.counters.renderable;
           cosmeticWorldRenderable = cosmeticTable.counters.drawPathWorld;
@@ -21810,7 +21953,11 @@ bool outlineVertexExtent = false;
                 assets, viewModelOffhandPath, tf2::native::ViewModelHand::Left, state.fov);
               viewModelOffhandUploaded = false;
               if (viewModelOffhandRequest.status == tf2::native::ViewModelStatus::Ok) {
-                uploadViewModelMaterials(renderer, viewModelOffhandRequest.materials, viewModelFlatColor, interactivePlayback);
+                const auto offSummary = uploadViewModelMaterials(renderer, viewModelOffhandRequest.materials, viewModelFlatColor, interactivePlayback);
+                if (g_perfScene.active) {
+                  g_perfScene.vmBaseDecodeMs += offSummary.decodeMs;
+                  g_perfScene.vmTexUploadMs += offSummary.uploadMs;
+                }
                 const auto ranges = viewModelDrawRangesFor(viewModelOffhandRequest, viewModelFlatColor,
                   viewModelMaterialSlotOverride);
                 viewModelOffhandUploaded = !ranges.empty()
@@ -22033,6 +22180,27 @@ bool outlineVertexExtent = false;
           viewModelAnimationStats.companionFrames,
           viewModelAnimationStats.lastDrawnModel.empty()
             ? "-" : viewModelAnimationStats.lastDrawnModel.c_str());
+        if (g_perfScene.active) {
+          if (!g_perfMilestones.armedWatchActive) {
+            if (observedPlayer >= 0 && g_perfMilestones.trackedObservedOwner >= 0
+                && observedPlayer != g_perfMilestones.trackedObservedOwner) {
+              g_perfMilestones.armWatch("observer-switch", observedPlayer);
+            } else if (!viewModelWeaponBody.requestedPath.empty()
+                && !g_perfMilestones.trackedWeaponPath.empty()
+                && viewModelWeaponBody.requestedPath != g_perfMilestones.trackedWeaponPath
+                && observedPlayer == g_perfMilestones.trackedObservedOwner) {
+              g_perfMilestones.armWatch("weapon-switch", observedPlayer);
+            }
+          }
+          g_perfMilestones.trackedObservedOwner = observedPlayer;
+          if (!viewModelWeaponBody.requestedPath.empty()) {
+            g_perfMilestones.trackedWeaponPath = viewModelWeaponBody.requestedPath;
+          }
+          g_perfMilestones.lastObservedOwner = observedPlayer;
+          g_perfMilestones.lastVmAnimated = state.animationApplied;
+          g_perfMilestones.lastArmsPath = drawnRequest.path;
+          g_perfMilestones.lastWeaponPath = viewModelWeaponBody.requestedPath;
+        }
       }
       if (g_workspaceCameraEnabled && !persistent.render.projectileTrajectory) {
         renderer.setProjectileTimeline({}, sceneTick);
@@ -22127,6 +22295,20 @@ bool outlineVertexExtent = false;
           tracerStats.skippedFilter);
       }
       lastSceneTick = g_playback.tick;
+      if (g_perfScene.active) {
+        const auto& gpuStats = renderer.frameTimingStats();
+        const double entityGpuUpMs = gpuStats.uploadEntityMeshMs + gpuStats.uploadEntityTextureMs
+          + gpuStats.uploadEntityInstanceMs + gpuStats.uploadEntityBoneMs;
+        const double vmGpuUpMs = gpuStats.uploadViewModelMeshMs + gpuStats.uploadViewModelTextureMs
+          + gpuStats.uploadViewModelBoneMs;
+        traceFmt("perf: scene tick=%d sceneTick=%d snapshotMs=%.2f interpMs=%.2f attachLookupMs=%.2f attachBuildMs=%.2f attachTexDecodeMs=%.2f attachUploadMs=%.2f attachCalls=%zu attachBuilt=%zu vmDecodeMs=%.2f vmBumpMs=%.2f entityUploadMs=%.2f vmUploadMs=%.2f",
+          static_cast<int>(g_playback.tick), static_cast<int>(sceneTick),
+          g_perfScene.snapshotMs, g_perfScene.interpMs, g_perfScene.attachLookupMs,
+          g_perfScene.attachBuildMs, g_perfScene.attachTexDecodeMs, g_perfScene.attachUploadMs,
+          g_perfScene.attachCalls, g_perfScene.attachBuilt,
+          g_perfScene.vmBaseDecodeMs, g_perfScene.vmBumpDecodeMs,
+          entityGpuUpMs, vmGpuUpMs);
+      }
       traceCheckpoint("scene: done");
     }
     // T66 clause 3: the relay runs once per FRAME with the WALL clock, using the
@@ -22685,6 +22867,53 @@ bool outlineVertexExtent = false;
           reportedWorkspaceLeftWidth = reportedWorkspaceRightWidth = 0;
         }
         ++renderedFrames;
+        if (tf2::native::main_internal::traceActive()) {
+          const double nowMs = tf2::native::main_internal::traceNowMs();
+          const auto& drawTiming = renderer.frameTimingStats();
+          traceFmt("perf: draw frame=%llu tick=%d d3dMs=%.2f d2dMs=%.2f presentMs=%.2f captureMs=%.2f totalDrawMs=%.2f",
+            static_cast<unsigned long long>(renderedFrames), static_cast<int>(g_playback.tick),
+            drawTiming.drawD3dMs, drawTiming.drawD2dMs, drawTiming.drawPresentMs,
+            drawTiming.drawCaptureMs, drawTiming.drawTotalMs);
+          if (!g_perfMilestones.firstFrameDone) {
+            g_perfMilestones.firstFrameDone = true;
+            traceFmt("perf: firstFrame frame=%llu tick=%d sceneTick=%d drawable=%d sinceLaunchMs=%.1f sincePrepMs=%.1f",
+              static_cast<unsigned long long>(renderedFrames), static_cast<int>(g_playback.tick),
+              static_cast<int>(lastSceneTick), g_perfMilestones.lastSnapshotDrawable ? 1 : 0,
+              nowMs, nowMs - g_perfMilestones.prepStartMs);
+          }
+          if (!g_perfMilestones.firstValidWorldDone && lastSceneTick >= 0
+              && g_perfMilestones.lastSnapshotDrawable) {
+            g_perfMilestones.firstValidWorldDone = true;
+            traceFmt("perf: firstValidWorldFrame frame=%llu tick=%d sceneTick=%d sinceLaunchMs=%.1f sincePrepMs=%.1f",
+              static_cast<unsigned long long>(renderedFrames), static_cast<int>(g_playback.tick),
+              static_cast<int>(lastSceneTick), nowMs, nowMs - g_perfMilestones.prepStartMs);
+          }
+          const bool armedNow = renderer.viewModelArmDrawCallCount() > 0
+            && renderer.viewModelWeaponDrawCallCount() > 0 && g_perfMilestones.lastVmAnimated;
+          if (armedNow && !g_perfMilestones.firstArmedDone) {
+            g_perfMilestones.firstArmedDone = true;
+            traceFmt("perf: firstArmedFrame frame=%llu tick=%d owner=%d arms=%s weapon=%s sinceLaunchMs=%.1f sincePrepMs=%.1f",
+              static_cast<unsigned long long>(renderedFrames), static_cast<int>(g_playback.tick),
+              static_cast<int>(g_perfMilestones.lastObservedOwner),
+              g_perfMilestones.lastArmsPath.empty() ? "-" : g_perfMilestones.lastArmsPath.c_str(),
+              g_perfMilestones.lastWeaponPath.empty() ? "-" : g_perfMilestones.lastWeaponPath.c_str(),
+              nowMs, nowMs - g_perfMilestones.prepStartMs);
+          }
+          if (g_perfMilestones.armedWatchActive) {
+            ++g_perfMilestones.armedWatchFrames;
+            const bool targetMatched = g_perfMilestones.armedWatchOwner < 0
+              || g_perfMilestones.lastObservedOwner == g_perfMilestones.armedWatchOwner;
+            if (armedNow && targetMatched) {
+              traceFmt("perf: viewmodelArmed source=%s tick=%d owner=%d arms=%s weapon=%s readyMs=%.1f framesWaited=%u",
+                g_perfMilestones.armedWatchSource.c_str(), static_cast<int>(g_playback.tick),
+                static_cast<int>(g_perfMilestones.lastObservedOwner),
+                g_perfMilestones.lastArmsPath.empty() ? "-" : g_perfMilestones.lastArmsPath.c_str(),
+                g_perfMilestones.lastWeaponPath.empty() ? "-" : g_perfMilestones.lastWeaponPath.c_str(),
+                nowMs - g_perfMilestones.armedWatchStartMs, g_perfMilestones.armedWatchFrames);
+              g_perfMilestones.armedWatchActive = false;
+            }
+          }
+        }
         const auto& gameplayFx = renderer.gameplayFxReading();
         if (interactivePlayback && gameplayFx.drew && gameplayFx.viewModelBeamOwner >= 0) {
           traceFmt("workspace: healing beam drawn tick=%d owner=%d ribbons=%zu",

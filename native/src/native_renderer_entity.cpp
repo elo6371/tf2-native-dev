@@ -215,6 +215,7 @@ std::string Renderer::evictableEntityModelMeshKey() const {
 
 bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vector<ModelDrawVertex>& vertices,
     const std::vector<ModelMeshMaterialRun>& runs, EntityMeshPriority priority, bool mapStaticProp) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadEntityMeshMs);
   if (!device_ || cacheKey.empty() || vertices.size() < 3) { lastError_ = E_INVALIDARG; return false; }
   // A previous call's cache refusal is not this call's reading; clear it so a
   // successful upload never leaves a stale reason behind.
@@ -483,6 +484,7 @@ bool Renderer::uploadEntityModelTexture(const std::string& cacheKey, std::uint32
     std::uint32_t materialFlags, const std::vector<std::uint8_t>& secondRgba,
     UINT secondWidth, UINT secondHeight, const VmtMaterialProxy& proxy,
     Texture2D* sharedBase, Texture2D* sharedSecond) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadEntityTextureMs);
   const bool reuseBase = sharedBase && sharedBase->view();
   const bool reuseSecond = sharedSecond && sharedSecond->view();
   if (!device_ || cacheKey.empty() || (!reuseBase && (rgba.empty() || width == 0 || height == 0))) {
@@ -564,6 +566,7 @@ void Renderer::armModelLightingTrace(std::int64_t tick,
 }
 
 void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance>& instances) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadEntityInstanceMs);
   entityModelVertexCount_ = 0;
   entityModelInstanceCount_ = 0;
   mapStaticPropInstanceCount_ = 0;
@@ -1104,6 +1107,7 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
 }
 
 void Renderer::setEntityBoneMatrices(const std::vector<std::array<float, 16>>& boneMatrices) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadEntityBoneMs);
   entityBoneMatrixCount_ = 0;
   if (boneMatrices.empty()) return;
   if (!device_ || !context_) return;

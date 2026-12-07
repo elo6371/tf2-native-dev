@@ -60,6 +60,10 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
   auto& modelUnknownPaths = session.modelUnknownPaths;
   auto& itemSchemaHits = session.itemSchemaHits;
   auto& itemSchemaMisses = session.itemSchemaMisses;
+  const double sessionStartMs = traceNowMs();
+  double openDemoMs = 0.0;
+  double scanMs = 0.0;
+  double postScanMs = 0.0;
   if (!commandDemo.empty()) {
     if (request.importProgress && !request.importProgress(1)) return DemoSessionStatus::DemoOpenFailed;
     // T93-A (T85 defect A): this call's result used to be discarded. A --demo
@@ -70,7 +74,9 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
     // before the VPK pass, before the 17-20 s of resource startup the T85 audit
     // timed. Reported twice, because two callers need different things -- stderr
     // for a script that only reads exit status and stderr, the trace for the gate.
+    const double openDemoStartMs = traceNowMs();
     const bool demoOpened = nativeUi.openDemo(commandDemo);
+    openDemoMs = traceNowMs() - openDemoStartMs;
     // D2D step 3: the startup window keeps the ImportReview state until a row
     // click, so it asks for the scan without confirming the import. The legacy
     // startup path keeps confirming, unchanged.
@@ -146,6 +152,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       }
       const bool scanned = tf2::native::scanKnownDemoMessages(commandDemo, demoIndex,
         demoNetworkSummary, scanProgress);
+      scanMs = traceNowMs() - scanStartMs;
       if (!scanned && request.importProgress) {
         traceFmt("demo: launcher analysis failed reason=no-readable-packets");
         return DemoSessionStatus::DemoOpenFailed;
@@ -160,9 +167,10 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         traceFmt("history: live diskWrites=%zu retained=%zu", liveSpilled,
           demoNetworkSummary.entityHistoryCheckpoints.size());
         traceFmt("demo: scan elapsedMs=%.1f packets=%zu malformed=%zu",
-          traceNowMs() - scanStartMs, demoNetworkSummary.packetsScanned,
+          scanMs, demoNetworkSummary.packetsScanned,
           demoNetworkSummary.malformedPackets);
       }
+      const double postScanStartMs = traceNowMs();
       if (entityInterp) {
         g_entityInterpIndex =
             tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
@@ -429,6 +437,10 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           else ++itemSchemaMisses;
         }
       }
+      postScanMs = traceNowMs() - postScanStartMs;
+      traceFmt("perf: demoStage1 openDemoMs=%.1f scanMs=%.1f postScanMs=%.1f totalMs=%.1f packets=%zu malformed=%zu",
+        openDemoMs, scanMs, postScanMs, traceNowMs() - sessionStartMs,
+        demoNetworkSummary.packetsScanned, demoNetworkSummary.malformedPackets);
     }
   }
   return DemoSessionStatus::Ok;

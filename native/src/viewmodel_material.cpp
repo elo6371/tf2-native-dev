@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <utility>
 
@@ -376,7 +377,11 @@ ViewModelMaterialDecodeSummary decodeViewModelMaterialSlots(ViewModelMaterialTab
     }
     std::string error;
     std::uint32_t width = 0, height = 0;
-    if (!decodeViewModelPixels(slot, rgba, error, maxExtent, width, height)) {
+    const auto decodeStart = std::chrono::steady_clock::now();
+    const bool decodedOk = decodeViewModelPixels(slot, rgba, error, maxExtent, width, height);
+    summary.decodeMs += std::chrono::duration<double, std::milli>(
+      std::chrono::steady_clock::now() - decodeStart).count();
+    if (!decodedOk) {
       // A slot that parsed but decoded to nothing is not `missing-texture`: the
       // file is right there and its header is consistent. It moves to the same
       // class the probe uses, and the reason carries the decoder's own words.
@@ -391,7 +396,11 @@ ViewModelMaterialDecodeSummary decodeViewModelMaterialSlots(ViewModelMaterialTab
     summary.decodedBytes += rgba.size();
     if (uploader && (uploadSlot == -2 || (uploadSlot >= 0
         && static_cast<std::size_t>(uploadSlot) == slot.slot))) {
-      if (uploader(slot.vtfPath, width, height, rgba)) ++summary.uploaded;
+      const auto uploadStart = std::chrono::steady_clock::now();
+      const bool uploadedOk = uploader(slot.vtfPath, width, height, rgba);
+      summary.uploadMs += std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - uploadStart).count();
+      if (uploadedOk) ++summary.uploaded;
     }
   }
   // The retained VTF bytes have done their job. Keeping them would hold one

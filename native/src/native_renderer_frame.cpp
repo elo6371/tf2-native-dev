@@ -245,10 +245,22 @@ bool Renderer::draw(float clearRed, float clearGreen, float clearBlue) {
 }
 
 bool Renderer::draw(float clearRed, float clearGreen, float clearBlue, const RECT* viewport) {
-  paneCountThisDraw_ = 1;
-  paneIndexThisDraw_ = 0;
-  syncPrimaryPaneCamera();
-  return drawPaneInternal(clearRed, clearGreen, clearBlue, 0, 1, viewport);
+  frameTimingStats_.drawTotalMs = 0.0;
+  frameTimingStats_.drawD3dMs = 0.0;
+  frameTimingStats_.drawD2dMs = 0.0;
+  frameTimingStats_.drawCaptureMs = 0.0;
+  frameTimingStats_.drawPresentMs = 0.0;
+  bool drawn = false;
+  {
+    FrameScopedTimer totalScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.drawTotalMs);
+    paneCountThisDraw_ = 1;
+    paneIndexThisDraw_ = 0;
+    syncPrimaryPaneCamera();
+    drawn = drawPaneInternal(clearRed, clearGreen, clearBlue, 0, 1, viewport);
+  }
+  frameTimingStats_.drawD3dMs = (std::max)(0.0, frameTimingStats_.drawTotalMs
+    - frameTimingStats_.drawD2dMs - frameTimingStats_.drawCaptureMs - frameTimingStats_.drawPresentMs);
+  return drawn;
 }
 
 // U4 step 2b: two panes, one surface, one clock. The panes are composed by
@@ -258,55 +270,65 @@ bool Renderer::draw(float clearRed, float clearGreen, float clearBlue, const REC
 bool Renderer::drawSplit(float clearRed, float clearGreen, float clearBlue,
                          const RECT* sceneViewport, float splitFraction) {
   if (!context_ || !target_ || !swapChain_) return false;
-  paneCountThisDraw_ = kPaneMaxPanes;
-  syncPrimaryPaneCamera();
-  paneDepthClears_ = 0;
+  frameTimingStats_.drawTotalMs = 0.0;
+  frameTimingStats_.drawD3dMs = 0.0;
+  frameTimingStats_.drawD2dMs = 0.0;
+  frameTimingStats_.drawCaptureMs = 0.0;
+  frameTimingStats_.drawPresentMs = 0.0;
   bool drawn = true;
-  DirectX::XMFLOAT4X4 primaryView{};
-  float primaryEye[3] = {};
-  float primaryForward[3] = {};
-  float primaryUp[3] = {};
-  float primaryRight[3] = {};
-  RECT splitBounds{};
-  if (sceneViewport) splitBounds = *sceneViewport;
-  const LONG splitWidth = splitBounds.right - splitBounds.left;
-  const bool useSceneSplit = paneLayout_ == PaneLayout::Split && splitWidth >= 2;
-  for (std::uint32_t pane = 0; pane < kPaneMaxPanes; ++pane) {
-    paneIndexThisDraw_ = pane;
-    RECT paneViewport = splitBounds;
-    if (useSceneSplit) {
-      const LONG divider = splitBounds.left + std::clamp(
-        static_cast<LONG>(splitWidth * splitFraction), 1L, splitWidth - 1L);
-      if (pane == 0) paneViewport.right = divider;
-      else paneViewport.left = divider;
-    }
-    drawn = drawPaneInternal(clearRed, clearGreen, clearBlue, pane, kPaneMaxPanes,
-      useSceneSplit ? &paneViewport : nullptr) && drawn;
-    if (useSceneSplit && pane == 0u && drawn) {
-      paneBoundary_.sceneX = splitBounds.left;
-      paneBoundary_.sceneY = splitBounds.top;
-      paneBoundary_.sceneWidth = splitWidth;
-      paneBoundary_.sceneHeight = splitBounds.bottom - splitBounds.top;
-    }
-    if (pane == 0) {
-      primaryView = frameView_;
-      for (int i = 0; i < 3; ++i) {
-        primaryEye[i] = frameEye_[i];
-        primaryForward[i] = frameForward_[i];
-        primaryUp[i] = frameUp_[i];
-        primaryRight[i] = frameRight_[i];
+  {
+    FrameScopedTimer totalScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.drawTotalMs);
+    paneCountThisDraw_ = kPaneMaxPanes;
+    syncPrimaryPaneCamera();
+    paneDepthClears_ = 0;
+    DirectX::XMFLOAT4X4 primaryView{};
+    float primaryEye[3] = {};
+    float primaryForward[3] = {};
+    float primaryUp[3] = {};
+    float primaryRight[3] = {};
+    RECT splitBounds{};
+    if (sceneViewport) splitBounds = *sceneViewport;
+    const LONG splitWidth = splitBounds.right - splitBounds.left;
+    const bool useSceneSplit = paneLayout_ == PaneLayout::Split && splitWidth >= 2;
+    for (std::uint32_t pane = 0; pane < kPaneMaxPanes; ++pane) {
+      paneIndexThisDraw_ = pane;
+      RECT paneViewport = splitBounds;
+      if (useSceneSplit) {
+        const LONG divider = splitBounds.left + std::clamp(
+          static_cast<LONG>(splitWidth * splitFraction), 1L, splitWidth - 1L);
+        if (pane == 0) paneViewport.right = divider;
+        else paneViewport.left = divider;
+      }
+      drawn = drawPaneInternal(clearRed, clearGreen, clearBlue, pane, kPaneMaxPanes,
+        useSceneSplit ? &paneViewport : nullptr) && drawn;
+      if (useSceneSplit && pane == 0u && drawn) {
+        paneBoundary_.sceneX = splitBounds.left;
+        paneBoundary_.sceneY = splitBounds.top;
+        paneBoundary_.sceneWidth = splitWidth;
+        paneBoundary_.sceneHeight = splitBounds.bottom - splitBounds.top;
+      }
+      if (pane == 0) {
+        primaryView = frameView_;
+        for (int i = 0; i < 3; ++i) {
+          primaryEye[i] = frameEye_[i];
+          primaryForward[i] = frameForward_[i];
+          primaryUp[i] = frameUp_[i];
+          primaryRight[i] = frameRight_[i];
+        }
       }
     }
+    // The camera the rest of the program reads after a frame is pane 0's: the
+    // single-pane camera, not whichever pane was drawn last.
+    frameView_ = primaryView;
+    for (int i = 0; i < 3; ++i) {
+      frameEye_[i] = primaryEye[i];
+      frameForward_[i] = primaryForward[i];
+      frameUp_[i] = primaryUp[i];
+      frameRight_[i] = primaryRight[i];
+    }
   }
-  // The camera the rest of the program reads after a frame is pane 0's: the
-  // single-pane camera, not whichever pane was drawn last.
-  frameView_ = primaryView;
-  for (int i = 0; i < 3; ++i) {
-    frameEye_[i] = primaryEye[i];
-    frameForward_[i] = primaryForward[i];
-    frameUp_[i] = primaryUp[i];
-    frameRight_[i] = primaryRight[i];
-  }
+  frameTimingStats_.drawD3dMs = (std::max)(0.0, frameTimingStats_.drawTotalMs
+    - frameTimingStats_.drawD2dMs - frameTimingStats_.drawCaptureMs - frameTimingStats_.drawPresentMs);
   return drawn;
 }
 
@@ -2864,6 +2886,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // is what makes the D2D and D3D contexts agree on the frame boundary; the
   // hook itself drops its target bitmap before returning.
   if (paneIndex + 1u == paneCount && prePresentHook_) {
+    FrameScopedTimer d2dScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.drawD2dMs);
     context_->OMSetRenderTargets(0, nullptr, nullptr);
     context_->Flush();
     prePresentHook_(prePresentUser_, device_.Get(), context_.Get(),
@@ -2879,6 +2902,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // finished it. Capturing from pane 0 would write a half-composed frame.
   if (paneIndex + 1u == paneCount) {
     if (!capturePath_.empty()) {
+      FrameScopedTimer captureScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.drawCaptureMs);
       const std::wstring path = capturePath_;
       capturePath_.clear();
       passDepthPrefix_.clear();
@@ -2892,11 +2916,16 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // describe one frame -- a depth image of a different tick would compare two
     // cameras.
     if (!captureDepthPath_.empty()) {
+      FrameScopedTimer captureScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.drawCaptureMs);
       const std::wstring depthPath = captureDepthPath_;
       captureDepthPath_.clear();
       depthCaptureSucceeded_ = writeWorldDepthToPgm(depthPath);
     }
-    const HRESULT result = swapChain_->Present(settings_.vsync ? 1 : 0, 0);
+    HRESULT result = S_OK;
+    {
+      FrameScopedTimer presentScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.drawPresentMs);
+      result = swapChain_->Present(settings_.vsync ? 1 : 0, 0);
+    }
     if (FAILED(result)) { lastError_ = result; return false; }
   }
   return true;

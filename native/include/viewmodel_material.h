@@ -152,6 +152,8 @@ struct ViewModelMaterialDecodeSummary {
   std::size_t decodeFailed = 0;
   std::size_t uploaded = 0;
   std::size_t decodedBytes = 0;
+  double decodeMs = 0.0;
+  double uploadMs = 0.0;
   std::string firstFailure;
 };
 

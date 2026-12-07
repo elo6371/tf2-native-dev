@@ -123,6 +123,7 @@ static bool uploadViewModelMeshInto(ID3D11Device* device,
 
 bool Renderer::uploadViewModelMesh(const std::vector<ModelDrawVertex>& vertices,
     const std::vector<ViewModelDrawRange>& ranges, bool offhand) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadViewModelMeshMs);
   auto& buffer = offhand ? viewModelOffhandVertexBuffer_ : viewModelVertexBuffer_;
   auto& count = offhand ? viewModelOffhandVertexCount_ : viewModelVertexCount_;
   auto& drawRanges = offhand ? viewModelOffhandDrawRanges_ : viewModelDrawRanges_;
@@ -148,6 +149,7 @@ bool Renderer::uploadViewModelMesh(const std::vector<ModelDrawVertex>& vertices,
 
 bool Renderer::uploadViewModelWeaponMesh(const std::vector<ModelDrawVertex>& vertices,
     const std::vector<ViewModelDrawRange>& ranges) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadViewModelMeshMs);
   if (!uploadViewModelMeshInto(device_.Get(), vertices, viewModelWeaponVertexBuffer_,
       viewModelWeaponVertexCount_, viewModelWeaponMeshCenter_, viewModelWeaponMeshRadius_)) {
     viewModelWeaponVertexCount_ = 0;
@@ -175,6 +177,7 @@ bool Renderer::uploadViewModelWeaponMesh(const std::vector<ModelDrawVertex>& ver
 
 bool Renderer::uploadViewModelMaterialTexture(const std::string& key,
     const std::vector<std::uint8_t>& rgba, UINT width, UINT height) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadViewModelTextureMs);
   if (!device_) { lastError_ = E_POINTER; return false; }
   if (key.empty() || rgba.empty() || width == 0 || height == 0) { lastError_ = E_INVALIDARG; return false; }
   // The whole point of the key. A second call for the same normalized path is a
@@ -228,6 +231,7 @@ void Renderer::clearViewModelMaterials() {
 // than by a check somebody has to remember.
 
 bool Renderer::uploadViewModelBumpTexture(const std::vector<std::uint8_t>& rgba, UINT width, UINT height) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadViewModelTextureMs);
   viewModelBumpTexture_.Reset();
   viewModelBumpView_.Reset();
   viewModelBumpBound_ = false;
@@ -275,6 +279,7 @@ bool Renderer::uploadViewModelBumpTexture(const std::vector<std::uint8_t>& rgba,
 // not keep the previous material's ramp), and the dimensions are kept so the
 // capture line can print what was actually uploaded.
 bool Renderer::uploadModelLightwarpLut(const std::vector<std::uint8_t>& rgba, UINT width, UINT height) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadViewModelTextureMs);
   modelLightwarpLutTexture_.Reset();
   modelLightwarpLutView_.Reset();
   modelLightwarpLutWidth_ = 0;
@@ -311,6 +316,7 @@ bool Renderer::uploadModelLightwarpLut(const std::vector<std::uint8_t>& rgba, UI
 }
 
 bool Renderer::uploadViewModelSelfillumMask(const std::vector<std::uint8_t>& rgba, UINT width, UINT height) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadViewModelTextureMs);
   viewModelSelfillumMaskTexture_.Reset();
   viewModelSelfillumMaskView_.Reset();
   viewModelSelfillumMaskBound_ = false;
@@ -446,6 +452,7 @@ ViewModelMaterialSampleState Renderer::viewModelMaterialSampleState() const {
 }
 
 bool Renderer::uploadViewModelBones(const std::vector<std::array<float, 16>>& boneMatrices) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadViewModelBoneMs);
   viewModelBoneUploadCount_ = 0;
   if (boneMatrices.empty() || !device_ || !context_) return false;
   // Same rule as the entity buffer: one non-finite matrix turns the weapon into

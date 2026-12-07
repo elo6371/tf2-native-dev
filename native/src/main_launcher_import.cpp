@@ -12,6 +12,7 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
     LauncherImportState& state, std::filesystem::path& commandDemo, DemoSession& session,
     DemoSessionRequest& request) {
   ULONGLONG lastAnalysisFrame = 0;
+  double resultsReadyMs = -1.0;
   while (surface.pump(window, runtime)) {
     if (state.load == LauncherLoad::Analyzing) {
       commandDemo = state.demo;
@@ -26,10 +27,13 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
       };
       request.finishMotionAnalysis = [&state] { return !state.skipAnalysis; };
       traceFmt("analysis: launcher scan start motion=%d", request.analysisScanEnabled ? 1 : 0);
+      const double analysisStartMs = traceNowMs();
       const auto status = openDemoSession(session, request);
+      const double sessionMs = traceNowMs() - analysisStartMs;
       request.importProgress = {};
       request.finishMotionAnalysis = {};
       if (status == DemoSessionStatus::Ok) {
+        const double statsStartMs = traceNowMs();
         state.progress = 100;
         state.load = LauncherLoad::Results;
         if (state.skipAnalysis) {
@@ -37,9 +41,13 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
         } else if (state.analyzeMatch) {
           state.matchStats = buildDemoMatchStats(session.networkSummary);
         }
+        const double statsMs = traceNowMs() - statsStartMs;
+        resultsReadyMs = traceNowMs();
         traceFmt("analysis: launcher progress=100");
         traceFmt("analysis: launcher results ready rows=%zu paused=1 matchPlayers=%zu skipped=%d",
           g_analysisResultRows.size(), state.matchStats.players.size(), state.skipAnalysis ? 1 : 0);
+        traceFmt("perf: launcherAnalysis sessionMs=%.1f statsMs=%.1f totalMs=%.1f skipped=%d",
+          sessionMs, statsMs, sessionMs + statsMs, state.skipAnalysis ? 1 : 0);
         if (std::getenv("TF2_D2D_AUTO_ROW") && !g_analysisResultRows.empty()) state.selection = 0;
       } else {
         if (!IsWindow(window)) return false;
@@ -51,7 +59,9 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
     } else if (state.load == LauncherLoad::Results && state.selection >= -1) {
       state.load = LauncherLoad::Preparing;
       state.progress = 0;
+      const double userWaitMs = resultsReadyMs >= 0.0 ? (traceNowMs() - resultsReadyMs) : 0.0;
       traceFmt("analysis: launcher selection row=%d", state.selection);
+      traceFmt("perf: launcherSelection row=%d userWaitMs=%.1f", state.selection, userWaitMs);
       return surface.pump(window, runtime, true) && IsWindow(window) != FALSE;
     }
     MsgWaitForMultipleObjects(0, nullptr, FALSE, 32, QS_ALLINPUT);

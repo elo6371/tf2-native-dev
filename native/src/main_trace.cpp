@@ -11,6 +11,7 @@
 // TF2_NATIVE_TRACE names one, so every other run is byte-for-byte unaffected.
 
 #include <Windows.h>
+#include <share.h>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -30,7 +31,12 @@ LARGE_INTEGER g_traceOrigin{};
 
 }  // namespace
 
+bool traceActive() {
+  return g_traceFile != nullptr && g_traceFrequency.QuadPart > 0;
+}
+
 double traceNowMs() {
+  if (g_traceFrequency.QuadPart <= 0) return 0.0;
   LARGE_INTEGER now{};
   QueryPerformanceCounter(&now);
   return 1000.0 * static_cast<double>(now.QuadPart - g_traceOrigin.QuadPart)
@@ -92,7 +98,7 @@ void openTrace() {
   if (tracePath->size() >= MAX_PATH) return;
   wchar_t path[MAX_PATH]{};
   std::memcpy(path, tracePath->c_str(), (tracePath->size() + 1) * sizeof(wchar_t));
-  if (_wfopen_s(&g_traceFile, path, L"w") != 0) return;
+  g_traceFile = _wfsopen(path, L"w", _SH_DENYNO);
   if (!g_traceFile) return;
   QueryPerformanceFrequency(&g_traceFrequency);
   QueryPerformanceCounter(&g_traceOrigin);

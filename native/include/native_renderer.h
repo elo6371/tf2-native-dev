@@ -1617,6 +1617,36 @@ public:
   bool cameraPoseMapWorld(float (&eye)[3], float& pitch, float& yaw) const;
   bool draw(float clearRed, float clearGreen, float clearBlue);
   bool draw(float clearRed, float clearGreen, float clearBlue, const RECT* viewport);
+  struct FrameTimingStats {
+    double uploadEntityMeshMs = 0.0;
+    double uploadEntityTextureMs = 0.0;
+    double uploadEntityInstanceMs = 0.0;
+    double uploadEntityBoneMs = 0.0;
+    double uploadViewModelMeshMs = 0.0;
+    double uploadViewModelTextureMs = 0.0;
+    double uploadViewModelBoneMs = 0.0;
+    double drawTotalMs = 0.0;
+    double drawD3dMs = 0.0;
+    double drawD2dMs = 0.0;
+    double drawCaptureMs = 0.0;
+    double drawPresentMs = 0.0;
+  };
+  void setFrameTimingEnabled(bool enabled) {
+    frameTimingEnabled_ = enabled;
+    if (enabled && frameTimingFreq_.QuadPart <= 0) {
+      QueryPerformanceFrequency(&frameTimingFreq_);
+    }
+  }
+  void resetFrameUploadTiming() {
+    frameTimingStats_.uploadEntityMeshMs = 0.0;
+    frameTimingStats_.uploadEntityTextureMs = 0.0;
+    frameTimingStats_.uploadEntityInstanceMs = 0.0;
+    frameTimingStats_.uploadEntityBoneMs = 0.0;
+    frameTimingStats_.uploadViewModelMeshMs = 0.0;
+    frameTimingStats_.uploadViewModelTextureMs = 0.0;
+    frameTimingStats_.uploadViewModelBoneMs = 0.0;
+  }
+  const FrameTimingStats& frameTimingStats() const { return frameTimingStats_; }
   // D2D step 2 (owner 2026-12-03): the UI shell's pre-present hook. It runs on
   // the last pane of a frame, after every world/HUD pass and before the capture
   // and Present. The renderer unbinds its render target and flushes first, and
@@ -3753,6 +3783,28 @@ private:
   std::size_t hudUiBitmapFallbacks_ = 0;
   std::size_t hudUiRelayouts_ = 0;
   bool hudUiEnsureAtlas();
+  bool frameTimingEnabled_ = false;
+  LARGE_INTEGER frameTimingFreq_{};
+  FrameTimingStats frameTimingStats_{};
+  struct FrameScopedTimer {
+    double* targetMs = nullptr;
+    double freq = 0.0;
+    LARGE_INTEGER start{};
+    FrameScopedTimer(bool enabled, const LARGE_INTEGER& frequency, double& target) {
+      if (!enabled || frequency.QuadPart <= 0) return;
+      targetMs = &target;
+      freq = static_cast<double>(frequency.QuadPart);
+      QueryPerformanceCounter(&start);
+    }
+    ~FrameScopedTimer() {
+      if (!targetMs) return;
+      LARGE_INTEGER end{};
+      QueryPerformanceCounter(&end);
+      *targetMs += 1000.0 * static_cast<double>(end.QuadPart - start.QuadPart) / freq;
+    }
+    FrameScopedTimer(const FrameScopedTimer&) = delete;
+    FrameScopedTimer& operator=(const FrameScopedTimer&) = delete;
+  };
 };
 
 } // namespace tf2::native
