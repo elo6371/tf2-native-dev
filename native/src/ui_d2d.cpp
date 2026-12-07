@@ -666,8 +666,18 @@ const char* shellStageName(ShellStage stage) {
   return stage == ShellStage::Workspace ? "workspace" : "startup";
 }
 
+// Task A: clamp the player-column width. The panel is stored in DIPs so it keeps
+// its physical size across monitors; the viewport floor yields only when the
+// client is narrower than both floors, and the panel can never exceed the client.
+static float clampWorkspacePanelWidth(float requestedDip, float scale, float clientWidth) {
+  const float minPanel = kWorkspacePlayerPanelMinWidth * scale;
+  const float maxPanel = (std::max)(minPanel, clientWidth - kWorkspaceViewportMinWidth * scale);
+  const float requested = std::isfinite(requestedDip) ? requestedDip * scale : minPanel;
+  return (std::min)(std::clamp(requested, minPanel, maxPanel), (std::max)(0.0f, clientWidth));
+}
+
 WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeight,
-    float dpiScale, bool analysisVisible) {
+    float dpiScale, bool analysisVisible, float playerPanelWidth) {
   WorkspaceLayout layout;
   if (clientWidth == 0u || clientHeight == 0u) return layout;
   const float scale = (dpiScale > 0.0f && std::isfinite(dpiScale)) ? dpiScale : 1.0f;
@@ -734,7 +744,7 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   // a rect that cannot be placed stays invalid so the painter skips it.
   const float stripHeight = analysisVisible ? kTimelineStripHeight * scale : 0.0f;
   const float bannerHeight = kTimelineReviewBarHeight * scale;
-  const float panelWidth = (std::min)(kWorkspacePlayerPanelWidth * scale, width * 0.35f);
+  const float panelWidth = clampWorkspacePanelWidth(playerPanelWidth, scale, width);
   const float viewportWidth = width - panelWidth;
   const float bottom = height - kTimelineStripMargin * scale;
   const float stripTop = bottom - stripHeight;
@@ -935,6 +945,16 @@ D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
     hit.kind = D2dWorkspaceHitKind::ReturnButton;
     return hit;
   }
+  // Task A: the splitter is the vertical edge of the player column. Six DIPs to
+  // either side of it answer before any band of the picture, so the drag does not
+  // have to fight a player row that happens to sit on the edge.
+  const float splitterHalfWidth = 6.0f * layout.scale;
+  if (layout.playerPanel.valid()
+      && std::abs(x - layout.playerPanel.x) <= splitterHalfWidth
+      && y >= layout.playerPanel.y && y <= layout.playerPanel.bottom()) {
+    hit.kind = D2dWorkspaceHitKind::PanelSplitter;
+    return hit;
+  }
   if (layout.playButton.contains(x, y)) {
     hit.kind = D2dWorkspaceHitKind::PlayButton;
     return hit;
@@ -1083,6 +1103,12 @@ struct D2dShellRuntime::Impl {
   int workspaceAnomalyScroll = 0;
   bool matchStatsOpen = false;
   int matchStatsScroll = 0;
+  // Task A: the live player-column width in DIPs and the splitter drag state
+  // (screen-space anchor, so a DPI change mid-drag cannot scale the delta twice).
+  float playerPanelWidthDip = kWorkspacePlayerPanelWidth;
+  bool splitterDragging = false;
+  float splitterStartScreenX = 0.0f;
+  float splitterStartDip = kWorkspacePlayerPanelWidth;
   // Step 5: the launcher the user went back to stays up until they open or
   // activate something; without this latch the open session would pull the shell
   // straight back into the workspace on the next frame.
@@ -2136,7 +2162,8 @@ struct D2dShellRuntime::Impl {
         snapshot.playerNames, AnomalyFilter::All);
       shownRows = filterAnomalyRows(allRows, filter);
     } else {
-      workspace = computeWorkspaceLayout(width, height, scale, !snapshot.skipMotionAnalysis);
+      workspace = computeWorkspaceLayout(width, height, scale, !snapshot.skipMotionAnalysis,
+        playerPanelWidthDip);
       if (!workspace.valid) {
         noteError(L"workspace layout is invalid");
         targetBitmap.Reset();
@@ -2235,6 +2262,10 @@ unsigned D2dShellRuntime::drawErrorCount() const {
   return impl_ ? impl_->drawErrors : 0u;
 }
 
+float D2dShellRuntime::workspacePlayerPanelWidth() const {
+  return impl_ ? impl_->playerPanelWidthDip : kWorkspacePlayerPanelWidth;
+}
+
 void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*context*/,
     IDXGISwapChain* swapChain, unsigned width, unsigned height) {
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return;
@@ -2249,6 +2280,14 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
 bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     LPARAM lParam) {
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return false;
+  // Task A: losing capture ends a splitter drag no matter who took it (another
+  // window, a focus change), so a released mouse cannot leave the column stuck
+  // to the cursor.
+  if (message == WM_CAPTURECHANGED && impl_->splitterDragging) {
+    impl_->splitterDragging = false;
+    InvalidateRect(window, nullptr, FALSE);
+    return true;
+  }
   // Workspace: this shell owns Esc (back to the startup panel without destroying
   // the session), F12 (arm or disarm the review walk) and clicks that land on
   // geometry it painted. Everything else goes to the product so the playback
@@ -2281,7 +2320,8 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       }
       return false;
     }
-    if (message != WM_LBUTTONDOWN && message != WM_LBUTTONUP && message != WM_MOUSEWHEEL) return false;
+    if (message != WM_LBUTTONDOWN && message != WM_LBUTTONUP
+        && message != WM_MOUSEMOVE && message != WM_MOUSEWHEEL) return false;
     RECT workspaceClient{};
     if (!GetClientRect(window, &workspaceClient) || workspaceClient.right <= 0
         || workspaceClient.bottom <= 0) {
@@ -2293,10 +2333,42 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     const auto snapshot = impl_->callbacks.snapshot(impl_->callbacks.user);
     const WorkspaceLayout workspaceLayout = computeWorkspaceLayout(
       static_cast<unsigned>(workspaceClient.right),
-      static_cast<unsigned>(workspaceClient.bottom), workspaceScale, !snapshot.skipMotionAnalysis);
+      static_cast<unsigned>(workspaceClient.bottom), workspaceScale,
+      !snapshot.skipMotionAnalysis, impl_->playerPanelWidthDip);
     if (!workspaceLayout.valid) return false;
     const float matchX = static_cast<float>(static_cast<short>(LOWORD(lParam)));
     const float matchY = static_cast<float>(static_cast<short>(HIWORD(lParam)));
+    // Task A: the player-column splitter. The anchor is the screen-space cursor,
+    // so the width tracks the mouse no matter where the client sits on screen.
+    if (message == WM_MOUSEMOVE) {
+      if (impl_->splitterDragging) {
+        POINT cursor{static_cast<LONG>(static_cast<short>(LOWORD(lParam))),
+          static_cast<LONG>(static_cast<short>(HIWORD(lParam)))};
+        ClientToScreen(window, &cursor);
+        const float deltaDip =
+          (static_cast<float>(cursor.x) - impl_->splitterStartScreenX) / workspaceScale;
+        impl_->playerPanelWidthDip = clampWorkspacePanelWidth(
+          impl_->splitterStartDip - deltaDip, workspaceScale,
+          static_cast<float>(workspaceClient.right));
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
+      const D2dWorkspaceHit hover = hitTestWorkspace(workspaceLayout,
+        impl_->workspaceModel, matchX, matchY);
+      if (hover.kind == D2dWorkspaceHitKind::PanelSplitter) {
+        // This tree does not define UNICODE, so IDC_SIZEWE is the LPSTR form;
+        // LoadCursorW needs the same integer reinterpreted as a wide resource id.
+        SetCursor(LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_SIZEWE)));
+        return true;
+      }
+      return false;
+    }
+    if (impl_->splitterDragging && message == WM_LBUTTONUP) {
+      impl_->splitterDragging = false;
+      if (GetCapture() == window) ReleaseCapture();
+      InvalidateRect(window, nullptr, FALSE);
+      return true;
+    }
     if (hasMatch && message != WM_MOUSEWHEEL && workspaceLayout.matchStatsButton.contains(matchX, matchY)) {
       if (message == WM_LBUTTONUP) {
         impl_->matchStatsOpen = !impl_->matchStatsOpen;
@@ -2327,6 +2399,16 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     const D2dWorkspaceHit hit = hitTestWorkspace(workspaceLayout,
       impl_->workspaceModel, clickX, clickY);
     if (message == WM_LBUTTONDOWN) {
+      if (hit.kind == D2dWorkspaceHitKind::PanelSplitter) {
+        impl_->splitterDragging = true;
+        POINT cursor{static_cast<LONG>(static_cast<short>(LOWORD(lParam))),
+          static_cast<LONG>(static_cast<short>(HIWORD(lParam)))};
+        ClientToScreen(window, &cursor);
+        impl_->splitterStartScreenX = static_cast<float>(cursor.x);
+        impl_->splitterStartDip = impl_->playerPanelWidthDip;
+        SetCapture(window);
+        return true;
+      }
       impl_->pressWorkspaceViewControl = hit.kind == D2dWorkspaceHitKind::MapButton
         || hit.kind == D2dWorkspaceHitKind::SplitButton
         || hit.kind == D2dWorkspaceHitKind::WorkspaceSettingsButton
