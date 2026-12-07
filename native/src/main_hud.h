@@ -173,7 +173,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
 // loop never reaches into main_hud.cpp's file-scope state.
 void hudSetBroadcast(bool enabled);
 void hudSetBroadcastViewport(const RECT& viewport);
-void hudApplyWorkspaceOverlays();
+void hudSetCrosshairViewport(const RECT& viewport);
+void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals);
 bool hudBroadcastEnabled();
 void hudSetBroadcastFx(const tf2::native::GameplayFxReading* reading);
 void hudUpdateStatus(HWND window);

@@ -23397,24 +23397,42 @@ bool outlineVertexExtent = false;
       }
     }
     renderer.setSniperZoomed(sniperZoomed);
+    RECT hudViewport{};
+    if (g_d2dShellMode && !windowFullscreen()
+        && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
+      RECT client{};
+      if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
+        const auto layout = tf2::native::computeWorkspaceLayout(
+          static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
+          static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis,
+          g_d2dRuntime.workspacePlayerPanelWidth());
+        hudViewport = {static_cast<LONG>(layout.viewport.x), static_cast<LONG>(layout.viewport.y),
+          static_cast<LONG>(layout.viewport.right()), static_cast<LONG>(layout.viewport.bottom())};
+      }
+    }
+    RECT crosshairViewport = hudViewport;
+    if (interactivePlayback && g_d2dShellMode && g_paneSplit
+        && renderer.paneLayout() == tf2::native::PaneLayout::Split
+        && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
+      const LONG sceneWidth = hudViewport.right - hudViewport.left;
+      if (sceneWidth >= 2) {
+        // Match Renderer::drawSplit's divider and its full-client fallback.
+        crosshairViewport.right = hudViewport.left
+          + std::clamp(static_cast<LONG>(sceneWidth * g_workspaceSplitFraction), 1L, sceneWidth - 1L);
+      } else {
+        RECT client{};
+        if (GetClientRect(window, &client) && client.right >= 2 && client.bottom > 0) {
+          crosshairViewport = client;
+          crosshairViewport.right /= 2;
+        }
+      }
+    }
+    hudSetCrosshairViewport(crosshairViewport);
     hudSetCrosshairActive(!sniperZoomed && g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
       && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson && !hudOffCli
       && !shellFsHudHidden && !g_workspaceDeathCamera.valid,
       window);
-    RECT hudViewport{};
     if (!interactivePlayback || elapsed >= targetFrameSeconds) {
-      if (g_d2dShellMode && !windowFullscreen()
-          && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
-        RECT client{};
-        if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
-          const auto layout = tf2::native::computeWorkspaceLayout(
-            static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
-            static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis,
-            g_d2dRuntime.workspacePlayerPanelWidth());
-          hudViewport = {static_cast<LONG>(layout.viewport.x), static_cast<LONG>(layout.viewport.y),
-            static_cast<LONG>(layout.viewport.right()), static_cast<LONG>(layout.viewport.bottom())};
-        }
-      }
       hudSetBroadcastViewport(hudViewport);
       FramePanels framePanels{window, nativeUi, hudState, currentEntityStates,
         demoNetworkSummary, demoHeader, g_spectateDirector,
@@ -23569,7 +23587,10 @@ bool outlineVertexExtent = false;
       // HUD push above re-enables it, so a one-time call would not hold.
       if (g_d2dShellMode && g_renderer && !windowFullscreen()) {
         if (g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
-          hudApplyWorkspaceOverlays();
+          const bool workspaceVitalsVisible = !hudOffCli && !g_debugCamera
+            && !g_workspaceDeathCamera.valid
+            && g_cameraMode.mode() != tf2::native::CameraMode::FreeLook;
+          hudApplyWorkspaceOverlays(window, workspaceVitalsVisible ? &hudState : nullptr);
         } else {
           g_renderer->setHudEnabled(false);
         }

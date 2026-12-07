@@ -819,6 +819,7 @@ rc=1、`OUTLINE-CHECK=FAIL`、assertions=173（floor 150）、**11 条红**，�
 |---|---|---|
 | §22 | 启动器数据分析面板按钮 | **已实现**（commit `17cac803`，合入`2a7a80f7`）：`SELFTEST=PASS checks=516`、`D2D-SHELL-GATE=PASS checks=516` |
 | §17.3b | HUD血量/弹药读数读错实体（恒为录制者自己） | **已修复**（`evidence/§17.3-hud-target/`证据齐备，141帧全部`entity==spectateTarget`） |
+| §17.2 / §17.3 | D2D 工作区准心与准心下方的 HP / AMMO | **已修复，2026-12-08 定向验收**。Sunshine STV 静音实跑，单窗准心中心 `(340,282)`，双窗 pane 0 中心 `(170,282)`，分栏 `340 + 340`、高 `476`、`mismatches=0x0`。关闭转播和小地图时有 `HP 175   AMMO 4 / 16`，第三人称在 pane 0 保留读数，自由视角隐藏准心与读数。`verify-fast` 43/43、`CROSSHAIR-CHECK=PASS`；本地证据 `.scratch/hud-workspace-dec08/`。 |
 | §17.4b | 双窗口pane1的WASD自由移动、切人队列未分流 | **已修复**（分支`task/pane1-camera`，`PANE1-CAMERA=PASS checks=12`，已落地`task/merge-all`） |
 | §19 多条 | 天空盒默认关、黑块三处修复点、UI拖拽分栏机制核实、Spy隐身核实、蹲姿瞄准/windup等根因 | **核实完成**，等派工（不是"完成"，是"诊断完成"，见26.2/26.3） |
 
@@ -827,8 +828,6 @@ rc=1、`OUTLINE-CHECK=FAIL`、assertions=173（floor 150）、**11 条红**，�
 | 优先级 | 来源 | 问题 | 为什么排在前面 |
 |---|---|---|---|
 | P0-1 | §18.1 | POV几乎不能看（人物不动、突然闪现） | 根因100%确认：`--entity-interp`默认关，开关已存在、功能已写好，**只需翻默认值**+三件套重钉，性价比最高 |
-| P0-2 | §17.2 | 准心消失 | 已确认完整触发链（8个布尔条件），但无法单靠读代码判断哪个条件翻车，**需要F本机对该tick跑一次trace**才能从"疑似"升级到"确诊"，诊断成本低 |
-| P0-3 | §17.3 | 血量应显示在准心正下方 | 数据已打通（`observedHealth`），只是显示位置不对，需新增一个独立锚点，不复用左下角卡片，工作量小 |
 | P1-1 | §19 | 蹲姿瞄准/开火动作叠加导致人物扭曲 | 根因确认：手势层攻击覆盖动作不检查蹲姿，需要给这个覆盖层加互斥判断，参照已有的aim additive层抑制写法 |
 | P1-2 | §19 | Heavy机枪windup第三人称不显示 | `GestureContext.minigun`字段从未赋值，纯死代码；需要接`m_iWeaponState==1`判断，工作量中等 |
 | P1-3 | §19 | 天空盒默认关闭+snakewater实测0三角形 | 开关层面简单（翻默认值），但cluster裁剪在已知地图上产出0个三角形这个几何bug需要先修，工作量中等偏大 |

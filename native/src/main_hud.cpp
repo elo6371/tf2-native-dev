@@ -170,6 +170,7 @@ bool g_hudCrosshairTraceHasState = false;
 bool g_hudCrosshairTraceActive = false;
 int g_hudCrosshairTraceW = 0;
 int g_hudCrosshairTraceH = 0;
+RECT g_hudCrosshairViewport{};
 // T120 §17.3: the text the crosshair readout last published. hudApplyRects
 // rebuilds the frame from scratch on a resize and this line's x depends on the
 // client width, so the string is kept here to recompose it. Both live-teardown
@@ -189,14 +190,36 @@ void hudClientDimensions(HWND window, int& outW, int& outH) {
   }
 }
 
+void hudCrosshairBounds(HWND window, int& outX, int& outY, int& outW, int& outH) {
+  if (g_hudCrosshairViewport.right > g_hudCrosshairViewport.left
+      && g_hudCrosshairViewport.bottom > g_hudCrosshairViewport.top) {
+    outX = static_cast<int>(g_hudCrosshairViewport.left);
+    outY = static_cast<int>(g_hudCrosshairViewport.top);
+    outW = static_cast<int>(g_hudCrosshairViewport.right - g_hudCrosshairViewport.left);
+    outH = static_cast<int>(g_hudCrosshairViewport.bottom - g_hudCrosshairViewport.top);
+    return;
+  }
+  outX = 0;
+  outY = 0;
+  hudClientDimensions(window, outW, outH);
+}
+
 void hudAppendCrosshair(HWND window, std::vector<tf2::native::Renderer::HudPrimitive>& out) {
   g_hudCrosshairNeedsPush = false;
   if (!g_hudCrosshairActive) return;
+  int vpX = 0;
+  int vpY = 0;
   int w = 1280;
   int h = 720;
-  hudClientDimensions(window, w, h);
-  const std::vector<tf2::native::Renderer::HudPrimitive> ch =
+  hudCrosshairBounds(window, vpX, vpY, w, h);
+  std::vector<tf2::native::Renderer::HudPrimitive> ch =
     tf2::native::buildCrosshairPrimitives(w, h);
+  if (vpX != 0 || vpY != 0) {
+    for (auto& p : ch) {
+      p.x += static_cast<float>(vpX);
+      p.y += static_cast<float>(vpY);
+    }
+  }
   out.insert(out.end(), ch.begin(), ch.end());
   g_hudCrosshairLastClientW = w;
   g_hudCrosshairLastClientH = h;
@@ -208,7 +231,8 @@ void hudAppendCrosshair(HWND window, std::vector<tf2::native::Renderer::HudPrimi
     g_hudCrosshairTraceH = h;
     const tf2::native::CrosshairMetrics m = tf2::native::computeCrosshairMetrics(w, h);
     traceFmt("hud: crosshair active=1 primitives=%zu size=%d center=%d,%d box=%d,%d,%d,%d client=%dx%d",
-      ch.size(), m.sizePx, m.centerX, m.centerY, m.boxX, m.boxY, m.boxW, m.boxH, w, h);
+      ch.size(), m.sizePx, vpX + m.centerX, vpY + m.centerY,
+      vpX + m.boxX, vpY + m.boxY, m.boxW, m.boxH, w, h);
   }
 }
 
@@ -890,15 +914,17 @@ std::string hudVitalsLine(const tf2::native::PlaybackHudState& target, char unkn
 // lands at y=363. Width is one 16px cell per character, the same pitch the
 // three-line readout uses, so the gate can predict it from the published text.
 void hudVitalsRectFor(HWND window, const std::string& text, HudVitalsRect& rect) {
+  int vpX = 0;
+  int vpY = 0;
   int clientW = 1280;
   int clientH = 720;
-  hudClientDimensions(window, clientW, clientH);
+  hudCrosshairBounds(window, vpX, vpY, clientW, clientH);
   const tf2::native::CrosshairMetrics metrics =
     tf2::native::computeCrosshairMetrics(clientW, clientH);
   rect.w = static_cast<int>(text.size()) * static_cast<int>(kHudLiveCell);
   rect.h = static_cast<int>(kHudLiveCell);
-  rect.x = metrics.centerX - rect.w / 2;
-  rect.y = metrics.boxY + metrics.boxH + static_cast<int>(kHudLiveCell) / 2;
+  rect.x = vpX + metrics.centerX - rect.w / 2;
+  rect.y = vpY + metrics.boxY + metrics.boxH + static_cast<int>(kHudLiveCell) / 2;
 }
 
 // Appends the readout as one white text primitive. It rides the same primitive
@@ -2269,12 +2295,26 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
 
 void hudSetBroadcast(bool enabled) { g_hudBroadcast = enabled; }
 void hudSetBroadcastViewport(const RECT& viewport) { g_hudBroadcastViewport = viewport; }
-void hudApplyWorkspaceOverlays() {
+void hudSetCrosshairViewport(const RECT& viewport) { g_hudCrosshairViewport = viewport; }
+void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals) {
   if (!g_renderer) return;
   auto primitives = g_hudBroadcast ? g_workspaceBroadcastPrimitives
     : std::vector<tf2::native::Renderer::HudPrimitive>{};
   if (tf2::native::mapOverviewOpen()) {
     primitives.insert(primitives.end(), g_workspaceMapPrimitives.begin(), g_workspaceMapPrimitives.end());
+  }
+  // §17.2 / §17.3: workspace chrome replaces the legacy top/bottom text readouts
+  // with D2D panels, but must preserve the first-person crosshair and the
+  // below-crosshair HP/ammo readout centered on the 3D scene viewport (pane 0).
+  hudAppendCrosshair(window, primitives);
+  if (vitals && (vitals->healthKnown || vitals->clipKnown || vitals->reserveAmmoKnown)) {
+    const std::string text = hudVitalsLine(*vitals, '?');
+    HudVitalsRect rect;
+    hudVitalsRectFor(window, text, rect);
+    hudAppendVitalsReadout(text, rect, primitives);
+    traceFmt("hud: workspace vitals=%d,%d,%d,%d text=\"%s\" broadcast=%d overview=%d",
+      rect.x, rect.y, rect.w, rect.h, text.c_str(), g_hudBroadcast ? 1 : 0,
+      tf2::native::mapOverviewOpen() ? 1 : 0);
   }
   if (!primitives.empty()) g_renderer->setHudPrimitives(primitives);
   g_renderer->setHudEnabled(!primitives.empty());
@@ -2285,9 +2325,11 @@ void hudSetBroadcastFx(const tf2::native::GameplayFxReading* reading) {
 }
 
 void hudSetCrosshairActive(bool active, HWND window) {
+  int vpX = 0;
+  int vpY = 0;
   int w = 1280;
   int h = 720;
-  hudClientDimensions(window, w, h);
+  hudCrosshairBounds(window, vpX, vpY, w, h);
   if (active != g_hudCrosshairActive) {
     g_hudCrosshairActive = active;
     g_hudCrosshairNeedsPush = true;
@@ -2792,10 +2834,18 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     fsIn.markers = &tf2::native::main_internal::uiShellTimelineMarkers();
     fsOverlay = tf2::native::composeUiShellFullscreenOverlay(fsIn);
     if (observedEnt > 0 && (target.healthKnown || target.clipKnown || target.reserveAmmoKnown)) {
+      int vpX = 0, vpY = 0, vpW = timelineClientW, vpH = timelineClientH;
+      if (g_hudCrosshairViewport.right > g_hudCrosshairViewport.left
+          && g_hudCrosshairViewport.bottom > g_hudCrosshairViewport.top) {
+        vpX = static_cast<int>(g_hudCrosshairViewport.left);
+        vpY = static_cast<int>(g_hudCrosshairViewport.top);
+        vpW = static_cast<int>(g_hudCrosshairViewport.right - g_hudCrosshairViewport.left);
+        vpH = static_cast<int>(g_hudCrosshairViewport.bottom - g_hudCrosshairViewport.top);
+      }
       tf2::native::UiShellOverlayShape vitals;
       vitals.isText = true;
-      vitals.x = timelineClientW * 0.5f - 110.0f;
-      vitals.y = timelineClientH * 0.5f + 24.0f;
+      vitals.x = static_cast<float>(vpX) + static_cast<float>(vpW) * 0.5f - 110.0f;
+      vitals.y = static_cast<float>(vpY) + static_cast<float>(vpH) * 0.5f + 24.0f;
       vitals.w = vitals.maxWidth = 220.0f;
       vitals.h = 24.0f;
       vitals.pixelSize = 18.0f;
@@ -2809,6 +2859,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       vitals.text = hudVitalsLine(target, '-');
       key += "\nfullscreen-vitals:";
       key += vitals.text;
+      key += ':';
+      key += std::to_string(vpW);
       fsOverlay.shapes.push_back(std::move(vitals));
     }
     tf2::native::main_internal::uiShellSetFullscreenBarLayout(
