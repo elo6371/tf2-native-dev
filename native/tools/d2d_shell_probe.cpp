@@ -124,6 +124,17 @@ void checkLayout() {
     check(layout.progressBar.inside(layout.statusPanel), "progress inside the status panel");
     check(layout.anomalyPanel.inside(layout.rightColumn), "anomaly panel inside the right column");
     check(layout.footer.inside(layout.background), "footer inside the client");
+    // Task B: the launcher's "data / F8" control and its overlay.
+    check(layout.matchStatsButton.valid(), "launcher match-stats button has a rectangle");
+    check(layout.matchStatsButton.inside(layout.statusPanel),
+      "match-stats button sits inside the status card");
+    check(almostEqual(layout.matchStatsButton.x, 760.0f * scale, 0.01f)
+        && almostEqual(layout.matchStatsButton.y, 364.0f * scale, 0.01f)
+        && almostEqual(layout.matchStatsButton.w, 140.0f * scale, 0.01f)
+        && almostEqual(layout.matchStatsButton.h, 22.0f * scale, 0.01f),
+      "match-stats button keeps its DIP geometry");
+    check(layout.matchStatsPanel.inside(layout.background),
+      "match-stats overlay stays inside the launcher");
     check(layout.leftColumn.right() <= layout.rightColumn.x,
       "left and right columns do not overlap");
     check(layout.brand.bottom() <= layout.leftColumn.y,
@@ -1381,6 +1392,114 @@ void checkWorkspaceSplitterDrag() {
   DestroyWindow(window);
 }
 
+// Task B: the launcher exposes the workspace's match table behind a "data / F8"
+// control. This arm drives the runtime on a hidden window and reads matchStatsOpen()
+// back, so a dead button or a broken key handler reds the gate instead of shipping.
+void checkStartupMatchStatsToggle() {
+  const HINSTANCE instance = GetModuleHandleW(nullptr);
+  const wchar_t* className = L"TF2D2DShellProbeStatsWindow";
+  WNDCLASSW windowClass{};
+  windowClass.hInstance = instance;
+  windowClass.lpfnWndProc = smokeWindowProc;
+  windowClass.lpszClassName = className;
+  windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  if (!RegisterClassW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+    check(false, "match-stats window class registers");
+    return;
+  }
+  HWND window = CreateWindowExW(0, className, L"d2d-shell-probe-stats",
+    WS_POPUP, 0, 0, 940, 640, nullptr, nullptr, instance, nullptr);
+  if (!window) {
+    check(false, "match-stats window creates");
+    return;
+  }
+  static tf2::native::UiSnapshot statsSnapshot;
+  statsSnapshot = tf2::native::UiSnapshot{};
+  statsSnapshot.screen = tf2::native::UiScreen::ImportReview;
+  statsSnapshot.importStatus = tf2::native::ImportStatus::Complete;
+  statsSnapshot.demoPath = L"D:/demos/stats.dem";
+  statsSnapshot.recentDemos = {L"D:/demos/stats.dem"};
+  static tf2::native::DemoMatchStats stats;
+  stats = tf2::native::DemoMatchStats{};
+  stats.valid = true;
+  stats.kills = 7;
+  stats.redWins = 1;
+  RECT client{};
+  GetClientRect(window, &client);
+  statsSnapshot.clientWidth = static_cast<unsigned>(client.right);
+  statsSnapshot.clientHeight = static_cast<unsigned>(client.bottom);
+
+  tf2::native::D2dRuntimeCallbacks callbacks;
+  callbacks.user = nullptr;
+  callbacks.snapshot = [](void*) -> tf2::native::UiSnapshot { return statsSnapshot; };
+  callbacks.matchStats = [](void*) -> const tf2::native::DemoMatchStats* {
+    return &stats;
+  };
+  tf2::native::D2dShellRuntime runtime;
+  check(runtime.enable(callbacks, window), "match-stats runtime enables");
+  const unsigned dpi = GetDpiForWindow(window);
+  const float scale = (dpi >= 48u && dpi <= 768u)
+    ? static_cast<float>(dpi) / 96.0f : 1.0f;
+  const unsigned width = static_cast<unsigned>(client.right);
+  const unsigned height = static_cast<unsigned>(client.bottom);
+  const auto layout = tf2::native::computeStartupLayout(width, height, scale, 1u);
+  check(layout.valid && layout.matchStatsButton.valid(),
+    "match-stats arm lays out the launcher");
+  if (layout.valid) {
+    const auto& button = layout.matchStatsButton;
+    const LPARAM buttonPoint = MAKELPARAM(
+      static_cast<int>(button.x + button.w * 0.5f),
+      static_cast<int>(button.y + button.h * 0.5f));
+    check(runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, buttonPoint),
+      "pressing the match-stats button is consumed");
+    check(runtime.handleMessage(window, WM_LBUTTONUP, 0, buttonPoint),
+      "releasing the match-stats button is consumed");
+    check(runtime.matchStatsOpen(), "the match-stats button opens the table");
+    check(runtime.stage() == tf2::native::ShellStage::Startup,
+      "the match table opens over the launcher");
+    runtime.handleMessage(window, WM_KEYDOWN, VK_F8, 0);
+    check(!runtime.matchStatsOpen(), "F8 closes the match table");
+    runtime.handleMessage(window, WM_KEYDOWN, VK_F8, 0);
+    check(runtime.matchStatsOpen(), "F8 reopens the match table");
+    runtime.handleMessage(window, WM_KEYDOWN, VK_ESCAPE, 0);
+    check(!runtime.matchStatsOpen(), "Escape dismisses the match table");
+    check(runtime.stage() == tf2::native::ShellStage::Startup,
+      "dismissing the match table stays on the launcher");
+    runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, buttonPoint);
+    runtime.handleMessage(window, WM_LBUTTONUP, 0, buttonPoint);
+    const auto& footer = layout.footer;
+    const LPARAM footerPoint = MAKELPARAM(
+      static_cast<int>(footer.x + footer.w * 0.5f),
+      static_cast<int>(footer.y + footer.h * 0.5f));
+    runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, footerPoint);
+    runtime.handleMessage(window, WM_LBUTTONUP, 0, footerPoint);
+    check(runtime.matchStatsOpen(), "the open match table is modal on the launcher");
+  }
+
+  HWND bareWindow = CreateWindowExW(0, className, L"d2d-shell-probe-stats-bare",
+    WS_POPUP, 0, 0, 940, 640, nullptr, nullptr, instance, nullptr);
+  if (bareWindow) {
+    tf2::native::D2dRuntimeCallbacks bareCallbacks;
+    bareCallbacks.user = nullptr;
+    bareCallbacks.snapshot = [](void*) -> tf2::native::UiSnapshot { return statsSnapshot; };
+    tf2::native::D2dShellRuntime bare;
+    check(bare.enable(bareCallbacks, bareWindow), "bare match-stats runtime enables");
+    const auto bareLayout = tf2::native::computeStartupLayout(width, height, scale, 1u);
+    if (bareLayout.valid) {
+      const auto& button = bareLayout.matchStatsButton;
+      const LPARAM buttonPoint = MAKELPARAM(
+        static_cast<int>(button.x + button.w * 0.5f),
+        static_cast<int>(button.y + button.h * 0.5f));
+      bare.handleMessage(bareWindow, WM_LBUTTONDOWN, MK_LBUTTON, buttonPoint);
+      bare.handleMessage(bareWindow, WM_LBUTTONUP, 0, buttonPoint);
+      bare.handleMessage(bareWindow, WM_KEYDOWN, VK_F8, 0);
+      check(!bare.matchStatsOpen(), "the match table stays closed without stats");
+    }
+    DestroyWindow(bareWindow);
+  }
+  DestroyWindow(window);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1423,6 +1542,7 @@ int main(int argc, char** argv) {
     checkIntegrityAndStages();
     checkWorkspace();
     checkWorkspaceSplitterDrag();
+    checkStartupMatchStatsToggle();
     checkModeGating();
     if (g_failures == 0u) {
       std::cout << "SELFTEST=PASS checks=" << g_checks << "\n";

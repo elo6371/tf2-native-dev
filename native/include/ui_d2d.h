@@ -175,6 +175,10 @@ struct StartupLayout {
   UiRectF anomalyIntegrity;
   UiRectF anomalyList;
   std::vector<UiRectF> recentRows;
+  // Task B: the launcher's "data / F8" control and the overlay it opens. The
+  // overlay borrows the free area under the status card, above the progress bar.
+  UiRectF matchStatsButton;
+  UiRectF matchStatsPanel;
 };
 
 // recentCount is clamped to kStartupMaxRecent; the returned recentRows has one
@@ -611,6 +615,8 @@ public:
   // splitter drag. main.cpp reads this so its own layout copies agree with the
   // frame the runtime painted.
   float workspacePlayerPanelWidth() const;
+  // Task B: true while the launcher overlay is showing the match table.
+  bool matchStatsOpen() const;
 
 private:
   struct Impl;

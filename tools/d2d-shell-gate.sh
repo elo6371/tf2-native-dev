@@ -76,6 +76,19 @@ required=(
   "dragging left grows the player column"
   "the splitter tracks the cursor in DIPs"
   "the runtime width reaches the laid-out frame"
+  # Task B: the launcher's "data / F8" control and its overlay.
+  "launcher match-stats button has a rectangle"
+  "match-stats button sits inside the status card"
+  "match-stats button keeps its DIP geometry"
+  "match-stats overlay stays inside the launcher"
+  "pressing the match-stats button is consumed"
+  "releasing the match-stats button is consumed"
+  "the match-stats button opens the table"
+  "F8 closes the match table"
+  "F8 reopens the match table"
+  "Escape dismisses the match table"
+  "the open match table is modal on the launcher"
+  "the match table stays closed without stats"
 )
 missing=0
 for name in "${required[@]}"; do

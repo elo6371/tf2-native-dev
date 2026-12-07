@@ -239,6 +239,10 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
   layout.playDemoButton = place(origin, scale, 632.0f, 311.0f, 118.0f, 34.0f);
   layout.analyzeMatchButton = place(origin, scale, 760.0f, 311.0f, 140.0f, 34.0f);
   layout.anomalyPanel = place(origin, scale, 488.0f, 402.0f, 428.0f, 188.0f);
+  // Task B: the launcher's "data / F8" control sits under the button row, and the
+  // overlay it opens borrows the free area under the status card.
+  layout.matchStatsButton = place(origin, scale, 760.0f, 364.0f, 140.0f, 22.0f);
+  layout.matchStatsPanel = place(origin, scale, 24.0f, 96.0f, 892.0f, 494.0f);
   layout.anomalyTitle = place(origin, scale, 504.0f, 410.0f, 396.0f, 18.0f);
   layout.anomalySummary = place(origin, scale, 504.0f, 432.0f, 396.0f, 18.0f);
   for (int chip = 0; chip < 4; ++chip) {
@@ -272,6 +276,8 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
     && layout.analyzeDemoButton.inside(layout.statusPanel)
     && layout.playDemoButton.inside(layout.statusPanel)
     && layout.analyzeMatchButton.inside(layout.statusPanel)
+    && layout.matchStatsButton.inside(layout.statusPanel)
+    && layout.matchStatsPanel.inside(layout.background)
     && layout.anomalyPanel.inside(layout.rightColumn)
     && layout.anomalyTitle.inside(layout.anomalyPanel)
     && layout.anomalySummary.inside(layout.anomalyPanel)
@@ -1569,7 +1575,7 @@ struct D2dShellRuntime::Impl {
       const StartupInteraction& state, float scale,
       const std::vector<AnomalyRowView>& allRows,
       const std::vector<AnomalyRowView>& shownRows,
-      AnomalyFilter activeFilter, int scrollRows) const {
+      AnomalyFilter activeFilter, int scrollRows) {
     // Backdrop ------------------------------------------------------------
     fill(layout.background, UiPalette::Background);
 
@@ -1736,13 +1742,17 @@ struct D2dShellRuntime::Impl {
 
     fill(layout.anomalyPanel, UiPalette::Panel);
     const auto* stats = callbacks.matchStats ? callbacks.matchStats(callbacks.user) : nullptr;
-    if (stats) {
+    const bool statsReady = stats != nullptr && stats->valid;
+    if (statsReady) {
       const UiRectF matchLine{layout.analyzeMatchButton.x, layout.progressBar.bottom() + 8.0f * scale,
         layout.analyzeMatchButton.w, 18.0f * scale};
       text(FontSlot::Small, L"红 " + std::to_wstring(stats->redWins) + L" : "
         + std::to_wstring(stats->bluWins) + L" 蓝 · 击杀 " + std::to_wstring(stats->kills)
         + L" · " + std::to_wstring(stats->players.size()) + L" 人",
         matchLine, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_TRAILING);
+      fill(layout.matchStatsButton, matchStatsOpen ? UiPalette::Highlight : UiPalette::Line);
+      text(FontSlot::Small, L"数据 · F8", layout.matchStatsButton, UiPalette::Text,
+        DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     text(FontSlot::Label, L"异常列表", layout.anomalyTitle, UiPalette::Bad,
       DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -1837,6 +1847,12 @@ struct D2dShellRuntime::Impl {
       UiRectF{layout.footer.x + layout.footer.w * 0.62f, layout.footer.y,
         layout.footer.w * 0.38f, 16.0f * scale},
       UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+  // Task B: F8 (or the button) flips the same table the workspace draws into the
+  // launcher, over the panels below the status card.
+  if (statsReady && matchStatsOpen) {
+    drawMatchStats(layout.matchStatsPanel, scale, *stats);
+  }
   }
 
   // The five tracks, the banner and the player column are composed by
@@ -1916,11 +1932,29 @@ struct D2dShellRuntime::Impl {
       DWRITE_TEXT_ALIGNMENT_CENTER);
   }
 
-  void drawMatchStats(const WorkspaceLayout& layout, const DemoMatchStats& stats) {
-    const float scale = layout.scale;
+  // Task B: how far the match table can scroll inside a host rectangle. The
+  // workspace panel and the launcher overlay share table metrics, so both the wheel
+  // handler and drawMatchStats ask this one function.
+  std::size_t matchStatsMaxScroll(const UiRectF& host, float scale,
+      const DemoMatchStats& stats) {
     const float margin = 16.0f * scale;
-    const UiRectF panel{layout.viewport.x + margin, layout.viewport.y + margin,
-      layout.viewport.w - margin * 2.0f, layout.viewport.h - margin * 2.0f};
+    const UiRectF panel{host.x + margin, host.y + margin, host.w - margin * 2.0f,
+      host.h - margin * 2.0f};
+    const float tableY = panel.y + 7.0f * scale + 22.0f * scale + 7.0f * scale;
+    const float rowHeight = 23.0f * scale;
+    const int visible = static_cast<int>((panel.bottom() - margin - tableY) / rowHeight) - 1;
+    if (visible <= 0) return 0;
+    const std::size_t count = stats.players.size();
+    return count > static_cast<std::size_t>(visible)
+      ? count - static_cast<std::size_t>(visible) : 0;
+  }
+
+  // Task B: draw the table into any host rectangle, so the workspace viewport and
+  // the launcher overlay share one implementation.
+  void drawMatchStats(const UiRectF& host, float scale, const DemoMatchStats& stats) {
+    const float margin = 16.0f * scale;
+    const UiRectF panel{host.x + margin, host.y + margin, host.w - margin * 2.0f,
+      host.h - margin * 2.0f};
     if (!panel.valid()) return;
     fill(panel, UiPalette::Panel);
     stroke(panel, UiPalette::Line, 1.0f, false);
@@ -1945,7 +1979,7 @@ struct D2dShellRuntime::Impl {
     cells(tableY, {L"玩家", L"击杀", L"助攻", L"死亡", L"伤害", L"承伤", L"治疗"}, UiPalette::Muted);
     const auto visible = static_cast<std::size_t>((std::max)(0.0f,
       std::floor((panel.bottom() - margin - tableY) / rowHeight) - 1.0f));
-    const std::size_t maxScroll = stats.players.size() > visible ? stats.players.size() - visible : 0;
+    const std::size_t maxScroll = matchStatsMaxScroll(host, scale, stats);
     const auto first = (std::min)(static_cast<std::size_t>(matchStatsScroll), maxScroll);
     matchStatsScroll = static_cast<int>(first);
     for (std::size_t offset = 0; offset < visible && first + offset < stats.players.size(); ++offset) {
@@ -2008,7 +2042,7 @@ struct D2dShellRuntime::Impl {
     if (const auto* stats = callbacks.matchStats ? callbacks.matchStats(callbacks.user) : nullptr) {
       fill(layout.matchStatsButton, matchStatsOpen ? UiPalette::Highlight : UiPalette::Line);
       text(FontSlot::Small, L"数据 · F8", layout.matchStatsButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
-      if (matchStatsOpen) drawMatchStats(layout, *stats);
+      if (matchStatsOpen) drawMatchStats(layout.viewport, layout.scale, *stats);
     }
     if (layout.anomalyPanel.valid()) {
       const float scale = layout.scale;
@@ -2264,6 +2298,10 @@ unsigned D2dShellRuntime::drawErrorCount() const {
 
 float D2dShellRuntime::workspacePlayerPanelWidth() const {
   return impl_ ? impl_->playerPanelWidthDip : kWorkspacePlayerPanelWidth;
+}
+
+bool D2dShellRuntime::matchStatsOpen() const {
+  return impl_ && impl_->matchStatsOpen;
 }
 
 void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*context*/,
@@ -2614,8 +2652,17 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
   };
   const bool analyzeAvailable = view.canAnalyzeDemo && impl_->callbacks.analyzeDemo;
   const bool playAvailable = view.canPlayDemo && impl_->callbacks.playDemo;
+  // Task B: the launcher can only offer the match table once the timeline
+  // produced a valid summary for the loaded demo.
+  const DemoMatchStats* const matchStats =
+    impl_->callbacks.matchStats ? impl_->callbacks.matchStats(impl_->callbacks.user) : nullptr;
+  const bool hasMatch = matchStats != nullptr && matchStats->valid;
+  if (!hasMatch) impl_->matchStatsOpen = false;
   const auto enterWorkspace = [&]() {
     if (!playAvailable || !impl_->callbacks.playDemo(impl_->callbacks.user)) return false;
+    // Task B: entering the workspace always drops the launcher overlay.
+    impl_->matchStatsOpen = false;
+    impl_->matchStatsScroll = 0;
     impl_->stage = nextShellStage(impl_->stage, ShellEvent::SessionOpen);
     impl_->launcherPinned = false;
     impl_->interaction = StartupInteraction{};
@@ -2665,6 +2712,20 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     case WM_MOUSEWHEEL: {
       POINT point{ static_cast<LONG>(static_cast<short>(LOWORD(lParam))),
         static_cast<LONG>(static_cast<short>(HIWORD(lParam))) };
+      // Task B: while the match table is open it is modal for wheel input.
+      if (hasMatch && impl_->matchStatsOpen) {
+        const int notches = GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
+        const std::size_t maxScroll =
+          impl_->matchStatsMaxScroll(layout.matchStatsPanel, layout.scale, *matchStats);
+        const int step = notches > 0 ? 3 : (notches < 0 ? -3 : 0);
+        const int next =
+          std::clamp(impl_->matchStatsScroll - step, 0, static_cast<int>(maxScroll));
+        if (next != impl_->matchStatsScroll) {
+          impl_->matchStatsScroll = next;
+          InvalidateRect(window, nullptr, FALSE);
+        }
+        return true;
+      }
       ScreenToClient(window, &point);
       if (!layout.anomalyPanel.contains(static_cast<float>(point.x),
             static_cast<float>(point.y))) {
@@ -2719,6 +2780,14 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       impl_->interaction.pressFilter = -1;
       ReleaseCapture();
       InvalidateRect(window, nullptr, FALSE);
+      // Task B: the "data / F8" button and its overlay are modal for the launcher.
+      if (hasMatch && layout.matchStatsButton.contains(x, y)) {
+        impl_->matchStatsOpen = !impl_->matchStatsOpen;
+        impl_->matchStatsScroll = 0;
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
+      if (impl_->matchStatsOpen) return true;
       if (pressedAnalyzeDemo && layout.analyzeDemoButton.contains(x, y) && analyzeAvailable) {
         impl_->callbacks.analyzeDemo(impl_->callbacks.user, view.selectedRecent);
         return true;
@@ -2751,6 +2820,8 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
           impl_->stage = nextShellStage(impl_->stage, ShellEvent::ActivateRow);
           impl_->launcherPinned = false;
           impl_->interaction = StartupInteraction{};
+          impl_->matchStatsOpen = false;
+          impl_->matchStatsScroll = 0;
         }
         return true;
       }
@@ -2782,7 +2853,23 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       if (wParam == VK_SPACE || wParam == 'P') return true;
       const bool repeat = (lParam & (1u << 30)) != 0u;
       if (repeat) return false;
+      // Task B: F8 toggles the launcher's match table; without stats it is inert.
+      if (wParam == VK_F8) {
+        if (hasMatch) {
+          impl_->matchStatsOpen = !impl_->matchStatsOpen;
+          impl_->matchStatsScroll = 0;
+          InvalidateRect(window, nullptr, FALSE);
+        }
+        return true;
+      }
       if (wParam == VK_ESCAPE) {
+        // Task B: Escape first dismisses the match table, then leaves the launcher.
+        if (impl_->matchStatsOpen) {
+          impl_->matchStatsOpen = false;
+          impl_->matchStatsScroll = 0;
+          InvalidateRect(window, nullptr, FALSE);
+          return true;
+        }
         const bool importing = snapshot.importStatus == ImportStatus::ReadingHeader
           || snapshot.importStatus == ImportStatus::Indexing
           || snapshot.importStatus == ImportStatus::CancelRequested;
