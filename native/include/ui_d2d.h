@@ -125,6 +125,13 @@ struct UiRectF {
 // DPI scale, like every other rect here.
 inline constexpr float kTimelineReviewBarGap = 4.0f;
 inline constexpr float kWorkspacePlayerPanelWidth = 260.0f;
+// Task A (owner 2026-12-07): the player column can be dragged wider by its left
+// edge. The width lives in DIPs and is clamped between these floors so the
+// picture never vanishes: 200 DIP still shows a player row, and the viewport
+// keeps at least 320 DIP even on a narrow client. The old 0.35*width cap made
+// the panel 329 px on a 940 px client, so dragging right had no room at all.
+inline constexpr float kWorkspacePlayerPanelMinWidth = 200.0f;
+inline constexpr float kWorkspaceViewportMinWidth = 320.0f;
 inline constexpr float kWorkspacePlayerPanelMaxHeight = 420.0f;
 inline constexpr float kWorkspacePlayerListTop = 30.0f;
 inline constexpr float kWorkspacePlayerRowHeight = 22.0f;
@@ -367,8 +374,13 @@ struct WorkspaceLayout {
 // The workspace frame: one top bar over the existing D3D playback surface, the
 // player column on the right, and (when the client is tall enough) the review
 // banner over the five tracks at the bottom. Every rect is inside the client.
+// playerPanelWidth is the live DIP width owned by D2dShellRuntime (the player
+// column splitter); it is clamped so the viewport keeps kWorkspaceViewportMinWidth
+// and the panel keeps kWorkspacePlayerPanelMinWidth. Callers that never drag
+// pass nothing and get the historical default.
 WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeight,
-    float dpiScale, bool analysisVisible = true);
+    float dpiScale, bool analysisVisible = true,
+    float playerPanelWidth = kWorkspacePlayerPanelWidth);
 
 // ---------------------------------------------------------------------------
 // Step 4: the workspace data, and the geometry composed from it.
@@ -467,6 +479,7 @@ enum class D2dWorkspaceHitKind {
   DamageModeButton,
   ReviewStart,
   AnomalyRow,
+  PanelSplitter,  // the draggable edge between the viewport and the player column
 };
 
 struct D2dWorkspaceHit {
@@ -594,6 +607,10 @@ public:
   std::wstring lastError() const;
   unsigned frameCount() const;
   unsigned drawErrorCount() const;
+  // Task A: the live DIP width of the workspace player column, as owned by the
+  // splitter drag. main.cpp reads this so its own layout copies agree with the
+  // frame the runtime painted.
+  float workspacePlayerPanelWidth() const;
 
 private:
   struct Impl;

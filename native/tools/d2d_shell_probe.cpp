@@ -49,6 +49,10 @@ void check(bool ok, const char* what) {
   if (!ok) {
     ++g_failures;
     std::cerr << "FAIL " << what << "\n";
+  } else {
+    // Every passing assertion is a greppable line: tools/d2d-shell-gate.sh
+    // fails the arm when a new assertion silently stops running.
+    std::cout << "PASS " << what << "\n";
   }
 }
 
@@ -600,6 +604,29 @@ void checkWorkspace() {
     const unsigned height = static_cast<unsigned>(std::ceil(640.0f * scale));
     const auto layout = tf2::native::computeWorkspaceLayout(width, height, scale);
     check(layout.valid, "workspace layout is valid at every DPI");
+    // Task A: the player column is resizable and its width is clamped in DIPs.
+    check(almostEqual(layout.playerPanel.w, tf2::native::kWorkspacePlayerPanelWidth * scale),
+      "player column defaults to the historical width at every DPI");
+    check(almostEqual(layout.viewport.w + layout.playerPanel.w, static_cast<float>(width)),
+      "viewport plus player column cover the client width");
+    check(almostEqual(layout.playerPanel.x, layout.viewport.right()),
+      "player column starts at the viewport's right edge");
+    const auto widePanel = tf2::native::computeWorkspaceLayout(width, height, scale, true, 400.0f);
+    check(widePanel.valid && almostEqual(widePanel.playerPanel.w, 400.0f * scale)
+        && almostEqual(widePanel.playerPanel.x, widePanel.viewport.right())
+        && almostEqual(widePanel.viewport.w + widePanel.playerPanel.w, static_cast<float>(width)),
+      "a requested 400 DIP player width is honoured and keeps the viewport adjacent");
+    const auto narrowPanel = tf2::native::computeWorkspaceLayout(width, height, scale, true, 100.0f);
+    check(narrowPanel.valid
+        && almostEqual(narrowPanel.playerPanel.w,
+          tf2::native::kWorkspacePlayerPanelMinWidth * scale),
+      "player width clamps up to the panel floor");
+    const auto hugePanel = tf2::native::computeWorkspaceLayout(width, height, scale, true, 900.0f);
+    check(hugePanel.valid
+        && almostEqual(hugePanel.playerPanel.w,
+          static_cast<float>(width) - tf2::native::kWorkspaceViewportMinWidth * scale)
+        && hugePanel.viewport.w >= tf2::native::kWorkspaceViewportMinWidth * scale - 0.01f,
+      "player width clamps down to the viewport floor");
     // The band under the bar: the strip keeps its own height, the banner sits
     // above it, and neither may reach into the bar or off the client.
     check(layout.strip.valid(), "the track strip has a band at every DPI");
@@ -1256,6 +1283,104 @@ std::wstring defaultTfRoot() {
     ? candidate.wstring() : std::wstring();
 }
 
+// Task A: the player-column splitter must be a real drag, not a one-shot click.
+// This arm drives the runtime's own state machine on a hidden window and reads
+// the width back through the public accessor.
+void checkWorkspaceSplitterDrag() {
+  const HINSTANCE instance = GetModuleHandleW(nullptr);
+  const wchar_t* className = L"TF2D2DShellProbeDragWindow";
+  WNDCLASSW windowClass{};
+  windowClass.hInstance = instance;
+  windowClass.lpfnWndProc = smokeWindowProc;
+  windowClass.lpszClassName = className;
+  windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  if (!RegisterClassW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+    check(false, "splitter drag window class registers");
+    return;
+  }
+  HWND window = CreateWindowExW(0, className, L"d2d-shell-probe-drag",
+    WS_POPUP, 0, 0, 940, 640, nullptr, nullptr, instance, nullptr);
+  if (!window) {
+    check(false, "splitter drag window creates");
+    return;
+  }
+  static tf2::native::UiSnapshot dragSnapshot;
+  dragSnapshot = tf2::native::UiSnapshot{};
+  dragSnapshot.screen = tf2::native::UiScreen::ImportReview;
+  dragSnapshot.importStatus = tf2::native::ImportStatus::Complete;
+  dragSnapshot.demoPath = L"D:/demos/drag.dem";
+  dragSnapshot.recentDemos = {L"D:/demos/drag.dem"};
+  RECT client{};
+  GetClientRect(window, &client);
+  dragSnapshot.clientWidth = static_cast<unsigned>(client.right);
+  dragSnapshot.clientHeight = static_cast<unsigned>(client.bottom);
+
+  tf2::native::D2dRuntimeCallbacks callbacks;
+  callbacks.user = nullptr;
+  callbacks.snapshot = [](void*) -> tf2::native::UiSnapshot { return dragSnapshot; };
+  callbacks.playDemo = [](void*) {
+    if (dragSnapshot.screen == tf2::native::UiScreen::Opening) return false;
+    dragSnapshot.screen = tf2::native::UiScreen::Player;
+    return true;
+  };
+  tf2::native::D2dShellRuntime runtime;
+  check(runtime.enable(callbacks, window), "splitter drag runtime enables");
+  const unsigned dpi = GetDpiForWindow(window);
+  const float scale = (dpi >= 48u && dpi <= 768u)
+    ? static_cast<float>(dpi) / 96.0f : 1.0f;
+  const unsigned width = static_cast<unsigned>(client.right);
+  const unsigned height = static_cast<unsigned>(client.bottom);
+  const auto startLayout = tf2::native::computeStartupLayout(width, height, scale,
+    dragSnapshot.recentDemos.size());
+  check(startLayout.valid, "splitter drag arm lays out the launcher");
+  if (startLayout.valid) {
+    const auto& play = startLayout.playDemoButton;
+    const LPARAM playPoint = MAKELPARAM(static_cast<int>(play.x + play.w * 0.5f),
+      static_cast<int>(play.y + play.h * 0.5f));
+    runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, playPoint);
+    runtime.handleMessage(window, WM_LBUTTONUP, 0, playPoint);
+  }
+  check(runtime.stage() == tf2::native::ShellStage::Workspace,
+    "splitter drag arm reaches the workspace");
+  if (runtime.stage() != tf2::native::ShellStage::Workspace) {
+    DestroyWindow(window);
+    return;
+  }
+  const auto layout = tf2::native::computeWorkspaceLayout(width, height, scale);
+  check(layout.valid && layout.playerPanel.valid(),
+    "splitter drag arm has a player column");
+  if (!layout.playerPanel.valid()) {
+    DestroyWindow(window);
+    return;
+  }
+  check(almostEqual(runtime.workspacePlayerPanelWidth(),
+    tf2::native::kWorkspacePlayerPanelWidth),
+    "the player column starts at the historical width");
+  const int splitterX = static_cast<int>(layout.playerPanel.x);
+  const int dragY = static_cast<int>(layout.playerPanel.y + 40.0f * scale);
+  check(runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON,
+    MAKELPARAM(splitterX, dragY)), "pressing the splitter is consumed");
+  const int movedX = splitterX - static_cast<int>(40.0f * scale);
+  const LPARAM movePoint = MAKELPARAM(movedX, dragY);
+  check(runtime.handleMessage(window, WM_MOUSEMOVE, MK_LBUTTON, movePoint),
+    "dragging the splitter is consumed");
+  check(runtime.handleMessage(window, WM_LBUTTONUP, 0, movePoint),
+    "releasing the splitter is consumed");
+  const float grown = runtime.workspacePlayerPanelWidth();
+  check(grown > tf2::native::kWorkspacePlayerPanelWidth + 1.0f,
+    "dragging left grows the player column");
+  check(almostEqual(grown, tf2::native::kWorkspacePlayerPanelWidth + 40.0f / scale, 2.5f),
+    "the splitter tracks the cursor in DIPs");
+  const auto grownLayout = tf2::native::computeWorkspaceLayout(width, height, scale,
+    true, grown);
+  check(grownLayout.valid
+      && almostEqual(grownLayout.playerPanel.w, grown * scale, 2.5f)
+      && almostEqual(grownLayout.viewport.w + grownLayout.playerPanel.w,
+        static_cast<float>(width)),
+    "the runtime width reaches the laid-out frame");
+  DestroyWindow(window);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1297,6 +1422,7 @@ int main(int argc, char** argv) {
     checkAnomalyPanelLayout();
     checkIntegrityAndStages();
     checkWorkspace();
+    checkWorkspaceSplitterDrag();
     checkModeGating();
     if (g_failures == 0u) {
       std::cout << "SELFTEST=PASS checks=" << g_checks << "\n";

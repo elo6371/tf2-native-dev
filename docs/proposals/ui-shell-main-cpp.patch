@@ -1,0 +1,33 @@
+diff --git a/native/src/main.cpp b/native/src/main.cpp
+--- a/native/src/main.cpp
++++ b/native/src/main.cpp
+@@ -3982,7 +3982,8 @@
+     if (GetClientRect(window, &client)) {
+       const auto layout = tf2::native::computeWorkspaceLayout(
+         static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
+-        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis);
++        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis,
++        g_d2dRuntime.workspacePlayerPanelWidth());
+       const float x = static_cast<float>(static_cast<short>(LOWORD(lParam)));
+       const float y = static_cast<float>(static_cast<short>(HIWORD(lParam)));
+       if (layout.viewport.valid()) {
+@@ -4020,7 +4021,8 @@
+     if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
+       const auto layout = tf2::native::computeWorkspaceLayout(
+         static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
+-        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis);
++        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis,
++        g_d2dRuntime.workspacePlayerPanelWidth());
+       POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+       if (message == WM_MOUSEWHEEL) ScreenToClient(window, &point);
+       const bool capturedRelease = (message == WM_RBUTTONUP || message == WM_LBUTTONUP)
+@@ -23115,7 +23117,8 @@
+         if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
+           const auto layout = tf2::native::computeWorkspaceLayout(
+             static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
+-            static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis);
++            static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis,
++            g_d2dRuntime.workspacePlayerPanelWidth());
+           hudViewport = {static_cast<LONG>(layout.viewport.x), static_cast<LONG>(layout.viewport.y),
+             static_cast<LONG>(layout.viewport.right()), static_cast<LONG>(layout.viewport.bottom())};
+         }
