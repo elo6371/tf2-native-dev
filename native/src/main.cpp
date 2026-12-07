@@ -17228,8 +17228,14 @@ bool outlineVertexExtent = false;
       // without --gameplay-fx. The drawing paths that consume it stay behind
       // their own switch, so a plain broadcast run changes no pixels but the
       // overlay's own.
+      // §19.3: the gesture layer needs this reading too, for the minigun
+      // spin-up state. The reading only inspects entities, and every draw path
+      // below stays behind its own switch, so a plain gesture-on run changes no
+      // pixels.
+      const bool gestureNeedsFxReading = tf2::native::main_internal::g_cliGestureLayer;
       if (tf2::native::main_internal::g_cliGameplayFx
-          || tf2::native::main_internal::hudBroadcastEnabled()) {
+          || tf2::native::main_internal::hudBroadcastEnabled()
+          || gestureNeedsFxReading) {
         if (sceneTickResolved) {
           g_gameplayFxReading = tf2::native::readGameplayFx(currentEntityStates, demoNetworkSummary, sceneTick,
             static_cast<tf2::native::FxUberSource>(tf2::native::main_internal::g_cliGameplayFxUberSource));
@@ -17238,7 +17244,10 @@ bool outlineVertexExtent = false;
           g_gameplayFxReading = tf2::native::GameplayFxReading{};
           g_gameplayFxReadingValid = false;
         }
-        gameplayFxTraceReading();
+        if (tf2::native::main_internal::g_cliGameplayFx
+            || tf2::native::main_internal::hudBroadcastEnabled()) {
+          gameplayFxTraceReading();
+        }
       }
       tf2::native::DemoViewSample observerView;
       // T34: the eye this scene tick resolved, in map units, read from the
@@ -20197,6 +20206,17 @@ bool outlineVertexExtent = false;
                     // and the event still routes to the same slot.
                     gestureContext.swimming = gestureSignals.hasFlags
                       && (gestureSignals.flags & 0x20) != 0;
+                    // §19.3: the minigun spin-up is a STATE, not an event. The
+                    // reading already resolved the networked m_iWeaponState and
+                    // attributed it to this body ([S] tf_weapon_minigun.h:27-35,
+                    // tf_weapon_minigun.cpp:51), so the context field that was
+                    // declared for this branch takes it from there.
+                    {
+                      const tf2::native::FxPlayer* gesturePlayer = g_gameplayFxReadingValid
+                        ? g_gameplayFxReading.player(instance.entityIndex) : nullptr;
+                      gestureContext.minigun = gesturePlayer != nullptr
+                        && gesturePlayer->minigunWindup;
+                    }
                     const auto gestureClipFor = [&](tf2::native::GestureActivity activity,
                         tf2::native::GestureStance stance) {
                       tf2::native::GestureClipInfo info;
@@ -20297,6 +20317,19 @@ bool outlineVertexExtent = false;
                         static_cast<std::int32_t>(gestureEvent.event), gestureContext,
                         gestureClipFor(gestureIntent.activity, gestureIntent.stance));
                       ++runtime.gestureEventCursor;
+                    }
+                    // §19.3: hold the windup while the state reports it. The
+                    // minigun dispatches ATTACK_PRE once at spin-up start
+                    // ([S] tf_weapon_minigun.cpp:276) and m_iWeaponState stays
+                    // AC_STATE_STARTFIRING until the barrel is hot; the feed
+                    // restarts the spoolup clip when its 16-frame cycle ends so
+                    // the pose survives a windup longer than one clip. For every
+                    // other body it is a no-op.
+                    if (gestureContext.minigun) {
+                      tf2::native::applyGestureWindup(runtime.gesture, resolvedSceneTick,
+                        gestureContext,
+                        gestureClipFor(tf2::native::GestureActivity::AttackPre,
+                          gestureContext.stance()));
                     }
                     runtime.gestureLastTick = resolvedSceneTick;
                     runtime.gestureHasLastTick = true;
