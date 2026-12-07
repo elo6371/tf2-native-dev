@@ -207,7 +207,12 @@ m6=$(mutate_and_run crouch_filter 's#  return sequenceLabelHasToken(label, "stan
 # standing body keeps the crouch windup the needle chose and the pre-fire
 # assertions go red. The mutated body still references both locals (/W4 /WX).
 m7=$(mutate_and_run prefire_stance 's#  return crouched ? crouching : standing;#  (void)crouched; (void)standing; (void)crouching; return true;#' "$MATCH_HEADER")
-for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4" "crouch_score:$m5" "crouch_filter:$m6" "prefire_stance:$m7"; do
+# M8 (\u00a719.3): the windup feed ignores the minigun flag, so any body whose weapon
+# is not a minigun starts holding the spoolup clip. The selftest's default-behaviour
+# assertion ("a body that is not winding up is a no-op") goes red; the mutated body
+# stays reachable and still references both parameters (/W4 /WX).
+m8=$(mutate_and_run windup_gate 's#  if (!context.minigun) return outcome;#  if (!context.minigun \&\& clip.durationTicks < 0) return outcome;#' "$HEADER")
+for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4" "crouch_score:$m5" "crouch_filter:$m6" "prefire_stance:$m7" "windup_gate:$m8"; do
   name=${pair%%:*}; rc=${pair#*:}
   # A build failure is not a red reading: mutate_and_run returns 2 (and writes
   # its note to stderr), so only a numeric rc that is neither 0 nor 2 counts.

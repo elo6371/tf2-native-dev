@@ -3211,6 +3211,237 @@ int gestureReplay(int argc, char** argv) {
   return 0;
 }
 
+// --windup-census answers ONE question the windup work depends on: does this
+// demo actually carry the minigun spin-up, in both forms it can take?
+//
+// The animation event is a moment. The server dispatches
+// PLAYERANIMEVENT_ATTACK_PRE once from WindUp() ([S] tf_weapon_minigun.cpp:276;
+// the wire value is 23, native/include/animation_gesture.h:101), so a census
+// can list the exact ticks it fired on.
+//
+// The state is a property. m_iWeaponState == AC_STATE_STARTFIRING (1) persists
+// for the whole spin-up ([S] tf_weapon_minigun.h:27-35; networked per
+// tf_weapon_minigun.cpp:51), but a consumer can only read it from a checkpoint
+// the entity query resolves, and those are archived and thinned
+// (native/include/demo_header.h:403-410). This mode therefore prints both the
+// event rows and every archived/live checkpoint row that holds state 1, each
+// with the tick range it stays visible for, so a capture can be aimed at a tick
+// where the consumer really sees the windup.
+//
+// The mode is opt-in: without --windup-census the probe prints exactly what it
+// printed before.
+int windupCensus(int argc, char** argv) {
+  using namespace tf2::native;
+  std::string demoPath;
+  long printLimit = 40;
+  for (int i = 1; i < argc; ++i) {
+    const std::string argument = argv[i];
+    if (argument == "--windup-census") continue;
+    if (argument == "--demo" && i + 1 < argc) { demoPath = argv[++i]; continue; }
+    if (argument == "--windup-limit" && i + 1 < argc) {
+      printLimit = std::strtol(argv[++i], nullptr, 10);
+      continue;
+    }
+    return failPlayerAnimation("windup-census-argument", argument);
+  }
+  if (demoPath.empty()) return failPlayerAnimation("demo-missing-argument", "");
+  if (printLimit < 0 || printLimit > 200000) {
+    return failPlayerAnimation("windup-census-limit", std::to_string(printLimit));
+  }
+  const std::size_t limit = static_cast<std::size_t>(printLimit);
+
+  DemoHeader header;
+  if (!parseDemoHeaderFile(std::filesystem::path(demoPath), header)) {
+    return failPlayerAnimation("demo-unreadable", demoPath);
+  }
+  DemoIndex index;
+  if (!indexDemoFile(std::filesystem::path(demoPath), header, index)) {
+    return failPlayerAnimation("demo-index-failed", demoPath);
+  }
+  DemoNetworkSummary summary;
+  summary.networkProtocol = header.networkProtocol;
+  if (!scanKnownDemoMessages(std::filesystem::path(demoPath), index, summary)) {
+    return failPlayerAnimation("demo-scan-failed", demoPath);
+  }
+
+  const std::size_t classCount = summary.serverClassNames.size();
+  const auto className = [&summary, classCount](std::int32_t classId) -> const char* {
+    if (classId < 0 || static_cast<std::size_t>(classId) >= classCount) return "";
+    return summary.serverClassNames[static_cast<std::size_t>(classId)].c_str();
+  };
+  // Property names arrive bare or DataTable-qualified ("DT_TFMinigun.m_..."), so
+  // the match is exact-or-dot-suffix, the same rule readInt uses
+  // (native/src/gameplay_effects.cpp:19-39).
+  const auto propertyInt = [](const EntityState& state, const char* key, std::int64_t& out) -> bool {
+    const std::size_t keyLength = std::strlen(key);
+    for (const auto& entry : state.properties) {
+      const std::string& name = entry.first;
+      bool matches = name.size() == keyLength && name.compare(0, keyLength, key) == 0;
+      if (!matches && name.size() > keyLength + 1) {
+        matches = name.compare(name.size() - keyLength, keyLength, key) == 0
+          && name[name.size() - keyLength - 1] == '.';
+      }
+      if (!matches) continue;
+      const EntityPropertyValue& value = entry.second;
+      if (value.type == SendPropType::Int) { out = value.intValue; return true; }
+      if (value.type == SendPropType::Float && std::isfinite(value.x)) {
+        out = static_cast<std::int64_t>(value.x);
+        return true;
+      }
+      return false;
+    }
+    return false;
+  };
+  // m_vecOrigin and m_angEyeAngles are Vector props in a demo snapshot.
+  const auto propertyVec3 = [](const EntityState& state, const char* key,
+      float (&out)[3]) -> bool {
+    const std::size_t keyLength = std::strlen(key);
+    for (const auto& entry : state.properties) {
+      const std::string& name = entry.first;
+      bool matches = name.size() == keyLength && name.compare(0, keyLength, key) == 0;
+      if (!matches && name.size() > keyLength + 1) {
+        matches = name.compare(name.size() - keyLength, keyLength, key) == 0
+          && name[name.size() - keyLength - 1] == '.';
+      }
+      if (!matches) continue;
+      const EntityPropertyValue& value = entry.second;
+      if (value.type != SendPropType::Vector && value.type != SendPropType::VectorXY) {
+        return false;
+      }
+      out[0] = value.x;
+      out[1] = value.y;
+      out[2] = value.type == SendPropType::Vector ? value.z : 0.0f;
+      return true;
+    }
+    return false;
+  };
+
+  // 1) the event form: PLAYERANIMEVENT_ATTACK_PRE (23) rows.
+  std::map<std::int32_t, std::size_t> attackPreByEntity;
+  std::size_t attackPreRows = 0, attackPrePrinted = 0;
+  for (const auto& event : summary.tempEntityEvents) {
+    if (event.className != "CTEPlayerAnimEvent" || !event.hasPlayer || !event.hasEvent) continue;
+    if (event.event != 23) continue;
+    const std::int32_t entity = static_cast<std::int32_t>(
+      static_cast<std::uint32_t>(event.player) & 0x7ffu);
+    if (entity == 0 || entity == 0x7ff) continue;
+    ++attackPreRows;
+    ++attackPreByEntity[entity];
+    if (attackPrePrinted < limit) {
+      std::printf("windup-event23 tick=%d entity=%d\n", event.tick, entity);
+      ++attackPrePrinted;
+    }
+  }
+
+  // 2) the state form: every checkpoint the query can resolve, in tick order.
+  struct CensusCheckpoint {
+    std::int32_t tick = 0;
+    const std::vector<EntityState>* states = nullptr;
+  };
+  std::vector<CensusCheckpoint> checkpoints;
+  checkpoints.reserve(summary.entityHistoryArchive.size()
+    + summary.entityHistoryCheckpoints.size());
+  for (const auto& checkpoint : summary.entityHistoryArchive) {
+    checkpoints.push_back({checkpoint.tick, &checkpoint.states});
+  }
+  const std::size_t archiveRows = checkpoints.size();
+  for (const auto& checkpoint : summary.entityHistoryCheckpoints) {
+    checkpoints.push_back({checkpoint.tick, &checkpoint.states});
+  }
+  std::stable_sort(checkpoints.begin(), checkpoints.end(),
+    [](const CensusCheckpoint& left, const CensusCheckpoint& right) {
+      return left.tick < right.tick;
+    });
+  std::vector<CensusCheckpoint> rows;
+  rows.reserve(checkpoints.size());
+  for (const auto& checkpoint : checkpoints) {
+    if (!rows.empty() && rows.back().tick == checkpoint.tick) continue;
+    rows.push_back(checkpoint);
+  }
+
+  std::map<std::int64_t, std::size_t> stateCounts;
+  std::vector<std::int64_t> windingOwners;
+  std::size_t minigunRows = 0, minigunCheckpoints = 0, windingRows = 0, windingPrinted = 0;
+  std::int32_t firstCheckpoint = -1, lastCheckpoint = -1;
+  for (std::size_t row = 0; row < rows.size(); ++row) {
+    const CensusCheckpoint& checkpoint = rows[row];
+    if (firstCheckpoint < 0) firstCheckpoint = checkpoint.tick;
+    lastCheckpoint = checkpoint.tick;
+    bool foundMinigun = false;
+    const std::int32_t windowEnd = row + 1 < rows.size() ? rows[row + 1].tick : checkpoint.tick;
+    for (std::size_t slot = 0; slot < checkpoint.states->size(); ++slot) {
+      const EntityState& state = (*checkpoint.states)[slot];
+      if (std::strcmp(className(state.classId), "CTFMinigun") != 0) continue;
+      std::int64_t weaponState = 0;
+      if (!propertyInt(state, "m_iWeaponState", weaponState)) continue;
+      foundMinigun = true;
+      ++minigunRows;
+      ++stateCounts[weaponState];
+      if (weaponState != 1) continue;
+      ++windingRows;
+      std::int64_t handle = 0;
+      std::int64_t owner = -1;
+      if (propertyInt(state, "m_hOwnerEntity", handle) || propertyInt(state, "m_hOwner", handle)) {
+        owner = static_cast<std::int32_t>(static_cast<std::uint32_t>(handle) & 0x7ffu);
+      }
+      if (owner >= 0) {
+        bool known = false;
+        for (const std::int64_t existing : windingOwners) {
+          if (existing == owner) { known = true; break; }
+        }
+        if (!known) windingOwners.push_back(owner);
+      }
+      // The owner's origin and eye yaw, so a product capture can aim a free
+      // camera at the body. A checkpoint's states vector is indexed by entity,
+      // the same indexing the product's snapshot uses.
+      float origin[3]{};
+      float eyeYaw = 0.0f;
+      bool hasOrigin = false, hasEyeYaw = false;
+      if (owner >= 0 && static_cast<std::size_t>(owner) < checkpoint.states->size()) {
+        const EntityState& ownerState =
+          (*checkpoint.states)[static_cast<std::size_t>(owner)];
+        if (std::strcmp(className(ownerState.classId), "CTFPlayer") == 0) {
+          hasOrigin = propertyVec3(ownerState, "m_vecOrigin", origin);
+          float eye[3]{};
+          if (propertyVec3(ownerState, "m_angEyeAngles", eye)) {
+            eyeYaw = eye[1];
+            hasEyeYaw = true;
+          }
+        }
+      }
+      if (windingPrinted < limit) {
+        std::printf("windup-window checkpoint=%d until=%d entity=%zu owner=%lld state=1 "
+          "origin=%.1f,%.1f,%.1f yaw=%.1f hasOrigin=%d hasYaw=%d\n",
+          checkpoint.tick, windowEnd, slot, static_cast<long long>(owner),
+          origin[0], origin[1], origin[2], eyeYaw,
+          hasOrigin ? 1 : 0, hasEyeYaw ? 1 : 0);
+        ++windingPrinted;
+      }
+    }
+    if (foundMinigun) ++minigunCheckpoints;
+  }
+
+  std::size_t matchedOwners = 0;
+  for (const auto& entry : attackPreByEntity) {
+    for (const std::int64_t owner : windingOwners) {
+      if (owner == static_cast<std::int64_t>(entry.first)) { ++matchedOwners; break; }
+    }
+  }
+  std::printf("windup-census demo=%s checkpoints=%zu archive=%zu live=%zu "
+    "firstCheckpoint=%d lastCheckpoint=%d printLimit=%zu\n",
+    demoPath.c_str(), rows.size(), archiveRows,
+    summary.entityHistoryCheckpoints.size(), firstCheckpoint, lastCheckpoint, limit);
+  std::printf("windupsum event23=%zu event23Entities=%zu minigunRows=%zu minigunCheckpoints=%zu "
+    "windingRows=%zu windingOwners=%zu matchedEntities=%zu",
+    attackPreRows, attackPreByEntity.size(), minigunRows, minigunCheckpoints,
+    windingRows, windingOwners.size(), matchedOwners);
+  for (const auto& entry : stateCounts) {
+    std::printf(" state%lld=%zu", static_cast<long long>(entry.first), entry.second);
+  }
+  std::printf("\n");
+  return 0;
+}
+
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "--self-test") return selfTest();
   if (argc == 2 && std::string(argv[1]) == "--matcher-selftest") return matcherSelfTest();
@@ -3227,6 +3458,7 @@ int main(int argc, char** argv) {
     if (std::string(argv[i]) == "--player-animation-test") return playerAnimationTest(argc, argv);
     if (std::string(argv[i]) == "--player-animation-event-census") return playerAnimationEventCensus(argc, argv);
     if (std::string(argv[i]) == "--gesture-replay") return gestureReplay(argc, argv);
+    if (std::string(argv[i]) == "--windup-census") return windupCensus(argc, argv);
     if (std::string(argv[i]) == "--animation-delta-matrix") return animationDeltaMatrixTest(argc, argv);
   }
   if (argc != 2) {
@@ -3239,7 +3471,8 @@ int main(int argc, char** argv) {
       << " [--dump-bone-usage]"
       << " | --gesture-replay --tf-root <tf> --model <model.mdl> --demo <demo.dem>"
       << " [--entity N] [--tick-rate HZ]"
-      << " [--demo <demo.dem> --motion-window <first>,<last>]\n";
+      << " [--demo <demo.dem> --motion-window <first>,<last>]"
+      << " | --windup-census --demo <demo.dem> [--windup-limit N]\n";
     return 2;
   }
   auto inspection = tf2::native::ModelLoader::inspect(

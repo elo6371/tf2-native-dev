@@ -370,6 +370,13 @@ const FxPlayer* GameplayFxReading::player(std::int32_t entity) const {
   return &*found;
 }
 
+const FxMinigun* GameplayFxReading::minigunForPlayer(std::int32_t playerEntity) const {
+  for (const FxMinigun& gun : miniguns) {
+    if (gun.owner == playerEntity) return &gun;
+  }
+  return nullptr;
+}
+
 GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
                                  const DemoNetworkSummary& summary,
                                  std::int32_t tick,
@@ -437,6 +444,18 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
       if (readInt(state, "m_iWeaponState", value)) gun.weaponState = value;
       if (readInt(state, "m_bCritFire", value)) gun.critFire = value != 0;
       reading.flamethrowers.push_back(gun);
+    } else if (std::strcmp(name, "CTFMinigun") == 0) {
+      FxMinigun gun;
+      gun.entity = entity;
+      gun.owner = fxOwnerEntity(state);
+      // A local with its own name so the mutation that drops this read has an
+      // anchor that cannot match the flamethrower read above.
+      std::int64_t weaponState = 0;
+      if (readInt(state, "m_iWeaponState", weaponState)) {
+        gun.hasWeaponState = true;
+        gun.weaponState = weaponState;
+      }
+      reading.miniguns.push_back(gun);
     }
   }
   // players are already ascending (index order), which player() relies on.
@@ -482,6 +501,16 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
     const bool held = gun.ownerActive || !gun.ownerActiveKnown;
     if (held && gun.firing()) ++reading.flamesFiring;
     if (held && gun.airblast()) ++reading.airblasts;
+  }
+  for (auto& gun : reading.miniguns) {
+    if (FxPlayer* owner = playerAt(gun.owner)) {
+      gun.ownerActiveKnown = owner->activeWeapon >= 0;
+      gun.ownerActive = owner->activeWeapon == gun.entity;
+    }
+    const bool held = gun.ownerActive || !gun.ownerActiveKnown;
+    if (!held || !gun.windingUp()) continue;
+    ++reading.minigunWindups;
+    if (FxPlayer* owner = playerAt(gun.owner)) owner->minigunWindup = true;
   }
   for (auto& player : reading.players) {
     player.uberFromCond = useCond && (condBit(player, kFxCondInvulnerable)

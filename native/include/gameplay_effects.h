@@ -82,6 +82,11 @@ struct FxPlayer {
   float eyePitch = 0.0f;
   float eyeYaw = 0.0f;
   std::int32_t activeWeapon = -1;   // m_hActiveWeapon index, -1 unknown
+  // Hoisted from this body's ACTIVE CTFMinigun so the gesture context can
+  // consume one boolean per player. False unless a CTFMinigun row exists and
+  // reports AC_STATE_STARTFIRING; never derived from any other weapon, which
+  // is what keeps every non-Heavy body unchanged.
+  bool minigunWindup = false;
   bool hasCond = false;
   std::uint32_t cond[4] = {0u, 0u, 0u, 0u};  // bits 0..127
 
@@ -124,12 +129,33 @@ struct FxFlamethrower {
   bool airblast() const { return weaponState == 3; }
 };
 
+// CTFMinigun's spin-up state, read the same way the flamethrower rows above are.
+// [S] tf_weapon_minigun.h:27-35 MinigunState_t { AC_STATE_IDLE=0,
+// AC_STATE_STARTFIRING=1, AC_STATE_FIRING=2, AC_STATE_SPINNING=3,
+// AC_STATE_DRYFIRE=4 }; m_iWeaponState is declared as a networked SendPropInt
+// (tf_weapon_minigun.cpp:51), so a demo snapshot carries it. WindUp() is what
+// enters STARTFIRING (tf_weapon_minigun.cpp:734-765, SetWeaponState at :745),
+// and STARTFIRING is the state §19.3 calls the windup.
+struct FxMinigun {
+  std::int32_t entity = -1;
+  std::int32_t owner = -1;
+  std::int64_t weaponState = 0;
+  bool hasWeaponState = false;
+  bool ownerActive = false;   // the owner's m_hActiveWeapon is this weapon
+  bool ownerActiveKnown = false;
+  // AC_STATE_STARTFIRING: spinning up after the trigger, before the barrel
+  // can fire. Every other value (firing/spinning/dry/idle) is NOT windup and
+  // must not read as one.
+  bool windingUp() const { return hasWeaponState && weaponState == 1; }
+};
+
 struct GameplayFxReading {
   std::int32_t tick = -1;
   FxUberSource source = FxUberSource::Medigun;
   std::vector<FxPlayer> players;  // ascending entity index
   std::vector<FxMedigun> mediguns;
   std::vector<FxFlamethrower> flamethrowers;
+  std::vector<FxMinigun> miniguns;   // ascending entity index
   // Counters, every one a count of rows above.
   std::size_t healingBeams = 0;
   std::size_t chargesReleased = 0;
@@ -139,8 +165,12 @@ struct GameplayFxReading {
   std::size_t kritzPlayers = 0;
   std::size_t medigunOnly = 0;  // ubered/crit by the medigun, not by the bits
   std::size_t condOnly = 0;     // ubered/crit by the bits, not by a medigun
+  std::size_t minigunWindups = 0;  // held miniguns in AC_STATE_STARTFIRING
 
   const FxPlayer* player(std::int32_t entity) const;
+  // This player's minigun row, or nullptr. Same lookup shape as player(), for
+  // callers that need the raw m_iWeaponState rather than the hoisted boolean.
+  const FxMinigun* minigunForPlayer(std::int32_t playerEntity) const;
 };
 
 GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
