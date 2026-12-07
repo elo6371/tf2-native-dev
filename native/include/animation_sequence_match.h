@@ -159,10 +159,26 @@ enum PlayerAnimEventValue {
   kPlayerAnimEventReloadEnd = 5,
 };
 
+// T119 (A): the stance term. Source commits to a stance family before a model
+// label is ever consulted, so a ducked body must not be handed a standing clip:
+// [S] _refs/TeamFortress2/tf2_src/game/shared/tf/tf_playeranimstate.cpp:939-941
+//     -- "Activity baseActivity = bInDuck ? ACT_MP_ATTACK_CROUCH_PRIMARYFIRE
+//     : ACT_MP_ATTACK_STAND_PRIMARYFIRE;" and then RestartGesture on it;
+// [S] _refs/TeamFortress2/tf2_src/game/shared/Multiplayer/multiplayer_animstate
+//     .cpp:174-201 -- PLAYERANIMEVENT_RELOAD keys on FL_DUCKING first
+//     (ACT_MP_RELOAD_CROUCH, :179), then m_bInSwim (:183), else _STAND (:187).
+// Those two families are distinguished by label token in this tree's tables:
+// AttackCrouch_PRIMARY / attackCrouch_PRIMARY vs AttackStand_PRIMARY
+// [DA] evidence/t62-matrix/pose-families/scout-sequences.txt:11-13 and
+//      heavy-sequences.txt:138-143, and PRIMARY_crouch_reload_start vs
+//      PRIMARY_reload_start at scout-sequences.txt:18-24.
+// crouched == false adds no term at all, so every pre-T119 caller keeps its
+// exact score and therefore its exact pick.
 template <typename LabelAt, typename FrameCountAt, typename UsableAt>
 std::int32_t choosePlayerActionSequence(std::size_t sequenceCount,
     const LabelAt& labelAt, const FrameCountAt& frameCountAt,
-    PlayerActionKind action, const UsableAt& usableAt, std::string* selectedLabel) {
+    PlayerActionKind action, const UsableAt& usableAt, std::string* selectedLabel,
+    bool crouched = false) {
   std::int32_t best = -1;
   int bestScore = -1;
   for (std::size_t index = 0; index < sequenceCount; ++index) {
@@ -194,6 +210,15 @@ std::int32_t choosePlayerActionSequence(std::size_t sequenceCount,
       if (stageMatches) score += 80;
       else if (action != PlayerActionKind::ReloadStart) score -= 30;
       if (sequenceLabelHasToken(label, "crouch") || sequenceLabelHasToken(label, "swim")) score -= 20;
+    }
+    if (crouched) {
+      // The swim family is the third stance in [S] (tf_playeranimstate.cpp:907,
+      // :998; multiplayer_animstate.cpp:183); no ducked pose blends with it, so
+      // it is not a candidate at all. The two live families are then ranked:
+      // the crouch clip gains the term the standing clip loses.
+      if (sequenceLabelHasToken(label, "swim")) continue;
+      if (sequenceLabelHasToken(label, "crouch")) score += 40;
+      if (sequenceLabelHasToken(label, "stand") || sequenceLabelHasToken(label, "standing")) score -= 20;
     }
     if (score > bestScore) {
       best = static_cast<std::int32_t>(index);

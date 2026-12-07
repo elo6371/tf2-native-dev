@@ -13,13 +13,19 @@
 //   * a flinch is dropped while the flinch slot is active, and a missing
 //     region clip falls back to chest;
 //   * SPAWN clears every slot;
-//   * the highest-order active slot is the one exposed as `top`.
+//   * the highest-order active slot is the one exposed as `top`;
+//   * a crouched body picks the crouch attack/reload clip and never a swim one,
+//     while the six-argument call still picks exactly what it picked before;
 // Any mutation of those rules must make at least one of these lines FAIL.
 
 #include "animation_gesture.h"
+// T119: the action-clip picker lives here; the gesture layer is what calls it
+// in the product.
+#include "animation_sequence_match.h"
 
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -143,6 +149,112 @@ void stanceSelection() {
   sniper.zoomed = true;
   check(std::string(gestureIntentForEvent(kAnimEventAttackPrimary, sniper).rule)
       == "tf-primary-sniper-deployed", "zoomed sniper primary is the deployed rule");
+}
+
+// T119 (A): the stance term on the action pick. Every label below is spelled the
+// way the class tables spell it (citations in animation_sequence_match.h); the
+// fake part is the pool, because a self-test has no model to build one from.
+struct FakeActionClip {
+  std::string label;
+  std::int32_t frames;
+  bool usable;
+};
+
+std::int32_t pickActionClip(const std::vector<FakeActionClip>& table, PlayerActionKind kind,
+    bool crouched, std::string* selectedLabel) {
+  const auto labelAt = [&table](std::size_t index) -> const std::string& {
+    return table[index].label;
+  };
+  const auto frameCountAt = [&table](std::size_t index) { return table[index].frames; };
+  const auto usableAt = [&table](std::size_t index) { return table[index].usable; };
+  return choosePlayerActionSequence(table.size(), labelAt, frameCountAt, kind, usableAt,
+    selectedLabel, crouched);
+}
+
+// The pre-T119 call: six arguments, so the defaulted parameter is what runs.
+std::int32_t pickActionClipLegacy(const std::vector<FakeActionClip>& table,
+    PlayerActionKind kind, std::string* selectedLabel) {
+  const auto labelAt = [&table](std::size_t index) -> const std::string& {
+    return table[index].label;
+  };
+  const auto frameCountAt = [&table](std::size_t index) { return table[index].frames; };
+  const auto usableAt = [&table](std::size_t index) { return table[index].usable; };
+  return choosePlayerActionSequence(table.size(), labelAt, frameCountAt, kind, usableAt,
+    selectedLabel);
+}
+
+void actionStanceSelection() {
+  // Standing first, so an equal score keeps the standing clip: only the stance
+  // term can move the pick.
+  const std::vector<FakeActionClip> attack = {
+    {"AttackStand_PRIMARY", 21, true},            // scout seq 9
+    {"AttackCrouch_PRIMARY", 21, true},           // scout seq 10
+    {"AttackSwim_PRIMARY", 21, true},             // scout seq 11
+    {"run_PRIMARY", 21, true},                    // no attack token: filtered
+    {"AttackStand_PRIMARY_aimmatrix", 21, true},  // pre-filtered, as before
+    {"AttackCrouch_PRIMARY_posed", 0, true},      // no descriptor: skipped
+    {"AttackCrouch_PRIMARY_dead", 21, false},     // unusable: skipped
+  };
+  std::string label;
+  check(pickActionClip(attack, PlayerActionKind::AttackPrimary, false, &label) == 0,
+    "attack pick without a stance is the standing clip", label);
+  check(pickActionClip(attack, PlayerActionKind::AttackPrimary, true, &label) == 1,
+    "crouched attack pick is the crouch clip", label);
+
+  // A pool that only has the swim family must yield nothing when crouched: the
+  // swim clip is the third stance, not a fallback.
+  const std::vector<FakeActionClip> swimOnly = {{"AttackSwim_PRIMARY", 21, true}};
+  check(pickActionClip(swimOnly, PlayerActionKind::AttackPrimary, false, &label) == 0,
+    "attack pick without a stance may still be the swim clip", label);
+  check(pickActionClip(swimOnly, PlayerActionKind::AttackPrimary, true, &label) == -1,
+    "crouched attack rejects every swim candidate", label);
+
+  // Reload family, body clips only. The arms layers are a separate finding (they
+  // outrank both stances and are reported, not silently re-ranked here).
+  const std::vector<FakeActionClip> reload = {
+    {"PRIMARY_reload_start", 21, true},         // scout seq 15
+    {"PRIMARY_reload_loop", 21, true},          // seq 16
+    {"PRIMARY_reload_end", 21, true},           // seq 17
+    {"PRIMARY_crouch_reload_start", 21, true},  // seq 18
+    {"PRIMARY_crouch_reload_loop", 21, true},   // seq 19
+    {"PRIMARY_crouch_reload_end", 21, true},    // seq 20
+    {"PRIMARY_swim_reload_start", 21, true},    // seq 21
+  };
+  struct StageRow {
+    PlayerActionKind kind;
+    std::int32_t standIndex;
+    std::int32_t crouchIndex;
+    const char* name;
+  };
+  const StageRow stages[] = {
+    {PlayerActionKind::ReloadStart, 0, 3, "reload start"},
+    {PlayerActionKind::ReloadLoop, 1, 4, "reload loop"},
+    {PlayerActionKind::ReloadEnd, 2, 5, "reload end"},
+  };
+  for (const StageRow& row : stages) {
+    const std::string base(row.name);
+    check(pickActionClip(reload, row.kind, false, &label) == row.standIndex,
+      (base + " without a stance is the standing clip").c_str(), label);
+    check(pickActionClip(reload, row.kind, true, &label) == row.crouchIndex,
+      (base + " crouched is the crouch clip").c_str(), label);
+  }
+
+  // Regression: the defaulted parameter must reproduce the old call exactly. For
+  // every kind above, the six-argument form picks and labels what crouched=false
+  // picks.
+  for (const PlayerActionKind kind : {PlayerActionKind::AttackPrimary,
+      PlayerActionKind::ReloadStart, PlayerActionKind::ReloadLoop,
+      PlayerActionKind::ReloadEnd}) {
+    const std::vector<FakeActionClip>& table =
+      kind == PlayerActionKind::AttackPrimary ? attack : reload;
+    std::string legacyLabel;
+    std::string explicitLabel;
+    const std::int32_t legacy = pickActionClipLegacy(table, kind, &legacyLabel);
+    const std::int32_t explicitFalse = pickActionClip(table, kind, false, &explicitLabel);
+    check(legacy == explicitFalse && legacyLabel == explicitLabel,
+      "old six-argument call is unchanged by the stance parameter",
+      legacyLabel + "=" + std::to_string(legacy));
+  }
 }
 
 void lifecycle() {
@@ -338,6 +450,7 @@ int main() {
   eventTable();
   flinchMapping();
   stanceSelection();
+  actionStanceSelection();
   lifecycle();
   noClipDrops();
   flinchRules();
