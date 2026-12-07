@@ -15,6 +15,23 @@ constexpr float kMaxRange = 8192.0f;
 // [DA] src/player/view.rs:2529 (endpoint alpha [0.9 * fade, 0.3 * fade]).
 constexpr float kAlphaStart = 0.9f;
 constexpr float kAlphaEnd = 0.3f;
+// §17.5: world-space half width of a tracer ribbon, in map units.
+//
+// UNVERIFIED -- there is no [S] source for the on-screen width of a TF2 tracer.
+// The engine draws tracers as a viewmodel/particle effect whose width is a
+// material/pixel quantity, and source-sdk-2013 only exposes it through
+// client-side renderables we do not emulate; _refs/TeamFortress2/tf2_src has no
+// player-visible tracer width constant either. The value below is therefore a
+// choice, not a lookup: it is a world-space half width rather than a screen-pixel
+// thickness so the strip thins with distance the way a real world-space ribbon
+// does (a constant pixel width would look equally fat at 20 and 2000 units), and
+// it is sized to read clearly at the gate camera (~20 units off the line, where
+// it covers several pixels) while collapsing to sub-pixel at long range. The
+// evidence gap is a measured comparison against retail TF2 tracer footage, which
+// is not available offline in this repo; the value is only pinned by the
+// bullet-tracer gate's width assertion and its zero-width red control.
+// TODO(§17.5-followup): re-measure against retail footage and refine.
+constexpr float kTracerHalfWidth = 0.5f;
 constexpr float kPi = 3.14159265358979323846f;
 
 // [S] game/shared/shareddefs.h:247 + game/shared/tf/tf_shareddefs.h:33-34
@@ -143,6 +160,7 @@ std::vector<BulletTracerSegment> buildBulletTracerSegments(
     segment.color[2] = rgb[2];
     segment.color[3] = kAlphaStart * fade;
     segment.endAlpha = kAlphaEnd * fade;
+    segment.halfWidth = kTracerHalfWidth;
     segments.push_back(segment);
     ++localStats.segmentsEmitted;
   }

@@ -1,0 +1,22 @@
+§17.5 tracer width — BEFORE (1 px LINELIST baseline build)
+
+Build: pristine (pre-§17.5) sources, native/build-nmake/tf2_demo_native.exe.
+Gate: bullet-tracer-check.sh (pre-§17.5 version, without the width checks) -> A15-BULLET-TRACER=PASS, exit 0.
+Frames preserved at .scratch/a15-before/{on.bmp,off.bmp} (copied out before any later gate run overwrote $OUT).
+
+sha256 on.bmp  dec73b1f58297ea10674e3892427cbc95759796e325c13a8992fba05443354f7  (--bullet-tracer on)
+sha256 off.bmp 948f2f9b2441cb10ea46158196c475565bdf934251b9ac2a932322ab42d75103  (--bullet-tracer off)
+
+Probe (python, stdlib): per-pixel |on-off| diff, per-channel threshold 8:
+
+frame=1264x661
+diff_pixels=326
+max_row_run=1
+max_col_run=218
+bbox=2x326
+thickness_px=1.000
+
+Trace: 'tracer: tick=28588 segments=1 window=40 events=1 expired=0 missing=0 filter=0'
+
+Interpretation: the LINELIST path leaves 326 changed pixels with max_row_run 1, i.e. a single-pixel-wide
+ribbon. D3D11 has no line-width rasterizer state, so this is the hard ceiling of the old renderer.
