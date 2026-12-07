@@ -3198,6 +3198,174 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
   input.players = g_workspacePlayerRows;
 }
 
+struct AttachDecodedTexture {
+  std::uint32_t materialSlot = 0;
+  std::uint32_t skinFamily = 0;
+  std::string vtfPath;
+  UINT width = 0;
+  UINT height = 0;
+  std::vector<std::uint8_t> rgba;
+  bool decoded = false;
+};
+
+struct AttachPaintedSlot {
+  std::uint32_t materialSlot = 0;
+  std::uint32_t skinFamily = 0;
+  std::string vmtPath;
+  std::string vtfPath;
+};
+
+// Pure CPU output of P0-2 attach model preparation; contains zero GPU objects
+// and zero references to main-thread tables, so it can be produced off-thread.
+struct PreparedAttachPayload {
+  std::string modelPath;
+  std::string normalizedPath;
+  std::string cacheKey;
+  tf2::native::EntityMeshPriority priority = tf2::native::EntityMeshPriority::WorldProp;
+  const char* stage = "attach";
+  bool isCosmetic = false;
+  std::vector<tf2::native::ModelDrawVertex> vertices;
+  std::vector<tf2::native::ModelMeshMaterialRun> runs;
+  tf2::native::ModelMetadata::SkinFamilyTable skinFamilies;
+  std::vector<std::vector<std::string>> textureCandidates;
+  std::vector<std::string> materialCandidates;
+  std::string materialName;
+  std::size_t textureSlots = 0;
+  std::size_t textureNamesRead = 0;
+  std::vector<AttachPaintedSlot> paintedSlots;
+  std::vector<AttachDecodedTexture> decodedTextures;
+  std::vector<std::string> boneNames;
+  std::vector<tf2::native::ModelAttachment> attachments;
+  std::vector<tf2::native::WearableBoneBinding> wearableBindings;
+  std::vector<std::string> unresolvedPaintTraces;
+  bool ok = false;
+  std::string failStage;
+  std::string failReason;
+};
+
+struct AttachCandidateRequest {
+  std::string modelPath;
+  std::string normalizedPath;
+  tf2::native::EntityMeshPriority priority = tf2::native::EntityMeshPriority::WorldProp;
+  const char* stage = "attach";
+  bool isCosmetic = false;
+  std::int32_t ownerEntity = -1;
+  int visibilityTier = 2;
+  float distSq = 0.0f;
+};
+
+PreparedAttachPayload prepareAttachMeshPayload(
+    const tf2::native::AssetRoot& srcAssets,
+    tf2::native::AssetStoreChain srcChain,
+    const tf2::native::ItemSchema* srcSchema,
+    std::string modelPath,
+    std::string normalizedPath,
+    tf2::native::EntityMeshPriority priority,
+    bool lowMemoryTextureCap,
+    bool collectWearableBindings,
+    bool isCosmetic,
+    const char* stage) {
+  PreparedAttachPayload payload;
+  payload.modelPath = std::move(modelPath);
+  payload.normalizedPath = std::move(normalizedPath);
+  payload.priority = priority;
+  payload.isCosmetic = isCosmetic;
+  payload.stage = stage ? stage : "attach";
+
+  tf2::native::AssetReference reference;
+  reference.hasModelPath = true;
+  reference.modelPath = payload.modelPath;
+  std::vector<tf2::native::AssetReference> references{std::move(reference)};
+  auto requests = tf2::native::ModelLoader::buildRenderRequests(
+    srcAssets, references, srcSchema, nullptr);
+  if (requests.empty() || !requests.front().renderable) {
+    payload.failStage = "resolve";
+    payload.failReason = requests.empty() ? "no request" : requests.front().diagnostic;
+    return payload;
+  }
+  tf2::native::ModelRenderRequest& request = requests.front();
+  std::string meshError;
+  if (!tf2::native::ModelLoader::buildBindPoseMeshLod0(request.inspection.metadata, meshError)
+      || request.inspection.metadata.bindPoseVertices.size() < 3) {
+    payload.failStage = "bind-pose";
+    payload.failReason = meshError.empty() ? "fewer than three bind-pose vertices" : meshError;
+    return payload;
+  }
+  std::string runsError;
+  if (!tf2::native::ModelLoader::buildMaterialRuns(request.inspection.metadata, payload.runs, runsError)) {
+    payload.failStage = "runs";
+    payload.failReason = runsError;
+    return payload;
+  }
+  payload.cacheKey = request.cacheKey;
+  payload.vertices = std::move(request.inspection.metadata.bindPoseVertices);
+  payload.textureSlots = request.inspection.metadata.textureCount;
+  payload.textureNamesRead = request.inspection.metadata.textureNames.size();
+  payload.skinFamilies = request.inspection.metadata.skinFamilies;
+  payload.textureCandidates = request.inspection.metadata.textureCandidates;
+  if (!request.inspection.metadata.textureCandidates.empty()) {
+    payload.materialCandidates = request.inspection.metadata.textureCandidates.front();
+  }
+  if (!payload.materialCandidates.empty()) {
+    payload.materialName = payload.materialCandidates.front();
+  }
+
+  payload.boneNames.reserve(request.inspection.metadata.bones.size());
+  for (const auto& bone : request.inspection.metadata.bones) {
+    payload.boneNames.push_back(bone.name);
+  }
+  payload.attachments = request.inspection.metadata.attachments;
+  if (collectWearableBindings) {
+    payload.wearableBindings = tf2::native::wearableBoneBindings(request.inspection.metadata.bones);
+  }
+
+  const auto paintRead = [&srcChain](const std::string& resource) {
+    return srcChain.lookup(resource).bytes;
+  };
+  std::set<std::uint32_t> attachSlots;
+  for (const auto& run : payload.runs) attachSlots.insert(run.materialSlot);
+  const std::uint32_t attachFamilies =
+    tf2::native::selectableSkinFamilyCount(payload.skinFamilies);
+  for (std::uint32_t family = 0; family < attachFamilies; ++family) {
+    for (const std::uint32_t matSlot : attachSlots) {
+      tf2::native::MaterialSlotResolution resolution;
+      if (!tf2::native::resolveMaterialSlot(payload.skinFamilies, payload.textureCandidates,
+            family, static_cast<std::int32_t>(matSlot), paintRead, resolution)) {
+        payload.unresolvedPaintTraces.push_back(
+          std::string(payload.stage) + ": paint result=unresolved path=" + payload.modelPath
+          + " family=" + std::to_string(family) + " slot=" + std::to_string(matSlot)
+          + " reason=" + resolution.reason);
+        continue;
+      }
+      AttachPaintedSlot paintedSlot;
+      paintedSlot.materialSlot = matSlot;
+      paintedSlot.skinFamily = family;
+      paintedSlot.vmtPath = resolution.vmtPath;
+      paintedSlot.vtfPath = resolution.vtfPath;
+      payload.paintedSlots.push_back(paintedSlot);
+
+      AttachDecodedTexture tex;
+      tex.materialSlot = matSlot;
+      tex.skinFamily = family;
+      tex.vtfPath = resolution.vtfPath;
+      const auto paintedVtf = srcChain.lookup(resolution.vtfPath).bytes;
+      tf2::native::VtfTexture texture;
+      if (!paintedVtf.empty() && texture.parse(paintedVtf)) {
+        const auto& header = texture.header();
+        tex.width = header.width;
+        tex.height = header.height;
+        tex.rgba = lowMemoryTextureCap
+          ? texture.decodeRgbaAtMost(paintedVtf, 128u, tex.width, tex.height)
+          : texture.decodeRgba(paintedVtf);
+        tex.decoded = !tex.rgba.empty();
+      }
+      payload.decodedTextures.push_back(std::move(tex));
+    }
+  }
+  payload.ok = true;
+  return payload;
+}
+
 struct PerfSceneAccumulator {
   bool active = false;
   double snapshotMs = 0.0;
@@ -9257,143 +9425,179 @@ bool outlineVertexExtent = false;
   // other is switched on. `stage` names the population in the refusal traces --
   // a reader chasing "the hand is empty" must not have to guess whether the line
   // was about a gun or a hat.
-  const auto supplyAttachMesh = [&](const std::string& modelPath, MeshSupplyBooks& books,
-                                    std::unordered_set<std::string>& tried,
-                                    tf2::native::EntityMeshPriority priority,
-                                    const char* stage) -> std::string {
-    // Every counted exit below is one term of the coverage balance; see the
-    // counter block above for why supplied alone is not an answer.
-    if (modelPath.empty()) return std::string();
-    ++books.requests;
+  const auto tryResolveAttachMeshFast = [&](const std::string& modelPath, MeshSupplyBooks& books,
+                                             std::unordered_set<std::string>& tried,
+                                             std::string& cacheKeyOut, std::string& normalizedOut,
+                                             bool& deferredOut, bool deferOnMiss) -> bool {
+    cacheKeyOut.clear();
+    normalizedOut.clear();
+    deferredOut = false;
+    if (modelPath.empty()) return true;
     const auto preparedAlready = entityMeshKeyByPath.find(modelPath);
     if (preparedAlready != entityMeshKeyByPath.end()) {
+      ++books.requests;
       ++books.resolvedFromWorld;
-      return preparedAlready->second;
+      cacheKeyOut = preparedAlready->second;
+      return true;
     }
-    const std::string normalized = tf2::native::normalizeModelPath(modelPath);
-    if (normalized.empty()) {
+    normalizedOut = tf2::native::normalizeModelPath(modelPath);
+    if (normalizedOut.empty()) {
+      ++books.requests;
       ++books.unresolvedPath;
-      return std::string();
+      return true;
     }
-    const auto preparedNormalized = entityMeshKeyByNormalizedPath.find(normalized);
+    const auto preparedNormalized = entityMeshKeyByNormalizedPath.find(normalizedOut);
     if (preparedNormalized != entityMeshKeyByNormalizedPath.end()) {
+      ++books.requests;
       ++books.resolvedFromWorld;
-      return preparedNormalized->second;
+      cacheKeyOut = preparedNormalized->second;
+      return true;
     }
-    if (!tried.insert(normalized).second) {
+    if (tried.count(normalizedOut) != 0) {
+      ++books.requests;
+      ++books.retrySkipped;
+      return true;
+    }
+    if (deferOnMiss) {
+      deferredOut = true;
+      return false;
+    }
+    return false;
+  };
+  const auto commitAttachMeshPayload = [&](PreparedAttachPayload&& payload,
+                                           MeshSupplyBooks& books,
+                                           std::unordered_set<std::string>& tried) -> std::string {
+    const char* stage = payload.stage ? payload.stage : "attach";
+    if (!tried.insert(payload.normalizedPath).second) {
+      ++books.requests;
       ++books.retrySkipped;
       return std::string();
     }
-    tf2::native::AssetReference reference;
-    reference.hasModelPath = true;
-    reference.modelPath = modelPath;
-    std::vector<tf2::native::AssetReference> references{std::move(reference)};
-    auto requests = tf2::native::ModelLoader::buildRenderRequests(
-      assets, references, itemSchema.get(), nullptr);
-    if (requests.empty() || !requests.front().renderable) {
+    ++books.requests;
+    for (const auto& paintTrace : payload.unresolvedPaintTraces) {
+      traceFmt("%s", paintTrace.c_str());
+    }
+    if (!payload.ok) {
       ++books.refused;
-      traceFmt("%s: mesh result=refused stage=resolve path=%s reason=%s", stage, modelPath.c_str(),
-        requests.empty() ? "no request" : requests.front().diagnostic.c_str());
+      if (&books == &attachMeshBooks) {
+        attachMeshSupplied = books.supplied;
+        attachMeshRefused = books.refused;
+      }
+      traceFmt("%s: mesh result=refused stage=%s path=%s reason=%s", stage,
+        payload.failStage.c_str(), payload.modelPath.c_str(), payload.failReason.c_str());
       return std::string();
     }
-    tf2::native::ModelRenderRequest& request = requests.front();
-    std::string meshError;
-    if (!tf2::native::ModelLoader::buildBindPoseMeshLod0(request.inspection.metadata, meshError)
-        || request.inspection.metadata.bindPoseVertices.size() < 3) {
+    const double meshUpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
+    const bool meshUploaded = renderer.uploadEntityModelMesh(payload.cacheKey, payload.vertices, payload.runs,
+          payload.priority);
+    if (g_perfScene.active) {
+      g_perfScene.attachUploadMs += tf2::native::main_internal::traceNowMs() - meshUpStartMs;
+    }
+    if (!meshUploaded) {
+      traceFmt("%s: mesh result=refused stage=upload key=%s lastError=0x%08lX refusal=0x%08lX evictions=%zu capacityRefusals=%zu",
+        stage, payload.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()),
+        static_cast<unsigned long>(renderer.lastRefusal()),
+        renderer.entityModelMeshEvictions(), renderer.entityModelMeshCapacityRefusals());
       ++books.refused;
-      traceFmt("%s: mesh result=refused stage=bind-pose path=%s reason=%s", stage, modelPath.c_str(),
-        meshError.empty() ? "fewer than three bind-pose vertices" : meshError.c_str());
+      if (&books == &attachMeshBooks) {
+        attachMeshSupplied = books.supplied;
+        attachMeshRefused = books.refused;
+      }
       return std::string();
+    }
+    std::size_t painted = 0;
+    const bool lowMemoryAttachment = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
+    for (const auto& tex : payload.decodedTextures) {
+      if (!tex.decoded) {
+        traceFmt("attach: texture result=decode-failed key=%s slot=%u family=%u path=%s",
+          payload.cacheKey.c_str(), tex.materialSlot, tex.skinFamily, tex.vtfPath.c_str());
+        continue;
+      }
+      const double texUpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
+      const bool texUploaded = renderer.uploadEntityModelTexture(payload.cacheKey, tex.materialSlot,
+            tex.skinFamily, tex.rgba, tex.width, tex.height);
+      if (g_perfScene.active) {
+        g_perfScene.attachUploadMs += tf2::native::main_internal::traceNowMs() - texUpStartMs;
+      }
+      if (!texUploaded) {
+        traceFmt("attach: texture result=refused key=%s slot=%u family=%u lastError=0x%08lX",
+          payload.cacheKey.c_str(), tex.materialSlot, tex.skinFamily,
+          static_cast<unsigned long>(renderer.lastError()));
+        continue;
+      }
+      ++painted;
+    }
+    if (lowMemoryAttachment && painted > 0) traceResourceMemory("after-attachment-upload");
+    reconcileEvictedEntityMeshes();
+    const std::string cacheKey = payload.cacheKey;
+    const std::size_t paintedCount = payload.paintedSlots.size();
+    entityMeshKeyByPath[payload.modelPath] = cacheKey;
+    entityMeshKeyByNormalizedPath[payload.normalizedPath] = cacheKey;
+    entitySkinFamilyCountByKey[cacheKey] =
+      static_cast<std::uint32_t>(payload.skinFamilies.families.size());
+    entityPaintedSlotCountByKey[cacheKey] = static_cast<std::uint32_t>(paintedCount);
+    entityPaintedSlotCountByNormalizedPath[payload.normalizedPath] = static_cast<std::uint32_t>(paintedCount);
+    entityBoneNamesByCacheKey[cacheKey] = std::move(payload.boneNames);
+    entityAttachmentsByCacheKey[cacheKey] = std::move(payload.attachments);
+    if (tf2::native::main_internal::g_cliCosmetics && !payload.wearableBindings.empty()) {
+      entityWearableBindingsByCacheKey[cacheKey] = std::move(payload.wearableBindings);
     }
     PreparedEntityMesh prepared;
-    prepared.path = modelPath;
-    prepared.cacheKey = request.cacheKey;
-    prepared.vertices = std::move(request.inspection.metadata.bindPoseVertices);
-    prepared.textureSlots = request.inspection.metadata.textureCount;
-    prepared.textureNamesRead = request.inspection.metadata.textureNames.size();
-    std::string runsError;
-    if (!tf2::native::ModelLoader::buildMaterialRuns(request.inspection.metadata, prepared.runs, runsError)) {
-      ++books.refused;
-      traceFmt("%s: mesh result=refused stage=runs path=%s reason=%s", stage, modelPath.c_str(),
-        runsError.c_str());
-      return std::string();
+    prepared.path = payload.modelPath;
+    prepared.cacheKey = cacheKey;
+    prepared.vertices = std::move(payload.vertices);
+    prepared.runs = std::move(payload.runs);
+    prepared.skinFamilies = std::move(payload.skinFamilies);
+    prepared.textureCandidates = std::move(payload.textureCandidates);
+    prepared.materialCandidates = std::move(payload.materialCandidates);
+    prepared.materialName = std::move(payload.materialName);
+    prepared.textureSlots = payload.textureSlots;
+    prepared.textureNamesRead = payload.textureNamesRead;
+    prepared.priority = payload.priority;
+    for (auto& srcSlot : payload.paintedSlots) {
+      PreparedEntityMesh::PaintedSlot dstSlot;
+      dstSlot.materialSlot = srcSlot.materialSlot;
+      dstSlot.skinFamily = srcSlot.skinFamily;
+      dstSlot.vmtPath = std::move(srcSlot.vmtPath);
+      dstSlot.vtfPath = std::move(srcSlot.vtfPath);
+      prepared.paintedSlots.push_back(std::move(dstSlot));
     }
-    prepared.skinFamilies = request.inspection.metadata.skinFamilies;
-    prepared.textureCandidates = request.inspection.metadata.textureCandidates;
-    if (!request.inspection.metadata.textureCandidates.empty()) {
-      prepared.materialCandidates = request.inspection.metadata.textureCandidates.front();
-    }
-    if (!prepared.materialCandidates.empty()) {
-      prepared.materialName = prepared.materialCandidates.front();
-    }
-    std::set<std::uint32_t> attachSlots;
-    for (const auto& run : prepared.runs) attachSlots.insert(run.materialSlot);
-    const std::uint32_t attachFamilies =
-      tf2::native::selectableSkinFamilyCount(prepared.skinFamilies);
-    for (std::uint32_t family = 0; family < attachFamilies; ++family) {
-      for (const std::uint32_t slot : attachSlots) {
-        tf2::native::MaterialSlotResolution resolution;
-        if (!tf2::native::resolveMaterialSlot(prepared.skinFamilies, prepared.textureCandidates,
-              family, static_cast<std::int32_t>(slot), attachPaintRead, resolution)) {
-          traceFmt("%s: paint result=unresolved path=%s family=%u slot=%u reason=%s",
-            stage, modelPath.c_str(), family, slot, resolution.reason.c_str());
-          continue;
-        }
-        PreparedEntityMesh::PaintedSlot paintedSlot;
-        paintedSlot.materialSlot = slot;
-        paintedSlot.skinFamily = family;
-        paintedSlot.vmtPath = resolution.vmtPath;
-        paintedSlot.vtfPath = resolution.vtfPath;
-        prepared.paintedSlots.push_back(std::move(paintedSlot));
-      }
-    }
-    const std::string cacheKey = prepared.cacheKey;
-    const std::size_t paintedCount = prepared.paintedSlots.size();
-    if (!uploadAttachMesh(prepared, priority, stage)) {
-      ++books.refused;
-      return std::string();
-    }
-    // The upload may have evicted a resident to make room. Settle the path tables
-    // in the SAME step (review B4): a stale mapping or trial mark would make the
-    // eviction permanent, and the trace would keep saying "supplied" for a key
-    // that no longer exists.
-    reconcileEvictedEntityMeshes();
-    // Only a mesh that actually reached the GPU is published: a key that resolves
-    // and draws nothing is the failure mode this stage was added to end. The
-    // exact spelling goes in the draw stage's table (a weapon entity may be drawn
-    // standalone when it is in nobody's hand, and that path expects the table the
-    // rest of the draw stage uses); the normalised spelling goes in the attach's
-    // own table, so a later frame that hands back the other spelling resolves
-    // here instead of rebuilding a mesh this stage already uploaded.
-    entityMeshKeyByPath[modelPath] = cacheKey;
-    entityMeshKeyByNormalizedPath[normalized] = cacheKey;
-    entitySkinFamilyCountByKey[cacheKey] =
-      static_cast<std::uint32_t>(prepared.skinFamilies.families.size());
-    // T105: the same publish the startup paint stage does, for a mesh supplied
-    // mid-run (third-person weapon attach). Without it the attach's texture would
-    // be multiplied by the team tint while every other mesh draws white.
-    entityPaintedSlotCountByKey[cacheKey] = static_cast<std::uint32_t>(paintedCount);
-    entityPaintedSlotCountByNormalizedPath[normalized] = static_cast<std::uint32_t>(paintedCount);
-    rememberEntityRig(cacheKey, request.inspection.metadata);
     const auto vertexCount = prepared.vertices.size();
     if (renderer.settings().preset == tf2::native::QualityPreset::LowMemory) {
-      // Attachment geometry is rebuilt by its on-demand provider after reset.
       std::vector<tf2::native::ModelDrawVertex>{}.swap(prepared.vertices);
     }
     attachEntityMeshes.push_back(std::move(prepared));
     ++books.supplied;
-    // task-41: the WEAPON counters are mirrored from the weapon books only. They
-    // are the numbers the attach ledger prints and the gates read; a cosmetic
-    // supply must not move them, or switching cosmetics on would look like a
-    // change in weapon coverage.
     if (&books == &attachMeshBooks) {
       attachMeshSupplied = books.supplied;
       attachMeshRefused = books.refused;
     }
     traceFmt("%s: mesh result=supplied path=%s key=%s verts=%zu runs=%zu painted=%zu supplied=%zu refused=%zu",
-      stage, modelPath.c_str(), cacheKey.c_str(), vertexCount,
+      stage, payload.modelPath.c_str(), cacheKey.c_str(), vertexCount,
       attachEntityMeshes.back().runs.size(), paintedCount, books.supplied, books.refused);
     return cacheKey;
+  };
+  const auto supplyAttachMesh = [&](const std::string& modelPath, MeshSupplyBooks& books,
+                                    std::unordered_set<std::string>& tried,
+                                    tf2::native::EntityMeshPriority priority,
+                                    const char* stage) -> std::string {
+    if (g_perfScene.active && !modelPath.empty()) ++g_perfScene.attachCalls;
+    std::string cacheKey;
+    std::string normalized;
+    bool deferred = false;
+    if (tryResolveAttachMeshFast(modelPath, books, tried, cacheKey, normalized, deferred, false)) {
+      return cacheKey;
+    }
+    const double attachBuildStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
+    if (g_perfScene.active) ++g_perfScene.attachBuilt;
+    const bool lowMemCap = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
+    PreparedAttachPayload payload = prepareAttachMeshPayload(
+      assets, assetChain, itemSchema.get(), modelPath, normalized, priority,
+      lowMemCap, tf2::native::main_internal::g_cliCosmetics, &books == &cosmeticMeshBooks, stage);
+    if (g_perfScene.active) {
+      g_perfScene.attachBuildMs += tf2::native::main_internal::traceNowMs() - attachBuildStartMs;
+    }
+    return commitAttachMeshPayload(std::move(payload), books, tried);
   };
   // A device reset drops every entity model mesh in the renderer
   // (native_renderer.cpp clears entityModelMeshes_), including the ones this
@@ -16156,6 +16360,14 @@ bool outlineVertexExtent = false;
   traceFmt("perf: prepStages entityMs=%.1f bspVpkMs=%.1f audioUiMs=%.1f gpuReloadMs=%.1f totalPrepMs=%.1f",
     stage2EntityMs, stage2BspVpkMs, stage2AudioUiMs, stage2GpuReloadMs,
     g_perfMilestones.prepDoneMs - stage2StartMs);
+  struct AsyncAttachCoordinator {
+    std::future<PreparedAttachPayload> worker;
+    std::vector<PreparedAttachPayload> readyPayloads;
+    std::string inFlightNormalized;
+    bool inFlightIsCosmetic = false;
+    std::string lastQueueTraceSignature;
+  };
+  AsyncAttachCoordinator asyncAttach;
   FrameWaiter frameWaiter(interactivePlayback && g_playback.enabled);
   LARGE_INTEGER lastLoopSample = lastFrame;
   while (running) {
@@ -16515,7 +16727,26 @@ bool outlineVertexExtent = false;
     // The low-memory workspace can advance transport while waiting to draw.
     // Resolve and skin only the tick that can actually be presented.
     const bool deferWorkspaceScene = interactivePlayback && elapsed < targetFrameSeconds;
+    bool attachLoadReady = false;
+    if (!deferWorkspaceScene && asyncAttach.worker.valid()
+        && asyncAttach.worker.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      try {
+        asyncAttach.readyPayloads.push_back(asyncAttach.worker.get());
+      } catch (const std::exception& attachError) {
+        PreparedAttachPayload failedPayload;
+        failedPayload.modelPath = asyncAttach.inFlightNormalized;
+        failedPayload.normalizedPath = asyncAttach.inFlightNormalized;
+        failedPayload.isCosmetic = asyncAttach.inFlightIsCosmetic;
+        failedPayload.stage = asyncAttach.inFlightIsCosmetic ? "cosmetic" : "attach";
+        failedPayload.failStage = "async";
+        failedPayload.failReason = attachError.what();
+        asyncAttach.readyPayloads.push_back(std::move(failedPayload));
+      }
+      asyncAttach.inFlightNormalized.clear();
+      attachLoadReady = true;
+    }
     const bool viewModelLoadReady = !deferWorkspaceScene && viewModelRequestCache.collectReady()
+      && (viewModelCompanion.loading || viewModelWeaponBody.loading);
     const bool outlineChanged = g_overlayToggle.enabled() != lastSceneOutline;
     const bool damageModeChanged = g_stackDamageNumbers != lastSceneDamageMode
       || lastSceneDamageNumbers != persistent.render.showDamageNumbers;
@@ -16527,11 +16758,12 @@ bool outlineVertexExtent = false;
         || lastSceneFollowOverride != g_workspaceFollowOverride);
     if (g_renderer && g_playback.enabled
         && (g_playback.tick != lastSceneTick || outlineChanged || damageModeChanged
-          || trajectoryChanged || observerChanged || viewModelLoadReady)
+          || trajectoryChanged || observerChanged || viewModelLoadReady || attachLoadReady)
         && !deferWorkspaceScene) {
       g_perfScene.active = tf2::native::main_internal::traceActive();
       g_perfScene.reset();
       renderer.resetFrameUploadTiming();
+      std::vector<AttachCandidateRequest> pendingSceneAttach;
       WorkspaceCameraPose previousWorkspacePose;
       if (g_workspaceCameraEnabled && lastSceneTick >= 0 && g_playback.tick != lastSceneTick) {
         previousWorkspacePose.valid = renderer.cameraPoseMapWorld(previousWorkspacePose.eye,
@@ -17988,13 +18220,78 @@ bool outlineVertexExtent = false;
         // "slot read as 0".
         std::size_t attachSlotMissing = 0;
         std::string attachSlotMissingFirst = "-";
+        for (auto& readyPayload : asyncAttach.readyPayloads) {
+          if (readyPayload.isCosmetic) {
+            commitAttachMeshPayload(std::move(readyPayload), cosmeticMeshBooks, cosmeticMeshTried);
+          } else {
+            commitAttachMeshPayload(std::move(readyPayload), attachMeshBooks, attachMeshTried);
+          }
+        }
+        asyncAttach.readyPayloads.clear();
+        const std::int32_t attachActiveOwner = observedPlayer >= 0
+          ? observedPlayer : g_spectateDirector.targetIndex();
+        float attachCamEye[3] = {0.0f, 0.0f, 0.0f};
+        float attachCamPitchDeg = 0.0f;
+        float attachCamYawDeg = 0.0f;
+        const bool attachCamPoseValid = renderer.cameraPoseMapWorld(
+          attachCamEye, attachCamPitchDeg, attachCamYawDeg);
+        float attachCamFwd[3] = {1.0f, 0.0f, 0.0f};
+        if (attachCamPoseValid) {
+          constexpr float kRadPerDeg = 3.14159265358979323846f / 180.0f;
+          const float pitchRad = attachCamPitchDeg * kRadPerDeg;
+          const float yawRad = attachCamYawDeg * kRadPerDeg;
+          const float cp = std::cos(pitchRad);
+          attachCamFwd[0] = cp * std::cos(yawRad);
+          attachCamFwd[1] = cp * std::sin(yawRad);
+          attachCamFwd[2] = -std::sin(pitchRad);
+        }
+        std::unordered_map<std::int32_t, std::pair<int, float>> attachOwnerVisibility;
+        attachOwnerVisibility.reserve(drawCandidates.size());
+        const auto classifyAttachOrigin = [&](std::int32_t entityId,
+            const float (&originVec)[3]) -> std::pair<int, float> {
+          if (entityId >= 0 && entityId == attachActiveOwner) {
+            return {0, 0.0f};
+          }
+          if (!attachCamPoseValid) {
+            return {1, 0.0f};
+          }
+          const float dx = originVec[0] - attachCamEye[0];
+          const float dy = originVec[1] - attachCamEye[1];
+          const float dz = originVec[2] - attachCamEye[2];
+          const float distSq = dx * dx + dy * dy + dz * dz;
+          const float fwdDot = dx * attachCamFwd[0] + dy * attachCamFwd[1] + dz * attachCamFwd[2];
+          const int visTier = fwdDot > -64.0f ? 1 : 2;
+          return {visTier, distSq};
+        };
         if (playerWeaponAttachEnabled) {
-          for (const auto& holder : drawCandidates) {
+          struct RankedHolder {
+            std::size_t candidateIdx = 0;
+            int tier = 2;
+            float distSq = 0.0f;
+            std::size_t entityIdx = 0;
+          };
+          std::vector<RankedHolder> rankedHolders;
+          rankedHolders.reserve(drawCandidates.size());
+          for (std::size_t idx = 0; idx < drawCandidates.size(); ++idx) {
+            const auto& holder = drawCandidates[idx];
             if (!holder.transform.hasOrigin || holder.viewModelSkipped) continue;
             const bool holderIsPlayer = holder.className.find("Player") != std::string::npos
               || holder.className.find("TFPlayer") != std::string::npos
               || holder.playerClassFallback;
             if (!holderIsPlayer) continue;
+            const auto vis = classifyAttachOrigin(
+              static_cast<std::int32_t>(holder.entityIndex), holder.transform.origin);
+            attachOwnerVisibility[static_cast<std::int32_t>(holder.entityIndex)] = vis;
+            rankedHolders.push_back({idx, vis.first, vis.second, holder.entityIndex});
+          }
+          std::stable_sort(rankedHolders.begin(), rankedHolders.end(),
+            [](const RankedHolder& lhs, const RankedHolder& rhs) {
+              if (lhs.tier != rhs.tier) return lhs.tier < rhs.tier;
+              if (lhs.distSq != rhs.distSq) return lhs.distSq < rhs.distSq;
+              return lhs.entityIdx < rhs.entityIdx;
+            });
+          for (const auto& ranked : rankedHolders) {
+            const auto& holder = drawCandidates[ranked.candidateIdx];
             std::string bodyKey = holder.cacheKey;
             if (bodyKey.empty() || entityMeshKeyByPath.count(holder.modelPath)) {
               const auto found = entityMeshKeyByPath.find(holder.modelPath);
@@ -18026,9 +18323,6 @@ bool outlineVertexExtent = false;
               }
               continue;
             }
-            // The lookup came back drawable, but it may have done so by failing
-            // open on a slot that never arrived. Say so once, by name, so the
-            // absence is auditable instead of invisible (lead decision 1).
             if (!held.lookup.hasEffectsSlot || !held.lookup.hasWeaponStateSlot) {
               ++attachSlotMissing;
               if (attachSlotMissingFirst == "-") {
@@ -18041,19 +18335,26 @@ bool outlineVertexExtent = false;
                   held.lookup.hasWeaponStateSlot ? 1 : 0);
               }
             }
-            // T83 B1: ask the attach's own mesh source instead of accepting the
-            // world pass's 64-model cut as final. A weapon that was prepared
-            // there resolves immediately; one that was not is prepared and
-            // uploaded here, once, and the reason is written down when it cannot
-            // be. An empty hand now means "this model cannot be drawn", not
-            // "this model happened to sort past a limit".
-            const std::string weaponCacheKey = supplyAttachMesh(
+            std::string weaponCacheKey;
+            if (interactivePlayback) {
+              std::string normalizedPath;
+              bool deferred = false;
+              const bool resolvedFast = tryResolveAttachMeshFast(
+                held.lookup.worldModelPath, attachMeshBooks, attachMeshTried,
+                weaponCacheKey, normalizedPath, deferred, true);
+              if (g_perfScene.active && !held.lookup.worldModelPath.empty()) ++g_perfScene.attachCalls;
+              if (!resolvedFast && deferred) {
+                pendingSceneAttach.push_back({
+                  held.lookup.worldModelPath, std::move(normalizedPath),
+                  tf2::native::EntityMeshPriority::HeldWeapon, "attach", false,
+                  static_cast<std::int32_t>(holder.entityIndex), ranked.tier, ranked.distSq});
+              }
+            } else {
+              weaponCacheKey = supplyAttachMesh(
                 held.lookup.worldModelPath, attachMeshBooks, attachMeshTried,
                 tf2::native::EntityMeshPriority::HeldWeapon, "attach");
+            }
             if (weaponCacheKey.empty()) {
-              // The weapon has a world model path but that model could not be
-              // made drawable: drawing the wrong mesh in the hand is worse than
-              // an empty hand.
               ++attachNoWorldMesh;
               continue;
             }
@@ -18172,9 +18473,24 @@ bool outlineVertexExtent = false;
             const bool bodyIsPlayer = body.className.find("Player") != std::string::npos
               || body.className.find("TFPlayer") != std::string::npos
               || body.playerClassFallback;
-            if (bodyIsPlayer) drawnBodyEntities.insert(static_cast<std::int32_t>(body.entityIndex));
+            if (bodyIsPlayer) {
+              const std::int32_t bodyEnt = static_cast<std::int32_t>(body.entityIndex);
+              drawnBodyEntities.insert(bodyEnt);
+              if (attachOwnerVisibility.find(bodyEnt) == attachOwnerVisibility.end()) {
+                attachOwnerVisibility[bodyEnt] = classifyAttachOrigin(bodyEnt, body.transform.origin);
+              }
+            }
           }
-          for (const auto& row : cosmeticTable.rows) {
+          struct RankedCosmetic {
+            std::size_t rowIdx = 0;
+            int tier = 2;
+            float distSq = 0.0f;
+            std::int32_t ownerIndex = -1;
+          };
+          std::vector<RankedCosmetic> rankedCosmetics;
+          rankedCosmetics.reserve(cosmeticTable.rows.size());
+          for (std::size_t rowIdx = 0; rowIdx < cosmeticTable.rows.size(); ++rowIdx) {
+            const auto& row = cosmeticTable.rows[rowIdx];
             if (!row.renderable || row.path != tf2::native::WearableDrawPath::World) continue;
             const std::int32_t ownerIndex = row.attribution.ownerIndex;
             if (ownerIndex < 0 || drawnBodyEntities.count(ownerIndex) == 0) {
@@ -18182,18 +18498,44 @@ bool outlineVertexExtent = false;
               continue;
             }
             if (hasPlaceholder(row.model.path)) {
-              // Unreachable while resolveWearablePath holds; counted so the day it
-              // stops holding is a number in the ledger and not a missing hat.
               ++cosmeticTemplateRefused;
               continue;
             }
+            const auto visIt = attachOwnerVisibility.find(ownerIndex);
+            const auto vis = visIt != attachOwnerVisibility.end() ? visIt->second : std::pair<int, float>{2, 0.0f};
+            rankedCosmetics.push_back({rowIdx, vis.first, vis.second, ownerIndex});
+          }
+          std::stable_sort(rankedCosmetics.begin(), rankedCosmetics.end(),
+            [](const RankedCosmetic& lhs, const RankedCosmetic& rhs) {
+              if (lhs.tier != rhs.tier) return lhs.tier < rhs.tier;
+              if (lhs.distSq != rhs.distSq) return lhs.distSq < rhs.distSq;
+              return lhs.ownerIndex < rhs.ownerIndex;
+            });
+          for (const auto& rankedRow : rankedCosmetics) {
+            const auto& row = cosmeticTable.rows[rankedRow.rowIdx];
+            const std::int32_t ownerIndex = rankedRow.ownerIndex;
             CosmeticDraw cosmetic;
             cosmetic.ownerEntityIndex = ownerIndex;
             cosmetic.wearableEntityIndex = row.entityIndex;
             cosmetic.modelPath = row.model.path;
-            cosmetic.cacheKey = supplyAttachMesh(
-              cosmetic.modelPath, cosmeticMeshBooks, cosmeticMeshTried,
-              tf2::native::EntityMeshPriority::PlayerBody, "cosmetic");
+            if (interactivePlayback) {
+              std::string normalizedPath;
+              bool deferred = false;
+              const bool resolvedFast = tryResolveAttachMeshFast(
+                cosmetic.modelPath, cosmeticMeshBooks, cosmeticMeshTried,
+                cosmetic.cacheKey, normalizedPath, deferred, true);
+              if (g_perfScene.active && !cosmetic.modelPath.empty()) ++g_perfScene.attachCalls;
+              if (!resolvedFast && deferred) {
+                pendingSceneAttach.push_back({
+                  cosmetic.modelPath, std::move(normalizedPath),
+                  tf2::native::EntityMeshPriority::PlayerBody, "cosmetic", true,
+                  ownerIndex, rankedRow.tier, rankedRow.distSq});
+              }
+            } else {
+              cosmetic.cacheKey = supplyAttachMesh(
+                cosmetic.modelPath, cosmeticMeshBooks, cosmeticMeshTried,
+                tf2::native::EntityMeshPriority::PlayerBody, "cosmetic");
+            }
             if (cosmetic.cacheKey.empty()) {
               ++cosmeticNoMesh;
               continue;
@@ -22271,6 +22613,60 @@ bool outlineVertexExtent = false;
           tracerStats.skippedExpired, tracerStats.skippedMissingFields,
           tracerStats.skippedFilter);
       }
+      if (interactivePlayback && !pendingSceneAttach.empty()) {
+        std::sort(pendingSceneAttach.begin(), pendingSceneAttach.end(),
+          [](const AttachCandidateRequest& lhs, const AttachCandidateRequest& rhs) {
+            if (lhs.visibilityTier != rhs.visibilityTier) return lhs.visibilityTier < rhs.visibilityTier;
+            const auto lhsRank = static_cast<int>(lhs.priority);
+            const auto rhsRank = static_cast<int>(rhs.priority);
+            if (lhsRank != rhsRank) return lhsRank < rhsRank;
+            if (lhs.distSq != rhs.distSq) return lhs.distSq < rhs.distSq;
+            return lhs.ownerEntity < rhs.ownerEntity;
+          });
+        std::vector<AttachCandidateRequest> dedupedAttachQueue;
+        dedupedAttachQueue.reserve(pendingSceneAttach.size());
+        std::unordered_set<std::string> seenAttachKeys;
+        for (auto& cand : pendingSceneAttach) {
+          const std::string key = (cand.isCosmetic ? "C:" : "W:") + cand.normalizedPath;
+          if (!seenAttachKeys.insert(key).second) continue;
+          if (asyncAttach.worker.valid() && asyncAttach.inFlightNormalized == cand.normalizedPath
+              && asyncAttach.inFlightIsCosmetic == cand.isCosmetic) {
+            continue;
+          }
+          dedupedAttachQueue.push_back(std::move(cand));
+        }
+        if (!dedupedAttachQueue.empty()) {
+          const auto& top = dedupedAttachQueue.front();
+          const std::string queueSig = std::to_string(dedupedAttachQueue.size()) + "|"
+            + top.stage + "|" + std::to_string(top.visibilityTier) + "|" + top.normalizedPath;
+          if (queueSig != asyncAttach.lastQueueTraceSignature) {
+            asyncAttach.lastQueueTraceSignature = queueSig;
+            traceFmt("attach: priority-queue count=%zu top=%s stage=%s tier=%d owner=%d dist=%.0f",
+              dedupedAttachQueue.size(), top.normalizedPath.c_str(), top.stage,
+              top.visibilityTier, static_cast<int>(top.ownerEntity),
+              static_cast<double>(std::sqrt((std::max)(0.0f, top.distSq))));
+          }
+          if (!asyncAttach.worker.valid()
+              && !viewModelCompanion.loading && !viewModelWeaponBody.loading) {
+            const bool lowMemCap = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
+            try {
+              asyncAttach.inFlightNormalized = top.normalizedPath;
+              asyncAttach.inFlightIsCosmetic = top.isCosmetic;
+              asyncAttach.worker = std::async(std::launch::async, prepareAttachMeshPayload,
+                assets, assetChain, itemSchema.get(), top.modelPath, top.normalizedPath,
+                top.priority, lowMemCap, tf2::native::main_internal::g_cliCosmetics,
+                top.isCosmetic, top.stage);
+              traceFmt("attach: async queued path=%s stage=%s tier=%d owner=%d",
+                top.normalizedPath.c_str(), top.stage, top.visibilityTier,
+                static_cast<int>(top.ownerEntity));
+            } catch (const std::system_error& attachAsyncErr) {
+              asyncAttach.inFlightNormalized.clear();
+              traceFmt("attach: async unavailable path=%s reason=%s",
+                top.normalizedPath.c_str(), attachAsyncErr.what());
+            }
+          }
+        }
+      }
       lastSceneTick = g_playback.tick;
       if (g_perfScene.active) {
         const auto& gpuStats = renderer.frameTimingStats();
@@ -23093,6 +23489,7 @@ bool outlineVertexExtent = false;
         }
         renderer.shutdown();
         resetAttachMeshes();
+        asyncAttach.readyPayloads.clear();
         worldVisAppliedCluster = -2;
         if (!renderer.initialize(window) || !reloadGpuResources()) {
           PostQuitMessage(2);
@@ -23102,6 +23499,7 @@ bool outlineVertexExtent = false;
       }
     }
   }
+  if (asyncAttach.worker.valid()) asyncAttach.worker.wait();
   LARGE_INTEGER metricsEnd{};
   if (QueryPerformanceCounter(&metricsEnd)) writeMetrics(metricsEnd, true);
   // The quiet-capture contract, read at the last point where everything it
