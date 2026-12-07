@@ -1565,6 +1565,19 @@ run_frame() { # run_frame <prefix> [args...]
     # builds, not a caller's flag: a camera that a caller can forget is the same
     # failure that produced the empty capture frame in the first place.
     --debug-camera $CAM_EYE
+    # 2026-12-07 (outline triage): the two questions every arm has to answer, and
+    # until now this lease answered neither. The Win32 UI shell became the default
+    # chrome (S2, 2026-12-04) and it takes 20 px of the client area as a title bar,
+    # so a capture asked for at 1280x720 comes out 1264x661 -- while the lease's
+    # own window (WINDOW_CLIENT, read back from the product) is 1264x681 and the
+    # frame-size assertion below compared one against the other. ab506ada fixed
+    # exactly this on the a8/a11/a12/lt-clean-matte pins by adding --ui-shell off,
+    # and ccfb4a78 added --player-weapon-attach off beside it on those same arms:
+    # with the attach path on by default, a capture whose claims are about the
+    # outline has to say it is not asking the attach question. Both belong to the
+    # launch this helper builds, so no arm can forget them; an arm that DOES want
+    # the attach (or the shell) passes its own flag in "$@" and the last one wins.
+    --ui-shell off --player-weapon-attach off
     "${ANIM_ARGS[@]}"
     "${CORPSE_ARGS[@]}"
     "$@"

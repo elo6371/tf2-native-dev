@@ -8925,10 +8925,11 @@ bool outlineVertexExtent = false;
   // and uploaded + resolvedFromWorld is the frame's real "how many weapon world
   // models the picture has" number. resolvedFromWorld > 0 is the prepare-stage
   // priority budget doing its job, not a missing mesh.
-  std::size_t attachMeshRequests = 0;
-  std::size_t attachMeshResolvedFromWorld = 0;
-  std::size_t attachMeshRetrySkipped = 0;
-  std::size_t attachMeshUnresolvedPath = 0;
+  // 2026-12-07 (outline triage): four counters stood here as mirrors of the books
+  // above, and NOTHING incremented them -- the coverage line printed requested=0
+  // resolvedFromWorld=0 beside uploaded=6, so the gate's own balance assertion read
+  // 235 violations on a ledger that was balanced all along. The books are the one
+  // ledger; the duplicate is gone rather than being wired twice.
   // T85 P0 review B4: evicted meshes whose path this stage had already marked
   // "tried" are re-supplied on a later frame, and this counts that churn. Without
   // the unpublish below, an eviction is permanent loss: the mapping in
@@ -9823,10 +9824,6 @@ bool outlineVertexExtent = false;
     attachMeshTried.clear();
     attachMeshSupplied = 0;
     attachMeshRefused = 0;
-    attachMeshRequests = 0;
-    attachMeshResolvedFromWorld = 0;
-    attachMeshRetrySkipped = 0;
-    attachMeshUnresolvedPath = 0;
   };
   const double stage2BspVpkStartMs = tf2::native::main_internal::traceNowMs();
   if (assets.valid()) {
@@ -21429,8 +21426,8 @@ bool outlineVertexExtent = false;
           // coverage and must never fall below the frozen exe's supplied count,
           // which is what the retired "supplied=23" reading really measured.
           traceFmt("attach: coverage requested=%zu resolvedFromWorld=%zu uploaded=%zu refused=%zu retrySkipped=%zu unresolvedPath=%zu meshes=%zu",
-            attachMeshRequests, attachMeshResolvedFromWorld, attachMeshSupplied, attachMeshRefused,
-            attachMeshRetrySkipped, attachMeshUnresolvedPath, attachEntityMeshes.size());
+            attachMeshBooks.requests, attachMeshBooks.resolvedFromWorld, attachMeshSupplied, attachMeshRefused,
+            attachMeshBooks.retrySkipped, attachMeshBooks.unresolvedPath, attachEntityMeshes.size());
           // (The layer-B ledger is printed once per frame at the settle point below,
           // after every upload site and after the instance list -- not here, where it
           // would duplicate the same account from a half-built frame.)
