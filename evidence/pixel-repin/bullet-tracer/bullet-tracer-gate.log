@@ -1,0 +1,31 @@
+=== A: pure bullet_tracer contract self-test (/W4 /WX) ===
+PASS window_ticks_40_at_66_66hz
+PASS filtered_segment_count_3
+PASS red_start_origin
+PASS red_end_range_8192
+PASS red_team_color
+PASS fresh_alpha_0_9_to_0_3
+PASS blu_pitch90_down_z
+PASS blu_team_color
+PASS half_linger_fade_alpha
+PASS pitch_neg45_yaw90_forward
+PASS fallback_color
+PASS segments_carry_uniform_positive_half_width
+PASS selected_player_filter
+  OK   A pure builder contract PASS (13 checks)
+=== B: mutations on bullet_tracer.cpp must go red ===
+  OK   B mutation wrong_range went red (rc=1)
+  OK   B mutation wrong_alpha went red (rc=1)
+  OK   B mutation wrong_pitch went red (rc=1)
+  OK   B mutation wrong_team_red went red (rc=1)
+  OK   B source restored byte-identically
+=== C: product --bullet-tracer CLI & capture check ===
+  OK   C --bullet-tracer bogus refused (rc=13)
+  OK   C default and --bullet-tracer on match (a8fddeb51c5c4987167dc9cbbd144d12f691561cf6a342c22eda7f22ef7216d4), --bullet-tracer off exits 0
+  OK   C trace tracer segments on=1 off=0
+  OK   C pixel output differs between --bullet-tracer on (a8fddeb51c5c4987167dc9cbbd144d12f691561cf6a342c22eda7f22ef7216d4) and off (948f2f9b2441cb10ea46158196c475565bdf934251b9ac2a932322ab42d75103)
+  OK   C tracer ink is a widened ribbon (ink=2731 px, thickness=8.642 px >= 900 px / 3.0 px)
+--- C width red control: halfWidth=0 must fail the width assertion ---
+  OK   C width red control went red (halfWidth=0: ink=0 px, thickness=0.000 px)
+  OK   C width restore rebuilt to the pinned green frame (a8fddeb51c5c4987167dc9cbbd144d12f691561cf6a342c22eda7f22ef7216d4)
+A15-BULLET-TRACER=PASS

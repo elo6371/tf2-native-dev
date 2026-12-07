@@ -1,0 +1,42 @@
+=== A: pure event table, FLINCH mapping, lifecycle ===
+PASS no-op event does not fill a slot CANCEL
+PASS no-op event does not fill a slot GRENADE1_DRAW
+PASS no-op event does not fill a slot GRENADE2_DRAW
+PASS no-op event does not fill a slot GRENADE1_THROW
+PASS no-op event does not fill a slot GRENADE2_THROW
+PASS no-op event does not fill a slot DOUBLEJUMP_CROUCH
+PASS no-op event does not fill a slot CUSTOM_GESTURE_SEQUENCE
+PASS main-sequence and no-op events leave every slot empty
+  OK   A event table / lifecycle PASS (117 checks)
+=== B: a real recording replays through the gesture layer ===
+gesture-replay entity=15 events=787 model=models/player/scout.mdl tickRate=66.667 attack=9:AttackStand_PRIMARY reloadStart=12:layer_reload_standing_arms_primary_start reloadLoop=13:layer_reload_standing_arms_primary_loop reloadEnd=14:layer_reload_standing_arms_primary_end flinch=69:a_flinch01
+  gesturesum entity=15 events=787 started=215 restarted=116 replaced=97 blocked=15 noClip=128 ignored=216 slotLines=624 finishLines=94 flinchObserved=101 chest=68 head=2 leftarm=3 rightarm=11 leftleg=13 rightleg=4
+  OK   B replay events=787 started=215 finished=94 slotLines=624
+  OK   B FLINCH_* values observed and routed (101 events, blocked=15, noClip=128)
+  OK   B slot lifecycle printed start/active/finish (slotLines=624 finishLines=94)
+  OK   B gesture-event start lines=215
+gesture-event tick=10346 value=5 name=RELOAD_END route=slot slot=attack-reload activity=reload-end accepted=1 result=start reason=start
+gesture-event tick=10459 value=3 name=RELOAD route=slot slot=attack-reload activity=reload accepted=1 result=start reason=start
+gesture-event tick=10539 value=6 name=JUMP route=main-sequence slot=none activity=jump accepted=0 result=drop reason=main-sequence
+gesture-event tick=10550 value=9 name=FLINCH_CHEST route=slot slot=flinch activity=flinch-chest accepted=1 result=start reason=start
+=== C: the six FLINCH_* mappings ===
+  OK   C all six FLINCH_* region mappings match [S] multiplayer_animstate.cpp:312-329
+=== E: mutations must go red ===
+  OK   E mutation flinch_head went red (rc=1)
+  OK   E mutation autokill went red (rc=1)
+  OK   E mutation flinch_block went red (rc=1)
+  OK   E mutation no_clip went red (rc=1)
+  OK   E mutation crouch_score went red (rc=1)
+  OK   E mutation crouch_filter went red (rc=1)
+  OK   E mutation prefire_stance went red (rc=1)
+  OK   E sources restored byte-identically
+=== D: default-off switch and the two pin families ===
+  OK   D family alpha SAME (dcdd0ba75b16101cf568154a3c5f5fc4f548101282e0bd88284e4dd5121c3ad7)
+  OK   D family beta SAME (1ffb8958cb90afb3506dbf8a6d4b07c3757cb973c39f17f6010864ec138917ed)
+  OK   D --gesture-layer off reproduces the alpha pin byte-identically (dcdd0ba75b16101cf568154a3c5f5fc4f548101282e0bd88284e4dd5121c3ad7)
+  OK   D --gesture-layer typo is refused (rc=13)
+  OK   D ON-tick default is on and differs from explicit off (plain=66916b20dbedc3a2b7e4fc89f964f1495c6ba2ac4a716666b3e17739730f56a2 off=250ca7f234fa8af43f942af69ada16759b522bdd97a5234da7afbed5939fc138)
+  OK   D explicit on equals the default (default-on flip)
+  OK   D --gesture-layer on changes the picture (66916b20dbedc3a2b7e4fc89f964f1495c6ba2ac4a716666b3e17739730f56a2 != 250ca7f234fa8af43f942af69ada16759b522bdd97a5234da7afbed5939fc138)
+  OK   D off trace has no gesture rows while the default emits them (offRows=1563 plainGesture=124)
+A12-GESTURE-LAYER=PASS

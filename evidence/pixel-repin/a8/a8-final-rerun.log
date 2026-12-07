@@ -1,0 +1,56 @@
+=== A/B: Source movement parameters and the eight-direction grid ===
+PASS direction-forward relative=0 move=(1.0000,0.0000)
+PASS direction-forward-right relative=45 move=(1.0000,1.0000)
+PASS direction-right relative=90 move=(-0.0000,1.0000)
+PASS direction-back-right relative=135 move=(-1.0000,1.0000)
+PASS direction-back relative=180 move=(-1.0000,-0.0000)
+PASS direction-back-left relative=225 move=(-1.0000,-1.0000)
+PASS direction-left relative=270 move=(-0.0000,-1.0000)
+PASS direction-forward-left relative=315 move=(1.0000,-1.0000)
+PASS speed-scales-box-edge move=(0.5000,0.5000)
+PASS not-moving-writes-zero move=(0.0000,0.0000)
+PASS zero-ground-speed-does-not-scale move=(1.0000,1.0000)
+PASS eight-way-writes-yaw-and-scale moveYaw=-45.000000 moveScale=0.500000
+PASS leg-type-selects-on-movement-keyvalue
+PASS leg-type-keyvalue-is-case-insensitive
+PASS walk-run-mapping-runs-above-threshold
+PASS three-way-even-s0-gt-s1 w=0.250000,0.500000,0.250000
+PASS three-way-even-s0-le-s1
+PASS three-way-odd-total-gt-one
+PASS three-way-odd-total-le-one
+PASS three-way-diagonal-clamps
+PASS grid-forward relative=0 moveX=1.0000 moveY=0.0000 cell=5 expected=5
+PASS grid-forward-right relative=45 moveX=1.0000 moveY=1.0000 cell=8 expected=8
+PASS grid-right relative=90 moveX=-0.0000 moveY=1.0000 cell=7 expected=7
+PASS grid-back-right relative=135 moveX=-1.0000 moveY=1.0000 cell=6 expected=6
+PASS grid-back relative=180 moveX=-1.0000 moveY=-0.0000 cell=3 expected=3
+PASS grid-back-left relative=225 moveX=-1.0000 moveY=-1.0000 cell=0 expected=0
+PASS grid-left relative=270 moveX=-0.0000 moveY=-1.0000 cell=1 expected=1
+PASS grid-forward-left relative=315 moveX=1.0000 moveY=-1.0000 cell=2 expected=2
+PASS grid-centre-selects-centre-cell
+PASS grid-interior-uses-three-way-triangle move=xy=(0.5000,0.2071) index=1,1 fraction=0.500000,0.207107
+PASS grid-flag-off-keeps-bilinear
+  OK   A selftest PASS (directions=8 grid=11)
+direction    moveX      moveY
+direction-forward 1.0000 0.0000
+direction-forward-right 1.0000 1.0000
+direction-right -0.0000 1.0000
+direction-back-right -1.0000 1.0000
+direction-back -1.0000 -0.0000
+direction-back-left -1.0000 -1.0000
+direction-left -0.0000 -1.0000
+direction-forward-left 1.0000 -1.0000
+=== C: mutations must go red ===
+  OK   C M1 circular-scaling revert goes red (rc=1)
+  OK   C M2 diagonal-clamp mutation goes red (rc=1)
+  OK   C source restored byte-identically (4d2057c94bed62a8ebf159a7d2198dcfa62e9f81a2c260a71563a1226c3de906)
+  OK   C restored build PASS
+=== D: the two registered pin families ===
+  OK   D family alpha SAME (dcdd0ba75b16101cf568154a3c5f5fc4f548101282e0bd88284e4dd5121c3ad7)
+  OK   D family beta SAME (1ffb8958cb90afb3506dbf8a6d4b07c3757cb973c39f17f6010864ec138917ed)
+=== E: the switch is default-off in the source and the wiring patch ===
+  OK   E --move-blend defaults to legacy (g_cliMoveBlendSource=false)
+  OK   E wiring patch gates the Source rule on the default-off switch
+  OK   E wiring is already applied in native/src/main.cpp
+
+A8-MOVE-BLEND=PASS

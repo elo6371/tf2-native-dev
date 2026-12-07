@@ -1,0 +1,2 @@
+alpha	file=alpha.bmp	size=1264x681	sha256=dcdd0ba75b16101cf568154a3c5f5fc4f548101282e0bd88284e4dd5121c3ad7	match_pin=True	bbox=(815,295)-(832,367)	crop=(775,255)-(872,407)
+beta	file=beta.bmp	size=1264x681	sha256=1ffb8958cb90afb3506dbf8a6d4b07c3757cb973c39f17f6010864ec138917ed	match_pin=True	bbox=(378,153)-(783,338)	crop=(338,113)-(823,378)

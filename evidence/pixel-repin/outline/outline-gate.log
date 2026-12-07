@@ -1,0 +1,841 @@
+=== -1/6 the harness itself: every assert_* it calls is defined and can go red ===
+  OK   the harness defines assert_contains
+  OK   the harness defines assert_eq
+  OK   the harness defines assert_ge
+  OK   the harness defines assert_le
+  OK   the harness defines assert_lt
+  OK   the harness defines assert_world_fixture
+  OK   launch_product refuses an argv without --audio-disabled (returns 99)
+  OK   launch_product prints why it refused (not a silent drop)
+  OK   assert_contains goes red when the sentence is absent
+  OK   assert_contains goes green when the sentence is present
+  OK   an undefined command leaves the trace that reddens the verdict
+  OK   a source newer than the binary is reported as stale
+  OK   a binary at least as new as its sources passes the same guard
+  OK   the dependency list is scoped to its target: entity_overlay_probe does not compile projectile_track_probe.cpp
+  OK   the same list names entity_overlay_probe.cpp, the target's own source
+  OK   native/build-nmake/tf2_demo_native.exe is not older than the sources its target compiles
+  OK   native/build-nmake/entity_overlay_probe.exe is not older than the sources its target compiles
+=== 0/6 the readers: offline, both ways (no GPU, no demo, no lock) ===
+  outline-frame-check.py noninterference
+    ok    a difference outside every region fails -- diff_outside=1 diff_inside=512 regions=2 | VERDICT FAIL
+    ok    differences confined to the regions pass -- diff_outside=0 diff_inside=512 regions=2 | VERDICT PASS
+    ok    two identical frames pass the determinism form -- diff_outside=0 diff_inside=0 regions=0 | VERDICT PASS
+  outline-frame-check.py team
+    ok    each team's own region holds its colour -- red_inside=256 blue_inside=256 red_wrong_team=0 blue_wrong_team=0 | VERDICT PASS
+    ok    the exchanged-colour frame fails the same assertion -- red_inside=0 blue_inside=0 red_wrong_team=256 blue_wrong_team=256 | VERDICT FAIL
+  outline-frame-check.py teamcount
+    ok    an overlay-on frame counts team pixels -- red_total=256 blue_total=256 | VERDICT PASS
+    ok    an overlay-off frame has none -- red_total=0 blue_total=0 | VERDICT PASS
+    ok    the leak m3 creates would fail min_total -- red_total=0 blue_total=0 | VERDICT FAIL
+  outline-frame-check.py depth
+    ok    x-ray draws through the wall, the control does not -- occluded_xray=256 occluded_tested=0 occluded_tested_diff=0 region=16x16 | VERDICT PASS
+    ok    a depth-tested frame that still draws there fails -- occluded_xray=256 occluded_tested=256 occluded_tested_diff=256 region=16x16 | VERDICT FAIL
+  outline-regions.py
+    ok    --csv returns every drawn box -- 8,8,23,23;40,40,55,55
+    ok    --team returns the largest box per team -- red=8,8,23,23 blue=40,40,55,55
+    ok    --occluded finds the rectangle the wall covers -- 8,8,23,23 | occluded: entity=12 team=red occludedPixels=256 rect=8,8,23,23 (256 px)
+    ok    --occluded is empty when nothing is behind a wall -- <empty> | occluded: no fully-occluded pixel in 2 drawn item(s)
+    ok    --csv is empty when nothing drew -- <empty>
+  
+  OFFLINE-SELFTEST=PASS (the readers answer both ways)
+  OK   offline reader selftest = PASS
+  OK   offline reader selftest exit = 0
+
+=== 1/6 the contract's own invariants (no GPU, no demo) ===
+self-test checks=97 failures=0
+  OK   probe self-test exit = 0
+  OK   self-test failures = 0
+
+=== 2/6 the five coverage cases, as data ===
+fixtures cases=5 failures=0
+  OK   probe fixtures exit = 0
+  OK   fixture cases = 5
+  OK   fixture failures = 0
+
+=== 3/6 a real recording: identity, team and pose at every sampled tick ===
+  OK   window discovery reported a usable history line
+  OK   window discovery exit is the probe measured-nothing verdict = 1
+  OK   window discovery says why it measured nothing
+  OK   window self-test: a line without retainedFirst= is rejected
+  window: server 74481..74671 origin=10320 -> playback 64161..64351 step=31
+  ticks=64161,64192,64223,64254,64285,64316
+demo summary ticks=6 rows=120 distinctEntities=20 withTeam=120 red=36 blue=36 unknown=48 withPose=120 exact=0 checkpointFallback=6 unavailable=0 appeared=20 vanished=0 ticksWithRows=6 rowsMissingTeam=0 rowsMissingPose=0 teamMappingMismatches=0
+  OK   probe demo exit = 0
+  OK   the discovery run and the measuring run report the same history line = same
+  OK   sampled player rows = 120 (>= 1)
+  OK   rows carrying a team slot = 120
+  OK   rows carrying a pose = 120
+  OK   red player rows = 36 (>= 1)
+  OK   blue player rows = 36 (>= 1)
+  OK   sampled ticks that produced player rows = 6
+  OK   sampled rows with no team value = 0
+  OK   sampled rows with no pose = 0
+  OK   rows whose team classification disagrees with m_iTeamNum = 0
+  OK   per-row lines carrying identity, team and pose = 120
+  OK   per-row identity lines read = 120 (>= 1)
+  fidelity exact=0
+  fidelity checkpoint=6
+  fidelity unavailable=0
+  OK   sampled ticks the entity history could answer = 0
+  OK   sampled ticks that produced player rows (own reading) = 6
+
+=== 4/6 the frames: nothing else changed, both colours, both directions ===
+  capture tick=64250 (pinned fixture tick 64250; window-derived 64161; T52_TICK pins it)
+  capture camera=5699 -1611 150 14.4 -143.3 (pinned free-look eye; T52_CAM pins it)
+  capture animation=off (bind mesh; the animated silhouette is A3 evidence)
+  capture corpse rule=off (--spectate-show-corpses: the frame has bodies to outline)
+  trace off: 15069462 -> 1068659 bytes
+  trace on: 18801425 -> 1117368 bytes
+  trace tested: 18854533 -> 1119478 bytes
+  trace attach: 15069938 -> 1068661 bytes
+  att rc=0 bmp=2506566
+  OK   attach: the third-person attach run rc = 0
+  off rc=0 bmp=2506566
+  on  rc=0 bmp=2506566
+  tst rc=0 bmp=2506566
+  OK   quiet off run rc = 0
+  OK   quiet on run rc = 0
+  OK   quiet tested run rc = 0
+
+  -- speed invariance: the harness knob may not change the frame --
+  trace speed1: 18801450 -> 1117375 bytes
+  speed=1 rc=0 bmp=2506566 took=49s
+  OK   speed=1 capture rc = 0
+  frame size: speed=1 1264x661 speed=8 1264x661
+  OK   the speed=1 capture and the speed=8 capture have the SAME frame size = 1264x661
+  OK   the frame is byte-identical at speed=1 and speed=8 (cmp)
+  OK   trace_field skips a prefix-sharing line that lacks the field
+  OK   outline_value reads the product line shape (timestamp prefix, k=v tokens)
+  -- the pass, from the product's own trace --
+  on.enabled=1
+  on.depth=xray
+  on.drew=1
+  on.ordinal=7
+  on.vmOrdinal=0
+  on.orderOk=0
+  on.silhouettes=6
+  on.submitted=15
+  on.red=6
+  on.blue=7
+  on.unknown=2
+  on.noMesh=5
+  on.noOrigin=0
+  on.disabled=0
+  on.samples=20
+  on.presses=0
+  on.owner=outline
+  on.refused=0
+  OK   overlay enabled in the on run = 1
+  OK   overlay drew in the on run = 1
+  OK   silhouettes drawn (on) = 6 (>= 1)
+  OK   silhouettes submitted (on) = 15 (>= 1)
+  on.poseWorld=3 on.poseBind=12
+  OK   every submitted silhouette declares a pose source = 15
+  FAIL silhouettes with no body behind them (overlay on) = 12, expected 0
+  layer A: capacity=64 candidates=63 admitted=63 built=62 deferred=0 failed=1
+  world models: prepared=62 uploaded=62
+  OK   layer A: the prepare ledger line is present in the trace = 1 (>= 1)
+  OK   layer A: the prepare ledger read a candidate set (a number, not <none>) = 63 (>= 1)
+  OK   world pass published a model count (gpu: models done) = 62 (>= 1)
+  OK   layer A: the prepare budget is 64 (not raised -- a bound, not a moved cut) = 64
+  OK   layer A: every candidate is admitted or deferred (the ledger accounts for all of them) = 63
+  OK   layer A: admitted never exceeds the budget = 63 (<= 64)
+  OK   layer A: every admitted model is built or its failure is counted (no admission vanishes) = 63
+  OK   layer A: every build failure is named in the trace = 1
+  named failures by priority: prop=1
+  OK   layer A: no player, weapon or overlay model failed to build (only props may be invisible) = 0
+  OK   layer A: every named failure carries the loader reason = 1
+  OK   layer A -> B: every prepared world model is uploaded (nothing silently dropped) = 62
+  layer B: capacity=96 resident=94 evictions=0 capacityRefusals=0 reuploads=0
+  layer C: capacity=96 submitted=68 accepted=68 slots=1908 rejectedMissingMesh=0 deferredNotResident=0 badMesh=0 nonFinite=0 budget=0
+  layer D: capacity=96 players=3 props=61 attach=3 droppedPlayers=0 droppedProps=2
+  attach mesh source: supplied=6 refused=0
+  OK   layer B: the meshTable ledger line is present in the trace = 513 (>= 1)
+  OK   layer B: the meshTable ledger names a capacity = 96 (>= 1)
+  OK   layer C: the instances ledger line is present in the trace = 512 (>= 1)
+  OK   layer C: the instances ledger names a capacity = 96 (>= 1)
+  OK   layer C: the instances ledger names how many instances were submitted = 68 (>= 1)
+  OK   layer D: the draw ledger line is present in the trace = 512 (>= 1)
+  OK   layer D: the draw ledger names a capacity = 96 (>= 1)
+  OK   attach: the meshSource ledger line is present in the attach run's trace = 514 (>= 1)
+  OK   attach: the mesh source actually supplied a held-weapon world model = 6 (>= 1)
+  OK   layer B: the cache bound is 96 (kept -- raising it is the rejected fix) = 96
+  OK   layer B: resident never exceeds the bound = 94 (<= 96)
+  OK   layer B: no capacity refusal at the shipped bound (the held weapons fit) = 0
+  OK   layer B: no key was re-uploaded (an attach mesh is uploaded once) = 0
+  OK   layer C: the instance bound is published as its own number = 96
+  OK   layer C: every draw's mesh exists (an evicted key never reaches the instance list) = 0
+  OK   layer C: every submitted instance is accepted or refused for a named reason = 68
+  OK   layer C: every accepted instance wrote at least one instance row = 1908 (>= 68)
+  OK   layer C: no submitted instance was dropped for a budget reason at the shipped bound = 0
+  OK   layer D: no player body was dropped by the draw budget = 0
+  OK   layer D: player + prop + attach sub-budgets add up to the one draw capacity = 96
+  OK   layer D: no player draw exceeds its reserved budget = 3 (<= 15)
+  OK   layer D: no attach draw exceeds its reserved budget = 3 (<= 3)
+  OK   attach: no held-weapon world mesh was refused (the three non-target weapon models no longer OOM) = 0
+  world fixture: demo=D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem sha256=7e047aff1f7743915e355eac907a95dc3d981aa0fae5591b6b15346fb77dc4a3
+  world fixture: map=D:/SteamLibrary/steamapps/common/Team Fortress 2/tf/maps/pl_upward_f12.bsp bytes=25252306
+  OK   named world models: the upward fixture demo is the pinned file = 7e047aff1f7743915e355eac907a95dc3d981aa0fae5591b6b15346fb77dc4a3
+  OK   named world models: the upward map is the installed pl_upward_f12 BSP = 25252306
+  ISO SEED absent: settings=evidence/t85/inputs/upward-settings.json (product starts from defaults)
+  ISO SEED absent: ui=evidence/t85/inputs/upward-ui.json (product starts from defaults)
+  world rc=0 bmp=2506566 trace=7618173 bytes
+  OK   named world models: the upward multiply-held-weapons run rc = 0
+  OK   named world models: the run captured a frame = 2506566 (>= 1)
+  named world models supplied: flamethrower=0 warhorn=0 sapper=0; refused-naming-any=2; OOM-lines=20
+  FAIL named world models: c_flamethrower's world mesh was supplied (it used to OOM) = 0, expected >= 1
+  FAIL named world models: c_shogun_warhorn's world mesh was supplied (it used to OOM) = 0, expected >= 1
+  FAIL named world models: no refusal line names any of the three = 2, expected 0
+  FAIL named world models: E_OUTOFMEMORY 0x8007000E never appears in the trace = 20, expected 0
+  world layer A: capacity=64 candidates=98 admitted=64 deferred=34 failed=0
+  world layer B: capacity=96 resident=96 evictions=12 capacityRefusals=20
+  OK   named world models: the run saw a candidate set = 98 (>= 1)
+  OK   named world models: every candidate is admitted or deferred = 98
+  OK   named world models: the prepare budget is 64 (not raised) = 64
+  OK   named world models: the budget actually binds (some candidates are deferred) = 34 (>= 1)
+  OK   named world models: no admitted model failed to build = 0
+  OK   named world models: the table never exceeds its bound = 96 (<= 96)
+  FAIL named world models: the table refused nothing at the shipped bound = 20, expected 0
+  FAIL named world models: no resident mesh was evicted at the shipped bound = 12, expected 0
+  world attach coverage: lines=235 requested=0 resolvedFromWorld=0 uploaded=6 refused=8 retrySkipped=0 unresolvedPath=0 balance-violations=235
+  OK   named world models: the attach reports its request accounting = 235 (>= 1)
+  FAIL named world models: every attach request left through a named exit (coverage balances) = 235, expected 0
+  OK   named world models: the hand's weapon world models are covered (uploaded + resolved from prepare) = 6 (>= 1)
+  OK   named world models: the coverage ledger agrees with the mesh-source ledger on uploads = 6
+  world layer C: accepted=58 slots=538
+  OK   named world models: the instance list has slots = 538 (>= 1)
+  OK   named world models: the accepted instances fit the instance list = 58 (<= 538)
+  world layer C split: missingMesh=0 deferredNotResident=38; hand held=10 drawn=10
+  OK   named world models: nothing that should exist is missing its mesh (missingMesh) = 0
+  OK   named world models: deferred instances are counted as deferred, not dropped (deferredNotResident) = 38 (>= 1)
+  OK   named world models: the frame has weapon-holding bodies = 10 (>= 1)
+  OK   named world models: every weapon-holding body got its world mesh (held == drawn) = 10
+  lease frame sizes: n=1 distinct=1264x661  window-client=1264x681
+  OK   frame size: every capture of this lease printed its frame size = 1 (>= 1)
+  OK   frame size: every capture in this lease came out at ONE size = 1
+  FAIL frame size: the captured frame is the size of the window it was created at = 1264x661, expected 1264x681
+  OK   overlay took a pass slot = 7 (>= 1)
+  OK   the ordinal is read from the overlay pass's own line = outline
+  OK   the pass that took the slot is the pass that drew = 1
+  NOT-PAIR on frame: the ViewModel pass did not run (vmOrdinal=0); the pair is
+  asserted on the dedicated --viewmodel capture below instead.
+  trace vm: 18788172 -> 1118289 bytes
+0
+  vm.ordinal=7 vm.vmOrdinal=0 vm.orderOk=0 vm.drew=1 fixed.ordinal=7
+  FAIL viewModel took a pass slot = 0, expected >= 1
+  FAIL pass order (overlay before viewModel, with a viewmodel) = 0, expected 1
+  FAIL overlay ordinal is before the viewModel slot (gate's own comparison) = 7, expected < 0
+  OK   overlay ordinal is the same slot in both captures of one build = 7
+  ordinal: absolute numbers are a registry snapshot, recorded not asserted (fixed=7 vmOrdinal=0)
+  OK   overlay enabled in the off run = 0
+  OK   overlay drew in the off run = 0
+  OK   players refused because the overlay is off = 20 (>= 1)
+  OK   overlay enabled in the tested run = 1
+  OK   tested run depth mode = depthTested
+  OK   x-ray: depth test = 0
+  OK   x-ray: the bound state has the depth test off = 0
+  x-ray depth write, as D3D11 reports it: depthWrite=0 stateWrite=0  (NOT asserted, see report 4.2)
+  OK   depth-tested control: depth test = 1
+  OK   depth-tested control: depth write = 0
+  tested state: depthTest=1 depthWrite=0
+
+  -- per-item rows (on) --
+    33258.0 outline: item entity=17 team=unknown depth=xray x0=1334 y0=243 x1=1363 y1=280 depth=0.9959 onScreen=0 extent=1 expand=1.500 aabb=1264,242,1384,282 legacy=1264,661,0,0
+    33258.0 outline: itemdiag entity=17 key=e46849a1 meshVerts=26922 skinned=0 range=28944,1 box=30x38 vertexbox=1334,243,1363,280 vverts=26922 ndc=0.1914,0.1208 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33282.1 outline: item entity=2 team=red depth=xray x0=1264 y0=271 x1=1420 y1=289 depth=0.9958 onScreen=0 extent=0 expand=1.500 aabb=1264,271,1420,289 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=2 key=e46849a1 meshVerts=26922 skinned=1 range=26922,5 box=157x19 vertexbox=1336,275,1397,286 vverts=26922 ndc=0.2478,0.0528 origin=0,0 corners=8 w=0.08..0.09 world=0.65,-0.51,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33282.2 outline: item entity=3 team=red depth=xray x0=1331 y0=244 x1=1357 y1=279 depth=0.9960 onScreen=0 extent=1 expand=1.500 aabb=1264,243,1370,281 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=27x36 vertexbox=1331,244,1357,279 vverts=23442 ndc=0.1686,0.1131 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33282.2 outline: item entity=4 team=red depth=xray x0=589 y0=332 x1=657 y1=363 depth=0.9948 onScreen=1 extent=0 expand=1.500 aabb=589,332,657,363 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=69x32 vertexbox=0,0,0,0 vverts=0 ndc=0.1071,0.0922 origin=0,0 corners=8 w=0.06..0.07 world=0.75,-0.62,1.31..0.76,-0.61,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33282.2 outline: item entity=5 team=blue depth=xray x0=1264 y0=661 x1=5777 y1=1268 depth=0.9608 onScreen=0 extent=0 expand=1.500 aabb=1264,661,5777,1268 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=4514x608 vertexbox=0,0,0,0 vverts=0 ndc=7.1411,1.8370 origin=0,0 corners=8 w=0.01..0.02 world=0.74,-0.50,1.31..0.75,-0.50,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33282.2 outline: item entity=6 team=blue depth=xray x0=1264 y0=246 x1=1836 y1=267 depth=0.9940 onScreen=0 extent=0 expand=1.500 aabb=1264,246,1836,267 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=1 range=26922,5 box=573x22 vertexbox=0,0,0,0 vverts=0 ndc=0.9057,0.0646 origin=0,0 corners=8 w=0.06..0.07 world=0.67,-0.49,1.32..0.67,-0.49,1.33 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33282.2 outline: item entity=7 team=red depth=xray x0=877 y0=309 x1=1021 y1=376 depth=0.9885 onScreen=1 extent=0 expand=1.500 aabb=877,309,1021,376 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=7 key=c70fba64 meshVerts=28944 skinned=1 range=23442,3 box=145x68 vertexbox=0,0,0,0 vverts=0 ndc=0.2277,0.2045 origin=0,0 corners=8 w=0.03..0.04 world=0.76,-0.58,1.32..0.77,-0.57,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.01
+    33282.2 outline: item entity=8 team=blue depth=xray x0=1264 y0=272 x1=1567 y1=294 depth=0.9951 onScreen=0 extent=0 expand=1.500 aabb=1264,272,1567,294 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=8 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=304x23 vertexbox=0,0,0,0 vverts=0 ndc=0.4809,0.0661 origin=0,0 corners=8 w=0.07..0.08 world=0.66,-0.51,1.32..0.67,-0.50,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33282.2 outline: item entity=9 team=blue depth=xray x0=687 y0=0 x1=762 y1=42 depth=0.9939 onScreen=1 extent=0 expand=1.500 aabb=687,-9,762,42 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=9 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=76x43 vertexbox=0,0,0,0 vverts=0 ndc=0.1178,0.1570 origin=0,0 corners=8 w=0.05..0.07 world=0.74,-0.61,1.35..0.75,-0.60,1.36 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33282.2 outline: item entity=10 team=blue depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=1 range=25755,2 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.01..-0.00 world=0.77,-0.51,1.31..0.78,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33282.3 outline: item entity=11 team=red depth=xray x0=1092 y0=375 x1=1177 y1=412 depth=0.9950 onScreen=1 extent=0 expand=1.500 aabb=1092,375,1177,412 legacy=1264,661,0,0
+    33282.3 outline: itemdiag entity=11 key=e46849a1 meshVerts=26922 skinned=1 range=25755,2 box=86x38 vertexbox=0,0,0,0 vverts=0 ndc=0.1336,0.1139 origin=0,0 corners=8 w=0.07..0.08 world=0.70,-0.55,1.30..0.71,-0.54,1.30 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33282.3 outline: item entity=13 team=red depth=xray x0=533 y0=322 x1=595 y1=349 depth=0.9954 onScreen=1 extent=0 expand=1.500 aabb=533,322,595,349 legacy=1264,661,0,0
+    33282.3 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=63x28 vertexbox=0,0,0,0 vverts=0 ndc=0.0972,0.0804 origin=0,0 corners=8 w=0.07..0.08 world=0.75,-0.63,1.31..0.76,-0.62,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33282.3 outline: item entity=15 team=blue depth=xray x0=1264 y0=306 x1=1854 y1=342 depth=0.9918 onScreen=0 extent=0 expand=1.500 aabb=1264,306,1854,342 legacy=1264,661,0,0
+    33282.3 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=591x37 vertexbox=0,0,0,0 vverts=0 ndc=0.9341,0.1087 origin=0,0 corners=8 w=0.04..0.05 world=0.70,-0.51,1.32..0.71,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33282.3 outline: item entity=16 team=unknown depth=xray x0=557 y0=298 x1=570 y1=340 depth=0.9952 onScreen=1 extent=1 expand=1.500 aabb=545,295,581,343 legacy=1264,661,0,0
+    33282.3 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=14x43 vertexbox=557,298,570,340 vverts=24864 ndc=0.0566,0.1460 origin=0,0 corners=8 w=0.07..0.08 world=0.76,-0.63,1.31..0.76,-0.62,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33282.3 outline: item entity=17 team=unknown depth=xray x0=1334 y0=243 x1=1363 y1=280 depth=0.9959 onScreen=0 extent=1 expand=1.500 aabb=1264,242,1384,282 legacy=1264,661,0,0
+    33282.3 outline: itemdiag entity=17 key=e46849a1 meshVerts=26922 skinned=0 range=28944,1 box=30x38 vertexbox=1334,243,1363,280 vverts=26922 ndc=0.1914,0.1208 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33306.8 outline: item entity=2 team=red depth=xray x0=1264 y0=271 x1=1420 y1=289 depth=0.9958 onScreen=0 extent=0 expand=1.500 aabb=1264,271,1420,289 legacy=1264,661,0,0
+    33306.8 outline: itemdiag entity=2 key=e46849a1 meshVerts=26922 skinned=1 range=26922,5 box=157x19 vertexbox=1336,275,1397,286 vverts=26922 ndc=0.2478,0.0528 origin=0,0 corners=8 w=0.08..0.09 world=0.65,-0.51,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33306.8 outline: item entity=3 team=red depth=xray x0=1331 y0=244 x1=1357 y1=279 depth=0.9960 onScreen=0 extent=1 expand=1.500 aabb=1264,243,1370,281 legacy=1264,661,0,0
+    33306.8 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=27x36 vertexbox=1331,244,1357,279 vverts=23442 ndc=0.1686,0.1131 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33306.8 outline: item entity=4 team=red depth=xray x0=589 y0=332 x1=657 y1=363 depth=0.9948 onScreen=1 extent=0 expand=1.500 aabb=589,332,657,363 legacy=1264,661,0,0
+    33306.8 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=69x32 vertexbox=0,0,0,0 vverts=0 ndc=0.1071,0.0922 origin=0,0 corners=8 w=0.06..0.07 world=0.75,-0.62,1.31..0.76,-0.61,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33306.8 outline: item entity=5 team=blue depth=xray x0=1264 y0=661 x1=5777 y1=1268 depth=0.9608 onScreen=0 extent=0 expand=1.500 aabb=1264,661,5777,1268 legacy=1264,661,0,0
+    33306.8 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=4514x608 vertexbox=0,0,0,0 vverts=0 ndc=7.1411,1.8370 origin=0,0 corners=8 w=0.01..0.02 world=0.74,-0.50,1.31..0.75,-0.50,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33306.8 outline: item entity=6 team=blue depth=xray x0=1264 y0=246 x1=1836 y1=267 depth=0.9940 onScreen=0 extent=0 expand=1.500 aabb=1264,246,1836,267 legacy=1264,661,0,0
+    33306.8 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=1 range=26922,5 box=573x22 vertexbox=0,0,0,0 vverts=0 ndc=0.9057,0.0646 origin=0,0 corners=8 w=0.06..0.07 world=0.67,-0.49,1.32..0.67,-0.49,1.33 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33306.9 outline: item entity=7 team=red depth=xray x0=877 y0=309 x1=1021 y1=376 depth=0.9885 onScreen=1 extent=0 expand=1.500 aabb=877,309,1021,376 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=7 key=c70fba64 meshVerts=28944 skinned=1 range=23442,3 box=145x68 vertexbox=0,0,0,0 vverts=0 ndc=0.2277,0.2045 origin=0,0 corners=8 w=0.03..0.04 world=0.76,-0.58,1.32..0.77,-0.57,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.01
+    33306.9 outline: item entity=8 team=blue depth=xray x0=1264 y0=272 x1=1567 y1=294 depth=0.9951 onScreen=0 extent=0 expand=1.500 aabb=1264,272,1567,294 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=8 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=304x23 vertexbox=0,0,0,0 vverts=0 ndc=0.4809,0.0661 origin=0,0 corners=8 w=0.07..0.08 world=0.66,-0.51,1.32..0.67,-0.50,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33306.9 outline: item entity=9 team=blue depth=xray x0=687 y0=0 x1=762 y1=42 depth=0.9939 onScreen=1 extent=0 expand=1.500 aabb=687,-9,762,42 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=9 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=76x43 vertexbox=0,0,0,0 vverts=0 ndc=0.1178,0.1570 origin=0,0 corners=8 w=0.05..0.07 world=0.74,-0.61,1.35..0.75,-0.60,1.36 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33306.9 outline: item entity=10 team=blue depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=1 range=25755,2 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.01..-0.00 world=0.77,-0.51,1.31..0.78,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33306.9 outline: item entity=11 team=red depth=xray x0=1092 y0=375 x1=1177 y1=412 depth=0.9950 onScreen=1 extent=0 expand=1.500 aabb=1092,375,1177,412 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=11 key=e46849a1 meshVerts=26922 skinned=1 range=25755,2 box=86x38 vertexbox=0,0,0,0 vverts=0 ndc=0.1336,0.1139 origin=0,0 corners=8 w=0.07..0.08 world=0.70,-0.55,1.30..0.71,-0.54,1.30 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33306.9 outline: item entity=13 team=red depth=xray x0=533 y0=322 x1=595 y1=349 depth=0.9954 onScreen=1 extent=0 expand=1.500 aabb=533,322,595,349 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=63x28 vertexbox=0,0,0,0 vverts=0 ndc=0.0972,0.0804 origin=0,0 corners=8 w=0.07..0.08 world=0.75,-0.63,1.31..0.76,-0.62,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33306.9 outline: item entity=15 team=blue depth=xray x0=1264 y0=306 x1=1854 y1=342 depth=0.9918 onScreen=0 extent=0 expand=1.500 aabb=1264,306,1854,342 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=591x37 vertexbox=0,0,0,0 vverts=0 ndc=0.9341,0.1087 origin=0,0 corners=8 w=0.04..0.05 world=0.70,-0.51,1.32..0.71,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33306.9 outline: item entity=16 team=unknown depth=xray x0=557 y0=298 x1=570 y1=340 depth=0.9952 onScreen=1 extent=1 expand=1.500 aabb=545,295,581,343 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=14x43 vertexbox=557,298,570,340 vverts=24864 ndc=0.0566,0.1460 origin=0,0 corners=8 w=0.07..0.08 world=0.76,-0.63,1.31..0.76,-0.62,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33306.9 outline: item entity=17 team=unknown depth=xray x0=1334 y0=243 x1=1363 y1=280 depth=0.9959 onScreen=0 extent=1 expand=1.500 aabb=1264,242,1384,282 legacy=1264,661,0,0
+    33307.0 outline: itemdiag entity=17 key=e46849a1 meshVerts=26922 skinned=0 range=28944,1 box=30x38 vertexbox=1334,243,1363,280 vverts=26922 ndc=0.1914,0.1208 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33356.3 outline: item entity=2 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=824,304,852,358 legacy=1264,661,0,0
+    33356.3 outline: itemdiag entity=2 key=b199123f meshVerts=26922 skinned=0 range=26922,5 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0442,0.1642 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33356.3 outline: item entity=3 team=red depth=xray x0=828 y0=309 x1=843 y1=355 depth=0.9947 onScreen=1 extent=1 expand=1.500 aabb=823,306,846,356 legacy=1264,661,0,0
+    33356.3 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=16x47 vertexbox=828,309,843,355 vverts=23442 ndc=0.0368,0.1518 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.59,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33356.3 outline: item entity=4 team=red depth=xray x0=820 y0=335 x1=879 y1=367 depth=0.9946 onScreen=1 extent=0 expand=1.500 aabb=820,335,879,367 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=60x33 vertexbox=828,342,867,358 vverts=25755 ndc=0.0942,0.0964 origin=0,0 corners=8 w=0.06..0.07 world=0.73,-0.59,1.31..0.74,-0.58,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33356.4 outline: item entity=5 team=blue depth=xray x0=1264 y0=429 x1=1499 y1=531 depth=0.9874 onScreen=0 extent=0 expand=1.500 aabb=1264,429,1499,531 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=236x103 vertexbox=0,0,0,0 vverts=0 ndc=0.3728,0.3062 origin=0,0 corners=8 w=0.03..0.04 world=0.75,-0.55,1.31..0.76,-0.54,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33356.4 outline: item entity=6 team=blue depth=xray x0=851 y0=374 x1=883 y1=433 depth=0.9930 onScreen=1 extent=1 expand=1.500 aabb=844,367,896,443 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=0 range=26922,5 box=33x60 vertexbox=851,374,883,433 vverts=24864 ndc=0.0825,0.2278 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33356.4 outline: item entity=7 team=red depth=xray x0=828 y0=305 x1=846 y1=356 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=822,302,851,359 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=7 key=2e962950 meshVerts=28944 skinned=0 range=23442,3 box=19x52 vertexbox=828,305,846,356 vverts=28944 ndc=0.0464,0.1709 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.00
+    33356.4 outline: item entity=8 team=blue depth=xray x0=410 y0=274 x1=444 y1=328 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=404,272,449,331 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=8 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=35x55 vertexbox=410,274,444,328 vverts=26922 ndc=0.0716,0.1766 origin=0,0 corners=8 w=0.06..0.06 world=0.78,-0.63,1.32..0.78,-0.63,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33356.4 outline: item entity=9 team=blue depth=xray x0=843 y0=374 x1=881 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=836,365,890,441 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=9 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=39x59 vertexbox=843,374,881,432 vverts=26922 ndc=0.0862,0.2311 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33356.4 outline: item entity=10 team=blue depth=xray x0=852 y0=376 x1=877 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=845,371,887,440 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=0 range=25755,2 box=26x57 vertexbox=852,376,877,432 vverts=23442 ndc=0.0667,0.2107 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33356.4 outline: item entity=11 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=825,304,852,358 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=11 key=b199123f meshVerts=26922 skinned=0 range=25755,2 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0439,0.1641 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33356.4 outline: item entity=13 team=red depth=xray x0=726 y0=314 x1=771 y1=336 depth=0.9958 onScreen=1 extent=0 expand=1.500 aabb=726,314,771,336 legacy=1264,661,0,0
+    33356.5 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=46x23 vertexbox=0,0,0,0 vverts=0 ndc=0.0718,0.0668 origin=0,0 corners=8 w=0.08..0.09 world=0.72,-0.61,1.31..0.73,-0.60,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33356.5 outline: item entity=15 team=blue depth=xray x0=794 y0=410 x1=870 y1=462 depth=0.9930 onScreen=1 extent=0 expand=1.500 aabb=794,410,870,462 legacy=1264,661,0,0
+    33356.5 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=77x53 vertexbox=0,0,0,0 vverts=0 ndc=0.1198,0.1562 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.59,1.30..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.01
+    33356.5 outline: item entity=16 team=unknown depth=xray x0=729 y0=289 x1=745 y1=326 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=723,287,748,328 legacy=1264,661,0,0
+    33356.5 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=17x38 vertexbox=729,289,745,326 vverts=24864 ndc=0.0402,0.1261 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33356.5 outline: item entity=17 team=unknown depth=xray x0=731 y0=288 x1=746 y1=327 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=726,286,750,329 legacy=1264,661,0,0
+    33356.5 outline: itemdiag entity=17 key=b199123f meshVerts=26922 skinned=0 range=28944,1 box=16x40 vertexbox=731,288,746,327 vverts=26922 ndc=0.0379,0.1276 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33380.7 outline: item entity=2 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=824,304,852,358 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=2 key=b199123f meshVerts=26922 skinned=0 range=26922,5 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0442,0.1642 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33380.7 outline: item entity=3 team=red depth=xray x0=828 y0=309 x1=843 y1=355 depth=0.9947 onScreen=1 extent=1 expand=1.500 aabb=823,306,846,356 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=16x47 vertexbox=828,309,843,355 vverts=23442 ndc=0.0368,0.1518 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.59,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33380.7 outline: item entity=4 team=red depth=xray x0=820 y0=335 x1=879 y1=367 depth=0.9946 onScreen=1 extent=0 expand=1.500 aabb=820,335,879,367 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=60x33 vertexbox=828,342,867,358 vverts=25755 ndc=0.0942,0.0964 origin=0,0 corners=8 w=0.06..0.07 world=0.73,-0.59,1.31..0.74,-0.58,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33380.7 outline: item entity=5 team=blue depth=xray x0=1264 y0=429 x1=1499 y1=531 depth=0.9874 onScreen=0 extent=0 expand=1.500 aabb=1264,429,1499,531 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=236x103 vertexbox=0,0,0,0 vverts=0 ndc=0.3728,0.3062 origin=0,0 corners=8 w=0.03..0.04 world=0.75,-0.55,1.31..0.76,-0.54,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33380.7 outline: item entity=6 team=blue depth=xray x0=851 y0=374 x1=883 y1=433 depth=0.9930 onScreen=1 extent=1 expand=1.500 aabb=844,367,896,443 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=0 range=26922,5 box=33x60 vertexbox=851,374,883,433 vverts=24864 ndc=0.0825,0.2278 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33380.7 outline: item entity=7 team=red depth=xray x0=828 y0=305 x1=846 y1=356 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=822,302,851,359 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=7 key=2e962950 meshVerts=28944 skinned=0 range=23442,3 box=19x52 vertexbox=828,305,846,356 vverts=28944 ndc=0.0464,0.1709 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.00
+    33380.7 outline: item entity=8 team=blue depth=xray x0=410 y0=274 x1=444 y1=328 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=404,272,449,331 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=8 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=35x55 vertexbox=410,274,444,328 vverts=26922 ndc=0.0716,0.1766 origin=0,0 corners=8 w=0.06..0.06 world=0.78,-0.63,1.32..0.78,-0.63,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33380.7 outline: item entity=9 team=blue depth=xray x0=843 y0=374 x1=881 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=836,365,890,441 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=9 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=39x59 vertexbox=843,374,881,432 vverts=26922 ndc=0.0862,0.2311 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33380.8 outline: item entity=10 team=blue depth=xray x0=852 y0=376 x1=877 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=845,371,887,440 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=0 range=25755,2 box=26x57 vertexbox=852,376,877,432 vverts=23442 ndc=0.0667,0.2107 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33380.8 outline: item entity=11 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=825,304,852,358 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=11 key=b199123f meshVerts=26922 skinned=0 range=25755,2 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0439,0.1641 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33380.8 outline: item entity=13 team=red depth=xray x0=726 y0=314 x1=771 y1=336 depth=0.9958 onScreen=1 extent=0 expand=1.500 aabb=726,314,771,336 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=46x23 vertexbox=0,0,0,0 vverts=0 ndc=0.0718,0.0668 origin=0,0 corners=8 w=0.08..0.09 world=0.72,-0.61,1.31..0.73,-0.60,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33380.8 outline: item entity=15 team=blue depth=xray x0=794 y0=410 x1=870 y1=462 depth=0.9930 onScreen=1 extent=0 expand=1.500 aabb=794,410,870,462 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=77x53 vertexbox=0,0,0,0 vverts=0 ndc=0.1198,0.1562 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.59,1.30..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.01
+    33380.8 outline: item entity=16 team=unknown depth=xray x0=729 y0=289 x1=745 y1=326 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=723,287,748,328 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=17x38 vertexbox=729,289,745,326 vverts=24864 ndc=0.0402,0.1261 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33380.8 outline: item entity=17 team=unknown depth=xray x0=731 y0=288 x1=746 y1=327 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=726,286,750,329 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=17 key=b199123f meshVerts=26922 skinned=0 range=28944,1 box=16x40 vertexbox=731,288,746,327 vverts=26922 ndc=0.0379,0.1276 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33405.2 outline: item entity=2 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=824,304,852,358 legacy=1264,661,0,0
+    33405.2 outline: itemdiag entity=2 key=b199123f meshVerts=26922 skinned=0 range=26922,5 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0442,0.1642 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33405.2 outline: item entity=3 team=red depth=xray x0=828 y0=309 x1=843 y1=355 depth=0.9947 onScreen=1 extent=1 expand=1.500 aabb=823,306,846,356 legacy=1264,661,0,0
+    33405.2 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=16x47 vertexbox=828,309,843,355 vverts=23442 ndc=0.0368,0.1518 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.59,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33405.2 outline: item entity=4 team=red depth=xray x0=820 y0=335 x1=879 y1=367 depth=0.9946 onScreen=1 extent=0 expand=1.500 aabb=820,335,879,367 legacy=1264,661,0,0
+    33405.2 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=60x33 vertexbox=828,342,867,358 vverts=25755 ndc=0.0942,0.0964 origin=0,0 corners=8 w=0.06..0.07 world=0.73,-0.59,1.31..0.74,-0.58,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33405.2 outline: item entity=5 team=blue depth=xray x0=1264 y0=429 x1=1499 y1=531 depth=0.9874 onScreen=0 extent=0 expand=1.500 aabb=1264,429,1499,531 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=236x103 vertexbox=0,0,0,0 vverts=0 ndc=0.3728,0.3062 origin=0,0 corners=8 w=0.03..0.04 world=0.75,-0.55,1.31..0.76,-0.54,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33405.3 outline: item entity=6 team=blue depth=xray x0=851 y0=374 x1=883 y1=433 depth=0.9930 onScreen=1 extent=1 expand=1.500 aabb=844,367,896,443 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=0 range=26922,5 box=33x60 vertexbox=851,374,883,433 vverts=24864 ndc=0.0825,0.2278 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33405.3 outline: item entity=7 team=red depth=xray x0=828 y0=305 x1=846 y1=356 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=822,302,851,359 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=7 key=2e962950 meshVerts=28944 skinned=0 range=23442,3 box=19x52 vertexbox=828,305,846,356 vverts=28944 ndc=0.0464,0.1709 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.00
+    33405.3 outline: item entity=8 team=blue depth=xray x0=410 y0=274 x1=444 y1=328 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=404,272,449,331 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=8 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=35x55 vertexbox=410,274,444,328 vverts=26922 ndc=0.0716,0.1766 origin=0,0 corners=8 w=0.06..0.06 world=0.78,-0.63,1.32..0.78,-0.63,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33405.3 outline: item entity=9 team=blue depth=xray x0=843 y0=374 x1=881 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=836,365,890,441 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=9 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=39x59 vertexbox=843,374,881,432 vverts=26922 ndc=0.0862,0.2311 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33405.3 outline: item entity=10 team=blue depth=xray x0=852 y0=376 x1=877 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=845,371,887,440 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=0 range=25755,2 box=26x57 vertexbox=852,376,877,432 vverts=23442 ndc=0.0667,0.2107 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33405.3 outline: item entity=11 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=825,304,852,358 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=11 key=b199123f meshVerts=26922 skinned=0 range=25755,2 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0439,0.1641 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33405.3 outline: item entity=13 team=red depth=xray x0=726 y0=314 x1=771 y1=336 depth=0.9958 onScreen=1 extent=0 expand=1.500 aabb=726,314,771,336 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=46x23 vertexbox=0,0,0,0 vverts=0 ndc=0.0718,0.0668 origin=0,0 corners=8 w=0.08..0.09 world=0.72,-0.61,1.31..0.73,-0.60,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33405.3 outline: item entity=15 team=blue depth=xray x0=794 y0=410 x1=870 y1=462 depth=0.9930 onScreen=1 extent=0 expand=1.500 aabb=794,410,870,462 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=77x53 vertexbox=0,0,0,0 vverts=0 ndc=0.1198,0.1562 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.59,1.30..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.01
+    33405.3 outline: item entity=16 team=unknown depth=xray x0=729 y0=289 x1=745 y1=326 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=723,287,748,328 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=17x38 vertexbox=729,289,745,326 vverts=24864 ndc=0.0402,0.1261 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33405.3 outline: item entity=17 team=unknown depth=xray x0=731 y0=288 x1=746 y1=327 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=726,286,750,329 legacy=1264,661,0,0
+    33405.4 outline: itemdiag entity=17 key=b199123f meshVerts=26922 skinned=0 range=28944,1 box=16x40 vertexbox=731,288,746,327 vverts=26922 ndc=0.0379,0.1276 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33433.6 outline: item entity=2 team=red depth=xray x0=825 y0=282 x1=849 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=818,280,854,339 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=2 key=b199123f meshVerts=26922 skinned=0 range=26922,5 box=25x54 vertexbox=825,282,849,335 vverts=26922 ndc=0.0577,0.1788 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33433.6 outline: item entity=3 team=red depth=xray x0=828 y0=309 x1=843 y1=355 depth=0.9947 onScreen=1 extent=1 expand=1.500 aabb=823,306,846,356 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=16x47 vertexbox=828,309,843,355 vverts=23442 ndc=0.0368,0.1518 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.59,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33433.6 outline: item entity=4 team=red depth=xray x0=824 y0=283 x1=850 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=814,280,856,339 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=0 range=26922,5 box=27x53 vertexbox=824,283,850,335 vverts=25755 ndc=0.0672,0.1791 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.00
+    33433.6 outline: item entity=5 team=blue depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.02..-0.01 world=0.81,-0.55,1.31..0.82,-0.54,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33433.6 outline: item entity=6 team=blue depth=xray x0=1048 y0=239 x1=1061 y1=258 depth=0.9980 onScreen=1 extent=1 expand=1.500 aabb=1045,239,1066,259 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=6 key=061bc6cf meshVerts=24864 skinned=0 range=26922,5 box=14x20 vertexbox=1048,239,1061,258 vverts=24864 ndc=0.0323,0.0591 origin=0,0 corners=8 w=0.16..0.17 world=0.58,-0.55,1.31..0.58,-0.54,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33433.6 outline: item entity=7 team=red depth=xray x0=824 y0=280 x1=846 y1=336 depth=0.9941 onScreen=1 extent=1 expand=1.500 aabb=816,278,852,339 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=7 key=2e962950 meshVerts=28944 skinned=0 range=23442,3 box=23x57 vertexbox=824,280,846,336 vverts=28944 ndc=0.0566,0.1844 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.00
+    33433.6 outline: item entity=8 team=blue depth=xray x0=410 y0=274 x1=444 y1=328 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=404,272,449,331 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=8 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=35x55 vertexbox=410,274,444,328 vverts=26922 ndc=0.0716,0.1766 origin=0,0 corners=8 w=0.06..0.06 world=0.78,-0.63,1.32..0.78,-0.63,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33433.6 outline: item entity=9 team=blue depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=9 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.02..-0.02 world=0.81,-0.54,1.31..0.82,-0.54,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33433.6 outline: item entity=10 team=blue depth=xray x0=1048 y0=242 x1=1058 y1=260 depth=0.9980 onScreen=1 extent=1 expand=1.500 aabb=1046,242,1062,261 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=0 range=25755,2 box=11x19 vertexbox=1048,242,1058,260 vverts=23442 ndc=0.0252,0.0570 origin=0,0 corners=8 w=0.16..0.17 world=0.57,-0.55,1.31..0.58,-0.54,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33433.7 outline: item entity=11 team=red depth=xray x0=823 y0=282 x1=851 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=816,280,856,339 legacy=1264,661,0,0
+    33433.7 outline: itemdiag entity=11 key=b199123f meshVerts=26922 skinned=0 range=25755,2 box=29x54 vertexbox=823,282,851,335 vverts=26922 ndc=0.0643,0.1807 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33433.7 outline: item entity=13 team=red depth=xray x0=819 y0=283 x1=849 y1=335 depth=0.9941 onScreen=1 extent=1 expand=1.500 aabb=815,280,856,337 legacy=1264,661,0,0
+    33433.7 outline: itemdiag entity=13 key=061bc6cf meshVerts=24864 skinned=0 range=24864,3 box=31x53 vertexbox=819,283,849,335 vverts=24864 ndc=0.0653,0.1717 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33433.7 outline: item entity=15 team=blue depth=xray x0=1026 y0=257 x1=1054 y1=264 depth=0.9980 onScreen=1 extent=0 expand=1.500 aabb=1026,257,1054,264 legacy=1264,661,0,0
+    33433.7 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=29x8 vertexbox=0,0,0,0 vverts=0 ndc=0.0438,0.0206 origin=0,0 corners=8 w=0.17..0.17 world=0.57,-0.55,1.31..0.58,-0.55,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.01
+    33433.7 outline: item entity=16 team=unknown depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33433.7 outline: itemdiag entity=16 key=061bc6cf meshVerts=24864 skinned=0 range=24864,3 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.02..-0.02 world=0.81,-0.54,1.31..0.82,-0.54,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33433.7 outline: item entity=17 team=unknown depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33433.7 outline: itemdiag entity=17 key=b199123f meshVerts=26922 skinned=0 range=28944,1 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.02..-0.02 world=0.81,-0.54,1.31..0.82,-0.54,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33476.2 outline: item entity=2 team=red depth=xray x0=825 y0=282 x1=850 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=818,280,855,339 legacy=1264,661,0,0
+    33476.2 outline: itemdiag entity=2 key=b199123f meshVerts=26922 skinned=0 range=26922,5 box=26x54 vertexbox=825,282,850,335 vverts=26922 ndc=0.0583,0.1790 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33476.2 outline: item entity=3 team=red depth=xray x0=828 y0=309 x1=843 y1=355 depth=0.9947 onScreen=1 extent=1 expand=1.500 aabb=823,306,846,356 legacy=1264,661,0,0
+    33476.2 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=16x47 vertexbox=828,309,843,355 vverts=23442 ndc=0.0367,0.1517 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.59,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33476.2 outline: item entity=4 team=red depth=xray x0=824 y0=283 x1=850 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=814,280,856,339 legacy=1264,661,0,0
+    33476.2 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=0 range=26922,5 box=27x53 vertexbox=824,283,850,335 vverts=25755 ndc=0.0672,0.1791 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.00
+    33476.2 outline: item entity=5 team=blue depth=xray x0=1264 y0=258 x1=2083 y1=288 depth=0.9918 onScreen=0 extent=0 expand=1.500 aabb=1264,258,2083,288 legacy=1264,661,0,0
+    33476.2 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=820x31 vertexbox=1844,260,2001,280 vverts=25755 ndc=1.2970,0.0905 origin=0,0 corners=8 w=0.04..0.05 world=0.69,-0.50,1.32..0.70,-0.49,1.33 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33476.2 outline: item entity=6 team=blue depth=xray x0=1027 y0=254 x1=1039 y1=271 depth=0.9981 onScreen=1 extent=1 expand=1.500 aabb=1025,254,1043,272 legacy=1264,661,0,0
+    33476.2 outline: itemdiag entity=6 key=061bc6cf meshVerts=24864 skinned=0 range=26922,5 box=13x18 vertexbox=1027,254,1039,271 vverts=24864 ndc=0.0288,0.0551 origin=0,0 corners=8 w=0.18..0.18 world=0.56,-0.55,1.31..0.56,-0.55,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33476.2 outline: item entity=7 team=red depth=xray x0=824 y0=280 x1=845 y1=336 depth=0.9941 onScreen=1 extent=1 expand=1.500 aabb=816,278,852,339 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=7 key=2e962950 meshVerts=28944 skinned=0 range=23442,3 box=22x57 vertexbox=824,280,845,336 vverts=28944 ndc=0.0562,0.1843 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.00
+    33476.3 outline: item entity=8 team=blue depth=xray x0=410 y0=274 x1=444 y1=328 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=404,272,449,331 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=8 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=35x55 vertexbox=410,274,444,328 vverts=26922 ndc=0.0716,0.1766 origin=0,0 corners=8 w=0.06..0.06 world=0.78,-0.63,1.32..0.78,-0.63,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33476.3 outline: item entity=9 team=blue depth=xray x0=1929 y0=200 x1=2059 y1=273 depth=0.9918 onScreen=0 extent=1 expand=1.500 aabb=1264,199,2106,275 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=9 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=131x74 vertexbox=1929,200,2059,273 vverts=26922 ndc=1.3327,0.2301 origin=0,0 corners=8 w=0.04..0.05 world=0.69,-0.49,1.32..0.69,-0.49,1.33 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33476.3 outline: item entity=10 team=blue depth=xray x0=1029 y0=255 x1=1038 y1=271 depth=0.9981 onScreen=1 extent=1 expand=1.500 aabb=1027,254,1041,272 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=0 range=25755,2 box=10x17 vertexbox=1029,255,1038,271 vverts=23442 ndc=0.0227,0.0532 origin=0,0 corners=8 w=0.18..0.18 world=0.56,-0.55,1.31..0.56,-0.55,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33476.3 outline: item entity=11 team=red depth=xray x0=823 y0=282 x1=851 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=816,280,856,339 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=11 key=b199123f meshVerts=26922 skinned=0 range=25755,2 box=29x54 vertexbox=823,282,851,335 vverts=26922 ndc=0.0643,0.1807 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33476.3 outline: item entity=12 team=blue depth=xray x0=1181 y0=234 x1=1198 y1=236 depth=0.9991 onScreen=1 extent=0 expand=1.500 aabb=1181,234,1198,236 legacy=1087,232,1087,232
+    33476.3 outline: itemdiag entity=12 key=982e6a0e meshVerts=16980 skinned=1 range=24864,3 box=18x3 vertexbox=0,0,0,0 vverts=0 ndc=0.0268,0.0077 origin=1087,232 corners=8 w=0.35..0.36 world=0.25,-0.43,1.31..0.25,-0.43,1.32 bmin=-22.61,-0.07,-8.30 bmax=22.61,82.84,12.18 mh=82.91 wh=0.01
+    33476.3 outline: item entity=13 team=red depth=xray x0=819 y0=283 x1=849 y1=335 depth=0.9941 onScreen=1 extent=1 expand=1.500 aabb=815,280,857,337 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=13 key=061bc6cf meshVerts=24864 skinned=0 range=24864,3 box=31x53 vertexbox=819,283,849,335 vverts=24864 ndc=0.0666,0.1726 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33476.3 outline: item entity=15 team=blue depth=xray x0=1010 y0=268 x1=1035 y1=275 depth=0.9981 onScreen=1 extent=0 expand=1.500 aabb=1010,268,1035,275 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=26x8 vertexbox=0,0,0,0 vverts=0 ndc=0.0395,0.0207 origin=0,0 corners=8 w=0.18..0.19 world=0.56,-0.56,1.31..0.57,-0.55,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.01
+    33476.3 outline: item entity=16 team=unknown depth=xray x0=1942 y0=196 x1=2051 y1=269 depth=0.9917 onScreen=0 extent=1 expand=1.500 aabb=1264,194,2116,271 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=16 key=061bc6cf meshVerts=24864 skinned=0 range=28944,1 box=110x74 vertexbox=1942,196,2051,269 vverts=24864 ndc=1.3492,0.2316 origin=0,0 corners=8 w=0.04..0.05 world=0.69,-0.49,1.32..0.69,-0.49,1.33 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33476.3 outline: item entity=17 team=unknown depth=xray x0=1948 y0=200 x1=2042 y1=274 depth=0.9917 onScreen=0 extent=1 expand=1.500 aabb=1264,199,2124,276 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=17 key=b199123f meshVerts=26922 skinned=0 range=16980,1 box=95x75 vertexbox=1948,200,2042,274 vverts=26922 ndc=1.3618,0.2344 origin=0,0 corners=8 w=0.04..0.05 world=0.69,-0.49,1.32..0.69,-0.49,1.33 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33203.9 outline: item entity=2 team=red depth=xray x0=1264 y0=271 x1=1420 y1=289 depth=0.9958 onScreen=0 extent=0 expand=1.500 aabb=1264,271,1420,289 legacy=1264,661,0,0
+    33203.9 outline: itemdiag entity=2 key=e46849a1 meshVerts=26922 skinned=1 range=26922,5 box=157x19 vertexbox=1336,275,1397,286 vverts=26922 ndc=0.2478,0.0528 origin=0,0 corners=8 w=0.08..0.09 world=0.65,-0.51,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33203.9 outline: item entity=3 team=red depth=xray x0=1331 y0=244 x1=1357 y1=279 depth=0.9960 onScreen=0 extent=1 expand=1.500 aabb=1264,243,1370,281 legacy=1264,661,0,0
+    33203.9 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=27x36 vertexbox=1331,244,1357,279 vverts=23442 ndc=0.1686,0.1131 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33203.9 outline: item entity=4 team=red depth=xray x0=589 y0=332 x1=657 y1=363 depth=0.9948 onScreen=1 extent=0 expand=1.500 aabb=589,332,657,363 legacy=1264,661,0,0
+    33203.9 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=69x32 vertexbox=0,0,0,0 vverts=0 ndc=0.1071,0.0922 origin=0,0 corners=8 w=0.06..0.07 world=0.75,-0.62,1.31..0.76,-0.61,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33203.9 outline: item entity=5 team=blue depth=xray x0=1264 y0=661 x1=5777 y1=1268 depth=0.9608 onScreen=0 extent=0 expand=1.500 aabb=1264,661,5777,1268 legacy=1264,661,0,0
+    33203.9 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=4514x608 vertexbox=0,0,0,0 vverts=0 ndc=7.1411,1.8370 origin=0,0 corners=8 w=0.01..0.02 world=0.74,-0.50,1.31..0.75,-0.50,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33203.9 outline: item entity=6 team=blue depth=xray x0=1264 y0=246 x1=1836 y1=267 depth=0.9940 onScreen=0 extent=0 expand=1.500 aabb=1264,246,1836,267 legacy=1264,661,0,0
+    33203.9 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=1 range=26922,5 box=573x22 vertexbox=0,0,0,0 vverts=0 ndc=0.9057,0.0646 origin=0,0 corners=8 w=0.06..0.07 world=0.67,-0.49,1.32..0.67,-0.49,1.33 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33203.9 outline: item entity=7 team=red depth=xray x0=877 y0=309 x1=1021 y1=376 depth=0.9885 onScreen=1 extent=0 expand=1.500 aabb=877,309,1021,376 legacy=1264,661,0,0
+    33203.9 outline: itemdiag entity=7 key=c70fba64 meshVerts=28944 skinned=1 range=23442,3 box=145x68 vertexbox=0,0,0,0 vverts=0 ndc=0.2277,0.2045 origin=0,0 corners=8 w=0.03..0.04 world=0.76,-0.58,1.32..0.77,-0.57,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.01
+    33203.9 outline: item entity=8 team=blue depth=xray x0=1264 y0=272 x1=1567 y1=294 depth=0.9951 onScreen=0 extent=0 expand=1.500 aabb=1264,272,1567,294 legacy=1264,661,0,0
+    33203.9 outline: itemdiag entity=8 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=304x23 vertexbox=0,0,0,0 vverts=0 ndc=0.4809,0.0661 origin=0,0 corners=8 w=0.07..0.08 world=0.66,-0.51,1.32..0.67,-0.50,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33203.9 outline: item entity=9 team=blue depth=xray x0=687 y0=0 x1=762 y1=42 depth=0.9939 onScreen=1 extent=0 expand=1.500 aabb=687,-9,762,42 legacy=1264,661,0,0
+    33204.0 outline: itemdiag entity=9 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=76x43 vertexbox=0,0,0,0 vverts=0 ndc=0.1178,0.1570 origin=0,0 corners=8 w=0.05..0.07 world=0.74,-0.61,1.35..0.75,-0.60,1.36 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33204.0 outline: item entity=10 team=blue depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33204.0 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=1 range=25755,2 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.01..-0.00 world=0.77,-0.51,1.31..0.78,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33204.0 outline: item entity=11 team=red depth=xray x0=1092 y0=375 x1=1177 y1=412 depth=0.9950 onScreen=1 extent=0 expand=1.500 aabb=1092,375,1177,412 legacy=1264,661,0,0
+    33204.0 outline: itemdiag entity=11 key=e46849a1 meshVerts=26922 skinned=1 range=25755,2 box=86x38 vertexbox=0,0,0,0 vverts=0 ndc=0.1336,0.1139 origin=0,0 corners=8 w=0.07..0.08 world=0.70,-0.55,1.30..0.71,-0.54,1.30 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33204.0 outline: item entity=13 team=red depth=xray x0=533 y0=322 x1=595 y1=349 depth=0.9954 onScreen=1 extent=0 expand=1.500 aabb=533,322,595,349 legacy=1264,661,0,0
+    33204.0 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=63x28 vertexbox=0,0,0,0 vverts=0 ndc=0.0972,0.0804 origin=0,0 corners=8 w=0.07..0.08 world=0.75,-0.63,1.31..0.76,-0.62,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33204.0 outline: item entity=15 team=blue depth=xray x0=1264 y0=306 x1=1854 y1=342 depth=0.9918 onScreen=0 extent=0 expand=1.500 aabb=1264,306,1854,342 legacy=1264,661,0,0
+    33204.0 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=591x37 vertexbox=0,0,0,0 vverts=0 ndc=0.9341,0.1087 origin=0,0 corners=8 w=0.04..0.05 world=0.70,-0.51,1.32..0.71,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33204.1 outline: item entity=16 team=unknown depth=xray x0=557 y0=298 x1=570 y1=340 depth=0.9952 onScreen=1 extent=1 expand=1.500 aabb=545,295,581,343 legacy=1264,661,0,0
+    33204.1 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=14x43 vertexbox=557,298,570,340 vverts=24864 ndc=0.0566,0.1460 origin=0,0 corners=8 w=0.07..0.08 world=0.76,-0.63,1.31..0.76,-0.62,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33204.1 outline: item entity=17 team=unknown depth=xray x0=1334 y0=243 x1=1363 y1=280 depth=0.9959 onScreen=0 extent=1 expand=1.500 aabb=1264,242,1384,282 legacy=1264,661,0,0
+    33204.1 outline: itemdiag entity=17 key=e46849a1 meshVerts=26922 skinned=0 range=28944,1 box=30x38 vertexbox=1334,243,1363,280 vverts=26922 ndc=0.1914,0.1208 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33232.3 outline: item entity=2 team=red depth=xray x0=1264 y0=271 x1=1420 y1=289 depth=0.9958 onScreen=0 extent=0 expand=1.500 aabb=1264,271,1420,289 legacy=1264,661,0,0
+    33232.3 outline: itemdiag entity=2 key=e46849a1 meshVerts=26922 skinned=1 range=26922,5 box=157x19 vertexbox=1336,275,1397,286 vverts=26922 ndc=0.2478,0.0528 origin=0,0 corners=8 w=0.08..0.09 world=0.65,-0.51,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33232.4 outline: item entity=3 team=red depth=xray x0=1331 y0=244 x1=1357 y1=279 depth=0.9960 onScreen=0 extent=1 expand=1.500 aabb=1264,243,1370,281 legacy=1264,661,0,0
+    33232.4 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=27x36 vertexbox=1331,244,1357,279 vverts=23442 ndc=0.1686,0.1131 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33232.4 outline: item entity=4 team=red depth=xray x0=589 y0=332 x1=657 y1=363 depth=0.9948 onScreen=1 extent=0 expand=1.500 aabb=589,332,657,363 legacy=1264,661,0,0
+    33232.4 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=69x32 vertexbox=0,0,0,0 vverts=0 ndc=0.1071,0.0922 origin=0,0 corners=8 w=0.06..0.07 world=0.75,-0.62,1.31..0.76,-0.61,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33232.4 outline: item entity=5 team=blue depth=xray x0=1264 y0=661 x1=5777 y1=1268 depth=0.9608 onScreen=0 extent=0 expand=1.500 aabb=1264,661,5777,1268 legacy=1264,661,0,0
+    33232.4 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=4514x608 vertexbox=0,0,0,0 vverts=0 ndc=7.1411,1.8370 origin=0,0 corners=8 w=0.01..0.02 world=0.74,-0.50,1.31..0.75,-0.50,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33232.4 outline: item entity=6 team=blue depth=xray x0=1264 y0=246 x1=1836 y1=267 depth=0.9940 onScreen=0 extent=0 expand=1.500 aabb=1264,246,1836,267 legacy=1264,661,0,0
+    33232.4 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=1 range=26922,5 box=573x22 vertexbox=0,0,0,0 vverts=0 ndc=0.9057,0.0646 origin=0,0 corners=8 w=0.06..0.07 world=0.67,-0.49,1.32..0.67,-0.49,1.33 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33232.4 outline: item entity=7 team=red depth=xray x0=877 y0=309 x1=1021 y1=376 depth=0.9885 onScreen=1 extent=0 expand=1.500 aabb=877,309,1021,376 legacy=1264,661,0,0
+    33232.4 outline: itemdiag entity=7 key=c70fba64 meshVerts=28944 skinned=1 range=23442,3 box=145x68 vertexbox=0,0,0,0 vverts=0 ndc=0.2277,0.2045 origin=0,0 corners=8 w=0.03..0.04 world=0.76,-0.58,1.32..0.77,-0.57,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.01
+    33232.4 outline: item entity=8 team=blue depth=xray x0=1264 y0=272 x1=1567 y1=294 depth=0.9951 onScreen=0 extent=0 expand=1.500 aabb=1264,272,1567,294 legacy=1264,661,0,0
+    33232.4 outline: itemdiag entity=8 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=304x23 vertexbox=0,0,0,0 vverts=0 ndc=0.4809,0.0661 origin=0,0 corners=8 w=0.07..0.08 world=0.66,-0.51,1.32..0.67,-0.50,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33232.4 outline: item entity=9 team=blue depth=xray x0=687 y0=0 x1=762 y1=42 depth=0.9939 onScreen=1 extent=0 expand=1.500 aabb=687,-9,762,42 legacy=1264,661,0,0
+    33232.4 outline: itemdiag entity=9 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=76x43 vertexbox=0,0,0,0 vverts=0 ndc=0.1178,0.1570 origin=0,0 corners=8 w=0.05..0.07 world=0.74,-0.61,1.35..0.75,-0.60,1.36 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33232.4 outline: item entity=10 team=blue depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33232.4 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=1 range=25755,2 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.01..-0.00 world=0.77,-0.51,1.31..0.78,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33232.4 outline: item entity=11 team=red depth=xray x0=1092 y0=375 x1=1177 y1=412 depth=0.9950 onScreen=1 extent=0 expand=1.500 aabb=1092,375,1177,412 legacy=1264,661,0,0
+    33232.5 outline: itemdiag entity=11 key=e46849a1 meshVerts=26922 skinned=1 range=25755,2 box=86x38 vertexbox=0,0,0,0 vverts=0 ndc=0.1336,0.1139 origin=0,0 corners=8 w=0.07..0.08 world=0.70,-0.55,1.30..0.71,-0.54,1.30 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33232.5 outline: item entity=13 team=red depth=xray x0=533 y0=322 x1=595 y1=349 depth=0.9954 onScreen=1 extent=0 expand=1.500 aabb=533,322,595,349 legacy=1264,661,0,0
+    33232.5 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=63x28 vertexbox=0,0,0,0 vverts=0 ndc=0.0972,0.0804 origin=0,0 corners=8 w=0.07..0.08 world=0.75,-0.63,1.31..0.76,-0.62,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33232.5 outline: item entity=15 team=blue depth=xray x0=1264 y0=306 x1=1854 y1=342 depth=0.9918 onScreen=0 extent=0 expand=1.500 aabb=1264,306,1854,342 legacy=1264,661,0,0
+    33232.5 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=591x37 vertexbox=0,0,0,0 vverts=0 ndc=0.9341,0.1087 origin=0,0 corners=8 w=0.04..0.05 world=0.70,-0.51,1.32..0.71,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33232.5 outline: item entity=16 team=unknown depth=xray x0=557 y0=298 x1=570 y1=340 depth=0.9952 onScreen=1 extent=1 expand=1.500 aabb=545,295,581,343 legacy=1264,661,0,0
+    33232.5 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=14x43 vertexbox=557,298,570,340 vverts=24864 ndc=0.0566,0.1460 origin=0,0 corners=8 w=0.07..0.08 world=0.76,-0.63,1.31..0.76,-0.62,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33232.5 outline: item entity=17 team=unknown depth=xray x0=1334 y0=243 x1=1363 y1=280 depth=0.9959 onScreen=0 extent=1 expand=1.500 aabb=1264,242,1384,282 legacy=1264,661,0,0
+    33232.5 outline: itemdiag entity=17 key=e46849a1 meshVerts=26922 skinned=0 range=28944,1 box=30x38 vertexbox=1334,243,1363,280 vverts=26922 ndc=0.1914,0.1208 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33257.8 outline: item entity=2 team=red depth=xray x0=1264 y0=271 x1=1420 y1=289 depth=0.9958 onScreen=0 extent=0 expand=1.500 aabb=1264,271,1420,289 legacy=1264,661,0,0
+    33257.8 outline: itemdiag entity=2 key=e46849a1 meshVerts=26922 skinned=1 range=26922,5 box=157x19 vertexbox=1336,275,1397,286 vverts=26922 ndc=0.2478,0.0528 origin=0,0 corners=8 w=0.08..0.09 world=0.65,-0.51,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33257.8 outline: item entity=3 team=red depth=xray x0=1331 y0=244 x1=1357 y1=279 depth=0.9960 onScreen=0 extent=1 expand=1.500 aabb=1264,243,1370,281 legacy=1264,661,0,0
+    33257.8 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=27x36 vertexbox=1331,244,1357,279 vverts=23442 ndc=0.1686,0.1131 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33257.8 outline: item entity=4 team=red depth=xray x0=589 y0=332 x1=657 y1=363 depth=0.9948 onScreen=1 extent=0 expand=1.500 aabb=589,332,657,363 legacy=1264,661,0,0
+    33257.9 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=69x32 vertexbox=0,0,0,0 vverts=0 ndc=0.1071,0.0922 origin=0,0 corners=8 w=0.06..0.07 world=0.75,-0.62,1.31..0.76,-0.61,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33257.9 outline: item entity=5 team=blue depth=xray x0=1264 y0=661 x1=5777 y1=1268 depth=0.9608 onScreen=0 extent=0 expand=1.500 aabb=1264,661,5777,1268 legacy=1264,661,0,0
+    33257.9 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=4514x608 vertexbox=0,0,0,0 vverts=0 ndc=7.1411,1.8370 origin=0,0 corners=8 w=0.01..0.02 world=0.74,-0.50,1.31..0.75,-0.50,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33257.9 outline: item entity=6 team=blue depth=xray x0=1264 y0=246 x1=1836 y1=267 depth=0.9940 onScreen=0 extent=0 expand=1.500 aabb=1264,246,1836,267 legacy=1264,661,0,0
+    33257.9 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=1 range=26922,5 box=573x22 vertexbox=0,0,0,0 vverts=0 ndc=0.9057,0.0646 origin=0,0 corners=8 w=0.06..0.07 world=0.67,-0.49,1.32..0.67,-0.49,1.33 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33257.9 outline: item entity=7 team=red depth=xray x0=877 y0=309 x1=1021 y1=376 depth=0.9885 onScreen=1 extent=0 expand=1.500 aabb=877,309,1021,376 legacy=1264,661,0,0
+    33257.9 outline: itemdiag entity=7 key=c70fba64 meshVerts=28944 skinned=1 range=23442,3 box=145x68 vertexbox=0,0,0,0 vverts=0 ndc=0.2277,0.2045 origin=0,0 corners=8 w=0.03..0.04 world=0.76,-0.58,1.32..0.77,-0.57,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.01
+    33257.9 outline: item entity=8 team=blue depth=xray x0=1264 y0=272 x1=1567 y1=294 depth=0.9951 onScreen=0 extent=0 expand=1.500 aabb=1264,272,1567,294 legacy=1264,661,0,0
+    33257.9 outline: itemdiag entity=8 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=304x23 vertexbox=0,0,0,0 vverts=0 ndc=0.4809,0.0661 origin=0,0 corners=8 w=0.07..0.08 world=0.66,-0.51,1.32..0.67,-0.50,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33257.9 outline: item entity=9 team=blue depth=xray x0=687 y0=0 x1=762 y1=42 depth=0.9939 onScreen=1 extent=0 expand=1.500 aabb=687,-9,762,42 legacy=1264,661,0,0
+    33257.9 outline: itemdiag entity=9 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=76x43 vertexbox=0,0,0,0 vverts=0 ndc=0.1178,0.1570 origin=0,0 corners=8 w=0.05..0.07 world=0.74,-0.61,1.35..0.75,-0.60,1.36 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33257.9 outline: item entity=10 team=blue depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33257.9 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=1 range=25755,2 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.01..-0.00 world=0.77,-0.51,1.31..0.78,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33257.9 outline: item entity=11 team=red depth=xray x0=1092 y0=375 x1=1177 y1=412 depth=0.9950 onScreen=1 extent=0 expand=1.500 aabb=1092,375,1177,412 legacy=1264,661,0,0
+    33257.9 outline: itemdiag entity=11 key=e46849a1 meshVerts=26922 skinned=1 range=25755,2 box=86x38 vertexbox=0,0,0,0 vverts=0 ndc=0.1336,0.1139 origin=0,0 corners=8 w=0.07..0.08 world=0.70,-0.55,1.30..0.71,-0.54,1.30 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33257.9 outline: item entity=13 team=red depth=xray x0=533 y0=322 x1=595 y1=349 depth=0.9954 onScreen=1 extent=0 expand=1.500 aabb=533,322,595,349 legacy=1264,661,0,0
+    33257.9 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=63x28 vertexbox=0,0,0,0 vverts=0 ndc=0.0972,0.0804 origin=0,0 corners=8 w=0.07..0.08 world=0.75,-0.63,1.31..0.76,-0.62,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33257.9 outline: item entity=15 team=blue depth=xray x0=1264 y0=306 x1=1854 y1=342 depth=0.9918 onScreen=0 extent=0 expand=1.500 aabb=1264,306,1854,342 legacy=1264,661,0,0
+    33257.9 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=591x37 vertexbox=0,0,0,0 vverts=0 ndc=0.9341,0.1087 origin=0,0 corners=8 w=0.04..0.05 world=0.70,-0.51,1.32..0.71,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33257.9 outline: item entity=16 team=unknown depth=xray x0=557 y0=298 x1=570 y1=340 depth=0.9952 onScreen=1 extent=1 expand=1.500 aabb=545,295,581,343 legacy=1264,661,0,0
+    33258.0 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=14x43 vertexbox=557,298,570,340 vverts=24864 ndc=0.0566,0.1460 origin=0,0 corners=8 w=0.07..0.08 world=0.76,-0.63,1.31..0.76,-0.62,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33258.0 outline: item entity=17 team=unknown depth=xray x0=1334 y0=243 x1=1363 y1=280 depth=0.9959 onScreen=0 extent=1 expand=1.500 aabb=1264,242,1384,282 legacy=1264,661,0,0
+    33258.0 outline: itemdiag entity=17 key=e46849a1 meshVerts=26922 skinned=0 range=28944,1 box=30x38 vertexbox=1334,243,1363,280 vverts=26922 ndc=0.1914,0.1208 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33282.1 outline: item entity=2 team=red depth=xray x0=1264 y0=271 x1=1420 y1=289 depth=0.9958 onScreen=0 extent=0 expand=1.500 aabb=1264,271,1420,289 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=2 key=e46849a1 meshVerts=26922 skinned=1 range=26922,5 box=157x19 vertexbox=1336,275,1397,286 vverts=26922 ndc=0.2478,0.0528 origin=0,0 corners=8 w=0.08..0.09 world=0.65,-0.51,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33282.2 outline: item entity=3 team=red depth=xray x0=1331 y0=244 x1=1357 y1=279 depth=0.9960 onScreen=0 extent=1 expand=1.500 aabb=1264,243,1370,281 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=27x36 vertexbox=1331,244,1357,279 vverts=23442 ndc=0.1686,0.1131 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33282.2 outline: item entity=4 team=red depth=xray x0=589 y0=332 x1=657 y1=363 depth=0.9948 onScreen=1 extent=0 expand=1.500 aabb=589,332,657,363 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=69x32 vertexbox=0,0,0,0 vverts=0 ndc=0.1071,0.0922 origin=0,0 corners=8 w=0.06..0.07 world=0.75,-0.62,1.31..0.76,-0.61,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33282.2 outline: item entity=5 team=blue depth=xray x0=1264 y0=661 x1=5777 y1=1268 depth=0.9608 onScreen=0 extent=0 expand=1.500 aabb=1264,661,5777,1268 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=4514x608 vertexbox=0,0,0,0 vverts=0 ndc=7.1411,1.8370 origin=0,0 corners=8 w=0.01..0.02 world=0.74,-0.50,1.31..0.75,-0.50,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33282.2 outline: item entity=6 team=blue depth=xray x0=1264 y0=246 x1=1836 y1=267 depth=0.9940 onScreen=0 extent=0 expand=1.500 aabb=1264,246,1836,267 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=1 range=26922,5 box=573x22 vertexbox=0,0,0,0 vverts=0 ndc=0.9057,0.0646 origin=0,0 corners=8 w=0.06..0.07 world=0.67,-0.49,1.32..0.67,-0.49,1.33 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33282.2 outline: item entity=7 team=red depth=xray x0=877 y0=309 x1=1021 y1=376 depth=0.9885 onScreen=1 extent=0 expand=1.500 aabb=877,309,1021,376 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=7 key=c70fba64 meshVerts=28944 skinned=1 range=23442,3 box=145x68 vertexbox=0,0,0,0 vverts=0 ndc=0.2277,0.2045 origin=0,0 corners=8 w=0.03..0.04 world=0.76,-0.58,1.32..0.77,-0.57,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.01
+    33282.2 outline: item entity=8 team=blue depth=xray x0=1264 y0=272 x1=1567 y1=294 depth=0.9951 onScreen=0 extent=0 expand=1.500 aabb=1264,272,1567,294 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=8 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=304x23 vertexbox=0,0,0,0 vverts=0 ndc=0.4809,0.0661 origin=0,0 corners=8 w=0.07..0.08 world=0.66,-0.51,1.32..0.67,-0.50,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33282.2 outline: item entity=9 team=blue depth=xray x0=687 y0=0 x1=762 y1=42 depth=0.9939 onScreen=1 extent=0 expand=1.500 aabb=687,-9,762,42 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=9 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=76x43 vertexbox=0,0,0,0 vverts=0 ndc=0.1178,0.1570 origin=0,0 corners=8 w=0.05..0.07 world=0.74,-0.61,1.35..0.75,-0.60,1.36 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33282.2 outline: item entity=10 team=blue depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33282.2 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=1 range=25755,2 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.01..-0.00 world=0.77,-0.51,1.31..0.78,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33282.3 outline: item entity=11 team=red depth=xray x0=1092 y0=375 x1=1177 y1=412 depth=0.9950 onScreen=1 extent=0 expand=1.500 aabb=1092,375,1177,412 legacy=1264,661,0,0
+    33282.3 outline: itemdiag entity=11 key=e46849a1 meshVerts=26922 skinned=1 range=25755,2 box=86x38 vertexbox=0,0,0,0 vverts=0 ndc=0.1336,0.1139 origin=0,0 corners=8 w=0.07..0.08 world=0.70,-0.55,1.30..0.71,-0.54,1.30 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33282.3 outline: item entity=13 team=red depth=xray x0=533 y0=322 x1=595 y1=349 depth=0.9954 onScreen=1 extent=0 expand=1.500 aabb=533,322,595,349 legacy=1264,661,0,0
+    33282.3 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=63x28 vertexbox=0,0,0,0 vverts=0 ndc=0.0972,0.0804 origin=0,0 corners=8 w=0.07..0.08 world=0.75,-0.63,1.31..0.76,-0.62,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33282.3 outline: item entity=15 team=blue depth=xray x0=1264 y0=306 x1=1854 y1=342 depth=0.9918 onScreen=0 extent=0 expand=1.500 aabb=1264,306,1854,342 legacy=1264,661,0,0
+    33282.3 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=591x37 vertexbox=0,0,0,0 vverts=0 ndc=0.9341,0.1087 origin=0,0 corners=8 w=0.04..0.05 world=0.70,-0.51,1.32..0.71,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33282.3 outline: item entity=16 team=unknown depth=xray x0=557 y0=298 x1=570 y1=340 depth=0.9952 onScreen=1 extent=1 expand=1.500 aabb=545,295,581,343 legacy=1264,661,0,0
+    33282.3 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=14x43 vertexbox=557,298,570,340 vverts=24864 ndc=0.0566,0.1460 origin=0,0 corners=8 w=0.07..0.08 world=0.76,-0.63,1.31..0.76,-0.62,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33282.3 outline: item entity=17 team=unknown depth=xray x0=1334 y0=243 x1=1363 y1=280 depth=0.9959 onScreen=0 extent=1 expand=1.500 aabb=1264,242,1384,282 legacy=1264,661,0,0
+    33282.3 outline: itemdiag entity=17 key=e46849a1 meshVerts=26922 skinned=0 range=28944,1 box=30x38 vertexbox=1334,243,1363,280 vverts=26922 ndc=0.1914,0.1208 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33306.8 outline: item entity=2 team=red depth=xray x0=1264 y0=271 x1=1420 y1=289 depth=0.9958 onScreen=0 extent=0 expand=1.500 aabb=1264,271,1420,289 legacy=1264,661,0,0
+    33306.8 outline: itemdiag entity=2 key=e46849a1 meshVerts=26922 skinned=1 range=26922,5 box=157x19 vertexbox=1336,275,1397,286 vverts=26922 ndc=0.2478,0.0528 origin=0,0 corners=8 w=0.08..0.09 world=0.65,-0.51,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33306.8 outline: item entity=3 team=red depth=xray x0=1331 y0=244 x1=1357 y1=279 depth=0.9960 onScreen=0 extent=1 expand=1.500 aabb=1264,243,1370,281 legacy=1264,661,0,0
+    33306.8 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=27x36 vertexbox=1331,244,1357,279 vverts=23442 ndc=0.1686,0.1131 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33306.8 outline: item entity=4 team=red depth=xray x0=589 y0=332 x1=657 y1=363 depth=0.9948 onScreen=1 extent=0 expand=1.500 aabb=589,332,657,363 legacy=1264,661,0,0
+    33306.8 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=69x32 vertexbox=0,0,0,0 vverts=0 ndc=0.1071,0.0922 origin=0,0 corners=8 w=0.06..0.07 world=0.75,-0.62,1.31..0.76,-0.61,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33306.8 outline: item entity=5 team=blue depth=xray x0=1264 y0=661 x1=5777 y1=1268 depth=0.9608 onScreen=0 extent=0 expand=1.500 aabb=1264,661,5777,1268 legacy=1264,661,0,0
+    33306.8 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=4514x608 vertexbox=0,0,0,0 vverts=0 ndc=7.1411,1.8370 origin=0,0 corners=8 w=0.01..0.02 world=0.74,-0.50,1.31..0.75,-0.50,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33306.8 outline: item entity=6 team=blue depth=xray x0=1264 y0=246 x1=1836 y1=267 depth=0.9940 onScreen=0 extent=0 expand=1.500 aabb=1264,246,1836,267 legacy=1264,661,0,0
+    33306.8 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=1 range=26922,5 box=573x22 vertexbox=0,0,0,0 vverts=0 ndc=0.9057,0.0646 origin=0,0 corners=8 w=0.06..0.07 world=0.67,-0.49,1.32..0.67,-0.49,1.33 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33306.9 outline: item entity=7 team=red depth=xray x0=877 y0=309 x1=1021 y1=376 depth=0.9885 onScreen=1 extent=0 expand=1.500 aabb=877,309,1021,376 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=7 key=c70fba64 meshVerts=28944 skinned=1 range=23442,3 box=145x68 vertexbox=0,0,0,0 vverts=0 ndc=0.2277,0.2045 origin=0,0 corners=8 w=0.03..0.04 world=0.76,-0.58,1.32..0.77,-0.57,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.01
+    33306.9 outline: item entity=8 team=blue depth=xray x0=1264 y0=272 x1=1567 y1=294 depth=0.9951 onScreen=0 extent=0 expand=1.500 aabb=1264,272,1567,294 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=8 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=304x23 vertexbox=0,0,0,0 vverts=0 ndc=0.4809,0.0661 origin=0,0 corners=8 w=0.07..0.08 world=0.66,-0.51,1.32..0.67,-0.50,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33306.9 outline: item entity=9 team=blue depth=xray x0=687 y0=0 x1=762 y1=42 depth=0.9939 onScreen=1 extent=0 expand=1.500 aabb=687,-9,762,42 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=9 key=e46849a1 meshVerts=26922 skinned=1 range=23442,3 box=76x43 vertexbox=0,0,0,0 vverts=0 ndc=0.1178,0.1570 origin=0,0 corners=8 w=0.05..0.07 world=0.74,-0.61,1.35..0.75,-0.60,1.36 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33306.9 outline: item entity=10 team=blue depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=1 range=25755,2 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.01..-0.00 world=0.77,-0.51,1.31..0.78,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33306.9 outline: item entity=11 team=red depth=xray x0=1092 y0=375 x1=1177 y1=412 depth=0.9950 onScreen=1 extent=0 expand=1.500 aabb=1092,375,1177,412 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=11 key=e46849a1 meshVerts=26922 skinned=1 range=25755,2 box=86x38 vertexbox=0,0,0,0 vverts=0 ndc=0.1336,0.1139 origin=0,0 corners=8 w=0.07..0.08 world=0.70,-0.55,1.30..0.71,-0.54,1.30 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.01
+    33306.9 outline: item entity=13 team=red depth=xray x0=533 y0=322 x1=595 y1=349 depth=0.9954 onScreen=1 extent=0 expand=1.500 aabb=533,322,595,349 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=63x28 vertexbox=0,0,0,0 vverts=0 ndc=0.0972,0.0804 origin=0,0 corners=8 w=0.07..0.08 world=0.75,-0.63,1.31..0.76,-0.62,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33306.9 outline: item entity=15 team=blue depth=xray x0=1264 y0=306 x1=1854 y1=342 depth=0.9918 onScreen=0 extent=0 expand=1.500 aabb=1264,306,1854,342 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=591x37 vertexbox=0,0,0,0 vverts=0 ndc=0.9341,0.1087 origin=0,0 corners=8 w=0.04..0.05 world=0.70,-0.51,1.32..0.71,-0.51,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33306.9 outline: item entity=16 team=unknown depth=xray x0=557 y0=298 x1=570 y1=340 depth=0.9952 onScreen=1 extent=1 expand=1.500 aabb=545,295,581,343 legacy=1264,661,0,0
+    33306.9 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=14x43 vertexbox=557,298,570,340 vverts=24864 ndc=0.0566,0.1460 origin=0,0 corners=8 w=0.07..0.08 world=0.76,-0.63,1.31..0.76,-0.62,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33306.9 outline: item entity=17 team=unknown depth=xray x0=1334 y0=243 x1=1363 y1=280 depth=0.9959 onScreen=0 extent=1 expand=1.500 aabb=1264,242,1384,282 legacy=1264,661,0,0
+    33307.0 outline: itemdiag entity=17 key=e46849a1 meshVerts=26922 skinned=0 range=28944,1 box=30x38 vertexbox=1334,243,1363,280 vverts=26922 ndc=0.1914,0.1208 origin=0,0 corners=8 w=0.08..0.09 world=0.66,-0.52,1.32..0.66,-0.51,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33356.3 outline: item entity=2 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=824,304,852,358 legacy=1264,661,0,0
+    33356.3 outline: itemdiag entity=2 key=b199123f meshVerts=26922 skinned=0 range=26922,5 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0442,0.1642 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33356.3 outline: item entity=3 team=red depth=xray x0=828 y0=309 x1=843 y1=355 depth=0.9947 onScreen=1 extent=1 expand=1.500 aabb=823,306,846,356 legacy=1264,661,0,0
+    33356.3 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=16x47 vertexbox=828,309,843,355 vverts=23442 ndc=0.0368,0.1518 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.59,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33356.3 outline: item entity=4 team=red depth=xray x0=820 y0=335 x1=879 y1=367 depth=0.9946 onScreen=1 extent=0 expand=1.500 aabb=820,335,879,367 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=60x33 vertexbox=828,342,867,358 vverts=25755 ndc=0.0942,0.0964 origin=0,0 corners=8 w=0.06..0.07 world=0.73,-0.59,1.31..0.74,-0.58,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33356.4 outline: item entity=5 team=blue depth=xray x0=1264 y0=429 x1=1499 y1=531 depth=0.9874 onScreen=0 extent=0 expand=1.500 aabb=1264,429,1499,531 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=236x103 vertexbox=0,0,0,0 vverts=0 ndc=0.3728,0.3062 origin=0,0 corners=8 w=0.03..0.04 world=0.75,-0.55,1.31..0.76,-0.54,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33356.4 outline: item entity=6 team=blue depth=xray x0=851 y0=374 x1=883 y1=433 depth=0.9930 onScreen=1 extent=1 expand=1.500 aabb=844,367,896,443 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=0 range=26922,5 box=33x60 vertexbox=851,374,883,433 vverts=24864 ndc=0.0825,0.2278 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33356.4 outline: item entity=7 team=red depth=xray x0=828 y0=305 x1=846 y1=356 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=822,302,851,359 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=7 key=2e962950 meshVerts=28944 skinned=0 range=23442,3 box=19x52 vertexbox=828,305,846,356 vverts=28944 ndc=0.0464,0.1709 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.00
+    33356.4 outline: item entity=8 team=blue depth=xray x0=410 y0=274 x1=444 y1=328 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=404,272,449,331 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=8 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=35x55 vertexbox=410,274,444,328 vverts=26922 ndc=0.0716,0.1766 origin=0,0 corners=8 w=0.06..0.06 world=0.78,-0.63,1.32..0.78,-0.63,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33356.4 outline: item entity=9 team=blue depth=xray x0=843 y0=374 x1=881 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=836,365,890,441 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=9 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=39x59 vertexbox=843,374,881,432 vverts=26922 ndc=0.0862,0.2311 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33356.4 outline: item entity=10 team=blue depth=xray x0=852 y0=376 x1=877 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=845,371,887,440 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=0 range=25755,2 box=26x57 vertexbox=852,376,877,432 vverts=23442 ndc=0.0667,0.2107 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33356.4 outline: item entity=11 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=825,304,852,358 legacy=1264,661,0,0
+    33356.4 outline: itemdiag entity=11 key=b199123f meshVerts=26922 skinned=0 range=25755,2 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0439,0.1641 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33356.4 outline: item entity=13 team=red depth=xray x0=726 y0=314 x1=771 y1=336 depth=0.9958 onScreen=1 extent=0 expand=1.500 aabb=726,314,771,336 legacy=1264,661,0,0
+    33356.5 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=46x23 vertexbox=0,0,0,0 vverts=0 ndc=0.0718,0.0668 origin=0,0 corners=8 w=0.08..0.09 world=0.72,-0.61,1.31..0.73,-0.60,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33356.5 outline: item entity=15 team=blue depth=xray x0=794 y0=410 x1=870 y1=462 depth=0.9930 onScreen=1 extent=0 expand=1.500 aabb=794,410,870,462 legacy=1264,661,0,0
+    33356.5 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=77x53 vertexbox=0,0,0,0 vverts=0 ndc=0.1198,0.1562 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.59,1.30..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.01
+    33356.5 outline: item entity=16 team=unknown depth=xray x0=729 y0=289 x1=745 y1=326 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=723,287,748,328 legacy=1264,661,0,0
+    33356.5 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=17x38 vertexbox=729,289,745,326 vverts=24864 ndc=0.0402,0.1261 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33356.5 outline: item entity=17 team=unknown depth=xray x0=731 y0=288 x1=746 y1=327 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=726,286,750,329 legacy=1264,661,0,0
+    33356.5 outline: itemdiag entity=17 key=b199123f meshVerts=26922 skinned=0 range=28944,1 box=16x40 vertexbox=731,288,746,327 vverts=26922 ndc=0.0379,0.1276 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33380.7 outline: item entity=2 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=824,304,852,358 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=2 key=b199123f meshVerts=26922 skinned=0 range=26922,5 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0442,0.1642 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33380.7 outline: item entity=3 team=red depth=xray x0=828 y0=309 x1=843 y1=355 depth=0.9947 onScreen=1 extent=1 expand=1.500 aabb=823,306,846,356 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=16x47 vertexbox=828,309,843,355 vverts=23442 ndc=0.0368,0.1518 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.59,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33380.7 outline: item entity=4 team=red depth=xray x0=820 y0=335 x1=879 y1=367 depth=0.9946 onScreen=1 extent=0 expand=1.500 aabb=820,335,879,367 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=60x33 vertexbox=828,342,867,358 vverts=25755 ndc=0.0942,0.0964 origin=0,0 corners=8 w=0.06..0.07 world=0.73,-0.59,1.31..0.74,-0.58,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33380.7 outline: item entity=5 team=blue depth=xray x0=1264 y0=429 x1=1499 y1=531 depth=0.9874 onScreen=0 extent=0 expand=1.500 aabb=1264,429,1499,531 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=236x103 vertexbox=0,0,0,0 vverts=0 ndc=0.3728,0.3062 origin=0,0 corners=8 w=0.03..0.04 world=0.75,-0.55,1.31..0.76,-0.54,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33380.7 outline: item entity=6 team=blue depth=xray x0=851 y0=374 x1=883 y1=433 depth=0.9930 onScreen=1 extent=1 expand=1.500 aabb=844,367,896,443 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=0 range=26922,5 box=33x60 vertexbox=851,374,883,433 vverts=24864 ndc=0.0825,0.2278 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33380.7 outline: item entity=7 team=red depth=xray x0=828 y0=305 x1=846 y1=356 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=822,302,851,359 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=7 key=2e962950 meshVerts=28944 skinned=0 range=23442,3 box=19x52 vertexbox=828,305,846,356 vverts=28944 ndc=0.0464,0.1709 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.00
+    33380.7 outline: item entity=8 team=blue depth=xray x0=410 y0=274 x1=444 y1=328 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=404,272,449,331 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=8 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=35x55 vertexbox=410,274,444,328 vverts=26922 ndc=0.0716,0.1766 origin=0,0 corners=8 w=0.06..0.06 world=0.78,-0.63,1.32..0.78,-0.63,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33380.7 outline: item entity=9 team=blue depth=xray x0=843 y0=374 x1=881 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=836,365,890,441 legacy=1264,661,0,0
+    33380.7 outline: itemdiag entity=9 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=39x59 vertexbox=843,374,881,432 vverts=26922 ndc=0.0862,0.2311 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33380.8 outline: item entity=10 team=blue depth=xray x0=852 y0=376 x1=877 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=845,371,887,440 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=0 range=25755,2 box=26x57 vertexbox=852,376,877,432 vverts=23442 ndc=0.0667,0.2107 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33380.8 outline: item entity=11 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=825,304,852,358 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=11 key=b199123f meshVerts=26922 skinned=0 range=25755,2 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0439,0.1641 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33380.8 outline: item entity=13 team=red depth=xray x0=726 y0=314 x1=771 y1=336 depth=0.9958 onScreen=1 extent=0 expand=1.500 aabb=726,314,771,336 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=46x23 vertexbox=0,0,0,0 vverts=0 ndc=0.0718,0.0668 origin=0,0 corners=8 w=0.08..0.09 world=0.72,-0.61,1.31..0.73,-0.60,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33380.8 outline: item entity=15 team=blue depth=xray x0=794 y0=410 x1=870 y1=462 depth=0.9930 onScreen=1 extent=0 expand=1.500 aabb=794,410,870,462 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=77x53 vertexbox=0,0,0,0 vverts=0 ndc=0.1198,0.1562 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.59,1.30..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.01
+    33380.8 outline: item entity=16 team=unknown depth=xray x0=729 y0=289 x1=745 y1=326 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=723,287,748,328 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=17x38 vertexbox=729,289,745,326 vverts=24864 ndc=0.0402,0.1261 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33380.8 outline: item entity=17 team=unknown depth=xray x0=731 y0=288 x1=746 y1=327 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=726,286,750,329 legacy=1264,661,0,0
+    33380.8 outline: itemdiag entity=17 key=b199123f meshVerts=26922 skinned=0 range=28944,1 box=16x40 vertexbox=731,288,746,327 vverts=26922 ndc=0.0379,0.1276 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33405.2 outline: item entity=2 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=824,304,852,358 legacy=1264,661,0,0
+    33405.2 outline: itemdiag entity=2 key=b199123f meshVerts=26922 skinned=0 range=26922,5 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0442,0.1642 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33405.2 outline: item entity=3 team=red depth=xray x0=828 y0=309 x1=843 y1=355 depth=0.9947 onScreen=1 extent=1 expand=1.500 aabb=823,306,846,356 legacy=1264,661,0,0
+    33405.2 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=16x47 vertexbox=828,309,843,355 vverts=23442 ndc=0.0368,0.1518 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.59,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33405.2 outline: item entity=4 team=red depth=xray x0=820 y0=335 x1=879 y1=367 depth=0.9946 onScreen=1 extent=0 expand=1.500 aabb=820,335,879,367 legacy=1264,661,0,0
+    33405.2 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=60x33 vertexbox=828,342,867,358 vverts=25755 ndc=0.0942,0.0964 origin=0,0 corners=8 w=0.06..0.07 world=0.73,-0.59,1.31..0.74,-0.58,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33405.2 outline: item entity=5 team=blue depth=xray x0=1264 y0=429 x1=1499 y1=531 depth=0.9874 onScreen=0 extent=0 expand=1.500 aabb=1264,429,1499,531 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=236x103 vertexbox=0,0,0,0 vverts=0 ndc=0.3728,0.3062 origin=0,0 corners=8 w=0.03..0.04 world=0.75,-0.55,1.31..0.76,-0.54,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33405.3 outline: item entity=6 team=blue depth=xray x0=851 y0=374 x1=883 y1=433 depth=0.9930 onScreen=1 extent=1 expand=1.500 aabb=844,367,896,443 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=6 key=c203f2b1 meshVerts=24864 skinned=0 range=26922,5 box=33x60 vertexbox=851,374,883,433 vverts=24864 ndc=0.0825,0.2278 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33405.3 outline: item entity=7 team=red depth=xray x0=828 y0=305 x1=846 y1=356 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=822,302,851,359 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=7 key=2e962950 meshVerts=28944 skinned=0 range=23442,3 box=19x52 vertexbox=828,305,846,356 vverts=28944 ndc=0.0464,0.1709 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.00
+    33405.3 outline: item entity=8 team=blue depth=xray x0=410 y0=274 x1=444 y1=328 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=404,272,449,331 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=8 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=35x55 vertexbox=410,274,444,328 vverts=26922 ndc=0.0716,0.1766 origin=0,0 corners=8 w=0.06..0.06 world=0.78,-0.63,1.32..0.78,-0.63,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33405.3 outline: item entity=9 team=blue depth=xray x0=843 y0=374 x1=881 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=836,365,890,441 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=9 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=39x59 vertexbox=843,374,881,432 vverts=26922 ndc=0.0862,0.2311 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33405.3 outline: item entity=10 team=blue depth=xray x0=852 y0=376 x1=877 y1=432 depth=0.9931 onScreen=1 extent=1 expand=1.500 aabb=845,371,887,440 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=0 range=25755,2 box=26x57 vertexbox=852,376,877,432 vverts=23442 ndc=0.0667,0.2107 origin=0,0 corners=8 w=0.05..0.05 world=0.75,-0.58,1.31..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33405.3 outline: item entity=11 team=red depth=xray x0=829 y0=307 x1=848 y1=355 depth=0.9946 onScreen=1 extent=1 expand=1.500 aabb=825,304,852,358 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=11 key=b199123f meshVerts=26922 skinned=0 range=25755,2 box=20x49 vertexbox=829,307,848,355 vverts=26922 ndc=0.0439,0.1641 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33405.3 outline: item entity=13 team=red depth=xray x0=726 y0=314 x1=771 y1=336 depth=0.9958 onScreen=1 extent=0 expand=1.500 aabb=726,314,771,336 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=13 key=c203f2b1 meshVerts=24864 skinned=1 range=24864,3 box=46x23 vertexbox=0,0,0,0 vverts=0 ndc=0.0718,0.0668 origin=0,0 corners=8 w=0.08..0.09 world=0.72,-0.61,1.31..0.73,-0.60,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.01
+    33405.3 outline: item entity=15 team=blue depth=xray x0=794 y0=410 x1=870 y1=462 depth=0.9930 onScreen=1 extent=0 expand=1.500 aabb=794,410,870,462 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=77x53 vertexbox=0,0,0,0 vverts=0 ndc=0.1198,0.1562 origin=0,0 corners=8 w=0.05..0.06 world=0.75,-0.59,1.30..0.76,-0.58,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.01
+    33405.3 outline: item entity=16 team=unknown depth=xray x0=729 y0=289 x1=745 y1=326 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=723,287,748,328 legacy=1264,661,0,0
+    33405.3 outline: itemdiag entity=16 key=c203f2b1 meshVerts=24864 skinned=0 range=24864,3 box=17x38 vertexbox=729,289,745,326 vverts=24864 ndc=0.0402,0.1261 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33405.3 outline: item entity=17 team=unknown depth=xray x0=731 y0=288 x1=746 y1=327 depth=0.9958 onScreen=1 extent=1 expand=1.500 aabb=726,286,750,329 legacy=1264,661,0,0
+    33405.4 outline: itemdiag entity=17 key=b199123f meshVerts=26922 skinned=0 range=28944,1 box=16x40 vertexbox=731,288,746,327 vverts=26922 ndc=0.0379,0.1276 origin=0,0 corners=8 w=0.08..0.09 world=0.73,-0.61,1.31..0.73,-0.60,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33433.6 outline: item entity=2 team=red depth=xray x0=825 y0=282 x1=849 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=818,280,854,339 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=2 key=b199123f meshVerts=26922 skinned=0 range=26922,5 box=25x54 vertexbox=825,282,849,335 vverts=26922 ndc=0.0577,0.1788 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33433.6 outline: item entity=3 team=red depth=xray x0=828 y0=309 x1=843 y1=355 depth=0.9947 onScreen=1 extent=1 expand=1.500 aabb=823,306,846,356 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=16x47 vertexbox=828,309,843,355 vverts=23442 ndc=0.0368,0.1518 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.59,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33433.6 outline: item entity=4 team=red depth=xray x0=824 y0=283 x1=850 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=814,280,856,339 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=0 range=26922,5 box=27x53 vertexbox=824,283,850,335 vverts=25755 ndc=0.0672,0.1791 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.00
+    33433.6 outline: item entity=5 team=blue depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.02..-0.01 world=0.81,-0.55,1.31..0.82,-0.54,1.31 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33433.6 outline: item entity=6 team=blue depth=xray x0=1048 y0=239 x1=1061 y1=258 depth=0.9980 onScreen=1 extent=1 expand=1.500 aabb=1045,239,1066,259 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=6 key=061bc6cf meshVerts=24864 skinned=0 range=26922,5 box=14x20 vertexbox=1048,239,1061,258 vverts=24864 ndc=0.0323,0.0591 origin=0,0 corners=8 w=0.16..0.17 world=0.58,-0.55,1.31..0.58,-0.54,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33433.6 outline: item entity=7 team=red depth=xray x0=824 y0=280 x1=846 y1=336 depth=0.9941 onScreen=1 extent=1 expand=1.500 aabb=816,278,852,339 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=7 key=2e962950 meshVerts=28944 skinned=0 range=23442,3 box=23x57 vertexbox=824,280,846,336 vverts=28944 ndc=0.0566,0.1844 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.00
+    33433.6 outline: item entity=8 team=blue depth=xray x0=410 y0=274 x1=444 y1=328 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=404,272,449,331 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=8 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=35x55 vertexbox=410,274,444,328 vverts=26922 ndc=0.0716,0.1766 origin=0,0 corners=8 w=0.06..0.06 world=0.78,-0.63,1.32..0.78,-0.63,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33433.6 outline: item entity=9 team=blue depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=9 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.02..-0.02 world=0.81,-0.54,1.31..0.82,-0.54,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33433.6 outline: item entity=10 team=blue depth=xray x0=1048 y0=242 x1=1058 y1=260 depth=0.9980 onScreen=1 extent=1 expand=1.500 aabb=1046,242,1062,261 legacy=1264,661,0,0
+    33433.6 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=0 range=25755,2 box=11x19 vertexbox=1048,242,1058,260 vverts=23442 ndc=0.0252,0.0570 origin=0,0 corners=8 w=0.16..0.17 world=0.57,-0.55,1.31..0.58,-0.54,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33433.7 outline: item entity=11 team=red depth=xray x0=823 y0=282 x1=851 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=816,280,856,339 legacy=1264,661,0,0
+    33433.7 outline: itemdiag entity=11 key=b199123f meshVerts=26922 skinned=0 range=25755,2 box=29x54 vertexbox=823,282,851,335 vverts=26922 ndc=0.0643,0.1807 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33433.7 outline: item entity=13 team=red depth=xray x0=819 y0=283 x1=849 y1=335 depth=0.9941 onScreen=1 extent=1 expand=1.500 aabb=815,280,856,337 legacy=1264,661,0,0
+    33433.7 outline: itemdiag entity=13 key=061bc6cf meshVerts=24864 skinned=0 range=24864,3 box=31x53 vertexbox=819,283,849,335 vverts=24864 ndc=0.0653,0.1717 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33433.7 outline: item entity=15 team=blue depth=xray x0=1026 y0=257 x1=1054 y1=264 depth=0.9980 onScreen=1 extent=0 expand=1.500 aabb=1026,257,1054,264 legacy=1264,661,0,0
+    33433.7 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=29x8 vertexbox=0,0,0,0 vverts=0 ndc=0.0438,0.0206 origin=0,0 corners=8 w=0.17..0.17 world=0.57,-0.55,1.31..0.58,-0.55,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.01
+    33433.7 outline: item entity=16 team=unknown depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33433.7 outline: itemdiag entity=16 key=061bc6cf meshVerts=24864 skinned=0 range=24864,3 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.02..-0.02 world=0.81,-0.54,1.31..0.82,-0.54,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33433.7 outline: item entity=17 team=unknown depth=xray x0=0 y0=0 x1=0 y1=0 depth=0.0000 onScreen=0 extent=0 expand=0.000 aabb=0,0,0,0 legacy=1264,661,0,0
+    33433.7 outline: itemdiag entity=17 key=b199123f meshVerts=26922 skinned=0 range=28944,1 box=1x1 vertexbox=0,0,0,0 vverts=0 ndc=-2.0000,-2.0000 origin=0,0 corners=0 w=-0.02..-0.02 world=0.81,-0.54,1.31..0.82,-0.54,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33476.2 outline: item entity=2 team=red depth=xray x0=825 y0=282 x1=850 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=818,280,855,339 legacy=1264,661,0,0
+    33476.2 outline: itemdiag entity=2 key=b199123f meshVerts=26922 skinned=0 range=26922,5 box=26x54 vertexbox=825,282,850,335 vverts=26922 ndc=0.0583,0.1790 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33476.2 outline: item entity=3 team=red depth=xray x0=828 y0=309 x1=843 y1=355 depth=0.9947 onScreen=1 extent=1 expand=1.500 aabb=823,306,846,356 legacy=1264,661,0,0
+    33476.2 outline: itemdiag entity=3 key=3c288954 meshVerts=23442 skinned=0 range=26922,5 box=16x47 vertexbox=828,309,843,355 vverts=23442 ndc=0.0367,0.1517 origin=0,0 corners=8 w=0.06..0.07 world=0.74,-0.59,1.31..0.74,-0.59,1.32 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33476.2 outline: item entity=4 team=red depth=xray x0=824 y0=283 x1=850 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=814,280,856,339 legacy=1264,661,0,0
+    33476.2 outline: itemdiag entity=4 key=f56ac4c9 meshVerts=25755 skinned=0 range=26922,5 box=27x53 vertexbox=824,283,850,335 vverts=25755 ndc=0.0672,0.1791 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.00
+    33476.2 outline: item entity=5 team=blue depth=xray x0=1264 y0=258 x1=2083 y1=288 depth=0.9918 onScreen=0 extent=0 expand=1.500 aabb=1264,258,2083,288 legacy=1264,661,0,0
+    33476.2 outline: itemdiag entity=5 key=f56ac4c9 meshVerts=25755 skinned=1 range=26922,5 box=820x31 vertexbox=1844,260,2001,280 vverts=25755 ndc=1.2970,0.0905 origin=0,0 corners=8 w=0.04..0.05 world=0.69,-0.50,1.32..0.70,-0.49,1.33 bmin=-23.58,0.02,-10.81 bmax=23.58,83.74,11.89 mh=83.72 wh=0.01
+    33476.2 outline: item entity=6 team=blue depth=xray x0=1027 y0=254 x1=1039 y1=271 depth=0.9981 onScreen=1 extent=1 expand=1.500 aabb=1025,254,1043,272 legacy=1264,661,0,0
+    33476.2 outline: itemdiag entity=6 key=061bc6cf meshVerts=24864 skinned=0 range=26922,5 box=13x18 vertexbox=1027,254,1039,271 vverts=24864 ndc=0.0288,0.0551 origin=0,0 corners=8 w=0.18..0.18 world=0.56,-0.55,1.31..0.56,-0.55,1.31 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33476.2 outline: item entity=7 team=red depth=xray x0=824 y0=280 x1=845 y1=336 depth=0.9941 onScreen=1 extent=1 expand=1.500 aabb=816,278,852,339 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=7 key=2e962950 meshVerts=28944 skinned=0 range=23442,3 box=22x57 vertexbox=824,280,845,336 vverts=28944 ndc=0.0562,0.1843 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-27.23,0.00,-14.77 bmax=27.23,87.53,11.91 mh=87.53 wh=0.00
+    33476.3 outline: item entity=8 team=blue depth=xray x0=410 y0=274 x1=444 y1=328 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=404,272,449,331 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=8 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=35x55 vertexbox=410,274,444,328 vverts=26922 ndc=0.0716,0.1766 origin=0,0 corners=8 w=0.06..0.06 world=0.78,-0.63,1.32..0.78,-0.63,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33476.3 outline: item entity=9 team=blue depth=xray x0=1929 y0=200 x1=2059 y1=273 depth=0.9918 onScreen=0 extent=1 expand=1.500 aabb=1264,199,2106,275 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=9 key=b199123f meshVerts=26922 skinned=0 range=23442,3 box=131x74 vertexbox=1929,200,2059,273 vverts=26922 ndc=1.3327,0.2301 origin=0,0 corners=8 w=0.04..0.05 world=0.69,-0.49,1.32..0.69,-0.49,1.33 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33476.3 outline: item entity=10 team=blue depth=xray x0=1029 y0=255 x1=1038 y1=271 depth=0.9981 onScreen=1 extent=1 expand=1.500 aabb=1027,254,1041,272 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=10 key=3c288954 meshVerts=23442 skinned=0 range=25755,2 box=10x17 vertexbox=1029,255,1038,271 vverts=23442 ndc=0.0227,0.0532 origin=0,0 corners=8 w=0.18..0.18 world=0.56,-0.55,1.31..0.56,-0.55,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.00
+    33476.3 outline: item entity=11 team=red depth=xray x0=823 y0=282 x1=851 y1=335 depth=0.9940 onScreen=1 extent=1 expand=1.500 aabb=816,280,856,339 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=11 key=b199123f meshVerts=26922 skinned=0 range=25755,2 box=29x54 vertexbox=823,282,851,335 vverts=26922 ndc=0.0643,0.1807 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+    33476.3 outline: item entity=12 team=blue depth=xray x0=1181 y0=234 x1=1198 y1=236 depth=0.9991 onScreen=1 extent=0 expand=1.500 aabb=1181,234,1198,236 legacy=1087,232,1087,232
+    33476.3 outline: itemdiag entity=12 key=982e6a0e meshVerts=16980 skinned=1 range=24864,3 box=18x3 vertexbox=0,0,0,0 vverts=0 ndc=0.0268,0.0077 origin=1087,232 corners=8 w=0.35..0.36 world=0.25,-0.43,1.31..0.25,-0.43,1.32 bmin=-22.61,-0.07,-8.30 bmax=22.61,82.84,12.18 mh=82.91 wh=0.01
+    33476.3 outline: item entity=13 team=red depth=xray x0=819 y0=283 x1=849 y1=335 depth=0.9941 onScreen=1 extent=1 expand=1.500 aabb=815,280,857,337 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=13 key=061bc6cf meshVerts=24864 skinned=0 range=24864,3 box=31x53 vertexbox=819,283,849,335 vverts=24864 ndc=0.0666,0.1726 origin=0,0 corners=8 w=0.06..0.06 world=0.74,-0.59,1.31..0.75,-0.58,1.32 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33476.3 outline: item entity=15 team=blue depth=xray x0=1010 y0=268 x1=1035 y1=275 depth=0.9981 onScreen=1 extent=0 expand=1.500 aabb=1010,268,1035,275 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=15 key=3c288954 meshVerts=23442 skinned=1 range=24864,3 box=26x8 vertexbox=0,0,0,0 vverts=0 ndc=0.0395,0.0207 origin=0,0 corners=8 w=0.18..0.19 world=0.56,-0.56,1.31..0.57,-0.55,1.31 bmin=-15.40,-0.08,-15.59 bmax=15.40,81.61,6.60 mh=81.69 wh=0.01
+    33476.3 outline: item entity=16 team=unknown depth=xray x0=1942 y0=196 x1=2051 y1=269 depth=0.9917 onScreen=0 extent=1 expand=1.500 aabb=1264,194,2116,271 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=16 key=061bc6cf meshVerts=24864 skinned=0 range=28944,1 box=110x74 vertexbox=1942,196,2051,269 vverts=24864 ndc=1.3492,0.2316 origin=0,0 corners=8 w=0.04..0.05 world=0.69,-0.49,1.32..0.69,-0.49,1.33 bmin=-22.20,-0.03,-15.70 bmax=22.20,83.41,8.43 mh=83.45 wh=0.00
+    33476.3 outline: item entity=17 team=unknown depth=xray x0=1948 y0=200 x1=2042 y1=274 depth=0.9917 onScreen=0 extent=1 expand=1.500 aabb=1264,199,2124,276 legacy=1264,661,0,0
+    33476.3 outline: itemdiag entity=17 key=b199123f meshVerts=26922 skinned=0 range=16980,1 box=95x75 vertexbox=1948,200,2042,274 vverts=26922 ndc=1.3618,0.2344 origin=0,0 corners=8 w=0.04..0.05 world=0.69,-0.49,1.32..0.69,-0.49,1.33 bmin=-23.96,-0.00,-10.11 bmax=23.96,84.53,14.74 mh=84.53 wh=0.00
+
+  -- non-interference: only the silhouette's own pixels may differ --
+  regions=825,282,850,335;828,309,843,355;824,283,850,335;1027,254,1039,271;824,280,845,336;410,274,444,328;1029,255,1038,271;823,282,851,335;1181,234,1198,236;819,283,849,335;1010,268,1035,275
+  tolerance: tolerance=2016.000 items=11 published=11 missing=0  (the product's own shell, summed)
+  expand band: items=11 published=11 missing=0 below=0 above=0 min=1.500 max=1.500 median=1.500  (0 < expandPx <= 4 is an outline)
+      diff_outside=392 diff_inside=435 regions=11
+    tolerance_outside=392 allowed=2016
+    VERDICT PASS
+  OK   the non-interference reader ran = 0
+  OK   the non-interference reader's own verdict
+  OK   precondition: the two runs saw the same scene (827 differing pixels < 2% of the frame)
+  OK   items whose shell expansion the product published = 0
+  OK   silhouettes whose shell the product did not publish = 0
+  OK   silhouettes with a shell of zero pixels (the outline is not drawn) = 0
+  OK   silhouettes with a shell above the outline band (> 4 px) = 0
+  OK   painted pixels outside every drawn region, within the product's own tolerance = 1
+  OK   differing pixels INSIDE the drawn regions = 435 (>= 1)
+  readback: drawn instances=141 identity mismatches=0
+    33476.4 overlay: readback i=11 entityIndex=13 expected=13 match=1
+    33476.4 overlay: readback i=12 entityIndex=16 expected=16 match=1
+    33476.4 overlay: readback i=13 entityIndex=7 expected=7 match=1
+    33476.4 overlay: readback i=14 entityIndex=12 expected=12 match=1
+  33476.4 overlay: rowcheck gpu=-0.000081,0.000000,0.000019,0.745107 cpu=-0.000081,0.000000,0.000019,0.745107 worst=0.000000 match=1
+  OK   the instance row the draw consumes equals the one the box was built from = match=1
+  OK   drawn instances read back from the GPU buffer = 141 (>= 1)
+  OK   each drawn instance carries the entity the CPU published for its slot = 0
+  attribution: published item -> box -> centroid of the nearest painted blob
+    attr i=0 entity=2 box=825,282,850,335 centroid=844.0,306.5 blobPx=2 inside=1 dist=6.8
+    attr i=1 entity=3 box=828,309,843,355 centroid=839.3,334.3 blobPx=3 inside=1 dist=4.5
+    attr i=2 entity=4 box=824,283,850,335 centroid=844.0,306.5 blobPx=2 inside=1 dist=7.4
+    attr i=3 entity=6 box=1027,254,1039,271 centroid=1038.6,263.0 blobPx=96 inside=1 dist=5.6
+    attr i=4 entity=7 box=824,280,845,336 centroid=844.0,306.5 blobPx=2 inside=1 dist=9.6
+    attr i=5 entity=8 box=410,274,444,328 centroid=432.0,297.5 blobPx=2 inside=1 dist=6.1
+    attr i=6 entity=10 box=1029,255,1038,271 centroid=1038.6,263.0 blobPx=96 inside=0 dist=5.1
+    attr i=7 entity=11 box=823,282,851,335 centroid=844.0,306.5 blobPx=2 inside=1 dist=7.3
+    attr i=8 entity=12 box=1181,234,1198,236 centroid=1195.5,232.8 blobPx=238 inside=0 dist=6.4
+    attr i=9 entity=13 box=819,283,849,335 centroid=844.0,306.5 blobPx=2 inside=1 dist=10.3
+    attr i=10 entity=15 box=1010,268,1035,275 centroid=1030.0,269.5 blobPx=2 inside=1 dist=7.8
+  OK   published items with an attribution row = 11 (>= 1)
+  region source: items=11 extent1=9 extent0=2 extent2=0 extentMissing=0 hmin=3 hmax=57
+  OK   drawn items on the capture frame = 11 (>= 1)
+  FAIL items whose region is the drawn extent = 9, expected 11
+  attribution verdict: 2 of 11 published boxes do NOT contain their nearest blob centroid
+  depth-stencil: enable=0 mask=1 created=0 agree=1 depthWrite=0 (enable&&mask = 0)
+  OK   the depth-stencil readback agrees with the description it was created from = 1
+  OK   the x-ray state does not write depth = 0
+  OK   the published depthWrite is the effect of the state (enable AND mask), not the mask alone = 0
+  (0 outside => the boxes follow the paint and the error is in the projection;
+   any outside => the box derivation, world->screen, is the defect -- see report 9.5)
+
+  -- team colour, both regions, both directions --
+  red=819,283,849,335 blue=410,274,444,328
+  heights: published boxes hmin=3 hmax=57 | team ink red=53 px blue=55 px
+      red_inside=82 blue_inside=155 red_wrong_team=0 blue_wrong_team=0
+    VERDICT PASS
+  OK   red pixels in the red player's region = 82 (>= 8)
+  OK   blue pixels in the blue player's region = 155 (>= 8)
+  OK   blue pixels in the RED player's region = 0
+  OK   red pixels in the BLUE player's region = 0
+
+=== 5/6 depth awareness: the occluded region, three ways ===
+  occlusion fixture: tick 64250, camera eye/pitch/yaw 5138 -1130 10 2.5 -90
+  trace depthon: 18776223 -> 1116233 bytes
+  trace depthtested: 18829287 -> 1118340 bytes
+  trace depthoff: 15066615 -> 1067003 bytes
+  trace worlddepth: 15066892 -> 1067036 bytes
+  world-depth run rc=0 (x-ray=0 depth-tested=0 off=0)
+  OK   occlusion fixture: the x-ray run rc = 0
+  OK   occlusion fixture: the depth-tested run rc = 0
+  OK   occlusion fixture: the overlay-off run rc = 0
+  depth image: bytes=2506566 nonGreyPct=0.00 nonzeroPct=84.96 uniqueSampled=2
+  OK   world-depth run rc = 0
+  OK   the depth capture reached the requested tick (64250)
+  OK   depth image bytes written = 2506566 (>= 100000)
+  OK   the depth image is a scalar image (0% non-grey)
+  OK   the depth image has geometry in it (84.96% of pixels are not black)
+  OK   the depth image carries more than one sampled depth value (2)
+  capture-depth image: bytes=1671026 width=1264 height=661 distinct=1837 min=63418 max=65535
+  OK   capture-depth bytes written = 1671026 (>= 100000)
+  OK   capture-depth image size = 1264x661
+  OK   capture-depth carries 1837 distinct depths (> 256, so it is the buffer and not the 8-bit view)
+  OK   capture-depth spans 63418..65535 (near surface to the clear plane)
+    occluded: entity=8 team=blue occludedPixels=660 rect=547,291,566,323 (660 px)
+  occluded region: 547,291,566,323
+      occluded_xray=121 occluded_tested=0 occluded_tested_diff=0 region=20x33
+    VERDICT PASS
+  OK   team-coloured pixels drawn THROUGH the wall (x-ray) = 121 (>= 8)
+  OK   team-coloured pixels through the wall when depth-tested = 0
+  OK   depth-tested frame vs overlay-off frame, in the occluded region = 0
+=== 6/6 the toggle: one slot, one owner, foreign presses refused ===
+  OK   overlay slot owner in the product = outline
+  OK   foreign presses refused by the product = 0
+  trace off2: 15068989 -> 1068660 bytes
+  OK   second overlay-off run rc = 0
+  OK   two independent overlay-off frames differ by = 0
+  off frame team pixels (frame-wide, diagnostic; scene reds sit outside the boxes): red_total=10724 blue_total=0
+VERDICT PASS
+  off frame team pixels inside the published regions: team_inside=0 team_outside=10724 regions=11
+VERDICT PASS
+  OK   team-coloured pixels inside the published regions in the overlay-off frame = 0
+
+=== 5b/6 the corpse rule: no silhouette for a body the world pass dropped ===
+  trace corpse: 17730623 -> 1101152 bytes
+  corpse-rule run rc=0 bmp=2506566
+  OK   corpse-rule run rc = 0
+  corpse rule: 33842.2 overlay: corpseFilter removed=17 samples=20 kept=3
+  OK   players the corpse rule removed from the silhouette set = 17 (>= 1)
+  OK   silhouettes submitted == the samples the rule kept = 3
+  OK   silhouettes with no body behind them (corpse rule on) = 0
+
+
+mutation suite not requested (pass --mutation); the eight defects it
+reintroduces are NOT VERIFIED by this run.
+
+  assertions=171 (floor 150, measured 184 on 2026-11-09)
+OUTLINE-CHECK=FAIL

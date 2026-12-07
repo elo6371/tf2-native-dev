@@ -1,0 +1,74 @@
+{
+  "alpha": {
+    "frame": [
+      1264,
+      681
+    ],
+    "sha256": "dcdd0ba75b16101cf568154a3c5f5fc4f548101282e0bd88284e4dd5121c3ad7",
+    "bbox": [
+      815,
+      295,
+      832,
+      367
+    ],
+    "bbox_size": [
+      17,
+      72
+    ],
+    "bbox_mean_rgb": [
+      83.25,
+      79.62,
+      79.03
+    ],
+    "bbox_unique_colors": 331,
+    "frame_mean_rgb": [
+      103.96,
+      94.37,
+      79.44
+    ]
+  },
+  "beta": {
+    "frame": [
+      1264,
+      681
+    ],
+    "sha256": "1ffb8958cb90afb3506dbf8a6d4b07c3757cb973c39f17f6010864ec138917ed",
+    "bbox": [
+      378,
+      153,
+      783,
+      338
+    ],
+    "bbox_size": [
+      405,
+      185
+    ],
+    "bbox_mean_rgb": [
+      76.93,
+      63.67,
+      56.63
+    ],
+    "bbox_unique_colors": 14877,
+    "frame_mean_rgb": [
+      63.99,
+      54.76,
+      51.9
+    ],
+    "body_box": {
+      "box": [
+        560,
+        175,
+        740,
+        320
+      ],
+      "unique_colors": 8278,
+      "red_pixels": 2147,
+      "red_unique_colors": 1006,
+      "red_mean_rgb": [
+        145.72,
+        52.69,
+        47.2
+      ]
+    }
+  }
+}

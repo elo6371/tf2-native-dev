@@ -669,4 +669,14 @@
 > - 一个任务（worktree+分支）编译通过、三件套验收齐备、准备合入`task/merge-all`时，**合入后立即提交**，不要攒着等下一个任务一起提交，也不要把多个任务的改动合并成一个commit。
 > - 这不改变"No Evidence, No Merge"（三件套缺一不准合入）的硬性要求——提交的前提仍然是验收齐备，这条规则只管提交的**颗粒度和时机**，不管验收标准本身。
 > - 对本文档（`MASTER-TASKLIST.md`）自身的编辑同样适用：每次编辑完一个任务条目就应该让它随对应的代码改动一起提交，不要积压多轮编辑才提交一次——过去几次摘要里反复出现"本次编辑未提交，需要用户本机提交"的遗留项，就是这条规则要避免的情况。
-> - 如果一个任务被拆成多个独立可提交的子步骤（比如"改默认值"和"新建门禁脚本"是两个可以分别验证的动作），鼓励拆成多个小提交而不是攒成一个大提交，方便出问题时定位是哪一步引入的。
+> - 如果一个任务被拆成多个独立可提交的子步骤（比如"改默认值"和"新建门禁脚本"是两个可以分别验证的动作），鼓励拆成多个小提交而不是攒成一个大提交
+
+## 24. 门禁像素 pin 重新基线（2026-12-07，t117-merge @ 61f18954，w10-pins）
+
+> **背景**：12-05 的 `0dd18cf8`（玩家模型修复，旧 beta 帧里的玩家是扁平红色剪影）与 12-06 的 `122b25db`（`hudUpdateSceneText` 世界空间名字标签，由 `--outline on` 驱动，beta 臂带此开关、alpha 臂不带）改动了 a8/a11/a12 三个门禁里 `ALPHA_PIN`/`BETA_PIN` 的帧字节。归因已由 lead 用 pixel probe 证明（beta 旧/今 8737 px，bbox (378,153)-(783,338)；alpha 919 px，bbox (815,295)-(832,367)），本次只做重新基线：alpha `68fc0c59…` → `dcdd0ba7…`，beta `4dc4f051…` → `1ffb8958…`，旧值以注释保留在门禁源码里（日期+原因+commit），证据见 `evidence/pixel-repin/`。
+>
+> **实测结果**（全部在交付锁 `lockrun.sh w10-pins` 下、产品 exe sha256 `1878f413…`）：a8 `A8-MOVE-BLEND=PASS`（两臂自捕获复现新 pin；最后一轮在 mutation 还原后的同一 exe 上重跑仍 PASS）；a11 `A11-FOOT-ORIENTATION=PASS`；class-pixels `CLASS-PIXELS=PASS`（4/4 targets，无 sha pin）；bullet-tracer `A15-BULLET-TRACER=PASS`（ribbon ink=2731 px、thickness=8.642 px，red control 变红）。
+>
+> **a12 是门禁脚本自身的 argv 过期，不是产品回归、不是 pin 漂移**：`alpha_off` 次臂仍用 12-03 之前的 argv，缺 `ab506ada`（12-03）加的 `--ui-shell off` 和 `ccfb4a78`（12-04）加的 `--player-weapon-attach off`，于是拿 1264x661 的帧去比 1264x681 的家族 pin（Win32 shell 占 20 px 客户区）。补上这两个参数后 `A12-GESTURE-LAYER=PASS`，pin 值未动；该红灯自 12-03/12-04 起就存在，与 12-05/12-06 无关。
+>
+> **outline-check 为 FAIL，未重新基线、不 re-pin**：该门禁没有 sha256 pin，失败是结构性断言——① `frame size 1264x661 vs expected 1264x681` 属门禁侧过期常量（同样的 `--ui-shell off` 缺失，自 12-03 起）；② 12 个 `silhouettes with no body behind them (overlay on)`；③ 世界模型供给/OOM/驱逐/覆盖账本 7 条（`c_flamethrower`/`c_shogun_warhorn` 未供给、`E_OUTOFMEMORY` 20 次、`refused=20`、`evictions=12`、`balance-violations=235`）。②③ 作为 REGRESSION-SUSPECT 上报 lead，候选归因 `122b25db`/`824ea093`（未证实），最小复现 `bash outline-check.sh`，日志 `evidence/pixel-repin/outline/outline-gate.log`。，方便出问题时定位是哪一步引入的。

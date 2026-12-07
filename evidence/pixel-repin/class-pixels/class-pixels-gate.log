@@ -1,0 +1,64 @@
+=== T62 class pixel chain: one class at a time, framed from its own origin ===
+  demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem
+  ticks=per-target (see targets.txt) speed=8 camera-offset=(-250,0,58)  pitch=4.1 yaw=0.0
+
+targets: file=D:/tmp-pins/classpixels/targets.txt rows=4
+--- demo: ent=5 tick=64161 origin=5613.8,-1102.1,-52.1  eye=5363.8,-1102.1,5.9 model=models/player/demo.mdl
+  captures animated=0/textured/64161/74481 off=0/textured/64161/74481  identity=0/entity-id/64161/74481  identity-2=0/entity-id/64161/74481
+  phase identity=maxDeltaCycle=0.838676(1x) identity-2=maxDeltaCycle=0.838676(1x)  animated=maxDeltaCycle=0.838676(1x) off=n/a(no animation drive, see the capture block)
+  sha256 identity=f1653219ac2c5d0bbc70f4ca0478cc89e24f865994c8b917435043b55aab002f
+  sha256 identity-2=f1653219ac2c5d0bbc70f4ca0478cc89e24f865994c8b917435043b55aab002f
+  sha256 animated=d1470d0109cff3efd923b678b189b136464f22675f323bd69923afe79ca4135e
+  sha256 off=cb64d3c1e21658260151f7dbfdc671ff84299b6e643b42b45137cd8468c7d7a3
+  sha256 product=1878f413d9020c5c40672523b9f7d700ded982d1b99dee1b81bc9e049b72f246
+  OK   the identity capture twice is byte-identical (f1653219ac2c5d0bbc70f4ca0478cc89e24f865994c8b917435043b55aab002f) in phase maxDeltaCycle=0.838676
+  entity-id rc=0
+  OK   the judged subject IS a demo body: SUBJECT id=94 ent=5 model=models/player/demo.mdl state=moving layer=- seq=147 label=run_PRIMARY pixels=4438
+  BODY BODY id=94 ent=5 model=models/player/demo.mdl state=moving seq=147 label=run_PRIMARY pixels=4438 differ=3608 share=81.30%
+  OK   demo body has 4438 pixels on screen (>= 200) and moved 81.30%
+
+--- scout: ent=3 tick=20371 origin=4749.5,-1386.2,-146.3  eye=4499.5,-1386.2,-88.3 model=models/player/scout.mdl
+  captures animated=0/textured/20371/30479 off=0/textured/20371/30479  identity=0/entity-id/20371/30479  identity-2=0/entity-id/20371/30479
+  phase identity=maxDeltaCycle=0.000000(1x) identity-2=maxDeltaCycle=0.000000(1x)  animated=maxDeltaCycle=0.000000(1x) off=n/a(no animation drive, see the capture block)
+  sha256 identity=514cf29d1290e3a4139fc733e1a46ff4ef5a60a75dc308c29fa2c96a71201c8f
+  sha256 identity-2=514cf29d1290e3a4139fc733e1a46ff4ef5a60a75dc308c29fa2c96a71201c8f
+  sha256 animated=da7c209a8879e1eeaea2d03e877ef69a588a5f59fbb7095fdaf70c9387441654
+  sha256 off=9ce156317b650328123dd3bbc33c7738becb613b2bde65700d80ab50990ee503
+  sha256 product=1878f413d9020c5c40672523b9f7d700ded982d1b99dee1b81bc9e049b72f246
+  OK   the identity capture twice is byte-identical (514cf29d1290e3a4139fc733e1a46ff4ef5a60a75dc308c29fa2c96a71201c8f) in phase maxDeltaCycle=0.000000
+  entity-id rc=0
+  OK   the judged subject IS a scout body: SUBJECT id=69 ent=3 model=models/player/scout.mdl state=moving layer=- seq=212 label=run_PRIMARY pixels=3237
+  BODY BODY id=69 ent=3 model=models/player/scout.mdl state=moving seq=212 label=run_PRIMARY pixels=3237 differ=2769 share=85.54%
+  OK   scout body has 3237 pixels on screen (>= 200) and moved 85.54%
+
+--- soldier: ent=2 tick=63000 origin=3640.0,-1764.5,-312.0  eye=3390.0,-1764.5,-254.0 model=models/player/soldier.mdl
+  captures animated=0/textured/63000/72374 off=0/textured/63000/72374  identity=0/entity-id/63000/72374  identity-2=0/entity-id/63000/72374
+  phase identity=maxDeltaCycle=0.000000(1x) identity-2=maxDeltaCycle=0.000000(1x)  animated=maxDeltaCycle=0.000000(1x) off=n/a(no animation drive, see the capture block)
+  sha256 identity=54fb39cbb158a466f5e588502872fa045f34842eda96a158362af3d997a184ab
+  sha256 identity-2=54fb39cbb158a466f5e588502872fa045f34842eda96a158362af3d997a184ab
+  sha256 animated=1e37e95cf2ca75e9f4962a76398acc772e7994528a6fab4075831ae4399df1ba
+  sha256 off=50decce4cd2f2a0a98e4b13d4f485cba9c662a7b5090db199116edf117eb9659
+  sha256 product=1878f413d9020c5c40672523b9f7d700ded982d1b99dee1b81bc9e049b72f246
+  OK   the identity capture twice is byte-identical (54fb39cbb158a466f5e588502872fa045f34842eda96a158362af3d997a184ab) in phase maxDeltaCycle=0.000000
+  entity-id rc=0
+  OK   the judged subject IS a soldier body: SUBJECT id=72 ent=2 model=models/player/soldier.mdl state=moving layer=- seq=201 label=run_PRIMARY pixels=4591
+  BODY BODY id=72 ent=2 model=models/player/soldier.mdl state=moving seq=201 label=run_PRIMARY pixels=4591 differ=4301 share=93.68%
+  OK   soldier body has 4591 pixels on screen (>= 200) and moved 93.68%
+
+--- medic: ent=13 tick=64000 origin=4779.4,-2001.4,-88.0  eye=4529.4,-2001.4,-30.0 model=models/player/medic.mdl
+  captures animated=0/textured/64000/73961 off=0/textured/64000/73961  identity=0/entity-id/64000/73961  identity-2=0/entity-id/64000/73961
+  phase identity=maxDeltaCycle=0.000000(1x) identity-2=maxDeltaCycle=0.000000(1x)  animated=maxDeltaCycle=0.000000(1x) off=n/a(no animation drive, see the capture block)
+  sha256 identity=f76c724e9d4ce58731aa9109fcc37ea646ef9cf06a1d3ff3aaae471f7cdfa847
+  sha256 identity-2=f76c724e9d4ce58731aa9109fcc37ea646ef9cf06a1d3ff3aaae471f7cdfa847
+  sha256 animated=4a46ea7e113bb1bf8da1f132bd27292bcd49a4a6d665e8363bb54aa5862d4c56
+  sha256 off=c58f7a6ad8b7156fffcf4e7c5b567b8a91d50c2b225b1071a06fbf305b94136d
+  sha256 product=1878f413d9020c5c40672523b9f7d700ded982d1b99dee1b81bc9e049b72f246
+  OK   the identity capture twice is byte-identical (f76c724e9d4ce58731aa9109fcc37ea646ef9cf06a1d3ff3aaae471f7cdfa847) in phase maxDeltaCycle=0.000000
+  entity-id rc=0
+  OK   the judged subject IS a medic body: SUBJECT id=92 ent=13 model=models/player/medic.mdl state=moving layer=- seq=80 label=run_PRIMARY pixels=6307
+  BODY BODY id=92 ent=13 model=models/player/medic.mdl state=moving seq=80 label=run_PRIMARY pixels=6307 differ=4144 share=65.70%
+  OK   medic body has 6307 pixels on screen (>= 200) and moved 65.70%
+
+targets: expected=4 captured=4
+===========================================================================
+CLASS-PIXELS=PASS

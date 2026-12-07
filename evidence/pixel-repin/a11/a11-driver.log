@@ -1,0 +1,5 @@
+VERIFY-LOCK=ACQUIRED owner=w10-pins pid=62288 dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock stale_after=900s
+A11_GATE_RC=0
+A12_GATE_RC=1
+=== DONE ===
+VERIFY-LOCK=RELEASED dir=/d/TF2_Native_Delivery/proven/.scratch/verify-all.lock

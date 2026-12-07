@@ -1,0 +1,71 @@
+=== A: pure state machine ===
+PASS foot first-observation-initializes
+PASS foot first-feet-equal-eye feet=40.000000
+PASS foot first-aim-zero aim=0.000000
+PASS foot first-body-yaw-zero
+PASS foot first-body-pitch-negated pitch=-10.000000
+PASS foot moving-phase
+PASS foot moving-goal-is-eye goal=60.000000
+PASS foot moving-converges-at-720 feet=43.599998
+PASS foot moving-aim-is-eye-minus-feet aim=16.400002
+PASS foot moving-feet-align feet=60.000000
+PASS foot moving-aim-zero-when-aligned
+PASS foot standing-clamps-at-45
+PASS foot standing-goal-pulled-45 goal=105.000000
+PASS foot standing-goal-within-45 goal-eye=-45.000000
+PASS foot body-yaw-negates-aim
+PASS foot standing-hold-phase
+PASS foot standing-aim-converges aim=86.492012
+PASS foot repeated-tick-not-integrated
+PASS foot repeated-tick-cached
+PASS foot repeated-tick-cached-aim
+PASS foot forced-yaw-snaps feet=-120.000000
+PASS foot forced-yaw-aim-zero
+PASS foot seam-aim-normalised aim=2.000000
+PASS foot rewind-restarts
+PASS family crouch-idle
+PASS family crouch-state-name
+PASS family crouch-walk
+PASS family crouchwalk-state-name
+PASS family crouch-move-fallback
+PASS family fallback-reason
+PASS family flinch-precedence
+PASS family flinch-state-name
+PASS family dead-body-no-crouch
+PASS family locomotion
+PASS family crouch-without-clip-not-layered
+PASS family no-crouch-clip-reason
+A11-FOOT-SELFTEST=PASS
+  OK   A state machine and pose-family precedence PASS
+=== B: a real recording exercises the states ===
+  animfoots mode=demo window=14000,16000 rows=76 entities=19 moving=48 standing=28 clamped=0 nonzeroAim=0 eyeChanges=60 maxAbsAim=0.000 maxAbsPoseAim=0.000 nonFinite=0 printed=12
+  OK   B moving=48 standing=28 eyeChanges=60 nonzeroAim=0 maxAbsAim=0.000 (probe rc=0)
+animfoot tick=14288 entity=1 eye=308.270 feet=-51.730 goal=-51.730 aim=0.000 poseBodyYaw=-0.000 phase=initialized moving=0 clamped=0
+animfoot tick=14288 entity=2 eye=239.296 feet=-120.704 goal=-120.704 aim=0.000 poseBodyYaw=-0.000 phase=initialized moving=1 clamped=0
+animfoot tick=14288 entity=3 eye=242.111 feet=-117.889 goal=-117.889 aim=0.000 poseBodyYaw=-0.000 phase=initialized moving=1 clamped=0
+animfoot tick=14288 entity=4 eye=216.070 feet=-143.930 goal=-143.930 aim=0.000 poseBodyYaw=-0.000 phase=initialized moving=1 clamped=0
+animfoot tick=14288 entity=5 eye=335.015 feet=-24.985 goal=-24.985 aim=0.000 poseBodyYaw=-0.000 phase=initialized moving=1 clamped=0
+animfoot tick=14288 entity=6 eye=327.977 feet=-32.023 goal=-32.023 aim=0.000 poseBodyYaw=-0.000 phase=initialized moving=1 clamped=0
+=== C/E: foot orientation OFF vs ON ===
+  off1 rc=0 sha=108e9f875b536741a09a7cd4d6fbf5815acaaa481a13984ac121975616944fc0
+  off2 rc=0 sha=108e9f875b536741a09a7cd4d6fbf5815acaaa481a13984ac121975616944fc0
+  on1  rc=0 sha=5ec33064e606faa6b6abd58458d86c9a2083ef6e028f6eb9da947c061c605d44
+  OK   E OFF pins SAME (108e9f875b536741a09a7cd4d6fbf5815acaaa481a13984ac121975616944fc0)
+  OK   E ON changes the picture (5ec33064e606faa6b6abd58458d86c9a2083ef6e028f6eb9da947c061c605d44 != 108e9f875b536741a09a7cd4d6fbf5815acaaa481a13984ac121975616944fc0)
+  OK   E family alpha SAME (dcdd0ba75b16101cf568154a3c5f5fc4f548101282e0bd88284e4dd5121c3ad7)
+  OK   E family beta SAME (1ffb8958cb90afb3506dbf8a6d4b07c3757cb973c39f17f6010864ec138917ed)
+  OK   C product foot rows=2369 nonzeroAimRows=28
+  OK   C product posecheck aimYaw=-32.419
+  OK   C before: OFF posecheck aimYaw=0.000 over the whole capture (B-1 reproduced)
+  OK   C negative control ZERO_AIM_YAW zeroes posecheck but not the foot reading (assertion is falsifiable)
+=== D: crouch pose family selected in the pose-grid run ===
+  OK   D pose-grid crouch state rows=12 with crouch clip=12
+17770.5 anim: state ent=4 tick=10320 state=crouch reason=flags-duck crouchSig=1 flags=131330 ducked=1 ducking=0 ducktime=940.0 health=137 alive=1 speed=0.00 seq=8 label=PRIMARY_aimmatrix_crouch_idle cycle=0.000000 needle=crouch
+17817.8 anim: state ent=8 tick=10320 state=crouch reason=flags-duck crouchSig=1 flags=131330 ducked=1 ducking=0 ducktime=835.0 health=30 alive=1 speed=0.00 seq=8 label=PRIMARY_aimmatrix_crouch_idle cycle=0.000000 needle=crouch
+18175.4 anim: state ent=9 tick=11355 state=crouchwalk reason=flags-duck crouchSig=1 flags=131330 ducked=1 ducking=0 ducktime=955.0 health=242 alive=1 speed=281.47 seq=156 label=crouch_PRIMARY cycle=0.479349 needle=crouch
+=== F: mutations must go red ===
+  OK   F mutation clamp went red (rc=1)
+  OK   F mutation rate went red (rc=1)
+  OK   F mutation family went red (rc=1)
+  OK   F source restored byte-identically
+A11-FOOT-ORIENTATION=PASS
