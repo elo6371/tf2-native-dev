@@ -802,6 +802,7 @@ run_world_fixture() { # run_world_fixture <prefix>
     --capture-frame "$prefix.bmp"
     --window-size 1280x720
     --debug-camera $T85_WORLD_EYE
+    --ui-shell off
     --player-animation --player-weapon-attach on
   )
   # The world fixture keeps its FULL trace (no trim): the named-model readings are
