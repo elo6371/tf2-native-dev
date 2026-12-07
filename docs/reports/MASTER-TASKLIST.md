@@ -429,6 +429,54 @@
 >   - **验证与回归**：为 1–3 增加 D2D 播放冒烟（两帧差异 + viewmodel 像素 + 无残留文字），并保留 legacy/采集路径不变、两族 pin SAME；全部修完后重打最终便携包。
 >   - **开工条件**：所有者说开工后再动代码（当前仅记录）。
 
+> **2026-12-07 性能优化批次执行结果（只读核实，详细清单见 `docs/reports/PERF-OPTIMIZATION-EXECUTION-CHECKLIST-2026-12-07.md`）**：所有者本机按该执行清单做完 P0-1/P0-2/P0-3/P1-1 四项，汇报的改动点逐一核实源码均真实存在（非转述）：`main.cpp` 新增 `prepareAttachMeshPayload`/`commitAttachMeshPayload`/`AsyncAttachCoordinator`（CPU 准备与主线程提交拆分 + 按可见性异步优先队列）；`main_viewmodel.cpp` 的 `ObservedViewModelCache::remember` 缓存预算确认为 `96 MiB`/`36` 项上限（原 `40 MiB`/`24` 项）、预热候选上限 `prewarmPaths_` 确认为 `24`（原 `16`）；`entity_transform_track.cpp` 的 `kEntityTransformReserveStep=65536` 批量 reserve 确认存在；`demo_header_entity.cpp` 的 `instanceBaselines` 解码缓存、`SendPropSchema::fullName` 预计算、`FILE_ATTRIBUTE_TEMPORARY` 均确认存在；`demo_tick_audit.cpp` 的 `classMaskCache_` 扁平数组缓存确认存在；`demo_header.cpp` 的 `TF2_SCAN_PROFILE` 环境变量钩子确认存在；`tools/frame-timing-probe.sh`/`frame_timing_report.py`/`frame_timing_run.ps1` 三个新探针工具确认存在；`leaf_ambient_table.h`、`entity_interp_view.cpp`、`entity-property-lookup-check.sh` 等 Batch 1/A7 相关文件确认存在。**实测数字（冷/热三次重复、三份不同体量 demo 的分段计时、门禁 PASS 清单）本会话无法复现验证（无命令执行权限），按所有者本机实测记录采信，未发现任何一项与源码矛盾**。
+> - **main.cpp 行数变化**：核实时点 23,553 行（11-22 基线 17,578 → 12-02 20,454/21,084 → 12-07 本次执行清单写时 22,974 → 现在 23,553），**本批性能工作本身又让 main.cpp 净增约 580 行**（`AsyncAttachCoordinator` 结构体、新 trace 埋点等直接写入 main.cpp，而不是像 G0 系列那样搬进独立 TU）。与本清单第2节审计长期标注的"main.cpp 持续变大"是同一个问题，这次性能优化虽然必要且收益明确，但没有选择"先出小文件再接线"的模式（P0-2 的 `prepareAttachMeshPayload` 本可以仿 `viewmodel_switch.h` 放进独立头文件），建议下次同类工作预留这一步。
+> - **工作树清点**：`t106-perf-hud`/`t107-perf-entity`/`t108-perf-pose` 三棵 2026-12-03 停工遗留的工作树，截至本次核实仍原样留在 `D:/TF2_Native_Worktrees/` 下未被处置（既未合并也未删除）；`D:/TF2_Native_Worktrees/` 下工作树总数现为 23 棵（`t100`–`t112` 共13棵 + `t44`/`t70`/`t71`/`t93`–`t99` 共7棵 + `t117-merge`），与 12-02/12-07 两次优化复查都提到的"工作树膨胀需定期清理"是同一个反复出现的问题。
+> - **建议**：
+>   1. 所有者原提交计划（清理临时剖析开关后按主题拆 5 个干净提交）合理，照做；`TF2_SCAN_PROFILE` 建议保留（成本低、调试价值高），不建议移除。
+>   2. 合入前先核对本地 `task/merge-all` 与 `origin` 的领先/落后关系（所有者称已逐提交核对 origin 无遗漏代码，本会话无 git 权限核实这一条，标 `UNVERIFIED`，建议合入前再跑一次 `git fetch` + `git log --oneline origin/task/merge-all..HEAD` 和反向各一次留证据）。
+>   3. `t106-perf-hud`/`t107-perf-entity`/`t108-perf-pose` 三棵遗留工作树：先核实其改动是否已被本轮 Batch 1/A7 覆盖（被覆盖则删除，未覆盖则说明原因后排期），不要让它们继续无主放着。
+>   4. `snakewater` 剩余约 22 秒启动耗时里 `entityHistoryCheckpoints` 2048 槽全表深拷贝（`ckptCopy`）与磁盘临时归档占约一半，所有者已提出"按需 CoW 快照或异步落盘"方向，排入 v0.2 或本轮收尾后的下一个性能批次，不是本轮必须做完的项。
+
+17. **第一人称/第三人称 HUD 与交互缺陷批（2026-12-07 11:39 所有者实测截图+参考图指出，只读核实，待排期，本条不自动触发代码改动）**：
+> 所有者贴 4 张截图（1-3 为本软件当前实际画面，4 为所有者要求对齐的参考效果）提出 8 条问题。逐条只读核实（读源码，非转述，未执行任何命令）：
+> 1. **死亡后环境被剔除（截图1：角色悬空、背景几乎只有天空）**：根因**未能完全确认，标 UNVERIFIED，需本机 trace 复核**。已排除的方向：`--death-visibility`/`--hide-ragdolls` 两个开关默认都是 `false`（`main_cli.h:175-178`），不会主动触发这个现象；`SpectateDirector`（`spectate_target.cpp:182` 注释）设计上是"相机留在原地，不切到尸体"，没有发现主动跳转到坏位置的代码。**可疑点**：世界可见性裁剪用的相机眼位来自 `renderer.observerFocusMapWorld()`（`main.cpp:13761-13777`），如果跟随的玩家死亡后其 `m_vecOrigin` 不再被服务器写入（变成陈旧值或某个边界默认值），而相机仍然读取这个实体的位置做 PVS 裁剪基准，就会把可见性锚定在一个几乎看不到几何体的 leaf——这与截图1"大片天空+零散几何碎片"的外观吻合，但我无法在本机验证这是不是真因。**建议诊断步骤**：所有者/F 在复现的那个 tick 上对比 `worldVisCameraEye` 的 trace 输出与被跟随玩家当时的 `m_vecOrigin` 读数，确认两者是否一致、是否落在地图实际范围内。
+> 2. **准心消失（截图2、3：第一人称画面看不到准心）**：**已确认准心的触发条件链**（`main.cpp:23106-23109`）：`!sniperZoomed && g_cliFirstPerson && !g_debugCamera && !chaseCameraActive() && g_cameraMode.mode()==FirstPerson && !hudOffCli && !shellFsHudHidden && !g_workspaceDeathCamera.valid`——八个条件全真才画准心，任一为假就不画。截图里角色明显活着、持枪瞄准，理论上应该满足条件。**无法在本机复现确定具体是哪个条件翻车**，怀疑点排序：①`g_workspaceDeathCamera.valid` 如果在该玩家此前死过一次后没有正确复位（代码里有多处显式 `=false` 的复位点，`main.cpp:18007/22840/22888`，需要逐一核对是否覆盖了"切换到当前这个活人"的路径）；②`sniperZoomed` 的判定读的是 `demoNetworkSummary.playerVisibility` 里该玩家在当前 tick 之前最近一条采样的 `zoomed` 字段（`main.cpp:23096-23101`），如果采样稀疏导致读到了很久以前"开镜"的陈旧状态，会误判成"正在用狙击镜"从而抑制准心（这条即使目标拿的根本不是狙击步枪）。**建议诊断**：对复现截图的那个 tick 跑一次带 trace 的回放，读 `hudSetCrosshairActive` 那一行实际传入的八个布尔值。
+> 3. **当前观察玩家血量应显示在准心正下方（第一/第三人称、工作区/全屏都要）**：**数据已经打通，但显示位置不对**。`observedHealth`/`observedHealthKnown` 已经在 `main_hud.cpp:2663-2664` 被填充，并传到 `ui_shell.cpp:1451-1476` 绘制——但那里画的是**左下角一张卡片**（名字+兵种+HP+Uber%），不是"准心正下方"。需求是新增一个单独的、锚定在屏幕中心（准心同一水平位置、往下偏移固定像素）的小血量读数，和已有的左下角卡片是两个不同位置的东西，不能复用同一段代码改坐标（左下角卡片可能还有别的用途，需要保留）。
+> 4. **双窗口模式下，鼠标在第二个窗口（pane 1）时交互逻辑应和第一个窗口一致**：**只读核实发现是真实的半成品，不是所有者感觉错了**——右键拖动旋转（`main.cpp:4271-4275` `orbitPaneCamera(1u,...)`）和滚轮缩放（`main.cpp:4283-4284` `zoomPaneCamera(1u,...)`）**确实已经按 pane 分流**；但键盘 WASD 自由视角移动（`main.cpp:23235-23253` 的 `g_workspaceFreeCamera`）**完全没有按 `g_activePane` 分流**——这段代码只认一份全局的 `g_workspaceFreeCamera`，不管哪个 pane 是 active，WASD 永远只移动这一份相机，等于 pane 1 处于自由视角时按 WASD 没反应（或者动的是 pane 0 的相机）。另外 `requestPlayerSwitch`（`main.cpp:2870-2895`）虽然正确读取了 pane 1 的相机模式来判断"是否该拒绝"（`main.cpp:2874`），但实际推入队列的 `followQueuePush(...)` 调用**没有带 pane 参数**（`main.cpp:2883`），需要核实这是否意味着切人（鼠标左右键切下一个/上一个玩家）在 pane 1 激活时实际驱动的是共享队列/pane 0 的 director，而不是 pane 1 自己的 `g_pane1Director`。**这两处（WASD 自由移动、切人队列）需要补齐 pane 1 分支，仿照已有的 orbit/zoom 分流写法**。
+> 5. **子弹轨迹和投射物抛物线不够明显**：`bullet_tracer.cpp:12-28` 现有常量：`kLingerSeconds=0.6`、`kAlphaStart=0.9`/`kAlphaEnd=0.3`、颜色按队伍区分（红 `[1.0,0.45,0.35]`/蓝 `[0.45,0.75,1.0]`/无队伍 `[1.0,1.0,0.85]`）——**没找到线宽常量**，说明子弹轨迹线宽可能用了渲染管线的默认值（未在本文件单独定义），这正是"不够明显"的直接原因之一：有颜色和透明度曲线，但粗细没有专门调过。投射物（火箭/粘弹）抛物线轨迹线同理，本会话未继续往下查其具体线宽/颜色来源（时间关系，标 `UNVERIFIED` 待排期时细查）。**建议**：先给子弹轨迹和投射物轨迹各自新增一个线宽常量（当前没有就是最大嫌疑），再视觉对比调色。
+> 6. **医生视角要显示 Uber**：**数据链已确认打通**——`broadcast_hud.cpp` 的side-panel 医生行本身就有完整 Uber 读数链路（`chargeKind`/`chargeActive`/`uberSeconds`，`broadcast_hud.h:44-51/108-109`），`main_hud.cpp:2666-2672` 也确认了"当观察目标自己是医生且 `gun.hasChargeLevel` 时，填充 `observedChargeKnown`/`observedChargePercent`"这条路径存在且条件合理（按 `owner==observedEnt` 匹配，不是瞎猜）。**结论**：底层数据没问题，如果所有者实际看不到，大概率是第3条"位置不对"或下面第7条"默认不开"的连带问题，不是这条本身缺数据。
+> 7. **全屏模式 UI 要对齐参考图4（左右两队血量+兵种+Uber，上方比分+队名，伤害数字更大+白字黑描边）**：
+>    - **左右两队面板+顶部比分**：`broadcast_hud.cpp` 结构上确实是"两侧队伍栏+顶部队名比分"布局（`teamName()`、`redTeamName`/`bluTeamName` 字段、`labelSize` 绘制调用见 `broadcast_hud.cpp:102/234/244`），和参考图4的整体结构一致。**但 `--hud-broadcast` 默认关闭**（`main_cli.h:650-656` 注释原文："Off in every run that does not pass it, which is every run the existing pixel gates make, so a launch without the switch stays byte-identical"）——这是刻意的默认关闭设计（避免破坏像素门禁基线），不是 bug，但意味着所有者如果没有特意打开这个开关（或触发 `g_d2dBroadcastEnabled` 对应的 UI 入口），就只会看到基础 HUD，不是这套两栏布局，这能解释"看到的全屏 UI 不像参考图"的部分原因。
+>    - **地图模式自动识别（KOTH/5CP/推车三种 UI 不同）**：**全仓库核实为零实现**——搜索 `CTFObjectiveResource`/`CTeamTrainWatcher`（控制点归属/推车位置的数据源）只在 `minimap.h` 里出现过（小地图用的固定地图边界表），渲染/HUD 侧完全没有解码这两个类、也没有任何按 `koth_`/`cp_`/`pl_` 文件名前缀判断玩法类型的代码。这正是 11-23 设计文档里规划的 **H2（目标进度条）从未开工**，本条核实后确认其状态依然是"未开工"，不是"做了但有 bug"。
+>    - **伤害数字更大+白字黑描边**：字号现在固定写死 `13.0f` 像素（`native_renderer_frame.cpp:2840`），颜色默认已经是白色 `{1.0,1.0,1.0,1.0}`（`native_renderer.h:1981` `SceneText::colour` 默认值）——**颜色部分其实已经符合要求**，字号偏小是真的。但黑色描边**完全没有对应的数据结构**：`HudPrimitive`（`native_renderer.h:1949-1969`）和 `SceneText`（`native_renderer.h:1977-1985`）两个结构都没有 outline/stroke 字段，描边效果目前技术上画不出来，需要新增（常见做法：同一段文字先在周围 4-8 个像素偏移位置画一遍黑色再在原位置画一遍白色，或者直接扩展 DirectWrite 文本绘制加描边样式）。
+> 8. **自动识别 KOTH/5CP/推车三种模式并切换对应 UI**：与第7条第二点是同一件事，合并在此一并排期，不重复开工。
+>
+> **本条目优先级与依赖关系建议**：
+> - 第2条（准心）、第3条（血量跟准心对齐位置）、第4条（双窗口pane 1 WASD/切人分流）三项定位相对明确、改动范围小，建议先做。
+> - 第7/8条（全屏UI对齐参考图+地图模式识别+伤害数字字号/描边）是本批工作量最大的一项，涉及新的解码（CTFObjectiveResource/CTeamTrainWatcher）、新的渲染能力（文字描边）、新的分支判断（地图前缀→UI布局），建议单独开 worktree，不要和第2-4条混在一个分支里改。
+> - 第1条（死亡后环境被剔除）和第5条（子弹轨迹/抛物线不够明显）都标了 `UNVERIFIED`，需要所有者/F 本机先跑 trace 或细查渲染参数确认根因，再决定修复方案，本会话给出的只是诊断方向不是确诊结论。
+> - 第6条（医生Uber）本身数据链没问题，预期会随第3条位置修复后一并解决，不需要单独开工。
+
+18. **二批实测截图问题（2026-12-07 11:53 所有者贴8张截图指出，只读核实，按置信度分级，待排期）**：
+> 所有者贴8张截图（按附件顺序编号1-8）指出一批新问题。逐条核实源码（非转述，未执行任何命令，部分结论因无执行权限只能给出诊断方向）：
+> 1. **【高置信度，建议最高优先级】图8 POV几乎不能看（人物不动、突然闪现，只看到伤害数字跳和人物开枪）：根因已确认——单点实体插值默认关闭**。`main_cli.h:168` `g_cliEntityInterp = false`（CA-02c 功能，`--entity-interp on` 才开）。本任务清单第1/2份摘要早就记录过这条开关"默认关"的事实，但此前一直当作"产品级功能已接入待验证"的中性状态记录，**从未被识别为导致 POV 播放体验崩溃的直接原因**。插值关闭时实体位置直接跳到下一次网络更新值（无补点），STV 录像因为是服务器侧全量录制、每个实体更新频率高，关闭插值时跳变不明显；而 POV 录像是客户端视角录制，玩家entity的更新频率天然更稀疏（不在客户端兴趣范围/视野内的实体更新间隔更长），关闭插值的后果被放大成"定住不动，下一个包来了突然跳到新位置"——伤害数字和开火特效是事件驱动（不依赖实体位置插值），所以这两个仍然正常跳动/触发，和截图描述完全吻合。**建议**：把 `--entity-interp` 默认翻转为 `on`，走与 A11/A12/cosmetics/gameplay-fx 等既有默认翻转项相同的三件套流程（OFF 态两族 pin SAME、ON 态真实触发 PASS、变异测试红），这应该是本批里性价比最高的一项——开关已经存在、功能已经写好，只是没人把默认值切过来。
+> 2. **【中高置信度】声音系统不管多远都很大：机制已确认，触发条件未定位**。`audio_player.cpp:498-501` `AudioEventScheduler::mixFor()`：`if (!listenerValid_) return {1.0f, 0.0f};`——听者位置无效时直接返回满音量、零衰减，这是刻意设计（`main.cpp:16660-16661` 注释："非有限 listener = 不衰减，而不是吞掉事件"，即宁可全音量也不要静音一个本该播放的声音）。听者位置来自 `g_scenePovEye`（第一人称时）或 `renderer.cameraPoseMapWorld()`（其余情况，含第三人称/自由视角）。**没能确认 `cameraPoseMapWorld()` 在什么场景下会返回失败**——如果某些常见场景（如截图1/3的第三人称/双窗格模式）下这个调用经常失败，就会导致所有声音全程满音量，和"不管多远都很大"完全对应。**建议诊断**：在复现的录像/tick 上加 `--entity-interp-trace` 之外另需要一个监听器状态的 trace（当前代码在 `main.cpp:16693` 附近已有 `g_playback.tick % 64 == 0` 的采样点，可以直接读那条 trace 里 `listenerSource`/`listenerValid` 的值，不需要新写代码）。
+> 3. **【低置信度，设计分析非实测】图2牌子旋转、图3场景错乱**：未能定位确切根因，只排除了一种可能并列出两条结构线索供后续排查：场景里的门/电梯/旋转招牌等"动态 brush"走 `demo_header_net.cpp` 的 `m_angRotation` 解码（与 DB-1 火车旋转 bug 同一条管线，该 bug 已修并验证 `439/0 PASS`，理论上这条通用修复也覆盖了招牌，除非招牌走的是另一条路径）；而编译进 BSP 的静态道具（`prop_static`）角度来自 BSP 自带的 StaticProp lump，完全是另一套独立解码，不受 DB-1 修复影响。图3的围栏/网状贴图呈现破碎多边形（而非正确的透明线网纹理），结构上更像 alpha-test/半透明材质没有被正确应用（代码里 `$alphatest`/`$translucent` 的支持面相当完整，`vmt_material.cpp:315-316` 能正确解析这两个 VMT 关键字，但这不代表运行时一定走对了分支）。**这两条都需要本机实测确认是哪个实体/材质、走的哪条解码路径，本会话无法仅凭截图判定。**
+> 4. **【中置信度，排除了一种解释，未能确诊】图5/6地图黑块**：找到一处高度吻合的结构性线索——`native_renderer_world.cpp:473-477` 的代码注释明确写着"detail 图层的填充色是纯黑色，故意设计成这样，正常流程里没有任何顶点会采样到它；如果出现回归导致顶点意外采样了这个填充区域，画面上就会表现为'一块被压扁/涂黑的表面'而不是看起来还算合理的颜色"——这与截图里突兀的纯黑色块在描述上高度一致。但进一步核实发现：这个 bug 类别最知名的触发方式（`native_renderer_shaders.cpp:570` 注释描述的"插值后的 feature mask 从 16 被浮点误差变成 15.9999998，直接截断丢位导致误读到 detail 位"）**在我核对的三处世界材质着色器入口都已经用 `+0.5` 四舍五入修过了**（`native_renderer_shaders.cpp:464/571/604`），没有发现未修的分支。黑块有可能是同一机制在我没有查到的另一条路径（比如道具/模型材质的着色器入口，而不是世界材质着色器）复现，也可能是完全不同的成因。**建议诊断方向**：让 F 对着复现的 tick 抓一下该黑块对应三角形的材质名和 `featureMask` 实际值，直接验证是不是撞上了 detail 层填充色。
+> 5. **【已确认，非 bug，文档/沟通缺口】"研究一下 tf2 的光照和材质系统，查看我的 TF2 cfg"——这个方向本身无法推进**：全仓库核实，渲染器代码里**没有任何地方读取 TF2 的 `config.cfg`/`autoexec.cfg`，也没有任何 `mat_*`/`r_*` 控制台变量的读取逻辑**。本播放器是完全独立的重实现——只从磁盘读取 TF2 的 BSP/VPK/MDL/VTF 等静态资源文件，从不启动 TF2 引擎本身，因此也完全不会执行、也不受用户 TF2 目录里的 `mastercomfig`/`autoexec.cfg`/`config.cfg`（包括 `cfg/overrides/` 下那几份）任何影响。本器的光照是独立实现的"Clean-Matte"竞技干净档（`LT-1..4`+`CA-03`，见本清单第4.2节），参数硬编码在原生代码里，跟用户游戏内的画质/光照设置完全无关。**结论：调整 TF2 的 cfg 不会改变本播放器里任何一点画面效果，黑块和"乱码"问题只能从本项目自己的渲染代码里查，不要去对比或修改 TF2 本身的设置。**
+> 6. **【已确认，设计方向性缺口，非 bug】启动器分析完成后应有按钮弹出新窗口看对局数据（logs.tf 式布局）——功能已存在但形态不对**：核实发现这个功能**不是从未开工**（此前 11-23 设计文档的 "I6 统计引擎+面板" 一直被认为"未开工"，这个认知现在要更新）——工作区顶部已经有一个"数据 · F8"按钮（`ui_d2d.cpp:1983`），点击会切换 `impl_->matchStatsOpen`（`ui_d2d.cpp:2300-2305`），数据来自离线计算的 `DemoMatchStats`（`demo_match_timeline.h/.cpp`，`g_launcherImport.matchStats`，`main.cpp:5336-5338`，不依赖网络）。**但这个面板是在同一个窗口内切换显示/隐藏的 D2D 覆盖层（overlay），不是所有者要的"弹出一个新窗口"**。另外要注意区分：仓库里还有一个完全不同的 `logstf_panel.cpp`/`logstf_viewer.h`，那是基于 WebView2 浏览器控件嵌入主窗口内的"logs.tf 网页面板"，**需要联网、需要用户手动粘贴一个真实的 logs.tf 网址才能用**，跟所有者想要的"离线自动计算的对局数据面板"是两个不同功能，不要混淆或指望那个控件解决这次的需求。**如果所有者确认要的是独立弹出窗口（而不是当前这种同窗口内覆盖层切换），需要新开一个真正的子窗口（`CreateWindowExW` 新顶层窗口而非 `WS_CHILD`），把现有 `DemoMatchStats` 数据接到新窗口的绘制逻辑里，这是一个新的小工作量 UI 任务，不是从零做数据层。**
+> 7. **【未定位，仅给出排查方向】图6天空盒缺一块**：全仓库搜索未找到明确的 3D 天空盒专项已知 bug 记录，也没找到天空盒渲染层与地图主渲染之间明显的深度/排序冲突代码线索。截图里缺失处表现为一块颜色/亮度明显不同的梯形区域，和周围天空颜色不连续——**结构上像是 2D 天空盒背景与 3D 天空盒摆放的几何体之间衔接处的深度测试或 fog 过渡没有完全覆盖**，但本会话未能在代码里锁定具体文件行号，需要 F 本机复现这个 tick 开 `--world-depth` 或类似已有的调试视图核实那块区域到底有没有几何体、以及它读到的材质是什么。
+> 8. **【未定位到位置不实时的具体机制，但排除了一种猜测】图7全屏模式下血量和子弹数量不是实时跟踪的**：`main_hud.cpp:2678-2698` 构建这段"HP xxx AMMO xxx"文字（锚定在准心下方，和之前任务第17项第3条要求的位置一致，说明那条已经落地）时，确认这段文字本身**已经被纳入去重发布的 `key` 签名**（`key += vitals.text` 在 `main_hud.cpp:2698`），也就是说"血量/弹药文字变了却没有重新发布"这个最常见的那类 staleness bug（本项目里反复出现过的"签名没把某个字段带进去"模式）在这里并不成立——**不是这种已知模式的 bug，说明问题出在更上游**：很可能是喂给这段文字的 `target.health`/`target.clip`/`target.reserveAmmo` 本身在某个环节没有按帧刷新（比如这些值的来源快照只在特定事件触发时更新，而不是每帧/每 tick 读最新值）。本会话未能追到这些字段的具体赋值源头做进一步确认，需要 F 在 `main_hud.cpp` 里往上游找 `HudPanelTarget`/`target` 的构建处，确认它是不是每帧都重新从当前 tick 的实体快照读数，而不是缓存了一份旧值。
+> 9. **【无法判定，需要所有者澄清】"这里为什么会有控制点"**：所有者这句话排在8张图最前面但没标"图几"，推断可能指向第1张截图（cp_snakewater_final1 双窗格画面）。只读核实：`cp_snakewater_final1` 本身就是一张真实的 5CP（五控制点）地图，这张图出现控制点相关的 HUD/标记，结构上是**预期内的正常现象**，不是 bug——除非所有者想说的是"这张demo本不该是这张地图"或者指的是截图里某个我没能识别出来的具体视觉元素（比如某个图标、某条UI文字）。**本会话无法仅凭截图内容判断所有者具体想问的是什么，需要所有者明确指出是哪一张图、图中哪个位置。**
+>
+> **本条目优先级建议**：
+> - 第1条（POV实体插值默认关）置信度和性价比都最高，建议第一个做——开关已存在，只需走三件套翻默认流程。
+> - 第2条（听者无效时满音量）已经找到确切的代码触发机制，只差确认"什么场景下监听器会失效"这一步，建议第二优先：F 本机抓一次 trace 就能确认，成本很低。
+> - 第5条（TF2 cfg 无关）和第6条（对局数据面板已存在、只是窗口形态不对）不是代码bug，是认知更新和设计澄清，建议直接按本条记录的结论处理，不需要额外排查。
+> - 第3/4/7/8条（招牌旋转、场景错乱、黑块、血量不实时）目前都只有结构性线索，没有确诊，需要 F 本机针对具体 tick/实体抓 trace 或材质名才能往下走，建议打包成一个"本机诊断清单"交给 F，而不是直接派工去改代码。
+> - 第9条需要所有者先澄清指的是哪张图、哪个元素。
+
 ### Phase 4（M2 → M7 发布收口）
 | 里程碑 | 触发条件 | 目标时间 |
 |---|---|---|
@@ -533,3 +581,82 @@
 >   - `beta` 对拍：历史发布 exe `3dbc43c7…` 与 `8fbcb5ed` 构建用同一现行 A8 命令均得到 `a21079ff…`。旧包去掉 `--player-weapon-attach off` 后为 `91818155…`，仍未重现登记的 `4dc4f051…`；保持基准，追查登记帧捕获配置（`.scratch/t117-beta-compare-PFe7r8/run.log`、`.scratch/t117-beta-config-DXdI2C/run.log`）。
 >   - 低内存静音截帧到 tick 4500，进程 `rc=0`，26.2 秒采样 13 次，工作集峰值 686.3 MiB，采样私有内存最高 984.8 MiB（`.scratch/t117-memory-20261205-131153/samples.csv`）。200 MB 未达标，长时间顺播的内存稳定性待验。
 >   - `--quality low-memory` Snakewater `tick=1500` 冒烟：`rc=0`，`history: archive diskWrites=293 writeFallbacks=0 retained=96`、`audio: base archive mounted=1 name=hl2_sound_misc_dir.vpk`、`map: runtime BSP originalBytes=59590420 retainedBytes=21123993`。
+
+## 19. 12-07第三批截图问题核实（9张截图，4个只读子智能体并行核查+本轮亲自核查，均未执行任何命令）
+
+> 用户贴出9张截图提出约15条问题，按置信度分组：
+>
+> **已确认是真实实现缺陷（bug）：**
+> 1. **狙击手蹲姿瞄准/开火时人物扭成一团**：根因是手势层（A12 gesture layer，`--gesture-layer`默认on）的攻击/装填动作覆盖层（`request.action`，来自`choosePlayerActionSequence(..., AttackPrimary, ...)`）**从不检查蹲姿**（`gestureClipFor`只按activity选clip，`choice.attackPrimary`是单一固定序列，不区分`gestureContext.ducked`），而这个覆盖层是以**叠加/delta方式**铺在状态层（T84 crouch/crouchwalk，main.cpp:19710-19780）已选好的蹲姿base pose之上（`animation_binding.cpp`约1310-1370行，`applyAnimationOverlay`权重1.0，不是互斥选择）。对比：瞄准用的additive pose-grid layer（`choice.aimIdle/aimMoving`，`chooseAimMatrixSequence`明确排除"crouch"标签的序列）在`!driveLayerApplied`时才提交（main.cpp:19846附近），即蹲姿时该层已知会被正确抑制——但攻击/装填覆盖层没有同样的互斥检查，这是两套机制不对称造成的漏网之鱼。另外确认`sniperZoomed`（main.cpp约23089-23106行计算）只喂给`renderer.setSniperZoomed`（第一人称镜头效果），**从未传入`GestureContext.zoomed`**，第三人称身体姿态完全不知道玩家在瞄镜。
+> 2. **站立瞄准动作缺失**：确认没有任何"举枪瞄准"专属姿态选择逻辑。`aimIdle`/`aimMoving`只是按视角-身体朝向夹角驱动的通用additive转体层（任何职业转头都会触发同样的层），不读zoom/aim状态；`choosePlayerActionSequence`的`AttackPrimary`分支只按"attack/stand/primary"token打分，从不区分蹲/站或瞄准与否。即：引擎层面没有为"举枪瞄准"这个动作状态单独建过模。
+> 3. **Heavy预热（windup）第三人称不显示**：`GestureContext.minigun`字段在`animation_gesture.h:232`声明，但**全仓库搜索确认它从未被赋值、从未被读取**——纯死字段。`gameplay_effects.cpp`只处理`CTFPlayer`/`CWeaponMedigun`/`CTFFlameThrower`三类，没有`CTFMinigun`的`m_iWeaponState`（windup=1）分支；`animation_move_blend.h:43`提到的"minigun hold"只是引用官方Source行为的说明性注释，不是本仓库的实现。第一人称viewmodel侧同样零命中。结论：这是从未实现的功能缺口，不是回归。
+> 4. **Heavy拳套类近战武器（GRU/拳套）显示异常**：全仓库搜索确认代码里**没有任何武器类型/子类概念**（无melee、无glove特殊分支）。所有武器（含拳套）走同一套"静态刚体挂在手臂`weapon_bone`attachment上"的通用逻辑（`viewmodel.h`+`native_renderer_viewmodel.cpp`）。这套设计对"手持"武器（枪、剑、球棒）合理，但拳套类武器在真实TF2里是贴在手上随手臂骨骼形变的，不是刚体悬挂件，天然会出现截图里"拳套浮在手臂前方、不跟手"的错位。
+> 5. **狙击枪栓（用户称"awp枪栓"）错位**：全仓库对"bolt"的搜索只命中投射物类名（`CTFProjectile_HealingBolt`等），没有枪栓专属代码。`c_sniperrifle`模型本身被核实**完全没有命名attachment**（`attachment=-`），只能用模型原点挂接，整支枪（含枪栓）当单一刚体处理。结论：不存在"枪栓bug"，错位（如果真实存在）只能归因于整支武器的挂接原点精度，而非某个子部件单独出了问题。
+> 6. **天空盒缺失**：`--world-sky-3d`**默认关闭**（main.cpp:6412-6415注释明确"off is the default"），且已知即便手动开启，在snakewater地图上实测census显示`enabled=1 present=1 cluster=N vertices=0`（main.cpp约12917-12919行开发注释，T105/2026-11-23添加，之后未见任何修复记录）——即集群裁剪的几何筛选在这张地图上找不到任何匹配三角形，是个已知但从未关闭的验收缺口。
+>
+> **机制存在、未决定是否生效（需用户/F本机验证）：**
+> 7. **卷帘门（rolling door/动态brush）错位**：`main.cpp:1045-1056` 的`dynamicBrushRotationRows`构建的旋转矩阵公式本身与Source引擎`AngleMatrix`逐项核对**完全一致**（无轴混淆）；但写回`rows[]`数组时使用的行排列（`rows[1]=m02; rows[2]=m01`等，列1/2互换）和`buildEntityModelInstanceRows`（给**studio模型**做Y-up→Z-up转换用的permutation）是同一种排列方式。该函数自己的注释写着"产出`buildEntityModelInstanceRows`给source model space生成的同一套旋转行"——即这个排列是**作者刻意为之**，理由是"世界通道按这个格式组合"，不是明显的抄错代码。但BSP brush几何本身并不是Y-up的studio model space，这个排列是否真的适配世界通道的组合方式，**仅靠读代码无法100%确认，需要挑一个已知会转动/平移的卷帘门/电梯类实体，在已知tick上实测旋转方向是否正确**才能坐实是否是bug。这是本批里"最值得优先上机验证"的一条。
+> 8. **地板黑块**：已知"detail图层故意填充纯黑，正常流程不会被采样到"的`+0.5`四舍五入修复点，核实确实有3处（main.cpp/`native_renderer_shaders.cpp`约464/571/604行，全部在同一个世界像素着色器函数内），没找到第4处遗漏点；且核实**地板和墙面材质走的是完全相同的着色器路径**（没有按朝向区分的分支）。结论：黑块更可能是"某些特定材质（比如地形混合/位移贴图类）踩到了三处修复都没覆盖到的边界情况"，而不是"地板专属代码没修"——需要具体地图+材质名才能继续定位。
+>
+> **确认代码本身没问题，是认知或理解问题：**
+> 9. **墙面/地板材质UV"被拉长"**：逐行核对了`bsp_map.cpp`里`texinfo`72字节结构体的内存布局（textureVecs/lightmapVecs/flags/texdata偏移量）、UV仿射变换公式、以及`native_renderer_world.cpp`里除以材质真实宽高（非固定512或1/4假设）的归一化步骤——**与tf2_src官方`BuildTexCoord`公式逐项比对完全一致，没有发现UV计算bug**。贴图UV和光照贴图UV（lightmapVecs）确认是两套独立数据、没有互相误用。如果确实视觉上看到拉伸，下一步需要具体地图名+墙/地板材质名才能继续排查（候选方向：贴图集/atlas打包时是否保持了原始宽高比，这是UV公式之外唯一还没查的环节）。
+> 10. **Engineer建筑物（哨戒枪/医疗箱/传送门）不显示**：`skinnedEntityKindForClass("CObjectSentrygun")`确认归类为`Prop`，且核实这个分类器**只用于动画相位/站姿追踪，从未被用来做渲染层的可见性过滤**——整个main.cpp渲染主循环没有任何按class名字排除实体的代码。结论：代码路径上没有发现"建筑物被过滤掉"的证据，如果用户demo里确实没看到建筑物，更可能是具体那个录像片段里确实没有建筑物在视野内，或需要trace日志确认具体某条demo的实际绘制情况。
+> 11. **"这里为什么会有控制点"**：全仓库搜索"CAPTURE POINT"字符串**零命中**——播放器自己不会绘制这个HUD文字/标签。命中的是`models/effects/cappoint*`模型路径，这是TF2地图自带的美术资产（标牌道具模型，地图设计师在血包/弹药盒旁边摆放的指示牌，模型材质上贴着"CAPTURE POINT"字样），由普通的联网prop渲染路径画出来，和真正的control_point逻辑实体是完全独立的两个对象。**这不是bug**，是地图本身在那个位置放了一个美术摆件。
+> 12. **帽子/鞋子/衣服穿模（饰品未隐藏原身体部位）**：`wearable_instance.cpp/.h`确认只负责"该画哪个饰品模型"，从不接触玩家自身模型。但`main.cpp:18884-18919`确实读取了玩家自身`m_nBody`netprop并用于bodygroup筛选——这正是TF2真实隐藏默认帽子/头发的机制（服务端按装备物品置位`m_nBody`对应比特）。问题在于代码自己的注释承认："demo里的玩家m_nBody全部读到0，非零分支从未在真实录像数据上被验证过生效"。即：机制存在、理解正确，但从未被证明真的在实机demo上起作用——需要挑一个已知戴了会隐藏默认部件的饰品（比如挡住头发的帽子）的demo，实测`m_nBody`是否真的非0、筛选是否真的生效。
+> 12b. **蹲下后保持很久/snakewater医生POV视角感觉一直蹲着、scout蹲姿视角但移速说明在站立跑**：核实蹲姿默认读取路径是`readPlayerDriveSignals`→`entityFieldCache.fields(entityIndex)`（main.cpp:17842-17857），这是按tick推进读取"demo里最后一次网络更新的值"，架构上应该忠实反映录像里真实的`m_bDucked`变化，不依赖`--tick-phase-pure`（默认关闭的诊断开关）。此前怀疑过的"R-D26-SNAPSHOT-1 Checkpoint陈旧读数"机制经核实**只在显式传入`--tick-phase-pure`时才生效**（main.cpp:5916/6256，默认false），不是默认路径的根因，之前的怀疑需要撤回。结论：默认路径本身没发现读取逻辑bug；"一直蹲着"可能是demo里玩家真的按住蹲键很久（忠实还原），也可能是`entityFieldCache`在被跟随/观察的POV目标身上有更新时序问题——**仅靠读代码无法区分这两种可能**，需要F本机对snakewater那段medic POV跑一次trace（代码里已有现成的`anim: state ent=%d tick=%d ... ducked=%d ducking=%d ducktime=%.1f`跟踪行，main.cpp:19809附近），把该entity across tick的真实ducked读数贴出来，才能判断是录像真实如此还是读取确实卡住了。
+>
+> **UI/性能类（非渲染bug）：**
+> 13. **逐帧播放**：**已经存在**，main_ui.cpp:439-441的"< Tick"/"Tick >"按钮就是逐帧步进（`StepBackward`/`StepForward`），不是缺口。
+> 14. **倍速播放**：底层`g_playback.speed`已完整打通（`+`/`-`热键、CLI参数、显示字段全齐），**只缺一个可点击的UI按钮**——main_ui.cpp里连"speed/0.5x/2x"这类字符串都没有，只有热键，照`make()`lambda模式加一组按钮复用现成逻辑即可，工作量很小。
+> 15. **帧率现状与60帧目标**：12-07性能优化文档记录的实测数字是完整第一人称画面59.9ms（中位数）~101.7ms，换算约10~17fps，离60fps目标差3.5~6倍；文档本身没有给出"优化完成后预计能到多少fps"的量化承诺，只排了P0-1/P0-2/P1-1/P1-2/P2几项优化任务，能到多少帧要等那批做完实测才知道。
+>
+> **背景信息（不是bug，是理解用户诉求用）：**
+> 16. **用户TF2本身用的画质配置**：核实`tf/cfg/overrides/setup_hook.cfg`为`preset=low`（mastercomfig低预设），叠加`modules.cfg`覆写（`lighting=medium shading=low phong=off shadows=off lod=low characters=high outlines=off`）和历史遗留的`maxframes.cfg`/`codex_overrides.cfg`（Comanglia竞技向极限精简配置：关闭法线贴图/高光/lightwarp/阴影/3D天空盒`r_3dsky 0`、贴图mipmap降2级`mat_picmip 2`，但保留角色面部表情`r_eyes/r_flex/r_teeth`）。**重要提醒**：本播放器完全不读取TF2的cfg/mat_*/r_*变量（此前已核实过），用户这份配置对播放器画面没有任何直接影响；但它说明用户本人游戏内实际是"全特效关闭的竞技向极简画面"——这和播放器当前Clean-Matte契约（主动关闭phong/specular/rimlight/shadows/bumpMapping/detailLayer，main.cpp:7872-7889注释明确列出"关了但无通道可关"和"关了且确实生效"两类）方向上是一致的；但用户这次要求补天空盒、要求光影更准确，这其实是在要求**TF2默认/完整画质下**的效果，和他自己平时用的低配置画面本身是两个不同的目标——如果用户是想让播放器完整还原TF2默认高画质（含3D天空盒、法线/高光），需要明确这是脱离Clean-Matte契约的新方向；如果只是想让现有Clean-Matte契约内的功能（比如天空盒开关本身）正常工作，那是第6条已确认的bug，范围小很多。建议用户先回答：**到底要"默认TF2高画质的还原"还是"现有极简光照契约下，缺的那几块（天空盒/黑块）修好"**，两者工作量和方向完全不同。
+
+> **【所有者裁决，2026-12-07 12:36】光影/天空盒方向：维持现有Clean-Matte极简光照契约，不做"还原TF2默认高画质"。** 本批只修契约范围内已确认的缺口——第6条（`--world-sky-3d`默认关闭+snakewater实测`vertices=0`从未修过）和第8条（地板黑块，特定材质踩中三处`+0.5`修复点都没覆盖到的边界情况）。**不新增**法线贴图/高光/rimlight/完整阴影等已被契约主动关闭的通道。
+
+## 20. UI窗口边缘拖拽分栏 + Spy隐身效果（12-07下午，只读核实+所有者裁决）
+
+> 用户截图指出工作区右侧面板（录制者名单/异常列表）和3D视口之间的分割线应该支持鼠标拖拽改宽度，并要求补上Spy隐身特效。只读核实结果：
+>
+> 1. **拖拽分栏**：这套机制**已经实现过一次，但只接到了logs.tf网页面板上**。`logstf_panel.cpp:276-316`（`logsPanelMouse`函数）有完整实现：`WM_LBUTTONDOWN`在分割线左右`kLogsPanelSplitterDip`（6dip）宽的"抓取带"内按下触发、`WM_MOUSEMOVE`时按屏幕坐标差实时调`g_controller->setWidth()`、`SetCursor(IDC_SIZEWE)`换成左右箭头光标、`SetCapture`防止拖出窗口丢失手柄。但用户截图指的是工作区`playerPanel`/`anomalyPanel`（录制者名单+异常列表，`ui_d2d.cpp`/`ui_d2d.h`），其宽度是写死常量`kWorkspacePlayerPanelWidth = 260.0f`（封顶窗口宽度35%，`ui_d2d.cpp:737`），没有任何鼠标拖拽代码。好消息：该面板布局本身是"每帧从panelWidth重新计算"（`viewportWidth = width - panelWidth`，`ui_d2d.cpp:738`），3D视口和面板本来就联动，只要把panelWidth从常量换成可变状态、复用`logstf_panel.cpp`那套抓取带+拖拽逻辑接到这个面板左边缘，布局会自动保持协调，不需要重新设计"整体协调"这部分。
+> 2. **Spy隐身效果**：全仓库搜索确认**从未实现**，零命中——搜了`m_bFeignDeath`、`cloakFrac`、`disguiseTeam`、`CTFSpy`等字段名和任何alpha/透明度特效渲染代码，一个都没有。`wearable_instance.cpp:150`提到的`m_bDisguiseWearable`只是饰品分类逻辑里用来排除误判的netvar名字，跟隐身渲染无关。这是从零开始的新功能，不是回归。
+>
+> **【所有者裁决，2026-12-07 12:41】两条都排进本批（UI外壳S2-S6+P4玩法特效那一批）一起做。**
+>
+> 开工建议：
+> - **拖拽分栏**：改`kWorkspacePlayerPanelWidth`为运行期可变状态（类似`logstf_panel.cpp`的`g_controller->setWidth()`模式），在`ui_d2d.cpp`的鼠标消息处理里加一段跟`logsPanelMouse`同构的命中检测（抓取带可复用`kLogsPanelSplitterDip`常量或单独定义一个），接到`playerPanel`左边缘。因为`viewportWidth`已经是从`panelWidth`派生的，不需要额外处理协调逻辑。建议限定最小/最大宽度（避免拖到0或拖没3D视口）。
+> - **Spy隐身**：需要先查`m_bFeignDeath`/隐身相关netvar在当前`entity_model.cpp`/`entity_overlay.cpp`的properties读取路径里是否已被解析过（本次只查了渲染侧，没查属性读取侧是否存在但未被消费），确认TF2隐身的真实netvar名字和透明度公式后（参考 tf2_src `CTFPlayer::CalcPlayerCloakAlpha` 或类似函数，需要`[S]`出处），在渐变透明度的半透明渲染通道（如果现有渲染器还没有支持半透明实体draw，这是前置工作量）里实现，参考`gameplay_effects.cpp`那套"从entity读状态→生成渲染层"的现成模式。
+
+## 21. 小地图去黑边 + 打开小地图时全屏高斯模糊（12-07下午，只读核实）
+
+> 用户要求：①去掉小地图的黑边；②打开小地图时给地图周围加高斯模糊、覆盖屏幕，工作区和全屏模式都要支持。只读核实：
+>
+> 1. **"黑边"根因**：小地图完全是矢量绘制（没有贴图/图片），`main_hud.cpp:1578-1588`先铺一层近黑背景色`kMinimapBackgroundColour = {0.05, 0.06, 0.08, 1.0}`（`main_hud.cpp:1245`）盖满整个方形面板，再在上面叠画BSP地板几何转出来的linework（`hudMinimapLineworkFor`，`main_hud.cpp:1592-1601`）。因为真实地图形状很少是方形，linework覆盖不到的角落就露出这层近黑底色，看起来像小地图四角有"黑边"。这不是bug，是设计决定——当前就没有"地图之外填什么颜色"这个概念，只有一个固定背景色。另外`hud_panel.h:44-53`记录了一个相关但不同的历史bug（面板宽高不一致时边框四条线会用错轴，已在旧任务里修过，和本次"黑边"诉求是两件事，不要混淆）。
+> 2. **全屏高斯模糊机制**：全仓库搜索`gaussianBlur`/`blurPass`/`backdropBlur`等关键词**零命中**——从未实现过任何模糊通道，无论是小地图背景还是其它UI。渲染器目前没有"对已渲染好的屏幕内容做后处理模糊"这类基础设施（没有独立的全屏后处理pass/高斯核）。
+> 3. **开工建议**（新增候选参考库见`docs/REFERENCE-REPOS-2026-11-21.md`第7节，均未对读，需先对读才能正式引用实现细节）：
+>    - 渲染层需要新增一个全屏后处理通道：先把3D场景渲染到一张离屏RenderTarget，再用高斯模糊（或更省的多通道盒式模糊近似，候选库`gpuweb/gpuweb discussions #2509`的语义思路）把这张RT模糊一遍，叠加小地图面板在最上层不模糊。
+>    - `o-l-l-i/GaussianBlurGroupShared`（HLSL compute shader）和`Disyamee/GlassUI`（D3D11+Win32整体架构，含多头Kawase blur）是两个候选对读对象，前者直接是可复用的HLSL核，后者是整体架构参考。
+>    - "工作区和全屏模式都要"意味着这个后处理pass要在两条渲染路径（普通工作区3D视口 + 全屏HUD广播模式）都能接入，建议做成渲染器层的通用功能而不是只服务某一个UI模式。
+>    - 模糊范围"覆盖屏幕"需要确认具体诉求：是整个屏幕都模糊、小地图本身清晰地浮在上面（类似毛玻璃弹窗），还是只模糊小地图面板周边一圈？建议先做"整屏模糊+小地图清晰浮层"这个更常见的效果，如果不对用户再反馈调整范围。
+>    - "去黑边"本身不需要新基础设施，是设计决定：可选方向包括①给"地图之外"区域换一个不那么突兀的颜色或渐变、②配合本任务做的模糊，让"黑边"区域直接模糊化处理掉（如果高斯模糊整个覆盖小地图面板背景区域，角落的黑色会被模糊到看不出棱角，相当于顺手解决视觉问题）——两个任务可以合并到同一次实现里。
+
+## 22. 数据分析面板需要在启动器也加按钮（12-07下午，只读核实）
+
+> 用户要求：数据分析面板不仅要在启动器（分析结果/导入完成后的那个屏幕）有按钮能打开，工作区里也要有按钮打开。只读核实：
+>
+> **工作区已经有**：`ui_d2d.cpp:1982-1986`在Workspace阶段画了"数据·F8"按钮（`layout.matchStatsButton`），点击或按F8切换显示`drawMatchStats`面板（对局数据：红蓝比分、逐人KDA等）。
+>
+> **启动器完全没有**：全仓库搜索确认，启动器（Launcher）阶段只有一个`analyzeMatchButton`/`toggleMatchAnalysis`回调（`ui_d2d.cpp:1705`+`main.cpp:5332-5340`），这是一个"是否要在导入时顺带计算对局数据"的勾选开关，不是"打开/查看数据面板"的按钮——`state.matchStats`（`main_launcher_import.cpp:42`）在启动器阶段算出来后，**从未在启动器任何画面里被读取或绘制过**，只是放在内存里等玩家进入工作区后被`callbacks.matchStats`重新取用。即启动器用户完全看不到这份数据，除非先跳进工作区再按F8。
+>
+> **开工建议**：在启动器"分析结果"屏幕（`drawReturnButton`附近，即`ui_d2d.cpp`里画返回按钮、玩家列表、异常列表的那个函数）加一个同款"数据·F8"按钮，复用已有的`drawMatchStats`绘制函数和`matchStatsOpen`/`matchStatsScroll`状态（目前这两个状态变量定义在`impl_`里，是否要在Launcher和Workspace两个阶段共享同一份状态还是分别维护，需要F决定——两阶段可能同时存在不同的matchStats数据来源，需要确认切换阶段时要不要重置）。工作量预计不大，是"复用现成面板+加一个按钮+接一个状态"级别的改动，跟任务14的倍速播放按钮属于同一类工作。
+
+## 23. 流程规则追加：每完成一项任务立即提交（2026-12-07 12:44，所有者指示，追加到§0协议）
+
+> **用户明确要求：从本次起，每做完一项任务就提交（commit），不要等多个任务攒在一起再提交。**
+>
+> 这条追加到第0节"Claude Code CLI执行协议"，对F和所有子智能体同等生效：
+> - 一个任务（worktree+分支）编译通过、三件套验收齐备、准备合入`task/merge-all`时，**合入后立即提交**，不要攒着等下一个任务一起提交，也不要把多个任务的改动合并成一个commit。
+> - 这不改变"No Evidence, No Merge"（三件套缺一不准合入）的硬性要求——提交的前提仍然是验收齐备，这条规则只管提交的**颗粒度和时机**，不管验收标准本身。
+> - 对本文档（`MASTER-TASKLIST.md`）自身的编辑同样适用：每次编辑完一个任务条目就应该让它随对应的代码改动一起提交，不要积压多轮编辑才提交一次——过去几次摘要里反复出现"本次编辑未提交，需要用户本机提交"的遗留项，就是这条规则要避免的情况。
+> - 如果一个任务被拆成多个独立可提交的子步骤（比如"改默认值"和"新建门禁脚本"是两个可以分别验证的动作），鼓励拆成多个小提交而不是攒成一个大提交，方便出问题时定位是哪一步引入的。

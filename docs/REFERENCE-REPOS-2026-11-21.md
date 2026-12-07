@@ -89,3 +89,25 @@
 - `docs/N17-SESSION-REPORT-2026-11-17.md`、`.scratch/n30-diag/report.md`：N17 相机与目视缺陷归因
 - `.scratch/hudfix/FINDINGS.md`：HUD 面板/minimap 实证
 - `analysis/rule-decision.txt`、`analysis/first-hit-oracle.txt`：绕序规则的 oracle 推导
+
+## 7. 非TF2专属候选参考库（2026-12-07新增，仅web检索元数据，尚未对读，不适用第0节"对读"规则）
+
+**重要声明**：本节与第0-6节性质不同——第0-6节的每一条都已实际对读过源码并给出行号对应关系；本节只是通过网络检索拿到的候选仓库列表（标题+简介），**没有任何一条被实际打开读过代码**，因此不能按"库+路径+文件+行号"的格式引用，也不能用来支撑任何"本仓该怎么改"的结论。用途仅是：当某个任务方向（高斯模糊、Win32自绘UI、MDL/VPK解析）需要外部实现参考时，**先从这张清单挑候选，再按第0节规则实际对读**，而不是从零找。挑选后必须补齐许可证条款核实（本节列的许可证信息全部来自检索摘要，未核实官方声明原文）。
+
+| 方向 | 仓库 | 语言 | 检索到的信息 | 可能用于 |
+|---|---|---|---|---|
+| D3D11高斯模糊 | [o-l-l-i/GaussianBlurGroupShared](https://github.com/o-l-l-i/GaussianBlurGroupShared) | HLSL compute shader | 用groupshared内存实现的高斯模糊 compute shader，直接是HLSL，D3D可用 | 任务21（小地图打开时全屏高斯模糊） |
+| D3D11模糊+自绘UI（强相关） | [Disyamee/GlassUI](https://github.com/Disyamee/GlassUI) | C++/HLSL | ImGui+D3D11磨砂玻璃UI主题，多头Kawase blur实时模糊背后场景，单个Win32窗口 | 任务21（模糊算法与"覆盖屏幕"合成方式）+ 任务16（Direct2D自绘UI方向的架构参考，尽管它用ImGui不是D2D，但Win32+D3D11+半透明面板的整体架构可对读） |
+| D3D11模糊+自绘UI | [zazzdepzai/liquidDX11](https://github.com/zazzdepzai/liquidDX11) | C++/HLSL | Win32+D3D11+DXGI桌面复制+HLSL做无边框窗口玻璃效果 | 同上，备选 |
+| 模糊算法语义参考（非代码仓，是技术文章） | [lisyarus compute-blur blog](https://lisyarus.github.io/blog/posts/compute-blur.html) | — | 讲解compute shader高斯模糊原理 | 理解算法用，不涉及许可证问题 |
+| 多通道盒式模糊近似高斯（算法语义） | [gpuweb/gpuweb discussion #2509](https://github.com/gpuweb/gpuweb/discussions/2509) | — | 3次水平+3次垂直盒式模糊近似高斯模糊，比真高斯更省 | 高斯模糊若性能吃紧可考虑换成这个近似算法 |
+| Valve模型/包格式解析 | [TAServers/MDLParser](https://github.com/TAServers/MDLParser)（已并入 [TAServers/source-parsers](https://github.com/TAServers/source-parsers) monorepo） | C++ | 现代化MDL格式解析库 | 可与本仓自己的model_loader.cpp/entity_model.cpp交叉核对，不确定与现有文档第3节"tasbox-org/source-parsers"是否同一项目或不同组织，需要核实后再引用 |
+| Valve包格式解析 | [TAServers/VPKParser](https://github.com/TAServers/VPKParser)（同样已并入上面的monorepo） | C++ | VPK格式解析库 | 同上 |
+| VTF/VMT纹理格式 | VTFLib（检索片段标注LGPL） | C/C++ | 读写VTF/VMT图像格式的库 | 若本仓自己的VTF解码有疑似bug，可对读交叉核对；LGPL需要单独确认是否可作为"理解语义"对读对象（本仓GPL-3.0-only，LGPL库作为参考读不复制代码应该没问题，但需要F/用户确认后再正式写入对读记录） |
+| Dear ImGui官方D3D11+Win32后端 | [ocornut/imgui backends/imgui_impl_dx11.cpp](https://github.com/ocornut/imgui/blob/master/backends/imgui_impl_dx11.cpp) | C++ | ImGui官方维护的D3D11渲染后端+Win32消息泵接入代码 | 若未来评估要不要用ImGui做开发期调试面板（不是最终产品UI），这是最权威的接入范例；MIT许可（众所周知但本次未核实原始LICENSE文件） |
+| TF2 demo解析（Rust，与已有demostf/parser同源） | [hydrogen-mvm/demostf-parser](https://github.com/hydrogen-mvm/demostf-parser) | Rust | demostf/parser的一个fork/镜像，含detailed_summary参数的计分板输出 | 可能是demostf/parser的过时或定制fork，与文档第2节已收录的demostf/parser需要核实是否有价值差异 |
+
+**候选清单的使用规则**：
+1. 真正要对读某一条之前，先确认仓库还在线、许可证条款原文、以及它是否真的是检索摘要描述的那个项目（标题相近的仓库很多，比如"TAServers"和已收录的"tasbox-org"容易混淆，需要先确认是否同一组织/项目再决定要不要重新对读）。
+2. 对读后按第0节规则把结论写回本文档第0-6节（库+路径+文件+行号+语义），本节对应行从候选表里删除或标注"已转正到第N节"。
+3. 本节是活页，后续发现新候选可以继续加，但加入时同样要标注"未对读"状态，不能跳过这个标注直接当作已验证的参考。
