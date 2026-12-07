@@ -680,3 +680,79 @@
 > **a12 是门禁脚本自身的 argv 过期，不是产品回归、不是 pin 漂移**：`alpha_off` 次臂仍用 12-03 之前的 argv，缺 `ab506ada`（12-03）加的 `--ui-shell off` 和 `ccfb4a78`（12-04）加的 `--player-weapon-attach off`，于是拿 1264x661 的帧去比 1264x681 的家族 pin（Win32 shell 占 20 px 客户区）。补上这两个参数后 `A12-GESTURE-LAYER=PASS`，pin 值未动；该红灯自 12-03/12-04 起就存在，与 12-05/12-06 无关。
 >
 > **outline-check 为 FAIL，未重新基线、不 re-pin**：该门禁没有 sha256 pin，失败是结构性断言——① `frame size 1264x661 vs expected 1264x681` 属门禁侧过期常量（同样的 `--ui-shell off` 缺失，自 12-03 起）；② 12 个 `silhouettes with no body behind them (overlay on)`；③ 世界模型供给/OOM/驱逐/覆盖账本 7 条（`c_flamethrower`/`c_shogun_warhorn` 未供给、`E_OUTOFMEMORY` 20 次、`refused=20`、`evictions=12`、`balance-violations=235`）。②③ 作为 REGRESSION-SUSPECT 上报 lead，候选归因 `122b25db`/`824ea093`（未证实），最小复现 `bash outline-check.sh`，日志 `evidence/pixel-repin/outline/outline-gate.log`。，方便出问题时定位是哪一步引入的。
+
+## 25. 12-07 收口：11 项合入、12 门验收矩阵与剩余产品缺陷（2026-12-07 晚，t117-merge，lead）
+
+> **交付头**：分支 `task/merge-all`，收口头 `f034e138`（本行之后只追加文档）。产品 exe 在合并头两次独立重建逐字节相同（`885017f0…`），构建可复现。本节只记"已验事实"与"仍未验/仍红"，不复述设计。
+
+### 25.1 当日合入（first-parent 顺序）
+
+| 提交 | 内容 | 来源 |
+| --- | --- | --- |
+| `0b8bbe7b`/`2a7a80f7` | §20.1 UI 外壳（Win32 客户区 1264x661 → 1264x681，`--ui-shell off` 逐字节回旧） | w6 |
+| `02d2d9fe`/`370e959e` | §19.1 蹲姿 clip | w5 |
+| `e206575b` | §17.5 曳光弹 ribbon | w7 |
+| `964e2b5f` | 面板1 自由相机 | w4 |
+| `a788f896` | §19.14 速度按钮 | w2 |
+| `d99ec2a6`/`61f18954` | §17.3 血量弹药 + 第 9 节审计 | w3 |
+| `a95eb3e9` | hud-live 归因 | w3 |
+| `31ceccec`/`313b46a0` | 像素 pin 复基线（a8 alpha `dcdd0ba7…`/beta `1ffb8958…`） | w10 / task-10 |
+| `920c851d` | §21 小地图 cover fit + `TF2_BLUR_MINIMAP` | w8 / task-6 |
+| `eee013ff`+`99c22b4d` | §19.3 heavy windup（库层+接线） | w9 / task-8 |
+| `b613c759` | outline 归因：删四个恒 0 计数器（渲染不变，有逐站点证明） | w11 |
+| `8f96fa5f` | 门禁夹具越界修复（产品零改动） | lead |
+| `f2d100aa` | §19.3 交付报告 `docs/reports/S19.3-HEAVY-WINDUP-CLOSURE-2026-12-07.md` | lead |
+| `f034e138` | outline 世界夹具补 `--ui-shell off` | lead |
+
+### 25.2 12 门验收矩阵（冻结头 `99c22b4d`，exe `fc783843…`，日志 `D:/tmp-lead/suite-20261207173638/`）
+
+| 门 | 结果 | 关键读数 |
+| --- | --- | --- |
+| gate-registry | PASS | gates=118 registered=54 excluded=64 |
+| a8 | PASS | A8-MOVE-BLEND |
+| a12 | PASS | 含 w10 argv 修 + w9 M8 变异半场 |
+| class-pixels | PASS | soldier 4591 px，移动 93.68%，4/4 targets |
+| bullet-tracer | PASS | A15 ribbon ink=2731 px、thickness=8.642 px |
+| a11 | PASS | 含 SELFTEST；F 变异族红；源逐字节还原 |
+| hud-live | PASS | HUD-LIVE-CHECK 11556 B |
+| crosshair | PASS | CROSSHAIR-CHECK |
+| minimap-hud | PASS | FITCOVER scale=0.027173913 offx=80 offy=83.478261；FITBAND painted_pct=2.68 |
+| minimap-blur | PASS | checks=9 failed=0；off==unset 逐字节 |
+| gameplay-fx | PASS（修夹具后） | default==on `5451685c…` ≠ off `834147ed…`，54422 differing bytes；m1/m2/m4 各自 rc=1 真红 |
+| outline | FAIL（3 类，见 25.4） | ASSERTIONS=171（floor 150） |
+
+**gameplay-fx 的第一次 FAIL 是门禁自己的 bug**：w9 在 `fe7f6862` 把 entity 索引加到 14，却留着 `std::vector<EntityState> states(14);`（合法下标 0..13），`states[14].classId = 3` 越界写到堆，探针每次 `0xC0000005`。修成 `states(15)` 后全门 PASS，产品代码未改一行。**该 +39 行门禁在提交前从未被执行过**（w9 自认），是"门禁未跑就提交"的直接后果。
+
+### 25.3 交付路径陷阱（复现过的坑，写进规程）
+
+1. **proven 快照会顶掉树内门禁**：`lockrun.sh` 先 `cd "$(dirname "$0")/.."`，所以在 `proven/tools/` 下调 `lockrun … -- bash ./outline-check.sh` 跑的是 `proven/outline-check.sh`（2026-11-24 00:51 快照，196158 B），不是树里的（197504 B）。两次 "does not name demo_header.cpp" 的红灯全部由此产生、与产品无关——该断言 11-26 已改为断言 `native/tools/entity_overlay_probe.cpp`。**规则：传给 lockrun 的一律用绝对路径，或先同步 proven。**
+2. **自取锁的门不能塞进外层 lockrun**：gameplay-fx 自己 `VERIFY-LOCK`，放进批量里只会得到 `VERIFY-LOCK=FAIL`，看起来像红门其实是嵌套锁。
+3. **变异门会把源文件 mtime 推到 header stamp 之后**，随后任何门都会先报 `cannot be trusted for this tree`（rebuild first）——要么先重建，要么把变异门排在 blank 门之后。重建本身可复现（本次两次都是 `885017f0…`）。
+
+### 25.4 仍未闭环（按性质分三类，不混谈）
+
+**产品缺陷（可见、需返工）**
+- **task-12 世界网格表 OOM**：`c_flamethrower`/`c_shogun_warhorn` 世界网格 supplied=0；`E_OUTOFMEMORY` 20 次、`refused=20`、`evictions=12`、capacityRefusals=20（表上界 96）。根因：prepare 用 43 个 PRECACHE、无主武器占槽。候选修 `1e0408d3` 未合。
+- **task-13 第一人称武器从不绘制**：`scene: vmAnim entity=-1 status=missing`、`viewmodel pass worldPass=1 viewModelPass=0 afterWorld=0 drawCalls=0`、所有 draw 行 vmOrdinal=0，`vm.bmp` 与 `on.bmp` 逐字节相同（`054e1399c7a033de…`）。解析路径 `native/src/entity_model.cpp:867-880`。**这条在修正 argv 后依然存在，不是调用伪影。**
+
+**门禁侧：一个已修，一个已定性但需产品/门禁二选一**
+- frame size 两条（1264x661 vs 1264x681）根因是 `run_world_fixture` 自带 argv、漏 `--ui-shell off`，已由 `f034e138` 修好并复跑（见 25.5）。
+- 另两条（"items whose region is the drawn extent = 0, expected 11"、"team-coloured pixels inside published regions in overlay-off frame = 3, expected 0"）**已被 w11 定性为同一个产品侧变化**：在 `885017f0` 上 241 条 `outline: item` 全部 `skinned=1`，而产品对 skinned 实例**有意不发布顶点包围盒**——`native/src/native_renderer_frame.cpp:2538-2542` 的 `wantVertexBox` 要求 `overlayVertexExtent_ && instance.skinned == 0 && vertexPositions && count > 0`，注释写明"CPU 手上是绑定姿势的位置，投影出来等于给一个没人看得见的姿势发布盒子"，`:2582-2596` 于是报 `extent=0` 并回退 AABB 角点；`--outline-vertex-extent` 确实在夹具 argv 里（`outline-check.sh:1563`）。
+  ⇒ 两条红都不是 argv 伪影：extent 断言在"只发布 skinned 实例"的 exe 上**按构造不可通过**；AABB 回退盒比实际三角形宽，正是 3 个邻身队色像素漏进 published region 的来源（同一批 11 个盒子，只是更大）。采取动作二选一（**留给所有者/后续任务，本轮不动**）：给这些身体发布顶点盒，或让门禁对 skinned 接受 `extent=0` 并把像素容差重新基线。历史红日志里 extent1=9/11 说明当时发布的是非 skinned 实例；排除逻辑本身自 `b366dcd1`（10-30）就有，变的是"发布的身体什么时候起全变 skinned=1"——落在本轮合并区间内，未做逐个 commit 二分（成本约 6 分钟/次构建）。
+
+**验证缺口（已交付但可见性未证）**
+- §19.3 windup：`base_windup_spec = patched_windup_spec = 27ead0aa…`（tick 45309、1264x681 精确一致），但导演在 `tick=10448 target=7 src=manual` 后切走，最终帧是中继相机框 target=15 ⇒ "框住 entity 7"未成立；该 tick 被画集合无 heavy，身份回退全体（indexResolved=0）。**可见性 UNVERIFIED**，原因记录在报告里。
+- minimap 的 A12（变异半场）与 A10（--old-exe）未在合并头重跑，证据仍是分支 exe `84eb7a6a` 那轮；门禁文件本身未变。
+- `verify-all.sh` / `verify-release.sh` 按所有者裁决延后（12 门已覆盖本轮全部接触面）。
+
+### 25.5 收口头 `f034e138` 的 outline 复跑（树内门禁，18:44–18:53，`D:/tmp-lead/post4-184415/outline.log`）
+
+rc=1、`OUTLINE-CHECK=FAIL`、assertions=173（floor 150）、**11 条红**，全部落在 25.4 的三类里，**没有一条属于本轮的 argv/夹具问题**：
+
+- **frame size 已全绿**（原先 6 条相关读数里 4 条是 FAIL）：`frame size: speed=1 1264x681 speed=8 1264x681`、`the speed=1 capture and the speed=8 capture have the SAME frame size`、`lease frame sizes: n=1 distinct=1264x681`、`the captured frame is the size of the window it was created at = 1264x681` ⇒ `f034e138` 的 `--ui-shell off` 在实机上生效，坐标类红只剩 skinned extent 那 2 条。
+- **6 条 = task-12 网格表 OOM**：`c_flamethrower`/`c_shogun_warhorn` supplied=0、`no refusal line names any of the three = 2`、`E_OUTOFMEMORY = 20`、`the table refused nothing = 20`、`no resident mesh was evicted = 12`。
+- **3 条 = task-13 viewmodel**：`viewModel took a pass slot = 0`、`pass order = 0`、`overlay ordinal is before the viewModel slot = 7, expected < 0`（第三条在 viewModel 槽不存在时按构造不可能成立，是前两条的派生读数）。
+- **2 条 = skinned extent 决策项**（见 25.4）。
+- **顺带清掉一条旧红**：corpse-rule 臂 `silhouettes with no body behind them (corpse rule on) = 0` OK（`corpseFilter removed=17 samples=20 kept=3`、`submitted == kept`）。
+- 变异半场未请求（`--mutation` 未加），因此本轮**不计入变异覆盖**。
+
