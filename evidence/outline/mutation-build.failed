@@ -1,14 +1,7 @@
 === build tf2_demo_native entity_overlay_probe ===
 build failed (rc=2); preserving .scratch/build-target.log.failed-attempt-1 and retrying once
-D:\TF2_Native_Worktrees\candidate-final\native\src\native_renderer.cpp(1727): warning C4456: â€œsamplerDescriptionâ€çš„å£°æ˜éšè—äº†ä¸Šä¸€ä¸ªæœ¬åœ°å£°æ˜
-D:\TF2_Native_Worktrees\candidate-final\native\src\native_renderer.cpp(3509): warning C4100: 'tick': æœªå¼•ç”¨çš„å‚æ•°
-D:\TF2_Native_Worktrees\candidate-final\native\src\native_renderer.cpp(3767): warning C4456: â€œworldâ€çš„å£°æ˜éšè—äº†ä¸Šä¸€ä¸ªæœ¬åœ°å£°æ˜
-D:\TF2_Native_Worktrees\candidate-final\native\src\native_renderer.cpp(4650): warning C4267: â€œ=â€: ä»â€œsize_tâ€è½¬æ¢åˆ°â€œuint32_tâ€ï¼Œå¯èƒ½ä¸¢å¤±æ•°æ®
-D:\TF2_Native_Worktrees\candidate-final\native\src\native_renderer.cpp(4651): warning C4267: â€œ=â€: ä»â€œsize_tâ€è½¬æ¢åˆ°â€œuint32_tâ€ï¼Œå¯èƒ½ä¸¢å¤±æ•°æ®
-D:\TF2_Native_Worktrees\candidate-final\native\src\native_renderer.cpp(4958): warning C4456: â€œviewâ€çš„å£°æ˜éšè—äº†ä¸Šä¸€ä¸ªæœ¬åœ°å£°æ˜
-D:\TF2_Native_Worktrees\candidate-final\native\src\native_renderer.cpp(5128): warning C4456: â€œviewâ€çš„å£°æ˜éšè—äº†ä¸Šä¸€ä¸ªæœ¬åœ°å£°æ˜
-D:\TF2_Native_Worktrees\candidate-final\native\src\native_renderer.cpp(6875): fatal error C1189: #error:  T52 meta self-test: this mutant must not compile
-NMAKE : fatal error U1077: ¡°"C:\Program Files\CMake\bin\cmake.exe" -E cmake_cl_compile_depends --dep-file=CMakeFiles\tf2_demo_native.dir\src\native_renderer.cpp.obj.d --working-dir=D:\TF2_Native_Worktrees\candidate-final\native\build-nmake --filter-prefix="×¢Òâ: °üº¬ÎÄ¼ş:  " -- "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\cl.exe" @C:\Users\ADMINI~1\AppData\Local\Temp\nm1D6B.tmp¡±: ·µ»Ø´úÂë¡°0x2¡±
+D:\TF2_Native_Worktrees\t117-merge\native\src\native_renderer.cpp(1766): fatal error C1189: #error:  T52 meta self-test: this mutant must not compile
+NMAKE : fatal error U1077: ¡°"C:\Program Files\CMake\bin\cmake.exe" -E cmake_cl_compile_depends --dep-file=CMakeFiles\tf2_demo_native.dir\src\native_renderer.cpp.obj.d --working-dir=D:\TF2_Native_Worktrees\t117-merge\native\build-nmake --filter-prefix="×¢Òâ: °üº¬ÎÄ¼ş:  " -- "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\cl.exe" @C:\Users\ADMINI~1\AppData\Local\Temp\nmF854.tmp¡±: ·µ»Ø´úÂë¡°0x2¡±
 NMAKE : fatal error U1077: ¡°"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\nmake.exe" -s -f CMakeFiles\tf2_demo_native.dir\build.make /nologo -SL                 CMakeFiles\tf2_demo_native.dir\build¡±: ·µ»Ø´úÂë¡°0x2¡±
 NMAKE : fatal error U1077: ¡°"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\nmake.exe" -s -f CMakeFiles\Makefile2 /nologo -SL                 CMakeFiles\tf2_demo_native.dir\all¡±: ·µ»Ø´úÂë¡°0x2¡±
 NMAKE : fatal error U1077: ¡°"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\nmake.exe" -s -f CMakeFiles\Makefile2 /nologo -LS                 tf2_demo_native¡±: ·µ»Ø´úÂë¡°0x2¡±

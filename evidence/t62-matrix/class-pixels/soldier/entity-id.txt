@@ -6,19 +6,19 @@ VISIBLE players=1 props=2
 JOIN   subject matches its own pick: models/player/soldier.mdl moving layer=- seq=201 label=run_PRIMARY
 DRAWN  11 skinned player instance(s) report their own pick (0 not skinned, not judged)
 SAMPLE 24 per-entity sample line(s), each matching its own model pick
-MOTION subject=72 over-mask=4591 differ=4291 share=93.47%
+MOTION subject=72 over-mask=4591 differ=4301 share=93.68%
 BODIES drawn player bodies on screen:
-BODY id=72 ent=2 model=models/player/soldier.mdl state=moving seq=201 label=run_PRIMARY pixels=4591 differ=4291 share=93.47%
+BODY id=72 ent=2 model=models/player/soldier.mdl state=moving seq=201 label=run_PRIMARY pixels=4591 differ=4301 share=93.68%
 DECODED id=72 ent=2 model=models/player/soldier.mdl state=moving seq=201 label=run_PRIMARY
 ENTITY-ID=PASS
 frame: class=soldier ent=2 tick=63000
-frame: bmp animated sha256=d1cec84336a350e3882f864bebf9c0422f469544daa610d2f88866ea71539a1c
+frame: bmp animated sha256=1e37e95cf2ca75e9f4962a76398acc772e7994528a6fab4075831ae4399df1ba
 frame: bmp identity sha256=54fb39cbb158a466f5e588502872fa045f34842eda96a158362af3d997a184ab
 frame: bmp identity-2 sha256=54fb39cbb158a466f5e588502872fa045f34842eda96a158362af3d997a184ab
-frame: bmp off sha256=36d9606a0ed0db020ec79aad73e4b31a9f1a6de3ba8cd0e55221966d7369f3c6
+frame: bmp off sha256=50decce4cd2f2a0a98e4b13d4f485cba9c662a7b5090db199116edf117eb9659
 frame: identity capture twice byte-identical=yes
 frame: phase identity=maxDeltaCycle=0.000000 identity-2=maxDeltaCycle=0.000000 animated=maxDeltaCycle=0.000000 off=n/a
-frame: product sha256=3dbc43c772bf96a2d3d76b42917734bf54b1b93cbdf959d2bcf3da29af00fc9d
+frame: product sha256=9b8606ce6b8c4c57d6335de9a974807d0a6dcf18901db2f06acb408e47f6ce0b
 frame: request demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem
 frame: request tick=63000 speed=8
 frame: request camera=3390.0,-1764.5,-254.0,4.1,0.0

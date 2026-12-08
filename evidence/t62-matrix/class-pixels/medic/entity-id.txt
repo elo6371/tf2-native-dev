@@ -14,13 +14,13 @@ BODY-SKIP id=91 ent=5 model=models/player/demo.mdl pixels=20 (< 200, too few to 
 DECODED id=92 ent=13 model=models/player/medic.mdl state=moving seq=80 label=run_PRIMARY
 ENTITY-ID=PASS
 frame: class=medic ent=13 tick=64000
-frame: bmp animated sha256=2635325835e50bba266456cd84c71ab01870e9aebdf61fa54ed9b35291e06d9b
+frame: bmp animated sha256=4a46ea7e113bb1bf8da1f132bd27292bcd49a4a6d665e8363bb54aa5862d4c56
 frame: bmp identity sha256=f76c724e9d4ce58731aa9109fcc37ea646ef9cf06a1d3ff3aaae471f7cdfa847
 frame: bmp identity-2 sha256=f76c724e9d4ce58731aa9109fcc37ea646ef9cf06a1d3ff3aaae471f7cdfa847
-frame: bmp off sha256=256354b7e15063e1d8c420ada84b8ff306b4b71da3f18e4bb0f06b5f21dca3e9
+frame: bmp off sha256=c58f7a6ad8b7156fffcf4e7c5b567b8a91d50c2b225b1071a06fbf305b94136d
 frame: identity capture twice byte-identical=yes
 frame: phase identity=maxDeltaCycle=0.000000 identity-2=maxDeltaCycle=0.000000 animated=maxDeltaCycle=0.000000 off=n/a
-frame: product sha256=3dbc43c772bf96a2d3d76b42917734bf54b1b93cbdf959d2bcf3da29af00fc9d
+frame: product sha256=9b8606ce6b8c4c57d6335de9a974807d0a6dcf18901db2f06acb408e47f6ce0b
 frame: request demo=D:/TF2_Demo_Player/testdata/demos/bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem
 frame: request tick=64000 speed=8
 frame: request camera=4529.4,-2001.4,-30.0,4.1,0.0

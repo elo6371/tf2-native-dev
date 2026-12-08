@@ -1,17 +1,17 @@
 exe=native/build-nmake/tf2_demo_native.exe
-exe_sha256=d6f6cdbe4b03be804ec59bd1bcc7b70fd5e33a3d68ee31554d51fa2d028bb3c1
-gate_sha256=340cd1409cb4964445481e0de12222254da05ac84c42858dc9da6cf54cf2cf5c
+exe_sha256=d7688162e5e1b2415a59e5e2bcf3ceadc48c8b817465bff87ef21c3485cba635
+gate_sha256=1530612b428f8091a4b9f426cf7d2af06a23cf3a53931b1c9644da41d26d3feb
 demo_sha256=308cc1453672b26dfdcc106bcb62eac4a7eea97899adc8830f51711be834607f
-tick=0 advance_tick=9000
+tick=0 advance_tick=18000
 reading1=TIME 10:00 PAUSED
-reading2=RED ?  BLU ?
+reading2=RED 0  BLU 0
 reading3=NAME canis canis familiaris  HP 1  ?  ?
-source=round-timer glyphs=68 region=24,24,744,60
+source=round-timer glyphs=85 region=24,24,744,60
 publishes=1
-advance_text1=TIME 4:00 advance_updates=4 advance_skips=943 advance_source=round-timer
+advance_text1=TIME 4:00 advance_updates=25 advance_skips=116 advance_source=25 0
 name=canis_canis_familiaris nameReason=ok nameTick=10320 nameBaseTick=1
 nameEntity=2 nameSlot=1 nameRawHex=63616e69732063616e69732066616d696c6961726973 name_skipped_controls=1
 resized_region=24,24,624,60
-pixels: outside=0 inside=4928 glyphBad=0
+pixels: outside=0 inside=6084 glyphBad=0
 hud_off: quads=0 primitives=0 drawn=0 rects=0
 mode=forced suppress_reason=evidence-run suppress_enabled_lines=0 suppress_frame=identical

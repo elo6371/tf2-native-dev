@@ -6,3 +6,4 @@ capture: model-lightwarp arm=0 path=default state=Absent uploads=0 size=0x0
 capture: ambient-cube smooth=0 boost=0 samples=0 darkened=0 boosted=0 arm=0
 capture: leaf-ambient arm=0 slots=0 instances=1771 withCube=0 withCubeEmpty=0 noCubeInLeaf=0 outsideLeaf=0 noLump=0 notAsked=0 requests=0 identity=n/a traceTick=63000 tracePrinted=0 traceSkipped=0
 capture: sky drew=1 farplane=1 dedicated=1 sky3d_enabled=0 sky3d_present=1 sky3d_triangles=0 sky3d_drawn=0 cluster=2643
+capture: scene-text pane=0 names=0 damage=0 firstPersonDamage=0
