@@ -1052,9 +1052,23 @@ bool serverClassMatchesDynamicBrush(const std::string& bspClass, const std::stri
   return false;
 }
 
-// Euler degrees to the row-major 3x4 the world pass composes with: the same
-// rotation rows buildEntityModelInstanceRows produces for source model space,
-// with no translation (the caller writes it).
+// Euler degrees to the plain row-major 3x4 the world pass applies as out = M*v
+// to raw Z-up map-space vertices, with no translation (the caller writes it).
+//
+// The nine terms m00..m22 ARE Source AngleMatrix -- QAngle order (pitch, yaw,
+// roll), (YAW * PITCH) * ROLL -- and they are written out in the order they are
+// named. There is deliberately NO column permutation here: BSP brush vertices
+// are already the map's Z-up frame (bsp_map.cpp stores them as it reads them),
+// so no later stage undoes a Y-up conversion. This used to say it emitted "the
+// same rotation rows buildEntityModelInstanceRows produces for source model
+// space" and write rows[1] = m02, rows[2] = m01 (same swap on rows 4-6 and
+// 8-10). That permutation is only the MIDDLE state of that builder: it applies
+// the inverse (x,y,z) -> (z,x,y) as well when sourceModelSpace is set, and the
+// two cancel. With no inverse the middle state shipped, which exchanged model
+// Y and Z for every brush carrying m_angRotation -- a 128-unit-tall door came
+// out 12 units tall -- and had determinant -1 on every angle, so triangle
+// winding was mirrored too. dynamic-brush-check.sh could not catch it: that
+// gate compares rows[3]/[7]/[11] (translation) only.
 void dynamicBrushRotationRows(const float angles[3], float rows[12]) {
   constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
   const float sp = std::sin(angles[0] * kDegToRad), cp = std::cos(angles[0] * kDegToRad);
@@ -1063,9 +1077,9 @@ void dynamicBrushRotationRows(const float angles[3], float rows[12]) {
   const float m00 = cp * cy, m01 = sr * sp * cy + cr * -sy, m02 = cr * sp * cy + sr * sy;
   const float m10 = cp * sy, m11 = sr * sp * sy + cr * cy, m12 = cr * sp * sy + -sr * cy;
   const float m20 = -sp, m21 = sr * cp, m22 = cr * cp;
-  rows[0] = m00; rows[1] = m02; rows[2] = m01;
-  rows[4] = m10; rows[5] = m12; rows[6] = m11;
-  rows[8] = m20; rows[9] = m22; rows[10] = m21;
+  rows[0] = m00; rows[1] = m01; rows[2] = m02;
+  rows[4] = m10; rows[5] = m11; rows[6] = m12;
+  rows[8] = m20; rows[9] = m21; rows[10] = m22;
 }
 
 // DB-4a: composed absolute pose of one dynamic brush model -- the translation

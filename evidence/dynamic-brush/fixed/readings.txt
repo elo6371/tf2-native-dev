@@ -1,0 +1,11 @@
+gate=dynamic-brush-rotation-check
+source=native/src/main.cpp
+source_state=FIXED
+extracted_sha256=40df89f37abfb2a641be9587c4390ac78a191b7874111a7aad2b92e044b0e72f
+generated_sha256=6a0b57458b6ae30d8bfa9558a34292628d36984b4c12fa22c275236100e06b3c
+extracted_lines=12
+rows_assignments=9
+run_rc=0
+summary=checks=40 failures=0
+verdict=PASS
+utc=2026-12-08T02:55:37Z

@@ -85,6 +85,9 @@ done
 # as an entry (that list has seven strings, the last one after the comment). If
 # the pin and the arrays ever disagree, the guard in the final verdict below is
 # what goes red -- not this comment.
+# The dynamic-brush rotation gate below contributes a PASS/FAIL verdict rather
+# than E_* expectation entries, so 43 remains the count of expectation-list
+# assertions and the rotation check is asserted by its own exit status.
 FAST_ASSERTIONS=43
 
 # The build is the first assertion of this tier and its failure is reported by
@@ -225,7 +228,20 @@ run_expectations "$OUT/viewmodel-fov-probe.txt" "${E_VIEWMODEL_FOV[@]}"
 echo "assertions_ok=$ok assertions_bad=$bad"
 
 echo
-echo "=== 3/3 gate registry (every check is registered or named) ==="
+echo "=== 3/4 dynamic-brush rotation rows (lock-free: no demo, no GPU, no product run) ==="
+# The one assertion in this tier that scores a product FUNCTION rather than probe
+# output: it extracts dynamicBrushRotationRows verbatim out of native/src/main.cpp
+# and compares the block it writes against Source AngleMatrix (see the script's
+# header). Cheap enough for the fast tier -- one cl.exe compile, one process.
+# --out is passed explicitly: the gate reads no environment variable, and writing its
+# evidence into this tier's own output dir keeps evidence/dynamic-brush/ untouched.
+bash dynamic-brush-rotation-check.sh --out "$OUT/rotation" > "$OUT/dynamic-brush-rotation.txt" 2>&1
+rotation_rc=$?
+tail -3 "$OUT/dynamic-brush-rotation.txt"
+if [ "$rotation_rc" -ne 0 ]; then echo "VERIFY-FAST-DYNAMIC-BRUSH-ROTATION=FAIL"; fi
+
+echo
+echo "=== 4/4 gate registry (every check is registered or named) ==="
 bash gate-registry-check.sh > "$OUT/gate-registry.txt" 2>&1
 reg_rc=$?
 cat "$OUT/gate-registry.txt"
@@ -272,9 +288,9 @@ if [ "$MUTATION" -eq 1 ]; then
 fi
 
 echo
-if [ "$bad" -eq 0 ] && [ "$ok" -eq "$FAST_ASSERTIONS" ] && [ "${reg_rc:-1}" -eq 0 ]; then
-  echo "VERIFY-FAST=PASS (assertions_ok=$ok, gate_registry=PASS)"
+if [ "$bad" -eq 0 ] && [ "$ok" -eq "$FAST_ASSERTIONS" ] && [ "${reg_rc:-1}" -eq 0 ] && [ "$rotation_rc" -eq 0 ]; then
+  echo "VERIFY-FAST=PASS (assertions_ok=$ok, gate_registry=PASS, dynamic_brush_rotation=PASS)"
   exit 0
 fi
-echo "VERIFY-FAST=FAIL (assertions_ok=$ok, assertions_bad=$bad, expected $FAST_ASSERTIONS assertions, gate_registry_rc=${reg_rc:-<not-run>})"
+echo "VERIFY-FAST=FAIL (assertions_ok=$ok, assertions_bad=$bad, expected $FAST_ASSERTIONS assertions, gate_registry_rc=${reg_rc:-<not-run>}, dynamic_brush_rotation_rc=$rotation_rc)"
 exit 1
