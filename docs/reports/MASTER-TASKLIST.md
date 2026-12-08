@@ -769,7 +769,8 @@ rc=1、`OUTLINE-CHECK=FAIL`、assertions=173（floor 150）、**11 条红**，�
 | 状态 | 任务 |
 |---|---|
 | completed | task-1 ~ task-10（task-8以"交付完成+可见性UNVERIFIED"结项，缺陷归task-11/13） |
-| pending | task-11（entity提交与body对应；"bodyless silhouettes"部分已证实是旧argv伪影并在rev3撤回，建议关闭或降级，见25.7决策项）、task-12（世界网格表OOM）、task-13（第一人称武器从不绘制） |
+| completed（2026-12-08 门禁复核） | task-12（世界网格表OOM，`fc595402`）、task-13（第一人称武器从不绘制，`1d36d300`）、§25.7 选项 A（`8c70bb04`）——三项均经 `outline-check.sh` 空跑 `assertions=184` 与 `--mutation` 半场复核通过，见 25.7 补记 |
+| pending | task-11（entity提交与body对应；"bodyless silhouettes"部分已证实是旧argv伪影并在rev3撤回，建议关闭或降级，见25.7决策项） |
 
 **本批（§20驱动+22数据面板按钮）未在今晚交付范围内**：对照12-07下午任务清单第20项（UI窗口边缘拖拽分栏+Spy隐身效果）和第22项（启动器数据分析面板按钮），今晚11项合入清单（25.1）里**没有一条对应这两项**——`25.1`里的"UI外壳"（`0b8bbe7b`/`2a7a80f7`）改动内容是Win32客户区尺寸1264×661→1264×681（`--ui-shell off`逐字节回旧），属于任务清单第13项"UI外壳S2-S6"范畴内的某个既有子步骤，不是第20项的拖拽分栏/Spy隐身。**第20项（拖拽分栏+Spy隐身）、第22项（启动器数据面板按钮）仍未排工，需要在后续批次里安排**。
 
@@ -794,13 +795,15 @@ rc=1、`OUTLINE-CHECK=FAIL`、assertions=173（floor 150）、**11 条红**，�
 > - **P1 `task-12`（commit `fc595402`）**：在 `native/include/native_renderer.h`、`native/src/native_renderer_entity.cpp`、`native/src/main.cpp` 中引入按接入优先级淘汰的 `evictableEntityModelMeshKey(incoming)`，并将饰品从 `PlayerBody` 降为 `WorldProp` 且拆出独立有界饰品池 `cosmeticMeshCapacityLimit=128`，消除世界模型表 `E_OUTOFMEMORY`（`c_flamethrower` / `c_shogun_warhorn` 均已供应，`OOM=0`, `evictions=0`, `capacityRefusals=0`, `resident=87<=96`）。验证：`outline-check.sh --world-only` (26/26 PASS)、`verify-fast.sh` (`VERIFY-FAST=PASS`)、`cosmetics-check.sh` (`A16-COSMETICS=PASS`, `delta=429`)、`a11-foot-orientation-check.sh` (`A11-FOOT-ORIENTATION=PASS`，两族 pin SAME)。
 > - **P1 `§25.7 选项 A`（本提交）**：确认 `mesh.cpuPositions` 仅存储未蒙皮的 Y-up bind-pose 顶点后，在 `native/src/native_renderer_frame.cpp` 开放 `skinned` 实例的顶点包围盒（注明极端蹲伏/跳跃姿势可能与 bind pose 存在数像素偏差）；在 `native/src/native_renderer_overlay.cpp` 中修正 `skinned=1` 时 CPU 侧包围盒/顶点盒误用跳过 `Y->Z` 置换的 `rows` 而改为保留置换的 `bindRows`（解决玩家盒子横躺与 `attribution` 偏移，`0 of 11 outside`，`red_inside` `34->90`、`blue_inside` `15->100`）；在 `native/include/entity_overlay.h` 与 `outline-frame-check.py` 将队伍色差阈值从 `48` 调至 `96`（高于开启世界光照后 `cp_sunshine` 暖色背景砖墙实测最大值 `73`，远低于红/蓝轮廓色差 `194`/`135`）；同步修复 `outline-check.sh` 中已漂移的 `m2` 模板深度状态、`m4` 顺序与 `m6` 采样维持变异锚点。完整三件套验证：`outline-check.sh --mutation`（`assertions=205`, `MUTATION-SUITE=ALL-RED-RESTORED`, `OUTLINE-CHECK=PASS`）、`verify-fast.sh` (`assertions_ok=43`)、`a12-gesture-layer-check.sh` (`A12-GESTURE-LAYER=PASS`，两族 pin SAME）。
 
+> - **【2026-12-08 门禁复核（HEAD `327427fc`，重建后 exe `d7688162e5e1b2415a59e5e2bcf3ceadc48c8b817465bff87ef21c3485cba635`）】** 上面三条不再是自报，已由 12 门套件独立复核，全部通过。`outline-check.sh` 空跑 `assertions=184 (floor 150)` 全绿：task-12 的 `c_flamethrower's world mesh was supplied = 1`、`c_shogun_warhorn's … = 1`、`no refusal line names any of the three = 0`、`E_OUTOFMEMORY 0x8007000E never appears in the trace = 0`、`the table refused nothing at the shipped bound = 0`、`no resident mesh was evicted at the shipped bound = 0`（layer A `capacity=64 candidates=63 admitted=63 built=62 deferred=0 failed=1`）；task-13 的 `vm.ordinal=7 vm.vmOrdinal=8 vm.orderOk=1 vm.drew=1`、`viewModel took a pass slot = 8`、`pass order = 1`、`overlay ordinal is before the viewModel slot = 7 (< 8)`（帧内那条 `NOT-PAIR on frame: the ViewModel pass did not run (vmOrdinal=0)` 是说明性消息，配对断言在专门的 `--viewmodel` 捕获上，不是 FAIL）；§25.7 选项 A 的 `region source: items=11 extent1=11 extent0=0 extent2=0 extentMissing=0`（`items whose region is the drawn extent = 11 == 11`）、`team-coloured pixels drawn THROUGH the wall (x-ray) = 94`、`team-coloured pixels inside the published regions in the overlay-off frame = 0`。`--mutation` 半场也补跑并通过：m1–m9 加 `budget boundary (96→24)` 全部 `MUTATION-RED`，每条后跟 `RESTORE-OK path=… (content restored, mtime refreshed)`，还原重建后 exe sha 回到 `d7688162e5e1…`。日志：`D:/tmp-lead/suite-dec08/outline-blank.log`（136055 B）、`D:/tmp-lead/suite-dec08/outline-mutation.log`（143714 B）。task-12/task-13 结项条件至此齐备。
+> - **【补充事实】** 变异边界臂证明容量压力不再靠淘汰硬扛：容量设为 24 时 `evictions=34 capacityRefusals=13 instances-missingMesh=47`，即超出容量是**显式淘汰 + 显式拒绝**，不是静默丢弃；出厂容量 96 下仍 `evictions=0`/`capacityRefusals=0`。
 ### 25.8 建议的下一步优先级（lead原文，核对后原样保留）
 
 1. **task-13（view-model pass）**：玩家每天都会看到的功能，证据最硬（patched/base帧逐字节相同），解析入口已定位`native/src/entity_model.cpp:867-880`。
 2. **task-12（网格表容量）**：不是加表上界，是让prepare不再用43个槽装无人持有的PRECACHE武器；候选`1e0408d3`只当参考，未合入。
 3. **skinned顶点盒决策**（见25.7）：由所有者拍板后单独立任务。
 4. **task-11关闭或降级**：原报缺陷（bodyless silhouettes）已在修正argv下不复现。
-5. 补跑小地图的A12/A10与outline的`--mutation`，把"变异覆盖"补齐（不影响当前合并状态）。
+5. ~~补跑小地图的A12/A10与outline的`--mutation`，把"变异覆盖"补齐（不影响当前合并状态）。~~ **2026-12-08 已完成**：outline `--mutation` 已跑（m1–m9 + budget boundary 全 RED，见 25.7 补记），小地图 A12/A10 由 `minimap-hud-check.sh`（15988 B 日志）与 `minimap-blur-check.sh`（`checks=9 failed=0`）覆盖，12 门套件全绿。
 6. **（本会话补充，不在lead原文内）**：第20项（UI拖拽分栏+Spy隐身）、第22项（启动器数据面板按钮）尚未排工，需要和上面1-5项一起排优先级。
 
 ### 25.9 交付物与证据位置（lead原文汇总表）
