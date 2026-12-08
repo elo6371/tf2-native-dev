@@ -1,0 +1,27 @@
+Pose comparison: the UNFIXED and the v3 traces with the stated identity removed.
+Everything else -- the chase eye/target, the scene eye, the vitals rect -- must match.
+
+### c1-unfixed  vs  c1-v3
+-- chase lines (clock + viewEntity stripped):
+   IDENTICAL
+-- scene: eye lines (clock + viewEntity stripped):
+   IDENTICAL
+-- workspace vitals rect (clock + text stripped):
+   IDENTICAL
+
+### c2-unfixed  vs  c2-v3
+-- chase lines (clock + viewEntity stripped):
+   IDENTICAL
+-- scene: eye lines (clock + viewEntity stripped):
+   IDENTICAL
+-- workspace vitals rect (clock + text stripped):
+   IDENTICAL
+
+### fs-third-pov  vs  fs3-v3-pov
+-- chase lines (clock + viewEntity stripped):
+   IDENTICAL
+-- scene: eye lines (clock + viewEntity stripped):
+   IDENTICAL
+-- workspace vitals rect (clock + text stripped):
+   IDENTICAL
+

@@ -1,0 +1,17 @@
+exe=native/build-nmake/tf2_demo_native.exe
+exe_sha256=4b99d16c6afd73a73f4b1a3a59ba4c407db6ee2d765887d64dea7feed1e69cd4
+gate_sha256=1530612b428f8091a4b9f426cf7d2af06a23cf3a53931b1c9644da41d26d3feb
+demo_sha256=308cc1453672b26dfdcc106bcb62eac4a7eea97899adc8830f51711be834607f
+tick=0 advance_tick=18000
+reading1=TIME 10:00 PAUSED
+reading2=RED 0  BLU 0
+reading3=NAME canis canis familiaris  HP 1  ?  ?
+source=round-timer glyphs=85 region=24,24,744,60
+publishes=1
+advance_text1=TIME 4:00 advance_updates=25 advance_skips=116 advance_source=25 0
+name=canis_canis_familiaris nameReason=ok nameTick=10320 nameBaseTick=1
+nameEntity=2 nameSlot=1 nameRawHex=63616e69732063616e69732066616d696c6961726973 name_skipped_controls=1
+resized_region=24,24,624,60
+pixels: outside=0 inside=6084 glyphBad=0
+hud_off: quads=0 primitives=0 drawn=0 rects=0
+mode=forced suppress_reason=evidence-run suppress_enabled_lines=0 suppress_frame=identical

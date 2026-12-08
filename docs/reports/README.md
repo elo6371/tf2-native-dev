@@ -5,7 +5,7 @@ the historical record of each acceptance round; the current state of every
 subsystem is tracked in [../N-STATUS-2026-11-14.md](../N-STATUS-2026-11-14.md)
 and [../PROJECT-NEXT-TASKS-2026-11-14.md](../PROJECT-NEXT-TASKS-2026-11-14.md).
 
-63 dated reports, newest last.
+65 dated reports, newest last.
 
 Operational notes that are not tied to a date:
 
@@ -77,3 +77,5 @@ Operational notes that are not tied to a date:
 | 2026-10-25 | [T58-GEOMETRY-VERIFIED-POSE-2026-10-25.md](T58-GEOMETRY-VERIFIED-POSE-2026-10-25.md) | T58 — 世界几何空洞：旧基线是从地图内部拍的，正确时钟下重测全部通过 |
 | 2026-12-06 | [GRENADE-BARREL-2026-12-06.md](GRENADE-BARREL-2026-12-06.md) | 榴弹弹巢旋转：录像时钟上的 0.2666 秒曲线（P0，门禁 green） |
 | 2026-12-06 | [SPY-OFFHAND-2026-12-06.md](SPY-OFFHAND-2026-12-06.md) | Spy 副手与左轮：序列名表、逐帧开火/换弹曲线、第三人称与观察目标（P0，隐身项按穷举阻塞） |
+| 2026-12-08 | [S17.3B-HUD-TARGET-IDENTITY-2026-12-08.md](S17.3B-HUD-TARGET-IDENTITY-2026-12-08.md) | §17.3b — 回放/工作台 HUD 血量弹药读数与相机实体同一性诊断 |
+| 2026-12-08 | [S17.3B-HUD-POSE-ENTITY-2026-12-08.md](S17.3B-HUD-POSE-ENTITY-2026-12-08.md) | §17.3b — 读数身份改由位姿来源发布（修复与验收） |
