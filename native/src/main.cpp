@@ -6027,12 +6027,9 @@ bool outlineVertexExtent = false;
   bool viewModelUnifiedProjectionGiven = false;
   bool viewModelUnifiedProjectionRequested = false;
   bool viewModelUnifiedProjectionArgumentRejected = false;
-  // DB-2 (2026-11-26): the dynamic brush switch, same three-variable shape as
-  // the switch above. Off is the default AND the value every pinned capture was
-  // taken with: the parser marks a moving model dynamic only when this switch is
-  // on, so with it off nothing leaves the static buffer, nothing is uploaded for
-  // it, nothing is bound per tick and nothing is drawn -- the world buffer and
-  // every trace counter are what they were before this change.
+  // Moving brush models are extracted only when requested. Interactive playback
+  // enables them by default after parsing the command line.
+  bool worldDynamicBrushGiven = false;
   bool worldDynamicBrushRequested = false;
   bool worldDynamicBrushArgumentRejected = false;
   // I5 (2026-11-23): the 3D skybox's fog. A valueless switch, like --world-fog, and
@@ -6574,6 +6571,7 @@ bool outlineVertexExtent = false;
       // and decides whether the moving models leave the static buffer at all;
       // with off the parse follows the pre-DB-2 path branch for branch.
       if (wcscmp(arguments[i], L"--world-dynamic-brush") == 0) {
+        worldDynamicBrushGiven = true;
         if (i + 1 < argumentCount) {
           const wchar_t* value = arguments[i + 1];
           if (wcscmp(value, L"on") == 0) {
@@ -6671,9 +6669,7 @@ bool outlineVertexExtent = false;
       // shaders have always carried. A ladder arm for the reason the switches
       // above are: the else-if chain is at the compiler's nesting limit.
       //
-      // Off is the default AND the pinned-capture value, so the arm has no
-      // effect on a frame that did not ask for it -- the pixel shaders take
-      // the new branch only when the uploaded constant says to.
+      // Capture runs default to off. Interactive playback defaults to basic.
       if (wcscmp(arguments[i], L"--lighting") == 0) {
         if (i + 1 < argumentCount) {
           const wchar_t* value = arguments[i + 1];
@@ -8211,6 +8207,17 @@ bool outlineVertexExtent = false;
   if (tf2::native::main_internal::g_cliUiShellLegacy) {
     tf2::native::main_internal::g_cliUiShell = true;
   }
+  const bool interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
+  if (interactivePlayback) {
+    if (!modelLightingGiven) {
+      persistent.render.modelLighting = tf2::native::RenderSettings::ModelLightingMode::Basic;
+    }
+    if (!worldDynamicBrushGiven) worldDynamicBrushRequested = true;
+    const char* lighting = "off";
+    if (persistent.render.modelLighting == tf2::native::RenderSettings::ModelLightingMode::Basic) lighting = "basic";
+    if (persistent.render.modelLighting == tf2::native::RenderSettings::ModelLightingMode::Leaf) lighting = "leaf";
+    traceFmt("gpu: playback rendering lighting=%s dynamicBrush=%d", lighting, worldDynamicBrushRequested ? 1 : 0);
+  }
   renderer.setSettings(persistent.render);
   // D-33b: the budget goes in after the settings, so a --quality preset that
   // replaced RenderSettings wholesale cannot drop the value, and before anything
@@ -8326,7 +8333,6 @@ bool outlineVertexExtent = false;
   tf2::native::DemoNetworkSummary demoNetworkSummary;
   tf2::native::EntityInterpIndex g_entityInterpIndex;
   tf2::native::EntityInterpLimits g_entityInterpLimits;
-  const bool interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
   g_workspaceCameraEnabled = interactivePlayback && g_d2dShellMode && !g_debugCamera && !g_chaseCamera;
   const bool primaryPaneChaseEnabled = g_workspaceCameraEnabled
     || (primaryPaneThirdRequested && !g_debugCamera && !g_chaseCamera);
