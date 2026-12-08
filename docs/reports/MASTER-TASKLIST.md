@@ -595,7 +595,7 @@
 > 1. **狙击手蹲姿瞄准/开火时人物扭成一团**：根因是手势层（A12 gesture layer，`--gesture-layer`默认on）的攻击/装填动作覆盖层（`request.action`，来自`choosePlayerActionSequence(..., AttackPrimary, ...)`）**从不检查蹲姿**（`gestureClipFor`只按activity选clip，`choice.attackPrimary`是单一固定序列，不区分`gestureContext.ducked`），而这个覆盖层是以**叠加/delta方式**铺在状态层（T84 crouch/crouchwalk，main.cpp:19710-19780）已选好的蹲姿base pose之上（`animation_binding.cpp`约1310-1370行，`applyAnimationOverlay`权重1.0，不是互斥选择）。对比：瞄准用的additive pose-grid layer（`choice.aimIdle/aimMoving`，`chooseAimMatrixSequence`明确排除"crouch"标签的序列）在`!driveLayerApplied`时才提交（main.cpp:19846附近），即蹲姿时该层已知会被正确抑制——但攻击/装填覆盖层没有同样的互斥检查，这是两套机制不对称造成的漏网之鱼。另外确认`sniperZoomed`（main.cpp约23089-23106行计算）只喂给`renderer.setSniperZoomed`（第一人称镜头效果），**从未传入`GestureContext.zoomed`**，第三人称身体姿态完全不知道玩家在瞄镜。
 > 1b. **【已修复 2026-12-07，commit 05baae50（分支合入 02d2d9fe）】** 蹲姿开火改按蹲姿族取 clip：`choosePlayerActionSequence(..., bool crouched = false)` 在蹲姿时排除 swim 候选、crouch `+40`、stand/standing `−20`（[S] `_refs/TeamFortress2/tf2_src/game/shared/tf/tf_playeranimstate.cpp:939-941`、`Multiplayer/multiplayer_animstate.cpp:174-201`；[DA] `evidence/t62-matrix/pose-families/scout-sequences.txt:11-24`、`heavy-sequences.txt:138-145`）；`main.cpp` 每模型额外解析 `choice.attackPrimaryCrouched`/`reloadStartCrouched`/`reloadLoopCrouched`/`reloadEndCrouched`（仅 `--gesture-layer` 下，层关闭时一行代码都不执行、不打印、不打分），`gestureClipFor(activity, stance)` 按 `gestureIntent.stance` 取蹲族，该模型无蹲族 clip 时回退站姿，故任何表都不会变成"无手势"。产品实测（`autorecord_2026-06-16_21-42-44.dem`、`--gesture-layer on`、tick 44422.6、host lock 下重建 `tf2_demo_native` exit 0）：`anim: gesture-pick model=models/player/sniper.mdl attackCrouchSeq=12 attackCrouchLabel=AttackCrouch_PRIMARY reloadStartCrouchSeq=32 reloadStartCrouchLabel=layer_reload_standing_arms_SECONDARY reloadLoopCrouchSeq=-1 reloadEndCrouchSeq=-1` —— 攻击已取蹲姿条（本条修复生效）；装填仍选到站姿 layer 条（该池里站姿 layer 150 分 > 蹲姿 140 分），已在 task-5 跟进并附同一行的产品证据。**本条未覆盖的部分**：`sniperZoomed` 仍未传入 `GestureContext.zoomed`（采样点在每实体 gesture 构造之后，需前移，另案）；"站立瞄准姿态缺失"（第 2 条）与"机枪 windup"（第 3 条）不在本条。
 > 1c. **【已补 2026-12-07（w5-stance，分支 task/gesture-stance）】** 本条修掉"蹲姿开火选错层"之后还剩一处同类缺陷：**蹲姿装填仍会选到站立层 clip**（`layer_reload_standing_arms_primary_start`，层条 40+20+10+20+80−20=150 压过蹲姿条 20+80−20+40=120），因为 `chooseSequenceByNeedles` 本身不认识 stance。修法是在调用点按 stance 过滤候选（蹲姿剔除 stand/standing 族，选不到才回落），并给 PREFIRE needle 加同样的 stance 守卫。实测同池同调用只换 header：蹲姿 reload `seq=0 layer_reload_standing_arms_primary_start` → `seq=1 PRIMARY_crouch_reload_start`，站姿 reload 与两姿态 attack 全部不变。`A12-GESTURE-SELFTEST=PASS` 109→117 checks，两条变异（`crouch_filter`/`prefire_stance`）都 rc=1 且源码逐字节还原；门禁 D 段 alpha/beta/off-alpha 三红是自 `d2f6c013`/`0ba34378` 起的既有基线（那时手势层尚未接线），不是本条引入。产品侧接线 = `docs/proposals/gesture-stance-main-cpp.patch`（3 hunk），已在 merge-all 落地并 `BUILD_RC=0`。
-> 1d. **【已补 2026-12-08（§19.2，w13-aim，分支 task/w13-aim，未提交）】** 1b 里"另案"的 `sniperZoomed` 采样点已前移并接进手势层，同时补上狙击手专属的开镜（deployed）攻击族。做法：① HUD 块里那段 inline 采样提成匿名命名空间的 `spectateZoomedBody()`（predicate/limit/upper_bound 逐字不变，`setSniperZoomed` 与十字线答案不变），手势层**不**调它，而是按 [S] `tf_playeranimstate.cpp:920` 的口径读每实体 `TF_COND_ZOOMED`（`g_gameplayFxReading` 的 cond 位，索引 1）+ 持械类名 ∈ {`CTFSniperRifle`,`_Classic`,`_Decap`,`CTFCompoundBow`}；② `choosePlayerActionSequence` 增加**只在 deployed==true 生效**的入族旁路（`attackstand_Primary_deployed_fire` 首词是 attackstand，整词 token 匹配不到）与 `+80` 打分，并在 `+80` 前加站姿过滤——**不加过滤时 `AttackCrouch_PRIMARY_DEPLOYED` 以 40+20+80=140 压过站姿行 100，会把蹲姿 clip 塞给站着的人**（T119 同族，本轮自查发现并修掉）。**只有狙击手**：其余八职业 deployed 行要么是身体姿态族（heavy/pyro 的 `crouch_/stand_deployed_PRIMARY`）、要么是步哨（engineer 的 `*_BUILDING_DEPLOYED`）、要么不存在（demo/medic/scout/soldier/spy 零 deployed 行），逐职业行号见报告。**证据**：`A12-GESTURE-SELFTEST=PASS` 138 条（+58）；`A12-GESTURE-LAYER=PASS` 含 9 个变异全红、**alpha/beta 两个 pin 逐字节不变**、`--gesture-layer off` 仍复现 alpha pin、F 段在真实录像 pl_upward_f12 tick 14153 上取得 `rule=tf-primary-sniper-deployed zoomed=1 sniper=1 deployed=1 weapon=CTFSniperRifle stance=stand seq=22 seqLabel=attackstand_Primary_deployed_fire` 3 条，并在**同一张 trace** 里有 4 条未开镜的 `rule=attack-primary … seqLabel=AttackStand_PRIMARY` 作对照。报告 `docs/reports/S19.2-SNIPER-DEPLOYED-GESTURE-2026-12-08.md`。**未做**：reload 的 deployed 族（[S] 无路由）、身体姿态半边（ACT_MP_DEPLOYED，另一任务）、像素 pin（deployed 的效果是换 clip，最小可区分证据是逐事件 trace）。
+> 1d. **【已交付 2026-12-08（§19.2，w13-aim，commit `596996ac`，已合入 `task/merge-all` `b9317b19`）】** 1b 里"另案"的 `sniperZoomed` 采样点已前移并接进手势层，同时补上狙击手专属的开镜（deployed）攻击族。做法：① HUD 块里那段 inline 采样提成匿名命名空间的 `spectateZoomedBody()`（predicate/limit/upper_bound 逐字不变，`setSniperZoomed` 与十字线答案不变），手势层**不**调它，而是按 [S] `tf_playeranimstate.cpp:920` 的口径读每实体 `TF_COND_ZOOMED`（`g_gameplayFxReading` 的 cond 位，索引 1）+ 持械类名 ∈ {`CTFSniperRifle`,`_Classic`,`_Decap`,`CTFCompoundBow`}；② `choosePlayerActionSequence` 增加**只在 deployed==true 生效**的入族旁路（`attackstand_Primary_deployed_fire` 首词是 attackstand，整词 token 匹配不到）与 `+80` 打分，并在 `+80` 前加站姿过滤——**不加过滤时 `AttackCrouch_PRIMARY_DEPLOYED` 以 40+20+80=140 压过站姿行 100，会把蹲姿 clip 塞给站着的人**（T119 同族，本轮自查发现并修掉）。**只有狙击手**：其余八职业 deployed 行要么是身体姿态族（heavy/pyro 的 `crouch_/stand_deployed_PRIMARY`）、要么是步哨（engineer 的 `*_BUILDING_DEPLOYED`）、要么不存在（demo/medic/scout/soldier/spy 零 deployed 行），逐职业行号见报告。**证据**：`A12-GESTURE-SELFTEST=PASS` 138 条（+58）；`A12-GESTURE-LAYER=PASS` 含 9 个变异全红、**alpha/beta 两个 pin 逐字节不变**、`--gesture-layer off` 仍复现 alpha pin、F 段在真实录像 pl_upward_f12 tick 14153 上取得 `rule=tf-primary-sniper-deployed zoomed=1 sniper=1 deployed=1 weapon=CTFSniperRifle stance=stand seq=22 seqLabel=attackstand_Primary_deployed_fire` 3 条，并在**同一张 trace** 里有 4 条未开镜的 `rule=attack-primary … seqLabel=AttackStand_PRIMARY` 作对照。报告 `docs/reports/S19.2-SNIPER-DEPLOYED-GESTURE-2026-12-08.md`。**未做**：reload 的 deployed 族（[S] 无路由）、身体姿态半边（ACT_MP_DEPLOYED，另一任务）、像素 pin（deployed 的效果是换 clip，最小可区分证据是逐事件 trace）。
 > 2. **站立瞄准动作缺失**：确认没有任何"举枪瞄准"专属姿态选择逻辑。`aimIdle`/`aimMoving`只是按视角-身体朝向夹角驱动的通用additive转体层（任何职业转头都会触发同样的层），不读zoom/aim状态；`choosePlayerActionSequence`的`AttackPrimary`分支只按"attack/stand/primary"token打分，从不区分蹲/站或瞄准与否。即：引擎层面没有为"举枪瞄准"这个动作状态单独建过模。
 > 3. **Heavy预热（windup）第三人称不显示**：`GestureContext.minigun`字段在`animation_gesture.h:232`声明，但**全仓库搜索确认它从未被赋值、从未被读取**——纯死字段。`gameplay_effects.cpp`只处理`CTFPlayer`/`CWeaponMedigun`/`CTFFlameThrower`三类，没有`CTFMinigun`的`m_iWeaponState`（windup=1）分支；`animation_move_blend.h:43`提到的"minigun hold"只是引用官方Source行为的说明性注释，不是本仓库的实现。第一人称viewmodel侧同样零命中。结论：这是从未实现的功能缺口，不是回归。
 > 4. **Heavy拳套类近战武器（GRU/拳套）显示异常**：全仓库搜索确认代码里**没有任何武器类型/子类概念**（无melee、无glove特殊分支）。所有武器（含拳套）走同一套"静态刚体挂在手臂`weapon_bone`attachment上"的通用逻辑（`viewmodel.h`+`native_renderer_viewmodel.cpp`）。这套设计对"手持"武器（枪、剑、球棒）合理，但拳套类武器在真实TF2里是贴在手上随手臂骨骼形变的，不是刚体悬挂件，天然会出现截图里"拳套浮在手臂前方、不跟手"的错位。
@@ -841,22 +841,26 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 | 来源 | 问题 | 状态 |
 |---|---|---|
 | §22 | 启动器数据分析面板按钮 | **已实现**（commit `17cac803`，合入`2a7a80f7`）：`SELFTEST=PASS checks=516`、`D2D-SHELL-GATE=PASS checks=516` |
-| §17.3b | HUD血量/弹药读数读错实体（恒为录制者自己） | **已修复**（`evidence/§17.3-hud-target/`证据齐备，141帧全部`entity==spectateTarget`） |
+| §17.3b | HUD血量/弹药读数读错实体（恒为录制者自己） | **本行原判"已修复"不成立，2026-12-08 重诊为真缺陷，修复进行中（task-19）**。原证据的 141/141 `entity==spectateTarget` 不能证明 join 跟随相机：那次运行带 `--debug-camera`，使 `observedPlayer` 恒为 -1，只走 `hudTargetEntity` 的第三条兜底臂。重诊结论见 `docs/reports/S17.3B-HUD-TARGET-IDENTITY-2026-12-08.md`：位姿取自 POV 眼实体、身份取自导演机目标实体，三条不一致配置（工作台 ThirdPerson+POV、工作台+chase+POV、全屏 chase+POV）同根因 |
 | §17.2 / §17.3 | D2D 工作区准心与准心下方的 HP / AMMO | **已修复，2026-12-08 定向验收**。Sunshine STV 静音实跑，单窗准心中心 `(340,282)`，双窗 pane 0 中心 `(170,282)`，分栏 `340 + 340`、高 `476`、`mismatches=0x0`。关闭转播和小地图时有 `HP 175   AMMO 4 / 16`，第三人称在 pane 0 保留读数，自由视角隐藏准心与读数。`verify-fast` 43/43、`CROSSHAIR-CHECK=PASS`；本地证据 `.scratch/hud-workspace-dec08/`。 |
 | §17.4b | 双窗口pane1的WASD自由移动、切人队列未分流 | **已修复**（分支`task/pane1-camera`，`PANE1-CAMERA=PASS checks=12`，已落地`task/merge-all`） |
 | §19 多条 | 天空盒默认关、黑块三处修复点、UI拖拽分栏机制核实、Spy隐身核实、蹲姿瞄准/windup等根因 | **核实完成**，等派工（不是"完成"，是"诊断完成"，见26.2/26.3） |
+| §18.1 | POV人物不动、突然闪现 | **已修复 2026-12-08**（commit `f64f5f3e`，已合入 `e919203e`）。**不是翻默认值**——交互播放路径自 `f37ff5c6` 起就已默认开插值；真缺陷是 `native/src/main_entity_snapshot.cpp:7-41` 把整条 `index.slotSeries[slot]`（一个槽位的全部生命周期）递给 `entityInterpBracketAtSeries`，后者在 `size()!=1` 时以 `reason="ambiguous"` 拒绝 ⇒ 被回收复用的槽位完全不插值、保留原始快照位姿。修法：按 scene tick 解析唯一生命周期（`lifetimeAtTick`，firstTick/lastTick 包含式；0 个→新 reason `no-lifetime`；>1 个→仍 `ambiguous`）。实测 `S18-WINDOW=PASS`：ON 62,004 个 bracket **0 ambiguous**，变异恢复旧拒绝后 ambiguous 0→38,936 且 bracket 数逐字节不变；`CA02B-ENTITY-INTERP=PASS series=4222 dormant=1299 parent=0 check=PASS`，槽位读数 `brackets=528 resolved=33 multi_lifetime=507 recycled_resolved=12 no_lifetime=495 ambiguous=0`。报告 `docs/reports/S18-1-ENTITY-INTERP-LIFETIME-2026-12-08.md` |
+| §19.2 | 狙击手开镜（deployed）攻击族 | **已实现 2026-12-08**（commit `596996ac`，已合入 `b9317b19`），详见 §19.1d |
+| §19-7 | 动态 brush 角度错位 | **已修复 2026-12-08**（commit `74be59fe`+`40db6ac8`，已合入 `283f2ecb`），详见 §27.1 第 3 条 |
 
 ### 26.2 已核实根因、建议优先派工（按性价比排序）
 
 | 优先级 | 来源 | 问题 | 为什么排在前面 |
 |---|---|---|---|
-| P0-1 | §18.1 | POV几乎不能看（人物不动、突然闪现） | 根因100%确认：`--entity-interp`默认关，开关已存在、功能已写好，**只需翻默认值**+三件套重钉，性价比最高 |
-| P1-1 | §19 | 蹲姿瞄准/开火动作叠加导致人物扭曲 | 根因确认：手势层攻击覆盖动作不检查蹲姿，需要给这个覆盖层加互斥判断，参照已有的aim additive层抑制写法 |
+| ~~P0-1~~ | §18.1 | POV几乎不能看（人物不动、突然闪现） | **已完成 2026-12-08（`f64f5f3e`）。**本行原判断有误：交互播放路径自 `f37ff5c6` 起已默认开插值，真缺陷是回收槽位的多生命周期被一律判 ambiguous，见 26.1 表 |
+| ~~P1-1~~ | §19 | 蹲姿瞄准/开火动作叠加导致人物扭曲 | **已完成**：`05baae50`（合入 `02d2d9fe`）修蹲姿取档、w5-stance 补蹲姿装填并加 PREFIRE stance 守卫，`596996ac` 补开镜族 |
+| ~~P1-2~~ | §19 | Heavy机枪windup第三人称不显示 | **已完成**（`fe7f6862`，w9/task-8）：`FxMinigun` 读 `m_iWeaponState==AC_STATE_STARTFIRING`，`GameplayFxReading::miniguns`/`minigunWindups`/`FxPlayer::minigunWindup` 落地 + selftest。**残余未定**：可见性未验（见 `S19.3-HEAVY-WINDUP-CLOSURE-2026-12-07.md`） |
 | P1-2 | §19 | Heavy机枪windup第三人称不显示 | `GestureContext.minigun`字段从未赋值，纯死代码；需要接`m_iWeaponState==1`判断，工作量中等 |
 | P1-3 | §19 | 天空盒默认关闭+snakewater实测0三角形 | 开关层面简单（翻默认值），但cluster裁剪在已知地图上产出0个三角形这个几何bug需要先修，工作量中等偏大 |
 | P1-4 | §20 | UI窗口边缘拖拽分栏 | 复用`logstf_panel.cpp`现成机制，接到工作区右侧面板左边缘，工作量小 |
 | P2-1 | §18.2 | 声音不管多远都很大 | 机制找到（`audio_player.cpp:498`听者位置无效时直接返回满音量），但"什么场景会判定失效"需要F本机抓trace确认 |
-| P2-2 | §21 | 小地图黑边+打开时全屏高斯模糊 | 黑边是设计决定、模糊是全新渲染基础设施，建议合并一次实现；工作量中等偏大（需要新增后处理pass） |
+| ~~P2-2~~ | §21 | 小地图黑边+打开时全屏高斯模糊 | **已完成**（`920c851d` / task-6）：cover fit 去黑边 + `TF2_BLUR_MINIMAP` 门控后处理。`MINIMAP-BLUR=PASS checks=9 failed=0`（`HF wide on=0.6896 off=2.6650 drop=74.1%`、`HF strip drop=100.0%`、`HUD panel=1092,12,160,160 equal_bad=0`） |
 
 ### 26.3 需要本机实测才能从"疑似"确诊的（优先分配给F，成本相对低）
 
@@ -889,6 +893,41 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 | §18.4 | 对局数据面板需求 | 已存在的"数据·F8"是同窗口覆盖层，不是弹出新窗口；logs.tf面板是完全不同的、需要联网的功能，两者不要混淆（§22已经把"工作区内覆盖层"这部分需求做完，"弹出独立窗口"如果仍需要是一个新的小UI任务） |
 
 ### 26.6 本节不覆盖的项
+
+## 27. 12-08 收口状态（lead，凌晨至午前）
+
+> 本节回答一个问题：§26 排期表里那些项，今天到底落地了多少。每一项都带提交号和可复核的门禁读数；没有读数的不算完成。
+
+### 27.1 今天已交付并已合入 `task/merge-all`
+
+合入链：`220e1f29`（证据再钉）→ `e919203e`（interp）→ `b9317b19`（aim）→ `283f2ecb`（dynamic brush）→ `5cb306f6`（证据再钉）。
+
+| # | 项 | 提交 | 验收读数 |
+|---|---|---|---|
+| 1 | §18.1 POV 插值（task-14） | `ba53ff83`+`f64f5f3e` | `CA02B-ENTITY-INTERP=PASS series=4222 dormant=1299 parent=0`；`S18-WINDOW=PASS`，ON 62,004 bracket 中 0 ambiguous，变异后 38,936 ambiguous 且 bracket 数不变 |
+| 2 | §19.2 狙击手开镜攻击族（task-15） | `596996ac` | `A12-GESTURE-SELFTEST=PASS` 138 条（+58）；`A12-GESTURE-LAYER=PASS` 9 变异全红、alpha/beta pin 逐字节不变；F 段在产品 exe 上取得 3 条 deployed + 同 trace 4 条未开镜对照 |
+| 3 | §19-7 动态 brush 旋转（task-18） | `74be59fe`+`40db6ac8` | `DYNAMIC-BRUSH-ROTATION=PASS checks=40 failures=0`；帧对实测 prefix 偏移 (−46.08,−64.03,+8.08)（64.2 半长在 Y = 躺倒）vs postfix (−46.08,+4.24,−67.01)（64.2 在 Z = 竖立），corner-fit 分离 55.9/58.2 地图单位 |
+| 4 | §20b Spy 隐身 | `a58756ff`（诊断，未实现） | **SCHEDULE-BLOCKED**：netvar 读得到但语料恒 `m_flCloakMeter=100.0`/`m_nPlayerCond=0`，`TF_COND_STEALTHED` 在 `SPY-OFFHAND-2026-12-06.md:277` 已实证零出现 ⇒ 无 ON 态样本可验收 |
+| 5 | §17.3b HUD 读错实体 | `90b1bb35`（诊断） | verdict (c)：`hudTargetEntity` 位姿取自 POV 眼实体、身份取自导演机目标实体，三条不一致配置同根因。修复进行中（task-19） |
+
+### 27.2 今天验出的、之前被误判的事实
+
+1. **§18.1 不是"翻默认值"**。§26.2 P0-1 写的"只需翻默认值"是错的：`native/src/main.cpp:8293-8300` 自 `f37ff5c6` 起就有 `const bool defaultPlayerInterp = interactivePlayback && !g_cliEntityInterpSpecified;`，交互播放早已默认开插值。真缺陷在 `native/src/main_entity_snapshot.cpp:7-41`：把槽位的**全部生命周期**递给插值器，后者在 `size()!=1` 时拒绝 ⇒ 被回收复用的槽位保留原始快照位姿，这才是"卡住再跳"。
+2. **`ca02b` 的自检臂从 `3140896e` 起就没生效过**（`ba53ff83`）。原因是 `grep -qx 'SELF-TEST OK: ...'` 对 CRLF 文件永不匹配，所以那 146 条 pin 是"写下来但没人执行"的数字。修 CRLF 后 pin 才真正执行，随后按新代码重钉为 148/4222/1299/0。
+3. **`ca02b` 门没有默认二进制路径**。它要求显式 `--exe/--exe-sha/--probe/--probe-sha/--interp-probe/--interp-probe-sha`（`ca02b-entity-interp-check.sh:37-49`），裸跑会 `rc=2 reason=exe-unverified`。合并树里第一次跑出 `check=PASS` 但整体 FAIL 是 **probe 二进制没重建**（旧 probe 只报 146 条），不是代码问题。
+4. **`TF2_NATIVE_TRACE` 必须是 Windows 路径**（r6-brush 抓帧时踩到）。`native/src/main_trace.cpp:93` 把值直接拷进宽缓冲、不做 MSYS→Windows 转换，所以 `/d/...` 会让 trace 通道**静默地什么也不打开**，进程 rc=0 却没有 trace 文件。用 `cygpath -m` 转换，并把"缺 trace"当硬失败。
+5. **task-11 的"heavy 从未被画"是错的**。`evidence/outline/on.trace` 里 `models/player/heavy.mdl` 出现 34 次，9 个职业模型全在（soldier=57 sniper=37 demo=37 medic=37 heavy=34 scout=31 spy=31 engineer=19 pyro=7）。旧 argv 下的 `poseWorld=3 poseBind=12` 是调用伪影，修正 argv 后 `submitted=15 silhouettes=6 poseWorld=15 poseBind=0`、bodyless=0。残余 `classFallback=14` 是设计（demo 网络态对玩家身体没有 `m_nModelIndex`），`mismatched=0` 说明映射正确。
+
+### 27.3 仍然开着的
+
+| 项 | 状态 | 卡在哪 |
+|---|---|---|
+| §17.3b 修复（task-19） | 进行中 | r7-hud 在 t130-hud 修 `hudTargetEntity`，要保证已工作的配置（工作台/全屏 FirstPerson POV、STV、手动跟随、chase+STV）不动 |
+| §20b Spy 隐身实现 | BLOCKED | 缺 ON 态样本 + 缺 `CalcPlayerCloakAlpha` 的 `[S]` 出处；渲染侧 alpha 通道本身已通（`native_renderer_entity.cpp:1024` 的 `translucent` 只看材质不看实例，最小改动 4 处 CPU 侧） |
+| §19.3 windup 可见性 | 未验 | `base_windup_spec == patched_windup_spec = 27ead0aa…` 说明姿态确实变了，但没人确认它在画面上看得见 |
+| §20 UI 拖拽分栏 | 未派 | 机制在 `logstf_panel.cpp:276-316` 现成，接到工作区右侧面板左边缘 |
+| `verify-all.sh` / `verify-release.sh` | 未跑 | 全链成本小时级，只在合并前跑一次；本轮 12 门 + 合并后 3 门已过 |
+
 
 §25.4/25.7/25.8已有的task-11/12/13（entity提交/网格表OOM/viewmodel不绘制）和skinned顶点盒决策（已裁决选项A，待派工）不在本节重复，按§25原有优先级执行；§16（UI方案乙Direct2D自绘）、§15（文档治理）、§23（提交颗粒度规则）同样不在本节范围，各自独立跟踪。
 
