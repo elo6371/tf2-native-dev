@@ -60,6 +60,15 @@ constexpr std::int32_t kFxTeamRed = 2;
 constexpr std::int32_t kFxTeamBlue = 3;
 
 // The condition bits this module reads when asked to (see the header note).
+// §19.2 (2026-12-08): TF_COND_ZOOMED is the sniper scope bit and the only
+// condition that changes WHICH clip a body plays, which is why it lives here
+// rather than only in the demo-visibility capture. [S]
+// tf_shareddefs.h:694-698 -- ETFCond declares TF_COND_AIMING = 0 and then
+// TF_COND_ZOOMED, so the index is 1; [S] tf_playeranimstate.cpp:920-935 -- while
+// this bit is set a sniper rifle restarts the attack gesture with the DEPLOYED
+// variant. The demo-visibility reader already uses the same index
+// (native/src/demo_header_entity.cpp:739 constexpr kZoomed = 1 << 1).
+constexpr std::uint32_t kFxCondZoomed = 1;
 constexpr std::uint32_t kFxCondInvulnerable = 5;
 constexpr std::uint32_t kFxCondInvulnerableWearingOff = 8;
 constexpr std::uint32_t kFxCondCritBoosted = 11;

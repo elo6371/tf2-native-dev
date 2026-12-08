@@ -239,6 +239,20 @@ struct GestureContext {
     if (ducked) return GestureStance::Crouch;
     return GestureStance::Stand;
   }
+
+  // §19.2 (2026-12-08): the aimed ("deployed") clip family, and the ONLY
+  // reason it exists. [S] tf_playeranimstate.cpp:920-935 -- while
+  // TF_COND_ZOOMED is set a sniper rifle restarts the attack gesture with
+  // ACT_MP_ATTACK_STAND_PRIMARYFIRE_DEPLOYED (or ..._CROUCH_... when ducked) and
+  // holds the deployed pose for two seconds; the ideal-activity side
+  // (:1213-1227) reads the same pair of states. Source spells the family as the
+  // conjunction of two independent readings -- a sniper rifle AND the zoom bit
+  // -- and so does this. Source's Idle-side reader is m_Shared.IsAiming() rather
+  // than the condition bit (tf_player_shared.cpp:7705); this tree has no aiming
+  // flag on the wire and the demos put the zoom state on TF_COND_ZOOMED instead
+  // (native/src/demo_header_entity.cpp:739), so the condition bit is the
+  // reading used here -- documented, not assumed identical to Source's flag.
+  bool deployed() const { return sniperRifle && zoomed; }
 };
 
 enum class GestureRoute : int {

@@ -218,7 +218,14 @@ m7=$(mutate_and_run prefire_stance 's#  return crouched ? crouching : standing;#
 # assertion ("a body that is not winding up is a no-op") goes red; the mutated body
 # stays reachable and still references both parameters (/W4 /WX).
 m8=$(mutate_and_run windup_gate 's#  if (!context.minigun) return outcome;#  if (!context.minigun \&\& clip.durationTicks < 0) return outcome;#' "$HEADER")
-for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4" "crouch_score:$m5" "crouch_filter:$m6" "prefire_stance:$m7" "windup_gate:$m8"; do
+# M9 (§19.2): the deployed term is inverted, so a zoomed sniper's standing
+# deployed row drops below its plain standing clip and the pick falls back to a
+# row that is not the aimed one. The selftest's "standing deployed pick is the
+# standing deployed row" assertion is the one that goes red; the plain (deployed
+# == false) picks are unaffected because the term only runs on that flag.
+# The mutated line keeps both the label and the score in use (/W4 /WX).
+m9=$(mutate_and_run deployed_score 's/if (sequenceLabelHasToken(label, "deployed")) score += 80;/if (sequenceLabelHasToken(label, "deployed")) score -= 80;/' "$MATCH_HEADER")
+for pair in "flinch_head:$m1" "autokill:$m2" "flinch_block:$m3" "no_clip:$m4" "crouch_score:$m5" "crouch_filter:$m6" "prefire_stance:$m7" "windup_gate:$m8" "deployed_score:$m9"; do
   name=${pair%%:*}; rc=${pair#*:}
   # A build failure is not a red reading: mutate_and_run returns 2 (and writes
   # its note to stderr), so only a numeric rc that is neither 0 nor 2 counts.
@@ -356,6 +363,73 @@ else
     else
       say_fail "D trace audit failed (offGesture=${off_gesture_rows:-0} plainGesture=${plain_gesture_rows:-0})"
     fi
+  fi
+fi
+
+# F (§19.2, 2026-12-08): the deployed family has to FIRE on a real recording,
+# not only on a synthetic pool. The snakewater pin demo carries no zoomed
+# sniper, so every earlier arm reported deployed=0 and the ON trigger of the
+# new family was unproven (grep 'deployed=1' over the whole evidence directory
+# returned 0 rows). pl_upward_f12 carries two snipers whose TF_COND_ZOOMED bit
+# rises and falls, so the switch can be read where it fires. The demo and the
+# tick are named here, not hidden in a default.
+ZOOM_DEMO=${A12_ZOOM_DEMO:-D:/TF2_Demo_Player/testdata/demos/a9630c6557468b24f0b8c2e7dab38ed8_match-20261030-2145-pl_upward_f12.dem}
+ZOOM_TICK=${A12_ZOOM_TICK:-14153}
+if [ "$SKIP_PINS" = "1" ]; then
+  echo "=== F: SKIPPED (A12_SKIP_PINS=1) ==="
+elif [ ! -e "$PRODUCT" ]; then
+  echo "=== F: SKIPPED (no product exe at $PRODUCT) ==="
+elif [ ! -e "$ZOOM_DEMO" ]; then
+  echo "=== F: SKIPPED (no demo at $ZOOM_DEMO) ==="
+else
+  echo "=== F: the deployed family fires on a real recording ==="
+  zoom_trace="$OUT/zoom.trace" zoom_bmp="$OUT/zoom.bmp" zoom_log="$OUT/zoom.log"
+  rm -f "$zoom_trace" "$zoom_bmp" "$zoom_log"
+  zoom_settings="$OUT/zoom.settings.ini" zoom_ui="$OUT/zoom.ui.ini"
+  cp "$(iso_fixture_settings)" "$zoom_settings" || exit 1
+  : > "$zoom_ui"
+  TF2_NATIVE_TRACE=$(cygpath -w "$zoom_trace") timeout "$TIMEOUT" "$PRODUCT" \
+    --window-size 1280x720 --quality standard \
+    --tf-root "$TF" --hidden-window --audio-disabled \
+    --settings-file "$zoom_settings" --ui-settings-file "$zoom_ui" \
+    --demo "$ZOOM_DEMO" --capture-tick "$ZOOM_TICK" --playback-speed 8 \
+    --capture-frame "$(cygpath -w "$zoom_bmp")" > "$zoom_log" 2>&1
+  zoom_rc=$?
+  if [ "$zoom_rc" -ne 0 ] || ! guard_ok "$zoom_bmp"; then
+    say_fail "F the zoom capture did not produce a valid frame (rc=$zoom_rc bmp=$(sha_of "$zoom_bmp"))"
+  else
+    say_ok "F the zoom capture produced a valid frame ($(sha_of "$zoom_bmp"))"
+  fi
+  # The reading: a zoomed sniper ATTACK_PRIMARY, the deployed rule, and the
+  # deployed CLIP the state machine actually handed to the slot. The clip is the
+  # assertion that matters -- a rule name that routed to AttackStand_PRIMARY
+  # would print the same rule and prove nothing about what is drawn.
+  zoom_deployed=$(grep -ac 'event=ATTACK_PRIMARY rule=tf-primary-sniper-deployed zoomed=1 sniper=1 deployed=1 weapon=CTFSniperRifle' "$zoom_trace" 2>/dev/null || true)
+  zoom_clip=$(grep -ac 'rule=tf-primary-sniper-deployed .*seqLabel=attackstand_Primary_deployed_fire' "$zoom_trace" 2>/dev/null || true)
+  zoom_plain=$(grep -ac 'event=ATTACK_PRIMARY rule=attack-primary .*deployed=0 weapon=CTFSniperRifle' "$zoom_trace" 2>/dev/null || true)
+  if [ "${zoom_deployed:-0}" -gt 0 ]; then
+    say_ok "F a zoomed sniper primary fired the deployed rule (${zoom_deployed} events)"
+  else
+    say_fail "F no zoomed sniper primary fired the deployed rule (count=${zoom_deployed:-0}; reading is UNPROVEN on this demo)"
+  fi
+  if [ "${zoom_clip:-0}" -gt 0 ]; then
+    say_ok "F the deployed rule resolved to the deployed clip attackstand_Primary_deployed_fire (${zoom_clip} events)"
+  else
+    say_fail "F the deployed rule did not resolve to the deployed clip (count=${zoom_clip:-0})"
+  fi
+  # Contrast: the SAME capture has the unzoomed sniper firing the plain rule and
+  # the plain clip. Without this pair a run where the deployed branch fired on
+  # every sniper attack would read exactly the same on the two lines above.
+  if [ "${zoom_plain:-0}" -gt 0 ]; then
+    say_ok "F the same capture has unzoomed sniper primaries on the plain rule (${zoom_plain} events)"
+  else
+    say_fail "F the same capture has no unzoomed sniper primary as a contrast (${zoom_plain:-0})"
+  fi
+  if [ "${zoom_plain:-0}" -gt 0 ] \
+      && grep -aq 'rule=attack-primary .*seqLabel=AttackStand_PRIMARY' "$zoom_trace"; then
+    say_ok "F the plain rule resolves to the plain clip AttackStand_PRIMARY"
+  else
+    say_fail "F the plain sniper primary did not resolve to AttackStand_PRIMARY"
   fi
 fi
 
