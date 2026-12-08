@@ -447,6 +447,8 @@ struct PlayerStanceSample {
   std::int32_t lifetime = -1;
   bool known = false;
   bool crouched = false;
+  float eyeOffsetZ = 0.0f;
+  std::int32_t eyeOffsetTick = -1;
 };
 
 struct ViewModelSequenceSample {

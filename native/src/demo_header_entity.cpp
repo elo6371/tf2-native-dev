@@ -690,7 +690,7 @@ void capturePlayerStance(DemoNetworkSummary& summary, std::int32_t tick,
         return;
       }
       if (last.lifetime == sample.lifetime && last.known == sample.known
-          && last.crouched == sample.crouched) return;
+          && last.crouched == sample.crouched && last.eyeOffsetZ == sample.eyeOffsetZ) return;
     }
     constexpr std::size_t maxRows = 131072;
     if (summary.playerStanceRows >= maxRows) {
@@ -723,7 +723,7 @@ void capturePlayerStance(DemoNetworkSummary& summary, std::int32_t tick,
             if (change.propIndex >= table->flattenedProps.size()) return true;
             const auto& name = table->flattenedProps[change.propIndex].name;
             return name == "m_fFlags" || name == "m_bDucked" || name == "m_bDucking"
-                || name == "m_flDucktime";
+                || name == "m_flDucktime" || name == "m_vecViewOffset[2]";
           })) continue;
     }
     auto& rows = summary.playerStance[slot];
@@ -734,7 +734,18 @@ void capturePlayerStance(DemoNetworkSummary& summary, std::int32_t tick,
       || (fields.hasDucktime && fields.ducktime > 0.0f);
     const std::int32_t lifetime = rows.empty() || rows.back().lifetime < 0
       || event.fullState || reset ? tick : rows.back().lifetime;
-    append(rows, {tick, lifetime, known, crouched});
+    const auto* eyeOffset = findPropertyCandidate(state, "m_vecViewOffset[2]");
+    float height = 0.0f;
+    std::int32_t heightTick = -1;
+    if (eyeOffset) {
+      const float z = eyeOffset->type == SendPropType::Int
+        ? static_cast<float>(eyeOffset->intValue) : eyeOffset->x;
+      if (std::isfinite(z) && z > 0.0f && z <= 300.0f) {
+        height = z;
+        heightTick = eyeOffset->lastWriteTick;
+      }
+    }
+    append(rows, {tick, lifetime, known, crouched, height, heightTick});
   }
 }
 
@@ -819,7 +830,7 @@ const PlayerStanceSample* queryPlayerStance(const DemoNetworkSummary& summary,
       [](std::int32_t tick, const PlayerStanceSample& row) { return tick < row.tick; });
   if (after == rows.begin()) return nullptr;
   const auto& row = *std::prev(after);
-  return row.known && row.lifetime >= 0 && row.lifetime <= snapshotTick ? &row : nullptr;
+  return row.lifetime >= 0 && row.lifetime <= snapshotTick ? &row : nullptr;
 }
 
 bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t packetTick) {

@@ -3175,8 +3175,10 @@ int main(int argc, char** argv) {
         const auto* row = propsAtEntity >= 0 && propsAtEntity <= 65535
           ? tf2::native::queryPlayerStance(summary, static_cast<std::uint16_t>(propsAtEntity), resolved, tick)
           : nullptr;
-        std::fprintf(stderr, "stance tick=%d snapshot=%d change=%d crouched=%d\n",
-          tick, resolved, row ? row->tick : -1, row ? static_cast<int>(row->crouched) : -1);
+        std::fprintf(stderr, "stance tick=%d snapshot=%d change=%d crouched=%d eyeOffset=%.4f eyeTick=%d\n",
+          tick, resolved, row ? row->tick : -1,
+          row && row->known ? static_cast<int>(row->crouched) : -1,
+          row ? static_cast<double>(row->eyeOffsetZ) : 0.0, row ? row->eyeOffsetTick : -1);
       }
       std::fprintf(stderr, "stance rows=%zu limitTick=%d\n", summary.playerStanceRows, summary.playerStanceLimitTick);
     }

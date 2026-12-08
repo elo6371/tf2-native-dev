@@ -1329,6 +1329,17 @@ PovEye g_scenePovEye;
 // the scene had no server tick and no snapshot was queried. Declared next to
 // g_scenePovEye because both are "what the last scene tick resolved".
 std::int32_t g_sceneResolvedServerTick = -1;
+std::int32_t g_sceneRequestedServerTick = -1;
+
+EyeOffsetReading readFollowEyeOffset(const tf2::native::EntityState& state,
+    const tf2::native::DemoNetworkSummary& summary, std::uint16_t entity) {
+  const auto* sample = tf2::native::queryPlayerStance(
+    summary, entity, g_sceneResolvedServerTick, g_sceneRequestedServerTick);
+  if (sample && sample->eyeOffsetTick > g_sceneResolvedServerTick && sample->eyeOffsetZ > 0.0f) {
+    return {true, sample->eyeOffsetZ, sample->eyeOffsetTick, "recorded-stance"};
+  }
+  return readEyeOffsetZ(state);
+}
 
 // N12-B: the eye height the relay lifts a followed player by, and where that
 // number came from.
@@ -1381,7 +1392,8 @@ struct RelayEye {
 RelayEye resolveRelayEye(const tf2::native::EntityState& row,
                          const tf2::native::CameraTickSample* cameraRow,
                          const CameraEyeRow& lookup,
-                         const char* rowReject) {
+                         const char* rowReject,
+                         const EyeOffsetReading& snapshotOffset) {
   RelayEye out;
   out.requestedTick = lookup.requestedTick;
   out.rowReject = rowReject;
@@ -1436,14 +1448,14 @@ RelayEye resolveRelayEye(const tf2::native::EntityState& row,
       return out;
     }
   }
-  const EyeOffsetReading offset = readEyeOffsetZ(row);
+  const auto& offset = snapshotOffset;
   out.offsetTick = offset.lastWriteTick;
   if (!offset.hasValue) {
     out.reason = offset.reason;
     return out;
   }
   out.offsetZ = offset.z;
-  out.source = "netprop";
+  out.source = offset.lastWriteTick > g_sceneResolvedServerTick ? "recorded-stance" : "netprop";
   out.reason = "applied";
   return out;
 }
@@ -1568,7 +1580,8 @@ bool placeSpectatorView(tf2::native::Renderer& renderer,
     angles[0] = transform.angles[0];
     angles[1] = transform.angles[1];
   }
-  const RelayEye relayEye = resolveRelayEye(row, cameraRow, cameraLookup, cameraReject);
+  const RelayEye relayEye = resolveRelayEye(row, cameraRow, cameraLookup, cameraReject,
+    cameraRow ? EyeOffsetReading{} : readFollowEyeOffset(row, summary, static_cast<std::uint16_t>(targetIndex)));
   g_sceneRelayEye = relayEye;
   float forward[3] = {0.0f, 0.0f, 0.0f};
   tf2::native::demoViewForward(angles[0], angles[1], forward);
@@ -1617,9 +1630,11 @@ bool placeSpectatorView(tf2::native::Renderer& renderer,
     // difference is "how old was the height I just used", which is exactly the
     // question a crouch-stand flick raises and the oracle's prop_tick column
     // cannot answer on its own (different tick space).
+    const std::int32_t offsetBaseTick = g_sceneRelayEye.offsetTick > g_sceneResolvedServerTick
+      ? g_sceneRequestedServerTick : g_sceneResolvedServerTick;
     const std::int32_t offsetAge =
-      (g_sceneResolvedServerTick >= 0 && g_sceneRelayEye.offsetTick >= 0)
-        ? g_sceneResolvedServerTick - g_sceneRelayEye.offsetTick
+      (offsetBaseTick >= 0 && g_sceneRelayEye.offsetTick >= 0)
+        ? offsetBaseTick - g_sceneRelayEye.offsetTick
         : -1;
     traceFmt("spectate: camera relay target=%d eye=%.1f,%.1f,%.1f pitch=%.2f yaw=%.2f behind=%.0f offsetZ=%.4f offsetSrc=%s offsetTick=%d offsetAge=%d life=%d obs=%d reason=%s",
       static_cast<int>(targetIndex), eye[0], eye[1], eye[2], angles[0],
@@ -17145,6 +17160,7 @@ bool outlineVertexExtent = false;
           entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Available
           || entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Checkpoint;
       g_sceneResolvedServerTick = sceneTickResolved ? resolvedSceneTick : -1;
+      g_sceneRequestedServerTick = sceneTickKnown ? sceneTick : -1;
       const auto playerVisibilityAtTick = [&](std::uint16_t entity) {
         const auto limit = demoNetworkSummary.playerVisibilityLimitTick;
         if (!sceneTickKnown || (limit >= 0 && sceneTick >= limit)) {
@@ -17647,7 +17663,9 @@ bool outlineVertexExtent = false;
             // No renderer call and no global camera write: this differs from
             // placeSpectatorView() only by its side effects.
             const RelayEye stvRelayEye = resolveRelayEye(
-              stvRow, stvCameraRow, stvLookup, stvReject);
+              stvRow, stvCameraRow, stvLookup, stvReject,
+              stvCameraRow ? EyeOffsetReading{} : readFollowEyeOffset(
+                stvRow, demoNetworkSummary, static_cast<std::uint16_t>(stvTarget)));
             stvChaseEye[0] = stvOrigin[0];
             stvChaseEye[1] = stvOrigin[1];
             stvChaseEye[2] = stvOrigin[2] + stvRelayEye.offsetZ;
@@ -19693,8 +19711,9 @@ bool outlineVertexExtent = false;
                 ? tf2::native::queryPlayerStance(demoNetworkSummary, instance.entityIndex,
                                                  resolvedSceneTick, sceneTick)
                 : nullptr;
-              const bool crouched = recordedStance ? recordedStance->crouched : (duckFlags || duckFields);
-              const char* crouchReason = recordedStance ? "recorded-stance"
+              const bool stanceKnown = recordedStance && recordedStance->known;
+              const bool crouched = stanceKnown ? recordedStance->crouched : (duckFlags || duckFields);
+              const char* crouchReason = stanceKnown ? "recorded-stance"
                 : (duckFlags ? "flags-duck" : "duck-fields");
               const auto gaitSequence = crouched && alive ? choice.crouchMoving : choice.moving;
               tf2::native::SourceMoveBlend authoredMove;
@@ -23514,7 +23533,8 @@ bool outlineVertexExtent = false;
           currentEntityStates[static_cast<std::size_t>(pane1Target)];
         const tf2::native::ModelInstanceTransform pane1Transform =
           tf2::native::EntityModelResolver::extractTransform(pane1Row);
-        const EyeOffsetReading pane1Offset = readEyeOffsetZ(pane1Row);
+        const EyeOffsetReading pane1Offset = readFollowEyeOffset(
+          pane1Row, demoNetworkSummary, static_cast<std::uint16_t>(pane1Target));
         if (pane1Transform.hasOrigin && pane1Transform.hasAngles && pane1Offset.hasValue) {
           float pane1Forward[3] = {0.0f, 0.0f, 0.0f};
           tf2::native::demoViewForward(pane1Transform.angles[0], pane1Transform.angles[1],
@@ -23528,6 +23548,11 @@ bool outlineVertexExtent = false;
             renderer.setPaneCameraDemoViewWorld(1u, pane1Eye[0], pane1Eye[1], pane1Eye[2],
               pane1Transform.angles[0], pane1Transform.angles[1]);
             pane1Source = "follow";
+            if (pane1Offset.lastWriteTick > g_sceneResolvedServerTick) {
+              traceFmt("pane1: recorded eye offset target=%d scene=%d snapshot=%d offsetZ=%.4f offsetTick=%d",
+                pane1Target, g_sceneRequestedServerTick, g_sceneResolvedServerTick,
+                pane1Offset.z, pane1Offset.lastWriteTick);
+            }
             pane1SourceCode = 1;
             pane1Placed = true;
           }
