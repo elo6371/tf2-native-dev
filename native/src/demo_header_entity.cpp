@@ -411,6 +411,11 @@ void thinHistoryArchive(std::vector<EntityHistoryCheckpoint>& archive, std::size
 
 void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool isDelta,
                          std::int32_t deltaFrom, std::vector<EntityHistoryEvent>&& events) {
+  // T-28: every packet that reaches the decoder moves the stream's high-water mark,
+  // including the ones this function is about to refuse (a delta during a gap is
+  // still a tick the demo contains). The query path needs it to tell "past the end
+  // of the recording" from "inside it but between retained snapshots".
+  if (tick > summary.entityHistoryLastTick) summary.entityHistoryLastTick = tick;
   const std::size_t maxEvents = std::max<std::size_t>(1, summary.entityHistoryLimits.maxEvents);
   const std::size_t maxCheckpoints = std::max<std::size_t>(1, summary.entityHistoryLimits.maxCheckpoints);
   const std::size_t stride = std::max<std::size_t>(1, summary.entityHistoryLimits.checkpointStride);
@@ -1327,7 +1332,12 @@ EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
   } else {
     states = base.states;
   }
-  if (resolvedTick) *resolvedTick = tick;  // replayed through `tick` exactly
+  // Replayed through `tick` exactly -- unless `tick` is past the last packet the
+  // demo records. There is no packet left to apply, so the newest state available
+  // IS the stream's high-water mark and that is what the answer must name.
+  const bool pastLastRecordedTick =
+      summary.entityHistoryLastTick >= 0 && tick > summary.entityHistoryLastTick;
+  if (resolvedTick) *resolvedTick = pastLastRecordedTick ? summary.entityHistoryLastTick : tick;
   if (dormantByIndex) {
     *dormantByIndex = base.dormantByIndex;
     if (dormantByIndex->size() < 2048u) dormantByIndex->resize(2048u, 0u);
@@ -1380,7 +1390,14 @@ EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
       }
     }
   }
-  return EntitySnapshotQueryStatus::Available;
+  // T-28: "nothing left to apply" is not "exact at the requested tick". Returning
+  // Available here was the past-the-end lie: the state above is the state at
+  // entityHistoryLastTick, yet the caller was told resolved == requested, so a
+  // snapshot 15-42 s stale reported offsetAge 0 and every freshness check passed.
+  // Checkpoint carries the tick the state really came from, which turns staleness
+  // into a reading instead of an assumption.
+  return pastLastRecordedTick ? EntitySnapshotQueryStatus::Checkpoint
+                              : EntitySnapshotQueryStatus::Available;
 }
 
 bool findEntitySnapshotAtOrBeforeTick(const DemoNetworkSummary& summary, std::int32_t tick,

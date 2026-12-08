@@ -1178,6 +1178,14 @@ struct DemoNetworkSummary {
   std::vector<EntityHistoryPacket> entityHistoryPackets;
   std::size_t entityHistoryDroppedPackets = 0;
   std::size_t entityHistoryDeltaBaseMisses = 0;
+  // T-28: the highest packet tick the entity stream ever recorded, independent of
+  // how much of that stream is still retained. A query for a tick above this one
+  // cannot come from the requested tick at all: the newest state the demo carries
+  // IS this tick. Without this the live branch replayed zero packets, wrote
+  // resolvedTick = tick anyway and returned Available, i.e. it reported freshness
+  // it did not have (offsetAge pinned at 0 no matter how far past the end the
+  // request was). -1 means "no packet seen yet" and disables the check.
+  std::int32_t entityHistoryLastTick = -1;
   bool entityHistoryHasGap = false;
   std::int32_t entityHistoryGapTick = 0;
   std::vector<EntityHistoryCheckpoint> entityHistoryArchive;
