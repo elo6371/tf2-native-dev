@@ -33,6 +33,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -632,6 +633,7 @@ struct WorldVisClipRequest {
   // the camera's cluster hides nothing rather than guessing.
   int cameraCluster = -1;
   float minimumKeptRatio = 0.0f;
+  std::optional<int> secondaryCameraCluster;
 };
 
 struct WorldVisClipReading {

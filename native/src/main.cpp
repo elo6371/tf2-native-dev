@@ -14480,13 +14480,13 @@ bool outlineVertexExtent = false;
   renderer.clearLastError();
   std::vector<std::size_t> worldVisKeptIndices;
   StaticPropVisibility staticPropVisibility(displayMap);
-  int worldVisAppliedCluster = -2;
+  std::array<int, 2> worldVisAppliedClusters{-2, -2};
   bool worldDrawTraceEmitted = false;
   const auto applyWorldVisClip = [&]() {
     applyDiagnosticView(renderer);
     updateWorldVisibility(renderer, displayMap,
-      !worldVisClipGiven || worldVisClipRequested, worldVisCameraEye,
-      worldVisAppliedCluster, worldVisKeptIndices);
+      !worldVisClipGiven || worldVisClipRequested, g_paneSplit, worldVisCameraEye,
+      worldVisAppliedClusters, worldVisKeptIndices);
   };
   // Both of the readings below are taken from flags the draw calls set inside
   // themselves, so the only honest moment to read them is after a frame has
@@ -24105,7 +24105,7 @@ bool outlineVertexExtent = false;
         renderer.shutdown();
         resetAttachMeshes();
         asyncAttach.readyPayloads.clear();
-        worldVisAppliedCluster = -2;
+        worldVisAppliedClusters = {-2, -2};
         if (!renderer.initialize(window) || !reloadGpuResources()) {
           PostQuitMessage(2);
         }

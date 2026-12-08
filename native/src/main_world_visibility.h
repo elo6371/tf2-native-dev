@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <vector>
 
@@ -10,7 +11,7 @@ class Renderer;
 namespace main_internal {
 
 void updateWorldVisibility(Renderer& renderer, const BspMap& map,
-    bool enabled, float (&eye)[3], int& appliedCluster,
+    bool enabled, bool split, float (&eye)[3], std::array<int, 2>& appliedClusters,
     std::vector<std::size_t>& keptTriangles);
 
 }  // namespace main_internal

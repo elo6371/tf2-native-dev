@@ -1635,6 +1635,7 @@ public:
   // The bookmark store keeps the box-space focus; a gate that wants to say "the
   // camera is where the demo eye is" needs the map-space answer.
   bool cameraEyeMapWorld(float& x, float& y, float& z) const;
+  bool secondaryPaneEyeMapWorld(float (&eye)[3]) const;
   bool cameraPoseMapWorld(float (&eye)[3], float& pitch, float& yaw) const;
   bool draw(float clearRed, float clearGreen, float clearBlue);
   bool draw(float clearRed, float clearGreen, float clearBlue, const RECT* viewport);

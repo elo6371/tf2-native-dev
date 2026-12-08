@@ -228,6 +228,23 @@ bool Renderer::cameraEyeMapWorld(float& x, float& y, float& z) const {
   return std::isfinite(x) && std::isfinite(y) && std::isfinite(z);
 }
 
+bool Renderer::secondaryPaneEyeMapWorld(float (&eye)[3]) const {
+  if (!std::isfinite(worldHorizontalScale_) || worldHorizontalScale_ <= 0.0f) return false;
+  const auto& camera = paneCameras_[1];
+  if (camera.demoView) {
+    std::copy(camera.demoEye, camera.demoEye + 3, eye);
+  } else {
+    const float horizontal = std::cos(camera.orbitPitch) * camera.orbitDistance;
+    eye[0] = (camera.focusValid ? camera.focus[0] : 0.0f) + std::cos(camera.orbitYaw) * horizontal;
+    eye[1] = (camera.focusValid ? camera.focus[1] : 0.0f) + std::sin(camera.orbitYaw) * horizontal;
+    eye[2] = (camera.focusValid ? camera.focus[2] : 0.5f) + std::sin(camera.orbitPitch) * camera.orbitDistance;
+  }
+  eye[0] = eye[0] / worldHorizontalScale_ + worldCenterX_;
+  eye[1] = eye[1] / worldHorizontalScale_ + worldCenterY_;
+  eye[2] = (eye[2] - 0.1f) / worldHorizontalScale_ + worldMinZ_;
+  return std::isfinite(eye[0]) && std::isfinite(eye[1]) && std::isfinite(eye[2]);
+}
+
 bool Renderer::cameraPoseMapWorld(float (&eye)[3], float& pitch, float& yaw) const {
   if (!cameraEyeMapWorld(eye[0], eye[1], eye[2])) return false;
   constexpr float degreesPerRadian = 180.0f / 3.14159265358979323846f;

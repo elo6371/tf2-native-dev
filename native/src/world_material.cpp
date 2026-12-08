@@ -805,10 +805,27 @@ WorldVisClipReading clipWorldTrianglesByVis(const BspMap& map,
   }
   std::vector<std::uint8_t> visibility;
   BspParser::readClusterVisibility(map, request.cameraCluster, visibility);
-  const auto clusterKept = [&visibility](int cluster) {
+  const bool distinctSecondView = request.secondaryCameraCluster
+    && *request.secondaryCameraCluster != request.cameraCluster;
+  if (distinctSecondView) {
+    std::vector<std::uint8_t> secondary;
+    BspParser::readClusterVisibility(map, *request.secondaryCameraCluster, secondary);
+    if (secondary.empty()) {
+      reading.state = WorldVisClipState::Unavailable;
+      reading.reason = "the secondary camera is in no named cluster";
+      return keepEverything();
+    }
+    for (std::size_t i = 0; i < visibility.size(); ++i) {
+      visibility[i] |= secondary[i] << 1u;
+    }
+  }
+  const unsigned allViews = distinctSecondView ? 3u : 1u;
+  const auto clusterViews = [&visibility](int cluster) -> unsigned {
     const auto index = static_cast<std::size_t>(cluster);
-    return index < visibility.size() && visibility[index] != 0;
+    return index < visibility.size() ? visibility[index] : 0u;
   };
+  std::size_t keptByPrimary = 0;
+  std::size_t keptBySecondary = 0;
   if (output) output->reserve(input.size());
   if (keptIndices) keptIndices->reserve(input.size());
   const auto keep = [&](std::size_t index) {
@@ -830,35 +847,43 @@ WorldVisClipReading clipWorldTrianglesByVis(const BspMap& map,
     // draws a surface when ANY leaf that carries it is potentially visible; with
     // one cluster the clip hid whole faces whose first leaf was behind the
     // camera, which reads on screen as a hole you can see through.
-    bool visible = false;
+    unsigned views = 0;
     std::size_t clustersTested = 0;
+    bool rescuedByLaterCluster = false;
     const auto faceSlot = triangle.faceIndex >= 0 ? static_cast<std::size_t>(triangle.faceIndex) : 0;
     if (triangle.faceIndex >= 0 && faceSlot + 1 < map.faceClusterOffsets.size()) {
       const auto begin = static_cast<std::size_t>(map.faceClusterOffsets[faceSlot]);
       const auto end = static_cast<std::size_t>(map.faceClusterOffsets[faceSlot + 1]);
       for (auto slot = begin; slot < end; ++slot) {
         ++clustersTested;
-        if (clusterKept(map.faceClusterValues[slot])) { visible = true; break; }
+        const unsigned hit = clusterViews(map.faceClusterValues[slot]);
+        if (views == 0 && hit != 0 && clustersTested > 1) rescuedByLaterCluster = true;
+        views |= hit;
+        if (views == allViews) break;
       }
     }
-    if (!visible && clustersTested == 0) {
+    if (clustersTested == 0) {
       // No list (a triangle this map cannot attribute to a leaf) falls back to the
       // single-cluster field, which is what the parser filled in as its summary.
-      visible = clusterKept(triangle.cluster);
+      views = clusterViews(triangle.cluster);
     }
-    if (visible) {
-      if (clustersTested > 1) ++reading.trianglesRescuedByLaterCluster;
+    if (views != 0) {
+      if (rescuedByLaterCluster) ++reading.trianglesRescuedByLaterCluster;
+      keptByPrimary += views & 1u;
+      keptBySecondary += views >> 1u;
       keep(index);
     } else {
       ++reading.hiddenTriangles;
     }
   }
   const std::size_t clusteredInput = input.size() - reading.trianglesWithoutCluster;
-  const std::size_t keptClustered = clusteredInput - reading.hiddenTriangles;
+  const bool secondaryKeepsLess = distinctSecondView && keptBySecondary < keptByPrimary;
+  const auto keptClustered = secondaryKeepsLess ? keptBySecondary : keptByPrimary;
+  const int limitingCluster = secondaryKeepsLess ? *request.secondaryCameraCluster : request.cameraCluster;
   if (clusteredInput > 0 && static_cast<double>(keptClustered)
       < static_cast<double>(clusteredInput) * request.minimumKeptRatio) {
     reading.state = WorldVisClipState::Refused;
-    reading.reason = "cluster " + std::to_string(request.cameraCluster) + " keeps only "
+    reading.reason = "cluster " + std::to_string(limitingCluster) + " keeps only "
       + std::to_string(keptClustered) + " of " + std::to_string(clusteredInput)
       + " clustered triangles, below the visibility floor";
     reading.hiddenTriangles = 0;
