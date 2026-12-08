@@ -445,6 +445,7 @@ WorldCubemapReading measureCubemaps(const BspMap& map, const std::string& mapNam
 // about the same install. Every field the counter version needs is here, so the
 // refactor cannot leave the counts behind.
 struct SkyFaceLoad {
+  std::array<float, 6> uvTransform{1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
   bool pathOk = false;
   bool vmtFound = false;
   bool textureResolved = false;
@@ -513,6 +514,21 @@ SkyFaceLoad loadSkyFace(const std::string& skyName, int face, const WorldResourc
   }
   load.rgba = texture.decodeRgba(textureBytes, &error);
   if (load.rgba.empty()) { load.problem = texturePath + ": " + error; return load; }
+  if (material.baseTextureTransformParsed) {
+    constexpr float degreesToRadians = 0.017453292519943295f;
+    const float angle = material.baseTextureTransformRotate * degreesToRadians;
+    const float c = std::cos(angle);
+    const float s = std::sin(angle);
+    const float centerU = material.baseTextureTransformCenter[0];
+    const float centerV = material.baseTextureTransformCenter[1];
+    const float uu = c * material.baseTextureTransformScale[0];
+    const float uv = -s * material.baseTextureTransformScale[1];
+    const float vu = s * material.baseTextureTransformScale[0];
+    const float vv = c * material.baseTextureTransformScale[1];
+    load.uvTransform = {uu, uv,
+      centerU + material.baseTextureTransformTranslate[0] - uu * centerU - uv * centerV,
+      vu, vv, centerV + material.baseTextureTransformTranslate[1] - vu * centerU - vv * centerV};
+  }
   load.decoded = true;
   load.width = texture.header().width;
   load.height = texture.header().height;
@@ -644,6 +660,7 @@ WorldSkyFaceCapture captureSkyFaces(const BspMap& map,
     capture.faces[static_cast<std::size_t>(face)].rgba = std::move(load.rgba);
     capture.faces[static_cast<std::size_t>(face)].width = load.width;
     capture.faces[static_cast<std::size_t>(face)].height = load.height;
+    capture.faces[static_cast<std::size_t>(face)].uvTransform = load.uvTransform;
     ++capture.facesDecoded;
   }
   if (capture.facesDecoded == 6) {

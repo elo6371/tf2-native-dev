@@ -195,14 +195,26 @@ bool Renderer::uploadWorldSky(const std::array<WorldSkyFace, 6>& faces, std::str
     cube[face].assign(expected, 0u);
     for (std::uint32_t y = 0; y < side; ++y) {
       for (std::uint32_t x = 0; x < side; ++x) {
-        // For the +/-X D3D cube faces, u runs along +/-Z and v along -Y.
-        // Source's rt/lf art stores elevation in the rows, so remap the
-        // quarter turn here before scaling into the source image.
-        std::uint32_t u = x, v = y;
-        if (face == 0) { u = y; v = side - 1 - x; }
-        if (face == 1) { u = side - 1 - y; v = x; }
-        const std::uint32_t sourceX = u * source.width / side;
-        const std::uint32_t sourceY = v * source.height / side;
+        // Invert Source MakeSkyVec (engine/gl_warp.cpp) for each D3D cube
+        // direction, then apply the material transform in Source UV space.
+        const float s = (static_cast<float>(x) + 0.5f) / static_cast<float>(side);
+        const float t = (static_cast<float>(y) + 0.5f) / static_cast<float>(side);
+        float u = t;
+        float v = s;
+        switch (face) {
+          case 1: u = 1.0f - t; v = 1.0f - s; break; // -X
+          case 2: u = s; v = 1.0f - t; break;        // +Y
+          case 3: u = 1.0f - s; v = t; break;        // -Y
+          default: break;                           // +X, +Z, -Z
+        }
+        const auto& m = source.uvTransform;
+        const auto texel = [](float coordinate, std::uint32_t size) {
+          if (!std::isfinite(coordinate)) return 0u;
+          return (std::min)(size - 1u, static_cast<std::uint32_t>(
+            std::clamp(coordinate, 0.0f, 1.0f) * static_cast<float>(size)));
+        };
+        const std::uint32_t sourceX = texel(m[0] * u + m[1] * v + m[2], source.width);
+        const std::uint32_t sourceY = texel(m[3] * u + m[4] * v + m[5], source.height);
         const auto from = (static_cast<std::size_t>(sourceY) * source.width + sourceX) * 4u;
         const auto to = (static_cast<std::size_t>(y) * side + x) * 4u;
         std::memcpy(cube[face].data() + to, source.rgba.data() + from, 4u);

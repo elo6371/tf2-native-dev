@@ -560,6 +560,8 @@ struct WorldSkyFace {
   std::vector<std::uint8_t> rgba;
   std::uint32_t width = 0;
   std::uint32_t height = 0;
+  // Source's $basetexturetransform in normalized texture coordinates.
+  std::array<float, 6> uvTransform{1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
 };
 
 enum class WorldSkyState { Unavailable, Fallback, Active };
