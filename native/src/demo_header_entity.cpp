@@ -822,6 +822,7 @@ void capturePlayerVisibility(DemoNetworkSummary& summary, std::int32_t tick,
 const PlayerStanceSample* queryPlayerStance(const DemoNetworkSummary& summary,
     std::uint16_t slot, std::int32_t snapshotTick, std::int32_t sceneTick) {
   if (snapshotTick < 0 || sceneTick < snapshotTick
+      || (summary.entityHistoryLastTick >= 0 && sceneTick > summary.entityHistoryLastTick)
       || (summary.playerStanceLimitTick >= 0 && sceneTick >= summary.playerStanceLimitTick)) return nullptr;
   const auto found = summary.playerStance.find(slot);
   if (found == summary.playerStance.end()) return nullptr;
