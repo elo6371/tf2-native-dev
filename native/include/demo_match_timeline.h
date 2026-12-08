@@ -44,6 +44,7 @@ struct MatchTimelineKill {
   // midline and BLU kills below, so an unknown team must stay visibly unknown rather
   // than defaulting to one side.
   std::int32_t attackerTeam = -1;
+  std::int32_t victimTeam = -1;
   std::string victimName;
   std::string attackerName;
   std::string weapon;

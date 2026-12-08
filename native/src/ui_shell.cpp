@@ -1265,6 +1265,7 @@ std::vector<UiShellKillfeedEntry> buildUiShellKillfeedRows(
     UiShellKillfeedEntry row;
     row.playbackTick = kill.playbackTick;
     row.attackerTeam = kill.attackerTeam;
+    row.victimTeam = kill.victimTeam;
     row.attackerName = kill.attackerName;
     row.victimName = kill.victimName;
     row.weapon = kill.weapon;
@@ -1438,8 +1439,9 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     draw.killfeedCount = rows.size();
     const float rowH = static_cast<float>(std::lround(24.0 * scale));
     const float rowGap = static_cast<float>(std::lround(4.0 * scale));
-    const float rowW = static_cast<float>(std::lround(320.0 * scale));
-    const float fontPx = static_cast<float>(std::lround(13.0 * scale));
+    const float rowW = std::min(static_cast<float>(input.clientW) - 2.0f * margin,
+      static_cast<float>(std::lround(460.0 * scale)));
+    const float fontPx = static_cast<float>(std::lround(17.0 * scale));
     const float rightX = static_cast<float>(input.clientW) - margin;
     float y = headerH + margin * 0.45f;
 
@@ -1457,10 +1459,24 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
         ? uiTextUtf8(UiTextId::OverlayKillLabel)
         : row.weapon;
       const std::string victim = row.victimName.empty() ? "?" : row.victimName;
-      const std::string line = attacker + " [" + weaponTag + "] " + victim;
-      pushOverlayText(draw.shapes, rx + 10.0f, y + (rowH - fontPx) * 0.5f, fontPx,
-        line, ar, ag, ab, a, UiShellOverlayAlign::Left, rowW - 16.0f,
-        UiShellOverlayFont::UiSemiBold);
+      const auto nameColour = [](int team) -> std::array<float, 3> {
+        if (team == 2) return {1.0f, 0.48f, 0.44f};
+        if (team == 3) return {0.52f, 0.77f, 1.0f};
+        return {0.92f, 0.92f, 0.92f};
+      };
+      const auto attackerColour = nameColour(row.attackerTeam);
+      const auto victimColour = nameColour(row.victimTeam);
+      const float middle = rx + rowW * 0.5f;
+      const float textY = y + (rowH - fontPx) * 0.5f;
+      const float nameW = rowW * 0.32f;
+      pushOverlayText(draw.shapes, rx + rowW * 0.35f, textY, fontPx, attacker,
+        attackerColour[0], attackerColour[1], attackerColour[2], a,
+        UiShellOverlayAlign::Right, nameW);
+      pushOverlayText(draw.shapes, middle, textY, fontPx, weaponTag,
+        0.95f, 0.90f, 0.80f, a, UiShellOverlayAlign::Center, rowW * 0.27f);
+      pushOverlayText(draw.shapes, rx + rowW * 0.65f, textY, fontPx, victim,
+        victimColour[0], victimColour[1], victimColour[2], a,
+        UiShellOverlayAlign::Left, nameW);
       y += rowH + rowGap;
     }
   }

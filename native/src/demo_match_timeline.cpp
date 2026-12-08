@@ -190,15 +190,20 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
   std::int32_t teamQueryTick = std::numeric_limits<std::int32_t>::min();
   bool teamStatesValid = false;
   for (MatchTimelineKill& kill : report.kills) {
-    if (!kill.attackerKnown) continue;
-    const auto slot = entityByUserid.find(kill.attackerUserid);
-    if (slot == entityByUserid.end() || slot->second < 0) continue;
-    if (teamQueryTick != kill.serverTick) {
-      teamQueryTick = kill.serverTick;
+    std::int32_t snapshotTick = kill.serverTick;
+    if (!summary.packetServerTicks.empty()) {
+      const auto playbackTick = kill.serverTick - (std::max)(0, summary.firstDataEntryTick);
+      if (playbackTick < 0 || static_cast<std::size_t>(playbackTick) >= summary.packetServerTicks.size()
+          || static_cast<std::size_t>(playbackTick) >= summary.packetServerTickKnown.size()
+          || !summary.packetServerTickKnown[playbackTick]) continue;
+      snapshotTick = summary.packetServerTicks[playbackTick];
+    }
+    if (teamQueryTick != snapshotTick) {
+      teamQueryTick = snapshotTick;
       teamStatesValid = false;
       if (report.teamResolveQueries >= kMaxTeamQueries) continue;
       const EntitySnapshotQueryStatus status =
-          teamSnapshot.read(summary, kill.serverTick);
+          teamSnapshot.read(summary, snapshotTick);
       ++report.teamResolveQueries;
       teamStatesValid = status == EntitySnapshotQueryStatus::Available
           || status == EntitySnapshotQueryStatus::Checkpoint;
@@ -206,13 +211,18 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
     }
     if (!teamStatesValid) continue;
     const auto& teamStates = teamSnapshot.states();
-    const std::size_t slotIndex = static_cast<std::size_t>(slot->second);
-    if (slotIndex >= teamStates.size()) continue;
-    std::int32_t team = -1;
-    if (readEntityInt(teamStates[slotIndex], "m_iTeamNum", team) && team > 0) {
-      kill.attackerTeam = team;
-      ++report.killsWithTeam;
+    const auto teamForUser = [&](std::int32_t userId) {
+      const auto slot = entityByUserid.find(userId);
+      if (slot == entityByUserid.end() || slot->second < 0
+          || static_cast<std::size_t>(slot->second) >= teamStates.size()) return std::int32_t{-1};
+      std::int32_t team = -1;
+      return readEntityInt(teamStates[slot->second], "m_iTeamNum", team) && team > 0 ? team : -1;
+    };
+    if (kill.attackerKnown) {
+      kill.attackerTeam = teamForUser(kill.attackerUserid);
+      if (kill.attackerTeam > 0) ++report.killsWithTeam;
     }
+    kill.victimTeam = teamForUser(kill.victimUserid);
   }
   if (motion != nullptr) {
     report.anomalyCount = motion->anomalies.size();

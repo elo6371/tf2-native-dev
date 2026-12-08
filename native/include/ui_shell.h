@@ -246,6 +246,7 @@ struct UiShellOverlayShape {
 struct UiShellKillfeedEntry {
   std::int32_t playbackTick = 0;
   std::int32_t attackerTeam = -1;
+  std::int32_t victimTeam = -1;
   std::string attackerName;
   std::string victimName;
   std::string weapon;
