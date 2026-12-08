@@ -11953,6 +11953,7 @@ bool outlineVertexExtent = false;
   tf2::native::TrajectoryBuildStats hudTrajectoryStats;
   std::size_t hudEffectsDue = 0;
   tf2::native::PlaybackHudState hudState;
+  std::int32_t workspaceHudEntity = -1;
   // Standalone --model skinning readings, filled by reloadGpuResources() and
   // read by the title below. The single-model path is a second skinning
   // contract (one skeleton in b1) and it keeps its own readings rather than
@@ -17840,6 +17841,7 @@ bool outlineVertexExtent = false;
             : (g_spectateDirector.focusValid() && g_spectateDirector.targetIndex() >= 1
                 ? g_spectateDirector.targetIndex()
                 : demoNetworkSummary.lastViewEntity)));
+      workspaceHudEntity = snapshotDrawable ? hudTargetEntity : -1;
       hudState = snapshotDrawable
         ? tf2::native::readPlaybackHud(currentEntityStates, hudTargetEntity)
         : tf2::native::PlaybackHudState{};
@@ -23908,7 +23910,8 @@ bool outlineVertexExtent = false;
           const bool workspaceVitalsVisible = !hudOffCli && !g_debugCamera
             && !g_workspaceDeathCamera.valid
             && g_cameraMode.mode() != tf2::native::CameraMode::FreeLook;
-          hudApplyWorkspaceOverlays(window, workspaceVitalsVisible ? &hudState : nullptr);
+          hudApplyWorkspaceOverlays(window, workspaceVitalsVisible ? &hudState : nullptr,
+            demoNetworkSummary, workspaceHudEntity, g_playback.tick);
         } else {
           g_renderer->setHudEnabled(false);
         }

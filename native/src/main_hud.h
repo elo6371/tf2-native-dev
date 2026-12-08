@@ -174,7 +174,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
 void hudSetBroadcast(bool enabled);
 void hudSetBroadcastViewport(const RECT& viewport);
 void hudSetCrosshairViewport(const RECT& viewport);
-void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals);
+void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
+    const DemoNetworkSummary& summary, std::int32_t observedEntity, std::int32_t playbackTick);
 bool hudBroadcastEnabled();
 void hudSetBroadcastFx(const tf2::native::GameplayFxReading* reading);
 void hudUpdateStatus(HWND window);

@@ -2079,10 +2079,6 @@ struct D2dShellRuntime::Impl {
     fill(layout.topBar, UiPalette::Background);
     line(layout.topBar.x, layout.topBar.bottom() - 1.0f, layout.topBar.right(),
       layout.topBar.bottom() - 1.0f, UiPalette::Line, 1.0f);
-    const std::wstring map = snapshot.mapName.empty()
-      ? std::wstring(L"TF2 NATIVE") : widenUtf8(snapshot.mapName);
-    text(FontSlot::Label, map, layout.title, UiPalette::Text,
-      DWRITE_TEXT_ALIGNMENT_LEADING);
     const std::int32_t ticks = snapshot.ticks;
     const double elapsed = ticks > 0 ? snapshot.durationSeconds
       * static_cast<double>(std::clamp(snapshot.tick, 0, ticks)) / ticks : 0.0;

@@ -1229,21 +1229,6 @@ void teamRgb(std::int32_t team, float& r, float& g, float& b) {
   b = static_cast<float>(GetBValue(colour)) / 255.0f;
 }
 
-std::string classLabelUtf8(std::int32_t cls) {
-  switch (cls) {
-    case 1: return uiTextUtf8(UiTextId::PanelClassScout);
-    case 2: return uiTextUtf8(UiTextId::PanelClassSniper);
-    case 3: return uiTextUtf8(UiTextId::PanelClassSoldier);
-    case 4: return uiTextUtf8(UiTextId::PanelClassDemoman);
-    case 5: return uiTextUtf8(UiTextId::PanelClassMedic);
-    case 6: return uiTextUtf8(UiTextId::PanelClassEngineer);
-    case 7: return uiTextUtf8(UiTextId::PanelClassHeavy);
-    case 8: return uiTextUtf8(UiTextId::PanelClassPyro);
-    case 9: return uiTextUtf8(UiTextId::PanelClassSpy);
-    default: return uiTextUtf8(UiTextId::PanelClassUnknown);
-  }
-}
-
 std::string formatTimeMmSs(double seconds) {
   const int totalSec = (std::max)(0, static_cast<int>(std::floor(seconds + 0.001)));
   char buf[32]{};
@@ -1369,6 +1354,40 @@ UiShellFullscreenHit hitTestUiShellFullscreenBar(
   return hit;
 }
 
+void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
+    const RECT& viewport, const PlaybackHudState& vitals, const std::string& observedName) {
+  const float width = static_cast<float>(viewport.right - viewport.left);
+  const float height = static_cast<float>(viewport.bottom - viewport.top);
+  if (width <= 0 || height <= 0) return;
+  const float numberPx = std::clamp(height * 0.066f, 22.0f, 80.0f);
+  const float y = viewport.top + height * 0.75f;
+  const auto draw = [&](float x, float top, float px, const std::string& value,
+      UiShellOverlayAlign align, float maxWidth) {
+    pushOverlayText(shapes, x + 2, top + 2, px, value, 0, 0, 0, 0.92f,
+      align, maxWidth, UiShellOverlayFont::UiBold);
+    pushOverlayText(shapes, x, top, px, value, 1, 1, 1, 1,
+      align, maxWidth, UiShellOverlayFont::UiBold);
+  };
+  if (vitals.healthKnown) {
+    draw(viewport.left + width * 0.29f, y, numberPx, std::to_string(vitals.health),
+      UiShellOverlayAlign::Center, width * 0.22f);
+  }
+  const float ammoX = viewport.left + width * 0.7f;
+  if (vitals.clipKnown && vitals.clip >= 0) {
+    draw(ammoX, y, numberPx, std::to_string(vitals.clip),
+      UiShellOverlayAlign::Right, width * 0.15f);
+  }
+  if (vitals.reserveAmmoKnown && vitals.reserveAmmo >= 0) {
+    const bool hasClip = vitals.clipKnown && vitals.clip >= 0;
+    draw(ammoX + (hasClip ? 5.0f : 0.0f), y + (hasClip ? numberPx * 0.37f : 0.0f),
+      hasClip ? numberPx * 0.56f : numberPx, std::to_string(vitals.reserveAmmo),
+      hasClip ? UiShellOverlayAlign::Left : UiShellOverlayAlign::Right, width * 0.14f);
+  }
+  draw(viewport.left + width * 0.5f, viewport.top + height * 0.58f,
+    std::clamp(height * 0.032f, 15.0f, 32.0f), observedName,
+    UiShellOverlayAlign::Center, width * 0.45f);
+}
+
 UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     const UiShellFullscreenOverlayInput& input) {
   UiShellFullscreenOverlayDraw draw;
@@ -1382,37 +1401,35 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
   const float margin = static_cast<float>(std::lround(16.0 * scale));
   const double rate = input.tickRate > 1.0 ? input.tickRate : 66.6667;
 
-  // 1. Compact score & round clock header when broadcast HUD is not already painting the top bar.
+  const float headerH = std::round(34.0f * static_cast<float>(scale));
   if (!input.broadcastActive) {
-    const float headerW = static_cast<float>(std::lround(380.0 * scale));
-    const float headerH = static_cast<float>(std::lround(40.0 * scale));
-    const float headerX = (static_cast<float>(input.clientW) - headerW) * 0.5f;
-    const float headerY = static_cast<float>(std::lround(14.0 * scale));
-    const float teamW = headerW * 0.36f;
-    pushOverlayRect(draw.shapes, headerX, headerY, teamW, headerH, 0.59f, 0.23f, 0.23f, 0.95f);
-    pushOverlayRect(draw.shapes, headerX + teamW, headerY, headerW - 2.0f * teamW, headerH,
-      0.055f, 0.065f, 0.085f, 0.86f);
-    pushOverlayRect(draw.shapes, headerX + headerW - teamW, headerY, teamW, headerH,
-      0.23f, 0.39f, 0.52f, 0.95f);
-
-    const float scoreFont = static_cast<float>(std::lround(18.0 * scale));
-    const float clockFont = static_cast<float>(std::lround(17.0 * scale));
-    const std::string redText = (input.redTeamName.empty() ? "RED" : input.redTeamName)
-      + "  " + (input.redScoreKnown ? std::to_string(input.redScore) : "?");
-    const std::string bluText = (input.bluScoreKnown ? std::to_string(input.bluScore) : "?")
-      + "  " + (input.bluTeamName.empty() ? "BLU" : input.bluTeamName);
-    const std::string clkText = input.roundClockKnown
-      ? formatTimeMmSs(input.roundClockSeconds) + (input.roundTimerPaused ? " [PAUSE]" : "")
-      : formatTimeMmSs(static_cast<double>(input.playbackTick) / rate);
-    pushOverlayText(draw.shapes, headerX + teamW * 0.5f, headerY + (headerH - scoreFont) * 0.5f,
-      scoreFont, redText, 1.0f, 1.0f, 1.0f, 1.0f, UiShellOverlayAlign::Center,
-      teamW - 8.0f, UiShellOverlayFont::UiBold);
-    pushOverlayText(draw.shapes, headerX + headerW * 0.5f, headerY + (headerH - clockFont) * 0.5f,
-      clockFont, clkText, 0.96f, 0.96f, 0.98f, 1.0f, UiShellOverlayAlign::Center,
-      headerW - 2.0f * teamW - 4.0f, UiShellOverlayFont::UiBold);
-    pushOverlayText(draw.shapes, headerX + headerW - teamW * 0.5f, headerY + (headerH - scoreFont) * 0.5f,
-      scoreFont, bluText, 1.0f, 1.0f, 1.0f, 1.0f, UiShellOverlayAlign::Center,
-      teamW - 8.0f, UiShellOverlayFont::UiBold);
+    const float width = static_cast<float>(input.clientW);
+    const float center = width * 0.5f;
+    const float font = headerH * 0.58f;
+    pushOverlayRect(draw.shapes, 0, 0, center, headerH, 0.29f, 0.46f, 0.56f, 0.96f);
+    pushOverlayRect(draw.shapes, center, 0, width - center, headerH, 0.68f, 0.18f, 0.19f, 0.96f);
+    pushOverlayRect(draw.shapes, center - 1, 0, 2, headerH, 1, 1, 1, 0.9f);
+    const auto teamText = [&](float x, const std::string& label, UiShellOverlayAlign align) {
+      pushOverlayText(draw.shapes, x, (headerH - font) * 0.5f, font,
+        label, 1, 1, 1, 1, align, width * 0.32f, UiShellOverlayFont::UiBold);
+    };
+    teamText(margin, input.bluTeamName.empty() ? "BLU" : input.bluTeamName,
+      UiShellOverlayAlign::Left);
+    teamText(width - margin, input.redTeamName.empty() ? "RED" : input.redTeamName,
+      UiShellOverlayAlign::Right);
+    const auto teamStatus = [](std::optional<bool> ready, bool scoreKnown, int score) {
+      if (ready) return std::string(*ready ? "Ready" : "Not Ready");
+      return scoreKnown ? std::to_string(score) : std::string{};
+    };
+    teamText(center - margin, teamStatus(input.bluReady, input.bluScoreKnown, input.bluScore),
+      UiShellOverlayAlign::Right);
+    teamText(center + margin, teamStatus(input.redReady, input.redScoreKnown, input.redScore),
+      UiShellOverlayAlign::Left);
+    if (input.roundClockKnown) {
+      const auto clock = formatTimeMmSs(input.roundClockSeconds);
+      pushOverlayText(draw.shapes, center, headerH + 5, font, clock, 1, 1, 1, 1,
+        UiShellOverlayAlign::Center, width * 0.2f, UiShellOverlayFont::UiBold);
+    }
   }
 
   // 2. Top-right killfeed (up to 5 recent kills, 6s TTL).
@@ -1424,7 +1441,7 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     const float rowW = static_cast<float>(std::lround(320.0 * scale));
     const float fontPx = static_cast<float>(std::lround(13.0 * scale));
     const float rightX = static_cast<float>(input.clientW) - margin;
-    float y = static_cast<float>(std::lround(14.0 * scale));
+    float y = headerH + margin * 0.45f;
 
     for (const auto& row : rows) {
       const float a = row.alpha;
@@ -1448,41 +1465,35 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     }
   }
 
-  // 3. Bottom-left observed player bar (HP, class, Uber%) & bottom-right shortcut hint.
-  const float barTop = static_cast<float>(draw.barLayout.valid ? draw.barLayout.barY : input.clientH);
-  const float cardH = static_cast<float>(std::lround(52.0 * scale));
-  const float cardW = static_cast<float>(std::lround(280.0 * scale));
-  const float cardY = barTop - cardH - static_cast<float>(std::lround(10.0 * scale));
-  if (!input.observedName.empty() || input.observedHealthKnown || input.observedClass > 0) {
-    pushOverlayRect(draw.shapes, margin, cardY, cardW, cardH, 0.055f, 0.065f, 0.085f, 0.78f);
-    float tr = 0.7f, tg = 0.7f, tb = 0.75f;
-    teamRgb(input.observedTeam, tr, tg, tb);
-    pushOverlayRect(draw.shapes, margin, cardY, 4.0f, cardH, tr, tg, tb, 0.95f);
-
-    const float titlePx = static_cast<float>(std::lround(14.0 * scale));
-    const float metaPx = static_cast<float>(std::lround(13.0 * scale));
-    const std::string playerTitle = (input.observedName.empty() ? "?" : input.observedName)
-      + " · " + classLabelUtf8(input.observedClass);
-    pushOverlayText(draw.shapes, margin + 12.0f, cardY + 6.0f, titlePx,
-      playerTitle, 0.95f, 0.96f, 0.98f, 1.0f, UiShellOverlayAlign::Left,
-      cardW - 20.0f, UiShellOverlayFont::UiBold);
-
-    std::string statLine = uiTextUtf8(UiTextId::OverlayHpLabel) + " "
-      + (input.observedHealthKnown ? std::to_string(input.observedHealth) : std::string("?"));
-    if (input.observedChargeKnown) {
-      statLine += "  |  " + uiTextUtf8(UiTextId::OverlayUberLabel) + " "
-        + std::to_string(input.observedChargePercent) + "%";
+  if (!input.controlPoints.empty()) {
+    const float side = std::round(48.0f * static_cast<float>(scale));
+    const float gap = side * 0.26f;
+    const float rowW = (side + gap) * static_cast<float>(input.controlPoints.size()) - gap;
+    const float bottom = draw.barAlpha > 0.01f && draw.barLayout.valid
+      ? static_cast<float>(draw.barLayout.barY) : static_cast<float>(input.clientH);
+    float x = (static_cast<float>(input.clientW) - rowW) * 0.5f;
+    const float y = bottom - side - margin * 0.5f;
+    for (const auto& point : input.controlPoints) {
+      const int team = point.team;
+      float r = 0.27f, g = 0.29f, b = 0.31f;
+      if (team == 2 || team == 3) teamRgb(team, r, g, b);
+      pushOverlayRect(draw.shapes, x, y, side, side, 0, 0, 0, 0.65f);
+      pushOverlayRect(draw.shapes, x + 1, y + 1, side - 2, side - 2, 1, 1, 1, 0.74f);
+      pushOverlayRect(draw.shapes, x + 2, y + 2, side - 4, side - 4, r, g, b, 0.93f);
+      if (point.locked) {
+        const float lockX = x + side * 0.34f;
+        const float lockY = y + side * 0.32f;
+        const float lockW = side * 0.32f;
+        pushOverlayRect(draw.shapes, lockX + lockW * 0.18f, lockY, lockW * 0.64f,
+          lockW * 0.6f, 0.92f, 0.87f, 0.72f, 1);
+        pushOverlayRect(draw.shapes, lockX + lockW * 0.36f, lockY + lockW * 0.16f,
+          lockW * 0.28f, lockW * 0.43f, r, g, b, 1);
+        pushOverlayRect(draw.shapes, lockX, lockY + lockW * 0.55f, lockW,
+          lockW * 0.58f, 0.92f, 0.87f, 0.72f, 1);
+      }
+      x += side + gap;
     }
-    pushOverlayText(draw.shapes, margin + 12.0f, cardY + 28.0f, metaPx,
-      statLine, 0.78f, 0.92f, 0.72f, 1.0f, UiShellOverlayAlign::Left,
-      cardW - 20.0f, UiShellOverlayFont::UiSemiBold);
   }
-
-  const float hintPx = static_cast<float>(std::lround(13.0 * scale));
-  pushOverlayText(draw.shapes, static_cast<float>(input.clientW) - margin,
-    barTop - hintPx - static_cast<float>(std::lround(10.0 * scale)),
-    hintPx, uiTextUtf8(UiTextId::OverlayShortcutHint), 0.85f, 0.88f, 0.93f, 0.90f,
-    UiShellOverlayAlign::Right, 420.0f, UiShellOverlayFont::UiSemiBold);
 
   // 4. Bottom fullscreen D3D playback bar (auto-fades after 2s idle).
   if (draw.barLayout.valid && draw.barAlpha > 0.01f) {

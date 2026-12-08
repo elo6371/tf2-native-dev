@@ -980,7 +980,7 @@ bool uiShellFullscreenHudVisible() {
 }
 
 bool uiShellAutoBroadcastEnabled(bool hudBroadcastCli) {
-  return hudBroadcastCli || (uiShellActive() && uiShellFullscreenActive() && g_uiShellOverlayVisible);
+  return hudBroadcastCli;
 }
 
 tf2::native::UiShellFullscreenHit hitTestUiShellFullscreen(int clientX, int clientY) {

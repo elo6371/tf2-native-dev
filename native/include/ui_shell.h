@@ -6,10 +6,12 @@
 #include "keybinds.h"
 #include "map_overview.h"
 #include "native_ui.h"
+#include "playback_hud.h"
 
 #include <Windows.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -289,6 +291,11 @@ struct UiShellFullscreenHit {
   std::int32_t scrubTick = -1;
 };
 
+struct UiShellControlPoint {
+  int team = 0;
+  bool locked = false;
+};
+
 struct UiShellFullscreenOverlayInput {
   int clientW = 1280;
   int clientH = 720;
@@ -310,13 +317,9 @@ struct UiShellFullscreenOverlayInput {
   bool roundClockKnown = false;
   double roundClockSeconds = 0.0;
   bool roundTimerPaused = false;
-  std::string observedName;
-  std::int32_t observedTeam = -1;
-  std::int32_t observedClass = 0;
-  bool observedHealthKnown = false;
-  std::int32_t observedHealth = 0;
-  bool observedChargeKnown = false;
-  int observedChargePercent = 0;
+  std::optional<bool> redReady;
+  std::optional<bool> bluReady;
+  std::vector<UiShellControlPoint> controlPoints;
   const MatchTimelineReport* timeline = nullptr;
   const UiShellTimelineMarkerTable* markers = nullptr;
 };
@@ -342,6 +345,9 @@ UiShellFullscreenHit hitTestUiShellFullscreenBar(
     int x,
     int y,
     std::int32_t totalPlaybackTicks);
+
+void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
+    const RECT& viewport, const PlaybackHudState& vitals, const std::string& observedName);
 
 UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     const UiShellFullscreenOverlayInput& input);

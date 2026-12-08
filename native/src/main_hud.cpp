@@ -715,7 +715,8 @@ void hudApplyRects(HWND window) {
     // resize would leave the centred header at its old x until the next reading.
     const HudLiveLayout layout = hudLiveLayoutFor(window, g_hudLiveLastLines);
     for (int lineIndex = 0; lineIndex < 3; ++lineIndex) {
-      if (g_hudLiveLastLines[lineIndex].empty()) continue;
+      if (tf2::native::main_internal::uiShellFullscreenActive()
+          || g_hudLiveLastLines[lineIndex].empty()) continue;
       tf2::native::Renderer::HudPrimitive primitive;
       primitive.kind = tf2::native::Renderer::HudPrimitiveKind::Text;
       primitive.x = static_cast<float>(layout.lineX[lineIndex]);
@@ -2296,25 +2297,23 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
 void hudSetBroadcast(bool enabled) { g_hudBroadcast = enabled; }
 void hudSetBroadcastViewport(const RECT& viewport) { g_hudBroadcastViewport = viewport; }
 void hudSetCrosshairViewport(const RECT& viewport) { g_hudCrosshairViewport = viewport; }
-void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals) {
+void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
+    const DemoNetworkSummary& summary, std::int32_t observedEntity, std::int32_t playbackTick) {
   if (!g_renderer) return;
   auto primitives = g_hudBroadcast ? g_workspaceBroadcastPrimitives
     : std::vector<tf2::native::Renderer::HudPrimitive>{};
   if (tf2::native::mapOverviewOpen()) {
     primitives.insert(primitives.end(), g_workspaceMapPrimitives.begin(), g_workspaceMapPrimitives.end());
   }
-  // §17.2 / §17.3: workspace chrome replaces the legacy top/bottom text readouts
-  // with D2D panels, but must preserve the first-person crosshair and the
-  // below-crosshair HP/ammo readout centered on the 3D scene viewport (pane 0).
   hudAppendCrosshair(window, primitives);
-  if (vitals && (vitals->healthKnown || vitals->clipKnown || vitals->reserveAmmoKnown)) {
-    const std::string text = hudVitalsLine(*vitals, '?');
-    HudVitalsRect rect;
-    hudVitalsRectFor(window, text, rect);
-    hudAppendVitalsReadout(text, rect, primitives);
-    traceFmt("hud: workspace vitals=%d,%d,%d,%d text=\"%s\" broadcast=%d overview=%d",
-      rect.x, rect.y, rect.w, rect.h, text.c_str(), g_hudBroadcast ? 1 : 0,
-      tf2::native::mapOverviewOpen() ? 1 : 0);
+  if (vitals) {
+    const auto name = hudLiveResolveName(summary, observedEntity, playbackTick);
+    std::vector<tf2::native::UiShellOverlayShape> shapes;
+    const RECT& viewport = g_hudCrosshairViewport.right > g_hudCrosshairViewport.left
+      ? g_hudCrosshairViewport : g_hudBroadcastViewport;
+    tf2::native::appendUiShellPlayerVitals(shapes, viewport, *vitals,
+      name.known ? name.display : std::string{});
+    appendUiShellShapes(shapes, primitives);
   }
   if (!primitives.empty()) g_renderer->setHudPrimitives(primitives);
   g_renderer->setHudEnabled(!primitives.empty());
@@ -2815,54 +2814,50 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     fsIn.roundClockKnown = reading.roundTimerKnown;
     fsIn.roundClockSeconds = reading.roundTimerSeconds;
     fsIn.roundTimerPaused = reading.roundTimerPaused;
-    fsIn.observedName = name.display;
-    fsIn.observedTeam = target.teamKnown ? target.team : -1;
-    fsIn.observedClass = target.classKnown ? target.playerClass : 0;
-    fsIn.observedHealthKnown = target.healthKnown;
-    fsIn.observedHealth = target.health;
-    const std::int32_t observedEnt = relayUsable ? relayEntity : name.entity;
-    if (g_hudBroadcastFx != nullptr && observedEnt >= 1) {
-      for (const tf2::native::FxMedigun& gun : g_hudBroadcastFx->mediguns) {
-        if (gun.owner == observedEnt && gun.hasChargeLevel) {
-          fsIn.observedChargeKnown = true;
-          fsIn.observedChargePercent = static_cast<int>(std::lround(gun.chargeLevel * 100.0f));
-          break;
+    for (const auto& entity : states) {
+      std::int32_t awaiting = 0;
+      if (hudLiveInt(entity, "m_bAwaitingReadyRestart", awaiting) && awaiting != 0) {
+        std::int32_t ready = 0;
+        if (hudLiveInt(entity, "m_bTeamReady.002", ready)) fsIn.redReady = ready != 0;
+        if (hudLiveInt(entity, "m_bTeamReady.003", ready)) fsIn.bluReady = ready != 0;
+      }
+      std::int32_t count = 0;
+      if (!fsIn.controlPoints.empty() || !hudLiveInt(entity, "m_iNumControlPoints", count)
+          || count < 1 || count > 8) continue;
+      for (int i = 0; i < count; ++i) {
+        const std::string suffix = ".00" + std::to_string(i);
+        tf2::native::UiShellControlPoint point;
+        std::int32_t team = 0, locked = 0;
+        if (hudLiveInt(entity, ("m_iOwner" + suffix).c_str(), team)) point.team = team;
+        if (hudLiveInt(entity, ("m_bCPLocked" + suffix).c_str(), locked)) point.locked = locked != 0;
+        fsIn.controlPoints.push_back(point);
+      }
+    }
+    if (fsIn.controlPoints.empty()) {
+      if (const auto* row = tf2::native::minimapFindMapRow(mapName)) {
+        for (std::size_t i = 0; i < row->pointCount; ++i) {
+          fsIn.controlPoints.push_back({row->points[i].team, false});
         }
       }
+    }
+    key += "\nobjectives:";
+    if (fsIn.bluReady) key += *fsIn.bluReady ? '1' : '0';
+    key += ':';
+    if (fsIn.redReady) key += *fsIn.redReady ? '1' : '0';
+    for (const auto& point : fsIn.controlPoints) {
+      key += ':' + std::to_string(point.team) + (point.locked ? "L" : "");
     }
     fsIn.timeline = &tf2::native::main_internal::uiShellMatchTimeline();
     fsIn.markers = &tf2::native::main_internal::uiShellTimelineMarkers();
     fsOverlay = tf2::native::composeUiShellFullscreenOverlay(fsIn);
-    if (observedEnt > 0 && (target.healthKnown || target.clipKnown || target.reserveAmmoKnown)) {
-      int vpX = 0, vpY = 0, vpW = timelineClientW, vpH = timelineClientH;
-      if (g_hudCrosshairViewport.right > g_hudCrosshairViewport.left
-          && g_hudCrosshairViewport.bottom > g_hudCrosshairViewport.top) {
-        vpX = static_cast<int>(g_hudCrosshairViewport.left);
-        vpY = static_cast<int>(g_hudCrosshairViewport.top);
-        vpW = static_cast<int>(g_hudCrosshairViewport.right - g_hudCrosshairViewport.left);
-        vpH = static_cast<int>(g_hudCrosshairViewport.bottom - g_hudCrosshairViewport.top);
-      }
-      tf2::native::UiShellOverlayShape vitals;
-      vitals.isText = true;
-      vitals.x = static_cast<float>(vpX) + static_cast<float>(vpW) * 0.5f - 110.0f;
-      vitals.y = static_cast<float>(vpY) + static_cast<float>(vpH) * 0.5f + 24.0f;
-      vitals.w = vitals.maxWidth = 220.0f;
-      vitals.h = 24.0f;
-      vitals.pixelSize = 18.0f;
-      vitals.align = tf2::native::UiShellOverlayAlign::Center;
-      std::fill_n(vitals.colour, 4, 1.0f);
-      // §17.3: the same sentence the crosshair readout prints, from the same
-      // helper. '-' is this overlay's historical token for a value the demo never
-      // carried; the crosshair readout spells the same gap '?'. Both halves now
-      // always print, so a demo with health but no weapon slot reads
-      // "HP n   AMMO - / -" instead of "HP n".
-      vitals.text = hudVitalsLine(target, '-');
-      key += "\nfullscreen-vitals:";
-      key += vitals.text;
-      key += ':';
-      key += std::to_string(vpW);
-      fsOverlay.shapes.push_back(std::move(vitals));
-    }
+    const RECT fullscreenViewport{0, 0, timelineClientW, timelineClientH};
+    const RECT& viewport = g_hudCrosshairViewport.right > g_hudCrosshairViewport.left
+      ? g_hudCrosshairViewport : fullscreenViewport;
+    const std::string observedName = name.known && !nameFallback ? name.display : std::string{};
+    tf2::native::appendUiShellPlayerVitals(fsOverlay.shapes, viewport, target, observedName);
+    key += "\nfullscreen-vitals:" + hudVitalsLine(target, '-') + '\n' + observedName;
+    key += ':' + std::to_string(viewport.right - viewport.left);
+    key += 'x' + std::to_string(viewport.bottom - viewport.top);
     tf2::native::main_internal::uiShellSetFullscreenBarLayout(
       fsOverlay.barLayout, fsOverlay.barAlpha);
     key += "\nshellfs:";
