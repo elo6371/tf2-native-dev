@@ -348,7 +348,8 @@ UiShellFullscreenHit hitTestUiShellFullscreenBar(
     std::int32_t totalPlaybackTicks);
 
 void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
-    const RECT& viewport, const PlaybackHudState& vitals, const std::string& observedName);
+    const RECT& viewport, const PlaybackHudState& vitals, const std::string& observedName,
+    bool showNumbers = true);
 
 UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     const UiShellFullscreenOverlayInput& input);

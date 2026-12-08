@@ -1710,6 +1710,7 @@ void Renderer::blurSceneIfEnabled() {
   viewport.Height = static_cast<float>(height_);
   viewport.MaxDepth = 1.0f;
   context_->RSSetViewports(1, &viewport);
+  context_->RSSetState(worldNoCullRasterizerState_.Get());
   context_->IASetInputLayout(nullptr);
   context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   context_->VSSetShader(blurVertexShader_.Get(), nullptr, 0);
@@ -1732,6 +1733,8 @@ void Renderer::blurSceneIfEnabled() {
     ID3D11RenderTargetView* target = blurTargetA_.Get();
     context_->OMSetRenderTargets(1, &target, nullptr);
     context_->Draw(3, 0);
+    // A becomes the vertical pass input, so release it as the current output first.
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
     const float vertical[4] = {0.0f, stepY, 0.0f, 0.0f};
     context_->UpdateSubresource(blurConstants_.Get(), 0, nullptr, vertical, 0, 0);
     source = blurViewA_.Get();

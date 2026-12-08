@@ -1356,7 +1356,8 @@ UiShellFullscreenHit hitTestUiShellFullscreenBar(
 }
 
 void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
-    const RECT& viewport, const PlaybackHudState& vitals, const std::string& observedName) {
+    const RECT& viewport, const PlaybackHudState& vitals, const std::string& observedName,
+    bool showNumbers) {
   const float width = static_cast<float>(viewport.right - viewport.left);
   const float height = static_cast<float>(viewport.bottom - viewport.top);
   if (width <= 0 || height <= 0) return;
@@ -1369,16 +1370,16 @@ void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
     pushOverlayText(shapes, x, top, px, value, 1, 1, 1, 1,
       align, maxWidth, UiShellOverlayFont::UiBold);
   };
-  if (vitals.healthKnown) {
+  if (showNumbers && vitals.healthKnown) {
     draw(viewport.left + width * 0.29f, y, numberPx, std::to_string(vitals.health),
       UiShellOverlayAlign::Center, width * 0.22f);
   }
   const float ammoX = viewport.left + width * 0.7f;
-  if (vitals.clipKnown && vitals.clip >= 0) {
+  if (showNumbers && vitals.clipKnown && vitals.clip >= 0) {
     draw(ammoX, y, numberPx, std::to_string(vitals.clip),
       UiShellOverlayAlign::Right, width * 0.15f);
   }
-  if (vitals.reserveAmmoKnown && vitals.reserveAmmo >= 0) {
+  if (showNumbers && vitals.reserveAmmoKnown && vitals.reserveAmmo >= 0) {
     const bool hasClip = vitals.clipKnown && vitals.clip >= 0;
     draw(ammoX + (hasClip ? 5.0f : 0.0f), y + (hasClip ? numberPx * 0.37f : 0.0f),
       hasClip ? numberPx * 0.56f : numberPx, std::to_string(vitals.reserveAmmo),

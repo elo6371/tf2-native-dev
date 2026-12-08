@@ -736,6 +736,7 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
   // ------------------------------------------------------------- map area
   if (mapVisible) {
     draw.panelPrimitives = 2;
+    const std::size_t frameIndex = out.size();
     appendRect(out, static_cast<float>(panel.x), static_cast<float>(panel.y),
       static_cast<float>(panel.side), static_cast<float>(panel.side), kFrame);
     appendRect(out, static_cast<float>(panel.x + kBorder), static_cast<float>(panel.y + kBorder),
@@ -804,7 +805,17 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
           draw.textureX = draw.imageX + (draw.imageW - draw.textureW) / 2;
           draw.textureY = draw.imageY + (draw.imageH - draw.textureH) / 2;
         }
-        if (view.ready && renderer) {
+        if (view.ready && renderer && draw.textureW > 0 && draw.textureH > 0) {
+          auto& border = out[frameIndex];
+          border.x = static_cast<float>(draw.textureX - kBorder);
+          border.y = static_cast<float>(draw.textureY - kBorder);
+          border.w = static_cast<float>(draw.textureW + 2 * kBorder);
+          border.h = static_cast<float>(draw.textureH + 2 * kBorder);
+          auto& background = out[frameIndex + 1];
+          background.x = static_cast<float>(draw.textureX);
+          background.y = static_cast<float>(draw.textureY);
+          background.w = static_cast<float>(draw.textureW);
+          background.h = static_cast<float>(draw.textureH);
           Renderer::HudPrimitive image;
           image.kind = Renderer::HudPrimitiveKind::Image;
           image.x = static_cast<float>(draw.textureX);
@@ -1022,10 +1033,11 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
   // panels, so a capture can still be cropped to the HUD without knowing this
   // file's constants. (The map gate reads its own rectangles from the trace.)
   if (mapVisible) {
-    draw.regionX = panel.x;
-    draw.regionY = panel.y;
-    draw.regionW = panel.side;
-    draw.regionH = panel.side;
+    const bool hasImage = draw.imagePrimitives > 0;
+    draw.regionX = hasImage ? draw.textureX - kBorder : panel.x;
+    draw.regionY = hasImage ? draw.textureY - kBorder : panel.y;
+    draw.regionW = hasImage ? draw.textureW + 2 * kBorder : panel.side;
+    draw.regionH = hasImage ? draw.textureH + 2 * kBorder : panel.side;
   } else {
     const int left = std::min(redRect.x, bluRect.x);
     const int right = std::max(redRect.x + redRect.w, bluRect.x + bluRect.w);

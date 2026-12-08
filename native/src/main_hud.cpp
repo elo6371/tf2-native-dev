@@ -2312,7 +2312,7 @@ void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
     const RECT& viewport = g_hudCrosshairViewport.right > g_hudCrosshairViewport.left
       ? g_hudCrosshairViewport : g_hudBroadcastViewport;
     tf2::native::appendUiShellPlayerVitals(shapes, viewport, *vitals,
-      name.known ? name.display : std::string{});
+      name.known ? name.display : std::string{}, !tf2::native::mapOverviewOpen());
     appendUiShellShapes(shapes, primitives);
   }
   if (!primitives.empty()) g_renderer->setHudPrimitives(primitives);
@@ -2775,7 +2775,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // it twice on top of itself.
   std::string vitalsText;
   HudVitalsRect vitalsRect;
-  if (!shellFs) {
+  if (!shellFs && !overviewOpen) {
     vitalsText = hudVitalsLine(target, '?');
     hudVitalsRectFor(window, vitalsText, vitalsRect);
     key += "\nvitals:";
@@ -2854,7 +2854,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     const RECT& viewport = g_hudCrosshairViewport.right > g_hudCrosshairViewport.left
       ? g_hudCrosshairViewport : fullscreenViewport;
     const std::string observedName = name.known && !nameFallback ? name.display : std::string{};
-    tf2::native::appendUiShellPlayerVitals(fsOverlay.shapes, viewport, target, observedName);
+    tf2::native::appendUiShellPlayerVitals(fsOverlay.shapes, viewport, target, observedName,
+      !overviewOpen);
     key += "\nfullscreen-vitals:" + hudVitalsLine(target, '-') + '\n' + observedName;
     key += ':' + std::to_string(viewport.right - viewport.left);
     key += 'x' + std::to_string(viewport.bottom - viewport.top);
