@@ -79,6 +79,9 @@ struct SoundPlaybackEvent {
   std::string name;
   SoundEventKind kind = SoundEventKind::Unknown;
   float volume = 1.0f;
+  // Per-sound attenuation level carried from the demo decoder; 0 means the
+  // recording stored none and the 60 dB reference applies.
+  std::uint16_t soundLevel = 0;
   float origin[3] = {0.0f, 0.0f, 0.0f};
   // Set by SoundEventTimeline::add for the filtered kinds (voice, announcer,
   // music). The scheduler counts those events as skipped and never resolves or
@@ -118,6 +121,22 @@ SpatialMix computeSpatialMix(const float source[3], const float listener[3],
 SpatialMix computeSpatialMixReference(const float source[3], const float listener[3],
   float referenceDistance = 36.0f);
 
+// The shipped model: the reference curve above, but with the reference radius
+// scaled by the event's own sound level, which is what upstream
+// src/player/audio.rs does and what computeSpatialMixReference cannot express.
+//   radius = referenceDistance * 10^((level - referenceDb) / 20)
+//   gain   = min(referenceDistance-independent inverse ratio, 1)
+// At level == referenceDb this is exactly computeSpatialMixReference, so the
+// 60 dB numbers already pinned by audio_effects_probe are unchanged; a louder
+// sound (higher level) gets a larger radius and stays audible further out, a
+// quieter one falls off closer. soundLevel 0 is "not stored" and takes
+// referenceDb. Like the reference curve it never returns silence for a finite
+// source: silence is reserved for invalid input, so a resolved sound is either
+// heard at some gain or the caller's PCM never reached the device.
+// [S] docs/REF-ADOPTION-2026-11-20.md:51,60,63 (REFERENCE_DB 60, 36 u).
+SpatialMix computeSpatialMixSourceLevel(const float source[3], const float listener[3],
+  std::uint16_t soundLevel, float referenceDb = 60.0f, float referenceDistance = 36.0f);
+
 // Path-token match for vo/voice/announcer/radio/music/commentary. This is the
 // filtered set: classifySoundEvent splits it into the voice, announcer and
 // music kinds, and this predicate is their union.
@@ -155,6 +174,8 @@ struct ScheduledSound {
   std::uint32_t soundIndex = 0;
   std::string name;
   float volume = 1.0f;
+  // svc_Sounds soundlevel, 9 bits. 0 = not stored -> 60 dB reference.
+  std::uint16_t soundLevel = 0;
   float delaySeconds = 0.0f;
   float origin[3] = {0.0f, 0.0f, 0.0f};
   std::int32_t entityIndex = 0;

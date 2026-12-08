@@ -174,6 +174,12 @@ struct DecodedSoundEvent {
   std::uint8_t channel = 0;
   std::uint8_t pitch = 100;
   float volume = 1.0f;
+  // svc_Sounds SoundInfo_t::soundlevel: 9 bits, the per-sound attenuation level
+  // the reference player turns into a reference radius. 0 is the decoder's
+  // "not stored" value (the delta bit was clear and no earlier event in this
+  // message set one) and is read downstream as the 60 dB default, not as a
+  // silent sound.
+  std::uint16_t soundLevel = 0;
   float delaySeconds = 0.0f;
   float origin[3] = {0.0f, 0.0f, 0.0f};
   bool hasWireOrigin = false;
