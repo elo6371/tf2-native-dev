@@ -930,9 +930,9 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 |---|---|---|
 | §20b Spy 隐身实现 | BLOCKED | 缺 ON 态样本 + 缺 `CalcPlayerCloakAlpha` 的 `[S]` 出处；渲染侧 alpha 通道本身已通（`native_renderer_entity.cpp:1024` 的 `translucent` 只看材质不看实例，最小改动 4 处 CPU 侧） |
 | §19.3 windup 可见性 | 已派工（task-20，w9-windup） | `base_windup_spec == patched_windup_spec = 27ead0aa…` 说明姿态确实变了，但没人确认它在画面上看得见。要求先定位语料里真处于 `m_iWeaponState==1` 的帧，再给同 tick 只变一个输入的像素/骨骼两类读数；只到 clip 换而无像素差就如实写不可见 |
-| §18.8 3D 天空盒 0 三角形 | 已确诊，未修 | 修法 A/B/C 三案在 `S18.8-SKY3D-2026-12-08.md` 第 6 节，推荐 A（改用距离/bbox 判据）；风险是本图仍 0 个且 1587 个位移面 100% 不被 leaffaces 引用（任何 cluster/PVS 功能都会漏 terrain，建议单独立项）。用户可见的梯形缺口另属 2D 路径，本轮 NOT RUN |
-| §18.2 音频衰减 | 已确诊，未修 | 需补 `DecodedSoundEvent` 的逐音效音量字段 + 换曲线（上游参考距离 36u、`maxDistance` 与 `rolloff` 的出处要先补 `[S]`），改动跨 `demo_header_sound.cpp`/`audio_timeline.h`/`audio_player.cpp` 三处 |
-| §19.8 蹲姿读取冻结 | 已确诊，未修 | S1 定向小表（推荐，~1–3 MB/75k tick）/ S2 调预算（治标）/ S3 前向重放（工作量大）三选一；另有越界 tick 被标成 `available` 的独立缺陷需一并修 |
+| §18.8 3D 天空盒 0 三角形 | 已确诊，未修（2D 路径已派工 task-27，r3-render） | 修法 A/B/C 三案在 `S18.8-SKY3D-2026-12-08.md` 第 6 节，推荐 A（改用距离/bbox 判据）；风险是本图仍 0 个且 1587 个位移面 100% 不被 leaffaces 引用（任何 cluster/PVS 功能都会漏 terrain，建议单独立项）。用户可见的梯形缺口另属 2D 路径，本轮 NOT RUN |
+| §18.2 音频衰减 | 已确诊，未修（已派工 task-26，r5-gatescan） | 需补 `DecodedSoundEvent` 的逐音效音量字段 + 换曲线（上游参考距离 36u、`maxDistance` 与 `rolloff` 的出处要先补 `[S]`），改动跨 `demo_header_sound.cpp`/`audio_timeline.h`/`audio_player.cpp` 三处 |
+| §19.8 蹲姿读取冻结 | 已确诊，未修（已派工 task-28，r2-anim） | S1 定向小表（推荐，~1–3 MB/75k tick）/ S2 调预算（治标）/ S3 前向重放（工作量大）三选一；另有越界 tick 被标成 `available` 的独立缺陷需一并修 |
 | §17.1 死亡剔除 | 部分确诊 | 机制入口已定位（`world_material.cpp:769-804` + 一帧滞后），但需找到"cluster 合法且 PVS 行全零"的位置才能坐实；抓帧模式下该路径不可达，必须走 D2D 自动化夹具 |
 | `verify-all.sh` / `verify-release.sh` | 未跑 | 全链成本小时级，只在合并前跑一次。本轮已过：12 门套件（09:41:53→10:58:59，12/12 PASS）+ 合并 hud 后的三门（12:30:27→12:37:39：`A12-GESTURE-LAYER=PASS`、`DYNAMIC-BRUSH-ROTATION=PASS`、`CA02B-ENTITY-INTERP=PASS series=4222 dormant=1299 parent=0`，exe `fbef5342…`，probe 已重建 `183d4950…`/`422e460a…`） |
 
