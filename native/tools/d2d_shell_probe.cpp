@@ -656,12 +656,11 @@ void checkWorkspace() {
     check(layout.viewport.valid() && layout.viewport.inside(layout.client)
         && noOverlap(layout.viewport, layout.playerPanel) && noOverlap(layout.viewport, layout.strip),
       "the scene has its own viewport beside the players and above the tracks");
-    check(layout.transportTime.valid() && layout.transportTime.inside(layout.transport)
-        && almostEqual(layout.transportTime.x + layout.transportTime.w * 0.5f,
-          layout.transport.x + layout.transport.w * 0.5f)
-        && noOverlap(layout.transportTime, layout.broadcastButton)
-        && noOverlap(layout.transportTime, layout.volumeButtons[0]),
-      "playback time is centred between the transport controls");
+    check(!layout.transportTime.valid()
+        || (layout.transportTime.inside(layout.transport)
+          && noOverlap(layout.transportTime, layout.speedFasterButton)
+          && noOverlap(layout.transportTime, layout.volumeButtons[0])),
+      "the transport clock fits between speed and volume when there is room");
     check(tf2::native::hitTestWorkspace(layout, {}, layout.mapButton.x + scale,
         layout.mapButton.y + scale).kind == tf2::native::D2dWorkspaceHitKind::MapButton
         && tf2::native::hitTestWorkspace(layout, {}, layout.splitButton.x + scale,
@@ -732,15 +731,16 @@ void checkWorkspace() {
       damageButton.x + 1.0f, damageButton.y + 1.0f);
     check(damageHit.kind == tf2::native::D2dWorkspaceHitKind::DamageModeButton,
       "the damage mode button has its own hit target");
-    // Task 7: the playback-speed row lives in the player column under the
-    // heading, above the rows, and its two buttons answer separately so a press
-    // on one can never be read as a press on the other.
     check(layout.speedSlowerButton.valid() && layout.speedReadout.valid()
         && layout.speedFasterButton.valid()
-        && layout.speedSlowerButton.inside(layout.playerPanel)
-        && layout.speedReadout.inside(layout.playerPanel)
-        && layout.speedFasterButton.inside(layout.playerPanel),
-      "the speed row is placed inside the player column");
+        && layout.speedSlowerButton.inside(layout.transport)
+        && layout.speedReadout.inside(layout.transport)
+        && layout.speedFasterButton.inside(layout.transport),
+      "the speed group is placed in the timeline transport");
+    check(layout.speedSlowerButton.x >= layout.broadcastButton.right()
+        && noOverlap(layout.speedFasterButton, layout.transportTime)
+        && noOverlap(layout.speedFasterButton, layout.volumeButtons[0]),
+      "the speed group follows broadcast HUD without overlapping the clock or volume");
     check(layout.speedReadout.x >= layout.speedSlowerButton.right() - 0.01f
         && layout.speedFasterButton.x >= layout.speedReadout.right() - 0.01f
         && noOverlap(layout.speedSlowerButton, layout.speedReadout)
@@ -812,8 +812,6 @@ void checkWorkspace() {
       check(rowHit.kind == D2dWorkspaceHitKind::PlayerRow,
         "a click on a player row answers that row");
       check(rowHit.index == 0, "the row index is the one that was clicked");
-      check(rows[0].y >= layout.speedFasterButton.bottom() - 0.01f,
-        "the player list starts below the speed row");
     }
 
     // Nothing under the bar but off every control is not a hit.

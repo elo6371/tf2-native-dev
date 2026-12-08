@@ -9,6 +9,7 @@
 // so it draws after the world pass and before Present.
 
 #include "ui_d2d.h"
+#include "map_overview.h"
 
 #include <d2d1_1.h>
 #include <d2d1_1helper.h>
@@ -167,6 +168,13 @@ std::uint32_t uiPaletteRgb(UiPalette token) {
     case UiPalette::Bad: return 0xFF4B3Eu;
     case UiPalette::Muted: return 0x8F8576u;
     case UiPalette::Line: return 0x5A5048u;
+    case UiPalette::StatsPaper: return 0xFAFAF9u;
+    case UiPalette::StatsStripe: return 0xF0F2F2u;
+    case UiPalette::StatsInk: return 0x27363Du;
+    case UiPalette::StatsRule: return 0xD7DFE1u;
+    case UiPalette::StatsBlu: return 0x537987u;
+    case UiPalette::StatsRed: return 0xA05749u;
+    case UiPalette::StatsWhite: return 0xFFFFFFu;
     default: return 0x000000u;
   }
 }
@@ -790,10 +798,15 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
     constexpr float kCameraControlsWidth = 228.0f;
     const float controlGap = 8.0f * scale;
     float controlRight = viewportWidth - margin;
+    constexpr float kBroadcastWidth = 86.0f;
+    constexpr float kSpeedWidth = 2.0f * kWorkspaceSpeedButtonWidth
+      + kWorkspaceSpeedReadoutWidth + 2.0f * kWorkspaceSpeedGap;
+    const float broadcastLeft = layout.playButton.right() + controlGap;
+    const float speedLeft = broadcastLeft + kBroadcastWidth * scale + controlGap;
+    const float speedRight = speedLeft + kSpeedWidth * scale;
     const float cameraLeft = controlRight - kCameraControlsWidth * scale;
     if (!layout.cameraButtons[0].valid()
-        && cameraLeft - controlGap - kVolumeControlsWidth * scale
-        >= layout.playButton.right() + controlGap) {
+        && cameraLeft - 2.0f * controlGap - kVolumeControlsWidth * scale >= speedRight) {
       for (int index = 0; index < 3; ++index) {
         layout.cameraButtons[index] = {cameraLeft + index * 76.0f * scale,
           layout.playButton.y, 72.0f * scale, layout.playButton.h};
@@ -801,18 +814,29 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
       controlRight = cameraLeft - controlGap;
     }
     const float volumeLeft = controlRight - kVolumeControlsWidth * scale;
-    const float broadcastLeft = layout.playButton.right() + controlGap;
-    if (broadcastLeft + 86.0f * scale + controlGap <= volumeLeft) {
-      layout.broadcastButton = {broadcastLeft, layout.playButton.y, 86.0f * scale, layout.playButton.h};
+    if (broadcastLeft + kBroadcastWidth * scale <= controlRight) {
+      layout.broadcastButton = {broadcastLeft, layout.playButton.y,
+        kBroadcastWidth * scale, layout.playButton.h};
     }
-    const float center = layout.transport.w * 0.5f;
-    const float timeHalfWidth = (std::min)(center - layout.broadcastButton.right() - controlGap,
-      volumeLeft - center - controlGap);
-    if (timeHalfWidth >= 62.0f * scale) {
-      layout.transportTime = {center - timeHalfWidth, layout.playButton.y,
-        timeHalfWidth * 2.0f, layout.playButton.h};
+    if (speedRight <= controlRight) {
+      const float rowTop = layout.playButton.y;
+      const float rowHeight = layout.playButton.h;
+      layout.speedSlowerButton = {speedLeft, rowTop, kWorkspaceSpeedButtonWidth * scale, rowHeight};
+      layout.speedReadout = {layout.speedSlowerButton.right() + kWorkspaceSpeedGap * scale,
+        rowTop, kWorkspaceSpeedReadoutWidth * scale, rowHeight};
+      layout.speedFasterButton = {layout.speedReadout.right() + kWorkspaceSpeedGap * scale,
+        rowTop, kWorkspaceSpeedButtonWidth * scale, rowHeight};
     }
-    if (volumeLeft >= layout.playButton.right() + 8.0f * scale) {
+    const float leftControlsEnd = layout.speedFasterButton.valid() ? speedRight
+      : layout.broadcastButton.valid() ? layout.broadcastButton.right() : layout.playButton.right();
+    const bool volumeFits = volumeLeft >= leftControlsEnd + controlGap;
+    const float timeLeft = leftControlsEnd + controlGap;
+    const float timeRight = (volumeFits ? volumeLeft : controlRight) - controlGap;
+    if (timeRight - timeLeft >= 92.0f * scale) {
+      layout.transportTime = {timeLeft, layout.playButton.y,
+        timeRight - timeLeft, layout.playButton.h};
+    }
+    if (volumeFits) {
       layout.volumeButtons[0] = {volumeLeft, layout.playButton.y, 26.0f * scale, layout.playButton.h};
       layout.volumeButtons[1] = {volumeLeft + 30.0f * scale, layout.playButton.y, 94.0f * scale, layout.playButton.h};
       layout.volumeButtons[2] = {volumeLeft + 128.0f * scale, layout.playButton.y, 26.0f * scale, layout.playButton.h};
@@ -838,23 +862,7 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
       layout.anomalyList = UiRectF{layout.reviewButton.x, layout.reviewButton.bottom() + 5.0f * scale,
         layout.reviewButton.w, anomalyHeight - 62.0f * scale};
     }
-    // Task 7: the playback-speed row under the panel heading. It is placed after
-    // the anomaly split because that split shortens the column, and a row that
-    // cannot fit stays invalid so the painter and the hit test both skip it.
-    const float speedRowWidth = (8.0f + kWorkspaceSpeedButtonWidth + kWorkspaceSpeedGap
-      + kWorkspaceSpeedReadoutWidth + kWorkspaceSpeedGap + kWorkspaceSpeedButtonWidth
-      + 8.0f) * scale;
-    if (layout.playerPanel.h >= (kWorkspaceSpeedRowTop + kWorkspaceSpeedRowHeight) * scale
-        && layout.playerPanel.w >= speedRowWidth) {
-      const float rowTop = layout.playerPanel.y + kWorkspaceSpeedRowTop * scale;
-      const float rowHeight = kWorkspaceSpeedRowHeight * scale;
-      layout.speedSlowerButton = UiRectF{layout.playerPanel.x + 8.0f * scale, rowTop,
-        kWorkspaceSpeedButtonWidth * scale, rowHeight};
-      layout.speedReadout = UiRectF{layout.speedSlowerButton.right() + kWorkspaceSpeedGap * scale,
-        rowTop, kWorkspaceSpeedReadoutWidth * scale, rowHeight};
-      layout.speedFasterButton = UiRectF{layout.speedReadout.right() + kWorkspaceSpeedGap * scale,
-        rowTop, kWorkspaceSpeedButtonWidth * scale, rowHeight};
-    }
+
   }
   if (resultsOpen) {
     const float popupWidth = (std::min)(420.0f * scale, layout.viewport.w - 2.0f * pad);
@@ -1174,6 +1182,7 @@ struct D2dShellRuntime::Impl {
   bool matchStatsOpen = false;
   bool resultsOpen = false;
   int matchStatsScroll = 0;
+  POINT matchStatsPointer{-1, -1};
   // Task A: the live player-column width in DIPs and the splitter drag state
   // (screen-space anchor, so a DPI change mid-drag cannot scale the delta twice).
   float playerPanelWidthDip = kWorkspacePlayerPanelWidth;
@@ -1916,7 +1925,7 @@ struct D2dShellRuntime::Impl {
   // Task B: F8 (or the button) flips the same table the workspace draws into the
   // launcher, over the panels below the status card.
   if (statsReady && matchStatsOpen) {
-    drawMatchStats(layout.matchStatsPanel, scale, *stats);
+    drawMatchStats(layout.matchStatsPanel, scale, *stats, view.selectedTitle, L"");
   }
   }
 
@@ -1956,22 +1965,6 @@ struct D2dShellRuntime::Impl {
       ? L"玩家" : L"录制者 · " + widenUtf8(model.broadcaster);
     text(FontSlot::Label, playerHeading, heading, UiPalette::Muted,
       DWRITE_TEXT_ALIGNMENT_LEADING);
-    // Task 7: the speed row. The readout is the product's own speed, verbatim;
-    // the two buttons ask for the next step and never move the value themselves.
-    if (layout.speedSlowerButton.valid() && layout.speedReadout.valid()
-        && layout.speedFasterButton.valid()) {
-      fill(layout.speedSlowerButton, UiPalette::Panel);
-      stroke(layout.speedSlowerButton, UiPalette::Line, 1.0f, false);
-      text(FontSlot::Small, L"−", layout.speedSlowerButton, UiPalette::Text,
-        DWRITE_TEXT_ALIGNMENT_CENTER);
-      fill(layout.speedReadout, UiPalette::Line);
-      text(FontSlot::Small, formatPlaybackSpeed(model.playbackSpeed),
-        layout.speedReadout, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
-      fill(layout.speedFasterButton, UiPalette::Panel);
-      stroke(layout.speedFasterButton, UiPalette::Line, 1.0f, false);
-      text(FontSlot::Small, L"+", layout.speedFasterButton, UiPalette::Text,
-        DWRITE_TEXT_ALIGNMENT_CENTER);
-    }
     const std::vector<UiRectF> rows = workspacePlayerRows(layout,
       model.players.size());
     for (std::size_t index = 0; index < rows.size(); ++index) {
@@ -2015,62 +2008,246 @@ struct D2dShellRuntime::Impl {
 
   // Task B: how far the match table can scroll inside a host rectangle. The
   // workspace panel and the launcher overlay share table metrics, so both the wheel
-  // handler and drawMatchStats ask this one function.
   std::size_t matchStatsMaxScroll(const UiRectF& host, float scale,
       const DemoMatchStats& stats) {
-    const float margin = 16.0f * scale;
-    const UiRectF panel{host.x + margin, host.y + margin, host.w - margin * 2.0f,
-      host.h - margin * 2.0f};
-    const float tableY = panel.y + 7.0f * scale + 22.0f * scale + 7.0f * scale;
-    const float rowHeight = 23.0f * scale;
-    const int visible = static_cast<int>((panel.bottom() - margin - tableY) / rowHeight) - 1;
-    if (visible <= 0) return 0;
-    const std::size_t count = stats.players.size();
-    return count > static_cast<std::size_t>(visible)
-      ? count - static_cast<std::size_t>(visible) : 0;
+    const auto visible = static_cast<std::size_t>((std::max)(0.0f,
+      std::floor((host.h - 112.0f * scale) / (24.0f * scale))));
+    const std::size_t count = stats.players.size() + 6
+      + (stats.rounds.empty() ? 0 : stats.rounds.size() + 2);
+    return count > visible ? count - visible : 0;
   }
 
-  // Task B: draw the table into any host rectangle, so the workspace viewport and
-  // the launcher overlay share one implementation.
-  void drawMatchStats(const UiRectF& host, float scale, const DemoMatchStats& stats) {
-    const float margin = 16.0f * scale;
-    const UiRectF panel{host.x + margin, host.y + margin, host.w - margin * 2.0f,
-      host.h - margin * 2.0f};
+  void drawMatchStats(const UiRectF& host, float scale, const DemoMatchStats& stats,
+      const std::wstring& map, const std::wstring& duration, double secondsPerTick = 1.0 / kResultTickRate) {
+    const float margin = 12.0f * scale;
+    const UiRectF panel{host.x + margin, host.y + margin, host.w - 2.0f * margin,
+      host.h - 2.0f * margin};
     if (!panel.valid()) return;
-    fill(panel, UiPalette::Panel);
-    stroke(panel, UiPalette::Line, 1.0f, false);
-    const UiRectF title{panel.x + margin, panel.y + 7.0f * scale,
-      panel.w - margin * 2.0f, 22.0f * scale};
-    text(FontSlot::Label, L"对局数据   红 " + std::to_wstring(stats.redWins) + L" : "
-        + std::to_wstring(stats.bluWins) + L" 蓝   ·   F8 关闭",
-      title, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+    fill(panel, UiPalette::StatsPaper);
 
-    const float rowHeight = 23.0f * scale;
-    const float tableY = title.bottom() + 7.0f * scale;
-    const auto cells = [&](float y, const std::array<std::wstring, 7>& fields, UiPalette colour) {
-      float x = title.x;
+    const float width = (std::min)(panel.w - 2.0f * margin, 940.0f * scale);
+    const float left = panel.x + (panel.w - width) * 0.5f;
+    const float half = width * 0.5f;
+    const UiRectF title{left, panel.y + 4.0f * scale, width, 22.0f * scale};
+    text(FontSlot::Label, map.empty() ? L"对局数据" : L"对局数据  ·  " + map,
+      {left, title.y, width * 0.68f, title.h}, UiPalette::StatsInk, DWRITE_TEXT_ALIGNMENT_LEADING);
+    text(FontSlot::Small, duration + L"   F8 关闭",
+      {left + width * 0.68f, title.y, width * 0.32f, title.h},
+      UiPalette::StatsInk, DWRITE_TEXT_ALIGNMENT_TRAILING);
+    const float scoreY = title.bottom() + 4.0f * scale;
+    const float scoreHeight = 36.0f * scale;
+    fill({left, scoreY, half, scoreHeight}, UiPalette::StatsBlu);
+    fill({left + half, scoreY, half, scoreHeight}, UiPalette::StatsRed);
+    const auto scoreText = [&](const std::wstring& value, float x, float w,
+                               DWRITE_TEXT_ALIGNMENT alignment) {
+      text(FontSlot::Title, value, {x, scoreY, w, scoreHeight}, UiPalette::StatsWhite, alignment);
+    };
+    scoreText(L"BLU", left + margin, half * 0.45f, DWRITE_TEXT_ALIGNMENT_LEADING);
+    scoreText(std::to_wstring(stats.bluWins), left + half * 0.5f, half * 0.5f - margin,
+      DWRITE_TEXT_ALIGNMENT_TRAILING);
+    scoreText(std::to_wstring(stats.redWins), left + half + margin, half * 0.45f,
+      DWRITE_TEXT_ALIGNMENT_LEADING);
+    scoreText(L"RED", left + half * 1.5f, half * 0.5f - margin, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+    const float rowHeight = 24.0f * scale;
+    const float tableTop = panel.y + 76.0f * scale;
+    const float tableBottom = panel.bottom() - margin;
+    const auto first = (std::min)(static_cast<std::size_t>(matchStatsScroll),
+      matchStatsMaxScroll(host, scale, stats));
+    matchStatsScroll = static_cast<int>(first);
+    const POINT cursor = matchStatsPointer;
+    const DemoMatchClassStats* hovered = nullptr;
+    const DemoMatchPlayerStats* hoverPlayer = nullptr;
+    std::size_t hoveredClass = 0;
+    UiRectF hoverIcon{};
+    constexpr std::array<const wchar_t*, 10> classNames{
+      L"", L"Scout", L"Sniper", L"Soldier", L"Demoman", L"Medic",
+      L"Heavy", L"Pyro", L"Spy", L"Engineer"};
+    std::size_t rowIndex = 0;
+    const auto row = [&](const auto& fields, const auto& fractions, bool header,
+                         UiPalette team = UiPalette::StatsPaper, std::size_t lead = 1,
+                         const DemoMatchPlayerStats* player = nullptr) {
+      const std::size_t index = rowIndex++;
+      if (index < first) return;
+      const float y = tableTop + static_cast<float>(index - first) * rowHeight;
+      if (y + rowHeight > tableBottom) return;
+      fill({left, y, width, rowHeight}, header || index % 2 == 0
+        ? UiPalette::StatsStripe : UiPalette::StatsPaper);
+      float x = left;
       for (std::size_t column = 0; column < fields.size(); ++column) {
-        const float w = title.w * (column == 0 ? 0.34f : 0.11f);
-        const UiRectF cell{x, y, w, rowHeight};
-        text(FontSlot::Small, fields[column], cell, colour,
-          column == 0 ? DWRITE_TEXT_ALIGNMENT_LEADING : DWRITE_TEXT_ALIGNMENT_CENTER);
-        x += w;
+        const float cellWidth = width * fractions[column];
+        const bool teamCell = column == 0 && team != UiPalette::StatsPaper;
+        if (teamCell) fill({x, y, cellWidth, rowHeight}, team);
+        if (column != 0) line(x, y, x, y + rowHeight, UiPalette::StatsRule, 1.0f);
+        if (player && column == 2) {
+          const float step = (std::min)(20.0f * scale, (cellWidth - 4.0f * scale) / static_cast<float>((std::max)(std::size_t{1},
+            static_cast<std::size_t>(std::count_if(player->classes.begin() + 1, player->classes.end(),
+              [](const auto& item) { return item.playedTicks || item.kills || item.assists || item.deaths || item.damage; })))));
+          const float size = (std::min)(16.0f * scale, step - 1.0f);
+          float iconX = x + 2.0f * scale;
+          for (std::size_t cls = 1; cls < player->classes.size(); ++cls) {
+            const auto& detail = player->classes[cls];
+            if (!(detail.playedTicks || detail.kills || detail.assists || detail.deaths || detail.damage)) continue;
+            const UiRectF icon{iconX, y + (rowHeight - size) * 0.5f, size, size};
+            std::vector<OverviewClassChip> pixels;
+            if (callbacks.matchClassIcon && callbacks.matchClassIcon(static_cast<std::int32_t>(cls), pixels)) {
+              const float unit = size / 8.0f;
+              for (const auto& pixel : pixels) {
+                const D2D1_COLOR_F rgb = D2D1::ColorF(pixel.rgb);
+                const float color[] = {rgb.r, rgb.g, rgb.b, rgb.a};
+                fillRgb({icon.x + pixel.x * unit, icon.y + pixel.y * unit,
+                  pixel.w * unit, pixel.h * unit}, color);
+              }
+            } else {
+              text(FontSlot::Small, std::wstring(classNames[cls], 1), icon,
+                UiPalette::StatsInk, DWRITE_TEXT_ALIGNMENT_CENTER);
+            }
+            if (UiRectF{iconX, y, step, rowHeight}.contains(
+                static_cast<float>(cursor.x), static_cast<float>(cursor.y))) {
+              hovered = &detail;
+              hoverPlayer = player;
+              hoveredClass = cls;
+              hoverIcon = icon;
+            }
+            iconX += step;
+          }
+        }
+        const bool leading = column == lead;
+        const float inset = leading ? 7.0f * scale : 2.0f * scale;
+        text(header ? FontSlot::Label : FontSlot::Small, fields[column],
+          {x + inset, y, cellWidth - 2.0f * inset, rowHeight},
+          teamCell ? UiPalette::StatsWhite : UiPalette::StatsInk,
+          leading ? DWRITE_TEXT_ALIGNMENT_LEADING : DWRITE_TEXT_ALIGNMENT_CENTER);
+        x += cellWidth;
       }
     };
-    cells(tableY, {L"玩家", L"击杀", L"助攻", L"死亡", L"伤害", L"承伤", L"治疗"}, UiPalette::Muted);
-    const auto visible = static_cast<std::size_t>((std::max)(0.0f,
-      std::floor((panel.bottom() - margin - tableY) / rowHeight) - 1.0f));
-    const std::size_t maxScroll = matchStatsMaxScroll(host, scale, stats);
-    const auto first = (std::min)(static_cast<std::size_t>(matchStatsScroll), maxScroll);
-    matchStatsScroll = static_cast<int>(first);
-    for (std::size_t offset = 0; offset < visible && first + offset < stats.players.size(); ++offset) {
-      const auto& row = stats.players[first + offset];
-      cells(tableY + (offset + 1) * rowHeight,
-        {widenUtf8(row.name), std::to_wstring(row.kills), std::to_wstring(row.assists),
-          std::to_wstring(row.deaths), stats.damageRecorded ? std::to_wstring(row.damage) : L"—",
-          stats.damageRecorded ? std::to_wstring(row.damageTaken) : L"—",
-          stats.healingRecorded ? std::to_wstring(row.healing) : L"—"},
-        row.team == 2 ? UiPalette::Red : (row.team == 3 ? UiPalette::Blu : UiPalette::Text));
+    const auto heading = [&](const wchar_t* titleText) {
+      row(std::array<std::wstring, 1>{titleText}, std::array<float, 1>{1.0f}, true,
+        UiPalette::StatsPaper, 0);
+    };
+    const auto number = [](bool recorded, std::uint64_t value) {
+      return recorded ? std::to_wstring(value) : std::wstring(L"—");
+    };
+    const auto teamColor = [](std::int32_t team) {
+      return team == 3 ? UiPalette::StatsBlu : team == 2 ? UiPalette::StatsRed : UiPalette::StatsPaper;
+    };
+    const auto teamName = [](std::int32_t team) {
+      return team == 3 ? L"BLU" : team == 2 ? L"RED" : L"—";
+    };
+    constexpr std::array<float, 16> playerWidths{0.06f, 0.16f, 0.12f,
+      0.045f, 0.045f, 0.045f, 0.065f, 0.06f, 0.06f, 0.055f,
+      0.065f, 0.06f, 0.04f, 0.04f, 0.04f, 0.045f};
+    const double matchMinutes = stats.durationTicks * secondsPerTick / 60.0;
+    const auto perMinute = [&](std::uint64_t value) -> std::wstring {
+      if (!stats.damageRecorded || matchMinutes <= 0.0) return L"—";
+      return std::to_wstring(std::llround(value / matchMinutes));
+    };
+    const auto ratio = [](std::uint64_t numerator, std::uint64_t deaths) -> std::wstring {
+      if (deaths == 0) return L"—";
+      wchar_t value[32]{};
+      std::swprintf(value, std::size(value), L"%.1f", static_cast<double>(numerator) / deaths);
+      return value;
+    };
+    heading(L"玩家数据");
+    row(std::array<std::wstring, 16>{L"队伍", L"玩家", L"兵种",
+      L"K", L"A", L"D", L"DA", L"DA/M", L"KA/D", L"K/D", L"DT", L"DT/M", L"HP", L"HS", L"AS", L"CAP"}, playerWidths, true);
+    std::array<DemoMatchPlayerStats, 2> totals{};
+    for (const auto& player : stats.players) {
+      row(std::array<std::wstring, 16>{teamName(player.team), widenUtf8(player.name), L"",
+        std::to_wstring(player.kills), std::to_wstring(player.assists), std::to_wstring(player.deaths),
+        number(stats.damageRecorded, player.damage), perMinute(player.damage),
+        ratio(player.kills + player.assists, player.deaths), ratio(player.kills, player.deaths),
+        number(stats.damageRecorded, player.damageTaken), perMinute(player.damageTaken),
+        number(stats.pickupsRecorded, player.healthPacks), number(stats.customKillsRecorded, player.headshots),
+        L"—", number(stats.capturesRecorded, player.captures)}, playerWidths, false, teamColor(player.team), 1, &player);
+      if (player.team == 2 || player.team == 3) {
+        auto& total = totals[player.team - 2];
+        total.kills += player.kills;
+        total.assists += player.assists;
+        total.deaths += player.deaths;
+        total.damage += player.damage;
+        total.damageTaken += player.damageTaken;
+        total.healing += player.healing;
+      }
+    }
+    heading(L"队伍汇总");
+    constexpr std::array<float, 7> teamWidths{0.16f, 0.12f, 0.12f, 0.12f, 0.16f, 0.16f, 0.16f};
+    row(std::array<std::wstring, 7>{L"队伍", L"击杀", L"助攻", L"死亡", L"伤害", L"承伤", L"治疗"},
+      teamWidths, true, UiPalette::StatsPaper, teamWidths.size());
+    for (const int team : {3, 2}) {
+      const auto& total = totals[team - 2];
+      row(std::array<std::wstring, 7>{teamName(team), std::to_wstring(total.kills),
+        std::to_wstring(total.assists), std::to_wstring(total.deaths),
+        number(stats.damageRecorded, total.damage), number(stats.damageRecorded, total.damageTaken),
+        number(stats.healingRecorded, total.healing)}, teamWidths, false, teamColor(team), teamWidths.size());
+    }
+    if (!stats.rounds.empty()) {
+      heading(L"回合");
+      constexpr std::array<float, 4> roundWidths{0.22f, 0.30f, 0.24f, 0.24f};
+      row(std::array<std::wstring, 4>{L"胜方", L"回合", L"时长", L"BLU : RED"},
+        roundWidths, true, UiPalette::StatsPaper, roundWidths.size());
+      for (std::size_t index = 0; index < stats.rounds.size(); ++index) {
+        const auto& round = stats.rounds[index];
+        row(std::array<std::wstring, 4>{teamName(round.winner), std::to_wstring(index + 1),
+          round.durationTicks >= 0 && secondsPerTick > 0.0
+            ? formatDuration(static_cast<float>(round.durationTicks * secondsPerTick)) : L"—",
+          std::to_wstring(round.bluWins) + L" : " + std::to_wstring(round.redWins)},
+          roundWidths, false, teamColor(round.winner), roundWidths.size());
+      }
+    }
+    if (hovered) {
+      const float cardWidth = (std::min)(310.0f * scale, width);
+      const auto weaponCount = (std::min)({hovered->weapons.size(), std::size_t{6},
+        static_cast<std::size_t>((std::max)(0.0f, std::floor(panel.h / rowHeight) - 5.0f))});
+      const float cardHeight = (3.0f + (weaponCount ? 1.0f + weaponCount : 0.0f)) * rowHeight;
+      const float cardX = std::clamp(hoverIcon.x - 10.0f * scale, left, left + width - cardWidth);
+      const float cardY = hoverIcon.y - cardHeight - 5.0f * scale >= panel.y
+        ? hoverIcon.y - cardHeight - 5.0f * scale
+        : (std::min)(hoverIcon.bottom() + 5.0f * scale, panel.bottom() - cardHeight);
+      const UiRectF card{cardX, cardY, cardWidth, cardHeight};
+      fill(card, UiPalette::StatsWhite);
+      stroke(card, UiPalette::StatsRule, 1.0f, false);
+      text(FontSlot::Label, std::wstring(classNames[hoveredClass]) + L"  ·  "
+          + widenUtf8(hoverPlayer->name),
+        {card.x + 8.0f * scale, card.y, card.w - 16.0f * scale, rowHeight},
+        UiPalette::StatsInk, DWRITE_TEXT_ALIGNMENT_LEADING);
+      const auto detailRow = [&](float offset, const auto& cells, const auto& shares, bool header) {
+        const float y = card.y + offset * rowHeight;
+        if (header) fill({card.x, y, card.w, rowHeight}, UiPalette::StatsStripe);
+        float x = card.x;
+        for (std::size_t index = 0; index < cells.size(); ++index) {
+          const float w = card.w * shares[index];
+          text(FontSlot::Small, cells[index], {x + 3.0f, y, w - 6.0f, rowHeight},
+            UiPalette::StatsInk, DWRITE_TEXT_ALIGNMENT_CENTER);
+          x += w;
+        }
+      };
+      constexpr std::array<float, 5> detailWidths{0.28f, 0.15f, 0.15f, 0.15f, 0.27f};
+      detailRow(1, std::array<std::wstring, 5>{L"时长", L"击杀", L"助攻", L"死亡", L"伤害"},
+        detailWidths, true);
+      detailRow(2, std::array<std::wstring, 5>{
+        formatDuration(static_cast<float>(hovered->playedTicks * secondsPerTick)),
+        std::to_wstring(hovered->kills), std::to_wstring(hovered->assists),
+        std::to_wstring(hovered->deaths), number(stats.damageRecorded, hovered->damage)},
+        detailWidths, false);
+      constexpr std::array<float, 4> weaponWidths{0.37f, 0.19f, 0.28f, 0.16f};
+      const auto withShare = [](std::uint64_t value, std::uint64_t total) {
+        auto result = std::to_wstring(value);
+        if (total > 0) {
+          result += L" (" + std::to_wstring(std::llround(100.0 * value / total)) + L"%)";
+        }
+        return result;
+      };
+      if (weaponCount) {
+        detailRow(3, std::array<std::wstring, 4>{L"武器", L"击杀", L"伤害", L"准度"}, weaponWidths, true);
+        for (std::size_t index = 0; index < weaponCount; ++index) {
+          const auto& weapon = hovered->weapons[index];
+          detailRow(4.0f + static_cast<float>(index), std::array<std::wstring, 4>{
+            weapon.name.empty() ? L"武器 #" + std::to_wstring(weapon.weaponId) : widenUtf8(weapon.name),
+            withShare(weapon.kills, hovered->kills),
+            stats.damageRecorded ? withShare(weapon.damage, hovered->damage) : L"—", L"—"}, weaponWidths, false);
+        }
+      }
     }
   }
 
@@ -2082,9 +2259,9 @@ struct D2dShellRuntime::Impl {
     const std::int32_t ticks = snapshot.ticks;
     const double elapsed = ticks > 0 ? snapshot.durationSeconds
       * static_cast<double>(std::clamp(snapshot.tick, 0, ticks)) / ticks : 0.0;
-    const std::wstring clock = (elapsed > 0.0 ? formatDuration(static_cast<float>(elapsed)) : L"0:00")
-      + L" / " + formatDuration(static_cast<float>(snapshot.durationSeconds))
-      + L"  ·  tick " + std::to_wstring(snapshot.tick)
+    const std::wstring time = (elapsed > 0.0 ? formatDuration(static_cast<float>(elapsed)) : L"0:00")
+      + L" / " + formatDuration(static_cast<float>(snapshot.durationSeconds));
+    const std::wstring clock = time + L"  ·  tick " + std::to_wstring(snapshot.tick)
       + (snapshot.playing ? L"  ·  播放中" : L"  ·  暂停");
     if (!layout.transportTime.valid()) {
       text(FontSlot::Small, clock, layout.status, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -2119,7 +2296,9 @@ struct D2dShellRuntime::Impl {
     if (const auto* stats = callbacks.matchStats ? callbacks.matchStats(callbacks.user) : nullptr) {
       fill(layout.matchStatsButton, matchStatsOpen ? UiPalette::Highlight : UiPalette::Line);
       text(FontSlot::Small, L"数据 · F8", layout.matchStatsButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
-      if (matchStatsOpen) drawMatchStats(layout.viewport, layout.scale, *stats);
+      if (matchStatsOpen) drawMatchStats(layout.viewport, layout.scale, *stats,
+        widenUtf8(snapshot.mapName), formatDuration(static_cast<float>(snapshot.durationSeconds)),
+        ticks > 0 ? snapshot.durationSeconds / ticks : 0.0);
     }
     if (layout.anomalyPanel.valid()) {
       const float scale = layout.scale;
@@ -2156,7 +2335,7 @@ struct D2dShellRuntime::Impl {
         layout.client.bottom() - layout.transport.y};
       fill(bottomPanel, UiPalette::Background);
       if (layout.transportTime.valid()) {
-        text(FontSlot::Small, clock, layout.transportTime, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+        text(FontSlot::Small, time, layout.transportTime, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
       }
       fill(layout.playButton, UiPalette::Panel);
       stroke(layout.playButton, UiPalette::Line, 1.0f, false);
@@ -2166,6 +2345,20 @@ struct D2dShellRuntime::Impl {
         fill(layout.broadcastButton, model.broadcastEnabled ? UiPalette::Highlight : UiPalette::Panel);
         stroke(layout.broadcastButton, UiPalette::Line, 1.0f, false);
         text(FontSlot::Small, L"转播 HUD", layout.broadcastButton, UiPalette::Text,
+          DWRITE_TEXT_ALIGNMENT_CENTER);
+      }
+      if (layout.speedSlowerButton.valid() && layout.speedReadout.valid()
+          && layout.speedFasterButton.valid()) {
+        fill(layout.speedSlowerButton, UiPalette::Panel);
+        stroke(layout.speedSlowerButton, UiPalette::Line, 1.0f, false);
+        text(FontSlot::Small, L"−", layout.speedSlowerButton, UiPalette::Text,
+          DWRITE_TEXT_ALIGNMENT_CENTER);
+        fill(layout.speedReadout, UiPalette::Line);
+        text(FontSlot::Small, formatPlaybackSpeed(model.playbackSpeed),
+          layout.speedReadout, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+        fill(layout.speedFasterButton, UiPalette::Panel);
+        stroke(layout.speedFasterButton, UiPalette::Line, 1.0f, false);
+        text(FontSlot::Small, L"+", layout.speedFasterButton, UiPalette::Text,
           DWRITE_TEXT_ALIGNMENT_CENTER);
       }
       if (layout.volumeButtons[1].valid()) {
@@ -2425,6 +2618,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     if (message == WM_KEYDOWN && (lParam & (1u << 30)) == 0u) {
       if ((wParam == VK_F8 && hasMatch) || (wParam == VK_ESCAPE && impl_->matchStatsOpen)) {
         impl_->matchStatsOpen = !impl_->matchStatsOpen;
+        impl_->matchStatsPointer = {-1, -1};
         InvalidateRect(window, nullptr, FALSE);
         return true;
       }
@@ -2456,7 +2650,8 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       return false;
     }
     if (message != WM_LBUTTONDOWN && message != WM_LBUTTONUP
-        && message != WM_MOUSEMOVE && message != WM_MOUSEWHEEL) return false;
+        && message != WM_MOUSEMOVE && message != WM_MOUSEWHEEL
+        && message != WM_MOUSELEAVE) return false;
     RECT workspaceClient{};
     if (!GetClientRect(window, &workspaceClient) || workspaceClient.right <= 0
         || workspaceClient.bottom <= 0) {
@@ -2475,7 +2670,22 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     const float matchY = static_cast<float>(static_cast<short>(HIWORD(lParam)));
     // Task A: the player-column splitter. The anchor is the screen-space cursor,
     // so the width tracks the mouse no matter where the client sits on screen.
+    if (message == WM_MOUSELEAVE) {
+      impl_->mouseTracking = false;
+      impl_->matchStatsPointer = {-1, -1};
+      if (impl_->matchStatsOpen) InvalidateRect(window, nullptr, FALSE);
+      return impl_->matchStatsOpen;
+    }
     if (message == WM_MOUSEMOVE) {
+      if (impl_->matchStatsOpen) {
+        impl_->matchStatsPointer = {static_cast<LONG>(matchX), static_cast<LONG>(matchY)};
+        if (!impl_->mouseTracking) {
+          TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT), TME_LEAVE, window, 0};
+          impl_->mouseTracking = TrackMouseEvent(&track) != FALSE;
+        }
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
       if (impl_->splitterDragging) {
         POINT cursor{static_cast<LONG>(static_cast<short>(LOWORD(lParam))),
           static_cast<LONG>(static_cast<short>(HIWORD(lParam)))};
@@ -2523,6 +2733,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     if (hasMatch && message != WM_MOUSEWHEEL && workspaceLayout.matchStatsButton.contains(matchX, matchY)) {
       if (message == WM_LBUTTONUP) {
         impl_->matchStatsOpen = !impl_->matchStatsOpen;
+        impl_->matchStatsPointer = {-1, -1};
         InvalidateRect(window, nullptr, FALSE);
       }
       return true;
@@ -2794,6 +3005,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       return false;
     }
     case WM_MOUSEMOVE: {
+      if (impl_->matchStatsOpen) impl_->matchStatsPointer = {static_cast<LONG>(x), static_cast<LONG>(y)};
       if (!impl_->mouseTracking) {
         TRACKMOUSEEVENT track{};
         track.cbSize = sizeof(track);
@@ -2816,6 +3028,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       return true;
     }
     case WM_MOUSELEAVE:
+      impl_->matchStatsPointer = {-1, -1};
       impl_->mouseTracking = false;
       impl_->interaction.hoverOpen = false;
       impl_->interaction.hoverDrop = false;
@@ -2898,6 +3111,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       // Task B: the "data / F8" button and its overlay are modal for the launcher.
       if (hasMatch && layout.matchStatsButton.contains(x, y)) {
         impl_->matchStatsOpen = !impl_->matchStatsOpen;
+        impl_->matchStatsPointer = {-1, -1};
         impl_->matchStatsScroll = 0;
         InvalidateRect(window, nullptr, FALSE);
         return true;
@@ -2972,6 +3186,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       if (wParam == VK_F8) {
         if (hasMatch) {
           impl_->matchStatsOpen = !impl_->matchStatsOpen;
+        impl_->matchStatsPointer = {-1, -1};
           impl_->matchStatsScroll = 0;
           InvalidateRect(window, nullptr, FALSE);
         }

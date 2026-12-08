@@ -90,6 +90,7 @@ enum class UiPalette {
   Bad,             // #FF4B3E
   Muted,           // #8F8576 (preview ink ramp, not one of the eight decisions)
   Line,            // #5A5048 (preview hairline)
+  StatsPaper, StatsStripe, StatsInk, StatsRule, StatsBlu, StatsRed, StatsWhite,
   Count
 };
 
@@ -137,10 +138,8 @@ inline constexpr float kWorkspacePlayerPanelMaxHeight = 420.0f;
 // directly under its heading, so the list starts below it. 54 DIP clears the
 // heading (which ends at y+24) and the 20 DIP row at y+26, and still leaves the
 // strip of rows the compact 640 client had before.
-inline constexpr float kWorkspacePlayerListTop = 54.0f;
+inline constexpr float kWorkspacePlayerListTop = 30.0f;
 inline constexpr float kWorkspacePlayerRowHeight = 22.0f;
-inline constexpr float kWorkspaceSpeedRowTop = 26.0f;
-inline constexpr float kWorkspaceSpeedRowHeight = 20.0f;
 inline constexpr float kWorkspaceSpeedButtonWidth = 34.0f;
 inline constexpr float kWorkspaceSpeedReadoutWidth = 52.0f;
 inline constexpr float kWorkspaceSpeedGap = 6.0f;
@@ -554,6 +553,8 @@ struct StartupInteraction {
 // ---------------------------------------------------------------------------
 // The device-bound runtime.
 // ---------------------------------------------------------------------------
+struct OverviewClassChip;
+
 struct D2dRuntimeCallbacks {
   void* user = nullptr;
   UiSnapshot (*snapshot)(void* user) = nullptr;
@@ -565,6 +566,7 @@ struct D2dRuntimeCallbacks {
   void (*analyzeDemo)(void* user, int selectedRecent) = nullptr;
   void (*toggleMatchAnalysis)(void* user) = nullptr;
   const DemoMatchStats* (*matchStats)(void* user) = nullptr;
+  bool (*matchClassIcon)(std::int32_t playerClass, std::vector<OverviewClassChip>& out) = nullptr;
   void (*cancelImport)(void* user) = nullptr;
   void (*closeWindow)(void* user) = nullptr;
   // D2D step 3: one anomaly row clicked. `index` is the UiResultRow index the

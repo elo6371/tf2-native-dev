@@ -5507,6 +5507,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     callbacks.matchStats = [](void*) -> const tf2::native::DemoMatchStats* {
       return g_launcherImport.matchStats.valid ? &g_launcherImport.matchStats : nullptr;
     };
+    callbacks.matchClassIcon = &tf2::native::mapOverviewClassChip;
     callbacks.cancelImport = &d2dCancelImportCallback;
     callbacks.closeWindow = &d2dCloseWindowCallback;
     callbacks.activateRow = &d2dActivateRowCallback;

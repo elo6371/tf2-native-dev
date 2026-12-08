@@ -21,6 +21,7 @@
 #include "demo_motion_detect.h"
 
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -105,6 +106,22 @@ struct MatchTimelineReport {
 MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
                                        const MotionDetectReport* motion);
 
+struct DemoMatchWeaponStats {
+  std::string name;
+  std::int32_t weaponId = -1;
+  std::uint64_t kills = 0;
+  std::uint64_t damage = 0;
+};
+
+struct DemoMatchClassStats {
+  std::uint64_t playedTicks = 0;
+  std::uint64_t kills = 0;
+  std::uint64_t assists = 0;
+  std::uint64_t deaths = 0;
+  std::uint64_t damage = 0;
+  std::vector<DemoMatchWeaponStats> weapons;
+};
+
 struct DemoMatchPlayerStats {
   std::int32_t userId = 0;
   std::int32_t team = 0;
@@ -115,16 +132,32 @@ struct DemoMatchPlayerStats {
   std::uint64_t damage = 0;
   std::uint64_t damageTaken = 0;
   std::uint64_t healing = 0;
+  std::uint64_t healthPacks = 0;
+  std::uint64_t headshots = 0;
+  std::uint64_t captures = 0;
+  std::array<DemoMatchClassStats, 10> classes;
+};
+
+struct DemoMatchRoundStats {
+  std::int32_t durationTicks = -1;
+  std::int32_t winner = -1;
+  std::uint64_t bluWins = 0;
+  std::uint64_t redWins = 0;
 };
 
 struct DemoMatchStats {
   bool valid = false;
+  std::int32_t durationTicks = 0;
   bool damageRecorded = false;
   bool healingRecorded = false;
+  bool pickupsRecorded = false;
+  bool customKillsRecorded = false;
+  bool capturesRecorded = false;
   std::uint64_t kills = 0;
   std::uint64_t redWins = 0;
   std::uint64_t bluWins = 0;
   std::vector<DemoMatchPlayerStats> players;
+  std::vector<DemoMatchRoundStats> rounds;
 };
 
 DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary);

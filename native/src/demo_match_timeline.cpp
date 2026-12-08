@@ -260,21 +260,114 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
     return &row;
   };
   std::map<std::int32_t, std::int32_t> teams;
+  std::int32_t roundStart = -1;
+  std::int32_t firstRoundStart = -1;
+  std::int32_t lastRoundWin = -1;
+  struct ClassInterval {
+    std::int32_t playerClass = 0;
+    std::int32_t start = 0;
+  };
+  std::map<std::int32_t, ClassInterval> classIntervals;
+  const auto classStats = [&](DemoMatchPlayerStats& row) -> DemoMatchClassStats* {
+    const auto found = classIntervals.find(row.userId);
+    return found == classIntervals.end() ? nullptr : &row.classes[found->second.playerClass];
+  };
+  const auto finishClassInterval = [&](std::int32_t id, std::int32_t tick) {
+    const auto found = classIntervals.find(id);
+    if (found == classIntervals.end()) return;
+    const auto& interval = found->second;
+    if (tick > interval.start) {
+      players.at(id).classes[interval.playerClass].playedTicks += tick - interval.start;
+    }
+    classIntervals.erase(found);
+  };
+  const auto creditWeapon = [](DemoMatchClassStats& row, const DemoGameEvent& event,
+                               std::uint64_t kills, std::uint64_t damage) {
+    auto name = eventFieldText(event, "weapon_logclassname");
+    if (name.empty()) name = eventFieldText(event, "weapon");
+    const auto weaponId = eventFieldInt(event, "weaponid");
+    if (name.empty() && weaponId <= 0) return;
+    auto weapon = std::find_if(row.weapons.begin(), row.weapons.end(),
+      [&](const DemoMatchWeaponStats& value) {
+        return weaponId > 0 ? value.weaponId == weaponId
+          : value.weaponId <= 0 && value.name == name;
+      });
+    if (weapon == row.weapons.end()) {
+      row.weapons.push_back({std::move(name), weaponId, kills, damage});
+    } else {
+      if (weapon->name.empty()) weapon->name = std::move(name);
+      weapon->kills += kills;
+      weapon->damage += damage;
+    }
+  };
+  std::map<std::uint32_t, std::uint32_t> userBySlot;
+  auto userSample = summary.userInfoSamples.begin();
+  constexpr int kHeadshot = 1;
+  constexpr int kHeadshotDecapitation = 51;
   for (const auto& event : summary.gameEvents) {
-    if (event.name == "player_team") {
+    auto serverTick = event.tick;
+    if (event.tick >= 0 && static_cast<std::size_t>(event.tick) < summary.packetServerTicks.size()
+        && static_cast<std::size_t>(event.tick) < summary.packetServerTickKnown.size()
+        && summary.packetServerTickKnown[event.tick]) {
+      serverTick = summary.packetServerTicks[event.tick];
+    }
+    while (userSample != summary.userInfoSamples.end() && userSample->tick <= serverTick) {
+      userBySlot[userSample->entryIndex + 1] = userSample->userId;
+      ++userSample;
+    }
+    if (event.name == "item_pickup") {
+      const auto item = eventFieldText(event, "item");
+      result.pickupsRecorded |= !item.empty();
+      if (item.rfind("medkit_", 0) == 0 || item == "tf_health_pack") {
+        if (auto* row = player(eventFieldInt(event, "userid"))) ++row->healthPacks;
+      }
+    } else if (event.name == "teamplay_point_captured") {
+      const auto cappers = eventFieldText(event, "cappers");
+      bool resolved = !cappers.empty();
+      for (const unsigned char slot : cappers) {
+        const auto user = userBySlot.find(slot);
+        auto* row = user == userBySlot.end() ? nullptr : player(static_cast<std::int32_t>(user->second));
+        if (row) ++row->captures;
+        else resolved = false;
+      }
+      result.capturesRecorded |= resolved;
+    } else if (event.name == "player_team") {
       const auto id = eventFieldInt(event, "userid");
       const auto team = eventFieldInt(event, "team");
       if (team == 2 || team == 3) teams[id] = team;
+      else finishClassInterval(id, event.tick);
+    } else if (event.name == "player_disconnect") {
+      finishClassInterval(eventFieldInt(event, "userid"), event.tick);
+    } else if (event.name == "player_spawn") {
+      const auto id = eventFieldInt(event, "userid");
+      const auto cls = eventFieldInt(event, "class");
+      const auto team = eventFieldInt(event, "team");
+      if (team == 2 || team == 3) teams[id] = team;
+      if (cls > 0 && cls <= 9 && player(id)) {
+        finishClassInterval(id, event.tick);
+        classIntervals[id] = {cls, event.tick};
+      }
     } else if (event.name == "player_death") {
+      const auto customKill = eventFieldInt(event, "customkill");
+      result.customKillsRecorded |= customKill >= 0;
       auto* victim = player(eventFieldInt(event, "userid"));
       if (!victim) continue;
       ++victim->deaths;
+      if (auto* stats = classStats(*victim)) ++stats->deaths;
       auto* attacker = player(eventFieldInt(event, "attacker"));
       if (attacker && attacker != victim) {
         ++attacker->kills;
+        if (customKill == kHeadshot || customKill == kHeadshotDecapitation) ++attacker->headshots;
         ++result.kills;
+        if (auto* stats = classStats(*attacker)) {
+          ++stats->kills;
+          creditWeapon(*stats, event, 1, 0);
+        }
         auto* assister = player(eventFieldInt(event, "assister"));
-        if (assister && assister != attacker && assister != victim) ++assister->assists;
+        if (assister && assister != attacker && assister != victim) {
+          ++assister->assists;
+          if (auto* stats = classStats(*assister)) ++stats->assists;
+        }
       }
     } else if (event.name == "player_hurt") {
       const auto amount = eventFieldInt(event, "damageamount");
@@ -284,7 +377,13 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
       result.damageRecorded = true;
       victim->damageTaken += amount;
       auto* attacker = player(eventFieldInt(event, "attacker"));
-      if (attacker && attacker != victim) attacker->damage += amount;
+      if (attacker && attacker != victim) {
+        attacker->damage += amount;
+        if (auto* stats = classStats(*attacker)) {
+          stats->damage += amount;
+          creditWeapon(*stats, event, 0, amount);
+        }
+      }
     } else if (event.name == "player_healed") {
       const auto amount = eventFieldInt(event, "amount");
       if (amount <= 0) continue;
@@ -293,12 +392,25 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
         healer->healing += amount;
         result.healingRecorded = true;
       }
+    } else if (event.name == "teamplay_round_start") {
+      roundStart = event.tick;
+      if (firstRoundStart < 0) firstRoundStart = roundStart;
     } else if (event.name == "teamplay_round_win") {
       auto team = eventFieldInt(event, "team");
       if (team != 2 && team != 3) team = eventFieldInt(event, "winteam");
       if (team == 2) ++result.redWins;
       else if (team == 3) ++result.bluWins;
+      if (team == 2 || team == 3) {
+        lastRoundWin = event.tick;
+        result.rounds.push_back({roundStart >= 0 && event.tick >= roundStart
+          ? event.tick - roundStart : -1, team, result.bluWins, result.redWins});
+        roundStart = -1;
+      }
     }
+  }
+  while (!classIntervals.empty()) {
+    finishClassInterval(classIntervals.begin()->first,
+      summary.lastDataEntryTick >= 0 ? summary.lastDataEntryTick : summary.lastNetworkTick);
   }
   for (const auto& entry : summary.userInfoSamples) {
     const auto row = players.find(static_cast<std::int32_t>(entry.userId));
@@ -319,6 +431,11 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
     const auto team = teams.find(entry.first);
     if (team != teams.end()) row.team = team->second;
     if (row.name.empty()) row.name = "#" + std::to_string(row.userId);
+    for (auto& cls : row.classes) {
+      std::stable_sort(cls.weapons.begin(), cls.weapons.end(), [](const auto& a, const auto& b) {
+        return a.damage != b.damage ? a.damage > b.damage : a.kills > b.kills;
+      });
+    }
     result.players.push_back(std::move(row));
   }
   std::sort(result.players.begin(), result.players.end(), [](const auto& a, const auto& b) {
@@ -327,6 +444,8 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
     if (a.kills != b.kills) return a.kills > b.kills;
     return a.userId < b.userId;
   });
+  result.durationTicks = firstRoundStart >= 0 && lastRoundWin > firstRoundStart
+    ? lastRoundWin - firstRoundStart : (std::max)(0, summary.lastDataEntryTick);
   result.valid = !result.players.empty() || result.redWins > 0 || result.bluWins > 0;
   return result;
 }
