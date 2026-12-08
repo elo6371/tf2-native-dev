@@ -911,6 +911,8 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 
 **合并 §17.3b 修复后的复核**（`a81e4e8b` + `1806943d`，12:30:27→12:37:39，owner lock `lead-postmerge2`）：先重建 `tf2_demo_native demo_open_probe entity_interp_view_probe`（rc=0，exe `fbef5342…`、probe `183d4950…`/`422e460a…`），再跑三门 —— `A12-GESTURE-LAYER=PASS`（D 段两族 pin 逐字节不变 `dcdd0ba7…`/`1ffb8958…`，`--gesture-layer off` 仍复现 alpha pin，F 段 deployed 族在真实录像上 3 条 + 未开镜对照 4 条）、`DYNAMIC-BRUSH-ROTATION=PASS`、`CA02B-ENTITY-INTERP=PASS series=4222 dormant=1299 parent=0`（红控制三段全绿）。日志 `D:/tmp-lead/postmerge2/`。
 
+**合并 §18.2 音频衰减修复后的复核**（`802ad685` = Merge task/audio-falloff，14:24:54→14:34:31，owner lock `lead-postmerge3`）：重建 `tf2_demo_native demo_open_probe entity_interp_view_probe`（rc=0，exe `022533e6…`、probe `c90a78cb…`/`422e460a…`），跑 7 门 —— `A12-GESTURE-LAYER=PASS`（14:24:59→14:28:56）、`DYNAMIC-BRUSH-ROTATION=PASS`、**`AUDIO-FALLOFF-CHECK=PASS`**、`CA02B-ENTITY-INTERP=PASS series=4222 dormant=1299 parent=0`、`VERIFY-FAST=PASS`；两门红是**输入缺失**不是回归 —— `VERIFY-AUDIO-CONTENT=FAIL (no pinned input)`（缺 `autorecord_2026-07-16_12-41-25.dem`，task-31 已报 NOT RUN）、`VERIFY-AUDIO=FAIL (assertions_bad=39)`。**39 条已证 pre-existing**：在未含音频分支的 `d4513c5a` 上跑同一脚本得 `assertions_ok=117 assertions_bad=39`，两个 FAIL 集合 `diff` 为空、OK 计数同为 117（日志 `D:/tmp-lead/base-audio-verify.log` vs `D:/tmp-lead/postmerge3/verifyaudio.log`）。
+
 ### 27.2 今天验出的、之前被误判的事实
 
 1. **§18.1 不是"翻默认值"**。§26.2 P0-1 写的"只需翻默认值"是错的：`native/src/main.cpp:8293-8300` 自 `f37ff5c6` 起就有 `const bool defaultPlayerInterp = interactivePlayback && !g_cliEntityInterpSpecified;`，交互播放早已默认开插值。真缺陷在 `native/src/main_entity_snapshot.cpp:7-41`：把槽位的**全部生命周期**递给插值器，后者在 `size()!=1` 时拒绝 ⇒ 被回收复用的槽位保留原始快照位姿，这才是"卡住再跳"。
