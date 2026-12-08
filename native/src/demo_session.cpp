@@ -274,11 +274,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           };
           project(entryMotion.anomalies);
           project(entryMotion.hints);
-          auto matchTimeline = tf2::native::buildMatchTimeline(demoNetworkSummary, &entryMotion);
-          // Round and kill events arrive in entry ticks. Use that axis for all
-          // the workspace tracks and its review actions.
-          matchTimeline.serverToEntryOffset = entryOrigin;
-          for (auto& kill : matchTimeline.kills) kill.playbackTick = kill.serverTick - entryOrigin;
+          const auto matchTimeline = tf2::native::buildMatchTimeline(demoNetworkSummary, &entryMotion);
           for (const std::string& line : tf2::native::formatMatchTimelineLines(matchTimeline, false)) {
             traceFmt("%s", line.c_str());
           }
@@ -428,12 +424,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         }
       }
       if (!tf2::native::main_internal::uiShellMatchTimeline().valid && !demoNetworkSummary.gameEvents.empty()) {
-        auto timeline = tf2::native::buildMatchTimeline(demoNetworkSummary, nullptr);
-        // The game-event decoder records entry ticks, including the sign-on prefix.
-        timeline.serverToEntryOffset = (std::max)(0, demoNetworkSummary.firstDataEntryTick);
-        for (auto& kill : timeline.kills) {
-          kill.playbackTick = kill.serverTick - timeline.serverToEntryOffset;
-        }
+        const auto timeline = tf2::native::buildMatchTimeline(demoNetworkSummary, nullptr);
         tf2::native::main_internal::uiShellSetScanTimelineData({}, timeline, demoHeader.ticks);
         traceFmt("ui: fullscreen event timeline kills=%zu first=%d", timeline.killCount, timeline.kills.empty() ? -1 : timeline.kills.front().playbackTick);
       }

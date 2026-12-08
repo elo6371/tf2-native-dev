@@ -83,7 +83,8 @@ offset=$(sfield "$headline" offset)
 assert_gt "rounds" "$rounds" "1"
 assert_eq "rounds == starts" "$rounds" "$starts"
 assert_gt "kills" "$kills" "0"
-assert_eq "server-to-playback offset" "$offset" "10319"
+entry_origin=$(sfield "$(rg -a -m 1 "first_data_entry_tick=" "$OUT/probe.txt")" first_data_entry_tick)
+assert_eq "entry-to-playback offset" "$offset" "$entry_origin"
 assert_eq "killLines + omitted == kills" "$((kill_lines + kill_omitted))" "$kills"
 assert_gt "printed kill rows" "$kill_lines" "0"
 

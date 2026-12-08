@@ -100,9 +100,8 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
   MatchTimelineReport report;
   if (summary.gameEvents.empty()) return report;
   report.valid = true;
-  if (summary.firstDataNetTick >= 0 && summary.firstDataEntryTick >= 0) {
-    report.serverToEntryOffset = summary.firstDataNetTick - summary.firstDataEntryTick;
-  }
+  // Game events carry demo entry ticks. Playback starts at the first data entry.
+  report.serverToEntryOffset = (std::max)(0, summary.firstDataEntryTick);
   // userid -> name. The server re-sends a userinfo entry when a player renames, so
   // the last entry for a userid wins: that is the name the scoreboard shows.
   std::map<std::int32_t, std::string> nameByUserid;
@@ -192,7 +191,7 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
   for (MatchTimelineKill& kill : report.kills) {
     std::int32_t snapshotTick = kill.serverTick;
     if (!summary.packetServerTicks.empty()) {
-      const auto playbackTick = kill.serverTick - (std::max)(0, summary.firstDataEntryTick);
+      const auto playbackTick = kill.playbackTick;
       if (playbackTick < 0 || static_cast<std::size_t>(playbackTick) >= summary.packetServerTicks.size()
           || static_cast<std::size_t>(playbackTick) >= summary.packetServerTickKnown.size()
           || !summary.packetServerTickKnown[playbackTick]) continue;
