@@ -976,3 +976,4 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - Snakewater 高机位的梯形色差已修复。按 Source MakeSkyVec 对齐六个面，并采样侧面 VMT 的 $basetexturetransform（V × 2）。相同机位跨接缝 171 行的平均 RGB 跳变从 27.12 降至 0.09；Release 构建通过，Snakewater 仍绘制 36 个天空盒道具，Pl Upward 仍绘制 1701 个天空盒三角形及 60 个道具。
 - 地板黑块复核：旧证据 Process STV 播放 tick 30000、1264×681、原机位 (1234.7,292.4,657.9)，旧帧指定矩形近黑像素 97.31%，当前同尺寸同机位为 0%，三点均定位到 CONCRETE/CONCRETEWALL012D。12 月 7 日反馈仍需原图或录像时间点才能核对是否同一处。
 - 长录像姿态记录：146.9 MB Upward POV 43,039 行，91.0 MB Process STV 35,231 行，均低于 131,072 行上限。离线探针峰值私有内存分别为 1,629.7 MiB 与 1,435.8 MiB，包含实体归档与资源解析。Process 在最后记录 tick 169780 可读取姿态，越界到 200000 返回无数据，回跳 150000 仍得到原结果。
+- 主视窗第一人称跟随定向回归通过。Snakewater 指定 entity 4，镜头 trace 采用 recorded-stance 的 68.0001 眼高（写入 tick 10350），播放 tick 850 抓帧成功。最新版 world_material_probe --self-test 也通过。
