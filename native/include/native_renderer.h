@@ -150,7 +150,7 @@ struct RenderSettings {
   // drawn a second time from a camera moved into that region at 1/scale. Off by
   // default: an off run must be the frame the pinned captures were taken from,
   // so the pass adds no draw and no state change to the world path.
-  bool worldSky3d = false;
+  bool worldSky3d = true;
   int modelLod = 4;
   float renderScale = 1.0f;
   float viewModelFov = 90.0f;

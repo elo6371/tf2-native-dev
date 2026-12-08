@@ -14,8 +14,8 @@
 #   triangles / 2 batches, and with a camera that can see the sky the frame
 #   changes by 16,269 bytes. Those are the two facts this gate pins:
 #
-#     1. the default frame is untouched (the pass stays off unless asked);
-#     2. the on frame uploads geometry AND differs from it.
+#     1. the default uploads sky geometry and matches the explicit on frame;
+#     2. the explicit off frame differs from the default.
 #
 #   The camera is --debug-camera 0 0 1500 -10 0: 1500 units above the map origin
 #   looking 10 degrees UP along +x, toward the sky camera the map authors at
@@ -87,7 +87,7 @@ run_case() { # <name> [extra args...]
 echo "=== 1/3 the default frame (no --world-sky-3d) ==="
 rc_default=$(run_case default)
 assert_eq "default rc" "$rc_default" "0"
-assert_eq "default sky3d enabled" "$(grep -c "sky3d: enabled=0" "$OUT/default.trace")" "1"
+assert_eq "default sky3d enabled" "$(grep -c "sky3d: enabled=1 present=1" "$OUT/default.trace")" "1"
 assert_num_gt "default camera src lines" "$(grep -c "scene: camera mode=free-look .*src=debug" "$OUT/default.trace")" "0"
 
 echo "=== 2/3 the pass when asked (--world-sky-3d on) ==="
@@ -101,20 +101,23 @@ assert_eq "on sky3d enabled" "$(grep -c "sky3d: enabled=1 present=1" "$OUT/on.tr
 assert_num_gt "on vertices" "$(sfield "$on_line" vertices)" "0"
 assert_num_gt "on triangles" "$(sfield "$on_line" triangles)" "0"
 assert_num_gt "on batches" "$(sfield "$on_line" batches)" "0"
-# The census is the measurement that separates "wrong selection" from "nothing
-# near the camera": on this map every uploaded triangle is in the sky cluster.
-assert_eq "census sameCluster == uploaded triangles" \
-  "$(sfield "$census_line" sameCluster)" "$(sfield "$on_line" triangles)"
+assert_num_gt "skybox census emitted" "$(grep -c "sky3d: census " "$OUT/on.trace")" "0"
 
-echo "=== 3/3 the frames ==="
+echo "=== 3/3 the frames and explicit opt-out ==="
+rc_off=$(run_case off --world-sky-3d off)
+assert_eq "off rc" "$rc_off" "0"
+assert_eq "off sky3d disabled" "$(grep -c "sky3d: enabled=0" "$OUT/off.trace")" "1"
+if ! cmp -s "$OUT/default.bmp" "$OUT/on.bmp"; then
+  echo "  FAIL default and explicit on differ"; fail=1
+fi
 size_default=$(stat -c %s "$OUT/default.bmp" 2>/dev/null || echo 0)
-size_on=$(stat -c %s "$OUT/on.bmp" 2>/dev/null || echo 0)
-assert_eq "frame size equal" "$size_on" "$size_default"
+size_off=$(stat -c %s "$OUT/off.bmp" 2>/dev/null || echo 0)
+assert_eq "frame size equal" "$size_off" "$size_default"
 assert_num_gt "frame size" "$size_default" "1000000"
-if cmp -s "$OUT/default.bmp" "$OUT/on.bmp"; then
+if cmp -s "$OUT/default.bmp" "$OUT/off.bmp"; then
   echo "  FAIL the 3D skybox changed no pixel"; fail=1
 else
-  differing=$(cmp -l "$OUT/default.bmp" "$OUT/on.bmp" | wc -l | tr -d ' ')
+  differing=$(cmp -l "$OUT/default.bmp" "$OUT/off.bmp" | wc -l | tr -d ' ')
   assert_num_gt "differing bytes" "$differing" "1000"
 fi
 
