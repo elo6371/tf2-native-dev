@@ -3338,6 +3338,7 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
   // The composer is handed the playback tick and adds this back, exactly as
   // hudTimelineHitTest() does for the HUD's own clicks.
   input.playheadPlaybackTick = g_playback.tick;
+  input.playbackEndTick = g_playback.endTick;
   input.followedEntity = g_paneSplit && g_activePane == 1u ? g_pane1Director.targetIndex()
     : (g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
       ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateDirector.targetIndex());

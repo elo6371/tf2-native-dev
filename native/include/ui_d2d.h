@@ -399,7 +399,7 @@ struct WorkspaceLayout {
 // pass nothing and get the historical default.
 WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeight,
     float dpiScale, bool analysisVisible = true,
-    float playerPanelWidth = kWorkspacePlayerPanelWidth);
+    float playerPanelWidth = kWorkspacePlayerPanelWidth, bool resultsOpen = false);
 
 // ---------------------------------------------------------------------------
 // Step 4: the workspace data, and the geometry composed from it.
@@ -427,8 +427,7 @@ struct D2dWorkspaceInput {
   bool mapOpen = false;
   bool splitEnabled = false;
   float splitFraction = 0.5f;
-  // valid = false leaves the tracks off the picture (no demo loaded, or a
-  // recording whose timeline could not be built).
+  // An analyzed report adds rounds and events to the playback axis.
   const MatchTimelineReport* timeline = nullptr;
   std::vector<TimelineHudAnomaly> anomalies;
   TimelineHudFocus focus;
@@ -438,6 +437,7 @@ struct D2dWorkspaceInput {
   // Playback ticks, not server ticks: the strip converts with the report own
   // serverToEntryOffset, exactly as the HUD compositions do.
   std::int32_t playheadPlaybackTick = -1;
+  std::int32_t playbackEndTick = 0;
   std::int32_t followedEntity = -1;
   bool followOnlyKills = false;
   int anomalyScroll = 0;

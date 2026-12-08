@@ -159,7 +159,7 @@ TimelineHudStrip composeTimelineStrip(const MatchTimelineReport& report,
                                       const TimelineHudView& view,
                                       std::optional<std::int32_t> killUserId) {
   TimelineHudStrip strip;
-  if (!report.valid || report.rounds.empty()) return strip;
+  if (!report.valid) return strip;
   const std::int32_t first = report.firstServerTick;
   const std::int32_t last = report.lastServerTick;
   if (last - first < kMinTickSpan) return strip;
@@ -227,8 +227,10 @@ TimelineHudStrip composeTimelineStrip(const MatchTimelineReport& report,
   addRect(strip, strip.trackX0, strip.trackY, trackW, kTrackHeight, kTrackBaseColour);
   // A3: the exception track. Its base is drawn even when there is nothing on it, so the
   // lane reads as "scanned, nothing found" rather than as a missing feature.
-  addRect(strip, strip.trackX0, strip.anomalyLaneY, trackW, kAnomalyLaneHeight,
-          kAnomalyLaneColour);
+  if (!report.rounds.empty() || !anomalies.empty()) {
+    addRect(strip, strip.trackX0, strip.anomalyLaneY, trackW, kAnomalyLaneHeight,
+            kAnomalyLaneColour);
+  }
   for (const TimelineHudAnomaly& anomaly : anomalies) {
     if (anomaly.endTick < first) {
       ++strip.marksBefore;

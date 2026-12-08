@@ -699,7 +699,7 @@ static float clampWorkspacePanelWidth(float requestedDip, float scale, float cli
 }
 
 WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeight,
-    float dpiScale, bool analysisVisible, float playerPanelWidth) {
+    float dpiScale, bool analysisVisible, float playerPanelWidth, bool resultsOpen) {
   WorkspaceLayout layout;
   if (clientWidth == 0u || clientHeight == 0u) return layout;
   const float scale = (dpiScale > 0.0f && std::isfinite(dpiScale)) ? dpiScale : 1.0f;
@@ -764,7 +764,8 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   // the player column takes the right edge for the panel height it needs. Both
   // give way on a short client rather than overlapping the bar or each other, and
   // a rect that cannot be placed stays invalid so the painter skips it.
-  const float stripHeight = analysisVisible ? kTimelineStripHeight * scale : 0.0f;
+  const float stripHeight = height - kTimelineStripMargin * scale - barHeight
+    >= (kTimelineStripHeight + 32.0f) * scale ? kTimelineStripHeight * scale : 0.0f;
   const float bannerHeight = kTimelineReviewBarHeight * scale;
   const float panelWidth = clampWorkspacePanelWidth(playerPanelWidth, scale, width);
   const float viewportWidth = width - panelWidth;
@@ -776,12 +777,7 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
     layout.strip = UiRectF{kTimelineStripMargin * scale, stripTop,
       (std::max)(0.0f, viewportWidth - 2.0f * kTimelineStripMargin * scale), stripHeight};
   }
-  if (!analysisVisible || stripTop <= layout.topBar.bottom()) {
-    // Not enough height for the tracks: leaving them invalid is the honest
-    // answer -- a strip squeezed to a few pixels shows no tick axis at all.
-    layout.strip = UiRectF{};
-    layout.reviewBar = UiRectF{};
-  } else if (bannerTop >= layout.topBar.bottom()) {
+  if (analysisVisible && layout.strip.valid() && bannerTop >= layout.topBar.bottom()) {
     layout.reviewBar = UiRectF{kTimelineStripMargin * scale, bannerTop,
       (std::max)(0.0f, width - 2.0f * kTimelineStripMargin * scale), bannerHeight};
   }
@@ -832,7 +828,7 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
     if (layout.reviewBar.valid()) layout.reviewBar.w = layout.viewport.right() - layout.reviewBar.x;
     layout.matchStatsButton = {width - 90.0f * scale, panelTop + 5.0f * scale,
       82.0f * scale, 20.0f * scale};
-    if (analysisVisible && layout.playerPanel.h >= 240.0f * scale) {
+    if (analysisVisible && !resultsOpen && layout.playerPanel.h >= 240.0f * scale) {
       const float anomalyHeight = (std::min)(layout.playerPanel.h * 0.38f, 210.0f * scale);
       const float anomalyTop = height - anomalyHeight;
       layout.playerPanel.h = anomalyTop - panelTop;
@@ -860,6 +856,20 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
         rowTop, kWorkspaceSpeedButtonWidth * scale, rowHeight};
     }
   }
+  if (resultsOpen) {
+    const float popupWidth = (std::min)(420.0f * scale, layout.viewport.w - 2.0f * pad);
+    const float popupBottom = layout.transport.valid() ? layout.transport.y : height;
+    const float popupHeight = (std::min)(330.0f * scale, popupBottom - barHeight - 2.0f * pad);
+    if (popupWidth > 2.0f * pad && popupHeight >= 92.0f * scale) {
+      const float popupX = layout.viewport.right() - pad - popupWidth;
+      const float popupY = barHeight + pad;
+      layout.anomalyPanel = {popupX, popupY, popupWidth, popupHeight};
+      layout.reviewButton = {popupX + pad, popupY + 27.0f * scale,
+        popupWidth - 2.0f * pad, 24.0f * scale};
+      layout.anomalyList = {layout.reviewButton.x, layout.reviewButton.bottom() + 5.0f * scale,
+        layout.reviewButton.w, popupHeight - 62.0f * scale};
+    }
+  }
   return layout;
 }
 
@@ -882,7 +892,7 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
   model.outlineEnabled = input.outlineEnabled;
   model.stackDamageNumbers = input.stackDamageNumbers;
   model.playbackSpeed = input.playbackSpeed;
-  model.serverToEntryOffset = input.timeline ? input.timeline->serverToEntryOffset : 0;
+  model.serverToEntryOffset = 0;
   if (layout.anomalyList.valid()) {
     const auto fit = static_cast<std::size_t>(layout.anomalyList.h
       / (kWorkspacePlayerRowHeight * layout.scale));
@@ -892,7 +902,14 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
     const auto start = input.anomalies.begin() + model.firstAnomaly;
     model.visibleAnomalies.assign(start, start + count);
   }
-  if (!layout.valid || !layout.strip.valid() || !input.timeline || !input.timeline->valid) return;
+  if (!layout.valid || !layout.strip.valid()) return;
+
+  MatchTimelineReport playbackAxis;
+  playbackAxis.valid = input.playbackEndTick > 0;
+  playbackAxis.lastServerTick = input.playbackEndTick;
+  const MatchTimelineReport& timeline = input.timeline && input.timeline->valid
+    ? *input.timeline : playbackAxis;
+  model.serverToEntryOffset = timeline.serverToEntryOffset;
 
   // The strip is composed at the client size so its own margin and avoid logic
   // stay in one place, then translated onto the band the layout reserved. The
@@ -907,7 +924,7 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
       [&](const D2dPlayerRow& row) { return row.entity == input.followedEntity; });
     if (player != input.players.end()) killUserId = player->userId;
   }
-  TimelineHudStrip strip = composeTimelineStrip(*input.timeline, clientW, clientH,
+  TimelineHudStrip strip = composeTimelineStrip(timeline, clientW, clientH,
     input.playheadPlaybackTick, TimelineHudAvoidRect{}, 0.0f, input.anomalies,
     input.focus, input.view, killUserId);
   if (!strip.visible) return;
@@ -1155,6 +1172,7 @@ struct D2dShellRuntime::Impl {
   int pressWorkspaceAnomaly = -1;
   int workspaceAnomalyScroll = 0;
   bool matchStatsOpen = false;
+  bool resultsOpen = false;
   int matchStatsScroll = 0;
   // Task A: the live player-column width in DIPs and the splitter drag state
   // (screen-space anchor, so a DPI change mid-drag cannot scale the delta twice).
@@ -1991,7 +2009,7 @@ struct D2dShellRuntime::Impl {
     if (!layout.returnButton.valid()) return;
     fill(layout.returnButton, UiPalette::Panel);
     stroke(layout.returnButton, UiPalette::Line, 1.0f, false);
-    text(FontSlot::Small, L"‹ 分析结果", layout.returnButton, UiPalette::Text,
+    text(FontSlot::Small, resultsOpen ? L"关闭结果" : L"分析结果", layout.returnButton, UiPalette::Text,
       DWRITE_TEXT_ALIGNMENT_CENTER);
   }
 
@@ -2113,7 +2131,15 @@ struct D2dShellRuntime::Impl {
       stroke(layout.anomalyPanel, UiPalette::Line, 1.0f, false);
       const UiRectF heading{layout.anomalyList.x, layout.anomalyPanel.y + 4.0f * scale,
         layout.anomalyList.w, 20.0f * scale};
-      text(FontSlot::Label, L"异常", heading, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+      text(FontSlot::Label, resultsOpen ? L"分析结果" : L"异常", heading,
+        UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+      if (resultsOpen && model.visibleAnomalies.empty()) {
+        const wchar_t* status = snapshot.motionAnalysis.valid ? L"未检测到异常"
+          : (snapshot.skipMotionAnalysis ? L"此录像已跳过分析" : L"暂无分析结果");
+        const UiRectF statusRow{layout.anomalyList.x, layout.anomalyList.y,
+          layout.anomalyList.w, kWorkspacePlayerRowHeight * scale};
+        text(FontSlot::Small, status, statusRow, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+      }
       if (!model.visibleAnomalies.empty()) {
         fill(layout.reviewButton, UiPalette::Highlight);
         text(FontSlot::Small, model.review.active ? L"结束复查" : L"逐条复查",
@@ -2226,6 +2252,7 @@ struct D2dShellRuntime::Impl {
       pressWorkspaceReturn = false;
       pressWorkspaceStrip = false;
       workspaceModel = D2dWorkspaceModel{};
+      resultsOpen = false;
       // A different recording is a different session: the latch that keeps the
       // launcher up belongs to the session that was open before it.
       launcherPinned = false;
@@ -2261,7 +2288,7 @@ struct D2dShellRuntime::Impl {
       shownRows = filterAnomalyRows(allRows, filter);
     } else {
       workspace = computeWorkspaceLayout(width, height, scale, !snapshot.skipMotionAnalysis,
-        playerPanelWidthDip);
+        playerPanelWidthDip, resultsOpen);
       if (!workspace.valid) {
         noteError(L"workspace layout is invalid");
         targetBitmap.Reset();
@@ -2385,8 +2412,10 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
   // Task A: losing capture ends a splitter drag no matter who took it (another
   // window, a focus change), so a released mouse cannot leave the column stuck
   // to the cursor.
-  if (message == WM_CAPTURECHANGED && impl_->splitterDragging) {
+  if (message == WM_CAPTURECHANGED
+      && (impl_->splitterDragging || impl_->pressWorkspaceStrip)) {
     impl_->splitterDragging = false;
+    impl_->pressWorkspaceStrip = false;
     InvalidateRect(window, nullptr, FALSE);
     return true;
   }
@@ -2403,6 +2432,12 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         InvalidateRect(window, nullptr, FALSE);
         return true;
       }
+      if (wParam == VK_ESCAPE && impl_->resultsOpen) {
+        impl_->resultsOpen = false;
+        impl_->workspaceAnomalyScroll = 0;
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
       if (wParam == VK_ESCAPE) {
         impl_->stage = ShellStage::Startup;
         impl_->launcherPinned = true;
@@ -2410,7 +2445,9 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         impl_->pressWorkspaceRow = -1;
         impl_->pressWorkspaceButton = false;
         impl_->pressWorkspaceReturn = false;
+        const bool stripCaptured = impl_->pressWorkspaceStrip;
         impl_->pressWorkspaceStrip = false;
+        if (stripCaptured && GetCapture() == window) ReleaseCapture();
         InvalidateRect(window, nullptr, FALSE);
         return true;
       }
@@ -2436,7 +2473,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     const WorkspaceLayout workspaceLayout = computeWorkspaceLayout(
       static_cast<unsigned>(workspaceClient.right),
       static_cast<unsigned>(workspaceClient.bottom), workspaceScale,
-      !snapshot.skipMotionAnalysis, impl_->playerPanelWidthDip);
+      !snapshot.skipMotionAnalysis, impl_->playerPanelWidthDip, impl_->resultsOpen);
     if (!workspaceLayout.valid) return false;
     const float matchX = static_cast<float>(static_cast<short>(LOWORD(lParam)));
     const float matchY = static_cast<float>(static_cast<short>(HIWORD(lParam)));
@@ -2469,6 +2506,22 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       impl_->splitterDragging = false;
       if (GetCapture() == window) ReleaseCapture();
       InvalidateRect(window, nullptr, FALSE);
+      return true;
+    }
+    if (message == WM_LBUTTONUP && impl_->pressWorkspaceStrip) {
+      impl_->pressWorkspaceStrip = false;
+      if (GetCapture() == window) ReleaseCapture();
+      const auto& model = impl_->workspaceModel;
+      const auto& strip = model.strip;
+      std::int32_t tick = 0;
+      const float axisX = std::clamp(matchX, strip.trackX0, strip.trackX1);
+      const float axisY = matchY >= strip.y && matchY <= strip.y + strip.h
+        ? matchY : strip.trackY;
+      if (impl_->callbacks.seekTick && timelineStripTickAt(strip, axisX, axisY, tick)) {
+        const auto playbackTick = (std::max)(0, tick - model.serverToEntryOffset);
+        impl_->callbacks.seekTick(impl_->callbacks.user, playbackTick);
+        InvalidateRect(window, nullptr, FALSE);
+      }
       return true;
     }
     if (hasMatch && message != WM_MOUSEWHEEL && workspaceLayout.matchStatsButton.contains(matchX, matchY)) {
@@ -2550,6 +2603,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       }
       if (hit.kind == D2dWorkspaceHitKind::StripTick) {
         impl_->pressWorkspaceStrip = true;
+        SetCapture(window);
         return true;
       }
       return false;
@@ -2557,7 +2611,6 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     const int pressedRow = impl_->pressWorkspaceRow;
     const bool pressedButton = impl_->pressWorkspaceButton;
     const bool pressedReturn = impl_->pressWorkspaceReturn;
-    const bool pressedStrip = impl_->pressWorkspaceStrip;
     const auto pressedViewControl = impl_->pressWorkspaceViewControl;
     impl_->pressWorkspaceViewControl = D2dWorkspaceHitKind::None;
     if (pressedViewControl != D2dWorkspaceHitKind::None) {
@@ -2659,16 +2712,15 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       } else if (pressedAnomaly >= 0 && hit.kind == D2dWorkspaceHitKind::AnomalyRow
           && hit.index == pressedAnomaly && impl_->callbacks.activateAnomaly) {
         impl_->callbacks.activateAnomaly(impl_->callbacks.user, hit.index);
+        impl_->resultsOpen = false;
+        impl_->workspaceAnomalyScroll = 0;
       }
       InvalidateRect(window, nullptr, FALSE);
       return true;
     }
     if (hit.kind == D2dWorkspaceHitKind::ReturnButton && pressedReturn) {
-      // Same door as Esc, and the latch is what makes it stick: the session is
-      // still open behind the launcher, and it must not drag the shell back.
-      impl_->stage = nextShellStage(impl_->stage, ShellEvent::ReturnToStartup);
-      impl_->launcherPinned = true;
-      impl_->interaction = StartupInteraction{};
+      impl_->resultsOpen = !impl_->resultsOpen;
+      impl_->workspaceAnomalyScroll = 0;
       InvalidateRect(window, nullptr, FALSE);
       return true;
     }
@@ -2677,19 +2729,6 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       impl_->callbacks.reviewAction(impl_->callbacks.user, hit.index);
       InvalidateRect(window, nullptr, FALSE);
       return true;
-    }
-    if (hit.kind == D2dWorkspaceHitKind::StripTick && pressedStrip && impl_->callbacks.seekTick) {
-      // The strip works in server ticks; playback starts at entry 0, so the
-      // report's own offset is what turns one into the other.
-      const std::int32_t offset = impl_->workspaceModel.strip.visible
-        ? impl_->workspaceModel.serverToEntryOffset : 0;
-      std::int32_t playbackTick = hit.serverTick - offset;
-      if (playbackTick < 0) playbackTick = 0;
-      if (impl_->callbacks.seekTick(impl_->callbacks.user, playbackTick)) {
-        InvalidateRect(window, nullptr, FALSE);
-        return true;
-      }
-      return false;
     }
     if (hit.kind == D2dWorkspaceHitKind::PlayerRow && pressedRow == hit.index
         && hit.index >= 0

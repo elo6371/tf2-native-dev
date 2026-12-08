@@ -244,9 +244,9 @@ void checkStatusAndView() {
   check(!tf2::native::buildStartupView(pending, 0).canPlayDemo,
     "playback preparation cannot be started twice");
   const auto skipped = tf2::native::computeWorkspaceLayout(940, 640, 1.0f, false);
-  check(skipped.valid && skipped.playButton.valid() && !skipped.strip.valid()
+  check(skipped.valid && skipped.playButton.valid() && skipped.strip.valid()
       && !skipped.anomalyPanel.valid() && !skipped.reviewBar.valid(),
-    "skipping analysis removes its controls and keeps playback controls");
+    "skipping analysis keeps playback controls and the timeline axis");
 
   tf2::native::DemoNetworkSummary match;
   match.gameEvents = {
@@ -778,6 +778,19 @@ void checkWorkspace() {
     check(reviewHit.kind == tf2::native::D2dWorkspaceHitKind::ReviewStart,
       "the sidebar review button is actionable");
 
+    const auto popup = tf2::native::computeWorkspaceLayout(940u, 640u, 1.0f, true,
+      tf2::native::kWorkspacePlayerPanelWidth, true);
+    D2dWorkspaceModel popupModel;
+    tf2::native::composeWorkspace(input, popup, popupModel);
+    check(popup.anomalyPanel.inside(popup.viewport)
+        && popup.anomalyPanel.w < popup.viewport.w && popup.anomalyPanel.h < popup.viewport.h
+        && popupModel.tracksVisible,
+      "results open inside the workspace above the playback controls");
+    const auto popupHit = tf2::native::hitTestWorkspace(popup, popupModel,
+      popup.anomalyList.x + 1.0f, popup.anomalyList.y + 1.0f);
+    check(popupHit.kind == tf2::native::D2dWorkspaceHitKind::AnomalyRow && popupHit.index == 0,
+      "the floating results keep the source row index for playback seeking");
+
     // A click on the playhead's own cell must answer with the tick it paints.
     const auto strip = model.strip;
     const float playheadY = strip.trackY + strip.trackH * 0.5f;
@@ -820,6 +833,25 @@ void checkWorkspace() {
     check(!model.review.active, "an empty input composes no banner");
     check(tf2::native::hitTestWorkspace(layout, model, 100.0f, 300.0f).kind
         == D2dWorkspaceHitKind::None, "an empty model answers no click");
+  }
+
+  {
+    const auto layout = tf2::native::computeWorkspaceLayout(940u, 640u, 1.0f, false);
+    D2dWorkspaceInput input;
+    input.playheadPlaybackTick = 700;
+    input.playbackEndTick = 2000;
+    D2dWorkspaceModel model;
+    tf2::native::composeWorkspace(input, layout, model);
+    check(model.tracksVisible && model.strip.firstServerTick == 0
+        && model.strip.lastServerTick == 2000 && model.serverToEntryOffset == 0
+        && model.strip.bands.empty() && model.strip.marks.empty(),
+      "the skipped analysis strip spans the recording with no analysis marks");
+    if (model.tracksVisible) {
+      const auto hit = tf2::native::hitTestWorkspace(layout, model, model.strip.playheadX,
+        model.strip.trackY);
+      check(hit.kind == D2dWorkspaceHitKind::StripTick && hit.serverTick == 700,
+        "the playback-only playhead maps back to an entry tick");
+    }
   }
 
   // The banner is a control of its own: its buttons answer before the strip does.
@@ -1647,6 +1679,13 @@ void checkWorkspaceSpeedButtons() {
     check(runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, point), pressName);
     check(runtime.handleMessage(window, WM_LBUTTONUP, 0, point), releaseName);
   };
+  pressButton(layout.returnButton, "pressing analysis results is consumed",
+    "releasing analysis results is consumed");
+  check(runtime.stage() == tf2::native::ShellStage::Workspace,
+    "analysis results keep the player workspace open");
+  check(runtime.handleMessage(window, WM_KEYDOWN, VK_ESCAPE, 0)
+      && runtime.stage() == tf2::native::ShellStage::Workspace,
+    "Escape closes the results while leaving the recording on screen");
   const int beforeFaster = speedCallbacks;
   pressButton(layout.speedFasterButton, "pressing the faster speed button is consumed",
     "releasing the faster speed button is consumed");
