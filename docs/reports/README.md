@@ -82,3 +82,5 @@ Operational notes that are not tied to a date:
 | 2026-12-08 | [S18.8-SKY3D-2026-12-08.md](S18.8-SKY3D-2026-12-08.md) | §18.8 — --world-sky-3d 在 snakewater 上 vertices=0：单簇判据只命中天空墙面，3D pass 拿到的是空盒子；开关 on/off 帧逐字节相同，用户现象与 3D 路径无关 |
 | 2026-12-08 | [S18.2-AUDIO-ATTENUATION-2026-12-08.md](S18.2-AUDIO-ATTENUATION-2026-12-08.md) | §18.2 — 声音衰减：听者无效只在开场 ≤3.84 s；真因是线性曲线 (1-d/2048)^1.0 + 逐音效 SNDLVL 解码时被丢弃 |
 | 2026-12-08 | [S19.8-CROUCH-POV-2026-12-08.md](S19.8-CROUCH-POV-2026-12-08.md) | §19.8 — POV 蹲姿：EntitySnapshotReplay 的 checkpoint 冻结（maxGap 1035 tick ≈15.7 s，POV demo 2757 tick ≈41.8 s），判定 (A)+保留量预算 |
+| 2026-12-08 | [S19.3-WINDUP-VISIBILITY-2026-12-08.md](S19.3-WINDUP-VISIBILITY-2026-12-08.md) | §19.3 — Heavy 预热在第三人称里看得见：固定 debug 机位、唯一变量 `--gesture-layer`，5300/860784 像素有差异且全部落在角色 71×135 外包矩形内，骨骼 digest 同 seq 变 hash |
+| 2026-12-08 | [S17.1-DEATH-CULL-2026-12-08.md](S17.1-DEATH-CULL-2026-12-08.md) | §17.1 — 死亡后环境被剔除：只确诊一半。「建筑被 PVS 裁空」静态+运行时+一帧三重一致（cluster 2643 自 0 三角形、PVS 只含自己、hidden=clustered=34517），但无簇三角形 207844 一个都不裁 ⇒ 画面是「地形在、建筑全没」，不是「只剩天空」 |
