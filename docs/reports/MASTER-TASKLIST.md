@@ -936,5 +936,5 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 | `verify-all.sh` / `verify-release.sh` | 未跑 | 全链成本小时级，只在合并前跑一次。本轮已过：12 门套件（09:41:53→10:58:59，12/12 PASS）+ 合并 hud 后的三门（12:30:27→12:37:39：`A12-GESTURE-LAYER=PASS`、`DYNAMIC-BRUSH-ROTATION=PASS`、`CA02B-ENTITY-INTERP=PASS series=4222 dormant=1299 parent=0`，exe `fbef5342…`，probe 已重建 `183d4950…`/`422e460a…`） |
 
 
-§25.4/25.7/25.8已有的task-11/12/13（entity提交/网格表OOM/viewmodel不绘制）和skinned顶点盒决策（已裁决选项A，待派工）不在本节重复，按§25原有优先级执行；§16（UI方案乙Direct2D自绘）、§15（文档治理）、§23（提交颗粒度规则）同样不在本节范围，各自独立跟踪。
+§25.4/25.7/25.8已有的task-11/12/13（entity提交/网格表OOM/viewmodel不绘制）和skinned顶点盒决策（已裁决选项A，**已交付 `8c70bb04`**）不在本节重复，按§25原有优先级执行；§16（UI方案乙Direct2D自绘）、§15（文档治理）、§23（提交颗粒度规则）同样不在本节范围，各自独立跟踪。
 
