@@ -427,6 +427,16 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
               playerNames.size());
         }
       }
+      if (!tf2::native::main_internal::uiShellMatchTimeline().valid && !demoNetworkSummary.gameEvents.empty()) {
+        auto timeline = tf2::native::buildMatchTimeline(demoNetworkSummary, nullptr);
+        // The game-event decoder records entry ticks, including the sign-on prefix.
+        timeline.serverToEntryOffset = (std::max)(0, demoNetworkSummary.firstDataEntryTick);
+        for (auto& kill : timeline.kills) {
+          kill.playbackTick = kill.serverTick - timeline.serverToEntryOffset;
+        }
+        tf2::native::main_internal::uiShellSetScanTimelineData({}, timeline, demoHeader.ticks);
+        traceFmt("ui: fullscreen event timeline kills=%zu first=%d", timeline.killCount, timeline.kills.empty() ? -1 : timeline.kills.front().playbackTick);
+      }
       tf2::native::buildAssetReferenceList(demoNetworkSummary, demoNetworkSummary.assetReferences);
       for (const auto& reference : demoNetworkSummary.assetReferences) {
         const auto candidate = tf2::native::ModelLoader::resolveAssetReference(assets, reference, itemSchema.get());
