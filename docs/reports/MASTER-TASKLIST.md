@@ -910,6 +910,8 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 | 4 | §20b Spy 隐身 | `a58756ff`（诊断，未实现） | **SCHEDULE-BLOCKED**：netvar 读得到但语料恒 `m_flCloakMeter=100.0`/`m_nPlayerCond=0`，`TF_COND_STEALTHED` 在 `SPY-OFFHAND-2026-12-06.md:277` 已实证零出现 ⇒ 无 ON 态样本可验收 |
 | 5 | §17.3b HUD 读错实体（task-19） | `d5b117d9`（修，合入 `a81e4e8b`；诊断 `90b1bb35`） | verdict (c) 已修：位姿来源各自发布 `g_hudPoseEntity`。缺陷配置 target 行 c1 `--pane-mode 0 third` 13/13/13/13→9/9/9/9、c2 `--chase-camera` 9/13/13/13→9/9/9/9、c2ws 同、全屏第三人称首帧 13→9，读数随之 `HP 125 AMMO 0/25`→`HP 200 AMMO 5/20`；不回归四档（全屏 POV 9/9/9、STV 工作台 11 行、STV 全屏 chase 11 行、手动跟随）；位姿未动有 `captures/pose-identical.txt` 逐字段证明；`HUD-LIVE-CHECK=PASS` 136 OK / 0 FAIL 与 `L14-CHASE=PASS` 12 OK 六帧哈希不变（注意 hud-live 在 `--debug-camera` 下工作台臂不可达，对该改动是 inert 的，回归证据不等于修复证据） |
 
+**合并 §17.3b 修复后的复核**（`a81e4e8b` + `1806943d`，12:30:27→12:37:39，owner lock `lead-postmerge2`）：先重建 `tf2_demo_native demo_open_probe entity_interp_view_probe`（rc=0，exe `fbef5342…`、probe `183d4950…`/`422e460a…`），再跑三门 —— `A12-GESTURE-LAYER=PASS`（D 段两族 pin 逐字节不变 `dcdd0ba7…`/`1ffb8958…`，`--gesture-layer off` 仍复现 alpha pin，F 段 deployed 族在真实录像上 3 条 + 未开镜对照 4 条）、`DYNAMIC-BRUSH-ROTATION=PASS`、`CA02B-ENTITY-INTERP=PASS series=4222 dormant=1299 parent=0`（红控制三段全绿）。日志 `D:/tmp-lead/postmerge2/`。
+
 ### 27.2 今天验出的、之前被误判的事实
 
 1. **§18.1 不是"翻默认值"**。§26.2 P0-1 写的"只需翻默认值"是错的：`native/src/main.cpp:8293-8300` 自 `f37ff5c6` 起就有 `const bool defaultPlayerInterp = interactivePlayback && !g_cliEntityInterpSpecified;`，交互播放早已默认开插值。真缺陷在 `native/src/main_entity_snapshot.cpp:7-41`：把槽位的**全部生命周期**递给插值器，后者在 `size()!=1` 时拒绝 ⇒ 被回收复用的槽位保留原始快照位姿，这才是"卡住再跳"。
@@ -924,7 +926,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 |---|---|---|
 | §20b Spy 隐身实现 | BLOCKED | 缺 ON 态样本 + 缺 `CalcPlayerCloakAlpha` 的 `[S]` 出处；渲染侧 alpha 通道本身已通（`native_renderer_entity.cpp:1024` 的 `translucent` 只看材质不看实例，最小改动 4 处 CPU 侧） |
 | §19.3 windup 可见性 | 已派工（task-20，w9-windup） | `base_windup_spec == patched_windup_spec = 27ead0aa…` 说明姿态确实变了，但没人确认它在画面上看得见。要求先定位语料里真处于 `m_iWeaponState==1` 的帧，再给同 tick 只变一个输入的像素/骨骼两类读数；只到 clip 换而无像素差就如实写不可见 |
-| `verify-all.sh` / `verify-release.sh` | 未跑 | 全链成本小时级，只在合并前跑一次；本轮 12 门 + 合并后 3 门已过 |
+| `verify-all.sh` / `verify-release.sh` | 未跑 | 全链成本小时级，只在合并前跑一次。本轮已过：12 门套件（09:41:53→10:58:59，12/12 PASS）+ 合并 hud 后的三门（12:30:27→12:37:39：`A12-GESTURE-LAYER=PASS`、`DYNAMIC-BRUSH-ROTATION=PASS`、`CA02B-ENTITY-INTERP=PASS series=4222 dormant=1299 parent=0`，exe `fbef5342…`，probe 已重建 `183d4950…`/`422e460a…`） |
 
 
 §25.4/25.7/25.8已有的task-11/12/13（entity提交/网格表OOM/viewmodel不绘制）和skinned顶点盒决策（已裁决选项A，待派工）不在本节重复，按§25原有优先级执行；§16（UI方案乙Direct2D自绘）、§15（文档治理）、§23（提交颗粒度规则）同样不在本节范围，各自独立跟踪。
