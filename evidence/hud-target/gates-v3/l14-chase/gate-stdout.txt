@@ -1,0 +1,27 @@
+== L14 chase verify 2026-12-08T04:07:06Z ==
+tree=/d/TF2_Native_Worktrees/t130-hud exe=/d/TF2_Native_Worktrees/t130-hud/native/build-nmake/tf2_demo_native.exe tick=64161
+-- 0 default-off determinism (snakewater, no --chase-camera) --
+  OK   off1 bmp=368fa73fe429d6c658f35878900e32b06256656bdb46aedad11bf0ed1039514b
+  OK   off2 bmp=368fa73fe429d6c658f35878900e32b06256656bdb46aedad11bf0ed1039514b
+  OK   OFF determinism 368fa73fe429d6c658f35878900e32b06256656bdb46aedad11bf0ed1039514b
+-- 1 four-class chase frames at tick 64161 --
+  OK   upward bmp=85f9f292ef1412653539f200c5d88157c13db460dbf3e173b7bf53952d6aa081
+  upward v2: applied=501 hard_cap_violations=0 recovery_fast=0 class_lines=501 traced_lines=501
+  OK   upward class trace present
+  upward v2-4 view-height NOT RUN (trace carries no vh=/h= field)
+  OK   snakewater bmp=7a64ecec8642bbebb7928137f300710b85e8f06c3db7d15beca206209291850f
+  snakewater v2: applied=501 hard_cap_violations=0 recovery_fast=0 class_lines=501 traced_lines=501
+  OK   snakewater class trace present
+  snakewater v2-4 view-height NOT RUN (trace carries no vh=/h= field)
+  OK   bagel13 bmp=6b91aa342a1332d9862ae72911c3c3f602f4bc6658647d9cf2a5fb6a633f5992
+  bagel13 v2: applied=501 hard_cap_violations=0 recovery_fast=0 class_lines=501 traced_lines=501
+  OK   bagel13 class trace present
+  bagel13 v2-4 view-height NOT RUN (trace carries no vh=/h= field)
+  OK   bagel11 bmp=7693df6b032eec5a8bfdc0198598e118930749f80308f71c90ef97dc9ebf09a4
+  bagel11 v2: applied=501 hard_cap_violations=0 recovery_fast=0 class_lines=501 traced_lines=501
+  OK   bagel11 class trace present
+  bagel11 v2-4 view-height NOT RUN (trace carries no vh=/h= field)
+-- 2 debug priority (chase + debug in one run) --
+  OK   prio-debug bmp=b28e1c31da15be9bb84b5001a62295ae05d133378cca5dd67c16b04f28a366f9
+  prio applied_chase=0 src_debug_lines=502 (want 0 chase, >=1 src=debug)
+L14-CHASE=PASS exe=/d/TF2_Native_Worktrees/t130-hud/native/build-nmake/tf2_demo_native.exe tick=64161

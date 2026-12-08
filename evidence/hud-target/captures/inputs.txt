@@ -1,0 +1,4 @@
+-- inputs --
+pov_demo=E:/demo测试/cp_sultry_b8a/POV/autorecord_2026-06-16_21-42-44.dem sha256=e040fcb90bc08698b267d16ef6dcb1c8272bfca4da87712bbb1bb6729d83e595 bytes=56193150
+stv_demo=D:/TF2_Native_Worktrees/t117-merge/.scratch/entity-snapshot-opt/sunshine.dem sha256=40875cd2a98e3746108814995ab7226c2de04da3721b4d0d55cc6f5d3eb2deb0 bytes=10439164
+exe_sha256=da4a09858299f915312aff337ed28b87a7bf7674933ecc96aa1f22ba417b58b4

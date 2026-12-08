@@ -578,6 +578,11 @@ bool g_chaseCameraDistanceRejected = false;
 // means "both flags given" can never make the trace say chase while the debug
 // camera draws (the T84 class of defect: trace reports the request).
 bool chaseCameraActive() { return g_chaseCamera && !g_debugCamera; }
+// §17.3b: the entity the DRAW pose this frame came from, or -1 when no camera arm
+// claimed one. A single writer publishes it; the frame states it to the hud: target
+// line and stops guessing at draw time, where the per-frame camera arms only run
+// while their own mode is selected.
+std::int32_t g_hudPoseEntity = -1;
 // F1 (2026-11-30 owner ruling): the map's collision world is built once from the
 // same BSP bytes the pakfile reader gets, so the chase sweep can be graded
 // against real brush geometry instead of trace=nullptr. Nothing outside the
@@ -17353,6 +17358,10 @@ bool outlineVertexExtent = false;
       }
       g_spectateCameraHiddenEntity = g_worldShowOwnBody ? -1 : observedPlayer;
       g_workspaceViewModelOwner = observedPlayer;
+      // §17.3b: when this arm placed the camera inside a player, that player is the
+      // entity the frame's pose came from -- published for the readout, which used to
+      // answer this question separately and could answer it differently.
+      if (observedPlayer >= 0) g_hudPoseEntity = observedPlayer;
       // Printed on every resolved scene tick, beside the eye it explains: the
       // origin, the offset, the final eye, and each source's tick. The negative
       // controls read this line -- offsetZ=0 on a living player means the
@@ -17597,6 +17606,9 @@ bool outlineVertexExtent = false;
           chasePitch, chaseYaw,
           static_cast<std::int32_t>(g_playback.tick), chaseViewEntity,
           chaseViewClass, chaseViewClassSrc);
+        // Identity of the pose actually applied, not of the pose requested: a refused
+        // chase leaves the member unresolved instead of naming yesterday's target.
+        g_hudPoseEntity = g_chaseCameraHasPose ? chaseViewEntity : -1;
         if (g_chaseCameraHasPose) {
           cameraEyeX = g_chaseCameraEye[0];
           cameraEyeY = g_chaseCameraEye[1];
@@ -17672,13 +17684,32 @@ bool outlineVertexExtent = false;
       // readout and the view cannot disagree. With no camera entity resolved the
       // workspace keeps its old order, and playback falls back to the name line's
       // own source (director target when focused, else the last view entity).
-      const std::int32_t hudTargetEntity = observedPlayer >= 0
+      // §17.3b: the arms that place the camera (first person, --chase-camera, the
+      // workspace chase) now publish the entity they placed it behind. While one of
+      // those contexts is active the readout takes that answer, because it is the
+      // camera the frame is drawn with; in every other context the member is stale
+      // and the old order below still decides.
+      const bool workspaceChaseMode = primaryPaneChaseEnabled
+        && g_cameraMode.mode() == tf2::native::CameraMode::ThirdPerson;
+      const bool poseNamedEntity = chaseCameraActive() || workspaceChaseMode;
+      // The workspace chase publishes from the DRAW site (:23569), which runs after
+      // this scene-tick join, so on the first frame of the mode the member below is
+      // still the previous answer. Read the pose source here instead, with the same
+      // two arms the draw site uses, so the two cannot disagree even on that frame.
+      const std::int32_t hudPoseEntity = workspaceChaseMode
+        ? (g_cameraDemoViewUsable && g_scenePovEye.hasOrigin
+            ? static_cast<std::int32_t>(g_scenePovEye.entityIndex)
+            : g_spectateDirector.targetIndex())
+        : (poseNamedEntity ? g_hudPoseEntity : -1);
+      const std::int32_t hudTargetEntity = hudPoseEntity >= 0
+        ? hudPoseEntity
+        : (observedPlayer >= 0
         ? observedPlayer
         : (g_workspaceCameraEnabled
             ? g_spectateDirector.targetIndex()
             : (g_spectateDirector.focusValid() && g_spectateDirector.targetIndex() >= 1
                 ? g_spectateDirector.targetIndex()
-                : demoNetworkSummary.lastViewEntity));
+                : demoNetworkSummary.lastViewEntity)));
       hudState = snapshotDrawable
         ? tf2::native::readPlaybackHud(currentEntityStates, hudTargetEntity)
         : tf2::native::PlaybackHudState{};
@@ -23523,19 +23554,28 @@ bool outlineVertexExtent = false;
           float targetEye[3]{};
           float angles[2]{};
           bool resolved = false;
+          // §17.3b: the pose arm below decides WHICH entity the camera is placed
+          // behind; this is that decision's identity, handed to applyChaseCamera so
+          // it cannot state a different entity than the pose it was given.
+          std::int32_t viewEntity = -1;
           if (g_cameraDemoViewUsable && g_scenePovEye.hasOrigin) {
             resolved = true;
             std::copy_n(g_scenePovEye.eye, 3, targetEye);
             std::copy_n(g_workspaceDemoAngles, 2, angles);
+            viewEntity = static_cast<std::int32_t>(g_scenePovEye.entityIndex);
           } else if (g_spectateDirector.focusValid() && target >= 0) {
             float focus[3]{};
             g_spectateDirector.focus(focus);
             resolved = placeSpectatorView(renderer, currentEntityStates, target, focus,
               targetEye, angles, demoNetworkSummary, g_sceneResolvedServerTick);
+            viewEntity = static_cast<std::int32_t>(target);
           }
           // Match the single-target HLTV chase: aiming up or down does not move the camera vertically.
           applyChaseCamera(renderer, targetEye, resolved, 0.0f, angles[1],
-            g_sceneResolvedServerTick, target, -1, "workspace");
+            g_sceneResolvedServerTick, viewEntity, -1, "workspace");
+          // The workspace chase is the one arm that runs at draw time, so it is also
+          // the last word on which entity this frame's pose came from.
+          g_hudPoseEntity = g_chaseCameraHasPose ? viewEntity : -1;
         }
         g_spectateCameraHiddenEntity = -1;
         if (g_chaseCameraHasPose) {

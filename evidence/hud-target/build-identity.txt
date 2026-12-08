@@ -1,0 +1,15 @@
+format=tf2-build-identity-sidecar
+formatVersion=1
+target=tf2_demo_native
+exeSha256=4b99d16c6afd73a73f4b1a3a59ba4c407db6ee2d765887d64dea7feed1e69cd4
+exeBytes=4834816
+contentBinding=recompiled
+sourceContent=dbeecee516398cb2804e7c934aff10dab9d006e652b0e9d7fdd48bea1a43ffa2
+contentMethod=git-clean-v1
+sourceTree=90b1bb350c26
+sourceDateEpoch=1796697069
+dirty=1
+dirtyFiles=47
+dirtyTracked=1
+dirtyUntracked=46
+buildUtc=2026-12-08T03:48:17Z

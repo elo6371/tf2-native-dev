@@ -1,0 +1,192 @@
+=== T97 HUD live-reading gate: forward ===
+  exe: 2026-12-08 11:48:29.995325800 +0800 4834816 bytes
+  out: evidence/§17.3b-hud-pose-entity/gates-v3/hud-live
+  scratch: /d/TF2_Native_Worktrees/t130-hud/.scratch/hud-target/hud-live
+
+=== 1 the live reading is published ===
+  OK   live exit code = 0
+  OK   hud-off exit code = 0
+  OK   a --hud-live run declares the forced mode = forced
+  reading: text1="TIME 10:00 PAUSED" text2="RED 0  BLU 0" text3="NAME canis canis familiaris  HP 1  ?  ?" source=round-timer
+  OK   an ordinary run publishes at least one live reading = 1 (>= 1)
+  OK   the live reading is enabled = 1
+  OK   the reading publishes a name, not the placeholder = canis_canis_familiaris ( != unavailable )
+  OK   the reading says why the name is known = ok
+  OK   every publish says why it was published = text-changed
+  OK   text3 prints the demo's name rather than the placeholder
+  OK   the clock line is not empty = 17 (>= 6)
+  OK   text1 has the published clock shape
+  OK   text2 has the published score shape
+  OK   text3 has the published target shape
+  vitals: "HP 1   AMMO ? / ?" rect=496,353,272,16
+  OK   the live run publishes a health/ammo readout = yes
+  OK   the readout has the published HP/AMMO shape
+  OK   the readout's HP agrees with the name line's HP = 1
+  OK   the readout's width is its text at 16px per cell = 272
+  OK   the readout is one text cell tall = 16
+  vitals source: agree=1 disagree=0
+  OK   the readout was checked against a source read = 1 (>= 1)
+  OK   the readout is the source read published for that frame = 0
+  reading: name lines=1 relayFrames=1 fallbackLines=0 badFollow=0 badSelf=0 badKnown=0 badFallback=0 fallbackCalls=0
+  OK   the reading names at least one entity = 1 (>= 1)
+  OK   every hud: name line has the frame's spectate target to pair with = 0
+  OK   at least one name line came from a usable relay decision = 1 (>= 1)
+  OK   the named entity is the frame's spectate target = 0
+  OK   the named entity is the relay's entity = 0
+  OK   a name resolved through the relay is not a fallback = 0
+  OK   a fallback is a missing relay, not a silent rescue = 0
+  OK   the exit tally records no name fallback on this demo (measured 0) = 0
+  OK   the clock names its source = yes
+  OK   the published glyph count matches the published text = 85
+  geometry: client=1264x661 lineX=496,536,24 lineW=272,192,624 header=496,24,272,38 nameBlock=24,68,624,16
+  OK   the publish line carries one x per readout line = 3
+  OK   line 1 width matches its text at 16px per cell = 272
+  OK   line 2 width matches its text at 16px per cell = 192
+  OK   line 3 width matches its text at 16px per cell = 624
+  OK   the clock line is centred on the client = 0 (<= 2)
+  OK   the score line is centred on the client = 0 (<= 2)
+  OK   the name line keeps the left margin = 24
+  OK   the name line sits on the third row = 68
+  OK   the header block starts at the top margin = 24
+  OK   the header block is exactly two rows tall = 38
+  OK   the header block clears the name row = 62 (<= 68)
+  OK   the published region is the union of the header and the name line = 24,24,744,60
+  OK   the region covers all three rows = 60
+  OK   the vitals readout is centred with the crosshair = 0 (<= 1)
+  OK   the vitals readout starts below the crosshair centre = 353 (>= 331)
+  OK   the vitals readout stays on screen = 369 (<= 661)
+=== 2 the product draws exactly the text it published ===
+  OK   the live frame draws every primitive it published = 4
+  OK   the HUD pass runs after the world = 8 (>= 1)
+  OK   the text primitives exist = 4 (>= 1)
+  OK   the HUD pass publishes four text primitives = 4
+  OK   every drawn primitive is a text primitive = 4
+  OK   the hudtext glyph count matches the publish line = 85
+  OK   every published codepoint has a glyph = 0
+=== 3 the captured pixels are the published text and nothing else ===
+  | frame=1264x661
+  | line=496,24,272,16
+  | line=536,46,192,16
+  | line=24,68,624,16
+  | line=496,353,272,16
+  | region=24,24,744,345
+  | outsideDiff=0
+  | insideDiff=6084
+  | diffBBox=24,24,765,366
+  | glyphCells=85
+  | glyphBad=0
+  | verifyOk=1
+  OK   the pixel verifier exits clean = 0
+  OK   nothing is painted outside the published region = 0
+  OK   the published text paints pixels = 6084 (>= 100)
+  OK   every lit and unlit pixel matches the font table = 0
+  OK   the pixel verifier's verdict = 1
+  OK   the verifier judged the published vitals rect = 1
+  negative control (a): rc=1 insideDiff=0 verifyOk=0
+  OK   the verifier rejects a frame that paints no text = 1 ( != 0 )
+  OK   the verifier still counts zero text pixels on that frame = 0
+  OK   the negative control's clock keeps the real line's width = 17
+  OK   the negative control's clock really differs = TIME 10:00 PAUSEX ( != TIME 10:00 PAUSED )
+  negative control (b): rc=1 glyphBad=104 outsideDiff=0
+  OK   the verifier rejects a frame that disagrees with its expectation = 1 ( != 0 )
+  OK   the disagreement is counted as mismatched glyph pixels = 104 (>= 1)
+  OK   the disagreement stays inside the published region = 0
+  negative control (c): rc=1 glyphBad=6084 outsideDiff=0
+  OK   the verifier rejects the hud-off frame as a text frame = 1 ( != 0 )
+  OK   the hud-off frame carries none of the published glyphs = 6084 (>= 1)
+  OK   the hud-off frame differs from the live one only inside the published rects = 0
+=== 4 --hud-off removes the feature and nothing else ===
+  OK   a --hud-off run publishes no enabled reading = 0
+  OK   a --hud-off run says why it is off = cli-hud-off
+  OK   a --hud-off run draws no text quads = 0
+  OK   a --hud-off run draws no HUD primitives = 0
+  OK   a --hud-off run draws no primitives at all = 0
+  OK   a --hud-off run draws no layout rects = 0
+  OK   a --hud-off run publishes no vitals text = 0
+  OK   a --hud-off run publishes no vitals rect = 0
+  OK   the hud-off frame is readable and differs from the live frame = different
+  OK   suppressed run exit code = 0
+  OK   an evidence run without --hud-live publishes no enabled reading = 0
+  OK   an evidence run says why the readout is off = evidence-run
+  OK   the suppression is announced once, with a drawn=0 = 1
+  OK   a suppressed evidence frame is byte-identical to a --hud-off frame = identical
+=== 5 the reading refreshes as the demo advances, and only then ===
+  OK   advancing run exit code = 0
+  clock: paused=TIME 10:00 PAUSED advancing=TIME 4:00
+  OK   the clock reading changes when the demo advances = TIME 4:00 ( != TIME 10:00 PAUSED )
+  OK   the advancing clock is smaller (240 < 600)
+  OK   the advancing run published an exit tally = 1
+  OK   the tally counts every frame the readout ran on = 141 (>= 100)
+  OK   every call is either an update or a skip = 141
+  OK   every rebuilt line is a published line = 25
+  OK   each published line is one update = 25
+  OK   every published line says why it was published = 25
+  OK   the text is rebuilt when a reading changes = 25 (>= 2)
+  OK   unchanged frames are skipped instead of re-uploaded = 116 (>= 1)
+  first/last published clock: first=TIME 10:00 PAUSED last=TIME 4:00
+  OK   the clock text differs between the first and the last publish = TIME 10:00 PAUSED ( != TIME 4:00 )
+  OK   every published line carries the vitals readout = 25
+  vitals agree=25 disagree=0 targets=22 last=HP 80   AMMO 0 / ?
+  OK   the readout's HP agrees with the name line on every publish = 0
+  OK   every publish was checked for that agreement = 25
+  vitals source: agree=25 disagree=0
+  OK   every publish's readout is the source read published for that frame = 0
+  OK   every publish was checked against its source read = 25
+  OK   the advance run carried the readout across changing targets = 22 (>= 2)
+=== 6 the panel is anchored in pixels, not in window fractions ===
+  OK   resized run exit code = 0
+  capture size: default=1264x661 resized=784x541
+  OK   the resized run captured at a different window size = 784x541 ( != 1264x661 )
+  resize: client=1264x661->784x541 x1=496->256 delta=-240 half=-240
+  OK   the centred header tracks half the window-width delta = 0 (<= 2)
+  OK   the name line keeps its left margin when the window is resized = 24
+  OK   the readout does not move vertically when the window is resized = 24
+  OK   the published region moves when the window is resized = 24,24,624,60 ( != 24,24,744,60 )
+  resize vitals: rect=256,291,272,16
+  OK   the vitals readout re-centres when the window is resized = 0 (<= 1)
+  OK   the clock text does not change with the window size = TIME 10:00 PAUSED
+  OK   the target text does not change with the window size = NAME canis canis familiaris  HP 1  ?  ?
+=== 7 two independent processes write the same frame ===
+  OK   second process exit code = 0
+  OK   the two processes wrote byte-identical frames
+  OK   the second process publishes the same clock = TIME 10:00 PAUSED
+=== 8 the name is the demo's name, at the tick being played ===
+  reading: name=canis_canis_familiaris reason=ok tick=10320 base=1 entity=2 slot=1 rawhex=63616e69732063616e69732066616d696c6961726973
+  OK   the decoder probe is built = yes
+  OK   the decoder probe is not older than native/include/demo_header.h
+  OK   the decoder probe exits 0 on the gate's demo = 0
+  probe row: slot=1 entity=2 firstTick=10319 name="canis canis familiaris"
+  OK   the dump carries a userinfo slot for the watched entity = yes
+  OK   the dump and the reading name the same slot = 1
+  OK   the HUD asked in the server-tick space, not the entry-tick space = 10320 ( != 1 )
+  OK   the HUD asked in the server-tick space, not in raw playback ticks = 10320 ( != 0 )
+  OK   the HUD name is the demo's name for that slot = 63616e69732063616e69732066616d696c6961726973
+  OK   the reading publishes a name, not the placeholder = canis_canis_familiaris ( != unavailable )
+  OK   text3 prints the demo's name
+  OK   the displayed name is the raw name projected onto the font = canis canis familiaris
+  OK   text3 is printable ASCII only
+  OK   the name came from a tick at or after the first observation = 10320 (>= 10319)
+  OK   the sample tick is a server tick, not an entry tick = 10320 (>= 1000)
+  SKIP the pre-observation control: row 0 is the earliest playback row, sample tick 10320, first observation 10319 (SKIPPED_CONTROLS=1)
+  OK   the HUD sample tick is the scene clock's tick for the same row = 10320
+  OK   section 8 skipped exactly its one documented control = 1
+=== 9 the workspace arm of the vitals rule is not executed here ===
+  OK   section 9 reads a visible-window first-draw run as three violations = 3
+  reading live: visible=0 hidden=1 requested=0 debugcam=1 bad=0
+  reading off: visible=0 hidden=1 requested=0 debugcam=1 bad=0
+  reading suppress: visible=0 hidden=1 requested=0 debugcam=1 bad=0
+  reading resized: visible=0 hidden=1 requested=0 debugcam=1 bad=0
+  reading live2: visible=0 hidden=1 requested=0 debugcam=1 bad=0
+  reading advance: visible=0 hidden=1 requested=18000 debugcam=1 bad=0
+  OK   section 9 read the three unconditional runs = 3
+  reading tick 0: focusValid=0 spectateTarget=-1
+  OK   tick 0 leaves the lastViewEntity arm (focus invalid, no director target) = 0
+  OK   tick 0 has no director target = -1
+  reading advance: entity=6 spectateTarget=6 focusValid=1
+  OK   the advancing run takes the director-target arm (focus valid) = 1
+  OK   the advancing run has a real director target = 6 ( != -1 )
+  OK   the director-target arm publishes the target's entity = 6
+  reading: workspace arm unreachable in 6 run(s) (hidden=1, tick pinned, debugCam=1)
+
+  readings written to evidence/§17.3b-hud-pose-entity/gates-v3/hud-live/readings.txt
+HUD-LIVE-CHECK=PASS

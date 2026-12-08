@@ -1,0 +1,32 @@
+# sha256 of every captured artifact, including the ones .gitignore keeps off the commit.
+# Regenerating them needs the POV demo, the STV demo and the exact binaries named in
+# build-identity.txt / captures/inputs.txt, so the hashes are the check, not the bytes.
+# trace entries also appear in captures/extracted.txt with the lines each one carries.
+
+a64304dbe4b4ded87b0cff42770fee97e2af0b2d5996fa47fc40c6c031a5d320  captures/stale-binary/c1-fixed.trace
+9464d93cdd6095c23e3a6d637b434d671a2564d8e6c34edb1ad500ce8628f60d  captures/stale-binary/c2-fixed.trace
+3e984a9b5c10c50e68175b75b87ca7af3f24bcd5f8e934a74ea70e25e3942dfa  captures/stale-binary/r1-fp-pov.trace
+c9e83f909fe2326e7b2bcf231bc20f8ea996d489b4d88404b40c6f6659be5ebf  captures/stale-binary/r2-stv-ws.trace
+c8ed1b07161f2c5a212904a207db4742147eb9d6c11f782b2b9a03c058560050  captures/unfixed/c1-unfixed.trace
+202cff1cdeaa2afb5939064254e4f64899fffb3847b84cb99da05a43e0389f66  captures/unfixed/c2-unfixed.trace
+1391da92724ede48753fbb39cab49a04251cbf147ef24c9937a71b5ae9cd0bd1  captures/v2-interim/c1-fixed-v2.trace
+7dc3492ecd34a664af57b369e8a3873f33a42d0fc567fe3185e0c519c2dd6b96  captures/v2-interim/c2-fixed-v2.trace
+7f77f744aa68137855967ef73cf6484143f9f67d798060a62d76f0518058e70f  captures/v2-interim/c2ws-fixed.trace
+b7c5dc009114768004a2b2892aec1c71986b8cd90e5a6dee209827263750c6e7  captures/v2-interim/fs-third-pov.trace
+39cbdbe7bd774cd9d69eedc5fd6335c12e8a2dbaa30c7943a80517db83ec81ab  captures/v2-interim/r1-fp-pov-v2.trace
+3f8ffe53fe5d147062a5d9372df34881fe0e4a30bb7ee16a50abd558bc9ceeef  captures/v2-interim/r2-stv-ws-v2.trace
+0da395c34ef7ba430a68db01043a168afa7f4b303ea40182bb761c01ee673860  captures/v2-interim/r3-stv-chase-fixed.trace
+33bd08e8ea72dc92e4d1ea94e77ba1eb292d084022fd4410ba285becff90e1b7  captures/v3-final/c1-v3.trace
+e37471da902bdb4bcf9baadd73652931f90f7f54ae2df2da5c9c85754d8a1f52  captures/v3-final/c2-v3.trace
+209a9eebbd86de2784884947ab5fe06623a0ff3c68c4041463385d45531363db  captures/v3-final/c2ws-v3.trace
+fb881369336f7a2373547e72be2f75157c2036930702d4511900c07f92eca982  captures/v3-final/fs3-v3-pov.trace
+e963388ab1cfc6cadf7cb30fdbf0080bb2094b659ef61911da9fb4d6f6ef3801  captures/v3-final/r1-v3.trace
+46ad3cda326c7c6c410b97a748937b44708c0c384d021d6486c9f1ff248ded82  captures/v3-final/r2-v3.trace
+cf483d062e133e55075da9d795e7064f8e056b0b47c943135e8465333dbb2f6d  captures/v3-final/r3-v3.trace
+7693df6b032eec5a8bfdc0198598e118930749f80308f71c90ef97dc9ebf09a4  gates-v3/l14-chase/bagel11/capture.bmp
+6b91aa342a1332d9862ae72911c3c3f602f4bc6658647d9cf2a5fb6a633f5992  gates-v3/l14-chase/bagel13/capture.bmp
+368fa73fe429d6c658f35878900e32b06256656bdb46aedad11bf0ed1039514b  gates-v3/l14-chase/off1/capture.bmp
+368fa73fe429d6c658f35878900e32b06256656bdb46aedad11bf0ed1039514b  gates-v3/l14-chase/off2/capture.bmp
+b28e1c31da15be9bb84b5001a62295ae05d133378cca5dd67c16b04f28a366f9  gates-v3/l14-chase/prio-debug/capture.bmp
+7a64ecec8642bbebb7928137f300710b85e8f06c3db7d15beca206209291850f  gates-v3/l14-chase/snakewater/capture.bmp
+85f9f292ef1412653539f200c5d88157c13db460dbf3e173b7bf53952d6aa081  gates-v3/l14-chase/upward/capture.bmp

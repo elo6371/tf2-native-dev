@@ -4,7 +4,10 @@ Every directory under `evidence/` is one acceptance round or one defect
 investigation, kept as the raw record behind the reports. The reports cite these
 paths; nothing here is needed to build or run the product.
 
-124 directories, 6,149 files, 955 MiB total.
+125 rows below: 6,212 files, 985 MiB.
+
+The tree itself is larger — 157 directories, 7,007 files, 1,423 MiB — because 32
+rounds were added after this table was last extended and still have no row.
 
 | Directory | Files | Size | First heading / what it holds |
 |---|---:|---:|---|
@@ -18,6 +21,7 @@ paths; nothing here is needed to build or run the product.
 | [viewmodel/](viewmodel/) | 117 | 38.6 MiB | SUPERSEDED EVIDENCE -- the readings are stale; the fixtures are NOT |
 | [t23-world-geometry/](t23-world-geometry/) | 33 | 38.5 MiB |  |
 | [t49/](t49/) | 184 | 33.5 MiB | T49 — fullscreen non-interference: what this gate proves, and what it does not |
+| [hud-target/](hud-target/) | 63 | 30.3 MiB | §17.3b — the vitals readout now names the entity the camera pose came from |
 | [weapon-material/](weapon-material/) | 70 | 29.9 MiB |  |
 | [visual-baseline/](visual-baseline/) | 18 | 27.5 MiB | T10 Visual Correctness Baseline -- staged diagnosis and delivery |
 | [t36-lighting-dark-account/](t36-lighting-dark-account/) | 27 | 23.4 MiB |  |

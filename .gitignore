@@ -286,3 +286,20 @@ nohup.out
 native/tools/export-video.bat
 native/tools/export-video.ps1
 tools/check-player-gait.py
+
+# 2026-12-08 (task-19, §17.3b): the HUD pose-entity evidence follows the T14/T23/T26
+# rule -- the readings and the diff of record are tracked, the machine output is not.
+#   evidence/hud-target/**/*.trace   16 per-frame traces of 0.25-1.1 MB. What each one
+#                                    attests is the 'hud: target' / 'chase:' / 'scene: eye'
+#                                    lines, and those are extracted verbatim into
+#                                    captures/extracted.txt with each trace's byte size
+#                                    and sha256. The trail is derivable; the absence of
+#                                    a trace is checkable against ARTIFACTS.sha256.
+#   evidence/hud-target/**/*.bmp     7 x 2.5 MB of L14 gate frames. l14-chase-verify.sh
+#                                    regenerates them and pins all six hashes in its own
+#                                    OK lines, which are tracked in
+#                                    gates-v3/l14-chase/gate-stdout.txt.
+# Both are recorded in evidence/hud-target/ARTIFACTS.sha256 (sha256 of every artifact,
+# tracked or not), so 'these bytes existed and were these bytes' survives the commit.
+evidence/hud-target/**/*.trace
+evidence/hud-target/**/*.bmp

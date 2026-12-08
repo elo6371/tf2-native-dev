@@ -1,0 +1,130 @@
+##### unfixed/c1-unfixed.trace  (909351 bytes, sha256 c8ed1b07161f2c5a212904a207db4742147eb9d6c11f782b2b9a03c058560050)
+  TARGET entity=-1 line 861: 51815.3 hud: target entity=-1 spectateTarget=-1 focusValid=0 health=0 healthKnown=0 clip=0 clipKnown=0 reserve=0 reserveKnown=0
+  TARGET entity=13 line 1341: 53412.3 hud: target entity=13 spectateTarget=13 focusValid=1 health=125 healthKnown=1 clip=0 clipKnown=1 reserve=25 reserveKnown=1
+  TARGET lines=4
+  CHASE viewEntity=13 first at line 1008: 51892.6 chase: tick=959 dist=66.169 distWanted=96.000 distApplied=66.169 hit=1 frac=0.6893 traced=1 distanceOverride=0.0 pitch=0.0000 yaw=-129.0973 ey
+  CHASE lines=1 applied=1 refused=0
+  VITALS last: 78607.7 hud: workspace vitals=180,300,320,16 text="HP 125   AMMO 0 / 25" broadcast=0 overview=0
+  SCENE last: 53513.1 scene: eye origin=-111.8,1050.6,843.9 offsetZ=68.0001 eye=-111.8,1050.6,911.9 viewEntity=9 originTick=959 offsetTick=959 offsetAge=0 life=0 ob
+
+##### unfixed/c2-unfixed.trace  (772063 bytes, sha256 202cff1cdeaa2afb5939064254e4f64899fffb3847b84cb99da05a43e0389f66)
+  TARGET entity=9 line 861: 50536.4 hud: target entity=9 spectateTarget=-1 focusValid=0 health=200 healthKnown=1 clip=5 clipKnown=1 reserve=20 reserveKnown=1
+  TARGET entity=13 line 1341: 52093.4 hud: target entity=13 spectateTarget=13 focusValid=1 health=125 healthKnown=1 clip=0 clipKnown=1 reserve=25 reserveKnown=1
+  TARGET lines=4
+  CHASE viewEntity=9 first at line 859: 50536.4 chase: tick=0 dist=66.169 distWanted=96.000 distApplied=66.169 hit=1 frac=0.6893 traced=1 distanceOverride=0.0 pitch=-0.0352 yaw=-129.0973 eye
+  CHASE lines=4 applied=4 refused=0
+  VITALS last: 72279.7 hud: workspace vitals=180,300,320,16 text="HP 125   AMMO 0 / 25" broadcast=0 overview=0
+  SCENE last: 52194.5 scene: eye origin=-111.8,1050.6,843.9 offsetZ=68.0001 eye=-111.8,1050.6,911.9 viewEntity=9 originTick=959 offsetTick=959 offsetAge=0 life=0 ob
+
+##### v2-interim/c1-fixed-v2.trace  (548616 bytes, sha256 1391da92724ede48753fbb39cab49a04251cbf147ef24c9937a71b5ae9cd0bd1)
+  TARGET entity=-1 line 861: 68058.9 hud: target entity=-1 spectateTarget=-1 focusValid=0 health=0 healthKnown=0 clip=0 clipKnown=0 reserve=0 reserveKnown=0
+  TARGET entity=9 line 1341: 70159.6 hud: target entity=9 spectateTarget=13 focusValid=1 health=200 healthKnown=1 clip=5 clipKnown=1 reserve=20 reserveKnown=1
+  TARGET lines=4
+  CHASE viewEntity=9 first at line 1008: 68173.7 chase: tick=959 dist=66.169 distWanted=96.000 distApplied=66.169 hit=1 frac=0.6893 traced=1 distanceOverride=0.0 pitch=0.0000 yaw=-129.0973 ey
+  CHASE lines=1 applied=1 refused=0
+  VITALS last: 82242.0 hud: workspace vitals=180,300,320,16 text="HP 200   AMMO 5 / 20" broadcast=0 overview=0
+  SCENE last: 70260.4 scene: eye origin=-111.8,1050.6,843.9 offsetZ=68.0001 eye=-111.8,1050.6,911.9 viewEntity=9 originTick=959 offsetTick=959 offsetAge=0 life=0 ob
+
+##### v2-interim/c2-fixed-v2.trace  (554653 bytes, sha256 7dc3492ecd34a664af57b369e8a3873f33a42d0fc567fe3185e0c519c2dd6b96)
+  TARGET entity=9 line 861: 72305.0 hud: target entity=9 spectateTarget=-1 focusValid=0 health=200 healthKnown=1 clip=5 clipKnown=1 reserve=20 reserveKnown=1
+  TARGET lines=4
+  CHASE viewEntity=9 first at line 859: 72305.0 chase: tick=0 dist=66.169 distWanted=96.000 distApplied=66.169 hit=1 frac=0.6893 traced=1 distanceOverride=0.0 pitch=-0.0352 yaw=-129.0973 eye
+  CHASE lines=4 applied=4 refused=0
+  VITALS last: 86399.3 hud: workspace vitals=180,300,320,16 text="HP 200   AMMO 5 / 20" broadcast=0 overview=0
+  SCENE last: 74357.1 scene: eye origin=-111.8,1050.6,843.9 offsetZ=68.0001 eye=-111.8,1050.6,911.9 viewEntity=9 originTick=959 offsetTick=959 offsetAge=0 life=0 ob
+
+##### v2-interim/c2ws-fixed.trace  (557083 bytes, sha256 7f77f744aa68137855967ef73cf6484143f9f67d798060a62d76f0518058e70f)
+  TARGET entity=9 line 862: 76780.2 hud: target entity=9 spectateTarget=-1 focusValid=0 health=200 healthKnown=1 clip=5 clipKnown=1 reserve=20 reserveKnown=1
+  TARGET lines=4
+  CHASE viewEntity=9 first at line 860: 76780.1 chase: tick=0 dist=66.169 distWanted=96.000 distApplied=66.169 hit=1 frac=0.6893 traced=1 distanceOverride=0.0 pitch=-0.0352 yaw=-129.0973 eye
+  CHASE lines=4 applied=4 refused=0
+  VITALS last: 91115.3 hud: workspace vitals=180,300,320,16 text="HP 200   AMMO 5 / 20" broadcast=0 overview=0
+  SCENE last: 78952.8 scene: eye origin=-111.8,1050.6,843.9 offsetZ=68.0001 eye=-111.8,1050.6,911.9 viewEntity=9 originTick=959 offsetTick=959 offsetAge=0 life=0 ob
+
+##### v2-interim/fs-third-pov.trace  (257397 bytes, sha256 b7c5dc009114768004a2b2892aec1c71986b8cd90e5a6dee209827263750c6e7)
+  TARGET entity=9 line 584: 57012.5 hud: target entity=9 spectateTarget=-1 focusValid=0 health=200 healthKnown=1 clip=5 clipKnown=1 reserve=20 reserveKnown=1
+  TARGET entity=13 line 739: 57296.1 hud: target entity=13 spectateTarget=13 focusValid=1 health=125 healthKnown=1 clip=0 clipKnown=1 reserve=25 reserveKnown=1
+  TARGET lines=8
+  CHASE viewEntity=9 first at line 786: 57307.9 chase: tick=959 dist=96.000 distWanted=96.000 distApplied=96.000 hit=0 frac=1.0000 traced=1 distanceOverride=0.0 pitch=0.0000 yaw=-125.8589 ey
+  CHASE lines=7 applied=7 refused=0
+  SCENE last: 59157.1 scene: eye origin=-496.0,108.6,843.5 offsetZ=68.0001 eye=-496.0,108.6,911.5 viewEntity=9 originTick=1930 offsetTick=1930 offsetAge=0 life=0 ob
+
+##### v2-interim/r1-fp-pov-v2.trace  (534615 bytes, sha256 39cbdbe7bd774cd9d69eedc5fd6335c12e8a2dbaa30c7943a80517db83ec81ab)
+  TARGET entity=9 line 859: 77821.6 hud: target entity=9 spectateTarget=-1 focusValid=0 health=200 healthKnown=1 clip=5 clipKnown=1 reserve=20 reserveKnown=1
+  TARGET lines=3
+  CHASE lines=0 applied=0 refused=0
+  VITALS last: 92092.0 hud: workspace vitals=180,300,320,16 text="HP 200   AMMO 5 / 20" broadcast=0 overview=0
+  SCENE last: 79942.8 scene: eye origin=-111.8,1050.6,843.9 offsetZ=68.0001 eye=-111.8,1050.6,911.9 viewEntity=9 originTick=959 offsetTick=959 offsetAge=0 life=0 ob
+
+##### v2-interim/r2-stv-ws-v2.trace  (760435 bytes, sha256 3f8ffe53fe5d147062a5d9372df34881fe0e4a30bb7ee16a50abd558bc9ceeef)
+  TARGET entity=-1 line 730: 9294.6 hud: target entity=-1 spectateTarget=-1 focusValid=0 health=0 healthKnown=0 clip=0 clipKnown=0 reserve=0 reserveKnown=0
+  TARGET entity=7 line 1418: 9742.9 hud: target entity=7 spectateTarget=7 focusValid=1 health=125 healthKnown=1 clip=0 clipKnown=1 reserve=0 reserveKnown=0
+  TARGET lines=11
+  CHASE viewEntity=7 first at line 1160: 9566.2 chase: tick=26676 dist=96.000 distWanted=96.000 distApplied=96.000 hit=0 frac=1.0000 traced=1 distanceOverride=0.0 pitch=0.0000 yaw=269.9120 ey
+  CHASE lines=1 applied=1 refused=0
+  VITALS last: 21871.6 hud: workspace vitals=188,300,304,16 text="HP 125   AMMO 0 / ?" broadcast=0 overview=0
+
+##### v2-interim/r3-stv-chase-fixed.trace  (756541 bytes, sha256 0da395c34ef7ba430a68db01043a168afa7f4b303ea40182bb761c01ee673860)
+  TARGET entity=1 line 730: 10421.7 hud: target entity=1 spectateTarget=-1 focusValid=0 health=1 healthKnown=1 clip=0 clipKnown=0 reserve=0 reserveKnown=0
+  TARGET entity=7 line 1416: 10934.5 hud: target entity=7 spectateTarget=7 focusValid=1 health=125 healthKnown=1 clip=0 clipKnown=1 reserve=0 reserveKnown=0
+  TARGET lines=11
+  CHASE line 728: 10421.7 chase: tick=5468 refused=no-target
+  CHASE viewEntity=7 first at line 1414: 10934.4 chase: tick=5468 dist=96.000 distWanted=96.000 distApplied=96.000 hit=0 frac=1.0000 traced=1 distanceOverride=0.0 pitch=0.3529 yaw=269.9120 ey
+  CHASE lines=11 applied=10 refused=1
+  VITALS last: 23110.6 hud: workspace vitals=188,300,304,16 text="HP 125   AMMO 0 / ?" broadcast=0 overview=0
+
+##### v3-final/c1-v3.trace  (906132 bytes, sha256 33bd08e8ea72dc92e4d1ea94e77ba1eb292d084022fd4410ba285becff90e1b7)
+  TARGET entity=9 line 860: 57859.9 hud: target entity=9 spectateTarget=-1 focusValid=0 health=200 healthKnown=1 clip=5 clipKnown=1 reserve=20 reserveKnown=1
+  TARGET lines=4
+  CHASE viewEntity=9 first at line 1007: 57945.0 chase: tick=959 dist=66.169 distWanted=96.000 distApplied=66.169 hit=1 frac=0.6893 traced=1 distanceOverride=0.0 pitch=0.0000 yaw=-129.0973 ey
+  CHASE lines=1 applied=1 refused=0
+  VITALS last: 84689.7 hud: workspace vitals=180,300,320,16 text="HP 200   AMMO 5 / 20" broadcast=0 overview=0
+  SCENE last: 59704.1 scene: eye origin=-111.8,1050.6,843.9 offsetZ=68.0001 eye=-111.8,1050.6,911.9 viewEntity=9 originTick=959 offsetTick=959 offsetAge=0 life=0 ob
+
+##### v3-final/c2-v3.trace  (910006 bytes, sha256 e37471da902bdb4bcf9baadd73652931f90f7f54ae2df2da5c9c85754d8a1f52)
+  TARGET entity=9 line 861: 58232.1 hud: target entity=9 spectateTarget=-1 focusValid=0 health=200 healthKnown=1 clip=5 clipKnown=1 reserve=20 reserveKnown=1
+  TARGET lines=4
+  CHASE viewEntity=9 first at line 859: 58232.1 chase: tick=0 dist=66.169 distWanted=96.000 distApplied=66.169 hit=1 frac=0.6893 traced=1 distanceOverride=0.0 pitch=-0.0352 yaw=-129.0973 eye
+  CHASE lines=4 applied=4 refused=0
+  VITALS last: 85242.5 hud: workspace vitals=180,300,320,16 text="HP 200   AMMO 5 / 20" broadcast=0 overview=0
+  SCENE last: 60112.3 scene: eye origin=-111.8,1050.6,843.9 offsetZ=68.0001 eye=-111.8,1050.6,911.9 viewEntity=9 originTick=959 offsetTick=959 offsetAge=0 life=0 ob
+
+##### v3-final/c2ws-v3.trace  (909265 bytes, sha256 209a9eebbd86de2784884947ab5fe06623a0ff3c68c4041463385d45531363db)
+  TARGET entity=9 line 862: 57147.8 hud: target entity=9 spectateTarget=-1 focusValid=0 health=200 healthKnown=1 clip=5 clipKnown=1 reserve=20 reserveKnown=1
+  TARGET lines=4
+  CHASE viewEntity=9 first at line 860: 57147.7 chase: tick=0 dist=66.169 distWanted=96.000 distApplied=66.169 hit=1 frac=0.6893 traced=1 distanceOverride=0.0 pitch=-0.0352 yaw=-129.0973 eye
+  CHASE lines=4 applied=4 refused=0
+  VITALS last: 84093.5 hud: workspace vitals=180,300,320,16 text="HP 200   AMMO 5 / 20" broadcast=0 overview=0
+  SCENE last: 58984.8 scene: eye origin=-111.8,1050.6,843.9 offsetZ=68.0001 eye=-111.8,1050.6,911.9 viewEntity=9 originTick=959 offsetTick=959 offsetAge=0 life=0 ob
+
+##### v3-final/fs3-v3-pov.trace  (257391 bytes, sha256 fb881369336f7a2373547e72be2f75157c2036930702d4511900c07f92eca982)
+  TARGET entity=9 line 584: 51950.1 hud: target entity=9 spectateTarget=-1 focusValid=0 health=200 healthKnown=1 clip=5 clipKnown=1 reserve=20 reserveKnown=1
+  TARGET lines=8
+  CHASE viewEntity=9 first at line 786: 52260.0 chase: tick=959 dist=96.000 distWanted=96.000 distApplied=96.000 hit=0 frac=1.0000 traced=1 distanceOverride=0.0 pitch=0.0000 yaw=-125.8589 ey
+  CHASE lines=7 applied=7 refused=0
+  SCENE last: 54151.6 scene: eye origin=-496.0,108.6,843.5 offsetZ=68.0001 eye=-496.0,108.6,911.5 viewEntity=9 originTick=1930 offsetTick=1930 offsetAge=0 life=0 ob
+
+##### v3-final/r1-v3.trace  (889467 bytes, sha256 e963388ab1cfc6cadf7cb30fdbf0080bb2094b659ef61911da9fb4d6f6ef3801)
+  TARGET entity=9 line 859: 63147.4 hud: target entity=9 spectateTarget=-1 focusValid=0 health=200 healthKnown=1 clip=5 clipKnown=1 reserve=20 reserveKnown=1
+  TARGET lines=3
+  CHASE lines=0 applied=0 refused=0
+  VITALS last: 90257.4 hud: workspace vitals=180,300,320,16 text="HP 200   AMMO 5 / 20" broadcast=0 overview=0
+  SCENE last: 65120.9 scene: eye origin=-111.8,1050.6,843.9 offsetZ=68.0001 eye=-111.8,1050.6,911.9 viewEntity=9 originTick=959 offsetTick=959 offsetAge=0 life=0 ob
+
+##### v3-final/r2-v3.trace  (1121417 bytes, sha256 46ad3cda326c7c6c410b97a748937b44708c0c384d021d6486c9f1ff248ded82)
+  TARGET entity=-1 line 730: 10678.1 hud: target entity=-1 spectateTarget=-1 focusValid=0 health=0 healthKnown=0 clip=0 clipKnown=0 reserve=0 reserveKnown=0
+  TARGET entity=7 line 1418: 11042.7 hud: target entity=7 spectateTarget=7 focusValid=1 health=125 healthKnown=1 clip=0 clipKnown=1 reserve=0 reserveKnown=0
+  TARGET lines=11
+  CHASE viewEntity=7 first at line 1160: 10904.9 chase: tick=26676 dist=96.000 distWanted=96.000 distApplied=96.000 hit=0 frac=1.0000 traced=1 distanceOverride=0.0 pitch=0.0000 yaw=269.9120 e
+  CHASE lines=1 applied=1 refused=0
+  VITALS last: 36450.2 hud: workspace vitals=188,300,304,16 text="HP 125   AMMO 0 / ?" broadcast=0 overview=0
+
+##### v3-final/r3-v3.trace  (1110162 bytes, sha256 cf483d062e133e55075da9d795e7064f8e056b0b47c943135e8465333dbb2f6d)
+  TARGET entity=1 line 730: 10561.8 hud: target entity=1 spectateTarget=-1 focusValid=0 health=1 healthKnown=1 clip=0 clipKnown=0 reserve=0 reserveKnown=0
+  TARGET entity=7 line 1416: 10972.6 hud: target entity=7 spectateTarget=7 focusValid=1 health=125 healthKnown=1 clip=0 clipKnown=1 reserve=0 reserveKnown=0
+  TARGET lines=11
+  CHASE line 728: 10561.7 chase: tick=5468 refused=no-target
+  CHASE viewEntity=7 first at line 1414: 10972.6 chase: tick=5468 dist=96.000 distWanted=96.000 distApplied=96.000 hit=0 frac=1.0000 traced=1 distanceOverride=0.0 pitch=0.3529 yaw=269.9120 ey
+  CHASE lines=11 applied=10 refused=1
+  VITALS last: 36077.0 hud: workspace vitals=188,300,304,16 text="HP 125   AMMO 0 / ?" broadcast=0 overview=0
+
