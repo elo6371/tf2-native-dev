@@ -267,3 +267,22 @@ evidence/outline/*.pgm
 
 # local build logs
 .build-*.log
+
+
+# 2026-12-08 (lead): three untracked strays that are neither evidence nor build
+# input. Ignoring them keeps `git status` readable without deleting anything --
+# all four paths stay on disk.
+#   work/            603 MB of pre-merge driver scripts and scratch from earlier
+#                    sessions; the drivers that matter are tracked in tools/.
+#   nohup.out        85 bytes, the whole content is "process-watch.sh: No such
+#                    file or directory" from a dead background launch.
+#   native/tools/export-video.{bat,ps1}  wrappers for `--export-video`, an N27
+#                    option with no implementation left in native/src (a grep for
+#                    the flag returns nothing), so they cannot run.
+#   tools/check-player-gait.py  a one-off gait probe, superseded by the tracked
+#                    a11-foot-orientation-check.sh.
+work/
+nohup.out
+native/tools/export-video.bat
+native/tools/export-video.ps1
+tools/check-player-gait.py
