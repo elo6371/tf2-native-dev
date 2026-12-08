@@ -2533,6 +2533,14 @@ int wmain(int argc, wchar_t** argv) {
               + " source=" + (edge.conditionList ? "condition_bits" : "m_nPlayerCond")
               + " on=" + ((edge.rose & kZoomed) != 0u ? "1" : "0") + '\n';
           }
+          // TF_COND_STEALTHED follows DISGUISED in Source's ETFCond (bit 4).
+          constexpr std::uint32_t kStealthed = 1u << 4;
+          if (edge.word == 0 && ((edge.rose | edge.fell) & kStealthed) != 0u) {
+            tempDumpText += "fx-cloak tick=" + std::to_string(edge.tick)
+              + " entity=" + std::to_string(edge.entity)
+              + " source=" + (edge.conditionList ? "condition_bits" : "m_nPlayerCond")
+              + " on=" + ((edge.rose & kStealthed) != 0u ? "1" : "0") + '\n';
+          }
           for (int b = 0; b < 32; ++b) {
             if ((edge.rose >> b) & 1u) ++totalRises[{edge.word * 32 + b, edge.conditionList}];
           }

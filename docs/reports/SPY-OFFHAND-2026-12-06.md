@@ -274,7 +274,7 @@ fx-zoom 只出 6 条（实体 1，tick 7098/7190/7731/7778/8008/8028）
 `Ex3 writes=26 values=0:14,262144:12`；另有 `CWeaponMedigun.m_flChargeLevel writes=5617` 与
 `fx-charge tick=31109 owner=1 target=3 kind=uber on=1 … to 31642 on=0`。
 
-**`TF_COND_STEALTHED` 是 word 0 的 `1<<9 = 512`，在上面的 word-0 词表里从未出现。**
+**2026-12-08 更正：`TF_COND_STEALTHED` 是 word 0 的 `1<<4 = 16`。** 原记录核对了 bit 9，不能据此排除隐身。按 Source `tf_shareddefs.h` 的 `ETFCond` 顺序及 `tf_player_shared.cpp` 的 `InCond` 核对 `m_nPlayerCond` 与 `_condition_bits`，Pl Upward、Snakewater、Sunshine 分别检出 92、1、8 个 ON 边，无边记录截断。
 整个语料里唯一的 512 出现在动作专录的 `Ex` 词里（`0:5,512:1,32768:2`）。
 
 ### 6.2 产品侧根本没有隐身代码
