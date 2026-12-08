@@ -857,21 +857,21 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 | ~~P1-1~~ | §19 | 蹲姿瞄准/开火动作叠加导致人物扭曲 | **已完成**：`05baae50`（合入 `02d2d9fe`）修蹲姿取档、w5-stance 补蹲姿装填并加 PREFIRE stance 守卫，`596996ac` 补开镜族 |
 | ~~P1-2~~ | §19 | Heavy机枪windup第三人称不显示 | **已完成**（`fe7f6862`，w9/task-8）：`FxMinigun` 读 `m_iWeaponState==AC_STATE_STARTFIRING`，`GameplayFxReading::miniguns`/`minigunWindups`/`FxPlayer::minigunWindup` 落地 + selftest。**残余未定**：可见性未验（见 `S19.3-HEAVY-WINDUP-CLOSURE-2026-12-07.md`） |
 | P1-2 | §19 | Heavy机枪windup第三人称不显示 | `GestureContext.minigun`字段从未赋值，纯死代码；需要接`m_iWeaponState==1`判断，工作量中等 |
-| P1-3 | §19 | 天空盒默认关闭+snakewater实测0三角形 | 开关层面简单（翻默认值），但cluster裁剪在已知地图上产出0个三角形这个几何bug需要先修，工作量中等偏大 |
+| ~~P1-3~~ | §19 | 天空盒默认关闭+snakewater实测0三角形 | **已确诊 2026-12-08（`c547fac9`，报告 `S18.8-SKY3D-2026-12-08.md`）**。本行原判断"cluster 裁剪在已知地图上产出 0 个三角形"**方向错了**：不是簇挑错成员，而是天空面的三角形**从不进被筛选的那个集合**。`native/src/bsp_map.cpp:1303` 判为 skyFace、`:1353-1381` 生成 60 个三角形推进 `map.skyTriangles` 后 `continue`，而渲染端 `native_renderer_world.cpp:312`/`:1149-1164` 只筛 `map.triangles` ⇒ 命中的集合本身为空。实测两臂帧**逐字节相同**（`468c9238…`），该开关对画面零影响。修法见报告 A/B/C 三案（推荐 A：改用"距 sky_camera 距离/落在天空盒 bbox 内"），**未实施** |
 | ~~P1-4~~ | §20 | UI窗口边缘拖拽分栏 | **已完成（`03fb6e3a`，合入 `0b8bbe7b`；main.cpp 接线 `150fd90d`）**。`kWorkspacePlayerPanelMinWidth=200`/`kWorkspaceViewportMinWidth=320`、`computeWorkspaceLayout` 第 5 参数 `panelWidthDip`、`clampWorkspacePanelWidth` 拖拽状态与命中带 ±6*scale，`WM_MOUSEMOVE` 转发那行是必需的（不插则产品里拖不动）。`D2D-SHELL-GATE=PASS checks=516`、变异（`minPanel=0.0f`）后探针 exit 1 报 3 条 `FAIL player width clamps up to the panel floor`。**未做**：真人鼠标实际拖一次（探针发合成消息，只证几何/clamp/状态机） |
-| P2-1 | §18.2 | 声音不管多远都很大 | 机制找到（`audio_player.cpp:498`听者位置无效时直接返回满音量），但"什么场景会判定失效"需要F本机抓trace确认 |
+| ~~P2-1~~ | §18.2 | 声音不管多远都很大 | **已确诊 2026-12-08（`c547fac9`，报告 `S18.2-AUDIO-ATTENUATION-2026-12-08.md`）**。原假设（听者长期无效）**不成立**：四种相机模式都在 sample 256 转 valid，无效窗口 ≤3.84 s，解释不了稳态现象。真因在 valid 分支的曲线与逐音效音量：`audio_timeline.h:106-107` 默认 `maxDistance=2048/rolloff=1.0`，`d>=2048` 硬静音；`audio_player.cpp:570-574` 只乘 `event.volume`（恒 1.0）——**逐音效 SNDLVL 在 `demo_header_sound.cpp:118-123` 读进临时变量后丢弃**，`DecodedSoundEvent` 里没这个字段。d=512 我方 −2.50 dB vs 上游 −23.06 dB（差 +20.56 dB）；d=1024 差 +23.06 dB；d=2048 我方静音 vs 上游 −35.1 dB。既有 A/B：`played=485 inaudible=393` vs reference `878/0`。**未实施** |
 | ~~P2-2~~ | §21 | 小地图黑边+打开时全屏高斯模糊 | **已完成**（`920c851d` / task-6）：cover fit 去黑边 + `TF2_BLUR_MINIMAP` 门控后处理。`MINIMAP-BLUR=PASS checks=9 failed=0`（`HF wide on=0.6896 off=2.6650 drop=74.1%`、`HF strip drop=100.0%`、`HUD panel=1092,12,160,160 equal_bad=0`） |
 
 ### 26.3 需要本机实测才能从"疑似"确诊的（优先分配给F，成本相对低）
 
 | 来源 | 问题 | 需要做什么 |
 |---|---|---|
-| §17.1 | 死亡后环境被剔除（角色悬空、背景只有天空） | 对比`worldVisCameraEye`的trace输出与被跟随玩家死亡时刻的`m_vecOrigin`读数是否一致 |
+| §17.1 | 死亡后环境被剔除（角色悬空、背景只有天空） | **已诊断 2026-12-08（报告 `S17.1` 未落库，读数为 lead 实测）**。机制已定位到唯一入口 `native/src/world_material.cpp:769-804 clipWorldTrianglesByVis`（只拒 `cameraCluster<0` 或越界，不防 cluster 0 / 空 PVS 行），且 `main.cpp:23679` 的剔除早于 `:23819-23823` 的死亡相机应用 ⇒ 死亡当帧必滞后一帧。但**实测反驳了"cluster=-1 也全裁"**：五个位置扫描里"无簇"位置一律 `state=unavailable reason=the camera is in no named cluster, so nothing can be hidden` 且 `drawnTriangles=98039`（全画）；A/B（tick 39200，`--no-world-vis-clip`）两臂帧逐字节相同 `e9b70d32…`。**还差一步**：需要找到"cluster 合法且 PVS 行全零"的位置才能坐实。另注：`--hidden-window` 或 `--capture-tick` 任一存在都会令 `g_workspaceCameraEnabled=false`（`main.cpp:8329-8330`），死亡剔除路径**在抓帧模式下不可达** |
 | §19.7 | 卷帘门/动态brush角度错位 | 挑一个已知会转动的门/电梯类实体，在已知tick上实测旋转方向是否正确 |
-| §19.8 / §18.3(关联) | medic/scout POV视角一直保持蹲姿 | 跑一次trace，贴出该entity across tick的真实`ducked`读数，区分"demo真实如此"还是"读取卡住" |
+| §19.8 / §18.3(关联) | medic/scout POV视角一直保持蹲姿 | **已确诊 2026-12-08（`c547fac9`，报告 `S19.8-CROUCH-POV-2026-12-08.md`）**：判定 (A) 解码/读出链本身没问题（逐包更新 `demo_header_entity.cpp:94/149-153`、精确到 tick 的读出 `:1243-1383` 都在），**冻在保留量预算**——flush 每 8 checkpoint / 8192 事件把 events+packets+checkpoints 全清（`:426-461`），archive 只 thin 到 96 个快照 ⇒ snakewater `maxGap=1035 tick ≈15.7 s`、sultry POV `maxGap=2757 tick ≈41.8 s`，窗口外请求落 checkpoint。另发现独立缺陷：请求 tick 超出 demo 末尾仍返回 `available` 且 `resolved==tick`（`:1314-1318`/`:1330`/`:1336`）。修法 S1/S2/S3 三选一未实施。语料限制：**没有 medic/scout POV 录像**，(b) 对该两职业是推论未实测 |
 | §18.5 | 地板黑块具体复现材质 | 需要具体地图名+墙/地板材质名才能继续定位，三处已知修复点之外的边界情况 |
 | §18.6 | 招牌旋转/场景错乱 | 两条可能解码路径（动态brush角度解码 vs 静态道具BSP角度）未确诊，需要具体tick实测 |
-| §18.8 | 天空盒缺一块（2D/3D天空盒衔接处） | 需要F本机开`--world-depth`或类似调试视图核实那块区域到底有没有几何体 |
+| §18.8 | 天空盒缺一块（2D/3D天空盒衔接处） | **已确诊 2026-12-08（`c547fac9`，报告 `S18.8-SKY3D-2026-12-08.md`）**：缺口与 3D 天空盒**无关**——3D 天空盒默认关且开启后帧逐字节相同（`468c9238…`），它画不出任何东西的原因是天空面从不进 `map.triangles`（见 §26.2 P1-3）。**用户看到的梯形缺口应另查 2D 路径** `native_renderer_frame.cpp:698-751 drawWorldSkyBox`（12 三角形箱体、深度写关闭、钉在远平面、cube 由 6×512 六面重采样）——该路径本轮 **NOT RUN**，需另派 |
 
 ### 26.4 新功能缺口，工作量较大，需要先排期再开工（不是bug，是从未实现）
 
@@ -918,7 +918,11 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 2. **`ca02b` 的自检臂从 `3140896e` 起就没生效过**（`ba53ff83`）。原因是 `grep -qx 'SELF-TEST OK: ...'` 对 CRLF 文件永不匹配，所以那 146 条 pin 是"写下来但没人执行"的数字。修 CRLF 后 pin 才真正执行，随后按新代码重钉为 148/4222/1299/0。
 3. **`ca02b` 门没有默认二进制路径**。它要求显式 `--exe/--exe-sha/--probe/--probe-sha/--interp-probe/--interp-probe-sha`（`ca02b-entity-interp-check.sh:37-49`），裸跑会 `rc=2 reason=exe-unverified`。合并树里第一次跑出 `check=PASS` 但整体 FAIL 是 **probe 二进制没重建**（旧 probe 只报 146 条），不是代码问题。
 4. **`TF2_NATIVE_TRACE` 必须是 Windows 路径**（r6-brush 抓帧时踩到）。`native/src/main_trace.cpp:93` 把值直接拷进宽缓冲、不做 MSYS→Windows 转换，所以 `/d/...` 会让 trace 通道**静默地什么也不打开**，进程 rc=0 却没有 trace 文件。用 `cygpath -m` 转换，并把"缺 trace"当硬失败。
-5. **task-11 的"heavy 从未被画"是错的**。`evidence/outline/on.trace` 里 `models/player/heavy.mdl` 出现 34 次，9 个职业模型全在（soldier=57 sniper=37 demo=37 medic=37 heavy=34 scout=31 spy=31 engineer=19 pyro=7）。旧 argv 下的 `poseWorld=3 poseBind=12` 是调用伪影，修正 argv 后 `submitted=15 silhouettes=6 poseWorld=15 poseBind=0`、bodyless=0。残余 `classFallback=14` 是设计（demo 网络态对玩家身体没有 `m_nModelIndex`），`mismatched=0` 说明映射正确。
+5. **§18.2 的"听者长期无效 ⇒ 全程满音量"是错的**。四种相机模式都在 sample 256 转 valid，无效窗口 ≤3.84 s；真因是 `audio_timeline.h:106-107` 的 `maxDistance=2048/rolloff=1.0` 曲线加上逐音效 SNDLVL 被丢弃（`demo_header_sound.cpp:118-123`），在 512/1024/2048 三个距离上分别比上游参考响 +20.56 / +23.06 dB 或直接静音。见 `S18.2-AUDIO-ATTENUATION-2026-12-08.md`。
+6. **§18.8 的"cluster 裁剪在已知地图上产出 0 个三角形"方向是错的**。不是簇挑错成员，而是天空面的三角形从不进 `map.triangles`（`bsp_map.cpp:1353-1381` 把它们推去 `map.skyTriangles` 后 `continue`），渲染端却只筛 `map.triangles`。实测开/关两臂帧逐字节相同 `468c9238…`。见 `S18.8-SKY3D-2026-12-08.md`。
+7. **§19.8 的"medic/scout 蹲姿读取卡住"落在保留量预算上，不是解码链坏**。逐包更新与精确到 tick 的读出都在，是 flush 每 8 checkpoint 清表 + archive 只 thin 到 96 个快照导致 `maxGap` 达 1035/2757 tick。另发现越界请求 tick 仍被标成 `available` 且 `resolved==tick` 的独立缺陷。见 `S19.8-CROUCH-POV-2026-12-08.md`。
+8. **§17.1 的"眼点落进无簇位置 ⇒ 世界被全裁"只对了一半**。实测五个位置扫描里"无簇"一律 `state=unavailable` 且全画（`drawnTriangles=98039`），`--no-world-vis-clip` A/B 两臂帧逐字节相同 `e9b70d32…`。只有"cluster 合法且 PVS 行全零"才会全裁，该位置尚未找到。另：`--hidden-window`/`--capture-tick` 会关掉工作台相机（`main.cpp:8329-8330`），死亡剔除路径在抓帧模式下不可达。
+9. **task-11 的"heavy 从未被画"是错的**。`evidence/outline/on.trace` 里 `models/player/heavy.mdl` 出现 34 次，9 个职业模型全在（soldier=57 sniper=37 demo=37 medic=37 heavy=34 scout=31 spy=31 engineer=19 pyro=7）。旧 argv 下的 `poseWorld=3 poseBind=12` 是调用伪影，修正 argv 后 `submitted=15 silhouettes=6 poseWorld=15 poseBind=0`、bodyless=0。残余 `classFallback=14` 是设计（demo 网络态对玩家身体没有 `m_nModelIndex`），`mismatched=0` 说明映射正确。
 
 ### 27.3 仍然开着的
 
@@ -926,6 +930,10 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 |---|---|---|
 | §20b Spy 隐身实现 | BLOCKED | 缺 ON 态样本 + 缺 `CalcPlayerCloakAlpha` 的 `[S]` 出处；渲染侧 alpha 通道本身已通（`native_renderer_entity.cpp:1024` 的 `translucent` 只看材质不看实例，最小改动 4 处 CPU 侧） |
 | §19.3 windup 可见性 | 已派工（task-20，w9-windup） | `base_windup_spec == patched_windup_spec = 27ead0aa…` 说明姿态确实变了，但没人确认它在画面上看得见。要求先定位语料里真处于 `m_iWeaponState==1` 的帧，再给同 tick 只变一个输入的像素/骨骼两类读数；只到 clip 换而无像素差就如实写不可见 |
+| §18.8 3D 天空盒 0 三角形 | 已确诊，未修 | 修法 A/B/C 三案在 `S18.8-SKY3D-2026-12-08.md` 第 6 节，推荐 A（改用距离/bbox 判据）；风险是本图仍 0 个且 1587 个位移面 100% 不被 leaffaces 引用（任何 cluster/PVS 功能都会漏 terrain，建议单独立项）。用户可见的梯形缺口另属 2D 路径，本轮 NOT RUN |
+| §18.2 音频衰减 | 已确诊，未修 | 需补 `DecodedSoundEvent` 的逐音效音量字段 + 换曲线（上游参考距离 36u、`maxDistance` 与 `rolloff` 的出处要先补 `[S]`），改动跨 `demo_header_sound.cpp`/`audio_timeline.h`/`audio_player.cpp` 三处 |
+| §19.8 蹲姿读取冻结 | 已确诊，未修 | S1 定向小表（推荐，~1–3 MB/75k tick）/ S2 调预算（治标）/ S3 前向重放（工作量大）三选一；另有越界 tick 被标成 `available` 的独立缺陷需一并修 |
+| §17.1 死亡剔除 | 部分确诊 | 机制入口已定位（`world_material.cpp:769-804` + 一帧滞后），但需找到"cluster 合法且 PVS 行全零"的位置才能坐实；抓帧模式下该路径不可达，必须走 D2D 自动化夹具 |
 | `verify-all.sh` / `verify-release.sh` | 未跑 | 全链成本小时级，只在合并前跑一次。本轮已过：12 门套件（09:41:53→10:58:59，12/12 PASS）+ 合并 hud 后的三门（12:30:27→12:37:39：`A12-GESTURE-LAYER=PASS`、`DYNAMIC-BRUSH-ROTATION=PASS`、`CA02B-ENTITY-INTERP=PASS series=4222 dormant=1299 parent=0`，exe `fbef5342…`，probe 已重建 `183d4950…`/`422e460a…`） |
 
 
