@@ -31,6 +31,13 @@
 #        succeeded. Comparing both runs' mp3 lines with the outcome stripped is
 #        the assertion that the window and the events are the same in both.
 #
+# T26/T31 (2026-12-08): the default falloff is now level-aware inverse distance
+#   (computeSpatialMixSourceLevel) and a resolved event is never hard-silenced,
+#   so the far water_splash1 is skipped by the null sink and played on the
+#   device exactly like the near one, and inaudible=0 in both runs. The old pins
+#   recorded the 2048-unit clamp that had muted it; pinning inaudible=1 again is
+#   now the regression this gate catches, not the contract.
+#
 # WHAT IT DOES NOT PROVE
 #   * that a human heard anything: only 5/5 opens a device and this file records
 #     counters, not listening;
@@ -118,9 +125,13 @@ sound/ambient_mp3/water/water_splash2.mp3|1|44100|16|140544'
 EXPECTED_FILTERED_MP3_ROWS=190
 # The per-event record the product prints, as
 # tick|index|name|pcmBytes|seconds|outcome.
-EXPECTED_NULL_SEGMENTS='4650|6615|ambient_mp3/water/water_splash1.mp3|122112|1.384|inaudible
+# T26/T31: the far water_splash1 is no longer "inaudible" (the level-aware
+# falloff never hard-silences a resolved event), so both runs pin inaudible=0 and
+# the two events differ only by the sink (skipped here, played in 5/5). The event
+# fields (tick/index/name/pcmBytes/seconds) stay the same pins they always were.
+EXPECTED_NULL_SEGMENTS='4650|6615|ambient_mp3/water/water_splash1.mp3|122112|1.384|skipped
 7675|6616|ambient_mp3/water/water_splash2.mp3|140544|1.593|skipped'
-EXPECTED_DEVICE_SEGMENTS='4650|6615|ambient_mp3/water/water_splash1.mp3|122112|1.384|inaudible
+EXPECTED_DEVICE_SEGMENTS='4650|6615|ambient_mp3/water/water_splash1.mp3|122112|1.384|played
 7675|6616|ambient_mp3/water/water_splash2.mp3|140544|1.593|played'
 
 ok=0
@@ -286,13 +297,13 @@ null_checks() { # null_checks <label> <trace> <map>
     say_bad "$label (per-event MP3 records: $n, pinned 2)"
   fi
   if [ "$segs" = "$EXPECTED_NULL_SEGMENTS" ]; then
-    say_ok "$label (both events pinned: the in-range one is skipped by the null sink, the out-of-range one is named inaudible)"
+    say_ok "$label (both events pinned: the null sink skips both, including the far one the old clamp used to mute)"
   else
     say_bad "$label (per-event records moved; got: $(printf '%s' "$segs" | tr '\n' ';'))"
   fi
   if [ -n "$seen" ] && [ -n "$played" ] && [ -n "$skipped" ] && [ -n "$failed" ] \
-     && [ -n "$inaud" ] && [ "$seen" = "2" ] && [ "$played" = "0" ] && [ "$skipped" = "1" ] \
-     && [ "$failed" = "0" ] && [ "$inaud" = "1" ] \
+     && [ -n "$inaud" ] && [ "$seen" = "2" ] && [ "$played" = "0" ] && [ "$skipped" = "2" ] \
+     && [ "$failed" = "0" ] && [ "$inaud" = "0" ] \
      && [ "$seen" -eq $((played + skipped + failed + inaud)) ]; then
     say_ok "$label (MP3 accounting: seen=$seen = played=$played + skipped=$skipped + failed=$failed + inaudible=$inaud)"
   else
@@ -419,17 +430,17 @@ device_checks() { # device_checks <label> <device-trace> <null-trace> <map>
     say_bad "$label (per-event MP3 records: $n, pinned 2)"
   fi
   if [ "$segs" = "$EXPECTED_DEVICE_SEGMENTS" ]; then
-    say_ok "$label (the in-range event played on device 6; the out-of-range one is still named inaudible)"
+    say_ok "$label (both events played on device 6, including the far one the old clamp used to mute)"
   else
     say_bad "$label (per-event records moved; got: $(printf '%s' "$segs" | tr '\n' ';'))"
   fi
   # The same four-counter identity as the null run, with the one value that must
-  # differ: played=1 / skipped=0 instead of played=0 / skipped=1. That difference
+  # differ: played=2 / skipped=0 instead of played=0 / skipped=2. That difference
   # IS the device-vs-null accounting this task asks for; the events are the same.
   if [ -n "$mp3seen" ] && [ -n "$mp3played" ] && [ -n "$mp3skipped" ] \
      && [ -n "$mp3failed" ] && [ -n "$mp3inaud" ] \
-     && [ "$mp3seen" = "2" ] && [ "$mp3played" = "1" ] && [ "$mp3skipped" = "0" ] \
-     && [ "$mp3failed" = "0" ] && [ "$mp3inaud" = "1" ] \
+     && [ "$mp3seen" = "2" ] && [ "$mp3played" = "2" ] && [ "$mp3skipped" = "0" ] \
+     && [ "$mp3failed" = "0" ] && [ "$mp3inaud" = "0" ] \
      && [ "$mp3seen" -eq $((mp3played + mp3skipped + mp3failed + mp3inaud)) ]; then
     say_ok "$label (MP3 accounting: seen=$mp3seen = played=$mp3played + skipped=$mp3skipped + failed=$mp3failed + inaudible=$mp3inaud)"
   else
@@ -560,12 +571,12 @@ if [ "$MUTATION" -eq 1 ]; then
   # The null-sink run: the per-event record, the four counters, the identity and
   # the quiet-device contract each get their own flip.
   mutate_checks null-outcome "$NULL_TRACE" 's/outcome=skipped/outcome=played/' null
-  # The named refusal must stay named: turning the out-of-range event's
-  # "inaudible" into "skipped" is the collapse this task's product change exists
-  # to prevent, so the gate has to notice it.
-  mutate_checks null-inaudible-name "$NULL_TRACE" 's/outcome=inaudible/outcome=skipped/' null
-  mutate_checks null-skips "$NULL_TRACE" 's/soundEventsMp3Skipped=1/soundEventsMp3Skipped=0/' null
-  mutate_checks null-inaudible-count "$NULL_TRACE" 's/soundEventsMp3Inaudible=1/soundEventsMp3Inaudible=0/' null
+  # The far event must not regress to hard silence. It is the first record (tick
+  # 4650) and seconds=1.384 is the part of its line no other record shares, so
+  # the flip is anchored there instead of on a bare "outcome=" both share.
+  mutate_checks null-far-silenced "$NULL_TRACE" 's/seconds=1.384 outcome=skipped/seconds=1.384 outcome=inaudible/' null
+  mutate_checks null-skips "$NULL_TRACE" 's/soundEventsMp3Skipped=2/soundEventsMp3Skipped=1/' null
+  mutate_checks null-inaudible-count "$NULL_TRACE" 's/soundEventsMp3Inaudible=0/soundEventsMp3Inaudible=1/' null
   mutate_checks null-plays "$NULL_TRACE" 's/soundEventsMp3Played=0/soundEventsMp3Played=1/' null
   mutate_checks null-bytes "$NULL_TRACE" 's/pcmBytes=122112/pcmBytes=1/' null
   mutate_checks null-attempts "$NULL_TRACE" 's/audio_device_open_attempts=0/audio_device_open_attempts=1/' null
@@ -583,8 +594,8 @@ if [ "$MUTATION" -eq 1 ]; then
 
   if [ "$DEVICE" -eq 1 ]; then
     mutate_checks device-outcome "$DEV_TRACE" 's/outcome=played/outcome=skipped/' device
-    mutate_checks device-inaudible "$DEV_TRACE" 's/outcome=inaudible/outcome=played/' device
-    mutate_checks device-mp3played "$DEV_TRACE" 's/soundEventsMp3Played=1/soundEventsMp3Played=0/' device
+    mutate_checks device-far-silenced "$DEV_TRACE" 's/seconds=1.384 outcome=played/seconds=1.384 outcome=inaudible/' device
+    mutate_checks device-mp3played "$DEV_TRACE" 's/soundEventsMp3Played=2/soundEventsMp3Played=1/' device
     mutate_checks device-opens "$DEV_TRACE" 's/audio_device_opens_ok=[0-9]*/audio_device_opens_ok=0/' device
     mutate_checks device-attempts "$DEV_TRACE" 's/audio_device_open_attempts=[0-9]*/audio_device_open_attempts=0/' device
   else

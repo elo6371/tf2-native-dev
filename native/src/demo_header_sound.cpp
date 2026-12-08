@@ -118,7 +118,14 @@ bool readSounds(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t pac
       if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; }
       if (value) { if (!soundBits.read(7, value)) { ++summary.decodedSoundEventFailures; break; } event.volume = static_cast<float>(value) / 127.0f; }
       if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; }
-      if (value && !soundBits.read(9, value)) { ++summary.decodedSoundEventFailures; break; }
+      // 9 bits of per-sound attenuation level. It used to be read and thrown
+      // away; the shipped distance model needs it, because Source scales the
+      // reference radius by 10^((level-60)/20) and a 90 dB weapon is a
+      // different radius from a 60 dB footstep. Delta semantics match volume
+      // and pitch above: a clear bit keeps the inherited value.
+      const bool hasSoundLevel = value != 0;
+      if (hasSoundLevel && !soundBits.read(9, value)) { ++summary.decodedSoundEventFailures; break; }
+      if (hasSoundLevel) event.soundLevel = static_cast<std::uint16_t>(value);
       if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; }
       if (value) { if (!soundBits.read(8, value)) { ++summary.decodedSoundEventFailures; break; } event.pitch = static_cast<std::uint8_t>(value); }
       if (summary.networkProtocol > 21) { if (!soundBits.read(1, value)) { ++summary.decodedSoundEventFailures; break; } if (value && !soundBits.read(8, value)) { ++summary.decodedSoundEventFailures; break; } }
@@ -195,6 +202,7 @@ SoundTimelineBuildCounts buildSoundTimeline(const std::vector<DecodedSoundEvent>
     sound.soundIndex = source.soundIndex;
     sound.name = source.resourceName;
     sound.volume = source.volume;
+    sound.soundLevel = source.soundLevel;
     sound.delaySeconds = source.delaySeconds;
     sound.origin[0] = source.origin[0];
     sound.origin[1] = source.origin[1];

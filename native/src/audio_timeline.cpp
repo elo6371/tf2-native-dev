@@ -161,6 +161,40 @@ SpatialMix computeSpatialMixReference(const float source[3], const float listene
   return result;
 }
 
+SpatialMix computeSpatialMixSourceLevel(const float source[3], const float listener[3],
+    std::uint16_t soundLevel, float referenceDb, float referenceDistance) {
+  if (!source || !listener || !std::isfinite(referenceDb)
+      || !std::isfinite(referenceDistance) || referenceDistance <= 0.0f) return {};
+  const float dx = source[0] - listener[0];
+  const float dy = source[1] - listener[1];
+  const float dz = source[2] - listener[2];
+  if (!std::isfinite(dx) || !std::isfinite(dy) || !std::isfinite(dz)) return {};
+  const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+  if (!std::isfinite(distance)) return {};
+  // The field is 9 bits wide upstream, so SNDLVL_MAX is 511; a value outside
+  // that range is not a level and is clamped rather than allowed to ask for an
+  // arbitrary radius. 0 means the recording stored no level: the reference
+  // level, which is the documented fallback for an unresolved level.
+  const float storedLevel = std::clamp(static_cast<float>(soundLevel), 0.0f, 511.0f);
+  const float level = storedLevel > 0.0f ? storedLevel : referenceDb;
+  // Upstream: scale = 10^((REFERENCE_DB - level)/20) / REFERENCE_DISTANCE, so
+  // the radius the inverse ratio is taken against is the reciprocal of scale.
+  // Written as the radius rather than the scale because relative = d/radius is
+  // then the same expression the fixed-reference path already uses.
+  const float referenceRadius =
+    referenceDistance * std::pow(10.0f, (level - referenceDb) / 20.0f);
+  if (!std::isfinite(referenceRadius) || referenceRadius <= 0.0f) return {};
+  SpatialMix result;
+  // Same 0.1 guard as computeSpatialMixReference: a source on top of the
+  // listener answers 1 instead of asking for 1/0, and past the guard the curve
+  // is the plain inverse ratio and never reaches zero.
+  const float relative = distance / referenceRadius;
+  result.gain = relative > 0.1f ? std::min(1.0f / relative, 1.0f) : 1.0f;
+  const float horizontalDistance = std::hypot(dx, dy);
+  if (horizontalDistance > 0.0001f) result.pan = std::clamp(dy / horizontalDistance, -1.0f, 1.0f);
+  return result;
+}
+
 void SoundEventTimeline::clear() { events_.clear(); }
 
 bool SoundEventTimeline::add(SoundPlaybackEvent event) {
@@ -324,6 +358,7 @@ bool scheduleSoundEvent(SoundEventTimeline& timeline, ScheduledSound sound, doub
   event.name = std::move(sound.name);
   event.kind = classifySoundEvent(event.name);
   event.volume = sound.volume;
+  event.soundLevel = sound.soundLevel;
   event.origin[0] = sound.origin[0];
   event.origin[1] = sound.origin[1];
   event.origin[2] = sound.origin[2];

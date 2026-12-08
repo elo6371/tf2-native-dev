@@ -495,10 +495,16 @@ std::size_t AudioEventScheduler::stuckVoiceCount() const {
   return stuck;
 }
 
-SpatialMix AudioEventScheduler::mixFor(const float origin[3]) const {
+SpatialMix AudioEventScheduler::mixFor(const float origin[3], std::uint16_t soundLevel) const {
   if (!listenerValid_) return {1.0f, 0.0f};
+  // The two paths differ only by how the reference radius is chosen: the
+  // shipped one scales 36 u by the event's own level, the N21(a2) switch pins
+  // it. Keeping computeSpatialMix() out of the default is the point of
+  // task-26: its (1 - d/2048)^rolloff curve both flattened the level dimension
+  // and cut to silence at 2048 u, where the reference player keeps an inverse
+  // tail.
   auto mix = spatialReference_ ? computeSpatialMixReference(origin, listener_)
-                               : computeSpatialMix(origin, listener_);
+                               : computeSpatialMixSourceLevel(origin, listener_, soundLevel);
   if (listenerYawKnown_) {
     const float dx = origin[0] - listener_[0];
     const float dy = origin[1] - listener_[1];
@@ -518,7 +524,7 @@ AudioScheduleStats AudioEventScheduler::advance(const SoundEventTimeline& timeli
     auto& player = players_[i];
     if (!player.playing() || player.stuck() || player.finished()) continue;
     auto& source = voiceSources_[i];
-    const auto mix = mixFor(source.origin);
+    const auto mix = mixFor(source.origin, source.soundLevel);
     if (mix.gain == source.spatialGain && mix.pan == source.pan) continue;
     source.spatialGain = mix.gain;
     source.pan = mix.pan;
@@ -567,7 +573,7 @@ AudioScheduleStats AudioEventScheduler::advance(const SoundEventTimeline& timeli
       return;
     }
     WavPcmData wav;
-    lastSpatialMix_ = mixFor(event.origin);
+    lastSpatialMix_ = mixFor(event.origin, event.soundLevel);
     // AUD-03: the master gain multiplies the event volume here -- before the
     // missing/inaudible decision below and before applyPcmPan scales the buffer,
     // so a muted master writes silence instead of full-scale samples.
@@ -666,9 +672,20 @@ AudioScheduleStats AudioEventScheduler::advance(const SoundEventTimeline& timeli
           played = player.play(wav, volume, lastSpatialMix_.pan, event.pitch);
           nextVoice_ = (voice + 1) % kVoiceCount;
           if (played) {
-            voiceSources_[voice] = {event.entityIndex, event.soundIndex, event.channel,
-              event.volume, lastSpatialMix_.gain, lastSpatialMix_.pan,
-              {event.origin[0], event.origin[1], event.origin[2]}};
+            // Named fields rather than a positional aggregate: the voice record
+            // grew a level column, and an aggregate would have re-bound the
+            // second float to it silently on the next insertion.
+            auto& source = voiceSources_[voice];
+            source.entityIndex = event.entityIndex;
+            source.soundIndex = event.soundIndex;
+            source.channel = event.channel;
+            source.volume = event.volume;
+            source.soundLevel = event.soundLevel;
+            source.spatialGain = lastSpatialMix_.gain;
+            source.pan = lastSpatialMix_.pan;
+            source.origin[0] = event.origin[0];
+            source.origin[1] = event.origin[1];
+            source.origin[2] = event.origin[2];
           } else if (!player.playing()) {
             voiceSources_[voice] = {};
           }

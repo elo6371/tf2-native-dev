@@ -258,9 +258,15 @@ public:
   void setMasterVolume(float volume);
   float masterVolume() const { return masterVolume_; }
   // N21(a2): which distance model advance() applies. false is the shipped
-  // linear (1 - d/maxDistance)^rolloff curve, true the reference 36 u inverse
-  // one. A switch, not a default change: every existing run keeps its numbers
-  // until a caller asks for the other model.
+  // per-sound curve -- the reference inverse-distance ratio taken against
+  // 36 u * 10^((level-60)/20), i.e. the radius widens for louder sounds and
+  // never reaches zero; true is the fixed 36 u curve the N21(a) audit measured,
+  // kept so the A/B counts recorded at docs/REF-ADOPTION-2026-11-20.md:70 stay
+  // reproducible. Read the flag as "pin the reference radius", not "pick the
+  // non-linear model": both paths are inverse-distance now, and they differ
+  // only by whether the event's own level widens the radius. The CLI spelling
+  // (--audio-spatial linear|reference, main.cpp) predates the level-aware
+  // default and is a naming debt recorded in the task-26 report.
   void setSpatialReference(bool reference) { spatialReference_ = reference; }
   bool spatialReference() const { return spatialReference_; }
 
@@ -271,11 +277,16 @@ private:
     std::uint32_t soundIndex = 0;
     std::uint8_t channel = 0;
     float volume = 1.0f;
+    // Kept per voice so the per-frame recompute in advance() uses the level the
+    // event was scheduled with, not the level of whatever event runs next.
+    std::uint16_t soundLevel = 0;
     float spatialGain = 1.0f;
     float pan = 0.0f;
     float origin[3]{};
   };
-  SpatialMix mixFor(const float origin[3]) const;
+  // soundLevel is the event's svc_Sounds level (0 = not stored); it only
+  // matters on the shipped path, the reference switch pins its own radius.
+  SpatialMix mixFor(const float origin[3], std::uint16_t soundLevel) const;
   std::array<AudioPlayer, kVoiceCount> players_{};
   std::array<VoiceSource, kVoiceCount> voiceSources_{};
   std::size_t nextVoice_ = 0;
