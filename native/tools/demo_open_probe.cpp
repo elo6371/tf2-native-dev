@@ -2183,6 +2183,23 @@ int wmain(int argc, wchar_t** argv) {
           std::uint64_t dormantViolations = 0;
           std::uint64_t parentBrackets = 0;
           std::uint64_t parentViolations = 0;
+          // Slot-side counters (S18.1). The series walk below is the generation path and
+          // cannot see the product's question, which is asked per SLOT with no generation
+          // (main_entity_snapshot.cpp passes index.slotSeries). A slot reused across
+          // lifetimes used to answer "ambiguous" and therefore never blend; the fix
+          // resolves the lifetime by scene tick, so these counters exist to prove the
+          // product question is now answered and that a genuine overlap still refuses.
+          std::uint64_t slotBrackets = 0;
+          std::uint64_t slotResolvedLifetimes = 0;
+          std::uint64_t slotNoLifetime = 0;
+          std::uint64_t slotAmbiguous = 0;
+          std::uint64_t slotRecycledResolved = 0;
+          // Every slot that carries more than one lifetime. BEFORE the fix each of these
+          // answered "ambiguous" unconditionally (entity_interp_view.cpp refused on
+          // seriesIds.size() != 1 without consulting the tick), so this counter IS the
+          // pre-fix ambiguous count and makes the before/after contrast exact rather than
+          // inferred: before == slotMultiLifetime, after == slotAmbiguous (+ no-lifetime).
+          std::uint64_t slotMultiLifetime = 0;
           std::int32_t firstEntityTick = summary.firstPacketEntitiesTick;
           // Every bracket in the demo is counted. An early exit on "one of each seen"
           // would hide the later bracket that blends across dormancy or across a live
@@ -2247,6 +2264,49 @@ int wmain(int argc, wchar_t** argv) {
               }
             }
           }
+          // Slot-side arm: ask exactly the question the product asks, per slot and
+          // without a generation, at the midpoint of each retained row pair. A slot that
+          // carries one lifetime must answer through that lifetime; a slot that carries
+          // several lifetimes must resolve by tick when the tick falls inside exactly one
+          // of them, and must still refuse with "ambiguous" only when two lifetimes
+          // overlap the tick. "no-lifetime" (tick before every retained row) is a legal
+          // refusal and is counted, not treated as a violation.
+          for (std::size_t slot = 0; slot < interpIndex.slotSeries.size(); ++slot) {
+            const auto& slotLifetimes = interpIndex.slotSeries[slot];
+            if (slotLifetimes.empty()) continue;
+            std::uint32_t rowsInSlot = 0u;
+            for (const std::uint32_t seriesId : slotLifetimes) {
+              if (seriesId >= interpIndex.series.size()) continue;
+              rowsInSlot += interpIndex.series[seriesId].rowCount;
+            }
+            if (rowsInSlot < 2u) continue;
+            const auto& firstSeries = interpIndex.series[slotLifetimes.front()];
+            const std::int32_t slotFirstTick = firstSeries.firstTick;
+            const std::int32_t slotLastTick = [&]() {
+              std::int32_t last = firstSeries.lastTick;
+              for (const std::uint32_t seriesId : slotLifetimes) {
+                if (seriesId >= interpIndex.series.size()) continue;
+                last = std::max(last, interpIndex.series[seriesId].lastTick);
+              }
+              return last;
+            }();
+            if (slotLastTick <= slotFirstTick) continue;
+            const double slotMidTick =
+                static_cast<double>(slotFirstTick) + 0.5 * static_cast<double>(slotLastTick - slotFirstTick);
+            const auto slotBracket = tf2::native::entityInterpBracketAtSeries(
+                summary.entityTransformSamples, interpIndex, static_cast<std::uint16_t>(slot),
+                slotLifetimes, slotMidTick, interpLimits);
+            ++slotBrackets;
+            if (slotLifetimes.size() > 1u) ++slotMultiLifetime;
+            if (std::strcmp(slotBracket.reason, "no-lifetime") == 0) {
+              ++slotNoLifetime;
+            } else if (std::strcmp(slotBracket.reason, "ambiguous") == 0) {
+              ++slotAmbiguous;
+            } else if (slotBracket.valid) {
+              ++slotResolvedLifetimes;
+              if (slotLifetimes.size() > 1u) ++slotRecycledResolved;
+            }
+          }
           // The verdict is the per-bracket violation count and nothing else: no dormant
           // bracket may blend, no live-parent bracket may blend, and at least one real
           // blend must exist. 'dormantBrackets > 0' is there SOLELY to guarantee the
@@ -2269,6 +2329,12 @@ int wmain(int argc, wchar_t** argv) {
                      // violation count above zero means a hold rule actually broke.
                      << L" entity_interp_lerp_case=" << (foundLerpCase ? 1 : 0)
                      << L" entity_interp_first_pkt_obs=" << (firstPacketDormantObs ? 1 : 0)
+                     << L" entity_interp_slot_brackets=" << slotBrackets
+                     << L" entity_interp_slot_resolved=" << slotResolvedLifetimes
+                     << L" entity_interp_slot_multi_lifetime=" << slotMultiLifetime
+                     << L" entity_interp_slot_recycled_resolved=" << slotRecycledResolved
+                     << L" entity_interp_slot_no_lifetime=" << slotNoLifetime
+                     << L" entity_interp_slot_ambiguous=" << slotAmbiguous
                      << L" entity_interp_check=" << (interpCheckPass ? L"PASS" : L"FAIL");
           if (!interpCheckPass) failureCode = 1;
         }

@@ -87,9 +87,29 @@ SELF_TEST=0
 # parent_brackets=0 is a real reading: this recording's brackets carry no live
 # parented pair, so the parent half is vacuous HERE by coverage, while the
 # dormancy half (1303 brackets) is not. Pinned so a recording change is visible.
-PIN_ASSERTIONS="146"
-PIN_SERIES="4160"
-PIN_DORMANT_BRACKETS="1303"
+#
+# Re-baselined 2026-12-08 (S18.1, w12-interp):
+#   unit probe: 148 assertions -- entity_interp_view_probe.cpp gained 2
+#               assertions (a recycled slot resolved by scene tick, and a
+#               genuine two-lifetime overlap still refusing). A fixture's own
+#               bookkeeping, not a moved pixel.
+#   scan: series=4222 dormant_brackets=1299. These are NOT the 2026-12-01
+#         values and the drift is NOT from S18.1. Measured by building
+#         demo_open_probe twice from the same tree, differing only in
+#         native/src/entity_interp_view.cpp (HEAD's copy vs the fixed copy):
+#         both binaries read series=4222 dormant=1299, while the slot-side
+#         counters moved exactly as designed (ambiguous 507 -> 0,
+#         recycled_resolved 0 -> 32). So the series-side drift predates S18.1
+#         and belongs to the commits that changed the sample readers since the
+#         2026-12-01 measurement: 4e756613 (perf(scan) Stage 1 fast bits,
+#         stream cursor, single-pass tracks, baseline cache), 660ef3a5 (A7
+#         EntityFieldCache), 1f820f4c, 7b9a2e61, c76948eb.
+#         Evidence: evidence/interp-default/probe-scan-prefix.txt and
+#         probe-scan-fixed.txt.
+#   parent_brackets=0 unchanged: still a real reading, still pinned.
+PIN_ASSERTIONS="148"
+PIN_SERIES="4222"
+PIN_DORMANT_BRACKETS="1299"
 PIN_PARENT_BRACKETS="0"
 
 usage() { sed -n '2,90p' "$0" | sed 's/^# \{0,1\}//'; }

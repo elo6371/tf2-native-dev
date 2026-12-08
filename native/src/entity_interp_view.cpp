@@ -64,6 +64,44 @@ std::size_t lastPositionAtOrBefore(const std::vector<EntityTransformSample>& row
   return first + (low - 1u);
 }
 
+// S18.1: the slot question has no generation, but it does have a clock.
+//
+// A lifetime is the span from its first to its last RETAINED row, and two
+// lifetimes of one slot cannot be alive at the same tick -- Source only hands a
+// slot to a new entity after the old one is gone. So a scene tick inside exactly
+// one span names that lifetime with no guessing, which is what makes the
+// product's slot-indexed question answerable at all: the caller
+// (main_entity_snapshot.cpp) has a slot and a fractional scene tick and no
+// generation.
+//
+// Inclusive at both ends on purpose: a hold AT lastTick is a legal answer, and
+// excluding it would turn the last frame of every lifetime into a refusal.
+//
+// Zero spans: the tick predates every retained row of every lifetime (the first
+// packet entity update starts the track), so there is nothing to hold and the
+// caller must keep its integer snapshot. Two or more: the spans genuinely
+// overlap, no tick can separate them, and a guess is still a guess -- that case
+// keeps refusing.
+const EntityInterpSeries* lifetimeAtTick(const EntityInterpIndex& index,
+                                         const std::vector<std::uint32_t>& seriesIds,
+                                         double sceneTick,
+                                         std::size_t* candidateCount) {
+  const EntityInterpSeries* chosen = nullptr;
+  std::size_t candidates = 0u;
+  for (const std::uint32_t seriesId : seriesIds) {
+    if (seriesId >= index.series.size()) continue;
+    const EntityInterpSeries& series = index.series[seriesId];
+    if (series.rowCount == 0u) continue;
+    if (sceneTick < static_cast<double>(series.firstTick)) continue;
+    if (sceneTick > static_cast<double>(series.lastTick)) continue;
+    ++candidates;
+    if (chosen == nullptr) chosen = &series;
+  }
+  if (candidateCount != nullptr) *candidateCount = candidates;
+  if (candidates != 1u) return nullptr;
+  return chosen;
+}
+
 // CA-02c plan section 3: the bracket decision itself, shared by
 // interpolatedTransform (which then blends) and entityInterpBracketAt (which
 // hands the pair to a consumer). Every branch below is the pre-CA-02c body of
@@ -407,14 +445,30 @@ EntityInterpBracket entityInterpBracketAtSeries(
     bracket.reason = "no-series";
     return bracket;
   }
-  // A recycled slot carries more than one lifetime. Without a generation an
-  // entity-indexed question cannot know which one the caller means, and picking
-  // the newest would be a guess that a stale scene tick can expose. Refuse.
+  // A recycled slot carries more than one lifetime, so the list alone cannot
+  // name one -- but the list is not all the caller brings. It brings a scene
+  // tick, and lifetimes are disjoint in tick (lifetimeAtTick). Resolve by that
+  // clock: exactly one span containing sceneTick wins, zero spans means the tick
+  // predates every retained row and nothing may move, and only a genuine overlap
+  // between two spans stays a refusal. Picking the newest would still be a guess
+  // that a stale scene tick can expose; picking by the tick is not a guess.
+  const EntityInterpSeries* selected = nullptr;
+  if (seriesIds.front() < index.series.size()) {
+    selected = &index.series[seriesIds.front()];
+  }
   if (seriesIds.size() != 1u) {
-    bracket.reason = "ambiguous";
+    std::size_t candidates = 0u;
+    selected = lifetimeAtTick(index, seriesIds, sceneTick, &candidates);
+    if (selected == nullptr) {
+      bracket.reason = candidates == 0u ? "no-lifetime" : "ambiguous";
+      return bracket;
+    }
+  }
+  if (selected == nullptr) {
+    bracket.reason = "no-series";
     return bracket;
   }
-  const EntityInterpSeries& series = index.series[seriesIds.front()];
+  const EntityInterpSeries& series = *selected;
   if (series.rowCount == 0u) {
     bracket.reason = "no-series";
     return bracket;
