@@ -307,9 +307,9 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
   // T105: the 3D skybox's second copy. Collected inside the upload loop below
   // from the same finished WorldVertex the world buffer gets, and built into its
   // own buffers after them -- so the world's two buffers are byte-identical
-  // whether the pass is on or off. The cluster is -1 when the pass is off or the
-  // map has no sky_camera, and then nothing is collected at all.
-  const int sky3dCluster = (worldSky3d_.enabled && worldSky3d_.present) ? worldSky3d_.cluster : -1;
+  // whether the pass is on or off. Face membership comes from the sky area
+  // and PVS computed at sky_camera, including faces that touch several leaves.
+  const auto& sky3dFaces = worldSky3d_.visibleFaces;
   std::vector<WorldVertex> sky3dVertices;
   std::vector<int> sky3dBatchForTriangle;
   // ---- T19: the plan, not a capped walk -----------------------------------
@@ -1146,7 +1146,8 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     // bit and the box conversion are already in `a`, `b` and `c`. The sub-batch
     // is the same key the index buffer uses, recorded so the draw can bind that
     // batch's own atlas and feature views.
-    if (sky3dCluster >= 0 && triangle.cluster == sky3dCluster) {
+    if (triangle.faceIndex >= 0 && static_cast<std::size_t>(triangle.faceIndex) < sky3dFaces.size()
+        && sky3dFaces[static_cast<std::size_t>(triangle.faceIndex)] != 0) {
       // I5: --world-sky-3d-fog. The world's own vertices get the fog bit when the
       // world pass is fogged, but an explicit sky-fog request has to be able to mark
       // the sky on its own terms, and this loop is the only place the sky's copy is

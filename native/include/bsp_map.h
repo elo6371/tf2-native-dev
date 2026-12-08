@@ -85,6 +85,7 @@ struct BspPlane { float normal[3] = {}; float dist = 0; };
 struct BspNode { int plane = 0; int child[2] = {}; };
 struct BspLeaf {
   int cluster = -1;
+  int area = -1;
   int firstFace = 0;
   int faceCount = 0;
   // T105/task-37: the leaf's bounding box, read from the same 32-byte lump 10

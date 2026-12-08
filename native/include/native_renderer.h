@@ -897,6 +897,7 @@ struct WorldSky3dState {
   float origin[3] = {0.0f, 0.0f, 0.0f};    // map space
   float scale = 16.0f;                     // sky_camera's scale: 1/scale of world size
   int cluster = -1;
+  std::vector<std::uint8_t> visibleFaces;
   // I5 (2026-11-23): the sky draws with the world's fog, when --world-sky-3d-fog
   // is given and the world pass is itself fogged. Read at upload time, because it
   // decides a vertex bit as well as the constants.

@@ -419,6 +419,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     for (std::size_t i = 0; i < leafs.size() / 32; ++i) {
       BspLeaf leaf;
       leaf.cluster = read<std::int16_t>(leafs, i * 32 + 4);
+      leaf.area = read<std::uint16_t>(leafs, i * 32 + 6) & 0x01ffu;
       leaf.firstFace = read<std::uint16_t>(leafs, i * 32 + 20);
       leaf.faceCount = read<std::uint16_t>(leafs, i * 32 + 22);
       // T105/task-37: mins/maxs, three int16 each at +8 and +14. An ambient

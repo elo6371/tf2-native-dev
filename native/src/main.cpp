@@ -13102,10 +13102,41 @@ bool outlineVertexExtent = false;
       sky3d.present = displayMap.skyCamera.present;
       sky3d.scale = displayMap.skyCamera.scale > 0.0f ? displayMap.skyCamera.scale : 16.0f;
       for (int axis = 0; axis < 3; ++axis) sky3d.origin[axis] = displayMap.skyCamera.origin[axis];
-      sky3d.cluster = sky3d.present
-        ? tf2::native::BspParser::clusterAt(displayMap, displayMap.skyCamera.origin[0],
-            displayMap.skyCamera.origin[1], displayMap.skyCamera.origin[2])
+      const int skyLeaf = sky3d.present
+        ? tf2::native::BspParser::leafAt(displayMap, sky3d.origin[0], sky3d.origin[1], sky3d.origin[2])
         : -1;
+      if (skyLeaf >= 0) sky3d.cluster = displayMap.leaves[static_cast<std::size_t>(skyLeaf)].cluster;
+      if (sky3d.enabled && skyLeaf >= 0 && sky3d.cluster >= 0
+          && !displayMap.faceClusterOffsets.empty()) {
+        const int area = displayMap.leaves[static_cast<std::size_t>(skyLeaf)].area;
+        // Source CSkyboxView sets the sky area bit and computes PVS from sky_camera.
+        std::vector<std::uint8_t> pvs;
+        tf2::native::BspParser::readClusterVisibility(displayMap, sky3d.cluster, pvs);
+        const auto visibleSkyLeaf = [&](const tf2::native::BspLeaf& leaf) {
+          return leaf.area == area && leaf.cluster >= 0
+            && (leaf.cluster == sky3d.cluster || (static_cast<std::size_t>(leaf.cluster) < pvs.size()
+                && pvs[static_cast<std::size_t>(leaf.cluster)] != 0));
+        };
+        sky3d.visibleFaces.resize(displayMap.faceClusterOffsets.size() - 1u, 0);
+        for (const auto& leaf : displayMap.leaves) {
+          if (!visibleSkyLeaf(leaf)) continue;
+          for (int index = 0; index < leaf.faceCount; ++index) {
+            const auto slot = static_cast<std::size_t>(leaf.firstFace) + static_cast<std::size_t>(index);
+            if (slot >= displayMap.leafFaces.size()) break;
+            const auto face = displayMap.leafFaces[slot];
+            if (face < sky3d.visibleFaces.size()) sky3d.visibleFaces[face] = 1;
+          }
+        }
+        std::size_t skyProps = 0;
+        for (const auto& prop : displayMap.staticProps) {
+          if (std::any_of(prop.leafIndices.begin(), prop.leafIndices.end(), [&](std::uint16_t index) {
+            return index < displayMap.leaves.size() && visibleSkyLeaf(displayMap.leaves[index]);
+          })) ++skyProps;
+        }
+        traceFmt("sky3d: area=%d visibleFaces=%zu staticPropCandidates=%zu",
+          area, static_cast<std::size_t>(std::count(sky3d.visibleFaces.begin(), sky3d.visibleFaces.end(), 1)),
+          skyProps);
+      }
       // I5: the sky's fog is the world's, and only when both switches are on. Asked
       // of the renderer rather than of the switch, because --world-fog can still have
       // been refused (filtered geometry, a map without env_fog_controller, fogenable
@@ -13134,7 +13165,7 @@ bool outlineVertexExtent = false;
         const double originY = static_cast<double>(sky3d.origin[1]);
         const double originZ = static_cast<double>(sky3d.origin[2]);
         for (const tf2::native::BspTriangle& triangle : displayMap.triangles) {
-          if (triangle.cluster == sky3d.cluster) ++sameCluster;
+          if (sky3d.cluster >= 0 && triangle.cluster == sky3d.cluster) ++sameCluster;
           if (triangle.cluster < 0) ++unknownCluster;
           const double cx = (static_cast<double>(triangle.a.x) + static_cast<double>(triangle.b.x)
             + static_cast<double>(triangle.c.x)) / 3.0;
