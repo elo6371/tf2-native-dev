@@ -129,9 +129,10 @@ struct EntityInterpIndex {
   std::vector<std::uint32_t> order;
   std::unordered_map<std::uint64_t, std::uint32_t> lookup;  // generation<<16 | entity
   // CA-02c: entity index -> the series ids that carry it. A slot is recycled, so
-  // the list can name several lifetimes; entityInterpBracketAt refuses that case
-  // as ambiguous rather than guessing a generation (the caller that knows one
-  // still uses interpolatedTransform).
+  // the list can name several lifetimes; entityInterpBracketAt resolves that list
+  // with the scene tick it was asked about (S18.1) instead of guessing a
+  // generation, and only a genuine tick overlap between two lifetimes is still
+  // refused as ambiguous.
   std::unordered_map<std::uint16_t, std::vector<std::uint32_t>> byEntity;
   // A16 (task/perf-pose): the same relation as byEntity, but dense and indexed
   // by entity slot. The per-tick bracket walk is slot-ordered (that is the trace
@@ -200,7 +201,8 @@ std::string formatEntityInterpTrace(const EntityInterpolatedTransform& blended);
 // `reason`; a legal pair reports two distinct poses and frac in (0, 1).
 struct EntityInterpBracket {
   bool valid = false;        // false: no answer, keep the snapshot (no series /
-                             // before the first row / ambiguous entity)
+                             // before the first row / no lifetime at this tick /
+                             // two lifetimes overlapping at this tick)
   const char* reason = "no-series";
   std::int32_t tickA = -1;
   std::int32_t tickB = -1;
@@ -216,9 +218,13 @@ struct EntityInterpBracket {
 };
 
 // Entity-indexed bracket question (CA-02c plan section 3). It resolves through
-// EntityInterpIndex::byEntity, so an entity whose slot carries more than one
-// lifetime is `valid=false reason=ambiguous`: without a generation the answer
-// would be a guess. Use interpolatedTransform when the generation is known.
+// EntityInterpIndex::byEntity. A slot that carries more than one lifetime is
+// resolved BY THE SCENE TICK (S18.1): the lifetimes of one slot are disjoint in
+// tick, so exactly one of them contains sceneTick and that one answers. A tick
+// that predates every lifetime is `valid=false reason=no-lifetime` (nothing to
+// hold, the caller keeps its integer snapshot) and only a genuine overlap of two
+// lifetimes is `valid=false reason=ambiguous`. Use interpolatedTransform when
+// the generation is known and you would rather not depend on the clock.
 EntityInterpBracket entityInterpBracketAt(
     const std::vector<EntityTransformSample>& rows,
     const EntityInterpIndex& index,
@@ -229,8 +235,9 @@ EntityInterpBracket entityInterpBracketAt(
 
 // A16 (task/perf-pose): the same bracket question when the caller already has
 // the entity's series list -- the dense EntityInterpIndex::slotSeries entry for
-// the slot, or byEntity's list. It saves the per-slot hash lookup. The list
-// rule (empty -> no-series, more than one lifetime -> ambiguous) is the same one
+// the slot, or byEntity's list. It saves the per-slot hash lookup. The list rule
+// (empty -> no-series, several lifetimes -> resolve by sceneTick, none containing
+// it -> no-lifetime, more than one containing it -> ambiguous) is the same one
 // entityInterpBracketAt applies after its lookup, and entityInterpBracketAt
 // delegates here, so the two cannot drift.
 EntityInterpBracket entityInterpBracketAtSeries(

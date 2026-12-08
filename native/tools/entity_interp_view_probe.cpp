@@ -637,9 +637,11 @@ void testBracketEquivalence() {
   checkBracketMatchesView(plain, plainIndex, 71u, 1u, 90.0, "before-first is invalid");
   checkBracketMatchesView(plain, plainIndex, 99u, 1u, 105.0, "no-series is invalid");
 
-  // Two lifetimes in one slot: an index-only question is ambiguous and must ask
-  // for a generation rather than pick one. The explicit-generation view still
-  // answers each lifetime separately.
+  // Two lifetimes in one slot (S18.1). An index-only question used to be refused
+  // outright; it now resolves by the scene tick, because the lifetimes of one
+  // slot are disjoint in tick and the product's caller has a tick but no
+  // generation. The generation-bearing view answers the same pair, and a genuine
+  // tick overlap still refuses.
   std::vector<tf2::native::EntityTransformSample> recycled;
   recycled.push_back(makeRow(100, 76u, 1u, kOrigin, 1.0f, 0.0f, 0.0f));
   recycled.push_back(makeRow(110, 76u, 1u, kOrigin, 3.0f, 0.0f, 0.0f));
@@ -649,10 +651,28 @@ void testBracketEquivalence() {
   check(recycledIndex.byEntity.size() == 1u
             && recycledIndex.byEntity.at(76u).size() == 2u,
         "index byEntity names both lifetimes of a recycled slot");
-  const tf2::native::EntityInterpBracket ambiguous = tf2::native::entityInterpBracketAt(
+  const tf2::native::EntityInterpBracket byTick = tf2::native::entityInterpBracketAt(
       recycled, recycledIndex, 76u, 105.0, libraryLimits());
+  check(byTick.valid && std::strcmp(byTick.reason, "ok") == 0
+            && std::strcmp(byTick.source, "lerp") == 0
+            && byTick.tickA == 100 && byTick.tickB == 110,
+        "a recycled slot resolves to the lifetime its scene tick falls inside");
+  const tf2::native::EntityInterpBracket noLifetime = tf2::native::entityInterpBracketAt(
+      recycled, recycledIndex, 76u, 300.0, libraryLimits());
+  check(!noLifetime.valid && std::strcmp(noLifetime.reason, "no-lifetime") == 0,
+        "a tick outside every lifetime of the slot is no-lifetime, not a guess");
+  // Overlapping lifetimes: the tick cannot separate them, so the refusal stands.
+  std::vector<tf2::native::EntityTransformSample> overlap;
+  overlap.push_back(makeRow(100, 77u, 1u, kOrigin, 1.0f, 0.0f, 0.0f));
+  overlap.push_back(makeRow(200, 77u, 1u, kOrigin, 3.0f, 0.0f, 0.0f));
+  overlap.push_back(makeRow(150, 77u, 2u, kOrigin, 5.0f, 0.0f, 0.0f));
+  overlap.push_back(makeRow(250, 77u, 2u, kOrigin, 7.0f, 0.0f, 0.0f));
+  const tf2::native::EntityInterpIndex overlapIndex =
+      tf2::native::buildEntityInterpIndex(overlap);
+  const tf2::native::EntityInterpBracket ambiguous = tf2::native::entityInterpBracketAt(
+      overlap, overlapIndex, 77u, 175.0, libraryLimits());
   check(!ambiguous.valid && std::strcmp(ambiguous.reason, "ambiguous") == 0,
-        "two lifetimes for one entity index are ambiguous, not a guess");
+        "two lifetimes that both contain the scene tick are ambiguous, not a guess");
   check(query(recycled, recycledIndex, 76u, 1u, 105.0).valid,
         "the generation-bearing view still answers a recycled slot");
 }
