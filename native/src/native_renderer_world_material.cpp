@@ -427,7 +427,8 @@ WorldMaterialSampleState Renderer::worldMaterialSampleState() const {
   state.worldVisDrawnTriangles = state.worldVisClipApplied
     ? worldVisDrawnTriangles_ : static_cast<std::size_t>(worldVertexCount_ / 3u);
   state.worldVisHiddenTriangles = state.worldVisClipApplied ? worldVisHiddenTriangles_ : 0u;
-  state.worldVisTrianglesWithoutCluster = state.worldVisClipApplied ? worldVisTrianglesWithoutCluster_ : 0u;
+  state.worldVisTrianglesWithoutCluster = (state.worldVisClipApplied
+    || state.worldVisClipState == WorldVisClipState::Refused) ? worldVisTrianglesWithoutCluster_ : 0u;
   state.worldVisInputTriangles = worldVisInputTriangles_;
   state.worldVisCameraCluster = worldVisCameraCluster_;
   state.worldVisClipReason = worldVisClipEnabled_ ? worldVisClipReason_ : "vis clip disabled by the caller";

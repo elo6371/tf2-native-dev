@@ -623,7 +623,7 @@ struct WorldSkyFaceCapture {
 WorldSkyFaceCapture captureSkyFaces(const BspMap& map,
   const std::function<std::vector<std::uint8_t>(const std::string&)>& read);
 
-enum class WorldVisClipState { Unavailable, Disabled, Active };
+enum class WorldVisClipState { Unavailable, Disabled, Active, Refused };
 const char* worldVisClipStateName(WorldVisClipState state);
 
 struct WorldVisClipRequest {
@@ -631,6 +631,7 @@ struct WorldVisClipRequest {
   // The cluster the camera is in; -1 means unknown, and a clip that cannot name
   // the camera's cluster hides nothing rather than guessing.
   int cameraCluster = -1;
+  float minimumKeptRatio = 0.0f;
 };
 
 struct WorldVisClipReading {

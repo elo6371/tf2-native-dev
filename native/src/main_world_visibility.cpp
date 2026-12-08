@@ -24,6 +24,9 @@ void updateWorldVisibility(Renderer& renderer, const BspMap& map,
   WorldVisClipRequest request;
   request.enabled = true;
   request.cameraCluster = cluster;
+  // A valid PVS leaf can still erase the buildings during camera handover.
+  // Snakewater cluster 1677 retains 32 of 34,517 clustered triangles.
+  request.minimumKeptRatio = 0.05f;
   const auto reading = clipWorldTrianglesByVis(map, map.triangles, request, nullptr, &keptTriangles);
   if (renderer.setWorldVisDrawList(reading, keptTriangles)) appliedCluster = cluster;
 }

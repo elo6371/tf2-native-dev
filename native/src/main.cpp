@@ -23680,9 +23680,6 @@ bool outlineVertexExtent = false;
       // stale rectangle would make the frame comparison measure the wrong region.
       armCapture(capturePlan);
       if (g_renderer) {
-        // The clip is decided before the draw it governs, so the frame that is
-        // captured is a frame that was clipped.
-        applyWorldVisClip();
         // T10 diagnostic: the cull mode is a property of the capture, so it is
         // (re)stated with the clip -- idempotent, and the reading the trace
         // prints comes from the renderer after the draw, not from this flag.
@@ -23827,6 +23824,8 @@ bool outlineVertexExtent = false;
         renderer.setObserverDemoViewWorld(hold.eye[0], hold.eye[1], hold.eye[2], hold.pitch, hold.yaw);
         g_spectateCameraHiddenEntity = -1;
       }
+      // Read visibility from the final camera, including the death hold pose.
+      if (g_renderer) applyWorldVisClip();
       firstPersonGate(renderer);
       gameplayFxFirstPerson(renderer);
       const RECT* sceneViewport = interactivePlayback && hudViewport.right > hudViewport.left

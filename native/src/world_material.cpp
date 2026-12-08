@@ -762,6 +762,7 @@ const char* worldVisClipStateName(WorldVisClipState state) {
     case WorldVisClipState::Unavailable: return "unavailable";
     case WorldVisClipState::Disabled: return "disabled";
     case WorldVisClipState::Active: return "active";
+    case WorldVisClipState::Refused: return "refused";
   }
   return "unknown";
 }
@@ -851,6 +852,19 @@ WorldVisClipReading clipWorldTrianglesByVis(const BspMap& map,
     } else {
       ++reading.hiddenTriangles;
     }
+  }
+  const std::size_t clusteredInput = input.size() - reading.trianglesWithoutCluster;
+  const std::size_t keptClustered = clusteredInput - reading.hiddenTriangles;
+  if (clusteredInput > 0 && static_cast<double>(keptClustered)
+      < static_cast<double>(clusteredInput) * request.minimumKeptRatio) {
+    reading.state = WorldVisClipState::Refused;
+    reading.reason = "cluster " + std::to_string(request.cameraCluster) + " keeps only "
+      + std::to_string(keptClustered) + " of " + std::to_string(clusteredInput)
+      + " clustered triangles, below the visibility floor";
+    reading.hiddenTriangles = 0;
+    reading.trianglesRescuedByLaterCluster = 0;
+    if (keptIndices) keptIndices->clear();
+    return keepEverything();
   }
   reading.state = WorldVisClipState::Active;
   reading.clipApplied = true;
