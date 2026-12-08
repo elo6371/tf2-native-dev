@@ -79,3 +79,6 @@ Operational notes that are not tied to a date:
 | 2026-12-06 | [SPY-OFFHAND-2026-12-06.md](SPY-OFFHAND-2026-12-06.md) | Spy 副手与左轮：序列名表、逐帧开火/换弹曲线、第三人称与观察目标（P0，隐身项按穷举阻塞） |
 | 2026-12-08 | [S17.3B-HUD-TARGET-IDENTITY-2026-12-08.md](S17.3B-HUD-TARGET-IDENTITY-2026-12-08.md) | §17.3b — 回放/工作台 HUD 血量弹药读数与相机实体同一性诊断 |
 | 2026-12-08 | [S17.3B-HUD-POSE-ENTITY-2026-12-08.md](S17.3B-HUD-POSE-ENTITY-2026-12-08.md) | §17.3b — 读数身份改由位姿来源发布（修复与验收） |
+| 2026-12-08 | [S18.8-SKY3D-2026-12-08.md](S18.8-SKY3D-2026-12-08.md) | §18.8 — --world-sky-3d 在 snakewater 上 vertices=0：单簇判据只命中天空墙面，3D pass 拿到的是空盒子；开关 on/off 帧逐字节相同，用户现象与 3D 路径无关 |
+| 2026-12-08 | [S18.2-AUDIO-ATTENUATION-2026-12-08.md](S18.2-AUDIO-ATTENUATION-2026-12-08.md) | §18.2 — 声音衰减：听者无效只在开场 ≤3.84 s；真因是线性曲线 (1-d/2048)^1.0 + 逐音效 SNDLVL 解码时被丢弃 |
+| 2026-12-08 | [S19.8-CROUCH-POV-2026-12-08.md](S19.8-CROUCH-POV-2026-12-08.md) | §19.8 — POV 蹲姿：EntitySnapshotReplay 的 checkpoint 冻结（maxGap 1035 tick ≈15.7 s，POV demo 2757 tick ≈41.8 s），判定 (A)+保留量预算 |
