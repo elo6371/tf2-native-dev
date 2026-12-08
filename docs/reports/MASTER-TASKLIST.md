@@ -797,6 +797,18 @@ rc=1、`OUTLINE-CHECK=FAIL`、assertions=173（floor 150）、**11 条红**，�
 
 > - **【2026-12-08 门禁复核（HEAD `327427fc`，重建后 exe `d7688162e5e1b2415a59e5e2bcf3ceadc48c8b817465bff87ef21c3485cba635`）】** 上面三条不再是自报，已由 12 门套件独立复核，全部通过。`outline-check.sh` 空跑 `assertions=184 (floor 150)` 全绿：task-12 的 `c_flamethrower's world mesh was supplied = 1`、`c_shogun_warhorn's … = 1`、`no refusal line names any of the three = 0`、`E_OUTOFMEMORY 0x8007000E never appears in the trace = 0`、`the table refused nothing at the shipped bound = 0`、`no resident mesh was evicted at the shipped bound = 0`（layer A `capacity=64 candidates=63 admitted=63 built=62 deferred=0 failed=1`）；task-13 的 `vm.ordinal=7 vm.vmOrdinal=8 vm.orderOk=1 vm.drew=1`、`viewModel took a pass slot = 8`、`pass order = 1`、`overlay ordinal is before the viewModel slot = 7 (< 8)`（帧内那条 `NOT-PAIR on frame: the ViewModel pass did not run (vmOrdinal=0)` 是说明性消息，配对断言在专门的 `--viewmodel` 捕获上，不是 FAIL）；§25.7 选项 A 的 `region source: items=11 extent1=11 extent0=0 extent2=0 extentMissing=0`（`items whose region is the drawn extent = 11 == 11`）、`team-coloured pixels drawn THROUGH the wall (x-ray) = 94`、`team-coloured pixels inside the published regions in the overlay-off frame = 0`。`--mutation` 半场也补跑并通过：m1–m9 加 `budget boundary (96→24)` 全部 `MUTATION-RED`，每条后跟 `RESTORE-OK path=… (content restored, mtime refreshed)`，还原重建后 exe sha 回到 `d7688162e5e1…`。日志：`D:/tmp-lead/suite-dec08/outline-blank.log`（136055 B）、`D:/tmp-lead/suite-dec08/outline-mutation.log`（143714 B）。task-12/task-13 结项条件至此齐备。
 > - **【补充事实】** 变异边界臂证明容量压力不再靠淘汰硬扛：容量设为 24 时 `evictions=34 capacityRefusals=13 instances-missingMesh=47`，即超出容量是**显式淘汰 + 显式拒绝**，不是静默丢弃；出厂容量 96 下仍 `evictions=0`/`capacityRefusals=0`。
+### 25.7b task-11 关闭（2026-12-08 复核，结论：不可复现 + 残留观测已定性）
+
+task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只剩浮空名牌"（`playerBudget=15 playerDraws=3 submitted=15 poseWorld=3 poseBind=12 poseJoinMissed=12`）。本轮在 HEAD `327427fc` 重建后的产品上跑 `outline-check.sh` 空跑，同一份租约捕获里该症状不再出现：
+
+- `on.submitted=15 on.silhouettes=6 on.poseWorld=15 on.poseBind=0`，且 `silhouettes with no body behind them (overlay on) = 0`（corpse-rule 臂也 `= 0`、`submitted == kept = 3`）。
+- 被画的集合是完整的：`budget: draw capacity=96 playerBudget=14 playerDrawn=14 droppedPlayers=0`；`scene: PLAYER-MODEL-ASSERT=PASS tick=73324 checked=14 indexResolved=0 noIndex=14 classFallback=14 mismatched=0 unresolved=0`。
+- w9 当初报"heavy 从未被画"的直接否证：`evidence/outline/on.trace` 里 `models/player/heavy.mdl` 出现 34 次（`gpu: overlay uv/texture/texel/runscan key=models/player/heavy.mdl#class-fallback` 与 `anim: ent=7 model=models/player/heavy.mdl seq=115`），9 个职业模型全在（soldier 57 / sniper 37 / demo 37 / medic 37 / heavy 34 / scout 31 / spy 31 / engineer 19 / pyro 7）。
+
+**仍然成立、但属于设计而非缺陷的一条**：`indexResolved=0 noIndex=14 classFallback=14` —— demo 网络态对这些 body 都不带 `m_nModelIndex`，身份一律走 `EntityModelResolver::defaultPlayerModelPath(playerClass)`（`native/src/main.cpp` 的 PLAYER-MODEL-ASSERT 段）。`mismatched=0` 说明职业 → 模型的映射与屏幕上看到的一致，只是"哪个玩家是哪类"来自职业而不是模型索引。这是既有的、有断言保护的回退，不是错位。
+
+**结论**：原报缺陷的"bodyless silhouettes"部分是旧 argv 的调用伪影（rev3 已自行撤回）；残余的"身份走 class fallback"是设计。task-11 关闭。若日后还要追"哪个过滤器会丢弃某个玩家的 body"，需要一份**先确认触发器**的新证据（当前三份捕获都没有丢 player）。
+
 ### 25.8 建议的下一步优先级（lead原文，核对后原样保留）
 
 1. **task-13（view-model pass）**：玩家每天都会看到的功能，证据最硬（patched/base帧逐字节相同），解析入口已定位`native/src/entity_model.cpp:867-880`。
