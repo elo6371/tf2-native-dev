@@ -16673,8 +16673,9 @@ bool outlineVertexExtent = false;
     // Do not fast-forward a long interval after a debugger break, resize, or
     // temporary OS stall. The next frame resumes at the current playback rate.
     const double elapsed = std::clamp(measuredElapsed, 0.0, 0.25);
-    const double targetFrameSeconds = renderer.settings().preset == tf2::native::QualityPreset::LowMemory
-      ? 1.0 / 30.0 : (interactivePlayback ? 1.0 / 60.0 : kTargetFrameSeconds);
+    const double targetFrameSeconds = interactivePlayback ? 1.0 / 60.0
+      : (renderer.settings().preset == tf2::native::QualityPreset::LowMemory
+          ? 1.0 / 30.0 : kTargetFrameSeconds);
     if (measuredElapsed > 0.25) tickAccumulator = 0.0;
     // A5 (section 9.2, 逐条复查): the review runs on wall time and the tick the ledger
     // reports -- NOT inside the "playing" branch below, because half of the review's phases
