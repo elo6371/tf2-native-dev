@@ -180,8 +180,12 @@ if [ "$st_rc" -ne 0 ]; then
   bad "entity_interp_view_probe --self-test rc=$st_rc"
 elif grep -q 'FAILED' "$OUT/unit-selftest.txt"; then
   bad "self-test printed FAILED"
-elif grep -qE '^SELF-TEST OK: [0-9]+ assertions$' "$OUT/unit-selftest.txt"; then
-  assertions=$(sed -n 's/^SELF-TEST OK: \([0-9][0-9]*\) assertions$/\1/p' "$OUT/unit-selftest.txt" | head -1)
+# The probe is a Windows binary writing CRLF, so a bare '$' anchor never matches
+# (it only matches before a '\n'). Four other gates in this repo already carry the
+# same fix -- player-animation-pixels.sh:420, verify-all.sh:432/433/468 -- and this
+# arm was silently dead until it did too: PIN_ASSERTIONS was never once enforced.
+elif grep -qE $'^SELF-TEST OK: [0-9]+ assertions\r?$' "$OUT/unit-selftest.txt"; then
+  assertions=$(sed -n 's/^SELF-TEST OK: \([0-9][0-9]*\) assertions\r\{0,1\}$/\1/p' "$OUT/unit-selftest.txt" | head -1)
   ok "self-test OK ($assertions assertions)"
   if [ -z "$PIN_ASSERTIONS" ]; then
     echo "    TODO: pin after first locked run: unit assertion count measured=$assertions"
