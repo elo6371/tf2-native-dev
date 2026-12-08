@@ -194,11 +194,15 @@ bool Renderer::uploadWorldSky(const std::array<WorldSkyFace, 6>& faces, std::str
     const auto& source = faces[face];
     cube[face].assign(expected, 0u);
     for (std::uint32_t y = 0; y < side; ++y) {
-      const std::uint32_t sourceY = source.height == 0 ? 0
-        : std::min<std::uint32_t>(source.height - 1, y * source.height / side);
       for (std::uint32_t x = 0; x < side; ++x) {
-        const std::uint32_t sourceX = source.width == 0 ? 0
-          : std::min<std::uint32_t>(source.width - 1, x * source.width / side);
+        // For the +/-X D3D cube faces, u runs along +/-Z and v along -Y.
+        // Source's rt/lf art stores elevation in the rows, so remap the
+        // quarter turn here before scaling into the source image.
+        std::uint32_t u = x, v = y;
+        if (face == 0) { u = y; v = side - 1 - x; }
+        if (face == 1) { u = side - 1 - y; v = x; }
+        const std::uint32_t sourceX = u * source.width / side;
+        const std::uint32_t sourceY = v * source.height / side;
         const auto from = (static_cast<std::size_t>(sourceY) * source.width + sourceX) * 4u;
         const auto to = (static_cast<std::size_t>(y) * side + x) * 4u;
         std::memcpy(cube[face].data() + to, source.rgba.data() + from, 4u);
