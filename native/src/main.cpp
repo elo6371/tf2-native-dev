@@ -8222,6 +8222,8 @@ bool outlineVertexExtent = false;
   }
   const bool interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
   if (interactivePlayback) {
+    // Preserve low, nonzero BSP luxels when packing the 8-bit lightmap atlas.
+    if (!g_cliWorldLightmapEncodeGiven) persistent.render.worldLightmapEncodeGamma = true;
     if (!modelLightingGiven) {
       persistent.render.modelLighting = tf2::native::RenderSettings::ModelLightingMode::Basic;
     }
@@ -8229,7 +8231,9 @@ bool outlineVertexExtent = false;
     const char* lighting = "off";
     if (persistent.render.modelLighting == tf2::native::RenderSettings::ModelLightingMode::Basic) lighting = "basic";
     if (persistent.render.modelLighting == tf2::native::RenderSettings::ModelLightingMode::Leaf) lighting = "leaf";
-    traceFmt("gpu: playback rendering lighting=%s dynamicBrush=%d", lighting, worldDynamicBrushRequested ? 1 : 0);
+    traceFmt("gpu: playback rendering lighting=%s dynamicBrush=%d lightmapEncode=%s",
+      lighting, worldDynamicBrushRequested ? 1 : 0,
+      persistent.render.worldLightmapEncodeGamma ? "gamma" : "linear");
   }
   renderer.setSettings(persistent.render);
   // D-33b: the budget goes in after the settings, so a --quality preset that
