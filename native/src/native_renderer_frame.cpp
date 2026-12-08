@@ -2868,7 +2868,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         paneIndex, names, damageNumbers, firstPersonDamage);
     }
   }
-  if ((sniperZoomed_ || hudEnabled_ || !projectedSceneText_.empty()) && paneIndex + 1u == paneCount) {
+  const bool drawHud = sniperZoomed_ || hudEnabled_ || !projectedSceneText_.empty();
+  if ((drawHud || mapOverviewBlurOpen_.value_or(false)) && paneIndex + 1u == paneCount) {
     if (paneCount > 1u || sceneViewport) {
       D3D11_VIEWPORT fullViewport{};
       fullViewport.Width = static_cast<float>(width_);
@@ -2877,12 +2878,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       fullViewport.MaxDepth = 1.0f;
       context_->RSSetViewports(1, &fullViewport);
     }
-    // T-125 §21: the scene is complete here -- every world, entity and ViewModel
-    // draw has finished and the HUD has not started, so a blur inserted at this
-    // one point can only ever reach scene pixels. Inert unless TF2_BLUR_MINIMAP
-    // is set, which is what keeps the default frame byte-identical.
     blurSceneIfEnabled();
-    drawHudPass(paneCount);
+    if (drawHud) drawHudPass(paneCount);
   }
   // U4 step 1: the HUD half of the pane contract. hudPassOrdinal_ is non-zero
   // only when the pass actually ran (drawHudPass returns early on missing

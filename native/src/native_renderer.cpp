@@ -1628,16 +1628,7 @@ bool Renderer::ensureBlurResources() {
   description.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
   // Replacing the ComPtrs releases the previous size's targets before the new
   // ones are created, so a resize never holds both sets at once.
-  blurSnapshot_.Reset();
-  blurSnapshotView_.Reset();
-  blurTextureA_.Reset();
-  blurViewA_.Reset();
-  blurTargetA_.Reset();
-  blurTextureB_.Reset();
-  blurViewB_.Reset();
-  blurTargetB_.Reset();
-  blurWidth_ = 0;
-  blurHeight_ = 0;
+  releaseBlurTargets();
   D3D11_TEXTURE2D_DESC snapshotDescription = description;
   snapshotDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;   // only ever read back
   if (FAILED(device_->CreateTexture2D(&snapshotDescription, nullptr, blurSnapshot_.GetAddressOf())) ||
@@ -1650,14 +1641,7 @@ bool Renderer::ensureBlurResources() {
       FAILED(device_->CreateRenderTargetView(blurTextureB_.Get(), nullptr, blurTargetB_.GetAddressOf()))) {
     lastError_ = E_FAIL;
     blurState_ = 0;
-    blurSnapshot_.Reset();
-    blurSnapshotView_.Reset();
-    blurTextureA_.Reset();
-    blurViewA_.Reset();
-    blurTargetA_.Reset();
-    blurTextureB_.Reset();
-    blurViewB_.Reset();
-    blurTargetB_.Reset();
+    releaseBlurTargets();
     std::printf("blur: state=unavailable reason=targets\n");
     return false;
   }
@@ -1668,13 +1652,35 @@ bool Renderer::ensureBlurResources() {
   return true;
 }
 
+void Renderer::releaseBlurTargets() {
+  blurSnapshot_.Reset();
+  blurSnapshotView_.Reset();
+  blurTextureA_.Reset();
+  blurViewA_.Reset();
+  blurTargetA_.Reset();
+  blurTextureB_.Reset();
+  blurViewB_.Reset();
+  blurTargetB_.Reset();
+  blurWidth_ = 0;
+  blurHeight_ = 0;
+}
+
+void Renderer::setMapOverviewBlurOpen(bool open) {
+  mapOverviewBlurOpen_ = open;
+  if (!open && blurSnapshot_) {
+    releaseBlurTargets();
+    std::printf("blur: released frames=%llu\n", static_cast<unsigned long long>(blurFrames_));
+  }
+}
+
 void Renderer::blurSceneIfEnabled() {
+  if (!mapOverviewBlurOpen_.value_or(true)) return;
   if (blurState_ < 0) {
-    // Read the environment once. TF2_BLUR_MINIMAP=0 is the explicit off, which is
-    // how the gate's negative control proves that "off" is not just "unset".
     const char* switchText = std::getenv("TF2_BLUR_MINIMAP");
+    const bool enabled = switchText && *switchText
+      ? std::strtol(switchText, nullptr, 10) != 0 : mapOverviewBlurOpen_.has_value();
     blurState_ = 0;
-    if (switchText && *switchText && std::strtol(switchText, nullptr, 10) != 0) {
+    if (enabled) {
       blurRadius_ = blurKnobFloat("TF2_BLUR_MINIMAP_RADIUS", 1.0f);
       blurPasses_ = blurKnobUnsigned("TF2_BLUR_MINIMAP_PASSES", 2u);
       blurState_ = 1;

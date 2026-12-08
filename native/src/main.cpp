@@ -23837,6 +23837,12 @@ bool outlineVertexExtent = false;
           : g_workspaceDeathCamera.valid || watched <= 0 ? -1 : watched,
         g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook ? 0
           : (std::max)(-1, g_pane1Director.targetIndex()));
+      if (interactivePlayback) {
+        const bool workspaceVisible = !g_d2dShellMode || windowFullscreen()
+          || g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace;
+        renderer.setMapOverviewBlurOpen(g_playback.enabled && workspaceVisible
+          && tf2::native::mapOverviewOpen());
+      }
       const bool drewFrame = g_renderer && (g_paneSplit
         ? renderer.drawSplit(clearR, clearG, clearB, sceneViewport, g_workspaceSplitFraction)
         : renderer.draw(clearR, clearG, clearB, sceneViewport));
