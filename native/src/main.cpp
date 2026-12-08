@@ -19688,7 +19688,14 @@ bool outlineVertexExtent = false;
               const bool duckFields = (signals.hasDucked && signals.ducked)
                 || (signals.hasDucking && signals.ducking)
                 || (signals.hasDucktime && signals.ducktime > 0.0f);
-              const bool crouched = duckFlags || duckFields;
+              const auto* recordedStance = useDriveStates && !tickPhasePure && sceneTickKnown
+                    && entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Checkpoint
+                ? tf2::native::queryPlayerStance(demoNetworkSummary, instance.entityIndex,
+                                                 resolvedSceneTick, sceneTick)
+                : nullptr;
+              const bool crouched = recordedStance ? recordedStance->crouched : (duckFlags || duckFields);
+              const char* crouchReason = recordedStance ? "recorded-stance"
+                : (duckFlags ? "flags-duck" : "duck-fields");
               const auto gaitSequence = crouched && alive ? choice.crouchMoving : choice.moving;
               tf2::native::SourceMoveBlend authoredMove;
               tf2::native::AnimationMovementTiming authoredTiming;
@@ -20066,7 +20073,7 @@ bool outlineVertexExtent = false;
                       layerName = "crouchwalk";
                       layerReason = pureInputs.settled
                         ? "duck-pure"
-                        : (duckFlags ? "flags-duck" : "duck-fields");
+                        : crouchReason;
                       chosen = choice.crouchMoving;
                       chosenLabel = choice.crouchMovingLabel;
                     } else if (choice.crouchIdle >= 0) {
@@ -20090,7 +20097,7 @@ bool outlineVertexExtent = false;
                   } else if (choice.crouchIdle >= 0) {
                     layered = true;
                     layerName = "crouch";
-                    layerReason = duckFlags ? "flags-duck" : "duck-fields";
+                    layerReason = crouchReason;
                     chosen = choice.crouchIdle;
                     chosenLabel = choice.crouchIdleLabel;
                     tf2::native::TickPhaseResult crouchPhase;

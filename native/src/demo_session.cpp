@@ -141,6 +141,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       demoNetworkSummary.entityHistoryLimits.archiveOnDisk = request.archiveEntityStatesOnDisk;
       demoNetworkSummary.captureProjectileModels = request.captureProjectileModels;
       demoNetworkSummary.capturePlayerVisibility = request.capturePlayerVisibility;
+      demoNetworkSummary.capturePlayerStance = true;
       demoNetworkSummary.captureViewModelSequences = request.captureViewModelSequences;
       const double scanStartMs = traceNowMs();
       std::function<bool(unsigned)> scanProgress;

@@ -442,6 +442,13 @@ struct PlayerVisibilitySample {
   bool zoomed = false;
 };
 
+struct PlayerStanceSample {
+  std::int32_t tick = -1;
+  std::int32_t lifetime = -1;
+  bool known = false;
+  bool crouched = false;
+};
+
 struct ViewModelSequenceSample {
   std::int32_t tick = -1;
   std::int32_t startTick = -1;
@@ -1268,6 +1275,10 @@ struct DemoNetworkSummary {
   std::int32_t projectileModelLimitTick = -1;
   bool captureProjectileModels = false;
   bool capturePlayerVisibility = false;
+  bool capturePlayerStance = false;
+  std::map<std::uint16_t, std::vector<PlayerStanceSample>> playerStance;
+  std::size_t playerStanceRows = 0;
+  std::int32_t playerStanceLimitTick = -1;
   bool captureViewModelSequences = false;
   std::map<std::uint16_t, std::vector<ViewModelSequenceSample>> viewModelSequences;
   std::size_t viewModelSequenceRows = 0;
@@ -1717,6 +1728,8 @@ void clearEntityTransformSlot(DemoNetworkSummary& summary, std::int32_t entityIn
 // that fails to decode returns before this, so a half-applied live table is never
 // read as a row.
 void captureCameraTickSample(DemoNetworkSummary& summary, std::int32_t packetTick);
+const PlayerStanceSample* queryPlayerStance(const DemoNetworkSummary& summary,
+    std::uint16_t slot, std::int32_t snapshotTick, std::int32_t sceneTick);
 
 // Clears the one-packet scratch; called at the top of decodeDemoMessageStream so
 // the stamp can tell "this packet carried no svc_PacketEntities" (the live table

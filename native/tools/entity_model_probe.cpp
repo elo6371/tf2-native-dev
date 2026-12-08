@@ -3,6 +3,7 @@
 #include "bsp_map.h"
 #include "demo_header.h"
 #include "entity_model.h"
+#include "entity_snapshot_replay.h"
 // CA-02c P0 parity: the transform track's row readers, compared against
 // extractTransform on the same real EntityState.
 #include "entity_transform_track.h"
@@ -2593,6 +2594,7 @@ int main(int argc, char** argv) {
   std::vector<std::int32_t> trajectoryAt;
   std::vector<std::int32_t> propsAt;
   std::vector<std::int32_t> cameraAt;
+  std::vector<std::int32_t> stanceAt;
   std::vector<std::int32_t> observerFocusAt;
   std::vector<std::int32_t> propCandidatesAt;
   std::string candidateSuffix;
@@ -2636,6 +2638,7 @@ int main(int argc, char** argv) {
     else if (arg == "--entity" && i + 1 < argc) propsAtEntity = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
     else if (arg == "--props-at" && i + 1 < argc) parseTickList(argv[++i], propsAt);
     else if (arg == "--camera-at" && i + 1 < argc) parseTickList(argv[++i], cameraAt);
+    else if (arg == "--stance-at" && i + 1 < argc) parseTickList(argv[++i], stanceAt);
     else if (arg == "--observer-focus-at" && i + 1 < argc) parseTickList(argv[++i], observerFocusAt);
     else if (arg == "--prop-candidates-at" && i + 1 < argc) parseTickList(argv[++i], propCandidatesAt);
     else if (arg == "--candidate-suffix" && i + 1 < argc) candidateSuffix = argv[++i];
@@ -2984,6 +2987,7 @@ int main(int argc, char** argv) {
     // produced a plausible-looking summary -- 673 asset references and 0 render
     // requests -- that had nothing to do with the demo's actual contents.
     summary.networkProtocol = header.networkProtocol;
+    summary.capturePlayerStance = !stanceAt.empty();
     if (!tf2::native::scanKnownDemoMessages(demoPath, index, summary)) {
       return fail("demo scan failed (network protocol not set?)");
     }
@@ -3163,6 +3167,19 @@ int main(int argc, char** argv) {
     }
     if (!propsAt.empty()) printPropsAt(summary, propsAt, propsAtEntity);
     if (!cameraAt.empty()) printCameraAt(summary, cameraAt);
+    if (!stanceAt.empty()) {
+      tf2::native::EntitySnapshotReplay replay;
+      for (const auto tick : stanceAt) {
+        std::int32_t resolved = -1;
+        replay.read(summary, tick, &resolved);
+        const auto* row = propsAtEntity >= 0 && propsAtEntity <= 65535
+          ? tf2::native::queryPlayerStance(summary, static_cast<std::uint16_t>(propsAtEntity), resolved, tick)
+          : nullptr;
+        std::fprintf(stderr, "stance tick=%d snapshot=%d change=%d crouched=%d\n",
+          tick, resolved, row ? row->tick : -1, row ? static_cast<int>(row->crouched) : -1);
+      }
+      std::fprintf(stderr, "stance rows=%zu limitTick=%d\n", summary.playerStanceRows, summary.playerStanceLimitTick);
+    }
     if (!observerFocusAt.empty()) printObserverFocusAt(summary, observerFocusAt, propsAtEntity);
     if (!propCandidatesAt.empty()) {
       printPropCandidatesAt(summary, propCandidatesAt, propsAtEntity, candidateSuffix);

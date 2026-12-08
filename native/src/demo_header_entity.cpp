@@ -678,6 +678,66 @@ void captureViewModelSequenceChanges(DemoNetworkSummary& summary, std::int32_t t
   }
 }
 
+void capturePlayerStance(DemoNetworkSummary& summary, std::int32_t tick,
+    const std::vector<EntityHistoryEvent>& events, bool reset) {
+  if (!summary.capturePlayerStance || tick < 0 || summary.playerStanceLimitTick >= 0) return;
+  const auto append = [&](std::vector<PlayerStanceSample>& rows, PlayerStanceSample sample) {
+    if (!rows.empty()) {
+      const auto& last = rows.back();
+      if (tick < last.tick) return;
+      if (tick == last.tick) {
+        rows.back() = sample;
+        return;
+      }
+      if (last.lifetime == sample.lifetime && last.known == sample.known
+          && last.crouched == sample.crouched) return;
+    }
+    constexpr std::size_t maxRows = 131072;
+    if (summary.playerStanceRows >= maxRows) {
+      summary.playerStanceLimitTick = tick;
+      return;
+    }
+    rows.push_back(sample);
+    ++summary.playerStanceRows;
+  };
+  if (reset) {
+    for (auto& entry : summary.playerStance) append(entry.second, {tick});
+  }
+  for (const auto& event : events) {
+    if (summary.playerStanceLimitTick >= 0) return;
+    const auto slot = event.entityIndex;
+    if (slot >= summary.entityStates.size()) continue;
+    const auto& state = summary.entityStates[slot];
+    const auto classIndex = static_cast<std::size_t>(state.classId);
+    const bool player = classIndex < summary.serverClassSchemas.size()
+      && summary.serverClassSchemas[classIndex].name == "CTFPlayer";
+    auto found = summary.playerStance.find(slot);
+    if (event.removed || event.dormant || !player) {
+      if (found != summary.playerStance.end()) append(found->second, {tick});
+      continue;
+    }
+    if (!event.fullState && !reset && found != summary.playerStance.end()) {
+      const auto* table = tableForClass(summary, static_cast<std::uint32_t>(state.classId));
+      if (table && std::none_of(event.changes.begin(), event.changes.end(),
+          [&](const EntityPropChange& change) {
+            if (change.propIndex >= table->flattenedProps.size()) return true;
+            const auto& name = table->flattenedProps[change.propIndex].name;
+            return name == "m_fFlags" || name == "m_bDucked" || name == "m_bDucking"
+                || name == "m_flDucktime";
+          })) continue;
+    }
+    auto& rows = summary.playerStance[slot];
+    const auto fields = EntityFieldCache::pack(state);
+    const bool known = fields.hasFlags || fields.hasDucked || fields.hasDucking || fields.hasDucktime;
+    const bool crouched = (fields.hasFlags && (fields.flags & 0x2) != 0)
+      || (fields.hasDucked && fields.ducked) || (fields.hasDucking && fields.ducking)
+      || (fields.hasDucktime && fields.ducktime > 0.0f);
+    const std::int32_t lifetime = rows.empty() || rows.back().lifetime < 0
+      || event.fullState || reset ? tick : rows.back().lifetime;
+    append(rows, {tick, lifetime, known, crouched});
+  }
+}
+
 void capturePlayerVisibility(DemoNetworkSummary& summary, std::int32_t tick,
     const std::vector<EntityHistoryEvent>& events, bool reset) {
   if (!summary.capturePlayerVisibility || tick < 0 || summary.playerVisibilityLimitTick >= 0) return;
@@ -747,6 +807,20 @@ void capturePlayerVisibility(DemoNetworkSummary& summary, std::int32_t tick,
   }
 }
 } // namespace
+
+const PlayerStanceSample* queryPlayerStance(const DemoNetworkSummary& summary,
+    std::uint16_t slot, std::int32_t snapshotTick, std::int32_t sceneTick) {
+  if (snapshotTick < 0 || sceneTick < snapshotTick
+      || (summary.playerStanceLimitTick >= 0 && sceneTick >= summary.playerStanceLimitTick)) return nullptr;
+  const auto found = summary.playerStance.find(slot);
+  if (found == summary.playerStance.end()) return nullptr;
+  const auto& rows = found->second;
+  const auto after = std::upper_bound(rows.begin(), rows.end(), sceneTick,
+      [](std::int32_t tick, const PlayerStanceSample& row) { return tick < row.tick; });
+  if (after == rows.begin()) return nullptr;
+  const auto& row = *std::prev(after);
+  return row.known && row.lifetime >= 0 && row.lifetime <= snapshotTick ? &row : nullptr;
+}
 
 bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t packetTick) {
   // N12-C: this packet carries svc_PacketEntities, so the live table may be
@@ -1116,6 +1190,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   const auto tPost = profEnt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   captureProjectileModels(summary, packetTick, historyEvents, isDelta == 0);
   capturePlayerVisibility(summary, packetTick, historyEvents, isDelta == 0);
+  capturePlayerStance(summary, packetTick, historyEvents, isDelta == 0);
   captureViewModelSequenceChanges(summary, packetTick, historyEvents, isDelta == 0);
   const auto tTrans = profEnt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   if (profEnt) g_entProf.projVisMs += std::chrono::duration<double, std::milli>(tTrans - tPost).count();
