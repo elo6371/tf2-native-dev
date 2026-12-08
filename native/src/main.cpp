@@ -996,12 +996,9 @@ bool readDynamicBrushAngles(const tf2::native::EntityState& state, float out[3])
 // A missing m_nModelIndex is not a mismatch (DB-2 section 4.4/risk 6): the
 // class name already bound the entity, so absence is reported as "no token".
 bool readDynamicBrushModelIndex(const tf2::native::EntityState& state, std::int32_t& out) {
-  const std::vector<tf2::native::PropertyCandidate> ranked =
-      tf2::native::rankPropertyCandidates(state, "m_nModelIndex");
-  if (ranked.empty()) return false;
-  const auto found = state.properties.find(ranked.front().name);
-  if (found == state.properties.end()) return false;
-  const tf2::native::EntityPropertyValue& value = found->second;
+  const auto* candidate = tf2::native::findPropertyCandidate(state, "m_nModelIndex");
+  if (!candidate) return false;
+  const auto& value = *candidate;
   if (value.type == tf2::native::SendPropType::Int) {
     out = static_cast<std::int32_t>(value.intValue);
     return true;
