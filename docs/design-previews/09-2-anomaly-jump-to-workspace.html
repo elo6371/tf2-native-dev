@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+</head><body>
+<h1 class="pt">点一条异常，就跳进工作区、停在那几个 tick 前面</h1>
+<style>
+:root{--page-bg:#2B2725;--page-bg2:#36302C;--page-bg3:#463E38;--page-line:#5A5048;--page-tan:#EBE2CA;--page-tan2:#C8BBA1;--page-mu:#8F8576;--page-red:#BD3B3B;--page-blu:#5B7A8C;--page-acc:#CF6A32;--page-bad:#FF4B3E;
+--page-build:'TF2 Build','Oswald','Microsoft YaHei UI','Microsoft YaHei',sans-serif;--page-sec:'TF2 Secondary','Jost','Microsoft YaHei UI','Microsoft YaHei',sans-serif}
+body{margin:0;padding:20px 20px 32px;background:var(--color-bg);color:var(--color-text);font-family:var(--font-sans)}
+.pt{font-size:22px;font-weight:600;margin:0 0 6px;line-height:1.3}
+.sub{color:var(--color-text-secondary);font-size:14px;margin:0 0 14px;line-height:1.55}
+.tabs{display:flex;gap:4px;margin-bottom:10px;flex-wrap:wrap}
+.tabs button,.ctl button{font:inherit;font-size:14px;padding:7px 14px;border:1px solid var(--color-border);background:var(--color-bg-secondary);color:var(--color-text-secondary);border-radius:var(--radius-sm);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--color-text);color:var(--color-bg);border-color:var(--color-text)}
+.ctl{display:flex;gap:8px;align-items:center;margin:0 0 10px;font-size:13px;color:var(--color-text-secondary);flex-wrap:wrap}
+.ctl button{font-size:13px;padding:5px 10px;color:var(--color-text)}
+.stage{position:relative;width:100%;overflow:hidden;border-radius:6px;background:#111;outline:none}
+.cv{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;font-family:var(--page-sec);color:var(--page-tan)}
+.view{display:none}.view.act{display:block}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px;margin-top:16px}
+.notes div{min-width:0}.notes h3{font-size:15px;margin:0 0 4px;font-weight:600;line-height:1.35}
+.notes p{font-size:13px;line-height:1.55;margin:0;color:var(--color-text-secondary)}
+code{font-family:var(--font-mono);font-size:12px;background:var(--color-code-bg);padding:1px 4px;border-radius:4px}
+.btn{font-family:var(--page-build);text-transform:uppercase;letter-spacing:.5px;font-size:17px;border:0;padding:9px 18px;cursor:pointer;border-radius:2px}
+.btn.pri{background:var(--page-tan);color:#2B2725}.btn.pri:hover{background:#fff}
+.btn.sec{background:transparent;color:var(--page-tan);border:1px solid var(--page-line)}
+.lbl{font-family:var(--page-build);text-transform:uppercase;letter-spacing:.6px;color:var(--page-tan2);font-size:14px}
+.hidden{display:none!important}
+/* launcher */
+.desk{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,#3B4652 0,#1C2127 70%)}
+.lw{position:absolute;left:170px;top:60px;width:940px;height:640px;background:var(--page-bg);box-shadow:0 18px 60px rgba(0,0,0,.55);border:1px solid #111}
+.cap{height:32px;background:#1E1B1A;display:flex;align-items:center;padding-left:12px;font-family:'Segoe UI',sans-serif;font-size:12px;color:#A9A194}
+.cap span{margin-left:auto;width:46px;text-align:center}
+.lhd{display:flex;align-items:flex-end;padding:16px 24px 12px;border-bottom:1px solid var(--page-line)}
+.lhd b{font-family:var(--page-build);font-size:34px;line-height:1;letter-spacing:1px;font-weight:700}
+.lhd b i{font-style:normal;color:var(--page-acc)}
+.lhd span{margin-left:12px;font-family:var(--page-build);text-transform:uppercase;font-size:16px;color:var(--page-tan2);letter-spacing:1px;padding-bottom:3px}
+.lbody{display:flex;height:516px}
+.lleft{width:330px;padding:14px 16px 0 24px;box-sizing:border-box;border-right:1px solid var(--page-line)}
+.drop{height:80px;border:2px dashed var(--page-line);display:flex;align-items:center;justify-content:center;gap:12px;font-size:15px;color:var(--page-tan2);margin-bottom:14px}
+.ri{display:flex;align-items:center;gap:10px;padding:7px 10px;margin:0 -10px;cursor:pointer;border-left:3px solid transparent}
+.ri:hover{background:var(--page-bg2)}.ri.sel{background:var(--page-bg3);border-left-color:var(--page-acc)}
+.ri .mp{flex:1;min-width:0}.ri .mp b{display:block;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ri .mp small{color:var(--page-mu);font-size:12px}
+.ri .stt{font-size:12px;color:var(--page-mu);white-space:nowrap}.ri .stt.ok{color:#9CC56B}
+.lright{flex:1;padding:14px 24px 14px;box-sizing:border-box;display:flex;flex-direction:column;min-width:0}
+.dl{display:grid;grid-template-columns:64px 1fr 64px 1fr;row-gap:4px;font-size:14px;margin:6px 0 10px}
+.dl dt{color:var(--page-mu)}.dl dd{margin:0}
+.bar2{height:6px;background:var(--page-bg3);margin:10px 0 8px}.bar2 i{display:block;height:100%;width:0;background:var(--page-acc);transition:width .2s linear}
+.ph{font-size:14px;color:var(--page-mu);line-height:1.75}.ph .d{color:var(--page-tan)}.ph .d:before{content:"✓ ";color:#9CC56B}.ph .n:before{content:"· "}
+.integ{font-size:14px;padding:6px 10px;background:rgba(156,197,107,.12);color:#C4DFA3;margin-bottom:10px}
+.rhd{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.rhd b{font-family:var(--page-build);font-size:26px;color:var(--page-bad);line-height:1}
+.rhd span{color:var(--page-tan2);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.chips button{font-family:var(--page-sec);font-size:13px;background:var(--page-bg2);color:var(--page-tan2);border:1px solid transparent;padding:3px 8px;cursor:pointer}
+.chips button.on{border-color:var(--page-tan2);color:var(--page-tan)}
+.rl{flex:1;overflow-y:auto;min-height:0;border-top:1px solid var(--page-line);scrollbar-width:thin;scrollbar-color:#5A5048 transparent}
+.rr{display:grid;grid-template-columns:28px 8px 128px 46px 52px 1fr;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid #3A3430;font-size:14px;cursor:pointer}
+.rr:hover{background:var(--page-bg2)}
+.rr .go{width:24px;height:24px;background:var(--page-bg3);display:flex;align-items:center;justify-content:center}
+.rr .go:before{content:"";border-left:8px solid var(--page-tan);border-top:5px solid transparent;border-bottom:5px solid transparent;margin-left:2px}
+.rr:hover .go{background:var(--page-acc)}
+.dt{width:8px;height:8px;background:var(--page-bad)}.rn .dt{background:transparent;border:2px solid var(--page-bad);width:4px;height:4px}
+.tk{font-variant-numeric:tabular-nums;color:var(--page-tan)}
+.du{color:var(--page-bad);font-variant-numeric:tabular-nums;text-align:right}
+.tm{color:var(--page-mu);font-variant-numeric:tabular-nums}
+.ds{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--page-tan2)}.ds b{color:var(--page-tan);font-weight:600}
+.lfoot{display:flex;gap:8px;margin-top:10px}
+.lft{position:absolute;left:0;right:0;bottom:0;height:28px;border-top:1px solid var(--page-line);display:flex;align-items:center;gap:18px;padding:0 24px;font-size:12px;color:var(--page-mu)}
+.lft .ok{color:#9CC56B}
+/* workspace */
+.ws{position:absolute;inset:0;background:var(--page-bg)}
+.tb{position:absolute;left:0;right:0;top:0;height:36px;background:#1E1B1A;display:flex;align-items:center;font-size:15px;border-bottom:1px solid #111}
+.tb .bk{font-family:var(--page-build);text-transform:uppercase;font-size:15px;color:var(--page-tan2);padding:0 14px;height:100%;display:flex;align-items:center;border-right:1px solid #3A3430;cursor:pointer}
+.tb .mi{padding:0 12px;color:var(--page-tan2)}
+.tb .dn{margin-left:auto;padding-right:16px;color:var(--page-mu);font-size:14px}
+.vpw{position:absolute;left:0;top:36px;width:1604px;height:843px;overflow:hidden;background:#000;cursor:pointer}
+.scene{position:absolute;inset:0;background:linear-gradient(#6F879B 0,#A9B8C0 52%,#5F604D 52%,#4E4F40 100%);transition:transform .25s ease-out}
+.scene i{position:absolute;background:#454B50;display:block}
+.xh{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px}
+.xh:before,.xh:after{content:"";position:absolute;background:#fff;opacity:.85}
+.xh:before{left:6px;top:0;width:2px;height:14px}.xh:after{top:6px;left:0;height:2px;width:14px}
+.tp3{position:absolute;left:50%;bottom:100px;width:70px;height:160px;margin-left:-35px;background:#7A3330;border-radius:30px 30px 6px 6px;display:none}
+.cam3 .tp3{display:block}.camF .xh{display:none}
+.score{position:absolute;left:50%;top:0;transform:translateX(-50%);display:flex;height:40px;font-family:var(--page-build);font-size:22px;font-weight:600;pointer-events:none}
+.score .tn{background:rgba(43,39,37,.86);display:flex;align-items:center;padding:0 16px;min-width:210px;text-transform:uppercase}
+.score .tn.l{justify-content:flex-end;color:#A9C2D1}.score .tn.r{color:#E59A92}
+.score .s{width:46px;display:flex;align-items:center;justify-content:center;font-size:28px;color:#fff}
+.score .s.b{background:var(--page-blu)}.score .s.r{background:var(--page-red)}
+.score .c{background:rgba(30,27,26,.92);padding:0 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:20px;line-height:1;font-variant-numeric:tabular-nums}
+.score .c small{font-family:var(--page-sec);font-size:11px;color:var(--page-tan2);margin-top:3px;font-weight:500}
+.hint{position:absolute;left:50%;top:50%;transform:translate(-50%,40px);background:rgba(30,27,26,.82);padding:8px 14px;font-size:16px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.vpw:hover .hint.idle{opacity:1}
+.toast{position:absolute;left:50%;top:64px;transform:translateX(-50%);background:rgba(30,27,26,.92);padding:7px 14px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.toast.on{opacity:1}
+.cap1 .vpw{cursor:none}
+.pn{position:absolute;right:0;top:36px;width:300px;height:983px;background:var(--page-bg);border-left:1px solid #111;display:flex;flex-direction:column}
+.ph2{display:flex;align-items:center;justify-content:space-between;padding:8px 12px 6px}
+.ph2 .lbl{font-size:15px}.ph2 span{color:var(--page-mu);font-size:13px}
+.th{display:flex;justify-content:space-between;padding:4px 12px 3px;font-family:var(--page-build);font-size:14px}
+.th.r{color:#E59A92}.th.b{color:#A9C2D1}
+.pr{position:relative;height:26px;margin:0 8px 2px;display:flex;align-items:center;background:var(--page-bg2);cursor:pointer;font-size:15px;overflow:hidden}
+.pr .br{position:absolute;left:0;top:0;bottom:0;opacity:.6}.pr.r .br{background:var(--page-red)}.pr.b .br{background:var(--page-blu)}
+.pr .cl{position:relative;width:34px;text-align:center;font-family:var(--page-build);font-size:12px;color:var(--page-tan2)}
+.pr .nm{position:relative;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr .hp{position:relative;width:46px;text-align:right;padding-right:8px;font-weight:600;font-variant-numeric:tabular-nums}
+.pr.dead .nm,.pr.dead .hp{color:var(--page-mu);font-weight:400}
+.pr.sel{outline:2px solid var(--page-acc);outline-offset:-2px}
+.sep{height:1px;background:var(--page-line);margin:10px 0 0}
+.pn .chips{padding:0 12px}
+.al{flex:1;overflow-y:auto;min-height:0;scrollbar-width:thin;scrollbar-color:#5A5048 transparent}
+.ar{display:grid;grid-template-columns:8px 118px 40px 1fr;align-items:center;gap:6px;padding:5px 12px;cursor:pointer;font-size:14px;border-left:3px solid transparent}
+.ar:hover{background:var(--page-bg2)}.ar.cur{background:var(--page-bg3);border-left-color:var(--page-bad)}
+.adet{padding:8px 12px 10px;border-top:1px solid var(--page-line);font-size:13px;color:var(--page-tan2);min-height:56px;line-height:1.45}
+.adet b{color:var(--page-tan)}
+.bt{position:absolute;left:0;top:879px;width:1604px;height:140px;background:#221F1D;border-top:1px solid #111;box-sizing:border-box;padding:6px 12px 0}
+.r1{display:flex;align-items:center;gap:12px;height:34px}
+.pb{width:30px;height:30px;border-radius:50%;background:var(--page-tan);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.pb:before{content:"";border-left:3px solid #2B2725;border-right:3px solid #2B2725;width:3px;height:12px}
+.pb.play:before{border:0;width:0;height:0;border-left:11px solid #2B2725;border-top:7px solid transparent;border-bottom:7px solid transparent;margin-left:3px}
+.sg{display:flex;border:1px solid var(--page-line);font-size:14px}
+.sg span{padding:3px 8px;color:var(--page-tan2);cursor:pointer}.sg span.on{background:var(--page-tan);color:#2B2725;font-weight:600}
+.tt{font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}.tt small{color:var(--page-mu);font-size:14px}
+.trk{display:grid;grid-template-columns:44px 1fr;row-gap:4px;margin-top:4px;align-items:center}
+.trk .lb{font-size:12px;color:var(--page-mu)}.trk .lb.bad{color:var(--page-bad)}
+.tl{position:relative;height:16px;cursor:pointer}
+.tl .base{position:absolute;left:0;right:0;top:5px;height:6px;background:#3C3530}
+.tl .rd{position:absolute;top:5px;height:6px;opacity:.55}
+.tl .done{position:absolute;left:0;top:5px;height:6px;background:rgba(235,226,202,.55)}
+.tl .bm{position:absolute;top:0;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:6px solid var(--page-acc);margin-left:-4px}
+.at{position:relative;height:14px;background:#2C2725;cursor:pointer}
+.at i{position:absolute;top:1px;min-width:3px;height:12px;background:var(--page-bad);margin-left:-1px}
+.at i.rn{background:transparent;border:1px solid var(--page-bad);width:1px;height:10px}
+.at i.cur{box-shadow:0 0 0 2px #fff}
+.phd{position:absolute;top:-2px;height:38px;width:2px;background:#fff;margin-left:-1px;pointer-events:none}
+.det{position:relative;height:40px}
+.det .cells{display:flex;height:22px;gap:1px}
+.det .cell{flex:1;background:#3A3430;cursor:pointer;position:relative}
+.det .cell:hover{background:#5A5048}
+.det .cell.bad{background:var(--page-bad)}.det .cell.bad:hover{background:#FF7C72}
+.det .cell.edge{background:#8A3A33}
+.det .cell.now{box-shadow:inset 0 0 0 2px #fff}
+.det .lab{position:relative;height:16px;font-size:11px;color:var(--page-mu);font-variant-numeric:tabular-nums}
+.det .lab span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.det .lab span.b{color:var(--page-bad)}
+.det .empty{font-size:13px;color:var(--page-mu);padding-top:3px}
+.det .away{position:absolute;right:0;top:-1px;font-size:12px;color:var(--page-tan2)}
+.stb{position:absolute;left:0;right:0;bottom:0;height:22px;background:#1E1B1A;border-top:1px solid #111;display:flex;align-items:center;font-size:12px;color:var(--page-mu)}
+.stb span{padding:0 10px;border-right:1px solid #3A3430;white-space:nowrap}.stb span.hi{color:var(--page-tan)}.stb span:last-child{border:0;margin-left:auto}
+.fs .tb,.fs .pn,.fs .bt,.fs .stb{display:none}.fs .vpw{left:0;top:0;width:1904px;height:1041px}
+</style>
+<p class="sub">在启动窗口先点“分析”，然后点结果里任意一条。界面会切到工作区，停在那段异常之前 3 秒并开始播放；底部的逐 tick 条把出问题的 tick 标成红色，点任意一格就精确停到那个 tick。</p>
+
+<div class="tabs" role="tablist">
+<button role="tab" aria-selected="true" data-v="v1">启动窗口 · 分析结果</button>
+<button role="tab" aria-selected="false" data-v="v2">工作区</button>
+</div>
+
+<section class="view act" id="v1">
+<div class="stage" data-w="1280" data-h="760"><div class="cv" style="width:1280px;height:760px">
+ <div class="desk"></div>
+ <div class="lw">
+  <div class="cap">TF2 Native<span>—</span><span style="margin-left:0">✕</span></div>
+  <div class="lhd"><b>TF2 <i>NATIVE</i></b><span>Demo Player</span></div>
+  <div class="lbody">
+   <div class="lleft">
+    <div class="drop"><span>把 .dem 拖到这里</span><button class="btn sec">打开…</button></div>
+    <div class="lbl" style="margin-bottom:4px">最近打开</div>
+    <div id="recent"></div>
+   </div>
+   <div class="lright">
+    <div class="lbl" id="selMap">koth_bagel_rc13</div>
+    <dl class="dl"><dt>录制</dt><dd>SourceTV</dd><dt>时长</dt><dd>30:00</dd><dt>tick</dt><dd>120,000</dd><dt>玩家</dt><dd>12</dd></dl>
+    <div id="stIdle" style="display:flex;flex-direction:column;flex:1">
+     <div style="display:flex;gap:8px"><button class="btn pri" id="anBtn" style="flex:1">分析</button><button class="btn sec" id="watchRaw">直接观看</button></div>
+     <p style="font-size:13px;color:var(--page-mu);line-height:1.5;margin:12px 0 0">分析会把整份录像读一遍，找出卡顿、瞬移、急转三类异常，同时做完整性检查。结果按文件 sha256 存进本机缓存，同一个文件下次打开不用再分析。</p></div>
+    <div id="stRun" class="hidden"><div class="lbl">正在分析</div><div class="bar2"><i id="pbar"></i></div><div class="ph" id="phases"></div></div>
+    <div id="stDone" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0">
+     <div class="integ">✓ 未见剪辑痕迹：demo tick 和服务器 tick 都连续递增</div>
+     <div class="rhd"><b id="lcount">20</b><span>处异常 · 点一条就到工作区里看</span></div>
+     <div class="chips" id="lchips"></div>
+     <div class="rl" id="lres"></div>
+     <div class="lfoot"><button class="btn pri" id="watchBtn" style="flex:1">观看 demo</button><button class="btn sec">复制结果</button></div>
+    </div>
+   </div>
+  </div>
+  <div class="lft"><span>TF2 目录 <span class="ok">✓</span> D:/SteamLibrary/…/Team Fortress 2/tf</span><span>字体 <span class="ok">✓</span> tf2build · tf2secondary</span></div>
+ </div>
+</div></div>
+<div class="notes">
+ <div><h3>每条直接写起止 tick，不只写一个点</h3><p>卡顿写的是“31,008 → 31,030”，红字是持续了多少 tick；瞬移和急转通常只占 1–2 tick。复制结果时也按这个格式，可以直接贴到 issue 里。</p></div>
+ <div><h3>点一条：开工作区，跳到前 3 秒，切到相关的人</h3><p>做法和 demo analyser 的 ▶ 一样。工作区如果已经开着，就不重新加载录像，只跳时间。卡顿是全场的事，不切人；瞬移和急转会切到那个玩家的第一人称。</p></div>
+ <div><h3>渲染问题这里没有</h3><p>模型缺失、黑帧这类问题，只有真的画出来才知道，所以不在分析结果里。工作区播放时发现了，会加进右侧列表，用空心红框标出来。</p></div>
+</div>
+</section>
+
+<section class="view" id="v2">
+<div class="ctl"><button data-k="click">点画面（接管鼠标）</button><button data-k=" ">空格</button><button data-k="L">左键</button><button data-k="R">右键</button><button data-k="Escape">Esc</button><button data-k="F11">F11</button><button data-k="PageDown">PgDn 下一处异常</button><span id="ctlState"></span></div>
+<div class="stage" data-w="1904" data-h="1041" tabindex="0" id="st2"><div class="cv" style="width:1904px;height:1041px">
+ <div class="ws" id="ws">
+  <div class="tb"><div class="bk" id="backBtn">‹ 分析结果</div><span class="mi">文件</span><span class="mi">播放</span><span class="mi">视图</span><span class="mi">镜头</span><span class="mi">工具</span><span class="dn">koth_bagel_rc13.dem · SourceTV · 30:00 · 已分析</span></div>
+  <div class="vpw" id="vp">
+   <div class="scene" id="scene"><i style="left:110px;top:250px;width:290px;height:330px"></i><i style="left:960px;top:300px;width:420px;height:200px"></i><i style="left:1150px;top:200px;width:120px;height:140px"></i></div>
+   <div class="xh"></div><div class="tp3"></div>
+   <div class="score"><div class="tn l">Quarry Unit</div><div class="s b">1</div><div class="c" id="clk">4:07<small>第 3 局</small></div><div class="s r">1</div><div class="tn r">Harbor Lights</div></div>
+   <div class="hint idle" id="hint">点击画面开始操作</div>
+   <div class="toast" id="toast"></div>
+  </div>
+  <div class="pn">
+   <div class="ph2"><span class="lbl">玩家</span><span>点名字跟随</span></div>
+   <div class="th r"><span>RED · Harbor Lights</span><span>1</span></div><div id="pR"></div>
+   <div class="th b"><span>BLU · Quarry Unit</span><span>1</span></div><div id="pB"></div>
+   <div class="sep"></div>
+   <div class="ph2"><span class="lbl" style="color:var(--page-bad)">异常 <span id="acount" style="font-family:var(--page-sec)"></span></span><span>点一条跳到前 3 秒</span></div>
+   <div class="chips" id="wchips"></div>
+   <div class="al" id="alist"></div>
+   <div class="adet" id="adet">PgDn / PgUp：下一处 / 上一处</div>
+  </div>
+  <div class="bt">
+   <div class="r1">
+    <div class="pb" id="pbtn"></div>
+    <div class="sg" id="spd"><span>¼</span><span>½</span><span class="on">1×</span><span>2×</span><span>4×</span><span>8×</span></div>
+    <div class="tt" id="tt"></div>
+    <div style="flex:1"></div>
+    <div class="sg" id="camSeg"><span class="on">第一人称</span><span>第三人称</span><span>自由</span></div>
+   </div>
+   <div class="trk">
+    <div class="lb">时间轴</div><div class="tl" id="tl"></div>
+    <div class="lb bad">异常</div><div class="at" id="at"></div>
+    <div class="lb">逐 tick</div><div class="det" id="det"></div>
+   </div>
+  </div>
+  <div class="stb"><span class="hi" id="sTick"></span><span id="sSrv"></span><span>66.7 tick/s</span><span class="hi" id="sCam"></span><span id="sMouse"></span><span>就绪</span></div>
+ </div>
+</div></div>
+<div class="notes">
+ <div><h3>时间轴上只剩每局的底色和书签</h3><p>Uber 和击杀都去掉了，轴上只剩三样东西：每局一段底色，颜色是胜方队色；书签是橙色小三角；白线是播放头。异常单独放在下面一条红色轨道里，每条红块的宽度就是这段异常持续的 tick 数。</p></div>
+ <div><h3>逐 tick 条：把那几个 tick 摊开来看</h3><p>选中一条异常，这里就画出它前后各 20 个 tick，一格一个 tick。红色是异常的 tick；卡顿两头那两格颜色暗一些，是最后一个正常包和恢复后的第一个包。点任意一格就暂停在那个 tick，播放头跑到哪一格，那一格就加白框。</p></div>
+ <div><h3>卡顿按服务器 tick 判断，不靠帧率</h3><p>相邻两个数据包的服务器 tick 差超过 3，就算一次卡顿；差了多少，就是持续了多少 tick。判断用的是录像里的时钟，和播放器渲染快慢、电脑性能无关，所以同一份录像每次分析都得出同样的结果。</p></div>
+</div>
+</section>
+
+<script>
+function fit(){document.querySelectorAll(".view.act .stage").forEach(st=>{const w=+st.dataset.w,h=+st.dataset.h,s=st.clientWidth/w;st.style.height=(h*s)+"px";st.firstElementChild.style.transform=`scale(${s})`;});}
+function showTab(id){document.querySelectorAll(".tabs button").forEach(x=>x.setAttribute("aria-selected",x.dataset.v===id));document.querySelectorAll(".view").forEach(v=>v.classList.toggle("act",v.id===id));fit();if(id==="v2")document.getElementById("st2").focus();}
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.v));
+window.addEventListener("resize",fit);fit();
+const TPS=66.6667,TOTAL=120000;
+const fmt=t=>{const s=Math.floor(t/TPS);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");};
+const n=x=>x.toLocaleString("en-US");
+/* anomalies: [start,end,type,player,desc] */
+const AN=[[3120,3134,"lag","","服务器 tick 3,120 → 3,134，中间 13 个 tick 没有数据包"],[9876,9877,"snap","Oslo","1 tick 内视角转了 112°，之后 6 tick 不动"],[14502,14503,"tp","Lark","1 tick 移动 842 单位，期间没有重生或传送门"],[18342,18351,"lag","","跳过 8 个 tick"],[27415,27416,"snap","Rook","转 96°，之后停 4 tick"],[31008,31030,"lag","","跳过 21 个 tick（约 330 ms）"],[36654,36655,"tp","Pike","移动 615 单位"],[41290,41301,"lag","","跳过 10 个 tick"],[44871,44872,"snap","Oslo","转 134°，之后停 8 tick"],[52906,52915,"lag","","跳过 8 个 tick"],[57718,57719,"tp","Ember","移动 1,204 单位"],[60512,60513,"snap","Tamsin","转 88°，之后停 3 tick"],[63390,63406,"lag","","跳过 15 个 tick"],[69044,69045,"snap","Oslo","转 121°，之后停 5 tick"],[73881,73891,"lag","","跳过 9 个 tick"],[78102,78103,"tp","Lark","移动 733 单位"],[90120,90132,"lag","","跳过 11 个 tick"],[96377,96378,"snap","Brannock","转 92°，之后停 3 tick"],[103540,103549,"lag","","跳过 8 个 tick"],[111260,111261,"tp","Quill","移动 688 单位"]];
+const RENDER=[[22710,22710,"rn","Vey","模型没找到，用了兵种默认模型（播放时发现）"],[48230,48230,"rn","","整帧没有画出世界（黑帧，播放时发现）"]];
+const TN={lag:"卡顿",tp:"瞬移",snap:"急转",rn:"渲染"};
+let WS=[...AN];
+const span=a=>a[1]>a[0]?`${n(a[0])} → ${n(a[1])}`:n(a[0]);
+const dur=a=>a[1]>a[0]?`${a[1]-a[0]}t`:"1t";
+/* launcher */
+const REC=[["koth_bagel_rc13","SourceTV · 30:00",0],["pl_upward_f12","SourceTV · 10-30",0],["cp_process_f12","POV · 09-03",0],["cp_sunshine","SourceTV",0]];
+let sel=0,lf="all";
+function drawRec(){document.getElementById("recent").innerHTML=REC.map((r,i)=>`<div class="ri${i===sel?" sel":""}"><div class="mp"><b>${r[0]}</b><small>${r[1]}</small></div><div class="stt${r[2]?" ok":""}">${r[2]?"✓ 已分析":"未分析"}</div></div>`).join("");}
+drawRec();
+function chipsHTML(list,cur){const c={all:list.length};list.forEach(a=>c[a[2]]=(c[a[2]]||0)+1);return ["all","lag","tp","snap","rn"].filter(k=>k==="all"||c[k]).map(k=>`<button class="${k===cur?"on":""}" data-f="${k}">${k==="all"?"全部":TN[k]} ${c[k]}</button>`).join("");}
+function drawLres(){document.getElementById("lchips").innerHTML=chipsHTML(AN,lf);document.querySelectorAll("#lchips button").forEach(b=>b.onclick=()=>{lf=b.dataset.f;drawLres();});
+ document.getElementById("lres").innerHTML=AN.map((a,i)=>[a,i]).filter(x=>lf==="all"||x[0][2]===lf).map(([a,i])=>`<div class="rr" data-i="${i}" title="在工作区打开，跳到前 3 秒"><div class="go"></div><div class="dt"></div><div class="tk">${span(a)}</div><div class="du">${dur(a)}</div><div class="tm">${fmt(a[0])}</div><div class="ds"><b>${TN[a[2]]}</b>${a[3]?" · "+a[3]:" · 全场"}</div></div>`).join("");
+ document.querySelectorAll(".rr").forEach(e=>e.onclick=()=>{showTab("v2");jumpA(+e.dataset.i,true);});}
+const PH=["读文件头","解析数据包 · 120,000 tick","完整性检查","卡顿：服务器 tick 间隔","瞬移：逐 tick 位移","急转：逐 tick 视角变化"];
+document.getElementById("anBtn").onclick=()=>{document.getElementById("stIdle").classList.add("hidden");document.getElementById("stRun").classList.remove("hidden");let k=0;const ph=document.getElementById("phases"),pb=document.getElementById("pbar");
+ const step=()=>{ph.innerHTML=PH.map((p,i)=>`<div class="${i<k?"d":"n"}">${p}</div>`).join("");pb.style.width=(k/PH.length*100)+"%";if(k<PH.length){k++;setTimeout(step,300);}else setTimeout(()=>{REC[0][2]=1;drawRec();document.getElementById("stRun").classList.add("hidden");document.getElementById("stDone").classList.remove("hidden");document.getElementById("lcount").textContent=AN.length;drawLres();},250);};step();};
+document.getElementById("watchBtn").onclick=()=>showTab("v2");
+document.getElementById("watchRaw").onclick=()=>showTab("v2");
+document.getElementById("backBtn").onclick=()=>showTab("v1");
+/* workspace */
+const RED=[["MED","Kestrel",150,150,"Ü100"],["SCT","Tamsin",90,125],["SOL","Brannock",232,200],["DEM","Quill",101,175],["SCT","Pike",0,125,"7s"],["SOL","Ivo",72,200]];
+const BLU=[["MED","Harrow",150,150,"Ü64"],["SOL","Lark",130,200],["SCT","Oslo",0,125,"4s"],["DEM","Vey",175,175],["SCT","Rook",125,125],["SOL","Ember",80,200]];
+const ALL=[...RED,...BLU];
+let tick=60845,follow="Kestrel",cam=0,captured=false,fs=false,wf="all",curA=-1,playing=true;
+function hp(p){if(p[4]&&p[4][0]==="Ü")return p[4];if(p[2]<=0)return p[4];return p[2];}
+function drawPlayers(){const row=(p,t)=>{const d=p[2]<=0,w=d?0:Math.min(100,p[2]/p[3]*100);return `<div class="pr ${t}${d?" dead":""}${p[1]===follow?" sel":""}" data-n="${p[1]}"><div class="br" style="width:${w}%"></div><div class="cl">${p[0]}</div><div class="nm">${p[1]}</div><div class="hp">${hp(p)}</div></div>`;};
+ document.getElementById("pR").innerHTML=RED.map(p=>row(p,"r")).join("");document.getElementById("pB").innerHTML=BLU.map(p=>row(p,"b")).join("");
+ document.querySelectorAll(".pr").forEach(e=>e.onclick=()=>{if(e.classList.contains("dead"))return;follow=e.dataset.n;if(cam===2)cam=0;full();});}
+function drawTL(){let h='<div class="base"></div>';[[0,401,"#BD3B3B"],[401,893,"#5B7A8C"],[893,1248,"#BD3B3B"],[1248,1525,"#5B7A8C"],[1525,1800,"#BD3B3B"]].forEach((x,i)=>{h+=`<div class="rd" style="left:${x[0]/18}%;width:${(x[1]-x[0])/18-.25}%;background:${i===2?"#5A5048":x[2]}" title="第 ${i+1} 局${i===2?" · 进行中":""}"></div>`;});
+ h+='<div class="done" id="done"></div>';[12,38,46.2].forEach(x=>h+=`<div class="bm" style="left:${x}%" title="书签"></div>`);h+='<div class="phd" id="phd"></div>';
+ const tl=document.getElementById("tl");tl.innerHTML=h;tl.onclick=e=>{const b=tl.getBoundingClientRect();tick=Math.round((e.clientX-b.left)/b.width*TOTAL);lite();};}
+function drawAT(){document.getElementById("at").innerHTML=WS.map((a,i)=>`<i class="${a[2]==="rn"?"rn":""}${i===curA?" cur":""}" style="left:${a[0]/TOTAL*100}%;width:${Math.max(3,(a[1]-a[0])/TOTAL*1548)}px" data-i="${i}" title="${TN[a[2]]} · tick ${span(a)}"></i>`).join("");
+ document.querySelectorAll("#at i").forEach(e=>e.onclick=ev=>{ev.stopPropagation();jumpA(+e.dataset.i);});}
+function drawWList(){document.getElementById("acount").textContent=WS.length;document.getElementById("wchips").innerHTML=chipsHTML(WS,wf);document.querySelectorAll("#wchips button").forEach(b=>b.onclick=()=>{wf=b.dataset.f;drawWList();});
+ document.getElementById("alist").innerHTML=WS.map((a,i)=>[a,i]).filter(x=>wf==="all"||x[0][2]===wf).map(([a,i])=>`<div class="ar${a[2]==="rn"?" rn":""}${i===curA?" cur":""}" data-i="${i}"><div class="dt"></div><div class="tk">${span(a)}</div><div class="du">${dur(a)}</div><div class="ds"><b>${TN[a[2]]}</b>${a[3]?" · "+a[3]:""}</div></div>`).join("");
+ document.querySelectorAll(".ar").forEach(e=>e.onclick=()=>jumpA(+e.dataset.i));}
+function drawDet(){const d=document.getElementById("det");if(curA<0){d.innerHTML='<div class="empty">选中一条异常后，这里把它前后的 tick 一格一格画出来；点一格就停在那个 tick</div>';return;}
+ const a=WS[curA],lo=a[0]-20,hi=a[1]+20,cnt=hi-lo+1;let c="",l="";
+ for(let t=lo;t<=hi;t++){let k="";if(a[2]==="lag"){if(t>a[0]&&t<a[1])k="bad";else if(t===a[0]||t===a[1])k="edge";}else if(t>=a[0]&&t<=a[1])k="bad";if(t===tick)k+=" now";c+=`<div class="cell ${k}" data-t="${t}" title="tick ${n(t)}${k.includes("bad")?" · "+TN[a[2]]:""}"></div>`;}
+ const pos=t=>((t-lo+.5)/cnt*100).toFixed(2)+"%";
+ for(let t=Math.ceil(lo/10)*10;t<=hi;t+=10){if(Math.abs(t-a[0])<5||Math.abs(t-a[1])<5)continue;l+=`<span style="left:${pos(t)}">${n(t)}</span>`;}
+ l+=`<span class="b" style="left:${pos(a[0])}">${n(a[0])}</span>`;if(a[1]>a[0]+4)l+=`<span class="b" style="left:${pos(a[1])}">${n(a[1])}</span>`;
+ const away=tick<lo?`播放头还差 ${n(lo-tick)} tick（${((lo-tick)/TPS).toFixed(1)} 秒）到这里`:tick>hi?"播放头已经过了这一段":"";
+ d.innerHTML=`<div class="cells">${c}</div><div class="lab">${l}</div>${away?`<div class="away">${away}</div>`:""}`;
+ d.querySelectorAll(".cell").forEach(e=>e.onclick=()=>{tick=+e.dataset.t;playing=false;toast(`暂停在 tick ${n(tick)}`);full();});}
+function jumpA(i,fromLauncher){curA=i;const a=WS[i];tick=Math.max(0,a[0]-200);playing=true;if(a[3]){follow=a[3];if(cam===2)cam=0;}
+ document.getElementById("adet").innerHTML=`<b>${TN[a[2]]} · tick ${span(a)}</b>${a[3]?" · "+a[3]:""} · ${fmt(a[0])}<br>${a[4]}`;
+ toast(`${fromLauncher?"从分析结果打开 · ":""}${TN[a[2]]} tick ${span(a)} · 前 3 秒${a[3]?" · 跟随 "+a[3]:""}`);full();
+ const el=document.querySelector(`.ar[data-i="${i}"]`);if(el)el.scrollIntoView({block:"nearest"});}
+function nextA(dir){const order=WS.map((a,i)=>[a[0],i]).sort((x,y)=>x[0]-y[0]);const ref=curA>=0?WS[curA][0]:tick;const j=dir>0?order.find(x=>x[0]>ref):[...order].reverse().find(x=>x[0]<ref);if(j)jumpA(j[1]);}
+let tT=null;function toast(t){const e=document.getElementById("toast");e.textContent=t;e.classList.add("on");clearTimeout(tT);tT=setTimeout(()=>e.classList.remove("on"),1800);}
+const alive=()=>ALL.filter(p=>p[2]>0).map(p=>p[1]);
+function switchP(d){if(cam===2){toast("自由视角下左右键用来转视角");return;}const a=alive();let i=a.indexOf(follow);follow=a[(i+d+a.length)%a.length];full();}
+let lastS=0,sT=null;function space(){const now=Date.now();if(now-lastS<300){clearTimeout(sT);lastS=0;cam=2;toast("自由视角 · 空格回第一人称");full();return;}lastS=now;sT=setTimeout(()=>{cam=cam===2?0:(cam===0?1:0);full();},300);}
+function capture(on){captured=on;document.getElementById("ws").classList.toggle("cap1",on);document.getElementById("hint").classList.toggle("idle",!on);if(on)toast("已接管鼠标 · Esc 释放");lite();}
+function setFs(on){fs=on;document.getElementById("ws").classList.toggle("fs",on);capture(on);}
+function key(k){if(k==="F11"){setFs(!fs);return;}if(k==="Escape"){if(fs)setFs(false);else if(captured)capture(false);return;}
+ if(k==="PageDown"){nextA(1);return;}if(k==="PageUp"){nextA(-1);return;}
+ if(!captured){if(k==="click")capture(true);else toast("先点一下画面接管鼠标");return;}
+ if(k===" ")space();else if(k==="L")switchP(1);else if(k==="R")switchP(-1);}
+document.querySelectorAll(".ctl button[data-k]").forEach(b=>b.onclick=()=>{key(b.dataset.k);document.getElementById("st2").focus();});
+const vp=document.getElementById("vp");
+vp.addEventListener("mousedown",e=>{e.preventDefault();document.getElementById("st2").focus();if(!captured){if(e.button===0)capture(true);return;}key(e.button===0?"L":e.button===2?"R":"");});
+vp.addEventListener("contextmenu",e=>e.preventDefault());
+document.addEventListener("keydown",e=>{if(!document.getElementById("v2").classList.contains("act"))return;if([" ","Escape","F11","PageDown","PageUp"].includes(e.key)){e.preventDefault();key(e.key);}});
+document.querySelectorAll("#camSeg span").forEach((s,i)=>s.onclick=()=>{cam=i;full();});
+document.querySelectorAll("#spd span").forEach(s=>s.onclick=()=>document.querySelectorAll("#spd span").forEach(x=>x.classList.toggle("on",x===s)));
+document.getElementById("pbtn").onclick=()=>{playing=!playing;lite();};
+function lite(){const pct=tick/TOTAL*100;document.getElementById("done").style.width=pct+"%";document.getElementById("phd").style.left=pct+"%";
+ document.getElementById("tt").innerHTML=`${fmt(tick)} <small>/ 30:00 · tick ${n(tick)}</small>`;
+ document.getElementById("sTick").textContent=`tick ${n(tick)} / 120,000`;document.getElementById("sSrv").textContent=`server ${n(tick)}`;
+ const cn=["第一人称","第三人称","自由视角"][cam];document.getElementById("sCam").textContent=cam===2?cn:`${cn} · ${follow}`;
+ document.getElementById("sMouse").textContent=captured?"鼠标 已接管 · Esc 释放":"鼠标 未接管";
+ document.getElementById("ctlState").textContent=(captured?"已接管":"未接管")+(fs?" · 全屏":"")+" · "+(cam===2?cn:cn+" · "+follow)+(playing?" · 播放中":" · 已暂停");
+ document.querySelectorAll("#camSeg span").forEach((s,i)=>s.classList.toggle("on",i===cam));
+ const idx=Math.max(0,ALL.findIndex(p=>p[1]===follow));document.getElementById("scene").style.transform=cam===2?"translate(-120px,40px) scale(1.08)":`translateX(${(idx%6-2.5)*60}px)`;
+ vp.classList.toggle("cam3",cam===1);vp.classList.toggle("camF",cam===2);document.getElementById("pbtn").classList.toggle("play",!playing);
+ const rt=Math.max(0,Math.floor((1248*TPS-tick)/TPS));document.getElementById("clk").innerHTML=`${Math.floor(rt/60)}:${String(rt%60).padStart(2,"0")}<small>第 3 局</small>`;
+ drawDet();}
+function full(){drawPlayers();drawAT();drawWList();lite();}
+drawTL();full();
+/* play loop: 1x = 66.7 tick/s; render anomalies get "found" when the playhead crosses them */
+setInterval(()=>{if(!playing||!document.getElementById("v2").classList.contains("act"))return;const prev=tick;tick=Math.min(TOTAL,tick+7);
+ RENDER.forEach(r=>{if(prev<r[0]&&tick>=r[0]&&!WS.includes(r)){WS.push(r);toast(`播放中发现：${TN.rn} · tick ${n(r[0])}`);drawAT();drawWList();}});lite();},105);
+</script>
+</body></html>

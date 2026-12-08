@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+</head><body>
+<h1 class="pt">打开软件先是一个小窗：导入 demo、分析，然后进工作区观看</h1>
+<style>
+:root{--page-bg:#2B2725;--page-bg2:#36302C;--page-bg3:#463E38;--page-line:#5A5048;--page-tan:#EBE2CA;--page-tan2:#C8BBA1;--page-mu:#8F8576;--page-red:#BD3B3B;--page-blu:#5B7A8C;--page-acc:#CF6A32;--page-bad:#FF4B3E;
+--page-build:'TF2 Build','Oswald','Microsoft YaHei UI','Microsoft YaHei',sans-serif;--page-sec:'TF2 Secondary','TF2','Jost','Microsoft YaHei UI','Microsoft YaHei',sans-serif}
+body{margin:0;padding:20px 20px 32px;background:var(--color-bg);color:var(--color-text);font-family:var(--font-sans)}
+.pt{font-size:22px;font-weight:600;margin:0 0 6px;line-height:1.3}
+.sub{color:var(--color-text-secondary);font-size:14px;margin:0 0 14px;line-height:1.55}
+.tabs{display:flex;gap:4px;margin-bottom:10px;flex-wrap:wrap}
+.tabs button,.ctl button{font:inherit;font-size:14px;padding:7px 14px;border:1px solid var(--color-border);background:var(--color-bg-secondary);color:var(--color-text-secondary);border-radius:var(--radius-sm);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--color-text);color:var(--color-bg);border-color:var(--color-text)}
+.ctl{display:flex;gap:8px;align-items:center;margin:0 0 10px;font-size:13px;color:var(--color-text-secondary);flex-wrap:wrap}
+.ctl button{font-size:13px;padding:5px 10px;color:var(--color-text)}
+.stage{position:relative;width:100%;overflow:hidden;border-radius:6px;background:#111;outline:none}
+.cv{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;font-family:var(--page-sec);color:var(--page-tan)}
+.view{display:none}.view.act{display:block}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px;margin-top:16px}
+.notes div{min-width:0}.notes h3{font-size:15px;margin:0 0 4px;font-weight:600;line-height:1.35}
+.notes p{font-size:13px;line-height:1.55;margin:0;color:var(--color-text-secondary)}
+code{font-family:var(--font-mono);font-size:12px;background:var(--color-code-bg);padding:1px 4px;border-radius:4px}
+kbd{font-family:var(--font-mono);font-size:12px;border:1px solid var(--color-border);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--color-bg-secondary)}
+.keys{margin-top:18px;border-top:1px solid var(--color-border-light);padding-top:10px}
+.keys table{border-collapse:collapse;font-size:13px;width:100%}
+.keys td{padding:6px 10px;border-bottom:1px solid var(--color-border-light);vertical-align:top;color:var(--color-text-secondary)}
+.keys td:first-child{white-space:nowrap;color:var(--color-text);width:200px}
+/* ---------- shared TF2 widgets ---------- */
+.btn{font-family:var(--page-build);text-transform:uppercase;letter-spacing:.5px;font-size:17px;border:0;padding:9px 18px;cursor:pointer;border-radius:2px}
+.btn.pri{background:var(--page-tan);color:#2B2725}.btn.pri:hover{background:#fff}
+.btn.sec{background:transparent;color:var(--page-tan);border:1px solid var(--page-line)}.btn.sec:hover{border-color:var(--page-tan2)}
+.btn.big{font-size:22px;padding:12px 22px;width:100%}
+.lbl{font-family:var(--page-build);text-transform:uppercase;letter-spacing:.6px;color:var(--page-tan2);font-size:14px}
+/* ---------- launcher ---------- */
+.desk{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,#3B4652 0,#1C2127 70%)}
+.lw{position:absolute;left:260px;top:110px;width:760px;height:540px;background:var(--page-bg);box-shadow:0 18px 60px rgba(0,0,0,.55);border:1px solid #111}
+.cap{height:32px;background:#1E1B1A;display:flex;align-items:center;padding-left:12px;font-family:'Segoe UI',sans-serif;font-size:12px;color:#A9A194}
+.cap span.g{margin-left:auto;width:46px;text-align:center;font-size:14px}
+.lhd{display:flex;align-items:flex-end;padding:18px 24px 14px;border-bottom:1px solid var(--page-line)}
+.lhd b{font-family:var(--page-build);font-size:36px;line-height:1;letter-spacing:1px;color:var(--page-tan);font-weight:700}
+.lhd b i{font-style:normal;color:var(--page-acc)}
+.lhd span{margin-left:12px;font-family:var(--page-build);text-transform:uppercase;font-size:16px;color:var(--page-tan2);letter-spacing:1px;padding-bottom:3px}
+.lhd small{margin-left:auto;color:var(--page-mu);font-size:13px;padding-bottom:4px}
+.lbody{display:flex;height:410px}
+.lleft{width:440px;padding:16px 16px 0 24px;box-sizing:border-box;border-right:1px solid var(--page-line)}
+.drop{height:96px;border:2px dashed var(--page-line);display:flex;align-items:center;justify-content:center;gap:16px;font-size:16px;color:var(--page-tan2);margin-bottom:14px;transition:border-color .15s}
+.drop:hover{border-color:var(--page-tan2)}
+.rec{margin-top:8px}
+.ri{display:flex;align-items:center;gap:10px;padding:7px 10px;margin:0 -10px;cursor:pointer;border-left:3px solid transparent}
+.ri:hover{background:var(--page-bg2)}.ri.sel{background:var(--page-bg3);border-left-color:var(--page-acc)}
+.ri .mp{flex:1;min-width:0}.ri .mp b{display:block;font-weight:600;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ri .mp small{color:var(--page-mu);font-size:13px}
+.ri .stt{font-size:13px;color:var(--page-mu);white-space:nowrap}.ri .stt.ok{color:#9CC56B}
+.lright{flex:1;padding:16px 24px;box-sizing:border-box;display:flex;flex-direction:column}
+.dl{display:grid;grid-template-columns:72px 1fr;row-gap:5px;font-size:15px;margin:8px 0 16px}
+.dl dt{color:var(--page-mu)}.dl dd{margin:0}
+.bar2{height:6px;background:var(--page-bg3);margin:10px 0 8px}.bar2 i{display:block;height:100%;width:0;background:var(--page-acc);transition:width .2s linear}
+.ph{font-size:14px;color:var(--page-mu);line-height:1.75}.ph .d{color:var(--page-tan)}.ph .d:before{content:"✓ ";color:#9CC56B}.ph .n:before{content:"· "}
+.integ{display:flex;align-items:center;gap:8px;font-size:15px;padding:7px 10px;background:rgba(156,197,107,.12);color:#C4DFA3;margin:6px 0 12px}
+.big3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:12px}
+.big3 div{background:var(--page-bg2);padding:8px 10px}
+.big3 b{display:block;font-family:var(--page-build);font-size:30px;line-height:1.05;font-weight:600}
+.big3 b.bad{color:var(--page-bad)}
+.big3 small{color:var(--page-mu);font-size:12px}
+.lfoot{height:0}
+.lft{position:absolute;left:0;right:0;bottom:0;height:30px;border-top:1px solid var(--page-line);display:flex;align-items:center;gap:18px;padding:0 24px;font-size:12px;color:var(--page-mu)}
+.lft .ok{color:#9CC56B}
+.hidden{display:none!important}
+/* ---------- workspace ---------- */
+.ws{position:absolute;inset:0;background:var(--page-bg)}
+.tb{position:absolute;left:0;right:0;top:0;height:36px;background:#1E1B1A;display:flex;align-items:center;font-size:15px;border-bottom:1px solid #111}
+.tb .bk{font-family:var(--page-build);text-transform:uppercase;font-size:15px;color:var(--page-tan2);padding:0 14px;height:100%;display:flex;align-items:center;border-right:1px solid #3A3430;cursor:pointer}
+.tb .bk:hover{color:var(--page-tan)}
+.tb .mi{padding:0 12px;color:var(--page-tan2);cursor:default}.tb .mi:hover{color:var(--page-tan)}
+.tb .dn{margin-left:auto;padding-right:16px;color:var(--page-mu);font-size:14px}
+.vpw{position:absolute;left:0;top:36px;width:1604px;height:891px;overflow:hidden;background:#000}
+.scene{position:absolute;inset:0;background:linear-gradient(#6F879B 0,#A9B8C0 52%,#5F604D 52%,#4E4F40 100%);transition:transform .25s ease-out}
+.scene i{position:absolute;background:#454B50;display:block}
+.xh{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px}
+.xh:before,.xh:after{content:"";position:absolute;background:#fff;opacity:.85}
+.xh:before{left:6px;top:0;width:2px;height:14px}.xh:after{top:6px;left:0;height:2px;width:14px}
+.tp3{position:absolute;left:50%;bottom:120px;width:70px;height:160px;margin-left:-35px;background:#7A3330;border-radius:30px 30px 6px 6px;display:none}
+.cam3 .tp3{display:block}.camF .xh{display:none}
+.score{position:absolute;left:50%;top:0;transform:translateX(-50%);display:flex;height:40px;font-family:var(--page-build);font-size:22px;font-weight:600;letter-spacing:.5px;pointer-events:none}
+.score .tn{background:rgba(43,39,37,.86);display:flex;align-items:center;padding:0 16px;min-width:210px;text-transform:uppercase}
+.score .tn.l{justify-content:flex-end;color:#A9C2D1}.score .tn.r{color:#E59A92}
+.score .s{width:46px;display:flex;align-items:center;justify-content:center;font-size:28px;color:#fff}
+.score .s.b{background:var(--page-blu)}.score .s.r{background:var(--page-red)}
+.score .c{background:rgba(30,27,26,.92);padding:0 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:20px;line-height:1;font-variant-numeric:tabular-nums}
+.score .c small{font-family:var(--page-sec);font-size:11px;color:var(--page-tan2);margin-top:3px;font-weight:500}
+.hint{position:absolute;left:50%;top:50%;transform:translate(-50%,40px);background:rgba(30,27,26,.82);padding:8px 14px;font-size:16px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.vpw:hover .hint.idle{opacity:1}
+.toast{position:absolute;left:50%;top:64px;transform:translateX(-50%);background:rgba(30,27,26,.9);padding:7px 14px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.toast.on{opacity:1}
+.cap1 .vpw{cursor:none}
+.vpw{cursor:pointer}
+.pn{position:absolute;right:0;top:36px;width:300px;height:983px;background:var(--page-bg);border-left:1px solid #111;display:flex;flex-direction:column}
+.ph2{display:flex;align-items:center;justify-content:space-between;padding:8px 12px 6px}
+.ph2 .lbl{font-size:15px}.ph2 span{color:var(--page-mu);font-size:13px}
+.th{display:flex;justify-content:space-between;padding:4px 12px 3px;font-family:var(--page-build);font-size:14px;letter-spacing:.5px}
+.th.r{color:#E59A92}.th.b{color:#A9C2D1}
+.pr{position:relative;height:26px;margin:0 8px 2px;display:flex;align-items:center;background:var(--page-bg2);cursor:pointer;font-size:15px;overflow:hidden}
+.pr .br{position:absolute;left:0;top:0;bottom:0;opacity:.6}.pr.r .br{background:var(--page-red)}.pr.b .br{background:var(--page-blu)}
+.pr .cl{position:relative;width:34px;text-align:center;font-family:var(--page-build);font-size:12px;color:var(--page-tan2)}
+.pr .nm{position:relative;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr .hp{position:relative;width:50px;text-align:right;padding-right:8px;font-weight:600;font-variant-numeric:tabular-nums}
+.pr.dead .nm,.pr.dead .hp{color:var(--page-mu);font-weight:400}
+.pr.sel{outline:2px solid var(--page-acc);outline-offset:-2px}
+.ov{color:#9CE38A}.lo{color:#F0A04B}
+.sep{height:1px;background:var(--page-line);margin:10px 0 0}
+.chips{display:flex;flex-wrap:wrap;gap:4px;padding:0 12px 8px}
+.chips button{font-family:var(--page-sec);font-size:13px;background:var(--page-bg2);color:var(--page-tan2);border:1px solid transparent;padding:3px 8px;cursor:pointer}
+.chips button.on{border-color:var(--page-tan2);color:var(--page-tan)}
+.al{flex:1;overflow-y:auto;min-height:0;scrollbar-width:thin;scrollbar-color:#5A5048 transparent}
+.ar{display:grid;grid-template-columns:10px 64px 44px 1fr;align-items:center;gap:6px;padding:5px 12px;cursor:pointer;font-size:14px;border-left:3px solid transparent}
+.ar:hover{background:var(--page-bg2)}.ar.cur{background:var(--page-bg3);border-left-color:var(--page-bad)}
+.ar .dt{width:8px;height:8px;background:var(--page-bad)}
+.ar.rn .dt{background:transparent;border:2px solid var(--page-bad);width:4px;height:4px}
+.ar .tk{font-variant-numeric:tabular-nums;color:var(--page-tan)}
+.ar .tm{color:var(--page-mu);font-variant-numeric:tabular-nums}
+.ar .ds{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--page-tan2)}
+.ar .ds b{font-weight:600;color:var(--page-tan)}
+.adet{padding:8px 12px 10px;border-top:1px solid var(--page-line);font-size:13px;color:var(--page-tan2);min-height:38px;line-height:1.45}
+.adet b{color:var(--page-tan)}
+.bt{position:absolute;left:0;top:927px;width:1604px;height:92px;background:#221F1D;border-top:1px solid #111;box-sizing:border-box;padding:6px 12px 0}
+.r1{display:flex;align-items:center;gap:12px;height:36px}
+.pb{width:32px;height:32px;border-radius:50%;background:var(--page-tan);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.pb:before{content:"";border-left:3px solid #2B2725;border-right:3px solid #2B2725;width:3px;height:12px}
+.pb.play:before{border:0;width:0;height:0;border-left:11px solid #2B2725;border-top:7px solid transparent;border-bottom:7px solid transparent;margin-left:3px}
+.sg{display:flex;border:1px solid var(--page-line);font-size:14px}
+.sg span{padding:3px 8px;color:var(--page-tan2);cursor:pointer}.sg span.on{background:var(--page-tan);color:#2B2725;font-weight:600}
+.tt{font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}.tt small{color:var(--page-mu);font-size:14px}
+.trk{display:grid;grid-template-columns:40px 1fr;row-gap:3px;margin-top:4px;align-items:center}
+.trk .lb{font-size:12px;color:var(--page-mu)}
+.trk .lb.bad{color:var(--page-bad)}
+.tl{position:relative;height:22px;cursor:pointer}
+.tl .base{position:absolute;left:0;right:0;top:8px;height:5px;background:#3C3530}
+.tl .done{position:absolute;left:0;top:8px;height:5px;background:var(--page-tan2)}
+.tl .rd{position:absolute;top:0;height:3px}
+.tl .k{position:absolute;top:15px;width:1px;height:6px;background:#8F8576}
+.tl .ub{position:absolute;top:2px;width:3px;height:5px}
+.tl .bm{position:absolute;top:13px;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:7px solid var(--page-acc);margin-left:-4px}
+.at{position:relative;height:14px;background:#2C2725;cursor:pointer}
+.at i{position:absolute;top:1px;width:3px;height:12px;background:var(--page-bad);margin-left:-1px}
+.at i.rn{background:transparent;border:1px solid var(--page-bad);width:1px;height:10px}
+.at i.cur{box-shadow:0 0 0 2px #fff}
+.phd{position:absolute;top:-2px;bottom:-22px;width:2px;background:#fff;margin-left:-1px;pointer-events:none}
+.stb{position:absolute;left:0;right:0;bottom:0;height:22px;background:#1E1B1A;border-top:1px solid #111;display:flex;align-items:center;font-size:12px;color:var(--page-mu)}
+.stb span{padding:0 10px;border-right:1px solid #3A3430;white-space:nowrap}
+.stb span.hi{color:var(--page-tan)}.stb span:last-child{border:0;margin-left:auto}
+/* fullscreen */
+.fs .tb,.fs .pn,.fs .bt,.fs .stb{display:none}
+.fs .vpw{left:0;top:0;width:1904px;height:1041px}
+.fsHint{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);background:rgba(30,27,26,.85);padding:6px 14px;font-size:15px;display:none}
+.fs .fsHint{display:block;animation:fadeHint 2.6s ease-out forwards}
+@keyframes fadeHint{0%,70%{opacity:1}100%{opacity:0}}
+</style>
+<p class="sub">两块都能点。启动窗口：选一条录像，点“分析”，分析完点“观看 demo”就进入工作区。工作区：点一下画面接管鼠标，之后空格切视角，左键 / 右键切玩家，Esc 释放鼠标，F11 进出全屏。键盘没反应就先点一下画面，也可以用上面的按钮模拟按键。</p>
+
+<div class="tabs" role="tablist">
+<button role="tab" aria-selected="true" data-v="v1">启动窗口 · 760×540</button>
+<button role="tab" aria-selected="false" data-v="v2">工作区 · 1920×1080</button>
+</div>
+
+<!-- ================= LAUNCHER ================= -->
+<section class="view act" id="v1">
+<div class="stage" data-w="1280" data-h="760"><div class="cv" style="width:1280px;height:760px">
+ <div class="desk"></div>
+ <div class="lw">
+  <div class="cap">TF2 Native<span class="g">—</span><span class="g" style="margin-left:0">✕</span></div>
+  <div class="lhd"><b>TF2 <i>NATIVE</i></b><span>Demo Player</span><small>v0.9 · GPL-3.0 · 仅供学习</small></div>
+  <div class="lbody">
+   <div class="lleft">
+    <div class="drop"><span>把 .dem 拖到这里</span><button class="btn sec" id="openBtn">打开…</button></div>
+    <div class="lbl">最近打开</div>
+    <div class="rec" id="recent"></div>
+   </div>
+   <div class="lright">
+    <div class="lbl" id="selMap">koth_bagel_rc13</div>
+    <dl class="dl" id="selInfo"></dl>
+    <div id="stIdle"><div style="display:flex;gap:8px;margin-top:auto"><button class="btn pri" id="anBtn" style="flex:1">分析</button><button class="btn sec" id="watchRaw">直接观看</button></div>
+     <p style="font-size:13px;color:var(--page-mu);line-height:1.5;margin:12px 0 0">分析会读一遍整份录像，生成异常帧列表、事件时间轴和对局统计。结果存到本机缓存里，同一个文件下次打开不用再分析。</p></div>
+    <div id="stRun" class="hidden"><div class="lbl">正在分析</div><div class="bar2"><i id="pbar"></i></div><div class="ph" id="phases"></div></div>
+    <div id="stDone" class="hidden">
+     <div class="integ">✓ 未见剪辑痕迹 · tick 与服务器时钟连续</div>
+     <div class="big3"><div><b class="bad">20</b><small>异常帧 · 卡顿 9 / 瞬移 5 / 急转 6</small></div><div><b>168</b><small>击杀 · 5 局</small></div><div><b>12</b><small>Uber</small></div></div>
+     <button class="btn pri big" id="watchBtn">观看 demo</button>
+     <p style="font-size:12px;color:var(--page-mu);margin:8px 0 0;line-height:1.5">渲染类异常（模型缺失、黑帧）只有画出来才知道，观看时会继续往列表里加。</p>
+    </div>
+   </div>
+  </div>
+  <div class="lft"><span>TF2 目录 <span class="ok">✓</span> D:/SteamLibrary/…/Team Fortress 2/tf</span><span>字体 <span class="ok">✓</span> tf2build · tf2secondary（从 TF2 目录读取）</span></div>
+ </div>
+</div></div>
+<div class="notes">
+ <div><h3>流程照搬参考软件：打开 → 分析 → 结果 → 观看</h3><p>wombo14 的 demo analyser 也是先分析、列出结果，再从结果打开 3D 播放器，从播放器还能退回分析页。我们只借这个流程，界面和代码都不照搬：它是 Rust 写的作弊检测工具，我们是 C++ 播放器。</p></div>
+ <div><h3>“最近打开”直接读现有的 ui.ini</h3><p>产品已经在 <code>ui.ini</code> 里存了 <code>recentDemo0..7</code>。这里只多存一项“分析过没有”，用文件的 sha256 当键，所以文件改名、挪了位置也认得出来。拖进来的文件直接开始分析。</p></div>
+ <div><h3>完整性检查：录像有没有被剪过</h3><p>三项：头部写的 tick 数和实际读到的是否一致；demo tick 有没有倒退；服务器 tick 有没有跳过一大截。正常卡顿时两个时钟一起停一起走，剪辑会让它们对不上，所以能把卡顿和剪辑分开。</p></div>
+</div>
+</section>
+
+<!-- ================= WORKSPACE ================= -->
+<section class="view" id="v2">
+<div class="ctl"><button data-k="click">点画面（接管鼠标）</button><button data-k=" ">空格</button><button data-k="L">左键</button><button data-k="R">右键</button><button data-k="Escape">Esc</button><button data-k="F11">F11</button><button data-k="PageDown">PgDn 下一个异常</button><span id="ctlState">鼠标：未接管</span></div>
+<div class="stage" data-w="1904" data-h="1041" tabindex="0" id="st2"><div class="cv" style="width:1904px;height:1041px">
+ <div class="ws" id="ws">
+  <div class="tb"><div class="bk" id="backBtn">‹ 返回</div><span class="mi">文件</span><span class="mi">播放</span><span class="mi">视图</span><span class="mi">镜头</span><span class="mi">特效</span><span class="mi">工具</span><span class="dn">koth_bagel_rc13.dem · SourceTV · 30:00 · 已分析</span></div>
+  <div class="vpw" id="vp">
+   <div class="scene" id="scene"><i style="left:110px;top:250px;width:290px;height:330px"></i><i style="left:960px;top:300px;width:420px;height:200px"></i><i style="left:1150px;top:200px;width:120px;height:140px"></i></div>
+   <div class="xh"></div><div class="tp3"></div>
+   <div class="score"><div class="tn l">Quarry Unit</div><div class="s b">1</div><div class="c" id="clk">4:07<small>第 3 局</small></div><div class="s r">1</div><div class="tn r">Harbor Lights</div></div>
+   <div class="hint idle" id="hint">点击画面开始操作</div>
+   <div class="toast" id="toast"></div>
+   <div class="fsHint">Esc 或 F11 退出全屏</div>
+  </div>
+  <div class="pn">
+   <div class="ph2"><span class="lbl">玩家</span><span>点名字跟随</span></div>
+   <div class="th r"><span>RED · Harbor Lights</span><span>1</span></div><div id="pR"></div>
+   <div class="th b"><span>BLU · Quarry Unit</span><span>1</span></div><div id="pB"></div>
+   <div class="sep"></div>
+   <div class="ph2"><span class="lbl" style="color:var(--page-bad)">异常帧 <span id="acount" style="font-family:var(--page-sec)">23</span></span><span>点一条跳到前 3 秒</span></div>
+   <div class="chips" id="chips"></div>
+   <div class="al" id="alist"></div>
+   <div class="adet" id="adet">PgDn / PgUp 跳到下一个 / 上一个异常</div>
+  </div>
+  <div class="bt">
+   <div class="r1">
+    <div class="pb" id="pbtn"></div>
+    <div class="sg" id="spd"><span>¼</span><span>½</span><span class="on">1×</span><span>2×</span><span>4×</span><span>8×</span></div>
+    <div class="tt" id="tt">15:12 <small>/ 30:00 · tick 60,845</small></div>
+    <div style="flex:1"></div>
+    <div class="sg" id="camSeg"><span class="on">第一人称</span><span>第三人称</span><span>自由</span></div>
+   </div>
+   <div class="trk">
+    <div class="lb">时间轴</div><div class="tl" id="tl"></div>
+    <div class="lb bad">异常</div><div class="at" id="at"></div>
+   </div>
+  </div>
+  <div class="stb"><span class="hi" id="sTick">tick 60,845 / 120,000</span><span>server 60,845</span><span>66.7 tick/s</span><span class="hi" id="sCam">第一人称 · Kestrel</span><span id="sMouse">鼠标 未接管</span><span>帧 7.1 ms</span><span>就绪</span></div>
+ </div>
+</div></div>
+<div class="notes">
+ <div><h3>画面里只剩比分和队名</h3><p>左下角的血量和 Uber 框去掉了，小地图和提示文字也去掉了，玩家信息只放在右侧面板。画面里唯一的叠加层是顶部比分条。准星属于游戏画面，第一人称时保留。只有鼠标悬停、还没接管时才会出现“点击画面开始操作”，截帧时不画。</p></div>
+ <div><h3>异常帧单独一条红色轨道，放在时间轴下面</h3><p>实心红条是分析时找到的：卡顿、瞬移、急转。空心红框是观看时发现的渲染问题。点轨道上的标记，或者点右侧列表里的一条，都跳到这个 tick 前 3 秒，并切到相关玩家的视角。</p></div>
+ <div><h3>点一下画面才接管鼠标，这一下不算“下一个玩家”</h3><p>接管后的按键和全屏完全一样。Esc 只释放鼠标、留在工作区；全屏时按 Esc 或 F11，都是退出全屏并释放鼠标。窗口失去焦点（比如 Alt+Tab）时自动释放鼠标。</p></div>
+</div>
+<div class="keys"><table>
+ <tr><td>点画面</td><td>接管鼠标，光标隐藏并锁在画面里。只接管，不切玩家</td></tr>
+ <tr><td><kbd>Space</kbd> / 双击 <kbd>Space</kbd></td><td>第一人称 ⇄ 第三人称；双击切自由视角，自由视角下单击回到第一人称（I1 已实现）</td></tr>
+ <tr><td>左键 / 右键（已接管）</td><td>下一个 / 上一个玩家，跳过已死亡的；自由视角下改为转动视角</td></tr>
+ <tr><td><kbd>Esc</kbd></td><td>全屏时退出全屏；窗口模式下释放鼠标</td></tr>
+ <tr><td><kbd>F11</kbd></td><td>进入 / 退出全屏。<b>原来的“重置视角”从 F11 挪到 <kbd>Home</kbd></b>，<kbd>Alt</kbd>+<kbd>Enter</kbd> 保留为全屏的别名</td></tr>
+ <tr><td><kbd>PgDn</kbd> / <kbd>PgUp</kbd></td><td>下一个 / 上一个异常帧</td></tr>
+</table></div>
+</section>
+
+<script>
+/* ---------- scaling & tabs ---------- */
+function fit(){document.querySelectorAll(".view.act .stage").forEach(st=>{const w=+st.dataset.w,h=+st.dataset.h,s=st.clientWidth/w;st.style.height=(h*s)+"px";st.firstElementChild.style.transform=`scale(${s})`;});}
+function showTab(id){document.querySelectorAll(".tabs button").forEach(x=>x.setAttribute("aria-selected",x.dataset.v===id));document.querySelectorAll(".view").forEach(v=>v.classList.toggle("act",v.id===id));fit();if(id==="v2")document.getElementById("st2").focus();}
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.v));
+window.addEventListener("resize",fit);fit();
+/* ---------- launcher ---------- */
+const REC=[["koth_bagel_rc13","SourceTV · 30:00 · 11-01","已分析",1],["pl_upward_f12","SourceTV · 10-30","未分析",0],["cp_process_f12","POV · autorecord_2026-09-03","未分析",0],["cp_sunshine","SourceTV · SUNSHINE.dem","未分析",0],["cp_snakewater_final1","POV · 08-17","未分析",0]];
+const INFO={"koth_bagel_rc13":[["录制","SourceTV"],["时长","30:00 · 120,000 tick"],["玩家","12（6 对 6）"],["文件","koth_bagel_rc13.dem"]]};
+let sel=0;
+function drawRec(){document.getElementById("recent").innerHTML=REC.map((r,i)=>`<div class="ri${i===sel?" sel":""}" data-i="${i}"><div class="mp"><b>${r[0]}</b><small>${r[1]}</small></div><div class="stt${r[3]?" ok":""}">${r[3]?"✓ ":""}${r[2]}</div></div>`).join("");
+ document.querySelectorAll(".ri").forEach(e=>e.onclick=()=>{sel=+e.dataset.i;drawRec();setSel();});}
+function setSel(){const r=REC[sel];document.getElementById("selMap").textContent=r[0];const inf=INFO[r[0]]||[["录制",r[1].split(" · ")[0]],["时长","分析后显示"],["玩家","分析后显示"],["文件",r[1].split(" · ")[1]||"—"]];document.getElementById("selInfo").innerHTML=inf.map(x=>`<dt>${x[0]}</dt><dd>${x[1]}</dd>`).join("");
+ ["stIdle","stRun","stDone"].forEach(id=>document.getElementById(id).classList.add("hidden"));document.getElementById(r[3]?"stDone":"stIdle").classList.remove("hidden");}
+drawRec();setSel();
+const PH=["读文件头","解析数据包 · 120,000 tick","建事件表 · 击杀 168 · Uber 12","完整性检查","异常检测 · 卡顿 / 瞬移 / 急转","对局统计"];
+document.getElementById("anBtn").onclick=()=>{document.getElementById("stIdle").classList.add("hidden");document.getElementById("stRun").classList.remove("hidden");let k=0;const ph=document.getElementById("phases"),pb=document.getElementById("pbar");
+ const step=()=>{ph.innerHTML=PH.map((p,i)=>`<div class="${i<k?"d":"n"}">${p}</div>`).join("");pb.style.width=(k/PH.length*100)+"%";if(k<PH.length){k++;setTimeout(step,330);}else setTimeout(()=>{REC[sel][2]="已分析";REC[sel][3]=1;drawRec();document.getElementById("stRun").classList.add("hidden");document.getElementById("stDone").classList.remove("hidden");},300);};step();};
+document.getElementById("watchBtn").onclick=()=>showTab("v2");
+document.getElementById("watchRaw").onclick=()=>showTab("v2");
+document.getElementById("openBtn").onclick=()=>{};
+document.getElementById("backBtn").onclick=()=>showTab("v1");
+/* ---------- workspace data ---------- */
+const TPS=66.6667,TOTAL=120000;
+const RED=[["MED","Kestrel",150,150,"Ü100"],["SCT","Tamsin",90,125],["SOL","Brannock",232,200],["DEM","Quill",101,175],["SCT","Pike",0,125,"7s"],["SOL","Ivo",72,200]];
+const BLU=[["MED","Harrow",150,150,"Ü64"],["SOL","Lark",130,200],["SCT","Oslo",0,125,"4s"],["DEM","Vey",175,175],["SCT","Rook",125,125],["SOL","Ember",80,200]];
+const ALL=[...RED.map(p=>[...p,"r"]),...BLU.map(p=>[...p,"b"])];
+const AN=[[3120,"lag","","服务器 tick 跳了 14（约 210 ms），两个时钟一起停"],[9876,"snap","Oslo","1 tick 内视角转了 112°，之后 6 tick 不动"],[14502,"tp","Lark","1 tick 移动 842 单位，期间没有重生或传送"],[18342,"lag","","跳 9 tick"],[22710,"rn","Vey","模型没找到，用了兵种默认模型（观看时发现）"],[27415,"snap","Rook","转 96°，停 4 tick"],[31008,"lag","","跳 22 tick（约 330 ms）"],[36654,"tp","Pike","移动 615 单位"],[41290,"lag","","跳 11 tick"],[44871,"snap","Oslo","转 134°，停 8 tick"],[48230,"rn","","整帧没画出世界（黑帧，观看时发现）"],[52906,"lag","","跳 9 tick"],[57718,"tp","Ember","移动 1,204 单位"],[60512,"snap","Tamsin","转 88°，停 3 tick"],[63390,"lag","","跳 16 tick"],[69044,"snap","Oslo","转 121°，停 5 tick"],[73881,"lag","","跳 10 tick"],[78102,"tp","Lark","移动 733 单位"],[84655,"rn","Kestrel","动画序列越界，退回参考姿势（观看时发现）"],[90120,"lag","","跳 12 tick"],[96377,"snap","Brannock","转 92°，停 3 tick"],[103540,"lag","","跳 9 tick"],[111260,"tp","Quill","移动 688 单位"]];
+const TN={lag:"卡顿",tp:"瞬移",snap:"急转",rn:"渲染"};
+let tick=60845,follow="Kestrel",cam=0,captured=false,fs=false,filter="all",curA=-1,playing=true;
+const fmt=t=>{const s=Math.floor(t/TPS);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");};
+/* players */
+function hp(p){if(p[4]&&p[4][0]==="Ü")return p[4];if(p[2]<=0)return p[4];const c=p[2]>p[3]?"ov":(p[2]<p[3]/2?"lo":"");return c?`<span class="${c}">${p[2]}</span>`:p[2];}
+function drawPlayers(){const row=(p,t)=>{const d=p[2]<=0,w=d?0:Math.min(100,p[2]/p[3]*100);return `<div class="pr ${t}${d?" dead":""}${p[1]===follow?" sel":""}" data-n="${p[1]}"><div class="br" style="width:${w}%"></div><div class="cl">${p[0]}</div><div class="nm">${p[1]}</div><div class="hp">${hp(p)}</div></div>`;};
+ document.getElementById("pR").innerHTML=RED.map(p=>row(p,"r")).join("");document.getElementById("pB").innerHTML=BLU.map(p=>row(p,"b")).join("");
+ document.querySelectorAll(".pr").forEach(e=>e.onclick=()=>{if(e.classList.contains("dead"))return;follow=e.dataset.n;if(cam===2)cam=0;upd();});}
+/* timeline */
+function rng(s){return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
+function drawTL(){const r=rng(7);let h='<div class="base"></div><div class="done" id="done"></div>';
+ const rounds=[[0,401,"r"],[401,893,"b"],[893,1248,"r"],[1248,1525,"b"],[1525,1763,"r"]];
+ rounds.forEach((x,i)=>{if(i===2)return;h+=`<div class="rd" style="left:${x[0]/18}%;width:${(x[1]-x[0])/18-.2}%;background:${x[2]==="r"?"#BD3B3B":"#5B7A8C"}"></div>`;});
+ for(let i=0;i<168;i++)h+=`<div class="k" style="left:${(r()*100).toFixed(2)}%"></div>`;
+ [6,14,22,31,47,58].forEach(x=>h+=`<div class="ub" style="left:${x}%;background:#BD3B3B"></div>`);[9,19,36,44,63,79].forEach(x=>h+=`<div class="ub" style="left:${x}%;background:#5B7A8C"></div>`);
+ [12,38,46.2].forEach(x=>h+=`<div class="bm" style="left:${x}%" title="书签"></div>`);
+ h+='<div class="phd" id="phd"></div>';document.getElementById("tl").innerHTML=h;
+ document.getElementById("tl").onclick=e=>{const b=e.currentTarget.getBoundingClientRect();tick=Math.round((e.clientX-b.left)/b.width*TOTAL);curA=-1;upd();};}
+function drawAT(){document.getElementById("at").innerHTML=AN.map((a,i)=>`<i class="${a[1]==="rn"?"rn":""}${i===curA?" cur":""}" style="left:${a[0]/TOTAL*100}%" data-i="${i}" title="${TN[a[1]]} · tick ${a[0].toLocaleString("en-US")}"></i>`).join("");
+ document.querySelectorAll("#at i").forEach(e=>e.onclick=ev=>{ev.stopPropagation();jumpA(+e.dataset.i);});}
+/* anomaly list */
+function drawChips(){const c={all:AN.length};AN.forEach(a=>c[a[1]]=(c[a[1]]||0)+1);const keys=["all","lag","tp","snap","rn"];
+ document.getElementById("chips").innerHTML=keys.map(k=>`<button class="${k===filter?"on":""}" data-f="${k}">${k==="all"?"全部":TN[k]} ${c[k]||0}</button>`).join("");
+ document.querySelectorAll("#chips button").forEach(b=>b.onclick=()=>{filter=b.dataset.f;drawChips();drawList();});}
+function drawList(){document.getElementById("alist").innerHTML=AN.map((a,i)=>[a,i]).filter(x=>filter==="all"||x[0][1]===filter).map(([a,i])=>`<div class="ar${a[1]==="rn"?" rn":""}${i===curA?" cur":""}" data-i="${i}"><div class="dt"></div><div class="tk">${a[0].toLocaleString("en-US")}</div><div class="tm">${fmt(a[0])}</div><div class="ds"><b>${TN[a[1]]}</b>${a[2]?" · "+a[2]:""}</div></div>`).join("");
+ document.querySelectorAll(".ar").forEach(e=>e.onclick=()=>jumpA(+e.dataset.i));}
+function jumpA(i){curA=i;const a=AN[i];tick=Math.max(0,a[0]-200);if(a[2]){follow=a[2];if(cam===2)cam=0;}
+ document.getElementById("adet").innerHTML=`<b>#${i+1} ${TN[a[1]]}</b> · tick ${a[0].toLocaleString("en-US")} · ${fmt(a[0])}${a[2]?" · "+a[2]:""}<br>${a[3]}`;
+ toast(`跳到异常 #${i+1} 前 3 秒${a[2]?" · 跟随 "+a[2]:""}`);upd();const el=document.querySelector(`.ar[data-i="${i}"]`);if(el)el.scrollIntoView({block:"nearest"});}
+function nextA(d){const list=AN.map((a,i)=>[a[0],i]);let j;if(d>0){j=list.find(x=>x[0]>tick+200);}else{j=[...list].reverse().find(x=>x[0]<tick+200-1);}if(j)jumpA(j[1]);}
+/* camera & mouse */
+let tTimer=null;function toast(t){const e=document.getElementById("toast");e.textContent=t;e.classList.add("on");clearTimeout(tTimer);tTimer=setTimeout(()=>e.classList.remove("on"),1500);}
+const alive=()=>ALL.filter(p=>p[2]>0).map(p=>p[1]);
+function switchP(d){if(cam===2){toast("自由视角下左右键用来转视角");return;}const a=alive();let i=a.indexOf(follow);i=(i+d+a.length)%a.length;follow=a[i];upd();}
+let lastSpace=0,spaceT=null;
+function space(){const now=Date.now();if(now-lastSpace<300){clearTimeout(spaceT);lastSpace=0;cam=2;toast("自由视角 · F9 自由飞行 · 空格回第一人称");upd();return;}
+ lastSpace=now;spaceT=setTimeout(()=>{cam=cam===2?0:(cam===0?1:0);upd();},300);}
+function capture(on){captured=on;document.getElementById("ws").classList.toggle("cap1",on);document.getElementById("hint").classList.toggle("idle",!on);if(on)toast("已接管鼠标 · Esc 释放");upd();}
+function setFs(on){fs=on;const w=document.getElementById("ws");w.classList.toggle("fs",on);if(on){capture(true);const h=w.querySelector(".fsHint");h.style.animation="none";void h.offsetWidth;h.style.animation="";}else{capture(false);}}
+function key(k){if(k==="F11"){setFs(!fs);return;}
+ if(k==="Escape"){if(fs)setFs(false);else if(captured)capture(false);return;}
+ if(k==="PageDown"){nextA(1);return;}if(k==="PageUp"){nextA(-1);return;}
+ if(!captured){if(k==="click"){capture(true);}else toast("先点一下画面接管鼠标");return;}
+ if(k===" ")space();else if(k==="L")switchP(1);else if(k==="R")switchP(-1);}
+document.querySelectorAll(".ctl button[data-k]").forEach(b=>b.onclick=()=>{key(b.dataset.k);document.getElementById("st2").focus();});
+const vp=document.getElementById("vp");
+vp.addEventListener("mousedown",e=>{e.preventDefault();document.getElementById("st2").focus();if(!captured){if(e.button===0)capture(true);return;}if(e.button===0)key("L");else if(e.button===2)key("R");});
+vp.addEventListener("contextmenu",e=>e.preventDefault());
+document.addEventListener("keydown",e=>{if(!document.getElementById("v2").classList.contains("act"))return;const m={" ":" ","Escape":"Escape","F11":"F11","PageDown":"PageDown","PageUp":"PageUp","Home":"Home"};if(m[e.key]){e.preventDefault();if(e.key==="Home"){toast("重置视角（原 F11）");return;}key(m[e.key]);}});
+document.getElementById("camSeg").querySelectorAll("span").forEach((s,i)=>s.onclick=()=>{cam=i;upd();});
+document.getElementById("spd").querySelectorAll("span").forEach(s=>s.onclick=()=>{document.querySelectorAll("#spd span").forEach(x=>x.classList.toggle("on",x===s));});
+document.getElementById("pbtn").onclick=()=>{playing=!playing;upd();};
+/* render state */
+function upd(){const pct=tick/TOTAL*100;document.getElementById("done").style.width=pct+"%";document.getElementById("phd").style.left=pct+"%";
+ document.getElementById("tt").innerHTML=`${fmt(tick)} <small>/ 30:00 · tick ${tick.toLocaleString("en-US")}</small>`;
+ document.getElementById("sTick").textContent=`tick ${tick.toLocaleString("en-US")} / 120,000`;
+ const cn=["第一人称","第三人称","自由视角"][cam];document.getElementById("sCam").textContent=cam===2?cn:`${cn} · ${follow}`;
+ document.querySelectorAll("#camSeg span").forEach((s,i)=>s.classList.toggle("on",i===cam));
+ document.getElementById("sMouse").textContent=captured?"鼠标 已接管 · Esc 释放":"鼠标 未接管";
+ document.getElementById("ctlState").textContent=(captured?"鼠标：已接管":"鼠标：未接管")+(fs?" · 全屏":"")+" · "+(cam===2?cn:cn+" · "+follow);
+ const sc=document.getElementById("scene"),idx=Math.max(0,ALL.findIndex(p=>p[1]===follow));sc.style.transform=cam===2?"translate(-120px,40px) scale(1.08)":`translateX(${(idx%6-2.5)*60}px)`;
+ vp.classList.toggle("cam3",cam===1);vp.classList.toggle("camF",cam===2);
+ document.getElementById("pbtn").classList.toggle("play",!playing);
+ const rt=Math.max(0,Math.floor((1248*TPS-tick)/TPS));document.getElementById("clk").innerHTML=`${Math.floor(rt/60)}:${String(rt%60).padStart(2,"0")}<small>第 3 局</small>`;
+ drawPlayers();drawAT();drawList();}
+drawTL();drawChips();upd();
+</script>
+</body></html>
