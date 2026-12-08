@@ -21876,6 +21876,8 @@ bool outlineVertexExtent = false;
           const unsigned fxParts = tf2::native::main_internal::g_cliGameplayFxParts;
           std::size_t fxUberTinted = 0;
           std::size_t fxCritTinted = 0;
+          const double cloakTime = g_playback.tickRate > 0.0
+            ? resolvedSceneTick / g_playback.tickRate : -1.0;
           for (auto& fxDraw : draws) {
             if (fxDraw.entityIndex < 0) continue;
             const tf2::native::FxPlayer* fxPlayer = g_gameplayFxReading.player(fxDraw.entityIndex);
@@ -21888,6 +21890,16 @@ bool outlineVertexExtent = false;
               fxOwned = fxPlayer != nullptr;
             }
             if (fxPlayer == nullptr) continue;
+            if ((fxParts & tf2::native::main_internal::kGameplayFxPartCloak) != 0u
+                && cloakTime >= 0.0 && !idPassWithholdsProps) {
+              const float invis = tf2::native::spyCloakInvisibility(*fxPlayer, cloakTime);
+              // Source observer visibility cap (tf_teammate_max_invis).
+              fxDraw.cloakOpacity = 1.0f - (std::min)(invis, 0.95f);
+              if (invis > 0.0f) {
+                traceFmt("cloak: world tick=%d owner=%d draw=%d opacity=%.4f",
+                  resolvedSceneTick, fxPlayer->entity, fxDraw.entityIndex, fxDraw.cloakOpacity);
+              }
+            }
             if ((fxParts & tf2::native::main_internal::kGameplayFxPartUber) != 0u) {
               const tf2::native::FxTint fxTint = tf2::native::uberBodyTint(*fxPlayer, g_gameplayFxReading.tick);
               if (fxTint.active) {
@@ -22926,6 +22938,23 @@ bool outlineVertexExtent = false;
             static_cast<double>(poseExtent.maxDisplacement),
             poseExtent.posedValid ? 1 : 0,
             poseExtent.reason.empty() ? "-" : poseExtent.reason.c_str());
+        }
+        if (tf2::native::main_internal::g_cliGameplayFx && g_gameplayFxReadingValid
+            && (tf2::native::main_internal::g_cliGameplayFxParts
+                & tf2::native::main_internal::kGameplayFxPartCloak) != 0u
+            && sceneTickResolved && g_playback.tickRate > 0.0) {
+          const int owner = useObservedViewModel ? observedPlayer : animationInput.ownerEntity;
+          if (const auto* player = g_gameplayFxReading.player(owner); player && player->spy) {
+            const float invis = tf2::native::spyCloakInvisibility(*player,
+              resolvedSceneTick / g_playback.tickRate);
+            const bool blink = (player->cond[0] & (1u << tf2::native::kFxCondStealthedBlink)) != 0u;
+            state.cloakOpacity = 1.0f - tf2::native::spyViewModelInvisibility(invis, blink);
+            weaponDrawState.cloakOpacity = state.cloakOpacity;
+            if (state.cloakOpacity < 1.0f) {
+              traceFmt("cloak: viewmodel tick=%d owner=%d opacity=%.4f",
+                resolvedSceneTick, owner, state.cloakOpacity);
+            }
+          }
         }
         renderer.setViewModelState(state);
         // The second draw request's state, set in the same breath as the arms'

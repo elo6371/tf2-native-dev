@@ -538,7 +538,9 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     sampled = lerp(sampled, (g7TileWrap ? blendTexture.SampleGrad(sampler0, g7Uv, g7Ddx, g7Ddy) : blendTexture.Sample(sampler0, uv)).rgb, blendWeight);
   }
   float lightmapFactor = max(lightmapFeatures.x, 0.0);
-  float3 albedo = lerp(colour.rgb, sampled * colour.rgb, colour.a);
+  const bool cloaked = materialProxyFlags.z > 0.5;
+  const float cloakOpacity = cloaked ? colour.a : 1.0;
+  float3 albedo = lerp(colour.rgb, sampled * colour.rgb, cloaked ? 1.0 : colour.a);
   // N06 probe 6/7 (forensic, 2026-11-18): one vector per arm, so no reading can
   // be attributed to the wrong channel. View 16 is the vertex colour the albedo is
   // lerped from plus the blend weight; 17 is the albedo next to the sample, the
@@ -593,9 +595,9 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     }
     if ((featureMask & 16u) != 0u && sampledTexel.a < alphaTestReference) discard;
     const bool alphaBlend = (featureMask & (8u | 64u)) != 0u;
-    return float4(unlitColour, alphaBlend ? unlitAlpha : 1.0);
+    return float4(unlitColour, cloakOpacity * (alphaBlend ? unlitAlpha : 1.0));
   }
-  if ((featureMask & 1024u) != 0u) {
+  if (!cloaked && (featureMask & 1024u) != 0u) {
     return float4(lerp(float3(0.5, 0.5, 0.5), saturate(sampled * colour.rgb),
       saturate(sampledTexel.a * colour.a)), 1.0);
   }
@@ -919,7 +921,7 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
   // blended sub-batch with SrcAlpha/InvSrcAlpha and depth writes off. Every
   // vertex without bit 8 keeps 1.0, so the opaque frame is unchanged.
   if ((featureMask & 16u) != 0u && sampledTexel.a < alphaTestReference) discard;
-  const float outputAlpha = (featureMask & 8u) != 0u ? sampledTexel.a : 1.0f;
+  const float outputAlpha = cloakOpacity * ((featureMask & 8u) != 0u ? sampledTexel.a : 1.0f);
   // T101: environment fog, on bit 32 (32/64/128 were free) AND on the constant
   // itself. The vertex bit says "this surface is in the fogged set"; the
   // constant's w says the pass is fogged at all. Both are required so a stale

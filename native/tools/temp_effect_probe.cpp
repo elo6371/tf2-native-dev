@@ -87,6 +87,37 @@ bool sameList(const GameplayFxDrawList& a, const GameplayFxDrawList& b) {
   return true;
 }
 
+bool spyCloakSelfTest(const DemoNetworkSummary& summary) {
+  std::vector<EntityState> states(2);
+  addPlayer(states, 1, kFxTeamRed, 0.0f, 0.0f, 0.0f, -1);
+  auto& props = states[1].properties;
+  props["DT_TFPlayerClassShared.m_iClass"] = intValue(8);
+  auto& legacy = props["DT_TFPlayerConditionListExclusive._condition_bits"];
+  auto& conditions = props["DT_TFPlayerShared.m_nPlayerCond"];
+  auto& deadline = props["DT_TFPlayerShared.m_flInvisChangeCompleteTime"];
+  const auto sample = [&](double seconds) {
+    const auto reading = readGameplayFx(states, summary, 1000, FxUberSource::Both);
+    const auto* spy = reading.player(1);
+    return spy ? spyCloakInvisibility(*spy, seconds) : -1.0f;
+  };
+  legacy = intValue(1 << 4);
+  conditions = intValue(0);
+  deadline = floatValue(16.0f);
+  const bool entering = sample(15.0) == 0.0f && sample(15.5) == 0.5f && sample(16.0) == 1.0f;
+  legacy = intValue(0);
+  conditions = intValue((1 << 4) | (1 << 9));
+  const bool blink = std::fabs(sample(16.0) - 0.85f) < 0.001f;
+  conditions = intValue(0);
+  deadline = floatValue(18.0f);
+  const bool exiting = sample(16.0) == 1.0f && sample(17.0) == 0.5f && sample(18.0) == 0.0f;
+  deadline = floatValue(0.0f);
+  conditions = intValue(1 << 9);
+  return entering && blink && exiting && sample(18.0) == 0.0f
+    && spyViewModelInvisibility(0.0f, false) == 0.0f
+    && spyViewModelInvisibility(1.0f, false) == 0.5f
+    && spyViewModelInvisibility(0.85f, true) == 0.3f;
+}
+
 int runGameplayFxSelfTest() {
   DemoNetworkSummary summary;
   summary.serverClassNames = {"CTFPlayer", "CWeaponMedigun", "CTFFlameThrower"};
@@ -168,7 +199,8 @@ int runGameplayFxSelfTest() {
     && medigunChargeKindForItem(29) == MedigunChargeKind::Uber
     && medigunChargeKindForItem(-1) == MedigunChargeKind::Uber;
 
-  const bool pass = readOk && uberOk && listOk && deterministic && animated && partsOk && sourceOk
+  const bool cloakOk = spyCloakSelfTest(summary);
+  const bool pass = cloakOk && readOk && uberOk && listOk && deterministic && animated && partsOk && sourceOk
     && tintOk && handleOk && kindOk;
   std::cout << "gameplay_fx_selftest read=" << (readOk ? 1 : 0)
             << " uber=" << (uberOk ? 1 : 0)
@@ -183,6 +215,7 @@ int runGameplayFxSelfTest() {
             << " tint=" << (tintOk ? 1 : 0)
             << " handle=" << (handleOk ? 1 : 0)
             << " kind=" << (kindOk ? 1 : 0)
+            << " cloak=" << (cloakOk ? 1 : 0)
             << " status=" << (pass ? "pass" : "fail") << "\n";
   return pass ? 0 : 1;
 }

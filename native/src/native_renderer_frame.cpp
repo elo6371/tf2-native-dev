@@ -2257,8 +2257,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       }
       context_->RSSetState(range.noCull ? worldNoCullRasterizerState_.Get() : rasterizerState_.Get());
       ID3D11BlendState* materialBlend = range.translucent ? worldAlphaBlendState_.Get() : nullptr;
-      if ((range.materialFlags & 64u) != 0u) materialBlend = mapAdditiveBlendState_.Get();
-      if ((range.materialFlags & 1024u) != 0u) materialBlend = (range.materialFlags & 2048u) != 0u
+      if (!range.cloaked && (range.materialFlags & 64u) != 0u) materialBlend = mapAdditiveBlendState_.Get();
+      if (!range.cloaked && (range.materialFlags & 1024u) != 0u) materialBlend = (range.materialFlags & 2048u) != 0u
         ? mapModulate2xBlendState_.Get() : mapModulateBlendState_.Get();
       context_->OMSetBlendState(materialBlend, nullptr, 0xffffffffu);
       context_->OMSetDepthStencilState(range.translucent ? worldBlendedDepthStencilState_.Get() : depthStencilState_.Get(), 0);
@@ -2274,7 +2274,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         range.proxyColor, range.proxyColor, 1.0f);
       proxyConstants.flags = DirectX::XMFLOAT4(
         range.proxy.textureScroll ? 1.0f : 0.0f,
-        range.proxy.sineColor ? 1.0f : 0.0f, 0.0f, 0.0f);
+        range.proxy.sineColor ? 1.0f : 0.0f, range.cloaked ? 1.0f : 0.0f, 0.0f);
       context_->UpdateSubresource(worldMaterialProxyConstants_.Get(), 0, nullptr,
         &proxyConstants, 0, 0);
       auto* proxyBuffer = worldMaterialProxyConstants_.Get();

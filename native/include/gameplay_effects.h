@@ -69,6 +69,8 @@ constexpr std::int32_t kFxTeamBlue = 3;
 // variant. The demo-visibility reader already uses the same index
 // (native/src/demo_header_entity.cpp:739 constexpr kZoomed = 1 << 1).
 constexpr std::uint32_t kFxCondZoomed = 1;
+constexpr std::uint32_t kFxCondStealthed = 4;
+constexpr std::uint32_t kFxCondStealthedBlink = 9;
 constexpr std::uint32_t kFxCondInvulnerable = 5;
 constexpr std::uint32_t kFxCondInvulnerableWearingOff = 8;
 constexpr std::uint32_t kFxCondCritBoosted = 11;
@@ -96,6 +98,8 @@ struct FxPlayer {
   // reports AC_STATE_STARTFIRING; never derived from any other weapon, which
   // is what keeps every non-Heavy body unchanged.
   bool minigunWindup = false;
+  bool spy = false;
+  float cloakEndsAt = 0.0f;
   bool hasCond = false;
   std::uint32_t cond[4] = {0u, 0u, 0u, 0u};  // bits 0..127
 
@@ -112,6 +116,10 @@ struct FxPlayer {
   bool critFromMedigun = false;
   bool critFromCond = false;
 };
+
+// Source tf_player_shared.cpp: InvisibilityThink, and tf_viewmodel.cpp: vm_invis.
+float spyCloakInvisibility(const FxPlayer& player, double serverSeconds);
+float spyViewModelInvisibility(float invisibility, bool blink);
 
 struct FxMedigun {
   std::int32_t entity = -1;

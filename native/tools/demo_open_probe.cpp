@@ -2534,7 +2534,7 @@ int wmain(int argc, wchar_t** argv) {
               + " on=" + ((edge.rose & kZoomed) != 0u ? "1" : "0") + '\n';
           }
           // TF_COND_STEALTHED follows DISGUISED in Source's ETFCond (bit 4).
-          constexpr std::uint32_t kStealthed = 1u << 4;
+          constexpr std::uint32_t kStealthed = 1u << tf2::native::kFxCondStealthed;
           if (edge.word == 0 && ((edge.rose | edge.fell) & kStealthed) != 0u) {
             tempDumpText += "fx-cloak tick=" + std::to_string(edge.tick)
               + " entity=" + std::to_string(edge.entity)

@@ -149,7 +149,7 @@ inline bool g_cliBulletTracer = true;
 // in first person, all read from the recording's entity state
 // (gameplay_effects.h). Off (the default) submits nothing and leaves every frame
 // byte-identical.
-// --gameplay-fx-parts beam,flame,kritz,uber,fp: which of them (default: all).
+// --gameplay-fx-parts beam,flame,kritz,uber,fp,cloak: which of them (default: all).
 // --gameplay-fx-uber-source medigun|cond|both: where "ubered" comes from
 // (default medigun -- the condition-bit numbering is an assumption until
 // demo_open_probe --scan --fx-census confirms it on a recording).
@@ -158,7 +158,8 @@ constexpr unsigned kGameplayFxPartFlame = 2u;
 constexpr unsigned kGameplayFxPartKritz = 4u;
 constexpr unsigned kGameplayFxPartUber = 8u;
 constexpr unsigned kGameplayFxPartFirstPerson = 16u;
-constexpr unsigned kGameplayFxPartAll = 31u;
+constexpr unsigned kGameplayFxPartCloak = 32u;
+constexpr unsigned kGameplayFxPartAll = 63u;
 inline bool g_cliGameplayFx = true;
 inline unsigned g_cliGameplayFxParts = kGameplayFxPartAll;
 inline int g_cliGameplayFxUberSource = 0;
@@ -734,10 +735,11 @@ inline const FlagSpec kFeatureFlagTable[] = {
       else if (part == L"kritz") parts |= kGameplayFxPartKritz;
       else if (part == L"uber") parts |= kGameplayFxPartUber;
       else if (part == L"fp") parts |= kGameplayFxPartFirstPerson;
+      else if (part == L"cloak") parts |= kGameplayFxPartCloak;
       else if (part == L"all") parts |= kGameplayFxPartAll;
       else if (part == L"none") parts |= 0u;
       else {
-        std::fprintf(stderr, "--gameplay-fx-parts: unknown part (expected beam,flame,kritz,uber,fp,all,none)\n");
+        std::fprintf(stderr, "--gameplay-fx-parts: unknown part (expected beam,flame,kritz,uber,fp,cloak,all,none)\n");
         std::fflush(stderr);
         return false;
       }

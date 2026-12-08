@@ -377,6 +377,28 @@ const FxMinigun* GameplayFxReading::minigunForPlayer(std::int32_t playerEntity) 
   return nullptr;
 }
 
+float spyCloakInvisibility(const FxPlayer& player, double serverSeconds) {
+  if (!player.spy || !player.hasCond || !std::isfinite(serverSeconds)) return 0.0f;
+  constexpr std::uint32_t kUrine = 24;
+  constexpr std::uint32_t kStealthedUserBuff = 64;
+  constexpr std::uint32_t kStealthedUserBuffFading = 66;
+  const auto hasCondition = [&](std::uint32_t index) {
+    return (player.cond[index / 32] & (1u << (index % 32))) != 0u;
+  };
+  const bool cloaked = hasCondition(kFxCondStealthed)
+    || hasCondition(kStealthedUserBuff) || hasCondition(kStealthedUserBuffFading);
+  const double remaining = std::max(0.0, player.cloakEndsAt - serverSeconds);
+  const double fraction = cloaked ? 1.0 - remaining : remaining * 0.5;
+  const double scale = hasCondition(kFxCondStealthedBlink) || hasCondition(kUrine) ? 0.85 : 1.0;
+  return static_cast<float>(std::clamp(fraction * scale, 0.0, 1.0));
+}
+
+float spyViewModelInvisibility(float invisibility, bool blink) {
+  if (blink) return 0.3f;
+  if (invisibility < 0.01f) return 0.0f;
+  return 0.22f + (0.5f - 0.22f) * invisibility;
+}
+
 GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
                                  const DemoNetworkSummary& summary,
                                  std::int32_t tick,
@@ -423,6 +445,9 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
         player.hasCond = true;
         player.cond[3] |= static_cast<std::uint32_t>(word & 0xFFFFFFFFll);
       }
+      constexpr std::int64_t kSpyClass = 8;  // TF_CLASS_SPY, tf_shareddefs.h
+      player.spy = transform.playerClass == kSpyClass;
+      if (player.spy) readFloat(state, "m_flInvisChangeCompleteTime", player.cloakEndsAt);
       reading.players.push_back(player);
     } else if (std::strcmp(name, "CWeaponMedigun") == 0) {
       FxMedigun gun;

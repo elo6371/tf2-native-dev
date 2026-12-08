@@ -935,7 +935,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 
 | 项 | 状态 | 卡在哪 |
 |---|---|---|
-| §20b Spy 隐身实现 | 已找到真实 ON 态及上游公式，渲染待实现 | `TF_COND_STEALTHED` 是 bit 4。Pl Upward 实录 92 个 ON 边，可用 entity 18 server tick 18150–18948。Source 参考为 `tf_player_shared.cpp:7655` 隐身渐变、`c_tf_player.cpp:1955` 世界材质代理及 `tf_viewmodel.cpp:394` 第一人称代理。 |
+| §20b Spy 隐身实现 | 半透明实现通过第一、第三人称实录对照，发布门禁待跑 | `TF_COND_STEALTHED` 是 bit 4。Pl Upward 实录 92 个 ON 边，可用 entity 18 server tick 18150–18948。Source 参考为 `tf_player_shared.cpp:7655` 隐身渐变、`c_tf_player.cpp:1955` 世界材质代理及 `tf_viewmodel.cpp:394` 第一人称代理。 |
 | §19.3 windup 可见性 | **已取证：看得见（2026-12-08，task-20，`b3759d99`+`0dfa5e5c`，合入 `aa883a4f`）** | 固定 debug 机位 `--debug-camera 4778.4 -1714.4 102.8 1.9 -32.2`（两臂 276 行 `scene: camera` 逐字相同）、服务端 45600 = 播放 35280、唯一变量 `--gesture-layer`：整帧 860,784 px 里 Δ>0 **5,330**（0.62%）、Δ≥16 **3,971**，**全部落在角色外包矩形 (598,263) 71×135 内**；框角色的固定矩形 (433,130) 400×400 给出 `maxΔ=176 meanΔ=51.31`，矩形外 (0,540) 200×120 **24,000 px 全 0**；同帧 `digest: ent=7` 的 `seq=115`/`cycle=0.134473562` 两臂相同而 `bonesHash` 由 `8ca755d7…` 变 `77e2322b…`。**四处限定**：①抓帧点距首播 291 tick = 第 8 次 restart 的保持段（不是 spoolup 首播）；②语料只有 snakewater 1 个窗口（pl_upward 13 个未取证）；③主证据是 `--player-weapon-attach off` 基线（画面无枪，纯姿态），产品默认外观见报告 §5.5；④`--gameplay-fx` 两臂像素 `maxΔ=0`（`main.cpp:17311-17314` 手势层开着时读数照算，设计如此）。另立一节记 follow 机位下模型与相机相交（不构成可见性证据） |
 | §18.8 3D 天空盒 0 三角形 | 已确诊，未修（2D 天空接缝已单独修复） | 修法 A/B/C 三案在 `S18.8-SKY3D-2026-12-08.md` 第 6 节，推荐 A（改用距离/bbox 判据）；风险是本图仍 0 个且 1587 个位移面 100% 不被 leaffaces 引用（任何 cluster/PVS 功能都会漏 terrain，建议单独立项）。用户可见的梯形缺口另属 2D 路径，本轮 NOT RUN |
 | §18.2 音频衰减 | **已合入 `802ad685`（2026-12-08 14:24，合并后 7 门复核见 §27.1 末段）** | 曲线已换成 `computeSpatialMixSourceLevel`（`audio_timeline.cpp:164-200`，`referenceRadius = 36 * 10^((level-60)/20)`，`gain = min(1/relative, 1)`，**永不硬静音**），soundlevel 9 位已从 `demo_header_sound.cpp:128` 存进 `DecodedSoundEvent.soundLevel`。门禁 `AUDIO-FALLOFF-CHECK=PASS cases=13`；A/B `played=60→77 inaudible=17→0`。**合入前的顾虑**：`verify-audio-content.sh:121-124` 把 cp_well tick 4650 钉成 inaudible，新模型下必然转红 ⇒ task-31 配套改断言；`verify-audio.sh` 的 117/39 漂移已确认 pre-existing（`db81cf59` 上同样），先追来源不重钉 |
@@ -963,3 +963,9 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 
 - 双窗格 BSP 使用两个镜头 PVS 的并集并共用一份索引缓冲。Snakewater tick 14025，簇 2107/2179 保持裁剪，绘制 216,015 个三角形。簇 2107/1677 触发 5% 下限，输出与显式关闭裁剪逐字节一致，绘制 242,361 个三角形。
 - Sunshine 低内存档，940×640 静音双窗格短测中位 57.90 FPS、帧间隔 P95 19.40 ms、私有峰值 744.2 MiB、工作集峰值 522.4 MiB。该短测右窗主要在无 PVS 的轨道视角，双人跟随成本仍待测。静态道具另有独立预算和选取流程，仍只按主镜头选取。
+
+### 27.7 本机复核（2026-12-08）
+
+- Spy 隐身：MSVC Release 构建通过，`temp_effect_probe --gameplay-fx` 的 `cloak=1 status=pass`。Pl Upward 实录 entity 18 的隐身区间为服务端 tick 18150–18948。新增 `--gameplay-fx-parts cloak` 单独选择隐身，默认 `all` 包含隐身。复测播放 tick 7460，`none` 无隐身 trace，`cloak` 在解析到的服务端 tick 18295 为主体和所持物提交 0.05 不透明度。相同固定机位的两张 944×481 抓帧有 20,281 个像素变化，差异包围盒为 [363,78]–[533,402]。第一人称用 koth_bagel_rc11 的 testdemo111.dem 实录，entity 1 隐身区间为服务端 tick 3345–3618。在播放 tick 1490（服务端 3596，取样快照 3543），cloak 档武器和手臂不透明度为 0.5，none 档无隐身调用，两张 944×481 抓帧相差 76,217 个像素。播放 tick 1350 仍读取隐身前的快照，此延迟属于 §19.8 的快照保留问题。
+- 3D 天空盒：Pl Upward 在 `--world-sky-3d on` 下实测 1701 个三角形、2 个批次，抓帧成功。Snakewater 的地图判据改动仍待验证。
+- 蹲姿快照：Snakewater 实测 96 个归档快照，最大间隔 1035 tick。256 个覆盖率样本中 255 个只命中检查点。探针估算归档快照占 1,028,167,270 字节，交互模式的实际落盘成本与 512 档仍待测。

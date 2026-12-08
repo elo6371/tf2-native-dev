@@ -484,6 +484,7 @@ struct EntityModelDrawInstance {
   float angles[3] = {};
   bool hasAngles = false;
   float color[4] = {0.72f, 0.72f, 0.76f, 1.0f};
+  float cloakOpacity = 1.0f;
   // Skinning for this instance. `skinningEnabled` is set only when the caller
   // has a complete, in-range pose for this entity; when it is false the instance
   // is drawn through the bind-pose path exactly as before. `boneOffset` indexes
@@ -601,6 +602,7 @@ struct ViewModelDrawRange {
 
 struct ViewModelDrawState {
   bool useBluSkin = false;
+  float cloakOpacity = 1.0f;
   std::int32_t healingBeamOwner = -1;
   std::array<float, 3> healingMuzzle{};
   bool enabled = false;
@@ -3069,6 +3071,7 @@ private:
     ID3D11ShaderResourceView* textureView = nullptr;
     bool noCull = false;
     bool translucent = false;
+    bool cloaked = false;
     std::uint32_t materialFlags = 0;
     // The material slot this run was built for, carried so the range probe can
     // name the range in the same terms the entity trace uses.

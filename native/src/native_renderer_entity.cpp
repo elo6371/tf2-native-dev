@@ -646,6 +646,7 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     const EntityModelMesh* mesh = nullptr;
     std::uint32_t skinFamily = 0;
     std::uint32_t body = 0;
+    bool cloaked = false;
     // The bucket's own identity string, kept so a range can be named by the same
     // model#family#body key the instance trace uses.
     std::string key;
@@ -656,8 +657,10 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     const EntityModelMesh* mesh = nullptr;
     std::uint32_t skinFamily = 0;
     std::uint32_t body = 0;
+    bool cloaked = false;
     bool operator==(const BucketKey& other) const {
-      return mesh == other.mesh && skinFamily == other.skinFamily && body == other.body;
+      return mesh == other.mesh && skinFamily == other.skinFamily && body == other.body
+        && cloaked == other.cloaked;
     }
   };
   struct BucketKeyHash {
@@ -665,7 +668,7 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
       std::size_t value = std::hash<const EntityModelMesh*>{}(key.mesh);
       value ^= static_cast<std::size_t>(key.skinFamily) + 0x9e3779b9u + (value << 6) + (value >> 2);
       value ^= static_cast<std::size_t>(key.body) + 0x9e3779b9u + (value << 6) + (value >> 2);
-      return value;
+      return value ^ static_cast<std::size_t>(key.cloaked);
     }
   };
   std::unordered_map<BucketKey, std::size_t, BucketKeyHash> bucketOf;
@@ -789,13 +792,15 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     // is the neutral value: a model with no bodygroup table has bodyCount == 0,
     // so every run still draws.
     const std::uint32_t selectedBody = instance.body;
-    const BucketKey bucketKey{&mesh->second, instance.skinFamily, selectedBody};
+    const bool cloaked = !propIdPass && instance.cloakOpacity < 1.0f;
+    const BucketKey bucketKey{&mesh->second, instance.skinFamily, selectedBody, cloaked};
     const auto inserted = bucketOf.emplace(bucketKey, buckets.size());
     if (inserted.second) {
       Bucket created;
       created.mesh = &mesh->second;
       created.skinFamily = instance.skinFamily;
       created.body = selectedBody;
+      created.cloaked = cloaked;
       created.key = instance.cacheKey + "#" + std::to_string(instance.skinFamily)
         + "#body=" + std::to_string(selectedBody);
       buckets.push_back(std::move(created));
@@ -938,7 +943,7 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     gpu.color[0] = instance.color[0];
     gpu.color[1] = instance.color[1];
     gpu.color[2] = instance.color[2];
-    gpu.color[3] = instance.color[3];
+    gpu.color[3] = cloaked ? instance.cloakOpacity : instance.color[3];
     if (propIdPass) {
       // The entity-id arm of the pixel shader returns `colour.rgb` unchanged
       // (native_renderer_shaders.cpp:437-439), so the id is this instance's
@@ -1021,7 +1026,8 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
       range.noCull = (materialFlags & 256u) != 0u;
       range.materialFlags = materialFlags;
       range.materialSlot = run.materialSlot;
-      range.translucent = (materialFlags & (8u | 64u | 1024u)) != 0u;
+      range.cloaked = bucket.cloaked;
+      range.translucent = range.cloaked || (materialFlags & (8u | 64u | 1024u)) != 0u;
       const auto second = bucket.mesh->secondTextures.find(
         EntityModelMesh::textureKey(run.materialSlot, bucket.skinFamily));
       range.secondTextureView = second == bucket.mesh->secondTextures.end() ? nullptr : second->second.view();

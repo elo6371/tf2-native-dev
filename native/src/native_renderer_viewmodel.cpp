@@ -788,7 +788,9 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   ViewModelConstantsData constants{};
   XMStoreFloat4x4(&constants.mvp, mvp);
   constants.tint = XMFLOAT4(viewModelState_.tint[0], viewModelState_.tint[1],
-    viewModelState_.tint[2], viewModelState_.tint[3]);
+    viewModelState_.tint[2], viewModelState_.tint[3] * viewModelState_.cloakOpacity);
+  ID3D11BlendState* cloakBlend = viewModelState_.cloakOpacity < 1.0f
+    ? viewModelAlphaBlendState_.Get() : nullptr;
   constants.skinInfo = XMFLOAT4(static_cast<float>(effectiveBoneCount), 0.0f, 0.0f, 0.0f);
   // ---- T2 (2026-10-14): the advanced-material constants --------------------
   // The same `view` the mvp was built from, so the shader's view-space normal
@@ -1067,7 +1069,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     constants.material = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
     context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &constants, 0, 0);
     context_->PSSetShaderResources(0, 1, &nullView);
-    context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+    context_->OMSetBlendState(cloakBlend, nullptr, 0xffffffffu);
     context_->Draw(viewModelVertexCount_, 0);
     viewModelFallbackRanges_ = 1;
   } else {
@@ -1077,7 +1079,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       const auto& materialKey = blu ? range.bluMaterialKey : range.materialKey;
       const auto slot = blu ? range.bluSlot : range.slot;
       const bool alphaTest = blu ? range.bluAlphaTest : range.alphaTest;
-      const bool translucent = blu ? range.bluTranslucent : range.translucent;
+      const bool translucent = cloakBlend || (blu ? range.bluTranslucent : range.translucent);
       auto cached = materialKey.empty()
         ? viewModelMaterialTextures_.end()
         : viewModelMaterialTextures_.find(materialKey);
@@ -1110,7 +1112,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
         if (selfillumOn) ++viewModelSelfillumAppliedRanges_;
       } else {
         context_->PSSetShaderResources(0, 1, &nullView);
-        context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+        context_->OMSetBlendState(cloakBlend, nullptr, 0xffffffffu);
         ++viewModelFallbackRanges_;
         // The flat-colour range: every advanced branch is off for it, and the
         // fallback counters are what say so rather than leaving a reader to
@@ -1175,7 +1177,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     ViewModelConstantsData weaponConstants{};
     XMStoreFloat4x4(&weaponConstants.mvp, weaponMvp);
     weaponConstants.tint = XMFLOAT4(viewModelWeaponState_.tint[0], viewModelWeaponState_.tint[1],
-      viewModelWeaponState_.tint[2], viewModelWeaponState_.tint[3]);
+      viewModelWeaponState_.tint[2], viewModelWeaponState_.tint[3] * viewModelWeaponState_.cloakOpacity);
     weaponConstants.skinInfo = weaponSkinned
       ? XMFLOAT4(static_cast<float>(weaponBoneCount), static_cast<float>(weaponBoneOffset), 0.0f, 0.0f)
       : XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -1204,7 +1206,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       ID3D11ShaderResourceView* weaponAlbedo = hasWeaponTexture ? weaponTexture->second.Get() : nullptr;
       bindSlot0(weaponAlbedo, "weapon-single");
       if (isWorldAtlasView(lastSlot0View_)) ++weaponDrawsWithWorldAtlas_;
-      context_->OMSetBlendState(viewModelWeaponState_.materialTranslucent
+      context_->OMSetBlendState(cloakBlend || viewModelWeaponState_.materialTranslucent
         ? viewModelAlphaBlendState_.Get() : nullptr, nullptr, 0xffffffffu);
       context_->Draw(viewModelWeaponVertexCount_, 0);
       ++viewModelWeaponDrawnRanges_;
@@ -1225,7 +1227,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
         const auto& materialKey = blu ? range.bluMaterialKey : range.materialKey;
         const auto slot = blu ? range.bluSlot : range.slot;
         const bool alphaTest = blu ? range.bluAlphaTest : range.alphaTest;
-        const bool translucent = blu ? range.bluTranslucent : range.translucent;
+        const bool translucent = cloakBlend || (blu ? range.bluTranslucent : range.translucent);
         auto cached = materialKey.empty()
           ? viewModelMaterialTextures_.end()
           : viewModelMaterialTextures_.find(materialKey);
@@ -1261,7 +1263,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
           // two reach the same state on purpose, so a fallback can never be
           // mistaken for a texture that happened to be white.
           bindSlot0(nullView, "weapon-range-fallback");
-          context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+          context_->OMSetBlendState(cloakBlend, nullptr, 0xffffffffu);
           ++viewModelWeaponFallbackRanges_;
         }
         context_->Draw(range.vertexCount, range.firstVertex);
@@ -1301,7 +1303,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
         range.alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
       context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &offhandConstants, 0, 0);
       bindSlot0(texture, "offhand-range");
-      context_->OMSetBlendState(range.translucent ? viewModelAlphaBlendState_.Get() : nullptr,
+      context_->OMSetBlendState((cloakBlend || range.translucent) ? viewModelAlphaBlendState_.Get() : nullptr,
         nullptr, 0xffffffffu);
       context_->Draw(range.vertexCount, range.firstVertex);
     }
