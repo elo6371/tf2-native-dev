@@ -858,7 +858,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 | ~~P1-2~~ | §19 | Heavy机枪windup第三人称不显示 | **已完成**（`fe7f6862`，w9/task-8）：`FxMinigun` 读 `m_iWeaponState==AC_STATE_STARTFIRING`，`GameplayFxReading::miniguns`/`minigunWindups`/`FxPlayer::minigunWindup` 落地 + selftest。**残余未定**：可见性未验（见 `S19.3-HEAVY-WINDUP-CLOSURE-2026-12-07.md`） |
 | P1-2 | §19 | Heavy机枪windup第三人称不显示 | `GestureContext.minigun`字段从未赋值，纯死代码；需要接`m_iWeaponState==1`判断，工作量中等 |
 | P1-3 | §19 | 天空盒默认关闭+snakewater实测0三角形 | 开关层面简单（翻默认值），但cluster裁剪在已知地图上产出0个三角形这个几何bug需要先修，工作量中等偏大 |
-| P1-4 | §20 | UI窗口边缘拖拽分栏 | 复用`logstf_panel.cpp`现成机制，接到工作区右侧面板左边缘，工作量小 |
+| ~~P1-4~~ | §20 | UI窗口边缘拖拽分栏 | **已完成（`03fb6e3a`，合入 `0b8bbe7b`；main.cpp 接线 `150fd90d`）**。`kWorkspacePlayerPanelMinWidth=200`/`kWorkspaceViewportMinWidth=320`、`computeWorkspaceLayout` 第 5 参数 `panelWidthDip`、`clampWorkspacePanelWidth` 拖拽状态与命中带 ±6*scale，`WM_MOUSEMOVE` 转发那行是必需的（不插则产品里拖不动）。`D2D-SHELL-GATE=PASS checks=516`、变异（`minPanel=0.0f`）后探针 exit 1 报 3 条 `FAIL player width clamps up to the panel floor`。**未做**：真人鼠标实际拖一次（探针发合成消息，只证几何/clamp/状态机） |
 | P2-1 | §18.2 | 声音不管多远都很大 | 机制找到（`audio_player.cpp:498`听者位置无效时直接返回满音量），但"什么场景会判定失效"需要F本机抓trace确认 |
 | ~~P2-2~~ | §21 | 小地图黑边+打开时全屏高斯模糊 | **已完成**（`920c851d` / task-6）：cover fit 去黑边 + `TF2_BLUR_MINIMAP` 门控后处理。`MINIMAP-BLUR=PASS checks=9 failed=0`（`HF wide on=0.6896 off=2.6650 drop=74.1%`、`HF strip drop=100.0%`、`HUD panel=1092,12,160,160 equal_bad=0`） |
 
@@ -923,8 +923,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 | 项 | 状态 | 卡在哪 |
 |---|---|---|
 | §20b Spy 隐身实现 | BLOCKED | 缺 ON 态样本 + 缺 `CalcPlayerCloakAlpha` 的 `[S]` 出处；渲染侧 alpha 通道本身已通（`native_renderer_entity.cpp:1024` 的 `translucent` 只看材质不看实例，最小改动 4 处 CPU 侧） |
-| §19.3 windup 可见性 | 未验 | `base_windup_spec == patched_windup_spec = 27ead0aa…` 说明姿态确实变了，但没人确认它在画面上看得见 |
-| §20 UI 拖拽分栏 | 未派 | 机制在 `logstf_panel.cpp:276-316` 现成，接到工作区右侧面板左边缘 |
+| §19.3 windup 可见性 | 已派工（task-20，w9-windup） | `base_windup_spec == patched_windup_spec = 27ead0aa…` 说明姿态确实变了，但没人确认它在画面上看得见。要求先定位语料里真处于 `m_iWeaponState==1` 的帧，再给同 tick 只变一个输入的像素/骨骼两类读数；只到 clip 换而无像素差就如实写不可见 |
 | `verify-all.sh` / `verify-release.sh` | 未跑 | 全链成本小时级，只在合并前跑一次；本轮 12 门 + 合并后 3 门已过 |
 
 
