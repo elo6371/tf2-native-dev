@@ -1,0 +1,87 @@
+§19.3 heavy minigun windup visibility — raw readings (2026-12-08)
+product: tf2_demo_native.exe sha256 3627f34594b57706c28c27f55ef8039eb37c7937af11fa35c8c31993add3758b bytes 4838912
+demo: bb841c6d379ff7c40d0c8baf99f59d8d_matcha-20260927-1347-cp_snakewater_final1.dem
+capture: playback tick 35280 == server tick 45600 (windup window server 45309-45943)
+frame: 1264x681 client area (NOT 1280x720)
+NOTE on counters: bmp-diff-report.py patch counters count ANY difference (d>0);
+      patchstats.py prints gt0 / ge16 / max / mean for a rect; tiles.py prints differing_ge16.
+
+== LAYER 1 — MAIN PAIR: fixed debug camera, --player-weapon-attach off, only --gesture-layer toggles
+arms: e1c_debug_on  --gesture-layer on
+      e1c_debug_off --gesture-layer off
+shared: --debug-camera 4778.4 -1714.4 102.8 1.9 -32.2 --window-size 1280x720 --quality standard
+        --ui-shell off --player-weapon-attach off --world-show-own-body --trace-instance-digest
+
+bmp sha256 29d2f72bd0d81e445b468003e81a4a6a0810d4872d0ec5dd8dd2ebff10f384f6  e1c_debug_on.bmp  (trace 51880 lines)
+bmp sha256 26cba6a886c8a9843300098f25f93be472232615559605f7c9ed510e718c8903  e1c_debug_off.bmp (trace 45844 lines)
+
+camera identity: 276 'scene: camera mode=free-look' lines per arm; timestamp-stripped unique text identical (diff empty):
+scene: camera mode=free-look target=0 follows=0 holds=0 freeze=1 eye=4778.4,-1714.4,102.8 pitch=1.90 yaw=-32.20 src=debug
+
+capture: armed requested=35280 frame_tick=35280 frames=274
+capture: wrote tick=35280 requested=35280
+scene: clock tick=35280 entryTick=35281 serverTick=45600 serverTickKnown=1
+setInstances draws=450 markers=32 playerDraws=11 propDraws=68   (both arms)
+scene: weaponAttach — 0 lines in both arms (flag off; line only prints when playerWeaponAttachEnabled)
+
+digest ent=7 @server 45600:
+on : digest: ent=7 model=models/player/heavy.mdl seq=115 cycle=0.134473562 poseParams=seq=65/115/115/-1 w=0.976727128/0.023272853/0.000000000/0.000000000 cycle=0.134473562 bonesHash=77e2322b433fdbc4 digest=78718a90f54bd9b7
+off: digest: ent=7 model=models/player/heavy.mdl seq=115 cycle=0.134473562 poseParams=seq=65/115/115/-1 w=0.976727128/0.023272853/0.000000000/0.000000000 cycle=0.134473562 bonesHash=8ca755d7e6d2995c digest=a75f1cdcb198e9de
+
+gesture/action:
+on : 10 'anim: gesture ent=7' lines; last two
+     anim: gesture ent=7 tick=44538 top=attack-reload activity=attack-primary state=active seq=143 cycle=0.851064 start=44498 duration=47 autoKill=1 active=1 blocked=7 noClip=39
+     anim: gesture ent=7 tick=45309 top=attack-reload activity=attack-pre state=active seq=139 cycle=0.000000 start=45309 duration=36 autoKill=1 active=1 blocked=7 noClip=41
+     anim: action tick=45309 ent=7 event=-1 eventTick=45309 seq=139 label=layer_attackCrouch_PRIMARY_spoolup cycle=0.000000 applied=1 reason=-
+off: 0 gesture lines; last ent=7 action
+     anim: action tick=44538 ent=7 event=0 eventTick=44498 seq=143 label=attackStand_PRIMARY cycle=0.857143 applied=1 reason=-
+
+pixel diff (off -> on, --min-delta 16):
+frame=1264x681 pixels=860784 differing_d_gt0=5330 differing_d_ge16=3971 max_delta=176 mean_delta_on_differing=51.312
+diff_bbox=598,263,71,135 (w=71 h=135)
+patchstats rect 433,130,400,400  area=160000 gt0=5330 ge16=3971 max=176 mean_on_diff=51.312   (character patch)
+patchstats rect 598,263,71,135   area=9585   gt0=4813 ge16=3555 max=176 mean_on_diff=48.031   (= diff bbox)
+patchstats rect 0,540,200,120    area=24000  gt0=0    ge16=0    max=0   mean_on_diff=0.000    (ground outside)
+patchstats band 433,263,400,70   area=28000  gt0=2443 (upper body)
+patchstats band 433,333,400,65   area=26000  gt0=2887 (legs)
+patch (d>0) 1100,0,120,60 =0 ; 0,0,100,40 =0 ; 1050,560,120,60 =0
+
+== LAYER 2 — DEFAULT CONFIG: same debug camera, --player-weapon-attach on, only --gesture-layer toggles
+arms: e1d_attach_on (gesture on) / e1d_attach_off (gesture off); both arms attach on
+bmp sha256 025b33f2bd000974a2c0323cb5978ad44233c97690dd05e4b99aa66c0b9ec151  e1d_attach_on.bmp  (trace 55428 lines)
+bmp sha256 aaf6dea5538cf61adace299f45a395e7d0fc28d9b4dc96e7f029485673c52503  e1d_attach_off.bmp (trace 49402 lines)
+frame=1264x681 pixels=860784 differing_d_gt0=7251 differing_d_ge16=5535 max_delta=176 mean_delta_on_differing=52.772
+diff_bbox=574,263,95,135 (w=95 h=135)
+patchstats rect 433,130,400,400  gt0=7251 ge16=5535 max=176 mean=52.772
+patchstats rect 574,263,95,135   gt0=6734 ge16=5119 max=176 mean=50.539
+patchstats rect 0,540,200,120    gt0=0 ge16=0
+weaponAttach: 276 lines per arm; line nearest capture (wall 32658.9, before capture: wrote at 55353):
+scene: weaponAttach on=1 held=11 drawn=11 poseMissing=0 overBudget=0 refused=0 noHoldPoint=0 noWorldMesh=0 skippedStandalone=10 firstRefusal=- refusedNoDraw=0 refusedInactive=0 slotMissing=0 slotMissingFirst=-
+(held/drawn across frames 10..12 as players enter/leave; 14 of 276 frames earlier in the run show
+ refused=1 firstRefusal=ent=7:worldModelIndexZero at wall 26197-26257, all before the capture tick)
+digest ent=7 @capture: bonesHash=77e2322b433fdbc4 (same as layer-1 on arm)
+
+== LAYER 3 — fx pair (follow camera, gesture on in both)
+bmp sha256 4509e70fa66ee353b9868452cb6cd2569698aa1fb105e9aed4566597906911a6  e2_fx_on.bmp
+bmp sha256 4509e70fa66ee353b9868452cb6cd2569698aa1fb105e9aed4566597906911a6  e2_fx_off.bmp
+frame=1264x681 pixels=860784 differing_d_gt0=0 differing_d_ge16=0 max_delta=0 mean_delta_on_differing=0.000
+diff_bbox=NONE
+
+== LAYER 4 — follow camera observation (NOT visibility evidence)
+arms: e1_gesture_on / e1_gesture_off, camera --follow-target 7 --follow-sticky --world-show-own-body
+bmp sha256 4509e70fa66ee353b9868452cb6cd2569698aa1fb105e9aed4566597906911a6  e1_gesture_on.bmp
+bmp sha256 eb5e8c170160c68be54c4b5132cf9760102f07d3aa6a70a7f458849c89f36e79  e1_gesture_off.bmp
+frame=1264x681 pixels=860784 differing_d_gt0=699172 differing_d_ge16=639899 max_delta=254 mean_delta_on_differing=70.981
+diff_bbox=0,0,1264,681 (w=1264 h=681)
+patch (d>0) 1100,0,120,60 = 0 ; 0,0,100,40 = 4000 ; 590,300,80,80 = 6011 ; 0,620,100,60 = 5986
+tiles 40x22: active 741, zero 139 (tiles.py, ge16)
+camera line (identical both arms):
+spectate: camera relay target=7 eye=5043.3,-1892.2,81.9 pitch=-1.06 yaw=207.27 behind=0 offsetZ=75.0001 offsetSrc=netprop offsetTick=44394 offsetAge=144 life=0 obs=0 reason=applied
+
+== windup clip position
+start=45309 duration=36 (clip 16 frames @30fps = 35.56 -> 36 ticks); capture server tick 45600
+elapsed=291 -> floor(291/36)=8 restarts, cycle=3/36=0.083 (windup-restart/hold segment)
+
+== slot reuse
+server 45309: ent 7 renders models/player/heavy.mdl (m_iClass=6, active weapon 552)
+server 55920: ent 7 renders engineer body (HUD class=9) -> same slot, different person over long spans
