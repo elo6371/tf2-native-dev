@@ -5,7 +5,7 @@
 #   1. the probe's timeline arithmetic -- rounds come from teamplay_round_start,
 #      every kill lands in exactly one round or in "outside", and every anomaly is
 #      counted exactly once;
-#   2. the tick-space conversion (server -> playback) against a measured offset;
+#   2. the tick-space conversion (demo entry -> playback) against a measured offset;
 #   3. determinism: two probe runs are byte-identical;
 #   4. the product publishes the same timeline at its startup analysis, WITHOUT the
 #      kill rows (a thousand kills must not become a thousand trace lines);
@@ -85,6 +85,15 @@ assert_eq "rounds == starts" "$rounds" "$starts"
 assert_gt "kills" "$kills" "0"
 entry_origin=$(sfield "$(rg -a -m 1 "first_data_entry_tick=" "$OUT/probe.txt")" first_data_entry_tick)
 assert_eq "entry-to-playback offset" "$offset" "$entry_origin"
+bad_playback_ticks=$(awk -v origin="$entry_origin" '
+  /^match-kill / {
+    split($2, tick, "=")
+    split($3, playback, "=")
+    if (tick[2] - origin != playback[2]) ++bad
+  }
+  END { print bad + 0 }
+' "$OUT/probe.txt")
+assert_eq "kill ticks match the playback clock" "$bad_playback_ticks" "0"
 assert_eq "killLines + omitted == kills" "$((kill_lines + kill_omitted))" "$kills"
 assert_gt "printed kill rows" "$kill_lines" "0"
 
