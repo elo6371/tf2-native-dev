@@ -1,0 +1,30 @@
+=== dynamic-brush rotation rows: lock-free proof (MASTER-TASKLIST 19.7) ===
+source: native/src/main.cpp
+out:    /d/TF2_Native_Worktrees/t129-brush/evidence/dynamic-brush
+--- 1: extract the product function verbatim
+  extracted 12 lines, 9 rows[] assignments
+  ---8<--- extracted from native/src/main.cpp
+  void dynamicBrushRotationRows(const float angles[3], float rows[12]) {
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+    const float sp = std::sin(angles[0] * kDegToRad), cp = std::cos(angles[0] * kDegToRad);
+    const float sy = std::sin(angles[1] * kDegToRad), cy = std::cos(angles[1] * kDegToRad);
+    const float sr = std::sin(angles[2] * kDegToRad), cr = std::cos(angles[2] * kDegToRad);
+    const float m00 = cp * cy, m01 = sr * sp * cy + cr * -sy, m02 = cr * sp * cy + sr * sy;
+    const float m10 = cp * sy, m11 = sr * sp * sy + cr * cy, m12 = cr * sp * sy + -sr * cy;
+    const float m20 = -sp, m21 = sr * cp, m22 = cr * cp;
+    rows[0] = m00; rows[1] = m01; rows[2] = m02;
+    rows[4] = m10; rows[5] = m11; rows[6] = m12;
+    rows[8] = m20; rows[9] = m21; rows[10] = m22;
+  }
+  --->8---
+  extracted-text sha256=40df89f37abfb2a641be9587c4390ac78a191b7874111a7aad2b92e044b0e72f
+  source-state=FIXED
+--- 2: splice into the self-test and compile it
+  generated unit sha256=6a0b57458b6ae30d8bfa9558a34292628d36984b4c12fa22c275236100e06b3c
+  toolchain: TF2-TOOLCHAIN: vsroot=/c/Program Files/Microsoft Visual Studio/2022/Community msvc=14.44.35207 sdk=10.0.26100.0 cl=/c/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe rc_exe=/c/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/rc.exe status=OK
+  compiled: /d/TF2_Native_Worktrees/t129-brush/evidence/dynamic-brush/rotation-selftest.exe
+--- 3: score the extracted product function
+  checks=40 failures=0
+  DYNAMIC-BRUSH-ROTATION=PASS
+  checks=40 failures=0
+DYNAMIC-BRUSH-ROTATION=PASS

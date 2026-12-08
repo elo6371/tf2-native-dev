@@ -1,0 +1,6 @@
+=== dynamic-brush rotation rows: lock-free proof (MASTER-TASKLIST 19.7) ===
+source: evidence/dynamic-brush/fail-closed/control-missing-function.cpp
+out:    /d/TF2_Native_Worktrees/t129-brush/evidence/dynamic-brush/fail-closed/arm-missing
+--- 1: extract the product function verbatim
+  FAIL: the function was not found in evidence/dynamic-brush/fail-closed/control-missing-function.cpp (renamed, moved or removed?)
+DYNAMIC-BRUSH-ROTATION=FAIL

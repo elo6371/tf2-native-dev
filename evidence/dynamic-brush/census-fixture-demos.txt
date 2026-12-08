@@ -1,0 +1,22 @@
+=== entity census of the maps the fixture demos play ===
+pl_upward_f12          lzma(actual=274012,got=274012) entities=1106  door=14  door_rotating=0   rotating=0   movelinear=0   breakable=0
+    door angle=- angles=- origin=128 262 783.83
+    door angle=- angles=- origin=384.02 260.02 591.75
+    door angle=- angles=- origin=512.02 1268.02 639.75
+cp_snakewater_final1   plain                        entities=986   door=10  door_rotating=0   rotating=0   movelinear=0   breakable=0
+    door angle=- angles=- origin=-4607.31 1604 -22.5
+    door angle=- angles=- origin=5663.35 -2052.04 -24
+    door angle=- angles=- origin=-3125.61 2570.44 -29.5
+koth_bagel_rc11        lzma(actual=269377,got=269377) entities=872   door=10  door_rotating=4   rotating=1   movelinear=0   breakable=0
+    ROTATING func_door_rotating angles=0 0 0 angle=- origin=1664 136 156 spawnflags=4168 speed=100
+    ROTATING func_door_rotating angles=0 0 0 angle=- origin=-1664 -136 156 spawnflags=4168 speed=100
+    ROTATING func_door_rotating angles=-0.75 0 -0.75 angle=- origin=1664 135.99 156 spawnflags=4232 speed=100
+    ROTATING func_door_rotating angles=-0.75 0 -0.75 angle=- origin=-1664 -136 156 spawnflags=4232 speed=100
+    ROTATING func_rotating angles=0 0 0 angle=- origin=0 -1280 504 spawnflags=577 speed=-
+    door angle=- angles=- origin=-3330.25 256 378.5
+    door angle=- angles=- origin=3074.25 -256 410.5
+    door angle=- angles=- origin=3208 142.5 410.5
+cp_sultry_b8a          lzma(actual=327607,got=327608) entities=1180  door=10  door_rotating=0   rotating=0   movelinear=0   breakable=0
+    door angle=- angles=- origin=-1056.5 120 572
+    door angle=- angles=- origin=-2139.47 1817.19 647.09
+    door angle=- angles=- origin=2066.47 -1850.19 633.32

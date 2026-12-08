@@ -1,0 +1,16 @@
+cp_freight_final1      [maps         ] door_rotating=24  func_rotating=0    sample_door_rot angles=0 0 0 spawnflags=18 speed=200
+ctf_well               [maps         ] door_rotating=4   func_rotating=0    sample_door_rot angles=0 0 0 spawnflags=18 speed=200
+cp_gravelpit           [maps         ] door_rotating=0   func_rotating=2    sample_door_rot angles=- spawnflags=- speed=-
+     func_rotating sample: targetname=upper_dish_spin angles=0 0 0 spawnflags=515 speed=-
+pl_cactuscanyon        [maps         ] door_rotating=10  func_rotating=0    sample_door_rot angles=0 0 0 spawnflags=18 speed=30
+sd_doomsday            [maps         ] door_rotating=5   func_rotating=0    sample_door_rot angles=0 0 0 spawnflags=96 speed=10
+arena_well             [maps         ] door_rotating=8   func_rotating=0    sample_door_rot angles=0 0 0 spawnflags=18 speed=200
+cp_egypt_final         [maps         ] door_rotating=0   func_rotating=1    sample_door_rot angles=- spawnflags=- speed=-
+     func_rotating sample: targetname=rotating_sky_clouds angles=0 0 0 spawnflags=65 speed=-
+trade_purrgatory_a1    [download/maps] door_rotating=12  func_rotating=5    sample_door_rot angles=0 0 0 spawnflags=2 speed=100
+     func_rotating sample: targetname=heaven_cat_rotate angles=0 0 0 spawnflags=65 speed=-
+achievement_apg_r16c   [download/maps] door_rotating=3   func_rotating=0    sample_door_rot angles=0 0 0 spawnflags=1280 speed=100
+cp_orange_z7_n         [download/maps] door_rotating=2   func_rotating=0    sample_door_rot angles=0 0 0 spawnflags=4232 speed=200
+vsh_minegay_b3         [download/maps] door_rotating=1   func_rotating=0    sample_door_rot angles=0 0 0 spawnflags=1024 speed=2000
+pass_brickyard         [maps         ] door_rotating=2   func_rotating=0    sample_door_rot angles=0 0 0 spawnflags=0 speed=100
+pl_thundermountain     [maps         ] door_rotating=1   func_rotating=0    sample_door_rot angles=0 0 0 spawnflags=160 speed=30

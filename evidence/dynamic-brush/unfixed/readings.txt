@@ -1,0 +1,11 @@
+gate=dynamic-brush-rotation-check
+source=evidence/dynamic-brush/prefix-function.cpp
+source_state=UNFIXED
+extracted_sha256=62e11696a985367370524eae3d7fd263f4a46c9abbce6ab346ddbf0d9616ab71
+generated_sha256=18219d92bcc7246edd49db13a9a3f07fdb6818c55ace1ccbbad29278704c4f21
+extracted_lines=12
+rows_assignments=9
+run_rc=1
+summary=checks=40 failures=34
+verdict=FAIL
+utc=2026-12-08T02:55:38Z

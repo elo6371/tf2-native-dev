@@ -1,0 +1,88 @@
+=== dynamic-brush rotation rows: lock-free proof (MASTER-TASKLIST 19.7) ===
+source: evidence/dynamic-brush/prefix-function.cpp
+out:    /d/TF2_Native_Worktrees/t129-brush/evidence/dynamic-brush/unfixed
+--- 1: extract the product function verbatim
+  extracted 12 lines, 9 rows[] assignments
+  ---8<--- extracted from evidence/dynamic-brush/prefix-function.cpp
+  void dynamicBrushRotationRows(const float angles[3], float rows[12]) {
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+    const float sp = std::sin(angles[0] * kDegToRad), cp = std::cos(angles[0] * kDegToRad);
+    const float sy = std::sin(angles[1] * kDegToRad), cy = std::cos(angles[1] * kDegToRad);
+    const float sr = std::sin(angles[2] * kDegToRad), cr = std::cos(angles[2] * kDegToRad);
+    const float m00 = cp * cy, m01 = sr * sp * cy + cr * -sy, m02 = cr * sp * cy + sr * sy;
+    const float m10 = cp * sy, m11 = sr * sp * sy + cr * cy, m12 = cr * sp * sy + -sr * cy;
+    const float m20 = -sp, m21 = sr * cp, m22 = cr * cp;
+    rows[0] = m00; rows[1] = m02; rows[2] = m01;
+    rows[4] = m10; rows[5] = m12; rows[6] = m11;
+    rows[8] = m20; rows[9] = m22; rows[10] = m21;
+  }
+  --->8---
+  extracted-text sha256=62e11696a985367370524eae3d7fd263f4a46c9abbce6ab346ddbf0d9616ab71
+  source-state=UNFIXED
+--- 2: splice into the self-test and compile it
+  generated unit sha256=18219d92bcc7246edd49db13a9a3f07fdb6818c55ace1ccbbad29278704c4f21
+  toolchain: TF2-TOOLCHAIN: vsroot=/c/Program Files/Microsoft Visual Studio/2022/Community msvc=14.44.35207 sdk=10.0.26100.0 cl=/c/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe rc_exe=/c/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/rc.exe status=OK
+  compiled: /d/TF2_Native_Worktrees/t129-brush/evidence/dynamic-brush/unfixed/rotation-selftest.exe
+--- 3: score the extracted product function
+  FAIL case 0: the rotation block is not Source AngleMatrix (4 of 9 elements differ)
+    got  angles=(0.000,0.000,0.000) rows=[1.000000 0.000000 0.000000 | 0.000000 0.000000 1.000000 | -0.000000 1.000000 0.000000]
+    want angles=(0.000,0.000,0.000) rows=[1.000000 0.000000 0.000000 | 0.000000 1.000000 0.000000 | 0.000000 0.000000 1.000000]
+  FAIL case 0: determinant must be +1 for a rotation, got -1.000000
+  FAIL case 0: pure yaw must leave rows[2]=0 rows[6]=0 rows[10]=1, got 0.000000 1.000000 0.000000
+  FAIL case 1: the rotation block is not Source AngleMatrix (4 of 9 elements differ)
+    got  angles=(0.000,90.000,0.000) rows=[-0.000000 0.000000 -1.000000 | 1.000000 0.000000 -0.000000 | -0.000000 1.000000 0.000000]
+    want angles=(0.000,90.000,0.000) rows=[-0.000000 -1.000000 0.000000 | 1.000000 -0.000000 0.000000 | 0.000000 0.000000 1.000000]
+  FAIL case 1: determinant must be +1 for a rotation, got -1.000000
+  FAIL case 1: pure yaw must leave rows[2]=0 rows[6]=0 rows[10]=1, got -1.000000 -0.000000 0.000000
+  FAIL case 2: the rotation block is not Source AngleMatrix (6 of 9 elements differ)
+    got  angles=(0.000,45.000,0.000) rows=[0.707107 0.000000 -0.707107 | 0.707107 0.000000 0.707107 | -0.000000 1.000000 0.000000]
+    want angles=(0.000,45.000,0.000) rows=[0.707107 -0.707107 0.000000 | 0.707107 0.707107 0.000000 | 0.000000 0.000000 1.000000]
+  FAIL case 2: determinant must be +1 for a rotation, got -1.000000
+  FAIL case 2: pure yaw must leave rows[2]=0 rows[6]=0 rows[10]=1, got -0.707107 0.707107 0.000000
+  FAIL case 3: the rotation block is not Source AngleMatrix (4 of 9 elements differ)
+    got  angles=(0.000,180.000,0.000) rows=[-1.000000 -0.000000 0.000000 | -0.000000 0.000000 -1.000000 | -0.000000 1.000000 0.000000]
+    want angles=(0.000,180.000,0.000) rows=[-1.000000 0.000000 0.000000 | -0.000000 -1.000000 0.000000 | 0.000000 0.000000 1.000000]
+  FAIL case 3: determinant must be +1 for a rotation, got -1.000000
+  FAIL case 3: pure yaw must leave rows[2]=0 rows[6]=0 rows[10]=1, got 0.000000 -1.000000 0.000000
+  FAIL case 4: the rotation block is not Source AngleMatrix (4 of 9 elements differ)
+    got  angles=(0.000,-90.000,0.000) rows=[-0.000000 -0.000000 1.000000 | -1.000000 0.000000 -0.000000 | -0.000000 1.000000 0.000000]
+    want angles=(0.000,-90.000,0.000) rows=[-0.000000 1.000000 0.000000 | -1.000000 -0.000000 0.000000 | 0.000000 0.000000 1.000000]
+  FAIL case 4: determinant must be +1 for a rotation, got -1.000000
+  FAIL case 4: pure yaw must leave rows[2]=0 rows[6]=0 rows[10]=1, got 1.000000 -0.000000 0.000000
+  FAIL case 5: the rotation block is not Source AngleMatrix (4 of 9 elements differ)
+    got  angles=(0.000,270.000,0.000) rows=[0.000000 0.000000 1.000000 | -1.000000 -0.000000 0.000000 | -0.000000 1.000000 0.000000]
+    want angles=(0.000,270.000,0.000) rows=[0.000000 1.000000 0.000000 | -1.000000 0.000000 0.000000 | 0.000000 0.000000 1.000000]
+  FAIL case 5: determinant must be +1 for a rotation, got -1.000000
+  FAIL case 5: pure yaw must leave rows[2]=0 rows[6]=0 rows[10]=1, got 1.000000 0.000000 0.000000
+  FAIL case 6: the rotation block is not Source AngleMatrix (6 of 9 elements differ)
+    got  angles=(0.000,33.300,0.000) rows=[0.835807 0.000000 -0.549023 | 0.549023 0.000000 0.835807 | -0.000000 1.000000 0.000000]
+    want angles=(0.000,33.300,0.000) rows=[0.835807 -0.549023 0.000000 | 0.549023 0.835807 0.000000 | 0.000000 0.000000 1.000000]
+  FAIL case 6: determinant must be +1 for a rotation, got -1.000000
+  FAIL case 6: pure yaw must leave rows[2]=0 rows[6]=0 rows[10]=1, got -0.549023 0.835807 0.000000
+  FAIL case 7: the rotation block is not Source AngleMatrix (6 of 9 elements differ)
+    got  angles=(12.000,0.000,0.000) rows=[0.978148 0.207912 0.000000 | 0.000000 0.000000 1.000000 | -0.207912 0.978148 0.000000]
+    want angles=(12.000,0.000,0.000) rows=[0.978148 0.000000 0.207912 | 0.000000 1.000000 0.000000 | -0.207912 0.000000 0.978148]
+  FAIL case 7: determinant must be +1 for a rotation, got -1.000000
+  FAIL case 8: the rotation block is not Source AngleMatrix (4 of 9 elements differ)
+    got  angles=(0.000,0.000,25.000) rows=[1.000000 0.000000 0.000000 | 0.000000 -0.422618 0.906308 | -0.000000 0.906308 0.422618]
+    want angles=(0.000,0.000,25.000) rows=[1.000000 0.000000 0.000000 | 0.000000 0.906308 -0.422618 | 0.000000 0.422618 0.906308]
+  FAIL case 8: determinant must be +1 for a rotation, got -1.000000
+  FAIL case 9: the rotation block is not Source AngleMatrix (6 of 9 elements differ)
+    got  angles=(30.000,60.000,90.000) rows=[0.433013 0.866025 0.250000 | 0.750000 -0.500000 0.433013 | -0.500000 -0.000000 0.866025]
+    want angles=(30.000,60.000,90.000) rows=[0.433013 0.250000 0.866025 | 0.750000 0.433013 -0.500000 | -0.500000 0.866025 -0.000000]
+  FAIL case 9: determinant must be +1 for a rotation, got -1.000000
+  FAIL case 10: the rotation block is not Source AngleMatrix (6 of 9 elements differ)
+    got  angles=(-20.000,15.000,40.000) rows=[0.907673 -0.086709 -0.410622 | 0.243210 -0.688696 0.683042 | 0.342020 0.719846 0.604023]
+    want angles=(-20.000,15.000,40.000) rows=[0.907673 -0.410622 -0.086709 | 0.243210 0.683042 -0.688696 | 0.342020 0.604023 0.719846]
+  FAIL case 10: determinant must be +1 for a rotation, got -1.000000
+  FAIL case 11: the rotation block is not Source AngleMatrix (6 of 9 elements differ)
+    got  angles=(89.000,179.000,-37.000) rows=[-0.017450 -0.808895 0.587694 | 0.000305 -0.587787 -0.809015 | -0.999848 0.013938 -0.010503]
+    want angles=(89.000,179.000,-37.000) rows=[-0.017450 0.587694 -0.808895 | 0.000305 -0.809015 -0.587787 | -0.999848 -0.010503 0.013938]
+  FAIL case 11: determinant must be +1 for a rotation, got -1.000000
+  FAIL line 156  yaw 90: world X of model +Z  actual=-1.000000 expected=0.000000
+  FAIL line 158  yaw 90: world Z of model +Z (height must stay vertical)  actual=0.000000 expected=1.000000
+  FAIL line 159  yaw 90: world X of model +Y  actual=0.000000 expected=-1.000000
+  checks=40 failures=34
+  DYNAMIC-BRUSH-ROTATION=FAIL
+  checks=40 failures=34
+DYNAMIC-BRUSH-ROTATION=FAIL

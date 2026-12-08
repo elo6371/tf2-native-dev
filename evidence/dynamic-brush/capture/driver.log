@@ -1,0 +1,32 @@
+2026-12-08T03:13:56Z driver v2 start tick=1200 speed=8 camera=512 900 640 0 90 deadline=3300s
+2026-12-08T03:13:56Z prefix sha=5c535823a126ac15c406358aa295bf1fe2c3557fd1aa112b7b262e18ddb11b5c postfix sha=708d1fe435d0982a52c115e063a56ff23351ea4650bdc2c0bb89c194d97a59cb
+2026-12-08T03:13:56Z prefix attempt=1 lock-busy retry-in=20s
+2026-12-08T03:14:16Z prefix attempt=2 lock-busy retry-in=20s
+2026-12-08T03:14:36Z prefix attempt=3 lock-busy retry-in=20s
+2026-12-08T03:14:56Z prefix attempt=4 lock-busy retry-in=20s
+2026-12-08T03:15:51Z prefix attempt=5 rc=0 exe_sha=5c535823a126ac15c406358aa295bf1fe2c3557fd1aa112b7b262e18ddb11b5c
+2026-12-08T03:15:51Z PREFIX_RC=0
+2026-12-08T03:16:24Z postfix attempt=1 rc=0 exe_sha=708d1fe435d0982a52c115e063a56ff23351ea4650bdc2c0bb89c194d97a59cb
+2026-12-08T03:16:24Z POSTFIX_RC=0
+2026-12-08T03:16:24Z prefix bmp bytes=2506566 sha=b285af81bd21585dc0706e8cecf8beac37840212cebefde61ecb8b95ad410803
+2026-12-08T03:16:24Z prefix-run.log bytes=1498 lines=12
+2026-12-08T03:16:24Z MISSING prefix-trace.log
+2026-12-08T03:16:24Z postfix bmp bytes=2506566 sha=1186b00d259920f6bb14aa3d5b614f1afc7df4b711a6ecabcd5d1765ca1b5052
+2026-12-08T03:16:24Z postfix-run.log bytes=1363 lines=11
+2026-12-08T03:16:24Z MISSING postfix-trace.log
+2026-12-08T03:16:24Z driver end pre_rc=0 post_rc=0
+2026-12-08T03:20:28Z driver v2 start tick=1200 speed=8 camera=512 900 640 0 90 deadline=3300s
+2026-12-08T03:20:28Z prefix sha=5c535823a126ac15c406358aa295bf1fe2c3557fd1aa112b7b262e18ddb11b5c postfix sha=708d1fe435d0982a52c115e063a56ff23351ea4650bdc2c0bb89c194d97a59cb
+2026-12-08T03:21:00Z prefix attempt=1 rc=0 exe_sha=5c535823a126ac15c406358aa295bf1fe2c3557fd1aa112b7b262e18ddb11b5c
+2026-12-08T03:21:00Z PREFIX_RC=0
+2026-12-08T03:21:32Z postfix attempt=1 rc=0 exe_sha=708d1fe435d0982a52c115e063a56ff23351ea4650bdc2c0bb89c194d97a59cb
+2026-12-08T03:21:32Z POSTFIX_RC=0
+2026-12-08T03:21:32Z prefix bmp bytes=2506566 sha=b285af81bd21585dc0706e8cecf8beac37840212cebefde61ecb8b95ad410803
+2026-12-08T03:21:32Z prefix-run.log bytes=1363 lines=11
+2026-12-08T03:21:32Z prefix-trace.log bytes=570963 lines=3387
+2026-12-08T03:21:32Z prefix trace-rows brush=212 metric=5 draw=10
+2026-12-08T03:21:32Z postfix bmp bytes=2506566 sha=1186b00d259920f6bb14aa3d5b614f1afc7df4b711a6ecabcd5d1765ca1b5052
+2026-12-08T03:21:33Z postfix-run.log bytes=1363 lines=11
+2026-12-08T03:21:33Z postfix-trace.log bytes=570962 lines=3387
+2026-12-08T03:21:33Z postfix trace-rows brush=212 metric=5 draw=10
+2026-12-08T03:21:33Z driver end pre_rc=0 post_rc=0

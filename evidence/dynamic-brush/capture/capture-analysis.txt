@@ -1,0 +1,28 @@
+OWNER: poses[] = the first visible draw with tris>0 (draw order, not a fit).
+       The pushed sample is vertices.empty() at native_renderer_world.cpp:1555, i.e. the
+       first vertex of the first visible draw -- the same pose the product reports.
+  prefix   tick=1200 poses=26 visible=25 with_tris=14 vertices=504 rows=26 poses==visible:False
+           owner = *103 ent=255 func_door tris=12 origin=128.0000,262.0000,783.8125
+           pushed vertex (box units) = -0.4380 0.1040 0.5160
+           un-normalised (map units)  = 81.9178 197.9735 791.8941
+           offset from owner origin   = -46.0822 -64.0265 +8.0816
+           |offset| = 46.0822 64.0265 8.0816  -> the 64-unit half-extent (door HEIGHT) is on Y
+  postfix  tick=1200 poses=26 visible=25 with_tris=14 vertices=504 rows=26 poses==visible:False
+           owner = *103 ent=255 func_door tris=12 origin=128.0000,262.0000,783.8125
+           pushed vertex (box units) = -0.4380 0.1140 0.5050
+           un-normalised (map units)  = 81.9178 266.2402 716.8007
+           offset from owner origin   = -46.0822 +4.2402 -67.0118
+           |offset| = 46.0822 4.2402 67.0118  -> the 64-unit half-extent (door HEIGHT) is on Z
+
+THE TWO NUMBERS SIDE BY SIDE (identical entity, identical vertex, offset from its pose origin)
+  prefix  (pre-fix exe)  offset = -46.08  -64.03  +8.08   height axis = Y
+  postfix (fixed exe)    offset = -46.08  +4.24  -67.01   height axis = Z
+
+PERMUTATION TEST vs nominal func_door half extents (48, 6, 64.2) on pl_upward
+  prefix   best=swap-YZ corner=(-48.0,+6.0,-64.2) maxerr=2.082 per-axis=[1.918, 0.174, 2.082]
+           runner-up kind=as-is maxerr=58.026  (separation 55.945)
+  postfix  best=as-is corner=(-48.0,+6.0,-64.2) maxerr=2.812 per-axis=[1.918, 1.76, 2.812]
+           runner-up kind=swap-YZ maxerr=61.012  (separation 58.200)
+
+PREFIX - POSTFIX (the defect, map units): +0.000 -68.267 +75.093
+  a Y/Z swap of half-extent 64.2 against thickness 6 moves y by 2*(64.2-6) = 116.4

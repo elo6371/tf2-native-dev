@@ -1,0 +1,12 @@
+=== dynamic-brush rotation rows: lock-free proof (MASTER-TASKLIST 19.7) ===
+source: evidence/dynamic-brush/fail-closed/control-three-rows.cpp
+out:    /d/TF2_Native_Worktrees/t129-brush/evidence/dynamic-brush/fail-closed/arm-three
+--- 1: extract the product function verbatim
+  extracted 3 lines, 3 rows[] assignments
+  ---8<--- extracted from evidence/dynamic-brush/fail-closed/control-three-rows.cpp
+  void dynamicBrushRotationRows(const float angles[3], float rows[12]) {
+    rows[0] = m00; rows[1] = m01; rows[2] = m02;
+  }
+  --->8---
+  FAIL: expected 9 rows[] assignments (3 rows x 3 columns), found 3
+DYNAMIC-BRUSH-ROTATION=FAIL

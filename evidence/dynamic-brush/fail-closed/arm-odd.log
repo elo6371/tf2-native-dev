@@ -1,0 +1,24 @@
+=== dynamic-brush rotation rows: lock-free proof (MASTER-TASKLIST 19.7) ===
+source: evidence/dynamic-brush/fail-closed/control-odd-shape.cpp
+out:    /d/TF2_Native_Worktrees/t129-brush/evidence/dynamic-brush/fail-closed/arm-odd
+--- 1: extract the product function verbatim
+  extracted 12 lines, 9 rows[] assignments
+  ---8<--- extracted from evidence/dynamic-brush/fail-closed/control-odd-shape.cpp
+  void dynamicBrushRotationRows(const float angles[3], float rows[12]) {
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+    const float sp = std::sin(angles[0]*kDegToRad), cp = std::cos(angles[0]*kDegToRad);
+    const float sy = std::sin(angles[1]*kDegToRad), cy = std::cos(angles[1]*kDegToRad);
+    const float sr = std::sin(angles[2]*kDegToRad), cr = std::cos(angles[2]*kDegToRad);
+    const float m00 = cp*cy, m01 = sr*sp*cy + cr*-sy, m02 = cr*sp*cy + sr*sy;
+    const float m10 = cp*sy, m11 = sr*sp*sy + cr*cy,  m12 = cr*sp*sy + -sr*cy;
+    const float m20 = -sp,   m21 = sr*cp,            m22 = cr*cp;
+    rows[0] = m02; rows[1] = m00; rows[2] = m01;
+    rows[4] = m12; rows[5] = m10; rows[6] = m11;
+    rows[8] = m22; rows[9] = m20; rows[10] = m21;
+  }
+  --->8---
+  extracted-text sha256=e34a824390b5943df0569b98d24c5d8f7c8edb0aaf4437fd407021b011ba5382
+  source-state=UNRECOGNISED
+  FAIL: the extracted function matches neither the known-fixed nor the known-broken write-back;
+        main.cpp changed shape, so this check no longer knows what it is scoring.
+DYNAMIC-BRUSH-ROTATION=FAIL
