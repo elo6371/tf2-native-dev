@@ -172,6 +172,20 @@ std::int32_t pickActionClip(const std::vector<FakeActionClip>& table, PlayerActi
     selectedLabel, crouched);
 }
 
+// §19.2: the aimed ("deployed") call -- crouched false, deployed true, exactly
+// the argument pair the product's own pick passes
+// (native/src/main.cpp, choice.attackPrimaryDeployed).
+std::int32_t pickActionClipDeployed(const std::vector<FakeActionClip>& table,
+    PlayerActionKind kind, bool crouched, std::string* selectedLabel) {
+  const auto labelAt = [&table](std::size_t index) -> const std::string& {
+    return table[index].label;
+  };
+  const auto frameCountAt = [&table](std::size_t index) { return table[index].frames; };
+  const auto usableAt = [&table](std::size_t index) { return table[index].usable; };
+  return choosePlayerActionSequence(table.size(), labelAt, frameCountAt, kind, usableAt,
+    selectedLabel, crouched, true);
+}
+
 // The pre-T119 call: six arguments, so the defaulted parameter is what runs.
 std::int32_t pickActionClipLegacy(const std::vector<FakeActionClip>& table,
     PlayerActionKind kind, std::string* selectedLabel) {
@@ -256,6 +270,50 @@ void actionStanceSelection() {
       "old six-argument call is unchanged by the stance parameter",
       legacyLabel + "=" + std::to_string(legacy));
   }
+}
+
+// §19.2: the DEPLOYED family. The pool below is the sniper's own table, spelled
+// the way the model spells it (evidence/t62-matrix/pose-families/
+// sniper-sequences.txt:14, :22-23), so these ids are real rows: a zoomed sniper
+// must be handed the standing deployed row and never the crouch or swim one.
+//
+// The stance half is the defect this pins. AttackCrouch_PRIMARY_DEPLOYED leads
+// with "attack" and carries "primary", so a score-only deployed term would give
+// it 40 + 20 + 80 = 140 and a STANDING zoomed body would play a crouch clip --
+// the T119 shape with a new label on it. The family is filtered by stance before
+// it is scored, which is why the standing assertion below does not just check
+// "some deployed row" but this exact row's index.
+void deployedFamilySelection() {
+  const std::vector<FakeActionClip> sniper = {
+    {"AttackStand_PRIMARY", 61, true},              // seq 11, the plain pick
+    {"AttackCrouch_PRIMARY", 61, true},             // seq 12
+    {"AttackCrouch_PRIMARY_DEPLOYED", 61, true},    // seq 14
+    {"AttackSwim_PRIMARY_DEPLOYED", 61, true},      // seq 15
+    {"attackstand_Primary_deployed_fire", 61, true},  // seq 22
+  };
+  std::string label;
+  check(pickActionClipDeployed(sniper, PlayerActionKind::AttackPrimary, false, &label) == 4,
+    "standing deployed pick is the standing deployed row", label);
+  check(pickActionClipDeployed(sniper, PlayerActionKind::AttackPrimary, true, &label) == 2,
+    "crouched deployed pick is the crouch deployed row", label);
+
+  // deployed == false must see exactly what it saw before: the plain standing
+  // clip, with the four deployed rows scoring nothing and admitting nothing new.
+  check(pickActionClip(sniper, PlayerActionKind::AttackPrimary, false, &label) == 0,
+    "without the deployed flag the plain standing clip is still the pick", label);
+  check(pickActionClip(sniper, PlayerActionKind::AttackPrimary, true, &label) == 1,
+    "without the deployed flag the plain crouch clip is still the pick", label);
+
+  // A model with no deployed row keeps its plain pick instead of losing its
+  // attack animation: the additive contract the product documents.
+  const std::vector<FakeActionClip> scout = {
+    {"AttackStand_PRIMARY", 21, true},
+    {"AttackCrouch_PRIMARY", 21, true},
+  };
+  check(pickActionClipDeployed(scout, PlayerActionKind::AttackPrimary, false, &label) == 0,
+    "a model with no deployed clip keeps its standing pick", label);
+  check(pickActionClipDeployed(scout, PlayerActionKind::AttackPrimary, true, &label) == 1,
+    "a model with no deployed clip keeps its crouch pick", label);
 }
 
 // T119 (A) follow-up: the stance family is a candidate filter when crouched, not
@@ -644,6 +702,7 @@ int main() {
   flinchMapping();
   stanceSelection();
   actionStanceSelection();
+  deployedFamilySelection();
   crouchStanceFilter();
   prefireLabelTable();
   attackPreStance();

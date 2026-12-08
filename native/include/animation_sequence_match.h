@@ -122,6 +122,20 @@ inline bool sequenceLabelPrimaryTokenMatches(const std::string& label, const std
   return !needle.empty() && sequenceLabelLeadingToken(label) == needle;
 }
 
+// True when the label's leading word merely BEGINS with the needle (lower-case
+// needle literal). §19.2 (2026-12-08): the deployed attack rows are spelled as
+// one all-lower-case word followed by capitalised ones --
+// attackstand_Primary_deployed_fire [DA] evidence/t62-matrix/pose-families/
+// sniper-sequences.txt:23 -- so the leading word is "attackstand", not "attack":
+// the whole-token test misses the row and the exact-leading test above scores it
+// as an ordinary candidate. Only the deployed family asks for this, which is what
+// keeps it from widening the candidate set of any caller that existed before it.
+inline bool sequenceLabelLeadingTokenStartsWith(const std::string& label, const std::string& needle) {
+  if (needle.empty()) return false;
+  const std::string leading = sequenceLabelLeadingToken(label);
+  return leading.size() >= needle.size() && leading.compare(0, needle.size(), needle) == 0;
+}
+
 // The needle lists are here, not in the callers: a candidate list that lives in
 // two translation units is a list that can disagree with itself.
 inline constexpr const char* kMovingNeedles[] = {"run", "walk", "move"};
@@ -226,7 +240,7 @@ template <typename LabelAt, typename FrameCountAt, typename UsableAt>
 std::int32_t choosePlayerActionSequence(std::size_t sequenceCount,
     const LabelAt& labelAt, const FrameCountAt& frameCountAt,
     PlayerActionKind action, const UsableAt& usableAt, std::string* selectedLabel,
-    bool crouched = false) {
+    bool crouched = false, bool deployed = false) {
   std::int32_t best = -1;
   int bestScore = -1;
   for (std::size_t index = 0; index < sequenceCount; ++index) {
@@ -235,7 +249,19 @@ std::int32_t choosePlayerActionSequence(std::size_t sequenceCount,
         || sequenceLabelHasToken(label, "airwalk")) continue;
     const bool attack = action == PlayerActionKind::AttackPrimary;
     if (attack) {
-      if (!sequenceLabelHasToken(label, "attack")) continue;
+      // §19.2 (2026-12-08): the admitted spelling of an attack row is widened for
+      // the leading word, and ONLY when the caller asked for the deployed family.
+      // sequenceLabelHasToken is a whole-token test whose camelCase allowance
+      // requires the NEXT character to be upper-case, so it reads AttackStand_*
+      // but not attackstand_* -- and the sniper's one standing deployed attack
+      // row is spelled the second way ([DA] sniper-sequences.txt:23). Gating the
+      // widening on deployed is what keeps this function's documented
+      // additive-only property: with deployed == false the candidate set, the
+      // scores and therefore the pick are exactly what every pre-T119 caller had.
+      if (!sequenceLabelHasToken(label, "attack")
+          && (!deployed || !sequenceLabelLeadingTokenStartsWith(label, "attack"))) {
+        continue;
+      }
     } else {
       if (!sequenceLabelHasToken(label, "reload")) continue;
     }
@@ -269,6 +295,50 @@ std::int32_t choosePlayerActionSequence(std::size_t sequenceCount,
       if (sequenceLabelHasToken(label, "swim")) continue;
       if (sequenceLabelIsStandingStance(label)) continue;
       if (sequenceLabelHasToken(label, "crouch")) score += 40;
+    }
+    if (deployed) {
+      // §19.2 (2026-12-08): the aimed ("deployed") family. [S]
+      // tf_playeranimstate.cpp:920-935 restarts the attack gesture with
+      // ACT_MP_ATTACK_STAND_PRIMARYFIRE_DEPLOYED / ..._CROUCH_... while a sniper
+      // is zoomed, so a zoomed body must be handed the DEPLOYED clip and not the
+      // plain one.
+      //
+      // Additive, for the same reason crouched is: a model with no deployed
+      // clip keeps the pick it has always made instead of losing its attack
+      // animation. It is only ever asked for by a caller that has already read
+      // TF_COND_ZOOMED off this body's own condition words, so the eight classes
+      // that ship no deployed attack clip are not reachable through this term.
+      //
+      // The published claim is about this TERM (deployed == false adds nothing).
+      // The widening that admits attackstand_* lives in the attack admission
+      // above and is gated on the same flag, so a pre-existing caller still sees
+      // the identical candidate set as well as the identical scores.
+      //
+      // The deployed family is ALSO a stance filter, and it has to be: the
+      // sniper ships AttackCrouch_PRIMARY_DEPLOYED (seq 14) and
+      // AttackSwim_PRIMARY_DEPLOYED (seq 15) beside the standing row, and both
+      // of them lead with "attack" and carry "primary", so the scores alone
+      // would hand a STANDING zoomed sniper a crouch clip -- AttackCrouch_
+      // PRIMARY_DEPLOYED would collect 40 + 20 + 80 = 140 and beat the standing
+      // deployed row's 100. That is the T119 defect with a new label on it. The
+      // filter reuses the same stance predicate the crouch family uses, so a
+      // deployed label that names the other stance is dropped rather than
+      // scored, and a stance-neutral deployed label (attackstand_Primary_
+      // deployed_fire names no stance word at all) is kept for either stance.
+      //
+      // 80 is chosen to be decisive rather than tuned, and the arithmetic is why:
+      // on the sniper's table the plain pick AttackStand_PRIMARY scores 40
+      // (leading "attack") + 10 ("stand") + 20 ("primary") = 70, while the
+      // deployed row attackstand_Primary_deployed_fire cannot score a single 40
+      // from the leading-token term -- its leading word is "attackstand" -- and
+      // can only be admitted at all through the deployed widening at the top of
+      // this loop. It collects 20 ("primary") + 0 ("stand" is a separate word
+      // there, see the note in the widening above) + 80 = 100, which beats 70.
+      // The same 80 is the "this is exactly the stage asked for" term the reload
+      // ladder already uses (T119), so a reader does not have to hold two
+      // magnitudes in mind.
+      if (!sequenceLabelStanceMatches(label, crouched)) continue;
+      if (sequenceLabelHasToken(label, "deployed")) score += 80;
     }
     if (score > bestScore) {
       best = static_cast<std::int32_t>(index);

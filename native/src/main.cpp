@@ -1698,6 +1698,49 @@ std::size_t g_followQueueHead = 0;
 std::size_t g_followQueueCount = 0;
 std::uint32_t g_followQueueOverflows = 0;
 
+// §19.2 (2026-12-08): the ONE zoom reading in the frame, shared by the two
+// consumers that must not disagree about it.
+//
+// The scope view and the crosshair have read this since T77: the visibility row
+// track carries a zoomed flag per tick next to the alive/hidden one, and the row
+// is the answer for the tick the bodies were drawn at. That read used to live in
+// the HUD block, four thousand lines after the per-body drive, which is why the
+// gesture layer could not see it -- and a zoomed sniper therefore played the
+// plain attack clip while the scope overlay said he was looking down it.
+//
+// The body it is about is decided HERE and only here, with the same predicate and
+// the same fallback the HUD arm has always used, so the crosshair and the scope
+// keep exactly the answers they had: the demo eye's player when the eye is
+// usable, else whatever body the camera is standing inside
+// (g_spectateCameraHiddenEntity, which the relay fallback may clear later in the
+// frame). The gesture layer does NOT call this: it reads TF_COND_ZOOMED off the
+// body being drawn, which is the per-entity form of the same bit
+// ([S] tf_playeranimstate.cpp:920) and is right for a body the single camera
+// sample is not about.
+bool spectateZoomedBody(std::int32_t& body, const tf2::native::DemoNetworkSummary& summary,
+                        std::int32_t sceneTick) {
+  body = -1;
+  if (!(g_followSnapshotReady && g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
+        && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson)) {
+    return false;
+  }
+  const auto target = g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
+    ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateCameraHiddenEntity;
+  const auto limit = summary.playerVisibilityLimitTick;
+  if (!(target > 0 && (limit < 0 || sceneTick < limit))) return false;
+  const auto found = summary.playerVisibility.find(static_cast<std::uint16_t>(target));
+  if (found == summary.playerVisibility.end()) return false;
+  const auto& rows = found->second;
+  const auto after = std::upper_bound(rows.begin(), rows.end(), sceneTick,
+    [](std::int32_t tick, const tf2::native::PlayerVisibilitySample& row) { return tick < row.tick; });
+  if (after == rows.begin()) return false;
+  // T81: the row's zoomed flag is only ever true for a body that is NOT hidden
+  // (demo_header_entity.cpp:740), so a hidden body reads as "not zoomed" -- the
+  // same answer the HUD has drawn from since the flag was added.
+  body = target;
+  return (after - 1)->zoomed;
+}
+
 // Declared here because followQueuePush counts an overflow on it; the single
 // definition is in the counter block below.
 extern std::uint32_t g_followArgumentRejected;
@@ -8654,6 +8697,15 @@ bool outlineVertexExtent = false;
     // the "wrong clip for the state" defect this layer exists to remove.
     std::int32_t crouchIdle = -1;
     std::int32_t crouchMoving = -1;
+    // §19.2 (2026-12-08): the aimed ("deployed") attack pick, beside the standing
+    // and crouched ones and made once per model with them. -1 means this model
+    // ships no deployed attack clip, in which case the caller keeps the standing
+    // pick it has always used -- the same contract the crouched fields above
+    // state. Only the gesture layer asks for it, and only after it has read
+    // TF_COND_ZOOMED off the body being drawn, so nothing outside that path can
+    // see these fields.
+    std::int32_t attackPrimaryDeployed = -1;
+    std::string attackPrimaryDeployedLabel;
     std::int32_t flinch = -1;
     std::int32_t flinchTicks = 0;
     std::string crouchIdleLabel;
@@ -19377,6 +19429,22 @@ bool outlineVertexExtent = false;
                     binding->anims.sequences.size(), labelAt, frameCountAt,
                     tf2::native::PlayerActionKind::ReloadEnd, usableActionAt,
                     &choice.reloadEndCrouchedLabel, true);
+                  // §19.2 (2026-12-08): the aimed ("deployed") attack pick. One
+                  // call, not a stance family like the four above, because the
+                  // source restarts exactly one gesture with a deployed variant:
+                  // [S] tf_playeranimstate.cpp:920-935 restarts
+                  // GESTURE_SLOT_ATTACK_AND_RELOAD with ACT_MP_ATTACK_STAND_ or
+                  // _CROUCH_PRIMARYFIRE_DEPLOYED while the sniper is zoomed, and
+                  // nothing in this tree restarts a reload with one (grep for
+                  // ACT_MP_RELOAD.*DEPLOYED over the reference source is empty).
+                  // It is otherwise the same contract as the four crouched picks:
+                  // made once per model, guarded by the same layer flag, and -1
+                  // when the model ships no deployed attack clip, in which case
+                  // gestureClipFor keeps the standing pick.
+                  choice.attackPrimaryDeployed = tf2::native::choosePlayerActionSequence(
+                    binding->anims.sequences.size(), labelAt, frameCountAt,
+                    tf2::native::PlayerActionKind::AttackPrimary, usableActionAt,
+                    &choice.attackPrimaryDeployedLabel, false, true);
                   // T122: the windup family, picked by needle because the table
                   // spells the windup per stance (heavy-sequences.txt:139-149) and
                   // the needle is the only token they share. The count is derived
@@ -19393,12 +19461,14 @@ bool outlineVertexExtent = false;
                     " reloadStartCrouchSeq=%d reloadStartCrouchLabel=%s"
                     " reloadLoopCrouchSeq=%d reloadLoopCrouchLabel=%s"
                     " reloadEndCrouchSeq=%d reloadEndCrouchLabel=%s"
+                    " attackDeployedSeq=%d attackDeployedLabel=%s"
                     " attackPreSeq=%d attackPreLabel=%s",
                     instance.modelPath.c_str(), choice.attackPrimaryCrouched,
                     choice.attackPrimaryCrouchedLabel.c_str(), choice.reloadStartCrouched,
                     choice.reloadStartCrouchedLabel.c_str(), choice.reloadLoopCrouched,
                     choice.reloadLoopCrouchedLabel.c_str(), choice.reloadEndCrouched,
-                    choice.reloadEndCrouchedLabel.c_str(), choice.attackPre,
+                    choice.reloadEndCrouchedLabel.c_str(), choice.attackPrimaryDeployed,
+                    choice.attackPrimaryDeployedLabel.c_str(), choice.attackPre,
                     choice.attackPreLabel.c_str());
                 }
                 // T61.1: one line per model, whatever the per-entity trace cap
@@ -20206,21 +20276,59 @@ bool outlineVertexExtent = false;
                       || (gestureSignals.hasDucked && gestureSignals.ducked)
                       || (gestureSignals.hasDucking && gestureSignals.ducking)
                       || (gestureSignals.hasDucktime && gestureSignals.ducktime > 0.0f);
-                    // FL_INWATER is 0x20; the demo carries no weapon identity
-                    // for the zoom/minigun branches, so those stay false here
-                    // and the event still routes to the same slot.
+                    // FL_INWATER is 0x20.
                     gestureContext.swimming = gestureSignals.hasFlags
                       && (gestureSignals.flags & 0x20) != 0;
+                    // §19.2 (2026-12-08): the two readings that make the aimed
+                    // ("deployed") family, both off THIS body and both already
+                    // resolved by the gameplay-fx reading the gesture layer asks
+                    // for by itself (main.cpp, gestureNeedsFxReading):
+                    //   * TF_COND_ZOOMED is condition bit 1 of this body's own
+                    //     condition words. [S] tf_playeranimstate.cpp:920 --
+                    //     "bIsSniperRifle && pPlayer->m_Shared.InCond(
+                    //     TF_COND_ZOOMED)"; the bit index is the same one the
+                    //     demo-visibility capture uses (demo_header_entity.cpp:739).
+                    //   * the sniper rifle, which Source reads as a WEAPON ID
+                    //     (tf_weaponbase.cpp:5869-5892 WeaponID_IsSniperRifle /
+                    //     ...OrBow). This tree carries no weapon ids, only class
+                    //     names, so the honest reading here is the four weapon
+                    //     class names that stand for those three ids plus the bow
+                    //     (oracle-all-classes.txt:43268 CTFSniperRifle, :43529
+                    //     CTFSniperRifleClassic, id 309 CTFSniperRifleDecap, id 200
+                    //     CTFCompoundBow) on the weapon THIS body holds. It is a
+                    //     class-name mapping of an id predicate and is documented
+                    //     as such, not passed off as an id read in disguise.
+                    //
                     // §19.3: the minigun spin-up is a STATE, not an event. The
                     // reading already resolved the networked m_iWeaponState and
                     // attributed it to this body ([S] tf_weapon_minigun.h:27-35,
                     // tf_weapon_minigun.cpp:51), so the context field that was
                     // declared for this branch takes it from there.
+                    //
+                    // All three are false when the reading has no row for this
+                    // body, which is every body on a tick the reading could not
+                    // resolve: the event then routes to the same slot it always
+                    // did, and every pre-T119 frame is unchanged.
+                    // Kept outside the braces below because the per-event trace
+                    // names the weapon the deployed decision was made from.
+                    std::string gestureWeaponClass;
                     {
                       const tf2::native::FxPlayer* gesturePlayer = g_gameplayFxReadingValid
                         ? g_gameplayFxReading.player(instance.entityIndex) : nullptr;
                       gestureContext.minigun = gesturePlayer != nullptr
                         && gesturePlayer->minigunWindup;
+                      gestureContext.zoomed = gesturePlayer != nullptr
+                        && gesturePlayer->hasCond
+                        && (gesturePlayer->cond[tf2::native::kFxCondZoomed / 32u]
+                            >> (tf2::native::kFxCondZoomed % 32u) & 1u) != 0u;
+                      const auto gestureHeld = heldByPlayer.find(
+                        static_cast<std::int32_t>(instance.entityIndex));
+                      gestureWeaponClass = gestureHeld != heldByPlayer.end()
+                        ? gestureHeld->second.lookup.weaponClassName : instance.className;
+                      gestureContext.sniperRifle = gestureWeaponClass == "CTFSniperRifle"
+                        || gestureWeaponClass == "CTFSniperRifleClassic"
+                        || gestureWeaponClass == "CTFSniperRifleDecap"
+                        || gestureWeaponClass == "CTFCompoundBow";
                     }
                     const auto gestureClipFor = [&](tf2::native::GestureActivity activity,
                         tf2::native::GestureStance stance) {
@@ -20233,8 +20341,23 @@ bool outlineVertexExtent = false;
                       const bool stanceCrouched = stance == tf2::native::GestureStance::Crouch;
                       std::int32_t sequence = -1;
                       if (activity == tf2::native::GestureActivity::AttackPrimary) {
-                        sequence = stanceCrouched && choice.attackPrimaryCrouched >= 0
-                          ? choice.attackPrimaryCrouched : choice.attackPrimary;
+                        // §19.2 (2026-12-08): a zoomed body holding a sniper
+                        // rifle plays the DEPLOYED attack clip, not the plain one
+                        // ([S] tf_playeranimstate.cpp:920-935). The stance is
+                        // already IN that pick -- the deployed chooser dropped the
+                        // other stance's deployed rows rather than scoring them --
+                        // so the crouch/stand ternary below is not applied to it a
+                        // second time; asking for the crouched clip again would
+                        // hand back the plain crouch clip the deployed pick exists
+                        // to replace. -1 means this model ships no deployed attack
+                        // clip and the plain pick stays: the same fallback the two
+                        // crouched ternaries use, so a table without the family is
+                        // unchanged rather than gesture-less.
+                        sequence = gestureContext.deployed()
+                            && choice.attackPrimaryDeployed >= 0
+                          ? choice.attackPrimaryDeployed
+                          : (stanceCrouched && choice.attackPrimaryCrouched >= 0
+                              ? choice.attackPrimaryCrouched : choice.attackPrimary);
                       } else if (activity == tf2::native::GestureActivity::Reload) {
                         sequence = stanceCrouched && choice.reloadStartCrouched >= 0
                           ? choice.reloadStartCrouched : choice.reloadStart;
@@ -20318,10 +20441,43 @@ bool outlineVertexExtent = false;
                       const tf2::native::GestureIntent gestureIntent =
                         tf2::native::gestureIntentForEvent(
                           static_cast<std::int32_t>(gestureEvent.event), gestureContext);
+                      // §19.2: the clip the event resolved to is held in a
+                      // local so the trace can name it. applyGestureEvent takes
+                      // the same info either way; nothing about the state machine
+                      // changes, and the line is what makes "a zoomed sniper plays
+                      // the deployed clip" an assertion over a real recording
+                      // instead of an inference from the rule name.
+                      const tf2::native::GestureClipInfo gestureClipInfo =
+                        gestureClipFor(gestureIntent.activity, gestureIntent.stance);
                       tf2::native::applyGestureEvent(runtime.gesture, gestureEvent.tick,
                         static_cast<std::int32_t>(gestureEvent.event), gestureContext,
-                        gestureClipFor(gestureIntent.activity, gestureIntent.stance));
+                        gestureClipInfo);
                       ++runtime.gestureEventCursor;
+                      const char* gestureSeqLabel = "-";
+                      if (gestureClipInfo.sequence >= 0
+                          && static_cast<std::size_t>(gestureClipInfo.sequence)
+                            < binding->anims.sequences.size()) {
+                        gestureSeqLabel = binding->anims.sequences[
+                          static_cast<std::size_t>(gestureClipInfo.sequence)].label.c_str();
+                      }
+                      // §19.2: one line per CONSUMED event, printed only under
+                      // the trace, naming the reading the deployed family was
+                      // decided from — the condition bit on this body and the
+                      // weapon class this body holds — next to the rule the event
+                      // routed to. A run without the layer prints nothing, and a
+                      // body with no fx row prints zoomed=0 weapon=-.
+                      traceFmt("anim: gesture-event entity=%u event=%s rule=%s"
+                        " zoomed=%d sniper=%d deployed=%d weapon=%s stance=%s"
+                        " seq=%d seqLabel=%s",
+                        static_cast<unsigned>(instance.entityIndex),
+                        tf2::native::gestureEventName(
+                          static_cast<std::int32_t>(gestureEvent.event)),
+                        gestureIntent.rule, gestureContext.zoomed ? 1 : 0,
+                        gestureContext.sniperRifle ? 1 : 0,
+                        gestureContext.deployed() ? 1 : 0,
+                        gestureWeaponClass.empty() ? "-" : gestureWeaponClass.c_str(),
+                        tf2::native::gestureStanceName(gestureIntent.stance),
+                        static_cast<int>(gestureClipInfo.sequence), gestureSeqLabel);
                     }
                     // §19.3: hold the windup while the state reports it. The
                     // minigun dispatches ATTACK_PRE once at spin-up start
@@ -23380,22 +23536,13 @@ bool outlineVertexExtent = false;
     // reports FirstPerson. --first-person off and --hud-off suppress it.
     const bool shellFsHudHidden = tf2::native::main_internal::uiShellFullscreenActive()
       && !tf2::native::main_internal::uiShellFullscreenHudVisible();
-    bool sniperZoomed = false;
-    if (g_followSnapshotReady && g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
-        && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson) {
-      const auto target = g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
-        ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateCameraHiddenEntity;
-      const auto limit = demoNetworkSummary.playerVisibilityLimitTick;
-      if (target > 0 && (limit < 0 || spectateSceneTick < limit)) {
-        const auto found = demoNetworkSummary.playerVisibility.find(static_cast<std::uint16_t>(target));
-        if (found != demoNetworkSummary.playerVisibility.end()) {
-          const auto& rows = found->second;
-          const auto after = std::upper_bound(rows.begin(), rows.end(), spectateSceneTick,
-            [](std::int32_t tick, const tf2::native::PlayerVisibilitySample& row) { return tick < row.tick; });
-          sniperZoomed = after != rows.begin() && (after - 1)->zoomed;
-        }
-      }
-    }
+    // §19.2: the reading itself lives in spectateZoomedBody() now -- one
+    // definition, two consumers. This arm keeps the answers it has always had;
+    // the gesture layer reads the same bit per body and does not come through
+    // here (see the note beside the helper).
+    std::int32_t sniperZoomedBody = -1;
+    const bool sniperZoomed = spectateZoomedBody(sniperZoomedBody, demoNetworkSummary,
+      spectateSceneTick);
     renderer.setSniperZoomed(sniperZoomed);
     RECT hudViewport{};
     if (g_d2dShellMode && !windowFullscreen()
