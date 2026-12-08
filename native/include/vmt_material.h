@@ -38,6 +38,7 @@ struct VmtMaterialProxy {
   float sinePeriod = 0.0f;
   float sineMin = 1.0f;
   float sineMax = 1.0f;
+  float color2[3] = {1.0f, 1.0f, 1.0f};
 };
 
 struct VmtMaterial {

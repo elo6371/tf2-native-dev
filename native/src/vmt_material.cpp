@@ -334,6 +334,20 @@ bool extractFields(const std::unordered_map<std::string, VmtValue>& root, VmtMat
   material.unlit = shaderName == "unlitgeneric" || shaderName == "unlittwotexture";
   material.modulate = shaderName == "modulate";
   material.modulate2x = material.modulate && enabled(scalar(root, "$mod2x"));
+  const std::string color = scalar(root, "$color2");
+  if (!color.empty()) {
+    std::istringstream input(color);
+    char open = 0, close = 0;
+    float r = 0.0f, g = 0.0f, b = 0.0f;
+    if (input >> open >> r >> g >> b >> close
+        && ((open == '[' && close == ']') || (open == '{' && close == '}'))
+        && std::isfinite(r) && std::isfinite(g) && std::isfinite(b)) {
+      const float scale = open == '{' ? 1.0f / 255.0f : 1.0f;
+      material.proxy.color2[0] = std::max(0.0f, r * scale);
+      material.proxy.color2[1] = std::max(0.0f, g * scale);
+      material.proxy.color2[2] = std::max(0.0f, b * scale);
+    }
+  }
   if (const auto proxies = root.find("proxies"); proxies != root.end() && proxies->second.object) {
     if (const auto scroll = proxies->second.fields.find("texturescroll");
         scroll != proxies->second.fields.end() && scroll->second.object) {

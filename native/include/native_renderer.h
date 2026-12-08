@@ -499,6 +499,7 @@ struct EntityModelDrawInstance {
   // share a paint. Defaults to 0, the family every model has.
   std::uint32_t skinFamily = 0;
   bool mapStaticProp = false;
+  bool skybox = false;
   std::uint32_t body = 0;
   bool sourceModelSpace = false;
   // G-2: FNV-1a of the rows the pose trace built for this instance, 0 when the
@@ -3073,6 +3074,7 @@ private:
     bool noCull = false;
     bool translucent = false;
     bool cloaked = false;
+    bool skybox = false;
     std::uint32_t materialFlags = 0;
     // The material slot this run was built for, carried so the range probe can
     // name the range in the same terms the entity trace uses.

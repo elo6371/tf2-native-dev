@@ -497,6 +497,7 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
   // rgb triple every existing arm reads, so the opaque path is unchanged.
   float4 sampledTexel = g7TileWrap ? texture0.SampleGrad(sampler0, g7Uv, g7Ddx, g7Ddy) : texture0.Sample(sampler0, uv);
   float3 sampled = sampledTexel.rgb;
+  if (materialProxyFlags.w > 0.5) sampled *= float3(texture2Scroll.zw, materialProxyColor.a);
   // T61 diagnostic: the raw t0 sample for this pixel's uv, before the blend
   // layer, the lightmap and the lighting. This is the value the GPU read.
   if (envFeatures.x > 0.5 && envFeatures.x < 1.5) {

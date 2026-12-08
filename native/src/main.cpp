@@ -8948,6 +8948,7 @@ bool outlineVertexExtent = false;
   // Map-owned models have their own bounded residency and instance allowance;
   // they never take a player's or held weapon's slot or overwrite its path key.
   std::vector<PreparedEntityMesh> staticPropMeshes;
+  std::vector<std::uint8_t> skyboxStaticProps;
   std::unordered_map<std::string, std::size_t> staticPropMeshByPath;
   std::unordered_set<std::string> mapNetworkModelPaths;
   std::unordered_set<std::string> projectileModelPaths;
@@ -13128,10 +13129,15 @@ bool outlineVertexExtent = false;
           }
         }
         std::size_t skyProps = 0;
-        for (const auto& prop : displayMap.staticProps) {
+        skyboxStaticProps.resize(displayMap.staticProps.size(), 0);
+        for (std::size_t propIndex = 0; propIndex < displayMap.staticProps.size(); ++propIndex) {
+          const auto& prop = displayMap.staticProps[propIndex];
           if (std::any_of(prop.leafIndices.begin(), prop.leafIndices.end(), [&](std::uint16_t index) {
             return index < displayMap.leaves.size() && visibleSkyLeaf(displayMap.leaves[index]);
-          })) ++skyProps;
+          })) {
+            skyboxStaticProps[propIndex] = 1;
+            ++skyProps;
+          }
         }
         traceFmt("sky3d: area=%d visibleFaces=%zu staticPropCandidates=%zu",
           area, static_cast<std::size_t>(std::count(sky3d.visibleFaces.begin(), sky3d.visibleFaces.end(), 1)),
@@ -21593,21 +21599,23 @@ bool outlineVertexExtent = false;
           ? displayMap.staticProps.size() - visibleStaticProps.size() : 0u;
         std::size_t staticPropDrawn = 0;
         std::size_t staticPropMissingMesh = 0;
-        for (const auto& candidate : visibleStaticProps) {
-          const auto& prop = displayMap.staticProps[candidate.index];
+        std::size_t skyPropsSubmitted = 0;
+        const auto submitStaticProp = [&](std::size_t index, bool skybox) {
+          const auto& prop = displayMap.staticProps[index];
           const auto found = staticPropMeshByPath.find(tf2::native::normalizeModelPath(prop.modelPath));
-          if (found == staticPropMeshByPath.end()) { ++staticPropMissingMesh; continue; }
+          if (found == staticPropMeshByPath.end()) { ++staticPropMissingMesh; return; }
           // T62: BSP props have no id in this pass either, and there are 400+ of
           // them in view; submitting them white is what emptied scout's id frame.
           if (idPassWithholdsProps) {
             ++idPassWithheldStaticProps;
-            continue;
+            return;
           }
-          if (staticPropDrawn >= staticPropBudget) continue;
+          if (staticPropDrawn >= staticPropBudget) return;
           const auto& mesh = staticPropMeshes[found->second];
           tf2::native::EntityModelDrawInstance draw;
           draw.cacheKey = mesh.cacheKey;
           draw.mapStaticProp = true;
+          draw.skybox = skybox;
           draw.sourceModelSpace = true;
           draw.skinFamily = tf2::native::effectiveSkinFamily(
             std::max(1u, mesh.skinFamilies.skinFamilyCount),
@@ -21626,7 +21634,18 @@ bool outlineVertexExtent = false;
           resolveLeafCube(draw.origin[0], draw.origin[1], draw.origin[2], draw);
           draws.push_back(std::move(draw));
           ++staticPropDrawn;
+          if (skybox) ++skyPropsSubmitted;
+        };
+        if (worldDebugView == 0) {
+          for (std::size_t index = 0; index < skyboxStaticProps.size(); ++index) {
+            if (skyboxStaticProps[index]) submitStaticProp(index, true);
+          }
         }
+        for (const auto& candidate : visibleStaticProps) {
+          if (candidate.index < skyboxStaticProps.size() && skyboxStaticProps[candidate.index]) continue;
+          submitStaticProp(candidate.index, false);
+        }
+        if (!skyboxStaticProps.empty()) traceFmt("sky3d: staticPropsSubmitted=%zu", skyPropsSubmitted);
         traceFmt("scene: staticProps available=%d instances=%zu visible=%zu pvsRejected=%zu drawn=%zu missingMesh=%zu budget=%zu eyeCluster=%d eye=%.1f,%.1f,%.1f",
           displayMap.staticPropsAvailable ? 1 : 0, displayMap.staticProps.size(),
           visibleStaticProps.size(), staticPropPvsRejected, staticPropDrawn,

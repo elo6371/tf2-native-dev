@@ -680,6 +680,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     "ModelMaterialProxy constants must match their D3D11 buffer");
   WorldConstantsData frameConstants{};
   bool frameConstantsValid = false;
+  WorldConstantsData sky3dConstants{};
+  bool sky3dConstantsValid = false;
   // W-1 perf (A/B): the sky's DRAW is deferred to the end of the opaque world
   // pass. The constants upload below stays where it was; only the draw moves.
   // Same 12 triangles, same rasterizer and depth states -- the difference is
@@ -765,12 +767,10 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       auto* skyBuffer = worldSky3dVertexBuffer_.Get();
       auto* skyIndexBuffer = worldSky3dIndexBuffer_.Get();
       auto* skyConstantsBuffer = worldSky3dConstants_.Get();
-      // The box's rasterizer and depth state: the sky brushes are authored to be
-      // seen from inside, and depth writes are off so the far-plane pin cannot
-      // occlude anything a later pass draws.
+      // Sky brushes and props share the reserved depth band at the far plane.
       context_->RSSetState(worldSkyRasterizerState_.Get());
-      context_->OMSetDepthStencilState(worldSkyDepthStencilState_.Get(), 0);
-      noteDepthState("sky3d:write-off");
+      context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
+      noteDepthState("sky3d:write-all");
       context_->IASetInputLayout(worldInputLayout_.Get());
       context_->IASetVertexBuffers(0, 1, &skyBuffer, &skyStride, &skyOffset);
       context_->IASetIndexBuffer(skyIndexBuffer, DXGI_FORMAT_R32_UINT, 0);
@@ -1559,7 +1559,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     const bool sky3dReady = worldSky3d_.enabled && worldSky3d_.present
       && worldSky3dVertexBuffer_ && worldSky3dIndexBuffer_ && worldSky3dConstants_
       && worldSky3dVertexCount_ > 0 && !worldSky3dBatches_.empty();
-    if (sky3dReady) {
+    if (worldSky3d_.enabled && worldSky3d_.present) {
       const float sky3dScale = worldSky3d_.scale > 0.0f ? worldSky3d_.scale : 16.0f;
       const float skyOriginBox[3] = {
         (worldSky3d_.origin[0] - worldCenterX_) * worldHorizontalScale_,
@@ -1567,17 +1567,21 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         (worldSky3d_.origin[2] - worldMinZ_) * worldHorizontalScale_ + 0.1f};
       XMFLOAT3 eyeBox{};
       XMStoreFloat3(&eyeBox, eye);
+      // Source uses sky_camera + eyeMap / scale. Subtract box-space map zero
+      // before dividing so the translation is independent of the map bounds.
       const float eyeSky[3] = {
-        skyOriginBox[0] + (eyeBox.x - skyOriginBox[0]) / sky3dScale,
-        skyOriginBox[1] + (eyeBox.y - skyOriginBox[1]) / sky3dScale,
-        skyOriginBox[2] + (eyeBox.z - skyOriginBox[2]) / sky3dScale};
-      WorldConstantsData sky3dConstants{};
+        skyOriginBox[0] + (eyeBox.x + worldCenterX_ * worldHorizontalScale_) / sky3dScale,
+        skyOriginBox[1] + (eyeBox.y + worldCenterY_ * worldHorizontalScale_) / sky3dScale,
+        skyOriginBox[2] + (eyeBox.z + worldMinZ_ * worldHorizontalScale_ - 0.1f) / sky3dScale};
       XMMATRIX sky3dMvp = XMMatrixTranslation(eyeBox.x - eyeSky[0], eyeBox.y - eyeSky[1],
         eyeBox.z - eyeSky[2]) * mvp;
       XMStoreFloat4x4(&sky3dConstants.mvp, sky3dMvp);
-      const float sky3dFarPlanePin = 1.0f - 1.0e-6f;
-      for (int row = 0; row < 4; ++row)
-        sky3dConstants.mvp.m[row][2] = sky3dConstants.mvp.m[row][3] * sky3dFarPlanePin;
+      constexpr float skyDepthSpan = 1.0f / 16384.0f;
+      for (int row = 0; row < 4; ++row) {
+        sky3dConstants.mvp.m[row][2] = sky3dConstants.mvp.m[row][2] * skyDepthSpan
+          + sky3dConstants.mvp.m[row][3] * (1.0f - skyDepthSpan);
+      }
+      sky3dConstantsValid = true;
       // The shaded values: no sun path and no diffuse term (w = 0 makes lighting
       // exactly 1), no specular, no fog, no env, no self-illum, and a lightmap
       // factor of 1 with the lightmap sample disabled but the uv left on the
@@ -1616,8 +1620,10 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         : XMFLOAT4(1.0f, 1.0f, 1.0f, 0.0f);
       sky3dConstants.sunDirectionAndMode = XMFLOAT4(0.0f, 0.0f, 1.0f, 0.0f);
       sky3dConstants.lightCountAndParams = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
-      context_->UpdateSubresource(worldSky3dConstants_.Get(), 0, nullptr, &sky3dConstants, 0, 0);
-      sky3dDrawPending = true;
+      if (sky3dReady) {
+        context_->UpdateSubresource(worldSky3dConstants_.Get(), 0, nullptr, &sky3dConstants, 0, 0);
+        sky3dDrawPending = true;
+      }
     }
   }
   // The sky's draw is deferred: it runs at the end of the opaque world pass
@@ -2190,8 +2196,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // world would be a picture of the wrong pass.
     const bool entityConstantsDiffer = frameConstantsValid
       && (worldDebugView_ != 0 || frameConstants.lightmapFeatures.x != 1.0f);
+    WorldConstantsData entityConstants = frameConstants;
     if (entityConstantsDiffer) {
-      WorldConstantsData entityConstants = frameConstants;
       entityConstants.lightmapFeatures.x = 1.0f;
       if (worldDebugView_ != 0) {
         entityConstants.envFeatures.x = worldDebugView_ == 2 ? 5.0f
@@ -2217,8 +2223,17 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // measured against the world pass rather than against nothing.
     captureRangeDepth("entity-start", -1, -1, -1);
     int entityRangeOrdinal = 0;
-    for (int blended = 0; blended < 2; ++blended) {
+    unsigned skyPropRanges = 0;
+    const bool drawSkyProps = sky3dConstantsValid && worldDebugView_ == 0;
+    for (int pass = drawSkyProps ? 0 : 2; pass < 4; ++pass) {
+    const bool skybox = pass < 2;
+    const int blended = pass % 2;
+    if (pass == 0 || (pass == 2 && drawSkyProps)) {
+      const auto& constants = skybox ? sky3dConstants : entityConstants;
+      context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &constants, 0, 0);
+    }
     for (const auto& range : entityModelDrawRanges_) {
+      if (range.skybox != skybox) continue;
       if (range.translucent != (blended != 0)) continue;
       if (!range.vertexBuffer || range.vertexCount < 3 || range.instanceCount == 0) continue;
       // Entity meshes have their own material domain. Binding the world atlas
@@ -2269,18 +2284,19 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       context_->PSSetShaderResources(11, 1, &secondView);
       ModelMaterialProxyConstantsData proxyConstants{};
       proxyConstants.texture2Scroll = DirectX::XMFLOAT4(range.proxyScrollU,
-        range.proxyScrollV, 0.0f, 0.0f);
+        range.proxyScrollV, range.proxy.color2[0], range.proxy.color2[1]);
       proxyConstants.color = DirectX::XMFLOAT4(range.proxyColor,
-        range.proxyColor, range.proxyColor, 1.0f);
+        range.proxyColor, range.proxyColor, range.proxy.color2[2]);
       proxyConstants.flags = DirectX::XMFLOAT4(
         range.proxy.textureScroll ? 1.0f : 0.0f,
-        range.proxy.sineColor ? 1.0f : 0.0f, range.cloaked ? 1.0f : 0.0f, 0.0f);
+        range.proxy.sineColor ? 1.0f : 0.0f, range.cloaked ? 1.0f : 0.0f, skybox ? 1.0f : 0.0f);
       context_->UpdateSubresource(worldMaterialProxyConstants_.Get(), 0, nullptr,
         &proxyConstants, 0, 0);
       auto* proxyBuffer = worldMaterialProxyConstants_.Get();
       context_->PSSetConstantBuffers(1, 1, &proxyBuffer);
       drawModelRange(context_.Get(), range.vertexBuffer, instanceBuffer, range.indexBuffer,
         range.vertexStart, range.vertexCount, range.instanceStart, range.instanceCount);
+      if (skybox) ++skyPropRanges;
       // R1b: this range's own depth, read after it drew and named by the same
       // ordinal the skip control counts, so a control run can name the range it
       // removed.
@@ -2288,6 +2304,9 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         static_cast<int>(range.materialSlot));
       ++entityRangeOrdinal;
     }
+    }
+    if (skyPropRanges > 0 && std::getenv("TF2_NATIVE_TRACE")) {
+      std::printf("sky3d: staticPropDrawRanges=%u pane=%u\n", skyPropRanges, paneIndex);
     }
     context_->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0);
     context_->RSSetState(rasterizerState_.Get());
