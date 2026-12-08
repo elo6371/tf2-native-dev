@@ -841,7 +841,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 | 来源 | 问题 | 状态 |
 |---|---|---|
 | §22 | 启动器数据分析面板按钮 | **已实现**（commit `17cac803`，合入`2a7a80f7`）：`SELFTEST=PASS checks=516`、`D2D-SHELL-GATE=PASS checks=516` |
-| §17.3b | HUD血量/弹药读数读错实体（恒为录制者自己） | **本行原判"已修复"不成立，2026-12-08 重诊为真缺陷，修复进行中（task-19）**。原证据的 141/141 `entity==spectateTarget` 不能证明 join 跟随相机：那次运行带 `--debug-camera`，使 `observedPlayer` 恒为 -1，只走 `hudTargetEntity` 的第三条兜底臂。重诊结论见 `docs/reports/S17.3B-HUD-TARGET-IDENTITY-2026-12-08.md`：位姿取自 POV 眼实体、身份取自导演机目标实体，三条不一致配置（工作台 ThirdPerson+POV、工作台+chase+POV、全屏 chase+POV）同根因 |
+| §17.3b | HUD血量/弹药读数读错实体（恒为录制者自己） | **已修复 2026-12-08（task-19，`d5b117d9`，合入 `a81e4e8b`）**。本行原判"已修复"曾不成立：原证据的 141/141 `entity==spectateTarget` 不能证明 join 跟随相机，那次运行带 `--debug-camera` 使 `observedPlayer` 恒为 -1、只走第三条兜底臂。重诊见 `S17.3B-HUD-TARGET-IDENTITY-2026-12-08.md`（位姿取 POV 眼实体、身份取导演机目标实体，三条配置同根因），修复见 `S17.3B-HUD-POSE-ENTITY-2026-12-08.md`（位姿来源各自发布 `g_hudPoseEntity`；缺陷配置 target 行 13→9、读数 `HP 125 AMMO 0/25`→`HP 200 AMMO 5/20`；不回归四档；位姿逐字段未动） |
 | §17.2 / §17.3 | D2D 工作区准心与准心下方的 HP / AMMO | **已修复，2026-12-08 定向验收**。Sunshine STV 静音实跑，单窗准心中心 `(340,282)`，双窗 pane 0 中心 `(170,282)`，分栏 `340 + 340`、高 `476`、`mismatches=0x0`。关闭转播和小地图时有 `HP 175   AMMO 4 / 16`，第三人称在 pane 0 保留读数，自由视角隐藏准心与读数。`verify-fast` 43/43、`CROSSHAIR-CHECK=PASS`；本地证据 `.scratch/hud-workspace-dec08/`。 |
 | §17.4b | 双窗口pane1的WASD自由移动、切人队列未分流 | **已修复**（分支`task/pane1-camera`，`PANE1-CAMERA=PASS checks=12`，已落地`task/merge-all`） |
 | §19 多条 | 天空盒默认关、黑块三处修复点、UI拖拽分栏机制核实、Spy隐身核实、蹲姿瞄准/windup等根因 | **核实完成**，等派工（不是"完成"，是"诊断完成"，见26.2/26.3） |
@@ -900,7 +900,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 
 ### 27.1 今天已交付并已合入 `task/merge-all`
 
-合入链：`220e1f29`（证据再钉）→ `e919203e`（interp）→ `b9317b19`（aim）→ `283f2ecb`（dynamic brush）→ `5cb306f6`（证据再钉）。
+合入链：`220e1f29`（证据再钉）→ `e919203e`（interp）→ `b9317b19`（aim）→ `283f2ecb`（dynamic brush）→ `5cb306f6`（证据再钉）→ `a81e4e8b`（hud）。
 
 | # | 项 | 提交 | 验收读数 |
 |---|---|---|---|
@@ -908,7 +908,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 | 2 | §19.2 狙击手开镜攻击族（task-15） | `596996ac` | `A12-GESTURE-SELFTEST=PASS` 138 条（+58）；`A12-GESTURE-LAYER=PASS` 9 变异全红、alpha/beta pin 逐字节不变；F 段在产品 exe 上取得 3 条 deployed + 同 trace 4 条未开镜对照 |
 | 3 | §19-7 动态 brush 旋转（task-18） | `74be59fe`+`40db6ac8` | `DYNAMIC-BRUSH-ROTATION=PASS checks=40 failures=0`；帧对实测 prefix 偏移 (−46.08,−64.03,+8.08)（64.2 半长在 Y = 躺倒）vs postfix (−46.08,+4.24,−67.01)（64.2 在 Z = 竖立），corner-fit 分离 55.9/58.2 地图单位 |
 | 4 | §20b Spy 隐身 | `a58756ff`（诊断，未实现） | **SCHEDULE-BLOCKED**：netvar 读得到但语料恒 `m_flCloakMeter=100.0`/`m_nPlayerCond=0`，`TF_COND_STEALTHED` 在 `SPY-OFFHAND-2026-12-06.md:277` 已实证零出现 ⇒ 无 ON 态样本可验收 |
-| 5 | §17.3b HUD 读错实体 | `90b1bb35`（诊断） | verdict (c)：`hudTargetEntity` 位姿取自 POV 眼实体、身份取自导演机目标实体，三条不一致配置同根因。修复进行中（task-19） |
+| 5 | §17.3b HUD 读错实体（task-19） | `d5b117d9`（修，合入 `a81e4e8b`；诊断 `90b1bb35`） | verdict (c) 已修：位姿来源各自发布 `g_hudPoseEntity`。缺陷配置 target 行 c1 `--pane-mode 0 third` 13/13/13/13→9/9/9/9、c2 `--chase-camera` 9/13/13/13→9/9/9/9、c2ws 同、全屏第三人称首帧 13→9，读数随之 `HP 125 AMMO 0/25`→`HP 200 AMMO 5/20`；不回归四档（全屏 POV 9/9/9、STV 工作台 11 行、STV 全屏 chase 11 行、手动跟随）；位姿未动有 `captures/pose-identical.txt` 逐字段证明；`HUD-LIVE-CHECK=PASS` 136 OK / 0 FAIL 与 `L14-CHASE=PASS` 12 OK 六帧哈希不变（注意 hud-live 在 `--debug-camera` 下工作台臂不可达，对该改动是 inert 的，回归证据不等于修复证据） |
 
 ### 27.2 今天验出的、之前被误判的事实
 
@@ -922,7 +922,6 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 
 | 项 | 状态 | 卡在哪 |
 |---|---|---|
-| §17.3b 修复（task-19） | 进行中 | r7-hud 在 t130-hud 修 `hudTargetEntity`，要保证已工作的配置（工作台/全屏 FirstPerson POV、STV、手动跟随、chase+STV）不动 |
 | §20b Spy 隐身实现 | BLOCKED | 缺 ON 态样本 + 缺 `CalcPlayerCloakAlpha` 的 `[S]` 出处；渲染侧 alpha 通道本身已通（`native_renderer_entity.cpp:1024` 的 `translucent` 只看材质不看实例，最小改动 4 处 CPU 侧） |
 | §19.3 windup 可见性 | 未验 | `base_windup_spec == patched_windup_spec = 27ead0aa…` 说明姿态确实变了，但没人确认它在画面上看得见 |
 | §20 UI 拖拽分栏 | 未派 | 机制在 `logstf_panel.cpp:276-316` 现成，接到工作区右侧面板左边缘 |
