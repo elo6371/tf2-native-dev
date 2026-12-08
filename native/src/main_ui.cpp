@@ -983,13 +983,14 @@ bool uiShellAutoBroadcastEnabled(bool hudBroadcastCli) {
   return hudBroadcastCli;
 }
 
-tf2::native::UiShellFullscreenHit hitTestUiShellFullscreen(int clientX, int clientY) {
+tf2::native::UiShellFullscreenHit hitTestUiShellFullscreen(int clientX, int clientY,
+    std::int32_t totalPlaybackTicks) {
   if (!uiShellFullscreenActive() || !uiShellFullscreenHudVisible()
       || g_shellFullscreenBarAlpha <= 0.05f) {
     return {};
   }
   return tf2::native::hitTestUiShellFullscreenBar(
-    g_shellFullscreenBarLayout, clientX, clientY, g_shellTotalPlaybackTicks);
+    g_shellFullscreenBarLayout, clientX, clientY, totalPlaybackTicks);
 }
 
 const tf2::native::MatchTimelineReport& uiShellMatchTimeline() {
@@ -998,10 +999,6 @@ const tf2::native::MatchTimelineReport& uiShellMatchTimeline() {
 
 const tf2::native::UiShellTimelineMarkerTable& uiShellTimelineMarkers() {
   return g_shellMarkerTable;
-}
-
-std::int32_t uiShellTotalPlaybackTicks() {
-  return g_shellTotalPlaybackTicks;
 }
 
 std::uint64_t uiShellFullscreenBarIdleMs() {

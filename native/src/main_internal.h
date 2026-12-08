@@ -498,10 +498,9 @@ void resetUiShellFullscreenBarFade();
 bool uiShellFullscreenActive();
 bool uiShellFullscreenHudVisible();
 bool uiShellAutoBroadcastEnabled(bool hudBroadcastCli);
-tf2::native::UiShellFullscreenHit hitTestUiShellFullscreen(int clientX, int clientY);
+tf2::native::UiShellFullscreenHit hitTestUiShellFullscreen(int clientX, int clientY, std::int32_t totalPlaybackTicks);
 const tf2::native::MatchTimelineReport& uiShellMatchTimeline();
 const tf2::native::UiShellTimelineMarkerTable& uiShellTimelineMarkers();
-std::int32_t uiShellTotalPlaybackTicks();
 std::uint64_t uiShellFullscreenBarIdleMs();
 bool uiShellFullscreenBarHoverPinned();
 void uiShellSetFullscreenBarLayout(

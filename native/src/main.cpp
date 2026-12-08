@@ -4249,7 +4249,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (message == WM_LBUTTONDOWN) {
       const int fsClickX = static_cast<int>(static_cast<short>(LOWORD(lParam)));
       const int fsClickY = static_cast<int>(static_cast<short>(HIWORD(lParam)));
-      const auto fsHit = tf2::native::main_internal::hitTestUiShellFullscreen(fsClickX, fsClickY);
+      const auto fsHit = tf2::native::main_internal::hitTestUiShellFullscreen(fsClickX, fsClickY, g_playback.endTick);
       if (fsHit.kind != tf2::native::UiShellFullscreenHitKind::None) {
         g_shellBarClickConsumed = true;
         tf2::native::main_internal::notifyUiShellFullscreenMouseMove(fsClickX, fsClickY);

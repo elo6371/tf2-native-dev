@@ -2797,7 +2797,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     fsIn.hudVisible = true;
     fsIn.broadcastActive = broadcast.active && broadcast.visible;
     fsIn.playbackTick = playback.tick;
-    fsIn.totalPlaybackTicks = tf2::native::main_internal::uiShellTotalPlaybackTicks();
+    fsIn.totalPlaybackTicks = playback.endTick;
     fsIn.tickRate = playback.tickRate;
     fsIn.playing = !playback.paused;
     fsIn.speed = playback.speed;
