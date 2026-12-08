@@ -35,20 +35,17 @@ namespace tf2::native {
 // the corrected pipeline is the default because it is the one that matches the
 // game.
 // G7 (2026-11-19): the atlas tiling is done by the pixel shader, not by the
-// uploader, so a face whose uv range crosses a tile boundary stops being a
-// stretched copy of one tile. The uploader still folds the uv on the CPU
-// (worldTileCoord) unless this is set; when it is set it hands the shader the
-// tile rectangle instead. TF2_NATIVE_UV_PS=0 is therefore the old picture byte
-// for byte and =1 is the new path. Read once, never per frame.
+// uploader, so a face spanning multiple repeats keeps its texture alignment.
+// TF2_NATIVE_UV_PS=0 restores CPU vertex wrapping for A/B captures. Read once.
 inline bool worldUvPsEnabled() {
   static const bool enabled = [] {
     char* raw = nullptr;
     std::size_t length = 0;
-    if (_dupenv_s(&raw, &length, "TF2_NATIVE_UV_PS") != 0 || raw == nullptr) return false;
-    const bool on = std::strcmp(raw, "1") == 0 || std::strcmp(raw, "on") == 0
-      || std::strcmp(raw, "true") == 0;
+    if (_dupenv_s(&raw, &length, "TF2_NATIVE_UV_PS") != 0 || raw == nullptr) return true;
+    const bool off = std::strcmp(raw, "0") == 0 || std::strcmp(raw, "off") == 0
+      || std::strcmp(raw, "false") == 0;
     std::free(raw);
-    return on;
+    return !off;
   }();
   return enabled;
 }
