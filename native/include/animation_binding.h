@@ -276,6 +276,19 @@ struct AnimationSampleRequest {
   bool interpolateGridCycle = false;
 };
 
+struct AnimationSequenceTransition {
+  struct Outgoing {
+    AnimationSampleRequest request;
+    double startSeconds = 0.0;
+    float durationSeconds = 0.0f;
+  };
+
+  const AnimationBinding* binding = nullptr;
+  AnimationSampleRequest current;
+  double lastSeconds = 0.0;
+  std::vector<Outgoing> outgoing;
+};
+
 struct AnimationSampleResult {
   AnimationInputStatus status = AnimationInputStatus::MissingSequence;
   std::string reason;
@@ -292,6 +305,7 @@ struct AnimationSampleResult {
   std::size_t skinBones = 0;      // matrices written
   std::size_t validBones = 0;     // render bones with a usable inverse bind
   bool bindPose = true;           // true => the caller should not enable skinning
+  float outgoingSequenceWeight = 0.0f;
   // Column-major 4x4, the layout the skinning constant buffer and the
   // StructuredBuffer both want. Empty when bindPose is true.
   std::vector<std::array<float, 16>> skinMatrices;
@@ -368,7 +382,9 @@ bool composeLocalToModelMatrices(
 // reason; it never returns a partial pose.
 AnimationSampleResult buildAnimationSkinMatrices(
   const AnimationBinding* binding,
-  const AnimationSampleRequest& request);
+  const AnimationSampleRequest& request,
+  AnimationSequenceTransition* transition = nullptr,
+  double demoSeconds = 0.0);
 
 // The cap the renderer's skinning constant buffer enforces.
 inline constexpr std::size_t kMaxSkinningBones = 128;

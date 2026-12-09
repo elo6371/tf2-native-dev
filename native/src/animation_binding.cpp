@@ -345,6 +345,8 @@ const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelP
           // and its delta layer read back bind rotations (C3 seqFlagMismatch).
           sequence.looping = candidateSequence.looping;
           sequence.flags = candidateSequence.flags;
+          sequence.fadeInSeconds = candidateSequence.fadeInSeconds;
+          sequence.fadeOutSeconds = candidateSequence.fadeOutSeconds;
         }
         break;
       }
@@ -1027,19 +1029,22 @@ bool blendPoseLayers(const std::vector<AnimationLocalPose>& poses,
   return true;
 }
 
-AnimationSampleResult buildAnimationSkinMatrices(
-    const AnimationBinding* binding,
-    const AnimationSampleRequest& request) {
-  AnimationSampleResult result;
+static void refuseAnimationSample(AnimationSampleResult& result,
+    AnimationInputStatus status, const std::string& reason) {
+  result.status = status;
+  result.reason = reason;
+  result.bindPose = true;
+  result.skinMatrices.clear();
+  result.skinBones = 0;
+}
+
+static bool sampleAnimationBasePose(const AnimationBinding* binding,
+    const AnimationSampleRequest& request, AnimationSampleResult& result, LocalPose& pose) {
   result.validBones = binding != nullptr ? binding->validBindBones : 0;
 
   const auto refuse = [&](AnimationInputStatus status, const std::string& reason) {
-    result.status = status;
-    result.reason = reason;
-    result.bindPose = true;
-    result.skinMatrices.clear();
-    result.skinBones = 0;
-    return result;
+    refuseAnimationSample(result, status, reason);
+    return false;
   };
 
   if (binding == nullptr) return refuse(AnimationInputStatus::ModelMissing, "no animation binding");
@@ -1105,7 +1110,6 @@ AnimationSampleResult buildAnimationSkinMatrices(
   // single sequence above. The single sample still ran: it is the fallback when
   // every layer is unusable, and it is what the single-sequence callers
   // (weapon attach, crouch/flinch layers) keep getting bit for bit.
-  LocalPose pose;
   pose.position = sample.localPosition;
   pose.rotation = sample.localRotation;
 
@@ -1307,6 +1311,95 @@ AnimationSampleResult buildAnimationSkinMatrices(
     }
   }
 
+  return true;
+}
+
+static float advanceOutgoingCycle(const AnimationModel& model, std::int32_t sequenceIndex,
+    float cycle, double elapsedSeconds) {
+  const auto index = static_cast<std::size_t>(sequenceIndex);
+  if (cycle < 0.0f || index >= model.sequences.size()) return cycle;
+  const auto& sequence = model.sequences[index];
+  const auto animationIndex = static_cast<std::size_t>(sequence.animDesc);
+  if (animationIndex >= model.animations.size()) return cycle;
+  const auto& animation = model.animations[animationIndex];
+  if (animation.frameCount <= 0 || !std::isfinite(animation.fps) || animation.fps <= 0.0f) return cycle;
+  const double phase = cycle + elapsedSeconds * animation.fps / animation.frameCount;
+  return static_cast<float>(sequence.looping ? phase - std::floor(phase) : std::clamp(phase, 0.0, 1.0));
+}
+
+static float applySequenceTransition(const AnimationBinding& binding,
+    const AnimationSampleRequest& request, AnimationSequenceTransition& transition,
+    double demoSeconds, LocalPose& pose) {
+  constexpr double maxSampleGapSeconds = 0.25;
+  if (!std::isfinite(demoSeconds)) {
+    transition = {};
+    return 0.0f;
+  }
+  if (transition.binding != &binding || demoSeconds < transition.lastSeconds
+      || demoSeconds - transition.lastSeconds > maxSampleGapSeconds) {
+    transition = {};
+  }
+  if (transition.binding != nullptr && transition.current.sequence != request.sequence) {
+    const auto& from = binding.anims.sequences[static_cast<std::size_t>(transition.current.sequence)];
+    const auto& to = binding.anims.sequences[static_cast<std::size_t>(request.sequence)];
+    if ((to.flags & kStudioSnapFlag) != 0) {
+      transition.outgoing.clear();
+    } else if (std::isfinite(from.fadeOutSeconds) && std::isfinite(to.fadeInSeconds)) {
+      const float duration = (std::min)(from.fadeOutSeconds, to.fadeInSeconds);
+      if (duration > 0.0f) transition.outgoing.push_back({transition.current, demoSeconds, duration});
+    }
+  }
+  transition.binding = &binding;
+  transition.current = request;
+  transition.lastSeconds = demoSeconds;
+  auto& outgoing = transition.outgoing;
+  outgoing.erase(std::remove_if(outgoing.begin(), outgoing.end(), [demoSeconds](const auto& clip) {
+    return demoSeconds - clip.startSeconds >= clip.durationSeconds;
+  }), outgoing.end());
+
+  // Sample the newest outgoing pose first so it replaces the incoming pose at
+  // weight one, then reapply still-fading older poses over that same composition.
+  float incomingWeight = 1.0f;
+  for (auto clip = outgoing.rbegin(); clip != outgoing.rend(); ++clip) {
+    const double age = demoSeconds - clip->startSeconds;
+    const float remaining = static_cast<float>(1.0 - age / clip->durationSeconds);
+    const float weight = remaining * remaining * (3.0f - 2.0f * remaining);
+    auto old = clip->request;
+    old.cycle = advanceOutgoingCycle(binding.anims, old.sequence, old.cycle, age);
+    // The fourth blend slot is the static aim pose.
+    for (std::size_t slot = 0; slot < (std::min)(old.blendLayerCount, std::size_t{3}); ++slot) {
+      auto& layer = old.blendLayers[slot];
+      layer.cycle = advanceOutgoingCycle(binding.anims, layer.sequence, layer.cycle, age);
+    }
+    AnimationSampleResult unused;
+    LocalPose previous;
+    std::string reason;
+    if (sampleAnimationBasePose(&binding, old, unused, previous)
+        && applyAnimationOverlay(pose, previous, weight, nullptr, nullptr, reason)) {
+      incomingWeight *= 1.0f - weight;
+    }
+  }
+  return 1.0f - incomingWeight;
+}
+
+AnimationSampleResult buildAnimationSkinMatrices(const AnimationBinding* binding,
+    const AnimationSampleRequest& request, AnimationSequenceTransition* transition,
+    double demoSeconds) {
+  AnimationSampleResult result;
+  LocalPose pose;
+  if (!sampleAnimationBasePose(binding, request, result, pose)) {
+    if (transition != nullptr) *transition = {};
+    return result;
+  }
+  if (transition != nullptr) {
+    result.outgoingSequenceWeight = applySequenceTransition(*binding, request, *transition, demoSeconds, pose);
+  }
+  const auto refuse = [&](AnimationInputStatus status, const std::string& reason) {
+    refuseAnimationSample(result, status, reason);
+    if (transition != nullptr) *transition = {};
+    return result;
+  };
+  const bool poseGridMode = request.blendMode == AnimationBlendMode::PoseGrid;
   if (request.action.sequence >= 0 && request.action.weight > 0.0f
       && std::isfinite(request.action.weight)
       && static_cast<std::size_t>(request.action.sequence) < binding->anims.sequences.size()) {

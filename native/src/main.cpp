@@ -8724,6 +8724,7 @@ bool outlineVertexExtent = false;
   struct PlayerAnimationRuntime {
     tf2::native::AnimationClockState clock;
     tf2::native::AnimationSpeedWindow speedWindow;
+    tf2::native::AnimationSequenceTransition sequenceTransition;
     bool hasLastOrigin = false;
     float lastOrigin[3] = {0.0f, 0.0f, 0.0f};
     double lastOriginTick = 0.0;
@@ -17376,6 +17377,10 @@ bool outlineVertexExtent = false;
       // false and this block does no reads or writes.
       const bool useFractionalAnimationTick = interactivePacing && !captureArmed
         && !g_playback.paused && !g_playback.reverse && !tickPhasePure;
+      const bool useSequenceTransitions = interactivePacing && !captureArmed
+        && !g_playback.reverse && !tickPhasePure && g_playback.tickRate > 0.0;
+      const double sequenceTransitionSeconds = useSequenceTransitions
+        ? g_playbackControl.fractionalTick() / g_playback.tickRate : 0.0;
       const auto animationClockSample = useFractionalAnimationTick
         ? tf2::native::mapPlaybackTickToServerTick(
             demoNetworkSummary.packetServerTicks, demoNetworkSummary.packetServerTickKnown,
@@ -19580,6 +19585,7 @@ bool outlineVertexExtent = false;
             ++animationStats.bindingsResolved;
             if (binding != nullptr) ++animationStats.bindingsUsable;
             tf2::native::AnimationSampleRequest request;
+            tf2::native::AnimationSequenceTransition* sequenceTransition = nullptr;
             request.tick = resolvedSceneTick;
             // The demo's own tick rate, not a constant: it is what turns a tick
             // into an animation cursor, and it varies with the recording.
@@ -19877,6 +19883,9 @@ bool outlineVertexExtent = false;
                 ? animationClockSample.tick : static_cast<double>(locomotionTick);
               const bool interpolationChanged = runtime.hasLastOrigin
                   && usesInterpolatedOrigin != runtime.lastOriginInterpolated;
+              if (!useSequenceTransitions || sceneRequestId != 0 || interpolationChanged) {
+                runtime.sequenceTransition = {};
+              }
               const bool speedTimebaseChanged = runtime.hasLastOrigin
                   && useSpeedWindow != runtime.lastOriginFractional;
               const bool motionJump = useSpeedWindow && sceneRequestId != 0;
@@ -19904,6 +19913,7 @@ bool outlineVertexExtent = false;
                   speed = 0.0f;
                   runtime.clock.hasPrevious = false;
                   runtime.speedWindow.clear();
+                  runtime.sequenceTransition = {};
                 }
                 // T105-n17: the body's heading comes from the direction it
                 // actually travelled. CTFPlayer does not network m_angRotation,
@@ -20008,6 +20018,7 @@ bool outlineVertexExtent = false;
               PlayerDriveSignals signals;
               if (useDriveStates) readPlayerDriveSignals(instance.entityIndex, signals);
               const bool alive = !signals.hasLifeState || signals.lifeState == 0;
+              if (!alive) runtime.sequenceTransition = {};
               const bool duckFlags = signals.hasFlags && (signals.flags & 0x2) != 0;
               const bool duckFields = (signals.hasDucked && signals.ducked)
                 || (signals.hasDucking && signals.ducking)
@@ -20068,8 +20079,8 @@ bool outlineVertexExtent = false;
               // a tick the track cannot prove -- not the phase source.
               if (useAuthoredGait) {
                 const auto activeGait = authoredTiming.cycleRate > 0.0f ? gaitSequence : -1;
-                if (activeGait >= 0 && activeGait != runtime.lastAuthoredGaitSequence) {
-                  // Start a newly selected locomotion clip at its first pose.
+                if (!useSequenceTransitions && activeGait >= 0 && activeGait != runtime.lastAuthoredGaitSequence) {
+                  // Preserve the scripted capture clock on clip changes.
                   runtime.clock.cycle = 0.0f;
                   runtime.clock.hasPrevious = false;
                 }
@@ -20479,6 +20490,7 @@ bool outlineVertexExtent = false;
                 }
               }
               if (chosen >= 0) {
+                if (useSequenceTransitions && alive) sequenceTransition = &runtime.sequenceTransition;
                 runtime.sequence = chosen;
                 runtime.sequenceLabel = chosenLabel;
                 ledgerPickedLabel = chosenLabel;
@@ -21008,7 +21020,13 @@ bool outlineVertexExtent = false;
               }
             };
             if (binding != nullptr) {
-              const auto sampled = tf2::native::buildAnimationSkinMatrices(binding, request);
+              const auto sampled = tf2::native::buildAnimationSkinMatrices(
+                binding, request, sequenceTransition, sequenceTransitionSeconds);
+              if (poseCheckTrace && sampled.outgoingSequenceWeight > 0.0f) {
+                traceFmt("anim: transition tick=%d ent=%d seq=%d oldWeight=%.6f",
+                  static_cast<int>(resolvedSceneTick), static_cast<int>(instance.entityIndex),
+                  request.sequence, static_cast<double>(sampled.outgoingSequenceWeight));
+              }
               if (request.action.sequence >= 0) {
                 static std::unordered_map<std::int32_t, std::int64_t> lastActionTrace;
                 const std::int64_t signature = static_cast<std::int64_t>(request.action.eventTick) * 8

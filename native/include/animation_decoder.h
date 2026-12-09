@@ -46,6 +46,7 @@ struct AnimationDesc {
 // values from Valve's studio.h. Every bit this decoder acts on is named here:
 // a bare literal at a call site is how 0x0008 came to be read as ALLZEROS in the
 // T108 report, when 0x0008 is AUTOPLAY and ALLZEROS is 0x0020.
+inline constexpr std::int32_t kStudioSnapFlag = 0x0002;
 inline constexpr std::int32_t kStudioDeltaFlag = 0x0004;
 inline constexpr std::int32_t kStudioAutoplayFlag = 0x0008;
 // STUDIO_POST on a sequence and STUDIO_ANIM_DELTA on a compressed channel record
@@ -125,6 +126,8 @@ struct AnimationSequence {
   bool looping = false;
   AnimationBlendGrid grid;
   AnimationWeightList weights;
+  float fadeInSeconds = 0.0f;
+  float fadeOutSeconds = 0.0f;
 };
 
 struct AnimationModel {

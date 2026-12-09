@@ -540,6 +540,8 @@ AnimationStatus decodeAnimationModel(const std::uint8_t* bytes, std::size_t size
     readAt(bytes, size, offset + 12, sequence.flags);
     readAt(bytes, size, offset + 16, sequence.activity);
     readAt(bytes, size, offset + 56, sequence.blendCount);
+    readAt(bytes, size, offset + 104, sequence.fadeInSeconds);
+    readAt(bytes, size, offset + 108, sequence.fadeOutSeconds);
     sequence.label = indexedString(bytes, size, offset, labelIndex);
     sequence.looping = (sequence.flags & kLoopingFlag) != 0;
     if (sequence.blendCount > 0) {

@@ -419,6 +419,86 @@ int helperSkinSelfTest() {
   return bindControl && translation && rotation ? 0 : 1;
 }
 
+int sequenceTransitionSelfTest() {
+  using namespace tf2::native;
+  AnimationBinding binding;
+  binding.renderBones = binding.validBindBones = 1;
+  binding.poseToBone = {{{1,0,0,0, 0,1,0,0, 0,0,1,0}}};
+  binding.poseToBoneValid = {1};
+  binding.boneParent = {-1};
+  binding.animToModel = {0};
+  constexpr std::int32_t count = 4;
+  constexpr std::int32_t animTable = 408;
+  constexpr std::int32_t seqTable = animTable + count * 100;
+  constexpr std::int32_t cellTable = seqTable + count * 212;
+  constexpr std::int32_t boneData = cellTable + count * 2;
+  std::vector<std::uint8_t> bytes(boneData + count * 10);
+  const auto put = [&bytes](std::size_t at, auto value) {
+    std::memcpy(bytes.data() + at, &value, sizeof(value));
+  };
+  put(0, std::uint32_t{0x54534449});  // IDST
+  put(4, std::uint32_t{48});
+  put(76, static_cast<std::uint32_t>(bytes.size()));
+  put(180, count);
+  put(184, animTable);
+  put(188, count);
+  put(192, seqTable);
+  const std::uint8_t halfPositions[] = {0, 0x49, 0x4d, 0x50};  // 0, 10, 20, 32
+  for (std::int32_t i = 0; i < count; ++i) {
+    const std::int32_t anim = animTable + i * 100;
+    const std::int32_t sequence = seqTable + i * 212;
+    const std::int32_t cell = cellTable + i * 2;
+    const std::int32_t channel = boneData + i * 10;
+    put(anim + 8, 30.0f);
+    put(anim + 16, std::int32_t{1});
+    put(anim + 56, channel - anim);
+    put(sequence + 12, i == 3 ? kStudioSnapFlag : 0);
+    put(sequence + 56, std::int32_t{1});
+    put(sequence + 60, cell - sequence);
+    put(sequence + 104, 0.2f);
+    put(sequence + 108, 0.3f);
+    put(cell, static_cast<std::int16_t>(i));
+    bytes[channel + 1] = 0x01;  // STUDIO_ANIM_RAWPOS
+    bytes[channel + 5] = halfPositions[i];
+  }
+  if (decodeAnimationModel(bytes.data(), bytes.size(), binding.anims) != AnimationStatus::Ok) {
+    std::cout << binding.anims.reason << '\n';
+    return 1;
+  }
+  binding.anims.bones.resize(1);
+  AnimationSequenceTransition transition;
+  const auto position = [&](std::int32_t sequence, double time, std::int32_t action = -1) {
+    AnimationSampleRequest request;
+    request.sequence = sequence;
+    request.hasCycle = true;
+    request.action.sequence = action;
+    request.action.weight = 1.0f;
+    const auto sample = buildAnimationSkinMatrices(&binding, request, &transition, time);
+    return sample.bindPose ? -1.0f : sample.skinMatrices[0][12];
+  };
+  const float initial = position(0, 0.0);
+  const float start = position(1, 0.01);
+  const float quarter = position(1, 0.06);
+  const float middle = position(1, 0.11);
+  const float end = position(1, 0.211);
+  const bool fades = initial == 0.0f && start == initial && quarter > start
+    && middle > quarter && std::fabs(middle - 5.0f) < 0.001f && end == 10.0f;
+  transition = {};
+  position(0, 0.0);
+  position(1, 0.01);
+  const float firstFade = position(1, 0.11);
+  const bool continuous = std::fabs(position(2, 0.11) - firstFade) < 0.001f;
+  const bool snap = position(3, 0.12) == 32.0f && position(3, 0.13) == 32.0f;
+  const bool rewind = position(1, 0.01) == 10.0f;
+  transition = {};
+  position(0, 0.0);
+  const bool actionOnTop = position(1, 0.01, 3) == 32.0f
+    && std::fabs(position(1, 0.11) - 5.0f) < 0.001f;
+  std::printf("sequence-transition fades=%d interrupted=%d snap=%d rewind=%d actionOnTop=%d\n",
+    fades, continuous, snap, rewind, actionOnTop);
+  return fades && continuous && snap && rewind && actionOnTop ? 0 : 1;
+}
+
 // T105-n17 Step 2/3: the grid sampler is arithmetic, so it can be pinned without a
 // single game asset. A synthetic model states the two axes, the slot order and the
 // cell order, and the checks below are exactly the rules the product depends on.
@@ -3561,6 +3641,7 @@ int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "--self-test") return selfTest();
   if (argc == 2 && std::string(argv[1]) == "--matcher-selftest") return matcherSelfTest();
   if (argc == 2 && std::string(argv[1]) == "--helper-skin-selftest") return helperSkinSelfTest();
+  if (argc == 2 && std::string(argv[1]) == "--sequence-transition-selftest") return sequenceTransitionSelfTest();
   if (argc == 2 && std::string(argv[1]) == "--entity-id-selftest") return entityIdSelfTest();
   if (argc == 2 && std::string(argv[1]) == "--posegrid-selftest") return poseGridSelfTest();
   if (argc >= 2 && std::string(argv[1]) == "--root-diagnose-selftest") {
