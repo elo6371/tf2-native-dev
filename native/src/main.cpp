@@ -8723,10 +8723,12 @@ bool outlineVertexExtent = false;
   // continuity reading exists to catch.
   struct PlayerAnimationRuntime {
     tf2::native::AnimationClockState clock;
+    tf2::native::AnimationSpeedWindow speedWindow;
     bool hasLastOrigin = false;
     float lastOrigin[3] = {0.0f, 0.0f, 0.0f};
-    std::int32_t lastOriginTick = 0;
+    double lastOriginTick = 0.0;
     bool lastOriginInterpolated = false;
+    bool lastOriginFractional = false;
     std::int32_t lastAuthoredGaitSequence = -1;
     // T105-n17: the heading this body was last seen travelling in, in degrees,
     // and whether one has ever been measured. The scene update runs several
@@ -19870,30 +19872,38 @@ bool outlineVertexExtent = false;
               // The position sampled at the scene tick and its locomotion clock
               // must advance together, even while other properties use a checkpoint.
               const std::int32_t locomotionTick = usesInterpolatedOrigin ? sceneTick : resolvedSceneTick;
+              const bool useSpeedWindow = usesInterpolatedOrigin && animationClockSample.known;
+              const double animationTick = useSpeedWindow
+                ? animationClockSample.tick : static_cast<double>(locomotionTick);
               const bool interpolationChanged = runtime.hasLastOrigin
                   && usesInterpolatedOrigin != runtime.lastOriginInterpolated;
+              const bool speedTimebaseChanged = runtime.hasLastOrigin
+                  && useSpeedWindow != runtime.lastOriginFractional;
+              const bool motionJump = useSpeedWindow && sceneRequestId != 0;
+              const bool continuousMotion = runtime.hasLastOrigin && !interpolationChanged
+                  && !speedTimebaseChanged && !motionJump;
               float speed = 0.0f;
               bool hasBodyHeading = false;
               double bodyHeadingDegrees = 0.0;
               if (interpolationChanged) runtime.clock.hasPrevious = false;
-              if (runtime.hasLastOrigin && !interpolationChanged
-                  && locomotionTick > runtime.lastOriginTick) {
+              if (continuousMotion && animationTick > runtime.lastOriginTick) {
                 const double dx = static_cast<double>(instance.transform.origin[0])
                   - static_cast<double>(runtime.lastOrigin[0]);
                 const double dy = static_cast<double>(instance.transform.origin[1])
                   - static_cast<double>(runtime.lastOrigin[1]);
                 const double dz = static_cast<double>(instance.transform.origin[2])
                   - static_cast<double>(runtime.lastOrigin[2]);
-                const double elapsedTicks = static_cast<double>(locomotionTick)
-                    - static_cast<double>(runtime.lastOriginTick);
+                const double elapsedTicks = animationTick - runtime.lastOriginTick;
                 const double distance = usesInterpolatedOrigin
                     ? std::hypot(dx, dy) : std::sqrt(dx * dx + dy * dy + dz * dz);
                 speed = static_cast<float>(distance * static_cast<double>(tickRate) / elapsedTicks);
-                if (usesInterpolatedOrigin
+                const bool invalidMotion = usesInterpolatedOrigin
                     && (!std::isfinite(speed) || speed > g_entityInterpLimits.playerSpeedLimit
-                        || elapsedTicks > g_entityInterpLimits.maxGapTicks)) {
+                        || elapsedTicks > g_entityInterpLimits.maxGapTicks);
+                if (invalidMotion) {
                   speed = 0.0f;
                   runtime.clock.hasPrevious = false;
+                  runtime.speedWindow.clear();
                 }
                 // T105-n17: the body's heading comes from the direction it
                 // actually travelled. CTFPlayer does not network m_angRotation,
@@ -19906,11 +19916,18 @@ bool outlineVertexExtent = false;
                   runtime.hasHeading = true;
                   runtime.headingDegrees = static_cast<float>(bodyHeadingDegrees);
                 }
-              } else if (runtime.hasLastOrigin && !interpolationChanged
-                  && locomotionTick == runtime.lastOriginTick) {
-                // The same tick drawn twice is not a still body and is not a
-                // reason to re-weight the blend: keep the measured speed.
-                speed = runtime.speed;
+                if (useSpeedWindow && !invalidMotion && tickRate > 0.0f) {
+                  speed = runtime.speedWindow.advance(distance, elapsedTicks / tickRate);
+                }
+              } else {
+                const bool sameSample = continuousMotion && animationTick == runtime.lastOriginTick;
+                if (!sameSample && (useSpeedWindow || runtime.lastOriginFractional)) {
+                  runtime.speedWindow.clear();
+                }
+                // Redrawing the same sample or pausing without a seek retains its speed.
+                if (sameSample || (speedTimebaseChanged && !interpolationChanged && !motionJump)) {
+                  speed = runtime.speed;
+                }
               }
               // T105-n17: a body that did not move on this update still has the
               // heading it was last observed travelling in, and the aim layer is
@@ -19924,8 +19941,9 @@ bool outlineVertexExtent = false;
               runtime.lastOrigin[0] = instance.transform.origin[0];
               runtime.lastOrigin[1] = instance.transform.origin[1];
               runtime.lastOrigin[2] = instance.transform.origin[2];
-              runtime.lastOriginTick = locomotionTick;
+              runtime.lastOriginTick = animationTick;
               runtime.lastOriginInterpolated = usesInterpolatedOrigin;
+              runtime.lastOriginFractional = useSpeedWindow;
               // A11: the foot-orientation state machine. Source's render yaw is
               // the FEET yaw, not the eye yaw, and the body_yaw pose parameter is
               // the eye-feet offset ([S] multiplayer_animstate.cpp:1662-1722,
@@ -20057,8 +20075,6 @@ bool outlineVertexExtent = false;
                 }
                 runtime.lastAuthoredGaitSequence = activeGait;
               }
-              const double animationTick = usesInterpolatedOrigin && animationClockSample.known
-                ? animationClockSample.tick : static_cast<double>(locomotionTick);
               const tf2::native::AnimationClockStep step = tf2::native::advanceAnimationClock(
                 runtime.clock, animationTick, tickRate, speed, clockConfig);
               runtime.speed = step.speed;

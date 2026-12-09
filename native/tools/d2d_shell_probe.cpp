@@ -279,6 +279,23 @@ void checkStatusAndView() {
       && std::fabs(halfTick.deltaCycle - nextTick.deltaCycle) < 0.000001f,
     "locomotion advances across fractional ticks and holds repeated samples");
 
+  tf2::native::AnimationSpeedWindow speedWindow;
+  const auto speedAt = [&speedWindow](double distance, double elapsedTicks) {
+    return speedWindow.advance(distance, elapsedTicks / 64.0);
+  };
+  check(std::fabs(speedAt(1.0, 0.25) - 256.0f) < 0.001f
+      && std::fabs(speedAt(3.0, 0.75) - 256.0f) < 0.001f,
+    "locomotion speed agrees across unequal fractional intervals at steady pace");
+  check(std::fabs(speedAt(0.0, 3.0) - 64.0f) < 0.001f,
+    "locomotion speed averages distance over elapsed time");
+  check(std::fabs(speedAt(0.0, 3.0) - 16.0f) < 0.001f,
+    "locomotion speed trims a partial sample at the 100 ms boundary");
+  check(speedAt(0.0, 7.0) == 0.0f,
+    "locomotion speed reaches zero when the window is entirely stationary");
+  speedWindow.clear();
+  check(std::fabs(speedAt(2.0, 0.5) - 256.0f) < 0.001f,
+    "locomotion speed after a reset uses only new samples");
+
   tf2::native::UiSnapshot failed;
   failed.screen = tf2::native::UiScreen::Error;
   failed.error = "cannot open demo";

@@ -46,6 +46,35 @@ const char* animationDriveStateName(AnimationDriveState state) {
   return "unknown";
 }
 
+float AnimationSpeedWindow::advance(double distance, double elapsedSeconds) {
+  constexpr double windowSeconds = 0.1;
+  segments_.push_back({distance, elapsedSeconds});
+  distance_ += distance;
+  seconds_ += elapsedSeconds;
+  while (seconds_ > windowSeconds) {
+    Segment& oldest = segments_.front();
+    const double expiredSeconds = seconds_ - windowSeconds;
+    if (expiredSeconds >= oldest.seconds) {
+      distance_ -= oldest.distance;
+      seconds_ -= oldest.seconds;
+      segments_.pop_front();
+    } else {
+      const double expiredDistance = oldest.distance * (expiredSeconds / oldest.seconds);
+      oldest.distance -= expiredDistance;
+      oldest.seconds -= expiredSeconds;
+      distance_ -= expiredDistance;
+      seconds_ = windowSeconds;
+    }
+  }
+  return static_cast<float>(std::max(0.0, distance_) / seconds_);
+}
+
+void AnimationSpeedWindow::clear() {
+  segments_.clear();
+  distance_ = 0.0;
+  seconds_ = 0.0;
+}
+
 float wrapCycle(float cycle) {
   if (!std::isfinite(cycle)) return 0.0f;
   // fmod in double: a float cycle accumulated over hours can exceed 2^24

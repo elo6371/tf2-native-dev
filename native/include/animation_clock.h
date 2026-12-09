@@ -69,6 +69,7 @@
 // ============================================================================
 
 #include <cstdint>
+#include <deque>
 
 namespace tf2::native {
 
@@ -105,6 +106,23 @@ struct AnimationClockState {
   float cycle = 0.0f;   // always in [0, 1)
   AnimationDriveState state = AnimationDriveState::Idle;
   std::uint64_t samples = 0;  // accepted ticks, the first (baseline) one included
+};
+
+// Time-weight the travelled distance over the most recent 100 ms of demo time.
+// The caller clears the window when motion samples cross a discontinuity.
+class AnimationSpeedWindow {
+ public:
+  float advance(double distance, double elapsedSeconds);
+  void clear();
+
+ private:
+  struct Segment {
+    double distance;
+    double seconds;
+  };
+  std::deque<Segment> segments_;
+  double distance_ = 0.0;
+  double seconds_ = 0.0;
 };
 
 struct AnimationClockStep {
