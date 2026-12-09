@@ -119,7 +119,7 @@ alpha 64161 和 beta 26866 的复测抓帧与本轮基线逐字节一致，SHA-2
 | alpha 64161 | `f4ed7af6228cdd009133313d34d34f9c6f25e213f58b60c682393c2434884f35` | `e18926d5fe7586f6b145927ee54967b6c32aaf123e6f40e653face48782b100f` |
 | beta 26866 | `02c57d139214a65f66eea47d44fa9e59ce276d47e5e5ad87e6e7362560bf418a` | `a2c355db38c7a8c0b3bf1336c5c9bc6258d33c8eb3d455e18cf97137a1ad88c0` |
 
-同一构建只切换光照档后，alpha 和 beta 分别有 859,941 / 860,784 和 811,077 / 860,784 个像素的 RGB 改变。两族旧档散列均与本轮交接一致。历史 A12 散列的差异另待归因。并排对照图位于 `.scratch/smoothness-pins/da-comparison-alpha.png` 和 `.scratch/smoothness-pins/da-comparison-beta.png`。所有者目视确认后才能按清单重钉。
+同一构建只切换光照档后，alpha 和 beta 分别有 859,941 / 860,784 和 811,077 / 860,784 个像素的 RGB 改变。两族旧档散列均与本轮交接一致。历史 A12 散列的差异另待归因。并排对照图位于 `.scratch/smoothness-pins/da-comparison-alpha.png` 和 `.scratch/smoothness-pins/da-comparison-beta.png`。所有者已确认两组 DA 画面通过。重抓的 alpha 和 beta 分别有 26 和 88 个像素变化，单通道最大差分别为 5 和 20。重钉待排除重复抓帧的波动。
 
 ### P-2 武器动画绑定预热
 
