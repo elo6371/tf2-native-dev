@@ -9467,6 +9467,16 @@ bool outlineVertexExtent = false;
       entitySkinFamilyCountByKey[request.cacheKey] =
         static_cast<std::uint32_t>(prepared.skinFamilies.families.size());
       rememberEntityRig(request.cacheKey, request.inspection.metadata);
+      // A weapon can first appear as a standalone draw on a death tick.
+      // Warm the binding while preparing the admitted mesh so that first draw
+      // does not need to read and decode the model from the archive.
+      if (interactivePlayback && prepared.priority == tf2::native::EntityMeshPriority::HeldWeapon
+          && persistent.render.preset != tf2::native::QualityPreset::LowMemory) {
+        tf2::native::AnimationInputStatus status;
+        std::string reason;
+        animationBindings.resolve(request.modelPath, status, reason);
+        traceFmt("perf: weapon-animation-warm path=%s", request.modelPath.c_str());
+      }
       stagePreparedMesh(prepared);
       preparedEntityMeshes.push_back(std::move(prepared));
     }
