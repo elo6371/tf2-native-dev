@@ -8047,9 +8047,12 @@ bool outlineVertexExtent = false;
   // split T24 established for the pass switches.
   if (worldBump2Given) persistent.render.bumpMap2 = worldBump2Requested;
   if (worldDetailGiven) persistent.render.detailLayer = worldDetailRequested;
-  // DA is the default for ordinary runs. Explicit legacy flags still select
-  // the reference pictures used by the existing capture gates.
-  if (!g_cliLightingPresetGiven && !legacyQualityGiven) {
+  const bool interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
+  const bool interactiveLighting = interactivePlayback && captureFramePath.empty()
+    && captureSequenceDir.empty();
+  // A performance quality override is independent of lighting during playback.
+  // Honor the legacy capture arguments used by the pixel gates.
+  if (!g_cliLightingPresetGiven && (interactiveLighting || !legacyQualityGiven)) {
     g_cliLightingPresetGiven = true;
     g_cliLightingPresetCleanMatte = true;
     g_cliLightingPresetDa = true;
@@ -8268,7 +8271,6 @@ bool outlineVertexExtent = false;
   if (tf2::native::main_internal::g_cliUiShellLegacy) {
     tf2::native::main_internal::g_cliUiShell = true;
   }
-  const bool interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
   if (interactivePlayback) {
     // Preserve low, nonzero BSP luxels when packing the 8-bit lightmap atlas.
     if (!g_cliLightingPresetDa && !g_cliWorldLightmapEncodeGiven) {
@@ -8426,7 +8428,7 @@ bool outlineVertexExtent = false;
     && (launcherImport || commandDemo.empty());
   const bool analysisScanEnabled = analysisScanRequested || interactivePlayback || reviewLauncherImport;
   const bool defaultEntityInterp =
-      interactivePlayback && !tf2::native::main_internal::g_cliEntityInterpSpecified;
+      interactiveLighting && !tf2::native::main_internal::g_cliEntityInterpSpecified;
   tf2::native::WearableSlotCapture wearableSlotCapture;
   constexpr std::size_t kWorldTriangleCapacity = 400000;
   struct PreparedPlaybackMap {
