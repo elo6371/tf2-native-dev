@@ -173,8 +173,7 @@ namespace {
 
 constexpr std::size_t kMaxArchivedEntityBytes = 64u * 1024u * 1024u;
 constexpr std::size_t kArchivePropertyHeaderBytes =
-    sizeof(SendPropType) + sizeof(std::int32_t) + sizeof(std::int64_t)
-    + 3 * sizeof(float) + 2 * sizeof(std::uint32_t);
+    sizeof(SendPropType) + sizeof(std::int32_t) + sizeof(std::uint8_t);
 
 struct ArchiveWriter {
   std::unique_ptr<std::uint8_t[]> bytes;
@@ -237,48 +236,56 @@ bool readArchiveString(ArchiveReader& reader, std::string& text) {
   return true;
 }
 
+enum ArchivePropertyField : std::uint8_t {
+  ArchiveInt = 1u << 0,
+  ArchiveX = 1u << 1,
+  ArchiveY = 1u << 2,
+  ArchiveZ = 1u << 3,
+  ArchiveString = 1u << 4,
+  ArchiveArray = 1u << 5
+};
+
 bool writeArchiveProperty(ArchiveWriter& writer, const EntityPropertyValue& value) {
-  if (value.arrayElements.size() > kMaxArchivedEntityBytes ||
-      value.stringValue.size() > kMaxArchivedEntityBytes) return false;
-  const auto strLen = static_cast<std::uint32_t>(value.stringValue.size());
-  const auto elements = static_cast<std::uint32_t>(value.arrayElements.size());
-  auto* target = writer.append(kArchivePropertyHeaderBytes + strLen);
-  if (!target) return false;
-  const auto put = [&target](const auto& field) {
-    std::memcpy(target, &field, sizeof(field));
-    target += sizeof(field);
-  };
-  put(value.type);
-  put(value.lastWriteTick);
-  put(value.intValue);
-  const float coordinates[] = {value.x, value.y, value.z};
-  put(coordinates);
-  put(strLen);
-  if (strLen != 0) {
-    std::memcpy(target, value.stringValue.data(), strLen);
-    target += strLen;
-  }
-  put(elements);
-  for (const auto& element : value.arrayElements) {
-    if (!writeArchiveProperty(writer, element)) return false;
+  if (value.arrayElements.size() > kMaxArchivedEntityBytes) return false;
+  // These archives are temporary files owned by this replay session. Store
+  // only populated fields, keeping the bit patterns of negative zero and NaNs.
+  const std::uint8_t fields = (value.intValue != 0 ? ArchiveInt : 0)
+    | (value.x != 0.0f || std::signbit(value.x) ? ArchiveX : 0)
+    | (value.y != 0.0f || std::signbit(value.y) ? ArchiveY : 0)
+    | (value.z != 0.0f || std::signbit(value.z) ? ArchiveZ : 0)
+    | (!value.stringValue.empty() ? ArchiveString : 0)
+    | (!value.arrayElements.empty() ? ArchiveArray : 0);
+  const auto put = [&writer](const auto& field) { return writer.write(&field, sizeof(field)); };
+  if (!put(value.type) || !put(value.lastWriteTick) || !put(fields)
+      || ((fields & ArchiveInt) && !put(value.intValue))
+      || ((fields & ArchiveX) && !put(value.x))
+      || ((fields & ArchiveY) && !put(value.y))
+      || ((fields & ArchiveZ) && !put(value.z))
+      || ((fields & ArchiveString) && !writeArchiveString(writer, value.stringValue))) return false;
+  if (fields & ArchiveArray) {
+    const auto elements = static_cast<std::uint32_t>(value.arrayElements.size());
+    if (!put(elements)) return false;
+    for (const auto& element : value.arrayElements) {
+      if (!writeArchiveProperty(writer, element)) return false;
+    }
   }
   return true;
 }
 
 bool readArchiveProperty(ArchiveReader& reader, EntityPropertyValue& value, unsigned depth = 0) {
-  float coordinates[3]{};
+  std::uint8_t fields = 0;
+  const auto get = [&reader](auto& field) { return reader.read(&field, sizeof(field)); };
+  if (depth > 16 || !get(value.type) || !get(value.lastWriteTick) || !get(fields)
+      || (fields & 0xc0u) != 0
+      || ((fields & ArchiveInt) && !get(value.intValue))
+      || ((fields & ArchiveX) && !get(value.x))
+      || ((fields & ArchiveY) && !get(value.y))
+      || ((fields & ArchiveZ) && !get(value.z))
+      || ((fields & ArchiveString) && !readArchiveString(reader, value.stringValue))) return false;
+  if (!(fields & ArchiveArray)) return true;
+
   std::uint32_t elements = 0;
-  if (depth > 16
-      || !reader.read(&value.type, sizeof(value.type))
-      || !reader.read(&value.lastWriteTick, sizeof(value.lastWriteTick))
-      || !reader.read(&value.intValue, sizeof(value.intValue))
-      || !reader.read(coordinates, sizeof(coordinates))
-      || !readArchiveString(reader, value.stringValue)
-      || !reader.read(&elements, sizeof(elements))
-      || elements > reader.remaining / kArchivePropertyHeaderBytes) return false;
-  value.x = coordinates[0];
-  value.y = coordinates[1];
-  value.z = coordinates[2];
+  if (!get(elements) || elements > reader.remaining / kArchivePropertyHeaderBytes) return false;
   value.arrayElements.resize(elements);
   for (auto& element : value.arrayElements) {
     if (!readArchiveProperty(reader, element, depth + 1)) return false;

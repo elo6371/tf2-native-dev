@@ -453,6 +453,18 @@ void testExactArchivedPlayback() {
     for (std::size_t i = 0; i < std::size(fields); ++i) {
       state.properties[fields[i]].intValue = values[i];
     }
+    auto& mixed = state.properties["archive_mixed"];
+    mixed.type = SendPropType::Array;
+    mixed.lastWriteTick = tick;
+    mixed.intValue = -4294967296LL;
+    mixed.x = -0.0f;
+    mixed.y = 1.25f;
+    mixed.stringValue.assign("a\0b", 3);
+    mixed.arrayElements.resize(2);
+    mixed.arrayElements[0].type = SendPropType::VectorXY;
+    mixed.arrayElements[0].z = 4.5f;
+    mixed.arrayElements[1].type = SendPropType::String;
+    mixed.arrayElements[1].stringValue = "nested";
     summary.entityStates.resize(2);
     summary.entityStates[1].classId = 2;
     summary.entityStates[0] = state;
@@ -487,6 +499,14 @@ void testExactArchivedPlayback() {
     check(status == EntitySnapshotQueryStatus::Available && resolved == tick,
         "retained playback resolves the requested tick across archive boundaries");
     if (playback.states().empty()) continue;
+    const auto* mixed = findPropertyCandidate(playback.states()[0], "archive_mixed");
+    check(mixed && mixed->type == SendPropType::Array
+        && mixed->lastWriteTick == (tick / 10) * 10
+        && mixed->intValue == -4294967296LL && std::signbit(mixed->x) && mixed->y == 1.25f
+        && mixed->z == 0.0f && mixed->stringValue == std::string("a\0b", 3)
+        && mixed->arrayElements.size() == 2
+        && mixed->arrayElements[0].type == SendPropType::VectorXY && mixed->arrayElements[0].z == 4.5f
+        && mixed->arrayElements[1].stringValue == "nested", "archive preserves mixed property payload");
     const int initial[] = {150, 6, 32, 21, 3, 1, 9};
     const int changed[] = {84, 3, 30, 21, 4, 1, 9};
     const int switched[] = {61, 1, 25, 22, -1, 0, 1};
