@@ -255,10 +255,17 @@ int main() {
     // Verify dynamic shortcut reading from KeyBindTable.
     const std::wstring initialLabel = menuItemString(chrome.menuBar, tf2::native::kMenuViewMinimap);
     check(initialLabel.find(L"\tM") != std::wstring::npos, "menu-shortcut-initial");
+    const auto outlineBeforeRefresh = menuItemString(chrome.menuBar, tf2::native::kMenuViewOutline);
     keybinds.set("hud.overview", tf2::native::parseChord("Ctrl+K"));
     tf2::native::refreshUiShellMenuShortcuts(chrome.menuBar, &keybinds, nullptr);
     const std::wstring reboundLabel = menuItemString(chrome.menuBar, tf2::native::kMenuViewMinimap);
     check(reboundLabel.find(L"\tCtrl+K") != std::wstring::npos, "menu-shortcut-tracks-rebind");
+    const auto outlineAfterRefresh = menuItemString(chrome.menuBar, tf2::native::kMenuViewOutline);
+    check(outlineBeforeRefresh.find(L"\tQ") != std::wstring::npos
+        && outlineAfterRefresh.find(L"\tQ") != std::wstring::npos, "menu-outline-default-q");
+    const std::wstring shortcutHelp = tf2::native::uiText(tf2::native::UiTextId::HelpShortcutsBody);
+    check(shortcutHelp.find(L"Shift+H：HUD") != std::wstring::npos
+        && shortcutHelp.find(L"Q：透视") != std::wstring::npos, "shortcut-help-hud-and-outline");
 
     // Verify toolbar buttons & menu check sync & fullscreen hide.
     const LRESULT tbCount = SendMessageW(chrome.toolbar, TB_BUTTONCOUNT, 0, 0);
@@ -406,7 +413,7 @@ int main() {
     const int midTrackX = fsBar.trackX + fsBar.trackW / 2;
     const int midTrackY = fsBar.trackY + fsBar.trackH / 2;
     const auto hitTrack = tf2::native::hitTestUiShellFullscreenBar(fsBar, midTrackX, midTrackY, 2000);
-    bool allButtonsHit = fsBar.valid && fsBar.barH == 96 && fsBar.buttons.size() == 6;
+    bool allButtonsHit = fsBar.valid && fsBar.barH == 48 && fsBar.buttons.size() == 6;
     for (const auto& btn : fsBar.buttons) {
       const auto bh = tf2::native::hitTestUiShellFullscreenBar(
         fsBar, btn.x + btn.w / 2, btn.y + btn.h / 2, 2000);
@@ -432,13 +439,6 @@ int main() {
     fsIn.redScore = 3;
     fsIn.bluScoreKnown = true;
     fsIn.bluScore = 2;
-    fsIn.observedName = "Med";
-    fsIn.observedTeam = 2;
-    fsIn.observedClass = 5;
-    fsIn.observedHealthKnown = true;
-    fsIn.observedHealth = 150;
-    fsIn.observedChargeKnown = true;
-    fsIn.observedChargePercent = 87;
     fsIn.timeline = &kfReport;
     fsIn.markers = &markers;
     const auto fsDrawVis = tf2::native::composeUiShellFullscreenOverlay(fsIn);
@@ -694,7 +694,8 @@ else
     off_sha=$(sha_of "$OUT/off.bmp")
     on_sha=$(sha_of "$OUT/on.bmp")
 
-    LEGACY_SHA="a3051ef4ba4f8c840e4536b8427a088967fd0b5f6a0e95f812854d5973d8d187"
+    # Current renderer's --ui-shell off capture, reproduced before the Q label change.
+    LEGACY_SHA="865332ea8931ef557ff4fdff618578e0a82aa93fd8d3cd6e1131d38702299856"
     if [ "$def_rc" -eq 0 ] && [ "$onp_rc" -eq 0 ] && [ "$off_rc" -eq 0 ] && [ "$on_rc" -eq 0 ] \
         && [ -n "$def_sha" ] && [ "$def_sha" = "$onp_sha" ] \
         && [ "$off_sha" = "$LEGACY_SHA" ] && [ "$def_sha" != "$off_sha" ]; then

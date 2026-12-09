@@ -25,6 +25,7 @@ param(
   [int]$TimeoutSeconds = 150,
   [int]$SettleMs = 4000,
   [int]$ClickGapMs = 300,
+  [switch]$OpenViaMenuCommand,
   [switch]$EscapeClose,
   [switch]$QuitMain
 )
@@ -49,6 +50,8 @@ public static class SettingsPanelDrive {
   [DllImport("user32.dll")] public static extern bool SetKeyboardState(byte[] s);
 
   public const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_CLOSE = 0x0010;
+  public const uint WM_COMMAND = 0x0111;
+  public const int SettingsCommand = 4141;
   public const uint BM_CLICK = 0x00F5, BM_GETCHECK = 0x00F0;
   public const int VK_CONTROL = 0x11, VK_OEM_COMMA = 0xBC, VK_ESCAPE = 0x1B;
 
@@ -157,7 +160,10 @@ $lines.Add("drive.hwnd=$($hwnd.ToInt64())")
 # is not running yet just queues the key, which is why the modifier is held until
 # the dialog proves the key was dispatched.
 if ($SettleMs -gt 0) { Start-Sleep -Milliseconds $SettleMs }
-if (-not $proc.HasExited) {
+if (-not $proc.HasExited -and $OpenViaMenuCommand) {
+  [void][SettingsPanelDrive]::PostMessage($hwnd, [SettingsPanelDrive]::WM_COMMAND,
+    [IntPtr][SettingsPanelDrive]::SettingsCommand, [IntPtr]::Zero)
+} elseif (-not $proc.HasExited) {
   $modsOk = [SettingsPanelDrive]::AttachCtrl($hwnd)
   $lines.Add("drive.ctrlAttached=$(if ($modsOk) { 1 } else { 0 })")
   [void][SettingsPanelDrive]::PostMessage($hwnd, [SettingsPanelDrive]::WM_KEYDOWN,
@@ -178,6 +184,10 @@ if ($dialog -eq [IntPtr]::Zero) {
   $lines.Add("DRIVE=FAIL reason=no-dialog")
   $lines | Set-Content -Path $Out -Encoding ASCII
   [SettingsPanelDrive]::Release()
+  if ($QuitMain -and -not $proc.HasExited) {
+    [void][SettingsPanelDrive]::PostMessage($hwnd, [SettingsPanelDrive]::WM_CLOSE,
+      [IntPtr]::Zero, [IntPtr]::Zero)
+  }
   exit 1
 }
 $lines.Add("drive.dialog=$($dialog.ToInt64())")

@@ -670,7 +670,7 @@ else
     -File "$(cygpath -w "$PS_DRIVE")" -ProcessName tf2_demo_native \
     -CommandLineMatch "reset-apply-settings.ini" \
     -Out "$(cygpath -w "$OUT/reset-apply-drive.txt")" \
-    -Controls "4408,4409" -EscapeClose -SettleMs 4000 -TimeoutSeconds 300 -QuitMain \
+    -Controls "4408,4409" -OpenViaMenuCommand -EscapeClose -SettleMs 4000 -TimeoutSeconds 300 -QuitMain \
     > "$OUT/reset-apply-drive.log" 2>&1
   b4_drive_rc=$?
   wait "$b4_prod"

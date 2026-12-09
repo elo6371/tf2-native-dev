@@ -500,7 +500,7 @@ constexpr MenuItemShortcutBinding kDynamicBindings[] = {
   {kMenuViewHudPreview, UiTextId::MenuViewHudPreview, "hud.preview", "Ctrl+P"},
   {kMenuViewHudReset, UiTextId::MenuViewHudReset, "hud.reset", "Ctrl+Shift+H"},
   {kMenuViewMinimap, UiTextId::MenuViewMinimap, "hud.overview", "M"},
-  {kMenuViewOutline, UiTextId::MenuViewOutline, "hud.outline", "H"},
+  {kMenuViewOutline, UiTextId::MenuViewOutline, "hud.outline", "Q"},
   {kMenuViewPlayerPanel, UiTextId::MenuViewPlayerPanel, nullptr, "Tab"},
   {kMenuCamModeCycle, UiTextId::MenuCameraModeCycle, nullptr, "Space"},
   {kMenuCamFreeFly, UiTextId::MenuCameraFreeFly, "camera.freeFly", "F9"},
@@ -608,7 +608,7 @@ HMENU createUiShellMenuBar(const KeyBindTable* keybinds,
   appendItem(viewMenu, kMenuViewMinimap, UiTextId::MenuViewMinimap,
     actionShortcut(keybinds, secondaryKeybinds, "hud.overview", "M"));
   appendItem(viewMenu, kMenuViewOutline, UiTextId::MenuViewOutline,
-    actionShortcut(keybinds, secondaryKeybinds, "hud.outline", "H"));
+    actionShortcut(keybinds, secondaryKeybinds, "hud.outline", "Q"));
   appendItem(viewMenu, kMenuViewPaneSplit, UiTextId::MenuViewPaneSplit, "");
   appendItem(viewMenu, kMenuViewPlayerPanel, UiTextId::MenuViewPlayerPanel, "Tab");
   appendPopupItem(bar, viewMenu, UiTextId::MenuView);
