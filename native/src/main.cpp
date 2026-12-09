@@ -18145,6 +18145,13 @@ bool outlineVertexExtent = false;
         std::size_t idPassWithheldStaticProps = 0;
         std::size_t idPassWithheldCosmetics = 0;
         std::size_t mapNetworkHidden = 0, mapNetworkMissing = 0, mapNetworkPoseRefused = 0;
+        const auto renderSample = [&](std::size_t slot) -> const tf2::native::RenderTrackSample* {
+          if (!interactivePacing || resolvedSceneTick != sceneTick
+              || entitySnapshotStatus != tf2::native::EntitySnapshotQueryStatus::Available
+              || slot >= currentEntityStates.size() || slot >= 2048) return nullptr;
+          return tf2::native::queryRenderTrack(demoNetworkSummary, static_cast<std::uint16_t>(slot),
+            sceneTick, currentEntityStates[slot].classId);
+        };
         const auto readMapInt = [](const tf2::native::EntityState& state,
             const std::string& suffix, std::int64_t fallback) {
           const auto ranked = tf2::native::rankPropertyCandidates(state, suffix.c_str());
@@ -18156,14 +18163,21 @@ bool outlineVertexExtent = false;
         for (std::size_t entity = 0; entity < currentEntityStates.size(); ++entity) {
           const auto& state = currentEntityStates[entity];
           if (state.classId < 0) continue;
-          const auto modelIndex = readMapInt(state, "m_nModelIndex", -1);
+          auto* track = renderSample(entity);
+          if (track && g_perfScene.active
+              && (track->modelIndex != readMapInt(state, "m_nModelIndex", -1)
+                  || track->effects != readMapInt(state, "m_fEffects", 0))) {
+            traceFmt("render-track: mismatch field=model-effects slot=%zu tick=%d", entity, sceneTick);
+            track = nullptr;
+          }
+          const auto modelIndex = track ? track->modelIndex : readMapInt(state, "m_nModelIndex", -1);
           if (modelIndex < 0 || modelIndex > 0xffff) continue;
           const auto precache = demoNetworkSummary.modelPrecache.find(static_cast<std::uint16_t>(modelIndex));
           if (precache == demoNetworkSummary.modelPrecache.end()) continue;
           const auto path = tf2::native::normalizeModelPath(precache->second);
           if (!mapNetworkModelPaths.count(path)) continue;
           mapNetworkEntities.insert(entity);
-          if ((readMapInt(state, "m_fEffects", 0) & 0x20) != 0) { ++mapNetworkHidden; continue; }
+          if (((track ? track->effects : readMapInt(state, "m_fEffects", 0)) & 0x20) != 0) { ++mapNetworkHidden; continue; }
           const auto meshIndex = staticPropMeshByPath.find(path);
           if (meshIndex == staticPropMeshByPath.end()) { ++mapNetworkMissing; continue; }
           const auto& mesh = staticPropMeshes[meshIndex->second];
@@ -18366,11 +18380,22 @@ bool outlineVertexExtent = false;
           request.hasPlaybackRate = false;
           if (entityIndex >= currentEntityStates.size()) { missingReason = "no entity state"; return; }
           const auto& packed = entityFieldCache.fields(entityIndex);
-          if (packed.hasSequence) request.sequence = packed.sequence;
-          request.hasCycle = packed.hasCycle;
-          if (packed.hasCycle) request.cycle = packed.cycle;
-          request.hasPlaybackRate = packed.hasPlaybackRate;
-          if (packed.hasPlaybackRate) request.playbackRate = packed.playbackRate;
+          auto* track = renderSample(entityIndex);
+          if (track && g_perfScene.active
+              && (track->sequence != (packed.hasSequence ? packed.sequence : -1)
+                  || track->hasCycle != packed.hasCycle || track->hasPlaybackRate != packed.hasPlaybackRate
+                  || (packed.hasCycle && std::memcmp(&track->cycle, &packed.cycle, sizeof(float)) != 0)
+                  || (packed.hasPlaybackRate
+                      && std::memcmp(&track->playbackRate, &packed.playbackRate, sizeof(float)) != 0))) {
+            traceFmt("render-track: mismatch field=animation slot=%u tick=%d",
+              static_cast<unsigned>(entityIndex), sceneTick);
+            track = nullptr;
+          }
+          request.sequence = track ? track->sequence : (packed.hasSequence ? packed.sequence : -1);
+          request.hasCycle = track ? track->hasCycle : packed.hasCycle;
+          if (request.hasCycle) request.cycle = track ? track->cycle : packed.cycle;
+          request.hasPlaybackRate = track ? track->hasPlaybackRate : packed.hasPlaybackRate;
+          if (request.hasPlaybackRate) request.playbackRate = track ? track->playbackRate : packed.playbackRate;
           if (request.sequence < 0) missingReason = "m_nSequence is absent";
         };
         // D-26: the stance window, read from ONE load-time track. Both phase

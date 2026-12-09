@@ -290,6 +290,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   const ProjectileTrackLimits projectileTrackLimits = summary.projectileTrackLimits;
   const bool captureProjectileModels = summary.captureProjectileModels;
   const bool capturePlayerVisibility = summary.capturePlayerVisibility;
+  const bool captureRenderTrack = summary.captureRenderTrack;
   const bool capturePlayerStance = summary.capturePlayerStance;
   const bool captureViewModelSequences = summary.captureViewModelSequences;
   // N12-C: same rule, same reason, for the camera retention's limits. A caller
@@ -331,6 +332,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   summary.projectileTrackLimits = projectileTrackLimits;
   summary.captureProjectileModels = captureProjectileModels;
   summary.capturePlayerVisibility = capturePlayerVisibility;
+  summary.captureRenderTrack = captureRenderTrack;
   summary.capturePlayerStance = capturePlayerStance;
   summary.captureViewModelSequences = captureViewModelSequences;
   summary.cameraTrackLimits = cameraTrackLimits;

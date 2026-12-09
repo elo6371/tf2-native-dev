@@ -24,6 +24,7 @@
 #include <Windows.h>
 #include <queue>
 #include <chrono>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -555,6 +556,114 @@ void retainArchivedHistory(DemoNetworkSummary& summary, std::int32_t endTick) {
   summary.archivedEntityHistory.push_back({base, endTick, deltas});
 }
 
+std::string_view renderPropertyName(std::string_view name) {
+  const auto dot = name.find_last_of('.');
+  return dot == std::string_view::npos ? name : name.substr(dot + 1);
+}
+
+void captureRenderTrackRows(DemoNetworkSummary& summary, std::int32_t tick,
+    bool reset, const std::vector<EntityHistoryEvent>& events) {
+  if (!summary.captureRenderTrack || tick < 0 || summary.renderTrackLimitTick >= 0
+      || !summary.renderTrackOrdered) return;
+  if (tick < summary.renderTrackLastTick) {
+    summary.renderTrackOrdered = false;
+    return;
+  }
+  summary.renderTrackLastTick = tick;
+  constexpr std::size_t maxRows = (32u * 1024u * 1024u) / sizeof(RenderTrackSample);
+  const auto append = [&](std::uint16_t slot, const RenderTrackSample& sample) {
+    if (summary.renderTrackLimitTick >= 0) return;
+    auto found = summary.renderTrack.find(slot);
+    if (sample.classId < 0 && found == summary.renderTrack.end()) return;
+    auto& rows = summary.renderTrack[slot];
+    if (!rows.empty()) {
+      auto& previous = rows.back();
+      if (previous.tick == tick) {
+        previous = sample;
+        return;
+      }
+      if (previous.classId == sample.classId && previous.modelIndex == sample.modelIndex
+          && previous.sequence == sample.sequence && previous.effects == sample.effects
+          && previous.hasCycle == sample.hasCycle && previous.hasPlaybackRate == sample.hasPlaybackRate
+          && std::memcmp(&previous.cycle, &sample.cycle, sizeof(float)) == 0
+          && std::memcmp(&previous.playbackRate, &sample.playbackRate, sizeof(float)) == 0) return;
+    }
+    if (summary.renderTrackRows == maxRows) {
+      summary.renderTrackLimitTick = tick;
+      return;
+    }
+    rows.push_back(sample);
+    ++summary.renderTrackRows;
+  };
+  const auto captureSlot = [&](std::uint16_t slot) {
+    RenderTrackSample sample{tick};
+    if (slot < summary.entityStates.size()) {
+      const auto& state = summary.entityStates[slot];
+      const EntityPropertyValue* model = nullptr;
+      const EntityPropertyValue* sequence = nullptr;
+      const EntityPropertyValue* cycle = nullptr;
+      const EntityPropertyValue* rate = nullptr;
+      const EntityPropertyValue* effects = nullptr;
+      bool ambiguous = false;
+      for (const auto& property : state.properties) {
+        const auto name = renderPropertyName(property.first);
+        auto** field = name == "m_nModelIndex" ? &model
+          : name == "m_nSequence" ? &sequence : name == "m_flCycle" ? &cycle
+          : name == "m_flPlaybackRate" ? &rate : name == "m_fEffects" ? &effects : nullptr;
+        if (!field) continue;
+        if (*field) { ambiguous = true; break; }
+        *field = &property.second;
+      }
+      if (!ambiguous && state.classId >= 0 && model && model->type == SendPropType::Int
+          && model->intValue > 0 && model->intValue <= 0xffff
+          && (!sequence || (sequence->type == SendPropType::Int
+                    && sequence->intValue >= INT32_MIN && sequence->intValue <= INT32_MAX))
+          && (!cycle || cycle->type == SendPropType::Float)
+          && (!rate || rate->type == SendPropType::Float)
+          && (!effects || (effects->type == SendPropType::Int
+                    && effects->intValue >= 0 && effects->intValue <= UINT32_MAX))) {
+        sample.classId = state.classId;
+        sample.modelIndex = static_cast<std::int32_t>(model->intValue);
+        if (sequence) sample.sequence = static_cast<std::int32_t>(sequence->intValue);
+        if (cycle) { sample.hasCycle = true; sample.cycle = cycle->x; }
+        if (rate) { sample.hasPlaybackRate = true; sample.playbackRate = rate->x; }
+        if (effects) sample.effects = static_cast<std::uint32_t>(effects->intValue);
+      }
+    }
+    append(slot, sample);
+  };
+
+  if (reset) {
+    for (const auto& entry : summary.renderTrack) {
+      if (entry.first >= summary.entityStates.size()) append(entry.first, RenderTrackSample{tick});
+    }
+    for (std::uint16_t slot = 0; slot < summary.entityStates.size() && slot < 2048; ++slot) {
+      captureSlot(slot);
+    }
+    return;
+  }
+  std::array<bool, 2048> sampled{};
+  for (const auto& event : events) {
+    const auto slot = event.entityIndex;
+    if (slot >= sampled.size() || sampled[slot]) continue;
+    if (event.dormant || event.removed) {
+      append(slot, RenderTrackSample{tick});
+      continue;
+    }
+    const auto* table = event.classId >= 0
+      ? tableForClass(summary, static_cast<std::uint32_t>(event.classId)) : nullptr;
+    if (!event.fullState && table && summary.renderTrack.count(slot) &&
+        std::none_of(event.changes.begin(), event.changes.end(), [&](const EntityPropChange& change) {
+          if (change.propIndex >= table->flattenedProps.size()) return true;
+          const auto name = renderPropertyName(table->flattenedProps[change.propIndex].name);
+          return name == "m_nModelIndex" || name == "m_nSequence" || name == "m_flCycle"
+            || name == "m_flPlaybackRate" || name == "m_fEffects";
+        })) continue;
+    sampled[slot] = true;
+    captureSlot(slot);
+  }
+}
+
 void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool isDelta,
                          std::int32_t deltaFrom, std::vector<EntityHistoryEvent>&& events) {
   // T-28: every packet that reaches the decoder moves the stream's high-water mark,
@@ -631,6 +740,7 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
       ++summary.entityHistoryDeltaBaseMisses;
     }
   }
+  captureRenderTrackRows(summary, tick, !isDelta, events);
   summary.entityHistoryEvents.insert(summary.entityHistoryEvents.end(),
                                      std::make_move_iterator(events.begin()),
                                      std::make_move_iterator(events.end()));
@@ -992,6 +1102,20 @@ void capturePlayerVisibility(DemoNetworkSummary& summary, std::int32_t tick,
 }
 } // namespace
 
+const RenderTrackSample* queryRenderTrack(const DemoNetworkSummary& summary,
+    std::uint16_t slot, std::int32_t tick, std::int32_t classId) {
+  if (classId < 0 || tick < 0 || !summary.renderTrackOrdered || tick > summary.renderTrackLastTick
+      || (summary.renderTrackLimitTick >= 0 && tick >= summary.renderTrackLimitTick)) return nullptr;
+  const auto found = summary.renderTrack.find(slot);
+  if (found == summary.renderTrack.end()) return nullptr;
+  const auto& rows = found->second;
+  const auto after = std::upper_bound(rows.begin(), rows.end(), tick,
+      [](std::int32_t target, const RenderTrackSample& row) { return target < row.tick; });
+  if (after == rows.begin()) return nullptr;
+  const auto& row = *std::prev(after);
+  return row.classId == classId ? &row : nullptr;
+}
+
 const PlayerStanceSample* queryPlayerStance(const DemoNetworkSummary& summary,
     std::uint16_t slot, std::int32_t snapshotTick, std::int32_t sceneTick) {
   if (snapshotTick < 0 || sceneTick < snapshotTick
@@ -1335,6 +1459,9 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   if (bits.remaining() > payloadEnd) return false;
   if (maxEntries > 2048) return false;
   if (!entityUpdatesComplete) {
+    if (summary.captureRenderTrack && summary.renderTrackLimitTick < 0) {
+      summary.renderTrackLimitTick = packetTick;
+    }
     captureProjectileModels(summary, packetTick, {}, true);
     captureViewModelSequenceChanges(summary, packetTick, {}, true);
     retainArchivedHistory(summary, packetTick - 1);
@@ -1494,6 +1621,19 @@ bool EntitySnapshotReplay::prefetchNextArchive(const DemoNetworkSummary& summary
       window.deltas = mapArchive(*deltas);
       if (window.deltas && readArchivedStates(*archive, window.states)) {
         window.fields.build(window.states);
+        // Bound the extra decoded storage to one ordinary-size window.
+        constexpr std::size_t kMaxPrefetchBytes = 1024u * 1024u;
+        if (deltas->size <= kMaxPrefetchBytes) {
+          ArchiveReader reader{static_cast<const std::uint8_t*>(window.deltas.get()), deltas->size};
+          while (window.events.size() < 8192u) {
+            EntityHistoryEvent event;
+            if (!reader.read(&event.tick, sizeof(event.tick))) break;
+            if (event.tick == -1 && reader.remaining == 0) return window;
+            if (event.tick < 0 || !readArchivedDelta(reader, event)) break;
+            window.events.push_back(std::move(event));
+          }
+          window.events.clear();
+        }
       }
       return window;
     });
@@ -1529,6 +1669,8 @@ EntitySnapshotQueryStatus EntitySnapshotReplay::read(
     if (!reuseWindow) {
       poseEdits_.clear();
       deltaOffset_ = 0;
+      decodedEventIndex_ = 0;
+      if (!sameWindow) decodedEvents_.clear();
       dormant_ = retained->base.dormantByIndex;
       dormant_.resize(2048u, 0u);
       if (prefetchedArchive_.lock() == retained->base.diskStates && prefetchedStates_.valid()
@@ -1538,6 +1680,7 @@ EntitySnapshotQueryStatus EntitySnapshotReplay::read(
           if (decoded.deltas && !decoded.states.empty()) {
             states_.swap(decoded.states);
             deltaMapping_ = std::move(decoded.deltas);
+            decodedEvents_ = std::move(decoded.events);
             usedPrefetchedArchive_ = true;
             if (changes && changes->prefetchedFields) {
               *changes->prefetchedFields = std::move(decoded.fields);
@@ -1562,27 +1705,31 @@ EntitySnapshotQueryStatus EntitySnapshotReplay::read(
       && (reuseWindow || (usedPrefetchedArchive_ && changes->prefetchedFields));
     if (trackChanges) changes->slots.fill(0);
     std::string keyScratch;
-    ArchiveReader reader{static_cast<const std::uint8_t*>(deltaMapping_.get()) + deltaOffset_,
-      retained->deltas->size - deltaOffset_};
-    for (;;) {
-      std::int32_t eventTick = 0;
-      if (!reader.read(&eventTick, sizeof(eventTick))
-          || (eventTick == -1 && reader.remaining != 0)) {
-        clear();
-        if (dormantByIndex) dormantByIndex->clear();
-        return EntitySnapshotQueryStatus::Gap;
-      }
-      if (eventTick == -1 || eventTick > tick) break;
-      EntityHistoryEvent event;
-      event.tick = eventTick;
-      if (!readArchivedDelta(reader, event)
-          || !applyHistoryEvent(summary, event, states_, &dormant_, keyScratch)) {
-        clear();
-        if (dormantByIndex) dormantByIndex->clear();
-        return EntitySnapshotQueryStatus::Gap;
-      }
+    const auto apply = [&](const EntityHistoryEvent& event) {
+      if (!applyHistoryEvent(summary, event, states_, &dormant_, keyScratch)) return false;
       if (trackChanges) changes->slots[event.entityIndex] = 1;
-      deltaOffset_ = retained->deltas->size - reader.remaining;
+      return true;
+    };
+    const auto fail = [&] {
+      clear();
+      if (dormantByIndex) dormantByIndex->clear();
+      return EntitySnapshotQueryStatus::Gap;
+    };
+    while (decodedEventIndex_ < decodedEvents_.size()
+           && decodedEvents_[decodedEventIndex_].tick <= tick) {
+      if (!apply(decodedEvents_[decodedEventIndex_++])) return fail();
+    }
+    if (decodedEvents_.empty()) {
+      ArchiveReader reader{static_cast<const std::uint8_t*>(deltaMapping_.get()) + deltaOffset_,
+      retained->deltas->size - deltaOffset_};
+      for (;;) {
+        EntityHistoryEvent event;
+        if (!reader.read(&event.tick, sizeof(event.tick))
+            || (event.tick == -1 && reader.remaining != 0)) return fail();
+        if (event.tick == -1 || event.tick > tick) break;
+        if (!readArchivedDelta(reader, event) || !apply(event)) return fail();
+        deltaOffset_ = retained->deltas->size - reader.remaining;
+      }
     }
     deltaTick_ = tick;
     if (changes) changes->incremental = trackChanges;
@@ -1594,6 +1741,7 @@ EntitySnapshotQueryStatus EntitySnapshotReplay::read(
     archive_.reset();
     deltaArchive_.reset();
     deltaMapping_.reset();
+    decodedEvents_.clear();
     poseEdits_.clear();
   }
   const auto* checkpoint = !summary.entityHistoryHasGap && !tickUsesLiveHistory(summary, tick)
@@ -1647,6 +1795,8 @@ void EntitySnapshotReplay::clear() {
   deltaArchive_.reset();
   deltaMapping_.reset();
   dormant_.clear();
+  decodedEvents_.clear();
+  decodedEventIndex_ = 0;
   deltaOffset_ = 0;
   deltaTick_ = -1;
   states_.clear();

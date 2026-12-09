@@ -443,6 +443,7 @@ void testExactArchivedPlayback() {
   summary.entityHistoryLimits.checkpointStride = 1;
   summary.entityHistoryLimits.archiveOnDisk = true;
   summary.entityHistoryLimits.retainArchivedDeltas = true;
+  summary.captureRenderTrack = true;
   const char* fields[] = {"m_iHealth", "m_iClip1", "m_iAmmo", "m_hActiveWeapon",
       "m_hHealingTarget", "m_bChargeRelease", "m_iClass"};
   const auto append = [&](int tick, int health, int clip, int ammo, int weapon,
@@ -453,6 +454,12 @@ void testExactArchivedPlayback() {
     for (std::size_t i = 0; i < std::size(fields); ++i) {
       state.properties[fields[i]].intValue = values[i];
     }
+    state.properties["m_nModelIndex"].intValue = 123;
+    state.properties["m_nSequence"].intValue = clip;
+    state.properties["m_fEffects"].intValue = charge;
+    auto& cycle = state.properties["m_flCycle"];
+    cycle.type = SendPropType::Float;
+    cycle.x = 0.125f;
     auto& mixed = state.properties["archive_mixed"];
     mixed.type = SendPropType::Array;
     mixed.lastWriteTick = tick;
@@ -508,6 +515,11 @@ void testExactArchivedPlayback() {
         "retained playback resolves the requested tick across archive boundaries");
     if (playback.states().empty()) continue;
     const auto packed = EntityFieldCache::pack(playback.states()[0]);
+    const auto* render = queryRenderTrack(summary, 0, tick, 1);
+    check(render && render->modelIndex == 123 && render->cycle == 0.125f
+        && render->sequence == packed.sequence && render->effects == (tick < 30 ? 1 : tick == 30 ? 1 : 0),
+        "compact render track matches model, visibility and animation");
+    check(queryRenderTrack(summary, 0, tick, 2) == nullptr, "render track refuses a different class");
     check(cache.fields(0).hasHealth == packed.hasHealth && cache.fields(0).health == packed.health,
         "incremental render fields match a fresh snapshot pack");
     const auto* mixed = findPropertyCandidate(playback.states()[0], "archive_mixed");

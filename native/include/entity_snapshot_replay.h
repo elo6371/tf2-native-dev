@@ -40,6 +40,7 @@ private:
   struct PrefetchedWindow {
     std::vector<EntityState> states;
     EntityFieldCache fields;
+    std::vector<EntityHistoryEvent> events;
     std::unique_ptr<const void, void (*)(const void*)> deltas{nullptr, nullptr};
   };
   std::future<PrefetchedWindow> prefetchedStates_;
@@ -49,6 +50,8 @@ private:
   std::weak_ptr<const ArchivedEntityStates> deltaArchive_;
   std::unique_ptr<const void, void (*)(const void*)> deltaMapping_{nullptr, nullptr};
   std::vector<std::uint8_t> dormant_;
+  std::vector<EntityHistoryEvent> decodedEvents_;
+  std::size_t decodedEventIndex_ = 0;
   std::size_t deltaOffset_ = 0;
   std::int32_t deltaTick_ = -1;
 };

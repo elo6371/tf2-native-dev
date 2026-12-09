@@ -466,6 +466,18 @@ struct PlayerStanceSample {
   std::int32_t eyeOffsetTick = -1;
 };
 
+struct RenderTrackSample {
+  std::int32_t tick = -1;
+  std::int32_t classId = -1;
+  std::int32_t sequence = -1;
+  float cycle = 0.0f;
+  float playbackRate = 0.0f;
+  std::int32_t modelIndex = -1;
+  std::uint32_t effects = 0;
+  bool hasCycle = false;
+  bool hasPlaybackRate = false;
+};
+
 struct ViewModelSequenceSample {
   std::int32_t tick = -1;
   std::int32_t startTick = -1;
@@ -1296,6 +1308,12 @@ struct DemoNetworkSummary {
   std::int32_t projectileModelLimitTick = -1;
   bool captureProjectileModels = false;
   bool capturePlayerVisibility = false;
+  bool captureRenderTrack = false;
+  std::map<std::uint16_t, std::vector<RenderTrackSample>> renderTrack;
+  std::size_t renderTrackRows = 0;
+  std::int32_t renderTrackLimitTick = -1;
+  std::int32_t renderTrackLastTick = -1;
+  bool renderTrackOrdered = true;
   bool capturePlayerStance = false;
   std::map<std::uint16_t, std::vector<PlayerStanceSample>> playerStance;
   std::size_t playerStanceRows = 0;
@@ -1749,6 +1767,9 @@ void clearEntityTransformSlot(DemoNetworkSummary& summary, std::int32_t entityIn
 // that fails to decode returns before this, so a half-applied live table is never
 // read as a row.
 void captureCameraTickSample(DemoNetworkSummary& summary, std::int32_t packetTick);
+const RenderTrackSample* queryRenderTrack(const DemoNetworkSummary& summary,
+    std::uint16_t slot, std::int32_t tick, std::int32_t classId);
+
 const PlayerStanceSample* queryPlayerStance(const DemoNetworkSummary& summary,
     std::uint16_t slot, std::int32_t snapshotTick, std::int32_t sceneTick);
 

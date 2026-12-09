@@ -173,6 +173,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         demoNetworkSummary.projectileTrackLimits.maxSamples = 2000000u;
       }
       demoNetworkSummary.capturePlayerVisibility = request.capturePlayerVisibility;
+      demoNetworkSummary.captureRenderTrack = request.retainArchivedEntityDeltas;
       demoNetworkSummary.capturePlayerStance = true;
       demoNetworkSummary.captureViewModelSequences = request.captureViewModelSequences;
       const double scanStartMs = traceNowMs();
@@ -208,6 +209,10 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           scanMs, demoNetworkSummary.packetsScanned,
           demoNetworkSummary.malformedPackets);
       }
+      traceFmt("history: render track rows=%zu slots=%zu last=%d limit=%d ordered=%d",
+        demoNetworkSummary.renderTrackRows, demoNetworkSummary.renderTrack.size(),
+        demoNetworkSummary.renderTrackLastTick, demoNetworkSummary.renderTrackLimitTick,
+        demoNetworkSummary.renderTrackOrdered ? 1 : 0);
       const double postScanStartMs = traceNowMs();
       publishInputs();
       if (entityInterp) {
