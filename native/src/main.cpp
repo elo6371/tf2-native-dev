@@ -17288,6 +17288,15 @@ bool outlineVertexExtent = false;
         entitySnapshotStatus = sceneSnapshot.read(demoNetworkSummary, sceneTick, &resolvedSceneTick);
         if (g_perfScene.active) {
           g_perfScene.snapshotMs += tf2::native::main_internal::traceNowMs() - snapStartMs;
+          if (sceneSnapshot.usedPrefetchedArchive()) {
+            traceFmt("perf: snapshot-prefetch-hit tick=%d ms=%.3f", sceneTick, g_perfScene.snapshotMs);
+          }
+        }
+        if (interactivePacing && renderer.settings().preset != tf2::native::QualityPreset::LowMemory
+            && !g_playback.paused && !g_playback.reverse && sceneRequestId == 0
+            && sceneSnapshot.prefetchNextArchive(demoNetworkSummary, sceneTick)
+            && g_perfScene.active) {
+          traceFmt("perf: snapshot-prefetch-queued tick=%d", sceneTick);
         }
         // Staleness is defined only when a tick was resolved. With the -1 seed,
         // the old expression would read sceneTick + 1 here -- a value that looks

@@ -1468,9 +1468,40 @@ std::size_t spillLiveEntityCheckpoints(DemoNetworkSummary& summary) {
   return spilled;
 }
 
+bool EntitySnapshotReplay::prefetchNextArchive(const DemoNetworkSummary& summary, std::int32_t tick) {
+  constexpr std::int32_t leadTicks = 32;
+  const auto* current = findExactArchiveAt(summary, tick);
+  if (!current || current->lastTick - tick > leadTicks) return false;
+  const auto* next = current + 1;
+  if (next == summary.archivedEntityHistory.data() + summary.archivedEntityHistory.size()
+      || !next->base.diskStates || next->base.tick - tick > leadTicks + 1
+      || prefetchedArchive_.lock() == next->base.diskStates) return false;
+  if (prefetchedStates_.valid()) {
+    if (prefetchedStates_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    prefetchedStates_ = {};
+  }
+  const auto archive = next->base.diskStates;
+  try {
+    prefetchedStates_ = std::async(std::launch::async, [archive] {
+      std::vector<EntityState> states;
+      if (!readArchivedStates(*archive, states)) states.clear();
+      return states;
+    });
+  } catch (const std::system_error&) {
+    return false;
+  }
+  prefetchedArchive_ = archive;
+  return true;
+}
+
 EntitySnapshotQueryStatus EntitySnapshotReplay::read(
     const DemoNetworkSummary& summary, std::int32_t tick,
     std::int32_t* resolvedTick, std::vector<std::uint8_t>* dormantByIndex) {
+  usedPrefetchedArchive_ = false;
+  if (prefetchedArchive_.expired() && prefetchedStates_.valid()
+      && prefetchedStates_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    prefetchedStates_ = {};
+  }
   const auto restorePose = [&] {
     for (auto it = poseEdits_.rbegin(); it != poseEdits_.rend(); ++it) {
       it->slot->intValue = it->intValue;
@@ -1488,7 +1519,19 @@ EntitySnapshotQueryStatus EntitySnapshotReplay::read(
       dormant_ = retained->base.dormantByIndex;
       dormant_.resize(2048u, 0u);
       if (!sameWindow) deltaMapping_ = mapArchive(*retained->deltas);
-      if (!deltaMapping_ || !readArchivedStates(*retained->base.diskStates, states_)) {
+      if (prefetchedArchive_.lock() == retained->base.diskStates && prefetchedStates_.valid()
+          && prefetchedStates_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        try {
+          auto decoded = prefetchedStates_.get();
+          if (!decoded.empty()) {
+            states_.swap(decoded);
+            usedPrefetchedArchive_ = true;
+          }
+        } catch (const std::exception&) {
+          // The synchronous read below is still authoritative after a failed prefetch.
+        }
+      }
+      if (!deltaMapping_ || (!usedPrefetchedArchive_ && !readArchivedStates(*retained->base.diskStates, states_))) {
         clear();
         if (dormantByIndex) dormantByIndex->clear();
         return EntitySnapshotQueryStatus::Gap;
@@ -1571,6 +1614,12 @@ EntitySnapshotQueryStatus EntitySnapshotReplay::read(
 }
 
 void EntitySnapshotReplay::clear() {
+  prefetchedArchive_.reset();
+  if (prefetchedStates_.valid()
+      && prefetchedStates_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    prefetchedStates_ = {};
+  }
+  usedPrefetchedArchive_ = false;
   poseEdits_.clear();
   archive_.reset();
   deltaArchive_.reset();

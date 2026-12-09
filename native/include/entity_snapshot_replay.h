@@ -2,6 +2,8 @@
 
 #include "entity_model.h"
 
+#include <future>
+
 namespace tf2::native {
 
 // Called after scanning is complete. The live window keeps its event deltas
@@ -17,6 +19,8 @@ public:
 
   EntitySnapshotQueryStatus read(const DemoNetworkSummary& summary, std::int32_t tick,
       std::int32_t* resolvedTick = nullptr, std::vector<std::uint8_t>* dormantByIndex = nullptr);
+  bool prefetchNextArchive(const DemoNetworkSummary& summary, std::int32_t tick);
+  bool usedPrefetchedArchive() const { return usedPrefetchedArchive_; }
   void clear();
   void applyPose(std::size_t slot, const float origin[3], bool hasOrigin,
       const float angles[3], bool hasAngles);
@@ -24,6 +28,9 @@ public:
 
 private:
   std::vector<EntityState> states_;
+  std::weak_ptr<const ArchivedEntityStates> prefetchedArchive_;
+  std::future<std::vector<EntityState>> prefetchedStates_;
+  bool usedPrefetchedArchive_ = false;
   std::weak_ptr<const ArchivedEntityStates> archive_;
   std::vector<EntityPoseEdit> poseEdits_;
   std::weak_ptr<const ArchivedEntityStates> deltaArchive_;

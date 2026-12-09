@@ -475,6 +475,12 @@ void testExactArchivedPlayback() {
   append(40, 61, 1, 25, 22, -1, 0, 1);
   append(50, 52, 0, 24, 22, -1, 0, 1);
   EntitySnapshotReplay playback;
+  check(playback.read(summary, 10) == EntitySnapshotQueryStatus::Available,
+      "prefetch fixture starts in an exact archive window");
+  check(playback.prefetchNextArchive(summary, 10),
+      "prefetch queues the next archive while reading the current window");
+  check(!playback.prefetchNextArchive(summary, 10),
+      "prefetch keeps at most one archive queued");
   for (const int tick : {10, 19, 20, 20, 29, 19, 20, 40, 20, 50}) {
     std::int32_t resolved = -1;
     const auto status = playback.read(summary, tick, &resolved);
