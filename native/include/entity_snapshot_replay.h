@@ -14,6 +14,7 @@ std::size_t spillLiveEntityCheckpoints(DemoNetworkSummary& summary);
 struct EntityReplayChanges {
   std::array<std::uint8_t, 2048> slots{};
   bool incremental = false;
+  EntityFieldCache* prefetchedFields = nullptr;
 };
 
 // Owns the playback view of a snapshot and temporary edits made for a frame.
@@ -36,7 +37,12 @@ public:
 private:
   std::vector<EntityState> states_;
   std::weak_ptr<const ArchivedEntityStates> prefetchedArchive_;
-  std::future<std::vector<EntityState>> prefetchedStates_;
+  struct PrefetchedWindow {
+    std::vector<EntityState> states;
+    EntityFieldCache fields;
+    std::unique_ptr<const void, void (*)(const void*)> deltas{nullptr, nullptr};
+  };
+  std::future<PrefetchedWindow> prefetchedStates_;
   bool usedPrefetchedArchive_ = false;
   std::weak_ptr<const ArchivedEntityStates> archive_;
   std::vector<EntityPoseEdit> poseEdits_;

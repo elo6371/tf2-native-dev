@@ -17284,6 +17284,7 @@ bool outlineVertexExtent = false;
       // unknown and let the status decide.
       std::int32_t resolvedSceneTick = -1;
       tf2::native::EntityReplayChanges replayChanges;
+      replayChanges.prefetchedFields = &entityFieldCache;
       if (sceneTickKnown) {
         const double snapStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
         entitySnapshotStatus = sceneSnapshot.read(demoNetworkSummary, sceneTick, &resolvedSceneTick,

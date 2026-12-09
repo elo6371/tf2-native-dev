@@ -495,6 +495,7 @@ void testExactArchivedPlayback() {
       "prefetch keeps at most one archive queued");
   EntityReplayChanges changes;
   EntityFieldCache cache;
+  changes.prefetchedFields = &cache;
   for (const int tick : {10, 19, 20, 20, 29, 19, 20, 40, 20, 50}) {
     std::int32_t resolved = -1;
     const auto status = playback.read(summary, tick, &resolved, nullptr, &changes);
