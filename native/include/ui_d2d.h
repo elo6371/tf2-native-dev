@@ -443,6 +443,9 @@ struct D2dWorkspaceInput {
   std::int32_t followedEntity = -1;
   bool followOnlyKills = false;
   int anomalyScroll = 0;
+  float timelinePointerX = -1.0f;
+  float timelinePointerY = -1.0f;
+  double durationSeconds = 0.0;
   int volumePercent = 0;
   bool muted = false;
   CameraMode cameraMode = CameraMode::FirstPerson;
@@ -471,6 +474,8 @@ struct D2dWorkspaceModel {
   bool tracksVisible = false;
   TimelineHudStrip strip;  // composed in CLIENT pixels, placed inside layout.strip
   std::vector<D2dTimelineKillMark> killTicks;
+  std::wstring killTooltip;
+  std::vector<std::pair<UiRectF, bool>> presenceSpans;
   std::vector<float> turnPeaks;
   TimelineReviewOverlay review;  // placed in layout.reviewBar when the banner draws
   std::vector<D2dPlayerRow> players;

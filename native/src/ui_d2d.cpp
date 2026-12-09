@@ -1012,6 +1012,12 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
       return strip.trackX0 + width * (tick - strip.firstServerTick)
         / static_cast<float>(strip.lastServerTick - strip.firstServerTick);
     };
+    const float pitch = layout.strip.h / 4.0f;
+    const float midline = layout.strip.y + 1.5f * pitch - 1.5f * layout.scale;
+    const UiRectF killLane{strip.trackX0, layout.strip.y + pitch, width, pitch};
+    const bool hoverKillLane = killLane.contains(input.timelinePointerX, input.timelinePointerY);
+    const MatchTimelineKill* hoveredKill = nullptr;
+    float hoverDistance = 5.0f * layout.scale;
     for (const auto& kill : timeline.kills) {
       if (kill.serverTick < strip.firstServerTick || kill.serverTick > strip.lastServerTick
           || (killUserId && (*killUserId <= 0 || (kill.attackerUserid != *killUserId
@@ -1022,9 +1028,51 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
       const bool below = killUserId ? focusedDeath : kill.attackerTeam == 3;
       const auto team = focusedDeath && kill.attackerUserid == kill.victimUserid
         ? -1 : kill.attackerTeam;
-      model.killTicks.push_back({tickToX(kill.serverTick), team, above, below, focusedKill});
+      const float x = tickToX(kill.serverTick);
+      model.killTicks.push_back({x, team, above, below, focusedKill});
+      if (hoverKillLane) {
+        const bool hoverSide = (above && input.timelinePointerY <= midline)
+          || (below && input.timelinePointerY >= midline)
+          || (!above && !below && std::abs(input.timelinePointerY - midline) <= 3.0f * layout.scale);
+        const float distance = std::abs(input.timelinePointerX - x);
+        if (hoverSide && distance < hoverDistance) {
+          hoverDistance = distance;
+          hoveredKill = &kill;
+        }
+      }
+    }
+    if (hoveredKill) {
+      const auto& kill = *hoveredKill;
+      const auto playerName = [](const std::string& name, int userId) {
+        if (!name.empty()) return widenUtf8(name);
+        if (userId > 0 && userId < 65535) return L"玩家 #" + std::to_wstring(userId);
+        return std::wstring(L"未知玩家");
+      };
+      const float time = input.playbackEndTick > 0
+        ? static_cast<float>(input.durationSeconds * (std::max)(0, kill.playbackTick) / input.playbackEndTick)
+        : 0.0f;
+      const auto victim = playerName(kill.victimName, kill.victimUserid);
+      model.killTooltip = (time > 0.0f ? formatDuration(time) : L"0:00") + L"  ";
+      if (kill.attackerUserid > 0 && kill.attackerUserid < 65535
+          && kill.attackerUserid == kill.victimUserid) {
+        model.killTooltip += victim + L" 自杀";
+      } else if (!kill.attackerKnown || kill.attackerUserid <= 0) {
+        model.killTooltip += victim + L" 被环境击杀";
+      } else {
+        model.killTooltip += playerName(kill.attackerName, kill.attackerUserid) + L" 击杀 " + victim;
+      }
+      if (!kill.weapon.empty()) model.killTooltip += L"  ·  " + widenUtf8(kill.weapon);
     }
     if (input.view.valid) {
+      for (const auto& run : strip.presenceMarks) {
+        if (input.view.entity != input.followedEntity) break;
+        const float start = tickToX((std::max)(strip.firstServerTick, run.startTick));
+        const float end = run.endTick < strip.lastServerTick
+          ? tickToX(run.endTick + 1) : strip.trackX1;
+        const float spanWidth = (std::min)(strip.trackX1 - start, (std::max)(layout.scale, end - start));
+        if (spanWidth > 0.0f) model.presenceSpans.emplace_back(
+          UiRectF{start, killLane.bottom() - 3.0f * layout.scale, spanWidth, 2.0f * layout.scale}, run.state == 1);
+      }
       model.turnPeaks.assign(128, -1.0f);
       for (const auto& turn : input.view.turns) {
         if (turn.tick < strip.firstServerTick || turn.tick > strip.lastServerTick) continue;
@@ -1250,6 +1298,7 @@ struct D2dShellRuntime::Impl {
   // The workspace model the last frame composed. handleMessage() hit tests this
   // very object, so a click can never land on geometry the user did not see.
   D2dWorkspaceModel workspaceModel;
+  POINT workspaceTimelinePointer{-1, -1};
   int pressWorkspaceRow = -1;
   bool pressWorkspaceButton = false;
   bool pressWorkspaceReturn = false;
@@ -2594,6 +2643,11 @@ struct D2dShellRuntime::Impl {
         fill({mark.x, y, 1.5f * scale, mark.above || mark.below ? height : 2.0f * scale},
           mark.team == 2 ? UiPalette::Red : mark.team == 3 ? UiPalette::Blu : UiPalette::Muted);
       }
+      const float aliveColour[] = {0.56f, 0.76f, 0.36f, 1.0f};
+      for (const auto& [span, alive] : model.presenceSpans) {
+        if (alive) fillRgb(span, aliveColour);
+        else fill(span, UiPalette::Line);
+      }
       for (const auto& mark : strip.marks) {
         fill({mark.x, layout.strip.y + 2.0f * pitch + 3.0f * scale, 2.0f * scale,
           pitch - 7.0f * scale}, mark.hint ? UiPalette::Accent : UiPalette::Bad);
@@ -2624,6 +2678,17 @@ struct D2dShellRuntime::Impl {
       }
     }
     if (model.review.active) drawHudShapes(model.review.primitives, layout.scale);
+    if (!model.killTooltip.empty()) {
+      const float scale = layout.scale;
+      const float width = (std::min)(layout.strip.w, 450.0f * scale);
+      const float left = std::clamp(static_cast<float>(workspaceTimelinePointer.x) - 12.0f * scale,
+        layout.strip.x, layout.strip.right() - width);
+      const UiRectF tooltip{left, layout.strip.y - 31.0f * scale, width, 27.0f * scale};
+      fill(tooltip, UiPalette::Panel);
+      text(FontSlot::Small, model.killTooltip,
+        {tooltip.x + 8.0f * scale, tooltip.y, tooltip.w - 16.0f * scale, tooltip.h},
+        UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+    }
   }
 
   bool isMatchStatsKey(WPARAM key) const {
@@ -2871,6 +2936,9 @@ struct D2dShellRuntime::Impl {
       D2dWorkspaceInput input;
       if (callbacks.workspaceData) callbacks.workspaceData(callbacks.user, input);
       input.anomalyScroll = workspaceAnomalyScroll;
+      input.timelinePointerX = static_cast<float>(workspaceTimelinePointer.x);
+      input.timelinePointerY = static_cast<float>(workspaceTimelinePointer.y);
+      input.durationSeconds = snapshot.durationSeconds;
       composeWorkspace(input, workspace, model);
     }
 
@@ -3053,6 +3121,20 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     if (!workspaceLayout.valid) return false;
     const float matchX = static_cast<float>(static_cast<short>(LOWORD(lParam)));
     const float matchY = static_cast<float>(static_cast<short>(HIWORD(lParam)));
+    if (message == WM_MOUSELEAVE
+        || (message == WM_MOUSEMOVE && !workspaceLayout.strip.contains(matchX, matchY))) {
+      if (impl_->workspaceTimelinePointer.x >= 0) {
+        impl_->workspaceTimelinePointer = {-1, -1};
+        InvalidateRect(window, nullptr, FALSE);
+      }
+    } else if (message == WM_MOUSEMOVE && !impl_->splitterDragging) {
+      if (impl_->workspaceTimelinePointer.x < 0) {
+        TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window, 0};
+        TrackMouseEvent(&tracking);
+      }
+      impl_->workspaceTimelinePointer = {static_cast<LONG>(matchX), static_cast<LONG>(matchY)};
+      InvalidateRect(window, nullptr, FALSE);
+    }
     // Task A: the player-column splitter. The anchor is the screen-space cursor,
     // so the width tracks the mouse no matter where the client sits on screen.
     if (message == WM_MOUSEMOVE) {

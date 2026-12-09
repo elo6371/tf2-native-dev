@@ -879,6 +879,9 @@ void checkWorkspace() {
   {
     auto scopedTimeline = syntheticTimeline();
     scopedTimeline.kills[0].attackerUserid = 10;
+    scopedTimeline.kills[0].attackerKnown = true;
+    scopedTimeline.kills[0].attackerName = "Scout";
+    scopedTimeline.kills[0].victimName = "Medic";
     scopedTimeline.kills[1].victimUserid = 10;
     scopedTimeline.kills[2].attackerUserid = 20;
     D2dWorkspaceInput input;
@@ -897,6 +900,23 @@ void checkWorkspace() {
         && model.killTicks[0].above && model.killTicks[0].focusedKill
         && model.killTicks[1].below && !model.killTicks[1].focusedKill,
       "the workspace separates the followed player's kills and deaths at the midline");
+    input.playbackEndTick = 12000;
+    input.durationSeconds = 120.0;
+    input.timelinePointerX = model.killTicks[0].x;
+    input.timelinePointerY = layout.strip.y + layout.strip.h * 0.27f;
+    input.view.valid = true;
+    input.view.entity = input.followedEntity;
+    input.view.presence = {{1200, 1300, 1}, {1301, 1500, 2}, {1501, 1600, 0}, {1601, 1800, 1}};
+    tf2::native::composeWorkspace(input, layout, model);
+    check(model.killTooltip == L"0:05  Scout 击杀 Medic  ·  tf_projectile_rocket",
+      "the timeline tooltip uses the recorded names, weapon and playback time");
+    check(model.presenceSpans.size() == 3
+        && model.presenceSpans[0].second && !model.presenceSpans[1].second && model.presenceSpans[2].second
+        && model.presenceSpans[1].first.right() < model.presenceSpans[2].first.x,
+      "the followed player bar distinguishes alive and dead and leaves unknown intervals empty");
+    input.timelinePointerY = layout.strip.y + layout.strip.h * 0.47f;
+    tf2::native::composeWorkspace(input, layout, model);
+    check(model.killTooltip.empty(), "hovering the opposite side does not select a kill");
     input.followedEntity = 2;
     tf2::native::composeWorkspace(input, layout, model);
     check(model.strip.ticksRed == 1 && model.strip.ticksBlu == 0,
