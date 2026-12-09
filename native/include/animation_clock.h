@@ -101,7 +101,7 @@ struct AnimationClockConfig {
 
 struct AnimationClockState {
   bool hasPrevious = false;
-  std::int32_t lastTick = 0;
+  double lastTick = 0.0;
   float cycle = 0.0f;   // always in [0, 1)
   AnimationDriveState state = AnimationDriveState::Idle;
   std::uint64_t samples = 0;  // accepted ticks, the first (baseline) one included
@@ -150,7 +150,7 @@ float animationRateForSpeed(
 // clock forever). Non-finite tickRate/speed is rejected without touching state.
 AnimationClockStep advanceAnimationClock(
   AnimationClockState& state,
-  std::int32_t tick,
+  double tick,
   float tickRate,
   float speed,
   const AnimationClockConfig& config = AnimationClockConfig{});

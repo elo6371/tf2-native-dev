@@ -17372,6 +17372,13 @@ bool outlineVertexExtent = false;
       // frac in (0,1), while a hold/ambiguous/absent bracket leaves the integer
       // snapshot untouched. OFF is structural: g_entityInterpLimits.enabled is
       // false and this block does no reads or writes.
+      const bool useFractionalAnimationTick = interactivePacing && !captureArmed
+        && !g_playback.paused && !g_playback.reverse && !tickPhasePure;
+      const auto animationClockSample = useFractionalAnimationTick
+        ? tf2::native::mapPlaybackTickToServerTick(
+            demoNetworkSummary.packetServerTicks, demoNetworkSummary.packetServerTickKnown,
+            g_playbackControl.fractionalTick())
+        : tf2::native::ServerTickSample{};
       std::vector<std::uint8_t> interpolatedPoseSlots;
       if (g_entityInterpLimits.enabled && sceneTickResolved && sceneTickKnown) {
         const double interpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
@@ -20050,8 +20057,10 @@ bool outlineVertexExtent = false;
                 }
                 runtime.lastAuthoredGaitSequence = activeGait;
               }
+              const double animationTick = usesInterpolatedOrigin && animationClockSample.known
+                ? animationClockSample.tick : static_cast<double>(locomotionTick);
               const tf2::native::AnimationClockStep step = tf2::native::advanceAnimationClock(
-                runtime.clock, locomotionTick, tickRate, speed, clockConfig);
+                runtime.clock, animationTick, tickRate, speed, clockConfig);
               runtime.speed = step.speed;
               runtime.moving = step.state == tf2::native::AnimationDriveState::Moving;
               ledgerState = tf2::native::animationDriveStateName(step.state);

@@ -97,7 +97,7 @@ float animationRateForSpeed(float speed, const AnimationClockConfig& config) {
 // switch default OFF until product three-path evidence exists.
 AnimationClockStep advanceAnimationClock(
     AnimationClockState& state,
-    std::int32_t tick,
+    double tick,
     float tickRate,
     float speed,
     const AnimationClockConfig& config) {
@@ -110,7 +110,7 @@ AnimationClockStep advanceAnimationClock(
 
   // Rejected input: the state is not touched, so a caller that feeds a broken
   // tick does not corrupt a clock that was healthy before it.
-  if (!std::isfinite(tickRate) || tickRate <= 0.0f || !std::isfinite(speed)) {
+  if (!std::isfinite(tick) || !std::isfinite(tickRate) || tickRate <= 0.0f || !std::isfinite(speed)) {
     step.rate = cfg.idleRate;
     return step;
   }
@@ -130,8 +130,7 @@ AnimationClockStep advanceAnimationClock(
     return step;
   }
 
-  const double dt = (static_cast<double>(tick) - static_cast<double>(state.lastTick))
-    / static_cast<double>(tickRate);
+  const double dt = (tick - state.lastTick) / static_cast<double>(tickRate);
   if (!(dt > 0.0)) {
     // Same tick twice, or a demo restart going backwards. A repeated tick
     // advances nothing; a backwards one resynchronises the baseline so the

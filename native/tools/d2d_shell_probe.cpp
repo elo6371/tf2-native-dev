@@ -21,6 +21,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include "animation_clock.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -255,7 +256,8 @@ void checkStatusAndView() {
     {3, 0, "player_death", {{"userid", "1"}, {"attacker", "1"}}},
     {4, 0, "player_healed", {{"healer", "3"}, {"patient", "1"}, {"amount", "25"}}},
     {5, 0, "player_healed", {{"healer", "3"}, {"patient", "3"}, {"amount", "40"}}},
-    {6, 0, "teamplay_round_win", {{"team", "3"}}}
+    {6, 0, "teamplay_round_win", {{"team", "3"}}},
+    {7, 0, "player_death", {{"userid", "2"}, {"attacker", "1"}, {"assister", "3"}, {"death_flags", "160"}}}
   };
   const auto stats = tf2::native::buildDemoMatchStats(match);
   check(stats.valid && stats.damageRecorded && stats.healingRecorded && stats.bluWins == 1
@@ -263,6 +265,19 @@ void checkStatusAndView() {
       && stats.players[0].kills == 1 && stats.players[0].deaths == 1 && stats.players[0].damage == 80
       && stats.players[1].damageTaken == 80 && stats.players[2].assists == 1 && stats.players[2].healing == 25,
     "local match totals count recorded damage, assists, deaths, healing and wins");
+
+  const auto timeline = tf2::native::buildMatchTimeline(match, nullptr);
+  check(timeline.killCount == 2 && timeline.kills.size() == 2,
+    "the timeline retains real deaths and excludes feigned deaths");
+
+  tf2::native::AnimationClockState clock;
+  tf2::native::advanceAnimationClock(clock, 10.0, 60.0f, 125.0f);
+  const auto halfTick = tf2::native::advanceAnimationClock(clock, 10.5, 60.0f, 125.0f);
+  const auto sameSample = tf2::native::advanceAnimationClock(clock, 10.5, 60.0f, 125.0f);
+  const auto nextTick = tf2::native::advanceAnimationClock(clock, 11.0, 60.0f, 125.0f);
+  check(halfTick.advanced && !sameSample.advanced && nextTick.advanced
+      && std::fabs(halfTick.deltaCycle - nextTick.deltaCycle) < 0.000001f,
+    "locomotion advances across fractional ticks and holds repeated samples");
 
   tf2::native::UiSnapshot failed;
   failed.screen = tf2::native::UiScreen::Error;

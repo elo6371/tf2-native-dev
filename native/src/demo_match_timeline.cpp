@@ -32,6 +32,12 @@ std::int32_t eventFieldInt(const DemoGameEvent& event, const char* name) {
   return static_cast<std::int32_t>(value);
 }
 
+bool isFeignDeath(const DemoGameEvent& event) {
+  constexpr std::int32_t kFeignDeath = 0x20;  // TF_DEATH_FEIGN_DEATH, tf_shareddefs.h
+  const auto flags = eventFieldInt(event, "death_flags");
+  return flags >= 0 && (flags & kFeignDeath) != 0;
+}
+
 // 65535 is Source's "no client": the attacker of a world kill arrives with it.
 bool userIdMissing(std::int32_t userId) { return userId < 0 || userId == 65535; }
 
@@ -154,7 +160,7 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
   }
   report.kills.reserve(summary.gameEvents.size() / 16u + 1u);
   for (const DemoGameEvent& event : summary.gameEvents) {
-    if (event.name != "player_death") continue;
+    if (event.name != "player_death" || isFeignDeath(event)) continue;
     MatchTimelineKill kill;
     kill.serverTick = event.tick;
     kill.playbackTick = event.tick - report.serverToEntryOffset;
@@ -348,6 +354,7 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
         classIntervals[id] = {cls, event.tick};
       }
     } else if (event.name == "player_death") {
+      if (isFeignDeath(event)) continue;
       const auto customKill = eventFieldInt(event, "customkill");
       result.customKillsRecorded |= customKill >= 0;
       auto* victim = player(eventFieldInt(event, "userid"));
