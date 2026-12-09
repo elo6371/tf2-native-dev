@@ -168,8 +168,8 @@ bool Renderer::initialize(HWND window) {
     return result;
   };
   initStage_ = "createDeviceAndSwapChain";
-  HRESULT result = createWithFallback(D3D_DRIVER_TYPE_HARDWARE);
-  if (FAILED(result)) {
+  HRESULT result = createWithFallback(useWarpDevice_ ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE);
+  if (FAILED(result) && !useWarpDevice_) {
     swapChain_.Reset();
     device_.Reset();
     context_.Reset();

@@ -5616,6 +5616,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   //   --hidden-window   create the window and render normally, never show it
   //   --audio-disabled  never call waveOutOpen; events are counted and skipped
   bool hiddenWindow = false;
+  bool captureWarp = false;
   bool audioDisabled = false;
   bool startPaused = false;
   bool launcherImport = false;
@@ -6419,6 +6420,7 @@ bool outlineVertexExtent = false;
       // ladder, because the ladder below already sits at MSVC's block-nesting limit
       // (C1061). Moving them out changes no behaviour: each one only set a flag, and
       // none of them reads another argument.
+      if (wcscmp(arguments[i], L"--capture-warp") == 0) { captureWarp = true; continue; }
       if (wcscmp(arguments[i], L"--hidden-window") == 0) { hiddenWindow = true; continue; }
       if (wcscmp(arguments[i], L"--tick-audit") == 0) { demoTickAuditRequested = true; continue; }
       if (wcscmp(arguments[i], L"--analysis-scan") == 0) { analysisScanRequested = true; continue; }
@@ -12218,7 +12220,12 @@ bool outlineVertexExtent = false;
   // the block below; every non-capture run keeps flag 0, i.e. today's device.
   const bool captureDeviceRequested = !captureFramePath.empty()
     || !captureSequenceDir.empty() || captureTick >= 0;
+  if (captureWarp && (!hiddenWindow || !captureDeviceRequested)) {
+    OutputDebugStringW(L"TF2 Demo Player: --capture-warp requires a hidden capture.\n");
+    return 13;
+  }
   renderer.setDeterministicDeviceScheduling(captureDeviceRequested);
+  renderer.setUseWarpDevice(captureWarp);
   // D2D step 2: Direct2D interop needs BGRA support on the shared device. The
   // flag is off in every non-D2D run, so their device creation is unchanged.
   renderer.setDirect2DInterop(g_d2dShellMode);

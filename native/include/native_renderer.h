@@ -1229,6 +1229,7 @@ public:
   void setDeterministicDeviceScheduling(bool deterministic) {
     deterministicDeviceScheduling_ = deterministic;
   }
+  void setUseWarpDevice(bool enabled) { useWarpDevice_ = enabled; }
   // D2D step 2: Direct2D requires the shared D3D11 device to be created with
   // D3D11_CREATE_DEVICE_BGRA_SUPPORT. Set before initialize(); false is the
   // shipped default, so non-D2D runs create exactly the device they always did.
@@ -3739,6 +3740,7 @@ private:
   const char* initStage_ = "none";
   // D-95 (J): decided once, at device creation; see setDeterministicDeviceScheduling.
   bool deterministicDeviceScheduling_ = false;
+  bool useWarpDevice_ = false;
   // D2D step 2: adds D3D11_CREATE_DEVICE_BGRA_SUPPORT at creation. Off by
   // default so the legacy device flags stay byte-for-byte what they were.
   bool direct2DInterop_ = false;
