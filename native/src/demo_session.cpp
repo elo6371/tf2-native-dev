@@ -159,7 +159,10 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       // the row bits are written as the packets are read.
       if (entityInterp) {
         demoNetworkSummary.entityTransformLimits.enabled = true;
-        demoNetworkSummary.entityTransformLimits.interactiveClasses = request.entityInterpInteractive;
+        auto& transformLimits = demoNetworkSummary.entityTransformLimits;
+        transformLimits.interactiveClasses = request.entityInterpInteractive;
+        // Four ticks cover roughly 60 ms at TF2's normal tick rate.
+        if (transformLimits.interactiveClasses) transformLimits.minTickStride = 4;
         tf2::native::setEntityDormantEnabled(demoNetworkSummary, true);
       }
       demoNetworkSummary.entityHistoryLimits.archiveOnDisk = request.archiveEntityStatesOnDisk;
@@ -212,10 +215,12 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
             tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
         g_entityInterpLimits.enabled = true;
         g_entityInterpLimits.trace = entityInterpTrace;
-        traceFmt("interp: index rows=%zu series=%zu interactiveClasses=%d stopped=%d",
+        traceFmt("interp: index rows=%zu series=%zu interactiveClasses=%d stopped=%d stride=%d lastTick=%d",
                  demoNetworkSummary.entityTransformSamples.size(), g_entityInterpIndex.series.size(),
                  request.entityInterpInteractive ? 1 : 0,
-                 demoNetworkSummary.entityTransformCaptureStopped ? 1 : 0);
+                 demoNetworkSummary.entityTransformCaptureStopped ? 1 : 0,
+                 demoNetworkSummary.entityTransformLimits.minTickStride,
+                 demoNetworkSummary.entityTransformLastTick);
       }
       if (demoTickAuditRequested || analysisScanEnabled) {
         const tf2::native::DemoTickAuditReport demoTickAuditReport =

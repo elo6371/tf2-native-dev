@@ -726,6 +726,20 @@ int runInteractivePropsTest() {
     std::fprintf(stderr, "INTERACTIVE-PROPS=FAIL rows=%zu expected=8\n", rows.size());
     return 1;
   }
+  summary.entityTransformLimits.maxSamples = 16;
+  summary.entityTransformLimits.minTickStride = 4;
+  for (int tick = 13; tick <= 23; ++tick) {
+    auto& origin = summary.entityStates[2].properties["m_vecOrigin"];
+    origin.x = static_cast<float>(tick);
+    std::vector<EntityHistoryEvent> one{events[2]};
+    appendEntityTransformSamples(summary, tick, &one);
+  }
+  if (summary.entityTransformCaptureStopped || rows.size() != 10
+      || summary.entityTransformSlotsWalked != 19 || rows.back().tick != 20) {
+    std::fprintf(stderr, "INTERACTIVE-PROPS=FAIL sparse rows=%zu walked=%zu last=%d\n",
+        rows.size(), summary.entityTransformSlotsWalked, rows.back().tick);
+    return 1;
+  }
   std::printf("INTERACTIVE-PROPS=PASS rows=%zu\n", rows.size());
   return 0;
 }

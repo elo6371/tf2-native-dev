@@ -517,7 +517,7 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
     if (summary.entityTransformFirstTick < 0) summary.entityTransformFirstTick = tick;
     summary.entityTransformLastTick = tick;
   };
-  if (limits.interactiveClasses && packetEvents && stride == 1) {
+  if (limits.interactiveClasses && packetEvents) {
     std::array<bool, kEntityTransformSlots> sampled{};
     for (const auto& event : *packetEvents) {
       const std::size_t slot = event.entityIndex;
