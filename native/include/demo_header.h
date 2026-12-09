@@ -698,8 +698,8 @@ struct EntityTransformLimits {
   // OPT-IN APPEND TIMING, DEFAULT OFF, same reason as T53's: the append runs on
   // the decode path and a product run must not pay a clock read per packet.
   bool measureAppendCost = false;
-  // Interactive playback collects player positions without sampling props.
-  bool playersOnly = false;
+  // Interactive playback samples supported classes from packet changes.
+  bool interactiveClasses = false;
 };
 // D84-3/X1: the tick-pure animation phase's travelled-distance sink. A row is the
 // cumulative XY(+Z) distance a SKINNED ENTITY (a player, or -- since the 2026-12-02

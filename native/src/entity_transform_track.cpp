@@ -388,6 +388,16 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
       if (static_cast<std::size_t>(schema.id) >= summary.entityTransformClassMask.size()) continue;
       if (schema.name.rfind("CTFPlayer", 0) == 0) {
         summary.entityTransformClassMask[schema.id] = kEntityTransformPlayerClass;
+      } else if (limits.interactiveClasses) {
+        const auto& name = schema.name;
+        if (name == "CObjectSentrygun" || name == "CObjectDispenser" || name == "CObjectTeleporter"
+            || name == "CTFDroppedWeapon" || name == "CTFAmmoPack"
+            || name == "CFuncWallToggle" || name == "CBaseDoor" || name == "CRotDoor"
+            || name == "CFuncMoveLinear" || name == "CFuncRotating" || name == "CFuncTrackTrain"
+            || name == "CBreakable" || name == "CPhysBox" || name == "CPhysBoxMultiplayer"
+            || name == "CFuncRespawnRoomVisualizer") {
+          summary.entityTransformClassMask[schema.id] = kEntityTransformDrawableByModel;
+        }
       }
     }
   }
@@ -408,7 +418,7 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
     const auto classIndex = static_cast<std::size_t>(classId);
     const std::uint16_t classBits = classIndex < summary.entityTransformClassMask.size()
         ? summary.entityTransformClassMask[classIndex] : static_cast<std::uint16_t>(0u);
-    if (limits.playersOnly && (classBits & kEntityTransformPlayerClass) == 0) return;
+    if (limits.interactiveClasses && classBits == 0) return;
     ++walked;
     const std::uint32_t generation = slot < summary.projectileTrackSlotGeneration.size()
         ? summary.projectileTrackSlotGeneration[slot] : 0u;
@@ -417,12 +427,9 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
     // properties for m_nModelIndex once per packet for every slot on the map is
     // the same mistake T53 measured at 727k string comparisons per packet.
     if (summary.entityTransformSlotGeneration[slot] != generation || (slotFlags & kEntityTransformSlotClassified) == 0) {
-      slotFlags = kEntityTransformSlotClassified;
-      if ((classBits & kEntityTransformPlayerClass) != 0) {
-        slotFlags = static_cast<std::uint16_t>(slotFlags | kEntityTransformPlayerClass);
-      }
+      slotFlags = static_cast<std::uint16_t>(kEntityTransformSlotClassified | classBits);
       std::int64_t modelIndex = 0;
-      if (!limits.playersOnly && findTransformModelIndex(summary.entityStates[slot], &modelIndex)
+      if (!limits.interactiveClasses && findTransformModelIndex(summary.entityStates[slot], &modelIndex)
           && modelIndex != 0) {
         slotFlags = static_cast<std::uint16_t>(slotFlags | kEntityTransformDrawableByModel);
       }
@@ -510,7 +517,7 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
     if (summary.entityTransformFirstTick < 0) summary.entityTransformFirstTick = tick;
     summary.entityTransformLastTick = tick;
   };
-  if (limits.playersOnly && packetEvents && stride == 1) {
+  if (limits.interactiveClasses && packetEvents && stride == 1) {
     std::array<bool, kEntityTransformSlots> sampled{};
     for (const auto& event : *packetEvents) {
       const std::size_t slot = event.entityIndex;
@@ -518,7 +525,7 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
       if (slot >= walk || sampled[slot]) continue;
       const auto classIndex = static_cast<std::size_t>(summary.entityStates[slot].classId);
       if (classIndex >= summary.entityTransformClassMask.size()
-          || (summary.entityTransformClassMask[classIndex] & kEntityTransformPlayerClass) == 0) {
+          || summary.entityTransformClassMask[classIndex] == 0) {
         continue;
       }
       const auto lastIndex = summary.entityTransformSlotSample[slot];

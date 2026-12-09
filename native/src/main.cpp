@@ -8425,7 +8425,7 @@ bool outlineVertexExtent = false;
   const bool reviewLauncherImport = g_d2dShellMode && interactivePlayback
     && (launcherImport || commandDemo.empty());
   const bool analysisScanEnabled = analysisScanRequested || interactivePlayback || reviewLauncherImport;
-  const bool defaultPlayerInterp =
+  const bool defaultEntityInterp =
       interactivePlayback && !tf2::native::main_internal::g_cliEntityInterpSpecified;
   tf2::native::WearableSlotCapture wearableSlotCapture;
   constexpr std::size_t kWorldTriangleCapacity = 400000;
@@ -8481,7 +8481,7 @@ bool outlineVertexExtent = false;
     persistent.tfRoot, nativeUi, g_timelineReview, g_timelineReviewOffset,
     g_timelineReviewOpenedByArgument, demoTickAuditRequested, analysisScanEnabled,
     tf2::native::main_internal::g_cliCosmetics || tickPhasePure, tickPhasePure,
-    defaultPlayerInterp || tf2::native::main_internal::g_cliEntityInterp, defaultPlayerInterp,
+    defaultEntityInterp || tf2::native::main_internal::g_cliEntityInterp, defaultEntityInterp,
     tf2::native::main_internal::g_cliEntityInterpTrace,
     resultsSelectCli, g_cliHudReview, g_cliHudTimelineFocus};
   demoRequest.archiveEntityStatesOnDisk = interactivePlayback

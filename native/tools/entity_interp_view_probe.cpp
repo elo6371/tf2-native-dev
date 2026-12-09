@@ -700,6 +700,36 @@ void testBracketTraceShape() {
             "the invalid bracket trace shape is exactly as specified");
 }
 
+int runInteractivePropsTest() {
+  using namespace tf2::native;
+  DemoNetworkSummary summary;
+  summary.entityTransformLimits.enabled = true;
+  summary.entityTransformLimits.interactiveClasses = true;
+  summary.serverClassSchemas = {{0, "CTFPlayer", {}}, {1, "CObjectSentrygun", {}},
+    {2, "CFuncTrackTrain", {}}, {3, "CTFDroppedWeapon", {}}, {4, "CTFProjectile_Rocket", {}}};
+  summary.entityStates.resize(5);
+  std::vector<EntityHistoryEvent> events(5);
+  for (std::uint16_t slot = 0; slot < events.size(); ++slot) {
+    summary.entityClassByIndex.push_back(slot);
+    summary.entityStates[slot].classId = slot;
+    auto& origin = summary.entityStates[slot].properties["m_vecOrigin"];
+    origin.type = SendPropType::Vector;
+    events[slot].entityIndex = slot;
+    events[slot].fullState = true;
+  }
+  appendEntityTransformSamples(summary, 10, &events);
+  for (auto& state : summary.entityStates) state.properties["m_vecOrigin"].x = 3.0f;
+  appendEntityTransformSamples(summary, 12, &events);
+  const auto& rows = summary.entityTransformSamples;
+  if (rows.size() != 8 || rows[1].entityIndex != 1 || rows[2].entityIndex != 2
+      || rows[3].entityIndex != 3 || rows[7].origin[0] != 3.0f) {
+    std::fprintf(stderr, "INTERACTIVE-PROPS=FAIL rows=%zu expected=8\n", rows.size());
+    return 1;
+  }
+  std::printf("INTERACTIVE-PROPS=PASS rows=%zu\n", rows.size());
+  return 0;
+}
+
 int runSelfTest() {
   testExactTickIsByteIdentical();
   testMidpoint();
@@ -758,6 +788,7 @@ int runRedInvalidParentControl() {
 int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--self-test") == 0) return runSelfTest();
+    if (std::strcmp(argv[i], "--interactive-props-test") == 0) return runInteractivePropsTest();
     if (std::strcmp(argv[i], "--self-test-verbose") == 0) {
       g_verboseChecks = true;
       return runSelfTest();

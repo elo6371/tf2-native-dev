@@ -1373,7 +1373,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   captureViewModelSequenceChanges(summary, packetTick, historyEvents, isDelta == 0);
   const auto tTrans = profEnt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   if (profEnt) g_entProf.projVisMs += std::chrono::duration<double, std::milli>(tTrans - tPost).count();
-  if (summary.entityTransformLimits.playersOnly) {
+  if (summary.entityTransformLimits.interactiveClasses) {
     appendEntityTransformSamples(summary, packetTick, isDelta ? &historyEvents : nullptr);
   }
   const auto tHist = profEnt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
@@ -1392,7 +1392,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
   // CA-02a: retention runs after the camera sample so both see the same packet, and
   // only on packets that decoded completely (this function returns false earlier
   // otherwise).
-  if (!summary.entityTransformLimits.playersOnly) appendEntityTransformSamples(summary, packetTick);
+  if (!summary.entityTransformLimits.interactiveClasses) appendEntityTransformSamples(summary, packetTick);
   // D84-3/X1: same placement, same condition -- one travelled-distance sample per
   // completely decoded packet, after the transform row so both see the same packet state.
   appendTravelledSamples(summary, packetTick);
