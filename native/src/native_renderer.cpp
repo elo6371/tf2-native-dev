@@ -1266,6 +1266,19 @@ std::string Renderer::hudImageSamplerMode() const {
   return "linear-mip";
 }
 
+double Renderer::displayRefreshHz() const {
+  if (!swapChain_) return 0.0;
+  Microsoft::WRL::ComPtr<IDXGIOutput> output;
+  DXGI_OUTPUT_DESC desc{};
+  if (FAILED(swapChain_->GetContainingOutput(output.GetAddressOf()))
+      || FAILED(output->GetDesc(&desc))) return 0.0;
+  DEVMODEW mode{};
+  mode.dmSize = sizeof(mode);
+  if (!EnumDisplaySettingsW(desc.DeviceName, ENUM_CURRENT_SETTINGS, &mode)
+      || mode.dmDisplayFrequency <= 1) return 0.0;
+  return static_cast<double>(mode.dmDisplayFrequency);
+}
+
 void Renderer::resize(UINT width, UINT height) {
   if (!swapChain_ || width == 0 || height == 0 || (width == width_ && height == height_)) return;
   // F0-c: ResizeBuffers refuses with DXGI_ERROR_INVALID_CALL (0x887A0001) while

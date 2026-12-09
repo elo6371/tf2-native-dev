@@ -14,6 +14,7 @@ public:
   // Wait for either the frame deadline or another window message.
   // Returns the requested wait in rounded milliseconds for the metrics file.
   DWORD wait(double remainingMs, LARGE_INTEGER sampledAt, LARGE_INTEGER frequency);
+  DWORD waitPrecisely(double remainingMs, LARGE_INTEGER sampledAt, LARGE_INTEGER frequency);
 
 private:
   HANDLE timer_ = nullptr;

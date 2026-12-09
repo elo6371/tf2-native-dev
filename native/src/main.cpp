@@ -16791,7 +16791,11 @@ bool outlineVertexExtent = false;
     std::string lastQueueTraceSignature;
   };
   AsyncAttachCoordinator asyncAttach;
-  FrameWaiter frameWaiter(interactivePlayback && g_playback.enabled);
+  const bool interactivePacing = interactivePlayback && captureFramePath.empty()
+    && captureSequenceDir.empty();
+  FrameWaiter frameWaiter(interactivePacing || (interactivePlayback && g_playback.enabled));
+  double displayCheckAt = 0.0;
+  double displayFrameSeconds = kTargetFrameSeconds;
   LARGE_INTEGER lastLoopSample = lastFrame;
   while (running) {
     ++mainLoopIterations;
@@ -16821,8 +16825,21 @@ bool outlineVertexExtent = false;
     // Do not fast-forward a long interval after a debugger break, resize, or
     // temporary OS stall. The next frame resumes at the current playback rate.
     const double elapsed = std::clamp(measuredElapsed, 0.0, 0.25);
-    const double targetFrameSeconds = renderer.settings().preset == tf2::native::QualityPreset::LowMemory
-      ? (interactivePlayback ? 1.0 / 60.0 : 1.0 / 30.0) : kTargetFrameSeconds;
+    const bool precisePlaybackPacing = interactivePacing && g_playback.enabled && !g_playback.paused;
+    const bool lowMemoryPacing = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
+    if (precisePlaybackPacing && !lowMemoryPacing && wallSeconds >= displayCheckAt) {
+      const double hz = renderer.displayRefreshHz();
+      const double frameSeconds = hz > 0.0 ? 1.0 / hz : kTargetFrameSeconds;
+      if (displayCheckAt == 0.0 || frameSeconds != displayFrameSeconds) {
+        traceFmt("perf: framePacing displayHz=%.3f targetMs=%.3f vsync=%d", hz,
+          frameSeconds * 1000.0, renderer.settings().vsync ? 1 : 0);
+      }
+      displayFrameSeconds = frameSeconds;
+      displayCheckAt = wallSeconds + 1.0;
+    }
+    const double targetFrameSeconds = lowMemoryPacing
+      ? (interactivePlayback ? 1.0 / 60.0 : 1.0 / 30.0)
+      : (precisePlaybackPacing ? displayFrameSeconds : kTargetFrameSeconds);
     if (measuredElapsed > 0.25) tickAccumulator = 0.0;
     // A5 (section 9.2, 逐条复查): the review runs on wall time and the tick the ledger
     // reports -- NOT inside the "playing" branch below, because half of the review's phases
@@ -24416,7 +24433,10 @@ bool outlineVertexExtent = false;
       continue;
     }
 
-    const DWORD waitMs = frameWaiter.wait((targetFrameSeconds - elapsed) * 1000.0, now, frequency);
+    const double remainingFrameMs = (targetFrameSeconds - elapsed) * 1000.0;
+    const DWORD waitMs = precisePlaybackPacing
+      ? frameWaiter.waitPrecisely(remainingFrameMs, now, frequency)
+      : frameWaiter.wait(remainingFrameMs, now, frequency);
     if (waitMs != 0) {
       ++waitCalls;
       waitMsTotal += waitMs;

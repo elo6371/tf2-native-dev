@@ -1236,6 +1236,7 @@ public:
   // to recreate the same device.
   void setDirect2DInterop(bool enabled) { direct2DInterop_ = enabled; }
   void resize(UINT width, UINT height);
+  double displayRefreshHz() const;
   void orbitCamera(float deltaX, float deltaY);
   void zoomCamera(float delta);
   void setObserverFocus(float x, float y, float z);
