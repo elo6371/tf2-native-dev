@@ -638,6 +638,45 @@ int main(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "--player-fault-selftest") return runPlayerFaultSelfTest();
   if (argc > 1 && std::string(argv[1]) == "--player-master-gain-selftest") return runPlayerMasterGainSelfTest();
   using namespace tf2::native;
+  if (argc > 1 && std::string(argv[1]) == "--round-clock-selftest") {
+    DemoNetworkSummary summary;
+    summary.serverClassSchemas.resize(2);
+    summary.serverClassSchemas[0].id = 4;
+    summary.serverClassSchemas[0].name = "CTFObjectiveResource";
+    summary.serverClassSchemas[1].id = 8;
+    summary.serverClassSchemas[1].name = "CTeamRoundTimer";
+    std::vector<EntityState> entities(4);
+    entities[1].classId = 4;
+    entities[2].classId = entities[3].classId = 8;
+    const auto setInt = [&](int slot, const char* name, int number) {
+      auto& value = entities[slot].properties[name];
+      value.type = SendPropType::Int;
+      value.intValue = number;
+    };
+    const auto setFloat = [&](int slot, const char* name, float number) {
+      auto& value = entities[slot].properties[name];
+      value.type = SendPropType::Float;
+      value.x = number;
+    };
+    setInt(1, "DT_TeamObjectiveResource.m_iTimerToShowInHUD", 2);
+    setInt(2, "m_bTimerPaused", 0);
+    setFloat(2, "m_flTimerEndTime", 35.0f);
+    setFloat(2, "m_flTimeRemaining", 99.0f);
+    setInt(3, "m_bTimerPaused", 1);
+    setFloat(3, "m_flTimeRemaining", 7.0f);
+    const auto running = readPlaybackRoundClock(entities, summary, 300, 10.0);
+    const auto later = readPlaybackRoundClock(entities, summary, 320, 10.0);
+    const auto zero = readPlaybackRoundClock(entities, summary, 360, 10.0);
+    setInt(1, "DT_TeamObjectiveResource.m_iTimerToShowInHUD", 3);
+    const auto paused = readPlaybackRoundClock(entities, summary, 500, 10.0);
+    setInt(3, "m_bIsDisabled", 1);
+    const auto disabled = readPlaybackRoundClock(entities, summary, 500, 10.0);
+    const bool ok = running.known && !running.paused && running.seconds == 5.0
+      && later.known && later.seconds == 3.0 && zero.known && zero.seconds == 0.0
+      && paused.known && paused.paused && paused.seconds == 7.0 && !disabled.known;
+    std::cout << "round-clock-selftest=" << (ok ? "PASS" : "FAIL") << '\n';
+    return ok ? 0 : 1;
+  }
   const double tickRate = 10.0;
   const bool delayMath = applySoundDelayTicks(10, 0.5f, tickRate) == 15
     && applySoundDelayTicks(1, -1.0f, tickRate) == 0

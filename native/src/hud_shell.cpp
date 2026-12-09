@@ -145,15 +145,15 @@ void pushFramePanels(FramePanels& panels) {
     // the rest of the frame state above), and the map is the one the DEMO names --
     // not a launch default -- so the panel and the demo cannot disagree about where
     // the player is standing.
+    if (cameraTraceReady) {
+      minimapPoseValid = true;
+      minimapPoseMap = demoHeader.mapName;
+      minimapPoseEyeX = cameraTraceEye[0];
+      minimapPoseEyeY = cameraTraceEye[1];
+      minimapPoseYaw = cameraTraceYaw;
+    }
     if (hudMinimapCli) {
       tf2::native::MinimapHudFrame minimapFrame;
-      if (cameraTraceReady) {
-        minimapPoseValid = true;
-        minimapPoseMap = demoHeader.mapName;
-        minimapPoseEyeX = cameraTraceEye[0];
-        minimapPoseEyeY = cameraTraceEye[1];
-        minimapPoseYaw = cameraTraceYaw;
-      }
       // A frame with no camera reading still has a camera: the one the last frame
       // was drawn with, on a stopped clock. Reuse it when it belongs to this map,
       // and draw nothing only when no pose has ever been produced for this map.
@@ -254,7 +254,7 @@ void pushFramePanels(FramePanels& panels) {
     hudApplyLive(window, !captureFramePath.empty(), hudOffCli, hudLiveCli,
       demoHeader.mapName,
       g_playback, hudState, currentEntityStates, demoNetworkSummary,
-      g_spectateDirector.targetIndex(), g_spectateDirector.focusValid());
+      g_spectateDirector.targetIndex(), g_spectateDirector.focusValid(), spectateSceneTick);
 }
 
 }  // namespace tf2::native::main_internal

@@ -308,6 +308,20 @@ void EntityFieldCache::build(const std::vector<EntityState>& states) {
   }
 }
 
+void EntityFieldCache::refreshInterpolated(const std::vector<EntityState>& states,
+    const std::vector<std::uint8_t>& previous, const std::vector<std::uint8_t>& current) {
+  if (entries_.size() != states.size()) {
+    build(states);
+    return;
+  }
+  for (std::size_t slot = 0; slot < states.size(); ++slot) {
+    if ((slot < current.size() && current[slot] != 0)
+        || (slot < previous.size() && previous[slot] != 0)) {
+      entries_[slot] = pack(states[slot]);
+    }
+  }
+}
+
 void EntityFieldCache::clear() { entries_.clear(); }
 
 ModelInstanceTransform EntityFieldCache::transform(std::size_t entityIndex) const {

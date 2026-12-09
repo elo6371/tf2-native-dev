@@ -295,6 +295,8 @@ struct UiShellFullscreenHit {
 struct UiShellControlPoint {
   int team = 0;
   bool locked = false;
+  int cappingTeam = 0;
+  float progress = 0.0f;
 };
 
 struct UiShellFullscreenOverlayInput {
@@ -323,6 +325,7 @@ struct UiShellFullscreenOverlayInput {
   std::vector<UiShellControlPoint> controlPoints;
   const MatchTimelineReport* timeline = nullptr;
   const UiShellTimelineMarkerTable* markers = nullptr;
+  std::string killCountLabel;
 };
 
 struct UiShellFullscreenOverlayDraw {
@@ -341,6 +344,10 @@ std::vector<UiShellKillfeedEntry> buildUiShellKillfeedRows(
 
 UiShellFullscreenBarLayout layoutUiShellFullscreenBar(int clientW, int clientH);
 
+void appendUiShellFullscreenVitals(std::vector<UiShellOverlayShape>& shapes,
+    const UiShellFullscreenBarLayout& bar, const PlaybackHudState& vitals,
+    const std::string& name, const std::string& details);
+
 UiShellFullscreenHit hitTestUiShellFullscreenBar(
     const UiShellFullscreenBarLayout& layout,
     int x,
@@ -350,6 +357,9 @@ UiShellFullscreenHit hitTestUiShellFullscreenBar(
 void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
     const RECT& viewport, const PlaybackHudState& vitals, const std::string& observedName,
     bool showNumbers = true);
+
+void appendUiShellControlPoints(std::vector<UiShellOverlayShape>& shapes,
+    const std::vector<UiShellControlPoint>& points, int width, int height, float bottom);
 
 UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     const UiShellFullscreenOverlayInput& input);

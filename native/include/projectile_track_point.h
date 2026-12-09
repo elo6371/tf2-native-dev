@@ -27,6 +27,8 @@ struct ProjectileTrackPoint {
   // (tick, retained rows) alone.
   float ageTicks = 0.0f;
   std::uint16_t entityIndex = 0;
+  unsigned generation = 0;
+  float maxGapTicks = 1.0f;
 };
 
 } // namespace tf2::native

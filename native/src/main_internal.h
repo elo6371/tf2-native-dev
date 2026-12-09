@@ -331,11 +331,13 @@ struct DemoSessionRequest {
   // historical confirm-after-open behaviour.
   bool confirmAfterOpen = true;
   bool archiveEntityStatesOnDisk = false;
+  bool retainArchivedEntityDeltas = false;
   bool captureProjectileModels = false;
   bool capturePlayerVisibility = false;
   bool captureViewModelSequences = false;
   std::function<bool(unsigned)> importProgress;
   std::function<bool()> finishMotionAnalysis;
+  std::function<void(const tf2::native::AssetRoot&, const std::string&)> prepareMap;
 };
 
 enum class DemoSessionStatus { Ok, DemoOpenFailed };

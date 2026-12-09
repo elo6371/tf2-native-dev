@@ -552,6 +552,13 @@ void checkIntegrityAndStages() {
   }
   const auto empty = tf2::native::computeWorkspaceLayout(0u, 0u, 1.0f);
   check(!empty.valid, "a zero-sized workspace is invalid");
+  const auto wide = tf2::native::computeWorkspaceLayout(1676u, 938u, 1.0f);
+  check(almostEqual(wide.transport.w, wide.client.w)
+      && wide.strip.right() > wide.playerPanel.x,
+    "workspace transport and timeline continue underneath the player panel");
+  check(wide.anomalyPanel.valid()
+      && almostEqual(wide.anomalyPanel.bottom(), wide.transport.y),
+    "workspace anomaly list ends above the transport controls");
 }
 
 // Step 4: the picture under the bar. These are the readings the painters and the
@@ -737,10 +744,11 @@ void checkWorkspace() {
         && layout.speedReadout.inside(layout.transport)
         && layout.speedFasterButton.inside(layout.transport),
       "the speed group is placed in the timeline transport");
-    check(layout.speedSlowerButton.x >= layout.broadcastButton.right()
+    check(layout.speedSlowerButton.x >= layout.tickButtons[1].right()
+        && noOverlap(layout.speedFasterButton, layout.broadcastButton)
         && noOverlap(layout.speedFasterButton, layout.transportTime)
         && noOverlap(layout.speedFasterButton, layout.volumeButtons[0]),
-      "the speed group follows broadcast HUD without overlapping the clock or volume");
+      "the speed group follows the tick controls without overlapping the other controls");
     check(layout.speedReadout.x >= layout.speedSlowerButton.right() - 0.01f
         && layout.speedFasterButton.x >= layout.speedReadout.right() - 0.01f
         && noOverlap(layout.speedSlowerButton, layout.speedReadout)
@@ -804,7 +812,7 @@ void checkWorkspace() {
 
     // A click on a player row answers that row, and its entity is the row's.
     const std::vector<UiRectF> rows = tf2::native::workspacePlayerRows(layout,
-      model.players.size());
+      model.players);
     check(!rows.empty(), "the player column lists the players that fit");
     if (!rows.empty()) {
       const auto rowHit = tf2::native::hitTestWorkspace(layout, model,
@@ -1320,7 +1328,7 @@ bool runSmoke(const std::wstring& tfRoot) {
 
     // And a player row click asks the product to follow that entity.
     const auto rows = tf2::native::workspacePlayerRows(workspace,
-      model.players.size());
+      model.players);
     if (!rows.empty()) {
       const LPARAM rowPoint = MAKELPARAM(
         static_cast<int>(rows[0].x + 4.0f),
@@ -1541,14 +1549,19 @@ void checkStartupMatchStatsToggle() {
     check(runtime.handleMessage(window, WM_LBUTTONUP, 0, buttonPoint),
       "releasing the match-stats button is consumed");
     check(runtime.matchStatsOpen(), "the match-stats button opens the table");
+    const HWND statsPopup = FindWindowW(L"TF2DemoMatchStatsWindow", nullptr);
+    check(statsPopup && GetWindow(statsPopup, GW_OWNER) == window && IsWindowVisible(statsPopup),
+      "the match table opens in a visible owned top-level window");
     check(runtime.stage() == tf2::native::ShellStage::Startup,
-      "the match table opens over the launcher");
+      "the match table leaves the launcher open");
     runtime.handleMessage(window, WM_KEYDOWN, VK_F8, 0);
     check(!runtime.matchStatsOpen(), "F8 closes the match table");
     runtime.handleMessage(window, WM_KEYDOWN, VK_F8, 0);
     check(runtime.matchStatsOpen(), "F8 reopens the match table");
-    runtime.handleMessage(window, WM_KEYDOWN, VK_ESCAPE, 0);
-    check(!runtime.matchStatsOpen(), "Escape dismisses the match table");
+    const HWND reopenedPopup = FindWindowW(L"TF2DemoMatchStatsWindow", nullptr);
+    if (reopenedPopup) SendMessageW(reopenedPopup, WM_KEYDOWN, VK_ESCAPE, 0);
+    check(reopenedPopup && !runtime.matchStatsOpen() && !IsWindow(reopenedPopup),
+      "Escape from the match window closes it");
     check(runtime.stage() == tf2::native::ShellStage::Startup,
       "dismissing the match table stays on the launcher");
     runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, buttonPoint);
@@ -1559,7 +1572,7 @@ void checkStartupMatchStatsToggle() {
       static_cast<int>(footer.y + footer.h * 0.5f));
     runtime.handleMessage(window, WM_LBUTTONDOWN, MK_LBUTTON, footerPoint);
     runtime.handleMessage(window, WM_LBUTTONUP, 0, footerPoint);
-    check(runtime.matchStatsOpen(), "the open match table is modal on the launcher");
+    check(runtime.matchStatsOpen(), "the match window stays open when interacting with the launcher");
   }
 
   HWND bareWindow = CreateWindowExW(0, className, L"d2d-shell-probe-stats-bare",

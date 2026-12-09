@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -104,14 +105,34 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
   tf2::native::mapOverviewSetTfRoot(assets.valid() ? assets.tfDirectory.string()
     : fallbackTfRoot.string());
   cacheDirectory = localCacheDirectory(cacheStatus);
-  hashStatus = commandDemo.empty() ? "missing" : "failed";
-  demoSha256 = commandDemo.empty() ? std::string{} : sha256File(commandDemo, hashStatus);
-  if (assets.valid()) {
-    std::string itemSchemaError;
-    itemSchema = tf2::native::ItemSchema::load(
-      assets.tfDirectory / L"scripts/items/items_game.txt", itemSchemaError);
-    if (itemSchema) itemSchemaStatus = "ready";
-  }
+  struct ImportInputs {
+    std::string hashStatus;
+    std::string sha256;
+    std::unique_ptr<tf2::native::ItemSchema> schema;
+  };
+  const auto loadInputs = [demo = commandDemo, tfRoot = assets.tfDirectory,
+                           hasAssets = assets.valid()] {
+    ImportInputs result;
+    result.hashStatus = demo.empty() ? "missing" : "failed";
+    if (!demo.empty()) result.sha256 = sha256File(demo, result.hashStatus);
+    if (hasAssets) {
+      std::string itemSchemaError;
+      result.schema = tf2::native::ItemSchema::load(
+        tfRoot / L"scripts/items/items_game.txt", itemSchemaError);
+    }
+    return result;
+  };
+  auto importInputs = std::async(commandDemo.empty() ? std::launch::deferred
+    : std::launch::async | std::launch::deferred, loadInputs);
+  const auto publishInputs = [&] {
+    auto result = importInputs.get();
+    hashStatus = std::move(result.hashStatus);
+    demoSha256 = std::move(result.sha256);
+    if (assets.valid()) {
+      itemSchema = std::move(result.schema);
+      if (itemSchema) itemSchemaStatus = "ready";
+    }
+  };
   if (demoTickAuditRequested || analysisScanEnabled) {
     if (analysisScanEnabled) {
       demoTickAuditCapture.enableMotionCensus(true);
@@ -130,6 +151,9 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
     {
       demoHeader = nativeUi.demoHeader();
       demoIndex = nativeUi.takeDemoIndex();
+      if (request.prepareMap && demoHeader.valid && assets.valid()) {
+        request.prepareMap(assets, demoHeader.mapName);
+      }
       demoNetworkSummary.networkProtocol = demoHeader.networkProtocol;
       // CA-02c: retention and dormancy must be armed BEFORE the scan, because
       // the row bits are written as the packets are read.
@@ -139,7 +163,12 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         tf2::native::setEntityDormantEnabled(demoNetworkSummary, true);
       }
       demoNetworkSummary.entityHistoryLimits.archiveOnDisk = request.archiveEntityStatesOnDisk;
+      demoNetworkSummary.entityHistoryLimits.retainArchivedDeltas = request.retainArchivedEntityDeltas;
       demoNetworkSummary.captureProjectileModels = request.captureProjectileModels;
+      demoNetworkSummary.projectileTrackLimits.enabled = request.captureProjectileModels;
+      if (request.captureProjectileModels) {
+        demoNetworkSummary.projectileTrackLimits.maxSamples = 2000000u;
+      }
       demoNetworkSummary.capturePlayerVisibility = request.capturePlayerVisibility;
       demoNetworkSummary.capturePlayerStance = true;
       demoNetworkSummary.captureViewModelSequences = request.captureViewModelSequences;
@@ -160,11 +189,16 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       }
       if (request.importProgress && !request.importProgress(96)) return DemoSessionStatus::DemoOpenFailed;
       demoNetworkSummary.tickAuditCapture = nullptr;
+      if (request.captureProjectileModels) {
+        traceFmt("history: projectile tracks=%zu dropped=%zu",
+          demoNetworkSummary.projectileTrackSamples.size(),
+          demoNetworkSummary.projectileTrackSamplesDropped);
+      }
       if (request.archiveEntityStatesOnDisk) {
         const std::size_t liveSpilled = tf2::native::spillLiveEntityCheckpoints(demoNetworkSummary);
-        traceFmt("history: archive diskWrites=%zu writeFallbacks=%zu retained=%zu",
+        traceFmt("history: archive diskWrites=%zu writeFallbacks=%zu retained=%zu exactWindows=%zu",
           demoNetworkSummary.entityArchiveDiskWrites, demoNetworkSummary.entityArchiveDiskFallbacks,
-          demoNetworkSummary.entityHistoryArchive.size());
+          demoNetworkSummary.entityHistoryArchive.size(), demoNetworkSummary.archivedEntityHistory.size());
         traceFmt("history: live diskWrites=%zu retained=%zu", liveSpilled,
           demoNetworkSummary.entityHistoryCheckpoints.size());
         traceFmt("demo: scan elapsedMs=%.1f packets=%zu malformed=%zu",
@@ -172,6 +206,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           demoNetworkSummary.malformedPackets);
       }
       const double postScanStartMs = traceNowMs();
+      publishInputs();
       if (entityInterp) {
         g_entityInterpIndex =
             tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
@@ -445,6 +480,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         demoNetworkSummary.packetsScanned, demoNetworkSummary.malformedPackets);
     }
   }
+  if (importInputs.valid()) publishInputs();
   return DemoSessionStatus::Ok;
 }
 

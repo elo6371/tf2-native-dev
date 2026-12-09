@@ -82,12 +82,13 @@ enum class BspLeafAmbientMode { Unavailable, RgbExp32 };
 
 struct BspCubemapSample { int origin[3] = {}; int size = 0; };
 struct BspPlane { float normal[3] = {}; float dist = 0; };
-struct BspNode { int plane = 0; int child[2] = {}; };
+struct BspNode { int plane = 0; int child[2] = {}; bool hasSkyFace = false; };
 struct BspLeaf {
   int cluster = -1;
   int area = -1;
   int firstFace = 0;
   int faceCount = 0;
+  bool solid = false;
   // T105/task-37: the leaf's bounding box, read from the same 32-byte lump 10
   // record (mins at +8, maxs at +14, three int16 each). It is kept because an
   // ambient sample stores its position as an 0..255 fraction OF THIS BOX: the
@@ -554,6 +555,7 @@ struct BspMap {
   std::uint64_t hdrLightmapToneCount = 0;
   std::string lightmapAtlasReason;
   std::vector<std::uint8_t> lightmapAtlas;
+  bool lightmapAtlasLinearFloat = false;
   // T82: every cluster that carries a face, flattened as (offsets, values), so a
   // face can be tested against the pvs leaf by leaf. Source draws a face when ANY
   // leaf that carries it is potentially visible; the older one-cluster-per-face
@@ -772,7 +774,7 @@ public:
     // this parameter existed and allocates nothing extra. This is a parse
     // parameter rather than a product CLI switch: main.cpp (F-owned) must not
     // grow a flag for it (D-21 ruling §执行方式).
-    bool collectSkippedForAudit = false);
+    bool collectSkippedForAudit = false, bool linearFloatLightmap = false);
   static const char* lightmapModeName(BspLightmapMode mode);
   static bool skyMaterialPath(const std::string& skyName, int face, std::string& out);
   static bool clusterVisible(const BspMap& map, int fromCluster, int toCluster);
@@ -801,6 +803,7 @@ public:
   // lighting claim has to quote, and a counter nobody increments reads as zero
   // misses.
   static bool leafAmbientAt(BspMap& map, float x, float y, float z, BspLeafAmbientCube& out);
+  static bool seesSun(const BspMap& map, const float origin[3]);
   static const char* leafAmbientModeName(BspLeafAmbientMode mode);
   // Decodes one raw VBSP lump (supporting uncompressed and "LZMA"-packed lumps)
   // using the same LzmaDecode path BspParser::parse uses.

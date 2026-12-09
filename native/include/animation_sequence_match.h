@@ -188,7 +188,7 @@ inline bool sequenceLabelIsOneShot(const std::string& label) {
   return sequenceLabelHasSubstring(label, "reload");
 }
 
-enum class PlayerActionKind { AttackPrimary, ReloadStart, ReloadLoop, ReloadEnd };
+enum class PlayerActionKind { AttackPrimary, AttackMelee, ReloadStart, ReloadLoop, ReloadEnd };
 
 enum PlayerAnimEventValue {
   kPlayerAnimEventAttackPrimary = 0,
@@ -243,11 +243,17 @@ std::int32_t choosePlayerActionSequence(std::size_t sequenceCount,
     bool crouched = false, bool deployed = false) {
   std::int32_t best = -1;
   int bestScore = -1;
+  const bool melee = action == PlayerActionKind::AttackMelee;
   for (std::size_t index = 0; index < sequenceCount; ++index) {
     const std::string& label = labelAt(index);
+    const bool meleeSwing = melee && sequenceLabelHasToken(label, "swing");
+    const bool meleeAttack = melee && sequenceLabelHasToken(label, "attack");
+    if (melee && (!(meleeSwing || meleeAttack) || !sequenceLabelHasToken(label, "melee")
+        || !sequenceLabelStanceMatches(label, crouched))) continue;
     if (frameCountAt(index) <= 0 || !usableAt(index) || sequenceLabelHasToken(label, "aimmatrix")
         || sequenceLabelHasToken(label, "airwalk")) continue;
-    const bool attack = action == PlayerActionKind::AttackPrimary;
+    const bool attack = action == PlayerActionKind::AttackPrimary
+      || action == PlayerActionKind::AttackMelee;
     if (attack) {
       // §19.2 (2026-12-08): the admitted spelling of an attack row is widened for
       // the leading word, and ONLY when the caller asked for the deployed family.
@@ -258,7 +264,7 @@ std::int32_t choosePlayerActionSequence(std::size_t sequenceCount,
       // widening on deployed is what keeps this function's documented
       // additive-only property: with deployed == false the candidate set, the
       // scores and therefore the pick are exactly what every pre-T119 caller had.
-      if (!sequenceLabelHasToken(label, "attack")
+      if (!sequenceLabelHasToken(label, "attack") && !melee
           && (!deployed || !sequenceLabelLeadingTokenStartsWith(label, "attack"))) {
         continue;
       }
@@ -270,6 +276,9 @@ std::int32_t choosePlayerActionSequence(std::size_t sequenceCount,
       if (sequenceLabelPrimaryTokenMatches(label, "attack")) score += 40;
       if (sequenceLabelHasToken(label, "stand")) score += 10;
       if (sequenceLabelHasToken(label, "primary")) score += 20;
+      if (meleeSwing) score += 30;
+      if (melee && sequenceLabelPrimaryTokenMatches(label, "melee")) score += 40;
+      if (melee && sequenceLabelHasToken(label, "allclass")) score -= 15;
     } else {
       if (sequenceLabelHasToken(label, "layer")) score += 40;
       if (sequenceLabelHasToken(label, "arms")) score += 20;

@@ -26,4 +26,13 @@ struct PlaybackHudState {
 
 PlaybackHudState readPlaybackHud(const std::vector<EntityState>& states, std::int32_t viewEntity);
 
+struct PlaybackRoundClock {
+  bool known = false;
+  bool paused = false;
+  double seconds = 0.0;
+};
+
+PlaybackRoundClock readPlaybackRoundClock(const std::vector<EntityState>& states,
+    const DemoNetworkSummary& summary, std::int32_t serverTick, double tickRate);
+
 } // namespace tf2::native

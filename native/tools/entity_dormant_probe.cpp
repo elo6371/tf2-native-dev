@@ -19,6 +19,7 @@
 #include "demo_header.h"
 #include "entity_dormant.h"
 #include "entity_snapshot_replay.h"
+#include "../src/demo_header_internal.h"
 
 #include <cmath>
 #include <cstddef>
@@ -435,6 +436,63 @@ void testCheckpointArchiveCarry(bool disk) {
   }
 }
 
+void testExactArchivedPlayback() {
+  using namespace tf2::native;
+  DemoNetworkSummary summary = makeSummary();
+  summary.entityHistoryLimits.maxEvents = 2;
+  summary.entityHistoryLimits.checkpointStride = 1;
+  summary.entityHistoryLimits.archiveOnDisk = true;
+  summary.entityHistoryLimits.retainArchivedDeltas = true;
+  const char* fields[] = {"m_iHealth", "m_iClip1", "m_iAmmo", "m_hActiveWeapon",
+      "m_hHealingTarget", "m_bChargeRelease", "m_iClass"};
+  const auto append = [&](int tick, int health, int clip, int ammo, int weapon,
+                          int target, int charge, int playerClass) {
+    EntityState state;
+    state.classId = 1;
+    const int values[] = {health, clip, ammo, weapon, target, charge, playerClass};
+    for (std::size_t i = 0; i < std::size(fields); ++i) {
+      state.properties[fields[i]].intValue = values[i];
+    }
+    summary.entityStates.resize(2);
+    summary.entityStates[1].classId = 2;
+    summary.entityStates[0] = state;
+    EntityHistoryEvent event;
+    event.entityIndex = 0;
+    event.classId = 1;
+    event.fullState = true;
+    event.state = std::move(state);
+    appendEntityHistoryPacket(summary, tick, tick != 10, tick - 10, {event});
+  };
+  append(10, 150, 6, 32, 21, 3, 1, 9);
+  append(20, 84, 3, 30, 21, 4, 1, 9);
+  const auto& first = summary.entityHistoryCheckpoints[0].sharedStates;
+  const auto& second = summary.entityHistoryCheckpoints[1].sharedStates;
+  check(first.size() == 2 && second.size() == 2 && first[1] && first[1] == second[1],
+      "checkpoints reuse the unchanged entity slot");
+  check(first.size() == 2 && second.size() == 2 && first[0] != second[0],
+      "checkpoints retain an independent changed entity slot");
+  append(30, 70, 2, 29, 21, 4, 1, 9);
+  append(40, 61, 1, 25, 22, -1, 0, 1);
+  append(50, 52, 0, 24, 22, -1, 0, 1);
+  EntitySnapshotReplay playback;
+  for (const int tick : {10, 19, 20, 20, 29, 19, 20, 40, 20, 50}) {
+    std::int32_t resolved = -1;
+    const auto status = playback.read(summary, tick, &resolved);
+    check(status == EntitySnapshotQueryStatus::Available && resolved == tick,
+        "retained playback resolves the requested tick across archive boundaries");
+    if (playback.states().empty()) continue;
+    const int initial[] = {150, 6, 32, 21, 3, 1, 9};
+    const int changed[] = {84, 3, 30, 21, 4, 1, 9};
+    const int switched[] = {61, 1, 25, 22, -1, 0, 1};
+    const int live[] = {52, 0, 24, 22, -1, 0, 1};
+    const int* expected = tick < 20 ? initial : tick < 30 ? changed : tick == 40 ? switched : live;
+    for (std::size_t i = 0; i < std::size(fields); ++i) {
+      const auto* property = findPropertyCandidate(playback.states()[0], fields[i]);
+      check(property && property->intValue == expected[i], fields[i]);
+    }
+  }
+}
+
 void testPreserveClearsDormantReturn() {
   tf2::native::DemoNetworkSummary summary = makeSummary();
   BitWriter enterBody;
@@ -584,6 +642,25 @@ int runSelfTest() {
   testWireLifecycleAndHistoryReplay();
   testCheckpointArchiveCarry(false);
   testCheckpointArchiveCarry(true);
+  {
+    tf2::native::SendPropSchema clip;
+    clip.type = tf2::native::SendPropType::Int;
+    clip.name = "m_iClip1";
+    clip.ownerTable = "DT_LocalWeaponData";
+    clip.flags = 1u;
+    clip.bitCount = 8;
+    const std::vector<std::uint8_t> wire{7, 1, 0, 7};
+    tf2::native::MessageBits bits(wire);
+    tf2::native::EntityPropertyValue value;
+    for (int expected : {6, 0, -1}) {
+      check(tf2::native::readSendPropValue(bits, clip, value)
+          && value.intValue == expected, "TF2 weapon clip decodes the +1 wire offset");
+    }
+    clip.name = "m_iPrimaryAmmoType";
+    check(tf2::native::readSendPropValue(bits, clip, value)
+        && value.intValue == 7, "other ammo fields retain their wire value");
+  }
+  testExactArchivedPlayback();
   testPreserveClearsDormantReturn();
   testWiringSuspectMutation();
   testDrawGateAndSnapshots();

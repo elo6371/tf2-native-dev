@@ -1,4 +1,5 @@
 #include "settings_panel.h"
+#include "keybinds.h"
 
 #include <algorithm>
 #include <cstring>
@@ -622,6 +623,228 @@ void bindSettingsPanelContext(PersistentSettings* persistent,
 
 SettingsPanelContext* boundSettingsPanelContext() {
   return g_boundContext.persistent ? &g_boundContext : nullptr;
+}
+
+namespace {
+constexpr int kShortcutActions = 4470;
+constexpr int kShortcutChord = 4471;
+constexpr int kShortcutApply = 4472;
+constexpr int kShortcutStatus = 4473;
+constexpr int kFullscreenMinimap = 4474;
+
+bool& fullscreenMinimapPreference() {
+  static bool enabled = GetPrivateProfileIntW(L"display", L"fullscreenMinimap", 0,
+    settingsPath().c_str()) != 0;
+  return enabled;
+}
+
+struct ShortcutAction {
+  KeyBindTable* table;
+  std::string id;
+  std::wstring label;
+};
+
+struct ShortcutEditor {
+  std::vector<ShortcutAction> actions;
+};
+
+std::wstring shortcutLabel(const std::string& action) {
+  if (action == "hud.broadcast") return L"转播 HUD";
+  if (action == "hud.outline") return L"透视";
+  if (action == "hud.overview") return L"小地图";
+  if (action == "hud.toggle") return L"显示 HUD";
+  if (action == "hud.preview") return L"HUD 预览";
+  if (action == "hud.reset") return L"重置 HUD";
+  if (action == "ui.matchStats") return L"对局数据";
+  return std::wstring(action.begin(), action.end());
+}
+
+LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM lp) {
+  if (message == WM_NCCREATE) {
+    const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lp);
+    SetWindowLongPtrW(dialog, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+  }
+  auto* editor = reinterpret_cast<ShortcutEditor*>(GetWindowLongPtrW(dialog, GWLP_USERDATA));
+  if (!editor) return DefWindowProcW(dialog, message, wp, lp);
+  const auto refresh = [&]() {
+    const LRESULT index = SendDlgItemMessageW(dialog, kShortcutActions, CB_GETCURSEL, 0, 0);
+    if (index < 0 || static_cast<std::size_t>(index) >= editor->actions.size()) return;
+    const auto& action = editor->actions[static_cast<std::size_t>(index)];
+    const auto chord = formatChord(action.table->actionKey(action.id));
+    SetDlgItemTextW(dialog, kShortcutChord, std::wstring(chord.begin(), chord.end()).c_str());
+    SetDlgItemTextW(dialog, kShortcutStatus, L"例如 E、F8 或 Ctrl+Shift+H，留空可取消绑定");
+  };
+  switch (message) {
+  case WM_CREATE: {
+    const UINT dpi = GetDpiForWindow(dialog);
+    const auto px = [dpi](int dip) { return MulDiv(dip, dpi, 96); };
+    const auto child = [&](DWORD ex, const wchar_t* type, const wchar_t* label, DWORD style,
+                           int id, int x, int y, int w, int h) {
+      const HWND control = CreateWindowExW(ex, type, label, WS_CHILD | WS_VISIBLE | style,
+        px(x), px(y), px(w), px(h), dialog, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+        GetModuleHandleW(nullptr), nullptr);
+      if (control) SendMessageW(control, WM_SETFONT,
+        reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+      return control;
+    };
+    child(0, L"STATIC", L"操作", 0, 0, 16, 22, 66, 22);
+    child(0, L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+      kShortcutActions, 84, 18, 300, 260);
+    child(0, L"STATIC", L"快捷键", 0, 0, 16, 64, 66, 22);
+    child(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL,
+      kShortcutChord, 84, 59, 300, 26);
+    child(0, L"STATIC", L"", 0, kShortcutStatus, 16, 98, 366, 24);
+    child(0, L"BUTTON", L"全屏左下角小地图", WS_TABSTOP | BS_AUTOCHECKBOX,
+      kFullscreenMinimap, 16, 136, 194, 28);
+    CheckDlgButton(dialog, kFullscreenMinimap, fullscreenMinimapPreference() ? BST_CHECKED : BST_UNCHECKED);
+    child(0, L"BUTTON", L"保存", WS_TABSTOP | BS_PUSHBUTTON, kShortcutApply, 216, 136, 80, 28);
+    child(0, L"BUTTON", L"关闭", WS_TABSTOP | BS_PUSHBUTTON, IDCANCEL, 304, 136, 80, 28);
+    for (const auto& action : editor->actions) {
+      SendDlgItemMessageW(dialog, kShortcutActions, CB_ADDSTRING, 0,
+        reinterpret_cast<LPARAM>(action.label.c_str()));
+    }
+    SendDlgItemMessageW(dialog, kShortcutActions, CB_SETCURSEL, 0, 0);
+    SendDlgItemMessageW(dialog, kShortcutChord, EM_SETLIMITTEXT, 40, 0);
+    refresh();
+    return 0;
+  }
+  case WM_COMMAND:
+    if (LOWORD(wp) == IDCANCEL) { DestroyWindow(dialog); return 0; }
+    if (LOWORD(wp) == kFullscreenMinimap && HIWORD(wp) == BN_CLICKED) {
+      const bool enabled = IsDlgButtonChecked(dialog, kFullscreenMinimap) == BST_CHECKED;
+      const auto path = settingsPath();
+      if (WritePrivateProfileStringW(L"display", L"fullscreenMinimap", enabled ? L"1" : L"0",
+          path.c_str())) {
+        fullscreenMinimapPreference() = enabled;
+      } else {
+        CheckDlgButton(dialog, kFullscreenMinimap,
+          fullscreenMinimapPreference() ? BST_CHECKED : BST_UNCHECKED);
+        SetDlgItemTextW(dialog, kShortcutStatus, L"无法写入小地图设置");
+      }
+      return 0;
+    }
+    if (LOWORD(wp) == kShortcutActions && HIWORD(wp) == CBN_SELCHANGE) {
+      refresh();
+      return 0;
+    }
+    if (LOWORD(wp) == kShortcutApply) {
+      const LRESULT index = SendDlgItemMessageW(dialog, kShortcutActions, CB_GETCURSEL, 0, 0);
+      if (index < 0 || static_cast<std::size_t>(index) >= editor->actions.size()) return 0;
+      const auto& action = editor->actions[static_cast<std::size_t>(index)];
+      wchar_t input[41]{};
+      GetDlgItemTextW(dialog, kShortcutChord, input, 41);
+      std::string value;
+      bool ascii = true;
+      for (const wchar_t c : std::wstring(input)) {
+        if (c > 127) ascii = false;
+        value.push_back(static_cast<char>(c));
+      }
+      const auto chord = parseChord(value);
+      if (!ascii || (!value.empty() && !chord.bound())) {
+        SetDlgItemTextW(dialog, kShortcutStatus, L"无法识别这个快捷键");
+        return 0;
+      }
+      const bool unchanged = action.table->actionKey(action.id) == chord;
+      if (chord.bound() && !unchanged) {
+        const bool hardReserved = chord.vk == VK_ESCAPE || chord.vk == VK_F11
+          || chord.vk == VK_F12 || (chord.alt && chord.vk == VK_RETURN)
+          || (chord.ctrl && !chord.alt && !chord.shift
+            && (chord.vk == VK_OEM_COMMA || chord.vk == 'O'));
+        if (hardReserved) {
+          SetDlgItemTextW(dialog, kShortcutStatus, L"这是软件保留的快捷键");
+          return 0;
+        }
+        for (const auto& other : editor->actions) {
+          if (&other != &action && other.table->actionKey(other.id) == chord) {
+            SetDlgItemTextW(dialog, kShortcutStatus, (L"快捷键已用于 " + other.label).c_str());
+            return 0;
+          }
+        }
+      }
+      auto updated = *action.table;
+      if (!unchanged && !updated.set(action.id, chord)) {
+        SetDlgItemTextW(dialog, kShortcutStatus, L"快捷键已占用");
+        return 0;
+      }
+      if (!updated.saveToSettings(settingsPath())) {
+        SetDlgItemTextW(dialog, kShortcutStatus, L"无法写入快捷键设置");
+        return 0;
+      }
+      *action.table = std::move(updated);
+      refresh();
+      SetDlgItemTextW(dialog, kShortcutStatus, L"快捷键已保存");
+      return 0;
+    }
+    break;
+  case WM_CLOSE:
+    DestroyWindow(dialog);
+    return 0;
+  default:
+    break;
+  }
+  return DefWindowProcW(dialog, message, wp, lp);
+}
+} // namespace
+
+bool fullscreenMinimapEnabled() { return fullscreenMinimapPreference(); }
+
+bool openShortcutSettings(HWND owner, KeyBindTable& display, KeyBindTable& camera) {
+  ShortcutEditor editor;
+  for (const auto& action : display.actions()) {
+    if (!camera.registered(action)) editor.actions.push_back({&display, action, shortcutLabel(action)});
+  }
+  for (const auto& action : camera.actions()) {
+    editor.actions.push_back({&camera, action, shortcutLabel(action)});
+  }
+  const HINSTANCE instance = GetModuleHandleW(nullptr);
+  constexpr wchar_t className[] = L"TF2DemoShortcutSettings";
+  WNDCLASSW type{};
+  type.lpfnWndProc = shortcutEditorProc;
+  type.hInstance = instance;
+  type.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+  type.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+  type.lpszClassName = className;
+  if (!RegisterClassW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
+  const UINT dpi = owner ? GetDpiForWindow(owner) : 96u;
+  constexpr DWORD style = WS_CAPTION | WS_SYSMENU;
+  RECT bounds{0, 0, MulDiv(400, dpi, 96), MulDiv(180, dpi, 96)};
+  AdjustWindowRectExForDpi(&bounds, style, FALSE, WS_EX_DLGMODALFRAME, dpi);
+  RECT parent{};
+  GetWindowRect(owner, &parent);
+  const int width = bounds.right - bounds.left;
+  const int height = bounds.bottom - bounds.top;
+  const HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME, className, L"设置 · 显示与快捷键", style,
+    parent.left + (parent.right - parent.left - width) / 2,
+    parent.top + (parent.bottom - parent.top - height) / 2, width, height,
+    owner, nullptr, instance, &editor);
+  if (!dialog) return false;
+  const bool ownerEnabled = owner && IsWindowEnabled(owner);
+  if (ownerEnabled) EnableWindow(owner, FALSE);
+  ShowWindow(dialog, SW_SHOW);
+  SetFocus(GetDlgItem(dialog, kShortcutActions));
+  MSG msg{};
+  while (IsWindow(dialog)) {
+    const BOOL got = GetMessageW(&msg, nullptr, 0, 0);
+    if (got <= 0) {
+      DestroyWindow(dialog);
+      if (got == 0) PostQuitMessage(static_cast<int>(msg.wParam));
+      break;
+    }
+    if (msg.hwnd == dialog || IsChild(dialog, msg.hwnd)) {
+      if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+        DestroyWindow(dialog);
+        continue;
+      }
+      if (IsDialogMessageW(dialog, &msg)) continue;
+    }
+    TranslateMessage(&msg);
+    DispatchMessageW(&msg);
+  }
+  if (ownerEnabled && IsWindow(owner)) {
+    EnableWindow(owner, TRUE);
+    SetForegroundWindow(owner);
+  }
+  return true;
 }
 
 bool isSettingsPanelOpenHotkey(WPARAM wParam, LPARAM lParam) {

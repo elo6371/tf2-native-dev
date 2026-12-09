@@ -187,6 +187,18 @@ bool Renderer::uploadViewModelMaterialTexture(const std::string& key,
   if (viewModelMaterialTextures_.find(key) != viewModelMaterialTextures_.end()) return false;
   const std::size_t expected = static_cast<std::size_t>(width) * height * 4u;
   if (rgba.size() < expected) { lastError_ = E_INVALIDARG; return false; }
+  if (settings_.daModelLighting) {
+    Texture2D texture;
+    if (!texture.createMipped(device_.Get(), context_.Get(), rgba, width, height, nullptr,
+          64ull * 1024ull * 1024ull, 2048)) {
+      lastError_ = texture.failureHresult();
+      return false;
+    }
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view = texture.view();
+    viewModelMaterialTextures_.emplace(key, std::move(view));
+    ++viewModelTexturesUploaded_;
+    return true;
+  }
   D3D11_TEXTURE2D_DESC description{};
   description.Width = width;
   description.Height = height;
@@ -1027,8 +1039,24 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   // With x = 0 both arms below fall through and the weapon shades with the
   // hardcoded direction, byte for byte as before.
   ID3D11Buffer* lightingBuffer = modelLightingConstants_.Get();
+  if (lightingBuffer && daViewModelMap_) {
+    auto lighting = buildModelLightingConstants();
+    float eye[3];
+    if (cameraEyeMapWorld(eye[0], eye[1], eye[2])) {
+      BspLeafAmbientCube cube;
+      if (BspParser::leafAmbientAt(*daViewModelMap_, eye[0], eye[1], eye[2], cube)) {
+        for (int face = 0; face < 6; ++face) {
+          lighting.ambientCube[face].x = cube.color[face][0] * 255.0f;
+          lighting.ambientCube[face].y = cube.color[face][1] * 255.0f;
+          lighting.ambientCube[face].z = cube.color[face][2] * 255.0f;
+        }
+      }
+      lighting.sunDirectionAndIntensity.w = BspParser::seesSun(*daViewModelMap_, eye) ? 1.0f : 0.0f;
+    }
+    context_->UpdateSubresource(lightingBuffer, 0, nullptr, &lighting, 0, 0);
+  }
   context_->PSSetConstantBuffers(1, 1, &lightingBuffer);
-  context_->PSSetSamplers(0, 1, &sampler_);
+  context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
   // t4 is always bound, even when it holds no bones: an unbound structured
   // buffer is read as garbage, not as zeros.
   auto* boneView = viewModelBoneView_.Get();
@@ -1340,8 +1368,8 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     std::printf("capture: vmfov source=%s horizontal=%.4f vertical=%.4f rule=%s"
       " unified=%d bodyDrew=%d armsNear=%.6f armsFar=%.6f weaponNear=%.6f weaponFar=%.6f"
       " nearEqual=%d farEqual=%d fovMatch=%d aspect=%.6f\n",
-      settings_.viewModelSourceFov ? "settings.viewModelFov" : "vertical",
-      static_cast<double>(viewModelState_.fov),
+      settings_.viewModelSourceFov ? "settings.viewModelSourceFovDegrees" : "vertical",
+      static_cast<double>(settings_.viewModelSourceFov ? settings_.viewModelSourceFovDegrees : viewModelState_.fov),
       static_cast<double>(viewModelProjection_[0]),
       settings_.viewModelSourceFov ? "sourceHorizontalFovToVertical" : "identity",
       unifiedProjection ? 1 : 0,

@@ -263,7 +263,7 @@ float3 safeNormalize(float3 value) {
 // sampled texel untouched: the caller below still applies the T17 1/2.2
 // display encode, so OFF reproduces the original expression exactly.
 float3 decodeWorldLightmap(float3 sampledRgb, float useGammaOverbright) {
-  if (useGammaOverbright > 0.5) {
+  if (useGammaOverbright > 0.5 && useGammaOverbright < 1.5) {
     return pow(max(sampledRgb, 0.0), 2.2) * 2.0;
   }
   return sampledRgb;
@@ -539,6 +539,9 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     sampled = lerp(sampled, (g7TileWrap ? blendTexture.SampleGrad(sampler0, g7Uv, g7Ddx, g7Ddy) : blendTexture.Sample(sampler0, uv)).rgb, blendWeight);
   }
   float lightmapFactor = max(lightmapFeatures.x, 0.0);
+  if (lightmapFeatures.z > 2.5) {
+    return float4(pow(1.0 - exp(-max(colour.rgb, 0.0) * 2.2), 1.0 / 2.2), colour.a);
+  }
   const bool cloaked = materialProxyFlags.z > 0.5;
   const float cloakOpacity = cloaked ? colour.a : 1.0;
   float3 albedo = lerp(colour.rgb, sampled * colour.rgb, cloaked ? 1.0 : colour.a);
@@ -628,6 +631,15 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
   // frame constants with lightmapFeatures.x = 1.0 for its own draws (see
   // native_renderer_frame.cpp); the world pass still reads this factor, so
   // this shader keeps one meaning for lightmapFeatures.x.
+  if (lightmapFeatures.z > 1.5 && lightmapFeatures.w > 0.5 && lightUv.x >= 0.0
+      && envFeatures.x <= 1.65) {
+    if ((featureMask & 16u) != 0u && sampledTexel.a < alphaTestReference) discard;
+    const float3 radiance = lightmapTexture.Sample(sampler0, lightUv).rgb;
+    const float3 linearColour = pow(max(sampled, 0.0), 2.2) * max(colour.rgb, 0.0) * radiance;
+    const float3 exposed = pow(1.0 - exp(-linearColour * 2.2), 1.0 / 2.2);
+    const float alpha = (featureMask & 8u) != 0u ? sampledTexel.a : 1.0;
+    return float4(exposed, alpha * cloakOpacity);
+  }
   float3 lightColour = float3(lightmapFactor, lightmapFactor, lightmapFactor);
   if (lightmapFeatures.w > 0.5 && lightUv.x >= 0.0) {
     // T17: RGBExp32 is LINEAR radiance, and the text writes what it sampled, so
@@ -775,8 +787,10 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     [unroll] for (int ambientFace = 0; ambientFace < 6; ++ambientFace) {
       leafCube[ambientFace] = ambientCube[ambientFace];
     }
-    if (ambientSlot != 0xFFFFFFFFu) {
-      const uint ambientBase = ambientSlot * 6u;
+    const bool daLighting = lightingParams.x > 1.5;
+    const uint cubeSlot = daLighting ? ambientSlot & 0xffffu : ambientSlot;
+    if (cubeSlot != (daLighting ? 0xffffu : 0xffffffffu)) {
+      const uint ambientBase = cubeSlot * 6u;
       [unroll] for (int leafFace = 0; leafFace < 6; ++leafFace) {
         leafCube[leafFace] = leafAmbientCubeFaces[ambientBase + leafFace];
       }
@@ -820,6 +834,19 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     // literal past MSVC's 16380-byte raw-string cap (C2026); the rest of the
     // world PS body is the next adjacent literal. The split is load-bearing.
     R"HLSL(
+    if (daLighting && lightingParams.y < 0.5 && envFeatures.x < 0.5) {
+      const float3 normalWorld = safeNormalize(n);
+      const float3 ambient = modelLightingRgb(normalWorld, leafCube, float4(0, 0, 1, 0));
+      const bool seesSun = ambientSlot != 0xffffffffu && (ambientSlot & 0x10000u) != 0u;
+      const float3 sunColour = float3(ambientCube[0].w, ambientCube[1].w, ambientCube[2].w);
+      const float facingSun = seesSun ? saturate(dot(normalWorld, sunDirectionAndIntensity.xyz)) : 0.0;
+      const float3 linearColour = pow(max(sampled, 0.0), 2.2) * max(colour.rgb, 0.0)
+        * (ambient + sunColour * facingSun);
+      const float3 exposed = pow(1.0 - exp(-linearColour * 2.2), 1.0 / 2.2);
+      if ((featureMask & 16u) != 0u && sampledTexel.a < alphaTestReference) discard;
+      const float alpha = (featureMask & 8u) != 0u ? sampledTexel.a : 1.0;
+      return float4(exposed, cloakOpacity * alpha);
+    }
     lightingRgb = modelLightingRgb(n, leafCube, sunDirectionAndIntensity);
     lighting = max(lightingRgb.r, max(lightingRgb.g, lightingRgb.b));
     // --lighting-trace: write the interpolated normal out as colour. The probe
@@ -1624,6 +1651,17 @@ float4 main(Input input) : SV_TARGET {
   float3 lightDirection = normalize(float3(-0.30, 0.42, 0.86));
   float diffuse = saturate(dot(normal, lightDirection));
   float lighting = 0.55 + 0.45 * diffuse;
+  if (lightingParams.x > 1.5) {
+    const float4 texel = material.x > 0.5 ? albedo.Sample(albedoSampler, input.uv) : float4(1, 1, 1, 1);
+    if (material.y > 0.5 && texel.a < 0.5) discard;
+    const float3 n = safeNormalize(mul(float3(normal.y, normal.z, normal.x), transpose((float3x3)viewMatrix)));
+    const float3 ambient = modelLightingRgb(n, ambientCube, float4(0, 0, 1, 0));
+    const float3 sunColour = float3(ambientCube[0].w, ambientCube[1].w, ambientCube[2].w);
+    const float facingSun = sunDirectionAndIntensity.w * saturate(dot(n, sunDirectionAndIntensity.xyz));
+    const float3 radiance = pow(max(texel.rgb, 0.0), 2.2) * input.colour.rgb * (ambient + sunColour * facingSun);
+    const float3 exposed = pow(1.0 - exp(-max(radiance, 0.0) * 2.2), 1.0 / 2.2);
+    return float4(applyEffectOverlay(exposed, input.viewNormal, input.viewPosition), texel.a * input.colour.a);
+  }
   if (material.x > 0.5) {
     float4 texel = albedo.Sample(albedoSampler, input.uv);
     // `$alphatest`: the material's own key, not a threshold invented here.

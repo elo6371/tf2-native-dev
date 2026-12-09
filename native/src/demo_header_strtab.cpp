@@ -18,6 +18,8 @@
 
 #include "demo_header_internal.h"
 
+#include <array>
+
 namespace tf2::native {
 
 namespace {
@@ -61,8 +63,9 @@ bool walkStringTablePayload(const std::vector<std::uint8_t>& payload,
                             DemoNetworkSummary& summary,
                             Sink&& sink) {
   MessageBits table(payload);
-  std::vector<std::string> history;
-  history.reserve(32);
+  std::array<std::string, 32> history;
+  std::size_t historyStart = 0;
+  std::size_t historySize = 0;
   // -1 rather than a separate haveLastIndex flag: the first sequential entry
   // must resolve to index 0, and -1 + 1 == 0.
   std::int32_t lastIndex = -1;
@@ -83,8 +86,11 @@ bool walkStringTablePayload(const std::vector<std::uint8_t>& payload,
         std::uint32_t historyIndex = 0, copyCount = 0;
         std::string rest;
         if (!table.read(5, historyIndex) || !table.read(5, copyCount) || !table.readString(rest, 4096)) return false;
-        if (historyIndex < history.size() && copyCount <= history[historyIndex].size()) {
-          text = history[historyIndex].substr(0, copyCount) + rest;
+        const auto& prefix = history[(historyStart + historyIndex) % history.size()];
+        if (historyIndex < historySize && copyCount <= prefix.size()) {
+          text.reserve(copyCount + rest.size());
+          text.append(prefix, 0, copyCount);
+          text.append(rest);
         } else {
           text = std::move(rest);
         }
@@ -94,8 +100,9 @@ bool walkStringTablePayload(const std::vector<std::uint8_t>& payload,
     }
     // The history is pushed before the entry is handed to the sink, so a later
     // entry can still reference this text.
-    history.push_back(text);
-    if (history.size() > 32u) history.erase(history.begin());
+    history[(historyStart + historySize) % history.size()] = text;
+    if (historySize < history.size()) ++historySize;
+    else historyStart = (historyStart + 1) % history.size();
     bool hasUserData = false;
     if (!table.read(1, value)) return false;
     hasUserData = value != 0;

@@ -185,6 +185,19 @@ ModelLightingConstantsData Renderer::buildModelLightingConstants() const {
   constants.lightingParams = DirectX::XMFLOAT4(modelLightingEffective() ? 1.0f : 0.0f,
     settings_.modelLightingTrace ? 1.0f : 0.0f, modelLightwarpEffective() ? 1.0f : 0.0f,
     static_cast<float>(ambientCubeArmMask()));
+  if (settings_.daModelLighting) {
+    constants.lightingParams.x = 2.0f;
+    for (auto& face : constants.ambientCube) face = DirectX::XMFLOAT4(0.35f, 0.35f, 0.35f, 0.0f);
+    if (worldLights_.sunPresent) {
+      for (int channel = 0; channel < 3; ++channel) {
+        constants.ambientCube[channel].w = std::pow(std::max(worldLights_.sunColor[channel], 0.0f), 2.2f)
+          * worldLights_.sunIntensity;
+      }
+      constants.sunDirectionAndIntensity = DirectX::XMFLOAT4(worldLights_.sunDirection[0],
+        worldLights_.sunDirection[1], worldLights_.sunDirection[2], 0.0f);
+    }
+    return constants;
+  }
 
   float sky[3];
   float ground[3];
@@ -240,6 +253,54 @@ ModelLightingConstantsData Renderer::buildModelLightingConstants() const {
   return constants;
 }
 
+void Renderer::beginGpuFrameTiming() {
+  ++gpuFrameNumber_;
+  frameTimingStats_.gpuDrawFrame = 0;
+  if (!gpuFrameTimingEnabled_ || !device_ || !context_) return;
+  GpuFrameQuery& slot = gpuFrameQueries_[(gpuFrameNumber_ - 1) % gpuFrameQueries_.size()];
+  if (!slot.disjoint) {
+    D3D11_QUERY_DESC desc{D3D11_QUERY_TIMESTAMP, 0};
+    if (FAILED(device_->CreateQuery(&desc, slot.begin.ReleaseAndGetAddressOf()))
+        || FAILED(device_->CreateQuery(&desc, slot.end.ReleaseAndGetAddressOf()))) return;
+    desc.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
+    if (FAILED(device_->CreateQuery(&desc, slot.disjoint.ReleaseAndGetAddressOf()))) return;
+  }
+  if (slot.frame != 0) {
+    constexpr UINT kNoFlush = D3D11_ASYNC_GETDATA_DONOTFLUSH;
+    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT frequency{};
+    UINT64 begin = 0;
+    UINT64 end = 0;
+    const auto status = context_->GetData(slot.disjoint.Get(), &frequency, sizeof(frequency), kNoFlush);
+    if (status == S_FALSE) return;
+    if (status == S_OK && !frequency.Disjoint && frequency.Frequency != 0) {
+      const auto beginStatus = context_->GetData(slot.begin.Get(), &begin, sizeof(begin), kNoFlush);
+      const auto endStatus = context_->GetData(slot.end.Get(), &end, sizeof(end), kNoFlush);
+      if (beginStatus == S_FALSE || endStatus == S_FALSE) return;
+      if (beginStatus == S_OK && endStatus == S_OK && end >= begin) {
+        frameTimingStats_.gpuDrawMs = 1000.0 * static_cast<double>(end - begin)
+          / static_cast<double>(frequency.Frequency);
+        frameTimingStats_.gpuDrawFrame = slot.frame;
+      }
+    }
+  }
+  slot.frame = gpuFrameNumber_;
+  context_->Begin(slot.disjoint.Get());
+  context_->End(slot.begin.Get());
+  activeGpuFrameQuery_ = &slot;
+}
+
+void Renderer::endGpuFrameTiming() {
+  if (!activeGpuFrameQuery_) return;
+  context_->End(activeGpuFrameQuery_->end.Get());
+  context_->End(activeGpuFrameQuery_->disjoint.Get());
+  activeGpuFrameQuery_ = nullptr;
+}
+
+void Renderer::resetGpuFrameTiming() {
+  activeGpuFrameQuery_ = nullptr;
+  gpuFrameQueries_ = {};
+}
+
 bool Renderer::draw(float clearRed, float clearGreen, float clearBlue) {
   return draw(clearRed, clearGreen, clearBlue, nullptr);
 }
@@ -253,10 +314,12 @@ bool Renderer::draw(float clearRed, float clearGreen, float clearBlue, const REC
   bool drawn = false;
   {
     FrameScopedTimer totalScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.drawTotalMs);
+    beginGpuFrameTiming();
     paneCountThisDraw_ = 1;
     paneIndexThisDraw_ = 0;
     syncPrimaryPaneCamera();
     drawn = drawPaneInternal(clearRed, clearGreen, clearBlue, 0, 1, viewport);
+    endGpuFrameTiming();
   }
   frameTimingStats_.drawD3dMs = (std::max)(0.0, frameTimingStats_.drawTotalMs
     - frameTimingStats_.drawD2dMs - frameTimingStats_.drawCaptureMs - frameTimingStats_.drawPresentMs);
@@ -278,6 +341,7 @@ bool Renderer::drawSplit(float clearRed, float clearGreen, float clearBlue,
   bool drawn = true;
   {
     FrameScopedTimer totalScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.drawTotalMs);
+    beginGpuFrameTiming();
     paneCountThisDraw_ = kPaneMaxPanes;
     syncPrimaryPaneCamera();
     paneDepthClears_ = 0;
@@ -317,6 +381,7 @@ bool Renderer::drawSplit(float clearRed, float clearGreen, float clearBlue,
         }
       }
     }
+    endGpuFrameTiming();
     // The camera the rest of the program reads after a frame is pane 0's: the
     // single-pane camera, not whichever pane was drawn last.
     frameView_ = primaryView;
@@ -526,8 +591,19 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   viewport.Width = static_cast<float>(paneWidth);
   viewport.Height = static_cast<float>(paneHeight);
   viewport.MinDepth = 0.0f;
-  viewport.MaxDepth = 1.0f;
+  // Reserve depth precision for the 3D sky while guaranteeing it sits behind
+  // every foreground fragment. The cube and sky props share the sky viewport.
+  const bool reserveSkyDepth = worldSky3d_.enabled && worldSky3d_.present && worldDebugView_ == 0;
+  constexpr float kSkyDepthStart = 0.875f;
+  viewport.MaxDepth = reserveSkyDepth ? kSkyDepthStart : 1.0f;
+  D3D11_VIEWPORT skyViewport = viewport;
+  skyViewport.MinDepth = reserveSkyDepth ? kSkyDepthStart : 0.0f;
+  skyViewport.MaxDepth = 1.0f;
   context_->RSSetViewports(1, &viewport);
+  // The world shader interprets b1 as a material proxy. The viewmodel uses
+  // that slot for lighting and can leave it bound from the previous pane.
+  ID3D11Buffer* noMaterialProxy = nullptr;
+  context_->PSSetConstantBuffers(1, 1, &noMaterialProxy);
   // U4 step 1: record the bindings this draw just made against the
   // single-surface pane contract (pane_boundary.h). Taken here, at the point the
   // bindings are made, so the reading cannot describe a different frame; the
@@ -697,7 +773,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // depth output, which is the state early-z needs. That is also why this is a
   // separate shader rather than a mode switch in the world one.
   bool skyDrawPending = false;
-  auto drawWorldSkyBox = [this]() {
+  auto drawWorldSkyBox = [this, &viewport, &skyViewport]() {
+    context_->RSSetViewports(1, &skyViewport);
     const UINT skyStride = sizeof(WorldVertex), skyOffset = 0;
     auto* skyBuffer = worldSkyVertexBuffer_.Get();
     auto* skyCube = worldSkyView_.Get();
@@ -717,6 +794,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     context_->PSSetShaderResources(5, 1, &skyCube);
     context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
     context_->Draw(worldSkyVertexCount_, 0);
+    context_->RSSetViewports(1, &viewport);
     worldSkyDrewThisFrame_ = true;
     // W-1 perf: two facts a gate can assert from the trace, recorded by the
     // draw itself -- the box is pinned to the far plane (clip.z == clip.w) and
@@ -757,7 +835,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // geometry is composited over it -- a sky drawn after the alpha batches would
   // paint over glass the world had already blended.
   bool sky3dDrawPending = false;
-  auto drawWorldSkyGeometry3d = [this]() {
+  auto drawWorldSkyGeometry3d = [this, &viewport, &skyViewport]() {
     int drawnTriangles = 0;
     if (worldSky3dVertexBuffer_ && worldSky3dIndexBuffer_ && worldSky3dConstants_
         && worldSky3dVertexCount_ > 0 && !worldSky3dBatches_.empty()
@@ -768,6 +846,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       auto* skyIndexBuffer = worldSky3dIndexBuffer_.Get();
       auto* skyConstantsBuffer = worldSky3dConstants_.Get();
       // Sky brushes and props share the reserved depth band at the far plane.
+      context_->RSSetViewports(1, &skyViewport);
       context_->RSSetState(worldSkyRasterizerState_.Get());
       context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
       noteDepthState("sky3d:write-all");
@@ -808,6 +887,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         context_->DrawIndexed(range.indexCount, range.firstIndex, 0);
         drawnTriangles += static_cast<int>(range.indexCount / 3u);
       }
+      context_->RSSetViewports(1, &viewport);
       capturePassDepth("11-sky3d");
     }
     // Written by the draw, like worldSkyDrewThisFrame_: a frame the pass skipped
@@ -1008,7 +1088,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       worldBumpEffective() ? 1.0f : 0.0f,
       // CA-03: lightmapFeatures.z was unused; it now carries the gamma/OVERBRIGHT
       // decode arm so the constant buffer layout does not change.
-      worldLightmapGammaEncoded_ ? 1.0f : 0.0f,
+      worldLightmapLinearFloat_ ? 2.0f : (worldLightmapGammaEncoded_ ? 1.0f : 0.0f),
       worldLightmapEnabled_ && worldLightmapTexture_.view() ? 1.0f : 0.0f);
     // The cube wins when it is there: it is the map's own environment rather
     // than a 2D projection of whatever $envmap named, and the capability layer
@@ -1576,7 +1656,9 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       XMMATRIX sky3dMvp = XMMatrixTranslation(eyeBox.x - eyeSky[0], eyeBox.y - eyeSky[1],
         eyeBox.z - eyeSky[2]) * mvp;
       XMStoreFloat4x4(&sky3dConstants.mvp, sky3dMvp);
-      constexpr float skyDepthSpan = 1.0f / 16384.0f;
+      // Keep the sky at the back of its reserved range while preserving more
+      // depth precision between nearby sky faces than the former 1/16384 band.
+      constexpr float skyDepthSpan = 1.0f / 64.0f;
       for (int row = 0; row < 4; ++row) {
         sky3dConstants.mvp.m[row][2] = sky3dConstants.mvp.m[row][2] * skyDepthSpan
           + sky3dConstants.mvp.m[row][3] * (1.0f - skyDepthSpan);
@@ -2049,7 +2131,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // pass left empty.
     const float waterBumpFlag = worldWaterBumpBound_ ? 1.0f : 0.0f;
     const bool waterConstantsDiffer = frameConstantsValid
-      && (frameConstants.lightmapFeatures.x != 1.0f
+      && (settings_.daModelLighting || frameConstants.lightmapFeatures.x != 1.0f
           || frameConstants.lightmapFeatures.y != waterBumpFlag
           || frameConstants.envFeatures.x != 0.0f);
     if (waterConstantsDiffer) {
@@ -2057,9 +2139,18 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       waterOnlyConstants.lightmapFeatures.x = 1.0f;
       waterOnlyConstants.lightmapFeatures.y = waterBumpFlag;
       waterOnlyConstants.envFeatures.x = 0.0f;
+      if (settings_.daModelLighting) waterOnlyConstants.lightmapFeatures.z = 3.0f;
       context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &waterOnlyConstants, 0, 0);
     }
+    if (settings_.daModelLighting) {
+      context_->OMSetBlendState(worldAlphaBlendState_.Get(), nullptr, 0xffffffffu);
+      context_->OMSetDepthStencilState(worldBlendedDepthStencilState_.Get(), 0);
+    }
     context_->Draw(worldWaterVertexCount_, 0);
+    if (settings_.daModelLighting) {
+      context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+      context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
+    }
     worldWaterDrewThisFrame_ = true;
   capturePassDepth("40-water");
     // The passes below must not inherit the water's bias or its texture. Same
@@ -2230,6 +2321,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     const int blended = pass % 2;
     if (pass == 0 || (pass == 2 && drawSkyProps)) {
       const auto& constants = skybox ? sky3dConstants : entityConstants;
+      context_->RSSetViewports(1, skybox ? &skyViewport : &viewport);
       context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &constants, 0, 0);
     }
     for (const auto& range : entityModelDrawRanges_) {
@@ -2320,6 +2412,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // b0 alone cannot inherit it (see the note where it was bound).
     ID3D11Buffer* noLighting = nullptr;
     context_->PSSetConstantBuffers(2, 1, &noLighting);
+    context_->PSSetConstantBuffers(1, 1, &noMaterialProxy);
     // Same reasoning for the leaf cube table at t12: leaving it bound would let
     // a later pass inherit a table it never asked for, and the register's
     // contents are per-frame instance data rather than a world texture.
@@ -2816,7 +2909,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // rectangles, so the last pane restores the full-client viewport and runs it;
   // in a single-pane frame the viewport above already is that viewport.
   if (paneIndex == 0u) projectedSceneText_.clear();
-  if (frameConstantsValid && worldDebugView_ == 0 && !sceneText_.empty()) {
+  if (frameConstantsValid && worldDebugView_ == 0 && !sceneText_.empty()
+      && !mapOverviewBlurOpen_.value_or(false)) {
     using namespace DirectX;
     // Reuse the exact projection of this pane, including the D2D viewport and
     // the world projection's horizontal correction.
@@ -2860,7 +2954,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         y = top + (0.5f - 0.5f * clip.y / clip.w) * height;
       }
       y += text.offsetY;
-      const float fontSize = text.playerName ? 12.0f : 13.0f;
+      const float fontSize = text.playerName ? 12.0f : 17.0f;
       const float maxWidth = (std::min)(140.0f, 2.0f * ((std::min)(x - left, right - x) - margin));
       if (!(maxWidth >= 24.0f && y >= top + margin && y + fontSize + 3.0f <= bottom)) continue;
       HudPrimitive primitive;
@@ -2888,6 +2982,11 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     }
   }
   const bool drawHud = sniperZoomed_ || hudEnabled_ || !projectedSceneText_.empty();
+  if (paneIndex + 1u == paneCount && multisampleScene_) {
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    context_->ResolveSubresource(resolveDestination_.Get(), 0, multisampleScene_.Get(), 0, resolveFormat_);
+    context_->OMSetRenderTargets(1, resolvedTarget_.GetAddressOf(), nullptr);
+  }
   if ((drawHud || mapOverviewBlurOpen_.value_or(false)) && paneIndex + 1u == paneCount) {
     if (paneCount > 1u || sceneViewport) {
       D3D11_VIEWPORT fullViewport{};
@@ -2910,6 +3009,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // before the capture/Present. Unbinding the render target and flushing first
   // is what makes the D2D and D3D contexts agree on the frame boundary; the
   // hook itself drops its target bitmap before returning.
+  // Timestamp the D3D scene/HUD across both panes before D2D and Present.
+  if (paneIndex + 1u == paneCount) endGpuFrameTiming();
   if (paneIndex + 1u == paneCount && prePresentHook_) {
     FrameScopedTimer d2dScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.drawD2dMs);
     context_->OMSetRenderTargets(0, nullptr, nullptr);

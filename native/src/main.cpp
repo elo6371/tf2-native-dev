@@ -2903,19 +2903,10 @@ namespace tf2::native::main_internal {
 
 void registerKeybinds(const std::filesystem::path& settingsFile) {
   if (g_keybindsLoaded) return;
-  // The BASE is T50's table, not an empty one. [keys] is a single table shared by
-  // both features (contract 1.2), and camera_probe asserts that order explicitly:
-  // defaultKeyBindings() first, then the three hud.* registerDefault calls. A
-  // second table that happened to contain only hud.* would pass "the hud actions
-  // are bound" while silently dropping every camera binding the moment both
-  // branches are merged -- which is exactly the defect that test exists to catch,
-  // and it would be caught in T50's worktree, not mine, so I would never see it.
-  g_keybinds = tf2::native::defaultKeyBindings();
-  // I1 (2026-11-23, user decision): H is the player outline ("透视"), as in the
-  // reference broadcast tools; hiding the whole HUD moved to Shift+H. F12 stays a
-  // hard-wired alias of the outline (windowProc), so nothing that used it breaks.
+  // Camera bookmarks use g_keyBinds. The workspace offers match statistics
+  // on F8 before dispatch reaches that camera table.
   g_keybinds.registerDefault("hud.toggle", tf2::native::parseChord("Shift+H"));
-  g_keybinds.registerDefault("hud.outline", tf2::native::parseChord("H"));
+  g_keybinds.registerDefault("hud.outline", tf2::native::parseChord("Q"));
   g_keybinds.registerDefault("hud.preview", tf2::native::parseChord("Ctrl+P"));
   g_keybinds.registerDefault("hud.reset", tf2::native::parseChord("Ctrl+Shift+H"));
   // E11: the map-overview show/hide. 2026-11-17 用户拍板：小地图占 M，静音让位。
@@ -2925,13 +2916,14 @@ void registerKeybinds(const std::filesystem::path& settingsFile) {
   // Bare M now reaches this table and the dispatch above returns before the mute
   // branch, so one press cannot do both: this line is the only owner of bare M.
   g_keybinds.registerDefault("hud.overview", tf2::native::parseChord("M"));
+  g_keybinds.registerDefault("hud.broadcast", tf2::native::parseChord("E"));
+  g_keybinds.registerDefault("ui.matchStats", tf2::native::parseChord("F8"));
   // The user's file is applied ON TOP of the defaults, so an action absent from it
   // keeps its default and an action present with an empty value is unbound.
   if (!settingsFile.empty()) g_keybinds.loadFromSettings(settingsFile);
   g_keybindsLoaded = true;
-  // The reading the gate asserts: the three actions exist, are bound, and their
-  // canonical text is what the contract says.
-  for (const char* action : {"hud.toggle", "hud.preview", "hud.reset", "hud.overview", "hud.outline"}) {
+  for (const char* action : {"hud.toggle", "hud.preview", "hud.reset", "hud.overview",
+      "hud.outline", "hud.broadcast", "ui.matchStats"}) {
     const auto chord = g_keybinds.actionKey(action);
     traceFmt("hud: keys action=%s chord=%s bound=%d", action,
       tf2::native::formatChord(chord).c_str(), chord.bound() ? 1 : 0);
@@ -3600,10 +3592,6 @@ void d2dToggleOutlineCallback(void*) {
     g_overlayToggle.enabled() ? 1 : 0, static_cast<unsigned>(g_overlayToggle.presses()));
 }
 
-void d2dToggleDamageModeCallback(void*) {
-  g_stackDamageNumbers = !g_stackDamageNumbers;
-}
-
 void d2dChangeVolumeCallback(void*, int deltaPercent) {
   if (!g_nativeUi) return;
   if (deltaPercent == 0) {
@@ -4034,7 +4022,9 @@ bool dispatchUiShellCommand(HWND window, int id) {
     break;
   case tf2::native::kMenuToolsKeybindReset:
     g_keyBinds.resetAll();
+    g_keybinds.resetAll();
     g_keyBinds.saveToSettings(tf2::native::settingsPath());
+    g_keybinds.saveToSettings(tf2::native::settingsPath());
     break;
   case tf2::native::kMenuHelpShortcuts:
     MessageBoxW(window, tf2::native::uiText(tf2::native::UiTextId::HelpShortcutsBody),
@@ -4164,6 +4154,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       }
     }
   }
+  if (g_d2dRuntime.enabled() && windowFullscreen()
+      && (message == WM_KEYDOWN || message == WM_SYSKEYDOWN)
+      && (lParam & (1u << 30)) == 0u && hudActionForKey(wParam) == "ui.matchStats") {
+    if (g_d2dRuntime.toggleMatchStats(window)) return 0;
+  }
   const bool releaseFreeDrag = g_workspaceFreeDrag && message == WM_LBUTTONUP;
   if (!releaseFreeDrag && !windowFullscreen()
       && g_d2dRuntime.handleMessage(window, message, wParam, lParam)) return 0;
@@ -4266,11 +4261,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             break;
           case tf2::native::UiShellFullscreenHitKind::StepBack:
             kindName = "step-back";
-            dispatchUiShellCommand(window, tf2::native::kMenuPlaySecBack);
+            dispatchUiShellCommand(window, tf2::native::kMenuPlayStepBack);
             break;
           case tf2::native::UiShellFullscreenHitKind::StepForward:
             kindName = "step-forward";
-            dispatchUiShellCommand(window, tf2::native::kMenuPlaySecForward);
+            dispatchUiShellCommand(window, tf2::native::kMenuPlayStepForward);
             break;
           case tf2::native::UiShellFullscreenHitKind::Slower:
             kindName = "slower";
@@ -4728,8 +4723,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     // F10 also arrives here, not as WM_KEYDOWN: Windows reserves it for the menu
     // bar. Under --ui-shell on (windowed), hand bare F10 to DefWindowProcW so the
     // real menu bar activates; under legacy mode (or fullscreen), preserve camera.resetToPlayer.
-    if (wParam == VK_F10 && (lParam & (1u << 29)) == 0u
-        && (!tf2::native::main_internal::uiShellActive() || windowFullscreen())) {
+    if ((wParam == VK_F10 && (lParam & (1u << 29)) == 0u
+          && (!tf2::native::main_internal::uiShellActive() || windowFullscreen()))
+        || ((lParam & (1u << 29)) != 0u && !hudActionForKey(wParam).empty())) {
       return windowProc(window, WM_KEYDOWN, wParam, lParam);
     }
     return DefWindowProcW(window, message, wParam, lParam);
@@ -4826,6 +4822,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     // key handling below, which is what keeps this from silently stealing SPACE,
     // P or F1..F8.
     if (g_keybindsLoaded && g_renderer) {
+      if ((lParam & (1u << 30)) != 0u && !hudActionForKey(wParam).empty()) return 0;
       const bool textFieldFocused = isTextFieldFocused();
       const bool characterKey = (wParam >= 'A' && wParam <= 'Z') || (wParam >= '0' && wParam <= '9');
       if (!tf2::native::shouldDispatchHotkey(textFieldFocused, characterKey)) {
@@ -4833,9 +4830,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         traceFmt("hud: keys suppressed focus=1 key=%u", static_cast<unsigned>(wParam));
       } else {
         const auto action = hudActionForKey(wParam);
-        // Only this feature's own actions. The table is shared with T50's camera
-        // bindings (defaultKeyBindings() is its base), so an unqualified "not empty"
-        // would swallow every camera key: it would dispatch nothing and still return.
         if (action.rfind("hud.", 0) == 0) {
           traceFmt("hud: keys dispatch action=%s", action.c_str());
           if (action == "hud.toggle") {
@@ -4848,13 +4842,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             g_hud.setEnabled(g_hud.settings().preview);
           } else if (action == "hud.reset") {
             hudResetToDefault(window);
+          } else if (action == "hud.broadcast") {
+            g_d2dBroadcastEnabled = !g_d2dBroadcastEnabled;
           } else if (action == "hud.overview") {
             tf2::native::mapOverviewToggle();
             traceFmt("overview: toggle open=%d source=key",
               tf2::native::mapOverviewOpen() ? 1 : 0);
           } else if (action == "hud.outline") {
-            // I1: the same toggle F12 drives, through the slot owner, so H and F12
-            // can never disagree about whether the outline is on.
             g_overlayToggle.toggle(tf2::native::OverlaySlotOwner::Outline);
             traceFmt("overlay: outline toggle source=key-table enabled=%d presses=%u",
               g_overlayToggle.enabled() ? 1 : 0, static_cast<unsigned>(g_overlayToggle.presses()));
@@ -5476,6 +5470,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   // keys, rather than a run that inherits whatever the machine had.
   g_cameraBookmarks.loadFromSettings(tf2::native::settingsPath());
   g_keyBinds.loadFromSettings(tf2::native::settingsPath());
+  registerKeybinds(tf2::native::settingsPath());
   tf2::native::NativeUiController nativeUi;
   nativeUi.setTfRoot(persistent.tfRoot);
   g_nativeUi = &nativeUi;
@@ -5533,7 +5528,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       if (g_paneSplit && g_renderer) g_renderer->setPaneLayout(tf2::native::PaneLayout::Split);
       if (!g_paneSplit) g_activePane = 0;
     };
-    callbacks.openWorkspaceSettings = [](void*, HWND owner) {
+    callbacks.openWorkspaceDisplay = [](void*, HWND owner) {
       HMENU menu = CreatePopupMenu();
       if (!menu) return;
       const auto settings = g_renderer ? g_renderer->settings() : tf2::native::RenderSettings{};
@@ -5551,6 +5546,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       addToggle(5, L"伤害数字", settings.showDamageNumbers);
       addToggle(6, L"飞行物轨迹", settings.projectileTrajectory);
       addToggle(7, L"子弹轨迹", settings.bulletTracer);
+      addToggle(8, L"伤害数字并列显示", g_stackDamageNumbers);
       POINT point{};
       GetCursorPos(&point);
       const UINT choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY,
@@ -5559,6 +5555,10 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       if (choice >= 1u && choice <= 3u) {
         g_workspaceDeathView = static_cast<WorkspaceDeathView>(choice);
         traceFmt("workspace: death setting choice=%u", choice);
+      }
+      if (choice == 8u) {
+        g_stackDamageNumbers = !g_stackDamageNumbers;
+        return;
       }
       if (choice < 4u || choice > 7u || !g_renderer) return;
       auto* context = tf2::native::boundSettingsPanelContext();
@@ -5586,7 +5586,12 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
         updated.workspaceFollowOnlyKills, updated.showDamageNumbers,
         updated.projectileTrajectory, updated.bulletTracer, saved);
     };
-    callbacks.toggleDamageMode = &d2dToggleDamageModeCallback;
+    callbacks.isMatchStatsKey = [](void*, WPARAM key) {
+      return hudActionForKey(key) == "ui.matchStats";
+    };
+    callbacks.openWorkspaceSettings = [](void*, HWND owner) {
+      tf2::native::openShortcutSettings(owner, g_keybinds, g_keyBinds);
+    };
     callbacks.activateAnomaly = &d2dActivateWorkspaceAnomaly;
     g_d2dRuntime.enable(callbacks, window);
   }
@@ -6395,6 +6400,7 @@ bool outlineVertexExtent = false;
   // came later on the same command line. The values are the defaults here and stay
   // that way unless the switch is given.
   bool textureMipBiasGiven = false;
+  bool legacyQualityGiven = false;
   int textureMipBiasValue = 2;
   bool textureAtlasMaxGiven = false;
   int textureAtlasMaxValue = 512;
@@ -7025,6 +7031,7 @@ bool outlineVertexExtent = false;
         continue;
       }
       if (wcscmp(arguments[i], L"--quality") == 0 && i + 1 < argumentCount) {
+        legacyQualityGiven = true;
         if (wcscmp(arguments[++i], L"standard") == 0) {
           persistent.render = tf2::native::RenderSettings::fromPreset(
             tf2::native::QualityPreset::Standard);
@@ -8024,6 +8031,13 @@ bool outlineVertexExtent = false;
   // split T24 established for the pass switches.
   if (worldBump2Given) persistent.render.bumpMap2 = worldBump2Requested;
   if (worldDetailGiven) persistent.render.detailLayer = worldDetailRequested;
+  // DA is the default for ordinary runs. Explicit legacy flags still select
+  // the reference pictures used by the existing capture gates.
+  if (!g_cliLightingPresetGiven && !legacyQualityGiven) {
+    g_cliLightingPresetGiven = true;
+    g_cliLightingPresetCleanMatte = true;
+    g_cliLightingPresetDa = true;
+  }
   // LT-1 (Clean-Matte): one switch, every shading field at once. Placed here,
   // after the loop and after normalize(), for the reason the block above gives --
   // and placed LAST among the overrides on purpose, because a preset naming a
@@ -8053,6 +8067,23 @@ bool outlineVertexExtent = false;
     persistent.render.shadows = false;
     // The Cubemap reflection is not reachable from here: it is `envMap`, resolved
     // at main.cpp:8317-8335, and suppressed there. See the block at that site.
+  }
+  if (g_cliLightingPresetDa) {
+    persistent.render.anisotropicLevel = 8;
+    if (!viewModelSourceFovGiven) {
+      persistent.render.viewModelSourceFov = !viewModelFovGiven;
+    }
+    if (captureDepthPath.empty() && capturePassDepthPrefix.empty() && captureRangeDepthPrefix.empty()) {
+      persistent.render.antiAliasingQuality = 4;
+    }
+    if (!persistent.textureMipBiasGiven) persistent.render.textureMipBias = 0;
+    persistent.render.daModelLighting = true;
+    persistent.render.modelLighting = tf2::native::RenderSettings::ModelLightingMode::Leaf;
+    persistent.render.modelLightwarp = false;
+    persistent.render.ambientSmooth = false;
+    persistent.render.ambientBoost = false;
+    persistent.render.worldlightsBsp = false;
+    persistent.render.worldLightmapEncodeGamma = false;
   }
   if (invalidWorldGeometryArgument) {
     // T12: `all|terrain|sky|none`. `terrain`, `sky` and `none` are the frames
@@ -8174,7 +8205,7 @@ bool outlineVertexExtent = false;
     // LT-1: `clean-matte|default` and nothing else. Refused rather than falling
     // back to `default`, because a typo that drew the ordinary frame would be
     // read as "the preset does nothing".
-    OutputDebugStringW(L"TF2 Demo Player: invalid --lighting-preset; it takes clean-matte or default and nothing else.\n");
+    OutputDebugStringW(L"TF2 Demo Player: invalid --lighting-preset; expected da, clean-matte, or default.\n");
     return 13;
   }
   if (g_cliModelLightwarpRejected > 0) {
@@ -8224,8 +8255,10 @@ bool outlineVertexExtent = false;
   const bool interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
   if (interactivePlayback) {
     // Preserve low, nonzero BSP luxels when packing the 8-bit lightmap atlas.
-    if (!g_cliWorldLightmapEncodeGiven) persistent.render.worldLightmapEncodeGamma = true;
-    if (!modelLightingGiven) {
+    if (!g_cliLightingPresetDa && !g_cliWorldLightmapEncodeGiven) {
+      persistent.render.worldLightmapEncodeGamma = true;
+    }
+    if (!g_cliLightingPresetDa && !modelLightingGiven) {
       persistent.render.modelLighting = tf2::native::RenderSettings::ModelLightingMode::Basic;
     }
     if (!worldDynamicBrushGiven) worldDynamicBrushRequested = true;
@@ -8234,7 +8267,7 @@ bool outlineVertexExtent = false;
     if (persistent.render.modelLighting == tf2::native::RenderSettings::ModelLightingMode::Leaf) lighting = "leaf";
     traceFmt("gpu: playback rendering lighting=%s dynamicBrush=%d lightmapEncode=%s",
       lighting, worldDynamicBrushRequested ? 1 : 0,
-      persistent.render.worldLightmapEncodeGamma ? "gamma" : "linear");
+      g_cliLightingPresetDa ? "rgba16f" : (persistent.render.worldLightmapEncodeGamma ? "gamma" : "linear"));
   }
   renderer.setSettings(persistent.render);
   // D-33b: the budget goes in after the settings, so a --quality preset that
@@ -8379,6 +8412,55 @@ bool outlineVertexExtent = false;
   const bool defaultPlayerInterp =
       interactivePlayback && !tf2::native::main_internal::g_cliEntityInterpSpecified;
   tf2::native::WearableSlotCapture wearableSlotCapture;
+  constexpr std::size_t kWorldTriangleCapacity = 400000;
+  struct PreparedPlaybackMap {
+    tf2::native::AssetStoreChain chain;
+    std::vector<std::shared_ptr<const tf2::native::VpkArchive>> archives;
+    std::size_t refused = 0;
+    std::filesystem::path path;
+    std::string store = "none";
+    std::string selected;
+    std::string reason;
+    std::vector<std::uint8_t> bytes;
+    tf2::native::BspMap map;
+    double elapsedMs = 0.0;
+  };
+  const auto prepareMap = [worldKeepMapWinding, worldFlipDispWinding,
+      worldExtraStaticClasses, worldDynamicBrushRequested, worldHoleClassifyRequested,
+      gamma = persistent.render.worldLightmapEncodeGamma](
+      tf2::native::AssetRoot root, const std::string& name) {
+    const auto start = traceNowMs();
+    PreparedPlaybackMap result;
+    result.chain = tf2::native::AssetStoreChain(root.tfDirectory);
+    result.archives = mountReplayArchives(root, result.chain, result.refused);
+    result.path = std::filesystem::path(L"maps") / (name + ".bsp");
+    const auto plan = tf2::native::planMapLookup(name);
+    result.reason = plan.nameUsable ? "not found in maps, download/maps or a vpk" : plan.reason;
+    for (const auto& candidate : plan.candidates) {
+      if (candidate.packed) {
+        for (const auto& archive : result.archives) {
+          result.bytes = archive->read(candidate.relativePath);
+          if (!result.bytes.empty()) break;
+        }
+      } else {
+        result.bytes = readFile(root.tfDirectory / std::filesystem::path(candidate.relativePath));
+      }
+      if (result.bytes.empty()) continue;
+      result.path = std::filesystem::path(candidate.relativePath);
+      result.store = candidate.store;
+      result.selected = candidate.relativePath;
+      result.reason = "found";
+      break;
+    }
+    tf2::native::BspParser::parse(result.bytes, result.map, kWorldTriangleCapacity, 4096,
+      worldKeepMapWinding, worldFlipDispWinding, worldExtraStaticClasses,
+      worldDynamicBrushRequested, gamma, worldHoleClassifyRequested, g_cliLightingPresetDa);
+    result.elapsedMs = traceNowMs() - start;
+    return result;
+  };
+  std::future<PreparedPlaybackMap> mapPreparation;
+  std::string preloadedMap;
+  std::filesystem::path preloadedTfRoot;
   DemoSessionRequest demoRequest{commandDemo, candidates, commandTfRoot,
     persistent.tfRoot, nativeUi, g_timelineReview, g_timelineReviewOffset,
     g_timelineReviewOpenedByArgument, demoTickAuditRequested, analysisScanEnabled,
@@ -8388,11 +8470,25 @@ bool outlineVertexExtent = false;
     resultsSelectCli, g_cliHudReview, g_cliHudTimelineFocus};
   demoRequest.archiveEntityStatesOnDisk = interactivePlayback
     || persistent.render.preset == tf2::native::QualityPreset::LowMemory;
+  demoRequest.retainArchivedEntityDeltas = interactivePlayback;
   demoRequest.captureProjectileModels = tf2::native::main_internal::g_cliProjectileModels;
   demoRequest.capturePlayerVisibility = tf2::native::main_internal::g_cliDeathVisibility
     || tf2::native::main_internal::g_cliFirstPerson;
   demoRequest.captureViewModelSequences = tf2::native::main_internal::g_cliFirstPerson;
   demoRequest.confirmAfterOpen = !reviewLauncherImport;
+  if (reviewLauncherImport) {
+    demoRequest.prepareMap = [&](const tf2::native::AssetRoot& root, const std::string& mapName) {
+      if (mapPreparation.valid()) mapPreparation = {};
+      preloadedMap = mapName;
+      preloadedTfRoot = root.tfDirectory;
+      try {
+        mapPreparation = std::async(std::launch::async, prepareMap, root, mapName);
+        traceFmt("perf: mapPrepare queued map=%s", mapName.c_str());
+      } catch (const std::system_error& e) {
+        traceFmt("perf: mapPrepare queue failed reason=%s", e.what());
+      }
+    };
+  }
   std::unique_ptr<LauncherSurface> launcherSurface;
   DemoSession demoSession{assets, cacheStatus, cacheDirectory, hashStatus,
     demoSha256, itemSchemaStatus, itemSchema, demoHeader, demoIndex, demoNetworkSummary,
@@ -8655,20 +8751,15 @@ bool outlineVertexExtent = false;
     bool gestureHasLastTick = false;
   };
   std::unordered_map<std::int32_t, PlayerAnimationRuntime> playerAnimationRuntimes;
-  std::unordered_map<std::uint16_t, std::vector<const tf2::native::TempEntityEvent*>>
+  std::unordered_map<std::uint16_t, std::vector<const tf2::native::PlayerAnimEventSample*>>
     playerAnimationEvents;
-  for (const auto& event : demoNetworkSummary.tempEntityEvents) {
-    if (event.className != "CTEPlayerAnimEvent" || !event.hasPlayer || !event.hasEvent
-        || event.player < 0 || static_cast<std::uint64_t>(event.player) > 0xffffffffull) continue;
-    const std::int64_t value = event.event;
+  for (const auto& event : demoNetworkSummary.playerAnimEvents) {
+    const auto value = event.event;
     if (value != tf2::native::kPlayerAnimEventAttackPrimary
         && value != tf2::native::kPlayerAnimEventReload
         && value != tf2::native::kPlayerAnimEventReloadLoop
         && value != tf2::native::kPlayerAnimEventReloadEnd) continue;
-    const std::uint32_t handle = static_cast<std::uint32_t>(event.player);
-    const std::uint16_t index = static_cast<std::uint16_t>(handle & 0x7ffu);
-    if (index == 0x7ffu) continue;
-    playerAnimationEvents[index].push_back(&event);
+    playerAnimationEvents[event.entity].push_back(&event);
   }
   for (auto& entry : playerAnimationEvents) {
     std::stable_sort(entry.second.begin(), entry.second.end(),
@@ -8677,16 +8768,11 @@ bool outlineVertexExtent = false;
   // A12: the gesture layer needs every CTEPlayerAnimEvent value (the
   // existing map above keeps only the four the legacy action lane handled).
   // Built only for the opt-in arm, so the default run allocates nothing.
-  std::unordered_map<std::uint16_t, std::vector<const tf2::native::TempEntityEvent*>>
+  std::unordered_map<std::uint16_t, std::vector<const tf2::native::PlayerAnimEventSample*>>
     playerGestureEvents;
   if (tf2::native::main_internal::g_cliGestureLayer) {
-    for (const auto& event : demoNetworkSummary.tempEntityEvents) {
-      if (event.className != "CTEPlayerAnimEvent" || !event.hasPlayer || !event.hasEvent
-          || event.player < 0 || static_cast<std::uint64_t>(event.player) > 0xffffffffull) continue;
-      const std::uint32_t handle = static_cast<std::uint32_t>(event.player);
-      const std::uint16_t index = static_cast<std::uint16_t>(handle & 0x7ffu);
-      if (index == 0x7ffu) continue;
-      playerGestureEvents[index].push_back(&event);
+    for (const auto& event : demoNetworkSummary.playerAnimEvents) {
+      playerGestureEvents[event.entity].push_back(&event);
     }
     for (auto& entry : playerGestureEvents) {
       std::stable_sort(entry.second.begin(), entry.second.end(),
@@ -8709,6 +8795,8 @@ bool outlineVertexExtent = false;
     std::string aimIdleLabel;
     std::string aimMovingLabel;
     std::int32_t attackPrimary = -1;
+    std::int32_t attackMelee = -1;
+    std::int32_t attackMeleeCrouched = -1;
     std::int32_t reloadStart = -1;
     std::int32_t reloadLoop = -1;
     std::int32_t reloadEnd = -1;
@@ -9476,6 +9564,7 @@ bool outlineVertexExtent = false;
   std::string displayShader;
   std::string displayBaseTexture;
   tf2::native::BspMap displayMap;
+  if (g_cliLightingPresetDa) renderer.setDaViewModelMap(&displayMap);
   std::vector<std::uint8_t> mapRgba;
   UINT mapWidth = 0;
   UINT mapHeight = 0;
@@ -9931,82 +10020,30 @@ bool outlineVertexExtent = false;
   };
   const double stage2BspVpkStartMs = tf2::native::main_internal::traceNowMs();
   if (assets.valid()) {
-    // ---- T9 (2026-10-16): where the map came from -------------------------
-    // `demoHeader.mapName` is a NAME, not a path, and the three stores it may
-    // live in are walked in the order map_lookup.h documents. The store that
-    // answered is reported: "the map loaded" and "the map loaded from the copy
-    // a server pushed into download/maps" are different statements, and only
-    // the second one says anything about that directory.
-    //
-    // Before this the product built one path, `<tf>/maps/<map>.bsp`, and asked
-    // the VPKs for the same string. A demo whose map existed only under
-    // download/maps therefore played with `BSP: invalid/BSP header is invalid`
-    // and a fallback material path -- T4 recorded two.
-    const std::string requestedMap = demoHeader.valid
-      ? demoHeader.mapName : std::string("2koth_abbey");
-    const auto mapPlan = tf2::native::planMapLookup(requestedMap);
-    // The stem is what the cubemap path is built from, so it has to survive the
-    // not-found case too: `maps/<name>.bsp` is the name even when nothing has
-    // that name on disk.
-    std::filesystem::path mapPath = std::filesystem::path(L"maps")
-      / std::filesystem::path(requestedMap + ".bsp");
-    std::string mapLookupStore = "none";
-    std::string mapLookupSelected;
-    std::string mapLookupReason;
-    std::vector<std::uint8_t> mapBytes;
-    soundArchives = mountReplayArchives(assets, assetChain, refusedVpkCount);
-    if (!mapPlan.nameUsable) {
-      // Refused by name, before any store is touched. Reported as the refusal
-      // it is, not as "not found": a map called `..\..\x` was never searched
-      // for and saying so is the difference between a missing file and an
-      // input that cannot be honoured.
-      mapLookupReason = mapPlan.reason;
-    } else {
-      for (const auto& candidate : mapPlan.candidates) {
-        if (candidate.packed) {
-          for (const auto& archive : soundArchives) {
-            mapBytes = archive->read(candidate.relativePath);
-            if (!mapBytes.empty()) break;
-          }
-        } else {
-          mapBytes = readFile(assets.tfDirectory
-            / std::filesystem::path(candidate.relativePath));
-        }
-        if (!mapBytes.empty()) {
-          mapLookupStore = candidate.store;
-          mapLookupSelected = candidate.relativePath;
-          mapPath = std::filesystem::path(candidate.relativePath);
-          mapLookupReason = "found";
-          break;
+    const std::string requestedMap = demoHeader.valid ? demoHeader.mapName : "2koth_abbey";
+    auto preparedMap = [&] {
+      if (mapPreparation.valid() && preloadedMap == requestedMap
+          && preloadedTfRoot == assets.tfDirectory) {
+        try {
+          auto ready = mapPreparation.get();
+          traceFmt("perf: mapPrepare reused=1 workerMs=%.1f", ready.elapsedMs);
+          return ready;
+        } catch (const std::exception& e) {
+          traceFmt("perf: mapPrepare failed reason=%s", e.what());
         }
       }
-      if (mapBytes.empty()) {
-        mapLookupReason = "not found in maps, download/maps or a vpk";
-      }
-    }
+      return prepareMap(assets, requestedMap);
+    }();
+    assetChain = std::move(preparedMap.chain);
+    soundArchives = std::move(preparedMap.archives);
+    assets.mountedArchives = soundArchives;
+    refusedVpkCount = preparedMap.refused;
+    auto mapPath = std::move(preparedMap.path);
+    auto mapBytes = std::move(preparedMap.bytes);
+    displayMap = std::move(preparedMap.map);
     traceFmt("map: lookup map=%s store=%s selected=%s bytes=%zu reason=%s",
-      requestedMap.c_str(), mapLookupStore.c_str(),
-      mapLookupSelected.empty() ? "-" : mapLookupSelected.c_str(),
-      mapBytes.size(), mapLookupReason.c_str());
-    // T88: THE WORLD TRIANGLE CAPACITY, and why it is this number rather than
-    // the 200,000 it was. 200,000 was the parser's default, never measured
-    // against the maps the product has to draw; cp_snakewater_final1 asks for
-    // 242,361 triangles (it asked for 234,699 while the func_illusionary bug was
-    // deleting 2,892 of its faces). At the old 200,000 the fixed build reports
-    // requested=242,361 dropped=42,643 over 3,513 faces (the count exceeds the
-    // 42,361 arithmetic shortfall because a refused displacement grid still
-    // emits its fallback fan), and the frame showed a map with surfaces
-    // missing. The capacity is now sized from the demand, measured
-    // with `world_geometry_probe --triangle-limit 4000000` on the four authorised
-    // maps (evidence/t88-maps/demand.txt): the largest is snakewater at 242,361,
-    // so 400,000 covers every one of them with 65 % headroom and still bounds the
-    // buffer. It is a capacity, not an aspiration: if a map ever exceeds it, the
-    // `map: geometry budget` trace line says so with numbers.
-    constexpr std::size_t kWorldTriangleCapacity = 400000;
-    tf2::native::BspParser::parse(mapBytes, displayMap, kWorldTriangleCapacity, 4096,
-      worldKeepMapWinding, worldFlipDispWinding, worldExtraStaticClasses,
-      worldDynamicBrushRequested, persistent.render.worldLightmapEncodeGamma,
-      worldHoleClassifyRequested);
+      requestedMap.c_str(), preparedMap.store.c_str(), preparedMap.selected.empty() ? "-" : preparedMap.selected.c_str(),
+      mapBytes.size(), preparedMap.reason.c_str());
     // T88: the budget as a reading, on the map-load path, so every run -- a
     // probe, a normal window, a --capture-frame -- carries it. state=within with
     // requested <= capacity is the pass; state=truncated names the first face
@@ -10044,7 +10081,7 @@ bool outlineVertexExtent = false;
     // skybox face is the 256x-scaled cage overhead (N14 4.1: pl_upward's outer block is
     // exactly 16^2 times the playable area), and a downward face is a ceiling. Drawing
     // any of the three would put a floor where a player cannot stand.
-    if (hudMinimapCli) {
+    if (hudMinimapCli || g_d2dShellMode) {
       std::vector<tf2::native::MinimapFloorTriangle> floorTriangles;
       std::size_t floorRejectedSide = 0;
       std::size_t floorRejectedTool = 0;
@@ -11970,12 +12007,18 @@ bool outlineVertexExtent = false;
   // Without this the title was rebuilt and pushed once per loop iteration --
   // ~1000/s idle -- for a string that changes only when a tick changes.
   std::wstring lastTitle;
+  ULONGLONG nextTitleRefresh = 0;
   const auto refreshWindowTitle = [&]() -> bool {
     if (!g_playback.enabled) {
       if (lastTitle == titleBase) return false;
       SetWindowTextW(window, titleBase.c_str());
       lastTitle = titleBase;
       return true;
+    }
+    if (interactivePlayback) {
+      const ULONGLONG now = GetTickCount64();
+      if (now < nextTitleRefresh) return false;
+      nextTitleRefresh = now + 250;
     }
     if (!g_playback.anchorValid || g_playback.tick < g_playback.anchorLookupTick
         || g_playback.tick - g_playback.anchorLookupTick >= 32) {
@@ -12187,6 +12230,7 @@ bool outlineVertexExtent = false;
     traceFmt("ui: shell mode=d2d switch=%s size=940x640", g_d2dShellModeReason);
   }
   renderer.setFrameTimingEnabled(tf2::native::main_internal::traceActive());
+  renderer.setGpuFrameTimingEnabled(interactivePlayback && tf2::native::main_internal::traceActive());
   // D-95 (J) reading: the flags the device was created with and the adapter it
   // landed on. One line per run, none at all when the trace is closed.
   traceFmt("gpu: deviceFlags=0x%x capture=%d adapter=%s",
@@ -12774,8 +12818,11 @@ bool outlineVertexExtent = false;
     if (!renderer.uploadWorldAuxTextures(mapBumpRgba, mapBumpWidth, mapBumpHeight, mapEnvRgba, mapEnvWidth, mapEnvHeight)) return false;
     traceFmt("gpu: reload-stage stage=aux lastError=0x%08lX", static_cast<unsigned long>(renderer.lastError()));
     if (!renderer.uploadWorldLightmap(displayMap.lightmapAtlas,
-        static_cast<UINT>(displayMap.lightmapAtlasWidth), static_cast<UINT>(displayMap.lightmapAtlasHeight))) return false;
-    traceFmt("gpu: reload-stage stage=lightmap lastError=0x%08lX", static_cast<unsigned long>(renderer.lastError()));
+        static_cast<UINT>(displayMap.lightmapAtlasWidth), static_cast<UINT>(displayMap.lightmapAtlasHeight),
+        displayMap.lightmapAtlasLinearFloat)) return false;
+    traceFmt("gpu: reload-stage stage=lightmap lastError=0x%08lX format=%s msaa=%u",
+      static_cast<unsigned long>(renderer.lastError()),
+      displayMap.lightmapAtlasLinearFloat ? "rgba16f" : "rgba8", renderer.sceneSampleCount());
     // A cube that cannot be built is a capability this map does not get, not a
     // reason to lose the world: reloadGpuResources returning false ends the
     // program (main returns 14), and "this map's cubemap is malformed" has to
@@ -12968,7 +13015,8 @@ bool outlineVertexExtent = false;
         // The two brightness numbers are the map's; the divisors are this
         // renderer's, and the trace names the resulting values rather than the
         // raw ones so a reader cannot mistake a normalised term for parsed data.
-        lights.sunIntensity = clampf(displayMap.sun.intensity / 1000.0f, 0.0f, 2.0f);
+        lights.sunIntensity = g_cliLightingPresetDa ? std::max(displayMap.sun.intensity, 0.0f) / 255.0f
+          : clampf(displayMap.sun.intensity / 1000.0f, 0.0f, 2.0f);
         lights.ambientIntensity = clampf(displayMap.sun.ambientIntensity / 1000.0f, 0.0f, 2.0f);
       }
       std::size_t spotCount = 0;
@@ -13450,7 +13498,7 @@ bool outlineVertexExtent = false;
     // TF2 names it in the BSP like any other face material.
     {
       const bool waterEnabled = (worldWaterGiven ? worldWaterRequested
-        : persistent.render.waterSurface) && worldGeometry == WorldGeometryFilter::All;
+        : (g_cliLightingPresetDa || persistent.render.waterSurface)) && worldGeometry == WorldGeometryFilter::All;
       // Which material the water faces carry, counted while the buffer is built
       // so the count is of the triangles actually uploaded.
       std::string waterMaterialName;
@@ -13511,6 +13559,7 @@ bool outlineVertexExtent = false;
       UINT waterWidth = 0, waterHeight = 0;
       std::string waterTextureName;
       std::string waterTextureSource = "none";
+      if (g_cliLightingPresetDa) waterTextureChoices.clear();
       for (const auto& waterChoice : waterTextureChoices) {
         const std::string waterVtfPath =
           tf2::native::VmtParser::resourcePath(waterChoice.name, ".vtf");
@@ -13648,7 +13697,10 @@ bool outlineVertexExtent = false;
             vertex.x = (point.x - renderer.worldCenterX()) * renderer.worldHorizontalScale();
             vertex.y = (point.y - renderer.worldCenterY()) * renderer.worldHorizontalScale();
             vertex.z = (point.z - renderer.worldMinZ()) * renderer.worldHorizontalScale() + 0.1f;
-            vertex.r = waterShade; vertex.g = waterShade; vertex.b = waterBlue; vertex.a = 1.0f;
+            vertex.r = g_cliLightingPresetDa ? waterParams.fogColor[0] : waterShade;
+            vertex.g = g_cliLightingPresetDa ? waterParams.fogColor[1] : waterShade;
+            vertex.b = g_cliLightingPresetDa ? waterParams.fogColor[2] : waterBlue;
+            vertex.a = g_cliLightingPresetDa ? 0.65f : 1.0f;
             return vertex;
           };
           const auto ab = tf2::native::BspVertex{triangle.b.x - triangle.a.x, triangle.b.y - triangle.a.y, triangle.b.z - triangle.a.z};
@@ -13680,7 +13732,7 @@ bool outlineVertexExtent = false;
       // The amplitude is the material's own when it declared one and the engine
       // default otherwise, and it is stated rather than hard-coded so a fixture
       // can move it.
-      waterRequest.warpAmplitude = waterEnabled ? waterVertexWarpAmplitude : 0.0f;
+      waterRequest.warpAmplitude = waterEnabled && !g_cliLightingPresetDa ? waterVertexWarpAmplitude : 0.0f;
       // The phase comes from the playback tick. A paused tick is a fixed phase,
       // which is what makes the repeat frame byte-identical rather than the same
       // wave at a different time.
@@ -14539,6 +14591,13 @@ bool outlineVertexExtent = false;
   renderer.clearLastError();
   std::vector<std::size_t> worldVisKeptIndices;
   StaticPropVisibility staticPropVisibility(displayMap);
+  struct StaticPropLighting {
+    tf2::native::BspLeafAmbientCube cube;
+    bool sunVisible = false;
+    bool resolved = false;
+  };
+  std::vector<StaticPropLighting> staticPropLighting;
+  if (g_cliLightingPresetDa) staticPropLighting.resize(displayMap.staticProps.size());
   std::array<int, 2> worldVisAppliedClusters{-2, -2};
   bool worldDrawTraceEmitted = false;
   const auto applyWorldVisClip = [&]() {
@@ -15103,6 +15162,10 @@ bool outlineVertexExtent = false;
   // and one face, and the gate fails on the point it can name.
   const auto traceWorldFaces = [&]() {
     if (!worldFaceTraceRequested) return;
+    if (displayMap.lightmapAtlasLinearFloat) {
+      traceFmt("gpu: world face-trace status=unavailable reason=rgba16f-atlas");
+      return;
+    }
     const auto drawState = renderer.worldMaterialSampleState();
     // The eye these pixels belong to. Without it the cull test below falls back to
     // the screen sign, which a capture mirrors.
@@ -15828,6 +15891,10 @@ bool outlineVertexExtent = false;
 
   const auto traceWorldHoles = [&]() {
     if (worldHoleTracePoints.empty()) return;
+    if (displayMap.lightmapAtlasLinearFloat) {
+      traceFmt("gpu: world hole-trace status=unavailable reason=rgba16f-atlas");
+      return;
+    }
     const auto projection = worldTraceProjection();
     if (!projection.valid) {
       traceFmt("gpu: world hole-trace status=unavailable reason=no-world-constants");
@@ -16561,6 +16628,8 @@ bool outlineVertexExtent = false;
   std::int32_t lastAudioTick = -1;
   std::uint64_t lastAudioSeeks = 0;
   std::int32_t lastSceneTick = -1;
+  std::vector<AttachCandidateRequest> pendingSceneAttach;
+  std::vector<AttachCandidateRequest> dedupedAttachQueue;
   std::int32_t lastSceneDirectorTarget = -1;
   bool lastSceneFollowOverride = false;
   std::int32_t previousWorkspaceTick = -1;
@@ -16577,6 +16646,9 @@ bool outlineVertexExtent = false;
   // here so the scene-tick consumers below -- buildInstances, the spectate
   // relay and the animation drive/playback readers -- share the same winners.
   tf2::native::EntityFieldCache entityFieldCache;
+  std::int32_t packedRequestedTick = -1;
+  std::int32_t packedResolvedTick = -1;
+  std::vector<std::uint8_t> packedInterpolatedSlots;
   // T66: the relay's INPUT is refreshed only when a new demo tick arrives (the
   // snapshot is what changes), but its CLOCK is the wall clock, so the decision
   // itself runs on every frame. It used to live inside the tick-changed branch,
@@ -16729,9 +16801,8 @@ bool outlineVertexExtent = false;
     // Do not fast-forward a long interval after a debugger break, resize, or
     // temporary OS stall. The next frame resumes at the current playback rate.
     const double elapsed = std::clamp(measuredElapsed, 0.0, 0.25);
-    const double targetFrameSeconds = interactivePlayback ? 1.0 / 60.0
-      : (renderer.settings().preset == tf2::native::QualityPreset::LowMemory
-          ? 1.0 / 30.0 : kTargetFrameSeconds);
+    const double targetFrameSeconds = renderer.settings().preset == tf2::native::QualityPreset::LowMemory
+      ? (interactivePlayback ? 1.0 / 60.0 : 1.0 / 30.0) : kTargetFrameSeconds;
     if (measuredElapsed > 0.25) tickAccumulator = 0.0;
     // A5 (section 9.2, 逐条复查): the review runs on wall time and the tick the ledger
     // reports -- NOT inside the "playing" branch below, because half of the review's phases
@@ -16769,7 +16840,9 @@ bool outlineVertexExtent = false;
     // value instead of the one it started with. Printed only when it moves, so a
     // steady-state run does not pay one trace line per frame.
     if (g_nativeUi) {
-      const float masterVolume = g_nativeUi->muted() ? 0.0f : g_nativeUi->volume();
+      constexpr float kPlaybackGainMinus20Db = 0.1f;
+      const float masterVolume = g_nativeUi->muted() ? 0.0f
+        : g_nativeUi->volume() * kPlaybackGainMinus20Db;
       if (masterVolume != soundScheduler.masterVolume()) {
         soundScheduler.setMasterVolume(masterVolume);
         traceFmt("audio: master applied volume=%.2f muted=%d",
@@ -17098,14 +17171,17 @@ bool outlineVertexExtent = false;
       && (((!g_cameraDemoViewUsable || g_workspaceFollowOverride)
         && g_spectateDirector.targetIndex() != lastSceneDirectorTarget)
         || lastSceneFollowOverride != g_workspaceFollowOverride);
+    const bool interpolatePlaybackFrame = interactivePlayback && !g_playback.paused
+      && g_entityInterpLimits.enabled;
     if (g_renderer && g_playback.enabled
-        && (g_playback.tick != lastSceneTick || outlineChanged || damageModeChanged
+        && (interpolatePlaybackFrame || g_playback.tick != lastSceneTick
+          || outlineChanged || damageModeChanged
           || trajectoryChanged || observerChanged || viewModelLoadReady || attachLoadReady)
         && !deferWorkspaceScene) {
       g_perfScene.active = tf2::native::main_internal::traceActive();
       g_perfScene.reset();
       renderer.resetFrameUploadTiming();
-      std::vector<AttachCandidateRequest> pendingSceneAttach;
+      pendingSceneAttach.clear();
       WorkspaceCameraPose previousWorkspacePose;
       if (g_workspaceCameraEnabled && lastSceneTick >= 0 && g_playback.tick != lastSceneTick) {
         previousWorkspacePose.valid = renderer.cameraPoseMapWorld(previousWorkspacePose.eye,
@@ -17227,10 +17303,10 @@ bool outlineVertexExtent = false;
       // frac in (0,1), while a hold/ambiguous/absent bracket leaves the integer
       // snapshot untouched. OFF is structural: g_entityInterpLimits.enabled is
       // false and this block does no reads or writes.
-      std::vector<std::uint8_t> interpolatedOrigin;
+      std::vector<std::uint8_t> interpolatedPoseSlots;
       if (g_entityInterpLimits.enabled && sceneTickResolved && sceneTickKnown) {
         const double interpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
-        interpolatedOrigin = interpolateSceneEntities(sceneSnapshot, demoNetworkSummary,
+        interpolatedPoseSlots = interpolateSceneEntities(sceneSnapshot, demoNetworkSummary,
             g_entityInterpIndex, g_entityInterpLimits, g_playbackControl.fractionalTick(), sceneTick);
         if (g_perfScene.active) {
           g_perfScene.interpMs += tf2::native::main_internal::traceNowMs() - interpStartMs;
@@ -17239,8 +17315,18 @@ bool outlineVertexExtent = false;
       // A7: pack this tick's entity fields once, AFTER CA-02c has written the
       // interpolated pose back into the snapshot (so the cache sees exactly
       // what every consumer below will read).
-      if (sceneTickResolved) entityFieldCache.build(currentEntityStates);
-      else entityFieldCache.clear();
+      if (sceneTickResolved) {
+        if (interactivePlayback && !entityFieldCache.empty()
+            && packedRequestedTick == sceneTick && packedResolvedTick == resolvedSceneTick) {
+          entityFieldCache.refreshInterpolated(currentEntityStates, packedInterpolatedSlots, interpolatedPoseSlots);
+        } else {
+          entityFieldCache.build(currentEntityStates);
+        }
+        packedRequestedTick = sceneTick;
+        packedResolvedTick = resolvedSceneTick;
+      } else {
+        entityFieldCache.clear();
+      }
       // DB-4a (2026-12-02): one pose row per dynamic brush model per NEW scene
       // tick, emitted after CA-02c's write-back so it reports the values every
       // consumer sees. Guarded by the switch, a known scene tick and a resolved
@@ -17909,12 +17995,29 @@ bool outlineVertexExtent = false;
         // leaves the caller value untouched on a miss, so `out` is only read
         // when the call returns true.
         const auto resolveLeafCube = [&displayMap](float x, float y, float z,
-            tf2::native::EntityModelDrawInstance& draw) {
+            tf2::native::EntityModelDrawInstance& draw, StaticPropLighting* cached = nullptr) {
           draw.hasLeafCube = false;
           draw.leafCubeIndex = -1;
           draw.leafCubePoint[0] = x;
           draw.leafCubePoint[1] = y;
           draw.leafCubePoint[2] = z;
+          tf2::native::BspLeafAmbientCube cube;
+          if (g_cliLightingPresetDa) {
+            StaticPropLighting current;
+            auto& lighting = cached ? *cached : current;
+            if (!lighting.resolved) {
+              lighting.sunVisible = tf2::native::BspParser::seesSun(displayMap, draw.leafCubePoint);
+              tf2::native::BspParser::leafAmbientAt(displayMap, x, y, z, lighting.cube);
+              lighting.resolved = true;
+            }
+            draw.daSunVisible = lighting.sunVisible;
+            if (lighting.cube.available) {
+              draw.hasLeafCube = true;
+              draw.leafCubeIndex = lighting.cube.leafIndex;
+              std::memcpy(draw.leafCubeColor, lighting.cube.color, sizeof(lighting.cube.color));
+            }
+            return;
+          }
           // A map whose leaf-ambient lump is absent has no leaves to be inside
           // of either, so this answer comes before the leaf lookup rather than
           // being inferred from its failure.
@@ -17927,7 +18030,6 @@ bool outlineVertexExtent = false;
             draw.leafCubeAbsence = tf2::native::EntityLeafCubeAbsence::OutsideLeaf;
             return;
           }
-          tf2::native::BspLeafAmbientCube cube;
           if (!tf2::native::BspParser::leafAmbientAtLeaf(displayMap, leaf, cube)) {
             draw.leafCubeAbsence = tf2::native::EntityLeafCubeAbsence::LeafWithoutCube;
             return;
@@ -19525,6 +19627,12 @@ bool outlineVertexExtent = false;
                 // the twist the owner reported. Guarded so a layer-off run does no
                 // extra work and prints nothing new.
                 if (tf2::native::main_internal::g_cliGestureLayer) {
+                  choice.attackMelee = tf2::native::choosePlayerActionSequence(
+                    binding->anims.sequences.size(), labelAt, frameCountAt,
+                    tf2::native::PlayerActionKind::AttackMelee, usableActionAt, nullptr);
+                  choice.attackMeleeCrouched = tf2::native::choosePlayerActionSequence(
+                    binding->anims.sequences.size(), labelAt, frameCountAt,
+                    tf2::native::PlayerActionKind::AttackMelee, usableActionAt, nullptr, true);
                   choice.attackPrimaryCrouched = tf2::native::choosePlayerActionSequence(
                     binding->anims.sequences.size(), labelAt, frameCountAt,
                     tf2::native::PlayerActionKind::AttackPrimary, usableActionAt,
@@ -19622,8 +19730,8 @@ bool outlineVertexExtent = false;
               // resolved yet -- which is why a standing body stayed at cycle 0.
               const float tickRate = static_cast<float>(g_playback.tickRate);
               const auto animationSlot = static_cast<std::size_t>(instance.entityIndex);
-              const bool usesInterpolatedOrigin = animationSlot < interpolatedOrigin.size()
-                  && interpolatedOrigin[animationSlot] != 0;
+              const bool usesInterpolatedOrigin = animationSlot < interpolatedPoseSlots.size()
+                  && (interpolatedPoseSlots[animationSlot] & kInterpolatedOrigin) != 0;
               // The position sampled at the scene tick and its locomotion clock
               // must advance together, even while other properties use a checkpoint.
               const std::int32_t locomotionTick = usesInterpolatedOrigin ? sceneTick : resolvedSceneTick;
@@ -20325,11 +20433,11 @@ bool outlineVertexExtent = false;
                     && playerEvents != playerAnimationEvents.end()) {
                   const auto eventAfterTick = std::upper_bound(playerEvents->second.begin(),
                     playerEvents->second.end(), resolvedSceneTick,
-                    [](std::int32_t tick, const tf2::native::TempEntityEvent* event) {
+                    [](std::int32_t tick, const tf2::native::PlayerAnimEventSample* event) {
                       return tick < event->tick;
                     });
                   if (eventAfterTick != playerEvents->second.begin()) {
-                    const tf2::native::TempEntityEvent& event = **(eventAfterTick - 1);
+                    const tf2::native::PlayerAnimEventSample& event = **(eventAfterTick - 1);
                     tf2::native::PlayerActionKind action = tf2::native::PlayerActionKind::AttackPrimary;
                     std::int32_t actionSequence = -1;
                     if (event.event == tf2::native::kPlayerAnimEventAttackPrimary) {
@@ -20432,6 +20540,7 @@ bool outlineVertexExtent = false;
                     // Kept outside the braces below because the per-event trace
                     // names the weapon the deployed decision was made from.
                     std::string gestureWeaponClass;
+                    bool gestureMeleeWeapon = false;
                     {
                       const tf2::native::FxPlayer* gesturePlayer = g_gameplayFxReadingValid
                         ? g_gameplayFxReading.player(instance.entityIndex) : nullptr;
@@ -20461,6 +20570,10 @@ bool outlineVertexExtent = false;
                       const bool stanceCrouched = stance == tf2::native::GestureStance::Crouch;
                       std::int32_t sequence = -1;
                       if (activity == tf2::native::GestureActivity::AttackPrimary) {
+                        if (gestureMeleeWeapon) {
+                          sequence = stanceCrouched && choice.attackMeleeCrouched >= 0
+                            ? choice.attackMeleeCrouched : choice.attackMelee;
+                        }
                         // §19.2 (2026-12-08): a zoomed body holding a sniper
                         // rifle plays the DEPLOYED attack clip, not the plain one
                         // ([S] tf_playeranimstate.cpp:920-935). The stance is
@@ -20473,11 +20586,13 @@ bool outlineVertexExtent = false;
                         // clip and the plain pick stays: the same fallback the two
                         // crouched ternaries use, so a table without the family is
                         // unchanged rather than gesture-less.
-                        sequence = gestureContext.deployed()
-                            && choice.attackPrimaryDeployed >= 0
-                          ? choice.attackPrimaryDeployed
-                          : (stanceCrouched && choice.attackPrimaryCrouched >= 0
-                              ? choice.attackPrimaryCrouched : choice.attackPrimary);
+                        if (sequence < 0) {
+                          sequence = gestureContext.deployed()
+                              && choice.attackPrimaryDeployed >= 0
+                            ? choice.attackPrimaryDeployed
+                            : (stanceCrouched && choice.attackPrimaryCrouched >= 0
+                                ? choice.attackPrimaryCrouched : choice.attackPrimary);
+                        }
                       } else if (activity == tf2::native::GestureActivity::Reload) {
                         sequence = stanceCrouched && choice.reloadStartCrouched >= 0
                           ? choice.reloadStartCrouched : choice.reloadStart;
@@ -20555,12 +20670,29 @@ bool outlineVertexExtent = false;
                         < static_cast<std::int32_t>(gestureEvents->second.size())
                         && gestureEvents->second[static_cast<std::size_t>(
                              runtime.gestureEventCursor)]->tick <= resolvedSceneTick) {
-                      const tf2::native::TempEntityEvent& gestureEvent =
+                      const tf2::native::PlayerAnimEventSample& gestureEvent =
                         *gestureEvents->second[static_cast<std::size_t>(
                           runtime.gestureEventCursor)];
                       const tf2::native::GestureIntent gestureIntent =
                         tf2::native::gestureIntentForEvent(
                           static_cast<std::int32_t>(gestureEvent.event), gestureContext);
+                      if (gestureIntent.activity == tf2::native::GestureActivity::AttackPrimary) {
+                        // The weapon attachment path can reject a still-active weapon
+                        // when its model is unavailable, so resolve the class directly.
+                        if (gestureWeaponClass == instance.className) {
+                          gestureWeaponClass = tf2::native::findPlayerWeaponInput(
+                            currentEntityStates, demoNetworkSummary.serverClassSchemas,
+                            instance.entityIndex, demoNetworkSummary.modelPrecache).weaponClassName;
+                        }
+                        constexpr const char* meleeClasses[] = {
+                          "CTFBat", "CTFBat_Fish", "CTFBat_Giftwrap", "CTFBat_Wood", "CTFBonesaw",
+                          "CTFBottle", "CTFBreakableMelee", "CTFBreakableSign", "CTFClub",
+                          "CTFFireAxe", "CTFFists", "CTFKatana", "CTFKnife", "CTFMechanicalArm",
+                          "CTFRobotArm", "CTFShovel", "CTFSlap", "CTFStickBomb", "CTFSword",
+                          "CTFWeaponBaseMelee", "CTFWrench"};
+                        gestureMeleeWeapon = std::find(std::begin(meleeClasses),
+                          std::end(meleeClasses), gestureWeaponClass) != std::end(meleeClasses);
+                      }
                       // §19.2: the clip the event resolved to is held in a
                       // local so the trace can name it. applyGestureEvent takes
                       // the same info either way; nothing about the state machine
@@ -20588,7 +20720,7 @@ bool outlineVertexExtent = false;
                       // body with no fx row prints zoomed=0 weapon=-.
                       traceFmt("anim: gesture-event entity=%u event=%s rule=%s"
                         " zoomed=%d sniper=%d deployed=%d weapon=%s stance=%s"
-                        " seq=%d seqLabel=%s",
+                        " seq=%d seqLabel=%s tick=%d",
                         static_cast<unsigned>(instance.entityIndex),
                         tf2::native::gestureEventName(
                           static_cast<std::int32_t>(gestureEvent.event)),
@@ -20597,7 +20729,8 @@ bool outlineVertexExtent = false;
                         gestureContext.deployed() ? 1 : 0,
                         gestureWeaponClass.empty() ? "-" : gestureWeaponClass.c_str(),
                         tf2::native::gestureStanceName(gestureIntent.stance),
-                        static_cast<int>(gestureClipInfo.sequence), gestureSeqLabel);
+                        static_cast<int>(gestureClipInfo.sequence), gestureSeqLabel,
+                        static_cast<int>(gestureEvent.tick));
                     }
                     // §19.3: hold the windup while the state reports it. The
                     // minigun dispatches ATTACK_PRE once at spin-up start
@@ -21364,6 +21497,7 @@ bool outlineVertexExtent = false;
                     // exactly this point above.
                     attachDraw.leafCubeAbsence = draw.leafCubeAbsence;
                     attachDraw.hasLeafCube = draw.hasLeafCube;
+                    attachDraw.daSunVisible = draw.daSunVisible;
                     attachDraw.leafCubeIndex = draw.leafCubeIndex;
                     // The point travels with the cube: the weapon is lit where
                     // the body stands, and a reader comparing the two trace
@@ -21639,7 +21773,8 @@ bool outlineVertexExtent = false;
           // stands, so this is the one site where the cube is most likely to
           // differ from the global one -- a crate in a doorway is in a
           // different leaf from the wall beside it.
-          resolveLeafCube(draw.origin[0], draw.origin[1], draw.origin[2], draw);
+          resolveLeafCube(draw.origin[0], draw.origin[1], draw.origin[2], draw,
+            g_cliLightingPresetDa ? &staticPropLighting[index] : nullptr);
           draws.push_back(std::move(draw));
           ++staticPropDrawn;
           if (skybox) ++skyPropsSubmitted;
@@ -23188,7 +23323,7 @@ bool outlineVertexExtent = false;
       }
       renderer.setCpuParticleTimeline(demoNetworkSummary.projectileTimeline, sceneTick);
       // ---- P4: the gameplay-effects draw list ----------------------------------
-      if (tf2::native::main_internal::g_cliGameplayFx) {
+      if (tf2::native::main_internal::g_cliGameplayFx || (interactivePlayback && sceneTickKnown)) {
         const unsigned fxParts = tf2::native::main_internal::g_cliGameplayFxParts;
         tf2::native::FxBuildOptions fxOptions;
         fxOptions.beam = (fxParts & tf2::native::main_internal::kGameplayFxPartBeam) != 0u;
@@ -23196,8 +23331,29 @@ bool outlineVertexExtent = false;
         fxOptions.kritz = (fxParts & tf2::native::main_internal::kGameplayFxPartKritz) != 0u;
         fxOptions.uberAura = (fxParts & tf2::native::main_internal::kGameplayFxPartUber) != 0u;
         tf2::native::GameplayFxDrawList fxList;
-        if (g_gameplayFxReadingValid && sceneTickKnown) {
+        if (tf2::native::main_internal::g_cliGameplayFx && g_gameplayFxReadingValid && sceneTickKnown) {
           fxList = tf2::native::buildGameplayFxDrawList(g_gameplayFxReading, sceneTick, fxOptions);
+        }
+        if (interactivePlayback && sceneTickKnown) {
+          const int trailTicks = tf2::native::trajectoryLingerTicks(280, g_playback.tickRate);
+          for (const auto& row : tf2::native::queryProjectileTracksInRange(
+                demoNetworkSummary, sceneTick - trailTicks, sceneTick)) {
+            if (row.classId < 0 || (row.tick % 3) != 0
+                || static_cast<std::size_t>(row.classId) >= demoNetworkSummary.serverClassSchemas.size()) continue;
+            const auto& projectileClass = demoNetworkSummary.serverClassSchemas[row.classId].name;
+            if (projectileClass != "CTFProjectile_Rocket"
+                && projectileClass != "CTFProjectile_SentryRocket") continue;
+            const float age = static_cast<float>(sceneTick - row.tick) / std::max(1, trailTicks);
+            tf2::native::FxSprite smoke;
+            std::copy_n(row.origin, 3, smoke.center);
+            smoke.radius = 6.0f + 14.0f * age;
+            smoke.color[0] = 0.76f;
+            smoke.color[1] = 0.73f;
+            smoke.color[2] = 0.70f;
+            smoke.color[3] = 0.32f * (1.0f - age);
+            smoke.blend = tf2::native::FxBlend::Alpha;
+            fxList.sprites.push_back(smoke);
+          }
         }
         char fxLine[256];
         std::snprintf(fxLine, sizeof(fxLine),
@@ -23251,6 +23407,8 @@ bool outlineVertexExtent = false;
         // is a reading even when the pass then draws nothing.
         hudTrajectoryPoints = track.size();
         renderer.setProjectileTrackPoints(track, sceneTick);
+      } else {
+        renderer.setProjectileTrackPoints({}, sceneTick);
       }
       hudTrajectoryVertices = renderer.projectileTrackVertexCount();
       // A15: hitscan bullet tracers, fed from the decoded CTEFireBullets events
@@ -23283,7 +23441,7 @@ bool outlineVertexExtent = false;
             if (lhs.distSq != rhs.distSq) return lhs.distSq < rhs.distSq;
             return lhs.ownerEntity < rhs.ownerEntity;
           });
-        std::vector<AttachCandidateRequest> dedupedAttachQueue;
+        dedupedAttachQueue.clear();
         dedupedAttachQueue.reserve(pendingSceneAttach.size());
         std::unordered_set<std::string> seenAttachKeys;
         for (auto& cand : pendingSceneAttach) {
@@ -23327,6 +23485,7 @@ bool outlineVertexExtent = false;
           }
         }
       }
+      packedInterpolatedSlots = std::move(interpolatedPoseSlots);
       lastSceneTick = g_playback.tick;
       if (g_perfScene.active) {
         const auto& gpuStats = renderer.frameTimingStats();
@@ -23711,7 +23870,8 @@ bool outlineVertexExtent = false;
     std::int32_t sniperZoomedBody = -1;
     const bool sniperZoomed = spectateZoomedBody(sniperZoomedBody, demoNetworkSummary,
       spectateSceneTick);
-    renderer.setSniperZoomed(sniperZoomed);
+    const bool overviewOpen = tf2::native::mapOverviewOpen();
+    renderer.setSniperZoomed(sniperZoomed && !overviewOpen);
     RECT hudViewport{};
     if (g_d2dShellMode && !windowFullscreen()
         && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
@@ -23745,7 +23905,7 @@ bool outlineVertexExtent = false;
     hudSetCrosshairViewport(crosshairViewport);
     hudSetCrosshairActive(!sniperZoomed && g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
       && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson && !hudOffCli
-      && !shellFsHudHidden && !g_workspaceDeathCamera.valid,
+      && !shellFsHudHidden && !g_workspaceDeathCamera.valid && !overviewOpen,
       window);
     if (!interactivePlayback || elapsed >= targetFrameSeconds) {
       hudSetBroadcastViewport(hudViewport);
@@ -23758,7 +23918,8 @@ bool outlineVertexExtent = false;
         g_spectateLastTarget, g_spectateLastTransitioning, g_spectateLastProgress,
         g_spectateManualTarget, g_spectateShowCorpses,
         minimapPoseValid, minimapPoseMap, minimapPoseEyeX, minimapPoseEyeY,
-        minimapPoseYaw, refreshWindowTitle, titleUpdateCalls, hudMinimapCli,
+        minimapPoseYaw, refreshWindowTitle, titleUpdateCalls, hudMinimapCli
+          || (windowFullscreen() && tf2::native::fullscreenMinimapEnabled()),
         g_d2dShellMode ? g_d2dBroadcastEnabled : hudBroadcastCli,
         g_gameplayFxReading, g_gameplayFxReadingValid,
         g_cliHudTimelineEntity};
@@ -23957,11 +24118,10 @@ bool outlineVertexExtent = false;
           : g_workspaceDeathCamera.valid || watched <= 0 ? -1 : watched,
         g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook ? 0
           : (std::max)(-1, g_pane1Director.targetIndex()));
-      if (interactivePlayback) {
+      if (interactivePlayback || overviewOpen) {
         const bool workspaceVisible = !g_d2dShellMode || windowFullscreen()
           || g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace;
-        renderer.setMapOverviewBlurOpen(g_playback.enabled && workspaceVisible
-          && tf2::native::mapOverviewOpen());
+        renderer.setMapOverviewBlurOpen(g_playback.enabled && workspaceVisible && overviewOpen);
       }
       const bool drewFrame = g_renderer && (g_paneSplit
         ? renderer.drawSplit(clearR, clearG, clearB, sceneViewport, g_workspaceSplitFraction)
@@ -23988,6 +24148,10 @@ bool outlineVertexExtent = false;
             static_cast<unsigned long long>(renderedFrames), static_cast<int>(g_playback.tick),
             drawTiming.drawD3dMs, drawTiming.drawD2dMs, drawTiming.drawPresentMs,
             drawTiming.drawCaptureMs, drawTiming.drawTotalMs);
+          if (drawTiming.gpuDrawFrame != 0) {
+            traceFmt("perf: gpuDraw submittedFrame=%llu sceneGpuMs=%.3f",
+              static_cast<unsigned long long>(drawTiming.gpuDrawFrame), drawTiming.gpuDrawMs);
+          }
           if (!g_perfMilestones.firstFrameDone) {
             g_perfMilestones.firstFrameDone = true;
             traceFmt("perf: firstFrame frame=%llu tick=%d sceneTick=%d drawable=%d sinceLaunchMs=%.1f sincePrepMs=%.1f",

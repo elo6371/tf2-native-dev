@@ -41,17 +41,22 @@ bool Renderer::uploadWorldAuxTextures(const std::vector<std::uint8_t>& bumpRgba,
   return true;
 }
 
-bool Renderer::uploadWorldLightmap(const std::vector<std::uint8_t>& rgba, UINT width, UINT height) {
+bool Renderer::uploadWorldLightmap(const std::vector<std::uint8_t>& rgba, UINT width, UINT height,
+    bool linearFloat) {
   worldLightmapTexture_.reset();
+  worldLightmapLinearFloat_ = false;
   worldCubemapTexture_.Reset();
   worldCubemapView_.Reset();
   worldCubemapSize_ = 0;
   if (rgba.empty() || width == 0 || height == 0) return true;
   std::string error;
-  if (!worldLightmapTexture_.create(device_.Get(), rgba, width, height, &error)) {
+  const auto format = linearFloat ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+  const auto maxBytes = (linearFloat ? 128ull : 64ull) * 1024ull * 1024ull;
+  if (!worldLightmapTexture_.create(device_.Get(), rgba, width, height, &error, maxBytes, format)) {
     if (!error.empty()) OutputDebugStringA(("Lightmap Texture2D upload failed: " + error + "\n").c_str());
     return false;
   }
+  worldLightmapLinearFloat_ = linearFloat;
   return true;
 }
 

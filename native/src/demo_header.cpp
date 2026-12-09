@@ -301,7 +301,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   // sets enabled/maxSamples/minTickStride expects to keep them across this reset; a
   // dropped `enabled` would report zero rows on the run that asked for them.
   const EntityTransformLimits entityTransformLimits = summary.entityTransformLimits;
-  const bool archiveOnDisk = summary.entityHistoryLimits.archiveOnDisk;
+  const EntityHistoryLimits entityHistoryLimits = summary.entityHistoryLimits;
   // D84-3/X1: same rule, same reason, for the travelled-distance retention. A caller that
   // arms `enabled`/`maxSamples`/`maxStrideUnits` expects to keep them across this reset; a
   // dropped `enabled` would report zero rows on the run that asked for them, which reads
@@ -335,7 +335,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   summary.captureViewModelSequences = captureViewModelSequences;
   summary.cameraTrackLimits = cameraTrackLimits;
   summary.entityTransformLimits = entityTransformLimits;
-  summary.entityHistoryLimits.archiveOnDisk = archiveOnDisk;
+  summary.entityHistoryLimits = entityHistoryLimits;
   summary.travelledTrackLimits = travelledTrackLimits;
   summary.entityDormantEnabled = entityDormantEnabled;
   summary.entityDormantSuppressed = entityDormantSuppressed;
@@ -353,7 +353,14 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
   std::uint64_t fileCursor = 0;
   const auto seekTo = [&](std::uint64_t offset) -> bool {
     if (fileCursor == offset) return true;
-    file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+    if (offset > fileCursor && offset - fileCursor <= 16u) {
+      // Skip the command prefix without invalidating the sequential read buffer.
+      const auto skip = static_cast<std::streamsize>(offset - fileCursor);
+      file.ignore(skip);
+      if (file.gcount() != skip) return false;
+    } else {
+      file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+    }
     if (!file) return false;
     fileCursor = offset;
     return true;
@@ -524,6 +531,7 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
       }
     }
   }
+  const auto postStart = prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   // T63-F1: a playback tick whose packet was dropped still renders. Its row
   // holds the tick of the last recorded packet at or before it -- the same
   // at-or-before rule the entity query uses. That is a hold, not an invented
@@ -610,13 +618,15 @@ bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& i
     }
   }
   if (prof) {
+    g_scanBreakdown.postMs = std::chrono::duration<double, std::milli>(
+      std::chrono::steady_clock::now() - postStart).count();
     std::fprintf(stderr,
       "scan-profile: packets=%zu flushes=%zu diskWrites=%zu io=%.1f stream=%.1f "
-      "packetEnt=%.1f gameEvent=%.1f tempEnt=%.1f otherMsg=%.1f auditEnd=%.1f\n",
+      "packetEnt=%.1f gameEvent=%.1f tempEnt=%.1f otherMsg=%.1f auditEnd=%.1f post=%.1f\n",
       summary.packetsScanned, summary.entityHistoryFlushes, summary.entityArchiveDiskWrites,
       g_scanBreakdown.ioMs, g_scanBreakdown.streamMs, g_scanBreakdown.packetEntMs,
       g_scanBreakdown.gameEventMs, g_scanBreakdown.tempEntMs, g_scanBreakdown.otherMsgMs,
-      g_scanBreakdown.auditEndMs);
+      g_scanBreakdown.auditEndMs, g_scanBreakdown.postMs);
     demoEntityPrintScanProfile();
   }
   return summary.packetsScanned > 0 && (!progress || progress(100));

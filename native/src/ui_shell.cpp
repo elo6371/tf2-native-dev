@@ -1286,42 +1286,36 @@ UiShellFullscreenBarLayout layoutUiShellFullscreenBar(int clientW, int clientH) 
   if (clientW < 320 || clientH < 240) return layout;
 
   const double scale = (std::clamp)(static_cast<double>(clientH) / 1080.0, 0.6667, 1.0);
-  const int barH = static_cast<int>(std::lround(96.0 * scale));
-  const int padX = static_cast<int>(std::lround(24.0 * scale));
-  const int trackH = (std::max)(8, static_cast<int>(std::lround(12.0 * scale)));
-  const int trackYOffset = static_cast<int>(std::lround(14.0 * scale));
-  const int rowGap = static_cast<int>(std::lround(10.0 * scale));
-
+  const int barH = static_cast<int>(std::lround(48.0 * scale));
+  const int pad = static_cast<int>(std::lround(10.0 * scale));
+  const int barW = (std::min)(clientW - 2 * pad, static_cast<int>(std::lround(770.0 * scale)));
   layout.valid = true;
-  layout.barX = 0;
-  layout.barY = clientH - barH;
-  layout.barW = clientW;
+  layout.barX = (clientW - barW) / 2;
+  layout.barY = clientH - static_cast<int>(std::lround(166.0 * scale));
+  layout.barW = barW;
   layout.barH = barH;
-  layout.trackX = padX;
-  layout.trackY = layout.barY + trackYOffset;
-  layout.trackW = (std::max)(120, clientW - 2 * padX);
-  layout.trackH = trackH;
+  layout.trackX = (std::min)(clientW / 3, static_cast<int>(std::lround(148.0 * scale)));
+  layout.trackH = (std::max)(14, static_cast<int>(std::lround(24.0 * scale)));
+  layout.trackY = clientH - layout.trackH;
+  layout.trackW = clientW - layout.trackX - pad;
 
-  const int btnY = layout.trackY + layout.trackH + rowGap;
-  const int btnH = (std::max)(22, barH - (btnY - layout.barY) - static_cast<int>(std::lround(8.0 * scale)));
-  const int btnGap = static_cast<int>(std::lround(8.0 * scale));
-  const int btnW = (std::max)(42, static_cast<int>(std::lround(52.0 * scale)));
-  const int playBtnW = (std::max)(52, static_cast<int>(std::lround(64.0 * scale)));
-
-  int cursorX = padX;
-  layout.buttons.push_back({UiShellFullscreenHitKind::StepBack, cursorX, btnY, btnW, btnH, "-1s"});
-  cursorX += btnW + btnGap;
-  layout.buttons.push_back({UiShellFullscreenHitKind::PlayPause, cursorX, btnY, playBtnW, btnH, "Play"});
-  cursorX += playBtnW + btnGap;
-  layout.buttons.push_back({UiShellFullscreenHitKind::StepForward, cursorX, btnY, btnW, btnH, "+1s"});
-  cursorX += btnW + btnGap;
-  layout.buttons.push_back({UiShellFullscreenHitKind::Slower, cursorX, btnY, btnW, btnH, "-0.5x"});
-  cursorX += btnW + btnGap;
-  layout.buttons.push_back({UiShellFullscreenHitKind::Faster, cursorX, btnY, btnW, btnH, "+0.5x"});
-
-  const int exitW = (std::max)(96, static_cast<int>(std::lround(136.0 * scale)));
-  const int exitX = (std::max)(cursorX + btnGap, clientW - padX - exitW);
-  layout.buttons.push_back({UiShellFullscreenHitKind::ExitFullscreen, exitX, btnY, exitW, btnH,
+  const int btnY = layout.barY + pad;
+  const int btnH = barH - 2 * pad;
+  const int gap = (std::max)(3, barW / 120);
+  const int btnW = (std::min)(barW / 9, static_cast<int>(std::lround(57.0 * scale)));
+  int x = layout.barX + pad;
+  for (const auto& [kind, label] : {
+      std::pair{UiShellFullscreenHitKind::StepBack, "< tick"},
+      std::pair{UiShellFullscreenHitKind::PlayPause, "▶"},
+      std::pair{UiShellFullscreenHitKind::StepForward, "tick >"},
+      std::pair{UiShellFullscreenHitKind::Slower, "- x"},
+      std::pair{UiShellFullscreenHitKind::Faster, "+ x"}}) {
+    layout.buttons.push_back({kind, x, btnY, btnW, btnH, label});
+    x += btnW + gap;
+  }
+  const int exitW = barW / 7;
+  layout.buttons.push_back({UiShellFullscreenHitKind::ExitFullscreen,
+    layout.barX + barW - pad - exitW, btnY, exitW, btnH,
     uiTextUtf8(UiTextId::OverlayExitFullscreen)});
   return layout;
 }
@@ -1388,6 +1382,89 @@ void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
   draw(viewport.left + width * 0.5f, viewport.top + height * 0.58f,
     std::clamp(height * 0.032f, 15.0f, 32.0f), observedName,
     UiShellOverlayAlign::Center, width * 0.45f);
+}
+
+void appendUiShellFullscreenVitals(std::vector<UiShellOverlayShape>& shapes,
+    const UiShellFullscreenBarLayout& bar, const PlaybackHudState& vitals,
+    const std::string& name, const std::string& details) {
+  if (!bar.valid || (name.empty() && !vitals.healthKnown && !vitals.clipKnown
+      && !vitals.reserveAmmoKnown)) return;
+  const float scale = bar.barH / 48.0f;
+  const float w = (std::min)(390.0f * scale, static_cast<float>(bar.barW));
+  const float h = 62.0f * scale;
+  const float x = bar.barX + (bar.barW - w) * 0.5f;
+  const float y = bar.barY + bar.barH + 7.0f * scale;
+  const float pad = 12.0f * scale;
+  pushOverlayRect(shapes, x, y, w, h, 0.12f, 0.10f, 0.09f, 0.90f);
+  float r = 0.78f, g = 0.42f, b = 0.24f;
+  if (vitals.teamKnown) teamRgb(vitals.team, r, g, b);
+  pushOverlayRect(shapes, x, y + h - 2.0f, w, 2.0f, r, g, b, 1.0f);
+  for (const float fraction : {0.44f, 0.73f}) {
+    pushOverlayRect(shapes, x + w * fraction, y, 1.0f, h - 2.0f,
+      0.48f, 0.42f, 0.36f, 0.65f);
+  }
+  const auto label = [&](float left, float top, float size, const std::string& value,
+      float available, UiShellOverlayAlign align = UiShellOverlayAlign::Left) {
+    pushOverlayText(shapes, left, y + top * scale, size * scale, value,
+      0.95f, 0.91f, 0.82f, 1.0f, align, available, UiShellOverlayFont::UiBold);
+  };
+  label(x + pad, 10.0f, 21.0f, name, w * 0.44f - 2 * pad);
+  label(x + pad, 36.0f, 13.0f, details, w * 0.44f - 2 * pad);
+  if (vitals.healthKnown) {
+    label(x + w * 0.585f, 17.0f, 28.0f, std::to_string(vitals.health),
+      w * 0.27f, UiShellOverlayAlign::Center);
+  }
+  const bool clip = vitals.clipKnown && vitals.clip >= 0;
+  const bool reserve = vitals.reserveAmmoKnown && vitals.reserveAmmo >= 0;
+  if (clip || reserve) {
+    const auto ammo = clip ? std::to_string(vitals.clip) : std::to_string(vitals.reserveAmmo);
+    label(x + w * (clip && reserve ? 0.82f : 0.865f), 17.0f, 27.0f, ammo,
+      w * 0.17f, UiShellOverlayAlign::Center);
+    if (clip && reserve) label(x + w * 0.88f, 26.0f, 13.0f,
+      "/ " + std::to_string(vitals.reserveAmmo), w * 0.12f);
+  }
+}
+
+void appendUiShellControlPoints(std::vector<UiShellOverlayShape>& shapes,
+    const std::vector<UiShellControlPoint>& points, int width, int height, float bottom) {
+  const double scale = std::clamp(static_cast<double>(height) / 1080.0, 0.6667, 1.0);
+  const float margin = static_cast<float>(std::lround(16.0 * scale));
+  if (!points.empty()) {
+    const float side = std::round(48.0f * static_cast<float>(scale));
+    const float gap = side * 0.26f;
+    const float rowW = (side + gap) * static_cast<float>(points.size()) - gap;
+    float x = (static_cast<float>(width) - rowW) * 0.5f;
+    const float y = bottom - side - margin * 0.5f;
+    for (const auto& point : points) {
+      const int team = point.team;
+      float r = 0.27f, g = 0.29f, b = 0.31f;
+      if (team == 2 || team == 3) teamRgb(team, r, g, b);
+      pushOverlayRect(shapes, x, y, side, side, 0, 0, 0, 0.65f);
+      pushOverlayRect(shapes, x + 1, y + 1, side - 2, side - 2, 1, 1, 1, 0.74f);
+      pushOverlayRect(shapes, x + 2, y + 2, side - 4, side - 4, r, g, b, 0.93f);
+      if (!point.locked && (point.cappingTeam == 2 || point.cappingTeam == 3)) {
+        float capR = 0, capG = 0, capB = 0;
+        teamRgb(point.cappingTeam, capR, capG, capB);
+        const float fill = (side - 4) * std::clamp(point.progress, 0.0f, 1.0f);
+        if (fill > 0) {
+          pushOverlayRect(shapes, x + 2, y + side - 2 - fill, side - 4, fill,
+            capR, capG, capB, 0.96f);
+        }
+      }
+      if (point.locked) {
+        const float lockX = x + side * 0.34f;
+        const float lockY = y + side * 0.32f;
+        const float lockW = side * 0.32f;
+        pushOverlayRect(shapes, lockX + lockW * 0.18f, lockY, lockW * 0.64f,
+          lockW * 0.6f, 0.92f, 0.87f, 0.72f, 1);
+        pushOverlayRect(shapes, lockX + lockW * 0.36f, lockY + lockW * 0.16f,
+          lockW * 0.28f, lockW * 0.43f, r, g, b, 1);
+        pushOverlayRect(shapes, lockX, lockY + lockW * 0.55f, lockW,
+          lockW * 0.58f, 0.92f, 0.87f, 0.72f, 1);
+      }
+      x += side + gap;
+    }
+  }
 }
 
 UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
@@ -1482,45 +1559,20 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     }
   }
 
-  if (!input.controlPoints.empty()) {
-    const float side = std::round(48.0f * static_cast<float>(scale));
-    const float gap = side * 0.26f;
-    const float rowW = (side + gap) * static_cast<float>(input.controlPoints.size()) - gap;
-    const float bottom = draw.barAlpha > 0.01f && draw.barLayout.valid
-      ? static_cast<float>(draw.barLayout.barY) : static_cast<float>(input.clientH);
-    float x = (static_cast<float>(input.clientW) - rowW) * 0.5f;
-    const float y = bottom - side - margin * 0.5f;
-    for (const auto& point : input.controlPoints) {
-      const int team = point.team;
-      float r = 0.27f, g = 0.29f, b = 0.31f;
-      if (team == 2 || team == 3) teamRgb(team, r, g, b);
-      pushOverlayRect(draw.shapes, x, y, side, side, 0, 0, 0, 0.65f);
-      pushOverlayRect(draw.shapes, x + 1, y + 1, side - 2, side - 2, 1, 1, 1, 0.74f);
-      pushOverlayRect(draw.shapes, x + 2, y + 2, side - 4, side - 4, r, g, b, 0.93f);
-      if (point.locked) {
-        const float lockX = x + side * 0.34f;
-        const float lockY = y + side * 0.32f;
-        const float lockW = side * 0.32f;
-        pushOverlayRect(draw.shapes, lockX + lockW * 0.18f, lockY, lockW * 0.64f,
-          lockW * 0.6f, 0.92f, 0.87f, 0.72f, 1);
-        pushOverlayRect(draw.shapes, lockX + lockW * 0.36f, lockY + lockW * 0.16f,
-          lockW * 0.28f, lockW * 0.43f, r, g, b, 1);
-        pushOverlayRect(draw.shapes, lockX, lockY + lockW * 0.55f, lockW,
-          lockW * 0.58f, 0.92f, 0.87f, 0.72f, 1);
-      }
-      x += side + gap;
-    }
-  }
+  const float objectiveBottom = static_cast<float>(138.0 * scale);
+  appendUiShellControlPoints(draw.shapes, input.controlPoints, input.clientW, input.clientH,
+    objectiveBottom);
 
-  // 4. Bottom fullscreen D3D playback bar (auto-fades after 2s idle).
-  if (draw.barLayout.valid && draw.barAlpha > 0.01f) {
-    const float a = draw.barAlpha;
-    const UiShellFullscreenBarLayout& bar = draw.barLayout;
-    pushOverlayRect(draw.shapes, static_cast<float>(bar.barX), static_cast<float>(bar.barY),
-      static_cast<float>(bar.barW), static_cast<float>(bar.barH), 0.045f, 0.055f, 0.075f, 0.84f * a);
-    pushOverlayRect(draw.shapes, static_cast<float>(bar.barX), static_cast<float>(bar.barY),
-      static_cast<float>(bar.barW), 1.0f, 0.35f, 0.40f, 0.48f, 0.65f * a);
-
+  if (draw.barLayout.valid) {
+    const auto& bar = draw.barLayout;
+    constexpr float a = 1.0f;
+    pushOverlayRect(draw.shapes, 0, static_cast<float>(bar.trackY),
+      static_cast<float>(input.clientW), static_cast<float>(bar.trackH),
+      0.10f, 0.09f, 0.08f, 0.92f);
+    pushOverlayText(draw.shapes, 10.0f, static_cast<float>(bar.trackY) + 2.0f,
+      static_cast<float>(bar.trackH) - 4.0f, input.killCountLabel,
+      0.95f, 0.90f, 0.82f, a, UiShellOverlayAlign::Left,
+      static_cast<float>(bar.trackX) - 14.0f, UiShellOverlayFont::UiSemiBold);
     // Track background + progress fill.
     pushOverlayRect(draw.shapes, static_cast<float>(bar.trackX), static_cast<float>(bar.trackY),
       static_cast<float>(bar.trackW), static_cast<float>(bar.trackH), 0.16f, 0.18f, 0.22f, 0.92f * a);
@@ -1536,16 +1588,12 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     if (input.markers && bar.trackW > 0) {
       const int right = bar.trackX + bar.trackW;
       for (const auto& mark : input.markers->marks) {
+        if (mark.kind != UiShellTimelineMarkKind::Kill) continue;
         const int mx = computeUiShellMarkerX(mark.playbackTick, input.markers->totalPlaybackTicks,
           bar.trackX, right);
         float mr = 0.85f, mg = 0.85f, mb = 0.80f;
-        if (mark.kind == UiShellTimelineMarkKind::Bookmark) {
-          mr = 0.96f; mg = 0.65f; mb = 0.15f;
-        } else {
-          teamRgb(mark.team, mr, mg, mb);
-        }
-        const float mw = (mark.kind == UiShellTimelineMarkKind::Uber) ? 3.0f
-          : ((mark.kind == UiShellTimelineMarkKind::Bookmark) ? 3.0f : 2.0f);
+        teamRgb(mark.team, mr, mg, mb);
+        const float mw = 2.0f;
         pushOverlayRect(draw.shapes, static_cast<float>(mx) - mw * 0.5f,
           static_cast<float>(bar.trackY) - 2.0f, mw, static_cast<float>(bar.trackH) + 4.0f,
           mr, mg, mb, 0.92f * a);
@@ -1557,10 +1605,21 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     pushOverlayRect(draw.shapes, thumbX - 2.0f, static_cast<float>(bar.trackY) - 3.0f,
       4.0f, static_cast<float>(bar.trackH) + 6.0f, 0.98f, 0.98f, 0.98f, a);
 
+  }
+
+  // 4. Bottom fullscreen D3D playback bar (auto-fades after 2s idle).
+  if (draw.barLayout.valid && draw.barAlpha > 0.01f) {
+    const float a = draw.barAlpha;
+    const UiShellFullscreenBarLayout& bar = draw.barLayout;
+    pushOverlayRect(draw.shapes, static_cast<float>(bar.barX), static_cast<float>(bar.barY),
+      static_cast<float>(bar.barW), static_cast<float>(bar.barH), 0.12f, 0.10f, 0.09f, 0.91f * a);
+    pushOverlayRect(draw.shapes, static_cast<float>(bar.barX), static_cast<float>(bar.barY),
+      static_cast<float>(bar.barW), 1.0f, 0.35f, 0.40f, 0.48f, 0.65f * a);
+
     // Transport buttons.
     const float btnFont = static_cast<float>(std::lround(13.0 * scale));
-    int statusLeftX = bar.trackX;
-    int statusRightX = bar.trackX + bar.trackW;
+    int statusLeftX = bar.barX;
+    int statusRightX = bar.barX + bar.barW;
     for (const auto& btn : bar.buttons) {
       const bool isExit = btn.kind == UiShellFullscreenHitKind::ExitFullscreen;
       if (isExit) {
@@ -1568,12 +1627,15 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
       } else {
         statusLeftX = (std::max)(statusLeftX, btn.x + btn.w + 14);
       }
-      const std::string caption = (btn.kind == UiShellFullscreenHitKind::PlayPause)
-        ? (input.playing ? "||" : ">")
+      const bool isPlayback = btn.kind == UiShellFullscreenHitKind::PlayPause;
+      const std::string caption = isPlayback
+        ? (input.playing ? "Ⅱ" : "▶")
         : btn.label;
       pushOverlayRect(draw.shapes, static_cast<float>(btn.x), static_cast<float>(btn.y),
         static_cast<float>(btn.w), static_cast<float>(btn.h),
-        isExit ? 0.22f : 0.14f, isExit ? 0.26f : 0.17f, isExit ? 0.34f : 0.22f, 0.90f * a);
+        isPlayback ? 0.81f : 0.22f,
+        isPlayback ? 0.42f : 0.18f,
+        isPlayback ? 0.20f : 0.15f, 0.93f * a);
       pushOverlayText(draw.shapes, static_cast<float>(btn.x) + static_cast<float>(btn.w) * 0.5f,
         static_cast<float>(btn.y) + (static_cast<float>(btn.h) - btnFont) * 0.5f,
         btnFont, caption, 0.94f, 0.95f, 0.97f, a, UiShellOverlayAlign::Center,
@@ -1585,9 +1647,8 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
       const double curSec = static_cast<double>((std::max)(0, input.playbackTick)) / rate;
       const double totSec = static_cast<double>((std::max)(0, input.totalPlaybackTicks)) / rate;
       char info[96]{};
-      std::snprintf(info, sizeof(info), "%s / %s  |  Tick %d/%d  |  %.2fx",
+      std::snprintf(info, sizeof(info), "%s / %s   %.2fx",
         formatTimeMmSs(curSec).c_str(), formatTimeMmSs(totSec).c_str(),
-        static_cast<int>(input.playbackTick), static_cast<int>(input.totalPlaybackTicks),
         input.speed);
       const float infoY = bar.buttons.empty()
         ? static_cast<float>(bar.trackY + bar.trackH + 10)

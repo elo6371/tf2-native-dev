@@ -121,6 +121,24 @@ bool runSelfTest() {
     if (!applied.hasOrigin || applied.origin[0] != 150.0f || applied.origin[2] != 48.0f) return false;
     if (!applied.hasAngles || applied.angles[0] != 11.0f || applied.angles[1] != 26.0f) return false;
 
+    std::vector<tf2::native::EntityState> states{pose};
+    tf2::native::EntityFieldCache reused;
+    tf2::native::EntityFieldCache rebuilt;
+    reused.build(states);
+    const std::vector<std::uint8_t> unmodified{0};
+    const std::vector<std::uint8_t> interpolated{1};
+    const float anglesOnly[3] = {17.0f, 42.0f, 0.0f};
+    tf2::native::applyInterpolatedPose(states[0], nullptr, false, anglesOnly, true);
+    reused.refreshInterpolated(states, unmodified, interpolated);
+    rebuilt.build(states);
+    if (reused.transform(0).angles[1] != rebuilt.transform(0).angles[1]
+        || rebuilt.transform(0).angles[1] != 42.0f) return false;
+    states[0] = pose;
+    reused.refreshInterpolated(states, interpolated, unmodified);
+    rebuilt.build(states);
+    if (reused.transform(0).angles[1] != rebuilt.transform(0).angles[1]
+        || rebuilt.transform(0).angles[1] != 26.0f) return false;
+
     // A Vector origin carries its own z; no sibling is created.
     tf2::native::EntityState vectorPose;
     tf2::native::EntityPropertyValue vectorOrigin;

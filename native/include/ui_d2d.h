@@ -365,6 +365,7 @@ struct WorkspaceLayout {
   UiRectF reviewButton;
   UiRectF transport;
   UiRectF playButton;
+  UiRectF tickButtons[2]{};
   UiRectF broadcastButton;
   UiRectF transportTime;
   UiRectF mapButton;
@@ -377,6 +378,8 @@ struct WorkspaceLayout {
   UiRectF speedSlowerButton;
   UiRectF speedReadout;
   UiRectF speedFasterButton;
+  UiRectF speedPresetButtons[5]{};
+  UiRectF volumeSlider;
   UiRectF volumeButtons[3]{};
   UiRectF cameraButtons[3]{};
   UiRectF outlineButton;
@@ -459,6 +462,8 @@ struct D2dWorkspaceModel {
   float splitFraction = 0.5f;
   bool tracksVisible = false;
   TimelineHudStrip strip;  // composed in CLIENT pixels, placed inside layout.strip
+  std::vector<std::pair<float, int>> killTicks;
+  std::vector<float> turnPeaks;
   TimelineReviewOverlay review;  // placed in layout.reviewBar when the banner draws
   std::vector<D2dPlayerRow> players;
   std::vector<TimelineHudAnomaly> visibleAnomalies;
@@ -483,7 +488,7 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
 // The player rows rectangles, top to bottom in player order. Drawing and hit
 // testing both call this, so a click lands on the row the pixels show.
 std::vector<UiRectF> workspacePlayerRows(const WorkspaceLayout& layout,
-    std::size_t playerCount);
+    const std::vector<D2dPlayerRow>& players);
 
 enum class D2dWorkspaceHitKind {
   None = 0,
@@ -604,7 +609,8 @@ struct D2dRuntimeCallbacks {
   void (*toggleMap)(void* user) = nullptr;
   void (*toggleSplit)(void* user) = nullptr;
   void (*openWorkspaceSettings)(void* user, HWND window) = nullptr;
-  void (*toggleDamageMode)(void* user) = nullptr;
+  bool (*isMatchStatsKey)(void* user, WPARAM key) = nullptr;
+  void (*openWorkspaceDisplay)(void* user, HWND window) = nullptr;
   void (*activateAnomaly)(void* user, int index) = nullptr;
 };
 
@@ -645,6 +651,7 @@ public:
   float workspacePlayerPanelWidth() const;
   // Task B: true while the launcher overlay is showing the match table.
   bool matchStatsOpen() const;
+  bool toggleMatchStats(HWND owner);
 
 private:
   struct Impl;

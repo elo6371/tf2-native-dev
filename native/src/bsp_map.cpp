@@ -1,6 +1,9 @@
 #include "bsp_map.h"
+#include "collision_world.h"
 #include "source_flags.h"
 #include "LzmaDec.h"
+
+#include <DirectXPackedVector.h>
 
 #include <algorithm>
 #include <array>
@@ -282,10 +285,11 @@ std::uint8_t encodeSourceLightmapChannel(float linearVal) {
   const float encoded = std::pow(scaled, 1.0f / 2.2f);
   return static_cast<std::uint8_t>(std::lround(encoded * 255.0f));
 }
-void writeLuxel(std::uint8_t* dest, const std::uint8_t* sample, std::uint64_t& toneSum,
-    std::size_t& toneCount, bool gammaLightmapEncode) {
+double writeLuxel(std::uint8_t* dest, const std::uint8_t* sample, std::uint64_t& toneSum,
+    std::size_t& toneCount, bool gammaLightmapEncode, bool linearFloatLightmap) {
   float linear[3];
   decodeColorRgbExp32(sample, linear);
+  unsigned displaySum = 0;
   for (int channel = 0; channel < 3; ++channel) {
     const float decoded = linear[channel];
     // The tone counters keep reading the LINEAR luxel in both arms: they feed
@@ -295,11 +299,21 @@ void writeLuxel(std::uint8_t* dest, const std::uint8_t* sample, std::uint64_t& t
     std::uint8_t linearByte = 0;
     if (decoded >= 1.0f) linearByte = 255;
     else if (decoded > 0.0f) linearByte = static_cast<std::uint8_t>(decoded * 255.0f + 0.5f);
-    dest[channel] = gammaLightmapEncode ? encodeSourceLightmapChannel(decoded) : linearByte;
+    const auto displayByte = gammaLightmapEncode ? encodeSourceLightmapChannel(decoded) : linearByte;
+    if (!linearFloatLightmap) dest[channel] = displayByte;
+    displaySum += displayByte;
     toneSum += linearByte;
     ++toneCount;
   }
-  dest[3] = 255;
+  if (linearFloatLightmap) {
+    using DirectX::PackedVector::XMConvertFloatToHalf;
+    const std::uint16_t rgba[] = {XMConvertFloatToHalf(linear[0]),
+      XMConvertFloatToHalf(linear[1]), XMConvertFloatToHalf(linear[2]), 0x3c00};
+    std::memcpy(dest, rgba, sizeof(rgba));
+  } else {
+    dest[3] = 255;
+  }
+  return static_cast<double>(displaySum) / 3.0;
 }
 }
 
@@ -308,7 +322,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     bool flipDisplacementWinding,
     const std::vector<std::string>& extraStaticClasses,
     bool drawDynamicBrushes, bool gammaLightmapEncode,
-    bool collectSkippedForAudit) {
+    bool collectSkippedForAudit, bool linearFloatLightmap) {
   map = {}; auto fail = [&](const char* message) { map.error = message; return false; };
   // T105: the switches this reading answers to, read once per parse. Deliberately
   // not cached in a static: a probe parses the same bytes twice in one process to
@@ -400,6 +414,17 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       node.plane = read<std::int32_t>(nodes, i * 32);
       node.child[0] = read<std::int32_t>(nodes, i * 32 + 4);
       node.child[1] = read<std::int32_t>(nodes, i * 32 + 8);
+      if (linearFloatLightmap) {
+        const auto first = read<std::uint16_t>(nodes, i * 32 + 24);
+        const auto count = read<std::uint16_t>(nodes, i * 32 + 26);
+        const auto end = std::min(faces.size() / 56, static_cast<std::size_t>(first) + count);
+        for (std::size_t face = first; face < end && !node.hasSkyFace; ++face) {
+          const auto info = read<std::int16_t>(faces, face * 56 + 10);
+          if (info < 0 || static_cast<std::size_t>(info) >= texInfo.size() / 72) continue;
+          const auto flags = read<std::int32_t>(texInfo, static_cast<std::size_t>(info) * 72 + 64);
+          node.hasSkyFace = (flags & (source::kSurfSky | source::kSurfSky2D)) != 0;
+        }
+      }
       map.nodes.push_back(node);
     }
   }
@@ -418,6 +443,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     map.leaves.reserve(leafs.size() / 32);
     for (std::size_t i = 0; i < leafs.size() / 32; ++i) {
       BspLeaf leaf;
+      leaf.solid = (read<std::int32_t>(leafs, i * 32) & kContentsSolid) != 0;
       leaf.cluster = read<std::int16_t>(leafs, i * 32 + 4);
       leaf.area = read<std::uint16_t>(leafs, i * 32 + 6) & 0x01ffu;
       leaf.firstFace = read<std::uint16_t>(leafs, i * 32 + 20);
@@ -1083,6 +1109,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
   // grows for a caller that asked for more room (atlasMaxWidth > 2048). A map
   // that still loses faces at the largest allowed size reports the number and
   // the reason rather than a count nobody explains.
+  int plannedAtlasHeight = 0;
   const auto chooseAtlasSize = [&](int maxWidth) {
     // Dry run of the same shelf packer over the same face range: rows of
     // decreasing height, wrapping when a face would cross the right edge. It
@@ -1116,6 +1143,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
         cursorX += patchW;
         rowHeight = std::max(rowHeight, patchH);
       }
+      plannedAtlasHeight = cursorY + rowHeight;
       return true;
     };
     const int candidates[3] = { 2048, 4096, 8192 };
@@ -1123,12 +1151,14 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       if (size > maxWidth) break;
       if (fits(size)) return size;
     }
-    return maxWidth >= 2048 ? maxWidth : 2048;
+    plannedAtlasHeight = std::max(maxWidth, 2048);
+    return plannedAtlasHeight;
   };
   const int kAtlas = chooseAtlasSize(atlasMaxWidth);
   map.lightmapAtlasMaxWidth = kAtlas;
   map.lightmapAtlasGrown = kAtlas > 2048;
-  std::vector<std::uint8_t> atlas;
+  auto& atlas = map.lightmapAtlas;
+  const std::size_t atlasPixelBytes = linearFloatLightmap ? 8u : 4u;
   int atlasHeight = 0, cursorX = 0, cursorY = 0, rowHeight = 0;
   std::uint64_t toneSum = 0;
   std::size_t toneCount = 0;
@@ -1478,22 +1508,27 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       if (patchW > kAtlas || patchH > kAtlas) {
         lightDropReason = "the patch is wider or taller than the atlas";
       } else {
-        if (atlas.empty()) atlas.assign(static_cast<std::size_t>(kAtlas) * kAtlas * 4u, 0);
         if (cursorX + patchW > kAtlas) { cursorX = 0; cursorY += rowHeight; rowHeight = 0; }
         if (cursorY + patchH > kAtlas) {
           lightDropReason = "shelf overflow: the next row would cross the atlas bottom";
         } else {
+          const auto requiredBytes = static_cast<std::size_t>(cursorY + patchH) * kAtlas * atlasPixelBytes;
+          if (atlas.size() < requiredBytes) {
+            const auto plannedBytes = static_cast<std::size_t>(plannedAtlasHeight) * kAtlas * atlasPixelBytes;
+            atlas.resize(std::max(requiredBytes, plannedBytes));
+          }
           packed.ok = true;
           packed.padX = cursorX + kBorder; packed.padY = cursorY + kBorder;
           packed.samplesW = samplesW; packed.samplesH = samplesH;
           packed.storedW = samplesW - 1; packed.storedH = samplesH - 1;
           packed.minsU = minsU; packed.minsV = minsV;
+          double faceToneSum = 0.0;
           for (int y = 0; y < samplesH; ++y) {
             for (int x = 0; x < samplesW; ++x) {
               const auto sampleAt = static_cast<std::size_t>(lightOffset) + (static_cast<std::size_t>(y) * static_cast<std::size_t>(samplesW) + static_cast<std::size_t>(x)) * 4u;
-              const auto destAt = (static_cast<std::size_t>(packed.padY + y) * static_cast<std::size_t>(kAtlas) + static_cast<std::size_t>(packed.padX + x)) * 4u;
-              writeLuxel(atlas.data() + destAt, lightPage.data() + sampleAt, toneSum, toneCount,
-                gammaLightmapEncode);
+              const auto destAt = (static_cast<std::size_t>(packed.padY + y) * static_cast<std::size_t>(kAtlas) + static_cast<std::size_t>(packed.padX + x)) * atlasPixelBytes;
+              faceToneSum += writeLuxel(atlas.data() + destAt, lightPage.data() + sampleAt,
+                toneSum, toneCount, gammaLightmapEncode && !linearFloatLightmap, linearFloatLightmap);
             }
           }
           // T105: replicate the edge ring. Written after the body and read back
@@ -1503,11 +1538,10 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
           if (kBorder > 0) {
             const auto replicate = [&](int atX, int atY, int fromX, int fromY) {
               const auto dest = (static_cast<std::size_t>(atY) * static_cast<std::size_t>(kAtlas)
-                + static_cast<std::size_t>(atX)) * 4u;
+                + static_cast<std::size_t>(atX)) * atlasPixelBytes;
               const auto from = (static_cast<std::size_t>(fromY) * static_cast<std::size_t>(kAtlas)
-                + static_cast<std::size_t>(fromX)) * 4u;
-              atlas[dest] = atlas[from]; atlas[dest + 1] = atlas[from + 1];
-              atlas[dest + 2] = atlas[from + 2]; atlas[dest + 3] = atlas[from + 3];
+                + static_cast<std::size_t>(fromX)) * atlasPixelBytes;
+              std::memcpy(atlas.data() + dest, atlas.data() + from, atlasPixelBytes);
             };
             for (int y = 0; y < samplesH; ++y) {
               replicate(packed.padX - kBorder, packed.padY + y, packed.padX, packed.padY + y);
@@ -1526,15 +1560,6 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
           // involved. Paired with the triangle histogram in world_geometry_probe
           // this says whether a dark frame is dark data or a uv reading another
           // face's rectangle.
-          double faceToneSum = 0.0;
-          for (int y = 0; y < samplesH; ++y) {
-            for (int x = 0; x < samplesW; ++x) {
-              const auto at = (static_cast<std::size_t>(packed.padY + y) * static_cast<std::size_t>(kAtlas)
-                + static_cast<std::size_t>(packed.padX + x)) * 4u;
-              faceToneSum += (static_cast<double>(atlas[at])
-                + static_cast<double>(atlas[at + 1]) + static_cast<double>(atlas[at + 2])) / 3.0;
-            }
-          }
           const double faceTone = faceToneSum / static_cast<double>(samplesW * samplesH);
           // T17: the same rectangle, read out of the HDR page instead. Same
           // offsets, same extents, different exposure -- so a face that is black
@@ -1641,7 +1666,8 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     const std::array<float, 3> noOrigin{{0.0f, 0.0f, 0.0f}};
     const auto pushTriangle = [&](BspVertex a, BspVertex b, BspVertex c, bool displacement,
                                   float aAlpha, float bAlpha, float cAlpha,
-                                  const std::array<float, 3>& origin) {
+                                  const std::array<float, 3>& origin,
+                                  const std::array<std::array<float, 2>, 3>* dispLightUv = nullptr) {
       // T88: trianglesRequested is what the map asks for with an UNBOUNDED
       // budget. A fallback fan pushed because the budget already refused its
       // grid is not part of that ask -- the grid's own triangles were counted
@@ -1796,7 +1822,9 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       triangle.uAxis[0] = u0; triangle.uAxis[1] = u1; triangle.uAxis[2] = u2;
       triangle.vAxis[0] = v0; triangle.vAxis[1] = v1; triangle.vAxis[2] = v2;
       if (packed.ok) {
-        const auto la = lightUv(a), lb = lightUv(b), lc = lightUv(c);
+        const auto la = dispLightUv ? (*dispLightUv)[0] : lightUv(a);
+        const auto lb = dispLightUv ? (*dispLightUv)[flipped ? 2 : 1] : lightUv(b);
+        const auto lc = dispLightUv ? (*dispLightUv)[flipped ? 1 : 2] : lightUv(c);
         triangle.alu = la[0]; triangle.alv = la[1]; triangle.blu = lb[0]; triangle.blv = lb[1]; triangle.clu = lc[0]; triangle.clv = lc[1];
         triangle.lightmapped = true;
         ++map.lightmapTriangleCount;
@@ -1973,6 +2001,15 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
               ++map.alphaPairingChecked;
               if (matched != 3) ++map.alphaPairingDetached;
             };
+            // VBSP bakes the reordered displacement quad into its own luxel
+            // rectangle. The second grid axis advances U and the first V.
+            // Surface deformation does not move these coordinates.
+            const float luxelStep = 1.0f / static_cast<float>(size - 1);
+            const auto dispLightAt = [&](int gx, int gy) {
+              return std::array<float, 2>{
+                (static_cast<float>(packed.padX) + 0.5f + gy * luxelStep * packed.storedW) / kAtlas,
+                (static_cast<float>(packed.padY) + 0.5f + gx * luxelStep * packed.storedH) / kAtlas};
+            };
             for (int y = 0; y < size - 1; ++y) for (int x = 0; x < size - 1; ++x) {
               // x is the +i axis (quad[0]->quad[1]) and y the +j axis
               // (quad[0]->quad[3]), so the flat index is x*size + y -- the index
@@ -2013,9 +2050,12 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
               }
               const auto w00 = weightAt(x, y), w11 = weightAt(x + 1, y + 1), w10 = weightAt(x + 1, y);
               const auto w01 = weightAt(x, y + 1);
-              pushTriangle(p00, p11, p10, true, w00, w11, w10, noOrigin);
+              const auto uv00 = dispLightAt(x, y), uv11 = dispLightAt(x + 1, y + 1);
+              const std::array<std::array<float, 2>, 3> uvFirst{uv00, uv11, dispLightAt(x + 1, y)};
+              const std::array<std::array<float, 2>, 3> uvSecond{uv00, dispLightAt(x, y + 1), uv11};
+              pushTriangle(p00, p11, p10, true, w00, w11, w10, noOrigin, &uvFirst);
               checkPairing(p00, p11, p10, w00, w11, w10);
-              pushTriangle(p00, p01, p11, true, w00, w01, w11, noOrigin);
+              pushTriangle(p00, p01, p11, true, w00, w01, w11, noOrigin, &uvSecond);
               checkPairing(p00, p01, p11, w00, w01, w11);
             }
             emittedDisp = map.triangles.size() > before;
@@ -2142,10 +2182,11 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     map.lightmapMode = BspLightmapMode::RgbExp32;
     // CA-03: the arm that produced these bytes, for the trace. Only reachable
     // when at least one face was actually packed.
-    map.lightmapGammaEncoded = gammaLightmapEncode;
+    map.lightmapGammaEncoded = gammaLightmapEncode && !linearFloatLightmap;
+    map.lightmapAtlasLinearFloat = linearFloatLightmap;
     map.lightmapAtlasWidth = kAtlas;
     map.lightmapAtlasHeight = atlasHeight;
-    map.lightmapAtlas.assign(atlas.begin(), atlas.begin() + static_cast<std::size_t>(atlasHeight) * kAtlas * 4u);
+    atlas.resize(static_cast<std::size_t>(atlasHeight) * kAtlas * atlasPixelBytes);
     if (toneCount > 0) map.lightmapIntensity = static_cast<float>(std::clamp((static_cast<double>(toneSum) / static_cast<double>(toneCount)) / 128.0, 0.15, 2.0));
   } else if (!lightPage.empty()) {
     // T105: lightPage -- an HDR-only map that packs nothing still has a page to
@@ -2209,6 +2250,43 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
   map.waterReflection = false;
   map.waterRefraction = false;
   map.valid = true; return true;
+}
+
+bool BspParser::seesSun(const BspMap& map, const float origin[3]) {
+  if (!map.sun.present || map.nodes.empty()) return false;
+  const auto* direction = map.sun.direction;
+  constexpr float kDaSunDistance = 12000.0f;
+  enum class RayEnd { Clear, EnteredSolid, Wall, Sky };
+  unsigned remainingNodes = 4096;
+  // The DA BSP ray visits the near child first and attributes entry into a
+  // solid leaf to the plane it crossed. A ray starting inside solid sees no sun.
+  const auto trace = [&](auto&& visit, int index, float from, float to, unsigned depth) -> RayEnd {
+    if (depth >= 256 || remainingNodes == 0) return RayEnd::Wall;
+    --remainingNodes;
+    if (index < 0) {
+      const auto leaf = static_cast<std::size_t>(~index);
+      if (leaf >= map.leaves.size()) return RayEnd::Wall;
+      return map.leaves[leaf].solid ? RayEnd::EnteredSolid : RayEnd::Clear;
+    }
+    if (static_cast<std::size_t>(index) >= map.nodes.size()) return RayEnd::Wall;
+    const auto& node = map.nodes[static_cast<std::size_t>(index)];
+    if (node.plane < 0 || static_cast<std::size_t>(node.plane) >= map.planes.size()) return RayEnd::Wall;
+    const auto& p = map.planes[static_cast<std::size_t>(node.plane)];
+    const float offset = p.normal[0] * origin[0] + p.normal[1] * origin[1] + p.normal[2] * origin[2] - p.dist;
+    const float slope = p.normal[0] * direction[0] + p.normal[1] * direction[1] + p.normal[2] * direction[2];
+    const float start = offset + from * slope;
+    const float end = offset + to * slope;
+    if (!std::isfinite(start) || !std::isfinite(end)) return RayEnd::Wall;
+    const int nearSide = start < 0.0f ? 1 : 0;
+    if ((end < 0.0f) == (nearSide == 1)) return visit(visit, node.child[nearSide], from, to, depth + 1);
+    const float split = from + (to - from) * (start / (start - end));
+    const auto near = visit(visit, node.child[nearSide], from, split, depth + 1);
+    if (near != RayEnd::Clear) return near;
+    const auto far = visit(visit, node.child[1 - nearSide], split, to, depth + 1);
+    if (far != RayEnd::EnteredSolid) return far;
+    return node.hasSkyFace ? RayEnd::Sky : RayEnd::Wall;
+  };
+  return trace(trace, 0, 0.0f, kDaSunDistance, 0) == RayEnd::Sky;
 }
 
 int BspParser::leafAt(const BspMap& map, float x, float y, float z) {

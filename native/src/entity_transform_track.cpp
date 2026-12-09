@@ -490,9 +490,10 @@ void appendEntityTransformSamples(DemoNetworkSummary& summary, std::int32_t tick
       return;
     }
     if (summary.entityTransformSamples.size() == summary.entityTransformSamples.capacity()) {
-      const std::size_t remaining = maxSamples - summary.entityTransformSamples.size();
-      summary.entityTransformSamples.reserve(summary.entityTransformSamples.size()
-          + std::min(kEntityTransformReserveStep, remaining));
+      const auto size = summary.entityTransformSamples.size();
+      // Grow geometrically without reserving beyond the recording's row budget.
+      const auto growth = std::max(kEntityTransformReserveStep, size / 2u);
+      summary.entityTransformSamples.reserve(size + std::min(growth, maxSamples - size));
     }
     EntityTransformSample sample;
     sample.tick = tick;

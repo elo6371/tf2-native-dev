@@ -22,11 +22,12 @@ public:
   // state the world atlas was in when every distance view aliased.
   bool create(ID3D11Device* device, const std::vector<std::uint8_t>& rgba,
     UINT width, UINT height, std::string* error = nullptr,
-    std::uint64_t maxBytes = 64ull * 1024ull * 1024ull);
+    std::uint64_t maxBytes = 64ull * 1024ull * 1024ull,
+    DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM);
   bool createMipped(ID3D11Device* device, ID3D11DeviceContext* context,
     const std::vector<std::uint8_t>& rgba, UINT width, UINT height,
     std::string* error = nullptr,
-    std::uint64_t maxBytes = 64ull * 1024ull * 1024ull);
+    std::uint64_t maxBytes = 64ull * 1024ull * 1024ull, UINT maxExtent = 0);
   void reset();
   ID3D11ShaderResourceView* view() const { return view_.Get(); }
   UINT width() const { return width_; }

@@ -111,7 +111,6 @@ bool Renderer::createTarget(UINT width, UINT height) {
   if (!swapChain_) return false;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
   if (FAILED(swapChain_->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) return false;
-  if (FAILED(device_->CreateRenderTargetView(backBuffer.Get(), nullptr, target_.GetAddressOf()))) return false;
   D3D11_TEXTURE2D_DESC depthDescription{};
   depthDescription.Width = width;
   depthDescription.Height = height;
@@ -121,6 +120,28 @@ bool Renderer::createTarget(UINT width, UINT height) {
   depthDescription.SampleDesc.Count = 1;
   depthDescription.Usage = D3D11_USAGE_DEFAULT;
   depthDescription.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+  if (settings_.antiAliasingQuality == 4) {
+    D3D11_TEXTURE2D_DESC sceneDescription{};
+    backBuffer->GetDesc(&sceneDescription);
+    UINT colourQuality = 0, depthQuality = 0;
+    if (SUCCEEDED(device_->CheckMultisampleQualityLevels(sceneDescription.Format, 4, &colourQuality))
+        && SUCCEEDED(device_->CheckMultisampleQualityLevels(depthDescription.Format, 4, &depthQuality))
+        && colourQuality > 0 && depthQuality > 0) {
+      sceneDescription.SampleDesc = {4, 0};
+      sceneDescription.MiscFlags = 0;
+      sceneDescription.BindFlags = D3D11_BIND_RENDER_TARGET;
+      if (FAILED(device_->CreateTexture2D(&sceneDescription, nullptr, multisampleScene_.GetAddressOf()))
+          || FAILED(device_->CreateRenderTargetView(multisampleScene_.Get(), nullptr, target_.GetAddressOf()))
+          || FAILED(device_->CreateRenderTargetView(backBuffer.Get(), nullptr, resolvedTarget_.GetAddressOf()))) {
+        releaseTarget();
+        return false;
+      }
+      resolveDestination_ = backBuffer;
+      resolveFormat_ = sceneDescription.Format;
+      depthDescription.SampleDesc = sceneDescription.SampleDesc;
+    }
+  }
+  if (!target_ && FAILED(device_->CreateRenderTargetView(backBuffer.Get(), nullptr, target_.GetAddressOf()))) return false;
   if (FAILED(device_->CreateTexture2D(&depthDescription, nullptr, depthTexture_.GetAddressOf()))) return false;
   if (FAILED(device_->CreateDepthStencilView(depthTexture_.Get(), nullptr, depthStencilView_.GetAddressOf()))) return false;
   width_ = width;
@@ -129,7 +150,15 @@ bool Renderer::createTarget(UINT width, UINT height) {
   return true;
 }
 
-void Renderer::releaseTarget() { depthStencilView_.Reset(); depthTexture_.Reset(); target_.Reset(); }
+void Renderer::releaseTarget() {
+  depthStencilView_.Reset();
+  depthTexture_.Reset();
+  target_.Reset();
+  resolvedTarget_.Reset();
+  multisampleScene_.Reset();
+  resolveDestination_.Reset();
+  resolveFormat_ = DXGI_FORMAT_UNKNOWN;
+}
 
 void Renderer::setEntityMarkers(const std::vector<EntityMarker>& markers) {
   entityMarkerVertexCount_ = 0;
@@ -519,6 +548,10 @@ bool Renderer::uploadEntityModelTexture(const std::string& cacheKey, std::uint32
   if (mesh == entityModelMeshes_.end()) { lastError_ = E_INVALIDARG; return false; }
   const auto createTexture = [&](Texture2D& texture, const std::vector<std::uint8_t>& pixels,
       UINT width, UINT height, std::string& error) {
+    if (settings_.daModelLighting) {
+      return texture.createMipped(device_.Get(), context_.Get(), pixels, width, height, &error,
+        64ull * 1024ull * 1024ull, 2048);
+    }
     constexpr UINT lowMemoryTextureExtent = 128;
     const UINT longestSide = (std::max)(width, height);
     if (settings_.preset != QualityPreset::LowMemory || longestSide <= lowMemoryTextureExtent) {
@@ -838,7 +871,8 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
         LeafAmbientCubeFace face;
         for (int direction = 0; direction < kLeafAmbientFaces; ++direction) {
           for (int channel = 0; channel < 3; ++channel) {
-            face.rgb[direction][channel] = instance.leafCubeColor[direction][channel] * kLeafAmbientScale;
+            const float scale = settings_.daModelLighting ? 255.0f : kLeafAmbientScale;
+            face.rgb[direction][channel] = instance.leafCubeColor[direction][channel] * scale;
           }
         }
         ambientSlotIndex = static_cast<int>(leafAmbientSlotFor(leafCubes, face, &leafDedupe));
@@ -865,6 +899,11 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
           case EntityLeafCubeAbsence::NotAsked: default: ++leafAmbientNotAsked_; break;
         }
       }
+    }
+    // Bit 16 carries DA's sun visibility. The low 16 bits still select the
+    // same cube, with 0xffff denoting a sunlit instance using the fallback cube.
+    if (settings_.daModelLighting && instance.daSunVisible) {
+      ambientSlotValue = 65536.0f + (ambientSlotIndex < 0 ? 65535.0f : ambientSlotValue);
     }
     gpu.normal[0][3] = ambientSlotValue;
     // T105: the read-only half of the world-space normal claim. These are the

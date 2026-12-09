@@ -26,6 +26,11 @@ private:
   std::vector<EntityState> states_;
   std::weak_ptr<const ArchivedEntityStates> archive_;
   std::vector<EntityPoseEdit> poseEdits_;
+  std::weak_ptr<const ArchivedEntityStates> deltaArchive_;
+  std::unique_ptr<const void, void (*)(const void*)> deltaMapping_{nullptr, nullptr};
+  std::vector<std::uint8_t> dormant_;
+  std::size_t deltaOffset_ = 0;
+  std::int32_t deltaTick_ = -1;
 };
 
 }  // namespace tf2::native

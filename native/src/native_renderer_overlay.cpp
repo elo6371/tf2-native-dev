@@ -188,8 +188,8 @@ void Renderer::setProjectileTrackPoints(const std::vector<ProjectileTrackPoint>&
     const auto& previous = points[i - 1];
     const auto& current = points[i];
     // A lifetime change must never be joined.
-    if (previous.entityIndex != current.entityIndex) continue;
-    if (std::abs(current.ageTicks - previous.ageTicks) > 1.5f) continue;
+    if (previous.entityIndex != current.entityIndex || previous.generation != current.generation) continue;
+    if (std::abs(current.ageTicks - previous.ageTicks) > current.maxGapTicks) continue;
 
     const auto start = normalize(previous.x, previous.y, previous.z);
     const auto end = normalize(current.x, current.y, current.z);

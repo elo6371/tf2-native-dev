@@ -211,6 +211,12 @@ struct SoundTimelineBuildCounts {
 SoundTimelineBuildCounts buildSoundTimeline(const std::vector<DecodedSoundEvent>& events,
     bool originFound, std::int32_t originTick, double tickRate, SoundEventTimeline& timeline);
 
+struct PlayerAnimEventSample {
+  std::int32_t tick = 0;
+  std::uint16_t entity = 0;
+  std::uint16_t event = 0;
+};
+
 struct TempEntityEvent {
   std::int32_t tick = 0;
   std::string className;
@@ -378,6 +384,8 @@ struct EntityHistoryCheckpoint {
   // checkpoint tick so live and archived snapshots retain dormancy state.
   std::vector<std::uint8_t> dormantByIndex;
   std::shared_ptr<const ArchivedEntityStates> diskStates;
+  // Exact playback archives share immutable slots until each checkpoint is spilled.
+  std::vector<std::shared_ptr<const EntityState>> sharedStates;
 };
 
 struct EntityHistoryPacket {
@@ -395,6 +403,13 @@ struct EntityHistoryLimits {
   std::size_t checkpointStride = 128;
   std::size_t archiveMax = 96;
   bool archiveOnDisk = false;
+  bool retainArchivedDeltas = false;
+};
+
+struct ArchivedEntityHistory {
+  EntityHistoryCheckpoint base;
+  std::int32_t lastTick = -1;
+  std::shared_ptr<const ArchivedEntityStates> deltas;
 };
 
 // ===========================================================================
@@ -996,6 +1011,9 @@ struct DemoNetworkSummary {
   // demo_open_probe --temp-census; the product does not consult it.
   std::unordered_map<std::string, std::size_t> tempClassCensus;
   std::vector<TempEntityEvent> tempEntityEvents;
+  // Third-person animation keeps the whole match independently of the cap
+  // on diagnostic temporary entities and their property maps.
+  std::vector<PlayerAnimEventSample> playerAnimEvents;
   std::vector<ProjectileTimelineEvent> projectileTimeline;
   std::vector<AssetReference> assetReferences;
   std::size_t assetModelIndexKnown = 0;
@@ -1204,6 +1222,7 @@ struct DemoNetworkSummary {
   bool entityHistoryHasGap = false;
   std::int32_t entityHistoryGapTick = 0;
   std::vector<EntityHistoryCheckpoint> entityHistoryArchive;
+  std::vector<ArchivedEntityHistory> archivedEntityHistory;
   std::shared_ptr<ArchivedEntityStateCache> archivedEntityStateCache;
   std::size_t entityArchiveDiskWrites = 0;
   std::size_t entityArchiveDiskFallbacks = 0;

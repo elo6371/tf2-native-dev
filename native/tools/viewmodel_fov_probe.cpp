@@ -103,7 +103,8 @@ int main() {
   const bool sourceFovPinned = std::fabs(resolveViewModelVerticalFov(54.0f) - 41.82812f) <= 1e-3f
     && std::fabs(resolveViewModelVerticalFov(90.0f) - 73.73980f) <= 1e-3f
     && std::fabs(resolveViewModelVerticalFov(75.0f) - 59.84044f) <= 1e-3f
-    && kViewModelSourceHorizontalFovInt == 54;
+    && kViewModelSourceHorizontalFovInt == 70
+    && std::fabs(resolveViewModelVerticalFov(70.0f) - 55.41293f) <= 1e-3f;
   // An angle the trigonometry cannot use comes back as the angle it was handed,
   // not as a projection built from a negative or zero tangent.
   const bool sourceFovPassthrough = resolveViewModelVerticalFov(-5.0f) == -5.0f

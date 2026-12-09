@@ -566,6 +566,27 @@ std::uint32_t effectiveServerClassCount(const DemoNetworkSummary& summary) {
 }
 namespace {
 
+bool readSendPropFloat(MessageBits& bits, const SendPropSchema& prop, float& out) {
+  const std::uint16_t flags = prop.flags;
+  if ((flags & 2u) != 0) return readCoordValue(bits, false, false, false, out);
+  if ((flags & 32u) != 0) return readNormalFloatValue(bits, out);
+  if ((flags & 32768u) != 0) return readCoordValue(bits, true, false, true, out);
+  if ((flags & 16384u) != 0) return readCoordValue(bits, false, true, true, out);
+  if ((flags & 8192u) != 0) return readCoordValue(bits, false, false, true, out);
+  const std::uint32_t width = (flags & 4u) != 0 ? 32u : (prop.bitCount == 0 ? 32u : prop.bitCount);
+  std::uint32_t raw = 0;
+  if (!bits.read(width, raw)) return false;
+  if (width == 32u && (flags & 4u) != 0) {
+    std::memcpy(&out, &raw, sizeof(out));
+  } else if (prop.hasFloatRange && prop.bitCount > 0 && prop.bitCount < 32u && prop.highValue > prop.lowValue) {
+    const std::uint32_t maxRaw = (1u << prop.bitCount) - 1u;
+    out = prop.lowValue + (prop.highValue - prop.lowValue) * (static_cast<float>(raw) / static_cast<float>(maxRaw));
+  } else {
+    out = static_cast<float>(raw);
+  }
+  return true;
+}
+
 bool readSendPropValueDepth(MessageBits& bits, const SendPropSchema& prop, EntityPropertyValue& value,
                             std::uint32_t depth) {
   constexpr std::uint32_t kMaxValueDepth = 64;
@@ -591,27 +612,16 @@ bool readSendPropValueDepth(MessageBits& bits, const SendPropSchema& prop, Entit
       if ((flags & 1u) != 0 || width >= 32u) value.intValue = static_cast<std::int64_t>(static_cast<std::int32_t>(raw));
       else if ((raw & (1u << (width - 1u))) != 0) value.intValue = static_cast<std::int64_t>(raw | (~0u << width));
       else value.intValue = static_cast<std::int64_t>(raw);
-      return true;
-    }
-    case SendPropType::Float: {
-      if ((flags & 2u) != 0) return readCoordValue(bits, false, false, false, value.x);
-      if ((flags & 32u) != 0) return readNormalFloatValue(bits, value.x);
-      if ((flags & 32768u) != 0) return readCoordValue(bits, true, false, true, value.x);
-      if ((flags & 16384u) != 0) return readCoordValue(bits, false, true, true, value.x);
-      if ((flags & 8192u) != 0) return readCoordValue(bits, false, false, true, value.x);
-      const std::uint32_t width = (flags & 4u) != 0 ? 32u : (prop.bitCount == 0 ? 32u : prop.bitCount);
-      std::uint32_t raw = 0;
-      if (!bits.read(width, raw)) return false;
-      if (width == 32u && (flags & 4u) != 0) {
-        std::memcpy(&value.x, &raw, sizeof(value.x));
-      } else if (prop.hasFloatRange && prop.bitCount > 0 && prop.bitCount < 32u && prop.highValue > prop.lowValue) {
-        const std::uint32_t maxRaw = (1u << prop.bitCount) - 1u;
-        value.x = prop.lowValue + (prop.highValue - prop.lowValue) * (static_cast<float>(raw) / static_cast<float>(maxRaw));
-      } else {
-        value.x = static_cast<float>(raw);
+      // Source sends DT_LocalWeaponData clips with SendPropIntWithMinusOneFlag:
+      // 0 means no clip, 1 means empty, and the remaining counts are offset by one.
+      if ((flags & 1u) != 0 && width == 8u && prop.ownerTable == "DT_LocalWeaponData"
+          && (prop.name == "m_iClip1" || prop.name == "m_iClip2")) {
+        --value.intValue;
       }
       return true;
     }
+    case SendPropType::Float:
+      return readSendPropFloat(bits, prop, value.x);
     case SendPropType::Vector:
       if ((flags & 128u) != 0) return readCoordValue(bits, false, false, false, value.x) && readCoordValue(bits, false, false, false, value.y) && readCoordValue(bits, false, false, false, value.z);
       if ((flags & 32u) != 0) {
@@ -645,43 +655,15 @@ bool readSendPropValueDepth(MessageBits& bits, const SendPropSchema& prop, Entit
         value.z = z;
         return true;
       }
-      { // DB-1: every component is decoded by the Float case with THIS prop's
-        // schema (engine/dt_encode.cpp Vector_Encode/DecodeVector applies the
-        // prop's bit width and low/high range to each component), so the range
-        // must travel with the component. SendPropQAngles(m_angRotation) is a
-        // Vector with low=0, high=360, bits=13; without it the raw 0..8191
-        // integer is handed to resolveEntityWorldMatrix as degrees.
-        SendPropSchema componentSchema{};
-        componentSchema.type = SendPropType::Float;
-        componentSchema.flags = flags;
-        componentSchema.bitCount = prop.bitCount;
-        componentSchema.lowValue = prop.lowValue;
-        componentSchema.highValue = prop.highValue;
-        componentSchema.hasFloatRange = prop.hasFloatRange;
-        EntityPropertyValue component{};
-        if (!readSendPropValueDepth(bits, componentSchema, component, depth + 1)) return false;
-        value.x = component.x;
-        if (!readSendPropValueDepth(bits, componentSchema, component, depth + 1)) return false;
-        value.y = component.x;
-        if (!readSendPropValueDepth(bits, componentSchema, component, depth + 1)) return false;
-        value.z = component.x;
-        return true; }
-    case SendPropType::VectorXY: {
-      // DB-1: same range propagation as the Vector branch above.
-      SendPropSchema componentSchema{};
-      componentSchema.type = SendPropType::Float;
-      componentSchema.flags = flags;
-      componentSchema.bitCount = prop.bitCount;
-      componentSchema.lowValue = prop.lowValue;
-      componentSchema.highValue = prop.highValue;
-      componentSchema.hasFloatRange = prop.hasFloatRange;
-      EntityPropertyValue component{};
-      if (!readSendPropValueDepth(bits, componentSchema, component, depth + 1)) return false;
-      value.x = component.x;
-      if (!readSendPropValueDepth(bits, componentSchema, component, depth + 1)) return false;
-      value.y = component.x;
-      return true;
-    }
+      // Source applies the vector's float encoding independently to each component.
+      return depth < kMaxValueDepth
+        && readSendPropFloat(bits, prop, value.x)
+        && readSendPropFloat(bits, prop, value.y)
+        && readSendPropFloat(bits, prop, value.z);
+    case SendPropType::VectorXY:
+      return depth < kMaxValueDepth
+        && readSendPropFloat(bits, prop, value.x)
+        && readSendPropFloat(bits, prop, value.y);
     case SendPropType::String: {
       std::uint32_t length = 0;
       if (!bits.read(9, length) || length > 512u) return false;

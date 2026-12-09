@@ -782,9 +782,32 @@ int matcherSelfTest() {
     && tf2::native::kPlayerAnimEventReloadLoop == 4
     && tf2::native::kPlayerAnimEventReloadEnd == 5;
 
+  const std::vector<std::string> meleeLabels = {
+    "AttackStand_PRIMARY", "MELEE_swing", "MELEE_crouch_swing",
+    "layer_melee_swing", "layer_melee_swing_runS", "layer_melee_allclass_swing"};
+  const std::vector<std::int32_t> meleeFrames = {34, 34, 34, 35, 35, 35};
+  const auto meleeLabelAt = [&meleeLabels](std::size_t index) -> const std::string& {
+    return meleeLabels[index];
+  };
+  const auto meleeFrameAt = [&meleeFrames](std::size_t index) -> std::int32_t {
+    return meleeFrames[index];
+  };
+  std::string meleeLabel;
+  const auto meleePick = [&](bool crouched, bool skipStaticClip = false) {
+    const auto meleeActionUsableAt = [skipStaticClip](std::size_t index) {
+      return !skipStaticClip || index != 1;
+    };
+    return tf2::native::choosePlayerActionSequence(meleeLabels.size(), meleeLabelAt,
+      meleeFrameAt, tf2::native::PlayerActionKind::AttackMelee, meleeActionUsableAt,
+      &meleeLabel, crouched);
+  };
+  const bool meleePicksOk = meleePick(false) == 1 && meleeLabel == "MELEE_swing"
+    && meleePick(true) == 2 && meleeLabel == "MELEE_crouch_swing"
+    && meleePick(false, true) == 3 && meleeLabel == "layer_melee_swing";
+
   const bool pass = rankedIsSequenceMajor && selectorAgreesWithRankedHead
     && wholeTokenRejectsAirwalk && substringModePicksAirwalk && leadingTokenBeatsArmLayer
-    && genericIdleBeatsActions && oneShotReloadRejected && actionPicksOk;
+    && genericIdleBeatsActions && oneShotReloadRejected && actionPicksOk && meleePicksOk;
   std::cout << "matchselftest ordered=" << (rankedIsSequenceMajor ? 1 : 0)
     << " head=" << (selectorAgreesWithRankedHead ? 1 : 0)
     << " boundary=" << (wholeTokenRejectsAirwalk ? 1 : 0)
@@ -793,6 +816,7 @@ int matcherSelfTest() {
     << " genericIdle=" << (genericIdleBeatsActions ? 1 : 0)
     << " oneShot=" << (oneShotReloadRejected ? 1 : 0)
     << " actionPicks=" << (actionPicksOk ? 1 : 0)
+    << " meleePicks=" << (meleePicksOk ? 1 : 0)
     << " ranked=";
   for (std::size_t index = 0; index < ranked.size(); ++index) {
     std::cout << (index == 0 ? "" : ",") << ranked[index];

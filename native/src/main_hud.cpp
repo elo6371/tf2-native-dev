@@ -35,6 +35,7 @@
 #include "hud_panel.h"
 #include "keybinds.h"
 #include "minimap.h"
+#include "settings_panel.h"
 #include "minimap_linework.h"
 #include "map_overview.h"
 #include "main_internal.h"
@@ -1094,14 +1095,6 @@ bool hudLiveInt(const tf2::native::EntityState& state, const char* key, std::int
   return true;
 }
 
-bool hudLiveFloat(const tf2::native::EntityState& state, const char* key, float& out) {
-  const tf2::native::EntityPropertyValue* value = hudLiveFind(state, key);
-  if (!value || value->type != tf2::native::SendPropType::Float) return false;
-  if (!std::isfinite(value->x)) return false;
-  out = value->x;
-  return true;
-}
-
 // classId -> schema name, by id. The vector is indexed by class id on every
 // corpus this product has read, but the lookup compares ids anyway: an index that
 // happens to line up today is not a contract.
@@ -1147,19 +1140,20 @@ std::string hudLiveClock(double seconds) {
 }
 
 HudLiveReading hudLiveRead(const std::vector<tf2::native::EntityState>& states,
-    const tf2::native::DemoNetworkSummary& summary) {
+    const tf2::native::DemoNetworkSummary& summary, std::int32_t serverTick, double tickRate) {
   HudLiveReading reading;
+  const auto clock = tf2::native::readPlaybackRoundClock(states, summary, serverTick, tickRate);
+  reading.roundTimerKnown = clock.known;
+  reading.roundTimerSeconds = clock.seconds;
+  reading.roundTimerPaused = clock.paused;
+  std::int32_t teamClass = -1;
+  std::int32_t tfTeamClass = -1;
+  for (const auto& schema : summary.serverClassSchemas) {
+    if (schema.name == "CTeam") teamClass = schema.id;
+    if (schema.name == "CTFTeam") tfTeamClass = schema.id;
+  }
   for (const auto& state : states) {
-    const std::string* name = hudLiveSchemaName(summary, state.classId);
-    if (!name) continue;
-    if (*name == "CTeamRoundTimer") {
-      float remaining = 0.0f;
-      if (!hudLiveFloat(state, "m_flTimeRemaining", remaining)) continue;
-      std::int32_t paused = 0;
-      reading.roundTimerKnown = true;
-      reading.roundTimerSeconds = static_cast<double>(remaining);
-      reading.roundTimerPaused = hudLiveInt(state, "m_bTimerPaused", paused) && paused != 0;
-    } else if (*name == "CTeam" || *name == "CTFTeam") {
+    if (state.classId >= 0 && (state.classId == teamClass || state.classId == tfTeamClass)) {
       std::int32_t team = 0;
       std::int32_t score = 0;
       if (!hudLiveInt(state, "m_iTeamNum", team)) continue;
@@ -1203,6 +1197,80 @@ struct HudLiveName {
 // caps the length so one long name cannot push the panel across the frame. The
 // exact bytes survive in the trace as hex, so the projection loses nothing.
 constexpr std::size_t kHudLiveMaxNameChars = 24;
+
+// TF2 sends KOTH through the control-point game type with a separate flag.
+const char* hudGameMode(const std::vector<tf2::native::EntityState>& states,
+    const tf2::native::DemoNetworkSummary& summary, const std::string& mapName) {
+  for (const auto& state : states) {
+    const auto* schema = hudLiveSchemaName(summary, state.classId);
+    if (!schema || *schema != "CTFGameRulesProxy") continue;
+    std::int32_t koth = 0;
+    if (hudLiveInt(state, "m_bPlayingKoth", koth) && koth != 0) return "KOTH";
+    std::int32_t type = 0;
+    if (!hudLiveInt(state, "m_nGameType", type)) continue;
+    switch (type) {
+      case 1: return "CTF";
+      case 2: return "Control Points";
+      case 3: return "Payload";
+      case 4: return "Arena";
+      case 5: return "Mann vs. Machine";
+      case 6: return "Robot Destruction";
+      case 7: return "PASS Time";
+      case 8: return "Player Destruction";
+      default: break;
+    }
+  }
+  const std::string map = tf2::native::minimapNormalizeMapName(mapName);
+  if (map.rfind("koth_", 0) == 0) return "KOTH";
+  if (map.rfind("cp_", 0) == 0) return "Control Points";
+  if (map.rfind("pl_", 0) == 0 || map.rfind("plr_", 0) == 0) return "Payload";
+  if (map.rfind("ctf_", 0) == 0) return "CTF";
+  if (map.rfind("arena_", 0) == 0) return "Arena";
+  return "";
+}
+
+std::vector<tf2::native::UiShellControlPoint> hudReadControlPoints(
+    const std::vector<tf2::native::EntityState>& states, const std::string& mapName,
+    std::string_view mode) {
+  std::vector<tf2::native::UiShellControlPoint> points;
+  for (const auto& entity : states) {
+    std::int32_t count = 0;
+    if (!hudLiveInt(entity, "m_iNumControlPoints", count) || count < 1 || count > 8) continue;
+    points.resize(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+      const std::string suffix = ".00" + std::to_string(i);
+      auto& point = points[i];
+      std::int32_t locked = 0;
+      hudLiveInt(entity, ("m_iOwner" + suffix).c_str(), point.team);
+      hudLiveInt(entity, ("m_bCPLocked" + suffix).c_str(), locked);
+      point.locked = locked != 0;
+      const auto* capping = hudLiveFind(entity, ("m_iCappingTeam" + suffix).c_str());
+      const auto* remaining = hudLiveFind(entity, ("m_flLazyCapPerc" + suffix).c_str());
+      if (capping && capping->type == tf2::native::SendPropType::Int
+          && remaining && remaining->type == tf2::native::SendPropType::Float
+          && remaining->lastWriteTick >= capping->lastWriteTick && std::isfinite(remaining->x)) {
+        point.cappingTeam = static_cast<int>(capping->intValue);
+        point.progress = std::clamp(1.0f - remaining->x, 0.0f, 1.0f);
+      }
+    }
+    return points;
+  }
+  if (const auto* row = tf2::native::minimapFindMapRow(mapName)) {
+    points.resize(row->pointCount);
+  } else if (mode == "KOTH") {
+    points.resize(1);
+  } else if (mode == "Control Points") {
+    const std::string map = tf2::native::minimapNormalizeMapName(mapName);
+    for (const std::string_view base : {"cp_process", "cp_gullywash", "cp_snakewater",
+        "cp_sunshine", "cp_metalworks"}) {
+      if (map == base || (map.size() > base.size() && map.compare(0, base.size(), base) == 0 && map[base.size()] == '_')) {
+        points.resize(5);
+        break;
+      }
+    }
+  }
+  return points;
+}
 
 void hudLiveProjectName(const std::string& raw, HudLiveName& name) {
   for (const char ch : raw) {
@@ -1479,6 +1547,11 @@ tf2::native::HudPanelRect hudMinimapPanelRect(HWND window) {
   const tf2::native::HudPanelLayout layout = tf2::native::hudLayoutPanels(specs,
     static_cast<int>(client.right), static_cast<int>(client.bottom),
     tf2::native::kHudPanelSafeInset);
+  if (tf2::native::main_internal::uiShellFullscreenActive()) {
+    const auto bar = tf2::native::layoutUiShellFullscreenBar(client.right, client.bottom);
+    const int side = (std::min)(160, (std::max)(0, bar.trackY - 24));
+    return {"minimap", 12, bar.trackY - side - 12, side, side, bar.valid && side > 0};
+  }
   if (layout.panels.empty()) return tf2::native::HudPanelRect{};
   tf2::native::HudPanelRect rect = layout.panels.front();
   // 2026-11-22: --hud-minimap-avoid-status. The native UI's status line is laid
@@ -1604,7 +1677,8 @@ HudMinimapDraw hudMinimapCompose(HWND window) {
   draw.signature += frame.valid ? "camera" : "held";
 
   draw.row = tf2::native::minimapFindMapRow(frame.mapName);
-  if (draw.row == nullptr && tf2::native::minimapHudBoundsFromFloor()) {
+  if (draw.row == nullptr && (tf2::native::minimapHudBoundsFromFloor()
+      || tf2::native::main_internal::uiShellFullscreenActive())) {
     // Opt-in only. A table row always wins, so a tabulated map draws exactly as
     // before under either setting.
     draw.row = hudMinimapDerivedRow(frame.mapName);
@@ -2288,7 +2362,7 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
       label.colour[1] = 0.82f;
       label.colour[2] = 0.42f;
       label.colour[3] = alpha * alpha * (3.0f - 2.0f * alpha);
-      label.offsetY = -16.0f - age * 28.0f - 14.0f * static_cast<float>(column);
+      label.offsetY = -16.0f - age * 28.0f - 19.0f * static_cast<float>(column);
     }
   }
   renderer.setSceneText(std::move(sceneText));
@@ -2300,19 +2374,52 @@ void hudSetCrosshairViewport(const RECT& viewport) { g_hudCrosshairViewport = vi
 void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
     const DemoNetworkSummary& summary, std::int32_t observedEntity, std::int32_t playbackTick) {
   if (!g_renderer) return;
-  auto primitives = g_hudBroadcast ? g_workspaceBroadcastPrimitives
+  const bool overviewOpen = tf2::native::mapOverviewOpen();
+  auto primitives = overviewOpen ? g_workspaceMapPrimitives
+    : g_hudBroadcast ? g_workspaceBroadcastPrimitives
     : std::vector<tf2::native::Renderer::HudPrimitive>{};
-  if (tf2::native::mapOverviewOpen()) {
-    primitives.insert(primitives.end(), g_workspaceMapPrimitives.begin(), g_workspaceMapPrimitives.end());
+  if (!overviewOpen) {
+    const auto feed = tf2::native::buildUiShellKillfeedRows(
+      tf2::native::main_internal::uiShellMatchTimeline(), playbackTick, 66.6667);
+    float y = static_cast<float>(g_hudBroadcastViewport.top) + 12.0f;
+    const float right = static_cast<float>(g_hudBroadcastViewport.right) - 12.0f;
+    const float width = (std::min)(250.0f,
+      static_cast<float>(g_hudBroadcastViewport.right - g_hudBroadcastViewport.left) * 0.49f);
+    for (const auto& kill : feed) {
+      tf2::native::Renderer::HudPrimitive background;
+      background.kind = tf2::native::Renderer::HudPrimitiveKind::Rect;
+      background.x = right - width;
+      background.y = y;
+      background.w = width;
+      background.h = 21.0f;
+      background.filled = true;
+      background.colour[0] = 0.12f;
+      background.colour[1] = 0.10f;
+      background.colour[2] = 0.09f;
+      background.colour[3] = 0.84f * kill.alpha;
+      primitives.push_back(background);
+      auto caption = background;
+      caption.kind = tf2::native::Renderer::HudPrimitiveKind::Text;
+      caption.x += 7.0f;
+      caption.y += 3.0f;
+      caption.font = tf2::native::HudTextFont::UiSemiBold;
+      caption.pixelSize = 14.0f;
+      caption.maxWidth = width - 14.0f;
+      caption.colour[0] = caption.colour[1] = caption.colour[2] = 0.93f;
+      caption.colour[3] = kill.alpha;
+      caption.text = kill.attackerName + "  ›  " + kill.victimName;
+      primitives.push_back(std::move(caption));
+      y += 24.0f;
+    }
+    hudAppendCrosshair(window, primitives);
   }
-  hudAppendCrosshair(window, primitives);
-  if (vitals) {
+  if (vitals && !overviewOpen) {
     const auto name = hudLiveResolveName(summary, observedEntity, playbackTick);
     std::vector<tf2::native::UiShellOverlayShape> shapes;
     const RECT& viewport = g_hudCrosshairViewport.right > g_hudCrosshairViewport.left
       ? g_hudCrosshairViewport : g_hudBroadcastViewport;
     tf2::native::appendUiShellPlayerVitals(shapes, viewport, *vitals,
-      name.known ? name.display : std::string{}, !tf2::native::mapOverviewOpen());
+      name.known ? name.display : std::string{});
     appendUiShellShapes(shapes, primitives);
   }
   if (!primitives.empty()) g_renderer->setHudPrimitives(primitives);
@@ -2347,7 +2454,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     const tf2::native::PlaybackHudState& target,
     const std::vector<tf2::native::EntityState>& states,
     const tf2::native::DemoNetworkSummary& summary,
-    std::int32_t relayEntity, bool relayValid) {
+    std::int32_t relayEntity, bool relayValid, std::int32_t serverTick) {
   // window is used below: the minimap panel asks it for the client rectangle it
   // lays itself out in (E9). It was unused before the panel existed.
   if (!g_renderer) return;
@@ -2443,7 +2550,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     }
     return;
   }
-  const HudLiveReading reading = hudLiveRead(states, summary);
+  const HudLiveReading reading = hudLiveRead(states, summary, serverTick, playback.tickRate);
   // Four counters, one per thing that can be missing from a frame. A frame that
   // shows "?" must be countable, or the question mark is decoration.
   if (!reading.roundTimerKnown) ++g_hudLiveTimerFallback;
@@ -2518,7 +2625,9 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // then dropping its shapes would still cost the linework build every frame.
   const bool overviewOpen = tf2::native::mapOverviewOpen();
   HudMinimapDraw minimap;
-  if (!overviewOpen) minimap = hudMinimapCompose(window);
+  if (!overviewOpen && (!shellFs || tf2::native::fullscreenMinimapEnabled())) {
+    minimap = hudMinimapCompose(window);
+  }
   tf2::native::OverviewDraw overview;
   g_workspaceMapPrimitives.clear();
   if (overviewOpen) {
@@ -2526,6 +2635,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       states, summary, mapName, 0, 0, playback.tick, playback.tickRate);
     // The readout block, so the panel can drop itself rather than overlap it.
     overviewInput.sceneViewport = g_hudBroadcastViewport;
+    if (shellFs) GetClientRect(window, &overviewInput.sceneViewport);
     overviewInput.readoutX = layout.regionX;
     overviewInput.readoutY = static_cast<int>(kHudLiveY);
     overviewInput.readoutW = layout.regionW;
@@ -2556,10 +2666,15 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // player state -- and from the live readout's scores and clock, so the overlay
   // and the readout cannot disagree about a number. Never composed unless the
   // switch asked for it: a plain launch pays nothing and stays byte-identical.
+  const std::string_view mode = (shellFs || g_hudBroadcast)
+    ? hudGameMode(states, summary, mapName) : "";
+  const auto controlPoints = (shellFs || g_hudBroadcast)
+    ? hudReadControlPoints(states, mapName, mode) : std::vector<tf2::native::UiShellControlPoint>{};
   tf2::native::BroadcastHudDraw broadcast;
   g_workspaceBroadcastPrimitives.clear();
-  if (g_hudBroadcast) {
+  if ((g_hudBroadcast || shellFs) && !overviewOpen) {
     tf2::native::BroadcastHudInput broadcastInput;
+    broadcastInput.fullscreenLayout = shellFs;
     broadcastInput.clientWidth = timelineClientW;
     broadcastInput.clientHeight = timelineClientH;
     const bool workspaceBroadcast = g_hudBroadcastViewport.right > g_hudBroadcastViewport.left
@@ -2569,6 +2684,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       broadcastInput.clientHeight = g_hudBroadcastViewport.bottom - g_hudBroadcastViewport.top;
     }
     broadcastInput.mapName = mapName;
+    if (!mode.empty()) broadcastInput.modeHint = mapName + " | " + std::string(mode);
     broadcastInput.live.roundTimerKnown = reading.roundTimerKnown;
     broadcastInput.live.roundTimerSeconds = reading.roundTimerSeconds;
     broadcastInput.live.roundTimerPaused = reading.roundTimerPaused;
@@ -2579,6 +2695,13 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     if (shellFs) {
       broadcastInput.live.redTeamName = reading.redTeamName;
       broadcastInput.live.bluTeamName = reading.bluTeamName;
+      const auto& timeline = tf2::native::main_internal::uiShellMatchTimeline();
+      const auto tick = playback.tick + timeline.serverToEntryOffset;
+      const auto round = std::upper_bound(timeline.rounds.begin(), timeline.rounds.end(), tick,
+        [](std::int32_t value, const auto& candidate) { return value < candidate.startServerTick; });
+      if (round != timeline.rounds.begin()) {
+        broadcastInput.roundNumber = std::prev(round)->index + 1;
+      }
     }
     broadcastInput.players = tf2::native::mapOverviewBuildInput(states, summary, mapName,
       timelineClientW, timelineClientH, playback.tick, playback.tickRate).players;
@@ -2614,16 +2737,14 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
         broadcastInput.mediguns.push_back(entry);
       }
     }
-    // The followed player: the relay's answer when it has one, else the demo's
-    // view entity the name block above resolved -- the same fallback the readout
-    // uses, so the box and the name line cannot name different players.
-    broadcastInput.observedEntity = relayUsable ? relayEntity : name.entity;
-    broadcastInput.observedName = name.display;
-    broadcastInput.observedNameKnown = name.known;
     broadcastInput.serverTick = playback.tick;
     broadcastInput.tickRate = playback.tickRate;
     broadcast = tf2::native::broadcastHudCompose(broadcastInput);
     if (workspaceBroadcast) {
+      std::vector<tf2::native::UiShellOverlayShape> shapes;
+      tf2::native::appendUiShellControlPoints(shapes, controlPoints, broadcastInput.clientWidth,
+        broadcastInput.clientHeight, static_cast<float>(broadcastInput.clientHeight));
+      appendUiShellShapes(shapes, broadcast.primitives);
       g_workspaceBroadcastPrimitives = broadcast.primitives;
       for (auto& primitive : g_workspaceBroadcastPrimitives) {
         primitive.x += static_cast<float>(g_hudBroadcastViewport.left);
@@ -2632,7 +2753,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     }
   }
   tf2::native::TimelineHudStrip timelineStrip;
-  if (g_hudMatchTimeline.valid) {
+  if (g_hudMatchTimeline.valid && !shellFs) {
     tf2::native::TimelineHudAvoidRect timelineAvoid;
     if (!minimap.primitives.empty()) {
       const tf2::native::HudPanelRect panel = hudMinimapPanelRect(window);
@@ -2775,7 +2896,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // it twice on top of itself.
   std::string vitalsText;
   HudVitalsRect vitalsRect;
-  if (!shellFs && !overviewOpen) {
+  if (hudLive && !shellFs && !workspace && !overviewOpen) {
     vitalsText = hudVitalsLine(target, '?');
     hudVitalsRectFor(window, vitalsText, vitalsRect);
     key += "\nvitals:";
@@ -2795,7 +2916,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     fsIn.clientW = timelineClientW;
     fsIn.clientH = timelineClientH;
     fsIn.hudVisible = true;
-    fsIn.broadcastActive = broadcast.active && broadcast.visible;
+    fsIn.broadcastActive = overviewOpen || (broadcast.active && broadcast.visible);
     fsIn.playbackTick = playback.tick;
     fsIn.totalPlaybackTicks = playback.endTick;
     fsIn.tickRate = playback.tickRate;
@@ -2821,42 +2942,43 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
         if (hudLiveInt(entity, "m_bTeamReady.002", ready)) fsIn.redReady = ready != 0;
         if (hudLiveInt(entity, "m_bTeamReady.003", ready)) fsIn.bluReady = ready != 0;
       }
-      std::int32_t count = 0;
-      if (!fsIn.controlPoints.empty() || !hudLiveInt(entity, "m_iNumControlPoints", count)
-          || count < 1 || count > 8) continue;
-      for (int i = 0; i < count; ++i) {
-        const std::string suffix = ".00" + std::to_string(i);
-        tf2::native::UiShellControlPoint point;
-        std::int32_t team = 0, locked = 0;
-        if (hudLiveInt(entity, ("m_iOwner" + suffix).c_str(), team)) point.team = team;
-        if (hudLiveInt(entity, ("m_bCPLocked" + suffix).c_str(), locked)) point.locked = locked != 0;
-        fsIn.controlPoints.push_back(point);
-      }
     }
-    if (fsIn.controlPoints.empty()) {
-      if (const auto* row = tf2::native::minimapFindMapRow(mapName)) {
-        for (std::size_t i = 0; i < row->pointCount; ++i) {
-          fsIn.controlPoints.push_back({row->points[i].team, false});
-        }
-      }
-    }
+    fsIn.controlPoints = controlPoints;
     key += "\nobjectives:";
     if (fsIn.bluReady) key += *fsIn.bluReady ? '1' : '0';
     key += ':';
     if (fsIn.redReady) key += *fsIn.redReady ? '1' : '0';
     for (const auto& point : fsIn.controlPoints) {
-      key += ':' + std::to_string(point.team) + (point.locked ? "L" : "");
+      key += ':' + std::to_string(point.team) + (point.locked ? "L" : "")
+        + ':' + std::to_string(point.cappingTeam) + ':' + std::to_string(point.progress);
     }
-    fsIn.timeline = &tf2::native::main_internal::uiShellMatchTimeline();
+    if (!overviewOpen) fsIn.timeline = &tf2::native::main_internal::uiShellMatchTimeline();
     fsIn.markers = &tf2::native::main_internal::uiShellTimelineMarkers();
+    std::string playerDetails = target.classKnown ? hudLiveClassName(target.playerClass) : "";
+    tf2::native::DemoUserInfoEntry identity;
+    if (fsIn.timeline && name.slot >= 0 && name.tick >= 0
+        && tf2::native::findUserInfoAtTick(summary, name.tick,
+          static_cast<std::uint32_t>(name.slot), identity) && identity.userId != 0) {
+      const auto kills = std::count_if(fsIn.timeline->kills.begin(), fsIn.timeline->kills.end(),
+        [&](const auto& kill) {
+          return kill.attackerKnown && kill.attackerUserid == static_cast<std::int32_t>(identity.userId)
+            && kill.playbackTick <= playback.tick;
+        });
+      fsIn.killCountLabel = "击杀 " + std::to_string(kills);
+      if (!playerDetails.empty()) playerDetails += " · ";
+      playerDetails += fsIn.killCountLabel;
+    }
     fsOverlay = tf2::native::composeUiShellFullscreenOverlay(fsIn);
     const RECT fullscreenViewport{0, 0, timelineClientW, timelineClientH};
     const RECT& viewport = g_hudCrosshairViewport.right > g_hudCrosshairViewport.left
       ? g_hudCrosshairViewport : fullscreenViewport;
     const std::string observedName = name.known && !nameFallback ? name.display : std::string{};
-    tf2::native::appendUiShellPlayerVitals(fsOverlay.shapes, viewport, target, observedName,
-      !overviewOpen);
-    key += "\nfullscreen-vitals:" + hudVitalsLine(target, '-') + '\n' + observedName;
+    if (!overviewOpen) {
+      tf2::native::appendUiShellFullscreenVitals(fsOverlay.shapes, fsOverlay.barLayout,
+        target, observedName, playerDetails);
+      key += "\nfullscreen-vitals:" + hudVitalsLine(target, '-') + '\n'
+        + observedName + '\n' + playerDetails;
+    }
     key += ':' + std::to_string(viewport.right - viewport.left);
     key += 'x' + std::to_string(viewport.bottom - viewport.top);
     tf2::native::main_internal::uiShellSetFullscreenBarLayout(
@@ -2902,7 +3024,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // the readout's three lines use, so the text is measured (the trace still
   // publishes its glyph count) but not published: the overlay replaces the readout
   // rather than stacking on top of it.
-  const bool readoutTextVisible = !shellFs && !(broadcast.active && broadcast.visible);
+  const bool readoutTextVisible = hudLive && !shellFs && !workspace && !overviewOpen
+    && !(broadcast.active && broadcast.visible);
   for (std::size_t index = 0; index < 3; ++index) {
     tf2::native::Renderer::HudPrimitive primitive;
     primitive.kind = tf2::native::Renderer::HudPrimitiveKind::Text;
@@ -2970,7 +3093,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // a Text primitive means.
   g_hudTimelineReviewOverlay = tf2::native::composeReviewOverlay(g_hudTimelineReviewView,
       timelineClientW);
-  if (g_hudTimelineReviewOverlay.active) {
+  if (!shellFs && g_hudTimelineReviewOverlay.active) {
     for (const tf2::native::TimelineHudShape& shape : g_hudTimelineReviewOverlay.primitives) {
       tf2::native::Renderer::HudPrimitive primitive;
       const bool isText = shape.kind == tf2::native::TimelineHudShape::Kind::Text;
@@ -3057,7 +3180,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     // this frame's values.
     std::vector<tf2::native::Renderer::HudPrimitive> withPanels;
     withPanels.reserve(primitives.size() + 8 + (g_hudCrosshairActive ? 64u : 0u));
-    hudPanelPrimitives(withPanels);
+    if (!overviewOpen) hudPanelPrimitives(withPanels);
     withPanels.insert(withPanels.end(), primitives.begin(), primitives.end());
     hudAppendCrosshair(window, withPanels);
     if (!vitalsText.empty()) hudAppendVitalsReadout(vitalsText, vitalsRect, withPanels);

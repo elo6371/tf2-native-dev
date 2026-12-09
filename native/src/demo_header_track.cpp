@@ -1,5 +1,7 @@
 #include "demo_header.h"
 
+#include <string_view>
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -143,54 +145,48 @@ const std::string* trackClassNameForId(const std::vector<ServerClassSchema>& cla
 constexpr std::uint32_t kTrackHandleIndexMask = 0x7ffu;
 constexpr std::uint32_t kTrackInvalidHandle = 0xffffffffu;
 
-const char* kOwnerSlots[] = {
+constexpr std::string_view kOwnerSlots[] = {
   "m_hOriginalLauncher",  // DT_BaseProjectile
   "m_hLauncher",          // DT_TFBaseRocket / DT_TFProjectile_Pipebomb
   "m_hThrower",           // DT_BaseGrenade
   "m_hOwnerEntity",       // DT_BaseEntity
 };
 
-// Suffix match on a flattened "<owner table>.<prop>" key, the same rule
-// findProperty uses: the name must end in the suffix and be preceded by '.' or
-// be exactly the suffix.
-bool trackSuffixMatch(const std::string& name, const char* suffix) {
-  const std::size_t length = std::strlen(suffix);
-  if (name.size() < length) return false;
-  if (name.compare(name.size() - length, length, suffix) != 0) return false;
-  return name.size() == length || name[name.size() - length - 1] == '.';
-}
-
-// THE ORIGIN READER, AND WHY IT IS NOT A SECOND RULE.
-//
-// The overlay contract forbids drawing a trail at a different origin from the
-// mesh it belongs to, so this reproduces EntityModelResolver::extractTransform's
-// rule rather than inventing one: match names ending in "m_vecOrigin", rank the
-// candidates by lastWriteTick (freshest first) with the same tie-break, and treat
-// a missing z sibling as z = 0.
-//
-// A projectile normally carries exactly one plain m_vecOrigin Vector, so the
-// freshness and sibling terms are silent here. They are implemented anyway,
-// because an agreement assertion between this reader and the resolver is only
-// meaningful if both implement the same rule instead of agreeing on the easy
-// case -- trajectory-overlay-check.sh asserts the two agree on every sampled
-// projectile.
-bool readTrackOrigin(const EntityState& state, float out[3]) {
-  const EntityPropertyValue* best = nullptr;
-  for (const auto& entry : state.properties) {
-    if (!trackSuffixMatch(entry.first, "m_vecOrigin")) continue;
-    const auto& value = entry.second;
-    if (value.type != SendPropType::Vector && value.type != SendPropType::VectorXY) continue;
-    if (!best) { best = &value; continue; }
-    // Freshest slot wins; equal ticks fall back to the same name order the
-    // resolver's comparator produces, which for a projectile never fires.
-    if (value.lastWriteTick > best->lastWriteTick) best = &value;
+bool readProjectileTrackProperties(const EntityState& state, ProjectileTrackSample& sample) {
+  const EntityPropertyValue* origin = nullptr;
+  const EntityPropertyValue* owners[std::size(kOwnerSlots)]{};
+  for (const auto& [key, value] : state.properties) {
+    // Keep the flattened-key boundary, first match for team/owner, and the
+    // existing newest-write rule for origin. Equal ticks keep the first match.
+    const auto name = std::string_view(key).substr(key.rfind('.') + 1u);
+    if (name == "m_vecOrigin") {
+      if ((value.type == SendPropType::Vector || value.type == SendPropType::VectorXY)
+          && (!origin || value.lastWriteTick > origin->lastWriteTick)) origin = &value;
+    } else if (value.type == SendPropType::Int) {
+      if (name == "m_iTeamNum" && !sample.hasTeam) {
+        sample.hasTeam = true;
+        sample.teamRaw = value.intValue;
+      }
+      for (std::size_t i = 0; i < std::size(kOwnerSlots); ++i) {
+        if (!owners[i] && name == kOwnerSlots[i]) owners[i] = &value;
+      }
+    }
   }
-  if (!best) return false;
-  out[0] = best->x;
-  out[1] = best->y;
-  out[2] = best->type == SendPropType::Vector ? best->z : 0.0f;
-  for (int axis = 0; axis < 3; ++axis) {
-    if (!std::isfinite(out[axis])) return false;
+  if (!origin) return false;
+  sample.origin[0] = origin->x;
+  sample.origin[1] = origin->y;
+  sample.origin[2] = origin->type == SendPropType::Vector ? origin->z : 0.0f;
+  for (const float coordinate : sample.origin) {
+    if (!std::isfinite(coordinate)) return false;
+  }
+  for (const auto* owner : owners) {
+    if (!owner) continue;
+    const auto raw = static_cast<std::uint32_t>(owner->intValue);
+    if (raw == kTrackInvalidHandle || raw == 0 || raw == kTrackHandleIndexMask) continue;
+    sample.hasOwner = true;
+    sample.ownerHandle = raw;
+    sample.ownerIndex = static_cast<std::uint16_t>(raw & kTrackHandleIndexMask);
+    break;
   }
   return true;
 }
@@ -279,48 +275,22 @@ void appendProjectileTrackSamples(DemoNetworkSummary& summary, std::int32_t tick
     // a tracked class, and indexing past it would read a neighbouring byte.
     if (static_cast<std::size_t>(state.classId) >= summary.projectileTrackClassMask.size()) continue;
     if (!summary.projectileTrackClassMask[static_cast<std::size_t>(state.classId)]) continue;
-    float origin[3] = {};
-    if (!readTrackOrigin(state, origin)) continue;
     ProjectileTrackSample sample;
+    if (!readProjectileTrackProperties(state, sample)) continue;
     sample.tick = tick;
     sample.entityIndex = static_cast<std::uint16_t>(entity);
     sample.generation = entity < summary.projectileTrackSlotGeneration.size()
         ? summary.projectileTrackSlotGeneration[entity] : 0u;
     sample.classId = state.classId;
-    sample.origin[0] = origin[0];
-    sample.origin[1] = origin[1];
-    sample.origin[2] = origin[2];
-    for (const auto& entry : state.properties) {
-      if (trackSuffixMatch(entry.first, "m_iTeamNum") && entry.second.type == SendPropType::Int) {
-        sample.hasTeam = true;
-        sample.teamRaw = entry.second.intValue;
-        break;
-      }
-    }
-    for (const char* slot : kOwnerSlots) {
-      const EntityPropertyValue* handle = nullptr;
-      for (const auto& entry : state.properties) {
-        if (trackSuffixMatch(entry.first, slot) && entry.second.type == SendPropType::Int) {
-          handle = &entry.second;
-          break;
-        }
-      }
-      if (!handle) continue;
-      const auto raw = static_cast<std::uint32_t>(handle->intValue);
-      // The empty/sentinel values are "no owner", which is a real state after a
-      // deflection: a deflected projectile keeps flying but its launcher slot is
-      // cleared, and that transition is what the owner-change assertion reads.
-      if (raw == kTrackInvalidHandle || raw == 0 || raw == kTrackHandleIndexMask) continue;
-      sample.hasOwner = true;
-      sample.ownerHandle = raw;
-      sample.ownerIndex = static_cast<std::uint16_t>(raw & kTrackHandleIndexMask);
-      break;
-    }
     if (summary.projectileTrackSamples.size() >= limit) {
       // Bounded, and the collision is counted rather than silently absorbed. On
       // the two demos measured here the list never comes close to the bound.
-      summary.projectileTrackSamples.erase(summary.projectileTrackSamples.begin());
-      ++summary.projectileTrackSamplesDropped;
+      // Release a block so a long demo at the retention limit does not move
+      // the whole vector for every sample in every packet.
+      const std::size_t dropped = std::max<std::size_t>(1, limit / 64u);
+      summary.projectileTrackSamples.erase(summary.projectileTrackSamples.begin(),
+        summary.projectileTrackSamples.begin() + static_cast<std::ptrdiff_t>(dropped));
+      summary.projectileTrackSamplesDropped += dropped;
     }
     summary.projectileTrackSamples.push_back(sample);
   }

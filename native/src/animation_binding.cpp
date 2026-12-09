@@ -1377,7 +1377,7 @@ AnimationSampleResult buildAnimationSkinMatrices(
   // T108: publish the blended local pose next to the matrices it produced. It is
   // anim-bone indexed (not render-bone indexed) and is the pose the skinning
   // below actually used, so a caller can measure it without inverting matrices.
-  result.localPose = pose;
+  result.localPose = std::move(pose);
 
   // The animation skeleton's own parent chain.
   std::vector<std::int32_t> parents;
@@ -1385,7 +1385,7 @@ AnimationSampleResult buildAnimationSkinMatrices(
   for (const auto& bone : binding->anims.bones) parents.push_back(bone.parent);
   std::vector<std::array<float, 12>> animWorld;
   std::string composeReason;
-  if (!composeLocalToModelMatrices(parents, pose.position, pose.rotation,
+  if (!composeLocalToModelMatrices(parents, result.localPose.position, result.localPose.rotation,
       animWorld, composeReason)) {
     return refuse(AnimationInputStatus::SampleFailed, composeReason);
   }
@@ -1396,13 +1396,19 @@ AnimationSampleResult buildAnimationSkinMatrices(
   static const std::array<float, 12> identity12 = {1,0,0, 0, 0,1,0, 0, 0,0,1, 0};
   result.skinMatrices.assign(binding->poseToBone.size(), identity);
   result.boneModelMatrices.assign(binding->poseToBone.size(), identity12);
+  std::array<const std::array<float, 12>*, kMaxSkinningBones> animatedByRenderBone{};
+  const std::size_t mappedBones = std::min(binding->animToModel.size(), animWorld.size());
+  for (std::size_t a = 0; a < mappedBones; ++a) {
+    const auto renderBone = static_cast<std::size_t>(binding->animToModel[a]);
+    // Keep the first channel when multiple animation bones map to the same bone.
+    if (renderBone < binding->poseToBone.size() && animatedByRenderBone[renderBone] == nullptr) {
+      animatedByRenderBone[renderBone] = &animWorld[a];
+    }
+  }
   std::size_t written = 0;
   std::size_t acceptedChannels = 0;
   for (std::size_t i = 0; i < binding->poseToBone.size(); ++i) {
-    const std::array<float, 12>* animated = nullptr;
-    for (std::size_t a = 0; a < binding->animToModel.size(); ++a) {
-      if (binding->animToModel[a] == static_cast<std::int32_t>(i)) { animated = &animWorld[a]; break; }
-    }
+    const auto* animated = animatedByRenderBone[i];
     if (animated == nullptr) {
       // No channel: the bone did not move relative to its parent, so its
       // CURRENT model-space frame is the parent's current frame times the

@@ -216,11 +216,11 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
   const float barW = static_cast<float>(draw.barW);
   const float barH = static_cast<float>(draw.barH);
 
-  pushRect(draw.primitives, barX, barY, barW, barH, kPanelColour);
-  // The 2px top edge is the one bit of chrome that makes the bar read as a panel
-  // instead of a hole in the picture (the same device the review banner uses).
-  pushRect(draw.primitives, barX, barY, barW, std::max(1.0f, static_cast<float>(2.0 * s)),
-    kEdgeColour);
+  if (!input.fullscreenLayout) {
+    pushRect(draw.primitives, barX, barY, barW, barH, kPanelColour);
+    pushRect(draw.primitives, barX, barY, barW, std::max(1.0f, static_cast<float>(2.0 * s)),
+      kEdgeColour);
+  }
 
   const float scoreSize = static_cast<float>(std::lround(26.0 * s));
   const float labelSize = static_cast<float>(std::lround(14.0 * s));
@@ -228,23 +228,65 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
   // Left third: team chip, team name, score.
   const float chipSize = static_cast<float>(std::lround(14.0 * s));
   const float chipY = barY + (barH - chipSize) * 0.5f;
-  pushRect(draw.primitives, barX + 14.0f * static_cast<float>(s), chipY, chipSize, chipSize,
-    kTeamBluColour);
+  const bool redLeft = input.fullscreenLayout;
+  const std::string redLabel = input.live.redTeamName.empty() ? "RED" : input.live.redTeamName;
+  const std::string bluLabel = input.live.bluTeamName.empty() ? "BLU" : input.live.bluTeamName;
+  const auto redScore = input.live.redKnown ? std::to_string(input.live.red) : std::string("?");
+  const auto bluScore = input.live.bluKnown ? std::to_string(input.live.blu) : std::string("?");
+  if (redLeft) {
+    constexpr float redTint[] = {0.73f, 0.21f, 0.22f, 0.97f};
+    constexpr float bluTint[] = {0.35f, 0.47f, 0.54f, 0.97f};
+    constexpr float clockTint[] = {0.13f, 0.11f, 0.10f, 0.96f};
+    constexpr float scoreTint[] = {0.05f, 0.04f, 0.04f, 0.88f};
+    const float block = barW * 0.335f;
+    const float trim = (std::min)(barH * 0.34f, block * 0.15f);
+    const float right = barX + barW;
+    pushRect(draw.primitives, barX + block, barY, barW - 2.0f * block, barH, scoreTint);
+    pushRect(draw.primitives, barX + barW * 0.415f, barY, barW * 0.17f, barH, clockTint);
+    pushRect(draw.primitives, barX + trim, barY, block - trim, barH, redTint);
+    pushRect(draw.primitives, right - block, barY, block - trim, barH, bluTint);
+    for (int row = 1; row < draw.barH; ++row) {
+      const float y = static_cast<float>(row);
+      const float extra = trim * y / barH;
+      pushRect(draw.primitives, barX + trim - extra, barY + y, extra, 1.0f, redTint);
+      pushRect(draw.primitives, right - trim, barY + y, extra, 1.0f, bluTint);
+    }
+    const float teamY = barY + (barH - labelSize) * 0.5f;
+    pushText(draw.primitives, barX + block - 10.0f, teamY, labelSize, redLabel,
+      kTextColour, HudTextAlign::Right, block - trim - 13.0f, HudTextFont::UiBold);
+    pushText(draw.primitives, right - block + 10.0f, teamY, labelSize, bluLabel,
+      kTextColour, HudTextAlign::Left, block - trim - 13.0f, HudTextFont::UiBold);
+    pushText(draw.primitives, barX + barW * 0.375f, cellY, scoreSize, redScore,
+      kTextColour, HudTextAlign::Center, barW * 0.075f, HudTextFont::UiBold);
+    pushText(draw.primitives, barX + barW * 0.625f, cellY, scoreSize, bluScore,
+      kTextColour, HudTextAlign::Center, barW * 0.075f, HudTextFont::UiBold);
+    const bool roundKnown = input.roundNumber > 0;
+    pushText(draw.primitives, barX + barW * 0.5f, roundKnown ? barY + 2.0f : cellY,
+      scoreSize, clockText(input.live), input.live.roundTimerPaused ? kMutedColour : kTextColour,
+      HudTextAlign::Center, barW * 0.16f, HudTextFont::UiBold);
+    if (roundKnown) {
+      pushText(draw.primitives, barX + barW * 0.5f, barY + barH * 0.62f,
+        labelSize * 0.79f, "第 " + std::to_string(input.roundNumber) + " 回合",
+        kMutedColour, HudTextAlign::Center, barW * 0.16f);
+    }
+  } else {
+    pushRect(draw.primitives, barX + 14.0f * static_cast<float>(s), chipY, chipSize, chipSize,
+      kTeamBluColour);
+    pushRect(draw.primitives, barX + barW - 14.0f * static_cast<float>(s) - chipSize, chipY,
+      chipSize, chipSize, kTeamRedColour);
   pushText(draw.primitives, barX + 34.0f * static_cast<float>(s), barY + (barH - labelSize) * 0.5f,
-    labelSize, input.live.bluTeamName.empty() ? "BLU" : input.live.bluTeamName, kMutedColour,
+    labelSize, bluLabel, kMutedColour,
     HudTextAlign::Left, 100.0f * static_cast<float>(s));
-  pushText(draw.primitives, barX + barW * 0.5f - 24.0f * static_cast<float>(s), cellY, scoreSize,
-    input.live.bluKnown ? std::to_string(input.live.blu) : std::string("?"), kTextColour,
+  pushText(draw.primitives, barX + barW * 0.29f, cellY, scoreSize,
+    bluScore, kTextColour,
     HudTextAlign::Right, 60.0f * static_cast<float>(s), HudTextFont::UiBold);
   // Right third: mirrored.
-  pushRect(draw.primitives, barX + barW - 14.0f * static_cast<float>(s) - chipSize, chipY,
-    chipSize, chipSize, kTeamRedColour);
   pushText(draw.primitives, barX + barW - 34.0f * static_cast<float>(s),
     barY + (barH - labelSize) * 0.5f, labelSize,
-    input.live.redTeamName.empty() ? "RED" : input.live.redTeamName, kMutedColour,
+    redLabel, kMutedColour,
     HudTextAlign::Right, 100.0f * static_cast<float>(s));
-  pushText(draw.primitives, barX + barW * 0.5f + 24.0f * static_cast<float>(s), cellY, scoreSize,
-    input.live.redKnown ? std::to_string(input.live.red) : std::string("?"), kTextColour,
+  pushText(draw.primitives, barX + barW * 0.71f, cellY, scoreSize,
+    redScore, kTextColour,
     HudTextAlign::Left, 60.0f * static_cast<float>(s), HudTextFont::UiBold);
   // The clock, centred: the one field a broadcast never hides.
   pushText(draw.primitives, barX + barW * 0.5f, cellY, scoreSize, clockText(input.live),
@@ -256,11 +298,13 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
     pushText(draw.primitives, barX + barW * 0.5f + 74.0f * static_cast<float>(s),
       barY + (barH - labelSize) * 0.5f, labelSize, "PAUSED", kMutedColour);
   }
+  }
 
   // The hint line under the bar: what is being watched. Not a reading from disk --
   // the caller passes the demo's own map name and, when it has one, the mode.
   {
-    const std::string hint = input.modeHint.empty() ? input.mapName : input.modeHint;
+    const std::string hint = input.fullscreenLayout ? std::string{}
+      : input.modeHint.empty() ? input.mapName : input.modeHint;
     draw.hintW = static_cast<int>(std::lround(420.0 * s));
     draw.hintH = static_cast<int>(std::lround(kHintHeight * s));
     draw.hintX = (clientW - draw.hintW) / 2;
@@ -316,12 +360,14 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
     // meet it, so the trace shows the squeeze instead of an overlap.
     draw.redX = draw.bluX + draw.columnW + 8;
   }
+  if (redLeft) std::swap(draw.redX, draw.bluX);
   // Vertically centred in the space under the hint, but never above it.
   const int topLimit = draw.hintY + draw.hintH + static_cast<int>(std::lround(10.0 * s));
   const int bluCount = static_cast<int>(std::min<std::size_t>(blu.size(), static_cast<std::size_t>(capacity)));
   const int redCount = static_cast<int>(std::min<std::size_t>(red.size(), static_cast<std::size_t>(capacity)));
   const int tallest = std::max(bluCount, redCount);
   int startY = (clientH - tallest * rowPitch) / 2;
+  if (redLeft) startY = (std::min)(startY, clientH * 24 / 100);
   if (startY < topLimit) startY = topLimit;
   draw.bluY = startY;
   draw.redY = startY;

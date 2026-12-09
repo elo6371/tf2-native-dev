@@ -95,6 +95,8 @@ std::vector<ProjectileTrackPoint> buildProjectileTrajectoryPoints(
       // of the linger window is about to disappear.
       point.ageTicks = static_cast<float>(sceneTick - sample.tick);
       point.entityIndex = sample.entityIndex;
+      point.generation = sample.generation;
+      point.maxGapTicks = static_cast<float>(stride);
       points.push_back(point);
     }
   }

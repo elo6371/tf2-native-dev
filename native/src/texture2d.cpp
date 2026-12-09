@@ -1,11 +1,12 @@
 #include "texture2d.h"
+#include "world_material.h"
 
 #include <limits>
 
 namespace tf2::native {
 
 bool Texture2D::create(ID3D11Device* device, const std::vector<std::uint8_t>& rgba,
-    UINT width, UINT height, std::string* error, std::uint64_t maxBytes) {
+    UINT width, UINT height, std::string* error, std::uint64_t maxBytes, DXGI_FORMAT format) {
   reset();
   const auto fail = [&](const char* message) {
     if (error) *error = message;
@@ -13,7 +14,11 @@ bool Texture2D::create(ID3D11Device* device, const std::vector<std::uint8_t>& rg
     return false;
   };
   if (!device || width == 0 || height == 0) return fail("invalid D3D11 texture dimensions");
-  const auto rowBytes = static_cast<std::uint64_t>(width) * 4;
+  if (format != DXGI_FORMAT_R8G8B8A8_UNORM && format != DXGI_FORMAT_R16G16B16A16_FLOAT) {
+    return fail("unsupported RGBA texture format");
+  }
+  const auto rowBytes = static_cast<std::uint64_t>(width)
+    * (format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8u : 4u);
   const auto expected = rowBytes * height;
   if (rowBytes > std::numeric_limits<UINT>::max() || expected != rgba.size()) {
     return fail("RGBA texture buffer size does not match dimensions");
@@ -24,7 +29,7 @@ bool Texture2D::create(ID3D11Device* device, const std::vector<std::uint8_t>& rg
   description.Height = height;
   description.MipLevels = 1;
   description.ArraySize = 1;
-  description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  description.Format = format;
   description.SampleDesc.Count = 1;
   description.Usage = D3D11_USAGE_IMMUTABLE;
   description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -48,9 +53,23 @@ bool Texture2D::create(ID3D11Device* device, const std::vector<std::uint8_t>& rg
 
 bool Texture2D::createMipped(ID3D11Device* device, ID3D11DeviceContext* context,
     const std::vector<std::uint8_t>& rgba, UINT width, UINT height,
-    std::string* error, std::uint64_t maxBytes) {
+    std::string* error, std::uint64_t maxBytes, UINT maxExtent) {
   reset();
   failureHresult_ = S_OK;
+  const UINT longest = (std::max)(width, height);
+  if (maxExtent && longest > maxExtent) {
+    const auto fit = [maxExtent, longest](UINT extent) {
+      return (std::max)(1u, static_cast<UINT>(static_cast<std::uint64_t>(extent) * maxExtent / longest));
+    };
+    const UINT scaledWidth = fit(width), scaledHeight = fit(height);
+    std::vector<std::uint8_t> scaled;
+    if (!resampleRgba(rgba, width, height, scaledWidth, scaledHeight, scaled)) {
+      failureHresult_ = E_INVALIDARG;
+      if (error) *error = "material texture resize failed";
+      return false;
+    }
+    return createMipped(device, context, scaled, scaledWidth, scaledHeight, error, maxBytes);
+  }
   const auto fail = [&](const char* message) {
     if (error) *error = message;
     // Owner 2026-11-26 20:15 (lead): a refusal always leaves a real HRESULT behind.

@@ -218,6 +218,7 @@ inline bool g_cliHudFontTest = false;
 // distinguishable, exactly as every on|off pair in main.cpp keeps them apart.
 inline bool g_cliLightingPresetGiven = false;
 inline bool g_cliLightingPresetCleanMatte = false;
+inline bool g_cliLightingPresetDa = false;
 inline int g_cliLightingPresetRejected = 0;
 // LT-3 (diffuse warp, task-45): the --model-lightwarp switch's state. Same
 // split as the LT-1 block above -- the handler can only record the request,
@@ -959,12 +960,18 @@ inline const FlagSpec kFeatureFlagTable[] = {
   {L"--lighting-preset", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
     if (i + 1 >= argumentCount) return false;
     const std::wstring value = arguments[++i];
-    if (value == L"clean-matte") {
+    if (value == L"da") {
       g_cliLightingPresetGiven = true;
       g_cliLightingPresetCleanMatte = true;
+      g_cliLightingPresetDa = true;
+    } else if (value == L"clean-matte") {
+      g_cliLightingPresetGiven = true;
+      g_cliLightingPresetCleanMatte = true;
+      g_cliLightingPresetDa = false;
     } else if (value == L"default") {
       g_cliLightingPresetGiven = true;
       g_cliLightingPresetCleanMatte = false;
+      g_cliLightingPresetDa = false;
     } else {
       // Counted, not silently ignored: a typo that fell back to `default` would
       // draw the ordinary frame and read as "clean-matte changes nothing".

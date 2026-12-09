@@ -15,6 +15,7 @@
 #include <wrl/client.h>
 
 #include "texture2d.h"
+#include "viewmodel_projection.h"
 #include "vmt_material.h"
 #include "bsp_map.h"
 #include "model_loader.h"
@@ -88,6 +89,7 @@ struct RenderSettings {
   int textureAtlasMax = 512;
   int antiAliasingQuality = 2;
   int anisotropicLevel = 1;
+  bool daModelLighting = false;
   bool dynamicLighting = false;
   // N21 (2026-11-18): draw the map's own lights -- light_environment's sun and
   // ambient term plus the nearest light/light_spot entities -- instead of the
@@ -166,7 +168,7 @@ struct RenderSettings {
   bool viewModelSourceFov = false;
   // The horizontal angle itself, only read while the switch above is on. Under it,
   // `viewModelFov` is not consulted at all.
-  float viewModelSourceFovDegrees = 54.0f;
+  float viewModelSourceFovDegrees = static_cast<float>(kViewModelSourceHorizontalFovInt);
   // N18 (task-25): draw the arms and the weapon body through ONE projection --
   // one near, one far, one FOV -- so the depths the two Draws write into their
   // shared depth buffer are comparable. Off by default for the same reason: an
@@ -543,6 +545,7 @@ struct EntityModelDrawInstance {
   // them into the renderer's lighting units is applied once, when the slot table
   // is built, so this field is the map's own data and nothing else.
   bool hasLeafCube = false;
+  bool daSunVisible = false;
   float leafCubeColor[6][3] = {};
   // Which leaf answered, for the per-instance trace and the absence counters.
   // -1 when no cube (hasLeafCube false).
@@ -1656,6 +1659,8 @@ public:
     double drawD2dMs = 0.0;
     double drawCaptureMs = 0.0;
     double drawPresentMs = 0.0;
+    double gpuDrawMs = 0.0;
+    std::uint64_t gpuDrawFrame = 0;
   };
   void setFrameTimingEnabled(bool enabled) {
     frameTimingEnabled_ = enabled;
@@ -1663,6 +1668,7 @@ public:
       QueryPerformanceFrequency(&frameTimingFreq_);
     }
   }
+  void setGpuFrameTimingEnabled(bool enabled) { gpuFrameTimingEnabled_ = enabled; }
   void resetFrameUploadTiming() {
     frameTimingStats_.uploadEntityMeshMs = 0.0;
     frameTimingStats_.uploadEntityTextureMs = 0.0;
@@ -1717,7 +1723,8 @@ public:
   const float* worldDynamicBrushSampleVertex() const { return worldDynamicBrushSampleVertex_; }
   bool uploadWorldAuxTextures(const std::vector<std::uint8_t>& bumpRgba, UINT bumpWidth, UINT bumpHeight,
     const std::vector<std::uint8_t>& envRgba, UINT envWidth, UINT envHeight);
-  bool uploadWorldLightmap(const std::vector<std::uint8_t>& rgba, UINT width, UINT height);
+  bool uploadWorldLightmap(const std::vector<std::uint8_t>& rgba, UINT width, UINT height,
+    bool linearFloat);
   // Six decoded cube faces, in Source's face order (+X,-X,+Y,-Y,+Z,-Z), each
   // side*side RGBA. All six must be present, square, and the same size: the
   // upload refuses anything else rather than filling the missing faces with
@@ -1946,6 +1953,8 @@ public:
   // the shader's decode cannot claim an encoding the bytes do not carry.
   void setWorldLightmapGammaEncoded(bool encoded) { worldLightmapGammaEncoded_ = encoded; }
   bool worldLightmapGammaEncoded() const { return worldLightmapGammaEncoded_; }
+  unsigned sceneSampleCount() const { return multisampleScene_ ? 4u : 1u; }
+  void setDaViewModelMap(BspMap* map) { daViewModelMap_ = map; }
   // ---- T51: the custom HUD pass -----------------------------------------
   // A screen-space pass drawn AFTER the ViewModel pass and BEFORE the frame
   // capture, in its own viewport-scissored rectangles, with depth test and depth
@@ -2773,6 +2782,10 @@ private:
   Microsoft::WRL::ComPtr<ID3D11Device> device_;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
   Microsoft::WRL::ComPtr<ID3D11RenderTargetView> target_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> multisampleScene_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> resolveDestination_;
+  Microsoft::WRL::ComPtr<ID3D11RenderTargetView> resolvedTarget_;
+  DXGI_FORMAT resolveFormat_ = DXGI_FORMAT_UNKNOWN;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> depthTexture_;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilView> depthStencilView_;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depthStencilState_;
@@ -3706,6 +3719,8 @@ private:
   float worldLightmapIntensity_ = 1.0f;
   bool worldLightmapEnabled_ = true;
   bool worldLightmapGammaEncoded_ = false;
+  bool worldLightmapLinearFloat_ = false;
+  BspMap* daViewModelMap_ = nullptr;
   HRESULT lastError_ = S_OK;
   HRESULT lastRefusal_ = S_OK;
   // D2D step 2: the optional pre-present UI hook. Null is the default, so every
@@ -3857,6 +3872,19 @@ private:
   bool frameTimingEnabled_ = false;
   LARGE_INTEGER frameTimingFreq_{};
   FrameTimingStats frameTimingStats_{};
+  struct GpuFrameQuery {
+    Microsoft::WRL::ComPtr<ID3D11Query> disjoint;
+    Microsoft::WRL::ComPtr<ID3D11Query> begin;
+    Microsoft::WRL::ComPtr<ID3D11Query> end;
+    std::uint64_t frame = 0;
+  };
+  std::array<GpuFrameQuery, 8> gpuFrameQueries_{};
+  GpuFrameQuery* activeGpuFrameQuery_ = nullptr;
+  std::uint64_t gpuFrameNumber_ = 0;
+  bool gpuFrameTimingEnabled_ = false;
+  void beginGpuFrameTiming();
+  void endGpuFrameTiming();
+  void resetGpuFrameTiming();
   struct FrameScopedTimer {
     double* targetMs = nullptr;
     double freq = 0.0;

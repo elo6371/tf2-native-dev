@@ -432,6 +432,7 @@ struct WorldWaterParams {
   bool cheap = false;
   float refractivity = 0.0f;
   float reflectivity = 0.0f;
+  float fogColor[3] = {0.18f, 0.28f, 0.32f};
   // The normal/bump texture the material names, if any. `bumpMap` is the
   // legacy key and `normalMap` the current one; a material carrying both is
   // reported with both rather than one silently winning.

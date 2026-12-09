@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <cctype>
 #include <cmath>
+#include <sstream>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -138,7 +139,7 @@ WorldLightmapReading measureLightmap(const BspMap& map) {
   }
   if (reading.atlasWidth > 0 && reading.atlasHeight > 0) {
     const auto expected = static_cast<std::size_t>(reading.atlasWidth)
-      * static_cast<std::size_t>(reading.atlasHeight) * 4u;
+      * static_cast<std::size_t>(reading.atlasHeight) * (map.lightmapAtlasLinearFloat ? 8u : 4u);
     reading.atlasBytesMatchDimensions = reading.atlasBytes == expected;
   }
   reading.uvAllInRange = reading.trianglesWithLightUv > 0 && reading.lightUvOutOfRange == 0;
@@ -1062,6 +1063,19 @@ WorldWaterParams measureWaterParams(const std::string& materialText,
   // rather than folded into a single "texture" field: a surface that draws a
   // normal map as colour is the defect this key exists to make visible.
   params.baseTexture = material.baseTexture;
+  auto fogColor = waterField(material, "$fogcolor");
+  const auto firstColor = fogColor.find_first_not_of(" \t\r\n");
+  const float colorScale = firstColor != std::string::npos && fogColor[firstColor] == '{'
+    ? 1.0f / 255.0f : 1.0f;
+  for (char& character : fogColor) {
+    if (character == '[' || character == ']' || character == '{' || character == '}') character = ' ';
+  }
+  std::istringstream colorStream(fogColor);
+  float rgb[3];
+  if (colorStream >> rgb[0] >> rgb[1] >> rgb[2]
+      && std::isfinite(rgb[0]) && std::isfinite(rgb[1]) && std::isfinite(rgb[2])) {
+    for (int channel = 0; channel < 3; ++channel) params.fogColor[channel] = std::max(0.0f, rgb[channel] * colorScale);
+  }
   // The two Fresnel coefficients are optional in every shipped water material
   // and both are three-component vectors. A present-but-malformed one is
   // reported through `reason` and left at its default rather than silently

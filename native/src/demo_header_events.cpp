@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <functional>
 #include <initializer_list>
 #include <iterator>
@@ -286,6 +287,8 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
   const std::uint32_t eventCount = count == 0 ? 1u : count;
   std::uint32_t lastClassId = 0;
   bool haveClass = false;
+  std::optional<std::uint32_t> animPlayer;
+  std::optional<std::uint16_t> animEvent;
   const std::uint32_t serverClassCount = effectiveServerClassCount(summary);
   std::uint32_t classBits = 1;
   while (classBits < 31u && (1u << classBits) <= std::max<std::uint32_t>(1u, serverClassCount)) ++classBits;
@@ -299,6 +302,8 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
       if (!body.read(classBits, encodedClass) || encodedClass == 0 ||
           encodedClass > serverClassCount) { ++summary.tempEventDecodeFailures; break; }
       lastClassId = encodedClass - 1u;
+      animPlayer.reset();
+      animEvent.reset();
       haveClass = true;
     } else if (!haveClass) {
       ++summary.tempEventDecodeFailures;
@@ -347,6 +352,31 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
     // N20 step 0: counted before the retention decision, so the census and the
     // dropped count describe the wire, not the vector.
     ++summary.tempClassCensus[eventClassName.empty() ? std::string("<unknown-class>") : eventClassName];
+    if (eventClassName == "CTEPlayerAnimEvent") {
+      const auto* player = findPropertySuffix(eventState.properties, "m_hPlayer");
+      const auto* value = findPropertySuffix(eventState.properties, "m_iEvent");
+      // A delta row can omit the player or activity if it repeats the base row.
+      if (player) {
+        animPlayer.reset();
+        if (player->type == SendPropType::Int && player->intValue >= 0
+            && static_cast<std::uint64_t>(player->intValue) <= 0xffffffffull) {
+          animPlayer = static_cast<std::uint32_t>(player->intValue);
+        }
+      }
+      if (value) {
+        animEvent.reset();
+        if (value->type == SendPropType::Int && value->intValue >= 0
+            && value->intValue <= 0xffff) {
+          animEvent = static_cast<std::uint16_t>(value->intValue);
+        }
+      }
+      if (animPlayer && animEvent) {
+        const auto entity = static_cast<std::uint16_t>(*animPlayer & 0x7ffu);
+        if (entity != 0x7ff) {
+          summary.playerAnimEvents.push_back({packetTick, entity, *animEvent});
+        }
+      }
+    }
     if (summary.tempEntityEvents.size() < DemoNetworkSummary::kTempEntityRetentionCap) {
       TempEntityEvent event;
       event.tick = packetTick;

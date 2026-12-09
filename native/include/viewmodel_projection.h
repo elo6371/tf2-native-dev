@@ -27,7 +27,7 @@ namespace tf2::native {
 // same horizontal 4:3 basis as v_viewmodel_fov. The legacy path's own default
 // stays 90 (kDefaultViewModelFovInt): the switch below decides what the number
 // MEANS, so it decides the default too -- see settings_store.cpp.
-inline constexpr int kViewModelSourceHorizontalFovInt = 54;
+inline constexpr int kViewModelSourceHorizontalFovInt = 70;
 
 // The projection helper takes a vertical angle; while the switch is on the
 // setting is horizontal at 4:3. -1 (an angle the trigonometry cannot use) comes

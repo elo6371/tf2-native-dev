@@ -165,7 +165,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   const tf2::native::PlaybackHudState& target,
   const std::vector<tf2::native::EntityState>& states,
   const tf2::native::DemoNetworkSummary& summary,
-  std::int32_t relayEntity, bool relayValid);
+  std::int32_t relayEntity, bool relayValid, std::int32_t serverTick);
 // H1 (2026-11-23, UI shell design section 7): the broadcast overlay. main.cpp sets
 // the switch and hands over the frame's own gameplay-FX reading (it owns both the
 // parsed flags and g_gameplayFxReading); the overlay is composed inside

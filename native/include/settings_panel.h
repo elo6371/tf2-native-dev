@@ -122,6 +122,10 @@ void bindSettingsPanelContext(PersistentSettings* persistent,
     const SettingsRuntimeBindings& bindings);
 SettingsPanelContext* boundSettingsPanelContext();
 
+class KeyBindTable;
+bool openShortcutSettings(HWND owner, KeyBindTable& display, KeyBindTable& camera);
+bool fullscreenMinimapEnabled();
+
 // True on non-repeat Ctrl+, (VK_OEM_COMMA with Ctrl and without Alt/Shift).
 bool isSettingsPanelOpenHotkey(WPARAM wParam, LPARAM lParam);
 

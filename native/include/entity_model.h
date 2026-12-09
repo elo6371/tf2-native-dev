@@ -132,6 +132,8 @@ struct EntityPackedFields {
 class EntityFieldCache final {
  public:
   void build(const std::vector<EntityState>& states);
+  void refreshInterpolated(const std::vector<EntityState>& states,
+      const std::vector<std::uint8_t>& previous, const std::vector<std::uint8_t>& current);
   void clear();
   bool empty() const { return entries_.empty(); }
   std::size_t size() const { return entries_.size(); }

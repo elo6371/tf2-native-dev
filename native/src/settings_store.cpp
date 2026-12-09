@@ -2,7 +2,7 @@
 
 #include "ini_section.h"
 #include "viewmodel.h"
-// CA-04 (task-25): kViewModelSourceHorizontalFovInt, the 54 the switch's own
+// CA-04 (task-25): kViewModelSourceHorizontalFovInt, the value the switch's own
 // default starts at. Kept next to the conversion it belongs to rather than
 // duplicated here.
 #include "viewmodel_projection.h"
@@ -126,44 +126,6 @@ PersistentSettings loadSettings() {
   result.render.skybox = true;
   const auto file = settingsPath();
   if (file.empty()) return result;
-  switch (readInt(file, L"preset", 0)) {
-    case 1: result.render.preset = QualityPreset::Standard; break;
-    case 2: result.render = RenderSettings::fromPreset(QualityPreset::LowMemory); break;
-    default: break;
-  }
-  // T17: `preset` is a label the rest of the program reads -- the env pass asks
-  // `preset == Standard` before it samples a cube -- so a settings file that
-  // says standard while every flag holds Performance's value is a contradiction
-  // the frame inherits. The trace printed both halves at once: `cubemap ...
-  // preset=standard` next to `sky-upload state=unavailable reason=skybox draw
-  // disabled by the caller`, and 20.2% of the reference frame was clear colour
-  // because the sky pass never ran.
-  //
-  // The other Standard flags (dynamic lighting, specular, bump, shadows, water
-  // reflection, mip bias, anisotropy, model lod) stay exactly where this reader
-  // left them: each of those changes the SHADING, and a shading change has to be
-  // measured before it is claimed. Enabling them here would have moved every
-  // region pin in this task's own evidence for a reason the task did not
-  // measure. That half of the contradiction is written down in
-  // T17-WORLD-VISUAL-2026-10-19.md §6 and belongs to the render-regression
-  // round.
-  //
-  // W-1 (2026-11-17): THE SKY IS NOT ONE OF THEM, and deriving it from the
-  // preset was wrong. `result.render.skybox = standardQuality` made the COMPILED
-  // default -- `preset` absent reads as 0, which is Performance -- a frame with
-  // no sky at all: every pixel the world pass leaves empty stayed clear colour
-  // RGB(14,18,22). Measured at pl_upward tick 1800 with the pass forced on, all
-  // 2,072 enclosed clear pixels became sky; at cp_process tick 600 the frame
-  // carried 19.74% clear colour that is sky in the map. The cost account is what
-  // decides it: the pass is 12 triangles, 6 faces, 1 draw, so its absence is not
-  // "a lower preset", it is a frame whose empty pixels show the clear colour --
-  // and a fresh install (no settings file, so preset 0) inherited exactly that.
-  //
-  // Precedence for the sky, highest first: --world-sky / --no-world-sky
-  // (main.cpp:8641) > an explicit `skybox=` key in this file > the compiled
-  // default, true. The preset no longer touches it. Nothing writes the key yet,
-  // so the old frame stays reachable by hand; a UI toggle would write it the
-  // same way.
   result.render.skybox = readBool(file, L"skybox", true);
   const auto defaultScalePercent = static_cast<int>(result.render.renderScale * 100.0f + 0.5f);
   result.render.renderScale =
@@ -179,7 +141,7 @@ PersistentSettings loadSettings() {
   // `viewModelFov` is always vertical and keeps its own history (80 -> 90
   // migration, the 40..120 clamp); the horizontal angle this switch measures from
   // gets its own key, so turning the switch off cannot reinterpret a number the
-  // file already carried. 54 is [S] clientmode_tf.cpp:622's own default.
+  // file already carried.
   result.render.viewModelSourceFovDegrees = static_cast<float>(
     clampViewModelFov(static_cast<float>(readInt(file, L"viewModelSourceFovDegrees",
       kViewModelSourceHorizontalFovInt))));
@@ -263,10 +225,7 @@ bool saveSettings(const PersistentSettings& settings) {
   RenderSettings render = settings.render;
   render.normalize();
   DeleteFileW(temporary.c_str());
-  const int presetValue = render.preset == QualityPreset::LowMemory ? 2
-    : (render.preset == QualityPreset::Standard ? 1 : 0);
-  if (!writeInt(temporary, L"preset", presetValue)
-      || !writeInt(temporary, L"renderScalePercent", static_cast<int>(render.renderScale * 100.0f + 0.5f))
+  if (!writeInt(temporary, L"renderScalePercent", static_cast<int>(render.renderScale * 100.0f + 0.5f))
       || !writeInt(temporary, L"viewModelFov", static_cast<int>(render.viewModelFov + 0.5f))
       || !writeInt(temporary, L"worldFov", static_cast<int>(render.worldFov + 0.5f))
       || !writeBool(temporary, L"vsync", render.vsync)

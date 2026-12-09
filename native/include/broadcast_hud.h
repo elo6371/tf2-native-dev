@@ -82,6 +82,8 @@ struct BroadcastHudInput {
   bool observedNameKnown = false;
   std::int32_t serverTick = 0;          // the clock death countdowns are measured on
   double tickRate = 66.6666667;
+  bool fullscreenLayout = false;
+  int roundNumber = 0;
 };
 
 // One roster row as it was placed. Published for the trace so a gate can compare

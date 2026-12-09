@@ -1,5 +1,6 @@
 #include "playback_hud.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -77,6 +78,56 @@ PlaybackHudState readPlaybackHud(const std::vector<EntityState>& states, std::in
     }
   }
   return hud;
+}
+
+PlaybackRoundClock readPlaybackRoundClock(const std::vector<EntityState>& states,
+    const DemoNetworkSummary& summary, std::int32_t serverTick, double tickRate) {
+  std::int32_t timerClass = -1;
+  std::int32_t objectiveClass = -1;
+  for (const auto& schema : summary.serverClassSchemas) {
+    if (schema.name == "CTeamRoundTimer") timerClass = schema.id;
+    if (schema.name == "CTFObjectiveResource" || schema.name == "CTeamObjectiveResource") {
+      objectiveClass = schema.id;
+    }
+  }
+  if (timerClass < 0) return {};
+  const EntityState* selected = nullptr;
+  if (objectiveClass >= 0) {
+    for (const auto& state : states) {
+      if (state.classId != objectiveClass) continue;
+      std::int32_t index = 0;
+      if (!readIntProperty(state, "m_iTimerToShowInHUD", index)) continue;
+      if (index <= 0 || static_cast<std::size_t>(index) >= states.size()
+          || states[index].classId != timerClass) return {};
+      selected = &states[index];
+      break;
+    }
+  }
+  const auto flag = [](const EntityState& state, const char* name) {
+    std::int32_t value = 0;
+    return readIntProperty(state, name, value) && value != 0;
+  };
+  if (!selected) {
+    for (const auto& state : states) {
+      if (state.classId != timerClass || flag(state, "m_bIsDisabled")
+          || !flag(state, "m_bShowInHUD")) continue;
+      if (selected) return {};
+      selected = &state;
+    }
+  }
+  if (!selected || flag(*selected, "m_bIsDisabled")) return {};
+  const bool paused = flag(*selected, "m_bTimerPaused");
+  const bool captureWatch = flag(*selected, "m_bStopWatchTimer")
+    && flag(*selected, "m_bInCaptureWatchState");
+  const auto* value = findNamed(*selected, captureWatch ? "m_flTotalTime"
+    : paused ? "m_flTimeRemaining" : "m_flTimerEndTime");
+  if (!value || value->type != SendPropType::Float || !std::isfinite(value->x)) return {};
+  double seconds = value->x;
+  if (!paused && !captureWatch) {
+    if (serverTick < 0 || !(tickRate > 0.0) || !std::isfinite(tickRate)) return {};
+    seconds -= static_cast<double>(serverTick) / tickRate;
+  }
+  return {true, paused, (std::max)(0.0, seconds)};
 }
 
 } // namespace tf2::native

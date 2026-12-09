@@ -985,12 +985,13 @@ bool uiShellAutoBroadcastEnabled(bool hudBroadcastCli) {
 
 tf2::native::UiShellFullscreenHit hitTestUiShellFullscreen(int clientX, int clientY,
     std::int32_t totalPlaybackTicks) {
-  if (!uiShellFullscreenActive() || !uiShellFullscreenHudVisible()
-      || g_shellFullscreenBarAlpha <= 0.05f) {
+  if (!uiShellFullscreenActive() || !uiShellFullscreenHudVisible()) {
     return {};
   }
-  return tf2::native::hitTestUiShellFullscreenBar(
+  const auto hit = tf2::native::hitTestUiShellFullscreenBar(
     g_shellFullscreenBarLayout, clientX, clientY, totalPlaybackTicks);
+  return hit.kind == tf2::native::UiShellFullscreenHitKind::Track
+      || g_shellFullscreenBarAlpha > 0.05f ? hit : tf2::native::UiShellFullscreenHit{};
 }
 
 const tf2::native::MatchTimelineReport& uiShellMatchTimeline() {

@@ -1695,6 +1695,7 @@ bool waterSelfTest() {
     "  \"$bumpmap\" \"water/test_water_normal\"\n"
     "  \"$bottommaterial\" \"water/test_beneath\"\n"
     "  \"$reflectivity\" \"[0.6 0.6 0.6]\"\n"
+    "  \"$fogcolor\" \"{51 102 153}\"\n"
     "}\n";
   const auto waterParams = tf2::native::measureWaterParams(waterVmt, "water/test_water.vmt");
   // The two shapes the install actually carries: a Water material that names no
@@ -1714,6 +1715,9 @@ bool waterSelfTest() {
     && waterParams.bumpMap == "water/test_water_normal"
     && waterParams.bottomMaterial == "water/test_beneath"
     && std::fabs(waterParams.reflectivity - 0.6f) < 1e-4f
+    && std::fabs(waterParams.fogColor[0] - 0.2f) < 1e-4f
+    && std::fabs(waterParams.fogColor[1] - 0.4f) < 1e-4f
+    && std::fabs(waterParams.fogColor[2] - 0.6f) < 1e-4f
     && waterParams.reason.find("parsed") != std::string::npos
     && colourParams.declared
     && colourParams.baseTexture == tf2::native::kSharedWaterColourTexture;
@@ -2499,6 +2503,24 @@ int main(int argc, char** argv) {
   }
   if (runSelf) {
     if (!selfTest()) status = 1;
+    tf2::native::BspMap sunFixture;
+    sunFixture.planes.push_back({{0.0f, 0.0f, 1.0f}, 10.0f});
+    sunFixture.nodes.push_back({0, {-1, -2}, true});
+    sunFixture.leaves.resize(2);
+    sunFixture.leaves[0].solid = true;
+    sunFixture.sun.present = true;
+    const float below[3] = {0.0f, 0.0f, 0.0f};
+    const float insideSolid[3] = {0.0f, 0.0f, 20.0f};
+    const bool seesSky = tf2::native::BspParser::seesSun(sunFixture, below);
+    const bool solidBlocked = !tf2::native::BspParser::seesSun(sunFixture, insideSolid);
+    sunFixture.nodes[0].hasSkyFace = false;
+    const bool wallBlocked = !tf2::native::BspParser::seesSun(sunFixture, below);
+    sunFixture.leaves[0].solid = false;
+    const bool missingSky = !tf2::native::BspParser::seesSun(sunFixture, below);
+    if (!(seesSky && solidBlocked && wallBlocked && missingSky)) {
+      std::cerr << "DA sun visibility did not distinguish a sky hit from a wall or a clear ray\n";
+      status = 1;
+    }
     if (!capabilitySelfTest()) status = 1;
     if (!worldDrawSelfTest()) status = 1;
     if (!lightmapTailSelfTest()) status = 1;
@@ -2508,6 +2530,20 @@ int main(int argc, char** argv) {
   }
   if (runFixturesFlag) {
     if (runFixtures(withMutation) != 0) status = 1;
+    tf2::native::BspFixture fixture;
+    fixture.faces.push_back(lightmapQuad());
+    for (int i = 0; i < 4; ++i) {
+      tf2::native::appendLuxel(fixture.lighting, 255, 0, 0, 1);
+    }
+    tf2::native::BspMap map;
+    const bool parsed = tf2::native::BspParser::parse(tf2::native::buildFixtureBsp(fixture), map, 200000,
+      4096, false, false, {}, false, false, false, true);
+    // The first red half-float is exactly 2.0 (0x4000).
+    if (!parsed || map.lightmapAtlas.size() != 2048u * 2u * 8u
+        || map.lightmapAtlas[0] != 0 || map.lightmapAtlas[1] != 0x40) {
+      std::cerr << "linear lightmap failed to preserve above-white radiance\n";
+      status = 1;
+    }
   }
   if (runWaterFixturesFlag) {
     if (runWaterFixtures() != 0) status = 1;

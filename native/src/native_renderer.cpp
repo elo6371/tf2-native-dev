@@ -873,6 +873,7 @@ bool Renderer::createPipeline() {
   // changing classification relative to the world pass.
   rasterDescription.FrontCounterClockwise = horizontalFlipCorrectionEnabled() ? TRUE : FALSE;
   rasterDescription.DepthClipEnable = TRUE;
+  rasterDescription.MultisampleEnable = multisampleScene_ != nullptr;
   if (FAILED(device_->CreateRasterizerState(&rasterDescription, rasterizerState_.GetAddressOf()))) return false;
   // The sky box is drawn from the inside, so the world's back-face culling
   // would remove all six of its sides and the sky would be a no-op that
@@ -1086,7 +1087,11 @@ WorldSky3dUploadState Renderer::worldSky3dState() const {
 
 bool Renderer::uploadTexture(const std::vector<std::uint8_t>& rgba, UINT width, UINT height) {
   std::string error;
-  if (!device_ || !texture_.create(device_.Get(), rgba, width, height, &error)) {
+  const bool uploaded = device_ && (settings_.daModelLighting
+    ? texture_.createMipped(device_.Get(), context_.Get(), rgba, width, height, &error,
+        64ull * 1024ull * 1024ull, 2048)
+    : texture_.create(device_.Get(), rgba, width, height, &error));
+  if (!uploaded) {
     if (!error.empty()) OutputDebugStringA(("Texture2D upload failed: " + error + "\n").c_str());
     lastError_ = E_INVALIDARG;
     return false;
@@ -1282,6 +1287,7 @@ void Renderer::resize(UINT width, UINT height) {
 
 
 void Renderer::shutdown() {
+  resetGpuFrameTiming();
   if (context_) context_->ClearState();
   releaseTarget();
   texture_.reset();
@@ -1762,7 +1768,8 @@ void Renderer::blurSceneIfEnabled() {
   context_->PSSetConstantBuffers(0, 1, &noConstants);
   context_->VSSetShader(nullptr, nullptr, 0);
   context_->PSSetShader(nullptr, nullptr, 0);
-  context_->OMSetRenderTargets(1, target_.GetAddressOf(), depthStencilView_.Get());
+  if (resolvedTarget_) context_->OMSetRenderTargets(1, resolvedTarget_.GetAddressOf(), nullptr);
+  else context_->OMSetRenderTargets(1, target_.GetAddressOf(), depthStencilView_.Get());
   context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
   context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
   context_->RSSetState(rasterizerState_.Get());
