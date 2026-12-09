@@ -2,6 +2,7 @@
 
 #include "entity_model.h"
 
+#include <array>
 #include <future>
 
 namespace tf2::native {
@@ -9,6 +10,11 @@ namespace tf2::native {
 // Called after scanning is complete. The live window keeps its event deltas
 // and exact query semantics, with only its base snapshots stored on disk.
 std::size_t spillLiveEntityCheckpoints(DemoNetworkSummary& summary);
+
+struct EntityReplayChanges {
+  std::array<std::uint8_t, 2048> slots{};
+  bool incremental = false;
+};
 
 // Owns the playback view of a snapshot and temporary edits made for a frame.
 class EntitySnapshotReplay {
@@ -18,7 +24,8 @@ public:
   EntitySnapshotReplay& operator=(const EntitySnapshotReplay&) = delete;
 
   EntitySnapshotQueryStatus read(const DemoNetworkSummary& summary, std::int32_t tick,
-      std::int32_t* resolvedTick = nullptr, std::vector<std::uint8_t>* dormantByIndex = nullptr);
+      std::int32_t* resolvedTick = nullptr, std::vector<std::uint8_t>* dormantByIndex = nullptr,
+      EntityReplayChanges* changes = nullptr);
   bool prefetchNextArchive(const DemoNetworkSummary& summary, std::int32_t tick);
   bool usedPrefetchedArchive() const { return usedPrefetchedArchive_; }
   void clear();

@@ -493,12 +493,22 @@ void testExactArchivedPlayback() {
       "prefetch queues the next archive while reading the current window");
   check(!playback.prefetchNextArchive(summary, 10),
       "prefetch keeps at most one archive queued");
+  EntityReplayChanges changes;
+  EntityFieldCache cache;
   for (const int tick : {10, 19, 20, 20, 29, 19, 20, 40, 20, 50}) {
     std::int32_t resolved = -1;
-    const auto status = playback.read(summary, tick, &resolved);
+    const auto status = playback.read(summary, tick, &resolved, nullptr, &changes);
+    if (changes.incremental) {
+      cache.refreshInterpolated(playback.states(), {}, {}, &changes.slots);
+    } else {
+      cache.build(playback.states());
+    }
     check(status == EntitySnapshotQueryStatus::Available && resolved == tick,
         "retained playback resolves the requested tick across archive boundaries");
     if (playback.states().empty()) continue;
+    const auto packed = EntityFieldCache::pack(playback.states()[0]);
+    check(cache.fields(0).hasHealth == packed.hasHealth && cache.fields(0).health == packed.health,
+        "incremental render fields match a fresh snapshot pack");
     const auto* mixed = findPropertyCandidate(playback.states()[0], "archive_mixed");
     check(mixed && mixed->type == SendPropType::Array
         && mixed->lastWriteTick == (tick / 10) * 10

@@ -133,7 +133,8 @@ class EntityFieldCache final {
  public:
   void build(const std::vector<EntityState>& states);
   void refreshInterpolated(const std::vector<EntityState>& states,
-      const std::vector<std::uint8_t>& previous, const std::vector<std::uint8_t>& current);
+      const std::vector<std::uint8_t>& previous, const std::vector<std::uint8_t>& current,
+      const std::array<std::uint8_t, 2048>* changedSlots = nullptr);
   void clear();
   bool empty() const { return entries_.empty(); }
   std::size_t size() const { return entries_.size(); }

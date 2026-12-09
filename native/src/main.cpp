@@ -17283,9 +17283,11 @@ bool outlineVertexExtent = false;
       // claimed a resolved tick for a snapshot that was never resolved. Start
       // unknown and let the status decide.
       std::int32_t resolvedSceneTick = -1;
+      tf2::native::EntityReplayChanges replayChanges;
       if (sceneTickKnown) {
         const double snapStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
-        entitySnapshotStatus = sceneSnapshot.read(demoNetworkSummary, sceneTick, &resolvedSceneTick);
+        entitySnapshotStatus = sceneSnapshot.read(demoNetworkSummary, sceneTick, &resolvedSceneTick,
+          nullptr, interactivePacing ? &replayChanges : nullptr);
         if (g_perfScene.active) {
           g_perfScene.snapshotMs += tf2::native::main_internal::traceNowMs() - snapStartMs;
           if (sceneSnapshot.usedPrefetchedArchive()) {
@@ -17366,8 +17368,10 @@ bool outlineVertexExtent = false;
       // what every consumer below will read).
       if (sceneTickResolved) {
         if (interactivePlayback && !entityFieldCache.empty()
-            && packedRequestedTick == sceneTick && packedResolvedTick == resolvedSceneTick) {
-          entityFieldCache.refreshInterpolated(currentEntityStates, packedInterpolatedSlots, interpolatedPoseSlots);
+            && (replayChanges.incremental
+                || (packedRequestedTick == sceneTick && packedResolvedTick == resolvedSceneTick))) {
+          entityFieldCache.refreshInterpolated(currentEntityStates, packedInterpolatedSlots,
+            interpolatedPoseSlots, replayChanges.incremental ? &replayChanges.slots : nullptr);
         } else {
           entityFieldCache.build(currentEntityStates);
         }

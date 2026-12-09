@@ -1503,8 +1503,10 @@ bool EntitySnapshotReplay::prefetchNextArchive(const DemoNetworkSummary& summary
 
 EntitySnapshotQueryStatus EntitySnapshotReplay::read(
     const DemoNetworkSummary& summary, std::int32_t tick,
-    std::int32_t* resolvedTick, std::vector<std::uint8_t>* dormantByIndex) {
+    std::int32_t* resolvedTick, std::vector<std::uint8_t>* dormantByIndex,
+    EntityReplayChanges* changes) {
   usedPrefetchedArchive_ = false;
+  if (changes) changes->incremental = false;
   if (prefetchedArchive_.expired() && prefetchedStates_.valid()
       && prefetchedStates_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     prefetchedStates_ = {};
@@ -1548,6 +1550,8 @@ EntitySnapshotQueryStatus EntitySnapshotReplay::read(
     } else {
       restorePose();
     }
+    const bool trackChanges = changes && sameWindow && tick >= deltaTick_;
+    if (trackChanges) changes->slots.fill(0);
     std::string keyScratch;
     ArchiveReader reader{static_cast<const std::uint8_t*>(deltaMapping_.get()) + deltaOffset_,
       retained->deltas->size - deltaOffset_};
@@ -1568,9 +1572,11 @@ EntitySnapshotQueryStatus EntitySnapshotReplay::read(
         if (dormantByIndex) dormantByIndex->clear();
         return EntitySnapshotQueryStatus::Gap;
       }
+      if (trackChanges) changes->slots[event.entityIndex] = 1;
       deltaOffset_ = retained->deltas->size - reader.remaining;
     }
     deltaTick_ = tick;
+    if (changes) changes->incremental = trackChanges;
     if (resolvedTick) *resolvedTick = tick;
     if (dormantByIndex) *dormantByIndex = dormant_;
     return EntitySnapshotQueryStatus::Available;
