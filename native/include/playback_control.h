@@ -18,6 +18,7 @@
 #ifndef TF2_NATIVE_PLAYBACK_CONTROL_H
 #define TF2_NATIVE_PLAYBACK_CONTROL_H
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -181,6 +182,20 @@ struct PlaybackReadings {
   std::int32_t lastLandedTick = -1;
   PlaybackRequestStatus lastStatus = PlaybackRequestStatus::Applied;
   FrameStatus lastFrameStatus = FrameStatus::Pending;
+};
+
+// Smooth the clock once per rendered frame, including any message-only waits
+// in that frame's elapsed time. Transport changes clear both histories.
+class PlaybackFrameSmoother {
+public:
+  double advance(double wallSeconds, bool frameDue);
+  void reset();
+
+private:
+  std::array<double, 5> intervals_{};
+  std::size_t next_ = 0;
+  double sum_ = 0.0;
+  double pending_ = 0.0;
 };
 
 class PlaybackControl {

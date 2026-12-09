@@ -16819,6 +16819,8 @@ bool outlineVertexExtent = false;
   double displayCheckAt = 0.0;
   double displayFrameSeconds = kTargetFrameSeconds;
   LARGE_INTEGER lastLoopSample = lastFrame;
+  tf2::native::PlaybackFrameSmoother playbackFrameClock;
+  double lastPlaybackClockSpeed = g_playback.speed;
   while (running) {
     ++mainLoopIterations;
     traceFmt("loop n=%llu tick=%d", static_cast<unsigned long long>(mainLoopIterations),
@@ -16832,10 +16834,10 @@ bool outlineVertexExtent = false;
 
     LARGE_INTEGER now{};
     QueryPerformanceCounter(&now);
-    // Playback and review consume wall time once per loop, including loops that only wait.
-    const double loopSeconds = std::clamp(
-      static_cast<double>(now.QuadPart - lastLoopSample.QuadPart)
-        / static_cast<double>(frequency.QuadPart), 0.0, 0.25);
+    const double rawLoopSeconds = static_cast<double>(now.QuadPart - lastLoopSample.QuadPart)
+      / static_cast<double>(frequency.QuadPart);
+    // Review and scripted paths retain their per-loop wall clock.
+    const double loopSeconds = std::clamp(rawLoopSeconds, 0.0, 0.25);
     lastLoopSample = now;
     const double measuredElapsed = static_cast<double>(now.QuadPart - lastFrame.QuadPart)
       / static_cast<double>(frequency.QuadPart);
@@ -16908,7 +16910,8 @@ bool outlineVertexExtent = false;
             static_cast<double>(masterVolume), g_nativeUi->muted() ? 1 : 0);
       }
     }
-    if (g_playback.paused != lastPaused) {
+    const bool pauseChanged = g_playback.paused != lastPaused;
+    if (pauseChanged) {
       if (g_playback.paused) soundScheduler.stop();
       else soundScheduler.reset(g_playback.tick);
       lastPaused = g_playback.paused;
@@ -16934,11 +16937,21 @@ bool outlineVertexExtent = false;
       // D-95 (S): armed at an explicit tick, advance exactly the ticks this frame is
       // allowed to take and derive the elapsed time from them, so the same argv
       // reaches the pin after the same number of frames on any machine. The value is
-      // a duration computed from the tick quantum, not a constant number of seconds:
-      // step / (tickRate * speed) is the wall time that many ticks cover at the live
-      // speed, which is the input advance() expects. Without a capture this stays the
-      // wall-clock elapsed, unchanged.
+      // a duration computed from the tick quantum: step / (tickRate * speed).
       double advanceElapsed = loopSeconds;
+      const bool smoothInteractivePlayback = interactivePacing && !captureArmed;
+      const bool frameDue = elapsed >= targetFrameSeconds;
+      const bool seekPending = smoothInteractivePlayback && g_playbackControl.needsSceneResolve();
+      const bool tracePacing = smoothInteractivePlayback && frameDue && !seekPending
+        && tf2::native::main_internal::traceActive();
+      const double tickBeforeAdvance = tracePacing ? g_playbackControl.fractionalTick() : 0.0;
+      if (smoothInteractivePlayback) {
+        const bool transportChanged = pauseChanged || directionChanged || seekPending
+          || g_playback.speed != lastPlaybackClockSpeed;
+        if (transportChanged) playbackFrameClock.reset();
+        lastPlaybackClockSpeed = g_playback.speed;
+        advanceElapsed = playbackFrameClock.advance(transportChanged ? 0.0 : rawLoopSeconds, frameDue);
+      }
       if (captureArmed && captureTick >= 0) {
         const std::int32_t remainingTicks =
           static_cast<std::int32_t>(captureTick) - g_playback.tick;
@@ -16949,6 +16962,11 @@ bool outlineVertexExtent = false;
           ? static_cast<double>(captureStep) / (captureTickRate * g_playback.speed) : 0.0;
       }
       const std::int32_t advanced = g_playbackControl.advance(advanceElapsed);
+      if (tracePacing) {
+        traceFmt("perf: playbackPacing frameMs=%.4f advanceMs=%.4f tickDelta=%.6f speed=%.3f",
+          measuredElapsed * 1000.0, advanceElapsed * 1000.0,
+          g_playbackControl.fractionalTick() - tickBeforeAdvance, g_playback.speed);
+      }
       if (advanced != 0) {
         std::int32_t step = advanced;
         // D84-4: while a capture is armed at an explicit tick, cap a single
@@ -17090,6 +17108,8 @@ bool outlineVertexExtent = false;
         hudAudioMissing = soundScheduler.stats().eventsMissingResource;
         lastAudioTick = g_playback.tick;
       }
+    } else if (pauseChanged) {
+      playbackFrameClock.reset();
     }
     // T50: the demo clock, read every iteration. This is the single place the
     // loop tells the director what it did; noteDemoTick counts a paused frame

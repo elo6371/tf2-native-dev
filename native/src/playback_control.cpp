@@ -300,6 +300,36 @@ PlaybackResult PlaybackControl::request(const PlaybackRequest& request) {
   return result;
 }
 
+double PlaybackFrameSmoother::advance(double wallSeconds, bool frameDue) {
+  if (!std::isfinite(wallSeconds) || wallSeconds < 0.0) {
+    reset();
+    return 0.0;
+  }
+  pending_ += wallSeconds;
+  if (!frameDue) return 0.0;
+
+  const double interval = pending_;
+  pending_ = 0.0;
+  const double count = static_cast<double>(intervals_.size());
+  if (interval > 0.25) {
+    const double previousCadence = sum_ / count;
+    reset();
+    return previousCadence;
+  }
+  if (interval == 0.0) return 0.0;
+  if (sum_ == 0.0) {
+    intervals_.fill(interval);
+    sum_ = interval * count;
+  } else {
+    sum_ += interval - intervals_[next_];
+    intervals_[next_] = interval;
+    next_ = (next_ + 1) % intervals_.size();
+  }
+  return sum_ / count;
+}
+
+void PlaybackFrameSmoother::reset() { *this = {}; }
+
 std::int32_t PlaybackControl::advance(double elapsedSeconds) {
   if (!enabled_ || paused_ || pending_) return 0;
   if (!(elapsedSeconds > 0.0) || !std::isfinite(elapsedSeconds)) return 0;

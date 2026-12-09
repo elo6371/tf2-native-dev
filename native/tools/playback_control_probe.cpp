@@ -90,6 +90,31 @@ void runSuite() {
   constexpr std::int32_t kEndTick = 1000;
   constexpr double kRate = 66.6666667;
 
+  {
+    tf2::native::PlaybackFrameSmoother clock;
+    const double wait = clock.advance(0.010, false);
+    const double first = clock.advance(0.006, true);
+    check(wait == 0.0 && std::fabs(first - 0.016) < 1e-9, "pacing-wait",
+      "message waits contribute to the next rendered sample");
+    const double slow = clock.advance(0.026, true);
+    const double fast = clock.advance(0.006, true);
+    check(std::fabs(slow - 0.018) < 1e-9 && std::fabs(fast - 0.016) < 1e-9,
+      "pacing-smoothing", "frame timing jitter is divided across the five samples");
+    double played = 0.0;
+    for (int i = 0; i < 100; ++i) {
+      played += clock.advance(0.026, true) + clock.advance(0.006, true);
+    }
+    check(std::fabs(played - 3.2) < 0.01, "pacing-rate", "sustained jitter does not change the mean rate");
+    const double stalled = clock.advance(0.75, true);
+    const double recovered = clock.advance(0.020, true);
+    check(stalled > 0.010 && stalled < 0.026 && std::fabs(recovered - 0.020) < 1e-9,
+      "pacing-stall", "a stalled frame uses the last cadence and discards the stalled interval");
+    clock.advance(0.008, false);
+    clock.reset();
+    check(std::fabs(clock.advance(0.013, true) - 0.013) < 1e-9,
+      "pacing-reset", "transport changes discard history and pending wait time");
+  }
+
   // ---- A: frame stepping, ten forward and ten back, plus both boundaries.
   {
     PlaybackControl control;
