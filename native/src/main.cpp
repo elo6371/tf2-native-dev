@@ -5699,6 +5699,8 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   // every ordinary run, which is why the default product path never sees it.
   std::filesystem::path cameraScriptPath;
   bool cameraScriptRejected = false;
+  std::optional<bool> cameraInterpOverride;
+  bool cameraInterpRejected = false;
   // T71/T72: the review workspace file for this run. Empty in every ordinary
   // run, which is why the default product path never touches one.
   std::filesystem::path workspacePath;
@@ -6507,6 +6509,16 @@ bool outlineVertexExtent = false;
         continue;
       }
       if (wcscmp(arguments[i], L"--start-paused") == 0) { startPaused = true; continue; }
+      if (wcscmp(arguments[i], L"--camera-interp") == 0) {
+        const std::wstring value = i + 1 < argumentCount ? arguments[i + 1] : L"";
+        if (value == L"on" || value == L"off") {
+          cameraInterpOverride = value == L"on";
+          ++i;
+        } else {
+          cameraInterpRejected = true;
+        }
+        continue;
+      }
       if (wcscmp(arguments[i], L"--vsync") == 0) { persistent.render.vsync = true; continue; }
       if (wcscmp(arguments[i], L"--no-vsync") == 0) { persistent.render.vsync = false; continue; }
       // I5: consumed before the ladder for the C1061 reason above -- it only sets a
@@ -7869,6 +7881,10 @@ bool outlineVertexExtent = false;
   if (captureSequenceRejected) {
     OutputDebugStringW(L"TF2 Demo Player: invalid --capture-sequence; it needs <dir> <startTick> <count> "
       L"and cannot be combined with --capture-frame or --capture-tick.\n");
+    return 13;
+  }
+  if (cameraInterpRejected) {
+    OutputDebugStringW(L"TF2 Demo Player: invalid --camera-interp; use on or off.\n");
     return 13;
   }
   if (cameraScriptRejected) {
@@ -16692,6 +16708,10 @@ bool outlineVertexExtent = false;
       static_cast<long long>(captureSequenceCount));
   }
   bool captureArmed = !captureFramePath.empty();
+  const bool cameraInterp = captureFramePath.empty() && captureSequenceDir.empty()
+    && captureTick < 0 && cameraInterpOverride.value_or(interactivePlayback);
+  std::uint64_t lastCameraSeeks = g_playbackControl.readings().seeks;
+  std::map<std::string, std::uint64_t> cameraInterpHolds;
   bool captureRequested = false;
   // D84-4: number of drawn frames where advance() asked to step past the
   // explicit --capture-tick pin and the step was clamped to the exact
@@ -17171,8 +17191,9 @@ bool outlineVertexExtent = false;
       && (((!g_cameraDemoViewUsable || g_workspaceFollowOverride)
         && g_spectateDirector.targetIndex() != lastSceneDirectorTarget)
         || lastSceneFollowOverride != g_workspaceFollowOverride);
-    const bool interpolatePlaybackFrame = interactivePlayback && !g_playback.paused
-      && g_entityInterpLimits.enabled;
+    const bool interpolatePlaybackFrame = !g_playback.paused
+      && ((cameraInterp && g_cameraDemoViewUsable && g_scenePovEye.offsetApplied)
+          || (interactivePlayback && g_entityInterpLimits.enabled));
     if (g_renderer && g_playback.enabled
         && (interpolatePlaybackFrame || g_playback.tick != lastSceneTick
           || outlineChanged || damageModeChanged
@@ -17532,6 +17553,38 @@ bool outlineVertexExtent = false;
       // which is what the line below has always printed; the camera path already
       // named its own base tick (the scene tick it read).
       if (g_scenePovEye.ageTick < 0) g_scenePovEye.ageTick = resolvedSceneTick;
+      if (cameraInterp && !g_playback.paused) {
+        using namespace tf2::native;
+        const auto seeks = g_playbackControl.readings().seeks;
+        const double playbackTick = g_playbackControl.fractionalTick();
+        const auto clock = mapPlaybackTickToServerTick(demoNetworkSummary.packetServerTicks,
+          demoNetworkSummary.packetServerTickKnown, playbackTick);
+        DemoCameraInterpolation sample;
+        if (sceneRequestId != 0 || seeks != lastCameraSeeks) {
+          sample.held = "seek";
+        } else if (clock.known && g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
+                   && firstPacketTick >= 0
+                   && (std::strcmp(g_scenePovEye.source, "camera") == 0
+                     || std::strcmp(g_scenePovEye.source, "camera-backfill") == 0)) {
+          sample = interpolateDemoCamera(demoNetworkSummary, clock.tick,
+            firstPacketTick + playbackTick, g_playback.tickRate, g_scenePovEye.rowTick);
+          if (!sample.held) {
+            std::copy_n(sample.eye, 3, g_scenePovEye.eye);
+            g_scenePovEye.offsetZ = sample.offsetZ;
+            std::copy_n(sample.eye, 3, g_scenePovEye.origin);
+            g_scenePovEye.origin[2] -= sample.offsetZ;
+            std::copy_n(sample.angles, 3, observerView.angles);
+          }
+        }
+        lastCameraSeeks = seeks;
+        if (tf2::native::main_internal::traceActive()) {
+          const auto held = sample.held ? ++cameraInterpHolds[sample.held] : 0;
+          traceFmt("camera: interp T=%.6f prev=%d next=%d frac=%.6f held=%s count=%llu eye=(%.6f,%.6f,%.6f)",
+            clock.tick, sample.previousTick, sample.nextTick, sample.fraction,
+            sample.held ? sample.held : "none", static_cast<unsigned long long>(held),
+            g_scenePovEye.eye[0], g_scenePovEye.eye[1], g_scenePovEye.eye[2]);
+        }
+      }
       if (haveObserverView) {
         cameraEyeX = g_scenePovEye.eye[0];
         cameraEyeY = g_scenePovEye.eye[1];

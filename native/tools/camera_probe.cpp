@@ -1,5 +1,6 @@
 #include "camera_bookmarks.h"
 #include "camera_director.h"
+#include "demo_header.h"
 #include "free_camera_step.h"
 #include "keybinds.h"
 #include "world_fov.h"
@@ -628,9 +629,57 @@ void checkFreeCameraStep(Readings& readings) {
   readings.set("freeCameraPane", 2u);
 }
 
+void checkCameraInterpolation() {
+  using namespace tf2::native;
+  DemoNetworkSummary summary;
+  CameraTickSample before;
+  before.tick = 10;
+  before.entityIndex = 3;
+  before.flags = kCameraHasOrigin | kCameraHasViewOffset | kCameraHasAngles;
+  before.viewOffsetZ = 64.0f;
+  auto after = before;
+  after.tick = 11;
+  after.origin[0] = 10.0f;
+  after.viewOffsetZ = 60.0f;
+  summary.cameraTickSamples = {before, after};
+  DemoViewSample start, end;
+  start.hasAngles = end.hasAngles = true;
+  start.angles[1] = 179.0f;
+  end.tick = 1;
+  end.angles[1] = -179.0f;
+  summary.viewSamples = {start, end};
+  auto sample = interpolateDemoCamera(summary, 10.5, 0.5, 66.0);
+  check(sample.fraction == 0.5 && sample.eye[0] == 5.0f && sample.eye[2] == 62.0f
+      && std::abs(std::abs(sample.angles[1]) - 180.0f) < 0.01f, "smooth POV eye and wrapped angle");
+  summary.cameraTickSamples.back().generation++;
+  sample = interpolateDemoCamera(summary, 10.5, 0.5, 66.0);
+  check(sample.fraction == 0.0 && std::string(sample.held) == "identity", "hold across entity lifetime");
+  summary.cameraTickSamples.back() = after;
+  summary.cameraTickSamples.back().origin[0] = 100.0f;
+  sample = interpolateDemoCamera(summary, 10.5, 0.5, 66.0);
+  check(sample.fraction == 0.0 && std::string(sample.held) == "speed", "hold across a position jump");
+  summary.cameraTickSamples.back() = after;
+  summary.viewSamples.back().angles[1] = 0.0f;
+  sample = interpolateDemoCamera(summary, 10.5, 0.5, 66.0);
+  check(sample.fraction == 0.0 && std::string(sample.held) == "speed", "hold across an angle jump");
+  summary.viewSamples.back() = end;
+  auto earlier = before;
+  earlier.tick = 9;
+  summary.cameraTickSamples.insert(summary.cameraTickSamples.begin(), earlier);
+  sample = interpolateDemoCamera(summary, 10.5, 0.5, 66.0, earlier.tick);
+  check(sample.fraction == 0.5 && sample.eye[0] == 5.0f, "use a bracket ahead of the packet row");
+  summary.cameraTickSamples.front().generation++;
+  sample = interpolateDemoCamera(summary, 10.5, 0.5, 66.0, earlier.tick);
+  check(sample.fraction == 0.0 && std::string(sample.held) == "identity",
+    "hold when an intervening row changes lifetime");
+  summary.cameraTickSamples.pop_back();
+  check(interpolateDemoCamera(summary, 10.5, 0.5, 66.0).fraction == 0.0, "hold final camera row");
+}
+
 } // namespace
 
 int main() {
+  checkCameraInterpolation();
   check(std::abs(tf2::native::sourceHorizontalFovToVertical(90.0f) - 73.7398f) < 0.001f,
     "Source horizontal 90 at 4:3 converts to vertical 73.7398 degrees");
   check(std::abs(tf2::native::sourceHorizontalFovToVertical(75.0f) - 59.8404f) < 0.002f,

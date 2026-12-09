@@ -1780,6 +1780,19 @@ struct CameraTickQueryResult {
 };
 CameraTickQueryResult queryCameraTickSample(const DemoNetworkSummary& summary, std::int32_t tick);
 
+struct DemoCameraInterpolation {
+  std::int32_t previousTick = -1;
+  std::int32_t nextTick = -1;
+  double fraction = 0.0;
+  float eye[3] = {};
+  float offsetZ = 0.0f;
+  float angles[3] = {};
+  const char* held = "missing";
+};
+
+DemoCameraInterpolation interpolateDemoCamera(const DemoNetworkSummary& summary,
+    double serverTick, double entryTick, double tickRate, std::int32_t anchorTick = -1);
+
 // The invariant the query's binary search rests on: tick is non-decreasing across
 // cameraTickSamples, because rows are appended in packet order. Exposed for the
 // same reason projectileTrackTickOrderingHolds is -- it is easy to break without

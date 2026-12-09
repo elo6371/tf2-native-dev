@@ -1,11 +1,13 @@
 #include "demo_header.h"
 
 #include "entity_model.h"
+#include "entity_interp_quat.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <string>
 
 namespace tf2::native {
@@ -373,6 +375,81 @@ CameraTickQueryResult queryCameraTickSample(const DemoNetworkSummary& summary, s
   result.rowsAtTick = upper - lower;
   result.sample = &rows[upper - 1];
   if (upper < rows.size()) result.nextTick = rows[upper].tick;
+  return result;
+}
+
+DemoCameraInterpolation interpolateDemoCamera(const DemoNetworkSummary& summary,
+    double serverTick, double entryTick, double tickRate, std::int32_t anchorTick) {
+  DemoCameraInterpolation result;
+  if (!(serverTick >= 0.0 && serverTick <= INT32_MAX) || !(tickRate > 0.0)
+      || !std::isfinite(entryTick) || !summary.viewSamplesOrdered) return result;
+  const auto atTick = queryCameraTickSample(summary, static_cast<std::int32_t>(serverTick));
+  result.previousTick = atTick.hit ? atTick.sample->tick : atTick.previousTick;
+  result.nextTick = atTick.nextTick;
+  if (result.previousTick < 0 || result.nextTick < 0) return result;
+  const auto before = atTick.hit ? atTick : queryCameraTickSample(summary, result.previousTick);
+  const auto after = queryCameraTickSample(summary, result.nextTick);
+  if (!before.hit || !after.hit) return result;
+  const auto& a = *before.sample;
+  const auto& b = *after.sample;
+  constexpr auto stateFlags = kCameraHasLifeState | kCameraHasObserverMode;
+  constexpr auto poseFlags = kCameraHasOrigin | kCameraHasViewOffset | kCameraHasAngles;
+  const auto& rows = summary.cameraTickSamples;
+  const auto first = anchorTick >= 0 && anchorTick < a.tick
+    ? cameraLowerBound(rows, anchorTick) : cameraLowerBound(rows, a.tick);
+  const auto last = cameraUpperBound(rows, (std::max)(anchorTick, b.tick));
+  for (auto i = first; i < last; ++i) {
+    const auto& row = rows[i];
+    if (i + 1 < last && rows[i + 1].tick == row.tick) continue;
+    if (a.entityIndex != row.entityIndex || a.generation != row.generation || a.classId != row.classId) {
+      result.held = "identity";
+      return result;
+    }
+    if ((a.flags & stateFlags) != (row.flags & stateFlags)
+        || a.lifeState != row.lifeState || a.observerMode != row.observerMode) {
+      result.held = "state";
+      return result;
+    }
+    if ((row.flags & poseFlags) != poseFlags
+        || !(row.viewOffsetZ > 0.0f && row.viewOffsetZ <= 300.0f)) return result;
+  }
+  const auto nextView = std::upper_bound(summary.viewSamples.begin(), summary.viewSamples.end(),
+      entryTick, [](double tick, const DemoViewSample& view) { return tick < view.tick; });
+  if (nextView == summary.viewSamples.begin() || nextView == summary.viewSamples.end()) return result;
+  const auto& startView = *std::prev(nextView);
+  if (!startView.hasAngles || !nextView->hasAngles || startView.source != nextView->source) return result;
+
+  const double eyeTicks = b.tick - a.tick;
+  const double angleTicks = nextView->tick - startView.tick;
+  if (!(eyeTicks > 0.0 && angleTicks > 0.0)) return result;
+  double distanceSquared = 0.0;
+  for (int axis = 0; axis < 3; ++axis) {
+    if (!std::isfinite(startView.angles[axis]) || !std::isfinite(nextView->angles[axis])) return result;
+    const double movement = static_cast<double>(b.origin[axis]) - a.origin[axis]
+      + (axis == 2 ? static_cast<double>(b.viewOffsetZ) - a.viewOffsetZ : 0.0);
+    distanceSquared += movement * movement;
+  }
+  const auto start = interp_quat::normalizeQuaternion(interp_quat::angleQuaternion(startView.angles));
+  const auto end = interp_quat::normalizeQuaternion(interp_quat::angleQuaternion(nextView->angles));
+  const double dot = static_cast<double>(start.x) * end.x + static_cast<double>(start.y) * end.y
+      + static_cast<double>(start.z) * end.z + static_cast<double>(start.w) * end.w;
+  const double angle = 2.0 * std::acos(std::min(1.0, std::abs(dot))) * interp_quat::kRadiansToDegrees;
+  if (!(std::sqrt(distanceSquared) * tickRate <= 4000.0 * eyeTicks)
+      || angle * tickRate > 2000.0 * angleTicks) {
+    result.held = "speed";
+    return result;
+  }
+
+  const double fraction = std::clamp((serverTick - a.tick) / eyeTicks, 0.0, 1.0);
+  const double angleFraction = std::clamp((entryTick - startView.tick) / angleTicks, 0.0, 1.0);
+  result.fraction = fraction;
+  result.offsetZ = static_cast<float>(a.viewOffsetZ + fraction * (b.viewOffsetZ - a.viewOffsetZ));
+  for (int axis = 0; axis < 3; ++axis) {
+    result.eye[axis] = static_cast<float>(a.origin[axis] + fraction * (b.origin[axis] - a.origin[axis]));
+  }
+  result.eye[2] += result.offsetZ;
+  interp_quat::slerpAnglesDeg(startView.angles, nextView->angles, angleFraction, result.angles);
+  result.held = nullptr;
   return result;
 }
 
