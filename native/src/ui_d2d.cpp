@@ -1014,8 +1014,15 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
     };
     for (const auto& kill : timeline.kills) {
       if (kill.serverTick < strip.firstServerTick || kill.serverTick > strip.lastServerTick
-          || (killUserId && kill.attackerUserid != *killUserId && kill.victimUserid != *killUserId)) continue;
-      model.killTicks.emplace_back(tickToX(kill.serverTick), kill.attackerTeam);
+          || (killUserId && (*killUserId <= 0 || (kill.attackerUserid != *killUserId
+              && kill.victimUserid != *killUserId)))) continue;
+      const bool focusedDeath = killUserId && kill.victimUserid == *killUserId;
+      const bool focusedKill = killUserId && !focusedDeath && kill.attackerUserid == *killUserId;
+      const bool above = killUserId ? focusedKill : kill.attackerTeam == 2;
+      const bool below = killUserId ? focusedDeath : kill.attackerTeam == 3;
+      const auto team = focusedDeath && kill.attackerUserid == kill.victimUserid
+        ? -1 : kill.attackerTeam;
+      model.killTicks.push_back({tickToX(kill.serverTick), team, above, below, focusedKill});
     }
     if (input.view.valid) {
       model.turnPeaks.assign(128, -1.0f);
@@ -2578,9 +2585,14 @@ struct D2dShellRuntime::Impl {
           {rect.x + 4.0f * scale, rect.y, (std::max)(0.0f, rect.w - 4.0f * scale), rect.h},
           UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
       }
-      for (const auto& [x, team] : model.killTicks) {
-        fill({x, layout.strip.y + pitch + 3.0f * scale, 1.5f * scale, pitch - 7.0f * scale},
-          team == 2 ? UiPalette::Red : team == 3 ? UiPalette::Blu : UiPalette::Muted);
+      const float killMidline = layout.strip.y + 1.5f * pitch - 1.5f * scale;
+      line(strip.trackX0, killMidline, strip.trackX1, killMidline, UiPalette::Muted, scale);
+      for (const auto& mark : model.killTicks) {
+        const float height = (pitch - 5.0f * scale) * (mark.focusedKill ? 0.5f : 0.36f);
+        const float y = mark.above ? killMidline - height
+          : mark.below ? killMidline : killMidline - scale;
+        fill({mark.x, y, 1.5f * scale, mark.above || mark.below ? height : 2.0f * scale},
+          mark.team == 2 ? UiPalette::Red : mark.team == 3 ? UiPalette::Blu : UiPalette::Muted);
       }
       for (const auto& mark : strip.marks) {
         fill({mark.x, layout.strip.y + 2.0f * pitch + 3.0f * scale, 2.0f * scale,

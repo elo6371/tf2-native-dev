@@ -454,6 +454,14 @@ struct D2dWorkspaceInput {
   double playbackSpeed = 1.0;
 };
 
+struct D2dTimelineKillMark {
+  float x = 0.0f;
+  int team = -1;
+  bool above = false;
+  bool below = false;
+  bool focusedKill = false;
+};
+
 struct D2dWorkspaceModel {
   std::string broadcaster;
   bool broadcastEnabled = false;
@@ -462,7 +470,7 @@ struct D2dWorkspaceModel {
   float splitFraction = 0.5f;
   bool tracksVisible = false;
   TimelineHudStrip strip;  // composed in CLIENT pixels, placed inside layout.strip
-  std::vector<std::pair<float, int>> killTicks;
+  std::vector<D2dTimelineKillMark> killTicks;
   std::vector<float> turnPeaks;
   TimelineReviewOverlay review;  // placed in layout.reviewBar when the banner draws
   std::vector<D2dPlayerRow> players;

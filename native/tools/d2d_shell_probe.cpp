@@ -893,6 +893,10 @@ void checkWorkspace() {
     tf2::native::composeWorkspace(input, layout, model);
     check(model.strip.ticksRed == 1 && model.strip.ticksBlu == 1,
       "the focused timeline includes the player's kill and death");
+    check(model.killTicks.size() == 2
+        && model.killTicks[0].above && model.killTicks[0].focusedKill
+        && model.killTicks[1].below && !model.killTicks[1].focusedKill,
+      "the workspace separates the followed player's kills and deaths at the midline");
     input.followedEntity = 2;
     tf2::native::composeWorkspace(input, layout, model);
     check(model.strip.ticksRed == 1 && model.strip.ticksBlu == 0,
