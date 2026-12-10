@@ -125,6 +125,7 @@ struct RenderSettings {
   // than a filter over it. CLI-only -- no ini writes this, so a run that does
   // not pass --worldlights-bsp on is the N21 renderer byte for byte.
   bool worldlightsBsp = false;
+  bool modelWorldLights = false;
   // CA-03: pack the world lightmap atlas with the Source gamma+OVERBRIGHT
   // encoding (default false = the byte-identical linear path).
   bool worldLightmapEncodeGamma = false;
@@ -545,6 +546,8 @@ struct EntityModelDrawInstance {
   // them into the renderer's lighting units is applied once, when the slot table
   // is built, so this field is the map's own data and nothing else.
   bool hasLeafCube = false;
+  std::size_t modelWorldLightBase = 0;
+  std::size_t modelWorldLightCount = 0;
   bool daSunVisible = false;
   float leafCubeColor[6][3] = {};
   // Which leaf answered, for the per-instance trace and the absence counters.
@@ -859,6 +862,7 @@ struct WorldLightSet {
   // byte-for-byte: the two arms never both fill `lights`, because the constant
   // buffer holds one list.
   bool bspWorldLights = false;
+  bool bspModelWorldLights = false;
   // The lump decodeWorldLights() actually used (15 LDR, 54 HDR, 0 none). Carried
   // here so a capture can print which page lit the frame rather than assume 15.
   int bspLump = 0;
@@ -879,6 +883,7 @@ struct WorldLightSet {
   // time, by distance from that pane's eye -- so a split screen lights each
   // half with the lights near it rather than with pane 0's choice.
   std::vector<WorldLightSource> lights;
+  std::vector<WorldLightSource> modelLights;
   std::size_t lightsDeclared = 0;
   std::size_t lightsRejected = 0;
 };
@@ -1216,6 +1221,14 @@ enum class ModelGpuStatus { NotLoaded, BindPoseOnly, SkinningReady, SkinningMiss
 // declaration may name an incomplete type. Keeping the definition out of the
 // public header is the same split every other constant mirror in this file uses.
 struct ModelLightingConstantsData;
+struct ModelWorldLightData {
+  DirectX::XMFLOAT4 posType;
+  DirectX::XMFLOAT4 dirRadius;
+  DirectX::XMFLOAT4 colorStop;
+  DirectX::XMFLOAT4 attnStop2;
+  DirectX::XMFLOAT4 cone;
+};
+static_assert(sizeof(ModelWorldLightData) == 80, "model world light stride");
 
 class Renderer {
 public:
@@ -3194,6 +3207,11 @@ private:
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> leafAmbientCubeView_;
   std::size_t leafAmbientCubeCapacity_ = 0;   // in SLOTS, not elements
   std::size_t leafAmbientSlotCount_ = 0;      // slots uploaded for the last update
+  Microsoft::WRL::ComPtr<ID3D11Buffer> modelWorldLightBuffer_;
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> modelWorldLightView_;
+  std::size_t modelWorldLightCapacity_ = 0;
+  std::size_t modelWorldLightCount_ = 0;
+  std::vector<ModelWorldLightData> modelWorldLights_;
   // task-37/LT-4: the rows that update uploaded. The smoothing readings are
   // statements about exactly this table, so it is kept rather than re-derived;
   // cleared whenever the arm is not asked (see uploadLeafAmbientCubes).

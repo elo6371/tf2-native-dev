@@ -8,6 +8,7 @@
 // device, no second window -- and is called from the renderer's pre-present hook
 // so it draws after the world pass and before Present.
 
+#include "ui_strings.h"
 #include "ui_d2d.h"
 #include "map_overview.h"
 
@@ -22,6 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cwchar>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,6 +32,9 @@
 namespace tf2::native {
 namespace {
 constexpr double kWorkspaceSpeedPresets[] = {0.25, 0.5, 1.0, 2.0, 4.0};
+constexpr std::int32_t kTimelineMinWindowTicks = 5 * 66;
+constexpr int kTimelinePresetSeconds[] = {0, 300, 60, 30, 10};
+constexpr std::int32_t kTimelineDefaultWindowTicks = 10 * 60 * 66;
 constexpr std::array<const wchar_t*, 10> kPlayerClassNames{
   L"", L"Scout", L"Sniper", L"Soldier", L"Demoman", L"Medic",
   L"Heavy", L"Pyro", L"Spy", L"Engineer"};
@@ -253,6 +259,7 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
     static_cast<float>(clientHeight)};
   layout.brand = place(origin, scale, 24.0f, 14.0f, 560.0f, 44.0f);
   layout.tagline = place(origin, scale, 24.0f, 58.0f, 560.0f, 20.0f);
+  layout.languageButton = place(origin, scale, 840.0f, 22.0f, 76.0f, 28.0f);
   layout.leftColumn = place(origin, scale, 24.0f, 96.0f, 440.0f, 494.0f);
   layout.rightColumn = place(origin, scale, 488.0f, 96.0f, 428.0f, 494.0f);
   layout.dropZone = place(origin, scale, 24.0f, 96.0f, 440.0f, 96.0f);
@@ -343,8 +350,8 @@ std::vector<StartupRecentRow> buildStartupRecentRows(
     const std::filesystem::path parent = path.parent_path();
     row.detail = parent.empty() ? std::wstring(L"—") : parent.wstring();
     row.analyzed = false;
-    row.status = row.exists ? std::wstring(L"未分析")
-                            : std::wstring(L"文件缺失");
+    row.status = row.exists ? std::wstring(uiText(UiTextId::RecentPending))
+                            : std::wstring(uiText(UiTextId::MissingFile));
     rows.push_back(std::move(row));
   }
   return rows;
@@ -360,59 +367,59 @@ StartupStatus buildStartupStatus(const UiSnapshot& snapshot) {
     case UiScreen::Opening:
       switch (snapshot.importStatus) {
         case ImportStatus::ReadingHeader:
-          status.phase = L"正在分析";
-          status.detail = L"读文件头";
+          status.phase = uiText(UiTextId::Analyzing);
+          status.detail = uiText(UiTextId::ReadHeader);
           status.progress = progressPercent(snapshot.importProgress);
           status.active = true;
           break;
         case ImportStatus::Indexing:
-          status.phase = snapshot.preparingPlayback ? L"正在准备播放" : L"正在分析";
+          status.phase = snapshot.preparingPlayback ? uiText(UiTextId::PreparePlayback) : uiText(UiTextId::Analyzing);
           status.detail = snapshot.preparingPlayback
-            ? L"加载地图、模型和材质" : L"解析数据包 · 完整性 · 异常检测";
+            ? uiText(UiTextId::LoadAssets) : uiText(UiTextId::AnalyzePackets);
           status.progress = progressPercent(snapshot.importProgress);
           status.active = true;
           break;
         case ImportStatus::CancelRequested:
-          status.phase = L"正在取消";
-          status.detail = L"等待当前阶段结束";
+          status.phase = uiText(UiTextId::Cancelling);
+          status.detail = uiText(UiTextId::CancelPending);
           status.active = true;
           break;
         case ImportStatus::Cancelled:
-          status.phase = L"已取消";
-          status.detail = L"可重新拖入或打开";
+          status.phase = uiText(UiTextId::Cancelled);
+          status.detail = uiText(UiTextId::RetryOpen);
           break;
         case ImportStatus::Failed:
-          status.phase = L"分析失败";
+          status.phase = uiText(UiTextId::AnalysisFailed);
           status.error = widenUtf8(snapshot.error);
           break;
         case ImportStatus::Complete:
-          status.phase = L"分析完成";
+          status.phase = uiText(UiTextId::AnalysisComplete);
           status.progress = 1.0f;
           status.complete = true;
           break;
         default:
-          status.phase = L"拖入或打开 .dem";
-          status.detail = L"选一个录像开始分析";
+          status.phase = uiText(UiTextId::OpenHint);
+          status.detail = uiText(UiTextId::ChooseDemo);
           break;
       }
       break;
     case UiScreen::ImportReview:
-      status.phase = L"分析完成";
-      status.detail = L"可开始播放；点击异常行跳转";
+      status.phase = uiText(UiTextId::AnalysisComplete);
+      status.detail = uiText(UiTextId::AnalysisReady);
       status.progress = 1.0f;
       status.complete = true;
       break;
     case UiScreen::Player:
-      status.phase = L"播放中";
+      status.phase = uiText(UiTextId::StatusPlaying);
       status.progress = 1.0f;
       status.complete = true;
       break;
     case UiScreen::Settings:
-      status.phase = L"设置";
-      status.detail = L"设置面板";
+      status.phase = uiText(UiTextId::ToolSettings);
+      status.detail = uiText(UiTextId::SettingsPanel);
       break;
     case UiScreen::Error:
-      status.phase = L"打开失败";
+      status.phase = uiText(UiTextId::OpenFailed);
       status.error = widenUtf8(snapshot.error);
       break;
     default:
@@ -424,14 +431,14 @@ StartupStatus buildStartupStatus(const UiSnapshot& snapshot) {
 
 std::wstring buildIntegrityLine(const UiSnapshot& snapshot) {
   const UiIntegritySummary& integrity = snapshot.integrity;
-  if (!integrity.valid) return L"完整性检查：分析后显示";
+  if (!integrity.valid) return uiText(UiTextId::IntegrityPending);
   const std::int32_t ticks = integrity.ticks > 0 ? integrity.ticks : snapshot.ticks;
   return L"Tick " + std::to_wstring(ticks)
-    + L" · 回退 " + std::to_wstring(integrity.tickBackwards)
-    + L" · 时钟跳变 " + std::to_wstring(integrity.clockJumps)
-    + L" · 异常 " + std::to_wstring(integrity.anomalyCount)
-    + L" · 击杀 " + std::to_wstring(integrity.killCount)
-    + L" · 回合 " + std::to_wstring(integrity.roundCount);
+    + uiText(UiTextId::TickBackwards) + std::to_wstring(integrity.tickBackwards)
+    + uiText(UiTextId::ClockJumps) + std::to_wstring(integrity.clockJumps)
+    + uiText(UiTextId::AnomaliesCount) + std::to_wstring(integrity.anomalyCount)
+    + uiText(UiTextId::KillsCount) + std::to_wstring(integrity.killCount)
+    + uiText(UiTextId::RoundsCount) + std::to_wstring(integrity.roundCount);
 }
 
 StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent) {
@@ -451,7 +458,7 @@ StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent) {
   for (StartupRecentRow& row : view.recent) {
     if (hasDemo && samePath(row.path, snapshot.demoPath) && snapshot.motionAnalysis.valid) {
       row.analyzed = true;
-      row.status = L"已分析";
+      row.status = uiText(UiTextId::RecentAnalyzed);
     }
   }
 
@@ -461,14 +468,14 @@ StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent) {
     ? (selected >= 0 ? view.recent[static_cast<std::size_t>(selected)].name : std::wstring())
     : snapshot.demoPath.filename().wstring();
   view.selectedTitle = !mapName.empty() ? mapName
-    : (!fileName.empty() ? fileName : std::wstring(L"未选择录像"));
-  view.mapLine = L"地图    " + (mapName.empty() ? std::wstring(L"—") : mapName);
-  view.typeLine = L"录制    " + (recording.empty() ? std::wstring(L"—") : recording);
+    : (!fileName.empty() ? fileName : std::wstring(uiText(UiTextId::NoSelection)));
+  view.mapLine = uiText(UiTextId::MapPrefix) + (mapName.empty() ? std::wstring(L"—") : mapName);
+  view.typeLine = uiText(UiTextId::RecordingPrefix) + (recording.empty() ? std::wstring(L"—") : recording);
   view.lengthLine = snapshot.ticks > 0
-    ? L"时长    " + formatDuration(snapshot.durationSeconds) + L" · "
+    ? uiText(UiTextId::DurationPrefix) + formatDuration(snapshot.durationSeconds) + L" · "
       + std::to_wstring(snapshot.ticks) + L" tick"
-    : std::wstring(L"时长    分析后显示");
-  view.pathLine = L"文件    " + (fileName.empty() ? std::wstring(L"—") : fileName);
+    : std::wstring(uiText(UiTextId::DurationPending));
+  view.pathLine = uiText(UiTextId::FilePrefix) + (fileName.empty() ? std::wstring(L"—") : fileName);
 
   view.status = buildStartupStatus(snapshot);
   const bool hasSelectedRecent = selected >= 0
@@ -488,11 +495,11 @@ StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent) {
   view.teleports = snapshot.motionAnalysis.teleports;
   view.sharpTurns = snapshot.motionAnalysis.sharpTurns;
   if (view.hasAnalysis) {
-    view.anomalySummary = L"卡顿 " + std::to_wstring(view.stalls)
-      + L" · 瞬移 " + std::to_wstring(view.teleports)
-      + L" · 急转 " + std::to_wstring(view.sharpTurns);
+    view.anomalySummary = uiText(UiTextId::StutterCount) + std::to_wstring(view.stalls)
+      + uiText(UiTextId::TeleportCount) + std::to_wstring(view.teleports)
+      + uiText(UiTextId::TurnCount) + std::to_wstring(view.sharpTurns);
   } else {
-    view.anomalySummary = L"分析完成后在这里显示异常行";
+    view.anomalySummary = uiText(UiTextId::AnomalyPending);
   }
   view.tfRootLine = snapshot.tfRoot.wstring();
   view.tfRootAvailable = snapshot.tfRootAvailable && !view.tfRootLine.empty();
@@ -514,11 +521,11 @@ const char* anomalyFilterKey(AnomalyFilter filter) {
 
 std::wstring anomalyFilterLabel(AnomalyFilter filter) {
   switch (filter) {
-    case AnomalyFilter::All: return L"全部";
-    case AnomalyFilter::Stutter: return L"卡顿";
-    case AnomalyFilter::Teleport: return L"瞬移";
-    case AnomalyFilter::Turn: return L"急转";
-    default: return L"未知";
+    case AnomalyFilter::All: return uiText(UiTextId::AnomalyAny);
+    case AnomalyFilter::Stutter: return uiText(UiTextId::AnomalyStutter);
+    case AnomalyFilter::Teleport: return uiText(UiTextId::AnomalyTeleport);
+    case AnomalyFilter::Turn: return uiText(UiTextId::AnomalyTurn);
+    default: return uiText(UiTextId::PanelClassUnknown);
   }
 }
 
@@ -534,12 +541,12 @@ bool anomalyFilterMatches(AnomalyFilter filter, int kind) {
 
 std::wstring anomalyKindLabel(int kind) {
   switch (kind) {
-    case 0: return L"卡顿";
-    case 1: return L"瞬移";
-    case 2: return L"急转";
-    case 3: return L"快速开火";
-    case 4: return L"俯仰越界";
-    default: return L"未知";
+    case 0: return uiText(UiTextId::AnomalyStutter);
+    case 1: return uiText(UiTextId::AnomalyTeleport);
+    case 2: return uiText(UiTextId::AnomalyTurn);
+    case 3: return uiText(UiTextId::AnomalyFastFire);
+    case 4: return uiText(UiTextId::AnomalyPitch);
+    default: return uiText(UiTextId::PanelClassUnknown);
   }
 }
 
@@ -790,7 +797,9 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   const float viewportWidth = width - panelWidth;
   const float bottom = height - kTimelineStripMargin * scale;
   const float stripTop = bottom - stripHeight;
-  const float transportTop = stripTop - 32.0f * scale;
+  const bool timelineControlsFit = stripHeight > 0 && width >= 480.0f * scale
+    && stripTop - 62.0f * scale >= layout.topBar.bottom();
+  const float transportTop = stripTop - (timelineControlsFit ? 62.0f : 32.0f) * scale;
   const float bannerTop = transportTop - bannerHeight - kTimelineReviewBarGap * scale;
   if (stripTop >= layout.topBar.bottom()) {
     layout.strip = UiRectF{kTimelineStripMargin * scale, stripTop,
@@ -805,6 +814,18 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
     layout.transport = UiRectF{0.0f, transportTop, width, stripTop - transportTop};
     const float buttonTop = transportTop + 3.0f * scale;
     const float buttonHeight = 26.0f * scale;
+    if (timelineControlsFit) {
+      const float y = transportTop + 36.0f * scale;
+      for (int i = 0; i < 5; ++i) {
+        layout.zoomPresets[i] = {margin + i * 38.0f * scale, y, 36.0f * scale, 20.0f * scale};
+      }
+      layout.timelineMode = {margin + 192.0f * scale, y, 54.0f * scale, 20.0f * scale};
+      layout.returnToPlayhead = {margin + 248.0f * scale, y, 24.0f * scale, 20.0f * scale};
+      const float overviewLeft = margin + 278.0f * scale;
+      layout.transportTime = {width - margin - 116.0f * scale, y, 54.0f * scale, 20.0f * scale};
+      layout.transportTick = {layout.transportTime.right() + 4.0f * scale, y, 58.0f * scale, 20.0f * scale};
+      layout.overview = {overviewLeft, y, layout.transportTime.x - overviewLeft - 4.0f * scale, 20.0f * scale};
+    }
     const bool showTickButtons = width >= 480.0f * scale;
     const float tickW = 48.0f * scale;
     const float transportLeft = margin + 43.0f * scale;
@@ -858,9 +879,11 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
     }
     const float timeLeft = speedRight + controlGap;
     const float timeRight = (layout.broadcastButton.valid() ? broadcastLeft : broadcastRight) - controlGap;
-    if (timeRight - timeLeft >= 92.0f * scale) {
-      layout.transportTime = {timeLeft, layout.playButton.y,
-        timeRight - timeLeft, layout.playButton.h};
+    if (!timelineControlsFit && timeRight - timeLeft >= 92.0f * scale) {
+      const float timeWidth = (timeRight - timeLeft) * 0.55f;
+      layout.transportTime = {timeLeft, layout.playButton.y, timeWidth, layout.playButton.h};
+      layout.transportTick = {timeLeft + timeWidth, layout.playButton.y,
+        timeRight - timeLeft - timeWidth, layout.playButton.h};
     }
     if (volumeFits) {
       layout.volumeButtons[0] = {volumeLeft, layout.playButton.y, 26.0f * scale, layout.playButton.h};
@@ -921,7 +944,8 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
 // Step 4: the workspace geometry
 // ---------------------------------------------------------------------------
 void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& layout,
-    D2dWorkspaceModel& model) {
+    D2dWorkspaceModel& model, std::int32_t viewFrom,
+    std::int32_t viewLength, bool followMode) {
   model = D2dWorkspaceModel{};
   model.broadcaster = input.broadcaster;
   model.broadcastEnabled = input.broadcastEnabled;
@@ -958,6 +982,51 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
   const MatchTimelineReport& timeline = input.timeline && input.timeline->valid
     ? *input.timeline : playbackAxis;
   model.serverToEntryOffset = timeline.serverToEntryOffset;
+  const std::int32_t fullFirst = timeline.firstServerTick;
+  const std::int32_t fullLast = timeline.lastServerTick;
+  const std::int32_t fullSpan = (std::max)(1, fullLast - fullFirst);
+  const std::int32_t minimumWindow = static_cast<std::int32_t>(std::ceil(
+    (std::max)(1.0, input.tickRate) * 5.0));
+  const std::int32_t requestedLength = viewLength <= 0 ? fullSpan
+    : std::clamp(viewLength, (std::min)(minimumWindow, fullSpan), fullSpan);
+  const std::int32_t playheadServer = input.playheadPlaybackTick >= 0
+    ? input.playheadPlaybackTick + timeline.serverToEntryOffset : fullFirst;
+  const std::int32_t maxFrom = (std::max)(fullFirst, fullLast - requestedLength);
+  std::int32_t first = std::clamp(viewFrom, fullFirst, maxFrom);
+  if (followMode && input.playheadPlaybackTick >= 0) {
+    first = std::clamp(playheadServer - requestedLength / 2, fullFirst, maxFrom);
+  }
+  const std::int32_t last = (std::min)(fullLast, first + requestedLength);
+  model.viewFrom = first;
+  model.viewTo = last;
+  model.timelineFollow = followMode;
+  model.playheadInView = playheadServer >= first && playheadServer <= last;
+  model.overviewFirst = fullFirst;
+  model.overviewLast = fullLast;
+  model.timelineTickRate = input.tickRate;
+  if (layout.overview.valid()) {
+    const auto overviewX = [&](std::int32_t tick) {
+      return layout.overview.x + layout.overview.w
+        * static_cast<float>(std::clamp(tick, fullFirst, fullLast) - fullFirst) / fullSpan;
+    };
+    model.overviewWindowX = overviewX(first);
+    model.overviewWindowW = overviewX(last) - model.overviewWindowX;
+    model.overviewPlayheadX = overviewX(playheadServer);
+    for (const auto& round : timeline.rounds) {
+      const float x = overviewX(round.startServerTick);
+      model.overviewMarks.push_back({{x, layout.overview.y,
+        overviewX(round.endServerTick) - x, layout.overview.h}, round.winTeam});
+    }
+    for (const auto& kill : timeline.kills) {
+      model.overviewMarks.push_back({{overviewX(kill.serverTick), layout.overview.y + layout.overview.h * 0.5f,
+        1.0f, layout.overview.h * 0.5f}, 0});
+    }
+    for (const auto& anomaly : input.anomalies) {
+      model.overviewMarks.push_back({{overviewX(anomaly.startTick), layout.overview.y,
+        2.0f, layout.overview.h * 0.5f}, 1});
+    }
+  }
+
 
   // The strip is composed at the client size so its own margin and avoid logic
   // stay in one place, then translated onto the band the layout reserved. The
@@ -972,7 +1041,20 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
       [&](const D2dPlayerRow& row) { return row.entity == input.followedEntity; });
     if (player != input.players.end()) killUserId = player->userId;
   }
-  TimelineHudStrip strip = composeTimelineStrip(timeline, clientW, clientH,
+  MatchTimelineReport windowTimeline = timeline;
+  windowTimeline.firstServerTick = first;
+  windowTimeline.lastServerTick = last;
+  windowTimeline.rounds.erase(std::remove_if(windowTimeline.rounds.begin(), windowTimeline.rounds.end(),
+    [&](MatchTimelineRound& round) {
+      if (round.endServerTick < first || round.startServerTick > last) return true;
+      round.startServerTick = (std::max)(first, round.startServerTick);
+      round.endServerTick = (std::min)(last, round.endServerTick);
+      return false;
+    }), windowTimeline.rounds.end());
+  windowTimeline.kills.erase(std::remove_if(windowTimeline.kills.begin(), windowTimeline.kills.end(),
+    [&](const MatchTimelineKill& kill) { return kill.serverTick < first || kill.serverTick > last; }),
+    windowTimeline.kills.end());
+  TimelineHudStrip strip = composeTimelineStrip(windowTimeline, clientW, clientH,
     input.playheadPlaybackTick, TimelineHudAvoidRect{}, 0.0f, input.anomalies,
     input.focus, input.view, killUserId);
   if (!strip.visible) return;
@@ -1050,7 +1132,7 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
       const auto playerName = [](const std::string& name, int userId, int playerClass) {
         std::wstring label = widenUtf8(name);
         if (label.empty()) {
-          label = userId > 0 && userId < 65535 ? L"玩家 #" + std::to_wstring(userId) : L"未知玩家";
+          label = userId > 0 && userId < 65535 ? uiText(UiTextId::PlayerNumber) + std::to_wstring(userId) : uiText(UiTextId::UnknownPlayer);
         }
         if (playerClass > 0 && static_cast<std::size_t>(playerClass) < kPlayerClassNames.size()) {
           label += L"（";
@@ -1066,12 +1148,12 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
       model.killTooltip = (time > 0.0f ? formatDuration(time) : L"0:00") + L"  ";
       if (kill.attackerUserid > 0 && kill.attackerUserid < 65535
           && kill.attackerUserid == kill.victimUserid) {
-        model.killTooltip += victim + L" 自杀";
+        model.killTooltip += victim + uiText(UiTextId::SuicideSuffix);
       } else if (!kill.attackerKnown || kill.attackerUserid <= 0) {
-        model.killTooltip += victim + L" 被环境击杀";
+        model.killTooltip += victim + uiText(UiTextId::EnvironmentKillSuffix);
       } else {
         model.killTooltip += playerName(kill.attackerName, kill.attackerUserid, kill.attackerClass)
-          + L" 击杀 " + victim;
+          + uiText(UiTextId::KillsVerb) + victim;
       }
       if (!kill.weapon.empty()) model.killTooltip += L"  ·  " + widenUtf8(kill.weapon);
     }
@@ -1267,6 +1349,10 @@ StartupHit hitTestStartup(const StartupLayout& layout, std::size_t recentCount,
     float x, float y) {
   StartupHit hit;
   if (!layout.valid) return hit;
+  if (layout.languageButton.contains(x, y)) {
+    hit.kind = StartupHitKind::LanguageButton;
+    return hit;
+  }
   if (layout.openButton.contains(x, y)) {
     hit.kind = StartupHitKind::OpenButton;
     return hit;
@@ -1310,6 +1396,23 @@ struct D2dShellRuntime::Impl {
   // The workspace model the last frame composed. handleMessage() hit tests this
   // very object, so a click can never land on geometry the user did not see.
   D2dWorkspaceModel workspaceModel;
+  std::int32_t timelineFrom = 0;
+  std::int32_t timelineLength = 0;
+  bool timelineFollow = true;
+  float timelineDragX = 0;
+  int timelineDragFrom = 0;
+  int timelineDragTick = 0;
+  bool timelineDragging = false;
+  bool timelineDragPlayhead = false;
+  bool timelineResume = false;
+  int timelineEdit = 0;
+  bool timelineEditInvalid = false;
+  std::wstring timelineEditValue;
+
+  void saveTimelineState() const {
+    if (callbacks.setTimelineState)
+      callbacks.setTimelineState(callbacks.user, timelineFollow, timelineLength);
+  }
   POINT workspaceTimelinePointer{-1, -1};
   int pressWorkspaceRow = -1;
   bool pressWorkspaceButton = false;
@@ -1334,11 +1437,7 @@ struct D2dShellRuntime::Impl {
   ComPtr<ID2D1SolidColorBrush> statsScratch;
   bool drawingStats = false;
   bool resultsOpen = false;
-  bool english = false;
 
-  const wchar_t* label(const wchar_t* chinese, const wchar_t* translation) const {
-    return english ? translation : chinese;
-  }
   int matchStatsScroll = 0;
   POINT matchStatsPointer{-1, -1};
   // Task A: the live player-column width in DIPs and the splitter drag state
@@ -1841,6 +1940,10 @@ struct D2dShellRuntime::Impl {
     // Backdrop ------------------------------------------------------------
     fill(layout.background, UiPalette::Background);
 
+    fill(layout.languageButton, UiPalette::Panel);
+    text(FontSlot::Small, uiText(UiTextId::LanguageSwitch), layout.languageButton,
+      UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+
     // Header --------------------------------------------------------------
     text(FontSlot::Brand, view.brand, layout.brand, UiPalette::Text,
       DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -1857,12 +1960,12 @@ struct D2dShellRuntime::Impl {
     {
       UiRectF mainLine = layout.dropText;
       mainLine.h = 24.0f * scale;
-      text(FontSlot::Body, L"把 .dem 拖到这里",
+      text(FontSlot::Body, uiText(UiTextId::DropDemo),
         mainLine, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
       UiRectF sub = layout.dropText;
       sub.y = layout.dropText.y + 26.0f * scale;
       sub.h = 18.0f * scale;
-      text(FontSlot::Small, L"或点右侧打开按钮",
+      text(FontSlot::Small, uiText(UiTextId::DropOpenHint),
         sub, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
     }
     {
@@ -1872,16 +1975,16 @@ struct D2dShellRuntime::Impl {
         (state.hoverOpen || state.pressOpen)
           ? UiPalette::Background : UiPalette::Text;
       fill(layout.openButton, buttonFill);
-      text(FontSlot::Label, L"打开…", layout.openButton, buttonInk,
+      text(FontSlot::Label, uiText(UiTextId::OpenEllipsis), layout.openButton, buttonInk,
         DWRITE_TEXT_ALIGNMENT_CENTER);
     }
-    text(FontSlot::Label, L"最近打开", layout.recentLabel,
+    text(FontSlot::Label, uiText(UiTextId::RecentDemos), layout.recentLabel,
       UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
     if (view.recent.empty()) {
       UiRectF empty = layout.recentList;
       empty.x += 12.0f * scale;
       empty.w -= 24.0f * scale;
-      text(FontSlot::Body, L"还没有最近打开的录像",
+      text(FontSlot::Body, uiText(UiTextId::NoRecentDemos),
         empty, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
     } else {
       for (std::size_t index = 0; index < view.recent.size()
@@ -1932,7 +2035,7 @@ struct D2dShellRuntime::Impl {
     }
 
     fill(layout.statusPanel, UiPalette::Panel);
-    text(FontSlot::Label, L"分析状态",
+    text(FontSlot::Label, uiText(UiTextId::AnalysisStatus),
       UiRectF{layout.statusPanel.x + 16.0f * scale,
         layout.statusPanel.y + 10.0f * scale,
         layout.statusPanel.w - 32.0f * scale, 20.0f * scale},
@@ -1986,19 +2089,19 @@ struct D2dShellRuntime::Impl {
       const UiPalette fg = !ready ? UiPalette::Muted
         : ((view.hasAnalysis || state.pressAnalyzeDemo) ? UiPalette::Text : UiPalette::Background);
       fill(layout.analyzeDemoButton, bg);
-      text(FontSlot::Label, L"分析 Demo", layout.analyzeDemoButton,
+      text(FontSlot::Label, uiText(UiTextId::AnalyzeDemo), layout.analyzeDemoButton,
         fg, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (callbacks.playDemo) {
       const bool ready = view.canPlayDemo && view.hasAnalysis;
       fill(layout.playDemoButton, ready ? (state.pressPlayDemo ? UiPalette::Highlight : UiPalette::Accent)
         : UiPalette::Line);
-      text(FontSlot::Label, L"播放 Demo", layout.playDemoButton,
+      text(FontSlot::Label, uiText(UiTextId::PlayDemo), layout.playDemoButton,
         ready ? UiPalette::Background : UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (callbacks.toggleMatchAnalysis) {
       fill(layout.analyzeMatchButton, UiPalette::Line);
-      text(FontSlot::Small, view.analyzeMatch ? L"☑ 分析对局数据" : L"☐ 分析对局数据",
+      text(FontSlot::Small, view.analyzeMatch ? uiText(UiTextId::AnalyzeMatchChecked) : uiText(UiTextId::AnalyzeMatchUnchecked),
         layout.analyzeMatchButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
 
@@ -2008,15 +2111,15 @@ struct D2dShellRuntime::Impl {
     if (statsReady) {
       const UiRectF matchLine{layout.analyzeMatchButton.x, layout.progressBar.bottom() + 8.0f * scale,
         layout.analyzeMatchButton.w, 18.0f * scale};
-      text(FontSlot::Small, L"红 " + std::to_wstring(stats->redWins) + L" : "
-        + std::to_wstring(stats->bluWins) + L" 蓝 · 击杀 " + std::to_wstring(stats->kills)
-        + L" · " + std::to_wstring(stats->players.size()) + L" 人",
+      text(FontSlot::Small, uiText(UiTextId::RedPrefix) + std::to_wstring(stats->redWins) + L" : "
+        + std::to_wstring(stats->bluWins) + uiText(UiTextId::BluKillsPrefix) + std::to_wstring(stats->kills)
+        + L" · " + std::to_wstring(stats->players.size()) + uiText(UiTextId::PlayersSuffix),
         matchLine, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_TRAILING);
       fill(layout.matchStatsButton, matchStatsWindow ? UiPalette::Highlight : UiPalette::Line);
-      text(FontSlot::Small, L"对局数据", layout.matchStatsButton, UiPalette::Text,
+      text(FontSlot::Small, uiText(UiTextId::MatchStats), layout.matchStatsButton, UiPalette::Text,
         DWRITE_TEXT_ALIGNMENT_CENTER);
     }
-    text(FontSlot::Label, L"异常列表", layout.anomalyTitle, UiPalette::Bad,
+    text(FontSlot::Label, uiText(UiTextId::AnomalyList), layout.anomalyTitle, UiPalette::Bad,
       DWRITE_TEXT_ALIGNMENT_LEADING);
     text(FontSlot::Small, view.anomalySummary, layout.anomalySummary,
       UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -2050,11 +2153,11 @@ struct D2dShellRuntime::Impl {
     const AnomalyListLayout listLayout = computeAnomalyListLayout(layout,
       shownRows.size(), scrollRows);
     if (shownRows.empty()) {
-      const std::wstring emptyText = !view.status.error.empty() ? L"分析失败"
-        : (view.status.active ? L"正在分析…"
-          : (!view.hasAnalysis ? L"分析后在这里显示异常行"
-            : (activeFilter == AnomalyFilter::All ? L"未检测到异常"
-              : L"没有符合条件的异常")));
+      const std::wstring emptyText = !view.status.error.empty() ? uiText(UiTextId::AnalysisFailed)
+        : (view.status.active ? uiText(UiTextId::AnalyzingEllipsis)
+          : (!view.hasAnalysis ? uiText(UiTextId::AnomalyResultsPending)
+            : (activeFilter == AnomalyFilter::All ? uiText(UiTextId::NoAnomalies)
+              : uiText(UiTextId::NoMatchingAnomalies))));
       text(FontSlot::Small, emptyText, layout.anomalyList,
         view.status.error.empty() ? UiPalette::Muted : UiPalette::Bad,
         DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -2099,13 +2202,13 @@ struct D2dShellRuntime::Impl {
     line(layout.footer.x, layout.footer.y - 8.0f * scale, layout.footer.right(),
       layout.footer.y - 8.0f * scale, UiPalette::Line, 1.0f);
     text(FontSlot::Small,
-      view.tfRootAvailable ? L"TF2 目录  " + view.tfRootLine
-                           : std::wstring(L"TF2 目录：未连接"),
+      view.tfRootAvailable ? uiText(UiTextId::TfFolderPrefix) + view.tfRootLine
+                           : std::wstring(uiText(UiTextId::TfFolderMissing)),
       UiRectF{layout.footer.x, layout.footer.y, layout.footer.w * 0.62f,
         16.0f * scale},
       view.tfRootAvailable ? UiPalette::Text : UiPalette::Muted,
       DWRITE_TEXT_ALIGNMENT_LEADING);
-    text(FontSlot::Small, L"字体  " + buildSource + L" / " + secondarySource,
+    text(FontSlot::Small, uiText(UiTextId::FontPrefix) + buildSource + L" / " + secondarySource,
       UiRectF{layout.footer.x + layout.footer.w * 0.62f, layout.footer.y,
         layout.footer.w * 0.38f, 16.0f * scale},
       UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -2145,7 +2248,7 @@ struct D2dShellRuntime::Impl {
       layout.playerPanel.y + 6.0f * scale,
       layout.playerPanel.w - 16.0f * scale, 18.0f * scale};
     const std::wstring playerHeading = model.broadcaster.empty()
-      ? L"玩家" : L"录制者 · " + widenUtf8(model.broadcaster);
+      ? uiText(UiTextId::PanelColPlayer) : uiText(UiTextId::BroadcasterPrefix) + widenUtf8(model.broadcaster);
     text(FontSlot::Label, playerHeading, heading, UiPalette::Muted,
       DWRITE_TEXT_ALIGNMENT_LEADING);
     const std::vector<UiRectF> rows = workspacePlayerRows(layout, model.players);
@@ -2171,7 +2274,7 @@ struct D2dShellRuntime::Impl {
         fillRgb({header.x, header.y + 3.0f * scale, 3.0f * scale, header.h - 6.0f * scale}, team);
         text(FontSlot::Label, player.team == 2 ? L"  RED" : L"  BLU", header,
           UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
-        text(FontSlot::Small, L"存活 " + std::to_wstring(alive) + L" / " + std::to_wstring(total),
+        text(FontSlot::Small, uiText(UiTextId::AlivePrefix) + std::to_wstring(alive) + L" / " + std::to_wstring(total),
           header, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_TRAILING);
       }
       const UiRectF mark{row.x + 2.0f * scale, row.y + 4.0f * scale,
@@ -2194,7 +2297,7 @@ struct D2dShellRuntime::Impl {
         38.0f * scale, row.h};
       const std::wstring health = player.alive
         ? std::to_wstring(player.health)
-        : std::wstring(L"阵亡");
+        : std::wstring(uiText(UiTextId::PanelStatusDead));
       text(FontSlot::Small, health, healthRect, UiPalette::Muted,
         DWRITE_TEXT_ALIGNMENT_TRAILING);
       if (player.alive && player.maxHealth > 0 && nameRect.w > 0.0f) {
@@ -2214,7 +2317,7 @@ struct D2dShellRuntime::Impl {
     if (!layout.returnButton.valid()) return;
     fill(layout.returnButton, UiPalette::Panel);
     stroke(layout.returnButton, UiPalette::Line, 1.0f, false);
-    text(FontSlot::Small, resultsOpen ? label(L"关闭结果", L"Close results") : label(L"分析结果", L"Analysis"), layout.returnButton, UiPalette::Text,
+    text(FontSlot::Small, resultsOpen ? uiText(UiTextId::CloseResults) : uiText(UiTextId::AnalysisResults), layout.returnButton, UiPalette::Text,
       DWRITE_TEXT_ALIGNMENT_CENTER);
   }
 
@@ -2241,7 +2344,7 @@ struct D2dShellRuntime::Impl {
     const float left = panel.x + (panel.w - width) * 0.5f;
     const float half = width * 0.5f;
     const UiRectF title{left, panel.y + 4.0f * scale, width, 22.0f * scale};
-    text(FontSlot::Label, map.empty() ? L"对局数据" : L"对局数据  ·  " + map,
+    text(FontSlot::Label, map.empty() ? uiText(UiTextId::MatchStats) : uiText(UiTextId::MatchStatsMap) + map,
       {left, title.y, width * 0.68f, title.h}, UiPalette::StatsInk, DWRITE_TEXT_ALIGNMENT_LEADING);
     text(FontSlot::Small, duration,
       {left + width * 0.68f, title.y, width * 0.32f, title.h},
@@ -2357,8 +2460,8 @@ struct D2dShellRuntime::Impl {
       std::swprintf(value, std::size(value), L"%.1f", static_cast<double>(numerator) / deaths);
       return value;
     };
-    heading(L"玩家数据");
-    row(std::array<std::wstring, 16>{L"队伍", L"玩家", L"兵种",
+    heading(uiText(UiTextId::PlayerStats));
+    row(std::array<std::wstring, 16>{uiText(UiTextId::PanelColTeam), uiText(UiTextId::PanelColPlayer), uiText(UiTextId::PanelColClass),
       L"K", L"A", L"D", L"DA", L"DA/M", L"KA/D", L"K/D", L"DT", L"DT/M", L"HP", L"HS", L"AS", L"CAP"}, playerWidths, true);
     std::array<DemoMatchPlayerStats, 2> totals{};
     for (const auto& player : stats.players) {
@@ -2379,9 +2482,9 @@ struct D2dShellRuntime::Impl {
         total.healing += player.healing;
       }
     }
-    heading(L"队伍汇总");
+    heading(uiText(UiTextId::TeamSummary));
     constexpr std::array<float, 7> teamWidths{0.16f, 0.12f, 0.12f, 0.12f, 0.16f, 0.16f, 0.16f};
-    row(std::array<std::wstring, 7>{L"队伍", L"击杀", L"助攻", L"死亡", L"伤害", L"承伤", L"治疗"},
+    row(std::array<std::wstring, 7>{uiText(UiTextId::PanelColTeam), uiText(UiTextId::OverlayKillLabel), uiText(UiTextId::Assists), uiText(UiTextId::Deaths), uiText(UiTextId::Damage), uiText(UiTextId::DamageTaken), uiText(UiTextId::Healing)},
       teamWidths, true, UiPalette::StatsPaper, teamWidths.size());
     for (const int team : {3, 2}) {
       const auto& total = totals[team - 2];
@@ -2391,9 +2494,9 @@ struct D2dShellRuntime::Impl {
         number(stats.healingRecorded, total.healing)}, teamWidths, false, teamColor(team), teamWidths.size());
     }
     if (!stats.rounds.empty()) {
-      heading(L"回合");
+      heading(uiText(UiTextId::Rounds));
       constexpr std::array<float, 4> roundWidths{0.22f, 0.30f, 0.24f, 0.24f};
-      row(std::array<std::wstring, 4>{L"胜方", L"回合", L"时长", L"BLU : RED"},
+      row(std::array<std::wstring, 4>{uiText(UiTextId::Winner), uiText(UiTextId::Rounds), uiText(UiTextId::Duration), L"BLU : RED"},
         roundWidths, true, UiPalette::StatsPaper, roundWidths.size());
       for (std::size_t index = 0; index < stats.rounds.size(); ++index) {
         const auto& round = stats.rounds[index];
@@ -2433,7 +2536,7 @@ struct D2dShellRuntime::Impl {
         }
       };
       constexpr std::array<float, 5> detailWidths{0.28f, 0.15f, 0.15f, 0.15f, 0.27f};
-      detailRow(1, std::array<std::wstring, 5>{L"时长", L"击杀", L"助攻", L"死亡", L"伤害"},
+      detailRow(1, std::array<std::wstring, 5>{uiText(UiTextId::Duration), uiText(UiTextId::OverlayKillLabel), uiText(UiTextId::Assists), uiText(UiTextId::Deaths), uiText(UiTextId::Damage)},
         detailWidths, true);
       detailRow(2, std::array<std::wstring, 5>{
         formatDuration(static_cast<float>(hovered->playedTicks * secondsPerTick)),
@@ -2449,11 +2552,11 @@ struct D2dShellRuntime::Impl {
         return result;
       };
       if (weaponCount) {
-        detailRow(3, std::array<std::wstring, 4>{L"武器", L"击杀", L"伤害", L"准度"}, weaponWidths, true);
+        detailRow(3, std::array<std::wstring, 4>{uiText(UiTextId::Weapon), uiText(UiTextId::OverlayKillLabel), uiText(UiTextId::Damage), uiText(UiTextId::Accuracy)}, weaponWidths, true);
         for (std::size_t index = 0; index < weaponCount; ++index) {
           const auto& weapon = hovered->weapons[index];
           detailRow(4.0f + static_cast<float>(index), std::array<std::wstring, 4>{
-            weapon.name.empty() ? L"武器 #" + std::to_wstring(weapon.weaponId) : widenUtf8(weapon.name),
+            weapon.name.empty() ? uiText(UiTextId::WeaponNumber) + std::to_wstring(weapon.weaponId) : widenUtf8(weapon.name),
             withShare(weapon.kills, hovered->kills),
             stats.damageRecorded ? withShare(weapon.damage, hovered->damage) : L"—", L"—"}, weaponWidths, false);
         }
@@ -2472,7 +2575,7 @@ struct D2dShellRuntime::Impl {
     const std::wstring time = (elapsed > 0.0 ? formatDuration(static_cast<float>(elapsed)) : L"0:00")
       + L" / " + formatDuration(static_cast<float>(snapshot.durationSeconds));
     const std::wstring clock = time + L"  ·  tick " + std::to_wstring(snapshot.tick)
-      + (snapshot.playing ? L"  ·  播放中" : L"  ·  暂停");
+      + (snapshot.playing ? uiText(UiTextId::PlayingSuffix) : uiText(UiTextId::PausedSuffix));
     text(FontSlot::Label, widenUtf8(snapshot.mapName), layout.title,
       UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
     if (!layout.transportTime.valid()) {
@@ -2480,15 +2583,15 @@ struct D2dShellRuntime::Impl {
     }
     if (layout.mapButton.valid() && callbacks.toggleMap) {
       fill(layout.mapButton, model.mapOpen ? UiPalette::Highlight : UiPalette::Panel);
-      text(FontSlot::Small, label(L"地图", L"Map"), layout.mapButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+      text(FontSlot::Small, uiText(UiTextId::Map), layout.mapButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.splitButton.valid() && callbacks.toggleSplit) {
       fill(layout.splitButton, model.splitEnabled ? UiPalette::Highlight : UiPalette::Panel);
-      text(FontSlot::Small, label(L"双窗格", L"Split"), layout.splitButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+      text(FontSlot::Small, uiText(UiTextId::SplitPanes), layout.splitButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.workspaceSettingsButton.valid() && callbacks.openWorkspaceSettings) {
       fill(layout.workspaceSettingsButton, UiPalette::Panel);
-      text(FontSlot::Small, label(L"设置", L"Settings"), layout.workspaceSettingsButton, UiPalette::Text,
+      text(FontSlot::Small, uiText(UiTextId::ToolSettings), layout.workspaceSettingsButton, UiPalette::Text,
         DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (model.splitEnabled && layout.viewport.valid()) {
@@ -2499,7 +2602,7 @@ struct D2dShellRuntime::Impl {
     drawPlayerPanel(layout, model);
     if (callbacks.matchStats && callbacks.matchStats(callbacks.user)) {
       fill(layout.matchStatsButton, matchStatsWindow ? UiPalette::Highlight : UiPalette::Line);
-      text(FontSlot::Small, L"对局数据", layout.matchStatsButton, UiPalette::Text,
+      text(FontSlot::Small, uiText(UiTextId::MatchStats), layout.matchStatsButton, UiPalette::Text,
         DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.anomalyPanel.valid()) {
@@ -2508,18 +2611,18 @@ struct D2dShellRuntime::Impl {
       stroke(layout.anomalyPanel, UiPalette::Line, 1.0f, false);
       const UiRectF heading{layout.anomalyList.x, layout.anomalyPanel.y + 4.0f * scale,
         layout.anomalyList.w, 20.0f * scale};
-      text(FontSlot::Label, resultsOpen ? L"分析结果" : L"异常", heading,
+      text(FontSlot::Label, resultsOpen ? uiText(UiTextId::AnalysisResults) : uiText(UiTextId::Anomalies), heading,
         UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
       if (resultsOpen && model.visibleAnomalies.empty()) {
-        const wchar_t* status = snapshot.motionAnalysis.valid ? L"未检测到异常"
-          : (snapshot.skipMotionAnalysis ? L"此录像已跳过分析" : L"暂无分析结果");
+        const wchar_t* status = snapshot.motionAnalysis.valid ? uiText(UiTextId::NoAnomalies)
+          : (snapshot.skipMotionAnalysis ? uiText(UiTextId::AnalysisSkipped) : uiText(UiTextId::NoAnalysisResults));
         const UiRectF statusRow{layout.anomalyList.x, layout.anomalyList.y,
           layout.anomalyList.w, kWorkspacePlayerRowHeight * scale};
         text(FontSlot::Small, status, statusRow, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
       }
       if (!model.visibleAnomalies.empty()) {
         fill(layout.reviewButton, UiPalette::Highlight);
-        text(FontSlot::Small, model.review.active ? L"结束复查" : L"逐条复查",
+        text(FontSlot::Small, model.review.active ? uiText(UiTextId::EndReview) : uiText(UiTextId::ReviewAnomalies),
           layout.reviewButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
       }
       const float rowHeight = kWorkspacePlayerRowHeight * scale;
@@ -2539,10 +2642,49 @@ struct D2dShellRuntime::Impl {
       const UiRectF language{layout.strip.x, layout.playButton.y, 38.0f * layout.scale, layout.playButton.h};
       fill(language, UiPalette::Panel);
       stroke(language, UiPalette::Line, 1.0f, false);
-      text(FontSlot::Small, english ? L"中文" : L"EN", language, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+      text(FontSlot::Small, uiText(UiTextId::LanguageSwitch), language, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
       if (layout.transportTime.valid()) {
-        text(FontSlot::Small, time + L"   tick " + std::to_wstring(snapshot.tick),
-          layout.transportTime, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+        for (int field = 1; field <= 2; ++field) {
+          const auto& rect = field == 1 ? layout.transportTime : layout.transportTick;
+          fill(rect, UiPalette::Panel);
+          if (timelineEdit == field) stroke(rect, timelineEditInvalid ? UiPalette::Bad : UiPalette::Accent, 1, false);
+          const auto value = field == 1 ? formatDuration(static_cast<float>(elapsed))
+            : L"#" + std::to_wstring(snapshot.tick);
+          text(FontSlot::Small, timelineEdit == field ? timelineEditValue + L"|" : value,
+            rect, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+        }
+      }
+      constexpr UiTextId zoomLabels[] = {UiTextId::ZoomFit, UiTextId::Zoom5m, UiTextId::Zoom1m,
+        UiTextId::Zoom30s, UiTextId::Zoom10s};
+      const auto timelineButton = [&](const UiRectF& rect, const wchar_t* label) {
+        fill(rect, UiPalette::Panel);
+        text(FontSlot::Small, label, rect, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+      };
+      for (int i = 0; i < 5; ++i) timelineButton(layout.zoomPresets[i], uiText(zoomLabels[i]));
+      timelineButton(layout.timelineMode, uiText(model.timelineFollow ? UiTextId::TimelineFollow : UiTextId::TimelineDrag));
+      timelineButton(layout.returnToPlayhead, model.playheadInView ? L"↦"
+        : model.overviewPlayheadX < model.overviewWindowX ? L"‹" : L"›");
+      if (layout.overview.valid()) {
+        constexpr float red[] = {0.49f, 0.19f, 0.18f, 1.0f};
+        constexpr float blu[] = {0.18f, 0.31f, 0.49f, 1.0f};
+        fill(layout.overview, UiPalette::Panel);
+        for (const auto& [mark, kind] : model.overviewMarks) {
+          if (kind == 2) fillRgb(mark, red);
+          else if (kind == 3) fillRgb(mark, blu);
+          else fill(mark, kind == 1 ? UiPalette::Bad : kind == 0 ? UiPalette::Highlight : UiPalette::Line);
+        }
+        stroke({model.overviewWindowX, layout.overview.y, model.overviewWindowW,
+          layout.overview.h}, UiPalette::Text, 1, false);
+      }
+      if (timelineEditInvalid) {
+        const auto& rect = timelineEdit == 1 ? layout.transportTime : layout.transportTick;
+        const auto maxValue = timelineEdit == 1 ? formatDuration(snapshot.durationSeconds)
+          : std::to_wstring(snapshot.ticks);
+        const UiRectF hint{(std::max)(0.0f, rect.right() - 210.0f * layout.scale),
+          rect.y - 23.0f * layout.scale, 210.0f * layout.scale, 22.0f * layout.scale};
+        fill(hint, UiPalette::Panel);
+        text(FontSlot::Small, uiText(timelineEdit == 1 ? UiTextId::TimeRangeHint : UiTextId::TickRangeHint)
+          + std::wstring(L" · 0–") + maxValue, hint, UiPalette::Bad, DWRITE_TEXT_ALIGNMENT_CENTER);
       }
       for (int i = 0; i < 2; ++i) {
         const auto& button = layout.tickButtons[i];
@@ -2559,7 +2701,7 @@ struct D2dShellRuntime::Impl {
       if (layout.broadcastButton.valid() && callbacks.toggleBroadcast) {
         fill(layout.broadcastButton, model.broadcastEnabled ? UiPalette::Highlight : UiPalette::Panel);
         stroke(layout.broadcastButton, UiPalette::Line, 1.0f, false);
-        text(FontSlot::Small, label(L"转播 HUD", L"Broadcast HUD"), layout.broadcastButton, UiPalette::Text,
+        text(FontSlot::Small, uiText(UiTextId::BroadcastHud), layout.broadcastButton, UiPalette::Text,
           DWRITE_TEXT_ALIGNMENT_CENTER);
       }
       if (layout.speedSlowerButton.valid() && layout.speedReadout.valid()
@@ -2588,7 +2730,7 @@ struct D2dShellRuntime::Impl {
       if (layout.volumeSlider.valid()) {
         const auto& slider = layout.volumeSlider;
         const float y = slider.y + slider.h * 0.5f - 1.5f * layout.scale;
-        text(FontSlot::Small, L"音量", {slider.x - 32.0f * layout.scale, slider.y,
+        text(FontSlot::Small, uiText(UiTextId::Volume), {slider.x - 32.0f * layout.scale, slider.y,
           29.0f * layout.scale, slider.h}, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_CENTER);
         fill({slider.x, y, slider.w, 3.0f * layout.scale}, UiPalette::Line);
         fill({slider.x, y, slider.w * std::clamp(model.volumePercent / 100.0f, 0.0f, 1.0f),
@@ -2596,8 +2738,8 @@ struct D2dShellRuntime::Impl {
       }
       if (layout.volumeButtons[1].valid()) {
         const std::wstring labels[] = {L"−",
-          layout.volumeSlider.valid() ? (model.muted ? L"取消静音" : L"静音")
-            : (model.muted ? L"静音" : L"音量 " + std::to_wstring(model.volumePercent) + L"%"),
+          layout.volumeSlider.valid() ? (model.muted ? uiText(UiTextId::Unmute) : uiText(UiTextId::MenuPlayMute))
+            : (model.muted ? uiText(UiTextId::MenuPlayMute) : uiText(UiTextId::VolumePrefix) + std::to_wstring(model.volumePercent) + L"%"),
           L"+"};
         for (int index = 0; index < 3; ++index) {
           const auto& button = layout.volumeButtons[index];
@@ -2609,7 +2751,7 @@ struct D2dShellRuntime::Impl {
       }
     }
     if (layout.cameraButtons[0].valid()) {
-      const wchar_t* labels[] = {label(L"第一人称", L"First person"), label(L"第三人称", L"Third person"), label(L"自由视角", L"Free look")};
+      const wchar_t* labels[] = {uiText(UiTextId::StatusCamFirstPerson), uiText(UiTextId::StatusCamThirdPerson), uiText(UiTextId::StatusCamFreeLook)};
       for (int index = 0; index < 3; ++index) {
         const auto& button = layout.cameraButtons[index];
         fill(button, index == static_cast<int>(model.cameraMode) ? UiPalette::Accent : UiPalette::Panel);
@@ -2620,13 +2762,13 @@ struct D2dShellRuntime::Impl {
     if (layout.outlineButton.valid()) {
       fill(layout.outlineButton, model.outlineEnabled ? UiPalette::Highlight : UiPalette::Panel);
       stroke(layout.outlineButton, UiPalette::Line, 1.0f, false);
-      text(FontSlot::Small, label(L"\u900f\u89c6", L"Outline"), layout.outlineButton,
+      text(FontSlot::Small, uiText(UiTextId::Outline), layout.outlineButton,
         UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.damageModeButton.valid()) {
       fill(layout.damageModeButton, UiPalette::Panel);
       stroke(layout.damageModeButton, UiPalette::Line, 1.0f, false);
-      text(FontSlot::Small, label(L"显示", L"Display"),
+      text(FontSlot::Small, uiText(UiTextId::Display),
         layout.damageModeButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     // The strip and then the banner: the banner is composed over the tracks, so
@@ -2638,8 +2780,8 @@ struct D2dShellRuntime::Impl {
       const float scale = layout.scale;
       const float w = strip.trackX1 - strip.trackX0;
       const float pitch = layout.strip.h / 4.0f;
-      const wchar_t* labels[] = {label(L"回合", L"Rounds"), label(L"击杀", L"Kills"),
-        label(L"异常", L"Anomalies"), label(L"视角转速", L"Turn rate")};
+      const wchar_t* labels[] = {uiText(UiTextId::Rounds), uiText(UiTextId::OverlayKillLabel),
+        uiText(UiTextId::Anomalies), uiText(UiTextId::TurnRate)};
       for (int lane = 0; lane < 4; ++lane) {
         const float y = layout.strip.y + lane * pitch;
         fill({strip.trackX0, y, w, pitch - 3.0f * scale}, UiPalette::Panel);
@@ -2695,6 +2837,17 @@ struct D2dShellRuntime::Impl {
         fill(badge, UiPalette::Text);
         text(FontSlot::Small, elapsed > 0.0 ? formatDuration(static_cast<float>(elapsed)) : L"0:00",
           badge, UiPalette::Background, DWRITE_TEXT_ALIGNMENT_CENTER);
+      }
+    }
+    if (model.tracksVisible && model.viewTo > model.viewFrom) {
+      const auto span = model.viewTo - model.viewFrom;
+      const auto rate = (std::max)(model.timelineTickRate, 1.0);
+      const int step = span <= 12 * rate ? 1 : (std::max)(1, static_cast<int>(std::ceil(span / 12.0 / rate) * rate));
+      const auto& strip = model.strip;
+      for (int offset = 0; offset <= span; offset += step) {
+        const float x = strip.trackX0 + (strip.trackX1 - strip.trackX0) * offset / span;
+        line(x, layout.strip.bottom() - 4.0f * layout.scale, x, layout.strip.bottom(),
+          UiPalette::Muted, 1.0f);
       }
     }
     if (model.review.active) drawHudShapes(model.review.primitives, layout.scale);
@@ -2856,7 +3009,7 @@ struct D2dShellRuntime::Impl {
     const int height = (std::min)(MulDiv(590, dpi, 96), static_cast<int>(area.bottom - area.top));
     matchStatsScroll = 0;
     matchStatsPointer = {-1, -1};
-    matchStatsWindow = CreateWindowExW(WS_EX_TOOLWINDOW, className, L"对局数据",
+    matchStatsWindow = CreateWindowExW(WS_EX_TOOLWINDOW, className, uiText(UiTextId::MatchStats),
       WS_OVERLAPPEDWINDOW, area.left + (area.right - area.left - width) / 2,
       area.top + (area.bottom - area.top - height) / 2, width, height,
       owner, nullptr, instance, this);
@@ -2959,7 +3112,7 @@ struct D2dShellRuntime::Impl {
       input.timelinePointerX = static_cast<float>(workspaceTimelinePointer.x);
       input.timelinePointerY = static_cast<float>(workspaceTimelinePointer.y);
       input.durationSeconds = snapshot.durationSeconds;
-      composeWorkspace(input, workspace, model);
+      composeWorkspace(input, workspace, model, timelineFrom, timelineLength, timelineFollow);
     }
 
     context->SetTarget(targetBitmap.Get());
@@ -3010,7 +3163,9 @@ D2dShellRuntime::~D2dShellRuntime() {
 bool D2dShellRuntime::enable(const D2dRuntimeCallbacks& callbacks, HWND window) {
   if (!impl_ || !callbacks.snapshot) return false;
   impl_->callbacks = callbacks;
-  impl_->english = callbacks.getEnglish && callbacks.getEnglish(callbacks.user);
+  if (callbacks.getEnglish) setUiEnglish(callbacks.getEnglish(callbacks.user));
+  impl_->timelineFollow = callbacks.timelineFollow;
+  impl_->timelineLength = callbacks.timelineWindowTicks;
   impl_->window = window;
   impl_->enabled = true;
   return true;
@@ -3075,6 +3230,61 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
 bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     LPARAM lParam) {
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return false;
+  if (impl_->timelineEdit) {
+    if (message == WM_KILLFOCUS || message == WM_LBUTTONDOWN
+        || (message == WM_KEYDOWN && wParam == VK_ESCAPE)) {
+      impl_->timelineEdit = 0;
+      impl_->timelineEditInvalid = false;
+      InvalidateRect(window, nullptr, FALSE);
+      if (message == WM_KEYDOWN) return true;
+    } else if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) {
+      if (wParam != VK_RETURN) return true;
+      const auto snapshot = impl_->callbacks.snapshot(impl_->callbacks.user);
+      const auto& value = impl_->timelineEditValue;
+      std::int64_t total = 0;
+      int part = 0;
+      int separators = 0;
+      bool valid = !value.empty();
+      bool hasDigit = false;
+      for (const wchar_t ch : value) {
+        if (ch >= L'0' && ch <= L'9' && part < 100000000) {
+          part = part * 10 + ch - L'0';
+          hasDigit = true;
+        } else if (ch == L':' && hasDigit && separators < 2 && impl_->timelineEdit == 1
+            && (separators == 0 || part < 60)) {
+          total = total * 60 + part;
+          part = 0;
+          ++separators;
+          hasDigit = false;
+        } else {
+          valid = false;
+          break;
+        }
+      }
+      valid = valid && hasDigit && (separators == 0 || part < 60);
+      const double tick = (total * 60 + part)
+        * (impl_->timelineEdit == 1 ? impl_->workspaceModel.timelineTickRate : 1.0);
+      if (valid && std::isfinite(tick) && tick >= 0 && std::round(tick) <= snapshot.ticks
+          && impl_->callbacks.seekTick) {
+        const auto target = static_cast<int>(std::round(tick));
+        if (impl_->callbacks.seekTick(impl_->callbacks.user, target)) {
+          impl_->timelineEdit = 0;
+          impl_->timelineFrom = target + impl_->workspaceModel.serverToEntryOffset
+            - impl_->timelineLength / 2;
+        }
+      }
+      impl_->timelineEditInvalid = impl_->timelineEdit != 0;
+      InvalidateRect(window, nullptr, FALSE);
+      return true;
+    } else if (message == WM_CHAR) {
+      if (wParam == VK_BACK && !impl_->timelineEditValue.empty()) impl_->timelineEditValue.pop_back();
+      else if (((wParam >= '0' && wParam <= '9') || wParam == ':')
+          && impl_->timelineEditValue.size() < 18) impl_->timelineEditValue.push_back(static_cast<wchar_t>(wParam));
+      impl_->timelineEditInvalid = false;
+      InvalidateRect(window, nullptr, FALSE);
+      return true;
+    }
+  }
   if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) && (lParam & (1u << 30)) == 0u
       && (impl_->isMatchStatsKey(wParam) || (wParam == VK_ESCAPE && impl_->matchStatsWindow))) {
     if (impl_->toggleMatchStats(window) || impl_->stage == ShellStage::Startup) return true;
@@ -3084,8 +3294,14 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
   // to the cursor.
   if (message == WM_CAPTURECHANGED
       && (impl_->splitterDragging || impl_->pressWorkspaceStrip)) {
+    const bool resume = impl_->timelineResume;
+    impl_->timelineDragging = false;
+    impl_->timelineResume = false;
     impl_->splitterDragging = false;
     impl_->pressWorkspaceStrip = false;
+    if (resume && impl_->callbacks.togglePlayback
+        && !impl_->callbacks.snapshot(impl_->callbacks.user).playing)
+      impl_->callbacks.togglePlayback(impl_->callbacks.user);
     InvalidateRect(window, nullptr, FALSE);
     return true;
   }
@@ -3142,12 +3358,54 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     if (!workspaceLayout.valid) return false;
     const float matchX = static_cast<float>(static_cast<short>(LOWORD(lParam)));
     const float matchY = static_cast<float>(static_cast<short>(HIWORD(lParam)));
+    const auto& timeline = impl_->workspaceModel;
+    const int viewSpan = timeline.viewTo - timeline.viewFrom;
+    const int totalSpan = timeline.overviewLast - timeline.overviewFirst;
+    const auto centerTimeline = [&](int tick) { impl_->timelineFrom = tick - impl_->timelineLength / 2; };
+    if (message == WM_LBUTTONDOWN && totalSpan > 0) {
+      const int playhead = snapshot.tick + timeline.serverToEntryOffset;
+      if (workspaceLayout.transportTime.contains(matchX, matchY)
+          || workspaceLayout.transportTick.contains(matchX, matchY)) {
+        impl_->timelineEdit = workspaceLayout.transportTime.contains(matchX, matchY) ? 1 : 2;
+        impl_->timelineEditInvalid = false;
+        impl_->timelineEditValue.clear();
+        if (snapshot.playing && impl_->callbacks.togglePlayback)
+          impl_->callbacks.togglePlayback(impl_->callbacks.user);
+      } else if (workspaceLayout.timelineMode.contains(matchX, matchY)) {
+        impl_->timelineFrom = timeline.viewFrom;
+        impl_->timelineFollow = !impl_->timelineFollow;
+        impl_->saveTimelineState();
+      } else if (workspaceLayout.returnToPlayhead.contains(matchX, matchY)) {
+        centerTimeline(playhead);
+      } else if (workspaceLayout.overview.contains(matchX, matchY)) {
+        const auto tick = timeline.overviewFirst + static_cast<int>(std::lround(totalSpan
+          * (matchX - workspaceLayout.overview.x) / workspaceLayout.overview.w));
+        centerTimeline(tick);
+        if (impl_->timelineFollow && impl_->callbacks.seekTick)
+          impl_->callbacks.seekTick(impl_->callbacks.user, tick - timeline.serverToEntryOffset);
+      } else {
+        for (int i = 0; i < 5; ++i) {
+          if (!workspaceLayout.zoomPresets[i].contains(matchX, matchY)) continue;
+          impl_->timelineLength = static_cast<int>(std::lround(kTimelinePresetSeconds[i] * timeline.timelineTickRate));
+          centerTimeline(playhead);
+          impl_->saveTimelineState();
+          InvalidateRect(window, nullptr, FALSE);
+          return true;
+        }
+      }
+      if (impl_->timelineEdit || workspaceLayout.timelineMode.contains(matchX, matchY)
+          || workspaceLayout.returnToPlayhead.contains(matchX, matchY)
+          || workspaceLayout.overview.contains(matchX, matchY)) {
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
+    }
     const UiRectF language{workspaceLayout.strip.x, workspaceLayout.playButton.y,
       38.0f * workspaceScale, workspaceLayout.playButton.h};
     if ((message == WM_LBUTTONDOWN || message == WM_LBUTTONUP) && language.contains(matchX, matchY)) {
       if (message == WM_LBUTTONUP) {
-        impl_->english = !impl_->english;
-        if (impl_->callbacks.setEnglish) impl_->callbacks.setEnglish(impl_->callbacks.user, impl_->english);
+        if (impl_->callbacks.setEnglish) impl_->callbacks.setEnglish(impl_->callbacks.user, !uiEnglish());
+        if (impl_->matchStatsWindow) InvalidateRect(impl_->matchStatsWindow, nullptr, FALSE);
         InvalidateRect(window, nullptr, FALSE);
       }
       return true;
@@ -3200,6 +3458,13 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     if (message == WM_LBUTTONUP && impl_->pressWorkspaceStrip) {
       impl_->pressWorkspaceStrip = false;
       if (GetCapture() == window) ReleaseCapture();
+      if (impl_->timelineDragging) {
+        impl_->timelineDragging = false;
+        if (impl_->timelineResume && !snapshot.playing && impl_->callbacks.togglePlayback)
+          impl_->callbacks.togglePlayback(impl_->callbacks.user);
+        impl_->timelineResume = false;
+        return true;
+      }
       const auto& model = impl_->workspaceModel;
       const auto& strip = model.strip;
       std::int32_t tick = 0;
@@ -3209,6 +3474,30 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       if (impl_->callbacks.seekTick && timelineStripTickAt(strip, axisX, axisY, tick)) {
         const auto playbackTick = (std::max)(0, tick - model.serverToEntryOffset);
         impl_->callbacks.seekTick(impl_->callbacks.user, playbackTick);
+        InvalidateRect(window, nullptr, FALSE);
+      }
+      return true;
+    }
+    if (message == WM_MOUSEMOVE && impl_->pressWorkspaceStrip && viewSpan > 0) {
+      const float dx = matchX - impl_->timelineDragX;
+      if (!impl_->timelineDragging && std::abs(dx) >= 3.0f * workspaceScale) {
+        impl_->timelineDragging = true;
+        impl_->timelineResume = (impl_->timelineFollow || impl_->timelineDragPlayhead)
+          && snapshot.playing && impl_->callbacks.togglePlayback;
+        if (impl_->timelineResume) impl_->callbacks.togglePlayback(impl_->callbacks.user);
+      }
+      if (impl_->timelineDragging) {
+        const auto& strip = timeline.strip;
+        const int delta = static_cast<int>(std::lround(dx * viewSpan
+          / (std::max)(1.0f, strip.trackX1 - strip.trackX0)));
+        if (impl_->timelineFollow || impl_->timelineDragPlayhead) {
+          if (impl_->callbacks.seekTick)
+            impl_->callbacks.seekTick(impl_->callbacks.user, std::clamp(impl_->timelineDragTick
+              + (impl_->timelineFollow ? -delta : delta), 0, snapshot.ticks));
+        } else {
+          impl_->timelineFrom = std::clamp(impl_->timelineDragFrom - delta,
+            timeline.overviewFirst, timeline.overviewLast - viewSpan);
+        }
         InvalidateRect(window, nullptr, FALSE);
       }
       return true;
@@ -3257,6 +3546,22 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     if (message == WM_MOUSEWHEEL) {
       POINT position{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
       ScreenToClient(window, &position);
+      if (viewSpan > 0 && totalSpan > 0 && workspaceLayout.strip.contains(
+          static_cast<float>(position.x), static_cast<float>(position.y))) {
+        const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+        const int minimum = (std::min)(totalSpan, (std::max)(1,
+          static_cast<int>(std::lround(5 * timeline.timelineTickRate))));
+        const int length = std::clamp(static_cast<int>(std::lround(viewSpan
+          * std::pow(1.25, -static_cast<double>(delta) / WHEEL_DELTA))), minimum, totalSpan);
+        const auto& strip = timeline.strip;
+        const float anchor = std::clamp((position.x - strip.trackX0)
+          / (std::max)(1.0f, strip.trackX1 - strip.trackX0), 0.0f, 1.0f);
+        impl_->timelineFrom = timeline.viewFrom + static_cast<int>(std::lround(anchor * (viewSpan - length)));
+        impl_->timelineLength = length;
+        impl_->saveTimelineState();
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
       if (!workspaceLayout.anomalyList.contains(static_cast<float>(position.x),
           static_cast<float>(position.y))) return false;
       impl_->workspaceAnomalyScroll = std::clamp(impl_->workspaceModel.firstAnomaly
@@ -3318,6 +3623,12 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       }
       if (hit.kind == D2dWorkspaceHitKind::StripTick) {
         impl_->pressWorkspaceStrip = true;
+        impl_->timelineDragX = matchX;
+        impl_->timelineDragFrom = timeline.viewFrom;
+        impl_->timelineDragTick = snapshot.tick;
+        impl_->timelineDragging = false;
+        impl_->timelineDragPlayhead = timeline.playheadInView
+          && std::abs(matchX - timeline.strip.playheadX) < 5.0f * workspaceScale;
         SetCapture(window);
         return true;
       }
@@ -3587,6 +3898,11 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       // click look like a press on nothing.
       const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
       const AnomalyPanelHit panel = anomalyHit();
+      if (hit.kind == StartupHitKind::LanguageButton && impl_->callbacks.setEnglish) {
+        impl_->callbacks.setEnglish(impl_->callbacks.user, !uiEnglish());
+        if (impl_->matchStatsWindow) InvalidateRect(impl_->matchStatsWindow, nullptr, FALSE);
+        InvalidateRect(window, nullptr, FALSE);
+      }
       const bool pressedOpen = impl_->interaction.pressOpen;
       const bool pressedAnalyzeDemo = impl_->interaction.pressAnalyzeDemo;
       const bool pressedPlayDemo = impl_->interaction.pressPlayDemo;

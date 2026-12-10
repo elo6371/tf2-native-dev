@@ -207,9 +207,8 @@ cbuffer ModelMaterialProxy : register(b1) {
 cbuffer ModelLightingConstants : register(b2) {
   float4 ambientCube[6];            // +X -X +Y -Y +Z(sky) -Z(ground), rgb colour
   float4 sunDirectionAndIntensity;  // xyz = direction TO the sun, w = intensity
-  float4 lightingParams;            // x = lighting arm on, y = normal probe,
-                                    // z = the LUT at t13 is armed (LT-3),
-                                    // w = LT-4 arm mask (bit0 smooth, bit1 boost)
+  float4 lightingParams;            // x = model lighting, y = normal probe,
+                                    // z = model BSP lights / lightwarp, w = cube arm
 };
 Texture2D texture0 : register(t0);
 Texture2D modelSecondTexture : register(t11);
@@ -242,6 +241,8 @@ Texture2D detailAtlas : register(t10);
 // other draw leaves it unset, and every vertex stage that does not resolve a
 // leaf writes the sentinel, so the sample is branched away rather than read.
 StructuredBuffer<float4> leafAmbientCubeFaces : register(t12);
+struct ModelWorldLight { float4 posType; float4 dirRadius; float4 colorStop; float4 attnStop2; float4 cone; };
+StructuredBuffer<ModelWorldLight> modelWorldLights : register(t14);
 SamplerState sampler0 : register(s0);
 float3 safeNormalize(float3 value) {
   float lengthSquared = dot(value, value);
@@ -369,6 +370,37 @@ float3 evaluateBspWorldLights(float3 worldPosition, float3 worldNormal) {
     }
     accum += bspWorldLightColorStop[i].rgb * att
       * evalModelDirectWeight(dot(n, L));
+  }
+  return accum;
+}
+float3 evaluateModelWorldLights(float3 worldPosition, float3 worldNormal, uint base, uint count) {
+  float3 accum = float3(0.0, 0.0, 0.0);
+  const float3 n = safeNormalize(worldNormal);
+  [unroll] for (uint i = 0u; i < 4u; ++i) {
+    if (i >= count) continue;
+    const ModelWorldLight light = modelWorldLights[base + i];
+    const int type = (int)(light.posType.w + 0.5);
+    float3 toLight = type == 3 ? -light.dirRadius.xyz : light.posType.xyz - worldPosition;
+    const float distance = length(toLight) * light.cone.y;
+    if (type != 3 && light.dirRadius.w > 0.0 && distance > light.dirRadius.w) continue;
+    float attenuation = 1.0;
+    if (type == 0) attenuation = distance < 1.0 ? 1.0 : rcp(distance * distance);
+    else if (type == 1 || type == 2) {
+      const float3 a = light.attnStop2.xyz;
+      const float denominator = a.x + a.y * distance + a.z * distance * distance;
+      if (!(denominator > 1e-6)) continue;
+      attenuation = rcp(denominator);
+    } else if (type == 4) attenuation = max(0.0, light.attnStop2.y - distance);
+    else if (type != 3) continue;
+    const float3 L = safeNormalize(toLight);
+    if (type == 0) attenuation *= max(dot(-L, light.dirRadius.xyz), 0.0);
+    if (type == 2 && light.colorStop.w > light.attnStop2.w) {
+      const float cosine = dot(-L, light.dirRadius.xyz);
+      if (cosine <= light.attnStop2.w) continue;
+      if (cosine < light.colorStop.w) attenuation *= pow(saturate((cosine - light.attnStop2.w)
+        / max(light.colorStop.w - light.attnStop2.w, 1e-5)), max(light.cone.x, 1.0));
+    }
+    accum += light.colorStop.rgb * attenuation * evalModelDirectWeight(dot(n, L));
   }
   return accum;
 }
@@ -836,7 +868,10 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     R"HLSL(
     if (daLighting && lightingParams.y < 0.5 && envFeatures.x < 0.5) {
       const float3 normalWorld = safeNormalize(n);
-      const float3 ambient = modelLightingRgb(normalWorld, leafCube, float4(0, 0, 1, 0));
+      float3 ambient = modelLightingRgb(normalWorld, leafCube, float4(0, 0, 1, 0));
+      if (feature.z > 0.0) {
+        ambient += evaluateModelWorldLights(worldPosition, normalWorld, (uint)feature.y, (uint)feature.z);
+      }
       const bool seesSun = ambientSlot != 0xffffffffu && (ambientSlot & 0x10000u) != 0u;
       const float3 sunColour = float3(ambientCube[0].w, ambientCube[1].w, ambientCube[2].w);
       const float facingSun = seesSun ? saturate(dot(normalWorld, sunDirectionAndIntensity.xyz)) : 0.0;
@@ -1422,6 +1457,8 @@ Output main(Input input) {
   output.blend = -1.0;
   output.blendModulate = 0.0;
   output.feature = float4((float)input.boneInfo.w, 0.0, 0.0, 0.0);
+  output.feature.y = input.nrow1.w;
+  output.feature.z = input.nrow2.w;
   output.tangent = float4(1.0, 0.0, 0.0, 0.0);
   output.tileRect = float4(0.0, 0.0, 0.0, 0.0);
   // T105/task-37 Half B: the leaf slot rides in the .w of the first normal row,

@@ -157,6 +157,7 @@ using namespace tf2::native::main_internal;
 #include <dxgi.h>
 #include <psapi.h>
 #include <algorithm>
+#include <charconv>
 #include <array>
 #include <cmath>
 #include <cstdarg>
@@ -691,6 +692,16 @@ WorkspaceCameraPose g_pane1FreeCamera;
 // Which pane the live left-drag free camera belongs to. g_lastMouse is shared
 // because only one drag can be in flight at a time.
 std::uint32_t g_freeCameraDragPane = 0;
+bool g_fullscreenFreeCapture = false;
+std::int32_t g_fullscreenFreeTarget[2] = {-1, -1};
+
+void releaseFullscreenFreeCapture(HWND window) {
+  if (!g_fullscreenFreeCapture) return;
+  g_fullscreenFreeCapture = false;
+  g_workspaceFreeDrag = false;
+  if (GetCapture() == window) ReleaseCapture();
+  ShowCursor(TRUE);
+}
 
 // U4 step 3: one SPACE edge, routed to whichever pane is active. Pane 0's body is
 // the pre-existing path unchanged; pane 1 has its own controller and its own
@@ -3227,7 +3238,7 @@ bool d2dPlayDemoCallback(void*) {
   if (g_launcherImport.load == LauncherLoad::Selected || g_launcherImport.load == LauncherLoad::Analyzing) {
     if (g_launcherImport.skipAnalysis) return false;
     const int choice = MessageBoxW(g_productWindow,
-      L"此录像尚未分析完成。直接播放将跳过异常和对局数据分析。", L"直接播放 Demo",
+      tf2::native::uiText(tf2::native::UiTextId::SkipAnalysisPrompt), tf2::native::uiText(tf2::native::UiTextId::PlayDemoDirect),
       MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
     traceFmt("analysis: launcher skip confirmed=%d", choice == IDYES ? 1 : 0);
     if (choice == IDYES) {
@@ -3269,9 +3280,10 @@ bool d2dActivateRowCallback(void*, std::size_t index) {
   // playback ticks (firstDataNetTick - firstDataEntryTick), so the row arithmetic
   // is in the transport's range. Subtracting an offset again would double-convert
   // and clamp every click to endTick.
-  std::int32_t seekTick = activation.row.startTick;
   const std::int32_t lastTick = (std::max)(std::int32_t(0), g_playback.endTick);
-  seekTick = (std::max)(std::int32_t(0), (std::min)(seekTick, lastTick));
+  const auto seekTick = static_cast<std::int32_t>(std::clamp<std::int64_t>(
+    static_cast<std::int64_t>(activation.row.startTick) - std::llround(2.0 * g_playback.tickRate),
+    0, lastTick));
   tf2::native::PlaybackRequest seek;
   seek.kind = tf2::native::PlaybackRequestKind::JumpTicks;
   seek.tick = seekTick;
@@ -3336,6 +3348,9 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
   // hudTimelineHitTest() does for the HUD's own clicks.
   input.playheadPlaybackTick = g_playback.tick;
   input.playbackEndTick = g_playback.endTick;
+  input.tickRate = g_playback.tickRate;
+  input.playing = g_playback.enabled && !g_playback.paused;
+  input.tick = g_playback.tick;
   input.followedEntity = g_paneSplit && g_activePane == 1u ? g_pane1Director.targetIndex()
     : (g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
       ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateDirector.targetIndex());
@@ -3461,7 +3476,8 @@ PreparedAttachPayload prepareAttachMeshPayload(
     payload.boneNames.push_back(bone.name);
   }
   payload.attachments = request.inspection.metadata.attachments;
-  if (collectWearableBindings) {
+  if (collectWearableBindings || (!request.inspection.metadata.bones.empty()
+      && request.inspection.metadata.bones.front().name == "weapon_bone_L")) {
     payload.wearableBindings = tf2::native::wearableBoneBindings(request.inspection.metadata.bones);
   }
 
@@ -3568,7 +3584,7 @@ bool d2dSeekTickCallback(void*, std::int32_t playbackTick) {
   if (!g_playback.enabled) return false;
   const std::int32_t previousTick = g_playback.tick;
   tf2::native::PlaybackRequest request;
-  request.kind = tf2::native::PlaybackRequestKind::Scrub;
+  request.kind = tf2::native::PlaybackRequestKind::JumpTicks;
   request.tick = playbackTick;
   request.source = "d2d-timeline";
   request.textFieldFocused = g_textFieldFocused;
@@ -3637,17 +3653,18 @@ void d2dActivateWorkspaceAnomaly(void*, int index) {
   const auto& anomalies = tf2::native::main_internal::hudTimelineAnomalies();
   if (static_cast<std::size_t>(index) >= anomalies.size()) return;
   const auto& anomaly = anomalies[static_cast<std::size_t>(index)];
-  const auto leadTicks = static_cast<std::int32_t>(g_playback.tickRate * 3.0);
-  const auto playbackTick = (std::max)(std::int32_t{0},
-    anomaly.startTick - g_timelineReviewOffset - leadTicks);
+  const auto leadTicks = std::llround(g_playback.tickRate * 2.0);
+  const auto playbackTick = static_cast<std::int32_t>(std::clamp<std::int64_t>(
+    static_cast<std::int64_t>(anomaly.startTick) - g_timelineReviewOffset - leadTicks,
+    0, g_playback.endTick));
   if (!d2dSeekTickCallback(nullptr, playbackTick)) return;
   tf2::native::main_internal::hudSetTimelineFocusIndex(index);
   if (anomaly.entity >= 0) g_spectateManualTarget = anomaly.entity;
-  tf2::native::PlaybackRequest resume;
-  resume.kind = tf2::native::PlaybackRequestKind::SetPaused;
-  resume.paused = false;
-  resume.source = "d2d-workspace-anomaly";
-  applyPlaybackRequest(resume);
+  tf2::native::PlaybackRequest pause;
+  pause.kind = tf2::native::PlaybackRequestKind::SetPaused;
+  pause.paused = true;
+  pause.source = "d2d-workspace-anomaly";
+  applyPlaybackRequest(pause);
 }
 
 void d2dFollowEntityCallback(void*, std::int32_t entity) {
@@ -3691,7 +3708,7 @@ void d2dToggleReviewCallback(void*) {
     return;
   }
   if (!g_playback.enabled) return;
-  g_timelineReview.start(g_playback.tick + g_timelineReviewOffset);
+  g_timelineReview.startPaused(g_playback.tick + g_timelineReviewOffset, g_playback.tickRate);
   traceFmt("review: active=%d reason=d2d-key-f12 index=%d items=%zu savedPlaybackTick=%d",
     g_timelineReview.active() ? 1 : 0, 0, g_timelineReview.itemCount(),
     static_cast<int>(g_playback.tick));
@@ -3746,6 +3763,7 @@ bool toggleProductFullscreen(const char* source) {
   }
   const bool wanted = !windowFullscreen();
   const bool applied = setWindowFullscreen(g_productWindow, wanted, g_windowSizePinned, source);
+  if (applied && !wanted) releaseFullscreenFreeCapture(g_productWindow);
   // The reading the gate pins: what was asked, whether it happened, and the state
   // the product is in now. A refused toggle and a toggle that happened stay
   // different lines even though both leave the window in the same place.
@@ -4091,6 +4109,19 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   // swallow a press meant for pane 1: the pane is a parameter, its pose is its
   // own, and its mode is g_pane1CameraMode's.
   auto beginFreeCameraDrag = [&](std::uint32_t pane) {
+    const bool fullscreenFreeLook = windowFullscreen() && g_playback.enabled
+      && pane == g_activePane && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook;
+    if (!g_workspaceCameraEnabled && !fullscreenFreeLook) return false;
+    if (fullscreenFreeLook && !g_paneSplit) {
+      g_workspaceFreeCamera.valid = g_renderer && g_renderer->cameraPoseMapWorld(
+        g_workspaceFreeCamera.eye, g_workspaceFreeCamera.pitch, g_workspaceFreeCamera.yaw);
+      if (!g_workspaceFreeCamera.valid) return false;
+      g_workspaceFreeDrag = true;
+      g_freeCameraDragPane = 0;
+      g_lastMouse = {static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+      SetCapture(window);
+      return true;
+    }
     if (!g_workspaceCameraEnabled) return false;
     if (pane == 1u) {
       if (!g_paneSplit || !g_renderer
@@ -4114,7 +4145,18 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   // D2D step 2: the startup shell owns mouse/keyboard input only while the
   // controller is not in the player screen. In every other mode the runtime is
   // disabled and this returns false without touching the existing routing.
-  if (message == WM_CAPTURECHANGED) g_workspaceSplitDrag = false;
+  if (message == WM_KILLFOCUS) {
+    releaseFullscreenFreeCapture(window);
+    if (g_workspaceFreeDrag) {
+      g_workspaceFreeDrag = false;
+      if (GetCapture() == window) ReleaseCapture();
+    }
+  }
+  if (message == WM_CAPTURECHANGED) {
+    releaseFullscreenFreeCapture(window);
+    g_workspaceSplitDrag = false;
+    if (g_workspaceFreeDrag) g_workspaceFreeDrag = false;
+  }
   if (g_workspaceSplitDrag && message == WM_LBUTTONUP) {
     g_workspaceSplitDrag = false;
     if (GetCapture() == window) ReleaseCapture();
@@ -4164,6 +4206,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       && (lParam & (1u << 30)) == 0u && hudActionForKey(wParam) == "ui.matchStats") {
     if (g_d2dRuntime.toggleMatchStats(window)) return 0;
   }
+  if (windowFullscreen() && message == WM_LBUTTONDOWN && g_playback.enabled
+      && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook
+      && beginFreeCameraDrag(g_paneSplit ? g_activePane : 0u)) return 0;
   const bool releaseFreeDrag = g_workspaceFreeDrag && message == WM_LBUTTONUP;
   if (!releaseFreeDrag && !windowFullscreen()
       && g_d2dRuntime.handleMessage(window, message, wParam, lParam)) return 0;
@@ -4229,6 +4274,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   }
   case WM_LBUTTONDOWN:
   case WM_LBUTTONUP:
+    if (g_fullscreenFreeCapture) return 0;
     if (g_workspaceFreeDrag && message == WM_LBUTTONUP) {
       g_workspaceFreeDrag = false;
       if (GetCapture() == window) ReleaseCapture();
@@ -4279,18 +4325,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
           case tf2::native::UiShellFullscreenHitKind::Faster:
             kindName = "faster";
             dispatchUiShellCommand(window, tf2::native::kMenuPlayFaster);
-            break;
-          case tf2::native::UiShellFullscreenHitKind::Track:
-            kindName = "track";
-            traceTick = fsHit.scrubTick;
-            if (g_playback.enabled) {
-              tf2::native::PlaybackRequest req;
-              req.kind = tf2::native::PlaybackRequestKind::Scrub;
-              req.tick = fsHit.scrubTick;
-              req.source = "ui-shell-bar";
-              req.textFieldFocused = g_textFieldFocused;
-              applyPlaybackRequest(req);
-            }
             break;
           default:
             break;
@@ -4347,7 +4381,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       std::int32_t scrubTick = -1;
       if (tf2::native::main_internal::hudTimelineHitTest(clickX, clickY, scrubTick)) {
         tf2::native::PlaybackRequest request;
-        request.kind = tf2::native::PlaybackRequestKind::Scrub;
+        request.kind = tf2::native::PlaybackRequestKind::JumpTicks;
         request.tick = scrubTick;
         request.source = "hud-timeline";
         request.textFieldFocused = g_textFieldFocused;
@@ -4421,6 +4455,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         static_cast<float>(current.x - g_lastMouse.x),
         static_cast<float>(current.y - g_lastMouse.y));
       g_lastMouse = current;
+      return 0;
+    }
+    if (windowFullscreen() && g_playback.enabled
+        && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
+      tf2::native::main_internal::notifyUiShellFullscreenMouseMove(
+        static_cast<int>(static_cast<short>(LOWORD(lParam))),
+        static_cast<int>(static_cast<short>(HIWORD(lParam))));
       return 0;
     }
     // T54: a splitter drag owns the mouse until the button comes up.
@@ -4562,8 +4603,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
           && tf2::native::mapNameIsUsable(preview.mapName, nullptr)) {
         std::wstring mapName;
         tf2::native::utf8ToWide(preview.mapName, mapName);
-        const std::wstring mapError = L"本地没有这张地图，无法播放录像。\n" + mapName;
-        MessageBoxW(window, mapError.c_str(), L"无法打开录像", MB_OK | MB_ICONERROR);
+        const std::wstring mapError = tf2::native::uiText(tf2::native::UiTextId::MapUnavailable) + mapName;
+        MessageBoxW(window, mapError.c_str(), tf2::native::uiText(tf2::native::UiTextId::CannotOpenDemo), MB_OK | MB_ICONERROR);
         return 0;
       }
       if (g_nativeUi->confirmImport()) {
@@ -4737,7 +4778,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     // (keybinds.cpp:401). Alt+Enter stays as the alias.
     if (wParam == VK_RETURN && (lParam & (1u << 29)) != 0u) {
       if ((lParam & (1u << 30)) == 0u) {
-        setWindowFullscreen(window, !windowFullscreen(), g_windowSizePinned, "alt-enter");
+        tf2::native::main_internal::toggleProductFullscreen("alt-enter");
       }
       return 0;
     }
@@ -4824,6 +4865,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     // Windowed, Esc falls through unchanged (it has no default binding).
     if (wParam == VK_ESCAPE && windowFullscreen()) {
       setWindowFullscreen(window, false, g_windowSizePinned, "escape");
+      releaseFullscreenFreeCapture(window);
       return 0;
     }
     // I2 (2026-11-23): F11 toggles borderless fullscreen. Deliberately before the
@@ -4971,9 +5013,32 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       request.textFieldFocused = g_textFieldFocused;
       applyPlaybackRequest(request);
     } else if (wParam == VK_SPACE && g_playback.enabled && windowFullscreen()) {
-      if (cycleActivePaneCameraMode(static_cast<std::uint32_t>(GetTickCount64()))) {
-        updateNativeUiControls(window);
+      const auto pane = g_paneSplit && g_activePane == 1u ? 1u : 0u;
+      auto& mode = pane == 1u ? g_pane1CameraMode : g_cameraMode;
+      auto& pose = pane == 1u ? g_pane1FreeCamera : g_workspaceFreeCamera;
+      const auto before = mode.mode();
+      if (before == tf2::native::CameraMode::FreeLook) {
+        mode.setMode(tf2::native::CameraMode::FirstPerson);
+        releaseFullscreenFreeCapture(window);
+        pose.valid = false;
+        if (pane == 1u) g_pane1PendingPick = g_fullscreenFreeTarget[1];
+        else g_spectateManualTarget = g_fullscreenFreeTarget[0];
+      } else if (cycleActivePaneCameraMode(static_cast<std::uint32_t>(GetTickCount64()))
+          && mode.mode() == tf2::native::CameraMode::FreeLook && g_renderer) {
+        g_fullscreenFreeTarget[pane] = pane == 1u ? g_pane1Director.targetIndex()
+          : g_spectateDirector.targetIndex();
+        pose.valid = g_renderer->cameraPoseMapWorld(pose.eye, pose.pitch, pose.yaw);
+        if (pose.valid && GetCursorPos(&g_lastMouse) && ScreenToClient(window, &g_lastMouse)) {
+          SetCapture(window);
+          if (GetCapture() == window) {
+            g_fullscreenFreeCapture = true;
+            g_workspaceFreeDrag = true;
+            g_freeCameraDragPane = pane;
+            ShowCursor(FALSE);
+          }
+        }
       }
+      updateNativeUiControls(window);
     } else if (g_playback.enabled && (wParam == VK_SPACE || wParam == 'P')) {
       tf2::native::PlaybackRequest request;
       request.kind = tf2::native::PlaybackRequestKind::SetPaused;
@@ -5049,7 +5114,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         traceFmt("review: active=0 reason=key-f12 restoreServerTick=%d items=%zu",
                  restoreTick, g_timelineReview.itemCount());
       } else if (g_playback.enabled) {
-        g_timelineReview.start(g_playback.tick + g_timelineReviewOffset);
+        g_timelineReview.startPaused(g_playback.tick + g_timelineReviewOffset, g_playback.tickRate);
         traceFmt("review: active=%d reason=key-f12 index=%d items=%zu savedPlaybackTick=%d",
                  g_timelineReview.active() ? 1 : 0, 0, g_timelineReview.itemCount(),
                  static_cast<int>(g_playback.tick));
@@ -5488,6 +5553,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       return selftestResult;
     }
   }
+  tf2::native::setUiEnglish(tf2::native::loadUiEnglish());
   auto persistent = tf2::native::loadSettings();
   // AUTOCFG: settings.ini lives beside the executable when that directory is
   // writable, so a portable package keeps its configuration in the software
@@ -5556,6 +5622,18 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     // write their actions through these five; the shell owns no playback state.
     callbacks.workspaceData = &d2dWorkspaceDataCallback;
     callbacks.seekTick = &d2dSeekTickCallback;
+    const auto timelineSettings = tf2::native::settingsPath();
+    callbacks.timelineFollow = GetPrivateProfileIntW(L"timeline", L"follow", 1, timelineSettings.c_str()) != 0;
+    callbacks.timelineWindowTicks = static_cast<std::int32_t>(
+      GetPrivateProfileIntW(L"timeline", L"windowTicks", 0, timelineSettings.c_str()));
+    callbacks.setTimelineState = [](void*, bool follow, std::int32_t ticks) {
+      const auto file = tf2::native::settingsPath();
+      if (file.empty()) return;
+      std::error_code error;
+      std::filesystem::create_directories(file.parent_path(), error);
+      WritePrivateProfileStringW(L"timeline", L"follow", follow ? L"1" : L"0", file.c_str());
+      WritePrivateProfileStringW(L"timeline", L"windowTicks", std::to_wstring(ticks).c_str(), file.c_str());
+    };
     callbacks.followEntity = &d2dFollowEntityCallback;
     callbacks.reviewAction = &d2dReviewActionCallback;
     callbacks.toggleReview = &d2dToggleReviewCallback;
@@ -5577,7 +5655,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       HMENU menu = CreatePopupMenu();
       if (!menu) return;
       const auto settings = g_renderer ? g_renderer->settings() : tf2::native::RenderSettings{};
-      const wchar_t* choices[] = {L"死亡后观察击杀者", L"死亡后观察队友", L"死亡后停在原地"};
+      const wchar_t* choices[] = {tf2::native::uiText(tf2::native::UiTextId::ObserveKiller), tf2::native::uiText(tf2::native::UiTextId::ObserveTeammate), tf2::native::uiText(tf2::native::UiTextId::StayAfterDeath)};
       const UINT current = static_cast<UINT>(g_workspaceDeathView);
       for (UINT id = 1; id <= 3; ++id) {
         AppendMenuW(menu, MF_STRING | (id == current ? MF_CHECKED : MF_UNCHECKED),
@@ -5587,11 +5665,11 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       const auto addToggle = [menu](UINT id, const wchar_t* label, bool checked) {
         AppendMenuW(menu, MF_STRING | (checked ? MF_CHECKED : MF_UNCHECKED), id, label);
       };
-      addToggle(4, L"时间轴只显示当前玩家的击杀和死亡", settings.workspaceFollowOnlyKills);
-      addToggle(5, L"伤害数字", settings.showDamageNumbers);
-      addToggle(6, L"飞行物轨迹", settings.projectileTrajectory);
-      addToggle(7, L"子弹轨迹", settings.bulletTracer);
-      addToggle(8, L"伤害数字并列显示", g_stackDamageNumbers);
+      addToggle(4, tf2::native::uiText(tf2::native::UiTextId::TimelineKillsDeaths), settings.workspaceFollowOnlyKills);
+      addToggle(5, tf2::native::uiText(tf2::native::UiTextId::DamageNumbers), settings.showDamageNumbers);
+      addToggle(6, tf2::native::uiText(tf2::native::UiTextId::ProjectileTrails), settings.projectileTrajectory);
+      addToggle(7, tf2::native::uiText(tf2::native::UiTextId::BulletTrails), settings.bulletTracer);
+      addToggle(8, tf2::native::uiText(tf2::native::UiTextId::StackDamageNumbers), g_stackDamageNumbers);
       POINT point{};
       GetCursorPos(&point);
       const UINT choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY,
@@ -5639,10 +5717,10 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     };
     callbacks.activateAnomaly = &d2dActivateWorkspaceAnomaly;
     callbacks.getEnglish = [](void*) {
-      return GetPrivateProfileIntW(L"display", L"english", 0, tf2::native::settingsPath().c_str()) != 0;
+      return tf2::native::uiEnglish();
     };
     callbacks.setEnglish = [](void*, bool english) {
-      WritePrivateProfileStringW(L"display", L"english", english ? L"1" : L"0", tf2::native::settingsPath().c_str());
+      tf2::native::saveUiEnglish(english);
     };
     g_d2dRuntime.enable(callbacks, window);
   }
@@ -8077,6 +8155,7 @@ bool outlineVertexExtent = false;
   if (g_cliAmbientBoostGiven) persistent.render.ambientBoost = g_cliAmbientBoostRequested;
   // LT-2: same cluster, same reason -- applied after `--quality` replaced settings.
   if (g_cliWorldLightsBspGiven) persistent.render.worldlightsBsp = g_cliWorldLightsBspRequested;
+  if (g_cliModelWorldLightsGiven) persistent.render.modelWorldLights = g_cliModelWorldLightsRequested;
   // CA-03: same cluster, same reason -- applied after `--quality` replaced settings.
   if (g_cliWorldLightmapEncodeGiven) persistent.render.worldLightmapEncodeGamma = g_cliWorldLightmapEncodeRequested;
   // A16 (2026-12-02): the startup value. The command line wins; without it the
@@ -8155,6 +8234,7 @@ bool outlineVertexExtent = false;
     persistent.render.ambientSmooth = false;
     persistent.render.ambientBoost = false;
     persistent.render.worldlightsBsp = false;
+    persistent.render.modelWorldLights = !g_cliModelWorldLightsGiven || g_cliModelWorldLightsRequested;
     persistent.render.worldLightmapEncodeGamma = false;
   }
   if (invalidWorldGeometryArgument) {
@@ -8294,6 +8374,10 @@ bool outlineVertexExtent = false;
     OutputDebugStringW(L"TF2 Demo Player: invalid --ambient-smooth/--ambient-boost; each takes on or off and nothing else.\n");
     return 13;
   }
+  if (g_cliModelWorldLightsRejected > 0) {
+    OutputDebugStringW(L"TF2 Demo Player: invalid --model-worldlights; expected on or off.\n");
+    return 13;
+  }
   if (g_cliWorldLightsBspRejected > 0) {
     // LT-2: --worldlights-bsp takes on|off only; a typo must not draw the
     // ordinary frame and be reported as "the switch did nothing".
@@ -8383,14 +8467,14 @@ bool outlineVertexExtent = false;
     if (interactiveMissingRoot) {
       const int promptChoice = MessageBoxW(
         window,
-        L"未能自动找到 Team Fortress 2 的 tf 目录。\n\n"
-        L"点击「确定」手动选择 tf 文件夹（或 Team Fortress 2 安装根目录），点击「取消」退出程序。",
-        L"TF2 Demo Player - 选择 TF2 目录",
+        (std::wstring(tf2::native::uiText(tf2::native::UiTextId::TfNotFoundIntro))
+          + tf2::native::uiText(tf2::native::UiTextId::TfSelectPrompt)).c_str(),
+        tf2::native::uiText(tf2::native::UiTextId::TfSelectTitle),
         MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND);
       if (promptChoice == IDOK) {
         BROWSEINFOW browse{};
         browse.hwndOwner = window;
-        browse.lpszTitle = L"请选择 Team Fortress 2 的 tf 目录（或包含 tf 的游戏目录）";
+        browse.lpszTitle = tf2::native::uiText(tf2::native::UiTextId::TfSelectBrowse);
         browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
         PIDLIST_ABSOLUTE idList = SHBrowseForFolderW(&browse);
         if (idList) {
@@ -8585,7 +8669,7 @@ bool outlineVertexExtent = false;
   if (reviewLauncherImport) {
     launcherSurface = std::make_unique<LauncherSurface>();
     if (!launcherSurface->open(window)) {
-      MessageBoxW(window, L"无法初始化启动器图形界面。", L"TF2 Demo Player", MB_OK | MB_ICONERROR);
+      MessageBoxW(window, tf2::native::uiText(tf2::native::UiTextId::LauncherInitFailed), L"TF2 Demo Player", MB_OK | MB_ICONERROR);
       return 12;
     }
     g_launcherImport.load = LauncherLoad::ChooseDemo;
@@ -8928,6 +9012,7 @@ bool outlineVertexExtent = false;
     std::string flinchLabel;
   };
   std::unordered_map<std::string, PlayerSequenceChoice> playerSequenceChoices;
+  std::unordered_map<int, std::string> playerWeaponAnimationSlots;
   // T105-n17: what one body actually submitted to the blender. The pose is
   // sampled outside the drive block, so the weights have to outlive it for the
   // one trace line that prints them.
@@ -9266,7 +9351,8 @@ bool outlineVertexExtent = false;
     // on the owner's skeleton, and the loader's metadata is gone by the time the
     // draw loop runs. Kept only when the switch is on: an `off` run must not pay
     // for a table nothing reads.
-    if (tf2::native::main_internal::g_cliCosmetics) {
+    if (tf2::native::main_internal::g_cliCosmetics
+        || (!metadata.bones.empty() && metadata.bones.front().name == "weapon_bone_L")) {
       entityWearableBindingsByCacheKey[cacheKey] =
         tf2::native::wearableBoneBindings(metadata.bones);
     }
@@ -10020,7 +10106,7 @@ bool outlineVertexExtent = false;
     entityPaintedSlotCountByNormalizedPath[payload.normalizedPath] = static_cast<std::uint32_t>(paintedCount);
     entityBoneNamesByCacheKey[cacheKey] = std::move(payload.boneNames);
     entityAttachmentsByCacheKey[cacheKey] = std::move(payload.attachments);
-    if (tf2::native::main_internal::g_cliCosmetics && !payload.wearableBindings.empty()) {
+    if (!payload.wearableBindings.empty()) {
       entityWearableBindingsByCacheKey[cacheKey] = std::move(payload.wearableBindings);
     }
     PreparedEntityMesh prepared;
@@ -10136,8 +10222,8 @@ bool outlineVertexExtent = false;
       if (interactivePlayback) {
         std::wstring mapName;
         tf2::native::utf8ToWide(requestedMap, mapName);
-        const std::wstring message = L"本地没有这张地图，无法播放录像。\n" + mapName;
-        MessageBoxW(window, message.c_str(), L"无法打开录像", MB_OK | MB_ICONERROR);
+        const std::wstring message = tf2::native::uiText(tf2::native::UiTextId::MapUnavailable) + mapName;
+        MessageBoxW(window, message.c_str(), tf2::native::uiText(tf2::native::UiTextId::CannotOpenDemo), MB_OK | MB_ICONERROR);
       }
       return 2;
     }
@@ -11826,6 +11912,46 @@ bool outlineVertexExtent = false;
   }
   effectTimeline.sortByTick();
   tf2::native::AudioEventScheduler soundScheduler;
+  tf2::native::AudioPlayer hitFeedbackPlayers[2];
+  for (auto& player : hitFeedbackPlayers) player.setDeviceId(audioDevice);
+  tf2::native::WavPcmData hitFeedbackSounds[2];
+  if (!audioDisabled) {
+    constexpr const char* paths[] = {"ui/hitsound.wav", "ui/killsound.wav"};
+    for (std::size_t sound = 0; sound < std::size(paths); ++sound) {
+      for (const auto& archive : soundArchives) {
+        tf2::native::SoundResource resource;
+        if (tf2::native::readSoundResource(*archive, paths[sound], resource)
+            && tf2::native::wavPcmIsPlayable(resource.wav)) {
+          hitFeedbackSounds[sound] = std::move(resource.wav);
+          break;
+        }
+      }
+      traceFmt("audio: pov-feedback asset=%s loaded=%d", paths[sound], hitFeedbackSounds[sound].valid ? 1 : 0);
+    }
+  }
+  struct PovFeedbackEvent { std::int32_t tick, attacker, victim; bool kill; };
+  std::vector<PovFeedbackEvent> povFeedbackEvents;
+  if (hitFeedbackSounds[0].valid || hitFeedbackSounds[1].valid) {
+    for (const auto& damage : damageEvents) {
+      if (damage.playerVictim && damage.attacker > 0 && damage.attacker != damage.victim)
+        povFeedbackEvents.push_back({damage.tick, damage.attacker, damage.victim, false});
+    }
+    for (const auto& event : demoNetworkSummary.gameEvents) {
+      if (event.name != "player_death") continue;
+      int attacker = 0, victim = 0, flags = 0;
+      for (const auto& [name, value] : event.fields) {
+        int* field = name == "attacker" ? &attacker : name == "userid" ? &victim
+          : name == "death_flags" ? &flags : nullptr;
+        if (!field) continue;
+        const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), *field);
+        if (error != std::errc{} || end != value.data() + value.size()) *field = 0;
+      }
+      if (attacker > 0 && victim > 0 && attacker != victim && (flags & 32) == 0)
+        povFeedbackEvents.push_back({event.tick, attacker, victim, true});
+    }
+    std::stable_sort(povFeedbackEvents.begin(), povFeedbackEvents.end(),
+      [](const auto& a, const auto& b) { return a.tick < b.tick; });
+  }
   soundScheduler.setDeviceId(audioDevice);
   soundScheduler.setSpatialReference(audioSpatialReference);
   if (audioDisabled) {
@@ -12055,7 +12181,7 @@ bool outlineVertexExtent = false;
   const std::wstring lightmapState(lightmapStateNarrow.begin(), lightmapStateNarrow.end());
   const std::wstring lightmapTone = displayMap.lightmapMode == tf2::native::BspLightmapMode::RgbExp32 ? L" tone=ldr-clamp" : L"";
   const std::wstring title = assets.valid()
-    ? std::wstring(L"TF2 Demo Player - TF2 资源已连接: ") + assets.tfDirectory.wstring()
+    ? std::wstring(tf2::native::uiText(tf2::native::UiTextId::TfConnectedTitle)) + assets.tfDirectory.wstring()
       + L" [VPK entries: " + std::to_wstring(indexedVpkEntries)
       + (refusedVpkCount ? (L", VPK refused: " + std::to_wstring(refusedVpkCount)) : std::wstring())
       + L", VTF: " + (displayWidth ? std::to_wstring(displayWidth) + L"x" + std::to_wstring(displayHeight) : L"fallback")
@@ -12073,8 +12199,8 @@ bool outlineVertexExtent = false;
       + L" bump=" + (mapBumpMapDeclared ? (mapBumpMapFound ? L"ok" : L"missing") : L"none")
       + L", maptex: " + (mapWidth ? std::to_wstring(mapWidth) + L"x" + std::to_wstring(mapHeight) : L"fallback") + L"]"
     : (commandTfRoot.empty()
-        ? std::wstring(L"TF2 Demo Player - TF2 资源未找到")
-        : std::wstring(L"TF2 Demo Player - TF2 资源未找到: ") + commandTfRoot.wstring());
+        ? std::wstring(tf2::native::uiText(tf2::native::UiTextId::TfNotFoundTitle))
+        : std::wstring(tf2::native::uiText(tf2::native::UiTextId::TfNotFoundPrefix)) + commandTfRoot.wstring());
   const std::wstring titleBase = title + demoSuffix;
   auto entitySnapshotStatus = tf2::native::EntitySnapshotQueryStatus::NoHistory;
   // How far behind the requested tick the drawn snapshot is. Non-zero means the
@@ -13111,6 +13237,7 @@ bool outlineVertexExtent = false;
       // constant buffer, so the pass is enabled when either arm is asked for.
       lights.enabled = persistent.render.worldLights || persistent.render.worldlightsBsp;
       lights.bspWorldLights = persistent.render.worldlightsBsp;
+      lights.bspModelWorldLights = persistent.render.modelWorldLights;
       lights.sunPresent = displayMap.sun.present;
       const auto clampf = [](float value, float low, float high) {
         return value < low ? low : (value > high ? high : value);
@@ -13130,7 +13257,7 @@ bool outlineVertexExtent = false;
       }
       std::size_t spotCount = 0;
       std::size_t bspParsed = 0;
-      if (lights.bspWorldLights) {
+      if (lights.bspWorldLights || lights.bspModelWorldLights) {
         // LT-2: decode the compiled world light list. OFF decodes nothing at
         // all, so an OFF run never pays for the lump and a mutation that deletes
         // the decode reads as parsed=0 rather than as a shorter list.
@@ -13207,7 +13334,13 @@ bool outlineVertexExtent = false;
           }
           lights.lights.push_back(light);
         }
-      } else {
+        if (lights.bspModelWorldLights) lights.modelLights = lights.lights;
+        if (!lights.bspWorldLights) {
+          lights.lights.clear();
+          spotCount = 0;
+        }
+      }
+      if (!lights.bspWorldLights) {
         lights.lightsDeclared = displayMap.lightsDeclared;
         lights.lightsRejected = displayMap.lightsRejected;
         lights.lights.reserve(displayMap.lights.size());
@@ -13238,6 +13371,8 @@ bool outlineVertexExtent = false;
         }
       }
       renderer.setWorldLights(lights);
+      traceFmt("modellights: enabled=%d parsed=%zu lump=%d",
+        lights.bspModelWorldLights ? 1 : 0, lights.modelLights.size(), lights.bspLump);
       // LT-2: the setup reading goes to the TRACE file, so a default run's
       // stdout stays byte-identical. parsed=0 with arm=1 is the honest reading
       // of a map whose worldlight lump is empty/refused.
@@ -16985,7 +17120,10 @@ bool outlineVertexExtent = false;
     }
     const bool pauseChanged = g_playback.paused != lastPaused;
     if (pauseChanged) {
-      if (g_playback.paused) soundScheduler.stop();
+      if (g_playback.paused) {
+        soundScheduler.stop();
+        for (auto& player : hitFeedbackPlayers) player.stop();
+      }
       else soundScheduler.reset(g_playback.tick);
       lastPaused = g_playback.paused;
     }
@@ -17098,8 +17236,10 @@ bool outlineVertexExtent = false;
         // already consumed unreplayable. The ledger's seek counter is the
         // trigger, so a fast playback advance is not mistaken for a seek.
         const std::uint64_t seekRequests = g_playbackControl.readings().seeks;
-        if (seekRequests != lastAudioSeeks) {
+        const bool sought = seekRequests != lastAudioSeeks;
+        if (sought) {
           lastAudioSeeks = seekRequests;
+          for (auto& player : hitFeedbackPlayers) player.stop();
           if (g_playback.tick != soundScheduler.lastTick()) {
             traceFmt("audio: seek reset from=%d to=%d",
               static_cast<int>(soundScheduler.lastTick()),
@@ -17164,6 +17304,38 @@ bool outlineVertexExtent = false;
             listenerX, listenerY, listenerZ);
         }
         soundScheduler.advance(soundTimeline, g_playback.tick);
+        const bool pane1 = g_paneSplit && g_activePane == 1u;
+        const auto mode = pane1 ? g_pane1CameraMode.mode() : g_cameraMode.mode();
+        if (!sought && !g_playback.paused && lastAudioTick >= 0 && g_playback.tick > lastAudioTick
+            && mode == tf2::native::CameraMode::FirstPerson && !povFeedbackEvents.empty()
+            && firstPacketTick >= 0 && soundScheduler.masterVolume() > 0.0f) {
+          const auto target = pane1 ? g_pane1Director.targetIndex()
+            : g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
+              ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateDirector.targetIndex();
+          const auto observer = std::find_if(g_workspacePlayerRows.begin(), g_workspacePlayerRows.end(),
+            [target](const auto& row) { return row.entity == target && row.userId > 0; });
+          if (observer != g_workspacePlayerRows.end()) {
+            const auto begin = std::upper_bound(povFeedbackEvents.begin(), povFeedbackEvents.end(),
+              firstPacketTick + lastAudioTick, [](int tick, const auto& event) { return tick < event.tick; });
+            bool cues[2]{};
+            for (auto it = begin; it != povFeedbackEvents.end() && it->tick <= firstPacketTick + g_playback.tick; ++it) {
+              if (it->attacker != observer->userId) continue;
+              const auto victim = std::find_if(g_workspacePlayerRows.begin(), g_workspacePlayerRows.end(),
+                [&](const auto& row) { return row.userId == it->victim; });
+              if (victim == g_workspacePlayerRows.end() || (observer->team != 2 && observer->team != 3)
+                  || victim->team + observer->team != 5
+                  || victim->team == observer->team) continue;
+              cues[it->kill ? 1 : 0] = true;
+            }
+            const float volume = soundScheduler.masterVolume() * tf2::native::hitFeedbackVolume() / 100.0f;
+            for (int cue = 0; cue < 2; ++cue) {
+              if (!cues[cue] || volume <= 0.0f || !hitFeedbackSounds[cue].valid) continue;
+              const bool played = hitFeedbackPlayers[cue].play(hitFeedbackSounds[cue], volume);
+              traceFmt("audio: pov-feedback tick=%d target=%d cue=%s played=%d",
+                g_playback.tick, target, cue == 1 ? "kill" : "hit", played ? 1 : 0);
+            }
+          }
+        }
         // One line per tick the playback cursor actually moves. This is the
         // reading that separates "the scheduler advanced and found nothing" from
         // "the scheduler never advanced": the summary counters alone cannot tell
@@ -19770,7 +19942,33 @@ bool outlineVertexExtent = false;
               // block after the choice resolution). It cannot run here any more:
               // the idle rate is derived from the idle clip's own duration, and
               // the picker is what resolves which clip that is.
-              PlayerSequenceChoice& choice = playerSequenceChoices[instance.modelPath];
+              const auto heldForPose = heldByPlayer.find(static_cast<std::int32_t>(instance.entityIndex));
+              tf2::native::PlayerWeaponLookup fallbackWeapon;
+              if (heldForPose == heldByPlayer.end()) {
+                fallbackWeapon = tf2::native::findPlayerWeaponInput(currentEntityStates,
+                    demoNetworkSummary.serverClassSchemas, static_cast<int>(instance.entityIndex),
+                    demoNetworkSummary.modelPrecache);
+              }
+              const auto& poseWeapon = heldForPose != heldByPlayer.end()
+                ? heldForPose->second.lookup : fallbackWeapon;
+              std::string weaponPoseFamily;
+              if (itemSchema && poseWeapon.weaponEntityIndex >= 0
+                  && static_cast<std::size_t>(poseWeapon.weaponEntityIndex) < currentEntityStates.size()) {
+                const auto* definition = tf2::native::findPropertyCandidate(
+                  currentEntityStates[poseWeapon.weaponEntityIndex], "m_iItemDefinitionIndex");
+                if (definition && definition->type == tf2::native::SendPropType::Int
+                    && definition->intValue >= 0
+                    && definition->intValue <= (std::numeric_limits<int>::max)()) {
+                  const auto itemId = static_cast<int>(definition->intValue);
+                  auto [slot, inserted] = playerWeaponAnimationSlots.try_emplace(itemId);
+                  if (inserted) slot->second = itemSchema->modelCandidates(itemId).animationSlot;
+                  weaponPoseFamily = slot->second;
+                }
+              }
+              if (poseWeapon.weaponClassName == "CWeaponMedigun") weaponPoseFamily = "secondary";
+              if (poseWeapon.weaponClassName == "CTFBat") weaponPoseFamily = "melee";
+              PlayerSequenceChoice& choice = playerSequenceChoices[
+                instance.modelPath + weaponPoseFamily];
               if (!choice.resolved) {
                 choice.resolved = true;
                 choice.idle = choosePlayerAnimationSequence(*binding, false, &choice.idleLabel);
@@ -19843,6 +20041,22 @@ bool outlineVertexExtent = false;
                 choice.aimMoving = tf2::native::chooseAimMatrixSequence(
                   binding->anims.sequences.size(), labelAt, frameCountAt, true,
                   &choice.aimMovingLabel);
+                if (!weaponPoseFamily.empty()) {
+                  const auto& family = weaponPoseFamily;
+                  const auto usePose = [&](const std::string& wanted, std::int32_t& sequence,
+                                           std::string& label) {
+                    const auto match = tf2::native::chooseExactPlayerSequence(
+                      binding->anims.sequences.size(), labelAt, frameCountAt, wanted, &label);
+                    if (match >= 0) sequence = match;
+                  };
+                  usePose("stand_" + family, choice.idle, choice.idleLabel);
+                  usePose("run_" + family, choice.moving, choice.movingLabel);
+                  usePose("walk_" + family, choice.walk, choice.walkLabel);
+                  usePose("crouch_" + family, choice.crouchIdle, choice.crouchIdleLabel);
+                  usePose("crouch_walk_" + family, choice.crouchMoving, choice.crouchMovingLabel);
+                  usePose(family + "_aimmatrix_idle", choice.aimIdle, choice.aimIdleLabel);
+                  usePose(family + "_aimmatrix_run", choice.aimMoving, choice.aimMovingLabel);
+                }
                 choice.attackPrimary = tf2::native::choosePlayerActionSequence(
                   binding->anims.sequences.size(), labelAt, frameCountAt,
                   tf2::native::PlayerActionKind::AttackPrimary, usableActionAt,
@@ -20604,6 +20818,7 @@ bool outlineVertexExtent = false;
                 // replaced, everything downstream (binding, sampling, upload)
                 // is the code the weapon entities already use.
                 request.sequence = chosen;
+                request.weaponHandle = poseWeapon.weaponEntityPresent ? poseWeapon.weaponHandle : -1;
                 request.hasCycle = true;
                 request.cycle = chosenCycle;
                 request.transitionCycleRate = chosenCycleRate;
@@ -21807,6 +22022,26 @@ bool outlineVertexExtent = false;
                     // part of this feature; the bind pose IS the grip frame.
                     attachDraw.hasLocalMatrix = true;
                     std::copy(holdMatrix.begin(), holdMatrix.end(), attachDraw.localPositionRows);
+                    [&] {
+                      if (held->second.lookup.weaponClassName != "CWeaponMedigun") return;
+                      const auto weaponBones = entityWearableBindingsByCacheKey.find(
+                        held->second.weaponCacheKey);
+                      const auto ownerNames = entityBoneNamesByCacheKey.find(cacheKey);
+                      if (weaponBones == entityWearableBindingsByCacheKey.end()
+                          || ownerNames == entityBoneNamesByCacheKey.end()) return;
+                      // The Medigun root follows the left grip. Its other named
+                      // weapon bone follows the right hand independently.
+                      const auto merge = tf2::native::buildWearableBoneMatrices(
+                        weaponBones->second, ownerNames->second, sampled.boneModelMatrices);
+                      if (!merge.ownerPoseAvailable || merge.bones == 0
+                          || merge.mergedBones != merge.bones) return;
+                      attachDraw.hasLocalMatrix = false;
+                      attachDraw.skinningEnabled = true;
+                      attachDraw.boneOffset = static_cast<std::uint32_t>(entityBoneMatrices.size());
+                      attachDraw.boneCount = static_cast<std::uint32_t>(merge.matrices.size());
+                      entityBoneMatrices.insert(entityBoneMatrices.end(),
+                        merge.matrices.begin(), merge.matrices.end());
+                    }();
                     // T108/A1b: the hold matrix is a BONE frame composed with the
                     // body's own pose, so it lives in the same model space the
                     // skin matrices land in -- Source Z-up, with the animated root
@@ -23197,9 +23432,7 @@ bool outlineVertexExtent = false;
             && state.gripBoneValid && weaponDrawState.gripBoneValid
             && state.gripBoneName == weaponDrawState.gripBoneName
             && ((interactivePlayback && medigun)
-                || std::any_of(weaponBones.begin(), weaponBones.end(), [](const auto& bone) {
-                     return bone.name == "procedural_chamber";
-                   }))) {
+                || viewModelWeaponStats.lastWeaponClass == "CTFGrenadeLauncher")) {
           weaponBoneBindings.clear();
           weaponBoneBindings.reserve(weaponBones.size());
           for (const auto& bone : weaponBones) {
@@ -24089,7 +24322,7 @@ bool outlineVertexExtent = false;
       // workspace's current view on the pane's first free-camera input, so
       // selecting the pane leaves its orbit view alone; keys and a left drag
       // engage the free camera, and leaving the mode releases it.
-      if (pane1Mode == tf2::native::CameraMode::FreeLook && g_workspaceCameraEnabled
+      if (pane1Mode == tf2::native::CameraMode::FreeLook && (g_workspaceCameraEnabled || windowFullscreen())
           && g_activePane == 1u && GetForegroundWindow() == window && !isTextFieldFocused()) {
         auto keyDown = [](int key) { return (GetAsyncKeyState(key) & 0x8000) ? 1 : 0; };
         const int forward = keyDown('W') - keyDown('S');
@@ -24325,7 +24558,8 @@ bool outlineVertexExtent = false;
           renderer.setObserverOrbitDistanceWorld(kSpectateOrbitWorldUnits);
         }
       }
-      if (g_workspaceCameraEnabled && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
+      if ((g_workspaceCameraEnabled || windowFullscreen())
+          && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
         auto& camera = g_workspaceFreeCamera;
         if (!camera.valid) camera.valid = renderer.cameraPoseMapWorld(camera.eye, camera.pitch, camera.yaw);
         if (camera.valid) {
@@ -24335,7 +24569,8 @@ bool outlineVertexExtent = false;
           // order (see free_camera_step.h).
           const bool pane0Steers = !g_paneSplit || g_activePane == 0u;
           auto keyDown = [](int key) { return (GetAsyncKeyState(key) & 0x8000) ? 1 : 0; };
-          if (pane0Steers && GetForegroundWindow() == window && !isTextFieldFocused()) {
+          if (pane0Steers && GetForegroundWindow() == window
+              && (!isTextFieldFocused() || windowFullscreen())) {
             const int forward = keyDown('W') - keyDown('S');
             const int right = keyDown('D') - keyDown('A');
             tf2::native::computeFreeCameraStep(camera.eye, camera.pitch, camera.yaw,

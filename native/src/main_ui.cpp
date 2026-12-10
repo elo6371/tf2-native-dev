@@ -990,8 +990,8 @@ tf2::native::UiShellFullscreenHit hitTestUiShellFullscreen(int clientX, int clie
   }
   const auto hit = tf2::native::hitTestUiShellFullscreenBar(
     g_shellFullscreenBarLayout, clientX, clientY, totalPlaybackTicks);
-  return hit.kind == tf2::native::UiShellFullscreenHitKind::Track
-      || g_shellFullscreenBarAlpha > 0.05f ? hit : tf2::native::UiShellFullscreenHit{};
+  return hit.kind != tf2::native::UiShellFullscreenHitKind::None
+      && g_shellFullscreenBarAlpha > 0.05f ? hit : tf2::native::UiShellFullscreenHit{};
 }
 
 const tf2::native::MatchTimelineReport& uiShellMatchTimeline() {

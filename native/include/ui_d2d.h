@@ -159,6 +159,7 @@ struct StartupLayout {
   UiRectF background;
   UiRectF brand;
   UiRectF tagline;
+  UiRectF languageButton;
   UiRectF dropZone;
   UiRectF dropText;
   UiRectF openButton;
@@ -386,6 +387,11 @@ struct WorkspaceLayout {
   UiRectF damageModeButton;
   UiRectF reviewBar;
   UiRectF strip;
+  UiRectF overview;
+  UiRectF zoomPresets[5]{};
+  UiRectF timelineMode;
+  UiRectF returnToPlayhead;
+  UiRectF transportTick;
   // The launcher button, at the right end of the bar. It is the last rect the
   // title/status/hint row is measured against, so it stays valid wherever the
   // other three are, and it never overlaps them.
@@ -446,6 +452,9 @@ struct D2dWorkspaceInput {
   float timelinePointerX = -1.0f;
   float timelinePointerY = -1.0f;
   double durationSeconds = 0.0;
+  double tickRate = 66.0;
+  bool playing = false;
+  std::int32_t tick = 0;
   int volumePercent = 0;
   bool muted = false;
   CameraMode cameraMode = CameraMode::FirstPerson;
@@ -492,11 +501,23 @@ struct D2dWorkspaceModel {
   // The strip reports server ticks; playback runs on entry ticks. Carrying the
   // report's own offset keeps the conversion beside the geometry it belongs to.
   std::int32_t serverToEntryOffset = 0;
+  std::int32_t viewFrom = 0;
+  std::int32_t viewTo = 0;
+  bool timelineFollow = true;
+  std::int32_t overviewFirst = 0;
+  std::int32_t overviewLast = 0;
+  double timelineTickRate = 66.0;
+  std::vector<std::pair<UiRectF, int>> overviewMarks;
+  bool playheadInView = true;
+  float overviewPlayheadX = -1.0f;
+  float overviewWindowX = 0.0f;
+  float overviewWindowW = 0.0f;
 };
 
 // Pure: no device, no window. The probe asserts it at 96/144/192 DPI.
 void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& layout,
-    D2dWorkspaceModel& model);
+    D2dWorkspaceModel& model, std::int32_t viewFrom = 0,
+    std::int32_t viewLength = 0, bool followMode = true);
 
 // The player rows rectangles, top to bottom in player order. Drawing and hit
 // testing both call this, so a click lands on the row the pixels show.
@@ -506,6 +527,12 @@ std::vector<UiRectF> workspacePlayerRows(const WorkspaceLayout& layout,
 enum class D2dWorkspaceHitKind {
   None = 0,
   StripTick,     // a point on the tick axis; serverTick carries the tick
+  TimelineOverview,
+  TimelinePreset,
+  TimelineMode,
+  ReturnToPlayhead,
+  TransportTime,
+  TransportTick,
   ReviewButton,  // index = the TimelineReviewButton index
   PlayerRow,     // index = the row position in D2dWorkspaceModel::players
   ReturnButton,  // the top-bar button that goes back to the launcher
@@ -539,6 +566,7 @@ D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
 enum class StartupHitKind {
   None = 0,
   OpenButton,
+  LanguageButton,
   DropZone,
   RecentRow,
   StatusPanel,
@@ -601,6 +629,9 @@ struct D2dRuntimeCallbacks {
   // A point on the tick axis, in PLAYBACK ticks. The product scrubs, exactly as
   // a click on the HUD strip does, and answers whether the transport took it.
   bool (*seekTick)(void* user, std::int32_t playbackTick) = nullptr;
+  void (*setTimelineState)(void* user, bool follow, std::int32_t windowTicks) = nullptr;
+  bool timelineFollow = true;
+  std::int32_t timelineWindowTicks = 0;
   // A player row clicked: follow that entity. -1 means stop following.
   void (*followEntity)(void* user, std::int32_t entity) = nullptr;
   // The review banner five buttons (TimelineReviewButton): prev / replay / next /

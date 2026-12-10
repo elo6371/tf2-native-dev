@@ -145,7 +145,8 @@ class EntityFieldCache final {
 
   // One state's one-pass pack. Public so extractTransform and the per-tick
   // cache build the fields the same way (one implementation, no drift).
-  static EntityPackedFields pack(const EntityState& state);
+  static EntityPackedFields pack(const EntityState& state,
+                                 const EntityPropertyValue** eyeOffsetZ = nullptr);
   static ModelInstanceTransform transformFromFields(const EntityPackedFields& fields);
 
  private:

@@ -278,6 +278,7 @@ struct AnimationSampleRequest {
   bool interpolateBaseCycle = false;
   // Cycles per second of the submitted base pose and locomotion blend.
   float transitionCycleRate = -1.0f;
+  std::int64_t weaponHandle = -1;
 };
 
 struct AnimationSequenceTransition {

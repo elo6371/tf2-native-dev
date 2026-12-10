@@ -772,6 +772,7 @@ void TimelineReviewMachine::enterItem(int index) {
 }
 
 void TimelineReviewMachine::start(std::int32_t currentTick) {
+  pausedLeadTicks_ = 0;
   commands_.clear();
   view_ = TimelineReviewView();
   view_.count = static_cast<int>(items_.size());
@@ -779,6 +780,27 @@ void TimelineReviewMachine::start(std::int32_t currentTick) {
   view_.active = true;
   view_.savedTick = currentTick;
   enterItem(0);
+}
+
+void TimelineReviewMachine::startPaused(std::int32_t currentTick, double tickRate) {
+  if (items_.empty()) return;
+  pausedLeadTicks_ = static_cast<std::int32_t>(std::lround(2.0 * tickRate));
+  openAt(0, currentTick);
+  parkItem(0);
+}
+
+void TimelineReviewMachine::parkItem(int index) {
+  const bool autoNext = view_.autoNext;
+  openAt(index, view_.savedTick);
+  view_.autoNext = autoNext;
+  TimelineReviewCommand seek;
+  seek.kind = TimelineReviewCommand::Kind::Seek;
+  seek.tick = std::max(axisFirst_, view_.startTick - pausedLeadTicks_);
+  commands_.push_back(seek);
+  TimelineReviewCommand pause;
+  pause.kind = TimelineReviewCommand::Kind::Pause;
+  pause.paused = true;
+  commands_.push_back(pause);
 }
 
 void TimelineReviewMachine::openAt(int index, std::int32_t currentTick) {
@@ -928,7 +950,9 @@ void TimelineReviewMachine::update(double dt, std::int32_t tick) {
 void TimelineReviewMachine::step(int direction) {
   if (!view_.active || view_.count <= 0) return;
   if (direction == 0) return;
-  enterItem(view_.index + (direction > 0 ? 1 : -1));
+  const int next = view_.index + (direction > 0 ? 1 : -1);
+  if (pausedLeadTicks_ > 0) parkItem(next);
+  else enterItem(next);
 }
 
 void TimelineReviewMachine::replay() {

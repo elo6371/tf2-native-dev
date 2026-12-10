@@ -34,6 +34,7 @@
 #include "asset_root.h"
 #include "demo_header.h"
 #include "settings_store.h"
+#include "ui_strings.h"
 
 namespace tf2::native::main_internal {
 
@@ -225,7 +226,7 @@ std::vector<std::filesystem::path> autoTfRootCandidates(
 // default map with no resources and look like a bug rather than a refusal.
 void showTfRootMissingPopup(const std::vector<std::filesystem::path>& searched) {
   std::wstring message =
-    L"未找到 Team Fortress 2 的 tf 目录。\n\n已搜索以下位置：\n";
+    uiText(UiTextId::TfMissingSearch);
   constexpr std::size_t kListed = 8;
   for (std::size_t i = 0; i < searched.size() && i < kListed; ++i) {
     message += L"  ";
@@ -233,18 +234,12 @@ void showTfRootMissingPopup(const std::vector<std::filesystem::path>& searched) 
     message += L"\n";
   }
   if (searched.size() > kListed) {
-    message += L"  ...（另有 ";
+    message += uiText(UiTextId::TfMorePaths);
     message += std::to_wstring(searched.size() - kListed);
-    message += L" 个位置）\n";
+    message += uiText(UiTextId::TfMorePathsSuffix);
   }
-  message +=
-    L"\n修复方法：\n"
-    L"  1. 安装 Team Fortress 2（Steam 会自动登记安装位置）；\n"
-    L"  2. 或把游戏 tf 目录放到本程序旁边的 tf 文件夹；\n"
-    L"  3. 或用命令行指定：\n"
-    L"     tf2_demo_native.exe --tf-root \"<TF2 安装目录>\\tf\"\n\n"
-    L"程序将退出。";
-  MessageBoxW(nullptr, message.c_str(), L"TF2 Demo Player - TF2 资源未找到",
+  message += uiText(UiTextId::TfMissingHelp);
+  MessageBoxW(nullptr, message.c_str(), uiText(UiTextId::TfNotFoundTitle),
     MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
   std::wstring debug = L"TF2 Demo Player: tf root not found; searched:\n";
   for (const auto& path : searched) {

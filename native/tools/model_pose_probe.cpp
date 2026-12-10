@@ -495,6 +495,23 @@ int sequenceTransitionSelfTest() {
   const bool actionOnTop = position(1, 0.01, 3) == 32.0f
     && std::fabs(position(1, 0.11) - 5.0f) < 0.001f;
 
+  transition = {};
+  AnimationSampleRequest held;
+  held.sequence = 0;
+  held.hasCycle = true;
+  held.weaponHandle = 2;
+  held.blendLayerCount = 1;
+  held.blendLayers[0] = {0, 0.0f, 1.0f};
+  buildAnimationSkinMatrices(&binding, held, &transition, 0.0);
+  held.weaponHandle = 3;
+  held.blendLayers[0].sequence = 1;
+  const auto switchStart = buildAnimationSkinMatrices(&binding, held, &transition, 0.01);
+  const auto switchMiddle = buildAnimationSkinMatrices(&binding, held, &transition, 0.11);
+  const auto switchEnd = buildAnimationSkinMatrices(&binding, held, &transition, 0.211);
+  const bool weaponSwitch = switchStart.skinMatrices[0][12] == 0.0f
+    && std::fabs(switchMiddle.skinMatrices[0][12] - 5.0f) < 0.001f
+    && switchEnd.skinMatrices[0][12] == 10.0f;
+
   // Animate the first clip's X translation over five frames.
   auto& model = binding.anims;
   model.bytes.resize(model.bytes.size() + 12);
@@ -559,10 +576,10 @@ int sequenceTransitionSelfTest() {
   const auto viewModel = buildAnimationSkinMatrices(&binding, outgoing);
   const bool smoothGesture = !gesture.bindPose && std::fabs(gesture.skinMatrices[0][12] - 1.0f) < 0.001f;
   const bool smoothViewModel = !viewModel.bindPose && std::fabs(viewModel.skinMatrices[0][12] - 1.0f) < 0.001f;
-  std::printf("sequence-transition fades=%d interrupted=%d snap=%d rewind=%d actionOnTop=%d outgoingPhase=%d smoothGesture=%d smoothViewModel=%d\n",
-    fades, continuous, snap, rewind, actionOnTop, outgoingPhase, smoothGesture, smoothViewModel);
+  std::printf("sequence-transition fades=%d interrupted=%d snap=%d rewind=%d actionOnTop=%d outgoingPhase=%d smoothGesture=%d smoothViewModel=%d weaponSwitch=%d\n",
+    fades, continuous, snap, rewind, actionOnTop, outgoingPhase, smoothGesture, smoothViewModel, weaponSwitch);
   return fades && continuous && snap && rewind && actionOnTop && outgoingPhase
-    && smoothGesture && smoothViewModel ? 0 : 1;
+    && smoothGesture && smoothViewModel && weaponSwitch ? 0 : 1;
 }
 
 // T105-n17 Step 2/3: the grid sampler is arithmetic, so it can be pinned without a

@@ -701,6 +701,22 @@ void mainSequenceAndNoOp() {
 }  // namespace
 
 int main() {
+  const std::vector<std::string> weaponPoseLabels{
+    "stand_PRIMARY", "stand_MELEE_ALLCLASS", "stand_MELEE", "stand_SECONDARY",
+    "PRIMARY_aimmatrix_crouch_idle", "crouch_MELEE", "crouch_SECONDARY",
+    "run_PRIMARY", "run_SECONDARY"};
+  const auto poseLabelAt = [&](std::size_t index) -> const std::string& {
+    return weaponPoseLabels[index];
+  };
+  const auto poseFramesAt = [](std::size_t index) { return index == 8 ? 0 : 31; };
+  const auto findPose = [&](const char* label) {
+    return tf2::native::chooseExactPlayerSequence(
+      weaponPoseLabels.size(), poseLabelAt, poseFramesAt, label, nullptr);
+  };
+  check(findPose("stand_secondary") == 3, "medigun-standing-pose");
+  check(findPose("stand_melee") == 2, "scout-bat-standing-pose");
+  check(findPose("crouch_melee") == 5, "scout-bat-crouch-body-pose");
+  check(findPose("run_secondary") == -1, "weapon-pose-requires-usable-descriptor");
   eventTable();
   flinchMapping();
   stanceSelection();

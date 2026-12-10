@@ -143,6 +143,20 @@ inline constexpr std::size_t kMovingNeedleCount = 3;
 inline constexpr const char* kIdleNeedles[] = {"idle", "stand"};
 inline constexpr std::size_t kIdleNeedleCount = 2;
 
+template <typename LabelAt, typename FrameCountAt>
+std::int32_t chooseExactPlayerSequence(std::size_t sequenceCount,
+    const LabelAt& labelAt, const FrameCountAt& frameCountAt,
+    const std::string& wanted, std::string* label) {
+  for (std::size_t index = 0; index < sequenceCount; ++index) {
+    const auto& candidate = labelAt(index);
+    if (candidate.size() != wanted.size()
+        || !sequenceLabelHasSubstring(candidate, wanted) || frameCountAt(index) <= 0) continue;
+    if (label != nullptr) *label = candidate;
+    return static_cast<std::int32_t>(index);
+  }
+  return -1;
+}
+
 // T119 (B): the label family a weapon windup rides on, for the gesture layer's
 // PREFIRE activity. Source names that activity by stance (PREFIRE); the model
 // names the clip by its effect (spoolup). This table is the join, and the name

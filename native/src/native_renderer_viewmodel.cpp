@@ -1051,6 +1051,45 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
           lighting.ambientCube[face].z = cube.color[face][2] * 255.0f;
         }
       }
+      if (settings_.daModelLighting && settings_.modelWorldLights) {
+        const int eyeCluster = BspParser::clusterAt(*daViewModelMap_, eye[0], eye[1], eye[2]);
+        std::vector<std::uint8_t> visibleClusters;
+        BspParser::readClusterVisibility(*daViewModelMap_, eyeCluster, visibleClusters);
+        for (const auto& light : worldLights_.modelLights) {
+          if (light.bspType == 3 || light.bspType == 5) continue;
+          if (!visibleClusters.empty() && light.bspCluster >= 0) {
+            const auto cluster = static_cast<std::size_t>(light.bspCluster);
+            if (cluster >= visibleClusters.size() || !visibleClusters[cluster]) continue;
+          }
+          const auto delta = DirectX::XMVectorSet(light.position[0] - eye[0],
+            light.position[1] - eye[1], light.position[2] - eye[2], 0.0f);
+          const float lightDistance = DirectX::XMVectorGetX(DirectX::XMVector3Length(delta));
+          if (lightDistance <= 1e-5f) continue;
+          const auto toLight = DirectX::XMVectorScale(delta, 1.0f / lightDistance);
+          float ratio = bspWorldLightFalloff(light.bspType, lightDistance, light.bspRadiusCutoff, light.bspAttenuation);
+          if (light.bspType == 0 || light.bspType == 2) {
+            const auto axis = DirectX::XMVector3Normalize(DirectX::XMVectorSet(
+              light.direction[0], light.direction[1], light.direction[2], 0.0f));
+            const float cosine = -DirectX::XMVectorGetX(DirectX::XMVector3Dot(toLight, axis));
+            if (light.bspType == 0) ratio *= (std::max)(cosine, 0.0f);
+            else if (cosine <= light.coneCosOuter) continue;
+            else if (cosine < light.coneCosInner && light.coneCosInner > light.coneCosOuter) {
+              ratio *= std::pow((cosine - light.coneCosOuter)
+                / (light.coneCosInner - light.coneCosOuter), light.exponent);
+            }
+          }
+          if (ratio * (std::max)({light.bspIntensity[0], light.bspIntensity[1], light.bspIntensity[2]}) < 0.0002f) continue;
+          DirectX::XMFLOAT3 direction{};
+          DirectX::XMStoreFloat3(&direction, toLight);
+          const float directions[] = {direction.x, -direction.x, direction.y, -direction.y, direction.z, -direction.z};
+          for (int face = 0; face < 6; ++face) {
+            const float weight = ratio * (std::max)(0.0f, directions[face]);
+            lighting.ambientCube[face].x += light.bspIntensity[0] * weight;
+            lighting.ambientCube[face].y += light.bspIntensity[1] * weight;
+            lighting.ambientCube[face].z += light.bspIntensity[2] * weight;
+          }
+        }
+      }
       lighting.sunDirectionAndIntensity.w = BspParser::seesSun(*daViewModelMap_, eye) ? 1.0f : 0.0f;
     }
     context_->UpdateSubresource(lightingBuffer, 0, nullptr, &lighting, 0, 0);

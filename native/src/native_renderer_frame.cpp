@@ -2261,6 +2261,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // unset register, which is a wrong picture instead of a missing one.
     auto* lightWarpView = modelLightwarpLutView_.Get();
     context_->PSSetShaderResources(13, 1, &lightWarpView);
+    auto* modelLights = modelWorldLightCount_ > 0 ? modelWorldLightView_.Get() : nullptr;
+    context_->PSSetShaderResources(14, 1, &modelLights);
     auto* lightWarpSampler = lightwarpClampSampler_.Get();
     context_->PSSetSamplers(3, 1, &lightWarpSampler);
     auto* instanceBuffer = entityModelInstanceBuffer_.Get();

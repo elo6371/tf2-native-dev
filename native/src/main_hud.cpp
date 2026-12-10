@@ -1561,8 +1561,9 @@ tf2::native::HudPanelRect hudMinimapPanelRect(HWND window) {
     tf2::native::kHudPanelSafeInset);
   if (tf2::native::main_internal::uiShellFullscreenActive()) {
     const auto bar = tf2::native::layoutUiShellFullscreenBar(client.right, client.bottom);
-    const int side = (std::min)(160, (std::max)(0, bar.trackY - 24));
-    return {"minimap", 12, bar.trackY - side - 12, side, side, bar.valid && side > 0};
+    const int bottom = bar.barY - 24;
+    const int side = (std::min)(160, (std::max)(0, bottom - 12));
+    return {"minimap", 12, bottom - side, side, side, bar.valid && side > 0};
   }
   if (layout.panels.empty()) return tf2::native::HudPanelRect{};
   tf2::native::HudPanelRect rect = layout.panels.front();

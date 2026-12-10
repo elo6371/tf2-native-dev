@@ -330,7 +330,8 @@ ModelInstanceTransform EntityFieldCache::transform(std::size_t entityIndex) cons
   return transformFromFields(entries_[entityIndex]);
 }
 
-EntityPackedFields EntityFieldCache::pack(const EntityState& state) {
+EntityPackedFields EntityFieldCache::pack(const EntityState& state,
+                                         const EntityPropertyValue** eyeOffsetZ) {
   EntityPackedFields out;
 
   // Ranked winner for one suffix. `name`/`tick` point into the map node for the
@@ -350,6 +351,7 @@ EntityPackedFields EntityFieldCache::pack(const EntityState& state) {
     }
   };
   Ranked originVector, originZ, eyeAngles, eyePitch, eyeYaw, rotation, team, skin, playerClass;
+  Ranked viewOffsetZ;
 
   const auto asInt32 = [](const EntityPropertyValue& value) {
     return value.type == SendPropType::Float
@@ -386,6 +388,9 @@ EntityPackedFields EntityFieldCache::pack(const EntityState& state) {
           eyePitch.consider(name, value);
         } else if (suffixEndsWith(name, "m_angEyeAngles[1]", 17)) {
           eyeYaw.consider(name, value);
+        } else if (eyeOffsetZ && suffixEndsWith(name, "m_vecViewOffset[2]",
+                                                sizeof("m_vecViewOffset[2]") - 1)) {
+          viewOffsetZ.consider(name, value);
         }
         break;
       case 's':
@@ -456,6 +461,7 @@ EntityPackedFields EntityFieldCache::pack(const EntityState& state) {
     }
   }
 
+  if (eyeOffsetZ) *eyeOffsetZ = viewOffsetZ.value;
   if (originVector.value != nullptr) {
     out.hasOriginVector = true;
     out.originVector = packedProperty(*originVector.value);

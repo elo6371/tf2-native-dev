@@ -1352,7 +1352,9 @@ static float applySequenceTransition(const AnimationBinding& binding,
       || demoSeconds - transition.lastSeconds > maxSampleGapSeconds) {
     transition = {};
   }
-  if (transition.binding != nullptr && transition.current.sequence != request.sequence) {
+  const bool weaponChanged = transition.current.weaponHandle >= 0 && request.weaponHandle >= 0
+    && transition.current.weaponHandle != request.weaponHandle;
+  if (transition.binding != nullptr && (transition.current.sequence != request.sequence || weaponChanged)) {
     const auto& from = binding.anims.sequences[static_cast<std::size_t>(transition.current.sequence)];
     const auto& to = binding.anims.sequences[static_cast<std::size_t>(request.sequence)];
     if ((to.flags & kStudioSnapFlag) != 0) {

@@ -1010,14 +1010,14 @@ void capturePlayerStance(DemoNetworkSummary& summary, std::int32_t tick,
           })) continue;
     }
     auto& rows = summary.playerStance[slot];
-    const auto fields = EntityFieldCache::pack(state);
+    const EntityPropertyValue* eyeOffset = nullptr;
+    const auto fields = EntityFieldCache::pack(state, &eyeOffset);
     const bool known = fields.hasFlags || fields.hasDucked || fields.hasDucking || fields.hasDucktime;
     const bool crouched = (fields.hasFlags && (fields.flags & 0x2) != 0)
       || (fields.hasDucked && fields.ducked) || (fields.hasDucking && fields.ducking)
       || (fields.hasDucktime && fields.ducktime > 0.0f);
     const std::int32_t lifetime = rows.empty() || rows.back().lifetime < 0
       || event.fullState || reset ? tick : rows.back().lifetime;
-    const auto* eyeOffset = findPropertyCandidate(state, "m_vecViewOffset[2]");
     float height = 0.0f;
     std::int32_t heightTick = -1;
     if (eyeOffset) {

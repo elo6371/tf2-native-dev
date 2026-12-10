@@ -410,9 +410,6 @@ int main() {
     check(kfExpired.empty(), "fullscreen-killfeed-6s-ttl");
 
     const auto fsBar = tf2::native::layoutUiShellFullscreenBar(1920, 1080);
-    const int midTrackX = fsBar.trackX + fsBar.trackW / 2;
-    const int midTrackY = fsBar.trackY + fsBar.trackH / 2;
-    const auto hitTrack = tf2::native::hitTestUiShellFullscreenBar(fsBar, midTrackX, midTrackY, 2000);
     bool allButtonsHit = fsBar.valid && fsBar.barH == 48 && fsBar.buttons.size() == 6;
     for (const auto& btn : fsBar.buttons) {
       const auto bh = tf2::native::hitTestUiShellFullscreenBar(
@@ -420,10 +417,8 @@ int main() {
       if (bh.kind != btn.kind) allButtonsHit = false;
     }
     const auto hitMiss = tf2::native::hitTestUiShellFullscreenBar(fsBar, 10, fsBar.barY - 20, 2000);
-    check(allButtonsHit && hitTrack.kind == tf2::native::UiShellFullscreenHitKind::Track
-        && hitTrack.scrubTick >= 995 && hitTrack.scrubTick <= 1005
-        && hitMiss.kind == tf2::native::UiShellFullscreenHitKind::None,
-      "fullscreen-bar-hit-test-buttons-and-track");
+    check(allButtonsHit && hitMiss.kind == tf2::native::UiShellFullscreenHitKind::None,
+      "fullscreen-bar-hit-test-buttons-no-timeline-track");
 
     tf2::native::UiShellFullscreenOverlayInput fsIn;
     fsIn.clientW = 1920;
@@ -442,11 +437,15 @@ int main() {
     fsIn.timeline = &kfReport;
     fsIn.markers = &markers;
     const auto fsDrawVis = tf2::native::composeUiShellFullscreenOverlay(fsIn);
+    const bool hasFullscreenTrack = std::any_of(fsDrawVis.shapes.begin(), fsDrawVis.shapes.end(),
+      [&](const auto& shape) {
+        return !shape.isText && shape.y >= 1060.0f;
+      });
     fsIn.barIdleMs = 2500;
     const auto fsDrawFaded = tf2::native::composeUiShellFullscreenOverlay(fsIn);
     fsIn.hudVisible = false;
     const auto fsDrawHidden = tf2::native::composeUiShellFullscreenOverlay(fsIn);
-    check(!fsDrawVis.shapes.empty() && fsDrawVis.killfeedCount == 5 && fsDrawVis.barAlpha > 0.99f
+    check(!fsDrawVis.shapes.empty() && !hasFullscreenTrack && fsDrawVis.killfeedCount == 5 && fsDrawVis.barAlpha > 0.99f
         && fsDrawFaded.barAlpha < 0.01f && fsDrawFaded.shapes.size() < fsDrawVis.shapes.size()
         && fsDrawHidden.shapes.empty(),
       "fullscreen-overlay-hud-toggle-and-fade");

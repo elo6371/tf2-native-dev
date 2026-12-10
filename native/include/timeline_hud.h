@@ -337,6 +337,7 @@ class TimelineReviewMachine {
   void setAnomalies(const std::vector<TimelineHudAnomaly>& anomalies, std::int32_t axisFirst,
                     std::int32_t axisLast);
   void start(std::int32_t currentTick);
+  void startPaused(std::int32_t currentTick, double tickRate);
   // Open PARKED on item `index`: active, shown in the banner, and with nothing queued, so
   // the transport is untouched. This is what a caller that only wants the banner uses (a
   // capture with no keyboard, and later the list's "open here"); start() is the one that
@@ -356,10 +357,12 @@ class TimelineReviewMachine {
 
  private:
   void enterItem(int index);
+  void parkItem(int index);
 
   std::vector<TimelineHudAnomaly> items_;
   std::int32_t axisFirst_ = 0;
   std::int32_t axisLast_ = 0;
+  std::int32_t pausedLeadTicks_ = 0;
   TimelineReviewView view_;
   double phaseSeconds_ = 0.0;
   bool slowArmed_ = false;

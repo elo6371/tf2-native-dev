@@ -155,6 +155,8 @@ std::unique_ptr<ItemSchema> ItemSchema::load(const std::filesystem::path& path,
       ItemSchemaEntry entry;
       entry.key = prefab.key;
       entry.itemClass = value(&prefab, "item_class");
+      entry.animationSlot = value(&prefab, "anim_slot");
+      entry.itemSlot = value(&prefab, "item_slot");
       entry.modelPlayer = value(&prefab, "model_player");
       entry.modelWorld = value(&prefab, "model_world");
       entry.prefab = value(&prefab, "prefab");
@@ -176,6 +178,8 @@ std::unique_ptr<ItemSchema> ItemSchema::load(const std::filesystem::path& path,
     entry.key = item.key;
     entry.itemName = value(&item, "item_name");
     entry.itemClass = value(&item, "item_class");
+    entry.animationSlot = value(&item, "anim_slot");
+    entry.itemSlot = value(&item, "item_slot");
     entry.modelPlayer = value(&item, "model_player");
     entry.modelWorld = value(&item, "model_world");
     entry.prefab = value(&item, "prefab");
@@ -217,12 +221,16 @@ ItemSchemaModelCandidates ItemSchema::modelCandidates(int itemDefinitionIndex) c
     if (prefab == prefabs_.end()) continue;
     const auto& source = prefab->second;
     if (merged.itemClass.empty()) merged.itemClass = source.itemClass;
+    if (merged.animationSlot.empty()) merged.animationSlot = source.animationSlot;
+    if (merged.itemSlot.empty()) merged.itemSlot = source.itemSlot;
     if (merged.modelPlayer.empty()) merged.modelPlayer = source.modelPlayer;
     if (merged.modelWorld.empty()) merged.modelWorld = source.modelWorld;
     for (const auto& model : source.modelPlayerPerClass) merged.modelPlayerPerClass.emplace(model);
     append(source.prefab);
   }
   result.itemClass = std::move(merged.itemClass);
+  result.animationSlot = merged.animationSlot.empty() || merged.animationSlot == "FORCE_NOT_USED"
+    ? std::move(merged.itemSlot) : std::move(merged.animationSlot);
   result.modelPlayer = std::move(merged.modelPlayer);
   result.modelWorld = std::move(merged.modelWorld);
   result.modelPlayerPerClass = std::move(merged.modelPlayerPerClass);

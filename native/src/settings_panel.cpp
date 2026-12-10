@@ -1,9 +1,11 @@
+#include "ui_strings.h"
 #include "settings_panel.h"
 #include "keybinds.h"
 #include "native_ui.h"
 
 #include <commctrl.h>
 #include <algorithm>
+#include <array>
 #include <cwchar>
 #include <cstring>
 
@@ -652,8 +654,44 @@ constexpr int kWorkspaceShortcutLabel = 4523;
 constexpr int kWorkspaceChordLabel = 4524;
 constexpr int kWorkspacePath = 4525;
 constexpr int kWorkspaceDetection = 4526;
-constexpr const wchar_t* kPageNames[] = {L"画面", L"播放", L"显示", L"声音",
-  L"快捷键", L"异常检测", L"路径与缓存"};
+constexpr int kWorkspaceLanguageLabel = 4527;
+constexpr int kWorkspaceLanguage = 4528;
+constexpr int kWorkspaceHeading = 4529;
+constexpr int kHitFeedbackVolumeLabel = 4530;
+constexpr int kHitFeedbackVolume = 4531;
+constexpr int kWorkspaceSection = 4532;
+constexpr int kWorkspaceScaleSlider = 4533;
+constexpr int kWorkspaceVolumeSlider = 4534;
+constexpr int kHitFeedbackVolumeSlider = 4535;
+constexpr COLORREF kSettingsBackground = RGB(43, 39, 37);
+constexpr COLORREF kSettingsPanel = RGB(54, 48, 44);
+constexpr COLORREF kSettingsHighlight = RGB(70, 62, 56);
+constexpr COLORREF kSettingsLine = RGB(90, 80, 72);
+constexpr COLORREF kSettingsText = RGB(235, 226, 202);
+constexpr COLORREF kSettingsMuted = RGB(143, 133, 118);
+constexpr COLORREF kSettingsAccent = RGB(207, 106, 50);
+const UiTextId kPageNames[] = {UiTextId::Graphics, UiTextId::Playback, UiTextId::Display, UiTextId::Sound,
+  UiTextId::Shortcuts, UiTextId::AnomalyDetection, UiTextId::PathsAndCache};
+
+constexpr std::array kWorkspaceToggles{kWorkspaceVsync, kWorkspaceKills, kWorkspaceDamage,
+  kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap};
+
+std::size_t workspaceToggleIndex(int id) {
+  return static_cast<std::size_t>(std::find(kWorkspaceToggles.begin(),
+    kWorkspaceToggles.end(), id) - kWorkspaceToggles.begin());
+}
+
+void paintSettingsRect(HDC dc, const RECT& region, COLORREF color) {
+  const HBRUSH brush = CreateSolidBrush(color);
+  FillRect(dc, &region, brush);
+  DeleteObject(brush);
+}
+
+unsigned& hitFeedbackVolumePreference() {
+  static unsigned percent = (std::min)(100u, GetPrivateProfileIntW(
+    L"audio", L"hitFeedbackVolume", 100, settingsPath().c_str()));
+  return percent;
+}
 
 bool& fullscreenMinimapPreference() {
   static bool enabled = GetPrivateProfileIntW(L"display", L"fullscreenMinimap", 0,
@@ -672,19 +710,44 @@ struct ShortcutEditor {
   Renderer* renderer = nullptr;
   NativeUiController* ui = nullptr;
   int page = 0;
+  HFONT font = nullptr;
+  std::array<bool, kWorkspaceToggles.size()> toggleValues{};
 };
 
+LRESULT CALLBACK shortcutListProc(HWND list, UINT message, WPARAM wp, LPARAM lp,
+                                  UINT_PTR id, DWORD_PTR) {
+  if (message == WM_NCDESTROY) RemoveWindowSubclass(list, shortcutListProc, id);
+  if (message == WM_LBUTTONUP) {
+    const LRESULT hit = SendMessageW(list, LB_ITEMFROMPOINT, 0, lp);
+    const int item = LOWORD(hit);
+    RECT row{};
+    const LONG x = static_cast<short>(LOWORD(lp));
+    const UINT dpi = GetDpiForWindow(list);
+    if (!HIWORD(hit) && SendMessageW(list, LB_GETITEMRECT, item,
+          reinterpret_cast<LPARAM>(&row)) != LB_ERR
+        && x >= row.right - MulDiv(151, dpi, 96) && x < row.right - MulDiv(8, dpi, 96)) {
+      const LRESULT result = DefSubclassProc(list, message, wp, lp);
+      SendMessageW(list, LB_SETCURSEL, item, 0);
+      const HWND dialog = GetParent(list);
+      SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(kShortcutActions, LBN_DBLCLK),
+        reinterpret_cast<LPARAM>(list));
+      return result;
+    }
+  }
+  return DefSubclassProc(list, message, wp, lp);
+}
+
 std::wstring shortcutLabel(const std::string& action) {
-  if (action == "hud.broadcast") return L"转播 HUD";
-  if (action == "playback.slower") return L"降低播放倍速";
-  if (action == "playback.resetSpeed") return L"恢复 1× 播放";
-  if (action == "playback.faster") return L"提高播放倍速";
-  if (action == "hud.outline") return L"透视";
-  if (action == "hud.overview") return L"小地图";
-  if (action == "hud.toggle") return L"显示 HUD";
-  if (action == "hud.preview") return L"HUD 预览";
-  if (action == "hud.reset") return L"重置 HUD";
-  if (action == "ui.matchStats") return L"对局数据";
+  if (action == "hud.broadcast") return uiText(UiTextId::BroadcastHud);
+  if (action == "playback.slower") return uiText(UiTextId::SlowPlayback);
+  if (action == "playback.resetSpeed") return uiText(UiTextId::ResetPlaybackSpeed);
+  if (action == "playback.faster") return uiText(UiTextId::FasterPlayback);
+  if (action == "hud.outline") return uiText(UiTextId::Outline);
+  if (action == "hud.overview") return uiText(UiTextId::ToolMinimap);
+  if (action == "hud.toggle") return uiText(UiTextId::MenuViewHudToggle);
+  if (action == "hud.preview") return uiText(UiTextId::MenuViewHudPreview);
+  if (action == "hud.reset") return uiText(UiTextId::MenuViewHudReset);
+  if (action == "ui.matchStats") return uiText(UiTextId::MatchStats);
   return std::wstring(action.begin(), action.end());
 }
 
@@ -695,16 +758,18 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
   }
   auto* editor = reinterpret_cast<ShortcutEditor*>(GetWindowLongPtrW(dialog, GWLP_USERDATA));
   if (!editor) return DefWindowProcW(dialog, message, wp, lp);
+  const auto px = [dpi = GetDpiForWindow(dialog)](int dip) { return MulDiv(dip, dpi, 96); };
   const auto showPage = [&]() {
     const int page = editor->page;
+    SetDlgItemTextW(dialog, kWorkspaceSection, uiText(kPageNames[page]));
     for (int i = 0; i < static_cast<int>(std::size(kPageNames)); ++i) {
       InvalidateRect(GetDlgItem(dialog, kWorkspacePage + i), nullptr, TRUE);
     }
     const int ids[][8] = {
-      {kWorkspaceQualityLabel, kWorkspaceQuality, kWorkspaceScaleLabel, kWorkspaceScale, kWorkspaceVsync, kWorkspaceReset},
+      {kWorkspaceQualityLabel, kWorkspaceQuality, kWorkspaceScaleLabel, kWorkspaceScale, kWorkspaceVsync, kWorkspaceReset, kWorkspaceScaleSlider},
       {kWorkspaceKills},
-      {kWorkspaceDamage, kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap},
-      {kWorkspaceVolumeLabel, kWorkspaceVolume},
+      {kWorkspaceDamage, kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceLanguageLabel, kWorkspaceLanguage},
+      {kWorkspaceVolumeLabel, kWorkspaceVolume, kHitFeedbackVolumeLabel, kHitFeedbackVolume, kWorkspaceVolumeSlider, kHitFeedbackVolumeSlider},
       {kWorkspaceShortcutLabel, kShortcutActions, kWorkspaceChordLabel, kShortcutChord, kShortcutApply},
       {kWorkspaceDetection},
       {kWorkspacePath},
@@ -714,83 +779,114 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         if (id != 0) ShowWindow(GetDlgItem(dialog, id), page == i ? SW_SHOW : SW_HIDE);
       }
     }
+    InvalidateRect(dialog, nullptr, FALSE);
+  };
+  const auto populateShortcuts = [&](LRESULT selected) {
+    const HWND list = GetDlgItem(dialog, kShortcutActions);
+    const LRESULT top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
+    SendMessageW(list, LB_RESETCONTENT, 0, 0);
+    for (const auto& action : editor->actions) {
+      SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(action.label.c_str()));
+    }
+    SendMessageW(list, LB_SETCURSEL, selected, 0);
+    SendMessageW(list, LB_SETTOPINDEX, top, 0);
   };
   const auto refresh = [&]() {
-    const LRESULT index = SendDlgItemMessageW(dialog, kShortcutActions, CB_GETCURSEL, 0, 0);
+    const LRESULT index = SendDlgItemMessageW(dialog, kShortcutActions, LB_GETCURSEL, 0, 0);
     if (index < 0 || static_cast<std::size_t>(index) >= editor->actions.size()) return;
     const auto& action = editor->actions[static_cast<std::size_t>(index)];
     const auto chord = formatChord(action.table->actionKey(action.id));
     SetDlgItemTextW(dialog, kShortcutChord, std::wstring(chord.begin(), chord.end()).c_str());
-    SetDlgItemTextW(dialog, kShortcutStatus, L"按新快捷键，Esc 取消，Backspace 清空");
+    SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::CaptureShortcut));
   };
   switch (message) {
   case WM_CREATE: {
-    const UINT dpi = GetDpiForWindow(dialog);
-    const auto px = [dpi](int dip) { return MulDiv(dip, dpi, 96); };
+    editor->font = CreateFontW(-px(14), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+      DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
     const auto child = [&](DWORD ex, const wchar_t* type, const wchar_t* label, DWORD style,
                            int id, int x, int y, int w, int h) {
       const HWND control = CreateWindowExW(ex, type, label, WS_CHILD | WS_VISIBLE | style,
         px(x), px(y), px(w), px(h), dialog, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
         GetModuleHandleW(nullptr), nullptr);
       if (control) SendMessageW(control, WM_SETFONT,
-        reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+        reinterpret_cast<WPARAM>(editor->font
+          ? editor->font : reinterpret_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT))), TRUE);
       return control;
     };
+    const auto toggle = [&](int id, UiTextId label, int y, bool checked) {
+      editor->toggleValues[workspaceToggleIndex(id)] = checked;
+      child(0, L"BUTTON", uiText(label), WS_TABSTOP | BS_OWNERDRAW, id, 169, y, 632, 40);
+    };
+    INITCOMMONCONTROLSEX common{sizeof(common), ICC_BAR_CLASSES};
+    InitCommonControlsEx(&common);
+    const auto slider = [&](int id, int y, int minimum, int value) {
+      const HWND control = child(0, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_NOTICKS,
+        id, 516, y, 165, 29);
+      SendMessageW(control, TBM_SETRANGE, TRUE, MAKELONG(minimum, 100));
+      SendMessageW(control, TBM_SETPOS, TRUE, value);
+    };
     for (int i = 0; i < static_cast<int>(std::size(kPageNames)); ++i) {
-      child(0, L"BUTTON", kPageNames[i], WS_TABSTOP | BS_OWNERDRAW,
-        kWorkspacePage + i, 0, 49 + i * 39, 150, 39);
+      child(0, L"BUTTON", uiText(kPageNames[i]), WS_TABSTOP | BS_OWNERDRAW,
+        kWorkspacePage + i, 0, 52 + i * 38, 150, 38);
     }
     const HWND search = child(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL,
       kWorkspaceSearch, 535, 9, 230, 28);
-    SendMessageW(search, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"搜索设置…"));
-    child(0, L"STATIC", L"设置", 0, 0, 16, 15, 150, 24);
+    SendMessageW(search, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(uiText(UiTextId::SearchSettings)));
+    child(0, L"STATIC", uiText(UiTextId::ToolSettings), 0, kWorkspaceHeading, 16, 13, 150, 24);
+    child(0, L"STATIC", uiText(kPageNames[editor->page]), 0,
+      kWorkspaceSection, 169, 61, 630, 22);
     child(0, L"BUTTON", L"×", WS_TABSTOP | BS_OWNERDRAW, IDCANCEL, 777, 8, 34, 30);
-    child(0, L"STATIC", L"画质", 0, kWorkspaceQualityLabel, 170, 70, 280, 26);
-    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceQuality, 584, 64, 216, 116);
-    SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"默认画质"));
-    SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"低配"));
+    child(0, L"STATIC", uiText(UiTextId::Quality), 0, kWorkspaceQualityLabel, 170, 103, 280, 26);
+    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceQuality, 584, 98, 216, 116);
+    SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::DefaultQuality)));
+    SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::LowQuality)));
     const auto* context = boundSettingsPanelContext();
     const auto render = editor->renderer ? editor->renderer->settings()
       : context ? context->persistent->render : RenderSettings{};
     SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_SETCURSEL, render.preset == QualityPreset::LowMemory, 0);
-    child(0, L"STATIC", L"渲染缩放 (%)", 0, kWorkspaceScaleLabel, 170, 125, 300, 26);
-    child(WS_EX_CLIENTEDGE, L"EDIT", std::to_wstring(static_cast<int>(render.renderScale * 100.0f + 0.5f)).c_str(),
-      WS_TABSTOP | ES_NUMBER, kWorkspaceScale, 584, 120, 100, 28);
-    child(0, L"BUTTON", L"设置", WS_TABSTOP | BS_OWNERDRAW, kWorkspaceReset, 700, 120, 100, 28);
-    child(0, L"BUTTON", L"垂直同步", WS_TABSTOP | BS_AUTOCHECKBOX, kWorkspaceVsync, 170, 177, 290, 30);
-    child(0, L"BUTTON", L"时间轴只显示关注玩家的击杀", WS_TABSTOP | BS_AUTOCHECKBOX, kWorkspaceKills, 170, 65, 410, 30);
-    child(0, L"BUTTON", L"伤害数字", WS_TABSTOP | BS_AUTOCHECKBOX, kWorkspaceDamage, 170, 65, 240, 30);
-    child(0, L"BUTTON", L"飞行物轨迹", WS_TABSTOP | BS_AUTOCHECKBOX, kWorkspaceTrails, 170, 110, 240, 30);
-    child(0, L"BUTTON", L"子弹轨迹", WS_TABSTOP | BS_AUTOCHECKBOX, kWorkspaceBullets, 170, 155, 240, 30);
-    CheckDlgButton(dialog, kWorkspaceVsync, render.vsync ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(dialog, kWorkspaceKills, render.workspaceFollowOnlyKills ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(dialog, kWorkspaceDamage, render.showDamageNumbers ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(dialog, kWorkspaceTrails, render.projectileTrajectory ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(dialog, kWorkspaceBullets, render.bulletTracer ? BST_CHECKED : BST_UNCHECKED);
-    child(0, L"STATIC", L"音量 (0–100)", 0, kWorkspaceVolumeLabel, 170, 70, 275, 25);
-    child(WS_EX_CLIENTEDGE, L"EDIT", std::to_wstring(editor->ui ? static_cast<int>(editor->ui->volume() * 100.0f + 0.5f) : 100).c_str(),
-      WS_TABSTOP | ES_NUMBER, kWorkspaceVolume, 584, 64, 100, 28);
-    child(0, L"STATIC", L"通过播放器的「分析结果」查看并逐条复查自动检测候选。",
-      0, kWorkspaceDetection, 170, 68, 620, 52);
+    const auto scale = static_cast<int>(render.renderScale * 100.0f + 0.5f);
+    child(0, L"STATIC", uiText(UiTextId::RenderScale), 0, kWorkspaceScaleLabel, 170, 145, 300, 26);
+    slider(kWorkspaceScaleSlider, 137, 50, scale);
+    child(0, L"EDIT", std::to_wstring(scale).c_str(), WS_BORDER | WS_TABSTOP | ES_NUMBER,
+      kWorkspaceScale, 691, 140, 49, 25);
+    child(0, L"BUTTON", uiText(UiTextId::Save), WS_TABSTOP | BS_OWNERDRAW, kWorkspaceReset, 748, 140, 52, 25);
+    toggle(kWorkspaceVsync, UiTextId::Vsync, 177, render.vsync);
+    toggle(kWorkspaceKills, UiTextId::FilteredTimeline, 94, render.workspaceFollowOnlyKills);
+    toggle(kWorkspaceDamage, UiTextId::DamageNumbers, 94, render.showDamageNumbers);
+    toggle(kWorkspaceTrails, UiTextId::ProjectileTrails, 134, render.projectileTrajectory);
+    toggle(kWorkspaceBullets, UiTextId::BulletTrails, 174, render.bulletTracer);
+    const int volume = editor->ui ? static_cast<int>(editor->ui->volume() * 100.0f + 0.5f) : 100;
+    child(0, L"STATIC", uiText(UiTextId::VolumeSetting), 0, kWorkspaceVolumeLabel, 170, 103, 325, 25);
+    slider(kWorkspaceVolumeSlider, 95, 0, volume);
+    child(0, L"EDIT", std::to_wstring(volume).c_str(),
+      WS_BORDER | WS_TABSTOP | ES_NUMBER, kWorkspaceVolume, 691, 98, 109, 25);
+    child(0, L"STATIC", uiText(UiTextId::HitFeedbackVolume), 0, kHitFeedbackVolumeLabel, 170, 145, 325, 25);
+    slider(kHitFeedbackVolumeSlider, 137, 0, static_cast<int>(hitFeedbackVolumePreference()));
+    child(WS_EX_CLIENTEDGE, L"EDIT", std::to_wstring(hitFeedbackVolumePreference()).c_str(),
+      WS_TABSTOP | ES_NUMBER, kHitFeedbackVolume, 691, 140, 109, 25);
+    child(0, L"STATIC", uiText(UiTextId::DetectionHelp),
+      0, kWorkspaceDetection, 170, 101, 620, 52);
     const auto path = context ? context->persistent->tfRoot.wstring() : std::wstring{};
-    child(0, L"STATIC", (L"TF2 目录\n" + path + L"\n\n配置文件\n" + settingsPath().wstring()).c_str(),
-      0, kWorkspacePath, 170, 68, 620, 190);
-    child(0, L"STATIC", L"操作", 0, kWorkspaceShortcutLabel, 170, 70, 120, 22);
-    child(0, L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
-      kShortcutActions, 455, 64, 345, 285);
-    child(0, L"STATIC", L"快捷键", 0, kWorkspaceChordLabel, 170, 126, 125, 22);
+    child(0, L"STATIC", (uiText(UiTextId::TfFolderHeading) + path + uiText(UiTextId::SettingsFileHeading) + settingsPath().wstring()).c_str(),
+      0, kWorkspacePath, 170, 101, 620, 190);
+    child(0, L"STATIC", uiText(UiTextId::Action), 0, kWorkspaceShortcutLabel, 170, 96, 250, 22);
+    const HWND shortcuts = child(0, L"LISTBOX", L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT,
+      kShortcutActions, 170, 120, 630, 337);
+    if (shortcuts) SetWindowSubclass(shortcuts, shortcutListProc, 1, 0);
+    SendDlgItemMessageW(dialog, kShortcutActions, LB_SETITEMHEIGHT, 0, px(29));
+    child(0, L"STATIC", uiText(UiTextId::Shortcuts), 0, kWorkspaceChordLabel, 651, 96, 125, 22);
     child(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL,
-      kShortcutChord, 455, 120, 345, 28);
+      kShortcutChord, 455, 467, 225, 28);
     child(0, L"STATIC", L"", 0, kShortcutStatus, 16, 529, 650, 26);
-    child(0, L"BUTTON", L"全屏左下角小地图", WS_TABSTOP | BS_AUTOCHECKBOX,
-      kFullscreenMinimap, 170, 200, 400, 28);
-    CheckDlgButton(dialog, kFullscreenMinimap, fullscreenMinimapPreference() ? BST_CHECKED : BST_UNCHECKED);
-    child(0, L"BUTTON", L"保存", WS_TABSTOP | BS_OWNERDRAW, kShortcutApply, 700, 165, 100, 28);
-    for (const auto& action : editor->actions) {
-      SendDlgItemMessageW(dialog, kShortcutActions, CB_ADDSTRING, 0,
-        reinterpret_cast<LPARAM>(action.label.c_str()));
-    }
-    SendDlgItemMessageW(dialog, kShortcutActions, CB_SETCURSEL, 0, 0);
+    toggle(kFullscreenMinimap, UiTextId::FullscreenMinimap, 214, fullscreenMinimapPreference());
+    child(0, L"STATIC", uiText(UiTextId::LanguageLabel), 0, kWorkspaceLanguageLabel, 170, 264, 360, 28);
+    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceLanguage, 584, 258, 216, 116);
+    SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::LanguageChinese)));
+    SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"English"));
+    SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_SETCURSEL, uiEnglish() ? 1 : 0, 0);
+    child(0, L"BUTTON", uiText(UiTextId::Save), WS_TABSTOP | BS_OWNERDRAW, kShortcutApply, 700, 467, 100, 28);
+    populateShortcuts(0);
     SendDlgItemMessageW(dialog, kShortcutChord, EM_SETLIMITTEXT, 40, 0);
     refresh();
     showPage();
@@ -801,19 +897,18 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     const HDC dc = BeginPaint(dialog, &paint);
     RECT client{};
     GetClientRect(dialog, &client);
-    const UINT dpi = GetDpiForWindow(dialog);
-    const auto px = [dpi](int dip) { return MulDiv(dip, dpi, 96); };
-    const auto fill = [&](RECT rect, COLORREF color) {
-      const HBRUSH brush = CreateSolidBrush(color);
-      FillRect(dc, &rect, brush);
-      DeleteObject(brush);
-    };
-    fill(client, RGB(39, 35, 32));
-    fill(RECT{0, 0, client.right, px(44)}, RGB(50, 45, 41));
-    fill(RECT{0, px(45), px(150), px(520)}, RGB(50, 45, 41));
-    fill(RECT{0, px(44), client.right, px(45)}, RGB(79, 68, 60));
-    fill(RECT{px(150), px(44), px(151), px(520)}, RGB(79, 68, 60));
-    fill(RECT{0, px(520), client.right, px(521)}, RGB(79, 68, 60));
+    paintSettingsRect(dc, client, kSettingsBackground);
+    paintSettingsRect(dc, RECT{0, 0, client.right, px(44)}, kSettingsPanel);
+    paintSettingsRect(dc, RECT{0, px(45), px(150), px(520)}, kSettingsPanel);
+    paintSettingsRect(dc, RECT{0, px(520), client.right, client.bottom}, kSettingsPanel);
+    paintSettingsRect(dc, RECT{0, px(44), client.right, px(45)}, kSettingsLine);
+    paintSettingsRect(dc, RECT{px(150), px(44), px(151), px(520)}, kSettingsLine);
+    paintSettingsRect(dc, RECT{0, px(520), client.right, px(521)}, kSettingsLine);
+    paintSettingsRect(dc, RECT{px(169), px(86), px(801), px(87)}, kSettingsLine);
+    if (editor->page == 0 || editor->page == 3) {
+      paintSettingsRect(dc, RECT{px(169), px(134), px(801), px(135)}, kSettingsLine);
+      paintSettingsRect(dc, RECT{px(169), px(176), px(801), px(177)}, kSettingsLine);
+    }
     EndPaint(dialog, &paint);
     return 0;
   }
@@ -822,38 +917,164 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
   case WM_CTLCOLOREDIT:
   case WM_CTLCOLORLISTBOX: {
     const auto dc = reinterpret_cast<HDC>(wp);
-    static const HBRUSH background = CreateSolidBrush(RGB(39, 35, 32));
-    SetTextColor(dc, RGB(242, 229, 208));
-    SetBkColor(dc, RGB(39, 35, 32));
+    static const HBRUSH background = CreateSolidBrush(kSettingsBackground);
+    static const HBRUSH panel = CreateSolidBrush(kSettingsPanel);
+    const int id = GetDlgCtrlID(reinterpret_cast<HWND>(lp));
+    const bool panelText = id == kWorkspaceHeading || id == kShortcutStatus;
+    SetTextColor(dc, id == kWorkspaceSection || id == kWorkspaceShortcutLabel ||
+      id == kWorkspaceChordLabel ? kSettingsMuted : kSettingsText);
+    SetBkColor(dc, panelText ? kSettingsPanel : kSettingsBackground);
     if (message == WM_CTLCOLORSTATIC || message == WM_CTLCOLORBTN) SetBkMode(dc, TRANSPARENT);
-    return reinterpret_cast<LRESULT>(background);
+    return reinterpret_cast<LRESULT>(panelText ? panel : background);
+  }
+  case WM_NOTIFY: {
+    const auto* hdr = reinterpret_cast<const NMHDR*>(lp);
+    const auto id = hdr->idFrom;
+    if (hdr->code != NM_CUSTOMDRAW || (id != kWorkspaceScaleSlider
+        && id != kWorkspaceVolumeSlider && id != kHitFeedbackVolumeSlider)) break;
+    const auto* draw = reinterpret_cast<const NMCUSTOMDRAW*>(lp);
+    if (draw->dwDrawStage != CDDS_PREPAINT) break;
+    RECT bounds{}, thumb{};
+    GetClientRect(hdr->hwndFrom, &bounds);
+    SendMessageW(hdr->hwndFrom, TBM_GETTHUMBRECT, 0, reinterpret_cast<LPARAM>(&thumb));
+    paintSettingsRect(draw->hdc, bounds, kSettingsBackground);
+    const LONG mid = (bounds.top + bounds.bottom) / 2;
+    const LONG position = (thumb.left + thumb.right) / 2;
+    paintSettingsRect(draw->hdc, RECT{px(6), mid - px(2), bounds.right - px(6), mid + px(2)}, kSettingsLine);
+    paintSettingsRect(draw->hdc, RECT{px(6), mid - px(2), position, mid + px(2)}, kSettingsAccent);
+    paintSettingsRect(draw->hdc, RECT{position - px(5), mid - px(7), position + px(5), mid + px(7)}, kSettingsText);
+    if (GetFocus() == hdr->hwndFrom) DrawFocusRect(draw->hdc, &bounds);
+    return CDRF_SKIPDEFAULT;
+  }
+  case WM_HSCROLL: {
+    if (!lp) break;
+    const auto slider = reinterpret_cast<HWND>(lp);
+    const int sliderId = GetDlgCtrlID(slider);
+    const int editId = sliderId == kWorkspaceScaleSlider ? kWorkspaceScale
+      : sliderId == kWorkspaceVolumeSlider ? kWorkspaceVolume
+      : sliderId == kHitFeedbackVolumeSlider ? kHitFeedbackVolume : 0;
+    if (!editId) break;
+    const UINT value = static_cast<UINT>(SendMessageW(slider, TBM_GETPOS, 0, 0));
+    SetDlgItemInt(dialog, editId, value, FALSE);
+    if (LOWORD(wp) == TB_ENDTRACK || LOWORD(wp) == TB_THUMBPOSITION) {
+      const WPARAM command = editId == kWorkspaceScale
+        ? MAKEWPARAM(kWorkspaceReset, BN_CLICKED) : MAKEWPARAM(editId, EN_KILLFOCUS);
+      SendMessageW(dialog, WM_COMMAND, command, 0);
+    }
+    return 0;
   }
   case WM_DRAWITEM: {
     const auto& item = *reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
+    if (item.CtlID == kShortcutActions && item.itemID < editor->actions.size()) {
+      const auto& action = editor->actions[item.itemID];
+      const auto formatted = formatChord(action.table->actionKey(action.id));
+      const std::wstring chord(formatted.begin(), formatted.end());
+      const bool selected = (item.itemState & ODS_SELECTED) != 0;
+      RECT row = item.rcItem;
+      paintSettingsRect(item.hDC, row, selected ? kSettingsHighlight : kSettingsBackground);
+      paintSettingsRect(item.hDC, RECT{row.left, row.bottom - px(1), row.right, row.bottom}, kSettingsLine);
+      RECT key{row.right - px(151), row.top + px(3), row.right - px(8), row.bottom - px(3)};
+      paintSettingsRect(item.hDC, key, selected ? kSettingsAccent : kSettingsLine);
+      InflateRect(&key, -px(1), -px(1));
+      paintSettingsRect(item.hDC, key, kSettingsPanel);
+      row.left += px(8);
+      row.right = key.left - px(8);
+      SetBkMode(item.hDC, TRANSPARENT);
+      SetTextColor(item.hDC, kSettingsText);
+      DrawTextW(item.hDC, action.label.c_str(), -1, &row,
+        DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+      SetTextColor(item.hDC, chord.empty() ? kSettingsMuted : kSettingsText);
+      DrawTextW(item.hDC, chord.empty() ? L"—" : chord.c_str(), -1, &key,
+        DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+      if (item.itemState & ODS_FOCUS) DrawFocusRect(item.hDC, &item.rcItem);
+      return TRUE;
+    }
     if (item.CtlType != ODT_BUTTON) break;
+    const int id = static_cast<int>(item.CtlID);
+    const auto toggleIndex = workspaceToggleIndex(id);
+    const bool toggle = toggleIndex < kWorkspaceToggles.size();
     const bool pageButton = item.CtlID >= kWorkspacePage && item.CtlID < kWorkspacePage + std::size(kPageNames);
     const bool active = pageButton && static_cast<int>(item.CtlID) == kWorkspacePage + editor->page;
-    const HBRUSH background = CreateSolidBrush(active ? RGB(39, 35, 32) : RGB(61, 52, 46));
-    FillRect(item.hDC, &item.rcItem, background);
-    DeleteObject(background);
+    paintSettingsRect(item.hDC, item.rcItem, (item.itemState & ODS_SELECTED) ? kSettingsHighlight
+      : active || toggle ? kSettingsBackground : kSettingsPanel);
     if (active) {
       RECT accent = item.rcItem;
-      accent.right = accent.left + MulDiv(3, GetDpiForWindow(dialog), 96);
-      const HBRUSH orange = CreateSolidBrush(RGB(201, 109, 56));
-      FillRect(item.hDC, &accent, orange);
-      DeleteObject(orange);
+      accent.right = accent.left + px(3);
+      paintSettingsRect(item.hDC, accent, kSettingsAccent);
+    }
+    if (toggle) {
+      const auto& bounds = item.rcItem;
+      const bool checked = editor->toggleValues[toggleIndex];
+      paintSettingsRect(item.hDC, RECT{bounds.left, bounds.bottom - px(1), bounds.right, bounds.bottom}, kSettingsLine);
+      RECT track{bounds.right - px(42), bounds.top + px(9), bounds.right, bounds.top + px(31)};
+      paintSettingsRect(item.hDC, track, checked ? kSettingsAccent : kSettingsLine);
+      if (!checked) {
+        InflateRect(&track, -px(1), -px(1));
+        paintSettingsRect(item.hDC, track, kSettingsPanel);
+        InflateRect(&track, px(1), px(1));
+      }
+      const LONG left = track.left + px(checked ? 24 : 4);
+      paintSettingsRect(item.hDC, RECT{left, track.top + px(4), left + px(14), track.bottom - px(4)},
+        checked ? kSettingsText : kSettingsMuted);
     }
     RECT textRect = item.rcItem;
-    textRect.left += pageButton ? MulDiv(16, GetDpiForWindow(dialog), 96) : 0;
+    textRect.left += pageButton ? px(16) : 0;
+    if (toggle) textRect.right -= px(54);
     wchar_t caption[96]{};
     GetWindowTextW(item.hwndItem, caption, static_cast<int>(std::size(caption)));
     SetBkMode(item.hDC, TRANSPARENT);
-    SetTextColor(item.hDC, RGB(242, 229, 208));
-    DrawTextW(item.hDC, caption, -1, &textRect, DT_SINGLELINE | DT_VCENTER | (pageButton ? DT_LEFT : DT_CENTER));
+    SetTextColor(item.hDC, pageButton && !active ? kSettingsMuted : kSettingsText);
+    DrawTextW(item.hDC, caption, -1, &textRect, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS
+      | DT_NOPREFIX | (pageButton || toggle ? DT_LEFT : DT_CENTER));
     if (item.itemState & ODS_FOCUS) DrawFocusRect(item.hDC, &item.rcItem);
     return TRUE;
   }
   case WM_COMMAND:
+    if (LOWORD(wp) == kWorkspaceLanguage && HIWORD(wp) == CBN_SELCHANGE) {
+      const bool english = SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_GETCURSEL, 0, 0) == 1;
+      if (english == uiEnglish()) return 0;
+      if (!saveUiEnglish(english)) {
+        SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_SETCURSEL, uiEnglish() ? 1 : 0, 0);
+        SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::LanguageSaveFailed));
+        return 0;
+      }
+      const std::pair<int, UiTextId> captions[] = {
+        {kWorkspaceHeading, UiTextId::ToolSettings}, {kWorkspaceQualityLabel, UiTextId::Quality},
+        {kWorkspaceScaleLabel, UiTextId::RenderScale}, {kWorkspaceReset, UiTextId::Save},
+        {kWorkspaceVsync, UiTextId::Vsync}, {kWorkspaceKills, UiTextId::FilteredTimeline},
+        {kWorkspaceDamage, UiTextId::DamageNumbers}, {kWorkspaceTrails, UiTextId::ProjectileTrails},
+        {kWorkspaceBullets, UiTextId::BulletTrails}, {kWorkspaceVolumeLabel, UiTextId::VolumeSetting},
+        {kHitFeedbackVolumeLabel, UiTextId::HitFeedbackVolume},
+        {kWorkspaceDetection, UiTextId::DetectionHelp}, {kWorkspaceShortcutLabel, UiTextId::Action},
+        {kWorkspaceChordLabel, UiTextId::Shortcuts}, {kFullscreenMinimap, UiTextId::FullscreenMinimap},
+        {kShortcutApply, UiTextId::Save}, {kWorkspaceLanguageLabel, UiTextId::LanguageLabel},
+      };
+      for (const auto& [id, label] : captions) SetDlgItemTextW(dialog, id, uiText(label));
+      for (int i = 0; i < static_cast<int>(std::size(kPageNames)); ++i)
+        SetDlgItemTextW(dialog, kWorkspacePage + i, uiText(kPageNames[i]));
+      SetWindowTextW(dialog, uiText(UiTextId::ToolSettings));
+      SendDlgItemMessageW(dialog, kWorkspaceSearch, EM_SETCUEBANNER, TRUE,
+        reinterpret_cast<LPARAM>(uiText(UiTextId::SearchSettings)));
+      const auto* context = boundSettingsPanelContext();
+      const auto path = context ? context->persistent->tfRoot.wstring() : std::wstring{};
+      SetDlgItemTextW(dialog, kWorkspacePath, (uiText(UiTextId::TfFolderHeading) + path
+        + uiText(UiTextId::SettingsFileHeading) + settingsPath().wstring()).c_str());
+      const LRESULT quality = SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_GETCURSEL, 0, 0);
+      SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_RESETCONTENT, 0, 0);
+      for (const auto label : {UiTextId::DefaultQuality, UiTextId::LowQuality})
+        SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(label)));
+      SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_SETCURSEL, quality, 0);
+      const LRESULT action = SendDlgItemMessageW(dialog, kShortcutActions, LB_GETCURSEL, 0, 0);
+      for (auto& item : editor->actions) {
+        item.label = shortcutLabel(item.id);
+      }
+      populateShortcuts(action);
+      showPage();
+      SetDlgItemTextW(dialog, kShortcutStatus, L"");
+      RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+      RedrawWindow(GetWindow(dialog, GW_OWNER), nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+      return 0;
+    }
     if (LOWORD(wp) >= kWorkspacePage && LOWORD(wp) < kWorkspacePage + std::size(kPageNames)) {
       editor->page = LOWORD(wp) - kWorkspacePage;
       showPage();
@@ -863,12 +1084,23 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       wchar_t query[80]{};
       GetDlgItemTextW(dialog, kWorkspaceSearch, query, static_cast<int>(std::size(query)));
       if (query[0] == 0) return 0;
-      constexpr const wchar_t* terms[] = {L"画面 画质 分辨率 缩放 垂直同步", L"播放 倍速 跟随 击杀",
-        L"显示 伤害 子弹 轨迹 飞行物 小地图", L"声音 音量", L"快捷键 按键 A S D",
-        L"异常 检测", L"路径 缓存 目录"};
+      const wchar_t* terms[] = {uiText(UiTextId::GraphicsSearch), uiText(UiTextId::PlaybackSearch),
+        uiText(UiTextId::DisplaySearch), uiText(UiTextId::SoundSearch), uiText(UiTextId::ShortcutsSearch),
+        uiText(UiTextId::DetectionSearch), uiText(UiTextId::PathsSearch)};
       for (int i = 0; i < static_cast<int>(std::size(terms)); ++i) {
         if (std::wcsstr(terms[i], query)) { editor->page = i; showPage(); break; }
       }
+      return 0;
+    }
+    if (LOWORD(wp) == kHitFeedbackVolume && HIWORD(wp) == EN_KILLFOCUS) {
+      BOOL valid = FALSE;
+      const UINT percent = (std::min)(GetDlgItemInt(dialog, kHitFeedbackVolume, &valid, FALSE), 100u);
+      if (valid && WritePrivateProfileStringW(L"audio", L"hitFeedbackVolume",
+          std::to_wstring(percent).c_str(), settingsPath().c_str())) {
+        hitFeedbackVolumePreference() = percent;
+      }
+      SetDlgItemInt(dialog, kHitFeedbackVolume, hitFeedbackVolumePreference(), FALSE);
+      SendDlgItemMessageW(dialog, kHitFeedbackVolumeSlider, TBM_SETPOS, TRUE, hitFeedbackVolumePreference());
       return 0;
     }
     if (LOWORD(wp) == kWorkspaceVolume && HIWORD(wp) == EN_KILLFOCUS && editor->ui) {
@@ -877,6 +1109,8 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       if (valid) editor->ui->setVolume((std::min)(volume, 100u) / 100.0f);
       SetDlgItemInt(dialog, kWorkspaceVolume,
         static_cast<UINT>(editor->ui->volume() * 100.0f + 0.5f), FALSE);
+      SendDlgItemMessageW(dialog, kWorkspaceVolumeSlider, TBM_SETPOS, TRUE,
+        static_cast<int>(editor->ui->volume() * 100.0f + 0.5f));
       return 0;
     }
     if (const int id = LOWORD(wp);
@@ -887,7 +1121,8 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       if (auto* context = boundSettingsPanelContext()) {
         auto updated = *context->persistent;
         auto render = editor->renderer ? editor->renderer->settings() : updated.render;
-        const bool checked = IsDlgButtonChecked(dialog, id) == BST_CHECKED;
+        const auto toggleIndex = workspaceToggleIndex(id);
+        const bool checked = toggleIndex < kWorkspaceToggles.size() && !editor->toggleValues[toggleIndex];
         if (id == kWorkspaceQuality) {
           const bool low = SendDlgItemMessageW(dialog, id, CB_GETCURSEL, 0, 0) == 1;
           render.preset = low ? QualityPreset::LowMemory : QualityPreset::Performance;
@@ -917,34 +1152,47 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         if (saveSettings(updated)) {
           *context->persistent = std::move(updated);
           if (editor->renderer) editor->renderer->setSettings(render);
-          if (id == kWorkspaceBullets && context->bindings.bulletTracer) *context->bindings.bulletTracer = checked;
-          SetDlgItemTextW(dialog, kShortcutStatus, L"已保存");
-        } else {
-          SetDlgItemTextW(dialog, kShortcutStatus, L"无法保存设置");
+        if (toggleIndex < kWorkspaceToggles.size()) {
+          editor->toggleValues[toggleIndex] = checked;
+          InvalidateRect(GetDlgItem(dialog, id), nullptr, FALSE);
         }
+          if (id == kWorkspaceBullets && context->bindings.bulletTracer) *context->bindings.bulletTracer = checked;
+          SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::SettingsSaved));
+        } else {
+          SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::SettingsSaveFailed));
+        }
+      const auto savedScale = static_cast<UINT>(context->persistent->render.renderScale * 100.0f + 0.5f);
+      if (id == kWorkspaceQuality || id == kWorkspaceReset) {
+        SetDlgItemInt(dialog, kWorkspaceScale, savedScale, FALSE);
+        SendDlgItemMessageW(dialog, kWorkspaceScaleSlider, TBM_SETPOS, TRUE, savedScale);
+        SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_SETCURSEL,
+          context->persistent->render.preset == QualityPreset::LowMemory, 0);
+      }
       }
       return 0;
     }
     if (LOWORD(wp) == IDCANCEL) { DestroyWindow(dialog); return 0; }
     if (LOWORD(wp) == kFullscreenMinimap && HIWORD(wp) == BN_CLICKED) {
-      const bool enabled = IsDlgButtonChecked(dialog, kFullscreenMinimap) == BST_CHECKED;
+      const auto toggleIndex = workspaceToggleIndex(kFullscreenMinimap);
+      const bool enabled = !editor->toggleValues[toggleIndex];
       const auto path = settingsPath();
       if (WritePrivateProfileStringW(L"display", L"fullscreenMinimap", enabled ? L"1" : L"0",
           path.c_str())) {
         fullscreenMinimapPreference() = enabled;
+        editor->toggleValues[toggleIndex] = enabled;
+        InvalidateRect(GetDlgItem(dialog, kFullscreenMinimap), nullptr, FALSE);
       } else {
-        CheckDlgButton(dialog, kFullscreenMinimap,
-          fullscreenMinimapPreference() ? BST_CHECKED : BST_UNCHECKED);
-        SetDlgItemTextW(dialog, kShortcutStatus, L"无法写入小地图设置");
+        SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::MinimapSaveFailed));
       }
       return 0;
     }
-    if (LOWORD(wp) == kShortcutActions && HIWORD(wp) == CBN_SELCHANGE) {
+    if (LOWORD(wp) == kShortcutActions && (HIWORD(wp) == LBN_SELCHANGE || HIWORD(wp) == LBN_DBLCLK)) {
       refresh();
+      if (HIWORD(wp) == LBN_DBLCLK) SetFocus(GetDlgItem(dialog, kShortcutChord));
       return 0;
     }
     if (LOWORD(wp) == kShortcutApply) {
-      const LRESULT index = SendDlgItemMessageW(dialog, kShortcutActions, CB_GETCURSEL, 0, 0);
+      const LRESULT index = SendDlgItemMessageW(dialog, kShortcutActions, LB_GETCURSEL, 0, 0);
       if (index < 0 || static_cast<std::size_t>(index) >= editor->actions.size()) return 0;
       const auto& action = editor->actions[static_cast<std::size_t>(index)];
       wchar_t input[41]{};
@@ -957,7 +1205,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       }
       const auto chord = parseChord(value);
       if (!ascii || (!value.empty() && !chord.bound())) {
-        SetDlgItemTextW(dialog, kShortcutStatus, L"无法识别这个快捷键");
+        SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::ShortcutUnknown));
         return 0;
       }
       const bool unchanged = action.table->actionKey(action.id) == chord;
@@ -967,31 +1215,36 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
           || (chord.ctrl && !chord.alt && !chord.shift
             && (chord.vk == VK_OEM_COMMA || chord.vk == 'O'));
         if (hardReserved) {
-          SetDlgItemTextW(dialog, kShortcutStatus, L"这是软件保留的快捷键");
+          SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::ShortcutReserved));
           return 0;
         }
         for (const auto& other : editor->actions) {
           if (&other != &action && other.table->actionKey(other.id) == chord) {
-            SetDlgItemTextW(dialog, kShortcutStatus, (L"快捷键已用于 " + other.label).c_str());
+            SetDlgItemTextW(dialog, kShortcutStatus, (uiText(UiTextId::ShortcutUsedBy) + other.label).c_str());
             return 0;
           }
         }
       }
       auto updated = *action.table;
       if (!unchanged && !updated.set(action.id, chord)) {
-        SetDlgItemTextW(dialog, kShortcutStatus, L"快捷键已占用");
+        SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::ShortcutOccupied));
         return 0;
       }
       if (!updated.saveToSettings(settingsPath())) {
-        SetDlgItemTextW(dialog, kShortcutStatus, L"无法写入快捷键设置");
+        SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::ShortcutSaveFailed));
         return 0;
       }
       *action.table = std::move(updated);
+      populateShortcuts(index);
       refresh();
-      SetDlgItemTextW(dialog, kShortcutStatus, L"快捷键已保存");
+      SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::ShortcutSaved));
       return 0;
     }
     break;
+  case WM_DESTROY:
+    if (editor->font) DeleteObject(editor->font);
+    editor->font = nullptr;
+    return 0;
   case WM_CLOSE:
     DestroyWindow(dialog);
     return 0;
@@ -1003,6 +1256,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
 } // namespace
 
 bool fullscreenMinimapEnabled() { return fullscreenMinimapPreference(); }
+unsigned hitFeedbackVolume() { return hitFeedbackVolumePreference(); }
 
 bool openShortcutSettings(HWND owner, KeyBindTable& display, KeyBindTable& camera,
                           Renderer* renderer, NativeUiController* ui) {
@@ -1031,7 +1285,7 @@ bool openShortcutSettings(HWND owner, KeyBindTable& display, KeyBindTable& camer
   GetWindowRect(owner, &parent);
   const int width = bounds.right - bounds.left;
   const int height = bounds.bottom - bounds.top;
-  const HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME, className, L"设置", style,
+  const HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME, className, uiText(UiTextId::ToolSettings), style,
     parent.left + (parent.right - parent.left - width) / 2,
     parent.top + (parent.bottom - parent.top - height) / 2, width, height,
     owner, nullptr, instance, &editor);
@@ -1053,7 +1307,7 @@ bool openShortcutSettings(HWND owner, KeyBindTable& display, KeyBindTable& camer
           && (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)) {
         const auto vk = static_cast<unsigned>(msg.wParam);
         if (vk == VK_ESCAPE) {
-          SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(kShortcutActions, CBN_SELCHANGE), 0);
+          SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(kShortcutActions, LBN_SELCHANGE), 0);
           SetFocus(GetDlgItem(dialog, kShortcutActions));
           continue;
         }

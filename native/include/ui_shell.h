@@ -256,7 +256,6 @@ struct UiShellKillfeedEntry {
 
 enum class UiShellFullscreenHitKind {
   None = 0,
-  Track,
   PlayPause,
   StepBack,
   StepForward,
@@ -280,10 +279,6 @@ struct UiShellFullscreenBarLayout {
   int barY = 0;
   int barW = 0;
   int barH = 0;
-  int trackX = 0;
-  int trackY = 0;
-  int trackW = 0;
-  int trackH = 0;
   std::vector<UiShellFullscreenBarButton> buttons;
 };
 

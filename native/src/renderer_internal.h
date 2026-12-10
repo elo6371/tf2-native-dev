@@ -153,7 +153,7 @@ struct EntityModelInstanceGpu {
   // with the other's bones.
   std::uint32_t boneOffset = 0;
   std::uint32_t skinEnabled = 0;
-  std::uint32_t padding[2] = {0, 0};
+  std::uint32_t padding[2] = {};
 };
 static_assert(sizeof(EntityModelGpuVertex) == 48, "entity mesh vertex stride");
 static_assert(offsetof(EntityModelGpuVertex, nx) == 12, "entity mesh normal offset");

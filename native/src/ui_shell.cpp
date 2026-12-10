@@ -1296,11 +1296,6 @@ UiShellFullscreenBarLayout layoutUiShellFullscreenBar(int clientW, int clientH) 
   layout.barY = clientH - static_cast<int>(std::lround(166.0 * scale));
   layout.barW = barW;
   layout.barH = barH;
-  layout.trackX = (std::min)(clientW / 3, static_cast<int>(std::lround(148.0 * scale)));
-  layout.trackH = (std::max)(14, static_cast<int>(std::lround(24.0 * scale)));
-  layout.trackY = clientH - layout.trackH;
-  layout.trackW = clientW - layout.trackX - pad;
-
   const int btnY = layout.barY + pad;
   const int btnH = barH - 2 * pad;
   const int gap = (std::max)(3, barW / 120);
@@ -1337,17 +1332,7 @@ UiShellFullscreenHit hitTestUiShellFullscreenBar(
     }
   }
 
-  constexpr int kTrackPadY = 6;
-  if (layout.trackW > 0 && x >= layout.trackX && x <= (layout.trackX + layout.trackW)
-      && y >= (layout.trackY - kTrackPadY) && y <= (layout.trackY + layout.trackH + kTrackPadY)) {
-    const double frac = (std::clamp)(
-      static_cast<double>(x - layout.trackX) / static_cast<double>(layout.trackW), 0.0, 1.0);
-    hit.kind = UiShellFullscreenHitKind::Track;
-    hit.scrubTick = totalPlaybackTicks > 0
-      ? static_cast<std::int32_t>(std::lround(frac * static_cast<double>(totalPlaybackTicks)))
-      : 0;
-    return hit;
-  }
+  (void)totalPlaybackTicks;
   return hit;
 }
 
@@ -1567,46 +1552,16 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
 
   if (draw.barLayout.valid) {
     const auto& bar = draw.barLayout;
-    constexpr float a = 1.0f;
-    pushOverlayRect(draw.shapes, 0, static_cast<float>(bar.trackY),
-      static_cast<float>(input.clientW), static_cast<float>(bar.trackH),
-      0.10f, 0.09f, 0.08f, 0.92f);
-    pushOverlayText(draw.shapes, 10.0f, static_cast<float>(bar.trackY) + 2.0f,
-      static_cast<float>(bar.trackH) - 4.0f, input.killCountLabel,
-      0.95f, 0.90f, 0.82f, a, UiShellOverlayAlign::Left,
-      static_cast<float>(bar.trackX) - 14.0f, UiShellOverlayFont::UiSemiBold);
-    // Track background + progress fill.
-    pushOverlayRect(draw.shapes, static_cast<float>(bar.trackX), static_cast<float>(bar.trackY),
-      static_cast<float>(bar.trackW), static_cast<float>(bar.trackH), 0.16f, 0.18f, 0.22f, 0.92f * a);
-    const double progress = input.totalPlaybackTicks > 0
-      ? (std::clamp)(static_cast<double>(input.playbackTick)
-          / static_cast<double>(input.totalPlaybackTicks), 0.0, 1.0)
-      : 0.0;
-    const float fillW = static_cast<float>(std::lround(progress * static_cast<double>(bar.trackW)));
-    pushOverlayRect(draw.shapes, static_cast<float>(bar.trackX), static_cast<float>(bar.trackY),
-      fillW, static_cast<float>(bar.trackH), 0.30f, 0.62f, 0.96f, 0.95f * a);
-
-    // S4 timeline markers along the fullscreen scrub track.
-    if (input.markers && bar.trackW > 0) {
-      const int right = bar.trackX + bar.trackW;
-      for (const auto& mark : input.markers->marks) {
-        if (mark.kind != UiShellTimelineMarkKind::Kill) continue;
-        const int mx = computeUiShellMarkerX(mark.playbackTick, input.markers->totalPlaybackTicks,
-          bar.trackX, right);
-        float mr = 0.85f, mg = 0.85f, mb = 0.80f;
-        teamRgb(mark.team, mr, mg, mb);
-        const float mw = 2.0f;
-        pushOverlayRect(draw.shapes, static_cast<float>(mx) - mw * 0.5f,
-          static_cast<float>(bar.trackY) - 2.0f, mw, static_cast<float>(bar.trackH) + 4.0f,
-          mr, mg, mb, 0.92f * a);
-      }
-    }
-
-    // Playhead thumb.
-    const float thumbX = static_cast<float>(bar.trackX) + fillW;
-    pushOverlayRect(draw.shapes, thumbX - 2.0f, static_cast<float>(bar.trackY) - 3.0f,
-      4.0f, static_cast<float>(bar.trackH) + 6.0f, 0.98f, 0.98f, 0.98f, a);
-
+    pushOverlayText(draw.shapes, static_cast<float>(bar.barX),
+      static_cast<float>(bar.barY) - 19.0f * static_cast<float>(scale),
+      15.0f * static_cast<float>(scale), input.killCountLabel,
+      0.95f, 0.90f, 0.82f, 1.0f, UiShellOverlayAlign::Left,
+      static_cast<float>(bar.barW), UiShellOverlayFont::UiSemiBold);
+    pushOverlayText(draw.shapes, static_cast<float>(bar.barX),
+      static_cast<float>(bar.barY) - 38.0f * static_cast<float>(scale),
+      14.0f * static_cast<float>(scale), uiTextUtf8(UiTextId::FullscreenFreeLookHint),
+      0.88f, 0.92f, 0.98f, 0.9f, UiShellOverlayAlign::Left,
+      static_cast<float>(bar.barW), UiShellOverlayFont::UiSemiBold);
   }
 
   // 4. Bottom fullscreen D3D playback bar (auto-fades after 2s idle).
@@ -1653,7 +1608,7 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
         formatTimeMmSs(curSec).c_str(), formatTimeMmSs(totSec).c_str(),
         input.speed);
       const float infoY = bar.buttons.empty()
-        ? static_cast<float>(bar.trackY + bar.trackH + 10)
+        ? static_cast<float>(bar.barY + bar.barH + 10)
         : static_cast<float>(bar.buttons.front().y)
           + (static_cast<float>(bar.buttons.front().h) - btnFont) * 0.5f;
       pushOverlayText(draw.shapes, static_cast<float>(statusLeftX), infoY, btnFont,

@@ -242,6 +242,9 @@ inline int g_cliModelLightwarpRejected = 0;
 inline bool g_cliWorldLightsBspGiven = false;
 inline bool g_cliWorldLightsBspRequested = false;
 inline int g_cliWorldLightsBspRejected = 0;
+inline bool g_cliModelWorldLightsGiven = false;
+inline bool g_cliModelWorldLightsRequested = false;
+inline int g_cliModelWorldLightsRejected = 0;
 // LT-4 (ambient cube smoothing / dark boost, task-37): the --ambient-smooth and
 // --ambient-boost switches' state. Same split and the same reason as the LT-3
 // block above -- the handler only records the request, because `--quality` may
@@ -889,6 +892,20 @@ inline const FlagSpec kFeatureFlagTable[] = {
       g_cliWorldLightsBspRequested = false;
     } else {
       ++g_cliWorldLightsBspRejected;
+    }
+    return true;
+  }},
+  {L"--model-worldlights", FlagArity::One, [](CliParseEnv&, LPWSTR* arguments, int argumentCount, int& i) {
+    if (i + 1 >= argumentCount) return false;
+    const std::wstring value = arguments[++i];
+    if (value == L"on") {
+      g_cliModelWorldLightsGiven = true;
+      g_cliModelWorldLightsRequested = true;
+    } else if (value == L"off") {
+      g_cliModelWorldLightsGiven = true;
+      g_cliModelWorldLightsRequested = false;
+    } else {
+      ++g_cliModelWorldLightsRejected;
     }
     return true;
   }},

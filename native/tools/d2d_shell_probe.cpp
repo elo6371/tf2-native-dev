@@ -14,6 +14,8 @@
 
 #include "playback_control.h"
 #include "ui_d2d.h"
+#include "ui_strings.h"
+#include <cwchar>
 
 #include <Windows.h>
 #include <d3d11.h>
@@ -179,9 +181,9 @@ void checkRecentModel() {
   check(rows.size() == 8u, "recent model is capped at eight rows");
   check(rows[0].name == exe.filename().wstring(), "row name is the file name");
   check(rows[0].exists, "an existing file is marked as existing");
-  check(rows[0].status == L"未分析", "a file with no cache is marked not analysed");
+  check(rows[0].status == (tf2::native::uiEnglish() ? L"Pending" : L"未分析"), "a file with no cache is marked not analysed");
   check(!rows[1].exists, "a missing file is marked missing");
-  check(rows[1].status == L"文件缺失", "a missing file says so");
+  check(rows[1].status == (tf2::native::uiEnglish() ? L"File missing" : L"文件缺失"), "a missing file says so");
   check(!rows[1].detail.empty(), "a row carries its directory");
 
   const auto empty = tf2::native::buildStartupRecentRows({}, 8u);
@@ -201,7 +203,7 @@ void checkStatusAndView() {
   const auto running = tf2::native::buildStartupStatus(opening);
   check(running.active, "indexing status is active");
   check(almostEqual(running.progress, 0.5f), "indexing progress is the controller's percentage");
-  check(running.phase == L"正在分析", "indexing phase is the analysis phase");
+  check(running.phase == (tf2::native::uiEnglish() ? L"Analyzing" : L"正在分析"), "indexing phase is the analysis phase");
 
   tf2::native::UiSnapshot review;
   review.screen = tf2::native::UiScreen::ImportReview;
@@ -229,9 +231,9 @@ void checkStatusAndView() {
   check(view.lengthLine.find(L"120000") != std::wstring::npos,
     "the length line carries the tick count");
   check(view.hasAnalysis, "view exposes the analysis reading");
-  check(view.anomalySummary.find(L"卡顿 9") != std::wstring::npos,
+  check(view.anomalySummary.find((tf2::native::uiEnglish() ? L"Stutter 9" : L"卡顿 9")) != std::wstring::npos,
     "the anomaly summary counts stalls");
-  check(view.anomalySummary.find(L"瞬移 5") != std::wstring::npos,
+  check(view.anomalySummary.find((tf2::native::uiEnglish() ? L"Teleports 5" : L"瞬移 5")) != std::wstring::npos,
     "the anomaly summary counts teleports");
 
   tf2::native::UiSnapshot pending = review;
@@ -378,7 +380,7 @@ void checkAnomalyRowModel() {
   check(all.size() == 3u, "row view: one per result row");
   check(all[0].kind == 0 && all[1].kind == 2 && all[2].kind == 1,
     "row view keeps start-tick order");
-  check(all[0].type == L"卡顿" && all[1].type == L"急转" && all[2].type == L"瞬移",
+  check(all[0].type == (tf2::native::uiEnglish() ? L"Stutter" : L"卡顿") && all[1].type == (tf2::native::uiEnglish() ? L"Sharp turn" : L"急转") && all[2].type == (tf2::native::uiEnglish() ? L"Teleport" : L"瞬移"),
     "row view names each kind");
   check(all[0].player == L"—", "a stall (entity -1) stays nameless");
   check(all[1].player == L"Bob", "a turn joins its player name");
@@ -535,7 +537,7 @@ void checkAnomalyPanelLayout() {
 
 void checkIntegrityAndStages() {
   tf2::native::UiSnapshot snapshot;
-  check(tf2::native::buildIntegrityLine(snapshot).find(L"分析后显示")
+  check(tf2::native::buildIntegrityLine(snapshot).find((tf2::native::uiEnglish() ? L"after analysis" : L"分析后显示"))
       != std::wstring::npos, "integrity says so before a scan");
   snapshot.integrity.valid = true;
   snapshot.integrity.ticks = 120000;
@@ -546,11 +548,11 @@ void checkIntegrityAndStages() {
   snapshot.integrity.roundCount = 9;
   const std::wstring line = tf2::native::buildIntegrityLine(snapshot);
   check(line.find(L"Tick 120000") != std::wstring::npos, "integrity carries ticks");
-  check(line.find(L"回退 3") != std::wstring::npos, "integrity carries backwards ticks");
-  check(line.find(L"时钟跳变 2") != std::wstring::npos, "integrity carries clock jumps");
-  check(line.find(L"异常 14") != std::wstring::npos, "integrity carries anomaly count");
-  check(line.find(L"击杀 120") != std::wstring::npos, "integrity carries kill count");
-  check(line.find(L"回合 9") != std::wstring::npos, "integrity carries round count");
+  check(line.find((tf2::native::uiEnglish() ? L"Reversals 3" : L"回退 3")) != std::wstring::npos, "integrity carries backwards ticks");
+  check(line.find((tf2::native::uiEnglish() ? L"Clock jumps 2" : L"时钟跳变 2")) != std::wstring::npos, "integrity carries clock jumps");
+  check(line.find((tf2::native::uiEnglish() ? L"Anomalies 14" : L"异常 14")) != std::wstring::npos, "integrity carries anomaly count");
+  check(line.find((tf2::native::uiEnglish() ? L"Kills 120" : L"击杀 120")) != std::wstring::npos, "integrity carries kill count");
+  check(line.find((tf2::native::uiEnglish() ? L"Rounds 9" : L"回合 9")) != std::wstring::npos, "integrity carries round count");
 
   using tf2::native::ShellEvent;
   using tf2::native::ShellStage;
@@ -927,7 +929,7 @@ void checkWorkspace() {
     input.view.entity = input.followedEntity;
     input.view.presence = {{1200, 1300, 1}, {1301, 1500, 2}, {1501, 1600, 0}, {1601, 1800, 1}};
     tf2::native::composeWorkspace(input, layout, model);
-    check(model.killTooltip == L"0:05  皮革warrior（Soldier） 击杀 椎名立希（Medic）  ·  tf_projectile_rocket",
+    check(model.killTooltip == (tf2::native::uiEnglish() ? L"0:05  皮革warrior（Soldier） killed 椎名立希（Medic）  ·  tf_projectile_rocket" : L"0:05  皮革warrior（Soldier） 击杀 椎名立希（Medic）  ·  tf_projectile_rocket"),
       "the timeline tooltip uses the recorded names, weapon and playback time");
     check(model.presenceSpans.size() == 3
         && model.presenceSpans[0].second && !model.presenceSpans[1].second && model.presenceSpans[2].second
@@ -1824,11 +1826,14 @@ void checkWorkspaceSpeedButtons() {
 int main(int argc, char** argv) {
   bool selfTest = true;
   bool smoke = false;
+  bool english = false;
   std::wstring tfRoot;
   for (int index = 1; index < argc; ++index) {
     const std::string argument = argv[index];
     if (argument == "--self-test") {
       selfTest = true;
+    } else if (argument == "--english") {
+      english = true;
     } else if (argument == "--smoke") {
       smoke = true;
       selfTest = false;
@@ -1847,9 +1852,16 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
+  tf2::native::setUiEnglish(english);
   if (tfRoot.empty()) tfRoot = defaultTfRoot();
 
   if (selfTest) {
+    using tf2::native::UiTextId;
+    for (int index = 0; index < static_cast<int>(UiTextId::Count); ++index) {
+      check(*tf2::native::uiText(static_cast<UiTextId>(index)) != L'\0', "registered UI text is nonempty");
+    }
+    check(std::wcscmp(tf2::native::uiText(UiTextId::StatusCamFirstPerson),
+      english ? L"First person" : L"第一人称") == 0, "camera label uses the selected language");
     checkPalette();
     checkLayout();
     checkRecentModel();
@@ -1860,6 +1872,22 @@ int main(int argc, char** argv) {
     checkAnomalyPanelLayout();
     checkIntegrityAndStages();
     checkWorkspace();
+    {
+      using ReviewKind = tf2::native::TimelineReviewCommand::Kind;
+      tf2::native::TimelineReviewMachine review;
+      review.setAnomalies({{0, 200, 210}, {0, 400, 410}}, 100, 500);
+      review.startPaused(350, 66.6667);
+      auto commands = review.takeCommands();
+      check(commands.size() == 2 && commands[0].kind == ReviewKind::Seek
+        && commands[0].tick == 100 && commands[1].kind == ReviewKind::Pause
+        && commands[1].paused, "review starts paused at the clamped lead tick");
+      review.step(1);
+      commands = review.takeCommands();
+      check(commands.size() == 2 && commands[0].kind == ReviewKind::Seek
+        && commands[0].tick == 267 && commands[1].kind == ReviewKind::Pause
+        && commands[1].paused, "next review item pauses two recording seconds early");
+      check(review.restoreTick() == 350, "review navigation keeps the original playback tick");
+    }
     checkWorkspaceSplitterDrag();
     checkStartupMatchStatsToggle();
     checkWorkspaceSpeedButtons();

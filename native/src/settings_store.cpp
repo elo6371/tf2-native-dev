@@ -1,6 +1,8 @@
 #include "settings_store.h"
 
 #include "ini_section.h"
+#include "ui_strings.h"
+#include "main_internal.h"
 #include "viewmodel.h"
 // CA-04 (task-25): kViewModelSourceHorizontalFovInt, the value the switch's own
 // default starts at. Kept next to the conversion it belongs to rather than
@@ -115,6 +117,26 @@ SettingsStorage settingsStorage() {
 
 std::filesystem::path settingsPath() {
   return settingsPathDecision().path;
+}
+
+bool loadUiEnglish() {
+  const auto file = settingsPath();
+  if (file.empty()) return false;
+  wchar_t language[8]{};
+  GetPrivateProfileStringW(L"ui", L"language", L"", language, 8, file.c_str());
+  if (language[0]) return lstrcmpiW(language, L"en") == 0;
+  return GetPrivateProfileIntW(L"display", L"english", 0, file.c_str()) != 0;
+}
+
+bool saveUiEnglish(bool english) {
+  const auto file = settingsPath();
+  if (file.empty()) return false;
+  std::error_code error;
+  std::filesystem::create_directories(file.parent_path(), error);
+  if (!WritePrivateProfileStringW(L"ui", L"language", english ? L"en" : L"zh", file.c_str())) return false;
+  setUiEnglish(english);
+  main_internal::traceFmt("ui: language=%s applied surfaces=6", english ? "en" : "zh");
+  return true;
 }
 
 PersistentSettings loadSettings() {

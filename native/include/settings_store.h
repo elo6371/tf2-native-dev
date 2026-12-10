@@ -103,6 +103,8 @@ SettingsStorage settingsStorage();
 // answer; callers must not fall back to a bare name.
 std::filesystem::path executableDirectory();
 std::filesystem::path settingsPath();
+bool loadUiEnglish();
+bool saveUiEnglish(bool english);
 // Read settings from, and write them to, this path for the whole process. For
 // callers that must not touch the user's real settings file: an acceptance run
 // pins its own FOV contract, and a gate whose expected value came out of

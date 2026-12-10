@@ -13,6 +13,8 @@ struct ItemSchemaEntry {
   std::string key;
   std::string itemName;
   std::string itemClass;
+  std::string animationSlot;
+  std::string itemSlot;
   std::string modelPlayer;
   std::string modelWorld;
   std::unordered_map<std::string, std::string> modelPlayerPerClass;
@@ -24,6 +26,7 @@ struct ItemSchemaEntry {
 struct ItemSchemaModelCandidates {
   int itemDefinitionIndex = -1;
   std::string itemClass;
+  std::string animationSlot;
   std::string modelPlayer;
   std::string modelWorld;
   std::unordered_map<std::string, std::string> modelPlayerPerClass;
