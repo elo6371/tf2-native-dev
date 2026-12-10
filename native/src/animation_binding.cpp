@@ -1354,14 +1354,25 @@ static float applySequenceTransition(const AnimationBinding& binding,
   }
   const bool weaponChanged = transition.current.weaponHandle >= 0 && request.weaponHandle >= 0
     && transition.current.weaponHandle != request.weaponHandle;
-  if (transition.binding != nullptr && (transition.current.sequence != request.sequence || weaponChanged)) {
+  const auto& current = transition.current;
+  const auto layerCount = (std::min)(request.blendLayerCount, request.blendLayers.size());
+  const bool layersChanged = current.blendLayerCount != request.blendLayerCount
+    || (layerCount != 0 && (current.blendMode != request.blendMode
+      || !std::equal(request.blendLayers.begin(), request.blendLayers.begin() + layerCount,
+        current.blendLayers.begin(), [](const auto& a, const auto& b) {
+          return a.sequence == b.sequence;
+        })));
+  if (transition.binding != nullptr
+      && (current.sequence != request.sequence || weaponChanged || layersChanged)) {
     const auto& from = binding.anims.sequences[static_cast<std::size_t>(transition.current.sequence)];
     const auto& to = binding.anims.sequences[static_cast<std::size_t>(request.sequence)];
     if ((to.flags & kStudioSnapFlag) != 0) {
       transition.outgoing.clear();
     } else if (std::isfinite(from.fadeOutSeconds) && std::isfinite(to.fadeInSeconds)) {
       const float duration = (std::min)(from.fadeOutSeconds, to.fadeInSeconds);
-      if (duration > 0.0f) transition.outgoing.push_back({transition.current, demoSeconds, duration});
+      if (duration > 0.0f) {
+        transition.outgoing.push_back({current, transition.lastSeconds, demoSeconds, duration});
+      }
     }
   }
   transition.binding = &binding;
@@ -1380,12 +1391,13 @@ static float applySequenceTransition(const AnimationBinding& binding,
     const float remaining = static_cast<float>(1.0 - age / clip->durationSeconds);
     const float weight = remaining * remaining * (3.0f - 2.0f * remaining);
     auto old = clip->request;
-    old.cycle = advanceOutgoingCycle(binding.anims, old.sequence, old.cycle, old.transitionCycleRate, age);
+    const double elapsed = demoSeconds - clip->sampledSeconds;
+    old.cycle = advanceOutgoingCycle(binding.anims, old.sequence, old.cycle, old.transitionCycleRate, elapsed);
     // The fourth blend slot is the static aim pose.
     for (std::size_t slot = 0; slot < (std::min)(old.blendLayerCount, std::size_t{3}); ++slot) {
       auto& layer = old.blendLayers[slot];
       layer.cycle = advanceOutgoingCycle(binding.anims, layer.sequence, layer.cycle,
-        old.transitionCycleRate, age);
+        old.transitionCycleRate, elapsed);
     }
     AnimationSampleResult unused;
     LocalPose previous;

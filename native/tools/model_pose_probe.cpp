@@ -511,6 +511,15 @@ int sequenceTransitionSelfTest() {
   const bool weaponSwitch = switchStart.skinMatrices[0][12] == 0.0f
     && std::fabs(switchMiddle.skinMatrices[0][12] - 5.0f) < 0.001f
     && switchEnd.skinMatrices[0][12] == 10.0f;
+  transition = {};
+  held.blendLayers[0].sequence = 0;
+  buildAnimationSkinMatrices(&binding, held, &transition, 0.0);
+  held.blendLayers[0].sequence = 1;
+  const auto layerStart = buildAnimationSkinMatrices(&binding, held, &transition, 0.01);
+  const auto layerMiddle = buildAnimationSkinMatrices(&binding, held, &transition, 0.11);
+  const bool layerSwitch = layerStart.skinMatrices[0][12] == 0.0f
+    && std::fabs(layerMiddle.skinMatrices[0][12] - 5.0f) < 0.001f;
+  std::printf("sequence-transition layerSwitch=%d\n", layerSwitch);
 
   // Animate the first clip's X translation over five frames.
   auto& model = binding.anims;
@@ -538,6 +547,7 @@ int sequenceTransitionSelfTest() {
   AnimationSampleRequest outgoing;
   outgoing.sequence = 0;
   outgoing.hasCycle = true;
+  outgoing.interpolateBaseCycle = true;
   outgoing.transitionCycleRate = 2.5f;
   outgoing.blendLayerCount = 1;
   outgoing.blendLayers[0] = {0, 0.0f, 1.0f};
@@ -549,7 +559,7 @@ int sequenceTransitionSelfTest() {
   bool outgoingPhase = true;
   for (const double age : {0.0625, 0.125, 0.175}) {
     auto expectedOld = outgoing;
-    expectedOld.cycle = expectedOld.blendLayers[0].cycle = static_cast<float>(age) * 2.5f;
+    expectedOld.cycle = expectedOld.blendLayers[0].cycle = static_cast<float>(age + 0.01) * 2.5f;
     const auto oldPose = buildAnimationSkinMatrices(&binding, expectedOld);
     const auto blended = buildAnimationSkinMatrices(&binding, incoming, &transition, 0.01 + age);
     if (oldPose.bindPose || blended.bindPose) {
@@ -579,7 +589,7 @@ int sequenceTransitionSelfTest() {
   std::printf("sequence-transition fades=%d interrupted=%d snap=%d rewind=%d actionOnTop=%d outgoingPhase=%d smoothGesture=%d smoothViewModel=%d weaponSwitch=%d\n",
     fades, continuous, snap, rewind, actionOnTop, outgoingPhase, smoothGesture, smoothViewModel, weaponSwitch);
   return fades && continuous && snap && rewind && actionOnTop && outgoingPhase
-    && smoothGesture && smoothViewModel && weaponSwitch ? 0 : 1;
+    && smoothGesture && smoothViewModel && weaponSwitch && layerSwitch ? 0 : 1;
 }
 
 // T105-n17 Step 2/3: the grid sampler is arithmetic, so it can be pinned without a

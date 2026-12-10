@@ -284,6 +284,7 @@ struct AnimationSampleRequest {
 struct AnimationSequenceTransition {
   struct Outgoing {
     AnimationSampleRequest request;
+    double sampledSeconds = 0.0;
     double startSeconds = 0.0;
     float durationSeconds = 0.0f;
   };
