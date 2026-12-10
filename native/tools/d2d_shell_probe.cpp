@@ -897,8 +897,10 @@ void checkWorkspace() {
     auto scopedTimeline = syntheticTimeline();
     scopedTimeline.kills[0].attackerUserid = 10;
     scopedTimeline.kills[0].attackerKnown = true;
-    scopedTimeline.kills[0].attackerName = "Scout";
-    scopedTimeline.kills[0].victimName = "Medic";
+    scopedTimeline.kills[0].attackerName = u8"皮革warrior";
+    scopedTimeline.kills[0].victimName = u8"椎名立希";
+    scopedTimeline.kills[0].attackerClass = 3;
+    scopedTimeline.kills[0].victimClass = 5;
     scopedTimeline.kills[1].victimUserid = 10;
     scopedTimeline.kills[2].attackerUserid = 20;
     D2dWorkspaceInput input;
@@ -925,7 +927,7 @@ void checkWorkspace() {
     input.view.entity = input.followedEntity;
     input.view.presence = {{1200, 1300, 1}, {1301, 1500, 2}, {1501, 1600, 0}, {1601, 1800, 1}};
     tf2::native::composeWorkspace(input, layout, model);
-    check(model.killTooltip == L"0:05  Scout 击杀 Medic  ·  tf_projectile_rocket",
+    check(model.killTooltip == L"0:05  皮革warrior（Soldier） 击杀 椎名立希（Medic）  ·  tf_projectile_rocket",
       "the timeline tooltip uses the recorded names, weapon and playback time");
     check(model.presenceSpans.size() == 3
         && model.presenceSpans[0].second && !model.presenceSpans[1].second && model.presenceSpans[2].second

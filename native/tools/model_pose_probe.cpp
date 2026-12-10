@@ -494,9 +494,75 @@ int sequenceTransitionSelfTest() {
   position(0, 0.0);
   const bool actionOnTop = position(1, 0.01, 3) == 32.0f
     && std::fabs(position(1, 0.11) - 5.0f) < 0.001f;
-  std::printf("sequence-transition fades=%d interrupted=%d snap=%d rewind=%d actionOnTop=%d\n",
-    fades, continuous, snap, rewind, actionOnTop);
-  return fades && continuous && snap && rewind && actionOnTop ? 0 : 1;
+
+  // Animate the first clip's X translation over five frames.
+  auto& model = binding.anims;
+  model.bytes.resize(model.bytes.size() + 12);
+  model.animations[0].frameCount = 5;
+  model.bones[0].positionScale[0] = 1.0f;
+  model.bytes[boneData + 1] = 0x04;  // STUDIO_ANIM_ANIMPOS
+  const auto putChannel = [&](std::size_t offset, std::int16_t value) {
+    std::memcpy(model.bytes.data() + boneData + offset, &value, sizeof(value));
+  };
+  putChannel(4, 6);
+  putChannel(6, 0);
+  putChannel(8, 0);
+  model.bytes[boneData + 10] = 5;
+  model.bytes[boneData + 11] = 5;
+  for (std::int16_t frame = 0; frame < 5; ++frame) putChannel(12 + frame * 2, frame * 2);
+  // The channel crosses other fixture records. Move them beyond the animated data.
+  for (std::int32_t index = 1; index < count; ++index) {
+    const auto oldChannel = boneData + index * 10;
+    const auto newChannel = oldChannel + 12;
+    std::memcpy(model.bytes.data() + newChannel, bytes.data() + oldChannel, 10);
+    model.animations[index].animIndex += 12;
+  }
+  transition = {};
+  AnimationSampleRequest outgoing;
+  outgoing.sequence = 0;
+  outgoing.hasCycle = true;
+  outgoing.transitionCycleRate = 2.5f;
+  outgoing.blendLayerCount = 1;
+  outgoing.blendLayers[0] = {0, 0.0f, 1.0f};
+  AnimationSampleRequest incoming;
+  incoming.sequence = 1;
+  incoming.hasCycle = true;
+  buildAnimationSkinMatrices(&binding, outgoing, &transition, 0.0);
+  buildAnimationSkinMatrices(&binding, incoming, &transition, 0.01);
+  bool outgoingPhase = true;
+  for (const double age : {0.0625, 0.125, 0.175}) {
+    auto expectedOld = outgoing;
+    expectedOld.cycle = expectedOld.blendLayers[0].cycle = static_cast<float>(age) * 2.5f;
+    const auto oldPose = buildAnimationSkinMatrices(&binding, expectedOld);
+    const auto blended = buildAnimationSkinMatrices(&binding, incoming, &transition, 0.01 + age);
+    if (oldPose.bindPose || blended.bindPose) {
+      std::printf("outgoing bind pose old=%s current=%s\n",
+        oldPose.reason.c_str(), blended.reason.c_str());
+      outgoingPhase = false;
+      break;
+    }
+    const float remaining = static_cast<float>(1.0 - age / 0.2);
+    const float weight = remaining * remaining * (3.0f - 2.0f * remaining);
+    const float expectedX = oldPose.skinMatrices[0][12] * weight + 10.0f * (1.0f - weight);
+    std::printf("outgoing age=%.2f old=%.3f actual=%.3f expected=%.3f\n",
+      age, oldPose.skinMatrices[0][12], blended.skinMatrices[0][12], expectedX);
+    outgoingPhase &= std::fabs(blended.skinMatrices[0][12] - expectedX) < 0.001f;
+  }
+  incoming.action.sequence = 0;
+  incoming.action.weight = 1.0f;
+  incoming.action.cycle = 0.1f;
+  incoming.action.interpolateCycle = true;
+  const auto gesture = buildAnimationSkinMatrices(&binding, incoming);
+  outgoing.blendLayerCount = 0;
+  outgoing.cycle = 0.1f;
+  outgoing.interpolateBaseCycle = true;
+  const auto viewModel = buildAnimationSkinMatrices(&binding, outgoing);
+  const bool smoothGesture = !gesture.bindPose && std::fabs(gesture.skinMatrices[0][12] - 1.0f) < 0.001f;
+  const bool smoothViewModel = !viewModel.bindPose && std::fabs(viewModel.skinMatrices[0][12] - 1.0f) < 0.001f;
+  std::printf("sequence-transition fades=%d interrupted=%d snap=%d rewind=%d actionOnTop=%d outgoingPhase=%d smoothGesture=%d smoothViewModel=%d\n",
+    fades, continuous, snap, rewind, actionOnTop, outgoingPhase, smoothGesture, smoothViewModel);
+  return fades && continuous && snap && rewind && actionOnTop && outgoingPhase
+    && smoothGesture && smoothViewModel ? 0 : 1;
 }
 
 // T105-n17 Step 2/3: the grid sampler is arithmetic, so it can be pinned without a

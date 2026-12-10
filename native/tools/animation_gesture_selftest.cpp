@@ -457,6 +457,9 @@ void lifecycle() {
   check(frame.slots[0].active && frame.slots[0].cycle > 0.49f && frame.slots[0].cycle < 0.51f,
     "lifecycle cycle half way", "cycle=" + std::to_string(frame.slots[0].cycle));
   check(frame.top == GestureSlot::AttackAndReload, "lifecycle top is attack slot");
+  frame = advanceGestureLayer(state, 105, 0.5f);
+  check(frame.slots[0].active && frame.slots[0].cycle > 0.549f && frame.slots[0].cycle < 0.551f,
+    "lifecycle advances within the same demo tick");
   frame = advanceGestureLayer(state, 110);
   check(!frame.slots[0].active && !frame.slots[0].finished,
     "lifecycle autokill retires at duration");

@@ -2797,27 +2797,29 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // which is how "off" keeps the frame byte-identical to a build without this.
   if (!worldDiagnosticIsolation_ && settings_.projectileTrajectory
       && projectileTrackVertexBuffer_ && projectileTrackVertexCount_ > 0
-      && worldVertexShader_ && worldPixelShader_ && worldInputLayout_ && worldConstants_) {
+      && frameConstantsValid && overlayLineVertexShader_ && overlayPixelShader_
+      && overlayLineInputLayout_ && overlayConstants_ && overlayDepthTestedState_) {
+    struct {
+      DirectX::XMFLOAT4X4 mvp;
+      DirectX::XMFLOAT4 cameraPositionAndExpand;
+      DirectX::XMFLOAT4 mode;
+    } constants{};
+    constants.mvp = frameConstants.mvp;
+    context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &constants, 0, 0);
     const UINT trackStride = sizeof(WorldVertex), trackOffset = 0;
     auto* trackBuffer = projectileTrackVertexBuffer_.Get();
-    context_->IASetInputLayout(worldInputLayout_.Get());
+    context_->IASetInputLayout(overlayLineInputLayout_.Get());
     context_->IASetVertexBuffers(0, 1, &trackBuffer, &trackStride, &trackOffset);
-    context_->VSSetShader(worldVertexShader_.Get(), nullptr, 0);
-    auto* trackConstants = worldConstants_.Get();
+    context_->VSSetShader(overlayLineVertexShader_.Get(), nullptr, 0);
+    auto* trackConstants = overlayConstants_.Get();
     context_->VSSetConstantBuffers(0, 1, &trackConstants);
-    context_->PSSetShader(worldPixelShader_.Get(), nullptr, 0);
-    context_->PSSetConstantBuffers(0, 1, &trackConstants);
-    auto* trackView = worldAtlasTextures_.empty()
-      ? (worldTexture_.view() ? worldTexture_.view() : texture_.view())
-      : worldAtlasTextures_.front().view();
-    context_->PSSetShaderResources(0, 1, &trackView);
-    ID3D11ShaderResourceView* trackBumpView = worldBumpTexture_.view();
-    ID3D11ShaderResourceView* trackEnvView = worldEnvTexture_.view();
-    context_->PSSetShaderResources(1, 1, &trackBumpView);
-    context_->PSSetShaderResources(2, 1, &trackEnvView);
-    context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
+    context_->PSSetShader(overlayPixelShader_.Get(), nullptr, 0);
+    context_->OMSetDepthStencilState(overlayDepthTestedState_.Get(), 0);
+    context_->OMSetBlendState(worldAlphaBlendState_.Get(), nullptr, 0xffffffffu);
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
     context_->Draw(projectileTrackVertexCount_, 0);
+    context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+    context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   }
   ++framePassOrdinal_;
@@ -2954,7 +2956,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         y = top + (0.5f - 0.5f * clip.y / clip.w) * height;
       }
       y += text.offsetY;
-      const float fontSize = text.playerName ? 12.0f : 17.0f;
+      const float fontSize = text.playerName ? 12.0f : 20.0f;
       const float maxWidth = (std::min)(140.0f, 2.0f * ((std::min)(x - left, right - x) - margin));
       if (!(maxWidth >= 24.0f && y >= top + margin && y + fontSize + 3.0f <= bottom)) continue;
       HudPrimitive primitive;

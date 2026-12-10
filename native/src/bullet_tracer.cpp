@@ -40,8 +40,8 @@ constexpr std::int64_t kTeamRed = 2;
 constexpr std::int64_t kTeamBlue = 3;
 
 // [DA] src/player/view.rs:2525-2527.
-constexpr float kColorRed[3] = {1.0f, 0.45f, 0.35f};
-constexpr float kColorBlue[3] = {0.45f, 0.75f, 1.0f};
+constexpr float kColorRed[3] = {1.0f, 0.16f, 0.12f};
+constexpr float kColorBlue[3] = {0.12f, 0.55f, 1.0f};
 constexpr float kColorFallback[3] = {1.0f, 1.0f, 0.85f};
 
 bool nameMatches(const std::string& name, const char* suffix) {
@@ -139,8 +139,7 @@ std::vector<BulletTracerSegment> buildBulletTracerSegments(
     const float forwardY = cosPitch * std::sin(yawRad);
     const float forwardZ = -std::sin(pitchRad);
 
-    // effects_timeline.cpp:50 stores the decoded shooter slot directly in
-    // event.entityIndex, so look up statesByIndex[event.entityIndex].
+    // The event stores the one-based shooter entity index.
     const float* rgb = kColorFallback;
     std::int64_t team = 0;
     if (readShooterTeam(statesByIndex, event.entityIndex, team)) {

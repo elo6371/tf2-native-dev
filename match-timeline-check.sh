@@ -113,7 +113,7 @@ malformed=$(awk '/^match-round /{ for (i = 1; i <= NF; ++i) { split($i, kv, "=")
 assert_eq "round starts increasing, end >= start" "$malformed" "0"
 first_round=$(grep -ac "^match-round index=0 " "$OUT/probe.txt")
 assert_eq "round 0 is present" "$first_round" "1"
-bad_kill=$(grep -a "^match-kill " "$OUT/probe.txt" | grep -avcE "^match-kill tick=[0-9]+ playback=-?[0-9]+ round=-?[0-9]+ victim=-?[0-9]+ victimUserid=-?[0-9]+ victimName=[A-Za-z0-9._~%-]* attacker=-?[0-9]+ attackerTeam=-?[0-9]+ attackerName=[A-Za-z0-9._~%-]* weapon=[A-Za-z0-9._~%-]*$")
+bad_kill=$(grep -a "^match-kill " "$OUT/probe.txt" | grep -avcE "^match-kill tick=[0-9]+ playback=-?[0-9]+ round=-?[0-9]+ victim=-?[0-9]+ victimUserid=-?[0-9]+ victimName=[A-Za-z0-9._~%-]* attacker=-?[0-9]+ attackerTeam=-?[0-9]+ attackerName=[A-Za-z0-9._~%-]* weapon=[A-Za-z0-9._~%-]* attackerClass=(-1|[1-9]) victimClass=(-1|[1-9])$")
 assert_eq "kill rows all well formed" "$bad_kill" "0"
 # The timeline colours RED kills above the BLU ones, so the team must actually resolve;
 # a demo whose kills all came back unknown would draw a flat single-sided timeline.

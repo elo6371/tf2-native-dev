@@ -30,7 +30,9 @@
 #include "crosshair_overlay.h"
 #include "entity_model.h"
 #include "gameplay_effects.h"
+#include "hud_font.h"
 #include "hud_import.h"
+#include "ini_section.h"
 #include "hud_state.h"
 #include "hud_panel.h"
 #include "keybinds.h"
@@ -141,6 +143,7 @@ struct HudLiveLayout {
   int headerW = 0;
   int nameX = 0;
   int nameW = 0;
+  bool nameUsesUiFont = false;
   int regionX = 0;
   int regionW = 0;
 };
@@ -729,6 +732,10 @@ void hudApplyRects(HWND window) {
       primitive.colour[1] = 1.0f;
       primitive.colour[2] = 1.0f;
       primitive.colour[3] = 1.0f;
+      if (lineIndex == 2 && layout.nameUsesUiFont) {
+        primitive.font = tf2::native::HudTextFont::UiSemiBold;
+        primitive.pixelSize = primitive.h;
+      }
       primitive.text = g_hudLiveLastLines[lineIndex];
       merged.push_back(primitive);
     }
@@ -977,6 +984,12 @@ HudLiveLayout hudLiveLayoutFor(HWND window, const std::string lines[3]) {
   const int headerRight = std::max(layout.lineX[0] + layout.lineW[0],
     layout.lineX[1] + layout.lineW[1]);
   layout.headerW = headerRight - layout.headerX;
+  layout.nameUsesUiFont = std::any_of(lines[2].begin(), lines[2].end(),
+    [](unsigned char ch) { return ch >= 0x80u; });
+  if (layout.nameUsesUiFont) {
+    layout.lineW[2] = static_cast<int>(std::ceil(tf2::native::hudTextMeasure(
+      lines[2], tf2::native::HudTextFont::UiSemiBold, kHudLiveCell)));
+  }
   layout.nameX = layout.lineX[2];
   layout.nameW = layout.lineW[2];
   layout.regionX = std::min(layout.headerX, layout.nameX);
@@ -1189,13 +1202,8 @@ struct HudLiveName {
   std::string rawHex;
 };
 
-// The font is ASCII (hud_font.h covers U+0020..U+007E; anything else takes the
-// hollow fallback cell and the gate counts it as an unmapped glyph), and a name
-// is whatever the server sent -- UTF-8, control bytes and colour codes included.
-// So the display form keeps printable ASCII, maps everything else to '?',
-// collapses runs of spaces (two spaces are the field separator on that line) and
-// caps the length so one long name cannot push the panel across the frame. The
-// exact bytes survive in the trace as hex, so the projection loses nothing.
+// Keep UTF-8 names readable while removing controls and preserving the
+// two-space separator used in the HUD trace. The trace also carries the raw bytes.
 constexpr std::size_t kHudLiveMaxNameChars = 24;
 
 // TF2 sends KOTH through the control-point game type with a separate flag.
@@ -1273,22 +1281,26 @@ std::vector<tf2::native::UiShellControlPoint> hudReadControlPoints(
 }
 
 void hudLiveProjectName(const std::string& raw, HudLiveName& name) {
-  for (const char ch : raw) {
-    if (name.display.size() >= kHudLiveMaxNameChars) break;
-    const unsigned char byte = static_cast<unsigned char>(ch);
-    const char out = (byte >= 0x20u && byte <= 0x7eu) ? static_cast<char>(byte) : '?';
-    if (out == ' ' && !name.display.empty() && name.display.back() == ' ') continue;
-    name.display.push_back(out);
+  std::wstring wide;
+  tf2::native::utf8ToWide(raw, wide);
+  std::wstring display;
+  for (std::size_t i = 0; i < wide.size() && name.slug.size() < kHudLiveMaxNameChars; ++i) {
+    const wchar_t ch = wide[i];
+    if (ch == L' ' && !display.empty() && display.back() == L' ') continue;
+    const bool control = ch < 0x20 || (ch >= 0x7f && ch <= 0x9f);
+    display.push_back(control ? L'?' : ch);
+    if (ch >= 0xd800 && ch <= 0xdbff && i + 1 < wide.size()) {
+      display.push_back(wide[++i]);
+    }
+    const bool safe = (ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z')
+      || (ch >= L'0' && ch <= L'9') || ch == L'.' || ch == L'_' || ch == L'-';
+    name.slug.push_back(safe ? static_cast<char>(ch) : '_');
   }
-  while (!name.display.empty() && name.display.back() == ' ') name.display.pop_back();
-  // The trace field the gate greps is [A-Za-z0-9._-]+, which a name generally is
-  // not; the slug is that same name folded into the charset, the display form is
-  // what the frame carries.
-  for (const char ch : name.display) {
-    const bool safe = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
-      || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-';
-    name.slug.push_back(safe ? ch : '_');
+  if (!display.empty() && display.back() == L' ') {
+    display.pop_back();
+    name.slug.pop_back();
   }
+  tf2::native::wideToUtf8(display, name.display);
   if (name.slug.empty()) name.slug = "unnamed";
   char hex[3];
   for (const char ch : raw) {
@@ -3031,9 +3043,6 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     primitive.kind = tf2::native::Renderer::HudPrimitiveKind::Text;
     primitive.x = static_cast<float>(layout.lineX[index]);
     primitive.y = kHudLiveY + kHudLiveLineHeight * static_cast<float>(index);
-    // Only printable ASCII is composed, so bytes == codepoints here. The renderer
-    // still walks the UTF-8 properly; this arithmetic is for the region and the
-    // expected glyph count the trace publishes.
     primitive.w = static_cast<float>(layout.lineW[index]);
     primitive.h = kHudLiveCell;
     primitive.scale = kHudLiveScale;
@@ -3041,8 +3050,14 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     primitive.colour[1] = 1.0f;
     primitive.colour[2] = 1.0f;
     primitive.colour[3] = 1.0f;
+    if (index == 2 && layout.nameUsesUiFont) {
+      primitive.font = tf2::native::HudTextFont::UiSemiBold;
+      primitive.pixelSize = kHudLiveCell;
+      glyphs += tf2::native::hudUtf8Decode(lines[index]).size();
+    } else {
+      glyphs += lines[index].size();
+    }
     primitive.text = lines[index];
-    glyphs += lines[index].size();
     if (primitive.w > widest) widest = primitive.w;
     if (readoutTextVisible) primitives.push_back(primitive);
   }

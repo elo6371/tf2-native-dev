@@ -97,6 +97,7 @@ std::vector<ProjectileTrackPoint> buildProjectileTrajectoryPoints(
       point.entityIndex = sample.entityIndex;
       point.generation = sample.generation;
       point.maxGapTicks = static_cast<float>(stride);
+      point.team = sample.hasTeam ? sample.teamRaw : 0;
       points.push_back(point);
     }
   }

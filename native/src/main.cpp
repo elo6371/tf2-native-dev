@@ -449,6 +449,8 @@ std::int32_t choosePlayerAnimationSequence(
 // T51: the HUD row's own ids. Chosen above the base block (4110+) rather than
 // interleaved with it, so a later base control cannot collide with one of these.
 bool g_orbiting = false;
+float g_workspaceChaseYawOffset = 0.0f;
+float g_workspaceChasePitch = 0.0f;
 bool g_workspaceFreeDrag = false;
 bool g_workspaceCameraEnabled = false;
 bool g_workspaceFollowOverride = false;
@@ -2918,6 +2920,9 @@ void registerKeybinds(const std::filesystem::path& settingsFile) {
   g_keybinds.registerDefault("hud.overview", tf2::native::parseChord("M"));
   g_keybinds.registerDefault("hud.broadcast", tf2::native::parseChord("E"));
   g_keybinds.registerDefault("ui.matchStats", tf2::native::parseChord("F8"));
+  g_keybinds.registerDefault("playback.slower", tf2::native::parseChord("A"));
+  g_keybinds.registerDefault("playback.resetSpeed", tf2::native::parseChord("S"));
+  g_keybinds.registerDefault("playback.faster", tf2::native::parseChord("D"));
   // The user's file is applied ON TOP of the defaults, so an action absent from it
   // keeps its default and an action present with an empty value is unbound.
   if (!settingsFile.empty()) g_keybinds.loadFromSettings(settingsFile);
@@ -4431,6 +4436,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       // pane has exactly the old path, because g_paneSplit is false there.
       if (g_paneSplit && g_activePane == 1u) {
         g_renderer->orbitPaneCamera(1u, deltaX, deltaY);
+      } else if (g_workspaceCameraEnabled
+                 && g_cameraMode.mode() == tf2::native::CameraMode::ThirdPerson) {
+        constexpr float degreesPerPixel = 0.45836624f;
+        g_workspaceChaseYawOffset = std::remainder(
+          g_workspaceChaseYawOffset - deltaX * degreesPerPixel, 360.0f);
+        g_workspaceChasePitch = std::clamp(
+          g_workspaceChasePitch + deltaY * degreesPerPixel, -75.0f, 75.0f);
       } else {
         g_renderer->orbitCamera(deltaX, deltaY);
       }
@@ -4545,6 +4557,15 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     } else if (id == kUiCancel) {
       g_nativeUi->cancelImport();
     } else if (id == kUiConfirm) {
+      const auto preview = g_nativeUi->snapshot(false);
+      if (preview.screen == tf2::native::UiScreen::ImportReview && !preview.bspAvailable
+          && tf2::native::mapNameIsUsable(preview.mapName, nullptr)) {
+        std::wstring mapName;
+        tf2::native::utf8ToWide(preview.mapName, mapName);
+        const std::wstring mapError = L"本地没有这张地图，无法播放录像。\n" + mapName;
+        MessageBoxW(window, mapError.c_str(), L"无法打开录像", MB_OK | MB_ICONERROR);
+        return 0;
+      }
       if (g_nativeUi->confirmImport()) {
         const auto state = g_nativeUi->snapshot();
         g_playback.enabled = true;
@@ -4765,6 +4786,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     // SET-1 (wiring for F): Ctrl+, opens the owned settings panel. Checked before
     // the repeat filter because isSettingsPanelOpenHotkey rejects repeats itself.
+    if (g_d2dRuntime.enabled() && (lParam & (1u << 30)) == 0u
+        && wParam == VK_OEM_COMMA && (GetKeyState(VK_CONTROL) & 0x8000)
+        && !(GetKeyState(VK_SHIFT) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
+      tf2::native::openShortcutSettings(window, g_keybinds, g_keyBinds, g_renderer, g_nativeUi);
+      return 0;
+    }
     if (tf2::native::main_internal::handleSettingsPanelKeyDown(window,
           GetModuleHandleW(nullptr), wParam, lParam)) {
       return 0;
@@ -4830,6 +4857,24 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         traceFmt("hud: keys suppressed focus=1 key=%u", static_cast<unsigned>(wParam));
       } else {
         const auto action = hudActionForKey(wParam);
+        if (action.rfind("playback.", 0) == 0 && g_playback.enabled
+            && g_cameraMode.mode() != tf2::native::CameraMode::FreeLook) {
+          constexpr double speeds[] = {0.25, 0.5, 1.0, 2.0, 4.0};
+          double speed = 1.0;
+          if (action == "playback.slower") {
+            const auto lower = std::lower_bound(std::begin(speeds), std::end(speeds), g_playback.speed);
+            speed = lower == std::begin(speeds) ? speeds[4] : *std::prev(lower);
+          } else if (action == "playback.faster") {
+            const auto upper = std::upper_bound(std::begin(speeds), std::end(speeds), g_playback.speed);
+            speed = upper == std::end(speeds) ? speeds[0] : *upper;
+          }
+          tf2::native::PlaybackRequest request;
+          request.kind = tf2::native::PlaybackRequestKind::SetSpeed;
+          request.speed = speed;
+          request.source = "shortcut";
+          applyPlaybackRequest(request);
+          return 0;
+        }
         if (action.rfind("hud.", 0) == 0) {
           traceFmt("hud: keys dispatch action=%s", action.c_str());
           if (action == "hud.toggle") {
@@ -5590,9 +5635,15 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       return hudActionForKey(key) == "ui.matchStats";
     };
     callbacks.openWorkspaceSettings = [](void*, HWND owner) {
-      tf2::native::openShortcutSettings(owner, g_keybinds, g_keyBinds);
+      tf2::native::openShortcutSettings(owner, g_keybinds, g_keyBinds, g_renderer, g_nativeUi);
     };
     callbacks.activateAnomaly = &d2dActivateWorkspaceAnomaly;
+    callbacks.getEnglish = [](void*) {
+      return GetPrivateProfileIntW(L"display", L"english", 0, tf2::native::settingsPath().c_str()) != 0;
+    };
+    callbacks.setEnglish = [](void*, bool english) {
+      WritePrivateProfileStringW(L"display", L"english", english ? L"1" : L"0", tf2::native::settingsPath().c_str());
+    };
     g_d2dRuntime.enable(callbacks, window);
   }
   // T54: the logs panel is attached AFTER the argument loop, not here. Attached
@@ -8439,6 +8490,7 @@ bool outlineVertexExtent = false;
     std::size_t refused = 0;
     std::filesystem::path path;
     std::string store = "none";
+    bool missing = false;
     std::string selected;
     std::string reason;
     std::vector<std::uint8_t> bytes;
@@ -8455,15 +8507,21 @@ bool outlineVertexExtent = false;
     result.archives = mountReplayArchives(root, result.chain, result.refused);
     result.path = std::filesystem::path(L"maps") / (name + ".bsp");
     const auto plan = tf2::native::planMapLookup(name);
+    result.missing = plan.nameUsable;
     result.reason = plan.nameUsable ? "not found in maps, download/maps or a vpk" : plan.reason;
     for (const auto& candidate : plan.candidates) {
       if (candidate.packed) {
         for (const auto& archive : result.archives) {
+          if (!archive->contains(candidate.relativePath)) continue;
+          result.missing = false;
           result.bytes = archive->read(candidate.relativePath);
           if (!result.bytes.empty()) break;
         }
       } else {
-        result.bytes = readFile(root.tfDirectory / std::filesystem::path(candidate.relativePath));
+        const auto path = root.tfDirectory / std::filesystem::path(candidate.relativePath);
+        std::error_code error;
+        if (std::filesystem::exists(path, error) || error) result.missing = false;
+        result.bytes = readFile(path);
       }
       if (result.bytes.empty()) continue;
       result.path = std::filesystem::path(candidate.relativePath);
@@ -8471,6 +8529,9 @@ bool outlineVertexExtent = false;
       result.selected = candidate.relativePath;
       result.reason = "found";
       break;
+    }
+    if (plan.nameUsable && result.selected.empty() && !result.missing) {
+      result.reason = "map candidate could not be read";
     }
     tf2::native::BspParser::parse(result.bytes, result.map, kWorldTriangleCapacity, 4096,
       worldKeepMapWinding, worldFlipDispWinding, worldExtraStaticClasses,
@@ -10067,6 +10128,19 @@ bool outlineVertexExtent = false;
       }
       return prepareMap(assets, requestedMap);
     }();
+    traceFmt("map: lookup map=%s store=%s selected=%s bytes=%zu reason=%s",
+      requestedMap.c_str(), preparedMap.store.c_str(), preparedMap.selected.empty() ? "-" : preparedMap.selected.c_str(),
+      preparedMap.bytes.size(), preparedMap.reason.c_str());
+    if (demoHeader.valid && preparedMap.missing) {
+      traceFmt("map: playback blocked map=%s reason=missing-bsp", requestedMap.c_str());
+      if (interactivePlayback) {
+        std::wstring mapName;
+        tf2::native::utf8ToWide(requestedMap, mapName);
+        const std::wstring message = L"本地没有这张地图，无法播放录像。\n" + mapName;
+        MessageBoxW(window, message.c_str(), L"无法打开录像", MB_OK | MB_ICONERROR);
+      }
+      return 2;
+    }
     assetChain = std::move(preparedMap.chain);
     soundArchives = std::move(preparedMap.archives);
     assets.mountedArchives = soundArchives;
@@ -10074,9 +10148,6 @@ bool outlineVertexExtent = false;
     auto mapPath = std::move(preparedMap.path);
     auto mapBytes = std::move(preparedMap.bytes);
     displayMap = std::move(preparedMap.map);
-    traceFmt("map: lookup map=%s store=%s selected=%s bytes=%zu reason=%s",
-      requestedMap.c_str(), preparedMap.store.c_str(), preparedMap.selected.empty() ? "-" : preparedMap.selected.c_str(),
-      mapBytes.size(), preparedMap.reason.c_str());
     // T88: the budget as a reading, on the map-load path, so every run -- a
     // probe, a normal window, a --capture-frame -- carries it. state=within with
     // requested <= capacity is the pass; state=truncated names the first face
@@ -16676,6 +16747,8 @@ bool outlineVertexExtent = false;
   std::uint32_t reportedWorkspaceRightWidth = 0;
   std::int32_t lastWorkspaceChaseTick = -1;
   std::int32_t lastWorkspaceChaseTarget = -1;
+  float workspaceChaseYaw = 0.0f;
+  bool workspaceChaseYawValid = false;
   bool lastReverse = false;
   bool lastPaused = false;
   tf2::native::EntitySnapshotReplay sceneSnapshot;
@@ -17164,6 +17237,9 @@ bool outlineVertexExtent = false;
           g_chaseCameraHasPose = false;
           lastWorkspaceChaseTick = -1;
           lastWorkspaceChaseTarget = -1;
+          workspaceChaseYawValid = false;
+          g_workspaceChaseYawOffset = 0.0f;
+          g_workspaceChasePitch = 0.0f;
           if (g_workspaceFreeDrag && g_freeCameraDragPane == 0u) {
             g_workspaceFreeDrag = false;
             if (GetCapture() == window) ReleaseCapture();
@@ -17406,6 +17482,8 @@ bool outlineVertexExtent = false;
             demoNetworkSummary.packetServerTicks, demoNetworkSummary.packetServerTickKnown,
             g_playbackControl.fractionalTick())
         : tf2::native::ServerTickSample{};
+      const bool smoothStvAnimation = animationClockSample.known
+        && demoHeader.recordingType == tf2::native::DemoRecordingType::SourceTv;
       std::vector<std::uint8_t> interpolatedPoseSlots;
       if (g_entityInterpLimits.enabled && sceneTickResolved && sceneTickKnown) {
         const double interpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
@@ -18577,6 +18655,7 @@ bool outlineVertexExtent = false;
               if (player.entity > 0 && tf2::native::findUserInfoAtTick(demoNetworkSummary, sceneTick,
                   static_cast<std::uint32_t>(player.entity - 1), identity)) {
                 row.userId = static_cast<std::int32_t>(identity.userId);
+                if (!identity.name.empty()) row.name = identity.name;
               }
               g_workspacePlayerRows.push_back(std::move(row));
             }
@@ -20332,6 +20411,7 @@ bool outlineVertexExtent = false;
               std::int32_t chosen = driveMoving ? choice.moving : choice.idle;
               std::string chosenLabel = driveMoving ? choice.movingLabel : choice.idleLabel;
               float chosenCycle = purePhaseActive ? purePhase.cycle : step.cycle;
+              float chosenCycleRate = purePhaseActive ? purePhase.rate : step.rate;
               // T105-n17: crouch / flinch hand-pick ONE sequence for the whole
               // body, so the blend must not stack its rungs over them. Set by
               // the state block, read by the submit block below.
@@ -20405,6 +20485,8 @@ bool outlineVertexExtent = false;
                     chosenLabel = choice.flinchLabel;
                     chosenCycle = runtime.oneShotTicks > 0
                       ? static_cast<float>(flinchElapsed) / static_cast<float>(runtime.oneShotTicks) : 0.0f;
+                    chosenCycleRate = runtime.oneShotTicks > 0
+                      ? static_cast<float>(g_playback.tickRate / runtime.oneShotTicks) : 0.0f;
                     ++playerAnimFlinch;
                   } else {
                     // The clip ended (or the body stopped being drawn): the
@@ -20448,6 +20530,7 @@ bool outlineVertexExtent = false;
                       tf2::native::TickPhaseResult crouchPhase;
                       purePhaseFor(chosen, crouchPhase);
                       chosenCycle = crouchPhase.valid ? crouchPhase.cycle : step.cycle;
+                      chosenCycleRate = crouchPhase.valid ? crouchPhase.rate : step.rate;
                       ++playerAnimCrouchWalk;
                     }
                   } else if (choice.crouchIdle >= 0) {
@@ -20459,6 +20542,7 @@ bool outlineVertexExtent = false;
                     tf2::native::TickPhaseResult crouchPhase;
                     purePhaseFor(chosen, crouchPhase);
                     chosenCycle = crouchPhase.valid ? crouchPhase.cycle : step.cycle;
+                    chosenCycleRate = crouchPhase.valid ? crouchPhase.rate : step.rate;
                     ++playerAnimCrouch;
                   }
                 }
@@ -20522,6 +20606,7 @@ bool outlineVertexExtent = false;
                 request.sequence = chosen;
                 request.hasCycle = true;
                 request.cycle = chosenCycle;
+                request.transitionCycleRate = chosenCycleRate;
                 request.hasPlaybackRate = false;
                 // T105-n17: submit the blend. The state layers above hand-pick a
                 // single clip, so their frames keep the single-sequence path and
@@ -20934,7 +21019,9 @@ bool outlineVertexExtent = false;
                     runtime.gestureHasLastTick = true;
                   }
                   const tf2::native::GestureFrame gestureFrame =
-                    tf2::native::advanceGestureLayer(runtime.gesture, resolvedSceneTick);
+                    tf2::native::advanceGestureLayer(runtime.gesture, resolvedSceneTick,
+                      smoothStvAnimation ? static_cast<float>(std::clamp(
+                        animationClockSample.tick - resolvedSceneTick, 0.0, 1.0)) : 0.0f);
                   if (gestureFrame.top != tf2::native::GestureSlot::Count) {
                     const tf2::native::GestureSlotReading& topSlot = gestureFrame.slots[
                       static_cast<std::size_t>(gestureFrame.top)];
@@ -20944,6 +21031,7 @@ bool outlineVertexExtent = false;
                       request.action.eventTick = topSlot.startTick;
                       request.action.cycle = topSlot.cycle;
                       request.action.weight = 1.0f;
+                      request.action.interpolateCycle = smoothStvAnimation;
                     }
                     static std::unordered_map<std::uint16_t, std::string> lastGestureTrace;
                     std::string gestureKey = std::string(
@@ -21051,7 +21139,8 @@ bool outlineVertexExtent = false;
                 static std::unordered_map<std::int32_t, std::int64_t> lastActionTrace;
                 const std::int64_t signature = static_cast<std::int64_t>(request.action.eventTick) * 8
                   + request.action.event;
-                if (lastActionTrace[instance.entityIndex] != signature) {
+                if ((poseCheckTrace && request.action.interpolateCycle)
+                    || lastActionTrace[instance.entityIndex] != signature) {
                   lastActionTrace[instance.entityIndex] = signature;
                   const std::string& actionLabel = binding->anims.sequences[
                     static_cast<std::size_t>(request.action.sequence)].label;
@@ -23073,7 +23162,8 @@ bool outlineVertexExtent = false;
           ? viewModelAnimations.resolve(drawnRequest.path, bindingStatus, bindingReason)
           : nullptr;
         const auto outcome = tf2::native::resolveViewModelAnimationInput(
-          animationInput, drawnRequest, binding, timing);
+          animationInput, drawnRequest, binding, timing,
+          smoothStvAnimation ? animationClockSample.tick : -1.0);
         state.animationStatus = tf2::native::viewModelAnimationStatusName(outcome.status);
         // The pose is AVAILABLE when the contract accepted the input, and APPLIED
         // only when the caller asked for it. Those are deliberately two different
@@ -24181,7 +24271,8 @@ bool outlineVertexExtent = false;
       if (g_renderer) applyDiagnosticView(*g_renderer);
       if (primaryPaneChaseEnabled && g_cameraMode.mode() == tf2::native::CameraMode::ThirdPerson) {
         const auto target = g_spectateDirector.targetIndex();
-        if (lastWorkspaceChaseTick != g_playback.tick || lastWorkspaceChaseTarget != target) {
+        if (g_workspaceCameraEnabled || lastWorkspaceChaseTick != g_playback.tick
+            || lastWorkspaceChaseTarget != target) {
           lastWorkspaceChaseTick = g_playback.tick;
           lastWorkspaceChaseTarget = target;
           float targetEye[3]{};
@@ -24203,8 +24294,24 @@ bool outlineVertexExtent = false;
               targetEye, angles, demoNetworkSummary, g_sceneResolvedServerTick);
             viewEntity = static_cast<std::int32_t>(target);
           }
-          // Match the single-target HLTV chase: aiming up or down does not move the camera vertically.
-          applyChaseCamera(renderer, targetEye, resolved, 0.0f, angles[1],
+          if (g_workspaceCameraEnabled && resolved) {
+            if (!workspaceChaseYawValid) {
+              workspaceChaseYaw = angles[1];
+              workspaceChaseYawValid = true;
+            }
+            if (!g_cameraDemoViewUsable && viewEntity >= 0
+                && static_cast<std::size_t>(viewEntity) < spectateSlots.size()
+                && spectateSlots[viewEntity].hasOrigin) {
+              const auto& origin = spectateSlots[viewEntity].origin;
+              targetEye[0] = origin[0];
+              targetEye[1] = origin[1];
+              targetEye[2] = origin[2] + g_sceneRelayEye.offsetZ;
+            }
+          }
+          const float yaw = g_workspaceCameraEnabled
+            ? workspaceChaseYaw + g_workspaceChaseYawOffset : angles[1];
+          const float pitch = g_workspaceCameraEnabled ? g_workspaceChasePitch : 0.0f;
+          applyChaseCamera(renderer, targetEye, resolved, pitch, yaw,
             g_sceneResolvedServerTick, viewEntity, -1, "workspace");
           // The workspace chase is the one arm that runs at draw time, so it is also
           // the last word on which entity this frame's pose came from.

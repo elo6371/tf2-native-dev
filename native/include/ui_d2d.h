@@ -625,6 +625,8 @@ struct D2dRuntimeCallbacks {
   bool (*isMatchStatsKey)(void* user, WPARAM key) = nullptr;
   void (*openWorkspaceDisplay)(void* user, HWND window) = nullptr;
   void (*activateAnomaly)(void* user, int index) = nullptr;
+  bool (*getEnglish)(void* user) = nullptr;
+  void (*setEnglish)(void* user, bool english) = nullptr;
 };
 
 class D2dShellRuntime {

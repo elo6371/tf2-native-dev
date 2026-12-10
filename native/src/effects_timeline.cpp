@@ -47,7 +47,10 @@ bool addFireBulletsEvent(const TempEntityEvent& source, TempEffectTimeline& time
   if (event.hasPosition) event.origin = {source.origin[0], source.origin[1], source.origin[2]};
   event.hasDirection = source.hasAngles;
   if (event.hasDirection) event.direction = {source.angles[0], source.angles[1], source.angles[2]};
-  if (source.hasPlayer) event.entityIndex = static_cast<std::int32_t>(source.player);
+  // CTEFireBullets transmits the player entity index minus one.
+  if (source.hasPlayer && source.player >= 0 && source.player < 64) {
+    event.entityIndex = static_cast<std::int32_t>(source.player + 1);
+  }
   if (source.hasWeaponId) event.weaponId = static_cast<std::int32_t>(source.weaponId);
   if (source.hasSeed) event.seed = static_cast<std::uint32_t>(source.seed);
   event.shots = 1; // One CTEFireBullets event; protocol shot count is not decoded.

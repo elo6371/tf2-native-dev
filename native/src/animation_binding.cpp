@@ -592,9 +592,33 @@ struct GridPoseSample {
 // clips), and converting each cell with its own frame count keeps the phase
 // aligned. Returns false when the lookup or a needed cell is unusable; the
 // caller then keeps the single-cell sample it already has.
+AnimationSample sampleInterpolatedPose(const AnimationModel& model, std::int32_t animation,
+    double cursor, bool looping = false) {
+  const auto& clip = model.animations[static_cast<std::size_t>(animation)];
+  if (looping) cursor -= clip.frameCount * std::floor(cursor / clip.frameCount);
+  cursor = std::clamp(cursor, 0.0, looping
+    ? static_cast<double>(clip.frameCount) : static_cast<double>(clip.frameCount - 1));
+  const auto frame = static_cast<std::int32_t>(cursor);
+  const auto fraction = static_cast<float>(cursor - frame);
+  // One decoder tick per authored frame avoids quantizing through demo ticks.
+  auto pose = sampleAnimDesc(model, animation, looping, frame, clip.fps);
+  if (pose.status != AnimationStatus::Ok || fraction <= 0.0f) return pose;
+  const auto next = sampleAnimDesc(model, animation, looping, frame + 1, clip.fps);
+  if (next.status != AnimationStatus::Ok) return next;
+  for (std::size_t bone = 0; bone < pose.localPosition.size(); ++bone) {
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+      auto& position = pose.localPosition[bone][axis];
+      position += fraction * (next.localPosition[bone][axis] - position);
+    }
+    pose.localRotation[bone] = quaternionSlerp(pose.localRotation[bone], next.localRotation[bone], fraction);
+    pose.boneAnimated[bone] |= next.boneAnimated[bone];
+  }
+  return pose;
+}
+
 bool samplePoseGrid(const AnimationBinding& binding, const AnimationSequence& sequence,
     const AnimationSampleRequest& request, bool hasCycle, float cycle,
-    GridPoseSample& out, std::string& reason) {
+    GridPoseSample& out, std::string& reason, bool interpolateActionCycle = false) {
   const AnimationModel& model = binding.anims;
   if (!poseGridCoordinates(model, sequence, request.pose, out.coordinates, reason)) return false;
   std::vector<LocalPose> poses;
@@ -612,29 +636,11 @@ bool samplePoseGrid(const AnimationBinding& binding, const AnimationSequence& se
     const auto& cellAnim = model.animations[static_cast<std::size_t>(cell)];
     out.frames[corner] = cellAnim.frameCount;
     AnimationSample cellSample;
-    if (request.interpolateGridCycle && hasCycle && std::isfinite(cycle) && cellAnim.frameCount > 1) {
+    if ((request.interpolateGridCycle || interpolateActionCycle)
+        && hasCycle && std::isfinite(cycle) && cellAnim.frameCount > 1) {
       const double phase = sequence.looping ? cycle - std::floor(cycle) : std::clamp(cycle, 0.0f, 1.0f);
       const double cursor = phase * (cellAnim.frameCount - 1);
-      const auto frame = static_cast<std::int32_t>(cursor);
-      const auto fraction = static_cast<float>(cursor - frame);
-      // One decoder tick per authored frame avoids quantizing via demo ticks.
-      cellSample = sampleAnimDesc(model, cell, false, frame, cellAnim.fps);
-      if (cellSample.status == AnimationStatus::Ok && fraction > 0.0f) {
-        const auto next = sampleAnimDesc(model, cell, false, frame + 1, cellAnim.fps);
-        if (next.status != AnimationStatus::Ok) {
-          reason = "blend grid cell " + cellAnim.name + ": " + next.reason;
-          return false;
-        }
-        for (std::size_t bone = 0; bone < cellSample.localPosition.size(); ++bone) {
-          for (std::size_t axis = 0; axis < 3; ++axis) {
-            auto& position = cellSample.localPosition[bone][axis];
-            position += fraction * (next.localPosition[bone][axis] - position);
-          }
-          cellSample.localRotation[bone] = quaternionSlerp(
-            cellSample.localRotation[bone], next.localRotation[bone], fraction);
-          cellSample.boneAnimated[bone] |= next.boneAnimated[bone];
-        }
-      }
+      cellSample = sampleInterpolatedPose(model, cell, cursor);
     } else {
       std::int32_t cellTick = request.tick;
       if (!cycleToSampleTick(cellAnim, request, hasCycle, cycle, cellTick, reason)) return false;
@@ -1098,7 +1104,10 @@ static bool sampleAnimationBasePose(const AnimationBinding* binding,
     return refuse(AnimationInputStatus::SampleFailed, "tick or tick rate is not usable");
   }
 
-  const auto sample = sampleAnimation(binding->anims, request.sequence, sampleTick, request.tickRate);
+  const auto sample = request.interpolateBaseCycle && request.hasCycle && std::isfinite(request.cycle)
+    ? sampleInterpolatedPose(binding->anims, sequence.animDesc,
+        static_cast<double>(request.cycle) * anim.frameCount, sequence.looping)
+    : sampleAnimation(binding->anims, request.sequence, sampleTick, request.tickRate);
   if (sample.status != AnimationStatus::Ok) {
     return refuse(AnimationInputStatus::SampleFailed, sample.reason);
   }
@@ -1315,15 +1324,19 @@ static bool sampleAnimationBasePose(const AnimationBinding* binding,
 }
 
 static float advanceOutgoingCycle(const AnimationModel& model, std::int32_t sequenceIndex,
-    float cycle, double elapsedSeconds) {
+    float cycle, float cycleRate, double elapsedSeconds) {
   const auto index = static_cast<std::size_t>(sequenceIndex);
   if (cycle < 0.0f || index >= model.sequences.size()) return cycle;
   const auto& sequence = model.sequences[index];
-  const auto animationIndex = static_cast<std::size_t>(sequence.animDesc);
-  if (animationIndex >= model.animations.size()) return cycle;
-  const auto& animation = model.animations[animationIndex];
-  if (animation.frameCount <= 0 || !std::isfinite(animation.fps) || animation.fps <= 0.0f) return cycle;
-  const double phase = cycle + elapsedSeconds * animation.fps / animation.frameCount;
+  double rate = cycleRate;
+  if (!std::isfinite(rate) || rate < 0.0) {
+    const auto animationIndex = static_cast<std::size_t>(sequence.animDesc);
+    if (animationIndex >= model.animations.size()) return cycle;
+    const auto& animation = model.animations[animationIndex];
+    if (animation.frameCount <= 0 || !std::isfinite(animation.fps) || animation.fps <= 0.0f) return cycle;
+    rate = static_cast<double>(animation.fps) / animation.frameCount;
+  }
+  const double phase = cycle + elapsedSeconds * rate;
   return static_cast<float>(sequence.looping ? phase - std::floor(phase) : std::clamp(phase, 0.0, 1.0));
 }
 
@@ -1365,11 +1378,12 @@ static float applySequenceTransition(const AnimationBinding& binding,
     const float remaining = static_cast<float>(1.0 - age / clip->durationSeconds);
     const float weight = remaining * remaining * (3.0f - 2.0f * remaining);
     auto old = clip->request;
-    old.cycle = advanceOutgoingCycle(binding.anims, old.sequence, old.cycle, age);
+    old.cycle = advanceOutgoingCycle(binding.anims, old.sequence, old.cycle, old.transitionCycleRate, age);
     // The fourth blend slot is the static aim pose.
     for (std::size_t slot = 0; slot < (std::min)(old.blendLayerCount, std::size_t{3}); ++slot) {
       auto& layer = old.blendLayers[slot];
-      layer.cycle = advanceOutgoingCycle(binding.anims, layer.sequence, layer.cycle, age);
+      layer.cycle = advanceOutgoingCycle(binding.anims, layer.sequence, layer.cycle,
+        old.transitionCycleRate, age);
     }
     AnimationSampleResult unused;
     LocalPose previous;
@@ -1419,15 +1433,18 @@ AnimationSampleResult buildAnimationSkinMatrices(const AnimationBinding* binding
         if (poseGridMode && actionSequence.grid.valid) {
           GridPoseSample grid;
           if (samplePoseGrid(*binding, actionSequence, request, true,
-              request.action.cycle, grid, actionReason)) {
+              request.action.cycle, grid, actionReason, request.action.interpolateCycle)) {
             actionPose = std::move(grid.pose);
             actionMask = std::move(grid.boneMask);
             actionSampled = true;
           }
         }
         if (!actionSampled) {
-          const AnimationSample actionSample = sampleAnimation(binding->anims,
-            request.action.sequence, actionTick, request.tickRate);
+          const AnimationSample actionSample =
+            request.action.interpolateCycle && std::isfinite(request.action.cycle)
+            ? sampleInterpolatedPose(binding->anims, actionSequence.animDesc,
+                static_cast<double>(request.action.cycle) * actionAnim.frameCount, actionSequence.looping)
+            : sampleAnimation(binding->anims, request.action.sequence, actionTick, request.tickRate);
           if (actionSample.status == AnimationStatus::Ok) {
             actionPose.position = actionSample.localPosition;
             actionPose.rotation = actionSample.localRotation;

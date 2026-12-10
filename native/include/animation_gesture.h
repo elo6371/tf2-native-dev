@@ -801,7 +801,7 @@ struct GestureFrame {
 // Advances the layer to `tick`, retiring finished one-shots, and reports the
 // slot contents. This is the call the product makes once per scene tick.
 inline GestureFrame advanceGestureLayer(GestureLayerState& state,
-    std::int32_t tick) {
+    std::int32_t tick, float tickFraction = 0.0f) {
   GestureFrame frame;
   retireGestureSlots(state, tick);
   for (std::size_t index = 0; index < kGestureSlotCount; ++index) {
@@ -817,7 +817,7 @@ inline GestureFrame advanceGestureLayer(GestureLayerState& state,
     if (!entry.active) continue;
     ++frame.activeSlots;
     if (entry.durationTicks > 0) {
-      const float elapsed = static_cast<float>(tick - entry.startTick);
+      const float elapsed = static_cast<float>(tick - entry.startTick) + tickFraction;
       reading.cycle = std::fmod(elapsed / static_cast<float>(entry.durationTicks),
         1.0f);
       if (reading.cycle < 0.0f) reading.cycle = 0.0f;

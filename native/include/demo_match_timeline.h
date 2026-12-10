@@ -49,6 +49,8 @@ struct MatchTimelineKill {
   std::string victimName;
   std::string attackerName;
   std::string weapon;
+  std::int32_t attackerClass = -1;
+  std::int32_t victimClass = -1;
 };
 
 // One round. A round's drawn segment runs from its start to the NEXT round's
@@ -171,7 +173,7 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary);
 //     kills=<n> stalls=<n> teleports=<n> sharpTurns=<n>
 //   match-kill tick=<serverTick> playback=<tick> round=<index| -1> victim=<entity>
 //     victimUserid=<id> victimName=<token> attacker=<userid|-1>
-//     attackerName=<token> weapon=<token>
+//     attackerName=<token> weapon=<token> attackerClass=<id|-1> victimClass=<id|-1>
 // includeKills=false prints only the header and the rounds; the product uses it
 // so a demo with a thousand kills does not put a thousand lines in its trace.
 std::vector<std::string> formatMatchTimelineLines(const MatchTimelineReport& report,

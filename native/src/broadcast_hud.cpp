@@ -367,7 +367,6 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
   const int redCount = static_cast<int>(std::min<std::size_t>(red.size(), static_cast<std::size_t>(capacity)));
   const int tallest = std::max(bluCount, redCount);
   int startY = (clientH - tallest * rowPitch) / 2;
-  if (redLeft) startY = (std::min)(startY, clientH * 24 / 100);
   if (startY < topLimit) startY = topLimit;
   draw.bluY = startY;
   draw.redY = startY;

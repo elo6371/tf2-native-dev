@@ -123,7 +123,9 @@ void bindSettingsPanelContext(PersistentSettings* persistent,
 SettingsPanelContext* boundSettingsPanelContext();
 
 class KeyBindTable;
-bool openShortcutSettings(HWND owner, KeyBindTable& display, KeyBindTable& camera);
+class NativeUiController;
+bool openShortcutSettings(HWND owner, KeyBindTable& display, KeyBindTable& camera,
+                          Renderer* renderer, NativeUiController* ui);
 bool fullscreenMinimapEnabled();
 
 // True on non-repeat Ctrl+, (VK_OEM_COMMA with Ctrl and without Alt/Shift).

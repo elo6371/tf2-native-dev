@@ -452,7 +452,8 @@ const char* viewModelAnimationStatusName(ViewModelAnimationStatus status) {
 
 ViewModelAnimationOutcome resolveViewModelAnimationInput(
     const ViewModelAnimationInput& input, const ViewModelRequest& drawn,
-    const AnimationBinding* drawnBinding, const AnimationSampleRequest& timing) {
+    const AnimationBinding* drawnBinding, const AnimationSampleRequest& timing,
+    double fractionalServerTick) {
   ViewModelAnimationOutcome outcome;
   if (drawn.status != ViewModelStatus::Ok) {
     // Nothing was drawn, so there is no sequence table to be inside or outside
@@ -550,12 +551,31 @@ ViewModelAnimationOutcome resolveViewModelAnimationInput(
   request.cycle = input.cycle;
   request.hasPlaybackRate = input.hasPlaybackRate;
   request.playbackRate = input.playbackRate;
+  const bool fractional = std::isfinite(fractionalServerTick) && fractionalServerTick >= timing.tick;
+  request.interpolateBaseCycle = fractional;
   if (!input.hasCycle && input.sequenceStartTick >= 0 && timing.tick >= input.sequenceStartTick) {
     const double elapsed = static_cast<double>(timing.tick) - input.sequenceStartTick;
     const double rate = input.hasPlaybackRate && std::isfinite(input.playbackRate)
         && input.playbackRate >= 0.0f ? input.playbackRate : 1.0;
     request.tick = static_cast<std::int32_t>(std::min(elapsed * rate,
       static_cast<double>((std::numeric_limits<std::int32_t>::max)())));
+    if (fractional && timing.tickRate > 0.0f
+        && static_cast<std::size_t>(request.sequence) < drawnBinding->anims.sequences.size()) {
+      const auto& sequence = drawnBinding->anims.sequences[static_cast<std::size_t>(request.sequence)];
+      if (sequence.animDesc >= 0
+          && static_cast<std::size_t>(sequence.animDesc) < drawnBinding->anims.animations.size()) {
+        const auto& clip = drawnBinding->anims.animations[static_cast<std::size_t>(sequence.animDesc)];
+        if (clip.frameCount > 0) {
+          const double phase = (fractionalServerTick - input.sequenceStartTick) * rate
+            * clip.fps / (static_cast<double>(timing.tickRate) * clip.frameCount);
+          if (std::isfinite(phase)) {
+            request.hasCycle = true;
+            request.cycle = static_cast<float>(sequence.looping
+              ? phase - std::floor(phase) : std::clamp(phase, 0.0, 1.0));
+          }
+        }
+      }
+    }
   }
   const AnimationSampleResult sampled = buildAnimationSkinMatrices(drawnBinding, request);
   outcome.sequenceLabel = sampled.sequenceLabel;

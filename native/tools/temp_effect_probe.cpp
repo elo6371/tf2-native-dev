@@ -272,7 +272,7 @@ int main(int argc, char** argv) {
   const bool lifecycleCleared = timeline.events().empty();
   const bool pass = accepted && wrongRejected && nanRejected && zeroRejected && negativeRejected
     && explosionAccepted && explosionWrongRejected && explosionNegativeAccepted
-    && early.empty() && active.size() == 3 && lifecycleCleared;
+    && early.empty() && active.size() == 3 && active.front().entityIndex == 8 && lifecycleCleared;
   std::cout << "temp_effect_firebullets accepted=" << (accepted ? 1 : 0)
             << " events_before_clear=" << active.size()
             << " explosion_events=2"

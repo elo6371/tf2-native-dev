@@ -143,6 +143,7 @@ struct AnimationActionLayer {
   std::int32_t eventTick = -1;
   float cycle = 0.0f;
   float weight = 0.0f;
+  bool interpolateCycle = false;
 };
 
 // T105-n17 Step 2: the pose parameters a blend grid is indexed by, in the units
@@ -274,6 +275,9 @@ struct AnimationSampleRequest {
   AnimationPoseInput pose;
   bool poseBoneMask = false;
   bool interpolateGridCycle = false;
+  bool interpolateBaseCycle = false;
+  // Cycles per second of the submitted base pose and locomotion blend.
+  float transitionCycleRate = -1.0f;
 };
 
 struct AnimationSequenceTransition {

@@ -1,5 +1,6 @@
 #include "ui_shell.h"
 
+#include "ini_section.h"
 #include "ui_strings.h"
 
 #include <commctrl.h>
@@ -1048,7 +1049,8 @@ bool updateUiShellPlayerPanel(UiShellChrome& chrome, const std::vector<UiShellPl
       chrome.playerPanel, LVM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&item)));
     if (inserted < 0) continue;
 
-    const std::wstring nameW = widenAscii(r.name);
+    std::wstring nameW;
+    utf8ToWide(r.name, nameW);
     const wchar_t* clsW = classDisplayName(r.cls);
     wchar_t hpBuf[32]{};
     if (!r.alive) {

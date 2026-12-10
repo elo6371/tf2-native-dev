@@ -13,7 +13,7 @@
 namespace tf2::native {
 
 // [DA] src/player/view.rs:73-74: TF2's crosshair is 32 pixels on a 480-pixel tall screen.
-inline constexpr float kCrosshairScale = 32.0f / 480.0f;
+inline constexpr float kCrosshairScale = 24.0f / 480.0f;
 // [DA] src/player/view.rs:4572: floor at 16px so small windows keep a legible mark.
 inline constexpr float kCrosshairMinSizePx = 16.0f;
 // Circular parenthesis-arc parameters inside the sizePx x sizePx box.

@@ -149,18 +149,42 @@ std::vector<Renderer::HudPrimitive> buildCrosshairPrimitives(int viewportWidth, 
     viewportWidth, viewportHeight, size, cx, cy, ol);
   if (fills.empty()) return out;
 
-  out.reserve(fills.size() * 2u);
-  // Emit all black outline rects before all white fill rects so adjacent arc
-  // segments merge cleanly into unbroken curves inside a continuous dark border.
-  for (const RectBox& box : fills) {
-    out.push_back(makeFilledRect(
-      box.x - ol, box.y - ol, box.w + 2.0f * ol, box.h + 2.0f * ol,
-      0.0f, 0.0f, 0.0f, 1.0f));
-  }
-  for (const RectBox& box : fills) {
-    out.push_back(makeFilledRect(
-      box.x, box.y, box.w, box.h,
-      1.0f, 1.0f, 1.0f, 1.0f));
+  const float radius = size * kCrosshairArcRadiusRatio;
+  const float halfAngle = kCrosshairArcHalfAngleDeg * (kPi / 180.0f);
+  const float arcEndX = radius * std::cos(halfAngle);
+  const float arcEndY = radius * std::sin(halfAngle);
+  const float strokeRadius = (std::max)(1.0f, size / 32.0f);
+  const float extent = radius + strokeRadius + ol + 1.0f;
+  constexpr int samplesPerAxis = 4;
+  constexpr float sampleCount = samplesPerAxis * samplesPerAxis;
+  const int left = static_cast<int>(std::floor(cx - extent));
+  const int right = static_cast<int>(std::ceil(cx + extent));
+  const int top = static_cast<int>(std::floor(cy - extent));
+  const int bottom = static_cast<int>(std::ceil(cy + extent));
+  for (int y = top; y < bottom; ++y) {
+    for (int x = left; x < right; ++x) {
+      int ink = 0;
+      int white = 0;
+      for (int sy = 0; sy < samplesPerAxis; ++sy) {
+        for (int sx = 0; sx < samplesPerAxis; ++sx) {
+          const float dx = std::abs(x + (sx + 0.5f) / samplesPerAxis - cx);
+          const float dy = std::abs(y + (sy + 0.5f) / samplesPerAxis - cy);
+          const float fromCenter = std::sqrt(dx * dx + dy * dy);
+          const bool onArc = dy * arcEndX <= dx * arcEndY;
+          const float endDx = dx - arcEndX;
+          const float endDy = dy - arcEndY;
+          const float arcDistance = onArc ? std::abs(fromCenter - radius)
+            : std::sqrt(endDx * endDx + endDy * endDy);
+          const float distance = (std::min)(fromCenter, arcDistance);
+          if (distance <= strokeRadius) ++white;
+          if (distance <= strokeRadius + ol) ++ink;
+        }
+      }
+      if (ink == 0) continue;
+      const float shade = static_cast<float>(white) / ink;
+      out.push_back(makeFilledRect(static_cast<float>(x), static_cast<float>(y),
+        1.0f, 1.0f, shade, shade, shade, ink / sampleCount));
+    }
   }
   return out;
 }

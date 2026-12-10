@@ -216,18 +216,21 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
     }
     if (!teamStatesValid) continue;
     const auto& teamStates = teamSnapshot.states();
-    const auto teamForUser = [&](std::int32_t userId) {
+    const auto readPlayer = [&](std::int32_t userId, std::int32_t& team,
+                                std::int32_t& playerClass) {
       const auto slot = entityByUserid.find(userId);
       if (slot == entityByUserid.end() || slot->second < 0
-          || static_cast<std::size_t>(slot->second) >= teamStates.size()) return std::int32_t{-1};
-      std::int32_t team = -1;
-      return readEntityInt(teamStates[slot->second], "m_iTeamNum", team) && team > 0 ? team : -1;
+          || static_cast<std::size_t>(slot->second) >= teamStates.size()) return;
+      const auto& state = teamStates[slot->second];
+      std::int32_t value = -1;
+      if (readEntityInt(state, "m_iTeamNum", value) && value > 0) team = value;
+      if (readEntityInt(state, "m_iClass", value) && value >= 1 && value <= 9) playerClass = value;
     };
     if (kill.attackerKnown) {
-      kill.attackerTeam = teamForUser(kill.attackerUserid);
+      readPlayer(kill.attackerUserid, kill.attackerTeam, kill.attackerClass);
       if (kill.attackerTeam > 0) ++report.killsWithTeam;
     }
-    kill.victimTeam = teamForUser(kill.victimUserid);
+    readPlayer(kill.victimUserid, kill.victimTeam, kill.victimClass);
   }
   if (motion != nullptr) {
     report.anomalyCount = motion->anomalies.size();
@@ -503,7 +506,8 @@ std::vector<std::string> formatMatchTimelineLines(const MatchTimelineReport& rep
         << " attacker=" << (kill.attackerKnown ? kill.attackerUserid : -1)
         << " attackerTeam=" << kill.attackerTeam
         << " attackerName=" << traceToken(kill.attackerName)
-        << " weapon=" << traceToken(kill.weapon);
+        << " weapon=" << traceToken(kill.weapon)
+        << " attackerClass=" << kill.attackerClass << " victimClass=" << kill.victimClass;
     lines.push_back(out.str());
   }
   return lines;

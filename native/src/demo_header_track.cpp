@@ -277,6 +277,16 @@ void appendProjectileTrackSamples(DemoNetworkSummary& summary, std::int32_t tick
     if (!summary.projectileTrackClassMask[static_cast<std::size_t>(state.classId)]) continue;
     ProjectileTrackSample sample;
     if (!readProjectileTrackProperties(state, sample)) continue;
+    if ((!sample.hasTeam || (sample.teamRaw != 2 && sample.teamRaw != 3))
+        && sample.hasOwner && sample.ownerIndex < summary.entityStates.size()) {
+      const auto& owner = summary.entityStates[sample.ownerIndex];
+      const auto* team = findPropertySuffix(owner.properties, "m_iTeamNum");
+      if (owner.classId >= 0 && team && team->type == SendPropType::Int
+          && (team->intValue == 2 || team->intValue == 3)) {
+        sample.hasTeam = true;
+        sample.teamRaw = team->intValue;
+      }
+    }
     sample.tick = tick;
     sample.entityIndex = static_cast<std::uint16_t>(entity);
     sample.generation = entity < summary.projectileTrackSlotGeneration.size()

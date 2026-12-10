@@ -198,11 +198,11 @@ void Renderer::setProjectileTrackPoints(const std::vector<ProjectileTrackPoint>&
     // linger limit is nearly gone. Alpha, not size, because the pass blends.
     const float age = current.ageTicks < 0.0f ? 0.0f : current.ageTicks;
     const float fade = age >= kLingerTicks ? 0.0f : (1.0f - age / kLingerTicks);
-    const float alpha = 0.25f + 0.75f * fade;
-    // Warm colour, deliberately not team-coloured: T52 owns team colour, and a
-    // trail that changed hue with team would be claiming a mapping this pass does
-    // not read.
-    const float color[4] = {1.0f, 0.72f, 0.25f, alpha};
+    const float alpha = 0.58f + 0.42f * fade;
+    const auto team = current.team == 2 || current.team == 3 ? current.team : previous.team;
+    const float color[4] = {team == 3 ? 0.12f : 1.0f,
+                           team == 2 ? 0.16f : (team == 3 ? 0.55f : 0.72f),
+                           team == 3 ? 1.0f : (team == 2 ? 0.12f : 0.25f), alpha};
 
     vertices.push_back({start.x, start.y, start.z, color[0], color[1], color[2], color[3],
                         0.0f, 0.0f, 0.0f, 1.0f, 0.0f});

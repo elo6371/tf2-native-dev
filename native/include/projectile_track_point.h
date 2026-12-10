@@ -29,6 +29,7 @@ struct ProjectileTrackPoint {
   std::uint16_t entityIndex = 0;
   unsigned generation = 0;
   float maxGapTicks = 1.0f;
+  std::int64_t team = 0;
 };
 
 } // namespace tf2::native

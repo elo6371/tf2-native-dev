@@ -29,6 +29,9 @@
 namespace tf2::native {
 namespace {
 constexpr double kWorkspaceSpeedPresets[] = {0.25, 0.5, 1.0, 2.0, 4.0};
+constexpr std::array<const wchar_t*, 10> kPlayerClassNames{
+  L"", L"Scout", L"Sniper", L"Soldier", L"Demoman", L"Medic",
+  L"Heavy", L"Pyro", L"Spy", L"Engineer"};
 
 using Microsoft::WRL::ComPtr;
 
@@ -804,10 +807,11 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
     const float buttonHeight = 26.0f * scale;
     const bool showTickButtons = width >= 480.0f * scale;
     const float tickW = 48.0f * scale;
-    const float playX = showTickButtons ? margin + tickW + 5.0f * scale : margin;
+    const float transportLeft = margin + 43.0f * scale;
+    const float playX = showTickButtons ? transportLeft + tickW + 5.0f * scale : transportLeft;
     layout.playButton = {playX, buttonTop, 36.0f * scale, buttonHeight};
     if (showTickButtons) {
-      layout.tickButtons[0] = {margin, buttonTop, tickW, buttonHeight};
+      layout.tickButtons[0] = {transportLeft, buttonTop, tickW, buttonHeight};
       layout.tickButtons[1] = {layout.playButton.right() + 5.0f * scale, buttonTop, tickW, buttonHeight};
     }
     constexpr float kVolumeControlsWidth = 154.0f;
@@ -1043,15 +1047,22 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
     }
     if (hoveredKill) {
       const auto& kill = *hoveredKill;
-      const auto playerName = [](const std::string& name, int userId) {
-        if (!name.empty()) return widenUtf8(name);
-        if (userId > 0 && userId < 65535) return L"玩家 #" + std::to_wstring(userId);
-        return std::wstring(L"未知玩家");
+      const auto playerName = [](const std::string& name, int userId, int playerClass) {
+        std::wstring label = widenUtf8(name);
+        if (label.empty()) {
+          label = userId > 0 && userId < 65535 ? L"玩家 #" + std::to_wstring(userId) : L"未知玩家";
+        }
+        if (playerClass > 0 && static_cast<std::size_t>(playerClass) < kPlayerClassNames.size()) {
+          label += L"（";
+          label += kPlayerClassNames[playerClass];
+          label += L"）";
+        }
+        return label;
       };
       const float time = input.playbackEndTick > 0
         ? static_cast<float>(input.durationSeconds * (std::max)(0, kill.playbackTick) / input.playbackEndTick)
         : 0.0f;
-      const auto victim = playerName(kill.victimName, kill.victimUserid);
+      const auto victim = playerName(kill.victimName, kill.victimUserid, kill.victimClass);
       model.killTooltip = (time > 0.0f ? formatDuration(time) : L"0:00") + L"  ";
       if (kill.attackerUserid > 0 && kill.attackerUserid < 65535
           && kill.attackerUserid == kill.victimUserid) {
@@ -1059,7 +1070,8 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
       } else if (!kill.attackerKnown || kill.attackerUserid <= 0) {
         model.killTooltip += victim + L" 被环境击杀";
       } else {
-        model.killTooltip += playerName(kill.attackerName, kill.attackerUserid) + L" 击杀 " + victim;
+        model.killTooltip += playerName(kill.attackerName, kill.attackerUserid, kill.attackerClass)
+          + L" 击杀 " + victim;
       }
       if (!kill.weapon.empty()) model.killTooltip += L"  ·  " + widenUtf8(kill.weapon);
     }
@@ -1322,6 +1334,11 @@ struct D2dShellRuntime::Impl {
   ComPtr<ID2D1SolidColorBrush> statsScratch;
   bool drawingStats = false;
   bool resultsOpen = false;
+  bool english = false;
+
+  const wchar_t* label(const wchar_t* chinese, const wchar_t* translation) const {
+    return english ? translation : chinese;
+  }
   int matchStatsScroll = 0;
   POINT matchStatsPointer{-1, -1};
   // Task A: the live player-column width in DIPs and the splitter drag state
@@ -2197,7 +2214,7 @@ struct D2dShellRuntime::Impl {
     if (!layout.returnButton.valid()) return;
     fill(layout.returnButton, UiPalette::Panel);
     stroke(layout.returnButton, UiPalette::Line, 1.0f, false);
-    text(FontSlot::Small, resultsOpen ? L"关闭结果" : L"分析结果", layout.returnButton, UiPalette::Text,
+    text(FontSlot::Small, resultsOpen ? label(L"关闭结果", L"Close results") : label(L"分析结果", L"Analysis"), layout.returnButton, UiPalette::Text,
       DWRITE_TEXT_ALIGNMENT_CENTER);
   }
 
@@ -2255,9 +2272,6 @@ struct D2dShellRuntime::Impl {
     const DemoMatchPlayerStats* hoverPlayer = nullptr;
     std::size_t hoveredClass = 0;
     UiRectF hoverIcon{};
-    constexpr std::array<const wchar_t*, 10> classNames{
-      L"", L"Scout", L"Sniper", L"Soldier", L"Demoman", L"Medic",
-      L"Heavy", L"Pyro", L"Spy", L"Engineer"};
     std::size_t rowIndex = 0;
     const auto row = [&](const auto& fields, const auto& fractions, bool header,
                          UiPalette team = UiPalette::StatsPaper, std::size_t lead = 1,
@@ -2294,7 +2308,7 @@ struct D2dShellRuntime::Impl {
                   pixel.w * unit, pixel.h * unit}, color);
               }
             } else {
-              text(FontSlot::Small, std::wstring(classNames[cls], 1), icon,
+              text(FontSlot::Small, std::wstring(kPlayerClassNames[cls], 1), icon,
                 UiPalette::StatsInk, DWRITE_TEXT_ALIGNMENT_CENTER);
             }
             if (UiRectF{iconX, y, step, rowHeight}.contains(
@@ -2400,12 +2414,13 @@ struct D2dShellRuntime::Impl {
         ? hoverIcon.y - cardHeight - 5.0f * scale
         : (std::min)(hoverIcon.bottom() + 5.0f * scale, panel.bottom() - cardHeight);
       const UiRectF card{cardX, cardY, cardWidth, cardHeight};
-      fill(card, UiPalette::StatsWhite);
+      fill(card, UiPalette::StatsPaper);
+      fill({card.x, card.y, card.w, rowHeight}, teamColor(hoverPlayer->team));
       stroke(card, UiPalette::StatsRule, 1.0f, false);
-      text(FontSlot::Label, std::wstring(classNames[hoveredClass]) + L"  ·  "
+      text(FontSlot::Label, std::wstring(kPlayerClassNames[hoveredClass]) + L"  ·  "
           + widenUtf8(hoverPlayer->name),
         {card.x + 8.0f * scale, card.y, card.w - 16.0f * scale, rowHeight},
-        UiPalette::StatsInk, DWRITE_TEXT_ALIGNMENT_LEADING);
+        UiPalette::StatsWhite, DWRITE_TEXT_ALIGNMENT_LEADING);
       const auto detailRow = [&](float offset, const auto& cells, const auto& shares, bool header) {
         const float y = card.y + offset * rowHeight;
         if (header) fill({card.x, y, card.w, rowHeight}, UiPalette::StatsStripe);
@@ -2465,15 +2480,15 @@ struct D2dShellRuntime::Impl {
     }
     if (layout.mapButton.valid() && callbacks.toggleMap) {
       fill(layout.mapButton, model.mapOpen ? UiPalette::Highlight : UiPalette::Panel);
-      text(FontSlot::Small, L"地图", layout.mapButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+      text(FontSlot::Small, label(L"地图", L"Map"), layout.mapButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.splitButton.valid() && callbacks.toggleSplit) {
       fill(layout.splitButton, model.splitEnabled ? UiPalette::Highlight : UiPalette::Panel);
-      text(FontSlot::Small, L"双窗格", layout.splitButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+      text(FontSlot::Small, label(L"双窗格", L"Split"), layout.splitButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.workspaceSettingsButton.valid() && callbacks.openWorkspaceSettings) {
       fill(layout.workspaceSettingsButton, UiPalette::Panel);
-      text(FontSlot::Small, L"设置", layout.workspaceSettingsButton, UiPalette::Text,
+      text(FontSlot::Small, label(L"设置", L"Settings"), layout.workspaceSettingsButton, UiPalette::Text,
         DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (model.splitEnabled && layout.viewport.valid()) {
@@ -2521,6 +2536,10 @@ struct D2dShellRuntime::Impl {
       const UiRectF bottomPanel{0.0f, layout.transport.y, layout.transport.w,
         layout.client.bottom() - layout.transport.y};
       fill(bottomPanel, UiPalette::Background);
+      const UiRectF language{layout.strip.x, layout.playButton.y, 38.0f * layout.scale, layout.playButton.h};
+      fill(language, UiPalette::Panel);
+      stroke(language, UiPalette::Line, 1.0f, false);
+      text(FontSlot::Small, english ? L"中文" : L"EN", language, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
       if (layout.transportTime.valid()) {
         text(FontSlot::Small, time + L"   tick " + std::to_wstring(snapshot.tick),
           layout.transportTime, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -2540,7 +2559,7 @@ struct D2dShellRuntime::Impl {
       if (layout.broadcastButton.valid() && callbacks.toggleBroadcast) {
         fill(layout.broadcastButton, model.broadcastEnabled ? UiPalette::Highlight : UiPalette::Panel);
         stroke(layout.broadcastButton, UiPalette::Line, 1.0f, false);
-        text(FontSlot::Small, L"转播 HUD", layout.broadcastButton, UiPalette::Text,
+        text(FontSlot::Small, label(L"转播 HUD", L"Broadcast HUD"), layout.broadcastButton, UiPalette::Text,
           DWRITE_TEXT_ALIGNMENT_CENTER);
       }
       if (layout.speedSlowerButton.valid() && layout.speedReadout.valid()
@@ -2590,7 +2609,7 @@ struct D2dShellRuntime::Impl {
       }
     }
     if (layout.cameraButtons[0].valid()) {
-      const wchar_t* labels[] = {L"第一人称", L"第三人称", L"自由视角"};
+      const wchar_t* labels[] = {label(L"第一人称", L"First person"), label(L"第三人称", L"Third person"), label(L"自由视角", L"Free look")};
       for (int index = 0; index < 3; ++index) {
         const auto& button = layout.cameraButtons[index];
         fill(button, index == static_cast<int>(model.cameraMode) ? UiPalette::Accent : UiPalette::Panel);
@@ -2601,13 +2620,13 @@ struct D2dShellRuntime::Impl {
     if (layout.outlineButton.valid()) {
       fill(layout.outlineButton, model.outlineEnabled ? UiPalette::Highlight : UiPalette::Panel);
       stroke(layout.outlineButton, UiPalette::Line, 1.0f, false);
-      text(FontSlot::Small, L"\u900f\u89c6", layout.outlineButton,
+      text(FontSlot::Small, label(L"\u900f\u89c6", L"Outline"), layout.outlineButton,
         UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.damageModeButton.valid()) {
       fill(layout.damageModeButton, UiPalette::Panel);
       stroke(layout.damageModeButton, UiPalette::Line, 1.0f, false);
-      text(FontSlot::Small, L"显示",
+      text(FontSlot::Small, label(L"显示", L"Display"),
         layout.damageModeButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     // The strip and then the banner: the banner is composed over the tracks, so
@@ -2619,7 +2638,8 @@ struct D2dShellRuntime::Impl {
       const float scale = layout.scale;
       const float w = strip.trackX1 - strip.trackX0;
       const float pitch = layout.strip.h / 4.0f;
-      constexpr const wchar_t* labels[] = {L"回合", L"击杀", L"异常", L"视角转速"};
+      const wchar_t* labels[] = {label(L"回合", L"Rounds"), label(L"击杀", L"Kills"),
+        label(L"异常", L"Anomalies"), label(L"视角转速", L"Turn rate")};
       for (int lane = 0; lane < 4; ++lane) {
         const float y = layout.strip.y + lane * pitch;
         fill({strip.trackX0, y, w, pitch - 3.0f * scale}, UiPalette::Panel);
@@ -2990,6 +3010,7 @@ D2dShellRuntime::~D2dShellRuntime() {
 bool D2dShellRuntime::enable(const D2dRuntimeCallbacks& callbacks, HWND window) {
   if (!impl_ || !callbacks.snapshot) return false;
   impl_->callbacks = callbacks;
+  impl_->english = callbacks.getEnglish && callbacks.getEnglish(callbacks.user);
   impl_->window = window;
   impl_->enabled = true;
   return true;
@@ -3121,6 +3142,16 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     if (!workspaceLayout.valid) return false;
     const float matchX = static_cast<float>(static_cast<short>(LOWORD(lParam)));
     const float matchY = static_cast<float>(static_cast<short>(HIWORD(lParam)));
+    const UiRectF language{workspaceLayout.strip.x, workspaceLayout.playButton.y,
+      38.0f * workspaceScale, workspaceLayout.playButton.h};
+    if ((message == WM_LBUTTONDOWN || message == WM_LBUTTONUP) && language.contains(matchX, matchY)) {
+      if (message == WM_LBUTTONUP) {
+        impl_->english = !impl_->english;
+        if (impl_->callbacks.setEnglish) impl_->callbacks.setEnglish(impl_->callbacks.user, impl_->english);
+        InvalidateRect(window, nullptr, FALSE);
+      }
+      return true;
+    }
     if (message == WM_MOUSELEAVE
         || (message == WM_MOUSEMOVE && !workspaceLayout.strip.contains(matchX, matchY))) {
       if (impl_->workspaceTimelinePointer.x >= 0) {

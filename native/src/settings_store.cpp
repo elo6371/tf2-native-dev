@@ -126,6 +126,9 @@ PersistentSettings loadSettings() {
   result.render.skybox = true;
   const auto file = settingsPath();
   if (file.empty()) return result;
+  if (readBool(file, L"lowMemoryQuality", false)) {
+    result.render = RenderSettings::fromPreset(QualityPreset::LowMemory);
+  }
   result.render.skybox = readBool(file, L"skybox", true);
   const auto defaultScalePercent = static_cast<int>(result.render.renderScale * 100.0f + 0.5f);
   result.render.renderScale =
@@ -225,7 +228,9 @@ bool saveSettings(const PersistentSettings& settings) {
   RenderSettings render = settings.render;
   render.normalize();
   DeleteFileW(temporary.c_str());
-  if (!writeInt(temporary, L"renderScalePercent", static_cast<int>(render.renderScale * 100.0f + 0.5f))
+  if (((render.preset == QualityPreset::LowMemory || hasKey(file, L"lowMemoryQuality"))
+        && !writeBool(temporary, L"lowMemoryQuality", render.preset == QualityPreset::LowMemory))
+      || !writeInt(temporary, L"renderScalePercent", static_cast<int>(render.renderScale * 100.0f + 0.5f))
       || !writeInt(temporary, L"viewModelFov", static_cast<int>(render.viewModelFov + 0.5f))
       || !writeInt(temporary, L"worldFov", static_cast<int>(render.worldFov + 0.5f))
       || !writeBool(temporary, L"vsync", render.vsync)

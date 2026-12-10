@@ -689,11 +689,8 @@ void fixtureBaselineSlots() {
   }
 
   // Cache correctness without a gap. On a normal re-enter the server encodes the
-  // Enter delta against the per-entity baseline slot, while the live decode above
-  // (pre-D-29 behaviour) still seeds from the class baseline. The slot state must
-  // therefore be rebuilt from the protocol reference + the packet's Enter props,
-  // not copied from the live entity -- otherwise the cache inherits the live
-  // decode's missing properties.
+  // An Enter delta inherits properties from the designated per-entity baseline
+  // slot. Both the live state and the alternate slot must keep them.
   {
     DemoNetworkSummary reenter = makeSummary();
     {
@@ -740,8 +737,8 @@ void fixtureBaselineSlots() {
       check(livePresent, "baseline cache: entity 0 live state present");
       check(livePresent && propertyValue(reenter.entityStates[0], healthKey, &value) && value == 120,
             "baseline cache: the live decode took the packet health");
-      check(livePresent && reenter.entityStates[0].properties.find(teamKey) == reenter.entityStates[0].properties.end(),
-            "baseline cache: the live class-baseline seed does not carry m_iTeamNum (pre-D-29 path)");
+      check(livePresent && propertyValue(reenter.entityStates[0], teamKey, &value) && value == 200,
+            "baseline cache: the live delta Enter retained m_iTeamNum from its slot");
       const auto& slotZero = reenter.entityBaselineSlots[0];
       const bool present = slotZero.size() > 0 && slotZero[0] != nullptr;
       check(present && propertyValue(*slotZero[0], healthKey, &value) && value == 120,
