@@ -8,7 +8,10 @@
 #include "main_internal.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <future>
 #include <string>
 #include <vector>
@@ -20,9 +23,120 @@
 #include "main_hud.h"
 #include "map_overview.h"
 #include "native_ui.h"
+#include "settings_store.h"
 #include "timeline_hud.h"
 
 namespace tf2::native::main_internal {
+namespace {
+
+struct CachedAnalysis {
+  MotionDetectReport report;
+  DemoMotionCensus census;
+  // Store the charge flag as an integer so corrupt files cannot create an invalid bool.
+  std::vector<std::array<std::int64_t, 7>> charges;
+};
+
+template<class T>
+bool readCacheValue(std::istream& input, T& value) {
+  return static_cast<bool>(input.read(reinterpret_cast<char*>(&value), sizeof(value)));
+}
+
+template<class T>
+void writeCacheValue(std::ostream& output, const T& value) {
+  output.write(reinterpret_cast<const char*>(&value), sizeof(value));
+}
+
+template<class T>
+bool readCacheRows(std::istream& input, std::vector<T>& rows) {
+  std::uint32_t count = 0;
+  if (!readCacheValue(input, count) || count > 64u * 1024u * 1024u / sizeof(T)) return false;
+  rows.resize(count);
+  return count == 0 || static_cast<bool>(input.read(reinterpret_cast<char*>(rows.data()),
+    static_cast<std::streamsize>(rows.size() * sizeof(T))));
+}
+
+template<class T>
+void writeCacheRows(std::ostream& output, const std::vector<T>& rows) {
+  if (rows.size() > 64u * 1024u * 1024u / sizeof(T)) {
+    output.setstate(std::ios::failbit);
+    return;
+  }
+  writeCacheValue(output, static_cast<std::uint32_t>(rows.size()));
+  if (!rows.empty()) output.write(reinterpret_cast<const char*>(rows.data()),
+    static_cast<std::streamsize>(rows.size() * sizeof(T)));
+}
+
+constexpr std::uint32_t kAnalysisCacheVersion = 0x31414d44; // DMA1
+
+bool readAnalysisCache(const std::filesystem::path& path, CachedAnalysis& cache) {
+  std::error_code error;
+  if (std::filesystem::file_size(path, error) > 128u * 1024u * 1024u || error) return false;
+  std::ifstream input(path, std::ios::binary);
+  std::uint32_t version = 0, players = 0;
+  std::array<std::uint64_t, 5> counters{};
+  if (!readCacheValue(input, version) || version != kAnalysisCacheVersion
+      || !readCacheValue(input, counters)
+      || !readCacheRows(input, cache.report.anomalies)
+      || !readCacheRows(input, cache.report.hints)
+      || !readCacheRows(input, cache.census.lifeEdges)
+      || !readCacheRows(input, cache.census.turnRates)
+      || !readCacheRows(input, cache.charges)
+      || !readCacheValue(input, players) || players > 2048) return false;
+  for (std::uint32_t i = 0; i < players; ++i) {
+    std::int32_t slot = -1;
+    if (!readCacheValue(input, slot) || slot < 0 || slot >= 2048
+        || cache.census.playerSpans.count(slot)
+        || !readCacheRows(input, cache.census.playerSpans[slot])) return false;
+  }
+  const auto validRow = [](const MotionAnomaly& row) {
+    return row.kind >= MotionAnomalyKind::Stall && row.kind <= MotionAnomalyKind::OutOfBoundsPitch
+      && row.startTick >= 0 && row.endTick >= row.startTick && std::isfinite(row.metric);
+  };
+  if (input.peek() != std::char_traits<char>::eof()
+      || !std::all_of(cache.report.anomalies.begin(), cache.report.anomalies.end(), validRow)
+      || !std::all_of(cache.report.hints.begin(), cache.report.hints.end(), validRow)) return false;
+  cache.report.stalls = static_cast<std::size_t>(counters[0]);
+  cache.report.teleports = static_cast<std::size_t>(counters[1]);
+  cache.report.sharpTurns = static_cast<std::size_t>(counters[2]);
+  cache.report.sceneResets = static_cast<std::size_t>(counters[3]);
+  cache.report.teleportsOmitted = static_cast<std::size_t>(counters[4]);
+  return true;
+}
+
+bool writeAnalysisCache(const std::filesystem::path& path, const MotionDetectReport& report,
+    const DemoMotionCensus& census, const std::vector<DemoFxChargeEdge>& charges) {
+  std::error_code error;
+  std::filesystem::create_directories(path.parent_path(), error);
+  if (error) return false;
+  wchar_t temporary[MAX_PATH]{};
+  if (!GetTempFileNameW(path.parent_path().c_str(), L"tfa", 0, temporary)) return false;
+  std::ofstream output(std::filesystem::path(temporary), std::ios::binary | std::ios::trunc);
+  writeCacheValue(output, kAnalysisCacheVersion);
+  writeCacheValue(output, std::array<std::uint64_t, 5>{report.stalls, report.teleports,
+    report.sharpTurns, report.sceneResets, report.teleportsOmitted});
+  writeCacheRows(output, report.anomalies);
+  writeCacheRows(output, report.hints);
+  writeCacheRows(output, census.lifeEdges);
+  writeCacheRows(output, census.turnRates);
+  std::vector<std::array<std::int64_t, 7>> cachedCharges;
+  cachedCharges.reserve(charges.size());
+  for (const auto& edge : charges) {
+    cachedCharges.push_back({edge.tick, edge.medigun, edge.owner, edge.target,
+      edge.item, edge.ownerTeam, edge.on ? 1 : 0});
+  }
+  writeCacheRows(output, cachedCharges);
+  writeCacheValue(output, static_cast<std::uint32_t>(census.playerSpans.size()));
+  for (const auto& [slot, spans] : census.playerSpans) {
+    writeCacheValue(output, slot);
+    writeCacheRows(output, spans);
+  }
+  output.close();
+  if (output && MoveFileExW(temporary, path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+  DeleteFileW(temporary);
+  return false;
+}
+
+}  // namespace
 
 DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest& request) {
   const auto& commandDemo = request.demoPath;
@@ -133,12 +247,6 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       if (itemSchema) itemSchemaStatus = "ready";
     }
   };
-  if (demoTickAuditRequested || analysisScanEnabled) {
-    if (analysisScanEnabled) {
-      demoTickAuditCapture.enableMotionCensus(true);
-      demoTickAuditCapture.enableFxCensus(true);
-    }
-  }
   g_analysisResultRows.clear();
   demoNetworkSummary = {};
   // Capture pointers below borrow storage only until this synchronous scan returns.
@@ -154,6 +262,25 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       if (request.prepareMap && demoHeader.valid && assets.valid()) {
         request.prepareMap(assets, demoHeader.mapName);
       }
+      const auto cacheDirectoryForDemo = analysisScanEnabled && !demoTickAuditRequested
+        ? demoCacheDirectory() : std::filesystem::path{};
+      std::error_code cacheError;
+      CachedAnalysis cachedAnalysis;
+      const auto cachePath = [&] {
+        return demoSha256.empty() || cacheDirectoryForDemo.empty() ? std::filesystem::path{}
+          : cacheDirectoryForDemo / (demoSha256 + ".analysis");
+      };
+      bool cacheHit = false;
+      if (!cacheDirectoryForDemo.empty() && std::filesystem::is_directory(cacheDirectoryForDemo, cacheError)) {
+        publishInputs();
+        const auto path = cachePath();
+        if (!path.empty()) cacheHit = readAnalysisCache(path, cachedAnalysis);
+      }
+      if (analysisScanEnabled && !cacheHit) {
+        demoTickAuditCapture.enableMotionCensus(true);
+        demoTickAuditCapture.enableFxCensus(true);
+      }
+      if (!cacheDirectoryForDemo.empty()) traceFmt("analysis: cache %s", cacheHit ? "hit" : "miss");
       demoNetworkSummary.networkProtocol = demoHeader.networkProtocol;
       // CA-02c: retention and dormancy must be armed BEFORE the scan, because
       // the row bits are written as the packets are read.
@@ -214,7 +341,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         demoNetworkSummary.renderTrackLastTick, demoNetworkSummary.renderTrackLimitTick,
         demoNetworkSummary.renderTrackOrdered ? 1 : 0);
       const double postScanStartMs = traceNowMs();
-      publishInputs();
+      if (importInputs.valid()) publishInputs();
       if (entityInterp) {
         g_entityInterpIndex =
             tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
@@ -236,14 +363,32 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           }
         }
         if (analysisScanEnabled && (!request.finishMotionAnalysis || request.finishMotionAnalysis())) {
-          auto motionReport = tf2::native::detectMotionAnomalies(
-              demoTickAuditCapture.packetRows(), demoTickAuditCapture.motionCensus());
-          tf2::native::addPlayerAuditFindings(motionReport, demoTickAuditReport,
-              demoTickAuditCapture.motionCensus(), demoNetworkSummary);
-          for (const std::string& line : tf2::native::formatMotionDetectLines(motionReport)) {
-            traceFmt("%s", line.c_str());
+          auto motionReport = std::move(cachedAnalysis.report);
+          const auto& networkMotion = cacheHit ? cachedAnalysis.census : demoTickAuditCapture.motionCensus();
+          std::vector<DemoFxChargeEdge> restoredCharges;
+          if (cacheHit) {
+            restoredCharges.reserve(cachedAnalysis.charges.size());
+            for (const auto& edge : cachedAnalysis.charges) {
+              restoredCharges.push_back({static_cast<std::int32_t>(edge[0]), static_cast<std::int32_t>(edge[1]),
+                static_cast<std::int32_t>(edge[2]), static_cast<std::int32_t>(edge[3]), edge[4],
+                static_cast<std::int32_t>(edge[5]), edge[6] != 0});
+            }
           }
-          tf2::native::filterMotionReview(motionReport);
+          const auto& chargeEdges = cacheHit ? restoredCharges : demoTickAuditCapture.fxCensus().chargeEdges;
+          if (!cacheHit) {
+            motionReport = tf2::native::detectMotionAnomalies(
+              demoTickAuditCapture.packetRows(), networkMotion);
+            tf2::native::addPlayerAuditFindings(motionReport, demoTickAuditReport, networkMotion, demoNetworkSummary);
+            for (const std::string& line : tf2::native::formatMotionDetectLines(motionReport)) {
+              traceFmt("%s", line.c_str());
+            }
+            tf2::native::filterMotionReview(motionReport);
+            const auto path = cachePath();
+            if (scanned && !path.empty()) {
+              traceFmt("analysis: cache saved=%d",
+                writeAnalysisCache(path, motionReport, networkMotion, chargeEdges) ? 1 : 0);
+            }
+          }
           // The shell renders what the product measured: converted once here so the UI
           // library keeps no dependency on the audit internals.
           tf2::native::UiMotionAnalysis motionAnalysis;
@@ -257,12 +402,15 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           // tick depends on the recording, including gaps and nonzero origins.
           std::vector<std::pair<std::int32_t, std::int32_t>> playbackByServerTick;
           const auto& ticks = demoNetworkSummary.packetServerTicks;
+          playbackByServerTick.reserve(ticks.size());
           for (std::size_t playback = 0; playback < ticks.size(); ++playback) {
             if (demoNetworkSummary.packetServerTickKnown[playback]) {
               playbackByServerTick.emplace_back(ticks[playback], static_cast<std::int32_t>(playback));
             }
           }
-          std::sort(playbackByServerTick.begin(), playbackByServerTick.end());
+          if (!std::is_sorted(playbackByServerTick.begin(), playbackByServerTick.end())) {
+            std::sort(playbackByServerTick.begin(), playbackByServerTick.end());
+          }
           const auto playbackTick = [&](std::int32_t serverTick) {
             const auto found = std::lower_bound(playbackByServerTick.begin(), playbackByServerTick.end(),
               serverTick, [](const auto& row, std::int32_t tick) { return row.first < tick; });
@@ -332,7 +480,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           // measurement this block just printed, never from a second pass.
           tf2::native::main_internal::hudSetMatchTimeline(matchTimeline);
           std::vector<tf2::native::DemoFxChargeEdge> entryCharges;
-          for (auto edge : demoTickAuditCapture.fxCensus().chargeEdges) {
+          for (auto edge : chargeEdges) {
             const auto tick = playbackTick(edge.tick);
             if (tick < 0) continue;
             edge.tick = tick + entryOrigin;
@@ -343,7 +491,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
             tf2::native::main_internal::uiShellTimelineUberCount(),
             tf2::native::main_internal::uiShellTimelineKillCount(),
             tf2::native::main_internal::uiShellTimelineBookmarkCount(),
-            demoTickAuditCapture.fxCensus().chargeEdges.size(),
+            chargeEdges.size(),
             matchTimeline.killCount);
           // A3 (section 9.2, the exception track): the same anomalies the shell above was
           // given, in the strip's own type. One scan, three products -- the shell's list,
@@ -402,7 +550,6 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           // pass just filled, not a second scan. Copied as a value so the strip keeps
           // describing this demo after the capture is gone, and so a spectator switching
           // player re-derives instead of rescanning.
-          const auto& networkMotion = demoTickAuditCapture.motionCensus();
           tf2::native::DemoMotionCensus entryCensus;
           for (const auto& [player, spans] : networkMotion.playerSpans) {
             for (const auto& span : spans) {

@@ -736,6 +736,8 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   // measured against what is left, so the button can never cover the hint.
   const float buttonWidth = (std::min)(kWorkspaceReturnButtonWidth * scale, innerWidth);
   const float buttonGap = buttonWidth > 0.0f ? kWorkspaceReturnButtonGap * scale : 0.0f;
+  const float launcherWidth = (std::min)(104.0f * scale,
+    (std::max)(0.0f, innerWidth - buttonWidth - buttonGap));
   const float controlsWidth = innerWidth >= 530.0f * scale ? 228.0f * scale : 0.0f;
   const float outlineWidth = innerWidth >= 360.0f * scale ? 76.0f * scale : 0.0f;
   const float damageWidth = innerWidth >= 440.0f * scale ? 100.0f * scale : 0.0f;
@@ -743,7 +745,7 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
     : innerWidth >= 720.0f * scale ? 208.0f * scale : 0.0f;
   const float textAreaWidth = (std::max)(0.0f,
     innerWidth - buttonWidth - buttonGap - controlsWidth - outlineWidth - damageWidth
-      - viewControlsWidth);
+      - viewControlsWidth - launcherWidth - buttonGap);
   const float toolsLeft = pad + textAreaWidth + controlsWidth;
   if (viewControlsWidth > 0.0f) {
     const float left = toolsLeft + outlineWidth + damageWidth;
@@ -760,7 +762,8 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   layout.title = UiRectF{pad, textY, titleWidth, textHeight};
   layout.status = UiRectF{pad + titleWidth, textY, statusWidth, textHeight};
   layout.hint = UiRectF{pad + titleWidth + statusWidth, textY, hintWidth, textHeight};
-  layout.returnButton = UiRectF{width - pad - buttonWidth, textY, buttonWidth,
+  layout.launcherButton = {width - pad - launcherWidth, textY, launcherWidth, textHeight};
+  layout.returnButton = UiRectF{layout.launcherButton.x - buttonGap - buttonWidth, textY, buttonWidth,
     textHeight};
   if (outlineWidth > 0.0f) {
     layout.outlineButton = {toolsLeft, textY, outlineWidth - 4.0f * scale, textHeight};
@@ -982,8 +985,11 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
   const MatchTimelineReport& timeline = input.timeline && input.timeline->valid
     ? *input.timeline : playbackAxis;
   model.serverToEntryOffset = timeline.serverToEntryOffset;
-  const std::int32_t fullFirst = timeline.firstServerTick;
-  const std::int32_t fullLast = timeline.lastServerTick;
+  const std::int32_t fullFirst = input.playbackEndTick > 0
+    ? (std::min)(timeline.firstServerTick, timeline.serverToEntryOffset) : timeline.firstServerTick;
+  const std::int32_t fullLast = input.playbackEndTick > 0
+    ? (std::max)(timeline.lastServerTick, input.playbackEndTick + timeline.serverToEntryOffset)
+    : timeline.lastServerTick;
   const std::int32_t fullSpan = (std::max)(1, fullLast - fullFirst);
   const std::int32_t minimumWindow = static_cast<std::int32_t>(std::ceil(
     (std::max)(1.0, input.tickRate) * 5.0));
@@ -995,6 +1001,9 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
   std::int32_t first = std::clamp(viewFrom, fullFirst, maxFrom);
   if (followMode && input.playheadPlaybackTick >= 0) {
     first = std::clamp(playheadServer - requestedLength / 2, fullFirst, maxFrom);
+  } else if (input.playing && playheadServer > first + requestedLength) {
+    const auto pages = (playheadServer - first - 1) / requestedLength;
+    first = (std::min)(maxFrom, first + pages * requestedLength);
   }
   const std::int32_t last = (std::min)(fullLast, first + requestedLength);
   model.viewFrom = first;
@@ -1055,7 +1064,7 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
     [&](const MatchTimelineKill& kill) { return kill.serverTick < first || kill.serverTick > last; }),
     windowTimeline.kills.end());
   TimelineHudStrip strip = composeTimelineStrip(windowTimeline, clientW, clientH,
-    input.playheadPlaybackTick, TimelineHudAvoidRect{}, 0.0f, input.anomalies,
+    model.playheadInView ? input.playheadPlaybackTick : -1, TimelineHudAvoidRect{}, 0.0f, input.anomalies,
     input.focus, input.view, killUserId);
   if (!strip.visible) return;
   const float dx = layout.strip.x - strip.x;
@@ -1225,6 +1234,10 @@ D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
     const D2dWorkspaceModel& model, float x, float y) {
   D2dWorkspaceHit hit;
   if (!layout.valid) return hit;
+  if (layout.launcherButton.contains(x, y)) {
+    hit.kind = D2dWorkspaceHitKind::LauncherButton;
+    return hit;
+  }
   // Step 5: the launcher button lives in the bar, which nothing else reaches, so
   // it answers before any band of the picture is consulted.
   if (layout.returnButton.contains(x, y)) {
@@ -2599,6 +2612,12 @@ struct D2dShellRuntime::Impl {
       line(x, layout.viewport.y, x, layout.viewport.bottom(), UiPalette::Line, 2.0f * layout.scale);
     }
     drawReturnButton(layout);
+    if (layout.launcherButton.valid()) {
+      fill(layout.launcherButton, UiPalette::Panel);
+      stroke(layout.launcherButton, UiPalette::Line, 1.0f, false);
+      text(FontSlot::Small, uiText(UiTextId::ReturnToPlayer), layout.launcherButton,
+        UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
     drawPlayerPanel(layout, model);
     if (callbacks.matchStats && callbacks.matchStats(callbacks.user)) {
       fill(layout.matchStatsButton, matchStatsWindow ? UiPalette::Highlight : UiPalette::Line);
@@ -3113,6 +3132,9 @@ struct D2dShellRuntime::Impl {
       input.timelinePointerY = static_cast<float>(workspaceTimelinePointer.y);
       input.durationSeconds = snapshot.durationSeconds;
       composeWorkspace(input, workspace, model, timelineFrom, timelineLength, timelineFollow);
+      if (!timelineFollow && input.playing && !pressWorkspaceStrip && model.playheadInView) {
+        timelineFrom = model.viewFrom;
+      }
     }
 
     context->SetTarget(targetBitmap.Get());
@@ -3587,6 +3609,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       impl_->pressWorkspaceViewControl = hit.kind == D2dWorkspaceHitKind::MapButton
         || hit.kind == D2dWorkspaceHitKind::SplitButton
         || hit.kind == D2dWorkspaceHitKind::WorkspaceSettingsButton
+        || hit.kind == D2dWorkspaceHitKind::LauncherButton
         ? hit.kind : D2dWorkspaceHitKind::None;
       if (impl_->pressWorkspaceViewControl != D2dWorkspaceHitKind::None) return true;
       impl_->pressWorkspaceDamageMode = hit.kind == D2dWorkspaceHitKind::DamageModeButton;
@@ -3641,7 +3664,15 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     impl_->pressWorkspaceViewControl = D2dWorkspaceHitKind::None;
     if (pressedViewControl != D2dWorkspaceHitKind::None) {
       if (pressedViewControl == hit.kind) {
-        if (hit.kind == D2dWorkspaceHitKind::MapButton && impl_->callbacks.toggleMap) {
+        if (hit.kind == D2dWorkspaceHitKind::LauncherButton) {
+          if (snapshot.playing && impl_->callbacks.togglePlayback) {
+            impl_->callbacks.togglePlayback(impl_->callbacks.user);
+          }
+          impl_->stage = nextShellStage(impl_->stage, ShellEvent::ReturnToStartup);
+          impl_->launcherPinned = true;
+          impl_->resultsOpen = false;
+          impl_->interaction = StartupInteraction{};
+        } else if (hit.kind == D2dWorkspaceHitKind::MapButton && impl_->callbacks.toggleMap) {
           impl_->callbacks.toggleMap(impl_->callbacks.user);
         } else if (hit.kind == D2dWorkspaceHitKind::SplitButton && impl_->callbacks.toggleSplit) {
           impl_->callbacks.toggleSplit(impl_->callbacks.user);

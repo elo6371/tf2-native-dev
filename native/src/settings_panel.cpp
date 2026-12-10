@@ -663,6 +663,9 @@ constexpr int kWorkspaceSection = 4532;
 constexpr int kWorkspaceScaleSlider = 4533;
 constexpr int kWorkspaceVolumeSlider = 4534;
 constexpr int kHitFeedbackVolumeSlider = 4535;
+constexpr int kDemoCacheLabel = 4536;
+constexpr int kDemoCachePath = 4537;
+constexpr int kDemoCacheSave = 4538;
 constexpr COLORREF kSettingsBackground = RGB(43, 39, 37);
 constexpr COLORREF kSettingsPanel = RGB(54, 48, 44);
 constexpr COLORREF kSettingsHighlight = RGB(70, 62, 56);
@@ -772,7 +775,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       {kWorkspaceVolumeLabel, kWorkspaceVolume, kHitFeedbackVolumeLabel, kHitFeedbackVolume, kWorkspaceVolumeSlider, kHitFeedbackVolumeSlider},
       {kWorkspaceShortcutLabel, kShortcutActions, kWorkspaceChordLabel, kShortcutChord, kShortcutApply},
       {kWorkspaceDetection},
-      {kWorkspacePath},
+      {kWorkspacePath, kDemoCacheLabel, kDemoCachePath, kDemoCacheSave},
     };
     for (int i = 0; i < static_cast<int>(std::size(ids)); ++i) {
       for (const int id : ids[i]) {
@@ -869,7 +872,11 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       0, kWorkspaceDetection, 170, 101, 620, 52);
     const auto path = context ? context->persistent->tfRoot.wstring() : std::wstring{};
     child(0, L"STATIC", (uiText(UiTextId::TfFolderHeading) + path + uiText(UiTextId::SettingsFileHeading) + settingsPath().wstring()).c_str(),
-      0, kWorkspacePath, 170, 101, 620, 190);
+      0, kWorkspacePath, 170, 101, 620, 130);
+    child(0, L"STATIC", uiText(UiTextId::DemoCacheFolder), 0, kDemoCacheLabel, 170, 240, 620, 24);
+    child(0, L"EDIT", demoCacheDirectory().c_str(), WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+      kDemoCachePath, 170, 273, 530, 28);
+    child(0, L"BUTTON", uiText(UiTextId::Save), WS_TABSTOP, kDemoCacheSave, 710, 273, 80, 28);
     child(0, L"STATIC", uiText(UiTextId::Action), 0, kWorkspaceShortcutLabel, 170, 96, 250, 22);
     const HWND shortcuts = child(0, L"LISTBOX", L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT,
       kShortcutActions, 170, 120, 630, 337);
@@ -1030,6 +1037,18 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     return TRUE;
   }
   case WM_COMMAND:
+    if (LOWORD(wp) == kDemoCacheSave && HIWORD(wp) == BN_CLICKED) {
+      const HWND edit = GetDlgItem(dialog, kDemoCachePath);
+      const int length = GetWindowTextLengthW(edit);
+      std::wstring path(static_cast<std::size_t>(length) + 1, L'\0');
+      GetWindowTextW(edit, path.data(), length + 1);
+      path.resize(static_cast<std::size_t>(length));
+      const bool saved = setDemoCacheDirectory(path);
+      if (saved) SetWindowTextW(edit, demoCacheDirectory().c_str());
+      SetDlgItemTextW(dialog, kShortcutStatus,
+        uiText(saved ? UiTextId::SettingsSaved : UiTextId::SettingsSaveFailed));
+      return 0;
+    }
     if (LOWORD(wp) == kWorkspaceLanguage && HIWORD(wp) == CBN_SELCHANGE) {
       const bool english = SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_GETCURSEL, 0, 0) == 1;
       if (english == uiEnglish()) return 0;
@@ -1048,6 +1067,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         {kWorkspaceDetection, UiTextId::DetectionHelp}, {kWorkspaceShortcutLabel, UiTextId::Action},
         {kWorkspaceChordLabel, UiTextId::Shortcuts}, {kFullscreenMinimap, UiTextId::FullscreenMinimap},
         {kShortcutApply, UiTextId::Save}, {kWorkspaceLanguageLabel, UiTextId::LanguageLabel},
+        {kDemoCacheLabel, UiTextId::DemoCacheFolder}, {kDemoCacheSave, UiTextId::Save},
       };
       for (const auto& [id, label] : captions) SetDlgItemTextW(dialog, id, uiText(label));
       for (int i = 0; i < static_cast<int>(std::size(kPageNames)); ++i)

@@ -867,6 +867,29 @@ void checkWorkspace() {
   // paint a strip out of an all-zero report.
   {
     const auto layout = tf2::native::computeWorkspaceLayout(940u, 640u, 1.0f);
+    check(layout.launcherButton.inside(layout.topBar)
+        && noOverlap(layout.launcherButton, layout.returnButton),
+      "back to player and analysis both fit in the top bar");
+    {
+      tf2::native::MatchTimelineReport events;
+      events.valid = true;
+      events.firstServerTick = 1100;
+      events.lastServerTick = 2500;
+      events.serverToEntryOffset = 1000;
+      tf2::native::D2dWorkspaceInput playback;
+      playback.timeline = &events;
+      playback.playbackEndTick = 5000;
+      playback.tickRate = 66.0;
+      playback.playheadPlaybackTick = 1700;
+      D2dWorkspaceModel viewport;
+      tf2::native::composeWorkspace(playback, layout, viewport, 2000, 500, false);
+      check(viewport.viewFrom == 2000 && !viewport.playheadInView,
+        "paused manual browsing keeps its requested window");
+      playback.playing = true;
+      tf2::native::composeWorkspace(playback, layout, viewport, 2000, 500, false);
+      check(viewport.viewFrom == 2500 && viewport.playheadInView && viewport.overviewLast == 6000,
+        "playing pages beyond the last match event up to the end of the recording");
+    }
     D2dWorkspaceModel model;
     tf2::native::composeWorkspace(D2dWorkspaceInput{}, layout, model);
     check(!model.tracksVisible, "an empty input composes no tracks");

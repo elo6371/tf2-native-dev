@@ -8641,7 +8641,7 @@ bool outlineVertexExtent = false;
     || tf2::native::main_internal::g_cliFirstPerson;
   demoRequest.captureViewModelSequences = tf2::native::main_internal::g_cliFirstPerson;
   demoRequest.confirmAfterOpen = !reviewLauncherImport;
-  if (reviewLauncherImport) {
+  if (interactivePlayback) {
     demoRequest.prepareMap = [&](const tf2::native::AssetRoot& root, const std::string& mapName) {
       if (mapPreparation.valid()) mapPreparation = {};
       preloadedMap = mapName;

@@ -372,6 +372,7 @@ struct WorkspaceLayout {
   UiRectF mapButton;
   UiRectF splitButton;
   UiRectF workspaceSettingsButton;
+  UiRectF launcherButton;
   UiRectF matchStatsButton;
   // Task 7: the playback-speed row in the player column -- slower / readout /
   // faster, left to right, so the number sits between the two buttons that move
@@ -545,6 +546,7 @@ enum class D2dWorkspaceHitKind {
   MapButton,
   SplitButton,
   WorkspaceSettingsButton,
+  LauncherButton,
   DamageModeButton,
   ReviewStart,
   AnomalyRow,

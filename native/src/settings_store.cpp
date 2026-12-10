@@ -240,6 +240,29 @@ PersistentSettings loadSettings() {
   return result;
 }
 
+std::filesystem::path demoCacheDirectory() {
+  std::wstring path(32768, L'\0');
+  const DWORD length = GetPrivateProfileStringW(L"demo", L"cacheDirectory", L"",
+    path.data(), static_cast<DWORD>(path.size()), settingsPath().c_str());
+  if (length > 0 && length < path.size() - 1) {
+    path.resize(length);
+    const std::filesystem::path configured(path);
+    if (configured.is_absolute()) return configured;
+  }
+  return executableDirectory() / L"demo-data";
+}
+
+bool setDemoCacheDirectory(const std::filesystem::path& directory) {
+  if (!directory.empty() && !directory.is_absolute()) return false;
+  std::error_code error;
+  if (!directory.empty()) {
+    std::filesystem::create_directories(directory, error);
+    if (error) return false;
+  }
+  return WritePrivateProfileStringW(L"demo", L"cacheDirectory",
+    directory.empty() ? nullptr : directory.c_str(), settingsPath().c_str()) != 0;
+}
+
 bool saveSettings(const PersistentSettings& settings) {
   const auto file = settingsPath();
   if (file.empty()) return false;
