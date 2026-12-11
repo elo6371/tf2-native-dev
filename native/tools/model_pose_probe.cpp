@@ -587,10 +587,19 @@ int sequenceTransitionSelfTest() {
   const auto viewModel = buildAnimationSkinMatrices(&binding, outgoing);
   const bool smoothGesture = !gesture.bindPose && std::fabs(gesture.skinMatrices[0][12] - 1.0f) < 0.001f;
   const bool smoothViewModel = !viewModel.bindPose && std::fabs(viewModel.skinMatrices[0][12] - 1.0f) < 0.001f;
+  model.sequences[1].flags |= kStudioDeltaFlag | kStudioPostFlag;
+  incoming.jumpAction.sequence = 1;
+  incoming.jumpAction.weight = 1.0f;
+  incoming.action.weight = 0.5f;
+  const auto jumpingAndAttacking = buildAnimationSkinMatrices(&binding, incoming);
+  const bool jumpComposition = !jumpingAndAttacking.bindPose && jumpingAndAttacking.jumpActionApplied
+    && jumpingAndAttacking.actionApplied
+    && std::fabs(jumpingAndAttacking.skinMatrices[0][12] - 10.5f) < 0.001f;
+  std::printf("jump-composition=%d\n", jumpComposition);
   std::printf("sequence-transition fades=%d interrupted=%d snap=%d rewind=%d actionOnTop=%d outgoingPhase=%d smoothGesture=%d smoothViewModel=%d weaponSwitch=%d\n",
     fades, continuous, snap, rewind, actionOnTop, outgoingPhase, smoothGesture, smoothViewModel, weaponSwitch);
   return fades && continuous && snap && rewind && actionOnTop && outgoingPhase
-    && smoothGesture && smoothViewModel && weaponSwitch && layerSwitch ? 0 : 1;
+    && smoothGesture && smoothViewModel && weaponSwitch && layerSwitch && jumpComposition ? 0 : 1;
 }
 
 // T105-n17 Step 2/3: the grid sampler is arithmetic, so it can be pinned without a
@@ -858,6 +867,19 @@ int poseGridSelfTest() {
 }
 
 int matcherSelfTest() {
+  const std::vector<std::string> medigunClips{"AttackStand_PRIMARY_Postfire",
+    "AttackStand_SECONDARY_Prefire", "layer_AttackStand_SECONDARY_Postfire",
+    "AttackCrouch_SECONDARY_Prefire", "AttackCrouch_SECONDARY_Postfire"};
+  const auto medigunLabel = [&](std::size_t i) -> const std::string& { return medigunClips[i]; };
+  const auto usable = [](std::size_t) { return true; };
+  if (tf2::native::chooseMedigunGestureSequence(medigunClips.size(), medigunLabel, usable, false, false) != 1
+      || tf2::native::chooseMedigunGestureSequence(medigunClips.size(), medigunLabel, usable, false, true) != 2
+      || tf2::native::chooseMedigunGestureSequence(medigunClips.size(), medigunLabel, usable, true, false) != 3
+      || tf2::native::chooseMedigunGestureSequence(medigunClips.size(), medigunLabel, usable, true, true) != 4
+      || tf2::native::chooseMedigunGestureSequence(1, medigunLabel, usable, true, true) != -1) {
+    std::cerr << "medigun gesture selection failed\n";
+    return 1;
+  }
   using tf2::native::SequenceMatchMode;
   const auto selectorFor = [](const std::vector<std::string>& labels,
                               const std::vector<std::int32_t>& frames,

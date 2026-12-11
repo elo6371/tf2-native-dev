@@ -1450,77 +1450,53 @@ AnimationSampleResult buildAnimationSkinMatrices(const AnimationBinding* binding
     return result;
   };
   const bool poseGridMode = request.blendMode == AnimationBlendMode::PoseGrid;
-  if (request.action.sequence >= 0 && request.action.weight > 0.0f
-      && std::isfinite(request.action.weight)
-      && static_cast<std::size_t>(request.action.sequence) < binding->anims.sequences.size()) {
-    const AnimationSequence& actionSequence =
-      binding->anims.sequences[static_cast<std::size_t>(request.action.sequence)];
-    if (actionSequence.animDesc >= 0
-        && static_cast<std::size_t>(actionSequence.animDesc) < binding->anims.animations.size()) {
-      const AnimationDesc& actionAnim =
-        binding->anims.animations[static_cast<std::size_t>(actionSequence.animDesc)];
-      std::int32_t actionTick = request.tick;
-      std::string actionReason;
-      if (cycleToSampleTick(actionAnim, request, true, request.action.cycle,
-          actionTick, actionReason)) {
-        AnimationLocalPose actionPose;
-        std::vector<std::uint8_t> actionMask;
-        bool actionSampled = false;
-        if (poseGridMode && actionSequence.grid.valid) {
-          GridPoseSample grid;
-          if (samplePoseGrid(*binding, actionSequence, request, true,
-              request.action.cycle, grid, actionReason, request.action.interpolateCycle)) {
-            actionPose = std::move(grid.pose);
-            actionMask = std::move(grid.boneMask);
-            actionSampled = true;
-          }
-        }
-        if (!actionSampled) {
-          const AnimationSample actionSample =
-            request.action.interpolateCycle && std::isfinite(request.action.cycle)
-            ? sampleInterpolatedPose(binding->anims, actionSequence.animDesc,
-                static_cast<double>(request.action.cycle) * actionAnim.frameCount, actionSequence.looping)
-            : sampleAnimation(binding->anims, request.action.sequence, actionTick, request.tickRate);
-          if (actionSample.status == AnimationStatus::Ok) {
-            actionPose.position = actionSample.localPosition;
-            actionPose.rotation = actionSample.localRotation;
-            actionMask = actionSample.boneAnimated;
-            actionSampled = true;
-          } else {
-            actionReason = actionSample.reason;
-          }
-        }
-        if (actionSampled) {
-          if (request.action.preserveLowerBody) {
-            maskPlayerUpperBodyAction(binding->anims, actionMask);
-          }
-          const AnimationWeightList& list = actionSequence.weights;
-          const std::vector<float>* boneWeights = list.readable && !list.weights.empty()
-            ? &list.weights : nullptr;
-          const bool delta = (actionSequence.animDesc >= 0
-            && static_cast<std::size_t>(actionSequence.animDesc) < binding->anims.animations.size()
-            && (binding->anims.animations[static_cast<std::size_t>(actionSequence.animDesc)].flags
-              & kStudioDeltaFlag) != 0);
-          const bool applied = delta
-            ? applyAnimationDelta(pose, actionPose, request.action.weight, boneWeights,
-                &actionMask, (actionSequence.flags & kStudioPostFlag) != 0, actionReason)
-            : applyAnimationOverlay(pose, actionPose, request.action.weight, boneWeights,
-                &actionMask, actionReason);
-          if (!applied) {
-            result.actionReason = actionReason;
-            result.blendReason = "action layer skipped: " + actionReason;
-          } else {
-            result.actionApplied = true;
-          }
-        } else {
-          result.actionReason = actionReason;
-          result.blendReason = "action layer skipped: " + actionReason;
-        }
-      } else {
-        result.actionReason = actionReason;
-        result.blendReason = "action layer skipped: " + actionReason;
-      }
+  const auto applyAction = [&](const AnimationActionLayer& action, std::string& reason) {
+    if (action.sequence < 0 || action.weight <= 0.0f || !std::isfinite(action.weight)
+        || static_cast<std::size_t>(action.sequence) >= binding->anims.sequences.size()) {
+      return false;
     }
+    const auto& sequence = binding->anims.sequences[static_cast<std::size_t>(action.sequence)];
+    if (sequence.animDesc < 0
+        || static_cast<std::size_t>(sequence.animDesc) >= binding->anims.animations.size()) {
+      return false;
+    }
+    const auto& anim = binding->anims.animations[static_cast<std::size_t>(sequence.animDesc)];
+    std::int32_t actionTick = request.tick;
+    if (!cycleToSampleTick(anim, request, true, action.cycle, actionTick, reason)) return false;
+
+    GridPoseSample grid;
+    const bool useGrid = poseGridMode && sequence.grid.valid
+      && samplePoseGrid(*binding, sequence, request, true, action.cycle, grid, reason, action.interpolateCycle);
+    if (!useGrid) {
+      auto sample = action.interpolateCycle && std::isfinite(action.cycle)
+        ? sampleInterpolatedPose(binding->anims, sequence.animDesc,
+            static_cast<double>(action.cycle) * anim.frameCount, sequence.looping)
+        : sampleAnimation(binding->anims, action.sequence, actionTick, request.tickRate);
+      if (sample.status != AnimationStatus::Ok) {
+        reason = std::move(sample.reason);
+        return false;
+      }
+      grid.pose.position = std::move(sample.localPosition);
+      grid.pose.rotation = std::move(sample.localRotation);
+      grid.boneMask = std::move(sample.boneAnimated);
+    }
+    if (action.preserveLowerBody) maskPlayerUpperBodyAction(binding->anims, grid.boneMask);
+    const auto& list = sequence.weights;
+    const auto* weights = list.readable && !list.weights.empty() ? &list.weights : nullptr;
+    const bool delta = (anim.flags & kStudioDeltaFlag) != 0
+      || (&action == &request.jumpAction && (sequence.flags & kStudioDeltaFlag) != 0);
+    return delta
+      ? applyAnimationDelta(pose, grid.pose, action.weight, weights,
+          &grid.boneMask, (sequence.flags & kStudioPostFlag) != 0, reason)
+      : applyAnimationOverlay(pose, grid.pose, action.weight, weights, &grid.boneMask, reason);
+  };
+  std::string jumpReason;
+  result.jumpActionApplied = applyAction(request.jumpAction, jumpReason);
+  std::string actionReason;
+  result.actionApplied = applyAction(request.action, actionReason);
+  if (!result.actionApplied && !actionReason.empty()) {
+    result.actionReason = actionReason;
+    result.blendReason = "action layer skipped: " + actionReason;
   }
 
   // T108: publish the blended local pose next to the matrices it produced. It is

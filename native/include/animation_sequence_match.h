@@ -204,6 +204,24 @@ inline bool sequenceLabelIsOneShot(const std::string& label) {
 
 enum class PlayerActionKind { AttackPrimary, AttackMelee, ReloadStart, ReloadLoop, ReloadEnd };
 
+template<class LabelAt, class UsableAt>
+int chooseMedigunGestureSequence(std::size_t count, const LabelAt& labelAt, const UsableAt& usableAt,
+    bool crouched, bool postfire) {
+  const std::string label = std::string(crouched ? "attackcrouch" : "attackstand")
+    + (postfire ? "_secondary_postfire" : "_secondary_prefire");
+  const std::string layerLabel = "layer_" + label;
+  const auto find = [&](const std::string& wanted) {
+    for (std::size_t i = 0; i < count; ++i) {
+      const auto& candidate = labelAt(i);
+      if (candidate.size() == wanted.size() && sequenceLabelHasSubstring(candidate, wanted)
+          && usableAt(i)) return static_cast<int>(i);
+    }
+    return -1;
+  };
+  const int sequence = find(label);
+  return sequence >= 0 ? sequence : find(layerLabel);
+}
+
 enum PlayerAnimEventValue {
   kPlayerAnimEventAttackPrimary = 0,
   kPlayerAnimEventReload = 3,

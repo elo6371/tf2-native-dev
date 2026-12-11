@@ -271,6 +271,7 @@ struct AnimationSampleRequest {
   std::size_t blendLayerCount = 0;
   std::array<AnimationBlendLayer, kMaxBlendLayers> blendLayers{};
   AnimationActionLayer action;
+  AnimationActionLayer jumpAction;
   // T105-n17 Step 2/3: opt-in grid sampling, and the weight_list gate that only
   // PoseGrid mode can use. Both default off so a request written before this
   // change behaves exactly as it did.
@@ -339,6 +340,7 @@ struct AnimationSampleResult {
   std::array<std::int32_t, kMaxBlendLayers> blendSequences{{-1, -1, -1, -1}};
   std::string blendReason;
   bool actionApplied = false;
+  bool jumpActionApplied = false;
   std::string actionReason;
   // T105-n17 Step 2: the grid lookup actually taken. These describe the FIRST
   // sequence sampled through a grid in this call (the primary sequence when it

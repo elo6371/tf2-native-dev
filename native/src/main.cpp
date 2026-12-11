@@ -8956,6 +8956,8 @@ bool outlineVertexExtent = false;
     }
   }
   struct PlayerSequenceChoice {
+    std::int32_t doubleJump = -1;
+    std::array<std::array<int, 2>, 2> medigunGestures{{{{-1, -1}}, {{-1, -1}}}};
     bool resolved = false;
     tf2::native::PlayerAirSequences air;
     std::int32_t idle = -1;
@@ -20051,6 +20053,10 @@ bool outlineVertexExtent = false;
                 if (playerAirAnimationEnabled) {
                   choice.air = tf2::native::choosePlayerAirSequences(
                     binding->anims.sequences.size(), weaponPoseFamily, labelAt, frameCountAt);
+                  if (instance.modelPath == "models/player/scout.mdl") {
+                    choice.doubleJump = tf2::native::chooseExactPlayerSequence(
+                      binding->anims.sequences.size(), labelAt, frameCountAt, "jump_double_primary", nullptr);
+                  }
                 }
                 const auto usableActionAt = [&binding](std::size_t index) {
                   const auto& sequence = binding->anims.sequences[index];
@@ -20147,6 +20153,14 @@ bool outlineVertexExtent = false;
                 // the twist the owner reported. Guarded so a layer-off run does no
                 // extra work and prints nothing new.
                 if (tf2::native::main_internal::g_cliGestureLayer) {
+                  if (instance.modelPath == "models/player/medic.mdl") {
+                    for (std::size_t crouched = 0; crouched < choice.medigunGestures.size(); ++crouched) {
+                      for (std::size_t postfire = 0; postfire < choice.medigunGestures[crouched].size(); ++postfire) {
+                        choice.medigunGestures[crouched][postfire] = tf2::native::chooseMedigunGestureSequence(
+                          binding->anims.sequences.size(), labelAt, usableActionAt, crouched != 0, postfire != 0);
+                      }
+                    }
+                  }
                   choice.attackMelee = tf2::native::choosePlayerActionSequence(
                     binding->anims.sequences.size(), labelAt, frameCountAt,
                     tf2::native::PlayerActionKind::AttackMelee, usableActionAt, nullptr);
@@ -21186,6 +21200,15 @@ bool outlineVertexExtent = false;
                       } else if (activity == tf2::native::GestureActivity::ReloadEnd) {
                         sequence = stanceCrouched && choice.reloadEndCrouched >= 0
                           ? choice.reloadEndCrouched : choice.reloadEnd;
+                      } else if (activity == tf2::native::GestureActivity::DoubleJump) {
+                        sequence = choice.doubleJump;
+                      } else if (poseWeapon.weaponClassName == "CWeaponMedigun"
+                          && (activity == tf2::native::GestureActivity::AttackPre
+                            || activity == tf2::native::GestureActivity::AttackPost)) {
+                        if (stance != tf2::native::GestureStance::Swim) {
+                          sequence = choice.medigunGestures[stanceCrouched ? 1 : 0]
+                            [activity == tf2::native::GestureActivity::AttackPost ? 1 : 0];
+                        }
                       } else if (activity == tf2::native::GestureActivity::AttackPre) {
                         // T122: a needle pick carries no stance, so the family is
                         // enforced on the label here. A windup of the other body
@@ -21336,9 +21359,30 @@ bool outlineVertexExtent = false;
                     tf2::native::advanceGestureLayer(runtime.gesture, resolvedSceneTick,
                       smoothStvAnimation ? static_cast<float>(std::clamp(
                         animationClockSample.tick - resolvedSceneTick, 0.0, 1.0)) : 0.0f);
-                  if (gestureFrame.top != tf2::native::GestureSlot::Count) {
+                  using GestureSlot = tf2::native::GestureSlot;
+                  const auto& jump = gestureFrame.slots[static_cast<std::size_t>(GestureSlot::Jump)];
+                  if (jump.active && jump.activity == tf2::native::GestureActivity::DoubleJump
+                      && (runtime.air.phase == tf2::native::PlayerAirPhase::Takeoff
+                        || runtime.air.phase == tf2::native::PlayerAirPhase::Airborne)) {
+                    request.jumpAction.sequence = jump.sequence;
+                    request.jumpAction.eventTick = jump.startTick;
+                    request.jumpAction.cycle = jump.cycle;
+                    request.jumpAction.weight = 1.0f;
+                    request.jumpAction.interpolateCycle = smoothStvAnimation;
+                  }
+                  auto top = gestureFrame.top;
+                  if (top == GestureSlot::Jump
+                      && jump.activity == tf2::native::GestureActivity::DoubleJump) {
+                    top = GestureSlot::Count;
+                    for (const auto slot : {GestureSlot::Grenade, GestureSlot::AttackAndReload}) {
+                      if (!gestureFrame.slots[static_cast<std::size_t>(slot)].active) continue;
+                      top = slot;
+                      break;
+                    }
+                  }
+                  if (top != GestureSlot::Count) {
                     const tf2::native::GestureSlotReading& topSlot = gestureFrame.slots[
-                      static_cast<std::size_t>(gestureFrame.top)];
+                      static_cast<std::size_t>(top)];
                     if (topSlot.sequence >= 0) {
                       request.action.sequence = topSlot.sequence;
                       request.action.event = -1;
@@ -21349,7 +21393,7 @@ bool outlineVertexExtent = false;
                     }
                     static std::unordered_map<std::uint16_t, std::string> lastGestureTrace;
                     std::string gestureKey = std::string(
-                      tf2::native::gestureSlotName(gestureFrame.top)) + ":"
+                      tf2::native::gestureSlotName(top)) + ":"
                       + tf2::native::gestureActivityName(topSlot.activity) + ":"
                       + std::to_string(topSlot.startTick);
                     const auto tracedGesture = lastGestureTrace.find(instance.entityIndex);
@@ -21363,7 +21407,7 @@ bool outlineVertexExtent = false;
                         "active=%zu blocked=%llu noClip=%llu",
                         static_cast<int>(instance.entityIndex),
                         static_cast<int>(resolvedSceneTick),
-                        tf2::native::gestureSlotName(gestureFrame.top),
+                        tf2::native::gestureSlotName(top),
                         tf2::native::gestureActivityName(topSlot.activity),
                         topSlot.finished ? "finish" : "active",
                         static_cast<int>(topSlot.sequence),
@@ -21449,6 +21493,16 @@ bool outlineVertexExtent = false;
                   static_cast<int>(resolvedSceneTick), static_cast<int>(instance.entityIndex),
                   request.sequence, static_cast<double>(sampled.outgoingSequenceWeight));
               }
+              if (request.jumpAction.sequence >= 0) {
+                static std::unordered_map<std::uint16_t, int> lastJumpTrace;
+                const auto previous = lastJumpTrace.find(instance.entityIndex);
+                if (previous == lastJumpTrace.end() || previous->second != request.jumpAction.eventTick) {
+                  lastJumpTrace[instance.entityIndex] = request.jumpAction.eventTick;
+                  traceFmt("anim: double jump tick=%d ent=%d start=%d seq=%d applied=%d",
+                    static_cast<int>(resolvedSceneTick), static_cast<int>(instance.entityIndex),
+                    request.jumpAction.eventTick, request.jumpAction.sequence, sampled.jumpActionApplied ? 1 : 0);
+                }
+              }
               if (request.action.sequence >= 0) {
                 static std::unordered_map<std::int32_t, std::int64_t> lastActionTrace;
                 const std::int64_t signature = static_cast<std::int64_t>(request.action.eventTick) * 8
@@ -21458,13 +21512,13 @@ bool outlineVertexExtent = false;
                   lastActionTrace[instance.entityIndex] = signature;
                   const std::string& actionLabel = binding->anims.sequences[
                     static_cast<std::size_t>(request.action.sequence)].label;
-                  traceFmt("anim: action tick=%d ent=%d event=%d eventTick=%d seq=%d label=%s cycle=%.6f applied=%d reason=%s preserveLowerBody=%d baseSeq=%d",
+                  traceFmt("anim: action tick=%d ent=%d event=%d eventTick=%d seq=%d label=%s cycle=%.6f applied=%d reason=%s preserveLowerBody=%d baseSeq=%d jumpApplied=%d",
                     static_cast<int>(resolvedSceneTick), static_cast<int>(instance.entityIndex),
                     request.action.event, request.action.eventTick, request.action.sequence,
                     actionLabel.c_str(), static_cast<double>(request.action.cycle),
                     sampled.actionApplied ? 1 : 0,
                     sampled.actionReason.empty() ? "-" : sampled.actionReason.c_str(),
-                    request.action.preserveLowerBody ? 1 : 0, request.sequence);
+                    request.action.preserveLowerBody ? 1 : 0, request.sequence, sampled.jumpActionApplied ? 1 : 0);
                 }
               }
               ledgerFrame = sampled.frame;
