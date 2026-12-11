@@ -14,6 +14,7 @@
 # T75-BODY-START
 # ---------------------------------------------------------------------------
 add_executable(tf2_demo_native WIN32
+  src/player_icon.rc
   src/main.cpp
   # N24 phase 1 (2026-11-19): the renderer resize/render self-test moved out of
   # main.cpp as pure code motion -- body verbatim, same trace text and exit

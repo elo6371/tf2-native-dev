@@ -123,6 +123,7 @@
 // and the using-directive below keeps every call site spelled exactly as it
 // was: this was a move, not a rewrite.
 #include "main_internal.h"
+#include "player_resources.h"
 #include "main_frame_wait.h"
 #include "main_entity_snapshot.h"
 #include "main_world_textures.h"
@@ -5320,6 +5321,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   windowClass.lpfnWndProc = windowProc;
   windowClass.lpszClassName = className;
   windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  windowClass.hIcon = LoadIconW(processInstance, MAKEINTRESOURCEW(IDI_TF2_DEMO_PLAYER));
   if (!RegisterClassW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return 10;
 
   // --window-size W x H pins the OUTER window rect -- what CreateWindowExW

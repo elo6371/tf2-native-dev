@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(tf2_demo_native LANGUAGES CXX C)
+project(tf2_demo_native LANGUAGES CXX C RC)
 
 # T75 (2026-10-28): this file is the build ENTRY POINT only. The build graph now
 # lives in native/cmake/, one module per domain, and the include() order below is
