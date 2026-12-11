@@ -49,6 +49,7 @@
 #include "pose_upright.h"
 #pragma pop_macro("near")
 #include "animation_sequence_match.h"
+#include "player_air_animation.h"
 // T61: the pure animation clock. In the product rather than inlined because the
 // probe and the gate drive the same arithmetic (see animation_clock.h).
 #include "animation_clock.h"
@@ -6000,6 +6001,7 @@ bool outlineVertexExtent = false;
   // traced, and so "the flag is absent" and "the flag says legacy" read the
   // same, which is what makes the byte-identical claim testable.
   bool animationDriveStates = false;
+  bool captureAirAnimation = false;
   bool animationDriveArgumentRejected = false;
   // T105-n17 Step 2/3: which sampler the player body uses. Legacy keeps the
   // pre-grid sample, so the default run stays byte-identical; posegrid opts
@@ -6556,6 +6558,7 @@ bool outlineVertexExtent = false;
       if (wcscmp(arguments[i], L"--hidden-window") == 0) { hiddenWindow = true; continue; }
       if (wcscmp(arguments[i], L"--tick-audit") == 0) { demoTickAuditRequested = true; continue; }
       if (wcscmp(arguments[i], L"--analysis-scan") == 0) { analysisScanRequested = true; continue; }
+      if (wcscmp(arguments[i], L"--player-air-animation") == 0) { captureAirAnimation = true; continue; }
       if (wcscmp(arguments[i], L"--launcher-import") == 0) { launcherImport = true; continue; }
       // D84-1: no value. Emit one digest line per drawn animated instance on the
       // capture frame only; default off so no trace line moves.
@@ -8183,6 +8186,7 @@ bool outlineVertexExtent = false;
   if (worldBump2Given) persistent.render.bumpMap2 = worldBump2Requested;
   if (worldDetailGiven) persistent.render.detailLayer = worldDetailRequested;
   const bool interactivePlayback = cameraScriptPath.empty() && !hiddenWindow && captureTick < 0;
+  const bool playerAirAnimationEnabled = interactivePlayback || captureAirAnimation;
   const bool interactiveLighting = interactivePlayback && captureFramePath.empty()
     && captureSequenceDir.empty();
   // A performance quality override is independent of lighting during playback.
@@ -8873,6 +8877,7 @@ bool outlineVertexExtent = false;
     tf2::native::AnimationClockState clock;
     tf2::native::AnimationSpeedWindow speedWindow;
     tf2::native::AnimationSequenceTransition sequenceTransition;
+    tf2::native::PlayerAirAnimation air;
     bool hasLastOrigin = false;
     float lastOrigin[3] = {0.0f, 0.0f, 0.0f};
     double lastOriginTick = 0.0;
@@ -8952,6 +8957,7 @@ bool outlineVertexExtent = false;
   }
   struct PlayerSequenceChoice {
     bool resolved = false;
+    tf2::native::PlayerAirSequences air;
     std::int32_t idle = -1;
     std::int32_t moving = -1;
     std::string idleLabel;
@@ -20042,6 +20048,10 @@ bool outlineVertexExtent = false;
                 const auto labelAt = [&binding](std::size_t index) -> const std::string& {
                   return binding->anims.sequences[index].label;
                 };
+                if (playerAirAnimationEnabled) {
+                  choice.air = tf2::native::choosePlayerAirSequences(
+                    binding->anims.sequences.size(), weaponPoseFamily, labelAt, frameCountAt);
+                }
                 const auto usableActionAt = [&binding](std::size_t index) {
                   const auto& sequence = binding->anims.sequences[index];
                   if (sequence.weights.readable && sequence.weights.sum <= 0.0f) return false;
@@ -20383,7 +20393,7 @@ bool outlineVertexExtent = false;
                 || (tf2::native::main_internal::g_cliFootOrientation
                     && animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid);
               PlayerDriveSignals signals;
-              if (useDriveStates) readPlayerDriveSignals(instance.entityIndex, signals);
+              if (useDriveStates || playerAirAnimationEnabled) readPlayerDriveSignals(instance.entityIndex, signals);
               const bool alive = !signals.hasLifeState || signals.lifeState == 0;
               if (!alive) runtime.sequenceTransition = {};
               const bool duckFlags = signals.hasFlags && (signals.flags & 0x2) != 0;
@@ -20858,6 +20868,40 @@ bool outlineVertexExtent = false;
                         chosenLabel.empty() ? "-" : chosenLabel.c_str(),
                         static_cast<double>(chosenCycle), needle);
                     }
+                  }
+                }
+              }
+              if (playerAirAnimationEnabled) {
+                using Phase = tf2::native::PlayerAirPhase;
+                const Phase previous = runtime.air.phase;
+                const Phase phase = runtime.air.update(resolvedSceneTick,
+                  signals.hasFlags && alive && sceneTickResolved, (signals.flags & 1) != 0,
+                  sceneRequestId != 0 || interpolationChanged, tickRate);
+                std::int32_t airSequence = -1;
+                const char* airLabel = nullptr;
+                if (phase == Phase::Takeoff) {
+                  airSequence = choice.air.takeoff >= 0 ? choice.air.takeoff : choice.air.airborne;
+                  airLabel = "takeoff";
+                } else if (phase == Phase::Airborne) {
+                  airSequence = choice.air.airborne;
+                  airLabel = "airborne";
+                } else if (phase == Phase::Landing) {
+                  airSequence = choice.air.landing;
+                  airLabel = "landing";
+                }
+                if (airSequence >= 0) {
+                  chosen = airSequence;
+                  chosenLabel = binding->anims.sequences[static_cast<std::size_t>(chosen)].label;
+                  chosenCycleRate = clipCycleRate(chosen);
+                  const double time = (std::max)(0.0, animationTick - runtime.air.phaseTick)
+                    / (std::max)(1.0f, tickRate);
+                  chosenCycle = static_cast<float>((std::min)(time * chosenCycleRate, 1.0));
+                  driveLayerApplied = true;
+                  driveLayerTag = airLabel;
+                  if (phase != previous) {
+                    traceFmt("anim: air ent=%u model=%s tick=%d phase=%s label=%s",
+                      static_cast<unsigned>(instance.entityIndex), instance.modelPath.c_str(),
+                      resolvedSceneTick, airLabel, chosenLabel.c_str());
                   }
                 }
               }
