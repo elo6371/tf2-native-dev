@@ -124,6 +124,7 @@
 // was: this was a move, not a rewrite.
 #include "main_internal.h"
 #include "player_resources.h"
+#include "player_bodygroups.h"
 #include "main_frame_wait.h"
 #include "main_entity_snapshot.h"
 #include "main_world_textures.h"
@@ -9336,6 +9337,8 @@ bool outlineVertexExtent = false;
   // reachable through the VPK, so it is covered by the bone half of the same rule.
   std::unordered_map<std::string, std::vector<tf2::native::ModelAttachment>> entityAttachmentsByCacheKey;
   std::unordered_map<std::string, std::vector<std::string>> entityBoneNamesByCacheKey;
+  std::unordered_map<std::string, std::vector<tf2::native::ModelBodyPart>> entityBodyPartsByCacheKey;
+  std::unordered_map<int, std::uint32_t> tracedPlayerBodies;
   // task-41: the wearable side of the bone merge -- each resident model's own
   // render bones with their inverse binds, in vertex bone-index order. Filled by
   // rememberEntityRig beside the two tables above (they come from the same
@@ -9343,12 +9346,16 @@ bool outlineVertexExtent = false;
   // name a rig that was dropped.
   std::unordered_map<std::string, std::vector<tf2::native::WearableBoneBinding>>
     entityWearableBindingsByCacheKey;
-  const auto rememberEntityRig = [&](const std::string& cacheKey, const tf2::native::ModelMetadata& metadata) {
+  const auto rememberEntityRig = [&](const std::string& cacheKey, const tf2::native::ModelMetadata& metadata,
+      tf2::native::EntityMeshPriority priority) {
     std::vector<std::string> boneNames;
     boneNames.reserve(metadata.bones.size());
     for (const auto& bone : metadata.bones) boneNames.push_back(bone.name);
     entityBoneNamesByCacheKey[cacheKey] = std::move(boneNames);
     entityAttachmentsByCacheKey[cacheKey] = metadata.attachments;
+    if (priority == tf2::native::EntityMeshPriority::PlayerBody && !metadata.bodyParts.empty()) {
+      entityBodyPartsByCacheKey[cacheKey] = metadata.bodyParts;
+    }
     // task-41: a cosmetic needs the model's OWN inverse binds to place its bones
     // on the owner's skeleton, and the loader's metadata is gone by the time the
     // draw loop runs. Kept only when the switch is on: an `off` run must not pay
@@ -9387,6 +9394,7 @@ bool outlineVertexExtent = false;
       entityPaintedSlotCountByKey.erase(victim);
       entityAttachmentsByCacheKey.erase(victim);
       entityBoneNamesByCacheKey.erase(victim);
+      entityBodyPartsByCacheKey.erase(victim);
       entityWearableBindingsByCacheKey.erase(victim);
       ++attachMeshResupply;
       traceFmt("budget: eviction key=%s action=unpublish,resupply", victim.c_str());
@@ -9620,7 +9628,7 @@ bool outlineVertexExtent = false;
       }
       entitySkinFamilyCountByKey[request.cacheKey] =
         static_cast<std::uint32_t>(prepared.skinFamilies.families.size());
-      rememberEntityRig(request.cacheKey, request.inspection.metadata);
+      rememberEntityRig(request.cacheKey, request.inspection.metadata, prepared.priority);
       // A weapon can first appear as a standalone draw on a death tick.
       // Warm the binding while preparing the admitted mesh so that first draw
       // does not need to read and decode the model from the archive.
@@ -9721,7 +9729,7 @@ bool outlineVertexExtent = false;
       }
       // Before the vertex move: the rig tables are copies, but the metadata is the
       // only place they exist.
-      rememberEntityRig(prepared.cacheKey, request.inspection.metadata);
+      rememberEntityRig(prepared.cacheKey, request.inspection.metadata, prepared.priority);
       prepared.vertices = std::move(request.inspection.metadata.bindPoseVertices);
       prepared.textureSlots = request.inspection.metadata.textureCount;
       prepared.textureNamesRead = request.inspection.metadata.textureNames.size();
@@ -19324,6 +19332,7 @@ bool outlineVertexExtent = false;
         };
         // owner entity -> the cosmetics resolved for it, in table order.
         std::unordered_map<std::int32_t, std::vector<CosmeticDraw>> cosmeticsByOwner;
+        std::unordered_map<int, std::vector<int>> cosmeticItemsByOwner;
         // Every wearable entity index this stage took ownership of. The standalone
         // instance of each is culled from the prop pass below.
         std::unordered_set<std::int32_t> cosmeticOwnedEntities;
@@ -19460,6 +19469,9 @@ bool outlineVertexExtent = false;
             if (cosmetic.cacheKey.empty()) {
               ++cosmeticNoMesh;
               continue;
+            }
+            if (row.model.hasItemDefinitionIndex) {
+              cosmeticItemsByOwner[ownerIndex].push_back(row.model.itemDefinitionIndex);
             }
             const auto familyCount = entitySkinFamilyCountByKey.find(cosmetic.cacheKey);
             if (familyCount != entitySkinFamilyCountByKey.end()) {
@@ -19734,6 +19746,46 @@ bool outlineVertexExtent = false;
                 }
               }
               draw.body = bodyValue > 0 ? static_cast<std::uint32_t>(bodyValue) : 0u;
+            }
+            if (draw.body == 0 && player && tf2::native::main_internal::g_cliCosmetics && itemSchema) {
+              const auto parts = entityBodyPartsByCacheKey.find(cacheKey);
+              if (parts != entityBodyPartsByCacheKey.end()) {
+                const auto entity = static_cast<int>(instance.entityIndex);
+                const auto held = heldByPlayer.find(entity);
+                const auto weapon = held == heldByPlayer.end()
+                  ? tf2::native::findPlayerWeaponInput(currentEntityStates,
+                      demoNetworkSummary.serverClassSchemas, entity, demoNetworkSummary.modelPrecache)
+                  : held->second.lookup;
+                int weaponItem = -1;
+                if (weapon.weaponEntityPresent && weapon.refusal != tf2::native::PlayerWeaponRefusal::EffectNoDraw
+                    && weapon.refusal != tf2::native::PlayerWeaponRefusal::WeaponNotActive) {
+                  const auto* definition = tf2::native::findPropertyCandidate(
+                    currentEntityStates[weapon.weaponEntityIndex], "m_iItemDefinitionIndex");
+                  if (definition && definition->type == tf2::native::SendPropType::Int
+                      && definition->intValue >= 0 && definition->intValue <= (std::numeric_limits<int>::max)()) {
+                    weaponItem = static_cast<int>(definition->intValue);
+                  }
+                }
+                static const std::vector<int> noCosmeticItems;
+                const auto items = cosmeticItemsByOwner.find(entity);
+                const auto& wearables = items == cosmeticItemsByOwner.end() ? noCosmeticItems : items->second;
+                const int team = instance.transform.hasTeam && instance.transform.team == 2 ? 2
+                  : instance.transform.hasTeam && instance.transform.team == 3 ? 3 : 0;
+                draw.body = tf2::native::computePlayerBody(parts->second, *itemSchema, team, wearables, weaponItem);
+                auto& previousBody = tracedPlayerBodies[entity];
+                if (previousBody != draw.body) {
+                  previousBody = draw.body;
+                  std::string itemIds;
+                  for (int item : wearables) {
+                    if (!itemIds.empty()) itemIds += ',';
+                    itemIds += std::to_string(item);
+                  }
+                  traceFmt("bodygroup: ent=%d class=%s body=%u hidden=%s items=%s weapon=%d style=default",
+                    entity, instance.modelPath.c_str(), draw.body,
+                    tf2::native::selectedPlayerBodygroups(parts->second, draw.body).c_str(),
+                    itemIds.empty() ? "-" : itemIds.c_str(), weaponItem);
+                }
+              }
             }
             // N17 item 3 positive control. The demo's players all report m_nBody = 0,
             // so the selector's non-zero half cannot be exercised from the recording.

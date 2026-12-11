@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <string_view>
 
 namespace {
 std::size_t countBinaryString(const std::string& data, std::string needle) {
@@ -42,6 +43,34 @@ std::string hexBytes(const std::string& bytes, std::size_t offset, std::size_t c
 }
 
 int main(int argc, char** argv) {
+  if (argc == 3 && std::string(argv[1]) == "--bodygroups-self-test") {
+    std::string error;
+    const auto schema = tf2::native::ItemSchema::load(argv[2], error);
+    if (!schema) { std::cerr << error << '\n'; return 1; }
+    int failures = 0;
+    const auto check = [&](int item, int team, int style, std::string_view expected) {
+      std::string actual;
+      for (const auto& rule : schema->playerBodygroups(item, team, style)) {
+        if (!actual.empty()) actual += ',';
+        actual += rule.name + '=' + std::to_string(rule.value);
+      }
+      if (actual != expected) {
+        std::cerr << "bodygroups mismatch item=" << item << " team=" << team << " style=" << style
+          << " actual=" << actual << " expected=" << expected << '\n';
+        ++failures;
+      }
+    };
+    check(1, 0, -1, "hat=0,headphones=1,medal=1");
+    check(1, 0, 0, "dogtags=1,hat=0,headphones=1,medal=1");
+    check(1, 2, 0, "dogtags=1,hat=0,headphones=1,medal=1,shoes=1");
+    check(1, 3, 0, "dogtags=1,hat=1");
+    check(1, 3, 1, "glasses=1,hat=1");
+    check(2, 3, -1, "hat=1");
+    check(3, 2, 0, "");
+    check(999, 2, 0, "");
+    std::cout << "bodygroup_schema_self_test failures=" << failures << '\n';
+    return failures ? 1 : 0;
+  }
   if (argc == 3 && std::string(argv[1]) == "--wire-mutation-self-test") {
     std::ifstream input(argv[2], std::ios::binary | std::ios::ate);
     if (!input) { std::cerr << "error: cannot open VPD\n"; return 2; }

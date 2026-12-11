@@ -76,6 +76,7 @@ add_library(tf2_core STATIC
   src/vtf_texture.cpp
   src/vmt_material.cpp
   src/item_schema.cpp
+  src/player_bodygroups.cpp
   src/proto_wire.cpp
   # task-40: wearable attribution. Here rather than in the twelve-source demo-header
   # contract list because it is a consumer of that contract (snapshot query, slot

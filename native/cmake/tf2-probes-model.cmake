@@ -30,6 +30,12 @@ target_compile_definitions(model_pose_probe PRIVATE ${TF2_DEMO_HEADER_DEFINES})
 target_include_directories(model_pose_probe PRIVATE include third_party/lzma)
 set_target_properties(model_pose_probe PROPERTIES WIN32_EXECUTABLE OFF)
 
+add_executable(player_bodygroups_probe tools/player_bodygroups_probe.cpp)
+target_link_libraries(player_bodygroups_probe PRIVATE tf2_core)
+target_include_directories(player_bodygroups_probe PRIVATE include)
+target_compile_definitions(player_bodygroups_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+set_target_properties(player_bodygroups_probe PROPERTIES WIN32_EXECUTABLE OFF)
+
 # T13: prints the descriptor table and the built range table for one model, so
 # "only one 600-vertex range" can be attributed to a cause instead of inferred
 # from the pass's own vertex count. Links only the loader: the readings are the

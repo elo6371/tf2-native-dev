@@ -1,10 +1,14 @@
 #include "item_schema.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cctype>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <sstream>
 #include <string_view>
+#include <unordered_set>
 
 namespace tf2::native {
 namespace {
@@ -133,6 +137,81 @@ bool parseIndex(std::string_view text, int& result) {
   return parsed.ec == std::errc{} && parsed.ptr == end;
 }
 
+constexpr std::array<std::string_view, 3> kBodygroupVisualSections{"visuals", "visuals_red", "visuals_blu"};
+
+std::size_t bodygroupTeamSection(int team) {
+  if (team == 2) return 1;
+  if (team == 3) return 2;
+  return 0;
+}
+
+std::string bodygroupKey(std::string name) {
+  for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return name;
+}
+
+struct BodygroupSection {
+  bool present = false;
+  std::string base;
+  std::map<std::string, int> rules;
+};
+
+struct BodygroupDeclarations {
+  std::array<BodygroupSection, kBodygroupVisualSections.size()> sections;
+  std::vector<std::pair<std::string, std::vector<std::string>>> styles;
+};
+
+void readBodygroupDeclarations(const Node& item, BodygroupDeclarations& output) {
+  for (std::size_t i = 0; i < kBodygroupVisualSections.size(); ++i) {
+    const Node* visuals = child(item, kBodygroupVisualSections[i]);
+    if (!visuals && i == 2) visuals = child(item, "visuals_blue");
+    if (!visuals) continue;
+    auto& section = output.sections[i];
+    section.present = true;
+    if (const Node* base = child(*visuals, "use_visualsblock_as_base")) section.base = base->value;
+    if (const Node* groups = child(*visuals, "player_bodygroups")) {
+      for (const auto& group : groups->children) {
+        int state = 0;
+        if (group.children.empty() && parseIndex(group.value, state)) {
+          section.rules[bodygroupKey(group.key)] = state;
+        }
+      }
+    }
+    if (i != 0) continue;
+    if (const Node* styles = child(*visuals, "styles")) {
+      for (const auto& style : styles->children) {
+        auto found = std::find_if(output.styles.begin(), output.styles.end(),
+          [&](const auto& previous) { return previous.first == style.key; });
+        if (found == output.styles.end()) {
+          output.styles.emplace_back(style.key, std::vector<std::string>{});
+          found = std::prev(output.styles.end());
+        }
+        if (const Node* groups = child(style, "additional_hidden_bodygroups")) {
+          for (const auto& group : groups->children) found->second.push_back(bodygroupKey(group.key));
+        }
+      }
+    }
+  }
+}
+
+void collectBodygroupDeclarations(const Node& item, const Node* prefabs,
+    std::unordered_set<const Node*>& chain, BodygroupDeclarations& output) {
+  if (!chain.insert(&item).second) return;
+  if (prefabs) {
+    std::vector<std::string> names;
+    std::istringstream source(value(&item, "prefab"));
+    for (std::string name; source >> name;) names.push_back(std::move(name));
+    // Source layers complete prefab trees right to left, then the item itself.
+    for (auto it = names.rbegin(); it != names.rend(); ++it) {
+      if (const Node* parent = child(*prefabs, *it)) {
+        collectBodygroupDeclarations(*parent, prefabs, chain, output);
+      }
+    }
+  }
+  readBodygroupDeclarations(item, output);
+  chain.erase(&item);
+}
+
 } // namespace
 
 std::unique_ptr<ItemSchema> ItemSchema::load(const std::filesystem::path& path,
@@ -150,7 +229,8 @@ std::unique_ptr<ItemSchema> ItemSchema::load(const std::filesystem::path& path,
 
   auto schema = std::unique_ptr<ItemSchema>(new ItemSchema());
   schema->sourcePath_ = path;
-  if (const Node* prefabs = game ? child(*game, "prefabs") : nullptr) {
+  const Node* prefabs = game ? child(*game, "prefabs") : nullptr;
+  if (prefabs) {
     for (const auto& prefab : prefabs->children) {
       ItemSchemaEntry entry;
       entry.key = prefab.key;
@@ -173,6 +253,32 @@ std::unique_ptr<ItemSchema> ItemSchema::load(const std::filesystem::path& path,
   for (const auto& item : items->children) {
     int id = -1;
     if (!parseIndex(item.key, id)) continue;
+    BodygroupDeclarations declarations;
+    std::unordered_set<const Node*> chain;
+    collectBodygroupDeclarations(item, prefabs, chain, declarations);
+    ItemBodygroups bodygroups;
+    for (std::size_t i = 0; i < declarations.sections.size(); ++i) {
+      auto& section = declarations.sections[i];
+      const auto base = std::find(kBodygroupVisualSections.begin(),
+        kBodygroupVisualSections.begin() + i, section.base);
+      // A team block replaces the generic visuals unless it copies a named base.
+      if (!section.present && i != 0) {
+        section.rules = declarations.sections[0].rules;
+      } else if (base != kBodygroupVisualSections.begin() + i) {
+        const auto& inherited = declarations.sections[base - kBodygroupVisualSections.begin()].rules;
+        section.rules.insert(inherited.begin(), inherited.end());
+      }
+      for (const auto& [name, state] : section.rules) bodygroups.teams[i].push_back({name, state});
+    }
+    bool hasStyleHides = false;
+    for (auto& style : declarations.styles) {
+      hasStyleHides |= !style.second.empty();
+      bodygroups.styleHides.push_back(std::move(style.second));
+    }
+    if (hasStyleHides || std::any_of(bodygroups.teams.begin(), bodygroups.teams.end(),
+        [](const auto& rules) { return !rules.empty(); })) {
+      schema->playerBodygroups_[id] = std::move(bodygroups);
+    }
     ItemSchemaEntry entry;
     entry.itemDefinitionIndex = id;
     entry.key = item.key;
@@ -235,6 +341,20 @@ ItemSchemaModelCandidates ItemSchema::modelCandidates(int itemDefinitionIndex) c
   result.modelWorld = std::move(merged.modelWorld);
   result.modelPlayerPerClass = std::move(merged.modelPlayerPerClass);
   return result;
+}
+
+std::vector<PlayerBodygroupRule> ItemSchema::playerBodygroups(int itemDefinitionIndex, int team, int style) const {
+  const auto item = playerBodygroups_.find(itemDefinitionIndex);
+  if (item == playerBodygroups_.end()) return {};
+  auto rules = item->second.teams[bodygroupTeamSection(team)];
+  if (style < 0 || static_cast<std::size_t>(style) >= item->second.styleHides.size()) return rules;
+  for (const auto& name : item->second.styleHides[static_cast<std::size_t>(style)]) {
+    const auto found = std::lower_bound(rules.begin(), rules.end(), name,
+      [](const PlayerBodygroupRule& rule, const std::string& key) { return rule.name < key; });
+    if (found == rules.end() || found->name != name) rules.insert(found, {name, 1});
+    else found->value = 1;
+  }
+  return rules;
 }
 
 const PaintKitEntry* ItemSchema::findPaintKit(int paintKitId) const {

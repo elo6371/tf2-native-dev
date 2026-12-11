@@ -1071,3 +1071,10 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - [ ] **FS-TL** 删除全屏底部时间轴（`ui_shell.cpp:1340-1350, 1578-1610`），击杀数移到人物面板，门禁同步（UI，就绪，12-10 15:46）。
 - 清单副本：桌面 `TF2播放器任务清单-光影与时间轴-2026-12-10.md`，handoff 同名文件。
 - 本节与报告未提交，F 纳入。
+
+## 33. 饰品穿模：默认帽子/耳机未被隐藏（2026-12-11 13:06 所有者反馈，5975d906）
+
+详情：`docs/reports/COSMETIC-BODYGROUP-CLIPPING-2026-12-11.md`。根因：TF2 服务器不发玩家 m_nBody（`[S] tf_player.cpp:654`），客户端按饰品的 `player_bodygroups` 自己算（`[S] tf_player_shared.cpp:13000-13016`、`econ_entity.cpp:1988-2034`、`animation.cpp:868-884`）；我们只读录像的 m_nBody（`main.cpp:19717-19737`），恒为 0。
+
+- [ ] **COS-BG** BG-1 schema 解析 player_bodygroups（含 prefab、队伍 visuals、样式隐藏）→ BG-2 纯函数算 body → BG-3 接入玩家绘制（F）→ BG-4 trace；验收：探针+变异、Metalworks cl_douglas 等四职业目视、两族 pin 关饰品不变（A 写、C 审、F 落刀，**就绪，优先**）。
+- BG-1 至 BG-4 已实现。Release、规则探针和强制清零变异均按预期通过，Metalworks 四职业对照图已抓取，关饰品的 alpha 64161 / beta 26866 与 `5975d906` 逐字节一致。待所有者目视确认和运行中切换饰品复核。

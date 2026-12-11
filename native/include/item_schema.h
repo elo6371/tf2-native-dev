@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -30,6 +31,11 @@ struct ItemSchemaModelCandidates {
   std::string modelPlayer;
   std::string modelWorld;
   std::unordered_map<std::string, std::string> modelPlayerPerClass;
+};
+
+struct PlayerBodygroupRule {
+  std::string name;
+  int value = 0;
 };
 
 struct PaintKitEntry {
@@ -70,6 +76,7 @@ public:
                                           std::string& error);
   const ItemSchemaEntry* find(int itemDefinitionIndex) const;
   ItemSchemaModelCandidates modelCandidates(int itemDefinitionIndex) const;
+  std::vector<PlayerBodygroupRule> playerBodygroups(int itemDefinitionIndex, int team, int style = 0) const;
   const PaintKitEntry* findPaintKit(int paintKitId) const;
   AppearanceResolution resolveAppearance(int itemDefinitionIndex, int paintKitId, int skin) const;
   std::size_t paintKitCount() const { return paintKits_.size(); }
@@ -77,8 +84,14 @@ public:
   const std::filesystem::path& sourcePath() const { return sourcePath_; }
 
 private:
+  struct ItemBodygroups {
+    std::array<std::vector<PlayerBodygroupRule>, 3> teams;
+    std::vector<std::vector<std::string>> styleHides;
+  };
+
   std::filesystem::path sourcePath_;
   std::unordered_map<int, ItemSchemaEntry> entries_;
+  std::unordered_map<int, ItemBodygroups> playerBodygroups_;
   std::unordered_map<std::string, ItemSchemaEntry> prefabs_;
   std::unordered_map<int, PaintKitEntry> paintKits_;
 };
