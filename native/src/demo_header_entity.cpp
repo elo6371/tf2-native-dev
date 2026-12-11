@@ -35,6 +35,7 @@ namespace tf2::native {
 struct ArchivedEntityStates {
   HANDLE file = INVALID_HANDLE_VALUE;
   DWORD size = 0;
+  std::shared_ptr<const void> cachedBytes;
 
   ~ArchivedEntityStates() {
     if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
@@ -373,13 +374,12 @@ void releaseCheckpointStates(EntityHistoryCheckpoint& checkpoint) {
 }
 
 void unmapArchive(const void* address) { if (address) UnmapViewOfFile(address); }
-using ArchiveMapping = std::unique_ptr<const void, decltype(&unmapArchive)>;
-
-ArchiveMapping mapArchive(const ArchivedEntityStates& archive) {
+std::shared_ptr<const void> mapArchive(const ArchivedEntityStates& archive) {
+  if (archive.cachedBytes) return archive.cachedBytes;
   const HANDLE mapping = CreateFileMappingW(archive.file, nullptr, PAGE_READONLY, 0, 0, nullptr);
   const void* view = mapping ? MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, archive.size) : nullptr;
   if (mapping) CloseHandle(mapping);
-  return ArchiveMapping(view, unmapArchive);
+  return view ? std::shared_ptr<const void>(view, unmapArchive) : nullptr;
 }
 
 bool readArchivedStates(const ArchivedEntityStates& archive, std::vector<EntityState>& states) {
@@ -1584,6 +1584,44 @@ bool applyHistoryEvent(const DemoNetworkSummary& summary, const EntityHistoryEve
 }
 
 }  // namespace
+
+std::shared_ptr<const void> mapPlaybackCacheFile(const std::filesystem::path& path,
+    std::size_t& length) {
+  length = 0;
+  const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) return {};
+  LARGE_INTEGER size{};
+  const HANDLE mapping = GetFileSizeEx(file, &size) && size.QuadPart > 0
+    && static_cast<std::uint64_t>(size.QuadPart) <= SIZE_MAX
+    ? CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr) : nullptr;
+  CloseHandle(file);
+  if (!mapping) return {};
+  const void* view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+  CloseHandle(mapping);
+  if (!view) return {};
+  length = static_cast<std::size_t>(size.QuadPart);
+  return std::shared_ptr<const void>(view, unmapArchive);
+}
+
+std::shared_ptr<const void> mapEntityArchiveBytes(const ArchivedEntityStates& archive,
+    std::uint32_t& length) {
+  length = archive.size;
+  return mapArchive(archive);
+}
+
+std::shared_ptr<const ArchivedEntityStates> restoreEntityArchive(
+    std::shared_ptr<const void> bytes, std::uint32_t length) {
+  if (!bytes || length == 0 || length > kMaxArchivedEntityBytes) return {};
+  auto archive = std::make_shared<ArchivedEntityStates>();
+  archive->cachedBytes = std::move(bytes);
+  archive->size = length;
+  return archive;
+}
+
+void initializeRestoredEntityArchives(DemoNetworkSummary& summary) {
+  summary.archivedEntityStateCache = std::make_shared<ArchivedEntityStateCache>();
+}
 
 std::size_t spillLiveEntityCheckpoints(DemoNetworkSummary& summary) {
   if (!summary.entityHistoryLimits.archiveOnDisk || summary.entityHistoryCheckpoints.empty()) return 0;

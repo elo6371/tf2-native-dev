@@ -10,6 +10,13 @@ namespace tf2::native {
 // Called after scanning is complete. The live window keeps its event deltas
 // and exact query semantics, with only its base snapshots stored on disk.
 std::size_t spillLiveEntityCheckpoints(DemoNetworkSummary& summary);
+std::shared_ptr<const void> mapPlaybackCacheFile(const std::filesystem::path& path,
+    std::size_t& length);
+std::shared_ptr<const void> mapEntityArchiveBytes(const ArchivedEntityStates& archive,
+    std::uint32_t& length);
+std::shared_ptr<const ArchivedEntityStates> restoreEntityArchive(
+    std::shared_ptr<const void> bytes, std::uint32_t length);
+void initializeRestoredEntityArchives(DemoNetworkSummary& summary);
 
 struct EntityReplayChanges {
   std::array<std::uint8_t, 2048> slots{};
@@ -41,14 +48,14 @@ private:
     std::vector<EntityState> states;
     EntityFieldCache fields;
     std::vector<EntityHistoryEvent> events;
-    std::unique_ptr<const void, void (*)(const void*)> deltas{nullptr, nullptr};
+    std::shared_ptr<const void> deltas;
   };
   std::future<PrefetchedWindow> prefetchedStates_;
   bool usedPrefetchedArchive_ = false;
   std::weak_ptr<const ArchivedEntityStates> archive_;
   std::vector<EntityPoseEdit> poseEdits_;
   std::weak_ptr<const ArchivedEntityStates> deltaArchive_;
-  std::unique_ptr<const void, void (*)(const void*)> deltaMapping_{nullptr, nullptr};
+  std::shared_ptr<const void> deltaMapping_;
   std::vector<std::uint8_t> dormant_;
   std::vector<EntityHistoryEvent> decodedEvents_;
   std::size_t decodedEventIndex_ = 0;

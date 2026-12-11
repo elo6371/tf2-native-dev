@@ -18,6 +18,7 @@
 
 #include "asset_root.h"
 #include "demo_header.h"
+#include "demo_playback_cache.h"
 #include "entity_snapshot_replay.h"
 #include "item_schema.h"
 #include "main_hud.h"
@@ -25,6 +26,7 @@
 #include "native_ui.h"
 #include "settings_store.h"
 #include "timeline_hud.h"
+#include "wearable_instance.h"
 
 namespace tf2::native::main_internal {
 namespace {
@@ -32,6 +34,9 @@ namespace {
 struct CachedAnalysis {
   MotionDetectReport report;
   DemoMotionCensus census;
+  std::size_t tickBackwards = 0;
+  std::size_t clockJumps = 0;
+  std::size_t clockSamples = 0;
   // Store the charge flag as an integer so corrupt files cannot create an invalid bool.
   std::vector<std::array<std::int64_t, 7>> charges;
 };
@@ -66,14 +71,14 @@ void writeCacheRows(std::ostream& output, const std::vector<T>& rows) {
     static_cast<std::streamsize>(rows.size() * sizeof(T)));
 }
 
-constexpr std::uint32_t kAnalysisCacheVersion = 0x31414d44; // DMA1
+constexpr std::uint32_t kAnalysisCacheVersion = 0x32414d44; // DMA2
 
 bool readAnalysisCache(const std::filesystem::path& path, CachedAnalysis& cache) {
   std::error_code error;
   if (std::filesystem::file_size(path, error) > 128u * 1024u * 1024u || error) return false;
   std::ifstream input(path, std::ios::binary);
   std::uint32_t version = 0, players = 0;
-  std::array<std::uint64_t, 5> counters{};
+  std::array<std::uint64_t, 8> counters{};
   if (!readCacheValue(input, version) || version != kAnalysisCacheVersion
       || !readCacheValue(input, counters)
       || !readCacheRows(input, cache.report.anomalies)
@@ -100,11 +105,15 @@ bool readAnalysisCache(const std::filesystem::path& path, CachedAnalysis& cache)
   cache.report.sharpTurns = static_cast<std::size_t>(counters[2]);
   cache.report.sceneResets = static_cast<std::size_t>(counters[3]);
   cache.report.teleportsOmitted = static_cast<std::size_t>(counters[4]);
+  cache.tickBackwards = static_cast<std::size_t>(counters[5]);
+  cache.clockJumps = static_cast<std::size_t>(counters[6]);
+  cache.clockSamples = static_cast<std::size_t>(counters[7]);
   return true;
 }
 
 bool writeAnalysisCache(const std::filesystem::path& path, const MotionDetectReport& report,
-    const DemoMotionCensus& census, const std::vector<DemoFxChargeEdge>& charges) {
+    const DemoMotionCensus& census, const std::vector<DemoFxChargeEdge>& charges,
+    const DemoTickAuditReport& audit) {
   std::error_code error;
   std::filesystem::create_directories(path.parent_path(), error);
   if (error) return false;
@@ -112,8 +121,9 @@ bool writeAnalysisCache(const std::filesystem::path& path, const MotionDetectRep
   if (!GetTempFileNameW(path.parent_path().c_str(), L"tfa", 0, temporary)) return false;
   std::ofstream output(std::filesystem::path(temporary), std::ios::binary | std::ios::trunc);
   writeCacheValue(output, kAnalysisCacheVersion);
-  writeCacheValue(output, std::array<std::uint64_t, 5>{report.stalls, report.teleports,
-    report.sharpTurns, report.sceneResets, report.teleportsOmitted});
+  writeCacheValue(output, std::array<std::uint64_t, 8>{report.stalls, report.teleports,
+    report.sharpTurns, report.sceneResets, report.teleportsOmitted,
+    audit.tickBackwards, audit.clockJumps, audit.clockSamples});
   writeCacheRows(output, report.anomalies);
   writeCacheRows(output, report.hints);
   writeCacheRows(output, census.lifeEdges);
@@ -270,11 +280,34 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         return demoSha256.empty() || cacheDirectoryForDemo.empty() ? std::filesystem::path{}
           : cacheDirectoryForDemo / (demoSha256 + ".analysis");
       };
+      const std::uint32_t playbackProfile = (request.archiveEntityStatesOnDisk ? 1u : 0u)
+        | (request.retainArchivedEntityDeltas ? 2u : 0u) | (request.captureProjectileModels ? 4u : 0u)
+        | (request.capturePlayerVisibility ? 8u : 0u) | (request.captureViewModelSequences ? 16u : 0u)
+        | (request.entityInterp ? 32u : 0u) | (request.entityInterpInteractive ? 64u : 0u)
+        | (request.wearableCaptureEnabled ? 128u : 0u) | (request.tickPhasePure ? 256u : 0u);
+      const auto playbackCachePath = [&] {
+        const auto path = cachePath();
+        return path.empty() ? path : path.parent_path()
+          / (demoSha256 + "." + std::to_string(playbackProfile) + ".playback");
+      };
       bool cacheHit = false;
+      bool playbackCacheHit = false;
       if (!cacheDirectoryForDemo.empty() && std::filesystem::is_directory(cacheDirectoryForDemo, cacheError)) {
         publishInputs();
         const auto path = cachePath();
         if (!path.empty()) cacheHit = readAnalysisCache(path, cachedAnalysis);
+        if (cacheHit) {
+          const double start = traceNowMs();
+          try {
+            playbackCacheHit = loadDemoPlaybackCache(playbackCachePath(), playbackProfile,
+              demoNetworkSummary, wearableSlotCapture);
+          } catch (const std::bad_alloc&) {
+            playbackCacheHit = false;
+          }
+          traceFmt("playback-cache: %s loadMs=%.1f", playbackCacheHit ? "hit" : "miss",
+            traceNowMs() - start);
+          cacheHit = playbackCacheHit;
+        }
       }
       if (analysisScanEnabled && !cacheHit) {
         demoTickAuditCapture.enableMotionCensus(true);
@@ -311,9 +344,9 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           return request.importProgress(5 + percent * 90 / 100);
         };
       }
-      const bool scanned = tf2::native::scanKnownDemoMessages(commandDemo, demoIndex,
-        demoNetworkSummary, scanProgress);
-      scanMs = traceNowMs() - scanStartMs;
+      const bool scanned = playbackCacheHit || tf2::native::scanKnownDemoMessages(commandDemo,
+        demoIndex, demoNetworkSummary, scanProgress);
+      scanMs = playbackCacheHit ? 0.0 : traceNowMs() - scanStartMs;
       if (!scanned && request.importProgress) {
         traceFmt("demo: launcher analysis failed reason=no-readable-packets");
         return DemoSessionStatus::DemoOpenFailed;
@@ -325,7 +358,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           demoNetworkSummary.projectileTrackSamples.size(),
           demoNetworkSummary.projectileTrackSamplesDropped);
       }
-      if (request.archiveEntityStatesOnDisk) {
+      if (request.archiveEntityStatesOnDisk && !playbackCacheHit) {
         const std::size_t liveSpilled = tf2::native::spillLiveEntityCheckpoints(demoNetworkSummary);
         traceFmt("history: archive diskWrites=%zu writeFallbacks=%zu retained=%zu exactWindows=%zu",
           demoNetworkSummary.entityArchiveDiskWrites, demoNetworkSummary.entityArchiveDiskFallbacks,
@@ -386,7 +419,13 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
             const auto path = cachePath();
             if (scanned && !path.empty()) {
               traceFmt("analysis: cache saved=%d",
-                writeAnalysisCache(path, motionReport, networkMotion, chargeEdges) ? 1 : 0);
+                writeAnalysisCache(path, motionReport, networkMotion, chargeEdges,
+                  demoTickAuditReport) ? 1 : 0);
+              const double start = traceNowMs();
+              const bool saved = saveDemoPlaybackCache(playbackCachePath(), playbackProfile,
+                demoNetworkSummary, wearableSlotCapture);
+              traceFmt("playback-cache: saved=%d writeMs=%.1f", saved ? 1 : 0,
+                traceNowMs() - start);
             }
           }
           // The shell renders what the product measured: converted once here so the UI
@@ -583,9 +622,9 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           tf2::native::UiIntegritySummary integrity;
           integrity.valid = demoTickAuditReport.valid;
           integrity.ticks = demoHeader.ticks;
-          integrity.tickBackwards = demoTickAuditReport.tickBackwards;
-          integrity.clockJumps = demoTickAuditReport.clockJumps;
-          integrity.clockSamples = demoTickAuditReport.clockSamples;
+          integrity.tickBackwards = cacheHit ? cachedAnalysis.tickBackwards : demoTickAuditReport.tickBackwards;
+          integrity.clockJumps = cacheHit ? cachedAnalysis.clockJumps : demoTickAuditReport.clockJumps;
+          integrity.clockSamples = cacheHit ? cachedAnalysis.clockSamples : demoTickAuditReport.clockSamples;
           integrity.anomalyCount = motionReport.anomalies.size();
           integrity.hintCount = motionReport.hints.size();
           integrity.killCount = matchTimeline.killCount;
