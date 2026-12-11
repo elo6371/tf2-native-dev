@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 
@@ -20,29 +21,31 @@ PlayerAirSequences choosePlayerAirSequences(std::size_t count, std::string famil
     const LabelAt& labelAt, const FrameCountAt& frameCountAt) {
   using sequence_label_detail::asciiLowerCopy;
   std::transform(family.begin(), family.end(), family.begin(), asciiLowerCopy);
-  const auto select = [&](std::string_view pose) {
-    const std::string prefix = std::string(pose) + "_";
-    const std::string name = prefix + family;
-    int fallback = -1;
-    for (std::size_t i = 0; i < count; ++i) {
-      std::string label(labelAt(i));
-      std::transform(label.begin(), label.end(), label.begin(), asciiLowerCopy);
-      if (label.compare(0, prefix.size(), prefix) != 0 || frameCountAt(i) < 2) continue;
-      if (label == name) return static_cast<int>(i);
-      if (fallback < 0 || label == prefix + "primary") fallback = static_cast<int>(i);
+  const auto select = [&](std::initializer_list<std::string_view> poses) {
+    int best = -1;
+    int bestScore = -1;
+    int preference = static_cast<int>(poses.size());
+    for (const auto pose : poses) {
+      const std::string prefix = std::string(pose) + "_";
+      for (std::size_t i = 0; i < count; ++i) {
+        std::string label(labelAt(i));
+        std::transform(label.begin(), label.end(), label.begin(), asciiLowerCopy);
+        if (label.compare(0, prefix.size(), prefix) != 0 || frameCountAt(i) < 2) continue;
+        const int familyScore = label == prefix + family ? 2 : label == prefix + "primary" ? 1 : 0;
+        const int score = familyScore * static_cast<int>(poses.size()) + preference;
+        if (score > bestScore) {
+          best = static_cast<int>(i);
+          bestScore = score;
+        }
+      }
+      --preference;
     }
-    return fallback;
-  };
-  const auto find = [&](std::string_view primary, std::string_view alternate) {
-    const int sequence = select(primary);
-    return sequence >= 0 ? sequence : select(alternate);
+    return best;
   };
   PlayerAirSequences result;
-  result.takeoff = find("jump_start", "jumpstart");
-  if (result.takeoff < 0) result.takeoff = select("a_jumpstart");
-  result.airborne = find("jump_float", "jumpfloat");
-  if (result.airborne < 0) result.airborne = select("airwalk");
-  result.landing = find("jump_land", "jumpland");
+  result.takeoff = select({"jump_start", "jumpstart", "a_jumpstart"});
+  result.airborne = select({"jump_float", "jumpfloat", "airwalk"});
+  result.landing = select({"jump_land", "jumpland"});
   return result;
 }
 

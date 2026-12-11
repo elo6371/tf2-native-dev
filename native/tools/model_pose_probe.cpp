@@ -1,4 +1,5 @@
 #include "animation_binding.h"
+#include "player_air_animation.h"
 #include "animation_sequence_match.h"
 #include "animation_clock.h"
 #include "animation_blend.h"
@@ -826,6 +827,26 @@ int poseGridSelfTest() {
     && std::fabs(overlayBase.position[0][0] - 1.0f) < 1.0e-5f
     && std::fabs(overlayBase.position[1][0]) < 1.0e-5f;
 
+  AnimationModel playerSkeleton;
+  playerSkeleton.bones.resize(6);
+  const char* names[] = {"bip_pelvis", "bip_spine_0", "bip_hand_R", "bip_hip_L",
+    "bip_foot_L", "weapon_bone"};
+  const int parents[] = {-1, 0, 1, 0, 3, 2};
+  for (std::size_t i = 0; i < playerSkeleton.bones.size(); ++i) {
+    playerSkeleton.bones[i].name = names[i];
+    playerSkeleton.bones[i].parent = parents[i];
+  }
+  std::vector<std::uint8_t> airMask{1, 1, 0, 1, 1, 1};
+  maskPlayerUpperBodyAction(playerSkeleton, airMask);
+  const bool airMaskOk = airMask == std::vector<std::uint8_t>{0, 1, 0, 0, 0, 1};
+  const std::vector<std::string> airClips{"jump_start_PRIMARY", "a_jumpstart_MELEE",
+    "jump_float_PRIMARY", "airwalk_MELEE", "jumpland_MELEE"};
+  const auto meleeAir = choosePlayerAirSequences(airClips.size(), "melee",
+    [&](std::size_t i) -> const std::string& { return airClips[i]; },
+    [](std::size_t) { return 2; });
+  const bool meleeAirOk = meleeAir.takeoff == 1 && meleeAir.airborne == 3 && meleeAir.landing == 4;
+  std::printf("airborne-action-mask=%d\n", airMaskOk ? 1 : 0);
+  std::printf("airborne-melee-family=%d\n", meleeAirOk ? 1 : 0);
   std::printf("posegrid-selftest centre=%d clamp=%d swap=%d aim12=%d grip=%d gate=%d weight=%d sweep=%d delta=%d overlay=%d postFlag=%d preOrder=%d postOrder=%d\n",
     centreOk ? 1 : 0, clampOk ? 1 : 0, swapTestOk ? 1 : 0,
     aimCentreOk && aimCornerOk ? 1 : 0, gripOk ? 1 : 0, gateOk ? 1 : 0,
@@ -833,7 +854,7 @@ int poseGridSelfTest() {
     postFlagOk ? 1 : 0, preOrderOk ? 1 : 0, postOrderOk ? 1 : 0);
   return centreOk && clampOk && swapTestOk && aimCentreOk && aimCornerOk && gripOk
     && gateOk && weightOk && sweepOk && deltaApplyOk && overlayApplyOk
-    && postFlagOk && preOrderOk && postOrderOk ? 0 : 1;
+    && postFlagOk && preOrderOk && postOrderOk && airMaskOk && meleeAirOk ? 0 : 1;
 }
 
 int matcherSelfTest() {

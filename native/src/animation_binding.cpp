@@ -746,6 +746,28 @@ bool applyAnimationDelta(AnimationLocalPose& base, const AnimationLocalPose& del
   return true;
 }
 
+void maskPlayerUpperBodyAction(const AnimationModel& model, std::vector<std::uint8_t>& actionMask) {
+  // Preserve the jump's pelvis and leg transforms. Follow the hierarchy so
+  // weapon and hand helpers inherit the same mask as the arms they follow.
+  const auto& bones = model.bones;
+  actionMask.resize(bones.size(), 0);
+  for (std::size_t bone = 0; bone < bones.size(); ++bone) {
+    if (actionMask[bone] == 0) continue;
+    auto ancestor = static_cast<std::int32_t>(bone);
+    bool upperBody = false;
+    for (std::size_t depth = 0; depth < bones.size() && ancestor >= 0
+        && static_cast<std::size_t>(ancestor) < bones.size(); ++depth) {
+      const auto& current = bones[static_cast<std::size_t>(ancestor)];
+      if (current.name == "bip_spine_0" || current.name == "ValveBiped.Bip01_Spine") {
+        upperBody = true;
+        break;
+      }
+      ancestor = current.parent;
+    }
+    if (!upperBody) actionMask[bone] = 0;
+  }
+}
+
 bool applyAnimationOverlay(AnimationLocalPose& base, const AnimationLocalPose& overlay,
     float layerWeight, const std::vector<float>* boneWeights,
     const std::vector<std::uint8_t>* animatedBones, std::string& reason) {
@@ -1469,6 +1491,9 @@ AnimationSampleResult buildAnimationSkinMatrices(const AnimationBinding* binding
           }
         }
         if (actionSampled) {
+          if (request.action.preserveLowerBody) {
+            maskPlayerUpperBodyAction(binding->anims, actionMask);
+          }
           const AnimationWeightList& list = actionSequence.weights;
           const std::vector<float>* boneWeights = list.readable && !list.weights.empty()
             ? &list.weights : nullptr;

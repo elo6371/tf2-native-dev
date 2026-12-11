@@ -144,7 +144,10 @@ struct AnimationActionLayer {
   float cycle = 0.0f;
   float weight = 0.0f;
   bool interpolateCycle = false;
+  bool preserveLowerBody = false;
 };
+
+void maskPlayerUpperBodyAction(const AnimationModel& model, std::vector<std::uint8_t>& actionMask);
 
 // T105-n17 Step 2: the pose parameters a blend grid is indexed by, in the units
 // the pose parameter table uses (m_flPoseParameter: degrees for the aim axes,

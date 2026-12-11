@@ -20890,6 +20890,7 @@ bool outlineVertexExtent = false;
                   airLabel = "landing";
                 }
                 if (airSequence >= 0) {
+                  request.action.preserveLowerBody = true;
                   chosen = airSequence;
                   chosenLabel = binding->anims.sequences[static_cast<std::size_t>(chosen)].label;
                   chosenCycleRate = clipCycleRate(chosen);
@@ -21457,12 +21458,13 @@ bool outlineVertexExtent = false;
                   lastActionTrace[instance.entityIndex] = signature;
                   const std::string& actionLabel = binding->anims.sequences[
                     static_cast<std::size_t>(request.action.sequence)].label;
-                  traceFmt("anim: action tick=%d ent=%d event=%d eventTick=%d seq=%d label=%s cycle=%.6f applied=%d reason=%s",
+                  traceFmt("anim: action tick=%d ent=%d event=%d eventTick=%d seq=%d label=%s cycle=%.6f applied=%d reason=%s preserveLowerBody=%d baseSeq=%d",
                     static_cast<int>(resolvedSceneTick), static_cast<int>(instance.entityIndex),
                     request.action.event, request.action.eventTick, request.action.sequence,
                     actionLabel.c_str(), static_cast<double>(request.action.cycle),
                     sampled.actionApplied ? 1 : 0,
-                    sampled.actionReason.empty() ? "-" : sampled.actionReason.c_str());
+                    sampled.actionReason.empty() ? "-" : sampled.actionReason.c_str(),
+                    request.action.preserveLowerBody ? 1 : 0, request.sequence);
                 }
               }
               ledgerFrame = sampled.frame;
