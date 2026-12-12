@@ -3672,6 +3672,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
           impl_->launcherPinned = true;
           impl_->resultsOpen = false;
           impl_->interaction = StartupInteraction{};
+          if (impl_->callbacks.returnToPlayer) impl_->callbacks.returnToPlayer(window);
         } else if (hit.kind == D2dWorkspaceHitKind::MapButton && impl_->callbacks.toggleMap) {
           impl_->callbacks.toggleMap(impl_->callbacks.user);
         } else if (hit.kind == D2dWorkspaceHitKind::SplitButton && impl_->callbacks.toggleSplit) {

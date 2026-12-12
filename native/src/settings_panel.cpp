@@ -873,10 +873,12 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     const auto path = context ? context->persistent->tfRoot.wstring() : std::wstring{};
     child(0, L"STATIC", (uiText(UiTextId::TfFolderHeading) + path + uiText(UiTextId::SettingsFileHeading) + settingsPath().wstring()).c_str(),
       0, kWorkspacePath, 170, 101, 620, 130);
-    child(0, L"STATIC", uiText(UiTextId::DemoCacheFolder), 0, kDemoCacheLabel, 170, 240, 620, 24);
-    child(0, L"EDIT", demoCacheDirectory().c_str(), WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
-      kDemoCachePath, 170, 273, 530, 28);
-    child(0, L"BUTTON", uiText(UiTextId::Save), WS_TABSTOP, kDemoCacheSave, 710, 273, 80, 28);
+    if constexpr (kDemoDiskCacheEnabled) {
+      child(0, L"STATIC", uiText(UiTextId::DemoCacheFolder), 0, kDemoCacheLabel, 170, 240, 620, 24);
+      child(0, L"EDIT", demoCacheDirectory().c_str(), WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+        kDemoCachePath, 170, 273, 530, 28);
+      child(0, L"BUTTON", uiText(UiTextId::Save), WS_TABSTOP, kDemoCacheSave, 710, 273, 80, 28);
+    }
     child(0, L"STATIC", uiText(UiTextId::Action), 0, kWorkspaceShortcutLabel, 170, 96, 250, 22);
     const HWND shortcuts = child(0, L"LISTBOX", L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT,
       kShortcutActions, 170, 120, 630, 337);
@@ -1038,6 +1040,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
   }
   case WM_COMMAND:
     if (LOWORD(wp) == kDemoCacheSave && HIWORD(wp) == BN_CLICKED) {
+      if constexpr (!kDemoDiskCacheEnabled) return 0;
       const HWND edit = GetDlgItem(dialog, kDemoCachePath);
       const int length = GetWindowTextLengthW(edit);
       std::wstring path(static_cast<std::size_t>(length) + 1, L'\0');

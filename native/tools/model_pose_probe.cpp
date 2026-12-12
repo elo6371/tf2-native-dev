@@ -867,6 +867,34 @@ int poseGridSelfTest() {
 }
 
 int matcherSelfTest() {
+  using tf2::native::PlayerActionKind;
+  const std::vector<std::string> swimClips{
+    "AttackStand_PRIMARY", "AttackSwim_PRIMARY", "AttackSwim_PRIMARY_DEPLOYED",
+    "AttackSwim_SECONDARY", "attackSwim_MELEE", "PRIMARY_swim_reload_start",
+    "PRIMARY_swim_reload_loop", "PRIMARY_swim_reload_end", "ReloadSwim_SECONDARY",
+    "Melee_Swim_Swing", "MELEE_ALLCLASS_swim_swing"};
+  const auto swimLabel = [&](std::size_t i) -> const std::string& { return swimClips[i]; };
+  const auto swimPick = [&](PlayerActionKind action, const std::string& family, bool deployed = false) {
+    return tf2::native::choosePlayerSwimActionSequence(swimClips.size(), swimLabel,
+      [](std::size_t) { return true; }, action, family, deployed);
+  };
+  if (swimPick(PlayerActionKind::AttackPrimary, "primary") != 1
+      || swimPick(PlayerActionKind::AttackPrimary, "PRIMARY", true) != 2
+      || swimPick(PlayerActionKind::AttackPrimary, "secondary", true) != 3
+      || swimPick(PlayerActionKind::AttackMelee, "melee") != 4
+      || swimPick(PlayerActionKind::AttackMelee, "melee_allclass") != 10
+      || tf2::native::choosePlayerSwimActionSequence(swimClips.size(), swimLabel,
+        [](std::size_t i) { return i != 4; }, PlayerActionKind::AttackMelee, "melee") != 9
+      || swimPick(PlayerActionKind::ReloadStart, "primary") != 5
+      || swimPick(PlayerActionKind::ReloadLoop, "primary") != 6
+      || swimPick(PlayerActionKind::ReloadEnd, "primary") != 7
+      || swimPick(PlayerActionKind::ReloadStart, "secondary") != 8
+      || swimPick(PlayerActionKind::ReloadLoop, "secondary") != -1
+      || swimPick(PlayerActionKind::AttackPrimary, "item2") != -1) {
+    std::cerr << "swim gesture selection failed\n";
+    return 1;
+  }
+  std::puts("swim gesture selection passed");
   const std::vector<std::string> medigunClips{"AttackStand_PRIMARY_Postfire",
     "AttackStand_SECONDARY_Prefire", "layer_AttackStand_SECONDARY_Postfire",
     "AttackCrouch_SECONDARY_Prefire", "AttackCrouch_SECONDARY_Postfire"};

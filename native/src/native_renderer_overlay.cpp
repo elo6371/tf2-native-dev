@@ -258,7 +258,23 @@ void Renderer::setCpuParticleTimeline(const std::vector<ProjectileTimelineEvent>
   for (const auto& event : events) {
     if (event.tick > tick || event.tick < tick - lifetimeTicks || !event.hasOrigin) continue;
     const float age = static_cast<float>(tick - event.tick) / static_cast<float>(lifetimeTicks);
-    if (event.className == "CTETFExplosion" || event.className == "CTEExplosion") {
+    if (event.className == "BuildingDestroyed") {
+      constexpr float directions[][3] = {
+        {1, 0, 0.6f}, {-1, 0, 0.6f}, {0, 1, 0.6f}, {0, -1, 0.6f}, {0, 0, 1}
+      };
+      const float reach = 12.0f + age * 36.0f;
+      const float fade = 1.0f - age;
+      for (const auto& d : directions) {
+        const auto point = [&](float distance) {
+          return normalize(event.origin[0] + d[0] * distance, event.origin[1] + d[1] * distance,
+            event.origin[2] + d[2] * distance);
+        };
+        const auto a = point(reach * 0.65f);
+        const auto b = point(reach);
+        particles.push_back({a.x,a.y,a.z,fade,0.6f*fade,0.1f*fade,1,0,0,0,1,0});
+        particles.push_back({b.x,b.y,b.z,fade,0.3f*fade,0.05f*fade,1,0,0,0,1,0});
+      }
+    } else if (event.className == "CTETFExplosion" || event.className == "CTEExplosion") {
       const float radius = event.hasRadius ? std::clamp(static_cast<float>(event.radius), 8.0f, 256.0f) : 16.0f;
       const auto a = normalize(event.origin[0], event.origin[1], event.origin[2]);
       const auto b = normalize(event.origin[0] + radius * (1.0f - age), event.origin[1], event.origin[2]);

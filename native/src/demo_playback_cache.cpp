@@ -20,7 +20,7 @@ extern const char kSourceContent[];
 namespace tf2::native {
 namespace {
 
-constexpr std::uint32_t kVersion = 0x32435044;  // DPC2
+constexpr std::uint32_t kVersion = 0x33435044;  // DPC3
 constexpr std::size_t kMaxElements = 16u * 1024u * 1024u;
 using Digest = std::array<std::uint8_t, 32>;
 

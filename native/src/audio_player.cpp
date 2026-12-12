@@ -534,12 +534,12 @@ AudioScheduleStats AudioEventScheduler::advance(const SoundEventTimeline& timeli
   stopped_ = false;
   timeline.forEachRange(lastTick_ + 1, tick, [&](const auto& event) {
     ++stats_.eventsSeen;
-    if (event.stop) {
+    if (event.stop || event.stopEntity) {
       ++stats_.eventsStopCommands;
       for (std::size_t i = 0; i < players_.size(); ++i) {
         const auto& source = voiceSources_[i];
-        if (source.soundIndex == event.soundIndex && source.entityIndex == event.entityIndex
-            && source.channel == event.channel) {
+        if (source.entityIndex == event.entityIndex
+            && (event.stopEntity || (source.soundIndex == event.soundIndex && source.channel == event.channel))) {
           players_[i].stop();
           voiceSources_[i] = {};
         }

@@ -184,7 +184,7 @@
     return archive(v.name, v.kind);
   }
   else if constexpr (std::is_same_v<Type, PlayerAnimEventSample>) {
-    return archive(v.tick, v.entity, v.event);
+    return archive(v.tick, v.entity, v.event, v.data);
   }
   else if constexpr (std::is_same_v<Type, PlayerStanceSample>) {
     return archive(v.tick, v.lifetime, v.known, v.crouched, v.eyeOffsetZ, v.eyeOffsetTick);

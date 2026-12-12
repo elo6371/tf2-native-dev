@@ -643,6 +643,7 @@ struct D2dRuntimeCallbacks {
   // keeps the seek offset and the anomaly list, so the shell only asks.
   void (*toggleReview)(void* user) = nullptr;
   void (*togglePlayback)(void* user) = nullptr;
+  void (*returnToPlayer)(HWND window) = nullptr;
   void (*changeVolume)(void* user, int deltaPercent) = nullptr;
   // Task 7: the player column's speed row. `factor` is the step to apply (0.5
   // slower, 2.0 faster); the product multiplies the live speed by it through the

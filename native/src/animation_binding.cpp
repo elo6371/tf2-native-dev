@@ -571,8 +571,8 @@ PoseGridAxisRole poseGridAxisRoleFromName(const std::string& name) {
   for (char c : name) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
   if (lower == "move_x") return PoseGridAxisRole::MoveX;
   if (lower == "move_y") return PoseGridAxisRole::MoveY;
-  if (lower == "body_yaw") return PoseGridAxisRole::BodyYaw;
-  if (lower == "body_pitch") return PoseGridAxisRole::BodyPitch;
+  if (lower == "body_yaw" || lower == "aim_yaw") return PoseGridAxisRole::BodyYaw;
+  if (lower == "body_pitch" || lower == "aim_pitch") return PoseGridAxisRole::BodyPitch;
   return PoseGridAxisRole::Unmapped;
 }
 
@@ -1483,8 +1483,7 @@ AnimationSampleResult buildAnimationSkinMatrices(const AnimationBinding* binding
     if (action.preserveLowerBody) maskPlayerUpperBodyAction(binding->anims, grid.boneMask);
     const auto& list = sequence.weights;
     const auto* weights = list.readable && !list.weights.empty() ? &list.weights : nullptr;
-    const bool delta = (anim.flags & kStudioDeltaFlag) != 0
-      || (&action == &request.jumpAction && (sequence.flags & kStudioDeltaFlag) != 0);
+    const bool delta = ((anim.flags | sequence.flags) & kStudioDeltaFlag) != 0;
     return delta
       ? applyAnimationDelta(pose, grid.pose, action.weight, weights,
           &grid.boneMask, (sequence.flags & kStudioPostFlag) != 0, reason)

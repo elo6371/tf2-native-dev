@@ -272,7 +272,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       if (request.prepareMap && demoHeader.valid && assets.valid()) {
         request.prepareMap(assets, demoHeader.mapName);
       }
-      const auto cacheDirectoryForDemo = analysisScanEnabled && !demoTickAuditRequested
+      const auto cacheDirectoryForDemo = kDemoDiskCacheEnabled && analysisScanEnabled && !demoTickAuditRequested
         ? demoCacheDirectory() : std::filesystem::path{};
       std::error_code cacheError;
       CachedAnalysis cachedAnalysis;

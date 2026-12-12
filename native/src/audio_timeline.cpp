@@ -198,6 +198,11 @@ SpatialMix computeSpatialMixSourceLevel(const float source[3], const float liste
 void SoundEventTimeline::clear() { events_.clear(); }
 
 bool SoundEventTimeline::add(SoundPlaybackEvent event) {
+  if (event.stopEntity) {
+    if (event.tick < 0 || event.entityIndex <= 0) return false;
+    events_.push_back(std::move(event));
+    return true;
+  }
   if (event.tick < 0 || event.soundIndex == 0 || event.name.empty()) return false;
   if (!(event.volume >= 0.0f && event.volume <= 1.0f)) return false;
   if (!std::isfinite(event.origin[0]) || !std::isfinite(event.origin[1]) || !std::isfinite(event.origin[2])) return false;

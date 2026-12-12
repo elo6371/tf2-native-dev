@@ -204,6 +204,42 @@ inline bool sequenceLabelIsOneShot(const std::string& label) {
 
 enum class PlayerActionKind { AttackPrimary, AttackMelee, ReloadStart, ReloadLoop, ReloadEnd };
 
+template <typename LabelAt, typename UsableAt>
+std::int32_t choosePlayerSwimActionSequence(std::size_t count, const LabelAt& labelAt,
+    const UsableAt& usableAt, PlayerActionKind action, const std::string& family,
+    bool deployed = false) {
+  if (family.empty()) return -1;
+  const bool attack = action == PlayerActionKind::AttackPrimary
+    || action == PlayerActionKind::AttackMelee;
+  const std::string attackLabel = "attackswim_" + family;
+  const std::string reloadLabel = "reloadswim_" + family;
+  const std::string stagedReload = family + "_swim_reload";
+  const auto find = [&](const std::string& wanted) -> std::int32_t {
+    for (std::size_t i = 0; i < count; ++i) {
+      const auto& label = labelAt(i);
+      if (label.size() == wanted.size() && sequenceLabelHasSubstring(label, wanted)
+          && usableAt(i)) return static_cast<std::int32_t>(i);
+    }
+    return -1;
+  };
+  if (attack) {
+    if (deployed) {
+      const auto sequence = find(attackLabel + "_deployed");
+      if (sequence >= 0) return sequence;
+    }
+    const auto sequence = find(attackLabel);
+    if (sequence >= 0 || action != PlayerActionKind::AttackMelee) return sequence;
+    return find(family + "_swim_swing");
+  }
+  if (action == PlayerActionKind::ReloadLoop) return find(stagedReload + "_loop");
+  if (action == PlayerActionKind::ReloadEnd) return find(stagedReload + "_end");
+  for (const auto& label : {stagedReload + "_start", stagedReload, reloadLabel}) {
+    const auto sequence = find(label);
+    if (sequence >= 0) return sequence;
+  }
+  return -1;
+}
+
 template<class LabelAt, class UsableAt>
 int chooseMedigunGestureSequence(std::size_t count, const LabelAt& labelAt, const UsableAt& usableAt,
     bool crouched, bool postfire) {

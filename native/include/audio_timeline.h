@@ -90,6 +90,7 @@ struct SoundPlaybackEvent {
   std::int32_t entityIndex = 0;
   std::uint8_t channel = 0;
   bool stop = false;
+  bool stopEntity = false;
   std::uint8_t pitch = 100;
   bool changeVolume = false;
   bool changePitch = false;

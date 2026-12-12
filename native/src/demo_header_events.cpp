@@ -289,6 +289,7 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
   bool haveClass = false;
   std::optional<std::uint32_t> animPlayer;
   std::optional<std::uint16_t> animEvent;
+  std::int32_t animData = 0;
   const std::uint32_t serverClassCount = effectiveServerClassCount(summary);
   std::uint32_t classBits = 1;
   while (classBits < 31u && (1u << classBits) <= std::max<std::uint32_t>(1u, serverClassCount)) ++classBits;
@@ -304,6 +305,7 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
       lastClassId = encodedClass - 1u;
       animPlayer.reset();
       animEvent.reset();
+      animData = 0;
       haveClass = true;
     } else if (!haveClass) {
       ++summary.tempEventDecodeFailures;
@@ -355,6 +357,11 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
     if (eventClassName == "CTEPlayerAnimEvent") {
       const auto* player = findPropertySuffix(eventState.properties, "m_hPlayer");
       const auto* value = findPropertySuffix(eventState.properties, "m_iEvent");
+      const auto* data = findPropertySuffix(eventState.properties, "m_nData");
+      if (data) {
+        animData = data->type == SendPropType::Int && data->intValue >= INT32_MIN
+            && data->intValue <= INT32_MAX ? static_cast<std::int32_t>(data->intValue) : 0;
+      }
       // A delta row can omit the player or activity if it repeats the base row.
       if (player) {
         animPlayer.reset();
@@ -373,7 +380,7 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
       if (animPlayer && animEvent) {
         const auto entity = static_cast<std::uint16_t>(*animPlayer & 0x7ffu);
         if (entity != 0x7ff) {
-          summary.playerAnimEvents.push_back({packetTick, entity, *animEvent});
+          summary.playerAnimEvents.push_back({packetTick, entity, *animEvent, animData});
         }
       }
     }

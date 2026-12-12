@@ -215,6 +215,7 @@ struct PlayerAnimEventSample {
   std::int32_t tick = 0;
   std::uint16_t entity = 0;
   std::uint16_t event = 0;
+  std::int32_t data = 0;
 };
 
 struct TempEntityEvent {
