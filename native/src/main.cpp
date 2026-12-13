@@ -11729,8 +11729,10 @@ bool outlineVertexExtent = false;
             if (attachment.name == "sapper" && attachment.bone >= 0) {
               sapperAttachments.emplace(candidate.first, attachment);
             }
-            if (attachment.name == "laser_origin" && attachment.bone >= 0) {
-              sentryLaserAttachments.emplace(candidate.first, attachment);
+            if ((attachment.name == "laser_origin" || attachment.name == "muzzle"
+                 || attachment.name == "muzzle_l" || attachment.name == "rocket_l")
+                && attachment.bone >= 0 && candidate.first.rfind("models/buildables/sentry", 0) == 0) {
+              sentryLaserAttachments.emplace(candidate.first + ":" + attachment.name, attachment);
             }
           }
         }
@@ -23056,6 +23058,12 @@ bool outlineVertexExtent = false;
               const auto& mesh = staticPropMeshes[shieldMesh->second];
               shield.cacheKey = mesh.cacheKey;
               shield.body = 0;
+              // The shield VVD is Y-up. Compose its model-to-Source basis
+              // inside the sentry's already Source-space world matrix.
+              for (std::size_t row = 0; row < 3; ++row) {
+                auto* basis = shield.localPositionRows + 4 * row;
+                std::rotate(basis, basis + 1, basis + 3);
+              }
               shield.skinFamily = tf2::native::effectiveSkinFamily(
                 std::max(1u, mesh.skinFamilies.skinFamilyCount),
                 readMapInt(state, "m_iTeamNum", 0) == 3 ? 1u : 0u);
@@ -23105,7 +23113,7 @@ bool outlineVertexExtent = false;
             }
           }
           const auto pose = tf2::native::buildAnimationSkinMatrices(binding, request);
-          const auto laserAttachment = sentryLaserAttachments.find(path);
+          const auto laserAttachment = sentryLaserAttachments.find(path + ":laser_origin");
           if (sentry && readMapInt(state, "m_bPlayerControlled", 0) != 0
               && laserAttachment != sentryLaserAttachments.end()
               && static_cast<std::size_t>(laserAttachment->second.bone) < pose.boneModelMatrices.size()) {
@@ -23115,21 +23123,56 @@ bool outlineVertexExtent = false;
               pose.boneModelMatrices[static_cast<std::size_t>(laserAttachment->second.bone)],
               laserAttachment->second.local);
             const auto emitter = tf2::native::multiplyTransforms(world, local);
-            tf2::native::CollisionRay ray;
-            ray.start = {emitter[3], emitter[7], emitter[11]};
-            ray.end = {ray.start.x + emitter[0] * 8192.0f,
-              ray.start.y + emitter[4] * 8192.0f, ray.start.z + emitter[8] * 8192.0f};
-            const auto end = g_chaseCollisionWorld.empty() ? ray.end
-              : tf2::native::traceCollisionHull(g_chaseCollisionWorld, ray).endPosition;
-            tf2::native::FxRibbon laser;
-            laser.a[0] = ray.start.x; laser.a[1] = ray.start.y; laser.a[2] = ray.start.z;
-            laser.b[0] = end.x; laser.b[1] = end.y; laser.b[2] = end.z;
-            laser.color[0] = 1.0f; laser.color[1] = 0.08f; laser.color[2] = 0.04f; laser.color[3] = 0.75f;
-            laser.width = 0.8f;
-            sentryLasers.push_back(laser);
-            if (!captureFramePath.empty()) {
-              traceFmt("map: sentry laser entity=%d start=%.2f,%.2f,%.2f end=%.2f,%.2f,%.2f",
-                prop.entityIndex, ray.start.x, ray.start.y, ray.start.z, end.x, end.y, end.z);
+            const auto targetEntity = [&](const char* handleName) -> std::size_t {
+              const auto slot = static_cast<std::size_t>(readMapInt(state, handleName, -1) & 0x7ff);
+              return slot > 0 && slot < 0x7ff && slot < currentEntityStates.size()
+                && currentEntityStates[slot].classId >= 0 ? slot : 0u;
+            };
+            const auto autoAim = targetEntity("m_hAutoAimTarget");
+            const auto enemy = targetEntity("m_hEnemy");
+            const auto target = autoAim ? autoAim : enemy;
+            std::array<float, 12> targetWorld;
+            if (target != 0 && tf2::native::resolveEntityWorldMatrix(
+                  currentEntityStates, target, targetWorld, reason)) {
+              const auto& targetState = currentEntityStates[target];
+              const auto* mins = tf2::native::findPropertyCandidate(targetState, "m_vecMins");
+              const auto* maxs = tf2::native::findPropertyCandidate(targetState, "m_vecMaxs");
+              const auto eye = readEyeOffsetZ(targetState);
+              tf2::native::CollisionRay ray;
+              ray.start = {emitter[3], emitter[7], emitter[11]};
+              ray.end = {targetWorld[3], targetWorld[7], targetWorld[11]};
+              if (autoAim && eye.hasValue) {
+                ray.end.z += 0.75f * eye.z;
+              } else if (mins && maxs && mins->type == tf2::native::SendPropType::Vector
+                  && maxs->type == tf2::native::SendPropType::Vector) {
+                ray.end.x += (mins->x + maxs->x) * 0.5f;
+                ray.end.y += (mins->y + maxs->y) * 0.5f;
+                ray.end.z += (mins->z + maxs->z) * 0.5f;
+              } else if (eye.hasValue) {
+                ray.end.z += 0.5f * eye.z;
+              }
+              const auto level = readMapInt(state, "m_iUpgradeLevel", 1);
+              const char* muzzleName = level == 3 ? "rocket_l" : level == 2 ? "muzzle_l" : "muzzle";
+              const auto muzzle = sentryLaserAttachments.find(path + ":" + muzzleName);
+              if (muzzle != sentryLaserAttachments.end()
+                  && static_cast<std::size_t>(muzzle->second.bone) < pose.boneModelMatrices.size()) {
+                const auto muzzleLocal = tf2::native::multiplyTransforms(
+                  pose.boneModelMatrices[static_cast<std::size_t>(muzzle->second.bone)], muzzle->second.local);
+                const auto muzzleWorld = tf2::native::multiplyTransforms(world, muzzleLocal);
+                ray.start = {muzzleWorld[3], muzzleWorld[7], muzzleWorld[11]};
+              }
+              const auto end = g_chaseCollisionWorld.empty() ? ray.end
+                : tf2::native::traceCollisionHull(g_chaseCollisionWorld, ray).endPosition;
+              tf2::native::FxRibbon laser;
+              laser.a[0] = emitter[3]; laser.a[1] = emitter[7]; laser.a[2] = emitter[11];
+              laser.b[0] = end.x; laser.b[1] = end.y; laser.b[2] = end.z;
+              laser.color[0] = 1.0f; laser.color[1] = 0.08f; laser.color[2] = 0.04f; laser.color[3] = 0.75f;
+              laser.width = 0.8f;
+              sentryLasers.push_back(laser);
+              if (!captureFramePath.empty()) {
+                traceFmt("map: sentry laser entity=%d target=%zu start=%.2f,%.2f,%.2f end=%.2f,%.2f,%.2f",
+                  prop.entityIndex, target, laser.a[0], laser.a[1], laser.a[2], end.x, end.y, end.z);
+              }
             }
           }
           const auto attachment = sapperAttachments.find(path);
