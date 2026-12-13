@@ -675,12 +675,13 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
   const std::size_t maxCheckpoints = std::max<std::size_t>(1, summary.entityHistoryLimits.maxCheckpoints);
   const std::size_t stride = std::max<std::size_t>(1, summary.entityHistoryLimits.checkpointStride);
   const std::size_t archiveMax = std::max<std::size_t>(2, summary.entityHistoryLimits.archiveMax);
+  bool recoveredFromGap = false;
   if (summary.entityHistoryHasGap) {
-    if (isDelta) {
-      ++summary.entityHistoryDroppedPackets;
-      return;
-    }
+    // PARSE-2: source keeps summary.entityStates live across incomplete packets,
+    // so the next complete packet (even when delta-encoded) re-establishes a
+    // live history checkpoint instead of dropping all subsequent packets.
     summary.entityHistoryHasGap = false;
+    recoveredFromGap = true;
   }
   std::uint32_t packetOrdinal = static_cast<std::uint32_t>(summary.entityHistoryPackets.size());
   if (summary.entityHistoryEvents.size() + events.size() > maxEvents ||
@@ -729,7 +730,7 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
   }
   const std::size_t firstEvent = summary.entityHistoryEvents.size();
   for (auto& event : events) event.packetOrdinal = packetOrdinal;
-  if (isDelta) {
+  if (isDelta && !recoveredFromGap) {
     const auto base = std::lower_bound(
         summary.entityHistoryPackets.begin(), summary.entityHistoryPackets.end(),
         deltaFrom,
@@ -1928,7 +1929,9 @@ EntitySnapshotQueryStatus queryEntitySnapshotAtOrBeforeTick(
       if (dormantByIndex) *dormantByIndex = fallback.dormantByIndex;
       return EntitySnapshotQueryStatus::Checkpoint;
     }
-    return EntitySnapshotQueryStatus::TickBeforeHistory;
+    return summary.entityHistoryGapEvents > 0
+        ? EntitySnapshotQueryStatus::Gap
+        : EntitySnapshotQueryStatus::TickBeforeHistory;
   }
   const auto checkpoint = std::upper_bound(
       summary.entityHistoryCheckpoints.begin(), summary.entityHistoryCheckpoints.end(), tick,

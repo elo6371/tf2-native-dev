@@ -1262,6 +1262,88 @@ void fixtureDataTableArrayElement() {
         "datatable wire control: array element type stays default");
 }
 
+// ------------------------------------- PARSE-2 post-gap delta recovery
+void fixtureGapRecovery() {
+  std::cout << "-- PARSE-2 post-gap delta checkpoint recovery\n";
+  const std::string healthKey = "DT_TestEntity.m_iHealth";
+  const std::string teamKey = "DT_TestEntity.m_iTeamNum";
+  DemoNetworkSummary summary = makeSummary();
+  const auto propertyValue = [](const tf2::native::EntityState& state,
+                                const std::string& key, std::int64_t* out) {
+    const auto it = state.properties.find(key);
+    if (it == state.properties.end()) return false;
+    *out = it->second.intValue;
+    return true;
+  };
+  const auto pushPacket = [&](std::int32_t tick, BitWriter& out) {
+    BitWriter stream;
+    stream.write(3, 6);
+    stream.write(static_cast<std::uint32_t>(tick), 32);
+    stream.write(0, 16);
+    stream.write(0, 16);
+    stream.append(out);
+    writeSentinelTick(stream);
+    return run(summary, stream);
+  };
+
+  {
+    BitWriter body;
+    writeUpdate(body, 0, 2);       // Enter entity 0
+    body.write(0, 1);
+    body.write(1, 10);
+    writeProp(body, 0, 100);       // m_iHealth = 100
+    writeProp(body, 0, 2);         // m_iTeamNum = 2
+    writePropListEnd(body);
+    BitWriter out;
+    writePacketEntities(out, 16, false, 0, 1, body, 0, false);
+    check(sentinelReached(summary, pushPacket(100, out)), "gap recovery: initial full packet");
+  }
+  {
+    BitWriter body;
+    writeUpdate(body, 7, 0);       // Incomplete: unbound entity 7 -> gap at tick 120
+    BitWriter out;
+    writePacketEntities(out, 16, false, 0, 1, body, 0, false);
+    check(sentinelReached(summary, pushPacket(120, out)), "gap recovery: incomplete packet");
+    check(summary.entityHistoryHasGap, "gap recovery: incomplete packet flagged gap");
+  }
+  {
+    BitWriter body;
+    writeUpdate(body, 0, 0);       // Complete delta Preserve after gap -> recovers history!
+    writeProp(body, 0, 175);       // m_iHealth = 175
+    writePropListEnd(body);
+    body.write(0, 1);
+    BitWriter out;
+    writePacketEntities(out, 16, true, 100, 1, body, 0, false);
+    check(sentinelReached(summary, pushPacket(130, out)), "gap recovery: delta recovery packet");
+    check(!summary.entityHistoryHasGap, "gap recovery: gap cleared by complete delta packet");
+    check(summary.entityHistoryDroppedPackets == 0, "gap recovery: post-gap delta was NOT dropped");
+  }
+  {
+    BitWriter body;
+    writeUpdate(body, 0, 0);       // Subsequent delta Preserve at tick 140
+    writeProp(body, 0, 200);       // m_iHealth = 200
+    writePropListEnd(body);
+    body.write(0, 1);
+    BitWriter out;
+    writePacketEntities(out, 16, true, 130, 1, body, 0, false);
+    check(sentinelReached(summary, pushPacket(140, out)), "gap recovery: post-recovery delta packet");
+    check(summary.entityHistoryDroppedPackets == 0, "gap recovery: subsequent delta not dropped");
+    std::vector<tf2::native::EntityState> states;
+    std::int32_t resolved = -1;
+    std::int64_t val = 0;
+    const auto st140 = tf2::native::queryEntitySnapshotAtOrBeforeTick(summary, 140, states, &resolved);
+    check(st140 == tf2::native::EntitySnapshotQueryStatus::Available && resolved == 140,
+          "gap recovery: tick 140 resolves as Available");
+    check(states.size() > 0 && propertyValue(states[0], healthKey, &val) && val == 200,
+          "gap recovery: tick 140 carries updated health");
+    check(states.size() > 0 && propertyValue(states[0], teamKey, &val) && val == 2,
+          "gap recovery: tick 140 retained untouched team property from live state");
+    const auto st90 = tf2::native::queryEntitySnapshotAtOrBeforeTick(summary, 90, states, &resolved);
+    check(st90 == tf2::native::EntitySnapshotQueryStatus::Gap,
+          "gap recovery: pre-gap tick without archive still reports Gap");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -1272,6 +1354,7 @@ int main() {
   fixtureArrayProperty();
   fixtureVectorQAngles();
   fixtureDataTableArrayElement();
+  fixtureGapRecovery();
   std::cout << "fixture_failures=" << g_failures << '\n';
   return g_failures == 0 ? 0 : 1;
 }
