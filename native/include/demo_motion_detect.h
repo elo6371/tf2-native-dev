@@ -65,11 +65,17 @@ struct MotionDetectThresholds {
   // window (18 s at 66.7 tick/s), instead of listing the respawn as a teleport.
   // Measured on the two SourceTV demos: 703 and 959 candidates, almost all respawns.
   std::int32_t respawnWindowTicks = 1200;
-  // A flick shot is a sharp turn, and a sharp turn is what a viewer is watching for
-  // when the shot lands. It is a HINT -- drawn on the turn-rate curve, never a red
-  // entry in the anomaly list -- because the census cannot tell a flick from a snap
-  // of the same magnitude.
-  double sharpTurnDegPerTick = 135.0;
+  // DET-1: sharp turns >= 180 deg/tick (alive, in-PVS, non-bot), drawn on the
+  // turn-rate hint curve rather than promoted into red player anomalies.
+  double sharpTurnDegPerTick = 180.0;
+  // DET-1: RapidFire (doubletap) is opt-in and off by default.
+  bool rapidFireEnabled = false;
+  // DET-1: global sliding-window player qualification (ticks, min hits).
+  // OutOfBoundsPitch is exempt and qualifies on any single sample.
+  std::int32_t qualificationWindowTicks = 20000;
+  std::size_t qualificationMinHits = 2;
+  // TL-2: merge adjacent anomalies of the same qualified player into moments.
+  std::int32_t momentMergeGapTicks = 132;
 };
 
 enum class MotionAnomalyKind { Stall = 0, Teleport = 1, SharpTurn = 2, RapidFire = 3, OutOfBoundsPitch = 4 };
@@ -91,23 +97,28 @@ const char* motionAnomalyKindName(MotionAnomalyKind kind);
 
 struct MotionDetectReport {
   MotionDetectThresholds thresholds;
-  std::vector<MotionAnomaly> anomalies;  // stalls and teleports, ordered by start tick
-  std::vector<MotionAnomaly> hints;      // sharp turns, ordered by tick
+  std::vector<MotionAnomaly> anomalies;  // qualified player anomalies, ordered by start tick
+  std::vector<MotionAnomaly> hints;      // teleports & sharp turns, ordered by tick
   std::size_t dataPackets = 0;
-  std::size_t stalls = 0;
+  std::size_t stalls = 0;                // recording integrity: packet stall runs (not player anomalies)
+  std::int32_t maxStallTicks = 0;
   std::size_t teleports = 0;
   std::size_t sharpTurns = 0;
   std::size_t sceneResets = 0;      // ticks demoted because too many entities jumped
   std::size_t respawnsDemoted = 0;  // steps demoted because the player was dead/respawning
   std::size_t teleportCandidates = 0;  // steps above the per-tick floor, before grouping
   std::size_t teleportsOmitted = 0;    // detected, not reported (see teleportMaxReported)
+  std::size_t playersFilteredOut = 0;  // isolated hits dropped by sliding-window qualification
+  std::size_t momentsMerged = 0;       // adjacent qualified player anomalies merged into moments
 };
 
 MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRow>& packets,
-    const DemoMotionCensus& census, const MotionDetectThresholds& thresholds = {});
+    const DemoMotionCensus& census, const MotionDetectThresholds& thresholds = {},
+    const DemoNetworkSummary* summary = nullptr);
 void filterMotionReview(MotionDetectReport& report);
 void addPlayerAuditFindings(MotionDetectReport& report, const DemoTickAuditReport& audit,
-    const DemoMotionCensus& census, const DemoNetworkSummary& summary);
+    const DemoMotionCensus& census, const DemoNetworkSummary& summary,
+    const MotionDetectThresholds& thresholds = {});
 
 // A4 (2026-11-23, docs/UI-SHELL-DESIGN-2026-11-22.md section 9.2 items 1 and 3): the two
 // layers that exist only while the workspace follows a player.

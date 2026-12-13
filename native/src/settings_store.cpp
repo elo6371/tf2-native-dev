@@ -18,31 +18,42 @@ namespace tf2::native {
 
 namespace {
 constexpr wchar_t kSection[] = L"renderer";
+constexpr wchar_t kDetectionSection[] = L"detection";
 // Empty means "resolve automatically". Set by setSettingsFileOverride.
 std::filesystem::path g_settingsFileOverride;
 
+int readSectionInt(const std::filesystem::path& file, const wchar_t* section,
+    const wchar_t* key, int fallback) {
+  return GetPrivateProfileIntW(section, key, fallback, file.c_str());
+}
+
 int readInt(const std::filesystem::path& file, const wchar_t* key, int fallback) {
-  return GetPrivateProfileIntW(kSection, key, fallback, file.c_str());
+  return readSectionInt(file, kSection, key, fallback);
 }
 
 bool readBool(const std::filesystem::path& file, const wchar_t* key, bool fallback) {
   return readInt(file, key, fallback ? 1 : 0) != 0;
 }
 
-// Presence, not value: the writer below must tell "the file asked for this key"
-// from "the reader supplied its fallback". GetPrivateProfileStringW returns the
-// default it was handed when the key is missing, so a sentinel that cannot be a
-// stored value is what separates the two.
-bool hasKey(const std::filesystem::path& file, const wchar_t* key) {
+bool hasSectionKey(const std::filesystem::path& file, const wchar_t* section, const wchar_t* key) {
   wchar_t buffer[4]{};
-  const DWORD copied = GetPrivateProfileStringW(kSection, key, L"\x01", buffer, 4, file.c_str());
+  const DWORD copied = GetPrivateProfileStringW(section, key, L"\x01", buffer, 4, file.c_str());
   return copied > 0 && buffer[0] != L'\x01';
 }
 
-bool writeInt(const std::filesystem::path& file, const wchar_t* key, int value) {
+bool hasKey(const std::filesystem::path& file, const wchar_t* key) {
+  return hasSectionKey(file, kSection, key);
+}
+
+bool writeSectionInt(const std::filesystem::path& file, const wchar_t* section,
+    const wchar_t* key, int value) {
   wchar_t buffer[32]{};
   _snwprintf_s(buffer, _TRUNCATE, L"%d", value);
-  return WritePrivateProfileStringW(kSection, key, buffer, file.c_str()) != FALSE;
+  return WritePrivateProfileStringW(section, key, buffer, file.c_str()) != FALSE;
+}
+
+bool writeInt(const std::filesystem::path& file, const wchar_t* key, int value) {
+  return writeSectionInt(file, kSection, key, value);
 }
 
 bool writeBool(const std::filesystem::path& file, const wchar_t* key, bool value) {
@@ -228,6 +239,27 @@ PersistentSettings loadSettings() {
   result.switchAnimationGiven = hasKey(file, L"switchAnimation");
   result.bulletTracerGiven = hasKey(file, L"bulletTracer");
   result.cosmeticsGiven = hasKey(file, L"cosmetics");
+  result.detection.rapidFireEnabled =
+    readSectionInt(file, kDetectionSection, L"rapidFireEnabled", 0) != 0;
+  result.detection.sharpTurnDegPerTick = static_cast<double>(
+    readSectionInt(file, kDetectionSection, L"sharpTurnDegPerTick", 180));
+  if (result.detection.sharpTurnDegPerTick < 45.0 || result.detection.sharpTurnDegPerTick > 360.0) {
+    result.detection.sharpTurnDegPerTick = 180.0;
+  }
+  result.detection.qualificationWindowTicks =
+    readSectionInt(file, kDetectionSection, L"qualificationWindowTicks", 20000);
+  if (result.detection.qualificationWindowTicks < 0) {
+    result.detection.qualificationWindowTicks = 20000;
+  }
+  result.detection.qualificationMinHits =
+    readSectionInt(file, kDetectionSection, L"qualificationMinHits", 2);
+  if (result.detection.qualificationMinHits < 1) {
+    result.detection.qualificationMinHits = 2;
+  }
+  result.rapidFireEnabledGiven = hasSectionKey(file, kDetectionSection, L"rapidFireEnabled");
+  result.sharpTurnDegGiven = hasSectionKey(file, kDetectionSection, L"sharpTurnDegPerTick");
+  result.qualificationWindowGiven = hasSectionKey(file, kDetectionSection, L"qualificationWindowTicks");
+  result.qualificationMinHitsGiven = hasSectionKey(file, kDetectionSection, L"qualificationMinHits");
   result.render.normalize();
   std::wstring root(32768, L'\0');
   GetPrivateProfileStringW(kSection, L"tfRoot", L"", root.data(),
@@ -340,7 +372,19 @@ bool saveSettings(const PersistentSettings& settings) {
       || !writeInt(temporary, L"selectedPlayerEntity", static_cast<int>(render.selectedPlayerEntity))
       || !writeInt(temporary, L"trajectoryLingerMs", render.trajectoryLingerMs)
       || !writeInt(temporary, L"trajectoryQuality",
-                   render.trajectoryQuality == RenderSettings::TrajectoryQuality::Low ? 0 : 1)) {
+                   render.trajectoryQuality == RenderSettings::TrajectoryQuality::Low ? 0 : 1)
+      || ((settings.rapidFireEnabledGiven || hasSectionKey(file, kDetectionSection, L"rapidFireEnabled"))
+          && !writeSectionInt(temporary, kDetectionSection, L"rapidFireEnabled",
+                              settings.detection.rapidFireEnabled ? 1 : 0))
+      || ((settings.sharpTurnDegGiven || hasSectionKey(file, kDetectionSection, L"sharpTurnDegPerTick"))
+          && !writeSectionInt(temporary, kDetectionSection, L"sharpTurnDegPerTick",
+                              static_cast<int>(settings.detection.sharpTurnDegPerTick + 0.5)))
+      || ((settings.qualificationWindowGiven || hasSectionKey(file, kDetectionSection, L"qualificationWindowTicks"))
+          && !writeSectionInt(temporary, kDetectionSection, L"qualificationWindowTicks",
+                              settings.detection.qualificationWindowTicks))
+      || ((settings.qualificationMinHitsGiven || hasSectionKey(file, kDetectionSection, L"qualificationMinHits"))
+          && !writeSectionInt(temporary, kDetectionSection, L"qualificationMinHits",
+                              settings.detection.qualificationMinHits))) {
     DeleteFileW(temporary.c_str());
     return false;
   }

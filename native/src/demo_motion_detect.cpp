@@ -34,13 +34,28 @@ const char* motionAnomalyKindName(MotionAnomalyKind kind) {
 }
 
 MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRow>& packets,
-    const DemoMotionCensus& census, const MotionDetectThresholds& thresholds) {
+    const DemoMotionCensus& census, const MotionDetectThresholds& thresholds,
+    const DemoNetworkSummary* summary) {
   MotionDetectReport report;
   report.thresholds = thresholds;
 
-  // ---- stall: the gap between two data packets, not the distance moved in it.
-  // A run of consecutive above-floor gaps is ONE stall: a recording that loses six
-  // packets in a row is one stop of ~24 ticks, not six entries.
+  const auto isHumanEntity = [&](std::int32_t entity, std::int32_t tick, std::uint32_t& userIdOut) {
+    userIdOut = 0;
+    if (entity <= 0) return false;
+    if (summary == nullptr) return true;
+    DemoUserInfoEntry identity;
+    if (!findUserInfoAtTick(*summary, tick, static_cast<std::uint32_t>(entity - 1), identity)) {
+      return false;
+    }
+    if (identity.userId == 0 || identity.fakePlayer || identity.isHltv || identity.isReplay) {
+      return false;
+    }
+    userIdOut = identity.userId;
+    return true;
+  };
+
+  // ---- stall: recording-level interruption tracked in integrity summary, not
+  // emitted as a player cheat anomaly (DET-1).
   std::int32_t prevTick = -1;
   bool open = false;
   std::int32_t openStart = 0;
@@ -50,15 +65,8 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
     open = false;
     const std::int32_t duration = openEnd - openStart;
     if (duration < thresholds.stallMinTicks) return;
-    MotionAnomaly anomaly;
-    anomaly.kind = MotionAnomalyKind::Stall;
-    anomaly.startTick = openStart;
-    anomaly.endTick = openEnd;
-    anomaly.durationTicks = duration;
-    anomaly.entity = -1;
-    anomaly.metric = static_cast<double>(duration);
-    report.anomalies.push_back(anomaly);
     ++report.stalls;
+    if (duration > report.maxStallTicks) report.maxStallTicks = duration;
   };
   for (const DemoTickAuditPacketRow& row : packets) {
     if (row.command != 2) continue;  // signon packets carry no playback tick of their own
@@ -157,12 +165,12 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
       anomaly.durationTicks = lastTick - startTick;
       anomaly.entity = entitySteps.first;
       anomaly.metric = sum;
+      if (!isHumanEntity(anomaly.entity, anomaly.startTick, anomaly.userId)) continue;
       teleports.push_back(anomaly);
     }
   }
 
-  // Keep the largest jumps, then hand them to the timeline in tick order: the list is
-  // what a person reviews, the counts are what the analysis screen reports.
+  // Keep the largest teleport jumps, demoted to hints (not player anomalies per DET-1).
   report.teleports = teleports.size();
   if (teleports.size() > thresholds.teleportMaxReported) {
     std::sort(teleports.begin(), teleports.end(),
@@ -170,12 +178,14 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
     report.teleportsOmitted = teleports.size() - thresholds.teleportMaxReported;
     teleports.resize(thresholds.teleportMaxReported);
   }
-  for (const MotionAnomaly& anomaly : teleports) report.anomalies.push_back(anomaly);
+  for (const MotionAnomaly& hint : teleports) report.hints.push_back(hint);
 
-  // ---- sharp turn: a hint on the curve, one entry per tick.
+  // ---- sharp turn: >= 180 deg/tick on alive, in-PVS, non-bot humans -> hint curve.
   std::map<std::int32_t, std::size_t> hintsThisTick;
   for (const DemoMotionRate& rate : census.turnRates) {
     if (static_cast<double>(rate.perTick) < thresholds.sharpTurnDegPerTick) continue;
+    std::uint32_t userId = 0;
+    if (!isHumanEntity(rate.entity, rate.tick, userId)) continue;
     std::size_t& used = hintsThisTick[rate.tick];
     if (used >= kMaxHintsPerTick) continue;
     ++used;
@@ -186,6 +196,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
     hint.durationTicks = 0;
     hint.entity = rate.entity;
     hint.metric = static_cast<double>(rate.perTick);
+    hint.userId = userId;
     report.hints.push_back(hint);
     ++report.sharpTurns;
   }
@@ -204,51 +215,145 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
 }
 
 void filterMotionReview(MotionDetectReport& report) {
-  constexpr std::int32_t windowTicks = 20000;
-  const auto filter = [](std::vector<MotionAnomaly>& rows) {
-    // Use one review point for each window of repeated evidence. A packet
-    // stall is recording-wide and already requires a sustained gap.
-    std::map<std::tuple<std::int32_t, std::uint32_t, MotionAnomalyKind>, std::vector<std::size_t>> byPlayerRule;
+  const std::int32_t windowTicks = (std::max<std::int32_t>)(0, report.thresholds.qualificationWindowTicks);
+  const std::size_t minHits = (std::max<std::size_t>)(1u, report.thresholds.qualificationMinHits);
+  const std::int32_t mergeGap = (std::max<std::int32_t>)(0, report.thresholds.momentMergeGapTicks);
+
+  // Move any teleports or sharp turns out of anomalies into hints; drop stalls
+  // from anomalies (stalls live in recording integrity).
+  std::vector<MotionAnomaly> candidates;
+  candidates.reserve(report.anomalies.size());
+  for (const auto& row : report.anomalies) {
+    if (row.kind == MotionAnomalyKind::Stall) continue;
+    if (row.kind == MotionAnomalyKind::Teleport || row.kind == MotionAnomalyKind::SharpTurn) {
+      report.hints.push_back(row);
+      continue;
+    }
+    candidates.push_back(row);
+  }
+  report.anomalies.clear();
+
+  // Global sliding-window player qualification: group by player identity
+  // (userId when available, otherwise entity slot). OutOfBoundsPitch is exempt
+  // and qualifies immediately; other rules require >= minHits hits inside a
+  // sliding window of windowTicks ticks for that player.
+  auto playerKeyOf = [](const MotionAnomaly& row) -> std::pair<std::uint32_t, std::int32_t> {
+    if (row.userId != 0) return {row.userId, 0};
+    return {0u, row.entity};
+  };
+  std::map<std::pair<std::uint32_t, std::int32_t>, std::vector<MotionAnomaly>> byPlayer;
+  for (const auto& row : candidates) {
+    if (row.entity < 0 && row.userId == 0) continue;
+    byPlayer[playerKeyOf(row)].push_back(row);
+  }
+
+  std::vector<MotionAnomaly> qualified;
+  for (auto& [playerKey, rows] : byPlayer) {
+    (void)playerKey;
+    std::sort(rows.begin(), rows.end(), [](const MotionAnomaly& a, const MotionAnomaly& b) {
+      if (a.startTick != b.startTick) return a.startTick < b.startTick;
+      return static_cast<int>(a.kind) > static_cast<int>(b.kind);
+    });
     std::vector<bool> keep(rows.size(), false);
     for (std::size_t i = 0; i < rows.size(); ++i) {
-      const auto& row = rows[i];
-      if (row.kind == MotionAnomalyKind::Stall) {
+      if (rows[i].kind == MotionAnomalyKind::OutOfBoundsPitch) {
         keep[i] = true;
-      } else if (row.entity >= 0) {
-        byPlayerRule[{row.entity, row.userId, row.kind}].push_back(i);
       }
     }
-    for (const auto& [key, indices] : byPlayerRule) {
-      for (std::size_t first = 0; first < indices.size();) {
-        const auto tick = rows[indices[first]].startTick;
-        auto strongest = indices[first];
-        std::size_t next = first + 1;
-        while (next < indices.size()
-            && static_cast<std::int64_t>(rows[indices[next]].startTick) - tick <= windowTicks) {
-          if (rows[indices[next]].metric > rows[strongest].metric) strongest = indices[next];
-          ++next;
-        }
-        if (rows[indices[next - 1]].startTick > tick) keep[strongest] = true;
-        first = next;
+    // Sliding window over all hits of this player: if [left..right] spans
+    // <= windowTicks and has >= minHits entries, mark those entries qualified.
+    std::size_t left = 0;
+    for (std::size_t right = 0; right < rows.size(); ++right) {
+      while (left < right
+          && static_cast<std::int64_t>(rows[right].startTick) - rows[left].startTick > windowTicks) {
+        ++left;
+      }
+      if (right - left + 1 >= minHits) {
+        for (std::size_t k = left; k <= right; ++k) keep[k] = true;
       }
     }
-    std::size_t count = 0;
+    std::vector<MotionAnomaly> playerQualified;
     for (std::size_t i = 0; i < rows.size(); ++i) {
-      if (!keep[i]) continue;
-      if (count != i) rows[count] = rows[i];
-      ++count;
+      if (keep[i]) {
+        playerQualified.push_back(rows[i]);
+      } else {
+        ++report.playersFilteredOut;
+      }
     }
-    rows.resize(count);
-  };
-  filter(report.anomalies);
-  filter(report.hints);
-  report.teleports = std::count_if(report.anomalies.begin(), report.anomalies.end(),
+    // TL-2: merge adjacent qualified findings of the same player into moments.
+    for (const auto& item : playerQualified) {
+      if (!qualified.empty() && playerKeyOf(qualified.back()) == playerKeyOf(item)
+          && static_cast<std::int64_t>(item.startTick) - qualified.back().endTick <= mergeGap) {
+        auto& back = qualified.back();
+        back.endTick = (std::max)(back.endTick, item.endTick);
+        back.durationTicks = back.endTick - back.startTick;
+        back.metric = (std::max)(back.metric, item.metric);
+        if (item.kind == MotionAnomalyKind::OutOfBoundsPitch) {
+          back.kind = MotionAnomalyKind::OutOfBoundsPitch;
+        }
+        ++report.momentsMerged;
+      } else {
+        qualified.push_back(item);
+      }
+    }
+  }
+  std::sort(qualified.begin(), qualified.end(), [](const MotionAnomaly& a, const MotionAnomaly& b) {
+    if (a.startTick != b.startTick) return a.startTick < b.startTick;
+    return static_cast<int>(a.kind) < static_cast<int>(b.kind);
+  });
+  report.anomalies = std::move(qualified);
+
+  // Hints: keep teleports & sharp turns cleanly thinned per (player, rule) 20000-tick
+  // window (retaining strongest per burst) without dropping legitimate hints.
+  std::sort(report.hints.begin(), report.hints.end(), [](const MotionAnomaly& a, const MotionAnomaly& b) {
+    if (a.startTick != b.startTick) return a.startTick < b.startTick;
+    return static_cast<int>(a.kind) < static_cast<int>(b.kind);
+  });
+  std::map<std::tuple<std::int32_t, std::uint32_t, MotionAnomalyKind>, std::vector<std::size_t>> hintsByKey;
+  for (std::size_t i = 0; i < report.hints.size(); ++i) {
+    const auto& row = report.hints[i];
+    if (row.kind != MotionAnomalyKind::Teleport && row.kind != MotionAnomalyKind::SharpTurn) continue;
+    hintsByKey[{row.entity, row.userId, row.kind}].push_back(i);
+  }
+  std::vector<bool> keepHint(report.hints.size(), false);
+  for (const auto& [key, indices] : hintsByKey) {
+    (void)key;
+    for (std::size_t first = 0; first < indices.size();) {
+      const auto tick = report.hints[indices[first]].startTick;
+      auto strongest = indices[first];
+      std::size_t next = first + 1;
+      while (next < indices.size()
+          && static_cast<std::int64_t>(report.hints[indices[next]].startTick) - tick <= windowTicks) {
+        if (report.hints[indices[next]].metric > report.hints[strongest].metric) {
+          strongest = indices[next];
+        }
+        ++next;
+      }
+      if (indices[next - 1] > indices[first] && report.hints[indices[next - 1]].startTick > tick) {
+        keepHint[strongest] = true;
+      } else if (report.hints[strongest].kind == MotionAnomalyKind::Teleport) {
+        // Teleports are already grouped multi-step runs, keep them as hints.
+        keepHint[strongest] = true;
+      }
+      first = next;
+    }
+  }
+  std::size_t hintOut = 0;
+  for (std::size_t i = 0; i < report.hints.size(); ++i) {
+    if (!keepHint[i]) continue;
+    if (hintOut != i) report.hints[hintOut] = report.hints[i];
+    ++hintOut;
+  }
+  report.hints.resize(hintOut);
+  report.teleports = std::count_if(report.hints.begin(), report.hints.end(),
       [](const auto& row) { return row.kind == MotionAnomalyKind::Teleport; });
-  report.sharpTurns = report.hints.size();
+  report.sharpTurns = std::count_if(report.hints.begin(), report.hints.end(),
+      [](const auto& row) { return row.kind == MotionAnomalyKind::SharpTurn; });
 }
 
 void addPlayerAuditFindings(MotionDetectReport& report, const DemoTickAuditReport& audit,
-    const DemoMotionCensus& census, const DemoNetworkSummary& summary) {
+    const DemoMotionCensus& census, const DemoNetworkSummary& summary,
+    const MotionDetectThresholds& thresholds) {
   const auto append = [&](MotionAnomalyKind kind, std::int32_t entity, std::int32_t tick,
       double metric) {
     DemoUserInfoEntry identity;
@@ -263,7 +368,7 @@ void addPlayerAuditFindings(MotionDetectReport& report, const DemoTickAuditRepor
     anomaly.userId = identity.userId;
     report.anomalies.push_back(anomaly);
   };
-  if (!audit.fuseTripped) {
+  if (thresholds.rapidFireEnabled && !audit.fuseTripped) {
     for (const DemoTickAuditHit& hit : audit.hits) {
       if ((hit.kind != "same-frame" && hit.kind != "short-interval")
           || hit.intervalTicks < 0 || hit.thresholdTicks <= hit.intervalTicks) continue;

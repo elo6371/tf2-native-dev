@@ -46,11 +46,9 @@ constexpr float kPresenceTop = 16.0f;
 constexpr float kPresenceHeight = 4.0f;
 constexpr float kCurveTop = 26.0f;
 constexpr float kCurveHeight = 12.0f;
-// The curve's scale, not the threshold: the band's top is 220 degrees per tick (~1.6x the
-// 135-degree sharp-turn threshold), which puts the threshold line at 61% and lets a flick
-// cross it while a 20-degree drift stays a couple of pixels tall.
-constexpr float kCurveTopDegrees = 220.0f;
-constexpr float kCurveThresholdDegrees = 135.0f;
+// The curve's scale, aligned with DET-1's 180-deg/tick sharp-turn threshold.
+constexpr float kCurveTopDegrees = 240.0f;
+constexpr float kCurveThresholdDegrees = 180.0f;
 // A turn is one tick wide on the axis; drawing it 1 px keeps a flick a spike and not a
 // smear, and two flicks a few ticks apart stay two spikes.
 constexpr float kCurveBarWidth = 1.0f;
@@ -125,6 +123,18 @@ void addRect(TimelineHudStrip& strip, float x, float y, float w, float h, const 
   if (w < 0.5f || h < 0.5f) return;
   TimelineHudShape shape;
   shape.kind = TimelineHudShape::Kind::Rect;
+  shape.x = x;
+  shape.y = y;
+  shape.w = w;
+  shape.h = h;
+  for (int index = 0; index < 4; ++index) shape.colour[index] = colour[index];
+  strip.primitives.push_back(std::move(shape));
+}
+
+void addTriangle(TimelineHudStrip& strip, float x, float y, float w, float h, const float colour[4]) {
+  if (w < 1.0f || h < 1.0f) return;
+  TimelineHudShape shape;
+  shape.kind = TimelineHudShape::Kind::Triangle;
   shape.x = x;
   shape.y = y;
   shape.w = w;
@@ -262,20 +272,26 @@ TimelineHudStrip composeTimelineStrip(const MatchTimelineReport& report,
     mark.endTick = end;
     mark.x = markX;
     mark.w = clampedW;
-    mark.hint = anomaly.kind == 2;
+    mark.hint = (anomaly.kind == 1 || anomaly.kind == 2);
     if (mark.hint) {
+      if (anomaly.kind == 1) ++strip.teleports;
       ++strip.anomalyHints;
-      addRect(strip, markX, strip.anomalyLaneY + kAnomalyLaneHeight - kAnomalyHintHeight,
+      // TL-2: hints (teleports & sharp turns) sit on the turn-rate/hint band rather than
+      // crowding the qualified-player anomaly lane.
+      addRect(strip, markX, strip.curveY + kCurveHeight - kAnomalyHintHeight,
               clampedW, kAnomalyHintHeight, kAnomalyHintColour);
     } else {
-      if (anomaly.kind == 1) {
-        ++strip.teleports;
-      } else if (anomaly.kind == 0) {
-        ++strip.stalls;
-      }
+      if (anomaly.kind == 0) ++strip.stalls;
       ++strip.anomalyBlocks;
-      addRect(strip, markX, strip.anomalyLaneY, clampedW, kAnomalyLaneHeight,
-              kAnomalyBlockColour);
+      // TL-2: qualified player anomaly moments draw a downward top triangle on the lane
+      // plus any span bar when the merged moment spans multiple ticks.
+      const float triW = 6.0f;
+      const float triX = std::clamp(markX - triW * 0.5f, strip.trackX0, strip.trackX1 - triW);
+      addTriangle(strip, triX, strip.anomalyLaneY, triW, kAnomalyLaneHeight, kAnomalyBlockColour);
+      if (clampedW > kAnomalyBlockMinWidth) {
+        addRect(strip, markX, strip.anomalyLaneY + kAnomalyLaneHeight - 2.0f, clampedW, 2.0f,
+                kAnomalyBlockColour);
+      }
     }
     strip.marks.push_back(mark);
   }
@@ -359,7 +375,7 @@ TimelineHudStrip composeTimelineStrip(const MatchTimelineReport& report,
         // hundredths of a pixel wide on the axis (41 ticks of snakewater are 0.8 px).
         cell.x = strip.trackX0 + static_cast<float>(tick - windowStart) * cellW;
         cell.w = cellW;
-        cell.hint = inspan && focus.kind == 2;
+        cell.hint = inspan && (focus.kind == 1 || focus.kind == 2);
         cell.anomaly = inspan && !cell.hint;
         if (cell.anomaly) ++strip.anomalyCells;
         if (cell.hint) ++strip.hintCells;

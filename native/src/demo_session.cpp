@@ -71,7 +71,7 @@ void writeCacheRows(std::ostream& output, const std::vector<T>& rows) {
     static_cast<std::streamsize>(rows.size() * sizeof(T)));
 }
 
-constexpr std::uint32_t kAnalysisCacheVersion = 0x32414d44; // DMA2
+constexpr std::uint32_t kAnalysisCacheVersion = 0x33414d44; // DMA3 (DET-1/TL-2)
 
 bool readAnalysisCache(const std::filesystem::path& path, CachedAnalysis& cache) {
   std::error_code error;
@@ -409,9 +409,17 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           }
           const auto& chargeEdges = cacheHit ? restoredCharges : demoTickAuditCapture.fxCensus().chargeEdges;
           if (!cacheHit) {
+            const auto detSettings = tf2::native::loadSettings().detection;
+            tf2::native::MotionDetectThresholds thresholds;
+            thresholds.rapidFireEnabled = detSettings.rapidFireEnabled;
+            thresholds.sharpTurnDegPerTick = detSettings.sharpTurnDegPerTick;
+            thresholds.qualificationWindowTicks = detSettings.qualificationWindowTicks;
+            thresholds.qualificationMinHits =
+              static_cast<std::size_t>((std::max)(1, detSettings.qualificationMinHits));
             motionReport = tf2::native::detectMotionAnomalies(
-              demoTickAuditCapture.packetRows(), networkMotion);
-            tf2::native::addPlayerAuditFindings(motionReport, demoTickAuditReport, networkMotion, demoNetworkSummary);
+              demoTickAuditCapture.packetRows(), networkMotion, thresholds, &demoNetworkSummary);
+            tf2::native::addPlayerAuditFindings(motionReport, demoTickAuditReport, networkMotion,
+              demoNetworkSummary, thresholds);
             for (const std::string& line : tf2::native::formatMotionDetectLines(motionReport)) {
               traceFmt("%s", line.c_str());
             }
@@ -625,6 +633,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           integrity.tickBackwards = cacheHit ? cachedAnalysis.tickBackwards : demoTickAuditReport.tickBackwards;
           integrity.clockJumps = cacheHit ? cachedAnalysis.clockJumps : demoTickAuditReport.clockJumps;
           integrity.clockSamples = cacheHit ? cachedAnalysis.clockSamples : demoTickAuditReport.clockSamples;
+          integrity.stalls = motionReport.stalls;
           integrity.anomalyCount = motionReport.anomalies.size();
           integrity.hintCount = motionReport.hints.size();
           integrity.killCount = matchTimeline.killCount;

@@ -3202,6 +3202,24 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // part of the readout's three lines. Shapes are converted here, at the one place
   // that knows both the pure composer and the renderer's primitive.
   for (const tf2::native::TimelineHudShape& shape : timelineStrip.primitives) {
+    if (shape.kind == tf2::native::TimelineHudShape::Kind::Triangle) {
+      // Crisp 3-row downward pixel triangle matching TL-2 top-edge anomaly markers.
+      const float stepH = (std::max)(1.0f, shape.h / 3.0f);
+      for (int row = 0; row < 3; ++row) {
+        const float shrink = static_cast<float>(row) * (shape.w * 0.28f);
+        const float rowW = (std::max)(1.5f, shape.w - 2.0f * shrink);
+        tf2::native::Renderer::HudPrimitive slice;
+        slice.kind = tf2::native::Renderer::HudPrimitiveKind::Rect;
+        slice.x = shape.x + (shape.w - rowW) * 0.5f;
+        slice.y = shape.y + static_cast<float>(row) * stepH;
+        slice.w = rowW;
+        slice.h = stepH;
+        for (int ch = 0; ch < 4; ++ch) slice.colour[ch] = shape.colour[ch];
+        slice.filled = true;
+        g_hudLiveExtraPrimitives.push_back(std::move(slice));
+      }
+      continue;
+    }
     tf2::native::Renderer::HudPrimitive primitive;
     const bool isText = shape.kind == tf2::native::TimelineHudShape::Kind::Text;
     primitive.kind = isText ? tf2::native::Renderer::HudPrimitiveKind::Text

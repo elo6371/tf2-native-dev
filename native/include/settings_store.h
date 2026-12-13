@@ -17,9 +17,21 @@ struct FeatureSettings {
   bool cosmetics = true;
 };
 
+struct DetectionSettings {
+  bool rapidFireEnabled = false;
+  double sharpTurnDegPerTick = 180.0;
+  std::int32_t qualificationWindowTicks = 20000;
+  std::int32_t qualificationMinHits = 2;
+};
+
 struct PersistentSettings {
   RenderSettings render;
   FeatureSettings features;
+  DetectionSettings detection;
+  bool rapidFireEnabledGiven = false;
+  bool sharpTurnDegGiven = false;
+  bool qualificationWindowGiven = false;
+  bool qualificationMinHitsGiven = false;
   // Owner 2026-11-26 20:15 (lead): whether this run ASKED for the two texture keys
   // -- the command line passed the switch, or the file being loaded already carried
   // the key. Only an asked-for key is written back. Deriving "asked" from the value

@@ -46,7 +46,7 @@ inline constexpr float kTeamNeutralColour[4] = {0.92f, 0.90f, 0.85f, 1.0f};
 // One drawable, in client pixels. Text carries no font: the caller picks its UI font
 // (the strip has to render Chinese, which the embedded 8x8 ASCII face cannot).
 struct TimelineHudShape {
-  enum class Kind { Rect = 0, Text = 1 };
+  enum class Kind { Rect = 0, Text = 1, Triangle = 2 };
   Kind kind = Kind::Rect;
   float x = 0.0f;
   float y = 0.0f;

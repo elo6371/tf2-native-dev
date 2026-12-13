@@ -436,6 +436,7 @@ std::wstring buildIntegrityLine(const UiSnapshot& snapshot) {
   return L"Tick " + std::to_wstring(ticks)
     + uiText(UiTextId::TickBackwards) + std::to_wstring(integrity.tickBackwards)
     + uiText(UiTextId::ClockJumps) + std::to_wstring(integrity.clockJumps)
+    + L" · " + uiText(UiTextId::StutterCount) + std::to_wstring(integrity.stalls)
     + uiText(UiTextId::AnomaliesCount) + std::to_wstring(integrity.anomalyCount)
     + uiText(UiTextId::KillsCount) + std::to_wstring(integrity.killCount)
     + uiText(UiTextId::RoundsCount) + std::to_wstring(integrity.roundCount);
@@ -554,7 +555,9 @@ UiPalette anomalyKindPalette(int kind) {
   switch (kind) {
     case 1: return UiPalette::Accent;
     case 2: return UiPalette::Text;
-    case 0: return UiPalette::Bad;
+    case 0:
+    case 3:
+    case 4: return UiPalette::Bad;
     default: return UiPalette::Muted;
   }
 }
@@ -1877,6 +1880,23 @@ struct D2dShellRuntime::Impl {
     }
   }
 
+  void fillTriangleRgb(const UiRectF& rect, const float colour[4]) const {
+    if (!factory || !drawTarget() || !rect.valid()) return;
+    auto* activeScratch = rgbBrush(colour);
+    if (!activeScratch) return;
+    ComPtr<ID2D1PathGeometry> path;
+    if (FAILED(factory->CreatePathGeometry(path.GetAddressOf())) || !path) return;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (FAILED(path->Open(sink.GetAddressOf())) || !sink) return;
+    sink->BeginFigure(D2D1::Point2F(rect.x, rect.y), D2D1_FIGURE_BEGIN_FILLED);
+    sink->AddLine(D2D1::Point2F(rect.x + rect.w, rect.y));
+    sink->AddLine(D2D1::Point2F(rect.x + rect.w * 0.5f, rect.y + rect.h));
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    if (SUCCEEDED(sink->Close())) {
+      drawTarget()->FillGeometry(path.Get(), activeScratch);
+    }
+  }
+
   void strokeRgb(const UiRectF& rect, const float colour[4], float width) const {
     if (auto* activeScratch = drawTarget() && rect.valid() ? rgbBrush(colour) : nullptr) {
       drawTarget()->DrawRectangle(d2dRect(rect), activeScratch, width);
@@ -2239,6 +2259,8 @@ struct D2dShellRuntime::Impl {
       if (!rect.valid()) continue;
       if (shape.kind == TimelineHudShape::Kind::Rect) {
         fillRgb(rect, shape.colour);
+      } else if (shape.kind == TimelineHudShape::Kind::Triangle) {
+        fillTriangleRgb(rect, shape.colour);
       } else {
         // The composer states its size in device pixels (it also feeds the HUD,
         // which never scales). The strip body already carries the DPI scale in

@@ -348,15 +348,20 @@ int runMotionContinuitySelfTest() {
     {MotionAnomalyKind::Teleport, 300, 300, 0, 2, 700.0},
     {MotionAnomalyKind::Teleport, 20200, 20200, 0, 1, 900.0},
     {MotionAnomalyKind::Teleport, 40500, 40500, 0, 1, 700.0}};
-  review.hints = {{MotionAnomalyKind::SharpTurn, 300, 300, 0, 2, 150.0}};
+  review.hints = {{MotionAnomalyKind::SharpTurn, 300, 300, 0, 2, 185.0}};
   filterMotionReview(review);
-  const bool reviewFiltered = review.anomalies.size() == 2 && review.teleports == 1
-      && review.anomalies.back().startTick == 20200 && review.hints.empty();
+  // DET-1: stalls do not live in anomalies, teleports are demoted into hints,
+  // and sharp-turn default threshold is 180 deg/tick.
+  const bool reviewFiltered = review.anomalies.empty() && review.teleports == 3
+      && review.hints.size() == 3 && review.sharpTurns == 0;
   const bool pass = census.moveRates.size() == 3
       && census.moveRates[0].tick == 101 && census.moveRates[1].tick == 103
       && census.moveRates[2].tick == 104 && census.moveExcluded == 1
-      && report.teleportCandidates == 1 && report.teleports == 1 && reviewFiltered
-      && std::any_of(report.anomalies.begin(), report.anomalies.end(), [](const auto& row) {
+      && report.thresholds.sharpTurnDegPerTick == 180.0
+      && !report.thresholds.rapidFireEnabled
+      && report.teleportCandidates == 1 && report.teleports == 1
+      && report.anomalies.empty() && reviewFiltered
+      && std::any_of(report.hints.begin(), report.hints.end(), [](const auto& row) {
         return row.kind == MotionAnomalyKind::Teleport && row.entity == 1
             && row.startTick == 104 && row.endTick == 104;
       });
@@ -411,19 +416,35 @@ int runPlayerAuditReviewSelfTest() {
   audit.hits.push_back(hit);
   hit.serverTick = 212;
   audit.hits.push_back(hit);
+  // DET-1: RapidFire is disabled by default; OutOfBoundsPitch still qualifies on
+  // a single hit without needing >= 2 hits in the sliding window.
+  MotionDetectReport defaultReport;
+  addPlayerAuditFindings(defaultReport, audit, census, summary);
+  filterMotionReview(defaultReport);
+  const bool defaultSuppressedRapidFire = defaultReport.anomalies.size() == 1
+      && defaultReport.anomalies[0].kind == MotionAnomalyKind::OutOfBoundsPitch;
+
+  MotionDetectThresholds rfEnabled;
+  rfEnabled.rapidFireEnabled = true;
   MotionDetectReport report;
-  addPlayerAuditFindings(report, audit, census, summary);
+  report.thresholds = rfEnabled;
+  addPlayerAuditFindings(report, audit, census, summary, rfEnabled);
   filterMotionReview(report);
   audit.fuseTripped = true;
   MotionDetectReport fused;
-  addPlayerAuditFindings(fused, audit, census, summary);
+  fused.thresholds = rfEnabled;
+  addPlayerAuditFindings(fused, audit, census, summary, rfEnabled);
   filterMotionReview(fused);
-  const bool pass = census.outOfBoundsPitch.size() == 2 && report.anomalies.size() == 2
+  // Entity 1 OOB pitch (100..101) merges with RapidFire (105..111) into 1 moment
+  // (100..111 <= 132 tick gap), while entity 1 at tick 212 (userId 21 != 19) is
+  // filtered out because a single RapidFire hit for userId 21 fails >= 2 window.
+  const bool pass = defaultSuppressedRapidFire
+      && census.outOfBoundsPitch.size() == 2 && report.anomalies.size() == 1
       && census.outOfBoundsPitch[0].tick == 100 && census.outOfBoundsPitch[1].tick == 101
       && report.anomalies[0].kind == MotionAnomalyKind::OutOfBoundsPitch
-      && report.anomalies[0].startTick == 101 && report.anomalies[0].metric == 110.0
-      && report.anomalies[1].kind == MotionAnomalyKind::RapidFire
-      && report.anomalies[1].startTick == 111 && report.anomalies[1].metric == 9.0
+      && report.anomalies[0].startTick == 100 && report.anomalies[0].endTick == 111
+      && report.anomalies[0].metric == 110.0
+      && report.momentsMerged >= 2 && report.playersFilteredOut == 1
       && fused.anomalies.size() == 1 && fused.anomalies[0].kind == MotionAnomalyKind::OutOfBoundsPitch;
   std::cout << "PLAYER-AUDIT-REVIEW=" << (pass ? "PASS" : "FAIL")
             << " pitchSamples=" << census.outOfBoundsPitch.size() << " rows=" << report.anomalies.size()

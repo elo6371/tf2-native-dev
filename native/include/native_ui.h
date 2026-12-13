@@ -324,7 +324,8 @@ struct UiIntegritySummary {
   std::size_t tickBackwards = 0;  // DemoTickAuditReport::tickBackwards
   std::size_t clockJumps = 0;     // DemoTickAuditReport::clockJumps
   std::size_t clockSamples = 0;   // how many clock readings those jumps came from
-  std::size_t anomalyCount = 0;   // detector anomalies (stalls + teleports)
+  std::size_t stalls = 0;         // recording interrupt runs moved out of player anomalies
+  std::size_t anomalyCount = 0;   // qualified player anomalies
   std::size_t hintCount = 0;      // detector hints (sharp turns)
   std::size_t killCount = 0;      // MatchTimelineReport::killCount
   std::size_t roundCount = 0;     // MatchTimelineReport::rounds.size()
