@@ -4165,6 +4165,57 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if (GetCapture() == window) ReleaseCapture();
     return 0;
   }
+  auto activateSplitPaneAtClientPoint = [&](int clientX, int clientY, const char* source) {
+    if (!g_paneSplit || !g_renderer || g_workspaceSplitDrag || g_workspaceFreeDrag
+        || g_orbiting || g_fullscreenFreeCapture) {
+      return;
+    }
+    int resolved = -1;
+    if (!windowFullscreen() && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
+      RECT client{};
+      if (!GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0) return;
+      const auto layout = tf2::native::computeWorkspaceLayout(
+        static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
+        static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis,
+        g_d2dRuntime.workspacePlayerPanelWidth());
+      const float fx = static_cast<float>(clientX);
+      const float fy = static_cast<float>(clientY);
+      if (!layout.viewport.contains(fx, fy)) return;
+      if (g_renderer->paneLayout() == tf2::native::PaneLayout::Pip) {
+        const auto& pip = g_renderer->paneBoundary().panes[1];
+        const bool inPip = pip.width > 0 && pip.height > 0
+          && clientX >= static_cast<int>(pip.x)
+          && clientX < static_cast<int>(pip.x + pip.width)
+          && clientY >= static_cast<int>(pip.y)
+          && clientY < static_cast<int>(pip.y + pip.height);
+        resolved = inPip ? 1 : 0;
+      } else {
+        resolved = tf2::native::splitPaneAtViewportX(
+          fx, layout.viewport.x, layout.viewport.w, g_workspaceSplitFraction);
+      }
+    } else {
+      RECT client{};
+      if (!GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0) return;
+      if (clientX < 0 || clientX >= client.right || clientY < 0 || clientY >= client.bottom) return;
+      if (g_renderer->paneLayout() == tf2::native::PaneLayout::Pip) {
+        const auto& pip = g_renderer->paneBoundary().panes[1];
+        const bool inPip = pip.width > 0 && pip.height > 0
+          && clientX >= static_cast<int>(pip.x)
+          && clientX < static_cast<int>(pip.x + pip.width)
+          && clientY >= static_cast<int>(pip.y)
+          && clientY < static_cast<int>(pip.y + pip.height);
+        resolved = inPip ? 1 : 0;
+      } else {
+        resolved = tf2::native::paneForClientX(
+          clientX, static_cast<int>(client.right), tf2::native::kPaneMaxPanes);
+      }
+    }
+    if (resolved >= 0 && g_activePane != static_cast<std::uint32_t>(resolved)) {
+      g_activePane = static_cast<std::uint32_t>(resolved);
+      traceFmt("paneActivate: pane=%d x=%d y=%d active=%u source=%s",
+        resolved, clientX, clientY, g_activePane, source ? source : "-");
+    }
+  };
   if (!windowFullscreen() && g_paneSplit && g_renderer
       && g_renderer->paneLayout() == tf2::native::PaneLayout::Split
       && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace
@@ -4183,7 +4234,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             (x - layout.viewport.x) / layout.viewport.w, 0.2f, 0.8f);
           return 0;
         }
-        const float divider = std::floor(layout.viewport.x + layout.viewport.w * g_workspaceSplitFraction);
+        const float divider = tf2::native::splitPaneDividerX(
+          layout.viewport.x, layout.viewport.w, g_workspaceSplitFraction);
         if (layout.viewport.contains(x, y) && std::abs(x - divider) <= 6.0f * layout.scale) {
           SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
           if (message == WM_LBUTTONDOWN) {
@@ -4192,14 +4244,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
           }
           return 0;
         }
-        if (message == WM_LBUTTONDOWN && layout.viewport.contains(x, y)) {
-          g_activePane = x < divider ? 0u : 1u;
-          // §17.4: the press that selects a pane also arms that pane's free
-          // camera when the pane is in free-look; otherwise it is select-only,
-          // as before. Returning 0 keeps the press away from the pane-0 free
-          // drag that used to start here whichever pane was clicked.
-          (void)beginFreeCameraDrag(g_activePane);
-          return 0;
+        if (layout.viewport.contains(x, y)) {
+          // §17.4: hovering or clicking either pane selects it immediately so
+          // wheel, orbit, WASD, and left/right click match pane 0 behaviour;
+          // only consume WM_LBUTTONDOWN when free-camera drag actually starts.
+          const int hitPane = tf2::native::splitPaneAtViewportX(
+            x, layout.viewport.x, layout.viewport.w, g_workspaceSplitFraction);
+          if (hitPane >= 0) g_activePane = static_cast<std::uint32_t>(hitPane);
+          if (message == WM_LBUTTONDOWN && beginFreeCameraDrag(g_activePane)) {
+            return 0;
+          }
         }
       }
     }
@@ -4209,8 +4263,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       && (lParam & (1u << 30)) == 0u && hudActionForKey(wParam) == "ui.matchStats") {
     if (g_d2dRuntime.toggleMatchStats(window)) return 0;
   }
+  const auto activePaneCameraMode = [&]() {
+    return (g_paneSplit && g_activePane == 1u) ? g_pane1CameraMode.mode() : g_cameraMode.mode();
+  };
   if (windowFullscreen() && message == WM_LBUTTONDOWN && g_playback.enabled
-      && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook
+      && activePaneCameraMode() == tf2::native::CameraMode::FreeLook
       && beginFreeCameraDrag(g_paneSplit ? g_activePane : 0u)) return 0;
   const bool releaseFreeDrag = g_workspaceFreeDrag && message == WM_LBUTTONUP;
   if (!releaseFreeDrag && !windowFullscreen()
@@ -4394,27 +4451,18 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
       }
     }
-    // U4 step 3: a left press inside the client selects the pane it landed in.
-    // Only a split frame has anything to select, and only the PRESS selects -- a
-    // release must not steal the pane from a drag that started elsewhere.
-    if (message == WM_LBUTTONDOWN && g_paneSplit) {
-      RECT paneClient{};
-      GetClientRect(window, &paneClient);
-      const int paneWidth = static_cast<int>(paneClient.right - paneClient.left);
-      const int paneX = static_cast<int>(static_cast<short>(LOWORD(lParam)));
-      const int pane = tf2::native::paneForClientX(paneX, paneWidth, tf2::native::kPaneMaxPanes);
-      if (pane >= 0) {
-        g_activePane = static_cast<std::uint32_t>(pane);
-        traceFmt("paneActivate: pane=%d x=%d width=%d height=%ld active=%u source=mouse",
-          pane, paneX, paneWidth,
-          static_cast<long>(paneClient.bottom - paneClient.top), g_activePane);
-      }
-      return 0;
+    // U4 step 3: select whichever pane the press landed in before handling
+    // click-to-switch-player, without overwriting the workspace divider's
+    // active-pane decision above or swallowing First/ThirdPerson clicks.
+    if (message == WM_LBUTTONDOWN && g_paneSplit
+        && (windowFullscreen() || g_d2dRuntime.stage() != tf2::native::ShellStage::Workspace)) {
+      activateSplitPaneAtClientPoint(
+        static_cast<int>(static_cast<short>(LOWORD(lParam))),
+        static_cast<int>(static_cast<short>(HIWORD(lParam))), "mouse");
     }
     // I1: a left CLICK (press and release within kMouseClickSlopPixels and
     // kMouseClickMaxMs) watches the next player. Decided on the release, so a press
     // that turns into a drag -- or the map overview's future pen -- never switches.
-    // A split frame keeps the press for pane selection above and does not switch.
     if (message == WM_LBUTTONDOWN) {
       mouseClickBegin(0, lParam);
     } else if (mouseClickEnd(0, lParam)) {
@@ -4426,12 +4474,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     g_freeCameraDragPane = 0;
     g_orbiting = false;
     return 0;
-  case WM_RBUTTONDOWN:
+  case WM_RBUTTONDOWN: {
+    const int clickX = static_cast<int>(static_cast<short>(LOWORD(lParam)));
+    const int clickY = static_cast<int>(static_cast<short>(HIWORD(lParam)));
+    activateSplitPaneAtClientPoint(clickX, clickY, "mouse-right");
     g_orbiting = true;
-    g_lastMouse = POINT{static_cast<int>(static_cast<short>(LOWORD(lParam))), static_cast<int>(static_cast<short>(HIWORD(lParam)))};
+    g_lastMouse = POINT{clickX, clickY};
     SetCapture(window);
     mouseClickBegin(1, lParam);
     return 0;
+  }
   case WM_RBUTTONUP:
     g_orbiting = false;
     if (GetCapture() == window) ReleaseCapture();
@@ -4447,6 +4499,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     // falls through to the camera code below.
     if (!windowFullscreen()
         && g_d2dRuntime.handleMessage(window, message, wParam, lParam)) return 0;
+    activateSplitPaneAtClientPoint(
+      static_cast<int>(static_cast<short>(LOWORD(lParam))),
+      static_cast<int>(static_cast<short>(HIWORD(lParam))), "hover");
     if (g_workspaceFreeDrag) {
       const POINT current{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
       // §17.4: the drag turns the pose of the pane it started in. In a
@@ -4461,7 +4516,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       return 0;
     }
     if (windowFullscreen() && g_playback.enabled
-        && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
+        && activePaneCameraMode() == tf2::native::CameraMode::FreeLook) {
       tf2::native::main_internal::notifyUiShellFullscreenMouseMove(
         static_cast<int>(static_cast<short>(LOWORD(lParam))),
         static_cast<int>(static_cast<short>(HIWORD(lParam))));
@@ -4493,7 +4548,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       g_lastMouse = current;
     }
     return 0;
-  case WM_MOUSEWHEEL:
+  case WM_MOUSEWHEEL: {
+    POINT wheelPoint{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+    ScreenToClient(window, &wheelPoint);
+    activateSplitPaneAtClientPoint(wheelPoint.x, wheelPoint.y, "wheel");
     if (g_renderer) {
       const float wheelSteps = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / static_cast<float>(WHEEL_DELTA);
       // U4 step 3: the wheel zooms the selected pane, like the drag orbits it.
@@ -4504,6 +4562,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       }
     }
     return 0;
+  }
   case WM_DROPFILES: {
     if (g_nativeUi) {
       const HDROP drop = reinterpret_cast<HDROP>(wParam);

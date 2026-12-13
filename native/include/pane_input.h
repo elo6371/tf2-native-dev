@@ -22,6 +22,7 @@
 // for three, got three".
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -37,6 +38,20 @@ inline int paneForClientX(int x, int width, std::uint32_t paneCount) {
   if (panes == 1u) return 0;
   const int split = width / 2;
   return x < split ? 0 : 1;
+}
+
+/// Workspace split divider coordinate in client pixels, matching renderer viewport split.
+inline float splitPaneDividerX(float viewportLeft, float viewportWidth, float splitFraction) {
+  if (!(viewportWidth > 0.0f)) return viewportLeft;
+  const float clamped = std::clamp(splitFraction, 0.2f, 0.8f);
+  return std::floor(viewportLeft + viewportWidth * clamped);
+}
+
+/// Returns pane index (0 or 1) for a client-space X inside a split viewport, or -1 if outside.
+inline int splitPaneAtViewportX(float x, float viewportLeft, float viewportWidth, float splitFraction) {
+  if (!(viewportWidth > 0.0f)) return -1;
+  if (x < viewportLeft || x >= viewportLeft + viewportWidth) return -1;
+  return x < splitPaneDividerX(viewportLeft, viewportWidth, splitFraction) ? 0 : 1;
 }
 
 }  // namespace tf2::native

@@ -507,6 +507,17 @@ void checkPaneInput(Readings& readings) {
 
   readings.set("paneInputCases", cases);
   readings.set("paneInputNegatives", negatives);
+
+  check(splitPaneAtViewportX(100.0f, 50.0f, 680.0f, 0.5f) == 0,
+    "split viewport: left of divider selects pane 0");
+  check(splitPaneAtViewportX(390.0f, 50.0f, 680.0f, 0.5f) == 1,
+    "split viewport: on/right of divider selects pane 1");
+  check(splitPaneAtViewportX(49.0f, 50.0f, 680.0f, 0.5f) == -1,
+    "split viewport: outside left edge selects nothing");
+  check(splitPaneAtViewportX(730.0f, 50.0f, 680.0f, 0.5f) == -1,
+    "split viewport: at right edge selects nothing");
+  check(splitPaneAtViewportX(300.0f, 0.0f, 1000.0f, 0.25f) == 1,
+    "split viewport: custom fraction shifts divider to 250");
 }
 
 // I3b (design section 9.1): the result list the analysis screen draws, the click
