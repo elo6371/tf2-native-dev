@@ -1206,14 +1206,28 @@ struct HudLiveName {
 // two-space separator used in the HUD trace. The trace also carries the raw bytes.
 constexpr std::size_t kHudLiveMaxNameChars = 24;
 
-// TF2 sends KOTH through the control-point game type with a separate flag.
+// TF2 sends KOTH through the control-point game type with a separate flag
+// (or via m_hRedKothTimer/m_hBlueKothTimer EHandles on CTFGameRulesProxy).
 const char* hudGameMode(const std::vector<tf2::native::EntityState>& states,
     const tf2::native::DemoNetworkSummary& summary, const std::string& mapName) {
+  for (const auto& state : states) {
+    const auto* schema = hudLiveSchemaName(summary, state.classId);
+    if (!schema || *schema != "CTeamTrainWatcher") continue;
+    std::int32_t disabled = 0;
+    if (!hudLiveInt(state, "m_bDisabled", disabled) || disabled == 0) return "Payload";
+  }
   for (const auto& state : states) {
     const auto* schema = hudLiveSchemaName(summary, state.classId);
     if (!schema || *schema != "CTFGameRulesProxy") continue;
     std::int32_t koth = 0;
     if (hudLiveInt(state, "m_bPlayingKoth", koth) && koth != 0) return "KOTH";
+    std::int32_t kothTimer = 0;
+    const auto validHandle = [&](const char* propName) {
+      if (!hudLiveInt(state, propName, kothTimer)) return false;
+      const std::int32_t idx = kothTimer & 2047;
+      return idx > 0 && idx != 2047 && static_cast<std::size_t>(idx) < states.size();
+    };
+    if (validHandle("m_hRedKothTimer") || validHandle("m_hBlueKothTimer")) return "KOTH";
     std::int32_t type = 0;
     if (!hudLiveInt(state, "m_nGameType", type)) continue;
     switch (type) {
@@ -1235,6 +1249,63 @@ const char* hudGameMode(const std::vector<tf2::native::EntityState>& states,
   if (map.rfind("ctf_", 0) == 0) return "CTF";
   if (map.rfind("arena_", 0) == 0) return "Arena";
   return "";
+}
+
+std::string hudShortModeBadge(std::string_view mode, std::size_t cpCount) {
+  if (mode == "KOTH") return "KOTH";
+  if (mode == "Payload") return "PAYLOAD";
+  if (mode == "Control Points") {
+    if (cpCount >= 2 && cpCount <= 8) return std::to_string(cpCount) + "CP";
+    return "CP";
+  }
+  return std::string(mode);
+}
+
+std::vector<tf2::native::UiShellPayloadCart> hudReadPayloadCarts(
+    const std::vector<tf2::native::EntityState>& states,
+    const tf2::native::DemoNetworkSummary& summary,
+    std::int32_t serverTick, double tickRate) {
+  const auto watchers = tf2::native::readPayloadWatchers(states, summary, serverTick, tickRate);
+  std::vector<tf2::native::UiShellPayloadCart> carts;
+  if (watchers.empty()) return carts;
+  std::vector<tf2::native::UiShellPayloadCheckpoint> checkpoints;
+  for (const auto& entity : states) {
+    std::int32_t count = 0;
+    if (!hudLiveInt(entity, "m_iNumControlPoints", count) || count < 1 || count > 8) continue;
+    for (int i = 0; i < count; ++i) {
+      const std::string suffix = ".00" + std::to_string(i);
+      const auto* dist = hudLiveFind(entity, ("m_flPathDistance" + suffix).c_str());
+      if (!dist || dist->type != tf2::native::SendPropType::Float || !std::isfinite(dist->x)) {
+        continue;
+      }
+      tf2::native::UiShellPayloadCheckpoint cp;
+      cp.pathDistance = std::clamp(dist->x, 0.0f, 1.0f);
+      hudLiveInt(entity, ("m_iOwner" + suffix).c_str(), cp.ownerTeam);
+      std::int32_t blocked = 0;
+      if (hudLiveInt(entity, ("m_bBlocked" + suffix).c_str(), blocked)) cp.blocked = blocked != 0;
+      checkpoints.push_back(cp);
+    }
+    break;
+  }
+  for (const auto& watcher : watchers) {
+    tf2::native::UiShellPayloadCart cart;
+    cart.valid = watcher.valid;
+    cart.team = watcher.team;
+    cart.progress = watcher.progress;
+    cart.speedLevel = watcher.speedLevel;
+    cart.numCappers = watcher.numCappers;
+    cart.recedeSeconds = watcher.recedeSeconds;
+    cart.blocked = (watcher.numCappers > 0 && watcher.speedLevel == 0);
+    cart.checkpoints = checkpoints;
+    for (const auto& cp : checkpoints) {
+      if (cp.ownerTeam != cart.team && cp.blocked) {
+        cart.blocked = true;
+        break;
+      }
+    }
+    carts.push_back(std::move(cart));
+  }
+  return carts;
 }
 
 std::vector<tf2::native::UiShellControlPoint> hudReadControlPoints(
@@ -2683,6 +2754,9 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     ? hudGameMode(states, summary, mapName) : "";
   const auto controlPoints = (shellFs || g_hudBroadcast)
     ? hudReadControlPoints(states, mapName, mode) : std::vector<tf2::native::UiShellControlPoint>{};
+  const auto payloadCarts = ((shellFs || g_hudBroadcast) && mode == "Payload")
+    ? hudReadPayloadCarts(states, summary, serverTick, playback.tickRate)
+    : std::vector<tf2::native::UiShellPayloadCart>{};
   tf2::native::BroadcastHudDraw broadcast;
   g_workspaceBroadcastPrimitives.clear();
   if ((g_hudBroadcast || shellFs) && !overviewOpen) {
@@ -2698,6 +2772,19 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     }
     broadcastInput.mapName = mapName;
     if (!mode.empty()) broadcastInput.modeHint = mapName + " | " + std::string(mode);
+    broadcastInput.modeLabel = shellFs ? hudShortModeBadge(mode, controlPoints.size()) : std::string{};
+    if (shellFs) {
+      broadcastInput.observedEntity = name.entity >= 1
+        ? static_cast<std::int32_t>(name.entity) : -1;
+      broadcastInput.observedNameKnown = name.known && !nameFallback;
+      broadcastInput.observedName = broadcastInput.observedNameKnown ? name.display : std::string{};
+      broadcastInput.observedClipKnown = target.clipKnown;
+      broadcastInput.observedClip = target.clip;
+      broadcastInput.observedReserveKnown = target.reserveAmmoKnown;
+      broadcastInput.observedReserve = target.reserveAmmo;
+      broadcastInput.observedClassLabel = target.classKnown
+        ? hudLiveClassName(target.playerClass) : std::string{};
+    }
     broadcastInput.live.roundTimerKnown = reading.roundTimerKnown;
     broadcastInput.live.roundTimerSeconds = reading.roundTimerSeconds;
     broadcastInput.live.roundTimerPaused = reading.roundTimerPaused;
@@ -2755,8 +2842,13 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     broadcast = tf2::native::broadcastHudCompose(broadcastInput);
     if (workspaceBroadcast) {
       std::vector<tf2::native::UiShellOverlayShape> shapes;
-      tf2::native::appendUiShellControlPoints(shapes, controlPoints, broadcastInput.clientWidth,
-        broadcastInput.clientHeight, static_cast<float>(broadcastInput.clientHeight));
+      if (!payloadCarts.empty()) {
+        tf2::native::appendUiShellPayloadTrack(shapes, payloadCarts, broadcastInput.clientWidth,
+          broadcastInput.clientHeight, static_cast<float>(broadcastInput.clientHeight));
+      } else {
+        tf2::native::appendUiShellControlPoints(shapes, controlPoints, broadcastInput.clientWidth,
+          broadcastInput.clientHeight, static_cast<float>(broadcastInput.clientHeight));
+      }
       appendUiShellShapes(shapes, broadcast.primitives);
       g_workspaceBroadcastPrimitives = broadcast.primitives;
       for (auto& primitive : g_workspaceBroadcastPrimitives) {
@@ -2948,6 +3040,17 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     fsIn.roundClockKnown = reading.roundTimerKnown;
     fsIn.roundClockSeconds = reading.roundTimerSeconds;
     fsIn.roundTimerPaused = reading.roundTimerPaused;
+    fsIn.gameMode = std::string(mode);
+    if (mode == "KOTH") {
+      const auto koth = tf2::native::readKothClocks(states, summary, serverTick, playback.tickRate);
+      fsIn.redKothClockKnown = koth.red.known;
+      fsIn.redKothClockSeconds = koth.red.seconds;
+      fsIn.redKothClockPaused = koth.red.paused;
+      fsIn.bluKothClockKnown = koth.blu.known;
+      fsIn.bluKothClockSeconds = koth.blu.seconds;
+      fsIn.bluKothClockPaused = koth.blu.paused;
+    }
+    fsIn.payloadCarts = payloadCarts;
     for (const auto& entity : states) {
       std::int32_t awaiting = 0;
       if (hudLiveInt(entity, "m_bAwaitingReadyRestart", awaiting) && awaiting != 0) {
@@ -2957,7 +3060,22 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       }
     }
     fsIn.controlPoints = controlPoints;
-    key += "\nobjectives:";
+    key += "\nobjectives:" + fsIn.gameMode;
+    if (fsIn.redKothClockKnown) {
+      key += ":rk" + std::to_string(static_cast<int>(std::floor(fsIn.redKothClockSeconds)))
+        + (fsIn.redKothClockPaused ? "p" : "r");
+    }
+    if (fsIn.bluKothClockKnown) {
+      key += ":bk" + std::to_string(static_cast<int>(std::floor(fsIn.bluKothClockSeconds)))
+        + (fsIn.bluKothClockPaused ? "p" : "r");
+    }
+    for (const auto& cart : fsIn.payloadCarts) {
+      key += ":pl" + std::to_string(cart.team) + ':'
+        + std::to_string(static_cast<int>(std::lround(cart.progress * 1000.0f))) + ':'
+        + std::to_string(cart.speedLevel) + ':' + std::to_string(cart.numCappers) + ':'
+        + std::to_string(static_cast<int>(std::ceil(cart.recedeSeconds))) + ':'
+        + (cart.blocked ? "B" : "0");
+    }
     if (fsIn.bluReady) key += *fsIn.bluReady ? '1' : '0';
     key += ':';
     if (fsIn.redReady) key += *fsIn.redReady ? '1' : '0';
@@ -2986,7 +3104,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     const RECT& viewport = g_hudCrosshairViewport.right > g_hudCrosshairViewport.left
       ? g_hudCrosshairViewport : fullscreenViewport;
     const std::string observedName = name.known && !nameFallback ? name.display : std::string{};
-    if (!overviewOpen) {
+    if (!overviewOpen && !(broadcast.active && broadcast.visible)) {
       tf2::native::appendUiShellFullscreenVitals(fsOverlay.shapes, fsOverlay.barLayout,
         target, observedName, playerDetails);
       key += "\nfullscreen-vitals:" + hudVitalsLine(target, '-') + '\n'

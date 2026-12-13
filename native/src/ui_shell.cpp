@@ -1454,6 +1454,75 @@ void appendUiShellControlPoints(std::vector<UiShellOverlayShape>& shapes,
   }
 }
 
+void appendUiShellPayloadTrack(std::vector<UiShellOverlayShape>& shapes,
+    const std::vector<UiShellPayloadCart>& carts, int width, int height, float bottom) {
+  if (carts.empty()) return;
+  const double scale = std::clamp(static_cast<double>(height) / 1080.0, 0.6667, 1.0);
+  const float fs = static_cast<float>(scale);
+  const float trackW = std::round(380.0f * fs);
+  const float trackH = std::round(12.0f * fs);
+  const float rowH = std::round(36.0f * fs);
+  const float gap = std::round(6.0f * fs);
+  const float margin = static_cast<float>(std::lround(14.0 * scale));
+  const float startX = (static_cast<float>(width) - trackW) * 0.5f;
+  const float totalH = static_cast<float>(carts.size()) * rowH
+    + static_cast<float>(carts.size() - 1) * gap;
+  float y = bottom - totalH - margin * 0.5f;
+  for (const auto& cart : carts) {
+    if (!cart.valid) continue;
+    float tr = 0.25f, tg = 0.56f, tb = 0.85f;
+    teamRgb(cart.team == 2 ? 2 : 3, tr, tg, tb);
+    const float railY = y + rowH - trackH - 4.0f * fs;
+    pushOverlayRect(shapes, startX - 6.0f * fs, y, trackW + 12.0f * fs, rowH,
+      0.06f, 0.06f, 0.08f, 0.72f);
+    pushOverlayRect(shapes, startX, railY, trackW, trackH, 0.14f, 0.15f, 0.18f, 0.92f);
+    const float clamped = std::clamp(cart.progress, 0.0f, 1.0f);
+    pushOverlayRect(shapes, startX, railY, trackW * clamped, trackH, tr, tg, tb, 0.88f);
+    for (const auto& cp : cart.checkpoints) {
+      const float cpDist = std::clamp(cp.pathDistance, 0.0f, 1.0f);
+      const float cpX = startX + trackW * cpDist;
+      const float cpSize = trackH + 4.0f * fs;
+      float cr = 0.65f, cg = 0.65f, cb = 0.68f;
+      if (cp.ownerTeam == 2 || cp.ownerTeam == 3) teamRgb(cp.ownerTeam, cr, cg, cb);
+      pushOverlayRect(shapes, cpX - cpSize * 0.5f, railY - 2.0f * fs, cpSize, cpSize,
+        0.0f, 0.0f, 0.0f, 0.85f);
+      pushOverlayRect(shapes, cpX - cpSize * 0.5f + 1.5f, railY - 0.5f * fs,
+        cpSize - 3.0f, cpSize - 3.0f, cr, cg, cb, 0.96f);
+    }
+    const float cartSize = std::round(18.0f * fs);
+    const float cartX = startX + trackW * clamped - cartSize * 0.5f;
+    const float cartY = railY + (trackH - cartSize) * 0.5f;
+    pushOverlayRect(shapes, cartX - 1.0f, cartY - 1.0f, cartSize + 2.0f, cartSize + 2.0f,
+      1.0f, 1.0f, 1.0f, 0.92f);
+    pushOverlayRect(shapes, cartX, cartY, cartSize, cartSize, tr, tg, tb, 1.0f);
+
+    std::string status;
+    float sr = 0.95f, sg = 0.94f, sb = 0.90f;
+    if (cart.blocked || (cart.numCappers > 0 && cart.speedLevel == 0)) {
+      status = "BLOCKED";
+      sr = 1.0f; sg = 0.42f; sb = 0.36f;
+    } else if (cart.speedLevel > 0) {
+      status = ">> x" + std::to_string((std::max)(1, cart.speedLevel));
+      sr = 0.96f; sg = 0.90f; sb = 0.54f;
+    } else if (cart.speedLevel < 0) {
+      status = "<<";
+      sr = 0.96f; sg = 0.62f; sb = 0.30f;
+    } else if (cart.recedeSeconds > 0.1) {
+      status = "<< " + std::to_string(static_cast<int>(std::ceil(cart.recedeSeconds))) + "s";
+      sr = 0.92f; sg = 0.72f; sb = 0.38f;
+    } else {
+      char pct[16]{};
+      std::snprintf(pct, sizeof(pct), "%d%%", static_cast<int>(std::lround(clamped * 100.0f)));
+      status = pct;
+      sr = 0.78f; sg = 0.82f; sb = 0.88f;
+    }
+    pushOverlayText(shapes, startX + trackW * 0.5f, y + 2.0f * fs, 13.0f * fs,
+      status, sr, sg, sb, 1.0f, UiShellOverlayAlign::Center, trackW,
+      UiShellOverlayFont::UiBold);
+    y += rowH + gap;
+  }
+}
+
 UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     const UiShellFullscreenOverlayInput& input) {
   UiShellFullscreenOverlayDraw draw;
@@ -1546,9 +1615,44 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     }
   }
 
-  const float objectiveBottom = static_cast<float>(138.0 * scale);
-  appendUiShellControlPoints(draw.shapes, input.controlPoints, input.clientW, input.clientH,
-    objectiveBottom);
+  // Dual KOTH team countdown clocks placed cleanly under the top scoreboard wings.
+  if (input.broadcastActive && (input.redKothClockKnown || input.bluKothClockKnown)) {
+    const float fs = static_cast<float>(scale);
+    const float kothY = 64.0f * fs;
+    const float pillW = 86.0f * fs;
+    const float pillH = 26.0f * fs;
+    const float centerGap = 148.0f * fs;
+    const auto drawKothPill = [&](int team, float cx, bool known, double seconds, bool paused) {
+      if (!known) return;
+      float r = 0.3f, g = 0.3f, b = 0.35f;
+      teamRgb(team, r, g, b);
+      const float px = cx - pillW * 0.5f;
+      pushOverlayRect(draw.shapes, px, kothY, pillW, pillH,
+        paused ? 0.08f : r * 0.45f, paused ? 0.09f : g * 0.45f, paused ? 0.11f : b * 0.45f,
+        paused ? 0.78f : 0.92f);
+      pushOverlayRect(draw.shapes, px, kothY, pillW, 2.0f * fs, r, g, b, paused ? 0.45f : 1.0f);
+      const float fontPx = 15.0f * fs;
+      pushOverlayText(draw.shapes, cx, kothY + (pillH - fontPx) * 0.5f, fontPx,
+        formatTimeMmSs(seconds), paused ? 0.65f : 0.96f, paused ? 0.68f : 0.96f,
+        paused ? 0.72f : 0.97f, 1.0f, UiShellOverlayAlign::Center, pillW - 8.0f * fs,
+        UiShellOverlayFont::UiBold);
+    };
+    drawKothPill(2, static_cast<float>(input.clientW) * 0.5f - centerGap,
+      input.redKothClockKnown, input.redKothClockSeconds, input.redKothClockPaused);
+    drawKothPill(3, static_cast<float>(input.clientW) * 0.5f + centerGap,
+      input.bluKothClockKnown, input.bluKothClockSeconds, input.bluKothClockPaused);
+  }
+
+  const float objectiveBottom = input.broadcastActive
+    ? static_cast<float>(input.clientH) - 10.0f * static_cast<float>(scale)
+    : static_cast<float>(138.0 * scale);
+  if (!input.payloadCarts.empty()) {
+    appendUiShellPayloadTrack(draw.shapes, input.payloadCarts, input.clientW, input.clientH,
+      objectiveBottom);
+  } else {
+    appendUiShellControlPoints(draw.shapes, input.controlPoints, input.clientW, input.clientH,
+      objectiveBottom);
+  }
 
   if (draw.barLayout.valid) {
     const auto& bar = draw.barLayout;

@@ -261,8 +261,12 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
     pushText(draw.primitives, barX + barW * 0.625f, cellY, scoreSize, bluScore,
       kTextColour, HudTextAlign::Center, barW * 0.075f, HudTextFont::UiBold);
     const bool roundKnown = input.roundNumber > 0;
-    pushText(draw.primitives, barX + barW * 0.5f, roundKnown ? barY + 2.0f : cellY,
-      scoreSize, clockText(input.live), input.live.roundTimerPaused ? kMutedColour : kTextColour,
+    const bool kothCenterBadge = !input.live.roundTimerKnown && input.modeLabel == "KOTH";
+    const std::string centerText = kothCenterBadge ? std::string("KOTH") : clockText(input.live);
+    const float centerSize = kothCenterBadge ? labelSize : scoreSize;
+    pushText(draw.primitives, barX + barW * 0.5f,
+      roundKnown ? (kothCenterBadge ? barY + 6.0f : barY + 2.0f) : cellY,
+      centerSize, centerText, input.live.roundTimerPaused ? kMutedColour : kTextColour,
       HudTextAlign::Center, barW * 0.16f, HudTextFont::UiBold);
     if (roundKnown) {
       pushText(draw.primitives, barX + barW * 0.5f, barY + barH * 0.62f,
@@ -300,8 +304,7 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
   }
   }
 
-  // The hint line under the bar: what is being watched. Not a reading from disk --
-  // the caller passes the demo's own map name and, when it has one, the mode.
+  // The hint line under the bar (windowed broadcast) or compact mode badge (fullscreen).
   {
     const std::string hint = input.fullscreenLayout ? std::string{}
       : input.modeHint.empty() ? input.mapName : input.modeHint;
@@ -314,6 +317,17 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
       pushText(draw.primitives, barX + barW * 0.5f,
         static_cast<float>(draw.hintY) + (static_cast<float>(draw.hintH) - hintSize) * 0.5f,
         hintSize, hint, kMutedColour, HudTextAlign::Center, static_cast<float>(draw.hintW));
+    } else if (input.fullscreenLayout && !input.modeLabel.empty()
+        && !(!input.live.roundTimerKnown && input.modeLabel == "KOTH")) {
+      const float badgeW = static_cast<float>(std::lround(88.0 * s));
+      const float badgeH = static_cast<float>(std::lround(18.0 * s));
+      const float badgeX = barX + (barW - badgeW) * 0.5f;
+      const float badgeY = barY + barH + static_cast<float>(std::lround(2.0 * s));
+      const float badgeFont = static_cast<float>(std::lround(11.0 * s));
+      pushRect(draw.primitives, badgeX, badgeY, badgeW, badgeH, kPanelColour);
+      pushText(draw.primitives, barX + barW * 0.5f, badgeY + (badgeH - badgeFont) * 0.5f,
+        badgeFont, input.modeLabel, kTextColour, HudTextAlign::Center, badgeW - 6.0f,
+        HudTextFont::UiBold);
     }
   }
 
@@ -543,13 +557,17 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
   draw.bluRows = bluCount;
   draw.redRows = redCount;
 
-  // ---- the followed player's box, bottom centre. It is the one piece of the
-  // overlay that names a player on screen: the relay's answer, not a guess.
+  // ---- the followed player's box. Fullscreen layout places it bottom-right
+  // alongside ammo/HP/uber (clear of bottom-center objectives); windowed
+  // broadcast keeps the legacy bottom-centre placement.
   if (input.observedEntity >= 1) {
-    draw.observedW = static_cast<int>(std::lround(260.0 * s));
-    draw.observedH = static_cast<int>(std::lround(56.0 * s));
-    draw.observedX = (clientW - draw.observedW) / 2;
-    draw.observedY = clientH - draw.observedH - static_cast<int>(std::lround(96.0 * s));
+    draw.observedW = static_cast<int>(std::lround((input.fullscreenLayout ? 280.0 : 260.0) * s));
+    draw.observedH = static_cast<int>(std::lround((input.fullscreenLayout ? 68.0 : 56.0) * s));
+    draw.observedX = input.fullscreenLayout
+      ? (clientW - static_cast<int>(std::lround(kSideMargin * s)) - draw.observedW)
+      : (clientW - draw.observedW) / 2;
+    draw.observedY = clientH - draw.observedH
+      - static_cast<int>(std::lround((input.fullscreenLayout ? 52.0 : 96.0) * s));
     const OverviewPlayer* observed = nullptr;
     for (const OverviewPlayer& player : input.players) {
       if (player.entity == input.observedEntity) {
@@ -571,16 +589,28 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
     pushText(draw.primitives, ox + 12.0f * static_cast<float>(s),
       oy + 8.0f * static_cast<float>(s), boxName, label,
       observed != nullptr && !observed->alive ? kDeadColour : kTextColour, HudTextAlign::Left,
-      ow - 24.0f * static_cast<float>(s), HudTextFont::UiBold);
+      ow - 72.0f * static_cast<float>(s), HudTextFont::UiBold);
     if (observed != nullptr) {
       const float healthSize = static_cast<float>(std::lround(20.0 * s));
       const std::string health = observed->healthKnown ? std::to_string(observed->health) : "?";
+      const bool obsOver = observed->healthKnown && observed->maxHealth > 0
+        && observed->health > observed->maxHealth;
+      const bool obsLow = observed->healthKnown && observed->maxHealth > 0
+        && observed->health * 2 < observed->maxHealth;
       pushText(draw.primitives, ox + 12.0f * static_cast<float>(s),
         oy + 32.0f * static_cast<float>(s), healthSize, health,
-        (observed->healthKnown && observed->maxHealth > 0
-          && observed->health * 2 < observed->maxHealth)
-          ? kHealthLowColour : kTextColour, HudTextAlign::Left,
-        60.0f * static_cast<float>(s), HudTextFont::UiBold);
+        obsOver ? kHealthOverColour : (obsLow ? kHealthLowColour : kTextColour),
+        HudTextAlign::Left, 64.0f * static_cast<float>(s), HudTextFont::UiBold);
+      const bool hasClip = input.observedClipKnown && input.observedClip >= 0;
+      const bool hasRes = input.observedReserveKnown && input.observedReserve >= 0;
+      if (input.fullscreenLayout && (hasClip || hasRes)) {
+        const std::string ammo = hasClip && hasRes
+          ? (std::to_string(input.observedClip) + " / " + std::to_string(input.observedReserve))
+          : hasClip ? std::to_string(input.observedClip) : std::to_string(input.observedReserve);
+        pushText(draw.primitives, ox + 90.0f * static_cast<float>(s),
+          oy + 34.0f * static_cast<float>(s), smallSize, ammo,
+          kMutedColour, HudTextAlign::Left, 88.0f * static_cast<float>(s), HudTextFont::UiBold);
+      }
       // The observed player's own Medic Gun charge, when he is a medic: the same
       // number the roster row carries, on the box a director watches.
       if (observed->cls == 5) {
@@ -596,14 +626,33 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
           }
           pushText(draw.primitives, ox + ow - 12.0f * static_cast<float>(s),
             oy + 34.0f * static_cast<float>(s), smallSize, buffer,
-            gun->chargeRelease ? kChargeActiveColour : kChargeColour, HudTextAlign::Right,
-            120.0f * static_cast<float>(s));
+            gun->chargeRelease ? kChargeActiveColour
+              : (gun->chargeLevel >= 1.0 ? kChargeReadyColour : kChargeColour),
+            HudTextAlign::Right, 110.0f * static_cast<float>(s), HudTextFont::UiBold);
+          if (input.fullscreenLayout) {
+            const float barW2 = ow - 24.0f * static_cast<float>(s);
+            const float barY2 = oy + oh - 7.0f * static_cast<float>(s);
+            const float barH2 = std::max(2.0f, static_cast<float>(3.0 * s));
+            const float frac = gun->chargeRelease
+              ? clampf(gun->uberSeconds / 8.0, 0.0, 1.0)
+              : clampf(gun->chargeLevel, 0.0, 1.0);
+            pushRect(draw.primitives, ox + 12.0f * static_cast<float>(s), barY2, barW2, barH2,
+              kBarTrackColour);
+            pushRect(draw.primitives, ox + 12.0f * static_cast<float>(s), barY2,
+              barW2 * frac, barH2,
+              gun->chargeRelease ? kChargeActiveColour
+                : (gun->chargeLevel >= 1.0 ? kChargeReadyColour : kChargeColour));
+          }
         }
       }
       if (observed->team == 2 || observed->team == 3) {
+        std::string tag = teamName(observed->team);
+        if (input.fullscreenLayout && !input.observedClassLabel.empty()) {
+          tag += " · " + input.observedClassLabel;
+        }
         pushText(draw.primitives, ox + ow - 12.0f * static_cast<float>(s),
-          oy + 10.0f * static_cast<float>(s), smallSize, teamName(observed->team),
-          kMutedColour, HudTextAlign::Right, 40.0f * static_cast<float>(s));
+          oy + 10.0f * static_cast<float>(s), smallSize, tag,
+          kMutedColour, HudTextAlign::Right, 120.0f * static_cast<float>(s));
       }
     }
     ++draw.observedDrawn;
@@ -620,13 +669,18 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
       ++draw.rectPrimitives;
     }
   }
-  char head[192];
-  std::snprintf(head, sizeof(head), "b:%dx%d:%.3f:%d,%d,%d,%d:%d,%d:%d,%d:%d,%d:%d",
+  char head[256];
+  std::snprintf(head, sizeof(head), "b:%dx%d:%.3f:%d,%d,%d,%d:%d,%d:%d,%d:%d,%d:%d:%d:%d:%d:%d:%s",
     clientW, clientH, s, draw.barX, draw.barY, draw.barW, draw.barH,
     input.live.redKnown ? input.live.red : -1, input.live.bluKnown ? input.live.blu : -1,
     input.live.roundTimerKnown ? static_cast<int>(std::lround(input.live.roundTimerSeconds)) : -1,
     input.live.roundTimerPaused ? 1 : 0, draw.rowsDrawn, draw.rowsClipped,
-    input.observedEntity);
+    input.observedEntity,
+    input.observedClipKnown ? input.observedClip : -1,
+    input.observedReserveKnown ? input.observedReserve : -1,
+    input.fullscreenLayout ? 1 : 0,
+    input.roundNumber,
+    input.fullscreenLayout ? input.modeLabel.c_str() : "");
   draw.signature = head;
   for (const BroadcastHudRow& row : draw.rows) {
     if (!row.placed) continue;

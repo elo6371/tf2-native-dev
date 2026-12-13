@@ -294,6 +294,23 @@ struct UiShellControlPoint {
   float progress = 0.0f;
 };
 
+struct UiShellPayloadCheckpoint {
+  float pathDistance = 0.0f;
+  int ownerTeam = 0;
+  bool blocked = false;
+};
+
+struct UiShellPayloadCart {
+  bool valid = false;
+  int team = 3;  // 3 BLU, 2 RED
+  float progress = 0.0f;
+  int speedLevel = 0;
+  int numCappers = 0;
+  double recedeSeconds = 0.0;
+  bool blocked = false;
+  std::vector<UiShellPayloadCheckpoint> checkpoints;
+};
+
 struct UiShellFullscreenOverlayInput {
   int clientW = 1280;
   int clientH = 720;
@@ -315,9 +332,17 @@ struct UiShellFullscreenOverlayInput {
   bool roundClockKnown = false;
   double roundClockSeconds = 0.0;
   bool roundTimerPaused = false;
+  std::string gameMode;
+  bool redKothClockKnown = false;
+  double redKothClockSeconds = 0.0;
+  bool redKothClockPaused = false;
+  bool bluKothClockKnown = false;
+  double bluKothClockSeconds = 0.0;
+  bool bluKothClockPaused = false;
   std::optional<bool> redReady;
   std::optional<bool> bluReady;
   std::vector<UiShellControlPoint> controlPoints;
+  std::vector<UiShellPayloadCart> payloadCarts;
   const MatchTimelineReport* timeline = nullptr;
   const UiShellTimelineMarkerTable* markers = nullptr;
   std::string killCountLabel;
@@ -355,6 +380,9 @@ void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
 
 void appendUiShellControlPoints(std::vector<UiShellOverlayShape>& shapes,
     const std::vector<UiShellControlPoint>& points, int width, int height, float bottom);
+
+void appendUiShellPayloadTrack(std::vector<UiShellOverlayShape>& shapes,
+    const std::vector<UiShellPayloadCart>& carts, int width, int height, float bottom);
 
 UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     const UiShellFullscreenOverlayInput& input);

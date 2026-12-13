@@ -80,6 +80,12 @@ struct BroadcastHudInput {
   std::int32_t observedEntity = -1;
   std::string observedName;
   bool observedNameKnown = false;
+  bool observedClipKnown = false;
+  std::int32_t observedClip = 0;
+  bool observedReserveKnown = false;
+  std::int32_t observedReserve = 0;
+  std::string observedClassLabel;
+  std::string modeLabel;                // fullscreen scoreboard badge, e.g. "5CP" / "KOTH" / "PAYLOAD"
   std::int32_t serverTick = 0;          // the clock death countdowns are measured on
   double tickRate = 66.6666667;
   bool fullscreenLayout = false;

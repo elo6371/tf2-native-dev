@@ -1,4 +1,5 @@
 #include "demo_header.h"
+#include "playback_hud.h"
 
 #include <cmath>
 #include <cstring>
@@ -225,6 +226,72 @@ bool checkHistoryCoverage(std::int32_t& worstGap, std::int32_t& slotFloor) {
   return budgetSpent && bounded && reportsAge;
 }
 
+bool checkKothAndPayload() {
+  tf2::native::DemoNetworkSummary summary;
+  summary.serverClassSchemas.push_back({1, "CTFGameRulesProxy", {}});
+  summary.serverClassSchemas.push_back({2, "CTeamRoundTimer", {}});
+  summary.serverClassSchemas.push_back({3, "CTeamTrainWatcher", {}});
+
+  const auto setInt = [](tf2::native::EntityState& s, const char* k, std::int32_t v) {
+    tf2::native::EntityPropertyValue prop;
+    prop.type = tf2::native::SendPropType::Int;
+    prop.intValue = v;
+    s.properties[k] = prop;
+  };
+  const auto setFloat = [](tf2::native::EntityState& s, const char* k, float v) {
+    tf2::native::EntityPropertyValue prop;
+    prop.type = tf2::native::SendPropType::Float;
+    prop.x = v;
+    s.properties[k] = prop;
+  };
+
+  std::vector<tf2::native::EntityState> states(12);
+  states[2].classId = 1;  // CTFGameRulesProxy
+  setInt(states[2], "m_hRedKothTimer", (5u << 11) | 4u);   // slot 4
+  setInt(states[2], "m_hBlueKothTimer", (9u << 11) | 5u);  // slot 5
+
+  states[4].classId = 2;  // RED timer (paused at 180s)
+  setInt(states[4], "m_bTimerPaused", 1);
+  setFloat(states[4], "m_flTimeRemaining", 180.0f);
+
+  states[5].classId = 2;  // BLU timer (running, ends at 200.0s; current tick 6600/66 = 100s -> 100s left)
+  setInt(states[5], "m_bTimerPaused", 0);
+  setFloat(states[5], "m_flTimerEndTime", 200.0f);
+
+  const auto koth = tf2::native::readKothClocks(states, summary, 6600, 66.0);
+  if (!koth.red.known || !koth.red.paused || !near(static_cast<float>(koth.red.seconds), 180.0f)) return false;
+  if (!koth.blu.known || koth.blu.paused || !near(static_cast<float>(koth.blu.seconds), 100.0f)) return false;
+
+  // Null EHandle (slot 2047) returns unknown cleanly.
+  setInt(states[2], "m_hRedKothTimer", 2097151);
+  const auto kothPartial = tf2::native::readKothClocks(states, summary, 6600, 66.0);
+  if (kothPartial.red.known || !kothPartial.blu.known) return false;
+
+  states[8].classId = 3;  // CTeamTrainWatcher pushing
+  setInt(states[8], "m_iTeamNum", 3);
+  setFloat(states[8], "m_flTotalProgress", 0.45f);
+  setInt(states[8], "m_iTrainSpeedLevel", 2);
+  setInt(states[8], "m_nNumCappers", 2);
+
+  states[9].classId = 3;  // CTeamTrainWatcher receding countdown
+  setFloat(states[9], "m_flTotalProgress", 0.75f);
+  setInt(states[9], "m_iTrainSpeedLevel", 0);
+  setInt(states[9], "m_nNumCappers", 0);
+  setFloat(states[9], "m_flRecedeTime", 124.0f);
+
+  states[10].classId = 3;  // Disabled watcher must be ignored
+  setInt(states[10], "m_bDisabled", 1);
+
+  const auto watchers = tf2::native::readPayloadWatchers(states, summary, 6600, 66.0);
+  if (watchers.size() != 2) return false;
+  if (!watchers[0].valid || watchers[0].team != 3 || !near(watchers[0].progress, 0.45f)
+      || watchers[0].speedLevel != 2 || watchers[0].numCappers != 2
+      || !near(static_cast<float>(watchers[0].recedeSeconds), 0.0f)) return false;
+  if (!watchers[1].valid || !near(watchers[1].progress, 0.75f)
+      || !near(static_cast<float>(watchers[1].recedeSeconds), 24.0f)) return false;
+  return true;
+}
+
 int main() {
   const bool view = checkViewMath();
   const bool recording = checkRecording();
@@ -233,13 +300,15 @@ int main() {
   std::int32_t worstGap = 0;
   std::int32_t slotFloor = 0;
   const bool coverage = checkHistoryCoverage(worstGap, slotFloor);
-  const bool ok = view && recording && projectile && seek && coverage;
+  const bool kothPayload = checkKothAndPayload();
+  const bool ok = view && recording && projectile && seek && coverage && kothPayload;
   std::cout << "{\"selfTest\":" << (ok ? "true" : "false")
     << ",\"viewMath\":" << (view ? "true" : "false")
     << ",\"recording\":" << (recording ? "true" : "false")
     << ",\"projectileFields\":" << (projectile ? "true" : "false")
     << ",\"fullSpanCheckpoint\":" << (seek ? "true" : "false")
     << ",\"historyCoverage\":" << (coverage ? "true" : "false")
+    << ",\"kothPayload\":" << (kothPayload ? "true" : "false")
     << ",\"historyWorstGap\":" << worstGap
     << ",\"historySlotFloor\":" << slotFloor
     << ",\"cameraFormula\":\"source-pitch-down\""

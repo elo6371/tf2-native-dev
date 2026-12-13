@@ -32,7 +32,27 @@ struct PlaybackRoundClock {
   double seconds = 0.0;
 };
 
+struct KothClocks {
+  PlaybackRoundClock red;
+  PlaybackRoundClock blu;
+};
+
+struct PayloadWatcherState {
+  bool valid = false;
+  int team = 3;  // 3 BLU, 2 RED
+  float progress = 0.0f;
+  int speedLevel = 0;
+  int numCappers = 0;
+  double recedeSeconds = 0.0;
+};
+
 PlaybackRoundClock readPlaybackRoundClock(const std::vector<EntityState>& states,
+    const DemoNetworkSummary& summary, std::int32_t serverTick, double tickRate);
+
+KothClocks readKothClocks(const std::vector<EntityState>& states,
+    const DemoNetworkSummary& summary, std::int32_t serverTick, double tickRate);
+
+std::vector<PayloadWatcherState> readPayloadWatchers(const std::vector<EntityState>& states,
     const DemoNetworkSummary& summary, std::int32_t serverTick, double tickRate);
 
 } // namespace tf2::native
