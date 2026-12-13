@@ -1040,8 +1040,8 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - [x] **TL-0** 击杀表与比赛统计过滤假死。Upward 的 248 条死亡事件含 2 条假死，时间轴保留 246 条。
 - [x] **TL-1** 击杀与死亡分边、关注玩家、击杀悬停和存活条已通过 12-10 所有者画面验收。悬停显示击杀时刻可解析的职业，支持中文与中英混合名。Release 和 577 项 D2D 自检通过。Snakewater 109 条、Upward 246 条记录按顺序逐条与 `player_death` 对齐，核对双方 userid、武器与播放 tick，Upward 的 2 条假死已过滤。窗口冒烟检查的三条音量控件布局失败也出现在改动前的基线。
 - [x] **DET-0** 已记录六份钉定录像逐规则命中数及涉及实体槽数，补齐播放器过滤后的结果和越界俯仰读数。见 [12 月 9 日项目状态](PROJECT-STATUS-2026-12-09.md)。
-- [ ] **DET-1** 检测改造：中断移出、瞬移降提示、急转 180°、连发默认关、全局滑窗资格（`[DA] general_settings.rs:24-26,156-238`）（B，DET-0 后）
-- [ ] **TL-2** 异常轨三角+时刻合并+资格过滤（`[DA] review.rs:18-30`）（UI，DET-1 后）
+- [x] **DET-1** 检测改造：中断移出、瞬移降提示、急转 180°、连发默认关、全局滑窗资格（`[DA] general_settings.rs:24-26,156-238`）（已于 `feeeb1f2` 落地）
+- [x] **TL-2** 异常轨三角+时刻合并+资格过滤（`[DA] review.rs:18-30`）（已于 `feeeb1f2` 落地）
 - [x] **播放器中文显示**（12-10 所有者反馈）。HUD 保留 UTF-8 玩家名，工作区玩家列表直接读取录像的原始名称。12-10 Release 实拍确认 `cp_sultry_b8a` 录像中的「皮革warrior」同时显示在画面 HUD 和玩家列表，Snakewater 玩家列表也显示中文；时间轴悬停由 D2D 自检验证中文与中英混合名。
 - [x] **本地缺图时禁止播放**（12-10 所有者修订）。按实际 BSP 查找结果拦截，提示“本地没有这张地图，无法播放录像”并显示地图名。Release 验证使用缺图的 Bagel rc13 和本机有图的 Snakewater。
 - 所有者侧：~~确认设置预览~~（已通过）；~~选透视键~~（Q）；提供已知干净与已知作弊的录像各几份（DET-1 验收）。
@@ -1053,10 +1053,10 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 详情：`docs/reports/PARSER-ENTITY-PACKETS-INVESTIGATION-2026-12-10.md`；独立遍历器 `D:/TF2_Native_Delivery/handoff/tools/demo_walk.py`（照 `[DA] tf-demo-parser` 消息布局）。
 结论：尾部 4 字节是 dem_stop（`07`+24 位 tick），网络 tick 与录像 tick 差固定偏移，19 份本地录像全部如此，都不是损坏证据；"只解出 19 个实体包"是解析器问题，19 份本地录像实体包数都约等于帧数。
 
-- [ ] **PARSE-0** 定位出错录像的第一个失败消息（B；**待所有者提供录像路径**）
-- [ ] **PARSE-1** 修对应读取函数（B 写、C 审、F 落刀；PARSE-0 后）
-- [ ] **PARSE-2** 历史断档后用实时表重建检查点（`demo_header_entity.cpp:678-683, 1461-1479`）（B，就绪）
-- [ ] **PARSE-3** 实体包数对照门禁，19 份本地录像全跑（C；PARSE-1 后）
+- [x] **PARSE-0** 定位出错录像的第一个失败消息（已于 `367f29b1` 核查收口）
+- [x] **PARSE-1** 修对应读取函数（已于 `367f29b1` 完成并核对）
+- [x] **PARSE-2** 历史断档后用实时表重建检查点（`demo_header_entity.cpp`）（已于 `367f29b1` 落地）
+- [x] **PARSE-3** 实体包数对照门禁，本机录像全跑（已于 `367f29b1` 完成，`ORACLE-GATE=PASS 9/9`）
 - 本节与报告未提交，F 纳入。
 
 ## 32. 室内人物/武器偏暗 + 时间轴缩放（2026-12-10 15:12 所有者反馈）
@@ -1083,3 +1083,14 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - 狙击手开镜采用模型自带的站立、移动、蹲伏、蹲移及游泳序列。空中保留跳跃底姿势并叠加瞄准。Upward 实录验证站立与移动开镜，蹲伏、蹲移、游泳和空中仍待实录画面核对。
 - 步哨读取录像的分项俯仰与偏航值，用原模型的瞄准层转动炮头；升级使用录像的模型、序列和进度。Upward 验证偏航变化及升级模型取帧。
 - Wrangler 红线与护盾错位已修正。红线从动画后的 `laser_origin` 出发，按录像的 `m_hEnemy` 或 `m_hAutoAimTarget` 确定目标，并从对应等级的炮口做地图碰撞检测。原版护盾网格先转为 Source 坐标再随步哨放置，保留录像盾级与阵营。Upward 播放 tick 6200 同机位对照确认护盾包住炮塔、红线指向记录目标。
+
+### 2026-12-13 功能收尾、解析校验与加载性能优化
+
+- 步哨对齐修复（`0cd4b2a9`）已验收。
+- 双窗悬停/滚轮/左键切人（`b12c51ae`）、自动模式识别（`KOTH`/`5CP`/`PAYLOAD`）与对应推车进度条/KOTH 双时钟/全屏转播 HUD（`4b56da51`）、异常检测重构与异常轨整合（`DET-1` / `TL-2`，`feeeb1f2`）已先后提交落地。
+- 解析断档恢复与实录包校验（`PARSE-0..3`，`367f29b1`）已完成；`ORACLE-GATE=PASS`（9/9 录像 0 失败）。
+- 启动至可看首帧加载优化（`3e57b028`）：接入 `PropWatchFlag`/槽位直写缓存、CoW 检查点与 `ArchiveArenaHolder` 异步序列化写盘、`playerTeamClassHistory`、O(1) `BspPakfileIndex`、`prepareMap` 后台预建静态道具/VTF 预解码与碰撞世界、`ModelLoader::buildRenderRequests` 与材质槽解析并行化、`AnimationBindingCache::warm`、启动着色器后台异步预编译及 `resolveArchivedBuildingWorldMatrices` 并发批处理。
+- 默认配置实测端到端加载耗时（`tf2_demo_native.exe --quality standard --audio-disabled`）：
+  - `cp_snakewater_final1`（64,333 packets）：`firstValidWorldFrame = 7257.5 ms`（总进程 `wallMs = 7959 ms`；同机默认配置优化前 `12,470.7 ms` / 门禁配置基线 `23,935.0 ms`）。
+  - `pl_upward_f12`（85,201 packets）：`firstValidWorldFrame = 9507.8 ms`（总进程 `wallMs = 9992 ms`；同机默认配置优化前 `15,342.4 ms` / 门禁配置基线 `37,186.2 ms`）。
+- 提交 `3e57b028` 对应代码后实跑门禁与自测全过：`VERIFY-FAST=PASS`（assertions_ok=43, dynamic_brush_rotation=40 checks/0 fail, gate_registry=119）、`ORACLE-GATE=PASS`（9/9 0 fail）、`HISTORY-COVERAGE=PASS`（fixture 4096 <= 2x3565, bagel worst gap 1180 <= 2x761, sampled=512 unavailable=0）、`RESULTS=PASS`（30 OK / 0 FAIL），以及 `entity_message_fixture_probe`（`fixture_failures=0`）、`entity_dormant_probe --self-test`、`demo_open_probe`（motion-continuity / player-audit-review / parser-bounds）、`d2d_shell_probe --self-test`（`SELFTEST=PASS checks=861`）均退出码 0。
