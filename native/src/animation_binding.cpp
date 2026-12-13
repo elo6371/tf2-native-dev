@@ -5,11 +5,14 @@
 #include "pose_accumulate.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <iterator>
+#include <thread>
 
 namespace tf2::native {
 namespace {
@@ -160,81 +163,35 @@ void AnimationBindingCache::resetStats() {
   unusableBindings_ = 0;
 }
 
-const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelPath,
-    AnimationInputStatus& status, std::string& reason) {
-  ++resolveCalls_;
-  for (std::size_t i = 0; i < keys_.size(); ++i) {
-    if (keys_[i] != modelPath) continue;
-    ++cacheHits_;
-    status = entries_[i].status;
-    reason = entries_[i].reason;
-    return entries_[i].usable ? &entries_[i].binding : nullptr;
-  }
-
-  Entry entry;
+void AnimationBindingCache::buildEntry(const AssetRoot* root, const std::string& modelPath,
+    Entry& entry, std::size_t& archiveReads) {
   entry.binding.modelPath = modelPath;
   const auto finish = [&](bool usable, AnimationInputStatus entryStatus, const std::string& entryReason) {
     entry.usable = usable;
     entry.status = entryStatus;
     entry.reason = entryReason;
-    if (usable) ++loadedBindings_; else ++unusableBindings_;
-    keys_.push_back(modelPath);
-    entries_.push_back(std::move(entry));
-    status = entries_.back().status;
-    reason = entries_.back().reason;
-    return entries_.back().usable ? &entries_.back().binding : nullptr;
   };
 
-  if (root_ == nullptr || !root_->valid()) {
-    return finish(false, AnimationInputStatus::ModelMissing, "no asset root");
+  if (root == nullptr || !root->valid()) {
+    finish(false, AnimationInputStatus::ModelMissing, "no asset root");
+    return;
   }
 
-  ++archiveReads_;
-  const auto modelBytes = readAsset(*root_, modelPath);
+  ++archiveReads;
+  const auto modelBytes = readAsset(*root, modelPath);
   if (modelBytes.empty()) {
-    return finish(false, AnimationInputStatus::ModelMissing, "model file could not be read");
+    finish(false, AnimationInputStatus::ModelMissing, "model file could not be read");
+    return;
   }
   AnimationModel model;
   if (decodeAnimationModel(modelBytes.data(), modelBytes.size(), model) != AnimationStatus::Ok) {
-    return finish(false, AnimationInputStatus::ModelMissing, "model header did not decode: " + model.reason);
+    finish(false, AnimationInputStatus::ModelMissing, "model header did not decode: " + model.reason);
+    return;
   }
   entry.binding.renderBones = model.bones.size();
 
-  // Route 1: the model animates itself. Route 2: a companion named by the
-  // model's own include list. Route 3: the conventional <stem>_animations.mdl.
-  // The include list is consulted first because it is what the model declares;
-  // the convention is the fallback for files whose include list is empty.
-  //
-  // Measured 2026-10-16 (T6): route 1's "the model animates itself" test is
-  // `animations.empty()`, and a TF2 arms/player model carries a STUB anim table
-  // -- c_sniper_arms.mdl has one 1-frame animation (`@ref`) and 43 sequences of
-  // which exactly one (index 0, `ref`) has an animdesc; scout.mdl has two of
-  // 306. So route 1 answered "yes" for a model whose own table cannot pose any
-  // of the sequences the entity actually plays (the demo's CTFViewModel carries
-  // m_nSequence 1..30), and the include that carries the real data
-  // (c_sniper_animations.mdl: 88 animations, 76 sequences all bound, the same
-  // 58 bones) was never read. The fix below keeps route 1's precedence unless
-  // the declared companion binds STRICTLY MORE of the model's own sequences by
-  // the sequence NAME -- the name is the deliberate link between the two
-  // tables; the index is not (the base table carries one extra sequence at
-  // index 0, so index 30 and index 29 name different sequences in the two
-  // files). A companion that does not strictly improve the binding is not used,
-  // so a model whose own table is real keeps it byte for byte.
   AnimationModel anims;
   std::string animPath = modelPath;
-  // Candidate animation sources: every declared include that names an
-  // "_animations.mdl", then the naming convention as the last resort.
-  //
-  // WHY ALL OF THEM AND NOT THE FIRST MATCH (2026-10-24, T57/T60)
-  //   The first-match rule picked `models/player/<class>_user_animations.mdl`
-  //   for all nine player models, because that name contains "_animations.mdl"
-  //   and TF2 lists it FIRST in the include table. That file carries one
-  //   sequence, so the strictly-more-bindings test below could never fire and
-  //   the entity kept the model's own two-sequence stub; the real source
-  //   (`<class>_animations.mdl`, 377 sequences all bound for scout) was never
-  //   read. Scoring every candidate by how many of the model's own sequences it
-  //   binds by name is the difference between "the model declares a companion"
-  //   and "the model can actually be posed".
   std::vector<std::string> companionCandidates;
   for (const auto& include : model.includes) {
     if (include.find("_animations.mdl") == std::string::npos) continue;
@@ -272,14 +229,12 @@ const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelP
     }
     return bound;
   };
-  // Score every candidate; the best one wins. Ties keep the earlier candidate,
-  // so the declared order still breaks them.
   std::size_t bestNameBound = 0;
   std::string bestCompanion;
   AnimationModel bestCompanionModel;
   for (const auto& candidate : companionCandidates) {
-    ++archiveReads_;
-    const auto companionBytes = readAsset(*root_, candidate);
+    ++archiveReads;
+    const auto companionBytes = readAsset(*root, candidate);
     if (companionBytes.empty()) continue;
     AnimationModel decoded;
     if (decodeAnimationModel(companionBytes.data(), companionBytes.size(), decoded) != AnimationStatus::Ok
@@ -296,29 +251,18 @@ const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelP
     && !anims.animations.empty();
   if (!baseDecoded) {
     if (bestCompanion.empty()) {
-      // Distinguish "declared a companion that is absent" from "has no
-      // animation at all": the first is a packaging fault, the second is a
-      // static prop, and a caller that cannot tell them apart cannot report
-      // which one it hit.
       if (!companionCandidates.empty()) {
-        return finish(false, AnimationInputStatus::AnimSourceMissing,
+        finish(false, AnimationInputStatus::AnimSourceMissing,
           "animation companion is absent: " + companionCandidates.front());
+        return;
       }
-      return finish(false, AnimationInputStatus::ModelHasNoAnimation, "model carries no animation data");
+      finish(false, AnimationInputStatus::ModelHasNoAnimation, "model carries no animation data");
+      return;
     }
     anims = std::move(bestCompanionModel);
     animPath = bestCompanion;
     entry.binding.separateAnimSource = true;
   } else if (!bestCompanion.empty() && bestNameBound > boundInBase(anims)) {
-    // Route 1 answered, but the answer can still be a stub. Adopt the companion
-    // that binds the most of the same sequences by name.
-    //
-    // The companion's animation data is used, but the base model's sequence
-    // table stays the index space: the entity's m_nSequence is an index into the
-    // model it named, and the two tables are not index compatible. Every
-    // sequence is resolved by name against the companion; one that has no
-    // same-named companion sequence is left unbound and refuses with the
-    // decoder's existing words rather than playing a neighbour's clip.
     std::vector<AnimationSequence> merged = model.sequences;
     for (auto& sequence : merged) {
       sequence.animDesc = -1;
@@ -328,21 +272,9 @@ const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelP
         if (candidateSequence.animDesc >= 0
             && static_cast<std::size_t>(candidateSequence.animDesc) < bestCompanionModel.animations.size()) {
           sequence.animDesc = candidateSequence.animDesc;
-          // The base model can carry a zero-blend sequence stub. Report the
-          // blend count of the animation source whose descriptor we sample.
           sequence.blendCount = candidateSequence.blendCount;
-          // Step 1: the grid belongs to the descriptor whose frames we sample,
-          // exactly like the blend count above. A base sequence stub carries no
-          // grid, so dropping these two here is what would make the census read
-          // "no grid" for every player model.
           sequence.grid = candidateSequence.grid;
           sequence.weights = candidateSequence.weights;
-          // Included descriptors own playback semantics (CStudioHdr::pSeqdesc):
-          // the descriptor whose frames we sample is the one whose flags apply.
-          // Copying only the STUDIO_LOOPING bit left the base model's
-          // STUDIO_OVERRIDE stub supplying STUDIO_DELTA / STUDIO_POST, so a
-          // sequence resolved to the companion was decoded as an absolute clip
-          // and its delta layer read back bind rotations (C3 seqFlagMismatch).
           sequence.looping = candidateSequence.looping;
           sequence.flags = candidateSequence.flags;
           sequence.fadeInSeconds = candidateSequence.fadeInSeconds;
@@ -357,19 +289,16 @@ const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelP
     entry.binding.separateAnimSource = true;
   }
   if (anims.animations.empty()) {
-    return finish(false, AnimationInputStatus::ModelHasNoAnimation, "animation source carries no animations");
+    finish(false, AnimationInputStatus::ModelHasNoAnimation, "animation source carries no animations");
+    return;
   }
   if (anims.bones.empty()) {
-    return finish(false, AnimationInputStatus::BoneMismatch, "animation source has no bones");
+    finish(false, AnimationInputStatus::BoneMismatch, "animation source has no bones");
+    return;
   }
 
-  // The render skeleton comes from the product loader so the inverse bind
-  // matrices and the bone order are the ones the mesh was built against.
-  // inspectVpk takes the archive that actually holds the model, so the asset
-  // candidate is what names it -- guessing tf2_misc_dir.vpk would work for the
-  // player models and fail for anything shipped in a per-weapon archive.
-  const auto candidate = ModelLoader::resolveAsset(*root_, modelPath);
-  const VpkArchiveSet& archiveSet = root_->archives();
+  const auto candidate = ModelLoader::resolveAsset(*root, modelPath);
+  const VpkArchiveSet& archiveSet = root->archives();
   ModelInspection inspection;
   bool inspected = false;
   for (const auto& archivePath : candidate.vpkArchives) {
@@ -379,9 +308,10 @@ const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelP
     inspected = true;
     break;
   }
-  if (!inspected) inspection = ModelLoader::inspect(root_->resolve(modelPath));
+  if (!inspected) inspection = ModelLoader::inspect(root->resolve(modelPath));
   if (!inspection.metadata.valid || inspection.metadata.bones.empty()) {
-    return finish(false, AnimationInputStatus::BoneMismatch, "render skeleton could not be read");
+    finish(false, AnimationInputStatus::BoneMismatch, "render skeleton could not be read");
+    return;
   }
   entry.binding.renderBones = inspection.metadata.bones.size();
   entry.binding.poseToBone.resize(inspection.metadata.bones.size());
@@ -394,13 +324,10 @@ const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelP
     if (inspection.metadata.bones[i].poseToBoneValid) ++entry.binding.validBindBones;
   }
   if (inspection.metadata.bones.size() > kMaxSkinningBones) {
-    return finish(false, AnimationInputStatus::TooManyBones, "render skeleton is larger than the skinning buffer");
+    finish(false, AnimationInputStatus::TooManyBones, "render skeleton is larger than the skinning buffer");
+    return;
   }
 
-  // The same "do not replace a working answer" rule as the sequence tables: a
-  // companion that cannot place every one of its bones on the render skeleton
-  // would turn a model that at least refused per sequence into one that refuses
-  // wholesale, so the model's own table is retried before giving up.
   const auto mapBones = [&](const AnimationModel& source) {
     entry.binding.animToModel.assign(source.bones.size(), -1);
     std::size_t mapped = 0;
@@ -413,10 +340,6 @@ const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelP
         break;
       }
     }
-    // Every animation bone has to land. The render skeleton is allowed to be
-    // larger -- the tail is helper bones with no channel, and they keep their bind
-    // transform -- but an animation bone with nowhere to go would silently drop
-    // part of the pose.
     return mapped == source.bones.size();
   };
   bool bonesMapped = mapBones(anims);
@@ -431,13 +354,76 @@ const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelP
     }
   }
   if (!bonesMapped) {
-    return finish(false, AnimationInputStatus::BoneMismatch,
+    finish(false, AnimationInputStatus::BoneMismatch,
       "animation bone did not line up with the render skeleton");
+    return;
   }
 
   entry.binding.animPath = animPath;
   entry.binding.anims = std::move(anims);
-  return finish(true, AnimationInputStatus::Ok, {});
+  finish(true, AnimationInputStatus::Ok, {});
+}
+
+void AnimationBindingCache::warm(const std::vector<std::string>& modelPaths) {
+  if (root_ == nullptr || !root_->valid() || modelPaths.empty()) return;
+  std::vector<std::string> pending;
+  pending.reserve(modelPaths.size());
+  for (const auto& path : modelPaths) {
+    if (path.empty()) continue;
+    bool seen = std::find(keys_.begin(), keys_.end(), path) != keys_.end()
+      || std::find(pending.begin(), pending.end(), path) != pending.end();
+    if (!seen) pending.push_back(path);
+  }
+  if (pending.empty()) return;
+  std::vector<Entry> built(pending.size());
+  std::vector<std::size_t> reads(pending.size(), 0);
+  const unsigned hw = std::thread::hardware_concurrency();
+  const std::size_t workers = std::min<std::size_t>(
+    pending.size(), std::clamp<std::size_t>(hw == 0 ? 4u : hw, 2u, 6u));
+  std::atomic<std::size_t> cursor{0};
+  auto runWork = [&]() {
+    while (true) {
+      const std::size_t idx = cursor.fetch_add(1, std::memory_order_relaxed);
+      if (idx >= pending.size()) break;
+      buildEntry(root_, pending[idx], built[idx], reads[idx]);
+    }
+  };
+  if (workers <= 1) {
+    runWork();
+  } else {
+    std::vector<std::future<void>> tasks;
+    tasks.reserve(workers - 1);
+    for (std::size_t w = 1; w < workers; ++w) tasks.push_back(std::async(std::launch::async, runWork));
+    runWork();
+    for (auto& task : tasks) task.get();
+  }
+  for (std::size_t i = 0; i < pending.size(); ++i) {
+    archiveReads_ += reads[i];
+    if (built[i].usable) ++loadedBindings_; else ++unusableBindings_;
+    keys_.push_back(std::move(pending[i]));
+    entries_.push_back(std::move(built[i]));
+  }
+}
+
+const AnimationBinding* AnimationBindingCache::resolve(const std::string& modelPath,
+    AnimationInputStatus& status, std::string& reason) {
+  ++resolveCalls_;
+  for (std::size_t i = 0; i < keys_.size(); ++i) {
+    if (keys_[i] != modelPath) continue;
+    ++cacheHits_;
+    status = entries_[i].status;
+    reason = entries_[i].reason;
+    return entries_[i].usable ? &entries_[i].binding : nullptr;
+  }
+
+  Entry entry;
+  buildEntry(root_, modelPath, entry, archiveReads_);
+  if (entry.usable) ++loadedBindings_; else ++unusableBindings_;
+  keys_.push_back(modelPath);
+  entries_.push_back(std::move(entry));
+  status = entries_.back().status;
+  reason = entries_.back().reason;
+  return entries_.back().usable ? &entries_.back().binding : nullptr;
 }
 
 bool composeLocalToModelMatrices(

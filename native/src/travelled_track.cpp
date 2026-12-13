@@ -119,7 +119,11 @@ void appendTravelledSamples(DemoNetworkSummary& summary, std::int32_t tick) {
   const std::size_t maxSamples = limits.maxSamples;
   const std::size_t walk = std::min(kTravelledSlots, summary.entityStates.size());
   std::size_t slotsWalked = 0;
-  for (std::size_t slot = 0; slot < walk; ++slot) {
+  const bool useActive = !summary.activeSkinnedPresent.empty();
+  const std::size_t count = useActive ? summary.activeSkinnedSlots.size() : walk;
+  for (std::size_t idx = 0; idx < count; ++idx) {
+    const std::size_t slot = useActive ? summary.activeSkinnedSlots[idx] : idx;
+    if (slot >= walk) continue;
     ++slotsWalked;
     const EntityState& state = summary.entityStates[slot];
     if (state.classId < 0) continue;

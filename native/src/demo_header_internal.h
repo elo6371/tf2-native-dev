@@ -166,11 +166,14 @@ bool readGameEvent(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t 
 bool readUserMessage(MessageBits& bits, DemoNetworkSummary& summary);
 bool readGameEventList(MessageBits& bits, DemoNetworkSummary& summary);
 const SendTableSchema* tableForClass(const DemoNetworkSummary& summary, std::uint32_t classId);
+void ensureSendTableWatchMasks(const SendTableSchema& table);
 std::uint32_t effectiveServerClassCount(const DemoNetworkSummary& summary);
 bool readSendPropValue(MessageBits& bits, const SendPropSchema& prop, EntityPropertyValue& value);
 bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, EntityState& state, DemoNetworkSummary* summary = nullptr, std::int32_t packetTick = -1,
     std::int32_t entityIndex = -1, const char* stage = "entity",
-    std::vector<EntityPropChange>* changes = nullptr);
+    std::vector<EntityPropChange>* changes = nullptr,
+    std::uint32_t* touchedMask = nullptr,
+    DemoNetworkSummary::EntitySlotPropCache* slotCache = nullptr);
 bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t packetTick);
 bool readUpdateStringTable(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t packetTick);
 bool readSounds(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t packetTick);

@@ -194,6 +194,23 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
   EntitySnapshotReplay teamSnapshot;
   std::int32_t teamQueryTick = std::numeric_limits<std::int32_t>::min();
   bool teamStatesValid = false;
+  const bool useRecordedTeamHistory = !summary.playerTeamClassHistory.empty();
+  const auto readRecordedPlayer = [&](std::int32_t userId, std::int32_t snapshotTick,
+      std::int32_t& team, std::int32_t& playerClass) {
+    const auto slot = entityByUserid.find(userId);
+    if (slot == entityByUserid.end() || slot->second < 0) return;
+    const auto hist = summary.playerTeamClassHistory.find(static_cast<std::uint16_t>(slot->second));
+    if (hist == summary.playerTeamClassHistory.end() || hist->second.empty()) return;
+    const auto& rows = hist->second;
+    const auto after = std::upper_bound(rows.begin(), rows.end(), snapshotTick,
+        [](std::int32_t target, const DemoNetworkSummary::PlayerTeamClassSample& row) {
+          return target < row.tick;
+        });
+    if (after == rows.begin()) return;
+    const auto& row = *std::prev(after);
+    if (row.team > 0) team = row.team;
+    if (row.playerClass >= 1 && row.playerClass <= 9) playerClass = row.playerClass;
+  };
   for (MatchTimelineKill& kill : report.kills) {
     std::int32_t snapshotTick = kill.serverTick;
     if (!summary.packetServerTicks.empty()) {
@@ -202,6 +219,18 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
           || static_cast<std::size_t>(playbackTick) >= summary.packetServerTickKnown.size()
           || !summary.packetServerTickKnown[playbackTick]) continue;
       snapshotTick = summary.packetServerTicks[playbackTick];
+    }
+    if (useRecordedTeamHistory) {
+      if (teamQueryTick != snapshotTick) {
+        teamQueryTick = snapshotTick;
+        ++report.teamResolveQueries;
+      }
+      if (kill.attackerKnown) {
+        readRecordedPlayer(kill.attackerUserid, snapshotTick, kill.attackerTeam, kill.attackerClass);
+        if (kill.attackerTeam > 0) ++report.killsWithTeam;
+      }
+      readRecordedPlayer(kill.victimUserid, snapshotTick, kill.victimTeam, kill.victimClass);
+      continue;
     }
     if (teamQueryTick != snapshotTick) {
       teamQueryTick = snapshotTick;

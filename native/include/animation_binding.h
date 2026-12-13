@@ -98,6 +98,8 @@ public:
   // nullptr when the model cannot be animated. `status` and `reason` say why.
   const AnimationBinding* resolve(const std::string& modelPath,
     AnimationInputStatus& status, std::string& reason);
+  // Pre-warms uncached bindings in parallel across workers before sequential use.
+  void warm(const std::vector<std::string>& modelPaths);
 
   std::size_t resolveCalls() const { return resolveCalls_; }
   std::size_t cacheHits() const { return cacheHits_; }
@@ -114,6 +116,8 @@ private:
     AnimationInputStatus status = AnimationInputStatus::ModelMissing;
     std::string reason;
   };
+  static void buildEntry(const AssetRoot* root, const std::string& modelPath,
+    Entry& entry, std::size_t& archiveReads);
   const AssetRoot* root_ = nullptr;
   // Weapon transitions can retain a binding while another model loads.
   std::deque<Entry> entries_;

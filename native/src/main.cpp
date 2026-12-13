@@ -162,6 +162,7 @@ using namespace tf2::native::main_internal;
 #include <algorithm>
 #include <charconv>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -170,6 +171,8 @@ using namespace tf2::native::main_internal;
 #include <cstring>
 #include <exception>
 #include <fstream>
+#include <future>
+#include <mutex>
 #include <shellapi.h>
 // T51: SHBrowseForFolderW / SHGetPathFromIDListW. The folder picker is a shell
 // dialog, not a common-item one: GetOpenFileNameW cannot return a directory, and
@@ -178,6 +181,7 @@ using namespace tf2::native::main_internal;
 #include <new>
 #include <string>
 #include <sstream>
+#include <thread>
 #include <tuple>
 #include <vector>
 #include <memory>
@@ -8639,6 +8643,49 @@ bool outlineVertexExtent = false;
       interactiveLighting && !tf2::native::main_internal::g_cliEntityInterpSpecified;
   tf2::native::WearableSlotCapture wearableSlotCapture;
   constexpr std::size_t kWorldTriangleCapacity = 400000;
+  struct PredecodedModelTexture {
+    UINT width = 0;
+    UINT height = 0;
+    std::size_t sourcePixels = 0;
+    std::size_t decodedPixels = 0;
+    std::vector<std::uint8_t> rgba;
+  };
+  struct PrebuiltStaticPropModel {
+    tf2::native::ModelInspection inspection;
+    bool meshOk = false;
+    std::string meshError;
+    bool runsOk = false;
+    std::string runsError;
+    std::vector<tf2::native::ModelMeshMaterialRun> runs;
+  };
+  const auto runParallelRange = [](std::size_t count, auto&& workerFn) {
+    if (count == 0) return;
+    const unsigned hw = std::thread::hardware_concurrency();
+    const std::size_t workers = std::min<std::size_t>(
+      count, std::clamp<std::size_t>(hw == 0 ? 4u : hw, 2u, 6u));
+    if (workers <= 1) {
+      workerFn(0, 0, count);
+      return;
+    }
+    std::atomic<std::size_t> cursor{0};
+    std::vector<std::future<void>> tasks;
+    tasks.reserve(workers - 1);
+    for (std::size_t w = 1; w < workers; ++w) {
+      tasks.push_back(std::async(std::launch::async, [&, w]() {
+        while (true) {
+          const std::size_t idx = cursor.fetch_add(1, std::memory_order_relaxed);
+          if (idx >= count) break;
+          workerFn(w, idx, idx + 1);
+        }
+      }));
+    }
+    while (true) {
+      const std::size_t idx = cursor.fetch_add(1, std::memory_order_relaxed);
+      if (idx >= count) break;
+      workerFn(0, idx, idx + 1);
+    }
+    for (auto& task : tasks) task.get();
+  };
   struct PreparedPlaybackMap {
     tf2::native::AssetStoreChain chain;
     std::vector<std::shared_ptr<const tf2::native::VpkArchive>> archives;
@@ -8648,37 +8695,52 @@ bool outlineVertexExtent = false;
     bool missing = false;
     std::string selected;
     std::string reason;
-    std::vector<std::uint8_t> bytes;
+    std::shared_ptr<std::vector<std::uint8_t>> bytesHolder;
+    std::shared_ptr<const tf2::native::BspPakfileIndex> pakfileIndex;
     tf2::native::BspMap map;
+    std::unordered_map<std::string, tf2::native::AssetLookup> preloadedLookups;
+    std::unordered_map<std::string, PrebuiltStaticPropModel> prebuiltStaticProps;
+    std::unordered_map<std::string, PredecodedModelTexture> predecodedPropTextures;
+    std::unordered_map<std::string, std::vector<std::uint8_t>> predecodedWorldVtfs;
+    tf2::native::CollisionWorld collisionWorld;
+    bool collisionReady = false;
+    std::string collisionReason;
+    bool predecodedLowMemory = false;
     double elapsedMs = 0.0;
   };
   const auto prepareMap = [worldKeepMapWinding, worldFlipDispWinding,
       worldExtraStaticClasses, worldDynamicBrushRequested, worldHoleClassifyRequested,
-      gamma = persistent.render.worldLightmapEncodeGamma](
+      gamma = persistent.render.worldLightmapEncodeGamma,
+      lowMemoryPreset = (persistent.render.preset == tf2::native::QualityPreset::LowMemory),
+      blendEnabledMap = (!g_cliLightingPresetGiven || !g_cliLightingPresetCleanMatte
+        || g_cliLightingPresetDa),
+      &runParallelRange](
       tf2::native::AssetRoot root, const std::string& name) {
     const auto start = traceNowMs();
     PreparedPlaybackMap result;
+    result.predecodedLowMemory = lowMemoryPreset;
     result.chain = tf2::native::AssetStoreChain(root.tfDirectory);
     result.archives = mountReplayArchives(root, result.chain, result.refused);
     result.path = std::filesystem::path(L"maps") / (name + ".bsp");
     const auto plan = tf2::native::planMapLookup(name);
     result.missing = plan.nameUsable;
     result.reason = plan.nameUsable ? "not found in maps, download/maps or a vpk" : plan.reason;
+    std::vector<std::uint8_t> loadedBytes;
     for (const auto& candidate : plan.candidates) {
       if (candidate.packed) {
         for (const auto& archive : result.archives) {
           if (!archive->contains(candidate.relativePath)) continue;
           result.missing = false;
-          result.bytes = archive->read(candidate.relativePath);
-          if (!result.bytes.empty()) break;
+          loadedBytes = archive->read(candidate.relativePath);
+          if (!loadedBytes.empty()) break;
         }
       } else {
         const auto path = root.tfDirectory / std::filesystem::path(candidate.relativePath);
         std::error_code error;
         if (std::filesystem::exists(path, error) || error) result.missing = false;
-        result.bytes = readFile(path);
+        loadedBytes = readFile(path);
       }
-      if (result.bytes.empty()) continue;
+      if (loadedBytes.empty()) continue;
       result.path = std::filesystem::path(candidate.relativePath);
       result.store = candidate.store;
       result.selected = candidate.relativePath;
@@ -8688,9 +8750,206 @@ bool outlineVertexExtent = false;
     if (plan.nameUsable && result.selected.empty() && !result.missing) {
       result.reason = "map candidate could not be read";
     }
-    tf2::native::BspParser::parse(result.bytes, result.map, kWorldTriangleCapacity, 4096,
+    result.bytesHolder = std::make_shared<std::vector<std::uint8_t>>(std::move(loadedBytes));
+    if (!result.bytesHolder->empty()) {
+      result.pakfileIndex = tf2::native::BspPakfileIndex::build(*result.bytesHolder);
+      auto bytesPtr = result.bytesHolder;
+      auto indexPtr = result.pakfileIndex;
+      result.chain.setPakfileReader([bytesPtr, indexPtr](const std::string& assetPath,
+          std::vector<std::uint8_t>& outBytes, std::string& outReason) {
+        if (indexPtr && indexPtr->valid()) {
+          return indexPtr->readEntry(*bytesPtr, assetPath, outBytes, &outReason);
+        }
+        return tf2::native::bspPakfileEntry(*bytesPtr, assetPath, outBytes, &outReason);
+      });
+    }
+    tf2::native::BspParser::parse(*result.bytesHolder, result.map, kWorldTriangleCapacity, 4096,
       worldKeepMapWinding, worldFlipDispWinding, worldExtraStaticClasses,
       worldDynamicBrushRequested, gamma, worldHoleClassifyRequested, g_cliLightingPresetDa);
+    if (!result.bytesHolder->empty()) {
+      result.collisionReady = tf2::native::loadCollisionWorldFromBspBytes(
+        *result.bytesHolder, result.collisionWorld, result.collisionReason);
+    }
+
+    // Pre-warm world materials, BSP static prop meshes, and static-prop VTF
+    // decodes in parallel while demoStage1 is still scanning the packet stream.
+    if (root.valid() && !result.bytesHolder->empty()) {
+      std::vector<std::string> worldMaterialNames;
+      {
+        std::unordered_set<std::string> seenMaterials;
+        seenMaterials.reserve(256);
+        for (const auto& tri : result.map.triangles) {
+          if (!tri.material.empty() && seenMaterials.insert(tri.material).second) {
+            worldMaterialNames.push_back(tri.material);
+          }
+        }
+      }
+      const unsigned hw = std::thread::hardware_concurrency();
+      const std::size_t workerSlots = std::clamp<std::size_t>(hw == 0 ? 4u : hw, 2u, 6u);
+      std::vector<std::unordered_map<std::string, tf2::native::AssetLookup>> localLookups(workerSlots);
+      const auto workerLookup = [&](std::size_t workerId, const std::string& assetPath) -> const tf2::native::AssetLookup& {
+        auto& map = localLookups[workerId];
+        auto it = map.find(assetPath);
+        if (it != map.end()) return it->second;
+        return map.emplace(assetPath, result.chain.lookup(assetPath)).first->second;
+      };
+      runParallelRange(worldMaterialNames.size(), [&](std::size_t w, std::size_t begin, std::size_t end) {
+        const tf2::native::VmtParser::IncludeReader readInclude = [&](const std::string& resourcePath) {
+          return workerLookup(w, resourcePath).bytes;
+        };
+        for (std::size_t i = begin; i < end; ++i) {
+          const auto vmtPath = tf2::native::VmtParser::resourcePath(worldMaterialNames[i], ".vmt");
+          const auto& vmtLookup = workerLookup(w, vmtPath);
+          if (vmtLookup.bytes.empty()) continue;
+          tf2::native::VmtMaterial mat;
+          if (!tf2::native::VmtParser::parse(
+                std::string(vmtLookup.bytes.begin(), vmtLookup.bytes.end()), mat, readInclude)) {
+            continue;
+          }
+          if (!mat.baseTexture.empty()) {
+            (void)workerLookup(w, tf2::native::VmtParser::resourcePath(mat.baseTexture, ".vtf"));
+          }
+          if (blendEnabledMap && !mat.baseTexture2.empty() && mat.baseTexture2 != mat.baseTexture) {
+            (void)workerLookup(w, tf2::native::VmtParser::resourcePath(mat.baseTexture2, ".vtf"));
+          }
+        }
+      });
+
+      std::vector<std::string> uniqueStaticPropPaths;
+      {
+        std::unordered_set<std::string> seenProps;
+        seenProps.reserve(result.map.staticProps.size());
+        for (const auto& prop : result.map.staticProps) {
+          const auto normalized = tf2::native::normalizeModelPath(prop.modelPath);
+          if (!normalized.empty() && seenProps.insert(normalized).second) {
+            uniqueStaticPropPaths.push_back(normalized);
+          }
+        }
+      }
+      std::vector<PrebuiltStaticPropModel> builtProps(uniqueStaticPropPaths.size());
+      std::vector<std::vector<std::string>> propVtfCandidates(uniqueStaticPropPaths.size());
+      runParallelRange(uniqueStaticPropPaths.size(), [&](std::size_t w, std::size_t begin, std::size_t end) {
+        const auto readAsset = [&](const std::string& assetPath) {
+          return workerLookup(w, assetPath).bytes;
+        };
+        for (std::size_t i = begin; i < end; ++i) {
+          auto& out = builtProps[i];
+          const auto& propPath = uniqueStaticPropPaths[i];
+          out.inspection = tf2::native::ModelLoader::inspectResources(propPath, readAsset);
+          if (!out.inspection.renderableResourceSet || !out.inspection.metadata.valid) continue;
+          out.meshOk = tf2::native::ModelLoader::buildBindPoseMeshLod0(
+            out.inspection.metadata, out.meshError);
+          if (!out.meshOk || out.inspection.metadata.bindPoseVertices.size() < 3) continue;
+          out.runsOk = tf2::native::ModelLoader::buildMaterialRuns(
+            out.inspection.metadata, out.runs, out.runsError, true);
+          if (!out.runsOk) continue;
+          if (out.inspection.metadata.skinFamilies.available) {
+            std::set<std::uint32_t> slots;
+            for (const auto& run : out.runs) slots.insert(run.materialSlot);
+            const std::uint32_t families = std::max(1u, out.inspection.metadata.skinFamilies.skinFamilyCount);
+            for (std::uint32_t fam = 0; fam < families; ++fam) {
+              for (const auto slot : slots) {
+                tf2::native::MaterialSlotResolution res;
+                if (!tf2::native::resolveMaterialSlot(out.inspection.metadata.skinFamilies,
+                      out.inspection.metadata.textureCandidates, fam, static_cast<std::int32_t>(slot),
+                      readAsset, res)) {
+                  continue;
+                }
+                if (!res.vtfPath.empty()) {
+                  propVtfCandidates[i].push_back(res.vtfPath);
+                  (void)workerLookup(w, res.vtfPath);
+                }
+                if (!res.secondVtfPath.empty()) {
+                  propVtfCandidates[i].push_back(res.secondVtfPath);
+                  (void)workerLookup(w, res.secondVtfPath);
+                }
+              }
+            }
+          }
+        }
+      });
+
+      std::vector<std::string> worldDecodeVtfs;
+      {
+        std::unordered_set<std::string> seenWorldVtfs;
+        for (const auto& map : localLookups) {
+          for (const auto& kv : map) {
+            const auto sz = kv.first.size();
+            const bool keepAsset = sz >= 4 && (kv.first.compare(sz - 4, 4, ".vmt") == 0
+              || kv.first.compare(sz - 4, 4, ".vtf") == 0);
+            if (keepAsset) result.preloadedLookups.emplace(kv.first, kv.second);
+          }
+        }
+        // Only world textures fetched during worldMaterialNames loop (non-models/) get full RGBA pre-decode.
+        for (const auto& kv : result.preloadedLookups) {
+          const auto sz = kv.first.size();
+          if (sz >= 4 && kv.first.compare(sz - 4, 4, ".vtf") == 0
+              && kv.first.rfind("materials/models/", 0) != 0
+              && !kv.second.bytes.empty()
+              && seenWorldVtfs.insert(kv.first).second) {
+            worldDecodeVtfs.push_back(kv.first);
+          }
+        }
+      }
+      if (!worldDecodeVtfs.empty()) {
+        std::vector<std::vector<std::uint8_t>> decodedWorld(worldDecodeVtfs.size());
+        runParallelRange(worldDecodeVtfs.size(), [&](std::size_t, std::size_t begin, std::size_t end) {
+          for (std::size_t i = begin; i < end; ++i) {
+            const auto found = result.preloadedLookups.find(worldDecodeVtfs[i]);
+            if (found == result.preloadedLookups.end() || found->second.bytes.empty()) continue;
+            tf2::native::VtfTexture tex;
+            if (!tex.parse(found->second.bytes)) continue;
+            decodedWorld[i] = tex.decodeRgba(found->second.bytes);
+          }
+        });
+        result.predecodedWorldVtfs.reserve(worldDecodeVtfs.size());
+        for (std::size_t i = 0; i < worldDecodeVtfs.size(); ++i) {
+          if (!decodedWorld[i].empty()) {
+            result.predecodedWorldVtfs.emplace(worldDecodeVtfs[i], std::move(decodedWorld[i]));
+          }
+        }
+      }
+      result.prebuiltStaticProps.reserve(uniqueStaticPropPaths.size());
+      std::vector<std::string> uniqueDecodeVtfs;
+      {
+        std::unordered_set<std::string> seenVtfs;
+        for (std::size_t i = 0; i < uniqueStaticPropPaths.size(); ++i) {
+          result.prebuiltStaticProps.emplace(uniqueStaticPropPaths[i], std::move(builtProps[i]));
+          for (const auto& vtfPath : propVtfCandidates[i]) {
+            if (seenVtfs.insert(vtfPath).second) uniqueDecodeVtfs.push_back(vtfPath);
+          }
+        }
+      }
+      std::vector<PredecodedModelTexture> decodedProps(uniqueDecodeVtfs.size());
+      runParallelRange(uniqueDecodeVtfs.size(), [&](std::size_t, std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+          const auto found = result.preloadedLookups.find(uniqueDecodeVtfs[i]);
+          if (found == result.preloadedLookups.end() || found->second.bytes.empty()) continue;
+          const auto& bytes = found->second.bytes;
+          tf2::native::VtfTexture texture;
+          if (!texture.parse(bytes)) continue;
+          const auto& header = texture.header();
+          auto& dst = decodedProps[i];
+          dst.width = header.width;
+          dst.height = header.height;
+          if (lowMemoryPreset) {
+            dst.rgba = texture.decodeRgbaAtMost(bytes, 128u, dst.width, dst.height);
+            if (!dst.rgba.empty()) {
+              dst.sourcePixels = static_cast<std::size_t>(header.width) * header.height;
+              dst.decodedPixels = static_cast<std::size_t>(dst.width) * dst.height;
+            }
+          } else {
+            dst.rgba = texture.decodeRgba(bytes);
+          }
+        }
+      });
+      result.predecodedPropTextures.reserve(uniqueDecodeVtfs.size());
+      for (std::size_t i = 0; i < uniqueDecodeVtfs.size(); ++i) {
+        if (!decodedProps[i].rgba.empty()) {
+          result.predecodedPropTextures.emplace(uniqueDecodeVtfs[i], std::move(decodedProps[i]));
+        }
+      }
+    }
     result.elapsedMs = traceNowMs() - start;
     return result;
   };
@@ -8713,6 +8972,7 @@ bool outlineVertexExtent = false;
   demoRequest.captureViewModelSequences = tf2::native::main_internal::g_cliFirstPerson;
   demoRequest.confirmAfterOpen = !reviewLauncherImport;
   if (interactivePlayback) {
+    tf2::native::Renderer::precompileStartupShadersAsync();
     demoRequest.prepareMap = [&](const tf2::native::AssetRoot& root, const std::string& mapName) {
       if (mapPreparation.valid()) mapPreparation = {};
       preloadedMap = mapName;
@@ -9618,23 +9878,63 @@ bool outlineVertexExtent = false;
     std::unordered_set<std::string> preparedKeys;
     preparedEntityMeshes.reserve(kPrepareCapacity);
     std::size_t prepareBuildFailed = 0;
+    struct ParallelEntityBuild {
+      bool meshOk = false;
+      std::string meshError;
+      bool runsOk = false;
+      bool bodygroupsFallbackTrace = false;
+      std::string bodygroupsError;
+      std::string runsError;
+      std::vector<tf2::native::ModelMeshMaterialRun> runs;
+    };
+    std::vector<std::size_t> admittedCandidateIndices;
+    admittedCandidateIndices.reserve(kPrepareCapacity);
     for (std::size_t candidateIndex = 0; candidateIndex < prepareCandidates.size(); ++candidateIndex) {
-      if (!prepareIsAdmitted[candidateIndex]) continue;
+      if (prepareIsAdmitted[candidateIndex]) admittedCandidateIndices.push_back(candidateIndex);
+    }
+    std::vector<ParallelEntityBuild> parallelEntityBuilds(admittedCandidateIndices.size());
+    std::vector<std::string> warmAnimPaths;
+    if (interactivePlayback && persistent.render.preset != tf2::native::QualityPreset::LowMemory) {
+      warmAnimPaths.reserve(admittedCandidateIndices.size() + 9u);
+      for (const std::size_t candidateIndex : admittedCandidateIndices) {
+        if (prepareCandidates[candidateIndex].priority == tf2::native::EntityMeshPriority::HeldWeapon) {
+          warmAnimPaths.push_back(meshSource[prepareCandidates[candidateIndex].requestIndex].modelPath);
+        }
+      }
+      for (std::int64_t tfClass = 1; tfClass <= 9; ++tfClass) {
+        warmAnimPaths.push_back(tf2::native::EntityModelResolver::defaultPlayerModelPath(tfClass));
+      }
+    }
+    animationBindings.warm(warmAnimPaths);
+    runParallelRange(admittedCandidateIndices.size(), [&](std::size_t, std::size_t begin, std::size_t end) {
+      for (std::size_t idx = begin; idx < end; ++idx) {
+        const auto candidateIndex = admittedCandidateIndices[idx];
+        auto& request = meshSource[prepareCandidates[candidateIndex].requestIndex];
+        auto& out = parallelEntityBuilds[idx];
+        out.meshOk = tf2::native::ModelLoader::buildBindPoseMeshLod0(request.inspection.metadata, out.meshError);
+        if (!out.meshOk || request.inspection.metadata.bindPoseVertices.size() < 3) continue;
+        const auto priority = prepareCandidates[candidateIndex].priority;
+        const bool bodygroupsWanted = priority == tf2::native::EntityMeshPriority::WorldProp
+          || priority == tf2::native::EntityMeshPriority::PlayerBody;
+        out.runsOk = tf2::native::ModelLoader::buildMaterialRuns(
+          request.inspection.metadata, out.runs, out.runsError, bodygroupsWanted);
+        if (!out.runsOk && bodygroupsWanted) {
+          out.bodygroupsFallbackTrace = true;
+          out.bodygroupsError = std::move(out.runsError);
+          std::string withoutBodygroupsError;
+          out.runsOk = tf2::native::ModelLoader::buildMaterialRuns(
+            request.inspection.metadata, out.runs, withoutBodygroupsError, false);
+          out.runsError = std::move(withoutBodygroupsError);
+        }
+      }
+    });
+    for (std::size_t idx = 0; idx < admittedCandidateIndices.size(); ++idx) {
+      const std::size_t candidateIndex = admittedCandidateIndices[idx];
       auto& request = meshSource[prepareCandidates[candidateIndex].requestIndex];
       if (preparedKeys.count(request.cacheKey)) continue;
-      std::string meshError;
-      if (!tf2::native::ModelLoader::buildBindPoseMeshLod0(request.inspection.metadata, meshError)
-          || request.inspection.metadata.bindPoseVertices.size() < 3) {
-        // A candidate that cannot be built does NOT spend a slot (the admission
-        // above only decides who is allowed to try): counted, so a budget with
-        // fewer built than admitted is a reading rather than an arithmetic
-        // surprise.
-        // D-63: the count alone is a number without an identity. Before this line,
-        // "failed=1" in the prepare ledger could not name the model, and meshError --
-        // the loader own reason -- was computed and then dropped. The overlay pass
-        // already prints this (gpu: overlay mesh unavailable); the world pass is the
-        // one place where a build failure had no name. One line, and the next window
-        // can either fix a loader rule or record that the model itself is broken.
+      auto& built = parallelEntityBuilds[idx];
+      std::string meshError = std::move(built.meshError);
+      if (!built.meshOk || request.inspection.metadata.bindPoseVertices.size() < 3) {
         if (meshError.empty()) meshError = "bind-pose LOD0 produced fewer than 3 vertices";
         traceFmt("prepare: build failed key=%s path=%s priority=%s reason=%s lod0Budget=%zu skipped=%zu",
           request.cacheKey.c_str(), request.modelPath.c_str(),
@@ -9655,29 +9955,12 @@ bool outlineVertexExtent = false;
       prepared.vertices = std::move(request.inspection.metadata.bindPoseVertices);
       prepared.textureSlots = request.inspection.metadata.textureCount;
       prepared.textureNamesRead = request.inspection.metadata.textureNames.size();
-      // T60: the runs are the model's own slot layout. A model whose mesh table
-      // cannot be decoded is skipped WITH a reason -- guessing slot 0 for it is
-      // the defect this round removes.
-      std::string runsError;
-      // N17 item 3: a player body needs the bodygroup metadata too -- without it
-      // every run's selectedForBody() is true and m_nBody is ignored. A model
-      // whose bodypart table cannot name its runs falls back to the bodygroup-free
-      // split instead of vanishing: the missing selector is then a trace line, not
-      // a missing player.
-      const bool bodygroupsWanted =
-        prepared.priority == tf2::native::EntityMeshPriority::WorldProp
-        || prepared.priority == tf2::native::EntityMeshPriority::PlayerBody;
-      bool materialRunsBuilt = tf2::native::ModelLoader::buildMaterialRuns(
-        request.inspection.metadata, prepared.runs, runsError, bodygroupsWanted);
-      if (!materialRunsBuilt && bodygroupsWanted) {
-        std::string withoutBodygroupsError;
-        materialRunsBuilt = tf2::native::ModelLoader::buildMaterialRuns(
-          request.inspection.metadata, prepared.runs, withoutBodygroupsError, false);
+      if (built.bodygroupsFallbackTrace) {
         traceFmt("gpu: entity mesh bodygroups-unavailable path=%s reason=%s",
-          request.modelPath.c_str(), runsError.c_str());
-        runsError = withoutBodygroupsError;
+          request.modelPath.c_str(), built.bodygroupsError.c_str());
       }
-      if (!materialRunsBuilt) {
+      if (!built.runsOk) {
+        std::string runsError = std::move(built.runsError);
         // Review minor 3: a material-run failure is a build failure like any
         // other. Without this line built+failed < admitted and the ledger does
         // not balance, which is exactly what a budget account must never do.
@@ -9689,6 +9972,7 @@ bool outlineVertexExtent = false;
         traceFmt("gpu: entity mesh skipped path=%s reason=%s", request.modelPath.c_str(), runsError.c_str());
         continue;
       }
+      prepared.runs = std::move(built.runs);
       prepared.skinFamilies = request.inspection.metadata.skinFamilies;
       prepared.textureCandidates = request.inspection.metadata.textureCandidates;
       if (!request.inspection.metadata.textureCandidates.empty()) {
@@ -9761,49 +10045,53 @@ bool outlineVertexExtent = false;
     // pass does not draw" section; when that is fixed these uploads retire by
     // themselves (poseSourceBind goes to 0 and a gate that asserted "bind > 0"
     // would be the thing that had to change).
-    for (std::size_t index = firstClassRequest; index < meshSource.size(); ++index) {
-      auto& request = meshSource[index];
-      if (request.inspection.metadata.bindPoseVertices.size() < 3) {
-        std::string meshError;
-        if (!tf2::native::ModelLoader::buildBindPoseMeshLod0(request.inspection.metadata, meshError)) {
-          // WHY, not just "0 of 9". This line is the difference between the next
-          // window rewriting the fallback and the next window fixing one loader
-          // rule: renderableResourceSet is mdl.signatureValid && vvd.signatureValid
-          // && anyVtx (model_loader.cpp:804), and the diagnostic says which of the
-          // three failed for this class.
-          traceFmt("gpu: overlay mesh unavailable path=%s renderable=%d error=%s %s",
-            request.modelPath.c_str(), request.renderable ? 1 : 0, meshError.c_str(),
-            request.diagnostic.substr(0, 120).c_str());
-          continue;
-        }
+    const std::size_t classCount = meshSource.size() > firstClassRequest
+      ? meshSource.size() - firstClassRequest : 0;
+    struct ParallelClassBuild {
+      bool meshOk = true;
+      std::string meshError;
+      bool runsOk = false;
+      std::string runsError;
+      std::vector<tf2::native::ModelMeshMaterialRun> runs;
+    };
+    std::vector<ParallelClassBuild> parallelClassBuilds(classCount);
+    runParallelRange(classCount, [&](std::size_t, std::size_t begin, std::size_t end) {
+      for (std::size_t rel = begin; rel < end; ++rel) {
+        auto& request = meshSource[firstClassRequest + rel];
+        auto& out = parallelClassBuilds[rel];
         if (request.inspection.metadata.bindPoseVertices.size() < 3) {
-          traceFmt("gpu: overlay mesh unavailable path=%s reason=no-bind-pose-vertices",
-            request.modelPath.c_str());
-          continue;
+          out.meshOk = tf2::native::ModelLoader::buildBindPoseMeshLod0(
+            request.inspection.metadata, out.meshError);
+          if (!out.meshOk || request.inspection.metadata.bindPoseVertices.size() < 3) continue;
         }
+        out.runsOk = tf2::native::ModelLoader::buildMaterialRuns(
+          request.inspection.metadata, out.runs, out.runsError);
+      }
+    });
+    for (std::size_t rel = 0; rel < classCount; ++rel) {
+      auto& request = meshSource[firstClassRequest + rel];
+      auto& built = parallelClassBuilds[rel];
+      if (!built.meshOk) {
+        traceFmt("gpu: overlay mesh unavailable path=%s renderable=%d error=%s %s",
+          request.modelPath.c_str(), request.renderable ? 1 : 0, built.meshError.c_str(),
+          request.diagnostic.substr(0, 120).c_str());
+        continue;
+      }
+      if (request.inspection.metadata.bindPoseVertices.size() < 3) {
+        traceFmt("gpu: overlay mesh unavailable path=%s reason=no-bind-pose-vertices",
+          request.modelPath.c_str());
+        continue;
       }
       PreparedEntityMesh prepared;
       prepared.path = request.modelPath;
       prepared.cacheKey = request.modelPath + "#class-fallback";
-      // The overlay's nine class models are a REQUIRED overlay: they rank above
-      // every world prop in the cache's eviction policy.
       prepared.priority = tf2::native::EntityMeshPriority::Overlay;
-      // T61: the body meshes need the same two things the world meshes get:
-      // the model's OWN material runs (so the entity pass binds one range per
-      // material slot instead of one guessed slot 0 over the whole buffer) and
-      // the paint tables (so those ranges have a texture view at all). Without
-      // them the renderer keeps the range and refuses to draw it -- the body is
-      // submitted, counted and rasterised from nothing, which is exactly the
-      // "list is right and the frame is empty" shape.
-      //
-      // ORDER: buildBindPoseMeshLod0 above has already rebuilt bindPoseRanges,
-      // and buildMaterialRuns reads them; the vertices are moved out on the
-      // next line, so the runs are built before the move.
-      std::string runsError;
-      if (!tf2::native::ModelLoader::buildMaterialRuns(request.inspection.metadata, prepared.runs, runsError)) {
-        traceFmt("gpu: overlay mesh skipped path=%s reason=%s", request.modelPath.c_str(), runsError.c_str());
+      if (!built.runsOk) {
+        traceFmt("gpu: overlay mesh skipped path=%s reason=%s",
+          request.modelPath.c_str(), built.runsError.c_str());
         continue;
       }
+      prepared.runs = std::move(built.runs);
       prepared.skinFamilies = request.inspection.metadata.skinFamilies;
       prepared.textureCandidates = request.inspection.metadata.textureCandidates;
       if (!request.inspection.metadata.textureCandidates.empty()) {
@@ -9950,6 +10238,10 @@ bool outlineVertexExtent = false;
   // while a reader that owns the bytes (the probe) found all 44. The owner
   // below is the fix; `mapPakfileBytes` is what the chain and the scan use.
   std::shared_ptr<std::vector<std::uint8_t>> mapPakfileBytes;
+  std::shared_ptr<const tf2::native::BspPakfileIndex> mapPakfileIndex;
+  std::unordered_map<std::string, tf2::native::AssetLookup> assetLookupCache;
+  std::unordered_map<std::string, PredecodedModelTexture> predecodedPropTextures;
+  bool predecodedPropLowMemory = false;
   std::unordered_map<std::string, std::vector<std::uint8_t>> materialVtfCache;
   const bool measureResourceMemory = std::getenv("TF2_NATIVE_MEMORY_TRACE") != nullptr;
   const auto traceResourceMemory = [&](const char* stage) {
@@ -9969,9 +10261,18 @@ bool outlineVertexExtent = false;
         static_cast<std::size_t>(counters.PeakWorkingSetSize), cachedBytes);
   };
   traceResourceMemory("before-map-assets");
+  const auto lookupCached = [&](const std::string& path) -> const tf2::native::AssetLookup& {
+    auto found = assetLookupCache.find(path);
+    if (found != assetLookupCache.end()) return found->second;
+    return assetLookupCache.emplace(path, assetChain.lookup(path)).first->second;
+  };
   const auto readMaterialVtf = [&](const std::string& path) -> const std::vector<std::uint8_t>& {
     auto found = materialVtfCache.find(path);
     if (found != materialVtfCache.end()) return found->second;
+    const auto cached = assetLookupCache.find(path);
+    if (cached != assetLookupCache.end()) {
+      return materialVtfCache.emplace(path, cached->second.bytes).first->second;
+    }
     auto looked = assetChain.lookup(path);
     return materialVtfCache.emplace(path, std::move(looked.bytes)).first->second;
   };
@@ -10311,7 +10612,7 @@ bool outlineVertexExtent = false;
     }();
     traceFmt("map: lookup map=%s store=%s selected=%s bytes=%zu reason=%s",
       requestedMap.c_str(), preparedMap.store.c_str(), preparedMap.selected.empty() ? "-" : preparedMap.selected.c_str(),
-      preparedMap.bytes.size(), preparedMap.reason.c_str());
+      preparedMap.bytesHolder ? preparedMap.bytesHolder->size() : std::size_t{0}, preparedMap.reason.c_str());
     if (demoHeader.valid && preparedMap.missing) {
       traceFmt("map: playback blocked map=%s reason=missing-bsp", requestedMap.c_str());
       if (interactivePlayback) {
@@ -10327,7 +10628,16 @@ bool outlineVertexExtent = false;
     assets.mountedArchives = soundArchives;
     refusedVpkCount = preparedMap.refused;
     auto mapPath = std::move(preparedMap.path);
-    auto mapBytes = std::move(preparedMap.bytes);
+    mapPakfileBytes = preparedMap.bytesHolder
+      ? std::move(preparedMap.bytesHolder)
+      : std::make_shared<std::vector<std::uint8_t>>();
+    mapPakfileIndex = std::move(preparedMap.pakfileIndex);
+    if (!mapPakfileIndex && !mapPakfileBytes->empty()) {
+      mapPakfileIndex = tf2::native::BspPakfileIndex::build(*mapPakfileBytes);
+    }
+    assetLookupCache = std::move(preparedMap.preloadedLookups);
+    predecodedPropTextures = std::move(preparedMap.predecodedPropTextures);
+    predecodedPropLowMemory = preparedMap.predecodedLowMemory;
     displayMap = std::move(preparedMap.map);
     // T88: the budget as a reading, on the map-load path, so every run -- a
     // probe, a normal window, a --capture-frame -- carries it. state=within with
@@ -10536,23 +10846,34 @@ bool outlineVertexExtent = false;
     }
     // T24: the bytes now live in an owner that survives this block, because the
     // pakfile reader below is called from outside it. `mapBytesView` is the
-    // local name for the same bytes; `mapBytes` must not be used again.
-    mapPakfileBytes = std::make_shared<std::vector<std::uint8_t>>(std::move(mapBytes));
+    // local name for the same bytes.
     const auto& mapBytesView = *mapPakfileBytes;
     // F1 (owner ruling 2026-11-30): build the chase camera's collision world
     // once from these same BSP bytes. A parse refusal is reported and leaves the
     // world empty, so the sweep honestly reads traced=0 instead of a clear path.
     if (!g_chaseCollisionReady) {
-      std::string chaseCollisionReason;
-      if (tf2::native::loadCollisionWorldFromBspBytes(*mapPakfileBytes,
-            g_chaseCollisionWorld, chaseCollisionReason)) {
+      if (preparedMap.collisionReady) {
+        g_chaseCollisionWorld = std::move(preparedMap.collisionWorld);
         g_chaseCollisionReady = true;
         traceFmt("chase: collision world ready brushes=%zu blocking=%u nodes=%zu boxes=%zu",
           g_chaseCollisionWorld.brushes.size(), g_chaseCollisionWorld.blockingBrushes,
           g_chaseCollisionWorld.nodes.size(), g_chaseCollisionWorld.boxes.size());
       } else {
-        traceFmt("chase: collision world unavailable reason=%s",
-          chaseCollisionReason.c_str());
+        std::string chaseCollisionReason = preparedMap.collisionReason;
+        if (chaseCollisionReason.empty()
+            && !tf2::native::loadCollisionWorldFromBspBytes(*mapPakfileBytes,
+                  g_chaseCollisionWorld, chaseCollisionReason)) {
+          traceFmt("chase: collision world unavailable reason=%s",
+            chaseCollisionReason.c_str());
+        } else if (chaseCollisionReason.empty()) {
+          g_chaseCollisionReady = true;
+          traceFmt("chase: collision world ready brushes=%zu blocking=%u nodes=%zu boxes=%zu",
+            g_chaseCollisionWorld.brushes.size(), g_chaseCollisionWorld.blockingBrushes,
+            g_chaseCollisionWorld.nodes.size(), g_chaseCollisionWorld.boxes.size());
+        } else {
+          traceFmt("chase: collision world unavailable reason=%s",
+            chaseCollisionReason.c_str());
+        }
       }
     }
     // The map's cubemap, resolved the way the capability layer measures it: one
@@ -10567,8 +10888,11 @@ bool outlineVertexExtent = false;
           sample.origin, cubemapPath)) continue;
       std::vector<std::uint8_t> cubemapBytes = readMaterialVtf(cubemapPath);
       std::string readReason;
-      if (cubemapBytes.empty()
-          && !tf2::native::bspPakfileEntry(mapBytesView, cubemapPath, cubemapBytes, &readReason)) {
+      const bool cubemapPakOk = !cubemapBytes.empty()
+        || (mapPakfileIndex && mapPakfileIndex->valid()
+          ? mapPakfileIndex->readEntry(mapBytesView, cubemapPath, cubemapBytes, &readReason)
+          : tf2::native::bspPakfileEntry(mapBytesView, cubemapPath, cubemapBytes, &readReason));
+      if (!cubemapPakOk) {
         // The reader's own reason, not "missing": a pakfile entry stored with a
         // method this reader does not decode is not the same finding as a map
         // that has no cubemap, and the difference is the whole of this reading.
@@ -10888,22 +11212,24 @@ bool outlineVertexExtent = false;
       // both the scan and the fetch on one lookup policy. Capturing the shared
       // owner by value keeps it alive for later feature scans as well.
       if (mapPakfileBytes && !mapPakfileBytes->empty()) {
-        assetChain.setPakfileReader([mapPakfileBytes](const std::string& assetPath,
+        assetChain.setPakfileReader([mapPakfileBytes, mapPakfileIndex](const std::string& assetPath,
             std::vector<std::uint8_t>& bytes, std::string& reason) {
+          if (mapPakfileIndex && mapPakfileIndex->valid()) {
+            return mapPakfileIndex->readEntry(*mapPakfileBytes, assetPath, bytes, &reason);
+          }
           return tf2::native::bspPakfileEntry(*mapPakfileBytes, assetPath, bytes, &reason);
         });
       }
       const auto readVmt = [&](const std::string& materialName) {
         const auto materialPath = tf2::native::VmtParser::resourcePath(materialName, ".vmt");
-        return assetChain.lookup(materialPath).bytes;
+        return lookupCached(materialPath).bytes;
       };
       // T59: the store a patch VMT's include is read from. It is the same asset chain
       // the .vtf fetches use, so an include in the map's own pakfile, in a VPK, or
       // loose all resolve exactly the way every other asset does.
       const tf2::native::VmtParser::IncludeReader readInclude =
         [&](const std::string& resourcePath) {
-          auto looked = assetChain.lookup(resourcePath);
-          return std::move(looked.bytes);
+          return lookupCached(resourcePath).bytes;
         };
       {
         std::unordered_map<std::string, std::size_t> coverage;
@@ -11011,9 +11337,9 @@ bool outlineVertexExtent = false;
         }
         const auto materialPath = tf2::native::VmtParser::resourcePath(materialName, ".vmt");
         chain.vmtPath = materialPath;
-        const auto materialLookup = assetChain.lookup(materialPath);
+        const auto& materialLookup = lookupCached(materialPath);
         chain.vmtStore = tf2::native::assetStoreName(materialLookup.store);
-        auto materialBytes = materialLookup.bytes;
+        const auto& materialBytes = materialLookup.bytes;
         if (materialLookup.store == tf2::native::AssetStore::Pakfile) ++fetchFromPakfile;
         tf2::native::VmtMaterial material;
         if (materialBytes.empty()) { ++fetchVmtMissing; chain.reason = "vmt-missing"; continue; }
@@ -11116,10 +11442,10 @@ bool outlineVertexExtent = false;
                                         std::string* storeOut = nullptr) {
           if (name.empty()) return false;
           path = tf2::native::VmtParser::resourcePath(name, ".vtf");
-          auto looked = assetChain.lookup(path);
+          const auto& looked = lookupCached(path);
           if (looked.store == tf2::native::AssetStore::Pakfile) ++fetchFromPakfile;
           if (storeOut) *storeOut = tf2::native::assetStoreName(looked.store);
-          bytes = std::move(looked.bytes);
+          bytes = looked.bytes;
           return !bytes.empty();
         };
         std::string texturePath, secondPath, modulatePath;
@@ -11164,7 +11490,13 @@ bool outlineVertexExtent = false;
         // so a run without --texture-atlas-max fetches exactly the tiles it used to.
         const UINT tileExtent = static_cast<UINT>(persistent.render.textureAtlasMax);
         if (texture.header().width > tileExtent || texture.header().height > tileExtent) ++fetchVtfTooLarge;
-        auto rgba = texture.decodeRgba(textureBytes);
+        std::vector<std::uint8_t> rgba;
+        if (const auto preWorldIt = preparedMap.predecodedWorldVtfs.find(texturePath);
+            preWorldIt != preparedMap.predecodedWorldVtfs.end() && !preWorldIt->second.empty()) {
+          rgba = preWorldIt->second;
+        } else {
+          rgba = texture.decodeRgba(textureBytes);
+        }
         if (rgba.empty()) { ++fetchDecodeEmpty; chain.reason = "decode-empty"; continue; }
         std::vector<std::uint8_t> tiledPixels;
         UINT tiledWidth = texture.header().width, tiledHeight = texture.header().height;
@@ -11658,8 +11990,8 @@ bool outlineVertexExtent = false;
     //
     // The pixels stay unread here; reloadGpuResources decodes and uploads one
     // model at a time so the RGBA buffers are not all alive at once.
-    const auto paintRead = [&assetChain](const std::string& resource) {
-      return assetChain.lookup(resource).bytes;
+    const auto paintRead = [&](const std::string& resource) {
+      return lookupCached(resource).bytes;
     };
     // The BSP pakfile reader is now registered. Custom map models often exist
     // only there, so the installation-only demo precache loader cannot supply them.
@@ -11695,8 +12027,146 @@ bool outlineVertexExtent = false;
         if (left.second != right.second) return left.second > right.second;
         return left.first < right.first;
       });
+      {
+        std::vector<std::string> missingRankedPaths;
+        std::size_t budgetProbe = 0;
+        for (const auto& candidate : rankedPaths) {
+          if (budgetProbe >= renderer.mapStaticPropMeshCapacityLimit) break;
+          ++budgetProbe;
+          if (!preparedMap.prebuiltStaticProps.count(candidate.first)) {
+            missingRankedPaths.push_back(candidate.first);
+          }
+        }
+        if (!missingRankedPaths.empty()) {
+          std::vector<PrebuiltStaticPropModel> builtMissing(missingRankedPaths.size());
+          runParallelRange(missingRankedPaths.size(), [&](std::size_t, std::size_t begin, std::size_t end) {
+            std::unordered_map<std::string, std::vector<std::uint8_t>> localReadCache;
+            const auto threadRead = [&](const std::string& res) -> std::vector<std::uint8_t> {
+              if (const auto cached = assetLookupCache.find(res); cached != assetLookupCache.end()) {
+                return cached->second.bytes;
+              }
+              auto it = localReadCache.find(res);
+              if (it != localReadCache.end()) return it->second;
+              return localReadCache.emplace(res, assetChain.lookup(res).bytes).first->second;
+            };
+            for (std::size_t i = begin; i < end; ++i) {
+              auto& out = builtMissing[i];
+              const auto& propPath = missingRankedPaths[i];
+              out.inspection = tf2::native::ModelLoader::inspectResources(propPath, threadRead);
+              if (!out.inspection.renderableResourceSet || !out.inspection.metadata.valid) continue;
+              out.meshOk = tf2::native::ModelLoader::buildBindPoseMeshLod0(
+                out.inspection.metadata, out.meshError);
+              if (!out.meshOk || out.inspection.metadata.bindPoseVertices.size() < 3) continue;
+              out.runsOk = tf2::native::ModelLoader::buildMaterialRuns(
+                out.inspection.metadata, out.runs, out.runsError, true);
+            }
+          });
+          for (std::size_t i = 0; i < missingRankedPaths.size(); ++i) {
+            preparedMap.prebuiltStaticProps.emplace(missingRankedPaths[i], std::move(builtMissing[i]));
+          }
+        }
+      }
       for (const auto& candidate : rankedPaths) {
         if (staticPropMeshes.size() >= renderer.mapStaticPropMeshCapacityLimit) break;
+        const auto preIt = preparedMap.prebuiltStaticProps.find(candidate.first);
+        if (preIt != preparedMap.prebuiltStaticProps.end()) {
+          auto& pre = preIt->second;
+          if (!pre.inspection.renderableResourceSet || !pre.inspection.metadata.valid) {
+            traceFmt("map: static-prop model-refused path=%s stage=resources mdl=%d vvd=%d vtx=%d",
+              candidate.first.c_str(), pre.inspection.mdl.signatureValid ? 1 : 0,
+              pre.inspection.vvd.signatureValid ? 1 : 0, pre.inspection.vtx.signatureValid ? 1 : 0);
+            continue;
+          }
+          if (!pre.meshOk || pre.inspection.metadata.bindPoseVertices.size() < 3) {
+            traceFmt("map: static-prop model-refused path=%s stage=mesh reason=%s",
+              candidate.first.c_str(), pre.meshError.empty() ? "empty LOD0" : pre.meshError.c_str());
+            continue;
+          }
+          PreparedEntityMesh prepared;
+          prepared.path = candidate.first;
+          prepared.cacheKey = "bsp-static:" + tf2::native::normalizeModelPath(candidate.first)
+            + "#" + std::to_string(pre.inspection.metadata.checksum);
+          prepared.vertices = std::move(pre.inspection.metadata.bindPoseVertices);
+          if (projectileModelPaths.count(candidate.first) != 0) {
+            tf2::native::AnimationInputStatus projStatus = tf2::native::AnimationInputStatus::ModelMissing;
+            std::string projReason;
+            const auto* projBinding = animationBindings.resolve(candidate.first, projStatus, projReason);
+            if (projBinding != nullptr && !projBinding->anims.sequences.empty()) {
+              int idleSeq = 0;
+              for (std::size_t sq = 0; sq < projBinding->anims.sequences.size(); ++sq) {
+                std::string lowerName = projBinding->anims.sequences[sq].label;
+                for (char& ch : lowerName) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (lowerName == "idle" || lowerName == "ref") {
+                  idleSeq = static_cast<int>(sq);
+                  break;
+                }
+              }
+              tf2::native::AnimationSampleRequest req;
+              req.sequence = idleSeq;
+              req.hasCycle = true;
+              req.cycle = 0.0f;
+              req.tick = 0;
+              req.tickRate = 66.66667f;
+              const auto projPose = tf2::native::buildAnimationSkinMatrices(projBinding, req);
+              if (!projPose.bindPose && !projPose.skinMatrices.empty()) {
+                for (auto& vertex : prepared.vertices) {
+                  float px = 0.0f, py = 0.0f, pz = 0.0f;
+                  float nx = 0.0f, ny = 0.0f, nz = 0.0f;
+                  const std::uint8_t count = std::min<std::uint8_t>(vertex.boneCount, 3u);
+                  float totalW = 0.0f;
+                  for (std::uint8_t bi = 0; bi < count; ++bi) {
+                    const std::uint8_t bone = vertex.boneIndices[bi];
+                    const float w = vertex.weights[bi];
+                    if (w <= 0.0f || bone >= projPose.skinMatrices.size()) continue;
+                    const auto& m = projPose.skinMatrices[bone];
+                    px += w * (m[0] * vertex.position[0] + m[4] * vertex.position[1] + m[8] * vertex.position[2] + m[12]);
+                    py += w * (m[1] * vertex.position[0] + m[5] * vertex.position[1] + m[9] * vertex.position[2] + m[13]);
+                    pz += w * (m[2] * vertex.position[0] + m[6] * vertex.position[1] + m[10] * vertex.position[2] + m[14]);
+                    nx += w * (m[0] * vertex.normal[0] + m[4] * vertex.normal[1] + m[8] * vertex.normal[2]);
+                    ny += w * (m[1] * vertex.normal[0] + m[5] * vertex.normal[1] + m[9] * vertex.normal[2]);
+                    nz += w * (m[2] * vertex.normal[0] + m[6] * vertex.normal[1] + m[10] * vertex.normal[2]);
+                    totalW += w;
+                  }
+                  if (totalW > 0.0f && std::isfinite(px) && std::isfinite(py) && std::isfinite(pz)) {
+                    vertex.position[0] = px;
+                    vertex.position[1] = py;
+                    vertex.position[2] = pz;
+                    const float nLen = std::sqrt(nx * nx + ny * ny + nz * nz);
+                    if (nLen > 1e-6f && std::isfinite(nLen)) {
+                      vertex.normal[0] = nx / nLen;
+                      vertex.normal[1] = ny / nLen;
+                      vertex.normal[2] = nz / nLen;
+                    }
+                  }
+                }
+              }
+            }
+          }
+          if (!pre.runsOk) {
+            traceFmt("map: static-prop model-refused path=%s stage=material-runs reason=%s",
+              candidate.first.c_str(), pre.runsError.c_str());
+            continue;
+          }
+          prepared.runs = std::move(pre.runs);
+          prepared.skinFamilies = std::move(pre.inspection.metadata.skinFamilies);
+          prepared.textureCandidates = std::move(pre.inspection.metadata.textureCandidates);
+          stagePreparedMesh(prepared);
+          staticPropMeshByPath[candidate.first] = staticPropMeshes.size();
+          if (candidate.first.rfind("models/buildables/", 0) == 0) {
+            for (const auto& attachment : pre.inspection.metadata.attachments) {
+              if (attachment.name == "sapper" && attachment.bone >= 0) {
+                sapperAttachments.emplace(candidate.first, attachment);
+              }
+              if ((attachment.name == "laser_origin" || attachment.name == "muzzle"
+                   || attachment.name == "muzzle_l" || attachment.name == "rocket_l")
+                  && attachment.bone >= 0 && candidate.first.rfind("models/buildables/sentry", 0) == 0) {
+                sentryLaserAttachments.emplace(candidate.first + ":" + attachment.name, attachment);
+              }
+            }
+          }
+          staticPropMeshes.push_back(std::move(prepared));
+          continue;
+        }
         auto inspection = tf2::native::ModelLoader::inspectResources(candidate.first, paintRead);
         if (!inspection.renderableResourceSet || !inspection.metadata.valid) {
           traceFmt("map: static-prop model-refused path=%s stage=resources mdl=%d vvd=%d vtx=%d",
@@ -11815,80 +12285,102 @@ bool outlineVertexExtent = false;
     g_staticPropPaintedModels = 0;
     g_staticPropPaintedSlots = 0;
     const auto paintModels = [&](std::vector<PreparedEntityMesh>& models, int category) {
-    for (auto& prepared : models) {
-      if (!prepared.skinFamilies.available) {
-        traceFmt("gpu: entity paint skipped path=%s reason=skin family table unavailable: %s",
-          prepared.path.c_str(), prepared.skinFamilies.reason.c_str());
-        continue;
-      }
-      std::set<std::uint32_t> slots;
-      for (const auto& run : prepared.runs) slots.insert(run.materialSlot);
-      // T60 fix: paint the families this model HAS, not the two a team can ask
-      // for. A one-family model has no family 1, so a family-1 key could never be
-      // filled; the BLU instances of that model then had no model texture and the
-      // range fell back to the world atlas. The draw stage below clamps the
-      // request with the same rule, so the key uploaded here is the key it looks
-      // up there (see effectiveSkinFamily() in material_slot_resolution.h).
-      // World props use authored m_nSkin values, which are not restricted to
-      // the player models' two team families (control points have a third).
-      const std::uint32_t familyCount = prepared.priority == tf2::native::EntityMeshPriority::WorldProp
-        ? std::max(1u, prepared.skinFamilies.skinFamilyCount)
-        : tf2::native::selectableSkinFamilyCount(prepared.skinFamilies);
-      for (std::uint32_t family = 0; family < familyCount; ++family) {
-        for (const auto slot : slots) {
-          tf2::native::MaterialSlotResolution resolution;
-          if (!tf2::native::resolveMaterialSlot(prepared.skinFamilies, prepared.textureCandidates,
-                family, static_cast<std::int32_t>(slot), paintRead, resolution)) {
-            traceFmt("gpu: entity paint unresolved path=%s family=%u slot=%u reason=%s",
-              prepared.path.c_str(), family, slot, resolution.reason.c_str());
+      struct ParallelPaintResult {
+        bool hasSkipTrace = false;
+        struct UnresolvedEntry {
+          std::uint32_t family = 0;
+          std::uint32_t slot = 0;
+          std::string reason;
+        };
+        std::vector<UnresolvedEntry> unresolved;
+        std::vector<PreparedEntityMesh::PaintedSlot> paintedSlots;
+      };
+      std::vector<ParallelPaintResult> paintResults(models.size());
+      runParallelRange(models.size(), [&](std::size_t, std::size_t begin, std::size_t end) {
+        std::unordered_map<std::string, std::vector<std::uint8_t>> localVmtCache;
+        const auto threadPaintRead = [&](const std::string& resource) -> std::vector<std::uint8_t> {
+          if (const auto cached = assetLookupCache.find(resource); cached != assetLookupCache.end()) {
+            return cached->second.bytes;
+          }
+          auto it = localVmtCache.find(resource);
+          if (it != localVmtCache.end()) return it->second;
+          return localVmtCache.emplace(resource, assetChain.lookup(resource).bytes).first->second;
+        };
+        for (std::size_t m = begin; m < end; ++m) {
+          const auto& prepared = models[m];
+          auto& out = paintResults[m];
+          if (!prepared.skinFamilies.available) {
+            out.hasSkipTrace = true;
             continue;
           }
-          PreparedEntityMesh::PaintedSlot painted;
-          painted.materialSlot = slot;
-          painted.skinFamily = family;
-          painted.vmtPath = resolution.vmtPath;
-          painted.vtfPath = resolution.vtfPath;
-          if (category == 2 || prepared.priority == tf2::native::EntityMeshPriority::WorldProp) {
-            painted.materialFlags = (resolution.alphaTest ? 16u : 0u)
-              | (resolution.translucent ? 8u : 0u) | (resolution.noCull ? 256u : 0u)
-              | (resolution.additive ? 64u : 0u) | (resolution.unlit ? 512u : 0u)
-              | (resolution.modulate ? 1024u : 0u) | (resolution.modulate2x ? 2048u : 0u);
-            painted.secondVtfPath = resolution.secondVtfPath;
-            painted.proxy = resolution.proxy;
-            if (prepared.path.rfind("models/effects/cappoint", 0) == 0) {
-              traceFmt("map: material path=%s slot=%u family=%u shaderFlags=%u second=%s scroll=%d rate=%.3f angle=%.3f sine=%d period=%.3f min=%.3f max=%.3f",
-                prepared.path.c_str(), slot, family, painted.materialFlags,
-                painted.secondVtfPath.empty() ? "-" : painted.secondVtfPath.c_str(),
-                painted.proxy.textureScroll ? 1 : 0, painted.proxy.textureScrollRate,
-                painted.proxy.textureScrollAngle, painted.proxy.sineColor ? 1 : 0,
-                painted.proxy.sinePeriod, painted.proxy.sineMin, painted.proxy.sineMax);
+          std::set<std::uint32_t> slots;
+          for (const auto& run : prepared.runs) slots.insert(run.materialSlot);
+          const std::uint32_t familyCount = prepared.priority == tf2::native::EntityMeshPriority::WorldProp
+            ? std::max(1u, prepared.skinFamilies.skinFamilyCount)
+            : tf2::native::selectableSkinFamilyCount(prepared.skinFamilies);
+          for (std::uint32_t family = 0; family < familyCount; ++family) {
+            for (const auto slot : slots) {
+              tf2::native::MaterialSlotResolution resolution;
+              if (!tf2::native::resolveMaterialSlot(prepared.skinFamilies, prepared.textureCandidates,
+                    family, static_cast<std::int32_t>(slot), threadPaintRead, resolution)) {
+                out.unresolved.push_back({family, slot, std::move(resolution.reason)});
+                continue;
+              }
+              PreparedEntityMesh::PaintedSlot painted;
+              painted.materialSlot = slot;
+              painted.skinFamily = family;
+              painted.vmtPath = std::move(resolution.vmtPath);
+              painted.vtfPath = std::move(resolution.vtfPath);
+              if (category == 2 || prepared.priority == tf2::native::EntityMeshPriority::WorldProp) {
+                painted.materialFlags = (resolution.alphaTest ? 16u : 0u)
+                  | (resolution.translucent ? 8u : 0u) | (resolution.noCull ? 256u : 0u)
+                  | (resolution.additive ? 64u : 0u) | (resolution.unlit ? 512u : 0u)
+                  | (resolution.modulate ? 1024u : 0u) | (resolution.modulate2x ? 2048u : 0u);
+                painted.secondVtfPath = std::move(resolution.secondVtfPath);
+                painted.proxy = resolution.proxy;
+              }
+              out.paintedSlots.push_back(std::move(painted));
             }
           }
-          prepared.paintedSlots.push_back(std::move(painted));
+        }
+      });
+      for (std::size_t m = 0; m < models.size(); ++m) {
+        auto& prepared = models[m];
+        auto& out = paintResults[m];
+        if (out.hasSkipTrace) {
+          traceFmt("gpu: entity paint skipped path=%s reason=skin family table unavailable: %s",
+            prepared.path.c_str(), prepared.skinFamilies.reason.c_str());
+          continue;
+        }
+        for (const auto& u : out.unresolved) {
+          traceFmt("gpu: entity paint unresolved path=%s family=%u slot=%u reason=%s",
+            prepared.path.c_str(), u.family, u.slot, u.reason.c_str());
+        }
+        if (prepared.path.rfind("models/effects/cappoint", 0) == 0) {
+          for (const auto& painted : out.paintedSlots) {
+            traceFmt("map: material path=%s slot=%u family=%u shaderFlags=%u second=%s scroll=%d rate=%.3f angle=%.3f sine=%d period=%.3f min=%.3f max=%.3f",
+              prepared.path.c_str(), painted.materialSlot, painted.skinFamily, painted.materialFlags,
+              painted.secondVtfPath.empty() ? "-" : painted.secondVtfPath.c_str(),
+              painted.proxy.textureScroll ? 1 : 0, painted.proxy.textureScrollRate,
+              painted.proxy.textureScrollAngle, painted.proxy.sineColor ? 1 : 0,
+              painted.proxy.sinePeriod, painted.proxy.sineMin, painted.proxy.sineMax);
+          }
+        }
+        prepared.paintedSlots = std::move(out.paintedSlots);
+        entityPaintedSlotCountByKey[prepared.cacheKey] =
+          static_cast<std::uint32_t>(prepared.paintedSlots.size());
+        entityPaintedSlotCountByNormalizedPath[tf2::native::normalizeModelPath(prepared.path)] =
+          static_cast<std::uint32_t>(prepared.paintedSlots.size());
+        if (!prepared.paintedSlots.empty()) {
+          prepared.materialName = prepared.textureCandidates.empty() || prepared.textureCandidates.front().empty()
+            ? std::string() : prepared.textureCandidates.front().front();
+          prepared.materialVmtPath = prepared.paintedSlots.front().vmtPath;
+          prepared.materialVtfPath = prepared.paintedSlots.front().vtfPath;
+          if (category == 0) { ++entityMaterialResolvedModels; }
+          else if (category == 1) { ++g_overlayPaintedModels; }
+          else { ++g_staticPropPaintedModels; }
         }
       }
-      // T105: publish the paint count for this key whether or not it painted
-      // anything -- a zero here is the fallback-tint case, and the draw stage
-      // cannot tell "no texture" from "key not in the table" otherwise.
-      entityPaintedSlotCountByKey[prepared.cacheKey] =
-        static_cast<std::uint32_t>(prepared.paintedSlots.size());
-      entityPaintedSlotCountByNormalizedPath[tf2::native::normalizeModelPath(prepared.path)] =
-        static_cast<std::uint32_t>(prepared.paintedSlots.size());
-      if (!prepared.paintedSlots.empty()) {
-        // Keep the slot-0 fields meaningful for the dump/title readers that still
-        // look at them; the draw path uses paintedSlots, not these.
-        prepared.materialName = prepared.textureCandidates.empty() || prepared.textureCandidates.front().empty()
-          ? std::string() : prepared.textureCandidates.front().front();
-        prepared.materialVmtPath = prepared.paintedSlots.front().vmtPath;
-        prepared.materialVtfPath = prepared.paintedSlots.front().vtfPath;
-        // The world-pass counters keep meaning "the world pass". The overlay's
-        // nine bodies are counted separately, so raising the number a gate
-        // already asserts is not how this fix gets noticed.
-        if (category == 0) { ++entityMaterialResolvedModels; }
-        else if (category == 1) { ++g_overlayPaintedModels; }
-        else { ++g_staticPropPaintedModels; }
-      }
-    }
     };
     paintModels(preparedEntityMeshes, 0);
     paintModels(overlayBindMeshes, 1);
@@ -12009,38 +12501,62 @@ bool outlineVertexExtent = false;
   const std::size_t soundEventsRefused = soundBuild.refused;
   tf2::native::EntitySnapshotReplay destructionSnapshot;
   std::size_t buildingDestructionEffects = 0;
-  for (const auto& event : demoNetworkSummary.gameEvents) {
-    if (event.name != "object_destroyed") continue;
-    for (const auto& [name, value] : event.fields) {
-      if (name != "index") continue;
-      tf2::native::SoundPlaybackEvent stop;
-      const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), stop.entityIndex);
-      if (error == std::errc{} && end == value.data() + value.size()
-          && stop.entityIndex > 0 && stop.entityIndex < 2048) {
-        if (soundOriginFound && tf2::native::soundEventRelativeTick(event.tick, soundOriginTick, stop.tick)) {
-          stop.stopEntity = true;
-          soundTimeline.add(stop);
+  {
+    struct PendingDestruction {
+      std::int32_t tick = 0;
+      std::uint16_t entityIndex = 0;
+    };
+    std::vector<PendingDestruction> pendingDestructions;
+    std::vector<tf2::native::ArchivedBuildingQuery> queries;
+    for (const auto& event : demoNetworkSummary.gameEvents) {
+      if (event.name != "object_destroyed") continue;
+      for (const auto& [name, value] : event.fields) {
+        if (name != "index") continue;
+        tf2::native::SoundPlaybackEvent stop;
+        const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), stop.entityIndex);
+        if (error == std::errc{} && end == value.data() + value.size()
+            && stop.entityIndex > 0 && stop.entityIndex < 2048) {
+          if (soundOriginFound && tf2::native::soundEventRelativeTick(event.tick, soundOriginTick, stop.tick)) {
+            stop.stopEntity = true;
+            soundTimeline.add(stop);
+          }
+          const auto clock = tf2::native::mapPlaybackTickToServerTick(
+            demoNetworkSummary.packetServerTicks, demoNetworkSummary.packetServerTickKnown,
+            static_cast<double>(event.tick) - firstPacketTick);
+          if (!clock.known || clock.tick <= 0.0) break;
+          const auto tick = static_cast<std::int32_t>(clock.tick);
+          pendingDestructions.push_back({tick, static_cast<std::uint16_t>(stop.entityIndex)});
+          tf2::native::ArchivedBuildingQuery q;
+          q.tick = tick - 1;
+          q.entityIndex = static_cast<std::uint16_t>(stop.entityIndex);
+          queries.push_back(q);
         }
-        const auto clock = tf2::native::mapPlaybackTickToServerTick(
-          demoNetworkSummary.packetServerTicks, demoNetworkSummary.packetServerTickKnown,
-          static_cast<double>(event.tick) - firstPacketTick);
-        if (!clock.known || clock.tick <= 0.0) break;
-        const auto tick = static_cast<std::int32_t>(clock.tick);
-        const auto status = destructionSnapshot.read(demoNetworkSummary, tick - 1);
-        if (status != tf2::native::EntitySnapshotQueryStatus::Available) break;
+        break;
+      }
+    }
+    tf2::native::resolveArchivedBuildingWorldMatrices(demoNetworkSummary, queries);
+    for (std::size_t i = 0; i < queries.size(); ++i) {
+      std::array<float, 12> world = queries[i].world;
+      bool ok = queries[i].resolved;
+      if (!ok) {
+        if (!queries[i].fallbackNeeded) continue;
+        const auto status = destructionSnapshot.read(demoNetworkSummary, queries[i].tick);
+        if (status != tf2::native::EntitySnapshotQueryStatus::Available) continue;
         const auto& states = destructionSnapshot.states();
-        const auto entity = static_cast<std::size_t>(stop.entityIndex);
-        if (entity >= states.size() || states[entity].classId < 0) break;
+        const auto entity = static_cast<std::size_t>(queries[i].entityIndex);
+        if (entity >= states.size() || states[entity].classId < 0) continue;
         const auto classId = static_cast<std::size_t>(states[entity].classId);
-        if (classId >= demoNetworkSummary.serverClassSchemas.size()) break;
+        if (classId >= demoNetworkSummary.serverClassSchemas.size()) continue;
         const auto& type = demoNetworkSummary.serverClassSchemas[classId].name;
         if (type != "CObjectSentrygun" && type != "CObjectDispenser"
-            && type != "CObjectTeleporter" && type != "CObjectSapper") break;
-        std::array<float, 12> world;
+            && type != "CObjectTeleporter" && type != "CObjectSapper") continue;
         std::string reason;
-        if (!tf2::native::resolveEntityWorldMatrix(states, entity, world, reason)) break;
+        if (!tf2::native::resolveEntityWorldMatrix(states, entity, world, reason)) continue;
+        ok = true;
+      }
+      if (ok) {
         tf2::native::ProjectileTimelineEvent effect;
-        effect.tick = tick;
+        effect.tick = pendingDestructions[i].tick;
         effect.className = "BuildingDestroyed";
         effect.hasOrigin = true;
         effect.origin[0] = world[3];
@@ -12049,7 +12565,6 @@ bool outlineVertexExtent = false;
         demoNetworkSummary.projectileTimeline.push_back(std::move(effect));
         ++buildingDestructionEffects;
       }
-      break;
     }
   }
   soundTimeline.sortByTick();
@@ -14485,6 +15000,133 @@ bool outlineVertexExtent = false;
       mapCubemapReason.c_str());
     }
     const bool uploadedModel = !modelReady || renderer.uploadBindPoseModel(modelMetadata.bindPoseVertices);
+    const bool lowMemoryProps = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
+    std::unordered_map<std::string, PredecodedModelTexture> parallelModelVtfs;
+    std::unordered_map<std::string, PredecodedModelTexture> parallelOverlayVtfs;
+    {
+      if (predecodedPropLowMemory == lowMemoryProps) {
+        parallelModelVtfs = std::move(predecodedPropTextures);
+      } else {
+        predecodedPropTextures.clear();
+      }
+      struct PendingDecode {
+        std::string path;
+        std::vector<std::uint8_t> ownedBytes;
+        const std::vector<std::uint8_t>* externalBytes = nullptr;
+        PredecodedModelTexture decoded;
+      };
+      std::vector<PendingDecode> pendingModelDecodes;
+      std::unordered_set<std::string> queuedModelPaths;
+      const auto enqueueModelVtf = [&](const std::string& path, bool fromMaterialCache) {
+        if (path.empty() || parallelModelVtfs.count(path) || !queuedModelPaths.insert(path).second) return;
+        PendingDecode item;
+        item.path = path;
+        if (fromMaterialCache) {
+          const auto mIt = materialVtfCache.find(path);
+          if (mIt != materialVtfCache.end()) {
+            item.externalBytes = &mIt->second;
+            if (item.externalBytes->empty()) return;
+          } else if (const auto lIt = assetLookupCache.find(path); lIt != assetLookupCache.end()) {
+            item.externalBytes = &lIt->second.bytes;
+            if (item.externalBytes->empty()) return;
+          }
+        } else if (const auto lIt = assetLookupCache.find(path); lIt != assetLookupCache.end()) {
+          item.externalBytes = &lIt->second.bytes;
+          if (item.externalBytes->empty()) return;
+        }
+        pendingModelDecodes.push_back(std::move(item));
+      };
+      for (const auto& prepared : preparedEntityMeshes) {
+        for (const auto& painted : prepared.paintedSlots) {
+          enqueueModelVtf(painted.vtfPath, true);
+          enqueueModelVtf(painted.secondVtfPath, true);
+        }
+      }
+      for (const auto& prepared : staticPropMeshes) {
+        for (const auto& slot : prepared.paintedSlots) {
+          enqueueModelVtf(slot.vtfPath, false);
+          enqueueModelVtf(slot.secondVtfPath, false);
+        }
+      }
+      runParallelRange(pendingModelDecodes.size(), [&](std::size_t, std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+          auto& item = pendingModelDecodes[i];
+          if (!item.externalBytes && item.ownedBytes.empty()) {
+            item.ownedBytes = assetChain.lookup(item.path).bytes;
+          }
+          const auto& bytes = item.externalBytes ? *item.externalBytes : item.ownedBytes;
+          if (bytes.empty()) continue;
+          tf2::native::VtfTexture texture;
+          if (!texture.parse(bytes)) continue;
+          const auto& header = texture.header();
+          item.decoded.width = header.width;
+          item.decoded.height = header.height;
+          if (!lowMemoryProps) {
+            item.decoded.rgba = texture.decodeRgba(bytes);
+          } else {
+            item.decoded.rgba = texture.decodeRgbaAtMost(bytes, 128u, item.decoded.width, item.decoded.height);
+            if (!item.decoded.rgba.empty()) {
+              item.decoded.sourcePixels = static_cast<std::size_t>(header.width) * header.height;
+              item.decoded.decodedPixels = static_cast<std::size_t>(item.decoded.width) * item.decoded.height;
+            }
+          }
+        }
+      });
+      for (auto& item : pendingModelDecodes) {
+        if (!item.decoded.rgba.empty()) {
+          parallelModelVtfs.emplace(std::move(item.path), std::move(item.decoded));
+        }
+      }
+
+      std::vector<PendingDecode> pendingOverlayDecodes;
+      std::unordered_set<std::string> queuedOverlayPaths;
+      for (const auto& prepared : overlayBindMeshes) {
+        for (const auto& painted : prepared.paintedSlots) {
+          if (painted.vtfPath.empty() || !queuedOverlayPaths.insert(painted.vtfPath).second) continue;
+          if (!lowMemoryProps) {
+            const auto preIt = parallelModelVtfs.find(painted.vtfPath);
+            if (preIt != parallelModelVtfs.end()) {
+              parallelOverlayVtfs.emplace(painted.vtfPath, preIt->second);
+              continue;
+            }
+          }
+          PendingDecode item;
+          item.path = painted.vtfPath;
+          if (const auto mIt = materialVtfCache.find(painted.vtfPath); mIt != materialVtfCache.end()) {
+            item.externalBytes = &mIt->second;
+            if (item.externalBytes->empty()) continue;
+          } else if (const auto lIt = assetLookupCache.find(painted.vtfPath); lIt != assetLookupCache.end()) {
+            item.externalBytes = &lIt->second.bytes;
+            if (item.externalBytes->empty()) continue;
+          }
+          pendingOverlayDecodes.push_back(std::move(item));
+        }
+      }
+      runParallelRange(pendingOverlayDecodes.size(), [&](std::size_t, std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+          auto& item = pendingOverlayDecodes[i];
+          if (!item.externalBytes && item.ownedBytes.empty()) {
+            item.ownedBytes = assetChain.lookup(item.path).bytes;
+          }
+          const auto& bytes = item.externalBytes ? *item.externalBytes : item.ownedBytes;
+          if (bytes.empty()) continue;
+          tf2::native::VtfTexture texture;
+          if (!texture.parse(bytes)) continue;
+          item.decoded.width = texture.header().width;
+          item.decoded.height = texture.header().height;
+          item.decoded.rgba = texture.decodeRgba(bytes);
+        }
+      });
+      for (auto& item : pendingOverlayDecodes) {
+        if (!item.decoded.rgba.empty()) {
+          parallelOverlayVtfs.emplace(std::move(item.path), std::move(item.decoded));
+        }
+      }
+      if (lowMemoryProps) {
+        materialVtfCache.clear();
+        assetLookupCache.clear();
+      }
+    }
     entityMaterialUploadFlags.assign(preparedEntityMeshes.size(), 0);
     for (std::size_t preparedIndex = 0; preparedIndex < preparedEntityMeshes.size(); ++preparedIndex) {
       const double modelBeginMs = traceNowMs();
@@ -14503,26 +15145,31 @@ bool outlineVertexExtent = false;
       // one RGBA buffer is alive, then hand it to the renderer keyed by the pair.
       std::size_t preparedPainted = 0;
       for (const auto& painted : prepared.paintedSlots) {
-        UINT preparedWidth = 0, preparedHeight = 0;
-        const auto preparedRgba = decodeModelVtf(
-            readMaterialVtf(painted.vtfPath), preparedWidth, preparedHeight);
-        if (preparedRgba.empty()) {
+        const auto preFirst = parallelModelVtfs.find(painted.vtfPath);
+        if (preFirst == parallelModelVtfs.end() || preFirst->second.rgba.empty()) {
           traceFmt("gpu: model %zu/%zu slot=%u family=%u decode-failed %.1fms %s", preparedIndex,
             preparedEntityMeshes.size(), painted.materialSlot, painted.skinFamily,
             traceNowMs() - modelBeginMs, painted.vtfPath.c_str());
           continue;
         }
-        std::vector<std::uint8_t> secondRgba;
+        const UINT preparedWidth = preFirst->second.width;
+        const UINT preparedHeight = preFirst->second.height;
+        const auto& preparedRgba = preFirst->second.rgba;
+        const std::vector<std::uint8_t>* secondRgbaPtr = nullptr;
         UINT secondWidth = 0, secondHeight = 0;
+        static const std::vector<std::uint8_t> kEmptyRgba;
         if (!painted.secondVtfPath.empty()) {
-          secondRgba = decodeModelVtf(
-              readMaterialVtf(painted.secondVtfPath), secondWidth, secondHeight);
-          if (secondRgba.empty()) {
+          const auto preSecond = parallelModelVtfs.find(painted.secondVtfPath);
+          if (preSecond == parallelModelVtfs.end() || preSecond->second.rgba.empty()) {
             traceFmt("gpu: map-model second-texture-refused path=%s material=%s texture=%s",
               prepared.path.c_str(), painted.vmtPath.c_str(), painted.secondVtfPath.c_str());
             continue;
           }
+          secondRgbaPtr = &preSecond->second.rgba;
+          secondWidth = preSecond->second.width;
+          secondHeight = preSecond->second.height;
         }
+        const auto& secondRgba = secondRgbaPtr ? *secondRgbaPtr : kEmptyRgba;
         if (renderer.uploadEntityModelTexture(prepared.cacheKey, painted.materialSlot, painted.skinFamily,
               preparedRgba, preparedWidth, preparedHeight, painted.materialFlags,
               secondRgba, secondWidth, secondHeight,
@@ -14550,17 +15197,8 @@ bool outlineVertexExtent = false;
     std::size_t staticPropMeshesRejected = 0;
     std::unordered_map<std::string, tf2::native::Texture2D> staticPropTextures;
     std::size_t staticPropTextureReuses = 0;
-    const bool lowMemoryProps = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
     std::size_t sourcePropPixels = 0;
     std::size_t decodedPropPixels = 0;
-    const auto readPropResource = [&](const std::string& path) {
-      return assetChain.lookup(path).bytes;
-    };
-    const auto decodeProp = [&](const std::vector<std::uint8_t>& bytes,
-        UINT& width, UINT& height) -> std::vector<std::uint8_t> {
-      return decodeModelVtf(bytes, width, height, &sourcePropPixels, &decodedPropPixels);
-    };
-    if (lowMemoryProps) materialVtfCache.clear();
     for (const auto& prepared : staticPropMeshes) {
       const auto* vertices = uploadVertices(prepared);
       if (!vertices) return false;
@@ -14576,35 +15214,48 @@ bool outlineVertexExtent = false;
       for (const auto& slot : prepared.paintedSlots) {
         auto& base = staticPropTextures[slot.vtfPath];
         UINT width = 0, height = 0;
-        std::vector<std::uint8_t> rgba;
+        const std::vector<std::uint8_t>* rgbaPtr = nullptr;
+        static const std::vector<std::uint8_t> kEmptyPropRgba;
         if (!base.view()) {
-          rgba = decodeProp(readPropResource(slot.vtfPath), width, height);
-          if (rgba.empty()) continue;
+          const auto preIt = parallelModelVtfs.find(slot.vtfPath);
+          if (preIt == parallelModelVtfs.end() || preIt->second.rgba.empty()) continue;
+          width = preIt->second.width;
+          height = preIt->second.height;
+          sourcePropPixels += preIt->second.sourcePixels;
+          decodedPropPixels += preIt->second.decodedPixels;
+          rgbaPtr = &preIt->second.rgba;
         } else {
           ++staticPropTextureReuses;
         }
         tf2::native::Texture2D* second = nullptr;
-        std::vector<std::uint8_t> secondRgba;
+        const std::vector<std::uint8_t>* secondRgbaPtr = nullptr;
         UINT secondWidth = 0, secondHeight = 0;
         if (!slot.secondVtfPath.empty()) {
           second = &staticPropTextures[slot.secondVtfPath];
           if (!second->view()) {
-            secondRgba = decodeProp(readPropResource(slot.secondVtfPath), secondWidth, secondHeight);
-            if (secondRgba.empty()) {
+            const auto preSecond = parallelModelVtfs.find(slot.secondVtfPath);
+            if (preSecond == parallelModelVtfs.end() || preSecond->second.rgba.empty()) {
               traceFmt("gpu: map-model second-texture-refused path=%s material=%s texture=%s",
                 prepared.path.c_str(), slot.vmtPath.c_str(), slot.secondVtfPath.c_str());
               continue;
             }
+            secondWidth = preSecond->second.width;
+            secondHeight = preSecond->second.height;
+            sourcePropPixels += preSecond->second.sourcePixels;
+            decodedPropPixels += preSecond->second.decodedPixels;
+            secondRgbaPtr = &preSecond->second.rgba;
           } else {
             ++staticPropTextureReuses;
           }
         }
         if (renderer.uploadEntityModelTexture(prepared.cacheKey, slot.materialSlot,
-              slot.skinFamily, rgba, width, height, slot.materialFlags, secondRgba,
+              slot.skinFamily, rgbaPtr ? *rgbaPtr : kEmptyPropRgba, width, height,
+              slot.materialFlags, secondRgbaPtr ? *secondRgbaPtr : kEmptyPropRgba,
               secondWidth, secondHeight, slot.proxy, &base, second)) ++painted;
       }
       if (painted > 0) ++staticPropMeshesUploaded;
     }
+    parallelModelVtfs.clear();
     traceFmt("gpu: static-prop textures assets=%zu reuses=%zu",
       staticPropTextures.size(), staticPropTextureReuses);
     staticPropTextures.clear();
@@ -14657,20 +15308,13 @@ bool outlineVertexExtent = false;
       // texture view is skipped by the entity draw pass, so an upload without
       // this is a body that is accepted, counted and never rasterised.
       for (const auto& painted : prepared.paintedSlots) {
-        const auto& overlayVtf = readMaterialVtf(painted.vtfPath);
-        tf2::native::VtfTexture overlayTexture;
-        std::vector<std::uint8_t> overlayRgba;
-        if (overlayVtf.empty() || !overlayTexture.parse(overlayVtf)
-            || (overlayRgba = overlayTexture.decodeRgba(overlayVtf)).empty()) {
+        const auto overlayIt = parallelOverlayVtfs.find(painted.vtfPath);
+        if (overlayIt == parallelOverlayVtfs.end() || overlayIt->second.rgba.empty()) {
           traceFmt("gpu: overlay texture decode-failed key=%s slot=%u family=%u %s",
             prepared.cacheKey.c_str(), painted.materialSlot, painted.skinFamily, painted.vtfPath.c_str());
           continue;
         }
-        // A texture that decodes to black is indistinguishable from a missing
-        // one from the outside: the draw is accepted, the range is textured, and
-        // the body comes out a silhouette. Publish the size and a subsampled mean
-        // of the RGBA that was actually handed to the GPU, so "the body is black"
-        // can be attributed to the texture or excluded from it.
+        const auto& overlayRgba = overlayIt->second.rgba;
         double overlayR = 0.0, overlayG = 0.0, overlayB = 0.0, overlayA = 0.0;
         std::size_t overlaySamples = 0;
         for (std::size_t sampleIndex = 0; sampleIndex + 3 < overlayRgba.size(); sampleIndex += 4 * 4093) {
@@ -14681,13 +15325,9 @@ bool outlineVertexExtent = false;
           ++overlaySamples;
         }
         const double overlayScale = overlaySamples > 0 ? 1.0 / static_cast<double>(overlaySamples) : 0.0;
-        // The texel the shader interpolates towards at the mesh's first vertex,
-        // read from the very RGBA about to be uploaded. If this is black then a
-        // black body is a GPU-side bind problem, not a texture or uv problem --
-        // the two have opposite fixes.
         float overlayTexel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        const UINT overlayTexWidth = overlayTexture.header().width;
-        const UINT overlayTexHeight = overlayTexture.header().height;
+        const UINT overlayTexWidth = overlayIt->second.width;
+        const UINT overlayTexHeight = overlayIt->second.height;
         if (!vertices.empty() && overlayTexWidth > 0 && overlayTexHeight > 0) {
           const float overlaySampleU = vertices.front().texcoord[0];
           const float overlaySampleV = vertices.front().texcoord[1];
@@ -14711,11 +15351,11 @@ bool outlineVertexExtent = false;
           }
         }
         const bool overlayUploaded = renderer.uploadEntityModelTexture(prepared.cacheKey, painted.materialSlot, painted.skinFamily,
-              overlayRgba, overlayTexture.header().width, overlayTexture.header().height,
+              overlayRgba, overlayTexWidth, overlayTexHeight,
               0, {}, 0, 0, painted.proxy);
         traceFmt("gpu: overlay texture key=%s slot=%u family=%u size=%ux%u uploaded=%d meanRGBA=%.1f,%.1f,%.1f,%.1f samples=%zu vtf=%s",
           prepared.cacheKey.c_str(), painted.materialSlot, painted.skinFamily,
-          overlayTexture.header().width, overlayTexture.header().height, overlayUploaded ? 1 : 0,
+          overlayTexWidth, overlayTexHeight, overlayUploaded ? 1 : 0,
           overlayR * overlayScale, overlayG * overlayScale, overlayB * overlayScale, overlayA * overlayScale,
           overlaySamples, painted.vtfPath.c_str());
         traceFmt("gpu: overlay texel key=%s slot=%u family=%u uv=%.4f,%.4f rgba=%.0f,%.0f,%.0f,%.0f",
@@ -15225,12 +15865,13 @@ bool outlineVertexExtent = false;
       // `lighting_semantics_probe --list-bump`: chainMissing=9, pakfileOnly=9,
       // absent=0.
       const auto readFeatureResource = [&](const std::string& path) {
-        std::vector<std::uint8_t> bytes = assetChain.lookup(path).bytes;
+        std::vector<std::uint8_t> bytes = lookupCached(path).bytes;
         if (bytes.empty() && mapPakfileBytes && !mapPakfileBytes->empty()) {
           std::vector<std::uint8_t> packed;
-          if (tf2::native::bspPakfileEntry(*mapPakfileBytes, path, packed, nullptr)) {
-            bytes = std::move(packed);
-          }
+          const bool ok = (mapPakfileIndex && mapPakfileIndex->valid())
+            ? mapPakfileIndex->readEntry(*mapPakfileBytes, path, packed, nullptr)
+            : tf2::native::bspPakfileEntry(*mapPakfileBytes, path, packed, nullptr);
+          if (ok) bytes = std::move(packed);
         }
         return bytes;
       };

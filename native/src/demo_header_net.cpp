@@ -13,6 +13,7 @@
 #include <iterator>
 #include <queue>
 #include <chrono>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -273,11 +274,176 @@ bool flattenSendTableSchemas(DemoNetworkSummary& summary) {
       prop.fullName = prop.ownerTable.empty() ? prop.name : (prop.ownerTable + "." + prop.name);
     }
     summary.sendTableSchemas[i].flattenedProps = std::move(output);
+    summary.sendTableSchemas[i].watchMaskReady = false;
+    ensureSendTableWatchMasks(summary.sendTableSchemas[i]);
     summary.dataTableFlattenedPropCount += summary.sendTableSchemas[i].flattenedProps.size();
   }
   return true;
 }
 } // namespace
+
+void ensureSendTableWatchMasks(const SendTableSchema& table) {
+  if (table.watchMaskReady) return;
+  table.renderModelProp = -1;
+  table.renderSeqProp = -1;
+  table.renderCycleProp = -1;
+  table.renderRateProp = -1;
+  table.renderEffectsProp = -1;
+  table.renderAmbiguous = false;
+  table.visLifeStateProp = -1;
+  table.visHealthProp = -1;
+  table.visCondProp = -1;
+  table.visCondBitsProp = -1;
+  table.visAmbiguous = false;
+  table.stancePropIndices.clear();
+  table.vmPropIndices.clear();
+  table.teamClassPropIndices.clear();
+  const auto recordUnique = [](std::int16_t& slot, bool& ambiguous, std::size_t idx) {
+    if (idx > static_cast<std::size_t>(std::numeric_limits<std::int16_t>::max())) {
+      ambiguous = true;
+      return;
+    }
+    if (slot >= 0) ambiguous = true;
+    else slot = static_cast<std::int16_t>(idx);
+  };
+  for (std::size_t idx = 0; idx < table.flattenedProps.size(); ++idx) {
+    const auto& prop = table.flattenedProps[idx];
+    const std::string& raw = prop.name;
+    const std::size_t dot = raw.find_last_of('.');
+    const std::string_view name = dot == std::string::npos
+      ? std::string_view(raw)
+      : std::string_view(raw).substr(dot + 1u);
+    std::uint32_t mask = 0u;
+    if (!name.empty()) {
+      switch (name.back()) {
+        case 'x':
+          if (name == "m_nModelIndex") {
+            mask |= kPropWatchRenderTrack | kPropWatchViewModelSeq | kPropWatchAuditExtra;
+            recordUnique(table.renderModelProp, table.renderAmbiguous, idx);
+          } else if (name == "m_nViewModelIndex") {
+            mask |= kPropWatchViewModelSeq;
+          } else if (name == "m_iWorldModelIndex") {
+            mask |= kPropWatchWeaponWorldModel;
+          } else if (name == "m_iItemDefinitionIndex" || name == "m_nPlayerCondEx") {
+            mask |= kPropWatchAuditCore;
+          }
+          break;
+        case 'e':
+          if (name == "m_nSequence") {
+            mask |= kPropWatchRenderTrack | kPropWatchViewModelSeq | kPropWatchAuditExtra;
+            recordUnique(table.renderSeqProp, table.renderAmbiguous, idx);
+          } else if (name == "m_flCycle") {
+            mask |= kPropWatchRenderTrack | kPropWatchViewModelSeq | kPropWatchAuditExtra;
+            recordUnique(table.renderCycleProp, table.renderAmbiguous, idx);
+          } else if (name == "m_flPlaybackRate") {
+            mask |= kPropWatchRenderTrack | kPropWatchViewModelSeq | kPropWatchAuditExtra;
+            recordUnique(table.renderRateProp, table.renderAmbiguous, idx);
+          } else if (name == "m_lifeState") {
+            mask |= kPropWatchPlayerVis | kPropWatchTravelled | kPropWatchAuditCore;
+            recordUnique(table.visLifeStateProp, table.visAmbiguous, idx);
+          } else if (name == "m_flDucktime") {
+            mask |= kPropWatchPlayerStance;
+          } else if (name == "m_flSimulationTime") {
+            mask |= kPropWatchAuditSimTime | kPropWatchAuditCore;
+          } else if (name == "m_nChargeResistType" || name == "m_iWeaponState"
+              || name == "m_bCritFire") {
+            mask |= kPropWatchAuditCore;
+          } else if (name == "m_iCurrentTube" || name == "m_iGoalTube") {
+            mask |= kPropWatchAuditExtra;
+          }
+          break;
+        case 's':
+          if (name == "m_fEffects") {
+            mask |= kPropWatchRenderTrack | kPropWatchViewModelSeq;
+            recordUnique(table.renderEffectsProp, table.renderAmbiguous, idx);
+          } else if (name == "_condition_bits") {
+            mask |= kPropWatchPlayerVis | kPropWatchAuditCore;
+            recordUnique(table.visCondBitsProp, table.visAmbiguous, idx);
+          } else if (name == "m_fFlags") {
+            mask |= kPropWatchPlayerStance;
+          } else if (name == "m_angEyeAngles") {
+            mask |= kPropWatchTransform;
+          } else if (name == "m_iClass") {
+            mask |= kPropWatchTeamClass | kPropWatchAuditCore;
+          }
+          break;
+        case 'h':
+          if (name == "m_iHealth") {
+            mask |= kPropWatchPlayerVis;
+            recordUnique(table.visHealthProp, table.visAmbiguous, idx);
+          }
+          break;
+        case 'd':
+          if (name == "m_nPlayerCond") {
+            mask |= kPropWatchPlayerVis | kPropWatchAuditCore;
+            recordUnique(table.visCondProp, table.visAmbiguous, idx);
+          } else if (name == "m_bDucked") {
+            mask |= kPropWatchPlayerStance;
+          }
+          break;
+        case 'g':
+          if (name == "m_bDucking") mask |= kPropWatchPlayerStance;
+          break;
+        case 'y':
+          if (name == "m_nAnimationParity") {
+            mask |= kPropWatchViewModelSeq | kPropWatchAuditExtra;
+          } else if (name == "m_nNewSequenceParity") {
+            mask |= kPropWatchViewModelSeq;
+          } else if (name == "m_hOwnerEntity") {
+            mask |= kPropWatchAuditCore;
+          }
+          break;
+        case 'n':
+          if (name == "m_hWeapon") mask |= kPropWatchViewModelSeq;
+          else if (name == "m_vecOrigin") mask |= kPropWatchTransform | kPropWatchTravelled | kPropWatchAuditCore;
+          else if (name == "m_angRotation") mask |= kPropWatchTransform;
+          break;
+        case 'r':
+          if (name == "m_hOwner") mask |= kPropWatchViewModelSeq | kPropWatchAuditCore;
+          break;
+        case 'm':
+          if (name == "m_iTeamNum") mask |= kPropWatchTeamClass | kPropWatchAuditCore;
+          break;
+        case 'l':
+          if (name == "m_flChargeLevel") mask |= kPropWatchAuditCore;
+          break;
+        case ']':
+          if (name == "m_vecViewOffset[2]") mask |= kPropWatchPlayerStance;
+          else if (name == "m_vecOrigin[2]") mask |= kPropWatchTransform | kPropWatchTravelled | kPropWatchAuditCore;
+          else if (name == "m_angEyeAngles[0]" || name == "m_angEyeAngles[1]") {
+            mask |= kPropWatchTransform | kPropWatchAuditCore;
+          }
+          break;
+        case 't':
+          if (name == "m_hMoveParent" || name == "m_iParentAttachment") {
+            mask |= kPropWatchTransform;
+          } else if (name == "m_bHitTarget") {
+            mask |= kPropWatchAuditCore;
+          }
+          break;
+        case '2':
+          if (name == "m_nPlayerCondEx2") mask |= kPropWatchAuditCore;
+          break;
+        case '3':
+          if (name == "m_nPlayerCondEx3") mask |= kPropWatchAuditCore;
+          break;
+        case '4':
+          if (name == "m_nPlayerCondEx4") mask |= kPropWatchAuditCore;
+          break;
+        default:
+          break;
+      }
+    }
+    if (idx <= static_cast<std::size_t>(std::numeric_limits<std::int16_t>::max())) {
+      const auto i16 = static_cast<std::int16_t>(idx);
+      if (mask & kPropWatchPlayerStance) table.stancePropIndices.push_back(i16);
+      if (mask & (kPropWatchViewModelSeq | kPropWatchWeaponWorldModel)) table.vmPropIndices.push_back(i16);
+      if (mask & kPropWatchTeamClass) table.teamClassPropIndices.push_back(i16);
+    }
+    const_cast<SendPropSchema&>(prop).watchMask = mask;
+  }
+  table.watchMaskReady = true;
+}
 
 bool readSendTable(MessageBits& bits, DemoNetworkSummary& summary) {
   std::uint32_t needsDecoder = 0;
@@ -591,7 +757,10 @@ bool readSendPropValueDepth(MessageBits& bits, const SendPropSchema& prop, Entit
                             std::uint32_t depth) {
   constexpr std::uint32_t kMaxValueDepth = 64;
   if (depth > kMaxValueDepth) return false;
-  value = {};
+  if (prop.type == SendPropType::Array || prop.type == SendPropType::String
+      || prop.type == SendPropType::DataTable) {
+    value = {};
+  }
   value.type = prop.type;
   const std::uint16_t flags = prop.flags;
   switch (prop.type) {

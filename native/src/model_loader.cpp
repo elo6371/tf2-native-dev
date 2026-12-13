@@ -3,15 +3,18 @@
 #include "item_schema.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <map>
 #include <memory>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <unordered_map>
 
 namespace tf2::native {
@@ -1336,69 +1339,129 @@ std::vector<ModelRenderRequest> ModelLoader::buildRenderRequests(const AssetRoot
   ModelRenderRequestStats* stats) {
   std::vector<ModelRenderRequest> requests;
   requests.reserve(std::min<std::size_t>(references.size(), 2048u));
-  std::unordered_map<std::string, ModelAssetCandidate> candidateCache;
-  std::unordered_map<std::string, ModelInspection> inspectionCache;
-  candidateCache.reserve(256);
-  inspectionCache.reserve(256);
-  // The archives live on the AssetRoot and are parsed once for the whole run,
-  // not once per call. This used to keep a private cache keyed by archive path,
-  // which still paid a full directory parse for the first lookup of every
-  // archive in every call -- and the callers make several such calls per demo.
   const VpkArchiveSet& archives = root.archives();
   if (stats) stats->archiveOpens += archives.size();
-  for (const auto& reference : references) {
+
+  struct RefPlan {
+    std::size_t refIndex = 0;
+    std::size_t uniqueIdx = 0;
+    std::string normalized;
+  };
+  struct UniqueModelWork {
+    AssetReference repRef;
+    std::string normalized;
+    ModelAssetCandidate candidate;
+    bool needInspect = false;
+    bool inspectLoose = false;
+    bool inspectPacked = false;
+    bool vpkExtract = false;
+    ModelInspection inspection;
+  };
+
+  std::vector<RefPlan> refPlans;
+  refPlans.reserve(std::min<std::size_t>(references.size(), 2048u));
+  std::unordered_map<std::string, std::size_t> uniqueIndexByPath;
+  uniqueIndexByPath.reserve(256);
+  std::vector<UniqueModelWork> uniqueWork;
+  uniqueWork.reserve(256);
+
+  for (std::size_t r = 0; r < references.size(); ++r) {
+    const auto& reference = references[r];
     if (!reference.hasModelPath || reference.modelPath.empty()) continue;
-    if (requests.size() >= 2048u) break;
+    if (refPlans.size() >= 2048u) break;
+    std::string normalized = normalizeModelPath(reference.modelPath);
+    auto [it, inserted] = uniqueIndexByPath.emplace(normalized, uniqueWork.size());
+    if (inserted) {
+      UniqueModelWork work;
+      work.repRef = reference;
+      work.normalized = normalized;
+      uniqueWork.push_back(std::move(work));
+    }
+    refPlans.push_back({r, it->second, std::move(normalized)});
+  }
+
+  if (!uniqueWork.empty()) {
+    const unsigned hw = std::thread::hardware_concurrency();
+    const std::size_t workers = std::min<std::size_t>(
+      uniqueWork.size(), std::clamp<std::size_t>(hw == 0 ? 4u : hw, 2u, 6u));
+    std::atomic<std::size_t> cursor{0};
+    auto processUnique = [&]() {
+      while (true) {
+        const std::size_t idx = cursor.fetch_add(1, std::memory_order_relaxed);
+        if (idx >= uniqueWork.size()) break;
+        auto& work = uniqueWork[idx];
+        work.candidate = resolveAssetReference(root, work.repRef, schema);
+        work.inspectLoose = work.candidate.resolution == ModelAssetResolution::FoundLoose
+          && work.candidate.companionSetComplete;
+        work.inspectPacked = work.candidate.resolution == ModelAssetResolution::FoundVpk
+          && work.candidate.companionSetComplete && !work.candidate.vpkArchives.empty();
+        work.needInspect = work.inspectLoose || work.inspectPacked;
+        if (!work.needInspect) continue;
+        if (work.inspectPacked) {
+          work.vpkExtract = true;
+          if (const auto* archive = archives.find(work.candidate.vpkArchives.front())) {
+            work.inspection = ModelLoader::inspectVpk(*archive, work.normalized);
+          } else {
+            work.inspection.diagnostics.push_back("failed to open VPK archive for inspection");
+          }
+        } else {
+          work.inspection = inspect(work.candidate.resources);
+        }
+      }
+    };
+    if (workers <= 1) {
+      processUnique();
+    } else {
+      std::vector<std::future<void>> tasks;
+      tasks.reserve(workers - 1);
+      for (std::size_t w = 1; w < workers; ++w) {
+        tasks.push_back(std::async(std::launch::async, processUnique));
+      }
+      processUnique();
+      for (auto& t : tasks) t.get();
+    }
+  }
+
+  std::vector<std::uint8_t> candidateSeen(uniqueWork.size(), 0);
+  std::vector<std::uint8_t> inspectionSeen(uniqueWork.size(), 0);
+  for (const auto& plan : refPlans) {
+    const auto& reference = references[plan.refIndex];
+    const auto& work = uniqueWork[plan.uniqueIdx];
     ModelRenderRequest request;
     request.entityIndex = reference.entityIndex;
     request.classId = reference.classId;
     request.className = reference.className;
     request.modelPath = reference.modelPath;
     request.modelPathFromWorldModelIndex = reference.modelPathFromWorldModelIndex;
-    const auto normalized = normalizeModelPath(reference.modelPath);
-    auto candidateIt = candidateCache.find(normalized);
-    if (candidateIt == candidateCache.end()) {
+    if (!candidateSeen[plan.uniqueIdx]) {
+      candidateSeen[plan.uniqueIdx] = 1;
       if (stats) ++stats->candidateResolves;
-      candidateIt = candidateCache.emplace(normalized, resolveAssetReference(root, reference, schema)).first;
     } else if (stats) {
       ++stats->candidateCacheHits;
     }
-    const auto& candidate = candidateIt->second;
+    const auto& candidate = work.candidate;
     request.resolution = candidate.resolution;
     request.companionSetComplete = candidate.companionSetComplete;
     request.diagnostic = candidate.diagnostic;
-    const bool inspectLoose = candidate.resolution == ModelAssetResolution::FoundLoose
-      && candidate.companionSetComplete;
-    const bool inspectPacked = candidate.resolution == ModelAssetResolution::FoundVpk
-      && candidate.companionSetComplete && !candidate.vpkArchives.empty();
-    if (inspectLoose || inspectPacked) {
-      auto inspectionIt = inspectionCache.find(normalized);
-      if (inspectionIt == inspectionCache.end()) {
-        if (stats) ++stats->inspections;
-        ModelInspection inspection;
-        if (inspectPacked) {
-          if (stats) ++stats->vpkExtracts;
-          if (const auto* archive = archives.find(candidate.vpkArchives.front())) {
-            inspection = ModelLoader::inspectVpk(*archive, normalized);
-            request.inspectedFromVpk = true;
-          } else {
-            inspection.diagnostics.push_back("failed to open VPK archive for inspection");
-          }
-        } else {
-          inspection = inspect(candidate.resources);
+    if (work.needInspect) {
+      if (!inspectionSeen[plan.uniqueIdx]) {
+        inspectionSeen[plan.uniqueIdx] = 1;
+        if (stats) {
+          ++stats->inspections;
+          if (work.vpkExtract) ++stats->vpkExtracts;
         }
-        inspectionIt = inspectionCache.emplace(normalized, std::move(inspection)).first;
+        request.inspectedFromVpk = work.vpkExtract;
       } else {
         if (stats) ++stats->inspectionCacheHits;
-        request.inspectedFromVpk = inspectPacked;
+        request.inspectedFromVpk = work.inspectPacked;
       }
-      request.inspection = inspectionIt->second;
+      request.inspection = work.inspection;
       request.checksum = request.inspection.metadata.checksum;
-      request.cacheKey = normalized + "#" + std::to_string(request.checksum);
+      request.cacheKey = plan.normalized + "#" + std::to_string(request.checksum);
       request.renderable = request.inspection.renderableResourceSet;
       if (!request.renderable) request.diagnostic += "; inspection is not renderable";
     } else {
-      request.cacheKey = normalized + "#uninspected";
+      request.cacheKey = plan.normalized + "#uninspected";
     }
     requests.push_back(std::move(request));
   }

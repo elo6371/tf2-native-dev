@@ -267,16 +267,15 @@ void appendProjectileTrackSamples(DemoNetworkSummary& summary, std::int32_t tick
         isProjectileTrackClass(summary.serverClassSchemas[id].name) ? 1 : 0;
     }
   }
-  for (std::size_t entity = 0; entity < summary.entityStates.size() && entity < 2048u; ++entity) {
+  const auto processSlot = [&](std::size_t entity) {
+    if (entity >= summary.entityStates.size()) return;
     const auto& state = summary.entityStates[entity];
-    if (state.classId < 0) continue;
+    if (state.classId < 0) return;
     ++liveEntities;
-    // Bounded by the table, not by the vector: a class id past the mask cannot be
-    // a tracked class, and indexing past it would read a neighbouring byte.
-    if (static_cast<std::size_t>(state.classId) >= summary.projectileTrackClassMask.size()) continue;
-    if (!summary.projectileTrackClassMask[static_cast<std::size_t>(state.classId)]) continue;
+    if (static_cast<std::size_t>(state.classId) >= summary.projectileTrackClassMask.size()) return;
+    if (!summary.projectileTrackClassMask[static_cast<std::size_t>(state.classId)]) return;
     ProjectileTrackSample sample;
-    if (!readProjectileTrackProperties(state, sample)) continue;
+    if (!readProjectileTrackProperties(state, sample)) return;
     if ((!sample.hasTeam || (sample.teamRaw != 2 && sample.teamRaw != 3))
         && sample.hasOwner && sample.ownerIndex < summary.entityStates.size()) {
       const auto& owner = summary.entityStates[sample.ownerIndex];
@@ -293,16 +292,21 @@ void appendProjectileTrackSamples(DemoNetworkSummary& summary, std::int32_t tick
         ? summary.projectileTrackSlotGeneration[entity] : 0u;
     sample.classId = state.classId;
     if (summary.projectileTrackSamples.size() >= limit) {
-      // Bounded, and the collision is counted rather than silently absorbed. On
-      // the two demos measured here the list never comes close to the bound.
-      // Release a block so a long demo at the retention limit does not move
-      // the whole vector for every sample in every packet.
       const std::size_t dropped = std::max<std::size_t>(1, limit / 64u);
       summary.projectileTrackSamples.erase(summary.projectileTrackSamples.begin(),
         summary.projectileTrackSamples.begin() + static_cast<std::ptrdiff_t>(dropped));
       summary.projectileTrackSamplesDropped += dropped;
     }
     summary.projectileTrackSamples.push_back(sample);
+  };
+  if (!measure && !summary.activeProjectilePresent.empty()) {
+    for (const std::uint16_t entity : summary.activeProjectileSlots) {
+      processSlot(entity);
+    }
+  } else {
+    for (std::size_t entity = 0; entity < summary.entityStates.size() && entity < 2048u; ++entity) {
+      processSlot(entity);
+    }
   }
   finish();
 }

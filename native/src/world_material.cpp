@@ -200,15 +200,14 @@ std::string normalizePakfileName(std::string value) {
   return value;
 }
 
-} // namespace
+struct PakfileCentralDir {
+  std::uint32_t lumpOffset = 0;
+  std::uint64_t lumpEnd = 0;
+  std::uint32_t entryCount = 0;
+  std::size_t directoryAt = 0;
+};
 
-bool bspPakfileEntry(const std::vector<std::uint8_t>& bspBytes, const std::string& name,
-    std::vector<std::uint8_t>& out, std::string* reason) {
-  out.clear();
-  const auto fail = [&](const std::string& message) {
-    if (reason) *reason = message;
-    return false;
-  };
+bool locatePakfileCentralDirectory(const std::vector<std::uint8_t>& bspBytes, PakfileCentralDir& out) {
   if (bspBytes.size() < 8 + 64 * 16) return false;
   // Lump 40 is the pakfile. The header's lump table is 64 entries of
   // offset(4)+length(4)+version(4)+fourcc(4) starting at byte 8.
@@ -232,19 +231,104 @@ bool bspPakfileEntry(const std::vector<std::uint8_t>& bspBytes, const std::strin
     --cursor;
   }
   if (cursor < offset + 4 || cursor + 22 > static_cast<std::size_t>(lumpEnd)) return false;
-  // The end-of-central-directory record: the entry counts are two-byte fields
-  // and the directory size and offset are four-byte ones. Reading the count as
-  // four bytes swallows the low half of the size that follows it, which is how
-  // a one-entry archive reads as 5636097 entries and every lookup fails -- a
-  // bug the synthetic fixture found, and one the real map could not have: its
-  // cubemaps were being asked for by a name that never existed.
   const std::uint32_t entryCount = zip16(bspBytes, cursor + 10);
   const std::uint32_t directoryOffset = zip32(bspBytes, cursor + 16);
   if (entryCount == 0 || entryCount > 100000u) return false;
+  out.lumpOffset = offset;
+  out.lumpEnd = lumpEnd;
+  out.entryCount = entryCount;
+  out.directoryAt = static_cast<std::size_t>(offset) + directoryOffset;
+  return true;
+}
+
+bool extractPakfileEntry(const std::vector<std::uint8_t>& bspBytes, std::uint32_t lumpOffset,
+    std::uint64_t lumpEnd, std::uint16_t method, std::uint32_t compressedSize,
+    std::uint32_t uncompressedSize, std::uint32_t localOffset,
+    std::vector<std::uint8_t>& out, std::string* reason) {
+  const auto fail = [&](const std::string& message) {
+    if (reason) *reason = message;
+    return false;
+  };
+  const std::size_t localAt = lumpOffset + localOffset;
+  if (localAt + 30 > static_cast<std::size_t>(lumpEnd)) {
+    return fail("pakfile entry header is out of bounds");
+  }
+  if (!(bspBytes[localAt] == 'P' && bspBytes[localAt + 1] == 'K' && bspBytes[localAt + 2] == 3
+      && bspBytes[localAt + 3] == 4)) {
+    return fail("pakfile entry has no local header");
+  }
+  const std::uint16_t localNameLength = zip16(bspBytes, localAt + 26);
+  const std::uint16_t localExtraLength = zip16(bspBytes, localAt + 28);
+  const std::size_t dataAt = localAt + 30 + localNameLength + localExtraLength;
+  if (dataAt + compressedSize > static_cast<std::size_t>(lumpEnd)) {
+    return fail("pakfile entry data runs past the pakfile lump");
+  }
+  if (method == 0) {
+    out.assign(bspBytes.begin() + static_cast<std::ptrdiff_t>(dataAt),
+      bspBytes.begin() + static_cast<std::ptrdiff_t>(dataAt + compressedSize));
+    return true;
+  }
+  if (method == 14) {
+    return decodeZipLzma(bspBytes.data() + dataAt, compressedSize, uncompressedSize, out, reason);
+  }
+  return fail("pakfile entry uses compression method " + std::to_string(method)
+    + ", which this reader does not decode");
+}
+
+} // namespace
+
+std::shared_ptr<const BspPakfileIndex> BspPakfileIndex::build(const std::vector<std::uint8_t>& bspBytes) {
+  PakfileCentralDir dir;
+  if (!locatePakfileCentralDirectory(bspBytes, dir)) return {};
+  auto index = std::make_shared<BspPakfileIndex>();
+  index->lumpOffset_ = dir.lumpOffset;
+  index->lumpEnd_ = dir.lumpEnd;
+  index->entries_.reserve(dir.entryCount);
+  std::size_t at = dir.directoryAt;
+  for (std::uint32_t i = 0; i < dir.entryCount; ++i) {
+    if (at + 46 > static_cast<std::size_t>(dir.lumpEnd)) return {};
+    if (!(bspBytes[at] == 'P' && bspBytes[at + 1] == 'K' && bspBytes[at + 2] == 1
+        && bspBytes[at + 3] == 2)) {
+      return {};
+    }
+    const std::uint16_t nameLength = zip16(bspBytes, at + 28);
+    const std::uint16_t extraLength = zip16(bspBytes, at + 30);
+    const std::uint16_t commentLength = zip16(bspBytes, at + 32);
+    if (at + 46 + nameLength > static_cast<std::size_t>(dir.lumpEnd)) return {};
+    EntryMeta meta;
+    meta.method = zip16(bspBytes, at + 10);
+    meta.compressedSize = zip32(bspBytes, at + 20);
+    meta.uncompressedSize = zip32(bspBytes, at + 24);
+    meta.localOffset = zip32(bspBytes, at + 42);
+    std::string key = normalizePakfileName(std::string(
+      reinterpret_cast<const char*>(bspBytes.data()) + at + 46, nameLength));
+    index->entries_.emplace(std::move(key), meta);
+    at += 46 + nameLength + extraLength + commentLength;
+  }
+  index->valid_ = true;
+  return index;
+}
+
+bool BspPakfileIndex::readEntry(const std::vector<std::uint8_t>& bspBytes, const std::string& name,
+    std::vector<std::uint8_t>& out, std::string* reason) const {
+  out.clear();
+  if (!valid_ || static_cast<std::uint64_t>(bspBytes.size()) < lumpEnd_) return false;
+  const auto found = entries_.find(normalizePakfileName(name));
+  if (found == entries_.end()) return false;
+  return extractPakfileEntry(bspBytes, lumpOffset_, lumpEnd_, found->second.method,
+    found->second.compressedSize, found->second.uncompressedSize, found->second.localOffset,
+    out, reason);
+}
+
+bool bspPakfileEntry(const std::vector<std::uint8_t>& bspBytes, const std::string& name,
+    std::vector<std::uint8_t>& out, std::string* reason) {
+  out.clear();
+  PakfileCentralDir dir;
+  if (!locatePakfileCentralDirectory(bspBytes, dir)) return false;
   const std::string wantedName = normalizePakfileName(name);
-  std::size_t at = offset + directoryOffset;
-  for (std::uint32_t index = 0; index < entryCount; ++index) {
-    if (at + 46 > static_cast<std::size_t>(lumpEnd)) return false;
+  std::size_t at = dir.directoryAt;
+  for (std::uint32_t index = 0; index < dir.entryCount; ++index) {
+    if (at + 46 > static_cast<std::size_t>(dir.lumpEnd)) return false;
     if (!(bspBytes[at] == 'P' && bspBytes[at + 1] == 'K' && bspBytes[at + 2] == 1
         && bspBytes[at + 3] == 2)) {
       return false;
@@ -256,36 +340,13 @@ bool bspPakfileEntry(const std::vector<std::uint8_t>& bspBytes, const std::strin
     const std::uint16_t nameLength = zip16(bspBytes, at + 28);
     const std::uint16_t extraLength = zip16(bspBytes, at + 30);
     const std::uint16_t commentLength = zip16(bspBytes, at + 32);
-    if (at + 46 + nameLength > static_cast<std::size_t>(lumpEnd)) return false;
+    if (at + 46 + nameLength > static_cast<std::size_t>(dir.lumpEnd)) return false;
     const std::string entryName(reinterpret_cast<const char*>(bspBytes.data()) + at + 46,
       nameLength);
     const std::size_t next = at + 46 + nameLength + extraLength + commentLength;
     if (normalizePakfileName(entryName) == wantedName) {
-      const std::size_t localAt = offset + localOffset;
-      if (localAt + 30 > static_cast<std::size_t>(lumpEnd)) return fail("pakfile entry header is out of bounds");
-      if (!(bspBytes[localAt] == 'P' && bspBytes[localAt + 1] == 'K' && bspBytes[localAt + 2] == 3
-          && bspBytes[localAt + 3] == 4)) {
-        return fail("pakfile entry has no local header");
-      }
-      const std::uint16_t localNameLength = zip16(bspBytes, localAt + 26);
-      const std::uint16_t localExtraLength = zip16(bspBytes, localAt + 28);
-      const std::size_t dataAt = localAt + 30 + localNameLength + localExtraLength;
-      if (dataAt + compressedSize > static_cast<std::size_t>(lumpEnd)) {
-        return fail("pakfile entry data runs past the pakfile lump");
-      }
-      if (method == 0) {
-        out.assign(bspBytes.begin() + static_cast<std::ptrdiff_t>(dataAt),
-          bspBytes.begin() + static_cast<std::ptrdiff_t>(dataAt + compressedSize));
-        return true;
-      }
-      if (method == 14) {
-        return decodeZipLzma(bspBytes.data() + dataAt, compressedSize, uncompressedSize, out, reason);
-      }
-      // Deflate and everything else is refused by name: a reader that guessed at
-      // an unfamiliar method would hand back bytes that decode to a picture
-      // nobody wrote, and the picture would look like a finding.
-      return fail("pakfile entry uses compression method " + std::to_string(method)
-        + ", which this reader does not decode");
+      return extractPakfileEntry(bspBytes, dir.lumpOffset, dir.lumpEnd, method,
+        compressedSize, uncompressedSize, localOffset, out, reason);
     }
     at = next;
   }

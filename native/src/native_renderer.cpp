@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <d3dcompiler.h>
 #include <DirectXMath.h>
@@ -16,8 +17,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <limits>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -45,6 +49,83 @@ bool compileShader(const char* source, const char* entry, const char* target,
     std::fflush(stderr);
   }
   return SUCCEEDED(result);
+}
+
+struct CompiledBlob {
+  std::vector<std::uint8_t> data;
+  const void* GetBufferPointer() const { return data.data(); }
+  SIZE_T GetBufferSize() const { return data.size(); }
+  const CompiledBlob* operator->() const { return this; }
+};
+
+struct PrecompiledStartupShaders {
+  struct Slot {
+    CompiledBlob blob;
+    HRESULT hr = S_OK;
+    bool ok = false;
+  };
+  std::array<Slot, 18> slots{};
+};
+
+PrecompiledStartupShaders compileAllStartupShaders() {
+  using namespace tf2::native::shaders;
+  struct ShaderSpec {
+    const char* source;
+    const char* target;
+  };
+  const std::array<ShaderSpec, 18> specs{{
+    {vertexSource, "vs_5_0"},
+    {pixelSource, "ps_5_0"},
+    {worldVertexSource, "vs_5_0"},
+    {worldPixelSource, "ps_5_0"},
+    {skyPixelSource, "ps_5_0"},
+    {worldClipCaptureGeometrySource, "gs_5_0"},
+    {modelVertexSource, "vs_5_0"},
+    {modelPixelSource, "ps_5_0"},
+    {entityModelVertexSource, "vs_5_0"},
+    {overlayVertexSource, "vs_5_0"},
+    {overlayPixelSource, "ps_5_0"},
+    {overlayLineVertexSource, "vs_5_0"},
+    {gameplayFxVertexSource, "vs_5_0"},
+    {gameplayFxPixelSource, "ps_5_0"},
+    {viewModelVertexSource, "vs_5_0"},
+    {viewModelPixelSource, "ps_5_0"},
+    {hudVertexSource, "vs_5_0"},
+    {hudPixelSource, "ps_5_0"},
+  }};
+  PrecompiledStartupShaders result;
+  const unsigned hw = std::thread::hardware_concurrency();
+  const std::size_t workers = std::min<std::size_t>(
+    specs.size(), std::clamp<std::size_t>(hw == 0 ? 4u : hw, 2u, 6u));
+  std::atomic<std::size_t> nextJob{0};
+  auto runJobs = [&]() {
+    while (true) {
+      const std::size_t idx = nextJob.fetch_add(1, std::memory_order_relaxed);
+      if (idx >= specs.size()) break;
+      Microsoft::WRL::ComPtr<ID3DBlob> blob;
+      result.slots[idx].ok = compileShader(
+        specs[idx].source, "main", specs[idx].target, blob, &result.slots[idx].hr);
+      if (result.slots[idx].ok && blob) {
+        const auto* bytes = static_cast<const std::uint8_t*>(blob->GetBufferPointer());
+        result.slots[idx].blob.data.assign(bytes, bytes + blob->GetBufferSize());
+      }
+    }
+  };
+  std::vector<std::future<void>> tasks;
+  tasks.reserve(workers > 0 ? workers - 1 : 0);
+  for (std::size_t w = 1; w < workers; ++w) tasks.push_back(std::async(std::launch::async, runJobs));
+  runJobs();
+  for (auto& task : tasks) task.get();
+  return result;
+}
+
+std::shared_future<PrecompiledStartupShaders> startupShadersFuture() {
+  static std::once_flag once;
+  static std::shared_future<PrecompiledStartupShaders> future;
+  std::call_once(once, []() {
+    future = std::async(std::launch::async, compileAllStartupShaders).share();
+  });
+  return future;
 }
 }
 
@@ -228,114 +309,53 @@ bool Renderer::initialize(HWND window) {
   return true;
 }
 
+void Renderer::precompileStartupShadersAsync() {
+  (void)startupShadersFuture();
+}
+
 bool Renderer::createPipeline() {
   // T77: the programs are compiled from src/native_renderer_shaders.cpp;
   // this function now only creates the state that uses them.
   using namespace tf2::native::shaders;
-  Microsoft::WRL::ComPtr<ID3DBlob> vertexBytecode;
-  Microsoft::WRL::ComPtr<ID3DBlob> pixelBytecode;
-  HRESULT shaderResult = S_OK;
-  if (!compileShader(vertexSource, "main", "vs_5_0", vertexBytecode, &shaderResult)
-      || !compileShader(pixelSource, "main", "ps_5_0", pixelBytecode, &shaderResult)) {
-    lastError_ = shaderResult;
+  const auto& precompiled = startupShadersFuture().get();
+  const auto& shaderJobs = precompiled.slots;
+  const auto& vertexBytecode = shaderJobs[0].blob;
+  const auto& pixelBytecode = shaderJobs[1].blob;
+  const auto& worldVertexBytecode = shaderJobs[2].blob;
+  const auto& worldPixelBytecode = shaderJobs[3].blob;
+  const auto& skyPixelBytecode = shaderJobs[4].blob;
+  const auto& worldClipCaptureBytecode = shaderJobs[5].blob;
+  const auto& modelVertexBytecode = shaderJobs[6].blob;
+  const auto& modelPixelBytecode = shaderJobs[7].blob;
+  const auto& entityModelVertexBytecode = shaderJobs[8].blob;
+  const auto& overlayVertexBytecode = shaderJobs[9].blob;
+  const auto& overlayPixelBytecode = shaderJobs[10].blob;
+  const auto& overlayLineVertexBytecode = shaderJobs[11].blob;
+  const auto& fxVertexBytecode = shaderJobs[12].blob;
+  const auto& fxPixelBytecode = shaderJobs[13].blob;
+  const auto& viewModelVertexBytecode = shaderJobs[14].blob;
+  const auto& viewModelPixelBytecode = shaderJobs[15].blob;
+  const auto& hudVertexBytecode = shaderJobs[16].blob;
+  const auto& hudPixelBytecode = shaderJobs[17].blob;
+  if (!shaderJobs[0].ok || !shaderJobs[1].ok) {
+    lastError_ = !shaderJobs[0].ok ? shaderJobs[0].hr : shaderJobs[1].hr;
     return false;
   }
-  // The line/marker half of the same pass. It is a second, tiny program rather
-  // than a branch of the silhouette one because the two read different vertex
-  // streams: a silhouette is a model mesh with per-instance placement rows, a
-  // trail is a plain world-space position with a colour.
-
-  // ---- T52: the overlay pass's shaders -------------------------------------
-  // The silhouette is the entity's own mesh drawn as a shell expanded along its
-  // normals, in the team colour, with no texture and no lighting: an outline
-  // that shaded itself would blend into the map instead of reading as an
-  // overlay. The expansion is done in the VERTEX shader from the same instance
-  // rows the entity pass uses, so the shell follows the pose (and the skinning)
-  // rather than the bind pose.
-  //
-  // The same program draws lines and markers: a primitive with boneInfo.y == 0
-  // and a zero row0/row1/row2 falls through to the flat `position` path below,
-  // which is what the line and marker buffers are built in.
-  // Flat colour, no texture, no lighting. An overlay pixel must be the team
-  // colour the reading names; anything the shader did to it would make the
-  // pixel predicate a statement about the shader instead.
-
-  // The first-person pass has its own shader pair. It is not the entity shader
-  // with a different constant buffer: the entity shader takes its placement from
-  // per-instance rows (TEXCOORD1..6) and its skin offset from a packed uint4 in
-  // the instance stream, neither of which exists here. The ViewModel gets one
-  // composed mvp, a tint, and the skeleton in a structured buffer it indexes
-  // from bone 0, with boneCount in a constant so an out-of-range index is
-  // rejected in the shader exactly as the entity path does.
-  // The material stage. Two things this shader is careful about:
-  //
-  //   * The fallback is a *branch on a constant*, not an unbound sampler. A
-  //     sampler with no resource is read as garbage, not as white, so a range
-  //     with no material would draw noise rather than the flat colour the gate
-  //     pins. `material.x` is the flag that keeps the two apart.
-  //   * The tint is the fallback colour, not a multiplier on the albedo. It was
-  //     chosen (0.78, 0.78, 0.84) when it *was* the weapon's colour; applying it
-  //     to a real albedo would darken a correct texture by 22% for no reason a
-  //     reader could see, and the two paths are already told apart by
-  //     `texturesUploaded` and `fallbackSlots` rather than by a brightness.
-  Microsoft::WRL::ComPtr<ID3DBlob> worldVertexBytecode;
-  Microsoft::WRL::ComPtr<ID3DBlob> worldPixelBytecode;
-  Microsoft::WRL::ComPtr<ID3DBlob> skyPixelBytecode;
-  Microsoft::WRL::ComPtr<ID3DBlob> modelVertexBytecode;
-  Microsoft::WRL::ComPtr<ID3DBlob> modelPixelBytecode;
-  Microsoft::WRL::ComPtr<ID3DBlob> entityModelVertexBytecode;
-  Microsoft::WRL::ComPtr<ID3DBlob> viewModelVertexBytecode;
-  Microsoft::WRL::ComPtr<ID3DBlob> viewModelPixelBytecode;
-  // N05 step 3: the clip-capture geometry shader. Its bytecode is declared here
-  // with the others because the create block below builds the shader object from
-  // it, and compiled with the world pair because a bad edit to it should fail at
-  // startup with a stage name rather than on the one frame a capture was asked
-  // for. Nothing binds it unless --world-clip-capture was passed.
-  Microsoft::WRL::ComPtr<ID3DBlob> worldClipCaptureBytecode;
-  HRESULT worldShaderResult = S_OK;
   initStage_ = "compileShaders.world";
-  // W-1 perf: the sky's shader is compiled here with the world pair, so a bad
-  // edit to it fails at startup with this stage name instead of on the frame a
-  // sky happens to be drawn.
-  const bool worldShadersCompiled = compileShader(worldVertexSource, "main", "vs_5_0", worldVertexBytecode, &worldShaderResult)
-      && compileShader(worldPixelSource, "main", "ps_5_0", worldPixelBytecode, &worldShaderResult)
-      && compileShader(skyPixelSource, "main", "ps_5_0", skyPixelBytecode, &worldShaderResult);
-  if (!worldShadersCompiled) { lastError_ = worldShaderResult; return false; }
+  if (!shaderJobs[2].ok || !shaderJobs[3].ok || !shaderJobs[4].ok) {
+    lastError_ = !shaderJobs[2].ok ? shaderJobs[2].hr
+      : !shaderJobs[3].ok ? shaderJobs[3].hr : shaderJobs[4].hr;
+    return false;
+  }
   initStage_ = "compileShaders.worldClipCapture";
-  {
-    HRESULT clipCaptureResult = S_OK;
-    if (!compileShader(worldClipCaptureGeometrySource, "main", "gs_5_0",
-        worldClipCaptureBytecode, &clipCaptureResult)) {
-      lastError_ = clipCaptureResult;
-      return false;
-    }
-  }
-  HRESULT modelShaderResult = S_OK;
-  if (!compileShader(modelVertexSource, "main", "vs_5_0", modelVertexBytecode, &modelShaderResult)) {
-    lastError_ = modelShaderResult;
-    return false;
-  }
-  if (!compileShader(modelPixelSource, "main", "ps_5_0", modelPixelBytecode, &modelShaderResult)) {
-    lastError_ = modelShaderResult;
-    return false;
-  }
-  HRESULT entityShaderResult = S_OK;
-  if (!compileShader(entityModelVertexSource, "main", "vs_5_0", entityModelVertexBytecode, &entityShaderResult)) {
-    lastError_ = entityShaderResult;
-    return false;
-  }
-  HRESULT viewModelShaderResult = S_OK;
-  // T52: the overlay pass's own program. Compiled here with the rest so a bad
-  // edit fails at startup with a stage name instead of at the first overlay
-  // frame, when the device is already drawing.
+  if (!shaderJobs[5].ok) { lastError_ = shaderJobs[5].hr; return false; }
+  if (!shaderJobs[6].ok) { lastError_ = shaderJobs[6].hr; return false; }
+  if (!shaderJobs[7].ok) { lastError_ = shaderJobs[7].hr; return false; }
+  if (!shaderJobs[8].ok) { lastError_ = shaderJobs[8].hr; return false; }
   initStage_ = "compileShaders.overlay";
   {
-    Microsoft::WRL::ComPtr<ID3DBlob> overlayVertexBytecode;
-    Microsoft::WRL::ComPtr<ID3DBlob> overlayPixelBytecode;
-    HRESULT overlayShaderResult = S_OK;
-    if (!compileShader(overlayVertexSource, "main", "vs_5_0", overlayVertexBytecode, &overlayShaderResult)
-        || !compileShader(overlayPixelSource, "main", "ps_5_0", overlayPixelBytecode, &overlayShaderResult)) {
-      lastError_ = overlayShaderResult;
+    if (!shaderJobs[9].ok || !shaderJobs[10].ok) {
+      lastError_ = !shaderJobs[9].ok ? shaderJobs[9].hr : shaderJobs[10].hr;
       return false;
     }
     if (FAILED(device_->CreateVertexShader(overlayVertexBytecode->GetBufferPointer(),
@@ -349,10 +369,8 @@ bool Renderer::createPipeline() {
 
   initStage_ = "compileShaders.overlayLine";
   {
-    Microsoft::WRL::ComPtr<ID3DBlob> overlayLineVertexBytecode;
-    HRESULT overlayLineResult = S_OK;
-    if (!compileShader(overlayLineVertexSource, "main", "vs_5_0", overlayLineVertexBytecode, &overlayLineResult)) {
-      lastError_ = overlayLineResult;
+    if (!shaderJobs[11].ok) {
+      lastError_ = shaderJobs[11].hr;
       return false;
     }
     if (FAILED(device_->CreateVertexShader(overlayLineVertexBytecode->GetBufferPointer(),
@@ -377,12 +395,8 @@ bool Renderer::createPipeline() {
   // others so a bad edit names its stage here instead of failing mid-frame.
   initStage_ = "compileShaders.gameplayFx";
   {
-    Microsoft::WRL::ComPtr<ID3DBlob> fxVertexBytecode;
-    Microsoft::WRL::ComPtr<ID3DBlob> fxPixelBytecode;
-    HRESULT fxShaderResult = S_OK;
-    if (!compileShader(gameplayFxVertexSource, "main", "vs_5_0", fxVertexBytecode, &fxShaderResult)
-        || !compileShader(gameplayFxPixelSource, "main", "ps_5_0", fxPixelBytecode, &fxShaderResult)) {
-      lastError_ = fxShaderResult;
+    if (!shaderJobs[12].ok || !shaderJobs[13].ok) {
+      lastError_ = !shaderJobs[12].ok ? shaderJobs[12].hr : shaderJobs[13].hr;
       return false;
     }
     if (FAILED(device_->CreateVertexShader(fxVertexBytecode->GetBufferPointer(),
@@ -407,25 +421,14 @@ bool Renderer::createPipeline() {
   }
 
   initStage_ = "compileShaders.viewModel";
-  if (!compileShader(viewModelVertexSource, "main", "vs_5_0", viewModelVertexBytecode, &viewModelShaderResult)
-      || !compileShader(viewModelPixelSource, "main", "ps_5_0", viewModelPixelBytecode, &viewModelShaderResult)) {
-    lastError_ = viewModelShaderResult;
+  if (!shaderJobs[14].ok || !shaderJobs[15].ok) {
+    lastError_ = !shaderJobs[14].ok ? shaderJobs[14].hr : shaderJobs[15].hr;
     return false;
   }
-  // ---- T51: the HUD pass's shader pair and states ------------------------
-  //
-  // HLSL constants are handed in as pixels and converted to clip space here, so
-  // the pass needs no constant buffer of its own and no viewport arithmetic on
-  // the CPU side that could disagree with the layout resolution: the same
-  // numbers the trace prints are the ones the rasteriser received.
   initStage_ = "compileShaders.hud";
   {
-    HRESULT hudShaderResult = S_OK;
-    Microsoft::WRL::ComPtr<ID3DBlob> hudVertexBytecode;
-    Microsoft::WRL::ComPtr<ID3DBlob> hudPixelBytecode;
-    if (!compileShader(hudVertexSource, "main", "vs_5_0", hudVertexBytecode, &hudShaderResult)
-        || !compileShader(hudPixelSource, "main", "ps_5_0", hudPixelBytecode, &hudShaderResult)) {
-      lastError_ = hudShaderResult;
+    if (!shaderJobs[16].ok || !shaderJobs[17].ok) {
+      lastError_ = !shaderJobs[16].ok ? shaderJobs[16].hr : shaderJobs[17].hr;
       return false;
     }
     const D3D11_INPUT_ELEMENT_DESC hudElements[] = {

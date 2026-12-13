@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <mutex>
 #include <optional>
 
 #include "feature_flags.h"
@@ -26,6 +27,7 @@ namespace tf2::native::main_internal {
 namespace {
 
 std::FILE* g_traceFile = nullptr;
+std::mutex g_traceMutex;
 LARGE_INTEGER g_traceFrequency{};
 LARGE_INTEGER g_traceOrigin{};
 
@@ -45,6 +47,7 @@ double traceNowMs() {
 
 void traceCheckpoint(const char* what) {
   if (!g_traceFile) return;
+  std::lock_guard<std::mutex> lock(g_traceMutex);
   std::fprintf(g_traceFile, "%.1f %s\n", traceNowMs(), what);
   std::fflush(g_traceFile);
 }

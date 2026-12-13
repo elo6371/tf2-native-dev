@@ -412,6 +412,11 @@ class DemoTickAuditCapture {
   const DemoMotionCensus& motionCensus() const { return motionCensus_; }
   void enableTubeCensus(bool enabled) { tubeCensusEnabled_ = enabled; }
   const DemoTubeCensus& tubeCensus() const { return tubeCensus_; }
+  std::uint32_t neededPropWatchMask() const {
+    return (viewModelCensusEnabled_ || tubeCensusEnabled_)
+        ? (kPropWatchAuditCore | kPropWatchAuditExtra)
+        : kPropWatchAuditCore;
+  }
   const std::map<std::int32_t, DemoViewModelCensusEntity>& viewModelCensus() const {
     return viewModelCensus_;
   }

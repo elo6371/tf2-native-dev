@@ -33,8 +33,10 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace tf2::native {
@@ -155,6 +157,29 @@ bool worldCubemapVtfPath(const std::string& mapName, const int origin[3], std::s
 // instead of reporting a missing file.
 bool bspPakfileEntry(const std::vector<std::uint8_t>& bspBytes, const std::string& name,
   std::vector<std::uint8_t>& out, std::string* reason = nullptr);
+
+// Indexed ZIP central-directory lookup over the BSP pakfile lump so repeated
+// asset queries during map preparation resolve in O(1) without rescanning.
+class BspPakfileIndex {
+public:
+  struct EntryMeta {
+    std::uint16_t method = 0;
+    std::uint32_t compressedSize = 0;
+    std::uint32_t uncompressedSize = 0;
+    std::uint32_t localOffset = 0;
+  };
+
+  static std::shared_ptr<const BspPakfileIndex> build(const std::vector<std::uint8_t>& bspBytes);
+  bool readEntry(const std::vector<std::uint8_t>& bspBytes, const std::string& name,
+    std::vector<std::uint8_t>& out, std::string* reason = nullptr) const;
+  bool valid() const { return valid_; }
+
+private:
+  bool valid_ = false;
+  std::uint32_t lumpOffset_ = 0;
+  std::uint64_t lumpEnd_ = 0;
+  std::unordered_map<std::string, EntryMeta> entries_;
+};
 
 // Direction -> face index and the (u,v) inside that face, in [0,1].
 //

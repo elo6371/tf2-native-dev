@@ -17,6 +17,18 @@ std::shared_ptr<const void> mapEntityArchiveBytes(const ArchivedEntityStates& ar
 std::shared_ptr<const ArchivedEntityStates> restoreEntityArchive(
     std::shared_ptr<const void> bytes, std::uint32_t length);
 void initializeRestoredEntityArchives(DemoNetworkSummary& summary);
+struct ArchivedBuildingQuery {
+  std::int32_t tick = -1;
+  std::uint16_t entityIndex = 0;
+  std::array<float, 12> world{};
+  bool resolved = false;
+  bool fallbackNeeded = false;
+};
+void resolveArchivedBuildingWorldMatrices(const DemoNetworkSummary& summary,
+    std::vector<ArchivedBuildingQuery>& queries);
+bool resolveArchivedBuildingWorldMatrix(const DemoNetworkSummary& summary,
+    std::int32_t tick, std::uint16_t entityIndex, std::array<float, 12>& outWorld,
+    bool* fallbackNeeded = nullptr);
 
 struct EntityReplayChanges {
   std::array<std::uint8_t, 2048> slots{};

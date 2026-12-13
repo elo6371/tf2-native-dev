@@ -327,6 +327,11 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       }
       demoNetworkSummary.entityHistoryLimits.archiveOnDisk = request.archiveEntityStatesOnDisk;
       demoNetworkSummary.entityHistoryLimits.retainArchivedDeltas = request.retainArchivedEntityDeltas;
+      demoNetworkSummary.entityHistoryLimits.maxEvents =
+        demoIndex.packetCount >= 35000u ? 98304u : 49152u;
+      if (demoIndex.packetCount >= 35000u) {
+        demoNetworkSummary.entityHistoryLimits.checkpointStride = 512u;
+      }
       demoNetworkSummary.captureProjectileModels = request.captureProjectileModels;
       demoNetworkSummary.projectileTrackLimits.enabled = request.captureProjectileModels;
       if (request.captureProjectileModels) {

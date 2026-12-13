@@ -64,6 +64,20 @@ bool indexDemoFile(const std::filesystem::path& path, const DemoHeader& header, 
 bool findDemoPacketAtOrBeforeTick(const DemoIndex& index, std::int32_t tick, DemoIndexEntry& entry);
 bool readDemoEntryPayload(const std::filesystem::path& path, const DemoIndexEntry& entry, std::vector<std::uint8_t>& payload, std::size_t maxBytes = 128u * 1024u * 1024u);
 
+enum PropWatchFlag : std::uint32_t {
+  kPropWatchRenderTrack = 1u << 0,
+  kPropWatchPlayerVis = 1u << 1,
+  kPropWatchPlayerStance = 1u << 2,
+  kPropWatchViewModelSeq = 1u << 3,
+  kPropWatchTransform = 1u << 4,
+  kPropWatchTravelled = 1u << 5,
+  kPropWatchAuditSimTime = 1u << 6,
+  kPropWatchWeaponWorldModel = 1u << 7,
+  kPropWatchTeamClass = 1u << 8,
+  kPropWatchAuditCore = 1u << 9,
+  kPropWatchAuditExtra = 1u << 10,
+};
+
 enum class SendPropType : std::uint8_t { Int = 0, Float = 1, Vector = 2, VectorXY = 3, String = 4, Array = 5, DataTable = 6 };
 struct SendPropSchema {
   SendPropType type = SendPropType::Int;
@@ -98,12 +112,28 @@ struct SendPropSchema {
   // Precomputed once during flattenSendTableSchemas to avoid per-update string
   // concatenation and repeated audit-name comparisons during Stage 1 scan.
   std::string fullName;
+  std::uint32_t watchMask = 0;
 };
 struct SendTableSchema {
   std::string name;
   bool needsDecoder = false;
   std::vector<SendPropSchema> props;
   std::vector<SendPropSchema> flattenedProps;
+  mutable bool watchMaskReady = false;
+  mutable std::int16_t renderModelProp = -1;
+  mutable std::int16_t renderSeqProp = -1;
+  mutable std::int16_t renderCycleProp = -1;
+  mutable std::int16_t renderRateProp = -1;
+  mutable std::int16_t renderEffectsProp = -1;
+  mutable bool renderAmbiguous = false;
+  mutable std::int16_t visLifeStateProp = -1;
+  mutable std::int16_t visHealthProp = -1;
+  mutable std::int16_t visCondProp = -1;
+  mutable std::int16_t visCondBitsProp = -1;
+  mutable bool visAmbiguous = false;
+  mutable std::vector<std::int16_t> stancePropIndices;
+  mutable std::vector<std::int16_t> vmPropIndices;
+  mutable std::vector<std::int16_t> teamClassPropIndices;
 };
 struct ServerClassSchema {
   std::uint16_t id = 0;
@@ -371,6 +401,10 @@ struct EntityHistoryEvent {
   // (engine/cl_ents_parse.cpp:530-535, baseclientstate.cpp:243-275) while
   // keeping its last known state frozen rather than deleting or zeroing.
   bool dormant = false;
+  std::uint32_t propWatchMask = 0;
+  // Shared immutable Enter state used during disk-archived playback scans to avoid
+  // duplicate EntityState unordered_map clones across baselines and history.
+  std::shared_ptr<const EntityState> sharedState;
 };
 
 struct ArchivedEntityStates;
@@ -1583,6 +1617,36 @@ struct DemoNetworkSummary {
   // unversioned player_info_t, bit 1 = the versioned one). A demo that reports
   // two layouts is a demo whose tables changed shape mid-recording.
   std::uint32_t userInfoLayoutMask = 0;
+
+  // Transient scan caches (never serialized into playback-cache).
+  struct EntitySlotPropCache {
+    const SendTableSchema* table = nullptr;
+    std::size_t expectedSize = 0;
+    bool seededFromBaseline = false;
+    std::vector<EntityPropertyValue*> props;
+  };
+  struct PlayerTeamClassSample {
+    std::int32_t tick = 0;
+    std::int32_t team = -1;
+    std::int32_t playerClass = -1;
+  };
+  std::vector<EntitySlotPropCache> entitySlotPropCaches;
+  std::unordered_map<std::uint16_t, std::vector<PlayerTeamClassSample>> playerTeamClassHistory;
+  std::vector<std::vector<EntityPropChange>> entityPropChangePool;
+  std::vector<std::shared_ptr<const EntityState>> entityCowStates;
+  std::vector<std::uint8_t> entityCowDirty;
+  std::vector<std::uint16_t> activeProjectileSlots;
+  std::vector<std::uint8_t> activeProjectilePresent;
+  std::vector<std::uint16_t> activeSkinnedSlots;
+  std::vector<std::uint8_t> activeSkinnedPresent;
+  std::vector<std::uint8_t> renderTrackHasSlot;
+  std::vector<std::vector<RenderTrackSample>*> renderTrackPtrs;
+  std::vector<std::uint8_t> renderTrackAmbiguousSlot;
+  std::vector<std::uint8_t> projectileModelsHasSlot;
+  std::vector<std::uint8_t> viewModelSeqHasSlot;
+  std::vector<std::uint8_t> viewModelClassMask;
+  std::vector<std::uint8_t> playerClassMask;
+  std::vector<std::pair<std::shared_ptr<const EntityState>, std::vector<std::uint8_t>>> lastArchivedSlotBlobs;
 };
 bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& index,
     DemoNetworkSummary& summary, const std::function<bool(unsigned)>& progress = {});

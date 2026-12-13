@@ -1232,6 +1232,7 @@ static_assert(sizeof(ModelWorldLightData) == 80, "model world light stride");
 
 class Renderer {
 public:
+  static void precompileStartupShadersAsync();
   bool initialize(HWND window);
   // D-95 (J): the capture path asks the D3D11 runtime not to optimize across its
   // internal threads; that is the last run-to-run variance left once the CPU-side
