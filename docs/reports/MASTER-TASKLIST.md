@@ -1094,3 +1094,26 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
   - `cp_snakewater_final1`（64,333 packets）：`firstValidWorldFrame = 7257.5 ms`（总进程 `wallMs = 7959 ms`；同机默认配置优化前 `12,470.7 ms` / 门禁配置基线 `23,935.0 ms`）。
   - `pl_upward_f12`（85,201 packets）：`firstValidWorldFrame = 9507.8 ms`（总进程 `wallMs = 9992 ms`；同机默认配置优化前 `15,342.4 ms` / 门禁配置基线 `37,186.2 ms`）。
 - 提交 `3e57b028` 对应代码后实跑门禁与自测全过：`VERIFY-FAST=PASS`（assertions_ok=43, dynamic_brush_rotation=40 checks/0 fail, gate_registry=119）、`ORACLE-GATE=PASS`（9/9 0 fail）、`HISTORY-COVERAGE=PASS`（fixture 4096 <= 2x3565, bagel worst gap 1180 <= 2x761, sampled=512 unavailable=0）、`RESULTS=PASS`（30 OK / 0 FAIL），以及 `entity_message_fixture_probe`（`fixture_failures=0`）、`entity_dormant_probe --self-test`、`demo_open_probe`（motion-continuity / player-audit-review / parser-bounds）、`d2d_shell_probe --self-test`（`SELFTEST=PASS checks=861`）均退出码 0。
+
+### 2026-12-14 任务一/四/五完成与 v0.1.2 阶段停机账目
+
+对照 `tf2_demo_player (2).md`，本轮构建与实测完成情况如下（`.playback` 磁盘数据缓存维持冻结）：
+
+- [x] **任务一（P0，`T1.1–T1.4` 地图动态模型与交互急修，已完成并实测）**：
+  - `T1.1`：`ui_d2d.cpp` 时间轴左键单击统一走线性 `X -> tick`，仅双击回合标题或 `Alt+单击` 跳转至 `seg.startTick`（`d2d_shell_probe --self-test` 通过 864 项检查）。
+  - `T1.2`：`demo_session.cpp` 扫描默认启用 `entityDormant`；`main.cpp` 动态模型与刷面过滤增加 `entityDormant`、`m_nRenderMode == 10`、`m_nRenderMode != 0 && alpha == 0` 剔除与 `m_nBody` 子模型约束（`entity_dormant_probe --self-test` 252 断言 PASS）。
+  - `T1.3`：`demo_header_net.cpp`、`entity_model.cpp`、`entity_transform_track.cpp` 补齐 `m_angRotation[0..2]` 分量读取；修复无 origin 祖先将变换矩阵错重置为单位阵的问题；移除动态 brush 跨门 `bspEntityIndex` 回退绑定，并补读 `dmodel_t::origin`（`bsp_map.cpp`，`entity_interp_view_probe --self-test` 148 断言 PASS；`pl_upward_f12` tick 1500、`gullywash` tick 1497 实测通过）。
+  - `T1.4`：动态 brush 顶点改为按图静态 `D3D11_USAGE_IMMUTABLE` VB + GPU 常量缓冲矩阵变换（`worldDynamicBrushVertexSource`），消除 `map_overview.cpp` 等热路径堆分配。
+- [x] **任务四（P0，`T4.1–T4.5` ETF2L & AFC 6s/HL 多版本地图与小地图，已完成并实测）**：
+  - `T4.1–T4.2`：新增 `MapCatalog`（`map_catalog.h/.cpp`）统一索引 `tf/maps`、`tf/download/maps`、`tf/custom/*/maps`、`steamapps/workshop/content/440` 与 VPK `maps/`，并集成 `parseMapVersion` / `canonicalizeMapFamily` 实现同家族最近版本回退；实测 `koth_bagel_rc13.dem` 自动回退加载 `koth_bagel_rc12.bsp` 并在 UI 显示相近版本提示。
+  - `T4.3`：资产检索切换为 `BSP Pakfile -> tf/custom -> tf/download -> TF2 VPK`；`world_material.cpp` 补齐 Pakfile Zip Deflate（方法 8）解压；`bsp_map.cpp` 静态道具解码扩展支持 `StaticPropLump` v4–v11。
+  - `T4.4`：`map_basemap.cpp` / `main_hud.cpp` 通用化版本家族小地图键，并在 `map_audit.cpp` 实现基于 `LUMP_MODELS[0]` 与地板网格的正交自动底图兜底。
+  - `T4.5`：新增 `--audit-maps-dir` 批测入口：本地实测 `tf/download/maps`（89/89 PASS）与 `tf/maps`（268/268 PASS），共计 357 张 `.bsp` 全数解析成功、静态 Prop 与边界有效。
+- [x] **任务五（P0，`T5.1–T5.6` POV Demo 完整播放与 PVS 剔除提示，已完成并实测）**：
+  - `T5.1–T5.2`：`SVC_ServerInfo` 读取 `playerSlot` 与 `maxClients` 配合 `userinfo` 校验识别 POV 录制者；打通 `CmdInfo` 相机眼位与 `CTFPlayer::m_hViewModel[0]` 视图模型绑定，修复 `BackToPov` 被 `g_workspaceFollowOverride` 误拒。
+  - `T5.3–T5.4`：实现 `EntityPvsSpan` `[enterTick, leaveTick)` 全周期追踪，统一 `isEntityCulledOutOfPvs` 接入 3D 玩家/武器/建筑/弹道、`GameplayFx`、X-Ray 轮廓/头标及 2D `MapOverview` 图标管线。
+  - `T5.5–T5.6`：D2D 工作区增加顶部 POV/离视野胶囊提示条、`返回录制者视角 (R)` 按钮、右侧玩家列表 `[视野外]` 徽标及离视野目标相机保持；`demo_tick_audit.cpp` 在 PVS 离场重进时重置运动状态防伪瞬移。实测 `cp_process_f12` 6s POV、`koth_bagel_rc11` 6s POV 与 `pl_upward` HL POV 均成功加载录制者第一人称、`ViewModel` 武器及 PVS 2D 图标剔除。
+- [ ] **任务二（P0，`T2.1–T2.6` 无缓存 Demo 读取与启动提速，待继续）**：
+  - 本阶段先完成基线剖面采集（`TF2_SCAN_PROFILE=1`）：`cp_process_f12` POV（273,446 包）冷启 `scanMs=23,052.9 ms`（`enter=10,662.7 ms`、`appendHist=6,927.3 ms`、`preserve=2,222.9 ms`）、`firstFrame=27,415.4 ms`；`pl_upward_f12` STV（40,391 包）`scanMs=2,677.7 ms`、`firstFrame=7,194.2 ms`。按所有者指令先停机打包，后续优先实施 `T2.1–T2.6`（`EntityPropertyValue`/CoW 热路径优化、两阶段渐进加载与 DXBC 着色器缓存）。
+- [ ] **任务三（P1，`T3.2–T3.4` Engineer 建筑细节补全，待继续）**：
+  - `CObject*` 实体白名单与基础渲染已通，待补全 `m_bBuilding`/`m_flPercentageConstructed`、升级序列切换插值重置、`SND_STOP` 按位检测与实时空间坐标跟踪，及 `object_destroyed` 确定性 3D 碎片模拟。
