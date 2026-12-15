@@ -76,6 +76,7 @@ enum PropWatchFlag : std::uint32_t {
   kPropWatchTeamClass = 1u << 8,
   kPropWatchAuditCore = 1u << 9,
   kPropWatchAuditExtra = 1u << 10,
+  kPropWatchWeaponFire = 1u << 11,
 };
 
 enum class SendPropType : std::uint8_t { Int = 0, Float = 1, Vector = 2, VectorXY = 3, String = 4, Array = 5, DataTable = 6 };
@@ -246,6 +247,17 @@ struct PlayerAnimEventSample {
   std::uint16_t entity = 0;
   std::uint16_t event = 0;
   std::int32_t data = 0;
+};
+
+struct DemoWeaponFireEvent {
+  std::int32_t tick = 0;
+  std::int32_t endTick = 0;
+  std::uint16_t playerEntity = 0;
+  std::uint16_t entityIndex = 0;
+  std::int32_t weaponId = -1;
+  std::int32_t itemDefIndex = -1;
+  std::string weaponClass;
+  std::uint8_t source = 0;  // 0=anim, 1=clip1, 2=nextAttack, 3=projectileSpawn, 4=fireBullets
 };
 
 struct TempEntityEvent {
@@ -1068,6 +1080,8 @@ struct DemoNetworkSummary {
   // on diagnostic temporary entities and their property maps.
   std::vector<PlayerAnimEventSample> playerAnimEvents;
   std::vector<ProjectileTimelineEvent> projectileTimeline;
+  std::vector<DemoWeaponFireEvent> weaponFireEvents;
+  std::unordered_map<std::uint16_t, std::size_t> activeProjectileFireIndex;
   std::vector<AssetReference> assetReferences;
   std::size_t assetModelIndexKnown = 0;
   std::size_t assetWeaponKnown = 0;

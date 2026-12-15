@@ -24,6 +24,9 @@
   else if constexpr (std::is_same_v<Type, DemoGameEvent>) {
     return archive(v.tick, v.eventId, v.name, v.fields, v.packetOrdinal, v.messageBit);
   }
+  else if constexpr (std::is_same_v<Type, DemoWeaponFireEvent>) {
+    return archive(v.tick, v.endTick, v.playerEntity, v.entityIndex, v.weaponId, v.itemDefIndex, v.weaponClass, v.source);
+  }
   else if constexpr (std::is_same_v<Type, DemoNetworkSummary>) {
     return archive(v.packetsScanned, v.malformedPackets, v.unknownMessagePackets, v.serverInfoCount,
       v.signonStateCount, v.classInfoCount, v.setViewCount, v.lastViewEntity, v.viewSamples,
@@ -41,7 +44,7 @@
       v.tempPlayerAnimEventCount, v.tempFireBulletsFieldHits, v.tempParticleEffectFieldHits,
       v.tempExplosionFieldHits, v.tempPlayerAnimEventFieldHits,
       v.tempEntityEventsDroppedCap, v.tempClassCensus, v.tempEntityEvents, v.playerAnimEvents,
-      v.projectileTimeline, v.assetReferences, v.assetModelIndexKnown, v.assetWeaponKnown, v.assetItemDefKnown,
+      v.projectileTimeline, v.weaponFireEvents, v.assetReferences, v.assetModelIndexKnown, v.assetWeaponKnown, v.assetItemDefKnown,
       v.assetPaintKitKnown, v.assetSkinKnown, v.assetQualityKnown, v.assetIdentityUnknown,
       v.assetModelPathKnown, v.assetModelPathFromPrecache, v.assetModelIndexUnresolved, v.assetModelIndexZero,
       v.assetModelIndexOutOfRange, v.assetModelIndexUnresolvedMax, v.assetWorldModelIndexKnown,

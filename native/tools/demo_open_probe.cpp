@@ -796,6 +796,127 @@ const wchar_t* snapshotStatusText(tf2::native::EntitySnapshotQueryStatus value) 
   return L"unknown";
 }
 
+int runAccuracyStatsSelfTest() {
+  int passed = 0;
+  int failed = 0;
+  const auto check = [&](bool cond, const char* name) {
+    if (cond) {
+      ++passed;
+      std::cout << "accuracy_selftest check=" << name << " status=PASS\n";
+    } else {
+      ++failed;
+      std::cout << "accuracy_selftest check=" << name << " status=FAIL\n";
+    }
+  };
+
+  // T10.1: Whitelist vs non-aim excluded weapons
+  check(tf2::native::classifyWeaponAim("CTFScatterGun", 16, -1).aimTracked, "scattergun_tracked");
+  check(tf2::native::classifyWeaponAim("CTFSniperRifle", 17, -1).tracksHeadshots, "sniper_tracks_hs");
+  check(tf2::native::classifyWeaponAim("CTFCrossbow", 73, -1).countsAllyHeals, "crossbow_ally_heals");
+  check(!tf2::native::classifyWeaponAim("CTFFlameThrower", 25, -1).aimTracked, "flamethrower_excluded");
+  check(!tf2::native::classifyWeaponAim("CWeaponMedigun", 50, -1).aimTracked, "medigun_excluded");
+  check(!tf2::native::classifyWeaponAim("CTFPipebombLauncher", 24, -1).aimTracked, "sticky_excluded");
+  check(!tf2::native::classifyWeaponAim("CTFMinigun", 18, -1).aimTracked, "minigun_excluded");
+  check(!tf2::native::classifyWeaponAim("CTFBat", 1, -1).aimTracked, "melee_excluded");
+  check(!tf2::native::classifyWeaponAim("obj_sentrygun", 54, -1).aimTracked, "sentry_excluded");
+  check(!tf2::native::classifyWeaponAim("tf_weapon_builder", 49, -1).aimTracked, "sapper_excluded");
+  check(!tf2::native::classifyWeaponAim("jar", 60, -1).aimTracked, "jarate_excluded");
+
+  // T10.2: round_active gating (0 shots during Setup and Humiliation), multi-pellet cap, self-damage, deduplication
+  tf2::native::DemoNetworkSummary demo;
+  demo.serverInfoHltv = true;
+  demo.userInfos.push_back({0, 1, 101, "ScoutPlayer", "", "", 0, "", false, false, false});
+  demo.userInfos.push_back({1, 2, 102, "SoldierPlayer", "", "", 0, "", false, false, false});
+  demo.userInfos.push_back({2, 3, 103, "MedicPlayer", "", "", 0, "", false, false, false});
+  demo.gameEvents = {
+    {10, 0, "teamplay_round_start", {}},
+    {12, 0, "player_spawn", {{"userid", "101"}, {"class", "1"}, {"team", "2"}}},
+    {12, 0, "player_spawn", {{"userid", "102"}, {"class", "3"}, {"team", "3"}}},
+    {12, 0, "player_spawn", {{"userid", "103"}, {"class", "5"}, {"team", "3"}}},
+    // Setup time hurt (must not count as hit)
+    {20, 0, "player_hurt", {{"userid", "102"}, {"attacker", "101"}, {"damageamount", "30"}, {"weapon", "scattergun"}, {"weaponid", "16"}}},
+    {50, 0, "teamplay_round_active", {}},
+    // Active round: multi-pellet Scattergun hit + self-damage
+    {100, 0, "player_hurt", {{"userid", "102"}, {"attacker", "101"}, {"damageamount", "15"}, {"weapon", "scattergun"}, {"weaponid", "16"}}},
+    {100, 0, "player_hurt", {{"userid", "102"}, {"attacker", "101"}, {"damageamount", "15"}, {"weapon", "scattergun"}, {"weaponid", "16"}}},
+    {101, 0, "player_hurt", {{"userid", "103"}, {"attacker", "101"}, {"damageamount", "15"}, {"weapon", "scattergun"}, {"weaponid", "16"}}},
+    {105, 0, "player_hurt", {{"userid", "101"}, {"attacker", "101"}, {"damageamount", "20"}, {"weapon", "scattergun"}, {"weaponid", "16"}}},
+    // Active round: Rocket splash hitting 2 enemies from 1 projectile
+    {130, 0, "player_hurt", {{"userid", "101"}, {"attacker", "102"}, {"damageamount", "90"}, {"weapon", "tf_projectile_rocket"}, {"weaponid", "22"}}},
+    {130, 0, "player_hurt", {{"userid", "103"}, {"attacker", "102"}, {"damageamount", "60"}, {"weapon", "tf_projectile_rocket"}, {"weaponid", "22"}}},
+    // Active round: Crossbow ally heal
+    {160, 0, "player_healed", {{"healer", "103"}, {"patient", "102"}, {"amount", "75"}}},
+    // Non-aim weapon damage
+    {170, 0, "player_hurt", {{"userid", "101"}, {"attacker", "103"}, {"damageamount", "20"}, {"weapon", "bonesaw"}, {"weaponid", "11"}}},
+    {200, 0, "teamplay_round_win", {{"team", "2"}}},
+    // Humiliation shot/hit (must be excluded)
+    {220, 0, "player_hurt", {{"userid", "102"}, {"attacker", "101"}, {"damageamount", "60"}, {"weapon", "scattergun"}, {"weaponid", "16"}}},
+  };
+  demo.weaponFireEvents = {
+    {20, 0, 1, 0, 16, -1, "CTFScatterGun", 0},   // Setup: excluded
+    {100, 0, 1, 0, 16, -1, "CTFScatterGun", 0},  // Active: coalesces with clip1 below
+    {100, 0, 1, 0, 16, -1, "CTFScatterGun", 1},
+    {120, 130, 2, 50, 22, -1, "CTFProjectile_Rocket", 3},  // Active: 1 rocket
+    {120, 0, 2, 0, -1, -1, "CTFRocketLauncher", 0},        // Coalesces with rocket spawn
+    {155, 160, 3, 51, 73, -1, "CTFProjectile_HealingBolt", 3}, // Active: crossbow
+    {170, 0, 3, 0, 11, -1, "CTFBonesaw", 0},     // Non-aim: excluded
+    {220, 0, 1, 0, 16, -1, "CTFScatterGun", 0},  // Humiliation: excluded
+  };
+  const auto stats = tf2::native::buildDemoMatchStats(demo);
+  bool foundScout = false;
+  bool foundSoldier = false;
+  bool foundMedic = false;
+  for (const auto& p : stats.players) {
+    if (p.userId == 101) {
+      foundScout = true;
+      check(p.shots == 1 && p.hits == 1, "scout_setup_humiliation_excluded_and_pellet_cap");
+    } else if (p.userId == 102) {
+      foundSoldier = true;
+      check(p.shots == 1 && p.hits == 1, "soldier_splash_cap_and_signal_dedup");
+    } else if (p.userId == 103) {
+      foundMedic = true;
+      check(p.shots == 1 && p.hits == 1, "medic_crossbow_heal_hit_and_melee_excluded");
+    }
+    for (const auto& cls : p.classes) {
+      for (const auto& w : cls.weapons) {
+        if (w.aimTracked && w.shots > 0) {
+          check(w.hits <= w.shots, "acc_bounds_0_to_100");
+        }
+        if (w.name == "bonesaw" || w.name == "CTFBonesaw") {
+          check(!w.aimTracked, "non_aim_weapon_marked_false");
+        }
+      }
+    }
+  }
+  check(foundScout && foundSoldier && foundMedic, "all_players_present");
+
+  // High-accuracy anomaly + POV annotation check
+  tf2::native::DemoNetworkSummary povDemo;
+  povDemo.serverInfoHltv = false;
+  povDemo.lastViewEntity = 1;
+  povDemo.userInfos.push_back({0, 1, 201, "PovSniper", "", "", 0, "", false, false, false});
+  povDemo.userInfos.push_back({1, 2, 202, "OtherScout", "", "", 0, "", false, false, false});
+  for (int i = 0; i < 15; ++i) {
+    const std::int32_t t = 100 + i * 20;
+    povDemo.weaponFireEvents.push_back({t, 0, 1, 0, 17, -1, "CTFSniperRifle", 0});
+    if (i < 12) {
+      povDemo.gameEvents.push_back({t, 0, "player_hurt", {{"userid", "202"}, {"attacker", "201"}, {"damageamount", "150"}, {"weapon", "sniperrifle"}, {"weaponid", "17"}}});
+    }
+  }
+  const auto povStats = tf2::native::buildDemoMatchStats(povDemo);
+  bool sniperAnomaly = false;
+  bool otherPovTag = false;
+  for (const auto& p : povStats.players) {
+    if (p.userId == 201) sniperAnomaly = p.hasHighAccuracyAnomaly && !p.povInViewOnly;
+    if (p.userId == 202) otherPovTag = p.povInViewOnly;
+  }
+  check(sniperAnomaly, "sniper_high_acc_anomaly_flagged");
+  check(otherPovTag, "pov_non_recorder_marked_in_view_only");
+
+  std::wcerr << L"accuracy_selftest checks=" << passed << L" failed=" << failed << L"\n";
+  return failed == 0 ? 0 : 1;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -885,6 +1006,9 @@ int wmain(int argc, wchar_t** argv) {
   }
   if (std::wstring(argv[1]) == L"--player-audit-review-selftest") {
     return runPlayerAuditReviewSelfTest();
+  }
+  if (argc == 2 && std::wstring(argv[1]) == L"--accuracy-stats") {
+    return runAccuracyStatsSelfTest();
   }
   // task-41: the five attribution fixtures the card requires, run against the
   // real table builder, plus the bone-merge self-test. Both print one line per
@@ -1271,6 +1395,11 @@ int wmain(int argc, wchar_t** argv) {
   // like the other modes.
   bool matchTimeline = false;
   bool matchTimelineKills = false;
+  bool accuracyStats = false;
+  if (scan && firstPath < argc && std::wstring(argv[firstPath]) == L"--accuracy-stats") {
+    accuracyStats = true;
+    ++firstPath;
+  }
   if (scan && firstPath < argc && std::wstring(argv[firstPath]) == L"--match-timeline") {
     matchTimeline = true;
     ++firstPath;
@@ -1675,6 +1804,46 @@ int wmain(int argc, wchar_t** argv) {
           tickAuditText += mtLine;
           tickAuditText += '\n';
         }
+      }
+      if (accuracyStats) {
+        const auto stats = tf2::native::buildDemoMatchStats(summary);
+        std::size_t aimWeapons = 0;
+        std::size_t nonAimWeapons = 0;
+        bool boundsOk = true;
+        for (const auto& p : stats.players) {
+          for (std::size_t cls = 0; cls < p.classes.size(); ++cls) {
+            for (const auto& w : p.classes[cls].weapons) {
+              if (w.aimTracked) {
+                ++aimWeapons;
+                if (w.hits > w.shots) boundsOk = false;
+              } else {
+                ++nonAimWeapons;
+                const auto rule = tf2::native::classifyWeaponAim(w.name, w.weaponId, -1);
+                if (rule.aimTracked) boundsOk = false;
+              }
+              if (w.aimTracked && w.shots > 0) {
+                const double pct = 100.0 * static_cast<double>(w.hits) / static_cast<double>(w.shots);
+                std::ostringstream line;
+                line << "accuracy-weapon player=" << p.userId << " class=" << cls
+                     << " weapon=" << w.name << " shots=" << w.shots << " hits=" << w.hits
+                     << " acc=" << static_cast<int>(std::llround(pct))
+                     << " povOnly=" << (p.povInViewOnly ? 1 : 0)
+                     << " anomaly=" << (w.highAccuracyAnomaly ? 1 : 0);
+                tickAuditText += line.str();
+                tickAuditText += '\n';
+              }
+            }
+          }
+        }
+        std::ostringstream verdict;
+        verdict << "accuracy_stats status=" << (boundsOk ? "PASS" : "FAIL")
+                << " stv=" << (stats.isStvDemo ? 1 : 0)
+                << " players=" << stats.players.size()
+                << " aim_weapons=" << aimWeapons
+                << " non_aim_weapons=" << nonAimWeapons;
+        tickAuditText += verdict.str();
+        tickAuditText += '\n';
+        if (!boundsOk) return 1;
       }
       if (timelineHud) {
         std::vector<tf2::native::TimelineHudAnomaly> timelineAnomalies;

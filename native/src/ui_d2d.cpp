@@ -1584,6 +1584,21 @@ struct D2dShellRuntime::Impl {
 
   int matchStatsScroll = 0;
   POINT matchStatsPointer{-1, -1};
+  struct MatchStatsHitTarget {
+    UiRectF rect;
+    std::int32_t userId = 0;
+    bool isAnomalyBadge = false;
+  };
+  std::vector<std::int32_t> expandedMatchPlayers;
+  std::vector<MatchStatsHitTarget> matchStatsHits;
+  bool isPlayerExpanded(std::int32_t userId) const {
+    return std::find(expandedMatchPlayers.begin(), expandedMatchPlayers.end(), userId) != expandedMatchPlayers.end();
+  }
+  void togglePlayerExpanded(std::int32_t userId) {
+    const auto it = std::find(expandedMatchPlayers.begin(), expandedMatchPlayers.end(), userId);
+    if (it != expandedMatchPlayers.end()) expandedMatchPlayers.erase(it);
+    else expandedMatchPlayers.push_back(userId);
+  }
   // Task A: the live player-column width in DIPs and the splitter drag state
   // (screen-space anchor, so a DPI change mid-drag cannot scale the delta twice).
   float playerPanelWidthDip = kWorkspacePlayerPanelWidth;
@@ -2502,13 +2517,28 @@ struct D2dShellRuntime::Impl {
       const DemoMatchStats& stats) {
     const auto visible = static_cast<std::size_t>((std::max)(0.0f,
       std::floor((host.h - 112.0f * scale) / (24.0f * scale))));
-    const std::size_t count = stats.players.size() + 6
+    std::size_t extra = 0;
+    for (const auto& player : stats.players) {
+      if (!isPlayerExpanded(player.userId)) continue;
+      for (std::size_t cls = 1; cls < player.classes.size(); ++cls) {
+        const auto& detail = player.classes[cls];
+        if (!(detail.playedTicks || detail.kills || detail.assists || detail.deaths || detail.damage || detail.shots)) continue;
+        ++extra;
+        std::size_t aimCount = 0;
+        for (const auto& w : detail.weapons) {
+          if (w.aimTracked && w.shots > 0) ++aimCount;
+        }
+        if (aimCount > 0) extra += 1 + aimCount;
+      }
+    }
+    const std::size_t count = stats.players.size() + extra + 6
       + (stats.rounds.empty() ? 0 : stats.rounds.size() + 2);
     return count > visible ? count - visible : 0;
   }
 
   void drawMatchStats(const UiRectF& host, float scale, const DemoMatchStats& stats,
       const std::wstring& map, const std::wstring& duration, double secondsPerTick = 1.0 / kResultTickRate) {
+    matchStatsHits.clear();
     const float margin = 12.0f * scale;
     const UiRectF panel{host.x + margin, host.y + margin, host.w - 2.0f * margin,
       host.h - 2.0f * margin};
@@ -2608,6 +2638,12 @@ struct D2dShellRuntime::Impl {
         x += cellWidth;
       }
     };
+    const auto currentRowRect = [&](std::size_t targetRowIndex) -> UiRectF {
+      if (targetRowIndex < first) return {};
+      const float y = tableTop + static_cast<float>(targetRowIndex - first) * rowHeight;
+      if (y + rowHeight > tableBottom) return {};
+      return {left, y, width, rowHeight};
+    };
     const auto heading = [&](const wchar_t* titleText) {
       row(std::array<std::wstring, 1>{titleText}, std::array<float, 1>{1.0f}, true,
         UiPalette::StatsPaper, 0);
@@ -2637,16 +2673,85 @@ struct D2dShellRuntime::Impl {
     };
     heading(uiText(UiTextId::PlayerStats));
     row(std::array<std::wstring, 16>{uiText(UiTextId::PanelColTeam), uiText(UiTextId::PanelColPlayer), uiText(UiTextId::PanelColClass),
-      L"K", L"A", L"D", L"DA", L"DA/M", L"KA/D", L"K/D", L"DT", L"DT/M", L"HP", L"HS", L"AS", L"CAP"}, playerWidths, true);
+      L"K", L"A", L"D", L"DA", L"DA/M", L"KA/D", L"K/D", L"DT", L"DT/M", L"HP", L"HS", L"Acc%", L"CAP"}, playerWidths, true);
     std::array<DemoMatchPlayerStats, 2> totals{};
     for (const auto& player : stats.players) {
+      std::wstring accText = L"—";
+      if (player.shots > 0) {
+        accText = std::to_wstring(std::llround(100.0 * static_cast<double>(player.hits) / static_cast<double>(player.shots))) + L"%";
+        if (player.povInViewOnly) accText += L"*";
+        if (player.hasHighAccuracyAnomaly) accText += L"!";
+      }
+      const std::size_t playerRowIdx = rowIndex;
       row(std::array<std::wstring, 16>{teamName(player.team), widenUtf8(player.name), L"",
         std::to_wstring(player.kills), std::to_wstring(player.assists), std::to_wstring(player.deaths),
         number(stats.damageRecorded, player.damage), perMinute(player.damage),
         ratio(player.kills + player.assists, player.deaths), ratio(player.kills, player.deaths),
         number(stats.damageRecorded, player.damageTaken), perMinute(player.damageTaken),
         number(stats.pickupsRecorded, player.healthPacks), number(stats.customKillsRecorded, player.headshots),
-        L"—", number(stats.capturesRecorded, player.captures)}, playerWidths, false, teamColor(player.team), 1, &player);
+        accText, number(stats.capturesRecorded, player.captures)}, playerWidths, false, teamColor(player.team), 1, &player);
+      const UiRectF pRect = currentRowRect(playerRowIdx);
+      if (pRect.valid()) {
+        matchStatsHits.push_back({pRect, player.userId, false});
+      }
+      if (isPlayerExpanded(player.userId)) {
+        for (std::size_t cls = 1; cls < player.classes.size(); ++cls) {
+          const auto& detail = player.classes[cls];
+          if (!(detail.playedTicks || detail.kills || detail.assists || detail.deaths || detail.damage || detail.shots)) continue;
+          const std::wstring clsTitle = L"  " + std::wstring(kPlayerClassNames[cls]) + L" · "
+            + formatDuration(static_cast<float>(detail.playedTicks * secondsPerTick));
+          const std::wstring clsAcc = detail.shots > 0
+            ? std::to_wstring(std::llround(100.0 * static_cast<double>(detail.hits) / static_cast<double>(detail.shots))) + L"%"
+            : L"—";
+          constexpr std::array<float, 5> clsWidths{0.34f, 0.16f, 0.16f, 0.18f, 0.16f};
+          row(std::array<std::wstring, 5>{clsTitle,
+            L"K " + std::to_wstring(detail.kills),
+            L"A/D " + std::to_wstring(detail.assists) + L"/" + std::to_wstring(detail.deaths),
+            L"DA " + number(stats.damageRecorded, detail.damage),
+            clsAcc}, clsWidths, true, UiPalette::StatsPaper, 0);
+          std::vector<const DemoMatchWeaponStats*> aimWeapons;
+          for (const auto& w : detail.weapons) {
+            if (w.aimTracked && w.shots > 0) aimWeapons.push_back(&w);
+          }
+          if (!aimWeapons.empty()) {
+            constexpr std::array<float, 5> wWidths{0.34f, 0.14f, 0.16f, 0.18f, 0.18f};
+            row(std::array<std::wstring, 5>{
+              std::wstring(L"    ") + uiText(UiTextId::Weapon), uiText(UiTextId::OverlayKillLabel),
+              uiText(UiTextId::Damage), uiEnglish() ? L"Hits/Shots" : L"命中/开火",
+              uiText(UiTextId::Accuracy)}, wWidths, true, UiPalette::StatsPaper, 0);
+            for (const auto* w : aimWeapons) {
+              std::wstring wName = L"    " + widenUtf8(w->name);
+              if (w->headshots > 0) wName += L" (HS " + std::to_wstring(w->headshots) + L")";
+              const double accPct = 100.0 * static_cast<double>(w->hits) / static_cast<double>(w->shots);
+              std::wstring wAcc = std::to_wstring(std::llround(accPct)) + L"%";
+              if (player.povInViewOnly) {
+                wAcc += uiEnglish() ? L" (PVS)" : L" 仅视野内样本";
+              }
+              const std::size_t wRowIdx = rowIndex;
+              row(std::array<std::wstring, 5>{
+                wName, std::to_wstring(w->kills), number(stats.damageRecorded, w->damage),
+                std::to_wstring(w->hits) + L" / " + std::to_wstring(w->shots), wAcc},
+                wWidths, false, UiPalette::StatsPaper, 0);
+              const UiRectF wRect = currentRowRect(wRowIdx);
+              if (wRect.valid()) {
+                const float accX = wRect.x + wRect.w * (wWidths[0] + wWidths[1] + wWidths[2] + wWidths[3]);
+                const float accW = wRect.w * wWidths[4];
+                const float barW = (std::max)(0.0f, (std::min)(1.0f, static_cast<float>(accPct / 100.0))) * (accW - 8.0f * scale);
+                fill({accX + 4.0f * scale, wRect.bottom() - 3.0f * scale, barW, 2.0f * scale},
+                  w->highAccuracyAnomaly ? UiPalette::Bad : UiPalette::Accent);
+                if (w->highAccuracyAnomaly) {
+                  const float badgeSize = 14.0f * scale;
+                  const UiRectF badge{wRect.right() - badgeSize - 4.0f * scale,
+                    wRect.y + (wRect.h - badgeSize) * 0.5f, badgeSize, badgeSize};
+                  fill(badge, UiPalette::Bad);
+                  text(FontSlot::Small, L"!", badge, UiPalette::StatsWhite, DWRITE_TEXT_ALIGNMENT_CENTER);
+                  matchStatsHits.push_back({badge, player.userId, true});
+                }
+              }
+            }
+          }
+        }
+      }
       if (player.team == 2 || player.team == 3) {
         auto& total = totals[player.team - 2];
         total.kills += player.kills;
@@ -2733,7 +2838,10 @@ struct D2dShellRuntime::Impl {
           detailRow(4.0f + static_cast<float>(index), std::array<std::wstring, 4>{
             weapon.name.empty() ? uiText(UiTextId::WeaponNumber) + std::to_wstring(weapon.weaponId) : widenUtf8(weapon.name),
             withShare(weapon.kills, hovered->kills),
-            stats.damageRecorded ? withShare(weapon.damage, hovered->damage) : L"—", L"—"}, weaponWidths, false);
+            stats.damageRecorded ? withShare(weapon.damage, hovered->damage) : L"—",
+            (weapon.aimTracked && weapon.shots > 0)
+              ? (std::to_wstring(std::llround(100.0 * static_cast<double>(weapon.hits) / static_cast<double>(weapon.shots))) + L"%")
+              : std::wstring(L"—")}, weaponWidths, false);
         }
       }
     }
@@ -3233,6 +3341,32 @@ struct D2dShellRuntime::Impl {
         self->matchStatsScroll - 3 * (GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA));
       InvalidateRect(popup, nullptr, FALSE);
       return 0;
+    case WM_LBUTTONUP: {
+      const float scale = static_cast<float>(GetDpiForWindow(popup)) / 96.0f;
+      const float x = static_cast<float>(static_cast<short>(LOWORD(lp))) / (scale > 0.0f ? scale : 1.0f);
+      const float y = static_cast<float>(static_cast<short>(HIWORD(lp))) / (scale > 0.0f ? scale : 1.0f);
+      for (auto it = self->matchStatsHits.rbegin(); it != self->matchStatsHits.rend(); ++it) {
+        if (!it->rect.contains(x, y)) continue;
+        if (it->isAnomalyBadge) {
+          self->resultsOpen = true;
+          self->workspaceAnomalyScroll = 0;
+          if (!self->workspaceModel.visibleAnomalies.empty()
+              && self->callbacks.activateAnomaly) {
+            self->callbacks.activateAnomaly(self->callbacks.user, 0);
+          }
+          const HWND owner = GetWindow(popup, GW_OWNER);
+          if (owner) {
+            InvalidateRect(owner, nullptr, FALSE);
+            SetForegroundWindow(owner);
+          }
+        } else {
+          self->togglePlayerExpanded(it->userId);
+          InvalidateRect(popup, nullptr, FALSE);
+        }
+        return 0;
+      }
+      break;
+    }
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
       if ((lp & (1u << 30)) == 0u && (wp == VK_ESCAPE || self->isMatchStatsKey(wp))) {
@@ -3276,6 +3410,7 @@ struct D2dShellRuntime::Impl {
     const int width = (std::min)(MulDiv(940, dpi, 96), static_cast<int>(area.right - area.left));
     const int height = (std::min)(MulDiv(590, dpi, 96), static_cast<int>(area.bottom - area.top));
     matchStatsScroll = 0;
+    expandedMatchPlayers.clear();
     matchStatsPointer = {-1, -1};
     matchStatsWindow = CreateWindowExW(WS_EX_TOOLWINDOW, className, uiText(UiTextId::MatchStats),
       WS_OVERLAPPEDWINDOW, area.left + (area.right - area.left - width) / 2,
