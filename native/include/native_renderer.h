@@ -331,6 +331,7 @@ struct WorldTexture {
   // the world pass has no per-material constant -- the same channel the alpha
   // keys already ride.
   float alphaTestReference = 0.5f;
+  bool decal = false;
   // ---- R2 (2026-11-09): `$basetexturetransform` -------------------------
   // The uv matrix the VMT asks the shader to apply before sampling, parsed by
   // the VMT reader (vmt_material.cpp `parseTextureTransform`). `false` means the
@@ -3482,10 +3483,9 @@ private:
     ID3D11ShaderResourceView* bumpView = nullptr;
     ID3D11ShaderResourceView* bump2View = nullptr;
     ID3D11ShaderResourceView* detailView = nullptr;
-    // T96: 0 = opaque (no blend state, depth writes on), 1 = blended (src-alpha
-    // blend, depth writes off). The atlas batch is not the same key as the alpha
-    // mode -- one atlas holds materials of both kinds -- so the index buffer is
-    // grouped by (batch, alphaMode) and blended ranges are emitted last.
+    // T96 / T6.5: 0 = opaque (no blend state, depth writes on), 1 = blended
+    // (src-alpha blend, depth writes off), 2 = decal ($decal 1 with depth bias
+    // and depth writes off after opaque & blended world geometry).
     int alphaMode = 0;
   };
   std::vector<WorldDrawBatch> worldDrawBatches_;
@@ -3593,6 +3593,10 @@ private:
   // world's: the world pass must keep drawing with the depth policy its gate
   // pins.
   Microsoft::WRL::ComPtr<ID3D11RasterizerState> worldWaterRasterizerState_;
+  // T6.5: depth-biased rasterizer and no-write depth state for $decal / overlay
+  // surfaces coplanar with world walls so signs and decals do not z-fight.
+  Microsoft::WRL::ComPtr<ID3D11RasterizerState> worldDecalRasterizerState_;
+  Microsoft::WRL::ComPtr<ID3D11DepthStencilState> worldDecalDepthStencilState_;
   UINT worldSkyVertexCount_ = 0;
   UINT worldSkySide_ = 0;
   UINT worldSkyIndexCapacity_ = 0;

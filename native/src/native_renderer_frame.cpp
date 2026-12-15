@@ -1863,16 +1863,28 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     if (batchesIndexed) {
       context_->IASetIndexBuffer(worldIndexBuffer_.Get(), DXGI_FORMAT_R32_UINT, 0);
       bool blendedStateSet = false;
+      bool decalStateSet = false;
       int worldBatchOrdinal = 0;
       for (const auto& batch : worldDrawBatches_) {
         if (batch.indexCount == 0) continue;
-        // T96: the blended sub-batch is the only one that changes device state.
-        // SrcAlpha/InvSrcAlpha with depth writes off, exactly what the viewmodel
-        // pass does for its own `$translucent` ranges
-        // (native_renderer_viewmodel.cpp:701). The opaque sub-batch explicitly
-        // clears blending so a state left by an earlier pass cannot composite
-        // the map.
-        if (batch.alphaMode == 1) {
+        // T96 / T6.5: the blended and decal sub-batches switch device state.
+        // Decals ($decal 1) draw after opaque and blended batches with a depth
+        // bias and depth writes disabled so coplanar wall signs never z-fight.
+        if (batch.alphaMode == 2) {
+          flushSkyPasses();
+          context_->OMSetBlendState(worldAlphaBlendState_.Get(), nullptr, 0xffffffffu);
+          if (worldDecalDepthStencilState_) {
+            context_->OMSetDepthStencilState(worldDecalDepthStencilState_.Get(), 0);
+            noteDepthState("world-decal:bias-nowrite");
+          } else {
+            context_->OMSetDepthStencilState(worldBlendedDepthStencilState_.Get(), 0);
+          }
+          if (worldDecalRasterizerState_) {
+            context_->RSSetState(worldDecalRasterizerState_.Get());
+          }
+          decalStateSet = true;
+          blendedStateSet = true;
+        } else if (batch.alphaMode == 1) {
           // W-1 perf A/B: every opaque batch has written depth and the blended
           // ones are about to composite over it -- the sky belongs between
           // them, or a translucent surface would be over-painted by it.
@@ -2008,6 +2020,10 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       // OMSetBlendState is device state, not a per-draw argument.
       context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
       if (blendedStateSet) context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
+      if (decalStateSet) {
+        context_->RSSetState(worldBackfaceCull_ ? rasterizerState_.Get()
+                                                : worldNoCullRasterizerState_.Get());
+      }
       drawDynamicBrushPass();
       worldVisDrewIndexed_ = !worldDiagnosticIsolation_ && worldVisClipApplied_;
     capturePassDepth("30-world-done");

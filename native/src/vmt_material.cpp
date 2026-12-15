@@ -328,10 +328,10 @@ bool extractFields(const std::unordered_map<std::string, VmtValue>& root, VmtMat
     }
   }
   material.noCull = enabled(scalar(root, "$nocull")) || scalar(root, "$cull") == "0";
+  material.decal = enabled(scalar(root, "$decal"));
   material.aboveWater = enabled(scalar(root, "$abovewater"));
   const auto shaderName = lower(material.shader);
   material.additive = enabled(scalar(root, "$additive"));
-  material.unlit = shaderName == "unlitgeneric" || shaderName == "unlittwotexture";
   material.modulate = shaderName == "modulate";
   material.modulate2x = material.modulate && enabled(scalar(root, "$mod2x"));
   const std::string color = scalar(root, "$color2");

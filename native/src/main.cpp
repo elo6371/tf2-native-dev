@@ -12382,6 +12382,7 @@ bool outlineVertexExtent = false;
           tiled.translucent = material.translucent;
           tiled.alphaTest = material.alphaTest;
           tiled.alphaTestReference = alphaTestReference;
+          tiled.decal = material.decal;
           if (material.translucent) ++fetchTranslucentTiled;
           if (material.alphaTest) ++fetchAlphaTestTiled;
           // R2: the uv matrix this material asks for, carried with the tile so the

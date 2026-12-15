@@ -862,6 +862,11 @@ bool Renderer::createPipeline() {
   initStage_ = "createDepthState.worldBlended";
   if (FAILED(device_->CreateDepthStencilState(&worldBlendedDepthDescription,
       worldBlendedDepthStencilState_.GetAddressOf()))) return false;
+  D3D11_DEPTH_STENCIL_DESC decalDepthDescription = depthDescription;
+  decalDepthDescription.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+  decalDepthDescription.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+  if (FAILED(device_->CreateDepthStencilState(&decalDepthDescription,
+      worldDecalDepthStencilState_.GetAddressOf()))) return false;
   D3D11_BLEND_DESC worldAlphaBlendDescription{};
   worldAlphaBlendDescription.RenderTarget[0].BlendEnable = TRUE;
   worldAlphaBlendDescription.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
@@ -929,6 +934,12 @@ bool Renderer::createPipeline() {
   waterRasterDescription.SlopeScaledDepthBias = -2.0f;
   if (FAILED(device_->CreateRasterizerState(&waterRasterDescription,
       worldWaterRasterizerState_.GetAddressOf()))) return false;
+  D3D11_RASTERIZER_DESC decalRasterDescription = rasterDescription;
+  decalRasterDescription.DepthBias = -4;
+  decalRasterDescription.SlopeScaledDepthBias = -1.5f;
+  decalRasterDescription.DepthBiasClamp = -0.001f;
+  if (FAILED(device_->CreateRasterizerState(&decalRasterDescription,
+      worldDecalRasterizerState_.GetAddressOf()))) return false;
   D3D11_BUFFER_DESC constantsDescription{};
   // ByteWidth must equal sizeof(WorldConstantsData) in drawFrame(): mvp (64
   // bytes) plus eight float4 blocks (128) is 192. It was 160 -- "rounded up so
@@ -1380,6 +1391,8 @@ void Renderer::shutdown() {
   worldWaterVertexBuffer_.Reset();
   worldWaterTexture_.reset();
   worldWaterRasterizerState_.Reset();
+  worldDecalRasterizerState_.Reset();
+  worldDecalDepthStencilState_.Reset();
   worldWaterVertexCount_ = 0;
   worldWaterTextureSide_ = 0;
   worldWaterTextureBound_ = false;
