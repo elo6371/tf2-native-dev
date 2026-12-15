@@ -71,7 +71,67 @@ void writeCacheRows(std::ostream& output, const std::vector<T>& rows) {
     static_cast<std::streamsize>(rows.size() * sizeof(T)));
 }
 
-constexpr std::uint32_t kAnalysisCacheVersion = 0x33414d44; // DMA3 (DET-1/TL-2)
+constexpr std::uint32_t kAnalysisCacheVersion = 0x34414d44; // DMA4 (T9.1-T9.3)
+
+bool readAnomalyRows(std::istream& input, std::vector<MotionAnomaly>& rows) {
+  std::uint32_t count = 0;
+  if (!readCacheValue(input, count) || count > 65536u) return false;
+  rows.resize(count);
+  for (auto& row : rows) {
+    std::int32_t kind = 0;
+    std::int32_t sev = 0;
+    std::int32_t conf = 0;
+    std::uint32_t tagLen = 0;
+    if (!readCacheValue(input, kind)
+        || !readCacheValue(input, row.startTick)
+        || !readCacheValue(input, row.endTick)
+        || !readCacheValue(input, row.durationTicks)
+        || !readCacheValue(input, row.entity)
+        || !readCacheValue(input, row.metric)
+        || !readCacheValue(input, row.userId)
+        || !readCacheValue(input, sev)
+        || !readCacheValue(input, conf)
+        || !readCacheValue(input, row.associatedKills)
+        || !readCacheValue(input, row.peakAngularVel)
+        || !readCacheValue(input, row.minAngularError)
+        || !readCacheValue(input, row.snapBackResidual)
+        || !readCacheValue(input, tagLen) || tagLen > 1024u) return false;
+    row.kind = static_cast<MotionAnomalyKind>(kind);
+    row.severity = static_cast<AnomalySeverity>(sev);
+    row.confidence = conf;
+    row.contextTag.resize(tagLen);
+    if (tagLen > 0 && !input.read(&row.contextTag[0], static_cast<std::streamsize>(tagLen))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void writeAnomalyRows(std::ostream& output, const std::vector<MotionAnomaly>& rows) {
+  if (rows.size() > 65536u) {
+    output.setstate(std::ios::failbit);
+    return;
+  }
+  writeCacheValue(output, static_cast<std::uint32_t>(rows.size()));
+  for (const auto& row : rows) {
+    writeCacheValue(output, static_cast<std::int32_t>(row.kind));
+    writeCacheValue(output, row.startTick);
+    writeCacheValue(output, row.endTick);
+    writeCacheValue(output, row.durationTicks);
+    writeCacheValue(output, row.entity);
+    writeCacheValue(output, row.metric);
+    writeCacheValue(output, row.userId);
+    writeCacheValue(output, static_cast<std::int32_t>(row.severity));
+    writeCacheValue(output, static_cast<std::int32_t>(row.confidence));
+    writeCacheValue(output, row.associatedKills);
+    writeCacheValue(output, row.peakAngularVel);
+    writeCacheValue(output, row.minAngularError);
+    writeCacheValue(output, row.snapBackResidual);
+    const std::uint32_t tagLen = static_cast<std::uint32_t>((std::min<std::size_t>)(row.contextTag.size(), 1024u));
+    writeCacheValue(output, tagLen);
+    if (tagLen > 0) output.write(row.contextTag.data(), static_cast<std::streamsize>(tagLen));
+  }
+}
 
 bool readAnalysisCache(const std::filesystem::path& path, CachedAnalysis& cache) {
   std::error_code error;
@@ -81,8 +141,8 @@ bool readAnalysisCache(const std::filesystem::path& path, CachedAnalysis& cache)
   std::array<std::uint64_t, 8> counters{};
   if (!readCacheValue(input, version) || version != kAnalysisCacheVersion
       || !readCacheValue(input, counters)
-      || !readCacheRows(input, cache.report.anomalies)
-      || !readCacheRows(input, cache.report.hints)
+      || !readAnomalyRows(input, cache.report.anomalies)
+      || !readAnomalyRows(input, cache.report.hints)
       || !readCacheRows(input, cache.census.lifeEdges)
       || !readCacheRows(input, cache.census.turnRates)
       || !readCacheRows(input, cache.charges)
@@ -94,7 +154,7 @@ bool readAnalysisCache(const std::filesystem::path& path, CachedAnalysis& cache)
         || !readCacheRows(input, cache.census.playerSpans[slot])) return false;
   }
   const auto validRow = [](const MotionAnomaly& row) {
-    return row.kind >= MotionAnomalyKind::Stall && row.kind <= MotionAnomalyKind::OutOfBoundsPitch
+    return row.kind >= MotionAnomalyKind::Stall && row.kind <= MotionAnomalyKind::WallPreAim
       && row.startTick >= 0 && row.endTick >= row.startTick && std::isfinite(row.metric);
   };
   if (input.peek() != std::char_traits<char>::eof()
@@ -124,8 +184,8 @@ bool writeAnalysisCache(const std::filesystem::path& path, const MotionDetectRep
   writeCacheValue(output, std::array<std::uint64_t, 8>{report.stalls, report.teleports,
     report.sharpTurns, report.sceneResets, report.teleportsOmitted,
     audit.tickBackwards, audit.clockJumps, audit.clockSamples});
-  writeCacheRows(output, report.anomalies);
-  writeCacheRows(output, report.hints);
+  writeAnomalyRows(output, report.anomalies);
+  writeAnomalyRows(output, report.hints);
   writeCacheRows(output, census.lifeEdges);
   writeCacheRows(output, census.turnRates);
   std::vector<std::array<std::int64_t, 7>> cachedCharges;
@@ -476,6 +536,14 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
             out.durationTicks = (std::max)(0, out.endTick - out.startTick);
             out.entity = anomaly.entity;
             out.metric = anomaly.metric;
+            out.severity = static_cast<int>(anomaly.severity);
+            out.confidence = anomaly.confidence;
+            out.userId = anomaly.userId;
+            out.associatedKills = anomaly.associatedKills;
+            out.peakAngularVel = anomaly.peakAngularVel;
+            out.minAngularError = anomaly.minAngularError;
+            out.snapBackResidual = anomaly.snapBackResidual;
+            out.contextTag = anomaly.contextTag;
             return out;
           };
           for (const tf2::native::MotionAnomaly& anomaly : motionReport.anomalies) {

@@ -5,6 +5,8 @@
 #include "demo_match_timeline.h"
 #include "timeline_hud.h"
 #include "demo_tick_audit.h"
+#include "native_ui.h"
+#include "collision_world.h"
 #include "gameplay_effects.h"
 // task-39: rankPropertyCandidates is the entity model's own suffix matcher and
 // ordering, exported so a diagnostic prints what the selection rule would pick
@@ -456,6 +458,230 @@ int runPlayerAuditReviewSelfTest() {
     std::cout << " row@" << row.startTick << ":" << static_cast<int>(row.kind);
   }
   std::cout << '\n';
+
+  // ---- T9.1-T9.5 synthetic anomaly & whitelist suite ----
+  bool t9Pass = true;
+  // 1) T9.1 yaw wrap + AuditContextGuard negative fixtures
+  const float yawWrap = AuditContextGuard::normalizeYawDelta(179.0f, -179.0f);
+  if (std::fabs(std::fabs(yawWrap) - 2.0f) > 0.01f) t9Pass = false;
+
+  DemoNetworkSummary negSummary;
+  negSummary.serverClassNames = {"CTFPlayer", "CObjectTeleporter"};
+  negSummary.userInfos.resize(2);
+  negSummary.userInfoSamples = {{0, 0, 101, "scout1"}, {0, 1, 102, "enemy1"}};
+  negSummary.gameEvents.push_back({150, 1, "teamplay_round_start", {}});
+  negSummary.gameEvents.push_back({200, 2, "player_teleported", {{"userid", "101"}}});
+  negSummary.gameEvents.push_back({300, 3, "player_spawn", {{"userid", "101"}}});
+
+  DemoTickAuditCapture negCap;
+  negCap.enableMotionCensus(true);
+  const auto pushNeg = [&](int tick, float x, float y, float z, float yaw, std::uint32_t condEx2) {
+    negCap.beginPacket(tick, 2, tick);
+    EntityPropertyValue v;
+    v.intValue = 0;
+    negCap.observeEntityProperty(negSummary, tick, 1, 0, "m_lifeState", v);
+    v.intValue = 2;
+    negCap.observeEntityProperty(negSummary, tick, 1, 0, "m_iTeamNum", v);
+    v.intValue = condEx2;
+    negCap.observeEntityProperty(negSummary, tick, 1, 0, "m_nPlayerCondEx2", v);
+    v.type = SendPropType::Vector;
+    v.x = x; v.y = y; v.z = z;
+    negCap.observeEntityProperty(negSummary, tick, 1, 0, "m_vecOrigin", v);
+    v.type = SendPropType::Float;
+    v.x = z;
+    negCap.observeEntityProperty(negSummary, tick, 1, 0, "m_vecOrigin[2]", v);
+    v.x = 0.0f;
+    negCap.observeEntityProperty(negSummary, tick, 1, 0, "m_angEyeAngles[0]", v);
+    v.x = yaw;
+    negCap.observeEntityProperty(negSummary, tick, 1, 0, "m_angEyeAngles[1]", v);
+    negCap.endPacket(negSummary, tick, true);
+  };
+  pushNeg(149, 0.0f, 0.0f, 0.0f, 179.0f, 0);
+  pushNeg(150, 900.0f, 0.0f, 0.0f, -179.0f, 0);   // round switch + 2deg yaw wrap
+  pushNeg(199, 900.0f, 0.0f, 0.0f, 0.0f, 0);
+  pushNeg(200, 1800.0f, 0.0f, 0.0f, 180.0f, 0);   // teleporter
+  pushNeg(299, 1800.0f, 0.0f, 0.0f, 0.0f, 0);
+  pushNeg(300, 100.0f, 0.0f, 0.0f, 90.0f, 0);     // respawn
+  pushNeg(400, 100.0f, 0.0f, 0.0f, 0.0f, 1u << 17);
+  pushNeg(401, 250.0f, 0.0f, 100.0f, 0.0f, 1u << 17);  // blast-jump < 256u/tick
+  const auto negRep = detectMotionAnomalies(negCap.packetRows(), negCap.motionCensus(), {}, &negSummary);
+  if (!negRep.anomalies.empty() || negRep.teleports != 0 || negRep.sharpTurns != 0) t9Pass = false;
+
+  // 2) T9.2 Synthetic positive fixtures (Silent Aim, Aim Lock, Triggerbot, Bhop, OOB Pitch)
+  DemoNetworkSummary posSummary;
+  posSummary.serverClassNames = {"CTFPlayer"};
+  posSummary.userInfos.resize(2);
+  posSummary.userInfoSamples = {{0, 0, 201, "cheater"}, {0, 1, 202, "target"}};
+
+  DemoMotionCensus posCensus;
+  const auto addSample = [&](int tick, int ent, float x, float y, float z,
+      float pitch, float yaw, int team, std::uint32_t flags) {
+    DemoMotionTickSample s;
+    s.tick = tick;
+    s.entity = ent;
+    s.x = x; s.y = y; s.z = z;
+    s.pitch = pitch; s.yaw = yaw;
+    s.team = team;
+    s.flags = flags;
+    posCensus.playerSamples.push_back(s);
+  };
+  // Silent aim at tick 502 (snap 118 deg to enemy at (500,0,0), snap back at 503) + hit
+  addSample(500, 1, 0.0f, 0.0f, 0.0f, 0.0f, 118.0f, 2, 1u);
+  addSample(501, 1, 0.0f, 0.0f, 0.0f, 0.0f, 118.0f, 2, 1u);
+  addSample(502, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2, 1u);
+  addSample(503, 1, 0.0f, 0.0f, 0.0f, 0.0f, 118.0f, 2, 1u);
+  for (int t = 500; t <= 503; ++t) addSample(t, 2, 500.0f, 0.0f, 0.0f, 0.0f, 180.0f, 3, 1u);
+  posSummary.gameEvents.push_back({502, 1, "player_hurt", {{"attacker", "201"}, {"userid", "202"}, {"crit", "1"}}});
+
+  // AimLock: ticks 600..616 (17 ticks) tracking enemy moving laterally at (500, y)
+  for (int t = 600; t <= 616; ++t) {
+    const float ey = static_cast<float>((t - 600) * 10);
+    const float aimYaw = static_cast<float>(std::atan2(ey, 500.0) * 180.0 / 3.14159265358979323846);
+    addSample(t, 1, 0.0f, 0.0f, 0.0f, 0.0f, aimYaw, 2, 1u);
+    addSample(t, 2, 500.0f, ey, 0.0f, 0.0f, 180.0f, 3, 1u);
+  }
+  posSummary.gameEvents.push_back({610, 2, "player_hurt", {{"attacker", "201"}, {"userid", "202"}}});
+
+  // Triggerbot: 3 instances (ticks 702, 722, 742) where enemy enters crosshair 2 ticks before fire
+  for (int base : {700, 720, 740}) {
+    addSample(base, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2, 1u);
+    addSample(base, 2, 500.0f, 60.0f, 0.0f, 0.0f, 180.0f, 3, 1u);
+    addSample(base + 1, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2, 1u);
+    addSample(base + 1, 2, 500.0f, 0.0f, 0.0f, 0.0f, 180.0f, 3, 1u);
+    addSample(base + 2, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2, 1u);
+    addSample(base + 2, 2, 500.0f, 0.0f, 0.0f, 0.0f, 180.0f, 3, 1u);
+    posCensus.fireBullets.push_back({base + 2, 1, 0.0f, 0.0f, 64.0f, 0.0f, 0.0f});
+  }
+
+  // WallPreAim: ticks 900..1000 (101 ticks > 1.5s) aiming at enemy behind solid wall [200..264]
+  for (int t = 900; t <= 1000; ++t) {
+    addSample(t, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2, 1u);
+    addSample(t, 2, 500.0f, 0.0f, 0.0f, 0.0f, 180.0f, 3, 1u);
+  }
+
+  // Bhop: 8 consecutive perfect hops (FL_ONGROUND 0->1->0 within 1 tick)
+  int bt = 800;
+  for (int hop = 0; hop < 8; ++hop) {
+    addSample(bt, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2, 0u);
+    addSample(bt + 1, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2, 1u);
+    addSample(bt + 2, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2, 0u);
+    bt += 3;
+  }
+
+  CollisionWorld wallWorld;
+  wallWorld.planes.push_back({{1.0f, 0.0f, 0.0f}, 100.0f});
+  wallWorld.boxes.push_back({{200.0f, -128.0f, -128.0f}, {264.0f, 128.0f, 128.0f}, kContentsSolid});
+  wallWorld.brushes.push_back({0, 0, kContentsSolid, 0});
+  wallWorld.leafBrushes.push_back(0);
+  wallWorld.leafs.push_back({kContentsSolid, 0, 1});
+  wallWorld.nodes.push_back({0, {-1, -1}});
+  MotionDetectReport posRep = detectMotionAnomalies({}, posCensus, {}, &posSummary, &wallWorld);
+  filterMotionReview(posRep);
+  const auto hasKind = [&](MotionAnomalyKind k, AnomalySeverity minSev) {
+    return std::any_of(posRep.anomalies.begin(), posRep.anomalies.end(), [&](const MotionAnomaly& a) {
+      return a.kind == k && a.severity >= minSev && a.confidence > 0 && !a.contextTag.empty();
+    });
+  };
+  const bool sawSilent = hasKind(MotionAnomalyKind::SilentAim, AnomalySeverity::High);
+  const bool sawAimLock = hasKind(MotionAnomalyKind::AimLock, AnomalySeverity::High);
+  const bool sawTrigger = hasKind(MotionAnomalyKind::Triggerbot, AnomalySeverity::Medium);
+  const bool sawBhop = hasKind(MotionAnomalyKind::BhopWarp, AnomalySeverity::Medium);
+  const bool sawWall = hasKind(MotionAnomalyKind::WallPreAim, AnomalySeverity::Medium);
+  if (!sawSilent || !sawAimLock || !sawTrigger || !sawBhop || !sawWall) t9Pass = false;
+
+  // 3) T9.4 Review Mode seek lead, verdicts, Markdown/JSON export, and 3D overlay
+  const bool seekOk = analysisReviewSeekTick(1000) == 868 && analysisReviewSeekTick(50) == 0;
+  AnomalyReviewSession revSess;
+  revSess.demoName = "synthetic_test.dem";
+  UiMotionAnomaly uiAnom;
+  uiAnom.kind = 5;
+  uiAnom.startTick = 502;
+  uiAnom.endTick = 503;
+  uiAnom.entity = 1;
+  uiAnom.metric = 118.0;
+  uiAnom.severity = 2;
+  uiAnom.confidence = 95;
+  uiAnom.contextTag = "[1t snap | d118deg | HS]";
+  revSess.items.push_back({uiAnom, "cheater", "[U:1:201]", ReviewVerdict::Unreviewed, ""});
+  revSess.setVerdict(0, ReviewVerdict::Confirm, "verified 1t snap");
+  const std::string md = revSess.exportMarkdown();
+  const std::string js = revSess.exportJson();
+  const ReviewOverlayState ov = buildReviewOverlayState(uiAnom, 502, {10.0f, 180.0f, 10.0f});
+  const bool revOk = seekOk && md.find("silent-aim") != std::string::npos
+      && js.find(""verdict": "confirm"") != std::string::npos
+      && ov.active && ov.hasSilentSnapIndicator && ov.waveform.size() == 31;
+  if (!revOk) t9Pass = false;
+
+  std::cout << "T9-SYNTHETIC-SUITE=" << (t9Pass ? "PASS" : "FAIL")
+            << " yawWrap=" << yawWrap
+            << " negAnom=" << negRep.anomalies.size()
+            << " silentAim=" << (sawSilent ? 1 : 0)
+            << " aimLock=" << (sawAimLock ? 1 : 0)
+            << " triggerbot=" << (sawTrigger ? 1 : 0)
+            << " bhop=" << (sawBhop ? 1 : 0)
+            << " wall=" << (sawWall ? 1 : 0)
+            << " review=" << (revOk ? 1 : 0) << '
+';
+  return (pass && t9Pass) ? 0 : 1;
+}
+
+int runPlayerAuditReviewCorpus(int argc, wchar_t** argv) {
+  using namespace tf2::native;
+  std::size_t demos = 0;
+  std::size_t totalHigh = 0;
+  bool allOk = true;
+  for (int i = 2; i < argc; ++i) {
+    const std::filesystem::path demoPath(argv[i]);
+    std::string error;
+    DemoHeader header;
+    DemoIndex index;
+    if (!readDemoHeaderAndIndex(demoPath, header, index, error)) {
+      std::cout << "player-audit-review: demo=" << demoPath.filename().string()
+                << " error=" << error << '
+';
+      allOk = false;
+      continue;
+    }
+    DemoNetworkSummary summary;
+    DemoTickAuditCapture capture;
+    capture.enableMotionCensus(true);
+    summary.tickAuditCapture = &capture;
+    std::string scanErr;
+    if (!scanKnownDemoMessages(demoPath, header, index, summary, scanErr)) {
+      std::cout << "player-audit-review: demo=" << demoPath.filename().string()
+                << " scanError=" << scanErr << '
+';
+      allOk = false;
+      continue;
+    }
+    const DemoTickAuditReport audit = auditDemoTicks(header, index, &capture);
+    MotionDetectReport report = detectMotionAnomalies(
+        capture.packetRows(), capture.motionCensus(), {}, &summary);
+    addPlayerAuditFindings(report, audit, capture.motionCensus(), summary);
+    filterMotionReview(report);
+    std::size_t high = 0, med = 0, low = 0;
+    for (const auto& a : report.anomalies) {
+      if (a.severity == AnomalySeverity::High) ++high;
+      else if (a.severity == AnomalySeverity::Medium) ++med;
+      else ++low;
+    }
+    totalHigh += high;
+    ++demos;
+    std::cout << "player-audit-review: demo=" << demoPath.filename().string()
+              << " high=" << high << " medium=" << med << " low=" << low
+              << " teleports=" << report.teleports << " sharpTurns=" << report.sharpTurns
+              << " wlRespawn=" << report.whitelistedRespawns
+              << " wlTp=" << report.whitelistedTeleports
+              << " wlRound=" << report.whitelistedRoundSwitches
+              << " wlPvs=" << report.whitelistedPvsOrGaps
+              << " wlBlast=" << report.whitelistedBlastJumps
+              << " wlView=" << report.whitelistedViewSwitches << '
+';
+  }
+  const bool pass = allOk && demos > 0 && totalHigh == 0;
+  std::cout << "PLAYER-AUDIT-REVIEW-CORPUS=" << (pass ? "PASS" : "FAIL")
+            << " demos=" << demos << " high=" << totalHigh << '
+';
   return pass ? 0 : 1;
 }
 
@@ -885,6 +1111,9 @@ int wmain(int argc, wchar_t** argv) {
   }
   if (std::wstring(argv[1]) == L"--player-audit-review-selftest") {
     return runPlayerAuditReviewSelfTest();
+  }
+  if (std::wstring(argv[1]) == L"--player-audit-review" && argc >= 3) {
+    return runPlayerAuditReviewCorpus(argc, argv);
   }
   // task-41: the five attribution fixtures the card requires, run against the
   // real table builder, plus the bone-merge self-test. Both print one line per

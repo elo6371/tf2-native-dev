@@ -547,6 +547,11 @@ std::wstring anomalyKindLabel(int kind) {
     case 2: return uiText(UiTextId::AnomalyTurn);
     case 3: return uiText(UiTextId::AnomalyFastFire);
     case 4: return uiText(UiTextId::AnomalyPitch);
+    case 5: return L"Silent Aim";
+    case 6: return L"Aim Lock";
+    case 7: return L"Triggerbot";
+    case 8: return L"Bhop/Warp";
+    case 9: return L"Wall Pre-Aim";
     default: return uiText(UiTextId::PanelClassUnknown);
   }
 }
@@ -554,10 +559,15 @@ std::wstring anomalyKindLabel(int kind) {
 UiPalette anomalyKindPalette(int kind) {
   switch (kind) {
     case 1: return UiPalette::Accent;
-    case 2: return UiPalette::Text;
+    case 2:
+    case 9: return UiPalette::Text;
+    case 7:
+    case 8: return UiPalette::Accent;
     case 0:
     case 3:
-    case 4: return UiPalette::Bad;
+    case 4:
+    case 5:
+    case 6: return UiPalette::Bad;
     default: return UiPalette::Muted;
   }
 }
@@ -602,6 +612,8 @@ std::vector<AnomalyRowView> buildAnomalyRows(const std::vector<UiResultRow>& row
     AnomalyRowView view;
     view.sourceIndex = static_cast<int>(index);
     view.kind = row.kind;
+    view.severity = row.severity;
+    view.confidence = row.confidence;
     view.startTick = row.startTick;
     view.endTick = row.endTick;
     view.durationTicks = row.durationTicks;
@@ -610,6 +622,7 @@ std::vector<AnomalyRowView> buildAnomalyRows(const std::vector<UiResultRow>& row
     view.startSeconds = static_cast<double>(row.startTick) / tickRate;
     view.durationSeconds = static_cast<double>(row.durationTicks) / tickRate;
     view.type = anomalyKindLabel(row.kind);
+    if (!row.contextTag.empty()) view.tag = widenUtf8(row.contextTag);
     view.player = L"—";
     if (row.entity >= 0) {
       for (const UiPlayerName& name : names) {
@@ -629,6 +642,28 @@ std::vector<AnomalyRowView> buildAnomalyRows(const std::vector<UiResultRow>& row
       return left.sourceIndex < right.sourceIndex;
     });
   return filterAnomalyRows(out, filter);
+}
+
+std::vector<AnomalyRowView> buildAnomalyRowsForReview(const std::vector<UiResultRow>& rows,
+    const std::vector<UiPlayerName>& names, AnomalyFilter filter,
+    AnomalySeverityFilter severityFilter, std::int32_t playerEntityFilter,
+    bool hideLowByDefault) {
+  std::vector<AnomalyRowView> base = buildAnomalyRows(rows, names, filter);
+  std::vector<AnomalyRowView> out;
+  out.reserve(base.size());
+  for (const AnomalyRowView& row : base) {
+    if (playerEntityFilter >= 0 && row.entity != playerEntityFilter) continue;
+    if (severityFilter == AnomalySeverityFilter::HighOnly && row.severity < 2) continue;
+    if (severityFilter == AnomalySeverityFilter::MediumAndHigh && row.severity < 1) continue;
+    if (hideLowByDefault && severityFilter == AnomalySeverityFilter::All && row.severity == 0) continue;
+    out.push_back(row);
+  }
+  std::stable_sort(out.begin(), out.end(), [](const AnomalyRowView& left, const AnomalyRowView& right) {
+    if (left.severity != right.severity) return left.severity > right.severity;
+    if (left.confidence != right.confidence) return left.confidence > right.confidence;
+    return left.startTick < right.startTick;
+  });
+  return out;
 }
 
 AnomalyListLayout computeAnomalyListLayout(const StartupLayout& layout,
