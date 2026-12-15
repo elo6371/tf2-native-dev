@@ -302,6 +302,8 @@ const wchar_t* uiText(UiTextId id) {
     {L" 个位置）\n", L" more locations)\n"},
     {L"\n修复方法：\n  1. 安装 Team Fortress 2（Steam 会自动登记安装位置）；\n  2. 或把游戏 tf 目录放到本程序旁边的 tf 文件夹；\n  3. 或用命令行指定：\n     tf2_demo_native.exe --tf-root \"<TF2 安装目录>\\tf\"\n\n程序将退出。", L"\nInstall Team Fortress 2, place the tf folder beside the player, or specify its location:\n     tf2_demo_native.exe --tf-root \"<TF2 installation>\\tf\"\n\nThe player will close."},
     {L"命中与击杀音量 (0–100)", L"Hit and kill volume (0–100)"},
+    {L"燃烧热浪暗角", L"Burning heat vignette"},
+    {L"暴击飘字 (CRITICAL / MINI-CRIT)", L"Crit hit text (CRITICAL / MINI-CRIT)"},
   };
   static_assert(std::size(kTable) == static_cast<std::size_t>(UiTextId::Count),
     "ui_strings kTable size must match UiTextId::Count");

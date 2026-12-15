@@ -210,6 +210,8 @@ struct RenderSettings {
   std::int32_t selectedPlayerEntity = -1;
   // A15: hitscan bullet tracer toggle (default on).
   bool bulletTracer = true;
+  bool burningVignette = true;
+  bool critHitText = true;
   // How long a trail outlives the projectile that drew it, at the demo's own tick
   // rate. 500 ms is about 33 ticks at 66.66 tick, which is the contract's
   // kOverlayDefaultLingerTicks. Kept in milliseconds because that is what a user
@@ -506,6 +508,7 @@ struct EntityModelDrawInstance {
   bool mapStaticProp = false;
   bool skybox = false;
   std::uint32_t body = 0;
+  std::uint32_t effectKind = 0;
   bool sourceModelSpace = false;
   // G-2: FNV-1a of the rows the pose trace built for this instance, 0 when the
   // trace is off. The renderer records the hash of the rows it actually
@@ -724,6 +727,7 @@ struct ViewModelDrawState {
   // returns the shaded colour unchanged, which is the default and keeps every
   // frame that has no effect byte-identical.
   float effectOverlay[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  float effectOverlayParams[4] = {0.0f, 0.0f, 2.5f, 8.0f};
   // Why the pass did or did not draw, as a stable string the runtime prints.
   std::string reason;
 };
@@ -1359,6 +1363,7 @@ public:
   // projectileVertexCount() and projectileTrackVertexCount() be two readings
   // instead of one that hides which pass drew.
   void setProjectileTrackPoints(const std::vector<ProjectileTrackPoint>& points, std::int32_t tick);
+  void clearProjectileTrack();
   // A15: hitscan bullet tracers built from CTEFireBullets temp effects.
   void setBulletTracerSegments(const std::vector<BulletTracerSegment>& segments, std::int32_t tick);
   // P4 (2026-11-22): the gameplay-effects pass (heal beams, flames, crit sparks,
@@ -1368,6 +1373,8 @@ public:
   // --gameplay-fx is the frame it was before this pass existed.
   void setGameplayFx(const GameplayFxDrawList& list);
   const GameplayFxDrawList& gameplayFx() const { return gameplayFxList_; }
+  void setHeatVignetteStrength(float strength, float timeSeconds = 0.0f);
+  void setFlameSpriteTexture(const std::vector<std::uint8_t>& rgba, UINT width, UINT height);
   const GameplayFxPassReading& gameplayFxReading() const { return gameplayFxReading_; }
   void setCpuParticleTimeline(const std::vector<ProjectileTimelineEvent>& events, std::int32_t tick);
   void setEntityMarkers(const std::vector<EntityMarker>& markers);
@@ -2853,6 +2860,8 @@ private:
   Microsoft::WRL::ComPtr<ID3D11RenderTargetView> resolvedTarget_;
   DXGI_FORMAT resolveFormat_ = DXGI_FORMAT_UNKNOWN;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> depthTexture_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> depthCopyTexture_;
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> depthCopySrv_;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilView> depthStencilView_;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depthStencilState_;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilState> worldSkyDepthStencilState_;
@@ -2952,6 +2961,9 @@ private:
   std::size_t projectileTrackVertexCapacity_ = 0;
   UINT projectileTrackVertexCount_ = 0;
   std::size_t projectileTrackPointCount_ = 0;
+  std::vector<WorldVertex> projectileTrackScratchVertices_;
+  std::vector<ProjectileTrackPoint> projectileTrackRingScratch_;
+  std::int32_t lastProjectileTrackTick_ = -1;
   // §17.5: the validated segments, kept here instead of uploaded as LINELIST
   // endpoints because the pass expands them into camera-facing ribbons at DRAW
   // time (a strip needs THIS pane's eye; see drawBulletTracerPass).
@@ -3088,8 +3100,18 @@ private:
   Microsoft::WRL::ComPtr<ID3D11InputLayout> gameplayFxInputLayout_;
   Microsoft::WRL::ComPtr<ID3D11Buffer> gameplayFxVertexBuffer_;
   std::size_t gameplayFxVertexCapacity_ = 0;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> flameSpriteTexture_;
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> flameSpriteSrv_;
+  Microsoft::WRL::ComPtr<ID3D11VertexShader> heatVignetteVertexShader_;
+  Microsoft::WRL::ComPtr<ID3D11PixelShader> heatVignettePixelShader_;
+  float heatVignetteStrength_ = 0.0f;
+  float heatVignetteTime_ = 0.0f;
+  Microsoft::WRL::ComPtr<ID3D11VertexShader> trajectoryRibbonVertexShader_;
+  Microsoft::WRL::ComPtr<ID3D11PixelShader> trajectoryRibbonPixelShader_;
+  Microsoft::WRL::ComPtr<ID3D11InputLayout> trajectoryRibbonInputLayout_;
   bool drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
     const DirectX::XMFLOAT2* viewModelMuzzleNdc = nullptr);
+  bool drawHeatVignettePass();
   bool drawBulletTracerPass(const DirectX::XMFLOAT4X4& mvp);
   UINT overlayLineVertexCount_ = 0;
   UINT overlayLineStartByDepth_[2] = {0, 0};

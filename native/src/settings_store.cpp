@@ -218,6 +218,8 @@ PersistentSettings loadSettings() {
   result.render.projectileTrajectory = readBool(file, L"projectileTrajectory", false);
   result.render.workspaceFollowOnlyKills = readBool(file, L"workspaceFollowOnlyKills", true);
   result.render.showDamageNumbers = readBool(file, L"showDamageNumbers", true);
+  result.render.burningVignette = readBool(file, L"burningVignette", true);
+  result.render.critHitText = readBool(file, L"critHitText", true);
   // -1 is "all players" and it is the fallback, so an unset key means "all", not
   // "entity 0" -- 0 is the world entity and is a real index.
   result.render.selectedPlayerEntity = static_cast<std::int32_t>(
@@ -369,6 +371,8 @@ bool saveSettings(const PersistentSettings& settings) {
       || !writeBool(temporary, L"projectileTrajectory", render.projectileTrajectory)
       || !writeBool(temporary, L"workspaceFollowOnlyKills", render.workspaceFollowOnlyKills)
       || !writeBool(temporary, L"showDamageNumbers", render.showDamageNumbers)
+      || !writeBool(temporary, L"burningVignette", render.burningVignette)
+      || !writeBool(temporary, L"critHitText", render.critHitText)
       || !writeInt(temporary, L"selectedPlayerEntity", static_cast<int>(render.selectedPlayerEntity))
       || !writeInt(temporary, L"trajectoryLingerMs", render.trajectoryLingerMs)
       || !writeInt(temporary, L"trajectoryQuality",

@@ -297,6 +297,8 @@ enum class UiTextId {
   TfMorePathsSuffix,
   TfMissingHelp,
   HitFeedbackVolume,
+  BurningVignette,
+  CritHitText,
   Count,
 };
 

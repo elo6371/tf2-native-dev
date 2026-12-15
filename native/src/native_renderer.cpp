@@ -65,7 +65,7 @@ struct PrecompiledStartupShaders {
     HRESULT hr = S_OK;
     bool ok = false;
   };
-  std::array<Slot, 19> slots{};
+  std::array<Slot, 22> slots{};
 };
 
 PrecompiledStartupShaders compileAllStartupShaders() {
@@ -74,7 +74,7 @@ PrecompiledStartupShaders compileAllStartupShaders() {
     const char* source;
     const char* target;
   };
-  const std::array<ShaderSpec, 19> specs{{
+  const std::array<ShaderSpec, 22> specs{{
     {vertexSource, "vs_5_0"},
     {pixelSource, "ps_5_0"},
     {worldVertexSource, "vs_5_0"},
@@ -94,6 +94,9 @@ PrecompiledStartupShaders compileAllStartupShaders() {
     {hudVertexSource, "vs_5_0"},
     {hudPixelSource, "ps_5_0"},
     {worldDynamicBrushVertexSource, "vs_5_0"},
+    {blurVertexSource, "vs_5_0"},
+    {heatVignettePixelSource, "ps_5_0"},
+    {trajectoryRibbonVertexSource, "vs_5_0"},
   }};
   PrecompiledStartupShaders result;
   const unsigned hw = std::thread::hardware_concurrency();
@@ -431,11 +434,53 @@ bool Renderer::createPipeline() {
       {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
       {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
       {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 28, D3D11_INPUT_PER_VERTEX_DATA, 0},
+      {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 36, D3D11_INPUT_PER_VERTEX_DATA, 0},
     };
-    if (FAILED(device_->CreateInputLayout(fxElements, 3,
+    if (FAILED(device_->CreateInputLayout(fxElements, 4,
           fxVertexBytecode->GetBufferPointer(), fxVertexBytecode->GetBufferSize(),
           gameplayFxInputLayout_.GetAddressOf()))) {
       lastError_ = E_FAIL;
+      return false;
+    }
+  }
+
+  initStage_ = "compileShaders.t8Effects";
+  {
+    const auto& hvVertexBytecode = shaderJobs[19].blob;
+    const auto& hvPixelBytecode = shaderJobs[20].blob;
+    const auto& trVertexBytecode = shaderJobs[21].blob;
+    if (!shaderJobs[19].ok || !shaderJobs[20].ok || !shaderJobs[21].ok) {
+      lastError_ = !shaderJobs[19].ok ? shaderJobs[19].hr
+        : (!shaderJobs[20].ok ? shaderJobs[20].hr : shaderJobs[21].hr);
+      return false;
+    }
+    if (FAILED(device_->CreateVertexShader(hvVertexBytecode->GetBufferPointer(),
+          hvVertexBytecode->GetBufferSize(), nullptr, heatVignetteVertexShader_.GetAddressOf()))
+        || FAILED(device_->CreatePixelShader(hvPixelBytecode->GetBufferPointer(),
+          hvPixelBytecode->GetBufferSize(), nullptr, heatVignettePixelShader_.GetAddressOf()))
+        || FAILED(device_->CreateVertexShader(trVertexBytecode->GetBufferPointer(),
+          trVertexBytecode->GetBufferSize(), nullptr, trajectoryRibbonVertexShader_.GetAddressOf()))) {
+      lastError_ = E_FAIL;
+      return false;
+    }
+    const D3D11_INPUT_ELEMENT_DESC trElements[] = {
+      {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+      {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+      {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 28, D3D11_INPUT_PER_VERTEX_DATA, 0},
+      {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 36, D3D11_INPUT_PER_VERTEX_DATA, 0},
+    };
+    if (FAILED(device_->CreateInputLayout(trElements, 4,
+          trVertexBytecode->GetBufferPointer(), trVertexBytecode->GetBufferSize(),
+          trajectoryRibbonInputLayout_.GetAddressOf()))) {
+      lastError_ = E_FAIL;
+      return false;
+    }
+    Microsoft::WRL::ComPtr<ID3DBlob> trPixelBlob;
+    HRESULT trPixelHr = S_OK;
+    if (!compileHlsl(trajectoryRibbonPixelSource, "ps_5_0", &trPixelBlob, &trPixelHr)
+        || FAILED(device_->CreatePixelShader(trPixelBlob->GetBufferPointer(),
+          trPixelBlob->GetBufferSize(), nullptr, trajectoryRibbonPixelShader_.GetAddressOf()))) {
+      lastError_ = FAILED(trPixelHr) ? trPixelHr : E_FAIL;
       return false;
     }
   }

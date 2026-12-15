@@ -565,6 +565,9 @@ struct ProjectileTrackSample {
   bool hasOwner = false;
   std::uint32_t ownerHandle = 0;
   std::uint16_t ownerIndex = 0;
+  bool critical = false;
+  std::int32_t deflected = 0;
+  std::int32_t type = 0;
 };
 
 struct ProjectileTrackLimits {
