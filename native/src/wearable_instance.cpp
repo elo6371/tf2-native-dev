@@ -539,7 +539,8 @@ WearableInstanceTable buildWearableInstanceTableFromStates(
             capture->latestGeneration(ownerIndexValue, &attribution.ownerGenerationAtEndKnown);
         if (!attribution.ownerGenerationKnown) {
           attribution.status = WearableAttributionStatus::UnattributedUnknownGeneration;
-        } else if (attribution.ownerGenerationAtEndKnown
+        } else if (!request.allowOwnerGenerationChange
+                   && attribution.ownerGenerationAtEndKnown
                    && attribution.ownerGenerationAtEnd != attribution.ownerGeneration) {
           // The owner slot changed hands after the tick. The handle index still
           // names a player, but not necessarily the one this instance was

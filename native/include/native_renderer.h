@@ -332,6 +332,7 @@ struct WorldTexture {
   // keys already ride.
   float alphaTestReference = 0.5f;
   bool decal = false;
+  bool noCull = false;
   // ---- R2 (2026-11-09): `$basetexturetransform` -------------------------
   // The uv matrix the VMT asks the shader to apply before sampling, parsed by
   // the VMT reader (vmt_material.cpp `parseTextureTransform`). `false` means the
@@ -3487,6 +3488,7 @@ private:
     // (src-alpha blend, depth writes off), 2 = decal ($decal 1 with depth bias
     // and depth writes off after opaque & blended world geometry).
     int alphaMode = 0;
+    bool noCull = false;
   };
   std::vector<WorldDrawBatch> worldDrawBatches_;
   // Per uploaded triangle, which batch it belongs to; -1 when the material got

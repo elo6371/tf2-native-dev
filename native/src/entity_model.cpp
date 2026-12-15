@@ -1097,6 +1097,163 @@ ViewModelWeaponBodyLookup findViewModelWeaponBodyInput(
   return lookup;
 }
 
+const char* classFirstPersonArmsModelPath(std::int64_t tfClass) {
+  switch (tfClass) {
+    case 1: return "models/weapons/c_models/c_scout_arms.mdl";
+    case 2: return "models/weapons/c_models/c_sniper_arms.mdl";
+    case 3: return "models/weapons/c_models/c_soldier_arms.mdl";
+    case 4: return "models/weapons/c_models/c_demo_arms.mdl";
+    case 5: return "models/weapons/c_models/c_medic_arms.mdl";
+    case 6: return "models/weapons/c_models/c_heavy_arms.mdl";
+    case 7: return "models/weapons/c_models/c_pyro_arms.mdl";
+    case 8: return "models/weapons/c_models/c_spy_arms.mdl";
+    case 9: return "models/weapons/c_models/c_engineer_arms.mdl";
+    default: return nullptr;
+  }
+}
+
+ViewModelEntityLookup synthesizeViewModelForPlayer(
+    const std::vector<EntityState>& statesByIndex,
+    const std::vector<ServerClassSchema>& classSchemas,
+    std::uint32_t playerEntityIndex) {
+  ViewModelEntityLookup lookup;
+  lookup.viewEntityKnown = true;
+  lookup.viewEntity = playerEntityIndex;
+  if (playerEntityIndex == 0u || static_cast<std::size_t>(playerEntityIndex) >= statesByIndex.size()) {
+    lookup.reason = "observed player is outside the entity snapshot";
+    return lookup;
+  }
+  const auto& playerState = statesByIndex[static_cast<std::size_t>(playerEntityIndex)];
+  if (playerState.classId < 0) {
+    lookup.reason = "observed player is absent in this snapshot";
+    return lookup;
+  }
+  bool isPlayer = false;
+  for (const auto& schema : classSchemas) {
+    if (schema.id == static_cast<std::uint32_t>(playerState.classId)) {
+      isPlayer = (schema.name == "CTFPlayer");
+      break;
+    }
+  }
+  if (!isPlayer) {
+    lookup.reason = "observed entity is not a CTFPlayer";
+    return lookup;
+  }
+  bool hasLifeState = false;
+  const std::int64_t lifeState = readIntSlot(playerState, "m_lifeState", hasLifeState);
+  if (hasLifeState && lifeState != 0) {
+    lookup.reason = "observed player is not alive";
+    return lookup;
+  }
+  bool hasClass = false;
+  const std::int64_t tfClass = readIntSlot(playerState, "m_iClass", hasClass);
+  const char* armsPath = hasClass ? classFirstPersonArmsModelPath(tfClass) : nullptr;
+  if (armsPath == nullptr) {
+    lookup.reason = "observed player has no valid m_iClass for synthesized ViewModel";
+    return lookup;
+  }
+  lookup.input.entityPresent = true;
+  lookup.input.entityIndex = -1;
+  lookup.input.entityModelPath = armsPath;
+  lookup.input.hasOwner = true;
+  lookup.input.ownerEntity = static_cast<int>(playerEntityIndex);
+  lookup.input.viewEntity = static_cast<int>(playerEntityIndex);
+  lookup.reason = "synthesized ViewModel from observed player m_iClass";
+  return lookup;
+}
+
+ViewModelWeaponBodyLookup findPlayerActiveWeaponBodyInput(
+    const std::vector<EntityState>& statesByIndex,
+    const std::vector<ServerClassSchema>& classSchemas,
+    int playerEntityIndex,
+    const std::string& armModelPath,
+    const std::unordered_map<std::uint16_t, std::string>& modelPrecache) {
+  ViewModelWeaponBodyLookup lookup;
+  if (playerEntityIndex < 0 || static_cast<std::size_t>(playerEntityIndex) >= statesByIndex.size()) {
+    lookup.refusal = ViewModelWeaponBodyRefusal::NoViewModelEntity;
+    lookup.reason = "no observed player entity for synthesized ViewModel weapon";
+    return lookup;
+  }
+  const auto& playerState = statesByIndex[static_cast<std::size_t>(playerEntityIndex)];
+  if (playerState.classId < 0) {
+    lookup.refusal = ViewModelWeaponBodyRefusal::ViewModelEntityAbsent;
+    lookup.reason = "observed player entity is absent in this snapshot";
+    return lookup;
+  }
+  bool hasWeapon = false;
+  std::int64_t weaponHandle = readIntSlot(playerState, "m_hActiveWeapon", hasWeapon);
+  if (!hasWeapon) weaponHandle = readIntSlot(playerState, "m_hWeapon", hasWeapon);
+  lookup.hasWeaponHandle = hasWeapon;
+  if (!hasWeapon) {
+    lookup.refusal = ViewModelWeaponBodyRefusal::NoWeaponSlot;
+    lookup.reason = "observed player carries no m_hActiveWeapon slot";
+    return lookup;
+  }
+  lookup.weaponHandle = weaponHandle;
+  const std::uint32_t handle = static_cast<std::uint32_t>(weaponHandle);
+  const std::uint32_t targetIndex = handle & kEntityHandleIndexMask;
+  if (handle == kInvalidEntityHandle || targetIndex == kInvalidEntityIndex) {
+    lookup.refusal = ViewModelWeaponBodyRefusal::EmptyWeaponHandle;
+    lookup.reason = "observed player's m_hActiveWeapon is empty";
+    return lookup;
+  }
+  const int weaponIndex = static_cast<int>(targetIndex);
+  lookup.weaponEntityIndex = weaponIndex;
+  if (static_cast<std::size_t>(weaponIndex) >= statesByIndex.size()) {
+    lookup.refusal = ViewModelWeaponBodyRefusal::WeaponPastSnapshot;
+    lookup.reason = "weapon entity " + std::to_string(weaponIndex) + " is past the snapshot";
+    return lookup;
+  }
+  const auto& weaponState = statesByIndex[static_cast<std::size_t>(weaponIndex)];
+  if (weaponState.classId < 0) {
+    lookup.refusal = ViewModelWeaponBodyRefusal::WeaponAbsent;
+    lookup.reason = "weapon entity " + std::to_string(weaponIndex) + " is not in this snapshot";
+    return lookup;
+  }
+  lookup.weaponEntityPresent = true;
+  lookup.weaponClassId = weaponState.classId;
+  for (const auto& schema : classSchemas) {
+    if (schema.id == static_cast<std::uint32_t>(weaponState.classId)) {
+      lookup.weaponClassName = schema.name;
+      break;
+    }
+  }
+  bool hasWorldModelIndex = false;
+  const std::int64_t worldModelIndex = readIntSlot(weaponState, "m_iWorldModelIndex", hasWorldModelIndex);
+  lookup.hasWorldModelIndex = hasWorldModelIndex;
+  if (!hasWorldModelIndex) {
+    lookup.refusal = ViewModelWeaponBodyRefusal::NoWorldModelSlot;
+    lookup.reason = "weapon entity " + std::to_string(weaponIndex) + " carries no m_iWorldModelIndex slot";
+    return lookup;
+  }
+  lookup.worldModelIndex = worldModelIndex;
+  if (worldModelIndex == 0) {
+    lookup.refusal = ViewModelWeaponBodyRefusal::WorldModelIndexZero;
+    lookup.reason = "the weapon's m_iWorldModelIndex is 0";
+    return lookup;
+  }
+  if (worldModelIndex < 1 || worldModelIndex > 0xffff) {
+    lookup.refusal = ViewModelWeaponBodyRefusal::WorldModelIndexOutOfRange;
+    lookup.reason = "the weapon's m_iWorldModelIndex is out of range";
+    return lookup;
+  }
+  const auto found = modelPrecache.find(static_cast<std::uint16_t>(worldModelIndex));
+  if (found == modelPrecache.end() || found->second.empty()) {
+    lookup.refusal = ViewModelWeaponBodyRefusal::WorldModelNotDeclared;
+    lookup.reason = "m_iWorldModelIndex " + std::to_string(worldModelIndex) + " is not declared in modelprecache";
+    return lookup;
+  }
+  if (!armModelPath.empty() && normalizeModelPath(found->second) == normalizeModelPath(armModelPath)) {
+    lookup.refusal = ViewModelWeaponBodyRefusal::WorldModelIsArms;
+    lookup.reason = "the weapon's world model resolves to the arms composite, not to a weapon body";
+    return lookup;
+  }
+  lookup.worldModelPath = found->second;
+  lookup.refusal = ViewModelWeaponBodyRefusal::None;
+  lookup.reason = "synthesized from observed player's active weapon m_iWorldModelIndex";
+  return lookup;
+}
+
 const char* playerWeaponRefusalName(PlayerWeaponRefusal refusal) {
   switch (refusal) {
     case PlayerWeaponRefusal::None: return "none";

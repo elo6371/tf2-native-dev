@@ -1090,10 +1090,11 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
       }
       // T96 / T6.5: the value encodes (atlas batch * 3 + subMode), where
       // subMode is 0 = opaque, 1 = translucent, 2 = $decal.
-      const int subMode = textures[tile->second].decal
+      const int alphaMode = textures[tile->second].decal
         ? 2 : (textures[tile->second].translucent ? 1 : 0);
+      const int subMode = alphaMode * 2 + (textures[tile->second].noCull ? 1 : 0);
       worldTriangleBatch_[uploadedTriangle] = static_cast<std::int16_t>(
-        static_cast<int>(t.batch) * 3 + subMode);
+        static_cast<int>(t.batch) * 6 + subMode);
     } else {
       const std::uint32_t hash = static_cast<std::uint32_t>(std::hash<std::string>{}(triangle.material));
       const float shade = 0.78f + static_cast<float>(hash % 23) / 100.0f;
@@ -1170,7 +1171,7 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
       sky3dVertices.push_back(c);
       const int encoded = static_cast<int>(worldTriangleBatch_[uploadedTriangle]);
       const int subBatch = encoded >= 0
-        ? (encoded % 3) * static_cast<int>(plan.batches.size()) + (encoded / 3)
+        ? (encoded % 6) * static_cast<int>(plan.batches.size()) + (encoded / 6)
         : -1;
       sky3dBatchForTriangle.push_back(subBatch);
     }
@@ -1331,7 +1332,7 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
   {
     // T96 / T6.5: three sub-batches per atlas batch -- opaque (mode 0),
     // blended (mode 1), and decal (mode 2).
-    std::vector<std::vector<std::uint32_t>> perBatch(plan.batches.size() * 3u);
+    std::vector<std::vector<std::uint32_t>> perBatch(plan.batches.size() * 6u);
     for (std::size_t triangle = 0; triangle < worldTriangleBatch_.size(); ++triangle) {
       // N05 step 2: one triangle, nothing else. This is the default index path --
       // the filter in setWorldVisDrawList only covers the pvs-clipped one, and
@@ -1354,12 +1355,15 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     // every blended range is drawn after every opaque one. Per-triangle
     // back-to-front sorting is NOT done here (the pass has no per-triangle sort)
     // and that limit is stated in docs/T96-ALPHA-PLAN.md.
-    for (int alphaMode = 0; alphaMode < 3; ++alphaMode) {
+    for (int subMode = 0; subMode < 6; ++subMode) {
+      const int alphaMode = subMode / 2;
+      const bool noCull = (subMode % 2) != 0;
       for (std::size_t batch = 0; batch < plan.batches.size(); ++batch) {
-        const std::size_t sub = batch * 3u + static_cast<std::size_t>(alphaMode);
+        const std::size_t sub = batch * 6u + static_cast<std::size_t>(subMode);
         if (sub >= perBatch.size()) continue;
         WorldDrawBatch draw;
         draw.alphaMode = alphaMode;
+        draw.noCull = noCull;
         draw.tiles = plan.batches[batch].tiles;
         draw.firstIndex = static_cast<UINT>(grouped.size());
         draw.indexCount = static_cast<UINT>(perBatch[sub].size());
@@ -1713,7 +1717,7 @@ bool Renderer::setWorldVisDrawList(const WorldVisClipReading& reading,
   }
   // The draw table stores opaque, blended, then decal entries.
   const std::size_t entryCount = worldDrawBatches_.size();
-  const std::size_t atlasBatches = entryCount / 3u;
+  const std::size_t atlasBatches = entryCount / 6u;
   const auto entryFor = [&](std::size_t triangle) -> std::size_t {
     if (worldIsolatedTriangle_ >= 0 && triangle != static_cast<std::size_t>(worldIsolatedTriangle_)) {
       return entryCount;
@@ -1721,7 +1725,7 @@ bool Renderer::setWorldVisDrawList(const WorldVisClipReading& reading,
     const int sub = triangle < worldTriangleBatch_.size() ? worldTriangleBatch_[triangle] : 0;
     if (sub < 0) return entryCount;
     const auto at = static_cast<std::size_t>(sub);
-    return (at % 3u) * atlasBatches + at / 3u;
+    return (at % 6u) * atlasBatches + at / 6u;
   };
   std::vector<UINT> cursors(entryCount);
   worldTriangleDrawn_.assign(worldTriangleBatch_.size(), 0);

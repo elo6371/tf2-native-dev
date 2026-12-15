@@ -1895,10 +1895,14 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           flushSkyPasses();
           context_->OMSetBlendState(worldAlphaBlendState_.Get(), nullptr, 0xffffffffu);
           context_->OMSetDepthStencilState(worldBlendedDepthStencilState_.Get(), 0);
+          context_->RSSetState((batch.noCull || !worldBackfaceCull_)
+            ? worldNoCullRasterizerState_.Get() : rasterizerState_.Get());
           noteDepthState("world-blended:write-off");
           blendedStateSet = true;
         } else {
           context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+          context_->RSSetState((batch.noCull || !worldBackfaceCull_)
+            ? worldNoCullRasterizerState_.Get() : rasterizerState_.Get());
         }
         ID3D11ShaderResourceView* albedoView = batch.albedoView;
         bindSlot0(albedoView, "world-batch");
@@ -2024,10 +2028,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       // OMSetBlendState is device state, not a per-draw argument.
       context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
       if (blendedStateSet) context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
-      if (decalStateSet) {
-        context_->RSSetState(worldBackfaceCull_ ? rasterizerState_.Get()
-                                                : worldNoCullRasterizerState_.Get());
-      }
+      context_->RSSetState(worldBackfaceCull_ ? rasterizerState_.Get()
+                                              : worldNoCullRasterizerState_.Get());
       drawDynamicBrushPass();
       worldVisDrewIndexed_ = !worldDiagnosticIsolation_ && worldVisClipApplied_;
     capturePassDepth("30-world-done");

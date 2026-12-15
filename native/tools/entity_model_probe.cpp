@@ -357,6 +357,41 @@ bool runSelfTest() {
   setPose(2, 0, 0, std::numeric_limits<float>::quiet_NaN(), 0);
   if (tf2::native::resolveEntityWorldMatrix(hierarchy, 2, composed, poseError)) return false;
 
+  // T6.12: synthesized ViewModel for non-recorder CTFPlayer + active weapon body.
+  {
+    std::vector<tf2::native::ServerClassSchema> schemas(2);
+    schemas[0].id = 0; schemas[0].name = "CTFPlayer";
+    schemas[1].id = 1; schemas[1].name = "CTFRobotArm";
+    std::vector<tf2::native::EntityState> states(6);
+    states[2].classId = 0;
+    tf2::native::EntityPropertyValue life{};
+    life.type = tf2::native::SendPropType::Int; life.intValue = 0;
+    states[2].properties["DT_BasePlayer.m_lifeState"] = life;
+    tf2::native::EntityPropertyValue cls{};
+    cls.type = tf2::native::SendPropType::Int; cls.intValue = 9;
+    states[2].properties["DT_TFPlayer.m_iClass"] = cls;
+    tf2::native::EntityPropertyValue actWep{};
+    actWep.type = tf2::native::SendPropType::Int; actWep.intValue = 5;
+    states[2].properties["DT_BaseCombatCharacter.m_hActiveWeapon"] = actWep;
+    states[5].classId = 1;
+    tf2::native::EntityPropertyValue wmi{};
+    wmi.type = tf2::native::SendPropType::Int; wmi.intValue = 42;
+    states[5].properties["DT_BaseCombatWeapon.m_iWorldModelIndex"] = wmi;
+    std::unordered_map<std::uint16_t, std::string> precache;
+    precache[42] = "models/weapons/c_models/c_engineer_gunslinger.mdl";
+    const auto synth = tf2::native::synthesizeViewModelForPlayer(states, schemas, 2u);
+    if (!synth.viewEntityKnown || synth.viewEntity != 2u || !synth.input.entityPresent
+        || synth.input.entityIndex != -1
+        || synth.input.entityModelPath != "models/weapons/c_models/c_engineer_arms.mdl") {
+      return false;
+    }
+    const auto wep = tf2::native::findPlayerActiveWeaponBodyInput(
+      states, schemas, 2, synth.input.entityModelPath, precache);
+    if (!wep.weaponEntityPresent || wep.weaponEntityIndex != 5
+        || wep.worldModelPath != "models/weapons/c_models/c_engineer_gunslinger.mdl") {
+      return false;
+    }
+  }
   // DB-1 Class A (owner ruling 2026-12-02): an ancestor link with no
   // m_vecOrigin (the networked CTFViewModel is not in the moveparent hierarchy
   // -- [S] baseviewmodel_shared.cpp:254-262) is a unit transform, so the child

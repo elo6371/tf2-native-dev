@@ -396,6 +396,22 @@ ViewModelWeaponBodyLookup findViewModelWeaponBodyInput(
   const std::string& armModelPath,
   const std::unordered_map<std::uint16_t, std::string>& modelPrecache);
 
+// T6.12: Synthesizes a first-person ViewModel lookup for a non-recorder player
+// (in POV or STV demos) from their m_iClass and m_hActiveWeapon.
+const char* classFirstPersonArmsModelPath(std::int64_t tfClass);
+
+ViewModelEntityLookup synthesizeViewModelForPlayer(
+  const std::vector<EntityState>& statesByIndex,
+  const std::vector<ServerClassSchema>& classSchemas,
+  std::uint32_t playerEntityIndex);
+
+ViewModelWeaponBodyLookup findPlayerActiveWeaponBodyInput(
+  const std::vector<EntityState>& statesByIndex,
+  const std::vector<ServerClassSchema>& classSchemas,
+  int playerEntityIndex,
+  const std::string& armModelPath,
+  const std::unordered_map<std::uint16_t, std::string>& modelPrecache);
+
 // Why a player's held weapon could not be named. A separate partition from
 // ViewModelWeaponBodyRefusal on purpose: that one starts from a ViewModel
 // entity and treats the arms composite as a failure to refuse, while this one

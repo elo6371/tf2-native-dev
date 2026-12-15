@@ -12384,6 +12384,7 @@ bool outlineVertexExtent = false;
           tiled.alphaTest = material.alphaTest;
           tiled.alphaTestReference = alphaTestReference;
           tiled.decal = material.decal;
+          tiled.noCull = material.noCull;
           if (material.translucent) ++fetchTranslucentTiled;
           if (material.alphaTest) ++fetchAlphaTestTiled;
           // R2: the uv matrix this material asks for, carried with the tile so the
@@ -19102,7 +19103,8 @@ bool outlineVertexExtent = false;
           const std::string* serverName = nullptr;
           if (!haveEntity) {
             refused = "no-model-binding";
-          } else if (!tf2::native::entityDormantShouldDraw(sceneDormantByIndex, entityIndex)) {
+          } else if (g_recordingClassification.kind != tf2::native::DemoRecordingKind::Pov
+                     && !tf2::native::entityDormantShouldDraw(sceneDormantByIndex, entityIndex)) {
             refused = "dormant";
           } else {
             const auto& state = currentEntityStates[entityIndex];
@@ -19894,9 +19896,19 @@ bool outlineVertexExtent = false;
                 && name != "CObjectTeleporter" && name != "CObjectSapper") continue;
           }
           mapNetworkEntities.insert(entity);
-          if (!tf2::native::entityDormantShouldDraw(sceneDormantByIndex, entity)
-              || tf2::native::isEntityCulledOutOfPvs(g_recordingClassification, demoNetworkSummary,
-                   entity, sceneTick, &sceneDormantByIndex, &currentEntityStates)) {
+          bool exemptPovStatic = false;
+          if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+              && state.classId >= 0) {
+            const std::size_t classIndex = static_cast<std::size_t>(state.classId);
+            if (classIndex < demoNetworkSummary.serverClassSchemas.size()) {
+              exemptPovStatic = tf2::native::isStaticMapObjectClass(
+                demoNetworkSummary.serverClassSchemas[classIndex].name);
+            }
+          }
+          if (!exemptPovStatic
+              && (!tf2::native::entityDormantShouldDraw(sceneDormantByIndex, entity)
+                  || tf2::native::isEntityCulledOutOfPvs(g_recordingClassification, demoNetworkSummary,
+                       entity, sceneTick, &sceneDormantByIndex, &currentEntityStates))) {
             ++mapNetworkHidden;
             continue;
           }
@@ -19936,7 +19948,7 @@ bool outlineVertexExtent = false;
               if (pHandle < 0 || pBits == 0x1fffffu || pBits == UINT32_MAX) break;
               const std::size_t pIdx = static_cast<std::size_t>(pBits & 0x7ffu);
               if (pIdx >= currentEntityStates.size()) break;
-              if (!tf2::native::entityDormantShouldDraw(sceneDormantByIndex, pIdx)) {
+              if (!exemptPovStatic && !tf2::native::entityDormantShouldDraw(sceneDormantByIndex, pIdx)) {
                 parentDormant = true;
                 break;
               }
@@ -20884,6 +20896,8 @@ bool outlineVertexExtent = false;
           cosmeticRequest.schema = itemSchema.get();
           cosmeticRequest.assetRootValid = assets.valid();
           cosmeticRequest.schemaError = itemSchemaStatus;
+          cosmeticRequest.allowOwnerGenerationChange =
+            (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov);
           const double cosLookStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
           const tf2::native::WearableInstanceTable cosmeticTable =
             tf2::native::buildWearableInstanceTableFromStates(
@@ -25183,7 +25197,12 @@ bool outlineVertexExtent = false;
       if (viewModelRequested) {
         const bool isPovDemo = g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
           && g_recordingClassification.recorderEntityIndex > 0;
-        const bool useObservedViewModel = (interactivePlayback || isPovDemo)
+        const bool stvFirstPersonCapture = !interactivePlayback && !isPovDemo
+          && !g_debugCamera
+          && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
+          && (!tf2::native::main_internal::g_cliExplicitViewModel
+              || tf2::native::main_internal::g_cliFirstPersonGiven);
+        const bool useObservedViewModel = (interactivePlayback || isPovDemo || stvFirstPersonCapture)
           && tf2::native::main_internal::g_cliFirstPerson && observedPlayer > 0;
         const bool vmViewKnown = useObservedViewModel || demoNetworkSummary.setViewCount > 0 || isPovDemo;
         const std::uint32_t vmViewEntity = useObservedViewModel
@@ -25192,9 +25211,13 @@ bool outlineVertexExtent = false;
               ? demoNetworkSummary.lastViewEntity
               : (isPovDemo ? static_cast<std::uint32_t>(g_recordingClassification.recorderEntityIndex)
                            : demoNetworkSummary.lastViewEntity));
-        const auto lookup = tf2::native::findViewModelAnimationInput(
+        auto lookup = tf2::native::findViewModelAnimationInput(
           currentEntityStates, demoNetworkSummary.serverClassSchemas,
           vmViewKnown, vmViewEntity, demoNetworkSummary.modelPrecache);
+        if (useObservedViewModel && !lookup.input.entityPresent) {
+          lookup = tf2::native::synthesizeViewModelForPlayer(
+            currentEntityStates, demoNetworkSummary.serverClassSchemas, vmViewEntity);
+        }
         // The proof's own inputs, read here rather than taken on trust from the
         // lookup's selection. `rankPropertyCandidates` returns the selection
         // rule's own ordering (entity_model.h), so the value read is the value
@@ -25281,6 +25304,12 @@ bool outlineVertexExtent = false;
         }
         const auto readViewModelWeapon = [&]() {
           if (sequenceSample == nullptr) {
+            if (lookup.input.entityIndex < 0 && lookup.viewEntity > 0) {
+              return tf2::native::findPlayerActiveWeaponBodyInput(
+                currentEntityStates, demoNetworkSummary.serverClassSchemas,
+                static_cast<int>(lookup.viewEntity), animationInput.entityModelPath,
+                demoNetworkSummary.modelPrecache);
+            }
             return tf2::native::findViewModelWeaponBodyInput(
               currentEntityStates, demoNetworkSummary.serverClassSchemas,
               lookup.input.entityIndex, animationInput.entityModelPath,
@@ -25806,6 +25835,11 @@ bool outlineVertexExtent = false;
         if (ownerTeam == 0u && viewModelEntityState != nullptr) {
           ownerTeam = static_cast<std::uint32_t>(
             readMapIntFast(*viewModelEntityState, "m_iTeamNum", 0));
+        }
+        if (ownerTeam == 0u && vmViewEntity > 0
+            && static_cast<std::size_t>(vmViewEntity) < currentEntityStates.size()) {
+          ownerTeam = static_cast<std::uint32_t>(
+            readMapIntFast(currentEntityStates[static_cast<std::size_t>(vmViewEntity)], "m_iTeamNum", 0));
         }
         const std::uint32_t armsFamilyCount = std::max<std::uint32_t>(1u,
           std::min<std::uint32_t>(drawnRequest.skinFamilies.skinFamilyCount,
