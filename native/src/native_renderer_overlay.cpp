@@ -8,6 +8,7 @@
 
 #include "entity_model.h"
 #include "hud_font.h"
+#include "gameplay_effects.h"
 
 #include <algorithm>
 #include <array>
@@ -248,6 +249,7 @@ void Renderer::setProjectileTrackPoints(const std::vector<ProjectileTrackPoint>&
 void Renderer::setCpuParticleTimeline(const std::vector<ProjectileTimelineEvent>& events, std::int32_t tick) {
   if (!device_ || !worldBoundsValid_) return;
   constexpr std::int32_t lifetimeTicks = 8;
+  constexpr std::int32_t debrisLifetimeTicks = 67;
   std::vector<WorldVertex> particles;
   particles.reserve(4096);
   const auto normalize = [this](float x, float y, float z) {
@@ -256,24 +258,20 @@ void Renderer::setCpuParticleTimeline(const std::vector<ProjectileTimelineEvent>
       (z - worldMinZ_) * worldHorizontalScale_ + 0.1f);
   };
   for (const auto& event : events) {
-    if (event.tick > tick || event.tick < tick - lifetimeTicks || !event.hasOrigin) continue;
-    const float age = static_cast<float>(tick - event.tick) / static_cast<float>(lifetimeTicks);
+    const std::int32_t maxAge = event.className == "BuildingDestroyed" ? debrisLifetimeTicks : lifetimeTicks;
+    if (event.tick > tick || event.tick < tick - maxAge || !event.hasOrigin) continue;
+    const float age = static_cast<float>(tick - event.tick) / static_cast<float>(maxAge);
     if (event.className == "BuildingDestroyed") {
-      constexpr float directions[][3] = {
-        {1, 0, 0.6f}, {-1, 0, 0.6f}, {0, 1, 0.6f}, {0, -1, 0.6f}, {0, 0, 1}
-      };
-      const float reach = 12.0f + age * 36.0f;
-      const float fade = 1.0f - age;
-      for (const auto& d : directions) {
-        const auto point = [&](float distance) {
-          return normalize(event.origin[0] + d[0] * distance, event.origin[1] + d[1] * distance,
-            event.origin[2] + d[2] * distance);
-        };
-        const auto a = point(reach * 0.65f);
-        const auto b = point(reach);
-        particles.push_back({a.x,a.y,a.z,fade,0.6f*fade,0.1f*fade,1,0,0,0,1,0});
-        particles.push_back({b.x,b.y,b.z,fade,0.3f*fade,0.05f*fade,1,0,0,0,1,0});
+      const auto debris = simulateBuildingDebris(
+        event.tick, tick, 66.666667, event.origin,
+        event.hasOwner ? static_cast<std::int32_t>(event.owner) : 0);
+      for (const auto& seg : debris) {
+        const auto a = normalize(seg.start[0], seg.start[1], seg.start[2]);
+        const auto b = normalize(seg.end[0], seg.end[1], seg.end[2]);
+        particles.push_back({a.x, a.y, a.z, seg.color[0], seg.color[1], seg.color[2], seg.color[3], 0, 0, 0, 1, 0});
+        particles.push_back({b.x, b.y, b.z, seg.color[0], seg.color[1], seg.color[2], seg.color[3], 0, 0, 0, 1, 0});
       }
+      continue;
     } else if (event.className == "CTETFExplosion" || event.className == "CTEExplosion") {
       const float radius = event.hasRadius ? std::clamp(static_cast<float>(event.radius), 8.0f, 256.0f) : 16.0f;
       const auto a = normalize(event.origin[0], event.origin[1], event.origin[2]);

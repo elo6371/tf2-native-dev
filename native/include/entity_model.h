@@ -1,5 +1,6 @@
 #pragma once
 
+#include "animation_binding.h"
 #include "demo_header.h"
 #include "model_loader.h"
 #include "viewmodel.h"
@@ -571,5 +572,32 @@ std::uint32_t hashEntityModelInstanceRows(const EntityModelInstanceRows& rows);
 // compiled map origin. The matrix is unscaled, in Source map units.
 bool resolveEntityWorldMatrix(const std::vector<EntityState>& statesByIndex,
   std::size_t entityIndex, std::array<float, 12>& matrix, std::string& error);
+
+// T3.2: Engineer building construction unfold (m_bBuilding / m_flPercentageConstructed)
+// and level 1/2/3 upgrade sequence transition interpolation reset.
+struct BuildingAnimationInput {
+  bool isBuilding = false;
+  bool hasPercentageConstructed = false;
+  float percentageConstructed = 0.0f;
+  std::int64_t upgradeLevel = 1;
+  std::int64_t modelIndex = -1;
+  std::int32_t sequence = -1;
+};
+
+struct BuildingTransitionState {
+  bool initialized = false;
+  std::int64_t lastUpgradeLevel = 1;
+  std::int64_t lastModelIndex = -1;
+  bool lastBuilding = false;
+  std::int32_t lastSequence = -1;
+  AnimationSequenceTransition transition;
+};
+
+bool applyBuildingConstructionCycle(const BuildingAnimationInput& input,
+  AnimationSampleRequest& request);
+bool shouldResetBuildingTransition(const BuildingTransitionState& state,
+  const BuildingAnimationInput& input);
+bool syncBuildingTransition(BuildingTransitionState& state,
+  const BuildingAnimationInput& input);
 
 } // namespace tf2::native

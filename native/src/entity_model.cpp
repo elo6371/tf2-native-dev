@@ -1761,4 +1761,35 @@ bool resolveEntityWorldMatrix(const std::vector<EntityState>& statesByIndex,
   return true;
 }
 
+bool applyBuildingConstructionCycle(const BuildingAnimationInput& input,
+    AnimationSampleRequest& request) {
+  if (!input.isBuilding || !input.hasPercentageConstructed
+      || !std::isfinite(input.percentageConstructed)) {
+    return false;
+  }
+  request.hasCycle = true;
+  request.cycle = std::clamp(input.percentageConstructed, 0.0f, 1.0f);
+  return true;
+}
+
+bool shouldResetBuildingTransition(const BuildingTransitionState& state,
+    const BuildingAnimationInput& input) {
+  if (!state.initialized) return false;
+  return state.lastUpgradeLevel != input.upgradeLevel
+    || state.lastModelIndex != input.modelIndex
+    || state.lastBuilding != input.isBuilding;
+}
+
+bool syncBuildingTransition(BuildingTransitionState& state,
+    const BuildingAnimationInput& input) {
+  const bool reset = shouldResetBuildingTransition(state, input);
+  if (reset) state.transition = {};
+  state.initialized = true;
+  state.lastUpgradeLevel = input.upgradeLevel;
+  state.lastModelIndex = input.modelIndex;
+  state.lastBuilding = input.isBuilding;
+  state.lastSequence = input.sequence;
+  return reset;
+}
+
 } // namespace tf2::native

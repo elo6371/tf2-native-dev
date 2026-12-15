@@ -272,4 +272,17 @@ FxTint critWeaponTint(const FxPlayer& player, std::int32_t tick);
 // weapon body. Both {0,0,0,0} when nothing applies. Returns true when either is set.
 bool firstPersonFxOverlay(const FxPlayer& player, std::int32_t tick, float arms[4], float weapon[4]);
 
+// T3.4: Deterministic 3D debris physics simulation for object_destroyed.
+// Uses Source sv_gravity (800 u/s^2) and deterministic hashing of
+// (entityIndex, eventTick, fragmentIndex) with ground-plane bounce.
+struct BuildingDebrisSegment {
+  float start[3] = {0.0f, 0.0f, 0.0f};
+  float end[3] = {0.0f, 0.0f, 0.0f};
+  float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+};
+
+std::vector<BuildingDebrisSegment> simulateBuildingDebris(
+  std::int32_t eventTick, std::int32_t currentTick, double tickRate,
+  const float origin[3], std::int32_t entityIndex);
+
 }  // namespace tf2::native

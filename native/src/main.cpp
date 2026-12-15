@@ -13052,6 +13052,8 @@ bool outlineVertexExtent = false;
         tf2::native::ProjectileTimelineEvent effect;
         effect.tick = pendingDestructions[i].tick;
         effect.className = "BuildingDestroyed";
+        effect.hasOwner = true;
+        effect.owner = pendingDestructions[i].entityIndex;
         effect.hasOrigin = true;
         effect.origin[0] = world[3];
         effect.origin[1] = world[7];
@@ -18222,6 +18224,19 @@ bool outlineVertexExtent = false;
   // a snapshot (and clears it on Gap), matching currentEntityStates' lifetime.
   std::vector<std::uint8_t> sceneDormantByIndex;
   soundScheduler.reset(0);
+  soundScheduler.setEntityOriginResolver([&currentEntityStates](std::int32_t entityIndex, float outOrigin[3]) {
+    if (entityIndex <= 0 || static_cast<std::size_t>(entityIndex) >= currentEntityStates.size()) return false;
+    const auto slot = static_cast<std::size_t>(entityIndex);
+    if (currentEntityStates[slot].classId < 0) return false;
+    std::array<float, 12> world{};
+    std::string reason;
+    if (!tf2::native::resolveEntityWorldMatrix(currentEntityStates, slot, world, reason)) return false;
+    outOrigin[0] = world[3];
+    outOrigin[1] = world[7];
+    outOrigin[2] = world[11];
+    return true;
+  });
+  std::unordered_map<std::int32_t, tf2::native::BuildingTransitionState> buildingTransitions;
   // `--capture-frame` is a one-shot diagnostic: arm it, wait until playback has
   // reached the requested tick, write one frame, then leave through the exit
   // code. A gate therefore never has to guess when to kill the process.
@@ -24600,10 +24615,24 @@ bool outlineVertexExtent = false;
               && std::isfinite(cycle->x);
             request.cycle = request.hasCycle ? cycle->x : 0.0f;
           }
-          if (building && request.hasCycle) {
+          tf2::native::BuildingAnimationInput buildingInput;
+          if (building) {
+            buildingInput.isBuilding = readMapInt(state, "m_bBuilding", 0) != 0;
+            const auto* pct = tf2::native::findPropertyCandidate(state, "m_flPercentageConstructed");
+            buildingInput.hasPercentageConstructed = pct != nullptr
+              && pct->type == tf2::native::SendPropType::Float && std::isfinite(pct->x);
+            buildingInput.percentageConstructed = buildingInput.hasPercentageConstructed ? pct->x : 0.0f;
+            buildingInput.upgradeLevel = readMapInt(state, "m_iUpgradeLevel", 1);
+            buildingInput.modelIndex = modelIndex;
+            buildingInput.sequence = request.sequence;
+          }
+          const bool constructionCycleApplied = building
+            && tf2::native::applyBuildingConstructionCycle(buildingInput, request);
+          if (building && !constructionCycleApplied && request.hasCycle) {
             const auto* cycle = tf2::native::findPropertyCandidate(state, cycleField);
             for (const char* name : {"m_nModelIndex",
-                 sentry ? "DT_BaseAnimating.m_nSequence" : "m_nSequence", "m_nNewSequenceParity"}) {
+                 sentry ? "DT_BaseAnimating.m_nSequence" : "m_nSequence", "m_nNewSequenceParity",
+                 "m_iUpgradeLevel", "m_bBuilding"}) {
               const auto* value = tf2::native::findPropertyCandidate(state, name);
               if (cycle && value && value->lastWriteTick > cycle->lastWriteTick) {
                 request.hasCycle = false;
@@ -24705,7 +24734,17 @@ bool outlineVertexExtent = false;
               if (request.blendLayerCount == 2u) break;
             }
           }
-          const auto pose = tf2::native::buildAnimationSkinMatrices(binding, request);
+          tf2::native::AnimationSequenceTransition* buildingTransitionPtr = nullptr;
+          double buildingDemoSeconds = 0.0;
+          if (building) {
+            auto& tracker = buildingTransitions[prop.entityIndex];
+            tf2::native::syncBuildingTransition(tracker, buildingInput);
+            buildingTransitionPtr = &tracker.transition;
+            buildingDemoSeconds = sceneTickKnown && g_playback.tickRate > 0.0
+              ? static_cast<double>(sceneTick) / g_playback.tickRate : 0.0;
+          }
+          const auto pose = tf2::native::buildAnimationSkinMatrices(
+            binding, request, buildingTransitionPtr, buildingDemoSeconds);
           const auto laserAttachment = sentryLaserAttachments.find(path + ":laser_origin");
           if (sentry && readMapInt(state, "m_bPlayerControlled", 0) != 0
               && laserAttachment != sentryLaserAttachments.end()

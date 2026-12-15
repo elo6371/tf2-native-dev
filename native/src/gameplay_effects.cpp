@@ -660,4 +660,77 @@ bool firstPersonFxOverlay(const FxPlayer& player, std::int32_t tick, float arms[
   return any;
 }
 
+std::vector<BuildingDebrisSegment> simulateBuildingDebris(
+    std::int32_t eventTick, std::int32_t currentTick, double tickRate,
+    const float origin[3], std::int32_t entityIndex) {
+  std::vector<BuildingDebrisSegment> segments;
+  if (origin == nullptr || !std::isfinite(origin[0]) || !std::isfinite(origin[1]) || !std::isfinite(origin[2])) {
+    return segments;
+  }
+  const double effectiveRate = (std::isfinite(tickRate) && tickRate > 0.0) ? tickRate : 66.666667;
+  constexpr float kLifetimeSeconds = 1.0f;
+  constexpr float kGravity = 800.0f; // [S] sv_gravity default 800 units/s^2
+  constexpr float kFloorOffset = 16.0f;
+  constexpr float kRestitution = 0.35f;
+  constexpr std::uint32_t kFragmentCount = 16u;
+  const float t = static_cast<float>(static_cast<double>(currentTick - eventTick) / effectiveRate);
+  if (!std::isfinite(t) || t < 0.0f || t >= kLifetimeSeconds) return segments;
+
+  const float lifeRatio = t / kLifetimeSeconds;
+  const float fade = std::clamp(1.0f - lifeRatio * lifeRatio, 0.0f, 1.0f);
+  const float floorZ = origin[2] - kFloorOffset;
+  const std::uint32_t entSeed = static_cast<std::uint32_t>(entityIndex);
+  const std::uint32_t tickSeed = static_cast<std::uint32_t>(eventTick);
+  segments.reserve(kFragmentCount);
+
+  for (std::uint32_t i = 0; i < kFragmentCount; ++i) {
+    const std::uint32_t h0 = hash3(entSeed, tickSeed, i * 4u + 0u);
+    const std::uint32_t h1 = hash3(entSeed, tickSeed, i * 4u + 1u);
+    const std::uint32_t h2 = hash3(entSeed, tickSeed, i * 4u + 2u);
+    const std::uint32_t h3 = hash3(entSeed, tickSeed, i * 4u + 3u);
+
+    const float azimuth = unit(h0) * (2.0f * kPi);
+    const float horizSpeed = 90.0f + unit(h1) * 190.0f;
+    const float vz0 = 140.0f + unit(h2) * 220.0f;
+    const float vx0 = std::cos(azimuth) * horizSpeed;
+    const float vy0 = std::sin(azimuth) * horizSpeed;
+
+    const float px0 = origin[0] + (unit(h1) - 0.5f) * 14.0f;
+    const float py0 = origin[1] + (unit(h2) - 0.5f) * 14.0f;
+    const float pz0 = origin[2] + unit(h0) * 10.0f;
+
+    float px = px0 + vx0 * t;
+    float py = py0 + vy0 * t;
+    float pz = pz0 + vz0 * t - 0.5f * kGravity * t * t;
+    if (pz < floorZ) {
+      const float penetration = floorZ - pz;
+      pz = floorZ + penetration * kRestitution;
+      if (pz < floorZ) pz = floorZ;
+      // Horizontal drag after bounce.
+      px = px0 + vx0 * t * 0.7f;
+      py = py0 + vy0 * t * 0.7f;
+    }
+
+    const float spinAngle = (unit(h3) * 10.0f + 4.0f) * t + unit(h0) * kPi;
+    const float pitchAngle = (unit(h2) * 8.0f + 3.0f) * t;
+    const float halfLen = 4.5f + unit(h3) * 5.5f;
+    const V3 dir{
+      std::cos(pitchAngle) * std::cos(spinAngle) * halfLen,
+      std::cos(pitchAngle) * std::sin(spinAngle) * halfLen,
+      std::sin(pitchAngle) * halfLen
+    };
+
+    BuildingDebrisSegment seg;
+    seg.start[0] = px - dir.x; seg.start[1] = py - dir.y; seg.start[2] = pz - dir.z;
+    seg.end[0] = px + dir.x; seg.end[1] = py + dir.y; seg.end[2] = pz + dir.z;
+    const bool spark = (i % 4u) == 0u;
+    seg.color[0] = spark ? 1.0f * fade : 0.85f * fade;
+    seg.color[1] = spark ? 0.65f * fade : (0.35f + 0.25f * unit(h3)) * fade;
+    seg.color[2] = spark ? 0.15f * fade : 0.12f * fade;
+    seg.color[3] = fade;
+    segments.push_back(seg);
+  }
+  return segments;
+}
+
 }  // namespace tf2::native

@@ -154,7 +154,7 @@ bool readSounds(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t pac
         if (!readSigned(12, speakerEntity)) { ++summary.decodedSoundEventFailures; break; }
       }
     }
-    if (event.flags == kSoundStop) {
+    if ((event.flags & kSoundStop) != 0) {
       event.volume = 0.0f;
       event.pitch = 100;
       event.delaySeconds = 0.0f;
