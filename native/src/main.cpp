@@ -14565,6 +14565,7 @@ bool outlineVertexExtent = false;
     // ONCE from the map's sky_camera origin (map units, the only space clusterAt
     // understands) and then travels with the vertex upload, so the pass and the
     // buffer cannot disagree about which triangles they mean.
+    std::vector<std::uint8_t> sky3dVisibleFaces;
     {
       tf2::native::WorldSky3dState sky3d;
       // Restricted to the whole map: under --world-geometry terrain|sky|none the
@@ -14620,6 +14621,7 @@ bool outlineVertexExtent = false;
       // 0) and a sky fogging itself against numbers no surface uses would be a second
       // picture of a flag rather than of the map.
       sky3d.fog = worldSky3dFogGiven && renderer.worldFogState().fog.enabled;
+      sky3dVisibleFaces = sky3d.visibleFaces;
       renderer.setWorldSky3d(sky3d);
       // T105 acceptance census (2026-11-23): "enabled=1 present=1 cluster=N
       // vertices=0" is what the first real --world-sky-3d run printed on
@@ -15104,6 +15106,13 @@ bool outlineVertexExtent = false;
         const float waterBlue = waterTextureResolved ? 1.0f : 0.72f;
         for (const auto& triangle : displayMap.triangles) {
           if (!triangle.water) continue;
+          // T6.9: water faces inside the 3D skybox belong to sky3d (16x skyViewport),
+          // not the unscaled foreground world water buffer.
+          if (triangle.faceIndex >= 0
+              && static_cast<std::size_t>(triangle.faceIndex) < sky3dVisibleFaces.size()
+              && sky3dVisibleFaces[static_cast<std::size_t>(triangle.faceIndex)] != 0) {
+            continue;
+          }
           // The same centring and scaling the world pass applies, read back from
           // the renderer that applied it, so the water surface lands on the water
           // the world pass already drew. A second transform computed here would

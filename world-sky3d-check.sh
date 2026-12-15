@@ -76,7 +76,9 @@ done
 
 run_case() { # <name> [extra args...]
   local name="$1"; shift
+  rm -f "$OUT/$name.ini" "$OUT/$name-ui.ini" "$OUT/$name.bmp" "$OUT/$name.trace" "$OUT/$name.log"
   TF2_NATIVE_TRACE="$(win "$OUT/$name.trace")" timeout "$RUN_TIMEOUT" "$EXE" \
+    --window-size 1280x720 --quality standard \
     --tf-root "$TF" --demo "$DEMO" --hidden-window --audio-disabled --playback-speed 8 \
     --settings-file "$(win "$OUT/$name.ini")" --ui-settings-file "$(win "$OUT/$name-ui.ini")" \
     --capture-tick 1200 --capture-frame "$(win "$OUT/$name.bmp")" \

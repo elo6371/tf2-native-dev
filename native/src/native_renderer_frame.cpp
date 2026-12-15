@@ -847,7 +847,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       auto* skyConstantsBuffer = worldSky3dConstants_.Get();
       // Sky brushes and props share the reserved depth band at the far plane.
       context_->RSSetViewports(1, &skyViewport);
-      context_->RSSetState(worldSkyRasterizerState_.Get());
+      context_->RSSetState(worldBackfaceCull_ ? rasterizerState_.Get()
+                                              : worldNoCullRasterizerState_.Get());
       context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
       noteDepthState("sky3d:write-all");
       context_->IASetInputLayout(worldInputLayout_.Get());
@@ -1656,12 +1657,15 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       XMMATRIX sky3dMvp = XMMatrixTranslation(eyeBox.x - eyeSky[0], eyeBox.y - eyeSky[1],
         eyeBox.z - eyeSky[2]) * mvp;
       XMStoreFloat4x4(&sky3dConstants.mvp, sky3dMvp);
-      // Keep the sky at the back of its reserved range while preserving more
-      // depth precision between nearby sky faces than the former 1/16384 band.
-      constexpr float skyDepthSpan = 1.0f / 64.0f;
-      for (int row = 0; row < 4; ++row) {
-        sky3dConstants.mvp.m[row][2] = sky3dConstants.mvp.m[row][2] * skyDepthSpan
-          + sky3dConstants.mvp.m[row][3] * (1.0f - skyDepthSpan);
+      // T6.9: skyViewport [0.875, 1.0] already separates 3D skybox depth from
+      // foreground world [0.0, 0.875]; keep full [0, 1] NDC depth precision
+      // inside skyViewport when reserveSkyDepth is active.
+      if (!reserveSkyDepth) {
+        constexpr float skyDepthSpan = 1.0f / 64.0f;
+        for (int row = 0; row < 4; ++row) {
+          sky3dConstants.mvp.m[row][2] = sky3dConstants.mvp.m[row][2] * skyDepthSpan
+            + sky3dConstants.mvp.m[row][3] * (1.0f - skyDepthSpan);
+        }
       }
       sky3dConstantsValid = true;
       // The shaded values: no sun path and no diffuse term (w = 0 makes lighting
