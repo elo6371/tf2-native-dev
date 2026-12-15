@@ -974,6 +974,7 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
   model.povRecorderEntity = input.povRecorderEntity;
   model.povRecorderName = input.povRecorderName;
   model.povTargetLeftPvs = input.povTargetLeftPvs;
+  model.povHeldTargetDead = input.povHeldTargetDead;
   model.povHeldTargetName = input.povHeldTargetName;
   model.povBannerElapsedMs = input.povBannerElapsedMs;
   model.serverToEntryOffset = 0;
@@ -1329,7 +1330,8 @@ static bool computePovBannerRects(const WorkspaceLayout& layout,
   outShowBtn = showImportant && model.povRecorderEntity > 0;
   const float btnW = outShowBtn ? 148.0f * scale : 0.0f;
   const float maxW = (std::max)(260.0f * scale, layout.viewport.w - 32.0f * scale);
-  const float pillW = (std::min)(maxW, (outShowBtn ? 520.0f : 380.0f) * scale);
+  const float basePillW = model.povTargetLeftPvs ? 660.0f : (outShowBtn ? 540.0f : 380.0f);
+  const float pillW = (std::min)(maxW, basePillW * scale);
   const float pillH = 28.0f * scale;
   outPill = UiRectF{
     layout.viewport.x + (layout.viewport.w - pillW) * 0.5f,
@@ -2440,7 +2442,7 @@ struct D2dShellRuntime::Impl {
       }
       const UiRectF mark{row.x + 2.0f * scale, row.y + 4.0f * scale,
         3.0f * scale, row.h - 8.0f * scale};
-      const bool outOfPvs = player.alive && !player.inPvs;
+      const bool outOfPvs = model.isPovDemo && player.alive && !player.inPvs;
       if (outOfPvs) {
         const float dimRow[4]{0.08f, 0.09f, 0.11f, 0.35f};
         fillRgb({row.x, row.y, row.w, row.h}, dimRow);
@@ -2808,11 +2810,19 @@ struct D2dShellRuntime::Impl {
             dotColor);
           const std::wstring recName = widenUtf8(model.povRecorderName.empty()
             ? ("#" + std::to_string(model.povRecorderEntity)) : model.povRecorderName);
+          const std::wstring targetName = widenUtf8(model.povHeldTargetName.empty()
+            ? ("#" + std::to_string(model.followedEntity)) : model.povHeldTargetName);
           std::wstring bannerText;
           if (model.povTargetLeftPvs) {
-            bannerText = uiEnglish()
-              ? L"Target left recorder PVS, view held"
-              : L"\u76ee\u6807\u5df2\u79bb\u5f00\u5f55\u5236\u89c6\u91ce\uff0c\u89c6\u89d2\u5df2\u6682\u505c";
+            if (model.povHeldTargetDead) {
+              bannerText = uiEnglish()
+                ? (L"Player [" + targetName + L"] died out of PVS (resumes after respawn & re-entry)")
+                : (L"\u73a9\u5bb6 [" + targetName + L"] \u5df2\u9635\u4ea1\uff08\u91cd\u751f\u5e76\u91cd\u5165\u89c6\u91ce\u540e\u81ea\u52a8\u6062\u590d\u8ddf\u968f\uff09");
+            } else {
+              bannerText = uiEnglish()
+                ? (L"Player [" + targetName + L"] left recorder PVS, view held (resumes on re-entry)")
+                : (L"\u73a9\u5bb6 [" + targetName + L"] \u5df2\u79bb\u51fa\u5f55\u5236\u8005\u89c6\u91ce\uff0c\u955c\u5934\u5df2\u505c\u5728\u6700\u540e\u4f4d\u7f6e\uff08\u91cd\u65b0\u51fa\u73b0\u540e\u81ea\u52a8\u6062\u590d\u8ddf\u968f\uff09");
+            }
           } else if (viewingOther) {
             bannerText = uiEnglish()
               ? (L"Viewing via " + recName + L" POV \u00b7 Out-of-PVS hidden")

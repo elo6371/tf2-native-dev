@@ -178,10 +178,12 @@ bool isEntityCulledOutOfPvs(const DemoRecordingClassification& recording,
                             std::int32_t serverTick,
                             const std::vector<std::uint8_t>* dormantByIndex,
                             const std::vector<EntityState>* states) {
+  // T6.1: Only POV recordings have client-side PVS culling semantics; STV/Replay
+  // recordings carry the full server view.
+  if (recording.kind != DemoRecordingKind::Pov) return false;
   // T5.3 Recorder invariant: on a POV demo, the recording player stays inPvs
   // while alive even if client-side prediction or unusual delta timing occurs.
-  if (recording.kind == DemoRecordingKind::Pov
-      && recording.recorderEntityIndex > 0
+  if (recording.recorderEntityIndex > 0
       && static_cast<std::size_t>(recording.recorderEntityIndex) == entityIndex) {
     bool alive = true;
     if (states && entityIndex < states->size() && (*states)[entityIndex].classId >= 0) {
@@ -192,12 +194,14 @@ bool isEntityCulledOutOfPvs(const DemoRecordingClassification& recording,
     }
     if (alive) return false;
   }
-  if (dormantByIndex && !entityDormantShouldDraw(*dormantByIndex, entityIndex)) {
-    return true;
-  }
-  if (summary.entityPvsSpansBuilt && serverTick >= 0
-      && !isEntityInPvsAtTick(summary, entityIndex, serverTick)) {
-    return true;
+  const bool dormantFlag = dormantByIndex && !entityDormantShouldDraw(*dormantByIndex, entityIndex);
+  if (dormantFlag) return true;
+  if (summary.entityPvsSpansBuilt && serverTick >= 0) {
+    if (entityIndex < summary.entityPvsSpans.size() && summary.entityPvsSpans[entityIndex].empty()
+        && states && entityIndex < states->size() && (*states)[entityIndex].classId >= 0) {
+      return false;
+    }
+    if (!isEntityInPvsAtTick(summary, entityIndex, serverTick)) return true;
   }
   return false;
 }

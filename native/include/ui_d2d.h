@@ -471,6 +471,7 @@ struct D2dWorkspaceInput {
   std::int32_t povRecorderEntity = -1;
   std::string povRecorderName;
   bool povTargetLeftPvs = false;
+  bool povHeldTargetDead = false;
   std::string povHeldTargetName;
   std::int32_t povBannerElapsedMs = 0;
 };
@@ -543,6 +544,7 @@ struct D2dWorkspaceModel {
   std::int32_t povRecorderEntity = -1;
   std::string povRecorderName;
   bool povTargetLeftPvs = false;
+  bool povHeldTargetDead = false;
   std::string povHeldTargetName;
   std::int32_t povBannerElapsedMs = 0;
 };

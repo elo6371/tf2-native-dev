@@ -2412,8 +2412,11 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
     std::int32_t health = 1;
     (void)readIntSlot(state, "m_lifeState", lifeState);
     (void)readIntSlot(state, "m_iHealth", health);
+    const auto recording = tf2::native::classifyDemoRecording({}, demoNetworkSummary);
     if (lifeState != 0 || health <= 0
-        || !tf2::native::isEntityInPvsAtTick(demoNetworkSummary, entity, sceneTick)
+        || (recording.kind == tf2::native::DemoRecordingKind::Pov
+            && tf2::native::isEntityCulledOutOfPvs(
+              recording, demoNetworkSummary, entity, sceneTick, nullptr, &currentEntityStates))
         || playerVisibilityAtTick(static_cast<std::uint16_t>(entity))
           == tf2::native::PlayerVisibility::Hidden) continue;
     auto& label = sceneText.emplace_back();
