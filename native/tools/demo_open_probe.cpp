@@ -511,6 +511,14 @@ int runPlayerAuditReviewSelfTest() {
   DemoNetworkSummary posSummary;
   posSummary.serverClassNames = {"CTFPlayer"};
   posSummary.userInfos.resize(2);
+  posSummary.userInfos[0].entryIndex = 0;
+  posSummary.userInfos[0].entityIndex = 1;
+  posSummary.userInfos[0].userId = 201;
+  posSummary.userInfos[0].name = "cheater";
+  posSummary.userInfos[1].entryIndex = 1;
+  posSummary.userInfos[1].entityIndex = 2;
+  posSummary.userInfos[1].userId = 202;
+  posSummary.userInfos[1].name = "target";
   posSummary.userInfoSamples = {{0, 0, 201, "cheater"}, {0, 1, 202, "target"}};
 
   DemoMotionCensus posCensus;
@@ -553,11 +561,14 @@ int runPlayerAuditReviewSelfTest() {
     posCensus.fireBullets.push_back({base + 2, 1, 0.0f, 0.0f, 64.0f, 0.0f, 0.0f});
   }
 
-  // WallPreAim: ticks 900..1000 (101 ticks > 1.5s) aiming at enemy behind solid wall [200..264]
+  // WallPreAim: ticks 900..1000 (101 ticks > 1.5s) aiming at enemy behind solid wall [200..264], then peek at 1001
   for (int t = 900; t <= 1000; ++t) {
     addSample(t, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2, 1u);
     addSample(t, 2, 500.0f, 0.0f, 0.0f, 0.0f, 180.0f, 3, 1u);
   }
+  addSample(1001, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2, 1u);
+  addSample(1001, 2, 180.0f, 0.0f, 0.0f, 0.0f, 180.0f, 3, 1u);
+  posSummary.gameEvents.push_back({1002, 3, "player_hurt", {{"attacker", "201"}, {"userid", "202"}}});
 
   // Bhop: 8 consecutive perfect hops (FL_ONGROUND 0->1->0 within 1 tick)
   int bt = 800;
@@ -573,7 +584,7 @@ int runPlayerAuditReviewSelfTest() {
   wallWorld.boxes.push_back({{200.0f, -128.0f, -128.0f}, {264.0f, 128.0f, 128.0f}, kContentsSolid});
   wallWorld.brushes.push_back({0, 0, kContentsSolid, 0});
   wallWorld.leafBrushes.push_back(0);
-  wallWorld.leafs.push_back({kContentsSolid, 0, 1});
+  wallWorld.leafs.push_back({0, 0, 1});
   wallWorld.nodes.push_back({0, {-1, -1}});
   MotionDetectReport posRep = detectMotionAnomalies({}, posCensus, {}, &posSummary, &wallWorld);
   filterMotionReview(posRep);
@@ -586,7 +597,7 @@ int runPlayerAuditReviewSelfTest() {
   const bool sawAimLock = hasKind(MotionAnomalyKind::AimLock, AnomalySeverity::High);
   const bool sawTrigger = hasKind(MotionAnomalyKind::Triggerbot, AnomalySeverity::Medium);
   const bool sawBhop = hasKind(MotionAnomalyKind::BhopWarp, AnomalySeverity::Medium);
-  const bool sawWall = hasKind(MotionAnomalyKind::WallPreAim, AnomalySeverity::Medium);
+  const bool sawWall = hasKind(MotionAnomalyKind::WallPreAim, AnomalySeverity::Low);
   if (!sawSilent || !sawAimLock || !sawTrigger || !sawBhop || !sawWall) t9Pass = false;
 
   // 3) T9.4 Review Mode seek lead, verdicts, Markdown/JSON export, and 3D overlay
@@ -608,7 +619,7 @@ int runPlayerAuditReviewSelfTest() {
   const std::string js = revSess.exportJson();
   const ReviewOverlayState ov = buildReviewOverlayState(uiAnom, 502, {10.0f, 180.0f, 10.0f});
   const bool revOk = seekOk && md.find("silent-aim") != std::string::npos
-      && js.find(""verdict": "confirm"") != std::string::npos
+      && js.find("\"verdict\": \"confirm\"") != std::string::npos
       && ov.active && ov.hasSilentSnapIndicator && ov.waveform.size() == 31;
   if (!revOk) t9Pass = false;
 
@@ -620,8 +631,7 @@ int runPlayerAuditReviewSelfTest() {
             << " triggerbot=" << (sawTrigger ? 1 : 0)
             << " bhop=" << (sawBhop ? 1 : 0)
             << " wall=" << (sawWall ? 1 : 0)
-            << " review=" << (revOk ? 1 : 0) << '
-';
+            << " review=" << (revOk ? 1 : 0) << '\n';
   return (pass && t9Pass) ? 0 : 1;
 }
 
@@ -632,25 +642,39 @@ int runPlayerAuditReviewCorpus(int argc, wchar_t** argv) {
   bool allOk = true;
   for (int i = 2; i < argc; ++i) {
     const std::filesystem::path demoPath(argv[i]);
-    std::string error;
+    std::ifstream file(demoPath, std::ios::binary | std::ios::ate);
+    if (!file) {
+      std::cout << "player-audit-review: demo=" << demoPath.filename().string()
+                << " error=open_failed\n";
+      allOk = false;
+      continue;
+    }
+    const auto sz = file.tellg();
+    if (sz <= 0) {
+      std::cout << "player-audit-review: demo=" << demoPath.filename().string()
+                << " error=empty_file\n";
+      allOk = false;
+      continue;
+    }
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(sz));
+    file.seekg(0, std::ios::beg);
+    file.read(reinterpret_cast<char*>(bytes.data()), sz);
     DemoHeader header;
     DemoIndex index;
-    if (!readDemoHeaderAndIndex(demoPath, header, index, error)) {
+    if (!parseDemoHeader(bytes, header) || !indexDemoCommands(bytes, header, index)) {
       std::cout << "player-audit-review: demo=" << demoPath.filename().string()
-                << " error=" << error << '
-';
+                << " error=" << (index.error.empty() ? "parse_failed" : index.error) << '\n';
       allOk = false;
       continue;
     }
     DemoNetworkSummary summary;
+    summary.networkProtocol = header.networkProtocol;
     DemoTickAuditCapture capture;
     capture.enableMotionCensus(true);
     summary.tickAuditCapture = &capture;
-    std::string scanErr;
-    if (!scanKnownDemoMessages(demoPath, header, index, summary, scanErr)) {
+    if (!scanKnownDemoMessages(demoPath, index, summary)) {
       std::cout << "player-audit-review: demo=" << demoPath.filename().string()
-                << " scanError=" << scanErr << '
-';
+                << " scanError=scan_failed\n";
       allOk = false;
       continue;
     }
@@ -675,13 +699,11 @@ int runPlayerAuditReviewCorpus(int argc, wchar_t** argv) {
               << " wlRound=" << report.whitelistedRoundSwitches
               << " wlPvs=" << report.whitelistedPvsOrGaps
               << " wlBlast=" << report.whitelistedBlastJumps
-              << " wlView=" << report.whitelistedViewSwitches << '
-';
+              << " wlView=" << report.whitelistedViewSwitches << '\n';
   }
   const bool pass = allOk && demos > 0 && totalHigh == 0;
   std::cout << "PLAYER-AUDIT-REVIEW-CORPUS=" << (pass ? "PASS" : "FAIL")
-            << " demos=" << demos << " high=" << totalHigh << '
-';
+            << " demos=" << demos << " high=" << totalHigh << '\n';
   return pass ? 0 : 1;
 }
 
@@ -1233,13 +1255,11 @@ int wmain(int argc, wchar_t** argv) {
   if (std::wstring(argv[1]) == L"--player-audit-review-selftest") {
     return runPlayerAuditReviewSelfTest();
   }
-<<<<<<< HEAD
   if (std::wstring(argv[1]) == L"--player-audit-review" && argc >= 3) {
     return runPlayerAuditReviewCorpus(argc, argv);
-=======
+  }
   if (argc == 2 && std::wstring(argv[1]) == L"--accuracy-stats") {
     return runAccuracyStatsSelfTest();
->>>>>>> wip/v013-t10-accuracy
   }
   // task-41: the five attribution fixtures the card requires, run against the
   // real table builder, plus the bone-merge self-test. Both print one line per

@@ -504,7 +504,7 @@ class DemoTickAuditCapture {
   };
 
   const char* classNameForClassId(const DemoNetworkSummary& summary, std::int32_t classId) const;
-  std::uint8_t resolveClassMask(const DemoNetworkSummary& summary, std::int32_t classId);
+  std::uint16_t resolveClassMask(const DemoNetworkSummary& summary, std::int32_t classId);
   static bool isPlayerClass(const char* className);
   std::int64_t decodeSimValue(const EntityPropertyValue& value, std::int32_t serverTick,
       std::int32_t entityIndex) const;
@@ -589,7 +589,7 @@ class DemoTickAuditCapture {
   std::unordered_map<std::int32_t, TeleporterState> teleporterStates_;
   std::vector<std::vector<DemoTickSpan>*> playerSpanPtrs_;
   std::vector<std::int32_t> motionTouched_;
-  std::vector<std::uint8_t> classMaskCache_;
+  std::vector<std::uint16_t> classMaskCache_;
   DemoFxCensusProp* fxPropCache_[4][8] = {};
   std::map<std::int32_t, DemoViewModelCensusEntity> viewModelCensus_;
   DemoTickAuditThresholds thresholds_;

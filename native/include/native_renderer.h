@@ -2961,7 +2961,14 @@ private:
   std::size_t projectileTrackVertexCapacity_ = 0;
   UINT projectileTrackVertexCount_ = 0;
   std::size_t projectileTrackPointCount_ = 0;
-  std::vector<WorldVertex> projectileTrackScratchVertices_;
+  struct TrajectoryRibbonVertex {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;
+    float u = 0.0f, v = 0.0f;
+    float nx = 0.0f, ny = 0.0f, nz = 0.0f;
+    float lu = -1.0f, lv = -1.0f;
+  };
+  std::vector<TrajectoryRibbonVertex> projectileTrackScratchVertices_;
   std::vector<ProjectileTrackPoint> projectileTrackRingScratch_;
   std::int32_t lastProjectileTrackTick_ = -1;
   // §17.5: the validated segments, kept here instead of uploaded as LINELIST

@@ -1012,7 +1012,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 
 计划与出处：`docs/reports/PLAYBACK-SMOOTHNESS-P1-P4-PLAN-2026-12-09.md`。结论：DA 流畅的原因不在解析器，在每帧小数 tick 插值（含相机，`[S] engine/cl_demo.cpp:1452-1568`）、数据常驻内存、帧节奏。
 
-- [ ] **P-1 相机插值**（就绪；B 写、C 审、F 落刀）：POV 眼位与角度按小数服务器 tick 插值，角度 slerp，瞬移阈值 4000 u/s、2000 °/s（`cl_demo.cpp:66-67`）；`--camera-interp`，交互默认 on、抓帧/门禁默认 off；验收：两族 pin SAME + 眼位停顿帧占比下降 + 变异必红 + 所有者 A/B 观看。
+- [x] **P-1 相机插值**（已落地 `d59ef6dd`，`cameraInterp` 交互默认 on；Sultry POV 眼位停顿帧占比 27.07% → 4.14%，待所有者 A/B 观看终验）。
 - [ ] **P-2 帧节奏**（就绪；F）：精确限帧（`[S] engine/sys_engine.cpp:344-384`），目标=显示器刷新率；vsync 保持默认关（`cmaterialsystem.cpp:1741`），on/off 各测一组；验收：P99 与帧间隔标准差下降、平均 FPS 不降、两族 pin SAME。
 - [x] **P-3 非玩家实体插值**（交互默认开启；Process 完整扫描保留 453,454 行、555 个序列，未触及容量上限；两组抓帧与本轮 DA 基线一致）。
 - [x] **P-4 播放取数紧凑轨迹**（交互播放读取位姿及模型、显隐、动画轨迹；普通大小的归档窗口在后台解码增量；Process 实录和两组抓帧已验证）。
@@ -1033,8 +1033,8 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - [x] **AN-1** 正向交互播放已接入序列交叉淡化，所有者于 12-10 通过画面验收。修复旧序列淡出时的步态相位，沿用切换前的播放速率推进。三个淡出时点的骨骼位移回归、姿势混合探针、Snakewater 0.5× 实录与 Release 构建均通过，alpha 和 beta 抓帧与基线逐字节一致。
 - [ ] **AN-2** 现有开火、换弹手势采用 Source 的零淡出。12-10 Release 的手势探针通过，Snakewater 第 10338 tick（实体 10）记录开火，第 10346 tick（实体 15）记录换弹收尾。待所有者目视决定是否引入 0.15 秒淡出。
 - [x] **SM-3** 交互播放按最近 5 帧的间隔均值推进。Bagel 0.5× 的两个连续片段相关系数从约 0.999 降至 0.55–0.56，两族旧档抓帧逐字节一致。[实录读数](PROJECT-STATUS-2026-12-09.md)
-- [ ] **SM-4** 加载阶段预热全部模型与装备（F，就绪）
-- [ ] **SM-5** 主线程每帧 CPU 削减到 ≤8 ms（F，SM-6 后）
+- [x] **SM-4** 加载阶段预热全部模型与装备（已在 `main.cpp` `interactivePlayback && preset != LowMemory` 路径去重预热全量 `prepareCandidates` + 9 职业模型；`/W4 /WX` 编译通过，实录耗时未重跑）
+- [ ] **SM-5** 主线程每帧 CPU 削减到 ≤8 ms（F，SM-6 后；本轮未采集 ETW / 主线程帧耗时，`NOT RUN`）
 - [ ] **UI-S1** 设置窗口按预览重做（UI，**就绪**：12-10 00:56 所有者通过预览，`SETTINGS-PREVIEW-APPROVED-OUTLINE-Q-2026-12-10.md`）
 - [x] **UI-S2** 透视默认键统一为 **Q**。更新两处菜单默认提示和快捷键帮助，设置表从实际绑定读取。D2D 工作区实测 Q 切换开关，两套门禁已分段复验。
 - [x] **TL-0** 击杀表与比赛统计过滤假死。Upward 的 248 条死亡事件含 2 条假死，时间轴保留 246 条。
@@ -1063,7 +1063,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 
 详情：`docs/reports/INDOOR-MODEL-LIGHT-AND-TIMELINE-ZOOM-2026-12-10.md`；预览 `artifacts/ui-design/timeline-zoom-preview-2026-12-10.html`。
 
-- [ ] **LIGHT-M1** DA 档模型与武器加 Source 世界光（最强 4 盏局部光 + 其余折进环境立方体，`[S] engine/lightcache.cpp:259-261, 1350-1457, 1846-1866`；叶子立方体只含反弹光 `[S] utils/vrad/leaf_ambient_lighting.cpp:177-198, 625-639`）。**已批准**（12-10 15:26，`LIGHT-M1-APPROVED-2026-12-10.md`；只对模型生效，局部修订 12-09 16:37 裁决）。A 写、C 审、F 落刀，就绪。
+- [x] **LIGHT-M1** DA 档模型与武器加 Source 世界光（`persistent.render.modelWorldLights` 与 `worldLights_.modelLights` 已在 `main.cpp`、`native_renderer_entity.cpp`、`native_renderer_frame.cpp`、`native_renderer_viewmodel.cpp` 接入，仅对模型生效；待所有者 DA 档实拍目视验收）。
 - [ ] **TL-3** 时间轴 PR 式缩放：总览条+亮框、滚轮缩放、平移、预设长度、每 tick 刻度、拖播放头、跟随（UI，**就绪**：12-10 15:30 所有者通过 v2——拖动式、跟随/拖动两种模式，报告 §3）。
 - [ ] **TL-3b** 控制条时间与 tick 单击可编辑，Enter 跳转、Esc 取消、越界标红（UI，就绪，报告 §4，预览 v3）。
 - [ ] **FS-FREE** 全屏自由视角可移动：空格×2 进、空格回到观察的玩家；切换逻辑已有（`native_ui.cpp:549-575`），缺全屏下的鼠标/键盘输入（`main.cpp:4167-4189` 被 `!windowFullscreen()` 挡掉）；参照 `[S] hltvcamera.cpp:533`（UI，就绪，12-10 15:46）。
@@ -1113,10 +1113,10 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
   - `T5.1–T5.2`：`SVC_ServerInfo` 读取 `playerSlot` 与 `maxClients` 配合 `userinfo` 校验识别 POV 录制者；打通 `CmdInfo` 相机眼位与 `CTFPlayer::m_hViewModel[0]` 视图模型绑定，修复 `BackToPov` 被 `g_workspaceFollowOverride` 误拒。
   - `T5.3–T5.4`：实现 `EntityPvsSpan` `[enterTick, leaveTick)` 全周期追踪，统一 `isEntityCulledOutOfPvs` 接入 3D 玩家/武器/建筑/弹道、`GameplayFx`、X-Ray 轮廓/头标及 2D `MapOverview` 图标管线。
   - `T5.5–T5.6`：D2D 工作区增加顶部 POV/离视野胶囊提示条、`返回录制者视角 (R)` 按钮、右侧玩家列表 `[视野外]` 徽标及离视野目标相机保持；`demo_tick_audit.cpp` 在 PVS 离场重进时重置运动状态防伪瞬移。实测 `cp_process_f12` 6s POV、`koth_bagel_rc11` 6s POV 与 `pl_upward` HL POV 均成功加载录制者第一人称、`ViewModel` 武器及 PVS 2D 图标剔除。
-- [ ] **任务二（P0，`T2.1–T2.6` 无缓存 Demo 读取与启动提速，待继续）**：
-  - 本阶段先完成基线剖面采集（`TF2_SCAN_PROFILE=1`）：`cp_process_f12` POV（273,446 包）冷启 `scanMs=23,052.9 ms`（`enter=10,662.7 ms`、`appendHist=6,927.3 ms`、`preserve=2,222.9 ms`）、`firstFrame=27,415.4 ms`；`pl_upward_f12` STV（40,391 包）`scanMs=2,677.7 ms`、`firstFrame=7,194.2 ms`。按所有者指令先停机打包，后续优先实施 `T2.1–T2.6`（`EntityPropertyValue`/CoW 热路径优化、两阶段渐进加载与 DXBC 着色器缓存）。
-- [ ] **任务三（P1，`T3.2–T3.4` Engineer 建筑细节补全，待继续）**：
-  - `CObject*` 实体白名单与基础渲染已通，待补全 `m_bBuilding`/`m_flPercentageConstructed`、升级序列切换插值重置、`SND_STOP` 按位检测与实时空间坐标跟踪，及 `object_destroyed` 确定性 3D 碎片模拟。
+- [x] **任务二（P0，`T2.1–T2.6` 无缓存 Demo 读取与启动提速，已合入 `8e854623` / `ea5efb50`）**：
+  - 完成无缓存扫描热路径优化、两阶段渐进加载与 DXBC 着色器缓存（严格保持 `.playback` 磁盘数据缓存禁用）；`entity_protocol_probe --self-test`（`passed=4 failed=0`）、`demo_open_probe --parser-bounds-selftest` 与 `--motion-continuity-selftest`、`gate-lint.sh` 通过。
+- [x] **任务三（P1，`T3.2–T3.4` Engineer 建筑细节补全，已合入 `3d968f7c`）**：
+  - 补全 `m_bBuilding`/`m_flPercentageConstructed` 展开、1/2/3 级升级序列切换插值重置、`SND_STOP` 按位检测与实时空间坐标跟踪，及 `object_destroyed` 确定性 3D 碎片模拟；`entity_model_probe --self-test`、`audio_scheduler_probe --self-test`（42/42 检查、11/11 变异全捕获）、`gate-lint.sh` 通过。
 
 ### 2026-12-15 v0.1.3 P0 急修批量落地（`task/merge-all`）
 
@@ -1167,9 +1167,9 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
   - **实机验证**：`autorecord_2026-06-16_21-42-44.dem` tick 5000 `scene: cosmetics` 由 `examined=32 renderable=1 drawn=1` 恢复为 `examined=32 renderable=20 worldRenderable=19 drawn=3 poseUnavailable=0 bonesMerged=9`。
   - **汇总门禁证据（`T6.10 / T6.11 / T6.12 / T6.14`）**：持锁运行 `verify-fast.sh`（`VERIFY-FAST=PASS`，`assertions_ok=43`，`dynamic_brush_rotation=40 checks/0 fail`，`gate_registry=119`）、`entity_interp_view_probe.exe --self-test`（157 assertions）、`entity_dormant_probe.exe --self-test`（252 assertions）、`tools/gate-lint.sh`（`GATE-LINT=PASS findings=0`）与 `tools/warn-check.sh`（`WARN-GATE=PASS new=0 fixed=0 same=0`，`tus=220`）。
 
-### 2026-12-16 v0.1.3 第二批 P1 待办（同步自 `V013-STATUS-RISK-2026-12-15.md`）
+### 2026-12-16 v0.1.3 第二批 P1（`T7–T10`，已合入 `task/merge-all`）
 
-- [ ] **`T7.1–T7.5` 击杀播报 / VPK 图标 / 转播 HUD**（5 项，P1；`recon-t7-2026-12-15.md` 已勘测，待实施）
-- [ ] **`T8.1–T8.5` Pyro 火焰 / Crit / 飞行物轨迹**（5 项，P1；`recon-t8-2026-12-15.md` 已勘测，待实施）
-- [ ] **`T9.1–T9.5` 异常帧检测去噪 / 规则矩阵 / 复查**（5 项，P1；待实施）
-- [ ] **`T10.1–T10.4` logs.tf 准度统计**（4 项，P1；待实施）
+- [x] **`T7.1–T7.5` 击杀播报 / VPK 图标 / 转播 HUD**（5 项，P1；已合入 `d9d58727` / `ae54548c`）：`mod_textures_probe`（`passed=23 failed=0`，real-tf2 `entries=298 atlas=1024x64 vtfs=4 slots=14`）、`d2d_shell_probe --self-test`、`hud_probe`（`failures=0`）、`gate-lint.sh` 通过。
+- [x] **`T8.1–T8.5` Pyro 火焰 / Crit / 飞行物轨迹**（5 项，P1；已合入 `5b25ab3f` / `ee4d564d`）：Pyro 火焰与灼烧暗角、Crit/Mini-Crit Fresnel 与弹道、Catmull-Rom 轨迹丝带（`shaderJobs[22]`）；`temp_effect_probe --gameplay-fx`（`status=pass`）、`projectile_track_probe --self-test`（`all assertions held`）、`gate-lint.sh` 通过。
+- [x] **`T9.1–T9.5` 异常帧检测去噪 / 规则矩阵 / 复查**（5 项，P1；已合入 `2d7505ca` / `6823a6b3`）：`AuditContextGuard` 白名单、6 类反作弊矩阵、置信度评分与复查工作流；`demo_open_probe --player-audit-review-selftest`（`PLAYER-AUDIT-REVIEW=PASS` + `T9-SYNTHETIC-SUITE=PASS`）通过。
+- [x] **`T10.1–T10.4` logs.tf 准度统计**（4 项，P1；已合入 `adc6a39c` / `2fea2034`）：按玩家 × 职业 × 武器准度统计与 D2D 面板；`demo_open_probe --accuracy-stats`（`checks=21 failed=0`）、`gate-lint.sh` 通过。

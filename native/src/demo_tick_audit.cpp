@@ -100,18 +100,15 @@ DemoTickAuditCapture::DemoTickAuditCapture(const DemoTickAuditThresholds& thresh
 
 namespace {
 
-constexpr std::uint8_t kAuditClassMaskComputed = 1u << 0;
-constexpr std::uint8_t kAuditClassPlayer = 1u << 1;
-constexpr std::uint8_t kAuditClassViewModel = 1u << 2;
-constexpr std::uint8_t kAuditClassMedigun = 1u << 3;
-constexpr std::uint8_t kAuditClassFlameThrower = 1u << 4;
-constexpr std::uint8_t kAuditClassGrenadeLauncher = 1u << 5;
-constexpr std::uint8_t kAuditClassPlayerExact = 1u << 6;
-<<<<<<< HEAD
-constexpr std::uint8_t kAuditClassProjectile = 1u << 7;
-=======
-constexpr std::uint8_t kAuditClassTeleporter = 1u << 7;
->>>>>>> wip/v013-t9-detect
+constexpr std::uint16_t kAuditClassMaskComputed = 1u << 0;
+constexpr std::uint16_t kAuditClassPlayer = 1u << 1;
+constexpr std::uint16_t kAuditClassViewModel = 1u << 2;
+constexpr std::uint16_t kAuditClassMedigun = 1u << 3;
+constexpr std::uint16_t kAuditClassFlameThrower = 1u << 4;
+constexpr std::uint16_t kAuditClassGrenadeLauncher = 1u << 5;
+constexpr std::uint16_t kAuditClassPlayerExact = 1u << 6;
+constexpr std::uint16_t kAuditClassProjectile = 1u << 7;
+constexpr std::uint16_t kAuditClassTeleporter = 1u << 8;
 
 const char* classNameForClassIdFast(const DemoNetworkSummary& summary, std::int32_t classId) {
   if (classId < 0) return nullptr;
@@ -127,15 +124,15 @@ const char* classNameForClassIdFast(const DemoNetworkSummary& summary, std::int3
 
 }  // namespace
 
-std::uint8_t DemoTickAuditCapture::resolveClassMask(const DemoNetworkSummary& summary, std::int32_t classId) {
+std::uint16_t DemoTickAuditCapture::resolveClassMask(const DemoNetworkSummary& summary, std::int32_t classId) {
   if (classId < 0) return 0;
   const auto index = static_cast<std::size_t>(classId);
   if (index >= classMaskCache_.size()) classMaskCache_.resize(index + 1u, 0);
-  std::uint8_t& cached = classMaskCache_[index];
+  std::uint16_t& cached = classMaskCache_[index];
   if ((cached & kAuditClassMaskComputed) != 0) return cached;
   const char* className = classNameForClassIdFast(summary, classId);
   if (className == nullptr) return 0;
-  std::uint8_t mask = kAuditClassMaskComputed;
+  std::uint16_t mask = kAuditClassMaskComputed;
   if (std::strncmp(className, "CTFPlayer", 9) == 0) {
     mask |= kAuditClassPlayer;
     if (className[9] == '\0') mask |= kAuditClassPlayerExact;
@@ -144,16 +141,13 @@ std::uint8_t DemoTickAuditCapture::resolveClassMask(const DemoNetworkSummary& su
   if (std::strcmp(className, "CWeaponMedigun") == 0) mask |= kAuditClassMedigun;
   else if (std::strcmp(className, "CTFFlameThrower") == 0) mask |= kAuditClassFlameThrower;
   if (std::strstr(className, "GrenadeLauncher") != nullptr) mask |= kAuditClassGrenadeLauncher;
-<<<<<<< HEAD
   if (std::strncmp(className, "CTFProjectile_", 14) == 0
       || std::strcmp(className, "CTFGrenadePipebombProjectile") == 0
       || std::strcmp(className, "CTFBall_Ornament") == 0
       || std::strcmp(className, "CTFStunBall") == 0) {
     mask |= kAuditClassProjectile;
   }
-=======
   if (std::strcmp(className, "CObjectTeleporter") == 0) mask |= kAuditClassTeleporter;
->>>>>>> wip/v013-t9-detect
   cached = mask;
   return mask;
 }
@@ -306,7 +300,7 @@ void DemoTickAuditCapture::observeFxProperty(const DemoNetworkSummary& summary,
     std::int32_t serverTick, std::int32_t entityIndex, std::int32_t classId,
     const char* propName, const EntityPropertyValue& value) {
   if (propName == nullptr || entityIndex < 0) return;
-  const std::uint8_t classMask = resolveClassMask(summary, classId);
+  const std::uint16_t classMask = resolveClassMask(summary, classId);
   const bool medigun = (classMask & kAuditClassMedigun) != 0;
   const bool flamethrower = (classMask & kAuditClassFlameThrower) != 0;
   const bool player = (classMask & kAuditClassPlayerExact) != 0;
@@ -808,7 +802,7 @@ void DemoTickAuditCapture::observeMotionProperty(const DemoNetworkSummary& summa
     std::int32_t serverTick, std::int32_t entityIndex, std::int32_t classId,
     const char* propName, const EntityPropertyValue& value) {
   if (propName == nullptr || entityIndex < 0 || entityIndex >= 2048) return;
-  const std::uint8_t classMask = resolveClassMask(summary, classId);
+  const std::uint16_t classMask = resolveClassMask(summary, classId);
   if ((classMask & kAuditClassTeleporter) != 0) {
     if (propName[0] != 'm') return;
     auto& tp = teleporterStates_[entityIndex];

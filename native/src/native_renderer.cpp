@@ -204,7 +204,7 @@ struct PrecompiledStartupShaders {
     HRESULT hr = S_OK;
     bool ok = false;
   };
-  std::array<Slot, 22> slots{};
+  std::array<Slot, 23> slots{};
 };
 
 PrecompiledStartupShaders compileAllStartupShaders() {
@@ -213,7 +213,7 @@ PrecompiledStartupShaders compileAllStartupShaders() {
     const char* source;
     const char* target;
   };
-  const std::array<ShaderSpec, 22> specs{{
+  const std::array<ShaderSpec, 23> specs{{
     {vertexSource, "vs_5_0"},
     {pixelSource, "ps_5_0"},
     {worldVertexSource, "vs_5_0"},
@@ -236,6 +236,7 @@ PrecompiledStartupShaders compileAllStartupShaders() {
     {blurVertexSource, "vs_5_0"},
     {heatVignettePixelSource, "ps_5_0"},
     {trajectoryRibbonVertexSource, "vs_5_0"},
+    {trajectoryRibbonPixelSource, "ps_5_0"},
   }};
   PrecompiledStartupShaders result;
   const unsigned hw = std::thread::hardware_concurrency();
@@ -614,12 +615,14 @@ bool Renderer::createPipeline() {
       lastError_ = E_FAIL;
       return false;
     }
-    Microsoft::WRL::ComPtr<ID3DBlob> trPixelBlob;
-    HRESULT trPixelHr = S_OK;
-    if (!compileHlsl(trajectoryRibbonPixelSource, "ps_5_0", &trPixelBlob, &trPixelHr)
-        || FAILED(device_->CreatePixelShader(trPixelBlob->GetBufferPointer(),
-          trPixelBlob->GetBufferSize(), nullptr, trajectoryRibbonPixelShader_.GetAddressOf()))) {
-      lastError_ = FAILED(trPixelHr) ? trPixelHr : E_FAIL;
+    const auto& trPixelBytecode = shaderJobs[22].blob;
+    if (!shaderJobs[22].ok) {
+      lastError_ = shaderJobs[22].hr;
+      return false;
+    }
+    if (FAILED(device_->CreatePixelShader(trPixelBytecode->GetBufferPointer(),
+          trPixelBytecode->GetBufferSize(), nullptr, trajectoryRibbonPixelShader_.GetAddressOf()))) {
+      lastError_ = E_FAIL;
       return false;
     }
   }

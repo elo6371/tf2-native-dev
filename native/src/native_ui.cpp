@@ -833,12 +833,11 @@ std::string jsonEscape(const std::string& s) {
   std::string out;
   out.reserve(s.size() + 8);
   for (unsigned char c : s) {
-    if (c == '"') out += "\"";
-    else if (c == '\') out += "\\";
-    else if (c == '
-') out += "\n";
-    else if (c == '') out += "\r";
-    else if (c == '	') out += "\t";
+    if (c == '"') out += "\\\"";
+    else if (c == '\\') out += "\\\\";
+    else if (c == '\n') out += "\\n";
+    else if (c == '\r') out += "\\r";
+    else if (c == '\t') out += "\\t";
     else if (c >= 0x20) out += static_cast<char>(c);
   }
   return out;
@@ -847,18 +846,11 @@ std::string jsonEscape(const std::string& s) {
 }  // namespace
 
 std::string AnomalyReviewSession::exportMarkdown() const {
-  std::string md = "# TF2 Demo Anomaly Review
-
-";
-  md += "- Demo: " + (demoName.empty() ? std::string("unknown") : demoName) + "
-";
-  md += "- Total items: " + std::to_string(items.size()) + "
-
-";
-  md += "| # | Player | SteamID | Tick | Kind | Severity | Confidence | Tag | Verdict | Note |
-";
-  md += "| - | - | - | - | - | - | - | - | - | - |
-";
+  std::string md = "# TF2 Demo Anomaly Review\n\n";
+  md += "- Demo: " + (demoName.empty() ? std::string("unknown") : demoName) + "\n";
+  md += "- Total items: " + std::to_string(items.size()) + "\n\n";
+  md += "| # | Player | SteamID | Tick | Kind | Severity | Confidence | Tag | Verdict | Note |\n";
+  md += "| - | - | - | - | - | - | - | - | - | - |\n";
   for (std::size_t i = 0; i < items.size(); ++i) {
     const auto& it = items[i];
     const char* sev = it.anomaly.severity == 2 ? "High" : (it.anomaly.severity == 1 ? "Medium" : "Low");
@@ -871,58 +863,35 @@ std::string AnomalyReviewSession::exportMarkdown() const {
         + " | " + std::to_string(it.anomaly.confidence)
         + " | " + it.anomaly.contextTag
         + " | " + reviewVerdictName(it.verdict)
-        + " | " + it.note + " |
-";
+        + " | " + it.note + " |\n";
   }
   return md;
 }
 
 std::string AnomalyReviewSession::exportJson() const {
-  std::string js = "{
-  "demo": "" + jsonEscape(demoName) + "",
-";
-  js += "  "autoSlowMo": " + std::string(autoSlowMo ? "true" : "false") + ",
-";
-  js += "  "items": [
-";
+  std::string js = "{\n  \"demo\": \"" + jsonEscape(demoName) + "\",\n";
+  js += "  \"autoSlowMo\": " + std::string(autoSlowMo ? "true" : "false") + ",\n";
+  js += "  \"items\": [\n";
   for (std::size_t i = 0; i < items.size(); ++i) {
     const auto& it = items[i];
-    js += "    {
-";
-    js += "      "index": " + std::to_string(i) + ",
-";
-    js += "      "playerName": "" + jsonEscape(it.playerName) + "",
-";
-    js += "      "steamId": "" + jsonEscape(it.steamId) + "",
-";
-    js += "      "entity": " + std::to_string(it.anomaly.entity) + ",
-";
-    js += "      "startTick": " + std::to_string(it.anomaly.startTick) + ",
-";
-    js += "      "endTick": " + std::to_string(it.anomaly.endTick) + ",
-";
-    js += "      "kind": "" + std::string(uiMotionAnomalyKindName(it.anomaly.kind)) + "",
-";
-    js += "      "severity": " + std::to_string(it.anomaly.severity) + ",
-";
-    js += "      "confidence": " + std::to_string(it.anomaly.confidence) + ",
-";
-    js += "      "contextTag": "" + jsonEscape(it.anomaly.contextTag) + "",
-";
-    js += "      "verdict": "" + std::string(reviewVerdictName(it.verdict)) + "",
-";
-    js += "      "note": "" + jsonEscape(it.note) + ""
-";
-    js += (i + 1 < items.size()) ? "    },
-" : "    }
-";
+    js += "    {\n";
+    js += "      \"index\": " + std::to_string(i) + ",\n";
+    js += "      \"playerName\": \"" + jsonEscape(it.playerName) + "\",\n";
+    js += "      \"steamId\": \"" + jsonEscape(it.steamId) + "\",\n";
+    js += "      \"entity\": " + std::to_string(it.anomaly.entity) + ",\n";
+    js += "      \"startTick\": " + std::to_string(it.anomaly.startTick) + ",\n";
+    js += "      \"endTick\": " + std::to_string(it.anomaly.endTick) + ",\n";
+    js += "      \"kind\": \"" + std::string(uiMotionAnomalyKindName(it.anomaly.kind)) + "\",\n";
+    js += "      \"severity\": " + std::to_string(it.anomaly.severity) + ",\n";
+    js += "      \"confidence\": " + std::to_string(it.anomaly.confidence) + ",\n";
+    js += "      \"contextTag\": \"" + jsonEscape(it.anomaly.contextTag) + "\",\n";
+    js += "      \"verdict\": \"" + std::string(reviewVerdictName(it.verdict)) + "\",\n";
+    js += "      \"note\": \"" + jsonEscape(it.note) + "\"\n";
+    js += (i + 1 < items.size()) ? "    },\n" : "    }\n";
   }
-  js += "  ]
-}
-";
+  js += "  ]\n}\n";
   return js;
 }
-
 ReviewOverlayState buildReviewOverlayState(const UiMotionAnomaly& anomaly,
     std::int32_t currentTick, const std::vector<float>& angularVels,
     const std::vector<float>& angularErrs) {

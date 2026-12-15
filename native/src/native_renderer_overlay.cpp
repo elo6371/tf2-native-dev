@@ -196,7 +196,7 @@ void Renderer::setProjectileTrackPoints(const std::vector<ProjectileTrackPoint>&
 
   auto pushRibVert = [&](const DirectX::XMFLOAT3& p, const DirectX::XMFLOAT3& along,
                          const float c[4], float sideSign) {
-    WorldVertex v{};
+    TrajectoryRibbonVertex v{};
     v.x = p.x; v.y = p.y; v.z = p.z;
     v.r = c[0]; v.g = c[1]; v.b = c[2]; v.a = c[3];
     v.u = halfWorld; v.v = sideSign;
