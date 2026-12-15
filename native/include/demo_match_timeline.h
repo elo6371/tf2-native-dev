@@ -51,6 +51,23 @@ struct MatchTimelineKill {
   std::string weapon;
   std::int32_t attackerClass = -1;
   std::int32_t victimClass = -1;
+  // T7.2: full player_death + object_destroyed fields.
+  std::int32_t attackerEntity = -1;
+  std::int32_t assisterUserid = -1;
+  bool assisterKnown = false;
+  std::int32_t assisterTeam = -1;
+  std::string assisterName;
+  std::string weaponRaw;
+  std::int32_t weaponId = -1;
+  std::int32_t customKill = 0;
+  std::int32_t damageBits = 0;
+  std::int32_t deathFlags = 0;
+  bool silentKill = false;
+  bool crit = false;
+  bool miniCrit = false;
+  bool isObject = false;
+  std::int32_t objectType = -1;
+  bool wasBuilding = false;
 };
 
 // One round. A round's drawn segment runs from its start to the NEXT round's
@@ -111,6 +128,8 @@ struct MatchTimelineReport {
   std::vector<MatchTimelineRound> rounds;
   std::vector<RoundSegment> roundSegments;
   std::vector<MatchTimelineKill> kills;
+  std::size_t objectKillCount = 0;
+  std::vector<MatchTimelineKill> objectKills;
 };
 
 // motion may be null: the timeline is still valid, it simply carries no anomaly

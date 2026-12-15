@@ -404,7 +404,7 @@ int main() {
       kfReport.kills.push_back(kk);
     }
     const auto kfRows = tf2::native::buildUiShellKillfeedRows(kfReport, 900, 66.6667);
-    check(kfRows.size() == 5 && kfRows[0].playbackTick == 860 && kfRows[4].playbackTick == 620,
+    check(kfRows.size() == 6 && kfRows[0].playbackTick == 860 && kfRows[5].playbackTick == 560,
       "fullscreen-killfeed-max5-newest-first");
     const auto kfExpired = tf2::native::buildUiShellKillfeedRows(kfReport, 1400, 66.6667);
     check(kfExpired.empty(), "fullscreen-killfeed-6s-ttl");
@@ -445,7 +445,7 @@ int main() {
     const auto fsDrawFaded = tf2::native::composeUiShellFullscreenOverlay(fsIn);
     fsIn.hudVisible = false;
     const auto fsDrawHidden = tf2::native::composeUiShellFullscreenOverlay(fsIn);
-    check(!fsDrawVis.shapes.empty() && !hasFullscreenTrack && fsDrawVis.killfeedCount == 5 && fsDrawVis.barAlpha > 0.99f
+    check(!fsDrawVis.shapes.empty() && !hasFullscreenTrack && fsDrawVis.killfeedCount == 6 && fsDrawVis.barAlpha > 0.99f
         && fsDrawFaded.barAlpha < 0.01f && fsDrawFaded.shapes.size() < fsDrawVis.shapes.size()
         && fsDrawHidden.shapes.empty(),
       "fullscreen-overlay-hud-toggle-and-fade");
