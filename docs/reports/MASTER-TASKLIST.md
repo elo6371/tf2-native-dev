@@ -1166,3 +1166,10 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
   - `wearable_instance.h/.cpp` / `main.cpp`：新增 `WearableTableRequest::allowOwnerGenerationChange`，仅在 POV 模式下允许因宿主玩家进出 PVS 导致的 `ownerGenerationAtEnd > ownerGeneration`，保留 `deleted-and-reused-slot` 默认拒检语义。
   - **实机验证**：`autorecord_2026-06-16_21-42-44.dem` tick 5000 `scene: cosmetics` 由 `examined=32 renderable=1 drawn=1` 恢复为 `examined=32 renderable=20 worldRenderable=19 drawn=3 poseUnavailable=0 bonesMerged=9`。
   - **汇总门禁证据（`T6.10 / T6.11 / T6.12 / T6.14`）**：持锁运行 `verify-fast.sh`（`VERIFY-FAST=PASS`，`assertions_ok=43`，`dynamic_brush_rotation=40 checks/0 fail`，`gate_registry=119`）、`entity_interp_view_probe.exe --self-test`（157 assertions）、`entity_dormant_probe.exe --self-test`（252 assertions）、`tools/gate-lint.sh`（`GATE-LINT=PASS findings=0`）与 `tools/warn-check.sh`（`WARN-GATE=PASS new=0 fixed=0 same=0`，`tus=220`）。
+
+### 2026-12-16 v0.1.3 第二批 P1 待办（同步自 `V013-STATUS-RISK-2026-12-15.md`）
+
+- [ ] **`T7.1–T7.5` 击杀播报 / VPK 图标 / 转播 HUD**（5 项，P1；`recon-t7-2026-12-15.md` 已勘测，待实施）
+- [ ] **`T8.1–T8.5` Pyro 火焰 / Crit / 飞行物轨迹**（5 项，P1；`recon-t8-2026-12-15.md` 已勘测，待实施）
+- [ ] **`T9.1–T9.5` 异常帧检测去噪 / 规则矩阵 / 复查**（5 项，P1；待实施）
+- [ ] **`T10.1–T10.4` logs.tf 准度统计**（4 项，P1；待实施）
