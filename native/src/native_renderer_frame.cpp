@@ -2844,30 +2844,34 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // which is how "off" keeps the frame byte-identical to a build without this.
   if (!worldDiagnosticIsolation_ && settings_.projectileTrajectory
       && projectileTrackVertexBuffer_ && projectileTrackVertexCount_ > 0
-      && frameConstantsValid && overlayLineVertexShader_ && overlayPixelShader_
-      && overlayLineInputLayout_ && overlayConstants_ && overlayDepthTestedState_) {
+      && frameConstantsValid && trajectoryRibbonVertexShader_ && trajectoryRibbonPixelShader_
+      && trajectoryRibbonInputLayout_ && overlayConstants_ && overlayDepthTestedState_) {
     struct {
       DirectX::XMFLOAT4X4 mvp;
       DirectX::XMFLOAT4 cameraPositionAndExpand;
       DirectX::XMFLOAT4 mode;
     } constants{};
     constants.mvp = frameConstants.mvp;
+    const float invW = paneWidth > 0u ? 2.0f / static_cast<float>(paneWidth) : 0.002f;
+    const float invH = paneHeight > 0u ? 2.0f / static_cast<float>(paneHeight) : 0.002f;
+    constants.cameraPositionAndExpand = DirectX::XMFLOAT4(invW, invH, 0.0f, 0.0f);
     context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &constants, 0, 0);
     const UINT trackStride = sizeof(WorldVertex), trackOffset = 0;
     auto* trackBuffer = projectileTrackVertexBuffer_.Get();
-    context_->IASetInputLayout(overlayLineInputLayout_.Get());
+    context_->IASetInputLayout(trajectoryRibbonInputLayout_.Get());
     context_->IASetVertexBuffers(0, 1, &trackBuffer, &trackStride, &trackOffset);
-    context_->VSSetShader(overlayLineVertexShader_.Get(), nullptr, 0);
+    context_->VSSetShader(trajectoryRibbonVertexShader_.Get(), nullptr, 0);
     auto* trackConstants = overlayConstants_.Get();
     context_->VSSetConstantBuffers(0, 1, &trackConstants);
-    context_->PSSetShader(overlayPixelShader_.Get(), nullptr, 0);
+    context_->PSSetShader(trajectoryRibbonPixelShader_.Get(), nullptr, 0);
+    context_->RSSetState(overlayRasterizerState_.Get());
     context_->OMSetDepthStencilState(overlayDepthTestedState_.Get(), 0);
     context_->OMSetBlendState(worldAlphaBlendState_.Get(), nullptr, 0xffffffffu);
-    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context_->Draw(projectileTrackVertexCount_, 0);
     context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
     context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
-    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context_->RSSetState(worldBackfaceCull_ ? rasterizerState_.Get() : worldNoCullRasterizerState_.Get());
   }
   ++framePassOrdinal_;
   // A15: hitscan bullet tracers. Drawn alongside the projectile-track pass
@@ -2946,6 +2950,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
   noteDepthState("post-viewmodel:write-all");
   capturePassDepth("80-post-viewmodel");
+  if (!worldDiagnosticIsolation_) drawHeatVignettePass();
   context_->RSSetState(rasterizerState_.Get());
   // T51: the custom HUD, after everything that draws the world and the weapon
   // and before the frame is captured. It is the LAST pass on purpose: a HUD over

@@ -2420,6 +2420,14 @@ std::vector<HudDamageEvent> hudCollectDamageEvents(const DemoNetworkSummary& sum
     const char* attackerKey = playerVictim ? "attacker" : "attacker_player";
     HudDamageEvent damage{event.tick, 0, 0, 0, playerVictim};
     for (const auto& [key, value] : event.fields) {
+      if (key == "crit") {
+        damage.crit = (value == "1" || value == "true");
+        continue;
+      }
+      if (key == "minicrit") {
+        damage.minicrit = (value == "1" || value == "true");
+        continue;
+      }
       auto* field = key == victimKey ? &damage.victim : key == attackerKey ? &damage.attacker
         : key == "damageamount" ? &damage.amount : nullptr;
       if (!field) continue;
@@ -2565,6 +2573,18 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
       label.colour[2] = 0.42f;
       label.colour[3] = alpha * alpha * (3.0f - 2.0f * alpha);
       label.offsetY = -16.0f - age * 28.0f - 19.0f * static_cast<float>(column);
+      if (renderer.settings().critHitText && (event.crit || event.minicrit)) {
+        auto& critLabel = sceneText.emplace_back();
+        critLabel.origin = anchor->origin;
+        critLabel.entity = anchor->entity;
+        critLabel.attackerEntity = attackerEntity;
+        critLabel.text = event.crit ? "CRITICAL HIT!" : "MINI-CRIT!";
+        critLabel.colour[0] = event.crit ? 1.0f : 1.0f;
+        critLabel.colour[1] = event.crit ? 0.22f : 0.85f;
+        critLabel.colour[2] = event.crit ? 0.22f : 0.22f;
+        critLabel.colour[3] = label.colour[3];
+        critLabel.offsetY = label.offsetY - 16.0f;
+      }
     }
   }
   renderer.setSceneText(std::move(sceneText));

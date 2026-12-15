@@ -523,7 +523,7 @@ class DemoTickAuditCapture {
   std::vector<std::vector<DemoTickSpan>*> playerSpanPtrs_;
   std::vector<std::int32_t> motionTouched_;
   std::vector<std::uint8_t> classMaskCache_;
-  DemoFxCensusProp* fxPropCache_[3][8] = {};
+  DemoFxCensusProp* fxPropCache_[4][8] = {};
   std::map<std::int32_t, DemoViewModelCensusEntity> viewModelCensus_;
   DemoTickAuditThresholds thresholds_;
   std::vector<DemoTickAuditPacketRow> packets_;

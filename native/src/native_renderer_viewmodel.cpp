@@ -834,6 +834,8 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   // P4 (2026-11-22): the first-person uber / crit glow; 0 strength is identity.
   constants.effectOverlay = XMFLOAT4(viewModelState_.effectOverlay[0], viewModelState_.effectOverlay[1],
     viewModelState_.effectOverlay[2], viewModelState_.effectOverlay[3]);
+  constants.effectOverlayParams = XMFLOAT4(viewModelState_.effectOverlayParams[0], viewModelState_.effectOverlayParams[1],
+    viewModelState_.effectOverlayParams[2], viewModelState_.effectOverlayParams[3]);
   XMStoreFloat4x4(reinterpret_cast<XMFLOAT4X4*>(viewModelMvp_.data()), mvp);
   // The three per-range counters are reset here, at the top of the pass, so a
   // frame that draws nothing cannot inherit the previous frame's counts. The
@@ -1265,6 +1267,9 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     weaponConstants.effectOverlay = XMFLOAT4(viewModelWeaponState_.effectOverlay[0],
       viewModelWeaponState_.effectOverlay[1], viewModelWeaponState_.effectOverlay[2],
       viewModelWeaponState_.effectOverlay[3]);
+    weaponConstants.effectOverlayParams = XMFLOAT4(viewModelWeaponState_.effectOverlayParams[0],
+      viewModelWeaponState_.effectOverlayParams[1], viewModelWeaponState_.effectOverlayParams[2],
+      viewModelWeaponState_.effectOverlayParams[3]);
     const auto weaponTexture = viewModelMaterialTextures_.find(viewModelWeaponState_.materialKey);
     const bool hasWeaponTexture = weaponTexture != viewModelMaterialTextures_.end();
     auto* weaponBuffer = viewModelWeaponVertexBuffer_.Get();

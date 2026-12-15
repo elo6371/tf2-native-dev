@@ -144,6 +144,18 @@ bool Renderer::createTarget(UINT width, UINT height) {
   if (!target_ && FAILED(device_->CreateRenderTargetView(backBuffer.Get(), nullptr, target_.GetAddressOf()))) return false;
   if (FAILED(device_->CreateTexture2D(&depthDescription, nullptr, depthTexture_.GetAddressOf()))) return false;
   if (FAILED(device_->CreateDepthStencilView(depthTexture_.Get(), nullptr, depthStencilView_.GetAddressOf()))) return false;
+  if (depthDescription.SampleDesc.Count == 1) {
+    D3D11_TEXTURE2D_DESC copyDesc = depthDescription;
+    copyDesc.Format = DXGI_FORMAT_R24G8_TYPELESS;
+    copyDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    if (SUCCEEDED(device_->CreateTexture2D(&copyDesc, nullptr, depthCopyTexture_.GetAddressOf()))) {
+      D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
+      srvDesc.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
+      srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+      srvDesc.Texture2D.MipLevels = 1;
+      device_->CreateShaderResourceView(depthCopyTexture_.Get(), &srvDesc, depthCopySrv_.GetAddressOf());
+    }
+  }
   width_ = width;
   height_ = height;
   lastError_ = S_OK;
@@ -151,6 +163,8 @@ bool Renderer::createTarget(UINT width, UINT height) {
 }
 
 void Renderer::releaseTarget() {
+  depthCopySrv_.Reset();
+  depthCopyTexture_.Reset();
   depthStencilView_.Reset();
   depthTexture_.Reset();
   target_.Reset();
@@ -1110,6 +1124,7 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
       gpu.padding[0] = instance.boneCount;
       ++entityModelSkinnedInstanceCount_;
     }
+    gpu.padding[1] = (instance.effectKind & 0xFu) << 24u;
     buckets[inserted.first->second].items.push_back(gpu);
     ++accepted;
     if (instance.mapStaticProp) ++staticAccepted;
@@ -1187,7 +1202,7 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
       }
       packed.insert(packed.end(), bucket.items.begin(), bucket.items.end());
       for (std::size_t item = range.instanceStart; item < packed.size(); ++item) {
-        packed[item].padding[1] = materialFlags;
+        packed[item].padding[1] = (packed[item].padding[1] & 0xFF000000u) | (materialFlags & 0xFFFFu);
       }
       entityModelDrawRanges_.push_back(range);
       if (range.textureView) {

@@ -107,6 +107,7 @@ constexpr std::uint8_t kAuditClassMedigun = 1u << 3;
 constexpr std::uint8_t kAuditClassFlameThrower = 1u << 4;
 constexpr std::uint8_t kAuditClassGrenadeLauncher = 1u << 5;
 constexpr std::uint8_t kAuditClassPlayerExact = 1u << 6;
+constexpr std::uint8_t kAuditClassProjectile = 1u << 7;
 
 const char* classNameForClassIdFast(const DemoNetworkSummary& summary, std::int32_t classId) {
   if (classId < 0) return nullptr;
@@ -139,6 +140,12 @@ std::uint8_t DemoTickAuditCapture::resolveClassMask(const DemoNetworkSummary& su
   if (std::strcmp(className, "CWeaponMedigun") == 0) mask |= kAuditClassMedigun;
   else if (std::strcmp(className, "CTFFlameThrower") == 0) mask |= kAuditClassFlameThrower;
   if (std::strstr(className, "GrenadeLauncher") != nullptr) mask |= kAuditClassGrenadeLauncher;
+  if (std::strncmp(className, "CTFProjectile_", 14) == 0
+      || std::strcmp(className, "CTFGrenadePipebombProjectile") == 0
+      || std::strcmp(className, "CTFBall_Ornament") == 0
+      || std::strcmp(className, "CTFStunBall") == 0) {
+    mask |= kAuditClassProjectile;
+  }
   cached = mask;
   return mask;
 }
@@ -295,7 +302,8 @@ void DemoTickAuditCapture::observeFxProperty(const DemoNetworkSummary& summary,
   const bool medigun = (classMask & kAuditClassMedigun) != 0;
   const bool flamethrower = (classMask & kAuditClassFlameThrower) != 0;
   const bool player = (classMask & kAuditClassPlayerExact) != 0;
-  if (!medigun && !flamethrower && !player) return;
+  const bool projectile = (classMask & kAuditClassProjectile) != 0;
+  if (!medigun && !flamethrower && !player && !projectile) return;
   if (propName[0] != 'm' && propName[0] != '_') return;
   if (player && std::strcmp(propName, "m_iTeamNum") == 0) {
     const std::int32_t teamVal = static_cast<std::int32_t>(
@@ -309,15 +317,22 @@ void DemoTickAuditCapture::observeFxProperty(const DemoNetworkSummary& summary,
     "m_iItemDefinitionIndex", "m_hOwnerEntity"};
   static const char* const kPlayerProps[] = {"m_nPlayerCond", "m_nPlayerCondEx", "m_nPlayerCondEx2",
     "m_nPlayerCondEx3", "m_nPlayerCondEx4", "_condition_bits"};
-  const char* const* list = medigun ? kMedigunProps : (flamethrower ? kFlameProps : kPlayerProps);
+  static const char* const kProjectileProps[] = {"m_bCritical", "m_iDeflected", "m_iType",
+    "m_iTeamNum", "m_hOwnerEntity", "m_hLauncher", "m_hOriginalLauncher"};
+  const char* const* list = medigun ? kMedigunProps
+    : (flamethrower ? kFlameProps
+      : (projectile ? kProjectileProps : kPlayerProps));
   const std::size_t count = medigun ? sizeof(kMedigunProps) / sizeof(kMedigunProps[0])
-    : (flamethrower ? sizeof(kFlameProps) / sizeof(kFlameProps[0]) : sizeof(kPlayerProps) / sizeof(kPlayerProps[0]));
+    : (flamethrower ? sizeof(kFlameProps) / sizeof(kFlameProps[0])
+      : (projectile ? sizeof(kProjectileProps) / sizeof(kProjectileProps[0])
+        : sizeof(kPlayerProps) / sizeof(kPlayerProps[0])));
   std::size_t which = count;
   for (std::size_t i = 0; i < count; ++i) {
     if (std::strcmp(propName, list[i]) == 0) { which = i; break; }
   }
   if (which == count) return;
-  const std::size_t cacheRow = medigun ? 1u : (flamethrower ? 2u : 0u);
+  const std::size_t cacheRow = medigun ? 1u
+    : (flamethrower ? 2u : (projectile ? 3u : 0u));
   DemoFxCensusProp* cachedProp = fxPropCache_[cacheRow][which];
   if (cachedProp == nullptr) {
     const char* className = classNameForClassId(summary, classId);

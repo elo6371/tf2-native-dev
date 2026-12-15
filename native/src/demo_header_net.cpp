@@ -346,7 +346,7 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
           } else if (name == "m_flSimulationTime") {
             mask |= kPropWatchAuditSimTime | kPropWatchAuditCore;
           } else if (name == "m_nChargeResistType" || name == "m_iWeaponState"
-              || name == "m_bCritFire") {
+              || name == "m_bCritFire" || name == "m_iType") {
             mask |= kPropWatchAuditCore;
           } else if (name == "m_iCurrentTube" || name == "m_iGoalTube") {
             mask |= kPropWatchAuditExtra;
@@ -379,6 +379,8 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
             recordUnique(table.visCondProp, table.visAmbiguous, idx);
           } else if (name == "m_bDucked") {
             mask |= kPropWatchPlayerStance;
+          } else if (name == "m_iDeflected") {
+            mask |= kPropWatchAuditCore;
           }
           break;
         case 'g':
@@ -406,6 +408,7 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
           break;
         case 'l':
           if (name == "m_flChargeLevel") mask |= kPropWatchAuditCore;
+          else if (name == "m_bCritical") mask |= kPropWatchAuditCore;
           break;
         case ']':
           if (name == "m_vecViewOffset[2]") mask |= kPropWatchPlayerStance;

@@ -48,6 +48,8 @@ struct HudDamageEvent {
   std::int32_t attacker;
   std::int32_t amount;
   bool playerVictim;
+  bool crit = false;
+  bool minicrit = false;
 };
 
 std::vector<HudDamageEvent> hudCollectDamageEvents(const DemoNetworkSummary& summary);
