@@ -1341,7 +1341,8 @@ struct DemoNetworkSummary {
   // ProjectileTrackSample::generation for why an index alone is not an identity.
   std::vector<std::uint32_t> projectileTrackSlotGeneration;
   std::size_t projectileTrackSeriesStarted = 0;
-  // One byte per server class: 1 when the class name is on the tracked list.
+  // T6.7: 10-bit entity serial per slot (0xffff = unset) to detect slot reuse on EnterPVS.
+  std::vector<std::uint16_t> entitySerialByIndex;
   // Built on first use and reused for the whole recording. See the note in
   // appendProjectileTrackSamples -- resolving the class name per entity per packet
   // was 727k string comparisons per packet.

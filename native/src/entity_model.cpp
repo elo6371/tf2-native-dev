@@ -1323,7 +1323,59 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
       instance.diagnostic += "; world pass skips viewmodel";
     }
     if (request.entityIndex < statesByIndex.size()) {
-      instance.transform = transformOf(request.entityIndex);
+      const auto& liveState = statesByIndex[request.entityIndex];
+      if (liveState.classId < 0) {
+        instance.renderable = false;
+        instance.transform.diagnostic = "entity absent from snapshot";
+      } else {
+        instance.transform = transformOf(request.entityIndex);
+        bool hasEffects = false;
+        const auto effects = readIntSlot(liveState, "m_fEffects", hasEffects);
+        bool hasRenderMode = false;
+        const auto renderMode = readIntSlot(liveState, "m_nRenderMode", hasRenderMode);
+        if ((hasEffects && (effects & kEffectNoDraw) != 0)
+            || (hasRenderMode && renderMode == 10)) {
+          instance.renderable = false;
+          instance.transform.hasOrigin = false;
+          instance.transform.diagnostic = "entity hidden by EF_NODRAW or kRenderNone";
+        } else {
+          bool hasParent = false;
+          auto parent = readIntSlot(liveState, "moveparent", hasParent);
+          if (!hasParent) parent = readIntSlot(liveState, "m_hMoveParent", hasParent);
+          const auto parentBits = static_cast<std::uint32_t>(parent);
+          if (hasParent && parentBits != 0x1fffffu && parentBits != UINT32_MAX) {
+            std::array<float, 12> parentMatrix{};
+            std::string parentError;
+            if (!resolveEntityWorldMatrix(statesByIndex, request.entityIndex, parentMatrix, parentError)) {
+              instance.renderable = false;
+              instance.transform.hasOrigin = false;
+              instance.transform.diagnostic = parentError;
+            } else {
+              instance.transform.hasOrigin = true;
+              instance.transform.origin[0] = parentMatrix[3];
+              instance.transform.origin[1] = parentMatrix[7];
+              instance.transform.origin[2] = parentMatrix[11];
+              constexpr float kRadToDeg = 57.2957795f;
+              const float sinPitch = std::clamp(-parentMatrix[8], -1.0f, 1.0f);
+              const float pitch = std::asin(sinPitch);
+              const float cosPitch = std::cos(pitch);
+              float yaw = 0.0f;
+              float roll = 0.0f;
+              if (std::fabs(cosPitch) > 1e-4f) {
+                yaw = std::atan2(parentMatrix[4], parentMatrix[0]);
+                roll = std::atan2(parentMatrix[9], parentMatrix[10]);
+              } else {
+                yaw = std::atan2(-parentMatrix[1], parentMatrix[5]);
+                roll = 0.0f;
+              }
+              instance.transform.hasAngles = true;
+              instance.transform.angles[0] = pitch * kRadToDeg;
+              instance.transform.angles[1] = yaw * kRadToDeg;
+              instance.transform.angles[2] = roll * kRadToDeg;
+            }
+          }
+        }
+      }
     } else {
       instance.transform.diagnostic = "entity index outside snapshot";
     }
@@ -1508,11 +1560,13 @@ bool resolveEntityWorldMatrix(const std::vector<EntityState>& statesByIndex,
       if (currentIndex == requestedIndex) {
         error = "map model has no finite live transform"; return false;
       }
-      // DB-1 Class A / T6.4: An ancestor link with no m_vecOrigin is a pure
-      // rotation/identity parent unless its m_fEffects has EF_NODRAW (handled
-      // above) or the child explicitly requests fail-closed parent origin.
+      // DB-1 Class A / T6.7: An ancestor link with neither origin nor angles has
+      // not received a live world transform yet and must fail closed rather than
+      // dropping its child at (0,0,0). Pure-rotation ancestors (hasAngles=true)
+      // keep DB-1 Class A unit-origin rotation semantics.
       if (!pose.hasAngles) {
-        continue;
+        error = "map model parent has no finite live transform";
+        return false;
       }
       pose.origin[0] = 0.0f;
       pose.origin[1] = 0.0f;

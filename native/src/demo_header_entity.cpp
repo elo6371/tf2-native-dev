@@ -2047,7 +2047,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       }
       clearEntityTransformSlot(summary, lastEntity);
       if (summary.tickAuditCapture) summary.tickAuditCapture->resetMotionEntity(lastEntity);
-      if (lastEntity >= 0 && static_cast<std::size_t>(lastEntity) < summary.entityClassByIndex.size() && summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)] >= 0) { summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)] = -1; if (static_cast<std::size_t>(lastEntity) < summary.entityStates.size()) summary.entityStates[static_cast<std::size_t>(lastEntity)] = {}; if (summary.activeEntityCount > 0) --summary.activeEntityCount; syncActiveSlotMasks(summary, static_cast<std::uint16_t>(lastEntity), -1); invalidateSlotPropCache(summary, lastEntity); markCowSlotDirty(summary, lastEntity); recordPlayerTeamClassSample(summary, packetTick, static_cast<std::uint16_t>(lastEntity), -1, nullptr); }
+      if (lastEntity >= 0 && static_cast<std::size_t>(lastEntity) < summary.entityClassByIndex.size() && summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)] >= 0) { summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)] = -1; if (static_cast<std::size_t>(lastEntity) < summary.entitySerialByIndex.size()) summary.entitySerialByIndex[static_cast<std::size_t>(lastEntity)] = 0xffffu; if (static_cast<std::size_t>(lastEntity) < summary.entityStates.size()) summary.entityStates[static_cast<std::size_t>(lastEntity)] = {}; if (summary.activeEntityCount > 0) --summary.activeEntityCount; syncActiveSlotMasks(summary, static_cast<std::uint16_t>(lastEntity), -1); invalidateSlotPropCache(summary, lastEntity); markCowSlotDirty(summary, lastEntity); recordPlayerTeamClassSample(summary, packetTick, static_cast<std::uint16_t>(lastEntity), -1, nullptr); }
       // T53: the lifetime in this slot has ended. Advancing here as well as on
       // Enter means a slot that is deleted and later re-enters is separated even
       // if the server reuses the index without a fresh Enter being observable.
@@ -2079,7 +2079,23 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       if (lastEntity < 0 || lastEntity >= 2048 || classId >= summary.serverClassSchemas.size()) { ++summary.packetEntityDecodeFailures; entityUpdatesComplete = false; break; }
       if (summary.tickAuditCapture) summary.tickAuditCapture->resetMotionEntity(lastEntity);
       if (summary.entityClassByIndex.size() < 2048u) summary.entityClassByIndex.resize(2048u, -1);
+      if (summary.entitySerialByIndex.size() < 2048u) summary.entitySerialByIndex.resize(2048u, 0xffffu);
       if (summary.entityStates.size() < 2048u) summary.entityStates.resize(2048u);
+      {
+        const auto slotIdx = static_cast<std::size_t>(lastEntity);
+        const std::int32_t prevClass = summary.entityClassByIndex[slotIdx];
+        const std::uint16_t prevSerial = summary.entitySerialByIndex[slotIdx];
+        const bool slotReused = prevClass >= 0
+          && (prevClass != static_cast<std::int32_t>(classId)
+            || (prevSerial != 0xffffu && prevSerial != static_cast<std::uint16_t>(serial)));
+        if (slotReused) {
+          summary.entityStates[slotIdx] = {};
+          clearEntityTransformSlot(summary, lastEntity);
+          if (summary.entityDormantEnabled) clearEntityDormantSlot(summary, lastEntity);
+          invalidateSlotPropCache(summary, lastEntity);
+          markCowSlotDirty(summary, lastEntity);
+        }
+      }
       EntityState candidate;
       candidate.classId = static_cast<std::int32_t>(classId);
       const auto* table = tableForClass(summary, classId);
@@ -2194,6 +2210,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       auto& classSlot = summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)];
       if (classSlot < 0) ++summary.activeEntityCount;
       classSlot = static_cast<std::int32_t>(classId);
+      summary.entitySerialByIndex[static_cast<std::size_t>(lastEntity)] = static_cast<std::uint16_t>(serial);
       if (summary.entityDormantEnabled) markEntityDormantResident(summary, lastEntity);
       markEntityTransformResident(summary, lastEntity);
       // T53: an Enter begins a new entity lifetime in this slot, so the slot's
@@ -2259,6 +2276,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       if (!bits.read(11, removedEntity)) { ++summary.packetEntityDecodeFailures; entityUpdatesComplete = false; break; }
       if (removedEntity < summary.entityClassByIndex.size() && summary.entityClassByIndex[removedEntity] >= 0) {
         summary.entityClassByIndex[removedEntity] = -1;
+        if (removedEntity < summary.entitySerialByIndex.size()) summary.entitySerialByIndex[removedEntity] = 0xffffu;
         if (removedEntity < summary.entityStates.size()) summary.entityStates[removedEntity] = {};
         if (removedEntity < 2048u) {
           syncActiveSlotMasks(summary, static_cast<std::uint16_t>(removedEntity), -1);

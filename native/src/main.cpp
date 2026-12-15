@@ -1332,16 +1332,17 @@ bool composeDynamicBrushPose(const std::vector<tf2::native::EntityState>& states
     const std::size_t idx = chain[rev - 1];
     float origin[3] = {0.0f, 0.0f, 0.0f};
     const bool hasOrigin = tf2::native::readEntityTransformOrigin(states[idx], origin);
+    float angles[3] = {0.0f, 0.0f, 0.0f};
+    const bool hasAngles = readDynamicBrushAngles(states[idx], angles);
     if (hasOrigin) {
       anyOrigin = true;
     } else if (idx == entityIndex && !anyOrigin) {
       refusal = "no-origin"; return false;
+    } else if (idx != entityIndex && !hasAngles) {
+      refusal = "parent-no-transform"; return false;
     }
-    float angles[3] = {0.0f, 0.0f, 0.0f};
-    const bool hasAngles = readDynamicBrushAngles(states[idx], angles);
     if (!hasOrigin && !hasAngles) continue;
     float local[12] = {1.0f, 0.0f, 0.0f, 0.0f,
-                       0.0f, 1.0f, 0.0f, 0.0f,
                        0.0f, 0.0f, 1.0f, 0.0f};
     if (hasAngles) dynamicBrushRotationRows(angles, local);
     local[3] = origin[0]; local[7] = origin[1]; local[11] = origin[2];
@@ -19109,7 +19110,33 @@ bool outlineVertexExtent = false;
             } else if (!serverClassMatchesDynamicBrush(dynamic.className, *serverName)) {
               refused = "class-mismatch";
             } else if (!composeDynamicBrushPose(currentEntityStates, entityIndex, rows, poseRefusal)) {
-              refused = poseRefusal.c_str();
+              bool bspFallbackUsed = false;
+              if (poseRefusal == "no-origin") {
+                std::int32_t parent = 0;
+                bool hasParent = readIntSlot(state, "moveparent", parent);
+                if (!hasParent) hasParent = readIntSlot(state, "m_hMoveParent", parent);
+                const std::uint32_t parentBits = static_cast<std::uint32_t>(parent);
+                const bool noParent = !hasParent || parentBits == 0x1fffffu || parentBits == 0xffffffffu;
+                const bool hasDmodelOrig = std::fabs(dynamic.dmodelOrigin[0]) > 1e-4f
+                  || std::fabs(dynamic.dmodelOrigin[1]) > 1e-4f
+                  || std::fabs(dynamic.dmodelOrigin[2]) > 1e-4f;
+                if (noParent && (dynamic.hasEntityOrigin || hasDmodelOrig)) {
+                  const float* orig = dynamic.hasEntityOrigin ? dynamic.entityOrigin : dynamic.dmodelOrigin;
+                  if (dynamic.hasEntityAngles) {
+                    dynamicBrushRotationRows(dynamic.entityAngles, rows);
+                    angleValues[0] = dynamic.entityAngles[0];
+                    angleValues[1] = dynamic.entityAngles[1];
+                    angleValues[2] = dynamic.entityAngles[2];
+                  }
+                  rows[3] = orig[0];
+                  rows[7] = orig[1];
+                  rows[11] = orig[2];
+                  bspFallbackUsed = true;
+                }
+              }
+              if (!bspFallbackUsed) {
+                refused = poseRefusal.c_str();
+              }
             } else {
               (void)readDynamicBrushAngles(state, angleValues);
               effectsPresent = readIntSlot(state, "m_fEffects", effects);
@@ -20981,6 +21008,21 @@ bool outlineVertexExtent = false;
           // when a player dies or switches, while real CTFDroppedWeapon entities
           // stay visible. Gated on playerWeaponAttachEnabled so off-baseline
           // gates keep identical pixels.
+          if (static_cast<std::size_t>(instance.entityIndex) < currentEntityStates.size()) {
+            const auto& liveState =
+              currentEntityStates[static_cast<std::size_t>(instance.entityIndex)];
+            if (liveState.classId < 0) continue;
+            const auto* effProp = tf2::native::findPropertyCandidate(liveState, "m_fEffects");
+            if (effProp && effProp->type == tf2::native::SendPropType::Int
+                && (effProp->intValue & 0x20) != 0) {
+              continue;
+            }
+            const auto* rmProp = tf2::native::findPropertyCandidate(liveState, "m_nRenderMode");
+            if (rmProp && rmProp->type == tf2::native::SendPropType::Int
+                && rmProp->intValue == 10) {
+              continue;
+            }
+          }
           if ((playerWeaponAttachEnabled || interactivePlayback)
               && static_cast<std::size_t>(instance.entityIndex) < currentEntityStates.size()) {
             const auto& liveState =
