@@ -959,6 +959,12 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
         a.blend = triangle.aAlpha; b.blend = triangle.bAlpha; c.blend = triangle.cAlpha;
         const float modulate = modulatedMaterials.count(triangle.material) ? 1.0f : 0.0f;
         a.blendModulate = b.blendModulate = c.blendModulate = modulate;
+      } else {
+        // T6.6: when $basetexture2 is missing or disabled, force single-layer
+        // sentinel (-1) and disable modulate so the shader never samples an
+        // unpopulated blend atlas slot as black.
+        a.blend = b.blend = c.blend = -1.0f;
+        a.blendModulate = b.blendModulate = c.blendModulate = 0.0f;
       }
       // T12: counted off the *vertex*, not off the triangle. The first version of
       // this loop read `triangle.aAlpha` here, so a mutation that forced the

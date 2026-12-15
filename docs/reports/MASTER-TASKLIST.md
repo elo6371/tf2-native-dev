@@ -1138,5 +1138,9 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
   - 自测：`entity_model_probe --self-test` 与 `entity_interp_view_probe --self-test`（152 assertions）均通过；持锁 `verify-fast.sh` 通过（`VERIFY-FAST=PASS`，`assertions_ok=43`）。
 - [x] **`T6.5` 地图指示牌/墙面贴花 Z-Fighting 乱纹（已实现并过门禁）**：
   - `vmt_material.h/.cpp` / `native_renderer.h` / `main.cpp` / `native_renderer.cpp` / `native_renderer_world.cpp` / `native_renderer_frame.cpp`：补齐 VMT `$decal` 解析并透传至 `WorldTexture`；扩展 `WorldDrawBatch` 子批次为三档（`0=opaque`、`1=blended`、`2=decal`），同步更新 `setWorldVisDrawList` 与 `sky3dBatchForTriangle` 索引映射；创建贴花专用正向深度偏置光栅化状态（`DepthBias = -4`、`SlopeScaledDepthBias = -1.5f`、`DepthBiasClamp = -0.001f`）与禁写深度状态（`DepthWriteMask = ZERO`、`DepthFunc = LESS_EQUAL`），在不透明与混合世界几何之后独立绘制并恢复状态。
+- [x] **`T6.6` `cp_gullywash_final1` 位移地面发黑与材质混合硬切（已实现并过门禁）**：
+  - `bsp_map.cpp`：将 `dDispVert::alpha`（`0..255`）按 `alpha / 255.0f` 归一化至 `[0, 1]`（`cp_gullywash_final1` 实测不同权重数由 `4` 恢复至 `254`，消除位移三角对角线硬切）。
+  - `vmt_material.cpp` / `terrain_blend_probe.cpp`：在 `resolveNode()` 补齐 `Patch` VMT `"insert"` 块标量合并，并为 `terrain_blend_probe` 接入 `IncludeReader`。
+  - `native_renderer_world.cpp`：当 `WorldVertexTransition` 材质的 `$basetexture2` 未命中或禁用时强制将顶点 `blend` 置 `-1.0f` 并关闭 `blendModulate`，回退单层 `$basetexture` 避免采样空/黑图块。
 - **版本**：`VERSION.txt` 由 `0.1.2/102` 升为 `0.1.3/103`（v0.1.3 首版包标识）。
-- **验证证据**：持锁运行 `verify-fast.sh`（`VERIFY-FAST=PASS`，`assertions_ok=43`，`dynamic_brush_rotation=40 checks/0 fail`，`gate_registry=119`）、`d2d_shell_probe.exe --self-test`（`SELFTEST=PASS checks=872`）与 `tools/warn-check.sh`（`WARN-GATE=PASS new=0 fixed=0 same=0`，`tus=220`）。
+- **验证证据**：持锁运行 `verify-fast.sh`（`VERIFY-FAST=PASS`，`assertions_ok=43`，`dynamic_brush_rotation=40 checks/0 fail`，`gate_registry=119`）、`terrain_blend_probe.exe`（`--refusal-fixtures` 8/8 + 2 对照通过，`cp_gullywash_final1` `disp.distinctWeights=254`、`alphaPairingDetached=0`）、`d2d_shell_probe.exe --self-test`（`SELFTEST=PASS checks=872`）与 `tools/warn-check.sh`（`WARN-GATE=PASS new=0 fixed=0 same=0`）。

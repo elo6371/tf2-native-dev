@@ -1993,7 +1993,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
               if (!std::isfinite(vx) || !std::isfinite(vy) || !std::isfinite(vz) || !std::isfinite(dist) || std::fabs(dist) > 4096.0f) { finite = false; break; }
               grid[index] = {flat.x + vx * dist, flat.y + vy * dist, flat.z + vz * dist};
               if (std::isfinite(alpha)) {
-                gridAlpha[index] = std::clamp(alpha, 0.0f, 1.0f);
+                gridAlpha[index] = std::clamp(alpha / 255.0f, 0.0f, 1.0f);
               }
             }
           }
