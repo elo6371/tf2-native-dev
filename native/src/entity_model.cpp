@@ -1494,14 +1494,23 @@ bool resolveEntityWorldMatrix(const std::vector<EntityState>& statesByIndex,
   const std::size_t requestedIndex = chain[0];
   for (std::size_t rev = chainLen; rev > 0; --rev) {
     const std::size_t currentIndex = chain[rev - 1];
-    auto pose = EntityModelResolver::extractTransform(statesByIndex[currentIndex]);
+    const auto& currentState = statesByIndex[currentIndex];
+    if (currentIndex != requestedIndex) {
+      bool hasParentEffects = false;
+      const auto parentEffects = readIntSlot(currentState, "m_fEffects", hasParentEffects);
+      if (hasParentEffects && (parentEffects & kEffectNoDraw) != 0) {
+        error = "map model parent is hidden by EF_NODRAW";
+        return false;
+      }
+    }
+    auto pose = EntityModelResolver::extractTransform(currentState);
     if (!pose.hasOrigin) {
       if (currentIndex == requestedIndex) {
         error = "map model has no finite live transform"; return false;
       }
-      // T1.3: An ancestor link without m_vecOrigin (implied zero local offset
-      // or a pure-rotation parent) must NOT wipe the accumulated parent matrix
-      // above it; if it has no angles either, keep the matrix as-is.
+      // DB-1 Class A / T6.4: An ancestor link with no m_vecOrigin is a pure
+      // rotation/identity parent unless its m_fEffects has EF_NODRAW (handled
+      // above) or the child explicitly requests fail-closed parent origin.
       if (!pose.hasAngles) {
         continue;
       }
@@ -1514,6 +1523,10 @@ bool resolveEntityWorldMatrix(const std::vector<EntityState>& statesByIndex,
           pose.hasAngles, world, rows, true)) {
       error = "map model has no finite live transform"; return false;
     }
+    // T6.4/0.1: buildEntityModelInstanceRows already applies the renderer's
+    // single +0.1 Z bias to each frame's rows; undo it per frame so composing
+    // several local frames neither stacks the bias nor leaves a moving offset
+    // that a rotating parent would turn into lateral error.
     rows.positionRows[11] -= 0.1f;
     std::array<float, 12> composed{};
     for (int row = 0; row < 3; ++row) {

@@ -19857,8 +19857,9 @@ bool outlineVertexExtent = false;
                 && name != "CObjectTeleporter" && name != "CObjectSapper") continue;
           }
           mapNetworkEntities.insert(entity);
-          if (tf2::native::isEntityCulledOutOfPvs(g_recordingClassification, demoNetworkSummary,
-                entity, sceneTick, &sceneDormantByIndex, &currentEntityStates)) {
+          if (!tf2::native::entityDormantShouldDraw(sceneDormantByIndex, entity)
+              || tf2::native::isEntityCulledOutOfPvs(g_recordingClassification, demoNetworkSummary,
+                   entity, sceneTick, &sceneDormantByIndex, &currentEntityStates)) {
             ++mapNetworkHidden;
             continue;
           }
@@ -19887,6 +19888,27 @@ bool outlineVertexExtent = false;
               : readMapInt(state, "moveparent", readMapInt(state, "m_hMoveParent", -1));
             if (handle <= 0 || (handle & 0x7ff) == 0x7ff || (handle & 0x7ff) == static_cast<std::int64_t>(entity)) continue;
             sapperParents.emplace(entity, static_cast<std::size_t>(handle & 0x7ff));
+          }
+          bool parentDormant = false;
+          {
+            std::size_t walk = entity;
+            for (std::size_t depth = 0; depth < 32; ++depth) {
+              const auto& st = currentEntityStates[walk];
+              const auto pHandle = readMapInt(st, "moveparent", readMapInt(st, "m_hMoveParent", -1));
+              const auto pBits = static_cast<std::uint32_t>(pHandle);
+              if (pHandle < 0 || pBits == 0x1fffffu || pBits == UINT32_MAX) break;
+              const std::size_t pIdx = static_cast<std::size_t>(pBits & 0x7ffu);
+              if (pIdx >= currentEntityStates.size()) break;
+              if (!tf2::native::entityDormantShouldDraw(sceneDormantByIndex, pIdx)) {
+                parentDormant = true;
+                break;
+              }
+              walk = pIdx;
+            }
+          }
+          if (parentDormant) {
+            ++mapNetworkHidden;
+            continue;
           }
           if (!sapper && !tf2::native::resolveEntityWorldMatrix(currentEntityStates, entity, matrix, reason)) {
             ++mapNetworkPoseRefused;
