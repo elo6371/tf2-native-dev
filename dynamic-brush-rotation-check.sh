@@ -156,12 +156,14 @@ if ! source tools/tf2-toolchain.sh > "$OUT/toolchain.log" 2>&1; then
   exit 2
 fi
 echo "  toolchain: $(grep -m1 'status=OK' "$OUT/toolchain.log" || echo "see toolchain.log")"
-# cl.exe takes relative paths here: a leading slash reads as an option.
+# cl.exe takes relative paths here: a leading slash reads as an option. Git Bash
+# rewrites "/nologo" into "C:/Program Files/Git/nologo" unless path conversion is
+# disabled for this one command (same convention as the other *-check.sh scripts).
 EXE="$OUTABS/rotation-selftest.exe"
 rm -f "$EXE"
 (
   cd "$OUTABS" || exit 1
-  cl.exe /nologo /std:c++17 /EHsc /O2 /W4 /Fe:rotation-selftest.exe \
+  MSYS_NO_PATHCONV=1 cl.exe /nologo /std:c++17 /EHsc /O2 /W4 /Fe:rotation-selftest.exe \
       /Fo:rotation-selftest.obj generated_selftest.cpp
 ) > "$OUT/compile.log" 2>&1
 compile_rc=$?
