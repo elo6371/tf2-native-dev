@@ -68,6 +68,7 @@ constexpr std::int32_t kFxTeamBlue = 3;
 // this bit is set a sniper rifle restarts the attack gesture with the DEPLOYED
 // variant. The demo-visibility reader already uses the same index
 // (native/src/demo_header_entity.cpp:739 constexpr kZoomed = 1 << 1).
+constexpr std::uint32_t kFxCondAiming = 0;
 constexpr std::uint32_t kFxCondZoomed = 1;
 constexpr std::uint32_t kFxCondStealthed = 4;
 constexpr std::uint32_t kFxCondStealthedBlink = 9;

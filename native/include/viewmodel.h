@@ -146,6 +146,7 @@ struct ViewModelRequest {
   std::string alignmentReason;
   ModelMeshData mesh;
   std::vector<ModelBone> bones;
+  std::vector<ModelBodyPart> bodyParts;
   // Resource reachability reading retained for the original ViewModel and
   // weapon-body contracts. The runtime material table below is the product
   // draw-pass input; keeping these separate prevents a slot table from being

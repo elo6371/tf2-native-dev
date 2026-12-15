@@ -329,6 +329,7 @@ ViewModelRequest buildRequest(const AssetRoot& root, const std::string& path,
 
   fillResources(inspection, request.resources);
   request.bones = inspection.metadata.bones;
+  request.bodyParts = inspection.metadata.bodyParts;
   request.skinFamilies = inspection.metadata.skinFamilies;
   request.sequenceLabels.reserve(inspection.metadata.sequences.size());
   for (const auto& sequence : inspection.metadata.sequences) request.sequenceLabels.push_back(sequence.label);

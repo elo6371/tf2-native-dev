@@ -85,7 +85,7 @@ ViewModelDrawState buildViewModelDrawState(const tf2::native::ViewModelRequest& 
 }
 
 std::vector<ViewModelDrawRange> viewModelDrawRangesFor(const tf2::native::ViewModelRequest& request,
-    bool flatColor, std::int32_t slotOverride) {
+    bool flatColor, std::int32_t slotOverride, std::uint32_t body) {
   std::vector<tf2::native::ViewModelDrawRange> ranges;
   if (!request.resources.meshReady || request.mesh.vertices.size() < 3) return ranges;
   // T6.2: resolve one binding per skin family the model declares, not just the
@@ -111,6 +111,15 @@ std::vector<ViewModelDrawRange> viewModelDrawRangesFor(const tf2::native::ViewMo
     return variant;
   };
   for (const auto& source : request.mesh.ranges) {
+    if (source.bodyPart < request.bodyParts.size()) {
+      const auto& bodyPart = request.bodyParts[source.bodyPart];
+      if (bodyPart.modelCount > 0 && bodyPart.base > 0) {
+        const std::uint32_t activeSubmodel =
+          (body / static_cast<std::uint32_t>(bodyPart.base))
+          % static_cast<std::uint32_t>(bodyPart.modelCount);
+        if (source.model != activeSubmodel) continue;
+      }
+    }
     tf2::native::ViewModelDrawRange range;
     range.firstVertex = source.firstVertex;
     range.vertexCount = source.vertexCount;

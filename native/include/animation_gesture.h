@@ -252,7 +252,7 @@ struct GestureContext {
   // flag on the wire and the demos put the zoom state on TF_COND_ZOOMED instead
   // (native/src/demo_header_entity.cpp:739), so the condition bit is the
   // reading used here -- documented, not assumed identical to Source's flag.
-  bool deployed() const { return sniperRifle && zoomed; }
+  bool deployed() const { return (sniperRifle && zoomed) || minigun; }
 };
 
 enum class GestureRoute : int {
@@ -366,7 +366,8 @@ inline GestureIntent gestureIntentForEvent(std::int32_t event,
     intent.activity = GestureActivity::AttackPrimary;
     intent.stance = stance;
     intent.rule = context.sniperRifle && context.zoomed
-      ? "tf-primary-sniper-deployed" : "attack-primary";
+      ? "tf-primary-sniper-deployed"
+      : (context.minigun ? "tf-primary-minigun-deployed" : "attack-primary");
     return intent;
   case kAnimEventAttackSecondary:
     intent.route = GestureRoute::Slot;

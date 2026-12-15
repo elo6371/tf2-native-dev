@@ -1117,3 +1117,20 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
   - 本阶段先完成基线剖面采集（`TF2_SCAN_PROFILE=1`）：`cp_process_f12` POV（273,446 包）冷启 `scanMs=23,052.9 ms`（`enter=10,662.7 ms`、`appendHist=6,927.3 ms`、`preserve=2,222.9 ms`）、`firstFrame=27,415.4 ms`；`pl_upward_f12` STV（40,391 包）`scanMs=2,677.7 ms`、`firstFrame=7,194.2 ms`。按所有者指令先停机打包，后续优先实施 `T2.1–T2.6`（`EntityPropertyValue`/CoW 热路径优化、两阶段渐进加载与 DXBC 着色器缓存）。
 - [ ] **任务三（P1，`T3.2–T3.4` Engineer 建筑细节补全，待继续）**：
   - `CObject*` 实体白名单与基础渲染已通，待补全 `m_bBuilding`/`m_flPercentageConstructed`、升级序列切换插值重置、`SND_STOP` 按位检测与实时空间坐标跟踪，及 `object_destroyed` 确定性 3D 碎片模拟。
+
+### 2026-12-15 v0.1.3 P0 急修批量落地（`task/merge-all`）
+
+- [x] **`T6.1 / T6.2 / T6.16 / T6.17`（已合入 `bacec2ce`、`9763aee4`）**：
+  - `T6.1`：STV 录像禁用客户端 POV PVS 剔除语义，消除全员误标 `[视野外]`。
+  - `T6.2`：第一人称 `CTFViewModel` 接入 `m_nSkin` 与队伍皮肤族解析（BLU 工具箱/机械手/手臂皮肤同步）。
+  - `T6.16 / T6.17`：工作区自由视角 FPS 鼠标锁定（按住 `Alt` 释放指针）与播放状态恢复修复。
+- [x] **`T6.8` 小地图标题安全栏与非方形世界投影对齐（已实现并自测通过）**：
+  - `map_audit.cpp` / `map_overview.cpp`：自动底图纹理按世界宽高比输出；居中大地图模式（`centered == true`）顶部预留 `22px` 标题安全栏（绘制当前地图名并下移 `panel.mapY`、等量缩减 `panel.mapSide`），保留非居中 `250x250` 模式几何布局；玩家图标按 `textureX/Y/W/H` 投影裁剪并与 `LEGACY MAP` 角标对齐。
+  - `d2d_shell_probe.cpp`：新增 `checkMinimapProjection()` 纳入 `--self-test`，验证 `1024x512` 非方形世界边界下 `2:1` 宽高比保持、越界标点裁剪、合法玩家标点均落于 `[textureX, textureX + textureW] × [textureY, textureY + textureH]` 且顶部标题不越界。
+- [x] **`T6.13` Demoman 榴弹/粘弹发射器第三人称换弹动作（已实现并过门禁）**：
+  - `main.cpp`：修正 `models/player/demo.mdl` 槽位与序列绑定，`CTFGrenadeLauncher` / `CTFCannon` 路由至 `secondary` 槽（`SECONDARY_reload` / `SECONDARY_reload_loop` / `a_SECONDARY_reload_end` 及蹲姿/游泳变体），`CTFPipebombLauncher` 路由至 `primary` 槽（`PRIMARY_reload` / `a_PRIMARY_reload_loop` / `a_PRIMARY_reload_end` 及蹲姿/游泳变体）；接入武器实体 `m_iReloadMode`（`1`/`2`/`3`）、`m_bInReload` 与 `m_iClip1` 增量兜底驱动循环换弹手势。
+- [x] **`T6.15` Heavy 机枪预热（Spin-up / Deployed）与第三人称枪管旋转（已实现并过门禁）**：
+  - `gameplay_effects.h` / `animation_gesture.h` / `main.cpp`：新增 `kFxCondAiming = 0`，将 `GestureContext::deployed()` 扩展至 `CTFMinigun`；为 `models/player/heavy.mdl` 绑定 `stand_deployed_PRIMARY` / `PRIMARY_deployed_movement` / `crouch_deployed_PRIMARY` / `PRIMARY_swim_deployed_movement` 与瞄准矩阵 `PRIMARY_aimmatrix_deployed` / `_crouch` / `_swim_deployed`；接入 `spoolup` / `spooldown` 手势与第三人称机枪 `barrel` 骨骼角速度旋转。
+- [x] **`T6.3` Engineer / Gunslinger 第一人称 Bonemerge、断手与切模型保护（已实现并过门禁）**：
+  - `model_loader.h/.cpp` / `viewmodel.h/.cpp` / `main_viewmodel.h/.cpp` / `main.cpp`：在 `ModelMeshData::Range` 保留 `(bodyPart, model)` 并传递 `bodyParts`，按 `m_nBody` 过滤隐藏子模型 range；检测 `CTFRobotArm` / `itemDefIndex == 142` / `gunslinger` 时将 `c_engineer_arms.mdl` 的 `rightarm` bodygroup 置 `1` 隐藏手套；放开第一人称 `c_model` 同名骨骼合并；监听 `CTFViewModel::m_nModelIndex` 与路径切换，切换首帧或 `sequence >= numlocalseq` 时重置 `cycle = 0` 并回退 `draw`/`idle` 序列。
+- **验证证据**：持锁运行 `verify-fast.sh`（`VERIFY-FAST=PASS`，`assertions_ok=43`，`dynamic_brush_rotation=40 checks/0 fail`，`gate_registry=119`）、`d2d_shell_probe.exe --self-test`（`SELFTEST=PASS checks=872`）与 `tools/warn-check.sh`（`rc=0`，`/W4 /permissive-` 零新警告）。

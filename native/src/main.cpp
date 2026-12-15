@@ -9662,6 +9662,14 @@ bool outlineVertexExtent = false;
     std::int32_t gestureEventCursor = 0;
     std::int32_t gestureLastTick = 0;
     bool gestureHasLastTick = false;
+    std::int32_t reloadSyncWeapon = -1;
+    std::int32_t reloadSyncMode = 0;
+    bool reloadSyncInReload = false;
+    std::int32_t reloadSyncClip = -1;
+    bool minigunWasSpunUp = false;
+    float minigunBarrelAngleRad = 0.0f;
+    float minigunBarrelSpeedRadPerSec = 0.0f;
+    std::int32_t minigunLastTick = -1;
   };
   std::unordered_map<std::int32_t, PlayerAnimationRuntime> playerAnimationRuntimes;
   std::unordered_map<std::uint16_t, std::vector<const tf2::native::PlayerAnimEventSample*>>
@@ -13801,10 +13809,10 @@ bool outlineVertexExtent = false;
   // `--viewmodel-flat-color` empties the key on purpose: it is the control the
   // pixel claim is measured against, and it is the same state a slot that failed
   // to resolve reaches, so the control and the fallback cannot diverge.
+  std::uint32_t viewModelMeshBufferBody = 0u;
   const auto ensureViewModelMesh = [&](const std::string& path,
-      tf2::native::ViewModelRequest& request) {
-    if (!path.empty() && viewModelMeshBufferPath == path) return true;
-    // The injection, before anything reads the table: it has to land where the
+      tf2::native::ViewModelRequest& request, std::uint32_t body = 0u) {
+    if (!path.empty() && viewModelMeshBufferPath == path && viewModelMeshBufferBody == body) return true;
     // resolver's own verdict would land -- the status, the cleared pixel flag,
     // and the cleared texture path -- or the fallback would be reached by a
     // different route than a genuine failure takes, and the two would stop being
@@ -13858,8 +13866,7 @@ bool outlineVertexExtent = false;
         ? (request.materials.drawnSlotReason.empty() ? "-" : request.materials.drawnSlotReason.c_str())
         : summary.firstFailure.c_str());
     const auto ranges = viewModelDrawRangesFor(request, viewModelFlatColor,
-      viewModelMaterialSlotOverride);
-    // ---- T2 (2026-10-14): the advanced materials ---------------------------
+      viewModelMaterialSlotOverride, body);
     // Read for the slot the picture actually uses, re-parsed from the VMT the
     // slot resolved. The readers are pure and shared with the probe, so a
     // reading about this material and a fixture's reading about the same text
@@ -14025,7 +14032,7 @@ bool outlineVertexExtent = false;
     }
     const bool uploaded = renderer.uploadViewModelMesh(request.mesh.vertices, ranges);
     viewModelMeshBufferPath = uploaded ? path : std::string();
-    // Per-range readings, not just the first one. `firstRange` answers "did the
+    viewModelMeshBufferBody = uploaded ? body : 0u;
     // first range bind a texture"; on a model with three ranges that is silent
     // about the other two, and the whole point of T13 is that the arms model has
     // more than one. The three lists are comma-separated in range order so a
@@ -14153,6 +14160,8 @@ bool outlineVertexExtent = false;
     tf2::native::WeaponSwitchState state;
     const tf2::native::AnimationBinding* lastBinding = nullptr;
     std::string lastArmsPath;
+    std::int32_t lastObservedModelIndex = -1;
+    std::string lastObservedModelPath;
     std::uint32_t lastViewEntity = 0;
     bool hasLastViewEntity = false;
     tf2::native::WeaponSwitchPhase lastPhase = tf2::native::WeaponSwitchPhase::None;
@@ -16016,6 +16025,7 @@ bool outlineVertexExtent = false;
     // reset frees the buffer, and the scene update re-uploads whichever model it
     // then decides to draw.
     viewModelMeshBufferPath.clear();
+    viewModelMeshBufferBody = 0u;
     viewModelOffhandPath.clear();
     viewModelOffhandUploaded = false;
     // The weapon body's slot is freed by the same reset and re-uploaded the same
@@ -21444,9 +21454,13 @@ bool outlineVertexExtent = false;
               }
               if (poseWeapon.weaponClassName == "CWeaponMedigun") weaponPoseFamily = "secondary";
               if (poseWeapon.weaponClassName == "CTFBat") weaponPoseFamily = "melee";
+              const bool demoGrenadeReload = instance.modelPath == "models/player/demo.mdl"
+                && (poseWeapon.weaponClassName == "CTFGrenadeLauncher"
+                  || poseWeapon.weaponClassName == "CTFCannon");
               const bool stickyReload = instance.modelPath == "models/player/demo.mdl"
                 && poseWeapon.weaponClassName == "CTFPipebombLauncher";
-              if (stickyReload) weaponPoseFamily = "secondary";
+              if (demoGrenadeReload) weaponPoseFamily = "secondary";
+              if (stickyReload) weaponPoseFamily = "primary";
               const bool scoutPistolReload = instance.modelPath == "models/player/scout.mdl"
                 && (poseWeapon.weaponClassName == "CTFPistol_Scout"
                   || poseWeapon.weaponClassName == "CTFPistol_ScoutSecondary");
@@ -21454,6 +21468,7 @@ bool outlineVertexExtent = false;
                 && poseWeapon.weaponClassName == "CTFRocketLauncher";
               PlayerSequenceChoice& choice = playerSequenceChoices[
                 instance.modelPath + weaponPoseFamily + (soldierRocketReload ? ":rocket" : "")
+                + (demoGrenadeReload ? ":grenade" : "")
                 + (stickyReload ? ":sticky" : "") + (scoutPistolReload ? ":pistol" : "")];
               if (!choice.resolved) {
                 choice.resolved = true;
@@ -21484,6 +21499,17 @@ bool outlineVertexExtent = false;
                     exact("swim_PRIMARY_DEPLOYED")};
                   choice.scopedAim = {exact("PRIMARY_aimmatrix_deployed"),
                     exact("PRIMARY_crouch_aimmatrix_deployed"), exact("PRIMARY_DEPLOYED_aimmatrix_swim")};
+                } else if (instance.modelPath == "models/player/heavy.mdl") {
+                  const auto exact = [&](const char* label) {
+                    return tf2::native::chooseExactPlayerSequence(
+                      binding->anims.sequences.size(), labelAt, frameCountAt, label, nullptr);
+                  };
+                  const std::int32_t crouchDeployed = exact("crouch_deployed_PRIMARY");
+                  choice.scopedBase = {exact("stand_deployed_PRIMARY"), exact("PRIMARY_deployed_movement"),
+                    crouchDeployed, crouchDeployed,
+                    exact("PRIMARY_swim_deployed_movement")};
+                  choice.scopedAim = {exact("PRIMARY_aimmatrix_deployed"),
+                    exact("PRIMARY_aimmatrix_deployed_crouch"), exact("PRIMARY_aimmatrix_swim_deployed")};
                 }
                 if (playerAirAnimationEnabled) {
                   choice.air = tf2::native::choosePlayerAirSequences(
@@ -21658,7 +21684,7 @@ bool outlineVertexExtent = false;
                     choice.reloadLoopCrouched = rocketReload("ReloadCrouch_PRIMARY_loop", choice.reloadLoopCrouchedLabel);
                     choice.reloadEndCrouched = rocketReload("ReloadCrouch_PRIMARY_end", choice.reloadEndCrouchedLabel);
                   }
-                  if (stickyReload || scoutPistolReload) {
+                  if (demoGrenadeReload || stickyReload || scoutPistolReload) {
                     const auto pickReload = [&](const char* wanted, std::string& selectedLabel) {
                       const auto sequence = tf2::native::chooseExactPlayerSequence(
                         binding->anims.sequences.size(), labelAt, frameCountAt, wanted, nullptr);
@@ -21680,16 +21706,28 @@ bool outlineVertexExtent = false;
                       choice.reloadLoopCrouchedLabel.clear();
                       choice.reloadEndLabel.clear();
                       choice.reloadEndCrouchedLabel.clear();
+                    } else if (demoGrenadeReload) {
+                      choice.reloadStart = pickReload("SECONDARY_reload", choice.reloadStartLabel);
+                      choice.reloadLoop = pickReload("SECONDARY_reload_loop", choice.reloadLoopLabel);
+                      choice.reloadEnd = pickReload("a_SECONDARY_reload_end", choice.reloadEndLabel);
+                      choice.reloadStartCrouched = pickReload("SECONDARY_crouch_reload", choice.reloadStartCrouchedLabel);
+                      choice.reloadLoopCrouched = pickReload("a_SECONDARY_crouch_reload_loop", choice.reloadLoopCrouchedLabel);
+                      choice.reloadEndCrouched = pickReload("a_SECONDARY_crouch_reload_end", choice.reloadEndCrouchedLabel);
+                      std::string swimLabel;
+                      choice.swimReloadStart = pickReload("SECONDARY_swim_reload", swimLabel);
+                      choice.swimReloadLoop = pickReload("a_SECONDARY_swim_reload_loop", swimLabel);
+                      choice.swimReloadEnd = pickReload("a_SECONDARY_swim_reload_end", swimLabel);
                     } else {
-                    choice.reloadStart = pickReload("SECONDARY_reload", choice.reloadStartLabel);
-                    choice.reloadLoop = pickReload("SECONDARY_reload_loop", choice.reloadLoopLabel);
-                    choice.reloadEnd = pickReload("a_SECONDARY_reload_end", choice.reloadEndLabel);
-                    choice.reloadStartCrouched = pickReload("SECONDARY_crouch_reload", choice.reloadStartCrouchedLabel);
-                    choice.reloadLoopCrouched = pickReload("SECONDARY_crouch_reload_loop", choice.reloadLoopCrouchedLabel);
-                    choice.reloadEndCrouched = pickReload("a_SECONDARY_crouch_reload_end", choice.reloadEndCrouchedLabel);
-                    std::string swimLabel;
-                    choice.swimReloadLoop = pickReload("SECONDARY_swim_reload_loop", swimLabel);
-                    choice.swimReloadEnd = pickReload("a_SECONDARY_swim_reload_end", swimLabel);
+                      choice.reloadStart = pickReload("PRIMARY_reload", choice.reloadStartLabel);
+                      choice.reloadLoop = pickReload("a_PRIMARY_reload_loop", choice.reloadLoopLabel);
+                      choice.reloadEnd = pickReload("a_PRIMARY_reload_end", choice.reloadEndLabel);
+                      choice.reloadStartCrouched = pickReload("PRIMARY_crouch_reload", choice.reloadStartCrouchedLabel);
+                      choice.reloadLoopCrouched = pickReload("a_PRIMARY_crouch_reload_loop", choice.reloadLoopCrouchedLabel);
+                      choice.reloadEndCrouched = pickReload("a_PRIMARY_crouch_reload_end", choice.reloadEndCrouchedLabel);
+                      std::string swimLabel;
+                      choice.swimReloadStart = pickReload("PRIMARY_swim_reload", swimLabel);
+                      choice.swimReloadLoop = pickReload("a_PRIMARY_swim_reload_loop", swimLabel);
+                      choice.swimReloadEnd = pickReload("a_PRIMARY_swim_reload_end", swimLabel);
                     }
                   }
                   // §19.2 (2026-12-08): the aimed ("deployed") attack pick. One
@@ -22456,14 +22494,32 @@ bool outlineVertexExtent = false;
                   }
                 }
               }
-              const auto* sniper = g_gameplayFxReadingValid
-                && instance.modelPath == "models/player/sniper.mdl"
+              const auto* fxPlayer = g_gameplayFxReadingValid
                 ? g_gameplayFxReading.player(instance.entityIndex) : nullptr;
-              const bool scoped = alive && sniper && sniper->hasCond
-                && (sniper->cond[0] & (1u << tf2::native::kFxCondZoomed)) != 0
+              std::int64_t minigunWeaponState = 0;
+              bool hasMinigunWeaponState = false;
+              if (poseWeapon.weaponClassName == "CTFMinigun" && poseWeapon.weaponEntityIndex >= 0
+                  && static_cast<std::size_t>(poseWeapon.weaponEntityIndex) < currentEntityStates.size()) {
+                const auto* wsProp = tf2::native::findPropertyCandidate(
+                  currentEntityStates[static_cast<std::size_t>(poseWeapon.weaponEntityIndex)], "m_iWeaponState");
+                if (wsProp && wsProp->type == tf2::native::SendPropType::Int) {
+                  minigunWeaponState = wsProp->intValue;
+                  hasMinigunWeaponState = true;
+                }
+              }
+              const bool sniperScoped = alive && fxPlayer && fxPlayer->hasCond
+                && instance.modelPath == "models/player/sniper.mdl"
+                && (fxPlayer->cond[0] & (1u << tf2::native::kFxCondZoomed)) != 0
                 && (poseWeapon.weaponClassName == "CTFSniperRifle"
                   || poseWeapon.weaponClassName == "CTFSniperRifleClassic"
                   || poseWeapon.weaponClassName == "CTFSniperRifleDecap");
+              const bool heavyMinigunAiming = alive
+                && instance.modelPath == "models/player/heavy.mdl"
+                && poseWeapon.weaponClassName == "CTFMinigun"
+                && ((fxPlayer && (fxPlayer->minigunWindup
+                      || (fxPlayer->hasCond && (fxPlayer->cond[0] & (1u << tf2::native::kFxCondAiming)) != 0)))
+                  || (hasMinigunWeaponState && minigunWeaponState >= 1 && minigunWeaponState <= 4));
+              const bool scoped = sniperScoped || heavyMinigunAiming;
               std::int32_t scopedAim = -1;
               bool scopedMovement = false;
               if (scoped) {
@@ -22484,10 +22540,11 @@ bool outlineVertexExtent = false;
                     chosenCycle = static_cast<float>(cycles - std::floor(cycles));
                   }
                   driveLayerApplied = true;
-                  driveLayerTag = "scoped";
+                  driveLayerTag = heavyMinigunAiming ? "deployed" : "scoped";
                 }
                 if (poseCheckTrace) {
-                  traceFmt("anim: sniper aim entity=%u tick=%d stance=%zu airborne=%d base=%s aim=%d",
+                  traceFmt("anim: %s aim entity=%u tick=%d stance=%zu airborne=%d base=%s aim=%d",
+                    heavyMinigunAiming ? "heavy" : "sniper",
                     static_cast<unsigned>(instance.entityIndex), resolvedSceneTick, stance,
                     airborne ? 1 : 0, chosenLabel.c_str(), scopedAim);
                 }
@@ -22719,16 +22776,24 @@ bool outlineVertexExtent = false;
                     {
                       const tf2::native::FxPlayer* gesturePlayer = g_gameplayFxReadingValid
                         ? g_gameplayFxReading.player(instance.entityIndex) : nullptr;
-                      gestureContext.minigun = gesturePlayer != nullptr
-                        && gesturePlayer->minigunWindup;
-                      gestureContext.zoomed = gesturePlayer != nullptr
-                        && gesturePlayer->hasCond
-                        && (gesturePlayer->cond[tf2::native::kFxCondZoomed / 32u]
-                            >> (tf2::native::kFxCondZoomed % 32u) & 1u) != 0u;
                       const auto gestureHeld = heldByPlayer.find(
                         static_cast<std::int32_t>(instance.entityIndex));
                       gestureWeaponClass = gestureHeld != heldByPlayer.end()
                         ? gestureHeld->second.lookup.weaponClassName : poseWeapon.weaponClassName;
+                      const bool isMinigunClass = gestureWeaponClass == "CTFMinigun";
+                      const bool minigunWindingUp = (gesturePlayer != nullptr && gesturePlayer->minigunWindup)
+                        || (isMinigunClass && hasMinigunWeaponState && minigunWeaponState == 1);
+                      const bool minigunSpunUp = minigunWindingUp
+                        || (isMinigunClass
+                          && ((hasMinigunWeaponState && minigunWeaponState >= 1 && minigunWeaponState <= 4)
+                            || (gesturePlayer != nullptr && gesturePlayer->hasCond
+                              && ((gesturePlayer->cond[tf2::native::kFxCondAiming / 32u]
+                                  >> (tf2::native::kFxCondAiming % 32u)) & 1u) != 0u)));
+                      gestureContext.minigun = minigunSpunUp;
+                      gestureContext.zoomed = gesturePlayer != nullptr
+                        && gesturePlayer->hasCond
+                        && (gesturePlayer->cond[tf2::native::kFxCondZoomed / 32u]
+                            >> (tf2::native::kFxCondZoomed % 32u) & 1u) != 0u;
                       gestureContext.sniperRifle = gestureWeaponClass == "CTFSniperRifle"
                         || gestureWeaponClass == "CTFSniperRifleClassic"
                         || gestureWeaponClass == "CTFSniperRifleDecap"
@@ -22817,22 +22882,49 @@ bool outlineVertexExtent = false;
                             [activity == tf2::native::GestureActivity::AttackPost ? 1 : 0];
                         }
                       } else if (activity == tf2::native::GestureActivity::AttackPre) {
-                        // T122: a needle pick carries no stance, so the family is
-                        // enforced on the label here. A windup of the other body
-                        // family is replaced by this stance's attack clip -- the
-                        // same clip the swing itself plays -- rather than layering
-                        // a standing windup over the ducked base pose.
-                        sequence = choice.attackPre;
-                        if (sequence >= 0
-                            && static_cast<std::size_t>(sequence)
-                              < binding->anims.sequences.size()
-                            && !tf2::native::sequenceLabelStanceMatches(
-                              binding->anims.sequences[
-                                static_cast<std::size_t>(sequence)].label,
-                              stanceCrouched)) {
-                          sequence = stanceCrouched && choice.attackPrimaryCrouched >= 0
-                            ? choice.attackPrimaryCrouched : choice.attackPrimary;
+                        if (gestureWeaponClass == "CTFMinigun"
+                            && instance.modelPath == "models/player/heavy.mdl") {
+                          const char* label = stance == tf2::native::GestureStance::Swim
+                            ? "attackSwim_PRIMARY_spoolup"
+                            : stanceCrouched
+                              ? "layer_attackCrouch_PRIMARY_spoolup"
+                              : "layer_attackStand_PRIMARY_spoolup";
+                          const auto& sequences = binding->anims.sequences;
+                          sequence = tf2::native::chooseExactPlayerSequence(sequences.size(),
+                            [&](std::size_t i) -> const std::string& { return sequences[i].label; },
+                            [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
+                            label, nullptr);
+                        } else {
+                          // T122: a needle pick carries no stance, so the family is
+                          // enforced on the label here. A windup of the other body
+                          // family is replaced by this stance's attack clip -- the
+                          // same clip the swing itself plays -- rather than layering
+                          // a standing windup over the ducked base pose.
+                          sequence = choice.attackPre;
+                          if (sequence >= 0
+                              && static_cast<std::size_t>(sequence)
+                                < binding->anims.sequences.size()
+                              && !tf2::native::sequenceLabelStanceMatches(
+                                binding->anims.sequences[
+                                  static_cast<std::size_t>(sequence)].label,
+                                stanceCrouched)) {
+                            sequence = stanceCrouched && choice.attackPrimaryCrouched >= 0
+                              ? choice.attackPrimaryCrouched : choice.attackPrimary;
+                          }
                         }
+                      } else if (activity == tf2::native::GestureActivity::AttackPost
+                          && gestureWeaponClass == "CTFMinigun"
+                          && instance.modelPath == "models/player/heavy.mdl") {
+                        const char* label = stance == tf2::native::GestureStance::Swim
+                          ? "attackSwim_PRIMARY_spooldown"
+                          : stanceCrouched
+                            ? "layer_attackCrouch_PRIMARY_spooldown"
+                            : "layer_attackStand_PRIMARY_spooldown";
+                        const auto& sequences = binding->anims.sequences;
+                        sequence = tf2::native::chooseExactPlayerSequence(sequences.size(),
+                          [&](std::size_t i) -> const std::string& { return sequences[i].label; },
+                          [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
+                          label, nullptr);
                       } else if (activity >= tf2::native::GestureActivity::FlinchChest
                           && activity <= tf2::native::GestureActivity::FlinchRightLeg) {
                         sequence = choice.flinch;
@@ -22990,11 +23082,72 @@ bool outlineVertexExtent = false;
                     // restarts the spoolup clip when its 16-frame cycle ends so
                     // the pose survives a windup longer than one clip. For every
                     // other body it is a no-op.
-                    if (gestureContext.minigun) {
+                    const bool isHeavyMinigun = gestureWeaponClass == "CTFMinigun"
+                      && instance.modelPath == "models/player/heavy.mdl";
+                    const bool isMinigunWindup = (g_gameplayFxReadingValid
+                      && g_gameplayFxReading.player(instance.entityIndex) != nullptr
+                      && g_gameplayFxReading.player(instance.entityIndex)->minigunWindup)
+                      || (isHeavyMinigun && hasMinigunWeaponState && minigunWeaponState == 1);
+                    if (isMinigunWindup) {
                       tf2::native::applyGestureWindup(runtime.gesture, resolvedSceneTick,
                         gestureContext,
                         gestureClipFor(tf2::native::GestureActivity::AttackPre,
                           gestureContext.stance()));
+                    } else if (isHeavyMinigun && runtime.minigunWasSpunUp && !gestureContext.minigun) {
+                      tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
+                        tf2::native::kAnimEventAttackPost, gestureContext,
+                        gestureClipFor(tf2::native::GestureActivity::AttackPost,
+                          gestureContext.stance()));
+                    }
+                    runtime.minigunWasSpunUp = isHeavyMinigun && gestureContext.minigun;
+                    // T6.13: synchronize networked weapon reload state when CTEPlayerAnimEvent
+                    // was missed or player entered PVS mid-reload.
+                    if (poseWeapon.weaponEntityIndex >= 0
+                        && static_cast<std::size_t>(poseWeapon.weaponEntityIndex) < currentEntityStates.size()) {
+                      const auto& weapState = currentEntityStates[static_cast<std::size_t>(poseWeapon.weaponEntityIndex)];
+                      std::int32_t reloadMode = 0;
+                      bool inReload = false;
+                      std::int32_t clip1 = -1;
+                      if (const auto* rmProp = tf2::native::findPropertyCandidate(weapState, "m_iReloadMode")) {
+                        if (rmProp->type == tf2::native::SendPropType::Int) reloadMode = static_cast<std::int32_t>(rmProp->intValue);
+                      }
+                      if (const auto* irProp = tf2::native::findPropertyCandidate(weapState, "m_bInReload")) {
+                        if (irProp->type == tf2::native::SendPropType::Int) inReload = irProp->intValue != 0;
+                      }
+                      if (const auto* clProp = tf2::native::findPropertyCandidate(weapState, "m_iClip1")) {
+                        if (clProp->type == tf2::native::SendPropType::Int) clip1 = static_cast<std::int32_t>(clProp->intValue);
+                      }
+                      if (poseWeapon.weaponEntityIndex != runtime.reloadSyncWeapon) {
+                        runtime.reloadSyncWeapon = poseWeapon.weaponEntityIndex;
+                        runtime.reloadSyncMode = 0;
+                        runtime.reloadSyncInReload = false;
+                        runtime.reloadSyncClip = clip1;
+                      }
+                      const bool slotActive = tf2::native::gestureSlotActive(
+                        runtime.gesture, tf2::native::GestureSlot::AttackAndReload, resolvedSceneTick);
+                      const auto currentAct = runtime.gesture.slots[
+                        static_cast<std::size_t>(tf2::native::GestureSlot::AttackAndReload)].activity;
+                      const bool inReloadAct = slotActive
+                        && (currentAct == tf2::native::GestureActivity::Reload
+                          || currentAct == tf2::native::GestureActivity::ReloadLoop
+                          || currentAct == tf2::native::GestureActivity::ReloadEnd);
+                      if (reloadMode == 1 && runtime.reloadSyncMode != 1 && !inReloadAct) {
+                        tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
+                          tf2::native::kAnimEventReload, gestureContext,
+                          gestureClipFor(tf2::native::GestureActivity::Reload, gestureContext.stance()));
+                      } else if ((reloadMode == 2 || inReload)
+                          && (!inReloadAct || (clip1 > runtime.reloadSyncClip && runtime.reloadSyncClip >= 0 && !slotActive))) {
+                        tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
+                          tf2::native::kAnimEventReloadLoop, gestureContext,
+                          gestureClipFor(tf2::native::GestureActivity::ReloadLoop, gestureContext.stance()));
+                      } else if (reloadMode == 3 && runtime.reloadSyncMode != 3 && currentAct != tf2::native::GestureActivity::ReloadEnd) {
+                        tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
+                          tf2::native::kAnimEventReloadEnd, gestureContext,
+                          gestureClipFor(tf2::native::GestureActivity::ReloadEnd, gestureContext.stance()));
+                      }
+                      runtime.reloadSyncMode = reloadMode;
+                      runtime.reloadSyncInReload = inReload;
+                      if (clip1 >= 0) runtime.reloadSyncClip = clip1;
                     }
                     runtime.gestureLastTick = resolvedSceneTick;
                     runtime.gestureHasLastTick = true;
@@ -23821,24 +23974,76 @@ bool outlineVertexExtent = false;
                     attachDraw.hasLocalMatrix = true;
                     std::copy(holdMatrix.begin(), holdMatrix.end(), attachDraw.localPositionRows);
                     [&] {
-                      if (held->second.lookup.weaponClassName != "CWeaponMedigun") return;
+                      const bool isMedigun = held->second.lookup.weaponClassName == "CWeaponMedigun";
+                      const bool isMinigun = held->second.lookup.weaponClassName == "CTFMinigun";
+                      if (!isMedigun && !isMinigun) return;
                       const auto weaponBones = entityWearableBindingsByCacheKey.find(
                         held->second.weaponCacheKey);
                       const auto ownerNames = entityBoneNamesByCacheKey.find(cacheKey);
                       if (weaponBones == entityWearableBindingsByCacheKey.end()
                           || ownerNames == entityBoneNamesByCacheKey.end()) return;
-                      // The Medigun root follows the left grip. Its other named
-                      // weapon bone follows the right hand independently.
+                      // The Medigun root follows the left grip; Minigun merges weapon_bone
+                      // and spins its barrel child bone by angular velocity while spun up.
                       const auto merge = tf2::native::buildWearableBoneMatrices(
                         weaponBones->second, ownerNames->second, sampled.boneModelMatrices);
                       if (!merge.ownerPoseAvailable || merge.bones == 0
                           || merge.mergedBones != merge.bones) return;
+                      auto matrices = merge.matrices;
+                      if (isMinigun) {
+                        std::size_t barrelBone = weaponBones->second.size();
+                        for (std::size_t b = 0; b < weaponBones->second.size(); ++b) {
+                          if (weaponBones->second[b].name == "barrel") {
+                            barrelBone = b;
+                            break;
+                          }
+                        }
+                        if (barrelBone < weaponBones->second.size()) {
+                          bool spunUp = false;
+                          if (g_gameplayFxReadingValid) {
+                            if (const auto* fxP = g_gameplayFxReading.player(instance.entityIndex)) {
+                              spunUp = fxP->minigunWindup
+                                || (fxP->hasCond && (fxP->cond[0] & (1u << tf2::native::kFxCondAiming)) != 0);
+                            }
+                          }
+                          const int wEnt = held->second.lookup.weaponEntityIndex;
+                          if (!spunUp && wEnt >= 0 && static_cast<std::size_t>(wEnt) < currentEntityStates.size()) {
+                            if (const auto* ws = tf2::native::findPropertyCandidate(
+                                  currentEntityStates[static_cast<std::size_t>(wEnt)], "m_iWeaponState")) {
+                              if (ws->type == tf2::native::SendPropType::Int && ws->intValue >= 1 && ws->intValue <= 4) {
+                                spunUp = true;
+                              }
+                            }
+                          }
+                          auto& animRt = playerAnimationRuntimes[instance.entityIndex];
+                          const float tRate = static_cast<float>((std::max)(1.0, g_playback.tickRate));
+                          const float dt = animRt.minigunLastTick >= 0 && resolvedSceneTick >= animRt.minigunLastTick
+                            ? std::clamp(static_cast<float>(resolvedSceneTick - animRt.minigunLastTick) / tRate, 0.0f, 0.25f)
+                            : 0.0f;
+                          animRt.minigunLastTick = resolvedSceneTick;
+                          constexpr float kMaxBarrelRadPerSec = 14.0f;
+                          if (spunUp) {
+                            animRt.minigunBarrelSpeedRadPerSec = (std::min)(
+                              kMaxBarrelRadPerSec, animRt.minigunBarrelSpeedRadPerSec + 20.0f * dt);
+                          } else {
+                            animRt.minigunBarrelSpeedRadPerSec = (std::max)(
+                              0.0f, animRt.minigunBarrelSpeedRadPerSec - 24.0f * dt);
+                          }
+                          animRt.minigunBarrelAngleRad += animRt.minigunBarrelSpeedRadPerSec * dt;
+                          if (animRt.minigunBarrelAngleRad > 62.831853f) {
+                            animRt.minigunBarrelAngleRad = std::fmod(animRt.minigunBarrelAngleRad, 6.2831853f);
+                          }
+                          tf2::native::GrenadeBarrelApplyReport barrelReport;
+                          tf2::native::applyGrenadeBarrelRotation(
+                            matrices, weaponBones->second, barrelBone,
+                            animRt.minigunBarrelAngleRad, barrelReport);
+                        }
+                      }
                       attachDraw.hasLocalMatrix = false;
                       attachDraw.skinningEnabled = true;
                       attachDraw.boneOffset = static_cast<std::uint32_t>(entityBoneMatrices.size());
-                      attachDraw.boneCount = static_cast<std::uint32_t>(merge.matrices.size());
+                      attachDraw.boneCount = static_cast<std::uint32_t>(matrices.size());
                       entityBoneMatrices.insert(entityBoneMatrices.end(),
-                        merge.matrices.begin(), merge.matrices.end());
+                        matrices.begin(), matrices.end());
                     }();
                     // T108/A1b: the hold matrix is a BONE frame composed with the
                     // body's own pose, so it lives in the same model space the
@@ -25121,6 +25326,20 @@ bool outlineVertexExtent = false;
           weaponSwitch.lastBinding = switchBinding;
           weaponSwitch.lastArmsPath = animationInput.entityModelPath;
         }
+        // T6.3: protect against model switches (CTFViewModel::m_nModelIndex or
+        // entityModelPath change): reset cycle=0 on the switch frame, clamp/fallback
+        // out-of-range sequences to a valid draw/idle clip, and never blend across
+        // different viewmodel skeletons.
+        const bool viewModelChanged =
+          (animationInput.hasModelIndex && animationInput.modelIndex != weaponSwitch.lastObservedModelIndex)
+          || animationInput.entityModelPath != weaponSwitch.lastObservedModelPath;
+        if (viewModelChanged) {
+          weaponSwitch.lastObservedModelIndex = animationInput.hasModelIndex ? animationInput.modelIndex : -1;
+          weaponSwitch.lastObservedModelPath = animationInput.entityModelPath;
+          animationInput.hasCycle = true;
+          animationInput.cycle = 0.0f;
+          animationInput.sequenceStartTick = -1;
+        }
         // The override, applied after the entity has been read so it REPLACES a
         // value rather than supplying one: with the flag set the line reports the
         // same owner, the same model index and the same entity, and the only
@@ -25129,6 +25348,34 @@ bool outlineVertexExtent = false;
           animationInput.hasSequence = true;
           animationInput.sequence = viewModelSequenceOverride;
           animationInput.sequenceStartTick = -1;
+        }
+        if (!animationInput.entityModelPath.empty()) {
+          tf2::native::AnimationInputStatus checkStatus = tf2::native::AnimationInputStatus::ModelMissing;
+          std::string checkReason;
+          const auto* targetBinding = viewModelAnimations.resolve(
+            animationInput.entityModelPath, checkStatus, checkReason);
+          if (targetBinding != nullptr && !targetBinding->anims.sequences.empty()) {
+            const std::size_t seqCount = targetBinding->anims.sequences.size();
+            if (!animationInput.hasSequence || animationInput.sequence < 0
+                || static_cast<std::size_t>(animationInput.sequence) >= seqCount) {
+              std::int32_t fallbackSeq = 0;
+              for (std::size_t si = 0; si < seqCount; ++si) {
+                const auto& lbl = targetBinding->anims.sequences[si].label;
+                if (lbl.find("draw") != std::string::npos || lbl.find("DRAW") != std::string::npos) {
+                  fallbackSeq = static_cast<std::int32_t>(si);
+                  break;
+                }
+                if (lbl.find("idle") != std::string::npos || lbl.find("IDLE") != std::string::npos) {
+                  fallbackSeq = static_cast<std::int32_t>(si);
+                }
+              }
+              animationInput.hasSequence = true;
+              animationInput.sequence = fallbackSeq;
+              animationInput.hasCycle = true;
+              animationInput.cycle = 0.0f;
+              animationInput.sequenceStartTick = -1;
+            }
+          }
         }
         // ---- The companion: the model the entity's index names --------------
         // Built once per distinct path. `requestedPath` is assigned even when the
@@ -25356,21 +25603,72 @@ bool outlineVertexExtent = false;
         // identity matrix per bone of a specific skeleton, so a model switch
         // underneath it would change which skeleton its claim -- "the skinning
         // branch runs and the bind pose does not move" -- is a claim about.
-        const bool companionDrawn = viewModelRenderCompanion && !viewModelIdentityBones
+        const bool companionCandidate = viewModelRenderCompanion && !viewModelIdentityBones
           && viewModelCompanion.request.status == tf2::native::ViewModelStatus::Ok
-          && viewModelCompanion.request.resources.meshReady
+          && viewModelCompanion.request.resources.meshReady;
+        const tf2::native::ViewModelRequest& previewRequest =
+          companionCandidate ? viewModelCompanion.request : viewModelRequest;
+        const tf2::native::EntityState* previewVmEntityState = nullptr;
+        if (lookup.input.entityPresent && lookup.input.entityIndex >= 0
+            && static_cast<std::size_t>(lookup.input.entityIndex) < currentEntityStates.size()) {
+          previewVmEntityState =
+            &currentEntityStates[static_cast<std::size_t>(lookup.input.entityIndex)];
+        }
+        const tf2::native::EntityState* previewWeaponEntityState = nullptr;
+        if (viewModelWeaponBody.lastWeaponEntity >= 0
+            && static_cast<std::size_t>(viewModelWeaponBody.lastWeaponEntity) < currentEntityStates.size()) {
+          previewWeaponEntityState =
+            &currentEntityStates[static_cast<std::size_t>(viewModelWeaponBody.lastWeaponEntity)];
+        }
+        const bool gunslingerBodygroupOverride =
+          viewModelWeaponStats.lastWeaponClass == "CTFRobotArm"
+          || previewRequest.path.find("gunslinger") != std::string::npos
+          || viewModelWeaponBody.requestedPath.find("gunslinger") != std::string::npos
+          || (previewWeaponEntityState != nullptr
+            && readMapIntFast(*previewWeaponEntityState, "m_iItemDefinitionIndex", -1) == 142);
+        std::uint32_t effectiveArmsBody = previewVmEntityState != nullptr
+          ? static_cast<std::uint32_t>((std::max)(std::int64_t{0}, readMapIntFast(*previewVmEntityState, "m_nBody", 0)))
+          : 0u;
+        if (gunslingerBodygroupOverride
+            && previewRequest.path.find("c_engineer_arms.mdl") != std::string::npos) {
+          for (const auto& bp : previewRequest.bodyParts) {
+            if (bp.name == "rightarm" && bp.modelCount > 1 && bp.base > 0) {
+              const auto base = static_cast<std::uint32_t>(bp.base);
+              const auto count = static_cast<std::uint32_t>(bp.modelCount);
+              const std::uint32_t cur = (effectiveArmsBody / base) % count;
+              if (cur != 1u) {
+                effectiveArmsBody = effectiveArmsBody - cur * base + 1u * base;
+              }
+            }
+          }
+        }
+        const bool companionDrawn = companionCandidate
           && ensureViewModelMesh(viewModelCompanion.request.path,
-               viewModelCompanion.request);
+               viewModelCompanion.request, effectiveArmsBody);
         if (!companionDrawn && viewModelRequest.status == tf2::native::ViewModelStatus::Ok
             && viewModelRequest.resources.meshReady) {
           // The fallback needs its mesh back in the buffer when a companion held
           // it; a no-op on every run where it already does.
-          ensureViewModelMesh(viewModelRequest.path, viewModelRequest);
+          ensureViewModelMesh(viewModelRequest.path, viewModelRequest, effectiveArmsBody);
         }
         const tf2::native::ViewModelRequest& drawnRequest =
           companionDrawn ? viewModelCompanion.request : viewModelRequest;
         tf2::native::ViewModelDrawState state =
           companionDrawn ? viewModelCompanion.baseState : viewModelBaseState;
+        state.gunslingerBodygroupOverride = gunslingerBodygroupOverride;
+        if (!drawnRequest.bodyParts.empty() && (effectiveArmsBody != 0u || gunslingerBodygroupOverride)) {
+          state.bodygroupValues.clear();
+          state.bodygroupValues.reserve(drawnRequest.bodyParts.size());
+          for (const auto& bp : drawnRequest.bodyParts) {
+            if (bp.modelCount > 0 && bp.base > 0) {
+              state.bodygroupValues.push_back(static_cast<std::int32_t>(
+                (effectiveArmsBody / static_cast<std::uint32_t>(bp.base))
+                % static_cast<std::uint32_t>(bp.modelCount)));
+            } else {
+              state.bodygroupValues.push_back(0);
+            }
+          }
+        }
         // `enabled` means "this state's mesh is the one in the vertex buffer".
         // Deriving it from the buffer's recorded contents rather than from the
         // startup upload is what keeps the two from disagreeing after a switch.
@@ -25460,12 +25758,21 @@ bool outlineVertexExtent = false;
         // the matrices were merged from.
         std::vector<tf2::native::WearableBoneBinding> weaponBoneBindings;
         const auto& weaponBones = viewModelWeaponBody.request.bones;
-        if (!viewModelIdentityBones && poseAvailable && viewModelApplyAnimation
-            && weaponDrawState.enabled && weaponDrawState.weaponPreferMatchingGrip
+        const bool isFirstPersonCModel =
+          viewModelWeaponBody.requestedPath.find("/c_") != std::string::npos
+          || viewModelWeaponBody.requestedPath.find("gunslinger") != std::string::npos
+          || viewModelWeaponStats.lastWeaponClass == "CTFRobotArm";
+        const bool canMergeFirstPersonWeapon =
+          (weaponDrawState.weaponPreferMatchingGrip
             && state.gripBoneValid && weaponDrawState.gripBoneValid
             && state.gripBoneName == weaponDrawState.gripBoneName
             && ((interactivePlayback && medigun)
-                || viewModelWeaponStats.lastWeaponClass == "CTFGrenadeLauncher")) {
+                || viewModelWeaponStats.lastWeaponClass == "CTFGrenadeLauncher"
+                || isFirstPersonCModel))
+          || isFirstPersonCModel;
+        if (!viewModelIdentityBones && poseAvailable && viewModelApplyAnimation
+            && weaponDrawState.enabled && !weaponBones.empty()
+            && canMergeFirstPersonWeapon) {
           weaponBoneBindings.clear();
           weaponBoneBindings.reserve(weaponBones.size());
           for (const auto& bone : weaponBones) {

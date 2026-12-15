@@ -18,7 +18,7 @@ ViewModelDrawState buildViewModelDrawState(const ViewModelRequest& request, bool
     bool attachToBone, bool preferMatchingGrip);
 
 std::vector<ViewModelDrawRange> viewModelDrawRangesFor(const ViewModelRequest& request,
-    bool flatColor, std::int32_t slotOverride);
+    bool flatColor, std::int32_t slotOverride, std::uint32_t body = 0);
 
 // T6.2: resolve the first-person skin family for a draw. `vmEntity` carries the
 // CTFViewModel's own m_nSkin, `weaponEntity` the mounted weapon's (either may be
