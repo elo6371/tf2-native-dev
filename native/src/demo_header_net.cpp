@@ -443,6 +443,12 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
         case '4':
           if (name == "m_nPlayerCondEx4") mask |= kPropWatchAuditCore;
           break;
+        case '1':
+          if (name == "m_iClip1") mask |= kPropWatchWeaponFire;
+          break;
+        case 'k':
+          if (name == "m_flNextPrimaryAttack") mask |= kPropWatchWeaponFire;
+          break;
         default:
           break;
       }

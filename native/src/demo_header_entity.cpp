@@ -464,9 +464,19 @@ bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, Enti
         changes->push_back(std::move(change));
       }
     }
+    bool hasOldFireVal = false;
+    EntityPropertyValue oldFireVal;
+    const bool watchWeaponFire = summary != nullptr && entityIndex >= 0
+        && (prop.watchMask & kPropWatchWeaponFire) != 0u
+        && stage != nullptr && stage[0] == 'd'
+        && summary->weaponFireEvents.size() < 262144u;
     EntityPropertyValue* storedValue = nullptr;
     if (slotCache && slotCache->props[propIdx] != nullptr) {
       storedValue = slotCache->props[propIdx];
+      if (watchWeaponFire) {
+        oldFireVal = *storedValue;
+        hasOldFireVal = true;
+      }
       if (scalarValue && storedValue->type <= SendPropType::VectorXY) {
         storedValue->type = value.type;
         storedValue->intValue = value.intValue;
@@ -479,9 +489,48 @@ bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, Enti
       }
     } else {
       const auto& key = prop.fullName.empty() ? entityPropertyKey(prop, keyScratch) : prop.fullName;
+      if (watchWeaponFire) {
+        if (const auto existing = state.properties.find(key); existing != state.properties.end()) {
+          oldFireVal = existing->second;
+          hasOldFireVal = true;
+        }
+      }
       const auto property = state.properties.insert_or_assign(key, std::move(value)).first;
       storedValue = &property->second;
       if (slotCache) slotCache->props[propIdx] = storedValue;
+    }
+    if (watchWeaponFire && hasOldFireVal && state.classId >= 0
+        && static_cast<std::size_t>(state.classId) < summary->serverClassNames.size()) {
+      const bool isClip1 = prop.name == "m_iClip1" || (prop.name.size() > 9
+          && prop.name.compare(prop.name.size() - 9, 9, ".m_iClip1") == 0);
+      const bool isNextAtk = !isClip1 && (prop.name == "m_flNextPrimaryAttack" || (prop.name.size() > 22
+          && prop.name.compare(prop.name.size() - 22, 22, ".m_flNextPrimaryAttack") == 0));
+      const bool clipFire = isClip1 && storedValue->type == SendPropType::Int
+          && oldFireVal.type == SendPropType::Int && oldFireVal.intValue > 0
+          && storedValue->intValue >= 0 && storedValue->intValue < oldFireVal.intValue
+          && (oldFireVal.intValue - storedValue->intValue) <= 2;
+      const bool nextAtkFire = isNextAtk && storedValue->type == SendPropType::Float
+          && oldFireVal.type == SendPropType::Float && oldFireVal.x > 0.0f
+          && storedValue->x > oldFireVal.x + 0.01f;
+      if (clipFire || nextAtkFire) {
+        const auto* ownerProp = findPropertySuffix(state.properties, "m_hOwnerEntity");
+        if (!ownerProp || ownerProp->type != SendPropType::Int) {
+          ownerProp = findPropertySuffix(state.properties, "m_hOwner");
+        }
+        if (ownerProp && ownerProp->type == SendPropType::Int) {
+          const std::uint16_t ownerEnt = static_cast<std::uint16_t>(static_cast<std::uint32_t>(ownerProp->intValue) & 0x7ffu);
+          if (ownerEnt > 0 && ownerEnt < 2048u) {
+            std::int32_t itemDef = -1;
+            if (const auto* defProp = findPropertySuffix(state.properties, "m_iItemDefinitionIndex");
+                defProp && defProp->type == SendPropType::Int) {
+              itemDef = static_cast<std::int32_t>(defProp->intValue);
+            }
+            summary->weaponFireEvents.push_back({packetTick, 0, ownerEnt, 0, -1, itemDef,
+              summary->serverClassNames[static_cast<std::size_t>(state.classId)],
+              static_cast<std::uint8_t>(clipFire ? 1 : 2)});
+          }
+        }
+      }
     }
     // task-35: one hook per written property, so the audit sees the same delta
     // stream the renderer does. The capture filters on the property name; the
@@ -2220,6 +2269,44 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
         entityUpdatesComplete = false;
         break;
       }
+      if (classId < summary.serverClassNames.size() && summary.weaponFireEvents.size() < 262144u) {
+        const std::string& enterClass = summary.serverClassNames[classId];
+        const bool isProj = (enterClass.rfind("CTFProjectile_", 0) == 0
+            && enterClass != "CTFProjectile_SentryRocket")
+            || enterClass == "CTFGrenadePipebombProjectile";
+        if (isProj) {
+          std::uint16_t ownerEnt = 0;
+          std::int32_t itemDef = -1;
+          const auto* launcherProp = findPropertySuffix(candidate.properties, "m_hLauncher");
+          if (launcherProp && launcherProp->type == SendPropType::Int) {
+            const std::uint32_t wEnt = static_cast<std::uint32_t>(launcherProp->intValue) & 0x7ffu;
+            if (wEnt > 0 && wEnt < summary.entityStates.size()) {
+              const auto& wState = summary.entityStates[wEnt];
+              if (const auto* defProp = findPropertySuffix(wState.properties, "m_iItemDefinitionIndex");
+                  defProp && defProp->type == SendPropType::Int) {
+                itemDef = static_cast<std::int32_t>(defProp->intValue);
+              }
+              if (const auto* woProp = findPropertySuffix(wState.properties, "m_hOwnerEntity");
+                  woProp && woProp->type == SendPropType::Int) {
+                ownerEnt = static_cast<std::uint16_t>(static_cast<std::uint32_t>(woProp->intValue) & 0x7ffu);
+              }
+            }
+          }
+          if (ownerEnt == 0 || ownerEnt == 0x7ffu) {
+            const auto* ownerProp = findPropertySuffix(candidate.properties, "m_hOwnerEntity");
+            if (!ownerProp || ownerProp->type != SendPropType::Int) ownerProp = findPropertySuffix(candidate.properties, "m_hThrower");
+            if (ownerProp && ownerProp->type == SendPropType::Int) {
+              ownerEnt = static_cast<std::uint16_t>(static_cast<std::uint32_t>(ownerProp->intValue) & 0x7ffu);
+            }
+          }
+          if (ownerEnt > 0 && ownerEnt < 2048u) {
+            summary.weaponFireEvents.push_back({packetTick, packetTick, ownerEnt,
+              static_cast<std::uint16_t>(lastEntity), -1, itemDef, enterClass, 3});
+            summary.activeProjectileFireIndex[static_cast<std::uint16_t>(lastEntity)] =
+              summary.weaponFireEvents.size() - 1u;
+          }
+        }
+      }
       auto& classSlot = summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)];
       if (classSlot < 0) ++summary.activeEntityCount;
       classSlot = static_cast<std::int32_t>(classId);
@@ -2304,6 +2391,13 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
         }
         clearEntityTransformSlot(summary, static_cast<std::int32_t>(removedEntity));
         if (summary.tickAuditCapture) summary.tickAuditCapture->resetMotionEntity(removedEntity);
+        if (const auto projIt = summary.activeProjectileFireIndex.find(static_cast<std::uint16_t>(removedEntity));
+            projIt != summary.activeProjectileFireIndex.end()) {
+          if (projIt->second < summary.weaponFireEvents.size()) {
+            summary.weaponFireEvents[projIt->second].endTick = packetTick;
+          }
+          summary.activeProjectileFireIndex.erase(projIt);
+        }
         if (summary.entityDormantEnabled) {
           clearEntityDormantSlot(summary, static_cast<std::int32_t>(removedEntity));
           recordEntityPvsLeave(summary, packetTick, static_cast<std::int32_t>(removedEntity));
