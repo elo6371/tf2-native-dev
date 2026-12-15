@@ -18,6 +18,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <future>
 #include <limits>
 #include <mutex>
@@ -30,12 +32,149 @@ namespace tf2::native {
 
 namespace {
 
+constexpr std::uint32_t kDxbcCacheMagic = 0x31434244u;  // "DBC1"
+constexpr std::uint32_t kDxbcCacheVersion = 1u;
+
+std::uint64_t fnv1a64(const void* data, std::size_t size, std::uint64_t seed) noexcept {
+  const auto* bytes = static_cast<const std::uint8_t*>(data);
+  std::uint64_t h = seed;
+  for (std::size_t i = 0; i < size; ++i) {
+    h ^= static_cast<std::uint64_t>(bytes[i]);
+    h *= 1099511628211ull;
+  }
+  return h;
+}
+
+void hashShaderKey(const char* source, std::size_t sourceLen, const char* entry, const char* target,
+    UINT flags, std::uint64_t& outA, std::uint64_t& outB) noexcept {
+  const auto hashOne = [&](std::uint64_t seed) {
+    std::uint64_t h = fnv1a64(target, std::strlen(target), seed);
+    h = fnv1a64("|", 1, h);
+    h = fnv1a64(entry, std::strlen(entry), h);
+    h = fnv1a64(&flags, sizeof(flags), h);
+    h = fnv1a64(&sourceLen, sizeof(sourceLen), h);
+    return fnv1a64(source, sourceLen, h);
+  };
+  outA = hashOne(14695981039346656037ull);
+  outB = hashOne(0x9e3779b97f4a7c15ull);
+}
+
+std::filesystem::path dxbcCacheDirectory() {
+  const char* disabled = std::getenv("TF2_DISABLE_SHADER_CACHE");
+  if (disabled && disabled[0] == '1' && disabled[1] == '\0') return {};
+  if (const char* overrideDir = std::getenv("TF2_SHADER_CACHE_DIR")) {
+    if (overrideDir[0] != '\0') return std::filesystem::path(overrideDir);
+  }
+  if (const char* localAppData = std::getenv("LOCALAPPDATA")) {
+    if (localAppData[0] != '\0') {
+      return std::filesystem::path(localAppData) / "TF2DemoPlayer" / "shader_cache";
+    }
+  }
+  std::error_code ec;
+  const auto tmp = std::filesystem::temp_directory_path(ec);
+  if (ec || tmp.empty()) return {};
+  return tmp / "TF2DemoPlayer" / "shader_cache";
+}
+
+struct DxbcCacheHeader {
+  std::uint32_t magic = kDxbcCacheMagic;
+  std::uint32_t version = kDxbcCacheVersion;
+  std::uint64_t hashA = 0;
+  std::uint64_t hashB = 0;
+  std::uint64_t sourceLen = 0;
+  std::uint64_t bytecodeSize = 0;
+  std::uint64_t bytecodeHash = 0;
+};
+
+bool tryLoadCachedDxbc(const std::filesystem::path& cachePath, std::uint64_t hashA,
+    std::uint64_t hashB, std::size_t sourceLen, Microsoft::WRL::ComPtr<ID3DBlob>& bytecode) {
+  if (cachePath.empty()) return false;
+  std::ifstream input(cachePath, std::ios::binary);
+  if (!input) return false;
+  DxbcCacheHeader header{};
+  if (!input.read(reinterpret_cast<char*>(&header), sizeof(header))) return false;
+  if (header.magic != kDxbcCacheMagic || header.version != kDxbcCacheVersion
+      || header.hashA != hashA || header.hashB != hashB
+      || header.sourceLen != static_cast<std::uint64_t>(sourceLen)
+      || header.bytecodeSize == 0 || header.bytecodeSize > 16ull * 1024ull * 1024ull) {
+    return false;
+  }
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(header.bytecodeSize));
+  if (!input.read(reinterpret_cast<char*>(bytes.data()),
+          static_cast<std::streamsize>(bytes.size()))) {
+    return false;
+  }
+  if (fnv1a64(bytes.data(), bytes.size(), 14695981039346656037ull) != header.bytecodeHash) {
+    return false;
+  }
+  Microsoft::WRL::ComPtr<ID3DBlob> blob;
+  if (FAILED(D3DCreateBlob(bytes.size(), blob.GetAddressOf())) || !blob) return false;
+  std::memcpy(blob->GetBufferPointer(), bytes.data(), bytes.size());
+  bytecode = std::move(blob);
+  return true;
+}
+
+void saveCachedDxbc(const std::filesystem::path& cachePath, std::uint64_t hashA,
+    std::uint64_t hashB, std::size_t sourceLen, ID3DBlob* bytecode) {
+  if (cachePath.empty() || !bytecode) return;
+  const auto size = bytecode->GetBufferSize();
+  const auto* ptr = bytecode->GetBufferPointer();
+  if (size == 0 || !ptr) return;
+  std::error_code ec;
+  std::filesystem::create_directories(cachePath.parent_path(), ec);
+  if (ec) return;
+  const auto tid = std::hash<std::thread::id>{}(std::this_thread::get_id());
+  auto tempPath = cachePath;
+  tempPath += "." + std::to_string(tid) + ".tmp";
+  {
+    std::ofstream output(tempPath, std::ios::binary | std::ios::trunc);
+    if (!output) return;
+    DxbcCacheHeader header{};
+    header.hashA = hashA;
+    header.hashB = hashB;
+    header.sourceLen = static_cast<std::uint64_t>(sourceLen);
+    header.bytecodeSize = static_cast<std::uint64_t>(size);
+    header.bytecodeHash = fnv1a64(ptr, size, 14695981039346656037ull);
+    output.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    output.write(static_cast<const char*>(ptr), static_cast<std::streamsize>(size));
+    output.flush();
+    if (!output) {
+      output.close();
+      std::filesystem::remove(tempPath, ec);
+      return;
+    }
+  }
+  if (!MoveFileExW(tempPath.c_str(), cachePath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    std::filesystem::remove(tempPath, ec);
+  }
+}
+
 bool compileShader(const char* source, const char* entry, const char* target,
     Microsoft::WRL::ComPtr<ID3DBlob>& bytecode, HRESULT* compileResult = nullptr) {
+  const std::size_t sourceLen = std::strlen(source);
+  constexpr UINT kFlags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
+  std::uint64_t hashA = 0;
+  std::uint64_t hashB = 0;
+  hashShaderKey(source, sourceLen, entry, target, kFlags, hashA, hashB);
+  std::filesystem::path cachePath;
+  const auto dir = dxbcCacheDirectory();
+  if (!dir.empty()) {
+    char nameBuf[48];
+    std::snprintf(nameBuf, sizeof(nameBuf), "%016llx_%016llx.dxbc",
+      static_cast<unsigned long long>(hashA), static_cast<unsigned long long>(hashB));
+    cachePath = dir / nameBuf;
+    if (tryLoadCachedDxbc(cachePath, hashA, hashB, sourceLen, bytecode)) {
+      if (compileResult) *compileResult = S_OK;
+      return true;
+    }
+  }
   Microsoft::WRL::ComPtr<ID3DBlob> errors;
-  const HRESULT result = D3DCompile(source, std::strlen(source), nullptr, nullptr, nullptr,
-    entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, bytecode.GetAddressOf(), errors.GetAddressOf());
+  const HRESULT result = D3DCompile(source, sourceLen, nullptr, nullptr, nullptr,
+    entry, target, kFlags, 0, bytecode.GetAddressOf(), errors.GetAddressOf());
   if (compileResult) *compileResult = result;
+  if (SUCCEEDED(result) && bytecode) {
+    saveCachedDxbc(cachePath, hashA, hashB, sourceLen, bytecode.Get());
+  }
   if (FAILED(result) && errors) {
     // OutputDebugString is invisible to every caller in this repo, and a shader
     // is compiled at run time, so a bad edit surfaces as a bare rc=12 from

@@ -349,8 +349,54 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           return request.importProgress(5 + percent * 90 / 100);
         };
       }
-      const bool scanned = playbackCacheHit || tf2::native::scanKnownDemoMessages(commandDemo,
-        demoIndex, demoNetworkSummary, scanProgress);
+      bool scanned = false;
+      if (playbackCacheHit) {
+        scanned = true;
+      } else if (request.progressiveLoad && !demoTickAuditRequested && !analysisScanEnabled) {
+        tf2::native::ProgressiveScanCursor cursor;
+        tf2::native::DemoNetworkSummary bgSummary = demoNetworkSummary;
+        scanned = tf2::native::scanKnownDemoMessagesPhase1(
+          commandDemo, demoIndex, bgSummary, cursor, 32u, scanProgress);
+        if (scanned) {
+          demoNetworkSummary = bgSummary;
+          tf2::native::finalizeDemoNetworkSummary(demoNetworkSummary);
+          traceFmt("perf: progressivePhase1 entry=%zu/%zu packets=%zu sinceLaunchMs=%.1f",
+            cursor.phase1EndEntryIndex, demoIndex.entries.size(),
+            demoNetworkSummary.packetsScanned, traceNowMs() - sessionStartMs);
+          if (!cursor.fullComplete) {
+            auto loader = std::make_shared<ProgressiveDemoLoader>();
+            loader->fullSummary = std::move(bgSummary);
+            loader->hasInterpIndex = entityInterp;
+            loader->worker = std::thread([loader, commandDemo, demoIndex, cursor,
+                archiveOnDisk = request.archiveEntityStatesOnDisk, entityInterp]() mutable {
+              const double t0 = traceNowMs();
+              const bool ok = tf2::native::scanKnownDemoMessagesPhase2(
+                commandDemo, demoIndex, loader->fullSummary, cursor,
+                [&loader](unsigned) {
+                  return !loader->cancelRequested.load(std::memory_order_acquire);
+                });
+              if (!ok || loader->cancelRequested.load(std::memory_order_acquire)) {
+                loader->failed.store(true, std::memory_order_release);
+                loader->ready.store(true, std::memory_order_release);
+                return;
+              }
+              if (archiveOnDisk) {
+                (void)tf2::native::spillLiveEntityCheckpoints(loader->fullSummary);
+              }
+              if (entityInterp) {
+                loader->fullInterpIndex =
+                  tf2::native::buildEntityInterpIndex(loader->fullSummary.entityTransformSamples);
+              }
+              loader->phase2ElapsedMs = traceNowMs() - t0;
+              loader->ready.store(true, std::memory_order_release);
+            });
+            session.progressiveLoader = std::move(loader);
+          }
+        }
+      } else {
+        scanned = tf2::native::scanKnownDemoMessages(commandDemo,
+          demoIndex, demoNetworkSummary, scanProgress);
+      }
       scanMs = playbackCacheHit ? 0.0 : traceNowMs() - scanStartMs;
       if (!scanned && request.importProgress) {
         traceFmt("demo: launcher analysis failed reason=no-readable-packets");

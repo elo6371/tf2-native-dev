@@ -165,7 +165,16 @@
     return archive(v.propIndex, v.value);
   }
   else if constexpr (std::is_same_v<Type, EntityPropertyValue>) {
-    return archive(v.type, v.intValue, v.x, v.y, v.z, v.stringValue, v.arrayElements, v.lastWriteTick);
+    if constexpr (std::is_const_v<std::remove_reference_t<decltype(v)>>) {
+      return archive(v.type, v.intValue, v.x, v.y, v.z, v.stringValue(), v.arrayElements(), v.lastWriteTick);
+    } else {
+      std::string str;
+      std::vector<EntityPropertyValue> arr;
+      if (!archive(v.type, v.intValue, v.x, v.y, v.z, str, arr, v.lastWriteTick)) return false;
+      if (!str.empty()) v.mutableStringValue() = std::move(str);
+      if (!arr.empty()) v.mutableArrayElements() = std::move(arr);
+      return true;
+    }
   }
   else if constexpr (std::is_same_v<Type, EntityState>) {
     return archive(v.classId, v.properties);

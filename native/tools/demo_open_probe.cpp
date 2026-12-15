@@ -3023,7 +3023,7 @@ int wmain(int argc, wchar_t** argv) {
                 }
                 const auto found = state.properties.find(name);
                 if (found == state.properties.end()) continue;
-                std::string text = found->second.stringValue;
+                std::string text = found->second.stringValue();
                 for (char& character : text) {
                   if (character == '\t' || character == '\n' || character == '\r') character = ' ';
                 }
