@@ -841,8 +841,10 @@ bool readSendPropValueDepth(MessageBits& bits, const SendPropSchema& prop, Entit
     case SendPropType::String: {
       std::uint32_t length = 0;
       if (!bits.read(9, length) || length > 512u) return false;
-      value.stringValue.reserve(length);
-      for (std::uint32_t i = 0; i < length; ++i) { std::uint32_t byte = 0; if (!bits.read(8, byte)) return false; value.stringValue.push_back(static_cast<char>(byte)); }
+      auto& str = value.mutableStringValue();
+      str.clear();
+      str.reserve(length);
+      for (std::uint32_t i = 0; i < length; ++i) { std::uint32_t byte = 0; if (!bits.read(8, byte)) return false; str.push_back(static_cast<char>(byte)); }
       return true;
     }
     case SendPropType::Array: {
@@ -858,19 +860,18 @@ bool readSendPropValueDepth(MessageBits& bits, const SendPropSchema& prop, Entit
       // low/high range govern the value, not the array prop's.
       SendPropSchema child;
       child.type = prop.arrayElementType;
-      child.name = prop.name;
-      child.ownerTable = prop.ownerTable;
       child.flags = prop.arrayElementFlags;
       child.bitCount = prop.arrayElementBitCount;
       child.lowValue = prop.arrayElementLowValue;
       child.highValue = prop.arrayElementHighValue;
       child.hasFloatRange = prop.arrayElementHasFloatRange;
-      value.arrayElements.clear();
-      value.arrayElements.reserve(count);
+      auto& arrayElems = value.mutableArrayElements();
+      arrayElems.clear();
+      arrayElems.reserve(count);
       for (std::uint32_t i = 0; i < count; ++i) {
         EntityPropertyValue element{};
         if (!readSendPropValueDepth(bits, child, element, depth + 1)) return false;
-        value.arrayElements.push_back(std::move(element));
+        arrayElems.push_back(std::move(element));
       }
       // Still recorded because the count is what callers read before CA-09 and
       // the element values do not exist for every array (a zero-length array

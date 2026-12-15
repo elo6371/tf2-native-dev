@@ -9386,6 +9386,8 @@ bool outlineVertexExtent = false;
   demoRequest.captureViewModelSequences = tf2::native::main_internal::g_cliFirstPerson;
   demoRequest.confirmAfterOpen = !reviewLauncherImport;
   if (interactivePlayback) {
+    const char* disableProg = std::getenv("TF2_DISABLE_PROGRESSIVE_LOAD");
+    demoRequest.progressiveLoad = !(disableProg && disableProg[0] == '1' && disableProg[1] == '\0');
     tf2::native::Renderer::precompileStartupShadersAsync();
     demoRequest.prepareMap = [&](const tf2::native::AssetRoot& root, const std::string& mapName) {
       if (mapPreparation.valid()) mapPreparation = {};
@@ -9466,7 +9468,7 @@ bool outlineVertexExtent = false;
     beginReviewSession(workspacePath, commandDemo, demoSha256, workspaceEndTick,
       demoNetworkSummary.gameEvents);
   }
-  const auto damageEvents = hudCollectDamageEvents(demoNetworkSummary);
+  auto damageEvents = hudCollectDamageEvents(demoNetworkSummary);
   bool lastSceneOutline = g_overlayToggle.enabled();
   bool lastSceneDamageMode = g_stackDamageNumbers;
   bool lastSceneDamageNumbers = persistent.render.showDamageNumbers;
@@ -18385,6 +18387,13 @@ bool outlineVertexExtent = false;
   double lastPlaybackClockSpeed = g_playback.speed;
   while (running) {
     ++mainLoopIterations;
+    if (demoSession.progressiveLoader
+        && demoSession.progressiveLoader->pollReady(demoNetworkSummary, g_entityInterpIndex)) {
+      damageEvents = hudCollectDamageEvents(demoNetworkSummary);
+      traceFmt("perf: progressivePhase2Ready packets=%zu phase2Ms=%.1f",
+        demoNetworkSummary.packetsScanned, demoSession.progressiveLoader->phase2ElapsedMs);
+      demoSession.progressiveLoader.reset();
+    }
     traceFmt("loop n=%llu tick=%d", static_cast<unsigned long long>(mainLoopIterations),
       static_cast<int>(g_playback.tick));
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -24677,7 +24686,7 @@ bool outlineVertexExtent = false;
                     && descriptor.name != "aim_pitch" && descriptor.name != "body_pitch") continue;
                 const tf2::native::EntityPropertyValue* value = nullptr;
                 if (parameters && parameters->type == tf2::native::SendPropType::Array
-                    && slot < parameters->arrayElements.size()) value = &parameters->arrayElements[slot];
+                    && slot < parameters->arrayElements().size()) value = &parameters->arrayElements()[slot];
                 if (!value && slot < 1000) {
                   char name[32];
                   std::snprintf(name, sizeof(name), "m_flPoseParameter.%03u", static_cast<unsigned>(slot));

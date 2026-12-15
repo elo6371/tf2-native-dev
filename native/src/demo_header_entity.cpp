@@ -572,15 +572,17 @@ enum ArchivePropertyField : std::uint8_t {
 };
 
 bool writeArchiveProperty(ArchiveWriter& writer, const EntityPropertyValue& value) {
-  if (value.arrayElements.size() > kMaxArchivedEntityBytes) return false;
+  const auto& arrayElems = value.arrayElements();
+  const auto& strVal = value.stringValue();
+  if (arrayElems.size() > kMaxArchivedEntityBytes) return false;
   // These archives are temporary files owned by this replay session. Store
   // only populated fields, keeping the bit patterns of negative zero and NaNs.
   const std::uint8_t fields = (value.intValue != 0 ? ArchiveInt : 0)
     | (value.x != 0.0f || std::signbit(value.x) ? ArchiveX : 0)
     | (value.y != 0.0f || std::signbit(value.y) ? ArchiveY : 0)
     | (value.z != 0.0f || std::signbit(value.z) ? ArchiveZ : 0)
-    | (!value.stringValue.empty() ? ArchiveString : 0)
-    | (!value.arrayElements.empty() ? ArchiveArray : 0);
+    | (!strVal.empty() ? ArchiveString : 0)
+    | (!arrayElems.empty() ? ArchiveArray : 0);
   std::uint8_t headerBuf[sizeof(value.type) + sizeof(value.lastWriteTick) + sizeof(fields)
       + sizeof(value.intValue) + sizeof(value.x) + sizeof(value.y) + sizeof(value.z)];
   std::size_t off = 0;
@@ -607,11 +609,11 @@ bool writeArchiveProperty(ArchiveWriter& writer, const EntityPropertyValue& valu
     off += sizeof(value.z);
   }
   if (!writer.write(headerBuf, off)) return false;
-  if ((fields & ArchiveString) && !writeArchiveString(writer, value.stringValue)) return false;
+  if ((fields & ArchiveString) && !writeArchiveString(writer, strVal)) return false;
   if (fields & ArchiveArray) {
-    const auto elements = static_cast<std::uint32_t>(value.arrayElements.size());
+    const auto elements = static_cast<std::uint32_t>(arrayElems.size());
     if (!writer.write(&elements, sizeof(elements))) return false;
-    for (const auto& element : value.arrayElements) {
+    for (const auto& element : arrayElems) {
       if (!writeArchiveProperty(writer, element)) return false;
     }
   }
@@ -627,13 +629,14 @@ bool readArchiveProperty(ArchiveReader& reader, EntityPropertyValue& value, unsi
       || ((fields & ArchiveX) && !get(value.x))
       || ((fields & ArchiveY) && !get(value.y))
       || ((fields & ArchiveZ) && !get(value.z))
-      || ((fields & ArchiveString) && !readArchiveString(reader, value.stringValue))) return false;
+      || ((fields & ArchiveString) && !readArchiveString(reader, value.mutableStringValue()))) return false;
   if (!(fields & ArchiveArray)) return true;
 
   std::uint32_t elements = 0;
   if (!get(elements) || elements > reader.remaining / kArchivePropertyHeaderBytes) return false;
-  value.arrayElements.resize(elements);
-  for (auto& element : value.arrayElements) {
+  auto& arrayElems = value.mutableArrayElements();
+  arrayElems.resize(elements);
+  for (auto& element : arrayElems) {
     if (!readArchiveProperty(reader, element, depth + 1)) return false;
   }
   return true;
@@ -2150,25 +2153,29 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
           if (cached.valid && cached.generation == summary.instanceBaselineEntryCount
               && cached.table == table && cached.rawPtr == rawBytes.data()
               && cached.rawSize == rawBytes.size() && cached.ok) {
-            candidate.properties.reserve(cached.changes.size() + 32u);
-            std::string cacheKeyScratch;
-            for (const auto& item : cached.changes) {
-              if (item.propIndex >= table->flattenedProps.size()) continue;
-              const auto& prop = table->flattenedProps[item.propIndex];
-              EntityPropertyValue val = item.value;
-              val.lastWriteTick = packetTick;
-              const auto& key = prop.fullName.empty() ? entityPropertyKey(prop, cacheKeyScratch) : prop.fullName;
-              const auto inserted = candidate.properties.insert_or_assign(key, std::move(val)).first;
-              if (slotCache && item.propIndex < slotCache->props.size()) {
-                slotCache->props[item.propIndex] = &inserted->second;
-              }
-              if (summary.tickAuditCapture != nullptr
-                  && (prop.watchMask & summary.tickAuditCapture->neededPropWatchMask()) != 0u) {
-                summary.tickAuditCapture->observeEntityProperty(summary, packetTick, lastEntity,
-                    candidate.classId, prop.name.c_str(), inserted->second);
+            candidate.properties = cached.templateState.properties;
+            for (auto& kv : candidate.properties) {
+              kv.second.lastWriteTick = packetTick;
+            }
+            if (summary.tickAuditCapture != nullptr) {
+              const std::uint32_t neededMask = summary.tickAuditCapture->neededPropWatchMask();
+              std::string cacheKeyScratch;
+              for (const auto& item : cached.changes) {
+                if (item.propIndex >= table->flattenedProps.size()) continue;
+                const auto& prop = table->flattenedProps[item.propIndex];
+                if ((prop.watchMask & neededMask) == 0u) continue;
+                const auto& key = prop.fullName.empty() ? entityPropertyKey(prop, cacheKeyScratch) : prop.fullName;
+                const auto found = candidate.properties.find(key);
+                if (found != candidate.properties.end()) {
+                  summary.tickAuditCapture->observeEntityProperty(summary, packetTick, lastEntity,
+                      candidate.classId, prop.name.c_str(), found->second);
+                }
               }
             }
-            if (slotCache) slotCache->expectedSize = candidate.properties.size();
+            if (slotCache) {
+              slotCache->seededFromBaseline = true;
+              slotCache->expectedSize = candidate.properties.size();
+            }
             ++summary.instanceBaselineAppliedCount;
             if (summary.firstInstanceBaselineLookupClassId == static_cast<std::int32_t>(classId)) {
               summary.firstInstanceBaselineLookupApplied = true;
@@ -2187,6 +2194,12 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
             cached.valid = true;
             cached.ok = baselineOk;
             cached.changes = baselineOk ? std::move(decodedChanges) : std::vector<EntityPropChange>{};
+            if (baselineOk) {
+              cached.templateState.classId = candidate.classId;
+              cached.templateState.properties = candidate.properties;
+            } else {
+              cached.templateState = {};
+            }
             if (baselineOk) {
               ++summary.instanceBaselineAppliedCount;
               if (summary.firstInstanceBaselineLookupClassId == static_cast<std::int32_t>(classId)) {
@@ -2256,12 +2269,17 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
         markCowSlotDirty(summary, lastEntity);
         // Store the Enter state in the alternate baseline slot.
         if (updateBaseline != 0 && lastEntity >= 0 && lastEntity < 2048) {
-          baselineEnterStates.emplace_back(static_cast<std::uint16_t>(lastEntity),
-              std::make_shared<const EntityState>(summary.entityStates[static_cast<std::size_t>(lastEntity)]));
+          auto sharedEnter = std::make_shared<const EntityState>(
+              summary.entityStates[static_cast<std::size_t>(lastEntity)]);
+          baselineEnterStates.emplace_back(static_cast<std::uint16_t>(lastEntity), sharedEnter);
+          historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(lastEntity),
+                                   static_cast<std::int32_t>(classId), false, true,
+                                   {}, {}, false, 0u, std::move(sharedEnter)});
+        } else {
+          historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(lastEntity),
+                                   static_cast<std::int32_t>(classId), false, true,
+                                   summary.entityStates[static_cast<std::size_t>(lastEntity)], {}});
         }
-        historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(lastEntity),
-                                 static_cast<std::int32_t>(classId), false, true,
-                                 summary.entityStates[static_cast<std::size_t>(lastEntity)], {}});
       }
       if (profEnt) g_entProf.enterMs += elapsedMs(updStart);
     } else { ++summary.packetEntityDecodeFailures; ++summary.entityUpdateHeaderFailures; entityUpdatesComplete = false; break; }

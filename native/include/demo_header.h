@@ -142,46 +142,88 @@ struct ServerClassSchema {
 };
 
 struct EntityPropertyValue {
+  struct Overflow {
+    std::string stringValue;
+    std::vector<EntityPropertyValue> arrayElements;
+  };
+
   SendPropType type = SendPropType::Int;
+  std::int32_t lastWriteTick = -1;
   std::int64_t intValue = 0;
   float x = 0.0f;
   float y = 0.0f;
   float z = 0.0f;
-  std::string stringValue;
-  // CA-09: element values of a DPT_Array property, in wire order.
-  //
-  // engine/dt_encode.cpp:949-953 decodes nElements and then walks
-  // m_pData += elementStride for each one, so the values were on the wire and
-  // in the decoder's hands all along; the port read them into a single reused
-  // temporary and dropped them, keeping only the count in intValue. For
-  // m_flPoseParameter (SendPropArray(SendPropFloat(SENDINFO_ARRAY(
-  // m_flPoseParameter), 8, 0, 0.0f, 1.0f)) at
-  // game/shared/baseviewmodel_shared.cpp:576) the values are the whole point --
-  // a count alone cannot pose anything.
-  //
-  // One entry per element rather than a float vector because arrays are not
-  // float-only: CBasePlayer's m_iAmmo is a SendPropArray3 of Ints, and the
-  // element type decides which member of an entry carries the decoded value.
-  std::vector<EntityPropertyValue> arrayElements;
-  // Server tick of the packet that last wrote this property, or -1 when the
-  // value did not come from a packet (fixture-built states, and the default).
-  //
-  // A player carries its position in more than one slot and the slots are not
-  // equally fresh: on POV entity 3 the LocalPlayerExclusive origin is 2379 ticks
-  // behind the checkpoint the snapshot was resolved from, while the
-  // NonLocalPlayerExclusive origin sits 44 units from the recorded camera. A rule
-  // that picks between slots cannot tell those apart without the age, and the age
-  // can only be recorded where the write happens -- deriving it later would mean
-  // replaying the whole packet history.
-  //
-  // Stamped by readEntityPropUpdates (demo_header.cpp) from its packetTick. The
-  // selection rule (entity_model.cpp, preferCandidate) ranks duplicate slots by it
-  // first, which is what moved the POV target's resolved coordinate off the frozen
-  // Local copy and onto the fresh one. A state built outside that function -- a
-  // fixture, or any hand-built state -- carries -1 everywhere, and the rule then
-  // falls back to the rank order it used before this field existed.
-  std::int32_t lastWriteTick = -1;
+  Overflow* overflow = nullptr;
+
+  EntityPropertyValue() noexcept = default;
+  ~EntityPropertyValue() noexcept { delete overflow; }
+  EntityPropertyValue(const EntityPropertyValue& other)
+      : type(other.type),
+        lastWriteTick(other.lastWriteTick),
+        intValue(other.intValue),
+        x(other.x),
+        y(other.y),
+        z(other.z),
+        overflow(other.overflow ? new Overflow(*other.overflow) : nullptr) {}
+  EntityPropertyValue(EntityPropertyValue&& other) noexcept
+      : type(other.type),
+        lastWriteTick(other.lastWriteTick),
+        intValue(other.intValue),
+        x(other.x),
+        y(other.y),
+        z(other.z),
+        overflow(other.overflow) {
+    other.overflow = nullptr;
+  }
+  EntityPropertyValue& operator=(const EntityPropertyValue& other) {
+    if (this == &other) return *this;
+    type = other.type;
+    lastWriteTick = other.lastWriteTick;
+    intValue = other.intValue;
+    x = other.x;
+    y = other.y;
+    z = other.z;
+    if (other.overflow) {
+      if (overflow) *overflow = *other.overflow;
+      else overflow = new Overflow(*other.overflow);
+    } else {
+      delete overflow;
+      overflow = nullptr;
+    }
+    return *this;
+  }
+  EntityPropertyValue& operator=(EntityPropertyValue&& other) noexcept {
+    if (this == &other) return *this;
+    delete overflow;
+    type = other.type;
+    lastWriteTick = other.lastWriteTick;
+    intValue = other.intValue;
+    x = other.x;
+    y = other.y;
+    z = other.z;
+    overflow = other.overflow;
+    other.overflow = nullptr;
+    return *this;
+  }
+
+  const std::string& stringValue() const noexcept {
+    static const std::string kEmpty;
+    return overflow ? overflow->stringValue : kEmpty;
+  }
+  std::string& mutableStringValue() {
+    if (!overflow) overflow = new Overflow();
+    return overflow->stringValue;
+  }
+  const std::vector<EntityPropertyValue>& arrayElements() const noexcept {
+    static const std::vector<EntityPropertyValue> kEmpty;
+    return overflow ? overflow->arrayElements : kEmpty;
+  }
+  std::vector<EntityPropertyValue>& mutableArrayElements() {
+    if (!overflow) overflow = new Overflow();
+    return overflow->arrayElements;
+  }
 };
+static_assert(sizeof(EntityPropertyValue) <= 40, "EntityPropertyValue must stay compact");
 
 struct EntityState {
   std::int32_t classId = -1;
@@ -380,6 +422,7 @@ struct DecodedBaselineCacheEntry {
   bool valid = false;
   bool ok = false;
   std::vector<EntityPropChange> changes;
+  EntityState templateState;
 };
 
 struct EntityHistoryEvent {
@@ -1664,8 +1707,23 @@ struct DemoNetworkSummary {
   std::vector<std::uint8_t> playerClassMask;
   std::vector<std::pair<std::shared_ptr<const EntityState>, std::vector<std::uint8_t>>> lastArchivedSlotBlobs;
 };
+struct ProgressiveScanCursor {
+  std::size_t nextEntryIndex = 0;
+  std::size_t phase1EndEntryIndex = 0;
+  std::uint32_t dataPacketsScanned = 0;
+  bool phase1Complete = false;
+  bool fullComplete = false;
+};
+
 bool scanKnownDemoMessages(const std::filesystem::path& path, const DemoIndex& index,
     DemoNetworkSummary& summary, const std::function<bool(unsigned)>& progress = {});
+bool scanKnownDemoMessagesPhase1(const std::filesystem::path& path, const DemoIndex& index,
+    DemoNetworkSummary& summary, ProgressiveScanCursor& cursor,
+    std::uint32_t maxDataPackets = 32u, const std::function<bool(unsigned)>& progress = {});
+bool scanKnownDemoMessagesPhase2(const std::filesystem::path& path, const DemoIndex& index,
+    DemoNetworkSummary& summary, ProgressiveScanCursor& cursor,
+    const std::function<bool(unsigned)>& progress = {});
+void finalizeDemoNetworkSummary(DemoNetworkSummary& summary);
 
 // Resolve the player identity that was current for `entryIndex` (client slot) at
 // `tick`. Returns false when the demo carries no userinfo entry for that slot,

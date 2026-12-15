@@ -1178,11 +1178,11 @@ HudLiveReading hudLiveRead(const std::vector<tf2::native::EntityState>& states,
       if (team == 2) {
         reading.redKnown = scoreKnown;
         reading.red = score;
-        if (teamName) reading.redTeamName = teamName->stringValue;
+        if (teamName) reading.redTeamName = teamName->stringValue();
       } else if (team == 3) {
         reading.bluKnown = scoreKnown;
         reading.blu = score;
-        if (teamName) reading.bluTeamName = teamName->stringValue;
+        if (teamName) reading.bluTeamName = teamName->stringValue();
       }
     }
   }

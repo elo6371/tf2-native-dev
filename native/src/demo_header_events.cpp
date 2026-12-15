@@ -77,7 +77,7 @@ void applyTempEntityFields(TempEntityEvent& event) {
     if (const auto* value = findPropertySuffix(*properties, "m_szParticleName");
         value && value->type == SendPropType::String) {
       event.hasParticleName = true;
-      event.particleName = value->stringValue;
+      event.particleName = value->stringValue();
       ++event.knownFieldCount;
     }
   } else if (event.className == "CTETFExplosion" || event.className == "CTEExplosion") {
