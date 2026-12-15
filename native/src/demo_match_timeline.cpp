@@ -203,29 +203,89 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
   }
   report.kills.reserve(summary.gameEvents.size() / 16u + 1u);
   for (const DemoGameEvent& event : summary.gameEvents) {
-    if (event.name != "player_death" || isFeignDeath(event)) continue;
-    MatchTimelineKill kill;
-    kill.serverTick = event.tick;
-    kill.playbackTick = event.tick - report.serverToEntryOffset;
-    kill.victimUserid = eventFieldInt(event, "userid");
-    kill.victimEntity = eventFieldInt(event, "victim_entindex");
-    kill.attackerUserid = eventFieldInt(event, "attacker");
-    kill.attackerKnown = !userIdMissing(kill.attackerUserid);
-    kill.weapon = eventFieldText(event, "weapon_logclassname");
-    if (kill.weapon.empty()) kill.weapon = eventFieldText(event, "weapon");
-    const auto victimName = nameByUserid.find(kill.victimUserid);
-    if (victimName != nameByUserid.end()) kill.victimName = victimName->second;
-    const auto attackerName = nameByUserid.find(kill.attackerUserid);
-    if (attackerName != nameByUserid.end()) kill.attackerName = attackerName->second;
-    const std::size_t owner = roundIndexForTick(report.rounds, event.tick);
-    if (owner < report.rounds.size()) {
-      kill.roundIndex = report.rounds[owner].index;
-      ++report.rounds[owner].kills;
-    } else {
-      ++report.killsOutsideRounds;
+    if (event.name == "player_death") {
+      if (isFeignDeath(event)) continue;
+      MatchTimelineKill kill;
+      kill.serverTick = event.tick;
+      kill.playbackTick = event.tick - report.serverToEntryOffset;
+      kill.victimUserid = eventFieldInt(event, "userid");
+      kill.victimEntity = eventFieldInt(event, "victim_entindex");
+      kill.attackerUserid = eventFieldInt(event, "attacker");
+      kill.attackerKnown = !userIdMissing(kill.attackerUserid);
+      const auto attackerSlot = entityByUserid.find(kill.attackerUserid);
+      if (attackerSlot != entityByUserid.end()) kill.attackerEntity = attackerSlot->second;
+      kill.assisterUserid = eventFieldInt(event, "assister");
+      kill.assisterKnown = !userIdMissing(kill.assisterUserid);
+      kill.weaponRaw = eventFieldText(event, "weapon");
+      kill.weapon = eventFieldText(event, "weapon_logclassname");
+      if (kill.weapon.empty()) kill.weapon = kill.weaponRaw;
+      kill.weaponId = eventFieldInt(event, "weaponid");
+      const std::int32_t ck = eventFieldInt(event, "customkill");
+      kill.customKill = ck >= 0 ? ck : 0;
+      const std::int32_t db = eventFieldInt(event, "damagebits");
+      kill.damageBits = db >= 0 ? db : 0;
+      const std::int32_t df = eventFieldInt(event, "death_flags");
+      kill.deathFlags = df >= 0 ? df : 0;
+      kill.silentKill = eventFieldInt(event, "silent_kill") > 0;
+      constexpr std::int32_t kDmgCritical = 0x00100000;
+      kill.crit = (kill.damageBits & kDmgCritical) != 0
+          || kill.customKill == 1 || kill.customKill == 2 || kill.customKill == 51;
+      const auto victimName = nameByUserid.find(kill.victimUserid);
+      if (victimName != nameByUserid.end()) kill.victimName = victimName->second;
+      const auto attackerName = nameByUserid.find(kill.attackerUserid);
+      if (attackerName != nameByUserid.end()) kill.attackerName = attackerName->second;
+      if (kill.assisterKnown) {
+        const auto assisterName = nameByUserid.find(kill.assisterUserid);
+        if (assisterName != nameByUserid.end()) kill.assisterName = assisterName->second;
+      }
+      const std::size_t owner = roundIndexForTick(report.rounds, event.tick);
+      if (owner < report.rounds.size()) {
+        kill.roundIndex = report.rounds[owner].index;
+        ++report.rounds[owner].kills;
+      } else {
+        ++report.killsOutsideRounds;
+      }
+      ++report.killCount;
+      report.kills.push_back(std::move(kill));
+    } else if (event.name == "object_destroyed") {
+      MatchTimelineKill obj;
+      obj.isObject = true;
+      obj.serverTick = event.tick;
+      obj.playbackTick = event.tick - report.serverToEntryOffset;
+      obj.victimUserid = eventFieldInt(event, "userid");
+      const auto ownerSlot = entityByUserid.find(obj.victimUserid);
+      if (ownerSlot != entityByUserid.end()) obj.victimEntity = ownerSlot->second;
+      obj.attackerUserid = eventFieldInt(event, "attacker");
+      obj.attackerKnown = !userIdMissing(obj.attackerUserid);
+      const auto attackerSlot = entityByUserid.find(obj.attackerUserid);
+      if (attackerSlot != entityByUserid.end()) obj.attackerEntity = attackerSlot->second;
+      obj.assisterUserid = eventFieldInt(event, "assister");
+      obj.assisterKnown = !userIdMissing(obj.assisterUserid);
+      obj.weaponRaw = eventFieldText(event, "weapon");
+      obj.weapon = eventFieldText(event, "weapon_logclassname");
+      if (obj.weapon.empty()) obj.weapon = obj.weaponRaw;
+      obj.objectType = eventFieldInt(event, "objecttype");
+      obj.wasBuilding = eventFieldInt(event, "was_building") > 0;
+      const char* objLabel = "Building";
+      if (obj.objectType == 0) objLabel = "Dispenser";
+      else if (obj.objectType == 1) objLabel = "Teleporter";
+      else if (obj.objectType == 2) objLabel = "Sentry";
+      else if (obj.objectType == 3) objLabel = "Sapper";
+      const auto ownerName = nameByUserid.find(obj.victimUserid);
+      obj.victimName = (ownerName != nameByUserid.end() && !ownerName->second.empty())
+          ? (std::string(objLabel) + " (" + ownerName->second + ")")
+          : std::string(objLabel);
+      const auto attackerName = nameByUserid.find(obj.attackerUserid);
+      if (attackerName != nameByUserid.end()) obj.attackerName = attackerName->second;
+      if (obj.assisterKnown) {
+        const auto assisterName = nameByUserid.find(obj.assisterUserid);
+        if (assisterName != nameByUserid.end()) obj.assisterName = assisterName->second;
+      }
+      const std::size_t owner = roundIndexForTick(report.rounds, event.tick);
+      if (owner < report.rounds.size()) obj.roundIndex = report.rounds[owner].index;
+      ++report.objectKillCount;
+      report.objectKills.push_back(std::move(obj));
     }
-    ++report.killCount;
-    report.kills.push_back(std::move(kill));
   }
   // Team colouring: the timeline draws RED kills above the midline and BLU below, and
   // player_death carries no team, so it is read from the demo's own entity table at the
@@ -254,56 +314,79 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
     if (row.team > 0) team = row.team;
     if (row.playerClass >= 1 && row.playerClass <= 9) playerClass = row.playerClass;
   };
-  for (MatchTimelineKill& kill : report.kills) {
-    std::int32_t snapshotTick = kill.serverTick;
-    if (!summary.packetServerTicks.empty()) {
-      const auto playbackTick = kill.playbackTick;
-      if (playbackTick < 0 || static_cast<std::size_t>(playbackTick) >= summary.packetServerTicks.size()
-          || static_cast<std::size_t>(playbackTick) >= summary.packetServerTickKnown.size()
-          || !summary.packetServerTickKnown[playbackTick]) continue;
-      snapshotTick = summary.packetServerTicks[playbackTick];
-    }
-    if (useRecordedTeamHistory) {
+  const auto resolveKillList = [&](std::vector<MatchTimelineKill>& list, bool countKillsWithTeam) {
+    for (MatchTimelineKill& kill : list) {
+      std::int32_t snapshotTick = kill.serverTick;
+      if (!summary.packetServerTicks.empty()) {
+        const auto playbackTick = kill.playbackTick;
+        if (playbackTick < 0 || static_cast<std::size_t>(playbackTick) >= summary.packetServerTicks.size()
+            || static_cast<std::size_t>(playbackTick) >= summary.packetServerTickKnown.size()
+            || !summary.packetServerTickKnown[playbackTick]) continue;
+        snapshotTick = summary.packetServerTicks[playbackTick];
+      }
+      if (useRecordedTeamHistory) {
+        if (teamQueryTick != snapshotTick) {
+          teamQueryTick = snapshotTick;
+          ++report.teamResolveQueries;
+        }
+        if (kill.attackerKnown) {
+          readRecordedPlayer(kill.attackerUserid, snapshotTick, kill.attackerTeam, kill.attackerClass);
+          if (countKillsWithTeam && kill.attackerTeam > 0) ++report.killsWithTeam;
+        }
+        if (kill.assisterKnown) {
+          std::int32_t dummyClass = -1;
+          readRecordedPlayer(kill.assisterUserid, snapshotTick, kill.assisterTeam, dummyClass);
+        }
+        readRecordedPlayer(kill.victimUserid, snapshotTick, kill.victimTeam, kill.victimClass);
+        continue;
+      }
       if (teamQueryTick != snapshotTick) {
         teamQueryTick = snapshotTick;
+        teamStatesValid = false;
+        if (report.teamResolveQueries >= kMaxTeamQueries) continue;
+        const EntitySnapshotQueryStatus status =
+            teamSnapshot.read(summary, snapshotTick);
         ++report.teamResolveQueries;
+        teamStatesValid = status == EntitySnapshotQueryStatus::Available
+            || status == EntitySnapshotQueryStatus::Checkpoint;
+        if (!teamStatesValid) teamSnapshot.clear();
       }
+      if (!teamStatesValid) continue;
+      const auto& teamStates = teamSnapshot.states();
+      const auto readPlayer = [&](std::int32_t userId, std::int32_t& team,
+                                  std::int32_t& playerClass, std::int32_t& condOut) {
+        const auto slot = entityByUserid.find(userId);
+        if (slot == entityByUserid.end() || slot->second < 0
+            || static_cast<std::size_t>(slot->second) >= teamStates.size()) return;
+        const auto& state = teamStates[slot->second];
+        std::int32_t value = -1;
+        if (readEntityInt(state, "m_iTeamNum", value) && value > 0) team = value;
+        if (readEntityInt(state, "m_iClass", value) && value >= 1 && value <= 9) playerClass = value;
+        if (readEntityInt(state, "m_nPlayerCond", value) && value >= 0) condOut = value;
+      };
+      std::int32_t attackerCond = 0;
+      std::int32_t victimCond = 0;
+      std::int32_t assisterCond = 0;
       if (kill.attackerKnown) {
-        readRecordedPlayer(kill.attackerUserid, snapshotTick, kill.attackerTeam, kill.attackerClass);
-        if (kill.attackerTeam > 0) ++report.killsWithTeam;
+        readPlayer(kill.attackerUserid, kill.attackerTeam, kill.attackerClass, attackerCond);
+        if (countKillsWithTeam && kill.attackerTeam > 0) ++report.killsWithTeam;
       }
-      readRecordedPlayer(kill.victimUserid, snapshotTick, kill.victimTeam, kill.victimClass);
-      continue;
+      if (kill.assisterKnown) {
+        std::int32_t dummyClass = -1;
+        readPlayer(kill.assisterUserid, kill.assisterTeam, dummyClass, assisterCond);
+      }
+      readPlayer(kill.victimUserid, kill.victimTeam, kill.victimClass, victimCond);
+      constexpr std::int32_t kCondOffenseBuff = 1 << 16;
+      constexpr std::int32_t kCondUrine = 1 << 24;
+      constexpr std::int32_t kCondMarkedForDeath = 1 << 30;
+      if (!kill.crit && ((attackerCond & kCondOffenseBuff) != 0 ||
+          (victimCond & (kCondUrine | kCondMarkedForDeath)) != 0)) {
+        kill.miniCrit = true;
+      }
     }
-    if (teamQueryTick != snapshotTick) {
-      teamQueryTick = snapshotTick;
-      teamStatesValid = false;
-      if (report.teamResolveQueries >= kMaxTeamQueries) continue;
-      const EntitySnapshotQueryStatus status =
-          teamSnapshot.read(summary, snapshotTick);
-      ++report.teamResolveQueries;
-      teamStatesValid = status == EntitySnapshotQueryStatus::Available
-          || status == EntitySnapshotQueryStatus::Checkpoint;
-      if (!teamStatesValid) teamSnapshot.clear();
-    }
-    if (!teamStatesValid) continue;
-    const auto& teamStates = teamSnapshot.states();
-    const auto readPlayer = [&](std::int32_t userId, std::int32_t& team,
-                                std::int32_t& playerClass) {
-      const auto slot = entityByUserid.find(userId);
-      if (slot == entityByUserid.end() || slot->second < 0
-          || static_cast<std::size_t>(slot->second) >= teamStates.size()) return;
-      const auto& state = teamStates[slot->second];
-      std::int32_t value = -1;
-      if (readEntityInt(state, "m_iTeamNum", value) && value > 0) team = value;
-      if (readEntityInt(state, "m_iClass", value) && value >= 1 && value <= 9) playerClass = value;
-    };
-    if (kill.attackerKnown) {
-      readPlayer(kill.attackerUserid, kill.attackerTeam, kill.attackerClass);
-      if (kill.attackerTeam > 0) ++report.killsWithTeam;
-    }
-    readPlayer(kill.victimUserid, kill.victimTeam, kill.victimClass);
-  }
+  };
+  resolveKillList(report.kills, true);
+  resolveKillList(report.objectKills, false);
   if (motion != nullptr) {
     report.anomalyCount = motion->anomalies.size();
     report.hintCount = motion->hints.size();

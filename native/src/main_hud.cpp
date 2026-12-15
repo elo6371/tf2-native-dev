@@ -26,6 +26,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "asset_lookup.h"
+#include "asset_root.h"
 #include "broadcast_hud.h"
 #include "crosshair_overlay.h"
 #include "entity_dormant.h"
@@ -33,6 +35,7 @@
 #include "gameplay_effects.h"
 #include "hud_font.h"
 #include "hud_import.h"
+#include "mod_textures.h"
 #include "ini_section.h"
 #include "map_basemap.h"
 #include "map_catalog.h"
@@ -2306,13 +2309,78 @@ int g_shellFsLastActive = -1;
 std::string g_shellFsLastReason;
 int g_shellFsLastBarPct = -1;
 std::size_t g_shellFsLastKf = 0;
+std::int32_t g_workspaceObservedEntity = -1;
+float g_workspaceBroadcastAvoidLeft = 0.0f;
+
+bool g_killfeedAssetsInit = false;
+bool g_killfeedAssetsOk = false;
+std::unique_ptr<tf2::native::AssetStoreChain> g_killfeedChain;
+tf2::native::ModTextureIndex g_modTextureIndex;
+tf2::native::KillIconAtlas g_killIconAtlas;
+std::size_t g_killfeedAtlasSig = static_cast<std::size_t>(-1);
+std::string g_killfeedAtlasTag;
+
+void ensureKillfeedIconsLoaded(const tf2::native::MatchTimelineReport& timeline,
+    tf2::native::Renderer* renderer) {
+  if (!g_killfeedAssetsInit) {
+    g_killfeedAssetsInit = true;
+    std::string err;
+    auto assets = tf2::native::AssetRoot::findInstalled(
+        tf2::native::main_internal::autoTfRootCandidates({}, {}));
+    if (assets.valid()) {
+      g_killfeedChain = std::make_unique<tf2::native::AssetStoreChain>(assets.tfDirectory);
+      std::size_t refused = 0;
+      tf2::native::main_internal::mountReplayArchives(assets, *g_killfeedChain, refused);
+      const auto lookup = g_killfeedChain->lookup("scripts/mod_textures.txt");
+      if (lookup.found() && !lookup.bytes.empty()) {
+        const std::string_view text(
+            reinterpret_cast<const char*>(lookup.bytes.data()), lookup.bytes.size());
+        g_killfeedAssetsOk = tf2::native::parseModTextures(text, g_modTextureIndex, &err);
+      }
+    }
+  }
+  if (!g_killfeedAssetsOk || !g_killfeedChain) return;
+  const std::size_t sig = timeline.kills.size() * 131u + timeline.objectKills.size() + 1u;
+  if (g_killfeedAtlasSig != sig) {
+    g_killfeedAtlasSig = sig;
+    std::vector<std::string> keys;
+    keys.reserve(timeline.kills.size() + timeline.objectKills.size() + 1);
+    for (const auto& k : timeline.kills) {
+      keys.push_back(tf2::native::resolveKillIconKey(k.weaponRaw, k.weapon, k.customKill, g_modTextureIndex));
+    }
+    for (const auto& k : timeline.objectKills) {
+      keys.push_back(tf2::native::resolveKillIconKey(k.weaponRaw, k.weapon, k.customKill, g_modTextureIndex));
+    }
+    std::string err;
+    if (tf2::native::buildKillIconAtlas(g_modTextureIndex, keys, *g_killfeedChain, g_killIconAtlas, &err)) {
+      g_killfeedAtlasTag = "killfeed-atlas#" + std::to_string(sig);
+    } else {
+      g_killIconAtlas = tf2::native::KillIconAtlas{};
+      g_killfeedAtlasTag.clear();
+    }
+  }
+  if (renderer != nullptr && !g_killIconAtlas.empty() && !g_killfeedAtlasTag.empty() &&
+      renderer->hudImageTextureTag() != g_killfeedAtlasTag) {
+    std::string err;
+    renderer->setHudImageTexture(g_killIconAtlas.width, g_killIconAtlas.height,
+        g_killIconAtlas.rgba.data(), g_killfeedAtlasTag, &err);
+  }
+}
 
 void appendUiShellShapes(const std::vector<tf2::native::UiShellOverlayShape>& shapes,
     std::vector<tf2::native::Renderer::HudPrimitive>& out) {
   for (const auto& s : shapes) {
     tf2::native::Renderer::HudPrimitive p;
-    p.kind = s.isText ? tf2::native::Renderer::HudPrimitiveKind::Text
-                      : tf2::native::Renderer::HudPrimitiveKind::Rect;
+    if (s.isText) {
+      p.kind = tf2::native::Renderer::HudPrimitiveKind::Text;
+    } else if (s.isImage) {
+      p.kind = tf2::native::Renderer::HudPrimitiveKind::Image;
+      for (int i = 0; i < 4; ++i) p.uv[i] = s.uv[i];
+    } else if (s.isCircle) {
+      p.kind = tf2::native::Renderer::HudPrimitiveKind::Circle;
+    } else {
+      p.kind = tf2::native::Renderer::HudPrimitiveKind::Rect;
+    }
     p.x = s.x;
     p.y = s.y;
     p.w = s.w;
@@ -2507,44 +2575,30 @@ void hudSetBroadcastViewport(const RECT& viewport) { g_hudBroadcastViewport = vi
 void hudSetCrosshairViewport(const RECT& viewport) { g_hudCrosshairViewport = viewport; }
 void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
     const DemoNetworkSummary& summary, std::int32_t observedEntity, std::int32_t playbackTick) {
+  g_workspaceObservedEntity = observedEntity;
   if (!g_renderer) return;
   const bool overviewOpen = tf2::native::mapOverviewOpen();
   auto primitives = overviewOpen ? g_workspaceMapPrimitives
     : g_hudBroadcast ? g_workspaceBroadcastPrimitives
     : std::vector<tf2::native::Renderer::HudPrimitive>{};
   if (!overviewOpen) {
+    const auto& timeline = tf2::native::main_internal::uiShellMatchTimeline();
+    ensureKillfeedIconsLoaded(timeline, g_renderer);
     const auto feed = tf2::native::buildUiShellKillfeedRows(
-      tf2::native::main_internal::uiShellMatchTimeline(), playbackTick, 66.6667);
-    float y = static_cast<float>(g_hudBroadcastViewport.top) + 12.0f;
-    const float right = static_cast<float>(g_hudBroadcastViewport.right) - 12.0f;
-    const float width = (std::min)(250.0f,
-      static_cast<float>(g_hudBroadcastViewport.right - g_hudBroadcastViewport.left) * 0.49f);
-    for (const auto& kill : feed) {
-      tf2::native::Renderer::HudPrimitive background;
-      background.kind = tf2::native::Renderer::HudPrimitiveKind::Rect;
-      background.x = right - width;
-      background.y = y;
-      background.w = width;
-      background.h = 21.0f;
-      background.filled = true;
-      background.colour[0] = 0.12f;
-      background.colour[1] = 0.10f;
-      background.colour[2] = 0.09f;
-      background.colour[3] = 0.84f * kill.alpha;
-      primitives.push_back(background);
-      auto caption = background;
-      caption.kind = tf2::native::Renderer::HudPrimitiveKind::Text;
-      caption.x += 7.0f;
-      caption.y += 3.0f;
-      caption.font = tf2::native::HudTextFont::UiSemiBold;
-      caption.pixelSize = 14.0f;
-      caption.maxWidth = width - 14.0f;
-      caption.colour[0] = caption.colour[1] = caption.colour[2] = 0.93f;
-      caption.colour[3] = kill.alpha;
-      caption.text = kill.attackerName + "  ›  " + kill.victimName;
-      primitives.push_back(std::move(caption));
-      y += 24.0f;
-    }
+      timeline, playbackTick, 66.6667, observedEntity, -1,
+      g_killfeedAssetsOk ? &g_modTextureIndex : nullptr);
+    const float vpH = static_cast<float>(g_hudBroadcastViewport.bottom - g_hudBroadcastViewport.top);
+    const float kfScale = vpH > 100.0f ? std::clamp(vpH / 1080.0f, 0.72f, 1.0f) : 1.0f;
+    tf2::native::UiShellKillfeedLayout kfLayout;
+    kfLayout.anchorRight = static_cast<float>(g_hudBroadcastViewport.right) - 12.0f;
+    kfLayout.startY = static_cast<float>(g_hudBroadcastViewport.top) + 12.0f;
+    kfLayout.minLeft = static_cast<float>(g_hudBroadcastViewport.left) + 12.0f;
+    kfLayout.avoidLeft = g_hudBroadcast ? g_workspaceBroadcastAvoidLeft : 0.0f;
+    kfLayout.scale = kfScale;
+    std::vector<tf2::native::UiShellOverlayShape> kfShapes;
+    tf2::native::appendUiShellKillfeedShapes(kfShapes, feed, kfLayout,
+      g_killIconAtlas.empty() ? nullptr : &g_killIconAtlas);
+    appendUiShellShapes(kfShapes, primitives);
     hudAppendCrosshair(window, primitives);
   }
   if (vitals && !overviewOpen) {
@@ -2809,6 +2863,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     : std::vector<tf2::native::UiShellPayloadCart>{};
   tf2::native::BroadcastHudDraw broadcast;
   g_workspaceBroadcastPrimitives.clear();
+  g_workspaceBroadcastAvoidLeft = 0.0f;
   if ((g_hudBroadcast || shellFs) && !overviewOpen) {
     tf2::native::BroadcastHudInput broadcastInput;
     broadcastInput.fullscreenLayout = shellFs;
@@ -2822,7 +2877,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     }
     broadcastInput.mapName = mapName;
     if (!mode.empty()) broadcastInput.modeHint = mapName + " | " + std::string(mode);
-    broadcastInput.modeLabel = shellFs ? hudShortModeBadge(mode, controlPoints.size()) : std::string{};
+    broadcastInput.modeLabel = hudShortModeBadge(mode, controlPoints.size());
     if (shellFs) {
       broadcastInput.observedEntity = name.entity >= 1
         ? static_cast<std::int32_t>(name.entity) : -1;
@@ -2834,6 +2889,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       broadcastInput.observedReserve = target.reserveAmmo;
       broadcastInput.observedClassLabel = target.classKnown
         ? hudLiveClassName(target.playerClass) : std::string{};
+    } else if (workspaceBroadcast) {
+      broadcastInput.observedEntity = g_workspaceObservedEntity;
     }
     broadcastInput.live.roundTimerKnown = reading.roundTimerKnown;
     broadcastInput.live.roundTimerSeconds = reading.roundTimerSeconds;
@@ -2891,6 +2948,10 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     broadcastInput.tickRate = playback.tickRate;
     broadcast = tf2::native::broadcastHudCompose(broadcastInput);
     if (workspaceBroadcast) {
+      if (broadcast.visible && broadcast.redRows > 0) {
+        g_workspaceBroadcastAvoidLeft =
+          static_cast<float>(g_hudBroadcastViewport.left + broadcast.redX);
+      }
       std::vector<tf2::native::UiShellOverlayShape> shapes;
       if (!payloadCarts.empty()) {
         tf2::native::appendUiShellPayloadTrack(shapes, payloadCarts, broadcastInput.clientWidth,
@@ -3148,6 +3209,15 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       fsIn.killCountLabel = "击杀 " + std::to_string(kills);
       if (!playerDetails.empty()) playerDetails += " · ";
       playerDetails += fsIn.killCountLabel;
+    }
+    if (fsIn.timeline != nullptr) {
+      ensureKillfeedIconsLoaded(*fsIn.timeline, g_renderer);
+      fsIn.observedEntity = name.entity >= 1 ? static_cast<std::int32_t>(name.entity) : -1;
+      fsIn.modTextures = g_killfeedAssetsOk ? &g_modTextureIndex : nullptr;
+      fsIn.killIconAtlas = g_killIconAtlas.empty() ? nullptr : &g_killIconAtlas;
+      if (broadcast.active && broadcast.visible && broadcast.bluRows > 0) {
+        fsIn.killfeedAvoidLeft = static_cast<float>(broadcast.bluX);
+      }
     }
     fsOverlay = tf2::native::composeUiShellFullscreenOverlay(fsIn);
     const RECT fullscreenViewport{0, 0, timelineClientW, timelineClientH};
