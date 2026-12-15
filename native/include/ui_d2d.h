@@ -278,9 +278,13 @@ bool anomalyFilterMatches(AnomalyFilter filter, int kind);
 std::wstring anomalyKindLabel(int kind);   // 卡顿/瞬移/急转/未知
 UiPalette anomalyKindPalette(int kind);    // Bad / Accent / Text
 
+enum class AnomalySeverityFilter { All = 0, HighOnly = 1, MediumAndHigh = 2 };
+
 struct AnomalyRowView {
   int sourceIndex = -1;          // index into the UiResultRow list (click payload)
   int kind = 0;
+  int severity = 0;              // 0=Low, 1=Medium, 2=High
+  int confidence = 0;            // 0..100
   std::int32_t startTick = 0;
   std::int32_t endTick = 0;
   std::int32_t durationTicks = 0;
@@ -288,15 +292,17 @@ struct AnomalyRowView {
   std::int32_t entity = -1;
   double startSeconds = 0.0;
   double durationSeconds = 0.0;
-  std::wstring type;    // 卡顿/瞬移/急转
+  std::wstring type;    // 卡顿/瞬移/急转/Silent Aim/...
   std::wstring player;  // name, or "—" when the row has no entity / no name
+  std::wstring tag;     // human-readable context tag
 };
 
-// Rows sorted by start tick (then by their source position, so equal starts
-// keep the detector's order). `filter` applies after the sort; the source index
-// is preserved so a click addresses the row activateResultRow saw.
 std::vector<AnomalyRowView> buildAnomalyRows(const std::vector<UiResultRow>& rows,
     const std::vector<UiPlayerName>& names, AnomalyFilter filter = AnomalyFilter::All);
+std::vector<AnomalyRowView> buildAnomalyRowsForReview(const std::vector<UiResultRow>& rows,
+    const std::vector<UiPlayerName>& names, AnomalyFilter filter = AnomalyFilter::All,
+    AnomalySeverityFilter severityFilter = AnomalySeverityFilter::All,
+    std::int32_t playerEntityFilter = -1, bool hideLowByDefault = true);
 std::vector<AnomalyRowView> filterAnomalyRows(const std::vector<AnomalyRowView>& rows,
     AnomalyFilter filter);
 

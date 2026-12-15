@@ -350,6 +350,8 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
             mask |= kPropWatchAuditCore;
           } else if (name == "m_iCurrentTube" || name == "m_iGoalTube") {
             mask |= kPropWatchAuditExtra;
+          } else if (name == "m_iObserverMode" || name == "m_iObjectMode") {
+            mask |= kPropWatchAuditCore;
           }
           break;
         case 's':
@@ -360,7 +362,7 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
             mask |= kPropWatchPlayerVis | kPropWatchAuditCore;
             recordUnique(table.visCondBitsProp, table.visAmbiguous, idx);
           } else if (name == "m_fFlags") {
-            mask |= kPropWatchPlayerStance;
+            mask |= kPropWatchPlayerStance | kPropWatchAuditCore;
           } else if (name == "m_angEyeAngles") {
             mask |= kPropWatchTransform;
           } else if (name == "m_iClass") {
@@ -391,7 +393,7 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
             mask |= kPropWatchViewModelSeq | kPropWatchAuditExtra;
           } else if (name == "m_nNewSequenceParity") {
             mask |= kPropWatchViewModelSeq;
-          } else if (name == "m_hOwnerEntity") {
+          } else if (name == "m_hOwnerEntity" || name == "m_vecVelocity") {
             mask |= kPropWatchAuditCore;
           }
           break;
@@ -415,6 +417,9 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
           else if (name == "m_vecOrigin[2]") mask |= kPropWatchTransform | kPropWatchTravelled | kPropWatchAuditCore;
           else if (name == "m_angEyeAngles[0]" || name == "m_angEyeAngles[1]") {
             mask |= kPropWatchTransform | kPropWatchAuditCore;
+          } else if (name == "m_angEyeAngles[2]" || name == "m_vecVelocity[0]"
+              || name == "m_vecVelocity[1]" || name == "m_vecVelocity[2]") {
+            mask |= kPropWatchAuditCore;
           } else if (name == "m_angRotation[0]" || name == "m_angRotation[1]"
               || name == "m_angRotation[2]") {
             mask |= kPropWatchTransform;
@@ -425,7 +430,7 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
         case 't':
           if (name == "m_hMoveParent" || name == "m_iParentAttachment") {
             mask |= kPropWatchTransform;
-          } else if (name == "m_bHitTarget") {
+          } else if (name == "m_bHitTarget" || name == "m_hObserverTarget") {
             mask |= kPropWatchAuditCore;
           }
           break;

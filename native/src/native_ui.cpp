@@ -784,6 +784,16 @@ UiAnalysisLayoutPlan planAnalysisLayout(const UiLayoutPlan& base,
   return plan;
 }
 
+const char* reviewVerdictName(ReviewVerdict verdict) {
+  switch (verdict) {
+    case ReviewVerdict::Unreviewed: return "unreviewed";
+    case ReviewVerdict::Dismiss: return "dismiss";
+    case ReviewVerdict::Confirm: return "confirm";
+    case ReviewVerdict::Unsure: return "unsure";
+  }
+  return "unreviewed";
+}
+
 const char* uiMotionAnomalyKindName(int kind) {
   switch (kind) {
     case 0: return "stall";
@@ -791,6 +801,11 @@ const char* uiMotionAnomalyKindName(int kind) {
     case 2: return "sharp-turn";
     case 3: return "rapid-fire";
     case 4: return "out-of-bounds-pitch";
+    case 5: return "silent-aim";
+    case 6: return "aim-lock";
+    case 7: return "triggerbot";
+    case 8: return "bhop-warp";
+    case 9: return "wall-pre-aim";
     default: return "unknown";
   }
 }
@@ -798,6 +813,141 @@ const char* uiMotionAnomalyKindName(int kind) {
 std::int32_t analysisResultSeekTick(std::int32_t startTick) {
   const std::int32_t seekTick = startTick - kResultSeekLeadTicks;
   return seekTick > 0 ? seekTick : 0;
+}
+
+std::int32_t analysisReviewSeekTick(std::int32_t startTick) {
+  const std::int32_t seekTick = startTick - kReviewLeadTicks;
+  return seekTick > 0 ? seekTick : 0;
+}
+
+bool AnomalyReviewSession::setVerdict(std::size_t index, ReviewVerdict verdict, const std::string& note) {
+  if (index >= items.size()) return false;
+  items[index].verdict = verdict;
+  if (!note.empty()) items[index].note = note;
+  return true;
+}
+
+namespace {
+
+std::string jsonEscape(const std::string& s) {
+  std::string out;
+  out.reserve(s.size() + 8);
+  for (unsigned char c : s) {
+    if (c == '"') out += "\"";
+    else if (c == '\') out += "\\";
+    else if (c == '
+') out += "\n";
+    else if (c == '') out += "\r";
+    else if (c == '	') out += "\t";
+    else if (c >= 0x20) out += static_cast<char>(c);
+  }
+  return out;
+}
+
+}  // namespace
+
+std::string AnomalyReviewSession::exportMarkdown() const {
+  std::string md = "# TF2 Demo Anomaly Review
+
+";
+  md += "- Demo: " + (demoName.empty() ? std::string("unknown") : demoName) + "
+";
+  md += "- Total items: " + std::to_string(items.size()) + "
+
+";
+  md += "| # | Player | SteamID | Tick | Kind | Severity | Confidence | Tag | Verdict | Note |
+";
+  md += "| - | - | - | - | - | - | - | - | - | - |
+";
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    const auto& it = items[i];
+    const char* sev = it.anomaly.severity == 2 ? "High" : (it.anomaly.severity == 1 ? "Medium" : "Low");
+    md += "| " + std::to_string(i + 1)
+        + " | " + (it.playerName.empty() ? std::string("entity ") + std::to_string(it.anomaly.entity) : it.playerName)
+        + " | " + (it.steamId.empty() ? std::string("-") : it.steamId)
+        + " | " + std::to_string(it.anomaly.startTick)
+        + " | " + uiMotionAnomalyKindName(it.anomaly.kind)
+        + " | " + sev
+        + " | " + std::to_string(it.anomaly.confidence)
+        + " | " + it.anomaly.contextTag
+        + " | " + reviewVerdictName(it.verdict)
+        + " | " + it.note + " |
+";
+  }
+  return md;
+}
+
+std::string AnomalyReviewSession::exportJson() const {
+  std::string js = "{
+  "demo": "" + jsonEscape(demoName) + "",
+";
+  js += "  "autoSlowMo": " + std::string(autoSlowMo ? "true" : "false") + ",
+";
+  js += "  "items": [
+";
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    const auto& it = items[i];
+    js += "    {
+";
+    js += "      "index": " + std::to_string(i) + ",
+";
+    js += "      "playerName": "" + jsonEscape(it.playerName) + "",
+";
+    js += "      "steamId": "" + jsonEscape(it.steamId) + "",
+";
+    js += "      "entity": " + std::to_string(it.anomaly.entity) + ",
+";
+    js += "      "startTick": " + std::to_string(it.anomaly.startTick) + ",
+";
+    js += "      "endTick": " + std::to_string(it.anomaly.endTick) + ",
+";
+    js += "      "kind": "" + std::string(uiMotionAnomalyKindName(it.anomaly.kind)) + "",
+";
+    js += "      "severity": " + std::to_string(it.anomaly.severity) + ",
+";
+    js += "      "confidence": " + std::to_string(it.anomaly.confidence) + ",
+";
+    js += "      "contextTag": "" + jsonEscape(it.anomaly.contextTag) + "",
+";
+    js += "      "verdict": "" + std::string(reviewVerdictName(it.verdict)) + "",
+";
+    js += "      "note": "" + jsonEscape(it.note) + ""
+";
+    js += (i + 1 < items.size()) ? "    },
+" : "    }
+";
+  }
+  js += "  ]
+}
+";
+  return js;
+}
+
+ReviewOverlayState buildReviewOverlayState(const UiMotionAnomaly& anomaly,
+    std::int32_t currentTick, const std::vector<float>& angularVels,
+    const std::vector<float>& angularErrs) {
+  ReviewOverlayState state;
+  if (currentTick < anomaly.startTick - 15 || currentTick > anomaly.endTick + 15) {
+    return state;
+  }
+  state.active = true;
+  state.hasSilentSnapIndicator = (anomaly.kind == 5);
+  state.snapStartYaw = 0.0f;
+  state.snapEndYaw = static_cast<float>(anomaly.metric);
+  state.waveform.reserve(31);
+  for (int off = -15; off <= 15; ++off) {
+    ReviewOverlaySample sample;
+    sample.tickOffset = off;
+    const std::size_t idx = static_cast<std::size_t>(off + 15);
+    if (idx < angularVels.size()) {
+      sample.angularVelNorm = (std::max)(0.0f, (std::min)(1.0f, angularVels[idx] / 180.0f));
+    }
+    if (idx < angularErrs.size()) {
+      sample.angularErrNorm = (std::max)(0.0f, (std::min)(1.0f, angularErrs[idx] / 15.0f));
+    }
+    state.waveform.push_back(sample);
+  }
+  return state;
 }
 
 namespace {
@@ -810,8 +960,11 @@ UiResultRow resultRowFromAnomaly(const UiMotionAnomaly& anomaly) {
   row.durationTicks = anomaly.durationTicks;
   row.entity = anomaly.entity;
   row.metric = anomaly.metric;
+  row.severity = anomaly.severity;
+  row.confidence = anomaly.confidence;
+  row.contextTag = anomaly.contextTag;
   row.seekTick = analysisResultSeekTick(anomaly.startTick);
-  row.switchesPlayer = anomaly.entity > 0 && anomaly.kind >= 1 && anomaly.kind <= 4;
+  row.switchesPlayer = anomaly.entity > 0 && anomaly.kind >= 1 && anomaly.kind <= 9;
   return row;
 }
 
