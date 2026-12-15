@@ -1142,11 +1142,18 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   } else {
     std::vector<std::int32_t> boundSlots;
     for (const auto& range : viewModelDrawRanges_) {
-      const bool blu = viewModelState_.useBluSkin && range.bluSlot >= 0;
-      const auto& materialKey = blu ? range.bluMaterialKey : range.materialKey;
-      const auto slot = blu ? range.bluSlot : range.slot;
-      const bool alphaTest = blu ? range.bluAlphaTest : range.alphaTest;
-      const bool translucent = cloakBlend || (blu ? range.bluTranslucent : range.translucent);
+      // T6.2: the family the caller resolved picks this range's binding. The
+      // old two-way switch could only reach family 0 and the BLU shadow; the
+      // variant table generalises it to whatever families the model declares,
+      // with family 0 as the fallback when the selected family has no binding.
+      const auto& variant = viewModelState_.skinFamily < kViewModelSkinFamilyVariants
+        && !range.variants[viewModelState_.skinFamily].materialKey.empty()
+        ? range.variants[viewModelState_.skinFamily]
+        : range.variants[0];
+      const auto& materialKey = variant.materialKey;
+      const auto slot = variant.slot;
+      const bool alphaTest = variant.alphaTest;
+      const bool translucent = cloakBlend || variant.translucent;
       auto cached = materialKey.empty()
         ? viewModelMaterialTextures_.end()
         : viewModelMaterialTextures_.find(materialKey);
@@ -1290,11 +1297,18 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       // for the whole buffer paints the scope with the rifle's albedo.
       std::vector<std::int32_t> boundSlots;
       for (const auto& range : viewModelWeaponDrawRanges_) {
-        const bool blu = viewModelWeaponState_.useBluSkin && range.bluSlot >= 0;
-        const auto& materialKey = blu ? range.bluMaterialKey : range.materialKey;
-        const auto slot = blu ? range.bluSlot : range.slot;
-        const bool alphaTest = blu ? range.bluAlphaTest : range.alphaTest;
-        const bool translucent = cloakBlend || (blu ? range.bluTranslucent : range.translucent);
+        // T6.2: the weapon body resolves its skin family the same way the arms
+        // do, from the same state, so a BLU (or any other declared family)
+        // weapon body is drawn with that family's own material slot instead of
+        // the one-size flag the pass used to have.
+        const auto& variant = viewModelWeaponState_.skinFamily < kViewModelSkinFamilyVariants
+          && !range.variants[viewModelWeaponState_.skinFamily].materialKey.empty()
+          ? range.variants[viewModelWeaponState_.skinFamily]
+          : range.variants[0];
+        const auto& materialKey = variant.materialKey;
+        const auto slot = variant.slot;
+        const bool alphaTest = variant.alphaTest;
+        const bool translucent = cloakBlend || variant.translucent;
         auto cached = materialKey.empty()
           ? viewModelMaterialTextures_.end()
           : viewModelMaterialTextures_.find(materialKey);
@@ -1363,14 +1377,22 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     auto* offhandBuffer = viewModelOffhandVertexBuffer_.Get();
     context_->IASetVertexBuffers(0, 1, &offhandBuffer, &stride, &offset);
     for (const auto& range : viewModelOffhandDrawRanges_) {
-      const auto cached = viewModelMaterialTextures_.find(range.materialKey);
+      // T6.2: the offhand is part of the same viewmodel draw and answers to
+      // the same resolved family as the arms and the weapon body. It used to
+      // bind \`range.materialKey\` only, which left a BLU offhand on RED's
+      // slot whenever the two families differ for it.
+      const auto& variant = viewModelState_.skinFamily < kViewModelSkinFamilyVariants
+        && !range.variants[viewModelState_.skinFamily].materialKey.empty()
+        ? range.variants[viewModelState_.skinFamily]
+        : range.variants[0];
+      const auto cached = viewModelMaterialTextures_.find(variant.materialKey);
       const bool textured = cached != viewModelMaterialTextures_.end();
       auto* texture = textured ? cached->second.Get() : nullptr;
       offhandConstants.material = XMFLOAT4(textured ? 1.0f : 0.0f,
-        range.alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
+        variant.alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
       context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &offhandConstants, 0, 0);
       bindSlot0(texture, "offhand-range");
-      context_->OMSetBlendState((cloakBlend || range.translucent) ? viewModelAlphaBlendState_.Get() : nullptr,
+      context_->OMSetBlendState((cloakBlend || variant.translucent) ? viewModelAlphaBlendState_.Get() : nullptr,
         nullptr, 0xffffffffu);
       context_->Draw(range.vertexCount, range.firstVertex);
     }

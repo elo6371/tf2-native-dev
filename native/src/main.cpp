@@ -25410,9 +25410,47 @@ bool outlineVertexExtent = false;
         auto weaponDrawState = viewModelWeaponBody.baseState;
         const bool medigun = viewModelWeaponStats.lastWeaponClass == "CWeaponMedigun";
         const bool medicArms = drawnRequest.path.find("/c_medic_arms.mdl") != std::string::npos;
-        const bool bluMedic = useObservedViewModel && hudState.teamKnown && hudState.team == 3;
-        state.useBluSkin = bluMedic && medicArms;
-        weaponDrawState.useBluSkin = bluMedic && medigun;
+        // T6.2: the first-person skin is no longer a two-flag BLU-medic switch.
+        // The family comes from the observed player's own entity (and their
+        // weapon entity, when the recording names one): an explicit non-zero
+        // m_nSkin wins, else team 3 -> family 1, else family 0, clamped to the
+        // families the drawn model declares. It is resolved once here and the
+        // same number drives the arms, the weapon body and the offhand; the
+        // `useBluSkin` flag is kept as the two-family reading of the same
+        // answer so the trace and `features.ps1` keep their contract.
+        const tf2::native::EntityState* viewModelEntityState = nullptr;
+        if (lookup.input.entityPresent && lookup.input.entityIndex >= 0
+            && static_cast<std::size_t>(lookup.input.entityIndex) < currentEntityStates.size()) {
+          viewModelEntityState =
+            &currentEntityStates[static_cast<std::size_t>(lookup.input.entityIndex)];
+        }
+        const tf2::native::EntityState* weaponEntityState = nullptr;
+        if (viewModelWeaponBody.lastWeaponEntity >= 0
+            && static_cast<std::size_t>(viewModelWeaponBody.lastWeaponEntity) < currentEntityStates.size()) {
+          weaponEntityState =
+            &currentEntityStates[static_cast<std::size_t>(viewModelWeaponBody.lastWeaponEntity)];
+        }
+        std::uint32_t ownerTeam = hudState.teamKnown ? static_cast<std::uint32_t>(hudState.team) : 0u;
+        if (ownerTeam == 0u && viewModelEntityState != nullptr) {
+          ownerTeam = static_cast<std::uint32_t>(
+            readMapIntFast(*viewModelEntityState, "m_iTeamNum", 0));
+        }
+        const std::uint32_t armsFamilyCount = std::max<std::uint32_t>(1u,
+          std::min<std::uint32_t>(drawnRequest.skinFamilies.skinFamilyCount,
+            static_cast<std::uint32_t>(tf2::native::kViewModelSkinFamilyVariants)));
+        const std::uint32_t weaponFamilyCount = std::max<std::uint32_t>(1u,
+          std::min<std::uint32_t>(viewModelWeaponBody.request.skinFamilies.skinFamilyCount,
+            static_cast<std::uint32_t>(tf2::native::kViewModelSkinFamilyVariants)));
+        // The explicit m_nSkin check runs against the widest family count either
+        // model declares; each draw then clamps to its own model's table so a
+        // single-family generic weapon is never asked for family 1.
+        const auto skinResolution = tf2::native::main_internal::resolveViewModelSkinDetailed(
+          viewModelEntityState, weaponEntityState, ownerTeam,
+          std::max(armsFamilyCount, weaponFamilyCount));
+        state.skinFamily = std::min(skinResolution.skinFamily, armsFamilyCount - 1u);
+        state.useBluSkin = useObservedViewModel && state.skinFamily == 1u;
+        weaponDrawState.skinFamily = std::min(skinResolution.skinFamily, weaponFamilyCount - 1u);
+        weaponDrawState.useBluSkin = useObservedViewModel && weaponDrawState.skinFamily == 1u;
         const auto* skinMatrices = &outcome.skinMatrices;
         std::vector<std::array<float, 16>> combinedSkinMatrices;
         // The weapon body's bone table in the merge's own vocabulary, hoisted out

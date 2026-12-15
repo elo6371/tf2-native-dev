@@ -88,36 +88,100 @@ std::vector<ViewModelDrawRange> viewModelDrawRangesFor(const tf2::native::ViewMo
     bool flatColor, std::int32_t slotOverride) {
   std::vector<tf2::native::ViewModelDrawRange> ranges;
   if (!request.resources.meshReady || request.mesh.vertices.size() < 3) return ranges;
-  for (const auto& source : request.mesh.ranges) {
-    tf2::native::ViewModelDrawRange range;
-    range.firstVertex = source.firstVertex;
-    range.vertexCount = source.vertexCount;
-    const std::int32_t slot = slotOverride >= 0
-      ? slotOverride : source.materialSlot;
+  // T6.2: resolve one binding per skin family the model declares, not just the
+  // two the pass used to hard-code. Family 0 is the model's own material slot
+  // (the RED reading every reader before the table saw); family k>0 goes
+  // through the model's own family table, exactly the same way the draw used to
+  // reach the BLU shadow at family 1. A family the table does not cover (or a
+  // force-flat / slot-override run, which is a material experiment and not a
+  // skin experiment) gets no binding and the draw falls back to the flat
+  // colour, which is what an unresolvable slot has always done.
+  const auto resolveVariant = [&](std::int32_t slot) {
+    ViewModelSkinVariant variant;
     if (!flatColor && slot >= 0
         && static_cast<std::size_t>(slot) < request.materials.slots.size()) {
       const auto& materialSlot = request.materials.slots[static_cast<std::size_t>(slot)];
       if (materialSlot.pixelsDecoded && !materialSlot.vtfPath.empty()) {
-        range.slot = slot;
-        range.materialKey = materialSlot.vtfPath;
-        range.translucent = materialSlot.translucent;
-        range.alphaTest = materialSlot.alphaTest;
+        variant.slot = slot;
+        variant.materialKey = materialSlot.vtfPath;
+        variant.translucent = materialSlot.translucent;
+        variant.alphaTest = materialSlot.alphaTest;
       }
     }
-    const auto bluSlot = request.skinFamilies.textureSlotFor(1u, source.materialSlot);
-    if (!flatColor && slotOverride < 0 && bluSlot >= 0 && bluSlot != slot
-        && static_cast<std::size_t>(bluSlot) < request.materials.slots.size()) {
-      const auto& materialSlot = request.materials.slots[static_cast<std::size_t>(bluSlot)];
-      if (materialSlot.pixelsDecoded && !materialSlot.vtfPath.empty()) {
-        range.bluSlot = bluSlot;
-        range.bluMaterialKey = materialSlot.vtfPath;
-        range.bluTranslucent = materialSlot.translucent;
-        range.bluAlphaTest = materialSlot.alphaTest;
-      }
+    return variant;
+  };
+  for (const auto& source : request.mesh.ranges) {
+    tf2::native::ViewModelDrawRange range;
+    range.firstVertex = source.firstVertex;
+    range.vertexCount = source.vertexCount;
+    range.variants[0] = resolveVariant(slotOverride >= 0 ? slotOverride : source.materialSlot);
+    const std::size_t familyCount = std::min<std::size_t>(
+      request.skinFamilies.skinFamilyCount, kViewModelSkinFamilyVariants);
+    for (std::size_t family = 1; family < familyCount; ++family) {
+      if (slotOverride >= 0) continue;
+      range.variants[family] =
+        resolveVariant(request.skinFamilies.textureSlotFor(
+          static_cast<std::uint32_t>(family), source.materialSlot));
     }
+    range.slot = range.variants[0].slot;
+    range.materialKey = range.variants[0].materialKey;
+    range.translucent = range.variants[0].translucent;
+    range.alphaTest = range.variants[0].alphaTest;
+    range.bluSlot = range.variants[1].slot;
+    range.bluMaterialKey = range.variants[1].materialKey;
+    range.bluTranslucent = range.variants[1].translucent;
+    range.bluAlphaTest = range.variants[1].alphaTest;
     ranges.push_back(std::move(range));
   }
   return ranges;
+}
+
+namespace {
+
+// The recorded m_nSkin on one entity, or false when the entity carries none or
+// carries the default 0. `findPropertyCandidate` is the same ranking rule the
+// rest of the entity reads use (a Float slot holding an integer count is read
+// as one), so this cannot disagree with the world-entity skin read at
+// main.cpp:19916.
+bool recordedSkin(const tf2::native::EntityState* entity, std::int64_t& value) {
+  if (entity == nullptr) return false;
+  const auto* property = tf2::native::findPropertyCandidate(*entity, "m_nSkin");
+  if (property == nullptr) return false;
+  value = property->type == tf2::native::SendPropType::Float
+    ? static_cast<std::int64_t>(property->x) : property->intValue;
+  return true;
+}
+
+}  // namespace
+
+ViewModelSkinResolution resolveViewModelSkinDetailed(const tf2::native::EntityState* vmEntity,
+    const tf2::native::EntityState* weaponEntity, std::uint32_t ownerTeam,
+    std::uint32_t skinFamilyCount) {
+  ViewModelSkinResolution resolution;
+  // T6.2: the task's rule, in order. A recorded, non-zero, in-range m_nSkin on
+  // the viewmodel or its weapon is an explicit skin request and beats the team
+  // colour; otherwise the owner's team decides (BLU = 1, RED and unknown = 0);
+  // the answer is clamped to what the model declares, because a generic weapon
+  // with a single family must not be asked for family 1.
+  const std::int64_t families = skinFamilyCount > 0 ? static_cast<std::int64_t>(skinFamilyCount) : 1;
+  for (const tf2::native::EntityState* entity : {vmEntity, weaponEntity}) {
+    std::int64_t skin = 0;
+    if (recordedSkin(entity, skin) && skin > 0 && skin < families) {
+      resolution.skinFamily = static_cast<std::uint32_t>(skin);
+      resolution.explicitSkin = true;
+      return resolution;
+    }
+  }
+  const std::uint32_t teamFamily = ownerTeam == 3u ? 1u : 0u;
+  resolution.skinFamily = std::min(teamFamily, static_cast<std::uint32_t>(families - 1));
+  return resolution;
+}
+
+std::uint32_t resolveViewModelSkin(const tf2::native::EntityState* vmEntity,
+    const tf2::native::EntityState* weaponEntity, std::uint32_t ownerTeam,
+    std::uint32_t skinFamilyCount) {
+  return resolveViewModelSkinDetailed(vmEntity, weaponEntity, ownerTeam, skinFamilyCount)
+    .skinFamily;
 }
 
 bool ObservedViewModelCache::start(Pending& job, const AssetRoot& assets,

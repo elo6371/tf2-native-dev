@@ -20,6 +20,28 @@ ViewModelDrawState buildViewModelDrawState(const ViewModelRequest& request, bool
 std::vector<ViewModelDrawRange> viewModelDrawRangesFor(const ViewModelRequest& request,
     bool flatColor, std::int32_t slotOverride);
 
+// T6.2: resolve the first-person skin family for a draw. `vmEntity` carries the
+// CTFViewModel's own m_nSkin, `weaponEntity` the mounted weapon's (either may be
+// null), and `ownerTeam` is the observed player's team (3 = BLU). A non-zero
+// in-range m_nSkin on either entity wins; otherwise the team picks the family
+// (BLU = 1, everyone else = 0); the answer is then clamped to the family count
+// the model actually declares, so a single-family generic model never asks for
+// a family it does not have. Called once per frame at the draw state and read
+// by every pass that draws a viewmodel (arms, weapon body, offhand).
+std::uint32_t resolveViewModelSkin(const EntityState* vmEntity,
+    const EntityState* weaponEntity, std::uint32_t ownerTeam,
+    std::uint32_t skinFamilyCount);
+
+// The resolved skin and whether it came from a recorded m_nSkin rather than the
+// team rule, for the trace line that reports the draw.
+struct ViewModelSkinResolution {
+  std::uint32_t skinFamily = 0;
+  bool explicitSkin = false;
+};
+ViewModelSkinResolution resolveViewModelSkinDetailed(const EntityState* vmEntity,
+    const EntityState* weaponEntity, std::uint32_t ownerTeam,
+    std::uint32_t skinFamilyCount);
+
 class ObservedViewModelCache {
  public:
   enum class Slot : std::size_t { Arms, Weapon };

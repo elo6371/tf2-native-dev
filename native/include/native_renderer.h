@@ -590,6 +590,27 @@ struct EntityModelDrawInstance {
 // descriptors that share a slot therefore produce two ranges, not one -- the
 // alternative (reordering the buffer) would move vertices the T2 mesh readings
 // are frozen against for no gain in what is drawn.
+// A per-skin-family binding a range can take, one entry for every skin family
+// the model declares (capped at kViewModelSkinFamilyVariants) that resolves to a
+// texture for this range's material slot. T6.2: before this a range carried only
+// `slot`/`materialKey` for family 0 and one hard-coded `blu*` shadow for family
+// 1, which meant the pass could draw exactly RED or BLU and nothing else. The
+// list is indexed by the family the resolved skin selects, so the pass never has
+// to re-resolve a material at draw time; an entry whose `slot` is -1 is "this
+// family has no decoded texture for this range", which is the flat colour the
+// range falls back to.
+struct ViewModelSkinVariant {
+  std::int32_t slot = -1;
+  std::string materialKey;
+  bool translucent = false;
+  bool alphaTest = false;
+};
+
+// The number of skin families a range carries a binding for. Two is the
+// table's own cap (material_slot_resolution.h kMaxSelectedSkinFamilies): `c_*`
+// viewmodels declare exactly 2 (RED/BLU) and the pass has never selected more.
+constexpr std::size_t kViewModelSkinFamilyVariants = 2;
+
 struct ViewModelDrawRange {
   std::uint32_t firstVertex = 0;
   std::uint32_t vertexCount = 0;
@@ -601,6 +622,13 @@ struct ViewModelDrawRange {
   // at mesh-build time so the draw does not have to reach back into it.
   bool translucent = false;
   bool alphaTest = false;
+  // T6.2: one entry per skin family (`variants[0]` is the RED family, which is
+  // what `slot`/`materialKey` above mirror for every reader that predates the
+  // table). Kept as an array in a fixed slot so a range stays trivially copyable
+  // in the per-frame draw loop and nothing reallocates.
+  std::array<ViewModelSkinVariant, kViewModelSkinFamilyVariants> variants{};
+  // Family 1 (BLU) shadow, kept for the readers and gates that still spell the
+  // blu reading by name; it is the same data as `variants[1]`.
   std::string bluMaterialKey;
   std::int32_t bluSlot = -1;
   bool bluTranslucent = false;
@@ -608,7 +636,23 @@ struct ViewModelDrawRange {
 };
 
 struct ViewModelDrawState {
+  // T6.2: the skin family the caller resolved for this draw (0 = RED, 1 = BLU,
+  // clamped to the model's declared family count by the caller). Every range
+  // binds `variants[skinFamily]`; `useBluSkin` below is kept as the two-family
+  // reading it always was: it is set exactly when skinFamily == 1, so a reader
+  // or trace line that spells the blu flag still answers the same question.
+  std::uint32_t skinFamily = 0;
   bool useBluSkin = false;
+  // Which bodygroup values the model should be drawn with (T6.3). Empty means
+  // "the recorded m_nBody": the product fills this from the entity's m_nBody
+  // with at most one override (the Gunslinger's hidden right glove). The range
+  // builder folds each visible-range bodygroup value into the vertex data, so
+  // this field is a reading of what was selected rather than a draw-time switch.
+  std::vector<std::int32_t> bodygroupValues;
+  // True when the caller overrode a bodygroup because the observed Engineer
+  // carries the Gunslinger (item 142 / RobotArm): reported so the trace can say
+  // the override happened rather than leaving the picture to imply it.
+  bool gunslingerBodygroupOverride = false;
   float cloakOpacity = 1.0f;
   std::int32_t healingBeamOwner = -1;
   std::array<float, 3> healingMuzzle{};
