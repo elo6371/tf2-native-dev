@@ -678,6 +678,13 @@ constexpr int kWorkspaceAnisoLabel = 4545;
 constexpr int kWorkspaceAniso = 4546;
 constexpr int kWorkspaceCosmetics = 4547;
 constexpr int kWorkspaceLivePerf = 4548;
+constexpr int kWorkspaceModelLodLabel = 4549;
+constexpr int kWorkspaceModelLod = 4550;
+constexpr int kWorkspaceSky3d = 4551;
+constexpr int kWorkspaceWater = 4552;
+constexpr int kWorkspaceWorldLights = 4553;
+constexpr int kWorkspaceTrajHigh = 4554;
+constexpr int kWorkspaceRapidFire = 4555;
 
 int aaComboIndex(int aa) {
   if (aa >= 8) return 3;
@@ -727,18 +734,35 @@ int anisoFromComboIndex(LRESULT idx) {
   if (idx == 1) return 2;
   return 1;
 }
-constexpr COLORREF kSettingsBackground = RGB(43, 39, 37);
-constexpr COLORREF kSettingsPanel = RGB(54, 48, 44);
-constexpr COLORREF kSettingsHighlight = RGB(70, 62, 56);
-constexpr COLORREF kSettingsLine = RGB(90, 80, 72);
-constexpr COLORREF kSettingsText = RGB(235, 226, 202);
-constexpr COLORREF kSettingsMuted = RGB(143, 133, 118);
-constexpr COLORREF kSettingsAccent = RGB(207, 106, 50);
+int modelLodComboIndex(int lod) { return lod <= 0 ? 0 : lod == 1 ? 1 : lod == 2 ? 2 : 3; }
+int modelLodFromComboIndex(LRESULT idx) { return idx == 0 ? 0 : idx == 1 ? 1 : idx == 2 ? 2 : 4; }
+int qualityPresetComboIndex(QualityPreset p) { return p == QualityPreset::Standard ? 1 : p == QualityPreset::LowMemory ? 2 : 0; }
+constexpr COLORREF kSettingsBackground = RGB(24, 26, 30);
+constexpr COLORREF kSettingsSidebar = RGB(18, 20, 24);
+constexpr COLORREF kSettingsPanel = RGB(33, 36, 42);
+constexpr COLORREF kSettingsHighlight = RGB(45, 50, 60);
+constexpr COLORREF kSettingsLine = RGB(56, 62, 74);
+constexpr COLORREF kSettingsText = RGB(238, 234, 224);
+constexpr COLORREF kSettingsMuted = RGB(148, 155, 168);
+constexpr COLORREF kSettingsAccent = RGB(224, 114, 46);
 const UiTextId kPageNames[] = {UiTextId::Graphics, UiTextId::Playback, UiTextId::Display, UiTextId::Sound,
   UiTextId::Shortcuts, UiTextId::AnomalyDetection, UiTextId::PathsAndCache};
 
 constexpr std::array kWorkspaceToggles{kWorkspaceVsync, kWorkspaceKills, kWorkspaceDamage,
-  kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceCosmetics};
+  kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceCosmetics,
+  kWorkspaceSky3d, kWorkspaceWater, kWorkspaceWorldLights, kWorkspaceTrajHigh, kWorkspaceRapidFire};
+
+void paintRoundedRect(HDC dc, const RECT& r, int radius, COLORREF fill, COLORREF border) {
+  HBRUSH br = CreateSolidBrush(fill);
+  HPEN pen = CreatePen(PS_SOLID, 1, border);
+  HGDIOBJ oldBr = SelectObject(dc, br);
+  HGDIOBJ oldPen = SelectObject(dc, pen);
+  RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
+  SelectObject(dc, oldPen);
+  SelectObject(dc, oldBr);
+  DeleteObject(pen);
+  DeleteObject(br);
+}
 
 std::size_t workspaceToggleIndex(int id) {
   return static_cast<std::size_t>(std::find(kWorkspaceToggles.begin(),
@@ -829,15 +853,16 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     for (int i = 0; i < static_cast<int>(std::size(kPageNames)); ++i) {
       InvalidateRect(GetDlgItem(dialog, kWorkspacePage + i), nullptr, TRUE);
     }
-    const int ids[][16] = {
+    const int ids[][24] = {
       {kWorkspaceQualityLabel, kWorkspaceQuality, kWorkspaceScaleLabel, kWorkspaceScale, kWorkspaceVsync, kWorkspaceReset, kWorkspaceScaleSlider,
         kWorkspaceAntiAliasingLabel, kWorkspaceAntiAliasing, kWorkspaceTexResLabel, kWorkspaceTexRes,
-        kWorkspaceTexDetailLabel, kWorkspaceTexDetail, kWorkspaceAnisoLabel, kWorkspaceAniso, kWorkspaceLivePerf},
+        kWorkspaceTexDetailLabel, kWorkspaceTexDetail, kWorkspaceAnisoLabel, kWorkspaceAniso,
+        kWorkspaceModelLodLabel, kWorkspaceModelLod, kWorkspaceSky3d, kWorkspaceWater, kWorkspaceWorldLights, kWorkspaceTrajHigh, kWorkspaceLivePerf},
       {kWorkspaceKills},
       {kWorkspaceDamage, kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceCosmetics, kWorkspaceLanguageLabel, kWorkspaceLanguage},
       {kWorkspaceVolumeLabel, kWorkspaceVolume, kHitFeedbackVolumeLabel, kHitFeedbackVolume, kWorkspaceVolumeSlider, kHitFeedbackVolumeSlider},
       {kWorkspaceShortcutLabel, kShortcutActions, kWorkspaceChordLabel, kShortcutChord, kShortcutApply},
-      {kWorkspaceDetection},
+      {kWorkspaceDetection, kWorkspaceRapidFire},
       {kWorkspacePath, kDemoCacheLabel, kDemoCachePath, kDemoCacheSave},
     };
     for (int i = 0; i < static_cast<int>(std::size(ids)); ++i) {
@@ -889,7 +914,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     const auto slider = [&](int id, int y, int minimum, int value) {
       const HWND control = child(0, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_NOTICKS,
         id, 516, y, 165, 29);
-      SendMessageW(control, TBM_SETRANGE, TRUE, MAKELONG(minimum, 100));
+      SendMessageW(control, TBM_SETRANGE, TRUE, MAKELONG(minimum, id == kWorkspaceScaleSlider ? 125 : 100));
       SendMessageW(control, TBM_SETPOS, TRUE, value);
     };
     for (int i = 0; i < static_cast<int>(std::size(kPageNames)); ++i) {
@@ -906,11 +931,12 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     child(0, L"STATIC", uiText(UiTextId::Quality), 0, kWorkspaceQualityLabel, 170, 103, 280, 26);
     child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceQuality, 584, 98, 216, 116);
     SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::DefaultQuality)));
+    SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiEnglish() ? L"Standard (High Quality)" : L"标准画质 (高细节)"));
     SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::LowQuality)));
     const auto* context = boundSettingsPanelContext();
     const auto render = editor->renderer ? editor->renderer->settings()
       : context ? context->persistent->render : RenderSettings{};
-    SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_SETCURSEL, render.preset == QualityPreset::LowMemory, 0);
+    SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_SETCURSEL, qualityPresetComboIndex(render.preset), 0);
     const auto scale = static_cast<int>(render.renderScale * 100.0f + 0.5f);
     child(0, L"STATIC", uiText(UiTextId::RenderScale), 0, kWorkspaceScaleLabel, 170, 145, 300, 26);
     slider(kWorkspaceScaleSlider, 137, 50, scale);
@@ -951,6 +977,19 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     for (const auto* label : {L"2x", L"4x", L"8x", L"16x"})
       SendDlgItemMessageW(dialog, kWorkspaceAniso, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
     SendDlgItemMessageW(dialog, kWorkspaceAniso, CB_SETCURSEL, anisoComboIndex(render.anisotropicLevel), 0);
+    child(0, L"STATIC", uiEnglish() ? L"Model Detail (LOD)" : L"模型细节等级 (LOD)", 0, kWorkspaceModelLodLabel, 170, 402, 360, 24);
+    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceModelLod, 584, 398, 216, 150);
+    for (const auto* label : {uiEnglish() ? L"Ultra (LOD 0)" : L"极高 (LOD 0)", uiEnglish() ? L"High (LOD 1)" : L"高 (LOD 1)", uiEnglish() ? L"Standard (LOD 2)" : L"标准 (LOD 2)", uiEnglish() ? L"Performance (LOD 4)" : L"流畅 (LOD 4)"})
+      SendDlgItemMessageW(dialog, kWorkspaceModelLod, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+    SendDlgItemMessageW(dialog, kWorkspaceModelLod, CB_SETCURSEL, modelLodComboIndex(render.modelLod), 0);
+    const auto toggleHalf = [&](int id, const wchar_t* text, int x, int y, int w, bool checked) {
+      editor->toggleValues[workspaceToggleIndex(id)] = checked;
+      child(0, L"BUTTON", text, WS_TABSTOP | BS_OWNERDRAW, id, x, y, w, 36);
+    };
+    toggleHalf(kWorkspaceSky3d, uiEnglish() ? L"3D Skybox" : L"3D 天空盒", 169, 442, 306, render.worldSky3d);
+    toggleHalf(kWorkspaceWater, uiEnglish() ? L"Water Surface" : L"水面渲染", 495, 442, 306, render.waterSurface);
+    toggleHalf(kWorkspaceWorldLights, uiEnglish() ? L"Map World Lights" : L"地图实体光源", 169, 484, 306, render.worldLights);
+    toggleHalf(kWorkspaceTrajHigh, uiEnglish() ? L"High-Density Trajectories" : L"高精度弹道曲线", 495, 484, 306, render.trajectoryQuality == RenderSettings::TrajectoryQuality::High);
     toggle(kWorkspaceKills, UiTextId::FilteredTimeline, 94, render.workspaceFollowOnlyKills);
     toggle(kWorkspaceDamage, UiTextId::DamageNumbers, 94, render.showDamageNumbers);
     toggle(kWorkspaceTrails, UiTextId::ProjectileTrails, 134, render.projectileTrajectory);
@@ -964,8 +1003,13 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     slider(kHitFeedbackVolumeSlider, 137, 0, static_cast<int>(hitFeedbackVolumePreference()));
     child(WS_EX_CLIENTEDGE, L"EDIT", std::to_wstring(hitFeedbackVolumePreference()).c_str(),
       WS_TABSTOP | ES_NUMBER | ES_RIGHT, kHitFeedbackVolume, 691, 140, 109, 25);
-    child(0, L"STATIC", uiText(UiTextId::DetectionHelp),
-      0, kWorkspaceDetection, 170, 101, 620, 52);
+    child(0, L"STATIC",
+      uiEnglish()
+        ? L"Active TF2 Anti-Cheat Engines (14 detectors): pSilent, AimLock, Triggerbot, Bhop/Warp, Wallhack Pre-Aim, Crit-Hack (bucket model), FakeLag/Backtrack, Anti-Backstab (180 snap-back), Spinbot/Anti-Aim, OOB Pitch, RapidFire.\nKnown cheat families tagged: LMAOBOX / Amalgam / Cathook / Rijin."
+        : L"已启用 14 项 TF2 鉴挂检测引擎：pSilent 静默自瞄、Aimbot 暴力锁头、Triggerbot 自动扳机、Bhop 连跳、Wallhack 透视预瞄、Crit-Hack 暴击操纵、FakeLag 假卡回溯、Anti-Backstab 反背刺、Spinbot 陀螺反自瞄、异常俯仰角、急速开火。\n自动标注已知外挂家族特征：LMAOBOX / Amalgam / Cathook / Rijin。",
+      0, kWorkspaceDetection, 170, 101, 630, 74);
+    toggleHalf(kWorkspaceRapidFire, uiEnglish() ? L"Enable RapidFire / Doubletap Detection" : L"启用急速开火 / Doubletap 检测", 169, 186, 632,
+      context ? context->persistent->detection.rapidFireEnabled : false);
     const auto path = context ? context->persistent->tfRoot.wstring() : std::wstring{};
     child(0, L"STATIC", (uiText(UiTextId::TfFolderHeading) + path + uiText(UiTextId::SettingsFileHeading) + settingsPath().wstring()).c_str(),
       0, kWorkspacePath, 170, 101, 620, 130);
@@ -1003,18 +1047,17 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     const HDC dc = BeginPaint(dialog, &paint);
     RECT client{};
     GetClientRect(dialog, &client);
+    const LONG footerTop = client.bottom - px(40);
     paintSettingsRect(dc, client, kSettingsBackground);
-    paintSettingsRect(dc, RECT{0, 0, client.right, px(44)}, kSettingsPanel);
-    paintSettingsRect(dc, RECT{0, px(45), px(150), px(520)}, kSettingsPanel);
-    paintSettingsRect(dc, RECT{0, px(520), client.right, client.bottom}, kSettingsPanel);
-    paintSettingsRect(dc, RECT{0, px(44), client.right, px(45)}, kSettingsLine);
-    paintSettingsRect(dc, RECT{px(150), px(44), px(151), px(520)}, kSettingsLine);
-    paintSettingsRect(dc, RECT{0, px(520), client.right, px(521)}, kSettingsLine);
-    paintSettingsRect(dc, RECT{px(169), px(86), px(801), px(87)}, kSettingsLine);
-    if (editor->page == 0 || editor->page == 3) {
-      paintSettingsRect(dc, RECT{px(169), px(134), px(801), px(135)}, kSettingsLine);
-      paintSettingsRect(dc, RECT{px(169), px(176), px(801), px(177)}, kSettingsLine);
-    }
+    paintSettingsRect(dc, RECT{0, 0, client.right, px(46)}, kSettingsSidebar);
+    paintSettingsRect(dc, RECT{0, px(46), px(152), footerTop}, kSettingsSidebar);
+    paintSettingsRect(dc, RECT{0, footerTop, client.right, client.bottom}, kSettingsSidebar);
+    paintSettingsRect(dc, RECT{0, px(46), client.right, px(47)}, kSettingsLine);
+    paintSettingsRect(dc, RECT{px(152), px(46), px(153), footerTop}, kSettingsLine);
+    paintSettingsRect(dc, RECT{0, footerTop, client.right, footerTop + px(1)}, kSettingsLine);
+    paintRoundedRect(dc, RECT{px(162), px(54), client.right - px(12), footerTop - px(10)}, px(10), kSettingsPanel, kSettingsLine);
+    paintSettingsRect(dc, RECT{px(172), px(86), client.right - px(22), px(87)}, kSettingsLine);
+    paintSettingsRect(dc, RECT{px(172), px(85), px(224), px(87)}, kSettingsAccent);
     EndPaint(dialog, &paint);
     return 0;
   }
@@ -1025,13 +1068,15 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     const auto dc = reinterpret_cast<HDC>(wp);
     static const HBRUSH background = CreateSolidBrush(kSettingsBackground);
     static const HBRUSH panel = CreateSolidBrush(kSettingsPanel);
+    static const HBRUSH sidebar = CreateSolidBrush(kSettingsSidebar);
     const int id = GetDlgCtrlID(reinterpret_cast<HWND>(lp));
-    const bool panelText = id == kWorkspaceHeading || id == kShortcutStatus;
-    SetTextColor(dc, id == kWorkspaceSection || id == kWorkspaceShortcutLabel ||
-      id == kWorkspaceChordLabel ? kSettingsMuted : kSettingsText);
-    SetBkColor(dc, panelText ? kSettingsPanel : kSettingsBackground);
+    const bool sidebarText = id == kWorkspaceHeading || id == kShortcutStatus;
+    const bool editBox = (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX);
+    SetTextColor(dc, id == kWorkspaceShortcutLabel || id == kWorkspaceChordLabel ? kSettingsMuted
+      : id == kWorkspaceSection ? kSettingsAccent : kSettingsText);
+    SetBkColor(dc, sidebarText ? kSettingsSidebar : editBox ? kSettingsBackground : kSettingsPanel);
     if (message == WM_CTLCOLORSTATIC || message == WM_CTLCOLORBTN) SetBkMode(dc, TRANSPARENT);
-    return reinterpret_cast<LRESULT>(panelText ? panel : background);
+    return reinterpret_cast<LRESULT>(sidebarText ? sidebar : editBox ? background : panel);
   }
   case WM_NOTIFY: {
     const auto* hdr = reinterpret_cast<const NMHDR*>(lp);
@@ -1101,27 +1146,32 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     const bool toggle = toggleIndex < kWorkspaceToggles.size();
     const bool pageButton = item.CtlID >= kWorkspacePage && item.CtlID < kWorkspacePage + std::size(kPageNames);
     const bool active = pageButton && static_cast<int>(item.CtlID) == kWorkspacePage + editor->page;
-    paintSettingsRect(item.hDC, item.rcItem, (item.itemState & ODS_SELECTED) ? kSettingsHighlight
-      : active || toggle ? kSettingsBackground : kSettingsPanel);
+    const COLORREF bg = (item.itemState & ODS_SELECTED) ? kSettingsHighlight
+      : active ? kSettingsPanel
+      : pageButton ? kSettingsSidebar
+      : toggle ? kSettingsPanel
+      : kSettingsHighlight;
+    paintSettingsRect(item.hDC, item.rcItem, bg);
     if (active) {
       RECT accent = item.rcItem;
+      accent.left += px(2);
       accent.right = accent.left + px(3);
+      accent.top += px(6);
+      accent.bottom -= px(6);
       paintSettingsRect(item.hDC, accent, kSettingsAccent);
     }
     if (toggle) {
       const auto& bounds = item.rcItem;
       const bool checked = editor->toggleValues[toggleIndex];
-      paintSettingsRect(item.hDC, RECT{bounds.left, bounds.bottom - px(1), bounds.right, bounds.bottom}, kSettingsLine);
-      RECT track{bounds.right - px(42), bounds.top + px(9), bounds.right, bounds.top + px(31)};
-      paintSettingsRect(item.hDC, track, checked ? kSettingsAccent : kSettingsLine);
-      if (!checked) {
-        InflateRect(&track, -px(1), -px(1));
-        paintSettingsRect(item.hDC, track, kSettingsPanel);
-        InflateRect(&track, px(1), px(1));
-      }
-      const LONG left = track.left + px(checked ? 24 : 4);
-      paintSettingsRect(item.hDC, RECT{left, track.top + px(4), left + px(14), track.bottom - px(4)},
-        checked ? kSettingsText : kSettingsMuted);
+      paintSettingsRect(item.hDC, RECT{bounds.left + px(4), bounds.bottom - px(1), bounds.right - px(4), bounds.bottom}, kSettingsLine);
+      const LONG midY = (bounds.top + bounds.bottom) / 2;
+      RECT track{bounds.right - px(46), midY - px(10), bounds.right - px(4), midY + px(10)};
+      paintRoundedRect(item.hDC, track, px(20), checked ? kSettingsAccent : kSettingsBackground, checked ? kSettingsAccent : kSettingsLine);
+      const LONG knobX = checked ? (track.right - px(18)) : (track.left + px(3));
+      paintRoundedRect(item.hDC, RECT{knobX, track.top + px(3), knobX + px(15), track.bottom - px(3)},
+        px(15), checked ? kSettingsText : kSettingsMuted, checked ? kSettingsText : kSettingsMuted);
+    } else if (!pageButton) {
+      paintRoundedRect(item.hDC, item.rcItem, px(6), (item.itemState & ODS_SELECTED) ? kSettingsAccent : kSettingsHighlight, kSettingsLine);
     }
     RECT textRect = item.rcItem;
     textRect.left += pageButton ? px(16) : 0;
@@ -1250,31 +1300,62 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     }
     if (const int id = LOWORD(wp);
         ((id == kWorkspaceQuality || id == kWorkspaceAntiAliasing || id == kWorkspaceTexRes
-          || id == kWorkspaceTexDetail || id == kWorkspaceAniso) && HIWORD(wp) == CBN_SELCHANGE)
+          || id == kWorkspaceTexDetail || id == kWorkspaceAniso || id == kWorkspaceModelLod) && HIWORD(wp) == CBN_SELCHANGE)
         || (id == kWorkspaceReset && HIWORD(wp) == BN_CLICKED)
         || ((id == kWorkspaceVsync || id == kWorkspaceKills || id == kWorkspaceDamage
-          || id == kWorkspaceTrails || id == kWorkspaceBullets || id == kWorkspaceCosmetics) && HIWORD(wp) == BN_CLICKED)) {
+          || id == kWorkspaceTrails || id == kWorkspaceBullets || id == kWorkspaceCosmetics
+          || id == kWorkspaceSky3d || id == kWorkspaceWater || id == kWorkspaceWorldLights
+          || id == kWorkspaceTrajHigh || id == kWorkspaceRapidFire) && HIWORD(wp) == BN_CLICKED)) {
       if (auto* context = boundSettingsPanelContext()) {
         auto updated = *context->persistent;
         auto render = editor->renderer ? editor->renderer->settings() : updated.render;
         const auto toggleIndex = workspaceToggleIndex(id);
         const bool checked = toggleIndex < kWorkspaceToggles.size() && !editor->toggleValues[toggleIndex];
         if (id == kWorkspaceQuality) {
-          const bool low = SendDlgItemMessageW(dialog, id, CB_GETCURSEL, 0, 0) == 1;
-          render.preset = low ? QualityPreset::LowMemory : QualityPreset::Performance;
-          render.renderScale = low ? 0.75f : 1.0f;
-          render.textureAtlasMax = low ? 128 : 512;
-          render.textureMipBias = low ? 3 : 2;
+          const LRESULT sel = SendDlgItemMessageW(dialog, id, CB_GETCURSEL, 0, 0);
+          if (sel == 1) {
+            render.preset = QualityPreset::Standard;
+            render.renderScale = 1.0f;
+            render.textureAtlasMax = 1024;
+            render.textureMipBias = 0;
+            render.anisotropicLevel = 8;
+            render.modelLod = 0;
+          } else if (sel == 2) {
+            render.preset = QualityPreset::LowMemory;
+            render.renderScale = 0.75f;
+            render.textureAtlasMax = 128;
+            render.textureMipBias = 3;
+            render.anisotropicLevel = 1;
+            render.modelLod = 4;
+          } else {
+            render.preset = QualityPreset::Performance;
+            render.renderScale = 1.0f;
+            render.textureAtlasMax = 512;
+            render.textureMipBias = 2;
+            render.anisotropicLevel = 4;
+            render.modelLod = 2;
+          }
           updated.textureMipBiasGiven = true;
           updated.textureAtlasMaxGiven = true;
-          SetDlgItemInt(dialog, kWorkspaceScale, low ? 75 : 100, FALSE);
+          updated.anisotropicLevelGiven = true;
+          updated.modelLodGiven = true;
+          SetDlgItemInt(dialog, kWorkspaceScale, static_cast<UINT>(render.renderScale * 100.0f + 0.5f), FALSE);
         }
         if (id == kWorkspaceReset) {
           BOOL valid = FALSE;
           const UINT scale = GetDlgItemInt(dialog, kWorkspaceScale, &valid, FALSE);
-          if (valid) render.renderScale = std::clamp(scale, 50u, 100u) / 100.0f;
+          if (valid) render.renderScale = std::clamp(scale, 50u, 125u) / 100.0f;
           SetDlgItemInt(dialog, kWorkspaceScale, static_cast<UINT>(render.renderScale * 100.0f + 0.5f), FALSE);
         }
+        if (id == kWorkspaceModelLod) {
+          render.modelLod = modelLodFromComboIndex(SendDlgItemMessageW(dialog, id, CB_GETCURSEL, 0, 0));
+          updated.modelLodGiven = true;
+        }
+        if (id == kWorkspaceSky3d) { render.worldSky3d = checked; updated.worldSky3dGiven = true; }
+        if (id == kWorkspaceWater) { render.waterSurface = checked; updated.waterSurfaceGiven = true; }
+        if (id == kWorkspaceWorldLights) { render.worldLights = checked; updated.worldLightsGiven = true; }
+        if (id == kWorkspaceTrajHigh) { render.trajectoryQuality = checked ? RenderSettings::TrajectoryQuality::High : RenderSettings::TrajectoryQuality::Low; }
+        if (id == kWorkspaceRapidFire) { updated.detection.rapidFireEnabled = checked; updated.rapidFireEnabledGiven = true; }
         if (id == kWorkspaceAntiAliasing) {
           render.antiAliasingQuality = aaFromComboIndex(SendDlgItemMessageW(dialog, id, CB_GETCURSEL, 0, 0));
           updated.antiAliasingQualityGiven = true;
@@ -1327,7 +1408,9 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         SetDlgItemInt(dialog, kWorkspaceScale, savedScale, FALSE);
         SendDlgItemMessageW(dialog, kWorkspaceScaleSlider, TBM_SETPOS, TRUE, savedScale);
         SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_SETCURSEL,
-          context->persistent->render.preset == QualityPreset::LowMemory, 0);
+          qualityPresetComboIndex(context->persistent->render.preset), 0);
+        SendDlgItemMessageW(dialog, kWorkspaceModelLod, CB_SETCURSEL,
+          modelLodComboIndex(context->persistent->render.modelLod), 0);
         SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_SETCURSEL,
           aaComboIndex(context->persistent->render.antiAliasingQuality), 0);
         SendDlgItemMessageW(dialog, kWorkspaceTexRes, CB_SETCURSEL,
@@ -1449,7 +1532,7 @@ bool openShortcutSettings(HWND owner, KeyBindTable& display, KeyBindTable& camer
   if (!RegisterClassW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
   const UINT dpi = owner ? GetDpiForWindow(owner) : 96u;
   constexpr DWORD style = WS_CAPTION | WS_SYSMENU;
-  RECT bounds{0, 0, MulDiv(820, dpi, 96), MulDiv(560, dpi, 96)};
+  RECT bounds{0, 0, MulDiv(826, dpi, 96), MulDiv(610, dpi, 96)};
   AdjustWindowRectExForDpi(&bounds, style, FALSE, WS_EX_DLGMODALFRAME, dpi);
   RECT parent{};
   GetWindowRect(owner, &parent);

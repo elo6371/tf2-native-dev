@@ -44,6 +44,10 @@ struct PersistentSettings {
   bool textureAtlasMaxGiven = false;
   bool antiAliasingQualityGiven = false;
   bool anisotropicLevelGiven = false;
+  bool modelLodGiven = false;
+  bool worldSky3dGiven = false;
+  bool waterSurfaceGiven = false;
+  bool worldLightsGiven = false;
   // SET-1: same "asked" guard for the four feature toggles above. Because all
   // four default to true, value-based checks cannot tell "never asked" from
   // "enabled", so each key has an explicit *Given flag set when loaded from
