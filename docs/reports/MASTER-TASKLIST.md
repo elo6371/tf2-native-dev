@@ -1,5 +1,9 @@
 ## v0.1.8 双窗格独立弹出小窗、3P 切枪/装弹衔接修复与架构拆分（2026-12-16 全部完成）
 
+- [x] **架构模块化推进（第四批：帧级世界绘制/描边通道/第一人称武器读数诊断拆离 `wWinMain`）**
+  - 新增 `native/include/frame_trace_diag.h`（923 行，封装 `WorldDrawTraceContext`、`traceWorldDraw`、`traceOutlineDraw`、`ViewModelTraceConfig`、`viewModelResourceStatusText`、`viewModelAttachmentStatusText`、`writeViewModelReading`），零全局变量直接耦合；
+  - `native/src/main.cpp` 从 **27,371 行降至 26,615 行（单次净减 756 行；四批累计从 28,718 行净减 2,103 行）**；`/W4 /WX` 零警告通过，`d2d_shell_probe` `PASS (checks=887)`，`gate-lint.sh` `PASS (findings=0)`，真机 GUI 冒烟 `WS_MB=97.7` 并已同步桌面包。
+
 - [x] **架构模块化推进（第三批：世界面片/裁剪/空洞离线诊断拆离 `wWinMain`）**
   - 新增 `native/include/world_trace_diag.h`（1,107 行，含 `WorldTraceContext`、`WorldTraceProjection`、`buildWorldTraceProjection`、`projectMapPoint`、`windingFacesViewer`、`traceWorldFaces`、`traceWorldClipCapture`、`traceWorldHoles`），零全局变量依赖；
   - `native/src/main.cpp` 从 **28,412 行降至 27,371 行（单次净减 1,041 行，三批累计从 28,718 行净减 1,347 行）**；`/W4 /WX` 零警告通过，`d2d_shell_probe` `PASS (checks=887)`，`gate-lint.sh` `PASS (findings=0)`，真机 GUI 冒烟 `WS_MB=97.4` 并已同步桌面包。
