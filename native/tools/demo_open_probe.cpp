@@ -623,6 +623,48 @@ int runPlayerAuditReviewSelfTest() {
       && ov.active && ov.hasSilentSnapIndicator && ov.waveform.size() == 31;
   if (!revOk) t9Pass = false;
 
+  // 4) DET-2 Negative-control regression suite (no false positives on legit play)
+  {
+    DemoMotionCensus fpCensus;
+    const auto addFp = [&](int tick, int ent, float x, float y, float z, float pitch, float yaw, int team) {
+      DemoMotionTickSample s;
+      s.tick = tick; s.entity = ent; s.x = x; s.y = y; s.z = z;
+      s.pitch = pitch; s.yaw = yaw; s.team = team; s.flags = 1u;
+      fpCensus.playerSamples.push_back(s);
+    };
+    // (a) 8 non-consecutive 180-deg turns separated by 10 ticks -> must NOT fire Spinbot
+    for (int t = 100; t <= 200; ++t) {
+      const float yaw = ((t % 10) == 0) ? 180.0f : 0.0f;
+      addFp(t, 1, 0.0f, 0.0f, 0.0f, 0.0f, yaw, 2);
+    }
+    // (b) 3 active flick-shots (player moves crosshair 20deg onto enemy and fires) -> must NOT fire Triggerbot
+    for (int base : {300, 330, 360}) {
+      addFp(base, 1, 0.0f, 0.0f, 0.0f, 0.0f, 20.0f, 2);
+      addFp(base, 2, 500.0f, 0.0f, 0.0f, 0.0f, 180.0f, 3);
+      addFp(base + 1, 1, 0.0f, 0.0f, 0.0f, 0.0f, 10.0f, 2);
+      addFp(base + 1, 2, 500.0f, 0.0f, 0.0f, 0.0f, 180.0f, 3);
+      addFp(base + 2, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2);
+      addFp(base + 2, 2, 500.0f, 0.0f, 0.0f, 0.0f, 180.0f, 3);
+      fpCensus.fireBullets.push_back({base + 2, 1, 0.0f, 0.0f, 64.0f, 0.0f, 0.0f});
+    }
+    // (c) Uncorroborated 18-deg mouse jitter with no shot fired -> must NOT fire SilentAim
+    addFp(500, 1, 0.0f, 0.0f, 0.0f, 0.0f, 18.0f, 2);
+    addFp(501, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2);
+    addFp(502, 1, 0.0f, 0.0f, 0.0f, 0.0f, 18.0f, 2);
+    for (int t = 500; t <= 502; ++t) addFp(t, 2, 500.0f, 0.0f, 0.0f, 0.0f, 180.0f, 3);
+
+    DemoNetworkSummary fpSum;
+    fpSum.serverClassNames = {"CTFPlayer"};
+    fpSum.userInfos = posSummary.userInfos;
+    fpSum.userInfoSamples = posSummary.userInfoSamples;
+    // Splash/afterburn damage with no bullet fire must NOT fire Triggerbot
+    for (int t : {400, 420, 440}) {
+      fpSum.gameEvents.push_back({t, 1, "player_hurt", {{"attacker", "201"}, {"userid", "202"}}});
+    }
+    MotionDetectReport fpRep = detectMotionAnomalies({}, fpCensus, {}, &fpSum);
+    filterMotionReview(fpRep);
+    if (!fpRep.anomalies.empty()) t9Pass = false;
+  }
   std::cout << "T9-SYNTHETIC-SUITE=" << (t9Pass ? "PASS" : "FAIL")
             << " yawWrap=" << yawWrap
             << " negAnom=" << negRep.anomalies.size()

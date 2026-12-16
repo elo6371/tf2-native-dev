@@ -21,6 +21,8 @@ constexpr std::size_t kMaxHintsPerTick = 8;
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRadToDeg = 180.0 / kPi;
 constexpr std::uint32_t kCondTeleported = 1u << 6;
+constexpr std::uint32_t kCondTaunting = 1u << 7;
+constexpr std::uint32_t kCondStunned = 1u << 15;
 constexpr std::uint32_t kCondShieldCharge = 1u << 17;
 constexpr std::uint32_t kCondBlastJumping = 1u << (81 - 64);  // condEx2 bit 17
 constexpr std::uint32_t kFlOnGround = 1u << 0;
@@ -220,7 +222,7 @@ void AuditContextGuard::build(const DemoMotionCensus& census, const DemoNetworkS
   };
 
   for (const DemoGameEvent& ev : summary->gameEvents) {
-    if (ev.name == "teamplay_round_start" || ev.name == "teamplay_restart_round") {
+    if (ev.name == "teamplay_round_start" || ev.name == "teamplay_restart_round" || ev.name == "teamplay_round_win" || ev.name == "teamplay_round_stalemate") {
       globalRoundSwitches_.push_back({ev.tick - w, ev.tick + w, AuditWhitelistReason::RoundSwitch});
     } else if (ev.name == "player_spawn") {
       const std::int32_t ent = resolveEntity(parseEventInt(ev, "userid"), ev.tick);
@@ -294,9 +296,12 @@ AuditWhitelistReason AuditContextGuard::checkMoveWhitelist(std::int32_t entity, 
 }
 
 AuditWhitelistReason AuditContextGuard::checkViewWhitelist(std::int32_t entity, std::int32_t tick,
-    std::int32_t dtTicks, std::int32_t observerMode) const {
+    std::int32_t dtTicks, std::int32_t observerMode, std::uint32_t cond) const {
   if (dtTicks > thresholds_.maxContinuousDtTicks) return AuditWhitelistReason::NetworkGapOrPvs;
   if (observerMode != 0) return AuditWhitelistReason::SpectatorOrDeathCam;
+  if ((cond & (kCondTaunting | kCondStunned | kCondTeleported)) != 0) {
+    return AuditWhitelistReason::ClassOrLoadout;
+  }
   AuditWhitelistReason reason = AuditWhitelistReason::None;
   if (containsTick(globalRoundSwitches_, tick, &reason)) return reason;
   const auto it = viewRangesByEntity_.find(entity);
@@ -621,7 +626,8 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
       if (s1->life != 0 || s0->life != 0) continue;
       const std::int32_t dt = s1->tick - s0->tick;
       if (dt < 1 || dt > 3) continue;
-      if (guard.checkViewWhitelist(entity, s1->tick, dt, s1->observerMode) != AuditWhitelistReason::None) {
+      if (guard.checkViewWhitelist(entity, s0->tick, 1, s0->observerMode, s0->cond) != AuditWhitelistReason::None
+          || guard.checkViewWhitelist(entity, s1->tick, dt, s1->observerMode, s1->cond) != AuditWhitelistReason::None) {
         continue;
       }
       const double dp = static_cast<double>(std::remainderf(s1->pitch - s0->pitch, 360.0f));
@@ -668,8 +674,10 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
       bool hs = false;
       std::uint32_t kills = 0;
       const bool corroborated = hasCorroboratingHitOrFire(entity, targetEnemy, s1->tick, endTick, hs, kills);
+      // DET-2: suppress uncorroborated 1-tick mouse jitter unless extreme unambiguous snap.
+      if (!corroborated && (snapDeg < 30.0 || bestErr > 1.2 || bestResidual > 1.0)) continue;
       int conf = 60 + (corroborated ? 20 : 0) + (hs ? 15 : 0) + (kills > 0 ? 5 : 0);
-      if (!corroborated) conf -= 10;
+      if (!corroborated) conf -= 15;
       conf = (std::max)(0, (std::min)(100, conf));
 
       MotionAnomaly anom;
@@ -702,12 +710,17 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
       const auto flushAimLock = [&]() {
         const std::int32_t minTicks = samples.front()->playerClass == 2 ? 10 : thresholds.aimLockMinTicks;
         if (lockTarget >= 0 && static_cast<std::int32_t>(viewVel.size()) >= minTicks) {
+          double totalTgtSweep = 0.0;
+          for (double v : tgtVel) totalTgtSweep += std::fabs(v);
           const double r = pearsonCorrelation(viewVel, tgtVel);
-          if (r > thresholds.aimLockMinCorrelation) {
+          if (r > thresholds.aimLockMinCorrelation && totalTgtSweep >= 6.0) {
             bool hs = false;
             std::uint32_t kills = 0;
             const bool corr = hasCorroboratingHitOrFire(entity, lockTarget, lockStart, lockEnd, hs, kills);
-            int conf = 65 + (r > 0.98 ? 15 : 5) + (corr ? 15 : -10) + (kills > 0 ? 5 : 0);
+            if (!corr && (r < 0.985 || static_cast<std::int32_t>(viewVel.size()) < 18)) {
+              lockTarget = -1; viewVel.clear(); tgtVel.clear(); minErr = 999.0; return;
+            }
+            int conf = 65 + (r > 0.98 ? 15 : 5) + (corr ? 15 : -15) + (kills > 0 ? 5 : 0);
             conf = (std::max)(0, (std::min)(100, conf));
             MotionAnomaly anom;
             anom.kind = MotionAnomalyKind::AimLock;
@@ -736,7 +749,8 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
       for (std::size_t i = 1; i < samples.size(); ++i) {
         const auto* prev = samples[i - 1];
         const auto* cur = samples[i];
-        if (cur->life != 0 || cur->tick - prev->tick > 2) {
+        if (cur->life != 0 || cur->tick - prev->tick > 2
+            || guard.checkViewWhitelist(entity, cur->tick, cur->tick - prev->tick, cur->observerMode, cur->cond) != AuditWhitelistReason::None) {
           flushAimLock();
           continue;
         }
@@ -791,34 +805,43 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
       flushAimLock();
     }
 
-    // 3) OOB Pitch / Anti-Aim / Roll / Spinbot
+    // 3) OOB Pitch / Anti-Aim / Roll / Spinbot (DET-2: consecutive-only spin & roll guard)
     {
       std::size_t spinOscCount = 0;
       std::int32_t spinStart = 0;
+      std::size_t rollConsec = 0;
       for (std::size_t i = 1; i < samples.size(); ++i) {
         const auto* prev = samples[i - 1];
         const auto* cur = samples[i];
         if (cur->life != 0) {
           spinOscCount = 0;
+          rollConsec = 0;
           continue;
         }
-        if (guard.checkViewWhitelist(entity, cur->tick, cur->tick - prev->tick, cur->observerMode)
+        if (guard.checkViewWhitelist(entity, cur->tick, cur->tick - prev->tick, cur->observerMode, cur->cond)
             != AuditWhitelistReason::None) {
           spinOscCount = 0;
+          rollConsec = 0;
           continue;
         }
-        if (std::fabs(cur->roll) > thresholds.oobRollLimitDeg) {
-          MotionAnomaly anom;
-          anom.kind = MotionAnomalyKind::OutOfBoundsPitch;
-          anom.startTick = cur->tick;
-          anom.endTick = cur->tick;
-          anom.entity = entity;
-          anom.userId = userId;
-          anom.metric = std::fabs(cur->roll);
-          anom.confidence = 85;
-          anom.severity = AnomalySeverity::High;
-          anom.contextTag = fmtTag("[Roll %.1fdeg Anti-Aim]", cur->roll);
-          report.anomalies.push_back(std::move(anom));
+        const double absRoll = std::fabs(cur->roll);
+        if (absRoll > thresholds.oobRollLimitDeg) {
+          ++rollConsec;
+          if (absRoll > 5.0 || rollConsec >= 2) {
+            MotionAnomaly anom;
+            anom.kind = MotionAnomalyKind::OutOfBoundsPitch;
+            anom.startTick = cur->tick;
+            anom.endTick = cur->tick;
+            anom.entity = entity;
+            anom.userId = userId;
+            anom.metric = absRoll;
+            anom.confidence = 85;
+            anom.severity = AnomalySeverity::High;
+            anom.contextTag = fmtTag("[Roll %.1fdeg Anti-Aim]", cur->roll);
+            report.anomalies.push_back(std::move(anom));
+          }
+        } else {
+          rollConsec = 0;
         }
         const double dy = std::fabs(static_cast<double>(
             AuditContextGuard::normalizeYawDelta(prev->yaw, cur->yaw)));
@@ -841,21 +864,18 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
             report.anomalies.push_back(std::move(anom));
             spinOscCount = 0;
           }
-        } else if (cur->tick - prev->tick > 2) {
+        } else {
           spinOscCount = 0;
         }
       }
     }
 
-    // 4) Triggerbot: t_enter -> t_fire <= 4 ticks (>= 3 instances, non-continuous fire)
+    // 4) Triggerbot (DET-2: hitscan fireBullets only, steady crosshair, 1.6deg cone, rolling cluster)
     {
       const auto fit = fireByPlayer.find(entity);
       std::vector<std::int32_t> fireTicks;
       if (fit != fireByPlayer.end()) {
         for (const auto* fb : fit->second) fireTicks.push_back(fb->tick);
-      }
-      for (const auto& hk : hitKills) {
-        if (hk.attackerEntity == entity) fireTicks.push_back(hk.tick);
       }
       std::sort(fireTicks.begin(), fireTicks.end());
       fireTicks.erase(std::unique(fireTicks.begin(), fireTicks.end()), fireTicks.end());
@@ -868,16 +888,27 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
           continue;  // exclude continuous automatic fire
         }
         prevFireTick = ft;
-        // Look back up to 10 ticks in playerSamples to find when enemy entered crosshair (< 2.0 deg)
         const auto sIt = std::lower_bound(samples.begin(), samples.end(), ft,
             [](const DemoMotionTickSample* s, std::int32_t t) { return s->tick < t; });
-        if (sIt == samples.end()) continue;
+        if (sIt == samples.end() || (*sIt)->tick != ft) continue;
+        const auto* sf = *sIt;
+        if (sf->life != 0 || guard.checkViewWhitelist(entity, ft, 1, sf->observerMode, sf->cond) != AuditWhitelistReason::None) {
+          continue;
+        }
         std::size_t idx = static_cast<std::size_t>(sIt - samples.begin());
         std::int32_t enterTick = -1;
         bool wasOutside = false;
+        double playerViewSweep = 0.0;
+        const DemoMotionTickSample* prevWalk = sf;
         for (std::size_t k = 0; k < 10 && idx >= k; ++k) {
           const auto* sk = samples[idx - k];
           if (ft - sk->tick > 10) break;
+          if (k > 0) {
+            const double dp = static_cast<double>(std::remainderf(prevWalk->pitch - sk->pitch, 360.0f));
+            const double dy = static_cast<double>(AuditContextGuard::normalizeYawDelta(sk->yaw, prevWalk->yaw));
+            playerViewSweep += std::sqrt(dp * dp + dy * dy);
+            prevWalk = sk;
+          }
           const auto tIt = samplesByTick.find(sk->tick);
           if (tIt == samplesByTick.end()) continue;
           bool inBox = false;
@@ -886,7 +917,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
             if (sk->team != 0 && other->team == sk->team) continue;
             const double err = angleBetweenViewAndTarget(sk->pitch, sk->yaw,
                 sk->x, sk->y, sk->z + 64.0, other->x, other->y, other->z + 56.0);
-            if (err <= 2.5) {
+            if (err <= 1.6) {
               inBox = true;
               break;
             }
@@ -898,24 +929,40 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
             break;
           }
         }
-        if (wasOutside && enterTick >= 0 && (ft - enterTick) <= thresholds.triggerbotMaxDelayTicks) {
+        // DET-2: passive triggerbot requires steady crosshair (<2.5deg player mouse motion),
+        // excluding normal active flick shots onto a stationary enemy.
+        if (wasOutside && enterTick >= 0 && (ft - enterTick) <= thresholds.triggerbotMaxDelayTicks
+            && playerViewSweep <= 2.5) {
           trigTicks.push_back(ft);
         }
       }
-      if (trigTicks.size() >= thresholds.triggerbotMinInstances) {
-        int conf = 48 + static_cast<int>(trigTicks.size() - thresholds.triggerbotMinInstances) * 8;
+      // Require >= triggerbotMinInstances within a 2400-tick (~36s) rolling window.
+      std::size_t bestCount = 0;
+      std::size_t bestStart = 0;
+      std::size_t bestEnd = 0;
+      for (std::size_t l = 0, r = 0; r < trigTicks.size(); ++r) {
+        while (trigTicks[r] - trigTicks[l] > 2400) ++l;
+        const std::size_t cnt = r - l + 1;
+        if (cnt > bestCount) {
+          bestCount = cnt;
+          bestStart = l;
+          bestEnd = r;
+        }
+      }
+      if (bestCount >= thresholds.triggerbotMinInstances) {
+        int conf = 48 + static_cast<int>(bestCount - thresholds.triggerbotMinInstances) * 8;
         conf = (std::min)(74, conf);
         MotionAnomaly anom;
         anom.kind = MotionAnomalyKind::Triggerbot;
-        anom.startTick = trigTicks.front();
-        anom.endTick = trigTicks.back();
-        anom.durationTicks = trigTicks.back() - trigTicks.front();
+        anom.startTick = trigTicks[bestStart];
+        anom.endTick = trigTicks[bestEnd];
+        anom.durationTicks = trigTicks[bestEnd] - trigTicks[bestStart];
         anom.entity = entity;
         anom.userId = userId;
-        anom.metric = static_cast<double>(trigTicks.size());
+        anom.metric = static_cast<double>(bestCount);
         anom.confidence = conf;
         anom.severity = severityForConfidence(conf);
-        anom.contextTag = fmtTag("[Triggerbot %zux | <=%dt]", trigTicks.size(),
+        anom.contextTag = fmtTag("[Triggerbot %zux | <=%dt]", bestCount,
             thresholds.triggerbotMaxDelayTicks);
         report.anomalies.push_back(std::move(anom));
       }
@@ -929,7 +976,8 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
       bool prevOnGround = (samples.front()->flags & kFlOnGround) != 0;
       for (std::size_t i = 1; i < samples.size(); ++i) {
         const auto* cur = samples[i];
-        if (cur->life != 0) {
+        if (cur->life != 0 || (cur->condEx2 & kCondBlastJumping) != 0
+            || (cur->cond & kCondTeleported) != 0) {
           consecutiveBhop = 0;
           prevOnGround = false;
           continue;

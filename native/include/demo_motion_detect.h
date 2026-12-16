@@ -26,7 +26,7 @@ struct MotionDetectThresholds {
   std::size_t teleportMaxReported = 8;
   std::int32_t respawnWindowTicks = 1200;
   // T9.1: AuditContextGuard window (+/-6 ticks) and unforced single-tick jump floor.
-  std::int32_t contextGuardWindowTicks = 6;
+  std::int32_t contextGuardWindowTicks = 10;
   double teleporterExitRadius = 64.0;
   double unforcedSingleTickJumpUnits = 256.0;
   std::int32_t maxContinuousDtTicks = 4;
@@ -114,7 +114,7 @@ class AuditContextGuard {
       std::uint32_t cond, std::uint32_t condEx2) const;
 
   AuditWhitelistReason checkViewWhitelist(std::int32_t entity, std::int32_t tick,
-      std::int32_t dtTicks, std::int32_t observerMode) const;
+      std::int32_t dtTicks, std::int32_t observerMode, std::uint32_t cond = 0) const;
 
  private:
   struct TickRange {
