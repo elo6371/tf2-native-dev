@@ -316,6 +316,7 @@ const wchar_t* uiText(UiTextId id) {
     {L"高 (1)", L"High (1)"},
     {L"标准 (2)", L"Standard (2)"},
     {L"低 (3)", L"Low (3)"},
+    {L"玩家饰品（关闭还原原版兵种）", L"Player cosmetics (off = stock class)"},
   };
   static_assert(std::size(kTable) == static_cast<std::size_t>(UiTextId::Count),
     "ui_strings kTable size must match UiTextId::Count");

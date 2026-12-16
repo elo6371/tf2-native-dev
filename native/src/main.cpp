@@ -3771,7 +3771,7 @@ PreparedAttachPayload prepareAttachMeshPayload(
   std::set<std::uint32_t> attachSlots;
   for (const auto& run : payload.runs) attachSlots.insert(run.materialSlot);
   const std::uint32_t attachFamilies =
-    tf2::native::selectableSkinFamilyCount(payload.skinFamilies);
+    tf2::native::selectableWeaponSkinFamilyCount(payload.skinFamilies);
   for (std::uint32_t family = 0; family < attachFamilies; ++family) {
     for (const std::uint32_t matSlot : attachSlots) {
       tf2::native::MaterialSlotResolution resolution;
@@ -12825,7 +12825,7 @@ bool outlineVertexExtent = false;
           for (const auto& run : prepared.runs) slots.insert(run.materialSlot);
           const std::uint32_t familyCount = prepared.priority == tf2::native::EntityMeshPriority::WorldProp
             ? std::max(1u, prepared.skinFamilies.skinFamilyCount)
-            : tf2::native::selectableSkinFamilyCount(prepared.skinFamilies);
+            : (prepared.priority == tf2::native::EntityMeshPriority::HeldWeapon ? tf2::native::selectableWeaponSkinFamilyCount(prepared.skinFamilies) : tf2::native::selectableSkinFamilyCount(prepared.skinFamilies));
           for (std::uint32_t family = 0; family < familyCount; ++family) {
             for (const auto slot : slots) {
               tf2::native::MaterialSlotResolution resolution;
@@ -13802,6 +13802,9 @@ bool outlineVertexExtent = false;
   tf2::native::ViewModelRequest viewModelOffhandRequest;
   std::string viewModelOffhandPath;
   bool viewModelOffhandUploaded = false;
+  tf2::native::ViewModelRequest viewModelWeaponAttachRequest;
+  std::string viewModelWeaponAttachPath;
+  bool viewModelWeaponAttachUploaded = false;
   // The primary slot has one vertex buffer, so its model has to be the one
   // in it. This records which mesh is in it, and it is why a switch in either
   // direction -- `--viewmodel` -> companion, or companion -> `--viewmodel` when a
@@ -16077,6 +16080,8 @@ bool outlineVertexExtent = false;
     viewModelMeshBufferBody = 0u;
     viewModelOffhandPath.clear();
     viewModelOffhandUploaded = false;
+    viewModelWeaponAttachPath.clear();
+    viewModelWeaponAttachUploaded = false;
     // The weapon body's slot is freed by the same reset and re-uploaded the same
     // way -- it is a separate buffer, so it needs its own record of what was in
     // it; leaving this one behind would let a post-reset scene update skip the
@@ -20805,12 +20810,46 @@ bool outlineVertexExtent = false;
           }
           return false;
         };
+        struct WeaponAttrSummary {
+          int itemDefIndex = -1;
+          int entitySkin = -1;
+          bool isAustralium = false;
+          bool isFestivized = false;
+        };
+        const auto inspectWeaponAttrs = [](const tf2::native::EntityState* ws) -> WeaponAttrSummary {
+          WeaponAttrSummary out;
+          if (!ws) return out;
+          if (const auto* p = tf2::native::findPropertyCandidate(*ws, "m_iItemDefinitionIndex");
+              p && p->type == tf2::native::SendPropType::Int && p->intValue >= 0 && p->intValue <= 1000000) {
+            out.itemDefIndex = static_cast<int>(p->intValue);
+          }
+          if (const auto* p = tf2::native::findPropertyCandidate(*ws, "m_nSkin");
+              p && p->type == tf2::native::SendPropType::Int && p->intValue >= 0) {
+            out.entitySkin = static_cast<int>(p->intValue);
+          }
+          if (const auto* p = tf2::native::findPropertyCandidate(*ws, "m_bIsFestivized");
+              p && p->type == tf2::native::SendPropType::Int && p->intValue != 0) {
+            out.isFestivized = true;
+          }
+          for (const auto& [k, v] : ws->properties) {
+            if (v.type == tf2::native::SendPropType::Int
+                && k.size() >= 25
+                && k.compare(k.size() - 25, 25, "m_iAttributeDefinitionIndex") == 0) {
+              if (v.intValue == 2027) out.isAustralium = true;
+              else if (v.intValue == 2053) out.isFestivized = true;
+            }
+          }
+          return out;
+        };
         struct HeldWeapon {
           tf2::native::PlayerWeaponLookup lookup;
           std::int32_t holdBone = -1;
           std::array<float, 12> holdLocal{};
           std::string holdSource;
           std::string weaponCacheKey;
+          std::string extraCacheKey;
+          int weaponSkinOverride = -1;
+          int extraSkinOverride = -1;
         };
         std::unordered_map<std::int32_t, HeldWeapon> heldByPlayer;
         std::unordered_set<std::int32_t> heldWeaponEntities;
@@ -20988,6 +21027,38 @@ bool outlineVertexExtent = false;
               continue;
             }
             held.weaponCacheKey = weaponCacheKey;
+            if (itemSchema && held.lookup.weaponEntityPresent
+                && held.lookup.weaponEntityIndex >= 0
+                && static_cast<std::size_t>(held.lookup.weaponEntityIndex) < currentEntityStates.size()) {
+              const auto& wState = currentEntityStates[static_cast<std::size_t>(held.lookup.weaponEntityIndex)];
+              const auto wAttrs = inspectWeaponAttrs(&wState);
+              const int hTeam = holder.transform.hasTeam ? static_cast<int>(holder.transform.team) : 0;
+              const auto extras = itemSchema->weaponExtras(wAttrs.itemDefIndex, hTeam, wAttrs.isFestivized, wAttrs.isAustralium);
+              if (extras.weaponSkinOverride >= 0) held.weaponSkinOverride = extras.weaponSkinOverride;
+              else if (wAttrs.entitySkin > 0) held.weaponSkinOverride = wAttrs.entitySkin;
+              held.extraSkinOverride = extras.attachedSkinOverride;
+              if (!extras.attachedModel.empty()) {
+                std::string extraKey;
+                if (interactivePlayback) {
+                  std::string extraNorm;
+                  bool extraDef = false;
+                  const bool extraFast = tryResolveAttachMeshFast(
+                    extras.attachedModel, attachMeshBooks, attachMeshTried,
+                    extraKey, extraNorm, extraDef, true);
+                  if (!extraFast && extraDef) {
+                    pendingSceneAttach.push_back({
+                      extras.attachedModel, std::move(extraNorm),
+                      tf2::native::EntityMeshPriority::HeldWeapon, "attach-extra", false,
+                      static_cast<std::int32_t>(holder.entityIndex), ranked.tier, ranked.distSq});
+                  }
+                } else {
+                  extraKey = supplyAttachMesh(
+                    extras.attachedModel, attachMeshBooks, attachMeshTried,
+                    tf2::native::EntityMeshPriority::HeldWeapon, "attach-extra");
+                }
+                held.extraCacheKey = std::move(extraKey);
+              }
+            }
             heldWeaponEntities.insert(held.lookup.weaponEntityIndex);
             heldByPlayer[static_cast<std::int32_t>(holder.entityIndex)] = std::move(held);
           }
@@ -21453,7 +21524,10 @@ bool outlineVertexExtent = false;
               }
               draw.body = bodyValue > 0 ? static_cast<std::uint32_t>(bodyValue) : 0u;
             }
-            if (draw.body == 0 && player && tf2::native::main_internal::g_cliCosmetics && itemSchema) {
+            if (player && !tf2::native::main_internal::g_cliCosmetics) {
+              draw.body = 0u;
+            }
+            if (draw.body == 0 && player && itemSchema) {
               const auto parts = entityBodyPartsByCacheKey.find(cacheKey);
               if (parts != entityBodyPartsByCacheKey.end()) {
                 const auto entity = static_cast<int>(instance.entityIndex);
@@ -21473,7 +21547,8 @@ bool outlineVertexExtent = false;
                 }
                 static const std::vector<int> noCosmeticItems;
                 const auto items = cosmeticItemsByOwner.find(entity);
-                const auto& wearables = items == cosmeticItemsByOwner.end() ? noCosmeticItems : items->second;
+                const auto& wearables = (!tf2::native::main_internal::g_cliCosmetics || items == cosmeticItemsByOwner.end())
+                  ? noCosmeticItems : items->second;
                 const int team = instance.transform.hasTeam && instance.transform.team == 2 ? 2
                   : instance.transform.hasTeam && instance.transform.team == 3 ? 3 : 0;
                 draw.body = tf2::native::computePlayerBody(parts->second, *itemSchema, team, wearables, weaponItem);
@@ -24234,8 +24309,10 @@ bool outlineVertexExtent = false;
                     std::uint32_t weaponFamilyCount = 0;
                     const auto weaponFamily = entitySkinFamilyCountByKey.find(held->second.weaponCacheKey);
                     if (weaponFamily != entitySkinFamilyCountByKey.end()) weaponFamilyCount = weaponFamily->second;
+                    const std::uint32_t effectiveWeaponReqSkin = held->second.weaponSkinOverride >= 0
+                      ? static_cast<std::uint32_t>(held->second.weaponSkinOverride) : requestedSkinFamily;
                     attachDraw.skinFamily =
-                      tf2::native::effectiveSkinFamily(weaponFamilyCount, requestedSkinFamily);
+                      tf2::native::effectiveSkinFamily(weaponFamilyCount, effectiveWeaponReqSkin);
                     // No skinning: a held weapon is rigid in the hand. Its own
                     // sequences (idle sway) would need a second binding and are not
                     // part of this feature; the bind pose IS the grip frame.
@@ -24474,6 +24551,21 @@ bool outlineVertexExtent = false;
                 }
                 draws.push_back(attachDraw);
                 ++attachDrawn;
+                if (const auto heldExtra = heldByPlayer.find(static_cast<std::int32_t>(instance.entityIndex));
+                    heldExtra != heldByPlayer.end() && !heldExtra->second.extraCacheKey.empty()) {
+                  auto extraDraw = attachDraw;
+                  extraDraw.cacheKey = heldExtra->second.extraCacheKey;
+                  extraDraw.skinningEnabled = false;
+                  extraDraw.boneOffset = 0;
+                  extraDraw.boneCount = 0;
+                  std::uint32_t extraFamilyCount = 0;
+                  const auto ef = entitySkinFamilyCountByKey.find(heldExtra->second.extraCacheKey);
+                  if (ef != entitySkinFamilyCountByKey.end()) extraFamilyCount = ef->second;
+                  const std::uint32_t extraReqSkin = heldExtra->second.extraSkinOverride >= 0
+                    ? static_cast<std::uint32_t>(heldExtra->second.extraSkinOverride) : requestedSkinFamily;
+                  extraDraw.skinFamily = tf2::native::effectiveSkinFamily(extraFamilyCount, extraReqSkin);
+                  draws.push_back(std::move(extraDraw));
+                }
               } else {
                 ++attachOverBudget;
               }
@@ -26079,7 +26171,40 @@ bool outlineVertexExtent = false;
           std::max(armsFamilyCount, weaponFamilyCount));
         state.skinFamily = std::min(skinResolution.skinFamily, armsFamilyCount - 1u);
         state.useBluSkin = useObservedViewModel && state.skinFamily == 1u;
-        weaponDrawState.skinFamily = std::min(skinResolution.skinFamily, weaponFamilyCount - 1u);
+        tf2::native::WeaponVisualExtras vmWeaponExtras{};
+        if (itemSchema && weaponEntityState != nullptr) {
+          int vmItemDef = -1;
+          int vmEntitySkin = -1;
+          bool vmAust = false;
+          bool vmFest = false;
+          if (const auto* p = tf2::native::findPropertyCandidate(*weaponEntityState, "m_iItemDefinitionIndex");
+              p && p->type == tf2::native::SendPropType::Int && p->intValue >= 0 && p->intValue <= 1000000) {
+            vmItemDef = static_cast<int>(p->intValue);
+          }
+          if (const auto* p = tf2::native::findPropertyCandidate(*weaponEntityState, "m_nSkin");
+              p && p->type == tf2::native::SendPropType::Int && p->intValue >= 0) {
+            vmEntitySkin = static_cast<int>(p->intValue);
+          }
+          if (const auto* p = tf2::native::findPropertyCandidate(*weaponEntityState, "m_bIsFestivized");
+              p && p->type == tf2::native::SendPropType::Int && p->intValue != 0) {
+            vmFest = true;
+          }
+          for (const auto& [k, v] : weaponEntityState->properties) {
+            if (v.type == tf2::native::SendPropType::Int && k.size() >= 25
+                && k.compare(k.size() - 25, 25, "m_iAttributeDefinitionIndex") == 0) {
+              if (v.intValue == 2027) vmAust = true;
+              else if (v.intValue == 2053) vmFest = true;
+            }
+          }
+          vmWeaponExtras = itemSchema->weaponExtras(vmItemDef, static_cast<int>(ownerTeam), vmFest, vmAust);
+          if (vmWeaponExtras.weaponSkinOverride < 0 && vmEntitySkin > 0) {
+            vmWeaponExtras.weaponSkinOverride = vmEntitySkin;
+          }
+        }
+        const std::uint32_t desiredVmWeaponSkin = vmWeaponExtras.weaponSkinOverride >= 0
+          ? static_cast<std::uint32_t>(vmWeaponExtras.weaponSkinOverride)
+          : skinResolution.skinFamily;
+        weaponDrawState.skinFamily = desiredVmWeaponSkin < weaponFamilyCount ? desiredVmWeaponSkin : (weaponFamilyCount > 0 ? (std::min)(skinResolution.skinFamily, weaponFamilyCount - 1u) : 0u);
         weaponDrawState.useBluSkin = useObservedViewModel && weaponDrawState.skinFamily == 1u;
         const auto* skinMatrices = &outcome.skinMatrices;
         std::vector<std::array<float, 16>> combinedSkinMatrices;
@@ -26268,8 +26393,61 @@ bool outlineVertexExtent = false;
             }
           }
         }
+        tf2::native::ViewModelDrawState vmAttachState{};
+        vmAttachState.enabled = false;
+        if (weaponDrawState.enabled && !vmWeaponExtras.attachedModelVm.empty()) {
+          if (viewModelWeaponAttachPath != vmWeaponExtras.attachedModelVm) {
+            viewModelWeaponAttachPath = vmWeaponExtras.attachedModelVm;
+            viewModelWeaponAttachRequest = tf2::native::buildViewModelCompanionRequest(
+              assets, viewModelWeaponAttachPath,
+              viewModelLeftHand ? tf2::native::ViewModelHand::Left : tf2::native::ViewModelHand::Right,
+              state.fov);
+            viewModelWeaponAttachUploaded = false;
+            if (viewModelWeaponAttachRequest.status == tf2::native::ViewModelStatus::Ok) {
+              uploadViewModelMaterials(renderer, viewModelWeaponAttachRequest.materials, viewModelFlatColor, interactivePlayback);
+              const auto attachRanges = viewModelDrawRangesFor(viewModelWeaponAttachRequest, viewModelFlatColor, viewModelMaterialSlotOverride);
+              viewModelWeaponAttachUploaded = !attachRanges.empty()
+                && renderer.uploadViewModelAttachmentMesh(viewModelWeaponAttachRequest.mesh.vertices, attachRanges);
+            }
+          }
+          if (viewModelWeaponAttachUploaded) {
+            vmAttachState = weaponDrawState;
+            vmAttachState.enabled = true;
+            vmAttachState.skinningEnabled = false;
+            vmAttachState.skinBoneOffset = 0;
+            vmAttachState.boneCount = 0;
+            const std::uint32_t attachFamCount = std::max<std::uint32_t>(1u,
+              std::min<std::uint32_t>(viewModelWeaponAttachRequest.skinFamilies.skinFamilyCount,
+                static_cast<std::uint32_t>(tf2::native::kViewModelSkinFamilyVariants)));
+            const std::uint32_t reqAttachSkin = vmWeaponExtras.attachedSkinOverride >= 0
+              ? static_cast<std::uint32_t>(vmWeaponExtras.attachedSkinOverride)
+              : (ownerTeam == 3u ? 1u : 0u);
+            vmAttachState.skinFamily = reqAttachSkin < attachFamCount ? reqAttachSkin : 0u;
+            if (!viewModelIdentityBones && poseAvailable && viewModelApplyAnimation
+                && !viewModelWeaponAttachRequest.bones.empty()) {
+              std::vector<tf2::native::WearableBoneBinding> attachBindings;
+              attachBindings.reserve(viewModelWeaponAttachRequest.bones.size());
+              for (const auto& b : viewModelWeaponAttachRequest.bones) {
+                attachBindings.push_back({b.name, b.parent, b.poseToBone, b.poseToBoneValid});
+              }
+              std::vector<std::string> armNames;
+              armNames.reserve(drawnRequest.bones.size());
+              for (const auto& b : drawnRequest.bones) armNames.push_back(b.name);
+              const auto am = tf2::native::buildWearableBoneMatrices(
+                attachBindings, armNames, outcome.boneModelMatrices);
+              if (am.ownerPoseAvailable && am.mergedBones > 0 && am.matrices.size() == attachBindings.size()) {
+                if (combinedSkinMatrices.empty()) combinedSkinMatrices = *skinMatrices;
+                vmAttachState.skinBoneOffset = static_cast<std::uint32_t>(combinedSkinMatrices.size());
+                vmAttachState.boneCount = static_cast<std::uint32_t>(am.matrices.size());
+                combinedSkinMatrices.insert(combinedSkinMatrices.end(), am.matrices.begin(), am.matrices.end());
+                skinMatrices = &combinedSkinMatrices;
+                vmAttachState.skinningEnabled = true;
+              }
+            }
+          }
+        }
         const bool poseUploaded = !viewModelIdentityBones && viewModelApplyAnimation
-          && (poseAvailable || offhandBoneCount > 0) && renderer.uploadViewModelBones(*skinMatrices);
+          && (poseAvailable || offhandBoneCount > 0 || vmAttachState.boneCount > 0) && renderer.uploadViewModelBones(*skinMatrices);
         renderer.setViewModelOffhandPose(offhandBoneOffset, poseUploaded ? offhandBoneCount : 0);
         if (viewModelIdentityBones) {
           // The identity-bone instrument owns the pass state. It uploads one
@@ -26407,6 +26585,8 @@ bool outlineVertexExtent = false;
         }
         if (viewModelCompanion.loading) weaponDrawState.enabled = false;
         renderer.setViewModelWeaponState(weaponDrawState);
+        if (viewModelCompanion.loading || !weaponDrawState.enabled) vmAttachState.enabled = false;
+        renderer.setViewModelAttachmentState(vmAttachState);
         if (interactivePlayback && state.enabled && medicArms) {
           traceFmt("workspace: medic tick=%d owner=%d team=%d bluSkin=%d medigun=%d weaponSkinning=%d beamOwner=%d",
             g_playback.tick, observedPlayer, hudState.team, state.useBluSkin ? 1 : 0, medigun ? 1 : 0,

@@ -311,6 +311,7 @@ enum class UiTextId {
   TexDetailHigh,
   TexDetailStandard,
   TexDetailLow,
+  PlayerCosmetics,
   Count,
 };
 

@@ -674,6 +674,7 @@ constexpr int kWorkspaceTexDetailLabel = 4543;
 constexpr int kWorkspaceTexDetail = 4544;
 constexpr int kWorkspaceAnisoLabel = 4545;
 constexpr int kWorkspaceAniso = 4546;
+constexpr int kWorkspaceCosmetics = 4547;
 
 int aaComboIndex(int aa) {
   if (aa >= 8) return 3;
@@ -734,7 +735,7 @@ const UiTextId kPageNames[] = {UiTextId::Graphics, UiTextId::Playback, UiTextId:
   UiTextId::Shortcuts, UiTextId::AnomalyDetection, UiTextId::PathsAndCache};
 
 constexpr std::array kWorkspaceToggles{kWorkspaceVsync, kWorkspaceKills, kWorkspaceDamage,
-  kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap};
+  kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceCosmetics};
 
 std::size_t workspaceToggleIndex(int id) {
   return static_cast<std::size_t>(std::find(kWorkspaceToggles.begin(),
@@ -830,7 +831,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         kWorkspaceAntiAliasingLabel, kWorkspaceAntiAliasing, kWorkspaceTexResLabel, kWorkspaceTexRes,
         kWorkspaceTexDetailLabel, kWorkspaceTexDetail, kWorkspaceAnisoLabel, kWorkspaceAniso},
       {kWorkspaceKills},
-      {kWorkspaceDamage, kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceLanguageLabel, kWorkspaceLanguage},
+      {kWorkspaceDamage, kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceCosmetics, kWorkspaceLanguageLabel, kWorkspaceLanguage},
       {kWorkspaceVolumeLabel, kWorkspaceVolume, kHitFeedbackVolumeLabel, kHitFeedbackVolume, kWorkspaceVolumeSlider, kHitFeedbackVolumeSlider},
       {kWorkspaceShortcutLabel, kShortcutActions, kWorkspaceChordLabel, kShortcutChord, kShortcutApply},
       {kWorkspaceDetection},
@@ -971,8 +972,9 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       kShortcutChord, 455, 467, 225, 28);
     child(0, L"STATIC", L"", 0, kShortcutStatus, 16, 529, 650, 26);
     toggle(kFullscreenMinimap, UiTextId::FullscreenMinimap, 214, fullscreenMinimapPreference());
-    child(0, L"STATIC", uiText(UiTextId::LanguageLabel), 0, kWorkspaceLanguageLabel, 170, 264, 360, 28);
-    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceLanguage, 584, 258, 216, 116);
+    toggle(kWorkspaceCosmetics, UiTextId::PlayerCosmetics, 254, render.cosmetics);
+    child(0, L"STATIC", uiText(UiTextId::LanguageLabel), 0, kWorkspaceLanguageLabel, 170, 304, 360, 28);
+    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceLanguage, 584, 298, 216, 116);
     SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::LanguageChinese)));
     SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"English"));
     SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_SETCURSEL, uiEnglish() ? 1 : 0, 0);
@@ -1151,6 +1153,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         {kHitFeedbackVolumeLabel, UiTextId::HitFeedbackVolume},
         {kWorkspaceDetection, UiTextId::DetectionHelp}, {kWorkspaceShortcutLabel, UiTextId::Action},
         {kWorkspaceChordLabel, UiTextId::Shortcuts}, {kFullscreenMinimap, UiTextId::FullscreenMinimap},
+        {kWorkspaceCosmetics, UiTextId::PlayerCosmetics},
         {kShortcutApply, UiTextId::Save}, {kWorkspaceLanguageLabel, UiTextId::LanguageLabel},
         {kDemoCacheLabel, UiTextId::DemoCacheFolder}, {kDemoCacheSave, UiTextId::Save},
         {kWorkspaceAntiAliasingLabel, UiTextId::AntiAliasingLabel},
@@ -1237,7 +1240,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
           || id == kWorkspaceTexDetail || id == kWorkspaceAniso) && HIWORD(wp) == CBN_SELCHANGE)
         || (id == kWorkspaceReset && HIWORD(wp) == BN_CLICKED)
         || ((id == kWorkspaceVsync || id == kWorkspaceKills || id == kWorkspaceDamage
-          || id == kWorkspaceTrails || id == kWorkspaceBullets) && HIWORD(wp) == BN_CLICKED)) {
+          || id == kWorkspaceTrails || id == kWorkspaceBullets || id == kWorkspaceCosmetics) && HIWORD(wp) == BN_CLICKED)) {
       if (auto* context = boundSettingsPanelContext()) {
         auto updated = *context->persistent;
         auto render = editor->renderer ? editor->renderer->settings() : updated.render;
@@ -1284,6 +1287,11 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
           updated.features.bulletTracer = checked;
           updated.bulletTracerGiven = true;
         }
+        if (id == kWorkspaceCosmetics) {
+          render.cosmetics = checked;
+          updated.features.cosmetics = checked;
+          updated.cosmeticsGiven = true;
+        }
         updated.render = render;
         if (saveSettings(updated)) {
           *context->persistent = std::move(updated);
@@ -1293,6 +1301,10 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
           InvalidateRect(GetDlgItem(dialog, id), nullptr, FALSE);
         }
           if (id == kWorkspaceBullets && context->bindings.bulletTracer) *context->bindings.bulletTracer = checked;
+          if (id == kWorkspaceCosmetics) {
+            if (context->bindings.cosmetics) *context->bindings.cosmetics = checked;
+            if (context->bindings.onCosmeticsChanged) context->bindings.onCosmeticsChanged(checked);
+          }
           SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::SettingsSaved));
         } else {
           SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::SettingsSaveFailed));

@@ -614,7 +614,7 @@ struct ViewModelSkinVariant {
 // The number of skin families a range carries a binding for. Two is the
 // table's own cap (material_slot_resolution.h kMaxSelectedSkinFamilies): `c_*`
 // viewmodels declare exactly 2 (RED/BLU) and the pass has never selected more.
-constexpr std::size_t kViewModelSkinFamilyVariants = 2;
+constexpr std::size_t kViewModelSkinFamilyVariants = 16;
 
 struct ViewModelDrawRange {
   std::uint32_t firstVertex = 0;
@@ -2440,6 +2440,9 @@ public:
   bool uploadViewModelWeaponMesh(const std::vector<ModelDrawVertex>& vertices,
     const std::vector<ViewModelDrawRange>& ranges = {});
   void setViewModelWeaponState(const ViewModelDrawState& state);
+  bool uploadViewModelAttachmentMesh(const std::vector<ModelDrawVertex>& vertices,
+    const std::vector<ViewModelDrawRange>& ranges = {});
+  void setViewModelAttachmentState(const ViewModelDrawState& state);
   const ViewModelDrawState& viewModelWeaponState() const { return viewModelWeaponState_; }
   // The weapon body's material readings. They are separate accessors from the
   // arms' on purpose: the two draws share the texture cache but not their state,
@@ -3394,6 +3397,12 @@ private:
   float viewModelWeaponMeshCenter_[3] = {};
   float viewModelWeaponMeshRadius_ = 0.0f;
   ViewModelDrawState viewModelWeaponState_{};
+  Microsoft::WRL::ComPtr<ID3D11Buffer> viewModelAttachmentVertexBuffer_;
+  UINT viewModelAttachmentVertexCount_ = 0;
+  float viewModelAttachmentMeshCenter_[3] = {};
+  float viewModelAttachmentMeshRadius_ = 0.0f;
+  ViewModelDrawState viewModelAttachmentState_{};
+  std::vector<ViewModelDrawRange> viewModelAttachmentDrawRanges_;
   // The body's own range table, uploaded with its mesh. Empty means "no range
   // information", which is the whole-buffer draw this pass issued before T14;
   // it is kept as that rather than turned into a one-range fallback, because the

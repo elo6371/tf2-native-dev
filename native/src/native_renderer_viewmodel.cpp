@@ -1361,6 +1361,45 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
     ++viewModelWeaponDrawCallCount_;
     viewModelWeaponDrawReason_ = "drawn";
+    if (viewModelAttachmentState_.enabled && viewModelAttachmentVertexBuffer_
+        && viewModelAttachmentVertexCount_ >= 3) {
+      const auto attachBoneOffset = viewModelAttachmentState_.skinBoneOffset;
+      const auto attachBoneCount = viewModelAttachmentState_.boneCount;
+      const bool attachSkinned = viewModelAttachmentState_.skinningEnabled
+        && attachBoneCount > 0 && attachBoneOffset <= viewModelBoneUploadCount_
+        && attachBoneCount <= viewModelBoneUploadCount_ - attachBoneOffset;
+      ViewModelConstantsData attachConstants = weaponConstants;
+      attachConstants.skinInfo = attachSkinned
+        ? XMFLOAT4(static_cast<float>(attachBoneCount), static_cast<float>(attachBoneOffset), 0.0f, 0.0f)
+        : weaponConstants.skinInfo;
+      auto* attachBuffer = viewModelAttachmentVertexBuffer_.Get();
+      context_->IASetVertexBuffers(0, 1, &attachBuffer, &stride, &offset);
+      for (const auto& range : viewModelAttachmentDrawRanges_) {
+        const auto& variant = viewModelAttachmentState_.skinFamily < kViewModelSkinFamilyVariants
+          && !range.variants[viewModelAttachmentState_.skinFamily].materialKey.empty()
+          ? range.variants[viewModelAttachmentState_.skinFamily]
+          : range.variants[0];
+        auto cached = variant.materialKey.empty()
+          ? viewModelMaterialTextures_.end()
+          : viewModelMaterialTextures_.find(variant.materialKey);
+        const bool textured = cached != viewModelMaterialTextures_.end();
+        attachConstants.material = XMFLOAT4(textured ? 1.0f : 0.0f,
+          variant.alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
+        context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &attachConstants, 0, 0);
+        if (textured) {
+          bindSlot0(cached->second.Get(), "weapon-attach-range");
+          context_->OMSetBlendState(cloakBlend || variant.translucent
+            ? viewModelAlphaBlendState_.Get() : nullptr, nullptr, 0xffffffffu);
+        } else {
+          bindSlot0(nullView, "weapon-attach-fallback");
+          context_->OMSetBlendState(cloakBlend ? viewModelAlphaBlendState_.Get() : nullptr,
+            nullptr, 0xffffffffu);
+        }
+        context_->Draw(range.vertexCount, range.firstVertex);
+      }
+      bindSlot0(nullView, "weapon-attach-clear");
+      context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+    }
   }
   if (viewModelOffhandVertexBuffer_ && viewModelOffhandVertexCount_ >= 3
       && viewModelOffhandBoneCount_ > 0 && viewModelOffhandBoneOffset_ <= viewModelBoneUploadCount_
@@ -1451,6 +1490,22 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
 void Renderer::setViewModelWeaponState(const ViewModelDrawState& state) {
   viewModelWeaponState_ = state;
   viewModelWeaponState_.fov = clampViewModelFov(state.fov);
+}
+
+bool Renderer::uploadViewModelAttachmentMesh(const std::vector<ModelDrawVertex>& vertices,
+    const std::vector<ViewModelDrawRange>& ranges) {
+  if (!uploadViewModelMeshInto(device_.Get(), vertices, viewModelAttachmentVertexBuffer_,
+      viewModelAttachmentVertexCount_, viewModelAttachmentMeshCenter_, viewModelAttachmentMeshRadius_)) {
+    viewModelAttachmentDrawRanges_.clear();
+    return false;
+  }
+  viewModelAttachmentDrawRanges_ = ranges;
+  return true;
+}
+
+void Renderer::setViewModelAttachmentState(const ViewModelDrawState& state) {
+  viewModelAttachmentState_ = state;
+  viewModelAttachmentState_.fov = clampViewModelFov(state.fov);
 }
 
 } // namespace tf2::native
