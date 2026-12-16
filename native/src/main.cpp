@@ -4708,6 +4708,34 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       if (GetCapture() == window) ReleaseCapture();
       return 0;
     }
+    if (message == WM_LBUTTONDOWN && g_playback.enabled) {
+      const int bhX = static_cast<int>(static_cast<short>(LOWORD(lParam)));
+      const int bhY = static_cast<int>(static_cast<short>(HIWORD(lParam)));
+      const std::int32_t bhEntity =
+        tf2::native::main_internal::hudBroadcastHitTestPlayer(bhX, bhY);
+      if (bhEntity >= 1) {
+        g_shellBarClickConsumed = true;
+        if (g_paneSplit && g_activePane == 1u) {
+          g_pane1PendingPick = bhEntity;
+          if (g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook) {
+            g_pane1CameraMode.setMode(tf2::native::CameraMode::FirstPerson);
+          }
+        } else {
+          g_followPendingEntity = bhEntity;
+          g_spectateManualTarget = bhEntity;
+          g_povDesiredTargetEntity = bhEntity;
+          if (g_workspaceCameraEnabled) {
+            g_workspaceFollowOverride = true;
+            g_workspaceDeathCamera.valid = false;
+            if (g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
+              g_cameraMode.setMode(tf2::native::CameraMode::FirstPerson);
+            }
+          }
+        }
+        InvalidateRect(window, nullptr, FALSE);
+        return 0;
+      }
+    }
     if (message == WM_LBUTTONDOWN
         && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace
         && beginFreeCameraDrag(g_paneSplit ? g_activePane : 0u)) {
@@ -26782,6 +26810,93 @@ bool outlineVertexExtent = false;
             smoke.color[3] = 0.32f * (1.0f - age);
             smoke.blend = tf2::native::FxBlend::Alpha;
             fxList.sprites.push_back(smoke);
+            fxList.enabled = true;
+            fxList.tick = sceneTick;
+          }
+          // v0.1.5: RED/BLU spherical explosion FX for rockets, stickies, and grenades.
+          // Pop-in (~0.06s) followed by quadratic fade-out (~0.32s), total ~0.38s matching TF2.
+          const int explosionTicks = std::max(
+            1, static_cast<int>(std::lround(0.38 * g_playback.tickRate)));
+          for (const auto& ev : demoNetworkSummary.projectileTimeline) {
+            if (!ev.hasOrigin) continue;
+            if (ev.className != "CTETFExplosion" && ev.className != "CTEExplosion") continue;
+            const std::int32_t dt = sceneTick - ev.tick;
+            if (dt < 0 || dt > explosionTicks) continue;
+            std::int32_t team = 0;
+            if (ev.hasOwner && ev.owner >= 1) {
+              const std::size_t ownerSlot = static_cast<std::size_t>(ev.owner);
+              if (ownerSlot < currentEntityStates.size() && currentEntityStates[ownerSlot].classId >= 0) {
+                const auto& props = currentEntityStates[ownerSlot].properties;
+                auto it = props.find("m_iTeamNum");
+                if (it == props.end()) it = props.find("DT_BaseEntity.m_iTeamNum");
+                if (it != props.end() && it->second.type == tf2::native::SendPropType::Int) {
+                  team = static_cast<std::int32_t>(it->second.intValue);
+                }
+              }
+            }
+            if (team != 2 && team != 3) {
+              float bestDistSq = 240.0f * 240.0f;
+              for (const auto& prow : tf2::native::queryProjectileTracksInRange(
+                     demoNetworkSummary, ev.tick - 12, ev.tick + 2)) {
+                std::int32_t pteam = prow.hasTeam ? static_cast<std::int32_t>(prow.teamRaw) : 0;
+                if (pteam != 2 && pteam != 3 && prow.hasOwner && prow.ownerIndex >= 1
+                    && static_cast<std::size_t>(prow.ownerIndex) < currentEntityStates.size()) {
+                  const auto& props = currentEntityStates[prow.ownerIndex].properties;
+                  auto it = props.find("m_iTeamNum");
+                  if (it == props.end()) it = props.find("DT_BaseEntity.m_iTeamNum");
+                  if (it != props.end() && it->second.type == tf2::native::SendPropType::Int) {
+                    pteam = static_cast<std::int32_t>(it->second.intValue);
+                  }
+                }
+                if (pteam != 2 && pteam != 3) continue;
+                const float dx = prow.origin[0] - ev.origin[0];
+                const float dy = prow.origin[1] - ev.origin[1];
+                const float dz = prow.origin[2] - ev.origin[2];
+                const float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < bestDistSq) {
+                  bestDistSq = d2;
+                  team = pteam;
+                }
+              }
+            }
+            const float t = static_cast<float>(dt) / static_cast<float>(explosionTicks);
+            float fade = 0.0f;
+            float scale = 1.0f;
+            if (t < 0.16f) {
+              fade = t / 0.16f;
+              scale = 0.35f + 0.65f * fade;
+            } else {
+              const float u = (t - 0.16f) / 0.84f;
+              fade = (1.0f - u) * (1.0f - u);
+              scale = 1.0f + 0.30f * u;
+            }
+            const float baseR = ev.hasRadius
+              ? std::clamp(static_cast<float>(ev.radius) * 0.42f, 40.0f, 96.0f)
+              : 64.0f;
+            tf2::native::FxSprite outer{};
+            std::copy_n(ev.origin, 3, outer.center);
+            outer.radius = baseR * scale;
+            outer.blend = tf2::native::FxBlend::Alpha;
+            tf2::native::FxSprite core{};
+            std::copy_n(ev.origin, 3, core.center);
+            core.radius = baseR * 0.56f * scale;
+            core.blend = tf2::native::FxBlend::Additive;
+            if (team == 2) {
+              outer.color[0] = 0.96f; outer.color[1] = 0.24f; outer.color[2] = 0.16f;
+              core.color[0] = 1.00f; core.color[1] = 0.72f; core.color[2] = 0.40f;
+            } else if (team == 3) {
+              outer.color[0] = 0.18f; outer.color[1] = 0.56f; outer.color[2] = 0.98f;
+              core.color[0] = 0.62f; core.color[1] = 0.88f; core.color[2] = 1.00f;
+            } else {
+              outer.color[0] = 1.00f; outer.color[1] = 0.56f; outer.color[2] = 0.16f;
+              core.color[0] = 1.00f; core.color[1] = 0.90f; core.color[2] = 0.64f;
+            }
+            outer.color[3] = 0.72f * fade;
+            core.color[3] = 0.85f * fade * (1.0f - 0.35f * t);
+            fxList.sprites.push_back(outer);
+            fxList.sprites.push_back(core);
+            fxList.enabled = true;
+            fxList.tick = sceneTick;
           }
         }
         char fxLine[256];

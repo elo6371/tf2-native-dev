@@ -179,6 +179,7 @@ void hudSetCrosshairViewport(const RECT& viewport);
 void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
     const DemoNetworkSummary& summary, std::int32_t observedEntity, std::int32_t playbackTick);
 bool hudBroadcastEnabled();
+std::int32_t hudBroadcastHitTestPlayer(int clientX, int clientY);
 void hudSetBroadcastFx(const tf2::native::GameplayFxReading* reading);
 void hudSetNearbyMapVersionNotice(const std::string& requestedMap, const std::string& resolvedMap);
 void hudUpdateStatus(HWND window);

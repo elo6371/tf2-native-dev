@@ -578,7 +578,7 @@ BroadcastHudDraw broadcastHudCompose(const BroadcastHudInput& input) {
   // ---- the followed player's box. Fullscreen layout places it bottom-right
   // alongside ammo/HP/uber (clear of bottom-center objectives); windowed
   // broadcast keeps the legacy bottom-centre placement.
-  if (input.observedEntity >= 1) {
+  if (input.showObservedCard && input.observedEntity >= 1) {
     draw.observedW = static_cast<int>(std::lround((input.fullscreenLayout ? 280.0 : 260.0) * s));
     draw.observedH = static_cast<int>(std::lround((input.fullscreenLayout ? 68.0 : 56.0) * s));
     draw.observedX = input.fullscreenLayout

@@ -2311,6 +2311,14 @@ int g_shellFsLastBarPct = -1;
 std::size_t g_shellFsLastKf = 0;
 std::int32_t g_workspaceObservedEntity = -1;
 float g_workspaceBroadcastAvoidLeft = 0.0f;
+struct BroadcastHudHitRow {
+  std::int32_t entity = -1;
+  int left = 0;
+  int top = 0;
+  int right = 0;
+  int bottom = 0;
+};
+std::vector<BroadcastHudHitRow> g_broadcastHudHitRows;
 
 bool g_killfeedAssetsInit = false;
 bool g_killfeedAssetsOk = false;
@@ -2634,6 +2642,15 @@ void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
   g_renderer->setHudEnabled(!primitives.empty());
 }
 bool hudBroadcastEnabled() { return g_hudBroadcast; }
+std::int32_t hudBroadcastHitTestPlayer(int clientX, int clientY) {
+  for (const auto& row : g_broadcastHudHitRows) {
+    if (clientX >= row.left && clientX < row.right
+        && clientY >= row.top && clientY < row.bottom) {
+      return row.entity;
+    }
+  }
+  return -1;
+}
 void hudSetBroadcastFx(const tf2::native::GameplayFxReading* reading) {
   g_hudBroadcastFx = reading;
 }
@@ -2884,6 +2901,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   tf2::native::BroadcastHudDraw broadcast;
   g_workspaceBroadcastPrimitives.clear();
   g_workspaceBroadcastAvoidLeft = 0.0f;
+  g_broadcastHudHitRows.clear();
   if ((g_hudBroadcast || shellFs) && !overviewOpen) {
     tf2::native::BroadcastHudInput broadcastInput;
     broadcastInput.fullscreenLayout = shellFs;
@@ -2911,6 +2929,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
         ? hudLiveClassName(target.playerClass) : std::string{};
     } else if (workspaceBroadcast) {
       broadcastInput.observedEntity = g_workspaceObservedEntity;
+      broadcastInput.showObservedCard = false;
     }
     broadcastInput.live.roundTimerKnown = reading.roundTimerKnown;
     broadcastInput.live.roundTimerSeconds = reading.roundTimerSeconds;
@@ -2967,6 +2986,21 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     broadcastInput.serverTick = playback.tick;
     broadcastInput.tickRate = playback.tickRate;
     broadcast = tf2::native::broadcastHudCompose(broadcastInput);
+    if (broadcast.visible) {
+      const int offsetX = workspaceBroadcast ? static_cast<int>(g_hudBroadcastViewport.left) : 0;
+      const int offsetY = workspaceBroadcast ? static_cast<int>(g_hudBroadcastViewport.top) : 0;
+      g_broadcastHudHitRows.reserve(broadcast.rows.size());
+      for (const auto& row : broadcast.rows) {
+        if (!row.placed || row.entity < 1) continue;
+        g_broadcastHudHitRows.push_back({
+          row.entity,
+          offsetX + row.x,
+          offsetY + row.y,
+          offsetX + row.x + row.w,
+          offsetY + row.y + row.h
+        });
+      }
+    }
     if (workspaceBroadcast) {
       if (broadcast.visible && broadcast.redRows > 0) {
         g_workspaceBroadcastAvoidLeft =
