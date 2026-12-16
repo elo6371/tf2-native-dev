@@ -379,7 +379,8 @@ ViewModelAnimationOutcome resolveViewModelAnimationInput(
   const ViewModelAnimationInput& input,
   const ViewModelRequest& drawn,
   const AnimationBinding* drawnBinding,
-  const AnimationSampleRequest& timing, double fractionalServerTick = -1.0);
+  const AnimationSampleRequest& timing, double fractionalServerTick = -1.0,
+  AnimationSequenceTransition* transition = nullptr, double demoSeconds = 0.0);
 
 // The model-space box a mesh occupies before and after a pose, so "where does
 // the skinned mesh actually end up" is a number rather than an inference from

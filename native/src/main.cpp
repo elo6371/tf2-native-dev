@@ -13805,6 +13805,7 @@ bool outlineVertexExtent = false;
   tf2::native::ViewModelRequest viewModelWeaponAttachRequest;
   std::string viewModelWeaponAttachPath;
   bool viewModelWeaponAttachUploaded = false;
+  tf2::native::AnimationSequenceTransition viewModelAnimTransition;
   // The primary slot has one vertex buffer, so its model has to be the one
   // in it. This records which mesh is in it, and it is why a switch in either
   // direction -- `--viewmodel` -> companion, or companion -> `--viewmodel` when a
@@ -16082,6 +16083,7 @@ bool outlineVertexExtent = false;
     viewModelOffhandUploaded = false;
     viewModelWeaponAttachPath.clear();
     viewModelWeaponAttachUploaded = false;
+    viewModelAnimTransition = {};
     // The weapon body's slot is freed by the same reset and re-uploaded the same
     // way -- it is a separate buffer, so it needs its own record of what was in
     // it; leaving this one behind would let a post-reset scene update skip the
@@ -26108,9 +26110,13 @@ bool outlineVertexExtent = false;
         const auto* binding = drawnRequest.status == tf2::native::ViewModelStatus::Ok
           ? viewModelAnimations.resolve(drawnRequest.path, bindingStatus, bindingReason)
           : nullptr;
+        const double vmFracTick = smoothStvAnimation ? animationClockSample.tick : -1.0;
+        const double vmDemoSec = g_playback.tickRate > 0.0
+          ? (vmFracTick >= 0.0 ? vmFracTick : static_cast<double>(timing.tick)) / g_playback.tickRate
+          : 0.0;
         const auto outcome = tf2::native::resolveViewModelAnimationInput(
-          animationInput, drawnRequest, binding, timing,
-          smoothStvAnimation ? animationClockSample.tick : -1.0);
+          animationInput, drawnRequest, binding, timing, vmFracTick,
+          interactivePlayback ? &viewModelAnimTransition : nullptr, vmDemoSec);
         state.animationStatus = tf2::native::viewModelAnimationStatusName(outcome.status);
         // The pose is AVAILABLE when the contract accepted the input, and APPLIED
         // only when the caller asked for it. Those are deliberately two different

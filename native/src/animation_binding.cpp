@@ -1411,11 +1411,21 @@ static float applySequenceTransition(const AnimationBinding& binding,
       && (current.sequence != request.sequence || weaponChanged || layersChanged)) {
     const auto& from = binding.anims.sequences[static_cast<std::size_t>(transition.current.sequence)];
     const auto& to = binding.anims.sequences[static_cast<std::size_t>(request.sequence)];
-    if ((to.flags & kStudioSnapFlag) != 0) {
+    if ((to.flags & kStudioSnapFlag) != 0 && !weaponChanged) {
       transition.outgoing.clear();
     } else if (std::isfinite(from.fadeOutSeconds) && std::isfinite(to.fadeInSeconds)) {
-      const float duration = (std::min)(from.fadeOutSeconds, to.fadeInSeconds);
+      float duration = (std::min)(from.fadeOutSeconds, to.fadeInSeconds);
+      if (weaponChanged) {
+        // ANIM-2: preserve lower-body gait across weapon switches even when MDL fadeIn is 0.
+        duration = std::clamp(duration > 0.0f ? duration : 0.14f, 0.08f, 0.22f);
+      } else if (duration <= 0.0f && (to.flags & kStudioSnapFlag) == 0) {
+        // ANIM-1: subtle crossfade for sequence switches (e.g. 1P ViewModel idle/fire/reload) with 0 MDL fadeIn.
+        duration = 0.07f;
+      }
       if (duration > 0.0f) {
+        if (transition.outgoing.size() >= 3u) {
+          transition.outgoing.erase(transition.outgoing.begin());
+        }
         transition.outgoing.push_back({current, transition.lastSeconds, demoSeconds, duration});
       }
     }
@@ -1445,7 +1455,7 @@ static float applySequenceTransition(const AnimationBinding& binding,
         old.transitionCycleRate, elapsed);
     }
     AnimationSampleResult unused;
-    LocalPose previous;
+    thread_local LocalPose previous;
     std::string reason;
     if (sampleAnimationBasePose(&binding, old, unused, previous)
         && applyAnimationOverlay(pose, previous, weight, nullptr, nullptr, reason)) {
