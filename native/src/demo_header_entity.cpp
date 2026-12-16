@@ -828,36 +828,17 @@ std::shared_ptr<const ArchivedEntityStates> writeArchiveFile(ArchiveWriter& writ
   return archive;
 }
 
-bool writeArchiveFlatState(ArchiveWriter& writer, const FlatEntityState& flat) {
-  const auto propCount = static_cast<std::uint32_t>(flat.props.size());
-  if (!writer.write(&flat.classId, sizeof(flat.classId))
-      || !writer.write(&propCount, sizeof(propCount))) return false;
-  const auto& names = *flat.propNames;
-  static const std::string kEmptyName;
-  for (const auto& fp : flat.props) {
-    const std::string& name = fp.propIndex < names.size() ? names[fp.propIndex] : kEmptyName;
-    if (!writeArchiveString(writer, name) || !writeArchiveProperty(writer, fp.value)) return false;
-  }
-  return true;
-}
-
 bool writeStatesToWriter(ArchiveWriter& writer,
-    const std::vector<std::shared_ptr<const FlatEntityState>>& flatStates,
     const std::vector<std::shared_ptr<const EntityState>>& sharedStates,
     const std::vector<EntityState>& states,
     ArchivedSlotBlobCache* slotBlobCache) {
   const auto slots = static_cast<std::uint32_t>(
-      !flatStates.empty() ? flatStates.size()
-      : !sharedStates.empty() ? sharedStates.size() : states.size());
+      sharedStates.empty() ? states.size() : sharedStates.size());
   if (!writer.write(&slots, sizeof(slots))) return false;
   if (slotBlobCache && slotBlobCache->size() < slots) slotBlobCache->resize(slots);
   const EntityState absent;
   for (std::size_t slot = 0; slot < slots; ++slot) {
-    if (slot < flatStates.size() && flatStates[slot] && flatStates[slot]->propNames) {
-      if (!writeArchiveFlatState(writer, *flatStates[slot])) return false;
-      continue;
-    }
-    if (slot < sharedStates.size() && slotBlobCache && sharedStates[slot]) {
+    if (!sharedStates.empty() && slotBlobCache) {
       const auto& sharedPtr = sharedStates[slot];
       auto& cached = (*slotBlobCache)[slot];
       if (cached.first == sharedPtr && !cached.second.empty()) {
@@ -865,13 +846,14 @@ bool writeStatesToWriter(ArchiveWriter& writer,
         continue;
       }
       const std::size_t startOffset = writer.size;
-      if (!writeArchiveState(writer, *sharedPtr)) return false;
+      const auto& state = sharedPtr ? *sharedPtr : absent;
+      if (!writeArchiveState(writer, state)) return false;
       cached.first = sharedPtr;
       cached.second.assign(writer.bytes.get() + startOffset, writer.bytes.get() + writer.size);
       continue;
     }
-    const auto& state = slot < sharedStates.size() && sharedStates[slot] ? *sharedStates[slot]
-        : slot < states.size() ? states[slot] : absent;
+    const auto& state = sharedStates.empty() ? states[slot]
+        : sharedStates[slot] ? *sharedStates[slot] : absent;
     if (!writeArchiveState(writer, state)) return false;
   }
   return true;
@@ -882,52 +864,35 @@ std::shared_ptr<const ArchivedEntityStates> writeArchivedStates(EntityHistoryChe
   if (auto arena = ensureArchiveArena(cache)) {
     auto target = std::make_shared<ArchivedEntityStates>();
     target->arena = std::move(arena);
-    auto flatStates = std::move(checkpoint.flatStates);
     auto sharedStates = std::move(checkpoint.sharedStates);
     auto states = std::move(checkpoint.states);
     target->arena->enqueueTask(target,
-      [flatStates = std::move(flatStates), sharedStates = std::move(sharedStates), states = std::move(states)](
+      [sharedStates = std::move(sharedStates), states = std::move(states)](
           ArchiveWriter& writer, ArchivedSlotBlobCache& cacheRef) {
-        return writeStatesToWriter(writer, flatStates, sharedStates, states, &cacheRef);
+        return writeStatesToWriter(writer, sharedStates, states, &cacheRef);
       });
     return target;
   }
   ArchiveWriter writer;
-  if (!writeStatesToWriter(writer, checkpoint.flatStates, checkpoint.sharedStates, checkpoint.states, slotBlobCache)) return {};
+  if (!writeStatesToWriter(writer, checkpoint.sharedStates, checkpoint.states, slotBlobCache)) return {};
   return writeArchiveFile(writer, cache);
 }
 
 void copyCheckpointStates(const EntityHistoryCheckpoint& checkpoint, std::vector<EntityState>& states) {
-  if (checkpoint.flatStates.empty() && checkpoint.sharedStates.empty()) {
+  if (checkpoint.sharedStates.empty()) {
     states = checkpoint.states;
     return;
   }
-  const std::size_t slotCount = (std::max)(checkpoint.flatStates.size(), checkpoint.sharedStates.size());
   states.clear();
-  states.resize(slotCount);
-  for (std::size_t slot = 0; slot < slotCount; ++slot) {
-    if (slot < checkpoint.flatStates.size() && checkpoint.flatStates[slot]
-        && checkpoint.flatStates[slot]->propNames) {
-      const auto& flat = *checkpoint.flatStates[slot];
-      const auto& names = *flat.propNames;
-      auto& dst = states[slot];
-      dst.classId = flat.classId;
-      dst.properties.reserve(flat.props.size());
-      for (const auto& fp : flat.props) {
-        if (fp.propIndex < names.size()) {
-          dst.properties.emplace(names[fp.propIndex], fp.value);
-        }
-      }
-    } else if (slot < checkpoint.sharedStates.size() && checkpoint.sharedStates[slot]) {
-      states[slot] = *checkpoint.sharedStates[slot];
-    }
+  states.resize(checkpoint.sharedStates.size());
+  for (std::size_t slot = 0; slot < states.size(); ++slot) {
+    if (checkpoint.sharedStates[slot]) states[slot] = *checkpoint.sharedStates[slot];
   }
 }
 
 void releaseCheckpointStates(EntityHistoryCheckpoint& checkpoint) {
   std::vector<EntityState>{}.swap(checkpoint.states);
   std::vector<std::shared_ptr<const EntityState>>{}.swap(checkpoint.sharedStates);
-  std::vector<std::shared_ptr<const FlatEntityState>>{}.swap(checkpoint.flatStates);
 }
 
 void unmapArchive(const void* address) { if (address) UnmapViewOfFile(address); }
@@ -1399,7 +1364,7 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
         summary.archivedEntityStateCache = std::make_shared<ArchivedEntityStateCache>();
       }
       for (auto& checkpoint : summary.entityHistoryArchive) {
-        if (checkpoint.diskStates || (checkpoint.states.empty() && checkpoint.sharedStates.empty() && checkpoint.flatStates.empty())) continue;
+        if (checkpoint.diskStates || (checkpoint.states.empty() && checkpoint.sharedStates.empty())) continue;
         const auto t0 = g_entProf.enabled ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         checkpoint.diskStates = writeArchivedStates(checkpoint, &summary.lastArchivedSlotBlobs, summary.archivedEntityStateCache.get());
         if (g_entProf.enabled) {
@@ -1453,60 +1418,23 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
       packetOrdinal % stride == 0) {
     const auto t0 = g_entProf.enabled ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     EntityHistoryCheckpoint checkpoint{tick, packetOrdinal, summary.entityClassByIndex,
-        {}, summary.entityDormant, {}, {}, {}};
-    if (true) { // PARSE-1: flat propIndex COW checkpoints (zero string/map allocations per dirty slot)
+        {}, summary.entityDormant, {}, {}};
+    if (true) { // Safe universal COW sharedStates (only dirty slots copied, 100% slotBlobCache + cache compat)
       const std::size_t slotCount = std::min<std::size_t>(summary.entityStates.size(), 2048u);
       if (summary.entityCowDirty.size() < 2048u) {
         summary.entityCowStates.resize(2048u);
-        summary.entityCowFlatStates.resize(2048u);
         summary.entityCowDirty.assign(2048u, 1u);
-      } else if (summary.entityCowFlatStates.size() < 2048u) {
-        summary.entityCowFlatStates.resize(2048u);
       }
       for (std::size_t slot = 0; slot < slotCount; ++slot) {
         if (!summary.entityCowDirty[slot]) continue;
         summary.entityCowDirty[slot] = 0u;
         const auto& state = summary.entityStates[slot];
         if (state.classId >= 0 || !state.properties.empty()) {
-          const bool hasValidCache = slot < summary.entitySlotPropCaches.size()
-            && summary.entitySlotPropCaches[slot].table != nullptr
-            && summary.entitySlotPropCaches[slot].expectedSize == state.properties.size()
-            && summary.entitySlotPropCaches[slot].props.size() == summary.entitySlotPropCaches[slot].table->flattenedProps.size();
-          if (hasValidCache) {
-            const auto& cache = summary.entitySlotPropCaches[slot];
-            const auto* table = cache.table;
-            if (!table->flatPropNames) {
-              auto names = std::make_shared<std::vector<std::string>>();
-              names->reserve(table->flattenedProps.size());
-              std::string scratch;
-              for (const auto& p : table->flattenedProps) {
-                names->push_back(p.fullName.empty() ? entityPropertyKey(p, scratch) : p.fullName);
-              }
-              table->flatPropNames = std::move(names);
-            }
-            auto flat = std::make_shared<FlatEntityState>();
-            flat->classId = state.classId;
-            flat->propNames = table->flatPropNames;
-            flat->props.reserve(state.properties.size());
-            const auto propCount = cache.props.size();
-            for (std::size_t pi = 0; pi < propCount; ++pi) {
-              if (const auto* ptr = cache.props[pi]) {
-                flat->props.push_back({static_cast<std::uint32_t>(pi), *ptr});
-              }
-            }
-            summary.entityCowFlatStates[slot] = std::move(flat);
-            summary.entityCowStates[slot].reset();
-          } else {
-            summary.entityCowStates[slot] = std::make_shared<const EntityState>(state);
-            summary.entityCowFlatStates[slot].reset();
-          }
+          summary.entityCowStates[slot] = std::make_shared<const EntityState>(state);
         } else {
           summary.entityCowStates[slot].reset();
-          summary.entityCowFlatStates[slot].reset();
         }
       }
-      checkpoint.flatStates = summary.entityCowFlatStates;
-      checkpoint.flatStates.resize(slotCount);
       checkpoint.sharedStates = summary.entityCowStates;
       checkpoint.sharedStates.resize(slotCount);
     } else {
@@ -2696,7 +2624,7 @@ std::size_t spillLiveEntityCheckpoints(DemoNetworkSummary& summary) {
   }
   std::size_t spilled = 0;
   for (auto& checkpoint : summary.entityHistoryCheckpoints) {
-    if (checkpoint.diskStates || (checkpoint.states.empty() && checkpoint.sharedStates.empty() && checkpoint.flatStates.empty())) continue;
+    if (checkpoint.diskStates || (checkpoint.states.empty() && checkpoint.sharedStates.empty())) continue;
     checkpoint.diskStates = writeArchivedStates(checkpoint, &summary.lastArchivedSlotBlobs,
         summary.archivedEntityStateCache.get());
     if (checkpoint.diskStates) {

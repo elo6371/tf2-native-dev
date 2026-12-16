@@ -1747,17 +1747,6 @@ struct D2dShellRuntime::Impl {
   ID3D11Device* boundDevice = nullptr;
   IDXGISwapChain* boundSwapChain = nullptr;
   ComPtr<ID2D1Bitmap1> targetBitmap;
-  ComPtr<ID2D1Bitmap1> workspaceCacheBitmap;
-  unsigned workspaceCacheW = 0;
-  unsigned workspaceCacheH = 0;
-  DXGI_FORMAT targetSurfaceFormat = DXGI_FORMAT_B8G8R8A8_UNORM;
-  bool workspaceCacheDirty = true;
-  std::chrono::steady_clock::time_point workspaceCacheLastPaint{};
-  bool workspaceCacheLastPaused = false;
-  double workspaceCacheLastSpeed = 0.0;
-  std::size_t workspaceCacheLastPlayers = 0;
-  bool workspaceCacheLastResultsOpen = false;
-  float workspaceCacheLastPanelW = 0.0f;
   bool showHotkeyCheatsheet = false;
   bool initialised = false;
 
@@ -1788,10 +1777,6 @@ struct D2dShellRuntime::Impl {
     scratch.Reset();
     dashedStroke.Reset();
     targetBitmap.Reset();
-    workspaceCacheBitmap.Reset();
-    workspaceCacheW = 0;
-    workspaceCacheH = 0;
-    workspaceCacheDirty = true;
     context.Reset();
     device.Reset();
     dwrite.Reset();
@@ -2027,7 +2012,6 @@ struct D2dShellRuntime::Impl {
     }
     DXGI_SURFACE_DESC surfaceDesc{};
     if (FAILED(surface->GetDesc(&surfaceDesc))) return false;
-    targetSurfaceFormat = surfaceDesc.Format;
     D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
       static_cast<D2D1_BITMAP_OPTIONS>(D2D1_BITMAP_OPTIONS_TARGET
         | D2D1_BITMAP_OPTIONS_CANNOT_DRAW),
@@ -3532,7 +3516,6 @@ struct D2dShellRuntime::Impl {
       pressWorkspaceStrip = false;
       workspaceModel = D2dWorkspaceModel{};
       resultsOpen = false;
-      workspaceCacheDirty = true;
       // A different recording is a different session: the latch that keeps the
       // launcher up belongs to the session that was open before it.
       launcherPinned = false;
@@ -3589,99 +3572,42 @@ struct D2dShellRuntime::Impl {
       }
     }
 
-    HRESULT result = S_OK;
+    context->SetTarget(targetBitmap.Get());
+    context->BeginDraw();
+    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
     if (stage == ShellStage::Startup) {
-      context->SetTarget(targetBitmap.Get());
-      context->BeginDraw();
-      context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-      context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
       drawFrame(view, layout, interaction, scale, allRows, shownRows, filter,
         anomalyScroll);
-      result = context->EndDraw();
     } else {
-      const auto nowTp = std::chrono::steady_clock::now();
-      const double elapsedMs = workspaceCacheLastPaint.time_since_epoch().count() == 0
-        ? 1e9
-        : std::chrono::duration<double, std::milli>(nowTp - workspaceCacheLastPaint).count();
-      const bool sizeChanged = !workspaceCacheBitmap || workspaceCacheW != width || workspaceCacheH != height;
-      const bool stateChanged = workspaceCacheDirty || sizeChanged
-        || snapshot.playing != workspaceCacheLastPaused
-        || snapshot.speed != workspaceCacheLastSpeed
-        || model.players.size() != workspaceCacheLastPlayers
-        || resultsOpen != workspaceCacheLastResultsOpen
-        || playerPanelWidthDip != workspaceCacheLastPanelW
-        || elapsedMs >= 33.0;
-      if (sizeChanged) {
-        workspaceCacheBitmap.Reset();
-        D2D1_BITMAP_PROPERTIES1 cacheProps = D2D1::BitmapProperties1(
-          D2D1_BITMAP_OPTIONS_TARGET,
-          D2D1::PixelFormat(targetSurfaceFormat, D2D1_ALPHA_MODE_PREMULTIPLIED),
-          96.0f, 96.0f);
-        if (SUCCEEDED(context->CreateBitmap(D2D1::SizeU(width, height), nullptr, 0,
-              &cacheProps, workspaceCacheBitmap.GetAddressOf())) && workspaceCacheBitmap) {
-          workspaceCacheW = width;
-          workspaceCacheH = height;
-        }
-      }
-      if (workspaceCacheBitmap) {
-        if (stateChanged) {
-          context->SetTarget(workspaceCacheBitmap.Get());
-          context->BeginDraw();
-          context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-          context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
-          context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
-          drawWorkspace(snapshot, workspace, model);
-          result = context->EndDraw();
-          if (SUCCEEDED(result)) {
-            workspaceCacheDirty = false;
-            workspaceCacheLastPaint = nowTp;
-            workspaceCacheLastPaused = snapshot.playing;
-            workspaceCacheLastSpeed = snapshot.speed;
-            workspaceCacheLastPlayers = model.players.size();
-            workspaceCacheLastResultsOpen = resultsOpen;
-            workspaceCacheLastPanelW = playerPanelWidthDip;
-          }
-        }
-        if (SUCCEEDED(result)) {
-          context->SetTarget(targetBitmap.Get());
-          context->BeginDraw();
-          context->DrawBitmap(workspaceCacheBitmap.Get());
-          if (showHotkeyCheatsheet && scratch && formats[0]) {
-            const float cardW = 360.0f;
-            const float cardH = 262.0f;
-            const float cx = (std::max)(16.0f, (static_cast<float>(width) - cardW) * 0.5f);
-            const float cy = (std::max)(56.0f, (static_cast<float>(height) - cardH) * 0.5f);
-            const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(D2D1::RectF(cx, cy, cx + cardW, cy + cardH), 10.0f, 10.0f);
-            scratch->SetColor(D2D1::ColorF(0.07f, 0.09f, 0.12f, 0.92f));
-            context->FillRoundedRectangle(rr, scratch.Get());
-            scratch->SetColor(D2D1::ColorF(0.32f, 0.56f, 0.88f, 0.85f));
-            context->DrawRoundedRectangle(rr, scratch.Get(), 1.2f);
-            scratch->SetColor(D2D1::ColorF(0.95f, 0.97f, 1.0f, 1.0f));
-            const wchar_t* helpText =
-              L"快捷键速查 (按 H / ? 或 Esc 关闭)\n\n"
-              L"Space          播放 / 暂停\n"
-              L"← / →          单 Tick 步进 (Shift: ±1 秒)\n"
-              L"[ / ] / PgUpDn 上一条 / 下一条异常帧\n"
-              L"F12            进入 / 退出异常复查模式\n"
-              L"F11 / Esc      全屏切换 / 退出全屏\n"
-              L"M / Ctrl+M     小地图开关 / 静音\n"
-              L"X              透视描边开关\n"
-              L"鼠标滚轮       时间轴缩放";
-            context->DrawText(helpText, static_cast<UINT32>(wcslen(helpText)), formats[0].Get(),
-              D2D1::RectF(cx + 18.0f, cy + 16.0f, cx + cardW - 18.0f, cy + cardH - 14.0f), scratch.Get());
-          }
-          result = context->EndDraw();
-        }
-      } else {
-        context->SetTarget(targetBitmap.Get());
-        context->BeginDraw();
-        context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
-        drawWorkspace(snapshot, workspace, model);
-        result = context->EndDraw();
+      drawWorkspace(snapshot, workspace, model);
+      if (showHotkeyCheatsheet && scratch && formats[0]) {
+        const float cardW = 360.0f;
+        const float cardH = 262.0f;
+        const float cx = (std::max)(16.0f, (static_cast<float>(width) - cardW) * 0.5f);
+        const float cy = (std::max)(56.0f, (static_cast<float>(height) - cardH) * 0.5f);
+        const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(D2D1::RectF(cx, cy, cx + cardW, cy + cardH), 10.0f, 10.0f);
+        scratch->SetColor(D2D1::ColorF(0.07f, 0.09f, 0.12f, 0.92f));
+        context->FillRoundedRectangle(rr, scratch.Get());
+        scratch->SetColor(D2D1::ColorF(0.32f, 0.56f, 0.88f, 0.85f));
+        context->DrawRoundedRectangle(rr, scratch.Get(), 1.2f);
+        scratch->SetColor(D2D1::ColorF(0.95f, 0.97f, 1.0f, 1.0f));
+        const wchar_t* helpText =
+          L"快捷键速查 (按 H / ? 或 Esc 关闭)\n\n"
+          L"Space          播放 / 暂停\n"
+          L"← / →          单 Tick 步进 (Shift: ±1 秒)\n"
+          L"[ / ] / PgUpDn 上一条 / 下一条异常帧\n"
+          L"F12            进入 / 退出异常复查模式\n"
+          L"F11 / Esc      全屏切换 / 退出全屏\n"
+          L"M / Ctrl+M     小地图开关 / 静音\n"
+          L"X              透视描边开关\n"
+          L"鼠标滚轮       时间轴缩放";
+        context->DrawText(helpText, static_cast<UINT32>(wcslen(helpText)), formats[0].Get(),
+          D2D1::RectF(cx + 18.0f, cy + 16.0f, cx + cardW - 18.0f, cy + cardH - 14.0f), scratch.Get());
       }
       workspaceModel = std::move(model);
     }
+    const HRESULT result = context->EndDraw();
     context->SetTarget(nullptr);
     // A flip-model swap chain must not be Presented while anything still holds
     // the back buffer, so the D2D bitmap is released every frame.
@@ -3784,19 +3710,6 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
 
 bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     LPARAM lParam) {
-  if (impl_) impl_->workspaceCacheDirty = true;
-  if (impl_ && message == WM_KEYDOWN) {
-    const bool shiftDown = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-    const bool ctrlDown = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-    if (!ctrlDown && (wParam == 'H' || (wParam == VK_OEM_2 && shiftDown))) {
-      impl_->showHotkeyCheatsheet = !impl_->showHotkeyCheatsheet;
-      return true;
-    }
-    if (wParam == VK_ESCAPE && impl_->showHotkeyCheatsheet) {
-      impl_->showHotkeyCheatsheet = false;
-      return true;
-    }
-  }
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return false;
   if (impl_->timelineEdit) {
     if (message == WM_KILLFOCUS || message == WM_LBUTTONDOWN

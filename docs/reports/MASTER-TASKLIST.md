@@ -1207,3 +1207,8 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 
 #### F. UI 与交互设计优化
 - [x] **UI-UX-1 + UI-UX-2 复查快捷键、速查浮层、实时性能条与音量对齐**（已提交 `dcb95829`）：`main.cpp` 新增 `[` / `]` 快捷键前后跳转异常帧（与 `PgUp`/`PgDn` 并行）；`ui_d2d.cpp` 新增 `H` / `?` 呼出、`Esc` 关闭的快捷键速查浮层；`settings_panel.cpp` 画质页新增实时 `FPS / ms` 性能状态条，并统一主音量/命中反馈音量输入框 `WS_EX_CLIENTEDGE | ES_RIGHT` 样式对齐；验证：`bash tools/gate-lint.sh` → `GATE-LINT=PASS findings=0 files=202`。
+
+### 2026-12-16 v0.1.4.1 稳定性与卡顿热修（针对桌面实测闪退 / 切换饰品卡顿 / 归档变慢）
+- [x] **HOTFIX-1 修复 `0xc0000005`（`memcpy` RVA `0x4ad9db`）闪退与归档/缓存回退**：移除 `demo_header.h` / `demo_header_entity.cpp` 中引用悬空属性指针且绕过 `slotBlobCache` / `demo_playback_cache` 的 `FlatEntityState`，改为安全全局 COW `sharedStates`（仅复制脏槽位、100% 复用 `slotBlobCache` 与回放缓存，`entity_failures=0`，`entity_dormant_probe --self-test` 全通过）。
+- [x] **HOTFIX-2 消除鼠标移动与切换饰品时的 UI 双重重绘卡顿**：移除 `ui_d2d.cpp` 中每次 `WM_MOUSEMOVE` 触发双通道离屏重绘的 `workspaceCacheBitmap`，恢复轻量单通道绘制（保留 `H`/`?` 快捷键速查浮层）；`main.cpp` 菜单栏 `kMenuFxCosmetics` 同步更新持久化设置，并确保桌面 `settings.ini` 默认 `cosmetics=1`（开启饰品）。
+- [x] **HOTFIX-3 武器多皮肤 VTF 解码/上传去重 & `PERF-2` 零拷贝复用**：`native_renderer_entity.cpp` 增加 `skinFamily != 0 -> 0` 材质回退，`main.cpp` 附着加载线程与初始加载跳过与 `family 0` VTF 完全相同的皮肤变体（保留澳元素/Botkiller 独立皮肤，消除高达 16x 冗余 VTF 解码与 GPU 纹理上传）；`PERF-2` 错帧缓存改为 `const auto&` 零拷贝引用。实测 `45process.dem` 帧节奏 `uploadMs` 由 `2.343 ms` 降至 `1.719 ms`，`cpuSum` 由 `2.99 ms` 降至 `2.49 ms`，`p95FrameMs=9.94 ms`，零闪退；`gate-lint.sh` `PASS findings=0`。

@@ -3772,6 +3772,7 @@ PreparedAttachPayload prepareAttachMeshPayload(
   for (const auto& run : payload.runs) attachSlots.insert(run.materialSlot);
   const std::uint32_t attachFamilies =
     tf2::native::selectableWeaponSkinFamilyCount(payload.skinFamilies);
+  std::unordered_map<std::uint32_t, std::string> baseVtfBySlot;
   for (std::uint32_t family = 0; family < attachFamilies; ++family) {
     for (const std::uint32_t matSlot : attachSlots) {
       tf2::native::MaterialSlotResolution resolution;
@@ -3782,6 +3783,14 @@ PreparedAttachPayload prepareAttachMeshPayload(
           + " family=" + std::to_string(family) + " slot=" + std::to_string(matSlot)
           + " reason=" + resolution.reason);
         continue;
+      }
+      if (family == 0u) {
+        baseVtfBySlot[matSlot] = resolution.vtfPath;
+      } else {
+        const auto baseIt = baseVtfBySlot.find(matSlot);
+        if (baseIt != baseVtfBySlot.end() && baseIt->second == resolution.vtfPath) {
+          continue;
+        }
       }
       AttachPaintedSlot paintedSlot;
       paintedSlot.materialSlot = matSlot;
@@ -4351,6 +4360,9 @@ bool dispatchUiShellCommand(HWND window, int id) {
     break;
   case tf2::native::kMenuFxCosmetics:
     tf2::native::main_internal::g_cliCosmetics = !tf2::native::main_internal::g_cliCosmetics;
+    if (auto* ctx = tf2::native::boundSettingsPanelContext(); ctx && ctx->persistent) {
+      ctx->persistent->render.cosmetics = tf2::native::main_internal::g_cliCosmetics;
+    }
     break;
   case tf2::native::kMenuToolsSettings:
     tf2::native::main_internal::openSettingsPanel(window, GetModuleHandleW(nullptr));
@@ -12829,6 +12841,8 @@ bool outlineVertexExtent = false;
           const std::uint32_t familyCount = prepared.priority == tf2::native::EntityMeshPriority::WorldProp
             ? std::max(1u, prepared.skinFamilies.skinFamilyCount)
             : (prepared.priority == tf2::native::EntityMeshPriority::HeldWeapon ? tf2::native::selectableWeaponSkinFamilyCount(prepared.skinFamilies) : tf2::native::selectableSkinFamilyCount(prepared.skinFamilies));
+          struct BaseSlotSig { std::string vtf; std::string secondVtf; std::uint32_t flags = 0u; };
+          std::unordered_map<std::uint32_t, BaseSlotSig> baseSlotByMat;
           for (std::uint32_t family = 0; family < familyCount; ++family) {
             for (const auto slot : slots) {
               tf2::native::MaterialSlotResolution resolution;
@@ -12849,6 +12863,17 @@ bool outlineVertexExtent = false;
                   | (resolution.modulate ? 1024u : 0u) | (resolution.modulate2x ? 2048u : 0u);
                 painted.secondVtfPath = std::move(resolution.secondVtfPath);
                 painted.proxy = resolution.proxy;
+              }
+              if (family == 0u) {
+                baseSlotByMat[slot] = {painted.vtfPath, painted.secondVtfPath, painted.materialFlags};
+              } else {
+                const auto baseIt = baseSlotByMat.find(slot);
+                if (baseIt != baseSlotByMat.end()
+                    && baseIt->second.vtf == painted.vtfPath
+                    && baseIt->second.secondVtf == painted.secondVtfPath
+                    && baseIt->second.flags == painted.materialFlags) {
+                  continue;
+                }
               }
               out.paintedSlots.push_back(std::move(painted));
             }
@@ -23642,13 +23667,15 @@ bool outlineVertexExtent = false;
                 const float pdx = instance.transform.origin[0] - worldVisCameraEye[0]; const float pdy = instance.transform.origin[1] - worldVisCameraEye[1]; const float pdz = instance.transform.origin[2] - worldVisCameraEye[2];
                 if ((pdx * pdx + pdy * pdy + pdz * pdz) > 1600.0f * 1600.0f) perfReuseSample = true;
               }
-              const auto sampled = perfReuseSample
-                ? perfRtIt->second.cachedSample
-                : tf2::native::buildAnimationSkinMatrices(binding, request, sequenceTransition, sequenceTransitionSeconds);
-              if (!perfReuseSample && perfRtIt != playerAnimationRuntimes.end() && !sampled.bindPose && !sampled.skinMatrices.empty()) {
-                perfRtIt->second.cachedSample = sampled;
-                perfRtIt->second.cachedSampleSequence = request.sequence;
+              tf2::native::AnimationSampleResult freshSample;
+              if (!perfReuseSample) {
+                freshSample = tf2::native::buildAnimationSkinMatrices(binding, request, sequenceTransition, sequenceTransitionSeconds);
+                if (perfRtIt != playerAnimationRuntimes.end() && !freshSample.bindPose && !freshSample.skinMatrices.empty()) {
+                  perfRtIt->second.cachedSample = freshSample;
+                  perfRtIt->second.cachedSampleSequence = request.sequence;
+                }
               }
+              const auto& sampled = perfReuseSample ? perfRtIt->second.cachedSample : freshSample;
               if (poseCheckTrace && sampled.outgoingSequenceWeight > 0.0f) {
                 traceFmt("anim: transition tick=%d ent=%d seq=%d oldWeight=%.6f",
                   static_cast<int>(resolvedSceneTick), static_cast<int>(instance.entityIndex),

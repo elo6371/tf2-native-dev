@@ -120,7 +120,6 @@ struct SendTableSchema {
   bool needsDecoder = false;
   std::vector<SendPropSchema> props;
   std::vector<SendPropSchema> flattenedProps;
-  mutable std::shared_ptr<const std::vector<std::string>> flatPropNames;
   mutable bool watchMaskReady = false;
   mutable std::int16_t renderModelProp = -1;
   mutable std::int16_t renderSeqProp = -1;
@@ -466,17 +465,6 @@ struct EntityHistoryEvent {
 struct ArchivedEntityStates;
 struct ArchivedEntityStateCache;
 
-struct FlatEntityProp {
-  std::uint32_t propIndex = 0;
-  EntityPropertyValue value;
-};
-
-struct FlatEntityState {
-  std::int32_t classId = -1;
-  std::shared_ptr<const std::vector<std::string>> propNames;
-  std::vector<FlatEntityProp> props;
-};
-
 struct EntityHistoryCheckpoint {
   std::int32_t tick = 0;
   std::uint32_t packetOrdinal = 0;
@@ -488,7 +476,6 @@ struct EntityHistoryCheckpoint {
   std::shared_ptr<const ArchivedEntityStates> diskStates;
   // Exact playback archives share immutable slots until each checkpoint is spilled.
   std::vector<std::shared_ptr<const EntityState>> sharedStates;
-  std::vector<std::shared_ptr<const FlatEntityState>> flatStates;
 };
 
 struct EntityHistoryPacket {
@@ -1723,7 +1710,6 @@ struct DemoNetworkSummary {
   std::unordered_map<std::uint16_t, std::vector<PlayerTeamClassSample>> playerTeamClassHistory;
   std::vector<std::vector<EntityPropChange>> entityPropChangePool;
   std::vector<std::shared_ptr<const EntityState>> entityCowStates;
-  std::vector<std::shared_ptr<const FlatEntityState>> entityCowFlatStates;
   std::vector<std::uint8_t> entityCowDirty;
   std::vector<std::uint16_t> activeProjectileSlots;
   std::vector<std::uint8_t> activeProjectilePresent;

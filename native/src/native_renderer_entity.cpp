@@ -1222,8 +1222,11 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
       range.body = bucket.body;
       range.instanceStart = static_cast<UINT>(packed.size());
       range.instanceCount = static_cast<UINT>(bucket.items.size());
-      const auto texture = bucket.mesh->textures.find(
+      auto texture = bucket.mesh->textures.find(
         EntityModelMesh::textureKey(run.materialSlot, bucket.skinFamily));
+      if (texture == bucket.mesh->textures.end() && bucket.skinFamily != 0u) {
+        texture = bucket.mesh->textures.find(EntityModelMesh::textureKey(run.materialSlot, 0u));
+      }
       range.textureView = texture == bucket.mesh->textures.end() ? nullptr : texture->second.view();
       if (!range.textureView) {
         // N17 item 4: the draw loop skips a range without a material. Count it and
@@ -1236,8 +1239,11 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
             + (bucket.mesh->mapStaticProp ? "#prop" : "#entity");
         }
       }
-      const auto flags = bucket.mesh->materialFlags.find(
+      auto flags = bucket.mesh->materialFlags.find(
         EntityModelMesh::textureKey(run.materialSlot, bucket.skinFamily));
+      if (flags == bucket.mesh->materialFlags.end() && bucket.skinFamily != 0u) {
+        flags = bucket.mesh->materialFlags.find(EntityModelMesh::textureKey(run.materialSlot, 0u));
+      }
       const auto materialFlags = flags == bucket.mesh->materialFlags.end() ? 0u : flags->second;
       range.noCull = (materialFlags & 256u) != 0u;
       range.materialFlags = materialFlags;
@@ -1245,11 +1251,17 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
       range.cloaked = bucket.cloaked;
       range.skybox = bucket.skybox;
       range.translucent = range.cloaked || (materialFlags & (8u | 64u | 1024u)) != 0u;
-      const auto second = bucket.mesh->secondTextures.find(
+      auto second = bucket.mesh->secondTextures.find(
         EntityModelMesh::textureKey(run.materialSlot, bucket.skinFamily));
+      if (second == bucket.mesh->secondTextures.end() && bucket.skinFamily != 0u) {
+        second = bucket.mesh->secondTextures.find(EntityModelMesh::textureKey(run.materialSlot, 0u));
+      }
       range.secondTextureView = second == bucket.mesh->secondTextures.end() ? nullptr : second->second.view();
-      const auto proxy = bucket.mesh->materialProxies.find(
+      auto proxy = bucket.mesh->materialProxies.find(
         EntityModelMesh::textureKey(run.materialSlot, bucket.skinFamily));
+      if (proxy == bucket.mesh->materialProxies.end() && bucket.skinFamily != 0u) {
+        proxy = bucket.mesh->materialProxies.find(EntityModelMesh::textureKey(run.materialSlot, 0u));
+      }
       if (proxy != bucket.mesh->materialProxies.end()) range.proxy = proxy->second;
       if (range.proxy.textureScroll && std::isfinite(entityModelTimeSeconds_)) {
         constexpr double kPi = 3.14159265358979323846;
