@@ -1301,6 +1301,11 @@ public:
   // to recreate the same device.
   void setDirect2DInterop(bool enabled) { direct2DInterop_ = enabled; }
   void resize(UINT width, UINT height);
+  bool attachPopoutWindow(HWND window);
+  void resizePopoutWindow(UINT width, UINT height);
+  void detachPopoutWindow();
+  bool hasPopoutWindow() const { return popoutSwapChain_ != nullptr && popoutTarget_ != nullptr && popoutWidth_ >= 2u && popoutHeight_ >= 2u; }
+  bool drawPopout(float clearRed, float clearGreen, float clearBlue);
   double displayRefreshHz() const;
   void orbitCamera(float deltaX, float deltaY);
   void zoomCamera(float delta);
@@ -2872,6 +2877,15 @@ private:
   Microsoft::WRL::ComPtr<ID3D11Texture2D> depthCopyTexture_;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> depthCopySrv_;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilView> depthStencilView_;
+  bool createPopoutTarget(UINT width, UINT height);
+  void releasePopoutTarget();
+  HWND popoutWindow_ = nullptr;
+  Microsoft::WRL::ComPtr<IDXGISwapChain> popoutSwapChain_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> popoutDepthTexture_;
+  Microsoft::WRL::ComPtr<ID3D11RenderTargetView> popoutTarget_;
+  Microsoft::WRL::ComPtr<ID3D11DepthStencilView> popoutDepthStencilView_;
+  UINT popoutWidth_ = 0;
+  UINT popoutHeight_ = 0;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depthStencilState_;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilState> worldSkyDepthStencilState_;
   Microsoft::WRL::ComPtr<ID3D11RasterizerState> rasterizerState_;

@@ -442,6 +442,7 @@ struct D2dWorkspaceInput {
   bool broadcastEnabled = false;
   bool mapOpen = false;
   bool splitEnabled = false;
+  bool splitPopout = false;
   float splitFraction = 0.5f;
   // An analyzed report adds rounds and events to the playback axis.
   const MatchTimelineReport* timeline = nullptr;
@@ -510,6 +511,7 @@ struct D2dWorkspaceModel {
   bool broadcastEnabled = false;
   bool mapOpen = false;
   bool splitEnabled = false;
+  bool splitPopout = false;
   float splitFraction = 0.5f;
   bool tracksVisible = false;
   TimelineHudStrip strip;  // composed in CLIENT pixels, placed inside layout.strip
@@ -696,6 +698,7 @@ struct D2dRuntimeCallbacks {
   void (*toggleBroadcast)(void* user) = nullptr;
   void (*toggleMap)(void* user) = nullptr;
   void (*toggleSplit)(void* user) = nullptr;
+  void (*openSplitMenu)(void* user, HWND owner) = nullptr;
   void (*openWorkspaceSettings)(void* user, HWND window) = nullptr;
   bool (*isMatchStatsKey)(void* user, WPARAM key) = nullptr;
   void (*openWorkspaceDisplay)(void* user, HWND window) = nullptr;

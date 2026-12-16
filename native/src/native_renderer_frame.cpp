@@ -326,6 +326,127 @@ bool Renderer::draw(float clearRed, float clearGreen, float clearBlue, const REC
   return drawn;
 }
 
+bool Renderer::drawPopout(float clearRed, float clearGreen, float clearBlue) {
+  if (!context_ || !popoutSwapChain_ || !popoutTarget_ || !popoutDepthStencilView_
+      || popoutWidth_ < 2u || popoutHeight_ < 2u) {
+    return false;
+  }
+  struct PopoutStateGuard {
+    Renderer& r;
+    Microsoft::WRL::ComPtr<IDXGISwapChain> savedSwapChain;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> savedTarget;
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilView> savedDsv;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> savedMsaa;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> savedResolvedTarget;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> savedResolveDest;
+    UINT savedWidth = 0;
+    UINT savedHeight = 0;
+    PrePresentHook savedPrePresentHook = nullptr;
+    void* savedPrePresentUser = nullptr;
+    std::wstring savedCapturePath;
+    std::wstring savedCaptureDepthPath;
+    bool savedHudEnabled = false;
+    bool savedSniperZoomed = false;
+    std::optional<bool> savedMapOverviewBlurOpen;
+    bool savedVsync = false;
+    DirectX::XMFLOAT4X4 savedFrameView{};
+    float savedFrameEye[3] = {};
+    float savedFrameForward[3] = {};
+    float savedFrameUp[3] = {};
+    float savedFrameRight[3] = {};
+    decltype(Renderer::paneBoundary_) savedPaneBoundary{};
+    std::vector<HudPrimitive> savedProjectedSceneText;
+    std::uint32_t savedPaneCountThisDraw = 1u;
+    std::uint32_t savedPaneIndexThisDraw = 0u;
+    explicit PopoutStateGuard(Renderer& renderer) : r(renderer) {
+      savedSwapChain = r.swapChain_;
+      savedTarget = r.target_;
+      savedDsv = r.depthStencilView_;
+      savedMsaa = r.multisampleScene_;
+      savedResolvedTarget = r.resolvedTarget_;
+      savedResolveDest = r.resolveDestination_;
+      savedWidth = r.width_;
+      savedHeight = r.height_;
+      savedPrePresentHook = r.prePresentHook_;
+      savedPrePresentUser = r.prePresentUser_;
+      savedCapturePath = r.capturePath_;
+      savedCaptureDepthPath = r.captureDepthPath_;
+      savedHudEnabled = r.hudEnabled_;
+      savedSniperZoomed = r.sniperZoomed_;
+      savedMapOverviewBlurOpen = r.mapOverviewBlurOpen_;
+      savedVsync = r.settings_.vsync;
+      savedFrameView = r.frameView_;
+      for (int i = 0; i < 3; ++i) {
+        savedFrameEye[i] = r.frameEye_[i];
+        savedFrameForward[i] = r.frameForward_[i];
+        savedFrameUp[i] = r.frameUp_[i];
+        savedFrameRight[i] = r.frameRight_[i];
+      }
+      savedPaneBoundary = r.paneBoundary_;
+      savedProjectedSceneText = std::move(r.projectedSceneText_);
+      savedPaneCountThisDraw = r.paneCountThisDraw_;
+      savedPaneIndexThisDraw = r.paneIndexThisDraw_;
+
+      r.swapChain_ = r.popoutSwapChain_;
+      r.target_ = r.popoutTarget_;
+      r.depthStencilView_ = r.popoutDepthStencilView_;
+      r.multisampleScene_.Reset();
+      r.resolvedTarget_.Reset();
+      r.resolveDestination_.Reset();
+      r.width_ = r.popoutWidth_;
+      r.height_ = r.popoutHeight_;
+      r.prePresentHook_ = nullptr;
+      r.prePresentUser_ = nullptr;
+      r.capturePath_.clear();
+      r.captureDepthPath_.clear();
+      r.hudEnabled_ = false;
+      r.sniperZoomed_ = false;
+      r.mapOverviewBlurOpen_.reset();
+      r.settings_.vsync = false;
+      r.projectedSceneText_.clear();
+      r.paneCountThisDraw_ = kPaneMaxPanes;
+      r.paneIndexThisDraw_ = 1u;
+    }
+    ~PopoutStateGuard() {
+      if (r.context_) r.context_->OMSetRenderTargets(0, nullptr, nullptr);
+      r.swapChain_ = savedSwapChain;
+      r.target_ = savedTarget;
+      r.depthStencilView_ = savedDsv;
+      r.multisampleScene_ = savedMsaa;
+      r.resolvedTarget_ = savedResolvedTarget;
+      r.resolveDestination_ = savedResolveDest;
+      r.width_ = savedWidth;
+      r.height_ = savedHeight;
+      r.prePresentHook_ = savedPrePresentHook;
+      r.prePresentUser_ = savedPrePresentUser;
+      r.capturePath_ = savedCapturePath;
+      r.captureDepthPath_ = savedCaptureDepthPath;
+      r.hudEnabled_ = savedHudEnabled;
+      r.sniperZoomed_ = savedSniperZoomed;
+      r.mapOverviewBlurOpen_ = savedMapOverviewBlurOpen;
+      r.settings_.vsync = savedVsync;
+      r.frameView_ = savedFrameView;
+      for (int i = 0; i < 3; ++i) {
+        r.frameEye_[i] = savedFrameEye[i];
+        r.frameForward_[i] = savedFrameForward[i];
+        r.frameUp_[i] = savedFrameUp[i];
+        r.frameRight_[i] = savedFrameRight[i];
+      }
+      r.paneBoundary_ = savedPaneBoundary;
+      r.projectedSceneText_ = std::move(savedProjectedSceneText);
+      r.paneCountThisDraw_ = savedPaneCountThisDraw;
+      r.paneIndexThisDraw_ = savedPaneIndexThisDraw;
+    }
+  };
+
+  PopoutStateGuard guard(*this);
+  const float colour[4] = { clearRed, clearGreen, clearBlue, 1.0f };
+  context_->OMSetRenderTargets(1, target_.GetAddressOf(), depthStencilView_.Get());
+  context_->ClearRenderTargetView(target_.Get(), colour);
+  const RECT popoutRect{0, 0, static_cast<LONG>(width_), static_cast<LONG>(height_)};
+  return drawPaneInternal(clearRed, clearGreen, clearBlue, 1u, kPaneMaxPanes, &popoutRect);
+}
+
 // U4 step 2b: two panes, one surface, one clock. The panes are composed by
 // running the same draw body twice with disjoint viewports; the demo playback
 // clock is shared by design (see docs/U4-PANE-OWNERSHIP-2026-11-16.md), so this

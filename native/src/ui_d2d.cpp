@@ -1000,6 +1000,7 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
   model.broadcastEnabled = input.broadcastEnabled;
   model.mapOpen = input.mapOpen;
   model.splitEnabled = input.splitEnabled;
+  model.splitPopout = input.splitPopout;
   model.splitFraction = input.splitFraction;
   model.players = input.players;
   const auto teamOrder = [](int team) { return team == 2 ? 0 : team == 3 ? 1 : 2; };
@@ -2970,8 +2971,9 @@ struct D2dShellRuntime::Impl {
     }
     if (layout.splitButton.valid() && callbacks.toggleSplit) {
       const bool hv = hoverBar(layout.splitButton);
-      fill(layout.splitButton, model.splitEnabled ? UiPalette::Accent : (hv ? UiPalette::Highlight : UiPalette::Panel));
-      stroke(layout.splitButton, hv || model.splitEnabled ? UiPalette::Accent : UiPalette::Line, 1.0f, false);
+      const bool splitActive = model.splitEnabled || model.splitPopout;
+      fill(layout.splitButton, splitActive ? UiPalette::Accent : (hv ? UiPalette::Highlight : UiPalette::Panel));
+      stroke(layout.splitButton, hv || splitActive ? UiPalette::Accent : UiPalette::Line, 1.0f, false);
       text(FontSlot::Small, uiText(UiTextId::SplitPanes), layout.splitButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.workspaceSettingsButton.valid() && callbacks.openWorkspaceSettings) {
@@ -2981,7 +2983,7 @@ struct D2dShellRuntime::Impl {
       text(FontSlot::Small, uiText(UiTextId::ToolSettings), layout.workspaceSettingsButton, UiPalette::Text,
         DWRITE_TEXT_ALIGNMENT_CENTER);
     }
-    if (model.splitEnabled && layout.viewport.valid()) {
+    if (model.splitEnabled && !model.splitPopout && layout.viewport.valid()) {
       const float x = std::floor(layout.viewport.x + layout.viewport.w * model.splitFraction);
       line(x, layout.viewport.y, x, layout.viewport.bottom(), UiPalette::Line, 2.0f * layout.scale);
     }
@@ -4151,6 +4153,14 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     const float clickY = static_cast<float>(static_cast<short>(HIWORD(lParam)));
     const D2dWorkspaceHit hit = hitTestWorkspace(workspaceLayout,
       impl_->workspaceModel, clickX, clickY);
+    if ((message == WM_RBUTTONDOWN || message == WM_RBUTTONUP)
+        && hit.kind == D2dWorkspaceHitKind::SplitButton && impl_->callbacks.openSplitMenu) {
+      if (message == WM_RBUTTONUP) {
+        impl_->callbacks.openSplitMenu(impl_->callbacks.user, window);
+        InvalidateRect(window, nullptr, FALSE);
+      }
+      return true;
+    }
     if (message == WM_LBUTTONDOWN) {
       if (hit.kind == D2dWorkspaceHitKind::PanelSplitter) {
         impl_->splitterDragging = true;

@@ -1481,11 +1481,113 @@ void Renderer::resize(UINT width, UINT height) {
   else lastError_ = S_OK;
 }
 
+bool Renderer::createPopoutTarget(UINT width, UINT height) {
+  if (!popoutSwapChain_ || !device_ || width == 0 || height == 0) return false;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+  if (FAILED(popoutSwapChain_->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) return false;
+  if (FAILED(device_->CreateRenderTargetView(backBuffer.Get(), nullptr, popoutTarget_.GetAddressOf()))) return false;
+  D3D11_TEXTURE2D_DESC depthDesc{};
+  depthDesc.Width = width;
+  depthDesc.Height = height;
+  depthDesc.MipLevels = 1;
+  depthDesc.ArraySize = 1;
+  depthDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+  depthDesc.SampleDesc.Count = 1;
+  depthDesc.Usage = D3D11_USAGE_DEFAULT;
+  depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+  if (FAILED(device_->CreateTexture2D(&depthDesc, nullptr, popoutDepthTexture_.GetAddressOf()))) {
+    releasePopoutTarget();
+    return false;
+  }
+  if (FAILED(device_->CreateDepthStencilView(popoutDepthTexture_.Get(), nullptr, popoutDepthStencilView_.GetAddressOf()))) {
+    releasePopoutTarget();
+    return false;
+  }
+  popoutWidth_ = width;
+  popoutHeight_ = height;
+  return true;
+}
+
+void Renderer::releasePopoutTarget() {
+  popoutDepthStencilView_.Reset();
+  popoutDepthTexture_.Reset();
+  popoutTarget_.Reset();
+  popoutWidth_ = 0;
+  popoutHeight_ = 0;
+}
+
+bool Renderer::attachPopoutWindow(HWND window) {
+  if (!device_ || !window || !IsWindow(window)) return false;
+  if (popoutWindow_ == window && popoutSwapChain_ && popoutTarget_) return true;
+  detachPopoutWindow();
+  RECT client{};
+  if (!GetClientRect(window, &client)) return false;
+  const UINT width = static_cast<UINT>((std::max)(2L, client.right - client.left));
+  const UINT height = static_cast<UINT>((std::max)(2L, client.bottom - client.top));
+  Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice;
+  if (FAILED(device_.As(&dxgiDevice)) || !dxgiDevice) return false;
+  Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+  if (FAILED(dxgiDevice->GetAdapter(adapter.GetAddressOf())) || !adapter) return false;
+  Microsoft::WRL::ComPtr<IDXGIFactory> factory;
+  if (FAILED(adapter->GetParent(IID_PPV_ARGS(factory.GetAddressOf()))) || !factory) return false;
+  DXGI_SWAP_CHAIN_DESC desc{};
+  desc.BufferCount = 2;
+  desc.BufferDesc.Width = width;
+  desc.BufferDesc.Height = height;
+  desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+  desc.OutputWindow = window;
+  desc.SampleDesc.Count = 1;
+  desc.Windowed = TRUE;
+  desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+  desc.Flags = 0u;
+  HRESULT hr = factory->CreateSwapChain(device_.Get(), &desc, popoutSwapChain_.GetAddressOf());
+  if (FAILED(hr)) {
+    desc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+    hr = factory->CreateSwapChain(device_.Get(), &desc, popoutSwapChain_.GetAddressOf());
+  }
+  if (FAILED(hr) || !popoutSwapChain_) {
+    popoutSwapChain_.Reset();
+    return false;
+  }
+  factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+  popoutWindow_ = window;
+  if (!createPopoutTarget(width, height)) {
+    detachPopoutWindow();
+    return false;
+  }
+  return true;
+}
+
+void Renderer::resizePopoutWindow(UINT width, UINT height) {
+  if (!popoutSwapChain_ || width < 2u || height < 2u
+      || (width == popoutWidth_ && height == popoutHeight_)) return;
+  if (context_) {
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    context_->Flush();
+  }
+  releasePopoutTarget();
+  const HRESULT hr = popoutSwapChain_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0u);
+  if (FAILED(hr)) return;
+  createPopoutTarget(width, height);
+}
+
+void Renderer::detachPopoutWindow() {
+  if (context_) {
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    context_->Flush();
+  }
+  releasePopoutTarget();
+  popoutSwapChain_.Reset();
+  popoutWindow_ = nullptr;
+}
+
 
 void Renderer::shutdown() {
   resetGpuFrameTiming();
   if (context_) context_->ClearState();
   releaseTarget();
+  detachPopoutWindow();
   texture_.reset();
   worldTexture_.reset();
   worldBlendTexture_.reset();
