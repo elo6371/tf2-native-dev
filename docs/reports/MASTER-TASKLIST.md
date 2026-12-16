@@ -1,3 +1,9 @@
+## v0.1.7 性能/缓存提速、鉴挂扩展、画质与设置/显示 UI 重设计（2026-12-16 全部完成）
+- [x] **性能、内存与缓存管线升级**（`c89dc7f4`）：修复 `loadDemoPlaybackCache` 中 `ArchivedEntityStates` 别名持有整块 `rawVec` 导致的常驻内存泄漏；升级回放缓存至 **DPC6**（`EntityPropertyValue` 紧凑编码、跳过扫描期 `rawSoundMessages`、4 线程并行 `XPRESS_HUFF` 分块压缩/解压），实测 `pl_upward_f12.dem` 缓存写入从 2.90 s 降至 **1.35 s**（-53%），二次热加载从 1.05 s 降至 **0.61 s**（-42%）；`demo_header.cpp` 改用 Windows `CreateFileMappingW` 零拷贝内存映射扫描 + `checkpointStride=1024`，冷解析总耗时从 18.89 s 降至 **15.91 s**；加载后回收瞬态工作集页。
+- [x] **鉴挂系统扩展（共 14 项引擎，DMA6 缓存）**（`4e82b54b`）：新增 **Anti-Backstab 反背刺**（1–2 tick ≥145° 瞬间转身并在 1–5 tick 内回正，标注 `LMAOBOX/Amalgam/Rijin`）与 **Spinbot 陀螺反自瞄**（连续 ≥12 tick ≥45°/tick 且累计 ≥720° 移动旋转，标注 `Cathook/LMAOBOX/Amalgam`），均接入 `AuditContextGuard` 白名单保护与 UI 异常列表标注。
+- [x] **画质选项扩展 & 设置界面 UI 重设计**（`fb0986d2`）：开放全部 3 档画质预设（均衡性能 / 标准画质 / 低内存），渲染缩放扩展至 **50%–125%**，新增持久化且即时生效的 **模型细节 LOD（0/1/2/4）**、**3D 天空盒**、**水面渲染**、**地图实体光源**、**高精度弹道曲线** 选项与异常检测页 **急速开火 / Doubletap** 开关；设置界面重设计为深炭灰 + TF2 暖橙主题、圆角卡片容器、侧边栏高亮指示条与圆角胶囊开关。
+- [x] **显示界面重设计 & 交互 UI 优化**（`8f7929ca`）：顶部工具栏「显示」菜单由系统白色弹出菜单彻底重构为自定义深色悬浮控制面板（`openWorkspaceDisplayPanel`），分组呈现「死亡后视角策略」分段按钮、「战斗与特效叠加」及「模型与场景快捷开关」圆角胶囊开关，支持连续切换不关闭且实时预览；为工作区顶部工具栏按钮（视角切换、透视、显示、地图、双窗格、设置）增加悬停高亮与边框反馈。
+
 ## v0.1.6 修复与升级（2026-12-16 全部完成）
 - [x] **Upward POV Demoman 脚下黑盒子异物去除**（`e7ca1c9b`）：独立 prop 通道屏蔽所有 `CTFWearable*` / `CTFPowerupBottle` / `CTFSpellBook`，饰品 Bonemerge 通道丢弃 `mergedBones == 0` 的未绑定饰品，彻底杜绝脚下 `(0,0,0)` 原点异物。
 - [x] **POV 非录制者第一人称模型/武器补全 + PVS 离开隐藏/重进恢复**（`e7ca1c9b`）：修复 `synthesizeViewModelForPlayer` 缺少 `hasModelIndex=true` 导致被动画合约拒收的问题，优先匹配 `idle` 序列；`g_povTargetLeftPvs` 触发时同步隐藏手臂/武器/挂件，重回视野立即恢复。
