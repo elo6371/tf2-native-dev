@@ -63,6 +63,8 @@
 // camera block below (see the header's provenance note); the probe and the gate
 // drive the same lines, and pane 0 alone is behaviourally unchanged.
 #include "free_camera_step.h"
+#include "freecam_mouse_lock.h"
+#include "popout_dual_pane.h"
 #include "animation_blend.h"
 #include "animation_gesture.h"
 #include "player_action_resolve.h"
@@ -686,15 +688,7 @@ tf2::native::CameraMode g_frameAppliedCameraMode = tf2::native::CameraMode::Firs
 // g_paneSplit is true -- which is what keeps the single-pane path the same code
 // it was.
 bool g_paneSplit = false;
-bool g_panePopout = false;
-bool g_panePopoutTopmost = true;
-HWND g_popoutWindow = nullptr;
-bool g_popoutClassRegistered = false;
-std::wstring g_popoutLastTitle;
-bool g_popoutOrbiting = false;
-POINT g_popoutLastMouse{};
-HWND g_freeCamLockWindow = nullptr;
-constexpr UINT kPopoutSysCmdTopmost = 0x1000u;
+tf2::native::PopoutDualPaneState g_popout;
 bool g_workspaceSplitDrag = false;
 float g_workspaceSplitFraction = 0.5f;
 std::uint32_t g_activePane = 0;
@@ -734,12 +728,7 @@ std::uint32_t g_pane1PickRejectedBefore = 0;
 WorkspaceCameraPose g_pane1FreeCamera;
 // Which pane the live left-drag free camera belongs to. g_lastMouse is shared
 // because only one drag can be in flight at a time.
-std::uint32_t g_freeCameraDragPane = 0;
-bool g_fullscreenFreeCapture = false;
-bool g_freeCamLocked = false;
-bool g_freeCamAltSuspended = false;
-bool g_freeCamCursorHidden = false;
-bool g_freeCamCursorClipped = false;
+tf2::native::FreeCamMouseLockState g_freeCamLock;
 std::int32_t g_fullscreenFreeTarget[2] = {-1, -1};
 bool g_freeCameraSmoothEnabled = true;
 bool g_rawFreeLookActive = false;
@@ -751,7 +740,7 @@ bool computeViewportScreenRect(HWND window, RECT& outScreenRect) {
   RECT client{};
   if (!GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0) return false;
   RECT localRect = client;
-  if (window != g_popoutWindow && !windowFullscreen() && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
+  if (window != g_popout.window && !windowFullscreen() && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
     const auto layout = tf2::native::computeWorkspaceLayout(
       static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
       static_cast<float>(GetDpiForWindow(window)) / 96.0f, !g_launcherImport.skipAnalysis,
@@ -771,96 +760,38 @@ bool computeViewportScreenRect(HWND window, RECT& outScreenRect) {
   return outScreenRect.right > outScreenRect.left && outScreenRect.bottom > outScreenRect.top;
 }
 
-void updateFreeCamCursorClipAndHide(HWND window, bool lock) {
-  if (lock) {
-    RECT clipRect{};
-    if (computeViewportScreenRect(window, clipRect)) {
-      ClipCursor(&clipRect);
-      g_freeCamCursorClipped = true;
-    }
-    if (!g_freeCamCursorHidden) {
-      ShowCursor(FALSE);
-      g_freeCamCursorHidden = true;
-    }
-  } else {
-    if (g_freeCamCursorClipped) {
-      ClipCursor(nullptr);
-      g_freeCamCursorClipped = false;
-    }
-    if (g_freeCamCursorHidden) {
-      ShowCursor(TRUE);
-      g_freeCamCursorHidden = false;
-    }
-  }
+void resetFreeCamLookState(bool keepDrag) {
+  g_workspaceFreeDrag = keepDrag;
+  g_rawFreeLookActive = false;
+  g_freeCameraDampedLook.reset();
+}
+
+bool isFreeCamPaneInFreeLook(std::uint32_t pane) {
+  const auto activeMode = (g_paneSplit && pane == 1u)
+    ? g_pane1CameraMode.mode() : g_cameraMode.mode();
+  return activeMode == tf2::native::CameraMode::FreeLook;
 }
 
 void engageFreeCamMouseLock(HWND window, std::uint32_t pane) {
-  if (!window || !IsWindow(window) || g_textFieldFocused) return;
-  if (GetForegroundWindow() != window) return;
-  if ((GetKeyState(VK_MENU) & 0x8000) != 0) return;
-  g_freeCamLocked = true;
-  g_freeCamLockWindow = window;
-  g_freeCamAltSuspended = false;
-  g_workspaceFreeDrag = true;
-  g_freeCameraDragPane = pane;
-  g_rawFreeLookActive = false;
-  g_freeCameraDampedLook.reset();
-  if (windowFullscreen()) g_fullscreenFreeCapture = true;
-  SetCapture(window);
-  updateFreeCamCursorClipAndHide(window, true);
+  g_freeCamLock.engage(window, pane, g_textFieldFocused, windowFullscreen(),
+    computeViewportScreenRect, resetFreeCamLookState);
 }
 
 void releaseFreeCamMouseLock(HWND window) {
-  HWND target = window ? window : g_freeCamLockWindow;
-  g_freeCamLocked = false;
-  g_freeCamLockWindow = nullptr;
-  g_freeCamAltSuspended = false;
-  g_fullscreenFreeCapture = false;
-  g_workspaceFreeDrag = false;
-  g_rawFreeLookActive = false;
-  g_freeCameraDampedLook.reset();
-  updateFreeCamCursorClipAndHide(target, false);
-  if (target && GetCapture() == target) ReleaseCapture();
+  g_freeCamLock.release(window, resetFreeCamLookState);
 }
 
 void suspendFreeCamMouseLockForAlt(HWND window) {
-  if (!g_freeCamLocked || g_freeCamAltSuspended) return;
-  g_freeCamAltSuspended = true;
-  g_rawFreeLookActive = false;
-  g_freeCameraDampedLook.reset();
-  updateFreeCamCursorClipAndHide(window, false);
-  if (window && GetCapture() == window) ReleaseCapture();
+  g_freeCamLock.suspendForAlt(window, resetFreeCamLookState);
 }
 
 void resumeFreeCamMouseLockAfterAlt(HWND window) {
-  if (!g_freeCamLocked || !g_freeCamAltSuspended) return;
-  g_freeCamAltSuspended = false;
-  if (!window || !IsWindow(window) || GetForegroundWindow() != window
-      || g_workspaceSplitDrag || g_textFieldFocused) {
-    releaseFreeCamMouseLock(window);
-    return;
-  }
-  const auto activeMode = (g_paneSplit && g_freeCameraDragPane == 1u)
-    ? g_pane1CameraMode.mode() : g_cameraMode.mode();
-  if (activeMode != tf2::native::CameraMode::FreeLook) {
-    releaseFreeCamMouseLock(window);
-    return;
-  }
-  POINT pt{};
-  RECT screenViewport{};
-  if (GetCursorPos(&pt) && computeViewportScreenRect(window, screenViewport)
-      && PtInRect(&screenViewport, pt) && (GetKeyState(VK_LBUTTON) & 0x8000) == 0) {
-    g_rawFreeLookActive = false;
-    g_freeCameraDampedLook.reset();
-    SetCapture(window);
-    updateFreeCamCursorClipAndHide(window, true);
-  } else {
-    releaseFreeCamMouseLock(window);
-  }
+  g_freeCamLock.resumeAfterAlt(window, g_workspaceSplitDrag, g_textFieldFocused,
+    isFreeCamPaneInFreeLook, computeViewportScreenRect, resetFreeCamLookState);
 }
 
 void releaseFullscreenFreeCapture(HWND window) {
-  if (!g_fullscreenFreeCapture && !g_freeCamLocked && !g_freeCamCursorHidden && !g_freeCamCursorClipped) return;
+  if (!g_freeCamLock.hasAnyCaptureState()) return;
   releaseFreeCamMouseLock(window);
 }
 
@@ -3601,11 +3532,11 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
   input.broadcaster = g_demoBroadcaster;
   input.broadcastEnabled = g_d2dBroadcastEnabled;
   input.mapOpen = tf2::native::mapOverviewOpen();
-  input.splitEnabled = g_paneSplit && !g_panePopout && g_renderer
+  input.splitEnabled = g_paneSplit && !g_popout.active && g_renderer
     && g_renderer->paneLayout() == tf2::native::PaneLayout::Split;
-  input.splitPopout = g_paneSplit && g_panePopout;
+  input.splitPopout = g_paneSplit && g_popout.active;
   input.splitFraction = g_workspaceSplitFraction;
-  input.cameraMode = g_paneSplit && !g_panePopout && g_activePane == 1u
+  input.cameraMode = g_paneSplit && !g_popout.active && g_activePane == 1u
     ? g_pane1CameraMode.mode() : g_cameraMode.mode();
   input.outlineEnabled = g_overlayToggle.enabled();
   input.stackDamageNumbers = g_stackDamageNumbers;
@@ -3631,7 +3562,7 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
   input.tickRate = g_playback.tickRate;
   input.playing = g_playback.enabled && !g_playback.paused;
   input.tick = g_playback.tick;
-  input.followedEntity = g_paneSplit && !g_panePopout && g_activePane == 1u ? g_pane1Director.targetIndex()
+  input.followedEntity = g_paneSplit && !g_popout.active && g_activePane == 1u ? g_pane1Director.targetIndex()
     : (g_povTargetLeftPvs && g_povDesiredTargetEntity > 0
       ? g_povDesiredTargetEntity
       : (g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
@@ -4449,170 +4380,55 @@ bool mouseClickEnd(int button, LPARAM lParam) {
 }
 
 void updatePopoutWindowTopmost() {
-  if (!g_popoutWindow || !IsWindow(g_popoutWindow)) return;
-  SetWindowPos(g_popoutWindow, g_panePopoutTopmost ? HWND_TOPMOST : HWND_NOTOPMOST,
-    0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-  if (HMENU sysMenu = GetSystemMenu(g_popoutWindow, FALSE)) {
-    CheckMenuItem(sysMenu, kPopoutSysCmdTopmost,
-      MF_BYCOMMAND | (g_panePopoutTopmost ? MF_CHECKED : MF_UNCHECKED));
-  }
+  tf2::native::popout::updateTopmost(g_popout);
 }
 
 void updatePopoutWindowTitle() {
-  if (!g_popoutWindow || !IsWindow(g_popoutWindow)) return;
-  const bool en = tf2::native::uiEnglish();
+  if (!g_popout.window || !IsWindow(g_popout.window)) return;
   const auto mode = g_pane1CameraMode.mode();
-  std::wstring title = en ? L"Dual-Pane · " : L"双窗格 · ";
-  if (mode == tf2::native::CameraMode::FirstPerson) {
-    title += en ? L"1P" : L"第一人称";
-  } else if (mode == tf2::native::CameraMode::ThirdPerson) {
-    title += en ? L"3P" : L"第三人称";
-  } else {
-    title += en ? L"FreeLook (LMB Lock · Hold Alt Cursor · Space Mode)"
-                : L"自由视角（左键锁定 · 按住Alt切出鼠标 · 空格换视角）";
-  }
+  std::string playerName;
   if (mode != tf2::native::CameraMode::FreeLook) {
     const std::int32_t target = g_pane1Director.targetIndex();
-    std::string playerName;
     for (const auto& row : g_workspacePlayerRows) {
       if (row.entity == target && !row.name.empty()) {
         playerName = row.name;
         break;
       }
     }
-    if (!playerName.empty()) {
-      const int wideLen = MultiByteToWideChar(CP_UTF8, 0, playerName.c_str(), -1, nullptr, 0);
-      if (wideLen > 1) {
-        std::wstring wideName(static_cast<std::size_t>(wideLen - 1), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, playerName.c_str(), -1, wideName.data(), wideLen - 1);
-        title += L" · " + wideName;
-      }
-    }
-    title += en ? L" (LMB/RMB Switch · Space Mode)" : L"（左/右键切人 · 空格换视角）";
   }
-  if (title != g_popoutLastTitle) {
-    g_popoutLastTitle = title;
-    SetWindowTextW(g_popoutWindow, title.c_str());
-  }
+  tf2::native::popout::updateTitle(g_popout, tf2::native::uiEnglish(), mode, playerName);
 }
 
 void closePopoutWindow(bool keepSplitState) {
-  if (g_freeCamLocked && g_freeCamLockWindow == g_popoutWindow) {
-    releaseFreeCamMouseLock(g_popoutWindow);
-  }
-  g_popoutOrbiting = false;
-  if (g_renderer) g_renderer->detachPopoutWindow();
-  if (g_popoutWindow && IsWindow(g_popoutWindow)) {
-    ShowWindow(g_popoutWindow, SW_HIDE);
-  }
-  g_panePopout = false;
-  if (!keepSplitState) {
-    g_paneSplit = false;
-    g_activePane = 0;
-  }
+  tf2::native::popout::closeWindow(
+    g_popout, g_freeCamLock,
+    []() { if (g_renderer) g_renderer->detachPopoutWindow(); },
+    &releaseFreeCamMouseLock,
+    g_paneSplit, g_activePane, keepSplitState);
 }
 
 LRESULT CALLBACK popoutWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
-  switch (message) {
-  case WM_INPUT: {
-    if (!g_freeCamLocked || g_freeCamAltSuspended
-        || g_freeCamLockWindow != hwnd || g_freeCameraDragPane != 1u) {
-      return DefWindowProcW(hwnd, message, wParam, lParam);
-    }
-    UINT rawSize = 0;
-    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, nullptr, &rawSize,
-          sizeof(RAWINPUTHEADER)) != 0 || rawSize == 0 || rawSize > 256u) {
-      return DefWindowProcW(hwnd, message, wParam, lParam);
-    }
-    std::uint8_t rawBuf[256]{};
-    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, rawBuf, &rawSize,
-          sizeof(RAWINPUTHEADER)) == rawSize) {
-      const auto* raw = reinterpret_cast<const RAWINPUT*>(rawBuf);
-      if (raw->header.dwType == RIM_TYPEMOUSE
-          && (raw->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0
-          && (raw->data.mouse.lLastX != 0 || raw->data.mouse.lLastY != 0)) {
-        g_rawFreeLookActive = true;
-        g_freeCameraDampedLook.addDelta(static_cast<float>(raw->data.mouse.lLastX),
-          static_cast<float>(raw->data.mouse.lLastY));
-      }
-    }
-    return DefWindowProcW(hwnd, message, wParam, lParam);
-  }
-  case WM_SIZE:
-    if (wParam != SIZE_MINIMIZED && g_renderer) {
-      g_renderer->resizePopoutWindow(LOWORD(lParam), HIWORD(lParam));
-    }
-    return 0;
-  case WM_ERASEBKGND:
-    return 1;
-  case WM_PAINT:
-    ValidateRect(hwnd, nullptr);
-    return 0;
-  case WM_SYSCOMMAND:
-    if ((wParam & 0xFFF0u) == kPopoutSysCmdTopmost) {
-      g_panePopoutTopmost = !g_panePopoutTopmost;
-      updatePopoutWindowTopmost();
-      return 0;
-    }
-    return DefWindowProcW(hwnd, message, wParam, lParam);
-  case WM_CLOSE:
-    closePopoutWindow(false);
-    if (g_productWindow && IsWindow(g_productWindow)) InvalidateRect(g_productWindow, nullptr, FALSE);
-    return 0;
-  case WM_ACTIVATE:
-    if (LOWORD(wParam) == WA_INACTIVE && g_freeCamLocked && g_freeCamLockWindow == hwnd) {
-      releaseFreeCamMouseLock(hwnd);
-    }
-    return DefWindowProcW(hwnd, message, wParam, lParam);
-  case WM_KILLFOCUS:
-    if (g_freeCamLocked && g_freeCamLockWindow == hwnd && !g_freeCamAltSuspended) {
-      releaseFreeCamMouseLock(hwnd);
-    }
-    return 0;
-  case WM_CAPTURECHANGED:
-    g_popoutOrbiting = false;
-    if (!g_freeCamAltSuspended && reinterpret_cast<HWND>(lParam) != hwnd
-        && g_freeCamLocked && g_freeCamLockWindow == hwnd) {
-      releaseFreeCamMouseLock(hwnd);
-    }
-    return 0;
-  case WM_SYSKEYDOWN:
-    if (wParam == VK_MENU) {
-      if (g_freeCamLocked && g_freeCamLockWindow == hwnd) {
-        suspendFreeCamMouseLockForAlt(hwnd);
-        return 0;
-      }
-      if (g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook) return 0;
-    }
-    return DefWindowProcW(hwnd, message, wParam, lParam);
-  case WM_SYSKEYUP:
-    if (wParam == VK_MENU) {
-      if (g_freeCamLocked && g_freeCamLockWindow == hwnd && g_freeCamAltSuspended) {
-        resumeFreeCamMouseLockAfterAlt(hwnd);
-        return 0;
-      }
-      if (g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook) return 0;
-    }
-    return DefWindowProcW(hwnd, message, wParam, lParam);
-  case WM_KEYDOWN: {
-    const bool isRepeat = (lParam & (1u << 30)) != 0u;
-    if (wParam == VK_ESCAPE) {
-      if (g_freeCamLocked && g_freeCamLockWindow == hwnd) {
-        releaseFreeCamMouseLock(hwnd);
-      }
-      return 0;
-    }
-    if (isRepeat) return 0;
-    if (wParam == VK_SPACE) {
+  static const tf2::native::PopoutMessageCallbacks kCallbacks{
+    [](float dx, float dy) {
+      g_rawFreeLookActive = true;
+      g_freeCameraDampedLook.addDelta(dx, dy);
+    },
+    [](unsigned w, unsigned h) {
+      if (g_renderer) g_renderer->resizePopoutWindow(w, h);
+    },
+    []() {
+      closePopoutWindow(false);
+      if (g_productWindow && IsWindow(g_productWindow)) InvalidateRect(g_productWindow, nullptr, FALSE);
+    },
+    [](HWND wnd) {
       if (g_pane1CameraMode.spacePress(static_cast<std::uint32_t>(GetTickCount()))) {
         const auto nextMode = g_pane1CameraMode.mode();
         if (nextMode != tf2::native::CameraMode::FirstPerson && g_renderer) {
           g_renderer->clearPaneCameraDemoView(1u);
           g_pane1ModeApplied = nextMode;
         }
-        if (nextMode != tf2::native::CameraMode::FreeLook
-            && g_freeCamLocked && g_freeCamLockWindow == hwnd) {
-          releaseFreeCamMouseLock(hwnd);
+        if (nextMode != tf2::native::CameraMode::FreeLook && g_freeCamLock.isLockedOn(wnd)) {
+          releaseFreeCamMouseLock(wnd);
         }
         if (nextMode == tf2::native::CameraMode::FreeLook && !g_pane1FreeCamera.valid && g_renderer) {
           g_pane1FreeCamera.valid = g_renderer->cameraPoseMapWorld(
@@ -4620,9 +4436,8 @@ LRESULT CALLBACK popoutWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM
         }
         updatePopoutWindowTitle();
       }
-      return 0;
-    }
-    if (wParam == 'P' && g_playback.enabled) {
+    },
+    []() {
       const bool nextPaused = !g_playback.paused;
       tf2::native::PlaybackRequest request;
       request.kind = tf2::native::PlaybackRequestKind::SetPaused;
@@ -4631,152 +4446,65 @@ LRESULT CALLBACK popoutWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM
       applyPlaybackRequest(request);
       g_pauseKey.paused = nextPaused;
       g_cameraDirector.setPaused(nextPaused);
-      return 0;
-    }
-    if (g_keybindsLoaded && g_playback.enabled) {
-      const auto action = hudActionForKey(wParam);
+    },
+    [](WPARAM key) -> bool {
+      if (!g_keybindsLoaded || !g_playback.enabled) return false;
+      const auto action = hudActionForKey(key);
       const bool inFreeLook = g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook;
-      const bool isWasd = wParam == 'W' || wParam == 'A' || wParam == 'S' || wParam == 'D';
-      if (action.rfind("playback.", 0) == 0 && !(inFreeLook && isWasd)) {
-        constexpr double speeds[] = {0.25, 0.5, 1.0, 2.0, 4.0};
-        double speed = 1.0;
-        if (action == "playback.slower") {
-          const auto lower = std::lower_bound(std::begin(speeds), std::end(speeds), g_playback.speed);
-          speed = lower == std::begin(speeds) ? speeds[4] : *std::prev(lower);
-        } else if (action == "playback.faster") {
-          const auto upper = std::upper_bound(std::begin(speeds), std::end(speeds), g_playback.speed);
-          speed = upper == std::end(speeds) ? speeds[0] : *upper;
-        }
-        tf2::native::PlaybackRequest request;
-        request.kind = tf2::native::PlaybackRequestKind::SetSpeed;
-        request.speed = speed;
-        request.source = "popout-shortcut";
-        applyPlaybackRequest(request);
-        return 0;
+      const bool isWasd = key == 'W' || key == 'A' || key == 'S' || key == 'D';
+      if (action.rfind("playback.", 0) != 0 || (inFreeLook && isWasd)) return false;
+      constexpr double speeds[] = {0.25, 0.5, 1.0, 2.0, 4.0};
+      double speed = 1.0;
+      if (action == "playback.slower") {
+        const auto lower = std::lower_bound(std::begin(speeds), std::end(speeds), g_playback.speed);
+        speed = lower == std::begin(speeds) ? speeds[4] : *std::prev(lower);
+      } else if (action == "playback.faster") {
+        const auto upper = std::upper_bound(std::begin(speeds), std::end(speeds), g_playback.speed);
+        speed = upper == std::end(speeds) ? speeds[0] : *upper;
       }
-    }
-    return 0;
-  }
-  case WM_LBUTTONDOWN:
-    SetFocus(hwnd);
-    if (g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook) {
-      if (g_playback.enabled && !(g_freeCamLocked && !g_freeCamAltSuspended)
-          && (GetKeyState(VK_MENU) & 0x8000) == 0) {
-        if (!g_pane1FreeCamera.valid && g_renderer) {
-          g_pane1FreeCamera.valid = g_renderer->cameraPoseMapWorld(
-            g_pane1FreeCamera.eye, g_pane1FreeCamera.pitch, g_pane1FreeCamera.yaw);
-        }
-        g_popoutLastMouse = POINT{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
-        engageFreeCamMouseLock(hwnd, 1u);
+      tf2::native::PlaybackRequest request;
+      request.kind = tf2::native::PlaybackRequestKind::SetSpeed;
+      request.speed = speed;
+      request.source = "popout-shortcut";
+      applyPlaybackRequest(request);
+      return true;
+    },
+    []() { return g_pane1CameraMode.mode(); },
+    []() { return g_playback.enabled; },
+    []() { return g_rawFreeLookActive; },
+    []() { return g_workspaceFreeDrag; },
+    &releaseFreeCamMouseLock,
+    &suspendFreeCamMouseLockForAlt,
+    &resumeFreeCamMouseLockAfterAlt,
+    [](HWND wnd) {
+      if (!g_pane1FreeCamera.valid && g_renderer) {
+        g_pane1FreeCamera.valid = g_renderer->cameraPoseMapWorld(
+          g_pane1FreeCamera.eye, g_pane1FreeCamera.pitch, g_pane1FreeCamera.yaw);
       }
-      return 0;
-    }
-    mouseClickBegin(0, lParam);
-    return 0;
-  case WM_LBUTTONUP:
-    if (g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook) return 0;
-    if (mouseClickEnd(0, lParam) && g_playback.enabled) {
-      followQueuePush(tf2::native::FollowAction::Next, -1, 1);
-    }
-    return 0;
-  case WM_RBUTTONDOWN:
-    SetFocus(hwnd);
-    if (g_freeCamLocked && !g_freeCamAltSuspended) return 0;
-    g_popoutOrbiting = (g_pane1CameraMode.mode() == tf2::native::CameraMode::ThirdPerson);
-    g_popoutLastMouse = POINT{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
-    if (g_popoutOrbiting) SetCapture(hwnd);
-    mouseClickBegin(1, lParam);
-    return 0;
-  case WM_RBUTTONUP:
-    if (g_freeCamLocked && !g_freeCamAltSuspended) return 0;
-    g_popoutOrbiting = false;
-    if (GetCapture() == hwnd) ReleaseCapture();
-    if (mouseClickEnd(1, lParam) && g_playback.enabled
-        && g_pane1CameraMode.mode() != tf2::native::CameraMode::FreeLook) {
-      followQueuePush(tf2::native::FollowAction::Prev, -1, 1);
-    }
-    return 0;
-  case WM_MOUSEMOVE: {
-    const POINT current{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
-    if (g_workspaceFreeDrag && g_freeCameraDragPane == 1u
-        && !g_freeCamAltSuspended && g_freeCamLockWindow == hwnd) {
-      if (!g_rawFreeLookActive) {
-        tf2::native::applyFreeCameraDrag(g_pane1FreeCamera.pitch, g_pane1FreeCamera.yaw,
-          static_cast<float>(current.x - g_popoutLastMouse.x),
-          static_cast<float>(current.y - g_popoutLastMouse.y));
-      }
-      g_popoutLastMouse = current;
-      return 0;
-    }
-    if (g_popoutOrbiting && g_renderer) {
-      g_renderer->orbitPaneCamera(1u,
-        static_cast<float>(current.x - g_popoutLastMouse.x),
-        static_cast<float>(current.y - g_popoutLastMouse.y));
-      g_popoutLastMouse = current;
-      return 0;
-    }
-    return 0;
-  }
-  default:
-    return DefWindowProcW(hwnd, message, wParam, lParam);
-  }
+      engageFreeCamMouseLock(wnd, 1u);
+    },
+    [](float dx, float dy) {
+      tf2::native::applyFreeCameraDrag(g_pane1FreeCamera.pitch, g_pane1FreeCamera.yaw, dx, dy);
+    },
+    [](float dx, float dy) {
+      if (g_renderer) g_renderer->orbitPaneCamera(1u, dx, dy);
+    },
+    [](int button, LPARAM lp) { mouseClickBegin(button, lp); },
+    [](int button, LPARAM lp) { return mouseClickEnd(button, lp); },
+    [](int delta) {
+      followQueuePush(delta > 0 ? tf2::native::FollowAction::Next : tf2::native::FollowAction::Prev, -1, 1);
+    },
+  };
+  return tf2::native::popout::handleWindowMessage(g_popout, g_freeCamLock, hwnd, message, wParam, lParam, kCallbacks);
 }
 
 bool openPopoutWindow(HWND owner) {
   if (!g_renderer) return false;
-  constexpr const wchar_t* kPopoutClass = L"TF2DemoPopoutWindowClass";
-  if (!g_popoutClassRegistered) {
-    WNDCLASSEXW wc{};
-    wc.cbSize = sizeof(wc);
-    wc.style = CS_HREDRAW | CS_VREDRAW;
-    wc.lpfnWndProc = &popoutWindowProc;
-    wc.hInstance = GetModuleHandleW(nullptr);
-    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = CreateSolidBrush(RGB(14, 18, 22));
-    wc.lpszClassName = kPopoutClass;
-    if (!RegisterClassExW(&wc)) return false;
-    g_popoutClassRegistered = true;
-  }
-  if (!g_popoutWindow || !IsWindow(g_popoutWindow)) {
-    const UINT dpi = (owner && IsWindow(owner)) ? GetDpiForWindow(owner) : 96u;
-    const int popW = MulDiv(640, static_cast<int>(dpi), 96);
-    const int popH = MulDiv(400, static_cast<int>(dpi), 96);
-    int posX = CW_USEDEFAULT;
-    int posY = CW_USEDEFAULT;
-    RECT ownerRect{};
-    if (owner && IsWindow(owner) && GetWindowRect(owner, &ownerRect)) {
-      posX = ownerRect.right - popW - 24;
-      posY = ownerRect.bottom - popH - 64;
-      HMONITOR mon = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
-      MONITORINFO mi{};
-      mi.cbSize = sizeof(mi);
-      if (mon && GetMonitorInfoW(mon, &mi)) {
-        posX = std::clamp(posX, static_cast<int>(mi.rcWork.left),
-          (std::max)(static_cast<int>(mi.rcWork.left), static_cast<int>(mi.rcWork.right) - popW));
-        posY = std::clamp(posY, static_cast<int>(mi.rcWork.top),
-          (std::max)(static_cast<int>(mi.rcWork.top), static_cast<int>(mi.rcWork.bottom) - popH));
-      }
-    }
-    const DWORD exStyle = g_panePopoutTopmost ? WS_EX_TOPMOST : 0u;
-    g_popoutWindow = CreateWindowExW(exStyle, kPopoutClass, L"双窗格",
-      WS_OVERLAPPEDWINDOW, posX, posY, popW, popH,
-      owner, nullptr, GetModuleHandleW(nullptr), nullptr);
-    if (!g_popoutWindow) return false;
-    if (HMENU sysMenu = GetSystemMenu(g_popoutWindow, FALSE)) {
-      AppendMenuW(sysMenu, MF_SEPARATOR, 0, nullptr);
-      AppendMenuW(sysMenu, MF_STRING | (g_panePopoutTopmost ? MF_CHECKED : MF_UNCHECKED),
-        kPopoutSysCmdTopmost, tf2::native::uiEnglish() ? L"Always on Top" : L"始终置顶");
-    }
-    g_popoutLastTitle.clear();
-  }
-  updatePopoutWindowTopmost();
-  ShowWindow(g_popoutWindow, SW_SHOW);
-  if (!g_renderer->attachPopoutWindow(g_popoutWindow)) {
-    ShowWindow(g_popoutWindow, SW_HIDE);
+  if (!tf2::native::popout::openWindow(g_popout, owner, tf2::native::uiEnglish(), &popoutWindowProc,
+        [](HWND wnd) { return g_renderer && g_renderer->attachPopoutWindow(wnd); })) {
     return false;
   }
   g_paneSplit = true;
-  g_panePopout = true;
   g_activePane = 0;
   if (g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook && !g_pane1FreeCamera.valid) {
     g_pane1FreeCamera.valid = g_renderer->cameraPoseMapWorld(
@@ -4787,38 +4515,19 @@ bool openPopoutWindow(HWND owner) {
 }
 
 void openSplitModeMenu(HWND owner) {
-  HMENU menu = CreatePopupMenu();
-  if (!menu) return;
-  const bool en = tf2::native::uiEnglish();
-  constexpr UINT kCmdPopout = 1u;
-  constexpr UINT kCmdInline = 2u;
-  constexpr UINT kCmdClose = 3u;
-  constexpr UINT kCmdTopmost = 4u;
-  AppendMenuW(menu, MF_STRING | ((g_paneSplit && g_panePopout) ? MF_CHECKED : MF_UNCHECKED),
-    kCmdPopout, en ? L"Pop-out Window" : L"弹出小窗");
-  AppendMenuW(menu, MF_STRING | ((g_paneSplit && !g_panePopout) ? MF_CHECKED : MF_UNCHECKED),
-    kCmdInline, en ? L"Inline Split" : L"内置分屏");
-  AppendMenuW(menu, MF_STRING | (!g_paneSplit ? MF_CHECKED : MF_UNCHECKED),
-    kCmdClose, en ? L"Close Dual-Pane" : L"关闭双窗格");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING | (g_panePopoutTopmost ? MF_CHECKED : MF_UNCHECKED),
-    kCmdTopmost, en ? L"Pop-out Always on Top" : L"小窗始终置顶");
-  POINT pt{};
-  GetCursorPos(&pt);
-  const UINT cmd = static_cast<UINT>(TrackPopupMenu(
-    menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, owner, nullptr));
-  DestroyMenu(menu);
-  if (cmd == kCmdPopout) {
+  const auto cmd = tf2::native::popout::showSplitModeMenu(
+    owner, tf2::native::uiEnglish(), g_paneSplit, g_popout.active, g_popout.topmost);
+  if (cmd == tf2::native::SplitMenuCommand::Popout) {
     openPopoutWindow(owner);
-  } else if (cmd == kCmdInline) {
+  } else if (cmd == tf2::native::SplitMenuCommand::InlineSplit) {
     closePopoutWindow(true);
     g_paneSplit = true;
-    g_panePopout = false;
+    g_popout.active = false;
     if (g_renderer) g_renderer->setPaneLayout(tf2::native::PaneLayout::Split);
-  } else if (cmd == kCmdClose) {
+  } else if (cmd == tf2::native::SplitMenuCommand::Close) {
     closePopoutWindow(false);
-  } else if (cmd == kCmdTopmost) {
-    g_panePopoutTopmost = !g_panePopoutTopmost;
+  } else if (cmd == tf2::native::SplitMenuCommand::ToggleTopmost) {
+    g_popout.topmost = !g_popout.topmost;
     updatePopoutWindowTopmost();
   }
 }
@@ -4845,7 +4554,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         engageFreeCamMouseLock(window, 0);
       } else {
         g_workspaceFreeDrag = true;
-        g_freeCameraDragPane = 0;
+        g_freeCamLock.dragPane = 0;
         g_rawFreeLookActive = false;
         g_freeCameraDampedLook.reset();
         SetCapture(window);
@@ -4871,7 +4580,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       engageFreeCamMouseLock(window, pane);
     } else {
       g_workspaceFreeDrag = true;
-      g_freeCameraDragPane = pane;
+      g_freeCamLock.dragPane = pane;
       g_rawFreeLookActive = false;
       g_freeCameraDampedLook.reset();
       SetCapture(window);
@@ -4892,8 +4601,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return 0;
   }
   auto activateSplitPaneAtClientPoint = [&](int clientX, int clientY, const char* source) {
-    if (!g_paneSplit || g_panePopout || !g_renderer || g_workspaceSplitDrag || g_workspaceFreeDrag
-        || g_orbiting || g_fullscreenFreeCapture) {
+    if (!g_paneSplit || g_popout.active || !g_renderer || g_workspaceSplitDrag || g_workspaceFreeDrag
+        || g_orbiting || g_freeCamLock.fullscreenCapture) {
       return;
     }
     int resolved = -1;
@@ -4942,10 +4651,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         resolved, clientX, clientY, g_activePane, source ? source : "-");
     }
   };
-  if (!windowFullscreen() && g_paneSplit && !g_panePopout && g_renderer
+  if (!windowFullscreen() && g_paneSplit && !g_popout.active && g_renderer
       && g_renderer->paneLayout() == tf2::native::PaneLayout::Split
       && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace
-      && !(g_freeCamLocked && !g_freeCamAltSuspended)
+      && !(g_freeCamLock.locked && !g_freeCamLock.altSuspended)
       && (message == WM_MOUSEMOVE || message == WM_LBUTTONDOWN)) {
     RECT client{};
     if (GetClientRect(window, &client)) {
@@ -4996,10 +4705,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   };
   if (windowFullscreen() && message == WM_LBUTTONDOWN && g_playback.enabled
       && activePaneCameraMode() == tf2::native::CameraMode::FreeLook
-      && !(g_freeCamLocked && !g_freeCamAltSuspended)
+      && !(g_freeCamLock.locked && !g_freeCamLock.altSuspended)
       && beginFreeCameraDrag(g_paneSplit ? g_activePane : 0u)) return 0;
-  const bool freeCamOwnsMouse = g_freeCamLocked && !g_freeCamAltSuspended;
-  const bool releaseFreeDrag = g_workspaceFreeDrag && !g_freeCamLocked && message == WM_LBUTTONUP;
+  const bool freeCamOwnsMouse = g_freeCamLock.locked && !g_freeCamLock.altSuspended;
+  const bool releaseFreeDrag = g_workspaceFreeDrag && !g_freeCamLock.locked && message == WM_LBUTTONUP;
   const bool skipD2dForFreeLookMouse = freeCamOwnsMouse
     && (message == WM_MOUSEMOVE || message == WM_LBUTTONDOWN || message == WM_LBUTTONUP
         || message == WM_RBUTTONDOWN || message == WM_RBUTTONUP || message == WM_MOUSEWHEEL);
@@ -5029,7 +4738,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   }
   switch (message) {
   case WM_INPUT: {
-    if ((!g_workspaceFreeDrag && !g_fullscreenFreeCapture && !g_freeCamLocked) || g_freeCamAltSuspended) {
+    if ((!g_workspaceFreeDrag && !g_freeCamLock.fullscreenCapture && !g_freeCamLock.locked) || g_freeCamLock.altSuspended) {
       return DefWindowProcW(window, message, wParam, lParam);
     }
     UINT rawSize = 0;
@@ -5090,13 +4799,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   }
   case WM_LBUTTONDOWN:
   case WM_LBUTTONUP:
-    if (g_freeCamLocked && !g_freeCamAltSuspended) {
+    if (g_freeCamLock.locked && !g_freeCamLock.altSuspended) {
       return 0;
     }
-    if (g_fullscreenFreeCapture) return 0;
+    if (g_freeCamLock.fullscreenCapture) return 0;
     if (g_workspaceFreeDrag && message == WM_LBUTTONUP) {
       WorkspaceCameraPose& endCamera =
-        (g_paneSplit && g_freeCameraDragPane == 1u) ? g_pane1FreeCamera : g_workspaceFreeCamera;
+        (g_paneSplit && g_freeCamLock.dragPane == 1u) ? g_pane1FreeCamera : g_workspaceFreeCamera;
       g_freeCameraDampedLook.step(endCamera.pitch, endCamera.yaw, 1.0f, false);
       g_workspaceFreeDrag = false;
       g_rawFreeLookActive = false;
@@ -5263,19 +4972,19 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   case WM_CAPTURECHANGED:
     g_workspaceSplitDrag = false;
     g_orbiting = false;
-    if (!g_freeCamAltSuspended && reinterpret_cast<HWND>(lParam) != window) {
-      if (g_freeCamLocked || g_fullscreenFreeCapture) {
+    if (!g_freeCamLock.altSuspended && reinterpret_cast<HWND>(lParam) != window) {
+      if (g_freeCamLock.locked || g_freeCamLock.fullscreenCapture) {
         releaseFreeCamMouseLock(window);
       } else {
         g_workspaceFreeDrag = false;
-        g_freeCameraDragPane = 0;
+        g_freeCamLock.dragPane = 0;
         g_rawFreeLookActive = false;
         g_freeCameraDampedLook.reset();
       }
     }
     return 0;
   case WM_RBUTTONDOWN: {
-    if (g_freeCamLocked && !g_freeCamAltSuspended) return 0;
+    if (g_freeCamLock.locked && !g_freeCamLock.altSuspended) return 0;
     const int clickX = static_cast<int>(static_cast<short>(LOWORD(lParam)));
     const int clickY = static_cast<int>(static_cast<short>(HIWORD(lParam)));
     activateSplitPaneAtClientPoint(clickX, clickY, "mouse-right");
@@ -5286,7 +4995,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return 0;
   }
   case WM_RBUTTONUP:
-    if (g_freeCamLocked && !g_freeCamAltSuspended) return 0;
+    if (g_freeCamLock.locked && !g_freeCamLock.altSuspended) return 0;
     g_orbiting = false;
     if (GetCapture() == window) ReleaseCapture();
     // I1: the right button still orbits when DRAGGED; a right CLICK watches the
@@ -5304,14 +5013,14 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     activateSplitPaneAtClientPoint(
       static_cast<int>(static_cast<short>(LOWORD(lParam))),
       static_cast<int>(static_cast<short>(HIWORD(lParam))), "hover");
-    if (g_workspaceFreeDrag && !g_freeCamAltSuspended) {
+    if (g_workspaceFreeDrag && !g_freeCamLock.altSuspended) {
       const POINT current{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
       // §17.4: when WM_INPUT delivers relative mouse motion, Raw Input owns the
       // free-look deltas (preventing screen-edge clamping & DPI drift); synthetic
       // probes that only post WM_MOUSEMOVE still fall through here cleanly.
       if (!g_rawFreeLookActive) {
         WorkspaceCameraPose& dragCamera =
-          (g_paneSplit && g_freeCameraDragPane == 1u) ? g_pane1FreeCamera : g_workspaceFreeCamera;
+          (g_paneSplit && g_freeCamLock.dragPane == 1u) ? g_pane1FreeCamera : g_workspaceFreeCamera;
         tf2::native::applyFreeCameraDrag(dragCamera.pitch, dragCamera.yaw,
           static_cast<float>(current.x - g_lastMouse.x),
           static_cast<float>(current.y - g_lastMouse.y));
@@ -5645,7 +5354,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(window, message, wParam, lParam);
   case WM_SYSKEYDOWN:
     if (wParam == VK_MENU) {
-      if ((lParam & (1u << 30)) == 0u && g_freeCamLocked && !g_freeCamAltSuspended) {
+      if ((lParam & (1u << 30)) == 0u && g_freeCamLock.locked && !g_freeCamLock.altSuspended) {
         suspendFreeCamMouseLockForAlt(window);
       }
       if (windowFullscreen() || g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
@@ -5675,7 +5384,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(window, message, wParam, lParam);
   case WM_SYSKEYUP:
     if (wParam == VK_MENU) {
-      if (g_freeCamLocked && g_freeCamAltSuspended) {
+      if (g_freeCamLock.locked && g_freeCamLock.altSuspended) {
         resumeFreeCamMouseLockAfterAlt(window);
       }
       if (windowFullscreen() || g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
@@ -5690,7 +5399,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     return DefWindowProcW(window, message, wParam, lParam);
   case WM_KEYUP:
-    if (wParam == VK_MENU && g_freeCamLocked && g_freeCamAltSuspended) {
+    if (wParam == VK_MENU && g_freeCamLock.locked && g_freeCamLock.altSuspended) {
       resumeFreeCamMouseLockAfterAlt(window);
       return 0;
     }
@@ -5766,7 +5475,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         releaseFullscreenFreeCapture(window);
         return 0;
       }
-      if (g_freeCamLocked) {
+      if (g_freeCamLock.locked) {
         releaseFreeCamMouseLock(window);
         return 0;
       }
@@ -19253,7 +18962,7 @@ bool outlineVertexExtent = false;
           workspaceChaseYawValid = false;
           g_workspaceChaseYawOffset = 0.0f;
           g_workspaceChasePitch = 0.0f;
-          if (g_workspaceFreeDrag && g_freeCameraDragPane == 0u) {
+          if (g_workspaceFreeDrag && g_freeCamLock.dragPane == 0u) {
             g_workspaceFreeDrag = false;
             if (GetCapture() == window) ReleaseCapture();
           }
@@ -19285,7 +18994,7 @@ bool outlineVertexExtent = false;
           // §17.4: pane 1's free camera belongs to free-look. Leaving the mode
           // drops the pose (and any drag it was in), so the next entry starts
           // from the workspace view again instead of resurrecting a stale eye.
-          if (g_workspaceFreeDrag && g_freeCameraDragPane == 1u) {
+          if (g_workspaceFreeDrag && g_freeCamLock.dragPane == 1u) {
             g_workspaceFreeDrag = false;
             if (GetCapture() == window) ReleaseCapture();
           }
@@ -27963,8 +27672,8 @@ bool outlineVertexExtent = false;
       // workspace's current view on the pane's first free-camera input, so
       // selecting the pane leaves its orbit view alone; keys and a left drag
       // engage the free camera, and leaving the mode releases it.
-      const bool pane1Focused = g_panePopout
-        ? (g_popoutWindow && GetForegroundWindow() == g_popoutWindow)
+      const bool pane1Focused = g_popout.active
+        ? (g_popout.window && GetForegroundWindow() == g_popout.window)
         : (GetForegroundWindow() == window && (g_activePane == 1u
             || g_cameraMode.mode() != tf2::native::CameraMode::FreeLook));
       if (pane1Mode == tf2::native::CameraMode::FreeLook && (g_workspaceCameraEnabled || windowFullscreen())
@@ -27986,7 +27695,7 @@ bool outlineVertexExtent = false;
         }
       }
       if (pane1Mode == tf2::native::CameraMode::FreeLook && g_pane1FreeCamera.valid) {
-        if (g_workspaceFreeDrag && g_freeCameraDragPane == 1u) {
+        if (g_workspaceFreeDrag && g_freeCamLock.dragPane == 1u) {
           g_freeCameraDampedLook.step(g_pane1FreeCamera.pitch, g_pane1FreeCamera.yaw,
             static_cast<float>(elapsed), interactivePlayback && g_freeCameraSmoothEnabled);
         }
@@ -28049,7 +27758,7 @@ bool outlineVertexExtent = false;
       }
     }
     RECT crosshairViewport = hudViewport;
-    if (interactivePlayback && g_d2dShellMode && g_paneSplit && !g_panePopout
+    if (interactivePlayback && g_d2dShellMode && g_paneSplit && !g_popout.active
         && renderer.paneLayout() == tf2::native::PaneLayout::Split
         && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
       const LONG sceneWidth = hudViewport.right - hudViewport.left;
@@ -28216,7 +27925,7 @@ bool outlineVertexExtent = false;
           // pane0Steers is constant-true, so this is the run it always was; the
           // arithmetic now comes from the shared helper, with the same expression
           // order (see free_camera_step.h).
-          const bool pane0Steers = !g_paneSplit || g_panePopout || g_activePane == 0u
+          const bool pane0Steers = !g_paneSplit || g_popout.active || g_activePane == 0u
             || g_pane1CameraMode.mode() != tf2::native::CameraMode::FreeLook;
           auto keyDown = [](int key) { return (GetAsyncKeyState(key) & 0x8000) ? 1 : 0; };
           if (pane0Steers && GetForegroundWindow() == window
@@ -28228,7 +27937,7 @@ bool outlineVertexExtent = false;
               tf2::native::freeCameraStepDistance(keyDown(VK_SHIFT) != 0,
                 forward != 0 && right != 0, static_cast<float>(elapsed)));
           }
-          if (g_workspaceFreeDrag && g_freeCameraDragPane == 0u) {
+          if (g_workspaceFreeDrag && g_freeCamLock.dragPane == 0u) {
             g_freeCameraDampedLook.step(camera.pitch, camera.yaw,
               static_cast<float>(elapsed), interactivePlayback && g_freeCameraSmoothEnabled);
           }
@@ -28285,21 +27994,8 @@ bool outlineVertexExtent = false;
           d2dAutoStage = 2;
         }
       }
-      if (g_freeCamLocked) {
-        HWND lockWnd = (g_freeCamLockWindow && IsWindow(g_freeCamLockWindow)) ? g_freeCamLockWindow : window;
-        const auto lockMode = (g_paneSplit && g_freeCameraDragPane == 1u)
-          ? g_pane1CameraMode.mode() : g_cameraMode.mode();
-        if (lockMode != tf2::native::CameraMode::FreeLook || !g_playback.enabled) {
-          releaseFreeCamMouseLock(lockWnd);
-        } else {
-          const bool altHeld = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
-          if (altHeld && !g_freeCamAltSuspended) {
-            suspendFreeCamMouseLockForAlt(lockWnd);
-          } else if (!altHeld && g_freeCamAltSuspended) {
-            resumeFreeCamMouseLockAfterAlt(lockWnd);
-          }
-        }
-      }
+      g_freeCamLock.syncFrameState(window, g_playback.enabled, g_workspaceSplitDrag,
+        g_textFieldFocused, isFreeCamPaneInFreeLook, computeViewportScreenRect, resetFreeCamLookState);
       if (g_workspaceDeathCamera.valid && g_cameraMode.mode() != tf2::native::CameraMode::FreeLook) {
         const auto& hold = g_workspaceDeathCamera;
         renderer.setObserverDemoViewWorld(hold.eye[0], hold.eye[1], hold.eye[2], hold.pitch, hold.yaw);
@@ -28333,11 +28029,11 @@ bool outlineVertexExtent = false;
       const double sm5T6 = pacingNowMs();
       sm5PostSceneMs = (sm5UploadVmFxMs > 0.0 || sm5SnapInterpMs > 0.0) ? (sm5T6 - (sm5LoopStartMs + sm5PreSceneMs + sm5SnapInterpMs + sm5BuildInstMs + sm5AttachMs + sm5AnimDrawsMs + sm5UploadVmFxMs)) : (sm5T6 - sm5LoopStartMs);
       const double latencyWaitMs = (interactivePacing && g_renderer) ? renderer.waitForFrameLatency(16u) : 0.0;
-      const bool drewFrame = g_renderer && ((g_paneSplit && !g_panePopout)
+      const bool drewFrame = g_renderer && ((g_paneSplit && !g_popout.active)
         ? renderer.drawSplit(clearR, clearG, clearB, sceneViewport, g_workspaceSplitFraction)
         : renderer.draw(clearR, clearG, clearB, sceneViewport));
-      if (drewFrame && g_paneSplit && g_panePopout && g_popoutWindow
-          && IsWindowVisible(g_popoutWindow) && !IsIconic(g_popoutWindow)
+      if (drewFrame && g_paneSplit && g_popout.active && g_popout.window
+          && IsWindowVisible(g_popout.window) && !IsIconic(g_popout.window)
           && renderer.hasPopoutWindow()) {
         renderer.drawPopout(clearR, clearG, clearB);
         updatePopoutWindowTitle();
@@ -28378,7 +28074,7 @@ bool outlineVertexExtent = false;
             }
           }
         }
-        if (g_paneSplit && !g_panePopout && sceneViewport) {
+        if (g_paneSplit && !g_popout.active && sceneViewport) {
           const auto& panes = renderer.paneBoundary();
           if (panes.panes[0].width != reportedWorkspaceLeftWidth
               || panes.panes[1].width != reportedWorkspaceRightWidth) {
@@ -28640,11 +28336,9 @@ bool outlineVertexExtent = false;
           PostQuitMessage(4);
           continue;
         }
-        if (g_popoutWindow && IsWindow(g_popoutWindow)) {
-          closePopoutWindow(false);
-          DestroyWindow(g_popoutWindow);
-          g_popoutWindow = nullptr;
-        }
+        tf2::native::popout::destroyWindow(g_popout, g_freeCamLock,
+          []() { if (g_renderer) g_renderer->detachPopoutWindow(); },
+          &releaseFreeCamMouseLock, g_paneSplit, g_activePane);
         renderer.shutdown();
         resetAttachMeshes();
         asyncAttach.readyPayloads.clear();

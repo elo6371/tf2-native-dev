@@ -1,4 +1,9 @@
 ## v0.1.8 双窗格独立弹出小窗、3P 切枪/装弹衔接修复与架构拆分（2026-12-16 全部完成）
+
+- [x] **架构模块化推进（第二批：自由视角鼠标锁定 + 弹出双窗格拆离 `main.cpp`）**
+  - 新增 `native/include/freecam_mouse_lock.h`（`FreeCamMouseLockState` 封装光标裁剪/隐藏、Raw Input 锁定、全屏捕获、`Alt` 临时切出/恢复及每帧同步状态机），清除 `main.cpp` 中 7 个散落全局状态变量；
+  - 新增 `native/include/popout_dual_pane.h`（`PopoutDualPaneState`、`PopoutMessageCallbacks` 及 `popout::` 生命周期/置顶/标题格式化/右键模式菜单/消息分发），清除 `main.cpp` 中 8 个散落全局状态变量与完整 `popoutWindowProc` 样板；
+  - `native/src/main.cpp` 从 **28,718 行降至 28,412 行（-306 行）**；`/W4 /WX` 零警告通过，`d2d_shell_probe` `PASS (checks=887)`，`gate-lint.sh` `PASS (findings=0)`，真机 GUI 冒烟 `WS_MB=97.3` 并已同步桌面包。
 - [x] **弹出式双窗格小窗（默认始终置顶 + 右键模式菜单）**（`4cfddad0`）：`Renderer` 复用主 `ID3D11Device` 新增轻量化副 `IDXGISwapChain`（1x RTV+DSV，`SyncInterval=0` 防双 VSync 拖慢，隐藏/最小化跳过渲染）；左键工具栏「双窗格」直接弹/关小窗，右键打开「弹出小窗 / 内置分屏 / 关闭双窗格 / 小窗始终置顶」菜单；小窗交互与全屏模式一致（`Space` 切视角、`LMB/RMB` 切人、`WASD`+左键锁定+按住 `Alt` 切出鼠标、`P` 暂停、`Z/C/X` 调速）。
 - [x] **3P 切枪取消装弹/开火衔接与全 9 兵种动作补齐 + `player_action_resolve.h` 模块拆分**：
   - 根因修复（`main.cpp` + `animation_gesture.h`）：新增 `resetGestureSlot`，切换武器（`weaponEntityIndex` 或 `weaponPoseFamily` 变化）时立即清空 `GestureSlot::AttackAndReload`，并在网络状态确认装弹打断（`reloadMode==0 && !inReload`）时及时结束残留 `Reload/ReloadLoop`，彻底解决士兵装火箭切近战仍播装弹动作穿帮。
