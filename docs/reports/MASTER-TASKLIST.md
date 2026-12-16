@@ -1,3 +1,10 @@
+## v0.1.8 双窗格独立弹出小窗、3P 切枪/装弹衔接修复与架构拆分（2026-12-16 全部完成）
+- [x] **弹出式双窗格小窗（默认始终置顶 + 右键模式菜单）**（`4cfddad0`）：`Renderer` 复用主 `ID3D11Device` 新增轻量化副 `IDXGISwapChain`（1x RTV+DSV，`SyncInterval=0` 防双 VSync 拖慢，隐藏/最小化跳过渲染）；左键工具栏「双窗格」直接弹/关小窗，右键打开「弹出小窗 / 内置分屏 / 关闭双窗格 / 小窗始终置顶」菜单；小窗交互与全屏模式一致（`Space` 切视角、`LMB/RMB` 切人、`WASD`+左键锁定+按住 `Alt` 切出鼠标、`P` 暂停、`Z/C/X` 调速）。
+- [x] **3P 切枪取消装弹/开火衔接与全 9 兵种动作补齐 + `player_action_resolve.h` 模块拆分**：
+  - 根因修复（`main.cpp` + `animation_gesture.h`）：新增 `resetGestureSlot`，切换武器（`weaponEntityIndex` 或 `weaponPoseFamily` 变化）时立即清空 `GestureSlot::AttackAndReload`，并在网络状态确认装弹打断（`reloadMode==0 && !inReload`）时及时结束残留 `Reload/ReloadLoop`，彻底解决士兵装火箭切近战仍播装弹动作穿帮。
+  - 过渡修复（`animation_binding.cpp`）：提取 `applyAnimationActionLayer`，`applySequenceTransition` 的 outgoing 姿态同步叠加切枪前的 `old.action`，动作被取消时补 `0.12s` 骨骼级平滑淡出，消除动作硬弹回。
+  - 全 9 兵种动作补齐与解耦（`native/include/player_action_resolve.h`）：从 `main.cpp` 抽离纯函数模块，统一 `isMeleeWeaponClassName` / `resolveWeaponPoseFamily` / `pickFamilyAttackSequence` / `pickFamilyReloadSequences`；按 `tf2_misc_dir.vpk` 实测序列补齐士兵霰弹装弹（`layer_reload_standing_secondary_arms*`）、工兵手枪/狙击手 SMG/间谍左轮/医生注射枪（`layer_reload_standing_arms_*`）、狙击手猎人弓（修正为 `item2`）与 Jarate（`item1`）、间谍电工器（`SAPPER_placeSapper`）、爆破手剑/工兵机械手/PDA 及水下装弹。
+
 ## v0.1.7 性能/缓存提速、鉴挂扩展、画质与设置/显示 UI 重设计（2026-12-16 全部完成）
 - [x] **性能、内存与缓存管线升级**（`c89dc7f4`）：修复 `loadDemoPlaybackCache` 中 `ArchivedEntityStates` 别名持有整块 `rawVec` 导致的常驻内存泄漏；升级回放缓存至 **DPC6**（`EntityPropertyValue` 紧凑编码、跳过扫描期 `rawSoundMessages`、4 线程并行 `XPRESS_HUFF` 分块压缩/解压），实测 `pl_upward_f12.dem` 缓存写入从 2.90 s 降至 **1.35 s**（-53%），二次热加载从 1.05 s 降至 **0.61 s**（-42%）；`demo_header.cpp` 改用 Windows `CreateFileMappingW` 零拷贝内存映射扫描 + `checkpointStride=1024`，冷解析总耗时从 18.89 s 降至 **15.91 s**；加载后回收瞬态工作集页。
 - [x] **鉴挂系统扩展（共 14 项引擎，DMA6 缓存）**（`4e82b54b`）：新增 **Anti-Backstab 反背刺**（1–2 tick ≥145° 瞬间转身并在 1–5 tick 内回正，标注 `LMAOBOX/Amalgam/Rijin`）与 **Spinbot 陀螺反自瞄**（连续 ≥12 tick ≥45°/tick 且累计 ≥720° 移动旋转，标注 `Cathook/LMAOBOX/Amalgam`），均接入 `AuditContextGuard` 白名单保护与 UI 异常列表标注。

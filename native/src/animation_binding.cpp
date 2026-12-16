@@ -1385,7 +1385,52 @@ static float advanceOutgoingCycle(const AnimationModel& model, std::int32_t sequ
   return static_cast<float>(sequence.looping ? phase - std::floor(phase) : std::clamp(phase, 0.0, 1.0));
 }
 
-static float applySequenceTransition(const AnimationBinding& binding,
+static bool applyAnimationActionLayer(const AnimationBinding& binding,
+                               const AnimationSampleRequest& request,
+                               const AnimationActionLayer& action,
+                               LocalPose& pose,
+                               std::string& reason) {
+  if (action.sequence < 0 || action.weight <= 0.0f || !std::isfinite(action.weight)
+      || static_cast<std::size_t>(action.sequence) >= binding.anims.sequences.size()) {
+    return false;
+  }
+  const auto& sequence = binding.anims.sequences[static_cast<std::size_t>(action.sequence)];
+  if (sequence.animDesc < 0
+      || static_cast<std::size_t>(sequence.animDesc) >= binding.anims.animations.size()) {
+    return false;
+  }
+  const auto& anim = binding.anims.animations[static_cast<std::size_t>(sequence.animDesc)];
+  std::int32_t actionTick = request.tick;
+  if (!cycleToSampleTick(anim, request, true, action.cycle, actionTick, reason)) return false;
+
+  const bool poseGridMode = request.blendMode == AnimationBlendMode::PoseGrid;
+  GridPoseSample grid;
+  const bool useGrid = poseGridMode && sequence.grid.valid
+    && samplePoseGrid(binding, sequence, request, true, action.cycle, grid, reason, action.interpolateCycle);
+  if (!useGrid) {
+    auto sample = action.interpolateCycle && std::isfinite(action.cycle)
+      ? sampleInterpolatedPose(binding.anims, sequence.animDesc,
+          static_cast<double>(action.cycle) * anim.frameCount, sequence.looping)
+      : sampleAnimDescCached(binding.anims, sequence.animDesc, sequence.looping, actionTick, request.tickRate);
+    if (sample.status != AnimationStatus::Ok) {
+      reason = std::move(sample.reason);
+      return false;
+    }
+    grid.pose.position = std::move(sample.localPosition);
+    grid.pose.rotation = std::move(sample.localRotation);
+    grid.boneMask = std::move(sample.boneAnimated);
+  }
+  if (action.preserveLowerBody) maskPlayerUpperBodyAction(binding.anims, grid.boneMask);
+  const auto& list = sequence.weights;
+  const auto* weights = list.readable && !list.weights.empty() ? &list.weights : nullptr;
+  const bool delta = ((anim.flags | sequence.flags) & kStudioDeltaFlag) != 0;
+  return delta
+    ? applyAnimationDelta(pose, grid.pose, action.weight, weights,
+        &grid.boneMask, (sequence.flags & kStudioPostFlag) != 0, reason)
+    : applyAnimationOverlay(pose, grid.pose, action.weight, weights, &grid.boneMask, reason);
+}
+
+float applySequenceTransition(const AnimationBinding& binding,
     const AnimationSampleRequest& request, AnimationSequenceTransition& transition,
     double demoSeconds, LocalPose& pose) {
   constexpr double maxSampleGapSeconds = 0.25;
@@ -1407,8 +1452,10 @@ static float applySequenceTransition(const AnimationBinding& binding,
         current.blendLayers.begin(), [](const auto& a, const auto& b) {
           return a.sequence == b.sequence;
         })));
+  const bool actionCancelled = current.action.sequence >= 0 && current.action.weight > 0.2f
+    && (request.action.sequence < 0 || request.action.weight <= 0.0f);
   if (transition.binding != nullptr
-      && (current.sequence != request.sequence || weaponChanged || layersChanged)) {
+      && (current.sequence != request.sequence || weaponChanged || layersChanged || actionCancelled)) {
     const auto& from = binding.anims.sequences[static_cast<std::size_t>(transition.current.sequence)];
     const auto& to = binding.anims.sequences[static_cast<std::size_t>(request.sequence)];
     if ((to.flags & kStudioSnapFlag) != 0 && !weaponChanged) {
@@ -1418,6 +1465,8 @@ static float applySequenceTransition(const AnimationBinding& binding,
       if (weaponChanged) {
         // ANIM-2: preserve lower-body gait across weapon switches even when MDL fadeIn is 0.
         duration = std::clamp(duration > 0.0f ? duration : 0.14f, 0.08f, 0.22f);
+      } else if (actionCancelled && current.sequence == request.sequence && !layersChanged) {
+        duration = 0.12f;
       } else if (duration <= 0.0f && (to.flags & kStudioSnapFlag) == 0) {
         // ANIM-1: subtle crossfade for sequence switches (e.g. 1P ViewModel idle/fire/reload) with 0 MDL fadeIn.
         duration = 0.07f;
@@ -1457,10 +1506,16 @@ static float applySequenceTransition(const AnimationBinding& binding,
     AnimationSampleResult unused;
     thread_local LocalPose previous;
     std::string reason;
-    if (sampleAnimationBasePose(&binding, old, unused, previous)
-        && applyAnimationOverlay(pose, previous, weight, nullptr, nullptr, reason)) {
-      incomingWeight *= 1.0f - weight;
+    if (sampleAnimationBasePose(&binding, old, unused, previous)) {
+      if (old.action.sequence >= 0 && old.action.weight > 0.0f) {
+        std::string outgoingActionReason;
+        applyAnimationActionLayer(binding, old, old.action, previous, outgoingActionReason);
+      }
+      if (applyAnimationOverlay(pose, previous, weight, nullptr, nullptr, reason)) {
+        incomingWeight *= 1.0f - weight;
+      }
     }
+
   }
   return 1.0f - incomingWeight;
 }
@@ -1482,45 +1537,8 @@ AnimationSampleResult buildAnimationSkinMatrices(const AnimationBinding* binding
     if (transition != nullptr) *transition = {};
     return result;
   };
-  const bool poseGridMode = request.blendMode == AnimationBlendMode::PoseGrid;
   const auto applyAction = [&](const AnimationActionLayer& action, std::string& reason) {
-    if (action.sequence < 0 || action.weight <= 0.0f || !std::isfinite(action.weight)
-        || static_cast<std::size_t>(action.sequence) >= binding->anims.sequences.size()) {
-      return false;
-    }
-    const auto& sequence = binding->anims.sequences[static_cast<std::size_t>(action.sequence)];
-    if (sequence.animDesc < 0
-        || static_cast<std::size_t>(sequence.animDesc) >= binding->anims.animations.size()) {
-      return false;
-    }
-    const auto& anim = binding->anims.animations[static_cast<std::size_t>(sequence.animDesc)];
-    std::int32_t actionTick = request.tick;
-    if (!cycleToSampleTick(anim, request, true, action.cycle, actionTick, reason)) return false;
-
-    GridPoseSample grid;
-    const bool useGrid = poseGridMode && sequence.grid.valid
-      && samplePoseGrid(*binding, sequence, request, true, action.cycle, grid, reason, action.interpolateCycle);
-    if (!useGrid) {
-      auto sample = action.interpolateCycle && std::isfinite(action.cycle)
-        ? sampleInterpolatedPose(binding->anims, sequence.animDesc,
-            static_cast<double>(action.cycle) * anim.frameCount, sequence.looping)
-        : sampleAnimDescCached(binding->anims, sequence.animDesc, sequence.looping, actionTick, request.tickRate);
-      if (sample.status != AnimationStatus::Ok) {
-        reason = std::move(sample.reason);
-        return false;
-      }
-      grid.pose.position = std::move(sample.localPosition);
-      grid.pose.rotation = std::move(sample.localRotation);
-      grid.boneMask = std::move(sample.boneAnimated);
-    }
-    if (action.preserveLowerBody) maskPlayerUpperBodyAction(binding->anims, grid.boneMask);
-    const auto& list = sequence.weights;
-    const auto* weights = list.readable && !list.weights.empty() ? &list.weights : nullptr;
-    const bool delta = ((anim.flags | sequence.flags) & kStudioDeltaFlag) != 0;
-    return delta
-      ? applyAnimationDelta(pose, grid.pose, action.weight, weights,
-          &grid.boneMask, (sequence.flags & kStudioPostFlag) != 0, reason)
-      : applyAnimationOverlay(pose, grid.pose, action.weight, weights, &grid.boneMask, reason);
+    return applyAnimationActionLayer(*binding, request, action, pose, reason);
   };
   std::string jumpReason;
   result.jumpActionApplied = applyAction(request.jumpAction, jumpReason);

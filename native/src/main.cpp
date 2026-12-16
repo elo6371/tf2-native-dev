@@ -65,6 +65,7 @@
 #include "free_camera_step.h"
 #include "animation_blend.h"
 #include "animation_gesture.h"
+#include "player_action_resolve.h"
 #include "animation_foot_yaw.h"
 #include "animation_move_blend.h"
 #include "animation_pose_family.h"
@@ -10066,6 +10067,8 @@ bool outlineVertexExtent = false;
     std::int32_t reloadSyncMode = 0;
     bool reloadSyncInReload = false;
     std::int32_t reloadSyncClip = -1;
+    std::int32_t lastGestureWeaponEntity = -1;
+    std::string lastGestureWeaponFamily;
     bool minigunWasSpunUp = false;
     float minigunBarrelAngleRad = 0.0f;
     float minigunBarrelSpeedRadPerSec = 0.0f;
@@ -22263,47 +22266,13 @@ bool outlineVertexExtent = false;
                   weaponPoseFamily = slot->second;
                 }
               }
-              if (poseWeapon.weaponClassName == "CWeaponMedigun") weaponPoseFamily = "secondary";
-              if (poseWeapon.weaponClassName == "CTFBat") weaponPoseFamily = "melee";
-              if (weaponPoseFamily.empty() && !poseWeapon.weaponClassName.empty()) {
-                const auto& wc = poseWeapon.weaponClassName;
-                if (wc.rfind("CTFRocketLauncher", 0) == 0 || wc == "CTFParticleCannon"
-                    || wc == "CTFScatterGun" || wc == "CTFSodaPopper" || wc == "CTFPEPBrawlerBlaster"
-                    || wc.rfind("CTFSniperRifle", 0) == 0 || wc == "CTFMinigun"
-                    || wc == "CTFFlameThrower" || wc == "CTFSyringeGun" || wc == "CTFCrossbow"
-                    || wc == "CTFShotgun_Primary" || wc == "CTFShotgunBuildingRescue"
-                    || wc == "CTFDRGPomson" || wc == "CTFSentryRevenge") {
-                  weaponPoseFamily = "primary";
-                } else if (wc.rfind("CTFShotgun", 0) == 0 || wc.rfind("CTFPistol", 0) == 0
-                    || wc == "CTFSMG" || wc == "CTFChargedSMG" || wc == "CTFRevolver"
-                    || wc == "CTFRaygun" || wc == "CTFLaserPointer") {
-                  weaponPoseFamily = (instance.modelPath == "models/player/engineer.mdl"
-                    && wc.rfind("CTFShotgun", 0) == 0) ? "primary" : "secondary";
-                } else if (wc.rfind("CTFFlareGun", 0) == 0 || wc == "CTFCompoundBow"
-                    || wc == "CTFSword" || wc == "CTFKatana" || wc == "CTFJarMilk"
-                    || wc == "CTFLunchBox_Drink") {
-                  weaponPoseFamily = "item1";
-                } else if (wc == "CTFJar" || wc == "CTFCleaver" || wc == "CTFRobotArm") {
-                  weaponPoseFamily = "item2";
-                } else if (wc.rfind("CTFWeaponPDA", 0) == 0 || wc == "CTFWeaponBuilder"
-                    || wc == "CTFWeaponSapper") {
-                  weaponPoseFamily = "pda";
-                } else if (wc == "CTFBat_Fish" || wc == "CTFBat_Giftwrap" || wc == "CTFBat_Wood"
-                    || wc == "CTFBonesaw" || wc == "CTFBottle" || wc == "CTFBreakableMelee"
-                    || wc == "CTFBreakableSign" || wc == "CTFClub" || wc == "CTFFireAxe"
-                    || wc == "CTFFists" || wc == "CTFKnife" || wc == "CTFMechanicalArm"
-                    || wc == "CTFShovel" || wc == "CTFSlap" || wc == "CTFStickBomb"
-                    || wc == "CTFWeaponBaseMelee" || wc == "CTFWrench") {
-                  weaponPoseFamily = "melee";
-                }
-              }
+              weaponPoseFamily = tf2::native::resolveWeaponPoseFamily(
+                instance.modelPath, poseWeapon.weaponClassName, weaponPoseFamily);
               const bool demoGrenadeReload = instance.modelPath == "models/player/demo.mdl"
                 && (poseWeapon.weaponClassName == "CTFGrenadeLauncher"
                   || poseWeapon.weaponClassName == "CTFCannon");
               const bool stickyReload = instance.modelPath == "models/player/demo.mdl"
                 && poseWeapon.weaponClassName == "CTFPipebombLauncher";
-              if (demoGrenadeReload) weaponPoseFamily = "secondary";
-              if (stickyReload) weaponPoseFamily = "primary";
               const bool scoutPistolReload = instance.modelPath == "models/player/scout.mdl"
                 && (poseWeapon.weaponClassName == "CTFPistol_Scout"
                   || poseWeapon.weaponClassName == "CTFPistol_ScoutSecondary");
@@ -22444,22 +22413,10 @@ bool outlineVertexExtent = false;
                   tf2::native::PlayerActionKind::AttackPrimary, usableActionAt,
                   &choice.attackPrimaryLabel);
                 if (!weaponPoseFamily.empty()) {
-                  const auto pickFamilyAction = [&](const std::string& wanted, std::string& selectedLabel) -> std::int32_t {
-                    const auto seq = tf2::native::chooseExactPlayerSequence(
-                      binding->anims.sequences.size(), labelAt, frameCountAt, wanted, nullptr);
-                    if (seq >= 0 && usableActionAt(static_cast<std::size_t>(seq))) {
-                      selectedLabel = labelAt(static_cast<std::size_t>(seq));
-                      return seq;
-                    }
-                    return -1;
-                  };
                   std::string famAttackLabel;
-                  std::int32_t famAttack = pickFamilyAction("AttackStand_" + weaponPoseFamily, famAttackLabel);
-                  if (famAttack < 0) famAttack = pickFamilyAction("Attack_Stand_" + weaponPoseFamily, famAttackLabel);
-                  if (famAttack < 0) famAttack = pickFamilyAction(weaponPoseFamily + "_fire", famAttackLabel);
-                  if (famAttack < 0) famAttack = pickFamilyAction(weaponPoseFamily + "_swing", famAttackLabel);
-                  if (famAttack < 0) famAttack = pickFamilyAction("attackStand_" + weaponPoseFamily + "_L", famAttackLabel);
-                  if (famAttack < 0) famAttack = pickFamilyAction("AttackStand_" + weaponPoseFamily + "_R", famAttackLabel);
+                  const std::int32_t famAttack = tf2::native::pickFamilyAttackSequence(
+                    binding->anims.sequences.size(), labelAt, frameCountAt, usableActionAt,
+                    weaponPoseFamily, false, famAttackLabel);
                   if (famAttack >= 0) {
                     choice.attackPrimary = famAttack;
                     choice.attackPrimaryLabel = famAttackLabel;
@@ -22527,21 +22484,10 @@ bool outlineVertexExtent = false;
                     tf2::native::PlayerActionKind::AttackPrimary, usableActionAt,
                     &choice.attackPrimaryCrouchedLabel, true);
                   if (!weaponPoseFamily.empty()) {
-                    const auto pickFamilyCrouchAction = [&](const std::string& wanted, std::string& selectedLabel) -> std::int32_t {
-                      const auto seq = tf2::native::chooseExactPlayerSequence(
-                        binding->anims.sequences.size(), labelAt, frameCountAt, wanted, nullptr);
-                      if (seq >= 0 && usableActionAt(static_cast<std::size_t>(seq))) {
-                        selectedLabel = labelAt(static_cast<std::size_t>(seq));
-                        return seq;
-                      }
-                      return -1;
-                    };
                     std::string famCrouchLabel;
-                    std::int32_t famCrouch = pickFamilyCrouchAction("AttackCrouch_" + weaponPoseFamily, famCrouchLabel);
-                    if (famCrouch < 0) famCrouch = pickFamilyCrouchAction("Attack_Crouch_" + weaponPoseFamily, famCrouchLabel);
-                    if (famCrouch < 0) famCrouch = pickFamilyCrouchAction(weaponPoseFamily + "_crouch_fire", famCrouchLabel);
-                    if (famCrouch < 0) famCrouch = pickFamilyCrouchAction(weaponPoseFamily + "_crouch_swing", famCrouchLabel);
-                    if (famCrouch < 0) famCrouch = pickFamilyCrouchAction("attackCrouch_" + weaponPoseFamily + "_L", famCrouchLabel);
+                    const std::int32_t famCrouch = tf2::native::pickFamilyAttackSequence(
+                      binding->anims.sequences.size(), labelAt, frameCountAt, usableActionAt,
+                      weaponPoseFamily, true, famCrouchLabel);
                     if (famCrouch >= 0) {
                       choice.attackPrimaryCrouched = famCrouch;
                       choice.attackPrimaryCrouchedLabel = famCrouchLabel;
@@ -22617,55 +22563,28 @@ bool outlineVertexExtent = false;
                       choice.swimReloadEnd = pickReload("a_PRIMARY_swim_reload_end", swimLabel);
                     }
                   } else if (!weaponPoseFamily.empty()) {
-                    const auto pickFamReload = [&](const std::string& wanted, std::string& selectedLabel) -> std::int32_t {
-                      const auto sequence = tf2::native::chooseExactPlayerSequence(
-                        binding->anims.sequences.size(), labelAt, frameCountAt, wanted, nullptr);
-                      const bool usable = sequence >= 0 && usableActionAt(static_cast<std::size_t>(sequence));
-                      if (usable) selectedLabel = labelAt(static_cast<std::size_t>(sequence));
-                      return usable ? sequence : -1;
-                    };
-                    const auto firstOf = [&](std::initializer_list<std::string> names, std::string& selectedLabel) -> std::int32_t {
-                      for (const auto& name : names) {
-                        const auto seq = pickFamReload(name, selectedLabel);
-                        if (seq >= 0) return seq;
-                      }
-                      return -1;
-                    };
-                    const std::string& f = weaponPoseFamily;
-                    std::string rStartLbl, rLoopLbl, rEndLbl, rCStartLbl, rCLoopLbl, rCEndLbl;
-                    const std::int32_t rStart = firstOf({
-                      "ReloadStand_" + f, f + "_reload_start", f + "_reload",
-                      "a_" + f + "_reload", "layer_reload_flaregun_arms_" + f}, rStartLbl);
-                    const std::int32_t rLoop = firstOf({
-                      "ReloadStand_" + f + "_loop", f + "_reload_loop",
-                      "a_" + f + "_reload_loop"}, rLoopLbl);
-                    const std::int32_t rEnd = firstOf({
-                      "ReloadStand_" + f + "_end", f + "_reload_end",
-                      "a_" + f + "_reload_end"}, rEndLbl);
-                    if (rStart >= 0) {
-                      choice.reloadStart = rStart;
-                      choice.reloadStartLabel = rStartLbl;
-                      choice.reloadLoop = rLoop;
-                      choice.reloadLoopLabel = rLoop >= 0 ? rLoopLbl : "";
-                      choice.reloadEnd = rEnd;
-                      choice.reloadEndLabel = rEnd >= 0 ? rEndLbl : "";
+                    const auto famReload = tf2::native::pickFamilyReloadSequences(
+                      binding->anims.sequences.size(), labelAt, frameCountAt, usableActionAt, weaponPoseFamily);
+                    if (famReload.standStart >= 0) {
+                      choice.reloadStart = famReload.standStart;
+                      choice.reloadStartLabel = famReload.standStartLabel;
+                      choice.reloadLoop = famReload.standLoop;
+                      choice.reloadLoopLabel = famReload.standLoop >= 0 ? famReload.standLoopLabel : "";
+                      choice.reloadEnd = famReload.standEnd;
+                      choice.reloadEndLabel = famReload.standEnd >= 0 ? famReload.standEndLabel : "";
                     }
-                    const std::int32_t rCStart = firstOf({
-                      "ReloadCrouch_" + f, f + "_crouch_reload_start", f + "_crouch_reload",
-                      "a_" + f + "crouch_reload", f + "_reloadcrouch"}, rCStartLbl);
-                    const std::int32_t rCLoop = firstOf({
-                      "ReloadCrouch_" + f + "_loop", f + "_crouch_reload_loop",
-                      "a_" + f + "_crouch_reload_loop", "a_" + f + "_reloadcrouch_loop"}, rCLoopLbl);
-                    const std::int32_t rCEnd = firstOf({
-                      "ReloadCrouch_" + f + "_end", f + "_crouch_reload_end",
-                      "a_" + f + "_crouch_reload_end", "reloadcrouch_" + f + "_end"}, rCEndLbl);
-                    if (rCStart >= 0) {
-                      choice.reloadStartCrouched = rCStart;
-                      choice.reloadStartCrouchedLabel = rCStartLbl;
-                      choice.reloadLoopCrouched = rCLoop;
-                      choice.reloadLoopCrouchedLabel = rCLoop >= 0 ? rCLoopLbl : "";
-                      choice.reloadEndCrouched = rCEnd;
-                      choice.reloadEndCrouchedLabel = rCEnd >= 0 ? rCEndLbl : "";
+                    if (famReload.crouchStart >= 0) {
+                      choice.reloadStartCrouched = famReload.crouchStart;
+                      choice.reloadStartCrouchedLabel = famReload.crouchStartLabel;
+                      choice.reloadLoopCrouched = famReload.crouchLoop;
+                      choice.reloadLoopCrouchedLabel = famReload.crouchLoop >= 0 ? famReload.crouchLoopLabel : "";
+                      choice.reloadEndCrouched = famReload.crouchEnd;
+                      choice.reloadEndCrouchedLabel = famReload.crouchEnd >= 0 ? famReload.crouchEndLabel : "";
+                    }
+                    if (famReload.swimStart >= 0) {
+                      choice.swimReloadStart = famReload.swimStart;
+                      choice.swimReloadLoop = famReload.swimLoop;
+                      choice.swimReloadEnd = famReload.swimEnd;
                     }
                   }
                   // §19.2 (2026-12-08): the aimed ("deployed") attack pick. One
@@ -23951,14 +23870,7 @@ bool outlineVertexExtent = false;
                         if (gestureWeaponClass == instance.className) {
                           gestureWeaponClass = findPlayerWeaponCached(static_cast<int>(instance.entityIndex)).weaponClassName;
                         }
-                        constexpr const char* meleeClasses[] = {
-                          "CTFBat", "CTFBat_Fish", "CTFBat_Giftwrap", "CTFBat_Wood", "CTFBonesaw",
-                          "CTFBottle", "CTFBreakableMelee", "CTFBreakableSign", "CTFClub",
-                          "CTFFireAxe", "CTFFists", "CTFKatana", "CTFKnife", "CTFMechanicalArm",
-                          "CTFRobotArm", "CTFShovel", "CTFSlap", "CTFStickBomb", "CTFSword",
-                          "CTFWeaponBaseMelee", "CTFWrench"};
-                        gestureMeleeWeapon = std::find(std::begin(meleeClasses),
-                          std::end(meleeClasses), gestureWeaponClass) != std::end(meleeClasses);
+                        gestureMeleeWeapon = tf2::native::isMeleeWeaponClassName(gestureWeaponClass);
                       }
                       // §19.2: the clip the event resolved to is held in a
                       // local so the trace can name it. applyGestureEvent takes
@@ -24047,6 +23959,27 @@ bool outlineVertexExtent = false;
                           gestureContext.stance()));
                     }
                     runtime.minigunWasSpunUp = isHeavyMinigun && gestureContext.minigun;
+                    // Cancel stale AttackAndReload gesture immediately on weapon switch
+                    // (e.g. Soldier reloading Rocket Launcher then switching to Melee) so
+                    // the old weapon's reload/attack never overlays onto the new weapon pose;
+                    // animation_binding.cpp smoothly crossfades the outgoing action pose out.
+                    const bool gestureWeaponSwitched =
+                      (runtime.lastGestureWeaponEntity >= 0
+                        && poseWeapon.weaponEntityIndex >= 0
+                        && poseWeapon.weaponEntityIndex != runtime.lastGestureWeaponEntity)
+                      || (!runtime.lastGestureWeaponFamily.empty()
+                        && !weaponPoseFamily.empty()
+                        && weaponPoseFamily != runtime.lastGestureWeaponFamily);
+                    if (gestureWeaponSwitched) {
+                      tf2::native::resetGestureSlot(runtime.gesture, tf2::native::GestureSlot::AttackAndReload);
+                      runtime.minigunWasSpunUp = false;
+                    }
+                    if (poseWeapon.weaponEntityIndex >= 0) {
+                      runtime.lastGestureWeaponEntity = poseWeapon.weaponEntityIndex;
+                    }
+                    if (!weaponPoseFamily.empty()) {
+                      runtime.lastGestureWeaponFamily = weaponPoseFamily;
+                    }
                     // T6.13: synchronize networked weapon reload state when CTEPlayerAnimEvent
                     // was missed or player entered PVS mid-reload.
                     if (poseWeapon.weaponEntityIndex >= 0
@@ -24100,6 +24033,11 @@ bool outlineVertexExtent = false;
                         tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
                           tf2::native::kAnimEventReloadEnd, gestureContext,
                           gestureClipFor(tf2::native::GestureActivity::ReloadEnd, gestureContext.stance()));
+                      } else if (reloadMode == 0 && !inReload && slotActive
+                          && (currentAct == tf2::native::GestureActivity::Reload
+                            || currentAct == tf2::native::GestureActivity::ReloadLoop)
+                          && resolvedSceneTick - runtime.gesture.slots[static_cast<std::size_t>(tf2::native::GestureSlot::AttackAndReload)].startTick >= 3) {
+                        tf2::native::resetGestureSlot(runtime.gesture, tf2::native::GestureSlot::AttackAndReload);
                       }
                       runtime.reloadSyncMode = reloadMode;
                       runtime.reloadSyncInReload = inReload;

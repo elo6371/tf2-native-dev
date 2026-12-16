@@ -580,6 +580,16 @@ inline void resetGestureLayer(GestureLayerState& state) {
   state.slots = {};
 }
 
+// [S] multiplayer_animstate.cpp:416 ResetGestureSlot: clear one slot (e.g. AttackAndReload on weapon switch).
+inline void resetGestureSlot(GestureLayerState& state, GestureSlot slot) {
+  const auto index = static_cast<std::size_t>(slot);
+  if (index >= state.slots.size()) return;
+  state.slots[index].active = false;
+  state.slots[index].activity = GestureActivity::None;
+  state.slots[index].sequence = -1;
+  state.slots[index].durationTicks = 0;
+}
+
 // Retires every autokill slot whose duration has elapsed. Non-autokill slots
 // (STUN_BEGIN/MIDDLE, PASSTIME begin/middle) stay until replaced or cleared,
 // which is what ANIM_LAYER_AUTOKILL absent means in Source.
