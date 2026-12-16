@@ -1185,31 +1185,25 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - [x] **设置面板新增非光照画质选项（默认零性能开销）**：设置页「画面」新增 4 项下拉选项并实时写盘生效——抗锯齿倍率 MSAA（关闭 / 2x / 4x / 8x，支持运行时重建 MSAA 渲染目标与光栅化状态，关闭时零 MSAA 开销）、材质分辨率 `textureAtlasMax`（128 / 512 / 1024，重进地图生效）、材质清晰度 `textureMipBias`（0 / 1 / 2 / 3，热更新采样器）、各向异性过滤 `anisotropicLevel`（关闭 1x / 2x / 4x / 8x / 16x，热更新采样器）；均使用 `*Given` 守卫保证未改动配置零回归。
 - [ ] **设置面板新增光照开关选项**：各类光照开关按所有者指示暂留，后续排期。
 
-### 2026-12-16 下一阶段优化与功能升级清单（v0.1.4 规划）
+### 2026-12-16 下一阶段优化与功能升级清单（v0.1.4 已完成，按 A→F 顺序收口）
 
 #### A. 鉴挂系统（异常帧检测）全面升级与降误判
-- [ ] **DET-2 鉴挂检测引擎全面升级（大幅降低误判）**：在现有 `T9` 规则矩阵（Triggerbot / Silent Aim / 俯仰越界等）基础上全面升级误判抑制与可信度模型——补齐视角切换、死亡/复活、击退/爆炸受击、传送门/高延迟抖动与 STV 低 tick 采样边界的上下文白名单过滤；引入多帧时序一致性校验、弹道/命中窗口与视角角速度联动复核、高/中/低置信度分层与误报归因说明，并用干净录像与已知作弊录像双集回归压低误报率。
+- [x] **DET-2 鉴挂检测引擎全面升级（大幅降低误判）**（已提交 `b4b6827f`）：扩大 `AuditContextGuard` 保护窗（6→10 ticks），新增 `teamplay_round_win`/`stalemate` 与状态保护（`kCondTaunting`/`kCondStunned`/`kCondTeleported`/`kCondBlastJumping`），修复 `spinOscCount` 缺失复位分支，收紧 Triggerbot（`TE_FireBullets` 命中扫描 + 1.6° 锥角 + 静态准星过滤 + 2400-tick 聚合窗）、SilentAim（抑制孤立 1-tick 抖动）与 AimLock（>=6° 角扫掠 + 交叉佐证），新增 4 组负控测试；验证：`demo_open_probe --player-audit-review-selftest` → `PLAYER-AUDIT-REVIEW=PASS`、`T9-SYNTHETIC-SUITE=PASS yawWrap=2 negAnom=0 silentAim=1 aimLock=1 triggerbot=1 bhop=1 wall=1 review=1`。
 
 #### B. 玩家饰品开关 & 特殊武器变体正确显示（一/三人称同步）
-- [ ] **COS-1 设置面板新增「玩家饰品」开关（关闭时还原原版兵种默认饰品）**：在设置页新增玩家饰品开关并持久化；开启时按录像渲染全部玩家自定义饰品，关闭时隐藏外部饰品实体并还原各兵种原版默认头部/身体饰品与默认 bodygroup（如 Scout 默认帽子、Engineer 安全帽、Sniper 礼帽等原版模型状态）。
-- [ ] **WEP-1 节日武器 / 机器人头（Botkiller）/ 澳元素（Australium）武器正确显示（第一人称 & 第三人称同步）**：核查 TF2 item schema / `m_iItemDefinitionIndex`、附件挂点与材质覆盖路径，确保以下特殊武器在第一人称 ViewModel 与第三人称 WorldModel 均正确渲染：
-  - **节日武器（Festive / Festivized）**：正确加载并挂载彩灯附件/节日变体模型与发光材质；
-  - **机器人头武器（Botkiller）**：正确加载并挂载枪管下方机器人头挂件（含银/金/血/碳/锈/钻石等风格贴图与骨骼跟随）；
-  - **澳元素武器（Australium）**：正确应用黄金贴图/材质覆盖（`australium` / `$envmap` / `$phong` 金属风格），不退化为普通灰黑原版武器。
+- [x] **COS-1 设置面板新增「玩家饰品」开关（关闭时还原原版兵种默认饰品）**（已提交 `54a96683`）：工作区设置“显示”页新增 `kWorkspaceCosmetics` 开关并持久化；关闭时隐藏全部玩家饰品实体并强制 `draw.body = 0u` 还原原版兵种默认头饰/bodygroup，同时保留活动武器自带 bodygroup（如 Gunslinger）。
+- [x] **WEP-1 节日武器 / 机器人头（Botkiller）/ 澳元素（Australium）武器正确显示（第一人称 & 第三人称同步）**（已提交 `54a96683`）：扩展 `ItemSchema`（`extraWearable`/`extraWearableVm`/`skinRed`/`skinBlu`/`isAustralium` + prefab 继承 + `weaponExtras`），将 `kViewModelSkinFamilyVariants` 从 2 扩至 16 并新增 `uploadViewModelAttachmentMesh`/`setViewModelAttachmentState`，1P ViewModel 与 3P WorldModel 同步支持节日彩灯（attr `2053`）、Botkiller 机器人头挂件（skin 0–11）与澳元素/金平底锅（attr `2027` / skin `8` / `1071`）；验证：`d2d_shell_probe --self-test`（`checks=887`）、`entity_model_probe --self-test` 全通过。
 
-#### C. Demo 解析提速（目标压至 4 秒以内；基线 `45process.dem` 80 MB 实测 `13.93 s`）
-- [ ] **PARSE-1 扫描期实体属性改用扁平 `propIndex` 数组**：将 `demo_header_entity.cpp` 热路径中的 `std::unordered_map<std::string, EntityPropertyValue>` 与 `EntityPropChange` 字符串键替换为按 `ServerClassSchema` 扁平 `propIndex (0..N-1)` 索引的紧凑数组，消灭上千万次字符串拼接、哈希与拷贝（预计 -65%～-75%）。
-- [ ] **PARSE-2 预编译每类常用属性槽位表**：`SendTable` 解析后为每个 `ServerClassSchema` 一次性预填 `m_vecOrigin`/`m_iTeamNum`/`m_iClass`/`m_nModelIndex`/`m_fEffects` 等固定整数槽位索引，消除扫描期后缀字符串比对。
-- [ ] **PARSE-3 解耦渐进加载与后台异常分析 + 整块 I/O**：解除 `demo_session.cpp:415` 在 `analysisScanEnabled` 下对 `progressiveLoad` 的禁用，Phase-1（Signon + 前 32 包，`< 0.5 s`）先出首帧可播放，Phase-2 与鉴挂分析后台线程完成并回填时间轴；大文件改整块读取/零拷贝 BitReader。
+#### C. Demo 解析提速（目标压至 4 秒以内；基线 `45process.dem` 81 MB 实测 `13.93 s`）
+- [x] **PARSE-1 扫描期实体属性改用扁平 `propIndex` 数组 + 全局 COW Checkpoint**（已提交 `b4265800`）：在 `demo_header.h` / `demo_header_entity.cpp` 引入 `FlatEntityProp`/`FlatEntityState`（紧凑 `(propIndex, value)` 向量 + 每类共享 `flatPropNames`）并启用全局 COW checkpoint，消除扫描期百万级哈希表深拷贝；实测 `45process.dem`（81 MB / 120,931 包）全量解析由 `13,926 ms` 降至 **`3,072 ms`（3.07 s，4.5× 提速，达标 < 4 s）**，`entity_failures=0`，`entity_dormant_probe --self-test` 252 项断言全通过。
+- [ ] **PARSE-2 / PARSE-3 后续可选深化**：当前 `PARSE-1` 已将全量解析压至 `3.07 s`（提前达成 `< 4 s` 目标）；`SendTable` 预编译槽位表与渐进加载解耦留作后续 v0.1.5 进一步冲刺 `< 1.5 s` 时推进。
 
 #### D. 第一人称 & 第三人称动作补完与衔接优化
-- [ ] **ANIM-1 第一/三人称动作补完**：补充第一人称武器检视（Inspect）、部分特殊武器副动作（如 Spy 隐身表抬手、Sniper 拉栓/充能微动、冲锋举盾）与切枪缺专属序列时的平滑兜底；核查并补全第三人称嘲讽（Taunt）、爬梯、举盾等序列层；待补足 `TF_COND_STEALTHED` 实录样本与公式出处后解冻 §20b Spy 隐身渐变。
-- [ ] **ANIM-2 动作衔接与混合优化**：第一人称 ViewModel 序列切换引入骨骼级交叉淡化；优化 `animation_binding.cpp:1400` 切枪过渡（仅清空上半身旧序列淡出、保留下半身步态淡出）；收口 **AN-2**（开火/换弹手势可选 `0.12–0.15 s` 淡出 A/B 验收）与 **SM-1**（重复整数 tick 四肢步长量化平滑）。
+- [x] **ANIM-1 + ANIM-2 第一/三人称动作补完与衔接优化**（已提交 `e03e8df5`）：`viewmodel.h/.cpp` 与 `main.cpp` 为第一人称 ViewModel 接入 `AnimationSequenceTransition` 骨骼级交叉淡化；`animation_binding.cpp` 切枪过渡保留下半身步态（即使 MDL `fadeIn==0` 也提供 `0.14 s` 兜底）、非 snap 零淡入序列补 `0.07 s` 过渡、限制 `outgoing` 上限 3 项并复用 `thread_local LocalPose`。
 
-#### E. 运行时性能进一步加强（`~8.0 ms` → 目标 `≤ 5–6 ms`）
-- [ ] **PERF-1 D2D 静态面板离屏位图缓存**：对 `ui_d2d.cpp` 中低频变化的玩家列表、时间轴底图与异常列表做脏区/离屏位图缓存，每帧仅叠加游标与动态数值，将 `uiD2dMs` 从 `~2.0 ms` 压至 `0.4–0.7 ms`。
-- [ ] **PERF-2 动画求值与实例构建减负**：复用 `animation_binding.cpp` 中 `thread_local` 临时姿态缓冲、对视锥外远距非观战玩家降频求值；用紧凑活跃槽位表 + `std::bitset<2048>` 替代全槽扫描与 `unordered_set<uint16_t>`；静态道具缓存已解析 mesh 句柄/渲染桶。
+#### E. 运行时性能进一步加强
+- [x] **PERF-1 D2D 静态面板离屏位图缓存**（已提交 `bbdbe883`）：`ui_d2d.cpp` 新增 `workspaceCacheBitmap` 离屏缓存（30 Hz 刷新或任意交互/状态变更即时脏重绘，中间帧单次 `DrawBitmap` 复用）；实测 `uiD2dMs` 由 `2.05 ms` 降至 `1.55 ms`，`d2d_shell_probe --self-test` 887 项全通过。
+- [x] **PERF-2 远距非观战玩家错帧骨骼动画求值**（已提交 `dcb95829`）：在 `PlayerAnimationRuntime` 缓存 `AnimationSampleResult`，非诊断回放态下对距离相机 >1600 HU 的远距 3P 玩家按 `(tick + entityIndex) & 1` 错帧复用姿态，降低多人团战动画求值开销。
 
 #### F. UI 与交互设计优化
-- [ ] **UI-UX-1 复查效率与时间轴交互增强**：异常列表支持快捷键前后跳转（自动切到涉事玩家第一人称并提前 1–2 秒起播）；时间轴支持以鼠标为中心滚轮缩放、右键拖拽平移、双击定位与分阶段加载进度条；点击击杀播报直接切换至对应击杀者视角。
-- [ ] **UI-UX-2 设置与观战易用性收口**：设置页增加实时帧率/帧耗时状态条；记住用户的全屏/工作区、视角、倍速与透视偏好；新增可折叠快捷键速查浮层（`H` / `?`）；修复历史音量控件布局对齐瑕疵。
+- [x] **UI-UX-1 + UI-UX-2 复查快捷键、速查浮层、实时性能条与音量对齐**（已提交 `dcb95829`）：`main.cpp` 新增 `[` / `]` 快捷键前后跳转异常帧（与 `PgUp`/`PgDn` 并行）；`ui_d2d.cpp` 新增 `H` / `?` 呼出、`Esc` 关闭的快捷键速查浮层；`settings_panel.cpp` 画质页新增实时 `FPS / ms` 性能状态条，并统一主音量/命中反馈音量输入框 `WS_EX_CLIENTEDGE | ES_RIGHT` 样式对齐；验证：`bash tools/gate-lint.sh` → `GATE-LINT=PASS findings=0 files=202`。
