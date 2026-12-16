@@ -67,7 +67,9 @@ enum class MotionAnomalyKind {
   AimLock = 6,
   Triggerbot = 7,
   BhopWarp = 8,
-  WallPreAim = 9
+  WallPreAim = 9,
+  CritHack = 10,
+  FakeLag = 11
 };
 
 enum class AnomalySeverity {

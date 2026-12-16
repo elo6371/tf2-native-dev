@@ -547,11 +547,13 @@ std::wstring anomalyKindLabel(int kind) {
     case 2: return uiText(UiTextId::AnomalyTurn);
     case 3: return uiText(UiTextId::AnomalyFastFire);
     case 4: return uiText(UiTextId::AnomalyPitch);
-    case 5: return L"Silent Aim";
-    case 6: return L"Aim Lock";
-    case 7: return L"Triggerbot";
-    case 8: return L"Bhop/Warp";
-    case 9: return L"Wall Pre-Aim";
+    case 5: return L"pSilent 静默自瞄";
+    case 6: return L"Aimbot 暴力锁头";
+    case 7: return L"Triggerbot 自动扳机";
+    case 8: return L"Bhop 连跳脚本";
+    case 9: return L"Wallhack 透视预瞄";
+    case 10: return L"Crit-Hack 暴击操纵";
+    case 11: return L"FakeLag 假卡回溯";
     default: return uiText(UiTextId::PanelClassUnknown);
   }
 }
@@ -567,7 +569,9 @@ UiPalette anomalyKindPalette(int kind) {
     case 3:
     case 4:
     case 5:
-    case 6: return UiPalette::Bad;
+    case 6:
+    case 10:
+    case 11: return UiPalette::Bad;
     default: return UiPalette::Muted;
   }
 }

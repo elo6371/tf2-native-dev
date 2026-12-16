@@ -148,6 +148,8 @@ const char* motionAnomalyKindName(MotionAnomalyKind kind) {
     case MotionAnomalyKind::Triggerbot: return "triggerbot";
     case MotionAnomalyKind::BhopWarp: return "bhopWarp";
     case MotionAnomalyKind::WallPreAim: return "wallPreAim";
+    case MotionAnomalyKind::CritHack: return "critHack";
+    case MotionAnomalyKind::FakeLag: return "fakeLag";
   }
   return "unknown";
 }
@@ -694,7 +696,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
       anom.associatedKills = kills;
       anom.confidence = conf;
       anom.severity = severityForConfidence(conf);
-      anom.contextTag = fmtTag("[%dt snap | d%.0fdeg%s]", dt, snapDeg, hs ? " | HS" : "");
+      anom.contextTag = fmtTag("[pSilentéé»èªç | LMAOBOX/Amalgam | %dt d%.0fdeg%s]", dt, snapDeg, hs ? " | HS" : "");
       report.anomalies.push_back(std::move(anom));
       i += 2;
     }
@@ -735,7 +737,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
             anom.associatedKills = kills;
             anom.confidence = conf;
             anom.severity = severityForConfidence(conf);
-            anom.contextTag = fmtTag("[AimLock %dt | err %.2fdeg]",
+            anom.contextTag = fmtTag("[Aimbotæ´åéå¤´ | Cathook/LMAOBOX | %dt err=%.2fdeg]",
                 static_cast<int>(viewVel.size()), minErr);
             report.anomalies.push_back(std::move(anom));
           }
@@ -837,7 +839,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
             anom.metric = absRoll;
             anom.confidence = 85;
             anom.severity = AnomalySeverity::High;
-            anom.contextTag = fmtTag("[Roll %.1fdeg Anti-Aim]", cur->roll);
+            anom.contextTag = fmtTag("[Anti-Aiméæ³ç¿»æ» | LMAOBOX/Cathook | Roll=%.1fdeg]", cur->roll);
             report.anomalies.push_back(std::move(anom));
           }
         } else {
@@ -860,7 +862,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
             anom.peakAngularVel = dy;
             anom.confidence = 90;
             anom.severity = AnomalySeverity::High;
-            anom.contextTag = fmtTag("[Spinbot %.0fdeg/t]", dy);
+            anom.contextTag = fmtTag("[Spinbotéèºèªç | Cathook/LMAOBOX | %.0fdeg/t]", dy);
             report.anomalies.push_back(std::move(anom));
             spinOscCount = 0;
           }
@@ -962,7 +964,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
         anom.metric = static_cast<double>(bestCount);
         anom.confidence = conf;
         anom.severity = severityForConfidence(conf);
-        anom.contextTag = fmtTag("[Triggerbot %zux | <=%dt]", bestCount,
+        anom.contextTag = fmtTag("[Triggerbotèªå¨æ³æº | %zux <=%dt]", bestCount,
             thresholds.triggerbotMaxDelayTicks);
         report.anomalies.push_back(std::move(anom));
       }
@@ -1002,7 +1004,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
               anom.metric = static_cast<double>(consecutiveBhop);
               anom.confidence = conf;
               anom.severity = severityForConfidence(conf);
-              anom.contextTag = fmtTag("[Bhop %zux]", consecutiveBhop);
+              anom.contextTag = fmtTag("[Bhopè¿è·³èæ¬ | %zux]", consecutiveBhop);
               report.anomalies.push_back(std::move(anom));
             }
             consecutiveBhop = 0;
@@ -1022,7 +1024,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
         anom.metric = static_cast<double>(consecutiveBhop);
         anom.confidence = conf;
         anom.severity = severityForConfidence(conf);
-        anom.contextTag = fmtTag("[Bhop %zux]", consecutiveBhop);
+        anom.contextTag = fmtTag("[Bhopè¿è·³èæ¬ | %zux]", consecutiveBhop);
         report.anomalies.push_back(std::move(anom));
       }
     }
@@ -1080,7 +1082,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
               anom.associatedKills = kills;
               anom.confidence = hs ? 40 : 32;
               anom.severity = AnomalySeverity::Low;
-              anom.contextTag = fmtTag("[WallPreAim %.1fs]", anom.metric);
+              anom.contextTag = fmtTag("[Wallhackéè§é¢ç | %.1fs]", anom.metric);
               report.anomalies.push_back(std::move(anom));
             }
             occStart = -1;
@@ -1092,6 +1094,169 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
           // Wait briefly in case enemy peeks
         }
       }
+    }
+  }
+
+  // ---- v0.1.6 Crit-Hack Detector (Nocrex/demo-analysis & MegaAntiCheat crit-bucket model) ----
+  if (summary != nullptr) {
+    struct CritStats {
+      std::uint32_t rangedKills = 0;
+      std::uint32_t rangedCrits = 0;
+      std::int32_t firstCritTick = -1;
+      std::int32_t lastCritTick = -1;
+      std::int32_t distinctWindows = 0;
+      std::int32_t lastWindowTick = -100000;
+    };
+    std::unordered_map<std::int32_t, CritStats> critByAttackerUid;
+    auto isExcludedCritWeapon = [](const std::string& w) {
+      return w.find("sniperrifle") != std::string::npos
+          || w.find("machina") != std::string::npos
+          || w.find("bazaar") != std::string::npos
+          || w.find("huntsman") != std::string::npos
+          || w.find("compound_bow") != std::string::npos
+          || w.find("classic") != std::string::npos
+          || w.find("awper") != std::string::npos
+          || w.find("ambassador") != std::string::npos
+          || w.find("flaregun") != std::string::npos
+          || w.find("axtinguisher") != std::string::npos
+          || w.find("market_gardener") != std::string::npos
+          || w.find("bushwacka") != std::string::npos
+          || w.find("frontier_justice") != std::string::npos
+          || w.find("diamondback") != std::string::npos
+          || w.find("phlogistinator") != std::string::npos
+          || w.find("knife") != std::string::npos
+          || w.find("sword") != std::string::npos
+          || w.find("eyelander") != std::string::npos
+          || w.find("wrench") != std::string::npos
+          || w.find("shovel") != std::string::npos
+          || w.find("bat") != std::string::npos
+          || w.find("bottle") != std::string::npos
+          || w.find("fists") != std::string::npos
+          || w.find("bonesaw") != std::string::npos
+          || w.find("ubersaw") != std::string::npos
+          || w.find("kukri") != std::string::npos
+          || w.find("fireaxe") != std::string::npos
+          || w.find("powerjack") != std::string::npos
+          || w.find("obj_") != std::string::npos
+          || w.find("sentry") != std::string::npos;
+    };
+    for (const auto& ev : summary->gameEvents) {
+      if (ev.name != "player_death") continue;
+      std::int32_t attackerUid = 0;
+      std::int32_t victimUid = 0;
+      std::int32_t customKill = 0;
+      std::int32_t damageBits = 0;
+      std::int32_t critType = 0;
+      std::string weapon;
+      for (const auto& f : ev.fields) {
+        if (f.first == "attacker") attackerUid = std::atoi(f.second.c_str());
+        else if (f.first == "userid") victimUid = std::atoi(f.second.c_str());
+        else if (f.first == "customkill") customKill = std::atoi(f.second.c_str());
+        else if (f.first == "damagebits") damageBits = std::atoi(f.second.c_str());
+        else if (f.first == "crit_type") critType = std::atoi(f.second.c_str());
+        else if (f.first == "weapon") weapon = f.second;
+      }
+      if (attackerUid <= 0 || attackerUid == victimUid) continue;
+      if (customKill == 1 || customKill == 2) continue;
+      if (isExcludedCritWeapon(weapon)) continue;
+      auto& st = critByAttackerUid[attackerUid];
+      ++st.rangedKills;
+      const bool isFullCrit = (critType == 2) || ((damageBits & 0x00100000) != 0);
+      if (isFullCrit) {
+        ++st.rangedCrits;
+        if (st.firstCritTick < 0) st.firstCritTick = ev.tick;
+        st.lastCritTick = ev.tick;
+        if (ev.tick - st.lastWindowTick >= 667) {
+          ++st.distinctWindows;
+          st.lastWindowTick = ev.tick;
+        }
+      }
+    }
+    for (const auto& [uid, st] : critByAttackerUid) {
+      if (st.rangedKills >= 8 && st.rangedCrits >= 5 && st.distinctWindows >= 3) {
+        const double rate = static_cast<double>(st.rangedCrits) / static_cast<double>(st.rangedKills);
+        if (rate >= 0.55) {
+          std::int32_t ent = -1;
+          for (const auto& info : summary->userInfos) {
+            if (static_cast<std::int32_t>(info.userId) == uid) {
+              ent = static_cast<std::int32_t>(info.entityIndex);
+              break;
+            }
+          }
+          MotionAnomaly anom;
+          anom.kind = MotionAnomalyKind::CritHack;
+          anom.startTick = (std::max)(0, st.firstCritTick);
+          anom.endTick = (std::max)(anom.startTick, st.lastCritTick);
+          anom.durationTicks = anom.endTick - anom.startTick;
+          anom.entity = ent;
+          anom.userId = static_cast<std::uint32_t>(uid);
+          anom.metric = rate * 100.0;
+          anom.associatedKills = st.rangedCrits;
+          anom.confidence = rate >= 0.75 ? 92 : 82;
+          anom.severity = AnomalySeverity::High;
+          anom.contextTag = fmtTag("[Crit-Hackæ´å»æçºµæ | LMAOBOX/Amalgam | %u/%u (%.0f%%)]",
+              st.rangedCrits, st.rangedKills, rate * 100.0);
+          report.anomalies.push_back(std::move(anom));
+        }
+      }
+    }
+  }
+
+  // ---- v0.1.6 FakeLag / Backtrack Choke-Burst Detector (StAC-tf2 / Lilac model) ----
+  for (const auto& [entity, samples] : samplesByEntity) {
+    if (samples.size() < 40) continue;
+    std::vector<std::int32_t> burstTicks;
+    double maxBurstJump = 0.0;
+    std::int32_t freezeTicks = 0;
+    std::uint32_t uid = 0;
+    for (std::size_t i = 1; i < samples.size(); ++i) {
+      const auto* prev = samples[i - 1];
+      const auto* cur = samples[i];
+      if (cur->life != 0 || prev->life != 0) { freezeTicks = 0; continue; }
+      const std::int32_t dt = cur->tick - prev->tick;
+      if (dt <= 0 || dt > 4) { freezeTicks = 0; continue; }
+      const double dx = static_cast<double>(cur->x) - static_cast<double>(prev->x);
+      const double dy = static_cast<double>(cur->y) - static_cast<double>(prev->y);
+      const double dz = static_cast<double>(cur->z) - static_cast<double>(prev->z);
+      const double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+      if (dist < 0.25) {
+        freezeTicks += dt;
+      } else {
+        if (freezeTicks >= 8 && freezeTicks <= 26 && dist >= 95.0 && dist <= 450.0) {
+          const auto wl = guard.checkMoveWhitelist(entity, cur->tick, dt,
+              cur->x, cur->y, cur->z, dist,
+              prev->vx, prev->vy, prev->vz, cur->vx, cur->vy, cur->vz,
+              cur->team, cur->cond, cur->condEx2);
+          if (wl == AuditWhitelistReason::None) {
+            bool hs = false;
+            std::uint32_t kills = 0;
+            if (hasCorroboratingHitOrFire(entity, -1, cur->tick - 20, cur->tick + 35, hs, kills) && kills > 0) {
+              if (burstTicks.empty() || cur->tick - burstTicks.back() > 133) {
+                burstTicks.push_back(cur->tick);
+                if (dist > maxBurstJump) maxBurstJump = dist;
+                if (uid == 0) isHumanEntity(entity, cur->tick, uid);
+              }
+            }
+          }
+        }
+        freezeTicks = 0;
+      }
+    }
+    if (burstTicks.size() >= 3) {
+      MotionAnomaly anom;
+      anom.kind = MotionAnomalyKind::FakeLag;
+      anom.startTick = burstTicks.front();
+      anom.endTick = burstTicks.back();
+      anom.durationTicks = anom.endTick - anom.startTick;
+      anom.entity = entity;
+      anom.userId = uid;
+      anom.metric = maxBurstJump;
+      anom.associatedKills = static_cast<std::uint32_t>(burstTicks.size());
+      anom.confidence = burstTicks.size() >= 5 ? 86 : 76;
+      anom.severity = AnomalySeverity::High;
+      anom.contextTag = fmtTag("[FakeLag/Backtrackåå¡åæº¯ | LMAOBOX/Cathook | %zux max=%.0fu]",
+          burstTicks.size(), maxBurstJump);
+      report.anomalies.push_back(std::move(anom));
     }
   }
 
@@ -1132,7 +1297,9 @@ void filterMotionReview(MotionDetectReport& report) {
         || kind == MotionAnomalyKind::AimLock
         || kind == MotionAnomalyKind::Triggerbot
         || kind == MotionAnomalyKind::BhopWarp
-        || kind == MotionAnomalyKind::WallPreAim;
+        || kind == MotionAnomalyKind::WallPreAim
+        || kind == MotionAnomalyKind::CritHack
+        || kind == MotionAnomalyKind::FakeLag;
   };
 
   auto playerKeyOf = [](const MotionAnomaly& row) -> std::pair<std::uint32_t, std::int32_t> {
