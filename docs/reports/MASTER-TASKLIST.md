@@ -1,5 +1,10 @@
 ## v0.1.8 双窗格独立弹出小窗、3P 切枪/装弹衔接修复与架构拆分（2026-12-16 全部完成）
 
+- [x] **架构模块化推进（第五批：动态刷体姿态与实体属性读取 + 地图/静态物件并行预载拆离 `main.cpp`）**
+  - 新增 `native/include/dynamic_brush_pose.h`（278 行，拆离 `readIntSlot`、`readMapIntFast`、`readClrRenderRgba`、`readDynamicBrushAngles`、`readDynamicBrushModelIndex`、`parseDynamicBrushModelToken`、`serverClassMatchesDynamicBrush`、`dynamicBrushRotationRows`、`composeDynamicBrushPose`，零全局变量依赖）；
+  - 新增 `native/include/map_prepare.h`（373 行，拆离 `PredecodedModelTexture`、`PrebuiltStaticPropModel`、`runParallelRange`、`PreparedPlaybackMap`、`MapPrepareConfig` 与 `preparePlaybackMap`）；
+  - `native/src/main.cpp` 从 **26,615 行降至 26,069 行（单次净减 546 行；五批累计从 28,718 行净减 2,649 行）**；`/W4 /WX` 零警告通过，`d2d_shell_probe` `PASS (checks=887)`，`gate-lint.sh` `PASS (findings=0)`，真机 GUI 冒烟 `WS_MB=102.8` 并已同步桌面包。
+
 - [x] **架构模块化推进（第四批：帧级世界绘制/描边通道/第一人称武器读数诊断拆离 `wWinMain`）**
   - 新增 `native/include/frame_trace_diag.h`（923 行，封装 `WorldDrawTraceContext`、`traceWorldDraw`、`traceOutlineDraw`、`ViewModelTraceConfig`、`viewModelResourceStatusText`、`viewModelAttachmentStatusText`、`writeViewModelReading`），零全局变量直接耦合；
   - `native/src/main.cpp` 从 **27,371 行降至 26,615 行（单次净减 756 行；四批累计从 28,718 行净减 2,103 行）**；`/W4 /WX` 零警告通过，`d2d_shell_probe` `PASS (checks=887)`，`gate-lint.sh` `PASS (findings=0)`，真机 GUI 冒烟 `WS_MB=97.7` 并已同步桌面包。
