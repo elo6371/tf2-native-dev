@@ -1747,6 +1747,17 @@ struct D2dShellRuntime::Impl {
   ID3D11Device* boundDevice = nullptr;
   IDXGISwapChain* boundSwapChain = nullptr;
   ComPtr<ID2D1Bitmap1> targetBitmap;
+  ComPtr<ID2D1Bitmap1> workspaceCacheBitmap;
+  unsigned workspaceCacheW = 0;
+  unsigned workspaceCacheH = 0;
+  DXGI_FORMAT targetSurfaceFormat = DXGI_FORMAT_B8G8R8A8_UNORM;
+  bool workspaceCacheDirty = true;
+  std::chrono::steady_clock::time_point workspaceCacheLastPaint{};
+  bool workspaceCacheLastPaused = false;
+  double workspaceCacheLastSpeed = 0.0;
+  std::size_t workspaceCacheLastPlayers = 0;
+  bool workspaceCacheLastResultsOpen = false;
+  float workspaceCacheLastPanelW = 0.0f;
   bool initialised = false;
 
   void noteError(const wchar_t* text) {
@@ -1776,6 +1787,10 @@ struct D2dShellRuntime::Impl {
     scratch.Reset();
     dashedStroke.Reset();
     targetBitmap.Reset();
+    workspaceCacheBitmap.Reset();
+    workspaceCacheW = 0;
+    workspaceCacheH = 0;
+    workspaceCacheDirty = true;
     context.Reset();
     device.Reset();
     dwrite.Reset();
@@ -2011,6 +2026,7 @@ struct D2dShellRuntime::Impl {
     }
     DXGI_SURFACE_DESC surfaceDesc{};
     if (FAILED(surface->GetDesc(&surfaceDesc))) return false;
+    targetSurfaceFormat = surfaceDesc.Format;
     D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
       static_cast<D2D1_BITMAP_OPTIONS>(D2D1_BITMAP_OPTIONS_TARGET
         | D2D1_BITMAP_OPTIONS_CANNOT_DRAW),
@@ -3515,6 +3531,7 @@ struct D2dShellRuntime::Impl {
       pressWorkspaceStrip = false;
       workspaceModel = D2dWorkspaceModel{};
       resultsOpen = false;
+      workspaceCacheDirty = true;
       // A different recording is a different session: the latch that keeps the
       // launcher up belongs to the session that was open before it.
       launcherPinned = false;
@@ -3571,18 +3588,75 @@ struct D2dShellRuntime::Impl {
       }
     }
 
-    context->SetTarget(targetBitmap.Get());
-    context->BeginDraw();
-    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+    HRESULT result = S_OK;
     if (stage == ShellStage::Startup) {
+      context->SetTarget(targetBitmap.Get());
+      context->BeginDraw();
+      context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+      context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
       drawFrame(view, layout, interaction, scale, allRows, shownRows, filter,
         anomalyScroll);
+      result = context->EndDraw();
     } else {
-      drawWorkspace(snapshot, workspace, model);
+      const auto nowTp = std::chrono::steady_clock::now();
+      const double elapsedMs = workspaceCacheLastPaint.time_since_epoch().count() == 0
+        ? 1e9
+        : std::chrono::duration<double, std::milli>(nowTp - workspaceCacheLastPaint).count();
+      const bool sizeChanged = !workspaceCacheBitmap || workspaceCacheW != width || workspaceCacheH != height;
+      const bool stateChanged = workspaceCacheDirty || sizeChanged
+        || snapshot.playing != workspaceCacheLastPaused
+        || snapshot.speed != workspaceCacheLastSpeed
+        || model.players.size() != workspaceCacheLastPlayers
+        || resultsOpen != workspaceCacheLastResultsOpen
+        || playerPanelWidthDip != workspaceCacheLastPanelW
+        || elapsedMs >= 33.0;
+      if (sizeChanged) {
+        workspaceCacheBitmap.Reset();
+        D2D1_BITMAP_PROPERTIES1 cacheProps = D2D1::BitmapProperties1(
+          D2D1_BITMAP_OPTIONS_TARGET,
+          D2D1::PixelFormat(targetSurfaceFormat, D2D1_ALPHA_MODE_PREMULTIPLIED),
+          96.0f, 96.0f);
+        if (SUCCEEDED(context->CreateBitmap(D2D1::SizeU(width, height), nullptr, 0,
+              &cacheProps, workspaceCacheBitmap.GetAddressOf())) && workspaceCacheBitmap) {
+          workspaceCacheW = width;
+          workspaceCacheH = height;
+        }
+      }
+      if (workspaceCacheBitmap) {
+        if (stateChanged) {
+          context->SetTarget(workspaceCacheBitmap.Get());
+          context->BeginDraw();
+          context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+          context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+          context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+          drawWorkspace(snapshot, workspace, model);
+          result = context->EndDraw();
+          if (SUCCEEDED(result)) {
+            workspaceCacheDirty = false;
+            workspaceCacheLastPaint = nowTp;
+            workspaceCacheLastPaused = snapshot.playing;
+            workspaceCacheLastSpeed = snapshot.speed;
+            workspaceCacheLastPlayers = model.players.size();
+            workspaceCacheLastResultsOpen = resultsOpen;
+            workspaceCacheLastPanelW = playerPanelWidthDip;
+          }
+        }
+        if (SUCCEEDED(result)) {
+          context->SetTarget(targetBitmap.Get());
+          context->BeginDraw();
+          context->DrawBitmap(workspaceCacheBitmap.Get());
+          result = context->EndDraw();
+        }
+      } else {
+        context->SetTarget(targetBitmap.Get());
+        context->BeginDraw();
+        context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+        drawWorkspace(snapshot, workspace, model);
+        result = context->EndDraw();
+      }
       workspaceModel = std::move(model);
     }
-    const HRESULT result = context->EndDraw();
     context->SetTarget(nullptr);
     // A flip-model swap chain must not be Presented while anything still holds
     // the back buffer, so the D2D bitmap is released every frame.
@@ -3685,6 +3759,7 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
 
 bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     LPARAM lParam) {
+  if (impl_) impl_->workspaceCacheDirty = true;
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return false;
   if (impl_->timelineEdit) {
     if (message == WM_KILLFOCUS || message == WM_LBUTTONDOWN
