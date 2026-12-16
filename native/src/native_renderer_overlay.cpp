@@ -238,7 +238,7 @@ void Renderer::setProjectileTrackPoints(const std::vector<ProjectileTrackPoint>&
 
   if (!projectileTrackVertexBuffer_ || projectileTrackVertexCapacity_ < vertices.size()) {
     D3D11_BUFFER_DESC description{};
-    description.ByteWidth = static_cast<UINT>(std::max<std::size_t>(vertices.size(), 4096u) * sizeof(WorldVertex));
+    description.ByteWidth = static_cast<UINT>(std::max<std::size_t>(vertices.size(), 4096u) * sizeof(TrajectoryRibbonVertex));
     description.Usage = D3D11_USAGE_DYNAMIC;
     description.BindFlags = D3D11_BIND_VERTEX_BUFFER;
     description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -259,7 +259,7 @@ void Renderer::setProjectileTrackPoints(const std::vector<ProjectileTrackPoint>&
   }
   D3D11_MAPPED_SUBRESOURCE mapped{};
   if (FAILED(context_->Map(projectileTrackVertexBuffer_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
-  std::memcpy(mapped.pData, vertices.data(), vertices.size() * sizeof(WorldVertex));
+  std::memcpy(mapped.pData, vertices.data(), vertices.size() * sizeof(TrajectoryRibbonVertex));
   context_->Unmap(projectileTrackVertexBuffer_.Get(), 0);
   projectileTrackVertexCount_ = static_cast<UINT>(vertices.size());
 }

@@ -2861,7 +2861,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     const float invH = paneHeight > 0u ? 2.0f / static_cast<float>(paneHeight) : 0.002f;
     constants.cameraPositionAndExpand = DirectX::XMFLOAT4(invW, invH, 0.0f, 0.0f);
     context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &constants, 0, 0);
-    const UINT trackStride = sizeof(WorldVertex), trackOffset = 0;
+    const UINT trackStride = sizeof(TrajectoryRibbonVertex), trackOffset = 0;
     auto* trackBuffer = projectileTrackVertexBuffer_.Get();
     context_->IASetInputLayout(trajectoryRibbonInputLayout_.Get());
     context_->IASetVertexBuffers(0, 1, &trackBuffer, &trackStride, &trackOffset);
