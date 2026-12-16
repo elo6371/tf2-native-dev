@@ -1,5 +1,9 @@
 ## v0.1.8 双窗格独立弹出小窗、3P 切枪/装弹衔接修复与架构拆分（2026-12-16 全部完成）
 
+- [x] **架构模块化推进（第三批：世界面片/裁剪/空洞离线诊断拆离 `wWinMain`）**
+  - 新增 `native/include/world_trace_diag.h`（1,107 行，含 `WorldTraceContext`、`WorldTraceProjection`、`buildWorldTraceProjection`、`projectMapPoint`、`windingFacesViewer`、`traceWorldFaces`、`traceWorldClipCapture`、`traceWorldHoles`），零全局变量依赖；
+  - `native/src/main.cpp` 从 **28,412 行降至 27,371 行（单次净减 1,041 行，三批累计从 28,718 行净减 1,347 行）**；`/W4 /WX` 零警告通过，`d2d_shell_probe` `PASS (checks=887)`，`gate-lint.sh` `PASS (findings=0)`，真机 GUI 冒烟 `WS_MB=97.4` 并已同步桌面包。
+
 - [x] **架构模块化推进（第二批：自由视角鼠标锁定 + 弹出双窗格拆离 `main.cpp`）**
   - 新增 `native/include/freecam_mouse_lock.h`（`FreeCamMouseLockState` 封装光标裁剪/隐藏、Raw Input 锁定、全屏捕获、`Alt` 临时切出/恢复及每帧同步状态机），清除 `main.cpp` 中 7 个散落全局状态变量；
   - 新增 `native/include/popout_dual_pane.h`（`PopoutDualPaneState`、`PopoutMessageCallbacks` 及 `popout::` 生命周期/置顶/标题格式化/右键模式菜单/消息分发），清除 `main.cpp` 中 8 个散落全局状态变量与完整 `popoutWindowProc` 样板；
