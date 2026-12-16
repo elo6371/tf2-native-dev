@@ -465,8 +465,7 @@ DemoWeaponAimRule classifyWeaponAim(const std::string& weaponName,
 
   // Explicit non-aim / excluded weapons (T10.1)
   if (containsAscii(low, "flamethrower") || containsAscii(low, "degreaser")
-      || containsAscii(low, "medigun") || containsAscii(low, "pipebomb")
-      || containsAscii(low, "sticky") || containsAscii(low, "minigun")
+      || containsAscii(low, "medigun") || containsAscii(low, "minigun")
       || containsAscii(low, "sentry") || containsAscii(low, "dispenser")
       || containsAscii(low, "teleporter") || containsAscii(low, "sapper")
       || containsAscii(low, "builder") || containsAscii(low, "jar")
@@ -486,7 +485,7 @@ DemoWeaponAimRule classifyWeaponAim(const std::string& weaponName,
   }
   if (weaponId == 1 || weaponId == 2 || weaponId == 3 || weaponId == 4 || weaponId == 5
       || weaponId == 6 || weaponId == 7 || weaponId == 8 || weaponId == 9 || weaponId == 10
-      || weaponId == 11 || weaponId == 18 || weaponId == 20 || weaponId == 24 || weaponId == 25
+      || weaponId == 11 || weaponId == 18 || weaponId == 20 || weaponId == 25
       || weaponId == 45 || weaponId == 49 || weaponId == 50 || weaponId == 51 || weaponId == 52
       || weaponId == 53 || weaponId == 54 || weaponId == 55 || weaponId == 56 || weaponId == 59
       || weaponId == 60 || weaponId == 62 || weaponId == 64 || weaponId == 70 || weaponId == 72
@@ -530,13 +529,21 @@ DemoWeaponAimRule classifyWeaponAim(const std::string& weaponName,
   if (low == "ctfrocketlauncher" || low == "ctfrocketlauncher_airstrike"
       || low == "ctfprojectile_rocket" || low == "tf_projectile_rocket"
       || low == "rocketlauncher" || low == "blackbox" || low == "quake_rl"
-      || low == "liberty_launcher" || low == "air_strike" || weaponId == 22) {
+      || low == "liberty_launcher" || low == "air_strike" || low == "beggars_bazooka"
+      || low == "dumpster_device" || low == "cow_mangler" || low == "particle_cannon"
+      || low == "ctfparticlecannon" || weaponId == 22) {
     return makeRule(true, DemoWeaponAimKind::Projectile, false, false, "rocketlauncher", "Rocket Launcher");
   }
   if (low == "ctfgrenadelauncher" || low == "ctfcannon" || low == "ctfprojectile_pipe"
       || low == "tf_projectile_pipe" || low == "grenadelauncher" || low == "iron_bomber"
       || low == "loch_n_load" || low == "loose_cannon" || weaponId == 23 || weaponId == 90) {
     return makeRule(true, DemoWeaponAimKind::Projectile, false, false, "grenadelauncher", "Grenade Launcher");
+  }
+  if (low == "ctfpipebomblauncher" || low == "ctfprojectile_pipebomb"
+      || low == "tf_projectile_pipe_remote" || low == "pipebomblauncher"
+      || low == "scottish_resistance" || low == "quickiebomb_launcher"
+      || low == "sticky_resistance" || weaponId == 24) {
+    return makeRule(true, DemoWeaponAimKind::Projectile, false, false, "stickybomblauncher", "Stickybomb Launcher");
   }
   if (low == "ctfflaregun" || low == "ctfflaregun_revenge" || low == "ctfprojectile_flare"
       || low == "tf_projectile_flare" || low == "flaregun" || low == "detonator"
@@ -722,6 +729,7 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
         ++attacker->kills;
         const bool hs = customKill == kHeadshot || customKill == kHeadshotDecapitation;
         if (hs) ++attacker->headshots;
+        if (customKill == 2) ++attacker->backstabs;
         ++result.kills;
         if (auto* stats = classStats(*attacker)) {
           ++stats->kills;
@@ -752,9 +760,23 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
       const auto amount = eventFieldInt(event, "amount");
       if (amount <= 0) continue;
       auto* healer = player(eventFieldInt(event, "healer"));
-      if (healer && healer->userId != eventFieldInt(event, "patient")) {
+      const auto patientId = eventFieldInt(event, "patient");
+      if (healer && healer->userId != patientId) {
         healer->healing += amount;
+        if (auto* patient = player(patientId)) patient->healingReceived += amount;
         result.healingRecorded = true;
+      }
+    } else if (event.name == "player_chargedeployed") {
+      if (auto* medic = player(eventFieldInt(event, "userid"))) {
+        ++medic->ubers;
+        result.ubersRecorded = true;
+      }
+    } else if (event.name == "medic_death") {
+      if (eventFieldInt(event, "ubercharge") > 0) {
+        if (auto* medic = player(eventFieldInt(event, "userid"))) {
+          ++medic->drops;
+          result.ubersRecorded = true;
+        }
       }
     } else if (event.name == "teamplay_round_start") {
       roundStart = event.tick;
@@ -866,11 +888,11 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
         std::int32_t ref = shot.tick;
         if (shot.rule.kind == DemoWeaponAimKind::Projectile) {
           if (shot.endTick > shot.tick) {
-            lo = (std::max)(shot.tick, shot.endTick - 2);
-            hi = shot.endTick + 2;
+            lo = (std::max)(shot.tick, shot.endTick - 4);
+            hi = shot.endTick + 4;
             ref = shot.endTick;
           } else {
-            hi = shot.tick + 132;
+            hi = shot.tick + (shot.rule.canonicalKey == "stickybomblauncher" ? 600 : 200);
           }
         }
         if (serverTick >= lo && serverTick <= hi) {

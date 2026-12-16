@@ -2581,7 +2581,12 @@ struct D2dShellRuntime::Impl {
         if (aimCount > 0) extra += 1 + aimCount;
       }
     }
+    std::size_t medicRows = 0;
+    for (const auto& p : stats.players) {
+      if (p.healing > 0 || p.ubers > 0 || p.drops > 0) ++medicRows;
+    }
     const std::size_t count = stats.players.size() + extra + 6
+      + (medicRows > 0 ? medicRows + 2 : 0)
       + (stats.rounds.empty() ? 0 : stats.rounds.size() + 2);
     return count > visible ? count - visible : 0;
   }
@@ -2707,9 +2712,9 @@ struct D2dShellRuntime::Impl {
     const auto teamName = [](std::int32_t team) {
       return team == 3 ? L"BLU" : team == 2 ? L"RED" : L"—";
     };
-    constexpr std::array<float, 16> playerWidths{0.06f, 0.16f, 0.12f,
-      0.045f, 0.045f, 0.045f, 0.065f, 0.06f, 0.06f, 0.055f,
-      0.065f, 0.06f, 0.04f, 0.04f, 0.04f, 0.045f};
+    constexpr std::array<float, 18> playerWidths{0.050f, 0.140f, 0.095f,
+      0.040f, 0.040f, 0.040f, 0.058f, 0.055f, 0.052f, 0.048f,
+      0.058f, 0.054f, 0.036f, 0.036f, 0.036f, 0.054f, 0.062f, 0.046f};
     const double matchMinutes = stats.durationTicks * secondsPerTick / 60.0;
     const auto perMinute = [&](std::uint64_t value) -> std::wstring {
       if (!stats.damageRecorded || matchMinutes <= 0.0) return L"—";
@@ -2722,8 +2727,8 @@ struct D2dShellRuntime::Impl {
       return value;
     };
     heading(uiText(UiTextId::PlayerStats));
-    row(std::array<std::wstring, 16>{uiText(UiTextId::PanelColTeam), uiText(UiTextId::PanelColPlayer), uiText(UiTextId::PanelColClass),
-      L"K", L"A", L"D", L"DA", L"DA/M", L"KA/D", L"K/D", L"DT", L"DT/M", L"HP", L"HS", L"Acc%", L"CAP"}, playerWidths, true);
+    row(std::array<std::wstring, 18>{uiText(UiTextId::PanelColTeam), uiText(UiTextId::PanelColPlayer), uiText(UiTextId::PanelColClass),
+      L"K", L"A", L"D", L"DA", L"DA/M", L"KA/D", L"K/D", L"DT", L"DT/M", L"HP", L"BS", L"HS", L"HR", L"Acc%", L"CAP"}, playerWidths, true);
     std::array<DemoMatchPlayerStats, 2> totals{};
     for (const auto& player : stats.players) {
       std::wstring accText = L"—";
@@ -2733,12 +2738,15 @@ struct D2dShellRuntime::Impl {
         if (player.hasHighAccuracyAnomaly) accText += L"!";
       }
       const std::size_t playerRowIdx = rowIndex;
-      row(std::array<std::wstring, 16>{teamName(player.team), widenUtf8(player.name), L"",
+      row(std::array<std::wstring, 18>{teamName(player.team), widenUtf8(player.name), L"",
         std::to_wstring(player.kills), std::to_wstring(player.assists), std::to_wstring(player.deaths),
         number(stats.damageRecorded, player.damage), perMinute(player.damage),
         ratio(player.kills + player.assists, player.deaths), ratio(player.kills, player.deaths),
         number(stats.damageRecorded, player.damageTaken), perMinute(player.damageTaken),
-        number(stats.pickupsRecorded, player.healthPacks), number(stats.customKillsRecorded, player.headshots),
+        number(stats.pickupsRecorded, player.healthPacks),
+        number(stats.customKillsRecorded, player.backstabs),
+        number(stats.customKillsRecorded, player.headshots),
+        number(stats.healingRecorded, player.healingReceived),
         accText, number(stats.capturesRecorded, player.captures)}, playerWidths, false, teamColor(player.team), 1, &player);
       const UiRectF pRect = currentRowRect(playerRowIdx);
       if (pRect.valid()) {
@@ -2810,18 +2818,41 @@ struct D2dShellRuntime::Impl {
         total.damage += player.damage;
         total.damageTaken += player.damageTaken;
         total.healing += player.healing;
+        total.ubers += player.ubers;
+        total.drops += player.drops;
       }
     }
     heading(uiText(UiTextId::TeamSummary));
-    constexpr std::array<float, 7> teamWidths{0.16f, 0.12f, 0.12f, 0.12f, 0.16f, 0.16f, 0.16f};
-    row(std::array<std::wstring, 7>{uiText(UiTextId::PanelColTeam), uiText(UiTextId::OverlayKillLabel), uiText(UiTextId::Assists), uiText(UiTextId::Deaths), uiText(UiTextId::Damage), uiText(UiTextId::DamageTaken), uiText(UiTextId::Healing)},
+    constexpr std::array<float, 9> teamWidths{0.12f, 0.10f, 0.10f, 0.10f, 0.14f, 0.14f, 0.14f, 0.08f, 0.08f};
+    row(std::array<std::wstring, 9>{uiText(UiTextId::PanelColTeam), uiText(UiTextId::OverlayKillLabel), uiText(UiTextId::Assists), uiText(UiTextId::Deaths), uiText(UiTextId::Damage), uiText(UiTextId::DamageTaken), uiText(UiTextId::Healing), L"Ubers", L"Drops"},
       teamWidths, true, UiPalette::StatsPaper, teamWidths.size());
     for (const int team : {3, 2}) {
       const auto& total = totals[team - 2];
-      row(std::array<std::wstring, 7>{teamName(team), std::to_wstring(total.kills),
+      row(std::array<std::wstring, 9>{teamName(team), std::to_wstring(total.kills),
         std::to_wstring(total.assists), std::to_wstring(total.deaths),
         number(stats.damageRecorded, total.damage), number(stats.damageRecorded, total.damageTaken),
-        number(stats.healingRecorded, total.healing)}, teamWidths, false, teamColor(team), teamWidths.size());
+        number(stats.healingRecorded, total.healing),
+        number(stats.ubersRecorded, total.ubers), number(stats.ubersRecorded, total.drops)},
+        teamWidths, false, teamColor(team), teamWidths.size());
+    }
+    std::vector<const DemoMatchPlayerStats*> medics;
+    for (const auto& p : stats.players) {
+      if (p.healing > 0 || p.ubers > 0 || p.drops > 0) medics.push_back(&p);
+    }
+    if (!medics.empty()) {
+      heading(uiEnglish() ? L"Medic Stats (logs.tf)" : L"医生治疗统计 (logs.tf)");
+      constexpr std::array<float, 7> medWidths{0.08f, 0.24f, 0.16f, 0.16f, 0.12f, 0.12f, 0.12f};
+      row(std::array<std::wstring, 7>{uiText(UiTextId::PanelColTeam), uiText(UiTextId::PanelColPlayer),
+        uiText(UiTextId::Healing), L"Heal/M", L"Ubers", L"Drops", uiText(UiTextId::Deaths)},
+        medWidths, true, UiPalette::StatsPaper, 1);
+      for (const auto* med : medics) {
+        const std::wstring healPerMin = (stats.healingRecorded && matchMinutes > 0.0)
+          ? std::to_wstring(std::llround(med->healing / matchMinutes)) : L"—";
+        row(std::array<std::wstring, 7>{teamName(med->team), widenUtf8(med->name),
+          number(stats.healingRecorded, med->healing), healPerMin,
+          number(stats.ubersRecorded, med->ubers), number(stats.ubersRecorded, med->drops),
+          std::to_wstring(med->deaths)}, medWidths, false, teamColor(med->team), 1);
+      }
     }
     if (!stats.rounds.empty()) {
       heading(uiText(UiTextId::Rounds));

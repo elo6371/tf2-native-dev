@@ -2308,6 +2308,9 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
           std::uint16_t ownerEnt = 0;
           std::int32_t itemDef = -1;
           const auto* launcherProp = findPropertySuffix(candidate.properties, "m_hLauncher");
+          if (!launcherProp || launcherProp->type != SendPropType::Int) {
+            launcherProp = findPropertySuffix(candidate.properties, "m_hOriginalLauncher");
+          }
           if (launcherProp && launcherProp->type == SendPropType::Int) {
             const std::uint32_t wEnt = static_cast<std::uint32_t>(launcherProp->intValue) & 0x7ffu;
             if (wEnt > 0 && wEnt < summary.entityStates.size()) {
@@ -2330,8 +2333,24 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
             }
           }
           if (ownerEnt > 0 && ownerEnt < 2048u) {
+            std::string fireClass = enterClass;
+            std::int32_t fireWeaponId = -1;
+            if (enterClass == "CTFGrenadePipebombProjectile") {
+              std::int64_t pipeType = 0;
+              if (const auto* typeProp = findPropertySuffix(candidate.properties, "m_iType");
+                  typeProp && typeProp->type == SendPropType::Int) {
+                pipeType = typeProp->intValue;
+              }
+              if (pipeType == 1 || pipeType == 2) {
+                fireClass = "CTFProjectile_Pipebomb";
+                fireWeaponId = 24;
+              } else {
+                fireClass = "CTFProjectile_Pipe";
+                fireWeaponId = 23;
+              }
+            }
             summary.weaponFireEvents.push_back({packetTick, packetTick, ownerEnt,
-              static_cast<std::uint16_t>(lastEntity), -1, itemDef, enterClass, 3});
+              static_cast<std::uint16_t>(lastEntity), fireWeaponId, itemDef, std::move(fireClass), 3});
             summary.activeProjectileFireIndex[static_cast<std::uint16_t>(lastEntity)] =
               summary.weaponFireEvents.size() - 1u;
           }

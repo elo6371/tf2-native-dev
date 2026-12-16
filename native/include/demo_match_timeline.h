@@ -192,6 +192,10 @@ struct DemoMatchPlayerStats {
   std::uint64_t healing = 0;
   std::uint64_t healthPacks = 0;
   std::uint64_t headshots = 0;
+  std::uint64_t backstabs = 0;
+  std::uint64_t healingReceived = 0;
+  std::uint64_t ubers = 0;
+  std::uint64_t drops = 0;
   std::uint64_t captures = 0;
   std::uint64_t shots = 0;
   std::uint64_t hits = 0;
@@ -215,6 +219,7 @@ struct DemoMatchStats {
   bool pickupsRecorded = false;
   bool customKillsRecorded = false;
   bool capturesRecorded = false;
+  bool ubersRecorded = false;
   bool isStvDemo = false;
   bool accuracyRecorded = false;
   std::uint64_t kills = 0;
