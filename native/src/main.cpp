@@ -787,6 +787,7 @@ void updateFreeCamCursorClipAndHide(HWND window, bool lock) {
 void engageFreeCamMouseLock(HWND window, std::uint32_t pane) {
   if (!window || !IsWindow(window) || g_textFieldFocused) return;
   if (GetForegroundWindow() != window) return;
+  if ((GetKeyState(VK_MENU) & 0x8000) != 0) return;
   g_freeCamLocked = true;
   g_freeCamAltSuspended = false;
   g_workspaceFreeDrag = true;
@@ -3193,9 +3194,9 @@ void registerKeybinds(const std::filesystem::path& settingsFile) {
   g_keybinds.registerDefault("hud.overview", tf2::native::parseChord("M"));
   g_keybinds.registerDefault("hud.broadcast", tf2::native::parseChord("E"));
   g_keybinds.registerDefault("ui.matchStats", tf2::native::parseChord("F8"));
-  g_keybinds.registerDefault("playback.slower", tf2::native::parseChord("A"));
-  g_keybinds.registerDefault("playback.resetSpeed", tf2::native::parseChord("S"));
-  g_keybinds.registerDefault("playback.faster", tf2::native::parseChord("D"));
+  g_keybinds.registerDefault("playback.slower", tf2::native::parseChord("Z"));
+  g_keybinds.registerDefault("playback.resetSpeed", tf2::native::parseChord("C"));
+  g_keybinds.registerDefault("playback.faster", tf2::native::parseChord("X"));
   // The user's file is applied ON TOP of the defaults, so an action absent from it
   // keeps its default and an action present with an empty value is unbound.
   if (!settingsFile.empty()) g_keybinds.loadFromSettings(settingsFile);
@@ -4555,6 +4556,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
   if (!windowFullscreen() && g_paneSplit && g_renderer
       && g_renderer->paneLayout() == tf2::native::PaneLayout::Split
       && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace
+      && !(g_freeCamLocked && !g_freeCamAltSuspended)
       && (message == WM_MOUSEMOVE || message == WM_LBUTTONDOWN)) {
     RECT client{};
     if (GetClientRect(window, &client)) {
@@ -4587,7 +4589,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
           const int hitPane = tf2::native::splitPaneAtViewportX(
             x, layout.viewport.x, layout.viewport.w, g_workspaceSplitFraction);
           if (hitPane >= 0) g_activePane = static_cast<std::uint32_t>(hitPane);
-          if (message == WM_LBUTTONDOWN && beginFreeCameraDrag(g_activePane)) {
+          const bool altHeldNow = (GetKeyState(VK_MENU) & 0x8000) != 0;
+          if (message == WM_LBUTTONDOWN && !altHeldNow && beginFreeCameraDrag(g_activePane)) {
             return 0;
           }
         }
@@ -5410,8 +5413,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         traceFmt("hud: keys suppressed focus=1 key=%u", static_cast<unsigned>(wParam));
       } else {
         const auto action = hudActionForKey(wParam);
+        const bool anyFreeLook = g_cameraMode.mode() == tf2::native::CameraMode::FreeLook
+          || (g_paneSplit && g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook);
+        const bool isWasdKey = wParam == 'W' || wParam == 'A' || wParam == 'S' || wParam == 'D';
         if (action.rfind("playback.", 0) == 0 && g_playback.enabled
-            && g_cameraMode.mode() != tf2::native::CameraMode::FreeLook) {
+            && !(anyFreeLook && isWasdKey)) {
           constexpr double speeds[] = {0.25, 0.5, 1.0, 2.0, 4.0};
           double speed = 1.0;
           if (action == "playback.slower") {
@@ -27626,8 +27632,10 @@ bool outlineVertexExtent = false;
       // workspace's current view on the pane's first free-camera input, so
       // selecting the pane leaves its orbit view alone; keys and a left drag
       // engage the free camera, and leaving the mode releases it.
+      const bool pane1Steers = g_activePane == 1u
+        || g_cameraMode.mode() != tf2::native::CameraMode::FreeLook;
       if (pane1Mode == tf2::native::CameraMode::FreeLook && (g_workspaceCameraEnabled || windowFullscreen())
-          && g_activePane == 1u && GetForegroundWindow() == window && !isTextFieldFocused()) {
+          && pane1Steers && GetForegroundWindow() == window && !isTextFieldFocused()) {
         auto keyDown = [](int key) { return (GetAsyncKeyState(key) & 0x8000) ? 1 : 0; };
         const int forward = keyDown('W') - keyDown('S');
         const int right = keyDown('D') - keyDown('A');
@@ -27875,7 +27883,8 @@ bool outlineVertexExtent = false;
           // pane0Steers is constant-true, so this is the run it always was; the
           // arithmetic now comes from the shared helper, with the same expression
           // order (see free_camera_step.h).
-          const bool pane0Steers = !g_paneSplit || g_activePane == 0u;
+          const bool pane0Steers = !g_paneSplit || g_activePane == 0u
+            || g_pane1CameraMode.mode() != tf2::native::CameraMode::FreeLook;
           auto keyDown = [](int key) { return (GetAsyncKeyState(key) & 0x8000) ? 1 : 0; };
           if (pane0Steers && GetForegroundWindow() == window
               && (!isTextFieldFocused() || windowFullscreen())) {
@@ -27948,6 +27957,13 @@ bool outlineVertexExtent = false;
           ? g_pane1CameraMode.mode() : g_cameraMode.mode();
         if (lockMode != tf2::native::CameraMode::FreeLook || !g_playback.enabled) {
           releaseFreeCamMouseLock(window);
+        } else {
+          const bool altHeld = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+          if (altHeld && !g_freeCamAltSuspended) {
+            suspendFreeCamMouseLockForAlt(window);
+          } else if (!altHeld && g_freeCamAltSuspended) {
+            resumeFreeCamMouseLockAfterAlt(window);
+          }
         }
       }
       if (g_workspaceDeathCamera.valid && g_cameraMode.mode() != tf2::native::CameraMode::FreeLook) {
