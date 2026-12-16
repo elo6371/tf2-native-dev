@@ -71,7 +71,7 @@ void writeCacheRows(std::ostream& output, const std::vector<T>& rows) {
     static_cast<std::streamsize>(rows.size() * sizeof(T)));
 }
 
-constexpr std::uint32_t kAnalysisCacheVersion = 0x35414d44; // DMA5 (v0.1.6 CritHack+FakeLag)
+constexpr std::uint32_t kAnalysisCacheVersion = 0x36414d44; // DMA6 (v0.1.7 AntiBackstab+Spinbot)
 
 bool readAnomalyRows(std::istream& input, std::vector<MotionAnomaly>& rows) {
   std::uint32_t count = 0;
@@ -154,7 +154,7 @@ bool readAnalysisCache(const std::filesystem::path& path, CachedAnalysis& cache)
         || !readCacheRows(input, cache.census.playerSpans[slot])) return false;
   }
   const auto validRow = [](const MotionAnomaly& row) {
-    return row.kind >= MotionAnomalyKind::Stall && row.kind <= MotionAnomalyKind::FakeLag
+    return row.kind >= MotionAnomalyKind::Stall && row.kind <= MotionAnomalyKind::Spinbot
       && row.startTick >= 0 && row.endTick >= row.startTick && std::isfinite(row.metric);
   };
   if (input.peek() != std::char_traits<char>::eof()

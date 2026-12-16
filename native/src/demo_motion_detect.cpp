@@ -150,6 +150,8 @@ const char* motionAnomalyKindName(MotionAnomalyKind kind) {
     case MotionAnomalyKind::WallPreAim: return "wallPreAim";
     case MotionAnomalyKind::CritHack: return "critHack";
     case MotionAnomalyKind::FakeLag: return "fakeLag";
+    case MotionAnomalyKind::AntiBackstab: return "antiBackstab";
+    case MotionAnomalyKind::Spinbot: return "spinbot";
   }
   return "unknown";
 }
@@ -1260,6 +1262,117 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
     }
   }
 
+  // ---- v0.1.7 Anti-Backstab (180deg instant yaw snap-and-return) & Spinbot/Anti-Aim ----
+  for (const auto& [entity, samples] : samplesByEntity) {
+    if (samples.size() < 16) continue;
+    std::uint32_t uid = 0;
+    std::vector<std::int32_t> backstabTicks;
+    double maxBackstabSnap = 0.0;
+
+    int spinRun = 0;
+    std::int32_t spinStartTick = 0;
+    double spinAccumDeg = 0.0;
+    int spinMovingTicks = 0;
+    std::int32_t lastSpinEmitTick = -10000;
+
+    for (std::size_t i = 1; i < samples.size(); ++i) {
+      const auto* prev = samples[i - 1];
+      const auto* cur = samples[i];
+      const std::int32_t dt = cur->tick - prev->tick;
+      if (dt <= 0 || dt > 2 || cur->life != 0 || prev->life != 0
+          || cur->observerMode != 0 || prev->observerMode != 0) {
+        spinRun = 0;
+        spinAccumDeg = 0.0;
+        spinMovingTicks = 0;
+        continue;
+      }
+      const auto wl = guard.checkViewWhitelist(entity, cur->tick, dt,
+          cur->observerMode, cur->cond);
+      if (wl != AuditWhitelistReason::None) {
+        spinRun = 0;
+        spinAccumDeg = 0.0;
+        spinMovingTicks = 0;
+        continue;
+      }
+      const double dyaw = std::fabs(static_cast<double>(AuditContextGuard::normalizeYawDelta(prev->yaw, cur->yaw)));
+      const double dyawPerTick = dyaw / static_cast<double>(dt);
+
+      if (dyaw >= 145.0 && (backstabTicks.empty() || cur->tick - backstabTicks.back() > 66)) {
+        const float preYaw = prev->yaw;
+        for (std::size_t j = i + 1; j < samples.size() && j <= i + 6; ++j) {
+          const auto* post = samples[j];
+          if (post->tick - cur->tick > 5) break;
+          if (post->life != 0 || post->observerMode != 0) break;
+          const double returnErr = std::fabs(static_cast<double>(AuditContextGuard::normalizeYawDelta(preYaw, post->yaw)));
+          const double backJump = std::fabs(static_cast<double>(AuditContextGuard::normalizeYawDelta(cur->yaw, post->yaw)));
+          if (returnErr <= 35.0 && backJump >= 120.0) {
+            backstabTicks.push_back(cur->tick);
+            if (dyaw > maxBackstabSnap) maxBackstabSnap = dyaw;
+            if (uid == 0) isHumanEntity(entity, cur->tick, uid);
+            break;
+          }
+        }
+      }
+
+      if (dyawPerTick >= 45.0) {
+        if (spinRun == 0) {
+          spinStartTick = prev->tick;
+          spinAccumDeg = 0.0;
+          spinMovingTicks = 0;
+        }
+        spinRun += dt;
+        spinAccumDeg += dyaw;
+        const double spd2 = static_cast<double>(cur->vx) * cur->vx + static_cast<double>(cur->vy) * cur->vy;
+        if (spd2 >= 1600.0) spinMovingTicks += dt;
+        if (spinRun >= 12 && spinAccumDeg >= 720.0 && spinMovingTicks >= 6
+            && cur->tick - lastSpinEmitTick > 200) {
+          if (uid == 0) isHumanEntity(entity, cur->tick, uid);
+          if (uid != 0) {
+            MotionAnomaly anom;
+            anom.kind = MotionAnomalyKind::Spinbot;
+            anom.startTick = spinStartTick;
+            anom.endTick = cur->tick;
+            anom.durationTicks = cur->tick - spinStartTick;
+            anom.entity = entity;
+            anom.userId = uid;
+            anom.metric = spinAccumDeg;
+            anom.peakAngularVel = dyawPerTick;
+            anom.confidence = spinAccumDeg >= 1080.0 ? 94 : 84;
+            anom.severity = AnomalySeverity::High;
+            anom.contextTag = fmtTag("[Spinbot/Anti-Aiméèº | Cathook/LMAOBOX/Amalgam | %dt %.0fdeg]",
+                spinRun, spinAccumDeg);
+            report.anomalies.push_back(std::move(anom));
+            lastSpinEmitTick = cur->tick;
+          }
+          spinRun = 0;
+          spinAccumDeg = 0.0;
+          spinMovingTicks = 0;
+        }
+      } else {
+        spinRun = 0;
+        spinAccumDeg = 0.0;
+        spinMovingTicks = 0;
+      }
+    }
+
+    if (backstabTicks.size() >= 2 && uid != 0) {
+      MotionAnomaly anom;
+      anom.kind = MotionAnomalyKind::AntiBackstab;
+      anom.startTick = backstabTicks.front();
+      anom.endTick = backstabTicks.back();
+      anom.durationTicks = anom.endTick - anom.startTick;
+      anom.entity = entity;
+      anom.userId = uid;
+      anom.metric = maxBackstabSnap;
+      anom.associatedKills = static_cast<std::uint32_t>(backstabTicks.size());
+      anom.confidence = backstabTicks.size() >= 4 ? 90 : 78;
+      anom.severity = AnomalySeverity::High;
+      anom.contextTag = fmtTag("[Anti-Backstabåèåº | LMAOBOX/Amalgam/Rijin | %zux max=%.0fdeg]",
+          backstabTicks.size(), maxBackstabSnap);
+      report.anomalies.push_back(std::move(anom));
+    }
+  }
+
   std::sort(report.anomalies.begin(), report.anomalies.end(),
       [](const MotionAnomaly& a, const MotionAnomaly& b) {
         if (a.startTick != b.startTick) return a.startTick < b.startTick;
@@ -1299,7 +1412,9 @@ void filterMotionReview(MotionDetectReport& report) {
         || kind == MotionAnomalyKind::BhopWarp
         || kind == MotionAnomalyKind::WallPreAim
         || kind == MotionAnomalyKind::CritHack
-        || kind == MotionAnomalyKind::FakeLag;
+        || kind == MotionAnomalyKind::FakeLag
+        || kind == MotionAnomalyKind::AntiBackstab
+        || kind == MotionAnomalyKind::Spinbot;
   };
 
   auto playerKeyOf = [](const MotionAnomaly& row) -> std::pair<std::uint32_t, std::int32_t> {

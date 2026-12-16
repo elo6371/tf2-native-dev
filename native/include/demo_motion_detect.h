@@ -69,7 +69,9 @@ enum class MotionAnomalyKind {
   BhopWarp = 8,
   WallPreAim = 9,
   CritHack = 10,
-  FakeLag = 11
+  FakeLag = 11,
+  AntiBackstab = 12,
+  Spinbot = 13
 };
 
 enum class AnomalySeverity {

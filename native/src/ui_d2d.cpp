@@ -554,6 +554,8 @@ std::wstring anomalyKindLabel(int kind) {
     case 9: return L"Wallhack 透视预瞄";
     case 10: return L"Crit-Hack 暴击操纵";
     case 11: return L"FakeLag 假卡回溯";
+    case 12: return L"Anti-Backstab 反背刺";
+    case 13: return L"Spinbot 陀螺反自瞄";
     default: return uiText(UiTextId::PanelClassUnknown);
   }
 }
@@ -571,7 +573,9 @@ UiPalette anomalyKindPalette(int kind) {
     case 5:
     case 6:
     case 10:
-    case 11: return UiPalette::Bad;
+    case 11:
+    case 12:
+    case 13: return UiPalette::Bad;
     default: return UiPalette::Muted;
   }
 }
