@@ -491,6 +491,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
             tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
         g_entityInterpLimits.enabled = true;
         g_entityInterpLimits.trace = entityInterpTrace;
+        g_entityInterpLimits.playerSpeedLimit = 3600.0;
         traceFmt("interp: index rows=%zu series=%zu interactiveClasses=%d stopped=%d stride=%d lastTick=%d",
                  demoNetworkSummary.entityTransformSamples.size(), g_entityInterpIndex.series.size(),
                  request.entityInterpInteractive ? 1 : 0,

@@ -22005,6 +22005,25 @@ bool outlineVertexExtent = false;
                   binding->anims.sequences.size(), labelAt, frameCountAt,
                   tf2::native::PlayerActionKind::AttackPrimary, usableActionAt,
                   &choice.attackPrimaryLabel);
+                if (!weaponPoseFamily.empty()) {
+                  const auto pickFamilyAction = [&](const std::string& wanted, std::string& selectedLabel) -> std::int32_t {
+                    const auto seq = tf2::native::chooseExactPlayerSequence(
+                      binding->anims.sequences.size(), labelAt, frameCountAt, wanted, nullptr);
+                    if (seq >= 0 && usableActionAt(static_cast<std::size_t>(seq))) {
+                      selectedLabel = labelAt(static_cast<std::size_t>(seq));
+                      return seq;
+                    }
+                    return -1;
+                  };
+                  std::string famAttackLabel;
+                  std::int32_t famAttack = pickFamilyAction("AttackStand_" + weaponPoseFamily, famAttackLabel);
+                  if (famAttack < 0) famAttack = pickFamilyAction(weaponPoseFamily + "_fire", famAttackLabel);
+                  if (famAttack < 0) famAttack = pickFamilyAction("Attack_Stand_" + weaponPoseFamily, famAttackLabel);
+                  if (famAttack >= 0) {
+                    choice.attackPrimary = famAttack;
+                    choice.attackPrimaryLabel = famAttackLabel;
+                  }
+                }
                 choice.reloadStart = tf2::native::choosePlayerActionSequence(
                   binding->anims.sequences.size(), labelAt, frameCountAt,
                   tf2::native::PlayerActionKind::ReloadStart, usableActionAt,
@@ -22066,6 +22085,25 @@ bool outlineVertexExtent = false;
                     binding->anims.sequences.size(), labelAt, frameCountAt,
                     tf2::native::PlayerActionKind::AttackPrimary, usableActionAt,
                     &choice.attackPrimaryCrouchedLabel, true);
+                  if (!weaponPoseFamily.empty()) {
+                    const auto pickFamilyCrouchAction = [&](const std::string& wanted, std::string& selectedLabel) -> std::int32_t {
+                      const auto seq = tf2::native::chooseExactPlayerSequence(
+                        binding->anims.sequences.size(), labelAt, frameCountAt, wanted, nullptr);
+                      if (seq >= 0 && usableActionAt(static_cast<std::size_t>(seq))) {
+                        selectedLabel = labelAt(static_cast<std::size_t>(seq));
+                        return seq;
+                      }
+                      return -1;
+                    };
+                    std::string famCrouchLabel;
+                    std::int32_t famCrouch = pickFamilyCrouchAction("AttackCrouch_" + weaponPoseFamily, famCrouchLabel);
+                    if (famCrouch < 0) famCrouch = pickFamilyCrouchAction(weaponPoseFamily + "_crouch_fire", famCrouchLabel);
+                    if (famCrouch < 0) famCrouch = pickFamilyCrouchAction("Attack_Crouch_" + weaponPoseFamily, famCrouchLabel);
+                    if (famCrouch >= 0) {
+                      choice.attackPrimaryCrouched = famCrouch;
+                      choice.attackPrimaryCrouchedLabel = famCrouchLabel;
+                    }
+                  }
                   choice.reloadStartCrouched = tf2::native::choosePlayerActionSequence(
                     binding->anims.sequences.size(), labelAt, frameCountAt,
                     tf2::native::PlayerActionKind::ReloadStart, usableActionAt,
@@ -23243,6 +23281,17 @@ bool outlineVertexExtent = false;
                           && (gestureWeaponClass == "CTFBat_Giftwrap"
                             || gestureWeaponClass == "CTFBat_Wood")) {
                         sequence = choice.scoutBallThrow;
+                      } else if (activity == tf2::native::GestureActivity::AttackSecondary
+                          && gestureWeaponClass == "CTFFlameThrower"
+                          && instance.modelPath == "models/player/pyro.mdl") {
+                        const char* abLabel = stance == tf2::native::GestureStance::Swim
+                          ? "SECONDARYAttackSwim_PRIMARY"
+                          : stanceCrouched ? "SECONDARYAttackCrouch_PRIMARY" : "SECONDARYAttackStand_PRIMARY";
+                        const auto& sequences = binding->anims.sequences;
+                        sequence = tf2::native::chooseExactPlayerSequence(sequences.size(),
+                          [&](std::size_t i) -> const std::string& { return sequences[i].label; },
+                          [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
+                          abLabel, nullptr);
                       } else if (activity == tf2::native::GestureActivity::Reload) {
                         sequence = stanceCrouched && choice.reloadStartCrouched >= 0
                           ? choice.reloadStartCrouched : choice.reloadStart;
