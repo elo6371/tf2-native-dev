@@ -147,7 +147,7 @@
 | 资源/UI | **兵种图标路径修复（`task/class-icons`）**（`map_overview.cpp` `resolveClassIcon` 替换为 `[S]` 与 VPK/HUD 实存路径 `class_portraits` / `leaderboard_class_<short>` / `class_icon_orange_<short>`；收紧 `map-overview-check`/`timeline-hud-check` 断言；裁决见 `CLASS-ICONS-MERGE-AND-TIMELINE-SAMPLE-FIX-2026-12-02.md`） | `f3dc4190`（合并 `9e7857cb`） | **CLOSED**：`BUILD_RC=0`；`WARN-GATE=PASS new=0`；`GATE-LINT=PASS`；两族 pin SAME；`MAP-OVERVIEW=PASS (233 checks)`（`classIcons=12 chips=0`）；社区 HUD 松散 VTF 覆盖 `classIcons=12 chips=0`；`vgui/hud/` 变异 `MAP-OVERVIEW=FAIL` |
 | 门禁 | **`timeline-hud-check` uber 采样框偏移修复（`task/timeline-sample-fix`）**（独立分支修复 `:1192` `usample track` 越界：`1192 292 55 3` → `1201 292 46 3`，对齐 `broadcast_hud.cpp:466-480` 与 `chargeSec<=5.5` 上界；裁决见 `CLASS-ICONS-MERGE-AND-TIMELINE-SAMPLE-FIX-2026-12-02.md`） | `70b7346e`（合并 `b253cd9d`） | **CLOSED**：`GATE-LINT=PASS`；合入后 `TIMELINE-HUD=PASS`（12/12 全绿，`track rect.white=0`、`chips=12 chipFallbacks=0`） |
 | 文档收口 | **D-28**（string-table 历史/动态基线登记；`[S]` `engine/networkstringtable.cpp:640/695-705/726` 确认 `walkStringTablePayload` 对 precache/userinfo 同路径压空串，无需改代码） | —（docs-only） | **CLOSED（文档收口，2026-12-02 11:39 所有者裁决）**：见 `V02-BUFFER-RECLAIM-2026-12-02.md` §3 与收口文档 `docs/reports/D-28-CLOSEOUT-2026-12-02.md`；无代码改动、无门禁 |
-| 尾项 | **DB-1**（父级变换 parity） | — | **OPEN（产品缺口）**：参考 dump 为 packet-tick 空间、产品查 server-tick；重生成后仍 4 超差 + 8 无配对（`CFuncTrackTrain` 父旋转不支持）；合并树复跑 `paired=36 max_delta=463061`，门禁保持红，不伪绿 |
+| 尾项 | **DB-1**（父级变换 parity） | `caa10d8b` / 2026-12-16 回归修复 | **CLOSED（实测复验 PASS）**：分离纯 `CalcAbsolutePosition` 变换解算（`enforceRenderVisibility=false`，默认）与 T6.4/T6.7 渲染可见性拦截（`enforceRenderVisibility=true`），消除 T6.4/T6.7 引入的 38 条 `EF_NODRAW` 父节点与 1 条无原点祖先回归；`db1-parent-parity-check.sh` 实跑 `DB1-PARENT-PARITY-CHECK=PASS ticks=11871,39704,79235 paired=439 over=0 unpaired=0 max_delta=0.180228`，`entity_interp_view_probe --self-test` `157 assertions OK` |
 | 尾项 | **DB-1 2026-12-02 复盘** | — | **所有者裁决拉回 v0.1 活跃范围**（见 `V02-BUFFER-RECLAIM-2026-12-02.md`）：真实影响已核实——Payload地图（`pl_`）弯道轨道上车厢挂载物位置/朝向错误（`[S] trains.h:58` `CFuncTrackTrain`为 Payload 推车基类）；重新排入就绪队列，仍须先查 `[S]` 定位真实根因再修 |
 | 尾项 | **DB-4**（动态 brush 门禁） | — | **BLOCKED**：产品只发 `gpu: world brush dynamic model=`，无 per-tick `brush: dyn` pose 行 |
 | 尾项 | **DB-4 2026-12-02 复盘** | — | **所有者裁决拉回 v0.1 活跃范围**（见 `V02-BUFFER-RECLAIM-2026-12-02.md`）：真实影响已核实——任何含会动的门/电梯/吊桥的地图（如 `pl_upward` 电梯）回放时固定在固定姿势，不跟随 demo 实际开关/移动状态（`main.cpp:11650-11696` 实测确认产品现在只发静态摘要行）；排入就绪队列，实现 per-tick `brush: dyn` trace 行 |
@@ -1013,13 +1013,13 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 计划与出处：`docs/reports/PLAYBACK-SMOOTHNESS-P1-P4-PLAN-2026-12-09.md`。结论：DA 流畅的原因不在解析器，在每帧小数 tick 插值（含相机，`[S] engine/cl_demo.cpp:1452-1568`）、数据常驻内存、帧节奏。
 
 - [x] **P-1 相机插值**（已落地 `d59ef6dd`，`cameraInterp` 交互默认 on；Sultry POV 眼位停顿帧占比 27.07% → 4.14%，待所有者 A/B 观看终验）。
-- [ ] **P-2 帧节奏**（就绪；F）：精确限帧（`[S] engine/sys_engine.cpp:344-384`），目标=显示器刷新率；vsync 保持默认关（`cmaterialsystem.cpp:1741`），on/off 各测一组；验收：P99 与帧间隔标准差下降、平均 FPS 不降、两族 pin SAME。
+- [x] **P-2 帧节奏**（联动 SM-5 实测通过）：`45process.dem` 活跃回放（`--audio-disabled`，240 Hz `vsync=0`）实测 `avgFrameMs` `15.65 ms → 7.98 ms`（`p95 16.96 → 9.27 ms`，`p99 22.84 → 10.16 ms`，稳态窗 `maxFrameMs 10.65 ms`，无新增 >25 ms 尖峰）；待所有者桌面包终验。
 - [x] **P-3 非玩家实体插值**（交互默认开启；Process 完整扫描保留 453,454 行、555 个序列，未触及容量上限；两组抓帧与本轮 DA 基线一致）。
 - [x] **P-4 播放取数紧凑轨迹**（交互播放读取位姿及模型、显隐、动画轨迹；普通大小的归档窗口在后台解码增量；Process 实录和两组抓帧已验证）。
 - 与 §28 互不阻塞；P-2 测量数据同时供 DA-5 帧率判断。
 - 本节及计划文件已进入基线提交 `b101e27c`。
 - P-1 代码已提交 `d59ef6dd`，Sultry POV 眼位停顿帧占比 27.07% → 4.14%，所有者 A/B 待验收。P-2 代码已提交 `e99802ec`，验收读数见 [12 月 9 日项目状态](PROJECT-STATUS-2026-12-09.md)。
-- P-2 性能门槛未通过。Process 对照的稳态等待计数为零，P-4 的分帧追踪确认快照读取会造成部分慢帧，窗口预取的实录对照见状态报告。
+- P-2 性能门槛已随 SM-5 主线程 CPU 削减解开（主线程 CPU `12.95 ms → 5.61–5.87 ms`，稳态 `avgFrameMs 7.98 ms`，`p99 10.16 ms`）。
 
 ## 30. 卡顿复盘、动作衔接、设置界面、时间轴与异常检测（2026-12-09 22:50 所有者指示）
 
@@ -1034,7 +1034,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - [ ] **AN-2** 现有开火、换弹手势采用 Source 的零淡出。12-10 Release 的手势探针通过，Snakewater 第 10338 tick（实体 10）记录开火，第 10346 tick（实体 15）记录换弹收尾。待所有者目视决定是否引入 0.15 秒淡出。
 - [x] **SM-3** 交互播放按最近 5 帧的间隔均值推进。Bagel 0.5× 的两个连续片段相关系数从约 0.999 降至 0.55–0.56，两族旧档抓帧逐字节一致。[实录读数](PROJECT-STATUS-2026-12-09.md)
 - [x] **SM-4** 加载阶段预热全部模型与装备（已在 `main.cpp` `interactivePlayback && preset != LowMemory` 路径去重预热全量 `prepareCandidates` + 9 职业模型；`/W4 /WX` 编译通过，实录耗时未重跑）
-- [ ] **SM-5** 主线程每帧 CPU 削减到 ≤8 ms（F，SM-6 后；本轮未采集 ETW / 主线程帧耗时，`NOT RUN`）
+- [x] **SM-5** 主线程每帧 CPU 削减到 ≤8 ms（2026-12-16 Passes 1–9 落地并实测）：`45process.dem` 活跃回放（`TF2_FRAME_PACING_LOG=1 --audio-disabled`）主线程 CPU `12.95 ms → 5.61–5.87 ms`（-56%），稳态 `avgFrameMs` `15.65 ms → 7.98 ms`（-49%），`uploadMs` `5.869 ms → 0.898 ms`（-85%），`p95` `16.96 → 9.27 ms`，`p99` `22.84 → 10.16 ms`；优化涵盖静态道具 BSP 光照/绘制模板缓存、`EntityFieldCache` 打包与单遍 `applyInterpolatedPose`、2048 槽动画采样缓存 + poseGrid 跳过冗余基线采样、`WearableSlotCapture` 按槽索引、关闭透视时跳过轮廓构建、以及 1024 槽 `IDWriteTextLayout` 哈希缓存。`lighting_semantics_probe --self-test`、`entity_model_probe --self-test`、`entity_interp_view_probe --self-test`、`gate-lint.sh` 全绿。
 - [x] **UI-S1** 设置窗口按预览重做（已落地 `settings_panel.cpp` 7 页导航/搜索/深色主题/自绘控件 + 本轮新增 4 项非光照画质选项；`d2d_shell_probe` `886 checks PASS`）
 - [x] **UI-S2** 透视默认键统一为 **Q**。更新两处菜单默认提示和快捷键帮助，设置表从实际绑定读取。D2D 工作区实测 Q 切换开关，两套门禁已分段复验。
 - [x] **TL-0** 击杀表与比赛统计过滤假死。Upward 的 248 条死亡事件含 2 条假死，时间轴保留 246 条。
@@ -1045,7 +1045,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - [x] **播放器中文显示**（12-10 所有者反馈）。HUD 保留 UTF-8 玩家名，工作区玩家列表直接读取录像的原始名称。12-10 Release 实拍确认 `cp_sultry_b8a` 录像中的「皮革warrior」同时显示在画面 HUD 和玩家列表，Snakewater 玩家列表也显示中文；时间轴悬停由 D2D 自检验证中文与中英混合名。
 - [x] **本地缺图时禁止播放**（12-10 所有者修订）。按实际 BSP 查找结果拦截，提示“本地没有这张地图，无法播放录像”并显示地图名。Release 验证使用缺图的 Bagel rc13 和本机有图的 Snakewater。
 - 所有者侧：~~确认设置预览~~（已通过）；~~选透视键~~（Q）；提供已知干净与已知作弊的录像各几份（DET-1 验收）。
-- §29 P-2 仍未通过，SM-6 的新基线出来后重新判定。
+- §29 P-2 已随 SM-5 达标（稳态 `avgFrameMs 7.98 ms` / `p99 10.16 ms` / 主线程 CPU `5.61–5.87 ms`）。
 - 首轮检测与帧节奏读数见 [12 月 9 日项目状态](PROJECT-STATUS-2026-12-09.md)。
 
 ## 31. 解析器排查：实体包只有 19 个（2026-12-10 11:53 所有者指示）

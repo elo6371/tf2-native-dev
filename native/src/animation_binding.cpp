@@ -578,6 +578,46 @@ struct GridPoseSample {
 // clips), and converting each cell with its own frame count keeps the phase
 // aligned. Returns false when the lookup or a needed cell is unusable; the
 // caller then keeps the single-cell sample it already has.
+struct AnimDescSampleCacheSlot {
+  const AnimationModel* model = nullptr;
+  std::size_t animCount = 0;
+  std::size_t boneCount = 0;
+  std::int32_t animation = -1;
+  std::int32_t tick = 0;
+  std::uint32_t rateBits = 0;
+  bool looping = false;
+  bool valid = false;
+  AnimationSample sample;
+};
+constexpr std::size_t kAnimDescCacheSize = 2048u;
+thread_local std::array<AnimDescSampleCacheSlot, kAnimDescCacheSize> g_animDescSampleCache;
+
+const AnimationSample& sampleAnimDescCached(const AnimationModel& model, std::int32_t animation,
+    bool looping, std::int32_t tick, float tickRate) {
+  std::uint32_t rateBits = 0;
+  std::memcpy(&rateBits, &tickRate, sizeof(rateBits));
+  std::size_t h = reinterpret_cast<std::uintptr_t>(&model) >> 4;
+  h ^= static_cast<std::size_t>(animation) * 2654435761u;
+  h ^= static_cast<std::size_t>(tick) * 40503u;
+  h ^= (looping ? 0x9e3779b9u : 0u);
+  auto& slot = g_animDescSampleCache[h & (kAnimDescCacheSize - 1u)];
+  if (slot.valid && slot.model == &model && slot.animCount == model.animations.size()
+      && slot.boneCount == model.bones.size() && slot.animation == animation
+      && slot.tick == tick && slot.rateBits == rateBits && slot.looping == looping) {
+    return slot.sample;
+  }
+  slot.model = &model;
+  slot.animCount = model.animations.size();
+  slot.boneCount = model.bones.size();
+  slot.animation = animation;
+  slot.tick = tick;
+  slot.rateBits = rateBits;
+  slot.looping = looping;
+  slot.sample = sampleAnimDesc(model, animation, looping, tick, tickRate);
+  slot.valid = true;
+  return slot.sample;
+}
+
 AnimationSample sampleInterpolatedPose(const AnimationModel& model, std::int32_t animation,
     double cursor, bool looping = false) {
   const auto& clip = model.animations[static_cast<std::size_t>(animation)];
@@ -587,9 +627,9 @@ AnimationSample sampleInterpolatedPose(const AnimationModel& model, std::int32_t
   const auto frame = static_cast<std::int32_t>(cursor);
   const auto fraction = static_cast<float>(cursor - frame);
   // One decoder tick per authored frame avoids quantizing through demo ticks.
-  auto pose = sampleAnimDesc(model, animation, looping, frame, clip.fps);
+  auto pose = sampleAnimDescCached(model, animation, looping, frame, clip.fps);
   if (pose.status != AnimationStatus::Ok || fraction <= 0.0f) return pose;
-  const auto next = sampleAnimDesc(model, animation, looping, frame + 1, clip.fps);
+  const auto& next = sampleAnimDescCached(model, animation, looping, frame + 1, clip.fps);
   if (next.status != AnimationStatus::Ok) return next;
   for (std::size_t bone = 0; bone < pose.localPosition.size(); ++bone) {
     for (std::size_t axis = 0; axis < 3; ++axis) {
@@ -630,7 +670,7 @@ bool samplePoseGrid(const AnimationBinding& binding, const AnimationSequence& se
     } else {
       std::int32_t cellTick = request.tick;
       if (!cycleToSampleTick(cellAnim, request, hasCycle, cycle, cellTick, reason)) return false;
-      cellSample = sampleAnimDesc(model, cell, sequence.looping, cellTick, request.tickRate);
+      cellSample = sampleAnimDescCached(model, cell, sequence.looping, cellTick, request.tickRate);
     }
     if (cellSample.status != AnimationStatus::Ok) {
       reason = "blend grid cell " + cellAnim.name + ": " + cellSample.reason;
@@ -1112,27 +1152,6 @@ static bool sampleAnimationBasePose(const AnimationBinding* binding,
     return refuse(AnimationInputStatus::SampleFailed, "tick or tick rate is not usable");
   }
 
-  const auto sample = request.interpolateBaseCycle && request.hasCycle && std::isfinite(request.cycle)
-    ? sampleInterpolatedPose(binding->anims, sequence.animDesc,
-        static_cast<double>(request.cycle) * anim.frameCount, sequence.looping)
-    : sampleAnimation(binding->anims, request.sequence, sampleTick, request.tickRate);
-  if (sample.status != AnimationStatus::Ok) {
-    return refuse(AnimationInputStatus::SampleFailed, sample.reason);
-  }
-  result.frame = sample.frame;
-  result.localFrame = sample.localFrame;
-  result.sectionFrames = sample.sectionFrames;
-
-  // T105-n17: when layers are requested the pose is their weighted mix, not the
-  // single sequence above. The single sample still ran: it is the fallback when
-  // every layer is unusable, and it is what the single-sequence callers
-  // (weapon attach, crouch/flinch layers) keep getting bit for bit.
-  pose.position = sample.localPosition;
-  pose.rotation = sample.localRotation;
-
-  // T105-n17 Step 2: a grid sequence is INDEXED by pose parameters, not played as
-  // its first cell. The single sample above stays the fallback: a grid whose axis
-  // this call has no input for keeps the legacy picture and says why.
   const bool poseGridMode = request.blendMode == AnimationBlendMode::PoseGrid;
   const auto applyGridReadings = [&result](const GridPoseSample& grid) {
     result.poseGridIndex = grid.coordinates.index;
@@ -1164,6 +1183,20 @@ static bool sampleAnimationBasePose(const AnimationBinding* binding,
     } else {
       result.poseGridReason = gridReason;
     }
+  }
+  if (!result.poseGridApplied) {
+    const auto sample = request.interpolateBaseCycle && request.hasCycle && std::isfinite(request.cycle)
+      ? sampleInterpolatedPose(binding->anims, sequence.animDesc,
+          static_cast<double>(request.cycle) * anim.frameCount, sequence.looping)
+      : sampleAnimDescCached(binding->anims, sequence.animDesc, sequence.looping, sampleTick, request.tickRate);
+    if (sample.status != AnimationStatus::Ok) {
+      return refuse(AnimationInputStatus::SampleFailed, sample.reason);
+    }
+    result.frame = sample.frame;
+    result.localFrame = sample.localFrame;
+    result.sectionFrames = sample.sectionFrames;
+    pose.position = sample.localPosition;
+    pose.rotation = sample.localRotation;
   }
   if (request.blendLayerCount > 0) {
     std::vector<LocalPose> poses;
@@ -1229,7 +1262,7 @@ static bool sampleAnimationBasePose(const AnimationBinding* binding,
           ++dropped;
           continue;
         }
-        layerSample = sampleAnimation(binding->anims, layer.sequence, layerTick, request.tickRate);
+        layerSample = sampleAnimDescCached(binding->anims, layerSequence.animDesc, layerSequence.looping, layerTick, request.tickRate);
         if (layerSample.status != AnimationStatus::Ok) { ++dropped; continue; }
         layerPose.position = layerSample.localPosition;
         layerPose.rotation = layerSample.localRotation;
@@ -1295,8 +1328,12 @@ static bool sampleAnimationBasePose(const AnimationBinding* binding,
         baseBlendOk = false;
       }
       if (!baseBlendOk) {
-        pose.position = sample.localPosition;
-        pose.rotation = sample.localRotation;
+        const auto fallbackSample = request.interpolateBaseCycle && request.hasCycle && std::isfinite(request.cycle)
+          ? sampleInterpolatedPose(binding->anims, sequence.animDesc,
+              static_cast<double>(request.cycle) * anim.frameCount, sequence.looping)
+          : sampleAnimDescCached(binding->anims, sequence.animDesc, sequence.looping, sampleTick, request.tickRate);
+        pose.position = fallbackSample.localPosition;
+        pose.rotation = fallbackSample.localRotation;
         result.blendLayers = 0;
         result.blendReason = "blend kept the single sample: " + result.blendReason;
       } else {
@@ -1457,7 +1494,7 @@ AnimationSampleResult buildAnimationSkinMatrices(const AnimationBinding* binding
       auto sample = action.interpolateCycle && std::isfinite(action.cycle)
         ? sampleInterpolatedPose(binding->anims, sequence.animDesc,
             static_cast<double>(action.cycle) * anim.frameCount, sequence.looping)
-        : sampleAnimation(binding->anims, action.sequence, actionTick, request.tickRate);
+        : sampleAnimDescCached(binding->anims, sequence.animDesc, sequence.looping, actionTick, request.tickRate);
       if (sample.status != AnimationStatus::Ok) {
         reason = std::move(sample.reason);
         return false;

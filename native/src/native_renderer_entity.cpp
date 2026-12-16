@@ -734,8 +734,8 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     }
   };
   std::unordered_map<BucketKey, std::size_t, BucketKeyHash> bucketOf;
-  buckets.reserve(8);
-  bucketOf.reserve(8);
+  buckets.reserve(128);
+  bucketOf.reserve(256);
   // T105/task-37 Half B: the frame's de-duplicated leaf cube table. Distinct
   // cubes only -- a row of props in one room resolves to one leaf and must cost
   // one slot, not one slot per prop. Filled while the instances are walked and
@@ -766,7 +766,7 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
   // colour in this frame is ever a coincidence of a player's palette).
   const bool propIdPass = worldPropIdPass_;
   for (std::size_t i = 0; i < instances.size(); ++i) {
-    auto instance = instances[i];
+    const auto& instance = instances[i];
     if (propIdPass && !instance.mapStaticProp) continue;
     const auto reject = [&](std::size_t& entityCounter) {
       if (instance.mapStaticProp) ++mapStaticPropInstanceRejected_;
@@ -894,89 +894,146 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     // absences it was is counted separately below.
     float ambientSlotValue = kLeafAmbientNoSlot;
     int ambientSlotIndex = -1;
-    instance.modelWorldLightBase = modelWorldLights_.size();
-    instance.modelWorldLightCount = 0;
+    std::size_t instModelWorldLightBase = modelWorldLights_.size();
+    std::size_t instModelWorldLightCount = 0;
+    float instLeafCubeColor[kLeafAmbientFaces][3]{};
+    if (instance.hasLeafCube) {
+      std::memcpy(instLeafCubeColor, instance.leafCubeColor, sizeof(instLeafCubeColor));
+    }
     if (settings_.daModelLighting && settings_.modelWorldLights && worldLights_.bspModelWorldLights) {
       const float scale = std::isfinite(worldHorizontalScale_) && worldHorizontalScale_ > 0.0f
         ? worldHorizontalScale_ : 1.0f;
-      const float point[3] = {instance.leafCubePoint[0], instance.leafCubePoint[1], instance.leafCubePoint[2]};
-      std::array<std::pair<float, std::size_t>, 4> selected{};
-      std::size_t selectedCount = 0;
-      auto& candidates = entityScratchLightCandidates_;
-      candidates.clear();
-      if (candidates.capacity() < worldLights_.modelLights.size()) {
-        candidates.reserve(worldLights_.modelLights.size());
+      if (!staticModelLightCacheWorldValid_
+          || staticModelLightCacheWorld_[0] != worldCenterX_
+          || staticModelLightCacheWorld_[1] != worldCenterY_
+          || staticModelLightCacheWorld_[2] != worldMinZ_
+          || staticModelLightCacheWorld_[3] != scale) {
+        staticModelLightCache_.clear();
+        staticModelLightCacheWorld_[0] = worldCenterX_;
+        staticModelLightCacheWorld_[1] = worldCenterY_;
+        staticModelLightCacheWorld_[2] = worldMinZ_;
+        staticModelLightCacheWorld_[3] = scale;
+        staticModelLightCacheWorldValid_ = true;
       }
-      for (std::size_t index = 0; index < worldLights_.modelLights.size(); ++index) {
-        const auto& light = worldLights_.modelLights[index];
-        if (light.bspType < 0 || light.bspType == 3 || light.bspType == 5) continue;
-        const float dx = light.position[0] - point[0];
-        const float dy = light.position[1] - point[1];
-        const float dz = light.position[2] - point[2];
-        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-        float falloff = bspWorldLightFalloff(light.bspType, distance, light.bspRadiusCutoff, light.bspAttenuation);
-        if ((light.bspType == 0 || light.bspType == 2) && distance > 1e-6f) {
-          float directionLength = std::sqrt(light.direction[0] * light.direction[0]
+      const float point[3] = {instance.leafCubePoint[0], instance.leafCubePoint[1], instance.leafCubePoint[2]};
+      StaticModelLightCacheKey cacheKey{};
+      bool cacheHit = false;
+      if (instance.mapStaticProp) {
+        std::memcpy(&cacheKey.xBits, &point[0], sizeof(std::uint32_t));
+        std::memcpy(&cacheKey.yBits, &point[1], sizeof(std::uint32_t));
+        std::memcpy(&cacheKey.zBits, &point[2], sizeof(std::uint32_t));
+        cacheKey.hasLeafCube = instance.hasLeafCube;
+        const auto cachedIt = staticModelLightCache_.find(cacheKey);
+        if (cachedIt != staticModelLightCache_.end()) {
+          const auto& entry = cachedIt->second;
+          instModelWorldLightBase = modelWorldLights_.size();
+          instModelWorldLightCount = entry.lightCount;
+          for (std::size_t slot = 0; slot < entry.lightCount; ++slot) {
+            modelWorldLights_.push_back(entry.lights[slot]);
+          }
+          if (instance.hasLeafCube) {
+            for (int face = 0; face < kLeafAmbientFaces; ++face) {
+              for (int channel = 0; channel < 3; ++channel) {
+                instLeafCubeColor[face][channel] += entry.extraCubeColor[face][channel];
+              }
+            }
+          }
+          cacheHit = true;
+        }
+      }
+      if (!cacheHit) {
+        std::size_t selectedCount = 0;
+        auto& candidates = entityScratchLightCandidates_;
+        candidates.clear();
+        if (candidates.capacity() < worldLights_.modelLights.size()) {
+          candidates.reserve(worldLights_.modelLights.size());
+        }
+        for (std::size_t index = 0; index < worldLights_.modelLights.size(); ++index) {
+          const auto& light = worldLights_.modelLights[index];
+          if (light.bspType < 0 || light.bspType == 3 || light.bspType == 5) continue;
+          const float dx = light.position[0] - point[0];
+          const float dy = light.position[1] - point[1];
+          const float dz = light.position[2] - point[2];
+          const float distSq = dx * dx + dy * dy + dz * dz;
+          if (light.bspRadiusCutoff > 0.0f && distSq > light.bspRadiusCutoff * light.bspRadiusCutoff) continue;
+          const float distance = std::sqrt(distSq);
+          float falloff = bspWorldLightFalloff(light.bspType, distance, light.bspRadiusCutoff, light.bspAttenuation);
+          if ((light.bspType == 0 || light.bspType == 2) && distance > 1e-6f) {
+            const float directionLength = std::sqrt(light.direction[0] * light.direction[0]
+              + light.direction[1] * light.direction[1] + light.direction[2] * light.direction[2]);
+            if (directionLength > 1e-6f) {
+              const float cosine = -(dx * light.direction[0] + dy * light.direction[1]
+                + dz * light.direction[2]) / (distance * directionLength);
+              if (light.bspType == 0) falloff *= std::max(cosine, 0.0f);
+              else if (cosine <= light.coneCosOuter) falloff = 0.0f;
+              else if (cosine < light.coneCosInner && light.coneCosInner > light.coneCosOuter) {
+                const float t = (cosine - light.coneCosOuter)
+                  / std::max(light.coneCosInner - light.coneCosOuter, 1e-5f);
+                falloff *= std::pow(std::clamp(t, 0.0f, 1.0f), std::max(light.exponent, 1.0f));
+              }
+            }
+          }
+          const float peak = std::max({light.bspIntensity[0], light.bspIntensity[1], light.bspIntensity[2]});
+          if (!(falloff > 0.0f) || peak * falloff < 0.0002f) continue;
+          const float illum = falloff * (light.bspIntensity[0] * 0.299f
+            + light.bspIntensity[1] * 0.587f + light.bspIntensity[2] * 0.114f);
+          candidates.emplace_back(illum, index);
+        }
+        std::stable_sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+          return a.first > b.first;
+        });
+        selectedCount = std::min(std::size_t{4}, candidates.size());
+        StaticModelLightCacheEntry entry{};
+        entry.lightCount = selectedCount;
+        instModelWorldLightCount = selectedCount;
+        for (std::size_t slot = 0; slot < selectedCount; ++slot) {
+          const auto& light = worldLights_.modelLights[candidates[slot].second];
+          float direction[3] = {0.0f, 0.0f, -1.0f};
+          const float directionLength = std::sqrt(light.direction[0] * light.direction[0]
             + light.direction[1] * light.direction[1] + light.direction[2] * light.direction[2]);
-          if (directionLength > 1e-6f) {
-            const float cosine = -(dx * light.direction[0] + dy * light.direction[1]
-              + dz * light.direction[2]) / (distance * directionLength);
-            if (light.bspType == 0) falloff *= std::max(cosine, 0.0f);
-            else if (cosine <= light.coneCosOuter) falloff = 0.0f;
-            else if (cosine < light.coneCosInner && light.coneCosInner > light.coneCosOuter) {
-              const float t = (cosine - light.coneCosOuter)
-                / std::max(light.coneCosInner - light.coneCosOuter, 1e-5f);
-              falloff *= std::pow(std::clamp(t, 0.0f, 1.0f), std::max(light.exponent, 1.0f));
+          if (directionLength > 1e-6f) for (int axis = 0; axis < 3; ++axis) direction[axis] = light.direction[axis] / directionLength;
+          float rgb[3] = {light.bspIntensity[0], light.bspIntensity[1], light.bspIntensity[2]};
+          if (!(rgb[0] > 0.0f || rgb[1] > 0.0f || rgb[2] > 0.0f))
+            for (int channel = 0; channel < 3; ++channel) rgb[channel] = light.color[channel] * light.intensity;
+          const float bx = (light.position[0] - worldCenterX_) * scale;
+          const float by = (light.position[1] - worldCenterY_) * scale;
+          const float bz = (light.position[2] - worldMinZ_) * scale + 0.1f;
+          entry.lights[slot] = {
+            DirectX::XMFLOAT4(bx, by, bz, static_cast<float>(light.bspType)),
+            DirectX::XMFLOAT4(direction[0], direction[1], direction[2], light.bspRadiusCutoff),
+            DirectX::XMFLOAT4(rgb[0], rgb[1], rgb[2], light.coneCosInner),
+            DirectX::XMFLOAT4(light.bspAttenuation[0], light.bspAttenuation[1], light.bspAttenuation[2], light.coneCosOuter),
+            DirectX::XMFLOAT4(std::max(light.exponent, 1.0f), 1.0f / scale, 0.0f, 0.0f)};
+          modelWorldLights_.push_back(entry.lights[slot]);
+        }
+        instModelWorldLightBase = modelWorldLights_.size() - selectedCount;
+        if (instance.hasLeafCube) {
+          float faceAccum[6][3]{};
+          for (std::size_t candidateIndex = selectedCount; candidateIndex < candidates.size(); ++candidateIndex) {
+            const auto& light = worldLights_.modelLights[candidates[candidateIndex].second];
+            const float dx = light.position[0] - point[0], dy = light.position[1] - point[1], dz = light.position[2] - point[2];
+            const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (!(distance > 0.0f)) continue;
+            const float falloff = bspWorldLightFalloff(light.bspType, distance, light.bspRadiusCutoff, light.bspAttenuation);
+            const float invDist = 1.0f / distance;
+            const float components[3] = {dx * invDist, dy * invDist, dz * invDist};
+            for (int face = 0; face < kLeafAmbientFaces; ++face) {
+              const float cosine = std::max(0.0f, components[face / 2] * (face % 2 ? -1.0f : 1.0f));
+              const float weight = falloff * cosine * cosine;
+              if (!(weight > 0.0f)) continue;
+              for (int channel = 0; channel < 3; ++channel) faceAccum[face][channel] += light.bspIntensity[channel] * weight;
+            }
+          }
+          for (int face = 0; face < kLeafAmbientFaces; ++face) {
+            for (int channel = 0; channel < 3; ++channel) {
+              const float delta = faceAccum[face][channel] / 255.0f;
+              entry.extraCubeColor[face][channel] = delta;
+              instLeafCubeColor[face][channel] += delta;
             }
           }
         }
-        const float peak = std::max({light.bspIntensity[0], light.bspIntensity[1], light.bspIntensity[2]});
-        if (!(falloff > 0.0f) || peak * falloff < 0.0002f) continue;
-        const float illum = falloff * (light.bspIntensity[0] * 0.299f
-          + light.bspIntensity[1] * 0.587f + light.bspIntensity[2] * 0.114f);
-        candidates.emplace_back(illum, index);
-      }
-      std::stable_sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
-        return a.first > b.first;
-      });
-      selectedCount = std::min(selected.size(), candidates.size());
-      instance.modelWorldLightCount = selectedCount;
-      for (std::size_t slot = 0; slot < selectedCount; ++slot) {
-        const auto& light = worldLights_.modelLights[candidates[slot].second];
-        float direction[3] = {0.0f, 0.0f, -1.0f};
-        const float directionLength = std::sqrt(light.direction[0] * light.direction[0]
-          + light.direction[1] * light.direction[1] + light.direction[2] * light.direction[2]);
-        if (directionLength > 1e-6f) for (int axis = 0; axis < 3; ++axis) direction[axis] = light.direction[axis] / directionLength;
-        float rgb[3] = {light.bspIntensity[0], light.bspIntensity[1], light.bspIntensity[2]};
-        if (!(rgb[0] > 0.0f || rgb[1] > 0.0f || rgb[2] > 0.0f))
-          for (int channel = 0; channel < 3; ++channel) rgb[channel] = light.color[channel] * light.intensity;
-        const float bx = (light.position[0] - worldCenterX_) * scale;
-        const float by = (light.position[1] - worldCenterY_) * scale;
-        const float bz = (light.position[2] - worldMinZ_) * scale + 0.1f;
-        modelWorldLights_.push_back({
-          DirectX::XMFLOAT4(bx, by, bz, static_cast<float>(light.bspType)),
-          DirectX::XMFLOAT4(direction[0], direction[1], direction[2], light.bspRadiusCutoff),
-          DirectX::XMFLOAT4(rgb[0], rgb[1], rgb[2], light.coneCosInner),
-          DirectX::XMFLOAT4(light.bspAttenuation[0], light.bspAttenuation[1], light.bspAttenuation[2], light.coneCosOuter),
-          DirectX::XMFLOAT4(std::max(light.exponent, 1.0f), 1.0f / scale, 0.0f, 0.0f)});
-      }
-      instance.modelWorldLightBase = modelWorldLights_.size() - selectedCount;
-      if (instance.hasLeafCube) {
-        for (int face = 0; face < kLeafAmbientFaces; ++face) {
-          float value[3] = {};
-          for (std::size_t candidateIndex = selectedCount; candidateIndex < candidates.size(); ++candidateIndex) {
-            const auto& candidate = candidates[candidateIndex];
-            const auto& light = worldLights_.modelLights[candidate.second];
-            const float dx = light.position[0] - point[0], dy = light.position[1] - point[1], dz = light.position[2] - point[2];
-            const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-            const float falloff = bspWorldLightFalloff(light.bspType, distance, light.bspRadiusCutoff, light.bspAttenuation);
-            const float components[] = {dx, dy, dz};
-            const float cosine = distance > 0 ? std::max(0.0f,
-              components[face / 2] * (face % 2 ? -1.0f : 1.0f) / distance) : 0.0f;
-            const float weight = cosine * cosine;
-            for (int channel = 0; channel < 3; ++channel) value[channel] += light.bspIntensity[channel] * falloff * weight;
-          }
-          for (int channel = 0; channel < 3; ++channel) instance.leafCubeColor[face][channel] += value[channel] / 255.0f;
+        if (instance.mapStaticProp && staticModelLightCache_.size() < 8192u) {
+          staticModelLightCache_.emplace(cacheKey, entry);
         }
       }
     }
@@ -986,7 +1043,7 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
         for (int direction = 0; direction < kLeafAmbientFaces; ++direction) {
           for (int channel = 0; channel < 3; ++channel) {
             const float scale = settings_.daModelLighting ? 255.0f : kLeafAmbientScale;
-            face.rgb[direction][channel] = instance.leafCubeColor[direction][channel] * scale;
+            face.rgb[direction][channel] = instLeafCubeColor[direction][channel] * scale;
           }
         }
         ambientSlotIndex = static_cast<int>(leafAmbientSlotFor(leafCubes, face, &leafDedupe));
@@ -1020,8 +1077,8 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
       ambientSlotValue = 65536.0f + (ambientSlotIndex < 0 ? 65535.0f : ambientSlotValue);
     }
     gpu.normal[0][3] = ambientSlotValue;
-    gpu.normal[1][3] = static_cast<float>(instance.modelWorldLightBase);
-    gpu.normal[2][3] = static_cast<float>(instance.modelWorldLightCount);
+    gpu.normal[1][3] = static_cast<float>(instModelWorldLightBase);
+    gpu.normal[2][3] = static_cast<float>(instModelWorldLightCount);
     // T105: the read-only half of the world-space normal claim. These are the
     // exact rows that reach the GPU above, printed for the instances that are
     // actually drawn, so "the entity vertex shader rotates a model normal by
@@ -1083,12 +1140,12 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
           instance.leafCubePoint[0], instance.leafCubePoint[1], instance.leafCubePoint[2],
           instance.leafCubeIndex, ambientSlotIndex,
           leafCubeAbsenceName(instance.leafCubeAbsence),
-          instance.leafCubeColor[0][0], instance.leafCubeColor[0][1], instance.leafCubeColor[0][2],
-          instance.leafCubeColor[1][0], instance.leafCubeColor[1][1], instance.leafCubeColor[1][2],
-          instance.leafCubeColor[2][0], instance.leafCubeColor[2][1], instance.leafCubeColor[2][2],
-          instance.leafCubeColor[3][0], instance.leafCubeColor[3][1], instance.leafCubeColor[3][2],
-          instance.leafCubeColor[4][0], instance.leafCubeColor[4][1], instance.leafCubeColor[4][2],
-          instance.leafCubeColor[5][0], instance.leafCubeColor[5][1], instance.leafCubeColor[5][2]);
+          instLeafCubeColor[0][0], instLeafCubeColor[0][1], instLeafCubeColor[0][2],
+          instLeafCubeColor[1][0], instLeafCubeColor[1][1], instLeafCubeColor[1][2],
+          instLeafCubeColor[2][0], instLeafCubeColor[2][1], instLeafCubeColor[2][2],
+          instLeafCubeColor[3][0], instLeafCubeColor[3][1], instLeafCubeColor[3][2],
+          instLeafCubeColor[4][0], instLeafCubeColor[4][1], instLeafCubeColor[4][2],
+          instLeafCubeColor[5][0], instLeafCubeColor[5][1], instLeafCubeColor[5][2]);
         std::printf("%s", leafLine);
         std::printf("\n");
         ++leafAmbientTracePrinted_;

@@ -130,6 +130,16 @@ struct EntityPackedFields {
   std::int64_t spectateLifeState = 0;
   bool hasSpectateTeam = false;
   std::int64_t spectateTeam = 0;
+
+  // SM-5: cached ranked slots for buildInstances / weapon lookup
+  bool hasEffects = false;
+  std::int64_t effects = 0;
+  bool hasRenderMode = false;
+  std::int64_t renderMode = 0;
+  bool hasMoveParent = false;
+  std::int64_t moveParent = 0;
+  bool hasActiveWeapon = false;
+  std::int64_t activeWeapon = 0;
 };
 
 class EntityFieldCache final {
@@ -571,7 +581,10 @@ std::uint32_t hashEntityModelInstanceRows(const EntityModelInstanceRows& rows);
 // attachments and absent/cyclic parents are refused rather than drawn at a
 // compiled map origin. The matrix is unscaled, in Source map units.
 bool resolveEntityWorldMatrix(const std::vector<EntityState>& statesByIndex,
-  std::size_t entityIndex, std::array<float, 12>& matrix, std::string& error);
+                              std::size_t entityIndex,
+                              std::array<float, 12>& matrix,
+                              std::string& error,
+                              bool enforceRenderVisibility = false);
 
 // T3.2: Engineer building construction unfold (m_bBuilding / m_flPercentageConstructed)
 // and level 1/2/3 upgrade sequence transition interpolation reset.

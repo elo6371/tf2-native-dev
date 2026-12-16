@@ -743,7 +743,7 @@ void testMoveParentWorldMatrix() {
     effects.type = tf2::native::SendPropType::Int;
     effects.intValue = 0x20;  // EF_NODRAW (const.h) -- [S]
   }
-  const bool hiddenOk = tf2::native::resolveEntityWorldMatrix(states, 2u, matrix, err);
+  const bool hiddenOk = tf2::native::resolveEntityWorldMatrix(states, 2u, matrix, err, true);
   check(!hiddenOk && err == "map model parent is hidden by EF_NODRAW",
         "T6.4: parent with EF_NODRAW fails closed");
   states[1].properties.erase("m_fEffects");
@@ -757,7 +757,7 @@ void testMoveParentWorldMatrix() {
 
   // T6.7: parent with neither origin nor angles must fail closed so child props do not pile up at (0,0,0).
   states[1].properties.erase("m_angRotation");
-  const bool uninitParentOk = tf2::native::resolveEntityWorldMatrix(states, 2u, matrix, err);
+  const bool uninitParentOk = tf2::native::resolveEntityWorldMatrix(states, 2u, matrix, err, true);
   check(!uninitParentOk && err == "map model parent has no finite live transform",
         "T6.7: parent with neither origin nor angles fails closed");
 }

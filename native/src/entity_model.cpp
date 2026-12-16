@@ -80,14 +80,17 @@ bool preferCandidate(const std::string& name, std::int32_t lastWriteTick,
 
 const EntityPropertyValue* findProperty(const EntityState& state, const char* suffix,
                                         std::string* bestNameOut) {
-  // EntityState::properties is an unordered_map, so "first match wins" is not a
-  // rule -- it is whichever bucket the hash landed in. Rank the candidates
-  // instead, so the same state always yields the same property. This matters for
-  // every suffix a player carries twice (m_vecOrigin, m_angEyeAngles[i], ...).
+  const std::size_t length = std::strlen(suffix);
+  const char lastChar = length > 0 ? suffix[length - 1] : '\0';
+  g_resolverStats.propertyComparisons += state.properties.size();
   const EntityPropertyValue* best = nullptr;
   const std::string* bestName = nullptr;
   for (const auto& [name, value] : state.properties) {
-    if (!suffixMatch(name, suffix)) continue;
+    const std::size_t nsz = name.size();
+    if (nsz < length) continue;
+    if (length > 0 && name[nsz - 1] != lastChar) continue;
+    if (nsz > length && name[nsz - length - 1] != '.') continue;
+    if (length > 0 && std::memcmp(name.data() + (nsz - length), suffix, length) != 0) continue;
     if (!best || preferCandidate(name, value.lastWriteTick, *bestName, best->lastWriteTick)) {
       best = &value;
       bestName = &name;
@@ -106,17 +109,23 @@ const EntityPropertyValue* findProperty(const EntityState& state, const char* su
 // to write exactly the slot extractTransform reads.
 const EntityPropertyValue* findVectorProperty(const EntityState& state, const char* base,
                                               std::string* bestNameOut) {
+  const std::size_t length = std::strlen(base);
+  const char lastChar = length > 0 ? base[length - 1] : '\0';
   const EntityPropertyValue* best = nullptr;
-  std::string bestName;
+  const std::string* bestName = nullptr;
   for (const auto& [name, value] : state.properties) {
-    if (!suffixMatch(name, base)) continue;
     if (value.type != SendPropType::Vector && value.type != SendPropType::VectorXY) continue;
-    if (!best || preferCandidate(name, value.lastWriteTick, bestName, best->lastWriteTick)) {
+    const std::size_t nsz = name.size();
+    if (nsz < length) continue;
+    if (length > 0 && name[nsz - 1] != lastChar) continue;
+    if (nsz > length && name[nsz - length - 1] != '.') continue;
+    if (length > 0 && std::memcmp(name.data() + (nsz - length), base, length) != 0) continue;
+    if (!best || preferCandidate(name, value.lastWriteTick, *bestName, best->lastWriteTick)) {
       best = &value;
-      bestName = name;
+      bestName = &name;
     }
   }
-  if (best != nullptr && bestNameOut != nullptr) *bestNameOut = bestName;
+  if (bestName != nullptr && bestNameOut != nullptr) *bestNameOut = *bestName;
   return best;
 }
 
@@ -285,18 +294,24 @@ const ResolverStats& lastResolverStats() { return g_resolverStats; }
 void resetResolverStats() { g_resolverStats = ResolverStats{}; }
 
 std::vector<PropertyCandidate> rankPropertyCandidates(const EntityState& state, const char* suffix) {
-  // Same matcher and same ranking the selection rule uses, so what a diagnostic
-  // prints is what the rule would do -- not a second opinion that can drift from
-  // it. `properties` is an unordered_map, so the order has to be imposed here.
+  const std::size_t length = std::strlen(suffix);
+  const char lastChar = length > 0 ? suffix[length - 1] : '\0';
+  g_resolverStats.propertyComparisons += state.properties.size();
   std::vector<PropertyCandidate> candidates;
   for (const auto& [name, value] : state.properties) {
-    if (!suffixMatch(name, suffix)) continue;
+    const std::size_t nsz = name.size();
+    if (nsz < length) continue;
+    if (length > 0 && name[nsz - 1] != lastChar) continue;
+    if (nsz > length && name[nsz - length - 1] != '.') continue;
+    if (length > 0 && std::memcmp(name.data() + (nsz - length), suffix, length) != 0) continue;
     candidates.push_back(PropertyCandidate{name, value.lastWriteTick});
   }
-  std::sort(candidates.begin(), candidates.end(),
-            [](const PropertyCandidate& left, const PropertyCandidate& right) {
-              return preferCandidate(left.name, left.lastWriteTick, right.name, right.lastWriteTick);
-            });
+  if (candidates.size() > 1u) {
+    std::sort(candidates.begin(), candidates.end(),
+              [](const PropertyCandidate& left, const PropertyCandidate& right) {
+                return preferCandidate(left.name, left.lastWriteTick, right.name, right.lastWriteTick);
+              });
+  }
   return candidates;
 }
 
@@ -353,6 +368,7 @@ EntityPackedFields EntityFieldCache::pack(const EntityState& state,
   Ranked originVector, originZ, eyeAngles, eyePitch, eyeYaw, rotation, team, skin, playerClass;
   Ranked rotationAxes[3];
   Ranked viewOffsetZ;
+  Ranked effects, renderMode, oldMoveParent, moveParent, activeWeapon;
 
   const auto asInt32 = [](const EntityPropertyValue& value) {
     return value.type == SendPropType::Float
@@ -380,6 +396,8 @@ EntityPackedFields EntityFieldCache::pack(const EntityState& state,
           rotation.consider(name, value);
         } else if (suffixEndsWith(name, "m_nSkin", 7)) {
           skin.consider(name, value);
+        } else if (suffixEndsWith(name, "m_hActiveWeapon", 15)) {
+          activeWeapon.consider(name, value);
         }
         break;
       case ']':
@@ -408,6 +426,8 @@ EntityPackedFields EntityFieldCache::pack(const EntityState& state,
         } else if (suffixEndsWith(name, "m_fFlags", 8)) {
           out.hasFlags = true;
           out.flags = asInt32(value);
+        } else if (suffixEndsWith(name, "m_fEffects", 10)) {
+          effects.consider(name, value);
         }
         break;
       case 'e':
@@ -430,6 +450,15 @@ EntityPackedFields EntityFieldCache::pack(const EntityState& state,
         } else if (suffixEndsWith(name, "m_flPlaybackRate", 16)) {
           out.hasPlaybackRate = true;
           out.playbackRate = asFloat(value);
+        } else if (suffixEndsWith(name, "m_nRenderMode", 13)) {
+          renderMode.consider(name, value);
+        }
+        break;
+      case 't':
+        if (suffixEndsWith(name, "moveparent", 10)) {
+          oldMoveParent.consider(name, value);
+        } else if (suffixEndsWith(name, "m_hMoveParent", 13)) {
+          moveParent.consider(name, value);
         }
         break;
       case 'm':
@@ -510,6 +539,25 @@ EntityPackedFields EntityFieldCache::pack(const EntityState& state,
   if (playerClass.value != nullptr) {
     out.hasClass = true;
     out.playerClass = packedProperty(*playerClass.value);
+  }
+  if (effects.value != nullptr) {
+    out.hasEffects = true;
+    out.effects = asInt64(*effects.value);
+  }
+  if (renderMode.value != nullptr) {
+    out.hasRenderMode = true;
+    out.renderMode = asInt64(*renderMode.value);
+  }
+  if (oldMoveParent.value != nullptr) {
+    out.hasMoveParent = true;
+    out.moveParent = asInt64(*oldMoveParent.value);
+  } else if (moveParent.value != nullptr) {
+    out.hasMoveParent = true;
+    out.moveParent = asInt64(*moveParent.value);
+  }
+  if (activeWeapon.value != nullptr) {
+    out.hasActiveWeapon = true;
+    out.activeWeapon = asInt64(*activeWeapon.value);
   }
   return out;
 }
@@ -626,82 +674,134 @@ ModelInstanceTransform EntityModelResolver::extractTransform(const EntityState& 
 void applyInterpolatedPose(EntityState& state, const float origin[3], bool hasOrigin,
                            const float angles[3], bool hasAngles,
                            std::vector<EntityPoseEdit>* edits) {
+  const bool wantOrigin = hasOrigin && origin != nullptr;
+  const bool wantAngles = hasAngles && angles != nullptr;
+  if (!wantOrigin && !wantAngles) return;
+
   const auto save = [edits](EntityPropertyValue& slot) {
     if (edits) edits->push_back({&slot, slot.intValue, slot.x, slot.y, slot.z});
   };
-  const auto writeScalar = [&](const std::string& name, SendPropType type, float value) {
-    auto& slot = state.properties.find(name)->second;
+  const auto writeScalarSlot = [&](EntityPropertyValue& slot, float value) {
     save(slot);
-    if (type == SendPropType::Int) {
+    if (slot.type == SendPropType::Int) {
       slot.intValue = static_cast<std::int64_t>(std::lround(value));
     } else {
       slot.x = value;
     }
   };
-  const auto writeVector = [&](const std::string& name, SendPropType type,
-                               const float values[3]) {
-    auto& slot = state.properties.find(name)->second;
+  const auto writeVectorSlot = [&](EntityPropertyValue& slot, const float values[3]) {
     save(slot);
     slot.x = values[0];
     slot.y = values[1];
-    if (type == SendPropType::Vector) slot.z = values[2];
+    if (slot.type == SendPropType::Vector) slot.z = values[2];
   };
 
-  if (hasOrigin && origin != nullptr) {
-    std::string originName;
-    const EntityPropertyValue* originSlot =
-        findVectorProperty(state, "m_vecOrigin", &originName);
-    if (originSlot != nullptr) {
-      const SendPropType originType = originSlot->type;
-      writeVector(originName, originType, origin);
-      if (originType != SendPropType::Vector) {
-        std::string zName;
-        const EntityPropertyValue* zSlot =
-            findProperty(state, "m_vecOrigin[2]", &zName);
-        if (zSlot != nullptr) writeScalar(zName, zSlot->type, origin[2]);
+  struct Cand {
+    EntityPropertyValue* slot = nullptr;
+    const std::string* name = nullptr;
+    void consider(const std::string& propName, EntityPropertyValue& propVal) {
+      if (!slot || preferCandidate(propName, propVal.lastWriteTick, *name, slot->lastWriteTick)) {
+        slot = &propVal;
+        name = &propName;
       }
+    }
+  };
+
+  const auto matchSuffixLit = [](const std::string& name, const char* lit, std::size_t len) -> bool {
+    const std::size_t nsz = name.size();
+    if (nsz < len) return false;
+    if (nsz > len && name[nsz - len - 1] != '.') return false;
+    return std::memcmp(name.data() + (nsz - len), lit, len) == 0;
+  };
+
+  Cand originVec;
+  Cand originZ;
+  Cand eyeVec;
+  Cand eyePitch;
+  Cand eyeYaw;
+  Cand rotVec;
+  Cand rotAxis[3];
+
+  for (auto& [name, value] : state.properties) {
+    if (name.empty()) continue;
+    switch (name.back()) {
+      case 'n':
+        if (wantOrigin
+            && (value.type == SendPropType::Vector || value.type == SendPropType::VectorXY)
+            && matchSuffixLit(name, "m_vecOrigin", 11)) {
+          originVec.consider(name, value);
+        } else if (wantAngles && matchSuffixLit(name, "m_angRotation", 13)) {
+          rotVec.consider(name, value);
+        }
+        break;
+      case 's':
+        if (wantAngles && matchSuffixLit(name, "m_angEyeAngles", 14)) {
+          eyeVec.consider(name, value);
+        }
+        break;
+      case ']':
+        if (name.size() >= 14) {
+          const char digit = name[name.size() - 2];
+          if (digit == '2') {
+            if (wantOrigin && matchSuffixLit(name, "m_vecOrigin[2]", 14)) {
+              originZ.consider(name, value);
+            } else if (wantAngles && matchSuffixLit(name, "m_angRotation[2]", 16)) {
+              rotAxis[2].consider(name, value);
+            }
+          } else if (digit == '0') {
+            if (wantAngles) {
+              if (matchSuffixLit(name, "m_angEyeAngles[0]", 17)) {
+                eyePitch.consider(name, value);
+              } else if (matchSuffixLit(name, "m_angRotation[0]", 16)) {
+                rotAxis[0].consider(name, value);
+              }
+            }
+          } else if (digit == '1') {
+            if (wantAngles) {
+              if (matchSuffixLit(name, "m_angEyeAngles[1]", 17)) {
+                eyeYaw.consider(name, value);
+              } else if (matchSuffixLit(name, "m_angRotation[1]", 16)) {
+                rotAxis[1].consider(name, value);
+              }
+            }
+          }
+        }
+        break;
+      default:
+        break;
     }
   }
 
-  if (hasAngles && angles != nullptr) {
-    // The admission tests are extractTransform's own (type and finiteness of the
-    // slot being read), not the incoming float's: whichever family the reader
-    // chose is the family this must write, or the write lands in a slot the next
-    // extractTransform call will not read.
-    std::string eyeName;
-    const EntityPropertyValue* eyeSlot = findProperty(state, "m_angEyeAngles", &eyeName);
-    if (eyeSlot != nullptr
-        && (eyeSlot->type == SendPropType::Vector || eyeSlot->type == SendPropType::VectorXY)
-        && std::isfinite(eyeSlot->x) && std::isfinite(eyeSlot->y) && std::isfinite(eyeSlot->z)) {
-      writeVector(eyeName, eyeSlot->type, angles);
+  if (wantOrigin && originVec.slot != nullptr) {
+    const SendPropType originType = originVec.slot->type;
+    writeVectorSlot(*originVec.slot, origin);
+    if (originType != SendPropType::Vector && originZ.slot != nullptr) {
+      writeScalarSlot(*originZ.slot, origin[2]);
+    }
+  }
+
+  if (wantAngles) {
+    if (eyeVec.slot != nullptr
+        && (eyeVec.slot->type == SendPropType::Vector || eyeVec.slot->type == SendPropType::VectorXY)
+        && std::isfinite(eyeVec.slot->x) && std::isfinite(eyeVec.slot->y) && std::isfinite(eyeVec.slot->z)) {
+      writeVectorSlot(*eyeVec.slot, angles);
       return;
     }
-    std::string pitchName;
-    std::string yawName;
-    const EntityPropertyValue* pitch = findProperty(state, "m_angEyeAngles[0]", &pitchName);
-    const EntityPropertyValue* yaw = findProperty(state, "m_angEyeAngles[1]", &yawName);
-    if (pitch != nullptr && yaw != nullptr
-        && std::isfinite(pitch->x) && std::isfinite(yaw->x)) {
-      writeScalar(pitchName, pitch->type, angles[0]);
-      writeScalar(yawName, yaw->type, angles[1]);
+    if (eyePitch.slot != nullptr && eyeYaw.slot != nullptr
+        && std::isfinite(eyePitch.slot->x) && std::isfinite(eyeYaw.slot->x)) {
+      writeScalarSlot(*eyePitch.slot, angles[0]);
+      writeScalarSlot(*eyeYaw.slot, angles[1]);
       return;
     }
-    std::string rotationName;
-    const EntityPropertyValue* rotation = findProperty(state, "m_angRotation", &rotationName);
-    if (rotation != nullptr
-        && (rotation->type == SendPropType::Vector || rotation->type == SendPropType::VectorXY)
-        && std::isfinite(rotation->x) && std::isfinite(rotation->y) && std::isfinite(rotation->z)) {
-      writeVector(rotationName, rotation->type, angles);
+    if (rotVec.slot != nullptr
+        && (rotVec.slot->type == SendPropType::Vector || rotVec.slot->type == SendPropType::VectorXY)
+        && std::isfinite(rotVec.slot->x) && std::isfinite(rotVec.slot->y) && std::isfinite(rotVec.slot->z)) {
+      writeVectorSlot(*rotVec.slot, angles);
       return;
     }
-    const char* const kRotAxisNames[3] = {
-      "m_angRotation[0]", "m_angRotation[1]", "m_angRotation[2]"
-    };
     for (int axis = 0; axis < 3; ++axis) {
-      std::string axisName;
-      const EntityPropertyValue* axisSlot = findProperty(state, kRotAxisNames[axis], &axisName);
-      if (axisSlot != nullptr && std::isfinite(axisSlot->x)) {
-        writeScalar(axisName, axisSlot->type, angles[axis]);
+      if (rotAxis[axis].slot != nullptr && std::isfinite(rotAxis[axis].slot->x)) {
+        writeScalarSlot(*rotAxis[axis].slot, angles[axis]);
       }
     }
   }
@@ -1326,15 +1426,51 @@ PlayerWeaponLookup findPlayerWeaponInput(
   }
   lookup.weaponEntityPresent = true;
   lookup.weaponClassId = weaponState.classId;
-  for (const auto& schema : classSchemas) {
-    if (schema.id == static_cast<std::uint32_t>(weaponState.classId)) {
-      lookup.weaponClassName = schema.name;
-      break;
+  if (weaponState.classId >= 0
+      && static_cast<std::size_t>(weaponState.classId) < classSchemas.size()
+      && classSchemas[static_cast<std::size_t>(weaponState.classId)].id == static_cast<std::uint32_t>(weaponState.classId)) {
+    lookup.weaponClassName = classSchemas[static_cast<std::size_t>(weaponState.classId)].name;
+  } else {
+    for (const auto& schema : classSchemas) {
+      if (schema.id == static_cast<std::uint32_t>(weaponState.classId)) {
+        lookup.weaponClassName = schema.name;
+        break;
+      }
     }
   }
+  struct WeaponRanked {
+    const EntityPropertyValue* value = nullptr;
+    const std::string* name = nullptr;
+    std::int32_t tick = 0;
+    void consider(const std::string& n, const EntityPropertyValue& v) {
+      if (value == nullptr || preferCandidate(n, v.lastWriteTick, *name, tick)) {
+        value = &v; name = &n; tick = v.lastWriteTick;
+      }
+    }
+  };
+  WeaponRanked wmRank, effRank, stRank;
+  for (const auto& [pname, pval] : weaponState.properties) {
+    if (pname.empty()) continue;
+    switch (pname.back()) {
+      case 'x':
+        if (suffixEndsWith(pname, "m_iWorldModelIndex", 18)) wmRank.consider(pname, pval);
+        break;
+      case 's':
+        if (suffixEndsWith(pname, "m_fEffects", 10)) effRank.consider(pname, pval);
+        break;
+      case 'e':
+        if (suffixEndsWith(pname, "m_iState", 8)) stRank.consider(pname, pval);
+        break;
+      default: break;
+    }
+  }
+  const auto readRankedInt = [](const WeaponRanked& r, bool& found) -> std::int64_t {
+    found = r.value != nullptr;
+    if (!found) return 0;
+    return r.value->type == SendPropType::Float ? static_cast<std::int64_t>(r.value->x) : r.value->intValue;
+  };
   bool hasWorldModelIndex = false;
-  const std::int64_t worldModelIndex =
-    readIntSlot(weaponState, "m_iWorldModelIndex", hasWorldModelIndex);
+  const std::int64_t worldModelIndex = readRankedInt(wmRank, hasWorldModelIndex);
   lookup.hasWorldModelIndex = hasWorldModelIndex;
   if (!hasWorldModelIndex) {
     lookup.refusal = PlayerWeaponRefusal::NoWorldModelSlot;
@@ -1348,17 +1484,12 @@ PlayerWeaponLookup findPlayerWeaponInput(
     lookup.reason = "the weapon's m_iWorldModelIndex is 0";
     return lookup;
   }
-  // [S] game/client/c_basecombatweapon.cpp C_BaseCombatWeapon::ShouldDraw: past
-  // the "is there a model" test (:401, the block above) the client asks two
-  // admission questions the attach pass never asked, and either answer is "do
-  // not draw". Both slots are read before either is judged, so the lookup can
-  // report what was actually read even when the first test decides.
   bool hasEffects = false;
-  const std::int64_t effects = readIntSlot(weaponState, "m_fEffects", hasEffects);
+  const std::int64_t effects = readRankedInt(effRank, hasEffects);
   lookup.hasEffectsSlot = hasEffects;
   lookup.effects = effects;
   bool hasWeaponState = false;
-  const std::int64_t weaponStateValue = readIntSlot(weaponState, "m_iState", hasWeaponState);
+  const std::int64_t weaponStateValue = readRankedInt(stRank, hasWeaponState);
   lookup.hasWeaponStateSlot = hasWeaponState;
   lookup.weaponState = weaponStateValue;
   // :407 -- an EF_NODRAW weapon is hidden even while its owner holds it active.
@@ -1486,24 +1617,24 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
         instance.transform.diagnostic = "entity absent from snapshot";
       } else {
         instance.transform = transformOf(request.entityIndex);
-        bool hasEffects = false;
-        const auto effects = readIntSlot(liveState, "m_fEffects", hasEffects);
-        bool hasRenderMode = false;
-        const auto renderMode = readIntSlot(liveState, "m_nRenderMode", hasRenderMode);
+        const auto& packed = cache->fields(request.entityIndex);
+        const bool hasEffects = packed.hasEffects;
+        const auto effects = packed.effects;
+        const bool hasRenderMode = packed.hasRenderMode;
+        const auto renderMode = packed.renderMode;
         if ((hasEffects && (effects & kEffectNoDraw) != 0)
             || (hasRenderMode && renderMode == 10)) {
           instance.renderable = false;
           instance.transform.hasOrigin = false;
           instance.transform.diagnostic = "entity hidden by EF_NODRAW or kRenderNone";
         } else {
-          bool hasParent = false;
-          auto parent = readIntSlot(liveState, "moveparent", hasParent);
-          if (!hasParent) parent = readIntSlot(liveState, "m_hMoveParent", hasParent);
+          const bool hasParent = packed.hasMoveParent;
+          const auto parent = packed.moveParent;
           const auto parentBits = static_cast<std::uint32_t>(parent);
           if (hasParent && parentBits != 0x1fffffu && parentBits != UINT32_MAX) {
             std::array<float, 12> parentMatrix{};
             std::string parentError;
-            if (!resolveEntityWorldMatrix(statesByIndex, request.entityIndex, parentMatrix, parentError)) {
+            if (!resolveEntityWorldMatrix(statesByIndex, request.entityIndex, parentMatrix, parentError, true)) {
               instance.renderable = false;
               instance.transform.hasOrigin = false;
               instance.transform.diagnostic = parentError;
@@ -1666,7 +1797,8 @@ bool buildEntityModelInstanceRows(
 }
 
 bool resolveEntityWorldMatrix(const std::vector<EntityState>& statesByIndex,
-    std::size_t entityIndex, std::array<float, 12>& matrix, std::string& error) {
+    std::size_t entityIndex, std::array<float, 12>& matrix, std::string& error,
+    bool enforceRenderVisibility) {
   matrix = {};
   std::size_t chain[32]{};
   std::size_t chainLen = 0;
@@ -1704,7 +1836,7 @@ bool resolveEntityWorldMatrix(const std::vector<EntityState>& statesByIndex,
   for (std::size_t rev = chainLen; rev > 0; --rev) {
     const std::size_t currentIndex = chain[rev - 1];
     const auto& currentState = statesByIndex[currentIndex];
-    if (currentIndex != requestedIndex) {
+    if (enforceRenderVisibility && currentIndex != requestedIndex) {
       bool hasParentEffects = false;
       const auto parentEffects = readIntSlot(currentState, "m_fEffects", hasParentEffects);
       if (hasParentEffects && (parentEffects & kEffectNoDraw) != 0) {
@@ -1717,13 +1849,16 @@ bool resolveEntityWorldMatrix(const std::vector<EntityState>& statesByIndex,
       if (currentIndex == requestedIndex) {
         error = "map model has no finite live transform"; return false;
       }
-      // DB-1 Class A / T6.7: An ancestor link with neither origin nor angles has
-      // not received a live world transform yet and must fail closed rather than
-      // dropping its child at (0,0,0). Pure-rotation ancestors (hasAngles=true)
-      // keep DB-1 Class A unit-origin rotation semantics.
+      // DB-1 Class A: In pure Source CalcAbsolutePosition semantics, an ancestor
+      // without m_vecOrigin/m_angRotation (e.g. networked CTFViewModel) acts as
+      // an identity transform. Render-pass callers (enforceRenderVisibility=true,
+      // T6.7) fail closed so uninitialized parents do not drop props at (0,0,0).
       if (!pose.hasAngles) {
-        error = "map model parent has no finite live transform";
-        return false;
+        if (enforceRenderVisibility) {
+          error = "map model parent has no finite live transform";
+          return false;
+        }
+        continue;
       }
       pose.origin[0] = 0.0f;
       pose.origin[1] = 0.0f;

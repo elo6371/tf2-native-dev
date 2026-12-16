@@ -565,60 +565,108 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
   GameplayFxReading reading;
   reading.tick = tick;
   reading.source = source;
+  std::size_t maxClassId = summary.serverClassSchemas.size();
+  for (const ServerClassSchema& schema : summary.serverClassSchemas) {
+    if (static_cast<std::size_t>(schema.id) + 1u > maxClassId) maxClassId = static_cast<std::size_t>(schema.id) + 1u;
+  }
+  enum class FxClass : std::uint8_t { None = 0, Player, Medigun, Flamethrower, Minigun, Projectile };
+  std::vector<FxClass> classKind(maxClassId, FxClass::None);
+  std::vector<const char*> classNames(maxClassId, nullptr);
+  for (const ServerClassSchema& schema : summary.serverClassSchemas) {
+    if (schema.name.empty()) continue;
+    const char* n = schema.name.c_str();
+    classNames[schema.id] = n;
+    if (isPlayerClass(n)) classKind[schema.id] = FxClass::Player;
+    else if (std::strcmp(n, "CWeaponMedigun") == 0) classKind[schema.id] = FxClass::Medigun;
+    else if (std::strcmp(n, "CTFFlameThrower") == 0) classKind[schema.id] = FxClass::Flamethrower;
+    else if (std::strcmp(n, "CTFMinigun") == 0) classKind[schema.id] = FxClass::Minigun;
+    else if (std::strncmp(n, "CTFProjectile_", 14) == 0 || std::strcmp(n, "CTFGrenadePipebombProjectile") == 0) classKind[schema.id] = FxClass::Projectile;
+  }
+  struct FxRanked {
+    const EntityPropertyValue* value = nullptr;
+    const std::string* name = nullptr;
+    void consider(const std::string& n, const EntityPropertyValue& v) {
+      if (value == nullptr || v.lastWriteTick > value->lastWriteTick
+          || (v.lastWriteTick == value->lastWriteTick && n < *name)) {
+        value = &v; name = &n;
+      }
+    }
+  };
+  auto asInt = [](const FxRanked& r, std::int64_t& out) -> bool {
+    if (!r.value) return false;
+    if (r.value->type == SendPropType::Float) { if (!std::isfinite(r.value->x)) return false; out = static_cast<std::int64_t>(r.value->x); return true; }
+    if (r.value->type != SendPropType::Int) return false;
+    out = r.value->intValue; return true;
+  };
+  auto asFloat = [](const FxRanked& r, float& out) -> bool {
+    if (!r.value) return false;
+    if (r.value->type == SendPropType::Int) { out = static_cast<float>(r.value->intValue); return true; }
+    if (r.value->type != SendPropType::Float || !std::isfinite(r.value->x)) return false;
+    out = r.value->x; return true;
+  };
+  auto asVec = [](const FxRanked& r, float out[3]) -> bool {
+    if (!r.value || r.value->type != SendPropType::Vector) return false;
+    if (!std::isfinite(r.value->x) || !std::isfinite(r.value->y) || !std::isfinite(r.value->z)) return false;
+    out[0] = r.value->x; out[1] = r.value->y; out[2] = r.value->z; return true;
+  };
   for (std::size_t index = 0; index < states.size(); ++index) {
     const EntityState& state = states[index];
-    if (state.classId < 0 || state.properties.empty()) continue;
-    const char* name = className(summary, state.classId);
-    if (name == nullptr) continue;
+    if (state.classId < 0 || static_cast<std::size_t>(state.classId) >= maxClassId || state.properties.empty()) continue;
+    const FxClass kind = classKind[static_cast<std::size_t>(state.classId)];
+    if (kind == FxClass::None) continue;
+    const char* name = classNames[static_cast<std::size_t>(state.classId)];
     const auto entity = static_cast<std::int32_t>(index);
-    if (isPlayerClass(name)) {
+    if (kind == FxClass::Player) {
       FxPlayer player;
       player.entity = entity;
-      const ModelInstanceTransform transform = EntityModelResolver::extractTransform(state);
+      const ModelInstanceTransform transform = EntityFieldCache::transformFromFields(EntityFieldCache::pack(state));
       player.hasOrigin = transform.hasOrigin;
       for (int axis = 0; axis < 3; ++axis) player.origin[axis] = transform.origin[axis];
       player.hasEye = transform.hasAngles;
       player.eyePitch = transform.angles[0];
       player.eyeYaw = transform.angles[1];
       player.team = transform.hasTeam ? static_cast<std::int32_t>(transform.team) : 0;
-      if (readVector(state, "m_vecVelocity", player.velocity)) {
+      FxRanked vel, vel0, vel1, vel2, activeWep, cond0, condBits, cond1, cond2, cond3, cloakTime;
+      for (const auto& entry : state.properties) {
+        const std::string& pn = entry.first;
+        if (pn.empty()) continue;
+        switch (pn.back()) {
+          case 'y': if (nameMatches(pn, "m_vecVelocity")) vel.consider(pn, entry.second); break;
+          case ']':
+            if (nameMatches(pn, "m_vecVelocity[0]")) vel0.consider(pn, entry.second);
+            else if (nameMatches(pn, "m_vecVelocity[1]")) vel1.consider(pn, entry.second);
+            else if (nameMatches(pn, "m_vecVelocity[2]")) vel2.consider(pn, entry.second);
+            break;
+          case 'n': if (nameMatches(pn, "m_hActiveWeapon")) activeWep.consider(pn, entry.second); break;
+          case 'd': if (nameMatches(pn, "m_nPlayerCond")) cond0.consider(pn, entry.second); break;
+          case 's': if (nameMatches(pn, "_condition_bits")) condBits.consider(pn, entry.second); break;
+          case 'x': if (nameMatches(pn, "m_nPlayerCondEx")) cond1.consider(pn, entry.second); break;
+          case '2': if (nameMatches(pn, "m_nPlayerCondEx2")) cond2.consider(pn, entry.second); break;
+          case '3': if (nameMatches(pn, "m_nPlayerCondEx3")) cond3.consider(pn, entry.second); break;
+          case 'e': if (nameMatches(pn, "m_flInvisChangeCompleteTime")) cloakTime.consider(pn, entry.second); break;
+          default: break;
+        }
+      }
+      if (asVec(vel, player.velocity)) {
         player.hasVelocity = true;
       } else {
         float vx = 0.0f, vy = 0.0f, vz = 0.0f;
-        if (readFloat(state, "m_vecVelocity[0]", vx) || readFloat(state, "m_vecVelocity[1]", vy)
-            || readFloat(state, "m_vecVelocity[2]", vz)) {
-          player.velocity[0] = vx;
-          player.velocity[1] = vy;
-          player.velocity[2] = vz;
+        if (asFloat(vel0, vx) || asFloat(vel1, vy) || asFloat(vel2, vz)) {
+          player.velocity[0] = vx; player.velocity[1] = vy; player.velocity[2] = vz;
           player.hasVelocity = true;
         }
       }
       std::int64_t handle = 0;
-      if (readInt(state, "m_hActiveWeapon", handle)) player.activeWeapon = fxHandleIndex(handle);
+      if (asInt(activeWep, handle)) player.activeWeapon = fxHandleIndex(handle);
       std::int64_t word = 0;
-      if (readInt(state, "m_nPlayerCond", word)) {
-        player.hasCond = true;
-        player.cond[0] |= static_cast<std::uint32_t>(word & 0xFFFFFFFFll);
-      }
-      if (readInt(state, "_condition_bits", word)) {
-        player.hasCond = true;
-        player.cond[0] |= static_cast<std::uint32_t>(word & 0xFFFFFFFFll);
-      }
-      if (readInt(state, "m_nPlayerCondEx", word)) {
-        player.hasCond = true;
-        player.cond[1] |= static_cast<std::uint32_t>(word & 0xFFFFFFFFll);
-      }
-      if (readInt(state, "m_nPlayerCondEx2", word)) {
-        player.hasCond = true;
-        player.cond[2] |= static_cast<std::uint32_t>(word & 0xFFFFFFFFll);
-      }
-      if (readInt(state, "m_nPlayerCondEx3", word)) {
-        player.hasCond = true;
-        player.cond[3] |= static_cast<std::uint32_t>(word & 0xFFFFFFFFll);
-      }
+      if (asInt(cond0, word)) { player.hasCond = true; player.cond[0] |= static_cast<std::uint32_t>(word & 0xFFFFFFFFll); }
+      if (asInt(condBits, word)) { player.hasCond = true; player.cond[0] |= static_cast<std::uint32_t>(word & 0xFFFFFFFFll); }
+      if (asInt(cond1, word)) { player.hasCond = true; player.cond[1] |= static_cast<std::uint32_t>(word & 0xFFFFFFFFll); }
+      if (asInt(cond2, word)) { player.hasCond = true; player.cond[2] |= static_cast<std::uint32_t>(word & 0xFFFFFFFFll); }
+      if (asInt(cond3, word)) { player.hasCond = true; player.cond[3] |= static_cast<std::uint32_t>(word & 0xFFFFFFFFll); }
       constexpr std::int64_t kSpyClass = 8;  // TF_CLASS_SPY, tf_shareddefs.h
       player.spy = transform.playerClass == kSpyClass;
-      if (player.spy) readFloat(state, "m_flInvisChangeCompleteTime", player.cloakEndsAt);
+      if (player.spy) asFloat(cloakTime, player.cloakEndsAt);
       reading.players.push_back(player);
     } else if (std::strcmp(name, "CWeaponMedigun") == 0) {
       FxMedigun gun;

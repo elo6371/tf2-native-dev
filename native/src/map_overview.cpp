@@ -586,8 +586,22 @@ OverviewInput mapOverviewBuildInput(const std::vector<EntityState>& states,
   }
   const DemoRecordingClassification recording = classifyDemoRecording({}, summary);
   updateDeathTable(summary, input.serverTick);
+  std::size_t maxClassId = 0;
+  for (const ServerClassSchema& schema : summary.serverClassSchemas) {
+    if (static_cast<std::size_t>(schema.id) + 1u > maxClassId) maxClassId = static_cast<std::size_t>(schema.id) + 1u;
+  }
+  std::vector<std::uint8_t> playerClassMask(maxClassId, 0u);
+  for (const ServerClassSchema& schema : summary.serverClassSchemas) {
+    if (schema.name.empty() || schema.name.find("Player") != std::string::npos) {
+      playerClassMask[schema.id] = 1u;
+    }
+  }
   for (std::size_t index = 1; index < states.size(); ++index) {
     const EntityState& state = states[index];
+    if (state.properties.empty()) continue;
+    if (maxClassId > 0 && state.classId >= 0
+        && static_cast<std::size_t>(state.classId) < maxClassId
+        && playerClassMask[static_cast<std::size_t>(state.classId)] == 0u) continue;
     std::int32_t team = 0;
     if (!readInt(state, "m_iTeamNum", team)) continue;
     if (team != 2 && team != 3) continue;

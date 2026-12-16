@@ -13652,6 +13652,27 @@ bool outlineVertexExtent = false;
     traceFmt("ui: shell mode=d2d switch=%s size=940x640", g_d2dShellModeReason);
   }
   tf2::native::FramePacingMonitor framePacingMonitor;
+  int sm5Samples = 0;
+  double sm5SumPre = 0.0, sm5SumSnap = 0.0, sm5SumBuild = 0.0, sm5SumAttach = 0.0;
+  double sm5SumDynBrush = 0.0, sm5SumPlayerAnim = 0.0, sm5SumStaticProp = 0.0;
+  std::int32_t cachedBrushEntityTick = -1;
+  std::size_t cachedBrushEntityStatesSize = 0;
+  std::unordered_map<std::int32_t, std::int32_t> cachedBrushEntityByModel;
+  std::int32_t cachedSceneTextTick = -1;
+  bool cachedSceneTextOverlay = false;
+  bool cachedSceneTextStack = false;
+  bool cachedSceneTextValid = false;
+  std::int32_t cachedWorkspaceRosterTick = -1;
+  std::int32_t cachedWorkspaceRosterTarget = -2;
+  int cachedWorkspaceRosterMode = -1;
+  bool cachedWorkspaceRosterValid = false;
+  struct StaticPropTemplate { bool valid = false; tf2::native::EntityModelDrawInstance draw; };
+  std::vector<StaticPropTemplate> cachedStaticPropTemplates;
+  std::size_t cachedStaticPropCount = 0;
+  std::size_t cachedStaticPropMeshCount = 0;
+  bool cachedStaticPropDaPreset = false;
+  const void* cachedStaticPropMapPtr = nullptr;
+  double sm5SumAnim = 0.0, sm5SumUp = 0.0, sm5SumPost = 0.0;
   renderer.setFrameTimingEnabled(tf2::native::main_internal::traceActive() || framePacingMonitor.enabled());
   renderer.setGpuFrameTimingEnabled(interactivePlayback && tf2::native::main_internal::traceActive());
   // D-95 (J) reading: the flags the device was created with and the adapter it
@@ -18437,6 +18458,16 @@ bool outlineVertexExtent = false;
     // Review and scripted paths retain their per-loop wall clock.
     const double loopSeconds = std::clamp(rawLoopSeconds, 0.0, 0.25);
     lastLoopSample = now;
+    auto pacingNowMs = [&]() -> double {
+      if (!framePacingMonitor.enabled()) return 0.0;
+      LARGE_INTEGER t{};
+      QueryPerformanceCounter(&t);
+      return static_cast<double>(t.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart);
+    };
+    const double sm5LoopStartMs = pacingNowMs();
+    double sm5PreSceneMs = 0.0, sm5SnapInterpMs = 0.0, sm5BuildInstMs = 0.0, sm5AttachMs = 0.0;
+      double sm5DynBrushMs = 0.0, sm5PlayerAnimMs = 0.0, sm5StaticPropMs = 0.0;
+    double sm5AnimDrawsMs = 0.0, sm5UploadVmFxMs = 0.0, sm5PostSceneMs = 0.0;
     const double measuredElapsed = static_cast<double>(now.QuadPart - lastFrame.QuadPart)
       / static_cast<double>(frequency.QuadPart);
     // T66: a monotonic WALL clock for the relay handover. Deliberately not derived
@@ -18905,6 +18936,8 @@ bool outlineVertexExtent = false;
           || trajectoryChanged || observerChanged || viewModelLoadReady || attachLoadReady
           || pendingTexWork || freeCamPropClusterChanged)
         && !deferWorkspaceScene) {
+      const double sm5T0 = pacingNowMs();
+      sm5PreSceneMs = sm5T0 - sm5LoopStartMs;
       g_perfScene.active = tf2::native::main_internal::traceActive() || framePacingMonitor.enabled();
       g_perfScene.reset();
       renderer.resetFrameUploadTiming();
@@ -19095,13 +19128,21 @@ bool outlineVertexExtent = false;
       // ACTUAL snapshot index it bound to. An entity whose m_nModelIndex is
       // absent falls back to the parse-time hint -- absent is not a mismatch.
       if (worldDynamicBrushRequested && sceneTickKnown && sceneTickResolved) {
-        std::unordered_map<std::int32_t, std::int32_t> brushEntityByModel;
-        brushEntityByModel.reserve(displayMap.dynamicBrushModels.size() * 2u + 1u);
-        for (std::size_t slot = 0; slot < currentEntityStates.size(); ++slot) {
+        const double sm5DynBrushStart = pacingNowMs();
+        if (cachedBrushEntityTick != resolvedSceneTick || cachedBrushEntityStatesSize != currentEntityStates.size()) {
+          cachedBrushEntityByModel.clear();
+          cachedBrushEntityByModel.reserve(displayMap.dynamicBrushModels.size() * 2u + 1u);
+          for (std::size_t slot = 0; slot < currentEntityStates.size(); ++slot) {
           const auto& slotState = currentEntityStates[slot];
           if (slotState.classId < 0) continue;
           std::int32_t modelIndex = 0;
-          if (!readDynamicBrushModelIndex(slotState, modelIndex)) continue;
+          const tf2::native::RenderTrackSample* rt = (interactivePacing && resolvedSceneTick == sceneTick
+              && entitySnapshotStatus == tf2::native::EntitySnapshotQueryStatus::Available && slot < 2048)
+            ? tf2::native::queryRenderTrack(demoNetworkSummary, static_cast<std::uint16_t>(slot), sceneTick, slotState.classId)
+            : nullptr;
+          if (rt && rt->modelIndex >= 0) {
+            modelIndex = static_cast<std::int32_t>(rt->modelIndex);
+          } else if (!readDynamicBrushModelIndex(slotState, modelIndex)) continue;
           if (modelIndex < 1 || modelIndex > 0xffff) continue;
           const auto precache = demoNetworkSummary.modelPrecache.find(
               static_cast<std::uint16_t>(modelIndex));
@@ -19109,10 +19150,14 @@ bool outlineVertexExtent = false;
               || precache->second.empty()) continue;
           std::int32_t token = 0;
           if (!parseDynamicBrushModelToken(precache->second, token)) continue;
-          if (brushEntityByModel.find(token) == brushEntityByModel.end()) {
-            brushEntityByModel.emplace(token, static_cast<std::int32_t>(slot));
+            if (cachedBrushEntityByModel.find(token) == cachedBrushEntityByModel.end()) {
+              cachedBrushEntityByModel.emplace(token, static_cast<std::int32_t>(slot));
+            }
           }
+          cachedBrushEntityTick = resolvedSceneTick;
+          cachedBrushEntityStatesSize = currentEntityStates.size();
         }
+        const auto& brushEntityByModel = cachedBrushEntityByModel;
         std::vector<tf2::native::DynamicBrushDraw> dynamicBrushDraws;
         dynamicBrushDraws.reserve(displayMap.dynamicBrushModels.size());
         for (const auto& dynamic : displayMap.dynamicBrushModels) {
@@ -19224,6 +19269,7 @@ bool outlineVertexExtent = false;
         }
         const bool dynamicUploaded = renderer.setWorldDynamicBrushes(
             displayMap.dynamicBrushTriangles, displayMap.dynamicBrushModels, dynamicBrushDraws);
+        sm5DynBrushMs = pacingNowMs() - sm5DynBrushStart;
         const float* dynSample = renderer.worldDynamicBrushSampleVertex();
         traceFmt("gpu: world brush dynamic draw upload=%d poses=%zu vertices=%u draws=%u"
                  " sample=(%.3f,%.3f,%.3f)",
@@ -19776,14 +19822,25 @@ bool outlineVertexExtent = false;
       hudEffectsDue = sceneTickKnown ? effectTimeline.countThrough(sceneTick) : 0;
       std::vector<tf2::native::FxRibbon> sentryLasers;
       if (sceneTickResolved) {
-        hudUpdateSceneText(renderer, demoNetworkSummary, currentEntityStates, damageEvents,
-          sceneTick, sceneEntryTick, firstPacketTick, g_playback.tickRate,
-          g_overlayToggle.enabled(), g_stackDamageNumbers, readIntSlot, playerVisibilityAtTick);
+        const bool ovOn = g_overlayToggle.enabled();
+        if (!cachedSceneTextValid || cachedSceneTextTick != sceneTick || cachedSceneTextOverlay != ovOn || cachedSceneTextStack != g_stackDamageNumbers) {
+          hudUpdateSceneText(renderer, demoNetworkSummary, currentEntityStates, damageEvents,
+            sceneTick, sceneEntryTick, firstPacketTick, g_playback.tickRate,
+            ovOn, g_stackDamageNumbers, readIntSlot, playerVisibilityAtTick);
+          cachedSceneTextValid = true;
+          cachedSceneTextTick = sceneTick;
+          cachedSceneTextOverlay = ovOn;
+          cachedSceneTextStack = g_stackDamageNumbers;
+        }
       } else {
+        cachedSceneTextValid = false;
         renderer.setSceneText({});
       }
       traceFmt("scene: hud fxDue=%d drawable=%d", static_cast<int>(hudEffectsDue),
         snapshotDrawable ? 1 : 0);
+      const double sm5T1 = pacingNowMs();
+      sm5SnapInterpMs = sm5T1 - sm5T0;
+      double sm5T4 = sm5T1;
       if (snapshotDrawable) {
         // TEMP DIAGNOSTIC: the last checkpoint before the unhandled 0xE06D7363
         // is the one above, so the throw is inside this call. Print what() and
@@ -19905,11 +19962,28 @@ bool outlineVertexExtent = false;
             const char* suffix, std::int64_t fallback) {
           return readMapIntFast(state, suffix, fallback);
         };
+        static std::unordered_map<std::uint16_t, std::string> cachedMapNetPathByModelIdx;
+        static std::size_t cachedMapNetPrecacheCount = static_cast<std::size_t>(-1);
+        static std::size_t cachedMapNetPathsCount = static_cast<std::size_t>(-1);
+        static std::uintptr_t cachedMapNetDemoPtr = 0;
+        if (cachedMapNetPrecacheCount != demoNetworkSummary.modelPrecache.size()
+            || cachedMapNetPathsCount != mapNetworkModelPaths.size()
+            || cachedMapNetDemoPtr != reinterpret_cast<std::uintptr_t>(demoNetworkSummary.modelPrecache.empty() ? nullptr : &*demoNetworkSummary.modelPrecache.begin())) {
+          cachedMapNetPathByModelIdx.clear();
+          for (const auto& [mid, rawPath] : demoNetworkSummary.modelPrecache) {
+            const auto normP = tf2::native::normalizeModelPath(rawPath);
+            if (mapNetworkModelPaths.count(normP)) cachedMapNetPathByModelIdx.emplace(mid, normP);
+          }
+          cachedMapNetPrecacheCount = demoNetworkSummary.modelPrecache.size();
+          cachedMapNetPathsCount = mapNetworkModelPaths.size();
+          cachedMapNetDemoPtr = reinterpret_cast<std::uintptr_t>(demoNetworkSummary.modelPrecache.empty() ? nullptr : &*demoNetworkSummary.modelPrecache.begin());
+        }
+        const bool verifyRenderTrack = tf2::native::main_internal::traceActive();
         for (std::size_t entity = 0; entity < currentEntityStates.size(); ++entity) {
           const auto& state = currentEntityStates[entity];
           if (state.classId < 0) continue;
           auto* track = renderSample(entity);
-          if (track && g_perfScene.active
+          if (track && verifyRenderTrack
               && (track->modelIndex != readMapInt(state, "m_nModelIndex", -1)
                   || track->effects != readMapInt(state, "m_fEffects", 0))) {
             traceFmt("render-track: mismatch field=model-effects slot=%zu tick=%d", entity, sceneTick);
@@ -19917,10 +19991,9 @@ bool outlineVertexExtent = false;
           }
           const auto modelIndex = track ? track->modelIndex : readMapInt(state, "m_nModelIndex", -1);
           if (modelIndex < 0 || modelIndex > 0xffff) continue;
-          const auto precache = demoNetworkSummary.modelPrecache.find(static_cast<std::uint16_t>(modelIndex));
-          if (precache == demoNetworkSummary.modelPrecache.end()) continue;
-          const auto path = tf2::native::normalizeModelPath(precache->second);
-          if (!mapNetworkModelPaths.count(path)) continue;
+          const auto cachedNetIt = cachedMapNetPathByModelIdx.find(static_cast<std::uint16_t>(modelIndex));
+          if (cachedNetIt == cachedMapNetPathByModelIdx.end()) continue;
+          const std::string& path = cachedNetIt->second;
           const bool building = path.rfind("models/buildables/", 0) == 0;
           bool sapper = false;
           if (building) {
@@ -19948,7 +20021,10 @@ bool outlineVertexExtent = false;
             ++mapNetworkHidden;
             continue;
           }
-          const auto renderMode = readMapInt(state, "m_nRenderMode", 0);
+          const bool hasCachedFields = entity < entityFieldCache.size();
+          const auto renderMode = hasCachedFields
+            ? (entityFieldCache.fields(entity).hasRenderMode ? entityFieldCache.fields(entity).renderMode : std::int64_t{0})
+            : readMapInt(state, "m_nRenderMode", 0);
           float clrRgba[4]{1.0f, 1.0f, 1.0f, 1.0f};
           std::uint8_t clrAlpha = 255u;
           const bool hasClrRender = readClrRenderRgba(state, clrRgba, clrAlpha);
@@ -19961,7 +20037,10 @@ bool outlineVertexExtent = false;
             ++mapNetworkHidden;
             continue;
           }
-          if (((track ? track->effects : readMapInt(state, "m_fEffects", 0)) & 0x20) != 0) { ++mapNetworkHidden; continue; }
+          const std::int64_t effVal = track ? track->effects
+            : (hasCachedFields ? (entityFieldCache.fields(entity).hasEffects ? entityFieldCache.fields(entity).effects : std::int64_t{0})
+                               : readMapInt(state, "m_fEffects", 0));
+          if ((effVal & 0x20) != 0) { ++mapNetworkHidden; continue; }
           const auto meshIndex = staticPropMeshByPath.find(path);
           if (meshIndex == staticPropMeshByPath.end()) { ++mapNetworkMissing; continue; }
           const auto& mesh = staticPropMeshes[meshIndex->second];
@@ -19978,8 +20057,9 @@ bool outlineVertexExtent = false;
           {
             std::size_t walk = entity;
             for (std::size_t depth = 0; depth < 32; ++depth) {
-              const auto& st = currentEntityStates[walk];
-              const auto pHandle = readMapInt(st, "moveparent", readMapInt(st, "m_hMoveParent", -1));
+              const auto pHandle = walk < entityFieldCache.size()
+                ? (entityFieldCache.fields(walk).hasMoveParent ? entityFieldCache.fields(walk).moveParent : std::int64_t{-1})
+                : readMapInt(currentEntityStates[walk], "moveparent", readMapInt(currentEntityStates[walk], "m_hMoveParent", -1));
               const auto pBits = static_cast<std::uint32_t>(pHandle);
               if (pHandle < 0 || pBits == 0x1fffffu || pBits == UINT32_MAX) break;
               const std::size_t pIdx = static_cast<std::size_t>(pBits & 0x7ffu);
@@ -19995,7 +20075,7 @@ bool outlineVertexExtent = false;
             ++mapNetworkHidden;
             continue;
           }
-          if (!sapper && !tf2::native::resolveEntityWorldMatrix(currentEntityStates, entity, matrix, reason)) {
+          if (!sapper && !tf2::native::resolveEntityWorldMatrix(currentEntityStates, entity, matrix, reason, true)) {
             ++mapNetworkPoseRefused;
             traceFmt("map: model pose-refused entity=%zu path=%s reason=%s", entity, path.c_str(), reason.c_str());
             continue;
@@ -20371,8 +20451,17 @@ bool outlineVertexExtent = false;
         // set from the slots just built makes the picture a function of the tick.
         g_spectateDirector.refreshDead(spectateSlots);
         if (g_workspaceCameraEnabled) {
-          g_workspacePlayerRows.clear();
-          if (snapshotDrawable) {
+          const std::int32_t curSpecTarget = g_spectateDirector.targetIndex();
+          const int curSpecMode = static_cast<int>(g_cameraMode.mode());
+          if (!snapshotDrawable) {
+            g_workspacePlayerRows.clear();
+            cachedWorkspaceRosterValid = false;
+          } else if (!cachedWorkspaceRosterValid || cachedWorkspaceRosterTick != resolvedSceneTick || cachedWorkspaceRosterTarget != curSpecTarget || cachedWorkspaceRosterMode != curSpecMode) {
+            g_workspacePlayerRows.clear();
+            cachedWorkspaceRosterValid = true;
+            cachedWorkspaceRosterTick = resolvedSceneTick;
+            cachedWorkspaceRosterTarget = curSpecTarget;
+            cachedWorkspaceRosterMode = curSpecMode;
             const auto roster = tf2::native::mapOverviewBuildInput(currentEntityStates,
               demoNetworkSummary, demoHeader.mapName, 0, 0, g_playback.tick, g_playback.tickRate);
             for (const auto& player : roster.players) {
@@ -20792,6 +20881,25 @@ bool outlineVertexExtent = false;
           const int visTier = fwdDot > -64.0f ? 1 : 2;
           return {visTier, distSq};
         };
+        const double sm5T2 = pacingNowMs();
+        sm5BuildInstMs = sm5T2 - sm5T1;
+        static std::int32_t cachedWeaponLookupTick = -2;
+        static std::size_t cachedWeaponLookupPrecacheCount = 0;
+        static std::unordered_map<int, tf2::native::PlayerWeaponLookup> cachedWeaponLookups;
+        if (cachedWeaponLookupTick != resolvedSceneTick
+            || cachedWeaponLookupPrecacheCount != demoNetworkSummary.modelPrecache.size()) {
+          cachedWeaponLookups.clear();
+          cachedWeaponLookupTick = resolvedSceneTick;
+          cachedWeaponLookupPrecacheCount = demoNetworkSummary.modelPrecache.size();
+        }
+        const auto findPlayerWeaponCached = [&](int playerIdx) -> const tf2::native::PlayerWeaponLookup& {
+          auto it = cachedWeaponLookups.find(playerIdx);
+          if (it != cachedWeaponLookups.end()) return it->second;
+          auto res = cachedWeaponLookups.emplace(playerIdx,
+            tf2::native::findPlayerWeaponInput(currentEntityStates,
+              demoNetworkSummary.serverClassSchemas, playerIdx, demoNetworkSummary.modelPrecache));
+          return res.first->second;
+        };
         if (playerWeaponAttachEnabled) {
           auto& rankedHolders = scratchRankedHolders;
           rankedHolders.clear();
@@ -20827,9 +20935,7 @@ bool outlineVertexExtent = false;
               continue;
             }
             const double lookStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
-            held.lookup = tf2::native::findPlayerWeaponInput(currentEntityStates,
-              demoNetworkSummary.serverClassSchemas,
-              static_cast<int>(holder.entityIndex), demoNetworkSummary.modelPrecache);
+            held.lookup = findPlayerWeaponCached(static_cast<int>(holder.entityIndex));
             if (g_perfScene.active) {
               g_perfScene.attachLookupMs += tf2::native::main_internal::traceNowMs() - lookStartMs;
             }
@@ -20965,9 +21071,23 @@ bool outlineVertexExtent = false;
           cosmeticRequest.allowOwnerGenerationChange =
             (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov);
           const double cosLookStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
-          const tf2::native::WearableInstanceTable cosmeticTable =
-            tf2::native::buildWearableInstanceTableFromStates(
+          static std::int32_t cachedCosmeticTick = -2;
+          static bool cachedCosmeticAllowGen = false;
+          static const void* cachedCosmeticSchema = nullptr;
+          static bool cachedCosmeticRootValid = false;
+          static tf2::native::WearableInstanceTable cachedCosmeticTable;
+          if (cachedCosmeticTick != resolvedSceneTick
+              || cachedCosmeticAllowGen != cosmeticRequest.allowOwnerGenerationChange
+              || cachedCosmeticSchema != static_cast<const void*>(cosmeticRequest.schema)
+              || cachedCosmeticRootValid != cosmeticRequest.assetRootValid) {
+            cachedCosmeticTable = tf2::native::buildWearableInstanceTableFromStates(
               demoNetworkSummary, cosmeticRequest, currentEntityStates, resolvedSceneTick, true);
+            cachedCosmeticTick = resolvedSceneTick;
+            cachedCosmeticAllowGen = cosmeticRequest.allowOwnerGenerationChange;
+            cachedCosmeticSchema = static_cast<const void*>(cosmeticRequest.schema);
+            cachedCosmeticRootValid = cosmeticRequest.assetRootValid;
+          }
+          const tf2::native::WearableInstanceTable& cosmeticTable = cachedCosmeticTable;
           if (g_perfScene.active) {
             g_perfScene.attachLookupMs += tf2::native::main_internal::traceNowMs() - cosLookStartMs;
           }
@@ -21067,6 +21187,8 @@ bool outlineVertexExtent = false;
           cosmeticBudget = std::min(cosmeticDemand, propBudget);
           propBudget -= cosmeticBudget;
         }
+        const double sm5T3 = pacingNowMs();
+        sm5AttachMs = sm5T3 - sm5T2;
         for (const auto& instance : drawCandidates) {
           if (mapNetworkEntities.count(instance.entityIndex)) continue;
           if (tf2::native::main_internal::g_cliProjectileModels
@@ -21101,14 +21223,11 @@ bool outlineVertexExtent = false;
             const auto& liveState =
               currentEntityStates[static_cast<std::size_t>(instance.entityIndex)];
             if (liveState.classId < 0) continue;
-            const auto* effProp = tf2::native::findPropertyCandidate(liveState, "m_fEffects");
-            if (effProp && effProp->type == tf2::native::SendPropType::Int
-                && (effProp->intValue & 0x20) != 0) {
+            const auto& livePacked = entityFieldCache.fields(static_cast<std::size_t>(instance.entityIndex));
+            if (livePacked.hasEffects && (livePacked.effects & 0x20) != 0) {
               continue;
             }
-            const auto* rmProp = tf2::native::findPropertyCandidate(liveState, "m_nRenderMode");
-            if (rmProp && rmProp->type == tf2::native::SendPropType::Int
-                && rmProp->intValue == 10) {
+            if (livePacked.hasRenderMode && livePacked.renderMode == 10) {
               continue;
             }
           }
@@ -21340,8 +21459,7 @@ bool outlineVertexExtent = false;
                 const auto entity = static_cast<int>(instance.entityIndex);
                 const auto held = heldByPlayer.find(entity);
                 const auto weapon = held == heldByPlayer.end()
-                  ? tf2::native::findPlayerWeaponInput(currentEntityStates,
-                      demoNetworkSummary.serverClassSchemas, entity, demoNetworkSummary.modelPrecache)
+                  ? findPlayerWeaponCached(entity)
                   : held->second.lookup;
                 int weaponItem = -1;
                 if (weapon.weaponEntityPresent && weapon.refusal != tf2::native::PlayerWeaponRefusal::EffectNoDraw
@@ -21586,9 +21704,7 @@ bool outlineVertexExtent = false;
               const auto heldForPose = heldByPlayer.find(static_cast<std::int32_t>(instance.entityIndex));
               tf2::native::PlayerWeaponLookup fallbackWeapon;
               if (heldForPose == heldByPlayer.end()) {
-                fallbackWeapon = tf2::native::findPlayerWeaponInput(currentEntityStates,
-                    demoNetworkSummary.serverClassSchemas, static_cast<int>(instance.entityIndex),
-                    demoNetworkSummary.modelPrecache);
+                fallbackWeapon = findPlayerWeaponCached(static_cast<int>(instance.entityIndex));
               }
               const auto& poseWeapon = heldForPose != heldByPlayer.end()
                 ? heldForPose->second.lookup : fallbackWeapon;
@@ -23154,9 +23270,7 @@ bool outlineVertexExtent = false;
                         // The weapon attachment path can reject a still-active weapon
                         // when its model is unavailable, so resolve the class directly.
                         if (gestureWeaponClass == instance.className) {
-                          gestureWeaponClass = tf2::native::findPlayerWeaponInput(
-                            currentEntityStates, demoNetworkSummary.serverClassSchemas,
-                            instance.entityIndex, demoNetworkSummary.modelPrecache).weaponClassName;
+                          gestureWeaponClass = findPlayerWeaponCached(static_cast<int>(instance.entityIndex)).weaponClassName;
                         }
                         constexpr const char* meleeClasses[] = {
                           "CTFBat", "CTFBat_Fish", "CTFBat_Giftwrap", "CTFBat_Wood", "CTFBonesaw",
@@ -24214,6 +24328,7 @@ bool outlineVertexExtent = false;
                     // the same reason, so the weapon stays in that frame.
                     attachDraw.sourceModelSpace = true;
                     attachReady = true;
+                    if (traceActive()) {
                     char attachLine[384];
                     const auto& boneFrame =
                       sampled.boneModelMatrices[static_cast<std::size_t>(held->second.holdBone)];
@@ -24251,6 +24366,7 @@ bool outlineVertexExtent = false;
                         static_cast<double>(boneFrame[11]),
                         static_cast<double>(holdMatrix[3]), static_cast<double>(holdMatrix[7]),
                         static_cast<double>(holdMatrix[11]));
+                    }
                     }
                   }
                 }
@@ -24420,40 +24536,49 @@ bool outlineVertexExtent = false;
         std::size_t staticPropDrawn = 0;
         std::size_t staticPropMissingMesh = 0;
         std::size_t skyPropsSubmitted = 0;
+        const double sm5StaticPropStart = pacingNowMs();
+        sm5PlayerAnimMs = sm5StaticPropStart - sm5T3;
+        if (cachedStaticPropMapPtr != static_cast<const void*>(&displayMap)
+            || cachedStaticPropCount != displayMap.staticProps.size()
+            || cachedStaticPropMeshCount != staticPropMeshes.size()
+            || cachedStaticPropDaPreset != g_cliLightingPresetDa) {
+          cachedStaticPropMapPtr = static_cast<const void*>(&displayMap);
+          cachedStaticPropCount = displayMap.staticProps.size();
+          cachedStaticPropMeshCount = staticPropMeshes.size();
+          cachedStaticPropDaPreset = g_cliLightingPresetDa;
+          cachedStaticPropTemplates.assign(displayMap.staticProps.size(), StaticPropTemplate{});
+          for (std::size_t idx = 0; idx < displayMap.staticProps.size(); ++idx) {
+            const auto& prop = displayMap.staticProps[idx];
+            const auto found = staticPropMeshByPath.find(tf2::native::normalizeModelPath(prop.modelPath));
+            if (found == staticPropMeshByPath.end()) continue;
+            const auto& mesh = staticPropMeshes[found->second];
+            auto& tmpl = cachedStaticPropTemplates[idx];
+            tmpl.valid = true;
+            tmpl.draw.cacheKey = mesh.cacheKey;
+            tmpl.draw.mapStaticProp = true;
+            tmpl.draw.sourceModelSpace = true;
+            tmpl.draw.skinFamily = tf2::native::effectiveSkinFamily(
+              std::max(1u, mesh.skinFamilies.skinFamilyCount),
+              prop.skin < 0 ? 0u : static_cast<std::uint32_t>(prop.skin));
+            tmpl.draw.color[0] = tmpl.draw.color[1] = tmpl.draw.color[2] = tmpl.draw.color[3] = 1.0f;
+            tmpl.draw.entityIndex = -1;
+            tmpl.draw.hasAngles = true;
+            for (int axis = 0; axis < 3; ++axis) {
+              tmpl.draw.origin[axis] = prop.origin[axis];
+              tmpl.draw.angles[axis] = prop.angles[axis];
+            }
+            resolveLeafCube(tmpl.draw.origin[0], tmpl.draw.origin[1], tmpl.draw.origin[2], tmpl.draw,
+              g_cliLightingPresetDa ? &staticPropLighting[idx] : nullptr);
+          }
+        }
         const auto submitStaticProp = [&](std::size_t index, bool skybox) {
-          const auto& prop = displayMap.staticProps[index];
-          const auto found = staticPropMeshByPath.find(tf2::native::normalizeModelPath(prop.modelPath));
-          if (found == staticPropMeshByPath.end()) { ++staticPropMissingMesh; return; }
-          // T62: BSP props have no id in this pass either, and there are 400+ of
-          // them in view; submitting them white is what emptied scout's id frame.
-          if (idPassWithholdsProps) {
-            ++idPassWithheldStaticProps;
-            return;
+          if (index >= cachedStaticPropTemplates.size() || !cachedStaticPropTemplates[index].valid) {
+            ++staticPropMissingMesh; return;
           }
+          if (idPassWithholdsProps) { ++idPassWithheldStaticProps; return; }
           if (staticPropDrawn >= staticPropBudget) return;
-          const auto& mesh = staticPropMeshes[found->second];
-          tf2::native::EntityModelDrawInstance draw;
-          draw.cacheKey = mesh.cacheKey;
-          draw.mapStaticProp = true;
-          draw.skybox = skybox;
-          draw.sourceModelSpace = true;
-          draw.skinFamily = tf2::native::effectiveSkinFamily(
-            std::max(1u, mesh.skinFamilies.skinFamilyCount),
-            prop.skin < 0 ? 0u : static_cast<std::uint32_t>(prop.skin));
-          draw.color[0] = draw.color[1] = draw.color[2] = draw.color[3] = 1.0f;
-          draw.entityIndex = -1;
-          draw.hasAngles = true;
-          for (int axis = 0; axis < 3; ++axis) {
-            draw.origin[axis] = prop.origin[axis];
-            draw.angles[axis] = prop.angles[axis];
-          }
-          // T105/task-37 Half B: the prop's own leaf. A prop is lit where it
-          // stands, so this is the one site where the cube is most likely to
-          // differ from the global one -- a crate in a doorway is in a
-          // different leaf from the wall beside it.
-          resolveLeafCube(draw.origin[0], draw.origin[1], draw.origin[2], draw,
-            g_cliLightingPresetDa ? &staticPropLighting[index] : nullptr);
-          draws.push_back(std::move(draw));
+          draws.push_back(cachedStaticPropTemplates[index].draw);
+          draws.back().skybox = skybox;
           ++staticPropDrawn;
           if (skybox) ++skyPropsSubmitted;
         };
@@ -24466,6 +24591,7 @@ bool outlineVertexExtent = false;
           if (candidate.index < skyboxStaticProps.size() && skyboxStaticProps[candidate.index]) continue;
           submitStaticProp(candidate.index, false);
         }
+        sm5StaticPropMs = pacingNowMs() - sm5StaticPropStart;
         if (!skyboxStaticProps.empty()) traceFmt("sky3d: staticPropsSubmitted=%zu", skyPropsSubmitted);
         traceFmt("scene: staticProps available=%d instances=%zu visible=%zu pvsRejected=%zu drawn=%zu missingMesh=%zu budget=%zu eyeCluster=%d eye=%.1f,%.1f,%.1f",
           displayMap.staticPropsAvailable ? 1 : 0, displayMap.staticProps.size(),
@@ -24912,6 +25038,8 @@ bool outlineVertexExtent = false;
         mapNetworkDraws.insert(mapNetworkDraws.end(), sentryShields.begin(),
           sentryShields.begin() + static_cast<std::ptrdiff_t>(shieldCount));
         mapNetworkSubmitted += shieldCount;
+        sm5T4 = pacingNowMs();
+        sm5AnimDrawsMs = sm5T4 - sm5T3;
         renderer.setEntityBoneMatrices(entityBoneMatrices);
         renderer.setEntityModelTime(sceneTickKnown && g_playback.tickRate > 0.0
           ? static_cast<double>(sceneTick) / g_playback.tickRate : 0.0);
@@ -24987,7 +25115,7 @@ bool outlineVertexExtent = false;
           const double cloakTime = g_playback.tickRate > 0.0
             ? resolvedSceneTick / g_playback.tickRate : -1.0;
           for (auto& fxDraw : draws) {
-            if (fxDraw.entityIndex < 0) continue;
+            if (fxDraw.entityIndex < 0 || fxDraw.mapStaticProp) continue;
             const tf2::native::FxPlayer* fxPlayer = g_gameplayFxReading.player(fxDraw.entityIndex);
             bool fxOwned = false;
             if (fxPlayer == nullptr
@@ -25156,7 +25284,8 @@ bool outlineVertexExtent = false;
         // which is what makes a stride a cost saving rather than a flicker.
         {
           const bool sampled = tf2::native::overlayTickSampled(overlaySampleTier, sceneTick);
-          if (sampled || outlineChanged) {
+          const bool needOverlayBuild = (g_overlayToggle.enabled() && sampled) || outlineChanged || traceActive();
+          if (needOverlayBuild) {
             ++g_overlaySampledTicks;
             std::vector<tf2::native::OverlayEntitySample> samples = tf2::native::sampleOverlayEntities(
               currentEntityStates, demoNetworkSummary.serverClassSchemas,
@@ -26570,6 +26699,8 @@ bool outlineVertexExtent = false;
           g_perfScene.vmBaseDecodeMs, g_perfScene.vmBumpDecodeMs,
           entityGpuUpMs, vmGpuUpMs);
       }
+      const double sm5T5 = pacingNowMs();
+      sm5UploadVmFxMs = sm5T5 - sm5T4;
       traceCheckpoint("scene: done");
     }
     if (interactivePlayback && !deferWorkspaceScene && g_workspaceCameraEnabled
@@ -27275,6 +27406,8 @@ bool outlineVertexExtent = false;
           || g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace;
         renderer.setMapOverviewBlurOpen(g_playback.enabled && workspaceVisible && overviewOpen);
       }
+      const double sm5T6 = pacingNowMs();
+      sm5PostSceneMs = (sm5UploadVmFxMs > 0.0 || sm5SnapInterpMs > 0.0) ? (sm5T6 - (sm5LoopStartMs + sm5PreSceneMs + sm5SnapInterpMs + sm5BuildInstMs + sm5AttachMs + sm5AnimDrawsMs + sm5UploadVmFxMs)) : (sm5T6 - sm5LoopStartMs);
       const double latencyWaitMs = (interactivePacing && g_renderer) ? renderer.waitForFrameLatency(16u) : 0.0;
       const bool drewFrame = g_renderer && (g_paneSplit
         ? renderer.drawSplit(clearR, clearG, clearB, sceneViewport, g_workspaceSplitFraction)
@@ -27293,11 +27426,25 @@ bool outlineVertexExtent = false;
           sample.uiD2dMs = timing.drawD2dMs;
           sample.latencyWaitMs = latencyWaitMs;
           framePacingMonitor.record(sample);
+          ++sm5Samples;
+          sm5SumPre += sm5PreSceneMs; sm5SumSnap += sm5SnapInterpMs; sm5SumBuild += sm5BuildInstMs;
+          sm5SumAttach += sm5AttachMs; sm5SumAnim += sm5AnimDrawsMs; sm5SumUp += sm5UploadVmFxMs; sm5SumPost += sm5PostSceneMs;
+          sm5SumDynBrush += sm5DynBrushMs; sm5SumPlayerAnim += sm5PlayerAnimMs; sm5SumStaticProp += sm5StaticPropMs;
           if (framePacingMonitor.shouldEmitPeriodic(120u)) {
             const std::string line = framePacingMonitor.formatSummaryLine("periodic");
             OutputDebugStringA((line + "\n").c_str());
             std::fprintf(stderr, "%s\n", line.c_str());
             traceFmt("%s", line.c_str());
+            if (sm5Samples > 0) {
+              const double invS = 1.0 / static_cast<double>(sm5Samples);
+              std::fprintf(stderr, "frame-pacing-cpu: n=%d pre=%.2f snapFx=%.2f(db=%.2f) buildInst=%.2f attach=%.2f animDraws=%.2f(pa=%.2f,sp=%.2f) uploadVmFx=%.2f postHud=%.2f sum=%.2f\n",
+                sm5Samples, sm5SumPre*invS, sm5SumSnap*invS, sm5SumDynBrush*invS, sm5SumBuild*invS, sm5SumAttach*invS,
+                sm5SumAnim*invS, sm5SumPlayerAnim*invS, sm5SumStaticProp*invS, sm5SumUp*invS, sm5SumPost*invS,
+                (sm5SumPre+sm5SumSnap+sm5SumBuild+sm5SumAttach+sm5SumAnim+sm5SumUp+sm5SumPost)*invS);
+              sm5Samples = 0;
+              sm5SumPre = sm5SumSnap = sm5SumBuild = sm5SumAttach = sm5SumAnim = sm5SumUp = sm5SumPost = 0.0;
+              sm5SumDynBrush = sm5SumPlayerAnim = sm5SumStaticProp = 0.0;
+            }
           }
         }
         if (g_paneSplit && sceneViewport) {

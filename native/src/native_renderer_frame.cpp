@@ -2445,7 +2445,12 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     }
     }
     if (skyPropRanges > 0 && std::getenv("TF2_NATIVE_TRACE")) {
-      std::printf("sky3d: staticPropDrawRanges=%u pane=%u\n", skyPropRanges, paneIndex);
+      static UINT lastLoggedSkyPropRanges[2] = {0u, 0u};
+      const std::size_t slot = paneIndex < 2u ? paneIndex : 0u;
+      if (lastLoggedSkyPropRanges[slot] != skyPropRanges) {
+        lastLoggedSkyPropRanges[slot] = skyPropRanges;
+        std::printf("sky3d: staticPropDrawRanges=%u pane=%u\n", skyPropRanges, paneIndex);
+      }
     }
     context_->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0);
     context_->RSSetState(rasterizerState_.Get());

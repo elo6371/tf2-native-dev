@@ -1834,7 +1834,7 @@ public:
   // nearest that pane's eye. `enabled == false` uploads the block the old pass
   // used, and the shader's own switch (sunDirectionAndMode.w) is the same flag,
   // so an off run cannot differ by a rounding step.
-  void setWorldLights(const WorldLightSet& lights) { worldLights_ = lights; }
+  void setWorldLights(const WorldLightSet& lights) { worldLights_ = lights; staticModelLightCache_.clear(); }
   // How many of them reached the constant buffer in the last pane that filled
   // it -- the post-cap number, so a trace cannot claim more than the shader read.
   std::size_t worldLightsUploaded() const { return worldLightsUploaded_; }
@@ -3997,6 +3997,29 @@ private:
   FrameTimingStats frameTimingStats_{};
   std::vector<LeafAmbientCubeFace> entityScratchLeafCubes_;
   std::vector<std::pair<float, std::size_t>> entityScratchLightCandidates_;
+  struct StaticModelLightCacheKey {
+    std::uint32_t xBits = 0, yBits = 0, zBits = 0;
+    bool hasLeafCube = false;
+    bool operator==(const StaticModelLightCacheKey& o) const {
+      return xBits == o.xBits && yBits == o.yBits && zBits == o.zBits && hasLeafCube == o.hasLeafCube;
+    }
+  };
+  struct StaticModelLightCacheKeyHash {
+    std::size_t operator()(const StaticModelLightCacheKey& k) const {
+      std::size_t h = std::hash<std::uint32_t>{}(k.xBits);
+      h ^= std::hash<std::uint32_t>{}(k.yBits) + 0x9e3779b9u + (h << 6) + (h >> 2);
+      h ^= std::hash<std::uint32_t>{}(k.zBits) + 0x9e3779b9u + (h << 6) + (h >> 2);
+      return h ^ static_cast<std::size_t>(k.hasLeafCube);
+    }
+  };
+  struct StaticModelLightCacheEntry {
+    std::array<ModelWorldLightData, 4> lights{};
+    std::size_t lightCount = 0;
+    float extraCubeColor[6][3]{};
+  };
+  std::unordered_map<StaticModelLightCacheKey, StaticModelLightCacheEntry, StaticModelLightCacheKeyHash> staticModelLightCache_;
+  float staticModelLightCacheWorld_[4]{};
+  bool staticModelLightCacheWorldValid_ = false;
   struct GpuFrameQuery {
     Microsoft::WRL::ComPtr<ID3D11Query> disjoint;
     Microsoft::WRL::ComPtr<ID3D11Query> begin;

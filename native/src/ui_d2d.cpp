@@ -1678,14 +1678,62 @@ struct D2dShellRuntime::Impl {
   ComPtr<IDWriteInlineObject> ellipsis[static_cast<int>(FontSlot::Count)];
   float formatScale = -1.0f;
   struct TextLayoutEntry {
-    FontSlot slot;
+    IDWriteTextFormat* format = nullptr;
+    IDWriteInlineObject* sign = nullptr;
     std::wstring value;
-    float width;
-    float height;
-    DWRITE_TEXT_ALIGNMENT alignment;
+    float width = 0.0f;
+    float height = 0.0f;
+    DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_LEADING;
     ComPtr<IDWriteTextLayout> layout;
   };
+  static constexpr std::size_t kTextLayoutCacheSize = 1024u;
   mutable std::vector<TextLayoutEntry> textLayouts;
+  IDWriteTextLayout* cachedTextLayout(IDWriteTextFormat* format, IDWriteInlineObject* sign,
+      const std::wstring& value, float width, float height,
+      DWRITE_TEXT_ALIGNMENT alignment) const {
+    if (!dwrite || !format || value.empty()) return nullptr;
+    if (textLayouts.size() != kTextLayoutCacheSize) {
+      textLayouts.assign(kTextLayoutCacheSize, TextLayoutEntry{});
+    }
+    std::size_t h = reinterpret_cast<std::uintptr_t>(format) >> 4;
+    h ^= (reinterpret_cast<std::uintptr_t>(sign) >> 4) * 2654435761u;
+    std::uint32_t wb = 0, hb = 0;
+    std::memcpy(&wb, &width, sizeof(wb));
+    std::memcpy(&hb, &height, sizeof(hb));
+    h ^= static_cast<std::size_t>(wb) * 40503u;
+    h ^= static_cast<std::size_t>(hb) * 1140071481u;
+    h ^= static_cast<std::size_t>(alignment) * 16777619u;
+    for (wchar_t ch : value) {
+      h = (h * 1315423911u) ^ static_cast<std::size_t>(ch);
+    }
+    auto& entry = textLayouts[h & (kTextLayoutCacheSize - 1u)];
+    if (entry.layout && entry.format == format && entry.sign == sign
+        && entry.width == width && entry.height == height
+        && entry.alignment == alignment && entry.value == value) {
+      return entry.layout.Get();
+    }
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dwrite->CreateTextLayout(value.c_str(),
+          static_cast<UINT32>(value.size()), format, width, height,
+          layout.GetAddressOf())) || !layout) {
+      return nullptr;
+    }
+    layout->SetTextAlignment(alignment);
+    layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    if (sign) {
+      DWRITE_TRIMMING trimming{};
+      trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
+      layout->SetTrimming(&trimming, sign);
+    }
+    entry.format = format;
+    entry.sign = sign;
+    entry.value = value;
+    entry.width = width;
+    entry.height = height;
+    entry.alignment = alignment;
+    entry.layout = std::move(layout);
+    return entry.layout.Get();
+  }
   // The timeline composer states its own label size per shape (11 px today, in
   // device pixels, matching what the HUD draws). Reusing the palette slots would
   // silently restyle the tracks, so sizes outside the slots are built on demand
@@ -2012,32 +2060,10 @@ struct D2dShellRuntime::Impl {
   void text(FontSlot slot, const std::wstring& value, const UiRectF& rect,
       UiPalette token, DWRITE_TEXT_ALIGNMENT alignment) const {
     if (!drawTarget() || !dwrite || value.empty() || !rect.valid()) return;
-    IDWriteTextFormat* format = formatFor(slot);
-    if (!format) return;
-    auto found = std::find_if(textLayouts.begin(), textLayouts.end(), [&](const auto& entry) {
-      return entry.slot == slot && entry.width == rect.w && entry.height == rect.h
-        && entry.alignment == alignment && entry.value == value;
-    });
-    if (found == textLayouts.end()) {
-      ComPtr<IDWriteTextLayout> layout;
-      if (FAILED(dwrite->CreateTextLayout(value.c_str(),
-            static_cast<UINT32>(value.size()), format, rect.w, rect.h,
-            layout.GetAddressOf())) || !layout) {
-        return;
-      }
-      layout->SetTextAlignment(alignment);
-      layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-      if (IDWriteInlineObject* sign = signFor(slot)) {
-        DWRITE_TRIMMING trimming{};
-        trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
-        layout->SetTrimming(&trimming, sign);
-      }
-      constexpr std::size_t maxCachedLayouts = 128;
-      if (textLayouts.size() >= maxCachedLayouts) textLayouts.erase(textLayouts.begin());
-      textLayouts.push_back({slot, value, rect.w, rect.h, alignment, std::move(layout)});
-      found = textLayouts.end() - 1;
-    }
-    drawTarget()->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), found->layout.Get(),
+    IDWriteTextLayout* layout = cachedTextLayout(
+      formatFor(slot), signFor(slot), value, rect.w, rect.h, alignment);
+    if (!layout) return;
+    drawTarget()->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout,
       brush(token), D2D1_DRAW_TEXT_OPTIONS_CLIP);
   }
 
@@ -2110,36 +2136,24 @@ struct D2dShellRuntime::Impl {
   void textSized(const std::wstring& value, const UiRectF& rect, float pixelSize,
       const float colour[4], DWRITE_TEXT_ALIGNMENT alignment) {
     if (!drawTarget() || !dwrite || value.empty() || !rect.valid()) return;
-    IDWriteTextFormat* format = sizedFormatFor(pixelSize);
     auto* activeScratch = rgbBrush(colour);
-    if (!format || !activeScratch) return;
-    ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(dwrite->CreateTextLayout(value.c_str(),
-          static_cast<UINT32>(value.size()), format, rect.w, rect.h,
-          layout.GetAddressOf())) || !layout) {
-      return;
-    }
-    layout->SetTextAlignment(alignment);
-    layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    drawTarget()->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout.Get(),
+    if (!activeScratch) return;
+    IDWriteTextLayout* layout = cachedTextLayout(
+      sizedFormatFor(pixelSize), nullptr, value, rect.w, rect.h, alignment);
+    if (!layout) return;
+    drawTarget()->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout,
       activeScratch, D2D1_DRAW_TEXT_OPTIONS_CLIP);
   }
 
   void textRgb(FontSlot slot, const std::wstring& value, const UiRectF& rect,
       const float colour[4], DWRITE_TEXT_ALIGNMENT alignment) const {
     if (!drawTarget() || !dwrite || value.empty() || !rect.valid()) return;
-    IDWriteTextFormat* format = formatFor(slot);
     auto* activeScratch = rgbBrush(colour);
-    if (!format || !activeScratch) return;
-    ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(dwrite->CreateTextLayout(value.c_str(),
-          static_cast<UINT32>(value.size()), format, rect.w, rect.h,
-          layout.GetAddressOf())) || !layout) {
-      return;
-    }
-    layout->SetTextAlignment(alignment);
-    layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    drawTarget()->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout.Get(),
+    if (!activeScratch) return;
+    IDWriteTextLayout* layout = cachedTextLayout(
+      formatFor(slot), nullptr, value, rect.w, rect.h, alignment);
+    if (!layout) return;
+    drawTarget()->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout,
       activeScratch, D2D1_DRAW_TEXT_OPTIONS_CLIP);
   }
 
