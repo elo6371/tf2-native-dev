@@ -21,6 +21,10 @@
 #include <unordered_set>
 
 #include "demo_header_internal.h"
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
 
 namespace tf2::native {
 
@@ -165,27 +169,18 @@ namespace {
 
 } // namespace
 
-bool decodeDemoMessageStream(const std::vector<std::uint8_t>& payload,
-                             std::size_t payloadBits,
-                             std::int32_t entryTick,
-                             std::int32_t initialNetworkTick,
-                             DemoNetworkSummary& summary,
-                             DemoMessageStreamResult& result,
-                             std::uint32_t packetOrdinal) {
+bool decodeDemoMessageStreamSpan(const std::uint8_t* payloadData,
+                                 std::size_t payloadBytes,
+                                 std::size_t payloadBits,
+                                 std::int32_t entryTick,
+                                 std::int32_t initialNetworkTick,
+                                 DemoNetworkSummary& summary,
+                                 DemoMessageStreamResult& result,
+                                 std::uint32_t packetOrdinal) {
   result = {};
   const auto firstSound = summary.decodedSoundEvents.size();
-  // F0-a: the reason is deliberately NOT reset per stream. The packet that sets a
-  // budget reason is not always the last one, so clearing here erased the reason
-  // before any caller could read it; it is reset once per scan instead.
-  std::vector<std::uint8_t> trimmed;
-  const std::vector<std::uint8_t>* source = &payload;
-  if (payloadBits < payload.size() * 8u) {
-    // Trailing bits inside the last retained byte are still readable, exactly
-    // as they are on the real demo path where the entry length is byte-aligned.
-    trimmed.assign(payload.begin(), payload.begin() + static_cast<std::ptrdiff_t>((payloadBits + 7u) / 8u));
-    source = &trimmed;
-  }
-  MessageBits bits(*source);
+  const std::size_t byteLen = payloadBits < payloadBytes * 8u ? (payloadBits + 7u) / 8u : payloadBytes;
+  MessageBits bits(payloadData, byteLen);
   std::int32_t networkTick = initialNetworkTick >= 0 ? initialNetworkTick : entryTick;
   bool sawNetTick = false;
   const bool prof = g_scanBreakdown.enabled;
@@ -310,15 +305,56 @@ void resetSummaryForScan(DemoNetworkSummary& summary) {
   summary.entityStates.assign(2048u, EntityState{});
 }
 
+bool decodeDemoMessageStream(const std::vector<std::uint8_t>& payload,
+                             std::size_t payloadBits,
+                             std::int32_t entryTick,
+                             std::int32_t initialNetworkTick,
+                             DemoNetworkSummary& summary,
+                             DemoMessageStreamResult& result,
+                             std::uint32_t packetOrdinal) {
+  return decodeDemoMessageStreamSpan(payload.data(), payload.size(), payloadBits,
+                                     entryTick, initialNetworkTick, summary, result, packetOrdinal);
+}
+
+struct MappedDemoView {
+  HANDLE file = INVALID_HANDLE_VALUE;
+  HANDLE mapping = nullptr;
+  const std::uint8_t* data = nullptr;
+  std::uint64_t size = 0;
+
+  explicit MappedDemoView(const std::filesystem::path& p) {
+    file = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+    LARGE_INTEGER li{};
+    if (!GetFileSizeEx(file, &li) || li.QuadPart <= 0) return;
+    size = static_cast<std::uint64_t>(li.QuadPart);
+    mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    if (!mapping) return;
+    void* view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+    if (view) data = static_cast<const std::uint8_t*>(view);
+  }
+  ~MappedDemoView() {
+    if (data) UnmapViewOfFile(data);
+    if (mapping) CloseHandle(mapping);
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+  }
+  bool valid() const { return data != nullptr && size > 0; }
+};
+
 bool scanDemoEntryRange(const std::filesystem::path& path, const DemoIndex& index,
     DemoNetworkSummary& summary, std::size_t startEntry, std::uint32_t maxDataPackets,
     ProgressiveScanCursor& cursor, const std::function<bool(unsigned)>& progress) {
   if (index.entries.empty()) return false;
-  std::vector<char> fileIoBuffer(512u * 1024u);
+  MappedDemoView mapped(path);
+  std::vector<char> fileIoBuffer;
   std::ifstream file;
-  file.rdbuf()->pubsetbuf(fileIoBuffer.data(), static_cast<std::streamsize>(fileIoBuffer.size()));
-  file.open(path, std::ios::binary);
-  if (!file) return false;
+  if (!mapped.valid()) {
+    fileIoBuffer.resize(512u * 1024u);
+    file.rdbuf()->pubsetbuf(fileIoBuffer.data(), static_cast<std::streamsize>(fileIoBuffer.size()));
+    file.open(path, std::ios::binary);
+    if (!file) return false;
+  }
   std::uint64_t fileCursor = 0;
   const auto seekTo = [&](std::uint64_t offset) -> bool {
     if (fileCursor == offset) return true;
@@ -331,6 +367,15 @@ bool scanDemoEntryRange(const std::filesystem::path& path, const DemoIndex& inde
     }
     if (!file) return false;
     fileCursor = offset;
+    return true;
+  };
+  const auto mapEntrySpan = [&](const DemoIndexEntry& target, std::size_t maxBytes, const std::uint8_t*& ptr, std::size_t& sz) -> bool {
+    ptr = nullptr;
+    sz = 0;
+    if (!mapped.valid() || target.payloadSize == 0 || target.payloadSize > maxBytes
+        || target.payloadOffset > mapped.size || target.payloadSize > mapped.size - target.payloadOffset) return false;
+    ptr = mapped.data + target.payloadOffset;
+    sz = target.payloadSize;
     return true;
   };
   const auto readEntrySeq = [&](const DemoIndexEntry& target, std::vector<std::uint8_t>& out, std::size_t maxBytes) -> bool {
@@ -364,18 +409,30 @@ bool scanDemoEntryRange(const std::filesystem::path& path, const DemoIndex& inde
     }
     const DemoIndexEntry& entry = index.entries[entryIndex];
     if (entry.command == 6) {
-      std::vector<std::uint8_t> dataTablePayload;
-      if (!readEntrySeq(entry, dataTablePayload, 128u * 1024u * 1024u)) {
-        ++summary.malformedPackets;
-      } else {
-        MessageBits dataTableBits(dataTablePayload);
+      const std::uint8_t* dtPtr = nullptr;
+      std::size_t dtSz = 0;
+      if (mapEntrySpan(entry, 128u * 1024u * 1024u, dtPtr, dtSz)) {
+        MessageBits dataTableBits(dtPtr, dtSz);
         if (!readDataTableBody(dataTableBits, summary)) ++summary.malformedPackets;
+      } else {
+        std::vector<std::uint8_t> dataTablePayload;
+        if (!readEntrySeq(entry, dataTablePayload, 128u * 1024u * 1024u)) {
+          ++summary.malformedPackets;
+        } else {
+          MessageBits dataTableBits(dataTablePayload);
+          if (!readDataTableBody(dataTableBits, summary)) ++summary.malformedPackets;
+        }
       }
       continue;
     }
     if (entry.command == 8) {
       std::vector<std::uint8_t> stringTablesPayload;
-      if (!readEntrySeq(entry, stringTablesPayload, 128u * 1024u * 1024u)
+      const std::uint8_t* stPtr = nullptr;
+      std::size_t stSz = 0;
+      if (mapEntrySpan(entry, 128u * 1024u * 1024u, stPtr, stSz)) {
+        stringTablesPayload.assign(stPtr, stPtr + stSz);
+        if (!readDemoStringTablesPayload(stringTablesPayload, summary, entry.tick)) ++summary.malformedPackets;
+      } else if (!readEntrySeq(entry, stringTablesPayload, 128u * 1024u * 1024u)
           || !readDemoStringTablesPayload(stringTablesPayload, summary, entry.tick)) {
         ++summary.malformedPackets;
       }
@@ -390,12 +447,22 @@ bool scanDemoEntryRange(const std::filesystem::path& path, const DemoIndex& inde
     }
     const auto ioStart = prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if (entry.payloadOffset >= 88) {
-      std::uint8_t headerBlock[88] = {};
       const std::uint64_t headerStart = entry.payloadOffset - 88u;
-      if (seekTo(headerStart) && readExact(file, headerBlock, sizeof(headerBlock))) {
-        fileCursor += sizeof(headerBlock);
+      const std::uint8_t* hdrPtr = nullptr;
+      std::uint8_t headerBlock[88] = {};
+      if (mapped.valid() && headerStart + 88u <= mapped.size) {
+        hdrPtr = mapped.data + headerStart;
+      } else if (!mapped.valid()) {
+        if (seekTo(headerStart) && readExact(file, headerBlock, sizeof(headerBlock))) {
+          fileCursor += sizeof(headerBlock);
+          hdrPtr = headerBlock;
+        } else {
+          fileCursor = std::numeric_limits<std::uint64_t>::max();
+        }
+      }
+      if (hdrPtr) {
         DemoViewSample sample;
-        if (parseDemoCmdInfo(headerBlock, 76u, sample)) {
+        if (parseDemoCmdInfo(hdrPtr, 76u, sample)) {
           sample.tick = entry.tick;
           sample.fromSignon = entry.command == 1;
           if (sample.fromSignon) ++summary.signonViewSamples;
@@ -405,12 +472,18 @@ bool scanDemoEntryRange(const std::filesystem::path& path, const DemoIndex& inde
             summary.viewSamples.push_back(sample);
           }
         }
-      } else {
-        fileCursor = std::numeric_limits<std::uint64_t>::max();
       }
     }
-    if (payload.capacity() > 1024u * 1024u) std::vector<std::uint8_t>{}.swap(payload);
-    if (!readEntrySeq(entry, payload, 128u * 1024u * 1024u)) { ++summary.malformedPackets; continue; }
+    const std::uint8_t* pktPtr = nullptr;
+    std::size_t pktSz = 0;
+    if (mapped.valid()) {
+      if (!mapEntrySpan(entry, 128u * 1024u * 1024u, pktPtr, pktSz)) { ++summary.malformedPackets; continue; }
+    } else {
+      if (payload.capacity() > 1024u * 1024u) std::vector<std::uint8_t>{}.swap(payload);
+      if (!readEntrySeq(entry, payload, 128u * 1024u * 1024u)) { ++summary.malformedPackets; continue; }
+      pktPtr = payload.data();
+      pktSz = payload.size();
+    }
     if (prof) {
       g_scanBreakdown.ioMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ioStart).count();
     }
@@ -420,9 +493,9 @@ bool scanDemoEntryRange(const std::filesystem::path& path, const DemoIndex& inde
     }
     const auto streamStart = prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     DemoMessageStreamResult stream;
-    const bool streamOk = decodeDemoMessageStream(payload, payload.size() * 8u, entry.tick,
-                                                  summary.lastNetworkTick, summary, stream,
-                                                  static_cast<std::uint32_t>(entryIndex));
+    const bool streamOk = decodeDemoMessageStreamSpan(pktPtr, pktSz, pktSz * 8u, entry.tick,
+                                                      summary.lastNetworkTick, summary, stream,
+                                                      static_cast<std::uint32_t>(entryIndex));
     ++summary.packetsScanned;
     const auto auditStart = prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if (prof) {

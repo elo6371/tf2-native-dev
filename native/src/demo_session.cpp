@@ -390,7 +390,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       demoNetworkSummary.entityHistoryLimits.maxEvents =
         demoIndex.packetCount >= 35000u ? 98304u : 49152u;
       if (demoIndex.packetCount >= 35000u) {
-        demoNetworkSummary.entityHistoryLimits.checkpointStride = 512u;
+        demoNetworkSummary.entityHistoryLimits.checkpointStride = 1024u;
       }
       demoNetworkSummary.captureProjectileModels = request.captureProjectileModels;
       demoNetworkSummary.projectileTrackLimits.enabled = request.captureProjectileModels;
@@ -800,6 +800,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         }
       }
       postScanMs = traceNowMs() - postScanStartMs;
+      SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
       traceFmt("perf: demoStage1 openDemoMs=%.1f scanMs=%.1f postScanMs=%.1f totalMs=%.1f packets=%zu malformed=%zu",
         openDemoMs, scanMs, postScanMs, traceNowMs() - sessionStartMs,
         demoNetworkSummary.packetsScanned, demoNetworkSummary.malformedPackets);

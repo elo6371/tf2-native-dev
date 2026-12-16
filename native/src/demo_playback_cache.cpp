@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <thread>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -22,8 +24,8 @@ extern const char kSourceContent[];
 namespace tf2::native {
 namespace {
 
-constexpr std::uint32_t kVersion = 0x35435044;  // DPC5 (XPRESS_HUFF chunked)
-constexpr std::uint32_t kContainerMagic = 0x35435044;  // DPC5
+constexpr std::uint32_t kVersion = 0x36435044;  // DPC6 (compact props + parallel XPRESS_HUFF)
+constexpr std::uint32_t kContainerMagic = 0x36435044;  // DPC6
 constexpr std::size_t kChunkBytes = 4u * 1024u * 1024u;
 constexpr std::uint64_t kMaxDecompressedBytes = 1024ull * 1024ull * 1024ull;
 constexpr std::uint64_t kCacheMaxTotalBytes = 512ull * 1024ull * 1024ull;
@@ -33,19 +35,15 @@ using Digest = std::array<std::uint8_t, 32>;
 
 class CompressedChunkWriter {
 public:
+  static constexpr std::size_t kBatchChunks = 4u;
   CompressedChunkWriter(std::ofstream& output, std::uint32_t profile) : out_(output) {
-    CreateCompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, nullptr, &compressor_);
     buf_.reserve(kChunkBytes);
-    // Reserve 16-byte header (magic, profile, totalRawSize) patched on finish().
     const std::uint32_t magic = kContainerMagic;
     const std::uint64_t zeroSize = 0;
     out_.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
     out_.write(reinterpret_cast<const char*>(&profile), sizeof(profile));
     out_.write(reinterpret_cast<const char*>(&zeroSize), sizeof(zeroSize));
     ok_ = static_cast<bool>(out_);
-  }
-  ~CompressedChunkWriter() {
-    if (compressor_) CloseCompressor(compressor_);
   }
   bool write(const void* data, std::size_t length) {
     if (!ok_) return false;
@@ -57,13 +55,22 @@ public:
       p += take;
       length -= take;
       totalRaw_ += take;
-      if (buf_.size() == kChunkBytes && !flushChunk()) return false;
+      if (buf_.size() == kChunkBytes) {
+        pending_.push_back(std::move(buf_));
+        buf_.clear();
+        buf_.reserve(kChunkBytes);
+        if (pending_.size() >= kBatchChunks && !flushBatch()) return false;
+      }
     }
     return true;
   }
   bool finish() {
     if (!ok_) return false;
-    if (!buf_.empty() && !flushChunk()) return false;
+    if (!buf_.empty()) {
+      pending_.push_back(std::move(buf_));
+      buf_.clear();
+    }
+    if (!pending_.empty() && !flushBatch()) return false;
     out_.seekp(8, std::ios::beg);
     out_.write(reinterpret_cast<const char*>(&totalRaw_), sizeof(totalRaw_));
     out_.seekp(0, std::ios::end);
@@ -71,37 +78,53 @@ public:
     return ok_;
   }
 private:
-  bool flushChunk() {
-    if (buf_.empty()) return true;
-    const auto rawLen = static_cast<std::uint32_t>(buf_.size());
-    std::uint32_t compLen = 0;
-    if (compressor_) {
+  bool flushBatch() {
+    const std::size_t n = pending_.size();
+    if (n == 0) return true;
+    std::vector<std::vector<std::uint8_t>> comp(n);
+    std::vector<std::uint32_t> compLens(n, 0);
+    auto compressOne = [&](std::size_t i) {
+      COMPRESSOR_HANDLE h = nullptr;
+      if (!CreateCompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, nullptr, &h) || !h) return;
       SIZE_T outSize = 0;
-      if (!Compress(compressor_, buf_.data(), buf_.size(), nullptr, 0, &outSize)
+      const auto& raw = pending_[i];
+      if (!Compress(h, raw.data(), raw.size(), nullptr, 0, &outSize)
           && GetLastError() == ERROR_INSUFFICIENT_BUFFER && outSize > 0) {
-        compBuf_.resize(outSize);
+        comp[i].resize(outSize);
         SIZE_T written = 0;
-        if (Compress(compressor_, buf_.data(), buf_.size(), compBuf_.data(), compBuf_.size(), &written)
-            && written > 0 && written < buf_.size()) {
-          compLen = static_cast<std::uint32_t>(written);
+        if (Compress(h, raw.data(), raw.size(), comp[i].data(), comp[i].size(), &written)
+            && written > 0 && written < raw.size()) {
+          compLens[i] = static_cast<std::uint32_t>(written);
         }
       }
-    }
-    out_.write(reinterpret_cast<const char*>(&rawLen), sizeof(rawLen));
-    out_.write(reinterpret_cast<const char*>(&compLen), sizeof(compLen));
-    if (compLen > 0) {
-      out_.write(reinterpret_cast<const char*>(compBuf_.data()), compLen);
+      CloseCompressor(h);
+    };
+    if (n == 1) {
+      compressOne(0);
     } else {
-      out_.write(reinterpret_cast<const char*>(buf_.data()), rawLen);
+      std::vector<std::thread> workers;
+      workers.reserve(n);
+      for (std::size_t i = 0; i < n; ++i) workers.emplace_back(compressOne, i);
+      for (auto& w : workers) w.join();
     }
-    buf_.clear();
+    for (std::size_t i = 0; i < n; ++i) {
+      const auto rawLen = static_cast<std::uint32_t>(pending_[i].size());
+      const auto compLen = compLens[i];
+      out_.write(reinterpret_cast<const char*>(&rawLen), sizeof(rawLen));
+      out_.write(reinterpret_cast<const char*>(&compLen), sizeof(compLen));
+      if (compLen > 0) {
+        out_.write(reinterpret_cast<const char*>(comp[i].data()), compLen);
+      } else {
+        out_.write(reinterpret_cast<const char*>(pending_[i].data()), rawLen);
+      }
+    }
+    pending_.clear();
     ok_ = static_cast<bool>(out_);
     return ok_;
   }
   std::ofstream& out_;
-  COMPRESSOR_HANDLE compressor_ = nullptr;
   std::vector<std::uint8_t> buf_;
-  std::vector<std::uint8_t> compBuf_;
+  std::vector<std::vector<std::uint8_t>> pending_;
   std::uint64_t totalRaw_ = 0;
   bool ok_ = false;
 };
@@ -360,7 +383,8 @@ private:
     if (length == 0) return true;
     const std::uint8_t* data = nullptr;
     if (!take(length, data)) return false;
-    value = restoreEntityArchive(std::shared_ptr<const void>(owner_, data), length);
+    auto owned = std::make_shared<std::vector<std::uint8_t>>(data, data + length);
+    value = restoreEntityArchive(std::shared_ptr<const void>(owned, owned->data()), length);
     return static_cast<bool>(value);
   }
   bool field(const std::shared_ptr<const ArchivedEntityStates>& value) {
@@ -395,39 +419,67 @@ bool loadDemoPlaybackCache(const std::filesystem::path& path, std::uint32_t prof
   std::memcpy(&totalRaw, src + 8, 8);
   if (magic != kContainerMagic || hdrProfile != profile
       || totalRaw == 0 || totalRaw > kMaxDecompressedBytes) return false;
-  auto rawVec = std::make_shared<std::vector<std::uint8_t>>(static_cast<std::size_t>(totalRaw));
-  DECOMPRESSOR_HANDLE decompressor = nullptr;
-  if (!CreateDecompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, nullptr, &decompressor)) return false;
+  struct ChunkDesc {
+    std::size_t inOffset = 0;
+    std::size_t outOffset = 0;
+    std::uint32_t rawLen = 0;
+    std::uint32_t compLen = 0;
+  };
+  std::vector<ChunkDesc> chunks;
   std::size_t inPos = 16;
   std::size_t outPos = 0;
-  bool decompOk = true;
   while (inPos < length) {
-    if (inPos + 8 > length) { decompOk = false; break; }
+    if (inPos + 8 > length) return false;
     std::uint32_t rawLen = 0;
     std::uint32_t compLen = 0;
     std::memcpy(&rawLen, src + inPos, 4);
     std::memcpy(&compLen, src + inPos + 4, 4);
     inPos += 8;
-    if (rawLen == 0 || outPos + rawLen > rawVec->size()) { decompOk = false; break; }
-    if (compLen == 0) {
-      if (inPos + rawLen > length) { decompOk = false; break; }
-      std::memcpy(rawVec->data() + outPos, src + inPos, rawLen);
-      inPos += rawLen;
-    } else {
-      if (inPos + compLen > length) { decompOk = false; break; }
-      SIZE_T written = 0;
-      if (!Decompress(decompressor, src + inPos, compLen,
-            rawVec->data() + outPos, rawLen, &written)
-          || written != rawLen) {
-        decompOk = false;
-        break;
-      }
-      inPos += compLen;
-    }
+    const std::size_t payloadLen = compLen > 0 ? compLen : rawLen;
+    if (rawLen == 0 || outPos + rawLen > totalRaw || inPos + payloadLen > length) return false;
+    chunks.push_back({inPos, outPos, rawLen, compLen});
+    inPos += payloadLen;
     outPos += rawLen;
   }
-  CloseDecompressor(decompressor);
-  if (!decompOk || outPos != rawVec->size()) return false;
+  if (outPos != totalRaw) return false;
+  auto rawVec = std::make_shared<std::vector<std::uint8_t>>(static_cast<std::size_t>(totalRaw));
+  const unsigned hw = std::thread::hardware_concurrency();
+  const std::size_t workerCount = (std::max)(std::size_t{1}, (std::min)(chunks.size(), static_cast<std::size_t>(hw > 0 ? (std::min)(hw, 4u) : 4u)));
+  std::atomic<std::size_t> nextChunk{0};
+  std::atomic<bool> decompOk{true};
+  auto workerFn = [&]() {
+    DECOMPRESSOR_HANDLE h = nullptr;
+    if (!CreateDecompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, nullptr, &h) || !h) {
+      decompOk.store(false, std::memory_order_relaxed);
+      return;
+    }
+    while (decompOk.load(std::memory_order_relaxed)) {
+      const std::size_t idx = nextChunk.fetch_add(1, std::memory_order_relaxed);
+      if (idx >= chunks.size()) break;
+      const auto& c = chunks[idx];
+      if (c.compLen == 0) {
+        std::memcpy(rawVec->data() + c.outOffset, src + c.inOffset, c.rawLen);
+      } else {
+        SIZE_T written = 0;
+        if (!Decompress(h, src + c.inOffset, c.compLen,
+              rawVec->data() + c.outOffset, c.rawLen, &written)
+            || written != c.rawLen) {
+          decompOk.store(false, std::memory_order_relaxed);
+          break;
+        }
+      }
+    }
+    CloseDecompressor(h);
+  };
+  if (workerCount == 1) {
+    workerFn();
+  } else {
+    std::vector<std::thread> workers;
+    workers.reserve(workerCount);
+    for (std::size_t i = 0; i < workerCount; ++i) workers.emplace_back(workerFn);
+    for (auto& w : workers) w.join();
+  }
+  if (!decompOk.load(std::memory_order_relaxed)) return false;
   mapped.reset();
   const std::size_t rawTotalLen = rawVec->size();
   std::shared_ptr<const void> rawOwner(rawVec, rawVec->data());

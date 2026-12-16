@@ -53,7 +53,7 @@
       v.assetModelPathFromWorldModelIndex, v.assetModelPathWorldModelOnly, v.assetWeaponViewModelIndexAgrees,
       v.assetWeaponViewModelIndexZero, v.assetWeaponViewModelIndexDiffers, v.assetWeaponClassKnown,
       v.soundMessageCount, v.soundEventCount, v.reliableSoundCount, v.soundPayloadBits,
-      v.rawSoundMessages, v.rawSoundMessagesDropped, v.rawSoundMessagesDroppedPayloadTooLarge,
+      v.rawSoundMessagesDropped, v.rawSoundMessagesDroppedPayloadTooLarge,
       v.rawSoundMessagesDroppedMessageCap, v.decodedSoundEvents, v.decodedSoundEventCapDrops,
       v.decodedSoundEventFailures, v.decodedSoundResourceMatches, v.decodedSoundResourceMisses,
       v.voiceInitCount, v.voiceDataCount, v.voicePayloadBits, v.fileMessageCount, v.setPauseCount,
@@ -169,14 +169,64 @@
   }
   else if constexpr (std::is_same_v<Type, EntityPropertyValue>) {
     if constexpr (std::is_const_v<std::remove_reference_t<decltype(v)>>) {
-      return archive(v.type, v.intValue, v.x, v.y, v.z, v.stringValue(), v.arrayElements(), v.lastWriteTick);
+      const bool hasTick = v.lastWriteTick != -1;
+      const bool int32Fast = v.type == SendPropType::Int
+        && v.intValue >= (std::numeric_limits<std::int32_t>::min)()
+        && v.intValue <= (std::numeric_limits<std::int32_t>::max)();
+      const std::uint8_t tag = static_cast<std::uint8_t>(
+        (static_cast<std::uint8_t>(v.type) & 0x0Fu)
+        | (hasTick ? 0x80u : 0x00u)
+        | (int32Fast ? 0x40u : 0x00u));
+      if (!archive(tag)) return false;
+      if (hasTick && !archive(v.lastWriteTick)) return false;
+      switch (v.type) {
+        case SendPropType::Int:
+          if (int32Fast) {
+            const auto i32 = static_cast<std::int32_t>(v.intValue);
+            return archive(i32);
+          }
+          return archive(v.intValue);
+        case SendPropType::Float: return archive(v.x);
+        case SendPropType::Vector: return archive(v.x, v.y, v.z);
+        case SendPropType::VectorXY: return archive(v.x, v.y);
+        case SendPropType::String: return archive(v.stringValue());
+        case SendPropType::Array: return archive(v.arrayElements());
+        default: return true;
+      }
     } else {
-      std::string str;
-      std::vector<EntityPropertyValue> arr;
-      if (!archive(v.type, v.intValue, v.x, v.y, v.z, str, arr, v.lastWriteTick)) return false;
-      if (!str.empty()) v.mutableStringValue() = std::move(str);
-      if (!arr.empty()) v.mutableArrayElements() = std::move(arr);
-      return true;
+      std::uint8_t tag = 0;
+      if (!archive(tag)) return false;
+      const auto rawType = static_cast<std::uint8_t>(tag & 0x0Fu);
+      if (rawType > static_cast<std::uint8_t>(SendPropType::DataTable)) return false;
+      v.type = static_cast<SendPropType>(rawType);
+      v.lastWriteTick = -1;
+      if ((tag & 0x80u) != 0u && !archive(v.lastWriteTick)) return false;
+      switch (v.type) {
+        case SendPropType::Int:
+          if ((tag & 0x40u) != 0u) {
+            std::int32_t i32 = 0;
+            if (!archive(i32)) return false;
+            v.intValue = i32;
+            return true;
+          }
+          return archive(v.intValue);
+        case SendPropType::Float: return archive(v.x);
+        case SendPropType::Vector: return archive(v.x, v.y, v.z);
+        case SendPropType::VectorXY: return archive(v.x, v.y);
+        case SendPropType::String: {
+          std::string str;
+          if (!archive(str)) return false;
+          if (!str.empty()) v.mutableStringValue() = std::move(str);
+          return true;
+        }
+        case SendPropType::Array: {
+          std::vector<EntityPropertyValue> arr;
+          if (!archive(arr)) return false;
+          if (!arr.empty()) v.mutableArrayElements() = std::move(arr);
+          return true;
+        }
+        default: return true;
+      }
     }
   }
   else if constexpr (std::is_same_v<Type, EntityState>) {
