@@ -473,7 +473,9 @@ bool buildKillIconAtlas(const ModTextureIndex& index,
     const ModTextureEntry* entry = index.find(k);
     if (!entry) continue;
     for (bool highlighted : {false, true}) {
-      const std::string vtfPath = normalizeModTextureVtfPath(highlighted ? entry->dfile : entry->dnegfile);
+      // TF2 mod_textures: dfile (d_images) is light silhouette for dark cards;
+      // dnegfile (dneg_images) is dark negative silhouette for light highlighted cards.
+      const std::string vtfPath = normalizeModTextureVtfPath(highlighted ? entry->dnegfile : entry->dfile);
       const DecodedVtf* vtf = loadVtf(vtfPath);
       if (!vtf) continue;
       if (static_cast<std::uint32_t>(entry->x + entry->w) > vtf->width ||
@@ -533,8 +535,22 @@ bool buildKillIconAtlas(const ModTextureIndex& index,
                                   static_cast<std::size_t>(e->x)) * 4u;
       const std::size_t dstRow = (static_cast<std::size_t>(p.dstY + row) * out.width +
                                   static_cast<std::size_t>(p.dstX)) * 4u;
-      std::memcpy(out.rgba.data() + dstRow, vtf->rgba.data() + srcRow,
-                  static_cast<std::size_t>(e->w) * 4u);
+      for (int col = 0; col < e->w; ++col) {
+        const std::size_t si = srcRow + static_cast<std::size_t>(col) * 4u;
+        const std::size_t di = dstRow + static_cast<std::size_t>(col) * 4u;
+        const std::uint8_t a = vtf->rgba[si + 3];
+        for (int ch = 0; ch < 3; ++ch) {
+          const int c = static_cast<int>(vtf->rgba[si + ch]);
+          if (p.icon.highlighted) {
+            // Crisp dark charcoal silhouette on cream highlighted card (#EBE2CA).
+            out.rgba[di + ch] = static_cast<std::uint8_t>((c * 45) / 100);
+          } else {
+            // Crisp bright off-white silhouette on dark card (#282420).
+            out.rgba[di + ch] = static_cast<std::uint8_t>((std::min)(255, c + ((255 - c) * 65) / 100));
+          }
+        }
+        out.rgba[di + 3] = a;
+      }
     }
     KillIconAtlasSlot slot;
     slot.key = e->key;

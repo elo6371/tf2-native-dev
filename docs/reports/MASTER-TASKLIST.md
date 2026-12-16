@@ -1173,3 +1173,11 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - [x] **`T8.1–T8.5` Pyro 火焰 / Crit / 飞行物轨迹**（5 项，P1；已合入 `5b25ab3f` / `ee4d564d`）：Pyro 火焰与灼烧暗角、Crit/Mini-Crit Fresnel 与弹道、Catmull-Rom 轨迹丝带（`shaderJobs[22]`）；`temp_effect_probe --gameplay-fx`（`status=pass`）、`projectile_track_probe --self-test`（`all assertions held`）、`gate-lint.sh` 通过。
 - [x] **`T9.1–T9.5` 异常帧检测去噪 / 规则矩阵 / 复查**（5 项，P1；已合入 `2d7505ca` / `6823a6b3`）：`AuditContextGuard` 白名单、6 类反作弊矩阵、置信度评分与复查工作流；`demo_open_probe --player-audit-review-selftest`（`PLAYER-AUDIT-REVIEW=PASS` + `T9-SYNTHETIC-SUITE=PASS`）通过。
 - [x] **`T10.1–T10.4` logs.tf 准度统计**（4 项，P1；已合入 `adc6a39c` / `2fea2034`）：按玩家 × 职业 × 武器准度统计与 D2D 面板；`demo_open_probe --accuracy-stats`（`checks=21 failed=0`）、`gate-lint.sh` 通过。
+
+### 2026-12-16 所有者实机反馈跟进（`pl_upward_f12` 截图核验）
+
+- [x] **击杀播报武器图标高对比度修复**：修正 `mod_textures.cpp` 中 `dfile`（亮色图标用于深色卡片）与 `dnegfile`（暗色反相图标用于浅色高亮卡片）的明暗反转，并增强深色卡片亮白度与浅色卡片深炭黑对比度；`mod_textures_probe` 新增亮/暗卡像素亮度断言。
+- [ ] **`pl_upward_f12` 卷帘门仍有异常**（待排查复修：实机复验仍存在错位/异常）。
+- [ ] **`pl_upward_f12` 铁丝网仍有异常**（待排查复修：实机复验仍存在显示异常）。
+- [ ] **步哨枪（Sentry）发射火箭方向朝向不对**（待排查复修：实机截图确认火箭弹体朝向偏转）。
+- [ ] **Heavy 第三人称拳头错位**（待排查复修：近战拳头第三人称手部/模型错位）。

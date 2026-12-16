@@ -146,10 +146,36 @@ void runRealTf2Test(const std::filesystem::path& tfDir) {
       "scattergun", "headshot", "backstab", "bleed_kill", "deflect_rocket", "obj_sentrygun", "skull"
   };
   check(tf2::native::buildKillIconAtlas(index, keys, chain, atlas, &err), "real-vpk-atlas-build");
-  check(atlas.decodedVtfCount >= 4 && atlas.findSlot("scattergun", false) != nullptr
-      && atlas.findSlot("scattergun", true) != nullptr, "real-vpk-atlas-both-variants");
-  std::printf("real-tf2: entries=%zu atlas=%ux%u vtfs=%zu slots=%zu\n",
-      index.entries.size(), atlas.width, atlas.height, atlas.decodedVtfCount, atlas.slots.size());
+  const auto* darkCardSlot = atlas.findSlot("scattergun", false);
+  const auto* lightCardSlot = atlas.findSlot("scattergun", true);
+  check(atlas.decodedVtfCount >= 4 && darkCardSlot != nullptr && lightCardSlot != nullptr,
+      "real-vpk-atlas-both-variants");
+  auto meanOpaqueLuma = [&](const tf2::native::KillIconAtlasSlot* slot) -> double {
+    if (!slot) return -1.0;
+    const std::uint32_t x0 = static_cast<std::uint32_t>(slot->uv[0] * atlas.width + 0.5f);
+    const std::uint32_t y0 = static_cast<std::uint32_t>(slot->uv[1] * atlas.height + 0.5f);
+    const std::uint32_t x1 = static_cast<std::uint32_t>(slot->uv[2] * atlas.width + 0.5f);
+    const std::uint32_t y1 = static_cast<std::uint32_t>(slot->uv[3] * atlas.height + 0.5f);
+    double sum = 0.0;
+    std::size_t count = 0;
+    for (std::uint32_t y = y0; y < y1 && y < atlas.height; ++y) {
+      for (std::uint32_t x = x0; x < x1 && x < atlas.width; ++x) {
+        const std::size_t idx = (static_cast<std::size_t>(y) * atlas.width + x) * 4u;
+        if (atlas.rgba[idx + 3] >= 128) {
+          sum += 0.299 * atlas.rgba[idx] + 0.587 * atlas.rgba[idx + 1] + 0.114 * atlas.rgba[idx + 2];
+          ++count;
+        }
+      }
+    }
+    return count > 0 ? sum / static_cast<double>(count) : -1.0;
+  };
+  const double darkCardLuma = meanOpaqueLuma(darkCardSlot);
+  const double lightCardLuma = meanOpaqueLuma(lightCardSlot);
+  check(darkCardLuma >= 200.0, "real-vpk-dark-card-icon-is-bright");
+  check(lightCardLuma >= 0.0 && lightCardLuma <= 80.0, "real-vpk-light-card-icon-is-dark");
+  std::printf("real-tf2: entries=%zu atlas=%ux%u vtfs=%zu slots=%zu darkCardLuma=%.1f lightCardLuma=%.1f\n",
+      index.entries.size(), atlas.width, atlas.height, atlas.decodedVtfCount, atlas.slots.size(),
+      darkCardLuma, lightCardLuma);
 }
 
 }  // namespace
