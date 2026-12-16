@@ -1213,3 +1213,14 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - [x] **HOTFIX-2 消除鼠标移动与切换饰品时的 UI 双重重绘卡顿**：移除 `ui_d2d.cpp` 中每次 `WM_MOUSEMOVE` 触发双通道离屏重绘的 `workspaceCacheBitmap`，恢复轻量单通道绘制（保留 `H`/`?` 快捷键速查浮层）；`main.cpp` 菜单栏 `kMenuFxCosmetics` 同步更新持久化设置，并确保桌面 `settings.ini` 默认 `cosmetics=1`（开启饰品）。
 - [x] **HOTFIX-3 武器多皮肤 VTF 解码/上传去重 & `PERF-2` 零拷贝复用**：`native_renderer_entity.cpp` 增加 `skinFamily != 0 -> 0` 材质回退，`main.cpp` 附着加载线程与初始加载跳过与 `family 0` VTF 完全相同的皮肤变体（保留澳元素/Botkiller 独立皮肤，消除高达 16x 冗余 VTF 解码与 GPU 纹理上传）；`PERF-2` 错帧缓存改为 `const auto&` 零拷贝引用。实测 `45process.dem` 帧节奏 `uploadMs` 由 `2.343 ms` 降至 `1.719 ms`，`cpuSum` 由 `2.99 ms` 降至 `2.49 ms`，`p95FrameMs=9.94 ms`，零闪退；`gate-lint.sh` `PASS findings=0`。
 - [x] **HOTFIX-4 根治播放 <1 分钟 `0xc0000005`（`memcpy` RVA `0x4acdbb`）闪退与天空盒红蓝异常物体**：通过分析 Windows CrashDump (`tf2_demo_native.exe.42620.dmp` 及全部历史转储) 定位到 `native_renderer_overlay.cpp::setProjectileTrackPoints` 创建/拷贝 `std::vector<TrajectoryRibbonVertex>`（56 字节/顶点）时误用了 `sizeof(WorldVertex)`（远大于 56 字节），且 `native_renderer_frame.cpp` 绘制弹道丝带时 `trackStride` 也误传 `sizeof(WorldVertex)`——导致顶点步幅错位将红/蓝阵营弹道拉成巨型碎片射向天空盒，并在弹道顶点数增多时 `memcpy` 越界读穿虚拟内存页触发 `0xc0000005`。三处统一修正为 `sizeof(TrajectoryRibbonVertex)` 并通过全部探针与连续回放压测。
+
+### 2026-12-16 v0.1.5 性能、特效、视角/动画与 logs.tf 数据面板收口
+
+| 编号 | 任务项 | 提交 SHA | 实测结果 |
+|---|---|---|---|
+| V15-1 | 内存瘦身（1.2 GB → ~600 MB）：释放扫描缓存/纹理查询表、默认模型 VTF 512 上限、K32EmptyWorkingSet | `c3e51349` | Working Set `1,223 MB → 327–377 MB`，Private Commit `-1.41 GB` |
+| V15-2 | 工作区导播 HUD 交互 & 删除底中重复观察卡片：左右 BLU/RED 血条点击切视角；移除图二底中卡片 | `b177d5e4` | `hudBroadcastHitTestPlayer` 点击切视角；`showObservedCard=false` 移除重复卡 |
+| V15-3 | 火箭/粘弹/榴弹红蓝球形爆炸特效（`~0.38s` 快现渐隐双层球体） | `b177d5e4` | `CTETFExplosion`/`CTEExplosion` 按发射者/弹道队伍区分红蓝渐变球体 |
+| V15-4 | 修复士兵第一人称莫名其妙瞬移（插值 `hold` 覆写活快照 + `playerSpeedLimit=3600`） | `da1884c7` | 仅 `lerp` 写入插值位姿，`hold` 保留原快照；火箭跳高速不回弹瞬移 |
+| V15-5 | 补全 Demoman 及全兵种第三人称开火动画（按 `weaponPoseFamily` 匹配 + Pyro 气爆） | `da1884c7` | 全 9 兵种主/副/近战/PDA/ITEM 开火与下蹲开火序列补齐 |
+| V15-6 | 对局数据面板对齐 `logs.tf` + 士兵火箭筒/Demoman 榴弹与粘弹准度 | `a5a88665` | 新增 `BS`/`HR`/`Ubers`/`Drops` 与医生统计表；火箭/榴弹/粘弹独立统计命中率 |
