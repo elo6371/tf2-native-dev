@@ -1,3 +1,11 @@
+## v0.1.6 修复与升级（2026-12-16 全部完成）
+- [x] **Upward POV Demoman 脚下黑盒子异物去除**（`e7ca1c9b`）：独立 prop 通道屏蔽所有 `CTFWearable*` / `CTFPowerupBottle` / `CTFSpellBook`，饰品 Bonemerge 通道丢弃 `mergedBones == 0` 的未绑定饰品，彻底杜绝脚下 `(0,0,0)` 原点异物。
+- [x] **POV 非录制者第一人称模型/武器补全 + PVS 离开隐藏/重进恢复**（`e7ca1c9b`）：修复 `synthesizeViewModelForPlayer` 缺少 `hasModelIndex=true` 导致被动画合约拒收的问题，优先匹配 `idle` 序列；`g_povTargetLeftPvs` 触发时同步隐藏手臂/武器/挂件，重回视野立即恢复。
+- [x] **Demoman 第三人称武器随动作移动（通用 `c_models` Bonemerge）**（`e7ca1c9b`）：将 `buildWearableBoneMatrices` 从仅限医疗枪/机枪/拳套扩展至所有全骨骼匹配的 3P `c_models` 武器（含榴弹发射器/粘弹发射器多骨骼），武器严格跟随 3P 射击/换弹/移动动画。
+- [x] **击杀停留在原地，复活后视角回到原观察玩家**（`e7ca1c9b`）：`WorkspaceCameraPose` 记录死亡玩家实体与 tick，死亡停留期间暂停 `g_spectateDirector` 自动跳转，检测到原玩家复活后立即解除停留并切回原观察玩家（POV 录制者同步恢复录制视角）。
+- [x] **Demo 紧凑磁盘缓存（二次打开秒加载 & 体积可控）**（`ee2536fc`）：开启 `kDemoDiskCacheEnabled=true`，升级至 `DPC5` 4MB 分块 `XPRESS_HUFF` 压缩（`pl_upward_f12.dem` 缓存从 624.22 MB 压至 139.54 MB，4.5x 压缩；二次打开实测 **1.05 s** 秒加载 vs 冷扫 18.89 s），内置 512 MB 目录 LRU 自动清理。
+- [x] **鉴挂系统全面升级（参考 GitHub 开源反作弊与知名外挂特征，明确标注外挂类型）**（`589c370c`）：参考 MegaAntiCheat / Nocrex/demo-analysis / StAC-tf2 / Little-Anti-Cheat，新增 **Crit-Hack 暴击操纵挂** 与 **FakeLag/Backtrack 假卡回溯** 检测，并为全部外挂检测输出中英文明确外挂类型与 LMAOBOX/Amalgam/Cathook/Rijin 特征标签（分析缓存升级至 `DMA5`）。
+
 # TF2 Native 总任务清单（2026-11-30 晚间审计修订版，唯一有效版本；2026-12-02 夜间再修订；2026-12-07 晚间再修订）
 
 > **单源真相声明**：本文件（仓库内 `docs/reports/MASTER-TASKLIST.md`）是项目唯一有效的总任务清单。**立即废止**仓库外 `D:/TF2_Native_Delivery/handoff/MASTER-TASKLIST.md` 双写同步，避免旧快照反向覆盖主库（2026-11-30 `df2c7e5f` 已发生旧版覆盖事故）。
