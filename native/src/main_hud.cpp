@@ -3245,8 +3245,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       ? g_hudCrosshairViewport : fullscreenViewport;
     const std::string observedName = name.known && !nameFallback ? name.display : std::string{};
     if (!overviewOpen && !(broadcast.active && broadcast.visible)) {
-      tf2::native::appendUiShellFullscreenVitals(fsOverlay.shapes, fsOverlay.barLayout,
-        target, observedName, playerDetails);
+      tf2::native::appendUiShellPlayerVitals(fsOverlay.shapes, viewport, target, observedName);
       key += "\nfullscreen-vitals:" + hudVitalsLine(target, '-') + '\n'
         + observedName + '\n' + playerDetails;
     }

@@ -1530,6 +1530,36 @@ void captureProjectileModels(DemoNetworkSummary& summary, std::int32_t tick,
         std::string reason;
         if (modelIndex > 0 && modelIndex <= UINT16_MAX
             && resolveEntityWorldMatrix(summary.entityStates, slot, sample.matrix, reason)) {
+          const auto& projClassName = summary.serverClassSchemas[classIndex].name;
+          if (projClassName == "CTFProjectile_SentryRocket"
+              || projClassName == "CTFProjectile_Rocket") {
+            const auto* velProp = findPropertyCandidate(state, "m_vInitialVelocity");
+            if (!velProp || velProp->type != SendPropType::Vector) {
+              velProp = findPropertyCandidate(state, "m_vecVelocity");
+            }
+            if (velProp && velProp->type == SendPropType::Vector
+                && std::isfinite(velProp->x) && std::isfinite(velProp->y) && std::isfinite(velProp->z)) {
+              const float speed = std::sqrt(velProp->x * velProp->x + velProp->y * velProp->y + velProp->z * velProp->z);
+              if (speed >= 8.0f) {
+                constexpr float kRadToDeg = 57.295779513f;
+                const float yaw = std::atan2(velProp->y, velProp->x) * kRadToDeg;
+                const float pitch = std::atan2(-velProp->z, std::hypot(velProp->x, velProp->y)) * kRadToDeg;
+                const float originZero[3] = {0.0f, 0.0f, 0.0f};
+                const float velAngles[3] = {pitch, yaw, 0.0f};
+                EntityModelWorldMap unitWorld{};
+                unitWorld.horizontalScale = 1.0f;
+                unitWorld.zScale = 1.0f;
+                EntityModelInstanceRows velRows{};
+                if (buildEntityModelInstanceRows(originZero, velAngles, true, unitWorld, velRows, true)) {
+                  for (int r = 0; r < 3; ++r) {
+                    sample.matrix[r * 4 + 0] = velRows.positionRows[r * 4 + 0];
+                    sample.matrix[r * 4 + 1] = velRows.positionRows[r * 4 + 1];
+                    sample.matrix[r * 4 + 2] = velRows.positionRows[r * 4 + 2];
+                  }
+                }
+              }
+            }
+          }
           sample.spawnTick = tick;
           sample.classId = state.classId;
           sample.modelIndex = static_cast<std::uint16_t>(modelIndex);

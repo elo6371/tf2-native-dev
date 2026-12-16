@@ -1177,7 +1177,9 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 ### 2026-12-16 所有者实机反馈跟进（`pl_upward_f12` 截图核验）
 
 - [x] **击杀播报武器图标高对比度修复**：修正 `mod_textures.cpp` 中 `dfile`（亮色图标用于深色卡片）与 `dnegfile`（暗色反相图标用于浅色高亮卡片）的明暗反转，并增强深色卡片亮白度与浅色卡片深炭黑对比度；`mod_textures_probe` 新增亮/暗卡像素亮度断言。
-- [ ] **`pl_upward_f12` 卷帘门仍有异常**（待排查复修：实机复验仍存在错位/异常）。
-- [ ] **`pl_upward_f12` 铁丝网仍有异常**（待排查复修：实机复验仍存在显示异常）。
-- [ ] **步哨枪（Sentry）发射火箭方向朝向不对**（待排查复修：实机截图确认火箭弹体朝向偏转）。
-- [ ] **Heavy 第三人称拳头错位**（待排查复修：近战拳头第三人称手部/模型错位）。
+- [x] **`pl_upward_f12` 卷帘门仍有异常**（已修复，待实机复验）：修正 `main.cpp` `composeDynamicBrushPose` 中 `local[12]` 缺失中间行 `{0,1,0,0}` 导致无旋转动态笔刷塌缩的矩阵 bug，并在 `mapNetworkDraws` 骨骼动画循环放行 `door_slide` / `_dynamic.mdl`（含 13 骨 3 序列 `door_slide_large_dynamic.mdl`）驱动 `m_nSequence`/`m_flCycle` 卷帘开合动画。
+- [x] **`pl_upward_f12` 铁丝网仍有异常**（已修复，待实机复验）：`native_renderer_shaders.cpp` 对世界图集 `$alphatest` 镂空材质（`featureMask & 16u`，含 `METAL/CHICKEN_WIRE001`）改用 `SampleLevel(..., 0.0)` 采样 mip 0，消除远距离/掠射角 mipmap alpha 均值超过 `0.25` 导致的实心黑块与相邻图块渗色。
+- [x] **步哨枪（Sentry）发射火箭方向朝向不对**（已修复，待实机复验）：`demo_header_entity.cpp` `captureProjectileModels` 对 `CTFProjectile_SentryRocket`/`CTFProjectile_Rocket` 优先依据 `m_vInitialVelocity`/`m_vecVelocity` 计算 Source 俯仰/偏航角覆盖旋转矩阵；`main.cpp` 渲染插值兜底校验实际轨迹位移向量与弹体 `+X` 前向夹角（`dot < 0.85` 时按轨迹对齐）。
+- [x] **Heavy 第三人称拳头错位**（已修复，待实机复验）：`main.cpp` 两处 `wearableBindings` 采集扩展覆盖 `bip_hand_L/R`、`bip_lowerArm_L/R`、`weapon_bone_L` 骨骼武器，并在手持武器骨骼合并路径纳入 `CTFFists`（`merge.mergedBones > 0`），避免双手拳套回落至单骨刚性 `weapon_bone`。
+- [x] **全屏正在观察玩家 UI（血条 / 名字 / 子弹数）与工作区统一**（已修复，待实机复验）：`main_hud.cpp` 全屏覆盖层改为调用与工作区一致的 `appendUiShellPlayerVitals(fsOverlay.shapes, viewport, target, observedName)`，统一血量、居中玩家名与弹药布局样式。
+- [ ] **设置面板新增画质选项**（先不做，后续规划：抗锯齿倍率 MSAA、各项光照开关选项）。

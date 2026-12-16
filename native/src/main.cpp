@@ -1343,6 +1343,7 @@ bool composeDynamicBrushPose(const std::vector<tf2::native::EntityState>& states
     }
     if (!hasOrigin && !hasAngles) continue;
     float local[12] = {1.0f, 0.0f, 0.0f, 0.0f,
+                       0.0f, 1.0f, 0.0f, 0.0f,
                        0.0f, 0.0f, 1.0f, 0.0f};
     if (hasAngles) dynamicBrushRotationRows(angles, local);
     local[3] = origin[0]; local[7] = origin[1]; local[11] = origin[2];
@@ -3754,8 +3755,13 @@ PreparedAttachPayload prepareAttachMeshPayload(
     payload.boneNames.push_back(bone.name);
   }
   payload.attachments = request.inspection.metadata.attachments;
-  if (collectWearableBindings || (!request.inspection.metadata.bones.empty()
-      && request.inspection.metadata.bones.front().name == "weapon_bone_L")) {
+  const bool bonemergedWeaponBones = std::any_of(
+    request.inspection.metadata.bones.begin(), request.inspection.metadata.bones.end(),
+    [](const auto& b) {
+      return b.name == "weapon_bone_L" || b.name == "bip_hand_L" || b.name == "bip_hand_R"
+        || b.name == "bip_lowerArm_L" || b.name == "bip_lowerArm_R";
+    });
+  if (collectWearableBindings || bonemergedWeaponBones) {
     payload.wearableBindings = tf2::native::wearableBoneBindings(request.inspection.metadata.bones);
   }
 
@@ -10129,8 +10135,13 @@ bool outlineVertexExtent = false;
     // on the owner's skeleton, and the loader's metadata is gone by the time the
     // draw loop runs. Kept only when the switch is on: an `off` run must not pay
     // for a table nothing reads.
-    if (tf2::native::main_internal::g_cliCosmetics
-        || (!metadata.bones.empty() && metadata.bones.front().name == "weapon_bone_L")) {
+    const bool bonemergedWeaponBones = std::any_of(
+      metadata.bones.begin(), metadata.bones.end(),
+      [](const auto& b) {
+        return b.name == "weapon_bone_L" || b.name == "bip_hand_L" || b.name == "bip_hand_R"
+          || b.name == "bip_lowerArm_L" || b.name == "bip_lowerArm_R";
+      });
+    if (tf2::native::main_internal::g_cliCosmetics || bonemergedWeaponBones) {
       entityWearableBindingsByCacheKey[cacheKey] =
         tf2::native::wearableBoneBindings(metadata.bones);
     }
@@ -20086,6 +20097,36 @@ bool outlineVertexExtent = false;
                   const double frac = (evalTick - static_cast<double>(prevSample.tick)) / spanTicks;
                   tf2::native::interp_quat::slerpTransformRows(
                     prevSample.matrix.data(), next->matrix.data(), frac, renderMatrix.data());
+                  if (dist >= 1.0 && prevSample.classId >= 0
+                      && static_cast<std::size_t>(prevSample.classId) < demoNetworkSummary.serverClassSchemas.size()) {
+                    const auto& projCls = demoNetworkSummary.serverClassSchemas[static_cast<std::size_t>(prevSample.classId)].name;
+                    if (projCls == "CTFProjectile_SentryRocket" || projCls == "CTFProjectile_Rocket") {
+                      const double invDist = 1.0 / dist;
+                      const double fx = dx * invDist, fy = dy * invDist, fz = dz * invDist;
+                      const double dotFwd = static_cast<double>(renderMatrix[0]) * fx
+                        + static_cast<double>(renderMatrix[4]) * fy
+                        + static_cast<double>(renderMatrix[8]) * fz;
+                      if (dotFwd < 0.85) {
+                        constexpr float kRadToDeg = 57.295779513f;
+                        const float yaw = static_cast<float>(std::atan2(fy, fx)) * kRadToDeg;
+                        const float pitch = static_cast<float>(std::atan2(-fz, std::hypot(fx, fy))) * kRadToDeg;
+                        const float originZero[3] = {0.0f, 0.0f, 0.0f};
+                        const float velAngles[3] = {pitch, yaw, 0.0f};
+                        tf2::native::EntityModelWorldMap unitWorld{};
+                        unitWorld.horizontalScale = 1.0f;
+                        unitWorld.zScale = 1.0f;
+                        tf2::native::EntityModelInstanceRows velRows{};
+                        if (tf2::native::buildEntityModelInstanceRows(
+                              originZero, velAngles, true, unitWorld, velRows, true)) {
+                          for (int r = 0; r < 3; ++r) {
+                            renderMatrix[r * 4 + 0] = velRows.positionRows[r * 4 + 0];
+                            renderMatrix[r * 4 + 1] = velRows.positionRows[r * 4 + 1];
+                            renderMatrix[r * 4 + 2] = velRows.positionRows[r * 4 + 2];
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -24088,18 +24129,21 @@ bool outlineVertexExtent = false;
                     [&] {
                       const bool isMedigun = held->second.lookup.weaponClassName == "CWeaponMedigun";
                       const bool isMinigun = held->second.lookup.weaponClassName == "CTFMinigun";
-                      if (!isMedigun && !isMinigun) return;
+                      const bool isFists = held->second.lookup.weaponClassName == "CTFFists";
+                      if (!isMedigun && !isMinigun && !isFists) return;
                       const auto weaponBones = entityWearableBindingsByCacheKey.find(
                         held->second.weaponCacheKey);
                       const auto ownerNames = entityBoneNamesByCacheKey.find(cacheKey);
                       if (weaponBones == entityWearableBindingsByCacheKey.end()
                           || ownerNames == entityBoneNamesByCacheKey.end()) return;
                       // The Medigun root follows the left grip; Minigun merges weapon_bone
-                      // and spins its barrel child bone by angular velocity while spun up.
+                      // and spins its barrel child bone by angular velocity while spun up;
+                      // Heavy fists/gloves bonemerge onto bip_hand_L/R + lowerArm_L/R.
                       const auto merge = tf2::native::buildWearableBoneMatrices(
                         weaponBones->second, ownerNames->second, sampled.boneModelMatrices);
                       if (!merge.ownerPoseAvailable || merge.bones == 0
-                          || merge.mergedBones != merge.bones) return;
+                          || (!isFists && merge.mergedBones != merge.bones)
+                          || (isFists && merge.mergedBones == 0)) return;
                       auto matrices = merge.matrices;
                       if (isMinigun) {
                         std::size_t barrelBone = weaponBones->second.size();
@@ -24611,8 +24655,10 @@ bool outlineVertexExtent = false;
           const auto classIndex = static_cast<std::size_t>(state.classId);
           const bool sentry = building && classIndex < demoNetworkSummary.serverClassSchemas.size()
             && demoNetworkSummary.serverClassSchemas[classIndex].name == "CObjectSentrygun";
+          const bool animatedDoor = path.find("door_slide") != std::string::npos
+            || path.find("_dynamic.mdl") != std::string::npos;
           if (path != "models/props_gameplay/resupply_locker.mdl"
-              && !building) continue;
+              && !building && !animatedDoor) continue;
           tf2::native::AnimationSampleRequest request;
           std::string reason;
           readPlaybackState(static_cast<std::uint16_t>(prop.entityIndex), request, reason);
