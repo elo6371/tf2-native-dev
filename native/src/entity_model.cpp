@@ -1254,6 +1254,8 @@ ViewModelEntityLookup synthesizeViewModelForPlayer(
   }
   lookup.input.entityPresent = true;
   lookup.input.entityIndex = -1;
+  lookup.input.hasModelIndex = true;
+  lookup.input.modelIndex = 1;
   lookup.input.entityModelPath = armsPath;
   lookup.input.hasOwner = true;
   lookup.input.ownerEntity = static_cast<int>(playerEntityIndex);

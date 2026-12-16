@@ -482,6 +482,9 @@ struct WorkspaceCameraPose {
   float pitch = 0.0f;
   float yaw = 0.0f;
   bool valid = false;
+  std::int32_t entityIndex = -1;
+  std::int32_t deathTick = -1;
+  bool observedDead = false;
 };
 WorkspaceCameraPose g_workspaceFreeCamera;
 WorkspaceCameraPose g_workspaceDeathCamera;
@@ -20651,6 +20654,9 @@ bool outlineVertexExtent = false;
                 }
               } else {
                 g_workspaceDeathCamera = previousWorkspacePose;
+                g_workspaceDeathCamera.entityIndex = previousWorkspaceTarget;
+                g_workspaceDeathCamera.deathTick = sceneEntryTick;
+                g_workspaceDeathCamera.observedDead = false;
               }
               traceFmt("workspace: death tick=%d victim=%d choice=%u next=%d hold=%d",
                 death->serverTick, previousWorkspaceTarget, static_cast<unsigned>(g_workspaceDeathView),
@@ -21425,6 +21431,16 @@ bool outlineVertexExtent = false;
                   || ((liveEffects & 0x01) != 0 && hasOwner))) {
                 continue;
               }
+            }
+          }
+          {
+            const bool isWearableClass =
+              instance.className.rfind("CTFWearable", 0) == 0
+              || instance.className == "CTFPowerupBottle"
+              || instance.className == "CTFSpellBook";
+            if (isWearableClass) {
+              ++cosmeticSkippedStandalone;
+              continue;
             }
           }
           if (tf2::native::main_internal::g_cliCosmetics
@@ -24273,9 +24289,9 @@ bool outlineVertexExtent = false;
                         tf2::native::buildWearableBoneMatrices(
                           wearableBindings->second, ownerBoneNames->second,
                           sampled.boneModelMatrices);
-                      if (!merge.ownerPoseAvailable || merge.matrices.empty()) {
-                        // The owner has no usable pose this frame. The piece is
-                        // DROPPED and counted; it is not moved somewhere else.
+                      if (!merge.ownerPoseAvailable || merge.matrices.empty() || merge.mergedBones == 0) {
+                        // The owner has no usable pose this frame or zero bones merged
+                        // (which would strand the wearable at (0,0,0) between the player's feet).
                         ++cosmeticPoseUnavailable;
                         continue;
                       }
@@ -24447,18 +24463,16 @@ bool outlineVertexExtent = false;
                     attachDraw.hasLocalMatrix = true;
                     std::copy(holdMatrix.begin(), holdMatrix.end(), attachDraw.localPositionRows);
                     [&] {
-                      const bool isMedigun = held->second.lookup.weaponClassName == "CWeaponMedigun";
                       const bool isMinigun = held->second.lookup.weaponClassName == "CTFMinigun";
                       const bool isFists = held->second.lookup.weaponClassName == "CTFFists";
-                      if (!isMedigun && !isMinigun && !isFists) return;
                       const auto weaponBones = entityWearableBindingsByCacheKey.find(
                         held->second.weaponCacheKey);
                       const auto ownerNames = entityBoneNamesByCacheKey.find(cacheKey);
                       if (weaponBones == entityWearableBindingsByCacheKey.end()
                           || ownerNames == entityBoneNamesByCacheKey.end()) return;
-                      // The Medigun root follows the left grip; Minigun merges weapon_bone
-                      // and spins its barrel child bone by angular velocity while spun up;
-                      // Heavy fists/gloves bonemerge onto bip_hand_L/R + lowerArm_L/R.
+                      // Bonemerge all c_models held weapons whose bones match the owner skeleton
+                      // (including Demoman grenade/sticky launchers, Medigun, Minigun, Fists) so
+                      // every weapon bone (weapon_bone, weapon_bone_1/2/L) follows 3P animations.
                       const auto merge = tf2::native::buildWearableBoneMatrices(
                         weaponBones->second, ownerNames->second, sampled.boneModelMatrices);
                       if (!merge.ownerPoseAvailable || merge.bones == 0
@@ -25638,7 +25652,14 @@ bool outlineVertexExtent = false;
       // table membership and bone count are each re-derived from what the
       // snapshot said, and a failure in any of them leaves the bind pose in place
       // rather than a half-applied pose. viewmodel.h carries the order.
-      if (viewModelRequested) {
+      if (viewModelRequested && g_povTargetLeftPvs) {
+        tf2::native::ViewModelDrawState hiddenVm;
+        hiddenVm.enabled = false;
+        hiddenVm.reason = "POV target left PVS";
+        renderer.setViewModelState(hiddenVm);
+        renderer.setViewModelWeaponState(hiddenVm);
+        renderer.setViewModelAttachmentState(hiddenVm);
+      } else if (viewModelRequested) {
         const bool isPovDemo = g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
           && g_recordingClassification.recorderEntityIndex > 0;
         const bool stvFirstPersonCapture = !interactivePlayback && !isPovDemo
@@ -25906,14 +25927,25 @@ bool outlineVertexExtent = false;
             if (!animationInput.hasSequence || animationInput.sequence < 0
                 || static_cast<std::size_t>(animationInput.sequence) >= seqCount) {
               std::int32_t fallbackSeq = 0;
+              const bool preferIdle = lookup.input.entityIndex < 0;
               for (std::size_t si = 0; si < seqCount; ++si) {
                 const auto& lbl = targetBinding->anims.sequences[si].label;
-                if (lbl.find("draw") != std::string::npos || lbl.find("DRAW") != std::string::npos) {
-                  fallbackSeq = static_cast<std::int32_t>(si);
-                  break;
-                }
-                if (lbl.find("idle") != std::string::npos || lbl.find("IDLE") != std::string::npos) {
-                  fallbackSeq = static_cast<std::int32_t>(si);
+                if (preferIdle) {
+                  if (lbl.find("idle") != std::string::npos || lbl.find("IDLE") != std::string::npos) {
+                    fallbackSeq = static_cast<std::int32_t>(si);
+                    break;
+                  }
+                  if (lbl.find("draw") != std::string::npos || lbl.find("DRAW") != std::string::npos) {
+                    fallbackSeq = static_cast<std::int32_t>(si);
+                  }
+                } else {
+                  if (lbl.find("draw") != std::string::npos || lbl.find("DRAW") != std::string::npos) {
+                    fallbackSeq = static_cast<std::int32_t>(si);
+                    break;
+                  }
+                  if (lbl.find("idle") != std::string::npos || lbl.find("IDLE") != std::string::npos) {
+                    fallbackSeq = static_cast<std::int32_t>(si);
+                  }
                 }
               }
               animationInput.hasSequence = true;
@@ -27258,9 +27290,37 @@ bool outlineVertexExtent = false;
     // Only a resolved snapshot may move the camera: a missing or stale one is not
     // evidence that anybody died.
     if (spectateSnapshotDrawable && spectateSceneTick >= 0) {
+      if (g_workspaceDeathCamera.valid && g_workspaceDeathCamera.entityIndex > 0
+          && static_cast<std::size_t>(g_workspaceDeathCamera.entityIndex) < spectateSlots.size()) {
+        const auto victimEnt = g_workspaceDeathCamera.entityIndex;
+        const auto& victimSlot = spectateSlots[static_cast<std::size_t>(victimEnt)];
+        const bool victimAlive = victimSlot.isPlayer
+          && (!victimSlot.hasLifeState || victimSlot.lifeState == 0)
+          && (!victimSlot.hasHealth || victimSlot.health > 0)
+          && !g_spectateDirector.hidesModel(victimEnt);
+        if (!victimAlive) {
+          g_workspaceDeathCamera.observedDead = true;
+        } else if (g_workspaceDeathCamera.observedDead
+            || (g_workspaceDeathCamera.deathTick >= 0
+                && g_sceneResolvedServerTick >= g_workspaceDeathCamera.deathTick + 33)) {
+          g_workspaceDeathCamera.valid = false;
+          g_workspaceDeathCamera.observedDead = false;
+          if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+              && victimEnt == g_recordingClassification.recorderEntityIndex) {
+            g_workspaceFollowOverride = false;
+          } else {
+            g_spectateDirector.pickManual(victimEnt);
+            if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov) {
+              g_povDesiredTargetEntity = victimEnt;
+              g_povHeldTargetDead = false;
+            }
+          }
+          traceFmt("workspace: respawn-return entity=%d tick=%d", victimEnt, g_sceneResolvedServerTick);
+        }
+      }
       const double directorSeconds = (captureArmed && captureTick >= 0)
         ? captureDirectorSeconds : wallSeconds;
-      if (!g_povTargetLeftPvs) {
+      if (!g_povTargetLeftPvs && !g_workspaceDeathCamera.valid) {
         g_spectateDirector.update(directorSeconds, spectateSlots,
           (g_workspaceFollowOverride || tryWorkspacePick) ? 0 : spectateDirectorHandle, spectateSceneTick,
           static_cast<double>(g_playback.speed), wallSeconds);
