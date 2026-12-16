@@ -6173,62 +6173,11 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       if (!g_paneSplit) g_activePane = 0;
     };
     callbacks.openWorkspaceDisplay = [](void*, HWND owner) {
-      HMENU menu = CreatePopupMenu();
-      if (!menu) return;
-      const auto settings = g_renderer ? g_renderer->settings() : tf2::native::RenderSettings{};
-      const wchar_t* choices[] = {tf2::native::uiText(tf2::native::UiTextId::ObserveKiller), tf2::native::uiText(tf2::native::UiTextId::ObserveTeammate), tf2::native::uiText(tf2::native::UiTextId::StayAfterDeath)};
-      const UINT current = static_cast<UINT>(g_workspaceDeathView);
-      for (UINT id = 1; id <= 3; ++id) {
-        AppendMenuW(menu, MF_STRING | (id == current ? MF_CHECKED : MF_UNCHECKED),
-          id, choices[id - 1]);
+      int deathMode = static_cast<int>(g_workspaceDeathView);
+      tf2::native::openWorkspaceDisplayPanel(owner, g_renderer, deathMode, g_stackDamageNumbers);
+      if (deathMode >= 1 && deathMode <= 3) {
+        g_workspaceDeathView = static_cast<WorkspaceDeathView>(deathMode);
       }
-      AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-      const auto addToggle = [menu](UINT id, const wchar_t* label, bool checked) {
-        AppendMenuW(menu, MF_STRING | (checked ? MF_CHECKED : MF_UNCHECKED), id, label);
-      };
-      addToggle(4, tf2::native::uiText(tf2::native::UiTextId::TimelineKillsDeaths), settings.workspaceFollowOnlyKills);
-      addToggle(5, tf2::native::uiText(tf2::native::UiTextId::DamageNumbers), settings.showDamageNumbers);
-      addToggle(6, tf2::native::uiText(tf2::native::UiTextId::ProjectileTrails), settings.projectileTrajectory);
-      addToggle(7, tf2::native::uiText(tf2::native::UiTextId::BulletTrails), settings.bulletTracer);
-      addToggle(8, tf2::native::uiText(tf2::native::UiTextId::StackDamageNumbers), g_stackDamageNumbers);
-      POINT point{};
-      GetCursorPos(&point);
-      const UINT choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY,
-        point.x, point.y, 0, owner, nullptr);
-      DestroyMenu(menu);
-      if (choice >= 1u && choice <= 3u) {
-        g_workspaceDeathView = static_cast<WorkspaceDeathView>(choice);
-        traceFmt("workspace: death setting choice=%u", choice);
-      }
-      if (choice == 8u) {
-        g_stackDamageNumbers = !g_stackDamageNumbers;
-        return;
-      }
-      if (choice < 4u || choice > 7u || !g_renderer) return;
-      auto* context = tf2::native::boundSettingsPanelContext();
-      if (!context || !context->persistent) return;
-      auto& persistent = *context->persistent;
-      auto updated = settings;
-      switch (choice) {
-      case 4: updated.workspaceFollowOnlyKills = !settings.workspaceFollowOnlyKills; break;
-      case 5: updated.showDamageNumbers = !settings.showDamageNumbers; break;
-      case 6: updated.projectileTrajectory = !settings.projectileTrajectory; break;
-      case 7:
-        updated.bulletTracer = !settings.bulletTracer;
-        persistent.features.bulletTracer = updated.bulletTracer;
-        persistent.bulletTracerGiven = true;
-        tf2::native::main_internal::g_cliBulletTracer = updated.bulletTracer;
-        break;
-      }
-      persistent.render.workspaceFollowOnlyKills = updated.workspaceFollowOnlyKills;
-      persistent.render.showDamageNumbers = updated.showDamageNumbers;
-      persistent.render.projectileTrajectory = updated.projectileTrajectory;
-      persistent.render.bulletTracer = updated.bulletTracer;
-      g_renderer->setSettings(updated);
-      const bool saved = tf2::native::saveSettings(persistent);
-      traceFmt("workspace: overlay settings followKills=%d damage=%d projectile=%d tracer=%d saved=%d",
-        updated.workspaceFollowOnlyKills, updated.showDamageNumbers,
-        updated.projectileTrajectory, updated.bulletTracer, saved);
     };
     callbacks.isMatchStatsKey = [](void*, WPARAM key) {
       return hudActionForKey(key) == "ui.matchStats";

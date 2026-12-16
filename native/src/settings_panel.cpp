@@ -1606,4 +1606,274 @@ bool isSettingsPanelOpenHotkey(WPARAM wParam, LPARAM lParam) {
   return control && !alt && !shift;
 }
 
+
+namespace {
+
+constexpr int kDispDeathKiller = 4601;
+constexpr int kDispDeathTeammate = 4602;
+constexpr int kDispDeathStay = 4603;
+constexpr int kDispKillsOnly = 4604;
+constexpr int kDispDamageNum = 4605;
+constexpr int kDispStackDamage = 4606;
+constexpr int kDispProjTrails = 4607;
+constexpr int kDispBulletTrails = 4608;
+constexpr int kDispCosmetics = 4609;
+constexpr int kDispSky3d = 4610;
+constexpr int kDispClose = 4611;
+
+struct DisplayPanelState {
+  Renderer* renderer = nullptr;
+  int* deathViewMode = nullptr;
+  bool* stackDamage = nullptr;
+  HFONT font = nullptr;
+  HFONT titleFont = nullptr;
+  bool killsOnly = false;
+  bool damageNum = false;
+  bool projTrails = false;
+  bool bulletTrails = false;
+  bool cosmetics = true;
+  bool sky3d = true;
+};
+
+LRESULT CALLBACK displayPanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  if (msg == WM_NCCREATE) {
+    const auto* cs = reinterpret_cast<const CREATESTRUCTW*>(lp);
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+  }
+  auto* st = reinterpret_cast<DisplayPanelState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  if (!st) return DefWindowProcW(hwnd, msg, wp, lp);
+  const auto px = [dpi = GetDpiForWindow(hwnd)](int dip) { return MulDiv(dip, dpi, 96); };
+
+  switch (msg) {
+  case WM_CREATE: {
+    st->font = CreateFontW(-px(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+      DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    st->titleFont = CreateFontW(-px(14), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+      DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    const auto btn = [&](int id, const wchar_t* label, int x, int y, int w, int h) {
+      HWND c = CreateWindowExW(0, L"BUTTON", label, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        px(x), px(y), px(w), px(h), hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+        GetModuleHandleW(nullptr), nullptr);
+      SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
+    };
+    btn(kDispClose, L"×", 330, 8, 28, 26);
+    btn(kDispDeathKiller, uiText(UiTextId::ObserveKiller), 18, 78, 106, 30);
+    btn(kDispDeathTeammate, uiText(UiTextId::ObserveTeammate), 131, 78, 106, 30);
+    btn(kDispDeathStay, uiText(UiTextId::StayAfterDeath), 244, 78, 106, 30);
+
+    btn(kDispKillsOnly, uiText(UiTextId::TimelineKillsDeaths), 18, 154, 332, 34);
+    btn(kDispDamageNum, uiText(UiTextId::DamageNumbers), 18, 190, 332, 34);
+    btn(kDispStackDamage, uiText(UiTextId::StackDamageNumbers), 18, 226, 332, 34);
+    btn(kDispProjTrails, uiText(UiTextId::ProjectileTrails), 18, 262, 332, 34);
+    btn(kDispBulletTrails, uiText(UiTextId::BulletTrails), 18, 298, 332, 34);
+
+    btn(kDispCosmetics, uiEnglish() ? L"Player Cosmetics" : L"玩家饰品模型", 18, 374, 332, 34);
+    btn(kDispSky3d, uiEnglish() ? L"3D Skybox" : L"3D 天空盒", 18, 410, 332, 34);
+    return 0;
+  }
+  case WM_ACTIVATE:
+    if (LOWORD(wp) == WA_INACTIVE) {
+      DestroyWindow(hwnd);
+      return 0;
+    }
+    break;
+  case WM_KEYDOWN:
+    if (wp == VK_ESCAPE) {
+      DestroyWindow(hwnd);
+      return 0;
+    }
+    break;
+  case WM_PAINT: {
+    PAINTSTRUCT ps{};
+    HDC dc = BeginPaint(hwnd, &ps);
+    RECT rc{};
+    GetClientRect(hwnd, &rc);
+    paintSettingsRect(dc, rc, kSettingsBackground);
+    paintRoundedRect(dc, rc, px(10), kSettingsBackground, kSettingsLine);
+    // Header bar
+    paintSettingsRect(dc, RECT{px(1), px(1), rc.right - px(1), px(42)}, kSettingsSidebar);
+    paintSettingsRect(dc, RECT{px(1), px(42), rc.right - px(1), px(43)}, kSettingsLine);
+    SetBkMode(dc, TRANSPARENT);
+    HGDIOBJ oldFont = SelectObject(dc, st->titleFont);
+    SetTextColor(dc, kSettingsText);
+    RECT titleRc{px(16), px(10), px(316), px(34)};
+    DrawTextW(dc, uiEnglish() ? L"Display & Overlays" : L"显示与叠加控制", -1, &titleRc, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+
+    // 3 grouped cards
+    paintRoundedRect(dc, RECT{px(10), px(50), rc.right - px(10), px(118)}, px(8), kSettingsPanel, kSettingsLine);
+    paintRoundedRect(dc, RECT{px(10), px(126), rc.right - px(10), px(340)}, px(8), kSettingsPanel, kSettingsLine);
+    paintRoundedRect(dc, RECT{px(10), px(348), rc.right - px(10), px(452)}, px(8), kSettingsPanel, kSettingsLine);
+
+    SelectObject(dc, st->font);
+    SetTextColor(dc, kSettingsAccent);
+    RECT s1{px(18), px(54), px(340), px(74)};
+    RECT s2{px(18), px(130), px(340), px(150)};
+    RECT s3{px(18), px(352), px(340), px(372)};
+    DrawTextW(dc, uiEnglish() ? L"DEATH CAMERA" : L"死亡后视角策略", -1, &s1, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+    DrawTextW(dc, uiEnglish() ? L"COMBAT & FX OVERLAYS" : L"战斗与特效叠加", -1, &s2, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+    DrawTextW(dc, uiEnglish() ? L"MODELS & SCENE" : L"模型与场景快捷开关", -1, &s3, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+    SelectObject(dc, oldFont);
+    EndPaint(hwnd, &ps);
+    return 0;
+  }
+  case WM_DRAWITEM: {
+    const auto& it = *reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
+    const int id = static_cast<int>(it.CtlID);
+    const RECT r = it.rcItem;
+    wchar_t cap[96]{};
+    GetWindowTextW(it.hwndItem, cap, static_cast<int>(std::size(cap)));
+    SetBkMode(it.hDC, TRANSPARENT);
+    if (id == kDispClose) {
+      paintRoundedRect(it.hDC, r, px(6), (it.itemState & ODS_SELECTED) ? kSettingsAccent : kSettingsHighlight, kSettingsLine);
+      SetTextColor(it.hDC, kSettingsText);
+      DrawTextW(it.hDC, cap, -1, const_cast<RECT*>(&r), DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+      return TRUE;
+    }
+    if (id >= kDispDeathKiller && id <= kDispDeathStay) {
+      const int mode = id - kDispDeathKiller + 1;
+      const bool active = st->deathViewMode && *st->deathViewMode == mode;
+      paintRoundedRect(it.hDC, r, px(6), active ? kSettingsAccent : ((it.itemState & ODS_SELECTED) ? kSettingsHighlight : kSettingsBackground),
+        active ? kSettingsAccent : kSettingsLine);
+      SetTextColor(it.hDC, active ? kSettingsText : kSettingsMuted);
+      DrawTextW(it.hDC, cap, -1, const_cast<RECT*>(&r), DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+      return TRUE;
+    }
+    bool checked = false;
+    if (id == kDispKillsOnly) checked = st->killsOnly;
+    else if (id == kDispDamageNum) checked = st->damageNum;
+    else if (id == kDispStackDamage) checked = st->stackDamage && *st->stackDamage;
+    else if (id == kDispProjTrails) checked = st->projTrails;
+    else if (id == kDispBulletTrails) checked = st->bulletTrails;
+    else if (id == kDispCosmetics) checked = st->cosmetics;
+    else if (id == kDispSky3d) checked = st->sky3d;
+
+    paintSettingsRect(it.hDC, r, (it.itemState & ODS_SELECTED) ? kSettingsHighlight : kSettingsPanel);
+    paintSettingsRect(it.hDC, RECT{r.left + px(2), r.bottom - px(1), r.right - px(2), r.bottom}, kSettingsLine);
+    const LONG midY = (r.top + r.bottom) / 2;
+    RECT track{r.right - px(44), midY - px(10), r.right - px(2), midY + px(10)};
+    paintRoundedRect(it.hDC, track, px(20), checked ? kSettingsAccent : kSettingsBackground, checked ? kSettingsAccent : kSettingsLine);
+    const LONG knobX = checked ? (track.right - px(18)) : (track.left + px(3));
+    paintRoundedRect(it.hDC, RECT{knobX, track.top + px(3), knobX + px(15), track.bottom - px(3)},
+      px(15), checked ? kSettingsText : kSettingsMuted, checked ? kSettingsText : kSettingsMuted);
+    RECT tr = r;
+    tr.left += px(4);
+    tr.right = track.left - px(8);
+    SetTextColor(it.hDC, kSettingsText);
+    DrawTextW(it.hDC, cap, -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
+    return TRUE;
+  }
+  case WM_COMMAND: {
+    const int id = LOWORD(wp);
+    if (HIWORD(wp) != BN_CLICKED) break;
+    if (id == kDispClose) { DestroyWindow(hwnd); return 0; }
+    if (id >= kDispDeathKiller && id <= kDispDeathStay) {
+      if (st->deathViewMode) *st->deathViewMode = id - kDispDeathKiller + 1;
+      for (int bid = kDispDeathKiller; bid <= kDispDeathStay; ++bid) {
+        InvalidateRect(GetDlgItem(hwnd, bid), nullptr, FALSE);
+      }
+      return 0;
+    }
+    if (id == kDispStackDamage) {
+      if (st->stackDamage) *st->stackDamage = !*st->stackDamage;
+      InvalidateRect(GetDlgItem(hwnd, id), nullptr, FALSE);
+      return 0;
+    }
+    auto* context = boundSettingsPanelContext();
+    if (!st->renderer || !context || !context->persistent) return 0;
+    auto updated = *context->persistent;
+    auto render = st->renderer->settings();
+    if (id == kDispKillsOnly) { st->killsOnly = !st->killsOnly; render.workspaceFollowOnlyKills = st->killsOnly; }
+    else if (id == kDispDamageNum) { st->damageNum = !st->damageNum; render.showDamageNumbers = st->damageNum; }
+    else if (id == kDispProjTrails) { st->projTrails = !st->projTrails; render.projectileTrajectory = st->projTrails; }
+    else if (id == kDispBulletTrails) {
+      st->bulletTrails = !st->bulletTrails;
+      render.bulletTracer = st->bulletTrails;
+      updated.features.bulletTracer = st->bulletTrails;
+      updated.bulletTracerGiven = true;
+      if (context->bindings.bulletTracer) *context->bindings.bulletTracer = st->bulletTrails;
+    } else if (id == kDispCosmetics) {
+      st->cosmetics = !st->cosmetics;
+      render.cosmetics = st->cosmetics;
+      updated.features.cosmetics = st->cosmetics;
+      updated.cosmeticsGiven = true;
+      if (context->bindings.cosmetics) *context->bindings.cosmetics = st->cosmetics;
+      if (context->bindings.onCosmeticsChanged) context->bindings.onCosmeticsChanged(st->cosmetics);
+    } else if (id == kDispSky3d) {
+      st->sky3d = !st->sky3d;
+      render.worldSky3d = st->sky3d;
+      updated.worldSky3dGiven = true;
+    }
+    updated.render = render;
+    if (saveSettings(updated)) *context->persistent = std::move(updated);
+    st->renderer->setSettings(render);
+    InvalidateRect(GetDlgItem(hwnd, id), nullptr, FALSE);
+    return 0;
+  }
+  case WM_NCDESTROY:
+    if (st->font) DeleteObject(st->font);
+    if (st->titleFont) DeleteObject(st->titleFont);
+    break;
+  }
+  return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+}  // namespace
+
+bool openWorkspaceDisplayPanel(HWND owner, Renderer* renderer, int& deathViewMode, bool& stackDamageNumbers) {
+  DisplayPanelState state{};
+  state.renderer = renderer;
+  state.deathViewMode = &deathViewMode;
+  state.stackDamage = &stackDamageNumbers;
+  const auto render = renderer ? renderer->settings() : RenderSettings{};
+  state.killsOnly = render.workspaceFollowOnlyKills;
+  state.damageNum = render.showDamageNumbers;
+  state.projTrails = render.projectileTrajectory;
+  state.bulletTrails = render.bulletTracer;
+  state.cosmetics = render.cosmetics;
+  state.sky3d = render.worldSky3d;
+
+  const HINSTANCE inst = GetModuleHandleW(nullptr);
+  constexpr wchar_t cls[] = L"TF2DemoDisplayFloatingPanel";
+  WNDCLASSW wc{};
+  wc.lpfnWndProc = displayPanelProc;
+  wc.hInstance = inst;
+  wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+  wc.lpszClassName = cls;
+  if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
+
+  const UINT dpi = owner ? GetDpiForWindow(owner) : 96u;
+  const int w = MulDiv(368, dpi, 96);
+  const int h = MulDiv(464, dpi, 96);
+  POINT pt{};
+  GetCursorPos(&pt);
+  HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO mi{sizeof(mi)};
+  GetMonitorInfoW(mon, &mi);
+  int x = pt.x - w / 2;
+  int y = pt.y + MulDiv(10, dpi, 96);
+  if (x + w > mi.rcWork.right - 8) x = mi.rcWork.right - w - 8;
+  if (x < mi.rcWork.left + 8) x = mi.rcWork.left + 8;
+  if (y + h > mi.rcWork.bottom - 8) y = pt.y - h - MulDiv(10, dpi, 96);
+  if (y < mi.rcWork.top + 8) y = mi.rcWork.top + 8;
+
+  HWND popup = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, cls, L"",
+    WS_POPUP | WS_VISIBLE, x, y, w, h, owner, nullptr, inst, &state);
+  if (!popup) return false;
+  SetForegroundWindow(popup);
+  MSG msg{};
+  while (IsWindow(popup)) {
+    const BOOL got = GetMessageW(&msg, nullptr, 0, 0);
+    if (got <= 0) {
+      if (IsWindow(popup)) DestroyWindow(popup);
+      if (got == 0) PostQuitMessage(static_cast<int>(msg.wParam));
+      break;
+    }
+    TranslateMessage(&msg);
+    DispatchMessageW(&msg);
+  }
+  return true;
+}
+
 } // namespace tf2::native

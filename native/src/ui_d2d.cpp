@@ -2959,16 +2959,25 @@ struct D2dShellRuntime::Impl {
     if (!layout.transportTime.valid()) {
       text(FontSlot::Small, clock, layout.status, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
     }
+    const auto hoverBar = [&](const UiRectF& r) {
+      return workspaceTimelinePointer.x >= 0 && r.contains(static_cast<float>(workspaceTimelinePointer.x), static_cast<float>(workspaceTimelinePointer.y));
+    };
     if (layout.mapButton.valid() && callbacks.toggleMap) {
-      fill(layout.mapButton, model.mapOpen ? UiPalette::Highlight : UiPalette::Panel);
+      const bool hv = hoverBar(layout.mapButton);
+      fill(layout.mapButton, model.mapOpen ? UiPalette::Accent : (hv ? UiPalette::Highlight : UiPalette::Panel));
+      stroke(layout.mapButton, hv || model.mapOpen ? UiPalette::Accent : UiPalette::Line, 1.0f, false);
       text(FontSlot::Small, uiText(UiTextId::Map), layout.mapButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.splitButton.valid() && callbacks.toggleSplit) {
-      fill(layout.splitButton, model.splitEnabled ? UiPalette::Highlight : UiPalette::Panel);
+      const bool hv = hoverBar(layout.splitButton);
+      fill(layout.splitButton, model.splitEnabled ? UiPalette::Accent : (hv ? UiPalette::Highlight : UiPalette::Panel));
+      stroke(layout.splitButton, hv || model.splitEnabled ? UiPalette::Accent : UiPalette::Line, 1.0f, false);
       text(FontSlot::Small, uiText(UiTextId::SplitPanes), layout.splitButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.workspaceSettingsButton.valid() && callbacks.openWorkspaceSettings) {
-      fill(layout.workspaceSettingsButton, UiPalette::Panel);
+      const bool hv = hoverBar(layout.workspaceSettingsButton);
+      fill(layout.workspaceSettingsButton, hv ? UiPalette::Highlight : UiPalette::Panel);
+      stroke(layout.workspaceSettingsButton, hv ? UiPalette::Accent : UiPalette::Line, 1.0f, false);
       text(FontSlot::Small, uiText(UiTextId::ToolSettings), layout.workspaceSettingsButton, UiPalette::Text,
         DWRITE_TEXT_ALIGNMENT_CENTER);
     }
@@ -3203,20 +3212,24 @@ struct D2dShellRuntime::Impl {
       const wchar_t* labels[] = {uiText(UiTextId::StatusCamFirstPerson), uiText(UiTextId::StatusCamThirdPerson), uiText(UiTextId::StatusCamFreeLook)};
       for (int index = 0; index < 3; ++index) {
         const auto& button = layout.cameraButtons[index];
-        fill(button, index == static_cast<int>(model.cameraMode) ? UiPalette::Accent : UiPalette::Panel);
-        stroke(button, UiPalette::Line, 1.0f, false);
+        const bool active = index == static_cast<int>(model.cameraMode);
+        const bool hv = hoverBar(button);
+        fill(button, active ? UiPalette::Accent : (hv ? UiPalette::Highlight : UiPalette::Panel));
+        stroke(button, active || hv ? UiPalette::Accent : UiPalette::Line, 1.0f, false);
         text(FontSlot::Small, labels[index], button, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
       }
     }
     if (layout.outlineButton.valid()) {
-      fill(layout.outlineButton, model.outlineEnabled ? UiPalette::Highlight : UiPalette::Panel);
-      stroke(layout.outlineButton, UiPalette::Line, 1.0f, false);
+      const bool hv = hoverBar(layout.outlineButton);
+      fill(layout.outlineButton, model.outlineEnabled ? UiPalette::Accent : (hv ? UiPalette::Highlight : UiPalette::Panel));
+      stroke(layout.outlineButton, hv || model.outlineEnabled ? UiPalette::Accent : UiPalette::Line, 1.0f, false);
       text(FontSlot::Small, uiText(UiTextId::Outline), layout.outlineButton,
         UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.damageModeButton.valid()) {
-      fill(layout.damageModeButton, UiPalette::Panel);
-      stroke(layout.damageModeButton, UiPalette::Line, 1.0f, false);
+      const bool hv = hoverBar(layout.damageModeButton);
+      fill(layout.damageModeButton, hv ? UiPalette::Highlight : UiPalette::Panel);
+      stroke(layout.damageModeButton, hv ? UiPalette::Accent : UiPalette::Line, 1.0f, false);
       text(FontSlot::Small, uiText(UiTextId::Display),
         layout.damageModeButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
