@@ -4,6 +4,8 @@
 #include "wearable_instance.h"
 #include <Windows.h>
 #include <bcrypt.h>
+#include <compressapi.h>
+#pragma comment(lib, "Cabinet.lib")
 
 #include <algorithm>
 #include <array>
@@ -20,9 +22,125 @@ extern const char kSourceContent[];
 namespace tf2::native {
 namespace {
 
-constexpr std::uint32_t kVersion = 0x34435044;  // DPC4
+constexpr std::uint32_t kVersion = 0x35435044;  // DPC5 (XPRESS_HUFF chunked)
+constexpr std::uint32_t kContainerMagic = 0x35435044;  // DPC5
+constexpr std::size_t kChunkBytes = 4u * 1024u * 1024u;
+constexpr std::uint64_t kMaxDecompressedBytes = 1024ull * 1024ull * 1024ull;
+constexpr std::uint64_t kCacheMaxTotalBytes = 512ull * 1024ull * 1024ull;
+constexpr std::uint64_t kCacheTargetBytes = 400ull * 1024ull * 1024ull;
 constexpr std::size_t kMaxElements = 16u * 1024u * 1024u;
 using Digest = std::array<std::uint8_t, 32>;
+
+class CompressedChunkWriter {
+public:
+  CompressedChunkWriter(std::ofstream& output, std::uint32_t profile) : out_(output) {
+    CreateCompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, nullptr, &compressor_);
+    buf_.reserve(kChunkBytes);
+    // Reserve 16-byte header (magic, profile, totalRawSize) patched on finish().
+    const std::uint32_t magic = kContainerMagic;
+    const std::uint64_t zeroSize = 0;
+    out_.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
+    out_.write(reinterpret_cast<const char*>(&profile), sizeof(profile));
+    out_.write(reinterpret_cast<const char*>(&zeroSize), sizeof(zeroSize));
+    ok_ = static_cast<bool>(out_);
+  }
+  ~CompressedChunkWriter() {
+    if (compressor_) CloseCompressor(compressor_);
+  }
+  bool write(const void* data, std::size_t length) {
+    if (!ok_) return false;
+    const auto* p = static_cast<const std::uint8_t*>(data);
+    while (length > 0) {
+      const std::size_t space = kChunkBytes - buf_.size();
+      const std::size_t take = (std::min)(space, length);
+      buf_.insert(buf_.end(), p, p + take);
+      p += take;
+      length -= take;
+      totalRaw_ += take;
+      if (buf_.size() == kChunkBytes && !flushChunk()) return false;
+    }
+    return true;
+  }
+  bool finish() {
+    if (!ok_) return false;
+    if (!buf_.empty() && !flushChunk()) return false;
+    out_.seekp(8, std::ios::beg);
+    out_.write(reinterpret_cast<const char*>(&totalRaw_), sizeof(totalRaw_));
+    out_.seekp(0, std::ios::end);
+    ok_ = static_cast<bool>(out_);
+    return ok_;
+  }
+private:
+  bool flushChunk() {
+    if (buf_.empty()) return true;
+    const auto rawLen = static_cast<std::uint32_t>(buf_.size());
+    std::uint32_t compLen = 0;
+    if (compressor_) {
+      SIZE_T outSize = 0;
+      if (!Compress(compressor_, buf_.data(), buf_.size(), nullptr, 0, &outSize)
+          && GetLastError() == ERROR_INSUFFICIENT_BUFFER && outSize > 0) {
+        compBuf_.resize(outSize);
+        SIZE_T written = 0;
+        if (Compress(compressor_, buf_.data(), buf_.size(), compBuf_.data(), compBuf_.size(), &written)
+            && written > 0 && written < buf_.size()) {
+          compLen = static_cast<std::uint32_t>(written);
+        }
+      }
+    }
+    out_.write(reinterpret_cast<const char*>(&rawLen), sizeof(rawLen));
+    out_.write(reinterpret_cast<const char*>(&compLen), sizeof(compLen));
+    if (compLen > 0) {
+      out_.write(reinterpret_cast<const char*>(compBuf_.data()), compLen);
+    } else {
+      out_.write(reinterpret_cast<const char*>(buf_.data()), rawLen);
+    }
+    buf_.clear();
+    ok_ = static_cast<bool>(out_);
+    return ok_;
+  }
+  std::ofstream& out_;
+  COMPRESSOR_HANDLE compressor_ = nullptr;
+  std::vector<std::uint8_t> buf_;
+  std::vector<std::uint8_t> compBuf_;
+  std::uint64_t totalRaw_ = 0;
+  bool ok_ = false;
+};
+
+void pruneDemoCacheDirectory(const std::filesystem::path& dir, const std::filesystem::path& keepPath) {
+  std::error_code ec;
+  struct Entry {
+    std::filesystem::path path;
+    std::uint64_t size = 0;
+    std::filesystem::file_time_type mtime{};
+  };
+  std::vector<Entry> entries;
+  std::uint64_t total = 0;
+  const std::string keepName = keepPath.filename().string();
+  const std::string keepSha = keepName.size() >= 64 ? keepName.substr(0, 64) : keepName;
+  for (const auto& it : std::filesystem::directory_iterator(dir, ec)) {
+    if (ec || !it.is_regular_file(ec)) continue;
+    const auto ext = it.path().extension().string();
+    if (ext != ".playback" && ext != ".analysis") continue;
+    const auto sz = it.file_size(ec);
+    if (ec) continue;
+    const auto mt = it.last_write_time(ec);
+    total += sz;
+    const std::string itName = it.path().filename().string();
+    if (it.path() == keepPath || (!keepSha.empty() && itName.rfind(keepSha, 0) == 0)) continue;
+    entries.push_back({it.path(), sz, mt});
+  }
+  if (total <= kCacheMaxTotalBytes) return;
+  std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+    return a.mtime < b.mtime;
+  });
+  for (const auto& e : entries) {
+    if (total <= kCacheTargetBytes) break;
+    std::error_code rmEc;
+    if (std::filesystem::remove(e.path, rmEc) && !rmEc) {
+      total = total >= e.size ? total - e.size : 0;
+    }
+  }
+}
 
 bool hashBytes(const void* bytes, std::size_t length, Digest& digest) {
   if (length > (std::numeric_limits<ULONG>::max)()) return false;
@@ -47,7 +165,7 @@ class CacheArchive {
     std::is_arithmetic_v<T> || std::is_enum_v<T>;
 
 public:
-  explicit CacheArchive(std::ofstream& output) : out_(&output) {}
+  explicit CacheArchive(CompressedChunkWriter& output) : out_(&output) {}
   CacheArchive(std::shared_ptr<const void> mapped, std::size_t length)
       : owner_(std::move(mapped)), cursor_(static_cast<const std::uint8_t*>(owner_.get())),
         remaining_(length), allocationLimit_(std::clamp<std::size_t>(
@@ -57,7 +175,7 @@ public:
   std::size_t remaining() const { return remaining_; }
 
 private:
-  std::ofstream* out_ = nullptr;
+  CompressedChunkWriter* out_ = nullptr;
   std::shared_ptr<const void> owner_;
   const std::uint8_t* cursor_ = nullptr;
   std::size_t remaining_ = 0;
@@ -94,8 +212,7 @@ private:
       std::memcpy(data, source, length);
       return true;
     } else {
-      return static_cast<bool>(out_->write(reinterpret_cast<const char*>(data),
-        static_cast<std::streamsize>(length)));
+      return out_->write(data, length);
     }
   }
 
@@ -268,7 +385,53 @@ bool loadDemoPlaybackCache(const std::filesystem::path& path, std::uint32_t prof
       || std::memcmp(static_cast<const std::uint8_t*>(mapped.get()) + length,
         digest.data(), digest.size()) != 0) return false;
 
-  CacheArchive<true> archive(std::move(mapped), length);
+  if (length < 16) return false;
+  const auto* src = static_cast<const std::uint8_t*>(mapped.get());
+  std::uint32_t magic = 0;
+  std::uint32_t hdrProfile = 0;
+  std::uint64_t totalRaw = 0;
+  std::memcpy(&magic, src, 4);
+  std::memcpy(&hdrProfile, src + 4, 4);
+  std::memcpy(&totalRaw, src + 8, 8);
+  if (magic != kContainerMagic || hdrProfile != profile
+      || totalRaw == 0 || totalRaw > kMaxDecompressedBytes) return false;
+  auto rawVec = std::make_shared<std::vector<std::uint8_t>>(static_cast<std::size_t>(totalRaw));
+  DECOMPRESSOR_HANDLE decompressor = nullptr;
+  if (!CreateDecompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, nullptr, &decompressor)) return false;
+  std::size_t inPos = 16;
+  std::size_t outPos = 0;
+  bool decompOk = true;
+  while (inPos < length) {
+    if (inPos + 8 > length) { decompOk = false; break; }
+    std::uint32_t rawLen = 0;
+    std::uint32_t compLen = 0;
+    std::memcpy(&rawLen, src + inPos, 4);
+    std::memcpy(&compLen, src + inPos + 4, 4);
+    inPos += 8;
+    if (rawLen == 0 || outPos + rawLen > rawVec->size()) { decompOk = false; break; }
+    if (compLen == 0) {
+      if (inPos + rawLen > length) { decompOk = false; break; }
+      std::memcpy(rawVec->data() + outPos, src + inPos, rawLen);
+      inPos += rawLen;
+    } else {
+      if (inPos + compLen > length) { decompOk = false; break; }
+      SIZE_T written = 0;
+      if (!Decompress(decompressor, src + inPos, compLen,
+            rawVec->data() + outPos, rawLen, &written)
+          || written != rawLen) {
+        decompOk = false;
+        break;
+      }
+      inPos += compLen;
+    }
+    outPos += rawLen;
+  }
+  CloseDecompressor(decompressor);
+  if (!decompOk || outPos != rawVec->size()) return false;
+  mapped.reset();
+  const std::size_t rawTotalLen = rawVec->size();
+  std::shared_ptr<const void> rawOwner(rawVec, rawVec->data());
+  CacheArchive<true> archive(std::move(rawOwner), rawTotalLen);
   std::uint32_t version = 0;
   std::uint32_t cachedProfile = 0;
   std::string source;
@@ -279,7 +442,7 @@ bool loadDemoPlaybackCache(const std::filesystem::path& path, std::uint32_t prof
   if (!archive(parsed, slots.entries) || archive.remaining() != 0 || parsed.packetsScanned == 0
       || parsed.packetServerTickKnown.size() != parsed.packetServerTicks.size()) {
     std::fprintf(stderr, "playback-cache: invalid playback data at byte %zu of %zu\n",
-      length - archive.remaining(), length);
+      rawTotalLen - archive.remaining(), rawTotalLen);
     return false;
   }
   initializeRestoredEntityArchives(parsed);
@@ -298,10 +461,12 @@ bool saveDemoPlaybackCache(const std::filesystem::path& path, std::uint32_t prof
   const std::filesystem::path temporary(temp);
   const auto write = [&] {
     std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-    CacheArchive<false> archive(output);
+    if (!output) return false;
+    CompressedChunkWriter writer(output, profile);
+    CacheArchive<false> archive(writer);
     const auto& optionBits = profile;
     const std::string source(tf2_build_identity::kSourceContent);
-    if (!output || !archive(kVersion, optionBits, source, summary, wearables.entries)) return false;
+    if (!archive(kVersion, optionBits, source, summary, wearables.entries) || !writer.finish()) return false;
     output.close();
     if (!output) return false;
     Digest digest{};
@@ -316,6 +481,7 @@ bool saveDemoPlaybackCache(const std::filesystem::path& path, std::uint32_t prof
     return static_cast<bool>(trailer);
   };
   if (write() && MoveFileExW(temp, path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    pruneDemoCacheDirectory(path.parent_path(), path);
     return true;
   }
   DeleteFileW(temp);

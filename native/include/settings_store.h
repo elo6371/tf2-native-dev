@@ -116,7 +116,7 @@ SettingsStorage settingsStorage();
 // The directory the running executable sits in. Empty when Windows cannot
 // answer; callers must not fall back to a bare name.
 std::filesystem::path executableDirectory();
-inline constexpr bool kDemoDiskCacheEnabled = false;
+inline constexpr bool kDemoDiskCacheEnabled = true;
 std::filesystem::path demoCacheDirectory();
 bool setDemoCacheDirectory(const std::filesystem::path& directory);
 std::filesystem::path settingsPath();
