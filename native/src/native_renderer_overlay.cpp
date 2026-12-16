@@ -909,7 +909,7 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
     }
     setFlameSpriteTexture(rgba, kSize, kSize);
   }
-  const bool useSoftDepth = (depthCopyTexture_ && depthCopySrv_ && depthTexture_ && settings_.antiAliasingQuality != 4);
+  const bool useSoftDepth = (depthCopyTexture_ && depthCopySrv_ && depthTexture_ && !multisampleScene_);
   if (useSoftDepth) {
     context_->CopyResource(depthCopyTexture_.Get(), depthTexture_.Get());
   }

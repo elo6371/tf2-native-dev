@@ -2557,6 +2557,7 @@ public:
   const std::array<float, 16>& viewModelMvp() const { return viewModelMvp_; }
   void shutdown();
   void setSettings(const RenderSettings& settings) {
+    const int previousAa = settings_.antiAliasingQuality;
     settings_ = settings;
     settings_.normalize();
     // D-33a: the sampler copies the LOD bias once, at initialize. A bias set after
@@ -2564,6 +2565,9 @@ public:
     // to rebuild it, or the value lives in settings_ and never reaches the device.
     // Device-less callers are a no-op inside the callee.
     refreshSamplerState();
+    if (settings_.antiAliasingQuality != previousAa) {
+      refreshMultisampleTarget();
+    }
   }
   const RenderSettings& settings() const { return settings_; }
   HRESULT lastError() const { return lastError_; }
@@ -2615,6 +2619,8 @@ public:
   // setSettings is inline; the body lives in native_renderer.cpp next to the
   // initialize code whose description it repeats.
   bool refreshSamplerState();
+  bool refreshMultisampleTarget();
+  bool createRasterizerStates();
 
   // ---- F0-c (2026-11-11): the resource-failure seam -----------------------
   // A D3D create or map that fails on a real machine is, today, a silent event:

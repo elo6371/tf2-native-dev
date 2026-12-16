@@ -8713,11 +8713,12 @@ bool outlineVertexExtent = false;
     // at main.cpp:8317-8335, and suppressed there. See the block at that site.
   }
   if (g_cliLightingPresetDa) {
-    persistent.render.anisotropicLevel = 8;
+    if (!persistent.anisotropicLevelGiven) persistent.render.anisotropicLevel = 8;
     if (!viewModelSourceFovGiven) {
       persistent.render.viewModelSourceFov = !viewModelFovGiven;
     }
-    if (captureDepthPath.empty() && capturePassDepthPrefix.empty() && captureRangeDepthPrefix.empty()) {
+    if (!persistent.antiAliasingQualityGiven
+        && captureDepthPath.empty() && capturePassDepthPrefix.empty() && captureRangeDepthPrefix.empty()) {
       persistent.render.antiAliasingQuality = 4;
     }
     if (!persistent.textureMipBiasGiven) persistent.render.textureMipBias = 0;

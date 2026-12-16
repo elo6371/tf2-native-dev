@@ -196,6 +196,14 @@ PersistentSettings loadSettings() {
   // it; a missing key stays missing, so the writer never invents one from a preset.
   result.textureMipBiasGiven = hasKey(file, L"textureMipBias");
   result.textureAtlasMaxGiven = hasKey(file, L"textureAtlasMax");
+  result.antiAliasingQualityGiven = hasKey(file, L"antiAliasingQuality");
+  if (result.antiAliasingQualityGiven) {
+    result.render.antiAliasingQuality = readInt(file, L"antiAliasingQuality", result.render.antiAliasingQuality);
+  }
+  result.anisotropicLevelGiven = hasKey(file, L"anisotropicLevel");
+  if (result.anisotropicLevelGiven) {
+    result.render.anisotropicLevel = readInt(file, L"anisotropicLevel", result.render.anisotropicLevel);
+  }
   // A16 (2026-12-02): player cosmetics. TRUE fallback: the owner asked for a
   // toggle, and the compiled default must draw them. `cosmeticsGiven` is
   // presence in the file, so a file that never carried the key is not rewritten
@@ -329,6 +337,10 @@ bool saveSettings(const PersistentSettings& settings) {
           && !writeInt(temporary, L"textureMipBias", render.textureMipBias))
       || (settings.textureAtlasMaxGiven
           && !writeInt(temporary, L"textureAtlasMax", render.textureAtlasMax))
+      || (settings.antiAliasingQualityGiven
+          && !writeInt(temporary, L"antiAliasingQuality", render.antiAliasingQuality))
+      || (settings.anisotropicLevelGiven
+          && !writeInt(temporary, L"anisotropicLevel", render.anisotropicLevel))
       // A16 (2026-12-02): written only when this run asked for it, for the same
       // reason as the two knobs above and one more: the field defaults to TRUE,
       // so "write when it differs from the default" would add `cosmetics=1` to

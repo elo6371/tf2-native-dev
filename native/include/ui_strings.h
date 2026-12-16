@@ -299,6 +299,18 @@ enum class UiTextId {
   HitFeedbackVolume,
   BurningVignette,
   CritHitText,
+  AntiAliasingLabel,
+  TextureResolutionLabel,
+  TextureDetailLabel,
+  AnisotropicLabel,
+  OptionOff,
+  TexResLow,
+  TexResMedium,
+  TexResHigh,
+  TexDetailUltra,
+  TexDetailHigh,
+  TexDetailStandard,
+  TexDetailLow,
   Count,
 };
 

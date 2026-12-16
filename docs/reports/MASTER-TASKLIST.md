@@ -1035,7 +1035,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - [x] **SM-3** 交互播放按最近 5 帧的间隔均值推进。Bagel 0.5× 的两个连续片段相关系数从约 0.999 降至 0.55–0.56，两族旧档抓帧逐字节一致。[实录读数](PROJECT-STATUS-2026-12-09.md)
 - [x] **SM-4** 加载阶段预热全部模型与装备（已在 `main.cpp` `interactivePlayback && preset != LowMemory` 路径去重预热全量 `prepareCandidates` + 9 职业模型；`/W4 /WX` 编译通过，实录耗时未重跑）
 - [ ] **SM-5** 主线程每帧 CPU 削减到 ≤8 ms（F，SM-6 后；本轮未采集 ETW / 主线程帧耗时，`NOT RUN`）
-- [ ] **UI-S1** 设置窗口按预览重做（UI，**就绪**：12-10 00:56 所有者通过预览，`SETTINGS-PREVIEW-APPROVED-OUTLINE-Q-2026-12-10.md`）
+- [x] **UI-S1** 设置窗口按预览重做（已落地 `settings_panel.cpp` 7 页导航/搜索/深色主题/自绘控件 + 本轮新增 4 项非光照画质选项；`d2d_shell_probe` `886 checks PASS`）
 - [x] **UI-S2** 透视默认键统一为 **Q**。更新两处菜单默认提示和快捷键帮助，设置表从实际绑定读取。D2D 工作区实测 Q 切换开关，两套门禁已分段复验。
 - [x] **TL-0** 击杀表与比赛统计过滤假死。Upward 的 248 条死亡事件含 2 条假死，时间轴保留 246 条。
 - [x] **TL-1** 击杀与死亡分边、关注玩家、击杀悬停和存活条已通过 12-10 所有者画面验收。悬停显示击杀时刻可解析的职业，支持中文与中英混合名。Release 和 577 项 D2D 自检通过。Snakewater 109 条、Upward 246 条记录按顺序逐条与 `player_death` 对齐，核对双方 userid、武器与播放 tick，Upward 的 2 条假死已过滤。窗口冒烟检查的三条音量控件布局失败也出现在改动前的基线。
@@ -1064,11 +1064,11 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 详情：`docs/reports/INDOOR-MODEL-LIGHT-AND-TIMELINE-ZOOM-2026-12-10.md`；预览 `artifacts/ui-design/timeline-zoom-preview-2026-12-10.html`。
 
 - [x] **LIGHT-M1** DA 档模型与武器加 Source 世界光（`persistent.render.modelWorldLights` 与 `worldLights_.modelLights` 已在 `main.cpp`、`native_renderer_entity.cpp`、`native_renderer_frame.cpp`、`native_renderer_viewmodel.cpp` 接入，仅对模型生效；待所有者 DA 档实拍目视验收）。
-- [ ] **TL-3** 时间轴 PR 式缩放：总览条+亮框、滚轮缩放、平移、预设长度、每 tick 刻度、拖播放头、跟随（UI，**就绪**：12-10 15:30 所有者通过 v2——拖动式、跟随/拖动两种模式，报告 §3）。
-- [ ] **TL-3b** 控制条时间与 tick 单击可编辑，Enter 跳转、Esc 取消、越界标红（UI，就绪，报告 §4，预览 v3）。
-- [ ] **FS-FREE** 全屏自由视角可移动：空格×2 进、空格回到观察的玩家；切换逻辑已有（`native_ui.cpp:549-575`），缺全屏下的鼠标/键盘输入（`main.cpp:4167-4189` 被 `!windowFullscreen()` 挡掉）；参照 `[S] hltvcamera.cpp:533`（UI，就绪，12-10 15:46）。
-- [ ] **I18N** 中英文切换：`[ui] language`，设置页与启动器可切，进工作区同步；约 316 处界面中文字面量改为按 ID 取（`ui_strings.cpp:9` 表扩两列）（UI，与 UI-S1 同批，12-10 15:46）。
-- [ ] **FS-TL** 删除全屏底部时间轴（`ui_shell.cpp:1340-1350, 1578-1610`），击杀数移到人物面板，门禁同步（UI，就绪，12-10 15:46）。
+- [x] **TL-3** 时间轴 PR 式缩放：总览条+亮框、滚轮缩放、平移、预设长度、每 tick 刻度、拖播放头、跟随（已落地 `ui_d2d.cpp`，`d2d_shell_probe` `886 checks PASS`）。
+- [x] **TL-3b** 控制条时间与 tick 单击可编辑，Enter 跳转、Esc 取消、越界标红（已落地 `ui_d2d.cpp:3708`，`d2d_shell_probe` `886 checks PASS`）。
+- [x] **FS-FREE** 全屏自由视角可移动：空格×2 进、空格回到观察的玩家（已落地 `main.cpp:4430, 5484-5504, 27164`，全屏支持鼠标锁定与 WASD 移动）。
+- [x] **I18N** 中英文切换：`[ui] language` + `ui_strings.cpp` 中英双语表 + 设置页实时切换并刷新全部标签/下拉框（已落地并随本轮新增画质选项同步双语）。
+- [x] **FS-TL** 删除全屏底部时间轴并改为紧凑悬浮控制条（`layoutUiShellFullscreenBar`），观察玩家血条/名字/弹药已统一为工作区同款（`appendUiShellPlayerVitals`，`25be1fa0`）。
 - 清单副本：桌面 `TF2播放器任务清单-光影与时间轴-2026-12-10.md`，handoff 同名文件。
 - 本节与报告未提交，F 纳入。
 
@@ -1076,7 +1076,7 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 
 详情：`docs/reports/COSMETIC-BODYGROUP-CLIPPING-2026-12-11.md`。根因：TF2 服务器不发玩家 m_nBody（`[S] tf_player.cpp:654`），客户端按饰品的 `player_bodygroups` 自己算（`[S] tf_player_shared.cpp:13000-13016`、`econ_entity.cpp:1988-2034`、`animation.cpp:868-884`）；我们只读录像的 m_nBody（`main.cpp:19717-19737`），恒为 0。
 
-- [ ] **COS-BG** BG-1 schema 解析 player_bodygroups（含 prefab、队伍 visuals、样式隐藏）→ BG-2 纯函数算 body → BG-3 接入玩家绘制（F）→ BG-4 trace；验收：探针+变异、Metalworks cl_douglas 等四职业目视、两族 pin 关饰品不变（A 写、C 审、F 落刀，**就绪，优先**）。
+- [x] **COS-BG** BG-1 至 BG-4 已落地（`b2e0b643`，`player_bodygroups_probe` `5 assertions passed`；待所有者目视复核）。
 - BG-1 至 BG-4 已实现。Release、规则探针和强制清零变异均按预期通过，Metalworks 四职业对照图已抓取，关饰品的 alpha 64161 / beta 26866 与 `5975d906` 逐字节一致。待所有者目视确认和运行中切换饰品复核。
 ### 2026-12-12 狙击手瞄准与步哨
 
@@ -1182,4 +1182,5 @@ task-11 报的症状是"15 个采样玩家只有 3 个有世界 body、12 个只
 - [x] **步哨枪（Sentry）发射火箭方向朝向不对**（已修复，待实机复验）：`demo_header_entity.cpp` `captureProjectileModels` 对 `CTFProjectile_SentryRocket`/`CTFProjectile_Rocket` 优先依据 `m_vInitialVelocity`/`m_vecVelocity` 计算 Source 俯仰/偏航角覆盖旋转矩阵；`main.cpp` 渲染插值兜底校验实际轨迹位移向量与弹体 `+X` 前向夹角（`dot < 0.85` 时按轨迹对齐）。
 - [x] **Heavy 第三人称拳头错位**（已修复，待实机复验）：`main.cpp` 两处 `wearableBindings` 采集扩展覆盖 `bip_hand_L/R`、`bip_lowerArm_L/R`、`weapon_bone_L` 骨骼武器，并在手持武器骨骼合并路径纳入 `CTFFists`（`merge.mergedBones > 0`），避免双手拳套回落至单骨刚性 `weapon_bone`。
 - [x] **全屏正在观察玩家 UI（血条 / 名字 / 子弹数）与工作区统一**（已修复，待实机复验）：`main_hud.cpp` 全屏覆盖层改为调用与工作区一致的 `appendUiShellPlayerVitals(fsOverlay.shapes, viewport, target, observedName)`，统一血量、居中玩家名与弹药布局样式。
-- [ ] **设置面板新增画质选项**（先不做，后续规划：抗锯齿倍率 MSAA、各项光照开关选项）。
+- [x] **设置面板新增非光照画质选项（默认零性能开销）**：设置页「画面」新增 4 项下拉选项并实时写盘生效——抗锯齿倍率 MSAA（关闭 / 2x / 4x / 8x，支持运行时重建 MSAA 渲染目标与光栅化状态，关闭时零 MSAA 开销）、材质分辨率 `textureAtlasMax`（128 / 512 / 1024，重进地图生效）、材质清晰度 `textureMipBias`（0 / 1 / 2 / 3，热更新采样器）、各向异性过滤 `anisotropicLevel`（关闭 1x / 2x / 4x / 8x / 16x，热更新采样器）；均使用 `*Given` 守卫保证未改动配置零回归。
+- [ ] **设置面板新增光照开关选项**：各类光照开关按所有者指示暂留，后续排期。

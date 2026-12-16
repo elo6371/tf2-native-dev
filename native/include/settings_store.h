@@ -42,6 +42,8 @@ struct PersistentSettings {
   // a legacy file whose `preset=1` has no mip key.
   bool textureMipBiasGiven = false;
   bool textureAtlasMaxGiven = false;
+  bool antiAliasingQualityGiven = false;
+  bool anisotropicLevelGiven = false;
   // SET-1: same "asked" guard for the four feature toggles above. Because all
   // four default to true, value-based checks cannot tell "never asked" from
   // "enabled", so each key has an explicit *Given flag set when loaded from

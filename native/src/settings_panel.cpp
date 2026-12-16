@@ -666,6 +666,63 @@ constexpr int kHitFeedbackVolumeSlider = 4535;
 constexpr int kDemoCacheLabel = 4536;
 constexpr int kDemoCachePath = 4537;
 constexpr int kDemoCacheSave = 4538;
+constexpr int kWorkspaceAntiAliasingLabel = 4539;
+constexpr int kWorkspaceAntiAliasing = 4540;
+constexpr int kWorkspaceTexResLabel = 4541;
+constexpr int kWorkspaceTexRes = 4542;
+constexpr int kWorkspaceTexDetailLabel = 4543;
+constexpr int kWorkspaceTexDetail = 4544;
+constexpr int kWorkspaceAnisoLabel = 4545;
+constexpr int kWorkspaceAniso = 4546;
+
+int aaComboIndex(int aa) {
+  if (aa >= 8) return 3;
+  if (aa >= 4) return 2;
+  if (aa >= 2) return 1;
+  return 0;
+}
+int aaFromComboIndex(LRESULT idx) {
+  if (idx == 3) return 8;
+  if (idx == 2) return 4;
+  if (idx == 1) return 2;
+  return 0;
+}
+int texResComboIndex(int atlasMax) {
+  if (atlasMax >= 1024) return 2;
+  if (atlasMax >= 512) return 1;
+  return 0;
+}
+int texResFromComboIndex(LRESULT idx) {
+  if (idx == 2) return 1024;
+  if (idx == 1) return 512;
+  return 128;
+}
+int texDetailComboIndex(int mipBias) {
+  if (mipBias <= 0) return 0;
+  if (mipBias == 1) return 1;
+  if (mipBias == 2) return 2;
+  return 3;
+}
+int texDetailFromComboIndex(LRESULT idx) {
+  if (idx <= 0) return 0;
+  if (idx == 1) return 1;
+  if (idx == 2) return 2;
+  return 3;
+}
+int anisoComboIndex(int level) {
+  if (level >= 16) return 4;
+  if (level >= 8) return 3;
+  if (level >= 4) return 2;
+  if (level >= 2) return 1;
+  return 0;
+}
+int anisoFromComboIndex(LRESULT idx) {
+  if (idx == 4) return 16;
+  if (idx == 3) return 8;
+  if (idx == 2) return 4;
+  if (idx == 1) return 2;
+  return 1;
+}
 constexpr COLORREF kSettingsBackground = RGB(43, 39, 37);
 constexpr COLORREF kSettingsPanel = RGB(54, 48, 44);
 constexpr COLORREF kSettingsHighlight = RGB(70, 62, 56);
@@ -768,8 +825,10 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     for (int i = 0; i < static_cast<int>(std::size(kPageNames)); ++i) {
       InvalidateRect(GetDlgItem(dialog, kWorkspacePage + i), nullptr, TRUE);
     }
-    const int ids[][8] = {
-      {kWorkspaceQualityLabel, kWorkspaceQuality, kWorkspaceScaleLabel, kWorkspaceScale, kWorkspaceVsync, kWorkspaceReset, kWorkspaceScaleSlider},
+    const int ids[][16] = {
+      {kWorkspaceQualityLabel, kWorkspaceQuality, kWorkspaceScaleLabel, kWorkspaceScale, kWorkspaceVsync, kWorkspaceReset, kWorkspaceScaleSlider,
+        kWorkspaceAntiAliasingLabel, kWorkspaceAntiAliasing, kWorkspaceTexResLabel, kWorkspaceTexRes,
+        kWorkspaceTexDetailLabel, kWorkspaceTexDetail, kWorkspaceAnisoLabel, kWorkspaceAniso},
       {kWorkspaceKills},
       {kWorkspaceDamage, kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceLanguageLabel, kWorkspaceLanguage},
       {kWorkspaceVolumeLabel, kWorkspaceVolume, kHitFeedbackVolumeLabel, kHitFeedbackVolume, kWorkspaceVolumeSlider, kHitFeedbackVolumeSlider},
@@ -855,6 +914,29 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       kWorkspaceScale, 691, 140, 49, 25);
     child(0, L"BUTTON", uiText(UiTextId::Save), WS_TABSTOP | BS_OWNERDRAW, kWorkspaceReset, 748, 140, 52, 25);
     toggle(kWorkspaceVsync, UiTextId::Vsync, 177, render.vsync);
+    child(0, L"STATIC", uiText(UiTextId::AntiAliasingLabel), 0, kWorkspaceAntiAliasingLabel, 170, 236, 360, 26);
+    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceAntiAliasing, 584, 231, 216, 150);
+    SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::OptionOff)));
+    SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"2x MSAA"));
+    SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"4x MSAA"));
+    SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"8x MSAA"));
+    SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_SETCURSEL, aaComboIndex(render.antiAliasingQuality), 0);
+    child(0, L"STATIC", uiText(UiTextId::TextureResolutionLabel), 0, kWorkspaceTexResLabel, 170, 278, 390, 26);
+    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceTexRes, 584, 273, 216, 130);
+    for (const auto label : {UiTextId::TexResLow, UiTextId::TexResMedium, UiTextId::TexResHigh})
+      SendDlgItemMessageW(dialog, kWorkspaceTexRes, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(label)));
+    SendDlgItemMessageW(dialog, kWorkspaceTexRes, CB_SETCURSEL, texResComboIndex(render.textureAtlasMax), 0);
+    child(0, L"STATIC", uiText(UiTextId::TextureDetailLabel), 0, kWorkspaceTexDetailLabel, 170, 320, 360, 26);
+    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceTexDetail, 584, 315, 216, 150);
+    for (const auto label : {UiTextId::TexDetailUltra, UiTextId::TexDetailHigh, UiTextId::TexDetailStandard, UiTextId::TexDetailLow})
+      SendDlgItemMessageW(dialog, kWorkspaceTexDetail, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(label)));
+    SendDlgItemMessageW(dialog, kWorkspaceTexDetail, CB_SETCURSEL, texDetailComboIndex(render.textureMipBias), 0);
+    child(0, L"STATIC", uiText(UiTextId::AnisotropicLabel), 0, kWorkspaceAnisoLabel, 170, 362, 360, 26);
+    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceAniso, 584, 357, 216, 160);
+    SendDlgItemMessageW(dialog, kWorkspaceAniso, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::OptionOff)));
+    for (const auto* label : {L"2x", L"4x", L"8x", L"16x"})
+      SendDlgItemMessageW(dialog, kWorkspaceAniso, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+    SendDlgItemMessageW(dialog, kWorkspaceAniso, CB_SETCURSEL, anisoComboIndex(render.anisotropicLevel), 0);
     toggle(kWorkspaceKills, UiTextId::FilteredTimeline, 94, render.workspaceFollowOnlyKills);
     toggle(kWorkspaceDamage, UiTextId::DamageNumbers, 94, render.showDamageNumbers);
     toggle(kWorkspaceTrails, UiTextId::ProjectileTrails, 134, render.projectileTrajectory);
@@ -1071,6 +1153,10 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         {kWorkspaceChordLabel, UiTextId::Shortcuts}, {kFullscreenMinimap, UiTextId::FullscreenMinimap},
         {kShortcutApply, UiTextId::Save}, {kWorkspaceLanguageLabel, UiTextId::LanguageLabel},
         {kDemoCacheLabel, UiTextId::DemoCacheFolder}, {kDemoCacheSave, UiTextId::Save},
+        {kWorkspaceAntiAliasingLabel, UiTextId::AntiAliasingLabel},
+        {kWorkspaceTexResLabel, UiTextId::TextureResolutionLabel},
+        {kWorkspaceTexDetailLabel, UiTextId::TextureDetailLabel},
+        {kWorkspaceAnisoLabel, UiTextId::AnisotropicLabel},
       };
       for (const auto& [id, label] : captions) SetDlgItemTextW(dialog, id, uiText(label));
       for (int i = 0; i < static_cast<int>(std::size(kPageNames)); ++i)
@@ -1087,6 +1173,16 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       for (const auto label : {UiTextId::DefaultQuality, UiTextId::LowQuality})
         SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(label)));
       SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_SETCURSEL, quality, 0);
+      const auto repopulateCombo = [&](int ctlId, std::initializer_list<const wchar_t*> items) {
+        const LRESULT sel = SendDlgItemMessageW(dialog, ctlId, CB_GETCURSEL, 0, 0);
+        SendDlgItemMessageW(dialog, ctlId, CB_RESETCONTENT, 0, 0);
+        for (const auto* s : items) SendDlgItemMessageW(dialog, ctlId, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s));
+        SendDlgItemMessageW(dialog, ctlId, CB_SETCURSEL, sel, 0);
+      };
+      repopulateCombo(kWorkspaceAntiAliasing, {uiText(UiTextId::OptionOff), L"2x MSAA", L"4x MSAA", L"8x MSAA"});
+      repopulateCombo(kWorkspaceTexRes, {uiText(UiTextId::TexResLow), uiText(UiTextId::TexResMedium), uiText(UiTextId::TexResHigh)});
+      repopulateCombo(kWorkspaceTexDetail, {uiText(UiTextId::TexDetailUltra), uiText(UiTextId::TexDetailHigh), uiText(UiTextId::TexDetailStandard), uiText(UiTextId::TexDetailLow)});
+      repopulateCombo(kWorkspaceAniso, {uiText(UiTextId::OptionOff), L"2x", L"4x", L"8x", L"16x"});
       const LRESULT action = SendDlgItemMessageW(dialog, kShortcutActions, LB_GETCURSEL, 0, 0);
       for (auto& item : editor->actions) {
         item.label = shortcutLabel(item.id);
@@ -1137,7 +1233,8 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       return 0;
     }
     if (const int id = LOWORD(wp);
-        (id == kWorkspaceQuality && HIWORD(wp) == CBN_SELCHANGE)
+        ((id == kWorkspaceQuality || id == kWorkspaceAntiAliasing || id == kWorkspaceTexRes
+          || id == kWorkspaceTexDetail || id == kWorkspaceAniso) && HIWORD(wp) == CBN_SELCHANGE)
         || (id == kWorkspaceReset && HIWORD(wp) == BN_CLICKED)
         || ((id == kWorkspaceVsync || id == kWorkspaceKills || id == kWorkspaceDamage
           || id == kWorkspaceTrails || id == kWorkspaceBullets) && HIWORD(wp) == BN_CLICKED)) {
@@ -1161,6 +1258,22 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
           const UINT scale = GetDlgItemInt(dialog, kWorkspaceScale, &valid, FALSE);
           if (valid) render.renderScale = std::clamp(scale, 50u, 100u) / 100.0f;
           SetDlgItemInt(dialog, kWorkspaceScale, static_cast<UINT>(render.renderScale * 100.0f + 0.5f), FALSE);
+        }
+        if (id == kWorkspaceAntiAliasing) {
+          render.antiAliasingQuality = aaFromComboIndex(SendDlgItemMessageW(dialog, id, CB_GETCURSEL, 0, 0));
+          updated.antiAliasingQualityGiven = true;
+        }
+        if (id == kWorkspaceTexRes) {
+          render.textureAtlasMax = texResFromComboIndex(SendDlgItemMessageW(dialog, id, CB_GETCURSEL, 0, 0));
+          updated.textureAtlasMaxGiven = true;
+        }
+        if (id == kWorkspaceTexDetail) {
+          render.textureMipBias = texDetailFromComboIndex(SendDlgItemMessageW(dialog, id, CB_GETCURSEL, 0, 0));
+          updated.textureMipBiasGiven = true;
+        }
+        if (id == kWorkspaceAniso) {
+          render.anisotropicLevel = anisoFromComboIndex(SendDlgItemMessageW(dialog, id, CB_GETCURSEL, 0, 0));
+          updated.anisotropicLevelGiven = true;
         }
         if (id == kWorkspaceVsync) render.vsync = checked;
         if (id == kWorkspaceKills) render.workspaceFollowOnlyKills = checked;
@@ -1190,6 +1303,14 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         SendDlgItemMessageW(dialog, kWorkspaceScaleSlider, TBM_SETPOS, TRUE, savedScale);
         SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_SETCURSEL,
           context->persistent->render.preset == QualityPreset::LowMemory, 0);
+        SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_SETCURSEL,
+          aaComboIndex(context->persistent->render.antiAliasingQuality), 0);
+        SendDlgItemMessageW(dialog, kWorkspaceTexRes, CB_SETCURSEL,
+          texResComboIndex(context->persistent->render.textureAtlasMax), 0);
+        SendDlgItemMessageW(dialog, kWorkspaceTexDetail, CB_SETCURSEL,
+          texDetailComboIndex(context->persistent->render.textureMipBias), 0);
+        SendDlgItemMessageW(dialog, kWorkspaceAniso, CB_SETCURSEL,
+          anisoComboIndex(context->persistent->render.anisotropicLevel), 0);
       }
       }
       return 0;

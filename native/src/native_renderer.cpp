@@ -1080,53 +1080,7 @@ bool Renderer::createPipeline() {
   mapBlendDescription.RenderTarget[0].DestBlend = D3D11_BLEND_SRC_COLOR;
   if (FAILED(device_->CreateBlendState(&mapBlendDescription,
       mapModulate2xBlendState_.GetAddressOf()))) return false;
-  D3D11_RASTERIZER_DESC rasterDescription{};
-  rasterDescription.FillMode = D3D11_FILL_SOLID;
-  rasterDescription.CullMode = D3D11_CULL_BACK;
-  // The world's stored winding is front-facing in a left-handed, unmirrored
-  // pipeline; the horizontal flip (renderer_internal.h) reverses screen winding,
-  // so the front-face rule reverses with it. sky/noCull/water are clones of this
-  // description and inherit the flip, which is what keeps the water pass from
-  // changing classification relative to the world pass.
-  rasterDescription.FrontCounterClockwise = horizontalFlipCorrectionEnabled() ? TRUE : FALSE;
-  rasterDescription.DepthClipEnable = TRUE;
-  rasterDescription.MultisampleEnable = multisampleScene_ != nullptr;
-  if (FAILED(device_->CreateRasterizerState(&rasterDescription, rasterizerState_.GetAddressOf()))) return false;
-  // The sky box is drawn from the inside, so the world's back-face culling
-  // would remove all six of its sides and the sky would be a no-op that
-  // reported itself as drawn. Culling off for that one pass is the honest fix;
-  // winding the box inward would work too and would fail silently the first
-  // time somebody changed the box.
-  D3D11_RASTERIZER_DESC skyRasterDescription = rasterDescription;
-  skyRasterDescription.CullMode = D3D11_CULL_NONE;
-  if (FAILED(device_->CreateRasterizerState(&skyRasterDescription,
-      worldSkyRasterizerState_.GetAddressOf()))) return false;
-  // T10 diagnostic: the world rasterizer with culling off, so one capture can
-  // draw the frame both ways and the missing faces get attributed to the
-  // winding instead of guessed at. The product's own draws keep cull-back;
-  // only a caller that turned the diagnostic on reaches this state.
-  D3D11_RASTERIZER_DESC worldNoCullDescription = rasterDescription;
-  worldNoCullDescription.CullMode = D3D11_CULL_NONE;
-  if (FAILED(device_->CreateRasterizerState(&worldNoCullDescription,
-      worldNoCullRasterizerState_.GetAddressOf()))) return false;
-  // The water pass draws the same triangles the world pass already drew, so a
-  // coplanar surface would z-fight and the frame would speckle instead of
-  // showing water. The bias pulls the water toward the camera; it is stated
-  // rather than left to the driver because a bias that is too small produces a
-  // plausible-looking noisy picture and one that is too large pulls water over
-  // geometry that should be in front of it. Both values are pinned constants and
-  // the pixel comparison would redden if they changed.
-  D3D11_RASTERIZER_DESC waterRasterDescription = rasterDescription;
-  waterRasterDescription.DepthBias = -256;
-  waterRasterDescription.SlopeScaledDepthBias = -2.0f;
-  if (FAILED(device_->CreateRasterizerState(&waterRasterDescription,
-      worldWaterRasterizerState_.GetAddressOf()))) return false;
-  D3D11_RASTERIZER_DESC decalRasterDescription = rasterDescription;
-  decalRasterDescription.DepthBias = -4;
-  decalRasterDescription.SlopeScaledDepthBias = -1.5f;
-  decalRasterDescription.DepthBiasClamp = -0.001f;
-  if (FAILED(device_->CreateRasterizerState(&decalRasterDescription,
-      worldDecalRasterizerState_.GetAddressOf()))) return false;
+  if (!createRasterizerStates()) return false;
   D3D11_BUFFER_DESC constantsDescription{};
   // ByteWidth must equal sizeof(WorldConstantsData) in drawFrame(): mvp (64
   // bytes) plus eight float4 blocks (128) is 192. It was 160 -- "rounded up so
@@ -1813,6 +1767,60 @@ bool Renderer::refreshSamplerState() {
     return false;
   }
   sampler_ = rebuilt;
+  return true;
+}
+
+bool Renderer::createRasterizerStates() {
+  if (!device_) return true;
+  D3D11_RASTERIZER_DESC rasterDescription{};
+  rasterDescription.FillMode = D3D11_FILL_SOLID;
+  rasterDescription.CullMode = D3D11_CULL_BACK;
+  rasterDescription.FrontCounterClockwise = horizontalFlipCorrectionEnabled() ? TRUE : FALSE;
+  rasterDescription.DepthClipEnable = TRUE;
+  rasterDescription.MultisampleEnable = multisampleScene_ != nullptr;
+  Microsoft::WRL::ComPtr<ID3D11RasterizerState> mainState;
+  Microsoft::WRL::ComPtr<ID3D11RasterizerState> skyState;
+  Microsoft::WRL::ComPtr<ID3D11RasterizerState> noCullState;
+  Microsoft::WRL::ComPtr<ID3D11RasterizerState> waterState;
+  Microsoft::WRL::ComPtr<ID3D11RasterizerState> decalState;
+  if (FAILED(device_->CreateRasterizerState(&rasterDescription, mainState.GetAddressOf()))) return false;
+  D3D11_RASTERIZER_DESC skyRasterDescription = rasterDescription;
+  skyRasterDescription.CullMode = D3D11_CULL_NONE;
+  if (FAILED(device_->CreateRasterizerState(&skyRasterDescription, skyState.GetAddressOf()))) return false;
+  D3D11_RASTERIZER_DESC worldNoCullDescription = rasterDescription;
+  worldNoCullDescription.CullMode = D3D11_CULL_NONE;
+  if (FAILED(device_->CreateRasterizerState(&worldNoCullDescription, noCullState.GetAddressOf()))) return false;
+  D3D11_RASTERIZER_DESC waterRasterDescription = rasterDescription;
+  waterRasterDescription.DepthBias = -256;
+  waterRasterDescription.SlopeScaledDepthBias = -2.0f;
+  if (FAILED(device_->CreateRasterizerState(&waterRasterDescription, waterState.GetAddressOf()))) return false;
+  D3D11_RASTERIZER_DESC decalRasterDescription = rasterDescription;
+  decalRasterDescription.DepthBias = -4;
+  decalRasterDescription.SlopeScaledDepthBias = -1.5f;
+  decalRasterDescription.DepthBiasClamp = -0.001f;
+  if (FAILED(device_->CreateRasterizerState(&decalRasterDescription, decalState.GetAddressOf()))) return false;
+  rasterizerState_ = mainState;
+  worldSkyRasterizerState_ = skyState;
+  worldNoCullRasterizerState_ = noCullState;
+  worldWaterRasterizerState_ = waterState;
+  worldDecalRasterizerState_ = decalState;
+  return true;
+}
+
+bool Renderer::refreshMultisampleTarget() {
+  if (!device_ || !swapChain_ || width_ == 0 || height_ == 0) return true;
+  if (context_) {
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+  }
+  releaseTarget();
+  if (!createTarget(width_, height_)) {
+    lastError_ = E_FAIL;
+    return false;
+  }
+  if (!createRasterizerStates()) {
+    lastError_ = E_FAIL;
+    return false;
+  }
   return true;
 }
 

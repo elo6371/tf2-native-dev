@@ -120,14 +120,26 @@ bool Renderer::createTarget(UINT width, UINT height) {
   depthDescription.SampleDesc.Count = 1;
   depthDescription.Usage = D3D11_USAGE_DEFAULT;
   depthDescription.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-  if (settings_.antiAliasingQuality == 4) {
+  UINT desiredSamples = 1;
+  if (settings_.antiAliasingQuality >= 8) desiredSamples = 8;
+  else if (settings_.antiAliasingQuality >= 4) desiredSamples = 4;
+  else if (settings_.antiAliasingQuality >= 2) desiredSamples = 2;
+  if (desiredSamples > 1) {
     D3D11_TEXTURE2D_DESC sceneDescription{};
     backBuffer->GetDesc(&sceneDescription);
-    UINT colourQuality = 0, depthQuality = 0;
-    if (SUCCEEDED(device_->CheckMultisampleQualityLevels(sceneDescription.Format, 4, &colourQuality))
-        && SUCCEEDED(device_->CheckMultisampleQualityLevels(depthDescription.Format, 4, &depthQuality))
-        && colourQuality > 0 && depthQuality > 0) {
-      sceneDescription.SampleDesc = {4, 0};
+    UINT selectedSamples = 1;
+    for (const UINT candidate : {8u, 4u, 2u}) {
+      if (candidate > desiredSamples) continue;
+      UINT colourQuality = 0, depthQuality = 0;
+      if (SUCCEEDED(device_->CheckMultisampleQualityLevels(sceneDescription.Format, candidate, &colourQuality))
+          && SUCCEEDED(device_->CheckMultisampleQualityLevels(depthDescription.Format, candidate, &depthQuality))
+          && colourQuality > 0 && depthQuality > 0) {
+        selectedSamples = candidate;
+        break;
+      }
+    }
+    if (selectedSamples > 1) {
+      sceneDescription.SampleDesc = {selectedSamples, 0};
       sceneDescription.MiscFlags = 0;
       sceneDescription.BindFlags = D3D11_BIND_RENDER_TARGET;
       if (FAILED(device_->CreateTexture2D(&sceneDescription, nullptr, multisampleScene_.GetAddressOf()))
