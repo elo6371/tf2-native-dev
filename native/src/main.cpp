@@ -20508,7 +20508,39 @@ bool outlineVertexExtent = false;
         if (g_workspaceCameraEnabled && snapshotDrawable) {
           const bool seek = sceneRequestId != 0 || sceneEntryTick < previousWorkspaceTick;
           if (seek) {
-            g_workspaceDeathCamera.valid = false;
+            const std::int32_t lockedEnt = g_workspaceDeathCamera.valid && g_workspaceDeathCamera.entityIndex > 0
+              ? g_workspaceDeathCamera.entityIndex
+              : g_spectateDirector.targetIndex();
+            bool lockedDead = false;
+            if (lockedEnt > 0 && static_cast<std::size_t>(lockedEnt) < spectateSlots.size()) {
+              const auto& ls = spectateSlots[static_cast<std::size_t>(lockedEnt)];
+              const bool lsAlive = ls.isPlayer
+                && (!ls.hasLifeState || ls.lifeState == 0)
+                && (!ls.hasHealth || ls.health > 0)
+                && !g_spectateDirector.hidesModel(lockedEnt);
+              lockedDead = ls.isPlayer && !lsAlive;
+              if (lockedDead && !g_workspaceDeathCamera.valid) {
+                if (previousWorkspacePose.valid && previousWorkspaceTarget == lockedEnt) {
+                  g_workspaceDeathCamera = previousWorkspacePose;
+                } else if (ls.hasOrigin) {
+                  g_workspaceDeathCamera.valid = true;
+                  g_workspaceDeathCamera.eye[0] = ls.origin[0];
+                  g_workspaceDeathCamera.eye[1] = ls.origin[1];
+                  g_workspaceDeathCamera.eye[2] = ls.origin[2] + 64.0f;
+                  g_workspaceDeathCamera.pitch = 15.0f;
+                  g_workspaceDeathCamera.yaw = 0.0f;
+                }
+                g_workspaceDeathCamera.entityIndex = lockedEnt;
+                g_workspaceDeathCamera.deathTick = sceneEntryTick;
+                g_workspaceDeathCamera.observedDead = true;
+              } else if (lockedDead && g_workspaceDeathCamera.valid) {
+                g_workspaceDeathCamera.observedDead = true;
+              }
+            }
+            if (!lockedDead) {
+              g_workspaceDeathCamera.valid = false;
+              g_workspaceDeathCamera.observedDead = false;
+            }
             g_povHeldTargetDead = false;
           }
           if (!seek && g_povTargetLeftPvs && g_povDesiredTargetEntity > 0
@@ -21375,9 +21407,8 @@ bool outlineVertexExtent = false;
                   continue;
                 }
               }
-              if (playerWeaponAttachEnabled && (!hasEffects
-                  || (stateKnown && (weaponState == 1 || weaponState == 2))
-                  || ((liveEffects & 0x01) != 0 && hasOwner))) {
+              if (playerWeaponAttachEnabled && (hasOwner || !hasEffects
+                  || (stateKnown && (weaponState == 1 || weaponState == 2)))) {
                 continue;
               }
             }
@@ -21825,6 +21856,38 @@ bool outlineVertexExtent = false;
               }
               if (poseWeapon.weaponClassName == "CWeaponMedigun") weaponPoseFamily = "secondary";
               if (poseWeapon.weaponClassName == "CTFBat") weaponPoseFamily = "melee";
+              if (weaponPoseFamily.empty() && !poseWeapon.weaponClassName.empty()) {
+                const auto& wc = poseWeapon.weaponClassName;
+                if (wc.rfind("CTFRocketLauncher", 0) == 0 || wc == "CTFParticleCannon"
+                    || wc == "CTFScatterGun" || wc == "CTFSodaPopper" || wc == "CTFPEPBrawlerBlaster"
+                    || wc.rfind("CTFSniperRifle", 0) == 0 || wc == "CTFMinigun"
+                    || wc == "CTFFlameThrower" || wc == "CTFSyringeGun" || wc == "CTFCrossbow"
+                    || wc == "CTFShotgun_Primary" || wc == "CTFShotgunBuildingRescue"
+                    || wc == "CTFDRGPomson" || wc == "CTFSentryRevenge") {
+                  weaponPoseFamily = "primary";
+                } else if (wc.rfind("CTFShotgun", 0) == 0 || wc.rfind("CTFPistol", 0) == 0
+                    || wc == "CTFSMG" || wc == "CTFChargedSMG" || wc == "CTFRevolver"
+                    || wc == "CTFRaygun" || wc == "CTFLaserPointer") {
+                  weaponPoseFamily = (instance.modelPath == "models/player/engineer.mdl"
+                    && wc.rfind("CTFShotgun", 0) == 0) ? "primary" : "secondary";
+                } else if (wc.rfind("CTFFlareGun", 0) == 0 || wc == "CTFCompoundBow"
+                    || wc == "CTFSword" || wc == "CTFKatana" || wc == "CTFJarMilk"
+                    || wc == "CTFLunchBox_Drink") {
+                  weaponPoseFamily = "item1";
+                } else if (wc == "CTFJar" || wc == "CTFCleaver" || wc == "CTFRobotArm") {
+                  weaponPoseFamily = "item2";
+                } else if (wc.rfind("CTFWeaponPDA", 0) == 0 || wc == "CTFWeaponBuilder"
+                    || wc == "CTFWeaponSapper") {
+                  weaponPoseFamily = "pda";
+                } else if (wc == "CTFBat_Fish" || wc == "CTFBat_Giftwrap" || wc == "CTFBat_Wood"
+                    || wc == "CTFBonesaw" || wc == "CTFBottle" || wc == "CTFBreakableMelee"
+                    || wc == "CTFBreakableSign" || wc == "CTFClub" || wc == "CTFFireAxe"
+                    || wc == "CTFFists" || wc == "CTFKnife" || wc == "CTFMechanicalArm"
+                    || wc == "CTFShovel" || wc == "CTFSlap" || wc == "CTFStickBomb"
+                    || wc == "CTFWeaponBaseMelee" || wc == "CTFWrench") {
+                  weaponPoseFamily = "melee";
+                }
+              }
               const bool demoGrenadeReload = instance.modelPath == "models/player/demo.mdl"
                 && (poseWeapon.weaponClassName == "CTFGrenadeLauncher"
                   || poseWeapon.weaponClassName == "CTFCannon");
@@ -21836,7 +21899,8 @@ bool outlineVertexExtent = false;
                 && (poseWeapon.weaponClassName == "CTFPistol_Scout"
                   || poseWeapon.weaponClassName == "CTFPistol_ScoutSecondary");
               const bool soldierRocketReload = instance.modelPath == "models/player/soldier.mdl"
-                && poseWeapon.weaponClassName == "CTFRocketLauncher";
+                && (poseWeapon.weaponClassName.rfind("CTFRocketLauncher", 0) == 0
+                  || poseWeapon.weaponClassName == "CTFParticleCannon");
               PlayerSequenceChoice& choice = playerSequenceChoices[
                 instance.modelPath + weaponPoseFamily + (soldierRocketReload ? ":rocket" : "")
                 + (demoGrenadeReload ? ":grenade" : "")
@@ -21982,8 +22046,11 @@ bool outlineVertexExtent = false;
                   };
                   std::string famAttackLabel;
                   std::int32_t famAttack = pickFamilyAction("AttackStand_" + weaponPoseFamily, famAttackLabel);
-                  if (famAttack < 0) famAttack = pickFamilyAction(weaponPoseFamily + "_fire", famAttackLabel);
                   if (famAttack < 0) famAttack = pickFamilyAction("Attack_Stand_" + weaponPoseFamily, famAttackLabel);
+                  if (famAttack < 0) famAttack = pickFamilyAction(weaponPoseFamily + "_fire", famAttackLabel);
+                  if (famAttack < 0) famAttack = pickFamilyAction(weaponPoseFamily + "_swing", famAttackLabel);
+                  if (famAttack < 0) famAttack = pickFamilyAction("attackStand_" + weaponPoseFamily + "_L", famAttackLabel);
+                  if (famAttack < 0) famAttack = pickFamilyAction("AttackStand_" + weaponPoseFamily + "_R", famAttackLabel);
                   if (famAttack >= 0) {
                     choice.attackPrimary = famAttack;
                     choice.attackPrimaryLabel = famAttackLabel;
@@ -22062,8 +22129,10 @@ bool outlineVertexExtent = false;
                     };
                     std::string famCrouchLabel;
                     std::int32_t famCrouch = pickFamilyCrouchAction("AttackCrouch_" + weaponPoseFamily, famCrouchLabel);
-                    if (famCrouch < 0) famCrouch = pickFamilyCrouchAction(weaponPoseFamily + "_crouch_fire", famCrouchLabel);
                     if (famCrouch < 0) famCrouch = pickFamilyCrouchAction("Attack_Crouch_" + weaponPoseFamily, famCrouchLabel);
+                    if (famCrouch < 0) famCrouch = pickFamilyCrouchAction(weaponPoseFamily + "_crouch_fire", famCrouchLabel);
+                    if (famCrouch < 0) famCrouch = pickFamilyCrouchAction(weaponPoseFamily + "_crouch_swing", famCrouchLabel);
+                    if (famCrouch < 0) famCrouch = pickFamilyCrouchAction("attackCrouch_" + weaponPoseFamily + "_L", famCrouchLabel);
                     if (famCrouch >= 0) {
                       choice.attackPrimaryCrouched = famCrouch;
                       choice.attackPrimaryCrouchedLabel = famCrouchLabel;
@@ -22137,6 +22206,57 @@ bool outlineVertexExtent = false;
                       choice.swimReloadStart = pickReload("PRIMARY_swim_reload", swimLabel);
                       choice.swimReloadLoop = pickReload("a_PRIMARY_swim_reload_loop", swimLabel);
                       choice.swimReloadEnd = pickReload("a_PRIMARY_swim_reload_end", swimLabel);
+                    }
+                  } else if (!weaponPoseFamily.empty()) {
+                    const auto pickFamReload = [&](const std::string& wanted, std::string& selectedLabel) -> std::int32_t {
+                      const auto sequence = tf2::native::chooseExactPlayerSequence(
+                        binding->anims.sequences.size(), labelAt, frameCountAt, wanted, nullptr);
+                      const bool usable = sequence >= 0 && usableActionAt(static_cast<std::size_t>(sequence));
+                      if (usable) selectedLabel = labelAt(static_cast<std::size_t>(sequence));
+                      return usable ? sequence : -1;
+                    };
+                    const auto firstOf = [&](std::initializer_list<std::string> names, std::string& selectedLabel) -> std::int32_t {
+                      for (const auto& name : names) {
+                        const auto seq = pickFamReload(name, selectedLabel);
+                        if (seq >= 0) return seq;
+                      }
+                      return -1;
+                    };
+                    const std::string& f = weaponPoseFamily;
+                    std::string rStartLbl, rLoopLbl, rEndLbl, rCStartLbl, rCLoopLbl, rCEndLbl;
+                    const std::int32_t rStart = firstOf({
+                      "ReloadStand_" + f, f + "_reload_start", f + "_reload",
+                      "a_" + f + "_reload", "layer_reload_flaregun_arms_" + f}, rStartLbl);
+                    const std::int32_t rLoop = firstOf({
+                      "ReloadStand_" + f + "_loop", f + "_reload_loop",
+                      "a_" + f + "_reload_loop"}, rLoopLbl);
+                    const std::int32_t rEnd = firstOf({
+                      "ReloadStand_" + f + "_end", f + "_reload_end",
+                      "a_" + f + "_reload_end"}, rEndLbl);
+                    if (rStart >= 0) {
+                      choice.reloadStart = rStart;
+                      choice.reloadStartLabel = rStartLbl;
+                      choice.reloadLoop = rLoop;
+                      choice.reloadLoopLabel = rLoop >= 0 ? rLoopLbl : "";
+                      choice.reloadEnd = rEnd;
+                      choice.reloadEndLabel = rEnd >= 0 ? rEndLbl : "";
+                    }
+                    const std::int32_t rCStart = firstOf({
+                      "ReloadCrouch_" + f, f + "_crouch_reload_start", f + "_crouch_reload",
+                      "a_" + f + "crouch_reload", f + "_reloadcrouch"}, rCStartLbl);
+                    const std::int32_t rCLoop = firstOf({
+                      "ReloadCrouch_" + f + "_loop", f + "_crouch_reload_loop",
+                      "a_" + f + "_crouch_reload_loop", "a_" + f + "_reloadcrouch_loop"}, rCLoopLbl);
+                    const std::int32_t rCEnd = firstOf({
+                      "ReloadCrouch_" + f + "_end", f + "_crouch_reload_end",
+                      "a_" + f + "_crouch_reload_end", "reloadcrouch_" + f + "_end"}, rCEndLbl);
+                    if (rCStart >= 0) {
+                      choice.reloadStartCrouched = rCStart;
+                      choice.reloadStartCrouchedLabel = rCStartLbl;
+                      choice.reloadLoopCrouched = rCLoop;
+                      choice.reloadLoopCrouchedLabel = rCLoop >= 0 ? rCLoopLbl : "";
+                      choice.reloadEndCrouched = rCEnd;
+                      choice.reloadEndCrouchedLabel = rCEnd >= 0 ? rCEndLbl : "";
                     }
                   }
                   // §19.2 (2026-12-08): the aimed ("deployed") attack pick. One
@@ -23549,6 +23669,15 @@ bool outlineVertexExtent = false;
                         && (currentAct == tf2::native::GestureActivity::Reload
                           || currentAct == tf2::native::GestureActivity::ReloadLoop
                           || currentAct == tf2::native::GestureActivity::ReloadEnd);
+                      const bool firedByClipDrop = clip1 >= 0 && runtime.reloadSyncClip >= 0
+                        && clip1 < runtime.reloadSyncClip
+                        && !(slotActive && currentAct == tf2::native::GestureActivity::AttackPrimary
+                             && runtime.gesture.slots[static_cast<std::size_t>(tf2::native::GestureSlot::AttackAndReload)].startTick >= resolvedSceneTick - 2);
+                      if (firedByClipDrop) {
+                        tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
+                          tf2::native::kAnimEventAttackPrimary, gestureContext,
+                          gestureClipFor(tf2::native::GestureActivity::AttackPrimary, gestureContext.stance()));
+                      }
                       if (reloadMode == 1 && runtime.reloadSyncMode != 1 && !inReloadAct) {
                         tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
                           tf2::native::kAnimEventReload, gestureContext,
@@ -23603,7 +23732,32 @@ bool outlineVertexExtent = false;
                       request.action.event = -1;
                       request.action.eventTick = topSlot.startTick;
                       request.action.cycle = topSlot.cycle;
-                      request.action.weight = 1.0f;
+                      float actionWeight = 1.0f;
+                      const float cyc = std::clamp(topSlot.cycle, 0.0f, 1.0f);
+                      const auto smooth01 = [](float x) -> float {
+                        const float t = std::clamp(x, 0.0f, 1.0f);
+                        return t * t * (3.0f - 2.0f * t);
+                      };
+                      const bool hasMultiStageReload = choice.reloadLoop >= 0 || choice.reloadEnd >= 0;
+                      if (topSlot.activity == tf2::native::GestureActivity::Reload) {
+                        actionWeight *= smooth01(cyc / 0.22f);
+                        if (!hasMultiStageReload && cyc > 0.78f) {
+                          actionWeight *= smooth01((1.0f - cyc) / 0.22f);
+                        }
+                      } else if (topSlot.activity == tf2::native::GestureActivity::ReloadLoop) {
+                        if (choice.reloadEnd < 0 && cyc > 0.82f) {
+                          actionWeight *= smooth01((1.0f - cyc) / 0.18f);
+                        }
+                      } else if (topSlot.activity == tf2::native::GestureActivity::ReloadEnd) {
+                        if (cyc > 0.68f) {
+                          actionWeight *= smooth01((1.0f - cyc) / 0.32f);
+                        }
+                      } else if (topSlot.activity == tf2::native::GestureActivity::AttackPrimary
+                          || topSlot.activity == tf2::native::GestureActivity::AttackSecondary) {
+                        if (cyc < 0.06f) actionWeight *= smooth01(cyc / 0.06f);
+                        if (cyc > 0.78f) actionWeight *= smooth01((1.0f - cyc) / 0.22f);
+                      }
+                      request.action.weight = actionWeight;
                       request.action.interpolateCycle = smoothStvAnimation;
                     }
                     static std::unordered_map<std::uint16_t, std::string> lastGestureTrace;
@@ -27251,7 +27405,8 @@ bool outlineVertexExtent = false;
           g_workspaceDeathCamera.observedDead = true;
         } else if (g_workspaceDeathCamera.observedDead
             || (g_workspaceDeathCamera.deathTick >= 0
-                && g_sceneResolvedServerTick >= g_workspaceDeathCamera.deathTick + 33)) {
+                && (g_sceneResolvedServerTick < g_workspaceDeathCamera.deathTick
+                    || g_sceneResolvedServerTick >= g_workspaceDeathCamera.deathTick + 33))) {
           g_workspaceDeathCamera.valid = false;
           g_workspaceDeathCamera.observedDead = false;
           if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
@@ -27269,6 +27424,7 @@ bool outlineVertexExtent = false;
       }
       const double directorSeconds = (captureArmed && captureTick >= 0)
         ? captureDirectorSeconds : wallSeconds;
+      g_spectateDirector.setHoldDeadTarget(g_workspaceCameraEnabled);
       if (!g_povTargetLeftPvs && !g_workspaceDeathCamera.valid) {
         g_spectateDirector.update(directorSeconds, spectateSlots,
           (g_workspaceFollowOverride || tryWorkspacePick) ? 0 : spectateDirectorHandle, spectateSceneTick,

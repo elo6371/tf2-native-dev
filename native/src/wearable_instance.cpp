@@ -632,7 +632,35 @@ WearableInstanceTable buildWearableInstanceTableFromStates(
     // once and the count says what actually stopped it: an excluded class is not
     // also reported as pathless, and a broken attachment is not reported as a
     // missing model.
-    if (row.classRule->verdict != WearableClassVerdict::Allowed) {
+    bool disguiseOrHiddenWorldWearable = false;
+    if (row.path == WearableDrawPath::World) {
+      std::int64_t disguiseWearable = 0;
+      if (rankedInt(state, "m_bDisguiseWearable", disguiseWearable) && disguiseWearable != 0) {
+        disguiseOrHiddenWorldWearable = true;
+      }
+      std::int64_t wearableEffects = 0;
+      if (!disguiseOrHiddenWorldWearable
+          && rankedInt(state, "m_fEffects", wearableEffects)
+          && (wearableEffects & 0x20) != 0) {
+        disguiseOrHiddenWorldWearable = true;
+      }
+      if (!disguiseOrHiddenWorldWearable && !row.model.path.empty()) {
+        std::string low = row.model.path;
+        for (char& ch : low) {
+          if (ch == '\\') ch = '/';
+          else if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+        }
+        const auto sl = low.find_last_of('/');
+        const auto fn = sl == std::string::npos ? low : low.substr(sl + 1);
+        if (low.find("/v_models/") != std::string::npos
+            || (fn.size() >= 6 && fn.rfind("v_", 0) == 0)
+            || (fn.size() >= 9 && fn.rfind("c_", 0) == 0
+                && fn.compare(fn.size() - 9, 9, "_arms.mdl") == 0)) {
+          disguiseOrHiddenWorldWearable = true;
+        }
+      }
+    }
+    if (row.classRule->verdict != WearableClassVerdict::Allowed || disguiseOrHiddenWorldWearable) {
       row.reject = WearableRejectReason::ClassNotAllowed;
       ++table.counters.rejectClassNotAllowed;
     } else if (attribution.status == WearableAttributionStatus::UnattributedGenerationChanged) {

@@ -953,7 +953,14 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       target = XMVectorSet(paneCamera.demoEye[0] + normalizedForwardX,
         paneCamera.demoEye[1] + normalizedForwardY,
         paneCamera.demoEye[2] + normalizedForwardZ, 1.0f);
-      if (std::fabs(forward[2]) > 0.95f) up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
+      // Continuous Source Engine AngleVectors up vector: avoids the 71.8-deg pitch
+      // singularity snap when looking straight down (e.g. Soldier rocket jumps) in 1P/3P.
+      constexpr float kDegToRad = 0.01745329251994329577f;
+      const float pRad = paneCamera.demoPitchDeg * kDegToRad;
+      const float yRad = paneCamera.demoYawDeg * kDegToRad;
+      const float sinP = std::sin(pRad);
+      const float cosP = std::cos(pRad);
+      up = XMVectorSet(sinP * std::cos(yRad), sinP * std::sin(yRad), cosP, 0.0f);
     } else {
       const float horizontal = std::cos(paneCamera.orbitPitch) * paneCamera.orbitDistance;
       eye = XMVectorSet(

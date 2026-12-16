@@ -170,10 +170,21 @@ bool isPlayerClassName(const std::string& className) {
 }
 
 bool isViewModelPath(const std::string& path) {
-  const auto slash = path.find_last_of("/\\");
-  const auto file = slash == std::string::npos ? path : path.substr(slash + 1);
-  return file.size() > 6 && file.rfind("v_", 0) == 0 && file.size() >= 4
-    && file.compare(file.size() - 4, 4, ".mdl") == 0;
+  std::string lower = path;
+  for (char& ch : lower) {
+    if (ch == '\\') ch = '/';
+    else if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+  }
+  if (lower.find("/v_models/") != std::string::npos) return true;
+  const auto slash = lower.find_last_of('/');
+  const auto file = slash == std::string::npos ? lower : lower.substr(slash + 1);
+  if (file.size() < 6 || file.compare(file.size() - 4, 4, ".mdl") != 0) return false;
+  if (file.rfind("v_", 0) == 0) return true;
+  if (file.rfind("c_", 0) == 0 && file.size() >= 9
+      && file.compare(file.size() - 9, 9, "_arms.mdl") == 0) {
+    return true;
+  }
+  return false;
 }
 
 // Source's CBaseHandle layout (source-sdk-2013, public/basehandle.h):
@@ -1605,7 +1616,8 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
     instance.companionSetComplete = request.companionSetComplete;
     instance.renderable = request.renderable;
     instance.missingAssetFallback = !request.renderable;
-    instance.viewModelSkipped = isViewModelPath(request.modelPath);
+    instance.viewModelSkipped = isViewModelPath(request.modelPath)
+      || isViewModelClassName(instance.className);
     instance.worldModelIndexPath = request.modelPathFromWorldModelIndex;
     instance.diagnostic = request.diagnostic;
     if (instance.viewModelSkipped) {
