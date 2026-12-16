@@ -3809,9 +3809,8 @@ PreparedAttachPayload prepareAttachMeshPayload(
         const auto& header = texture.header();
         tex.width = header.width;
         tex.height = header.height;
-        tex.rgba = lowMemoryTextureCap
-          ? texture.decodeRgbaAtMost(paintedVtf, 128u, tex.width, tex.height)
-          : texture.decodeRgba(paintedVtf);
+        tex.rgba = texture.decodeRgbaAtMost(paintedVtf,
+          lowMemoryTextureCap ? 128u : 512u, tex.width, tex.height);
         tex.decoded = !tex.rgba.empty();
       }
       payload.decodedTextures.push_back(std::move(tex));
@@ -10736,7 +10735,8 @@ bool outlineVertexExtent = false;
     width = header.width;
     height = header.height;
     if (renderer.settings().preset != tf2::native::QualityPreset::LowMemory) {
-      return texture.decodeRgba(bytes);
+      const UINT cap = static_cast<UINT>(std::clamp(persistent.render.textureAtlasMax, 128, 1024));
+      return texture.decodeRgbaAtMost(bytes, cap, width, height);
     }
     auto rgba = texture.decodeRgbaAtMost(bytes, 128u, width, height);
     if (!rgba.empty() && sourcePixels && decodedPixels) {
@@ -15637,7 +15637,8 @@ bool outlineVertexExtent = false;
           item.decoded.width = header.width;
           item.decoded.height = header.height;
           if (!lowMemoryProps) {
-            item.decoded.rgba = texture.decodeRgba(bytes);
+            const UINT cap = static_cast<UINT>(std::clamp(persistent.render.textureAtlasMax, 128, 1024));
+            item.decoded.rgba = texture.decodeRgbaAtMost(bytes, cap, item.decoded.width, item.decoded.height);
           } else {
             item.decoded.rgba = texture.decodeRgbaAtMost(bytes, 128u, item.decoded.width, item.decoded.height);
             if (!item.decoded.rgba.empty()) {
@@ -16191,6 +16192,8 @@ bool outlineVertexExtent = false;
     const bool worldRequired = worldGeometry != WorldGeometryFilter::None;
     traceResourceMemory("after-gpu-upload");
     decltype(materialVtfCache){}.swap(materialVtfCache);
+    decltype(assetLookupCache){}.swap(assetLookupCache);
+    K32EmptyWorkingSet(GetCurrentProcess());
     traceResourceMemory("after-vtf-release");
     return uploadedTexture && (uploadedWorld || !worldRequired) && uploadedModel && uploadedBones;
   };

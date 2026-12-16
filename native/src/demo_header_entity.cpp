@@ -2635,6 +2635,10 @@ std::size_t spillLiveEntityCheckpoints(DemoNetworkSummary& summary) {
   if (summary.archivedEntityStateCache && summary.archivedEntityStateCache->arena) {
     summary.archivedEntityStateCache->arena->flush();
   }
+  std::vector<std::shared_ptr<const EntityState>>{}.swap(summary.entityCowStates);
+  std::vector<std::uint8_t>{}.swap(summary.entityCowDirty);
+  decltype(summary.lastArchivedSlotBlobs){}.swap(summary.lastArchivedSlotBlobs);
+  decltype(summary.entitySlotPropCaches){}.swap(summary.entitySlotPropCaches);
   return spilled;
 }
 
