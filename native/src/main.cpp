@@ -21376,11 +21376,25 @@ bool outlineVertexExtent = false;
             }
             // Ammo packs may reuse the dropped weapon's model path and slot.
             // Only the live weapon properties identify a carried weapon here.
-            const bool weaponCandidate = !liveProjectile
-              && *liveClass != "CTFDroppedWeapon" && *liveClass != "CTFAmmoPack"
-              && (tf2::native::findPropertyCandidate(liveState, "m_iWorldModelIndex")
+            const bool isDroppedPickup = *liveClass == "CTFDroppedWeapon" || *liveClass == "CTFAmmoPack";
+            if (isDroppedPickup && instance.transform.hasOrigin
+                && std::fabs(instance.transform.origin[0]) < 1e-3f
+                && std::fabs(instance.transform.origin[1]) < 1e-3f
+                && std::fabs(instance.transform.origin[2]) < 1e-3f) {
+              continue;
+            }
+            const bool isWeaponModelPath = instance.modelPath.rfind("models/weapons/", 0) == 0
+              || instance.modelPath.rfind("models\\weapons\\", 0) == 0;
+            const bool weaponCandidate = !liveProjectile && !isDroppedPickup
+              && (liveClass->rfind("CWeapon", 0) == 0
+                  || liveClass->rfind("CTFWeapon", 0) == 0
+                  || isWeaponModelPath
+                  || tf2::native::findPropertyCandidate(liveState, "m_iWorldModelIndex")
                   || tf2::native::findPropertyCandidate(liveState, "m_iClip1"));
             if (weaponCandidate) {
+              if (playerWeaponAttachEnabled) {
+                continue;
+              }
               std::int64_t weaponState = -1;
               const bool stateKnown = readStandaloneInt("m_iState", weaponState);
               std::int64_t ownerHandle = -1;
@@ -21406,10 +21420,6 @@ bool outlineVertexExtent = false;
                     static_cast<long long>(weaponState), holstered ? "holstered" : "first-person");
                   continue;
                 }
-              }
-              if (playerWeaponAttachEnabled && (hasOwner || !hasEffects
-                  || (stateKnown && (weaponState == 1 || weaponState == 2)))) {
-                continue;
               }
             }
           }
