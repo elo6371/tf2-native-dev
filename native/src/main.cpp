@@ -5596,12 +5596,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       g_timelineReview.stop();
       traceFmt("review: active=0 reason=escape restoreServerTick=%d items=%zu", restoreTick,
                g_timelineReview.itemCount());
-    } else if ((wParam == VK_PRIOR || wParam == VK_NEXT) && g_playback.enabled) {
+    } else if ((wParam == VK_PRIOR || wParam == VK_NEXT || wParam == VK_OEM_4 || wParam == VK_OEM_6) && g_playback.enabled) {
       // A3b (section 9 line 238): previous/next exception. PgUp/PgDn were name-table
       // only in keybinds.cpp and never bound, so this pair was free. Selecting one opens
       // the per-tick row around it and seeks to three seconds before it, so the run-up to
       // the exception is on screen when it happens.
-      const int direction = wParam == VK_NEXT ? 1 : -1;
+      const int direction = (wParam == VK_NEXT || wParam == VK_OEM_6) ? 1 : -1;
       std::int32_t jumpTick = -1;
       const int selected = tf2::native::main_internal::hudTimelineStepFocus(direction,
           g_playback.tick, jumpTick);
@@ -9680,6 +9680,9 @@ bool outlineVertexExtent = false;
     float minigunBarrelAngleRad = 0.0f;
     float minigunBarrelSpeedRadPerSec = 0.0f;
     std::int32_t minigunLastTick = -1;
+    // PERF-2: cached pose for staggered 2-frame distant 3P player throttling.
+    tf2::native::AnimationSampleResult cachedSample;
+    std::int32_t cachedSampleSequence = -1;
   };
   std::unordered_map<std::int32_t, PlayerAnimationRuntime> playerAnimationRuntimes;
   std::unordered_map<std::uint16_t, std::vector<const tf2::native::PlayerAnimEventSample*>>
@@ -23628,8 +23631,24 @@ bool outlineVertexExtent = false;
               }
             };
             if (binding != nullptr) {
-              const auto sampled = tf2::native::buildAnimationSkinMatrices(
-                binding, request, sequenceTransition, sequenceTransitionSeconds);
+              // PERF-2: throttle bone pose evaluation to every 2nd tick for distant non-observed 3P players (>1600 HU).
+              const auto perfRtIt = playerAnimationRuntimes.find(static_cast<std::int32_t>(instance.entityIndex));
+              bool perfReuseSample = false;
+              if (!poseCheckTrace && !captureAirAnimation && !tickPhasePure
+                  && perfRtIt != playerAnimationRuntimes.end()
+                  && !perfRtIt->second.cachedSample.skinMatrices.empty()
+                  && perfRtIt->second.cachedSampleSequence == request.sequence
+                  && ((static_cast<std::uint64_t>(resolvedSceneTick) + instance.entityIndex) & 1u) != 0u) {
+                const float pdx = instance.transform.origin[0] - worldVisCameraEye[0]; const float pdy = instance.transform.origin[1] - worldVisCameraEye[1]; const float pdz = instance.transform.origin[2] - worldVisCameraEye[2];
+                if ((pdx * pdx + pdy * pdy + pdz * pdz) > 1600.0f * 1600.0f) perfReuseSample = true;
+              }
+              const auto sampled = perfReuseSample
+                ? perfRtIt->second.cachedSample
+                : tf2::native::buildAnimationSkinMatrices(binding, request, sequenceTransition, sequenceTransitionSeconds);
+              if (!perfReuseSample && perfRtIt != playerAnimationRuntimes.end() && !sampled.bindPose && !sampled.skinMatrices.empty()) {
+                perfRtIt->second.cachedSample = sampled;
+                perfRtIt->second.cachedSampleSequence = request.sequence;
+              }
               if (poseCheckTrace && sampled.outgoingSequenceWeight > 0.0f) {
                 traceFmt("anim: transition tick=%d ent=%d seq=%d oldWeight=%.6f",
                   static_cast<int>(resolvedSceneTick), static_cast<int>(instance.entityIndex),
@@ -27603,6 +27622,7 @@ bool outlineVertexExtent = false;
           const auto& timing = renderer.frameTimingStats();
           tf2::native::FramePacingMonitor::Sample sample;
           sample.frameMs = measuredElapsed * 1000.0;
+          tf2::native::setSettingsLiveFrameMs(sample.frameMs);
           sample.interpMs = g_perfScene.interpMs;
           sample.uploadMs = g_perfScene.attachUploadMs
             + timing.uploadEntityMeshMs + timing.uploadEntityTextureMs

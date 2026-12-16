@@ -1758,6 +1758,7 @@ struct D2dShellRuntime::Impl {
   std::size_t workspaceCacheLastPlayers = 0;
   bool workspaceCacheLastResultsOpen = false;
   float workspaceCacheLastPanelW = 0.0f;
+  bool showHotkeyCheatsheet = false;
   bool initialised = false;
 
   void noteError(const wchar_t* text) {
@@ -3645,6 +3646,30 @@ struct D2dShellRuntime::Impl {
           context->SetTarget(targetBitmap.Get());
           context->BeginDraw();
           context->DrawBitmap(workspaceCacheBitmap.Get());
+          if (showHotkeyCheatsheet && scratch && formats[0]) {
+            const float cardW = 360.0f;
+            const float cardH = 262.0f;
+            const float cx = (std::max)(16.0f, (static_cast<float>(width) - cardW) * 0.5f);
+            const float cy = (std::max)(56.0f, (static_cast<float>(height) - cardH) * 0.5f);
+            const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(D2D1::RectF(cx, cy, cx + cardW, cy + cardH), 10.0f, 10.0f);
+            scratch->SetColor(D2D1::ColorF(0.07f, 0.09f, 0.12f, 0.92f));
+            context->FillRoundedRectangle(rr, scratch.Get());
+            scratch->SetColor(D2D1::ColorF(0.32f, 0.56f, 0.88f, 0.85f));
+            context->DrawRoundedRectangle(rr, scratch.Get(), 1.2f);
+            scratch->SetColor(D2D1::ColorF(0.95f, 0.97f, 1.0f, 1.0f));
+            const wchar_t* helpText =
+              L"快捷键速查 (按 H / ? 或 Esc 关闭)\n\n"
+              L"Space          播放 / 暂停\n"
+              L"← / →          单 Tick 步进 (Shift: ±1 秒)\n"
+              L"[ / ] / PgUpDn 上一条 / 下一条异常帧\n"
+              L"F12            进入 / 退出异常复查模式\n"
+              L"F11 / Esc      全屏切换 / 退出全屏\n"
+              L"M / Ctrl+M     小地图开关 / 静音\n"
+              L"X              透视描边开关\n"
+              L"鼠标滚轮       时间轴缩放";
+            context->DrawText(helpText, static_cast<UINT32>(wcslen(helpText)), formats[0].Get(),
+              D2D1::RectF(cx + 18.0f, cy + 16.0f, cx + cardW - 18.0f, cy + cardH - 14.0f), scratch.Get());
+          }
           result = context->EndDraw();
         }
       } else {
@@ -3760,6 +3785,18 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
 bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     LPARAM lParam) {
   if (impl_) impl_->workspaceCacheDirty = true;
+  if (impl_ && message == WM_KEYDOWN) {
+    const bool shiftDown = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    const bool ctrlDown = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    if (!ctrlDown && (wParam == 'H' || (wParam == VK_OEM_2 && shiftDown))) {
+      impl_->showHotkeyCheatsheet = !impl_->showHotkeyCheatsheet;
+      return true;
+    }
+    if (wParam == VK_ESCAPE && impl_->showHotkeyCheatsheet) {
+      impl_->showHotkeyCheatsheet = false;
+      return true;
+    }
+  }
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return false;
   if (impl_->timelineEdit) {
     if (message == WM_KILLFOCUS || message == WM_LBUTTONDOWN

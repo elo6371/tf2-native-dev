@@ -1,3 +1,4 @@
+#include <atomic>
 #include "ui_strings.h"
 #include "settings_panel.h"
 #include "keybinds.h"
@@ -10,6 +11,7 @@
 #include <cstring>
 
 namespace tf2::native {
+namespace { std::atomic<double> g_settingsLiveFrameMs{0.0}; }
 namespace {
 
 constexpr wchar_t kSettingsDialogClass[] = L"TF2DemoPlayerSettingsDialog";
@@ -675,6 +677,7 @@ constexpr int kWorkspaceTexDetail = 4544;
 constexpr int kWorkspaceAnisoLabel = 4545;
 constexpr int kWorkspaceAniso = 4546;
 constexpr int kWorkspaceCosmetics = 4547;
+constexpr int kWorkspaceLivePerf = 4548;
 
 int aaComboIndex(int aa) {
   if (aa >= 8) return 3;
@@ -829,7 +832,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     const int ids[][16] = {
       {kWorkspaceQualityLabel, kWorkspaceQuality, kWorkspaceScaleLabel, kWorkspaceScale, kWorkspaceVsync, kWorkspaceReset, kWorkspaceScaleSlider,
         kWorkspaceAntiAliasingLabel, kWorkspaceAntiAliasing, kWorkspaceTexResLabel, kWorkspaceTexRes,
-        kWorkspaceTexDetailLabel, kWorkspaceTexDetail, kWorkspaceAnisoLabel, kWorkspaceAniso},
+        kWorkspaceTexDetailLabel, kWorkspaceTexDetail, kWorkspaceAnisoLabel, kWorkspaceAniso, kWorkspaceLivePerf},
       {kWorkspaceKills},
       {kWorkspaceDamage, kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceCosmetics, kWorkspaceLanguageLabel, kWorkspaceLanguage},
       {kWorkspaceVolumeLabel, kWorkspaceVolume, kHitFeedbackVolumeLabel, kHitFeedbackVolume, kWorkspaceVolumeSlider, kHitFeedbackVolumeSlider},
@@ -921,6 +924,16 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"2x MSAA"));
     SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"4x MSAA"));
     SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"8x MSAA"));
+      {
+        const double liveMs = g_settingsLiveFrameMs.load(std::memory_order_relaxed);
+        wchar_t perfBuf[128]{};
+        if (liveMs > 0.01) {
+          std::swprintf(perfBuf, 128, L"实时性能: %.0f FPS (%.2f ms/frame)", 1000.0 / liveMs, liveMs);
+        } else {
+          std::swprintf(perfBuf, 128, L"实时性能: 播放 Demo 后显示 FPS / 帧耗时");
+        }
+        child(0, L"STATIC", perfBuf, 0, kWorkspaceLivePerf, 170, 402, 520, 24);
+      }
     SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_SETCURSEL, aaComboIndex(render.antiAliasingQuality), 0);
     child(0, L"STATIC", uiText(UiTextId::TextureResolutionLabel), 0, kWorkspaceTexResLabel, 170, 278, 390, 26);
     child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceTexRes, 584, 273, 216, 130);
@@ -945,12 +958,12 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     const int volume = editor->ui ? static_cast<int>(editor->ui->volume() * 100.0f + 0.5f) : 100;
     child(0, L"STATIC", uiText(UiTextId::VolumeSetting), 0, kWorkspaceVolumeLabel, 170, 103, 325, 25);
     slider(kWorkspaceVolumeSlider, 95, 0, volume);
-    child(0, L"EDIT", std::to_wstring(volume).c_str(),
-      WS_BORDER | WS_TABSTOP | ES_NUMBER, kWorkspaceVolume, 691, 98, 109, 25);
+    child(WS_EX_CLIENTEDGE, L"EDIT", std::to_wstring(volume).c_str(),
+      WS_TABSTOP | ES_NUMBER | ES_RIGHT, kWorkspaceVolume, 691, 98, 109, 25);
     child(0, L"STATIC", uiText(UiTextId::HitFeedbackVolume), 0, kHitFeedbackVolumeLabel, 170, 145, 325, 25);
     slider(kHitFeedbackVolumeSlider, 137, 0, static_cast<int>(hitFeedbackVolumePreference()));
     child(WS_EX_CLIENTEDGE, L"EDIT", std::to_wstring(hitFeedbackVolumePreference()).c_str(),
-      WS_TABSTOP | ES_NUMBER, kHitFeedbackVolume, 691, 140, 109, 25);
+      WS_TABSTOP | ES_NUMBER | ES_RIGHT, kHitFeedbackVolume, 691, 140, 109, 25);
     child(0, L"STATIC", uiText(UiTextId::DetectionHelp),
       0, kWorkspaceDetection, 170, 101, 620, 52);
     const auto path = context ? context->persistent->tfRoot.wstring() : std::wstring{};
@@ -1412,6 +1425,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
 } // namespace
 
 bool fullscreenMinimapEnabled() { return fullscreenMinimapPreference(); }
+void setSettingsLiveFrameMs(double ms) { g_settingsLiveFrameMs.store(ms, std::memory_order_relaxed); }
 unsigned hitFeedbackVolume() { return hitFeedbackVolumePreference(); }
 
 bool openShortcutSettings(HWND owner, KeyBindTable& display, KeyBindTable& camera,
