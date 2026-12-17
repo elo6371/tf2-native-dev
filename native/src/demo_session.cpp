@@ -12,6 +12,8 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <sstream>
+#include <compressapi.h>
 #include <future>
 #include <string>
 #include <vector>
@@ -71,7 +73,7 @@ void writeCacheRows(std::ostream& output, const std::vector<T>& rows) {
     static_cast<std::streamsize>(rows.size() * sizeof(T)));
 }
 
-constexpr std::uint32_t kAnalysisCacheVersion = 0x36414d44; // DMA6 (v0.1.7 AntiBackstab+Spinbot)
+constexpr std::uint32_t kAnalysisCacheVersion = 0x37414d44; // DMA7 (LZMS compressed analysis cache)
 
 bool readAnomalyRows(std::istream& input, std::vector<MotionAnomaly>& rows) {
   std::uint32_t count = 0;
@@ -135,9 +137,29 @@ void writeAnomalyRows(std::ostream& output, const std::vector<MotionAnomaly>& ro
 
 bool readAnalysisCache(const std::filesystem::path& path, CachedAnalysis& cache) {
   std::error_code error;
-  if (std::filesystem::file_size(path, error) > 128u * 1024u * 1024u || error) return false;
-  std::ifstream input(path, std::ios::binary);
-  std::uint32_t version = 0, players = 0;
+  const auto fsize = std::filesystem::file_size(path, error);
+  if (fsize < 12u || fsize > 128u * 1024u * 1024u || error) return false;
+  std::ifstream fileIn(path, std::ios::binary);
+  std::uint32_t version = 0, rawSize = 0, compSize = 0;
+  if (!readCacheValue(fileIn, version) || version != kAnalysisCacheVersion
+      || !readCacheValue(fileIn, rawSize) || !readCacheValue(fileIn, compSize)
+      || rawSize == 0u || rawSize > 128u * 1024u * 1024u) return false;
+  std::string rawBuf(rawSize, static_cast<char>(0));
+  if (compSize == 0u) {
+    if (!fileIn.read(rawBuf.data(), static_cast<std::streamsize>(rawSize))) return false;
+  } else {
+    if (compSize > 128u * 1024u * 1024u) return false;
+    std::vector<std::uint8_t> compBuf(compSize);
+    if (!fileIn.read(reinterpret_cast<char*>(compBuf.data()), static_cast<std::streamsize>(compSize))) return false;
+    DECOMPRESSOR_HANDLE dh = nullptr;
+    if (!CreateDecompressor(COMPRESS_ALGORITHM_MSZIP, nullptr, &dh) || !dh) return false;
+    SIZE_T written = 0;
+    const bool ok = Decompress(dh, compBuf.data(), compBuf.size(), rawBuf.data(), rawBuf.size(), &written) && written == rawSize;
+    CloseDecompressor(dh);
+    if (!ok) return false;
+  }
+  std::istringstream input(rawBuf, std::ios::binary);
+  std::uint32_t players = 0;
   std::array<std::uint64_t, 8> counters{};
   if (!readCacheValue(input, version) || version != kAnalysisCacheVersion
       || !readCacheValue(input, counters)
@@ -179,7 +201,7 @@ bool writeAnalysisCache(const std::filesystem::path& path, const MotionDetectRep
   if (error) return false;
   wchar_t temporary[MAX_PATH]{};
   if (!GetTempFileNameW(path.parent_path().c_str(), L"tfa", 0, temporary)) return false;
-  std::ofstream output(std::filesystem::path(temporary), std::ios::binary | std::ios::trunc);
+  std::ostringstream output(std::ios::binary);
   writeCacheValue(output, kAnalysisCacheVersion);
   writeCacheValue(output, std::array<std::uint64_t, 8>{report.stalls, report.teleports,
     report.sharpTurns, report.sceneResets, report.teleportsOmitted,
@@ -200,8 +222,37 @@ bool writeAnalysisCache(const std::filesystem::path& path, const MotionDetectRep
     writeCacheValue(output, slot);
     writeCacheRows(output, spans);
   }
-  output.close();
-  if (output && MoveFileExW(temporary, path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+  const std::string rawStr = output.str();
+  std::vector<std::uint8_t> compBuf;
+  std::uint32_t compSize = 0u;
+  if (!rawStr.empty() && rawStr.size() <= 128u * 1024u * 1024u) {
+    COMPRESSOR_HANDLE ch = nullptr;
+    if (CreateCompressor(COMPRESS_ALGORITHM_MSZIP, nullptr, &ch) && ch) {
+      SIZE_T needed = 0;
+      if (!Compress(ch, rawStr.data(), rawStr.size(), nullptr, 0, &needed)
+          && GetLastError() == ERROR_INSUFFICIENT_BUFFER && needed > 0) {
+        compBuf.resize(needed);
+        SIZE_T written = 0;
+        if (Compress(ch, rawStr.data(), rawStr.size(), compBuf.data(), compBuf.size(), &written)
+            && written > 0 && written < rawStr.size()) {
+          compSize = static_cast<std::uint32_t>(written);
+        }
+      }
+      CloseCompressor(ch);
+    }
+  }
+  std::ofstream fileOut(std::filesystem::path(temporary), std::ios::binary | std::ios::trunc);
+  const auto rawSize = static_cast<std::uint32_t>(rawStr.size());
+  writeCacheValue(fileOut, kAnalysisCacheVersion);
+  writeCacheValue(fileOut, rawSize);
+  writeCacheValue(fileOut, compSize);
+  if (compSize > 0u) {
+    fileOut.write(reinterpret_cast<const char*>(compBuf.data()), static_cast<std::streamsize>(compSize));
+  } else {
+    fileOut.write(rawStr.data(), static_cast<std::streamsize>(rawStr.size()));
+  }
+  fileOut.close();
+  if (fileOut && MoveFileExW(temporary, path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
   DeleteFileW(temporary);
   return false;
 }

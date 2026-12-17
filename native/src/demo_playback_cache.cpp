@@ -24,18 +24,124 @@ extern const char kSourceContent[];
 namespace tf2::native {
 namespace {
 
-constexpr std::uint32_t kVersion = 0x36435044;  // DPC6 (compact props + parallel XPRESS_HUFF)
-constexpr std::uint32_t kContainerMagic = 0x36435044;  // DPC6
-constexpr std::size_t kChunkBytes = 4u * 1024u * 1024u;
+constexpr std::uint32_t kVersion = 0x37435044;  // DPC7 (delta/varint/interned + compact archives + parallel XPRESS_HUFF)
+constexpr std::uint32_t kContainerMagic = 0x37435044;  // DPC7
+constexpr std::size_t kChunkBytes = 1024u * 1024u;
 constexpr std::uint64_t kMaxDecompressedBytes = 1024ull * 1024ull * 1024ull;
 constexpr std::uint64_t kCacheMaxTotalBytes = 512ull * 1024ull * 1024ull;
 constexpr std::uint64_t kCacheTargetBytes = 400ull * 1024ull * 1024ull;
 constexpr std::size_t kMaxElements = 16u * 1024u * 1024u;
 using Digest = std::array<std::uint8_t, 32>;
 
+// Parse slot byte boundaries [start, end) of a writeStatesToWriter checkpoint blob.
+// Matches demo_header_entity.cpp writeArchiveState / writeArchiveProperty layout bit-for-bit.
+struct ArchiveBlobCursor {
+  const std::uint8_t* ptr = nullptr;
+  std::size_t rem = 0;
+  bool skip(std::size_t n) {
+    if (n > rem) return false;
+    ptr += n; rem -= n; return true;
+  }
+  template<class T> bool read(T& out) {
+    if (sizeof(T) > rem) return false;
+    std::memcpy(&out, ptr, sizeof(T));
+    ptr += sizeof(T); rem -= sizeof(T); return true;
+  }
+};
+
+bool skipArchivePropBlob(ArchiveBlobCursor& c, unsigned depth = 0) {
+  std::uint8_t type = 0, fields = 0;
+  std::int32_t tick = 0;
+  if (depth > 16u || !c.read(type) || !c.read(tick) || !c.read(fields) || (fields & 0xC0u) != 0u) return false;
+  if ((fields & 1u) && !c.skip(8)) return false;   // ArchiveInt (int64)
+  if ((fields & 2u) && !c.skip(4)) return false;   // ArchiveX
+  if ((fields & 4u) && !c.skip(4)) return false;   // ArchiveY
+  if ((fields & 8u) && !c.skip(4)) return false;   // ArchiveZ
+  if (fields & 16u) {
+    std::uint32_t len = 0;
+    if (!c.read(len) || !c.skip(len)) return false;
+  }
+  if (fields & 32u) {
+    std::uint32_t cnt = 0;
+    if (!c.read(cnt) || cnt > 65536u) return false;
+    for (std::uint32_t i = 0; i < cnt; ++i) {
+      if (!skipArchivePropBlob(c, depth + 1u)) return false;
+    }
+  }
+  return true;
+}
+
+bool parseCheckpointSlotSpans(const std::uint8_t* data, std::size_t length,
+    std::array<std::pair<std::uint32_t, std::uint32_t>, 2048>& spansOut) {
+  ArchiveBlobCursor c{data, length};
+  std::uint32_t slots = 0;
+  if (!c.read(slots) || slots != 2048u) return false;
+  for (std::size_t slot = 0; slot < 2048u; ++slot) {
+    const auto begin = static_cast<std::uint32_t>(c.ptr - data);
+    std::int32_t classId = 0;
+    std::uint32_t propCount = 0;
+    if (!c.read(classId) || !c.read(propCount) || propCount > 65536u) return false;
+    for (std::uint32_t pi = 0; pi < propCount; ++pi) {
+      std::uint32_t keyLen = 0;
+      if (!c.read(keyLen) || !c.skip(keyLen) || !skipArchivePropBlob(c, 0u)) return false;
+    }
+    const auto end = static_cast<std::uint32_t>(c.ptr - data);
+    spansOut[slot] = {begin, end};
+  }
+  return c.rem == 0u;
+}
+
+bool validateDeltasBlob(const std::uint8_t* data, std::size_t length) {
+  ArchiveBlobCursor c{data, length};
+  while (true) {
+    std::int32_t tick = 0;
+    if (!c.read(tick)) return false;
+    if (tick == -1) return c.rem == 0u;
+    std::uint16_t entIdx = 0;
+    std::uint8_t flags = 0;
+    if (!c.read(entIdx) || !c.read(flags) || (flags & 0xF8u) != 0u) return false;
+    if (flags & 3u) continue;
+    if (flags & 4u) {
+      std::int32_t classId = 0;
+      std::uint32_t propCount = 0;
+      if (!c.read(classId) || !c.read(propCount) || propCount > 65536u) return false;
+      for (std::uint32_t pi = 0; pi < propCount; ++pi) {
+        std::uint32_t keyLen = 0;
+        if (!c.read(keyLen) || !c.skip(keyLen) || !skipArchivePropBlob(c, 0u)) return false;
+      }
+      continue;
+    }
+    std::int32_t classId = 0;
+    std::uint32_t changes = 0;
+    if (!c.read(classId) || !c.read(changes) || changes > 65536u) return false;
+    for (std::uint32_t ci = 0; ci < changes; ++ci) {
+      std::uint32_t propIdx = 0;
+      if (!c.read(propIdx) || !skipArchivePropBlob(c, 0u)) return false;
+    }
+  }
+}
+
+std::uint8_t canonicalArchivePropFields(std::uint8_t type) {
+  switch (type) {
+    case 0u: return 1u;
+    case 1u: return 2u;
+    case 2u: return 14u;
+    case 3u: return 6u;
+    case 4u: return 16u;
+    case 5u: return 32u;
+    default: return 0xFFu;
+  }
+}
+
+template<class T>
+void appendRaw(std::vector<std::uint8_t>& out, const T& val) {
+  const auto* ptr = reinterpret_cast<const std::uint8_t*>(&val);
+  out.insert(out.end(), ptr, ptr + sizeof(T));
+}
+
 class CompressedChunkWriter {
 public:
-  static constexpr std::size_t kBatchChunks = 4u;
+  static constexpr std::size_t kBatchChunks = 8u;
   CompressedChunkWriter(std::ofstream& output, std::uint32_t profile) : out_(output) {
     buf_.reserve(kChunkBytes);
     const std::uint32_t magic = kContainerMagic;
@@ -64,6 +170,7 @@ public:
     }
     return true;
   }
+  std::uint64_t totalRaw() const { return totalRaw_; }
   bool finish() {
     if (!ok_) return false;
     if (!buf_.empty()) {
@@ -207,6 +314,73 @@ private:
   unsigned depth_ = 0;
   std::unordered_map<const EntityState*, std::uint32_t> writtenStates_;
   std::vector<std::shared_ptr<const EntityState>> readStates_;
+  std::unordered_map<const ArchivedEntityStates*, std::uint32_t> writtenArchives_;
+  std::vector<std::shared_ptr<const ArchivedEntityStates>> readArchives_;
+  std::array<std::vector<std::uint8_t>, 2048> prevCheckpointSlots_;
+  bool hasPrevCheckpoint_ = false;
+  std::unordered_map<std::string, std::uint32_t> writtenStrings_;
+  std::vector<std::string> readStrings_;
+  std::int32_t lastEventTick_ = 0;
+  std::uint32_t lastEventPacket_ = 0;
+  std::int32_t currentEventTick_ = -1;
+  std::int32_t lastTransformTick_ = 0;
+
+public:
+  std::uint64_t rawBytesWritten() const { return out_ ? out_->totalRaw() : 0ull; }
+  std::int32_t& lastEventTick() { return lastEventTick_; }
+  std::uint32_t& lastEventPacket() { return lastEventPacket_; }
+  std::int32_t& currentEventTick() { return currentEventTick_; }
+  std::int32_t& lastTransformTick() { return lastTransformTick_; }
+
+  bool writeVarUint(std::uint32_t v) {
+    std::uint8_t buf[5];
+    std::size_t n = 0;
+    while (v >= 0x80u) {
+      buf[n++] = static_cast<std::uint8_t>((v & 0x7Fu) | 0x80u);
+      v >>= 7;
+    }
+    buf[n++] = static_cast<std::uint8_t>(v);
+    return bytes(buf, n);
+  }
+  bool readVarUint(std::uint32_t& out) {
+    out = 0;
+    for (unsigned shift = 0; shift < 35; shift += 7) {
+      std::uint8_t b = 0;
+      if (!field(b)) return false;
+      out |= static_cast<std::uint32_t>(b & 0x7Fu) << shift;
+      if ((b & 0x80u) == 0u) return true;
+    }
+    return false;
+  }
+  bool writeVarSint(std::int32_t v) {
+    const auto u = (static_cast<std::uint32_t>(v) << 1) ^ static_cast<std::uint32_t>(v >> 31);
+    return writeVarUint(u);
+  }
+  bool readVarSint(std::int32_t& out) {
+    std::uint32_t u = 0;
+    if (!readVarUint(u)) return false;
+    out = static_cast<std::int32_t>((u >> 1) ^ (~(u & 1u) + 1u));
+    return true;
+  }
+  bool writeInternedString(const std::string& str) {
+    const auto [it, inserted] = writtenStrings_.try_emplace(str, static_cast<std::uint32_t>(writtenStrings_.size() + 1u));
+    if (!writeVarUint(inserted ? 0u : it->second)) return false;
+    return !inserted || field(str);
+  }
+  bool readInternedString(std::string& out) {
+    std::uint32_t id = 0;
+    if (!readVarUint(id)) return false;
+    if (id == 0u) {
+      if (!field(out)) return false;
+      if (readStrings_.size() >= kMaxElements) return false;
+      readStrings_.push_back(out);
+      return true;
+    }
+    if (id > readStrings_.size()) { std::fprintf(stderr, "DIAG: bad str id=%u size=%zu\n", id, readStrings_.size()); return false; }
+    out = readStrings_[id - 1u];
+    return true;
+  }
+private:
 
   bool take(std::size_t length, const std::uint8_t*& data) {
     if (length > remaining_) return false;
@@ -291,6 +465,7 @@ private:
       && bytes(value.data(), value.size());
   }
   bool field(const std::uint32_t&& value) { return bytes(&value, sizeof(value)); }
+  bool field(const std::uint8_t&& value) { return bytes(&value, sizeof(value)); }
 
   template<class T> bool field(std::vector<T>& value) {
     std::uint32_t count = 0;
@@ -321,7 +496,7 @@ private:
     for (std::uint32_t i = 0; i < count; ++i) {
       typename Map::key_type key{};
       typename Map::mapped_type item{};
-      if (!(*this)(key, item) || !value.emplace(std::move(key), std::move(item)).second) return false;
+      if (!(*this)(key, item)) return false; if (!value.emplace(std::move(key), std::move(item)).second) return false;
     }
     return true;
   }
@@ -361,7 +536,7 @@ private:
     std::uint32_t id = 0;
     if (!field(id)) return false;
     if (id == 0) return true;
-    if (id > readStates_.size() + 1) return false;
+    if (id > readStates_.size() + 1) { std::fprintf(stderr, "DIAG: bad state id=%u size=%zu\n", id, readStates_.size()); return false; }
     if (id == readStates_.size() + 1) {
       if (readStates_.size() == kMaxElements || !charge(1, sizeof(EntityState) + sizeof(value) + 32)) return false;
       auto state = std::make_shared<EntityState>();
@@ -377,22 +552,345 @@ private:
       static_cast<std::uint32_t>(writtenStates_.size() + 1));
     return entry->second <= kMaxElements && field(entry->second) && (!inserted || field(*value));
   }
+  bool writeCompactArchiveProp(ArchiveBlobCursor& c, std::int32_t ctxTick, unsigned depth = 0) {
+    std::uint8_t type = 0, fields = 0;
+    std::int32_t tick = 0;
+    if (depth > 16u || !c.read(type) || !c.read(tick) || !c.read(fields) || (fields & 0xC0u) != 0u) return false;
+    std::int64_t iv = 0;
+    if ((fields & 1u) && !c.read(iv)) return false;
+    std::uint8_t tickMode = 2u;
+    if (tick == -1) tickMode = 0u;
+    else if (ctxTick != -1 && tick == ctxTick) tickMode = 1u;
+    std::uint8_t intEnc = 0u;
+    if (fields & 1u) {
+      if (iv >= -128 && iv <= 127) intEnc = 1u;
+      else if (iv >= (std::numeric_limits<std::int32_t>::min)() && iv <= (std::numeric_limits<std::int32_t>::max)()) intEnc = 2u;
+    }
+    const std::uint8_t canon = canonicalArchivePropFields(type);
+    if (type <= 5u && fields == canon) {
+      const auto b0 = static_cast<std::uint8_t>((type & 7u) | (tickMode << 3) | (intEnc << 5));
+      if (!field(b0)) return false;
+    } else if (type <= 5u && fields == 0u) {
+      const auto b0 = static_cast<std::uint8_t>((type & 7u) | (tickMode << 3) | (3u << 5));
+      if (!field(b0)) return false;
+    } else {
+      const auto b0 = static_cast<std::uint8_t>(0x80u | (type & 7u) | (tickMode << 3) | (intEnc << 5));
+      if (!field(b0) || !field(fields)) return false;
+    }
+    if (tickMode == 2u && !writeVarSint(tick)) return false;
+    if (fields & 1u) {
+      if (intEnc == 1u) {
+        const auto i8 = static_cast<std::int8_t>(iv);
+        if (!field(i8)) return false;
+      } else if (intEnc == 2u) {
+        if (!writeVarSint(static_cast<std::int32_t>(iv))) return false;
+      } else {
+        if (!field(iv)) return false;
+      }
+    }
+    const std::size_t fbytes = ((fields & 2u) ? 4u : 0u) + ((fields & 4u) ? 4u : 0u) + ((fields & 8u) ? 4u : 0u);
+    if (fbytes > 0u) {
+      if (fbytes > c.rem || !bytes(c.ptr, fbytes)) return false;
+      c.ptr += fbytes; c.rem -= fbytes;
+    }
+    if (fields & 16u) {
+      std::uint32_t slen = 0;
+      if (!c.read(slen) || slen > c.rem) return false;
+      if (!writeVarUint(slen) || !bytes(c.ptr, slen)) return false;
+      c.ptr += slen; c.rem -= slen;
+    }
+    if (fields & 32u) {
+      std::uint32_t cnt = 0;
+      if (!c.read(cnt) || cnt > 65536u || !writeVarUint(cnt)) return false;
+      for (std::uint32_t i = 0; i < cnt; ++i) {
+        if (!writeCompactArchiveProp(c, ctxTick, depth + 1u)) return false;
+      }
+    }
+    return true;
+  }
+
+  bool readCompactArchiveProp(std::vector<std::uint8_t>& out, std::int32_t ctxTick, unsigned depth = 0) {
+    if (depth > 16u) return false;
+    std::uint8_t b0 = 0;
+    if (!field(b0)) return false;
+    const std::uint8_t type = b0 & 7u;
+    const std::uint8_t tickMode = (b0 >> 3) & 3u;
+    const std::uint8_t intEnc = (b0 >> 5) & 3u;
+    std::uint8_t fields = 0u;
+    if (b0 & 0x80u) {
+      if (!field(fields) || (fields & 0xC0u) != 0u) return false;
+    } else if (intEnc == 3u) {
+      fields = 0u;
+    } else {
+      fields = canonicalArchivePropFields(type);
+      if (fields == 0xFFu) return false;
+    }
+    std::int32_t tick = -1;
+    if (tickMode == 1u) tick = ctxTick;
+    else if (tickMode == 2u) { if (!readVarSint(tick)) return false; }
+    else if (tickMode != 0u) return false;
+    appendRaw(out, type);
+    appendRaw(out, tick);
+    appendRaw(out, fields);
+    if (fields & 1u) {
+      std::int64_t iv = 0;
+      if (intEnc == 1u) {
+        std::int8_t i8 = 0;
+        if (!field(i8)) return false;
+        iv = i8;
+      } else if (intEnc == 2u) {
+        std::int32_t i32 = 0;
+        if (!readVarSint(i32)) return false;
+        iv = i32;
+      } else if (intEnc == 0u) {
+        if (!field(iv)) return false;
+      } else {
+        return false;
+      }
+      appendRaw(out, iv);
+    }
+    const std::size_t fbytes = ((fields & 2u) ? 4u : 0u) + ((fields & 4u) ? 4u : 0u) + ((fields & 8u) ? 4u : 0u);
+    if (fbytes > 0u) {
+      const std::uint8_t* fp = nullptr;
+      if (!take(fbytes, fp)) return false;
+      out.insert(out.end(), fp, fp + fbytes);
+    }
+    if (fields & 16u) {
+      std::uint32_t slen = 0;
+      const std::uint8_t* sp = nullptr;
+      if (!readVarUint(slen) || !take(slen, sp)) return false;
+      appendRaw(out, slen);
+      out.insert(out.end(), sp, sp + slen);
+    }
+    if (fields & 32u) {
+      std::uint32_t cnt = 0;
+      if (!readVarUint(cnt) || cnt > 65536u) return false;
+      appendRaw(out, cnt);
+      for (std::uint32_t i = 0; i < cnt; ++i) {
+        if (!readCompactArchiveProp(out, ctxTick, depth + 1u)) return false;
+      }
+    }
+    return true;
+  }
+
+  bool writeCompactArchiveState(ArchiveBlobCursor& c, std::int32_t ctxTick) {
+    std::int32_t classId = 0;
+    std::uint32_t propCount = 0;
+    if (!c.read(classId) || !c.read(propCount) || propCount > 65536u) return false;
+    if (!writeVarSint(classId) || !writeVarUint(propCount)) return false;
+    for (std::uint32_t pi = 0; pi < propCount; ++pi) {
+      std::uint32_t keyLen = 0;
+      if (!c.read(keyLen) || keyLen > c.rem) return false;
+      std::string key(reinterpret_cast<const char*>(c.ptr), keyLen);
+      c.ptr += keyLen; c.rem -= keyLen;
+      if (!writeInternedString(key) || !writeCompactArchiveProp(c, ctxTick, 0u)) return false;
+    }
+    return true;
+  }
+
+  bool readCompactArchiveState(std::vector<std::uint8_t>& out, std::int32_t ctxTick) {
+    std::int32_t classId = 0;
+    std::uint32_t propCount = 0;
+    if (!readVarSint(classId) || !readVarUint(propCount) || propCount > 65536u) return false;
+    appendRaw(out, classId);
+    appendRaw(out, propCount);
+    for (std::uint32_t pi = 0; pi < propCount; ++pi) {
+      std::string key;
+      if (!readInternedString(key)) return false;
+      const auto keyLen = static_cast<std::uint32_t>(key.size());
+      appendRaw(out, keyLen);
+      out.insert(out.end(), reinterpret_cast<const std::uint8_t*>(key.data()),
+          reinterpret_cast<const std::uint8_t*>(key.data()) + keyLen);
+      if (!readCompactArchiveProp(out, ctxTick, 0u)) return false;
+    }
+    return true;
+  }
+
   bool field(std::shared_ptr<const ArchivedEntityStates>& value) {
-    std::uint32_t length = 0;
-    if (!field(length)) return false;
-    if (length == 0) return true;
-    const std::uint8_t* data = nullptr;
-    if (!take(length, data)) return false;
-    auto owned = std::make_shared<std::vector<std::uint8_t>>(data, data + length);
-    value = restoreEntityArchive(std::shared_ptr<const void>(owned, owned->data()), length);
-    return static_cast<bool>(value);
+    std::uint8_t mode = 0;
+    if (!field(mode)) return false;
+    if (mode == 0u) return true;
+    if (mode == 1u) {
+      std::uint32_t id = 0;
+      if (!readVarUint(id) || id == 0u || id > readArchives_.size()) {
+        std::fprintf(stderr, "playback-cache: arch mode=1 bad id=%u size=%zu\n", id, readArchives_.size());
+        return false;
+      }
+      value = readArchives_[id - 1u];
+      return true;
+    }
+    if (mode == 2u) {
+      std::uint32_t length = 0;
+      if (!field(length) || length == 0u) return false;
+      const std::uint8_t* data = nullptr;
+      if (!take(length, data)) return false;
+      auto owned = std::make_shared<std::vector<std::uint8_t>>(data, data + length);
+      value = restoreEntityArchive(std::shared_ptr<const void>(owned, owned->data()), length);
+      if (!value) return false;
+      readArchives_.push_back(value);
+      return true;
+    }
+    if (mode == 3u) {
+      std::array<std::uint8_t, 256> mask{};
+      if (!bytes(mask.data(), mask.size())) return false;
+      std::uint32_t totalBytes = 0;
+      if (!readVarUint(totalBytes) || totalBytes < 4u || totalBytes > 64u * 1024u * 1024u) return false;
+      auto owned = std::make_shared<std::vector<std::uint8_t>>();
+      owned->reserve(totalBytes);
+      const std::uint32_t slots = 2048u;
+      appendRaw(*owned, slots);
+      for (std::size_t slot = 0; slot < 2048u; ++slot) {
+        const bool changed = (mask[slot >> 3] & (1u << (slot & 7u))) != 0u;
+        if (changed) {
+          prevCheckpointSlots_[slot].clear();
+          if (!readCompactArchiveState(prevCheckpointSlots_[slot], -1)) {
+            std::fprintf(stderr, "playback-cache: arch mode=3 slot=%zu failed\n", slot);
+            return false;
+          }
+          const auto& cur = prevCheckpointSlots_[slot];
+          owned->insert(owned->end(), cur.begin(), cur.end());
+        } else {
+          if (!hasPrevCheckpoint_) return false;
+          const auto& prev = prevCheckpointSlots_[slot];
+          owned->insert(owned->end(), prev.begin(), prev.end());
+        }
+      }
+      hasPrevCheckpoint_ = true;
+      if (owned->size() != totalBytes) {
+        std::fprintf(stderr, "playback-cache: arch mode=3 size mismatch got=%zu want=%u\n", owned->size(), totalBytes);
+        return false;
+      }
+      value = restoreEntityArchive(std::shared_ptr<const void>(owned, owned->data()), static_cast<std::uint32_t>(owned->size()));
+      if (!value) return false;
+      readArchives_.push_back(value);
+      return true;
+    }
+    if (mode == 4u) {
+      std::uint32_t totalBytes = 0;
+      if (!readVarUint(totalBytes) || totalBytes < 4u || totalBytes > 64u * 1024u * 1024u) return false;
+      auto owned = std::make_shared<std::vector<std::uint8_t>>();
+      owned->reserve(totalBytes);
+      std::int32_t prevTick = 0;
+      while (true) {
+        std::uint8_t hdr = 0;
+        if (!field(hdr)) return false;
+        if (hdr == 0xFFu) {
+          const std::int32_t endTick = -1;
+          appendRaw(*owned, endTick);
+          break;
+        }
+        const std::uint8_t flags = hdr & 7u;
+        std::int32_t tick = prevTick;
+        if ((hdr & 8u) == 0u) {
+          std::int32_t td = 0;
+          if (!readVarSint(td)) return false;
+          tick = prevTick + td;
+          prevTick = tick;
+        }
+        std::uint32_t entIdx32 = 0;
+        if (!readVarUint(entIdx32) || entIdx32 > 65535u) return false;
+        const auto entIdx = static_cast<std::uint16_t>(entIdx32);
+        appendRaw(*owned, tick);
+        appendRaw(*owned, entIdx);
+        appendRaw(*owned, flags);
+        if (flags & 3u) continue;
+        if (flags & 4u) {
+          if (!readCompactArchiveState(*owned, tick)) return false;
+          continue;
+        }
+        std::int32_t classId = 0;
+        std::uint32_t changes = 0;
+        if (!readVarSint(classId) || !readVarUint(changes) || changes > 65536u) return false;
+        appendRaw(*owned, classId);
+        appendRaw(*owned, changes);
+        for (std::uint32_t ci = 0; ci < changes; ++ci) {
+          std::uint32_t propIdx = 0;
+          if (!readVarUint(propIdx)) return false;
+          appendRaw(*owned, propIdx);
+          if (!readCompactArchiveProp(*owned, tick, 0u)) return false;
+        }
+      }
+      if (owned->size() != totalBytes) {
+        std::fprintf(stderr, "playback-cache: arch mode=4 size mismatch got=%zu want=%u\n", owned->size(), totalBytes);
+        return false;
+      }
+      value = restoreEntityArchive(std::shared_ptr<const void>(owned, owned->data()), static_cast<std::uint32_t>(owned->size()));
+      if (!value) return false;
+      readArchives_.push_back(value);
+      return true;
+    }
+    std::fprintf(stderr, "playback-cache: arch bad mode=%u\n", static_cast<unsigned>(mode));
+    return false;
   }
   bool field(const std::shared_ptr<const ArchivedEntityStates>& value) {
-    if (!value) return field(std::uint32_t{0});
+    if (!value) return field(std::uint8_t{0});
+    const auto [it, inserted] = writtenArchives_.try_emplace(value.get(),
+        static_cast<std::uint32_t>(writtenArchives_.size() + 1u));
+    if (!inserted) {
+      return field(std::uint8_t{1}) && writeVarUint(it->second);
+    }
     std::uint32_t length = 0;
     const auto data = mapEntityArchiveBytes(*value, length);
-    return data && field(length)
-      && bytes(static_cast<const std::uint8_t*>(data.get()), length);
+    if (!data || length == 0u) return false;
+    const auto* raw = static_cast<const std::uint8_t*>(data.get());
+    std::array<std::pair<std::uint32_t, std::uint32_t>, 2048> spans{};
+    if (parseCheckpointSlotSpans(raw, length, spans)) {
+      std::array<std::uint8_t, 256> mask{};
+      for (std::size_t slot = 0; slot < 2048u; ++slot) {
+        const auto [b, e] = spans[slot];
+        const std::size_t slen = e - b;
+        const bool same = hasPrevCheckpoint_ && prevCheckpointSlots_[slot].size() == slen
+            && (slen == 0u || std::memcmp(prevCheckpointSlots_[slot].data(), raw + b, slen) == 0);
+        if (!same) mask[slot >> 3] |= static_cast<std::uint8_t>(1u << (slot & 7u));
+      }
+      if (!field(std::uint8_t{3}) || !bytes(mask.data(), mask.size()) || !writeVarUint(length)) return false;
+      for (std::size_t slot = 0; slot < 2048u; ++slot) {
+        if ((mask[slot >> 3] & (1u << (slot & 7u))) != 0u) {
+          const auto [b, e] = spans[slot];
+          ArchiveBlobCursor sc{raw + b, e - b};
+          if (!writeCompactArchiveState(sc, -1) || sc.rem != 0u) return false;
+          prevCheckpointSlots_[slot].assign(raw + b, raw + e);
+        }
+      }
+      hasPrevCheckpoint_ = true;
+      return true;
+    }
+    if (validateDeltasBlob(raw, length)) {
+      if (!field(std::uint8_t{4}) || !writeVarUint(length)) return false;
+      ArchiveBlobCursor c{raw, length};
+      std::int32_t prevTick = 0;
+      while (true) {
+        std::int32_t tick = 0;
+        if (!c.read(tick)) return false;
+        if (tick == -1) return field(std::uint8_t{0xFFu}) && c.rem == 0u;
+        std::uint16_t entIdx = 0;
+        std::uint8_t flags = 0;
+        if (!c.read(entIdx) || !c.read(flags)) return false;
+        const bool sameTick = (tick == prevTick);
+        const auto hdr = static_cast<std::uint8_t>((flags & 7u) | (sameTick ? 8u : 0u));
+        if (!field(hdr)) return false;
+        if (!sameTick) {
+          if (!writeVarSint(tick - prevTick)) return false;
+          prevTick = tick;
+        }
+        if (!writeVarUint(entIdx)) return false;
+        if (flags & 3u) continue;
+        if (flags & 4u) {
+          if (!writeCompactArchiveState(c, tick)) return false;
+          continue;
+        }
+        std::int32_t classId = 0;
+        std::uint32_t changes = 0;
+        if (!c.read(classId) || !c.read(changes)) return false;
+        if (!writeVarSint(classId) || !writeVarUint(changes)) return false;
+        for (std::uint32_t ci = 0; ci < changes; ++ci) {
+          std::uint32_t propIdx = 0;
+          if (!c.read(propIdx) || !writeVarUint(propIdx)) return false;
+          if (!writeCompactArchiveProp(c, tick, 0u)) return false;
+        }
+      }
+    }
+    return field(std::uint8_t{2}) && field(length) && bytes(raw, length);
   }
 };
 
@@ -444,7 +942,7 @@ bool loadDemoPlaybackCache(const std::filesystem::path& path, std::uint32_t prof
   if (outPos != totalRaw) return false;
   auto rawVec = std::make_shared<std::vector<std::uint8_t>>(static_cast<std::size_t>(totalRaw));
   const unsigned hw = std::thread::hardware_concurrency();
-  const std::size_t workerCount = (std::max)(std::size_t{1}, (std::min)(chunks.size(), static_cast<std::size_t>(hw > 0 ? (std::min)(hw, 4u) : 4u)));
+  const std::size_t workerCount = (std::max)(std::size_t{1}, (std::min)(chunks.size(), static_cast<std::size_t>(hw > 0 ? (std::min)(hw, 8u) : 4u)));
   std::atomic<std::size_t> nextChunk{0};
   std::atomic<bool> decompOk{true};
   auto workerFn = [&]() {
