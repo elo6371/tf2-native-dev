@@ -2056,7 +2056,8 @@ int main(int argc, char** argv) {
         check(ws.viewport.x >= 9.9f && ws.viewport.y >= 53.9f, "Christmas viewport clear of outer lights and top-left logo");
         check(ws.title.x >= 55.0f, "Christmas title clear of top-left cartoon TF2 Santa-hat logo");
         check(ws.topBar.right() <= 1270.1f, "Christmas topBar right inset from right fairy-lights rim");
-        check(st.brand.x >= 10.0f && st.brand.y >= 10.0f, "Christmas startup brand inset from outer fairy-lights rim");
+        check(st.brand.x >= 45.0f && st.brand.y >= 10.0f, "Christmas startup brand clear of outer fairy-lights rim and top-left Santa TF2 logo");
+        check(st.tagline.x >= 45.0f, "Christmas startup tagline clear of top-left Santa TF2 logo");
       }
     }
     tf2::native::setUiTheme(savedTheme);

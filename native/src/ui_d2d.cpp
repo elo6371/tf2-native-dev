@@ -243,8 +243,9 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
   layout.scale = scale;
   layout.background = UiRectF{0.0f, 0.0f, static_cast<float>(clientWidth),
     static_cast<float>(clientHeight)};
-  layout.brand = place(origin, scale, 24.0f, 14.0f, 560.0f, 44.0f);
-  layout.tagline = place(origin, scale, 24.0f, 58.0f, 560.0f, 20.0f);
+  const float xmasBrandShift = xmas ? 36.0f : 0.0f;
+  layout.brand = place(origin, scale, 24.0f + xmasBrandShift, 14.0f, 560.0f - xmasBrandShift, 44.0f);
+  layout.tagline = place(origin, scale, 24.0f + xmasBrandShift, 58.0f, 560.0f - xmasBrandShift, 20.0f);
   layout.themeButton = place(origin, scale, 738.0f, 22.0f, 94.0f, 28.0f);
   layout.languageButton = place(origin, scale, 840.0f, 22.0f, 76.0f, 28.0f);
   layout.leftColumn = place(origin, scale, 24.0f, 96.0f, 440.0f, 494.0f);
@@ -3723,7 +3724,9 @@ struct D2dShellRuntime::Impl {
         anomalyScroll);
       if (uiTheme() == UiTheme::Christmas && scratch) {
         drawChristmasFairyLightsFrame(context.Get(), scratch.Get(),
-          static_cast<float>(width), static_cast<float>(height), scale, false);
+          static_cast<float>(width), static_cast<float>(height), scale, true);
+        drawChristmasCartoonTf2Logo(context.Get(), scratch.Get(),
+          26.0f * scale, 30.0f * scale, 15.0f * scale);
       }
     } else {
       if (uiTheme() == UiTheme::Christmas) {

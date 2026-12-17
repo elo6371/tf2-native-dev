@@ -235,6 +235,7 @@ private:
   std::uint64_t totalRaw_ = 0;
   bool ok_ = false;
 };
+}  // namespace
 
 void pruneDemoCacheDirectory(const std::filesystem::path& dir, const std::filesystem::path& keepPath) {
   std::error_code ec;
@@ -250,7 +251,12 @@ void pruneDemoCacheDirectory(const std::filesystem::path& dir, const std::filesy
   for (const auto& it : std::filesystem::directory_iterator(dir, ec)) {
     if (ec || !it.is_regular_file(ec)) continue;
     const auto ext = it.path().extension().string();
-    if (ext != ".playback" && ext != ".analysis") continue;
+    if (ext == ".playback") {
+      std::error_code rmEc;
+      std::filesystem::remove(it.path(), rmEc);
+      continue;
+    }
+    if (ext != ".analysis") continue;
     const auto sz = it.file_size(ec);
     if (ec) continue;
     const auto mt = it.last_write_time(ec);
@@ -271,6 +277,8 @@ void pruneDemoCacheDirectory(const std::filesystem::path& dir, const std::filesy
     }
   }
 }
+
+namespace {
 
 bool hashBytes(const void* bytes, std::size_t length, Digest& digest) {
   if (length > (std::numeric_limits<ULONG>::max)()) return false;

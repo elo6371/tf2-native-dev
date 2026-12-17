@@ -339,6 +339,7 @@ struct DemoSession {
   std::size_t& itemSchemaMisses;
   std::shared_ptr<ProgressiveDemoLoader> progressiveLoader;
   bool playbackReady = true;
+  tf2::native::DemoMatchStats cachedMatchStats;
 };
 
 struct DemoSessionRequest {
@@ -379,6 +380,7 @@ struct DemoSessionRequest {
 enum class DemoSessionStatus { Ok, DemoOpenFailed };
 DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest& request);
 DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const DemoSessionRequest& request);
+bool hasDemoAnalysisCache(const std::filesystem::path& demoPath);
 
 // ----------------------------------------------------- installer lifecycle
 // T37 (moved out of main.cpp:72-151): four modes, not "a playback run with a

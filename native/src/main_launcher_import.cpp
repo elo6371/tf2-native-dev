@@ -40,7 +40,9 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
         if (state.skipAnalysis) {
           state.playbackKills = buildMatchTimeline(session.networkSummary, nullptr).kills;
         } else if (state.analyzeMatch) {
-          state.matchStats = buildDemoMatchStats(session.networkSummary);
+          state.matchStats = session.cachedMatchStats.valid
+            ? session.cachedMatchStats
+            : buildDemoMatchStats(session.networkSummary);
         }
         const double statsMs = traceNowMs() - statsStartMs;
         resultsReadyMs = traceNowMs();

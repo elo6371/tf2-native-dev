@@ -74,6 +74,330 @@ void writeCacheRows(std::ostream& output, const std::vector<T>& rows) {
 }
 
 constexpr std::uint32_t kAnalysisCacheVersion = 0x37414d44; // DMA7 (LZMS compressed analysis cache)
+constexpr std::uint32_t kQuickAnalysisCacheVersion = 0x38414d44; // DMA8 (compact anomalies + match stats only)
+
+struct QuickAnalysisCache {
+  tf2::native::UiMotionAnalysis motionAnalysis;
+  tf2::native::UiIntegritySummary integrity;
+  std::vector<tf2::native::UiPlayerName> playerNames;
+  tf2::native::DemoMatchStats matchStats;
+  std::int32_t firstDataEntryTick = 0;
+};
+
+bool readCacheString(std::istream& input, std::string& out, std::uint32_t maxLen = 1024u) {
+  std::uint32_t len = 0;
+  if (!readCacheValue(input, len) || len > maxLen) return false;
+  out.resize(len);
+  return len == 0 || static_cast<bool>(input.read(&out[0], static_cast<std::streamsize>(len)));
+}
+
+void writeCacheString(std::ostream& output, const std::string& s, std::uint32_t maxLen = 1024u) {
+  const std::uint32_t len = static_cast<std::uint32_t>((std::min<std::size_t>)(s.size(), maxLen));
+  writeCacheValue(output, len);
+  if (len > 0) output.write(s.data(), static_cast<std::streamsize>(len));
+}
+
+bool readUiAnomalies(std::istream& input, std::vector<tf2::native::UiMotionAnomaly>& rows) {
+  std::uint32_t count = 0;
+  if (!readCacheValue(input, count) || count > 65536u) return false;
+  rows.resize(count);
+  for (auto& r : rows) {
+    if (!readCacheValue(input, r.kind) || !readCacheValue(input, r.startTick)
+        || !readCacheValue(input, r.endTick) || !readCacheValue(input, r.durationTicks)
+        || !readCacheValue(input, r.entity) || !readCacheValue(input, r.metric)
+        || !readCacheValue(input, r.severity) || !readCacheValue(input, r.confidence)
+        || !readCacheValue(input, r.userId) || !readCacheValue(input, r.associatedKills)
+        || !readCacheValue(input, r.peakAngularVel) || !readCacheValue(input, r.minAngularError)
+        || !readCacheValue(input, r.snapBackResidual)
+        || !readCacheString(input, r.contextTag)) return false;
+  }
+  return true;
+}
+
+void writeUiAnomalies(std::ostream& output, const std::vector<tf2::native::UiMotionAnomaly>& rows) {
+  const std::uint32_t count = static_cast<std::uint32_t>((std::min<std::size_t>)(rows.size(), 65536u));
+  writeCacheValue(output, count);
+  for (std::uint32_t i = 0; i < count; ++i) {
+    const auto& r = rows[i];
+    writeCacheValue(output, r.kind);
+    writeCacheValue(output, r.startTick);
+    writeCacheValue(output, r.endTick);
+    writeCacheValue(output, r.durationTicks);
+    writeCacheValue(output, r.entity);
+    writeCacheValue(output, r.metric);
+    writeCacheValue(output, r.severity);
+    writeCacheValue(output, r.confidence);
+    writeCacheValue(output, r.userId);
+    writeCacheValue(output, r.associatedKills);
+    writeCacheValue(output, r.peakAngularVel);
+    writeCacheValue(output, r.minAngularError);
+    writeCacheValue(output, r.snapBackResidual);
+    writeCacheString(output, r.contextTag);
+  }
+}
+
+bool readQuickAnalysisCache(const std::filesystem::path& path, QuickAnalysisCache& cache) {
+  std::error_code error;
+  const auto fsize = std::filesystem::file_size(path, error);
+  if (fsize < 12u || fsize > 32u * 1024u * 1024u || error) return false;
+  std::ifstream fileIn(path, std::ios::binary);
+  std::uint32_t version = 0, rawSize = 0, compSize = 0;
+  if (!readCacheValue(fileIn, version) || version != kQuickAnalysisCacheVersion
+      || !readCacheValue(fileIn, rawSize) || !readCacheValue(fileIn, compSize)
+      || rawSize == 0u || rawSize > 32u * 1024u * 1024u) return false;
+  std::string rawBuf(rawSize, static_cast<char>(0));
+  if (compSize == 0u) {
+    if (!fileIn.read(rawBuf.data(), static_cast<std::streamsize>(rawSize))) return false;
+  } else {
+    if (compSize > 32u * 1024u * 1024u) return false;
+    std::vector<std::uint8_t> compBuf(compSize);
+    if (!fileIn.read(reinterpret_cast<char*>(compBuf.data()), static_cast<std::streamsize>(compSize))) return false;
+    DECOMPRESSOR_HANDLE dh = nullptr;
+    if (!CreateDecompressor(COMPRESS_ALGORITHM_MSZIP, nullptr, &dh) || !dh) return false;
+    SIZE_T written = 0;
+    const bool ok = Decompress(dh, compBuf.data(), compBuf.size(), rawBuf.data(), rawBuf.size(), &written) && written == rawSize;
+    CloseDecompressor(dh);
+    if (!ok) return false;
+  }
+  std::istringstream input(rawBuf, std::ios::binary);
+  std::uint32_t innerVer = 0;
+  if (!readCacheValue(input, innerVer) || innerVer != kQuickAnalysisCacheVersion) return false;
+  if (!readCacheValue(input, cache.firstDataEntryTick)) return false;
+  std::array<std::uint64_t, 5> mCounts{};
+  if (!readCacheValue(input, mCounts)
+      || !readUiAnomalies(input, cache.motionAnalysis.anomalies)
+      || !readUiAnomalies(input, cache.motionAnalysis.hints)) return false;
+  cache.motionAnalysis.valid = true;
+  cache.motionAnalysis.stalls = static_cast<std::size_t>(mCounts[0]);
+  cache.motionAnalysis.teleports = static_cast<std::size_t>(mCounts[1]);
+  cache.motionAnalysis.sharpTurns = static_cast<std::size_t>(mCounts[2]);
+  cache.motionAnalysis.sceneResets = static_cast<std::size_t>(mCounts[3]);
+  cache.motionAnalysis.teleportsOmitted = static_cast<std::size_t>(mCounts[4]);
+  std::uint8_t integValid = 0;
+  std::array<std::uint64_t, 8> iCounts{};
+  if (!readCacheValue(input, integValid) || !readCacheValue(input, cache.integrity.ticks)
+      || !readCacheValue(input, iCounts)) return false;
+  cache.integrity.valid = integValid != 0;
+  cache.integrity.tickBackwards = static_cast<std::size_t>(iCounts[0]);
+  cache.integrity.clockJumps = static_cast<std::size_t>(iCounts[1]);
+  cache.integrity.clockSamples = static_cast<std::size_t>(iCounts[2]);
+  cache.integrity.stalls = static_cast<std::size_t>(iCounts[3]);
+  cache.integrity.anomalyCount = static_cast<std::size_t>(iCounts[4]);
+  cache.integrity.hintCount = static_cast<std::size_t>(iCounts[5]);
+  cache.integrity.killCount = static_cast<std::size_t>(iCounts[6]);
+  cache.integrity.roundCount = static_cast<std::size_t>(iCounts[7]);
+  std::uint32_t nameCount = 0;
+  if (!readCacheValue(input, nameCount) || nameCount > 2048u) return false;
+  cache.playerNames.resize(nameCount);
+  for (auto& pn : cache.playerNames) {
+    std::uint8_t alive = 0;
+    if (!readCacheValue(input, pn.entity) || !readCacheString(input, pn.name)
+        || !readCacheValue(input, pn.team) || !readCacheValue(input, pn.cls)
+        || !readCacheValue(input, pn.health) || !readCacheValue(input, pn.maxHealth)
+        || !readCacheValue(input, alive)) return false;
+    pn.alive = alive != 0;
+  }
+  std::uint32_t msFlags = 0;
+  auto& ms = cache.matchStats;
+  if (!readCacheValue(input, msFlags) || !readCacheValue(input, ms.durationTicks)
+      || !readCacheValue(input, ms.kills) || !readCacheValue(input, ms.redWins)
+      || !readCacheValue(input, ms.bluWins)) return false;
+  ms.valid = (msFlags & 1u) != 0;
+  ms.damageRecorded = (msFlags & 2u) != 0;
+  ms.healingRecorded = (msFlags & 4u) != 0;
+  ms.pickupsRecorded = (msFlags & 8u) != 0;
+  ms.customKillsRecorded = (msFlags & 16u) != 0;
+  ms.capturesRecorded = (msFlags & 32u) != 0;
+  ms.ubersRecorded = (msFlags & 64u) != 0;
+  ms.isStvDemo = (msFlags & 128u) != 0;
+  ms.accuracyRecorded = (msFlags & 256u) != 0;
+  std::uint32_t pCount = 0;
+  if (!readCacheValue(input, pCount) || pCount > 512u) return false;
+  ms.players.resize(pCount);
+  for (auto& p : ms.players) {
+    std::uint8_t pFlags = 0;
+    if (!readCacheValue(input, p.userId) || !readCacheValue(input, p.team)
+        || !readCacheString(input, p.name)
+        || !readCacheValue(input, p.kills) || !readCacheValue(input, p.assists)
+        || !readCacheValue(input, p.deaths) || !readCacheValue(input, p.damage)
+        || !readCacheValue(input, p.damageTaken) || !readCacheValue(input, p.healing)
+        || !readCacheValue(input, p.healthPacks) || !readCacheValue(input, p.headshots)
+        || !readCacheValue(input, p.backstabs) || !readCacheValue(input, p.healingReceived)
+        || !readCacheValue(input, p.ubers) || !readCacheValue(input, p.drops)
+        || !readCacheValue(input, p.captures) || !readCacheValue(input, p.shots)
+        || !readCacheValue(input, p.hits) || !readCacheValue(input, pFlags)) return false;
+    p.povInViewOnly = (pFlags & 1u) != 0;
+    p.hasHighAccuracyAnomaly = (pFlags & 2u) != 0;
+    for (auto& c : p.classes) {
+      std::uint32_t wCount = 0;
+      if (!readCacheValue(input, c.playedTicks) || !readCacheValue(input, c.kills)
+          || !readCacheValue(input, c.assists) || !readCacheValue(input, c.deaths)
+          || !readCacheValue(input, c.damage) || !readCacheValue(input, c.shots)
+          || !readCacheValue(input, c.hits) || !readCacheValue(input, wCount) || wCount > 128u) return false;
+      c.weapons.resize(wCount);
+      for (auto& w : c.weapons) {
+        std::uint8_t wFlags = 0;
+        std::int32_t aimKind = 0;
+        if (!readCacheString(input, w.name) || !readCacheValue(input, w.weaponId)
+            || !readCacheValue(input, w.kills) || !readCacheValue(input, w.damage)
+            || !readCacheValue(input, w.shots) || !readCacheValue(input, w.hits)
+            || !readCacheValue(input, w.headshots) || !readCacheValue(input, wFlags)
+            || !readCacheValue(input, aimKind)) return false;
+        w.aimTracked = (wFlags & 1u) != 0;
+        w.highAccuracyAnomaly = (wFlags & 2u) != 0;
+        w.aimKind = static_cast<tf2::native::DemoWeaponAimKind>(aimKind);
+      }
+    }
+  }
+  std::uint32_t rCount = 0;
+  if (!readCacheValue(input, rCount) || rCount > 512u) return false;
+  ms.rounds.resize(rCount);
+  for (auto& rd : ms.rounds) {
+    if (!readCacheValue(input, rd.durationTicks) || !readCacheValue(input, rd.winner)
+        || !readCacheValue(input, rd.bluWins) || !readCacheValue(input, rd.redWins)) return false;
+  }
+  return input.peek() == std::char_traits<char>::eof();
+}
+
+bool writeQuickAnalysisCache(const std::filesystem::path& path, const QuickAnalysisCache& cache) {
+  std::error_code error;
+  std::filesystem::create_directories(path.parent_path(), error);
+  if (error) return false;
+  wchar_t temporary[MAX_PATH]{};
+  if (!GetTempFileNameW(path.parent_path().c_str(), L"tfq", 0, temporary)) return false;
+  std::ostringstream output(std::ios::binary);
+  writeCacheValue(output, kQuickAnalysisCacheVersion);
+  writeCacheValue(output, cache.firstDataEntryTick);
+  writeCacheValue(output, std::array<std::uint64_t, 5>{
+    cache.motionAnalysis.stalls, cache.motionAnalysis.teleports,
+    cache.motionAnalysis.sharpTurns, cache.motionAnalysis.sceneResets,
+    cache.motionAnalysis.teleportsOmitted});
+  writeUiAnomalies(output, cache.motionAnalysis.anomalies);
+  writeUiAnomalies(output, cache.motionAnalysis.hints);
+  writeCacheValue(output, static_cast<std::uint8_t>(cache.integrity.valid ? 1u : 0u));
+  writeCacheValue(output, cache.integrity.ticks);
+  writeCacheValue(output, std::array<std::uint64_t, 8>{
+    cache.integrity.tickBackwards, cache.integrity.clockJumps,
+    cache.integrity.clockSamples, cache.integrity.stalls,
+    cache.integrity.anomalyCount, cache.integrity.hintCount,
+    cache.integrity.killCount, cache.integrity.roundCount});
+  const std::uint32_t nameCount = static_cast<std::uint32_t>((std::min<std::size_t>)(cache.playerNames.size(), 2048u));
+  writeCacheValue(output, nameCount);
+  for (std::uint32_t i = 0; i < nameCount; ++i) {
+    const auto& pn = cache.playerNames[i];
+    writeCacheValue(output, pn.entity);
+    writeCacheString(output, pn.name);
+    writeCacheValue(output, pn.team);
+    writeCacheValue(output, pn.cls);
+    writeCacheValue(output, pn.health);
+    writeCacheValue(output, pn.maxHealth);
+    writeCacheValue(output, static_cast<std::uint8_t>(pn.alive ? 1u : 0u));
+  }
+  const auto& ms = cache.matchStats;
+  const std::uint32_t msFlags = (ms.valid ? 1u : 0u) | (ms.damageRecorded ? 2u : 0u)
+    | (ms.healingRecorded ? 4u : 0u) | (ms.pickupsRecorded ? 8u : 0u)
+    | (ms.customKillsRecorded ? 16u : 0u) | (ms.capturesRecorded ? 32u : 0u)
+    | (ms.ubersRecorded ? 64u : 0u) | (ms.isStvDemo ? 128u : 0u)
+    | (ms.accuracyRecorded ? 256u : 0u);
+  writeCacheValue(output, msFlags);
+  writeCacheValue(output, ms.durationTicks);
+  writeCacheValue(output, ms.kills);
+  writeCacheValue(output, ms.redWins);
+  writeCacheValue(output, ms.bluWins);
+  const std::uint32_t pCount = static_cast<std::uint32_t>((std::min<std::size_t>)(ms.players.size(), 512u));
+  writeCacheValue(output, pCount);
+  for (std::uint32_t i = 0; i < pCount; ++i) {
+    const auto& p = ms.players[i];
+    writeCacheValue(output, p.userId);
+    writeCacheValue(output, p.team);
+    writeCacheString(output, p.name);
+    writeCacheValue(output, p.kills);
+    writeCacheValue(output, p.assists);
+    writeCacheValue(output, p.deaths);
+    writeCacheValue(output, p.damage);
+    writeCacheValue(output, p.damageTaken);
+    writeCacheValue(output, p.healing);
+    writeCacheValue(output, p.healthPacks);
+    writeCacheValue(output, p.headshots);
+    writeCacheValue(output, p.backstabs);
+    writeCacheValue(output, p.healingReceived);
+    writeCacheValue(output, p.ubers);
+    writeCacheValue(output, p.drops);
+    writeCacheValue(output, p.captures);
+    writeCacheValue(output, p.shots);
+    writeCacheValue(output, p.hits);
+    const std::uint8_t pFlags = static_cast<std::uint8_t>(
+      (p.povInViewOnly ? 1u : 0u) | (p.hasHighAccuracyAnomaly ? 2u : 0u));
+    writeCacheValue(output, pFlags);
+    for (const auto& c : p.classes) {
+      writeCacheValue(output, c.playedTicks);
+      writeCacheValue(output, c.kills);
+      writeCacheValue(output, c.assists);
+      writeCacheValue(output, c.deaths);
+      writeCacheValue(output, c.damage);
+      writeCacheValue(output, c.shots);
+      writeCacheValue(output, c.hits);
+      const std::uint32_t wCount = static_cast<std::uint32_t>((std::min<std::size_t>)(c.weapons.size(), 128u));
+      writeCacheValue(output, wCount);
+      for (std::uint32_t wi = 0; wi < wCount; ++wi) {
+        const auto& w = c.weapons[wi];
+        writeCacheString(output, w.name);
+        writeCacheValue(output, w.weaponId);
+        writeCacheValue(output, w.kills);
+        writeCacheValue(output, w.damage);
+        writeCacheValue(output, w.shots);
+        writeCacheValue(output, w.hits);
+        writeCacheValue(output, w.headshots);
+        const std::uint8_t wFlags = static_cast<std::uint8_t>(
+          (w.aimTracked ? 1u : 0u) | (w.highAccuracyAnomaly ? 2u : 0u));
+        writeCacheValue(output, wFlags);
+        writeCacheValue(output, static_cast<std::int32_t>(w.aimKind));
+      }
+    }
+  }
+  const std::uint32_t rCount = static_cast<std::uint32_t>((std::min<std::size_t>)(ms.rounds.size(), 512u));
+  writeCacheValue(output, rCount);
+  for (std::uint32_t i = 0; i < rCount; ++i) {
+    const auto& rd = ms.rounds[i];
+    writeCacheValue(output, rd.durationTicks);
+    writeCacheValue(output, rd.winner);
+    writeCacheValue(output, rd.bluWins);
+    writeCacheValue(output, rd.redWins);
+  }
+  const std::string raw = output.str();
+  std::vector<std::uint8_t> compBuf;
+  std::uint32_t compSize = 0u;
+  COMPRESSOR_HANDLE ch = nullptr;
+  if (CreateCompressor(COMPRESS_ALGORITHM_MSZIP, nullptr, &ch) && ch) {
+    SIZE_T needed = 0;
+    Compress(ch, raw.data(), raw.size(), nullptr, 0, &needed);
+    if (needed > 0 && needed < raw.size()) {
+      compBuf.resize(needed);
+      SIZE_T outSz = 0;
+      if (Compress(ch, raw.data(), raw.size(), compBuf.data(), compBuf.size(), &outSz) && outSz < raw.size()) {
+        compBuf.resize(outSz);
+        compSize = static_cast<std::uint32_t>(outSz);
+      }
+    }
+    CloseCompressor(ch);
+  }
+  std::ofstream fileOut(temporary, std::ios::binary | std::ios::trunc);
+  const std::uint32_t rawSize = static_cast<std::uint32_t>(raw.size());
+  writeCacheValue(fileOut, kQuickAnalysisCacheVersion);
+  writeCacheValue(fileOut, rawSize);
+  writeCacheValue(fileOut, compSize);
+  if (compSize > 0u) {
+    fileOut.write(reinterpret_cast<const char*>(compBuf.data()), static_cast<std::streamsize>(compSize));
+  } else {
+    fileOut.write(raw.data(), static_cast<std::streamsize>(raw.size()));
+  }
+  fileOut.close();
+  if (fileOut && MoveFileExW(temporary, path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    return true;
+  }
+  DeleteFileW(temporary);
+  return false;
+}
 
 bool readAnomalyRows(std::istream& input, std::vector<MotionAnomaly>& rows) {
   std::uint32_t count = 0;
@@ -193,7 +517,7 @@ bool readAnalysisCache(const std::filesystem::path& path, CachedAnalysis& cache)
   return true;
 }
 
-bool writeAnalysisCache(const std::filesystem::path& path, const MotionDetectReport& report,
+[[maybe_unused]] bool writeAnalysisCache(const std::filesystem::path& path, const MotionDetectReport& report,
     const DemoMotionCensus& census, const std::vector<DemoFxChargeEdge>& charges,
     const DemoTickAuditReport& audit) {
   std::error_code error;
@@ -347,6 +671,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
   };
   const bool fastAnalysisOnly = request.analysisOnly && analysisScanEnabled && !demoTickAuditRequested;
   session.playbackReady = !fastAnalysisOnly;
+  session.cachedMatchStats = {};
   const auto loadInputs = [demo = commandDemo, tfRoot = assets.tfDirectory,
                            hasAssets = assets.valid() && !fastAnalysisOnly] {
     ImportInputs result;
@@ -407,6 +732,46 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       };
       bool cacheHit = false;
       bool playbackCacheHit = false;
+      if (fastAnalysisOnly && !cacheDirectoryForDemo.empty() && std::filesystem::is_directory(cacheDirectoryForDemo, cacheError)) {
+        publishInputs();
+        const auto path = cachePath();
+        QuickAnalysisCache quickCache;
+        if (!path.empty() && readQuickAnalysisCache(path, quickCache)) {
+          nativeUi.setMotionAnalysis(quickCache.motionAnalysis);
+          g_analysisResultRows = tf2::native::buildResultRows(quickCache.motionAnalysis);
+          nativeUi.setIntegritySummary(quickCache.integrity);
+          nativeUi.setPlayerNames(quickCache.playerNames);
+          session.cachedMatchStats = quickCache.matchStats;
+          session.playbackReady = false;
+          const int entryOrigin = (std::max)(0, quickCache.firstDataEntryTick);
+          std::vector<tf2::native::TimelineHudAnomaly> timelineAnomalies;
+          timelineAnomalies.reserve(quickCache.motionAnalysis.anomalies.size() + quickCache.motionAnalysis.hints.size());
+          for (const auto& a : quickCache.motionAnalysis.anomalies) {
+            tf2::native::TimelineHudAnomaly mark;
+            mark.kind = a.kind;
+            mark.startTick = a.startTick + entryOrigin;
+            mark.endTick = a.endTick + entryOrigin;
+            mark.entity = a.entity;
+            mark.metric = a.metric;
+            timelineAnomalies.push_back(mark);
+          }
+          for (const auto& h : quickCache.motionAnalysis.hints) {
+            tf2::native::TimelineHudAnomaly mark;
+            mark.kind = h.kind;
+            mark.startTick = h.startTick + entryOrigin;
+            mark.endTick = h.endTick + entryOrigin;
+            mark.entity = h.entity;
+            mark.metric = h.metric;
+            timelineAnomalies.push_back(mark);
+          }
+          tf2::native::main_internal::hudSetTimelineAnomalies(timelineAnomalies);
+          pruneDemoCacheDirectory(cacheDirectoryForDemo, path);
+          traceFmt("analysis: quick-cache hit anomalies=%zu matchPlayers=%zu totalMs=%.1f",
+            quickCache.motionAnalysis.anomalies.size(), quickCache.matchStats.players.size(),
+            traceNowMs() - sessionStartMs);
+          return DemoSessionStatus::Ok;
+        }
+      }
       if (!fastAnalysisOnly && !cacheDirectoryForDemo.empty() && std::filesystem::is_directory(cacheDirectoryForDemo, cacheError)) {
         publishInputs();
         const auto path = cachePath();
@@ -595,19 +960,6 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
               traceFmt("%s", line.c_str());
             }
             tf2::native::filterMotionReview(motionReport);
-            const auto path = cachePath();
-            if (scanned && !path.empty()) {
-              traceFmt("analysis: cache saved=%d",
-                writeAnalysisCache(path, motionReport, networkMotion, chargeEdges,
-                  demoTickAuditReport) ? 1 : 0);
-              if (!fastAnalysisOnly) {
-              const double start = traceNowMs();
-              const bool saved = saveDemoPlaybackCache(playbackCachePath(), playbackProfile,
-                demoNetworkSummary, wearableSlotCapture);
-              traceFmt("playback-cache: saved=%d writeMs=%.1f", saved ? 1 : 0,
-                traceNowMs() - start);
-              }
-            }
           }
           // The shell renders what the product measured: converted once here so the UI
           // library keeps no dependency on the audit internals.
@@ -842,6 +1194,22 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
               integrity.valid ? 1 : 0, integrity.tickBackwards, integrity.clockJumps,
               integrity.anomalyCount, integrity.killCount, integrity.roundCount,
               playerNames.size());
+          if (!cacheHit && scanned) {
+            session.cachedMatchStats = tf2::native::buildDemoMatchStats(demoNetworkSummary);
+            if (importInputs.valid()) publishInputs();
+            const auto path = cachePath();
+            if (!path.empty()) {
+              QuickAnalysisCache quickCache;
+              quickCache.motionAnalysis = motionAnalysis;
+              quickCache.integrity = integrity;
+              quickCache.playerNames = playerNames;
+              quickCache.matchStats = session.cachedMatchStats;
+              quickCache.firstDataEntryTick = demoNetworkSummary.firstDataEntryTick;
+              const bool saved = writeQuickAnalysisCache(path, quickCache);
+              traceFmt("analysis: quick-cache saved=%d", saved ? 1 : 0);
+              pruneDemoCacheDirectory(path.parent_path(), path);
+            }
+          }
         }
       }
       if (!tf2::native::main_internal::uiShellMatchTimeline().valid && !demoNetworkSummary.gameEvents.empty()) {
@@ -945,13 +1313,18 @@ DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const Demo
     const bool ok = tf2::native::scanKnownDemoMessages(request.demoPath, demoIndex, demoNetworkSummary, scanProgress);
     if (!ok) return DemoSessionStatus::DemoOpenFailed;
     if (request.archiveEntityStatesOnDisk) (void)tf2::native::spillLiveEntityCheckpoints(demoNetworkSummary);
-    if (!pbPath.empty()) {
-      const double tSave = traceNowMs();
-      const bool saved = saveDemoPlaybackCache(pbPath, playbackProfile, demoNetworkSummary, wearableSlotCapture);
-      traceFmt("playback-cache: upgrade saved=%d writeMs=%.1f", saved ? 1 : 0, traceNowMs() - tSave);
+    // Disk cache policy: keep .analysis only; full playback state is rebuilt on demand.
+    if (!cacheDir.empty()) {
+      pruneDemoCacheDirectory(cacheDir, std::filesystem::path{});
     }
   }
   if (request.importProgress) (void)request.importProgress(95);
+  if (!tf2::native::main_internal::uiShellMatchTimeline().valid && !demoNetworkSummary.gameEvents.empty()) {
+    const auto timeline = tf2::native::buildMatchTimeline(demoNetworkSummary, nullptr);
+    tf2::native::main_internal::hudSetMatchTimeline(timeline);
+    tf2::native::main_internal::uiShellSetScanTimelineData({}, timeline, demoHeader.ticks);
+    request.timelineReviewOffset = timeline.serverToEntryOffset;
+  }
   if (request.entityInterp) {
     session.interpIndex = tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
     session.interpLimits.enabled = true;
@@ -977,6 +1350,22 @@ DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const Demo
   session.playbackReady = true;
   traceFmt("perf: playbackUpgrade totalMs=%.1f cacheHit=%d", traceNowMs() - upgradeStartMs, playbackCacheHit ? 1 : 0);
   return DemoSessionStatus::Ok;
+}
+
+bool hasDemoAnalysisCache(const std::filesystem::path& demoPath) {
+  if (!kDemoDiskCacheEnabled || demoPath.empty()) return false;
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(demoPath, ec) || ec) return false;
+  const auto cacheDir = demoCacheDirectory();
+  if (cacheDir.empty() || !std::filesystem::is_directory(cacheDir, ec) || ec) return false;
+  std::string status = "failed";
+  const std::string sha = sha256File(demoPath, status);
+  if (sha.empty()) return false;
+  const auto path = cacheDir / (sha + ".analysis");
+  if (!std::filesystem::is_regular_file(path, ec) || ec) return false;
+  std::ifstream in(path, std::ios::binary);
+  std::uint32_t ver = 0;
+  return readCacheValue(in, ver) && ver == kQuickAnalysisCacheVersion;
 }
 
 }  // namespace tf2::native::main_internal

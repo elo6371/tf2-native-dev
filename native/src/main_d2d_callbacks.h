@@ -190,7 +190,10 @@ void d2dSelectRecentCallback(void*, std::size_t index) {
   g_launcherImport.matchStats = {};
   g_launcherImport.progress = 0;
   g_launcherImport.skipAnalysis = false;
-  g_launcherImport.load = LauncherLoad::Selected;
+  g_launcherImport.selection = -2;
+  g_launcherImport.load = hasDemoAnalysisCache(g_launcherImport.demo)
+    ? LauncherLoad::Analyzing
+    : LauncherLoad::Selected;
 }
 
 void d2dAnalyzeDemoCallback(void*, int selectedRecent) {

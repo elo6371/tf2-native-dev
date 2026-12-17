@@ -264,6 +264,17 @@
             }
           }
           std::copy(matrix.begin(), matrix.end(), draw.localPositionRows);
+          // Y-up animated door models (e.g. main_entrance_door.mdl, door_slide_large_dynamic.mdl)
+          // author both VVD bind vertices and bone[0] in Y-up model space (hull = (z, x, y)).
+          // Compose the model-to-Source basis permutation inside the already Source-space world matrix.
+          const bool yUpAnimatedDoor = path == "models/props_well/main_entrance_door.mdl"
+            || path == "models/props_gameplay/door_slide_large_dynamic.mdl";
+          if (yUpAnimatedDoor) {
+            for (std::size_t row = 0; row < 3; ++row) {
+              auto* basis = draw.localPositionRows + 4 * row;
+              std::rotate(basis, basis + 1, basis + 3);
+            }
+          }
           // Map-model VVD positions are Source Z-up, including animated props
           // and cap-point holograms; STUDIOHDR_FLAGS_STATIC_PROP does not select
           // a coordinate system. The player's historical permutation is not
@@ -5015,6 +5026,7 @@
           const bool sentry = building && classIndex < demoNetworkSummary.serverClassSchemas.size()
             && demoNetworkSummary.serverClassSchemas[classIndex].name == "CObjectSentrygun";
           const bool animatedDoor = path.find("door_slide") != std::string::npos
+            || path.find("main_entrance_door") != std::string::npos
             || path.find("_dynamic.mdl") != std::string::npos;
           if (path != "models/props_gameplay/resupply_locker.mdl"
               && !building && !animatedDoor) continue;
