@@ -1,4 +1,5 @@
 ## v0.1.8 双窗格独立弹出小窗、3P 切枪/装弹衔接修复与架构拆分（2026-12-16 全部完成）
+- [x] **架构模块化拆分达标（main.cpp 28,718 行 -> 4,556 行，低于 5,000 行）**：Batch 8-9 拆出 12 个独立子系统模块（main_runtime_support.h 1,789L、main_d2d_callbacks.h 795L、main_window_proc.h 1,847L、main_cli_parse.h 1,253L、main_attach_supply.h 1,155L、main_map_load_stage.h 1,832L、main_gpu_reload.h 1,927L、main_metrics_diag.h 435L、main_frame_playback.h 1,407L、main_frame_entities.h 5,638L、main_frame_viewmodel.h 1,194L、main_frame_present.h 1,057L）；全套门禁通过（/W4 /WX 零告警、d2d_shell_probe 887/887 PASS、gate-lint findings=0、桌面真机 GUI 冒烟 ALIVE=True WS_MB=135.7），已同步至桌面发布目录。
 - [x] **极速分析模式 + 显眼「对局数据」按钮（<=3s 冷分析、零信息丢失）**：点击「分析 Demo」启用 analysisOnlyMode（内存映射 indexDemoFile、跳过非分析 SendProp 与回放历史/音效/饰品/地图预加载、CTEFireBullets 完整保留、flat CSR tickSlices + 向量点积预筛），实测 19MB 冷分析 1.44s-1.57s（原 3.63s，22/22 异常行 + 12 玩家完整）、71MB 冷分析 2.96s（原 7.93s，44/44 异常行 + 12 玩家完整）；点击「播放 Demo」/ 异常行再按需调用 upgradeDemoSessionForPlayback 加载回放数据与地图（DPC6 缓存生效）；播放器顶栏「对局数据」按钮放宽显示阈值（>=760px、宽 92px）并以 TF2 暖橙高亮边框/底色突出。
 
 - [x] **架构模块化推进（第七批：第一人称模型/武器网格与材质特效上传 + 3P 手势序列解析拆离 `wWinMain`）**
