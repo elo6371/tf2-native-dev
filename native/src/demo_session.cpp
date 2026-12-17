@@ -294,8 +294,10 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
     std::string sha256;
     std::unique_ptr<tf2::native::ItemSchema> schema;
   };
+  const bool fastAnalysisOnly = request.analysisOnly && analysisScanEnabled && !demoTickAuditRequested;
+  session.playbackReady = !fastAnalysisOnly;
   const auto loadInputs = [demo = commandDemo, tfRoot = assets.tfDirectory,
-                           hasAssets = assets.valid()] {
+                           hasAssets = assets.valid() && !fastAnalysisOnly] {
     ImportInputs result;
     result.hashStatus = demo.empty() ? "missing" : "failed";
     if (!demo.empty()) result.sha256 = sha256File(demo, result.hashStatus);
@@ -321,15 +323,17 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
   demoNetworkSummary = {};
   // Capture pointers below borrow storage only until this synchronous scan returns.
   if (demoTickAuditRequested || analysisScanEnabled) demoNetworkSummary.tickAuditCapture = &demoTickAuditCapture;
-  if (wearableCaptureEnabled) demoNetworkSummary.wearableSlotCapture = &wearableSlotCapture;
-  demoNetworkSummary.cameraTrackLimits.enabled = true;
-  if (tickPhasePure) demoNetworkSummary.travelledTrackLimits.enabled = true;
+  if (wearableCaptureEnabled && !fastAnalysisOnly) demoNetworkSummary.wearableSlotCapture = &wearableSlotCapture;
+  if (!fastAnalysisOnly) {
+    demoNetworkSummary.cameraTrackLimits.enabled = true;
+    if (tickPhasePure) demoNetworkSummary.travelledTrackLimits.enabled = true;
+  }
   g_resultsSelectPending = resultsSelectCli;
   if (!commandDemo.empty()) {
     {
       demoHeader = nativeUi.demoHeader();
       demoIndex = nativeUi.takeDemoIndex();
-      if (request.prepareMap && demoHeader.valid && assets.valid()) {
+      if (!fastAnalysisOnly && request.prepareMap && demoHeader.valid && assets.valid()) {
         request.prepareMap(assets, demoHeader.mapName);
       }
       const auto cacheDirectoryForDemo = kDemoDiskCacheEnabled && analysisScanEnabled && !demoTickAuditRequested
@@ -352,7 +356,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       };
       bool cacheHit = false;
       bool playbackCacheHit = false;
-      if (!cacheDirectoryForDemo.empty() && std::filesystem::is_directory(cacheDirectoryForDemo, cacheError)) {
+      if (!fastAnalysisOnly && !cacheDirectoryForDemo.empty() && std::filesystem::is_directory(cacheDirectoryForDemo, cacheError)) {
         publishInputs();
         const auto path = cachePath();
         if (!path.empty()) cacheHit = readAnalysisCache(path, cachedAnalysis);
@@ -377,8 +381,11 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       demoNetworkSummary.networkProtocol = demoHeader.networkProtocol;
       // CA-02c & PVS: retention and dormancy must be armed BEFORE the scan,
       // because the row bits are written as the packets are read.
+      if (fastAnalysisOnly) {
+        demoNetworkSummary.analysisOnlyMode = true;
+      } else {
       tf2::native::setEntityDormantEnabled(demoNetworkSummary, true);
-      if (entityInterp) {
+      if (!fastAnalysisOnly && entityInterp) {
         demoNetworkSummary.entityTransformLimits.enabled = true;
         auto& transformLimits = demoNetworkSummary.entityTransformLimits;
         transformLimits.interactiveClasses = request.entityInterpInteractive;
@@ -401,6 +408,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       demoNetworkSummary.captureRenderTrack = request.retainArchivedEntityDeltas;
       demoNetworkSummary.capturePlayerStance = true;
       demoNetworkSummary.captureViewModelSequences = request.captureViewModelSequences;
+      }
       const double scanStartMs = traceNowMs();
       std::function<bool(unsigned)> scanProgress;
       if (request.importProgress) {
@@ -469,7 +477,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           demoNetworkSummary.projectileTrackSamples.size(),
           demoNetworkSummary.projectileTrackSamplesDropped);
       }
-      if (request.archiveEntityStatesOnDisk && !playbackCacheHit) {
+      if (!fastAnalysisOnly && request.archiveEntityStatesOnDisk && !playbackCacheHit) {
         const std::size_t liveSpilled = tf2::native::spillLiveEntityCheckpoints(demoNetworkSummary);
         traceFmt("history: archive diskWrites=%zu writeFallbacks=%zu retained=%zu exactWindows=%zu",
           demoNetworkSummary.entityArchiveDiskWrites, demoNetworkSummary.entityArchiveDiskFallbacks,
@@ -541,11 +549,13 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
               traceFmt("analysis: cache saved=%d",
                 writeAnalysisCache(path, motionReport, networkMotion, chargeEdges,
                   demoTickAuditReport) ? 1 : 0);
+              if (!fastAnalysisOnly) {
               const double start = traceNowMs();
               const bool saved = saveDemoPlaybackCache(playbackCachePath(), playbackProfile,
                 demoNetworkSummary, wearableSlotCapture);
               traceFmt("playback-cache: saved=%d writeMs=%.1f", saved ? 1 : 0,
                 traceNowMs() - start);
+              }
             }
           }
           // The shell renders what the product measured: converted once here so the UI
@@ -788,6 +798,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         tf2::native::main_internal::uiShellSetScanTimelineData({}, timeline, demoHeader.ticks);
         traceFmt("ui: fullscreen event timeline kills=%zu first=%d", timeline.killCount, timeline.kills.empty() ? -1 : timeline.kills.front().playbackTick);
       }
+      if (!fastAnalysisOnly) {
       tf2::native::buildAssetReferenceList(demoNetworkSummary, demoNetworkSummary.assetReferences);
       for (const auto& reference : demoNetworkSummary.assetReferences) {
         const auto candidate = tf2::native::ModelLoader::resolveAssetReference(assets, reference, itemSchema.get());
@@ -799,6 +810,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
           else ++itemSchemaMisses;
         }
       }
+      }
       postScanMs = traceNowMs() - postScanStartMs;
       SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
       traceFmt("perf: demoStage1 openDemoMs=%.1f scanMs=%.1f postScanMs=%.1f totalMs=%.1f packets=%zu malformed=%zu",
@@ -807,6 +819,112 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
     }
   }
   if (importInputs.valid()) publishInputs();
+  return DemoSessionStatus::Ok;
+}
+
+
+DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const DemoSessionRequest& request) {
+  if (session.playbackReady) return DemoSessionStatus::Ok;
+  const double upgradeStartMs = traceNowMs();
+  auto& assets = session.assets;
+  auto& demoHeader = session.header;
+  auto& demoIndex = session.index;
+  auto& demoNetworkSummary = session.networkSummary;
+  auto& wearableSlotCapture = session.wearableSlotCapture;
+  auto& itemSchema = session.itemSchema;
+  auto& itemSchemaStatus = session.itemSchemaStatus;
+  if (request.prepareMap && demoHeader.valid && assets.valid()) {
+    request.prepareMap(assets, demoHeader.mapName);
+  }
+  auto schemaFuture = std::async(assets.valid() && !itemSchema
+    ? (std::launch::async | std::launch::deferred) : std::launch::deferred,
+    [tfRoot = assets.tfDirectory, need = assets.valid() && !itemSchema]() {
+      std::unique_ptr<tf2::native::ItemSchema> out;
+      if (need) {
+        std::string err;
+        out = tf2::native::ItemSchema::load(tfRoot / L"scripts/items/items_game.txt", err);
+      }
+      return out;
+    });
+  demoNetworkSummary = {};
+  demoNetworkSummary.analysisOnlyMode = false;
+  demoNetworkSummary.networkProtocol = demoHeader.networkProtocol;
+  if (request.wearableCaptureEnabled) demoNetworkSummary.wearableSlotCapture = &wearableSlotCapture;
+  demoNetworkSummary.cameraTrackLimits.enabled = true;
+  if (request.tickPhasePure) demoNetworkSummary.travelledTrackLimits.enabled = true;
+  tf2::native::setEntityDormantEnabled(demoNetworkSummary, true);
+  if (request.entityInterp) {
+    demoNetworkSummary.entityTransformLimits.enabled = true;
+    demoNetworkSummary.entityTransformLimits.interactiveClasses = request.entityInterpInteractive;
+    if (request.entityInterpInteractive) demoNetworkSummary.entityTransformLimits.minTickStride = 4;
+  }
+  demoNetworkSummary.entityHistoryLimits.archiveOnDisk = request.archiveEntityStatesOnDisk;
+  demoNetworkSummary.entityHistoryLimits.retainArchivedDeltas = request.retainArchivedEntityDeltas;
+  demoNetworkSummary.entityHistoryLimits.maxEvents = demoIndex.packetCount >= 35000u ? 98304u : 49152u;
+  if (demoIndex.packetCount >= 35000u) demoNetworkSummary.entityHistoryLimits.checkpointStride = 1024u;
+  demoNetworkSummary.captureProjectileModels = request.captureProjectileModels;
+  demoNetworkSummary.projectileTrackLimits.enabled = request.captureProjectileModels;
+  if (request.captureProjectileModels) demoNetworkSummary.projectileTrackLimits.maxSamples = 2000000u;
+  demoNetworkSummary.capturePlayerVisibility = request.capturePlayerVisibility;
+  demoNetworkSummary.captureRenderTrack = request.retainArchivedEntityDeltas;
+  demoNetworkSummary.capturePlayerStance = true;
+  demoNetworkSummary.captureViewModelSequences = request.captureViewModelSequences;
+  const std::uint32_t playbackProfile = (request.archiveEntityStatesOnDisk ? 1u : 0u)
+    | (request.retainArchivedEntityDeltas ? 2u : 0u) | (request.captureProjectileModels ? 4u : 0u)
+    | (request.capturePlayerVisibility ? 8u : 0u) | (request.captureViewModelSequences ? 16u : 0u)
+    | (request.entityInterp ? 32u : 0u) | (request.entityInterpInteractive ? 64u : 0u)
+    | (request.wearableCaptureEnabled ? 128u : 0u) | (request.tickPhasePure ? 256u : 0u);
+  const auto cacheDir = kDemoDiskCacheEnabled ? demoCacheDirectory() : std::filesystem::path{};
+  const auto pbPath = (!cacheDir.empty() && !session.demoSha256.empty())
+    ? (cacheDir / (session.demoSha256 + "." + std::to_string(playbackProfile) + ".playback"))
+    : std::filesystem::path{};
+  bool playbackCacheHit = false;
+  if (!pbPath.empty()) {
+    const double t0 = traceNowMs();
+    try { playbackCacheHit = loadDemoPlaybackCache(pbPath, playbackProfile, demoNetworkSummary, wearableSlotCapture); }
+    catch (const std::bad_alloc&) { playbackCacheHit = false; }
+    traceFmt("playback-cache: upgrade %s loadMs=%.1f", playbackCacheHit ? "hit" : "miss", traceNowMs() - t0);
+  }
+  if (!playbackCacheHit) {
+    std::function<bool(unsigned)> scanProgress;
+    if (request.importProgress) {
+      if (!request.importProgress(5)) return DemoSessionStatus::DemoOpenFailed;
+      scanProgress = [&request](unsigned p) { return request.importProgress(5 + p * 85 / 100); };
+    }
+    const bool ok = tf2::native::scanKnownDemoMessages(request.demoPath, demoIndex, demoNetworkSummary, scanProgress);
+    if (!ok) return DemoSessionStatus::DemoOpenFailed;
+    if (request.archiveEntityStatesOnDisk) (void)tf2::native::spillLiveEntityCheckpoints(demoNetworkSummary);
+    if (!pbPath.empty()) {
+      const double tSave = traceNowMs();
+      const bool saved = saveDemoPlaybackCache(pbPath, playbackProfile, demoNetworkSummary, wearableSlotCapture);
+      traceFmt("playback-cache: upgrade saved=%d writeMs=%.1f", saved ? 1 : 0, traceNowMs() - tSave);
+    }
+  }
+  if (request.importProgress) (void)request.importProgress(95);
+  if (request.entityInterp) {
+    session.interpIndex = tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
+    session.interpLimits.enabled = true;
+    session.interpLimits.trace = request.entityInterpTrace;
+    session.interpLimits.playerSpeedLimit = 3600.0;
+  }
+  if (auto loadedSchema = schemaFuture.get()) {
+    itemSchema = std::move(loadedSchema);
+    itemSchemaStatus = "ready";
+  }
+  tf2::native::buildAssetReferenceList(demoNetworkSummary, demoNetworkSummary.assetReferences);
+  for (const auto& reference : demoNetworkSummary.assetReferences) {
+    const auto candidate = tf2::native::ModelLoader::resolveAssetReference(assets, reference, itemSchema.get());
+    if (candidate.resolution == tf2::native::ModelAssetResolution::FoundLoose) ++session.modelLooseHits;
+    else if (candidate.resolution == tf2::native::ModelAssetResolution::FoundVpk) ++session.modelVpkHits;
+    else if (candidate.resolution == tf2::native::ModelAssetResolution::Unknown) ++session.modelUnknownPaths;
+    if (reference.hasItemDefIndex) {
+      if (itemSchema && itemSchema->find(static_cast<int>(reference.itemDefIndex))) ++session.itemSchemaHits;
+      else ++session.itemSchemaMisses;
+    }
+  }
+  SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+  session.playbackReady = true;
+  traceFmt("perf: playbackUpgrade totalMs=%.1f cacheHit=%d", traceNowMs() - upgradeStartMs, playbackCacheHit ? 1 : 0);
   return DemoSessionStatus::Ok;
 }
 

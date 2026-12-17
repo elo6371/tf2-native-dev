@@ -374,11 +374,33 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
 
   // ---- Index per-tick playerSamples by (entity, tick) for AuditContextGuard & detectors.
   std::map<std::int32_t, std::vector<const DemoMotionTickSample*>> samplesByEntity;
-  std::map<std::int32_t, std::vector<const DemoMotionTickSample*>> samplesByTick;
+  std::vector<const DemoMotionTickSample*> flatByTick;
+  flatByTick.reserve(census.playerSamples.size());
   for (const auto& s : census.playerSamples) {
     samplesByEntity[s.entity].push_back(&s);
-    samplesByTick[s.tick].push_back(&s);
+    flatByTick.push_back(&s);
   }
+  if (!std::is_sorted(flatByTick.begin(), flatByTick.end(),
+      [](const DemoMotionTickSample* a, const DemoMotionTickSample* b) { return a->tick < b->tick; })) {
+    std::stable_sort(flatByTick.begin(), flatByTick.end(),
+        [](const DemoMotionTickSample* a, const DemoMotionTickSample* b) { return a->tick < b->tick; });
+  }
+  struct TickSlice { std::int32_t tick; std::uint32_t begin; std::uint32_t end; };
+  std::vector<TickSlice> tickSlices;
+  tickSlices.reserve(flatByTick.size() / 8u + 16u);
+  for (std::uint32_t idx = 0; idx < static_cast<std::uint32_t>(flatByTick.size()); ) {
+    const std::int32_t t = flatByTick[idx]->tick;
+    std::uint32_t end = idx + 1u;
+    while (end < static_cast<std::uint32_t>(flatByTick.size()) && flatByTick[end]->tick == t) ++end;
+    tickSlices.push_back({t, idx, end});
+    idx = end;
+  }
+  const auto findTickSlice = [&](std::int32_t tick) -> const TickSlice* {
+    const auto it = std::lower_bound(tickSlices.begin(), tickSlices.end(), tick,
+        [](const TickSlice& sl, std::int32_t t) { return sl.tick < t; });
+    if (it == tickSlices.end() || it->tick != tick) return nullptr;
+    return &(*it);
+  };
   const auto findSampleAt = [&](std::int32_t entity, std::int32_t tick,
       const DemoMotionTickSample*& prevOut) -> const DemoMotionTickSample* {
     prevOut = nullptr;
@@ -660,9 +682,9 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
       // Check if s1 points near an alive enemy hitbox
       std::int32_t targetEnemy = -1;
       double bestErr = 999.0;
-      const auto tickIt = samplesByTick.find(s1->tick);
-      if (tickIt != samplesByTick.end()) {
-        for (const auto* other : tickIt->second) {
+      if (const TickSlice* tickSl = findTickSlice(s1->tick)) {
+        for (std::uint32_t si = tickSl->begin; si < tickSl->end; ++si) {
+          const auto* other = flatByTick[si];
           if (other->entity == entity || other->life != 0) continue;
           if (s1->team != 0 && other->team == s1->team) continue;
           const double err = angleBetweenViewAndTarget(s1->pitch, s1->yaw,
@@ -758,23 +780,42 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
           flushAimLock();
           continue;
         }
-        const auto tickIt = samplesByTick.find(cur->tick);
-        const auto prevTickIt = samplesByTick.find(prev->tick);
-        if (tickIt == samplesByTick.end() || prevTickIt == samplesByTick.end()) {
+        const TickSlice* tickSl = findTickSlice(cur->tick);
+        const TickSlice* prevTickSl = findTickSlice(prev->tick);
+        if (!tickSl || !prevTickSl) {
           flushAimLock();
           continue;
         }
         std::int32_t bestEnemy = -1;
         double bestErr = thresholds.aimLockMaxErrorDeg;
         double bestTgtAngVel = 0.0;
-        for (const auto* other : tickIt->second) {
+        const double kD2R = 3.14159265358979323846 / 180.0;
+        const double pr = cur->pitch * kD2R;
+        const double yr = cur->yaw * kD2R;
+        const double cp = std::cos(pr);
+        const double vx = cp * std::cos(yr);
+        const double vy = cp * std::sin(yr);
+        const double vz = -std::sin(pr);
+        const double cosGate = std::cos((bestErr + 0.25) * kD2R);
+        const double cosGateSq = cosGate * cosGate;
+        const double eyeX = cur->x, eyeY = cur->y, eyeZ = cur->z + 64.0;
+        for (std::uint32_t si = tickSl->begin; si < tickSl->end; ++si) {
+          const auto* other = flatByTick[si];
           if (other->entity == entity || other->life != 0) continue;
           if (cur->team != 0 && other->team == cur->team) continue;
+          const double dx = other->x - eyeX;
+          const double dy = other->y - eyeY;
+          const double dz = (other->z + 56.0) - eyeZ;
+          const double dot = dx * vx + dy * vy + dz * vz;
+          if (dot <= 0.0) continue;
+          const double distSq = dx * dx + dy * dy + dz * dz;
+          if (dot * dot < cosGateSq * distSq) continue;
           const double err = angleBetweenViewAndTarget(cur->pitch, cur->yaw,
-              cur->x, cur->y, cur->z + 64.0, other->x, other->y, other->z + 56.0);
+              eyeX, eyeY, eyeZ, other->x, other->y, other->z + 56.0);
           if (err >= bestErr) continue;
           // Find enemy at prev tick to measure tangential angular velocity
-          for (const auto* prevOther : prevTickIt->second) {
+          for (std::uint32_t pi = prevTickSl->begin; pi < prevTickSl->end; ++pi) {
+            const auto* prevOther = flatByTick[pi];
             if (prevOther->entity != other->entity) continue;
             double p0 = 0.0, y0 = 0.0, p1 = 0.0, y1 = 0.0;
             directionToAngles(prevOther->x - prev->x, prevOther->y - prev->y,
@@ -913,10 +954,11 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
             playerViewSweep += std::sqrt(dp * dp + dy * dy);
             prevWalk = sk;
           }
-          const auto tIt = samplesByTick.find(sk->tick);
-          if (tIt == samplesByTick.end()) continue;
+          const TickSlice* tSl = findTickSlice(sk->tick);
+          if (!tSl) continue;
           bool inBox = false;
-          for (const auto* other : tIt->second) {
+          for (std::uint32_t si = tSl->begin; si < tSl->end; ++si) {
+            const auto* other = flatByTick[si];
             if (other->entity == entity || other->life != 0) continue;
             if (sk->team != 0 && other->team == sk->team) continue;
             const double err = angleBetweenViewAndTarget(sk->pitch, sk->yaw,
@@ -1044,10 +1086,11 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
           occTarget = -1;
           continue;
         }
-        const auto tIt = samplesByTick.find(cur->tick);
-        if (tIt == samplesByTick.end()) continue;
+        const TickSlice* tSl = findTickSlice(cur->tick);
+        if (!tSl) continue;
         bool matchedOccluded = false;
-        for (const auto* other : tIt->second) {
+        for (std::uint32_t si = tSl->begin; si < tSl->end; ++si) {
+          const auto* other = flatByTick[si];
           if (other->entity == entity || other->life != 0) continue;
           if (cur->team != 0 && other->team == cur->team) continue;
           const double err = angleBetweenViewAndTarget(cur->pitch, cur->yaw,

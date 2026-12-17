@@ -282,6 +282,7 @@ void resetSummaryForScan(DemoNetworkSummary& summary) {
   const TravelledTrackLimits travelledTrackLimits = summary.travelledTrackLimits;
   const bool entityDormantEnabled = summary.entityDormantEnabled;
   const bool entityDormantSuppressed = summary.entityDormantSuppressed;
+  const bool analysisOnlyMode = summary.analysisOnlyMode;
   DemoTickAuditCapture* const tickAuditCapture = summary.tickAuditCapture;
   WearableSlotCapture* const wearableSlotCapture = summary.wearableSlotCapture;
   summary = {};
@@ -298,6 +299,7 @@ void resetSummaryForScan(DemoNetworkSummary& summary) {
   summary.travelledTrackLimits = travelledTrackLimits;
   summary.entityDormantEnabled = entityDormantEnabled;
   summary.entityDormantSuppressed = entityDormantSuppressed;
+  summary.analysisOnlyMode = analysisOnlyMode;
   summary.tickAuditCapture = tickAuditCapture;
   summary.wearableSlotCapture = wearableSlotCapture;
   summary.networkProtocol = networkProtocol;

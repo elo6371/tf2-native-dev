@@ -338,6 +338,7 @@ struct DemoSession {
   std::size_t& itemSchemaHits;
   std::size_t& itemSchemaMisses;
   std::shared_ptr<ProgressiveDemoLoader> progressiveLoader;
+  bool playbackReady = true;
 };
 
 struct DemoSessionRequest {
@@ -369,6 +370,7 @@ struct DemoSessionRequest {
   bool capturePlayerVisibility = false;
   bool captureViewModelSequences = false;
   bool progressiveLoad = false;
+  bool analysisOnly = false;
   std::function<bool(unsigned)> importProgress;
   std::function<bool()> finishMotionAnalysis;
   std::function<void(const tf2::native::AssetRoot&, const std::string&)> prepareMap;
@@ -376,6 +378,7 @@ struct DemoSessionRequest {
 
 enum class DemoSessionStatus { Ok, DemoOpenFailed };
 DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest& request);
+DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const DemoSessionRequest& request);
 
 // ----------------------------------------------------- installer lifecycle
 // T37 (moved out of main.cpp:72-151): four modes, not "a playback run with a

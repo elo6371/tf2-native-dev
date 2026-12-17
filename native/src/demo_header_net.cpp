@@ -453,6 +453,10 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
           break;
       }
     }
+    if (name == "m_hOwnerEntity" || name == "m_hOwner" || name == "m_iItemDefinitionIndex"
+        || name == "m_hLauncher" || name == "m_hOriginalLauncher" || name == "m_hThrower") {
+      mask |= kPropWatchAnalysisAux;
+    }
     if (idx <= static_cast<std::size_t>(std::numeric_limits<std::int16_t>::max())) {
       const auto i16 = static_cast<std::int16_t>(idx);
       if (mask & kPropWatchPlayerStance) table.stancePropIndices.push_back(i16);
@@ -898,10 +902,53 @@ bool readSendPropValueDepth(MessageBits& bits, const SendPropSchema& prop, Entit
   }
   return false;
 }
+bool skipSendPropValueDepth(MessageBits& bits, const SendPropSchema& prop, std::uint32_t depth) {
+  constexpr std::uint32_t kMaxValueDepth = 64;
+  if (depth > kMaxValueDepth) return false;
+  const std::uint16_t flags = prop.flags;
+  float discard = 0.0f;
+  switch (prop.type) {
+    case SendPropType::Int: {
+      if ((flags & 32u) != 0) { std::uint32_t raw = 0; return bits.readVarInt(raw); }
+      const std::uint32_t width = prop.bitCount == 0 ? 32u : prop.bitCount;
+      return bits.skip(width);
+    }
+    case SendPropType::Float:
+      return readSendPropFloat(bits, prop, discard);
+    case SendPropType::Vector:
+      if ((flags & 128u) != 0) return readCoordValue(bits, false, false, false, discard) && readCoordValue(bits, false, false, false, discard) && readCoordValue(bits, false, false, false, discard);
+      if ((flags & 32u) != 0) return readNormalFloatValue(bits, discard) && readNormalFloatValue(bits, discard) && bits.skip(1);
+      return depth < kMaxValueDepth && readSendPropFloat(bits, prop, discard) && readSendPropFloat(bits, prop, discard) && readSendPropFloat(bits, prop, discard);
+    case SendPropType::VectorXY:
+      return depth < kMaxValueDepth && readSendPropFloat(bits, prop, discard) && readSendPropFloat(bits, prop, discard);
+    case SendPropType::String: {
+      std::uint32_t length = 0;
+      if (!bits.read(9, length) || length > 512u) return false;
+      return bits.skip(length * 8u);
+    }
+    case SendPropType::Array: {
+      std::uint32_t count = 0, countBits = 1;
+      while (countBits < 31u && (1u << countBits) <= std::max<std::uint32_t>(1u, prop.elementCount)) ++countBits;
+      if (!bits.read(countBits, count) || count > prop.elementCount) return false;
+      SendPropSchema child;
+      child.type = prop.arrayElementType; child.flags = prop.arrayElementFlags;
+      child.bitCount = prop.arrayElementBitCount; child.lowValue = prop.arrayElementLowValue;
+      child.highValue = prop.arrayElementHighValue; child.hasFloatRange = prop.arrayElementHasFloatRange;
+      for (std::uint32_t i = 0; i < count; ++i) { if (!skipSendPropValueDepth(bits, child, depth + 1)) return false; }
+      return true;
+    }
+    case SendPropType::DataTable: return false;
+  }
+  return false;
+}
 } // namespace
 
 bool readSendPropValue(MessageBits& bits, const SendPropSchema& prop, EntityPropertyValue& value) {
   return readSendPropValueDepth(bits, prop, value, 0);
+}
+
+bool skipSendPropValue(MessageBits& bits, const SendPropSchema& prop) {
+  return skipSendPropValueDepth(bits, prop, 0);
 }
 
 bool readSetConVar(MessageBits& bits, DemoNetworkSummary& summary) {

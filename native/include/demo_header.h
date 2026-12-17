@@ -77,6 +77,7 @@ enum PropWatchFlag : std::uint32_t {
   kPropWatchAuditCore = 1u << 9,
   kPropWatchAuditExtra = 1u << 10,
   kPropWatchWeaponFire = 1u << 11,
+  kPropWatchAnalysisAux = 1u << 12,
 };
 
 enum class SendPropType : std::uint8_t { Int = 0, Float = 1, Vector = 2, VectorXY = 3, String = 4, Array = 5, DataTable = 6 };
@@ -1428,6 +1429,7 @@ struct DemoNetworkSummary {
   std::size_t playerStanceRows = 0;
   std::int32_t playerStanceLimitTick = -1;
   bool captureViewModelSequences = false;
+  bool analysisOnlyMode = false;
   std::map<std::uint16_t, std::vector<ViewModelSequenceSample>> viewModelSequences;
   std::size_t viewModelSequenceRows = 0;
   std::int32_t viewModelSequenceLimitTick = -1;

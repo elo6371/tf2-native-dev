@@ -171,6 +171,7 @@ const SendTableSchema* tableForClass(const DemoNetworkSummary& summary, std::uin
 void ensureSendTableWatchMasks(const SendTableSchema& table);
 std::uint32_t effectiveServerClassCount(const DemoNetworkSummary& summary);
 bool readSendPropValue(MessageBits& bits, const SendPropSchema& prop, EntityPropertyValue& value);
+bool skipSendPropValue(MessageBits& bits, const SendPropSchema& prop);
 bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, EntityState& state, DemoNetworkSummary* summary = nullptr, std::int32_t packetTick = -1,
     std::int32_t entityIndex = -1, const char* stage = "entity",
     std::vector<EntityPropChange>* changes = nullptr,

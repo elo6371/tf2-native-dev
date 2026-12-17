@@ -426,6 +426,33 @@ bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, Enti
     }
     const auto propIdx = static_cast<std::size_t>(lastProp);
     const auto& prop = table->flattenedProps[propIdx];
+    if (summary != nullptr && summary->analysisOnlyMode && (stage == nullptr || stage[0] != 't')) {
+      constexpr std::uint32_t kAnalysisKeepMask = kPropWatchAuditCore | kPropWatchTeamClass | kPropWatchWeaponFire | kPropWatchAnalysisAux;
+      if ((prop.watchMask & kAnalysisKeepMask) == 0u) {
+        bool skippedOk = false;
+        constexpr std::uint16_t kVarFloatFlags = 2u | 32u | 8192u | 16384u | 32768u;
+        if (prop.type == SendPropType::Int && (prop.flags & 32u) == 0u) {
+          skippedOk = bits.skip(prop.bitCount == 0 ? 32u : prop.bitCount);
+        } else if (prop.type == SendPropType::Float && (prop.flags & kVarFloatFlags) == 0u) {
+          const std::uint32_t w = ((prop.flags & 4u) != 0u || prop.bitCount == 0) ? 32u : prop.bitCount;
+          skippedOk = bits.skip(w);
+        } else if (prop.type == SendPropType::Vector && (prop.flags & (kVarFloatFlags | 128u)) == 0u) {
+          const std::uint32_t w = ((prop.flags & 4u) != 0u || prop.bitCount == 0) ? 32u : prop.bitCount;
+          skippedOk = bits.skip(w * 3u);
+        } else if (prop.type == SendPropType::VectorXY && (prop.flags & kVarFloatFlags) == 0u) {
+          const std::uint32_t w = ((prop.flags & 4u) != 0u || prop.bitCount == 0) ? 32u : prop.bitCount;
+          skippedOk = bits.skip(w * 2u);
+        } else {
+          skippedOk = skipSendPropValue(bits, prop);
+        }
+        if (!skippedOk) {
+          ++summary->entityPropValueFailures;
+          if (slotCache) slotCache->table = nullptr;
+          return false;
+        }
+        continue;
+      }
+    }
     EntityPropertyValue value;
     if (!readSendPropValue(bits, prop, value)) {
       if (summary) {
@@ -2052,31 +2079,43 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       // entity -- 1.4M times for koth_bagel_rc13. The previous form made two
       // full copies of that map per update.
       auto& liveState = summary.entityStates[static_cast<std::size_t>(lastEntity)];
-      EntityState candidate;
-      std::swap(candidate, liveState);
-      std::vector<EntityPropChange> changes;
-      if (!summary.entityPropChangePool.empty()) {
-        changes = std::move(summary.entityPropChangePool.back());
-        summary.entityPropChangePool.pop_back();
-        changes.clear();
-      }
       std::uint32_t eventWatchMask = 0u;
       auto* slotCache = ensureSlotPropCache(&summary, lastEntity);
-      if (!readEntityPropUpdates(bits, table, candidate, &summary, packetTick, lastEntity, "preserve",
-            &changes, &eventWatchMask, slotCache)) {
-        std::swap(candidate, liveState);  // failure: restore the original state
-        invalidateSlotPropCache(summary, lastEntity);
-        ++summary.packetEntityDecodeFailures; entityUpdatesComplete = false; break;
+      if (summary.analysisOnlyMode) {
+        if (!readEntityPropUpdates(bits, table, liveState, &summary, packetTick, lastEntity, "preserve",
+              nullptr, &eventWatchMask, slotCache)) {
+          invalidateSlotPropCache(summary, lastEntity);
+          ++summary.packetEntityDecodeFailures; entityUpdatesComplete = false; break;
+        }
+        if ((eventWatchMask & kPropWatchTeamClass) != 0u && lastEntity >= 0 && lastEntity < 2048) {
+          recordPlayerTeamClassSample(summary, packetTick, static_cast<std::uint16_t>(lastEntity),
+              static_cast<std::int32_t>(classId), table);
+        }
+      } else {
+        EntityState candidate;
+        std::swap(candidate, liveState);
+        std::vector<EntityPropChange> changes;
+        if (!summary.entityPropChangePool.empty()) {
+          changes = std::move(summary.entityPropChangePool.back());
+          summary.entityPropChangePool.pop_back();
+          changes.clear();
+        }
+        if (!readEntityPropUpdates(bits, table, candidate, &summary, packetTick, lastEntity, "preserve",
+              &changes, &eventWatchMask, slotCache)) {
+          std::swap(candidate, liveState);  // failure: restore the original state
+          invalidateSlotPropCache(summary, lastEntity);
+          ++summary.packetEntityDecodeFailures; entityUpdatesComplete = false; break;
+        }
+        std::swap(candidate, liveState);
+        markCowSlotDirty(summary, lastEntity);
+        if ((eventWatchMask & kPropWatchTeamClass) != 0u && lastEntity >= 0 && lastEntity < 2048) {
+          recordPlayerTeamClassSample(summary, packetTick, static_cast<std::uint16_t>(lastEntity),
+              static_cast<std::int32_t>(classId), table);
+        }
+        historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(lastEntity),
+                                 summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)], false,
+                                 false, {}, std::move(changes), false, eventWatchMask});
       }
-      std::swap(candidate, liveState);
-      markCowSlotDirty(summary, lastEntity);
-      if ((eventWatchMask & kPropWatchTeamClass) != 0u && lastEntity >= 0 && lastEntity < 2048) {
-        recordPlayerTeamClassSample(summary, packetTick, static_cast<std::uint16_t>(lastEntity),
-            static_cast<std::int32_t>(classId), table);
-      }
-      historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(lastEntity),
-                               summary.entityClassByIndex[static_cast<std::size_t>(lastEntity)], false,
-                               false, {}, std::move(changes), false, eventWatchMask});
       // CA-01: dormancy bookkeeping is off unless the scan opted in (see
       // DemoNetworkSummary::entityDormantEnabled); disabled keeps 054fb628.
       if (summary.entityDormantEnabled) {
@@ -2386,7 +2425,12 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
       syncActiveSlotMasks(summary, static_cast<std::uint16_t>(lastEntity), static_cast<std::int32_t>(classId));
       recordPlayerTeamClassSample(summary, packetTick, static_cast<std::uint16_t>(lastEntity),
           static_cast<std::int32_t>(classId), table);
-      if (summary.entityHistoryLimits.archiveOnDisk) {
+      if (summary.analysisOnlyMode) {
+        if (updateBaseline != 0 && lastEntity >= 0 && lastEntity < 2048) {
+          auto sharedEnter = std::make_shared<const EntityState>(summary.entityStates[static_cast<std::size_t>(lastEntity)]);
+          baselineEnterStates.emplace_back(static_cast<std::uint16_t>(lastEntity), std::move(sharedEnter));
+        }
+      } else if (summary.entityHistoryLimits.archiveOnDisk) {
         if (summary.entityCowDirty.size() < 2048u) {
           summary.entityCowStates.resize(2048u);
           summary.entityCowDirty.assign(2048u, 1u);
@@ -2452,7 +2496,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
           recordEntityPvsLeave(summary, packetTick, static_cast<std::int32_t>(removedEntity));
         }
         if (summary.activeEntityCount > 0) --summary.activeEntityCount;
-        if (removedEntity < 2048) historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(removedEntity), -1, true, false, {}, {}});
+        if (!summary.analysisOnlyMode && removedEntity < 2048) historyEvents.push_back({packetTick, 0, static_cast<std::uint16_t>(removedEntity), -1, true, false, {}, {}});
       }
     }
   }
@@ -2512,6 +2556,7 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
     ++summary.entityBaselineSlotCopies;
     summary.entityBaselineEnterWrites += baselineEnterStates.size();
   }
+  if (summary.analysisOnlyMode) return true;
   const auto tPost = profEnt ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   captureProjectileModels(summary, packetTick, historyEvents, isDelta == 0);
   capturePlayerVisibility(summary, packetTick, historyEvents, isDelta == 0);

@@ -787,8 +787,8 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   const float controlsWidth = innerWidth >= 530.0f * scale ? 228.0f * scale : 0.0f;
   const float outlineWidth = innerWidth >= 360.0f * scale ? 76.0f * scale : 0.0f;
   const float damageWidth = innerWidth >= 440.0f * scale ? 100.0f * scale : 0.0f;
-  const float viewControlsWidth = innerWidth >= 860.0f * scale ? 296.0f * scale
-    : innerWidth >= 720.0f * scale ? 208.0f * scale : 0.0f;
+  const float viewControlsWidth = innerWidth >= 760.0f * scale ? 304.0f * scale
+    : innerWidth >= 680.0f * scale ? 208.0f * scale : 0.0f;
   const float textAreaWidth = (std::max)(0.0f,
     innerWidth - buttonWidth - buttonGap - controlsWidth - outlineWidth - damageWidth
       - viewControlsWidth - launcherWidth - buttonGap);
@@ -798,8 +798,8 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
     layout.mapButton = {left, textY, 76.0f * scale, textHeight};
     layout.splitButton = {left + 80.0f * scale, textY, 68.0f * scale, textHeight};
     const bool statsInBar = viewControlsWidth > 208.0f * scale;
-    if (statsInBar) layout.matchStatsButton = {left + 152.0f * scale, textY, 84.0f * scale, textHeight};
-    layout.workspaceSettingsButton = {left + (statsInBar ? 240.0f : 152.0f) * scale,
+    if (statsInBar) layout.matchStatsButton = {left + 152.0f * scale, textY, 92.0f * scale, textHeight};
+    layout.workspaceSettingsButton = {left + (statsInBar ? 248.0f : 152.0f) * scale,
       textY, 52.0f * scale, textHeight};
   }
   const float titleWidth = (std::min)(textAreaWidth, 176.0f * scale);
@@ -3061,9 +3061,10 @@ struct D2dShellRuntime::Impl {
     }
     drawPlayerPanel(layout, model);
     if (callbacks.matchStats && callbacks.matchStats(callbacks.user)) {
-      fill(layout.matchStatsButton, matchStatsWindow ? UiPalette::Highlight : UiPalette::Line);
-      text(FontSlot::Small, uiText(UiTextId::MatchStats), layout.matchStatsButton, UiPalette::Text,
-        DWRITE_TEXT_ALIGNMENT_CENTER);
+      fill(layout.matchStatsButton, matchStatsWindow ? UiPalette::Accent : UiPalette::Panel);
+      stroke(layout.matchStatsButton, UiPalette::Accent, 1.5f, false);
+      text(FontSlot::Small, uiText(UiTextId::MatchStats), layout.matchStatsButton,
+        matchStatsWindow ? UiPalette::StatsWhite : UiPalette::Accent, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     if (layout.anomalyPanel.valid()) {
       const float scale = layout.scale;

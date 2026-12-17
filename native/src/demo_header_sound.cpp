@@ -57,6 +57,7 @@ bool readSounds(MessageBits& bits, DemoNetworkSummary& summary, std::int32_t pac
     if (soundCount == 0) return false;
   }
   if (payloadBits > bits.remaining()) return false;
+  if (summary.analysisOnlyMode) return bits.skip(payloadBits);
   RawSoundMessage raw;
   raw.tick = packetTick;
   raw.reliable = reliable != 0;
