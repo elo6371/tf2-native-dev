@@ -1,5 +1,10 @@
 ## v0.1.8 双窗格独立弹出小窗、3P 切枪/装弹衔接修复与架构拆分（2026-12-16 全部完成）
 
+- [x] **架构模块化推进（第七批：第一人称模型/武器网格与材质特效上传 + 3P 手势序列解析拆离 `wWinMain`）**
+  - 扩展 `native/src/main_viewmodel.h` / `native/src/main_viewmodel.cpp`，迁出 `ViewModelMaterialReadings`、`ViewModelWeaponBodyCache`、`WeaponSwitchRuntime`、`ViewModelMeshLoaderConfig`、`ensureViewModelMesh`（含法线/自发光遮罩/Lightwarp LUT 解码上传）与 `ensureViewModelWeaponMesh`；
+  - 扩展 `native/include/player_action_resolve.h`，迁出 `resolvePlayerGestureClip` 模板函数，替代 `wWinMain` 内 198 行 `gestureClipFor` 内联 lambda；
+  - `native/src/main.cpp` 从 **25,406 行降至 24,873 行（首次跌破 25,000 行，单次净减 533 行；七批累计从 28,718 行净减 3,845 行）**；`/W4 /WX` 零警告通过，`d2d_shell_probe` `PASS (checks=887)`，`gate-lint.sh` `PASS (findings=0)`，真机 GUI 冒烟 `WS_MB=138.5` 并已同步桌面包。
+
 - [x] **架构模块化推进（第六批：POV/旁观视角眼位解析、PVS 过滤与中继落位拆离 `main.cpp`）**
   - 新增 `native/include/camera_eye_resolve.h`（787 行，封装 `EyeOffsetReading`、`readEyeOffsetZ`、`kCameraEyeBackfillMaxTicks`、`CameraEyeRow`、`lookupCameraEyeRow`、`PovEye`、`applyCameraPovEye`、`resolvePovEye`、`filterGameplayFxOutOfPvs`、`readFollowEyeOffset`、`RelayEye`、`resolveRelayEye`、`relayTargetHasPose`、`SpectatorViewContext` 与 `placeSpectatorView`），通过显式参数与上下文结构解除对 `main.cpp` 全局状态的直接耦合；
   - `native/src/main.cpp` 从 **26,069 行降至 25,406 行（单次净减 663 行；六批累计从 28,718 行净减 3,312 行）**；`/W4 /WX` 零警告通过，`d2d_shell_probe` `PASS (checks=887)`，`gate-lint.sh` `PASS (findings=0)`，真机 GUI 冒烟 `WS_MB=100.1` 并已同步桌面包。

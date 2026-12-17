@@ -12731,398 +12731,55 @@ bool outlineVertexExtent = false;
   // would report the model the pass was *told* to draw on a run where it drew the
   // recording's. A pointer rather than a copy, because the tables own the slot
   // vectors and the two requests outlive every frame.
-  struct ViewModelMaterialReadings {
-    const tf2::native::ViewModelMaterialTable* table = nullptr;
-    const tf2::native::ViewModelRequest* request = nullptr;
-    std::string decodeFailure;
-    std::size_t decodedSlots = 0;
-    bool flatColorForced = false;
-    std::int32_t slotOverride = -1;
-    std::int32_t missingSlotInjected = -1;
-    bool materialPassRan = false;
-  } viewModelMaterialReadings;
-
-  // T2 (2026-10-14): the three advanced-material readings, for the slot the
-  // picture actually uses. Kept as its own value rather than folded into the
-  // struct above so the existing trace line's fields keep their meaning and the
-  // new line is a strict superset -- a gate needle that matched the old line
-  // still matches it.
+  using tf2::native::main_internal::ViewModelMaterialReadings;
+  using tf2::native::main_internal::ViewModelWeaponBodyCache;
+  using tf2::native::main_internal::WeaponSwitchRuntime;
+  ViewModelMaterialReadings viewModelMaterialReadings;
   tf2::native::Renderer::ViewModelMaterialEffects viewModelEffectsReadings;
   std::int32_t viewModelEffectsSlot = -1;
   bool viewModelEffectsMaterialParsed = false;
-  // LT-3: what the material said about its lightwarp, on its own line for the
-  // reason the T2 readings above are on their own line -- these three answers
-  // (which key, which file, did it load) are the whole story of whether the
-  // warp could arm for this weapon, and folding them into a line that already
-  // carries ten other fields would push them past traceFmt's 512-byte buffer.
   std::string viewModelLightwarpVmtValue;
   std::string viewModelLightwarpVtfPath;
   std::string viewModelLightwarpState = "Absent";
-
-  // The ranges the pass draws, from every valid LOD0 VTX descriptor. Each run
-  // keeps its own material slot so multi-mesh arms do not collapse to mesh 0.
-  //
-  // `--viewmodel-flat-color` empties the key on purpose: it is the control the
-  // pixel claim is measured against, and it is the same state a slot that failed
-  // to resolve reaches, so the control and the fallback cannot diverge.
   std::uint32_t viewModelMeshBufferBody = 0u;
+  const auto makeViewModelLoaderCfg = [&]() {
+    tf2::native::main_internal::ViewModelMeshLoaderConfig cfg;
+    cfg.flatColor = viewModelFlatColor;
+    cfg.interactivePlayback = interactivePlayback;
+    cfg.materialSlotOverride = viewModelMaterialSlotOverride;
+    cfg.materialMissingSlot = viewModelMaterialMissingSlot;
+    cfg.selfillumForce = viewModelSelfillumForce;
+    cfg.phongGiven = viewModelPhongGiven;
+    cfg.phongRequested = viewModelPhongRequested;
+    cfg.bumpGiven = viewModelBumpGiven;
+    cfg.bumpRequested = viewModelBumpRequested;
+    cfg.selfillumGiven = viewModelSelfillumGiven;
+    cfg.selfillumRequested = viewModelSelfillumRequested;
+    cfg.lightingPresetCleanMatte = tf2::native::main_internal::g_cliLightingPresetGiven && tf2::native::main_internal::g_cliLightingPresetCleanMatte;
+    cfg.weaponFlatColor = viewModelWeaponFlatColor;
+    cfg.weaponMaterialSlotOverride = viewModelWeaponMaterialSlotOverride;
+    return cfg;
+  };
   const auto ensureViewModelMesh = [&](const std::string& path,
       tf2::native::ViewModelRequest& request, std::uint32_t body = 0u) {
-    if (!path.empty() && viewModelMeshBufferPath == path && viewModelMeshBufferBody == body) return true;
-    // resolver's own verdict would land -- the status, the cleared pixel flag,
-    // and the cleared texture path -- or the fallback would be reached by a
-    // different route than a genuine failure takes, and the two would stop being
-    // evidence for each other.
-    std::int32_t missingSlotApplied = -1;
-    if (viewModelMaterialMissingSlot >= 0
-        && static_cast<std::size_t>(viewModelMaterialMissingSlot) < request.materials.slots.size()) {
-      auto& injected = request.materials.slots[static_cast<std::size_t>(viewModelMaterialMissingSlot)];
-      injected.status = tf2::native::ViewModelMaterialStatus::MissingMaterial;
-      injected.reason = "injected by --viewmodel-material-missing-slot";
-      injected.pixelsDecoded = false;
-      injected.vtfPath.clear();
-      injected.baseTexture.clear();
-      injected.alpha = false;
-      injected.translucent = false;
-      injected.alphaTest = false;
-      injected.bump = false;
-      injected.phong = false;
-      injected.selfIllum = false;
-      missingSlotApplied = viewModelMaterialMissingSlot;
-    }
-    // The material pass first: the ranges are derived from what the decoder
-    // produced, so running it after the upload would build ranges against a table
-    // whose `pixelsDecoded` flags are all still false and bind nothing.
-    const auto summary = uploadViewModelMaterials(renderer, request.materials, viewModelFlatColor, interactivePlayback);
-    if (g_perfScene.active) {
-      g_perfScene.vmBaseDecodeMs += summary.decodeMs;
-      g_perfScene.vmTexUploadMs += summary.uploadMs;
-    }
-    const std::int32_t uploadSlot = viewModelFlatColor ? -1 : -2;
-    tf2::native::applyViewModelMaterialResult(request);
-    viewModelMaterialReadings.table = &request.materials;
-    viewModelMaterialReadings.request = &request;
-    viewModelMaterialReadings.decodeFailure = summary.firstFailure;
-    viewModelMaterialReadings.decodedSlots = summary.decoded;
-    viewModelMaterialReadings.flatColorForced = viewModelFlatColor;
-    viewModelMaterialReadings.slotOverride = viewModelMaterialSlotOverride;
-    viewModelMaterialReadings.missingSlotInjected = missingSlotApplied;
-    viewModelMaterialReadings.materialPassRan = true;
-    traceFmt("gpu: viewmodel materials path=%s slots=%zu resolved=%zu decoded=%zu decodeFailed=%zu uploadSlot=%d uploads=%zu cache=%zu drawnSlot=%d source=%s meshTable=%d meshStride=%zu meshStrideExercised=%d meshCount=%zu descriptorsValidated=%zu strideSource=%s reason=%s",
-      request.path.empty() ? "-" : request.path.c_str(),
-      request.materials.materialSlots(), request.materials.materialResolved(),
-      summary.decoded, summary.decodeFailed, uploadSlot, summary.uploaded,
-      renderer.viewModelMaterialCacheSize(), request.materials.drawnSlot,
-      request.materials.drawnSlotSource.empty() ? "-" : request.materials.drawnSlotSource.c_str(),
-      request.materials.meshTableAvailable ? 1 : 0, request.materials.meshStride,
-      request.materials.meshStrideExercised ? 1 : 0, request.materials.meshCount,
-      request.materials.descriptorsValidated,
-      request.materials.modelStrideSource.empty() ? "-" : request.materials.modelStrideSource.c_str(),
-      summary.firstFailure.empty()
-        ? (request.materials.drawnSlotReason.empty() ? "-" : request.materials.drawnSlotReason.c_str())
-        : summary.firstFailure.c_str());
-    const auto ranges = viewModelDrawRangesFor(request, viewModelFlatColor,
-      viewModelMaterialSlotOverride, body);
-    // Read for the slot the picture actually uses, re-parsed from the VMT the
-    // slot resolved. The readers are pure and shared with the probe, so a
-    // reading about this material and a fixture's reading about the same text
-    // cannot disagree.
-    //
-    // The three switches force an effect off for the pixel claim: `phong-off`
-    // and `phong-on` differ in exactly one input, which is what makes the frame
-    // difference attributable to Phong rather than to the material changing.
-    {
-      tf2::native::Renderer::ViewModelMaterialEffects effects;
-      effects.shaderReady = true;
-      const std::int32_t effectSlot = ranges.empty() ? -1 : ranges.front().slot;
-      const bool effectSlotValid = effectSlot >= 0
-        && static_cast<std::size_t>(effectSlot) < request.materials.slots.size()
-        && request.materials.slots[static_cast<std::size_t>(effectSlot)].pixelsDecoded;
-      tf2::native::VmtMaterial effectMaterial;
-      bool effectMaterialParsed = false;
-      if (effectSlotValid) {
-        const auto& slot = request.materials.slots[static_cast<std::size_t>(effectSlot)];
-        const auto read = tf2::native::readViewModelResource(assets, slot.vmtPath);
-        if (!read.bytes.empty()) {
-          effectMaterialParsed = tf2::native::VmtParser::parse(
-            std::string(read.bytes.begin(), read.bytes.end()), effectMaterial);
-        }
-      }
-      if (effectMaterialParsed) {
-        effects.phong = tf2::native::readViewModelPhong(effectMaterial);
-        effects.bump = tf2::native::readViewModelBump(effectMaterial);
-        effects.selfillum = tf2::native::readViewModelSelfillum(effectMaterial);
-      }
-      // The selfillum force, before the switches so an explicit `off` still
-      // wins: a run that asked for selfillum off must not be forced back on.
-      if (viewModelSelfillumForce && effectSlotValid) {
-        effects.selfillum.declared = true;
-        effects.selfillum.parsed = true;
-        effects.selfillum.maskFromAlpha = true;
-        effects.selfillum.tint[0] = 0.35f;
-        effects.selfillum.tint[1] = 0.45f;
-        effects.selfillum.tint[2] = 0.95f;
-        effects.selfillum.reason += "; forced on by --viewmodel-selfillum-force"
-          " (the albedo alpha masks)";
-      }
-      // The switches, applied after the readers so the reading still says what
-      // the material asked for and the forced-off state is visibly the caller's
-      // doing rather than a material that declares nothing.
-      if (viewModelPhongGiven && !viewModelPhongRequested) {
-        effects.phong.parsed = false;
-        effects.phong.reason += "; forced off by --viewmodel-phong off";
-      }
-      if (viewModelBumpGiven && !viewModelBumpRequested) {
-        effects.bump.parsed = false;
-        effects.bump.reason += "; forced off by --viewmodel-bump off";
-      }
-      if (tf2::native::main_internal::g_cliLightingPresetGiven
-          && tf2::native::main_internal::g_cliLightingPresetCleanMatte) {
-        // LT-1: the ViewModel's Phong lobe is the third of the four channels this
-        // tree actually draws, and `--viewmodel-phong` is its only reader. Forced
-        // off here rather than through that switch so the reason string names the
-        // preset: a gate reading effects-reason can tell which one asked.
-        effects.phong.parsed = false;
-        effects.phong.reason += "; forced off by --lighting-preset clean-matte";
-      }
-      if (viewModelSelfillumGiven && !viewModelSelfillumRequested) {
-        effects.selfillum.parsed = false;
-        effects.selfillum.reason += "; forced off by --viewmodel-selfillum off";
-      }
-      // The normal map, decoded and uploaded through its own slot. `$bumpmap`
-      // and `$normalmap` both name a VTF and both go here; the albedo cache is
-      // keyed by the slot's own path, so this cannot overwrite it.
-      if (effects.bump.parsed && !effects.bump.boundPath.empty() && !viewModelFlatColor) {
-        const double bumpDecStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
-        const std::string bumpVtfPath =
-          tf2::native::VmtParser::resourcePath(effects.bump.boundPath, ".vtf");
-        const auto bumpRead = tf2::native::readViewModelResource(assets, bumpVtfPath);
-        tf2::native::VtfTexture bumpTexture;
-        std::vector<std::uint8_t> bumpRgba;
-        const bool bumpDecoded = !bumpRead.bytes.empty() && bumpTexture.parse(bumpRead.bytes)
-          && !(bumpRgba = bumpTexture.decodeRgba(bumpRead.bytes)).empty();
-        if (g_perfScene.active) {
-          g_perfScene.vmBumpDecodeMs += tf2::native::main_internal::traceNowMs() - bumpDecStartMs;
-        }
-        if (bumpDecoded) {
-          const double bumpUpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
-          renderer.uploadViewModelBumpTexture(bumpRgba,
-            bumpTexture.header().width, bumpTexture.header().height);
-          if (g_perfScene.active) {
-            g_perfScene.vmTexUploadMs += tf2::native::main_internal::traceNowMs() - bumpUpStartMs;
-          }
-          effects.bump.uploaded = true;
-        } else {
-          // A named normal map that did not resolve is a fallback, not a
-          // failure: the pass draws plain lighting and the reading names it.
-          effects.bump.fallback = true;
-          effects.bump.reason += "; the normal map did not decode";
-        }
-      }
-      // The selfillum mask. A material with `$selfillum 1` and no mask uses the
-      // albedo's alpha, which is Source's own default and is reported as such
-      // rather than as a missing file.
-      if (effects.selfillum.parsed && effects.selfillum.maskDeclared && !viewModelFlatColor) {
-        const double maskDecStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
-        const std::string maskVtfPath =
-          tf2::native::VmtParser::resourcePath(effects.selfillum.maskPath, ".vtf");
-        const auto maskRead = tf2::native::readViewModelResource(assets, maskVtfPath);
-        tf2::native::VtfTexture maskTexture;
-        std::vector<std::uint8_t> maskRgba;
-        const bool maskDecoded = !maskRead.bytes.empty() && maskTexture.parse(maskRead.bytes)
-          && !(maskRgba = maskTexture.decodeRgba(maskRead.bytes)).empty();
-        if (g_perfScene.active) {
-          g_perfScene.vmBumpDecodeMs += tf2::native::main_internal::traceNowMs() - maskDecStartMs;
-        }
-        if (maskDecoded) {
-          const double maskUpStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
-          renderer.uploadViewModelSelfillumMask(maskRgba,
-            maskTexture.header().width, maskTexture.header().height);
-          if (g_perfScene.active) {
-            g_perfScene.vmTexUploadMs += tf2::native::main_internal::traceNowMs() - maskUpStartMs;
-          }
-          effects.selfillum.uploaded = true;
-        } else {
-          effects.selfillum.maskDeclared = false;
-          effects.selfillum.maskFromAlpha = true;
-          effects.selfillum.reason += "; the mask did not decode so the albedo alpha masks";
-        }
-      }
-      renderer.setViewModelMaterialEffects(effects);
-      viewModelEffectsReadings = effects;
-      viewModelEffectsSlot = effectSlot;
-      viewModelEffectsMaterialParsed = effectMaterialParsed;
-      // LT-3: the diffuse-warp LUT, read from the same material the effects
-      // above came from. Three outcomes, all reported rather than inferred
-      // later: no parsed material or no $lightwarptexture in it (the
-      // engine's default LUT -- the switch stays unarmed), a key whose VTF
-      // does not decode (Unavailable, also unarmed: z=1 with nothing resident
-      // would sample an unset register), or a resident LUT (Parsed, the only
-      // state in which the arm can be 1). A missing LUT is not an error -- a
-      // weapon without a lightwarp is a legal weapon.
-      if (!effectMaterialParsed || effectMaterial.lightwarpTexture.empty()) {
-        viewModelLightwarpVmtValue = effectMaterialParsed ? effectMaterial.lightwarpTexture : std::string();
-        viewModelLightwarpVtfPath = "default";
-        viewModelLightwarpState = "Absent";
-        renderer.setModelLightwarpSource("default", "Absent");
-      } else {
-        viewModelLightwarpVmtValue = effectMaterial.lightwarpTexture;
-        const std::string lutVtfPath =
-          tf2::native::VmtParser::resourcePath(effectMaterial.lightwarpTexture, ".vtf");
-        const auto lutRead = tf2::native::readViewModelResource(assets, lutVtfPath);
-        tf2::native::VtfTexture lutTexture;
-        std::vector<std::uint8_t> lutRgba;
-        if (!lutRead.bytes.empty() && lutTexture.parse(lutRead.bytes)
-            && !(lutRgba = lutTexture.decodeRgba(lutRead.bytes)).empty()
-            && renderer.uploadModelLightwarpLut(lutRgba,
-                 lutTexture.header().width, lutTexture.header().height)) {
-          viewModelLightwarpVtfPath = lutVtfPath;
-          viewModelLightwarpState = "Parsed";
-          renderer.setModelLightwarpSource(lutVtfPath, "Parsed");
-        } else {
-          viewModelLightwarpVtfPath = lutVtfPath;
-          viewModelLightwarpState = "Unavailable";
-          renderer.setModelLightwarpSource(lutVtfPath, "Unavailable");
-        }
-      }
-    }
-    const bool uploaded = renderer.uploadViewModelMesh(request.mesh.vertices, ranges);
-    viewModelMeshBufferPath = uploaded ? path : std::string();
-    viewModelMeshBufferBody = uploaded ? body : 0u;
-    // first range bind a texture"; on a model with three ranges that is silent
-    // about the other two, and the whole point of T13 is that the arms model has
-    // more than one. The three lists are comma-separated in range order so a
-    // reader can see WHICH range lost its material, not only that one did.
-    std::string rangeSlots;
-    std::string rangeVertices;
-    std::string rangeTextured;
-    for (std::size_t index = 0; index < ranges.size(); ++index) {
-      if (index != 0) {
-        rangeSlots += ",";
-        rangeVertices += ",";
-        rangeTextured += ",";
-      }
-      rangeSlots += std::to_string(ranges[index].slot);
-      rangeVertices += std::to_string(ranges[index].vertexCount);
-      rangeTextured += ranges[index].materialKey.empty() ? "0" : "1";
-    }
-    traceFmt("gpu: viewmodel ranges path=%s ranges=%zu firstRange=(slot %d, %u vertices, textured=%d translucent=%d alphatest=%d) uploaded=%d rangeSlots=%s rangeVertices=%s rangeTextured=%s",
-      request.path.empty() ? "-" : request.path.c_str(), ranges.size(),
-      ranges.empty() ? -1 : ranges.front().slot,
-      ranges.empty() ? 0u : ranges.front().vertexCount,
-      (!ranges.empty() && !ranges.front().materialKey.empty()) ? 1 : 0,
-      (!ranges.empty() && ranges.front().translucent) ? 1 : 0,
-      (!ranges.empty() && ranges.front().alphaTest) ? 1 : 0,
-      uploaded ? 1 : 0,
-      rangeSlots.empty() ? "-" : rangeSlots.c_str(),
-      rangeVertices.empty() ? "-" : rangeVertices.c_str(),
-      rangeTextured.empty() ? "-" : rangeTextured.c_str());
-    return uploaded;
-  };
-  // The weapon body's own slot, built once per distinct path for the same reason
-  // the companion is: the path comes from a demo entity, so it cannot be built at
-  // startup, and re-parsing the MDL per frame is what the plan forbids.
-  //
-  // `requestedPath` is assigned the NULL result too -- a recording whose weapon
-  // entity stops naming a model has to drop the last body instead of keeping it
-  // alive as a stale reading.
-  struct ViewModelWeaponBodyCache {
-    std::string requestedPath;
-    bool loading = false;
-    tf2::native::ViewModelRequest request;
-    tf2::native::ViewModelDrawState baseState;
-    // P0 (2026-12-05): the entity the body was named by, which is the entity that
-    // carries the grenade launcher's two tube counters. Kept here rather than
-    // re-derived at the merge site because the merge runs at a different point in
-    // the same frame and re-running the lookup there would either repeat it or
-    // silently disagree with the body that was built.
-    //
-    // -1 when no body was built, including the switched-off and refused cases: a
-    // stale index would read the PREVIOUS weapon's counters and carve that drum's
-    // angle onto this one's bone.
-    int lastWeaponEntity = -1;
-    // The body's range table, built once per distinct path with the material
-    // table that was decoded on the same pass. It lives here rather than in the
-    // renderer because it is a property of the model the entity named, and a
-    // second weapon has its own slots.
-    std::vector<tf2::native::ViewModelDrawRange> ranges;
+    return tf2::native::main_internal::ensureViewModelMesh(
+      renderer, assets, path, request, body, makeViewModelLoaderCfg(),
+      viewModelMeshBufferPath, viewModelMeshBufferBody, viewModelMaterialReadings,
+      {viewModelEffectsReadings, viewModelEffectsSlot, viewModelEffectsMaterialParsed,
+       viewModelLightwarpVmtValue, viewModelLightwarpVtfPath, viewModelLightwarpState},
+      {g_perfScene.active, &g_perfScene.vmBaseDecodeMs, &g_perfScene.vmBumpDecodeMs, &g_perfScene.vmTexUploadMs});
   };
   ViewModelWeaponBodyCache viewModelWeaponBody;
   std::string viewModelWeaponMeshBufferPath;
-  // Returns whether the body's mesh is in its slot; `uploaded` reports whether
-  // THIS call is the one that put it there, so the reading can count uploads
-  // rather than frames -- a per-frame upload is the defect the plan's "no
-  // per-frame model or texture reload" line names, and a counter that
-  // incremented on every no-op call would hide it.
   const auto ensureViewModelWeaponMesh = [&](const std::string& path,
       tf2::native::ViewModelRequest& request,
       const std::vector<tf2::native::ModelDrawVertex>& vertices, bool& uploaded) {
-    uploaded = false;
-    if (!path.empty() && viewModelWeaponMeshBufferPath == path) return true;
-    // Every slot the body's ranges can name, not just `drawnSlot`.
-    //   `c_pro_rifle.mdl` draws two LOD-0 descriptors -- the rifle on slot 0 and
-    //   its scope on slot 1 -- and the old code decoded only the descriptor the
-    //   mesh table pointed at, so the scope's own albedo was never uploaded and
-    //   the whole body was painted with the rifle's. The arms' pass has decoded
-    //   every slot since T2.5; this is the body reaching the same rule.
-    const auto summary = uploadViewModelMaterials(renderer, request.materials, viewModelWeaponFlatColor, interactivePlayback);
-    if (g_perfScene.active) {
-      g_perfScene.vmBaseDecodeMs += summary.decodeMs;
-      g_perfScene.vmTexUploadMs += summary.uploadMs;
-    }
-    tf2::native::applyViewModelMaterialResult(request);
-    viewModelWeaponStats.lastRuntimeFailure = summary.firstFailure;
-    viewModelWeaponBody.ranges = viewModelDrawRangesFor(request, viewModelWeaponFlatColor,
-      viewModelWeaponMaterialSlotOverride);
-    // The reason behind the first range that will draw flat colour. Read off the
-    // source range table, because a flat range's draw range carries no slot: the
-    // builder leaves `slot` unset when it could not resolve one, and reading the
-    // reason off the built range would then always answer "no slot" -- including
-    // for the forced flat control, which is not a failure at all.
-    viewModelWeaponStats.lastUnboundReason.clear();
-    if (!viewModelWeaponFlatColor) {
-      for (const auto& source : request.mesh.ranges) {
-        // The slot the range WILL bind, not the one its descriptor names: under
-        // the override a range whose natural slot resolves can still be bound to
-        // a slot that does not, and the reason has to describe the draw.
-        const auto slot = viewModelWeaponMaterialSlotOverride >= 0
-          ? viewModelWeaponMaterialSlotOverride : source.materialSlot;
-        const bool textured = slot >= 0
-          && static_cast<std::size_t>(slot) < request.materials.slots.size()
-          && request.materials.slots[static_cast<std::size_t>(slot)].pixelsDecoded
-          && !request.materials.slots[static_cast<std::size_t>(slot)].vtfPath.empty();
-        if (textured) continue;
-        if (slot >= 0 && static_cast<std::size_t>(slot) < request.materials.slots.size()) {
-          const auto& material = request.materials.slots[static_cast<std::size_t>(slot)];
-          viewModelWeaponStats.lastUnboundReason = "slot " + std::to_string(slot) + ": "
-            + (material.reason.empty() ? std::string("no reason recorded") : material.reason);
-        } else {
-          viewModelWeaponStats.lastUnboundReason =
-            "the range names no material slot the model declares";
-        }
-        break;
-      }
-    }
-    uploaded = renderer.uploadViewModelWeaponMesh(vertices, viewModelWeaponBody.ranges);
-    viewModelWeaponMeshBufferPath = uploaded ? path : std::string();
-    return uploaded;
-  };
-  // A13: the first-person weapon-switch state machine. It is owned here, beside
-  // the two viewmodel caches, because its identity is the ViewModel entity's
-  // m_hWeapon and the arms model path -- both re-derived from the same snapshot
-  // those caches read. The animation cache keeps the previous binding valid
-  // while another model loads during a weapon switch.
-  struct WeaponSwitchRuntime {
-    tf2::native::WeaponSwitchState state;
-    const tf2::native::AnimationBinding* lastBinding = nullptr;
-    std::string lastArmsPath;
-    std::int32_t lastObservedModelIndex = -1;
-    std::string lastObservedModelPath;
-    std::uint32_t lastViewEntity = 0;
-    bool hasLastViewEntity = false;
-    tf2::native::WeaponSwitchPhase lastPhase = tf2::native::WeaponSwitchPhase::None;
-    std::int32_t lastLoggedTick = -1;
-    std::size_t traceLines = 0;
+    return tf2::native::main_internal::ensureViewModelWeaponMesh(
+      renderer, path, request, vertices, makeViewModelLoaderCfg(),
+      viewModelWeaponBody, viewModelWeaponMeshBufferPath,
+      viewModelWeaponStats.lastRuntimeFailure, viewModelWeaponStats.lastUnboundReason,
+      {g_perfScene.active, &g_perfScene.vmBaseDecodeMs, &g_perfScene.vmBumpDecodeMs, &g_perfScene.vmTexUploadMs},
+      uploaded);
   };
   WeaponSwitchRuntime weaponSwitch;
   if (viewModelRequested) {
@@ -20361,201 +20018,11 @@ bool outlineVertexExtent = false;
                     }
                     const auto gestureClipFor = [&](tf2::native::GestureActivity activity,
                         tf2::native::GestureStance stance, std::int32_t eventData = 0) {
-                      tf2::native::GestureClipInfo info;
-                      // §19.1: stance first, exactly like the source state
-                      // machine. When this model has no clip for the stage in the
-                      // crouch family the standing pick stays, which is what every
-                      // pre-T119 run did, so a table without crouch variants is
-                      // unchanged rather than gesture-less.
-                      const bool stanceCrouched = stance == tf2::native::GestureStance::Crouch;
-                      std::int32_t sequence = -1;
-                      if (activity == tf2::native::GestureActivity::AttackPrimary) {
-                        if (gestureMeleeWeapon) {
-                          sequence = stanceCrouched && choice.attackMeleeCrouched >= 0
-                            ? choice.attackMeleeCrouched : choice.attackMelee;
-                        }
-                        // §19.2 (2026-12-08): a zoomed body holding a sniper
-                        // rifle plays the DEPLOYED attack clip, not the plain one
-                        // ([S] tf_playeranimstate.cpp:920-935). The stance is
-                        // already IN that pick -- the deployed chooser dropped the
-                        // other stance's deployed rows rather than scoring them --
-                        // so the crouch/stand ternary below is not applied to it a
-                        // second time; asking for the crouched clip again would
-                        // hand back the plain crouch clip the deployed pick exists
-                        // to replace. -1 means this model ships no deployed attack
-                        // clip and the plain pick stays: the same fallback the two
-                        // crouched ternaries use, so a table without the family is
-                        // unchanged rather than gesture-less.
-                        if (sequence < 0) {
-                          sequence = gestureContext.deployed()
-                              && choice.attackPrimaryDeployed >= 0
-                            ? choice.attackPrimaryDeployed
-                            : (stanceCrouched && choice.attackPrimaryCrouched >= 0
-                                ? choice.attackPrimaryCrouched : choice.attackPrimary);
-                        }
-                      } else if (activity == tf2::native::GestureActivity::AttackSecondary
-                          && (gestureWeaponClass == "CTFBat_Giftwrap"
-                            || gestureWeaponClass == "CTFBat_Wood")) {
-                        sequence = choice.scoutBallThrow;
-                      } else if (activity == tf2::native::GestureActivity::AttackSecondary
-                          && gestureWeaponClass == "CTFFlameThrower"
-                          && instance.modelPath == "models/player/pyro.mdl") {
-                        const char* abLabel = stance == tf2::native::GestureStance::Swim
-                          ? "SECONDARYAttackSwim_PRIMARY"
-                          : stanceCrouched ? "SECONDARYAttackCrouch_PRIMARY" : "SECONDARYAttackStand_PRIMARY";
-                        const auto& sequences = binding->anims.sequences;
-                        sequence = tf2::native::chooseExactPlayerSequence(sequences.size(),
-                          [&](std::size_t i) -> const std::string& { return sequences[i].label; },
-                          [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
-                          abLabel, nullptr);
-                      } else if (activity == tf2::native::GestureActivity::Reload) {
-                        sequence = stanceCrouched && choice.reloadStartCrouched >= 0
-                          ? choice.reloadStartCrouched : choice.reloadStart;
-                      } else if (activity == tf2::native::GestureActivity::ReloadLoop) {
-                        sequence = stanceCrouched && choice.reloadLoopCrouched >= 0
-                          ? choice.reloadLoopCrouched : choice.reloadLoop;
-                      } else if (activity == tf2::native::GestureActivity::ReloadEnd) {
-                        sequence = stanceCrouched && choice.reloadEndCrouched >= 0
-                          ? choice.reloadEndCrouched : choice.reloadEnd;
-                      } else if (activity == tf2::native::GestureActivity::DoubleJump) {
-                        sequence = choice.doubleJump;
-                      } else if (activity == tf2::native::GestureActivity::AttackPost
-                          && gestureWeaponClass == "CTFCrossbow"
-                          && instance.modelPath == "models/player/medic.mdl") {
-                        const char* label = stance == tf2::native::GestureStance::Swim ? "ReloadSwim_PRIMARY"
-                          : stanceCrouched ? "ReloadCrouch_PRIMARY" : "layer_reload_standing_arms_primary";
-                        const auto& sequences = binding->anims.sequences;
-                        sequence = tf2::native::chooseExactPlayerSequence(sequences.size(),
-                          [&](std::size_t i) -> const std::string& { return sequences[i].label; },
-                          [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
-                          label, nullptr);
-                      } else if (activity == tf2::native::GestureActivity::VoiceCommand) {
-                        const char* gesture = nullptr;
-                        switch (eventData) {
-                          case 1502: gesture = "help"; break;
-                          case 1503: gesture = "go"; break;
-                          case 1504: gesture = "cheer"; break;
-                          case 1505: gesture = "positive"; break;
-                        }
-                        if (gesture) {
-                          const auto& sequences = binding->anims.sequences;
-                          const auto family = weaponPoseFamily.empty() ? "primary" : weaponPoseFamily;
-                          sequence = tf2::native::chooseExactPlayerSequence(sequences.size(),
-                            [&](std::size_t i) -> const std::string& { return sequences[i].label; },
-                            [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
-                            "gesture_" + family + "_" + gesture, nullptr);
-                        }
-                      } else if (poseWeapon.weaponClassName == "CWeaponMedigun"
-                          && (activity == tf2::native::GestureActivity::AttackPre
-                            || activity == tf2::native::GestureActivity::AttackPost)) {
-                        if (stance != tf2::native::GestureStance::Swim) {
-                          sequence = choice.medigunGestures[stanceCrouched ? 1 : 0]
-                            [activity == tf2::native::GestureActivity::AttackPost ? 1 : 0];
-                        }
-                      } else if (activity == tf2::native::GestureActivity::AttackPre) {
-                        if (gestureWeaponClass == "CTFMinigun"
-                            && instance.modelPath == "models/player/heavy.mdl") {
-                          const char* label = stance == tf2::native::GestureStance::Swim
-                            ? "attackSwim_PRIMARY_spoolup"
-                            : stanceCrouched
-                              ? "layer_attackCrouch_PRIMARY_spoolup"
-                              : "layer_attackStand_PRIMARY_spoolup";
-                          const auto& sequences = binding->anims.sequences;
-                          sequence = tf2::native::chooseExactPlayerSequence(sequences.size(),
-                            [&](std::size_t i) -> const std::string& { return sequences[i].label; },
-                            [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
-                            label, nullptr);
-                        } else {
-                          // T122: a needle pick carries no stance, so the family is
-                          // enforced on the label here. A windup of the other body
-                          // family is replaced by this stance's attack clip -- the
-                          // same clip the swing itself plays -- rather than layering
-                          // a standing windup over the ducked base pose.
-                          sequence = choice.attackPre;
-                          if (sequence >= 0
-                              && static_cast<std::size_t>(sequence)
-                                < binding->anims.sequences.size()
-                              && !tf2::native::sequenceLabelStanceMatches(
-                                binding->anims.sequences[
-                                  static_cast<std::size_t>(sequence)].label,
-                                stanceCrouched)) {
-                            sequence = stanceCrouched && choice.attackPrimaryCrouched >= 0
-                              ? choice.attackPrimaryCrouched : choice.attackPrimary;
-                          }
-                        }
-                      } else if (activity == tf2::native::GestureActivity::AttackPost
-                          && gestureWeaponClass == "CTFMinigun"
-                          && instance.modelPath == "models/player/heavy.mdl") {
-                        const char* label = stance == tf2::native::GestureStance::Swim
-                          ? "attackSwim_PRIMARY_spooldown"
-                          : stanceCrouched
-                            ? "layer_attackCrouch_PRIMARY_spooldown"
-                            : "layer_attackStand_PRIMARY_spooldown";
-                        const auto& sequences = binding->anims.sequences;
-                        sequence = tf2::native::chooseExactPlayerSequence(sequences.size(),
-                          [&](std::size_t i) -> const std::string& { return sequences[i].label; },
-                          [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
-                          label, nullptr);
-                      } else if (activity >= tf2::native::GestureActivity::FlinchChest
-                          && activity <= tf2::native::GestureActivity::FlinchRightLeg) {
-                        sequence = choice.flinch;
-                      }
-                      if (stance == tf2::native::GestureStance::Swim) {
-                        using Activity = tf2::native::GestureActivity;
-                        if (activity == Activity::AttackPrimary) {
-                          const auto swimAttack = gestureMeleeWeapon ? choice.swimMelee
-                            : gestureContext.deployed() ? choice.swimAttackDeployed : choice.swimAttack;
-                          if (swimAttack >= 0) sequence = swimAttack;
-                        } else if (activity == Activity::Reload && choice.swimReloadStart >= 0) {
-                          sequence = choice.swimReloadStart;
-                        } else if (activity == Activity::ReloadLoop && choice.swimReloadLoop >= 0) {
-                          sequence = choice.swimReloadLoop;
-                        } else if (activity == Activity::ReloadEnd && choice.swimReloadEnd >= 0) {
-                          sequence = choice.swimReloadEnd;
-                        }
-                      }
-                      if (sequence >= 0
-                          && static_cast<std::size_t>(sequence) < binding->anims.sequences.size()) {
-                        const auto& gestureDesc = binding->anims.sequences[
-                          static_cast<std::size_t>(sequence)];
-                        if (gestureDesc.animDesc >= 0
-                            && static_cast<std::size_t>(gestureDesc.animDesc)
-                              < binding->anims.animations.size()) {
-                          const auto& gestureAnim = binding->anims.animations[
-                            static_cast<std::size_t>(gestureDesc.animDesc)];
-                          if (gestureAnim.fps > 0.0f && gestureAnim.frameCount > 0) {
-                            const double ticks = static_cast<double>(gestureAnim.frameCount)
-                              / gestureAnim.fps * tickRate;
-                            if (ticks > 0.0 && std::isfinite(ticks)) {
-                              info.sequence = sequence;
-                              info.durationTicks = static_cast<std::int32_t>(
-                                std::max(1.0, std::ceil(ticks)));
-                            }
-                          }
-                        }
-                      }
-                      info.flinchRegionAvailable = choice.flinch >= 0;
-                      info.flinchChestSequence = choice.flinch;
-                      if (choice.flinch >= 0
-                          && static_cast<std::size_t>(choice.flinch) < binding->anims.sequences.size()) {
-                        const auto& chestDesc = binding->anims.sequences[
-                          static_cast<std::size_t>(choice.flinch)];
-                        if (chestDesc.animDesc >= 0
-                            && static_cast<std::size_t>(chestDesc.animDesc)
-                              < binding->anims.animations.size()) {
-                          const auto& chestAnim = binding->anims.animations[
-                            static_cast<std::size_t>(chestDesc.animDesc)];
-                          if (chestAnim.fps > 0.0f && chestAnim.frameCount > 0) {
-                            const double ticks = static_cast<double>(chestAnim.frameCount)
-                              / chestAnim.fps * tickRate;
-                            if (ticks > 0.0 && std::isfinite(ticks)) {
-                              info.flinchChestDurationTicks = static_cast<std::int32_t>(
-                                std::max(1.0, std::ceil(ticks)));
-                            }
-                          }
-                        }
-                      }
-                      return info;
+                      return tf2::native::resolvePlayerGestureClip(
+                        choice, *binding, activity, stance, eventData,
+                        gestureMeleeWeapon, gestureContext.deployed(),
+                        gestureWeaponClass, poseWeapon.weaponClassName,
+                        instance.modelPath, weaponPoseFamily, tickRate);
                     };
                     while (runtime.gestureEventCursor
                         < static_cast<std::int32_t>(gestureEvents->second.size())

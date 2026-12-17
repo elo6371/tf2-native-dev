@@ -9,6 +9,9 @@
 
 #include "entity_model.h"
 #include "main_internal.h"
+#include "viewmodel_material.h"
+#include "vmt_material.h"
+#include "vtf_texture.h"
 
 namespace tf2::native::main_internal {
 
@@ -356,6 +359,264 @@ ViewModelMaterialDecodeSummary uploadViewModelMaterials(Renderer& renderer,
       maxExtent, summary.decodedBytes, uploadedBytes, maxUploadedExtent, reused);
   }
   return summary;
+}
+
+
+bool ensureViewModelMesh(Renderer& renderer, const AssetRoot& assets,
+    const std::string& path, ViewModelRequest& request, std::uint32_t body,
+    const ViewModelMeshLoaderConfig& cfg,
+    std::string& meshBufferPath, std::uint32_t& meshBufferBody,
+    ViewModelMaterialReadings& materialReadings,
+    ViewModelEffectsReadingState effectsState,
+    ViewModelMeshPerfAccum perf) {
+  if (!path.empty() && meshBufferPath == path && meshBufferBody == body) return true;
+  std::int32_t missingSlotApplied = -1;
+  if (cfg.materialMissingSlot >= 0
+      && static_cast<std::size_t>(cfg.materialMissingSlot) < request.materials.slots.size()) {
+    auto& injected = request.materials.slots[static_cast<std::size_t>(cfg.materialMissingSlot)];
+    injected.status = ViewModelMaterialStatus::MissingMaterial;
+    injected.reason = "injected by --viewmodel-material-missing-slot";
+    injected.pixelsDecoded = false;
+    injected.vtfPath.clear();
+    injected.baseTexture.clear();
+    injected.alpha = false;
+    injected.translucent = false;
+    injected.alphaTest = false;
+    injected.bump = false;
+    injected.phong = false;
+    injected.selfIllum = false;
+    missingSlotApplied = cfg.materialMissingSlot;
+  }
+  const auto summary = uploadViewModelMaterials(renderer, request.materials, cfg.flatColor, cfg.interactivePlayback);
+  if (perf.active) {
+    if (perf.baseDecodeMs) *perf.baseDecodeMs += summary.decodeMs;
+    if (perf.texUploadMs) *perf.texUploadMs += summary.uploadMs;
+  }
+  const std::int32_t uploadSlot = cfg.flatColor ? -1 : -2;
+  applyViewModelMaterialResult(request);
+  materialReadings.table = &request.materials;
+  materialReadings.request = &request;
+  materialReadings.decodeFailure = summary.firstFailure;
+  materialReadings.decodedSlots = summary.decoded;
+  materialReadings.flatColorForced = cfg.flatColor;
+  materialReadings.slotOverride = cfg.materialSlotOverride;
+  materialReadings.missingSlotInjected = missingSlotApplied;
+  materialReadings.materialPassRan = true;
+  traceFmt("gpu: viewmodel materials path=%s slots=%zu resolved=%zu decoded=%zu decodeFailed=%zu uploadSlot=%d uploads=%zu cache=%zu drawnSlot=%d source=%s meshTable=%d meshStride=%zu meshStrideExercised=%d meshCount=%zu descriptorsValidated=%zu strideSource=%s reason=%s",
+    request.path.empty() ? "-" : request.path.c_str(),
+    request.materials.materialSlots(), request.materials.materialResolved(),
+    summary.decoded, summary.decodeFailed, uploadSlot, summary.uploaded,
+    renderer.viewModelMaterialCacheSize(), request.materials.drawnSlot,
+    request.materials.drawnSlotSource.empty() ? "-" : request.materials.drawnSlotSource.c_str(),
+    request.materials.meshTableAvailable ? 1 : 0, request.materials.meshStride,
+    request.materials.meshStrideExercised ? 1 : 0, request.materials.meshCount,
+    request.materials.descriptorsValidated,
+    request.materials.modelStrideSource.empty() ? "-" : request.materials.modelStrideSource.c_str(),
+    summary.firstFailure.empty()
+      ? (request.materials.drawnSlotReason.empty() ? "-" : request.materials.drawnSlotReason.c_str())
+      : summary.firstFailure.c_str());
+  const auto ranges = viewModelDrawRangesFor(request, cfg.flatColor,
+    cfg.materialSlotOverride, body);
+  {
+    Renderer::ViewModelMaterialEffects effects;
+    effects.shaderReady = true;
+    const std::int32_t effectSlot = ranges.empty() ? -1 : ranges.front().slot;
+    const bool effectSlotValid = effectSlot >= 0
+      && static_cast<std::size_t>(effectSlot) < request.materials.slots.size()
+      && request.materials.slots[static_cast<std::size_t>(effectSlot)].pixelsDecoded;
+    VmtMaterial effectMaterial;
+    bool effectMaterialParsed = false;
+    if (effectSlotValid) {
+      const auto& slot = request.materials.slots[static_cast<std::size_t>(effectSlot)];
+      const auto read = readViewModelResource(assets, slot.vmtPath);
+      if (!read.bytes.empty()) {
+        effectMaterialParsed = VmtParser::parse(
+          std::string(read.bytes.begin(), read.bytes.end()), effectMaterial);
+      }
+    }
+    if (effectMaterialParsed) {
+      effects.phong = readViewModelPhong(effectMaterial);
+      effects.bump = readViewModelBump(effectMaterial);
+      effects.selfillum = readViewModelSelfillum(effectMaterial);
+    }
+    if (cfg.selfillumForce && effectSlotValid) {
+      effects.selfillum.declared = true;
+      effects.selfillum.parsed = true;
+      effects.selfillum.maskFromAlpha = true;
+      effects.selfillum.tint[0] = 0.35f;
+      effects.selfillum.tint[1] = 0.45f;
+      effects.selfillum.tint[2] = 0.95f;
+      effects.selfillum.reason += "; forced on by --viewmodel-selfillum-force"
+        " (the albedo alpha masks)";
+    }
+    if (cfg.phongGiven && !cfg.phongRequested) {
+      effects.phong.parsed = false;
+      effects.phong.reason += "; forced off by --viewmodel-phong off";
+    }
+    if (cfg.bumpGiven && !cfg.bumpRequested) {
+      effects.bump.parsed = false;
+      effects.bump.reason += "; forced off by --viewmodel-bump off";
+    }
+    if (cfg.lightingPresetCleanMatte) {
+      effects.phong.parsed = false;
+      effects.phong.reason += "; forced off by --lighting-preset clean-matte";
+    }
+    if (cfg.selfillumGiven && !cfg.selfillumRequested) {
+      effects.selfillum.parsed = false;
+      effects.selfillum.reason += "; forced off by --viewmodel-selfillum off";
+    }
+    if (effects.bump.parsed && !effects.bump.boundPath.empty() && !cfg.flatColor) {
+      const double bumpDecStartMs = perf.active ? traceNowMs() : 0.0;
+      const std::string bumpVtfPath =
+        VmtParser::resourcePath(effects.bump.boundPath, ".vtf");
+      const auto bumpRead = readViewModelResource(assets, bumpVtfPath);
+      VtfTexture bumpTexture;
+      std::vector<std::uint8_t> bumpRgba;
+      const bool bumpDecoded = !bumpRead.bytes.empty() && bumpTexture.parse(bumpRead.bytes)
+        && !(bumpRgba = bumpTexture.decodeRgba(bumpRead.bytes)).empty();
+      if (perf.active && perf.bumpDecodeMs) {
+        *perf.bumpDecodeMs += traceNowMs() - bumpDecStartMs;
+      }
+      if (bumpDecoded) {
+        const double bumpUpStartMs = perf.active ? traceNowMs() : 0.0;
+        renderer.uploadViewModelBumpTexture(bumpRgba,
+          bumpTexture.header().width, bumpTexture.header().height);
+        if (perf.active && perf.texUploadMs) {
+          *perf.texUploadMs += traceNowMs() - bumpUpStartMs;
+        }
+        effects.bump.uploaded = true;
+      } else {
+        effects.bump.fallback = true;
+        effects.bump.reason += "; the normal map did not decode";
+      }
+    }
+    if (effects.selfillum.parsed && effects.selfillum.maskDeclared && !cfg.flatColor) {
+      const double maskDecStartMs = perf.active ? traceNowMs() : 0.0;
+      const std::string maskVtfPath =
+        VmtParser::resourcePath(effects.selfillum.maskPath, ".vtf");
+      const auto maskRead = readViewModelResource(assets, maskVtfPath);
+      VtfTexture maskTexture;
+      std::vector<std::uint8_t> maskRgba;
+      const bool maskDecoded = !maskRead.bytes.empty() && maskTexture.parse(maskRead.bytes)
+        && !(maskRgba = maskTexture.decodeRgba(maskRead.bytes)).empty();
+      if (perf.active && perf.bumpDecodeMs) {
+        *perf.bumpDecodeMs += traceNowMs() - maskDecStartMs;
+      }
+      if (maskDecoded) {
+        const double maskUpStartMs = perf.active ? traceNowMs() : 0.0;
+        renderer.uploadViewModelSelfillumMask(maskRgba,
+          maskTexture.header().width, maskTexture.header().height);
+        if (perf.active && perf.texUploadMs) {
+          *perf.texUploadMs += traceNowMs() - maskUpStartMs;
+        }
+        effects.selfillum.uploaded = true;
+      } else {
+        effects.selfillum.maskDeclared = false;
+        effects.selfillum.maskFromAlpha = true;
+        effects.selfillum.reason += "; the mask did not decode so the albedo alpha masks";
+      }
+    }
+    renderer.setViewModelMaterialEffects(effects);
+    effectsState.effectsReadings = effects;
+    effectsState.effectsSlot = effectSlot;
+    effectsState.effectsMaterialParsed = effectMaterialParsed;
+    if (!effectMaterialParsed || effectMaterial.lightwarpTexture.empty()) {
+      effectsState.lightwarpVmtValue = effectMaterialParsed ? effectMaterial.lightwarpTexture : std::string();
+      effectsState.lightwarpVtfPath = "default";
+      effectsState.lightwarpState = "Absent";
+      renderer.setModelLightwarpSource("default", "Absent");
+    } else {
+      effectsState.lightwarpVmtValue = effectMaterial.lightwarpTexture;
+      const std::string lutVtfPath =
+        VmtParser::resourcePath(effectMaterial.lightwarpTexture, ".vtf");
+      const auto lutRead = readViewModelResource(assets, lutVtfPath);
+      VtfTexture lutTexture;
+      std::vector<std::uint8_t> lutRgba;
+      if (!lutRead.bytes.empty() && lutTexture.parse(lutRead.bytes)
+          && !(lutRgba = lutTexture.decodeRgba(lutRead.bytes)).empty()
+          && renderer.uploadModelLightwarpLut(lutRgba,
+               lutTexture.header().width, lutTexture.header().height)) {
+        effectsState.lightwarpVtfPath = lutVtfPath;
+        effectsState.lightwarpState = "Parsed";
+        renderer.setModelLightwarpSource(lutVtfPath, "Parsed");
+      } else {
+        effectsState.lightwarpVtfPath = lutVtfPath;
+        effectsState.lightwarpState = "Unavailable";
+        renderer.setModelLightwarpSource(lutVtfPath, "Unavailable");
+      }
+    }
+  }
+  const bool uploaded = renderer.uploadViewModelMesh(request.mesh.vertices, ranges);
+  meshBufferPath = uploaded ? path : std::string();
+  meshBufferBody = uploaded ? body : 0u;
+  std::string rangeSlots;
+  std::string rangeVertices;
+  std::string rangeTextured;
+  for (std::size_t index = 0; index < ranges.size(); ++index) {
+    if (index != 0) {
+      rangeSlots += ",";
+      rangeVertices += ",";
+      rangeTextured += ",";
+    }
+    rangeSlots += std::to_string(ranges[index].slot);
+    rangeVertices += std::to_string(ranges[index].vertexCount);
+    rangeTextured += ranges[index].materialKey.empty() ? "0" : "1";
+  }
+  traceFmt("gpu: viewmodel ranges path=%s ranges=%zu firstRange=(slot %d, %u vertices, textured=%d translucent=%d alphatest=%d) uploaded=%d rangeSlots=%s rangeVertices=%s rangeTextured=%s",
+    request.path.empty() ? "-" : request.path.c_str(), ranges.size(),
+    ranges.empty() ? -1 : ranges.front().slot,
+    ranges.empty() ? 0u : ranges.front().vertexCount,
+    (!ranges.empty() && !ranges.front().materialKey.empty()) ? 1 : 0,
+    (!ranges.empty() && ranges.front().translucent) ? 1 : 0,
+    (!ranges.empty() && ranges.front().alphaTest) ? 1 : 0,
+    uploaded ? 1 : 0,
+    rangeSlots.empty() ? "-" : rangeSlots.c_str(),
+    rangeVertices.empty() ? "-" : rangeVertices.c_str(),
+    rangeTextured.empty() ? "-" : rangeTextured.c_str());
+  return uploaded;
+}
+
+bool ensureViewModelWeaponMesh(Renderer& renderer, const std::string& path,
+    ViewModelRequest& request, const std::vector<ModelDrawVertex>& vertices,
+    const ViewModelMeshLoaderConfig& cfg,
+    ViewModelWeaponBodyCache& weaponBody, std::string& weaponMeshBufferPath,
+    std::string& lastRuntimeFailure, std::string& lastUnboundReason,
+    ViewModelMeshPerfAccum perf, bool& uploaded) {
+  uploaded = false;
+  if (!path.empty() && weaponMeshBufferPath == path) return true;
+  const auto summary = uploadViewModelMaterials(renderer, request.materials, cfg.weaponFlatColor, cfg.interactivePlayback);
+  if (perf.active) {
+    if (perf.baseDecodeMs) *perf.baseDecodeMs += summary.decodeMs;
+    if (perf.texUploadMs) *perf.texUploadMs += summary.uploadMs;
+  }
+  applyViewModelMaterialResult(request);
+  lastRuntimeFailure = summary.firstFailure;
+  weaponBody.ranges = viewModelDrawRangesFor(request, cfg.weaponFlatColor,
+    cfg.weaponMaterialSlotOverride);
+  lastUnboundReason.clear();
+  if (!cfg.weaponFlatColor) {
+    for (const auto& source : request.mesh.ranges) {
+      const auto slot = cfg.weaponMaterialSlotOverride >= 0
+        ? cfg.weaponMaterialSlotOverride : source.materialSlot;
+      const bool textured = slot >= 0
+        && static_cast<std::size_t>(slot) < request.materials.slots.size()
+        && request.materials.slots[static_cast<std::size_t>(slot)].pixelsDecoded
+        && !request.materials.slots[static_cast<std::size_t>(slot)].vtfPath.empty();
+      if (textured) continue;
+      if (slot >= 0 && static_cast<std::size_t>(slot) < request.materials.slots.size()) {
+        const auto& material = request.materials.slots[static_cast<std::size_t>(slot)];
+        lastUnboundReason = "slot " + std::to_string(slot) + ": "
+          + (material.reason.empty() ? std::string("no reason recorded") : material.reason);
+      } else {
+        lastUnboundReason =
+          "the range names no material slot the model declares";
+      }
+      break;
+    }
+  }
+  uploaded = renderer.uploadViewModelWeaponMesh(vertices, weaponBody.ranges);
+  weaponMeshBufferPath = uploaded ? path : std::string();
+  return uploaded;
 }
 
 }  // namespace tf2::native::main_internal

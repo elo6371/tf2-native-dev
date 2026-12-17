@@ -8,7 +8,9 @@
 #include <vector>
 
 #include "native_renderer.h"
+#include "animation_binding.h"
 #include "viewmodel.h"
+#include "viewmodel_switch.h"
 
 namespace tf2::native::main_internal {
 
@@ -83,5 +85,87 @@ class ObservedViewModelCache {
 
 ViewModelMaterialDecodeSummary uploadViewModelMaterials(Renderer& renderer,
     ViewModelMaterialTable& materials, bool flatColor, bool reuseTextures);
+
+
+struct ViewModelMaterialReadings {
+  const ViewModelMaterialTable* table = nullptr;
+  const ViewModelRequest* request = nullptr;
+  std::string decodeFailure;
+  std::size_t decodedSlots = 0;
+  bool flatColorForced = false;
+  std::int32_t slotOverride = -1;
+  std::int32_t missingSlotInjected = -1;
+  bool materialPassRan = false;
+};
+
+struct ViewModelWeaponBodyCache {
+  std::string requestedPath;
+  bool loading = false;
+  ViewModelRequest request;
+  ViewModelDrawState baseState;
+  int lastWeaponEntity = -1;
+  std::vector<ViewModelDrawRange> ranges;
+};
+
+struct WeaponSwitchRuntime {
+  WeaponSwitchState state;
+  const AnimationBinding* lastBinding = nullptr;
+  std::string lastArmsPath;
+  std::int32_t lastObservedModelIndex = -1;
+  std::string lastObservedModelPath;
+  std::uint32_t lastViewEntity = 0;
+  bool hasLastViewEntity = false;
+  WeaponSwitchPhase lastPhase = WeaponSwitchPhase::None;
+  std::int32_t lastLoggedTick = -1;
+  std::size_t traceLines = 0;
+};
+
+struct ViewModelMeshLoaderConfig {
+  bool flatColor = false;
+  bool interactivePlayback = false;
+  std::int32_t materialSlotOverride = -1;
+  std::int32_t materialMissingSlot = -1;
+  bool selfillumForce = false;
+  bool phongGiven = false;
+  bool phongRequested = true;
+  bool bumpGiven = false;
+  bool bumpRequested = true;
+  bool selfillumGiven = false;
+  bool selfillumRequested = true;
+  bool lightingPresetCleanMatte = false;
+  bool weaponFlatColor = false;
+  std::int32_t weaponMaterialSlotOverride = -1;
+};
+
+struct ViewModelMeshPerfAccum {
+  bool active = false;
+  double* baseDecodeMs = nullptr;
+  double* bumpDecodeMs = nullptr;
+  double* texUploadMs = nullptr;
+};
+
+struct ViewModelEffectsReadingState {
+  Renderer::ViewModelMaterialEffects& effectsReadings;
+  std::int32_t& effectsSlot;
+  bool& effectsMaterialParsed;
+  std::string& lightwarpVmtValue;
+  std::string& lightwarpVtfPath;
+  std::string& lightwarpState;
+};
+
+bool ensureViewModelMesh(Renderer& renderer, const AssetRoot& assets,
+    const std::string& path, ViewModelRequest& request, std::uint32_t body,
+    const ViewModelMeshLoaderConfig& cfg,
+    std::string& meshBufferPath, std::uint32_t& meshBufferBody,
+    ViewModelMaterialReadings& materialReadings,
+    ViewModelEffectsReadingState effectsState,
+    ViewModelMeshPerfAccum perf);
+
+bool ensureViewModelWeaponMesh(Renderer& renderer, const std::string& path,
+    ViewModelRequest& request, const std::vector<ModelDrawVertex>& vertices,
+    const ViewModelMeshLoaderConfig& cfg,
+    ViewModelWeaponBodyCache& weaponBody, std::string& weaponMeshBufferPath,
+    std::string& lastRuntimeFailure, std::string& lastUnboundReason,
+    ViewModelMeshPerfAccum perf, bool& uploaded);
 
 }  // namespace tf2::native::main_internal

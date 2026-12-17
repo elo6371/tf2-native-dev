@@ -13,7 +13,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <string>
+#include "animation_binding.h"
+#include "animation_gesture.h"
 #include <string_view>
 
 namespace tf2::native {
@@ -245,6 +250,179 @@ inline FamilyReloadPick pickFamilyReloadSequences(std::size_t sequenceCount,
     "a_" + f + "_swim_reload_end"
   }, nullptr);
   return out;
+}
+
+
+template <typename ChoiceT>
+inline GestureClipInfo resolvePlayerGestureClip(
+    const ChoiceT& choice,
+    const AnimationBinding& binding,
+    GestureActivity activity,
+    GestureStance stance,
+    std::int32_t eventData,
+    bool gestureMeleeWeapon,
+    bool gestureDeployed,
+    const std::string& gestureWeaponClass,
+    const std::string& poseWeaponClassName,
+    const std::string& modelPath,
+    const std::string& weaponPoseFamily,
+    double tickRate) {
+  GestureClipInfo info;
+  const bool stanceCrouched = stance == GestureStance::Crouch;
+  std::int32_t sequence = -1;
+  if (activity == GestureActivity::AttackPrimary) {
+    if (gestureMeleeWeapon) {
+      sequence = stanceCrouched && choice.attackMeleeCrouched >= 0
+        ? choice.attackMeleeCrouched : choice.attackMelee;
+    }
+    if (sequence < 0) {
+      sequence = gestureDeployed && choice.attackPrimaryDeployed >= 0
+        ? choice.attackPrimaryDeployed
+        : (stanceCrouched && choice.attackPrimaryCrouched >= 0
+            ? choice.attackPrimaryCrouched : choice.attackPrimary);
+    }
+  } else if (activity == GestureActivity::AttackSecondary
+      && (gestureWeaponClass == "CTFBat_Giftwrap" || gestureWeaponClass == "CTFBat_Wood")) {
+    sequence = choice.scoutBallThrow;
+  } else if (activity == GestureActivity::AttackSecondary
+      && gestureWeaponClass == "CTFFlameThrower"
+      && modelPath == "models/player/pyro.mdl") {
+    const char* abLabel = stance == GestureStance::Swim
+      ? "SECONDARYAttackSwim_PRIMARY"
+      : stanceCrouched ? "SECONDARYAttackCrouch_PRIMARY" : "SECONDARYAttackStand_PRIMARY";
+    const auto& sequences = binding.anims.sequences;
+    sequence = chooseExactPlayerSequence(sequences.size(),
+      [&](std::size_t i) -> const std::string& { return sequences[i].label; },
+      [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
+      abLabel, nullptr);
+  } else if (activity == GestureActivity::Reload) {
+    sequence = stanceCrouched && choice.reloadStartCrouched >= 0
+      ? choice.reloadStartCrouched : choice.reloadStart;
+  } else if (activity == GestureActivity::ReloadLoop) {
+    sequence = stanceCrouched && choice.reloadLoopCrouched >= 0
+      ? choice.reloadLoopCrouched : choice.reloadLoop;
+  } else if (activity == GestureActivity::ReloadEnd) {
+    sequence = stanceCrouched && choice.reloadEndCrouched >= 0
+      ? choice.reloadEndCrouched : choice.reloadEnd;
+  } else if (activity == GestureActivity::DoubleJump) {
+    sequence = choice.doubleJump;
+  } else if (activity == GestureActivity::AttackPost
+      && gestureWeaponClass == "CTFCrossbow"
+      && modelPath == "models/player/medic.mdl") {
+    const char* label = stance == GestureStance::Swim ? "ReloadSwim_PRIMARY"
+      : stanceCrouched ? "ReloadCrouch_PRIMARY" : "layer_reload_standing_arms_primary";
+    const auto& sequences = binding.anims.sequences;
+    sequence = chooseExactPlayerSequence(sequences.size(),
+      [&](std::size_t i) -> const std::string& { return sequences[i].label; },
+      [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
+      label, nullptr);
+  } else if (activity == GestureActivity::VoiceCommand) {
+    const char* gesture = nullptr;
+    switch (eventData) {
+      case 1502: gesture = "help"; break;
+      case 1503: gesture = "go"; break;
+      case 1504: gesture = "cheer"; break;
+      case 1505: gesture = "positive"; break;
+    }
+    if (gesture) {
+      const auto& sequences = binding.anims.sequences;
+      const auto family = weaponPoseFamily.empty() ? "primary" : weaponPoseFamily;
+      sequence = chooseExactPlayerSequence(sequences.size(),
+        [&](std::size_t i) -> const std::string& { return sequences[i].label; },
+        [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
+        "gesture_" + family + "_" + gesture, nullptr);
+    }
+  } else if (poseWeaponClassName == "CWeaponMedigun"
+      && (activity == GestureActivity::AttackPre
+        || activity == GestureActivity::AttackPost)) {
+    if (stance != GestureStance::Swim) {
+      sequence = choice.medigunGestures[stanceCrouched ? 1 : 0]
+        [activity == GestureActivity::AttackPost ? 1 : 0];
+    }
+  } else if (activity == GestureActivity::AttackPre) {
+    if (gestureWeaponClass == "CTFMinigun"
+        && modelPath == "models/player/heavy.mdl") {
+      const char* label = stance == GestureStance::Swim
+        ? "attackSwim_PRIMARY_spoolup"
+        : stanceCrouched
+          ? "layer_attackCrouch_PRIMARY_spoolup"
+          : "layer_attackStand_PRIMARY_spoolup";
+      const auto& sequences = binding.anims.sequences;
+      sequence = chooseExactPlayerSequence(sequences.size(),
+        [&](std::size_t i) -> const std::string& { return sequences[i].label; },
+        [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
+        label, nullptr);
+    } else {
+      sequence = choice.attackPre;
+      if (sequence >= 0
+          && static_cast<std::size_t>(sequence) < binding.anims.sequences.size()
+          && !sequenceLabelStanceMatches(
+            binding.anims.sequences[static_cast<std::size_t>(sequence)].label,
+            stanceCrouched)) {
+        sequence = stanceCrouched && choice.attackPrimaryCrouched >= 0
+          ? choice.attackPrimaryCrouched : choice.attackPrimary;
+      }
+    }
+  } else if (activity == GestureActivity::AttackPost
+      && gestureWeaponClass == "CTFMinigun"
+      && modelPath == "models/player/heavy.mdl") {
+    const char* label = stance == GestureStance::Swim
+      ? "attackSwim_PRIMARY_spooldown"
+      : stanceCrouched
+        ? "layer_attackCrouch_PRIMARY_spooldown"
+        : "layer_attackStand_PRIMARY_spooldown";
+    const auto& sequences = binding.anims.sequences;
+    sequence = chooseExactPlayerSequence(sequences.size(),
+      [&](std::size_t i) -> const std::string& { return sequences[i].label; },
+      [&](std::size_t i) { return sequences[i].animDesc >= 0 ? 1 : 0; },
+      label, nullptr);
+  } else if (activity >= GestureActivity::FlinchChest
+      && activity <= GestureActivity::FlinchRightLeg) {
+    sequence = choice.flinch;
+  }
+  if (stance == GestureStance::Swim) {
+    if (activity == GestureActivity::AttackPrimary) {
+      const auto swimAttack = gestureMeleeWeapon ? choice.swimMelee
+        : gestureDeployed ? choice.swimAttackDeployed : choice.swimAttack;
+      if (swimAttack >= 0) sequence = swimAttack;
+    } else if (activity == GestureActivity::Reload && choice.swimReloadStart >= 0) {
+      sequence = choice.swimReloadStart;
+    } else if (activity == GestureActivity::ReloadLoop && choice.swimReloadLoop >= 0) {
+      sequence = choice.swimReloadLoop;
+    } else if (activity == GestureActivity::ReloadEnd && choice.swimReloadEnd >= 0) {
+      sequence = choice.swimReloadEnd;
+    }
+  }
+  if (sequence >= 0 && static_cast<std::size_t>(sequence) < binding.anims.sequences.size()) {
+    const auto& gestureDesc = binding.anims.sequences[static_cast<std::size_t>(sequence)];
+    if (gestureDesc.animDesc >= 0
+        && static_cast<std::size_t>(gestureDesc.animDesc) < binding.anims.animations.size()) {
+      const auto& gestureAnim = binding.anims.animations[static_cast<std::size_t>(gestureDesc.animDesc)];
+      if (gestureAnim.fps > 0.0f && gestureAnim.frameCount > 0) {
+        const double ticks = static_cast<double>(gestureAnim.frameCount) / gestureAnim.fps * tickRate;
+        if (ticks > 0.0 && std::isfinite(ticks)) {
+          info.sequence = sequence;
+          info.durationTicks = static_cast<std::int32_t>(std::max(1.0, std::ceil(ticks)));
+        }
+      }
+    }
+  }
+  info.flinchRegionAvailable = choice.flinch >= 0;
+  info.flinchChestSequence = choice.flinch;
+  if (choice.flinch >= 0 && static_cast<std::size_t>(choice.flinch) < binding.anims.sequences.size()) {
+    const auto& chestDesc = binding.anims.sequences[static_cast<std::size_t>(choice.flinch)];
+    if (chestDesc.animDesc >= 0
+        && static_cast<std::size_t>(chestDesc.animDesc) < binding.anims.animations.size()) {
+      const auto& chestAnim = binding.anims.animations[static_cast<std::size_t>(chestDesc.animDesc)];
+      if (chestAnim.fps > 0.0f && chestAnim.frameCount > 0) {
+        const double ticks = static_cast<double>(chestAnim.frameCount) / chestAnim.fps * tickRate;
+        if (ticks > 0.0 && std::isfinite(ticks)) {
+          info.flinchChestDurationTicks = static_cast<std::int32_t>(std::max(1.0, std::ceil(ticks)));
+        }
+      }
+    }
+  }
+  return info;
 }
 
 }  // namespace tf2::native
