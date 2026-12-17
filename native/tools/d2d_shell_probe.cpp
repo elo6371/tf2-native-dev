@@ -2029,6 +2029,38 @@ int main(int argc, char** argv) {
     checkWorkspaceSpeedButtons();
     checkModeGating();
     checkMinimapProjection();
+  {
+    // 4-theme verification (Original, Morning, Night, Christmas) + non-overlap frame check
+    const auto savedTheme = tf2::native::uiTheme();
+    check(savedTheme == tf2::native::UiTheme::Original, "default theme is Original");
+    check(tf2::native::nextUiTheme(tf2::native::UiTheme::Original) == tf2::native::UiTheme::Morning, "next theme Original->Morning");
+    check(tf2::native::nextUiTheme(tf2::native::UiTheme::Morning) == tf2::native::UiTheme::Night, "next theme Morning->Night");
+    check(tf2::native::nextUiTheme(tf2::native::UiTheme::Night) == tf2::native::UiTheme::Christmas, "next theme Night->Christmas");
+    check(tf2::native::nextUiTheme(tf2::native::UiTheme::Christmas) == tf2::native::UiTheme::Original, "next theme Christmas->Original");
+    check(tf2::native::parseUiTheme(L"morning") == tf2::native::UiTheme::Morning, "parseUiTheme morning");
+    check(tf2::native::parseUiTheme(L"night") == tf2::native::UiTheme::Night, "parseUiTheme night");
+    check(tf2::native::parseUiTheme(L"christmas") == tf2::native::UiTheme::Christmas, "parseUiTheme christmas");
+    check(!tf2::native::uiThemeIsDark(tf2::native::UiTheme::Morning), "Morning is light theme");
+    check(tf2::native::uiThemeIsDark(tf2::native::UiTheme::Night), "Night is dark theme");
+    check(tf2::native::uiThemeIsDark(tf2::native::UiTheme::Christmas), "Christmas is dark festive theme");
+    for (int i = 0; i < 4; ++i) {
+      const auto t = static_cast<tf2::native::UiTheme>(i);
+      tf2::native::setUiTheme(t);
+      const auto st = tf2::native::computeStartupLayout(1280u, 800u, 1.0f, 3u);
+      check(st.valid && st.themeButton.valid(), "startup layout valid with themeButton for theme");
+      const auto ws = tf2::native::computeWorkspaceLayout(1280u, 800u, 1.0f);
+      check(ws.valid && ws.themeButton.valid(), "workspace layout valid with themeButton for theme");
+      if (t == tf2::native::UiTheme::Christmas) {
+        // Christmas outer frame rim (10px) must keep topBar, viewport, and title clear of lights & top-left Santa TF2 logo
+        check(ws.topBar.x >= 9.9f && ws.topBar.y >= 9.9f, "Christmas topBar inset from outer fairy-lights rim");
+        check(ws.viewport.x >= 9.9f && ws.viewport.y >= 53.9f, "Christmas viewport clear of outer lights and top-left logo");
+        check(ws.title.x >= 55.0f, "Christmas title clear of top-left cartoon TF2 Santa-hat logo");
+        check(ws.topBar.right() <= 1270.1f, "Christmas topBar right inset from right fairy-lights rim");
+        check(st.brand.x >= 10.0f && st.brand.y >= 10.0f, "Christmas startup brand inset from outer fairy-lights rim");
+      }
+    }
+    tf2::native::setUiTheme(savedTheme);
+  }
     if (g_failures == 0u) {
       std::cout << "SELFTEST=PASS checks=" << g_checks << "\n";
     }

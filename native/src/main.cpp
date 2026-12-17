@@ -130,6 +130,7 @@
 // D2D step 2 (owner 2026-12-03): the startup shell's pure model and its
 // device-bound runtime. The wiring below is the only main.cpp surface it needs.
 #include "ui_d2d.h"
+#include "ui_theme.h"
 
 // T76 (2026-10-29): the T37 installer lifecycle and the TF2_NATIVE_TRACE
 // channel moved out of this file -- src/main_lifecycle.cpp and
@@ -834,6 +835,8 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     }
   }
   tf2::native::setUiEnglish(tf2::native::loadUiEnglish());
+  tf2::native::setUiTheme(tf2::native::loadUiTheme());
+  tf2::native::applyWindowThemeChrome(window, tf2::native::uiTheme());
   auto persistent = tf2::native::loadSettings();
   // AUTOCFG: settings.ini lives beside the executable when that directory is
   // writable, so a portable package keeps its configuration in the software
@@ -963,6 +966,41 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     };
     callbacks.setEnglish = [](void*, bool english) {
       tf2::native::saveUiEnglish(english);
+    };
+    callbacks.getTheme = [](void*) {
+      return tf2::native::uiTheme();
+    };
+    callbacks.setTheme = [](void*, tf2::native::UiTheme theme) {
+      tf2::native::setUiTheme(theme);
+      tf2::native::saveUiTheme(theme);
+      tf2::native::applyWindowThemeChrome(g_productWindow, theme);
+      if (g_popout.window && IsWindow(g_popout.window)) {
+        tf2::native::applyWindowThemeChrome(g_popout.window, theme);
+      }
+    };
+    callbacks.openThemeMenu = [](void*, HWND owner) {
+      HMENU menu = CreatePopupMenu();
+      if (!menu) return;
+      const auto current = tf2::native::uiTheme();
+      const bool en = tf2::native::uiEnglish();
+      for (int i = 0; i < static_cast<int>(tf2::native::UiTheme::Count); ++i) {
+        const auto t = static_cast<tf2::native::UiTheme>(i);
+        UINT flags = MF_STRING | (t == current ? MF_CHECKED : 0u);
+        AppendMenuW(menu, flags, static_cast<UINT_PTR>(100 + i), tf2::native::uiThemeName(t, en));
+      }
+      POINT pt{};
+      GetCursorPos(&pt);
+      const UINT picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, owner, nullptr);
+      DestroyMenu(menu);
+      if (picked >= 100u && picked < 100u + static_cast<UINT>(tf2::native::UiTheme::Count)) {
+        const auto next = static_cast<tf2::native::UiTheme>(picked - 100u);
+        tf2::native::setUiTheme(next);
+        tf2::native::saveUiTheme(next);
+        tf2::native::applyWindowThemeChrome(g_productWindow, next);
+        if (g_popout.window && IsWindow(g_popout.window)) {
+          tf2::native::applyWindowThemeChrome(g_popout.window, next);
+        }
+      }
     };
     g_d2dRuntime.enable(callbacks, window);
   }

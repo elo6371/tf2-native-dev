@@ -1,6 +1,7 @@
 #pragma once
 
 #include "native_renderer.h"
+#include "ui_theme.h"
 
 #include <filesystem>
 
@@ -126,6 +127,8 @@ bool setDemoCacheDirectory(const std::filesystem::path& directory);
 std::filesystem::path settingsPath();
 bool loadUiEnglish();
 bool saveUiEnglish(bool english);
+UiTheme loadUiTheme();
+bool saveUiTheme(UiTheme theme);
 // Read settings from, and write them to, this path for the whole process. For
 // callers that must not touch the user's real settings file: an acceptance run
 // pins its own FOV contract, and a gate whose expected value came out of

@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "native_ui.h"
+#include "ui_theme.h"
 // The workspace draws the timeline strip, the review banner and the player
 // panel. Those composers are pure (no D3D, no window, no renderer) and already
 // shared with the HUD path, so the shell reads them rather than keeping a second
@@ -159,6 +160,7 @@ struct StartupLayout {
   UiRectF background;
   UiRectF brand;
   UiRectF tagline;
+  UiRectF themeButton;
   UiRectF languageButton;
   UiRectF dropZone;
   UiRectF dropText;
@@ -377,6 +379,7 @@ struct WorkspaceLayout {
   UiRectF transportTime;
   UiRectF mapButton;
   UiRectF splitButton;
+  UiRectF themeButton;
   UiRectF workspaceSettingsButton;
   UiRectF launcherButton;
   UiRectF matchStatsButton;
@@ -587,6 +590,7 @@ enum class D2dWorkspaceHitKind {
   BroadcastButton,
   MapButton,
   SplitButton,
+  ThemeButton,
   WorkspaceSettingsButton,
   LauncherButton,
   DamageModeButton,
@@ -611,6 +615,7 @@ D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
 enum class StartupHitKind {
   None = 0,
   OpenButton,
+  ThemeButton,
   LanguageButton,
   DropZone,
   RecentRow,
@@ -630,6 +635,7 @@ struct StartupInteraction {
   int hoverRecent = -1;
   bool hoverOpen = false;
   bool hoverDrop = false;
+  bool hoverTheme = false;
   int pressRecent = -1;
   bool pressOpen = false;
   // D2D step 3: the anomaly panel's own hover/press state. -1 means none.
@@ -705,6 +711,9 @@ struct D2dRuntimeCallbacks {
   void (*activateAnomaly)(void* user, int index) = nullptr;
   bool (*getEnglish)(void* user) = nullptr;
   void (*setEnglish)(void* user, bool english) = nullptr;
+  UiTheme (*getTheme)(void* user) = nullptr;
+  void (*setTheme)(void* user, UiTheme theme) = nullptr;
+  void (*openThemeMenu)(void* user, HWND owner) = nullptr;
   void (*backToPov)(void* user) = nullptr;
 };
 

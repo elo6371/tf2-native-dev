@@ -150,6 +150,25 @@ bool saveUiEnglish(bool english) {
   return true;
 }
 
+UiTheme loadUiTheme() {
+  const auto file = settingsPath();
+  if (file.empty()) return UiTheme::Original;
+  wchar_t themeBuf[32]{};
+  GetPrivateProfileStringW(L"ui", L"theme", L"", themeBuf, 32, file.c_str());
+  return parseUiTheme(themeBuf);
+}
+
+bool saveUiTheme(UiTheme theme) {
+  setUiTheme(theme);
+  const auto file = settingsPath();
+  if (file.empty()) return false;
+  std::error_code error;
+  std::filesystem::create_directories(file.parent_path(), error);
+  if (!WritePrivateProfileStringW(L"ui", L"theme", uiThemeKeyW(theme), file.c_str())) return false;
+  main_internal::traceFmt("ui: theme=%s saved", uiThemeKey(theme));
+  return true;
+}
+
 PersistentSettings loadSettings() {
   PersistentSettings result{};
   // W-1 (2026-11-17): the compiled default when there is no settings file at all

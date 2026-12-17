@@ -10,6 +10,7 @@
 
 #include "ui_strings.h"
 #include "ui_d2d.h"
+#include "ui_christmas_decor.h"
 #include "map_overview.h"
 
 #include <d2d1_1.h>
@@ -167,26 +168,7 @@ std::uint32_t UiColor::rgb() const {
 }
 
 std::uint32_t uiPaletteRgb(UiPalette token) {
-  switch (token) {
-    case UiPalette::Background: return 0x2B2725u;
-    case UiPalette::Panel: return 0x36302Cu;
-    case UiPalette::Highlight: return 0x463E38u;
-    case UiPalette::Text: return 0xEBE2CAu;
-    case UiPalette::Red: return 0xBD3B3Bu;
-    case UiPalette::Blu: return 0x5B7A8Cu;
-    case UiPalette::Accent: return 0xCF6A32u;
-    case UiPalette::Bad: return 0xFF4B3Eu;
-    case UiPalette::Muted: return 0x8F8576u;
-    case UiPalette::Line: return 0x5A5048u;
-    case UiPalette::StatsPaper: return 0x36302Cu;
-    case UiPalette::StatsStripe: return 0x463E38u;
-    case UiPalette::StatsInk: return 0xEBE2CAu;
-    case UiPalette::StatsRule: return 0x5A5048u;
-    case UiPalette::StatsBlu: return 0x537987u;
-    case UiPalette::StatsRed: return 0xA05749u;
-    case UiPalette::StatsWhite: return 0xFFFFFFu;
-    default: return 0x000000u;
-  }
+  return uiThemePaletteRgb(uiTheme(), token);
 }
 
 UiColor uiPaletteColor(UiPalette token) {
@@ -243,22 +225,27 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
   StartupLayout layout;
   if (clientWidth == 0u || clientHeight == 0u) return layout;
   const float baseScale = dpiScale > 0.0f ? dpiScale : 1.0f;
-  const float fitWidth = static_cast<float>(clientWidth) / kStartupDesignWidth;
-  const float fitHeight = static_cast<float>(clientHeight) / kStartupDesignHeight;
+  const bool xmas = uiTheme() == UiTheme::Christmas;
+  const float xmasMargin = xmas ? (11.0f * baseScale) : 0.0f;
+  const float availW = (std::max)(1.0f, static_cast<float>(clientWidth) - 2.0f * xmasMargin);
+  const float availH = (std::max)(1.0f, static_cast<float>(clientHeight) - 2.0f * xmasMargin);
+  const float fitWidth = availW / kStartupDesignWidth;
+  const float fitHeight = availH / kStartupDesignHeight;
   const float scale = (std::min)(baseScale, (std::min)(fitWidth, fitHeight));
   if (!(scale > 0.0f) || !std::isfinite(scale)) return layout;
 
   const float contentWidth = kStartupDesignWidth * scale;
   const float contentHeight = kStartupDesignHeight * scale;
   UiRectF origin;
-  origin.x = (static_cast<float>(clientWidth) - contentWidth) * 0.5f;
-  origin.y = (static_cast<float>(clientHeight) - contentHeight) * 0.5f;
+  origin.x = xmasMargin + (availW - contentWidth) * 0.5f;
+  origin.y = xmasMargin + (availH - contentHeight) * 0.5f;
 
   layout.scale = scale;
   layout.background = UiRectF{0.0f, 0.0f, static_cast<float>(clientWidth),
     static_cast<float>(clientHeight)};
   layout.brand = place(origin, scale, 24.0f, 14.0f, 560.0f, 44.0f);
   layout.tagline = place(origin, scale, 24.0f, 58.0f, 560.0f, 20.0f);
+  layout.themeButton = place(origin, scale, 738.0f, 22.0f, 94.0f, 28.0f);
   layout.languageButton = place(origin, scale, 840.0f, 22.0f, 76.0f, 28.0f);
   layout.leftColumn = place(origin, scale, 24.0f, 96.0f, 440.0f, 494.0f);
   layout.rightColumn = place(origin, scale, 488.0f, 96.0f, 428.0f, 494.0f);
@@ -770,14 +757,23 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   const float scale = (dpiScale > 0.0f && std::isfinite(dpiScale)) ? dpiScale : 1.0f;
   const float width = static_cast<float>(clientWidth);
   const float height = static_cast<float>(clientHeight);
-  const float barHeight = (std::min)(44.0f * scale, height);
+  const bool xmas = uiTheme() == UiTheme::Christmas;
+  const float xmasRim = xmas ? (10.0f * scale) : 0.0f;
+  const float frameLeft = xmasRim;
+  const float frameTop = xmasRim;
+  const float frameW = (std::max)(0.0f, width - 2.0f * xmasRim);
+  const float frameH = (std::max)(0.0f, height - 2.0f * xmasRim);
+  const float barHeight = (std::min)(44.0f * scale, frameH);
   layout.scale = scale;
   layout.client = UiRectF{0.0f, 0.0f, width, height};
-  layout.topBar = UiRectF{0.0f, 0.0f, width, barHeight};
+  layout.topBar = UiRectF{frameLeft, frameTop, frameW, barHeight};
   const float pad = 16.0f * scale;
-  const float innerWidth = (std::max)(0.0f, width - 2.0f * pad);
+  const float xmasLogoPad = xmas ? (34.0f * scale) : 0.0f;
+  const float leftPad = frameLeft + pad + xmasLogoPad;
+  const float rightEdge = frameLeft + frameW - pad;
+  const float innerWidth = (std::max)(0.0f, rightEdge - leftPad);
   const float textHeight = (std::min)(24.0f * scale, barHeight - 8.0f * scale);
-  const float textY = (barHeight - textHeight) * 0.5f;
+  const float textY = frameTop + (barHeight - textHeight) * 0.5f;
   // Step 5: the launcher button owns the right end of the bar and the text row is
   // measured against what is left, so the button can never cover the hint.
   const float buttonWidth = (std::min)(kWorkspaceReturnButtonWidth * scale, innerWidth);
@@ -787,28 +783,33 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   const float controlsWidth = innerWidth >= 530.0f * scale ? 228.0f * scale : 0.0f;
   const float outlineWidth = innerWidth >= 360.0f * scale ? 76.0f * scale : 0.0f;
   const float damageWidth = innerWidth >= 440.0f * scale ? 100.0f * scale : 0.0f;
-  const float viewControlsWidth = innerWidth >= 760.0f * scale ? 304.0f * scale
-    : innerWidth >= 680.0f * scale ? 208.0f * scale : 0.0f;
+  const bool themeInBar = innerWidth >= 820.0f * scale;
+  const float themeWidth = themeInBar ? 68.0f * scale : 0.0f;
+  const float viewControlsWidth = (innerWidth >= 760.0f * scale ? 304.0f * scale
+    : innerWidth >= 680.0f * scale ? 208.0f * scale : 0.0f) + themeWidth;
   const float textAreaWidth = (std::max)(0.0f,
     innerWidth - buttonWidth - buttonGap - controlsWidth - outlineWidth - damageWidth
       - viewControlsWidth - launcherWidth - buttonGap);
-  const float toolsLeft = pad + textAreaWidth + controlsWidth;
+  const float toolsLeft = leftPad + textAreaWidth + controlsWidth;
   if (viewControlsWidth > 0.0f) {
     const float left = toolsLeft + outlineWidth + damageWidth;
     layout.mapButton = {left, textY, 76.0f * scale, textHeight};
     layout.splitButton = {left + 80.0f * scale, textY, 68.0f * scale, textHeight};
-    const bool statsInBar = viewControlsWidth > 208.0f * scale;
+    const bool statsInBar = (viewControlsWidth - themeWidth) > 208.0f * scale;
     if (statsInBar) layout.matchStatsButton = {left + 152.0f * scale, textY, 92.0f * scale, textHeight};
-    layout.workspaceSettingsButton = {left + (statsInBar ? 248.0f : 152.0f) * scale,
-      textY, 52.0f * scale, textHeight};
+    const float settingsX = left + (statsInBar ? 248.0f : 152.0f) * scale;
+    layout.workspaceSettingsButton = {settingsX, textY, 52.0f * scale, textHeight};
+    if (themeInBar) {
+      layout.themeButton = {settingsX + 56.0f * scale, textY, 64.0f * scale, textHeight};
+    }
   }
   const float titleWidth = (std::min)(textAreaWidth, 176.0f * scale);
   const float statusWidth = (std::min)(textAreaWidth - titleWidth, 110.0f * scale);
   const float hintWidth = (std::max)(0.0f, textAreaWidth - titleWidth - statusWidth);
-  layout.title = UiRectF{pad, textY, titleWidth, textHeight};
-  layout.status = UiRectF{pad + titleWidth, textY, statusWidth, textHeight};
-  layout.hint = UiRectF{pad + titleWidth + statusWidth, textY, hintWidth, textHeight};
-  layout.launcherButton = {width - pad - launcherWidth, textY, launcherWidth, textHeight};
+  layout.title = UiRectF{leftPad, textY, titleWidth, textHeight};
+  layout.status = UiRectF{leftPad + titleWidth, textY, statusWidth, textHeight};
+  layout.hint = UiRectF{leftPad + titleWidth + statusWidth, textY, hintWidth, textHeight};
+  layout.launcherButton = {rightEdge - launcherWidth, textY, launcherWidth, textHeight};
   layout.returnButton = UiRectF{layout.launcherButton.x - buttonGap - buttonWidth, textY, buttonWidth,
     textHeight};
   if (outlineWidth > 0.0f) {
@@ -839,28 +840,29 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   // the player column takes the right edge for the panel height it needs. Both
   // give way on a short client rather than overlapping the bar or each other, and
   // a rect that cannot be placed stays invalid so the painter skips it.
-  const float stripHeight = height - kTimelineStripMargin * scale - barHeight
+  const float frameBottom = frameTop + frameH;
+  const float stripHeight = frameH - kTimelineStripMargin * scale - barHeight
     >= (kTimelineStripHeight + 32.0f) * scale ? kTimelineStripHeight * scale : 0.0f;
   const float bannerHeight = kTimelineReviewBarHeight * scale;
-  const float panelWidth = clampWorkspacePanelWidth(playerPanelWidth, scale, width);
-  const float viewportWidth = width - panelWidth;
-  const float bottom = height - kTimelineStripMargin * scale;
+  const float panelWidth = clampWorkspacePanelWidth(playerPanelWidth, scale, frameW);
+  const float viewportWidth = frameW - panelWidth;
+  const float bottom = frameBottom - kTimelineStripMargin * scale;
   const float stripTop = bottom - stripHeight;
-  const bool timelineControlsFit = stripHeight > 0 && width >= 480.0f * scale
+  const bool timelineControlsFit = stripHeight > 0 && frameW >= 480.0f * scale
     && stripTop - 62.0f * scale >= layout.topBar.bottom();
   const float transportTop = stripTop - (timelineControlsFit ? 62.0f : 32.0f) * scale;
   const float bannerTop = transportTop - bannerHeight - kTimelineReviewBarGap * scale;
   if (stripTop >= layout.topBar.bottom()) {
-    layout.strip = UiRectF{kTimelineStripMargin * scale, stripTop,
-      (std::max)(0.0f, width - 2.0f * kTimelineStripMargin * scale), stripHeight};
+    layout.strip = UiRectF{frameLeft + kTimelineStripMargin * scale, stripTop,
+      (std::max)(0.0f, frameW - 2.0f * kTimelineStripMargin * scale), stripHeight};
   }
   if (analysisVisible && layout.strip.valid() && bannerTop >= layout.topBar.bottom()) {
-    layout.reviewBar = UiRectF{kTimelineStripMargin * scale, bannerTop,
-      (std::max)(0.0f, width - 2.0f * kTimelineStripMargin * scale), bannerHeight};
+    layout.reviewBar = UiRectF{frameLeft + kTimelineStripMargin * scale, bannerTop,
+      (std::max)(0.0f, frameW - 2.0f * kTimelineStripMargin * scale), bannerHeight};
   }
   if (transportTop >= layout.topBar.bottom()) {
-    const float margin = kTimelineStripMargin * scale;
-    layout.transport = UiRectF{0.0f, transportTop, width, stripTop - transportTop};
+    const float margin = frameLeft + kTimelineStripMargin * scale;
+    layout.transport = UiRectF{frameLeft, transportTop, frameW, stripTop - transportTop};
     const float buttonTop = transportTop + 3.0f * scale;
     const float buttonHeight = 26.0f * scale;
     if (timelineControlsFit) {
@@ -871,7 +873,7 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
       layout.timelineMode = {margin + 192.0f * scale, y, 54.0f * scale, 20.0f * scale};
       layout.returnToPlayhead = {margin + 248.0f * scale, y, 24.0f * scale, 20.0f * scale};
       const float overviewLeft = margin + 278.0f * scale;
-      layout.transportTime = {width - margin - 116.0f * scale, y, 54.0f * scale, 20.0f * scale};
+      layout.transportTime = {frameLeft + frameW - kTimelineStripMargin * scale - 116.0f * scale, y, 54.0f * scale, 20.0f * scale};
       layout.transportTick = {layout.transportTime.right() + 4.0f * scale, y, 58.0f * scale, 20.0f * scale};
       layout.overview = {overviewLeft, y, layout.transportTime.x - overviewLeft - 4.0f * scale, 20.0f * scale};
     }
@@ -887,7 +889,7 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
     constexpr float kVolumeControlsWidth = 154.0f;
     constexpr float kCameraControlsWidth = 228.0f;
     const float controlGap = 8.0f * scale;
-    float controlRight = width - margin;
+    float controlRight = frameLeft + frameW - kTimelineStripMargin * scale;
     constexpr float kBroadcastWidth = 86.0f;
     constexpr float kSpeedWidth = 2.0f * kWorkspaceSpeedButtonWidth
       + kWorkspaceSpeedReadoutWidth + 2.0f * kWorkspaceSpeedGap;
@@ -950,15 +952,26 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
   }
   const float panelTop = layout.topBar.bottom();
   const float panelBottom = layout.transport.valid() ? layout.transport.y
-    : (layout.strip.valid() ? layout.strip.y : height);
+    : (layout.strip.valid() ? layout.strip.y : frameBottom);
   const float panelHeight = (std::max)(0.0f, panelBottom - panelTop);
   if (panelWidth > 0.0f && panelHeight > 0.0f) {
-    layout.playerPanel = UiRectF{viewportWidth, panelTop, panelWidth, panelHeight};
-    layout.viewport = UiRectF{0.0f, panelTop, viewportWidth, panelHeight};
+    layout.playerPanel = UiRectF{frameLeft + viewportWidth, panelTop, panelWidth, panelHeight};
+    layout.viewport = UiRectF{frameLeft, panelTop, viewportWidth, panelHeight};
     if (layout.reviewBar.valid()) layout.reviewBar.w = layout.viewport.right() - layout.reviewBar.x;
     if (!layout.matchStatsButton.valid()) {
-      layout.matchStatsButton = {width - 90.0f * scale, panelTop + 5.0f * scale,
+      layout.matchStatsButton = {frameLeft + frameW - 90.0f * scale, panelTop + 5.0f * scale,
         82.0f * scale, 20.0f * scale};
+    }
+    if (!layout.themeButton.valid() && layout.playerPanel.w >= 170.0f * scale) {
+      const bool statsInPanel = layout.matchStatsButton.valid()
+        && layout.matchStatsButton.y >= panelTop;
+      const float btnW = 60.0f * scale;
+      const float btnX = statsInPanel
+        ? (layout.matchStatsButton.x - btnW - 6.0f * scale)
+        : (layout.playerPanel.right() - btnW - 8.0f * scale);
+      if (btnX >= layout.playerPanel.x + 74.0f * scale) {
+        layout.themeButton = {btnX, panelTop + 5.0f * scale, btnW, 20.0f * scale};
+      }
     }
     if (analysisVisible && !resultsOpen && layout.playerPanel.h >= 240.0f * scale) {
       const float anomalyHeight = (std::min)(layout.playerPanel.h * 0.38f, 210.0f * scale);
@@ -1439,6 +1452,10 @@ D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
     hit.kind = D2dWorkspaceHitKind::MapButton;
     return hit;
   }
+  if (layout.themeButton.contains(x, y)) {
+    hit.kind = D2dWorkspaceHitKind::ThemeButton;
+    return hit;
+  }
   if (layout.workspaceSettingsButton.contains(x, y)) {
     hit.kind = D2dWorkspaceHitKind::WorkspaceSettingsButton;
     return hit;
@@ -1535,6 +1552,10 @@ StartupHit hitTestStartup(const StartupLayout& layout, std::size_t recentCount,
     float x, float y) {
   StartupHit hit;
   if (!layout.valid) return hit;
+  if (layout.themeButton.contains(x, y)) {
+    hit.kind = StartupHitKind::ThemeButton;
+    return hit;
+  }
   if (layout.languageButton.contains(x, y)) {
     hit.kind = StartupHitKind::LanguageButton;
     return hit;
@@ -1664,6 +1685,10 @@ struct D2dShellRuntime::Impl {
   ComPtr<ID2D1DeviceContext> context;
   ComPtr<IDWriteFactory5> dwrite;
   ComPtr<ID2D1SolidColorBrush> brushes[static_cast<int>(UiPalette::Count)];
+  UiTheme appliedBrushTheme = UiTheme::Original;
+  UiTheme appliedStatsBrushTheme = UiTheme::Original;
+  bool xmasTimerActive = false;
+  static constexpr UINT_PTR kXmasTwinkleTimerId = 0x54463258u;
   // The palette brushes are one per token and never change colour. The timeline
   // composer hands out arbitrary RGBA (team red, warning amber, per-shape alpha),
   // so it gets one extra brush that is recoloured per primitive instead of a
@@ -2004,6 +2029,7 @@ struct D2dShellRuntime::Impl {
           dashedStroke.GetAddressOf()))) {
       dashedStroke.Reset();
     }
+    appliedBrushTheme = uiTheme();
     boundDevice = d3dDevice;
     boundSwapChain = swapChain;
     initialised = true;
@@ -2032,6 +2058,39 @@ struct D2dShellRuntime::Impl {
       return false;
     }
     return true;
+  }
+
+  void syncBrushesForTheme() {
+    const UiTheme current = uiTheme();
+    if (appliedBrushTheme != current) {
+      for (int index = 0; index < static_cast<int>(UiPalette::Count); ++index) {
+        if (brushes[index]) {
+          brushes[index]->SetColor(paletteBrush(static_cast<UiPalette>(index)));
+        }
+      }
+      appliedBrushTheme = current;
+    }
+    if (appliedStatsBrushTheme != current) {
+      for (int index = 0; index < static_cast<int>(UiPalette::Count); ++index) {
+        if (statsBrushes[index]) {
+          statsBrushes[index]->SetColor(paletteBrush(static_cast<UiPalette>(index)));
+        }
+      }
+      appliedStatsBrushTheme = current;
+    }
+  }
+
+  void syncChristmasTimer(HWND hwnd) {
+    if (!hwnd || !IsWindow(hwnd)) return;
+    const bool want = (uiTheme() == UiTheme::Christmas && stage == ShellStage::Startup);
+    if (want && !xmasTimerActive) {
+      if (SetTimer(hwnd, kXmasTwinkleTimerId, 120u, nullptr) != 0) {
+        xmasTimerActive = true;
+      }
+    } else if (!want && xmasTimerActive) {
+      KillTimer(hwnd, kXmasTwinkleTimerId);
+      xmasTimerActive = false;
+    }
   }
 
   ID2D1SolidColorBrush* brush(UiPalette token) const {
@@ -2175,7 +2234,18 @@ struct D2dShellRuntime::Impl {
     // Backdrop ------------------------------------------------------------
     fill(layout.background, UiPalette::Background);
 
+    if (layout.themeButton.valid()) {
+      const UiTheme activeTheme = uiTheme();
+      const std::wstring themeLabel = uiEnglish()
+        ? (std::wstring(L"Theme: ") + uiThemeName(activeTheme, true))
+        : (std::wstring(L"\u4e3b\u9898:") + uiThemeName(activeTheme, false));
+      fill(layout.themeButton, state.hoverTheme ? UiPalette::Highlight : UiPalette::Panel);
+      stroke(layout.themeButton, UiPalette::Accent, state.hoverTheme ? 1.5f : 1.0f, false);
+      text(FontSlot::Small, themeLabel, layout.themeButton,
+        UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
     fill(layout.languageButton, UiPalette::Panel);
+    stroke(layout.languageButton, UiPalette::Line, 1.0f, false);
     text(FontSlot::Small, uiText(UiTextId::LanguageSwitch), layout.languageButton,
       UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
 
@@ -2518,7 +2588,8 @@ struct D2dShellRuntime::Impl {
         3.0f * scale, row.h - 8.0f * scale};
       const bool outOfPvs = model.isPovDemo && player.alive && !player.inPvs;
       if (outOfPvs) {
-        const float dimRow[4]{0.08f, 0.09f, 0.11f, 0.35f};
+        const float v = uiThemeIsDark(uiTheme()) ? 0.08f : 0.84f;
+        const float dimRow[4]{v, v + 0.01f, v + 0.03f, 0.35f};
         fillRgb({row.x, row.y, row.w, row.h}, dimRow);
       }
       fillRgb(mark, team);
@@ -2538,7 +2609,9 @@ struct D2dShellRuntime::Impl {
         DWRITE_TEXT_ALIGNMENT_LEADING);
       if (outOfPvs) {
         const UiRectF badgeRect{row.x + row.w - 94.0f * scale, row.y, 48.0f * scale, row.h};
-        const float amber[4]{0.96f, 0.62f, 0.04f, 0.90f};
+        const bool darkTheme = uiThemeIsDark(uiTheme());
+        const float amber[4]{darkTheme ? 0.96f : 0.74f, darkTheme ? 0.62f : 0.40f,
+          darkTheme ? 0.04f : 0.02f, darkTheme ? 0.92f : 0.96f};
         textRgb(FontSlot::Small, uiEnglish() ? L"[OOV]" : L"[\u89c6\u91ce\u5916]",
           badgeRect, amber, DWRITE_TEXT_ALIGNMENT_TRAILING);
       }
@@ -2983,6 +3056,15 @@ struct D2dShellRuntime::Impl {
       text(FontSlot::Small, uiText(UiTextId::ToolSettings), layout.workspaceSettingsButton, UiPalette::Text,
         DWRITE_TEXT_ALIGNMENT_CENTER);
     }
+    if (layout.themeButton.valid() && (callbacks.setTheme || callbacks.openThemeMenu)) {
+      const bool hv = hoverBar(layout.themeButton);
+      const UiTheme activeTheme = uiTheme();
+      const std::wstring themeLabel = uiThemeName(activeTheme, uiEnglish());
+      fill(layout.themeButton, hv ? UiPalette::Highlight : UiPalette::Panel);
+      stroke(layout.themeButton, UiPalette::Accent, 1.0f, false);
+      text(FontSlot::Small, themeLabel, layout.themeButton, UiPalette::Text,
+        DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
     if (model.splitEnabled && !model.splitPopout && layout.viewport.valid()) {
       const float x = std::floor(layout.viewport.x + layout.viewport.w * model.splitFraction);
       line(x, layout.viewport.y, x, layout.viewport.bottom(), UiPalette::Line, 2.0f * layout.scale);
@@ -3382,7 +3464,9 @@ struct D2dShellRuntime::Impl {
         releaseStatsTarget();
         return;
       }
+      appliedStatsBrushTheme = uiTheme();
     }
+    syncBrushesForTheme();
     const auto snapshot = callbacks.snapshot(callbacks.user);
     if (!fontsLoaded) {
       fontRoot = snapshot.tfRoot.wstring();
@@ -3522,6 +3606,7 @@ struct D2dShellRuntime::Impl {
       area.top + (area.bottom - area.top - height) / 2, width, height,
       owner, nullptr, instance, this);
     if (matchStatsWindow) {
+      applyWindowThemeChrome(matchStatsWindow, uiTheme());
       ShowWindow(matchStatsWindow, SW_SHOW);
       InvalidateRect(owner, nullptr, FALSE);
     }
@@ -3627,6 +3712,8 @@ struct D2dShellRuntime::Impl {
       }
     }
 
+    syncBrushesForTheme();
+    syncChristmasTimer(window);
     context->SetTarget(targetBitmap.Get());
     context->BeginDraw();
     context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -3634,19 +3721,41 @@ struct D2dShellRuntime::Impl {
     if (stage == ShellStage::Startup) {
       drawFrame(view, layout, interaction, scale, allRows, shownRows, filter,
         anomalyScroll);
+      if (uiTheme() == UiTheme::Christmas && scratch) {
+        drawChristmasFairyLightsFrame(context.Get(), scratch.Get(),
+          static_cast<float>(width), static_cast<float>(height), scale, false);
+      }
     } else {
+      if (uiTheme() == UiTheme::Christmas) {
+        const float rim = 10.0f * scale;
+        const float fw = static_cast<float>(width);
+        const float fh = static_cast<float>(height);
+        fill({0.0f, 0.0f, fw, rim}, UiPalette::Background);
+        fill({0.0f, fh - rim, fw, rim}, UiPalette::Background);
+        fill({0.0f, rim, rim, (std::max)(0.0f, fh - 2.0f * rim)}, UiPalette::Background);
+        fill({fw - rim, rim, rim, (std::max)(0.0f, fh - 2.0f * rim)}, UiPalette::Background);
+      }
       drawWorkspace(snapshot, workspace, model);
+      if (uiTheme() == UiTheme::Christmas && scratch) {
+        drawChristmasFairyLightsFrame(context.Get(), scratch.Get(),
+          static_cast<float>(width), static_cast<float>(height), scale, true);
+        drawChristmasCartoonTf2Logo(context.Get(), scratch.Get(),
+          26.0f * scale, 30.0f * scale, 15.0f * scale);
+      }
       if (showHotkeyCheatsheet && scratch && formats[0]) {
         const float cardW = 360.0f;
         const float cardH = 262.0f;
         const float cx = (std::max)(16.0f, (static_cast<float>(width) - cardW) * 0.5f);
         const float cy = (std::max)(56.0f, (static_cast<float>(height) - cardH) * 0.5f);
         const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(D2D1::RectF(cx, cy, cx + cardW, cy + cardH), 10.0f, 10.0f);
-        scratch->SetColor(D2D1::ColorF(0.07f, 0.09f, 0.12f, 0.92f));
+        const D2D1_COLOR_F cardBg = paletteBrush(UiPalette::Panel);
+        const D2D1_COLOR_F cardBorder = paletteBrush(UiPalette::Accent);
+        const D2D1_COLOR_F cardText = paletteBrush(UiPalette::Text);
+        scratch->SetColor(D2D1::ColorF(cardBg.r, cardBg.g, cardBg.b, 0.95f));
         context->FillRoundedRectangle(rr, scratch.Get());
-        scratch->SetColor(D2D1::ColorF(0.32f, 0.56f, 0.88f, 0.85f));
-        context->DrawRoundedRectangle(rr, scratch.Get(), 1.2f);
-        scratch->SetColor(D2D1::ColorF(0.95f, 0.97f, 1.0f, 1.0f));
+        scratch->SetColor(D2D1::ColorF(cardBorder.r, cardBorder.g, cardBorder.b, 0.90f));
+        context->DrawRoundedRectangle(rr, scratch.Get(), 1.5f);
+        scratch->SetColor(cardText);
         const wchar_t* helpText =
           L"快捷键速查 (按 H / ? 或 Esc 关闭)\n\n"
           L"Space          播放 / 暂停\n"
@@ -3676,10 +3785,6 @@ struct D2dShellRuntime::Impl {
       }
       return false;
     }
-    if (FAILED(result)) {
-      noteError(L"EndDraw failed");
-      return false;
-    }
     ++frames;
     return true;
   }
@@ -3689,6 +3794,10 @@ D2dShellRuntime::D2dShellRuntime() : impl_(new Impl()) {}
 
 D2dShellRuntime::~D2dShellRuntime() {
   if (impl_) {
+    if (impl_->xmasTimerActive && impl_->window && IsWindow(impl_->window)) {
+      KillTimer(impl_->window, Impl::kXmasTwinkleTimerId);
+      impl_->xmasTimerActive = false;
+    }
     impl_->closeMatchStats();
     impl_->releaseGraphics();
     delete impl_;
@@ -3700,6 +3809,7 @@ bool D2dShellRuntime::enable(const D2dRuntimeCallbacks& callbacks, HWND window) 
   if (!impl_ || !callbacks.snapshot) return false;
   impl_->callbacks = callbacks;
   if (callbacks.getEnglish) setUiEnglish(callbacks.getEnglish(callbacks.user));
+  if (callbacks.getTheme) setUiTheme(callbacks.getTheme(callbacks.user));
   impl_->timelineFollow = callbacks.timelineFollow;
   impl_->timelineLength = callbacks.timelineWindowTicks;
   impl_->window = window;
@@ -3709,6 +3819,10 @@ bool D2dShellRuntime::enable(const D2dRuntimeCallbacks& callbacks, HWND window) 
 
 void D2dShellRuntime::disable() {
   if (!impl_) return;
+  if (impl_->xmasTimerActive && impl_->window && IsWindow(impl_->window)) {
+    KillTimer(impl_->window, Impl::kXmasTwinkleTimerId);
+    impl_->xmasTimerActive = false;
+  }
   impl_->closeMatchStats();
   impl_->enabled = false;
   impl_->mouseTracking = false;
@@ -4162,6 +4276,18 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       }
       return true;
     }
+    if ((message == WM_RBUTTONDOWN || message == WM_RBUTTONUP)
+        && hit.kind == D2dWorkspaceHitKind::ThemeButton && impl_->callbacks.openThemeMenu) {
+      if (message == WM_RBUTTONUP) {
+        impl_->callbacks.openThemeMenu(impl_->callbacks.user, window);
+        if (impl_->matchStatsWindow) {
+          applyWindowThemeChrome(impl_->matchStatsWindow, uiTheme());
+          InvalidateRect(impl_->matchStatsWindow, nullptr, FALSE);
+        }
+        InvalidateRect(window, nullptr, FALSE);
+      }
+      return true;
+    }
     if (message == WM_LBUTTONDOWN) {
       if (hit.kind == D2dWorkspaceHitKind::PanelSplitter) {
         impl_->splitterDragging = true;
@@ -4175,6 +4301,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       }
       impl_->pressWorkspaceViewControl = hit.kind == D2dWorkspaceHitKind::MapButton
         || hit.kind == D2dWorkspaceHitKind::SplitButton
+        || hit.kind == D2dWorkspaceHitKind::ThemeButton
         || hit.kind == D2dWorkspaceHitKind::WorkspaceSettingsButton
         || hit.kind == D2dWorkspaceHitKind::LauncherButton
         ? hit.kind : D2dWorkspaceHitKind::None;
@@ -4249,6 +4376,13 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
           impl_->callbacks.toggleMap(impl_->callbacks.user);
         } else if (hit.kind == D2dWorkspaceHitKind::SplitButton && impl_->callbacks.toggleSplit) {
           impl_->callbacks.toggleSplit(impl_->callbacks.user);
+        } else if (hit.kind == D2dWorkspaceHitKind::ThemeButton
+                   && impl_->callbacks.setTheme) {
+          impl_->callbacks.setTheme(impl_->callbacks.user, nextUiTheme(uiTheme()));
+          if (impl_->matchStatsWindow) {
+            applyWindowThemeChrome(impl_->matchStatsWindow, uiTheme());
+            InvalidateRect(impl_->matchStatsWindow, nullptr, FALSE);
+          }
         } else if (hit.kind == D2dWorkspaceHitKind::WorkspaceSettingsButton
                    && impl_->callbacks.openWorkspaceSettings) {
           impl_->callbacks.openWorkspaceSettings(impl_->callbacks.user, window);
@@ -4448,6 +4582,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       const AnomalyPanelHit panel = anomalyHit();
       impl_->interaction.hoverOpen = hit.kind == StartupHitKind::OpenButton;
       impl_->interaction.hoverDrop = hit.kind == StartupHitKind::DropZone;
+      impl_->interaction.hoverTheme = hit.kind == StartupHitKind::ThemeButton;
       impl_->interaction.hoverRecent =
         hit.kind == StartupHitKind::RecentRow ? hit.index : -1;
       impl_->interaction.hoverAnomalyRow =
@@ -4463,6 +4598,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       impl_->mouseTracking = false;
       impl_->interaction.hoverOpen = false;
       impl_->interaction.hoverDrop = false;
+      impl_->interaction.hoverTheme = false;
       impl_->interaction.hoverRecent = -1;
       impl_->interaction.hoverAnomalyRow = -1;
       impl_->interaction.hoverFilter = -1;
@@ -4504,6 +4640,30 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       InvalidateRect(window, nullptr, FALSE);
       return true;
     }
+    case WM_TIMER: {
+      if (wParam == Impl::kXmasTwinkleTimerId) {
+        if (uiTheme() == UiTheme::Christmas && impl_->stage == ShellStage::Startup) {
+          InvalidateRect(window, nullptr, FALSE);
+        } else {
+          impl_->syncChristmasTimer(window);
+        }
+        return true;
+      }
+      return false;
+    }
+    case WM_RBUTTONUP: {
+      const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
+      if (hit.kind == StartupHitKind::ThemeButton && impl_->callbacks.openThemeMenu) {
+        impl_->callbacks.openThemeMenu(impl_->callbacks.user, window);
+        if (impl_->matchStatsWindow) {
+          applyWindowThemeChrome(impl_->matchStatsWindow, uiTheme());
+          InvalidateRect(impl_->matchStatsWindow, nullptr, FALSE);
+        }
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
+      return false;
+    }
     case WM_LBUTTONUP: {
       // Read the press state and hit-test BEFORE ReleaseCapture: losing the
       // capture sends WM_CAPTURECHANGED straight back into this window, and the
@@ -4511,6 +4671,16 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       // click look like a press on nothing.
       const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
       const AnomalyPanelHit panel = anomalyHit();
+      if (hit.kind == StartupHitKind::ThemeButton && impl_->callbacks.setTheme) {
+        if (GetCapture() == window) ReleaseCapture();
+        impl_->callbacks.setTheme(impl_->callbacks.user, nextUiTheme(uiTheme()));
+        if (impl_->matchStatsWindow) {
+          applyWindowThemeChrome(impl_->matchStatsWindow, uiTheme());
+          InvalidateRect(impl_->matchStatsWindow, nullptr, FALSE);
+        }
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
       if (hit.kind == StartupHitKind::LanguageButton && impl_->callbacks.setEnglish) {
         impl_->callbacks.setEnglish(impl_->callbacks.user, !uiEnglish());
         if (impl_->matchStatsWindow) InvalidateRect(impl_->matchStatsWindow, nullptr, FALSE);

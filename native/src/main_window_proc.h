@@ -436,6 +436,7 @@ bool openPopoutWindow(HWND owner) {
     g_pane1FreeCamera.valid = g_renderer->cameraPoseMapWorld(
       g_pane1FreeCamera.eye, g_pane1FreeCamera.pitch, g_pane1FreeCamera.yaw);
   }
+  tf2::native::applyWindowThemeChrome(g_popout.window, tf2::native::uiTheme());
   updatePopoutWindowTitle();
   return true;
 }
