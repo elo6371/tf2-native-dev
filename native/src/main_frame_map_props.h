@@ -153,6 +153,16 @@
               auto* basis = draw.localPositionRows + 4 * row;
               std::rotate(basis, basis + 1, basis + 3);
             }
+          } else if (path == "models/props_gameplay/resupply_locker.mdl") {
+            // resupply_locker.vvd authors doors facing -Y while Source expects +X at angles="0 0 0".
+            // Compose +90 deg Z rotation: (x, y, z) -> (-y, x, z), i.e. col0' = col1, col1' = -col0.
+            for (std::size_t row = 0; row < 3; ++row) {
+              auto* basis = draw.localPositionRows + 4 * row;
+              const float c0 = basis[0];
+              const float c1 = basis[1];
+              basis[0] = c1;
+              basis[1] = -c0;
+            }
           }
           // Map-model VVD positions are Source Z-up, including animated props
           // and cap-point holograms; STUDIOHDR_FLAGS_STATIC_PROP does not select

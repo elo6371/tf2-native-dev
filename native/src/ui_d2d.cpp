@@ -4313,17 +4313,9 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         return true;
       }
       if (wParam == VK_ESCAPE) {
-        impl_->stage = ShellStage::Startup;
-        impl_->launcherPinned = true;
-        impl_->interaction = StartupInteraction{};
-        impl_->pressWorkspaceRow = -1;
-        impl_->pressWorkspaceButton = false;
-        impl_->pressWorkspaceReturn = false;
-        const bool stripCaptured = impl_->pressWorkspaceStrip;
-        impl_->pressWorkspaceStrip = false;
-        if (stripCaptured && GetCapture() == window) ReleaseCapture();
-        InvalidateRect(window, nullptr, FALSE);
-        return true;
+        // Workspace Esc never jumps back to the Startup launcher; let the
+        // main window procedure release free-cam mouse lock or exit fullscreen.
+        return false;
       }
       if (wParam == VK_F12 && impl_->callbacks.toggleReview
           && !impl_->callbacks.snapshot(impl_->callbacks.user).skipMotionAnalysis) {

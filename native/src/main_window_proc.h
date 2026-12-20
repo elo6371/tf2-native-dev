@@ -1039,25 +1039,34 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return 0;
   }
   case WM_DROPFILES: {
+    const HDROP drop = reinterpret_cast<HDROP>(wParam);
+    std::wstring droppedPath;
     if (g_nativeUi) {
-      const HDROP drop = reinterpret_cast<HDROP>(wParam);
-      wchar_t path[MAX_PATH]{};
-      if (DragQueryFileW(drop, 0, path, static_cast<UINT>(std::size(path))) != 0) {
-        if (g_d2dShellMode) {
-          DragFinish(drop);
-          (void)d2dOpenDemoPath(std::filesystem::path(path));
-          return 0;
+      const UINT needed = DragQueryFileW(drop, 0, nullptr, 0);
+      if (needed > 0 && needed < 32768u) {
+        droppedPath.resize(static_cast<std::size_t>(needed) + 1u);
+        const UINT copied = DragQueryFileW(drop, 0, droppedPath.data(), static_cast<UINT>(droppedPath.size()));
+        if (copied > 0 && copied <= needed) {
+          droppedPath.resize(copied);
+        } else {
+          droppedPath.clear();
         }
-        const bool accepted = g_nativeUi->dropDemo(std::filesystem::path(path));
-        const auto state = g_nativeUi->snapshot();
-        std::wstring title = L"TF2 Demo Player - ";
-        title += std::wstring(state.error.begin(), state.error.end());
-        if (accepted) title = L"TF2 Demo Player - import review: "
-          + std::wstring(state.mapName.begin(), state.mapName.end());
-        SetWindowTextW(window, title.c_str());
-        updateNativeUiControls(window);
       }
-      DragFinish(drop);
+    }
+    DragFinish(drop);
+    if (g_nativeUi && !droppedPath.empty()) {
+      if (g_d2dShellMode) {
+        (void)d2dOpenDemoPath(std::filesystem::path(std::move(droppedPath)));
+        return 0;
+      }
+      const bool accepted = g_nativeUi->dropDemo(std::filesystem::path(std::move(droppedPath)));
+      const auto state = g_nativeUi->snapshot();
+      std::wstring title = L"TF2 Demo Player - ";
+      title += std::wstring(state.error.begin(), state.error.end());
+      if (accepted) title = L"TF2 Demo Player - import review: "
+        + std::wstring(state.mapName.begin(), state.mapName.end());
+      SetWindowTextW(window, title.c_str());
+      updateNativeUiControls(window);
     }
     return 0;
   }
@@ -1553,13 +1562,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     // fullscreen, Esc is the way out even if a user bound it to something else.
     // Windowed, Esc falls through unchanged (it has no default binding).
     if (wParam == VK_ESCAPE) {
+      if (g_freeCamLock.locked) {
+        releaseFreeCamMouseLock(window);
+        return 0;
+      }
       if (windowFullscreen()) {
         setWindowFullscreen(window, false, g_windowSizePinned, "escape");
         releaseFullscreenFreeCapture(window);
-        return 0;
-      }
-      if (g_freeCamLock.locked) {
-        releaseFreeCamMouseLock(window);
         return 0;
       }
     }

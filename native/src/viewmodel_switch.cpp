@@ -27,6 +27,9 @@ bool matchesExactKind(const std::string& lowerLabel, WeaponSwitchKind kind) {
 }
 
 bool matchesSubstringKind(const std::string& lowerLabel, WeaponSwitchKind kind) {
+  if (lowerLabel.rfind("offhand_", 0) == 0) {
+    return false;
+  }
   if (kind == WeaponSwitchKind::Holster) {
     return lowerLabel.find("holster") != std::string::npos;
   }
@@ -95,38 +98,130 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
   if (lowerHint.empty()) return false;
   auto has = [&](const char* needle) { return lowerHint.find(needle) != std::string::npos; };
   auto starts = [&](const char* prefix) { return lowerLabel.rfind(prefix, 0) == 0; };
-  if (has("wrench") || has("jag") || has("southern_hospitality") || has("gunslinger")) {
-    return starts("wgl_") || starts("wrench_") || starts("gun_") || starts("melee_");
+  auto eq = [&](const char* exact) { return lowerLabel == exact; };
+  // All-class melee reskins (pan, ham, objector, necro smasher, crossing guard, prinny)
+  if (has("frying_pan") || has("ham_shank") || has("conscientious") || has("necro_smasher")
+      || has("crossing_guard") || has("saxxy") || has("freedom_staff") || has("bat_outta_hell")
+      || has("memory_maker") || has("prinny")) {
+    return starts("melee_allclass_");
   }
+  // Scout: sg_draw, db_draw, ss_draw, p_draw, ed_draw, bm_draw, b_draw, wb_draw
+  if (has("shortstop")) return starts("ss_");
+  if (has("double_barrel") || has("soda_popper") || has("force_a_nature")) return starts("db_");
+  if (has("scattergun") || has("pep_scattergun") || has("babyface") || has("back_scatter")) return starts("sg_");
+  if (has("energy_drink") || has("bonk") || has("crit_a_cola")) return starts("ed_");
+  if (has("mad_milk") || has("mutated_milk") || has("cleaver") || has("guillotine")) return starts("bm_") || starts("throw_");
+  if (has("wrap_assassin") || has("bauble")) return starts("wb_");
+  if (has("bat") || has("sandman") || has("fish") || has("atomizer") || has("boston_basher")
+      || has("candy_cane") || has("sun_on_a_stick") || has("fan_o_war") || has("three_rune")) {
+    return starts("b_") || starts("bat_");
+  }
+  // Soldier: dh_draw, draw (shotgun), bb_draw, bison_draw, s_draw, wh_draw
+  if (has("rocket") || has("direct_hit") || has("blackbox") || has("liberty_launcher")
+      || has("cow_mangler") || has("drg_cowmangler") || has("bazooka") || has("dumpster")
+      || has("airstrike") || has("quake_rl") || has("original")) {
+    return starts("dh_");
+  }
+  if (has("buff_banner") || has("bugle") || has("conch") || has("battalion") || has("horn")) {
+    return starts("bb_");
+  }
+  if (has("righteous_bison") || has("bison")) return starts("bison_");
+  if (has("disciplinary") || has("whip")) return starts("wh_");
+  if (has("shovel") || has("pickaxe") || has("equalizer") || has("escape_plan")
+      || has("market_gardener") || has("entrenching")) {
+    return starts("s_");
+  }
+  // Pyro: ft_draw, fg_draw, fa_draw, draw (shotgun)
+  if (has("flamethrower") || has("backburner") || has("degreaser") || has("phlogistinator")
+      || has("rainblower") || has("dragons_fury") || has("dragon_fury")) {
+    return starts("ft_");
+  }
+  if (has("flaregun") || has("flare_gun") || has("detonator") || has("scorch_shot") || has("manmelter")) {
+    return starts("fg_");
+  }
+  if (has("fireaxe") || has("fire_axe") || has("axtinguisher") || has("sledgehammer")
+      || has("homewrecker") || has("powerjack") || has("back_scratcher") || has("raker")
+      || has("third_degree") || has("neon_annihilator") || has("maul") || has("mailbox")
+      || has("volcano") || has("lollichop") || has("slap")) {
+    return starts("fa_");
+  }
+  // Demoman: g_draw, sb_draw, cm_draw, b_draw
+  if (has("grenade") || has("loch_n_load") || has("loose_cannon") || has("iron_bomber") || has("c_demo_grenade")) {
+    return starts("g_");
+  }
+  if (has("sticky") || has("stickybomb") || has("scottish_resistance") || has("quickiebomb")) {
+    return starts("sb_");
+  }
+  if (has("claymore") || has("eyelander") || has("katana") || has("zatoichi") || has("persian")
+      || has("battleaxe") || has("skullcutter") || has("golfclub") || has("headtaker") || has("sword")) {
+    return starts("cm_");
+  }
+  if (has("bottle") || has("caber") || has("pain_train") || has("handshake")) {
+    return starts("b_");
+  }
+  // Heavy: m_draw, sw_draw, f_draw, bg_draw, breadglove_draw_A, draw (shotgun)
+  if (has("minigun") || has("tomislav") || has("natascha") || has("brass_beast") || has("huo") || has("iron_curtain")) {
+    return starts("m_");
+  }
+  if (has("sandwich") || has("sandvich") || has("chocolate") || has("dalokohs")
+      || has("steak") || has("banana") || has("fishcake")) {
+    return starts("sw_");
+  }
+  if (has("breadglove") || has("bread_bite")) return starts("breadglove_");
+  if (has("boxing") || has("kgb") || has("gru") || has("gloves_running") || has("eviction")) {
+    return starts("bg_") || starts("f_");
+  }
+  if (has("fists") || has("fist") || has("warrior") || has("holiday_punch") || has("apoco")) {
+    return starts("f_");
+  }
+  // Engineer: fj_draw, pomson_draw, pstl_draw, wgl_draw, spk_draw, gun_draw, pda_draw, pdq_draw, box_draw
+  if (has("pomson")) return starts("pomson_");
+  if (has("short_circuit") || has("mechanical_arm")) return starts("spk_");
+  if (has("wrangler") || has("giger")) return starts("wgl_");
+  if (has("wrench") || has("jag") || has("southern_hospitality") || has("eureka") || has("gunslinger")) {
+    return starts("gun_") || starts("wrench_") || starts("wgl_");
+  }
+  if (has("toolbox")) return starts("box_");
+  if (has("pda") || has("builder")) return starts("pda_") || starts("pdq_") || starts("bld_");
+  // Medic: sg_draw (syringe/crossbow), draw (medigun), bs_draw (bonesaw)
+  if (has("syringegun") || has("syringe") || has("blutsauger") || has("overdose") || has("crossbow") || has("crusader")) {
+    return starts("sg_");
+  }
+  if (has("medigun") || has("kritzkrieg") || has("quickfix") || has("vaccinator")) {
+    return eq("draw");
+  }
+  if (has("bonesaw") || has("ubersaw") || has("vitasaw") || has("amputator") || has("solemn_vow") || has("hippocrates")) {
+    return starts("bs_");
+  }
+  // Sniper: draw (sniper rifle), bw_draw (bow), smg_draw, pj_draw (jarate), m_draw (kukri)
+  if (has("bow") || has("huntsman") || has("compound")) return starts("bw_");
+  if (has("smg") || has("carbine")) return starts("smg_");
+  if (has("jarate") || has("urine") || has("breadjar")) return starts("pj_");
+  if (has("sniperrifle") || has("sniper_rifle") || has("bazaar") || has("machina")
+      || has("sleeper") || has("hitman") || has("classic") || has("awp")) {
+    return eq("draw");
+  }
+  if (has("machete") || has("kukri") || has("shiv") || has("bushwacka") || has("shahanshah")) {
+    return starts("m_");
+  }
+  // Spy: draw (revolver), knife_draw, eternal_draw, c_sapper_draw, c_breadmonster_sapper_draw, acr_draw
+  if (has("eternal_reward") || has("wanga_prick")) return starts("eternal_");
+  if (has("knife") || has("kunai") || has("big_earner") || has("spycicle") || has("icicle") || has("sharp_dresser")) {
+    return starts("knife_");
+  }
+  if (has("breadmonster_sapper") || has("snack_attack")) return starts("c_breadmonster_sapper_draw");
+  if (has("sapper") || has("sd_sapper") || has("red_tape")) return starts("c_sapper_draw");
+  if (has("revolver") || has("ambassador") || has("letranger") || has("enforcer") || has("diamondback")) {
+    return eq("draw");
+  }
+  if (has("cigarette") || has("disguise")) return starts("acr_") || starts("pda_");
+  // Shared Pistol (Scout p_draw / Engineer pstl_draw) & Shotgun (Engineer fj_draw / Soldier-Pyro-Heavy draw)
   if (has("pistol") || has("lugermorph") || has("winger") || has("pocket_pistol") || has("capper")) {
-    return starts("pstl_") || starts("pistol_") || starts("p_");
+    return starts("pstl_") || starts("p_");
   }
-  if (has("pda") || has("toolbox") || has("builder")) {
-    return starts("pda_") || starts("pdq_") || starts("build_") || starts("box_");
-  }
-  if (has("wrangler") || has("giger")) {
-    return starts("wr_") || starts("wgl_");
-  }
-  if (has("shotgun") || has("frontier_justice") || has("widowmaker") || has("pomson") || has("rescue_ranger")) {
-    return starts("fj_") || starts("sg_") || starts("shg_") || starts("shotgun_");
-  }
-  if (has("scattergun") || has("double_barrel") || has("soda_popper") || has("shortstop") || has("babyface")) {
-    return starts("sg_") || starts("db_") || starts("scatter_");
-  }
-  if (has("bat") || has("sandman") || has("fish") || has("atomizer") || has("boston_basher") || has("wrap_assassin")) {
-    return starts("b_") || starts("bat_") || starts("melee_");
-  }
-  if (has("minigun") || has("tomislav") || has("natascha") || has("brass_beast") || has("huo")) {
-    return starts("m_") || starts("mini_");
-  }
-  if (has("sandwich") || has("sandvich") || has("chocolate") || has("steak") || has("banana")) {
-    return starts("sw_") || starts("s_");
-  }
-  if (has("fists") || has("boxing") || has("gloves") || has("gru") || has("kgb")) {
-    return starts("f_") || starts("kgb_") || starts("bg_");
-  }
-  if (has("sword") || has("claymore") || has("eyelander") || has("katana") || has("axe") || has("bottle")) {
-    return starts("sw_") || starts("cm_") || starts("b_") || starts("melee_");
+  if (has("shotgun") || has("frontier_justice") || has("widowmaker") || has("rescue_ranger")
+      || has("reserve_shooter") || has("panic_attack") || has("family_business")) {
+    return starts("fj_") || eq("draw");
   }
   return false;
 }

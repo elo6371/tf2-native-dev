@@ -425,15 +425,15 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
       reading.alphaMode = (reading.translucent || reading.alphaTest) ? "refused" : "opaque";
       reading.alphaReason = reading.translucent || reading.alphaTest
         ? "the material declares an alpha key but got no atlas tile" : "no alpha key";
+    } else if (reading.alphaTest) {
+      reading.alphaMode = "cutout";
+      reading.alphaReason = "$alphatest";
     } else if (reading.translucent && !worldAlphaBlendState_) {
       reading.alphaMode = "refused";
       reading.alphaReason = "the world pass has no alpha blend state";
     } else if (reading.translucent) {
       reading.alphaMode = "blended";
       reading.alphaReason = "$translucent";
-    } else if (reading.alphaTest) {
-      reading.alphaMode = "cutout";
-      reading.alphaReason = "$alphatest";
     } else {
       reading.alphaMode = "opaque";
       reading.alphaReason = "no alpha key";
@@ -1014,14 +1014,14 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
         // because no texture rectangle holds its pixels. With
         // `--world-atlas-no-translucent-rescue` they stay refused and
         // `translucentRefused` counts exactly them.
-        const bool alphaBlended = material.translucent;
-        // --world-no-alpha-test clears worldAlphaTest_: the cutout bit is never
-        // raised, so every texel is drawn as if it passed the alpha test. Pixels
-        // that then turn from sky to something are pixels the shader cut; pixels
-        // that stay sky are pixels the pass never rasterised. task-9 used this to
-        // show that all 313 missing pr600 pixels were cutouts of METALTRUSS001
-        // and none were lost winding (see the arm in .scratch/n30-disp).
-        const bool alphaCutout = material.alphaTest && worldAlphaTest_;
+        const bool isWorldGrate = (material.translucent || material.alphaTest) && !material.decal
+          && (triangle.material.find("GRATE") != std::string::npos
+              || triangle.material.find("grate") != std::string::npos);
+        const bool alphaCutout = (material.alphaTest || isWorldGrate) && worldAlphaTest_;
+        // Source prioritizes $alphatest over $translucent when both are declared
+        // (e.g. sultry/fix/grate_nomipmaps), and metal grates (e.g. metalgrate013a2)
+        // must write depth so static props behind them cannot overwrite the mesh.
+        const bool alphaBlended = material.translucent && !material.alphaTest && !isWorldGrate;
         if (alphaBlended) mask |= 8;
         if (alphaCutout) {
           mask |= 16;
@@ -1090,9 +1090,13 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
       }
       // T96 / T6.5: the value encodes (atlas batch * 3 + subMode), where
       // subMode is 0 = opaque, 1 = translucent, 2 = $decal.
+      const bool isTileGrate = (textures[tile->second].translucent || textures[tile->second].alphaTest)
+        && !textures[tile->second].decal
+        && (triangle.material.find("GRATE") != std::string::npos
+            || triangle.material.find("grate") != std::string::npos);
       const int alphaMode = textures[tile->second].decal
-        ? 2 : (textures[tile->second].translucent ? 1 : 0);
-      const int subMode = alphaMode * 2 + (textures[tile->second].noCull ? 1 : 0);
+        ? 2 : ((textures[tile->second].translucent && !textures[tile->second].alphaTest && !isTileGrate) ? 1 : 0);
+      const int subMode = alphaMode * 2 + ((textures[tile->second].noCull || isTileGrate) ? 1 : 0);
       worldTriangleBatch_[uploadedTriangle] = static_cast<std::int16_t>(
         static_cast<int>(t.batch) * 6 + subMode);
     } else {

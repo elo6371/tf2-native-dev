@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace tf2::native {
@@ -637,6 +638,10 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
   struct RawBrushEntity {
     std::string className;
     std::string model;
+    std::string targetName;
+    std::string target;
+    std::string startDisabled;
+    std::string renderMode;
     std::array<float, 3> origin{{0.0f, 0.0f, 0.0f}};
     bool hasOrigin = false;
     // T101: env_fog_controller's keys, carried raw. They are matched by name and
@@ -691,6 +696,10 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
         }
         if (key == "classname") current.className = value;
         else if (key == "model") current.model = value;
+        else if (key == "targetname") current.targetName = value;
+        else if (key == "target") current.target = value;
+        else if (key == "StartDisabled" || key == "startdisabled") current.startDisabled = value;
+        else if (key == "rendermode") current.renderMode = value;
         else if (key == "fogenable") current.fogEnable = value;
         else if (key == "fogstart") current.fogStart = value;
         else if (key == "fogend") current.fogEnd = value;
@@ -942,6 +951,13 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
   // D-14: which entity named each dmodel. -1 is "no entity did" -- worldspawn,
   // or a dmodel the entity lump never mentions -- and a refused model's row
   // carries this ordinal so the reader can find the entity in lump 0 directly.
+  std::unordered_set<std::string> areaPortalWindowTargets;
+  for (const auto& entity : brushEntities) {
+    if (entity.className == "func_areaportalwindow" && !entity.target.empty()) {
+      areaPortalWindowTargets.insert(entity.target);
+    }
+  }
+  std::vector<char> modelHidden(modelCount, 0);
   std::vector<int> modelEntityIndex(modelCount, -1);
   for (std::size_t entityIndex = 0; entityIndex < brushEntities.size(); ++entityIndex) {
     const auto& entity = brushEntities[entityIndex];
@@ -950,6 +966,13 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     if (index <= 0 || static_cast<std::size_t>(index) >= modelCount) continue;
     modelClassName[static_cast<std::size_t>(index)] = entity.className;
     modelEntityIndex[static_cast<std::size_t>(index)] = static_cast<int>(entityIndex);
+    const bool isAreaPortalTarget = entity.className == "func_brush"
+      && !entity.targetName.empty() && areaPortalWindowTargets.count(entity.targetName) != 0;
+    const bool isRenderNone = entity.renderMode == "10";
+    const bool isStartDisabled = entity.className == "func_brush" && entity.startDisabled == "1";
+    if (isAreaPortalTarget || isRenderNone || isStartDisabled) {
+      modelHidden[static_cast<std::size_t>(index)] = 1;
+    }
     if (entity.hasOrigin) {
       modelOrigin[static_cast<std::size_t>(index)] = entity.origin;
       modelHasOrigin[static_cast<std::size_t>(index)] = 1;
@@ -1026,18 +1049,16 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     if (index == 0) continue;   // worldspawn is always drawn
     ++map.brushModelsTotal;
     const auto& className = modelClassName[index];
-    const BspBrushKind brushKind = classifyBrushEntityClass(className, extraStaticClasses);
+    const BspBrushKind brushKind = modelHidden[index] != 0
+      ? BspBrushKind::NoDrawClip
+      : classifyBrushEntityClass(className, extraStaticClasses);
     if (brushKind == BspBrushKind::Static) {
       modelDrawn[index] = 1;
       ++map.brushModelsDrawn;
-      // N20: which drawn models carry a translation. func_lod is excluded on
-      // purpose and by evidence: it has no origin key at all on any of the four
-      // maps, and its vertices are already world-space (its face bounding box
-      // sits at the map's extent, not at (0,0,0)).
-      if (className == "func_lod") {
-        modelHasOrigin[index] = 0;
-        ++map.brushOriginLodExcluded;
-      } else if (modelHasOrigin[index] != 0) {
+      // N20 + instanced func_lod: maps using Hammer func_instance mirroring
+      // (e.g. cp_sultry_b8a) emit an explicit non-zero "origin" on func_lod.
+      // Maps whose func_lod has no origin key keep modelHasOrigin == 0.
+      if (modelHasOrigin[index] != 0) {
         const float shift = std::max({std::fabs(modelOrigin[index][0]),
           std::fabs(modelOrigin[index][1]), std::fabs(modelOrigin[index][2])});
         if (shift > 0.0f) {
@@ -1045,8 +1066,11 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
           map.brushOriginMaxShift = std::max(map.brushOriginMaxShift, shift);
         } else {
           modelHasOrigin[index] = 0;
-          ++map.brushOriginNoOrigin;
+          if (className == "func_lod") ++map.brushOriginLodExcluded;
+          else ++map.brushOriginNoOrigin;
         }
+      } else if (className == "func_lod") {
+        ++map.brushOriginLodExcluded;
       } else {
         ++map.brushOriginNoOrigin;
       }

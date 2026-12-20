@@ -29,7 +29,17 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
       request.finishMotionAnalysis = [&state] { return !state.skipAnalysis; };
       traceFmt("analysis: launcher scan start motion=%d", request.analysisScanEnabled ? 1 : 0);
       const double analysisStartMs = traceNowMs();
-      const auto status = openDemoSession(session, request);
+      DemoSessionStatus status = DemoSessionStatus::DemoOpenFailed;
+      std::string exceptionError;
+      try {
+        status = openDemoSession(session, request);
+      } catch (const std::exception& ex) {
+        exceptionError = ex.what();
+        traceFmt("analysis: launcher scan exception=%s", exceptionError.c_str());
+      } catch (...) {
+        exceptionError = "Unexpected error while scanning demo";
+        traceFmt("analysis: launcher scan unknown exception");
+      }
       const double sessionMs = traceNowMs() - analysisStartMs;
       request.importProgress = {};
       request.finishMotionAnalysis = {};
@@ -38,12 +48,22 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
         state.progress = 100;
         state.load = LauncherLoad::Results;
         if (!state.skipAnalysis) state.selection = -2;
-        if (state.skipAnalysis) {
-          state.playbackKills = buildMatchTimeline(session.networkSummary, nullptr).kills;
-        } else if (state.analyzeMatch) {
-          state.matchStats = session.cachedMatchStats.valid
-            ? session.cachedMatchStats
-            : buildDemoMatchStats(session.networkSummary);
+        try {
+          if (state.skipAnalysis) {
+            state.playbackKills = buildMatchTimeline(session.networkSummary, nullptr).kills;
+          } else if (state.analyzeMatch) {
+            state.matchStats = session.cachedMatchStats.valid
+              ? session.cachedMatchStats
+              : buildDemoMatchStats(session.networkSummary);
+          }
+        } catch (const std::exception& ex) {
+          traceFmt("analysis: launcher stats exception=%s", ex.what());
+          state.matchStats = {};
+          state.playbackKills.clear();
+        } catch (...) {
+          traceFmt("analysis: launcher stats unknown exception");
+          state.matchStats = {};
+          state.playbackKills.clear();
         }
         const double statsMs = traceNowMs() - statsStartMs;
         resultsReadyMs = traceNowMs();
@@ -55,7 +75,7 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
         if (std::getenv("TF2_D2D_AUTO_ROW") && !g_analysisResultRows.empty()) state.selection = 0;
       } else {
         if (!IsWindow(window)) return false;
-        state.error = request.nativeUi.snapshot().error;
+        state.error = !exceptionError.empty() ? exceptionError : request.nativeUi.snapshot().error;
         if (state.error.empty()) state.error = "Unable to read demo packets";
         state.load = LauncherLoad::ChooseDemo;
       }
@@ -76,9 +96,23 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
           lastAnalysisFrame = now;
           return surface.pump(window, runtime, true);
         };
-        const auto upgStatus = upgradeDemoSessionForPlayback(session, request);
+        DemoSessionStatus upgStatus = DemoSessionStatus::DemoOpenFailed;
+        try {
+          upgStatus = upgradeDemoSessionForPlayback(session, request);
+        } catch (const std::exception& ex) {
+          traceFmt("analysis: launcher upgrade exception=%s", ex.what());
+          state.error = ex.what();
+        } catch (...) {
+          traceFmt("analysis: launcher upgrade unknown exception");
+          state.error = "Unexpected error while preparing playback";
+        }
         request.importProgress = {};
-        if (upgStatus != DemoSessionStatus::Ok) return false;
+        if (upgStatus != DemoSessionStatus::Ok) {
+          if (!IsWindow(window)) return false;
+          state.selection = -2;
+          state.load = LauncherLoad::ChooseDemo;
+          continue;
+        }
         state.progress = 100;
       }
       return surface.pump(window, runtime, true) && IsWindow(window) != FALSE;

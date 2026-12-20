@@ -1039,8 +1039,130 @@
         #include "main_frame_cosmetics.h"
         const double sm5T3 = pacingNowMs();
         sm5AttachMs = sm5T3 - sm5T2;
+        // Map-placed ammo/health pack respawn tracker (TF2 game time: 10.0s, reset on round start).
+        struct MapPickupEventRow {
+          std::int32_t tick = -1;
+          std::int32_t userId = -1;
+          bool isAmmo = false;
+          bool isHealth = false;
+        };
+        static const void* cachedPickupDemoPtr = nullptr;
+        static std::size_t cachedPickupEventCount = static_cast<std::size_t>(-1);
+        static std::vector<MapPickupEventRow> cachedPickupEvents;
+        static std::vector<std::int32_t> cachedRoundStartTicks;
+        struct PickupHideWindow {
+          std::int32_t startTick = -1;
+          std::int32_t endTick = -1;
+        };
+        static std::unordered_map<std::uint16_t, PickupHideWindow> mapPickupHideWindows;
+        static std::int32_t lastPickupTrackerTick = -1;
+        const void* pickupDemoPtr = demoNetworkSummary.gameEvents.empty()
+          ? nullptr : static_cast<const void*>(demoNetworkSummary.gameEvents.data());
+        if (cachedPickupDemoPtr != pickupDemoPtr
+            || cachedPickupEventCount != demoNetworkSummary.gameEvents.size()) {
+          cachedPickupDemoPtr = pickupDemoPtr;
+          cachedPickupEventCount = demoNetworkSummary.gameEvents.size();
+          cachedPickupEvents.clear();
+          cachedRoundStartTicks.clear();
+          mapPickupHideWindows.clear();
+          lastPickupTrackerTick = -1;
+          for (const auto& ev : demoNetworkSummary.gameEvents) {
+            if (ev.name == "teamplay_round_start") {
+              cachedRoundStartTicks.push_back(ev.tick);
+            } else if (ev.name == "item_pickup") {
+              std::string itemName;
+              std::int32_t uid = -1;
+              for (const auto& f : ev.fields) {
+                if (f.first == "item") itemName = f.second;
+                else if (f.first == "userid") uid = static_cast<std::int32_t>(std::strtol(f.second.c_str(), nullptr, 10));
+              }
+              const bool isAmmo = itemName.rfind("ammopack_", 0) == 0;
+              const bool isHealth = itemName.rfind("medkit_", 0) == 0 || itemName == "tf_health_pack";
+              if ((isAmmo || isHealth) && uid > 0) {
+                cachedPickupEvents.push_back(MapPickupEventRow{ev.tick, uid, isAmmo, isHealth});
+              }
+            }
+          }
+        }
+        if (sceneTickKnown) {
+          if (lastPickupTrackerTick >= 0 && sceneTick < lastPickupTrackerTick) {
+            mapPickupHideWindows.clear();
+          }
+          lastPickupTrackerTick = sceneTick;
+          const double pickupTickRate = g_playback.tickRate > 0.0 ? g_playback.tickRate : 66.6666667;
+          const std::int32_t respawnTicks = static_cast<std::int32_t>(std::lround(10.0 * pickupTickRate));
+          // Latest round start at or before sceneTick resets all map pickups.
+          std::int32_t latestRoundStart = -1;
+          for (const std::int32_t rs : cachedRoundStartTicks) {
+            if (rs <= sceneTick && rs > latestRoundStart) latestRoundStart = rs;
+          }
+          // Record newly observed item_pickup events whose player is near a map pickup entity.
+          const std::int32_t matchWindowTicks = static_cast<std::int32_t>(std::lround(0.45 * pickupTickRate));
+          auto itEv = std::lower_bound(cachedPickupEvents.begin(), cachedPickupEvents.end(),
+            sceneTick - matchWindowTicks,
+            [](const MapPickupEventRow& row, std::int32_t t) { return row.tick < t; });
+          for (; itEv != cachedPickupEvents.end() && itEv->tick <= sceneTick; ++itEv) {
+            if (itEv->tick < latestRoundStart) continue;
+            std::int32_t pickerEntity = -1;
+            for (const auto& info : tf2::native::userInfosAtTick(demoNetworkSummary, itEv->tick)) {
+              if (info.userId == static_cast<std::uint32_t>(itEv->userId)) {
+                pickerEntity = info.entityIndex;
+                break;
+              }
+            }
+            if (pickerEntity <= 0 || static_cast<std::size_t>(pickerEntity) >= spectateSlots.size()
+                || !spectateSlots[static_cast<std::size_t>(pickerEntity)].hasOrigin) {
+              continue;
+            }
+            const auto& pOrig = spectateSlots[static_cast<std::size_t>(pickerEntity)].origin;
+            std::uint16_t bestEnt = 0;
+            float bestDist2 = 140.0f * 140.0f;
+            bool foundBest = false;
+            for (const auto& cand : drawCandidates) {
+              if (!cand.transform.hasOrigin) continue;
+              const bool candAmmo = cand.className.rfind("CItemAmmoPack", 0) == 0;
+              const bool candHealth = cand.className.rfind("CItemHealthKit", 0) == 0;
+              if ((itEv->isAmmo && !candAmmo) || (itEv->isHealth && !candHealth)) continue;
+              const float dx = cand.transform.origin[0] - pOrig[0];
+              const float dy = cand.transform.origin[1] - pOrig[1];
+              const float dz = cand.transform.origin[2] - pOrig[2];
+              const float d2 = dx * dx + dy * dy + dz * dz;
+              if (d2 < bestDist2) {
+                bestDist2 = d2;
+                bestEnt = cand.entityIndex;
+                foundBest = true;
+              }
+            }
+            if (foundBest) {
+              auto& win = mapPickupHideWindows[bestEnt];
+              if (itEv->tick > win.startTick) {
+                win.startTick = itEv->tick;
+                win.endTick = itEv->tick + respawnTicks;
+              }
+            }
+          }
+          // Prune expired or pre-round-start windows.
+          for (auto itW = mapPickupHideWindows.begin(); itW != mapPickupHideWindows.end(); ) {
+            if (sceneTick < itW->second.startTick || sceneTick >= itW->second.endTick
+                || itW->second.startTick < latestRoundStart) {
+              itW = mapPickupHideWindows.erase(itW);
+            } else {
+              ++itW;
+            }
+          }
+        }
         for (const auto& instance : drawCandidates) {
           if (mapNetworkEntities.count(instance.entityIndex)) continue;
+          const bool isMapRespawnPickup = instance.className.rfind("CItemAmmoPack", 0) == 0
+            || instance.className.rfind("CItemHealthKit", 0) == 0;
+          if (isMapRespawnPickup) {
+            if (!tf2::native::entityDormantShouldDraw(sceneDormantByIndex, instance.entityIndex)) {
+              continue;
+            }
+            if (mapPickupHideWindows.count(instance.entityIndex) != 0) {
+              continue;
+            }
+          }
           if (tf2::native::main_internal::g_cliProjectileModels
               && tf2::native::isProjectileTrackClass(instance.className)) continue;
           if (!instance.transform.hasOrigin) continue;
@@ -4850,6 +4972,7 @@
             && demoNetworkSummary.serverClassSchemas[classIndex].name == "CObjectSentrygun";
           const bool animatedDoor = path.find("door_slide") != std::string::npos
             || path.find("main_entrance_door") != std::string::npos
+            || path.find("lastmanhole") != std::string::npos
             || path.find("_dynamic.mdl") != std::string::npos;
           if (path != "models/props_gameplay/resupply_locker.mdl"
               && !building && !animatedDoor) continue;

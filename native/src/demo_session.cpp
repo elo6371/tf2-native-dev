@@ -680,6 +680,15 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
   auto& modelUnknownPaths = session.modelUnknownPaths;
   auto& itemSchemaHits = session.itemSchemaHits;
   auto& itemSchemaMisses = session.itemSchemaMisses;
+  if (session.progressiveLoader) {
+    session.progressiveLoader->cancel();
+    session.progressiveLoader.reset();
+  }
+  g_analysisResultRows.clear();
+  demoNetworkSummary = {};
+  demoIndex = {};
+  g_entityInterpIndex = {};
+  session.cachedMatchStats = {};
   const double sessionStartMs = traceNowMs();
   double openDemoMs = 0.0;
   double scanMs = 0.0;
@@ -716,13 +725,13 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
   }
   assets = tf2::native::AssetRoot::findInstalled(candidates);
   traceFmt("resources: requested=%s tf_root=%s valid=%d",
-    commandTfRoot.empty() ? "-" : commandTfRoot.string().c_str(),
-    assets.tfDirectory.empty() ? "-" : assets.tfDirectory.string().c_str(),
+    commandTfRoot.empty() ? "-" : commandTfRoot.u8string().c_str(),
+    assets.tfDirectory.empty() ? "-" : assets.tfDirectory.u8string().c_str(),
     assets.valid() ? 1 : 0);
   nativeUi.setTfRoot(assets.valid() ? assets.tfDirectory : fallbackTfRoot);
   // E11: the class-icon chain reads materials out of this same install.
-  tf2::native::mapOverviewSetTfRoot(assets.valid() ? assets.tfDirectory.string()
-    : fallbackTfRoot.string());
+  tf2::native::mapOverviewSetTfRoot(assets.valid() ? assets.tfDirectory.u8string()
+    : fallbackTfRoot.u8string());
   cacheDirectory = localCacheDirectory(cacheStatus);
   struct ImportInputs {
     std::string hashStatus;
@@ -759,6 +768,10 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
   demoNetworkSummary = {};
   // Capture pointers below borrow storage only until this synchronous scan returns.
   if (demoTickAuditRequested || analysisScanEnabled) demoNetworkSummary.tickAuditCapture = &demoTickAuditCapture;
+  struct TickAuditCaptureGuard {
+    tf2::native::DemoNetworkSummary& summary;
+    ~TickAuditCaptureGuard() { summary.tickAuditCapture = nullptr; }
+  } tickAuditCaptureGuard{demoNetworkSummary};
   if (wearableCaptureEnabled && !fastAnalysisOnly) demoNetworkSummary.wearableSlotCapture = &wearableSlotCapture;
   if (!fastAnalysisOnly) {
     demoNetworkSummary.cameraTrackLimits.enabled = true;
@@ -1290,6 +1303,9 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         }
       }
       }
+      if (fastAnalysisOnly) {
+        demoNetworkSummary = {};
+      }
       postScanMs = traceNowMs() - postScanStartMs;
       SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
       traceFmt("perf: demoStage1 openDemoMs=%.1f scanMs=%.1f postScanMs=%.1f totalMs=%.1f packets=%zu malformed=%zu",
@@ -1413,19 +1429,23 @@ DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const Demo
 }
 
 bool hasDemoAnalysisCache(const std::filesystem::path& demoPath) {
-  if (!kDemoDiskCacheEnabled || demoPath.empty()) return false;
-  std::error_code ec;
-  if (!std::filesystem::is_regular_file(demoPath, ec) || ec) return false;
-  const auto cacheDir = demoCacheDirectory();
-  if (cacheDir.empty() || !std::filesystem::is_directory(cacheDir, ec) || ec) return false;
-  std::string status = "failed";
-  const std::string sha = sha256File(demoPath, status);
-  if (sha.empty()) return false;
-  const auto path = cacheDir / (sha + ".analysis");
-  if (!std::filesystem::is_regular_file(path, ec) || ec) return false;
-  std::ifstream in(path, std::ios::binary);
-  std::uint32_t ver = 0;
-  return readCacheValue(in, ver) && ver == kQuickAnalysisCacheVersion;
+  try {
+    if (!kDemoDiskCacheEnabled || demoPath.empty()) return false;
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(demoPath, ec) || ec) return false;
+    const auto cacheDir = demoCacheDirectory();
+    if (cacheDir.empty() || !std::filesystem::is_directory(cacheDir, ec) || ec) return false;
+    std::string status = "failed";
+    const std::string sha = sha256File(demoPath, status);
+    if (sha.empty()) return false;
+    const auto path = cacheDir / (sha + ".analysis");
+    if (!std::filesystem::is_regular_file(path, ec) || ec) return false;
+    std::ifstream in(path, std::ios::binary);
+    std::uint32_t ver = 0;
+    return readCacheValue(in, ver) && ver == kQuickAnalysisCacheVersion;
+  } catch (...) {
+    return false;
+  }
 }
 
 }  // namespace tf2::native::main_internal

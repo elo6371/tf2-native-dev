@@ -188,8 +188,9 @@
 
           const std::int32_t switchTick = sceneTickKnown && sceneTick >= resolvedSceneTick
             ? sceneTick : resolvedSceneTick;
-          const float switchSubTickAlpha = g_playback.enabled
-            ? static_cast<float>(0.0)
+          const double fracTick = g_playbackControl.fractionalTick();
+          const float switchSubTickAlpha = g_playback.enabled && std::isfinite(fracTick)
+            ? static_cast<float>(std::clamp(fracTick - std::floor(fracTick), 0.0, 1.0))
             : 0.0f;
           const auto switchOutcome = tf2::native::advanceWeaponSwitch(
             weaponSwitch.state, switchTick,
@@ -220,20 +221,28 @@
           }
           weaponSwitch.lastPhase = switchOutcome.phase;
 
-          // The recorded sequence can be weapon-specific or already be an
-          // attack. Only synthesize a switch when it has no animation binding.
-          bool recordedSequenceBound = false;
-          if (switchBinding != nullptr && animationInput.hasSequence
-              && animationInput.sequence >= 0
+          // On SourceTV (no CTFViewModel entity) or when the recorded sequence is
+          // unbound or merely idle, drive the weapon's class-specific draw/deploy
+          // transition so every class smoothly raises newly switched weapons.
+          bool recordedSequenceActiveAction = false;
+          if (lookup.input.entityIndex >= 0 && switchBinding != nullptr
+              && animationInput.hasSequence && animationInput.sequence >= 0
               && static_cast<std::size_t>(animationInput.sequence)
                 < switchBinding->anims.sequences.size()) {
             const auto& recorded = switchBinding->anims.sequences[
               static_cast<std::size_t>(animationInput.sequence)];
-            recordedSequenceBound = recorded.animDesc >= 0
+            const bool bound = recorded.animDesc >= 0
               && static_cast<std::size_t>(recorded.animDesc)
                 < switchBinding->anims.animations.size();
+            if (bound) {
+              std::string lo = recorded.label;
+              for (char& ch : lo) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+              const bool isIdle = lo == "idle" || lo == "ref" || lo.find("idle") != std::string::npos;
+              recordedSequenceActiveAction = !isIdle;
+            }
           }
-          if (switchOutcome.overrideActive && !recordedSequenceBound) {
+          bool switchOverrideApplied = false;
+          if (switchOutcome.overrideActive && !recordedSequenceActiveAction) {
             animationInput.hasSequence = true;
             animationInput.sequence = switchOutcome.activeSequence;
             // The transition owns the cursor: the cycle comes from elapsed
@@ -241,9 +250,14 @@
             animationInput.sequenceStartTick = -1;
             animationInput.hasCycle = true;
             animationInput.cycle = switchOutcome.activeCycle;
+            switchOverrideApplied = true;
           }
           weaponSwitch.lastBinding = switchBinding;
           weaponSwitch.lastArmsPath = animationInput.entityModelPath;
+          if (switchOverrideApplied) {
+            weaponSwitch.lastObservedModelIndex = animationInput.hasModelIndex ? animationInput.modelIndex : -1;
+            weaponSwitch.lastObservedModelPath = animationInput.entityModelPath;
+          }
         }
         // T6.3: protect against model switches (CTFViewModel::m_nModelIndex or
         // entityModelPath change): reset cycle=0 on the switch frame, clamp/fallback

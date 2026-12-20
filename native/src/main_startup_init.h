@@ -1,5 +1,15 @@
 // Extracted from main.cpp: wWinMain DPI/window registration, settings pre-scan, D3D/D2D init & diagnostic switches.
   openTrace();
+  struct ComApartmentGuard {
+    bool initialized = false;
+    ComApartmentGuard() {
+      const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+      initialized = SUCCEEDED(hr);
+    }
+    ~ComApartmentGuard() {
+      if (initialized) CoUninitialize();
+    }
+  } comApartmentGuard;
   // Keep the render surface in physical pixels on mixed-DPI desktop setups.
   if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
     SetProcessDPIAware();
@@ -300,11 +310,14 @@
     callbacks.selectRecent = &d2dSelectRecentCallback;
     callbacks.analyzeDemo = &d2dAnalyzeDemoCallback;
     callbacks.toggleMatchAnalysis = [](void*) {
-      if (g_launcherImport.load == LauncherLoad::Preparing) return;
+      if (g_launcherImport.load == LauncherLoad::Analyzing
+          || g_launcherImport.load == LauncherLoad::Preparing) return;
       g_launcherImport.analyzeMatch = !g_launcherImport.analyzeMatch;
       if (g_launcherImport.load == LauncherLoad::Results) {
         g_launcherImport.matchStats = g_launcherImport.analyzeMatch && g_d2dDemoSession
-          ? tf2::native::buildDemoMatchStats(g_d2dDemoSession->networkSummary)
+          ? (g_d2dDemoSession->cachedMatchStats.valid
+              ? g_d2dDemoSession->cachedMatchStats
+              : tf2::native::buildDemoMatchStats(g_d2dDemoSession->networkSummary))
           : tf2::native::DemoMatchStats{};
       }
     };

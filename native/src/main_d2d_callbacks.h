@@ -100,10 +100,12 @@ tf2::native::UiSnapshot d2dSnapshotCallback(void*) {
   return snapshot;
 }
 
+static bool g_choosingDemoFile = false;
+
 // Relaunch through the normal map and model loader, with an analysis review
 // before the workspace is opened.
 bool d2dOpenDemoPath(std::filesystem::path path) {
-  if (path.empty()) return false;
+  if (path.empty() || g_choosingDemoFile) return false;
   if (g_launcherImport.load == LauncherLoad::Analyzing || g_launcherImport.load == LauncherLoad::Preparing) return false;
   if (g_launcherImport.load == LauncherLoad::ChooseDemo || g_launcherImport.load == LauncherLoad::Selected
       || g_launcherImport.load == LauncherLoad::Results) {
@@ -176,20 +178,26 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
 }
 
 void d2dOpenFileCallback(void*) {
-  if (!g_nativeUi || !g_productWindow) return;
+  if (!g_nativeUi || !g_productWindow || g_choosingDemoFile) return;
   if (g_launcherImport.load == LauncherLoad::Analyzing || g_launcherImport.load == LauncherLoad::Preparing) return;
   std::filesystem::path path;
-  if (chooseDemoFile(g_productWindow, path)) (void)d2dOpenDemoPath(path);
+  bool picked = false;
+  {
+    g_choosingDemoFile = true;
+    struct ResetGuard { ~ResetGuard() { g_choosingDemoFile = false; } } guard;
+    picked = chooseDemoFile(g_productWindow, path);
+  }
+  if (picked && IsWindow(g_productWindow)) (void)d2dOpenDemoPath(std::move(path));
 }
 
 void d2dOpenRecentCallback(void*, std::size_t index) {
-  if (!g_nativeUi) return;
+  if (!g_nativeUi || g_choosingDemoFile) return;
   const auto& recent = g_nativeUi->settings().recentDemos;
   if (index < recent.size()) (void)d2dOpenDemoPath(recent[index]);
 }
 
 void d2dSelectRecentCallback(void*, std::size_t index) {
-  if (!g_nativeUi || g_launcherImport.load == LauncherLoad::Inactive
+  if (!g_nativeUi || g_choosingDemoFile || g_launcherImport.load == LauncherLoad::Inactive
       || g_launcherImport.load == LauncherLoad::Analyzing || g_launcherImport.load == LauncherLoad::Preparing) return;
   const auto& recent = g_nativeUi->settings().recentDemos;
   if (index >= recent.size() || (recent[index] == g_launcherImport.demo
@@ -205,7 +213,7 @@ void d2dSelectRecentCallback(void*, std::size_t index) {
 }
 
 void d2dAnalyzeDemoCallback(void*, int selectedRecent) {
-  if (!g_nativeUi || g_launcherImport.load == LauncherLoad::Analyzing
+  if (!g_nativeUi || g_choosingDemoFile || g_launcherImport.load == LauncherLoad::Analyzing
       || g_launcherImport.load == LauncherLoad::Preparing) {
     return;
   }

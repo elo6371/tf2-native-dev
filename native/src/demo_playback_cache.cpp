@@ -246,24 +246,28 @@ void pruneDemoCacheDirectory(const std::filesystem::path& dir, const std::filesy
   };
   std::vector<Entry> entries;
   std::uint64_t total = 0;
-  const std::string keepName = keepPath.filename().string();
-  const std::string keepSha = keepName.size() >= 64 ? keepName.substr(0, 64) : keepName;
-  for (const auto& it : std::filesystem::directory_iterator(dir, ec)) {
-    if (ec || !it.is_regular_file(ec)) continue;
-    const auto ext = it.path().extension().string();
-    if (ext == ".playback") {
+  const std::wstring keepName = keepPath.filename().wstring();
+  const std::wstring keepSha = keepName.size() >= 64 ? keepName.substr(0, 64) : keepName;
+  std::filesystem::directory_iterator it(dir, ec);
+  const std::filesystem::directory_iterator end;
+  for (; !ec && it != end; it.increment(ec)) {
+    std::error_code entryEc;
+    if (!it->is_regular_file(entryEc) || entryEc) continue;
+    const std::wstring ext = it->path().extension().wstring();
+    if (ext == L".playback") {
       std::error_code rmEc;
-      std::filesystem::remove(it.path(), rmEc);
+      std::filesystem::remove(it->path(), rmEc);
       continue;
     }
-    if (ext != ".analysis") continue;
-    const auto sz = it.file_size(ec);
-    if (ec) continue;
-    const auto mt = it.last_write_time(ec);
+    if (ext != L".analysis") continue;
+    const auto sz = it->file_size(entryEc);
+    if (entryEc) continue;
+    const auto mt = it->last_write_time(entryEc);
+    if (entryEc) continue;
     total += sz;
-    const std::string itName = it.path().filename().string();
-    if (it.path() == keepPath || (!keepSha.empty() && itName.rfind(keepSha, 0) == 0)) continue;
-    entries.push_back({it.path(), sz, mt});
+    const std::wstring itName = it->path().filename().wstring();
+    if (it->path() == keepPath || (!keepSha.empty() && itName.rfind(keepSha, 0) == 0)) continue;
+    entries.push_back({it->path(), sz, mt});
   }
   if (total <= kCacheMaxTotalBytes) return;
   std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {

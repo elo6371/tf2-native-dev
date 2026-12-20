@@ -181,9 +181,7 @@ bool isStaticMapObjectClass(const std::string& className) {
       || className == "CFuncTrackTrain" || className == "CFuncRotating"
       || className == "CFuncIllusionary" || className == "CFuncReflectiveGlass"
       || className == "CFuncConveyor" || className == "CFuncSimpleLadder"
-      || className == "CObjectCartDispenser" || className == "CTeamTrainWatcher"
-      || className.rfind("CItemHealthKit", 0) == 0
-      || className.rfind("CItemAmmoPack", 0) == 0) {
+      || className == "CObjectCartDispenser" || className == "CTeamTrainWatcher") {
     return true;
   }
   return false;
