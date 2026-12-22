@@ -255,6 +255,10 @@ PersistentSettings loadSettings() {
   // capture's pixels exactly where they were. That is the whole reason the field
   // is read with a false fallback rather than being enabled anywhere.
   result.render.projectileTrajectory = readBool(file, L"projectileTrajectory", false);
+  result.render.playerSightLines = readBool(file, L"playerSightLines", false);
+  result.playerSightLinesGiven = hasKey(file, L"playerSightLines");
+  result.render.ragdolls = readBool(file, L"ragdolls", true);
+  result.ragdollsGiven = hasKey(file, L"ragdolls");
   result.render.workspaceFollowOnlyKills = readBool(file, L"workspaceFollowOnlyKills", true);
   result.render.showDamageNumbers = readBool(file, L"showDamageNumbers", true);
   result.render.burningVignette = readBool(file, L"burningVignette", true);
@@ -415,6 +419,10 @@ bool saveSettings(const PersistentSettings& settings) {
           && !writeBool(temporary, L"cosmetics", settings.features.cosmetics))
       || ((settings.halloweenCosmeticsGiven || hasKey(file, L"halloweenCosmetics"))
           && !writeBool(temporary, L"halloweenCosmetics", settings.features.halloweenCosmetics))
+      || ((settings.playerSightLinesGiven || hasKey(file, L"playerSightLines"))
+          && !writeBool(temporary, L"playerSightLines", render.playerSightLines))
+      || ((settings.ragdollsGiven || hasKey(file, L"ragdolls"))
+          && !writeBool(temporary, L"ragdolls", render.ragdolls))
       // T52: the overlay's two keys, written here so there is ONE ini writer. A
       // second writer racing this one is how a settings file ends up with half of
       // one round's keys.

@@ -1026,7 +1026,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         : (g_cameraMode.mode() == tf2::native::CameraMode::FreeLook);
       if (activePaneFreeLook) {
         const float factor = wheelSteps > 0.0f ? 1.15f : (1.0f / 1.15f);
-        g_freeCameraSpeedScale = std::clamp(g_freeCameraSpeedScale * factor, 0.25f, 4.0f);
+        g_freeCameraSpeedScale = std::clamp(g_freeCameraSpeedScale * factor, 0.10f, 8.0f);
         return 0;
       }
       // U4 step 3: the wheel zooms the selected pane, like the drag orbits it.
@@ -1501,6 +1501,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             bms.push_back(g_playback.tick);
             std::sort(bms.begin(), bms.end());
           }
+          tf2::native::main_internal::saveTickBookmarksSidecar(g_activeDemoFilePath, bms);
           InvalidateRect(window, nullptr, FALSE);
           return 0;
         } else if (!g_playback.tickBookmarks.empty()) {
@@ -1522,13 +1523,50 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
       }
     }
+    // Item 10/11: FreeCam Campath (Ctrl+Alt+K/P/C), Clean Screenshot (F10), Clip Export (Ctrl+E).
+    if ((lParam & (1u << 30)) == 0u && !g_textFieldFocused) {
+      const bool ctrlDown = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+      const bool altDown = (GetKeyState(VK_MENU) & 0x8000) != 0;
+      if (ctrlDown && altDown && wParam == 'K' && g_workspaceFreeCamera.valid) {
+        g_freeCamPath.addKeyframe(static_cast<double>(g_playback.tick),
+          g_workspaceFreeCamera.eye, g_workspaceFreeCamera.pitch, g_workspaceFreeCamera.yaw);
+        traceFmt("campath: add-keyframe tick=%d count=%zu", g_playback.tick, g_freeCamPath.size());
+        return 0;
+      }
+      if (ctrlDown && altDown && wParam == 'P') {
+        const bool active = g_freeCamPath.togglePlaying();
+        if (active && g_cameraMode.mode() != tf2::native::CameraMode::FreeLook) {
+          g_cameraMode.setMode(tf2::native::CameraMode::FreeLook);
+        }
+        traceFmt("campath: playing=%d count=%zu", active ? 1 : 0, g_freeCamPath.size());
+        return 0;
+      }
+      if (ctrlDown && altDown && wParam == 'C') {
+        g_freeCamPath.clear();
+        traceFmt("campath: cleared");
+        return 0;
+      }
+      if (!ctrlDown && !altDown && wParam == VK_F10 && g_renderer) {
+        const std::wstring outPng = tf2::native::main_internal::buildScreenshotOutputPath(
+          g_activeMapName, g_playback.tick);
+        g_renderer->requestFrameCapture(outPng);
+        traceFmt("capture: f10-screenshot tick=%d", g_playback.tick);
+        return 0;
+      }
+      if (ctrlDown && !altDown && wParam == 'E' && !g_activeDemoFilePath.empty()) {
+        const auto bat = tf2::native::main_internal::writeClipExportBatch(
+          g_activeDemoFilePath, g_activeMapName, g_playback.tick, g_playback.tickBookmarks);
+        traceFmt("export: clip-batch=%s", bat.string().c_str());
+        return 0;
+      }
+    }
     // SET-1 (wiring for F): Ctrl+, opens the owned settings panel. Checked before
     // the repeat filter because isSettingsPanelOpenHotkey rejects repeats itself.
     if (g_d2dRuntime.enabled() && (lParam & (1u << 30)) == 0u
         && wParam == VK_OEM_COMMA && (GetKeyState(VK_CONTROL) & 0x8000)
         && !(GetKeyState(VK_SHIFT) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
       releaseFreeCamMouseLock(window);
-      tf2::native::openShortcutSettings(window, g_keybinds, g_keyBinds, g_renderer, g_nativeUi);
+      tf2::native::openShortcutSettings(window, g_keybinds, g_keyBinds, g_renderer, g_nativeUi, &g_stackDamageNumbers);
       return 0;
     }
     if (tf2::native::main_internal::handleSettingsPanelKeyDown(window,

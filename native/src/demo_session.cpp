@@ -6,7 +6,7 @@
 // outputs whose initializers moved (assets/cacheDirectory/hashStatus/demoSha256)
 // are assigned, everything else already lives in main and travels by reference.
 #include "main_internal.h"
-
+constexpr std::uint32_t kQuickAnalysisCacheVersion = 0x44414d47; // DMAE (+ POV anti-cheat PVS guard & relaxed caps)
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -73,8 +73,8 @@ void writeCacheRows(std::ostream& output, const std::vector<T>& rows) {
     static_cast<std::streamsize>(rows.size() * sizeof(T)));
 }
 
-constexpr std::uint32_t kAnalysisCacheVersion = 0x37414d44; // DMA7 (LZMS compressed analysis cache)
-constexpr std::uint32_t kQuickAnalysisCacheVersion = 0x43414d44; // DMAA (serverTick event alignment + teleport FP fix)
+constexpr std::uint32_t kAnalysisCacheVersion = 0x39414d44; // DMA9 (+ POV anti-cheat PVS guard & relaxed caps)
+constexpr std::uint32_t kQuickAnalysisCacheVersion = 0x44414d47; // DMAE (+ POV anti-cheat PVS guard & relaxed caps)
 
 struct QuickAnalysisCache {
   tf2::native::UiMotionAnalysis motionAnalysis;
@@ -878,16 +878,18 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         demoNetworkSummary.entityTransformLimits.enabled = true;
         auto& transformLimits = demoNetworkSummary.entityTransformLimits;
         transformLimits.interactiveClasses = request.entityInterpInteractive;
-        // Four ticks cover roughly 60 ms at TF2's normal tick rate.
-        if (transformLimits.interactiveClasses) transformLimits.minTickStride = 4;
+        // Capture full tick-rate transforms (stride=1) so 66Hz POV demos interpolate smoothly without 16.5Hz stutter.
+        if (transformLimits.interactiveClasses) {
+          transformLimits.minTickStride = 1;
+          transformLimits.maxSamples = 4000000u;
+        }
       }
       demoNetworkSummary.entityHistoryLimits.archiveOnDisk = request.archiveEntityStatesOnDisk;
       demoNetworkSummary.entityHistoryLimits.retainArchivedDeltas = request.retainArchivedEntityDeltas;
       demoNetworkSummary.entityHistoryLimits.maxEvents =
-        demoIndex.packetCount >= 35000u ? 98304u : 49152u;
-      if (demoIndex.packetCount >= 35000u) {
-        demoNetworkSummary.entityHistoryLimits.checkpointStride = 1024u;
-      }
+        demoIndex.packetCount >= 35000u ? 262144u : 131072u;
+      demoNetworkSummary.entityHistoryLimits.maxCheckpoints = 64u;
+      demoNetworkSummary.entityHistoryLimits.checkpointStride = demoIndex.packetCount >= 60000u ? 512u : 256u;
       demoNetworkSummary.captureProjectileModels = request.captureProjectileModels;
       demoNetworkSummary.projectileTrackLimits.enabled = request.captureProjectileModels;
       if (request.captureProjectileModels) {
@@ -1351,12 +1353,15 @@ DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const Demo
   if (request.entityInterp) {
     demoNetworkSummary.entityTransformLimits.enabled = true;
     demoNetworkSummary.entityTransformLimits.interactiveClasses = request.entityInterpInteractive;
-    if (request.entityInterpInteractive) demoNetworkSummary.entityTransformLimits.minTickStride = 4;
+    if (request.entityInterpInteractive) {
+      demoNetworkSummary.entityTransformLimits.minTickStride = 1;
+      demoNetworkSummary.entityTransformLimits.maxSamples = 4000000u;
+    }
   }
   demoNetworkSummary.entityHistoryLimits.archiveOnDisk = request.archiveEntityStatesOnDisk;
   demoNetworkSummary.entityHistoryLimits.retainArchivedDeltas = request.retainArchivedEntityDeltas;
-  demoNetworkSummary.entityHistoryLimits.maxEvents = demoIndex.packetCount >= 35000u ? 98304u : 49152u;
-  if (demoIndex.packetCount >= 35000u) demoNetworkSummary.entityHistoryLimits.checkpointStride = 1024u;
+  demoNetworkSummary.entityHistoryLimits.maxEvents = demoIndex.packetCount >= 35000u ? 262144u : 131072u;
+  demoNetworkSummary.entityHistoryLimits.checkpointStride = demoIndex.packetCount >= 60000u ? 512u : 256u;
   demoNetworkSummary.captureProjectileModels = request.captureProjectileModels;
   demoNetworkSummary.projectileTrackLimits.enabled = request.captureProjectileModels;
   if (request.captureProjectileModels) demoNetworkSummary.projectileTrackLimits.maxSamples = 2000000u;

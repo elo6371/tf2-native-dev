@@ -101,10 +101,18 @@
       g_spectateDirector.pickManual(g_spectateManualTarget);
       g_spectateManualTarget = -1;
     }
+    static std::int32_t s_lastPovHoldTarget = -1;
     if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
         && g_workspaceFollowOverride && g_povDesiredTargetEntity > 0
         && g_povDesiredTargetEntity != g_recordingClassification.recorderEntityIndex
         && spectateSnapshotDrawable) {
+      if (s_lastPovHoldTarget != g_povDesiredTargetEntity) {
+        s_lastPovHoldTarget = g_povDesiredTargetEntity;
+        g_povHoldCamera.valid = false;
+        g_povTargetLeftPvs = false;
+        g_povHeldTargetDead = false;
+        g_povHeldTargetName.clear();
+      }
       std::string desiredName;
       for (const auto& row : g_workspacePlayerRows) {
         if (row.entity == g_povDesiredTargetEntity && !row.name.empty()) {
@@ -134,19 +142,67 @@
           && !g_spectateDirector.hidesModel(g_povDesiredTargetEntity);
         if (desiredAlive) g_povHeldTargetDead = false;
       }
+      const auto captureTargetEntityPose = [&](WorkspaceCameraPose& outPose) -> bool {
+        if (g_povDesiredTargetEntity <= 0
+            || static_cast<std::size_t>(g_povDesiredTargetEntity) >= spectateSlots.size()) {
+          return false;
+        }
+        const auto& slot = spectateSlots[static_cast<std::size_t>(g_povDesiredTargetEntity)];
+        if (!slot.hasOrigin) return false;
+        float viewOffsetZ = 68.0f;
+        float pitch = 0.0f;
+        float yaw = 0.0f;
+        if (static_cast<std::size_t>(g_povDesiredTargetEntity) < currentEntityStates.size()) {
+          const auto& st = currentEntityStates[static_cast<std::size_t>(g_povDesiredTargetEntity)];
+          if (const auto* vo = tf2::native::findPropertyCandidate(st, "m_vecViewOffset[2]")) {
+            const float z = vo->type == tf2::native::SendPropType::Int
+              ? static_cast<float>(vo->intValue) : vo->x;
+            if (std::isfinite(z) && z > 10.0f && z < 120.0f) viewOffsetZ = z;
+          }
+          if (const auto* ang = tf2::native::findPropertyCandidate(st, "m_angEyeAngles")) {
+            if (std::isfinite(ang->x)) pitch = ang->x;
+            if (std::isfinite(ang->y)) yaw = ang->y;
+          } else {
+            if (const auto* p0 = tf2::native::findPropertyCandidate(st, "m_angEyeAngles[0]")) {
+              const float v = p0->type == tf2::native::SendPropType::Int
+                ? static_cast<float>(p0->intValue) : p0->x;
+              if (std::isfinite(v)) pitch = v;
+            }
+            if (const auto* p1 = tf2::native::findPropertyCandidate(st, "m_angEyeAngles[1]")) {
+              const float v = p1->type == tf2::native::SendPropType::Int
+                ? static_cast<float>(p1->intValue) : p1->x;
+              if (std::isfinite(v)) yaw = v;
+            }
+          }
+        }
+        outPose.valid = true;
+        outPose.eye[0] = slot.origin[0];
+        outPose.eye[1] = slot.origin[1];
+        outPose.eye[2] = slot.origin[2] + viewOffsetZ;
+        outPose.pitch = pitch;
+        outPose.yaw = yaw;
+        return true;
+      };
       if (desiredCulled || (g_povTargetLeftPvs && !desiredAlive)) {
-        if (!g_povHoldCamera.valid && g_renderer) {
-          g_povHoldCamera.valid = g_renderer->cameraPoseMapWorld(
-            g_povHoldCamera.eye, g_povHoldCamera.pitch, g_povHoldCamera.yaw);
+        if (!g_povHoldCamera.valid) {
+          if (!captureTargetEntityPose(g_povHoldCamera) && g_renderer
+              && g_spectateDirector.targetIndex() == g_povDesiredTargetEntity) {
+            g_povHoldCamera.valid = g_renderer->cameraPoseMapWorld(
+              g_povHoldCamera.eye, g_povHoldCamera.pitch, g_povHoldCamera.yaw);
+          }
         }
         g_povTargetLeftPvs = true;
-      } else if (g_povTargetLeftPvs) {
-        g_povTargetLeftPvs = false;
-        g_povHeldTargetDead = false;
-        g_povHoldCamera.valid = false;
-        g_spectateDirector.pickManual(g_povDesiredTargetEntity);
+      } else {
+        // Keep last pre-cull pose fresh while target is inside PVS so sudden culling holds exact last frame.
+        captureTargetEntityPose(g_povHoldCamera);
+        if (g_povTargetLeftPvs) {
+          g_povTargetLeftPvs = false;
+          g_povHeldTargetDead = false;
+          g_spectateDirector.pickManual(g_povDesiredTargetEntity);
+        }
       }
     } else if (!g_workspaceFollowOverride) {
+      s_lastPovHoldTarget = -1;
       g_povTargetLeftPvs = false;
       g_povHeldTargetDead = false;
       g_povHoldCamera.valid = false;
@@ -1017,10 +1073,16 @@
       continue;
     }
 
-    const double remainingFrameMs = (targetFrameSeconds - elapsed) * 1000.0;
-    const DWORD waitMs = precisePlaybackPacing
-      ? frameWaiter.waitPrecisely(remainingFrameMs, now, frequency)
-      : frameWaiter.wait(remainingFrameMs, now, frequency);
+    LARGE_INTEGER frameWorkEnd{};
+    QueryPerformanceCounter(&frameWorkEnd);
+    const double frameWorkSeconds = static_cast<double>(frameWorkEnd.QuadPart - now.QuadPart)
+      / static_cast<double>(frequency.QuadPart);
+    const double remainingFrameMs = (targetFrameSeconds - frameWorkSeconds) * 1000.0;
+    const DWORD waitMs = (precisePlaybackPacing && !renderer.settings().vsync)
+      ? 0u
+      : (precisePlaybackPacing
+          ? frameWaiter.waitPrecisely(remainingFrameMs, now, frequency)
+          : frameWaiter.wait(remainingFrameMs, now, frequency));
     if (waitMs != 0) {
       ++waitCalls;
       waitMsTotal += waitMs;

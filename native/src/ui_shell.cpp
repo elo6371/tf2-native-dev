@@ -1487,6 +1487,16 @@ void appendUiShellKillfeedShapes(
           1.0f, 0.125f, 0.125f, (std::min)(0.95f, 0.32f * boost * a));
       pushOverlayCircle(out, glowCx, glowCy, glowRx * 0.45f, glowRy * 0.45f,
           1.0f, 0.18f, 0.18f, (std::min)(0.95f, 0.42f * boost * a));
+    } else if (row.miniCrit) {
+      const float glowCx = cursorX + iconW * 0.5f;
+      const float glowCy = y + rowH * 0.5f;
+      const float glowRx = iconW * 0.58f;
+      const float glowRy = rowH * 0.38f;
+      const float boost = row.highlighted ? 1.20f : 1.0f;
+      pushOverlayCircle(out, glowCx, glowCy, glowRx, glowRy,
+          1.0f, 0.80f, 0.18f, (std::min)(0.90f, 0.20f * boost * a));
+      pushOverlayCircle(out, glowCx, glowCy, glowRx * 0.55f, glowRy * 0.55f,
+          1.0f, 0.88f, 0.30f, (std::min)(0.90f, 0.36f * boost * a));
     }
 
     if (slot != nullptr) {

@@ -2340,12 +2340,111 @@ void ensureKillfeedIconsLoaded(const tf2::native::MatchTimelineReport& timeline,
       g_killfeedChain = std::make_unique<tf2::native::AssetStoreChain>(assets.tfDirectory);
       std::size_t refused = 0;
       tf2::native::main_internal::mountReplayArchives(assets, *g_killfeedChain, refused);
-      const auto lookup = g_killfeedChain->lookup("scripts/mod_textures.txt");
-      if (lookup.found() && !lookup.bytes.empty()) {
+      const auto mergeModIndex = [](tf2::native::ModTextureIndex& dst,
+          const tf2::native::ModTextureIndex& src) {
+        for (const auto& entry : src.entries) {
+          std::string lower = entry.key;
+          for (char& ch : lower) {
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+          }
+          if (dst.byKey.find(lower) != dst.byKey.end()) continue;
+          dst.byKey.emplace(std::move(lower), dst.entries.size());
+          dst.entries.push_back(entry);
+        }
+      };
+      const auto resolveRelativeVirtualPath = [](std::string_view baseFile, std::string_view rel) {
+        std::string r(rel);
+        for (char& ch : r) { if (ch == '\\') ch = '/'; }
+        std::string dir;
+        const std::size_t slash = baseFile.rfind('/');
+        if (slash != std::string_view::npos) dir = std::string(baseFile.substr(0, slash + 1));
+        std::string joined = (!r.empty() && r.front() == '/') ? r.substr(1) : (dir + r);
+        std::vector<std::string> parts;
+        std::size_t pos = 0;
+        while (pos <= joined.size()) {
+          const std::size_t next = joined.find('/', pos);
+          const std::string part = joined.substr(pos, next == std::string::npos ? next : next - pos);
+          if (part == "..") { if (!parts.empty()) parts.pop_back(); }
+          else if (!part.empty() && part != ".") parts.push_back(part);
+          if (next == std::string::npos) break;
+          pos = next + 1;
+        }
+        std::string out;
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+          if (i > 0) out.push_back('/');
+          out += parts[i];
+        }
+        return out;
+      };
+      std::vector<std::string> visited;
+      auto loadWithBase = [&](auto&& self, const tf2::native::AssetStoreChain& chain,
+          const std::string& virtualPath) -> void {
+        if (visited.size() >= 32) return;
+        std::string lowerPath = virtualPath;
+        for (char& ch : lowerPath) {
+          if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+        }
+        for (const auto& seen : visited) { if (seen == lowerPath) return; }
+        visited.push_back(lowerPath);
+        const auto lookup = chain.lookup(virtualPath);
+        if (!lookup.found() || lookup.bytes.empty()) return;
         const std::string_view text(
             reinterpret_cast<const char*>(lookup.bytes.data()), lookup.bytes.size());
-        g_killfeedAssetsOk = tf2::native::parseModTextures(text, g_modTextureIndex, &err);
+        std::size_t lineStart = 0;
+        while (lineStart < text.size()) {
+          std::size_t lineEnd = text.find('\n', lineStart);
+          if (lineEnd == std::string_view::npos) lineEnd = text.size();
+          std::string_view line = text.substr(lineStart, lineEnd - lineStart);
+          lineStart = (lineEnd < text.size()) ? lineEnd + 1 : text.size();
+          while (!line.empty() && (line.front() == ' ' || line.front() == '\t' || line.front() == '\r')) line.remove_prefix(1);
+          auto startsWithBaseCi = [](std::string_view sv) {
+            if (sv.size() < 5 || sv[0] != '#') return false;
+            const char ref[5] = {'#', 'b', 'a', 's', 'e'};
+            for (std::size_t k = 1; k < 5; ++k) {
+              char c = sv[k];
+              if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+              if (c != ref[k]) return false;
+            }
+            return sv.size() == 5 || sv[5] == ' ' || sv[5] == '\t' || sv[5] == '"';
+          };
+          if (startsWithBaseCi(line)) {
+            const std::size_t q1 = line.find('"', 5);
+            const std::size_t q2 = (q1 != std::string_view::npos) ? line.find('"', q1 + 1) : std::string_view::npos;
+            if (q1 != std::string_view::npos && q2 != std::string_view::npos && q2 > q1 + 1) {
+              const std::string nextPath = resolveRelativeVirtualPath(virtualPath, line.substr(q1 + 1, q2 - q1 - 1));
+              if (!nextPath.empty()) self(self, chain, nextPath);
+            }
+          }
+        }
+        tf2::native::ModTextureIndex parsed;
+        std::string parseErr;
+        if (tf2::native::parseModTextures(text, parsed, &parseErr)) {
+          mergeModIndex(g_modTextureIndex, parsed);
+        }
+      };
+      loadWithBase(loadWithBase, *g_killfeedChain, "scripts/mod_textures.txt");
+      // Fallback: merge official VPK scripts/mod_textures.txt if custom HUD omitted icons or used unresolvable #base.
+      if (g_modTextureIndex.empty() || !g_modTextureIndex.find("skull")) {
+        tf2::native::AssetStoreChain vpkOnlyChain(assets.tfDirectory);
+        for (const auto& vpkName : {"tf2_misc_dir.vpk", "tf2_textures_dir.vpk"}) {
+          const auto vpkPath = assets.tfDirectory / vpkName;
+          std::error_code ec;
+          if (std::filesystem::is_regular_file(vpkPath, ec) && !ec) {
+            auto arc = std::make_shared<tf2::native::VpkArchive>();
+            if (arc->open(vpkPath, nullptr)) vpkOnlyChain.addArchive(arc, vpkPath);
+          }
+        }
+        const auto vpkLookup = vpkOnlyChain.lookup("scripts/mod_textures.txt");
+        if (vpkLookup.found() && !vpkLookup.bytes.empty()) {
+          const std::string_view vpkText(
+              reinterpret_cast<const char*>(vpkLookup.bytes.data()), vpkLookup.bytes.size());
+          tf2::native::ModTextureIndex vpkParsed;
+          if (tf2::native::parseModTextures(vpkText, vpkParsed, nullptr)) {
+            mergeModIndex(g_modTextureIndex, vpkParsed);
+          }
+        }
       }
+      g_killfeedAssetsOk = !g_modTextureIndex.empty();
     }
   }
   if (!g_killfeedAssetsOk || !g_killfeedChain) return;
@@ -2445,8 +2544,145 @@ std::vector<HudDamageEvent> hudCollectDamageEvents(const DemoNetworkSummary& sum
     }
     if (damage.victim > 0 && damage.amount > 0) damageEvents.push_back(damage);
   }
+  const std::size_t rawEventCount = damageEvents.size();
+  // SourceTV fallback: synthesize victim damage numbers from living player m_iHealth drops
+  // when the demo carries no player_hurt game events.
+  if (damageEvents.empty() && !summary.packetServerTicks.empty() && summary.firstDataEntryTick >= 0) {
+    auto serverToEntryTick = [&](std::int32_t srvTick) -> std::int32_t {
+      const auto& tbl = summary.packetServerTicks;
+      const auto it = std::lower_bound(tbl.begin(), tbl.end(), srvTick);
+      if (it == tbl.end()) return summary.firstDataEntryTick + static_cast<std::int32_t>(tbl.size()) - 1;
+      return summary.firstDataEntryTick + static_cast<std::int32_t>(it - tbl.begin());
+    };
+    // Prefer the full-match playerHealthDrops recorded during entity decode before any
+    // entityHistoryEvents flush/eviction so early- and mid-match hits never disappear.
+    if (!summary.playerHealthDrops.empty()) {
+      for (const auto& hd : summary.playerHealthDrops) {
+        if (hd.entityIndex == 0u || hd.drop <= 0) continue;
+        tf2::native::DemoUserInfoEntry uinfo;
+        if (tf2::native::findUserInfoAtTick(summary, hd.serverTick,
+              static_cast<std::uint32_t>(hd.entityIndex - 1u), uinfo)
+            && uinfo.userId > 0) {
+          damageEvents.push_back(HudDamageEvent{
+            serverToEntryTick(hd.serverTick), static_cast<std::int32_t>(uinfo.userId),
+            0, hd.drop, true, false, false, true});
+        }
+      }
+      traceFmt("hud: damage-fallback-stream drops=%zu emitted=%zu",
+        summary.playerHealthDrops.size(), damageEvents.size());
+    }
+    if (damageEvents.empty()) {
+    auto readPropInt = [](const tf2::native::EntityPropertyValue& v, std::int32_t& out) -> bool {
+      if (v.type == tf2::native::SendPropType::Int) {
+        out = static_cast<std::int32_t>(v.intValue);
+        return true;
+      }
+      if (v.type == tf2::native::SendPropType::Float) {
+        out = static_cast<std::int32_t>(v.x);
+        return true;
+      }
+      return false;
+    };
+    std::int32_t playerClassId = -1;
+    // Match schema.id directly; serverClassNames is only positional wire order and may be empty.
+    for (const auto& schema : summary.serverClassSchemas) {
+      if (schema.name == "CTFPlayer") {
+        playerClassId = static_cast<std::int32_t>(schema.id);
+        break;
+      }
+    }
+    if (playerClassId < 0) {
+      for (std::size_t cid = 0; cid < summary.serverClassNames.size(); ++cid) {
+        if (summary.serverClassNames[cid] == "CTFPlayer") {
+          playerClassId = static_cast<std::int32_t>(cid);
+          break;
+        }
+      }
+    }
+    std::int32_t hpPropIdx = -1;
+    std::int32_t lsPropIdx = -1;
+    if (playerClassId >= 0 && static_cast<std::size_t>(playerClassId) < summary.sendTableIndexByClass.size()) {
+      const std::size_t stIdx = summary.sendTableIndexByClass[static_cast<std::size_t>(playerClassId)];
+      if (stIdx < summary.sendTableSchemas.size()) {
+        const auto& fp = summary.sendTableSchemas[stIdx].flattenedProps;
+        for (std::size_t pi = 0; pi < fp.size(); ++pi) {
+          if (fp[pi].name == "m_iHealth") hpPropIdx = static_cast<std::int32_t>(pi);
+          else if (fp[pi].name == "m_lifeState") lsPropIdx = static_cast<std::int32_t>(pi);
+        }
+      }
+    }
+    std::size_t dbgSeenPlayer = 0, dbgSeenHp = 0, dbgSeenLs = 0, dbgDrop = 0, dbgUiOk = 0;
+    // Start lifeState as unknown (-1): SourceTV deltas rarely resend m_lifeState=0 for living players.
+    struct HealthTrack { std::int32_t health = -1; std::int32_t lifeState = -1; std::int32_t tick = -1; };
+    std::array<HealthTrack, 35> tracks{};
+    if (playerClassId >= 0) {
+      tf2::native::forEachEntityHistoryEventInRange(summary, static_cast<std::uint16_t>(tracks.size() - 1u),
+          [&](const tf2::native::EntityHistoryEvent& ev) {
+        if (ev.entityIndex == 0 || ev.entityIndex >= tracks.size()) return;
+        if (ev.removed || ev.dormant) { tracks[ev.entityIndex] = {}; return; }
+        const auto* fullSt = ev.fullState ? ev.resolvedState() : nullptr;
+        const std::int32_t evClass = ev.fullState
+          ? (fullSt && fullSt->classId >= 0 ? fullSt->classId : ev.classId)
+          : ev.classId;
+        if (evClass != playerClassId) return;
+        ++dbgSeenPlayer;
+        std::int32_t hp = 0; bool hasHp = false;
+        std::int32_t ls = 0; bool hasLs = false;
+        if (ev.fullState) {
+          if (fullSt) {
+            const auto& props = fullSt->properties;
+            auto itHp = props.find("m_iHealth");
+            if (itHp != props.end()) hasHp = readPropInt(itHp->second, hp);
+            auto itLs = props.find("m_lifeState");
+            if (itLs != props.end()) hasLs = readPropInt(itLs->second, ls);
+          }
+        } else {
+          for (const auto& ch : ev.changes) {
+            const std::int32_t pidx = static_cast<std::int32_t>(ch.propIndex);
+            if (hpPropIdx >= 0 && pidx == hpPropIdx) hasHp = readPropInt(ch.value, hp);
+            else if (lsPropIdx >= 0 && pidx == lsPropIdx) hasLs = readPropInt(ch.value, ls);
+          }
+        }
+        if (hasHp) ++dbgSeenHp;
+        if (hasLs) ++dbgSeenLs;
+        if (!hasHp && !hasLs) return;
+        auto& tr = tracks[ev.entityIndex];
+        const std::int32_t prevHp = tr.health;
+        const std::int32_t prevLs = tr.lifeState;
+        const std::int32_t curLs = hasLs ? ls : prevLs;
+        if (hasLs) tr.lifeState = ls;
+        else if (hasHp && hp > 0 && prevHp <= 0) tr.lifeState = 0;
+        if (hasHp) tr.health = hp;
+        tr.tick = ev.tick;
+        if (!hasHp || prevHp <= 0 || prevLs > 0) return;
+        const std::int32_t clampedNew = hp < 0 ? 0 : hp;
+        const std::int32_t drop = prevHp - clampedNew;
+        if (drop <= 0 || drop > 450) return;
+        // Suppress 1-2 HP overheal decay whether m_lifeState is explicitly 0 or still unknown (-1).
+        if (drop <= 2 && curLs <= 0 && clampedNew > 0) return;
+        ++dbgDrop;
+        tf2::native::DemoUserInfoEntry uinfo;
+        if (tf2::native::findUserInfoAtTick(summary, ev.tick, static_cast<std::uint32_t>(ev.entityIndex - 1u), uinfo)
+            && uinfo.userId > 0) {
+          ++dbgUiOk;
+          damageEvents.push_back(HudDamageEvent{
+            serverToEntryTick(ev.tick), static_cast<std::int32_t>(uinfo.userId), 0, drop, true, false, false, true});
+        }
+      });
+    }
+    traceFmt("hud: damage-fallback playerCls=%d hpIdx=%d lsIdx=%d seenPlayer=%zu seenHp=%zu seenLs=%zu drop=%zu uiOk=%zu",
+      static_cast<int>(playerClassId), static_cast<int>(hpPropIdx), static_cast<int>(lsPropIdx),
+      dbgSeenPlayer, dbgSeenHp, dbgSeenLs, dbgDrop, dbgUiOk);
+    }
+  }
   std::stable_sort(damageEvents.begin(), damageEvents.end(),
     [](const auto& a, const auto& b) { return a.tick < b.tick; });
+  traceFmt("hud: damage-collect raw=%zu total=%zu archivedWindows=%zu liveEvents=%zu packets=%zu firstEntry=%d firstTick=%d lastTick=%d",
+    rawEventCount, damageEvents.size(), summary.archivedEntityHistory.size(),
+    summary.entityHistoryEvents.size(), summary.packetServerTicks.size(),
+    static_cast<int>(summary.firstDataEntryTick),
+    damageEvents.empty() ? -1 : static_cast<int>(damageEvents.front().tick),
+    damageEvents.empty() ? -1 : static_cast<int>(damageEvents.back().tick));
   return damageEvents;
 }
 
@@ -2462,7 +2698,7 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
         [](std::int32_t tick, const HudDamageEvent& event) { return tick < event.tick; })
     : damageEvents.begin();
   const auto damageStart = damageEnd != damageEvents.begin()
-    ? std::upper_bound(damageEvents.begin(), damageEnd, sceneEntryTick - 0.4 * tickRate,
+    ? std::upper_bound(damageEvents.begin(), damageEnd, sceneEntryTick - 0.9 * tickRate,
         [](double tick, const HudDamageEvent& event) { return tick < event.tick; })
     : damageEnd;
   if (!showNames && damageEnd == damageStart) {
@@ -2563,7 +2799,7 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
       }
       if (!anchor) continue;
       const float age = static_cast<float>((sceneEntryTick - event.tick) / tickRate);
-      float alpha = std::clamp((0.4f - age) / 0.1f, 0.0f, 1.0f);
+      float alpha = std::clamp((0.9f - age) / 0.2f, 0.0f, 1.0f);
       auto [entry, newest] = newerHits.try_emplace(anchor->entity, event.tick, 0u);
       const unsigned column = entry->second.second++;
       if (!stackDamageNumbers && !newest) {
@@ -2572,14 +2808,43 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
       }
       entry->second.first = event.tick;
       if (!(alpha > 0.0f)) continue;
+      // TF2-style hud_combattext_batching: when stacking is off, accumulate rapid hits on the same target.
+      bool mergedIntoBatch = false;
+      if (!stackDamageNumbers) {
+        for (auto& existing : sceneText) {
+          if (existing.entity == anchor->entity && existing.attackerEntity == attackerEntity
+              && existing.attackerUnknown == event.attackerUnknown
+              && !existing.text.empty() && (existing.text[0] == '-' || (existing.text[0] >= '0' && existing.text[0] <= '9'))) {
+            int prevVal = 0;
+            const char* numStart = existing.text[0] == '-' ? existing.text.data() + 1 : existing.text.data();
+            const auto [pEnd, pErr] = std::from_chars(numStart, existing.text.data() + existing.text.size(), prevVal);
+            if (pErr == std::errc{} && pEnd == existing.text.data() + existing.text.size()) {
+              const int totalDmg = prevVal + damage;
+              existing.text = "-" + std::to_string(totalDmg);
+              if (event.crit || totalDmg >= 90) {
+                existing.colour[0] = 1.0f; existing.colour[1] = 0.34f; existing.colour[2] = 0.22f;
+              }
+              existing.colour[3] = (std::max)(existing.colour[3], alpha * alpha * (3.0f - 2.0f * alpha));
+              mergedIntoBatch = true;
+              break;
+            }
+          }
+        }
+      }
+      if (mergedIntoBatch) continue;
       auto& label = sceneText.emplace_back();
       label.origin = anchor->origin;
       label.entity = anchor->entity;
       label.attackerEntity = attackerEntity;
-      label.text = std::to_string(damage);
-      label.colour[0] = 1.0f;
-      label.colour[1] = 0.82f;
-      label.colour[2] = 0.42f;
+      label.attackerUnknown = event.attackerUnknown;
+      label.text = "-" + std::to_string(damage);
+      if (event.crit || damage >= 90) {
+        label.colour[0] = 1.0f; label.colour[1] = 0.34f; label.colour[2] = 0.22f;
+      } else if (event.minicrit) {
+        label.colour[0] = 1.0f; label.colour[1] = 0.88f; label.colour[2] = 0.24f;
+      } else {
+        label.colour[0] = 1.0f; label.colour[1] = 0.82f; label.colour[2] = 0.42f;
+      }
       label.colour[3] = alpha * alpha * (3.0f - 2.0f * alpha);
       label.offsetY = -16.0f - age * 28.0f - 19.0f * static_cast<float>(column);
       if (renderer.settings().critHitText && (event.crit || event.minicrit)) {
@@ -2587,6 +2852,7 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
         critLabel.origin = anchor->origin;
         critLabel.entity = anchor->entity;
         critLabel.attackerEntity = attackerEntity;
+        critLabel.attackerUnknown = event.attackerUnknown;
         critLabel.text = event.crit ? "CRITICAL HIT!" : "MINI-CRIT!";
         critLabel.colour[0] = event.crit ? 1.0f : 1.0f;
         critLabel.colour[1] = event.crit ? 0.22f : 0.85f;
@@ -2871,8 +3137,10 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   tf2::native::OverviewDraw overview;
   g_workspaceMapPrimitives.clear();
   if (overviewOpen) {
+    const std::int32_t overviewServerTick =
+      playback.tick + tf2::native::main_internal::uiShellMatchTimeline().serverToEntryOffset;
     tf2::native::OverviewInput overviewInput = tf2::native::mapOverviewBuildInput(
-      states, summary, mapName, 0, 0, playback.tick, playback.tickRate);
+      states, summary, mapName, 0, 0, overviewServerTick, playback.tickRate);
     // The readout block, so the panel can drop itself rather than overlap it.
     overviewInput.sceneViewport = g_hudBroadcastViewport;
     if (shellFs) GetClientRect(window, &overviewInput.sceneViewport);
@@ -2965,8 +3233,10 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
         broadcastInput.roundNumber = std::prev(round)->index + 1;
       }
     }
+    const std::int32_t broadcastServerTick =
+      playback.tick + tf2::native::main_internal::uiShellMatchTimeline().serverToEntryOffset;
     broadcastInput.players = tf2::native::mapOverviewBuildInput(states, summary, mapName,
-      timelineClientW, timelineClientH, playback.tick, playback.tickRate).players;
+      timelineClientW, timelineClientH, broadcastServerTick, playback.tickRate).players;
     if (g_hudBroadcastFx != nullptr) {
       if (playback.tick < g_hudUberLastServerTick) g_hudUberStartedTick.clear();
       g_hudUberLastServerTick = playback.tick;

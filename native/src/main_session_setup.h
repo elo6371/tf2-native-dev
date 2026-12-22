@@ -288,7 +288,13 @@
   // early while g_controller is null. That is the correct behaviour during
   // creation, and it is also why this attach point -- not the earlier one -- is
   // where the options become real.
-  tf2::native::logsPanelAttach(window, processInstance, g_logsPanelOptions);
+  {
+    static bool s_logsPanelAttached = false;
+    if (!s_logsPanelAttached) {
+      s_logsPanelAttached = true;
+      tf2::native::logsPanelAttach(window, processInstance, g_logsPanelOptions);
+    }
+  }
   if (invalidWorldWaterArgument) {
     // T2 (2026-10-14): `--world-water` takes on|off and nothing else. Refusing
     // rather than defaulting matters because the pixel claim compares a water-on
@@ -711,7 +717,7 @@
       }
     }
     if (!startup.found && pickedRoot.empty()) {
-      if (arguments) LocalFree(arguments);
+      if (arguments) { LocalFree(arguments); arguments = nullptr; }
       showTfRootMissingPopup(startup.searched);
       return 17;
     }
@@ -731,7 +737,7 @@
   if (g_d2dShellMode && !candidates.empty()) {
     nativeUi.setTfRoot(candidates.front());
   }
-  if (arguments) LocalFree(arguments);
+  if (arguments) { LocalFree(arguments); arguments = nullptr; }
   tf2::native::AssetRoot assets;
   std::string cacheStatus;
   std::filesystem::path cacheDirectory;
@@ -1107,15 +1113,24 @@
     std::int32_t reloadSyncMode = 0;
     bool reloadSyncInReload = false;
     std::int32_t reloadSyncClip = -1;
+    float reloadSyncNextPrimaryAttack = -1.0f;
     std::int32_t lastGestureWeaponEntity = -1;
     std::string lastGestureWeaponFamily;
     bool minigunWasSpunUp = false;
     float minigunBarrelAngleRad = 0.0f;
     float minigunBarrelSpeedRadPerSec = 0.0f;
     std::int32_t minigunLastTick = -1;
-    // PERF-2: cached pose for staggered 2-frame distant 3P player throttling.
+    // PERF-2: cached pose for staggered 2-frame distant 3P player throttling & exact sub-tick reuse.
     tf2::native::AnimationSampleResult cachedSample;
     std::int32_t cachedSampleSequence = -1;
+    std::int32_t cachedSampleTick = -2;
+    const tf2::native::AnimationBinding* cachedSampleBinding = nullptr;
+    float cachedSampleCycle = -1.0f;
+    std::int32_t cachedSampleActionSeq = -1;
+    std::int32_t cachedSampleJumpSeq = -1;
+    std::int64_t cachedSampleWeaponHandle = -1;
+    std::size_t cachedSampleBlendCount = 0;
+    tf2::native::AnimationPoseInput cachedSamplePose{};
   };
   std::unordered_map<std::int32_t, PlayerAnimationRuntime> playerAnimationRuntimes;
   std::unordered_map<std::uint16_t, std::vector<const tf2::native::PlayerAnimEventSample*>>

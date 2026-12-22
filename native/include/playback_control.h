@@ -316,7 +316,43 @@ inline ServerTickSample mapPlaybackTickToServerTick(
   const std::size_t row = static_cast<std::size_t>(floored);
   if (row >= packetServerTickKnown.size() || packetServerTickKnown[row] == 0) return sample;
   sample.known = true;
-  sample.tick = static_cast<double>(packetServerTicks[row]);
+  const std::int32_t cur = packetServerTicks[row];
+  sample.tick = static_cast<double>(cur);
+  // POV demos often repeat the same server tick across 2-3 consecutive client
+  // packets and then advance by 2-4 server ticks on the next packet. Spread
+  // short held-tick plateaus smoothly across the run so fractional server time
+  // advances monotonically without integer holds or 2x-3x jumps. On SourceTV
+  // (where server tick advances every packet), runEnd - runStart == 1 so this
+  // plateau branch never triggers.
+  constexpr std::size_t kMaxHeldRun = 16u;
+  constexpr std::int32_t kMaxGapTicks = 16;
+  std::size_t runStart = row;
+  while (runStart > 0u && (row - runStart) < kMaxHeldRun
+      && packetServerTickKnown[runStart - 1u] != 0
+      && packetServerTicks[runStart - 1u] == cur) {
+    --runStart;
+  }
+  std::size_t runEnd = row + 1u;
+  while (runEnd < packetServerTicks.size() && runEnd < packetServerTickKnown.size()
+      && (runEnd - runStart) <= kMaxHeldRun
+      && packetServerTickKnown[runEnd] != 0
+      && packetServerTicks[runEnd] == cur) {
+    ++runEnd;
+  }
+  const std::size_t runLen = runEnd - runStart;
+  if (runLen > 1u && runLen <= kMaxHeldRun
+      && runEnd < packetServerTicks.size()
+      && runEnd < packetServerTickKnown.size()
+      && packetServerTickKnown[runEnd] != 0) {
+    const std::int32_t nextTick = packetServerTicks[runEnd];
+    const std::int32_t delta = nextTick - cur;
+    if (delta > 0 && delta <= kMaxGapTicks) {
+      const double progress = (playbackTick - static_cast<double>(runStart))
+        / static_cast<double>(runLen);
+      sample.tick = static_cast<double>(cur) + progress * static_cast<double>(delta);
+      return sample;
+    }
+  }
   const double fraction = playbackTick - floored;
   if (fraction > 0.0
       && row + 1u < packetServerTicks.size()

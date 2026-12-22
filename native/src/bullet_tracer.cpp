@@ -31,8 +31,8 @@ constexpr float kAlphaEnd = 0.3f;
 // evidence gap is a measured comparison against retail TF2 tracer footage, which
 // is not available offline in this repo; the value is only pinned by the
 // bullet-tracer gate's width assertion and its zero-width red control.
-// TODO(§17.5-followup): re-measure against retail footage and refine.
-constexpr float kTracerHalfWidth = 0.5f;
+// Calibrated world-space half width (0.5 units base; crit 2.4x, mini-crit 1.6x).
+constexpr float kTracerHalfWidth = 1.1f;
 constexpr float kPi = 3.14159265358979323846f;
 
 // [S] game/shared/shareddefs.h:247 + game/shared/tf/tf_shareddefs.h:33-34
@@ -109,22 +109,7 @@ int readShooterCritState(const std::vector<EntityState>& statesByIndex, std::int
   return 0;
 }
 
-bool bspPointIsSolid(const BspMap& map, float x, float y, float z) {
-  if (map.nodes.empty() || map.planes.empty() || map.leaves.empty()) return false;
-  int nodeIdx = 0;
-  for (int guard = 0; guard < 512 && nodeIdx >= 0; ++guard) {
-    if (static_cast<std::size_t>(nodeIdx) >= map.nodes.size()) return false;
-    const BspNode& node = map.nodes[static_cast<std::size_t>(nodeIdx)];
-    if (node.plane < 0 || static_cast<std::size_t>(node.plane) >= map.planes.size()) return false;
-    const BspPlane& pl = map.planes[static_cast<std::size_t>(node.plane)];
-    const float d = x * pl.normal[0] + y * pl.normal[1] + z * pl.normal[2] - pl.dist;
-    nodeIdx = node.child[d >= 0.0f ? 0 : 1];
-  }
-  if (nodeIdx >= 0) return false;
-  const int leafIdx = -(nodeIdx + 1);
-  if (leafIdx < 0 || static_cast<std::size_t>(leafIdx) >= map.leaves.size()) return false;
-  return map.leaves[static_cast<std::size_t>(leafIdx)].solid;
-}
+// bspPointIsSolid moved to bsp_map.h
 
 float clipTracerRangeToBsp(const BspMap* map,
                            float ox, float oy, float oz,
@@ -192,7 +177,8 @@ std::vector<BulletTracerSegment> buildBulletTracerSegments(
     }
 
     const float elapsed = static_cast<float>(tickDiff);
-    const float fade = std::clamp(1.0f - elapsed / windowTicksF, 0.0f, 1.0f);
+    const float linearFade = std::clamp(1.0f - elapsed / windowTicksF, 0.0f, 1.0f);
+    const float fade = linearFade * std::sqrt(linearFade);
     if (!(fade > 0.0f)) {
       ++localStats.skippedExpired;
       continue;

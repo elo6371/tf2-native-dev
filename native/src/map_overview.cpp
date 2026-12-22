@@ -580,22 +580,41 @@ OverviewInput mapOverviewBuildInput(const std::vector<EntityState>& states,
       ? summary.firstDataEntryTick + tick : tick;
   // The userinfo string table is the only place a demo carries a name
   // (demo_header.h:587-611). One entry per client slot; entity == slot + 1.
-  std::unordered_map<std::uint32_t, const DemoUserInfoEntry*> byEntity;
-  for (const DemoUserInfoEntry& entry : summary.userInfos) {
-    byEntity[entry.entityIndex] = &entry;
-  }
-  const DemoRecordingClassification recording = classifyDemoRecording({}, summary);
-  updateDeathTable(summary, input.serverTick);
-  std::size_t maxClassId = 0;
-  for (const ServerClassSchema& schema : summary.serverClassSchemas) {
-    if (static_cast<std::size_t>(schema.id) + 1u > maxClassId) maxClassId = static_cast<std::size_t>(schema.id) + 1u;
-  }
-  std::vector<std::uint8_t> playerClassMask(maxClassId, 0u);
-  for (const ServerClassSchema& schema : summary.serverClassSchemas) {
-    if (schema.name.empty() || schema.name.find("Player") != std::string::npos) {
-      playerClassMask[schema.id] = 1u;
+  static thread_local const DemoNetworkSummary* s_moSummaryPtr = nullptr;
+  static thread_local std::size_t s_moSchemaCount = static_cast<std::size_t>(-1);
+  static thread_local std::size_t s_moUserInfoCount = static_cast<std::size_t>(-1);
+  static thread_local const DemoUserInfoEntry* s_moUserInfoData = nullptr;
+  static thread_local std::unordered_map<std::uint32_t, const DemoUserInfoEntry*> s_moByEntity;
+  static thread_local DemoRecordingClassification s_moRecording{};
+  static thread_local std::vector<std::uint8_t> s_moPlayerClassMask;
+  const DemoUserInfoEntry* curUiData = summary.userInfos.empty() ? nullptr : summary.userInfos.data();
+  if (s_moSummaryPtr != &summary || s_moSchemaCount != summary.serverClassSchemas.size()
+      || s_moUserInfoCount != summary.userInfos.size() || s_moUserInfoData != curUiData) {
+    s_moSummaryPtr = &summary;
+    s_moSchemaCount = summary.serverClassSchemas.size();
+    s_moUserInfoCount = summary.userInfos.size();
+    s_moUserInfoData = curUiData;
+    s_moByEntity.clear();
+    for (const DemoUserInfoEntry& entry : summary.userInfos) {
+      s_moByEntity[entry.entityIndex] = &entry;
+    }
+    s_moRecording = classifyDemoRecording({}, summary);
+    std::size_t maxCid = 0;
+    for (const ServerClassSchema& schema : summary.serverClassSchemas) {
+      if (static_cast<std::size_t>(schema.id) + 1u > maxCid) maxCid = static_cast<std::size_t>(schema.id) + 1u;
+    }
+    s_moPlayerClassMask.assign(maxCid, 0u);
+    for (const ServerClassSchema& schema : summary.serverClassSchemas) {
+      if (schema.name.empty() || schema.name.find("Player") != std::string::npos) {
+        s_moPlayerClassMask[schema.id] = 1u;
+      }
     }
   }
+  const auto& byEntity = s_moByEntity;
+  const DemoRecordingClassification& recording = s_moRecording;
+  const auto& playerClassMask = s_moPlayerClassMask;
+  const std::size_t maxClassId = playerClassMask.size();
+  updateDeathTable(summary, input.serverTick);
   for (std::size_t index = 1; index < states.size(); ++index) {
     const EntityState& state = states[index];
     if (state.properties.empty()) continue;

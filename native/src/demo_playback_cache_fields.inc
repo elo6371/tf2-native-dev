@@ -155,7 +155,7 @@
   }
   else if constexpr (std::is_same_v<Type, EntityHistoryEvent>) {
     if constexpr (std::is_const_v<std::remove_reference_t<decltype(v)>>) {
-      const bool hasState = !v.state.properties.empty() || v.state.classId != 0;
+      const bool hasState = v.state.has_value() && (!v.state->properties.empty() || v.state->classId != 0);
       const bool hasChanges = !v.changes.empty();
       const std::uint8_t flags = static_cast<std::uint8_t>(
         (v.removed ? 1u : 0u) | (v.fullState ? 2u : 0u) | (v.dormant ? 4u : 0u)
@@ -169,7 +169,7 @@
       const std::int32_t prevCurTick = archive.currentEventTick();
       archive.currentEventTick() = v.tick;
       bool ok = true;
-      if (hasState) ok = archive(v.state);
+      if (hasState) ok = archive(*v.state);
       if (ok && hasChanges) ok = archive(v.changes);
       archive.currentEventTick() = prevCurTick;
       return ok;
@@ -191,7 +191,12 @@
       const std::int32_t prevCurTick = archive.currentEventTick();
       archive.currentEventTick() = v.tick;
       bool ok = true;
-      if ((flags & 8u) != 0u) ok = archive(v.state);
+      if ((flags & 8u) != 0u) {
+        v.state.emplace();
+        ok = archive(*v.state);
+      } else {
+        v.state.reset();
+      }
       if (ok && (flags & 16u) != 0u) ok = archive(v.changes);
       archive.currentEventTick() = prevCurTick;
       return ok;

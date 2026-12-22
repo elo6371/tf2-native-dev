@@ -1,3 +1,6 @@
+#include "main_frame_prop_flags.h"
+#include "free_cam_path.h"
+#include "main_clip_tools.h"
 #pragma once
 // Modularized from main.cpp: runtime helper structs, path/asset/mesh/material helpers.
 namespace {
@@ -327,6 +330,9 @@ tf2::native::FreeCamMouseLockState g_freeCamLock;
 std::int32_t g_fullscreenFreeTarget[2] = {-1, -1};
 bool g_freeCameraSmoothEnabled = true;
 float g_freeCameraSpeedScale = 1.0f;
+tf2::native::main_internal::FreeCamPath g_freeCamPath;
+std::filesystem::path g_activeDemoFilePath;
+std::string g_activeMapName;
 bool g_rawFreeLookActive = false;
 tf2::native::FreeCameraDampedLook g_freeCameraDampedLook;
 bool g_cameraSplineSmoothEnabled = true;

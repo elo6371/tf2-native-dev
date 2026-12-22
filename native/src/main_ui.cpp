@@ -867,12 +867,16 @@ void updateUiShellPlayers(const std::vector<tf2::native::EntityState>& states,
   static double cachedTickRate = -1.0;
   static std::size_t cachedUserInfos = static_cast<std::size_t>(-1);
   static std::size_t cachedGameEvents = static_cast<std::size_t>(-1);
+  static std::size_t cachedPackets = static_cast<std::size_t>(-1);
+  static std::int32_t cachedLastHistTick = -2;
   static std::vector<tf2::native::UiShellPlayerRow> cachedRows;
   const bool cacheHit = cachedSummary == &summary && cachedTick == tick
       && cachedStates == states.size() && cachedMap == mapName
       && cachedTickRate == tickRate
       && cachedUserInfos == summary.userInfos.size()
-      && cachedGameEvents == summary.gameEvents.size();
+      && cachedGameEvents == summary.gameEvents.size()
+      && cachedPackets == summary.packetsScanned
+      && cachedLastHistTick == summary.entityHistoryLastTick;
   if (!cacheHit) {
     const auto overview = tf2::native::mapOverviewBuildInput(
       states, summary, mapName, 1280, 720, tick, tickRate);
@@ -884,6 +888,8 @@ void updateUiShellPlayers(const std::vector<tf2::native::EntityState>& states,
     cachedTickRate = tickRate;
     cachedUserInfos = summary.userInfos.size();
     cachedGameEvents = summary.gameEvents.size();
+    cachedPackets = summary.packetsScanned;
+    cachedLastHistTick = summary.entityHistoryLastTick;
   }
   if (tf2::native::updateUiShellPlayerPanel(g_uiShellChrome, cachedRows, activeEntity)) {
     traceFmt("ui: shell player-panel rows=%zu active=%d", cachedRows.size(), activeEntity);

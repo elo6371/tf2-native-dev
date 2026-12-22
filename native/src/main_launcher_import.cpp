@@ -1,6 +1,8 @@
 #include "main_launcher_import.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <timeapi.h>
 
 #include "launcher_surface.h"
 #include "main_internal.h"
@@ -11,7 +13,22 @@ namespace tf2::native::main_internal {
 bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& runtime,
     LauncherImportState& state, std::filesystem::path& commandDemo, DemoSession& session,
     DemoSessionRequest& request) {
-  ULONGLONG lastAnalysisFrame = 0;
+  struct LauncherTimerPeriodGuard {
+    bool active = false;
+    LauncherTimerPeriodGuard() { active = (timeBeginPeriod(1u) == TIMERR_NOERROR); }
+    ~LauncherTimerPeriodGuard() { if (active) timeEndPeriod(1u); }
+  } timerPeriodGuard;
+  LARGE_INTEGER qpcFreq{};
+  QueryPerformanceFrequency(&qpcFreq);
+  const double qpcMsScale = qpcFreq.QuadPart > 0 ? 1000.0 / static_cast<double>(qpcFreq.QuadPart) : 0.0;
+  auto nowHighResMs = [&]() -> double {
+    if (qpcMsScale <= 0.0) return static_cast<double>(GetTickCount64());
+    LARGE_INTEGER t{};
+    QueryPerformanceCounter(&t);
+    return static_cast<double>(t.QuadPart) * qpcMsScale;
+  };
+  double lastAnalysisFrameMs = 0.0;
+  constexpr double kProgressFrameIntervalMs = 4.5;  // ~200 FPS cap during active progress bar
   double resultsReadyMs = -1.0;
   while (surface.pump(window, runtime)) {
     if (state.load == LauncherLoad::Analyzing) {
@@ -19,11 +36,15 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
       request.analysisScanEnabled = !state.skipAnalysis;
       request.analysisOnly = !state.skipAnalysis;
       request.importProgress = [&](unsigned percent) {
-        state.progress = percent;
-        traceFmt("analysis: launcher progress=%u", percent);
-        const auto now = GetTickCount64();
-        if (percent != 1 && now - lastAnalysisFrame < 32) return IsWindow(window) != FALSE;
-        lastAnalysisFrame = now;
+        const unsigned clamped = (std::min)(percent, 100u);
+        state.progress = clamped;
+        traceFmt("analysis: launcher progress=%u", clamped);
+        const double nowMs = nowHighResMs();
+        if (clamped != 1 && clamped != 100 && lastAnalysisFrameMs > 0.0
+            && (nowMs - lastAnalysisFrameMs) < kProgressFrameIntervalMs) {
+          return IsWindow(window) != FALSE;
+        }
+        lastAnalysisFrameMs = nowMs;
         return surface.pump(window, runtime, true);
       };
       request.finishMotionAnalysis = [&state] { return !state.skipAnalysis; };
@@ -90,10 +111,14 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
       if (!session.playbackReady) {
         request.analysisOnly = false;
         request.importProgress = [&](unsigned percent) {
-          state.progress = percent;
-          const auto now = GetTickCount64();
-          if (percent != 1 && now - lastAnalysisFrame < 32) return IsWindow(window) != FALSE;
-          lastAnalysisFrame = now;
+          const unsigned clamped = (std::min)(percent, 100u);
+          state.progress = clamped;
+          const double nowMs = nowHighResMs();
+          if (clamped != 1 && clamped != 100 && lastAnalysisFrameMs > 0.0
+              && (nowMs - lastAnalysisFrameMs) < kProgressFrameIntervalMs) {
+            return IsWindow(window) != FALSE;
+          }
+          lastAnalysisFrameMs = nowMs;
           return surface.pump(window, runtime, true);
         };
         DemoSessionStatus upgStatus = DemoSessionStatus::DemoOpenFailed;
@@ -117,7 +142,8 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
       }
       return surface.pump(window, runtime, true) && IsWindow(window) != FALSE;
     }
-    MsgWaitForMultipleObjects(0, nullptr, FALSE, 32, QS_ALLINPUT);
+    const DWORD waitMs = 4u;
+    MsgWaitForMultipleObjects(0, nullptr, FALSE, waitMs, QS_ALLINPUT);
   }
   return false;
 }

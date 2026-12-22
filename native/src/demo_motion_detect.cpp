@@ -13,6 +13,7 @@
 #include <unordered_map>
 
 #include "collision_world.h"
+#include "entity_dormant.h"
 
 namespace tf2::native {
 namespace {
@@ -460,6 +461,20 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
     return previous->life != 0 && tick - previous->tick <= thresholds.respawnWindowTicks;
   };
 
+  const bool isPovDemo = summary != nullptr && !summary->sourceTv;
+  const auto isPovPvsBoundaryOrAbsent = [&](std::int32_t entity, std::int32_t tick) -> bool {
+    if (!isPovDemo || summary == nullptr || entity <= 0 || summary->entityPvsSpans.empty()) return false;
+    if (!isEntityInPvsAtTick(*summary, static_cast<std::size_t>(entity), tick)) return true;
+    const auto idx = static_cast<std::size_t>(entity);
+    if (idx < summary->entityPvsSpans.size()) {
+      for (const auto& span : summary->entityPvsSpans[idx]) {
+        if (std::abs(tick - span.enterTick) <= 33) return true;
+        if (span.leaveTick >= 0 && std::abs(tick - span.leaveTick) <= 33) return true;
+      }
+    }
+    return false;
+  };
+
   std::vector<MotionAnomaly> teleports;
   std::map<std::int32_t, std::vector<TeleportStep>> perEntity;
   for (const DemoMotionRate& rate : census.moveRates) {
@@ -498,8 +513,16 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
       ++report.whitelistedRespawns;
       continue;
     }
+    if (isPovPvsBoundaryOrAbsent(rate.entity, rate.tick)) {
+      ++report.whitelistedPvsOrGaps;
+      continue;
+    }
     if (curS != nullptr) {
       const std::int32_t dt = prevS != nullptr ? (curS->tick - prevS->tick) : 1;
+      if (isPovDemo && (dt > 1 || (prevS != nullptr && isPovPvsBoundaryOrAbsent(rate.entity, prevS->tick)))) {
+        ++report.whitelistedPvsOrGaps;
+        continue;
+      }
       const double px = curS->x;
       const double py = curS->y;
       const double pz = curS->z;
@@ -561,7 +584,10 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
         lastTick = steps[at].tick;
         ++at;
       }
-      if (sum < thresholds.teleportMinSumUnits) continue;
+      const double minTeleportSum = isPovDemo
+          ? (std::max)(thresholds.teleportMinSumUnits, 512.0)
+          : thresholds.teleportMinSumUnits;
+      if (sum < minTeleportSum) continue;
       MotionAnomaly anomaly;
       anomaly.kind = MotionAnomalyKind::Teleport;
       anomaly.startTick = startTick;
@@ -590,15 +616,41 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
   std::map<std::int32_t, std::size_t> hintsThisTick;
   for (const DemoMotionRate& rate : census.turnRates) {
     if (static_cast<double>(rate.perTick) < thresholds.sharpTurnDegPerTick) continue;
+    if (isPovPvsBoundaryOrAbsent(rate.entity, rate.tick)) {
+      ++report.whitelistedPvsOrGaps;
+      continue;
+    }
     const DemoMotionTickSample* prevS = nullptr;
     const DemoMotionTickSample* curS = findSampleAt(rate.entity, rate.tick, prevS);
+    if (curS == nullptr && !census.playerSamples.empty()) {
+      ++report.whitelistedViewSwitches;
+      continue;
+    }
     if (curS != nullptr) {
+      if (curS->observerMode != 0 || curS->team == 1 || curS->life != 0
+          || (prevS != nullptr && (prevS->observerMode != 0 || prevS->team == 1 || prevS->life != 0))) {
+        ++report.whitelistedViewSwitches;
+        continue;
+      }
       const std::int32_t dt = prevS != nullptr ? (curS->tick - prevS->tick) : 1;
-      if (guard.checkViewWhitelist(rate.entity, rate.tick, dt, curS->observerMode)
+      if (isPovDemo && (dt > 1 || (prevS != nullptr && isPovPvsBoundaryOrAbsent(rate.entity, prevS->tick)))) {
+        ++report.whitelistedPvsOrGaps;
+        continue;
+      }
+      if (guard.checkViewWhitelist(rate.entity, rate.tick, dt, curS->observerMode, curS->cond)
           != AuditWhitelistReason::None) {
         ++report.whitelistedViewSwitches;
         continue;
       }
+    }
+    // In POV demos, non-recorder entities suffer quantized/delta eye-angle jumps on PVS updates;
+    // suppress low-confidence single-tick SharpTurn hints for non-recorder players (high-confidence
+    // SilentAim/AimLock/Spinbot detectors still evaluate all players).
+    const std::int32_t povRecEnt = summary->serverInfoPlayerSlot >= 0
+        ? summary->serverInfoPlayerSlot + 1 : -1;
+    if (isPovDemo && povRecEnt > 0 && rate.entity != povRecEnt) {
+      ++report.whitelistedPvsOrGaps;
+      continue;
     }
     std::uint32_t userId = 0;
     if (!isHumanEntity(rate.entity, rate.tick, userId)) continue;

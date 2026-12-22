@@ -255,6 +255,8 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
   layout.dropText = place(origin, scale, 40.0f, 118.0f, 250.0f, 52.0f);
   layout.openButton = place(origin, scale, 318.0f, 124.0f, 130.0f, 40.0f);
   layout.recentLabel = place(origin, scale, 24.0f, 208.0f, 440.0f, 24.0f);
+  layout.recentStatusFilter = place(origin, scale, 232.0f, 208.0f, 94.0f, 22.0f);
+  layout.recentMapFilter = place(origin, scale, 332.0f, 208.0f, 132.0f, 22.0f);
   layout.recentList = place(origin, scale, 24.0f, 236.0f, 440.0f, 354.0f);
   layout.selectedTitle = place(origin, scale, 488.0f, 96.0f, 428.0f, 36.0f);
   layout.statusPanel = place(origin, scale, 488.0f, 214.0f, 428.0f, 176.0f);
@@ -276,6 +278,7 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
   layout.anomalyIntegrity = place(origin, scale, 504.0f, 480.0f, 396.0f, 16.0f);
   layout.anomalyList = place(origin, scale, 504.0f, 500.0f, 396.0f, 80.0f);
   layout.footer = place(origin, scale, 24.0f, 602.0f, 892.0f, 34.0f);
+  layout.cacheClearButton = place(origin, scale, 474.0f, 600.0f, 162.0f, 20.0f);
 
   const std::size_t rows = (std::min)(recentCount, kStartupMaxRecent);
   layout.recentRows.reserve(rows);
@@ -331,6 +334,7 @@ std::vector<StartupRecentRow> buildStartupRecentRows(
   for (std::size_t index = 0; index < paths.size() && rows.size() < limit; ++index) {
     const std::filesystem::path& path = paths[index];
     StartupRecentRow row;
+    row.sourceIndex = static_cast<int>(index);
     row.path = path;
     row.name = path.filename().wstring();
     if (row.name.empty()) row.name = path.wstring();
@@ -431,26 +435,108 @@ std::wstring buildIntegrityLine(const UiSnapshot& snapshot) {
     + uiText(UiTextId::RoundsCount) + std::to_wstring(integrity.roundCount);
 }
 
-StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent) {
+static bool equalsAsciiIcase(const std::wstring& a, const std::wstring& b) {
+  if (a.size() != b.size()) return false;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    wchar_t ca = a[i];
+    wchar_t cb = b[i];
+    if (ca >= L'A' && ca <= L'Z') ca = static_cast<wchar_t>(ca - L'A' + L'a');
+    if (cb >= L'A' && cb <= L'Z') cb = static_cast<wchar_t>(cb - L'A' + L'a');
+    if (ca != cb) return false;
+  }
+  return true;
+}
+
+StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent,
+    bool onlyAnalyzed, const std::wstring& mapFilter, int recentScroll) {
   StartupView view;
   view.brand = L"TF2 NATIVE";
   view.tagline = L"Demo Player";
-  view.recent = buildStartupRecentRows(snapshot.recentDemos, kStartupMaxRecent);
+  view.recentOnlyAnalyzed = onlyAnalyzed;
+  view.recentMapFilter = mapFilter;
+  view.demoCacheBytes = snapshot.demoCacheBytes;
+  view.demoCacheFiles = snapshot.demoCacheFiles;
+  std::vector<StartupRecentRow> allRecent;
+  allRecent.reserve(snapshot.recentDemos.size());
+  for (std::size_t i = 0; i < snapshot.recentDemos.size(); ++i) {
+    const std::filesystem::path& path = snapshot.recentDemos[i];
+    StartupRecentRow row;
+    row.sourceIndex = static_cast<int>(i);
+    row.path = path;
+    row.name = path.filename().wstring();
+    if (row.name.empty()) row.name = path.wstring();
+    std::error_code error;
+    row.exists = std::filesystem::exists(path, error) && !error;
+    const std::filesystem::path parent = path.parent_path();
+    row.detail = parent.empty() ? std::wstring(L"—") : parent.wstring();
+    row.analyzed = false;
+    row.status = row.exists ? std::wstring(uiText(UiTextId::RecentPending))
+                            : std::wstring(uiText(UiTextId::MissingFile));
+    allRecent.push_back(std::move(row));
+  }
+
+  const bool hasDemo = !snapshot.demoPath.empty();
+  std::size_t analyzedCount = 0;
+  for (std::size_t i = 0; i < allRecent.size(); ++i) {
+    StartupRecentRow& row = allRecent[i];
+    if (i < snapshot.recentDemoMaps.size() && !snapshot.recentDemoMaps[i].empty()) {
+      row.mapName = widenUtf8(snapshot.recentDemoMaps[i]);
+    }
+    const bool cachedAnalyzed = row.exists
+      && i < snapshot.recentDemoAnalyzed.size() && snapshot.recentDemoAnalyzed[i];
+    const bool activeAnalyzed = hasDemo && samePath(row.path, snapshot.demoPath)
+      && snapshot.motionAnalysis.valid;
+    if (cachedAnalyzed || activeAnalyzed) {
+      row.analyzed = true;
+      row.status = uiText(UiTextId::RecentAnalyzed);
+      if (row.mapName.empty() && activeAnalyzed && !snapshot.mapName.empty()) {
+        row.mapName = widenUtf8(snapshot.mapName);
+      }
+    }
+    if (row.analyzed) ++analyzedCount;
+  }
+  view.totalRecentCount = allRecent.size();
+  view.analyzedRecentCount = analyzedCount;
+
+  const bool filtered = onlyAnalyzed || !mapFilter.empty();
+  std::vector<StartupRecentRow> filteredRows;
+  if (!filtered) {
+    filteredRows = std::move(allRecent);
+  } else {
+    filteredRows.reserve(allRecent.size());
+    for (StartupRecentRow& row : allRecent) {
+      if (onlyAnalyzed && !row.analyzed) continue;
+      if (!mapFilter.empty() && !equalsAsciiIcase(row.mapName, mapFilter)) continue;
+      filteredRows.push_back(std::move(row));
+    }
+  }
+  view.recentFilteredCount = filteredRows.size();
+  const std::size_t maxScroll = filteredRows.size() > kStartupMaxRecent
+    ? (filteredRows.size() - kStartupMaxRecent) : 0u;
+  const std::size_t clampedScroll = recentScroll < 0 ? 0u
+    : (std::min)(static_cast<std::size_t>(recentScroll), maxScroll);
+  view.recentScrollOffset = clampedScroll;
+  const std::size_t visibleCount = (std::min)(kStartupMaxRecent, filteredRows.size() - clampedScroll);
+  view.recent.reserve(visibleCount);
+  for (std::size_t i = 0; i < visibleCount; ++i) {
+    view.recent.push_back(std::move(filteredRows[clampedScroll + i]));
+  }
 
   int selected = -1;
   if (!view.recent.empty()) {
-    selected = (std::max)(0, (std::min)(selectedRecent,
-      static_cast<int>(view.recent.size()) - 1));
-  }
-  view.selectedRecent = selected;
-
-  const bool hasDemo = !snapshot.demoPath.empty();
-  for (StartupRecentRow& row : view.recent) {
-    if (hasDemo && samePath(row.path, snapshot.demoPath) && snapshot.motionAnalysis.valid) {
-      row.analyzed = true;
-      row.status = uiText(UiTextId::RecentAnalyzed);
+    if (!filtered && clampedScroll == 0u && view.recentFilteredCount <= kStartupMaxRecent) {
+      selected = (std::max)(0, (std::min)(selectedRecent,
+        static_cast<int>(view.recent.size()) - 1));
+    } else {
+      for (std::size_t i = 0; i < view.recent.size(); ++i) {
+        if (view.recent[i].sourceIndex == selectedRecent) {
+          selected = static_cast<int>(i);
+          break;
+        }
+      }
     }
   }
+  view.selectedRecent = selected;
 
   const std::wstring mapName = widenUtf8(snapshot.mapName);
   const std::wstring recording = widenUtf8(snapshot.recordingType);
@@ -1570,6 +1656,18 @@ StartupHit hitTestStartup(const StartupLayout& layout, std::size_t recentCount,
     hit.kind = StartupHitKind::OpenButton;
     return hit;
   }
+  if (layout.recentStatusFilter.valid() && layout.recentStatusFilter.contains(x, y)) {
+    hit.kind = StartupHitKind::RecentStatusFilter;
+    return hit;
+  }
+  if (layout.recentMapFilter.valid() && layout.recentMapFilter.contains(x, y)) {
+    hit.kind = StartupHitKind::RecentMapFilter;
+    return hit;
+  }
+  if (layout.cacheClearButton.valid() && layout.cacheClearButton.contains(x, y)) {
+    hit.kind = StartupHitKind::CacheClearButton;
+    return hit;
+  }
   const std::size_t rows = (std::min)(recentCount, layout.recentRows.size());
   for (std::size_t index = 0; index < rows; ++index) {
     if (layout.recentRows[index].contains(x, y)) {
@@ -1601,6 +1699,9 @@ struct D2dShellRuntime::Impl {
   HWND window = nullptr;
   D2dRuntimeCallbacks callbacks{};
   int selectedRecent = 0;
+  int recentScroll = 0;
+  bool recentOnlyAnalyzed = false;
+  std::wstring recentMapFilter;
   ShellStage stage = ShellStage::Startup;
   AnomalyFilter filter = AnomalyFilter::All;
   int anomalyScroll = 0;
@@ -1618,9 +1719,16 @@ struct D2dShellRuntime::Impl {
   bool timelineDragging = false;
   bool timelineDragPlayhead = false;
   bool timelineResume = false;
+  int timelineLastSeekTick = -1;
+  int timelinePendingSeekTick = -1;
+  ULONGLONG timelineLastSeekMs = 0;
   int timelineEdit = 0;
   bool timelineEditInvalid = false;
   std::wstring timelineEditValue;
+  float smoothStartupProgress = 0.0f;
+  ULONGLONG smoothStartupProgressMs = 0;
+  float smoothPlayheadX = -1.0f;
+  ULONGLONG smoothPlayheadMs = 0;
 
   void saveTimelineState() const {
     if (callbacks.setTimelineState)
@@ -1798,7 +1906,28 @@ struct D2dShellRuntime::Impl {
   ID3D11Device* boundDevice = nullptr;
   IDXGISwapChain* boundSwapChain = nullptr;
   ComPtr<ID2D1Bitmap1> targetBitmap;
+  ComPtr<ID2D1Bitmap1> workspaceCache;
+  UINT32 workspaceCacheWidth = 0;
+  UINT32 workspaceCacheHeight = 0;
+  bool workspaceCacheValid = false;
+  bool workspaceCacheDirty = true;
+  bool workspaceCachePlaying = false;
+  bool workspaceCacheResultsOpen = false;
+  bool workspaceCacheSkipMotion = false;
+  bool workspaceCacheEnglish = false;
+  bool workspaceCacheCheatsheet = false;
+  float workspaceCachePanelWidth = 0.0f;
+  float workspaceCacheScale = 0.0f;
+  UiTheme workspaceCacheTheme = UiTheme{};
+  LONGLONG workspaceCachePaintedQpc = 0;
+  LONGLONG workspaceCacheQpcFreq = 0;
   bool showHotkeyCheatsheet = false;
+  StartupLayout lastStartupLayout{};
+  std::size_t lastStartupRecentCount = 0;
+  std::vector<AnomalyRowView> lastStartupShownRows;
+  unsigned lastStartupWidth = 0;
+  unsigned lastStartupHeight = 0;
+  bool lastStartupValid = false;
   bool initialised = false;
 
   void noteError(const wchar_t* text) {
@@ -1828,6 +1957,12 @@ struct D2dShellRuntime::Impl {
     scratch.Reset();
     dashedStroke.Reset();
     targetBitmap.Reset();
+    workspaceCache.Reset();
+    workspaceCacheWidth = 0;
+    workspaceCacheHeight = 0;
+    workspaceCacheValid = false;
+    workspaceCacheDirty = true;
+    workspaceCachePaintedQpc = 0;
     context.Reset();
     device.Reset();
     dwrite.Reset();
@@ -2300,13 +2435,53 @@ struct D2dShellRuntime::Impl {
       text(FontSlot::Label, uiText(UiTextId::OpenEllipsis), layout.openButton, buttonInk,
         DWRITE_TEXT_ALIGNMENT_CENTER);
     }
-    text(FontSlot::Label, uiText(UiTextId::RecentDemos), layout.recentLabel,
-      UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+    {
+      UiRectF titleRect = layout.recentLabel;
+      titleRect.w = (std::max)(80.0f * scale, layout.recentStatusFilter.x - layout.recentLabel.x - 8.0f * scale);
+      text(FontSlot::Label, uiText(UiTextId::RecentDemos), titleRect,
+        UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+      if (layout.recentStatusFilter.valid()) {
+        const bool active = view.recentOnlyAnalyzed;
+        const UiPalette bg = state.pressRecentStatusFilter ? UiPalette::Accent
+          : (state.hoverRecentStatusFilter ? UiPalette::Highlight : UiPalette::Panel);
+        const UiPalette border = active ? UiPalette::Accent : UiPalette::Line;
+        const UiPalette ink = state.pressRecentStatusFilter ? UiPalette::Background
+          : (active ? UiPalette::Accent : UiPalette::Muted);
+        fill(layout.recentStatusFilter, bg);
+        stroke(layout.recentStatusFilter, border, 1.0f, false);
+        const std::wstring label = active
+          ? (uiEnglish() ? (L"Analyzed " + std::to_wstring(view.analyzedRecentCount))
+                         : (L"已分析 " + std::to_wstring(view.analyzedRecentCount)))
+          : (uiEnglish() ? L"All" : L"全部");
+        text(FontSlot::Small, label, layout.recentStatusFilter, ink,
+          DWRITE_TEXT_ALIGNMENT_CENTER);
+      }
+      if (layout.recentMapFilter.valid()) {
+        const bool active = !view.recentMapFilter.empty();
+        const UiPalette bg = state.pressRecentMapFilter ? UiPalette::Accent
+          : (state.hoverRecentMapFilter ? UiPalette::Highlight : UiPalette::Panel);
+        const UiPalette border = active ? UiPalette::Accent : UiPalette::Line;
+        const UiPalette ink = state.pressRecentMapFilter ? UiPalette::Background
+          : (active ? UiPalette::Accent : UiPalette::Muted);
+        fill(layout.recentMapFilter, bg);
+        stroke(layout.recentMapFilter, border, 1.0f, false);
+        std::wstring mapLabel = active
+          ? view.recentMapFilter
+          : (uiEnglish() ? L"All Maps" : L"全部地图");
+        if (mapLabel.size() > 14) mapLabel = mapLabel.substr(0, 12) + L"…";
+        mapLabel += L" ▾";
+        text(FontSlot::Small, mapLabel, layout.recentMapFilter, ink,
+          DWRITE_TEXT_ALIGNMENT_CENTER);
+      }
+    }
     if (view.recent.empty()) {
       UiRectF empty = layout.recentList;
       empty.x += 12.0f * scale;
       empty.w -= 24.0f * scale;
-      text(FontSlot::Body, uiText(UiTextId::NoRecentDemos),
+      const std::wstring emptyMsg = (view.recentOnlyAnalyzed || !view.recentMapFilter.empty())
+        ? (uiEnglish() ? L"No demos match this filter" : L"当前筛选条件下没有匹配的 Demo")
+        : std::wstring(uiText(UiTextId::NoRecentDemos));
+      text(FontSlot::Body, emptyMsg,
         empty, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
     } else {
       for (std::size_t index = 0; index < view.recent.size()
@@ -2333,11 +2508,26 @@ struct D2dShellRuntime::Impl {
           rowRect.y + 8.0f * scale, 76.0f * scale, 22.0f * scale};
         text(FontSlot::Body, row.name, nameRect, UiPalette::Text,
           DWRITE_TEXT_ALIGNMENT_LEADING);
-        text(FontSlot::Small, row.detail, detailRect, UiPalette::Muted,
+        const std::wstring detailLine = row.mapName.empty()
+          ? row.detail
+          : (L"[" + row.mapName + L"]  " + row.detail);
+        text(FontSlot::Small, detailLine, detailRect, UiPalette::Muted,
           DWRITE_TEXT_ALIGNMENT_LEADING);
         text(FontSlot::Small, row.status, statusRect,
           row.analyzed ? UiPalette::Accent : UiPalette::Muted,
           DWRITE_TEXT_ALIGNMENT_TRAILING);
+      }
+      if (view.recentFilteredCount > kStartupMaxRecent) {
+        const float trackX = layout.recentList.right() - 3.0f * scale;
+        const float trackY = layout.recentList.y + 2.0f * scale;
+        const float trackH = (std::max)(24.0f * scale, layout.recentList.h - 4.0f * scale);
+        fill(UiRectF{trackX, trackY, 2.5f * scale, trackH}, UiPalette::Line);
+        const float ratio = static_cast<float>(kStartupMaxRecent) / static_cast<float>(view.recentFilteredCount);
+        const float thumbH = (std::max)(24.0f * scale, trackH * ratio);
+        const float maxOff = static_cast<float>(view.recentFilteredCount - kStartupMaxRecent);
+        const float frac = maxOff > 0.0f ? static_cast<float>(view.recentScrollOffset) / maxOff : 0.0f;
+        const float thumbY = trackY + frac * (trackH - thumbH);
+        fill(UiRectF{trackX, thumbY, 2.5f * scale, thumbH}, UiPalette::Accent);
       }
     }
 
@@ -2373,13 +2563,58 @@ struct D2dShellRuntime::Impl {
         layout.statusPanel.y + 60.0f * scale,
         layout.statusPanel.w - 32.0f * scale, 18.0f * scale},
       UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
-    fill(layout.progressBar, UiPalette::Highlight);
     {
-      const float progress = (std::max)(0.0f, (std::min)(1.0f, view.status.progress));
-      if (progress > 0.0f) {
+      const float radius = layout.progressBar.h * 0.5f;
+      const D2D1_ROUNDED_RECT trackRr{
+        D2D1::RectF(layout.progressBar.x, layout.progressBar.y, layout.progressBar.right(), layout.progressBar.bottom()),
+        radius, radius};
+      if (ID2D1SolidColorBrush* bgBr = brush(UiPalette::Highlight)) {
+        context->FillRoundedRectangle(trackRr, bgBr);
+      }
+      const float targetProg = (std::max)(0.0f, (std::min)(1.0f, view.status.progress));
+      LARGE_INTEGER progQpcFreq{};
+      LARGE_INTEGER progQpcNow{};
+      QueryPerformanceFrequency(&progQpcFreq);
+      QueryPerformanceCounter(&progQpcNow);
+      const ULONGLONG nowUs = progQpcFreq.QuadPart > 0
+        ? static_cast<ULONGLONG>((static_cast<double>(progQpcNow.QuadPart) * 1000000.0) / static_cast<double>(progQpcFreq.QuadPart))
+        : GetTickCount64() * 1000ull;
+      const float dtSec = smoothStartupProgressMs == 0 ? 0.008f
+        : std::clamp(static_cast<float>(nowUs - smoothStartupProgressMs) * 0.000001f, 0.0005f, 0.1f);
+      smoothStartupProgressMs = nowUs;
+      if (targetProg <= 0.001f) {
+        smoothStartupProgress = 0.0f;
+      } else if (targetProg < smoothStartupProgress - 0.15f) {
+        smoothStartupProgress = targetProg;
+      } else {
+        const float k = 1.0f - std::exp(-14.0f * dtSec);
+        smoothStartupProgress += (targetProg - smoothStartupProgress) * k;
+        if (std::fabs(targetProg - smoothStartupProgress) < 0.002f) smoothStartupProgress = targetProg;
+      }
+      const float progress = std::clamp(smoothStartupProgress, 0.0f, 1.0f);
+      if (progress > 0.002f) {
         UiRectF done = layout.progressBar;
-        done.w *= progress;
-        fill(done, UiPalette::Accent);
+        done.w = (std::max)(layout.progressBar.h, done.w * progress);
+        if (done.w > layout.progressBar.w) done.w = layout.progressBar.w;
+        const D2D1_ROUNDED_RECT fillRr{
+          D2D1::RectF(done.x, done.y, done.right(), done.bottom()), radius, radius};
+        if (ID2D1SolidColorBrush* acBr = brush(UiPalette::Accent)) {
+          context->FillRoundedRectangle(fillRr, acBr);
+        }
+        // Subtle animated specular pulse travelling along the active progress bar.
+        if (view.status.active && done.w > 18.0f * scale) {
+          const float phase = std::fmod(static_cast<float>(nowUs % 1400000ull) / 1400000.0f, 1.0f);
+          const float eased = 1.0f - (1.0f - phase) * (1.0f - phase);
+          const float sheenW = (std::min)(done.w * 0.35f, 64.0f * scale);
+          const float sheenX = done.x + (done.w - sheenW) * eased;
+          if (ID2D1SolidColorBrush* shBr = brush(UiPalette::Text)) {
+            const float prevOp = shBr->GetOpacity();
+            shBr->SetOpacity(0.28f);
+            context->FillRoundedRectangle(D2D1::RoundedRect(
+              D2D1::RectF(sheenX, done.y, sheenX + sheenW, done.bottom()), radius, radius), shBr);
+            shBr->SetOpacity(prevOp);
+          }
+        }
       }
     }
     if (view.status.active && !view.status.detail.empty()) {
@@ -2541,13 +2776,34 @@ struct D2dShellRuntime::Impl {
     text(FontSlot::Small,
       view.tfRootAvailable ? uiText(UiTextId::TfFolderPrefix) + view.tfRootLine
                            : std::wstring(uiText(UiTextId::TfFolderMissing)),
-      UiRectF{layout.footer.x, layout.footer.y, layout.footer.w * 0.62f,
+      UiRectF{layout.footer.x, layout.footer.y, layout.footer.w * 0.49f,
         16.0f * scale},
       view.tfRootAvailable ? UiPalette::Text : UiPalette::Muted,
       DWRITE_TEXT_ALIGNMENT_LEADING);
+    if (layout.cacheClearButton.valid()) {
+      const bool hasCache = view.demoCacheFiles > 0;
+      const UiPalette bg = state.pressCacheClear ? UiPalette::Accent
+        : (state.hoverCacheClear ? UiPalette::Highlight : UiPalette::Panel);
+      const UiPalette border = hasCache ? UiPalette::Line : UiPalette::Panel;
+      const UiPalette ink = state.pressCacheClear ? UiPalette::Background
+        : (state.hoverCacheClear && hasCache ? UiPalette::Accent : UiPalette::Muted);
+      fill(layout.cacheClearButton, bg);
+      stroke(layout.cacheClearButton, border, 1.0f, false);
+      wchar_t cacheBuf[96]{};
+      const double mb = static_cast<double>(view.demoCacheBytes) / (1024.0 * 1024.0);
+      if (uiEnglish()) {
+        if (hasCache) _snwprintf_s(cacheBuf, _TRUNCATE, L"Cache %.1f MB · Clear", mb);
+        else _snwprintf_s(cacheBuf, _TRUNCATE, L"Cache 0 MB");
+      } else {
+        if (hasCache) _snwprintf_s(cacheBuf, _TRUNCATE, L"缓存 %.1f MB · 清理", mb);
+        else _snwprintf_s(cacheBuf, _TRUNCATE, L"缓存 0 MB");
+      }
+      text(FontSlot::Small, cacheBuf, layout.cacheClearButton, ink,
+        DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
     text(FontSlot::Small, uiText(UiTextId::FontPrefix) + buildSource + L" / " + secondarySource,
-      UiRectF{layout.footer.x + layout.footer.w * 0.62f, layout.footer.y,
-        layout.footer.w * 0.38f, 16.0f * scale},
+      UiRectF{layout.footer.x + layout.footer.w * 0.70f, layout.footer.y,
+        layout.footer.w * 0.30f, 16.0f * scale},
       UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_TRAILING);
 
   }
@@ -3666,7 +3922,8 @@ struct D2dShellRuntime::Impl {
       }
       const float curveBase = layout.strip.y + 4.0f * pitch - 3.0f * scale;
       const auto curveY = [&](float degrees) {
-        return curveBase - std::clamp(degrees / 180.0f, 0.0f, 1.0f) * (pitch - 5.0f * scale);
+        const float norm = std::clamp(degrees / 90.0f, 0.0f, 1.0f);
+        return curveBase - std::sqrt(norm) * (pitch - 5.0f * scale);
       };
       for (std::size_t i = 1; i < model.turnPeaks.size(); ++i) {
         if (model.turnPeaks[i - 1] < 0.0f || model.turnPeaks[i] < 0.0f) continue;
@@ -3675,16 +3932,44 @@ struct D2dShellRuntime::Impl {
           strip.trackX0 + i * step, curveY(model.turnPeaks[i]), UiPalette::Accent, scale);
       }
       if (strip.playheadServerTick >= 0) {
-        line(strip.playheadX, layout.strip.y - 3.0f * scale, strip.playheadX,
-          layout.strip.bottom(), UiPalette::Text, scale);
-        const float badgeWidth = 47.0f * scale;
-        const float badgeX = std::clamp(strip.playheadX - badgeWidth * 0.5f,
+        const ULONGLONG nowMs = GetTickCount64();
+        const float dtSec = smoothPlayheadMs == 0 ? 0.016f
+          : std::clamp(static_cast<float>(nowMs - smoothPlayheadMs) * 0.001f, 0.001f, 0.08f);
+        smoothPlayheadMs = nowMs;
+        if (timelineDragPlayhead || smoothPlayheadX < 0.0f
+            || std::fabs(strip.playheadX - smoothPlayheadX) > layout.strip.w * 0.45f) {
+          smoothPlayheadX = strip.playheadX;
+        } else {
+          const float alpha = 1.0f - std::exp(-22.0f * dtSec);
+          smoothPlayheadX += (strip.playheadX - smoothPlayheadX) * alpha;
+        }
+        const float pxPlayhead = std::clamp(smoothPlayheadX, strip.trackX0, strip.trackX1);
+        // Subtle accent progress trail behind the playhead along the top of the timeline strip.
+        if (pxPlayhead > strip.trackX0 + 1.0f) {
+          if (ID2D1SolidColorBrush* acBr = brush(UiPalette::Accent)) {
+            const float prevOp = acBr->GetOpacity();
+            acBr->SetOpacity(0.55f);
+            const float barH = 2.5f * scale;
+            context->FillRoundedRectangle(D2D1::RoundedRect(
+              D2D1::RectF(strip.trackX0, layout.strip.y, pxPlayhead, layout.strip.y + barH),
+              barH * 0.5f, barH * 0.5f), acBr);
+            acBr->SetOpacity(prevOp);
+          }
+        }
+        line(pxPlayhead, layout.strip.y - 3.0f * scale, pxPlayhead,
+          layout.strip.bottom(), UiPalette::Text, 1.5f * scale);
+        const float badgeWidth = 48.0f * scale;
+        const float badgeX = std::clamp(pxPlayhead - badgeWidth * 0.5f,
           layout.strip.x, layout.strip.right() - badgeWidth);
         const float badgeY = badgeX > layout.transport.x + 540.0f * scale
             && badgeX + badgeWidth < layout.broadcastButton.x
           ? layout.strip.y - 13.0f * scale : layout.strip.y;
         const UiRectF badge{badgeX, badgeY, badgeWidth, 13.0f * scale};
-        fill(badge, UiPalette::Text);
+        if (ID2D1SolidColorBrush* txBr = brush(UiPalette::Text)) {
+          context->FillRoundedRectangle(D2D1::RoundedRect(
+            D2D1::RectF(badge.x, badge.y, badge.right(), badge.bottom()),
+            3.0f * scale, 3.0f * scale), txBr);
+        }
         text(FontSlot::Small, elapsed > 0.0 ? formatDuration(static_cast<float>(elapsed)) : L"0:00",
           badge, UiPalette::Background, DWRITE_TEXT_ALIGNMENT_CENTER);
       }
@@ -4021,7 +4306,7 @@ struct D2dShellRuntime::Impl {
     std::vector<AnomalyRowView> allRows;
     std::vector<AnomalyRowView> shownRows;
     if (stage == ShellStage::Startup) {
-      view = buildStartupView(snapshot, selectedRecent);
+      view = buildStartupView(snapshot, selectedRecent, recentOnlyAnalyzed, recentMapFilter, recentScroll);
       layout = computeStartupLayout(width, height, scale, view.recent.size());
       if (!layout.valid) {
         noteError(L"startup layout is invalid");
@@ -4031,7 +4316,55 @@ struct D2dShellRuntime::Impl {
       allRows = buildAnomalyRows(buildResultRows(snapshot.motionAnalysis),
         snapshot.playerNames, AnomalyFilter::All);
       shownRows = filterAnomalyRows(allRows, filter);
+      lastStartupLayout = layout;
+      lastStartupRecentCount = view.recent.size();
+      lastStartupShownRows = shownRows;
+      lastStartupWidth = width;
+      lastStartupHeight = height;
+      lastStartupValid = true;
     } else {
+      LARGE_INTEGER nowQpc{};
+      QueryPerformanceCounter(&nowQpc);
+      if (workspaceCacheQpcFreq == 0) {
+        LARGE_INTEGER freq{};
+        QueryPerformanceFrequency(&freq);
+        workspaceCacheQpcFreq = freq.QuadPart > 0 ? freq.QuadPart : 1;
+      }
+      const double sinceCacheMs = workspaceCachePaintedQpc > 0
+        ? static_cast<double>(nowQpc.QuadPart - workspaceCachePaintedQpc) * 1000.0
+            / static_cast<double>(workspaceCacheQpcFreq)
+        : 1000.0;
+      const bool canReuseWorkspaceCache = workspaceCacheValid && workspaceCache
+        && !workspaceCacheDirty && workspaceCachePlaying && !pressWorkspaceStrip
+        && !showHotkeyCheatsheet
+        && workspaceCacheWidth == width && workspaceCacheHeight == height
+        && workspaceCacheTheme == uiTheme()
+        && workspaceCacheResultsOpen == resultsOpen
+        && workspaceCacheSkipMotion == snapshot.skipMotionAnalysis
+        && workspaceCacheEnglish == uiEnglish()
+        && workspaceCacheCheatsheet == showHotkeyCheatsheet
+        && std::fabs(workspaceCachePanelWidth - playerPanelWidthDip) < 0.5f
+        && std::fabs(workspaceCacheScale - scale) < 0.001f
+        && sinceCacheMs >= 0.0 && sinceCacheMs < 16.0;
+      if (canReuseWorkspaceCache) {
+        context->SetTarget(targetBitmap.Get());
+        context->BeginDraw();
+        context->DrawBitmap(workspaceCache.Get());
+        const HRESULT result = context->EndDraw();
+        context->SetTarget(nullptr);
+        targetBitmap.Reset();
+        if (FAILED(result)) {
+          if (result == D2DERR_RECREATE_TARGET) {
+            releaseGraphics();
+            noteError(L"target recreated (device lost)");
+          } else {
+            noteError(L"EndDraw failed");
+          }
+          return false;
+        }
+        ++frames;
+        return true;
+      }
       workspace = computeWorkspaceLayout(width, height, scale, !snapshot.skipMotionAnalysis,
         playerPanelWidthDip, resultsOpen);
       if (!workspace.valid) {
@@ -4052,12 +4385,35 @@ struct D2dShellRuntime::Impl {
       if (!timelineFollow && input.playing && !pressWorkspaceStrip && model.playheadInView) {
         timelineFrom = model.viewFrom;
       }
+      workspaceCachePlaying = input.playing;
     }
 
     syncBrushesForTheme();
     syncChristmasTimer(window);
-    context->SetTarget(targetBitmap.Get());
+    bool drawingToWorkspaceCache = false;
+    if (stage != ShellStage::Startup && width > 0u && height > 0u) {
+      if (!workspaceCache || workspaceCacheWidth != width || workspaceCacheHeight != height) {
+        workspaceCache.Reset();
+        workspaceCacheWidth = 0;
+        workspaceCacheHeight = 0;
+        workspaceCacheValid = false;
+        const D2D1_BITMAP_PROPERTIES1 cacheProps = D2D1::BitmapProperties1(
+          D2D1_BITMAP_OPTIONS_TARGET,
+          D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+          96.0f, 96.0f);
+        if (SUCCEEDED(context->CreateBitmap(D2D1::SizeU(width, height), nullptr, 0,
+              cacheProps, workspaceCache.GetAddressOf())) && workspaceCache) {
+          workspaceCacheWidth = width;
+          workspaceCacheHeight = height;
+        }
+      }
+      drawingToWorkspaceCache = (workspaceCache != nullptr);
+    }
+    context->SetTarget(drawingToWorkspaceCache ? workspaceCache.Get() : targetBitmap.Get());
     context->BeginDraw();
+    if (drawingToWorkspaceCache) {
+      context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+    }
     context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
     if (stage == ShellStage::Startup) {
@@ -4115,7 +4471,25 @@ struct D2dShellRuntime::Impl {
       }
       workspaceModel = std::move(model);
     }
-    const HRESULT result = context->EndDraw();
+    HRESULT result = context->EndDraw();
+    if (drawingToWorkspaceCache && SUCCEEDED(result)) {
+      LARGE_INTEGER paintedQpc{};
+      QueryPerformanceCounter(&paintedQpc);
+      workspaceCacheValid = true;
+      workspaceCacheDirty = false;
+      workspaceCacheResultsOpen = resultsOpen;
+      workspaceCacheSkipMotion = snapshot.skipMotionAnalysis;
+      workspaceCacheEnglish = uiEnglish();
+      workspaceCacheCheatsheet = showHotkeyCheatsheet;
+      workspaceCachePanelWidth = playerPanelWidthDip;
+      workspaceCacheScale = scale;
+      workspaceCacheTheme = uiTheme();
+      workspaceCachePaintedQpc = paintedQpc.QuadPart;
+      context->SetTarget(targetBitmap.Get());
+      context->BeginDraw();
+      context->DrawBitmap(workspaceCache.Get());
+      result = context->EndDraw();
+    }
     context->SetTarget(nullptr);
     // A flip-model swap chain must not be Presented while anything still holds
     // the back buffer, so the D2D bitmap is released every frame.
@@ -4213,6 +4587,39 @@ bool D2dShellRuntime::toggleMatchStats(HWND owner) {
 void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*context*/,
     IDXGISwapChain* swapChain, unsigned width, unsigned height) {
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return;
+  if (impl_->stage == ShellStage::Workspace && impl_->workspaceCacheValid && impl_->workspaceCache
+      && !impl_->workspaceCacheDirty && impl_->workspaceCachePlaying && !impl_->pressWorkspaceStrip
+      && !impl_->showHotkeyCheatsheet
+      && impl_->workspaceCacheWidth == width && impl_->workspaceCacheHeight == height
+      && impl_->workspaceCacheTheme == uiTheme()
+      && impl_->workspaceCacheResultsOpen == impl_->resultsOpen
+      && impl_->workspaceCacheEnglish == uiEnglish()
+      && impl_->workspaceCacheCheatsheet == impl_->showHotkeyCheatsheet
+      && std::fabs(impl_->workspaceCachePanelWidth - impl_->playerPanelWidthDip) < 0.5f
+      && impl_->boundDevice == device && impl_->boundSwapChain == swapChain
+      && impl_->fontsLoaded && impl_->workspaceCachePaintedQpc > 0 && impl_->workspaceCacheQpcFreq > 0) {
+    LARGE_INTEGER nowQpc{};
+    QueryPerformanceCounter(&nowQpc);
+    const double sinceCacheMs = static_cast<double>(nowQpc.QuadPart - impl_->workspaceCachePaintedQpc) * 1000.0
+        / static_cast<double>(impl_->workspaceCacheQpcFreq);
+    if (sinceCacheMs >= 0.0 && sinceCacheMs < 16.0 && impl_->ensureTarget(swapChain, width, height)) {
+      impl_->context->SetTarget(impl_->targetBitmap.Get());
+      impl_->context->BeginDraw();
+      impl_->context->DrawBitmap(impl_->workspaceCache.Get());
+      const HRESULT result = impl_->context->EndDraw();
+      impl_->context->SetTarget(nullptr);
+      impl_->targetBitmap.Reset();
+      if (SUCCEEDED(result)) {
+        ++impl_->frames;
+        return;
+      }
+      if (result == D2DERR_RECREATE_TARGET) {
+        impl_->releaseGraphics();
+        impl_->noteError(L"target recreated (device lost)");
+        return;
+      }
+    }
+  }
   const UiSnapshot snapshot = impl_->callbacks.snapshot(impl_->callbacks.user);
   // D2D step 3: the stage, not UiScreen, decides what this hook draws. Step 5
   // moves that stage into the workspace as soon as the session is open, so the
@@ -4224,6 +4631,9 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
 bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     LPARAM lParam) {
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return false;
+  if (message != WM_NCHITTEST && message != WM_SETCURSOR && message != WM_PAINT) {
+    impl_->workspaceCacheDirty = true;
+  }
   if (impl_->timelineEdit) {
     if (message == WM_KILLFOCUS || message == WM_LBUTTONDOWN
         || (message == WM_KEYDOWN && wParam == VK_ESCAPE)) {
@@ -4288,11 +4698,20 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
   // to the cursor.
   if (message == WM_CAPTURECHANGED
       && (impl_->splitterDragging || impl_->pressWorkspaceStrip)) {
+    const bool wasDragging = impl_->timelineDragging;
+    const int pendingTick = impl_->timelinePendingSeekTick;
+    const int lastTick = impl_->timelineLastSeekTick;
     const bool resume = impl_->timelineResume;
     impl_->timelineDragging = false;
     impl_->timelineResume = false;
+    impl_->timelinePendingSeekTick = -1;
+    impl_->timelineLastSeekTick = -1;
+    impl_->timelineLastSeekMs = 0;
     impl_->splitterDragging = false;
     impl_->pressWorkspaceStrip = false;
+    if (wasDragging && pendingTick >= 0 && pendingTick != lastTick && impl_->callbacks.seekTick) {
+      impl_->callbacks.seekTick(impl_->callbacks.user, pendingTick);
+    }
     if (resume && impl_->callbacks.togglePlayback
         && !impl_->callbacks.snapshot(impl_->callbacks.user).playing)
       impl_->callbacks.togglePlayback(impl_->callbacks.user);
@@ -4476,6 +4895,14 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       if (GetCapture() == window) ReleaseCapture();
       if (impl_->timelineDragging) {
         impl_->timelineDragging = false;
+        if (impl_->timelinePendingSeekTick >= 0
+            && impl_->timelinePendingSeekTick != impl_->timelineLastSeekTick
+            && impl_->callbacks.seekTick) {
+          impl_->callbacks.seekTick(impl_->callbacks.user, impl_->timelinePendingSeekTick);
+        }
+        impl_->timelinePendingSeekTick = -1;
+        impl_->timelineLastSeekTick = -1;
+        impl_->timelineLastSeekMs = 0;
         if (impl_->timelineResume && !snapshot.playing && impl_->callbacks.togglePlayback)
           impl_->callbacks.togglePlayback(impl_->callbacks.user);
         impl_->timelineResume = false;
@@ -4513,6 +4940,9 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       const float dx = matchX - impl_->timelineDragX;
       if (!impl_->timelineDragging && std::abs(dx) >= 3.0f * workspaceScale) {
         impl_->timelineDragging = true;
+        impl_->timelineLastSeekTick = -1;
+        impl_->timelinePendingSeekTick = -1;
+        impl_->timelineLastSeekMs = 0;
         impl_->timelineResume = (impl_->timelineFollow || impl_->timelineDragPlayhead)
           && snapshot.playing && impl_->callbacks.togglePlayback;
         if (impl_->timelineResume) impl_->callbacks.togglePlayback(impl_->callbacks.user);
@@ -4522,9 +4952,21 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         const int delta = static_cast<int>(std::lround(dx * viewSpan
           / (std::max)(1.0f, strip.trackX1 - strip.trackX0)));
         if (impl_->timelineFollow || impl_->timelineDragPlayhead) {
-          if (impl_->callbacks.seekTick)
-            impl_->callbacks.seekTick(impl_->callbacks.user, std::clamp(impl_->timelineDragTick
-              + (impl_->timelineFollow ? -delta : delta), 0, snapshot.ticks));
+          if (impl_->callbacks.seekTick) {
+            const int targetTick = std::clamp(impl_->timelineDragTick
+              + (impl_->timelineFollow ? -delta : delta), 0, snapshot.ticks);
+            if (targetTick != impl_->timelineLastSeekTick) {
+              const ULONGLONG nowMs = GetTickCount64();
+              if (impl_->timelineLastSeekMs == 0 || (nowMs - impl_->timelineLastSeekMs) >= 33ULL) {
+                impl_->callbacks.seekTick(impl_->callbacks.user, targetTick);
+                impl_->timelineLastSeekTick = targetTick;
+                impl_->timelinePendingSeekTick = -1;
+                impl_->timelineLastSeekMs = nowMs;
+              } else {
+                impl_->timelinePendingSeekTick = targetTick;
+              }
+            }
+          }
         } else {
           impl_->timelineFrom = std::clamp(impl_->timelineDragFrom - delta,
             timeline.overviewFirst, timeline.overviewLast - viewSpan);
@@ -4860,11 +5302,60 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
   if (!GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0) {
     return false;
   }
+  if (message == WM_MOUSEMOVE && impl_->lastStartupValid
+      && impl_->lastStartupWidth == static_cast<unsigned>(client.right)
+      && impl_->lastStartupHeight == static_cast<unsigned>(client.bottom)) {
+    if (!impl_->mouseTracking) {
+      TRACKMOUSEEVENT track{};
+      track.cbSize = sizeof(track);
+      track.dwFlags = TME_LEAVE;
+      track.hwndTrack = window;
+      if (TrackMouseEvent(&track)) impl_->mouseTracking = true;
+    }
+    const float mx = static_cast<float>(static_cast<short>(LOWORD(lParam)));
+    const float my = static_cast<float>(static_cast<short>(HIWORD(lParam)));
+    const StartupHit hit = hitTestStartup(impl_->lastStartupLayout, impl_->lastStartupRecentCount, mx, my);
+    const AnomalyPanelHit panel = hitTestAnomalyPanel(
+      impl_->lastStartupLayout, impl_->lastStartupShownRows, impl_->anomalyScroll, mx, my);
+    const bool nextOpen = hit.kind == StartupHitKind::OpenButton;
+    const bool nextDrop = hit.kind == StartupHitKind::DropZone;
+    const bool nextTheme = hit.kind == StartupHitKind::ThemeButton;
+    const bool nextStatus = hit.kind == StartupHitKind::RecentStatusFilter;
+    const bool nextMap = hit.kind == StartupHitKind::RecentMapFilter;
+    const bool nextCacheClear = hit.kind == StartupHitKind::CacheClearButton;
+    const int nextRecent = hit.kind == StartupHitKind::RecentRow ? hit.index : -1;
+    const int nextAnomaly = panel.kind == AnomalyPanelHit::Kind::Row ? panel.row : -1;
+    const int nextFilter = panel.kind == AnomalyPanelHit::Kind::FilterChip
+      ? static_cast<int>(panel.filter) : -1;
+    const bool hoverChanged =
+      impl_->interaction.hoverOpen != nextOpen
+      || impl_->interaction.hoverDrop != nextDrop
+      || impl_->interaction.hoverTheme != nextTheme
+      || impl_->interaction.hoverRecentStatusFilter != nextStatus
+      || impl_->interaction.hoverRecentMapFilter != nextMap
+      || impl_->interaction.hoverCacheClear != nextCacheClear
+      || impl_->interaction.hoverRecent != nextRecent
+      || impl_->interaction.hoverAnomalyRow != nextAnomaly
+      || impl_->interaction.hoverFilter != nextFilter;
+    impl_->interaction.hoverOpen = nextOpen;
+    impl_->interaction.hoverDrop = nextDrop;
+    impl_->interaction.hoverTheme = nextTheme;
+    impl_->interaction.hoverRecentStatusFilter = nextStatus;
+    impl_->interaction.hoverRecentMapFilter = nextMap;
+    impl_->interaction.hoverCacheClear = nextCacheClear;
+    impl_->interaction.hoverRecent = nextRecent;
+    impl_->interaction.hoverAnomalyRow = nextAnomaly;
+    impl_->interaction.hoverFilter = nextFilter;
+    if (hoverChanged) {
+      InvalidateRect(window, nullptr, FALSE);
+    }
+    return true;
+  }
   const UINT dpi = GetDpiForWindow(window);
   const float scale = (dpi >= 48u && dpi <= 768u)
     ? static_cast<float>(dpi) / 96.0f : 1.0f;
   const UiSnapshot snapshot = impl_->callbacks.snapshot(impl_->callbacks.user);
-  const StartupView view = buildStartupView(snapshot, impl_->selectedRecent);
+  const StartupView view = buildStartupView(snapshot, impl_->selectedRecent, impl_->recentOnlyAnalyzed, impl_->recentMapFilter, impl_->recentScroll);
   const StartupLayout layout = computeStartupLayout(
     static_cast<unsigned>(client.right), static_cast<unsigned>(client.bottom),
     scale, view.recent.size());
@@ -4900,9 +5391,14 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
   switch (message) {
     case WM_LBUTTONDBLCLK: {
       const auto hit = hitTestStartup(layout, view.recent.size(), x, y);
-      if (hit.kind == StartupHitKind::RecentRow && impl_->callbacks.openRecent) {
-        impl_->callbacks.openRecent(impl_->callbacks.user, static_cast<std::size_t>(hit.index));
-        return true;
+      if (hit.kind == StartupHitKind::RecentRow && impl_->callbacks.openRecent
+          && hit.index >= 0 && static_cast<std::size_t>(hit.index) < view.recent.size()) {
+        const int srcIdx = view.recent[static_cast<std::size_t>(hit.index)].sourceIndex;
+        if (srcIdx >= 0) {
+          impl_->selectedRecent = srcIdx;
+          impl_->callbacks.openRecent(impl_->callbacks.user, static_cast<std::size_t>(srcIdx));
+          return true;
+        }
       }
       return false;
     }
@@ -4919,6 +5415,9 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       impl_->interaction.hoverOpen = hit.kind == StartupHitKind::OpenButton;
       impl_->interaction.hoverDrop = hit.kind == StartupHitKind::DropZone;
       impl_->interaction.hoverTheme = hit.kind == StartupHitKind::ThemeButton;
+      impl_->interaction.hoverRecentStatusFilter = hit.kind == StartupHitKind::RecentStatusFilter;
+      impl_->interaction.hoverRecentMapFilter = hit.kind == StartupHitKind::RecentMapFilter;
+      impl_->interaction.hoverCacheClear = hit.kind == StartupHitKind::CacheClearButton;
       impl_->interaction.hoverRecent =
         hit.kind == StartupHitKind::RecentRow ? hit.index : -1;
       impl_->interaction.hoverAnomalyRow =
@@ -4935,6 +5434,9 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       impl_->interaction.hoverOpen = false;
       impl_->interaction.hoverDrop = false;
       impl_->interaction.hoverTheme = false;
+      impl_->interaction.hoverRecentStatusFilter = false;
+      impl_->interaction.hoverRecentMapFilter = false;
+      impl_->interaction.hoverCacheClear = false;
       impl_->interaction.hoverRecent = -1;
       impl_->interaction.hoverAnomalyRow = -1;
       impl_->interaction.hoverFilter = -1;
@@ -4944,8 +5446,19 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       POINT point{ static_cast<LONG>(static_cast<short>(LOWORD(lParam))),
         static_cast<LONG>(static_cast<short>(HIWORD(lParam))) };
       ScreenToClient(window, &point);
-      if (!layout.anomalyPanel.contains(static_cast<float>(point.x),
-            static_cast<float>(point.y))) {
+      const float wx = static_cast<float>(point.x);
+      const float wy = static_cast<float>(point.y);
+      if (layout.recentList.contains(wx, wy)) {
+        if (view.recentFilteredCount > kStartupMaxRecent) {
+          const int notches = GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
+          const int maxScroll = static_cast<int>(view.recentFilteredCount - kStartupMaxRecent);
+          const int next = impl_->recentScroll - (notches > 0 ? 1 : (notches < 0 ? -1 : 0));
+          impl_->recentScroll = next < 0 ? 0 : (next > maxScroll ? maxScroll : next);
+          InvalidateRect(window, nullptr, FALSE);
+        }
+        return true;
+      }
+      if (!layout.anomalyPanel.contains(wx, wy)) {
         return false;
       }
       const AnomalyListLayout list = computeAnomalyListLayout(layout,
@@ -4964,6 +5477,9 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
       const AnomalyPanelHit panel = anomalyHit();
       impl_->interaction.pressOpen = hit.kind == StartupHitKind::OpenButton;
+      impl_->interaction.pressRecentStatusFilter = hit.kind == StartupHitKind::RecentStatusFilter;
+      impl_->interaction.pressRecentMapFilter = hit.kind == StartupHitKind::RecentMapFilter;
+      impl_->interaction.pressCacheClear = hit.kind == StartupHitKind::CacheClearButton;
       impl_->interaction.pressAnalyzeDemo = analyzeAvailable && layout.analyzeDemoButton.contains(x, y);
       impl_->interaction.pressPlayDemo = playAvailable && layout.playDemoButton.contains(x, y);
       impl_->interaction.pressRecent =
@@ -4989,6 +5505,57 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     }
     case WM_RBUTTONUP: {
       const StartupHit hit = hitTestStartup(layout, view.recent.size(), x, y);
+      if (hit.kind == StartupHitKind::RecentMapFilter && !impl_->recentMapFilter.empty()) {
+        impl_->recentMapFilter.clear();
+        impl_->recentScroll = 0;
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
+      if (hit.kind == StartupHitKind::RecentRow
+          && hit.index >= 0 && static_cast<std::size_t>(hit.index) < view.recent.size()) {
+        const StartupRecentRow& row = view.recent[static_cast<std::size_t>(hit.index)];
+        HMENU menu = CreatePopupMenu();
+        if (menu) {
+          AppendMenuW(menu, MF_STRING, 1u,
+            uiEnglish() ? L"Show in Explorer" : L"在资源管理器中显示");
+          AppendMenuW(menu, MF_STRING, 2u,
+            uiEnglish() ? L"Copy Full Path" : L"复制完整路径");
+          POINT pt{static_cast<LONG>(x), static_cast<LONG>(y)};
+          ClientToScreen(window, &pt);
+          const UINT picked = TrackPopupMenu(menu,
+            TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON,
+            pt.x, pt.y, 0, window, nullptr);
+          DestroyMenu(menu);
+          if (picked == 1u) {
+            std::error_code ec;
+            if (std::filesystem::exists(row.path, ec) && !ec) {
+              const std::wstring args = L"/select,"" + row.path.wstring() + L""";
+              ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+            } else if (!row.path.parent_path().empty() && std::filesystem::exists(row.path.parent_path(), ec) && !ec) {
+              ShellExecuteW(nullptr, L"open", row.path.parent_path().wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
+          } else if (picked == 2u) {
+            const std::wstring fullPath = row.path.wstring();
+            if (!fullPath.empty() && OpenClipboard(window)) {
+              EmptyClipboard();
+              const SIZE_T bytes = (fullPath.size() + 1u) * sizeof(wchar_t);
+              HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+              if (mem) {
+                void* dst = GlobalLock(mem);
+                if (dst) {
+                  std::memcpy(dst, fullPath.c_str(), bytes);
+                  GlobalUnlock(mem);
+                  SetClipboardData(CF_UNICODETEXT, mem);
+                } else {
+                  GlobalFree(mem);
+                }
+              }
+              CloseClipboard();
+            }
+          }
+        }
+        return true;
+      }
       if (hit.kind == StartupHitKind::ThemeButton && impl_->callbacks.openThemeMenu) {
         impl_->callbacks.openThemeMenu(impl_->callbacks.user, window);
         if (impl_->matchStatsWindow) {
@@ -5023,12 +5590,18 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         InvalidateRect(window, nullptr, FALSE);
       }
       const bool pressedOpen = impl_->interaction.pressOpen;
+      const bool pressedRecentStatusFilter = impl_->interaction.pressRecentStatusFilter;
+      const bool pressedRecentMapFilter = impl_->interaction.pressRecentMapFilter;
+      const bool pressedCacheClear = impl_->interaction.pressCacheClear;
       const bool pressedAnalyzeDemo = impl_->interaction.pressAnalyzeDemo;
       const bool pressedPlayDemo = impl_->interaction.pressPlayDemo;
       const int pressedRecent = impl_->interaction.pressRecent;
       const int pressedRow = impl_->interaction.pressAnomalyRow;
       const int pressedFilter = impl_->interaction.pressFilter;
       impl_->interaction.pressOpen = false;
+      impl_->interaction.pressRecentStatusFilter = false;
+      impl_->interaction.pressRecentMapFilter = false;
+      impl_->interaction.pressCacheClear = false;
       impl_->interaction.pressAnalyzeDemo = false;
       impl_->interaction.pressPlayDemo = false;
       impl_->interaction.pressRecent = -1;
@@ -5046,8 +5619,66 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
           nullptr, nullptr, SW_SHOWNORMAL);
         return true;
       }
+      if (pressedCacheClear && hit.kind == StartupHitKind::CacheClearButton && impl_->callbacks.clearDemoCache) {
+        impl_->callbacks.clearDemoCache(impl_->callbacks.user);
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
+      if (pressedRecentStatusFilter && hit.kind == StartupHitKind::RecentStatusFilter) {
+        impl_->recentOnlyAnalyzed = !impl_->recentOnlyAnalyzed;
+        impl_->recentScroll = 0;
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
+      if (pressedRecentMapFilter && hit.kind == StartupHitKind::RecentMapFilter) {
+        std::vector<std::pair<std::wstring, std::size_t>> mapCounts;
+        for (const std::string& m : snapshot.recentDemoMaps) {
+          if (m.empty()) continue;
+          const std::wstring wm = widenUtf8(m);
+          bool found = false;
+          for (auto& kv : mapCounts) {
+            if (equalsAsciiIcase(kv.first, wm)) { ++kv.second; found = true; break; }
+          }
+          if (!found) mapCounts.push_back({wm, 1u});
+        }
+        std::sort(mapCounts.begin(), mapCounts.end(),
+          [](const auto& a, const auto& b) { return a.first < b.first; });
+        HMENU menu = CreatePopupMenu();
+        if (menu) {
+          const UINT allFlags = MF_STRING | (impl_->recentMapFilter.empty() ? MF_CHECKED : 0u);
+          AppendMenuW(menu, allFlags, 1u, uiEnglish() ? L"All Maps" : L"全部地图");
+          if (!mapCounts.empty()) AppendMenuW(menu, MF_SEPARATOR, 0u, nullptr);
+          for (std::size_t i = 0; i < mapCounts.size(); ++i) {
+            const bool checked = equalsAsciiIcase(impl_->recentMapFilter, mapCounts[i].first);
+            const std::wstring item = mapCounts[i].first + L" (" + std::to_wstring(mapCounts[i].second) + L")";
+            AppendMenuW(menu, MF_STRING | (checked ? MF_CHECKED : 0u),
+              static_cast<UINT>(i + 2u), item.c_str());
+          }
+          POINT pt{static_cast<LONG>(layout.recentMapFilter.x),
+                   static_cast<LONG>(layout.recentMapFilter.bottom())};
+          ClientToScreen(window, &pt);
+          const UINT picked = TrackPopupMenu(menu,
+            TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON,
+            pt.x, pt.y, 0, window, nullptr);
+          DestroyMenu(menu);
+          if (picked == 1u) {
+            impl_->recentMapFilter.clear();
+            impl_->recentScroll = 0;
+            InvalidateRect(window, nullptr, FALSE);
+          } else if (picked >= 2u && static_cast<std::size_t>(picked - 2u) < mapCounts.size()) {
+            impl_->recentMapFilter = mapCounts[static_cast<std::size_t>(picked - 2u)].first;
+            impl_->recentScroll = 0;
+            InvalidateRect(window, nullptr, FALSE);
+          }
+        }
+        return true;
+      }
       if (pressedAnalyzeDemo && layout.analyzeDemoButton.contains(x, y) && analyzeAvailable) {
-        impl_->callbacks.analyzeDemo(impl_->callbacks.user, view.selectedRecent);
+        const int srcIdx = (view.selectedRecent >= 0
+            && static_cast<std::size_t>(view.selectedRecent) < view.recent.size())
+          ? view.recent[static_cast<std::size_t>(view.selectedRecent)].sourceIndex
+          : impl_->selectedRecent;
+        impl_->callbacks.analyzeDemo(impl_->callbacks.user, srcIdx);
         return true;
       }
       if (layout.analyzeMatchButton.contains(x, y) && impl_->callbacks.toggleMatchAnalysis) {
@@ -5087,12 +5718,16 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         return true;
       }
       if (pressedRecent >= 0 && hit.kind == StartupHitKind::RecentRow
-          && pressedRecent == hit.index) {
-        impl_->selectedRecent = hit.index;
-        if (impl_->callbacks.selectRecent) {
-          impl_->callbacks.selectRecent(impl_->callbacks.user, static_cast<std::size_t>(hit.index));
-        } else if (impl_->callbacks.openRecent) {
-          impl_->callbacks.openRecent(impl_->callbacks.user, static_cast<std::size_t>(hit.index));
+          && pressedRecent == hit.index
+          && hit.index >= 0 && static_cast<std::size_t>(hit.index) < view.recent.size()) {
+        const int srcIdx = view.recent[static_cast<std::size_t>(hit.index)].sourceIndex;
+        if (srcIdx >= 0) {
+          impl_->selectedRecent = srcIdx;
+          if (impl_->callbacks.selectRecent) {
+            impl_->callbacks.selectRecent(impl_->callbacks.user, static_cast<std::size_t>(srcIdx));
+          } else if (impl_->callbacks.openRecent) {
+            impl_->callbacks.openRecent(impl_->callbacks.user, static_cast<std::size_t>(srcIdx));
+          }
         }
         return true;
       }
@@ -5100,6 +5735,9 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     }
     case WM_CAPTURECHANGED:
       impl_->interaction.pressOpen = false;
+      impl_->interaction.pressRecentStatusFilter = false;
+      impl_->interaction.pressRecentMapFilter = false;
+      impl_->interaction.pressCacheClear = false;
       impl_->interaction.pressAnalyzeDemo = false;
       impl_->interaction.pressPlayDemo = false;
       impl_->interaction.pressRecent = -1;

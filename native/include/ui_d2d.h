@@ -166,8 +166,11 @@ struct StartupLayout {
   UiRectF dropText;
   UiRectF openButton;
   UiRectF recentLabel;
+  UiRectF recentStatusFilter;
+  UiRectF recentMapFilter;
   UiRectF recentList;
   UiRectF footer;
+  UiRectF cacheClearButton;
   UiRectF leftColumn;
   UiRectF rightColumn;
   UiRectF selectedTitle;
@@ -201,11 +204,13 @@ StartupLayout computeStartupLayout(unsigned clientWidth, unsigned clientHeight,
 // Recent-demos model -- ui.ini recentDemo0..7 through NativeUiController.
 // ---------------------------------------------------------------------------
 struct StartupRecentRow {
+  int sourceIndex = -1;   // original index in snapshot.recentDemos
   std::filesystem::path path;
-  std::wstring name;    // file name
-  std::wstring detail;  // containing directory (or "-")
+  std::wstring name;      // file name
+  std::wstring detail;    // containing directory (or "-")
+  std::wstring mapName;   // HL2DEMO header map name (empty if unknown)
   bool exists = false;
-  bool analyzed = false;  // no sha256 cache yet: true only for the demo open now
+  bool analyzed = false;  // true if .analysis disk cache exists or analyzed in session
   std::wstring status;    // "已分析" / "未分析"
 };
 
@@ -239,6 +244,14 @@ struct StartupView {
   std::wstring tagline;
   std::vector<StartupRecentRow> recent;
   int selectedRecent = -1;
+  bool recentOnlyAnalyzed = false;
+  std::wstring recentMapFilter;
+  std::size_t totalRecentCount = 0;
+  std::size_t analyzedRecentCount = 0;
+  std::size_t recentFilteredCount = 0;
+  std::size_t recentScrollOffset = 0;
+  std::uint64_t demoCacheBytes = 0;
+  std::size_t demoCacheFiles = 0;
   std::wstring selectedTitle;
   std::wstring mapLine;
   std::wstring typeLine;
@@ -256,7 +269,8 @@ struct StartupView {
 
 // buildStartupView consumes the snapshot the controller already publishes: no
 // second copy of recentDemos, screen or motion analysis.
-StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent);
+StartupView buildStartupView(const UiSnapshot& snapshot, int selectedRecent,
+  bool onlyAnalyzed = false, const std::wstring& mapFilter = {}, int recentScroll = 0);
 
 // ---------------------------------------------------------------------------
 // D2D step 3: the anomaly list model.
@@ -630,6 +644,9 @@ enum class StartupHitKind {
   ThemeButton,
   LanguageButton,
   DropZone,
+  RecentStatusFilter,
+  RecentMapFilter,
+  CacheClearButton,
   RecentRow,
   StatusPanel,
   AnomalyPanel,
@@ -648,6 +665,12 @@ struct StartupInteraction {
   bool hoverOpen = false;
   bool hoverDrop = false;
   bool hoverTheme = false;
+  bool hoverRecentStatusFilter = false;
+  bool hoverRecentMapFilter = false;
+  bool hoverCacheClear = false;
+  bool pressRecentStatusFilter = false;
+  bool pressRecentMapFilter = false;
+  bool pressCacheClear = false;
   int pressRecent = -1;
   bool pressOpen = false;
   // D2D step 3: the anomaly panel's own hover/press state. -1 means none.
@@ -673,6 +696,7 @@ struct D2dRuntimeCallbacks {
   void (*openRecent)(void* user, std::size_t index) = nullptr;
   void (*selectRecent)(void* user, std::size_t index) = nullptr;
   void (*analyzeDemo)(void* user, int selectedRecent) = nullptr;
+  void (*clearDemoCache)(void* user) = nullptr;
   void (*toggleMatchAnalysis)(void* user) = nullptr;
   const DemoMatchStats* (*matchStats)(void* user) = nullptr;
   bool (*matchClassIcon)(std::int32_t playerClass, std::vector<OverviewClassChip>& out) = nullptr;

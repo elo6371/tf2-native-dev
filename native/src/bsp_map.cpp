@@ -958,6 +958,8 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     }
   }
   std::vector<char> modelHidden(modelCount, 0);
+  std::vector<char> modelDynamicFuncBrush(modelCount, 0);
+  std::vector<char> modelStartDisabled(modelCount, 0);
   std::vector<int> modelEntityIndex(modelCount, -1);
   for (std::size_t entityIndex = 0; entityIndex < brushEntities.size(); ++entityIndex) {
     const auto& entity = brushEntities[entityIndex];
@@ -970,7 +972,16 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       && !entity.targetName.empty() && areaPortalWindowTargets.count(entity.targetName) != 0;
     const bool isRenderNone = entity.renderMode == "10";
     const bool isStartDisabled = entity.className == "func_brush" && entity.startDisabled == "1";
-    if (isAreaPortalTarget || isRenderNone || isStartDisabled) {
+    // Toggleable func_brush gates/barriers (CP/Payload capture doors, spawn gates)
+    // carry a targetname or StartDisabled=1; promote them to Dynamic so they track
+    // live Enable/Disable (EF_NODRAW / m_nRenderMode) instead of freezing in static world.
+    const bool isToggleableFuncBrush = entity.className == "func_brush"
+      && !isAreaPortalTarget && !isRenderNone
+      && (!entity.targetName.empty() || isStartDisabled);
+    if (isToggleableFuncBrush) {
+      modelDynamicFuncBrush[static_cast<std::size_t>(index)] = 1;
+      if (isStartDisabled) modelStartDisabled[static_cast<std::size_t>(index)] = 1;
+    } else if (isAreaPortalTarget || isRenderNone || isStartDisabled) {
       modelHidden[static_cast<std::size_t>(index)] = 1;
     }
     if (entity.hasOrigin) {
@@ -1051,7 +1062,9 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     const auto& className = modelClassName[index];
     const BspBrushKind brushKind = modelHidden[index] != 0
       ? BspBrushKind::NoDrawClip
-      : classifyBrushEntityClass(className, extraStaticClasses);
+      : (modelDynamicFuncBrush[index] != 0
+          ? BspBrushKind::Dynamic
+          : classifyBrushEntityClass(className, extraStaticClasses));
     if (brushKind == BspBrushKind::Static) {
       modelDrawn[index] = 1;
       ++map.brushModelsDrawn;
@@ -1087,6 +1100,7 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
       BspDynamicBrushModel dynamic;
       dynamic.entityIndex = modelEntityIndex[index];
       dynamic.className = className;
+      dynamic.startDisabled = modelStartDisabled[index] != 0;
       dynamic.modelIndex = static_cast<std::int32_t>(index);
       dynamic.firstFace = modelFirst;
       dynamic.faceCount = modelFaces;
@@ -1989,8 +2003,16 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
           const float distance = dx * dx + dy * dy + dz * dz;
           if (distance < best) { best = distance; corner = i; }
         }
-        if (best > 1.0f) dispFail = kDispCorner;
-        if (best <= 1.0f) {
+        // Source VBSP stores startPosition from the pre-snap Hammer brush corner
+        // while face vertices can be snapped by several units during BSP compilation
+        // (e.g. cp_gullywash_final1 faces 18497/18520 at ~3.3u, ctf_sidewinder ~5.8u).
+        // Rejecting at 1.0u squared drops the entire displacement grid back to a flat
+        // quad and exposes pitch-black buried base brushes underneath. Match within
+        // 16 Hammer units (256.0f squared) while still guarding corrupt/NaN records.
+        constexpr float kMaxStartCornerDistance2 = 256.0f;
+        const bool cornerMatched = std::isfinite(best) && best <= kMaxStartCornerDistance2;
+        if (!cornerMatched) dispFail = kDispCorner;
+        if (cornerMatched) {
           dispFail = kDispOk;
           BspVertex quad[4];
           // The displacement vertex rows are stored in the face's canonical
@@ -2280,6 +2302,9 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
     map.lightmapAtlasWidth = kAtlas;
     map.lightmapAtlasHeight = atlasHeight;
     atlas.resize(static_cast<std::size_t>(atlasHeight) * kAtlas * atlasPixelBytes);
+    atlas.shrink_to_fit();
+    map.triangles.shrink_to_fit();
+    map.skyTriangles.shrink_to_fit();
     if (toneCount > 0) map.lightmapIntensity = static_cast<float>(std::clamp((static_cast<double>(toneSum) / static_cast<double>(toneCount)) / 128.0, 0.15, 2.0));
   } else if (!lightPage.empty()) {
     // T105: lightPage -- an HDR-only map that packs nothing still has a page to

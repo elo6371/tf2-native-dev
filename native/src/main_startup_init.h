@@ -309,6 +309,7 @@
     callbacks.openRecent = &d2dOpenRecentCallback;
     callbacks.selectRecent = &d2dSelectRecentCallback;
     callbacks.analyzeDemo = &d2dAnalyzeDemoCallback;
+    callbacks.clearDemoCache = &d2dClearDemoCacheCallback;
     callbacks.toggleMatchAnalysis = [](void*) {
       if (g_launcherImport.load == LauncherLoad::Analyzing
           || g_launcherImport.load == LauncherLoad::Preparing) return;
@@ -350,6 +351,7 @@
     callbacks.toggleReview = &d2dToggleReviewCallback;
     callbacks.togglePlayback = &d2dTogglePlaybackCallback;
     callbacks.returnToPlayer = [](HWND playerWindow) {
+      g_returnToLauncherRequested = true;
       if (g_windowSizePinned) return;
       if (IsZoomed(playerWindow)) ShowWindow(playerWindow, SW_RESTORE);
       applyD2dStartupWindowSize(playerWindow);
@@ -383,7 +385,7 @@
       return hudActionForKey(key) == "ui.matchStats";
     };
     callbacks.openWorkspaceSettings = [](void*, HWND owner) {
-      tf2::native::openShortcutSettings(owner, g_keybinds, g_keyBinds, g_renderer, g_nativeUi);
+      tf2::native::openShortcutSettings(owner, g_keybinds, g_keyBinds, g_renderer, g_nativeUi, &g_stackDamageNumbers);
     };
     callbacks.activateAnomaly = &d2dActivateWorkspaceAnomaly;
     callbacks.getEnglish = [](void*) {

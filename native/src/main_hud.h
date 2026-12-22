@@ -50,6 +50,8 @@ struct HudDamageEvent {
   bool playerVictim;
   bool crit = false;
   bool minicrit = false;
+  // True only for synthesized SourceTV m_iHealth-drop fallback events.
+  bool attackerUnknown = false;
 };
 
 std::vector<HudDamageEvent> hudCollectDamageEvents(const DemoNetworkSummary& summary);
