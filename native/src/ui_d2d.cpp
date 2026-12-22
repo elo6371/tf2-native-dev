@@ -1337,10 +1337,10 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
         const float startSec = static_cast<float>((std::max)(0, seg.startTick - model.serverToEntryOffset) / rate);
         const float endSec = static_cast<float>((std::max)(0, seg.endTick - model.serverToEntryOffset) / rate);
         const wchar_t* winnerLabel = seg.winnerTeam == 2
-          ? (uiEnglish() ? L"RED Win" : L"RED 胜")
+          ? uiPick(L"RED 胜", L"RED Win", L"RED 승")
           : seg.winnerTeam == 3
-            ? (uiEnglish() ? L"BLU Win" : L"BLU 胜")
-            : (uiEnglish() ? L"Draw / Open" : L"平局 / 未决");
+            ? uiPick(L"BLU 胜", L"BLU Win", L"BLU 승")
+            : uiPick(L"平局 / 未决", L"Draw / Open", L"무승부 / 진행 중");
         model.roundTooltip = L"R" + std::to_wstring(i + 1) + L" · " + winnerLabel + L" · "
           + formatDuration(startSec) + L" - " + formatDuration(endSec);
       }
@@ -1914,7 +1914,7 @@ struct D2dShellRuntime::Impl {
   bool workspaceCachePlaying = false;
   bool workspaceCacheResultsOpen = false;
   bool workspaceCacheSkipMotion = false;
-  bool workspaceCacheEnglish = false;
+  UiLanguage workspaceCacheLanguage = UiLanguage::English;
   bool workspaceCacheCheatsheet = false;
   float workspaceCachePanelWidth = 0.0f;
   float workspaceCacheScale = 0.0f;
@@ -2388,9 +2388,7 @@ struct D2dShellRuntime::Impl {
 
     if (layout.themeButton.valid()) {
       const UiTheme activeTheme = uiTheme();
-      const std::wstring themeLabel = uiEnglish()
-        ? (std::wstring(L"Theme: ") + uiThemeName(activeTheme, true))
-        : (std::wstring(L"\u4e3b\u9898:") + uiThemeName(activeTheme, false));
+      const std::wstring themeLabel = std::wstring(uiPick(L"\u4e3b\u9898:", L"Theme: ", L"테마: ")) + uiThemeName(activeTheme, uiLanguage());
       fill(layout.themeButton, state.hoverTheme ? UiPalette::Highlight : UiPalette::Panel);
       stroke(layout.themeButton, UiPalette::Accent, state.hoverTheme ? 1.5f : 1.0f, false);
       text(FontSlot::Small, themeLabel, layout.themeButton,
@@ -2450,9 +2448,8 @@ struct D2dShellRuntime::Impl {
         fill(layout.recentStatusFilter, bg);
         stroke(layout.recentStatusFilter, border, 1.0f, false);
         const std::wstring label = active
-          ? (uiEnglish() ? (L"Analyzed " + std::to_wstring(view.analyzedRecentCount))
-                         : (L"已分析 " + std::to_wstring(view.analyzedRecentCount)))
-          : (uiEnglish() ? L"All" : L"全部");
+          ? (std::wstring(uiPick(L"已分析 ", L"Analyzed ", L"분석 완료 ")) + std::to_wstring(view.analyzedRecentCount))
+          : std::wstring(uiPick(L"全部", L"All", L"전체"));
         text(FontSlot::Small, label, layout.recentStatusFilter, ink,
           DWRITE_TEXT_ALIGNMENT_CENTER);
       }
@@ -2467,7 +2464,7 @@ struct D2dShellRuntime::Impl {
         stroke(layout.recentMapFilter, border, 1.0f, false);
         std::wstring mapLabel = active
           ? view.recentMapFilter
-          : (uiEnglish() ? L"All Maps" : L"全部地图");
+          : std::wstring(uiPick(L"全部地图", L"All Maps", L"모든 맵"));
         if (mapLabel.size() > 14) mapLabel = mapLabel.substr(0, 12) + L"…";
         mapLabel += L" ▾";
         text(FontSlot::Small, mapLabel, layout.recentMapFilter, ink,
@@ -2479,7 +2476,7 @@ struct D2dShellRuntime::Impl {
       empty.x += 12.0f * scale;
       empty.w -= 24.0f * scale;
       const std::wstring emptyMsg = (view.recentOnlyAnalyzed || !view.recentMapFilter.empty())
-        ? (uiEnglish() ? L"No demos match this filter" : L"当前筛选条件下没有匹配的 Demo")
+        ? uiPick(L"当前筛选条件下没有匹配的 Demo", L"No demos match this filter", L"현재 필터와 일치하는 데모가 없습니다")
         : std::wstring(uiText(UiTextId::NoRecentDemos));
       text(FontSlot::Body, emptyMsg,
         empty, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -2657,7 +2654,7 @@ struct D2dShellRuntime::Impl {
           layout.progressBar.bottom() + 5.0f * scale,
           dlBtnW, 22.0f * scale};
         fill(missingMapBtnRect, UiPalette::Accent);
-        text(FontSlot::Small, uiEnglish() ? L"Download Comp Maps" : L"下载竞技地图包",
+        text(FontSlot::Small, uiPick(L"下载竞技地图包", L"Download Comp Maps", L"경쟁전 맵팩 다운로드"),
           missingMapBtnRect, UiPalette::Background, DWRITE_TEXT_ALIGNMENT_CENTER);
       }
     }
@@ -2791,7 +2788,10 @@ struct D2dShellRuntime::Impl {
       stroke(layout.cacheClearButton, border, 1.0f, false);
       wchar_t cacheBuf[96]{};
       const double mb = static_cast<double>(view.demoCacheBytes) / (1024.0 * 1024.0);
-      if (uiEnglish()) {
+      if (uiKorean()) {
+        if (hasCache) _snwprintf_s(cacheBuf, _TRUNCATE, L"캐시 %.1f MB · 정리", mb);
+        else _snwprintf_s(cacheBuf, _TRUNCATE, L"캐시 0 MB");
+      } else if (uiEnglish()) {
         if (hasCache) _snwprintf_s(cacheBuf, _TRUNCATE, L"Cache %.1f MB · Clear", mb);
         else _snwprintf_s(cacheBuf, _TRUNCATE, L"Cache 0 MB");
       } else {
@@ -2866,7 +2866,7 @@ struct D2dShellRuntime::Impl {
         advText = L"BLU +" + std::to_wstring(-diff) + L"%";
         advCol = kTeamBluColour;
       } else {
-        advText = uiEnglish() ? L"UBER EVEN" : L"Uber 均势";
+        advText = uiPick(L"Uber 均势", L"UBER EVEN", L"우버 동등");
       }
       textRgb(FontSlot::Small, advText, heading, advCol, DWRITE_TEXT_ALIGNMENT_TRAILING);
     }
@@ -2925,7 +2925,7 @@ struct D2dShellRuntime::Impl {
         const bool darkTheme = uiThemeIsDark(uiTheme());
         const float amber[4]{darkTheme ? 0.96f : 0.74f, darkTheme ? 0.62f : 0.40f,
           darkTheme ? 0.04f : 0.02f, darkTheme ? 0.92f : 0.96f};
-        textRgb(FontSlot::Small, uiEnglish() ? L"[OOV]" : L"[\u89c6\u91ce\u5916]",
+        textRgb(FontSlot::Small, uiPick(L"[\u89c6\u91ce\u5916]", L"[OOV]", L"[시야 밖]"),
           badgeRect, amber, DWRITE_TEXT_ALIGNMENT_TRAILING);
       }
       if (showUber) {
@@ -3200,7 +3200,7 @@ struct D2dShellRuntime::Impl {
             constexpr std::array<float, 5> wWidths{0.34f, 0.14f, 0.16f, 0.18f, 0.18f};
             row(std::array<std::wstring, 5>{
               std::wstring(L"    ") + uiText(UiTextId::Weapon), uiText(UiTextId::OverlayKillLabel),
-              uiText(UiTextId::Damage), uiEnglish() ? L"Hits/Shots" : L"命中/开火",
+              uiText(UiTextId::Damage), uiPick(L"命中/开火", L"Hits/Shots", L"명중/발사"),
               uiText(UiTextId::Accuracy)}, wWidths, true, UiPalette::StatsPaper, 0);
             for (const auto* w : aimWeapons) {
               std::wstring wName = L"    " + widenUtf8(w->name);
@@ -3208,7 +3208,7 @@ struct D2dShellRuntime::Impl {
               const double accPct = 100.0 * static_cast<double>(w->hits) / static_cast<double>(w->shots);
               std::wstring wAcc = std::to_wstring(std::llround(accPct)) + L"%";
               if (player.povInViewOnly) {
-                wAcc += uiEnglish() ? L" (PVS)" : L" 仅视野内样本";
+                wAcc += uiPick(L" 仅视野内样本", L" (PVS)", L" (PVS 시야 내)");
               }
               const std::size_t wRowIdx = rowIndex;
               row(std::array<std::wstring, 5>{
@@ -3253,9 +3253,9 @@ struct D2dShellRuntime::Impl {
     constexpr std::array<float, 7> teamWidths{0.14f, 0.13f, 0.17f, 0.14f, 0.14f, 0.14f, 0.14f};
     row(std::array<std::wstring, 7>{
       uiText(UiTextId::PanelColTeam), uiText(UiTextId::OverlayKillLabel),
-      uiText(UiTextId::Damage), uiEnglish() ? L"Charges" : L"Uber",
-      uiEnglish() ? L"Drops" : L"掉Uber", uiEnglish() ? L"Caps" : L"占点",
-      uiEnglish() ? L"Midfights" : L"中点胜场"},
+      uiText(UiTextId::Damage), uiPick(L"Uber", L"Charges", L"우버"),
+      uiPick(L"掉Uber", L"Drops", L"드롭"), uiPick(L"占点", L"Caps", L"점령"),
+      uiPick(L"中点胜场", L"Midfights", L"미드 승")},
       teamWidths, true, UiPalette::StatsPaper, 1);
     for (const int team : {2, 3}) {
       const auto& total = totals[team - 2];
@@ -3272,14 +3272,14 @@ struct D2dShellRuntime::Impl {
     if (!stats.rounds.empty()) {
       spacer();
       const std::wstring roundsTitle = std::wstring(uiText(UiTextId::Rounds))
-        + (uiEnglish() ? L"  (Click to jump)" : L"  (点击跳转回合)");
+        + uiPick(L"  (点击跳转回合)", L"  (Click to jump)", L"  (클릭하여 이동)");
       heading(roundsTitle.c_str());
       constexpr std::array<float, 10> roundWidths{0.07f, 0.10f, 0.10f, 0.08f, 0.08f, 0.08f, 0.08f, 0.14f, 0.14f, 0.13f};
       row(std::array<std::wstring, 10>{
-        uiEnglish() ? L"Round" : L"回合", uiEnglish() ? L"Length" : L"时长",
-        uiEnglish() ? L"Score" : L"比分", L"BLU K", L"RED K",
+        uiPick(L"回合", L"Round", L"라운드"), uiPick(L"时长", L"Length", L"시간"),
+        uiPick(L"比分", L"Score", L"점수"), L"BLU K", L"RED K",
         L"BLU UC", L"RED UC", L"BLU DA", L"RED DA",
-        uiEnglish() ? L"Midfight" : L"中点"},
+        uiPick(L"中点", L"Midfight", L"미드")},
         roundWidths, true, UiPalette::StatsPaper, 0);
       for (std::size_t index = 0; index < stats.rounds.size(); ++index) {
         const auto& round = stats.rounds[index];
@@ -3308,7 +3308,7 @@ struct D2dShellRuntime::Impl {
     }
     if (!medics.empty()) {
       spacer();
-      heading(uiEnglish() ? L"Medic Stats & Heal Spread (logs.tf)" : L"医生详细统计与治疗分配 (logs.tf)");
+      heading(uiPick(L"医生详细统计与治疗分配 (logs.tf)", L"Medic Stats & Heal Spread (logs.tf)", L"메딕 상세 통계 및 치료 분배 (logs.tf)"));
       constexpr std::array<float, 4> medKvWidths{0.32f, 0.24f, 0.24f, 0.20f};
       constexpr std::array<float, 4> htWidths{0.44f, 0.18f, 0.22f, 0.16f};
       for (const auto* med : medics) {
@@ -3319,18 +3319,18 @@ struct D2dShellRuntime::Impl {
           ? std::to_wstring(std::llround(med->avgUberBuildSec)) + L"s" : L"—";
         row(std::array<std::wstring, 4>{
           teamName(med->team), widenUtf8(med->name),
-          (uiEnglish() ? L"Healing: " : L"治疗: ") + number(stats.healingRecorded, med->healing) + L" (" + healPerMin + L")",
+          std::wstring(uiPick(L"治疗: ", L"Healing: ", L"치료: ")) + number(stats.healingRecorded, med->healing) + L" (" + healPerMin + L")",
           L"UC " + number(stats.ubersRecorded, med->ubers) + L" / D " + number(stats.ubersRecorded, med->drops)},
           medKvWidths, false, teamColor(med->team), 1);
         row(std::array<std::wstring, 4>{
-          uiEnglish() ? L"  Avg Build Time" : L"  平均攒Uber", buildText,
-          uiEnglish() ? L"Deaths After Charge" : L"  交Uber后阵亡", std::to_wstring(med->deathsAfterCharge)},
+          uiPick(L"  平均攒Uber", L"  Avg Build Time", L"  평균 우버 충전"), buildText,
+          uiPick(L"  交Uber后阵亡", L"Deaths After Charge", L"  우버 후 사망"), std::to_wstring(med->deathsAfterCharge)},
           medKvWidths, true, UiPalette::StatsPaper, 0);
         if (!med->healTargets.empty()) {
           row(std::array<std::wstring, 4>{
-            uiEnglish() ? L"  Heal Target" : L"  治疗对象",
-            uiEnglish() ? L"Class" : L"兵种",
-            uiEnglish() ? L"Heals" : L"治疗量", L"%"},
+            uiPick(L"  治疗对象", L"  Heal Target", L"  치료 대상"),
+            uiPick(L"兵种", L"Class", L"병과"),
+            uiPick(L"治疗量", L"Heals", L"치료량"), L"%"},
             htWidths, true, UiPalette::StatsPaper, 0);
           std::uint64_t totalTargetHeals = 0;
           for (const auto& ht : med->healTargets) totalTargetHeals += ht.healing;
@@ -3374,16 +3374,16 @@ struct D2dShellRuntime::Impl {
           return ta != tb ? ta > tb : a->damage > b->damage;
         });
         spacer();
-        heading(uiEnglish() ? L"Class Matrix (logs.tf)" : L"兵种对战矩阵 (logs.tf)");
+        heading(uiPick(L"兵种对战矩阵 (logs.tf)", L"Class Matrix (logs.tf)", L"병과별 대전 매트릭스 (logs.tf)"));
         // 3 clickable tabs
         const std::size_t tabRowIdx = rowIndex;
         ++rowIndex;
         const UiRectF tabBar = currentRowRect(tabRowIdx);
         if (tabBar.valid()) {
           const wchar_t* tabLabels[3] = {
-            uiEnglish() ? L"Kills" : L"击杀",
-            uiEnglish() ? L"Kills+Assists" : L"击杀+助攻",
-            uiEnglish() ? L"Deaths" : L"阵亡",
+            uiPick(L"击杀", L"Kills", L"처치"),
+            uiPick(L"击杀+助攻", L"Kills+Assists", L"처치+도움"),
+            uiPick(L"阵亡", L"Deaths", L"사망"),
           };
           const float tabW = 104.0f * scale;
           const float tabGap = 6.0f * scale;
@@ -3496,9 +3496,7 @@ struct D2dShellRuntime::Impl {
       + (snapshot.playing ? uiText(UiTextId::PlayingSuffix) : uiText(UiTextId::PausedSuffix));
     std::wstring titleText = widenUtf8(snapshot.mapName);
     if (snapshot.mapUsedFallbackVersion && !snapshot.resolvedMapName.empty()) {
-      titleText += uiEnglish()
-        ? (L"  (nearby: " + widenUtf8(snapshot.resolvedMapName) + L")")
-        : (L"  (\x5df2\x4f7f\x7528\x76f8\x8fd1\x7248\x672c: " + widenUtf8(snapshot.resolvedMapName) + L")");
+      titleText += std::wstring(uiPick(L"  (\x5df2\x4f7f\x7528\x76f8\x8fd1\x7248\x672c: ", L"  (nearby: ", L"  (유사 버전 사용: ")) + widenUtf8(snapshot.resolvedMapName) + L")";
     }
     text(FontSlot::Label, titleText, layout.title,
       UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -3531,7 +3529,7 @@ struct D2dShellRuntime::Impl {
     if (layout.themeButton.valid() && (callbacks.setTheme || callbacks.openThemeMenu)) {
       const bool hv = hoverBar(layout.themeButton);
       const UiTheme activeTheme = uiTheme();
-      const std::wstring themeLabel = uiThemeName(activeTheme, uiEnglish());
+      const std::wstring themeLabel = uiThemeName(activeTheme, uiLanguage());
       fill(layout.themeButton, hv ? UiPalette::Highlight : UiPalette::Panel);
       stroke(layout.themeButton, UiPalette::Accent, 1.0f, false);
       text(FontSlot::Small, themeLabel, layout.themeButton, UiPalette::Text,
@@ -3577,22 +3575,14 @@ struct D2dShellRuntime::Impl {
           std::wstring bannerText;
           if (model.povTargetLeftPvs) {
             if (model.povHeldTargetDead) {
-              bannerText = uiEnglish()
-                ? (L"Player [" + targetName + L"] died out of PVS (resumes after respawn & re-entry)")
-                : (L"\u73a9\u5bb6 [" + targetName + L"] \u5df2\u9635\u4ea1\uff08\u91cd\u751f\u5e76\u91cd\u5165\u89c6\u91ce\u540e\u81ea\u52a8\u6062\u590d\u8ddf\u968f\uff09");
+              bannerText = std::wstring(uiPick(L"\u73a9\u5bb6 [", L"Player [", L"플레이어 [")) + targetName + uiPick(L"] \u5df2\u9635\u4ea1\uff08\u91cd\u751f\u5e76\u91cd\u5165\u89c6\u91ce\u540e\u81ea\u52a8\u6062\u590d\u8ddf\u968f\uff09", L"] died out of PVS (resumes after respawn & re-entry)", L"] 시야 밖에서 사망 (부활 및 시야 재진입 시 자동 복귀)");
             } else {
-              bannerText = uiEnglish()
-                ? (L"Player [" + targetName + L"] left recorder PVS, view held (resumes on re-entry)")
-                : (L"\u73a9\u5bb6 [" + targetName + L"] \u5df2\u79bb\u51fa\u5f55\u5236\u8005\u89c6\u91ce\uff0c\u955c\u5934\u5df2\u505c\u5728\u6700\u540e\u4f4d\u7f6e\uff08\u91cd\u65b0\u51fa\u73b0\u540e\u81ea\u52a8\u6062\u590d\u8ddf\u968f\uff09");
+              bannerText = std::wstring(uiPick(L"\u73a9\u5bb6 [", L"Player [", L"플레이어 [")) + targetName + uiPick(L"] \u5df2\u79bb\u51fa\u5f55\u5236\u8005\u89c6\u91ce\uff0c\u955c\u5934\u5df2\u505c\u5728\u6700\u540e\u4f4d\u7f6e\uff08\u91cd\u65b0\u51fa\u73b0\u540e\u81ea\u52a8\u6062\u590d\u8ddf\u968f\uff09", L"] left recorder PVS, view held (resumes on re-entry)", L"] 녹화자 시야 이탈, 마지막 위치 유지 (재진입 시 자동 복귀)");
             }
           } else if (viewingOther) {
-            bannerText = uiEnglish()
-              ? (L"Viewing via " + recName + L" POV \u00b7 Out-of-PVS hidden")
-              : (L"\u901a\u8fc7 " + recName + L" POV \u89c2\u770b \u00b7 \u4ec5\u663e\u793a\u5f55\u5236\u89c6\u91ce\u5185\u5b9e\u4f53");
+            bannerText = std::wstring(uiPick(L"\u901a\u8fc7 ", L"Viewing via ", L"")) + recName + uiPick(L" POV \u89c2\u770b \u00b7 \u4ec5\u663e\u793a\u5f55\u5236\u89c6\u91ce\u5185\u5b9e\u4f53", L" POV \u00b7 Out-of-PVS hidden", L" POV 시점 관전 \u00b7 시야 밖 개체 숨김");
           } else {
-            bannerText = uiEnglish()
-              ? (L"POV Recorder: " + recName + L" \u00b7 PVS culling active")
-              : (L"POV \u5f55\u5236\u89c6\u89d2: " + recName + L" \u00b7 \u89c6\u91ce\u5916\u5b9e\u4f53\u5df2\u6309 PVS \u5254\u9664");
+            bannerText = std::wstring(uiPick(L"POV \u5f55\u5236\u89c6\u89d2: ", L"POV Recorder: ", L"POV 녹화 시점: ")) + recName + uiPick(L" \u00b7 \u89c6\u91ce\u5916\u5b9e\u4f53\u5df2\u6309 PVS \u5254\u9664", L" \u00b7 PVS culling active", L" \u00b7 PVS 시야 밖 컬링 적용");
           }
           const float textLeft = povPill.x + 22.0f * layout.scale;
           const float textRight = showPovBtn ? (povBtn.x - 8.0f * layout.scale) : (povPill.right() - 10.0f * layout.scale);
@@ -3600,7 +3590,7 @@ struct D2dShellRuntime::Impl {
           textRgb(FontSlot::Small, bannerText, labelRect, labelColor, DWRITE_TEXT_ALIGNMENT_LEADING);
           if (showPovBtn) {
             fillRgb(povBtn, btnBg);
-            textRgb(FontSlot::Small, uiEnglish() ? L"Back to POV (R)" : L"\u8fd4\u56de\u5f55\u5236\u8005\u89c6\u89d2 (R)",
+            textRgb(FontSlot::Small, uiPick(L"\u8fd4\u56de\u5f55\u5236\u8005\u89c6\u89d2 (R)", L"Back to POV (R)", L"POV 시점 복귀 (R)"),
               povBtn, btnText, DWRITE_TEXT_ALIGNMENT_CENTER);
           }
         }
@@ -3871,8 +3861,8 @@ struct D2dShellRuntime::Impl {
                 }
                 const wchar_t* teamTag = ue.team == 2 ? L"RED" : (ue.team == 3 ? L"BLU" : L"MED");
                 const wchar_t* kindTag = ue.dropped
-                  ? (uiEnglish() ? L"UBER DROP" : L"掉 Uber")
-                  : (uiEnglish() ? L"UBER" : L"交 Uber");
+                  ? uiPick(L"掉 Uber", L"UBER DROP", L"우버 드롭")
+                  : uiPick(L"交 Uber", L"UBER", L"우버 사용");
                 uberTooltip = (tSec > 0.0f ? formatDuration(tSec) : L"0:00") + L"  "
                   + teamTag + (medicName.empty() ? L"" : (L" · " + medicName)) + L" · " + kindTag;
               }
@@ -4339,7 +4329,7 @@ struct D2dShellRuntime::Impl {
         && workspaceCacheTheme == uiTheme()
         && workspaceCacheResultsOpen == resultsOpen
         && workspaceCacheSkipMotion == snapshot.skipMotionAnalysis
-        && workspaceCacheEnglish == uiEnglish()
+        && workspaceCacheLanguage == uiLanguage()
         && workspaceCacheCheatsheet == showHotkeyCheatsheet
         && std::fabs(workspaceCachePanelWidth - playerPanelWidthDip) < 0.5f
         && std::fabs(workspaceCacheScale - scale) < 0.001f
@@ -4477,7 +4467,7 @@ struct D2dShellRuntime::Impl {
       workspaceCacheDirty = false;
       workspaceCacheResultsOpen = resultsOpen;
       workspaceCacheSkipMotion = snapshot.skipMotionAnalysis;
-      workspaceCacheEnglish = uiEnglish();
+      workspaceCacheLanguage = uiLanguage();
       workspaceCacheCheatsheet = showHotkeyCheatsheet;
       workspaceCachePanelWidth = playerPanelWidthDip;
       workspaceCacheScale = scale;
@@ -4524,7 +4514,8 @@ D2dShellRuntime::~D2dShellRuntime() {
 bool D2dShellRuntime::enable(const D2dRuntimeCallbacks& callbacks, HWND window) {
   if (!impl_ || !callbacks.snapshot) return false;
   impl_->callbacks = callbacks;
-  if (callbacks.getEnglish) setUiEnglish(callbacks.getEnglish(callbacks.user));
+  if (callbacks.getLanguage) setUiLanguage(callbacks.getLanguage(callbacks.user));
+  else if (callbacks.getEnglish) setUiEnglish(callbacks.getEnglish(callbacks.user));
   if (callbacks.getTheme) setUiTheme(callbacks.getTheme(callbacks.user));
   impl_->timelineFollow = callbacks.timelineFollow;
   impl_->timelineLength = callbacks.timelineWindowTicks;
@@ -4591,7 +4582,7 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
       && impl_->workspaceCacheWidth == width && impl_->workspaceCacheHeight == height
       && impl_->workspaceCacheTheme == uiTheme()
       && impl_->workspaceCacheResultsOpen == impl_->resultsOpen
-      && impl_->workspaceCacheEnglish == uiEnglish()
+      && impl_->workspaceCacheLanguage == uiLanguage()
       && impl_->workspaceCacheCheatsheet == impl_->showHotkeyCheatsheet
       && std::fabs(impl_->workspaceCachePanelWidth - impl_->playerPanelWidthDip) < 0.5f
       && impl_->boundDevice == device && impl_->boundSwapChain == swapChain
@@ -4808,7 +4799,8 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       38.0f * workspaceScale, workspaceLayout.playButton.h};
     if ((message == WM_LBUTTONDOWN || message == WM_LBUTTONUP) && language.contains(matchX, matchY)) {
       if (message == WM_LBUTTONUP) {
-        if (impl_->callbacks.setEnglish) impl_->callbacks.setEnglish(impl_->callbacks.user, !uiEnglish());
+        if (impl_->callbacks.setLanguage) impl_->callbacks.setLanguage(impl_->callbacks.user, nextUiLanguage(uiLanguage()));
+        else if (impl_->callbacks.setEnglish) impl_->callbacks.setEnglish(impl_->callbacks.user, !uiEnglish());
         if (impl_->matchStatsWindow) InvalidateRect(impl_->matchStatsWindow, nullptr, FALSE);
         InvalidateRect(window, nullptr, FALSE);
       }
@@ -5515,9 +5507,9 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         HMENU menu = CreatePopupMenu();
         if (menu) {
           AppendMenuW(menu, MF_STRING, 1u,
-            uiEnglish() ? L"Show in Explorer" : L"在资源管理器中显示");
+            uiPick(L"在资源管理器中显示", L"Show in Explorer", L"탐색기에서 열기"));
           AppendMenuW(menu, MF_STRING, 2u,
-            uiEnglish() ? L"Copy Full Path" : L"复制完整路径");
+            uiPick(L"复制完整路径", L"Copy Full Path", L"전체 경로 복사"));
           POINT pt{static_cast<LONG>(x), static_cast<LONG>(y)};
           ClientToScreen(window, &pt);
           const UINT picked = TrackPopupMenu(menu,
@@ -5582,8 +5574,9 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         InvalidateRect(window, nullptr, FALSE);
         return true;
       }
-      if (hit.kind == StartupHitKind::LanguageButton && impl_->callbacks.setEnglish) {
-        impl_->callbacks.setEnglish(impl_->callbacks.user, !uiEnglish());
+      if (hit.kind == StartupHitKind::LanguageButton && (impl_->callbacks.setLanguage || impl_->callbacks.setEnglish)) {
+        if (impl_->callbacks.setLanguage) impl_->callbacks.setLanguage(impl_->callbacks.user, nextUiLanguage(uiLanguage()));
+        else impl_->callbacks.setEnglish(impl_->callbacks.user, !uiEnglish());
         if (impl_->matchStatsWindow) InvalidateRect(impl_->matchStatsWindow, nullptr, FALSE);
         InvalidateRect(window, nullptr, FALSE);
       }
@@ -5644,7 +5637,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         HMENU menu = CreatePopupMenu();
         if (menu) {
           const UINT allFlags = MF_STRING | (impl_->recentMapFilter.empty() ? MF_CHECKED : 0u);
-          AppendMenuW(menu, allFlags, 1u, uiEnglish() ? L"All Maps" : L"全部地图");
+          AppendMenuW(menu, allFlags, 1u, uiPick(L"全部地图", L"All Maps", L"모든 맵"));
           if (!mapCounts.empty()) AppendMenuW(menu, MF_SEPARATOR, 0u, nullptr);
           for (std::size_t i = 0; i < mapCounts.size(); ++i) {
             const bool checked = equalsAsciiIcase(impl_->recentMapFilter, mapCounts[i].first);

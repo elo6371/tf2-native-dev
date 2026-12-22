@@ -1086,7 +1086,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     child(0, L"STATIC", uiText(UiTextId::Quality), 0, kWorkspaceQualityLabel, 170, 103, 280, 26);
     child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceQuality, 584, 98, 216, 116);
     SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::DefaultQuality)));
-    SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiEnglish() ? L"Standard (High Quality)" : L"标准画质 (高细节)"));
+    SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiPick(L"标准画质 (高细节)", L"Standard (High Quality)", L"표준 화질 (고품질)")));
     SendDlgItemMessageW(dialog, kWorkspaceQuality, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::LowQuality)));
     const auto* context = boundSettingsPanelContext();
     const auto render = editor->renderer ? editor->renderer->settings()
@@ -1135,11 +1135,11 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     const bool povLodLocked = isSettingsPanelPovLodLocked();
     child(0, L"STATIC",
       povLodLocked
-        ? (uiEnglish() ? L"Model Detail (LOD - Disabled in POV)" : L"模型细节等级 (LOD · POV强制关闭)")
-        : (uiEnglish() ? L"Model Detail (LOD)" : L"模型细节等级 (LOD)"),
+        ? uiPick(L"模型细节等级 (LOD · POV强制关闭)", L"Model Detail (LOD - Disabled in POV)", L"모델 세부 수준 (LOD · POV 강제 해제)")
+        : uiPick(L"模型细节等级 (LOD)", L"Model Detail (LOD)", L"모델 세부 수준 (LOD)"),
       0, kWorkspaceModelLodLabel, 170, 402, 390, 24);
     child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceModelLod, 584, 398, 216, 150);
-    for (const auto* label : {uiEnglish() ? L"Ultra (LOD 0)" : L"极高 (LOD 0)", uiEnglish() ? L"High (LOD 1)" : L"高 (LOD 1)", uiEnglish() ? L"Standard (LOD 2)" : L"标准 (LOD 2)", uiEnglish() ? L"Performance (LOD 4)" : L"流畅 (LOD 4)"})
+    for (const auto* label : {uiPick(L"极高 (LOD 0)", L"Ultra (LOD 0)", L"매우 높음 (LOD 0)"), uiPick(L"高 (LOD 1)", L"High (LOD 1)", L"높음 (LOD 1)"), uiPick(L"标准 (LOD 2)", L"Standard (LOD 2)", L"표준 (LOD 2)"), uiPick(L"流畅 (LOD 4)", L"Performance (LOD 4)", L"성능 (LOD 4)")})
       SendDlgItemMessageW(dialog, kWorkspaceModelLod, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
     SendDlgItemMessageW(dialog, kWorkspaceModelLod, CB_SETCURSEL,
       povLodLocked ? 0 : modelLodComboIndex(render.modelLod), 0);
@@ -1151,13 +1151,13 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       editor->toggleValues[workspaceToggleIndex(id)] = checked;
       child(0, L"BUTTON", text, WS_TABSTOP | BS_OWNERDRAW, id, x, y, w, 36);
     };
-    toggleHalf(kWorkspaceSky3d, uiEnglish() ? L"3D Skybox" : L"3D 天空盒", 169, 442, 306, render.worldSky3d);
-    toggleHalf(kWorkspaceWater, uiEnglish() ? L"Water Surface" : L"水面渲染", 495, 442, 306, render.waterSurface);
-    toggleHalf(kWorkspaceWorldLights, uiEnglish() ? L"Map World Lights" : L"地图实体光源", 169, 484, 306, render.worldLights);
-    toggleHalf(kWorkspaceTrajHigh, uiEnglish() ? L"High-Density Trajectories" : L"高精度弹道曲线", 495, 484, 306, render.trajectoryQuality == RenderSettings::TrajectoryQuality::High);
+    toggleHalf(kWorkspaceSky3d, uiPick(L"3D 天空盒", L"3D Skybox", L"3D 스카이박스"), 169, 442, 306, render.worldSky3d);
+    toggleHalf(kWorkspaceWater, uiPick(L"水面渲染", L"Water Surface", L"수면 렌더링"), 495, 442, 306, render.waterSurface);
+    toggleHalf(kWorkspaceWorldLights, uiPick(L"地图实体光源", L"Map World Lights", L"맵 엔티티 광원"), 169, 484, 306, render.worldLights);
+    toggleHalf(kWorkspaceTrajHigh, uiPick(L"高精度弹道曲线", L"High-Density Trajectories", L"고정밀 탄도 곡선"), 495, 484, 306, render.trajectoryQuality == RenderSettings::TrajectoryQuality::High);
     toggle(kWorkspaceKills, UiTextId::FilteredTimeline, 94, render.workspaceFollowOnlyKills);
     toggleHalf(kWorkspaceDamage, uiText(UiTextId::DamageNumbers), 169, 94, 306, render.showDamageNumbers);
-    toggleHalf(kWorkspaceDamageBatch, uiEnglish() ? L"Accumulate Damage" : L"伤害数字叠加（累加）", 495, 94, 306,
+    toggleHalf(kWorkspaceDamageBatch, uiPick(L"伤害数字叠加（累加）", L"Accumulate Damage", L"피해량 숫자 누적"), 495, 94, 306,
       editor->stackDamageNumbers ? !(*editor->stackDamageNumbers) : false);
     toggle(kWorkspaceTrails, UiTextId::ProjectileTrails, 134, render.projectileTrajectory);
     toggle(kWorkspaceBullets, UiTextId::BulletTrails, 174, render.bulletTracer);
@@ -1171,11 +1171,9 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     child(WS_EX_CLIENTEDGE, L"EDIT", std::to_wstring(hitFeedbackVolumePreference()).c_str(),
       WS_TABSTOP | ES_NUMBER | ES_RIGHT, kHitFeedbackVolume, 691, 140, 109, 25);
     child(0, L"STATIC",
-      uiEnglish()
-        ? L"Active TF2 Anti-Cheat Engines (14 detectors): pSilent, AimLock, Triggerbot, Bhop/Warp, Wallhack Pre-Aim, Crit-Hack (bucket model), FakeLag/Backtrack, Anti-Backstab (180 snap-back), Spinbot/Anti-Aim, OOB Pitch, RapidFire.\nKnown cheat families tagged: LMAOBOX / Amalgam / Cathook / Rijin."
-        : L"已启用 14 项 TF2 鉴挂检测引擎：pSilent 静默自瞄、Aimbot 暴力锁头、Triggerbot 自动扳机、Bhop 连跳、Wallhack 透视预瞄、Crit-Hack 暴击操纵、FakeLag 假卡回溯、Anti-Backstab 反背刺、Spinbot 陀螺反自瞄、异常俯仰角、急速开火。\n自动标注已知外挂家族特征：LMAOBOX / Amalgam / Cathook / Rijin。",
+      uiPick(L"已启用 14 项 TF2 鉴挂检测引擎：pSilent 静默自瞄、Aimbot 暴力锁头、Triggerbot 自动扳机、Bhop 连跳、Wallhack 透视预瞄、Crit-Hack 暴击操纵、FakeLag 假卡回溯、Anti-Backstab 反背刺、Spinbot 陀螺反自瞄、异常俯仰角、急速开火。\n自动标注已知外挂家族特征：LMAOBOX / Amalgam / Cathook / Rijin.", L"Active TF2 Anti-Cheat Engines (14 detectors): pSilent, AimLock, Triggerbot, Bhop/Warp, Wallhack Pre-Aim, Crit-Hack (bucket model), FakeLag/Backtrack, Anti-Backstab (180 snap-back), Spinbot/Anti-Aim, OOB Pitch, RapidFire.\nKnown cheat families tagged: LMAOBOX / Amalgam / Cathook / Rijin.", L"활성화된 14종 TF2 안티치트 탐지 엔진: pSilent, AimLock, Triggerbot, Bhop/Warp, 월핵 프리-에임, 크리티컬 핵(버킷 모델), FakeLag/백트랙, 안티-백스탭, 스핀봇/안티-에임, 피치 범위 초과, 연사(RapidFire).\n알려진 치트 계열 자동 태깅: LMAOBOX / Amalgam / Cathook / Rijin."),
       0, kWorkspaceDetection, 170, 101, 630, 74);
-    toggleHalf(kWorkspaceRapidFire, uiEnglish() ? L"Enable RapidFire / Doubletap Detection" : L"启用急速开火 / Doubletap 检测", 169, 186, 632,
+    toggleHalf(kWorkspaceRapidFire, uiPick(L"启用急速开火 / Doubletap 检测", L"Enable RapidFire / Doubletap Detection", L"연사 / 더블탭(RapidFire) 탐지 활성화"), 169, 186, 632,
       context ? context->persistent->detection.rapidFireEnabled : false);
     const auto path = context ? context->persistent->tfRoot.wstring() : std::wstring{};
     child(0, L"STATIC", (uiText(UiTextId::TfFolderHeading) + path + uiText(UiTextId::SettingsFileHeading) + settingsPath().wstring()).c_str(),
@@ -1198,13 +1196,14 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     toggle(kFullscreenMinimap, UiTextId::FullscreenMinimap, 214, fullscreenMinimapPreference());
     toggle(kWorkspaceCosmetics, UiTextId::PlayerCosmetics, 254, render.cosmetics);
     toggle(kWorkspaceHalloweenCosmetics, UiTextId::HalloweenCosmetics, 294, render.halloweenCosmetics);
-    toggleHalf(kWorkspaceSightLines, uiEnglish() ? L"Player Sight Lines" : L"玩家视线方向线", 169, 334, 306, render.playerSightLines);
-    toggleHalf(kWorkspaceRagdolls, uiEnglish() ? L"Death Ragdolls" : L"死亡布娃娃物理", 495, 334, 306, render.ragdolls);
+    toggleHalf(kWorkspaceSightLines, uiPick(L"玩家视线方向线", L"Player Sight Lines", L"플레이어 시선 방향선"), 169, 334, 306, render.playerSightLines);
+    toggleHalf(kWorkspaceRagdolls, uiPick(L"死亡布娃娃物理", L"Death Ragdolls", L"사망 래그돌 물리"), 495, 334, 306, render.ragdolls);
     child(0, L"STATIC", uiText(UiTextId::LanguageLabel), 0, kWorkspaceLanguageLabel, 170, 384, 360, 28);
     child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceLanguage, 584, 378, 216, 116);
     SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::LanguageChinese)));
     SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"English"));
-    SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_SETCURSEL, uiEnglish() ? 1 : 0, 0);
+    SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"한국어"));
+    SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_SETCURSEL, static_cast<WPARAM>(uiLanguage()), 0);
     child(0, L"BUTTON", uiText(UiTextId::Save), WS_TABSTOP | BS_OWNERDRAW, kShortcutApply, 700, 467, 100, 28);
     populateShortcuts(0);
     SendDlgItemMessageW(dialog, kShortcutChord, EM_SETLIMITTEXT, 40, 0);
@@ -1381,10 +1380,12 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       return 0;
     }
     if (LOWORD(wp) == kWorkspaceLanguage && HIWORD(wp) == CBN_SELCHANGE) {
-      const bool english = SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_GETCURSEL, 0, 0) == 1;
-      if (english == uiEnglish()) return 0;
-      if (!saveUiEnglish(english)) {
-        SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_SETCURSEL, uiEnglish() ? 1 : 0, 0);
+      const int sel = static_cast<int>(SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_GETCURSEL, 0, 0));
+      if (sel < 0 || sel >= static_cast<int>(UiLanguage::Count)) return 0;
+      const UiLanguage nextLang = static_cast<UiLanguage>(sel);
+      if (nextLang == uiLanguage()) return 0;
+      if (!saveUiLanguage(nextLang)) {
+        SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_SETCURSEL, static_cast<WPARAM>(uiLanguage()), 0);
         SetDlgItemTextW(dialog, kShortcutStatus, uiText(UiTextId::LanguageSaveFailed));
         return 0;
       }
@@ -1872,21 +1873,21 @@ LRESULT CALLBACK displayPanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
     };
     btn(kDispClose, L"×", 380, 8, 28, 26);
-    btn(kDispDeathKiller, uiEnglish() ? L"Killer" : L"观察击杀者", 18, 78, 122, 30);
-    btn(kDispDeathTeammate, uiEnglish() ? L"Teammate" : L"观察队友", 149, 78, 122, 30);
-    btn(kDispDeathStay, uiEnglish() ? L"Stay" : L"停在原地", 280, 78, 122, 30);
+    btn(kDispDeathKiller, uiPick(L"观察击杀者", L"Killer", L"처치자 관전"), 18, 78, 122, 30);
+    btn(kDispDeathTeammate, uiPick(L"观察队友", L"Teammate", L"팀원 관전"), 149, 78, 122, 30);
+    btn(kDispDeathStay, uiPick(L"停在原地", L"Stay", L"제자리 유지"), 280, 78, 122, 30);
 
     btn(kDispKillsOnly, uiText(UiTextId::TimelineKillsDeaths), 18, 154, 384, 34);
     btn(kDispDamageNum, uiText(UiTextId::DamageNumbers), 18, 190, 384, 34);
-    btn(kDispStackDamage, uiEnglish() ? L"Accumulate Damage Numbers" : L"伤害数字叠加（累加合并）", 18, 226, 384, 34);
+    btn(kDispStackDamage, uiPick(L"伤害数字叠加（累加合并）", L"Accumulate Damage Numbers", L"피해량 숫자 누적 합산"), 18, 226, 384, 34);
     btn(kDispProjTrails, uiText(UiTextId::ProjectileTrails), 18, 262, 384, 34);
     btn(kDispBulletTrails, uiText(UiTextId::BulletTrails), 18, 298, 384, 34);
-    btn(kDispSightLines, uiEnglish() ? L"Player Sight Lines" : L"玩家视线方向线", 18, 334, 384, 34);
+    btn(kDispSightLines, uiPick(L"玩家视线方向线", L"Player Sight Lines", L"플레이어 시선 방향선"), 18, 334, 384, 34);
 
-    btn(kDispCosmetics, uiEnglish() ? L"Player Cosmetics" : L"玩家饰品模型", 18, 410, 384, 34);
+    btn(kDispCosmetics, uiPick(L"玩家饰品模型", L"Player Cosmetics", L"플레이어 장식 모델"), 18, 410, 384, 34);
     btn(kDispHalloweenCosmetics, uiText(UiTextId::HalloweenCosmetics), 18, 446, 384, 34);
-    btn(kDispSky3d, uiEnglish() ? L"3D Skybox" : L"3D 天空盒", 18, 482, 384, 34);
-    btn(kDispRagdolls, uiEnglish() ? L"Death Ragdolls" : L"死亡布娃娃物理", 18, 518, 384, 34);
+    btn(kDispSky3d, uiPick(L"3D 天空盒", L"3D Skybox", L"3D 스카이박스"), 18, 482, 384, 34);
+    btn(kDispRagdolls, uiPick(L"死亡布娃娃物理", L"Death Ragdolls", L"사망 래그돌 물리"), 18, 518, 384, 34);
     return 0;
   }
   case WM_ACTIVATE:
@@ -1915,7 +1916,7 @@ LRESULT CALLBACK displayPanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     HGDIOBJ oldFont = SelectObject(dc, st->titleFont);
     SetTextColor(dc, settingsText());
     RECT titleRc{px(16), px(10), px(366), px(34)};
-    DrawTextW(dc, uiEnglish() ? L"Display & Overlays" : L"显示与叠加控制", -1, &titleRc, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+    DrawTextW(dc, uiPick(L"显示与叠加控制", L"Display & Overlays", L"표시 및 오버레이 제어"), -1, &titleRc, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
 
     // 3 grouped cards
     paintRoundedRect(dc, RECT{px(10), px(50), rc.right - px(10), px(118)}, px(14), settingsPanel(), settingsLine());
@@ -1927,9 +1928,9 @@ LRESULT CALLBACK displayPanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     RECT s1{px(18), px(54), px(396), px(74)};
     RECT s2{px(18), px(130), px(396), px(150)};
     RECT s3{px(18), px(388), px(396), px(408)};
-    DrawTextW(dc, uiEnglish() ? L"DEATH CAMERA" : L"死亡后视角策略", -1, &s1, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
-    DrawTextW(dc, uiEnglish() ? L"COMBAT & FX OVERLAYS" : L"战斗与特效叠加", -1, &s2, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
-    DrawTextW(dc, uiEnglish() ? L"MODELS & SCENE" : L"模型与场景快捷开关", -1, &s3, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+    DrawTextW(dc, uiPick(L"死亡后视角策略", L"DEATH CAMERA", L"사망 후 카메라 설정"), -1, &s1, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+    DrawTextW(dc, uiPick(L"战斗与特效叠加", L"COMBAT & FX OVERLAYS", L"전투 및 효과 오버레이"), -1, &s2, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+    DrawTextW(dc, uiPick(L"模型与场景快捷开关", L"MODELS & SCENE", L"모델 및 장면 빠른 설정"), -1, &s3, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
     SelectObject(dc, oldFont);
     EndPaint(hwnd, &ps);
     return 0;

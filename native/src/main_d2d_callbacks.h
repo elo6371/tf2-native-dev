@@ -88,14 +88,18 @@ void d2dClearDemoCacheCallback(void*) {
   refreshDemoCacheStats(true);
   if (g_demoCacheFiles == 0) {
     MessageBoxW(g_productWindow,
-      tf2::native::uiEnglish() ? L"Demo cache is already empty." : L"当前没有可清理的 Demo 缓存文件。",
-      tf2::native::uiEnglish() ? L"Demo Cache" : L"Demo 缓存",
+      tf2::native::uiPick(L"当前没有可清理的 Demo 缓存文件。", L"Demo cache is already empty.", L"정리할 데모 캐시 파일이 없습니다."),
+      tf2::native::uiPick(L"Demo 缓存", L"Demo Cache", L"데모 캐시"),
       MB_OK | MB_ICONINFORMATION);
     return;
   }
   const double mb = static_cast<double>(g_demoCacheBytes) / (1024.0 * 1024.0);
   wchar_t msg[320]{};
-  if (tf2::native::uiEnglish()) {
+  if (tf2::native::uiKorean()) {
+    _snwprintf_s(msg, _TRUNCATE,
+      L"캐시된 분석/재생 파일 %zu개(약 %.1f MB)를 정리할까요?\n원본 .dem 파일과 북마크는 삭제되지 않습니다.",
+      g_demoCacheFiles, mb);
+  } else if (tf2::native::uiEnglish()) {
     _snwprintf_s(msg, _TRUNCATE,
       L"Clear %zu cached analysis/playback file(s) (%.1f MB)?\nOriginal .dem files and bookmarks will NOT be deleted.",
       g_demoCacheFiles, mb);
@@ -105,7 +109,7 @@ void d2dClearDemoCacheCallback(void*) {
       g_demoCacheFiles, mb);
   }
   const int choice = MessageBoxW(g_productWindow, msg,
-    tf2::native::uiEnglish() ? L"Clear Demo Cache" : L"清理 Demo 缓存",
+    tf2::native::uiPick(L"清理 Demo 缓存", L"Clear Demo Cache", L"데모 캐시 정리"),
     MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
   if (choice != IDYES) return;
   std::error_code ec;

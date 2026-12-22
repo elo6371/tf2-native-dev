@@ -131,6 +131,8 @@ bool setDemoCacheDirectory(const std::filesystem::path& directory);
 std::filesystem::path settingsPath();
 bool loadUiEnglish();
 bool saveUiEnglish(bool english);
+UiLanguage loadUiLanguage();
+bool saveUiLanguage(UiLanguage language);
 UiTheme loadUiTheme();
 bool saveUiTheme(UiTheme theme);
 // Read settings from, and write them to, this path for the whole process. For

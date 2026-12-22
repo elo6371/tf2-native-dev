@@ -259,7 +259,7 @@
       return selftestResult;
     }
   }
-  tf2::native::setUiEnglish(tf2::native::loadUiEnglish());
+  tf2::native::setUiLanguage(tf2::native::loadUiLanguage());
   tf2::native::setUiTheme(tf2::native::loadUiTheme());
   tf2::native::applyWindowThemeChrome(window, tf2::native::uiTheme());
   auto persistent = tf2::native::loadSettings();
@@ -391,11 +391,17 @@
     callbacks.getEnglish = [](void*) {
       return tf2::native::uiEnglish();
     };
+    callbacks.getLanguage = [](void*) {
+      return tf2::native::uiLanguage();
+    };
     callbacks.backToPov = [](void*) {
       followQueuePush(tf2::native::FollowAction::BackToPov, -1, g_activePane);
     };
     callbacks.setEnglish = [](void*, bool english) {
       tf2::native::saveUiEnglish(english);
+    };
+    callbacks.setLanguage = [](void*, tf2::native::UiLanguage lang) {
+      tf2::native::saveUiLanguage(lang);
     };
     callbacks.getTheme = [](void*) {
       return tf2::native::uiTheme();
@@ -412,11 +418,11 @@
       HMENU menu = CreatePopupMenu();
       if (!menu) return;
       const auto current = tf2::native::uiTheme();
-      const bool en = tf2::native::uiEnglish();
+      const auto lang = tf2::native::uiLanguage();
       for (int i = 0; i < static_cast<int>(tf2::native::UiTheme::Count); ++i) {
         const auto t = static_cast<tf2::native::UiTheme>(i);
         UINT flags = MF_STRING | (t == current ? MF_CHECKED : 0u);
-        AppendMenuW(menu, flags, static_cast<UINT_PTR>(100 + i), tf2::native::uiThemeName(t, en));
+        AppendMenuW(menu, flags, static_cast<UINT_PTR>(100 + i), tf2::native::uiThemeName(t, lang));
       }
       POINT pt{};
       GetCursorPos(&pt);

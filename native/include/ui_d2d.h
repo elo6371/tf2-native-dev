@@ -747,6 +747,8 @@ struct D2dRuntimeCallbacks {
   void (*activateAnomaly)(void* user, int index) = nullptr;
   bool (*getEnglish)(void* user) = nullptr;
   void (*setEnglish)(void* user, bool english) = nullptr;
+  UiLanguage (*getLanguage)(void* user) = nullptr;
+  void (*setLanguage)(void* user, UiLanguage language) = nullptr;
   UiTheme (*getTheme)(void* user) = nullptr;
   void (*setTheme)(void* user, UiTheme theme) = nullptr;
   void (*openThemeMenu)(void* user, HWND owner) = nullptr;
