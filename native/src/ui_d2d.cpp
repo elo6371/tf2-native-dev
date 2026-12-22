@@ -1262,7 +1262,7 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
       shape.y += dy;
     }
   }
-  if (!strip.focusValid) {
+  {
     const float newLeft = layout.strip.x + 62.0f * layout.scale;
     const float oldLeft = strip.trackX0;
     const float oldWidth = strip.trackX1 - oldLeft;
@@ -3793,9 +3793,7 @@ struct D2dShellRuntime::Impl {
     // The strip and then the banner: the banner is composed over the tracks, so
     // painting it last is what keeps its buttons clickable-looking at the top.
     std::wstring uberTooltip;
-    if (model.tracksVisible && model.strip.focusValid) {
-      drawHudShapes(model.strip.primitives, layout.scale);
-    } else if (model.tracksVisible) {
+    if (model.tracksVisible) {
       const auto& strip = model.strip;
       const float scale = layout.scale;
       const float w = strip.trackX1 - strip.trackX0;

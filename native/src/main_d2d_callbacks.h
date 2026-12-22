@@ -948,10 +948,13 @@ void d2dToggleReviewCallback(void*) {
     return;
   }
   if (!g_playback.enabled) return;
-  g_timelineReview.startPaused(g_playback.tick + g_timelineReviewOffset, g_playback.tickRate);
-  traceFmt("review: active=%d reason=d2d-key-f12 index=%d items=%zu savedPlaybackTick=%d",
-    g_timelineReview.active() ? 1 : 0, 0, g_timelineReview.itemCount(),
-    static_cast<int>(g_playback.tick));
+  const auto& anomalies = tf2::native::main_internal::hudTimelineAnomalies();
+  if (anomalies.empty()) return;
+  const int cur = tf2::native::main_internal::hudTimelineFocusIndex();
+  const int next = (cur >= 0 && static_cast<std::size_t>(cur + 1) < anomalies.size()) ? (cur + 1) : 0;
+  d2dActivateWorkspaceAnomaly(nullptr, next);
+  traceFmt("review: step-jump index=%d items=%zu playbackTick=%d",
+    next, anomalies.size(), static_cast<int>(g_playback.tick));
 }
 
 void d2dCancelImportCallback(void*) {
