@@ -755,14 +755,20 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             g_pane1CameraMode.setMode(tf2::native::CameraMode::FirstPerson);
           }
         } else {
-          g_followPendingEntity = bhEntity;
-          g_spectateManualTarget = bhEntity;
-          g_povDesiredTargetEntity = bhEntity;
-          if (g_workspaceCameraEnabled) {
-            g_workspaceFollowOverride = true;
-            g_workspaceDeathCamera.valid = false;
-            if (g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
-              g_cameraMode.setMode(tf2::native::CameraMode::FirstPerson);
+          if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+              && g_recordingClassification.recorderEntityIndex > 0
+              && bhEntity == g_recordingClassification.recorderEntityIndex) {
+            followQueuePush(tf2::native::FollowAction::BackToPov, -1, 0);
+          } else {
+            g_followPendingEntity = bhEntity;
+            g_spectateManualTarget = bhEntity;
+            g_povDesiredTargetEntity = bhEntity;
+            if (g_workspaceCameraEnabled) {
+              g_workspaceFollowOverride = true;
+              g_workspaceDeathCamera.valid = false;
+              if (g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
+                g_cameraMode.setMode(tf2::native::CameraMode::FirstPerson);
+              }
             }
           }
         }
@@ -927,14 +933,20 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             g_pane1CameraMode.setMode(tf2::native::CameraMode::FirstPerson);
           }
         } else {
-          g_followPendingEntity = kfVictim;
-          g_spectateManualTarget = kfVictim;
-          g_povDesiredTargetEntity = kfVictim;
-          if (g_workspaceCameraEnabled) {
-            g_workspaceFollowOverride = true;
-            g_workspaceDeathCamera.valid = false;
-            if (g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
-              g_cameraMode.setMode(tf2::native::CameraMode::FirstPerson);
+          if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+              && g_recordingClassification.recorderEntityIndex > 0
+              && kfVictim == g_recordingClassification.recorderEntityIndex) {
+            followQueuePush(tf2::native::FollowAction::BackToPov, -1, 0);
+          } else {
+            g_followPendingEntity = kfVictim;
+            g_spectateManualTarget = kfVictim;
+            g_povDesiredTargetEntity = kfVictim;
+            if (g_workspaceCameraEnabled) {
+              g_workspaceFollowOverride = true;
+              g_workspaceDeathCamera.valid = false;
+              if (g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
+                g_cameraMode.setMode(tf2::native::CameraMode::FirstPerson);
+              }
             }
           }
         }
@@ -1827,7 +1839,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       }
     } else if (wParam == 'R' && g_playback.enabled) {
       if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
-          && (g_workspaceFollowOverride || g_povTargetLeftPvs)) {
+          && (g_workspaceFollowOverride || g_povTargetLeftPvs || g_workspaceDeathCamera.valid)) {
         followQueuePush(tf2::native::FollowAction::BackToPov, -1, g_activePane);
         traceFmt("camera: hotkey R -> BackToPov");
         return 0;

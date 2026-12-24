@@ -1147,7 +1147,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // the viewpoint that the camera's own geometry is inside the frame. The far
     // plane is box units too, but it is 100 box units, which is ~55 map spans
     // and also contains the sky box (halfExtent 40 box units), so it stays.
-    const float kWorldNearMapUnits = 4.0f;
+    const float kWorldNearMapUnits = 7.0f;
     const float worldNearPlane = (std::isfinite(worldHorizontalScale_) && worldHorizontalScale_ > 0.0f)
       ? std::max(worldHorizontalScale_ * kWorldNearMapUnits, 1.0e-6f) : 0.05f;
     const float worldFarPlane = 100.0f;
@@ -2033,7 +2033,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
             nullptr, 0xffffffffu);
           context_->OMSetDepthStencilState(worldBlendedDepthStencilState_.Get(), 0);
           context_->RSSetState((batch.noCull || !worldBackfaceCull_)
-            ? worldNoCullRasterizerState_.Get() : rasterizerState_.Get());
+            ? (worldTranslucentNoCullRasterizerState_ ? worldTranslucentNoCullRasterizerState_.Get() : worldNoCullRasterizerState_.Get())
+            : (worldTranslucentRasterizerState_ ? worldTranslucentRasterizerState_.Get() : rasterizerState_.Get()));
           noteDepthState("world-additive:write-off");
           blendedStateSet = true;
         } else if (batch.alphaMode == 1) {
@@ -2046,7 +2047,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           context_->OMSetBlendState(worldAlphaBlendState_.Get(), nullptr, 0xffffffffu);
           context_->OMSetDepthStencilState(worldBlendedDepthStencilState_.Get(), 0);
           context_->RSSetState((batch.noCull || !worldBackfaceCull_)
-            ? worldNoCullRasterizerState_.Get() : rasterizerState_.Get());
+            ? (worldTranslucentNoCullRasterizerState_ ? worldTranslucentNoCullRasterizerState_.Get() : worldNoCullRasterizerState_.Get())
+            : (worldTranslucentRasterizerState_ ? worldTranslucentRasterizerState_.Get() : rasterizerState_.Get()));
           noteDepthState("world-blended:write-off");
           blendedStateSet = true;
         } else {
@@ -3204,7 +3206,9 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     for (const SceneText& text : sceneText_) {
       // Keep real player_hurt observer filtering exact; only allow SourceTV
       // health-drop fallback labels (unknown attacker) on non-self victims.
-      const bool observerMatch = damageObserver == 0
+      // Green heal numbers (medkit pickups & Crusader's Crossbow teammate heals) are
+      // visible across perspectives and still obey settings_.showDamageNumbers.
+      const bool observerMatch = text.isHeal || damageObserver == 0
         || (damageObserver > 0 && (text.attackerEntity == damageObserver
             || (text.attackerUnknown && text.entity != hiddenPlayer)));
       if (!text.playerName && (!settings_.showDamageNumbers || !observerMatch)) continue;

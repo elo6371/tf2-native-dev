@@ -339,7 +339,7 @@
     return archive(v.name, v.kind);
   }
   else if constexpr (std::is_same_v<Type, PlayerAnimEventSample>) {
-    return archive(v.tick, v.entity, v.event, v.data);
+    return archive(v.tick, v.entity, v.event, v.data, v.weaponEntity);
   }
   else if constexpr (std::is_same_v<Type, PlayerStanceSample>) {
     return archive(v.tick, v.lifetime, v.known, v.crouched, v.eyeOffsetZ, v.eyeOffsetTick);
@@ -386,7 +386,8 @@
       v.hasOrigin, v.origin, v.hasAngles, v.angles, v.hasPlayer, v.player, v.hasWeaponId, v.weaponId, v.hasMode,
       v.mode, v.hasSeed, v.seed, v.hasEvent, v.event, v.hasEffectIndex, v.effectIndex, v.hasMagnitude,
       v.magnitude, v.hasScale, v.scale, v.hasRadius, v.radius, v.hasParticleName, v.particleName, v.hasVelocity,
-      v.velocity, v.hasModelIndex, v.modelIndex, v.hasOwner, v.owner, v.hasLifeTime, v.lifeTime, v.properties);
+      v.velocity, v.hasModelIndex, v.modelIndex, v.hasOwner, v.owner, v.hasLifeTime, v.lifeTime,
+      v.shooterTeam, v.shooterCritState, v.properties);
   }
   else if constexpr (std::is_same_v<Type, TravelledSample>) {
     return archive(v.tick, v.travelled);

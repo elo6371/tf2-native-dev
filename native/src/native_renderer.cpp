@@ -1635,6 +1635,8 @@ void Renderer::shutdown() {
   worldWaterTexture_.reset();
   worldWaterRasterizerState_.Reset();
   worldDecalRasterizerState_.Reset();
+  worldTranslucentRasterizerState_.Reset();
+  worldTranslucentNoCullRasterizerState_.Reset();
   worldDecalDepthStencilState_.Reset();
   worldWaterVertexCount_ = 0;
   worldWaterTextureSide_ = 0;
@@ -2017,6 +2019,8 @@ bool Renderer::createRasterizerStates() {
   Microsoft::WRL::ComPtr<ID3D11RasterizerState> noCullState;
   Microsoft::WRL::ComPtr<ID3D11RasterizerState> waterState;
   Microsoft::WRL::ComPtr<ID3D11RasterizerState> decalState;
+  Microsoft::WRL::ComPtr<ID3D11RasterizerState> translucentState;
+  Microsoft::WRL::ComPtr<ID3D11RasterizerState> translucentNoCullState;
   if (FAILED(device_->CreateRasterizerState(&rasterDescription, mainState.GetAddressOf()))) return false;
   D3D11_RASTERIZER_DESC skyRasterDescription = rasterDescription;
   skyRasterDescription.CullMode = D3D11_CULL_NONE;
@@ -2029,15 +2033,25 @@ bool Renderer::createRasterizerStates() {
   waterRasterDescription.SlopeScaledDepthBias = -2.0f;
   if (FAILED(device_->CreateRasterizerState(&waterRasterDescription, waterState.GetAddressOf()))) return false;
   D3D11_RASTERIZER_DESC decalRasterDescription = rasterDescription;
-  decalRasterDescription.DepthBias = -4;
-  decalRasterDescription.SlopeScaledDepthBias = -1.5f;
-  decalRasterDescription.DepthBiasClamp = -0.001f;
+  decalRasterDescription.DepthBias = -32;
+  decalRasterDescription.SlopeScaledDepthBias = -2.5f;
+  decalRasterDescription.DepthBiasClamp = -0.002f;
   if (FAILED(device_->CreateRasterizerState(&decalRasterDescription, decalState.GetAddressOf()))) return false;
+  D3D11_RASTERIZER_DESC translucentRasterDescription = rasterDescription;
+  translucentRasterDescription.DepthBias = -12;
+  translucentRasterDescription.SlopeScaledDepthBias = -1.5f;
+  translucentRasterDescription.DepthBiasClamp = -0.001f;
+  if (FAILED(device_->CreateRasterizerState(&translucentRasterDescription, translucentState.GetAddressOf()))) return false;
+  D3D11_RASTERIZER_DESC translucentNoCullDescription = translucentRasterDescription;
+  translucentNoCullDescription.CullMode = D3D11_CULL_NONE;
+  if (FAILED(device_->CreateRasterizerState(&translucentNoCullDescription, translucentNoCullState.GetAddressOf()))) return false;
   rasterizerState_ = mainState;
   worldSkyRasterizerState_ = skyState;
   worldNoCullRasterizerState_ = noCullState;
   worldWaterRasterizerState_ = waterState;
   worldDecalRasterizerState_ = decalState;
+  worldTranslucentRasterizerState_ = translucentState;
+  worldTranslucentNoCullRasterizerState_ = translucentNoCullState;
   return true;
 }
 

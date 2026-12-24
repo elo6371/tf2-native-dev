@@ -11,6 +11,7 @@
 #include "wearable_instance.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -38,6 +39,18 @@
 namespace tf2::native {
 
 struct ArchiveArenaHolder;
+
+namespace {
+std::atomic<bool> g_entityArchiveWriteFailed{false};
+}  // namespace
+
+bool entityHistoryArchiveWriteFailed() {
+  return g_entityArchiveWriteFailed.load(std::memory_order_relaxed);
+}
+
+void resetEntityHistoryArchiveWriteFailed() {
+  g_entityArchiveWriteFailed.store(false, std::memory_order_relaxed);
+}
 
 struct ArchivedEntityStates {
   HANDLE file = INVALID_HANDLE_VALUE;
@@ -77,6 +90,7 @@ struct ArchiveArenaHolder {
   std::mutex writeMutex;
   std::condition_variable cvWork;
   std::condition_variable cvIdle;
+  std::condition_variable cvSpace;
   std::deque<PendingChunk> queue;
   std::thread worker;
   bool busy = false;
@@ -92,8 +106,11 @@ struct ArchiveArenaHolder {
     target->arena = std::move(self);
     target->size = size;
     if (size == 0) return target;
-    std::lock_guard<std::mutex> lock(writeMutex);
+    std::unique_lock<std::mutex> lock(writeMutex);
     startWorkerLocked();
+    // Apply backpressure so fast demo decode cannot pile up unbounded checkpoint blobs.
+    cvSpace.wait(lock, [this]() { return queue.size() < 16u || stop; });
+    if (stop) return target;
     queue.push_back({target, std::move(bytes), size, {}});
     cvWork.notify_one();
     return target;
@@ -101,8 +118,10 @@ struct ArchiveArenaHolder {
 
   void enqueueTask(std::shared_ptr<ArchivedEntityStates> target,
       std::function<bool(ArchiveWriter&, ArchivedSlotBlobCache&)> encode) {
-    std::lock_guard<std::mutex> lock(writeMutex);
+    std::unique_lock<std::mutex> lock(writeMutex);
     startWorkerLocked();
+    cvSpace.wait(lock, [this]() { return queue.size() < 16u || stop; });
+    if (stop) return;
     queue.push_back({std::move(target), {}, 0, std::move(encode)});
     cvWork.notify_one();
   }
@@ -119,6 +138,7 @@ struct ArchiveArenaHolder {
       stop = true;
     }
     cvWork.notify_one();
+    cvSpace.notify_all();
     if (worker.joinable()) worker.join();
     if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
   }
@@ -571,7 +591,7 @@ bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, Enti
 }
 namespace {
 
-constexpr std::size_t kMaxArchivedEntityBytes = 64u * 1024u * 1024u;
+constexpr std::size_t kMaxArchivedEntityBytes = 256u * 1024u * 1024u;
 constexpr std::size_t kArchivePropertyHeaderBytes =
     sizeof(SendPropType) + sizeof(std::int32_t) + sizeof(std::uint8_t);
 
@@ -610,7 +630,18 @@ struct ArchiveReader {
 
   bool read(void* data, std::size_t size) {
     if (size > remaining) return false;
-    std::memcpy(data, next, size);
+    // Guard mapped archive reads against EXCEPTION_IN_PAGE_ERROR on truncated/corrupt files.
+    const auto copySeh = [](void* dst, const void* src, std::size_t n) -> bool {
+      __try {
+        std::memcpy(dst, src, n);
+        return true;
+      } __except (GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR
+              || GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION
+          ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        return false;
+      }
+    };
+    if (!copySeh(data, next, size)) return false;
     next += size;
     remaining -= size;
     return true;
@@ -804,15 +835,59 @@ bool skipArchivedDelta(ArchiveReader& reader, std::uint8_t flags) {
   return true;
 }
 
+bool createTempArchiveFilePath(wchar_t (&outPath)[MAX_PATH]) {
+  outPath[0] = L'\0';
+  wchar_t defaultDir[MAX_PATH]{};
+  const DWORD defaultLen = GetTempPathW(MAX_PATH, defaultDir);
+  ULARGE_INTEGER defaultFree{};
+  const bool hasDefault = (defaultLen > 0 && defaultLen < MAX_PATH);
+  if (hasDefault) {
+    if (!GetDiskFreeSpaceExW(defaultDir, &defaultFree, nullptr, nullptr)) {
+      defaultFree.QuadPart = 0;
+    }
+  }
+  constexpr ULONGLONG kPreferredFreeBytes = 8ull * 1024ull * 1024ull * 1024ull;
+  constexpr ULONGLONG kMinFallbackFreeBytes = 2ull * 1024ull * 1024ull * 1024ull;
+  if (hasDefault && defaultFree.QuadPart >= kPreferredFreeBytes) {
+    if (GetTempFileNameW(defaultDir, L"tfc", 0, outPath) != 0) return true;
+  }
+  // Low-disk fallback: pick the fixed local drive with the most available space.
+  const DWORD driveMask = GetLogicalDrives();
+  wchar_t bestDrive = L'\0';
+  ULONGLONG bestFree = defaultFree.QuadPart;
+  for (int i = 0; i < 26; ++i) {
+    if ((driveMask & (1u << i)) == 0u) continue;
+    wchar_t root[4] = {static_cast<wchar_t>(L'A' + i), L':', L'\\', L'\0'};
+    if (GetDriveTypeW(root) != DRIVE_FIXED) continue;
+    ULARGE_INTEGER freeBytes{};
+    if (!GetDiskFreeSpaceExW(root, &freeBytes, nullptr, nullptr)) continue;
+    if (freeBytes.QuadPart >= kMinFallbackFreeBytes && freeBytes.QuadPart > bestFree) {
+      bestFree = freeBytes.QuadPart;
+      bestDrive = static_cast<wchar_t>(L'A' + i);
+    }
+  }
+  if (bestDrive != L'\0') {
+    wchar_t fallbackDir[MAX_PATH]{};
+    fallbackDir[0] = bestDrive;
+    fallbackDir[1] = L':';
+    fallbackDir[2] = L'\\';
+    wcscpy_s(fallbackDir + 3, MAX_PATH - 3, L"TF2DemoPlayer_tmp\\");
+    if (CreateDirectoryW(fallbackDir, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS) {
+      if (GetTempFileNameW(fallbackDir, L"tfc", 0, outPath) != 0) return true;
+    }
+  }
+  if (hasDefault) {
+    return GetTempFileNameW(defaultDir, L"tfc", 0, outPath) != 0;
+  }
+  return false;
+}
+
 std::shared_ptr<ArchiveArenaHolder> ensureArchiveArena(ArchivedEntityStateCache* cache) {
   if (!cache) return {};
   std::lock_guard<std::mutex> lock(cache->mutex);
   if (!cache->arena) {
-    wchar_t directory[MAX_PATH]{};
-    const DWORD directoryLength = GetTempPathW(MAX_PATH, directory);
-    if (directoryLength == 0 || directoryLength >= MAX_PATH) return {};
     wchar_t path[MAX_PATH]{};
-    if (!GetTempFileNameW(directory, L"tfc", 0, path)) return {};
+    if (!createTempArchiveFilePath(path)) return {};
     auto holder = std::make_shared<ArchiveArenaHolder>();
     SYSTEM_INFO sysInfo{};
     GetSystemInfo(&sysInfo);
@@ -833,11 +908,8 @@ std::shared_ptr<const ArchivedEntityStates> writeArchiveFile(ArchiveWriter& writ
   if (auto arena = ensureArchiveArena(cache)) {
     return arena->enqueueRaw(arena, std::move(writer.bytes), static_cast<DWORD>(writer.size));
   }
-  wchar_t directory[MAX_PATH]{};
-  const DWORD directoryLength = GetTempPathW(MAX_PATH, directory);
-  if (directoryLength == 0 || directoryLength >= MAX_PATH) return {};
   wchar_t path[MAX_PATH]{};
-  if (!GetTempFileNameW(directory, L"tfc", 0, path)) return {};
+  if (!createTempArchiveFilePath(path)) return {};
 
   auto archive = std::make_shared<ArchivedEntityStates>();
   archive->file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
@@ -1144,8 +1216,16 @@ void ArchiveArenaHolder::startWorkerLocked() {
         ok = WriteFile(file, ptr, writeSize, &written, nullptr) && written == writeSize;
       }
       lock.lock();
-      if (!ok) writeFailed = true;
+      if (!ok) {
+        if (!writeFailed) {
+          std::fprintf(stderr, "entity-archive: write failed (disk full or I/O error); replay may report gaps\n");
+          std::fflush(stderr);
+        }
+        writeFailed = true;
+        g_entityArchiveWriteFailed.store(true, std::memory_order_relaxed);
+      }
       busy = false;
+      cvSpace.notify_one();
       if (queue.empty()) cvIdle.notify_all();
     }
   });
@@ -1423,9 +1503,20 @@ void appendEntityHistory(DemoNetworkSummary& summary, std::int32_t tick, bool is
         if (!hasHp || prevHp <= 0 || prevLs > 0) continue;
         const std::int32_t clampedNew = hp < 0 ? 0 : hp;
         const std::int32_t drop = prevHp - clampedNew;
-        if (drop <= 0 || drop > 450) continue;
-        if (drop <= 2 && curLs <= 0 && clampedNew > 0) continue;
-        summary.playerHealthDrops.push_back({ev.tick, ev.entityIndex, drop});
+        if (drop > 0 && drop <= 450) {
+          if (!(drop <= 2 && curLs <= 0 && clampedNew > 0)) {
+            if (summary.playerHealthDrops.size() < 262144u) {
+              summary.playerHealthDrops.push_back({ev.tick, ev.entityIndex, drop});
+            }
+          }
+        } else if (drop < 0 && curLs <= 0) {
+          const std::int32_t gain = -drop;
+          // Sudden single-tick HP jumps (>= 4 HP) skip 1-3 HP medigun beam ticks while
+          // capturing medkit pickups and Crusader's Crossbow teammate hits.
+          if (gain >= 4 && gain <= 450 && summary.playerHealthGains.size() < 262144u) {
+            summary.playerHealthGains.push_back({ev.tick, ev.entityIndex, gain});
+          }
+        }
       }
     }
   }
@@ -2800,11 +2891,12 @@ bool EntitySnapshotReplay::prefetchNextArchive(const DemoNetworkSummary& summary
       window.deltas = mapArchive(*deltas);
       if (window.deltas && readArchivedStates(*archive, window.states)) {
         window.fields.build(window.states);
-        // Bound the extra decoded storage to one ordinary-size window.
-        constexpr std::size_t kMaxPrefetchBytes = 8u * 1024u * 1024u;
+        // Bound the extra decoded storage so dense teamfight windows prefetch off-thread
+        // instead of falling back to synchronous ArchiveReader work on the render thread.
+        constexpr std::size_t kMaxPrefetchBytes = 32u * 1024u * 1024u;
         if (deltas->size <= kMaxPrefetchBytes) {
           ArchiveReader reader{static_cast<const std::uint8_t*>(window.deltas.get()), deltas->size};
-          while (window.events.size() < 65536u) {
+          while (window.events.size() < 262144u) {
             EntityHistoryEvent event;
             if (!reader.read(&event.tick, sizeof(event.tick))) break;
             if (event.tick == -1 && reader.remaining == 0) return window;
@@ -3045,7 +3137,8 @@ EntitySnapshotQueryStatus EntitySnapshotReplay::read(
           summary.entityHistoryLastTick >= 0 && tick > summary.entityHistoryLastTick;
         if (resolvedTick) *resolvedTick = pastLastRecordedTick ? summary.entityHistoryLastTick : tick;
         if (dormantByIndex && (dormantByIndex->size() != dormant_.size() || std::memcmp(dormantByIndex->data(), dormant_.data(), dormant_.size()) != 0)) *dormantByIndex = dormant_;
-        return EntitySnapshotQueryStatus::Available;
+        return pastLastRecordedTick ? EntitySnapshotQueryStatus::Checkpoint
+                                    : EntitySnapshotQueryStatus::Available;
       }
     }
     liveValid_ = false;

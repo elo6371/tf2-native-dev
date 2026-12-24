@@ -90,6 +90,7 @@ std::int32_t findViewModelIdleSequence(
 
 enum class ViewModelActionKind : std::uint8_t {
   AttackPrimary = 0,
+  AttackSecondary,
   ReloadStart,
   ReloadLoop,
   ReloadEnd,

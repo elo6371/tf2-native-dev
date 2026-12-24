@@ -593,23 +593,61 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
   GameplayFxReading reading;
   reading.tick = tick;
   reading.source = source;
-  std::size_t maxClassId = summary.serverClassSchemas.size();
-  for (const ServerClassSchema& schema : summary.serverClassSchemas) {
-    if (static_cast<std::size_t>(schema.id) + 1u > maxClassId) maxClassId = static_cast<std::size_t>(schema.id) + 1u;
-  }
   enum class FxClass : std::uint8_t { None = 0, Player, Medigun, Flamethrower, Minigun, Projectile };
-  std::vector<FxClass> classKind(maxClassId, FxClass::None);
-  std::vector<const char*> classNames(maxClassId, nullptr);
-  for (const ServerClassSchema& schema : summary.serverClassSchemas) {
-    if (schema.name.empty()) continue;
-    const char* n = schema.name.c_str();
-    classNames[schema.id] = n;
-    if (isPlayerClass(n)) classKind[schema.id] = FxClass::Player;
-    else if (std::strcmp(n, "CWeaponMedigun") == 0) classKind[schema.id] = FxClass::Medigun;
-    else if (std::strcmp(n, "CTFFlameThrower") == 0) classKind[schema.id] = FxClass::Flamethrower;
-    else if (std::strcmp(n, "CTFMinigun") == 0) classKind[schema.id] = FxClass::Minigun;
-    else if (std::strncmp(n, "CTFProjectile_", 14) == 0 || std::strcmp(n, "CTFGrenadePipebombProjectile") == 0) classKind[schema.id] = FxClass::Projectile;
+  static thread_local const ServerClassSchema* s_lastSchemaData = nullptr;
+  static thread_local std::size_t s_lastSchemaCount = 0;
+  static thread_local std::string s_firstSchemaName;
+  static thread_local std::string s_lastSchemaName;
+  static thread_local std::vector<FxClass> s_classKind;
+  static thread_local std::vector<FxProjectileKind> s_projKind;
+  const ServerClassSchema* curData = summary.serverClassSchemas.empty() ? nullptr : summary.serverClassSchemas.data();
+  const std::size_t curCount = summary.serverClassSchemas.size();
+  const bool schemaChanged = curData != s_lastSchemaData || curCount != s_lastSchemaCount
+      || (curCount > 0 && (summary.serverClassSchemas.front().name != s_firstSchemaName
+          || summary.serverClassSchemas.back().name != s_lastSchemaName));
+  if (schemaChanged) {
+    s_lastSchemaData = curData;
+    s_lastSchemaCount = curCount;
+    s_firstSchemaName = curCount > 0 ? summary.serverClassSchemas.front().name : std::string{};
+    s_lastSchemaName = curCount > 0 ? summary.serverClassSchemas.back().name : std::string{};
+    std::size_t maxClassId = curCount;
+    for (const ServerClassSchema& schema : summary.serverClassSchemas) {
+      if (static_cast<std::size_t>(schema.id) + 1u > maxClassId) {
+        maxClassId = static_cast<std::size_t>(schema.id) + 1u;
+      }
+    }
+    s_classKind.assign(maxClassId, FxClass::None);
+    s_projKind.assign(maxClassId, FxProjectileKind::Other);
+    for (const ServerClassSchema& schema : summary.serverClassSchemas) {
+      if (schema.name.empty()) continue;
+      const char* n = schema.name.c_str();
+      if (isPlayerClass(n)) s_classKind[schema.id] = FxClass::Player;
+      else if (std::strcmp(n, "CWeaponMedigun") == 0) s_classKind[schema.id] = FxClass::Medigun;
+      else if (std::strcmp(n, "CTFFlameThrower") == 0) s_classKind[schema.id] = FxClass::Flamethrower;
+      else if (std::strcmp(n, "CTFMinigun") == 0) s_classKind[schema.id] = FxClass::Minigun;
+      else if (std::strncmp(n, "CTFProjectile_", 14) == 0 || std::strcmp(n, "CTFGrenadePipebombProjectile") == 0) {
+        s_classKind[schema.id] = FxClass::Projectile;
+        if (std::strcmp(n, "CTFProjectile_Rocket") == 0
+            || std::strcmp(n, "CTFProjectile_SentryRocket") == 0) {
+          s_projKind[schema.id] = FxProjectileKind::Rocket;
+        } else if (std::strcmp(n, "CTFGrenadePipebombProjectile") == 0) {
+          s_projKind[schema.id] = FxProjectileKind::Pipebomb;
+        } else if (std::strcmp(n, "CTFProjectile_Flare") == 0) {
+          s_projKind[schema.id] = FxProjectileKind::Flare;
+        } else if (std::strcmp(n, "CTFProjectile_Arrow") == 0
+                   || std::strcmp(n, "CTFProjectile_HealingBolt") == 0) {
+          s_projKind[schema.id] = FxProjectileKind::Arrow;
+        } else if (std::strcmp(n, "CTFProjectile_EnergyBall") == 0
+                   || std::strcmp(n, "CTFProjectile_EnergyRing") == 0) {
+          s_projKind[schema.id] = FxProjectileKind::EnergyBall;
+        } else if (std::strcmp(n, "CTFProjectile_BallOfFire") == 0) {
+          s_projKind[schema.id] = FxProjectileKind::BallOfFire;
+        }
+      }
+    }
   }
+  const auto& classKind = s_classKind;
+  const std::size_t maxClassId = classKind.size();
   struct FxRanked {
     const EntityPropertyValue* value = nullptr;
     const std::string* name = nullptr;
@@ -642,7 +680,6 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
     if (state.classId < 0 || static_cast<std::size_t>(state.classId) >= maxClassId || state.properties.empty()) continue;
     const FxClass kind = classKind[static_cast<std::size_t>(state.classId)];
     if (kind == FxClass::None) continue;
-    const char* name = classNames[static_cast<std::size_t>(state.classId)];
     const auto entity = static_cast<std::int32_t>(index);
     if (kind == FxClass::Player) {
       FxPlayer player;
@@ -696,7 +733,7 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
       player.spy = transform.playerClass == kSpyClass;
       if (player.spy) asFloat(cloakTime, player.cloakEndsAt);
       reading.players.push_back(player);
-    } else if (std::strcmp(name, "CWeaponMedigun") == 0) {
+    } else if (kind == FxClass::Medigun) {
       FxMedigun gun;
       gun.entity = entity;
       gun.owner = fxOwnerEntity(state);
@@ -708,7 +745,7 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
       if (readInt(state, "m_iItemDefinitionIndex", value)) gun.itemDefinitionIndex = value;
       gun.kind = medigunChargeKindForItem(gun.itemDefinitionIndex);
       reading.mediguns.push_back(gun);
-    } else if (std::strcmp(name, "CTFFlameThrower") == 0) {
+    } else if (kind == FxClass::Flamethrower) {
       FxFlamethrower gun;
       gun.entity = entity;
       gun.owner = fxOwnerEntity(state);
@@ -716,7 +753,7 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
       if (readInt(state, "m_iWeaponState", value)) gun.weaponState = value;
       if (readInt(state, "m_bCritFire", value)) gun.critFire = value != 0;
       reading.flamethrowers.push_back(gun);
-    } else if (std::strcmp(name, "CTFMinigun") == 0) {
+    } else if (kind == FxClass::Minigun) {
       FxMinigun gun;
       gun.entity = entity;
       gun.owner = fxOwnerEntity(state);
@@ -728,8 +765,7 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
         gun.weaponState = weaponState;
       }
       reading.miniguns.push_back(gun);
-    } else if (std::strncmp(name, "CTFProjectile_", 14) == 0
-               || std::strcmp(name, "CTFGrenadePipebombProjectile") == 0) {
+    } else if (kind == FxClass::Projectile) {
       const ModelInstanceTransform transform = EntityModelResolver::extractTransform(state);
       if (!transform.hasOrigin) continue;
       FxProjectile proj;
@@ -738,24 +774,7 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
       proj.team = transform.hasTeam ? static_cast<std::int32_t>(transform.team) : 0;
       proj.classId = state.classId;
       for (int axis = 0; axis < 3; ++axis) proj.origin[axis] = transform.origin[axis];
-      if (std::strcmp(name, "CTFProjectile_Rocket") == 0
-          || std::strcmp(name, "CTFProjectile_SentryRocket") == 0) {
-        proj.kind = FxProjectileKind::Rocket;
-      } else if (std::strcmp(name, "CTFGrenadePipebombProjectile") == 0) {
-        proj.kind = FxProjectileKind::Pipebomb;
-      } else if (std::strcmp(name, "CTFProjectile_Flare") == 0) {
-        proj.kind = FxProjectileKind::Flare;
-      } else if (std::strcmp(name, "CTFProjectile_Arrow") == 0
-                 || std::strcmp(name, "CTFProjectile_HealingBolt") == 0) {
-        proj.kind = FxProjectileKind::Arrow;
-      } else if (std::strcmp(name, "CTFProjectile_EnergyBall") == 0
-                 || std::strcmp(name, "CTFProjectile_EnergyRing") == 0) {
-        proj.kind = FxProjectileKind::EnergyBall;
-      } else if (std::strcmp(name, "CTFProjectile_BallOfFire") == 0) {
-        proj.kind = FxProjectileKind::BallOfFire;
-      } else {
-        proj.kind = FxProjectileKind::Other;
-      }
+      proj.kind = s_projKind[static_cast<std::size_t>(state.classId)];
       std::int64_t iv = 0;
       if (readInt(state, "m_bCritical", iv)) proj.critical = iv != 0;
       if (readInt(state, "m_iDeflected", iv)) {

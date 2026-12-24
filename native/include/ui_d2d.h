@@ -384,6 +384,8 @@ struct WorkspaceLayout {
   UiRectF viewport;
   UiRectF playerPanel;
   UiRectF anomalyPanel;
+  UiRectF anomalyTabButton;
+  UiRectF highlightTabButton;
   UiRectF anomalyList;
   UiRectF reviewButton;
   UiRectF transport;
@@ -404,6 +406,7 @@ struct WorkspaceLayout {
   UiRectF speedReadout;
   UiRectF speedFasterButton;
   UiRectF speedPresetButtons[5]{};
+  UiRectF timelineDisplayButton;
   UiRectF volumeSlider;
   UiRectF volumeButtons[3]{};
   UiRectF cameraButtons[3]{};
@@ -468,8 +471,13 @@ struct D2dWorkspaceInput {
   // An analyzed report adds rounds and events to the playback axis.
   const MatchTimelineReport* timeline = nullptr;
   std::vector<TimelineHudAnomaly> anomalies;
+  const std::vector<TimelineHudAnomaly>* anomaliesPtr = nullptr;  // zero-copy live anomalies from product
   TimelineHudFocus focus;
-  TimelineHudView view;  // the follow-only layers, derived by the product
+  TimelineHudView view;  // fallback value copy for standalone callers/probes
+  const TimelineHudView* viewPtr = nullptr;  // zero-copy live view from product
+  std::uint64_t viewSeq = 0;
+  int focusedAnomalyIndex = -1;
+  bool skipTurnPeaks = false;
   TimelineReviewView review;
   std::vector<D2dPlayerRow> players;
   // Playback ticks, not server ticks: the strip converts with the report own
@@ -479,6 +487,7 @@ struct D2dWorkspaceInput {
   std::int32_t followedEntity = -1;
   bool followOnlyKills = false;
   int anomalyScroll = 0;
+  bool showHighlightsTab = false;
   float timelinePointerX = -1.0f;
   float timelinePointerY = -1.0f;
   double durationSeconds = 0.0;
@@ -502,6 +511,8 @@ struct D2dWorkspaceInput {
   bool povHeldTargetDead = false;
   std::string povHeldTargetName;
   std::int32_t povBannerElapsedMs = 0;
+  std::size_t entityHistoryGapCount = 0;
+  bool entityArchiveWriteFailed = false;
   bool abLoopEnabled = false;
   std::int32_t abLoopStartTick = -1;
   std::int32_t abLoopEndTick = -1;
@@ -547,9 +558,16 @@ struct D2dWorkspaceModel {
   std::wstring killTooltip;
   std::vector<std::pair<UiRectF, bool>> presenceSpans;
   std::vector<float> turnPeaks;
+  float stripTrackWidth = 0.0f;
+  int focusedAnomalyIndex = -1;
   TimelineReviewOverlay review;  // placed in layout.reviewBar when the banner draws
   std::vector<D2dPlayerRow> players;
   std::vector<TimelineHudAnomaly> visibleAnomalies;
+  std::vector<int> visibleAnomalyIndices;
+  std::vector<int> filteredAnomalyIndices;
+  bool showHighlightsTab = false;
+  std::size_t anomalyTabCount = 0;
+  std::size_t highlightTabCount = 0;
   int firstAnomaly = 0;
   int maxAnomalyScroll = 0;
   int volumePercent = 0;
@@ -580,6 +598,8 @@ struct D2dWorkspaceModel {
   bool povHeldTargetDead = false;
   std::string povHeldTargetName;
   std::int32_t povBannerElapsedMs = 0;
+  std::size_t entityHistoryGapCount = 0;
+  bool entityArchiveWriteFailed = false;
   bool abLoopEnabled = false;
   std::int32_t abLoopStartTick = -1;
   std::int32_t abLoopEndTick = -1;
@@ -621,6 +641,7 @@ enum class D2dWorkspaceHitKind {
   LauncherButton,
   DamageModeButton,
   ReviewStart,
+  AnomalyTab,
   AnomalyRow,
   PanelSplitter,  // the draggable edge between the viewport and the player column
   PovReturnButton,

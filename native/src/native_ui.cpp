@@ -812,6 +812,15 @@ const char* uiMotionAnomalyKindName(int kind) {
     case 7: return "triggerbot";
     case 8: return "bhop-warp";
     case 9: return "wall-pre-aim";
+    case 10: return "crit-hack";
+    case 11: return "fake-lag";
+    case 12: return "anti-backstab";
+    case 13: return "spinbot";
+    case 14: return "multi-kill";
+    case 15: return "airshot-hit";
+    case 16: return "airshot-kill";
+    case 17: return "airshot-fall-kill";
+    case 18: return "airshot-assist-kill";
     default: return "unknown";
   }
 }

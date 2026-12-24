@@ -25,8 +25,10 @@
         static bool s_lastGpFxCli = false;
         static bool s_lastGpFxInteractive = false;
         static bool s_lastGpFxValid = false;
+        static std::size_t s_lastSentryLaserCount = 0;
         const unsigned curFxParts = tf2::native::main_internal::g_cliGameplayFxParts;
-        const bool needGpFxRebuild = !sentryLasers.empty() || !s_lastGpFxValid
+        const bool needGpFxRebuild = !s_lastGpFxValid
+          || sentryLasers.size() != s_lastSentryLaserCount
           || s_lastGpFxGen != g_demoSessionGeneration
           || s_lastGpFxTick != sceneTick
           || s_lastGpFxParts != curFxParts
@@ -52,19 +54,29 @@
         if (interactivePlayback && sceneTickKnown) {
           const int trailTicks = tf2::native::trajectoryLingerTicks(280, g_playback.tickRate);
           const auto& allProjSamples = demoNetworkSummary.projectileTrackSamples;
+          static std::uint64_t s_rocketClsGen = 0;
+          static std::int32_t s_rocketClsId = -1;
+          static std::int32_t s_sentryRocketClsId = -1;
+          if (s_rocketClsGen != g_demoSessionGeneration) {
+            s_rocketClsGen = g_demoSessionGeneration;
+            s_rocketClsId = -1;
+            s_sentryRocketClsId = -1;
+            for (std::size_t ci = 0; ci < demoNetworkSummary.serverClassSchemas.size(); ++ci) {
+              const auto& cn = demoNetworkSummary.serverClassSchemas[ci].name;
+              if (cn == "CTFProjectile_Rocket") s_rocketClsId = static_cast<std::int32_t>(ci);
+              else if (cn == "CTFProjectile_SentryRocket") s_sentryRocketClsId = static_cast<std::int32_t>(ci);
+            }
+          }
           const auto trailBegin = std::lower_bound(allProjSamples.begin(), allProjSamples.end(), sceneTick - trailTicks,
             [](const tf2::native::ProjectileTrackSample& s, std::int32_t t) { return s.tick < t; });
           const auto trailEnd = std::upper_bound(trailBegin, allProjSamples.end(), sceneTick,
             [](std::int32_t t, const tf2::native::ProjectileTrackSample& s) { return t < s.tick; });
           for (auto trailIt = trailBegin; trailIt != trailEnd; ++trailIt) {
             const auto& row = *trailIt;
-            if (row.classId < 0 || (row.tick % 3) != 0
-                || static_cast<std::size_t>(row.classId) >= demoNetworkSummary.serverClassSchemas.size()) continue;
+            if ((row.classId != s_rocketClsId && row.classId != s_sentryRocketClsId)
+                || row.classId < 0 || (row.tick % 3) != 0) continue;
             if (tf2::native::isEntityCulledOutOfPvs(g_recordingClassification, demoNetworkSummary,
                   row.entityIndex, sceneTick, &sceneDormantByIndex, &currentEntityStates)) continue;
-            const auto& projectileClass = demoNetworkSummary.serverClassSchemas[row.classId].name;
-            if (projectileClass != "CTFProjectile_Rocket"
-                && projectileClass != "CTFProjectile_SentryRocket") continue;
             const float age = static_cast<float>(sceneTick - row.tick) / std::max(1, trailTicks);
             tf2::native::FxSprite smoke;
             std::copy_n(row.origin, 3, smoke.center);
@@ -212,7 +224,8 @@
         s_lastGpFxParts = curFxParts;
         s_lastGpFxCli = tf2::native::main_internal::g_cliGameplayFx;
         s_lastGpFxInteractive = interactivePlayback;
-        s_lastGpFxValid = sentryLasers.empty() && sceneTickKnown;
+        s_lastGpFxValid = sceneTickKnown;
+        s_lastSentryLaserCount = sentryLasers.size();
       }
       }
       hudTrailVertices = renderer.projectileVertexCount();
@@ -282,17 +295,73 @@
       // is false the list is empty and setBulletTracerSegments leaves the pass
       // with zero vertices, so the frame is what it was before this feature.
       {
+        static const void* s_tracerPropMapPtr = nullptr;
+        static std::size_t s_tracerPropSrcCount = 0;
+        static std::size_t s_tracerPropMeshCount = 0;
+        static std::size_t s_tracerSkyMaskCount = 0;
+        static std::vector<tf2::native::TracerStaticPropObb> s_tracerPropObbs;
+        if (persistent.render.bulletTracer || persistent.render.playerSightLines) {
+          const void* curMapPtr = static_cast<const void*>(&displayMap);
+          if (s_tracerPropMapPtr != curMapPtr
+              || s_tracerPropSrcCount != displayMap.staticProps.size()
+              || s_tracerPropMeshCount != staticPropMeshes.size()
+              || s_tracerSkyMaskCount != skyboxStaticProps.size()) {
+            s_tracerPropMapPtr = curMapPtr;
+            s_tracerPropSrcCount = displayMap.staticProps.size();
+            s_tracerPropMeshCount = staticPropMeshes.size();
+            s_tracerSkyMaskCount = skyboxStaticProps.size();
+            s_tracerPropObbs.clear();
+            struct LocalBounds { bool valid = false; float minP[3]{}; float maxP[3]{}; };
+            std::vector<LocalBounds> meshBounds(staticPropMeshes.size());
+            std::vector<std::uint8_t> meshScanned(staticPropMeshes.size(), 0u);
+            s_tracerPropObbs.reserve(displayMap.staticProps.size());
+            for (std::size_t idx = 0; idx < displayMap.staticProps.size(); ++idx) {
+              const auto& prop = displayMap.staticProps[idx];
+              if (prop.solid == 0u) continue;
+              if (idx < skyboxStaticProps.size() && skyboxStaticProps[idx] != 0u) continue;
+              const auto found = staticPropMeshByPath.find(tf2::native::normalizeModelPath(prop.modelPath));
+              if (found == staticPropMeshByPath.end() || found->second >= staticPropMeshes.size()) continue;
+              const std::size_t meshIdx = found->second;
+              if (meshScanned[meshIdx] == 0u) {
+                meshScanned[meshIdx] = 1u;
+                const auto& verts = staticPropMeshes[meshIdx].vertices;
+                if (!verts.empty()) {
+                  LocalBounds b;
+                  b.valid = true;
+                  for (int a = 0; a < 3; ++a) {
+                    b.minP[a] = verts[0].position[a];
+                    b.maxP[a] = verts[0].position[a];
+                  }
+                  for (std::size_t vi = 1u; vi < verts.size(); ++vi) {
+                    for (int a = 0; a < 3; ++a) {
+                      b.minP[a] = (std::min)(b.minP[a], verts[vi].position[a]);
+                      b.maxP[a] = (std::max)(b.maxP[a], verts[vi].position[a]);
+                    }
+                  }
+                  meshBounds[meshIdx] = b;
+                }
+              }
+              const LocalBounds& b = meshBounds[meshIdx];
+              if (!b.valid) continue;
+              s_tracerPropObbs.push_back(tf2::native::buildTracerStaticPropObb(
+                prop.origin, prop.angles, b.minP, b.maxP));
+            }
+          }
+        }
+        const std::vector<tf2::native::TracerStaticPropObb>* tracerPropObbsPtr =
+          s_tracerPropObbs.empty() ? nullptr : &s_tracerPropObbs;
         static std::int32_t s_lastTracerTick = -2;
         static std::uint64_t s_lastTracerGen = 0;
         static bool s_lastTracerEnabled = false;
         static bool s_lastSightEnabled = false;
+        static std::size_t s_lastTracerPropObbCount = 0;
         static bool s_lastTracerValid = false;
         const bool tracerCacheHit = s_lastTracerValid && sceneTickKnown
-          && !persistent.render.playerSightLines
           && s_lastTracerGen == g_demoSessionGeneration
           && s_lastTracerTick == sceneTick
           && s_lastTracerEnabled == persistent.render.bulletTracer
-          && s_lastSightEnabled == persistent.render.playerSightLines;
+          && s_lastSightEnabled == persistent.render.playerSightLines
+          && s_lastTracerPropObbCount == s_tracerPropObbs.size();
         if (!tracerCacheHit) {
         tf2::native::BulletTracerBuildRequest tracerRequest;
         tf2::native::BulletTracerBuildStats tracerStats{};
@@ -301,7 +370,7 @@
           tracerSegments = tf2::native::buildBulletTracerSegments(
             effectTimeline, currentEntityStates, sceneTick,
             static_cast<double>(g_playback.tickRate), tracerRequest, &tracerStats,
-            displayMap.valid ? &displayMap : nullptr);
+            displayMap.valid ? &displayMap : nullptr, tracerPropObbsPtr);
         }
         if (persistent.render.playerSightLines && sceneTickKnown) {
           constexpr float kSightMaxDist = 1200.0f;
@@ -343,6 +412,8 @@
             struct SightRayCacheEntry {
               const void* mapPtr = nullptr;
               std::size_t mapNodes = 0;
+              std::size_t mapTris = 0;
+              std::size_t propObbs = 0;
               float start[3] = {0.0f, 0.0f, 0.0f};
               float pitch = 0.0f;
               float yaw = 0.0f;
@@ -352,12 +423,16 @@
             static std::array<SightRayCacheEntry, 34> s_sightRayCache{};
             const void* curMapPtr = displayMap.nodes.empty() ? nullptr : static_cast<const void*>(displayMap.nodes.data());
             const std::size_t curMapNodes = displayMap.nodes.size();
+            const std::size_t curMapTris = displayMap.triangles.size();
+            const std::size_t curPropObbs = s_tracerPropObbs.size();
             float clippedDist = kSightMaxDist;
             auto& cacheSlot = s_sightRayCache[slot < s_sightRayCache.size() ? slot : 0u];
             const bool cacheHit = slot < s_sightRayCache.size()
               && cacheSlot.valid
               && cacheSlot.mapPtr == curMapPtr
               && cacheSlot.mapNodes == curMapNodes
+              && cacheSlot.mapTris == curMapTris
+              && cacheSlot.propObbs == curPropObbs
               && std::fabs(cacheSlot.start[0] - start[0]) < 0.05f
               && std::fabs(cacheSlot.start[1] - start[1]) < 0.05f
               && std::fabs(cacheSlot.start[2] - start[2]) < 0.05f
@@ -365,26 +440,16 @@
               && std::fabs(cacheSlot.yaw - yaw) < 0.02f;
             if (cacheHit) {
               clippedDist = cacheSlot.clippedDist;
-            } else if (displayMap.valid && !displayMap.nodes.empty() && !displayMap.leaves.empty()) {
-              float prevD = 0.0f;
-              for (float d = 16.0f; d <= kSightMaxDist; d += 24.0f) {
-                if (tf2::native::bspPointIsSolid(displayMap,
-                      start[0] + dir[0] * d, start[1] + dir[1] * d, start[2] + dir[2] * d)) {
-                  float lo = prevD, hi = d;
-                  for (int it = 0; it < 5; ++it) {
-                    const float mid = 0.5f * (lo + hi);
-                    if (tf2::native::bspPointIsSolid(displayMap,
-                          start[0] + dir[0] * mid, start[1] + dir[1] * mid, start[2] + dir[2] * mid)) hi = mid;
-                    else lo = mid;
-                  }
-                  clippedDist = hi;
-                  break;
-                }
-                prevD = d;
-              }
+            } else if (displayMap.valid) {
+              clippedDist = tf2::native::clipTracerRayToWorld(
+                &displayMap, tracerPropObbsPtr,
+                start[0], start[1], start[2],
+                dir[0], dir[1], dir[2], kSightMaxDist);
               if (slot < s_sightRayCache.size()) {
                 cacheSlot.mapPtr = curMapPtr;
                 cacheSlot.mapNodes = curMapNodes;
+                cacheSlot.mapTris = curMapTris;
+                cacheSlot.propObbs = curPropObbs;
                 cacheSlot.start[0] = start[0]; cacheSlot.start[1] = start[1]; cacheSlot.start[2] = start[2];
                 cacheSlot.pitch = pitch; cacheSlot.yaw = yaw;
                 cacheSlot.clippedDist = clippedDist;
@@ -424,6 +489,7 @@
         s_lastTracerTick = sceneTick;
         s_lastTracerEnabled = persistent.render.bulletTracer;
         s_lastSightEnabled = persistent.render.playerSightLines;
+        s_lastTracerPropObbCount = s_tracerPropObbs.size();
         s_lastTracerValid = sceneTickKnown;
         }
       }

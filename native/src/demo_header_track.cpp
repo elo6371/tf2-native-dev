@@ -608,6 +608,18 @@ DemoRecordingClassification classifyDemoRecording(const DemoHeader& header, cons
         }
       }
     }
+    if (result.recorderEntityIndex < 0 && summary.setViewCount > 0
+        && summary.lastViewEntity >= 1u && summary.lastViewEntity <= 64u) {
+      result.recorderEntityIndex = static_cast<std::int32_t>(summary.lastViewEntity);
+      result.playerSlot = result.recorderEntityIndex - 1;
+      for (const auto& entry : summary.userInfos) {
+        if (!entry.isHltv && static_cast<std::int32_t>(entry.entityIndex) == result.recorderEntityIndex
+            && !entry.name.empty()) {
+          if (result.recorderName.empty()) result.recorderName = entry.name;
+          break;
+        }
+      }
+    }
     return result;
   }
   result.kind = DemoRecordingKind::Unknown;

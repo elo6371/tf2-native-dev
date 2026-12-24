@@ -77,15 +77,16 @@ struct ClassRow {
   std::int32_t maxHealth;
 };
 constexpr ClassRow kClasses[] = {
+  // [S] tf_shareddefs.h:203-213 (TFClassType)
   {1, "scout", "sc", 125},
   {2, "sniper", "sn", 125},
   {3, "soldier", "so", 200},
   {4, "demoman", "de", 175},
   {5, "medic", "me", 150},
-  {6, "engineer", "en", 125},
-  {7, "heavy", "he", 300},
-  {8, "pyro", "py", 175},
-  {9, "spy", "sp", 125},
+  {6, "heavy", "he", 300},
+  {7, "pyro", "py", 175},
+  {8, "spy", "sp", 125},
+  {9, "engineer", "en", 125},
 };
 
 const ClassRow* classRow(std::int32_t id) {
@@ -568,7 +569,8 @@ std::string numberText(std::int32_t value) {
 // ------------------------------------------------------------ build input
 OverviewInput mapOverviewBuildInput(const std::vector<EntityState>& states,
     const DemoNetworkSummary& summary, const std::string& mapName,
-    int clientWidth, int clientHeight, std::int32_t tick, double tickRate) {
+    int clientWidth, int clientHeight, std::int32_t tick, double tickRate,
+    const DemoRecordingClassification* recordingOverride) {
   OverviewInput input;
   input.mapName = mapName;
   input.clientWidth = clientWidth;
@@ -611,7 +613,8 @@ OverviewInput mapOverviewBuildInput(const std::vector<EntityState>& states,
     }
   }
   const auto& byEntity = s_moByEntity;
-  const DemoRecordingClassification& recording = s_moRecording;
+  const DemoRecordingClassification& recording =
+      recordingOverride != nullptr ? *recordingOverride : s_moRecording;
   const auto& playerClassMask = s_moPlayerClassMask;
   const std::size_t maxClassId = playerClassMask.size();
   updateDeathTable(summary, input.serverTick);

@@ -96,6 +96,7 @@ bool g_povHeldTargetDead = false;
 std::int32_t g_povDesiredTargetEntity = -1;
 std::string g_povHeldTargetName;
 tf2::native::DemoRecordingClassification g_recordingClassification;
+std::size_t g_entityHistoryGapCount = 0;
 std::chrono::steady_clock::time_point g_povWorkspaceOpenedAt;
 bool g_povWorkspaceTimerStarted = false;
 enum class WorkspaceDeathView { Killer = 1, Teammate, Hold };
@@ -1223,6 +1224,10 @@ bool handleFollowAction(tf2::native::FollowAction action, std::int32_t entity,
     g_povHoldCamera.valid = false;
     g_povDesiredTargetEntity = -1;
     g_povHeldTargetName.clear();
+    // Clear death-camera lock and pending manual pick so returning to POV actually switches.
+    g_workspaceDeathCamera.valid = false;
+    g_workspaceDeathCamera.observedDead = false;
+    g_spectateManualTarget = -1;
     if (g_povDemoHasRecorderView) g_cameraDemoViewUsable = true;
     g_followTarget = tf2::native::FollowTarget();
     g_followState = FollowState::Unset;

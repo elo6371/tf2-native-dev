@@ -18,8 +18,8 @@
 # `--version` has to answer before any file exists to read. VERSION.txt beside
 # the executable can still override it at run time (see install_lifecycle.cpp),
 # so a packaged build does not need a rebuild to be re-numbered.
-set(_tf2_default_version "0.1.3")
-set(_tf2_default_version_code "107")
+set(_tf2_default_version "0.1.4")
+set(_tf2_default_version_code "108")
 set(_tf2_version_file "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION.txt")
 if(EXISTS "${_tf2_version_file}")
   file(STRINGS "${_tf2_version_file}" _tf2_version_lines)

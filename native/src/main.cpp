@@ -33,6 +33,7 @@
 #include "material_slot_resolution.h"
 #include "viewmodel.h"
 #include "viewmodel_switch.h"
+#include "pov_weapon_sim.h"
 #include "entity_model.h"
 #include "entity_dormant.h"
 #include "entity_interp_view.h"
@@ -214,6 +215,8 @@ using namespace tf2::native::main_internal;
 #include "main_window_proc.h"
 
 int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand) {
+  tf2::native::main_internal::installCrashHandler();
+  try {
   #include "main_startup_init.h"
   #include "main_cli_parse.h"
   for (;;) {
@@ -308,6 +311,9 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     g_followTarget = {};
     g_followState = {};
     g_recordingClassification = {};
+    g_entityHistoryGapCount = 0;
+    tf2::native::main_internal::hudClearRecordingClassification();
+    tf2::native::resetEntityHistoryArchiveWriteFailed();
     g_scenePovEye = {};
     g_povDesiredTargetEntity = -1;
     g_povTargetLeftPvs = false;
@@ -318,6 +324,11 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
     g_freeCamPath.clear();
     g_activeDemoFilePath.clear();
     commandDemo.clear();
+    if (!tf2::native::main_internal::g_cliExplicitViewModel) {
+      commandViewModel.clear();
+    }
+    g_firstPersonSuppressed = false;
+    g_firstPersonHeldState = {};
     continue;
   }
   LARGE_INTEGER metricsEnd{};
@@ -377,5 +388,12 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   // keeps the historical WM_QUIT code.
   if (g_cameraScriptExitCode >= 0) return g_cameraScriptExitCode;
   return static_cast<int>(message.wParam);
+  }
+  } catch (const std::exception& ex) {
+    tf2::native::main_internal::traceFmt("FATAL std::exception: %s", ex.what());
+    std::terminate();
+  } catch (...) {
+    tf2::native::main_internal::traceCheckpoint("FATAL unknown C++ exception");
+    std::terminate();
   }
 }

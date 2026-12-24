@@ -69,12 +69,34 @@
         }
       }
     }
+    const auto isPovRecorderTarget = [&](std::int32_t entity) -> bool {
+      return entity > 0
+        && g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+        && g_recordingClassification.recorderEntityIndex > 0
+        && entity == g_recordingClassification.recorderEntityIndex
+        && g_povDemoHasRecorderView;
+    };
+    const auto restorePovRecorderCamera = [&]() {
+      g_workspaceFollowOverride = false;
+      g_povTargetLeftPvs = false;
+      g_povHeldTargetDead = false;
+      g_povHoldCamera.valid = false;
+      g_povDesiredTargetEntity = -1;
+      g_povHeldTargetName.clear();
+      g_workspaceDeathCamera.valid = false;
+      g_workspaceDeathCamera.observedDead = false;
+      g_cameraDemoViewUsable = true;
+    };
     if (g_followPendingEntity >= 0) {
-      if (g_workspaceCameraEnabled) {
-        g_workspaceFollowOverride = true;
-        g_workspaceDeathCamera.valid = false;
+      if (isPovRecorderTarget(g_followPendingEntity)) {
+        restorePovRecorderCamera();
+      } else {
+        if (g_workspaceCameraEnabled) {
+          g_workspaceFollowOverride = true;
+          g_workspaceDeathCamera.valid = false;
+        }
+        g_spectateDirector.pickManual(g_followPendingEntity);
       }
-      g_spectateDirector.pickManual(g_followPendingEntity);
       g_followPendingEntity = -1;
     }
     // U4 step 3: pane 1's pick is adopted at the same point in the frame as pane
@@ -96,23 +118,32 @@
       tf2::native::FollowReason::None, followEffect, followPinAccepted);
     const bool tryWorkspacePick = g_workspaceCameraEnabled && g_followSnapshotReady
       && g_spectateManualTarget >= 0;
+    const bool manualPickTargetsPovRecorder = tryWorkspacePick && isPovRecorderTarget(g_spectateManualTarget);
     const auto previousManualPicks = g_spectateDirector.manualPicks();
     if (g_spectateManualTarget >= 0 && (!g_workspaceCameraEnabled || g_followSnapshotReady)) {
-      g_spectateDirector.pickManual(g_spectateManualTarget);
+      if (manualPickTargetsPovRecorder) {
+        restorePovRecorderCamera();
+      } else {
+        g_spectateDirector.pickManual(g_spectateManualTarget);
+      }
       g_spectateManualTarget = -1;
     }
     static std::int32_t s_lastPovHoldTarget = -1;
+    static std::int32_t s_lastPovHoldTick = -1;
     if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
         && g_workspaceFollowOverride && g_povDesiredTargetEntity > 0
         && g_povDesiredTargetEntity != g_recordingClassification.recorderEntityIndex
         && spectateSnapshotDrawable) {
-      if (s_lastPovHoldTarget != g_povDesiredTargetEntity) {
+      const bool seekJump = (s_lastPovHoldTick >= 0 && spectateSceneTick >= 0
+          && (spectateSceneTick < s_lastPovHoldTick || spectateSceneTick - s_lastPovHoldTick > 16));
+      if (s_lastPovHoldTarget != g_povDesiredTargetEntity || seekJump) {
         s_lastPovHoldTarget = g_povDesiredTargetEntity;
         g_povHoldCamera.valid = false;
         g_povTargetLeftPvs = false;
         g_povHeldTargetDead = false;
         g_povHeldTargetName.clear();
       }
+      s_lastPovHoldTick = spectateSceneTick;
       std::string desiredName;
       for (const auto& row : g_workspacePlayerRows) {
         if (row.entity == g_povDesiredTargetEntity && !row.name.empty()) {
@@ -203,6 +234,7 @@
       }
     } else if (!g_workspaceFollowOverride) {
       s_lastPovHoldTarget = -1;
+      s_lastPovHoldTick = -1;
       g_povTargetLeftPvs = false;
       g_povHeldTargetDead = false;
       g_povHoldCamera.valid = false;
@@ -248,7 +280,8 @@
           (g_workspaceFollowOverride || tryWorkspacePick) ? 0 : spectateDirectorHandle, spectateSceneTick,
           static_cast<double>(g_playback.speed), wallSeconds);
       }
-      if (tryWorkspacePick && g_spectateDirector.manualPicks() != previousManualPicks) {
+      if (tryWorkspacePick && !manualPickTargetsPovRecorder
+          && g_spectateDirector.manualPicks() != previousManualPicks) {
         g_workspaceFollowOverride = true;
         g_workspaceDeathCamera.valid = false;
       }
@@ -557,7 +590,9 @@
           || (windowFullscreen() && tf2::native::fullscreenMinimapEnabled()),
         g_d2dShellMode ? g_d2dBroadcastEnabled : hudBroadcastCli,
         g_gameplayFxReading, g_gameplayFxReadingValid,
-        g_cliHudTimelineEntity};
+        g_cliHudTimelineEntity,
+        workspaceHudEntity,
+        workspaceHudEntity >= 1 && (g_spectateDirector.focusValid() || g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov)};
       pushFramePanels(framePanels);
     }
     writeMetrics(now, false);
@@ -1101,7 +1136,11 @@
         static_cast<unsigned long>(error),
         static_cast<unsigned long long>(renderedFrames));
       if (error == DXGI_ERROR_DEVICE_REMOVED || error == DXGI_ERROR_DEVICE_RESET) {
-        if (deviceRecoveryAttempts++ >= 1) {
+        if (deviceRecoveryAttempts++ >= 3) {
+          traceFmt("gpu: recovery exhausted attempts=%d", deviceRecoveryAttempts);
+          MessageBoxW(window,
+            L"GPU \u8bbe\u5907\u4e22\u5931\u4e14\u91cd\u8bd5 3 \u6b21\u540e\u4ecd\u672a\u6062\u590d\uff0c\u7a0b\u5e8f\u5c06\u9000\u51fa\u3002",
+            L"TF2 Demo Player Native", MB_OK | MB_ICONERROR);
           PostQuitMessage(4);
           continue;
         }
@@ -1113,9 +1152,17 @@
         asyncAttach.readyPayloads.clear();
         worldVisAppliedClusters = {-2, -2};
         if (!renderer.initialize(window) || !reloadGpuResources()) {
+          MessageBoxW(window,
+            L"GPU \u8bbe\u5907\u91cd\u5efa\u5931\u8d25\uff0c\u7a0b\u5e8f\u5c06\u9000\u51fa\u3002",
+            L"TF2 Demo Player Native", MB_OK | MB_ICONERROR);
           PostQuitMessage(2);
         }
       } else {
+        wchar_t errBuf[192]{};
+        _snwprintf_s(errBuf, _TRUNCATE,
+          L"\u6e32\u67d3\u8bbe\u5907\u8fd4\u56de\u9519\u8bef\uff08HRESULT 0x%08lX\uff09\uff0c\u7a0b\u5e8f\u5c06\u9000\u51fa\u3002",
+          static_cast<unsigned long>(error));
+        MessageBoxW(window, errBuf, L"TF2 Demo Player Native", MB_OK | MB_ICONERROR);
         PostQuitMessage(3);
       }
     }

@@ -411,9 +411,14 @@ MatchTimelineReport buildMatchTimeline(const DemoNetworkSummary& summary,
   resolveKillList(report.kills, true);
   resolveKillList(report.objectKills, false);
   if (motion != nullptr) {
-    report.anomalyCount = motion->anomalies.size();
+    std::size_t nonHighlightCount = 0;
+    for (const MotionAnomaly& anomaly : motion->anomalies) {
+      if (!isHighlightAnomalyKind(anomaly.kind)) ++nonHighlightCount;
+    }
+    report.anomalyCount = nonHighlightCount;
     report.hintCount = motion->hints.size();
     for (const MotionAnomaly& anomaly : motion->anomalies) {
+      if (isHighlightAnomalyKind(anomaly.kind)) continue;
       const std::size_t owner = roundIndexForTick(report.rounds, anomaly.startTick);
       if (owner >= report.rounds.size()) {
         ++report.anomaliesOutsideRounds;

@@ -474,7 +474,13 @@ bool d2dActivateRowCallback(void*, std::size_t index) {
   pause.source = "d2d-results";
   applyPlaybackRequest(pause);
   if (activation.row.switchesPlayer && activation.row.entity >= 0) {
-    g_spectateManualTarget = activation.row.entity;
+    if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+        && g_recordingClassification.recorderEntityIndex > 0
+        && activation.row.entity == g_recordingClassification.recorderEntityIndex) {
+      followQueuePush(tf2::native::FollowAction::BackToPov, -1, 0);
+    } else {
+      g_spectateManualTarget = activation.row.entity;
+    }
   }
   if (g_nativeUi->snapshot().screen == tf2::native::UiScreen::ImportReview) {
     (void)g_nativeUi->confirmImport();
@@ -511,9 +517,11 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
   }
   if (!g_launcherImport.skipAnalysis) {
     input.timeline = &tf2::native::main_internal::uiShellMatchTimeline();
-    input.anomalies = tf2::native::main_internal::hudTimelineAnomalies();
+    input.anomaliesPtr = &tf2::native::main_internal::hudTimelineAnomalies();
     input.focus = tf2::native::main_internal::hudTimelineFocus();
-    input.view = tf2::native::main_internal::hudTimelineView();
+    input.focusedAnomalyIndex = tf2::native::main_internal::hudTimelineFocusIndex();
+    input.viewPtr = &tf2::native::main_internal::hudTimelineViewRef();
+    input.viewSeq = tf2::native::main_internal::hudTimelineViewSeq();
     input.review = g_timelineReview.view();
   }
   // Task 7: the speed row shows the transport's own value; the shell never keeps
@@ -538,6 +546,8 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
   input.isPovDemo = g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov;
   input.povRecorderEntity = g_recordingClassification.recorderEntityIndex;
   input.povRecorderName = g_recordingClassification.recorderName;
+  input.entityHistoryGapCount = g_entityHistoryGapCount;
+  input.entityArchiveWriteFailed = tf2::native::entityHistoryArchiveWriteFailed();
   input.povTargetLeftPvs = g_povTargetLeftPvs;
   input.povHeldTargetDead = g_povHeldTargetDead;
   input.povHeldTargetName = g_povHeldTargetName;
@@ -885,11 +895,17 @@ void d2dActivateWorkspaceAnomaly(void*, int index) {
   if (!d2dSeekTickCallback(nullptr, playbackTick)) return;
   tf2::native::main_internal::hudSetTimelineFocusIndex(index);
   if (anomaly.entity >= 0) {
-    g_spectateManualTarget = anomaly.entity;
     if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
-        && anomaly.entity != g_recordingClassification.recorderEntityIndex) {
-      g_povDesiredTargetEntity = anomaly.entity;
-      g_povHeldTargetDead = false;
+        && g_recordingClassification.recorderEntityIndex > 0
+        && anomaly.entity == g_recordingClassification.recorderEntityIndex) {
+      followQueuePush(tf2::native::FollowAction::BackToPov, -1, 0);
+    } else {
+      g_spectateManualTarget = anomaly.entity;
+      if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+          && anomaly.entity != g_recordingClassification.recorderEntityIndex) {
+        g_povDesiredTargetEntity = anomaly.entity;
+        g_povHeldTargetDead = false;
+      }
     }
   }
   tf2::native::PlaybackRequest pause;
@@ -954,8 +970,19 @@ void d2dToggleReviewCallback(void*) {
   if (!g_playback.enabled) return;
   const auto& anomalies = tf2::native::main_internal::hudTimelineAnomalies();
   if (anomalies.empty()) return;
+  std::vector<int> realIndices;
+  realIndices.reserve(anomalies.size());
+  for (std::size_t i = 0; i < anomalies.size(); ++i) {
+    if (!tf2::native::isHighlightTimelineKind(anomalies[i].kind)) {
+      realIndices.push_back(static_cast<int>(i));
+    }
+  }
+  if (realIndices.empty()) return;
   const int cur = tf2::native::main_internal::hudTimelineFocusIndex();
-  const int next = (cur >= 0 && static_cast<std::size_t>(cur + 1) < anomalies.size()) ? (cur + 1) : 0;
+  int next = realIndices.front();
+  for (std::size_t i = 0; i < realIndices.size(); ++i) {
+    if (realIndices[i] > cur) { next = realIndices[i]; break; }
+  }
   d2dActivateWorkspaceAnomaly(nullptr, next);
   traceFmt("review: step-jump index=%d items=%zu playbackTick=%d",
     next, anomalies.size(), static_cast<int>(g_playback.tick));

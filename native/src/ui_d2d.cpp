@@ -631,6 +631,13 @@ std::wstring anomalyKindLabel(int kind) {
     case 11: return L"FakeLag 假卡回溯";
     case 12: return L"Anti-Backstab 反背刺";
     case 13: return L"Spinbot 陀螺反自瞄";
+    case 14: return uiPick(L"\u591a\u6740", L"Multi-Kill", L"\uba40\ud2f0\ud0ac");
+    case 15: return uiPick(L"\u7a7a\u7206\u547d\u4e2d", L"Airshot Hit", L"\uc5d0\uc5b4\uc0f7 \uba85\uc911");
+    case 16: return uiPick(L"\u7a7a\u7206\u51fb\u6740", L"Airshot Kill", L"\uc5d0\uc5b4\uc0f7 \ucc98\uce58");
+    case 17: return uiPick(L"\u7a7a\u7206\u6454\u6b7b", L"Airshot Fall", L"\uc5d0\uc5b4\uc0f7 \ub099\uc0ac");
+    case 18: return uiPick(L"\u7a7a\u7206\u8865\u5200", L"Airshot Assist", L"\uc5d0\uc5b4\uc0f7 \ub9c8\ubb34\ub9ac");
+    case 19: return uiPick(L"Uber Drop", L"Uber Drop", L"\uc6b0\ubc84 \ub4dc\ub78d");
+    case 20: return uiPick(L"\u7a7a\u4e2d\u7206\u5934", L"Air Headshot", L"\uacf5\uc911 \ud5e4\ub4dc\uc0f7");
     default: return uiText(UiTextId::PanelClassUnknown);
   }
 }
@@ -651,6 +658,13 @@ UiPalette anomalyKindPalette(int kind) {
     case 11:
     case 12:
     case 13: return UiPalette::Bad;
+    case 14:
+    case 15:
+    case 16:
+    case 17:
+    case 18:
+    case 19:
+    case 20: return UiPalette::Accent;
     default: return UiPalette::Muted;
   }
 }
@@ -692,6 +706,7 @@ std::vector<AnomalyRowView> buildAnomalyRows(const std::vector<UiResultRow>& row
     ? static_cast<double>(kResultTickRate) : 66.0;
   for (std::size_t index = 0; index < rows.size(); ++index) {
     const UiResultRow& row = rows[index];
+    if (isHighlightTimelineKind(row.kind)) continue;
     AnomalyRowView view;
     view.sourceIndex = static_cast<int>(index);
     view.kind = row.kind;
@@ -1016,8 +1031,14 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
       layout.speedFasterButton = {layout.speedReadout.right() + kWorkspaceSpeedGap * scale,
         rowTop, kWorkspaceSpeedButtonWidth * scale, rowHeight};
     }
-    const float timeLeft = speedRight + controlGap;
     const float timeRight = (layout.broadcastButton.valid() ? broadcastLeft : broadcastRight) - controlGap;
+    const float displayLeft = speedRight + controlGap;
+    const float displayWidth = 84.0f * scale;
+    if (displayLeft + displayWidth <= timeRight) {
+      layout.timelineDisplayButton = {displayLeft, layout.playButton.y, displayWidth, layout.playButton.h};
+    }
+    const float timeLeft = (layout.timelineDisplayButton.valid()
+      ? layout.timelineDisplayButton.right() : speedRight) + controlGap;
     if (!timelineControlsFit && timeRight - timeLeft >= 92.0f * scale) {
       const float timeWidth = (timeRight - timeLeft) * 0.55f;
       layout.transportTime = {timeLeft, layout.playButton.y, timeWidth, layout.playButton.h};
@@ -1066,8 +1087,15 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
       const float anomalyTop = panelBottom - anomalyHeight;
       layout.playerPanel.h = anomalyTop - panelTop;
       layout.anomalyPanel = UiRectF{layout.playerPanel.x, anomalyTop, panelWidth, anomalyHeight};
-      layout.reviewButton = UiRectF{layout.playerPanel.x + 8.0f * scale, anomalyTop + 27.0f * scale,
-        panelWidth - 16.0f * scale, 24.0f * scale};
+      const float tabGap = 4.0f * scale;
+      const float tabTotalW = panelWidth - 16.0f * scale;
+      const float tabW = (tabTotalW - tabGap) * 0.5f;
+      layout.anomalyTabButton = UiRectF{layout.playerPanel.x + 8.0f * scale, anomalyTop + 4.0f * scale,
+        tabW, 20.0f * scale};
+      layout.highlightTabButton = UiRectF{layout.anomalyTabButton.right() + tabGap, anomalyTop + 4.0f * scale,
+        tabW, 20.0f * scale};
+      layout.reviewButton = UiRectF{layout.playerPanel.x + 8.0f * scale, anomalyTop + 28.0f * scale,
+        panelWidth - 16.0f * scale, 23.0f * scale};
       layout.anomalyList = UiRectF{layout.reviewButton.x, layout.reviewButton.bottom() + 5.0f * scale,
         layout.reviewButton.w, anomalyHeight - 62.0f * scale};
     }
@@ -1081,8 +1109,14 @@ WorkspaceLayout computeWorkspaceLayout(unsigned clientWidth, unsigned clientHeig
       const float popupX = layout.viewport.right() - pad - popupWidth;
       const float popupY = barHeight + pad;
       layout.anomalyPanel = {popupX, popupY, popupWidth, popupHeight};
-      layout.reviewButton = {popupX + pad, popupY + 27.0f * scale,
-        popupWidth - 2.0f * pad, 24.0f * scale};
+      const float tabGap = 6.0f * scale;
+      const float tabTotalW = popupWidth - 2.0f * pad;
+      const float tabW = (tabTotalW - tabGap) * 0.5f;
+      layout.anomalyTabButton = {popupX + pad, popupY + 4.0f * scale, tabW, 20.0f * scale};
+      layout.highlightTabButton = {layout.anomalyTabButton.right() + tabGap, popupY + 4.0f * scale,
+        tabW, 20.0f * scale};
+      layout.reviewButton = {popupX + pad, popupY + 28.0f * scale,
+        popupWidth - 2.0f * pad, 23.0f * scale};
       layout.anomalyList = {layout.reviewButton.x, layout.reviewButton.bottom() + 5.0f * scale,
         layout.reviewButton.w, popupHeight - 62.0f * scale};
     }
@@ -1122,19 +1156,43 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
   model.povHeldTargetDead = input.povHeldTargetDead;
   model.povHeldTargetName = input.povHeldTargetName;
   model.povBannerElapsedMs = input.povBannerElapsedMs;
+  model.entityHistoryGapCount = input.entityHistoryGapCount;
+  model.entityArchiveWriteFailed = input.entityArchiveWriteFailed;
   model.abLoopEnabled = input.abLoopEnabled;
   model.abLoopStartTick = input.abLoopStartTick;
   model.abLoopEndTick = input.abLoopEndTick;
   model.tickBookmarks = input.tickBookmarks;
   model.serverToEntryOffset = 0;
+  model.showHighlightsTab = input.showHighlightsTab;
+  const bool filterHighlightsByPlayer =
+    input.cameraMode != CameraMode::FreeLook && input.followedEntity > 0;
+  const auto& activeAnomalies = input.anomaliesPtr ? *input.anomaliesPtr : input.anomalies;
+  model.filteredAnomalyIndices.reserve(activeAnomalies.size());
+  for (std::size_t i = 0; i < activeAnomalies.size(); ++i) {
+    const bool isHl = isHighlightTimelineKind(activeAnomalies[i].kind);
+    if (isHl) {
+      if (filterHighlightsByPlayer && activeAnomalies[i].entity != input.followedEntity) {
+        continue;
+      }
+      ++model.highlightTabCount;
+    } else {
+      ++model.anomalyTabCount;
+    }
+    if (isHl == input.showHighlightsTab) model.filteredAnomalyIndices.push_back(static_cast<int>(i));
+  }
   if (layout.anomalyList.valid()) {
     const auto fit = static_cast<std::size_t>(layout.anomalyList.h
       / (kWorkspacePlayerRowHeight * layout.scale));
-    const auto count = (std::min)(fit, input.anomalies.size());
-    model.maxAnomalyScroll = static_cast<int>(input.anomalies.size() - count);
+    const auto count = (std::min)(fit, model.filteredAnomalyIndices.size());
+    model.maxAnomalyScroll = static_cast<int>(model.filteredAnomalyIndices.size() - count);
     model.firstAnomaly = std::clamp(input.anomalyScroll, 0, model.maxAnomalyScroll);
-    const auto start = input.anomalies.begin() + model.firstAnomaly;
-    model.visibleAnomalies.assign(start, start + count);
+    model.visibleAnomalies.reserve(count);
+    model.visibleAnomalyIndices.reserve(count);
+    for (std::size_t r = 0; r < count; ++r) {
+      const int srcIdx = model.filteredAnomalyIndices[static_cast<std::size_t>(model.firstAnomaly) + r];
+      model.visibleAnomalies.push_back(activeAnomalies[static_cast<std::size_t>(srcIdx)]);
+      model.visibleAnomalyIndices.push_back(srcIdx);
+    }
   }
   if (!layout.valid || !layout.strip.valid()) return;
 
@@ -1180,9 +1238,9 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
     model.overviewWindowX = overviewX(first);
     model.overviewWindowW = overviewX(last) - model.overviewWindowX;
     model.overviewPlayheadX = overviewX(playheadServer);
-    std::vector<RoundSegment> effectiveSegments = timeline.roundSegments;
-    if (effectiveSegments.empty() && !timeline.rounds.empty()) {
-      effectiveSegments.reserve(timeline.rounds.size());
+    std::vector<RoundSegment> synthesizedSegments;
+    if (timeline.roundSegments.empty() && !timeline.rounds.empty()) {
+      synthesizedSegments.reserve(timeline.rounds.size());
       for (const auto& round : timeline.rounds) {
         RoundSegment seg;
         seg.startTick = round.startServerTick;
@@ -1190,9 +1248,11 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
           ? round.winServerTick : round.endServerTick;
         seg.winnerTeam = (round.winTeam == 2 || round.winTeam == 3) ? round.winTeam : 0;
         seg.hasWin = (round.winServerTick > 0);
-        effectiveSegments.push_back(seg);
+        synthesizedSegments.push_back(seg);
       }
     }
+    const auto& effectiveSegments = !timeline.roundSegments.empty()
+      ? timeline.roundSegments : synthesizedSegments;
     for (const auto& seg : effectiveSegments) {
       const float x0 = overviewX(seg.startTick);
       const float x1 = overviewX((std::max)(seg.startTick + 1, seg.endTick));
@@ -1203,9 +1263,10 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
       model.overviewMarks.push_back({{overviewX(kill.serverTick), layout.overview.y + layout.overview.h * 0.5f,
         1.0f, layout.overview.h * 0.5f}, 0});
     }
-    for (const auto& anomaly : input.anomalies) {
+    for (const auto& anomaly : activeAnomalies) {
+      const int markKind = isHighlightTimelineKind(anomaly.kind) ? anomaly.kind : 1;
       model.overviewMarks.push_back({{overviewX(anomaly.startTick), layout.overview.y,
-        2.0f, layout.overview.h * 0.5f}, 1});
+        isHighlightTimelineKind(anomaly.kind) ? 2.5f : 2.0f, layout.overview.h * 0.5f}, markKind});
     }
   }
 
@@ -1239,9 +1300,11 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
     if (k.serverTick < first || k.serverTick > last) continue;
     windowTimeline.kills.push_back(k);
   }
+  const TimelineHudView& activeView = input.viewPtr ? *input.viewPtr : input.view;
+  model.focusedAnomalyIndex = input.focusedAnomalyIndex;
   TimelineHudStrip strip = composeTimelineStrip(windowTimeline, clientW, clientH,
-    model.playheadInView ? input.playheadPlaybackTick : -1, TimelineHudAvoidRect{}, 0.0f, input.anomalies,
-    input.focus, input.view, killUserId);
+    model.playheadInView ? input.playheadPlaybackTick : -1, TimelineHudAvoidRect{}, 0.0f, activeAnomalies,
+    input.focus, activeView, killUserId);
   if (!strip.visible) return;
   const float dx = layout.strip.x - strip.x;
   const float dy = layout.strip.y - strip.y;
@@ -1402,9 +1465,10 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
       }
       if (!kill.weapon.empty()) model.killTooltip += L"  ·  " + widenUtf8(kill.weapon);
     }
-    if (input.view.valid) {
+    model.stripTrackWidth = width;
+    if (activeView.valid) {
       for (const auto& run : strip.presenceMarks) {
-        if (input.view.entity != input.followedEntity) break;
+        if (activeView.entity != input.followedEntity) break;
         const float start = tickToX((std::max)(strip.firstServerTick, run.startTick));
         const float end = run.endTick < strip.lastServerTick
           ? tickToX(run.endTick + 1) : strip.trackX1;
@@ -1412,11 +1476,18 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
         if (spanWidth > 0.0f) model.presenceSpans.emplace_back(
           UiRectF{start, killLane.bottom() - 3.0f * layout.scale, spanWidth, 2.0f * layout.scale}, run.state == 1);
       }
-      model.turnPeaks.assign(128, -1.0f);
-      for (const auto& turn : input.view.turns) {
-        if (turn.tick < strip.firstServerTick || turn.tick > strip.lastServerTick) continue;
-        const int bin = std::clamp(static_cast<int>(127.0f * (tickToX(turn.tick) - newLeft) / width), 0, 127);
-        model.turnPeaks[bin] = (std::max)(model.turnPeaks[bin], static_cast<float>(turn.degrees));
+      if (!input.skipTurnPeaks) {
+        constexpr std::size_t kTurnBins = 256;
+        model.turnPeaks.assign(kTurnBins, -1.0f);
+        if (width > 0.5f) {
+          for (const auto& turn : activeView.turns) {
+            if (turn.tick < strip.firstServerTick || turn.tick > strip.lastServerTick) continue;
+            const int bin = std::clamp(static_cast<int>(static_cast<float>(kTurnBins - 1)
+              * (tickToX(turn.tick) - newLeft) / width), 0, static_cast<int>(kTurnBins - 1));
+            model.turnPeaks[static_cast<std::size_t>(bin)] = (std::max)(
+              model.turnPeaks[static_cast<std::size_t>(bin)], static_cast<float>(turn.degrees));
+          }
+        }
       }
     }
   }
@@ -1595,6 +1666,16 @@ D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
       return hit;
     }
   }
+  if (layout.anomalyTabButton.valid() && layout.anomalyTabButton.contains(x, y)) {
+    hit.kind = D2dWorkspaceHitKind::AnomalyTab;
+    hit.index = 0;
+    return hit;
+  }
+  if (layout.highlightTabButton.valid() && layout.highlightTabButton.contains(x, y)) {
+    hit.kind = D2dWorkspaceHitKind::AnomalyTab;
+    hit.index = 1;
+    return hit;
+  }
   if (layout.reviewButton.contains(x, y) && !model.visibleAnomalies.empty()) {
     hit.kind = D2dWorkspaceHitKind::ReviewStart;
     return hit;
@@ -1602,9 +1683,9 @@ D2dWorkspaceHit hitTestWorkspace(const WorkspaceLayout& layout,
   if (layout.anomalyList.contains(x, y)) {
     const auto row = static_cast<std::size_t>((y - layout.anomalyList.y)
       / (kWorkspacePlayerRowHeight * layout.scale));
-    if (row < model.visibleAnomalies.size()) {
+    if (row < model.visibleAnomalies.size() && row < model.visibleAnomalyIndices.size()) {
       hit.kind = D2dWorkspaceHitKind::AnomalyRow;
-      hit.index = model.firstAnomaly + static_cast<int>(row);
+      hit.index = model.visibleAnomalyIndices[row];
       return hit;
     }
   }
@@ -1725,6 +1806,24 @@ struct D2dShellRuntime::Impl {
   int timelineEdit = 0;
   bool timelineEditInvalid = false;
   std::wstring timelineEditValue;
+  bool timelineDisplayMenuOpen = false;
+  bool timelineShowKills = true;
+  bool timelineShowUbers = true;
+  bool timelineShowHighlights = true;
+  bool timelineShowAnomalies = true;
+
+  UiRectF timelineDisplayMenuRect(const WorkspaceLayout& layout) const {
+    if (!layout.timelineDisplayButton.valid()) return {};
+    const float sc = layout.scale;
+    const float menuW = 158.0f * sc;
+    const float rowH = 23.0f * sc;
+    const float pad = 4.0f * sc;
+    const float menuH = 4.0f * rowH + 2.0f * pad;
+    const float maxX = (std::max)(layout.transport.x, layout.transport.right() - menuW);
+    const float menuX = std::clamp(layout.timelineDisplayButton.x, layout.transport.x, maxX);
+    const float menuY = layout.timelineDisplayButton.bottom() + 2.0f * sc;
+    return {menuX, menuY, menuW, menuH};
+  }
   float smoothStartupProgress = 0.0f;
   ULONGLONG smoothStartupProgressMs = 0;
   float smoothPlayheadX = -1.0f;
@@ -1735,6 +1834,13 @@ struct D2dShellRuntime::Impl {
       callbacks.setTimelineState(callbacks.user, timelineFollow, timelineLength);
   }
   POINT workspaceTimelinePointer{-1, -1};
+  POINT workspacePanelPointer{-1, -1};
+  int workspacePanelHoverKey = -1;
+  std::vector<float> cachedTurnPeaks;
+  std::uint64_t cachedTurnPeaksViewSeq = 0;
+  std::int32_t cachedTurnPeaksFirstTick = 0;
+  std::int32_t cachedTurnPeaksLastTick = 0;
+  float cachedTurnPeaksWidth = -1.0f;
   int pressWorkspaceRow = -1;
   bool pressWorkspaceButton = false;
   bool pressWorkspaceReturn = false;
@@ -1753,7 +1859,11 @@ struct D2dShellRuntime::Impl {
   bool pressWorkspaceReviewStart = false;
   bool pressWorkspacePovReturn = false;
   int pressWorkspaceAnomaly = -1;
+  int pressWorkspaceAnomalyTab = -1;
   int workspaceAnomalyScroll = 0;
+  bool workspaceHighlightsTab = false;
+  bool workspaceCacheHighlightsTab = false;
+  int workspaceHighlightStepCursor = -1;
   HWND matchStatsWindow = nullptr;
   ComPtr<ID2D1HwndRenderTarget> statsTarget;
   ComPtr<ID2D1SolidColorBrush> statsBrushes[static_cast<int>(UiPalette::Count)];
@@ -3548,6 +3658,7 @@ struct D2dShellRuntime::Impl {
         fillRgb({layout.viewport.x, layout.viewport.y + edge, edge, (std::max)(0.0f, layout.viewport.h - 2.0f * edge)}, vig);
         fillRgb({layout.viewport.right() - edge, layout.viewport.y + edge, edge, (std::max)(0.0f, layout.viewport.h - 2.0f * edge)}, vig);
       }
+      float nextBannerTopY = layout.viewport.y + 10.0f * layout.scale;
       UiRectF povPill, povBtn;
       bool showPovBtn = false;
       if (computePovBannerRects(layout, model, povPill, povBtn, showPovBtn)) {
@@ -3557,6 +3668,7 @@ struct D2dShellRuntime::Impl {
           fadeAlpha = std::clamp(1.0f - static_cast<float>(model.povBannerElapsedMs - 6000) / 1000.0f, 0.0f, 1.0f);
         }
         if (fadeAlpha > 0.02f) {
+          nextBannerTopY = povPill.bottom() + 6.0f * layout.scale;
           const float pillBg[4]{20.0f / 255.0f, 22.0f / 255.0f, 28.0f / 255.0f, 0.86f * fadeAlpha};
           const float pillBorder[4]{1.0f, 1.0f, 1.0f, 0.14f * fadeAlpha};
           const float dotColor[4]{0.96f, 0.62f, 0.04f, fadeAlpha};
@@ -3595,6 +3707,41 @@ struct D2dShellRuntime::Impl {
           }
         }
       }
+      if (model.entityArchiveWriteFailed || model.entityHistoryGapCount > 0) {
+        const bool isWriteErr = model.entityArchiveWriteFailed;
+        const float maxW = (std::max)(260.0f * layout.scale, layout.viewport.w - 32.0f * layout.scale);
+        const float pillW = (std::min)(maxW, (isWriteErr ? 560.0f : 520.0f) * layout.scale);
+        const float pillH = 26.0f * layout.scale;
+        const UiRectF warnPill{
+          layout.viewport.x + (layout.viewport.w - pillW) * 0.5f,
+          nextBannerTopY,
+          pillW,
+          pillH,
+        };
+        const float bg[4]{isWriteErr ? 0.24f : 0.20f, isWriteErr ? 0.08f : 0.14f, 0.06f, 0.90f};
+        const float border[4]{isWriteErr ? 0.96f : 0.96f, isWriteErr ? 0.30f : 0.62f, isWriteErr ? 0.26f : 0.10f, 0.85f};
+        const float txt[4]{0.99f, 0.92f, 0.82f, 1.0f};
+        fillRgb(warnPill, bg);
+        strokeRgb(warnPill, border, 1.0f);
+        std::wstring warnText;
+        if (isWriteErr) {
+          warnText = uiPick(
+            L"\u5b9e\u4f53\u5f52\u6863\u5199\u76d8\u5931\u8d25\uff08\u78c1\u76d8\u5df2\u6ee1\u6216 I/O \u9519\u8bef\uff09\u00b7 \u90e8\u5206\u5386\u53f2\u5e27\u53ef\u80fd\u7f3a\u5931",
+            L"Entity archive write failed (disk full or I/O error) \u00b7 some history may be missing",
+            L"엔티티 아카이브 저장 실패 (디스크 부족 또는 I/O 오류) \u00b7 일부 이력이 누락될 수 있습니다");
+        } else {
+          const std::wstring countStr = std::to_wstring(model.entityHistoryGapCount);
+          warnText = std::wstring(uiPick(
+            L"\u68c0\u6d4b\u5230 ", L"Detected ", L"엔티티 이력 공백 ")) + countStr
+            + uiPick(
+              L" \u5904\u5b9e\u4f53\u5386\u53f2\u65ad\u5c42\uff08\u5f55\u50cf\u5305\u4e0d\u5b8c\u6574\uff09\u00b7 \u65ad\u5c42\u5904\u5b9e\u4f53\u72b6\u6001\u5df2\u91cd\u5efa",
+              L" entity history gap(s) (incomplete packet) \u00b7 state rebuilt at recovery point",
+              L"건 감지 (불완전 패킷) \u00b7 복구 시점에서 상태가 재구성되었습니다");
+        }
+        const UiRectF warnTextRect{warnPill.x + 10.0f * layout.scale, warnPill.y,
+          (std::max)(20.0f, warnPill.w - 20.0f * layout.scale), warnPill.h};
+        textRgb(FontSlot::Small, warnText, warnTextRect, txt, DWRITE_TEXT_ALIGNMENT_CENTER);
+      }
     }
     drawReturnButton(layout);
     if (layout.launcherButton.valid()) {
@@ -3612,32 +3759,112 @@ struct D2dShellRuntime::Impl {
     }
     if (layout.anomalyPanel.valid()) {
       const float scale = layout.scale;
+      const float ptrX = static_cast<float>(workspacePanelPointer.x);
+      const float ptrY = static_cast<float>(workspacePanelPointer.y);
+      const bool hasPanelPtr = workspacePanelPointer.x >= 0 && workspacePanelPointer.y >= 0;
       fill(layout.anomalyPanel, UiPalette::Panel);
       stroke(layout.anomalyPanel, UiPalette::Line, 1.0f, false);
-      const UiRectF heading{layout.anomalyList.x, layout.anomalyPanel.y + 4.0f * scale,
-        layout.anomalyList.w, 20.0f * scale};
-      text(FontSlot::Label, resultsOpen ? uiText(UiTextId::AnalysisResults) : uiText(UiTextId::Anomalies), heading,
-        UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
-      if (resultsOpen && model.visibleAnomalies.empty()) {
-        const wchar_t* status = snapshot.motionAnalysis.valid ? uiText(UiTextId::NoAnomalies)
-          : (snapshot.skipMotionAnalysis ? uiText(UiTextId::AnalysisSkipped) : uiText(UiTextId::NoAnalysisResults));
+      const auto drawTab = [&](const UiRectF& rect, const std::wstring& tabLabel, bool active) {
+        if (!rect.valid()) return;
+        const bool hovered = hasPanelPtr && rect.contains(ptrX, ptrY);
+        fill(rect, (active || hovered) ? UiPalette::Highlight : UiPalette::Panel);
+        stroke(rect, active ? UiPalette::Accent : (hovered ? UiPalette::Text : UiPalette::Line), 1.0f, false);
+        if (active) {
+          fill({rect.x + 1.0f * scale, rect.bottom() - 2.0f * scale,
+            (std::max)(0.0f, rect.w - 2.0f * scale), 2.0f * scale}, UiPalette::Accent);
+        }
+        text(FontSlot::Small, tabLabel, rect, (active || hovered) ? UiPalette::Text : UiPalette::Muted,
+          DWRITE_TEXT_ALIGNMENT_CENTER);
+      };
+      const std::wstring anomTabLabel = std::wstring(uiPick(L"\u5f02\u5e38\u5217\u8868", L"Anomalies", L"\uc774\uc0c1"))
+        + L" (" + std::to_wstring(model.anomalyTabCount) + L")";
+      const std::wstring hlTabLabel = std::wstring(uiPick(L"\u7cbe\u5f69\u65f6\u523b", L"Highlights", L"\ud558\uc774\ub77c\uc774\ud2b8"))
+        + L" (" + std::to_wstring(model.highlightTabCount) + L")";
+      drawTab(layout.anomalyTabButton, anomTabLabel, !model.showHighlightsTab);
+      drawTab(layout.highlightTabButton, hlTabLabel, model.showHighlightsTab);
+      if (model.visibleAnomalies.empty()) {
+        const bool playerScopedHl = model.showHighlightsTab
+          && model.cameraMode != CameraMode::FreeLook && model.followedEntity > 0;
+        const wchar_t* status = model.showHighlightsTab
+          ? (playerScopedHl
+              ? uiPick(L"\u8be5\u73a9\u5bb6\u6682\u65e0\u7cbe\u5f69\u65f6\u523b",
+                       L"No highlights for player",
+                       L"\uc774 \ud50c\ub808\uc774\uc5b4 \ud558\uc774\ub77c\uc774\ud2b8 \uc5c6\uc74c")
+              : uiPick(L"\u6682\u65e0\u7cbe\u5f69\u65f6\u523b",
+                       L"No highlights",
+                       L"\ud558\uc774\ub77c\uc774\ud2b8 \uc5c6\uc74c"))
+          : (snapshot.motionAnalysis.valid ? uiText(UiTextId::NoAnomalies)
+            : (snapshot.skipMotionAnalysis ? uiText(UiTextId::AnalysisSkipped) : uiText(UiTextId::NoAnalysisResults)));
         const UiRectF statusRow{layout.anomalyList.x, layout.anomalyList.y,
           layout.anomalyList.w, kWorkspacePlayerRowHeight * scale};
         text(FontSlot::Small, status, statusRow, UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
       }
       if (!model.visibleAnomalies.empty()) {
-        fill(layout.reviewButton, UiPalette::Highlight);
-        text(FontSlot::Small, model.review.active ? uiText(UiTextId::EndReview) : uiText(UiTextId::ReviewAnomalies),
-          layout.reviewButton, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+        const bool hoverRev = hasPanelPtr && layout.reviewButton.contains(ptrX, ptrY);
+        fill(layout.reviewButton, hoverRev ? UiPalette::Accent : UiPalette::Highlight);
+        stroke(layout.reviewButton, hoverRev ? UiPalette::Accent : UiPalette::Line, 1.0f, false);
+        const wchar_t* btnLabel = model.showHighlightsTab
+          ? uiPick(L"\u9010\u6761\u56de\u770b", L"Step Highlights", L"\uc21c\ucc28 \ubcf4\uae30")
+          : (model.review.active ? uiText(UiTextId::EndReview) : uiText(UiTextId::ReviewAnomalies));
+        text(FontSlot::Small, btnLabel, layout.reviewButton,
+          hoverRev ? UiPalette::Background : UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
       }
       const float rowHeight = kWorkspacePlayerRowHeight * scale;
       for (std::size_t index = 0; index < model.visibleAnomalies.size(); ++index) {
         const auto& anomaly = model.visibleAnomalies[index];
         const UiRectF row{layout.anomalyList.x, layout.anomalyList.y + index * rowHeight,
           layout.anomalyList.w, rowHeight};
-        text(FontSlot::Small, anomalyKindLabel(anomaly.kind) + L" · tick "
-            + std::to_wstring(anomaly.startTick - model.serverToEntryOffset),
-          row, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+        const bool hoveredRow = hasPanelPtr && row.contains(ptrX, ptrY);
+        const bool focusedRow = model.focusedAnomalyIndex >= 0
+          && index < model.visibleAnomalyIndices.size()
+          && model.visibleAnomalyIndices[index] == model.focusedAnomalyIndex;
+        if (focusedRow) {
+          const float focusBg[4] = {0.22f, 0.45f, 0.72f, 0.24f};
+          fillRgb(row, focusBg);
+        } else if (hoveredRow) {
+          fill(row, UiPalette::Highlight);
+        }
+        std::wstring label = anomalyKindLabel(anomaly.kind);
+        if (anomaly.kind == 14 && anomaly.associatedKills >= 3) {
+          label = std::to_wstring(anomaly.associatedKills)
+            + uiPick(L"\u6740\u591a\u6740", L"K Multi", L"\ud0ac \uba40\ud2f0");
+        }
+        const bool showHlPlayerName = isHighlightTimelineKind(anomaly.kind)
+          && (model.cameraMode == CameraMode::FreeLook || model.followedEntity <= 0)
+          && anomaly.entity > 0;
+        if (showHlPlayerName) {
+          std::wstring pName;
+          for (const auto& p : model.players) {
+            if (p.entity == anomaly.entity && !p.name.empty()) {
+              pName = widenUtf8(p.name);
+              break;
+            }
+          }
+          if (pName.empty()) {
+            pName = L"#" + std::to_wstring(anomaly.entity);
+          } else if (pName.size() > 14u) {
+            pName = pName.substr(0, 13u) + L"\u2026";
+          }
+          label = pName + L" · " + label + L" · #"
+            + std::to_wstring(anomaly.startTick - model.serverToEntryOffset);
+        } else {
+          label += L" · tick " + std::to_wstring(anomaly.startTick - model.serverToEntryOffset);
+        }
+        float hlCol[4]{};
+        if (highlightTimelineColour(anomaly.kind, hlCol)) {
+          fillRgb({row.x, row.y + 4.0f * scale, 3.0f * scale, row.h - 8.0f * scale}, hlCol);
+          textRgb(FontSlot::Small, label,
+            {row.x + 7.0f * scale, row.y, (std::max)(0.0f, row.w - 7.0f * scale), row.h},
+            hlCol, DWRITE_TEXT_ALIGNMENT_LEADING);
+        } else {
+          if (focusedRow) {
+            fill({row.x, row.y + 4.0f * scale, 3.0f * scale, row.h - 8.0f * scale}, UiPalette::Accent);
+          }
+          const float padL = focusedRow ? 7.0f * scale : 2.0f * scale;
+          text(FontSlot::Small, label,
+            {row.x + padL, row.y, (std::max)(0.0f, row.w - padL), row.h},
+            UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+        }
       }
     }
     if (layout.transport.valid()) {
@@ -3674,9 +3901,18 @@ struct D2dShellRuntime::Impl {
         constexpr float blu[] = {0.18f, 0.31f, 0.49f, 1.0f};
         fill(layout.overview, UiPalette::Panel);
         for (const auto& [mark, kind] : model.overviewMarks) {
+          float hlCol[4]{};
           if (kind == 2) fillRgb(mark, red);
           else if (kind == 3) fillRgb(mark, blu);
-          else fill(mark, kind == 1 ? UiPalette::Bad : kind == 0 ? UiPalette::Highlight : UiPalette::Line);
+          else if (highlightTimelineColour(kind, hlCol)) {
+            if (timelineShowHighlights) fillRgb(mark, hlCol);
+          } else if (kind == 1) {
+            if (timelineShowAnomalies) fill(mark, UiPalette::Bad);
+          } else if (kind == 0) {
+            if (timelineShowKills) fill(mark, UiPalette::Highlight);
+          } else {
+            fill(mark, UiPalette::Line);
+          }
         }
         stroke({model.overviewWindowX, layout.overview.y, model.overviewWindowW,
           layout.overview.h}, UiPalette::Text, 1, false);
@@ -3731,6 +3967,18 @@ struct D2dShellRuntime::Impl {
         stroke(button, UiPalette::Line, 1.0f, false);
         text(FontSlot::Small, formatPlaybackSpeed(kWorkspaceSpeedPresets[index]), button,
           current ? UiPalette::Background : UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_CENTER);
+      }
+      if (layout.timelineDisplayButton.valid()) {
+        const bool anyHidden = !timelineShowKills || !timelineShowUbers
+          || !timelineShowHighlights || !timelineShowAnomalies;
+        fill(layout.timelineDisplayButton,
+          timelineDisplayMenuOpen ? UiPalette::Accent
+            : (anyHidden ? UiPalette::Highlight : UiPalette::Panel));
+        stroke(layout.timelineDisplayButton, UiPalette::Line, 1.0f, false);
+        text(FontSlot::Small, uiPick(L"时间轴显示", L"Timeline", L"타임라인"),
+          layout.timelineDisplayButton,
+          timelineDisplayMenuOpen ? UiPalette::Background : UiPalette::Text,
+          DWRITE_TEXT_ALIGNMENT_CENTER);
       }
       if (layout.volumeSlider.valid()) {
         const auto& slider = layout.volumeSlider;
@@ -3821,15 +4069,17 @@ struct D2dShellRuntime::Impl {
       }
       const float killMidline = layout.strip.y + 1.5f * pitch - 1.5f * scale;
       line(strip.trackX0, killMidline, strip.trackX1, killMidline, UiPalette::Muted, scale);
-      for (const auto& mark : model.killTicks) {
-        const float height = (pitch - 5.0f * scale) * (mark.focusedKill ? 0.5f : 0.36f);
-        const float y = mark.above ? killMidline - height
-          : mark.below ? killMidline : killMidline - scale;
-        fill({mark.x, y, 1.5f * scale, mark.above || mark.below ? height : 2.0f * scale},
-          mark.team == 2 ? UiPalette::Red : mark.team == 3 ? UiPalette::Blu : UiPalette::Muted);
+      if (timelineShowKills) {
+        for (const auto& mark : model.killTicks) {
+          const float height = (pitch - 5.0f * scale) * (mark.focusedKill ? 0.5f : 0.36f);
+          const float y = mark.above ? killMidline - height
+            : mark.below ? killMidline : killMidline - scale;
+          fill({mark.x, y, 1.5f * scale, mark.above || mark.below ? height : 2.0f * scale},
+            mark.team == 2 ? UiPalette::Red : mark.team == 3 ? UiPalette::Blu : UiPalette::Muted);
+        }
       }
       // Gold Uber deployment / red-capped Uber drop markers on timeline kill track.
-      if (callbacks.matchStats && model.viewTo > model.viewFrom) {
+      if (timelineShowUbers && callbacks.matchStats && model.viewTo > model.viewFrom) {
         if (const auto* ms = callbacks.matchStats(callbacks.user); ms && ms->valid && !ms->uberEvents.empty()) {
           const float spanTicks = static_cast<float>(model.viewTo - model.viewFrom);
           const float uberGold[4] = {1.0f, 0.84f, 0.18f, 0.96f};
@@ -3905,19 +4155,46 @@ struct D2dShellRuntime::Impl {
         else fill(span, UiPalette::Line);
       }
       for (const auto& mark : strip.marks) {
-        fill({mark.x, layout.strip.y + 2.0f * pitch + 3.0f * scale, 2.0f * scale,
-          pitch - 7.0f * scale}, mark.hint ? UiPalette::Accent : UiPalette::Bad);
+        float hlCol[4]{};
+        if (highlightTimelineColour(mark.kind, hlCol)) {
+          if (timelineShowHighlights) {
+            fillRgb({mark.x, layout.strip.y + 2.0f * pitch + 2.0f * scale, 3.0f * scale,
+              pitch - 5.0f * scale}, hlCol);
+          }
+        } else if (timelineShowAnomalies) {
+          fill({mark.x, layout.strip.y + 2.0f * pitch + 3.0f * scale, 2.0f * scale,
+            pitch - 7.0f * scale}, mark.hint ? UiPalette::Accent : UiPalette::Bad);
+        }
       }
       const float curveBase = layout.strip.y + 4.0f * pitch - 3.0f * scale;
       const auto curveY = [&](float degrees) {
         const float norm = std::clamp(degrees / 90.0f, 0.0f, 1.0f);
         return curveBase - std::sqrt(norm) * (pitch - 5.0f * scale);
       };
-      for (std::size_t i = 1; i < model.turnPeaks.size(); ++i) {
-        if (model.turnPeaks[i - 1] < 0.0f || model.turnPeaks[i] < 0.0f) continue;
+      if (model.turnPeaks.size() >= 2) {
+        const float refY = curveY(45.0f);
+        const float refCol[4] = {0.55f, 0.62f, 0.72f, 0.16f};
+        fillRgb({strip.trackX0, refY, w, (std::max)(1.0f, 0.8f * scale)}, refCol);
         const float step = w / static_cast<float>(model.turnPeaks.size() - 1);
-        line(strip.trackX0 + (i - 1) * step, curveY(model.turnPeaks[i - 1]),
-          strip.trackX0 + i * step, curveY(model.turnPeaks[i]), UiPalette::Accent, scale);
+        const float areaCol[4] = {0.32f, 0.68f, 0.96f, 0.17f};
+        const float barW = (std::max)(1.0f, step + 0.35f);
+        std::size_t prevValid = model.turnPeaks.size();
+        for (std::size_t i = 0; i < model.turnPeaks.size(); ++i) {
+          if (model.turnPeaks[i] < 0.0f) continue;
+          const float xi = strip.trackX0 + static_cast<float>(i) * step;
+          const float yi = curveY(model.turnPeaks[i]);
+          const float h = curveBase - yi;
+          if (h > 0.5f) {
+            fillRgb({xi - barW * 0.5f, yi, barW, h}, areaCol);
+          }
+          if (prevValid < i && (i - prevValid) <= 3u) {
+            line(strip.trackX0 + static_cast<float>(prevValid) * step,
+              curveY(model.turnPeaks[prevValid]), xi, yi, UiPalette::Accent, 1.45f * scale);
+          } else {
+            line(xi, curveBase, xi, yi, UiPalette::Accent, 1.30f * scale);
+          }
+          prevValid = i;
+        }
       }
       if (strip.playheadServerTick >= 0) {
         const ULONGLONG nowMs = GetTickCount64();
@@ -3975,8 +4252,8 @@ struct D2dShellRuntime::Impl {
     }
     if (model.review.active) drawHudShapes(model.review.primitives, layout.scale);
     const std::wstring& activeTooltip = !uberTooltip.empty() ? uberTooltip
-      : (!model.killTooltip.empty() ? model.killTooltip : model.roundTooltip);
-    if (!activeTooltip.empty()) {
+      : ((timelineShowKills && !model.killTooltip.empty()) ? model.killTooltip : model.roundTooltip);
+    if (!activeTooltip.empty() && !timelineDisplayMenuOpen) {
       const float scale = layout.scale;
       const float width = (std::min)(layout.strip.w, 450.0f * scale);
       const float left = std::clamp(static_cast<float>(workspaceTimelinePointer.x) - 12.0f * scale,
@@ -3986,6 +4263,32 @@ struct D2dShellRuntime::Impl {
       text(FontSlot::Small, activeTooltip,
         {tooltip.x + 8.0f * scale, tooltip.y, tooltip.w - 16.0f * scale, tooltip.h},
         UiPalette::Text, DWRITE_TEXT_ALIGNMENT_LEADING);
+    }
+    if (timelineDisplayMenuOpen && layout.timelineDisplayButton.valid()) {
+      const float sc = layout.scale;
+      const UiRectF menu = timelineDisplayMenuRect(layout);
+      fill(menu, UiPalette::Panel);
+      stroke(menu, UiPalette::Accent, 1.0f, false);
+      struct DisplayToggleItem { bool on; const wchar_t* label; };
+      const DisplayToggleItem items[4] = {
+        {timelineShowKills, uiPick(L"击杀/死亡信息", L"Kills / Deaths", L"킬/데스 정보")},
+        {timelineShowUbers, uiPick(L"Uber 开启信息", L"Uber Charges", L"우버 사용 정보")},
+        {timelineShowHighlights, uiPick(L"精彩时刻信息", L"Highlights", L"하이라이트 정보")},
+        {timelineShowAnomalies, uiPick(L"异常帧信息", L"Anomalies", L"이상 프레임 정보")},
+      };
+      const float pad = 4.0f * sc;
+      const float rowH = 23.0f * sc;
+      for (int i = 0; i < 4; ++i) {
+        const UiRectF row{menu.x + pad, menu.y + pad + i * rowH, menu.w - 2.0f * pad, rowH - 1.0f * sc};
+        const bool hovered = row.contains(
+          static_cast<float>(workspaceTimelinePointer.x),
+          static_cast<float>(workspaceTimelinePointer.y));
+        if (hovered) fill(row, UiPalette::Highlight);
+        const std::wstring prefix = items[i].on ? L"☑  " : L"☐  ";
+        text(FontSlot::Small, prefix + items[i].label,
+          {row.x + 6.0f * sc, row.y, row.w - 10.0f * sc, row.h},
+          items[i].on ? UiPalette::Text : UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+      }
     }
   }
 
@@ -4328,6 +4631,7 @@ struct D2dShellRuntime::Impl {
         && workspaceCacheWidth == width && workspaceCacheHeight == height
         && workspaceCacheTheme == uiTheme()
         && workspaceCacheResultsOpen == resultsOpen
+        && workspaceCacheHighlightsTab == workspaceHighlightsTab
         && workspaceCacheSkipMotion == snapshot.skipMotionAnalysis
         && workspaceCacheLanguage == uiLanguage()
         && workspaceCacheCheatsheet == showHotkeyCheatsheet
@@ -4366,10 +4670,30 @@ struct D2dShellRuntime::Impl {
       D2dWorkspaceInput input;
       if (callbacks.workspaceData) callbacks.workspaceData(callbacks.user, input);
       input.anomalyScroll = workspaceAnomalyScroll;
+      input.showHighlightsTab = workspaceHighlightsTab;
       input.timelinePointerX = static_cast<float>(workspaceTimelinePointer.x);
       input.timelinePointerY = static_cast<float>(workspaceTimelinePointer.y);
       input.durationSeconds = snapshot.durationSeconds;
+      const float expectedTrackW = (std::max)(0.0f, workspace.strip.w - 62.0f * scale);
+      const bool canReuseTurnPeaks = input.viewSeq != 0
+        && input.viewSeq == cachedTurnPeaksViewSeq
+        && !cachedTurnPeaks.empty()
+        && timelineLength == 0
+        && input.timeline != nullptr
+        && cachedTurnPeaksFirstTick == input.timeline->firstServerTick
+        && cachedTurnPeaksLastTick == input.timeline->lastServerTick
+        && std::fabs(cachedTurnPeaksWidth - expectedTrackW) < 1.0f;
+      input.skipTurnPeaks = canReuseTurnPeaks;
       composeWorkspace(input, workspace, model, timelineFrom, timelineLength, timelineFollow);
+      if (canReuseTurnPeaks) {
+        model.turnPeaks = cachedTurnPeaks;
+      } else if (input.viewSeq != 0 && !model.turnPeaks.empty()) {
+        cachedTurnPeaks = model.turnPeaks;
+        cachedTurnPeaksViewSeq = input.viewSeq;
+        cachedTurnPeaksFirstTick = model.strip.firstServerTick;
+        cachedTurnPeaksLastTick = model.strip.lastServerTick;
+        cachedTurnPeaksWidth = model.stripTrackWidth;
+      }
       if (!timelineFollow && input.playing && !pressWorkspaceStrip && model.playheadInView) {
         timelineFrom = model.viewFrom;
       }
@@ -4466,6 +4790,7 @@ struct D2dShellRuntime::Impl {
       workspaceCacheValid = true;
       workspaceCacheDirty = false;
       workspaceCacheResultsOpen = resultsOpen;
+      workspaceCacheHighlightsTab = workspaceHighlightsTab;
       workspaceCacheSkipMotion = snapshot.skipMotionAnalysis;
       workspaceCacheLanguage = uiLanguage();
       workspaceCacheCheatsheet = showHotkeyCheatsheet;
@@ -4582,6 +4907,7 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
       && impl_->workspaceCacheWidth == width && impl_->workspaceCacheHeight == height
       && impl_->workspaceCacheTheme == uiTheme()
       && impl_->workspaceCacheResultsOpen == impl_->resultsOpen
+      && impl_->workspaceCacheHighlightsTab == impl_->workspaceHighlightsTab
       && impl_->workspaceCacheLanguage == uiLanguage()
       && impl_->workspaceCacheCheatsheet == impl_->showHotkeyCheatsheet
       && std::fabs(impl_->workspaceCachePanelWidth - impl_->playerPanelWidthDip) < 0.5f
@@ -4810,6 +5136,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         || (message == WM_MOUSEMOVE && !workspaceLayout.strip.contains(matchX, matchY))) {
       if (impl_->workspaceTimelinePointer.x >= 0) {
         impl_->workspaceTimelinePointer = {-1, -1};
+        impl_->workspaceCacheDirty = true;
         InvalidateRect(window, nullptr, FALSE);
       }
     } else if (message == WM_MOUSEMOVE && !impl_->splitterDragging) {
@@ -4818,7 +5145,38 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         TrackMouseEvent(&tracking);
       }
       impl_->workspaceTimelinePointer = {static_cast<LONG>(matchX), static_cast<LONG>(matchY)};
+      impl_->workspaceCacheDirty = true;
       InvalidateRect(window, nullptr, FALSE);
+    }
+    if (message == WM_MOUSELEAVE
+        || (message == WM_MOUSEMOVE && !workspaceLayout.anomalyPanel.contains(matchX, matchY))) {
+      if (impl_->workspacePanelPointer.x >= 0 || impl_->workspacePanelHoverKey != -1) {
+        impl_->workspacePanelPointer = {-1, -1};
+        impl_->workspacePanelHoverKey = -1;
+        impl_->workspaceCacheDirty = true;
+        InvalidateRect(window, nullptr, FALSE);
+      }
+    } else if (message == WM_MOUSEMOVE && !impl_->splitterDragging
+        && workspaceLayout.anomalyPanel.contains(matchX, matchY)) {
+      if (impl_->workspacePanelPointer.x < 0) {
+        TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window, 0};
+        TrackMouseEvent(&tracking);
+      }
+      impl_->workspacePanelPointer = {static_cast<LONG>(matchX), static_cast<LONG>(matchY)};
+      int hoverKey = 0;
+      if (workspaceLayout.anomalyTabButton.contains(matchX, matchY)) hoverKey = 1;
+      else if (workspaceLayout.highlightTabButton.contains(matchX, matchY)) hoverKey = 2;
+      else if (workspaceLayout.reviewButton.contains(matchX, matchY)) hoverKey = 3;
+      else if (workspaceLayout.anomalyList.contains(matchX, matchY)) {
+        const float rh = kWorkspacePlayerRowHeight * workspaceLayout.scale;
+        const int rowIdx = rh > 1.0f ? static_cast<int>((matchY - workspaceLayout.anomalyList.y) / rh) : -1;
+        hoverKey = 100 + (std::max)(0, rowIdx);
+      }
+      if (hoverKey != impl_->workspacePanelHoverKey) {
+        impl_->workspacePanelHoverKey = hoverKey;
+        impl_->workspaceCacheDirty = true;
+        InvalidateRect(window, nullptr, FALSE);
+      }
     }
     // Task A: the player-column splitter. The anchor is the screen-space cursor,
     // so the width tracks the mouse no matter where the client sits on screen.
@@ -4969,6 +5327,36 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       if (message == WM_LBUTTONUP) impl_->toggleMatchStats(window);
       return true;
     }
+    if (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP) {
+      if (workspaceLayout.timelineDisplayButton.valid()
+          && workspaceLayout.timelineDisplayButton.contains(matchX, matchY)) {
+        if (message == WM_LBUTTONDOWN) {
+          impl_->timelineDisplayMenuOpen = !impl_->timelineDisplayMenuOpen;
+          InvalidateRect(window, nullptr, FALSE);
+        }
+        return true;
+      }
+      if (impl_->timelineDisplayMenuOpen && workspaceLayout.timelineDisplayButton.valid()) {
+        const UiRectF menu = impl_->timelineDisplayMenuRect(workspaceLayout);
+        if (menu.contains(matchX, matchY)) {
+          if (message == WM_LBUTTONDOWN) {
+            const float sc = workspaceLayout.scale;
+            const int rowIdx = static_cast<int>((matchY - (menu.y + 4.0f * sc)) / (23.0f * sc));
+            if (rowIdx == 0) impl_->timelineShowKills = !impl_->timelineShowKills;
+            else if (rowIdx == 1) impl_->timelineShowUbers = !impl_->timelineShowUbers;
+            else if (rowIdx == 2) impl_->timelineShowHighlights = !impl_->timelineShowHighlights;
+            else if (rowIdx == 3) impl_->timelineShowAnomalies = !impl_->timelineShowAnomalies;
+            InvalidateRect(window, nullptr, FALSE);
+          }
+          return true;
+        }
+        if (message == WM_LBUTTONDOWN) {
+          impl_->timelineDisplayMenuOpen = false;
+          InvalidateRect(window, nullptr, FALSE);
+          return true;
+        }
+      }
+    }
     if (message == WM_LBUTTONDOWN) {
       if (workspaceLayout.volumeSlider.contains(matchX, matchY)) {
         impl_->pressWorkspaceVolumeSlider = true;
@@ -5088,6 +5476,8 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       if (impl_->pressWorkspaceSpeed >= 0) return true;
       impl_->pressWorkspaceCamera = hit.kind == D2dWorkspaceHitKind::CameraButton ? hit.index : -1;
       if (impl_->pressWorkspaceCamera >= 0) return true;
+      impl_->pressWorkspaceAnomalyTab = hit.kind == D2dWorkspaceHitKind::AnomalyTab ? hit.index : -1;
+      if (impl_->pressWorkspaceAnomalyTab >= 0) return true;
       impl_->pressWorkspaceReviewStart = hit.kind == D2dWorkspaceHitKind::ReviewStart;
       if (impl_->pressWorkspaceReviewStart) return true;
       impl_->pressWorkspaceAnomaly = hit.kind == D2dWorkspaceHitKind::AnomalyRow ? hit.index : -1;
@@ -5175,10 +5565,12 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     const bool pressedReviewStart = impl_->pressWorkspaceReviewStart;
     const bool pressedPovReturn = impl_->pressWorkspacePovReturn;
     const int pressedAnomaly = impl_->pressWorkspaceAnomaly;
+    const int pressedAnomalyTab = impl_->pressWorkspaceAnomalyTab;
     impl_->pressWorkspacePlay = false;
     impl_->pressWorkspaceReviewStart = false;
     impl_->pressWorkspacePovReturn = false;
     impl_->pressWorkspaceAnomaly = -1;
+    impl_->pressWorkspaceAnomalyTab = -1;
     impl_->pressWorkspaceRow = -1;
     impl_->pressWorkspaceButton = false;
     impl_->pressWorkspaceReturn = false;
@@ -5241,12 +5633,36 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       }
       return true;
     }
+    if (pressedAnomalyTab >= 0) {
+      if (hit.kind == D2dWorkspaceHitKind::AnomalyTab && hit.index == pressedAnomalyTab) {
+        const bool nextTab = (hit.index == 1);
+        if (impl_->workspaceHighlightsTab != nextTab) {
+          impl_->workspaceHighlightsTab = nextTab;
+          impl_->workspaceAnomalyScroll = 0;
+          impl_->workspaceCacheDirty = true;
+        }
+        InvalidateRect(window, nullptr, FALSE);
+      }
+      return true;
+    }
     if (pressedReviewStart || pressedAnomaly >= 0) {
-      if (pressedReviewStart && hit.kind == D2dWorkspaceHitKind::ReviewStart
-          && impl_->callbacks.toggleReview) {
-        impl_->callbacks.toggleReview(impl_->callbacks.user);
+      if (pressedReviewStart && hit.kind == D2dWorkspaceHitKind::ReviewStart) {
+        if (impl_->workspaceHighlightsTab && impl_->callbacks.activateAnomaly) {
+          const auto& indices = impl_->workspaceModel.filteredAnomalyIndices;
+          if (!indices.empty()) {
+            int nextIdx = indices.front();
+            for (const int idx : indices) {
+              if (idx > impl_->workspaceHighlightStepCursor) { nextIdx = idx; break; }
+            }
+            impl_->workspaceHighlightStepCursor = nextIdx;
+            impl_->callbacks.activateAnomaly(impl_->callbacks.user, nextIdx);
+          }
+        } else if (impl_->callbacks.toggleReview) {
+          impl_->callbacks.toggleReview(impl_->callbacks.user);
+        }
       } else if (pressedAnomaly >= 0 && hit.kind == D2dWorkspaceHitKind::AnomalyRow
           && hit.index == pressedAnomaly && impl_->callbacks.activateAnomaly) {
+        if (impl_->workspaceHighlightsTab) impl_->workspaceHighlightStepCursor = hit.index;
         impl_->callbacks.activateAnomaly(impl_->callbacks.user, hit.index);
         impl_->resultsOpen = false;
         impl_->workspaceAnomalyScroll = 0;

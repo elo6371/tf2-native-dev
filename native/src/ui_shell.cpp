@@ -530,16 +530,17 @@ std::wstring widenAscii(const std::string& text) {
 }
 
 const wchar_t* classDisplayName(std::int32_t cls) {
+  // [S] tf_shareddefs.h:203-213 (TFClassType)
   switch (cls) {
   case 1: return uiText(UiTextId::PanelClassScout);
   case 2: return uiText(UiTextId::PanelClassSniper);
   case 3: return uiText(UiTextId::PanelClassSoldier);
   case 4: return uiText(UiTextId::PanelClassDemoman);
   case 5: return uiText(UiTextId::PanelClassMedic);
-  case 6: return uiText(UiTextId::PanelClassEngineer);
-  case 7: return uiText(UiTextId::PanelClassHeavy);
-  case 8: return uiText(UiTextId::PanelClassPyro);
-  case 9: return uiText(UiTextId::PanelClassSpy);
+  case 6: return uiText(UiTextId::PanelClassHeavy);
+  case 7: return uiText(UiTextId::PanelClassPyro);
+  case 8: return uiText(UiTextId::PanelClassSpy);
+  case 9: return uiText(UiTextId::PanelClassEngineer);
   default: return uiText(UiTextId::PanelClassUnknown);
   }
 }

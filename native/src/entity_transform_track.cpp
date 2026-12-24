@@ -244,7 +244,10 @@ const std::vector<TransformPropBinding>& getTransformTableBindings(const SendTab
       return entry.bindings;
     }
   }
-  if (s_cache.size() >= 256u) s_cache.clear();
+  if (s_cache.size() >= 256u) {
+    // Evict the oldest half instead of wiping the whole cache and thrashing.
+    s_cache.erase(s_cache.begin(), s_cache.begin() + 128);
+  }
   TransformTableCache built;
   built.table = table;
   built.propCount = table->flattenedProps.size();

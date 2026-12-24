@@ -437,7 +437,8 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
             const std::int32_t rosterServerTick = sceneTickKnown
               ? sceneTick : (resolvedSceneTick >= 0 ? resolvedSceneTick : g_playback.tick);
             const auto roster = tf2::native::mapOverviewBuildInput(currentEntityStates,
-              demoNetworkSummary, demoHeader.mapName, 0, 0, rosterServerTick, g_playback.tickRate);
+              demoNetworkSummary, demoHeader.mapName, 0, 0, rosterServerTick, g_playback.tickRate,
+              &g_recordingClassification);
             const auto medigunUbers = tf2::native::buildMedigunUberMap(currentEntityStates, s_isMedigunClassId.empty() ? nullptr : &s_isMedigunClassId);
             for (const auto& player : roster.players) {
               tf2::native::D2dPlayerRow row;
@@ -572,7 +573,12 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
               };
               std::int32_t next = -1;
               if (g_workspaceDeathView == WorkspaceDeathView::Killer && death->attackerKnown) {
-                const auto deathServerTick = death->serverTick + (sceneTick - entryTick);
+                // MatchTimelineKill::serverTick retains demo_header event.tick (entry tick);
+                // map via packetServerTicks so pauses/drops between death and sceneTick don't skew userinfo lookup.
+                std::int32_t deathServerTick = death->serverTick + (sceneTick - entryTick);
+                (void)tf2::native::lookupPacketServerTick(
+                  demoNetworkSummary.packetServerTicks, demoNetworkSummary.packetServerTickKnown,
+                  demoNetworkSummary.firstDataEntryTick, death->serverTick, deathServerTick);
                 for (const auto& info : tf2::native::userInfosAtTick(demoNetworkSummary, deathServerTick)) {
                   if (info.userId == static_cast<std::uint32_t>(death->attackerUserid)
                       && observable(info.entityIndex)) {
@@ -2619,7 +2625,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
               }
               const bool speedTimebaseChanged = !isPovRecording && runtime.hasLastOrigin
                   && useSpeedWindow != runtime.lastOriginFractional;
-              const bool motionJump = useSpeedWindow && sceneRequestId != 0;
+              const bool motionJump = sceneRequestId != 0;
               const bool continuousMotion = runtime.hasLastOrigin && !interpolationChanged
                   && !speedTimebaseChanged && !motionJump;
               float speed = 0.0f;
@@ -2637,9 +2643,9 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                 const double distance = usesInterpolatedOrigin
                     ? std::hypot(dx, dy) : std::sqrt(dx * dx + dy * dy + dz * dz);
                 speed = static_cast<float>(distance * static_cast<double>(tickRate) / elapsedTicks);
-                const bool invalidMotion = usesInterpolatedOrigin
-                    && (!std::isfinite(speed) || speed > g_entityInterpLimits.playerSpeedLimit
-                        || elapsedTicks > g_entityInterpLimits.maxGapTicks);
+                const bool invalidMotion = !std::isfinite(speed)
+                    || (usesInterpolatedOrigin && (speed > g_entityInterpLimits.playerSpeedLimit
+                        || elapsedTicks > g_entityInterpLimits.maxGapTicks));
                 if (invalidMotion) {
                   speed = 0.0f;
                   runtime.clock.hasPrevious = false;
@@ -2662,7 +2668,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                 }
               } else {
                 const bool sameSample = continuousMotion && animationTick == runtime.lastOriginTick;
-                if (!sameSample && (useSpeedWindow || runtime.lastOriginFractional)) {
+                if (!sameSample && (motionJump || useSpeedWindow || runtime.lastOriginFractional || isPovRecording)) {
                   runtime.speedWindow.clear();
                 }
                 // Redrawing the same sample or pausing without a seek retains its speed.
@@ -3760,13 +3766,20 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                       const auto& weapState = currentEntityStates[static_cast<std::size_t>(poseWeapon.weaponEntityIndex)];
                       std::int32_t reloadMode = 0;
                       bool inReload = false;
+                      bool hasReloadStateNet = false;
                       std::int32_t clip1 = -1;
                       float nextPrimaryAttack = -1.0f;
                       if (const auto* rmProp = tf2::native::findPropertyCandidate(weapState, "m_iReloadMode")) {
-                        if (rmProp->type == tf2::native::SendPropType::Int) reloadMode = static_cast<std::int32_t>(rmProp->intValue);
+                        if (rmProp->type == tf2::native::SendPropType::Int) {
+                          reloadMode = static_cast<std::int32_t>(rmProp->intValue);
+                          hasReloadStateNet = true;
+                        }
                       }
                       if (const auto* irProp = tf2::native::findPropertyCandidate(weapState, "m_bInReload")) {
-                        if (irProp->type == tf2::native::SendPropType::Int) inReload = irProp->intValue != 0;
+                        if (irProp->type == tf2::native::SendPropType::Int) {
+                          inReload = irProp->intValue != 0;
+                          hasReloadStateNet = true;
+                        }
                       }
                       if (const auto* clProp = tf2::native::findPropertyCandidate(weapState, "m_iClip1")) {
                         if (clProp->type == tf2::native::SendPropType::Int) clip1 = static_cast<std::int32_t>(clProp->intValue);
@@ -3806,24 +3819,26 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                           tf2::native::kAnimEventAttackPrimary, gestureContext,
                           gestureClipFor(tf2::native::GestureActivity::AttackPrimary, gestureContext.stance()));
                       }
-                      if (reloadMode == 1 && runtime.reloadSyncMode != 1 && !inReloadAct) {
-                        tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
-                          tf2::native::kAnimEventReload, gestureContext,
-                          gestureClipFor(tf2::native::GestureActivity::Reload, gestureContext.stance()));
-                      } else if ((reloadMode == 2 || inReload)
-                          && (!inReloadAct || (clip1 > runtime.reloadSyncClip && runtime.reloadSyncClip >= 0 && !slotActive))) {
-                        tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
-                          tf2::native::kAnimEventReloadLoop, gestureContext,
-                          gestureClipFor(tf2::native::GestureActivity::ReloadLoop, gestureContext.stance()));
-                      } else if (reloadMode == 3 && runtime.reloadSyncMode != 3 && currentAct != tf2::native::GestureActivity::ReloadEnd) {
-                        tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
-                          tf2::native::kAnimEventReloadEnd, gestureContext,
-                          gestureClipFor(tf2::native::GestureActivity::ReloadEnd, gestureContext.stance()));
-                      } else if (reloadMode == 0 && !inReload && slotActive
-                          && (currentAct == tf2::native::GestureActivity::Reload
-                            || currentAct == tf2::native::GestureActivity::ReloadLoop)
-                          && resolvedSceneTick - runtime.gesture.slots[static_cast<std::size_t>(tf2::native::GestureSlot::AttackAndReload)].startTick >= 3) {
-                        tf2::native::resetGestureSlot(runtime.gesture, tf2::native::GestureSlot::AttackAndReload);
+                      if (hasReloadStateNet) {
+                        if (reloadMode == 1 && runtime.reloadSyncMode != 1 && !inReloadAct) {
+                          tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
+                            tf2::native::kAnimEventReload, gestureContext,
+                            gestureClipFor(tf2::native::GestureActivity::Reload, gestureContext.stance()));
+                        } else if ((reloadMode == 2 || inReload)
+                            && (!inReloadAct || (clip1 > runtime.reloadSyncClip && runtime.reloadSyncClip >= 0 && !slotActive))) {
+                          tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
+                            tf2::native::kAnimEventReloadLoop, gestureContext,
+                            gestureClipFor(tf2::native::GestureActivity::ReloadLoop, gestureContext.stance()));
+                        } else if (reloadMode == 3 && runtime.reloadSyncMode != 3 && currentAct != tf2::native::GestureActivity::ReloadEnd) {
+                          tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
+                            tf2::native::kAnimEventReloadEnd, gestureContext,
+                            gestureClipFor(tf2::native::GestureActivity::ReloadEnd, gestureContext.stance()));
+                        } else if (reloadMode == 0 && !inReload && slotActive
+                            && (currentAct == tf2::native::GestureActivity::Reload
+                              || currentAct == tf2::native::GestureActivity::ReloadLoop)
+                            && resolvedSceneTick - runtime.gesture.slots[static_cast<std::size_t>(tf2::native::GestureSlot::AttackAndReload)].startTick >= 3) {
+                          tf2::native::resetGestureSlot(runtime.gesture, tf2::native::GestureSlot::AttackAndReload);
+                        }
                       }
                       runtime.reloadSyncMode = reloadMode;
                       runtime.reloadSyncInReload = inReload;

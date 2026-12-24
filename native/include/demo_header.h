@@ -291,6 +291,7 @@ struct PlayerAnimEventSample {
   std::uint16_t entity = 0;
   std::uint16_t event = 0;
   std::int32_t data = 0;
+  std::uint16_t weaponEntity = 0;  // Active weapon slot at event decode time (0 = unknown)
 };
 
 struct DemoWeaponFireEvent {
@@ -338,6 +339,8 @@ struct TempEntityEvent {
   std::string particleName;
   bool hasVelocity = false;
   float velocity[3] = {};
+  std::int8_t shooterTeam = 0;        // Snapshot at fire tick (2=RED, 3=BLU, 0=unknown)
+  std::int8_t shooterCritState = -1;  // Snapshot at fire tick (-1=unknown, 0=none, 1=crit, 2=mini)
   bool hasModelIndex = false;
   std::int64_t modelIndex = 0;
   bool hasOwner = false;
@@ -1345,6 +1348,7 @@ struct DemoNetworkSummary {
     std::int32_t lifeState = -1;
   };
   std::vector<PlayerHealthDropEvent> playerHealthDrops;
+  std::vector<PlayerHealthDropEvent> playerHealthGains;
   std::array<PlayerHealthTrack, 35> playerHealthTracks{};
   std::int32_t playerHealthClassId = -2;
   std::int32_t playerHealthHpPropIdx = -1;
@@ -2032,5 +2036,9 @@ void forEachEntityHistoryEventInRange(
     const DemoNetworkSummary& summary,
     std::uint16_t maxEntityIndex,
     const std::function<void(const EntityHistoryEvent&)>& callback);
+
+// Process-wide flag raised if background entity-archive spill WriteFile fails.
+bool entityHistoryArchiveWriteFailed();
+void resetEntityHistoryArchiveWriteFailed();
 
 } // namespace tf2::native

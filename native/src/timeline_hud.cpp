@@ -288,10 +288,14 @@ TimelineHudStrip composeTimelineStrip(const MatchTimelineReport& report,
       ++strip.anomalyBlocks;
       // TL-2: qualified player anomaly moments draw a downward top triangle on the lane
       // plus any span bar when the merged moment spans multiple ticks.
-      const float* sevCol = anomaly.severity >= 2
-          ? kAnomalyBlockColour
-          : (anomaly.severity == 1 ? kAnomalyMediumColour : kAnomalyLowColour);
-      const float triW = 6.0f;
+      float hlCol[4]{};
+      const bool isHighlight = highlightTimelineColour(anomaly.kind, hlCol);
+      const float* sevCol = isHighlight
+          ? hlCol
+          : (anomaly.severity >= 2
+              ? kAnomalyBlockColour
+              : (anomaly.severity == 1 ? kAnomalyMediumColour : kAnomalyLowColour));
+      const float triW = isHighlight ? 7.0f : 6.0f;
       const float triX = std::clamp(markX - triW * 0.5f, strip.trackX0, strip.trackX1 - triW);
       addTriangle(strip, triX, strip.anomalyLaneY, triW, kAnomalyLaneHeight, sevCol);
       if (clampedW > kAnomalyBlockMinWidth) {

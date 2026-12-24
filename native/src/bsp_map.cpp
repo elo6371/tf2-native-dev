@@ -59,7 +59,10 @@ std::string readString(const Bytes& bytes, std::int32_t offset) {
   return std::string(begin, end);
 }
 
-void* lzmaAlloc(ISzAllocPtr, size_t size) { return std::malloc(size); }
+void* lzmaAlloc(ISzAllocPtr, size_t size) {
+  if (size > 256u * 1024u * 1024u) return nullptr;
+  return std::malloc(size);
+}
 void lzmaFree(ISzAllocPtr, void* address) { std::free(address); }
 
 bool decodeRawLzma(const std::uint8_t* properties, const std::uint8_t* compressed,

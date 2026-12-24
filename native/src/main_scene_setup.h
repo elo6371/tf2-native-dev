@@ -438,6 +438,9 @@
     if (demoHeader.valid) {
       const auto recording = tf2::native::classifyDemoRecording(demoHeader, demoNetworkSummary);
       g_recordingClassification = recording;
+      tf2::native::main_internal::hudSetRecordingClassification(recording);
+      g_entityHistoryGapCount = demoNetworkSummary.entityHistoryGapEvents
+        + (demoNetworkSummary.entityHistoryHasGap && demoNetworkSummary.entityHistoryGapEvents == 0 ? 1u : 0u);
       const char* typeName = recording.label;
       demoSuffix = L" | Demo: " + std::wstring(demoHeader.mapName.begin(), demoHeader.mapName.end())
         + L" " + std::wstring(typeName, typeName + std::strlen(typeName))

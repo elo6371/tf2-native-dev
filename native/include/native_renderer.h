@@ -2110,6 +2110,7 @@ public:
     std::int32_t attackerEntity = -1;
     // True only for SourceTV m_iHealth-drop fallback events where player_hurt is absent.
     bool attackerUnknown = false;
+    bool isHeal = false;
   };
   void setSceneText(std::vector<SceneText> text) { sceneText_ = std::move(text); }
   void setSceneTextHiddenPlayers(std::int32_t primary, std::int32_t secondary) {
@@ -3678,6 +3679,8 @@ private:
   // T6.5: depth-biased rasterizer and no-write depth state for $decal / overlay
   // surfaces coplanar with world walls so signs and decals do not z-fight.
   Microsoft::WRL::ComPtr<ID3D11RasterizerState> worldDecalRasterizerState_;
+  Microsoft::WRL::ComPtr<ID3D11RasterizerState> worldTranslucentRasterizerState_;
+  Microsoft::WRL::ComPtr<ID3D11RasterizerState> worldTranslucentNoCullRasterizerState_;
   Microsoft::WRL::ComPtr<ID3D11DepthStencilState> worldDecalDepthStencilState_;
   UINT worldSkyVertexCount_ = 0;
   UINT worldSkySide_ = 0;

@@ -879,7 +879,8 @@ void updateUiShellPlayers(const std::vector<tf2::native::EntityState>& states,
       && cachedLastHistTick == summary.entityHistoryLastTick;
   if (!cacheHit) {
     const auto overview = tf2::native::mapOverviewBuildInput(
-      states, summary, mapName, 1280, 720, tick, tickRate);
+      states, summary, mapName, 1280, 720, tick, tickRate,
+      tf2::native::main_internal::hudRecordingClassification());
     cachedRows = tf2::native::buildUiShellPlayerRows(overview.players);
     cachedSummary = &summary;
     cachedTick = tick;

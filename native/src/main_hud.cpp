@@ -49,6 +49,7 @@
 #include "main_internal.h"
 #include "native_renderer.h"
 #include "native_ui.h"
+#include "playback_control.h"
 #include "timeline_hud.h"
 
 // ---------------------------------------------------------------------------
@@ -1128,16 +1129,17 @@ const std::string* hudLiveSchemaName(const tf2::native::DemoNetworkSummary& summ
 }
 
 const char* hudLiveClassName(std::int32_t playerClass) {
+  // [S] tf_shareddefs.h:203-213 (TFClassType)
   switch (playerClass) {
     case 1: return "SCOUT";
     case 2: return "SNIPER";
     case 3: return "SOLDIER";
     case 4: return "DEMOMAN";
     case 5: return "MEDIC";
-    case 6: return "ENGINEER";
-    case 7: return "HEAVY";
-    case 8: return "PYRO";
-    case 9: return "SPY";
+    case 6: return "HEAVY";
+    case 7: return "PYRO";
+    case 8: return "SPY";
+    case 9: return "ENGINEER";
     default: return "?";
   }
 }
@@ -2080,6 +2082,12 @@ std::uint64_t g_hudTimelineCensusRevision = 0;
 std::int32_t g_hudTimelineFollowEntity = -1;
 tf2::native::MotionViewHistory g_hudTimelineView;
 std::uint64_t g_hudTimelineViewRevision = 0;
+tf2::native::TimelineHudView g_hudTimelineHudView;
+std::uint64_t g_hudTimelineHudViewSeq = 0;
+std::uint64_t g_hudTimelineHudViewBuiltRevision = 0;
+std::int32_t g_hudTimelineHudViewBuiltEntity = -1;
+std::int32_t g_hudTimelineHudViewBuiltFirst = 0;
+std::int32_t g_hudTimelineHudViewBuiltLast = 0;
 // Section 9 line 238's "jump to three seconds before", in ticks. The recording runs at
 // seconds is 200 ticks -- the same number the design's strip gates use for 3 s.
 constexpr std::int32_t kTimelineFocusLeadTicks = 200;
@@ -2267,20 +2275,45 @@ tf2::native::TimelineHudFocus hudTimelineFocus() {
 // The follow-only layers, derived the way the publish path derives them: only when
 // the census revision or the followed entity changed, because the derivation walks
 // every tick of the recording.
-tf2::native::TimelineHudView hudTimelineView() {
+const tf2::native::TimelineHudView& hudTimelineViewRef() {
   if (!g_hudTimelineCensusValid || g_hudTimelineFollowEntity < 0
       || !g_hudMatchTimeline.valid
       || g_hudMatchTimeline.lastServerTick <= g_hudMatchTimeline.firstServerTick) {
-    return tf2::native::TimelineHudView{};
+    if (g_hudTimelineHudView.valid || g_hudTimelineHudViewBuiltEntity != -1) {
+      g_hudTimelineHudView = tf2::native::TimelineHudView{};
+      g_hudTimelineHudViewBuiltEntity = -1;
+      ++g_hudTimelineHudViewSeq;
+    }
+    return g_hudTimelineHudView;
   }
-  if (g_hudTimelineViewRevision != g_hudTimelineCensusRevision
-      || g_hudTimelineView.entity != g_hudTimelineFollowEntity) {
+  const bool needRebuild = (g_hudTimelineViewRevision != g_hudTimelineCensusRevision
+      || g_hudTimelineView.entity != g_hudTimelineFollowEntity
+      || g_hudTimelineHudViewBuiltRevision != g_hudTimelineCensusRevision
+      || g_hudTimelineHudViewBuiltEntity != g_hudTimelineFollowEntity
+      || g_hudTimelineHudViewBuiltFirst != g_hudMatchTimeline.firstServerTick
+      || g_hudTimelineHudViewBuiltLast != g_hudMatchTimeline.lastServerTick);
+  if (needRebuild) {
     g_hudTimelineView = tf2::native::buildMotionViewHistory(g_hudTimelineCensus,
         g_hudTimelineFollowEntity, g_hudMatchTimeline.firstServerTick,
         g_hudMatchTimeline.lastServerTick);
     g_hudTimelineViewRevision = g_hudTimelineCensusRevision;
+    g_hudTimelineHudView = tf2::native::timelineHudViewFromHistory(g_hudTimelineView);
+    g_hudTimelineHudViewBuiltRevision = g_hudTimelineCensusRevision;
+    g_hudTimelineHudViewBuiltEntity = g_hudTimelineFollowEntity;
+    g_hudTimelineHudViewBuiltFirst = g_hudMatchTimeline.firstServerTick;
+    g_hudTimelineHudViewBuiltLast = g_hudMatchTimeline.lastServerTick;
+    ++g_hudTimelineHudViewSeq;
   }
-  return tf2::native::timelineHudViewFromHistory(g_hudTimelineView);
+  return g_hudTimelineHudView;
+}
+
+std::uint64_t hudTimelineViewSeq() {
+  (void)hudTimelineViewRef();
+  return g_hudTimelineHudViewSeq;
+}
+
+tf2::native::TimelineHudView hudTimelineView() {
+  return hudTimelineViewRef();
 }
 
 // H1 (2026-11-23, UI shell design section 7): the broadcast overlay's switch and
@@ -2548,11 +2581,10 @@ std::vector<HudDamageEvent> hudCollectDamageEvents(const DemoNetworkSummary& sum
   // SourceTV fallback: synthesize victim damage numbers from living player m_iHealth drops
   // when the demo carries no player_hurt game events.
   if (damageEvents.empty() && !summary.packetServerTicks.empty() && summary.firstDataEntryTick >= 0) {
+    tf2::native::ServerTickToRowIndex serverToRow;
+    serverToRow.build(summary.packetServerTicks, summary.packetServerTickKnown);
     auto serverToEntryTick = [&](std::int32_t srvTick) -> std::int32_t {
-      const auto& tbl = summary.packetServerTicks;
-      const auto it = std::lower_bound(tbl.begin(), tbl.end(), srvTick);
-      if (it == tbl.end()) return summary.firstDataEntryTick + static_cast<std::int32_t>(tbl.size()) - 1;
-      return summary.firstDataEntryTick + static_cast<std::int32_t>(it - tbl.begin());
+      return summary.firstDataEntryTick + serverToRow.lookupRow(srvTick);
     };
     // Prefer the full-match playerHealthDrops recorded during entity decode before any
     // entityHistoryEvents flush/eviction so early- and mid-match hits never disappear.
@@ -2683,7 +2715,217 @@ std::vector<HudDamageEvent> hudCollectDamageEvents(const DemoNetworkSummary& sum
     static_cast<int>(summary.firstDataEntryTick),
     damageEvents.empty() ? -1 : static_cast<int>(damageEvents.front().tick),
     damageEvents.empty() ? -1 : static_cast<int>(damageEvents.back().tick));
+  // Collect green heal numbers: (1) medkit pickups for every player, and
+  // (2) Medic Crusader's Crossbow teammate heals.
+  if (!summary.packetServerTicks.empty() && summary.firstDataEntryTick >= 0) {
+    tf2::native::ServerTickToRowIndex healServerToRow;
+    healServerToRow.build(summary.packetServerTicks, summary.packetServerTickKnown);
+    auto healServerToEntryTick = [&](std::int32_t srvTick) -> std::int32_t {
+      return summary.firstDataEntryTick + healServerToRow.lookupRow(srvTick);
+    };
+    auto entryToServerTick = [&](std::int32_t entryTick) -> std::int32_t {
+      const std::int64_t row = static_cast<std::int64_t>(entryTick) - summary.firstDataEntryTick;
+      if (row >= 0 && static_cast<std::size_t>(row) < summary.packetServerTicks.size()
+          && summary.packetServerTickKnown[static_cast<std::size_t>(row)] != 0) {
+        return summary.packetServerTicks[static_cast<std::size_t>(row)];
+      }
+      return -1;
+    };
+    auto parseEventInt = [](const tf2::native::DemoGameEvent& ev, const char* key) -> std::int32_t {
+      for (const auto& [k, v] : ev.fields) {
+        if (k != key) continue;
+        std::int32_t out = 0;
+        const auto [end, err] = std::from_chars(v.data(), v.data() + v.size(), out);
+        if (err == std::errc{} && end == v.data() + v.size()) return out;
+        return 0;
+      }
+      return 0;
+    };
+    auto parseEventStr = [](const tf2::native::DemoGameEvent& ev, const char* key) -> std::string_view {
+      for (const auto& [k, v] : ev.fields) {
+        if (k == key) return v;
+      }
+      return {};
+    };
+    const auto& gains = summary.playerHealthGains;
+    std::vector<std::uint8_t> gainUsed(gains.size(), 0u);
+    std::vector<HudDamageEvent> healEvents;
+    auto addUniqueHeal = [&](std::int32_t entryTick, std::int32_t patientUid,
+                             std::int32_t healerUid, std::int32_t amount) {
+      if (patientUid <= 0 || amount <= 0) return;
+      for (const auto& existing : healEvents) {
+        if (existing.victim == patientUid && std::abs(existing.tick - entryTick) <= 3) return;
+      }
+      HudDamageEvent ev{entryTick, patientUid, healerUid, amount, true, false, false, false, true};
+      healEvents.push_back(ev);
+    };
+    // 1. Medkit / health pack pickups for every player.
+    for (const auto& ge : summary.gameEvents) {
+      if (ge.name != "item_pickup") continue;
+      const std::string_view item = parseEventStr(ge, "item");
+      const bool isMedkit = item.rfind("medkit_", 0) == 0 || item == "tf_health_pack";
+      if (!isMedkit) continue;
+      const std::int32_t uid = parseEventInt(ge, "userid");
+      if (uid <= 0) continue;
+      const std::int32_t srvTick = entryToServerTick(ge.tick);
+      std::int32_t amount = 0;
+      if (srvTick >= 0 && !gains.empty()) {
+        std::uint16_t playerEnt = 0;
+        for (const auto& ui : tf2::native::userInfosAtTick(summary, srvTick)) {
+          if (ui.userId == static_cast<std::uint32_t>(uid)) {
+            playerEnt = static_cast<std::uint16_t>(ui.entityIndex);
+            break;
+          }
+        }
+        if (playerEnt > 0) {
+          auto it = std::lower_bound(gains.begin(), gains.end(), srvTick - 2,
+            [](const auto& g, std::int32_t t) { return g.serverTick < t; });
+          std::size_t bestIdx = gains.size();
+          std::int32_t bestDist = 100;
+          for (; it != gains.end() && it->serverTick <= srvTick + 6; ++it) {
+            const std::size_t idx = static_cast<std::size_t>(it - gains.begin());
+            if (gainUsed[idx] || it->entityIndex != playerEnt) continue;
+            const std::int32_t dist = std::abs(it->serverTick - srvTick);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestIdx = idx;
+            }
+          }
+          if (bestIdx < gains.size()) {
+            gainUsed[bestIdx] = 1u;
+            amount = gains[bestIdx].drop;
+          }
+        }
+      }
+      if (amount <= 0 && gains.empty()) {
+        if (item == "medkit_small") amount = 30;
+        else if (item == "medkit_large") amount = 150;
+        else amount = 75;
+      }
+      if (amount > 0) {
+        addUniqueHeal(ge.tick, uid, 0, amount);
+      }
+    }
+    // 2. Collect player_healed events indexed by tick for Crossbow matching.
+    struct RawHealedEvent {
+      std::int32_t tick = 0;
+      std::int32_t patient = 0;
+      std::int32_t healer = 0;
+      std::int32_t amount = 0;
+    };
+    std::vector<RawHealedEvent> rawHeals;
+    for (const auto& ge : summary.gameEvents) {
+      if (ge.name != "player_healed") continue;
+      const std::int32_t patient = parseEventInt(ge, "patient");
+      const std::int32_t healer = parseEventInt(ge, "healer");
+      const std::int32_t amount = parseEventInt(ge, "amount");
+      if (patient > 0 && healer > 0 && patient != healer && amount > 0) {
+        rawHeals.push_back({ge.tick, patient, healer, amount});
+      }
+    }
+    // 3. Medic Crusader's Crossbow teammate hits (matched via CTFProjectile_HealingBolt endTick).
+    for (const auto& fe : summary.weaponFireEvents) {
+      if (fe.source != 3u || fe.weaponClass != "CTFProjectile_HealingBolt") continue;
+      if (fe.endTick < fe.tick || fe.playerEntity == 0u) continue;
+      const std::int32_t boltEndSrv = fe.endTick;
+      const std::int32_t boltEndEntry = healServerToEntryTick(boltEndSrv);
+      tf2::native::DemoUserInfoEntry medicUi{};
+      std::int32_t medicUid = 0;
+      if (tf2::native::findUserInfoAtTick(summary, boltEndSrv,
+            static_cast<std::uint32_t>(fe.playerEntity - 1u), medicUi)
+          && medicUi.userId > 0) {
+        medicUid = static_cast<std::int32_t>(medicUi.userId);
+      }
+      bool matched = false;
+      if (medicUid > 0 && !rawHeals.empty()) {
+        for (const auto& rh : rawHeals) {
+          if (rh.healer == medicUid && std::abs(rh.tick - boltEndEntry) <= 6 && rh.amount >= 15) {
+            addUniqueHeal(rh.tick, rh.patient, medicUid, rh.amount);
+            matched = true;
+            break;
+          }
+        }
+      }
+      if (!matched && !gains.empty()) {
+        auto it = std::lower_bound(gains.begin(), gains.end(), boltEndSrv - 2,
+          [](const auto& g, std::int32_t t) { return g.serverTick < t; });
+        std::size_t bestIdx = gains.size();
+        std::int32_t bestDist = 100;
+        for (; it != gains.end() && it->serverTick <= boltEndSrv + 6; ++it) {
+          const std::size_t idx = static_cast<std::size_t>(it - gains.begin());
+          if (gainUsed[idx] || it->entityIndex == 0u || it->entityIndex == fe.playerEntity) continue;
+          if (it->drop < 15 || it->drop > 155) continue;
+          const std::int32_t dist = std::abs(it->serverTick - boltEndSrv);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = idx;
+          }
+        }
+        if (bestIdx < gains.size()) {
+          gainUsed[bestIdx] = 1u;
+          tf2::native::DemoUserInfoEntry patientUi{};
+          if (tf2::native::findUserInfoAtTick(summary, gains[bestIdx].serverTick,
+                static_cast<std::uint32_t>(gains[bestIdx].entityIndex - 1u), patientUi)
+              && patientUi.userId > 0) {
+            addUniqueHeal(healServerToEntryTick(gains[bestIdx].serverTick),
+              static_cast<std::int32_t>(patientUi.userId), medicUid, gains[bestIdx].drop);
+          }
+        }
+      }
+    }
+    // 4. Backup for POV demos when a crossbow bolt originated outside PVS:
+    //    a player_healed burst (>= 65 HP) coinciding with an unconsumed single-tick HP jump (>= 60 HP).
+    if (!rawHeals.empty() && !gains.empty()) {
+      for (const auto& rh : rawHeals) {
+        if (rh.amount < 65 || rh.amount > 155) continue;
+        const std::int32_t srvTick = entryToServerTick(rh.tick);
+        if (srvTick < 0) continue;
+        std::uint16_t patientEnt = 0;
+        for (const auto& ui : tf2::native::userInfosAtTick(summary, srvTick)) {
+          if (ui.userId == static_cast<std::uint32_t>(rh.patient)) {
+            patientEnt = static_cast<std::uint16_t>(ui.entityIndex);
+            break;
+          }
+        }
+        if (patientEnt == 0) continue;
+        auto it = std::lower_bound(gains.begin(), gains.end(), srvTick - 3,
+          [](const auto& g, std::int32_t t) { return g.serverTick < t; });
+        for (; it != gains.end() && it->serverTick <= srvTick + 3; ++it) {
+          const std::size_t idx = static_cast<std::size_t>(it - gains.begin());
+          if (!gainUsed[idx] && it->entityIndex == patientEnt && it->drop >= 60 && it->drop <= 155) {
+            gainUsed[idx] = 1u;
+            addUniqueHeal(rh.tick, rh.patient, rh.healer, rh.amount);
+            break;
+          }
+        }
+      }
+    }
+    if (!healEvents.empty()) {
+      damageEvents.insert(damageEvents.end(), healEvents.begin(), healEvents.end());
+      std::stable_sort(damageEvents.begin(), damageEvents.end(),
+        [](const auto& a, const auto& b) { return a.tick < b.tick; });
+    }
+  }
   return damageEvents;
+}
+
+namespace {
+DemoRecordingClassification s_hudRecordingClassification{};
+bool s_hudRecordingClassificationSet = false;
+}  // namespace
+
+void hudSetRecordingClassification(const DemoRecordingClassification& recording) {
+  s_hudRecordingClassification = recording;
+  s_hudRecordingClassificationSet = true;
+}
+
+void hudClearRecordingClassification() {
+  s_hudRecordingClassification = {};
+  s_hudRecordingClassificationSet = false;
+}
+
+const DemoRecordingClassification* hudRecordingClassification() {
+  return s_hudRecordingClassificationSet ? &s_hudRecordingClassification : nullptr;
 }
 
 void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetworkSummary,
@@ -2691,7 +2933,8 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
     std::int32_t sceneTick, std::int32_t sceneEntryTick, std::int32_t firstPacketTick, double tickRate,
     bool showNames, bool stackDamageNumbers,
     bool (*readIntSlot)(const EntityState&, const char*, std::int32_t&),
-    const std::function<PlayerVisibility(std::uint16_t)>& playerVisibilityAtTick) {
+    const std::function<PlayerVisibility(std::uint16_t)>& playerVisibilityAtTick,
+    const DemoRecordingClassification* recordingOverride) {
   std::vector<Renderer::SceneText> sceneText;
   const auto damageEnd = renderer.settings().showDamageNumbers && tickRate > 0.0 && sceneEntryTick >= 0
     ? std::upper_bound(damageEvents.begin(), damageEvents.end(), sceneEntryTick,
@@ -2708,12 +2951,31 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
   struct PlayerTextAnchor {
     std::uint32_t userId = 0;
     std::int32_t entity = -1;
+    std::uint32_t entryIndex = 0;
     std::array<float, 3> origin{};
+    bool valid = false;
   };
-  std::unordered_map<std::uint32_t, PlayerTextAnchor> anchors;
+  std::array<PlayerTextAnchor, 65> playerAnchors{};
+  static std::unordered_map<std::uint32_t, std::uint8_t> s_uidToSlot;
+  static std::unordered_map<std::uint32_t, std::pair<std::uint32_t, std::int32_t>> s_uidToIdentity;
+  const bool hasDamageWindow = (damageEnd != damageStart);
+  if (hasDamageWindow) {
+    s_uidToSlot.clear();
+    s_uidToIdentity.clear();
+  }
   const auto identities = tf2::native::userInfosAtTick(demoNetworkSummary, sceneTick);
+  const DemoRecordingClassification fallbackRecording =
+      (recordingOverride == nullptr && !s_hudRecordingClassificationSet)
+      ? tf2::native::classifyDemoRecording({}, demoNetworkSummary)
+      : DemoRecordingClassification{};
+  const DemoRecordingClassification& recording =
+      recordingOverride != nullptr ? *recordingOverride
+      : (s_hudRecordingClassificationSet ? s_hudRecordingClassification : fallbackRecording);
   for (const auto& identity : identities) {
     const std::size_t entity = identity.entityIndex;
+    if (hasDamageWindow && identity.userId > 0) {
+      s_uidToIdentity[identity.userId] = {identity.entryIndex, static_cast<std::int32_t>(entity)};
+    }
     if (entity == 0 || entity >= currentEntityStates.size()) continue;
     const auto& state = currentEntityStates[entity];
     if (state.classId < 0) continue;
@@ -2724,16 +2986,16 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
     (void)readIntSlot(state, "m_bDucked", ducked);
     const std::array<float, 3> origin = {pose.origin[0], pose.origin[1],
       pose.origin[2] + (ducked != 0 ? 66.0f : 88.0f)};
-    if (damageEnd != damageStart) {
-      anchors.emplace(identity.entryIndex,
-        PlayerTextAnchor{identity.userId, static_cast<std::int32_t>(entity), origin});
+    if (hasDamageWindow && entity < playerAnchors.size()) {
+      playerAnchors[entity] = PlayerTextAnchor{
+        identity.userId, static_cast<std::int32_t>(entity), identity.entryIndex, origin, true};
+      if (identity.userId > 0) s_uidToSlot[identity.userId] = static_cast<std::uint8_t>(entity);
     }
     if (!showNames || identity.name.empty()) continue;
     std::int32_t lifeState = 0;
     std::int32_t health = 1;
     (void)readIntSlot(state, "m_lifeState", lifeState);
     (void)readIntSlot(state, "m_iHealth", health);
-    const auto recording = tf2::native::classifyDemoRecording({}, demoNetworkSummary);
     if (lifeState != 0 || health <= 0
         || (recording.kind == tf2::native::DemoRecordingKind::Pov
             && tf2::native::isEntityCulledOutOfPvs(
@@ -2749,10 +3011,12 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
     label.colour[2] = pose.team == 2 ? 0.4f : 1.0f;
     label.playerName = true;
   }
-  if (damageEnd != damageStart) {
+  if (hasDamageWindow) {
     auto next = damageEnd;
     const auto first = damageStart;
-    std::unordered_map<std::int32_t, std::pair<std::int32_t, unsigned>> newerHits;
+    std::array<std::pair<std::int32_t, unsigned>, 65> newerPlayerHits{};
+    std::array<bool, 65> hasNewerPlayerHit{};
+    std::unordered_map<std::int32_t, std::pair<std::int32_t, unsigned>> newerNpcHits;
     for (; next != first;) {
       const auto& event = *--next;
       const auto victim = event.victim;
@@ -2766,25 +3030,36 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
       const auto hitServerTick = demoNetworkSummary.packetServerTicks[static_cast<std::size_t>(packetRow)];
       std::int32_t attackerEntity = -1;
       if (attacker > 0) {
-        for (const auto& identity : identities) {
-          if (identity.userId != static_cast<std::uint32_t>(attacker)) continue;
-          tf2::native::DemoUserInfoEntry hitIdentity;
-          if (tf2::native::findUserInfoAtTick(demoNetworkSummary, hitServerTick,
-              identity.entryIndex, hitIdentity) && hitIdentity.userId == identity.userId) {
-            attackerEntity = static_cast<std::int32_t>(identity.entityIndex);
+        const auto ait = s_uidToIdentity.find(static_cast<std::uint32_t>(attacker));
+        if (ait != s_uidToIdentity.end()) {
+          if (hitServerTick == sceneTick) {
+            attackerEntity = ait->second.second;
+          } else {
+            tf2::native::DemoUserInfoEntry hitIdentity;
+            if (tf2::native::findUserInfoAtTick(demoNetworkSummary, hitServerTick,
+                ait->second.first, hitIdentity) && hitIdentity.userId == static_cast<std::uint32_t>(attacker)) {
+              attackerEntity = ait->second.second;
+            }
           }
-          break;
         }
       }
       PlayerTextAnchor npcAnchor;
       const PlayerTextAnchor* anchor = nullptr;
       if (playerDamage) {
-        for (const auto& [slot, candidate] : anchors) {
-          if (candidate.userId != static_cast<std::uint32_t>(victim)) continue;
-          tf2::native::DemoUserInfoEntry hitIdentity;
-          if (tf2::native::findUserInfoAtTick(demoNetworkSummary, hitServerTick, slot, hitIdentity)
-              && hitIdentity.userId == candidate.userId) anchor = &candidate;
-          break;
+        const auto vit = s_uidToSlot.find(static_cast<std::uint32_t>(victim));
+        if (vit != s_uidToSlot.end()) {
+          const PlayerTextAnchor& candidate = playerAnchors[vit->second];
+          if (candidate.valid) {
+            if (hitServerTick == sceneTick) {
+              anchor = &candidate;
+            } else {
+              tf2::native::DemoUserInfoEntry hitIdentity;
+              if (tf2::native::findUserInfoAtTick(demoNetworkSummary, hitServerTick,
+                  candidate.entryIndex, hitIdentity) && hitIdentity.userId == candidate.userId) {
+                anchor = &candidate;
+              }
+            }
+          }
         }
       } else if (static_cast<std::size_t>(victim) < currentEntityStates.size()) {
         const auto& state = currentEntityStates[static_cast<std::size_t>(victim)];
@@ -2800,20 +3075,35 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
       if (!anchor) continue;
       const float age = static_cast<float>((sceneEntryTick - event.tick) / tickRate);
       float alpha = std::clamp((0.9f - age) / 0.2f, 0.0f, 1.0f);
-      auto [entry, newest] = newerHits.try_emplace(anchor->entity, event.tick, 0u);
-      const unsigned column = entry->second.second++;
+      std::pair<std::int32_t, unsigned>* hitEntry = nullptr;
+      bool newest = false;
+      if (anchor->entity > 0 && static_cast<std::size_t>(anchor->entity) < newerPlayerHits.size()) {
+        const std::size_t slot = static_cast<std::size_t>(anchor->entity);
+        newest = !hasNewerPlayerHit[slot];
+        if (newest) {
+          hasNewerPlayerHit[slot] = true;
+          newerPlayerHits[slot] = {event.tick, 0u};
+        }
+        hitEntry = &newerPlayerHits[slot];
+      } else {
+        auto [entry, ins] = newerNpcHits.try_emplace(anchor->entity, event.tick, 0u);
+        newest = ins;
+        hitEntry = &entry->second;
+      }
+      const unsigned column = hitEntry->second++;
       if (!stackDamageNumbers && !newest) {
-        const float fadeAge = static_cast<float>((sceneEntryTick - entry->second.first) / tickRate);
+        const float fadeAge = static_cast<float>((sceneEntryTick - hitEntry->first) / tickRate);
         alpha = (std::min)(alpha, std::clamp(1.0f - fadeAge / 0.1f, 0.0f, 1.0f));
       }
-      entry->second.first = event.tick;
+      hitEntry->first = event.tick;
       if (!(alpha > 0.0f)) continue;
       // TF2-style hud_combattext_batching: when stacking is off, accumulate rapid hits on the same target.
       bool mergedIntoBatch = false;
-      if (!stackDamageNumbers) {
+      if (!stackDamageNumbers && !event.isHeal) {
         for (auto& existing : sceneText) {
           if (existing.entity == anchor->entity && existing.attackerEntity == attackerEntity
               && existing.attackerUnknown == event.attackerUnknown
+              && !existing.isHeal
               && !existing.text.empty() && (existing.text[0] == '-' || (existing.text[0] >= '0' && existing.text[0] <= '9'))) {
             int prevVal = 0;
             const char* numStart = existing.text[0] == '-' ? existing.text.data() + 1 : existing.text.data();
@@ -2837,17 +3127,23 @@ void hudUpdateSceneText(Renderer& renderer, const DemoNetworkSummary& demoNetwor
       label.entity = anchor->entity;
       label.attackerEntity = attackerEntity;
       label.attackerUnknown = event.attackerUnknown;
-      label.text = "-" + std::to_string(damage);
-      if (event.crit || damage >= 90) {
-        label.colour[0] = 1.0f; label.colour[1] = 0.34f; label.colour[2] = 0.22f;
-      } else if (event.minicrit) {
-        label.colour[0] = 1.0f; label.colour[1] = 0.88f; label.colour[2] = 0.24f;
+      label.isHeal = event.isHeal;
+      if (event.isHeal) {
+        label.text = "+" + std::to_string(damage);
+        label.colour[0] = 0.28f; label.colour[1] = 0.96f; label.colour[2] = 0.42f;
       } else {
+        label.text = "-" + std::to_string(damage);
+        if (event.crit || damage >= 90) {
+        label.colour[0] = 1.0f; label.colour[1] = 0.34f; label.colour[2] = 0.22f;
+        } else if (event.minicrit) {
+        label.colour[0] = 1.0f; label.colour[1] = 0.88f; label.colour[2] = 0.24f;
+        } else {
         label.colour[0] = 1.0f; label.colour[1] = 0.82f; label.colour[2] = 0.42f;
+        }
       }
       label.colour[3] = alpha * alpha * (3.0f - 2.0f * alpha);
       label.offsetY = -16.0f - age * 28.0f - 19.0f * static_cast<float>(column);
-      if (renderer.settings().critHitText && (event.crit || event.minicrit)) {
+      if (!event.isHeal && renderer.settings().critHitText && (event.crit || event.minicrit)) {
         auto& critLabel = sceneText.emplace_back();
         critLabel.origin = anchor->origin;
         critLabel.entity = anchor->entity;
@@ -3140,7 +3436,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     const std::int32_t overviewServerTick =
       playback.tick + tf2::native::main_internal::uiShellMatchTimeline().serverToEntryOffset;
     tf2::native::OverviewInput overviewInput = tf2::native::mapOverviewBuildInput(
-      states, summary, mapName, 0, 0, overviewServerTick, playback.tickRate);
+      states, summary, mapName, 0, 0, overviewServerTick, playback.tickRate,
+      hudRecordingClassification());
     // The readout block, so the panel can drop itself rather than overlap it.
     overviewInput.sceneViewport = g_hudBroadcastViewport;
     if (shellFs) GetClientRect(window, &overviewInput.sceneViewport);
@@ -3236,7 +3533,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     const std::int32_t broadcastServerTick =
       playback.tick + tf2::native::main_internal::uiShellMatchTimeline().serverToEntryOffset;
     broadcastInput.players = tf2::native::mapOverviewBuildInput(states, summary, mapName,
-      timelineClientW, timelineClientH, broadcastServerTick, playback.tickRate).players;
+      timelineClientW, timelineClientH, broadcastServerTick, playback.tickRate,
+      hudRecordingClassification()).players;
     if (g_hudBroadcastFx != nullptr) {
       if (playback.tick < g_hudUberLastServerTick) g_hudUberStartedTick.clear();
       g_hudUberLastServerTick = playback.tick;

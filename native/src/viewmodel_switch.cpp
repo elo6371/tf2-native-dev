@@ -120,7 +120,8 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
   if (has("scattergun") || has("pep_scattergun") || has("babyface") || has("brawler") || has("back_scatter")) return starts("sg_");
   if (has("energy_drink") || has("bonk") || has("crit_a_cola")) return starts("ed_");
   if (has("mad_milk") || has("mutated_milk") || has("breadmonster_milk") || has("cleaver") || has("guillotine")) return starts("bm_") || starts("throw_");
-  if (has("wrap_assassin") || has("xms_giftwrap") || has("giftwrap") || has("bauble")) return starts("wb_");
+  if (has("wrap_assassin") || has("xms_giftwrap") || has("giftwrap") || has("bauble")
+      || has("festive_ornament") || has("ornament")) return starts("wb_");
   if (has("bat") || has("sandman") || has("fish") || has("mackerel") || has("atomizer")
       || has("boston_basher") || has("candy_cane") || has("sun_on_a_stick") || has("rift_fire_mace")
       || has("fan_o_war") || has("warfan") || has("three_rune") || has("witcher") || has("scout_sword")
@@ -337,9 +338,13 @@ bool findViewModelActionSequence(
         if (lo.find("reload") != std::string::npos || lo.find("draw") != std::string::npos
             || lo.find("deploy") != std::string::npos || lo.find("holster") != std::string::npos
             || lo.find("idle") != std::string::npos || lo.find("alt") != std::string::npos
-            || lo.find("secondary") != std::string::npos) {
+            || lo.find("secondary") != std::string::npos || lo.find("spool") != std::string::npos
+            || lo.find("fire_end") != std::string::npos || lo.find("fire_start") != std::string::npos) {
           return false;
         }
+        // Scout Wrap Assassin / Sandman: wb_fire / b_fire are alt-fire ball/ornament launch
+        // animations; primary melee swings use wb_swing_* / b_swing_*.
+        if (lo == "wb_fire" || lo == "b_fire") return false;
         return lo.find("fire") != std::string::npos
             || lo.find("swing") != std::string::npos
             || lo.find("stab") != std::string::npos
@@ -347,6 +352,17 @@ bool findViewModelActionSequence(
             || lo.find("shoot") != std::string::npos
             || lo.find("throw") != std::string::npos
             || lo.find("punch") != std::string::npos;
+      }
+      case ViewModelActionKind::AttackSecondary: {
+        if (lo.find("reload") != std::string::npos || lo.find("draw") != std::string::npos
+            || lo.find("deploy") != std::string::npos || lo.find("holster") != std::string::npos
+            || lo.find("idle") != std::string::npos || lo.find("grab") != std::string::npos) {
+          return false;
+        }
+        return lo == "wb_fire" || lo == "b_fire"
+            || lo.find("alt") != std::string::npos
+            || lo.find("secondary") != std::string::npos
+            || lo.find("throw") != std::string::npos;
       }
       case ViewModelActionKind::ReloadStart:
         return lo.find("reload_start") != std::string::npos
@@ -387,7 +403,7 @@ bool findViewModelActionSequence(
     pool = &prefixedMatches;
   } else if (!unprefixedMatches.empty()) {
     pool = &unprefixedMatches;
-  } else if (!anyMatches.empty()) {
+  } else if (lowerHint.empty() && !anyMatches.empty()) {
     pool = &anyMatches;
   }
   if (pool == nullptr) return false;

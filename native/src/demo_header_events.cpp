@@ -380,7 +380,17 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
       if (animPlayer && animEvent) {
         const auto entity = static_cast<std::uint16_t>(*animPlayer & 0x7ffu);
         if (entity != 0x7ff) {
-          summary.playerAnimEvents.push_back({packetTick, entity, *animEvent, animData});
+          std::uint16_t activeWepEnt = 0;
+          if (entity > 0 && entity < summary.entityStates.size()) {
+            if (const auto* wProp = findPropertySuffix(summary.entityStates[entity].properties, "m_hActiveWeapon");
+                wProp && wProp->type == SendPropType::Int) {
+              const std::uint32_t wIdx = static_cast<std::uint32_t>(wProp->intValue) & 0x7ffu;
+              if (wIdx > 0 && wIdx < 2048u) activeWepEnt = static_cast<std::uint16_t>(wIdx);
+            }
+          }
+          if (summary.playerAnimEvents.size() < 262144u) {
+            summary.playerAnimEvents.push_back({packetTick, entity, *animEvent, animData, activeWepEnt});
+          }
           if (*animEvent == 0 && entity > 0 && entity < summary.entityStates.size()
               && summary.weaponFireEvents.size() < 262144u) {
             const auto& pState = summary.entityStates[entity];
@@ -436,7 +446,12 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
         }
       }
     }
-    if (summary.tempEntityEvents.size() < DemoNetworkSummary::kTempEntityRetentionCap) {
+    const bool isCombatTempEntity = (eventClassName == "CTEFireBullets"
+        || eventClassName == "CTETFExplosion"
+        || eventClassName == "CTEExplosion");
+    constexpr std::size_t kCombatTempEntityCap = 131072u;
+    if (summary.tempEntityEvents.size() < DemoNetworkSummary::kTempEntityRetentionCap
+        || (isCombatTempEntity && summary.tempEntityEvents.size() < kCombatTempEntityCap)) {
       TempEntityEvent event;
       event.tick = packetTick;
       event.className = std::move(eventClassName);
@@ -448,6 +463,44 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
       applyTempEntityFields(event);
       if (event.className == "CTEFireBullets") {
         summary.tempFireBulletsFieldHits += event.knownFieldCount;
+        // Snapshot shooter team & crit state at exact fire tick so lingering tracers
+        // are not retroactively recoloured if the shooter dies, swaps teams, or loses kritz.
+        if (event.hasPlayer && event.player >= 0 && event.player < 64) {
+          const std::size_t pEnt = static_cast<std::size_t>(event.player + 1);
+          if (pEnt < summary.entityStates.size()) {
+            const auto& pProps = summary.entityStates[pEnt].properties;
+            if (const auto* tProp = findPropertySuffix(pProps, "m_iTeamNum");
+                tProp && tProp->type == SendPropType::Int
+                && (tProp->intValue == 2 || tProp->intValue == 3)) {
+              event.shooterTeam = static_cast<std::int8_t>(tProp->intValue);
+            }
+            std::uint32_t cond[4]{};
+            for (const auto& [k, val] : pProps) {
+              if (val.type != SendPropType::Int) continue;
+              const auto condBits = static_cast<std::uint32_t>(val.intValue & 0xFFFFFFFFll);
+              auto ends = [&](const char* sfx) {
+                const std::size_t n = std::strlen(sfx);
+                return k.size() >= n && k.compare(k.size() - n, n, sfx) == 0
+                    && (k.size() == n || k[k.size() - n - 1] == '.');
+              };
+              if (ends("m_nPlayerCond") || ends("_condition_bits")) cond[0] |= condBits;
+              else if (ends("m_nPlayerCondEx")) cond[1] |= condBits;
+              else if (ends("m_nPlayerCondEx2")) cond[2] |= condBits;
+              else if (ends("m_nPlayerCondEx3")) cond[3] |= condBits;
+            }
+            auto hasBit = [&](std::uint32_t b) {
+              return b < 128u && ((cond[b / 32u] >> (b % 32u)) & 1u) != 0u;
+            };
+            if (hasBit(11) || hasBit(33) || hasBit(34) || hasBit(35) || hasBit(37)
+                || hasBit(38) || hasBit(39) || hasBit(40) || hasBit(44) || hasBit(56) || hasBit(105)) {
+              event.shooterCritState = 1;
+            } else if (hasBit(16) || hasBit(19) || hasBit(78)) {
+              event.shooterCritState = 2;
+            } else {
+              event.shooterCritState = 0;
+            }
+          }
+        }
       }
       else if (event.className == "CTETFParticleEffect") summary.tempParticleEffectFieldHits += event.knownFieldCount;
       else if (event.className == "CTETFExplosion" || event.className == "CTEExplosion") summary.tempExplosionFieldHits += event.knownFieldCount;

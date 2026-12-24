@@ -2,6 +2,8 @@
     ++mainLoopIterations;
     if (demoSession.progressiveLoader
         && demoSession.progressiveLoader->pollReady(demoNetworkSummary, g_entityInterpIndex)) {
+      g_entityHistoryGapCount = demoNetworkSummary.entityHistoryGapEvents
+        + (demoNetworkSummary.entityHistoryHasGap && demoNetworkSummary.entityHistoryGapEvents == 0 ? 1u : 0u);
       damageEvents = hudCollectDamageEvents(demoNetworkSummary);
       cachedSceneTextValid = false;
       effectTimeline.clear();
@@ -337,19 +339,23 @@
               ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateDirector.targetIndex();
           const auto observer = std::find_if(g_workspacePlayerRows.begin(), g_workspacePlayerRows.end(),
             [target](const auto& row) { return row.entity == target && row.userId > 0; });
-          if (observer != g_workspacePlayerRows.end()) {
+          if (observer != g_workspacePlayerRows.end()
+              && (observer->team == 2 || observer->team == 3)) {
             const auto begin = std::upper_bound(povFeedbackEvents.begin(), povFeedbackEvents.end(),
               firstPacketTick + lastAudioTick, [](int tick, const auto& event) { return tick < event.tick; });
+            std::unordered_map<std::int32_t, int> teamByUid;
+            teamByUid.reserve(g_workspacePlayerRows.size());
+            for (const auto& row : g_workspacePlayerRows) {
+              if (row.userId > 0) teamByUid[row.userId] = row.team;
+            }
             bool cues[2]{};
             int maxHitDamage = 0;
             bool anyCritHit = false;
             for (auto it = begin; it != povFeedbackEvents.end() && it->tick <= firstPacketTick + g_playback.tick; ++it) {
               if (it->attacker != observer->userId) continue;
-              const auto victim = std::find_if(g_workspacePlayerRows.begin(), g_workspacePlayerRows.end(),
-                [&](const auto& row) { return row.userId == it->victim; });
-              if (victim == g_workspacePlayerRows.end() || (observer->team != 2 && observer->team != 3)
-                  || victim->team + observer->team != 5
-                  || victim->team == observer->team) continue;
+              const auto vIt = teamByUid.find(it->victim);
+              if (vIt == teamByUid.end() || vIt->second + observer->team != 5
+                  || vIt->second == observer->team) continue;
               cues[it->kill ? 1 : 0] = true;
               if (!it->kill) {
                 if (it->damage > maxHitDamage) maxHitDamage = it->damage;
@@ -1540,74 +1546,18 @@
       }
       // In POV demos, DT_LocalWeaponData (m_iClip1) and DT_LocalPlayerExclusive
       // (m_iAmmo) are only networked for the recorder, never for other players.
-      // Reconstruct active-weapon clip count from known weapon max-clip and
-      // CTEPlayerAnimEvent (AttackPrimary / Reload / ReloadLoop) while keeping
-      // reserveAmmoKnown=false (reserve ammo is never networked by TF2 server).
-      if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
-          && g_recordingClassification.recorderEntityIndex > 0
-          && hudTargetEntity > 0
-          && hudTargetEntity != g_recordingClassification.recorderEntityIndex) {
+      // Hide clip & reserve ammo numbers for all non-recorder POV players.
+      const bool povNonRecorderTarget =
+        g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+        && hudTargetEntity > 0
+        && (g_recordingClassification.recorderEntityIndex > 0
+            ? (hudTargetEntity != g_recordingClassification.recorderEntityIndex)
+            : !hudState.clipKnown);
+      if (povNonRecorderTarget) {
         hudState.clipKnown = false;
         hudState.reserveAmmoKnown = false;
-        const auto wLookup = tf2::native::findPlayerActiveWeaponBodyInput(
-          currentEntityStates, demoNetworkSummary.serverClassSchemas,
-          hudTargetEntity, std::string{}, demoNetworkSummary.modelPrecache);
-        if (wLookup.weaponEntityPresent && !wLookup.worldModelPath.empty()) {
-          std::string lw = wLookup.worldModelPath;
-          for (char& ch : lw) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-          auto hasW = [&](const char* s) { return lw.find(s) != std::string::npos; };
-          int maxClip = -1;
-          bool shellReload = true;
-          if (hasW("blackbox")) { maxClip = 3; }
-          else if (hasW("rocket") || hasW("directhit") || hasW("direct_hit") || hasW("original")
-              || hasW("airstrike") || hasW("cow_mangler") || hasW("cowmangler")) { maxClip = 4; }
-          else if (hasW("liberty_launcher")) { maxClip = 5; }
-          else if (hasW("bazooka") || hasW("beggar") || hasW("dumpster")) { maxClip = 3; }
-          else if (hasW("force_a_nature") || hasW("soda_popper") || hasW("double_barrel")) { maxClip = 2; shellReload = false; }
-          else if (hasW("shortstop")) { maxClip = 4; shellReload = false; }
-          else if (hasW("scattergun") || hasW("babyface") || hasW("back_scatter")) { maxClip = 6; }
-          else if (hasW("family_business")) { maxClip = 8; }
-          else if (hasW("frontier_justice")) { maxClip = 3; }
-          else if (hasW("reserve_shooter") || hasW("rescue_ranger")) { maxClip = 4; }
-          else if (hasW("shotgun") || hasW("panic_attack")) { maxClip = 6; }
-          else if (hasW("winger")) { maxClip = 5; shellReload = false; }
-          else if (hasW("pocket_pistol")) { maxClip = 9; shellReload = false; }
-          else if (hasW("pistol") || hasW("lugermorph") || hasW("ttg_max_gun") || hasW("capper")) { maxClip = 12; shellReload = false; }
-          else if (hasW("loch_n_load") || hasW("lochnload")) { maxClip = 3; }
-          else if (hasW("grenade") || hasW("iron_bomber") || hasW("loose_cannon") || hasW("demo_cannon")) { maxClip = 4; }
-          else if (hasW("quickiebomb")) { maxClip = 4; }
-          else if (hasW("sticky") || hasW("stickybomb")) { maxClip = 8; }
-          else if (hasW("syringegun") || hasW("syringe") || hasW("blutsauger") || hasW("overdose")) { maxClip = 40; shellReload = false; }
-          else if (hasW("crossbow") || hasW("crusader") || hasW("flare") || hasW("detonator") || hasW("scorch_shot")) { maxClip = 1; shellReload = false; }
-          else if (hasW("smg") || hasW("carbine")) { maxClip = 25; shellReload = false; }
-          else if (hasW("revolver") || hasW("ambassador") || hasW("letranger") || hasW("enforcer") || hasW("diamondback") || hasW("ttg_sam_gun")) { maxClip = 6; shellReload = false; }
-          else if (hasW("bison") || hasW("pomson")) { maxClip = 4; }
-
-          if (maxClip > 0) {
-            int estClip = maxClip;
-            const std::int32_t evalTick = sceneTickKnown ? sceneTick : resolvedSceneTick;
-            const auto evIt = playerAnimationEvents.find(static_cast<std::uint16_t>(hudTargetEntity));
-            if (evIt != playerAnimationEvents.end() && evalTick >= 0) {
-              const std::int32_t windowStart = std::max<std::int32_t>(0, evalTick - 1200);
-              auto it = std::lower_bound(evIt->second.begin(), evIt->second.end(), windowStart,
-                [](const tf2::native::PlayerAnimEventSample* ev, std::int32_t t) { return ev->tick < t; });
-              auto endIt = std::upper_bound(it, evIt->second.end(), evalTick,
-                [](std::int32_t t, const tf2::native::PlayerAnimEventSample* ev) { return t < ev->tick; });
-              for (; it != endIt; ++it) {
-                const auto evCode = (*it)->event;
-                if (evCode == tf2::native::kPlayerAnimEventAttackPrimary) {
-                  if (estClip > 0) --estClip;
-                } else if (evCode == tf2::native::kPlayerAnimEventReloadLoop) {
-                  if (estClip < maxClip) ++estClip;
-                } else if (evCode == tf2::native::kPlayerAnimEventReload) {
-                  if (!shellReload) estClip = maxClip;
-                }
-              }
-            }
-            hudState.clip = estClip;
-            hudState.clipKnown = true;
-          }
-        }
+        hudState.clip = -1;
+        hudState.reserveAmmo = -1;
       }
       // Evidence for the gate: names the entity the reading came from and what was
       // read from it, so "the readout follows the name line" is assertable from a trace.
@@ -1623,13 +1573,18 @@
       if (sceneTickResolved) {
         const bool ovOn = g_overlayToggle.enabled();
         const bool dmgOn = renderer.settings().showDamageNumbers;
-        if (!cachedSceneTextValid || cachedSceneTextTick != sceneTick || cachedSceneTextOverlay != ovOn
+        static double s_cachedSceneTextEntryTick = -1.0;
+        const bool subTickChanged = std::abs(sceneEntryTick - s_cachedSceneTextEntryTick) >= 0.25;
+        if (!cachedSceneTextValid || cachedSceneTextTick != sceneTick || subTickChanged
+            || cachedSceneTextOverlay != ovOn
             || cachedSceneTextStack != g_stackDamageNumbers || cachedSceneTextDamage != dmgOn) {
           hudUpdateSceneText(renderer, demoNetworkSummary, currentEntityStates, damageEvents,
             sceneTick, sceneEntryTick, firstPacketTick, g_playback.tickRate,
-            ovOn, g_stackDamageNumbers, readIntSlot, playerVisibilityAtTick);
+            ovOn, g_stackDamageNumbers, readIntSlot, playerVisibilityAtTick,
+            &g_recordingClassification);
           cachedSceneTextValid = true;
           cachedSceneTextTick = sceneTick;
+          s_cachedSceneTextEntryTick = sceneEntryTick;
           cachedSceneTextOverlay = ovOn;
           cachedSceneTextStack = g_stackDamageNumbers;
           cachedSceneTextDamage = dmgOn;
