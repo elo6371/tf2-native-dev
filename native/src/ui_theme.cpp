@@ -11,10 +11,14 @@ std::atomic<int> g_uiTheme{static_cast<int>(UiTheme::Original)};
 
 using DwmSetWindowAttributeFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
 
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+
 DwmSetWindowAttributeFn resolveDwmSetWindowAttribute() {
   static DwmSetWindowAttributeFn fn = []() -> DwmSetWindowAttributeFn {
     HMODULE mod = GetModuleHandleW(L"dwmapi.dll");
-    if (!mod) mod = LoadLibraryW(L"dwmapi.dll");
+    if (!mod) mod = LoadLibraryExW(L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!mod) return nullptr;
     return reinterpret_cast<DwmSetWindowAttributeFn>(
         GetProcAddress(mod, "DwmSetWindowAttribute"));

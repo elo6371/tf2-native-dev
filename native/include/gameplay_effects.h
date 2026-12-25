@@ -245,10 +245,13 @@ struct GameplayFxReading {
   const FxMinigun* minigunForPlayer(std::int32_t playerEntity) const;
 };
 
+class EntityFieldCache;
+
 GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
                                  const DemoNetworkSummary& summary,
                                  std::int32_t tick,
-                                 FxUberSource source);
+                                 FxUberSource source,
+                                 const EntityFieldCache* fieldCache = nullptr);
 
 // ---- the draw list -----------------------------------------------------------
 // Map units, Z up, exactly like every other world vertex before the renderer's

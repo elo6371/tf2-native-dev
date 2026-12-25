@@ -223,6 +223,9 @@ PersistentSettings loadSettings() {
   // viewModelFov here: that legacy coupling made a weapon setting move the map.
   result.render.worldFov = static_cast<float>(readInt(file, L"worldFov", 90));
   result.render.vsync = readBool(file, L"vsync", false);
+  // FPS cap UI removed: always default to 240Hz (CLI --fps-cap can still override).
+  result.fpsCapGiven = false;
+  result.render.fpsCap = 240;
   // Owner 2026-11-26 19:45: the two texture knobs. Their fallbacks are the
   // compiled defaults (2 and 512), so a file written before these keys existed --
   // or no file at all -- still reads the values every pinned capture was made
@@ -378,6 +381,8 @@ bool saveSettings(const PersistentSettings& settings) {
       || !writeInt(temporary, L"viewModelFov", static_cast<int>(render.viewModelFov + 0.5f))
       || !writeInt(temporary, L"worldFov", static_cast<int>(render.worldFov + 0.5f))
       || !writeBool(temporary, L"vsync", render.vsync)
+      || (settings.fpsCapGiven
+          && !writeInt(temporary, L"fpsCap", render.fpsCap <= 0 ? 0 : std::clamp(render.fpsCap, 30, 1000)))
       // Owner 2026-11-26 20:15 (lead): the two texture knobs are a deliberate
       // exception to T53 below, and they are written only when this run ASKED for
       // them (PersistentSettings' two `*Given` flags: the switch was passed, or the
@@ -484,7 +489,7 @@ bool saveSettings(const PersistentSettings& settings) {
   // settings were reset" and that no gate would have caught, because every
   // existing gate reads [renderer] only. The copy runs before the temp file is
   // moved into place, so a failure leaves the old file untouched.
-  if (!copyIniSectionsExcept(file, temporary, kSection)) {
+  if (!copyIniSectionsExcept(file, temporary, std::vector<std::wstring>{kSection, kDetectionSection})) {
     DeleteFileW(temporary.c_str());
     return false;
   }

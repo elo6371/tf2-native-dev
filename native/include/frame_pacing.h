@@ -32,9 +32,11 @@ public:
     std::size_t totalFrames = 0;
     std::size_t spikesGt25ms = 0;
     double avgFrameMs = 0.0;
+    double p50FrameMs = 0.0;
     double p95FrameMs = 0.0;
     double p99FrameMs = 0.0;
     double maxFrameMs = 0.0;
+    double stdDevMs = 0.0;
     double avgInterpMs = 0.0;
     double avgUploadMs = 0.0;
     double avgDrawPresentMs = 0.0;
@@ -107,8 +109,15 @@ public:
     };
     const double inv = 1.0 / static_cast<double>(n);
     out.avgFrameMs = sumFrame * inv;
+    out.p50FrameMs = pct(0.50);
     out.p95FrameMs = pct(0.95);
     out.p99FrameMs = pct(0.99);
+    double varSum = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+      const double d = ring_[i].frameMs - out.avgFrameMs;
+      varSum += d * d;
+    }
+    out.stdDevMs = std::sqrt(varSum * inv);
     out.avgInterpMs = sumInterp * inv;
     out.avgUploadMs = sumUpload * inv;
     out.avgDrawPresentMs = sumDrawPresent * inv;
@@ -121,12 +130,12 @@ public:
     const Summary s = summarize();
     char buffer[512]{};
     std::snprintf(buffer, sizeof(buffer),
-      "frame-pacing: tag=%s totalFrames=%zu windowFrames=%zu avgFrameMs=%.2f p95FrameMs=%.2f "
-      "p99FrameMs=%.2f maxFrameMs=%.2f spikesGt25ms=%zu entityInterpMs=%.3f uploadMs=%.3f "
-      "drawPresentMs=%.3f uiD2dMs=%.3f latencyWaitMs=%.3f",
-      tag ? tag : "periodic", s.totalFrames, s.frames, s.avgFrameMs, s.p95FrameMs,
-      s.p99FrameMs, s.maxFrameMs, s.spikesGt25ms, s.avgInterpMs, s.avgUploadMs,
-      s.avgDrawPresentMs, s.avgUiD2dMs, s.avgLatencyWaitMs);
+      "frame-pacing: tag=%s totalFrames=%zu windowFrames=%zu avgFrameMs=%.2f p50FrameMs=%.2f "
+      "p95FrameMs=%.2f p99FrameMs=%.2f maxFrameMs=%.2f stdDevMs=%.2f spikesGt25ms=%zu "
+      "entityInterpMs=%.3f uploadMs=%.3f drawPresentMs=%.3f uiD2dMs=%.3f latencyWaitMs=%.3f",
+      tag ? tag : "periodic", s.totalFrames, s.frames, s.avgFrameMs, s.p50FrameMs,
+      s.p95FrameMs, s.p99FrameMs, s.maxFrameMs, s.stdDevMs, s.spikesGt25ms, s.avgInterpMs,
+      s.avgUploadMs, s.avgDrawPresentMs, s.avgUiD2dMs, s.avgLatencyWaitMs);
     return std::string(buffer);
   }
 

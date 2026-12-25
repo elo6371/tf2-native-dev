@@ -8,6 +8,10 @@
 // which needs it to report the same refusal setWindowFullscreen() applies -- can
 // read it. A static inside the anonymous namespace that follows would also be
 // visible from global scope, but not from a definition that sits ABOVE it.
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include "demo_batch_scan.h"
 static bool g_windowSizePinned = false;
 static tf2::native::DemoLibrary g_demoLibrary;
@@ -73,10 +77,25 @@ static void applyD2dStartupWindowSize(HWND window) {
 struct RecentDemoMetaCacheEntry {
   bool exists = false;
   bool analyzed = false;
+  bool pending = false;
   std::string mapName;
+  std::uint64_t lastUsed = 0;
 };
 
-static std::unordered_map<std::wstring, RecentDemoMetaCacheEntry> g_recentDemoMetaCache;
+struct RecentDemoMetaState {
+  std::mutex mutex;
+  std::condition_variable cv;
+  std::unordered_map<std::wstring, RecentDemoMetaCacheEntry> cache;
+  std::deque<std::pair<std::filesystem::path, std::uint64_t>> queue;
+  std::uint64_t clock = 0;
+  std::uint64_t epoch = 0;
+  bool stopping = false;
+  bool workerStarted = false;
+  std::thread worker;
+};
+
+static std::shared_ptr<RecentDemoMetaState> g_recentDemoMetaState =
+  std::make_shared<RecentDemoMetaState>();
 static bool g_demoCacheStatsValid = false;
 static std::uint64_t g_demoCacheBytes = 0;
 static std::size_t g_demoCacheFiles = 0;
@@ -145,7 +164,12 @@ void d2dClearDemoCacheCallback(void*) {
       }
     }
   }
-  g_recentDemoMetaCache.clear();
+  {
+    std::lock_guard<std::mutex> lock(g_recentDemoMetaState->mutex);
+    ++g_recentDemoMetaState->epoch;
+    g_recentDemoMetaState->cache.clear();
+    g_recentDemoMetaState->queue.clear();
+  }
   refreshDemoCacheStats(true);
   if (g_productWindow) InvalidateRect(g_productWindow, nullptr, FALSE);
 }
@@ -181,34 +205,123 @@ static std::string readDemoHeaderMapNameFast(const std::filesystem::path& path) 
   return map;
 }
 
-static const RecentDemoMetaCacheEntry& queryRecentDemoMeta(const std::filesystem::path& path) {
-  static const RecentDemoMetaCacheEntry kEmpty{};
-  if (path.empty()) return kEmpty;
+static void evictRecentDemoMetaLruLocked(RecentDemoMetaState& state) {
+  constexpr std::size_t kMaxRecentMetaEntries = 256u;
+  while (state.cache.size() >= kMaxRecentMetaEntries) {
+    auto victim = state.cache.end();
+    for (auto it = state.cache.begin(); it != state.cache.end(); ++it) {
+      if (it->second.pending) continue;
+      if (victim == state.cache.end() || it->second.lastUsed < victim->second.lastUsed) {
+        victim = it;
+      }
+    }
+    if (victim == state.cache.end()) victim = state.cache.begin();
+    state.cache.erase(victim);
+  }
+}
+
+static void ensureRecentDemoMetaWorkerLocked(const std::shared_ptr<RecentDemoMetaState>& state) {
+  if (state->workerStarted || state->stopping) return;
+  state->workerStarted = true;
+  state->worker = std::thread([state]() {
+    for (;;) {
+      std::filesystem::path nextPath;
+      std::uint64_t jobEpoch = 0;
+      {
+        std::unique_lock<std::mutex> lock(state->mutex);
+        state->cv.wait(lock, [&state]() { return state->stopping || !state->queue.empty(); });
+        if (state->stopping) return;
+        auto job = std::move(state->queue.front());
+        state->queue.pop_front();
+        nextPath = std::move(job.first);
+        jobEpoch = job.second;
+      }
+      RecentDemoMetaCacheEntry resolved{};
+      std::error_code ec;
+      resolved.exists = std::filesystem::is_regular_file(nextPath, ec) && !ec;
+      if (resolved.exists) {
+        resolved.mapName = readDemoHeaderMapNameFast(nextPath);
+        resolved.analyzed = tf2::native::main_internal::hasDemoAnalysisCache(nextPath);
+      }
+      resolved.pending = false;
+      bool updated = false;
+      {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (!state->stopping && jobEpoch == state->epoch) {
+          const std::wstring key = normalizeRecentPathKey(nextPath);
+          auto it = state->cache.find(key);
+          if (it != state->cache.end()) {
+            const bool keepAnalyzed = it->second.analyzed;
+            const std::string keepMap = it->second.mapName;
+            resolved.analyzed = resolved.analyzed || keepAnalyzed;
+            if (resolved.mapName.empty()) resolved.mapName = keepMap;
+            resolved.lastUsed = ++state->clock;
+            it->second = std::move(resolved);
+            updated = true;
+          }
+        }
+      }
+      if (updated && g_productWindow && IsWindow(g_productWindow)) {
+        InvalidateRect(g_productWindow, nullptr, FALSE);
+      }
+    }
+  });
+}
+
+static void stopRecentDemoMetaWorker() {
+  std::thread workerToJoin;
+  {
+    std::lock_guard<std::mutex> lock(g_recentDemoMetaState->mutex);
+    g_recentDemoMetaState->stopping = true;
+    g_recentDemoMetaState->queue.clear();
+    if (g_recentDemoMetaState->worker.joinable()) {
+      workerToJoin = std::move(g_recentDemoMetaState->worker);
+    }
+  }
+  g_recentDemoMetaState->cv.notify_all();
+  if (workerToJoin.joinable()) workerToJoin.join();
+}
+
+static RecentDemoMetaCacheEntry queryRecentDemoMeta(const std::filesystem::path& path) {
+  if (path.empty()) return {};
   const std::wstring key = normalizeRecentPathKey(path);
-  auto it = g_recentDemoMetaCache.find(key);
-  if (it != g_recentDemoMetaCache.end()) return it->second;
+  const auto state = g_recentDemoMetaState;
+  std::lock_guard<std::mutex> lock(state->mutex);
+  auto it = state->cache.find(key);
+  if (it != state->cache.end()) {
+    it->second.lastUsed = ++state->clock;
+    return it->second;
+  }
+  // Never run full-file SHA-256 on the UI thread; insert a placeholder and
+  // resolve header/cache state asynchronously on the background worker.
+  evictRecentDemoMetaLruLocked(*state);
   RecentDemoMetaCacheEntry entry{};
-  std::error_code ec;
-  entry.exists = std::filesystem::is_regular_file(path, ec) && !ec;
-  if (entry.exists) {
-    entry.mapName = readDemoHeaderMapNameFast(path);
-    entry.analyzed = tf2::native::main_internal::hasDemoAnalysisCache(path);
-  }
-  if (g_recentDemoMetaCache.size() >= 128u) {
-    g_recentDemoMetaCache.clear();
-  }
-  auto [inserted, _] = g_recentDemoMetaCache.emplace(key, std::move(entry));
+  entry.pending = true;
+  entry.lastUsed = ++state->clock;
+  auto [inserted, _] = state->cache.emplace(key, entry);
+  state->queue.emplace_back(path, state->epoch);
+  ensureRecentDemoMetaWorkerLocked(state);
+  state->cv.notify_one();
   return inserted->second;
 }
 
 static void markRecentDemoMetaAnalyzed(const std::filesystem::path& path, const std::string& mapName) {
   if (path.empty()) return;
   const std::wstring key = normalizeRecentPathKey(path);
-  auto& entry = g_recentDemoMetaCache[key];
-  entry.exists = true;
-  entry.analyzed = true;
-  if (!mapName.empty()) entry.mapName = mapName;
-  else if (entry.mapName.empty()) entry.mapName = readDemoHeaderMapNameFast(path);
+  const std::string fallbackMap = mapName.empty() ? readDemoHeaderMapNameFast(path) : std::string{};
+  const auto state = g_recentDemoMetaState;
+  std::lock_guard<std::mutex> lock(state->mutex);
+  auto it = state->cache.find(key);
+  if (it == state->cache.end()) {
+    evictRecentDemoMetaLruLocked(*state);
+    it = state->cache.emplace(key, RecentDemoMetaCacheEntry{}).first;
+  }
+  it->second.exists = true;
+  it->second.analyzed = true;
+  it->second.pending = false;
+  it->second.lastUsed = ++state->clock;
+  if (!mapName.empty()) it->second.mapName = mapName;
+  else if (it->second.mapName.empty()) it->second.mapName = fallbackMap;
 }
 
 // D2D step 2: the runtime owns drawing and startup input only; every action it
@@ -222,7 +335,7 @@ tf2::native::UiSnapshot d2dSnapshotCallback(void*) {
   snapshot.skipMotionAnalysis = g_launcherImport.skipAnalysis;
   if (g_launcherImport.load == LauncherLoad::Results
       && !g_launcherImport.demo.empty() && snapshot.motionAnalysis.valid) {
-    const auto& prev = queryRecentDemoMeta(g_launcherImport.demo);
+    const RecentDemoMetaCacheEntry prev = queryRecentDemoMeta(g_launcherImport.demo);
     const bool newlyAnalyzed = !prev.analyzed;
     markRecentDemoMetaAnalyzed(g_launcherImport.demo, snapshot.mapName);
     if (newlyAnalyzed) g_demoCacheStatsValid = false;
@@ -236,7 +349,7 @@ tf2::native::UiSnapshot d2dSnapshotCallback(void*) {
     snapshot.recentDemoAnalyzed.resize(snapshot.recentDemos.size(), false);
     snapshot.recentDemoMaps.resize(snapshot.recentDemos.size());
     for (std::size_t i = 0; i < snapshot.recentDemos.size(); ++i) {
-      const auto& meta = queryRecentDemoMeta(snapshot.recentDemos[i]);
+      const RecentDemoMetaCacheEntry meta = queryRecentDemoMeta(snapshot.recentDemos[i]);
       snapshot.recentDemoAnalyzed[i] = meta.exists && meta.analyzed;
       snapshot.recentDemoMaps[i] = meta.mapName;
     }
@@ -310,6 +423,30 @@ static bool g_choosingDemoFile = false;
 
 // Relaunch through the normal map and model loader, with an analysis review
 // before the workspace is opened.
+static std::wstring quoteWinArg(const std::wstring& arg) {
+  std::wstring out;
+  out.reserve(arg.size() + 4);
+  out.push_back(L'"');
+  std::size_t backslashes = 0;
+  for (wchar_t ch : arg) {
+    if (ch == L'\\') {
+      ++backslashes;
+      continue;
+    }
+    if (ch == L'"') {
+      out.append(backslashes * 2 + 1, L'\\');
+      out.push_back(L'"');
+    } else {
+      out.append(backslashes, L'\\');
+      out.push_back(ch);
+    }
+    backslashes = 0;
+  }
+  out.append(backslashes * 2, L'\\');
+  out.push_back(L'"');
+  return out;
+}
+
 bool d2dOpenDemoPath(std::filesystem::path path) {
   if (path.empty() || g_choosingDemoFile) return false;
   if (g_launcherImport.load == LauncherLoad::Analyzing || g_launcherImport.load == LauncherLoad::Preparing) return false;
@@ -329,7 +466,6 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
     g_launcherImport.progress = 0;
     g_launcherImport.skipAnalysis = false;
     g_launcherImport.selection = -2;
-    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
     g_launcherImport.load = LauncherLoad::Analyzing;
     return true;
   }
@@ -346,19 +482,16 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
     return false;
   }
   std::wstring commandLine;
-  commandLine.reserve(MAX_PATH + path.wstring().size() + 32);
-  commandLine += L'"';
-  commandLine += modulePath;
-  commandLine += L"\" --launcher-import --demo \"";
-  commandLine += path.wstring();
+  commandLine.reserve(MAX_PATH + path.wstring().size() + 64);
+  commandLine += quoteWinArg(modulePath);
+  commandLine += L" --launcher-import --demo ";
+  commandLine += quoteWinArg(path.wstring());
   // No --ui-shell-d2d here: D2D is the default since 2026-12-04, so a relaunch
   // that re-stated it would keep the launcher coupled to a switch the product no
   // longer needs -- and would break the moment the default is renamed.
-  commandLine += L"\"";
   if (!g_d2dRequestedTfRoot.empty()) {
-    commandLine += L" --tf-root \"";
-    commandLine += g_d2dRequestedTfRoot.wstring();
-    commandLine += L"\"";
+    commandLine += L" --tf-root ";
+    commandLine += quoteWinArg(g_d2dRequestedTfRoot.wstring());
   }
   if (g_d2dRelaunchAudioDisabled) commandLine += L" --audio-disabled";
   if (g_d2dRelaunchLowMemory) commandLine += L" --quality low-memory";
@@ -370,7 +503,7 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
   STARTUPINFOW startupInfo{};
   startupInfo.cb = sizeof(startupInfo);
   PROCESS_INFORMATION processInfo{};
-  const BOOL created = CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr,
+  const BOOL created = CreateProcessW(modulePath, commandLine.data(), nullptr, nullptr,
     FALSE, 0, nullptr, nullptr, &startupInfo, &processInfo);
   if (!created) {
     traceFmt("analysis: d2d open relaunch failed reason=create-process error=%lu",

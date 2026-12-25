@@ -1500,6 +1500,11 @@ static bool applyAnimationActionLayer(const AnimationBinding& binding,
       if (childSeq.animDesc < 0 || static_cast<std::size_t>(childSeq.animDesc) >= binding.anims.animations.size()) continue;
       const auto& childAnim = binding.anims.animations[static_cast<std::size_t>(childSeq.animDesc)];
       float layerGain = 1.0f;
+      if (al.start > 0.0f && cyc < al.start) {
+        layerGain = 0.0f;
+      } else if (al.end > al.start && al.end < 1.0f && cyc >= al.end) {
+        layerGain = 0.0f;
+      }
       if (al.peak > al.start && cyc < al.peak) {
         layerGain = std::clamp((cyc - al.start) / (al.peak - al.start), 0.0f, 1.0f);
       } else if (al.end > al.tail && cyc > al.tail) {
@@ -1507,15 +1512,27 @@ static bool applyAnimationActionLayer(const AnimationBinding& binding,
       }
       const float effWeight = action.weight * layerGain;
       if (effWeight <= 0.001f) continue;
-      auto childSample = action.interpolateCycle && std::isfinite(action.cycle)
-        ? sampleInterpolatedPose(binding.anims, childSeq.animDesc,
-            static_cast<double>(cyc) * childAnim.frameCount, childSeq.looping)
-        : sampleAnimDescCached(binding.anims, childSeq.animDesc, childSeq.looping, actionTick, request.tickRate);
-      if (childSample.status != AnimationStatus::Ok) continue;
       LocalPose childPose;
-      childPose.position = std::move(childSample.localPosition);
-      childPose.rotation = std::move(childSample.localRotation);
-      auto childMask = std::move(childSample.boneAnimated);
+      std::vector<std::uint8_t> childMask;
+      if (childSeq.grid.valid) {
+        GridPoseSample childGrid;
+        std::string childGridReason;
+        if (!samplePoseGrid(binding, childSeq, request, true, cyc,
+            childGrid, childGridReason, action.interpolateCycle)) {
+          continue;
+        }
+        childPose = std::move(childGrid.pose);
+        childMask = std::move(childGrid.boneMask);
+      } else {
+        auto childSample = action.interpolateCycle && std::isfinite(action.cycle)
+          ? sampleInterpolatedPose(binding.anims, childSeq.animDesc,
+              static_cast<double>(cyc) * childAnim.frameCount, childSeq.looping)
+          : sampleAnimDescCached(binding.anims, childSeq.animDesc, childSeq.looping, actionTick, request.tickRate);
+        if (childSample.status != AnimationStatus::Ok) continue;
+        childPose.position = std::move(childSample.localPosition);
+        childPose.rotation = std::move(childSample.localRotation);
+        childMask = std::move(childSample.boneAnimated);
+      }
       if (action.preserveLowerBody) maskPlayerUpperBodyAction(binding.anims, childMask);
       const auto& cw = childSeq.weights;
       const auto* cWeights = cw.readable && !cw.weights.empty() ? &cw.weights : nullptr;

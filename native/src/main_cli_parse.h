@@ -110,6 +110,16 @@
       }
       if (wcscmp(arguments[i], L"--vsync") == 0) { persistent.render.vsync = true; continue; }
       if (wcscmp(arguments[i], L"--no-vsync") == 0) { persistent.render.vsync = false; continue; }
+      if (wcscmp(arguments[i], L"--fps-cap") == 0 && i + 1 < argumentCount) {
+        wchar_t* end = nullptr;
+        const long parsed = wcstol(arguments[i + 1], &end, 10);
+        if (end && *end == L'\0' && (parsed == 0 || (parsed >= 30 && parsed <= 1000))) {
+          persistent.render.fpsCap = static_cast<int>(parsed);
+          persistent.fpsCapGiven = true;
+          ++i;
+          continue;
+        }
+      }
       // I5: consumed before the ladder for the C1061 reason above -- it only sets a
       // flag and reads no argument.
       if (wcscmp(arguments[i], L"--world-sky-3d-fog") == 0) { worldSky3dFogGiven = true; continue; }

@@ -26,6 +26,22 @@
           mapNetworkEntities.clear();
           mapNetworkDraws.clear();
           sapperParents.clear();
+          int mapPropRecorderCluster = -1;
+          if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+              && g_recordingClassification.recorderEntityIndex > 0
+              && static_cast<std::size_t>(g_recordingClassification.recorderEntityIndex) < currentEntityStates.size()) {
+            const auto& recState = currentEntityStates[static_cast<std::size_t>(g_recordingClassification.recorderEntityIndex)];
+            float recOrig[3] = {0.0f, 0.0f, 0.0f};
+            if (recState.classId >= 0 && tf2::native::readEntityTransformOrigin(recState, recOrig)) {
+              mapPropRecorderCluster = tf2::native::BspParser::clusterAt(displayMap, recOrig[0], recOrig[1], recOrig[2] + 32.0f);
+            }
+          }
+          struct ActivePropKey {
+            std::string cacheKey;
+            float x, y, z;
+          };
+          std::vector<ActivePropKey> activeMapProps;
+          std::vector<std::uint8_t> mapDrawDormantFlags;
         for (std::size_t entity = 0; entity < currentEntityStates.size(); ++entity) {
           const auto& state = currentEntityStates[entity];
           if (state.classId < 0) continue;
@@ -126,6 +142,17 @@
             ++mapNetworkPoseRefused;
             traceFmt("map: model pose-refused entity=%zu path=%s reason=%s", entity, path.c_str(), reason.c_str());
             continue;
+          }
+          const bool entityIsDormant = !tf2::native::entityDormantShouldDraw(sceneDormantByIndex, entity);
+          if (exemptPovStatic && entityIsDormant && mapPropRecorderCluster >= 0) {
+            // In Source POV demos, Disable/EF_NODRAW props leave PVS without sending EF_NODRAW.
+            // If the prop's cluster is visible from the recorder's cluster yet the entity is dormant,
+            // it was disabled/killed on the server (e.g. pl_upward RED/BLU cap signs & banners).
+            const int propCluster = tf2::native::BspParser::clusterAt(displayMap, matrix[3], matrix[7], matrix[11]);
+            if (propCluster >= 0 && tf2::native::BspParser::clusterVisible(displayMap, mapPropRecorderCluster, propCluster)) {
+              ++mapNetworkHidden;
+              continue;
+            }
           }
           // T62: a map model has no id in this pass (it is named by the
           // world-prop view, not this one), so submitting it here paints an
@@ -248,8 +275,45 @@
               }
             }
           }
+          if (!entityIsDormant) {
+            activeMapProps.push_back({draw.cacheKey, matrix[3], matrix[7], matrix[11]});
+          }
+          mapDrawDormantFlags.push_back(entityIsDormant ? 1u : 0u);
           mapNetworkDraws.push_back(std::move(draw));
         }
+          // Free-cam co-located dedup: if a dormant POV map prop shares the same model and position
+          // (within 32 HU) with an active non-dormant prop (e.g. swapped RED/BLU cap signs),
+          // hide the stale dormant copy even when the recorder is outside that area's PVS.
+          if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov && !activeMapProps.empty()) {
+            std::size_t writeIdx = 0;
+            for (std::size_t readIdx = 0; readIdx < mapNetworkDraws.size(); ++readIdx) {
+              bool dropDormant = false;
+              if (readIdx < mapDrawDormantFlags.size() && mapDrawDormantFlags[readIdx] != 0u) {
+                const auto& d = mapNetworkDraws[readIdx];
+                const float dx0 = d.localPositionRows[3];
+                const float dy0 = d.localPositionRows[7];
+                const float dz0 = d.localPositionRows[11];
+                for (const auto& act : activeMapProps) {
+                  if (act.cacheKey == d.cacheKey) {
+                    const float ddx = act.x - dx0;
+                    const float ddy = act.y - dy0;
+                    const float ddz = act.z - dz0;
+                    if (ddx * ddx + ddy * ddy + ddz * ddz <= 32.0f * 32.0f) {
+                      dropDormant = true;
+                      break;
+                    }
+                  }
+                }
+              }
+              if (dropDormant) {
+                ++mapNetworkHidden;
+              } else {
+                if (writeIdx != readIdx) mapNetworkDraws[writeIdx] = std::move(mapNetworkDraws[readIdx]);
+                ++writeIdx;
+              }
+            }
+            mapNetworkDraws.resize(writeIdx);
+          }
           s_cachedMapNetBaseDrawCount = mapNetworkDraws.size();
           s_cachedMapNetTickGen = g_demoSessionGeneration;
           s_cachedMapNetTick = sceneTickKnown ? sceneTick : -2;

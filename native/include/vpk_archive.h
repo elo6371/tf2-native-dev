@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -11,6 +12,13 @@ namespace tf2::native {
 
 class VpkArchive {
 public:
+  struct CachedVolume;
+  VpkArchive() = default;
+  ~VpkArchive();
+  VpkArchive(const VpkArchive&) = delete;
+  VpkArchive& operator=(const VpkArchive&) = delete;
+  VpkArchive(VpkArchive&&) = delete;
+  VpkArchive& operator=(VpkArchive&&) = delete;
   // Which store answered a read. `PreloadOnly` means the bytes lived in the
   // directory tree itself and no data file was touched at all -- a zero-length
   // entry and a fully preloaded one look the same to a caller that only reads
@@ -53,6 +61,8 @@ private:
 
   std::filesystem::path directoryFile_;
   std::unordered_map<std::uint16_t, std::filesystem::path> volumeFiles_;
+  mutable std::mutex volumeHandleMutex_;
+  mutable std::unordered_map<std::uint16_t, std::shared_ptr<CachedVolume>> volumeHandles_;
   std::unordered_map<std::string, Entry> entries_;
 };
 

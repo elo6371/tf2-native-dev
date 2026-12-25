@@ -19,6 +19,42 @@ const char* assetStoreName(AssetStore store) {
 }
 
 namespace {
+constexpr std::uint64_t kMaxLooseAssetBytes = 256ULL * 1024ULL * 1024ULL;
+
+bool isSafeRelativeAssetPath(const std::string& path) {
+  if (path.empty() || path.find('\0') != std::string::npos) return false;
+  if (path.front() == '/' || path.front() == '\\') return false;
+  if (path.rfind("\\\\.\\", 0) == 0 || path.rfind("\\\\?\\", 0) == 0) return false;
+  std::size_t start = 0;
+  while (start <= path.size()) {
+    const std::size_t slash = path.find_first_of("/\\", start);
+    const std::string_view part(path.data() + start,
+      (slash == std::string::npos ? path.size() : slash) - start);
+    if (part == "..") return false;
+    if (start == 0 && part.find(':') != std::string_view::npos) return false;
+    for (unsigned char ch : part) {
+      if (ch < 0x20u || ch == ':') return false;
+    }
+    if (slash == std::string::npos) break;
+    start = slash + 1;
+  }
+  return true;
+}
+
+bool pathInsideRoot(const std::filesystem::path& root, const std::filesystem::path& candidate) {
+  std::error_code ec;
+  const auto canonRoot = std::filesystem::weakly_canonical(root, ec);
+  if (ec || canonRoot.empty()) return false;
+  const auto canonCandidate = std::filesystem::weakly_canonical(candidate, ec);
+  if (ec || canonCandidate.empty()) return false;
+  auto rIt = canonRoot.begin();
+  auto cIt = canonCandidate.begin();
+  for (; rIt != canonRoot.end(); ++rIt, ++cIt) {
+    if (cIt == canonCandidate.end() || *rIt != *cIt) return false;
+  }
+  return true;
+}
+
 std::vector<std::uint8_t> readWholeFile(const std::filesystem::path& path, std::string& error) {
   std::ifstream file(path, std::ios::binary | std::ios::ate);
   if (!file) {
@@ -28,6 +64,10 @@ std::vector<std::uint8_t> readWholeFile(const std::filesystem::path& path, std::
   const auto size = file.tellg();
   if (size < 0) {
     error = "cannot size loose asset";
+    return {};
+  }
+  if (static_cast<std::uint64_t>(size) > kMaxLooseAssetBytes) {
+    error = "loose asset exceeds size limit";
     return {};
   }
   std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
@@ -94,10 +134,11 @@ AssetLookup AssetStoreChain::lookup(const std::string& path) const {
     return false;
   };
   const auto tryLooseDir = [&](const std::filesystem::path& dir, const char* originLabel) -> bool {
-    if (dir.empty()) return false;
+    if (dir.empty() || !isSafeRelativeAssetPath(path)) return false;
     std::error_code error;
     const auto candidate = dir / std::filesystem::path(path);
-    if (std::filesystem::is_regular_file(candidate, error) && !error) {
+    if (std::filesystem::is_regular_file(candidate, error) && !error
+        && pathInsideRoot(dir, candidate)) {
       std::string looseError;
       auto bytes = readWholeFile(candidate, looseError);
       if (!looseError.empty()) {

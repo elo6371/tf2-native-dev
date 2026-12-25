@@ -356,65 +356,128 @@
     std::size_t bytes = 0;
     std::uint64_t lastUsed = 0;
   };
-  std::unordered_map<std::string, CachedSoundEntry> soundCache;
-  std::unordered_set<std::string> soundMissingCache;
-  constexpr std::size_t kSoundCacheLimit = 64u * 1024u * 1024u;
-  constexpr std::size_t kSoundCacheEntryLimit = 1024u;
-  std::size_t soundCacheBytes = 0;
-  std::uint64_t soundCacheClock = 0;
-  std::size_t soundResolutionFailures = 0;
-  soundScheduler.setSharedResolver([&soundArchives, &soundCache, &soundMissingCache, &soundCacheBytes,
-      &soundCacheClock, &soundResolutionFailures](
-      const std::string& name, std::shared_ptr<const tf2::native::WavPcmData>& out) {
-    const auto cached = soundCache.find(name);
-    if (cached != soundCache.end()) {
-      cached->second.lastUsed = ++soundCacheClock;
-      out = cached->second.wav;
-      return true;
+  struct AsyncSoundCache {
+    enum : std::size_t {
+      kSoundCacheLimit = 64u * 1024u * 1024u,
+      kSoundCacheEntryLimit = 1024u,
+      kPrewarmByteLimit = 48u * 1024u * 1024u,
+    };
+    std::vector<std::shared_ptr<const tf2::native::VpkArchive>> archives;
+    std::mutex mutex;
+    std::unordered_map<std::string, CachedSoundEntry> entries;
+    std::unordered_set<std::string> missing;
+    std::size_t bytes = 0;
+    std::uint64_t clock = 0;
+    std::size_t resolutionFailures = 0;
+    std::atomic<bool> stopRequested{false};
+    std::thread prewarmWorker;
+
+    ~AsyncSoundCache() {
+      stopRequested.store(true, std::memory_order_release);
+      if (prewarmWorker.joinable()) prewarmWorker.join();
     }
-    if (soundMissingCache.count(name) != 0) return false;
-    std::string failure;
-    for (const auto& archive : soundArchives) {
-      tf2::native::SoundResource resource;
-      // readSoundResource returns decoded PCM for both WAV and MP3; gate on
-      // playability rather than codec so decoded MP3 events reach the mixer.
-      if (tf2::native::readSoundResource(*archive, name, resource)
-          && resource.wav.valid && tf2::native::wavPcmIsPlayable(resource.wav)) {
-        auto wavPtr = std::make_shared<tf2::native::WavPcmData>(std::move(resource.wav));
-        wavPtr->stereoFloatCache = tf2::native::buildStereoFloatSamples(*wavPtr);
-        const std::size_t entryBytes = wavPtr->pcm.size()
-          + (wavPtr->stereoFloatCache ? wavPtr->stereoFloatCache->size() * sizeof(float) : 0u);
-        if (entryBytes <= kSoundCacheLimit) {
-          // Evict least-recently-used entries so long demos never hit a permanent
-          // cache ceiling that forces synchronous VPK re-reads on the render thread.
-          while (!soundCache.empty()
-              && (soundCache.size() >= kSoundCacheEntryLimit
-                  || entryBytes > kSoundCacheLimit - soundCacheBytes)) {
-            auto victim = soundCache.begin();
-            for (auto it = std::next(soundCache.begin()); it != soundCache.end(); ++it) {
-              if (it->second.lastUsed < victim->second.lastUsed) victim = it;
-            }
-            soundCacheBytes -= victim->second.bytes;
-            soundCache.erase(victim);
-          }
-          soundCache.emplace(name, CachedSoundEntry{wavPtr, entryBytes, ++soundCacheClock});
-          soundCacheBytes += entryBytes;
+
+    bool resolve(const std::string& name, std::shared_ptr<const tf2::native::WavPcmData>& out) {
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        const auto cached = entries.find(name);
+        if (cached != entries.end()) {
+          cached->second.lastUsed = ++clock;
+          out = cached->second.wav;
+          return true;
         }
-        out = std::move(wavPtr);
-        return true;
+        if (missing.count(name) != 0) return false;
       }
-      if (!resource.archivePath.empty()) {
-        failure = resource.error.empty() ? "PCM format is not playable" : std::move(resource.error);
+      // Decode outside mutex so background pre-warming and render playback never block each other.
+      std::string failure;
+      for (const auto& archive : archives) {
+        if (stopRequested.load(std::memory_order_acquire)) return false;
+        tf2::native::SoundResource resource;
+        if (tf2::native::readSoundResource(*archive, name, resource)
+            && resource.wav.valid && tf2::native::wavPcmIsPlayable(resource.wav)) {
+          auto wavPtr = std::make_shared<tf2::native::WavPcmData>(std::move(resource.wav));
+          wavPtr->stereoFloatCache = tf2::native::buildStereoFloatSamples(*wavPtr);
+          const std::size_t entryBytes = wavPtr->pcm.size()
+            + (wavPtr->stereoFloatCache ? wavPtr->stereoFloatCache->size() * sizeof(float) : 0u);
+          {
+            std::lock_guard<std::mutex> lock(mutex);
+            const auto existing = entries.find(name);
+            if (existing != entries.end()) {
+              existing->second.lastUsed = ++clock;
+              out = existing->second.wav;
+              return true;
+            }
+            if (entryBytes <= kSoundCacheLimit) {
+              while (!entries.empty()
+                  && (entries.size() >= kSoundCacheEntryLimit
+                      || entryBytes > kSoundCacheLimit - bytes)) {
+                auto victim = entries.begin();
+                for (auto it = std::next(entries.begin()); it != entries.end(); ++it) {
+                  if (it->second.lastUsed < victim->second.lastUsed) victim = it;
+                }
+                bytes -= victim->second.bytes;
+                entries.erase(victim);
+              }
+              entries.emplace(name, CachedSoundEntry{wavPtr, entryBytes, ++clock});
+              bytes += entryBytes;
+            }
+          }
+          out = std::move(wavPtr);
+          return true;
+        }
+        if (!resource.archivePath.empty()) {
+          failure = resource.error.empty() ? "PCM format is not playable" : std::move(resource.error);
+        }
       }
+      bool logFailure = false;
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (resolutionFailures < 64) {
+          ++resolutionFailures;
+          logFailure = true;
+        }
+        if (missing.size() < 2048u) missing.insert(name);
+      }
+      if (logFailure) {
+        traceFmt("audio: resource-refused name=%s reason=%s", name.c_str(),
+          failure.empty() ? "sound not found in registered VPK archives" : failure.c_str());
+      }
+      return false;
     }
-    if (soundResolutionFailures < 64) {
-      ++soundResolutionFailures;
-      traceFmt("audio: resource-refused name=%s reason=%s", name.c_str(),
-        failure.empty() ? "sound not found in registered VPK archives" : failure.c_str());
+
+    void startPrewarm(const tf2::native::SoundEventTimeline& timeline) {
+      if (archives.empty() || prewarmWorker.joinable()) return;
+      std::vector<std::string> names;
+      std::unordered_set<std::string> seen;
+      names.reserve(256u);
+      for (const auto& ev : timeline.events()) {
+        if (ev.name.empty()) continue;
+        if (seen.insert(ev.name).second) {
+          names.push_back(ev.name);
+          if (names.size() >= 512u) break;
+        }
+      }
+      if (names.empty()) return;
+      prewarmWorker = std::thread([this, toWarm = std::move(names)]() {
+        for (const auto& soundName : toWarm) {
+          if (stopRequested.load(std::memory_order_acquire)) return;
+          {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (bytes >= kPrewarmByteLimit) return;
+          }
+          std::shared_ptr<const tf2::native::WavPcmData> ignored;
+          (void)resolve(soundName, ignored);
+        }
+      });
     }
-    if (soundMissingCache.size() < 2048u) soundMissingCache.insert(name);
-    return false;
+  };
+  auto soundCacheState = std::make_shared<AsyncSoundCache>();
+  soundCacheState->archives = soundArchives;
+  soundScheduler.setSharedResolver([soundCacheState](
+      const std::string& name, std::shared_ptr<const tf2::native::WavPcmData>& out) {
+    return soundCacheState->resolve(name, out);
   });
+  soundCacheState->startPrewarm(soundTimeline);
   // T31: one line per MP3 event that reached a playback decision. Without it
   // the MP3 chain is only readable as totals, and an MP3 event is one
   // eventsSeen like any other -- a build that stopped decoding MP3 moves no

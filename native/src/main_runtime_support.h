@@ -337,6 +337,7 @@ std::string g_activeMapName;
 bool g_rawFreeLookActive = false;
 tf2::native::FreeCameraDampedLook g_freeCameraDampedLook;
 bool g_cameraSplineSmoothEnabled = true;
+tf2::native::FirstPersonCameraSmoother g_fpCameraSmoother;
 
 bool computeViewportScreenRect(HWND window, RECT& outScreenRect) {
   if (!window || !IsWindow(window)) return false;
@@ -556,13 +557,16 @@ bool placeSpectatorView(tf2::native::Renderer& renderer,
                         float outEye[3],
                         float outAngles[2],
                         const tf2::native::DemoNetworkSummary& summary,
-                        std::int32_t sceneServerTick) {
+                        std::int32_t sceneServerTick,
+                        void (*smoothPose)(void*, std::int32_t, std::int32_t, float[3], float[2]) = nullptr,
+                        void* smoothPoseUser = nullptr) {
   tf2::native::camera_eye::SpectatorViewContext<CameraEyeStats> ctx{
     g_cameraRelayEyeStats, g_sceneRelayEye,
     g_sceneResolvedServerTick, g_sceneRequestedServerTick,
     g_worldShowOwnBody, g_spectateCameraHiddenEntity,
     g_spectateCameraEyePrinted, g_spectateCameraLastEye,
-    &tf2::native::main_internal::traceFmt
+    &tf2::native::main_internal::traceFmt,
+    smoothPose, smoothPoseUser
   };
   return tf2::native::camera_eye::placeSpectatorView(
     renderer, states, targetIndex, focus, outEye, outAngles, summary, sceneServerTick, ctx);

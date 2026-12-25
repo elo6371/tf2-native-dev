@@ -505,27 +505,52 @@ WearableInstanceTable buildWearableInstanceTableFromStates(
   // Every class name in this snapshot that contains "Wearable" but is not in the
   // allow-table. Collected first, so a class the table has never considered shows
   // up as a reading instead of vanishing.
-  for (const ServerClassSchema& schema : summary.serverClassSchemas) {
-    if (schema.name.empty()) continue;
-    if (findWearableClassRule(schema.name) != nullptr) continue;
-    if (!containsNoCase(schema.name, "Wearable")) continue;
-    if (std::find(table.unlistedWearableNames.begin(), table.unlistedWearableNames.end(),
-                  schema.name) == table.unlistedWearableNames.end()) {
-      table.unlistedWearableNames.push_back(schema.name);
+  struct CachedWearableSchemaMap {
+    const ServerClassSchema* data = nullptr;
+    std::size_t count = 0;
+    std::string firstName;
+    std::string lastName;
+    std::size_t maxClassId = 0;
+    std::vector<std::string> unlistedWearableNames;
+    std::vector<const std::string*> classNameById;
+    std::vector<const WearableClassRule*> ruleByClassId;
+  };
+  thread_local CachedWearableSchemaMap s_schemaMap;
+  const ServerClassSchema* curData = summary.serverClassSchemas.empty() ? nullptr : summary.serverClassSchemas.data();
+  const std::size_t curCount = summary.serverClassSchemas.size();
+  const bool schemaChanged = s_schemaMap.data != curData || s_schemaMap.count != curCount
+      || (curCount > 0 && (summary.serverClassSchemas.front().name != s_schemaMap.firstName
+          || summary.serverClassSchemas.back().name != s_schemaMap.lastName));
+  if (schemaChanged) {
+    s_schemaMap.data = curData;
+    s_schemaMap.count = curCount;
+    s_schemaMap.firstName = curCount > 0 ? summary.serverClassSchemas.front().name : std::string{};
+    s_schemaMap.lastName = curCount > 0 ? summary.serverClassSchemas.back().name : std::string{};
+    s_schemaMap.unlistedWearableNames.clear();
+    std::size_t maxId = curCount;
+    for (const ServerClassSchema& schema : summary.serverClassSchemas) {
+      if (static_cast<std::size_t>(schema.id) + 1u > maxId) maxId = static_cast<std::size_t>(schema.id) + 1u;
+    }
+    s_schemaMap.maxClassId = maxId;
+    s_schemaMap.classNameById.assign(maxId, nullptr);
+    s_schemaMap.ruleByClassId.assign(maxId, nullptr);
+    for (const ServerClassSchema& schema : summary.serverClassSchemas) {
+      if (schema.name.empty()) continue;
+      s_schemaMap.classNameById[schema.id] = &schema.name;
+      const WearableClassRule* r = findWearableClassRule(schema.name);
+      s_schemaMap.ruleByClassId[schema.id] = r;
+      if (r == nullptr && containsNoCase(schema.name, "Wearable")) {
+        if (std::find(s_schemaMap.unlistedWearableNames.begin(), s_schemaMap.unlistedWearableNames.end(),
+                      schema.name) == s_schemaMap.unlistedWearableNames.end()) {
+          s_schemaMap.unlistedWearableNames.push_back(schema.name);
+        }
+      }
     }
   }
-
-  std::size_t maxClassId = summary.serverClassSchemas.size();
-  for (const ServerClassSchema& schema : summary.serverClassSchemas) {
-    if (static_cast<std::size_t>(schema.id) + 1u > maxClassId) maxClassId = static_cast<std::size_t>(schema.id) + 1u;
-  }
-  std::vector<const std::string*> classNameById(maxClassId, nullptr);
-  std::vector<const WearableClassRule*> ruleByClassId(maxClassId, nullptr);
-  for (const ServerClassSchema& schema : summary.serverClassSchemas) {
-    if (schema.name.empty()) continue;
-    classNameById[schema.id] = &schema.name;
-    ruleByClassId[schema.id] = findWearableClassRule(schema.name);
-  }
+  table.unlistedWearableNames = s_schemaMap.unlistedWearableNames;
+  const std::size_t maxClassId = s_schemaMap.maxClassId;
+  const auto& classNameById = s_schemaMap.classNameById;
+  const auto& ruleByClassId = s_schemaMap.ruleByClassId;
 
   std::map<std::string, std::size_t> classTally;
   table.rows.reserve(64u);

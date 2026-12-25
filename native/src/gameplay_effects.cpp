@@ -589,7 +589,8 @@ float spyViewModelInvisibility(float invisibility, bool blink) {
 GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
                                  const DemoNetworkSummary& summary,
                                  std::int32_t tick,
-                                 FxUberSource source) {
+                                 FxUberSource source,
+                                 const EntityFieldCache* fieldCache) {
   GameplayFxReading reading;
   reading.tick = tick;
   reading.source = source;
@@ -684,7 +685,9 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
     if (kind == FxClass::Player) {
       FxPlayer player;
       player.entity = entity;
-      const ModelInstanceTransform transform = EntityFieldCache::transformFromFields(EntityFieldCache::pack(state));
+      const ModelInstanceTransform transform = (fieldCache != nullptr && index < fieldCache->size())
+          ? EntityFieldCache::transformFromFields(fieldCache->fields(index))
+          : EntityFieldCache::transformFromFields(EntityFieldCache::pack(state));
       player.hasOrigin = transform.hasOrigin;
       for (int axis = 0; axis < 3; ++axis) player.origin[axis] = transform.origin[axis];
       player.hasEye = transform.hasAngles;

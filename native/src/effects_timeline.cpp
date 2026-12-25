@@ -7,13 +7,19 @@
 
 namespace tf2::native {
 
-void TempEffectTimeline::clear() { events_.clear(); }
+void TempEffectTimeline::clear() {
+  events_.clear();
+  sortedByTick_ = true;
+}
 
 bool TempEffectTimeline::add(TempEffectEvent event) {
   if (event.tick < 0 || !std::isfinite(event.fireDelaySeconds) || event.fireDelaySeconds < 0.0f || event.fireDelaySeconds > 60.0f) return false;
   if (event.hasPosition && (!std::isfinite(event.origin.x) || !std::isfinite(event.origin.y) || !std::isfinite(event.origin.z))) return false;
   if (event.hasDirection && (!std::isfinite(event.direction.x) || !std::isfinite(event.direction.y) || !std::isfinite(event.direction.z))) return false;
   if (event.kind == TempEffectKind::FireBullets && event.shots == 0) return false;
+  if (!events_.empty() && event.tick < events_.back().tick) {
+    sortedByTick_ = false;
+  }
   events_.push_back(event);
   return true;
 }
@@ -23,11 +29,20 @@ void TempEffectTimeline::sortByTick() {
     if (a.tick != b.tick) return a.tick < b.tick;
     return a.fireDelaySeconds < b.fireDelaySeconds;
   });
+  sortedByTick_ = true;
 }
 
 std::vector<TempEffectEvent> TempEffectTimeline::range(std::int32_t firstTick, std::int32_t lastTick) const {
   if (firstTick > lastTick) std::swap(firstTick, lastTick);
   std::vector<TempEffectEvent> result;
+  if (sortedByTick_) {
+    const auto beginIt = std::lower_bound(events_.begin(), events_.end(), firstTick,
+      [](const TempEffectEvent& event, std::int32_t value) { return event.tick < value; });
+    const auto endIt = std::upper_bound(beginIt, events_.end(), lastTick,
+      [](std::int32_t value, const TempEffectEvent& event) { return value < event.tick; });
+    result.assign(beginIt, endIt);
+    return result;
+  }
   for (const auto& event : events_) if (event.tick >= firstTick && event.tick <= lastTick) result.push_back(event);
   return result;
 }

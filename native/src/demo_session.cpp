@@ -973,6 +973,20 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
                 loader->fullInterpIndex =
                   tf2::native::buildEntityInterpIndex(loader->fullSummary.entityTransformSamples);
               }
+              if (loader->cancelRequested.load(std::memory_order_acquire)) {
+                loader->failed.store(true, std::memory_order_release);
+                loader->ready.store(true, std::memory_order_release);
+                return;
+              }
+              loader->fullDamageEvents = hudCollectDamageEvents(loader->fullSummary);
+              loader->fullEffectTimeline.clear();
+              for (const auto& source : loader->fullSummary.tempEntityEvents) {
+                tf2::native::addFireBulletsEvent(source, loader->fullEffectTimeline);
+                tf2::native::addExplosionEvent(source, loader->fullEffectTimeline);
+                tf2::native::addParticleEvent(source, loader->fullEffectTimeline);
+              }
+              loader->fullEffectTimeline.sortByTick();
+              loader->hasPrebuiltEffects = true;
               loader->phase2ElapsedMs = traceNowMs() - t0;
               loader->ready.store(true, std::memory_order_release);
             });
@@ -1341,12 +1355,12 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         }
       }
       }
-      if (fastAnalysisOnly) {
-        demoNetworkSummary = {};
-      }
-      postScanMs = traceNowMs() - postScanStartMs;
-      SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
-      traceFmt("perf: demoStage1 openDemoMs=%.1f scanMs=%.1f postScanMs=%.1f totalMs=%.1f packets=%zu malformed=%zu",
+  // Keep working set resident on transitions instead of forcing a full trim/page-fault storm.
+  if (fastAnalysisOnly) {
+    demoNetworkSummary = {};
+  }
+  postScanMs = traceNowMs() - postScanStartMs;
+  traceFmt("perf: demoStage1 openDemoMs=%.1f scanMs=%.1f postScanMs=%.1f totalMs=%.1f packets=%zu malformed=%zu",
         openDemoMs, scanMs, postScanMs, traceNowMs() - sessionStartMs,
         demoNetworkSummary.packetsScanned, demoNetworkSummary.malformedPackets);
     }
@@ -1463,7 +1477,6 @@ DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const Demo
       else ++session.itemSchemaMisses;
     }
   }
-  SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
   session.playbackReady = true;
   traceFmt("perf: playbackUpgrade totalMs=%.1f cacheHit=%d", traceNowMs() - upgradeStartMs, playbackCacheHit ? 1 : 0);
   return DemoSessionStatus::Ok;

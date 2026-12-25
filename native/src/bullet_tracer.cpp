@@ -112,27 +112,52 @@ int readShooterCritState(const std::vector<EntityState>& statesByIndex, std::int
 
 // bspPointIsSolid moved to bsp_map.h
 
+float clipTracerRangeToBspRecursive(const BspMap& map,
+                                    int nodeIdx, int depth,
+                                    float ox, float oy, float oz,
+                                    float dx, float dy, float dz,
+                                    float t0, float t1) {
+  if (depth > 512) return -1.0f;
+  if (nodeIdx < 0) {
+    const int leafIdx = -(nodeIdx + 1);
+    if (leafIdx < 0 || static_cast<std::size_t>(leafIdx) >= map.leaves.size()) return -1.0f;
+    return map.leaves[static_cast<std::size_t>(leafIdx)].solid ? t0 : -1.0f;
+  }
+  if (static_cast<std::size_t>(nodeIdx) >= map.nodes.size()) return -1.0f;
+  const BspNode& node = map.nodes[static_cast<std::size_t>(nodeIdx)];
+  if (node.plane < 0 || static_cast<std::size_t>(node.plane) >= map.planes.size()) return -1.0f;
+  const BspPlane& pl = map.planes[static_cast<std::size_t>(node.plane)];
+  const float d0 = (ox + dx * t0) * pl.normal[0] + (oy + dy * t0) * pl.normal[1]
+                 + (oz + dz * t0) * pl.normal[2] - pl.dist;
+  const float d1 = (ox + dx * t1) * pl.normal[0] + (oy + dy * t1) * pl.normal[1]
+                 + (oz + dz * t1) * pl.normal[2] - pl.dist;
+  if (d0 >= 0.0f && d1 >= 0.0f) {
+    return clipTracerRangeToBspRecursive(map, node.child[0], depth + 1, ox, oy, oz, dx, dy, dz, t0, t1);
+  }
+  if (d0 < 0.0f && d1 < 0.0f) {
+    return clipTracerRangeToBspRecursive(map, node.child[1], depth + 1, ox, oy, oz, dx, dy, dz, t0, t1);
+  }
+  const int nearSide = d0 >= 0.0f ? 0 : 1;
+  const float denom = d0 - d1;
+  const float frac = std::abs(denom) > 1.0e-8f ? std::clamp(d0 / denom, 0.0f, 1.0f) : 0.0f;
+  const float tMid = t0 + (t1 - t0) * frac;
+  const float nearHit = clipTracerRangeToBspRecursive(
+    map, node.child[nearSide], depth + 1, ox, oy, oz, dx, dy, dz, t0, tMid);
+  if (nearHit >= 0.0f) return nearHit;
+  return clipTracerRangeToBspRecursive(
+    map, node.child[nearSide ^ 1], depth + 1, ox, oy, oz, dx, dy, dz, tMid, t1);
+}
+
 float clipTracerRangeToBsp(const BspMap* map,
                            float ox, float oy, float oz,
                            float dx, float dy, float dz,
                            float maxRange) {
-  if (!map || !map->valid || map->nodes.empty() || map->leaves.empty()) return maxRange;
-  constexpr float kStep = 6.0f;
-  float prevDist = 0.0f;
-  for (float dist = 6.0f; dist <= maxRange; dist += kStep) {
-    if (bspPointIsSolid(*map, ox + dx * dist, oy + dy * dist, oz + dz * dist)) {
-      float lo = prevDist;
-      float hi = dist;
-      for (int it = 0; it < 6; ++it) {
-        const float mid = 0.5f * (lo + hi);
-        if (bspPointIsSolid(*map, ox + dx * mid, oy + dy * mid, oz + dz * mid)) hi = mid;
-        else lo = mid;
-      }
-      return hi;
-    }
-    prevDist = dist;
+  if (!map || !map->valid || map->nodes.empty() || map->planes.empty() || map->leaves.empty()
+      || !(maxRange > 0.0f)) {
+    return maxRange;
   }
-  return maxRange;
+  const float hit = clipTracerRangeToBspRecursive(*map, 0, 0, ox, oy, oz, dx, dy, dz, 0.0f, maxRange);
+  return hit >= 0.0f ? hit : maxRange;
 }
 
 bool rayHitsWorldAabb(float ox, float oy, float oz,
@@ -558,7 +583,19 @@ std::vector<BulletTracerSegment> buildBulletTracerSegments(
   bool playerHullsBuilt = false;
   std::vector<PlayerTracerHull> playerHulls;
 
-  for (const auto& event : effects.events()) {
+  const auto& allEvents = effects.events();
+  auto scanBegin = allEvents.begin();
+  auto scanEnd = allEvents.end();
+  if (effects.isSortedByTick()) {
+    const std::int32_t firstTick = sceneTick > windowTicks ? (sceneTick - windowTicks) : 0;
+    scanBegin = std::lower_bound(allEvents.begin(), allEvents.end(), firstTick,
+      [](const TempEffectEvent& event, std::int32_t value) { return event.tick < value; });
+    scanEnd = std::upper_bound(scanBegin, allEvents.end(), sceneTick,
+      [](std::int32_t value, const TempEffectEvent& event) { return value < event.tick; });
+  }
+
+  for (auto it = scanBegin; it != scanEnd; ++it) {
+    const auto& event = *it;
     if (event.kind != TempEffectKind::FireBullets) continue;
     const std::int64_t tickDiff =
       static_cast<std::int64_t>(sceneTick) - static_cast<std::int64_t>(event.tick);

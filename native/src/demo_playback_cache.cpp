@@ -488,7 +488,7 @@ public:
     if (!readVarUint(id)) return false;
     if (id == 0u) {
       if (!field(out)) return false;
-      if (readStrings_.size() >= kMaxElements) return false;
+      if (readStrings_.size() >= kMaxElements || !chargeBytes(sizeof(std::string))) return false;
       readStrings_.push_back(out);
       return true;
     }
@@ -497,6 +497,16 @@ public:
     return true;
   }
 private:
+
+  bool chargeBytes(std::size_t bytesCount) {
+    if (bytesCount > allocationLimit_ - allocation_) {
+      std::fprintf(stderr, "playback-cache: byte budget rejected bytes=%zu used=%zu limit=%zu\n",
+        bytesCount, allocation_, allocationLimit_);
+      return false;
+    }
+    allocation_ += bytesCount;
+    return true;
+  }
 
   bool readAppend(std::vector<std::uint8_t>& out, std::size_t length) {
     if (length == 0u) return true;
@@ -832,7 +842,8 @@ private:
     }
     if (mode == 2u) {
       std::uint32_t length = 0;
-      if (!field(length) || length == 0u || length > remaining()) return false;
+      if (!field(length) || length == 0u || length > remaining()
+          || readArchives_.size() >= kMaxElements || !chargeBytes(length)) return false;
       auto owned = std::make_shared<std::vector<std::uint8_t>>(length);
       if (!stream_ || !stream_->readInto(owned->data(), length)) return false;
       value = restoreEntityArchive(std::shared_ptr<const void>(owned, owned->data()), length);
@@ -844,7 +855,8 @@ private:
       std::array<std::uint8_t, 256> mask{};
       if (!bytes(mask.data(), mask.size())) return false;
       std::uint32_t totalBytes = 0;
-      if (!readVarUint(totalBytes) || totalBytes < 4u || totalBytes > 64u * 1024u * 1024u) return false;
+      if (!readVarUint(totalBytes) || totalBytes < 4u || totalBytes > 64u * 1024u * 1024u
+          || readArchives_.size() >= kMaxElements || !chargeBytes(totalBytes)) return false;
       auto owned = std::make_shared<std::vector<std::uint8_t>>();
       owned->reserve(totalBytes);
       const std::uint32_t slots = 2048u;
@@ -858,10 +870,12 @@ private:
             return false;
           }
           const auto& cur = prevCheckpointSlots_[slot];
+          if (cur.size() > totalBytes - owned->size()) return false;
           owned->insert(owned->end(), cur.begin(), cur.end());
         } else {
           if (!hasPrevCheckpoint_) return false;
           const auto& prev = prevCheckpointSlots_[slot];
+          if (prev.size() > totalBytes - owned->size()) return false;
           owned->insert(owned->end(), prev.begin(), prev.end());
         }
       }
@@ -877,11 +891,13 @@ private:
     }
     if (mode == 4u) {
       std::uint32_t totalBytes = 0;
-      if (!readVarUint(totalBytes) || totalBytes < 4u || totalBytes > 64u * 1024u * 1024u) return false;
+      if (!readVarUint(totalBytes) || totalBytes < 4u || totalBytes > 64u * 1024u * 1024u
+          || readArchives_.size() >= kMaxElements || !chargeBytes(totalBytes)) return false;
       auto owned = std::make_shared<std::vector<std::uint8_t>>();
       owned->reserve(totalBytes);
       std::int32_t prevTick = 0;
       while (true) {
+        if (owned->size() > totalBytes) return false;
         std::uint8_t hdr = 0;
         if (!field(hdr)) return false;
         if (hdr == 0xFFu) {

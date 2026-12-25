@@ -131,7 +131,7 @@ public:
       // APARTMENTTHREADED: the product's UI thread. S_FALSE means COM was
       // already initialized here, which is fine and is NOT ours to undo.
       const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-      comOwned_ = SUCCEEDED(comResult);
+      comOwned_ = (comResult == S_OK);
       if (FAILED(comResult) && comResult != RPC_E_CHANGED_MODE) {
         status_.store(HostStatus::Failed);
         failure_ = "CoInitializeEx failed with " + hresultText(comResult)
@@ -154,10 +154,12 @@ public:
     const std::wstring dataDirectoryW = dataDirectory.empty()
         ? std::wstring{} : widen(dataDirectory);
     status_.store(HostStatus::Creating);
+    const std::shared_ptr<LifetimeState> lifetime = lifetime_;
     const HRESULT hr = createEnvironment_(nullptr,
         dataDirectoryW.empty() ? nullptr : dataDirectoryW.c_str(), nullptr,
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-            [this, content](HRESULT result, ICoreWebView2Environment* environment) -> HRESULT {
+            [this, lifetime, content](HRESULT result, ICoreWebView2Environment* environment) -> HRESULT {
+              if (!lifetime->alive.load(std::memory_order_acquire)) return S_OK;
               if (FAILED(result) || environment == nullptr) {
                 fail("CreateCoreWebView2Environment failed with " + hresultText(result)
                     + " (the Evergreen runtime is not installed, or its version does not match "
@@ -168,7 +170,11 @@ public:
               RECT bounds{content.x, content.y, content.x + content.w, content.y + content.h};
               const HRESULT controllerResult = environment->CreateCoreWebView2Controller(parent_,
                   Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-                      [this, bounds](HRESULT controllerHr, ICoreWebView2Controller* controller) -> HRESULT {
+                      [this, lifetime, bounds](HRESULT controllerHr, ICoreWebView2Controller* controller) -> HRESULT {
+                        if (!lifetime->alive.load(std::memory_order_acquire)) {
+                          if (controller != nullptr) controller->Close();
+                          return S_OK;
+                        }
                         if (FAILED(controllerHr) || controller == nullptr) {
                           fail("CreateCoreWebView2Controller failed with "
                               + hresultText(controllerHr));
@@ -188,8 +194,9 @@ public:
                           }
                           webview_->add_NavigationCompleted(
                               Callback<ICoreWebView2NavigationCompletedEventHandler>(
-                                  [this](ICoreWebView2*,
+                                  [this, lifetime](ICoreWebView2*,
                                       ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+                                    if (!lifetime->alive.load(std::memory_order_acquire)) return S_OK;
                                     BOOL success = FALSE;
                                     if (args) args->get_IsSuccess(&success);
                                     navigationInFlight_.store(false);
@@ -436,7 +443,15 @@ public:
   }
 
   void destroy() override {
+    if (lifetime_) {
+      lifetime_->alive.store(false, std::memory_order_release);
+      lifetime_ = std::make_shared<LifetimeState>();
+    }
     if (webview_) {
+      if (navigationToken_.value != 0) {
+        webview_->remove_NavigationCompleted(navigationToken_);
+        navigationToken_ = {};
+      }
       webview_->Stop();
       webview_.Reset();
     }
@@ -507,6 +522,10 @@ private:
   // cannot cover, because only the real runtime ever reaches it.
   EventRegistrationToken navigationToken_{};
   int scriptDepth_ = 0;  // see runScript: nested evaluation is refused
+  struct LifetimeState {
+    std::atomic<bool> alive{true};
+  };
+  std::shared_ptr<LifetimeState> lifetime_ = std::make_shared<LifetimeState>();
   // Script calls that timed out and whose completion has not arrived yet. Shared
   // with the completion handlers, not owned by the call that started them: a
   // handler outlives the wait AND can outlive this host (destroy()), and it must

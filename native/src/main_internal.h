@@ -41,8 +41,10 @@
 #include "demo_header.h"
 #include "demo_match_timeline.h"
 #include "demo_tick_audit.h"
+#include "effects_timeline.h"
 #include "entity_interp_view.h"
 #include "entity_model.h"
+#include "main_hud.h"
 #include "keybinds.h"
 #include "native_ui.h"
 #include "install_lifecycle.h"
@@ -298,7 +300,10 @@ struct ProgressiveDemoLoader {
   std::atomic<bool> failed{false};
   tf2::native::DemoNetworkSummary fullSummary;
   tf2::native::EntityInterpIndex fullInterpIndex;
+  std::vector<HudDamageEvent> fullDamageEvents;
+  tf2::native::TempEffectTimeline fullEffectTimeline;
   bool hasInterpIndex = false;
+  bool hasPrebuiltEffects = false;
   double phase2ElapsedMs = 0.0;
 
   ~ProgressiveDemoLoader() { cancel(); }
@@ -307,7 +312,9 @@ struct ProgressiveDemoLoader {
     if (worker.joinable()) worker.join();
   }
   bool pollReady(tf2::native::DemoNetworkSummary& outSummary,
-      tf2::native::EntityInterpIndex& outInterpIndex) {
+      tf2::native::EntityInterpIndex& outInterpIndex,
+      std::vector<HudDamageEvent>* outDamageEvents = nullptr,
+      tf2::native::TempEffectTimeline* outEffectTimeline = nullptr) {
     if (!ready.load(std::memory_order_acquire)) return false;
     if (worker.joinable()) worker.join();
     if (failed.load(std::memory_order_acquire)) {
@@ -316,6 +323,10 @@ struct ProgressiveDemoLoader {
     }
     outSummary = std::move(fullSummary);
     if (hasInterpIndex) outInterpIndex = std::move(fullInterpIndex);
+    if (hasPrebuiltEffects) {
+      if (outDamageEvents) *outDamageEvents = std::move(fullDamageEvents);
+      if (outEffectTimeline) *outEffectTimeline = std::move(fullEffectTimeline);
+    }
     ready.store(false, std::memory_order_release);
     return true;
   }

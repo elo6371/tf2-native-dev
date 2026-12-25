@@ -668,6 +668,7 @@ constexpr int kWorkspaceSearch = 4510;
 constexpr int kWorkspaceQuality = 4511;
 constexpr int kWorkspaceScale = 4512;
 constexpr int kWorkspaceVsync = 4513;
+// FPS cap selector removed (fixed 240Hz default).
 constexpr int kWorkspaceKills = 4514;
 constexpr int kWorkspaceDamage = 4515;
 constexpr int kWorkspaceTrails = 4516;
@@ -823,6 +824,8 @@ SettingsD2DContext& settingsD2D() {
 
 const UiTextId kPageNames[] = {UiTextId::Graphics, UiTextId::Playback, UiTextId::Display, UiTextId::Sound,
   UiTextId::Shortcuts, UiTextId::AnomalyDetection, UiTextId::PathsAndCache};
+
+// fpsCap combo helpers removed (fixed 240Hz default).
 
 constexpr std::array kWorkspaceToggles{kWorkspaceVsync, kWorkspaceKills, kWorkspaceDamage,
   kWorkspaceDamageBatch, kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceCosmetics,
@@ -1000,7 +1003,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     for (int i = 0; i < static_cast<int>(std::size(kPageNames)); ++i) {
       InvalidateRect(GetDlgItem(dialog, kWorkspacePage + i), nullptr, TRUE);
     }
-    const int ids[][24] = {
+    const int ids[][26] = {
       {kWorkspaceQualityLabel, kWorkspaceQuality, kWorkspaceScaleLabel, kWorkspaceScale, kWorkspaceVsync, kWorkspaceReset, kWorkspaceScaleSlider,
         kWorkspaceAntiAliasingLabel, kWorkspaceAntiAliasing, kWorkspaceTexResLabel, kWorkspaceTexRes,
         kWorkspaceTexDetailLabel, kWorkspaceTexDetail, kWorkspaceAnisoLabel, kWorkspaceAniso,
@@ -1098,7 +1101,11 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     child(0, L"EDIT", std::to_wstring(scale).c_str(), WS_BORDER | WS_TABSTOP | ES_NUMBER,
       kWorkspaceScale, 691, 140, 49, 25);
     child(0, L"BUTTON", uiText(UiTextId::Save), WS_TABSTOP | BS_OWNERDRAW, kWorkspaceReset, 748, 140, 52, 25);
-    toggle(kWorkspaceVsync, UiTextId::Vsync, 177, render.vsync);
+    const auto toggleHalf = [&](int id, const wchar_t* text, int x, int y, int w, bool checked) {
+      editor->toggleValues[workspaceToggleIndex(id)] = checked;
+      child(0, L"BUTTON", text, WS_TABSTOP | BS_OWNERDRAW, id, x, y, w, 36);
+    };
+    toggleHalf(kWorkspaceVsync, uiText(UiTextId::Vsync), 169, 177, 631, render.vsync);
     child(0, L"STATIC", uiText(UiTextId::AntiAliasingLabel), 0, kWorkspaceAntiAliasingLabel, 170, 236, 360, 26);
     child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceAntiAliasing, 584, 231, 216, 150);
     SendDlgItemMessageW(dialog, kWorkspaceAntiAliasing, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::OptionOff)));
@@ -1147,10 +1154,6 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       EnableWindow(GetDlgItem(dialog, kWorkspaceModelLod), FALSE);
       EnableWindow(GetDlgItem(dialog, kWorkspaceModelLodLabel), FALSE);
     }
-    const auto toggleHalf = [&](int id, const wchar_t* text, int x, int y, int w, bool checked) {
-      editor->toggleValues[workspaceToggleIndex(id)] = checked;
-      child(0, L"BUTTON", text, WS_TABSTOP | BS_OWNERDRAW, id, x, y, w, 36);
-    };
     toggleHalf(kWorkspaceSky3d, uiPick(L"3D 天空盒", L"3D Skybox", L"3D 스카이박스"), 169, 442, 306, render.worldSky3d);
     toggleHalf(kWorkspaceWater, uiPick(L"水面渲染", L"Water Surface", L"수면 렌더링"), 495, 442, 306, render.waterSurface);
     toggleHalf(kWorkspaceWorldLights, uiPick(L"地图实体光源", L"Map World Lights", L"맵 엔티티 광원"), 169, 484, 306, render.worldLights);
@@ -1483,7 +1486,8 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     }
     if (const int id = LOWORD(wp);
         ((id == kWorkspaceQuality || id == kWorkspaceAntiAliasing || id == kWorkspaceTexRes
-          || id == kWorkspaceTexDetail || id == kWorkspaceAniso || id == kWorkspaceModelLod) && HIWORD(wp) == CBN_SELCHANGE)
+          || id == kWorkspaceTexDetail || id == kWorkspaceAniso || id == kWorkspaceModelLod
+) && HIWORD(wp) == CBN_SELCHANGE)
         || (id == kWorkspaceReset && HIWORD(wp) == BN_CLICKED)
         || ((id == kWorkspaceVsync || id == kWorkspaceKills || id == kWorkspaceDamage
           || id == kWorkspaceTrails || id == kWorkspaceBullets || id == kWorkspaceCosmetics
@@ -2099,7 +2103,8 @@ bool openWorkspaceDisplayPanel(HWND owner, Renderer* renderer, int& deathViewMod
     WS_POPUP | WS_VISIBLE, x, y, w, h, owner, nullptr, inst, &state);
   if (!popup) return false;
   applyWindowThemeChrome(popup, uiTheme());
-  if (const HMODULE dwm = LoadLibraryW(L"dwmapi.dll")) {
+  if (const HMODULE dwm = LoadLibraryExW(L"dwmapi.dll", nullptr,
+        0x00000800u /* LOAD_LIBRARY_SEARCH_SYSTEM32 */)) {
     using DwmSetAttrFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
     if (const auto fn = reinterpret_cast<DwmSetAttrFn>(GetProcAddress(dwm, "DwmSetWindowAttribute"))) {
       const DWORD cornerPref = 2u; // DWMWCP_ROUND

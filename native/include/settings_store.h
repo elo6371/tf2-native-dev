@@ -66,6 +66,7 @@ struct PersistentSettings {
   bool halloweenCosmeticsGiven = false;
   bool playerSightLinesGiven = false;
   bool ragdollsGiven = false;
+  bool fpsCapGiven = false;
   std::filesystem::path tfRoot;
   // T50: the two sections this struct does NOT own but must not destroy. They
   // live in the same file, and saveSettings rewrites the file through a

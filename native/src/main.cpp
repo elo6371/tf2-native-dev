@@ -71,6 +71,7 @@
 #include "dynamic_brush_pose.h"
 #include "map_prepare.h"
 #include "camera_eye_resolve.h"
+#include "first_person_camera_smooth.h"
 #include "animation_blend.h"
 #include "animation_gesture.h"
 #include "player_action_resolve.h"
@@ -231,7 +232,8 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   const double stage2GpuStartMs = tf2::native::main_internal::traceNowMs();
   if (!reloadGpuResources()) {
     renderer.shutdown();
-    g_renderer = nullptr;
+    stopRecentDemoMetaWorker();
+  g_renderer = nullptr;
     DestroyWindow(window);
     return 14;
   }
@@ -265,6 +267,9 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
   FrameWaiter frameWaiter(interactivePacing || (interactivePlayback && g_playback.enabled));
   double displayCheckAt = 0.0;
   double displayFrameSeconds = kTargetFrameSeconds;
+  LONGLONG framePaceDeadlineQpc = 0;
+  int lastFpsCap = 0;
+  std::uint64_t lastPacedRenderedFrame = 0;
   LARGE_INTEGER lastLoopSample = lastFrame;
   tf2::native::PlaybackFrameSmoother playbackFrameClock;
   double lastPlaybackClockSpeed = g_playback.speed;
@@ -383,6 +388,7 @@ int WINAPI wWinMain(HINSTANCE processInstance, HINSTANCE, PWSTR, int showCommand
       demoNetworkSummary};
     printCameraEyeSummary(eyeSummaryInputs);
   }
+  stopRecentDemoMetaWorker();
   g_renderer = nullptr;
   // A scripted run reports its own failures through this code; every other run
   // keeps the historical WM_QUIT code.

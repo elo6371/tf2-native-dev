@@ -1131,7 +1131,11 @@
     const tf2::native::AnimationBinding* cachedSampleBinding = nullptr;
     float cachedSampleCycle = -1.0f;
     std::int32_t cachedSampleActionSeq = -1;
+    float cachedSampleActionCycle = -1.0f;
+    float cachedSampleActionWeight = -1.0f;
     std::int32_t cachedSampleJumpSeq = -1;
+    float cachedSampleJumpCycle = -1.0f;
+    float cachedSampleJumpWeight = -1.0f;
     std::int64_t cachedSampleWeaponHandle = -1;
     std::size_t cachedSampleBlendCount = 0;
     tf2::native::AnimationPoseInput cachedSamplePose{};

@@ -39,13 +39,18 @@ DWORD FrameWaiter::wait(double remainingMs, LARGE_INTEGER sampledAt, LARGE_INTEG
 
 DWORD FrameWaiter::waitPrecisely(double remainingMs, LARGE_INTEGER sampledAt,
     LARGE_INTEGER frequency) {
-  constexpr double spinTailMs = 1.5;
   const double ticksPerMs = static_cast<double>(frequency.QuadPart) / 1000.0;
   const auto deadline = sampledAt.QuadPart + static_cast<LONGLONG>(std::ceil(remainingMs * ticksPerMs));
+  return waitUntilDeadline(deadline, frequency);
+}
+
+DWORD FrameWaiter::waitUntilDeadline(LONGLONG deadlineQpc, LARGE_INTEGER frequency) {
+  constexpr double spinTailMs = 1.5;
+  const double ticksPerMs = static_cast<double>(frequency.QuadPart) / 1000.0;
   LARGE_INTEGER now{};
   QueryPerformanceCounter(&now);
-  if (now.QuadPart >= deadline) return 0;
-  const double availableMs = static_cast<double>(deadline - now.QuadPart) / ticksPerMs;
+  if (now.QuadPart >= deadlineQpc) return 0;
+  const double availableMs = static_cast<double>(deadlineQpc - now.QuadPart) / ticksPerMs;
   const double sleepMs = availableMs - spinTailMs;
   if (sleepMs > 0.0) {
     LARGE_INTEGER due{};
@@ -66,7 +71,7 @@ DWORD FrameWaiter::waitPrecisely(double remainingMs, LARGE_INTEGER sampledAt,
         == WAIT_OBJECT_0) break;
     YieldProcessor();
     QueryPerformanceCounter(&now);
-  } while (now.QuadPart < deadline);
+  } while (now.QuadPart < deadlineQpc);
   return static_cast<DWORD>(std::ceil(availableMs));
 }
 

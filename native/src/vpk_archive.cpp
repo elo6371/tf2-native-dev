@@ -1,11 +1,32 @@
 #include "vpk_archive.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <limits>
 #include <string_view>
 
 namespace tf2::native {
+
+struct VpkArchive::CachedVolume {
+  HANDLE handle = INVALID_HANDLE_VALUE;
+  std::uint64_t fileSize = 0;
+  std::mutex ioMutex;
+
+  ~CachedVolume() {
+    if (handle != INVALID_HANDLE_VALUE) {
+      CloseHandle(handle);
+      handle = INVALID_HANDLE_VALUE;
+    }
+  }
+};
+
+VpkArchive::~VpkArchive() = default;
 
 namespace {
 constexpr std::uint32_t kSignature = 0x55aa1234;
@@ -62,6 +83,10 @@ bool VpkArchive::open(const std::filesystem::path& directoryFile, std::string* e
   entries_.clear();
   directoryFile_.clear();
   volumeFiles_.clear();
+  {
+    std::lock_guard<std::mutex> lock(volumeHandleMutex_);
+    volumeHandles_.clear();
+  }
   std::vector<std::uint8_t> bytes;
   if (!readFile(directoryFile, bytes)) {
     if (error) *error = "cannot read VPK directory file";
@@ -257,24 +282,34 @@ VpkArchive::ReadResult VpkArchive::readEntry(const std::string& path) const {
     return result;
   }
   const auto& dataFile = inlineData ? directoryFile_ : volumeFiles_.at(entry.archiveIndex);
-  std::ifstream file(dataFile, std::ios::binary);
-  if (!file) {
-    result.error = "missing VPK data archive";
-    return result;
+  std::shared_ptr<CachedVolume> volume;
+  {
+    std::lock_guard<std::mutex> lock(volumeHandleMutex_);
+    const auto cached = volumeHandles_.find(entry.archiveIndex);
+    if (cached != volumeHandles_.end()) {
+      volume = cached->second;
+    } else {
+      HANDLE h = CreateFileW(dataFile.c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS, nullptr);
+      if (h == INVALID_HANDLE_VALUE) {
+        result.error = "missing VPK data archive";
+        return result;
+      }
+      LARGE_INTEGER sz{};
+      if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0) {
+        CloseHandle(h);
+        result.error = "cannot size VPK data archive";
+        return result;
+      }
+      auto created = std::make_shared<CachedVolume>();
+      created->handle = h;
+      created->fileSize = static_cast<std::uint64_t>(sz.QuadPart);
+      volumeHandles_.emplace(entry.archiveIndex, created);
+      volume = std::move(created);
+    }
   }
-  // Bounded read. The tree decides both offset and length, so both are checked
-  // against the data file's real size *before* a buffer of `length` bytes is
-  // allocated: a 0xffffffff length would otherwise be a 4 GiB allocation, and an
-  // offset past EOF used to be reported as "truncated" when the accurate name is
-  // "out of range". Skipping this check is how a malformed archive turns into an
-  // out-of-range read that still returns bytes.
-  file.seekg(0, std::ios::end);
-  const auto fileSize = file.tellg();
-  if (fileSize < 0) {
-    result.error = "cannot size VPK data archive";
-    return result;
-  }
-  const std::uint64_t available = static_cast<std::uint64_t>(fileSize);
+  const std::uint64_t available = volume->fileSize;
   if (entry.offset > available || entry.length > available - entry.offset) {
     result.error = "VPK entry range outside data archive";
     return result;
@@ -284,10 +319,29 @@ VpkArchive::ReadResult VpkArchive::readEntry(const std::string& path) const {
     result.error = "VPK entry too large";
     return result;
   }
-  file.seekg(static_cast<std::streamoff>(entry.offset));
   result.bytes.resize(preloadSize + entry.length);
-  if (!file.read(reinterpret_cast<char*>(result.bytes.data() + preloadSize),
-        static_cast<std::streamsize>(entry.length))) {
+  std::uint8_t* dst = result.bytes.data() + preloadSize;
+  std::uint64_t curOffset = entry.offset;
+  std::uint32_t remaining = entry.length;
+  bool readOk = true;
+  {
+    std::lock_guard<std::mutex> ioLock(volume->ioMutex);
+    while (remaining > 0) {
+      const DWORD chunk = static_cast<DWORD>((std::min<std::uint32_t>)(remaining, 64u * 1024u * 1024u));
+      OVERLAPPED ov{};
+      ov.Offset = static_cast<DWORD>(curOffset & 0xFFFFFFFFULL);
+      ov.OffsetHigh = static_cast<DWORD>(curOffset >> 32);
+      DWORD bytesRead = 0;
+      if (!ReadFile(volume->handle, dst, chunk, &bytesRead, &ov) || bytesRead != chunk) {
+        readOk = false;
+        break;
+      }
+      dst += bytesRead;
+      curOffset += bytesRead;
+      remaining -= bytesRead;
+    }
+  }
+  if (!readOk) {
     auto preload = entry.preload;
     result.bytes.swap(preload);
     result.error = "truncated VPK data entry";

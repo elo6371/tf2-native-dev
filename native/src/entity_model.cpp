@@ -379,7 +379,7 @@ EntityPackedFields EntityFieldCache::pack(const EntityState& state,
   Ranked originVector, originZ, eyeAngles, eyePitch, eyeYaw, rotation, team, skin, playerClass;
   Ranked rotationAxes[3];
   Ranked viewOffsetZ;
-  Ranked effects, renderMode, oldMoveParent, moveParent, activeWeapon;
+  Ranked effects, renderMode, oldMoveParent, moveParent, activeWeapon, weaponState;
 
   const auto asInt32 = [](const EntityPropertyValue& value) {
     return value.type == SendPropType::Float
@@ -463,6 +463,8 @@ EntityPackedFields EntityFieldCache::pack(const EntityState& state,
           out.playbackRate = asFloat(value);
         } else if (suffixEndsWith(name, "m_nRenderMode", 13)) {
           renderMode.consider(name, value);
+        } else if (suffixEndsWith(name, "m_iState", 8)) {
+          weaponState.consider(name, value);
         }
         break;
       case 't':
@@ -583,6 +585,10 @@ EntityPackedFields EntityFieldCache::pack(const EntityState& state,
   if (activeWeapon.value != nullptr) {
     out.hasActiveWeapon = true;
     out.activeWeapon = asInt64(*activeWeapon.value);
+  }
+  if (weaponState.value != nullptr) {
+    out.hasWeaponState = true;
+    out.weaponState = asInt64(*weaponState.value);
   }
   return out;
 }
@@ -1404,7 +1410,8 @@ PlayerWeaponLookup findPlayerWeaponInput(
     const std::vector<EntityState>& statesByIndex,
     const std::vector<ServerClassSchema>& classSchemas,
     int playerEntityIndex,
-    const std::unordered_map<std::uint16_t, std::string>& modelPrecache) {
+    const std::unordered_map<std::uint16_t, std::string>& modelPrecache,
+    const EntityFieldCache* fieldCache) {
   PlayerWeaponLookup lookup;
   if (playerEntityIndex < 0
       || static_cast<std::size_t>(playerEntityIndex) >= statesByIndex.size()) {
@@ -1421,8 +1428,16 @@ PlayerWeaponLookup findPlayerWeaponInput(
   }
   lookup.hasPlayerEntity = true;
   lookup.playerEntityIndex = playerEntityIndex;
+  const bool useCache = fieldCache != nullptr && fieldCache->size() == statesByIndex.size();
   bool hasWeapon = false;
-  const std::int64_t weaponHandle = readIntSlot(playerState, "m_hActiveWeapon", hasWeapon);
+  std::int64_t weaponHandle = 0;
+  if (useCache) {
+    const auto& pf = fieldCache->fields(static_cast<std::size_t>(playerEntityIndex));
+    hasWeapon = pf.hasActiveWeapon;
+    weaponHandle = pf.activeWeapon;
+  } else {
+    weaponHandle = readIntSlot(playerState, "m_hActiveWeapon", hasWeapon);
+  }
   lookup.hasWeaponHandle = hasWeapon;
   if (!hasWeapon) {
     lookup.refusal = PlayerWeaponRefusal::NoActiveWeaponSlot;
@@ -1465,39 +1480,56 @@ PlayerWeaponLookup findPlayerWeaponInput(
       }
     }
   }
-  struct WeaponRanked {
-    const EntityPropertyValue* value = nullptr;
-    const std::string* name = nullptr;
-    std::int32_t tick = 0;
-    void consider(const std::string& n, const EntityPropertyValue& v) {
-      if (value == nullptr || preferCandidate(n, v.lastWriteTick, *name, tick)) {
-        value = &v; name = &n; tick = v.lastWriteTick;
+  bool hasWorldModelIndex = false;
+  std::int64_t worldModelIndex = 0;
+  bool hasEffects = false;
+  std::int64_t effects = 0;
+  bool hasWeaponState = false;
+  std::int64_t weaponStateValue = 0;
+  if (useCache) {
+    const auto& wf = fieldCache->fields(static_cast<std::size_t>(weaponIndex));
+    hasWorldModelIndex = wf.hasWorldModelIndex;
+    worldModelIndex = wf.worldModelIndex;
+    hasEffects = wf.hasEffects;
+    effects = wf.effects;
+    hasWeaponState = wf.hasWeaponState;
+    weaponStateValue = wf.weaponState;
+  } else {
+    struct WeaponRanked {
+      const EntityPropertyValue* value = nullptr;
+      const std::string* name = nullptr;
+      std::int32_t tick = 0;
+      void consider(const std::string& n, const EntityPropertyValue& v) {
+        if (value == nullptr || preferCandidate(n, v.lastWriteTick, *name, tick)) {
+          value = &v; name = &n; tick = v.lastWriteTick;
+        }
+      }
+    };
+    WeaponRanked wmRank, effRank, stRank;
+    for (const auto& [pname, pval] : weaponState.properties) {
+      if (pname.empty()) continue;
+      switch (pname.back()) {
+        case 'x':
+          if (suffixEndsWith(pname, "m_iWorldModelIndex", 18)) wmRank.consider(pname, pval);
+          break;
+        case 's':
+          if (suffixEndsWith(pname, "m_fEffects", 10)) effRank.consider(pname, pval);
+          break;
+        case 'e':
+          if (suffixEndsWith(pname, "m_iState", 8)) stRank.consider(pname, pval);
+          break;
+        default: break;
       }
     }
-  };
-  WeaponRanked wmRank, effRank, stRank;
-  for (const auto& [pname, pval] : weaponState.properties) {
-    if (pname.empty()) continue;
-    switch (pname.back()) {
-      case 'x':
-        if (suffixEndsWith(pname, "m_iWorldModelIndex", 18)) wmRank.consider(pname, pval);
-        break;
-      case 's':
-        if (suffixEndsWith(pname, "m_fEffects", 10)) effRank.consider(pname, pval);
-        break;
-      case 'e':
-        if (suffixEndsWith(pname, "m_iState", 8)) stRank.consider(pname, pval);
-        break;
-      default: break;
-    }
+    const auto readRankedInt = [](const WeaponRanked& r, bool& found) -> std::int64_t {
+      found = r.value != nullptr;
+      if (!found) return 0;
+      return r.value->type == SendPropType::Float ? static_cast<std::int64_t>(r.value->x) : r.value->intValue;
+    };
+    worldModelIndex = readRankedInt(wmRank, hasWorldModelIndex);
+    effects = readRankedInt(effRank, hasEffects);
+    weaponStateValue = readRankedInt(stRank, hasWeaponState);
   }
-  const auto readRankedInt = [](const WeaponRanked& r, bool& found) -> std::int64_t {
-    found = r.value != nullptr;
-    if (!found) return 0;
-    return r.value->type == SendPropType::Float ? static_cast<std::int64_t>(r.value->x) : r.value->intValue;
-  };
-  bool hasWorldModelIndex = false;
-  const std::int64_t worldModelIndex = readRankedInt(wmRank, hasWorldModelIndex);
   lookup.hasWorldModelIndex = hasWorldModelIndex;
   if (!hasWorldModelIndex) {
     lookup.refusal = PlayerWeaponRefusal::NoWorldModelSlot;
@@ -1511,12 +1543,8 @@ PlayerWeaponLookup findPlayerWeaponInput(
     lookup.reason = "the weapon's m_iWorldModelIndex is 0";
     return lookup;
   }
-  bool hasEffects = false;
-  const std::int64_t effects = readRankedInt(effRank, hasEffects);
   lookup.hasEffectsSlot = hasEffects;
   lookup.effects = effects;
-  bool hasWeaponState = false;
-  const std::int64_t weaponStateValue = readRankedInt(stRank, hasWeaponState);
   lookup.hasWeaponStateSlot = hasWeaponState;
   lookup.weaponState = weaponStateValue;
   // :407 -- an EF_NODRAW weapon is hidden even while its owner holds it active.
@@ -1583,8 +1611,8 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
   g_resolverStats.instanceRequests = requests.size();
   std::vector<ModelInstance> instances;
   instances.reserve(std::min(requests.size() + 64u, maxInstances));
-  std::unordered_set<std::uint16_t> covered;
-  covered.reserve(requests.size() + 64u);
+  std::array<std::uint8_t, 2048> coveredSlots{};
+  std::unordered_set<std::uint16_t> coveredOverflow;
 
   // A7: one packed pass for every entity in this snapshot. The caller's cache
   // is used when it was built from exactly this vector; otherwise build a local
@@ -1769,14 +1797,18 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
     } else {
       instance.transform.diagnostic = "entity index outside snapshot";
     }
-    covered.insert(request.entityIndex);
+    if (request.entityIndex < coveredSlots.size()) {
+      coveredSlots[request.entityIndex] = 1u;
+    } else {
+      coveredOverflow.insert(request.entityIndex);
+    }
     instances.push_back(std::move(instance));
   }
 
   for (std::size_t entityIndex = 0; entityIndex < statesByIndex.size() && instances.size() < maxInstances; ++entityIndex) {
     if (entityIndex > 0xffffu) break;
     const auto index16 = static_cast<std::uint16_t>(entityIndex);
-    if (covered.count(index16)) continue;
+    if (index16 < coveredSlots.size() ? (coveredSlots[index16] != 0u) : (coveredOverflow.count(index16) != 0u)) continue;
     ++g_resolverStats.fallbackEntitiesScanned;
     const auto& state = statesByIndex[entityIndex];
     const auto* className = classNameOf(state.classId);

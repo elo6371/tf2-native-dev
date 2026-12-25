@@ -496,6 +496,13 @@ OverlayDrawList buildOutlineDrawList(
   OverlayDrawList list;
   list.enabled = enabled;
   list.depth = depth;
+  if (!enabled) {
+    for (const auto& sample : samples) {
+      if (!sample.present || !sample.isPlayer) { ++list.rejectedNotPlayer; continue; }
+      ++list.rejectedDisabled;
+    }
+    return list;
+  }
   const std::unordered_set<std::string> world(worldMeshes.begin(), worldMeshes.end());
   const std::unordered_set<std::string> fallback(fallbackMeshes.begin(), fallbackMeshes.end());
   // T52 A3: THE THIRD SPELLING OF A WORLD KEY.

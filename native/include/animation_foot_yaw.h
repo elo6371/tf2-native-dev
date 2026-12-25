@@ -132,6 +132,7 @@ inline FootYawResult advanceFootYaw(FootYawState& state, std::int32_t tick,
   if (!std::isfinite(eyeYaw)) eyeYaw = state.initialized ? state.currentFeetYaw : 0.0f;
   if (!std::isfinite(tickRate) || tickRate <= 0.0f) tickRate = 66.6667f;
   eyeYaw = footYawNormalizeDegrees(eyeYaw);
+  eyePitch = std::isfinite(eyePitch) ? footYawNormalizeDegrees(eyePitch) : 0.0f;
 
   // Repeated scene update for the same demo tick: return the reading that tick
   // already produced. Integrating twice would make the pose depend on how many

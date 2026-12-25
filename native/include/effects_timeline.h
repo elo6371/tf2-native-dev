@@ -46,6 +46,7 @@ public:
   void clear();
   bool add(TempEffectEvent event);
   void sortByTick();
+  bool isSortedByTick() const { return sortedByTick_; }
   const std::vector<TempEffectEvent>& events() const { return events_; }
   std::vector<TempEffectEvent> range(std::int32_t firstTick, std::int32_t lastTick) const;
   // Requires sortByTick. Counts events whose tick is at or before the target.
@@ -53,6 +54,7 @@ public:
 
 private:
   std::vector<TempEffectEvent> events_;
+  bool sortedByTick_ = true;
 };
 
 // Converts only fields already decoded for CTEFireBullets. delayRaw is kept out

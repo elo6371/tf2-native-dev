@@ -99,18 +99,23 @@ std::vector<std::wstring> iniSectionNames(const std::filesystem::path& file) {
 }
 
 bool copyIniSectionsExcept(const std::filesystem::path& from, const std::filesystem::path& to,
-    const std::wstring& except) {
+    const std::vector<std::wstring>& except) {
   if (from.empty() || to.empty()) return false;
   std::error_code error;
   if (!std::filesystem::exists(from, error)) return true;
   for (const auto& name : iniSectionNames(from)) {
-    if (name == except) continue;
+    if (std::find(except.begin(), except.end(), name) != except.end()) continue;
     IniSection values;
     if (!readIniSection(from, name, values)) return false;
     if (values.empty()) continue;
     if (!writeIniSection(to, name, values)) return false;
   }
   return true;
+}
+
+bool copyIniSectionsExcept(const std::filesystem::path& from, const std::filesystem::path& to,
+    const std::wstring& except) {
+  return copyIniSectionsExcept(from, to, std::vector<std::wstring>{except});
 }
 
 const std::wstring& iniSectionValue(const IniSection& section, const std::wstring& key,

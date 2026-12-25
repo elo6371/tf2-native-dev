@@ -94,6 +94,7 @@
         if (g_workspaceCameraEnabled) {
           g_workspaceFollowOverride = true;
           g_workspaceDeathCamera.valid = false;
+          g_workspaceDeathCamera.observedDead = false;
         }
         g_spectateDirector.pickManual(g_followPendingEntity);
       }
@@ -243,7 +244,8 @@
     // Only a resolved snapshot may move the camera: a missing or stale one is not
     // evidence that anybody died.
     if (spectateSnapshotDrawable && spectateSceneTick >= 0) {
-      if (g_workspaceDeathCamera.valid && g_workspaceDeathCamera.entityIndex > 0
+      const bool explicitManualSwitch = tryWorkspacePick && !manualPickTargetsPovRecorder;
+      if (!explicitManualSwitch && g_workspaceDeathCamera.valid && g_workspaceDeathCamera.entityIndex > 0
           && static_cast<std::size_t>(g_workspaceDeathCamera.entityIndex) < spectateSlots.size()) {
         const auto victimEnt = g_workspaceDeathCamera.entityIndex;
         const auto& victimSlot = spectateSlots[static_cast<std::size_t>(victimEnt)];
@@ -275,15 +277,15 @@
       const double directorSeconds = (captureArmed && captureTick >= 0)
         ? captureDirectorSeconds : wallSeconds;
       g_spectateDirector.setHoldDeadTarget(g_workspaceCameraEnabled);
-      if (!g_povTargetLeftPvs && !g_workspaceDeathCamera.valid) {
+      if ((!g_povTargetLeftPvs && !g_workspaceDeathCamera.valid) || explicitManualSwitch) {
         g_spectateDirector.update(directorSeconds, spectateSlots,
           (g_workspaceFollowOverride || tryWorkspacePick) ? 0 : spectateDirectorHandle, spectateSceneTick,
           static_cast<double>(g_playback.speed), wallSeconds);
       }
-      if (tryWorkspacePick && !manualPickTargetsPovRecorder
-          && g_spectateDirector.manualPicks() != previousManualPicks) {
+      if (explicitManualSwitch && g_spectateDirector.manualPicks() != previousManualPicks) {
         g_workspaceFollowOverride = true;
         g_workspaceDeathCamera.valid = false;
+        g_workspaceDeathCamera.observedDead = false;
       }
       // U4 step 3: pane 1's director runs on the SAME snapshot and the same scene
       // tick as pane 0's, which is what keeps the two panes seeking together. The
@@ -355,10 +357,36 @@
           // N12-C step 2: the relay asks the camera row track at the tick its
           // snapshot resolved to -- the tick the bodies it draws belong to -- so a
           // row can only describe the player at the moment that player is drawn.
+          struct StvSmoothCtx {
+            double dt;
+            double speed;
+            bool reverse;
+            std::uint64_t sessionGen;
+            std::uint64_t seeks;
+          } stvSmoothCtx{measuredElapsed, g_playback.speed, g_playback.reverse,
+            g_demoSessionGeneration, g_playbackControl.readings().seeks};
+          // Only advance the STV smoother on actual scene frames (cameraTraceReady);
+          // non-draw loop iterations spin while deferWorkspaceScene is true and would
+          // otherwise over-step the spring hundreds of times per frame.
+          const bool stvSmoothEligible = interactivePacing && !captureArmed && !g_playback.paused
+            && g_cameraSplineSmoothEnabled && sceneRequestId == 0;
+          if (!stvSmoothEligible) g_fpCameraSmoother.reset();
+          const bool useStvSmooth = stvSmoothEligible && cameraTraceReady;
+          const auto stvSmoothCallback = [](void* user, std::int32_t target,
+              std::int32_t tick, float eye[3], float angles[2]) {
+            const auto* ctx = static_cast<const StvSmoothCtx*>(user);
+            tf2::native::FirstPersonSmoothParams params;
+            params.smoothEye = true;
+            params.smoothAngles = true;
+            g_fpCameraSmoother.step(eye, angles, ctx->dt, ctx->speed, ctx->reverse,
+              target, tick, ctx->sessionGen, ctx->seeks, 2, params);
+          };
           if (!placeSpectatorView(renderer, currentEntityStates,
                                   g_spectateDirector.targetIndex(), spectateFocus,
                                   relayEye, relayAngles, demoNetworkSummary,
-                                  g_sceneResolvedServerTick)) {
+                                  g_sceneResolvedServerTick,
+                                  useStvSmooth ? stvSmoothCallback : nullptr,
+                                  useStvSmooth ? &stvSmoothCtx : nullptr)) {
             // No readable facing for the target: fall back to the orbit, but at
             // a distance in map units rather than a fraction of the map.
             renderer.setObserverOrbitDistanceWorld(kSpectateOrbitWorldUnits);
@@ -860,12 +888,34 @@
             OutputDebugStringA((line + "\n").c_str());
             std::fprintf(stderr, "%s\n", line.c_str());
             traceFmt("%s", line.c_str());
+            static const std::string s_pacingFile = []() {
+              char* val = nullptr;
+              std::size_t len = 0;
+              std::string out;
+              if (_dupenv_s(&val, &len, "TF2_FRAME_PACING_FILE") == 0 && val) {
+                out = val;
+                std::free(val);
+              }
+              return out;
+            }();
+            if (!s_pacingFile.empty()) {
+              std::ofstream pf(s_pacingFile, std::ios::app);
+              if (pf) pf << line << '\n';
+            }
             if (sm5Samples > 0) {
               const double invS = 1.0 / static_cast<double>(sm5Samples);
-              std::fprintf(stderr, "frame-pacing-cpu: n=%d pre=%.2f snapFx=%.2f(db=%.2f) buildInst=%.2f attach=%.2f animDraws=%.2f(pa=%.2f,sp=%.2f) uploadVmFx=%.2f postHud=%.2f sum=%.2f\n",
+              char cpuBuf[384];
+              std::snprintf(cpuBuf, sizeof(cpuBuf),
+                "frame-pacing-cpu: n=%d pre=%.2f snapFx=%.2f(db=%.2f) buildInst=%.2f attach=%.2f animDraws=%.2f(pa=%.2f,sp=%.2f) uploadVmFx=%.2f postHud=%.2f sum=%.2f",
                 sm5Samples, sm5SumPre*invS, sm5SumSnap*invS, sm5SumDynBrush*invS, sm5SumBuild*invS, sm5SumAttach*invS,
                 sm5SumAnim*invS, sm5SumPlayerAnim*invS, sm5SumStaticProp*invS, sm5SumUp*invS, sm5SumPost*invS,
                 (sm5SumPre+sm5SumSnap+sm5SumBuild+sm5SumAttach+sm5SumAnim+sm5SumUp+sm5SumPost)*invS);
+              std::fprintf(stderr, "%s\n", cpuBuf);
+              traceFmt("%s", cpuBuf);
+              if (!s_pacingFile.empty()) {
+                std::ofstream pf(s_pacingFile, std::ios::app);
+                if (pf) pf << cpuBuf << '\n';
+              }
               sm5Samples = 0;
               sm5SumPre = sm5SumSnap = sm5SumBuild = sm5SumAttach = sm5SumAnim = sm5SumUp = sm5SumPost = 0.0;
               sm5SumDynBrush = sm5SumPlayerAnim = sm5SumStaticProp = 0.0;
@@ -1113,11 +1163,33 @@
     const double frameWorkSeconds = static_cast<double>(frameWorkEnd.QuadPart - now.QuadPart)
       / static_cast<double>(frequency.QuadPart);
     const double remainingFrameMs = (targetFrameSeconds - frameWorkSeconds) * 1000.0;
-    const DWORD waitMs = (precisePlaybackPacing && !renderer.settings().vsync)
-      ? 0u
-      : (precisePlaybackPacing
-          ? frameWaiter.waitPrecisely(remainingFrameMs, now, frequency)
-          : frameWaiter.wait(remainingFrameMs, now, frequency));
+    DWORD waitMs = 0u;
+    if (precisePlaybackPacing && hasFpsCap) {
+      const LONGLONG frameStepTicks = (std::max)(1LL,
+        static_cast<LONGLONG>(std::llround(static_cast<double>(frequency.QuadPart) * capFrameSeconds)));
+      const bool renderedThisLoop = (renderedFrames != lastPacedRenderedFrame);
+      if (renderedThisLoop || framePaceDeadlineQpc == 0) {
+        lastPacedRenderedFrame = renderedFrames;
+        if (framePaceDeadlineQpc == 0) {
+          framePaceDeadlineQpc = now.QuadPart + frameStepTicks;
+        } else {
+          framePaceDeadlineQpc += frameStepTicks;
+        }
+      }
+      if (frameWorkEnd.QuadPart >= framePaceDeadlineQpc) {
+        // Already past this slot: return immediately instead of sleeping on top of a slow frame.
+        framePaceDeadlineQpc = frameWorkEnd.QuadPart;
+        waitMs = 0u;
+      } else {
+        waitMs = frameWaiter.waitUntilDeadline(framePaceDeadlineQpc, frequency);
+      }
+    } else {
+      waitMs = (precisePlaybackPacing && !renderer.settings().vsync)
+        ? 0u
+        : (precisePlaybackPacing
+            ? frameWaiter.waitPrecisely(remainingFrameMs, now, frequency)
+            : frameWaiter.wait(remainingFrameMs, now, frequency));
+    }
     if (waitMs != 0) {
       ++waitCalls;
       waitMsTotal += waitMs;

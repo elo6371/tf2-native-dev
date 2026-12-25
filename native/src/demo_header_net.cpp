@@ -63,7 +63,7 @@ bool readDataTablePacket(MessageBits& bits, DemoNetworkSummary& summary) {
   std::uint32_t tick = 0, lengthBytes = 0;
   if (!bits.read(32, tick) || !bits.read(32, lengthBytes)) return false;
   if (lengthBytes > bits.remaining() / 8u || lengthBytes > 128u * 1024u * 1024u) return false;
-  std::vector<std::uint8_t> payload((static_cast<std::size_t>(lengthBytes) + 7u) / 8u, 0);
+  std::vector<std::uint8_t> payload(static_cast<std::size_t>(lengthBytes), 0);
   for (std::size_t bit = 0; bit < static_cast<std::size_t>(lengthBytes) * 8u; ++bit) {
     std::uint32_t value = 0;
     if (!bits.read(1, value)) return false;
@@ -179,10 +179,20 @@ bool flattenSendTableSchemas(DemoNetworkSummary& summary) {
   for (std::size_t i = 0; i < summary.sendTableSchemas.size(); ++i) tableIndex.emplace(summary.sendTableSchemas[i].name, i);
   using ExcludeSet = std::unordered_set<std::string>;
   constexpr std::size_t kMaxTableFlattenDepth = 128;
+  constexpr std::size_t kMaxExcludeVisits = 65536u;
+  std::unordered_map<std::size_t, std::size_t> bestExcludeDepth;
+  std::size_t excludeVisits = 0;
   std::function<void(std::size_t, ExcludeSet&, std::unordered_set<std::string>&)> collectExcludes;
   collectExcludes = [&](std::size_t index, ExcludeSet& excludes, std::unordered_set<std::string>& stack) {
     if (index >= summary.sendTableSchemas.size()) return;
     if (stack.size() >= kMaxTableFlattenDepth) return;
+    if (excludeVisits >= kMaxExcludeVisits) return;
+    const auto [depthIt, insertedDepth] = bestExcludeDepth.emplace(index, stack.size());
+    if (!insertedDepth) {
+      if (stack.size() >= depthIt->second) return;
+      depthIt->second = stack.size();
+    }
+    ++excludeVisits;
     const auto& table = summary.sendTableSchemas[index];
     if (!stack.insert(table.name).second) return;
     for (const auto& prop : table.props) {
@@ -242,6 +252,10 @@ bool flattenSendTableSchemas(DemoNetworkSummary& summary) {
   };
   summary.dataTableFlattenedPropCount = 0;
   for (std::size_t i = 0; i < summary.sendTableSchemas.size(); ++i) {
+    // Memoization is per root SendTable: excluding a child visited from an
+    // earlier table would silently drop base-table excludes for every later table.
+    bestExcludeDepth.clear();
+    excludeVisits = 0;
     ExcludeSet excludes;
     std::unordered_set<std::string> excludeStack;
     collectExcludes(i, excludes, excludeStack);

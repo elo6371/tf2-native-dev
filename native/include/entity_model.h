@@ -140,6 +140,8 @@ struct EntityPackedFields {
   std::int64_t moveParent = 0;
   bool hasActiveWeapon = false;
   std::int64_t activeWeapon = 0;
+  bool hasWeaponState = false;
+  std::int64_t weaponState = 0;
   bool hasWorldModelIndex = false;
   std::int64_t worldModelIndex = -1;
   bool hasNModelIndex = false;
@@ -497,7 +499,8 @@ PlayerWeaponLookup findPlayerWeaponInput(
   const std::vector<EntityState>& statesByIndex,
   const std::vector<ServerClassSchema>& classSchemas,
   int playerEntityIndex,
-  const std::unordered_map<std::uint16_t, std::string>& modelPrecache);
+    const std::unordered_map<std::uint16_t, std::string>& modelPrecache,
+    const EntityFieldCache* fieldCache = nullptr);
 
 // One property that matches a suffix, with the tick it was last written at.
 struct PropertyCandidate {

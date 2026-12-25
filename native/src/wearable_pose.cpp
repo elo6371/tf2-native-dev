@@ -91,18 +91,60 @@ WearableBoneMerge buildWearableBoneMatrices(
   // name-matching site in this codebase applies (a duplicate bone name is an
   // asset defect, and taking the last would silently pick a different one
   // depending on iteration order).
-  thread_local std::unordered_map<std::string_view, std::size_t> ownerIndexByName;
-  ownerIndexByName.clear();
-  if (ownerIndexByName.bucket_count() < ownerBoneNames.size() * 2) {
-    ownerIndexByName.reserve(ownerBoneNames.size() * 2);
+  struct BoneMapCacheKey {
+    const WearableBoneBinding* wearablePtr = nullptr;
+    std::size_t wearableSize = 0;
+    const std::string* ownerPtr = nullptr;
+    std::size_t ownerSize = 0;
+    const char* wearableFirst = nullptr;
+    const char* ownerFirst = nullptr;
+    bool operator==(const BoneMapCacheKey& rhs) const {
+      return wearablePtr == rhs.wearablePtr && wearableSize == rhs.wearableSize
+          && ownerPtr == rhs.ownerPtr && ownerSize == rhs.ownerSize
+          && wearableFirst == rhs.wearableFirst && ownerFirst == rhs.ownerFirst;
+    }
+  };
+  struct BoneMapCacheHash {
+    std::size_t operator()(const BoneMapCacheKey& k) const noexcept {
+      std::size_t h = reinterpret_cast<std::uintptr_t>(k.wearablePtr) * 11400714819323198485ull;
+      h ^= reinterpret_cast<std::uintptr_t>(k.ownerPtr) * 14029467366897019727ull + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+      h ^= (k.wearableSize << 16) ^ k.ownerSize;
+      return h;
+    }
+  };
+  thread_local std::unordered_map<BoneMapCacheKey, std::vector<std::int32_t>, BoneMapCacheHash> s_boneMapCache;
+  const BoneMapCacheKey cacheKey{
+    wearableBones.data(), wearableBones.size(),
+    ownerBoneNames.data(), ownerBoneNames.size(),
+    wearableBones.front().name.c_str(), ownerBoneNames.front().c_str()
+  };
+  auto mapIt = s_boneMapCache.find(cacheKey);
+  if (mapIt == s_boneMapCache.end()) {
+    if (s_boneMapCache.size() > 1024u) s_boneMapCache.clear();
+    thread_local std::unordered_map<std::string_view, std::size_t> ownerIndexByName;
+    ownerIndexByName.clear();
+    if (ownerIndexByName.bucket_count() < ownerBoneNames.size() * 2) {
+      ownerIndexByName.reserve(ownerBoneNames.size() * 2);
+    }
+    for (std::size_t i = 0; i < ownerBoneNames.size(); ++i) {
+      if (ownerBoneNames[i].empty()) continue;
+      ownerIndexByName.emplace(std::string_view(ownerBoneNames[i]), i);
+    }
+    std::vector<std::int32_t> mapped(wearableBones.size(), -1);
+    for (std::size_t i = 0; i < wearableBones.size(); ++i) {
+      if (wearableBones[i].name.empty()) continue;
+      const auto found = ownerIndexByName.find(std::string_view(wearableBones[i].name));
+      if (found != ownerIndexByName.end()) {
+        mapped[i] = static_cast<std::int32_t>(found->second);
+      }
+    }
+    mapIt = s_boneMapCache.emplace(cacheKey, std::move(mapped)).first;
   }
-  for (std::size_t i = 0; i < ownerBoneNames.size(); ++i) {
-    if (ownerBoneNames[i].empty()) continue;
-    ownerIndexByName.emplace(std::string_view(ownerBoneNames[i]), i);
-  }
+  const auto& mappedOwnerBones = mapIt->second;
 
   merge.matrices.assign(wearableBones.size(), kIdentityColumnMajor);
-  std::vector<bool> followsOwner(wearableBones.size(), false);
+  thread_local std::vector<std::uint8_t> followsOwner;
+  followsOwner.assign(wearableBones.size(), 0u);
   bool hasFallbackSkin = false;
   std::array<float, 16> fallbackSkin = kIdentityColumnMajor;
   for (std::size_t i = 0; i < wearableBones.size(); ++i) {
@@ -112,13 +154,12 @@ WearableBoneMerge buildWearableBoneMatrices(
       continue;
     }
     const auto& ownInverseBind = bone.poseToBone;
-    const auto found = bone.name.empty() ? ownerIndexByName.end()
-                                         : ownerIndexByName.find(std::string_view(bone.name));
-    if (found == ownerIndexByName.end()) {
+    const std::int32_t ownerIdx = mappedOwnerBones[i];
+    if (ownerIdx < 0) {
       const auto parent = static_cast<std::size_t>(bone.parent);
-      if (parent < i && followsOwner[parent]) {
+      if (parent < i && followsOwner[parent] != 0u) {
         merge.matrices[i] = merge.matrices[parent];
-        followsOwner[i] = true;
+        followsOwner[i] = 1u;
         ++merge.mergedBones;
       } else {
         ++merge.bindPoseBones;
@@ -129,7 +170,7 @@ WearableBoneMerge buildWearableBoneMatrices(
     // for the bone of the same name replaces the wearable's own, and the
     // wearable's inverse bind still maps its bind-pose vertices into that
     // frame's space.
-    const auto& ownerFrame = ownerBoneModelMatrices[found->second];
+    const auto& ownerFrame = ownerBoneModelMatrices[static_cast<std::size_t>(ownerIdx)];
     if (!finiteTransform(ownerFrame)) {
       ++merge.invalidBones;
       continue;
@@ -154,14 +195,14 @@ WearableBoneMerge buildWearableBoneMatrices(
       fallbackSkin = columnMajor;
       hasFallbackSkin = true;
     }
-    followsOwner[i] = true;
+    followsOwner[i] = 1u;
     ++merge.mergedBones;
   }
   if (hasFallbackSkin && merge.bindPoseBones > 0 && merge.mergedBones > merge.bindPoseBones) {
     for (std::size_t i = 0; i < wearableBones.size(); ++i) {
-      if (!followsOwner[i]) {
+      if (followsOwner[i] == 0u) {
         const auto parent = static_cast<std::size_t>(wearableBones[i].parent);
-        merge.matrices[i] = (parent < i && followsOwner[parent]) ? merge.matrices[parent] : fallbackSkin;
+        merge.matrices[i] = (parent < i && followsOwner[parent] != 0u) ? merge.matrices[parent] : fallbackSkin;
       }
     }
   }

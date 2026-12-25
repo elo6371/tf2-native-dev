@@ -1,18 +1,21 @@
 // Modularized from main.cpp: Per-frame playback tick advance, audio, dynamic brushes, chase camera & interp
     ++mainLoopIterations;
     if (demoSession.progressiveLoader
-        && demoSession.progressiveLoader->pollReady(demoNetworkSummary, g_entityInterpIndex)) {
+        && demoSession.progressiveLoader->pollReady(
+             demoNetworkSummary, g_entityInterpIndex, &damageEvents, &effectTimeline)) {
       g_entityHistoryGapCount = demoNetworkSummary.entityHistoryGapEvents
         + (demoNetworkSummary.entityHistoryHasGap && demoNetworkSummary.entityHistoryGapEvents == 0 ? 1u : 0u);
-      damageEvents = hudCollectDamageEvents(demoNetworkSummary);
-      cachedSceneTextValid = false;
-      effectTimeline.clear();
-      for (const auto& source : demoNetworkSummary.tempEntityEvents) {
-        tf2::native::addFireBulletsEvent(source, effectTimeline);
-        tf2::native::addExplosionEvent(source, effectTimeline);
-        tf2::native::addParticleEvent(source, effectTimeline);
+      if (!demoSession.progressiveLoader->hasPrebuiltEffects) {
+        damageEvents = hudCollectDamageEvents(demoNetworkSummary);
+        effectTimeline.clear();
+        for (const auto& source : demoNetworkSummary.tempEntityEvents) {
+          tf2::native::addFireBulletsEvent(source, effectTimeline);
+          tf2::native::addExplosionEvent(source, effectTimeline);
+          tf2::native::addParticleEvent(source, effectTimeline);
+        }
+        effectTimeline.sortByTick();
       }
-      effectTimeline.sortByTick();
+      cachedSceneTextValid = false;
       traceFmt("perf: progressivePhase2Ready packets=%zu phase2Ms=%.1f",
         demoNetworkSummary.packetsScanned, demoSession.progressiveLoader->phase2ElapsedMs);
       demoSession.progressiveLoader.reset();
@@ -80,9 +83,19 @@
       displayFrameSeconds = frameSeconds;
       displayCheckAt = wallSeconds + 1.0;
     }
-    const double targetFrameSeconds = lowMemoryPacing
+    const int activeFpsCap = renderer.settings().fpsCap;
+    const bool hasFpsCap = (activeFpsCap >= 30 && activeFpsCap <= 1000);
+    const double capFrameSeconds = hasFpsCap ? (1.0 / static_cast<double>(activeFpsCap)) : 0.0;
+    const double baseTargetFrameSeconds = lowMemoryPacing
       ? (interactivePlayback ? 1.0 / 60.0 : 1.0 / 30.0)
       : (precisePlaybackPacing ? displayFrameSeconds : kTargetFrameSeconds);
+    const double targetFrameSeconds = (precisePlaybackPacing && hasFpsCap)
+      ? (renderer.settings().vsync ? (std::max)(baseTargetFrameSeconds, capFrameSeconds) : capFrameSeconds)
+      : baseTargetFrameSeconds;
+    if (measuredElapsed > 0.25 || !precisePlaybackPacing || !hasFpsCap || lastFpsCap != activeFpsCap) {
+      framePaceDeadlineQpc = 0;
+      lastFpsCap = activeFpsCap;
+    }
     if (measuredElapsed > 0.25) tickAccumulator = 0.0;
     // A5 (section 9.2, 逐条复查): the review runs on wall time and the tick the ledger
     // reports -- NOT inside the "playing" branch below, because half of the review's phases
@@ -135,6 +148,7 @@
         tf2::native::AudioPlayer::stopAllRealTimeVoices();
         soundScheduler.stop();
         for (auto& player : hitFeedbackPlayers) player.stop();
+        g_fpCameraSmoother.reset();
       }
       else soundScheduler.reset(g_playback.tick);
       lastPaused = g_playback.paused;
@@ -468,6 +482,7 @@
           g_renderer->clearObserverDemoView();
         }
         g_frameAppliedCameraMode = pendingCameraMode;
+        g_fpCameraSmoother.reset();
         ++g_cameraModeApplies;
         traceFmt("camera: mode applied=%s tick=%d paused=%d",
           tf2::native::cameraModeName(pendingCameraMode),
@@ -845,6 +860,16 @@
         if (dynamicBrushDraws.capacity() < displayMap.dynamicBrushModels.size()) {
           dynamicBrushDraws.reserve(displayMap.dynamicBrushModels.size());
         }
+        int dynBrushRecorderCluster = -1;
+        if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+            && g_recordingClassification.recorderEntityIndex > 0
+            && static_cast<std::size_t>(g_recordingClassification.recorderEntityIndex) < currentEntityStates.size()) {
+          const auto& recState = currentEntityStates[static_cast<std::size_t>(g_recordingClassification.recorderEntityIndex)];
+          float recOrig[3] = {0.0f, 0.0f, 0.0f};
+          if (recState.classId >= 0 && tf2::native::readEntityTransformOrigin(recState, recOrig)) {
+            dynBrushRecorderCluster = tf2::native::BspParser::clusterAt(displayMap, recOrig[0], recOrig[1], recOrig[2] + 32.0f);
+          }
+        }
         for (const auto& dynamic : displayMap.dynamicBrushModels) {
           const char* refused = nullptr;
           std::string poseRefusal;
@@ -931,10 +956,26 @@
               }
             } else {
               (void)readDynamicBrushAngles(state, angleValues);
+            }
+            if (refused == nullptr) {
               effectsPresent = readIntSlot(state, "m_fEffects", effects);
               renderMode = static_cast<std::int32_t>(readMapIntFast(state, "m_nRenderMode", 0));
               float clrRgba[4]{1.0f, 1.0f, 1.0f, 1.0f};
               hasClrRender = readClrRenderRgba(state, clrRgba, clrAlpha);
+              // In POV demos, a disabled (EF_NODRAW) brush leaves PVS without sending EF_NODRAW.
+              // If the brush is dormant while its BSP cluster is visible from the recorder's cluster,
+              // the server intentionally withheld it (disabled/killed) -> hide it.
+              if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+                  && !tf2::native::entityDormantShouldDraw(sceneDormantByIndex, entityIndex)
+                  && dynBrushRecorderCluster >= 0) {
+                const float bx = rows[3] + 0.5f * (dynamic.boundsMin[0] + dynamic.boundsMax[0]);
+                const float by = rows[7] + 0.5f * (dynamic.boundsMin[1] + dynamic.boundsMax[1]);
+                const float bz = rows[11] + 0.5f * (dynamic.boundsMin[2] + dynamic.boundsMax[2]);
+                const int bCluster = tf2::native::BspParser::clusterAt(displayMap, bx, by, bz);
+                if (bCluster >= 0 && tf2::native::BspParser::clusterVisible(displayMap, dynBrushRecorderCluster, bCluster)) {
+                  refused = "pov-disabled-in-pvs";
+                }
+              }
             }
           }
           if (refused != nullptr) {
@@ -1003,15 +1044,32 @@
       if (tf2::native::main_internal::g_cliGameplayFx
           || tf2::native::main_internal::hudBroadcastEnabled()
           || gestureNeedsFxReading) {
+        static std::uint64_t s_lastGfxGen = 0;
+        static std::int32_t s_lastGfxTick = -2;
+        static std::int32_t s_lastGfxResolvedTick = -2;
+        static int s_lastGfxUberSource = -1;
+        static bool s_lastGfxValid = false;
         if (sceneTickResolved) {
-          g_gameplayFxReading = tf2::native::readGameplayFx(currentEntityStates, demoNetworkSummary, sceneTick,
-            static_cast<tf2::native::FxUberSource>(tf2::native::main_internal::g_cliGameplayFxUberSource));
-          filterGameplayFxOutOfPvs(g_gameplayFxReading, g_recordingClassification,
-            demoNetworkSummary, sceneTick, sceneDormantByIndex, currentEntityStates);
-          g_gameplayFxReadingValid = true;
+          const int curUberSource = static_cast<int>(tf2::native::main_internal::g_cliGameplayFxUberSource);
+          if (!s_lastGfxValid || s_lastGfxGen != g_demoSessionGeneration
+              || s_lastGfxTick != sceneTick || s_lastGfxResolvedTick != resolvedSceneTick
+              || s_lastGfxUberSource != curUberSource) {
+            g_gameplayFxReading = tf2::native::readGameplayFx(currentEntityStates, demoNetworkSummary, sceneTick,
+              static_cast<tf2::native::FxUberSource>(tf2::native::main_internal::g_cliGameplayFxUberSource),
+              &entityFieldCache);
+            filterGameplayFxOutOfPvs(g_gameplayFxReading, g_recordingClassification,
+              demoNetworkSummary, sceneTick, sceneDormantByIndex, currentEntityStates);
+            g_gameplayFxReadingValid = true;
+            s_lastGfxGen = g_demoSessionGeneration;
+            s_lastGfxTick = sceneTick;
+            s_lastGfxResolvedTick = resolvedSceneTick;
+            s_lastGfxUberSource = curUberSource;
+            s_lastGfxValid = true;
+          }
         } else {
           g_gameplayFxReading = tf2::native::GameplayFxReading{};
           g_gameplayFxReadingValid = false;
+          s_lastGfxValid = false;
         }
         if (tf2::native::main_internal::g_cliGameplayFx
             || tf2::native::main_internal::hudBroadcastEnabled()) {
@@ -1094,6 +1152,7 @@
         DemoCameraInterpolation sample;
         if (sceneRequestId != 0 || seeks != lastCameraSeeks) {
           sample.held = "seek";
+          g_fpCameraSmoother.reset();
         } else if (clock.known && g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
                    && firstPacketTick >= 0
                    && (std::strcmp(g_scenePovEye.source, "camera") == 0
@@ -1108,6 +1167,28 @@
             g_scenePovEye.origin[2] -= sample.offsetZ;
             std::copy_n(sample.angles, 3, observerView.angles);
           }
+        }
+        if (interactivePacing && !captureArmed && g_cameraSplineSmoothEnabled
+            && g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
+            && !g_debugCamera && !chaseCameraActive()
+            && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
+            && sceneRequestId == 0 && seeks == lastCameraSeeks
+            && std::isfinite(observerView.angles[0]) && std::isfinite(observerView.angles[1])) {
+          // Smooth POV camera eye position with a 30 ms critically damped spring to absorb
+          // alternating packet stalls (0 HU / 2x HU) without adding aim-angle lag.
+          tf2::native::FirstPersonSmoothParams povSmooth;
+          povSmooth.smoothEye = true;
+          povSmooth.smoothAngles = false;
+          g_fpCameraSmoother.step(g_scenePovEye.eye, observerView.angles,
+            measuredElapsed, g_playback.speed, g_playback.reverse,
+            static_cast<std::int32_t>(g_scenePovEye.entityIndex),
+            clock.known ? static_cast<std::int32_t>(clock.tick) : resolvedSceneTick,
+            g_demoSessionGeneration, seeks, 1, povSmooth);
+          g_scenePovEye.origin[0] = g_scenePovEye.eye[0];
+          g_scenePovEye.origin[1] = g_scenePovEye.eye[1];
+          g_scenePovEye.origin[2] = g_scenePovEye.eye[2] - g_scenePovEye.offsetZ;
+        } else if (g_cameraDemoViewUsable && !g_scenePovEye.offsetApplied) {
+          g_fpCameraSmoother.reset();
         }
         lastCameraSeeks = seeks;
         if (tf2::native::main_internal::traceActive()) {

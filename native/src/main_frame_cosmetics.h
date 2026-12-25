@@ -10,23 +10,115 @@
           cosmeticRequest.includeHalloween = tf2::native::main_internal::g_cliHalloweenCosmetics;
           const double cosLookStartMs = g_perfScene.active ? tf2::native::main_internal::traceNowMs() : 0.0;
           static std::int32_t cachedCosmeticTick = -2;
+          static std::uint64_t cachedCosmeticSessionGen = 0;
           static bool cachedCosmeticAllowGen = false;
           static bool cachedCosmeticHalloween = true;
           static const void* cachedCosmeticSchema = nullptr;
           static bool cachedCosmeticRootValid = false;
           static tf2::native::WearableInstanceTable cachedCosmeticTable;
-          if (cachedCosmeticTick != resolvedSceneTick
+          static std::array<std::uint8_t, 2048> cachedWearableSlots{};
+          static std::array<std::int32_t, 34> cachedPlayerClassIds{};
+          static std::array<std::int64_t, 34> cachedPlayerTfClasses{};
+          static std::uint64_t cachedWearableClassMaskGen = 0;
+          static std::vector<std::uint8_t> cachedIsWearableClassId;
+          if (cachedWearableClassMaskGen != g_demoSessionGeneration) {
+            cachedWearableClassMaskGen = g_demoSessionGeneration;
+            std::size_t maxCls = demoNetworkSummary.serverClassSchemas.size();
+            for (const auto& sc : demoNetworkSummary.serverClassSchemas) {
+              if (static_cast<std::size_t>(sc.id) + 1u > maxCls) maxCls = static_cast<std::size_t>(sc.id) + 1u;
+            }
+            cachedIsWearableClassId.assign(maxCls, 0u);
+            for (const auto& sc : demoNetworkSummary.serverClassSchemas) {
+              if (!sc.name.empty() && sc.name.find("Wearable") != std::string::npos) {
+                cachedIsWearableClassId[sc.id] = 1u;
+              }
+            }
+            cachedCosmeticTick = -2;
+            cachedWearableSlots.fill(0u);
+            cachedPlayerClassIds.fill(-1);
+            cachedPlayerTfClasses.fill(-1);
+          }
+          bool cosmeticCanReuseIncremental = false;
+          if (cachedCosmeticSessionGen == g_demoSessionGeneration
+              && cachedCosmeticTick >= 0
+              && cachedCosmeticAllowGen == cosmeticRequest.allowOwnerGenerationChange
+              && cachedCosmeticHalloween == cosmeticRequest.includeHalloween
+              && cachedCosmeticSchema == static_cast<const void*>(cosmeticRequest.schema)
+              && cachedCosmeticRootValid == cosmeticRequest.assetRootValid
+              && replayChanges.incremental
+              && resolvedSceneTick >= cachedCosmeticTick) {
+            cosmeticCanReuseIncremental = true;
+            for (std::size_t s = 0; s < currentEntityStates.size() && s < replayChanges.slots.size(); ++s) {
+              if (replayChanges.slots[s] == 0u) continue;
+              const std::int32_t cid = currentEntityStates[s].classId;
+              const bool isWearCls = cid >= 0 && static_cast<std::size_t>(cid) < cachedIsWearableClassId.size()
+                  && cachedIsWearableClassId[static_cast<std::size_t>(cid)] != 0u;
+              if (cachedWearableSlots[s] != 0u || isWearCls) {
+                cosmeticCanReuseIncremental = false;
+                break;
+              }
+              if (s > 0 && s <= 33) {
+                const auto& pf = entityFieldCache.fields(s);
+                const std::int64_t tfCls = pf.hasClass
+                  ? (pf.playerClass.type == tf2::native::SendPropType::Float
+                      ? static_cast<std::int64_t>(pf.playerClass.x) : pf.playerClass.intValue)
+                  : -1;
+                if (cid != cachedPlayerClassIds[s] || tfCls != cachedPlayerTfClasses[s]) {
+                  cosmeticCanReuseIncremental = false;
+                  break;
+                }
+              }
+            }
+            if (cosmeticCanReuseIncremental && demoNetworkSummary.wearableSlotCapture != nullptr) {
+              const auto* cap = demoNetworkSummary.wearableSlotCapture;
+              for (const auto& row : cachedCosmeticTable.rows) {
+                bool known = false;
+                if (row.entityIndex >= 0
+                    && cap->generationAt(resolvedSceneTick, static_cast<std::uint32_t>(row.entityIndex), &known) != row.generation) {
+                  cosmeticCanReuseIncremental = false;
+                  break;
+                }
+                if (row.attribution.ownerIndex >= 0
+                    && cap->generationAt(resolvedSceneTick, static_cast<std::uint32_t>(row.attribution.ownerIndex), &known) != row.attribution.ownerGeneration) {
+                  cosmeticCanReuseIncremental = false;
+                  break;
+                }
+              }
+            }
+          }
+          if (cosmeticCanReuseIncremental) {
+            cachedCosmeticTable.counters.tick = cosmeticRequest.tick;
+            cachedCosmeticTable.counters.resolvedTick = resolvedSceneTick;
+            cachedCosmeticTable.counters.stale = cosmeticRequest.tick - resolvedSceneTick;
+            cachedCosmeticTick = resolvedSceneTick;
+          } else if (cachedCosmeticSessionGen != g_demoSessionGeneration
+              || cachedCosmeticTick != resolvedSceneTick
               || cachedCosmeticAllowGen != cosmeticRequest.allowOwnerGenerationChange
               || cachedCosmeticHalloween != cosmeticRequest.includeHalloween
               || cachedCosmeticSchema != static_cast<const void*>(cosmeticRequest.schema)
               || cachedCosmeticRootValid != cosmeticRequest.assetRootValid) {
             cachedCosmeticTable = tf2::native::buildWearableInstanceTableFromStates(
               demoNetworkSummary, cosmeticRequest, currentEntityStates, resolvedSceneTick, true);
+            cachedCosmeticSessionGen = g_demoSessionGeneration;
             cachedCosmeticTick = resolvedSceneTick;
             cachedCosmeticAllowGen = cosmeticRequest.allowOwnerGenerationChange;
             cachedCosmeticHalloween = cosmeticRequest.includeHalloween;
             cachedCosmeticSchema = static_cast<const void*>(cosmeticRequest.schema);
             cachedCosmeticRootValid = cosmeticRequest.assetRootValid;
+            cachedWearableSlots.fill(0u);
+            for (const auto& row : cachedCosmeticTable.rows) {
+              if (row.entityIndex >= 0 && static_cast<std::size_t>(row.entityIndex) < cachedWearableSlots.size()) {
+                cachedWearableSlots[static_cast<std::size_t>(row.entityIndex)] = 1u;
+              }
+            }
+            for (std::size_t s = 1; s <= 33 && s < currentEntityStates.size(); ++s) {
+              cachedPlayerClassIds[s] = currentEntityStates[s].classId;
+              const auto& pf = entityFieldCache.fields(s);
+              cachedPlayerTfClasses[s] = pf.hasClass
+                ? (pf.playerClass.type == tf2::native::SendPropType::Float
+                    ? static_cast<std::int64_t>(pf.playerClass.x) : pf.playerClass.intValue)
+                : -1;
+            }
           }
           const tf2::native::WearableInstanceTable& cosmeticTable = cachedCosmeticTable;
           if (g_perfScene.active) {

@@ -640,7 +640,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
         corpseSignature.clear();
         cameraSignature.clear();
         drawCandidates.reserve(modelInstances.size());
-        for (const auto& candidate : modelInstances) {
+        for (auto& candidate : modelInstances) {
           // T81: the relay camera stands in one player's eye; that player's body
           // is hidden whether they are alive or not (see g_spectateCameraHiddenEntity).
           // U4 step 3: the same rule for pane 1's own eye. The candidate list is one
@@ -676,7 +676,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                 &sceneDormantByIndex, &currentEntityStates)) {
             continue;
           }
-          drawCandidates.push_back(candidate);
+          drawCandidates.push_back(std::move(candidate));
         }
         // The union hide set's two sources are part of the change key: a pane whose
         // eye moved off a body changes this line even when the instance count it
@@ -1013,7 +1013,8 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
           if (it != cachedWeaponLookups.end()) return it->second;
           auto res = cachedWeaponLookups.emplace(playerIdx,
             tf2::native::findPlayerWeaponInput(currentEntityStates,
-              demoNetworkSummary.serverClassSchemas, playerIdx, demoNetworkSummary.modelPrecache));
+              demoNetworkSummary.serverClassSchemas, playerIdx, demoNetworkSummary.modelPrecache,
+              &entityFieldCache));
           return res.first->second;
         };
         if (playerWeaponAttachEnabled && !canReuseSubTickAttach) {
@@ -4040,10 +4041,12 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                     && (!sequenceTransition || sequenceTransition->outgoing.empty())
                     && perfRtIt->second.cachedSampleTick == resolvedSceneTick
                     && std::fabs(perfRtIt->second.cachedSampleCycle - request.cycle) < 1e-6f
-                    && request.action.sequence < 0
-                    && request.jumpAction.sequence < 0
                     && perfRtIt->second.cachedSampleActionSeq == request.action.sequence
+                    && std::fabs(perfRtIt->second.cachedSampleActionCycle - request.action.cycle) < 1e-6f
+                    && std::fabs(perfRtIt->second.cachedSampleActionWeight - request.action.weight) < 1e-6f
                     && perfRtIt->second.cachedSampleJumpSeq == request.jumpAction.sequence
+                    && std::fabs(perfRtIt->second.cachedSampleJumpCycle - request.jumpAction.cycle) < 1e-6f
+                    && std::fabs(perfRtIt->second.cachedSampleJumpWeight - request.jumpAction.weight) < 1e-6f
                     && perfRtIt->second.cachedSampleWeaponHandle == request.weaponHandle
                     && perfRtIt->second.cachedSampleBlendCount == request.blendLayerCount
                     && std::memcmp(&perfRtIt->second.cachedSamplePose, &request.pose, sizeof(request.pose)) == 0) {
@@ -4066,7 +4069,11 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                   perfRtIt->second.cachedSampleBinding = binding;
                   perfRtIt->second.cachedSampleCycle = request.cycle;
                   perfRtIt->second.cachedSampleActionSeq = request.action.sequence;
+                  perfRtIt->second.cachedSampleActionCycle = request.action.cycle;
+                  perfRtIt->second.cachedSampleActionWeight = request.action.weight;
                   perfRtIt->second.cachedSampleJumpSeq = request.jumpAction.sequence;
+                  perfRtIt->second.cachedSampleJumpCycle = request.jumpAction.cycle;
+                  perfRtIt->second.cachedSampleJumpWeight = request.jumpAction.weight;
                   perfRtIt->second.cachedSampleWeaponHandle = request.weaponHandle;
                   perfRtIt->second.cachedSampleBlendCount = request.blendLayerCount;
                   perfRtIt->second.cachedSamplePose = request.pose;
@@ -5374,34 +5381,82 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
               }
             }
             if (displayMap.valid && !displayMap.triangles.empty()) {
+              struct FloorTri2D {
+                float minX, maxX, minY, maxY, minZ, maxZ;
+                float ax, ay, az, v0x, v0y, v1x, v1y, invDenom, dz0, dz1;
+              };
+              struct FloorGrid2D {
+                const tf2::native::BspTriangle* mapPtr = nullptr;
+                std::size_t mapCount = 0;
+                static constexpr float cellSize() { return 128.0f; }
+                std::vector<FloorTri2D> tris;
+                std::unordered_map<std::int64_t, std::vector<std::uint32_t>> cells;
+                static std::int64_t cellKey(int cx, int cy) {
+                  return (static_cast<std::int64_t>(cx) << 32) ^ (static_cast<std::uint32_t>(cy));
+                }
+                void ensureBuilt(const std::vector<tf2::native::BspTriangle>& src) {
+                  if (mapPtr == src.data() && mapCount == src.size()) return;
+                  mapPtr = src.data();
+                  mapCount = src.size();
+                  tris.clear();
+                  cells.clear();
+                  tris.reserve(src.size() / 4u + 1u);
+                  for (const auto& tri : src) {
+                    const float v0x = tri.c.x - tri.a.x, v0y = tri.c.y - tri.a.y;
+                    const float v1x = tri.b.x - tri.a.x, v1y = tri.b.y - tri.a.y;
+                    const float denom = v0x * v1y - v1x * v0y;
+                    if (std::fabs(denom) < 1e-5f) continue;
+                    const float v0z = tri.c.z - tri.a.z, v1z = tri.b.z - tri.a.z;
+                    const float nx = v0y * v1z - v0z * v1y;
+                    const float ny = v0z * v1x - v0x * v1z;
+                    const float nLenSq = nx * nx + ny * ny + denom * denom;
+                    if (nLenSq < 1e-8f || (denom * denom) < 0.20f * nLenSq) continue;
+                    FloorTri2D ft{};
+                    ft.minX = std::min({tri.a.x, tri.b.x, tri.c.x});
+                    ft.maxX = std::max({tri.a.x, tri.b.x, tri.c.x});
+                    ft.minY = std::min({tri.a.y, tri.b.y, tri.c.y});
+                    ft.maxY = std::max({tri.a.y, tri.b.y, tri.c.y});
+                    ft.minZ = std::min({tri.a.z, tri.b.z, tri.c.z});
+                    ft.maxZ = std::max({tri.a.z, tri.b.z, tri.c.z});
+                    ft.ax = tri.a.x; ft.ay = tri.a.y; ft.az = tri.a.z;
+                    ft.v0x = v0x; ft.v0y = v0y; ft.v1x = v1x; ft.v1y = v1y;
+                    ft.invDenom = 1.0f / denom;
+                    ft.dz0 = v0z; ft.dz1 = v1z;
+                    const std::uint32_t id = static_cast<std::uint32_t>(tris.size());
+                    tris.push_back(ft);
+                    const int cx0 = static_cast<int>(std::floor(ft.minX / cellSize()));
+                    const int cx1 = static_cast<int>(std::floor(ft.maxX / cellSize()));
+                    const int cy0 = static_cast<int>(std::floor(ft.minY / cellSize()));
+                    const int cy1 = static_cast<int>(std::floor(ft.maxY / cellSize()));
+                    for (int cx = cx0; cx <= cx1; ++cx) {
+                      for (int cy = cy0; cy <= cy1; ++cy) {
+                        cells[cellKey(cx, cy)].push_back(id);
+                      }
+                    }
+                  }
+                }
+              };
+              static FloorGrid2D s_floorGrid;
+              s_floorGrid.ensureBuilt(displayMap.triangles);
               const float topLimit = startZ + 20.0f;
               const float botLimit = found ? (bestZ - 2.0f) : (startZ - 512.0f);
-              for (const auto& tri : displayMap.triangles) {
-                const float minX = std::min({tri.a.x, tri.b.x, tri.c.x});
-                const float maxX = std::max({tri.a.x, tri.b.x, tri.c.x});
-                if (px < minX || px > maxX) continue;
-                const float minY = std::min({tri.a.y, tri.b.y, tri.c.y});
-                const float maxY = std::max({tri.a.y, tri.b.y, tri.c.y});
-                if (py < minY || py > maxY) continue;
-                const float maxZ = std::max({tri.a.z, tri.b.z, tri.c.z});
-                if (maxZ < botLimit || std::min({tri.a.z, tri.b.z, tri.c.z}) > topLimit) continue;
-                const float v0x = tri.c.x - tri.a.x, v0y = tri.c.y - tri.a.y;
-                const float v1x = tri.b.x - tri.a.x, v1y = tri.b.y - tri.a.y;
-                const float v2x = px - tri.a.x, v2y = py - tri.a.y;
-                const float denom = v0x * v1y - v1x * v0y;
-                if (std::fabs(denom) < 1e-5f) continue;
-                const float v0z = tri.c.z - tri.a.z, v1z = tri.b.z - tri.a.z;
-                const float nx = v0y * v1z - v0z * v1y;
-                const float ny = v0z * v1x - v0x * v1z;
-                const float nLenSq = nx * nx + ny * ny + denom * denom;
-                if (nLenSq < 1e-8f || (denom * denom) < 0.20f * nLenSq) continue;
-                const float u = (v2x * v1y - v1x * v2y) / denom;
-                const float v = (v0x * v2y - v2x * v0y) / denom;
-                if (u >= -1e-4f && v >= -1e-4f && (u + v) <= 1.0001f) {
-                  const float hitZ = tri.a.z + u * (tri.c.z - tri.a.z) + v * (tri.b.z - tri.a.z);
-                  if (hitZ <= topLimit && hitZ > bestZ) {
-                    bestZ = hitZ;
-                    found = true;
+              const auto cellIt = s_floorGrid.cells.find(FloorGrid2D::cellKey(
+                static_cast<int>(std::floor(px / FloorGrid2D::cellSize())),
+                static_cast<int>(std::floor(py / FloorGrid2D::cellSize()))));
+              if (cellIt != s_floorGrid.cells.end()) {
+                for (const std::uint32_t id : cellIt->second) {
+                  const auto& ft = s_floorGrid.tris[id];
+                  if (px < ft.minX || px > ft.maxX || py < ft.minY || py > ft.maxY) continue;
+                  if (ft.maxZ < botLimit || ft.minZ > topLimit) continue;
+                  const float v2x = px - ft.ax, v2y = py - ft.ay;
+                  const float u = (v2x * ft.v1y - ft.v1x * v2y) * ft.invDenom;
+                  const float v = (ft.v0x * v2y - v2x * ft.v0y) * ft.invDenom;
+                  if (u >= -1e-4f && v >= -1e-4f && (u + v) <= 1.0001f) {
+                    const float hitZ = ft.az + u * ft.dz0 + v * ft.dz1;
+                    if (hitZ <= topLimit && hitZ > bestZ) {
+                      bestZ = hitZ;
+                      found = true;
+                    }
                   }
                 }
               }
@@ -6013,7 +6068,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
           }
           const bool constructionCycleApplied = building
             && tf2::native::applyBuildingConstructionCycle(buildingInput, request);
-          if (building && !constructionCycleApplied && request.hasCycle) {
+          if ((building || animatedDoor || resupplyLocker) && !constructionCycleApplied && request.hasCycle) {
             const auto* cycle = tf2::native::findPropertyCandidate(state, cycleField);
             for (const char* name : {"m_nModelIndex",
                  sentry ? "DT_BaseAnimating.m_nSequence" : "m_nSequence", "m_nNewSequenceParity",
@@ -6569,9 +6624,21 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
             // source, the line prints the split, and a future world pass that
             // draws player bodies moves every item from bind to world without a
             // code change here.
-            std::vector<std::string> worldMeshes;
-            worldMeshes.reserve(draws.size());
-            for (const auto& draw : draws) worldMeshes.push_back(draw.cacheKey);
+            static std::vector<std::string> worldMeshes;
+            worldMeshes.clear();
+            std::array<std::int32_t, 34> playerDrawIndex;
+            playerDrawIndex.fill(-1);
+            if (g_overlayToggle.enabled()) {
+              for (std::size_t di = 0; di < draws.size(); ++di) {
+                const auto& draw = draws[di];
+                if (draw.entityIndex > 0 && draw.entityIndex <= 33) {
+                  if (playerDrawIndex[static_cast<std::size_t>(draw.entityIndex)] < 0) {
+                    playerDrawIndex[static_cast<std::size_t>(draw.entityIndex)] = static_cast<std::int32_t>(di);
+                    worldMeshes.push_back(draw.cacheKey);
+                  }
+                }
+              }
+            }
             tf2::native::OverlayDrawList list = tf2::native::buildOutlineDrawList(
               samples, worldMeshes, g_overlayBindMeshes, g_overlayToggle.enabled(), outlineDepthMode);
             // The pose the silhouettes are drawn at is the pose the MESH was drawn
@@ -6585,14 +6652,26 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
             std::size_t poseJoinMissed = 0;
             for (auto& item : list.items) {
               bool joined = false;
-              for (const auto& draw : draws) {
-                if (draw.entityIndex < 0) continue;
-                if (static_cast<std::uint16_t>(draw.entityIndex) != item.entityIndex) continue;
-                item.skinned = draw.skinningEnabled;
-                item.boneOffset = draw.boneOffset;
-                item.boneCount = draw.boneCount;
-                joined = true;
-                break;
+              if (item.entityIndex > 0 && item.entityIndex <= 33) {
+                const std::int32_t di = playerDrawIndex[item.entityIndex];
+                if (di >= 0) {
+                  const auto& draw = draws[static_cast<std::size_t>(di)];
+                  item.skinned = draw.skinningEnabled;
+                  item.boneOffset = draw.boneOffset;
+                  item.boneCount = draw.boneCount;
+                  joined = true;
+                }
+              }
+              if (!joined) {
+                for (const auto& draw : draws) {
+                  if (draw.entityIndex < 0) continue;
+                  if (static_cast<std::uint16_t>(draw.entityIndex) != item.entityIndex) continue;
+                  item.skinned = draw.skinningEnabled;
+                  item.boneOffset = draw.boneOffset;
+                  item.boneCount = draw.boneCount;
+                  joined = true;
+                  break;
+                }
               }
               if (!joined) ++poseJoinMissed;
             }

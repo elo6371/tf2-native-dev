@@ -610,6 +610,8 @@ struct SpectatorViewContext {
   bool& eyePrinted;
   float (&lastEye)[3];
   void (*traceFmt)(const char*, ...) = nullptr;
+  void (*smoothPose)(void*, std::int32_t, std::int32_t, float[3], float[2]) = nullptr;
+  void* smoothPoseUser = nullptr;
 };
 
 template <typename CameraEyeStatsT>
@@ -692,13 +694,20 @@ inline bool placeSpectatorView(tf2::native::Renderer& renderer,
   ctx.sceneRelayEye = relayEye;
   float forward[3] = {0.0f, 0.0f, 0.0f};
   tf2::native::demoViewForward(angles[0], angles[1], forward);
-  const float eye[3] = {
+  float eye[3] = {
     origin[0] - forward[0] * kSpectatorBackUnits,
     origin[1] - forward[1] * kSpectatorBackUnits,
     origin[2] + relayEye.offsetZ - forward[2] * kSpectatorBackUnits
   };
   for (const float value : eye) {
     if (!std::isfinite(value)) return false;
+  }
+  if (ctx.smoothPose != nullptr) {
+    ctx.smoothPose(ctx.smoothPoseUser, targetIndex, ctx.sceneResolvedServerTick, eye, angles);
+    for (const float value : eye) {
+      if (!std::isfinite(value)) return false;
+    }
+    if (!std::isfinite(angles[0]) || !std::isfinite(angles[1])) return false;
   }
   renderer.setObserverDemoViewWorld(eye[0], eye[1], eye[2], angles[0], angles[1]);
   // T79: hand the pose back so the frame's trace line can name the lens the

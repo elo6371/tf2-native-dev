@@ -52,6 +52,8 @@ std::vector<std::wstring> iniSectionNames(const std::filesystem::path& file);
 // silently delete [camera] and [keys] on every exit.
 bool copyIniSectionsExcept(const std::filesystem::path& from, const std::filesystem::path& to,
   const std::wstring& except);
+bool copyIniSectionsExcept(const std::filesystem::path& from, const std::filesystem::path& to,
+  const std::vector<std::wstring>& except);
 
 // The value for `key` in an already-read section, or `fallback` when absent.
 const std::wstring& iniSectionValue(const IniSection& section, const std::wstring& key,

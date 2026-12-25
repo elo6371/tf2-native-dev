@@ -179,6 +179,8 @@ struct RenderSettings {
   // separate from the first-person weapon ViewModel projection.
   float worldFov = 90.0f;
   bool vsync = false;
+  // 0 = unlimited; non-zero values are clamped to [30, 1000].
+  int fpsCap = 240;
   // T52: the overlay slot's persisted state. Two keys only -- `outline` (the
   // on/off the F12 key also drives) and `outline_depth` (0 x-ray product, 1 the
   // depth-tested control). T53 adds its own keys under its own names; neither

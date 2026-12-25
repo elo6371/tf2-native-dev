@@ -43,24 +43,44 @@ bool isHeadlessInvocation() {
 
 using MiniDumpWriteDumpFn = BOOL (WINAPI*)(HANDLE, DWORD, HANDLE, DWORD, void*, void*, void*);
 
-void writeCrashReportAndPrompt(const char* kind, LPEXCEPTION_POINTERS info) {
-  static volatile LONG s_handling = 0;
-  if (InterlockedCompareExchange(&s_handling, 1, 0) != 0) return;
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+
+static volatile LONG g_crashHandling = 0;
+
+void traceCheckpointTryLock(const char* what) {
+  if (!g_traceFile) return;
+  if (!g_traceMutex.try_lock()) return;
+  std::fprintf(g_traceFile, "%.1f %s\n", traceNowMs(), what);
+  std::fflush(g_traceFile);
+  g_traceMutex.unlock();
+}
+
+void writeCrashReportAndPrompt(const char* kind, LPEXCEPTION_POINTERS info, bool alreadyClaimed) {
+  if (!alreadyClaimed && InterlockedCompareExchange(&g_crashHandling, 1, 0) != 0) return;
 
   wchar_t exePath[MAX_PATH]{};
-  GetModuleFileNameW(nullptr, exePath, MAX_PATH);
-  std::filesystem::path crashDir = std::filesystem::path(exePath).parent_path() / L"crash_dumps";
-  std::error_code ec;
-  std::filesystem::create_directories(crashDir, ec);
-
-  SYSTEMTIME st{};
-  GetLocalTime(&st);
-  wchar_t stem[96]{};
-  _snwprintf_s(stem, _TRUNCATE, L"crash_%04u%02u%02u_%02u%02u%02u_%lu",
-    st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
-    static_cast<unsigned long>(GetCurrentProcessId()));
-  const std::filesystem::path txtPath = crashDir / (std::wstring(stem) + L".txt");
-  const std::filesystem::path dmpPath = crashDir / (std::wstring(stem) + L".dmp");
+  const DWORD exeLen = GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+  std::filesystem::path crashDir;
+  std::filesystem::path txtPath;
+  std::filesystem::path dmpPath;
+  bool havePaths = false;
+  if (exeLen > 0 && exeLen < MAX_PATH) {
+    exePath[exeLen] = L'\0';
+    crashDir = std::filesystem::path(exePath).parent_path() / L"crash_dumps";
+    std::error_code ec;
+    std::filesystem::create_directories(crashDir, ec);
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    wchar_t stem[96]{};
+    _snwprintf_s(stem, _TRUNCATE, L"crash_%04u%02u%02u_%02u%02u%02u_%lu",
+      st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
+      static_cast<unsigned long>(GetCurrentProcessId()));
+    txtPath = crashDir / (std::wstring(stem) + L".txt");
+    dmpPath = crashDir / (std::wstring(stem) + L".dmp");
+    havePaths = true;
+  }
 
   DWORD exCode = 0;
   const void* faultAddr = nullptr;
@@ -69,7 +89,7 @@ void writeCrashReportAndPrompt(const char* kind, LPEXCEPTION_POINTERS info) {
     faultAddr = info->ExceptionRecord->ExceptionAddress;
   }
 
-  std::FILE* report = _wfsopen(txtPath.c_str(), L"w", _SH_DENYNO);
+  std::FILE* report = havePaths ? _wfsopen(txtPath.c_str(), L"w", _SH_DENYNO) : nullptr;
   if (report != nullptr) {
     std::fprintf(report, "TF2 Demo Player Native Crash Report\n");
     std::fprintf(report, "Kind: %s\nExceptionCode: 0x%08lX\nFaultAddress: %p\n",
@@ -82,10 +102,12 @@ void writeCrashReportAndPrompt(const char* kind, LPEXCEPTION_POINTERS info) {
       if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
               | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
             static_cast<LPCSTR>(faultAddr), &module) && module != nullptr) {
-        GetModuleFileNameA(module, moduleName, MAX_PATH);
-        const unsigned long long offset =
-          reinterpret_cast<unsigned long long>(faultAddr) - reinterpret_cast<unsigned long long>(module);
-        std::fprintf(report, "Module: %s + 0x%llX\n", moduleName, offset);
+        const DWORD modLen = GetModuleFileNameA(module, moduleName, MAX_PATH);
+        if (modLen > 0 && modLen < MAX_PATH) {
+          const unsigned long long offset =
+            reinterpret_cast<unsigned long long>(faultAddr) - reinterpret_cast<unsigned long long>(module);
+          std::fprintf(report, "Module: %s + 0x%llX\n", moduleName, offset);
+        }
       }
     }
     void* frames[32]{};
@@ -97,10 +119,14 @@ void writeCrashReportAndPrompt(const char* kind, LPEXCEPTION_POINTERS info) {
       if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
               | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
             static_cast<LPCSTR>(frames[i]), &mod) && mod != nullptr) {
-        GetModuleFileNameA(mod, modName, MAX_PATH);
-        const unsigned long long off =
-          reinterpret_cast<unsigned long long>(frames[i]) - reinterpret_cast<unsigned long long>(mod);
-        std::fprintf(report, "  #%02u %p %s + 0x%llX\n", static_cast<unsigned>(i), frames[i], modName, off);
+        const DWORD modLen = GetModuleFileNameA(mod, modName, MAX_PATH);
+        if (modLen > 0 && modLen < MAX_PATH) {
+          const unsigned long long off =
+            reinterpret_cast<unsigned long long>(frames[i]) - reinterpret_cast<unsigned long long>(mod);
+          std::fprintf(report, "  #%02u %p %s + 0x%llX\n", static_cast<unsigned>(i), frames[i], modName, off);
+        } else {
+          std::fprintf(report, "  #%02u %p\n", static_cast<unsigned>(i), frames[i]);
+        }
       } else {
         std::fprintf(report, "  #%02u %p\n", static_cast<unsigned>(i), frames[i]);
       }
@@ -109,66 +135,83 @@ void writeCrashReportAndPrompt(const char* kind, LPEXCEPTION_POINTERS info) {
     std::fclose(report);
   }
 
-  // Dynamically load DbgHelp so deployment never fails if the DLL is absent.
+  // Dynamically load DbgHelp from System32 so deployment never fails if absent
+  // and a planted DLL next to the executable cannot be loaded in the crash path.
   bool wroteDump = false;
-  if (HMODULE dbghelp = LoadLibraryW(L"dbghelp.dll")) {
-    auto writeDump = reinterpret_cast<MiniDumpWriteDumpFn>(GetProcAddress(dbghelp, "MiniDumpWriteDump"));
-    if (writeDump != nullptr) {
-      HANDLE file = CreateFileW(dmpPath.c_str(), GENERIC_WRITE, 0, nullptr,
-        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-      if (file != INVALID_HANDLE_VALUE) {
-        struct { DWORD ThreadId; LPEXCEPTION_POINTERS ExceptionPointers; BOOL ClientPointers; } exInfo{
-          GetCurrentThreadId(), info, FALSE};
-        wroteDump = writeDump(GetCurrentProcess(), GetCurrentProcessId(), file,
-          0x00000002u /* MiniDumpWithDataSegs */, info ? &exInfo : nullptr, nullptr, nullptr) != FALSE;
-        CloseHandle(file);
+  if (havePaths) {
+    if (HMODULE dbghelp = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {
+      auto writeDump = reinterpret_cast<MiniDumpWriteDumpFn>(GetProcAddress(dbghelp, "MiniDumpWriteDump"));
+      if (writeDump != nullptr) {
+        HANDLE file = CreateFileW(dmpPath.c_str(), GENERIC_WRITE, 0, nullptr,
+          CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+          struct { DWORD ThreadId; LPEXCEPTION_POINTERS ExceptionPointers; BOOL ClientPointers; } exInfo{
+            GetCurrentThreadId(), info, FALSE};
+          wroteDump = writeDump(GetCurrentProcess(), GetCurrentProcessId(), file,
+            0x00000002u /* MiniDumpWithDataSegs */, info ? &exInfo : nullptr, nullptr, nullptr) != FALSE;
+          CloseHandle(file);
+        }
       }
+      FreeLibrary(dbghelp);
     }
-    FreeLibrary(dbghelp);
   }
 
+  char summary[256]{};
   if (info != nullptr && info->ExceptionRecord != nullptr) {
-    traceFmt("UNHANDLED 0x%08lX address=%p tick=%d dump=%d",
+    _snprintf_s(summary, _TRUNCATE, "UNHANDLED 0x%08lX address=%p tick=%d dump=%d",
       static_cast<unsigned long>(exCode), faultAddr, static_cast<int>(g_playback.tick), wroteDump ? 1 : 0);
   } else {
-    traceFmt("CRASH kind=%s tick=%d dump=%d", kind ? kind : "unknown",
+    _snprintf_s(summary, _TRUNCATE, "CRASH kind=%s tick=%d dump=%d", kind ? kind : "unknown",
       static_cast<int>(g_playback.tick), wroteDump ? 1 : 0);
   }
+  traceCheckpointTryLock(summary);
 
   if (!isHeadlessInvocation()) {
     wchar_t msg[1024]{};
     _snwprintf_s(msg, _TRUNCATE,
       L"\u7a0b\u5e8f\u53d1\u751f\u5f02\u5e38\uff080x%08lX\uff09\uff0c\u5df2\u4fdd\u5b58\u8bca\u65ad\u6587\u4ef6\uff1a\n%s\n%s",
       static_cast<unsigned long>(exCode),
-      txtPath.c_str(),
+      havePaths ? txtPath.c_str() : L"(exe path unavailable)",
       wroteDump ? dmpPath.c_str() : L"(minidump \u672a\u751f\u6210)");
     MessageBoxW(nullptr, msg, L"TF2 Demo Player Native - \u5d29\u6e83\u62a5\u544a", MB_OK | MB_ICONERROR);
   }
 }
 
 LONG WINAPI globalUnhandledExceptionFilter(LPEXCEPTION_POINTERS info) {
+  // Claim the single-shot guard BEFORE touching tracing so re-entrant crashes
+  // or a crashing thread holding g_traceMutex cannot deadlock.
+  if (InterlockedCompareExchange(&g_crashHandling, 1, 0) != 0) {
+    return EXCEPTION_EXECUTE_HANDLER;
+  }
   if (info != nullptr && info->ExceptionRecord != nullptr) {
     const void* address = info->ExceptionRecord->ExceptionAddress;
-    traceFmt("UNHANDLED 0x%08lX",
+    char line[512]{};
+    _snprintf_s(line, _TRUNCATE, "UNHANDLED 0x%08lX",
       static_cast<unsigned long>(info->ExceptionRecord->ExceptionCode));
-    traceFmt("UNHANDLED address=%p", const_cast<void*>(address));
+    traceCheckpointTryLock(line);
+    _snprintf_s(line, _TRUNCATE, "UNHANDLED address=%p", const_cast<void*>(address));
+    traceCheckpointTryLock(line);
     HMODULE module = nullptr;
     char moduleName[MAX_PATH] = {0};
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
             | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
           static_cast<LPCSTR>(address), &module) && module != nullptr) {
-      GetModuleFileNameA(module, moduleName, MAX_PATH);
-      const unsigned long long base = reinterpret_cast<unsigned long long>(module);
-      const unsigned long long at = reinterpret_cast<unsigned long long>(address);
-      traceFmt("UNHANDLED module=%s offset=0x%llX", moduleName, at - base);
+      const DWORD modLen = GetModuleFileNameA(module, moduleName, MAX_PATH);
+      if (modLen > 0 && modLen < MAX_PATH) {
+        const unsigned long long base = reinterpret_cast<unsigned long long>(module);
+        const unsigned long long at = reinterpret_cast<unsigned long long>(address);
+        _snprintf_s(line, _TRUNCATE, "UNHANDLED module=%s offset=0x%llX", moduleName, at - base);
+        traceCheckpointTryLock(line);
+      }
     }
     if (info->ExceptionRecord->NumberParameters >= 2) {
-      traceFmt("UNHANDLED av mode=%llu target=%p",
+      _snprintf_s(line, _TRUNCATE, "UNHANDLED av mode=%llu target=%p",
         static_cast<unsigned long long>(info->ExceptionRecord->ExceptionInformation[0]),
         reinterpret_cast<void*>(info->ExceptionRecord->ExceptionInformation[1]));
+      traceCheckpointTryLock(line);
     }
   }
-  writeCrashReportAndPrompt("SEH", info);
+  writeCrashReportAndPrompt("SEH", info, true);
   return EXCEPTION_EXECUTE_HANDLER;
 }
 
@@ -178,8 +221,8 @@ void installCrashHandler() {
   if (g_crashHandlerInstalled) return;
   g_crashHandlerInstalled = true;
   std::set_terminate([]() {
-    traceCheckpoint("TERMINATE (a C++ exception left main)");
-    writeCrashReportAndPrompt("std::terminate", nullptr);
+    traceCheckpointTryLock("TERMINATE (a C++ exception left main)");
+    writeCrashReportAndPrompt("std::terminate", nullptr, false);
     std::abort();
   });
   SetUnhandledExceptionFilter(globalUnhandledExceptionFilter);

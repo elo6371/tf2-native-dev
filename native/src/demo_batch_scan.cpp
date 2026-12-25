@@ -6,8 +6,12 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <chrono>
+#include <climits>
 #include <cmath>
+#include <thread>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -20,6 +24,9 @@ namespace {
 
 constexpr std::size_t kHl2DemoHeaderSize = 1072;
 constexpr std::int64_t kWindowsToUnixEpochSec = 11644473600LL;
+constexpr std::int64_t kMaxValidUnixEpochSec = 32503680000LL;
+constexpr std::size_t kMaxIndexLineBytes = 8192u;
+constexpr std::size_t kMaxIndexEntries = 200000u;
 
 std::int64_t filetimeToUnixSec(const FILETIME& ft) {
   ULARGE_INTEGER u{};
@@ -27,11 +34,31 @@ std::int64_t filetimeToUnixSec(const FILETIME& ft) {
   u.HighPart = ft.dwHighDateTime;
   const std::uint64_t sec = u.QuadPart / 10000000ULL;
   if (sec <= static_cast<std::uint64_t>(kWindowsToUnixEpochSec)) return 0;
-  return static_cast<std::int64_t>(sec - static_cast<std::uint64_t>(kWindowsToUnixEpochSec));
+  const std::uint64_t unixSec = sec - static_cast<std::uint64_t>(kWindowsToUnixEpochSec);
+  if (unixSec > static_cast<std::uint64_t>(kMaxValidUnixEpochSec)) return 0;
+  return static_cast<std::int64_t>(unixSec);
+}
+
+bool epochToLocalSystemTime(std::int64_t epochSec, SYSTEMTIME& st) {
+  if (epochSec <= 0 || epochSec > kMaxValidUnixEpochSec) return false;
+  ULARGE_INTEGER u{};
+  u.QuadPart = static_cast<std::uint64_t>(epochSec + kWindowsToUnixEpochSec) * 10000000ULL;
+  FILETIME utcFt{u.LowPart, u.HighPart};
+  FILETIME localFt{};
+  return FileTimeToLocalFileTime(&utcFt, &localFt) && FileTimeToSystemTime(&localFt, &st);
+}
+
+bool isSafeDemoPathText(const std::wstring& s) {
+  if (s.empty()) return false;
+  if (s.rfind(L"\\\\.\\", 0) == 0 || s.rfind(L"\\\\?\\", 0) == 0) return false;
+  for (wchar_t ch : s) {
+    if (ch < 0x20u || ch == L'"') return false;
+  }
+  return true;
 }
 
 std::wstring widenUtf8Local(const std::string& s) {
-  if (s.empty()) return {};
+  if (s.empty() || s.size() > static_cast<std::size_t>(INT_MAX)) return {};
   const int needed = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
   if (needed <= 0) return {};
   std::wstring out(static_cast<std::size_t>(needed), L'\0');
@@ -40,7 +67,7 @@ std::wstring widenUtf8Local(const std::string& s) {
 }
 
 std::string narrowUtf8Local(const std::wstring& s) {
-  if (s.empty()) return {};
+  if (s.empty() || s.size() > static_cast<std::size_t>(INT_MAX)) return {};
   const int needed = WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0, nullptr, nullptr);
   if (needed <= 0) return {};
   std::string out(static_cast<std::size_t>(needed), '\0');
@@ -113,15 +140,8 @@ bool hasDemExtension(const std::filesystem::path& path) {
 }
 
 std::wstring formatLocalDateCompact(std::int64_t epochSec) {
-  if (epochSec <= 0) return {};
-  ULARGE_INTEGER u{};
-  u.QuadPart = static_cast<std::uint64_t>(epochSec + kWindowsToUnixEpochSec) * 10000000ULL;
-  FILETIME utcFt{u.LowPart, u.HighPart};
-  FILETIME localFt{};
   SYSTEMTIME st{};
-  if (!FileTimeToLocalFileTime(&utcFt, &localFt) || !FileTimeToSystemTime(&localFt, &st)) {
-    return {};
-  }
+  if (!epochToLocalSystemTime(epochSec, st)) return {};
   wchar_t buf[32]{};
   std::swprintf(buf, 32, L"%04u%02u%02u", st.wYear, st.wMonth, st.wDay);
   return buf;
@@ -155,26 +175,16 @@ std::vector<std::string> splitTsv(const std::string& line) {
 }  // namespace
 
 std::wstring formatLocalDate(std::int64_t epochSec) {
-  if (epochSec <= 0) return {};
-  ULARGE_INTEGER u{};
-  u.QuadPart = static_cast<std::uint64_t>(epochSec + kWindowsToUnixEpochSec) * 10000000ULL;
-  FILETIME utcFt{u.LowPart, u.HighPart};
-  FILETIME localFt{};
   SYSTEMTIME st{};
-  if (!FileTimeToLocalFileTime(&utcFt, &localFt) || !FileTimeToSystemTime(&localFt, &st)) return {};
+  if (!epochToLocalSystemTime(epochSec, st)) return {};
   wchar_t buf[24]{};
   std::swprintf(buf, 24, L"%04u-%02u-%02u", st.wYear, st.wMonth, st.wDay);
   return buf;
 }
 
 std::wstring formatLocalTime(std::int64_t epochSec) {
-  if (epochSec <= 0) return {};
-  ULARGE_INTEGER u{};
-  u.QuadPart = static_cast<std::uint64_t>(epochSec + kWindowsToUnixEpochSec) * 10000000ULL;
-  FILETIME utcFt{u.LowPart, u.HighPart};
-  FILETIME localFt{};
   SYSTEMTIME st{};
-  if (!FileTimeToLocalFileTime(&utcFt, &localFt) || !FileTimeToSystemTime(&localFt, &st)) return {};
+  if (!epochToLocalSystemTime(epochSec, st)) return {};
   wchar_t buf[16]{};
   std::swprintf(buf, 16, L"%02u:%02u", st.wHour, st.wMinute);
   return buf;
@@ -195,15 +205,8 @@ std::wstring formatFileSize(std::uint64_t bytes) {
 }
 
 std::wstring formatLocalDateTime(std::int64_t epochSec) {
-  if (epochSec <= 0) return {};
-  ULARGE_INTEGER u{};
-  u.QuadPart = static_cast<std::uint64_t>(epochSec + kWindowsToUnixEpochSec) * 10000000ULL;
-  FILETIME utcFt{u.LowPart, u.HighPart};
-  FILETIME localFt{};
   SYSTEMTIME st{};
-  if (!FileTimeToLocalFileTime(&utcFt, &localFt) || !FileTimeToSystemTime(&localFt, &st)) {
-    return {};
-  }
+  if (!epochToLocalSystemTime(epochSec, st)) return {};
   wchar_t buf[32]{};
   std::swprintf(buf, 32, L"%04u-%02u-%02u %02u:%02u",
                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
@@ -223,6 +226,10 @@ bool readDemoHeaderFast(const std::filesystem::path& path, ScannedDemoEntry& out
     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
     nullptr);
   if (handle == INVALID_HANDLE_VALUE) return false;
+  if (GetFileType(handle) != FILE_TYPE_DISK) {
+    CloseHandle(handle);
+    return false;
+  }
 
   BY_HANDLE_FILE_INFORMATION info{};
   if (GetFileInformationByHandle(handle, &info)) {
@@ -394,52 +401,70 @@ void DemoLibrary::runScanWorker(std::filesystem::path folder, std::filesystem::p
     }
   }
 
-  std::vector<ScannedDemoEntry> results;
-  results.reserve(files.size());
-  std::size_t validN = 0;
-  std::size_t invalidN = 0;
+  std::vector<ScannedDemoEntry> results(files.size());
+  std::atomic<std::size_t> nextIndex{0};
+  std::atomic<std::size_t> doneCount{0};
+  std::atomic<std::size_t> validCount{0};
+  std::atomic<std::size_t> invalidCount{0};
+  const unsigned hw = std::thread::hardware_concurrency();
+  const std::size_t workerCount = files.size() >= 64u
+    ? std::clamp<std::size_t>(hw == 0u ? 2u : hw, 2u, 4u)
+    : 1u;
 
-  for (std::size_t i = 0; i < files.size(); ++i) {
-    if (cancelRequested_.load(std::memory_order_relaxed)) break;
-    const auto& p = files[i];
-    const std::wstring key = normalizePathKey(p);
-    ScannedDemoEntry entry;
-    bool reused = false;
+  const auto scanRange = [&]() {
+    while (!cancelRequested_.load(std::memory_order_relaxed)) {
+      const std::size_t i = nextIndex.fetch_add(1u, std::memory_order_relaxed);
+      if (i >= files.size()) break;
+      const auto& p = files[i];
+      const std::wstring key = normalizePathKey(p);
+      ScannedDemoEntry entry;
+      bool reused = false;
 
-    auto found = existing.find(key);
-    if (found != existing.end() && found->second.valid) {
-      WIN32_FILE_ATTRIBUTE_DATA fad{};
-      if (GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &fad)) {
-        ULARGE_INTEGER sz{};
-        sz.LowPart = fad.nFileSizeLow;
-        sz.HighPart = fad.nFileSizeHigh;
-        const std::int64_t modSec = filetimeToUnixSec(fad.ftLastWriteTime);
-        if (sz.QuadPart == found->second.fileSizeBytes
-            && modSec == found->second.modifiedEpochSec) {
-          entry = found->second;
-          reused = true;
+      const auto found = existing.find(key);
+      if (found != existing.end() && found->second.valid) {
+        WIN32_FILE_ATTRIBUTE_DATA fad{};
+        if (GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &fad)) {
+          ULARGE_INTEGER sz{};
+          sz.LowPart = fad.nFileSizeLow;
+          sz.HighPart = fad.nFileSizeHigh;
+          const std::int64_t modSec = filetimeToUnixSec(fad.ftLastWriteTime);
+          if (sz.QuadPart == found->second.fileSizeBytes
+              && modSec == found->second.modifiedEpochSec) {
+            entry = found->second;
+            reused = true;
+          }
         }
       }
-    }
 
-    if (!reused) {
-      (void)readDemoHeaderFast(p, entry);
-      finalizeEntry(entry);
-    }
+      if (!reused) {
+        (void)readDemoHeaderFast(p, entry);
+        finalizeEntry(entry);
+      }
 
-    if (entry.valid) ++validN;
-    else ++invalidN;
-    results.push_back(std::move(entry));
+      if (entry.valid) validCount.fetch_add(1u, std::memory_order_relaxed);
+      else invalidCount.fetch_add(1u, std::memory_order_relaxed);
+      results[i] = std::move(entry);
 
-    if ((i & 31u) == 31u || i + 1u == files.size()) {
-      scanned_.store(i + 1u, std::memory_order_relaxed);
-      validCount_.store(validN, std::memory_order_relaxed);
-      invalidCount_.store(invalidN, std::memory_order_relaxed);
-      const auto now = std::chrono::steady_clock::now();
-      elapsedMs_.store(static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(now - t0).count()),
-        std::memory_order_relaxed);
+      const std::size_t finished = doneCount.fetch_add(1u, std::memory_order_relaxed) + 1u;
+      if ((finished & 31u) == 0u || finished == files.size()) {
+        scanned_.store(finished, std::memory_order_relaxed);
+        validCount_.store(validCount.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        invalidCount_.store(invalidCount.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        const auto now = std::chrono::steady_clock::now();
+        elapsedMs_.store(static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(now - t0).count()),
+          std::memory_order_relaxed);
+      }
     }
+  };
+
+  if (workerCount == 1u) {
+    scanRange();
+  } else {
+    std::vector<std::thread> pool;
+    pool.reserve(workerCount);
+    for (std::size_t w = 0; w < workerCount; ++w) pool.emplace_back(scanRange);
+    for (auto& t : pool) t.join();
   }
 
   std::sort(results.begin(), results.end(), [](const ScannedDemoEntry& a, const ScannedDemoEntry& b) {
@@ -499,24 +524,49 @@ void DemoLibrary::loadIndex(const std::filesystem::path& indexPath) {
   if (!in.is_open()) return;
   std::vector<ScannedDemoEntry> loaded;
   std::string line;
-  while (std::getline(in, line)) {
+  while (loaded.size() < kMaxIndexEntries && std::getline(in, line)) {
+    if (line.size() > kMaxIndexLineBytes) continue;
     if (!line.empty() && line.back() == '\r') line.pop_back();
     if (line.empty()) continue;
     const auto cols = splitTsv(line);
     if (cols.size() < 10) continue;
+    const std::wstring widePath = widenUtf8Local(cols[0]);
+    if (!isSafeDemoPathText(widePath)) continue;
+    std::filesystem::path parsedPath(widePath);
+    if (!hasDemExtension(parsedPath)) continue;
+
+    char* end = nullptr;
+    errno = 0;
+    const long ticks = std::strtol(cols[4].c_str(), &end, 10);
+    if (errno != 0 || end == cols[4].c_str() || *end != '\0' || ticks < 0 || ticks > INT_MAX) continue;
+    errno = 0;
+    const double playbackSec = std::strtod(cols[5].c_str(), &end);
+    if (errno != 0 || end == cols[5].c_str() || *end != '\0'
+        || !std::isfinite(playbackSec) || playbackSec < 0.0) continue;
+    errno = 0;
+    const unsigned long long fileSize = std::strtoull(cols[6].c_str(), &end, 10);
+    if (errno != 0 || end == cols[6].c_str() || *end != '\0') continue;
+    errno = 0;
+    const long long created = std::strtoll(cols[7].c_str(), &end, 10);
+    if (errno != 0 || end == cols[7].c_str() || *end != '\0'
+        || created < 0 || created > kMaxValidUnixEpochSec) continue;
+    errno = 0;
+    const long long modified = std::strtoll(cols[8].c_str(), &end, 10);
+    if (errno != 0 || end == cols[8].c_str() || *end != '\0'
+        || modified < 0 || modified > kMaxValidUnixEpochSec) continue;
+
     ScannedDemoEntry e;
-    e.path = std::filesystem::path(widenUtf8Local(cols[0]));
-    if (e.path.empty()) continue;
+    e.path = std::move(parsedPath);
     e.mapName = cols[1];
     e.recorderName = cols[2];
     const int t = std::atoi(cols[3].c_str());
     e.recordingType = t == 2 ? ScannedRecordingType::SourceTv
       : (t == 1 ? ScannedRecordingType::Pov : ScannedRecordingType::Unknown);
-    e.ticks = static_cast<std::int32_t>(std::strtol(cols[4].c_str(), nullptr, 10));
-    e.playbackSeconds = static_cast<float>(std::strtod(cols[5].c_str(), nullptr));
-    e.fileSizeBytes = static_cast<std::uint64_t>(std::strtoull(cols[6].c_str(), nullptr, 10));
-    e.createdEpochSec = std::strtoll(cols[7].c_str(), nullptr, 10);
-    e.modifiedEpochSec = std::strtoll(cols[8].c_str(), nullptr, 10);
+    e.ticks = static_cast<std::int32_t>(ticks);
+    e.playbackSeconds = static_cast<float>(playbackSec);
+    e.fileSizeBytes = static_cast<std::uint64_t>(fileSize);
+    e.createdEpochSec = static_cast<std::int64_t>(created);
+    e.modifiedEpochSec = static_cast<std::int64_t>(modified);
     e.valid = cols[9] == "1";
     finalizeEntry(e);
     loaded.push_back(std::move(e));
@@ -535,7 +585,9 @@ void DemoLibrary::saveIndex(const std::filesystem::path& indexPath) const {
     std::filesystem::create_directories(indexPath.parent_path(), ec);
   }
   std::filesystem::path tmp = indexPath;
-  tmp += L".tmp";
+  tmp += L"." + std::to_wstring(GetCurrentProcessId())
+    + L"." + std::to_wstring(GetTickCount64()) + L".tmp";
+  bool wroteOk = false;
   {
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) return;
@@ -553,8 +605,13 @@ void DemoLibrary::saveIndex(const std::filesystem::path& indexPath) const {
           << e.modifiedEpochSec << '\t'
           << (e.valid ? '1' : '0') << '\n';
     }
+    out.flush();
+    wroteOk = static_cast<bool>(out);
   }
-  MoveFileExW(tmp.c_str(), indexPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+  if (!wroteOk
+      || !MoveFileExW(tmp.c_str(), indexPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    DeleteFileW(tmp.c_str());
+  }
 }
 
 void DemoLibrary::clear(const std::filesystem::path& indexPath) {

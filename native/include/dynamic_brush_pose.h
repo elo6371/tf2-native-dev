@@ -145,22 +145,29 @@ inline bool serverClassMatchesDynamicBrush(const std::string& bspClass, const st
   struct Pair { const char* bsp; const char* server; };
   static const Pair kPairs[] = {
     {"func_brush", "CFuncBrush"},
+    {"func_brush", "CBaseEntity"},
     {"func_wall_toggle", "CFuncWallToggle"},
+    {"func_wall_toggle", "CBaseEntity"},
     {"func_door", "CBaseDoor"},
+    {"func_door", "CFuncDoor"},
     {"func_door_rotating", "CRotDoor"},
+    {"func_door_rotating", "CBaseDoor"},
     {"func_movelinear", "CFuncMoveLinear"},
+    {"func_movelinear", "CBaseToggle"},
+    {"func_movelinear", "CBaseEntity"},
     {"func_water", "CBaseDoor"},
     {"func_water_analog", "CFuncMoveLinear"},
     {"momentary_door", "CFuncMoveLinear"},
     {"func_rotating", "CFuncRotating"},
     {"func_tracktrain", "CFuncTrackTrain"},
     {"func_breakable", "CBreakable"},
+    {"func_breakable", "CBaseEntity"},
     {"func_physbox", "CPhysBox"},
     {"func_physbox_multiplayer", "CPhysBoxMultiplayer"},
     {"func_respawnroomvisualizer", "CFuncRespawnRoomVisualizer"},
   };
   for (const Pair& pair : kPairs) {
-    if (bspClass == pair.bsp) return serverClass == pair.server;
+    if (bspClass == pair.bsp && serverClass == pair.server) return true;
   }
   return false;
 }

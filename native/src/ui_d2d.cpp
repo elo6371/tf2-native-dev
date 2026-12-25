@@ -5116,7 +5116,7 @@ struct D2dShellRuntime::Impl {
         && workspaceCacheCheatsheet == showHotkeyCheatsheet
         && std::fabs(workspaceCachePanelWidth - playerPanelWidthDip) < 0.5f
         && std::fabs(workspaceCacheScale - scale) < 0.001f
-        && sinceCacheMs >= 0.0 && sinceCacheMs < 16.0;
+        && sinceCacheMs >= 0.0 && sinceCacheMs < 33.3;
       if (canReuseWorkspaceCache) {
         context->SetTarget(targetBitmap.Get());
         context->BeginDraw();
@@ -5400,7 +5400,7 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
     QueryPerformanceCounter(&nowQpc);
     const double sinceCacheMs = static_cast<double>(nowQpc.QuadPart - impl_->workspaceCachePaintedQpc) * 1000.0
         / static_cast<double>(impl_->workspaceCacheQpcFreq);
-    if (sinceCacheMs >= 0.0 && sinceCacheMs < 16.0 && impl_->ensureTarget(swapChain, width, height)) {
+    if (sinceCacheMs >= 0.0 && sinceCacheMs < 33.3 && impl_->ensureTarget(swapChain, width, height)) {
       impl_->context->SetTarget(impl_->targetBitmap.Get());
       impl_->context->BeginDraw();
       impl_->context->DrawBitmap(impl_->workspaceCache.Get());
@@ -5429,7 +5429,8 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
 bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     LPARAM lParam) {
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return false;
-  if (message != WM_NCHITTEST && message != WM_SETCURSOR && message != WM_PAINT) {
+  if (message != WM_NCHITTEST && message != WM_SETCURSOR && message != WM_PAINT
+      && message != WM_MOUSEMOVE && message != WM_MOUSELEAVE) {
     impl_->workspaceCacheDirty = true;
   }
   if (impl_->timelineEdit) {
@@ -5554,11 +5555,22 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     const UINT workspaceDpi = GetDpiForWindow(window);
     const float workspaceScale = (workspaceDpi >= 48u && workspaceDpi <= 768u)
       ? static_cast<float>(workspaceDpi) / 96.0f : 1.0f;
-    const auto snapshot = impl_->callbacks.snapshot(impl_->callbacks.user);
+    const bool canReuseMouseMoveLayout = (message == WM_MOUSEMOVE
+      && !impl_->splitterDragging && !impl_->pressWorkspaceStrip
+      && impl_->workspaceCacheValid
+      && impl_->workspaceCacheWidth == static_cast<UINT32>(workspaceClient.right)
+      && impl_->workspaceCacheHeight == static_cast<UINT32>(workspaceClient.bottom)
+      && std::fabs(impl_->workspaceCacheScale - workspaceScale) < 0.001f
+      && impl_->workspaceCacheResultsOpen == impl_->resultsOpen
+      && std::fabs(impl_->workspaceCachePanelWidth - impl_->playerPanelWidthDip) < 0.5f);
+    const UiSnapshot snapshot = canReuseMouseMoveLayout
+      ? UiSnapshot{} : impl_->callbacks.snapshot(impl_->callbacks.user);
+    const bool skipMotion = canReuseMouseMoveLayout
+      ? impl_->workspaceCacheSkipMotion : snapshot.skipMotionAnalysis;
     const WorkspaceLayout workspaceLayout = computeWorkspaceLayout(
       static_cast<unsigned>(workspaceClient.right),
       static_cast<unsigned>(workspaceClient.bottom), workspaceScale,
-      !snapshot.skipMotionAnalysis, impl_->playerPanelWidthDip, impl_->resultsOpen);
+      !skipMotion, impl_->playerPanelWidthDip, impl_->resultsOpen);
     if (!workspaceLayout.valid) return false;
     const float matchX = static_cast<float>(static_cast<short>(LOWORD(lParam)));
     const float matchY = static_cast<float>(static_cast<short>(HIWORD(lParam)));
@@ -6538,12 +6550,24 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
             pt.x, pt.y, 0, window, nullptr);
           DestroyMenu(menu);
           if (picked == 1u) {
+            const std::wstring rawPath = row.path.wstring();
+            auto isSafeExplorerPath = [](const std::wstring& s) {
+              if (s.empty() || s.rfind(L"\\\\.\\", 0) == 0 || s.rfind(L"\\\\?\\", 0) == 0) return false;
+              for (wchar_t ch : s) {
+                if (ch < 0x20u || ch == L'"') return false;
+              }
+              return true;
+            };
             std::error_code ec;
-            if (std::filesystem::exists(row.path, ec) && !ec) {
-              const std::wstring args = L"/select,"" + row.path.wstring() + L""";
+            if (isSafeExplorerPath(rawPath) && std::filesystem::exists(row.path, ec) && !ec) {
+              const std::wstring args = L"/select,\"" + rawPath + L"\"";
               ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
-            } else if (!row.path.parent_path().empty() && std::filesystem::exists(row.path.parent_path(), ec) && !ec) {
-              ShellExecuteW(nullptr, L"open", row.path.parent_path().wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            } else {
+              const std::wstring parentPath = row.path.parent_path().wstring();
+              if (isSafeExplorerPath(parentPath)
+                  && std::filesystem::exists(row.path.parent_path(), ec) && !ec) {
+                ShellExecuteW(nullptr, L"open", parentPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+              }
             }
           } else if (picked == 2u) {
             const std::wstring fullPath = row.path.wstring();
