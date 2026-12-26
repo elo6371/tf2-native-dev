@@ -5,8 +5,62 @@
 #include "vpk_archive.h"
 
 #include <algorithm>
+#include <cwctype>
+#include <mutex>
+#include <unordered_map>
 
 namespace tf2::native::main_internal {
+
+namespace {
+
+struct CachedMountedVpk {
+  std::uintmax_t fileSize = 0;
+  std::filesystem::file_time_type mtime{};
+  std::shared_ptr<const VpkArchive> archive;
+};
+
+std::wstring vpkCacheKey(const std::filesystem::path& path) {
+  std::wstring key = path.lexically_normal().wstring();
+  for (wchar_t& ch : key) {
+    if (ch == L'/') ch = L'\\';
+    else ch = static_cast<wchar_t>(std::towlower(ch));
+  }
+  return key;
+}
+
+std::shared_ptr<const VpkArchive> getOrOpenSharedVpk(
+    const std::filesystem::path& path, std::string* error, bool& cacheHit) {
+  cacheHit = false;
+  std::error_code ec;
+  const auto sz = std::filesystem::file_size(path, ec);
+  if (ec) {
+    auto archive = std::make_shared<VpkArchive>();
+    if (!archive->open(path, error)) return {};
+    return archive;
+  }
+  const auto mt = std::filesystem::last_write_time(path, ec);
+  const std::wstring key = vpkCacheKey(path);
+  static std::mutex s_vpkCacheMutex;
+  static std::unordered_map<std::wstring, CachedMountedVpk> s_vpkCache;
+  if (!ec) {
+    std::lock_guard<std::mutex> lock(s_vpkCacheMutex);
+    const auto it = s_vpkCache.find(key);
+    if (it != s_vpkCache.end() && it->second.archive
+        && it->second.fileSize == sz && it->second.mtime == mt) {
+      cacheHit = true;
+      return it->second.archive;
+    }
+  }
+  auto archive = std::make_shared<VpkArchive>();
+  if (!archive->open(path, error)) return {};
+  if (!ec) {
+    std::lock_guard<std::mutex> lock(s_vpkCacheMutex);
+    s_vpkCache[key] = CachedMountedVpk{sz, mt, archive};
+  }
+  return archive;
+}
+
+}  // namespace
 
 std::vector<std::shared_ptr<const VpkArchive>> mountReplayArchives(
     AssetRoot& assets, AssetStoreChain& chain, std::size_t& refusedCount) {
@@ -21,8 +75,9 @@ std::vector<std::shared_ptr<const VpkArchive>> mountReplayArchives(
         return existing;
       }
     }
-    auto archive = std::make_shared<VpkArchive>();
-    if (!archive->open(path, error)) return {};
+    bool sharedHit = false;
+    auto archive = getOrOpenSharedVpk(path, error, sharedHit);
+    if (sharedHit) ++reused;
     return archive;
   };
 

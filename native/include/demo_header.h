@@ -7,6 +7,7 @@
 #include <optional>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <filesystem>
 #include <unordered_map>
@@ -18,6 +19,81 @@
 namespace tf2::native {
 
 enum class DemoRecordingType { Unknown, SourceTv, PovHeuristic };
+
+// M6: Interned 4-byte property key backed by a process-wide pointer-stable chunked pool.
+// Replaces per-entry std::string keys in EntityState::properties to cut node RAM and
+// eliminate millions of string allocations/comparisons during scan and checkpoint replay.
+class EntityPropKey {
+public:
+  EntityPropKey() noexcept = default;
+  EntityPropKey(const char* text)
+      : id_(intern(text ? std::string_view(text) : std::string_view{})) {}
+  EntityPropKey(const std::string& text) : id_(intern(std::string_view(text))) {}
+  EntityPropKey(std::string_view text) : id_(intern(text)) {}
+
+  static std::uint32_t intern(std::string_view text);
+  static const std::string& resolve(std::uint32_t id) noexcept;
+
+  std::uint32_t id() const noexcept { return id_; }
+  const std::string& str() const noexcept { return resolve(id_); }
+  std::string_view view() const noexcept { return resolve(id_); }
+  operator const std::string&() const noexcept { return resolve(id_); }
+
+  const char* c_str() const noexcept { return str().c_str(); }
+  const char* data() const noexcept { return str().data(); }
+  std::size_t size() const noexcept { return str().size(); }
+  std::size_t length() const noexcept { return str().length(); }
+  bool empty() const noexcept { return id_ == 0u; }
+  char operator[](std::size_t index) const noexcept { return str()[index]; }
+  char front() const noexcept { return str().front(); }
+  char back() const noexcept { return str().back(); }
+  std::size_t find(char ch, std::size_t pos = 0) const noexcept { return str().find(ch, pos); }
+  std::size_t find(const char* s, std::size_t pos = 0) const noexcept { return str().find(s, pos); }
+  std::size_t find(const std::string& s, std::size_t pos = 0) const noexcept { return str().find(s, pos); }
+  std::size_t rfind(char ch, std::size_t pos = std::string::npos) const noexcept { return str().rfind(ch, pos); }
+  std::size_t rfind(const char* s, std::size_t pos = std::string::npos) const noexcept { return str().rfind(s, pos); }
+  std::size_t find_last_of(char ch, std::size_t pos = std::string::npos) const noexcept { return str().find_last_of(ch, pos); }
+  std::size_t find_first_of(char ch, std::size_t pos = 0) const noexcept { return str().find_first_of(ch, pos); }
+  int compare(const char* s) const noexcept { return str().compare(s); }
+  int compare(const std::string& s) const noexcept { return str().compare(s); }
+  int compare(std::size_t pos, std::size_t count, const char* s) const { return str().compare(pos, count, s); }
+  int compare(std::size_t pos, std::size_t count, const char* s, std::size_t count2) const { return str().compare(pos, count, s, count2); }
+  int compare(std::size_t pos, std::size_t count, const std::string& s) const { return str().compare(pos, count, s); }
+  std::string substr(std::size_t pos = 0, std::size_t count = std::string::npos) const { return str().substr(pos, count); }
+
+  bool operator==(const EntityPropKey& other) const noexcept { return id_ == other.id_; }
+  bool operator!=(const EntityPropKey& other) const noexcept { return id_ != other.id_; }
+  bool operator<(const EntityPropKey& other) const noexcept { return str() < other.str(); }
+
+  friend bool operator==(const EntityPropKey& a, const char* b) noexcept { return b != nullptr && a.str() == b; }
+  friend bool operator==(const char* a, const EntityPropKey& b) noexcept { return a != nullptr && a == b.str(); }
+  friend bool operator!=(const EntityPropKey& a, const char* b) noexcept { return !(a == b); }
+  friend bool operator!=(const char* a, const EntityPropKey& b) noexcept { return !(a == b); }
+  friend bool operator==(const EntityPropKey& a, const std::string& b) noexcept { return a.str() == b; }
+  friend bool operator==(const std::string& a, const EntityPropKey& b) noexcept { return a == b.str(); }
+  friend bool operator!=(const EntityPropKey& a, const std::string& b) noexcept { return a.str() != b; }
+  friend bool operator!=(const std::string& a, const EntityPropKey& b) noexcept { return a != b.str(); }
+  friend bool operator==(const EntityPropKey& a, std::string_view b) noexcept { return a.view() == b; }
+  friend bool operator==(std::string_view a, const EntityPropKey& b) noexcept { return a == b.view(); }
+  friend bool operator!=(const EntityPropKey& a, std::string_view b) noexcept { return a.view() != b; }
+  friend bool operator!=(std::string_view a, const EntityPropKey& b) noexcept { return a != b.view(); }
+
+private:
+  std::uint32_t id_ = 0u;
+};
+static_assert(sizeof(EntityPropKey) == 4, "EntityPropKey must be 4 bytes");
+
+struct EntityPropKeyHash {
+  std::size_t operator()(const EntityPropKey& k) const noexcept {
+    std::uint32_t x = k.id();
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return static_cast<std::size_t>(x);
+  }
+};
 
 struct DemoIndexEntry {
   std::int32_t tick = 0;
@@ -116,6 +192,7 @@ struct SendPropSchema {
   // concatenation and repeated audit-name comparisons during Stage 1 scan.
   std::string fullName;
   std::uint32_t watchMask = 0;
+  EntityPropKey fullNameKey;
 };
 struct SendTableSchema {
   std::string name;
@@ -228,9 +305,11 @@ struct EntityPropertyValue {
 };
 static_assert(sizeof(EntityPropertyValue) <= 40, "EntityPropertyValue must stay compact");
 
+using EntityPropertyMap = std::unordered_map<EntityPropKey, EntityPropertyValue, EntityPropKeyHash>;
+
 struct EntityState {
   std::int32_t classId = -1;
-  std::unordered_map<std::string, EntityPropertyValue> properties;
+  EntityPropertyMap properties;
 };
 
 struct RawSoundMessage {
@@ -347,7 +426,7 @@ struct TempEntityEvent {
   std::int64_t owner = 0;
   bool hasLifeTime = false;
   std::int64_t lifeTime = 0;
-  std::unordered_map<std::string, EntityPropertyValue> properties;
+  EntityPropertyMap properties;
 };
 
 struct ProjectileTimelineEvent {
@@ -599,43 +678,22 @@ struct ViewModelSequenceSample {
 
 struct ProjectileTrackSample {
   std::int32_t tick = 0;
-  std::uint16_t entityIndex = 0;
-  // WHICH LIFETIME OF THIS SLOT THE ROW BELONGS TO.
-  //
-  // Source reuses entity slots the moment a projectile is destroyed, so an index
-  // does NOT identify a projectile -- it identifies a slot that many projectiles
-  // pass through. Measured on bagel, slot 377 carries 25 separate projectile
-  // lifetimes plus dozens of CSceneEntity ones, and the first version of this
-  // layer merged all of them into one "series" of 12057 samples spanning 70,596
-  // ticks. The merged series then reported a constant-velocity error of 1.27
-  // million units on a map about 3400 units across -- a number that is pure
-  // artifact, and exactly the kind of plausible-looking nonsense this whole
-  // task exists to avoid.
-  //
-  // generation is incremented on every Enter/Delete transition of a slot, so
-  // (entityIndex, generation) identifies one projectile and one only. A series is
-  // built per (entityIndex, generation) pair, never per entityIndex.
+  // M5: Compact 48-byte field packing (down from 64 bytes, -25% RAM) with zero
+  // data loss; generation still uniquely identifies each (entityIndex, generation) lifetime.
   std::uint32_t generation = 0;
   std::int32_t classId = -1;
   float origin[3] = {0.0f, 0.0f, 0.0f};
-  // The team the projectile carried, when it carried one. Kept raw: the mapping
-  // to RED/BLU belongs to the overlay, not to the decoder.
-  bool hasTeam = false;
-  std::int64_t teamRaw = 0;
-  // The player handle the projectile names as its thrower/launcher, when it
-  // names one. DT_BaseProjectile.m_hOriginalLauncher / DT_TFBaseRocket.m_hLauncher
-  // / DT_BaseGrenade.m_hThrower / DT_BaseEntity.m_hOwnerEntity -- the first one
-  // present wins, because on this corpus they agree when more than one is
-  // written (rocket 683's Enter carries hOwnerEntity 679948 with
-  // hOriginalLauncher and hLauncher both 895499, which decode to the same
-  // player slot).
-  bool hasOwner = false;
+  std::int32_t teamRaw = 0;
   std::uint32_t ownerHandle = 0;
-  std::uint16_t ownerIndex = 0;
-  bool critical = false;
   std::int32_t deflected = 0;
   std::int32_t type = 0;
+  std::uint16_t entityIndex = 0;
+  std::uint16_t ownerIndex = 0;
+  bool hasTeam = false;
+  bool hasOwner = false;
+  bool critical = false;
 };
+static_assert(sizeof(ProjectileTrackSample) <= 48, "ProjectileTrackSample must stay compact");
 
 struct ProjectileTrackLimits {
   // OPT-IN RETENTION, DEFAULT OFF.

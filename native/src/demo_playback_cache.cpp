@@ -24,8 +24,8 @@ extern const char kSourceContent[];
 namespace tf2::native {
 namespace {
 
-constexpr std::uint32_t kVersion = 0x39435044;  // DPC9 (+ PlayerAnimEventSample.weaponEntity)
-constexpr std::uint32_t kContainerMagic = 0x39435044;  // DPC9
+constexpr std::uint32_t kVersion = 0x3a435044;  // DPCA (+ compact ProjectileTrackSample)
+constexpr std::uint32_t kContainerMagic = 0x3a435044;  // DPCA
 constexpr std::size_t kChunkBytes = 1024u * 1024u;
 constexpr std::uint64_t kMaxDecompressedBytes = 1024ull * 1024ull * 1024ull;
 constexpr std::uint64_t kCacheMaxTotalBytes = 512ull * 1024ull * 1024ull;
@@ -587,6 +587,15 @@ private:
   bool field(const std::string& value) {
     return value.size() <= kMaxElements && field(static_cast<std::uint32_t>(value.size()))
       && bytes(value.data(), value.size());
+  }
+  bool field(EntityPropKey& value) {
+    std::string text;
+    if (!field(text)) return false;
+    value = EntityPropKey(text);
+    return true;
+  }
+  bool field(const EntityPropKey& value) {
+    return field(value.str());
   }
   bool field(const std::uint32_t&& value) { return bytes(&value, sizeof(value)); }
   bool field(const std::uint8_t&& value) { return bytes(&value, sizeof(value)); }

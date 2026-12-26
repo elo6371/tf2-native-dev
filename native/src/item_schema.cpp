@@ -13,123 +13,6 @@
 namespace tf2::native {
 namespace {
 
-struct Node {
-  std::string key;
-  std::string value;
-  std::vector<Node> children;
-};
-
-class Parser {
-public:
-  explicit Parser(std::string text) : text_(std::move(text)) {}
-
-  bool parse(Node& root, std::string& error) {
-    root = {};
-    skipSpaceAndComments();
-    while (pos_ < text_.size()) {
-      Node node;
-      if (!parseNode(node, error)) return false;
-      root.children.push_back(std::move(node));
-      skipSpaceAndComments();
-    }
-    return true;
-  }
-
-private:
-  bool token(std::string& out, std::string& error) {
-    skipSpaceAndComments();
-    if (pos_ >= text_.size()) { error = "unexpected end of KeyValues"; return false; }
-    if (text_[pos_] == '"') {
-      ++pos_;
-      out.clear();
-      while (pos_ < text_.size()) {
-        const char c = text_[pos_++];
-        if (c == '"') return true;
-        if (c == '\\' && pos_ < text_.size()) {
-          const char escaped = text_[pos_++];
-          out.push_back(escaped == 'n' ? '\n' : escaped);
-        } else out.push_back(c);
-      }
-      error = "unterminated quoted token";
-      return false;
-    }
-    const auto begin = pos_;
-    while (pos_ < text_.size() && text_[pos_] != '{' && text_[pos_] != '}'
-           && text_[pos_] != ' ' && text_[pos_] != '\t' && text_[pos_] != '\r'
-           && text_[pos_] != '\n') ++pos_;
-    if (begin == pos_) { error = "empty KeyValues token"; return false; }
-    out.assign(text_, begin, pos_ - begin);
-    return true;
-  }
-
-  void skipSpaceAndComments() {
-    for (;;) {
-      while (pos_ < text_.size() && (text_[pos_] == ' ' || text_[pos_] == '\t'
-             || text_[pos_] == '\r' || text_[pos_] == '\n')) ++pos_;
-      if (pos_ + 1 < text_.size() && text_[pos_] == '/' && text_[pos_ + 1] == '/') {
-        pos_ += 2;
-        while (pos_ < text_.size() && text_[pos_] != '\n') ++pos_;
-        continue;
-      }
-      return;
-    }
-  }
-
-  bool parseNode(Node& node, std::string& error) {
-    if (!token(node.key, error)) return false;
-    skipSpaceAndComments();
-    if (pos_ < text_.size() && text_[pos_] == '{') {
-      ++pos_;
-      for (;;) {
-        skipSpaceAndComments();
-        if (pos_ >= text_.size()) { error = "unterminated KeyValues block"; return false; }
-        if (text_[pos_] == '}') { ++pos_; return true; }
-        Node child;
-        if (!parseNode(child, error)) return false;
-        node.children.push_back(std::move(child));
-      }
-    }
-    return token(node.value, error);
-  }
-
-  std::string text_;
-  std::size_t pos_ = 0;
-};
-
-const Node* child(const Node& node, std::string_view name) {
-  for (const auto& c : node.children) if (c.key == name) return &c;
-  return nullptr;
-}
-
-std::string value(const Node* node, std::string_view name) {
-  const auto* found = node ? child(*node, name) : nullptr;
-  return found && found->children.empty() ? found->value : std::string{};
-}
-
-void collectValues(const Node* node, std::unordered_map<std::string, std::string>& output) {
-  if (!node) return;
-  for (const auto& c : node->children) if (c.children.empty()) output[c.key] = c.value;
-}
-
-void collectLeaves(const Node* node, const std::string& prefix,
-                   std::unordered_map<std::string, std::string>& output) {
-  if (!node) return;
-  for (const auto& childNode : node->children) {
-    const std::string key = prefix.empty() ? childNode.key : prefix + "." + childNode.key;
-    if (childNode.children.empty()) output[key] = childNode.value;
-    else collectLeaves(&childNode, key, output);
-  }
-}
-
-PaintKitEntry readPaintKit(const Node& node, int id) {
-  PaintKitEntry result;
-  result.id = id;
-  result.name = value(&node, "name");
-  result.description = value(&node, "description_string");
-  collectValues(&node, result.fields);
-  return result;
-}
-
 bool parseIndex(std::string_view text, int& result) {
   const auto* begin = text.data();
   const auto* end = begin + text.size();
@@ -159,107 +42,596 @@ struct BodygroupSection {
 struct BodygroupDeclarations {
   std::array<BodygroupSection, kBodygroupVisualSections.size()> sections;
   std::vector<std::pair<std::string, std::vector<std::string>>> styles;
+
+  bool empty() const {
+    if (!styles.empty()) return false;
+    for (const auto& s : sections) {
+      if (s.present) return false;
+    }
+    return true;
+  }
 };
 
-void readBodygroupDeclarations(const Node& item, BodygroupDeclarations& output) {
-  for (std::size_t i = 0; i < kBodygroupVisualSections.size(); ++i) {
-    const Node* visuals = child(item, kBodygroupVisualSections[i]);
-    if (!visuals && i == 2) visuals = child(item, "visuals_blue");
-    if (!visuals) continue;
-    auto& section = output.sections[i];
-    section.present = true;
-    if (const Node* base = child(*visuals, "use_visualsblock_as_base")) section.base = base->value;
-    if (const Node* groups = child(*visuals, "player_bodygroups")) {
-      for (const auto& group : groups->children) {
-        int state = 0;
-        if (group.children.empty() && parseIndex(group.value, state)) {
-          section.rules[bodygroupKey(group.key)] = state;
-        }
-      }
-    }
-    if (i != 0) continue;
-    if (const Node* styles = child(*visuals, "styles")) {
-      for (const auto& style : styles->children) {
-        auto found = std::find_if(output.styles.begin(), output.styles.end(),
-          [&](const auto& previous) { return previous.first == style.key; });
-        if (found == output.styles.end()) {
-          output.styles.emplace_back(style.key, std::vector<std::string>{});
-          found = std::prev(output.styles.end());
-        }
-        if (const Node* groups = child(style, "additional_hidden_bodygroups")) {
-          for (const auto& group : groups->children) found->second.push_back(bodygroupKey(group.key));
-        }
-      }
+void mergeBodygroupDeclarations(const BodygroupDeclarations& src, BodygroupDeclarations& dst) {
+  for (std::size_t i = 0; i < src.sections.size(); ++i) {
+    const auto& inSec = src.sections[i];
+    if (!inSec.present) continue;
+    auto& outSec = dst.sections[i];
+    outSec.present = true;
+    if (!inSec.base.empty()) outSec.base = inSec.base;
+    for (const auto& [name, state] : inSec.rules) outSec.rules[name] = state;
+  }
+  for (const auto& [styleKey, hides] : src.styles) {
+    auto found = std::find_if(dst.styles.begin(), dst.styles.end(),
+      [&](const auto& prev) { return prev.first == styleKey; });
+    if (found == dst.styles.end()) {
+      dst.styles.emplace_back(styleKey, hides);
+    } else {
+      found->second.insert(found->second.end(), hides.begin(), hides.end());
     }
   }
 }
 
-void collectBodygroupDeclarations(const Node& item, const Node* prefabs,
-    std::unordered_set<const Node*>& chain, BodygroupDeclarations& output) {
-  if (!chain.insert(&item).second) return;
-  if (prefabs) {
-    std::vector<std::string> names;
-    std::istringstream source(value(&item, "prefab"));
-    for (std::string name; source >> name;) names.push_back(std::move(name));
-    // Source layers complete prefab trees right to left, then the item itself.
-    for (auto it = names.rbegin(); it != names.rend(); ++it) {
-      if (const Node* parent = child(*prefabs, *it)) {
-        collectBodygroupDeclarations(*parent, prefabs, chain, output);
+struct PrefabBodygroupInfo {
+  std::string prefab;
+  BodygroupDeclarations decl;
+};
+
+void collectPrefabBodygroups(const std::string& prefabField,
+    const std::unordered_map<std::string, PrefabBodygroupInfo>& prefabs,
+    std::unordered_set<std::string>& chain, BodygroupDeclarations& output) {
+  if (prefabField.empty()) return;
+  std::vector<std::string> names;
+  std::size_t start = 0;
+  while (start < prefabField.size()) {
+    while (start < prefabField.size() && std::isspace(static_cast<unsigned char>(prefabField[start]))) ++start;
+    if (start >= prefabField.size()) break;
+    const auto end = prefabField.find_first_of(" \t\r\n", start);
+    names.push_back(prefabField.substr(start, end == std::string::npos ? end : end - start));
+    if (end == std::string::npos) break;
+    start = end;
+  }
+  // Source layers complete prefab trees right to left, then the item itself.
+  for (auto it = names.rbegin(); it != names.rend(); ++it) {
+    if (!chain.insert(*it).second) continue;
+    const auto found = prefabs.find(*it);
+    if (found != prefabs.end()) {
+      collectPrefabBodygroups(found->second.prefab, prefabs, chain, output);
+      mergeBodygroupDeclarations(found->second.decl, output);
+    }
+    chain.erase(*it);
+  }
+}
+
+// Zero-DOM streaming KeyValues parser: reads only prefabs/paint_kits/items directly
+// from the raw file buffer and skips all other blocks with zero heap allocations.
+class StreamingKvParser {
+public:
+  explicit StreamingKvParser(std::string_view text) : text_(text) {}
+
+  bool skipSpaceAndComments() {
+    const std::size_t n = text_.size();
+    for (;;) {
+      while (pos_ < n && (text_[pos_] == ' ' || text_[pos_] == '\t'
+             || text_[pos_] == '\r' || text_[pos_] == '\n')) ++pos_;
+      if (pos_ + 1 < n && text_[pos_] == '/' && text_[pos_ + 1] == '/') {
+        pos_ += 2;
+        while (pos_ < n && text_[pos_] != '\n') ++pos_;
+        continue;
+      }
+      return pos_ < n;
+    }
+  }
+
+  bool peekChar(char ch) {
+    skipSpaceAndComments();
+    return pos_ < text_.size() && text_[pos_] == ch;
+  }
+
+  bool consumeOpenBrace() {
+    skipSpaceAndComments();
+    if (pos_ < text_.size() && text_[pos_] == '{') {
+      ++pos_;
+      return true;
+    }
+    return false;
+  }
+
+  bool consumeCloseBrace() {
+    skipSpaceAndComments();
+    if (pos_ < text_.size() && text_[pos_] == '}') {
+      ++pos_;
+      return true;
+    }
+    return false;
+  }
+
+  bool atEnd() {
+    return !skipSpaceAndComments();
+  }
+
+  bool readToken(std::string& out, std::string& error) {
+    skipSpaceAndComments();
+    const std::size_t n = text_.size();
+    if (pos_ >= n) { error = "unexpected end of KeyValues"; return false; }
+    if (text_[pos_] == '"') {
+      ++pos_;
+      const std::size_t start = pos_;
+      bool hasEscape = false;
+      while (pos_ < n) {
+        const char c = text_[pos_];
+        if (c == '"') {
+          if (!hasEscape) {
+            out.assign(text_.data() + start, pos_ - start);
+          }
+          ++pos_;
+          return true;
+        }
+        if (c == '\\') {
+          if (!hasEscape) {
+            hasEscape = true;
+            out.assign(text_.data() + start, pos_ - start);
+          }
+          ++pos_;
+          if (pos_ < n) {
+            const char escaped = text_[pos_++];
+            out.push_back(escaped == 'n' ? '\n' : escaped);
+          }
+          continue;
+        }
+        if (hasEscape) out.push_back(c);
+        ++pos_;
+      }
+      error = "unterminated quoted token";
+      return false;
+    }
+    const std::size_t begin = pos_;
+    while (pos_ < n && text_[pos_] != '{' && text_[pos_] != '}'
+           && text_[pos_] != ' ' && text_[pos_] != '\t' && text_[pos_] != '\r'
+           && text_[pos_] != '\n') ++pos_;
+    if (begin == pos_) { error = "empty KeyValues token"; return false; }
+    out.assign(text_.data() + begin, pos_ - begin);
+    return true;
+  }
+
+  bool skipToken(std::string& error) {
+    skipSpaceAndComments();
+    const std::size_t n = text_.size();
+    if (pos_ >= n) { error = "unexpected end of KeyValues"; return false; }
+    if (text_[pos_] == '"') {
+      ++pos_;
+      while (pos_ < n) {
+        const char c = text_[pos_++];
+        if (c == '"') return true;
+        if (c == '\\' && pos_ < n) ++pos_;
+      }
+      error = "unterminated quoted token";
+      return false;
+    }
+    const std::size_t begin = pos_;
+    while (pos_ < n && text_[pos_] != '{' && text_[pos_] != '}'
+           && text_[pos_] != ' ' && text_[pos_] != '\t' && text_[pos_] != '\r'
+           && text_[pos_] != '\n') ++pos_;
+    if (begin == pos_) { error = "empty KeyValues token"; return false; }
+    return true;
+  }
+
+  // Assumes opening '{' has already been consumed.
+  bool skipBlock(std::string& error) {
+    std::size_t depth = 1;
+    while (depth > 0) {
+      skipSpaceAndComments();
+      if (pos_ >= text_.size()) { error = "unterminated KeyValues block"; return false; }
+      if (text_[pos_] == '}') {
+        ++pos_;
+        --depth;
+        continue;
+      }
+      if (!skipToken(error)) return false;
+      skipSpaceAndComments();
+      if (pos_ < text_.size() && text_[pos_] == '{') {
+        ++pos_;
+        ++depth;
+      } else {
+        if (!skipToken(error)) return false;
+      }
+    }
+    return true;
+  }
+
+  bool skipValueOrBlock(std::string& error) {
+    if (consumeOpenBrace()) return skipBlock(error);
+    return skipToken(error);
+  }
+
+  bool parseFlatMap(std::unordered_map<std::string, std::string>& output, std::string& error) {
+    std::string k, v;
+    for (;;) {
+      if (consumeCloseBrace()) return true;
+      if (atEnd()) { error = "unterminated KeyValues block"; return false; }
+      if (!readToken(k, error)) return false;
+      if (consumeOpenBrace()) {
+        if (!skipBlock(error)) return false;
+      } else {
+        if (!readToken(v, error)) return false;
+        output[std::move(k)] = std::move(v);
       }
     }
   }
-  readBodygroupDeclarations(item, output);
-  chain.erase(&item);
-}
+
+  bool parseLeavesRecursive(const std::string& prefix,
+      std::unordered_map<std::string, std::string>& output, std::string& error) {
+    std::string k, v;
+    for (;;) {
+      if (consumeCloseBrace()) return true;
+      if (atEnd()) { error = "unterminated KeyValues block"; return false; }
+      if (!readToken(k, error)) return false;
+      const std::string fullKey = prefix.empty() ? k : (prefix + "." + k);
+      if (consumeOpenBrace()) {
+        if (!parseLeavesRecursive(fullKey, output, error)) return false;
+      } else {
+        if (!readToken(v, error)) return false;
+        output[fullKey] = std::move(v);
+      }
+    }
+  }
+
+  bool parseVisualsBlock(std::size_t sectionIndex,
+      std::unordered_map<std::string, std::string>* visualsLeaves,
+      int* outSkin, BodygroupDeclarations& decl, std::string& error) {
+    auto& section = decl.sections[sectionIndex];
+    section.present = true;
+    bool seenBase = false;
+    bool seenSkin = false;
+    bool seenPlayerBodygroups = false;
+    bool seenStyles = false;
+    std::string k, v;
+    for (;;) {
+      if (consumeCloseBrace()) return true;
+      if (atEnd()) { error = "unterminated KeyValues block"; return false; }
+      if (!readToken(k, error)) return false;
+      if (consumeOpenBrace()) {
+        if (k == "player_bodygroups" && !seenPlayerBodygroups) {
+          seenPlayerBodygroups = true;
+          std::string gk, gv;
+          for (;;) {
+            if (consumeCloseBrace()) break;
+            if (atEnd()) { error = "unterminated KeyValues block"; return false; }
+            if (!readToken(gk, error)) return false;
+            if (consumeOpenBrace()) {
+              if (visualsLeaves) {
+                if (!parseLeavesRecursive("player_bodygroups." + gk, *visualsLeaves, error)) return false;
+              } else {
+                if (!skipBlock(error)) return false;
+              }
+            } else {
+              if (!readToken(gv, error)) return false;
+              if (visualsLeaves) (*visualsLeaves)["player_bodygroups." + gk] = gv;
+              int state = 0;
+              if (parseIndex(gv, state)) {
+                section.rules[bodygroupKey(gk)] = state;
+              }
+            }
+          }
+        } else if (sectionIndex == 0 && k == "styles" && !seenStyles) {
+          seenStyles = true;
+          std::string sk, fk, fv;
+          for (;;) {
+            if (consumeCloseBrace()) break;
+            if (atEnd()) { error = "unterminated KeyValues block"; return false; }
+            if (!readToken(sk, error)) return false;
+            auto foundStyle = std::find_if(decl.styles.begin(), decl.styles.end(),
+              [&](const auto& previous) { return previous.first == sk; });
+            if (foundStyle == decl.styles.end()) {
+              decl.styles.emplace_back(sk, std::vector<std::string>{});
+              foundStyle = std::prev(decl.styles.end());
+            }
+            if (consumeOpenBrace()) {
+              const std::string stylePrefix = visualsLeaves ? ("styles." + sk) : std::string{};
+              bool seenAdditional = false;
+              for (;;) {
+                if (consumeCloseBrace()) break;
+                if (atEnd()) { error = "unterminated KeyValues block"; return false; }
+                if (!readToken(fk, error)) return false;
+                if (consumeOpenBrace()) {
+                  if (fk == "additional_hidden_bodygroups" && !seenAdditional) {
+                    seenAdditional = true;
+                    std::string bk, bv;
+                    for (;;) {
+                      if (consumeCloseBrace()) break;
+                      if (atEnd()) { error = "unterminated KeyValues block"; return false; }
+                      if (!readToken(bk, error)) return false;
+                      foundStyle->second.push_back(bodygroupKey(bk));
+                      if (consumeOpenBrace()) {
+                        if (visualsLeaves) {
+                          if (!parseLeavesRecursive(stylePrefix + ".additional_hidden_bodygroups." + bk, *visualsLeaves, error)) return false;
+                        } else {
+                          if (!skipBlock(error)) return false;
+                        }
+                      } else {
+                        if (!readToken(bv, error)) return false;
+                        if (visualsLeaves) (*visualsLeaves)[stylePrefix + ".additional_hidden_bodygroups." + bk] = std::move(bv);
+                      }
+                    }
+                  } else if (visualsLeaves) {
+                    if (!parseLeavesRecursive(stylePrefix + "." + fk, *visualsLeaves, error)) return false;
+                  } else {
+                    if (!skipBlock(error)) return false;
+                  }
+                } else {
+                  if (!readToken(fv, error)) return false;
+                  if (visualsLeaves) (*visualsLeaves)[stylePrefix + "." + fk] = std::move(fv);
+                }
+              }
+            } else {
+              if (!readToken(fv, error)) return false;
+              if (visualsLeaves) (*visualsLeaves)["styles." + sk] = std::move(fv);
+            }
+          }
+        } else if (visualsLeaves) {
+          if (!parseLeavesRecursive(k, *visualsLeaves, error)) return false;
+        } else {
+          if (!skipBlock(error)) return false;
+        }
+      } else {
+        if (!readToken(v, error)) return false;
+        if (!seenBase && k == "use_visualsblock_as_base") {
+          seenBase = true;
+          section.base = v;
+        }
+        if (outSkin && !seenSkin && k == "skin") {
+          seenSkin = true;
+          int parsedSkin = -1;
+          if (parseIndex(v, parsedSkin)) *outSkin = parsedSkin;
+        }
+        if (visualsLeaves) (*visualsLeaves)[std::move(k)] = std::move(v);
+      }
+    }
+  }
+
+  bool parsePaintKitBlock(int id, PaintKitEntry& out, std::string& error) {
+    out = {};
+    out.id = id;
+    bool seenName = false;
+    bool seenDesc = false;
+    std::string k, v;
+    for (;;) {
+      if (consumeCloseBrace()) return true;
+      if (atEnd()) { error = "unterminated KeyValues block"; return false; }
+      if (!readToken(k, error)) return false;
+      if (consumeOpenBrace()) {
+        if (!skipBlock(error)) return false;
+      } else {
+        if (!readToken(v, error)) return false;
+        if (!seenName && k == "name") { seenName = true; out.name = v; }
+        if (!seenDesc && k == "description_string") { seenDesc = true; out.description = v; }
+        out.fields[std::move(k)] = std::move(v);
+      }
+    }
+  }
+
+  bool parseEntryBlock(ItemSchemaEntry& entry, BodygroupDeclarations& decl, bool isItem, std::string& error) {
+    int baseSkin = -1;
+    int bluSkin = -1;
+    int blueSkin = -1;
+    BodygroupDeclarations blueFallbackDecl;
+    bool seenVisuals = false;
+    bool seenVisualsRed = false;
+    bool seenVisualsBlu = false;
+    bool seenVisualsBlue = false;
+    bool seenPerClass = false;
+    bool seenStaticAttrs = false;
+    std::string k, v;
+    for (;;) {
+      if (consumeCloseBrace()) break;
+      if (atEnd()) { error = "unterminated KeyValues block"; return false; }
+      if (!readToken(k, error)) return false;
+      if (consumeOpenBrace()) {
+        if (k == "model_player_per_class" && !seenPerClass) {
+          seenPerClass = true;
+          if (!parseFlatMap(entry.modelPlayerPerClass, error)) return false;
+        } else if (k == "visuals" && !seenVisuals) {
+          seenVisuals = true;
+          if (!parseVisualsBlock(0, &entry.visuals, isItem ? &baseSkin : nullptr, decl, error)) return false;
+        } else if (k == "visuals_red" && !seenVisualsRed) {
+          seenVisualsRed = true;
+          if (!parseVisualsBlock(1, nullptr, isItem ? &entry.skinRed : nullptr, decl, error)) return false;
+        } else if (k == "visuals_blu" && !seenVisualsBlu) {
+          seenVisualsBlu = true;
+          if (!parseVisualsBlock(2, nullptr, isItem ? &bluSkin : nullptr, decl, error)) return false;
+        } else if (k == "visuals_blue" && !seenVisualsBlue) {
+          seenVisualsBlue = true;
+          if (!parseVisualsBlock(2, nullptr, isItem ? &blueSkin : nullptr, blueFallbackDecl, error)) return false;
+        } else if (isItem && k == "static_attrs" && !seenStaticAttrs) {
+          seenStaticAttrs = true;
+          bool seenAus = false;
+          std::string ak, av;
+          for (;;) {
+            if (consumeCloseBrace()) break;
+            if (atEnd()) { error = "unterminated KeyValues block"; return false; }
+            if (!readToken(ak, error)) return false;
+            if (consumeOpenBrace()) {
+              if (!skipBlock(error)) return false;
+            } else {
+              if (!readToken(av, error)) return false;
+              if (!seenAus && ak == "is australium item") {
+                seenAus = true;
+                int flag = 0;
+                if (parseIndex(av, flag) && flag != 0) entry.isAustralium = true;
+              }
+            }
+          }
+        } else {
+          if (!skipBlock(error)) return false;
+        }
+      } else {
+        if (!readToken(v, error)) return false;
+        if (isItem && k == "item_name") { if (entry.itemName.empty()) entry.itemName = std::move(v); }
+        else if (k == "item_class") { if (entry.itemClass.empty()) entry.itemClass = std::move(v); }
+        else if (k == "anim_slot") { if (entry.animationSlot.empty()) entry.animationSlot = std::move(v); }
+        else if (k == "item_slot") { if (entry.itemSlot.empty()) entry.itemSlot = std::move(v); }
+        else if (k == "model_player") { if (entry.modelPlayer.empty()) entry.modelPlayer = std::move(v); }
+        else if (k == "model_world") { if (entry.modelWorld.empty()) entry.modelWorld = std::move(v); }
+        else if (k == "extra_wearable") { if (entry.extraWearable.empty()) entry.extraWearable = std::move(v); }
+        else if (k == "extra_wearable_vm") { if (entry.extraWearableVm.empty()) entry.extraWearableVm = std::move(v); }
+        else if (k == "prefab") { if (entry.prefab.empty()) entry.prefab = std::move(v); }
+        else if (k == "holiday_restriction") { if (entry.holidayRestriction.empty()) entry.holidayRestriction = std::move(v); }
+      }
+    }
+    if (!seenVisualsBlu && seenVisualsBlue) {
+      decl.sections[2] = std::move(blueFallbackDecl.sections[2]);
+    }
+    if (isItem) {
+      entry.skinBlu = bluSkin >= 0 ? bluSkin : blueSkin;
+      if (entry.skinRed < 0) entry.skinRed = baseSkin;
+      if (entry.skinBlu < 0) entry.skinBlu = baseSkin;
+      entry.hasExplicitModel = !entry.modelPlayer.empty() || !entry.modelWorld.empty()
+        || !entry.modelPlayerPerClass.empty();
+    }
+    return true;
+  }
+
+private:
+  std::string_view text_;
+  std::size_t pos_ = 0;
+};
 
 } // namespace
 
 std::unique_ptr<ItemSchema> ItemSchema::load(const std::filesystem::path& path,
                                              std::string& error) {
-  std::ifstream input(path, std::ios::binary);
+  std::ifstream input(path, std::ios::binary | std::ios::ate);
   if (!input) { error = "cannot open items_game.txt: " + path.string(); return nullptr; }
-  std::ostringstream data;
-  data << input.rdbuf();
-  Node root;
-  Parser parser(data.str());
-  if (!parser.parse(root, error)) return nullptr;
-  const Node* game = child(root, "items_game");
-  const Node* items = game ? child(*game, "items") : nullptr;
-  if (!items) { error = "items_game.txt has no top-level items block"; return nullptr; }
+  const auto fileSize = input.tellg();
+  if (fileSize < 0) { error = "cannot read items_game.txt size: " + path.string(); return nullptr; }
+  std::string rawText(static_cast<std::size_t>(fileSize), '\0');
+  input.seekg(0, std::ios::beg);
+  if (fileSize > 0 && !input.read(rawText.data(), fileSize)) {
+    error = "cannot read items_game.txt: " + path.string();
+    return nullptr;
+  }
+  input.close();
 
   auto schema = std::unique_ptr<ItemSchema>(new ItemSchema());
   schema->sourcePath_ = path;
-  const Node* prefabs = game ? child(*game, "prefabs") : nullptr;
-  if (prefabs) {
-    for (const auto& prefab : prefabs->children) {
-      ItemSchemaEntry entry;
-      entry.key = prefab.key;
-      entry.itemClass = value(&prefab, "item_class");
-      entry.animationSlot = value(&prefab, "anim_slot");
-      entry.itemSlot = value(&prefab, "item_slot");
-      entry.modelPlayer = value(&prefab, "model_player");
-      entry.modelWorld = value(&prefab, "model_world");
-      entry.extraWearable = value(&prefab, "extra_wearable");
-      entry.extraWearableVm = value(&prefab, "extra_wearable_vm");
-      entry.prefab = value(&prefab, "prefab");
-      entry.holidayRestriction = value(&prefab, "holiday_restriction");
-      collectValues(child(prefab, "model_player_per_class"), entry.modelPlayerPerClass);
-      collectLeaves(child(prefab, "visuals"), {}, entry.visuals);
-      schema->prefabs_[prefab.key] = std::move(entry);
-    }
-  }
-  if (const Node* paintKits = game ? child(*game, "paint_kits") : nullptr) {
-    for (const auto& paintKit : paintKits->children) {
-      int id = -1;
-      if (parseIndex(paintKit.key, id)) schema->paintKits_[id] = readPaintKit(paintKit, id);
-    }
-  }
-  for (const auto& item : items->children) {
+  schema->prefabs_.reserve(1024u);
+  schema->paintKits_.reserve(512u);
+  schema->entries_.reserve(8192u);
+
+  std::unordered_map<std::string, PrefabBodygroupInfo> prefabBodygroups;
+  prefabBodygroups.reserve(512u);
+  struct PendingItemBodygroup {
     int id = -1;
-    if (!parseIndex(item.key, id)) continue;
+    std::string prefab;
+    BodygroupDeclarations ownDecl;
+  };
+  std::vector<PendingItemBodygroup> pendingBodygroups;
+  pendingBodygroups.reserve(2048u);
+
+  bool foundItemsGame = false;
+  bool foundItemsBlock = false;
+  {
+    StreamingKvParser parser(rawText);
+    std::string topKey;
+    while (!parser.atEnd()) {
+      if (!parser.readToken(topKey, error)) return nullptr;
+      if (topKey == "items_game" && !foundItemsGame && parser.consumeOpenBrace()) {
+        foundItemsGame = true;
+        bool seenPrefabs = false;
+        bool seenPaintKits = false;
+        bool seenItems = false;
+        std::string secKey;
+        for (;;) {
+          if (parser.consumeCloseBrace()) break;
+          if (parser.atEnd()) { error = "unterminated KeyValues block"; return nullptr; }
+          if (!parser.readToken(secKey, error)) return nullptr;
+          if (secKey == "prefabs" && !seenPrefabs && parser.consumeOpenBrace()) {
+            seenPrefabs = true;
+            std::string pk;
+            for (;;) {
+              if (parser.consumeCloseBrace()) break;
+              if (parser.atEnd()) { error = "unterminated KeyValues block"; return nullptr; }
+              if (!parser.readToken(pk, error)) return nullptr;
+              if (parser.consumeOpenBrace()) {
+                ItemSchemaEntry entry;
+                entry.key = pk;
+                BodygroupDeclarations pDecl;
+                if (!parser.parseEntryBlock(entry, pDecl, false, error)) return nullptr;
+                if (!pDecl.empty() || !entry.prefab.empty()) {
+                  prefabBodygroups[pk] = PrefabBodygroupInfo{entry.prefab, std::move(pDecl)};
+                }
+                schema->prefabs_[std::move(pk)] = std::move(entry);
+              } else {
+                if (!parser.skipToken(error)) return nullptr;
+              }
+            }
+          } else if (secKey == "paint_kits" && !seenPaintKits && parser.consumeOpenBrace()) {
+            seenPaintKits = true;
+            std::string pk;
+            for (;;) {
+              if (parser.consumeCloseBrace()) break;
+              if (parser.atEnd()) { error = "unterminated KeyValues block"; return nullptr; }
+              if (!parser.readToken(pk, error)) return nullptr;
+              int id = -1;
+              if (parser.consumeOpenBrace()) {
+                if (parseIndex(pk, id)) {
+                  PaintKitEntry kit;
+                  if (!parser.parsePaintKitBlock(id, kit, error)) return nullptr;
+                  schema->paintKits_[id] = std::move(kit);
+                } else {
+                  if (!parser.skipBlock(error)) return nullptr;
+                }
+              } else {
+                if (!parser.skipToken(error)) return nullptr;
+              }
+            }
+          } else if (secKey == "items" && !seenItems && parser.consumeOpenBrace()) {
+            seenItems = true;
+            foundItemsBlock = true;
+            std::string ik;
+            for (;;) {
+              if (parser.consumeCloseBrace()) break;
+              if (parser.atEnd()) { error = "unterminated KeyValues block"; return nullptr; }
+              if (!parser.readToken(ik, error)) return nullptr;
+              int id = -1;
+              if (parser.consumeOpenBrace()) {
+                if (parseIndex(ik, id)) {
+                  ItemSchemaEntry entry;
+                  entry.itemDefinitionIndex = id;
+                  entry.key = std::move(ik);
+                  BodygroupDeclarations ownDecl;
+                  if (!parser.parseEntryBlock(entry, ownDecl, true, error)) return nullptr;
+                  if (!ownDecl.empty() || !entry.prefab.empty()) {
+                    pendingBodygroups.push_back({id, entry.prefab, std::move(ownDecl)});
+                  }
+                  schema->entries_[id] = std::move(entry);
+                } else {
+                  if (!parser.skipBlock(error)) return nullptr;
+                }
+              } else {
+                if (!parser.skipToken(error)) return nullptr;
+              }
+            }
+          } else {
+            if (!parser.skipValueOrBlock(error)) return nullptr;
+          }
+        }
+      } else {
+        if (!parser.skipValueOrBlock(error)) return nullptr;
+      }
+    }
+  }
+  // Release the 8 MB raw file text before building final bodygroup tables.
+  std::string{}.swap(rawText);
+  if (!foundItemsGame || !foundItemsBlock) {
+    error = "items_game.txt has no top-level items block";
+    return nullptr;
+  }
+  for (auto& pending : pendingBodygroups) {
     BodygroupDeclarations declarations;
-    std::unordered_set<const Node*> chain;
-    collectBodygroupDeclarations(item, prefabs, chain, declarations);
+    std::unordered_set<std::string> chain;
+    collectPrefabBodygroups(pending.prefab, prefabBodygroups, chain, declarations);
+    mergeBodygroupDeclarations(pending.ownDecl, declarations);
     ItemBodygroups bodygroups;
     for (std::size_t i = 0; i < declarations.sections.size(); ++i) {
       auto& section = declarations.sections[i];
@@ -283,41 +655,8 @@ std::unique_ptr<ItemSchema> ItemSchema::load(const std::filesystem::path& path,
     }
     if (hasStyleHides || std::any_of(bodygroups.teams.begin(), bodygroups.teams.end(),
         [](const auto& rules) { return !rules.empty(); })) {
-      schema->playerBodygroups_[id] = std::move(bodygroups);
+      schema->playerBodygroups_[pending.id] = std::move(bodygroups);
     }
-    ItemSchemaEntry entry;
-    entry.itemDefinitionIndex = id;
-    entry.key = item.key;
-    entry.itemName = value(&item, "item_name");
-    entry.itemClass = value(&item, "item_class");
-    entry.animationSlot = value(&item, "anim_slot");
-    entry.itemSlot = value(&item, "item_slot");
-    entry.modelPlayer = value(&item, "model_player");
-    entry.modelWorld = value(&item, "model_world");
-    entry.extraWearable = value(&item, "extra_wearable");
-    entry.extraWearableVm = value(&item, "extra_wearable_vm");
-    entry.prefab = value(&item, "prefab");
-    entry.holidayRestriction = value(&item, "holiday_restriction");
-    collectValues(child(item, "model_player_per_class"), entry.modelPlayerPerClass);
-    collectLeaves(child(item, "visuals"), {}, entry.visuals);
-    auto readSkin = [](const Node* block) -> int {
-      if (!block) return -1;
-      int s = -1;
-      return parseIndex(value(block, "skin"), s) ? s : -1;
-    };
-    const int baseSkin = readSkin(child(item, "visuals"));
-    entry.skinRed = readSkin(child(item, "visuals_red"));
-    entry.skinBlu = readSkin(child(item, "visuals_blu"));
-    if (entry.skinBlu < 0) entry.skinBlu = readSkin(child(item, "visuals_blue"));
-    if (entry.skinRed < 0) entry.skinRed = baseSkin;
-    if (entry.skinBlu < 0) entry.skinBlu = baseSkin;
-    if (const Node* sa = child(item, "static_attrs")) {
-      int av = 0;
-      if (parseIndex(value(sa, "is australium item"), av) && av != 0) entry.isAustralium = true;
-    }
-    entry.hasExplicitModel = !entry.modelPlayer.empty() || !entry.modelWorld.empty()
-      || !entry.modelPlayerPerClass.empty();
-    schema->entries_[id] = std::move(entry);
   }
   if (schema->entries_.empty()) { error = "items block contains no numeric item definitions"; return nullptr; }
   return schema;

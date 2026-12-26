@@ -102,7 +102,7 @@ bool Renderer::uploadBoneMatrices(const std::vector<std::array<float, 16>>& bone
   constants.skinEnabled = enableSkinning ? 1u : 0u;
   constants.padding[0] = 0u;
   constants.padding[1] = 0u;
-  context_->UpdateSubresource(modelSkinningConstants_.Get(), 0, nullptr, &constants, 0, 0);
+  updateDynamicConstantBuffer(context_.Get(), modelSkinningConstants_.Get(), &constants, sizeof(constants));
   modelGpuStatus_ = enableSkinning ? ModelGpuStatus::SkinningReady : ModelGpuStatus::BindPoseOnly;
   return true;
 }
@@ -778,7 +778,11 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
   entityModelInstanceRejectedNonFinite_ = 0;
   entityModelInstanceRejectedBudget_ = 0;
   // G-2: only rows uploaded THIS update may vouch for an entity.
-  entityModelUploadedRowsHash_.clear();
+  // C2: O(1) generation bump replaces hash-table clear.
+  if (++entityModelUploadedRowsCurrentGen_ == 0u) {
+    std::fill(entityModelUploadedRowsGen_.begin(), entityModelUploadedRowsGen_.end(), 0u);
+    entityModelUploadedRowsCurrentGen_ = 1u;
+  }
   // D-21 Step 28: the prop-id image must contain props and nothing else. View 9
   // (entity-id) paints every instance the caller submits with that instance's
   // own colour; this pass narrows the set to mapStaticProp first and then writes
@@ -903,8 +907,14 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
     // G-2: the rows above are the instance's GPU record; remember their hash so
     // the trace's rowsHash can be checked against what was actually drawn.
     if (instance.entityIndex >= 0) {
-      entityModelUploadedRowsHash_[instance.entityIndex] =
-        hashEntityModelInstanceRows(rows);
+      const auto slot = static_cast<std::size_t>(instance.entityIndex);
+      if (slot >= entityModelUploadedRowsGen_.size()) {
+        const std::size_t grown = (std::max)(slot + 1u, std::size_t{2048u});
+        entityModelUploadedRowsHash_.resize(grown, 0u);
+        entityModelUploadedRowsGen_.resize(grown, 0u);
+      }
+      entityModelUploadedRowsHash_[slot] = hashEntityModelInstanceRows(rows);
+      entityModelUploadedRowsGen_[slot] = entityModelUploadedRowsCurrentGen_;
     }
     // T105/task-37 Half B: this instance's baked ambient cube -> one slot in the
     // frame table. The slot rides in gpu.normal[0][3], the .w of the first normal
@@ -1454,9 +1464,23 @@ void Renderer::setEntityModelInstances(const std::vector<EntityModelDrawInstance
 
 void Renderer::setEntityBoneMatrices(const std::vector<std::array<float, 16>>& boneMatrices) {
   FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadEntityBoneMs);
+  if (boneMatrices.empty()) {
+    entityBoneMatrixCount_ = 0;
+    return;
+  }
+  if (!device_ || !context_) {
+    entityBoneMatrixCount_ = 0;
+    return;
+  }
+  // C10: Skip redundant finite-check, Map(WRITE_DISCARD), and DMA upload when the
+  // matrix table is byte-identical to the one already resident in entityBoneBuffer_.
+  if (entityBoneBuffer_ && entityBoneMatrixCount_ == boneMatrices.size()
+      && entityBoneLastUpload_.size() == boneMatrices.size()
+      && std::memcmp(entityBoneLastUpload_.data(), boneMatrices.data(),
+           boneMatrices.size() * sizeof(std::array<float, 16>)) == 0) {
+    return;
+  }
   entityBoneMatrixCount_ = 0;
-  if (boneMatrices.empty()) return;
-  if (!device_ || !context_) return;
   // Every matrix has to be finite before it reaches the GPU: one NaN in the
   // buffer turns a whole instance into a black smear and gives no clue which
   // entity it came from. Rejecting the upload is the loud failure.
@@ -1533,6 +1557,7 @@ void Renderer::setEntityBoneMatrices(const std::vector<std::array<float, 16>>& b
   }
   std::memcpy(mapped.pData, boneMatrices.data(), boneMatrices.size() * sizeof(std::array<float, 16>));
   context_->Unmap(entityBoneBuffer_.Get(), 0);
+  entityBoneLastUpload_ = boneMatrices;
   entityBoneMatrixCount_ = boneMatrices.size();
 }
 

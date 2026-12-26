@@ -1,6 +1,7 @@
 #include "texture2d.h"
 #include "world_material.h"
 
+#include <algorithm>
 #include <limits>
 
 namespace tf2::native {
@@ -100,17 +101,87 @@ bool Texture2D::createMipped(ID3D11Device* device, ID3D11DeviceContext* context,
   if (expected > maxBytes) {
     return fail("RGBA texture exceeds the caller's byte budget");
   }
+  // Build the full 2x2 box-filtered mip chain on CPU and create an IMMUTABLE SRV-only
+  // texture so WDDM never reserves RENDER_TARGET alignment bloat or UpdateSubresource staging
+  // pages in process Private Commit (especially on 4112x4112 world atlases).
+  (void)context;
+  struct MipLevelMeta {
+    UINT w = 0;
+    UINT h = 0;
+    std::size_t offset = 0;
+  };
+  std::vector<MipLevelMeta> extraLevels;
+  std::size_t extraBytes = 0;
+  {
+    UINT cw = width, ch = height;
+    while (cw > 1u || ch > 1u) {
+      cw = (std::max)(1u, cw >> 1);
+      ch = (std::max)(1u, ch >> 1);
+      const std::size_t levelBytes = static_cast<std::size_t>(cw) * static_cast<std::size_t>(ch) * 4u;
+      extraLevels.push_back({cw, ch, extraBytes});
+      extraBytes += levelBytes;
+    }
+  }
+  std::vector<std::uint8_t> mipStorage;
+  try {
+    mipStorage.resize(extraBytes);
+  } catch (const std::bad_alloc&) {
+    failureHresult_ = E_OUTOFMEMORY;
+    return fail("CPU mipmap storage allocation failed");
+  }
+  const std::uint8_t* srcPtr = rgba.data();
+  UINT srcW = width;
+  UINT srcH = height;
+  for (const auto& lv : extraLevels) {
+    std::uint8_t* dstPtr = mipStorage.data() + lv.offset;
+    const std::size_t srcStride = static_cast<std::size_t>(srcW) * 4u;
+    for (UINT y = 0; y < lv.h; ++y) {
+      const UINT sy0 = y * 2u;
+      const UINT sy1 = (sy0 + 1u < srcH) ? (sy0 + 1u) : (srcH - 1u);
+      const std::uint8_t* row0 = srcPtr + static_cast<std::size_t>(sy0) * srcStride;
+      const std::uint8_t* row1 = srcPtr + static_cast<std::size_t>(sy1) * srcStride;
+      std::uint8_t* outRow = dstPtr + static_cast<std::size_t>(y) * static_cast<std::size_t>(lv.w) * 4u;
+      for (UINT x = 0; x < lv.w; ++x) {
+        const UINT sx0 = x * 2u;
+        const UINT sx1 = (sx0 + 1u < srcW) ? (sx0 + 1u) : (srcW - 1u);
+        const std::uint8_t* p00 = row0 + static_cast<std::size_t>(sx0) * 4u;
+        const std::uint8_t* p10 = row0 + static_cast<std::size_t>(sx1) * 4u;
+        const std::uint8_t* p01 = row1 + static_cast<std::size_t>(sx0) * 4u;
+        const std::uint8_t* p11 = row1 + static_cast<std::size_t>(sx1) * 4u;
+        outRow[0] = static_cast<std::uint8_t>((static_cast<unsigned>(p00[0]) + p10[0] + p01[0] + p11[0] + 2u) >> 2);
+        outRow[1] = static_cast<std::uint8_t>((static_cast<unsigned>(p00[1]) + p10[1] + p01[1] + p11[1] + 2u) >> 2);
+        outRow[2] = static_cast<std::uint8_t>((static_cast<unsigned>(p00[2]) + p10[2] + p01[2] + p11[2] + 2u) >> 2);
+        outRow[3] = static_cast<std::uint8_t>((static_cast<unsigned>(p00[3]) + p10[3] + p01[3] + p11[3] + 2u) >> 2);
+        outRow += 4;
+      }
+    }
+    srcPtr = dstPtr;
+    srcW = lv.w;
+    srcH = lv.h;
+  }
+  std::vector<D3D11_SUBRESOURCE_DATA> subresources;
+  subresources.reserve(1u + extraLevels.size());
+  D3D11_SUBRESOURCE_DATA level0{};
+  level0.pSysMem = rgba.data();
+  level0.SysMemPitch = static_cast<UINT>(rowBytes);
+  subresources.push_back(level0);
+  for (const auto& lv : extraLevels) {
+    D3D11_SUBRESOURCE_DATA sub{};
+    sub.pSysMem = mipStorage.data() + lv.offset;
+    sub.SysMemPitch = lv.w * 4u;
+    subresources.push_back(sub);
+  }
   D3D11_TEXTURE2D_DESC description{};
   description.Width = width;
   description.Height = height;
-  description.MipLevels = 0;  // full chain down to 1x1
+  description.MipLevels = static_cast<UINT>(subresources.size());
   description.ArraySize = 1;
   description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
   description.SampleDesc.Count = 1;
-  description.Usage = D3D11_USAGE_DEFAULT;
-  description.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-  description.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
-  const HRESULT created = device->CreateTexture2D(&description, nullptr, texture_.GetAddressOf());
+  description.Usage = D3D11_USAGE_IMMUTABLE;
+  description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  description.MiscFlags = 0;
+  const HRESULT created = device->CreateTexture2D(&description, subresources.data(), texture_.GetAddressOf());
   if (FAILED(created)) {
     // Owner 2026-11-26 19:45: the device's own answer, not a blanket E_FAIL --
     // this is the line that lets the world atlas tell "out of memory" (retry
@@ -121,7 +192,8 @@ bool Texture2D::createMipped(ID3D11Device* device, ID3D11DeviceContext* context,
   D3D11_SHADER_RESOURCE_VIEW_DESC viewDescription{};
   viewDescription.Format = description.Format;
   viewDescription.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-  viewDescription.Texture2D.MipLevels = static_cast<UINT>(-1);
+  viewDescription.Texture2D.MostDetailedMip = 0;
+  viewDescription.Texture2D.MipLevels = description.MipLevels;
   const HRESULT viewCreated = device->CreateShaderResourceView(
     texture_.Get(), &viewDescription, view_.GetAddressOf());
   if (FAILED(viewCreated)) {
@@ -131,9 +203,6 @@ bool Texture2D::createMipped(ID3D11Device* device, ID3D11DeviceContext* context,
     failureHresult_ = viewCreated;
     return fail("D3D11 mipped shader resource view creation failed");
   }
-  context->UpdateSubresource(texture_.Get(), 0, nullptr, rgba.data(),
-    static_cast<UINT>(rowBytes), 0);
-  context->GenerateMips(view_.Get());
   width_ = width;
   height_ = height;
   return true;

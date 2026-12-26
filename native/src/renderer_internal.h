@@ -16,6 +16,20 @@
 
 namespace tf2::native {
 
+#ifdef __d3d11_h__
+// Upload per-frame/per-pass constant buffers through MAP_WRITE_DISCARD to avoid
+// driver-side staging copies imposed by UpdateSubresource on DEFAULT buffers.
+inline bool updateDynamicConstantBuffer(ID3D11DeviceContext* context,
+    ID3D11Buffer* buffer, const void* data, std::size_t byteCount) {
+  if (!context || !buffer || !data || byteCount == 0u) return false;
+  D3D11_MAPPED_SUBRESOURCE mapped{};
+  if (FAILED(context->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false;
+  std::memcpy(mapped.pData, data, byteCount);
+  context->Unmap(buffer, 0);
+  return true;
+}
+#endif
+
 // ---- horizontal flip correction (2026-11-18) -------------------------------
 // Source's `AngleVectors` (mathlib_base.cpp:946-951) gives right = (sin yaw,
 // -cos yaw, 0), i.e. at yaw 0 the player's right is -Y: in the game's world

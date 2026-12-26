@@ -19,6 +19,9 @@ namespace tf2::native {
 namespace {
 constexpr wchar_t kSection[] = L"renderer";
 constexpr wchar_t kDetectionSection[] = L"detection";
+constexpr wchar_t kSniperScopeSection[] = L"SniperScope";
+constexpr wchar_t kTauntSection[] = L"Taunt";
+constexpr wchar_t kTacticalMapSection[] = L"TacticalMap";
 // Empty means "resolve automatically". Set by setSettingsFileOverride.
 std::filesystem::path g_settingsFileOverride;
 
@@ -186,6 +189,23 @@ bool saveUiTheme(UiTheme theme) {
   return true;
 }
 
+bool saveTacticalBrushSettings(int colorIndex, int sizeIndex) {
+  const auto file = settingsPath();
+  if (file.empty()) return false;
+  std::error_code error;
+  std::filesystem::create_directories(file.parent_path(), error);
+  if (error) return false;
+  const int clampedColor = std::clamp(colorIndex, 0, 3);
+  const int clampedSize = std::clamp(sizeIndex, 0, 2);
+  if (!writeSectionInt(file, kTacticalMapSection, L"brush_color", clampedColor)
+      || !writeSectionInt(file, kTacticalMapSection, L"brush_size", clampedSize)) {
+    return false;
+  }
+  WritePrivateProfileStringW(nullptr, nullptr, nullptr, file.c_str());
+  main_internal::traceFmt("map: tactical-brush color=%d size=%d saved", clampedColor, clampedSize);
+  return true;
+}
+
 PersistentSettings loadSettings() {
   PersistentSettings result{};
   // W-1 (2026-11-17): the compiled default when there is no settings file at all
@@ -328,6 +348,35 @@ PersistentSettings loadSettings() {
   result.sharpTurnDegGiven = hasSectionKey(file, kDetectionSection, L"sharpTurnDegPerTick");
   result.qualificationWindowGiven = hasSectionKey(file, kDetectionSection, L"qualificationWindowTicks");
   result.qualificationMinHitsGiven = hasSectionKey(file, kDetectionSection, L"qualificationMinHits");
+  result.sniperScopeSmoothGiven = hasSectionKey(file, kSniperScopeSection, L"smooth_transition");
+  result.sniperScopeAmberGiven = hasSectionKey(file, kSniperScopeSection, L"amber_filter");
+  result.sniperScopeStyleGiven = hasSectionKey(file, kSniperScopeSection, L"charge_bar_style");
+  result.enableExtendedTauntsGiven = hasSectionKey(file, kTauntSection, L"enable_extended_taunts");
+  result.tauntAutoThirdPersonGiven = hasSectionKey(file, kTauntSection, L"taunt_auto_thirdperson");
+  result.enableExtendedTaunts =
+    readSectionInt(file, kTauntSection, L"enable_extended_taunts", 1) != 0;
+  result.tauntAutoThirdPerson =
+    readSectionInt(file, kTauntSection, L"taunt_auto_thirdperson", 1) != 0;
+  result.tacticalBrushColor = std::clamp(
+    readSectionInt(file, kTacticalMapSection, L"brush_color", 0), 0, 3);
+  result.tacticalBrushSize = std::clamp(
+    readSectionInt(file, kTacticalMapSection, L"brush_size", 1), 0, 2);
+  result.sniperScope.smoothTransition =
+    readSectionInt(file, kSniperScopeSection, L"smooth_transition", 1) != 0;
+  result.sniperScope.amberFilter =
+    readSectionInt(file, kSniperScopeSection, L"amber_filter", 1) != 0;
+  {
+    wchar_t styleBuf[32] = {};
+    GetPrivateProfileStringW(kSniperScopeSection, L"charge_bar_style", L"compact",
+      styleBuf, static_cast<DWORD>(std::size(styleBuf)), file.c_str());
+    if (_wcsicmp(styleBuf, L"classic_arc") == 0) {
+      result.sniperScope.chargeBarStyle = SniperChargeBarStyle::ClassicArc;
+    } else if (_wcsicmp(styleBuf, L"off") == 0) {
+      result.sniperScope.chargeBarStyle = SniperChargeBarStyle::Off;
+    } else {
+      result.sniperScope.chargeBarStyle = SniperChargeBarStyle::Compact;
+    }
+  }
   result.render.normalize();
   std::wstring root(32768, L'\0');
   GetPrivateProfileStringW(kSection, L"tfRoot", L"", root.data(),
@@ -474,7 +523,26 @@ bool saveSettings(const PersistentSettings& settings) {
                               settings.detection.qualificationWindowTicks))
       || ((settings.qualificationMinHitsGiven || hasSectionKey(file, kDetectionSection, L"qualificationMinHits"))
           && !writeSectionInt(temporary, kDetectionSection, L"qualificationMinHits",
-                              settings.detection.qualificationMinHits))) {
+                              settings.detection.qualificationMinHits))
+      || ((settings.sniperScopeSmoothGiven || hasSectionKey(file, kSniperScopeSection, L"smooth_transition"))
+          && !writeSectionInt(temporary, kSniperScopeSection, L"smooth_transition",
+                              settings.sniperScope.smoothTransition ? 1 : 0))
+      || ((settings.sniperScopeAmberGiven || hasSectionKey(file, kSniperScopeSection, L"amber_filter"))
+          && !writeSectionInt(temporary, kSniperScopeSection, L"amber_filter",
+                              settings.sniperScope.amberFilter ? 1 : 0))
+      || ((settings.sniperScopeStyleGiven || hasSectionKey(file, kSniperScopeSection, L"charge_bar_style"))
+          && !WritePrivateProfileStringW(kSniperScopeSection, L"charge_bar_style",
+                              settings.sniperScope.chargeBarStyle == SniperChargeBarStyle::ClassicArc
+                                ? L"classic_arc"
+                                : (settings.sniperScope.chargeBarStyle == SniperChargeBarStyle::Off
+                                    ? L"off" : L"compact"),
+                              temporary.c_str()))
+      || ((settings.enableExtendedTauntsGiven || hasSectionKey(file, kTauntSection, L"enable_extended_taunts"))
+          && !writeSectionInt(temporary, kTauntSection, L"enable_extended_taunts",
+                              settings.enableExtendedTaunts ? 1 : 0))
+      || ((settings.tauntAutoThirdPersonGiven || hasSectionKey(file, kTauntSection, L"taunt_auto_thirdperson"))
+          && !writeSectionInt(temporary, kTauntSection, L"taunt_auto_thirdperson",
+                              settings.tauntAutoThirdPerson ? 1 : 0))) {
     DeleteFileW(temporary.c_str());
     return false;
   }
@@ -489,7 +557,7 @@ bool saveSettings(const PersistentSettings& settings) {
   // settings were reset" and that no gate would have caught, because every
   // existing gate reads [renderer] only. The copy runs before the temp file is
   // moved into place, so a failure leaves the old file untouched.
-  if (!copyIniSectionsExcept(file, temporary, std::vector<std::wstring>{kSection, kDetectionSection})) {
+  if (!copyIniSectionsExcept(file, temporary, std::vector<std::wstring>{kSection, kDetectionSection, kSniperScopeSection, kTauntSection})) {
     DeleteFileW(temporary.c_str());
     return false;
   }

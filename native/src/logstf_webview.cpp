@@ -1,10 +1,13 @@
 #include "logstf_viewer.h"
+#include "ui_tokens.h"
 
 #include <Windows.h>
 #include <objbase.h>
 #include <wrl.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -56,6 +59,34 @@ using Microsoft::WRL::ComPtr;
 using CreateEnvironmentFn = HRESULT(STDAPICALLTYPE*)(PCWSTR, PCWSTR,
     ICoreWebView2EnvironmentOptions*, ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler*);
 using GetVersionFn = HRESULT(STDAPICALLTYPE*)(PCWSTR, PCWSTR, LPWSTR*);
+
+bool isAllowedLogsNavigationUrl(const std::string& rawUrl) {
+  if (rawUrl.empty() || rawUrl.size() > 2048u) return false;
+  for (unsigned char ch : rawUrl) {
+    if (ch < 0x20u || ch == 0x7Fu) return false;
+  }
+  constexpr const char* kHttps = "https://";
+  if (rawUrl.size() <= 8u) return false;
+  for (int i = 0; i < 8; ++i) {
+    if (std::tolower(static_cast<unsigned char>(rawUrl[i])) != kHttps[i]) return false;
+  }
+  const std::size_t hostStart = 8u;
+  std::size_t hostEnd = rawUrl.find_first_of("/?#", hostStart);
+  if (hostEnd == std::string::npos) hostEnd = rawUrl.size();
+  std::string authority = rawUrl.substr(hostStart, hostEnd - hostStart);
+  if (authority.find('@') != std::string::npos || authority.find('\\') != std::string::npos) {
+    return false;
+  }
+  const std::size_t colon = authority.find(':');
+  if (colon != std::string::npos) {
+    const std::string port = authority.substr(colon + 1u);
+    if (port != "443") return false;
+    authority.resize(colon);
+  }
+  std::transform(authority.begin(), authority.end(), authority.begin(),
+    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return authority == "logs.tf" || authority == "www.logs.tf";
+}
 
 std::wstring widen(const std::string& value) {
   if (value.empty()) return {};
@@ -181,17 +212,55 @@ public:
                           return S_OK;
                         }
                         controller_ = controller;
+                        // Match WebView2 initial background to active UI theme to eliminate white flash.
+                        ComPtr<ICoreWebView2Controller2> controller2;
+                        if (SUCCEEDED(controller_->QueryInterface(IID_PPV_ARGS(controller2.GetAddressOf())))
+                            && controller2) {
+                          const std::uint32_t bgRgb = uiThemeTokens(uiTheme()).surfaceBase;
+                          COREWEBVIEW2_COLOR bg{};
+                          bg.A = 255;
+                          bg.R = static_cast<BYTE>((bgRgb >> 16) & 0xFFu);
+                          bg.G = static_cast<BYTE>((bgRgb >> 8) & 0xFFu);
+                          bg.B = static_cast<BYTE>(bgRgb & 0xFFu);
+                          controller2->put_DefaultBackgroundColor(bg);
+                        }
                         controller_->get_CoreWebView2(&webview_);
                         if (webview_) {
                           webview_->get_Settings(&settings_);
                           if (settings_) {
-                            // No dev tools and no context menus is not
-                            // security; it is the difference between a viewer
-                            // and a browser, which is what this panel is.
+                            // No dev tools, context menus, script dialogs, web messaging or host objects.
                             settings_->put_AreDevToolsEnabled(FALSE);
                             settings_->put_AreDefaultContextMenusEnabled(FALSE);
                             settings_->put_IsStatusBarEnabled(FALSE);
+                            settings_->put_AreDefaultScriptDialogsEnabled(FALSE);
+                            settings_->put_IsWebMessageEnabled(FALSE);
+                            settings_->put_AreHostObjectsAllowed(FALSE);
                           }
+                          webview_->add_NavigationStarting(
+                              Callback<ICoreWebView2NavigationStartingEventHandler>(
+                                  [lifetime](ICoreWebView2*,
+                                      ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                                    if (!lifetime->alive.load(std::memory_order_acquire) || !args) return S_OK;
+                                    LPWSTR uri = nullptr;
+                                    if (SUCCEEDED(args->get_Uri(&uri)) && uri != nullptr) {
+                                      const std::string utf8 = narrow(uri);
+                                      CoTaskMemFree(uri);
+                                      if (!isAllowedLogsNavigationUrl(utf8)) {
+                                        args->put_Cancel(TRUE);
+                                      }
+                                    } else {
+                                      args->put_Cancel(TRUE);
+                                    }
+                                    return S_OK;
+                                  }).Get(), &navigationStartingToken_);
+                          webview_->add_NewWindowRequested(
+                              Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+                                  [lifetime](ICoreWebView2*,
+                                      ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                                    if (!lifetime->alive.load(std::memory_order_acquire) || !args) return S_OK;
+                                    args->put_Handled(TRUE);
+                                    return S_OK;
+                                  }).Get(), &newWindowToken_);
                           webview_->add_NavigationCompleted(
                               Callback<ICoreWebView2NavigationCompletedEventHandler>(
                                   [this, lifetime](ICoreWebView2*,
@@ -244,6 +313,11 @@ public:
       if (error) *error = "the web view is not ready";
       return false;
     }
+    if (!isAllowedLogsNavigationUrl(url)) {
+      navigationInFlight_.store(false);
+      if (error) *error = "navigation blocked: only https://logs.tf addresses are permitted";
+      return false;
+    }
     // In flight, not "not created": status() reports Creating while this is
     // set, so the panel stays Loading until NavigationCompleted answers.
     failure_.clear();
@@ -251,6 +325,7 @@ public:
     const std::wstring target = widen(url);
     const HRESULT hr = webview_->Navigate(target.c_str());
     if (FAILED(hr)) {
+      navigationInFlight_.store(false);
       if (error) *error = "Navigate failed with " + hresultText(hr);
       return false;
     }
@@ -448,6 +523,14 @@ public:
       lifetime_ = std::make_shared<LifetimeState>();
     }
     if (webview_) {
+      if (navigationStartingToken_.value != 0) {
+        webview_->remove_NavigationStarting(navigationStartingToken_);
+        navigationStartingToken_ = {};
+      }
+      if (newWindowToken_.value != 0) {
+        webview_->remove_NewWindowRequested(newWindowToken_);
+        newWindowToken_ = {};
+      }
       if (navigationToken_.value != 0) {
         webview_->remove_NavigationCompleted(navigationToken_);
         navigationToken_ = {};
@@ -484,6 +567,10 @@ public:
     if (module == nullptr) {
       return "loader=missing (" + narrow(loaderPath.c_str()) + " not loadable)";
     }
+    struct ModuleGuard {
+      HMODULE h = nullptr;
+      ~ModuleGuard() { if (h) FreeLibrary(h); }
+    } moduleGuard{module};
     const auto create = reinterpret_cast<CreateEnvironmentFn>(
         GetProcAddress(module, "CreateCoreWebView2EnvironmentWithOptions"));
     const auto version = reinterpret_cast<GetVersionFn>(
@@ -521,6 +608,8 @@ private:
   // leniency of the runtime -- and this is the one line the probe's fake host
   // cannot cover, because only the real runtime ever reaches it.
   EventRegistrationToken navigationToken_{};
+  EventRegistrationToken navigationStartingToken_{};
+  EventRegistrationToken newWindowToken_{};
   int scriptDepth_ = 0;  // see runScript: nested evaluation is refused
   struct LifetimeState {
     std::atomic<bool> alive{true};

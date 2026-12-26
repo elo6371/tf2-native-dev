@@ -1,4 +1,5 @@
 #include "ui_theme.h"
+#include "ui_tokens.h"
 #include "ui_d2d.h"
 
 #include <atomic>
@@ -195,6 +196,56 @@ std::uint32_t uiThemePaletteRgb(UiTheme theme, UiPalette token) {
   }
 }
 
+UiThemeTokens uiThemeTokens(UiTheme theme) noexcept {
+  switch (theme) {
+    case UiTheme::Morning:
+      return UiThemeTokens{
+        0xE8E3D9u, 0xF4F1EAu, 0xFFFFFFu, 0xFFFFFFu, 0xE6EEF4u,
+        0xE4E8ECu, 0xCFD6DCu, 0x9AA8B4u,
+        {0xFFFFFFu, 0.80f}, {0x1E252Bu, 0.05f}, {0x1E252Bu, 0.10f},
+        0x1E252Bu, 0x4A555Eu, 0x5B6770u, 0x9CA6AEu,
+        0xD96B27u, 0xE47936u, 0xFFFFFFu,
+        0x2B8A3Eu, 0xC67A08u, 0xD93025u,
+        0xC63B3Bu, 0x2E6D99u,
+        0xF4F1EAu, 0xCFD6DCu
+      };
+    case UiTheme::Night:
+      return UiThemeTokens{
+        0x0A0D14u, 0x0F131Cu, 0x171D2Bu, 0x1F283Bu, 0x232D42u,
+        0x1E273Au, 0x2C3852u, 0x44577Du,
+        {0xFFFFFFu, 0.07f}, {0xFFFFFFu, 0.07f}, {0x000000u, 0.18f},
+        0xE3EAF6u, 0xA9B7D0u, 0x8A99B5u, 0x53607Au,
+        0x5B9BFFu, 0x74ACFFu, 0x0B111Cu,
+        0x3FB950u, 0xE3B341u, 0xFF5C6Cu,
+        0xD44C54u, 0x4C8AC4u,
+        0x0F131Cu, 0x2C3852u
+      };
+    case UiTheme::Christmas:
+      return UiThemeTokens{
+        0x0C1712u, 0x12221Au, 0x193025u, 0x213D2Fu, 0x264838u,
+        0x244234u, 0xC9A24Du, 0xE3BE68u,
+        {0xFFE8A3u, 0.09f}, {0xFFFFFFu, 0.07f}, {0x000000u, 0.18f},
+        0xF7F1E1u, 0xC9DEC9u, 0xA3BFA8u, 0x5F7A66u,
+        0xD9383Au, 0xE84C4Eu, 0xFFFFFFu,
+        0x4EC978u, 0xE8B84Au, 0xFF5A4Eu,
+        0xD63638u, 0x4C88A8u,
+        0x12221Au, 0xC9A24Du
+      };
+    case UiTheme::Original:
+    default:
+      return UiThemeTokens{
+        0x211E1Cu, 0x2B2725u, 0x36302Cu, 0x423B36u, 0x463E38u,
+        0x3F3833u, 0x5A5048u, 0x7A6C61u,
+        {0xFFFFFFu, 0.06f}, {0xFFFFFFu, 0.06f}, {0x000000u, 0.14f},
+        0xEBE2CAu, 0xB5AA99u, 0x8F8576u, 0x665E55u,
+        0xCF6A32u, 0xDF7A42u, 0x1A1614u,
+        0x63A355u, 0xE0A43Bu, 0xFF4B3Eu,
+        0xBD3B3Bu, 0x5B7A8Cu,
+        0x2B2725u, 0x5A5048u
+      };
+  }
+}
+
 void applyWindowThemeChrome(HWND window, UiTheme theme) {
   if (!window || !IsWindow(window)) return;
   auto fn = resolveDwmSetWindowAttribute();
@@ -204,20 +255,12 @@ void applyWindowThemeChrome(HWND window, UiTheme theme) {
   if (FAILED(fn(window, 20u, &dark, sizeof(dark)))) {
     fn(window, 19u, &dark, sizeof(dark));
   }
-  // Win11 DWMWA_BORDER_COLOR (34) & DWMWA_CAPTION_COLOR (35): COLORREF is 0x00BBGGRR
-  const COLORREF kDefaultColor = 0xFFFFFFFFu;
-  COLORREF borderColor = kDefaultColor;
-  COLORREF captionColor = kDefaultColor;
-  if (theme == UiTheme::Christmas) {
-    borderColor = RGB(0xC9, 0xA2, 0x4D);   // Festive gold border
-    captionColor = RGB(0x12, 0x22, 0x1A);  // Deep evergreen titlebar
-  } else if (theme == UiTheme::Night) {
-    borderColor = RGB(0x2C, 0x38, 0x52);
-    captionColor = RGB(0x0F, 0x13, 0x1C);
-  } else if (theme == UiTheme::Morning) {
-    borderColor = RGB(0xCF, 0xD6, 0xDC);
-    captionColor = RGB(0xF4, 0xF1, 0xEA);
-  }
+  const UiThemeTokens tok = uiThemeTokens(theme);
+  auto toColorRef = [](std::uint32_t rgb) -> COLORREF {
+    return RGB((rgb >> 16) & 0xFFu, (rgb >> 8) & 0xFFu, rgb & 0xFFu);
+  };
+  const COLORREF borderColor = toColorRef(tok.dwmBorder);
+  const COLORREF captionColor = toColorRef(tok.dwmCaption);
   fn(window, 34u, &borderColor, sizeof(borderColor));
   fn(window, 35u, &captionColor, sizeof(captionColor));
 }

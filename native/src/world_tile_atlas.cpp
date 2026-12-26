@@ -76,6 +76,8 @@ WorldAtlasPlan planWorldTiles(const std::vector<WorldTileSource>& sources,
   // picture depends on least -- a fact the reading reports rather than the
   // policy assuming.
   std::vector<std::vector<std::size_t>> batchSources;
+  std::vector<std::size_t> blendIndices;
+  std::vector<std::size_t> plainIndices;
   std::unordered_set<std::string> seen;
   for (std::size_t index = 0; index < sources.size(); ++index) {
     const WorldTileSource& source = sources[index];
@@ -97,11 +99,27 @@ WorldAtlasPlan planWorldTiles(const std::vector<WorldTileSource>& sources,
       ++plan.refused;
       continue;
     }
-    if (batchSources.empty()
-        || static_cast<int>(batchSources.back().size()) >= maxPerBatch) {
-      batchSources.emplace_back();
+    if (options.separateBlendBatches) {
+      if (source.blendBytes > 0 || source.modulateBytes > 0) blendIndices.push_back(index);
+      else plainIndices.push_back(index);
+    } else {
+      if (batchSources.empty()
+          || static_cast<int>(batchSources.back().size()) >= maxPerBatch) {
+        batchSources.emplace_back();
+      }
+      batchSources.back().push_back(index);
     }
-    batchSources.back().push_back(index);
+  }
+  if (options.separateBlendBatches) {
+    const auto appendGroup = [&](const std::vector<std::size_t>& group) {
+      for (std::size_t offset = 0; offset < group.size(); offset += static_cast<std::size_t>(maxPerBatch)) {
+        const std::size_t count = std::min<std::size_t>(static_cast<std::size_t>(maxPerBatch), group.size() - offset);
+        batchSources.emplace_back(group.begin() + static_cast<std::ptrdiff_t>(offset),
+          group.begin() + static_cast<std::ptrdiff_t>(offset + count));
+      }
+    };
+    appendGroup(blendIndices);
+    appendGroup(plainIndices);
   }
 
   // ---- 2. lay each batch out and price it ----------------------------------

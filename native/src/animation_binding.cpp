@@ -13,6 +13,8 @@
 #include <future>
 #include <iterator>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace tf2::native {
 namespace {
@@ -150,6 +152,9 @@ void AnimationBindingCache::reset(const AssetRoot* root) {
   root_ = root;
   entries_.clear();
   keys_.clear();
+  extendedTauntEntries_.clear();
+  extendedTauntKeys_.clear();
+  extendedTauntAttempted_.clear();
   resetStats();
 }
 
@@ -213,36 +218,59 @@ void AnimationBindingCache::buildEntry(const AssetRoot* root, const std::string&
     }
     return bound;
   };
-  const auto nameBoundAgainst = [&model](const AnimationModel& source) {
+  std::unordered_map<std::string, std::size_t> baseLabelCount;
+  baseLabelCount.reserve(model.sequences.size());
+  for (const auto& baseSequence : model.sequences) {
+    ++baseLabelCount[baseSequence.label];
+  }
+  const auto nameBoundAgainst = [&baseLabelCount](const AnimationModel& source) {
+    std::unordered_set<std::string> seen;
+    seen.reserve(source.sequences.size());
     std::size_t bound = 0;
-    for (const auto& baseSequence : model.sequences) {
-      for (const auto& candidateSequence : source.sequences) {
-        if (candidateSequence.label != baseSequence.label) continue;
-        if (candidateSequence.animDesc >= 0
-            && static_cast<std::size_t>(candidateSequence.animDesc) < source.animations.size()) {
-          ++bound;
-        }
-        break;
+    for (const auto& candidateSequence : source.sequences) {
+      if (candidateSequence.animDesc < 0
+          || static_cast<std::size_t>(candidateSequence.animDesc) >= source.animations.size()) {
+        continue;
       }
+      if (!seen.insert(candidateSequence.label).second) continue;
+      const auto found = baseLabelCount.find(candidateSequence.label);
+      if (found != baseLabelCount.end()) bound += found->second;
     }
     return bound;
   };
+  // Defer *_user_animations.mdl (workshop taunt packs) until needed so map load
+  // skips tens of MB of unused decode I/O; still inspect them if no core companion matched.
+  std::vector<std::string> coreCompanions;
+  std::vector<std::string> userCompanions;
+  for (const auto& candidate : companionCandidates) {
+    if (candidate.find("_user_animations.mdl") != std::string::npos) {
+      userCompanions.push_back(candidate);
+    } else {
+      coreCompanions.push_back(candidate);
+    }
+  }
   std::size_t bestNameBound = 0;
   std::string bestCompanion;
   AnimationModel bestCompanionModel;
-  for (const auto& candidate : companionCandidates) {
-    ++archiveReads;
-    const auto companionBytes = readAsset(*root, candidate);
-    if (companionBytes.empty()) continue;
-    AnimationModel decoded;
-    if (decodeAnimationModel(companionBytes.data(), companionBytes.size(), decoded) != AnimationStatus::Ok
-        || decoded.animations.empty()) continue;
-    const auto nameBound = nameBoundAgainst(decoded);
-    if (bestCompanion.empty() || nameBound > bestNameBound) {
-      bestNameBound = nameBound;
-      bestCompanion = candidate;
-      bestCompanionModel = std::move(decoded);
+  const auto probeCompanions = [&](const std::vector<std::string>& list) {
+    for (const auto& candidate : list) {
+      ++archiveReads;
+      const auto companionBytes = readAsset(*root, candidate);
+      if (companionBytes.empty()) continue;
+      AnimationModel decoded;
+      if (decodeAnimationModel(companionBytes.data(), companionBytes.size(), decoded) != AnimationStatus::Ok
+          || decoded.animations.empty()) continue;
+      const auto nameBound = nameBoundAgainst(decoded);
+      if (bestCompanion.empty() || nameBound > bestNameBound) {
+        bestNameBound = nameBound;
+        bestCompanion = candidate;
+        bestCompanionModel = std::move(decoded);
+      }
     }
+  };
+  probeCompanions(coreCompanions);
+  if (bestCompanion.empty() && !userCompanions.empty()) {
+    probeCompanions(userCompanions);
   }
   const bool baseDecoded =
     decodeAnimationModel(modelBytes.data(), modelBytes.size(), anims) == AnimationStatus::Ok
@@ -281,27 +309,30 @@ void AnimationBindingCache::buildEntry(const AssetRoot* root, const std::string&
         companionToMerged[ci] = static_cast<std::int32_t>(newIdx);
       }
     }
+    std::unordered_map<std::string, std::size_t> companionByLabel;
+    companionByLabel.reserve(bestCompanionModel.sequences.size());
+    for (std::size_t ci = 0; ci < bestCompanionModel.sequences.size(); ++ci) {
+      companionByLabel.emplace(bestCompanionModel.sequences[ci].label, ci);
+    }
     for (std::size_t mi = 0; mi < model.sequences.size(); ++mi) {
       auto& sequence = merged[mi];
       sequence.animDesc = -1;
       sequence.blendCount = 0;
       sequence.autoLayers.clear();
-      for (std::size_t ci = 0; ci < bestCompanionModel.sequences.size(); ++ci) {
-        const auto& candidateSequence = bestCompanionModel.sequences[ci];
-        if (candidateSequence.label != sequence.label) continue;
-        if (candidateSequence.animDesc >= 0
-            && static_cast<std::size_t>(candidateSequence.animDesc) < bestCompanionModel.animations.size()) {
-          sequence.animDesc = candidateSequence.animDesc;
-          sequence.blendCount = candidateSequence.blendCount;
-          sequence.grid = candidateSequence.grid;
-          sequence.weights = candidateSequence.weights;
-          sequence.looping = candidateSequence.looping;
-          sequence.flags = candidateSequence.flags;
-          sequence.fadeInSeconds = candidateSequence.fadeInSeconds;
-          sequence.fadeOutSeconds = candidateSequence.fadeOutSeconds;
-          sequence.autoLayers = candidateSequence.autoLayers;
-        }
-        break;
+      const auto found = companionByLabel.find(sequence.label);
+      if (found == companionByLabel.end()) continue;
+      const auto& candidateSequence = bestCompanionModel.sequences[found->second];
+      if (candidateSequence.animDesc >= 0
+          && static_cast<std::size_t>(candidateSequence.animDesc) < bestCompanionModel.animations.size()) {
+        sequence.animDesc = candidateSequence.animDesc;
+        sequence.blendCount = candidateSequence.blendCount;
+        sequence.grid = candidateSequence.grid;
+        sequence.weights = candidateSequence.weights;
+        sequence.looping = candidateSequence.looping;
+        sequence.flags = candidateSequence.flags;
+        sequence.fadeInSeconds = candidateSequence.fadeInSeconds;
+        sequence.fadeOutSeconds = candidateSequence.fadeOutSeconds;
+        sequence.autoLayers = candidateSequence.autoLayers;
       }
     }
     // Remap autolayer sequence indices from companion table to merged table.
@@ -397,6 +428,63 @@ void AnimationBindingCache::buildEntry(const AssetRoot* root, const std::string&
   entry.binding.animPath = animPath;
   entry.binding.anims = std::move(anims);
   finish(true, AnimationInputStatus::Ok, {});
+}
+
+const AnimationBinding* AnimationBindingCache::resolveExtendedTaunt(const std::string& modelPath,
+    std::int32_t sequenceIndex, AnimationInputStatus& status, std::string& reason) {
+  const AnimationBinding* base = resolve(modelPath, status, reason);
+  if (!base || sequenceIndex < 0) return base;
+  if (static_cast<std::size_t>(sequenceIndex) < base->anims.sequences.size()
+      && base->anims.sequences[static_cast<std::size_t>(sequenceIndex)].animDesc >= 0) {
+    return base;
+  }
+  for (std::size_t i = 0; i < extendedTauntKeys_.size(); ++i) {
+    if (extendedTauntKeys_[i] == modelPath) {
+      return extendedTauntEntries_[i].usable ? &extendedTauntEntries_[i].binding : base;
+    }
+  }
+  if (std::find(extendedTauntAttempted_.begin(), extendedTauntAttempted_.end(), modelPath)
+      != extendedTauntAttempted_.end()) {
+    return base;
+  }
+  extendedTauntAttempted_.push_back(modelPath);
+  if (!root_ || !root_->valid()) return base;
+
+  // Derive workshop taunt companion path: models/player/<class>.mdl -> <class>_user_animations.mdl.
+  std::string userPath;
+  if (modelPath.size() > 4 && modelPath.substr(modelPath.size() - 4) == ".mdl") {
+    userPath = modelPath.substr(0, modelPath.size() - 4) + "_user_animations.mdl";
+  }
+  if (userPath.empty()) return base;
+  ++archiveReads_;
+  std::vector<std::uint8_t> rawBytes = readAsset(*root_, userPath);
+  if (rawBytes.empty()) return base;
+
+  AnimationModel tauntModel;
+  const bool ok = decodeAnimationModel(rawBytes.data(), rawBytes.size(), tauntModel) == AnimationStatus::Ok
+    && !tauntModel.animations.empty() && !tauntModel.sequences.empty();
+  // Immediately release raw 30-60MB MDL bytes after decoding.
+  std::vector<std::uint8_t>().swap(rawBytes);
+  if (!ok) return base;
+
+  Entry ext;
+  ext.binding = *base;
+  ext.binding.separateAnimSource = true;
+  ext.binding.animPath = userPath;
+  const std::size_t animOffset = ext.binding.anims.animations.size();
+  ext.binding.anims.animations.reserve(animOffset + tauntModel.animations.size());
+  for (auto& a : tauntModel.animations) {
+    ext.binding.anims.animations.push_back(std::move(a));
+  }
+  for (auto& s : tauntModel.sequences) {
+    if (s.animDesc >= 0) s.animDesc += static_cast<std::int32_t>(animOffset);
+    ext.binding.anims.sequences.push_back(std::move(s));
+  }
+  ext.usable = true;
+  ext.status = AnimationInputStatus::Ok;
+  extendedTauntKeys_.push_back(modelPath);
+  extendedTauntEntries_.push_back(std::move(ext));
+  return &extendedTauntEntries_.back().binding;
 }
 
 void AnimationBindingCache::warm(const std::vector<std::string>& modelPaths) {
@@ -1205,7 +1293,28 @@ static bool sampleAnimationBasePose(const AnimationBinding* binding,
     result.poseGridWeights = grid.coordinates.weight;
     result.poseGridFrames = grid.frames;
   };
-  std::vector<std::uint8_t> primaryMask;
+  // C1: Reuse scratch vectors across per-entity pose samples on each thread so
+  // blend-layer sampling stops allocating/freeing temporary buffers every frame.
+  struct SampleBasePoseScratch {
+    std::vector<std::uint8_t> primaryMask;
+    std::vector<LocalPose> poses;
+    std::vector<float> weights;
+    std::vector<std::size_t> baseSlots;
+    std::vector<std::vector<std::uint8_t>> gates;
+    std::vector<LocalPose> deltaPoses;
+    std::vector<float> deltaWeights;
+    std::vector<std::size_t> deltaSlots;
+    std::vector<std::vector<std::uint8_t>> deltaMasks;
+    std::vector<const AnimationWeightList*> deltaWeightLists;
+    std::vector<LocalPose> posePool;
+    std::vector<std::vector<std::uint8_t>> maskPool;
+    LocalPose layerPose;
+    std::vector<std::uint8_t> layerMask;
+    std::vector<std::uint8_t> gate;
+  };
+  static thread_local SampleBasePoseScratch s_poseScratch;
+  auto& primaryMask = s_poseScratch.primaryMask;
+  primaryMask.clear();
   if (poseGridMode && sequence.grid.valid) {
     GridPoseSample grid;
     std::string gridReason;
@@ -1244,15 +1353,31 @@ static bool sampleAnimationBasePose(const AnimationBinding* binding,
     pose.rotation = sample.localRotation;
   }
   if (request.blendLayerCount > 0) {
-    std::vector<LocalPose> poses;
-    std::vector<float> weights;
-    std::vector<std::size_t> baseSlots;
-    std::vector<std::vector<std::uint8_t>> gates;
-    std::vector<LocalPose> deltaPoses;
-    std::vector<float> deltaWeights;
-    std::vector<std::size_t> deltaSlots;
-    std::vector<std::vector<std::uint8_t>> deltaMasks;
-    std::vector<const AnimationWeightList*> deltaWeightLists;
+    auto& poses = s_poseScratch.poses;
+    auto& weights = s_poseScratch.weights;
+    auto& baseSlots = s_poseScratch.baseSlots;
+    auto& gates = s_poseScratch.gates;
+    auto& deltaPoses = s_poseScratch.deltaPoses;
+    auto& deltaWeights = s_poseScratch.deltaWeights;
+    auto& deltaSlots = s_poseScratch.deltaSlots;
+    auto& deltaMasks = s_poseScratch.deltaMasks;
+    auto& deltaWeightLists = s_poseScratch.deltaWeightLists;
+    auto& posePool = s_poseScratch.posePool;
+    auto& maskPool = s_poseScratch.maskPool;
+    auto reclaimScratch = [&]() {
+      for (auto& p : poses) posePool.push_back(std::move(p));
+      for (auto& p : deltaPoses) posePool.push_back(std::move(p));
+      for (auto& g : gates) maskPool.push_back(std::move(g));
+      for (auto& m : deltaMasks) maskPool.push_back(std::move(m));
+      poses.clear(); weights.clear(); baseSlots.clear(); gates.clear();
+      deltaPoses.clear(); deltaWeights.clear(); deltaSlots.clear();
+      deltaMasks.clear(); deltaWeightLists.clear();
+    };
+    reclaimScratch();
+    struct ScratchGuard {
+      decltype(reclaimScratch)& fn;
+      ~ScratchGuard() { fn(); }
+    } scratchGuard{reclaimScratch};
     const std::size_t requested = request.blendLayerCount < kMaxBlendLayers
       ? request.blendLayerCount : kMaxBlendLayers;
     float dominantWeight = -1.0f;
@@ -1280,8 +1405,19 @@ static bool sampleAnimationBasePose(const AnimationBinding* binding,
       }
       const bool layerHasCycle = layer.cycle >= 0.0f || request.hasCycle;
       const float layerCycle = layer.cycle >= 0.0f ? layer.cycle : request.cycle;
-      LocalPose layerPose;
-      std::vector<std::uint8_t> layerMask;
+      LocalPose& layerPose = s_poseScratch.layerPose;
+      if (!posePool.empty()) {
+        layerPose = std::move(posePool.back());
+        posePool.pop_back();
+      }
+      layerPose.position.clear();
+      layerPose.rotation.clear();
+      auto& layerMask = s_poseScratch.layerMask;
+      if (!maskPool.empty()) {
+        layerMask = std::move(maskPool.back());
+        maskPool.pop_back();
+      }
+      layerMask.clear();
       AnimationSample layerSample;
       bool layerSampled = false;
       if (poseGridMode && layerSequence.grid.valid) {
@@ -1339,7 +1475,12 @@ static bool sampleAnimationBasePose(const AnimationBinding* binding,
         baseSlots.push_back(slot);
       }
       if (!isDelta && poseGridMode && request.poseBoneMask) {
-        std::vector<std::uint8_t> gate(binding->anims.bones.size(), 1);
+        auto& gate = s_poseScratch.gate;
+        if (!maskPool.empty()) {
+          gate = std::move(maskPool.back());
+          maskPool.pop_back();
+        }
+        gate.assign(binding->anims.bones.size(), 1);
         for (std::size_t bone = 0; bone < gate.size(); ++bone) {
           bool supplies = poseWeightListGatesBone(layerSequence.weights, bone);
           if (supplies && bone < layerMask.size()) supplies = layerMask[bone] != 0;

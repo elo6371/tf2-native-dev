@@ -806,6 +806,7 @@ public:
   // byte-identical.
   bool enable(const D2dRuntimeCallbacks& callbacks, HWND window);
   void disable();
+  void releaseDeviceResources();
   bool enabled() const;
 
   // Pre-present hook body: bind to the renderer's device/swap chain on first
@@ -832,6 +833,7 @@ public:
   // Task B: true while the launcher overlay is showing the match table.
   bool matchStatsOpen() const;
   bool toggleMatchStats(HWND owner);
+  void showToast(HWND owner, std::wstring message);
 
 private:
   struct Impl;

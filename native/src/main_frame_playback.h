@@ -22,11 +22,19 @@
     }
     traceFmt("loop n=%llu tick=%d", static_cast<unsigned long long>(mainLoopIterations),
       static_cast<int>(g_playback.tick));
+    auto pacingNowMs = [&]() -> double {
+      if (!framePacingMonitor.enabled()) return 0.0;
+      LARGE_INTEGER t{};
+      QueryPerformanceCounter(&t);
+      return static_cast<double>(t.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart);
+    };
+    const double sm5MsgStartMs = pacingNowMs();
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
       if (message.message == WM_QUIT) { running = false; break; }
       TranslateMessage(&message);
       DispatchMessageW(&message);
     }
+    const double sm5MsgPumpMs = pacingNowMs() - sm5MsgStartMs;
     if (!running) break;
     if (interactivePacing && !g_timelineReview.active() && window && IsIconic(window)) {
       if (!minimizedAudioStopped && !g_playback.paused) {
@@ -51,12 +59,6 @@
     // Review and scripted paths retain their per-loop wall clock.
     const double loopSeconds = std::clamp(rawLoopSeconds, 0.0, 0.25);
     lastLoopSample = now;
-    auto pacingNowMs = [&]() -> double {
-      if (!framePacingMonitor.enabled()) return 0.0;
-      LARGE_INTEGER t{};
-      QueryPerformanceCounter(&t);
-      return static_cast<double>(t.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart);
-    };
     const double sm5LoopStartMs = pacingNowMs();
     double sm5PreSceneMs = 0.0, sm5SnapInterpMs = 0.0, sm5BuildInstMs = 0.0, sm5AttachMs = 0.0;
       double sm5DynBrushMs = 0.0, sm5PlayerAnimMs = 0.0, sm5StaticPropMs = 0.0;
@@ -89,9 +91,23 @@
     const double baseTargetFrameSeconds = lowMemoryPacing
       ? (interactivePlayback ? 1.0 / 60.0 : 1.0 / 30.0)
       : (precisePlaybackPacing ? displayFrameSeconds : kTargetFrameSeconds);
-    const double targetFrameSeconds = (precisePlaybackPacing && hasFpsCap)
+    double targetFrameSeconds = (precisePlaybackPacing && hasFpsCap)
       ? (renderer.settings().vsync ? (std::max)(baseTargetFrameSeconds, capFrameSeconds) : capFrameSeconds)
       : baseTargetFrameSeconds;
+    // v0.1.6 CPU fix: paused-idle no longer spins at 120 Hz re-skinning an unchanged
+    // scene; it sleeps up to ~83 ms (~12 Hz) and wakes immediately on any input.
+    // While playing with the tactical map open (blurred 3D background), cap to 30 Hz
+    // unless the user is actively drawing/zooming/panning.
+    if (interactivePlayback && !captureArmed && !g_timelineReview.active()) {
+      const bool recentlyActive = (GetTickCount64() - g_lastInputActivityMs) < 350ull
+        || g_workspaceFreeDrag || g_orbiting
+        || tf2::native::mapOverviewIsDrawingStroke() || tf2::native::mapOverviewIsPanning();
+      if (g_playback.paused && !recentlyActive) {
+        targetFrameSeconds = (std::max)(targetFrameSeconds, 1.0 / 12.0);
+      } else if (tf2::native::mapOverviewOpen() && !recentlyActive) {
+        targetFrameSeconds = (std::max)(targetFrameSeconds, 1.0 / 30.0);
+      }
+    }
     if (measuredElapsed > 0.25 || !precisePlaybackPacing || !hasFpsCap || lastFpsCap != activeFpsCap) {
       framePaceDeadlineQpc = 0;
       lastFpsCap = activeFpsCap;
@@ -169,6 +185,21 @@
       // outside request() changed (defensive), then let advance() move the
       // cursor. The --capture-tick pin is a product constraint the ledger does
       // not know about, so it is applied here and reported back.
+      // v0.1.6 POV Skip Respawn: auto 4x during recorder death wait, back to
+      // saved speed 1.5s (~100 ticks) before respawn.
+      if (g_povSkipRespawn && !g_playback.reverse
+          && g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+          && g_povRecorderDeadNow != 0
+          && (g_povNextSpawnTick < 0 || g_povNextSpawnTick - g_playback.tick > 100)) {
+        if (!g_povSkipRespawnActive) {
+          g_povSavedPreSkipSpeed = (g_playback.speed > 0.0 && g_playback.speed < 3.9) ? g_playback.speed : 1.0;
+          g_povSkipRespawnActive = true;
+        }
+        g_playback.speed = 4.0;
+      } else if (g_povSkipRespawnActive) {
+        g_playback.speed = g_povSavedPreSkipSpeed;
+        g_povSkipRespawnActive = false;
+      }
       g_playbackControl.noteExternalCursor(g_playback.tick);
       g_playbackControl.syncTransport(g_playback.paused, g_playback.reverse, g_playback.speed);
       tf2::native::AudioPlayer::setRealTimePlaybackSpeed(g_playback.speed);

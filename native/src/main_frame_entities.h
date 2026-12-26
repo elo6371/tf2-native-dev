@@ -992,30 +992,88 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
         };
         const double sm5T2 = pacingNowMs();
         sm5BuildInstMs = sm5T2 - sm5T1;
-        static std::int32_t cachedWeaponLookupTick = -2;
+        // C5: Keep cachedWeaponLookups alive across ticks and validate each player's
+        // lookup against the packed handle/weapon signature instead of clearing every tick.
+        struct CachedPlayerWeaponEntry {
+          std::int32_t playerClassId = -2;
+          bool hasActiveWeapon = false;
+          std::int64_t activeWeapon = 0;
+          std::int32_t weaponClassId = -2;
+          bool hasWorldModelIndex = false;
+          std::int64_t worldModelIndex = 0;
+          bool hasEffects = false;
+          std::int64_t effects = 0;
+          bool hasWeaponState = false;
+          std::int64_t weaponState = 0;
+          tf2::native::PlayerWeaponLookup lookup;
+        };
         static std::size_t cachedWeaponLookupPrecacheCount = 0;
-        static std::unordered_map<int, tf2::native::PlayerWeaponLookup> cachedWeaponLookups;
+        static std::unordered_map<int, CachedPlayerWeaponEntry> cachedWeaponLookups;
         static std::uint64_t cachedWeaponLookupSessionGen = 0;
-        if (cachedWeaponLookupSessionGen != g_demoSessionGeneration) {
-          cachedWeaponLookupSessionGen = g_demoSessionGeneration;
-          cachedWeaponLookupTick = -2;
-          cachedWeaponLookupPrecacheCount = 0;
-          cachedWeaponLookups.clear();
-        }
-        if (cachedWeaponLookupTick != resolvedSceneTick
+        if (cachedWeaponLookupSessionGen != g_demoSessionGeneration
             || cachedWeaponLookupPrecacheCount != demoNetworkSummary.modelPrecache.size()) {
-          cachedWeaponLookups.clear();
-          cachedWeaponLookupTick = resolvedSceneTick;
+          cachedWeaponLookupSessionGen = g_demoSessionGeneration;
           cachedWeaponLookupPrecacheCount = demoNetworkSummary.modelPrecache.size();
+          cachedWeaponLookups.clear();
         }
         const auto findPlayerWeaponCached = [&](int playerIdx) -> const tf2::native::PlayerWeaponLookup& {
-          auto it = cachedWeaponLookups.find(playerIdx);
-          if (it != cachedWeaponLookups.end()) return it->second;
-          auto res = cachedWeaponLookups.emplace(playerIdx,
-            tf2::native::findPlayerWeaponInput(currentEntityStates,
-              demoNetworkSummary.serverClassSchemas, playerIdx, demoNetworkSummary.modelPrecache,
-              &entityFieldCache));
-          return res.first->second;
+          const bool canCheckSig = playerIdx >= 0
+            && static_cast<std::size_t>(playerIdx) < currentEntityStates.size()
+            && entityFieldCache.size() == currentEntityStates.size();
+          std::int32_t pClassId = -2;
+          bool hasW = false; std::int64_t wHandle = 0;
+          std::int32_t wClassId = -2;
+          bool hasWm = false; std::int64_t wmIdx = 0;
+          bool hasEff = false; std::int64_t eff = 0;
+          bool hasWs = false; std::int64_t wsVal = 0;
+          if (canCheckSig) {
+            pClassId = currentEntityStates[static_cast<std::size_t>(playerIdx)].classId;
+            if (pClassId >= 0) {
+              const auto& pf = entityFieldCache.fields(static_cast<std::size_t>(playerIdx));
+              hasW = pf.hasActiveWeapon;
+              wHandle = pf.activeWeapon;
+              if (hasW) {
+                const std::uint32_t h = static_cast<std::uint32_t>(wHandle);
+                const std::uint32_t wIdx = h & 0x7ffu;
+                if (h != 0xFFFFFFFFu
+                    && wIdx != 0x7ffu
+                    && wIdx < currentEntityStates.size()) {
+                  wClassId = currentEntityStates[wIdx].classId;
+                  if (wClassId >= 0) {
+                    const auto& wf = entityFieldCache.fields(wIdx);
+                    hasWm = wf.hasWorldModelIndex; wmIdx = wf.worldModelIndex;
+                    hasEff = wf.hasEffects; eff = wf.effects;
+                    hasWs = wf.hasWeaponState; wsVal = wf.weaponState;
+                  }
+                }
+              }
+            }
+            if (auto it = cachedWeaponLookups.find(playerIdx); it != cachedWeaponLookups.end()) {
+              const auto& e = it->second;
+              if (e.playerClassId == pClassId && e.hasActiveWeapon == hasW
+                  && e.activeWeapon == wHandle && e.weaponClassId == wClassId
+                  && e.hasWorldModelIndex == hasWm && e.worldModelIndex == wmIdx
+                  && e.hasEffects == hasEff && e.effects == eff
+                  && e.hasWeaponState == hasWs && e.weaponState == wsVal) {
+                return e.lookup;
+              }
+            }
+          }
+          auto& entry = cachedWeaponLookups[playerIdx];
+          entry.playerClassId = pClassId;
+          entry.hasActiveWeapon = hasW;
+          entry.activeWeapon = wHandle;
+          entry.weaponClassId = wClassId;
+          entry.hasWorldModelIndex = hasWm;
+          entry.worldModelIndex = wmIdx;
+          entry.hasEffects = hasEff;
+          entry.effects = eff;
+          entry.hasWeaponState = hasWs;
+          entry.weaponState = wsVal;
+          entry.lookup = tf2::native::findPlayerWeaponInput(currentEntityStates,
+            demoNetworkSummary.serverClassSchemas, playerIdx, demoNetworkSummary.modelPrecache,
+            &entityFieldCache);
+          return entry.lookup;
         };
         if (playerWeaponAttachEnabled && !canReuseSubTickAttach) {
           auto& rankedHolders = scratchRankedHolders;
@@ -2082,17 +2140,20 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
               const auto& poseWeapon = heldForPose != heldByPlayer.end()
                 ? heldForPose->second.lookup : fallbackWeapon;
               std::string weaponPoseFamily;
-              if (itemSchema && poseWeapon.weaponEntityIndex >= 0
+              int poseWeaponItemId = -1;
+              if (poseWeapon.weaponEntityIndex >= 0
                   && static_cast<std::size_t>(poseWeapon.weaponEntityIndex) < currentEntityStates.size()) {
                 const auto* definition = tf2::native::findPropertyCandidate(
                   currentEntityStates[poseWeapon.weaponEntityIndex], "m_iItemDefinitionIndex");
                 if (definition && definition->type == tf2::native::SendPropType::Int
                     && definition->intValue >= 0
                     && definition->intValue <= (std::numeric_limits<int>::max)()) {
-                  const auto itemId = static_cast<int>(definition->intValue);
-                  auto [slot, inserted] = playerWeaponAnimationSlots.try_emplace(itemId);
-                  if (inserted) slot->second = itemSchema->modelCandidates(itemId).animationSlot;
-                  weaponPoseFamily = slot->second;
+                  poseWeaponItemId = static_cast<int>(definition->intValue);
+                  if (itemSchema) {
+                    auto [slot, inserted] = playerWeaponAnimationSlots.try_emplace(poseWeaponItemId);
+                    if (inserted) slot->second = itemSchema->modelCandidates(poseWeaponItemId).animationSlot;
+                    weaponPoseFamily = slot->second;
+                  }
                 }
               }
               weaponPoseFamily = tf2::native::resolveWeaponPoseFamily(
@@ -2121,6 +2182,19 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
               const bool soldierRocketReload = instance.modelPath == "models/player/soldier.mdl"
                 && (poseWeapon.weaponClassName.rfind("CTFRocketLauncher", 0) == 0
                   || poseWeapon.weaponClassName == "CTFParticleCannon");
+              // Soldier primary third-person reload families (items_game.txt / soldier_animations.mdl):
+              //   1 = default PRIMARY (Stock RL, Direct Hit, Rocket Jumper, Liberty Launcher, Air Strike, Beggar's)
+              //   2 = PRIMARY_2 (Black Box / Festive Black Box: itemDef 228, 1085)
+              //   3 = PRIMARY3 / quake_ (The Original: itemDef 513)
+              //   4 = PRIMARY_ALT / _3 (Cow Mangler 5000: itemDef 441 / CTFParticleCannon)
+              const int soldierRocketReloadVariant = !soldierRocketReload ? 0
+                : (poseWeaponItemId == 513 ? 3
+                  : (poseWeaponItemId == 228 || poseWeaponItemId == 1085 ? 2
+                    : (poseWeaponItemId == 441 || poseWeapon.weaponClassName == "CTFParticleCannon" ? 4 : 1)));
+              const char* soldierRocketCacheTag = soldierRocketReloadVariant == 3 ? ":rocket_orig"
+                : (soldierRocketReloadVariant == 2 ? ":rocket_bb"
+                  : (soldierRocketReloadVariant == 4 ? ":rocket_cm"
+                    : (soldierRocketReloadVariant == 1 ? ":rocket" : "")));
               const bool familyHasNoReload = weaponPoseFamily == "melee"
                 || weaponPoseFamily == "melee_allclass"
                 || weaponPoseFamily == "pda"
@@ -2132,7 +2206,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                 && (weaponPoseFamily == "item1" || weaponPoseFamily == "building"
                     || weaponPoseFamily == "building_deployed");
               PlayerSequenceChoice& choice = playerSequenceChoices[
-                instance.modelPath + weaponPoseFamily + (soldierRocketReload ? ":rocket" : "")
+                instance.modelPath + weaponPoseFamily + soldierRocketCacheTag
                 + (demoGrenadeReload ? ":grenade" : "")
                 + (stickyReload ? ":sticky" : "") + (scoutPistolReload ? ":pistol" : "")
                 + (engineerShotgunReload ? ":engshotgun" : "")
@@ -2400,12 +2474,61 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                       selectedLabel = usable ? labelAt(static_cast<std::size_t>(sequence)) : "";
                       return usable ? sequence : -1;
                     };
-                    choice.reloadStartCrouched = rocketReload("ReloadCrouch_PRIMARY", choice.reloadStartCrouchedLabel);
-                    choice.reloadLoopCrouched = rocketReload("ReloadCrouch_PRIMARY_loop", choice.reloadLoopCrouchedLabel);
-                    choice.reloadEndCrouched = rocketReload("ReloadCrouch_PRIMARY_end", choice.reloadEndCrouchedLabel);
-                    choice.reloadStartAirborne = rocketReload("ReloadAirwalk_PRIMARY", choice.reloadStartAirborneLabel);
-                    choice.reloadLoopAirborne = rocketReload("ReloadAirwalk_PRIMARY_loop", choice.reloadLoopAirborneLabel);
-                    choice.reloadEndAirborne = rocketReload("ReloadAirwalk_PRIMARY_end", choice.reloadEndAirborneLabel);
+                    const auto pickRocketReload = [&](const char* primaryLabel, const char* fallbackLabel,
+                        std::string& selectedLabel) {
+                      const auto seq = rocketReload(primaryLabel, selectedLabel);
+                      return seq >= 0 ? seq : rocketReload(fallbackLabel, selectedLabel);
+                    };
+                    if (soldierRocketReloadVariant == 3) {
+                      choice.reloadStart = pickRocketReload("quake_ReloadStand_PRIMARY", "ReloadStand_PRIMARY", choice.reloadStartLabel);
+                      choice.reloadLoop = pickRocketReload("quake_ReloadStand_PRIMARY_loop", "ReloadStand_PRIMARY_loop", choice.reloadLoopLabel);
+                      choice.reloadEnd = pickRocketReload("quake_ReloadStand_PRIMARY_end", "ReloadStand_PRIMARY_end", choice.reloadEndLabel);
+                      choice.reloadStartCrouched = pickRocketReload("quake_ReloadCrouch_PRIMARY", "ReloadCrouch_PRIMARY", choice.reloadStartCrouchedLabel);
+                      choice.reloadLoopCrouched = pickRocketReload("quake_ReloadCrouch_PRIMARY_loop", "ReloadCrouch_PRIMARY_loop", choice.reloadLoopCrouchedLabel);
+                      choice.reloadEndCrouched = pickRocketReload("quake_ReloadCrouch_PRIMARY_end", "ReloadCrouch_PRIMARY_end", choice.reloadEndCrouchedLabel);
+                      choice.reloadStartAirborne = pickRocketReload("quake_ReloadAirwalk_PRIMARY", "ReloadAirwalk_PRIMARY", choice.reloadStartAirborneLabel);
+                      choice.reloadLoopAirborne = pickRocketReload("quake_ReloadAirwalk_PRIMARY_loop", "ReloadAirwalk_PRIMARY_loop", choice.reloadLoopAirborneLabel);
+                      choice.reloadEndAirborne = pickRocketReload("quake_ReloadAirwalk_PRIMARY_end", "ReloadAirwalk_PRIMARY_end", choice.reloadEndAirborneLabel);
+                      std::string swimLabel;
+                      const auto swimSeq = pickRocketReload("quake_ReloadSwim_PRIMARY", "ReloadSwim_PRIMARY", swimLabel);
+                      if (swimSeq >= 0) choice.swimReloadStart = swimSeq;
+                    } else if (soldierRocketReloadVariant == 2) {
+                      choice.reloadStart = pickRocketReload("ReloadStand_PRIMARY_2", "ReloadStand_PRIMARY", choice.reloadStartLabel);
+                      choice.reloadLoop = pickRocketReload("ReloadStand_PRIMARY_loop_2", "ReloadStand_PRIMARY_loop", choice.reloadLoopLabel);
+                      choice.reloadEnd = pickRocketReload("ReloadStand_PRIMARY_end_2", "ReloadStand_PRIMARY_end", choice.reloadEndLabel);
+                      choice.reloadStartCrouched = pickRocketReload("ReloadCrouch_PRIMARY_2", "ReloadCrouch_PRIMARY", choice.reloadStartCrouchedLabel);
+                      choice.reloadLoopCrouched = pickRocketReload("ReloadCrouch_PRIMARY_loop_2", "ReloadCrouch_PRIMARY_loop", choice.reloadLoopCrouchedLabel);
+                      choice.reloadEndCrouched = pickRocketReload("ReloadCrouch_PRIMARY_end_2", "ReloadCrouch_PRIMARY_end", choice.reloadEndCrouchedLabel);
+                      choice.reloadStartAirborne = pickRocketReload("ReloadAirwalk_PRIMARY_2", "ReloadAirwalk_PRIMARY", choice.reloadStartAirborneLabel);
+                      choice.reloadLoopAirborne = pickRocketReload("ReloadAirwalk_PRIMARY_loop_2", "ReloadAirwalk_PRIMARY_loop", choice.reloadLoopAirborneLabel);
+                      choice.reloadEndAirborne = pickRocketReload("ReloadAirwalk_PRIMARY_end_2", "ReloadAirwalk_PRIMARY_end", choice.reloadEndAirborneLabel);
+                      std::string swimLabel;
+                      const auto swimSeq = pickRocketReload("ReloadSwim_PRIMARY_2", "ReloadSwim_PRIMARY", swimLabel);
+                      if (swimSeq >= 0) choice.swimReloadStart = swimSeq;
+                    } else if (soldierRocketReloadVariant == 4) {
+                      choice.reloadStart = pickRocketReload("ReloadStand_PRIMARY_3", "ReloadStand_PRIMARY", choice.reloadStartLabel);
+                      choice.reloadLoop = pickRocketReload("ReloadStand_PRIMARY_loop_3", "ReloadStand_PRIMARY_loop", choice.reloadLoopLabel);
+                      choice.reloadEnd = pickRocketReload("ReloadStand_PRIMARY_end_3", "ReloadStand_PRIMARY_end", choice.reloadEndLabel);
+                      choice.reloadStartCrouched = pickRocketReload("ReloadCrouch_PRIMARY_3", "ReloadCrouch_PRIMARY", choice.reloadStartCrouchedLabel);
+                      choice.reloadLoopCrouched = pickRocketReload("ReloadCrouch_PRIMARY_loop_3", "ReloadCrouch_PRIMARY_loop", choice.reloadLoopCrouchedLabel);
+                      choice.reloadEndCrouched = pickRocketReload("ReloadCrouch_PRIMARY_end_3", "ReloadCrouch_PRIMARY_end", choice.reloadEndCrouchedLabel);
+                      choice.reloadStartAirborne = pickRocketReload("ReloadAirwalk_PRIMARY_3", "ReloadAirwalk_PRIMARY", choice.reloadStartAirborneLabel);
+                      choice.reloadLoopAirborne = pickRocketReload("ReloadAirwalk_PRIMARY_loop_3", "ReloadAirwalk_PRIMARY_loop", choice.reloadLoopAirborneLabel);
+                      choice.reloadEndAirborne = pickRocketReload("ReloadAirwalk_PRIMARY_end_3", "ReloadAirwalk_PRIMARY_end", choice.reloadEndAirborneLabel);
+                      std::string swimLabel;
+                      const auto swimSeq = pickRocketReload("ReloadSwim_PRIMARY_3", "ReloadSwim_PRIMARY", swimLabel);
+                      if (swimSeq >= 0) choice.swimReloadStart = swimSeq;
+                    } else {
+                      choice.reloadStart = rocketReload("ReloadStand_PRIMARY", choice.reloadStartLabel);
+                      choice.reloadLoop = rocketReload("ReloadStand_PRIMARY_loop", choice.reloadLoopLabel);
+                      choice.reloadEnd = rocketReload("ReloadStand_PRIMARY_end", choice.reloadEndLabel);
+                      choice.reloadStartCrouched = rocketReload("ReloadCrouch_PRIMARY", choice.reloadStartCrouchedLabel);
+                      choice.reloadLoopCrouched = rocketReload("ReloadCrouch_PRIMARY_loop", choice.reloadLoopCrouchedLabel);
+                      choice.reloadEndCrouched = rocketReload("ReloadCrouch_PRIMARY_end", choice.reloadEndCrouchedLabel);
+                      choice.reloadStartAirborne = rocketReload("ReloadAirwalk_PRIMARY", choice.reloadStartAirborneLabel);
+                      choice.reloadLoopAirborne = rocketReload("ReloadAirwalk_PRIMARY_loop", choice.reloadLoopAirborneLabel);
+                      choice.reloadEndAirborne = rocketReload("ReloadAirwalk_PRIMARY_end", choice.reloadEndAirborneLabel);
+                    }
                   }
                   if (demoGrenadeReload || stickyReload || scoutPistolReload
                       || engineerShotgunReload || engineerPistolReload) {
@@ -2497,7 +2620,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                       choice.swimReloadLoop = pickReload("a_PRIMARY_swim_reload_loop", swimLabel);
                       choice.swimReloadEnd = pickReload("a_PRIMARY_swim_reload_end", swimLabel);
                     }
-                  } else if (!weaponPoseFamily.empty() && !familyHasNoReload) {
+                  } else if (!weaponPoseFamily.empty() && !familyHasNoReload && !soldierRocketReload) {
                     const auto famReload = tf2::native::pickFamilyReloadSequences(
                       binding->anims.sequences.size(), labelAt, frameCountAt, usableActionAt, weaponPoseFamily);
                     if (famReload.standStart >= 0) {
@@ -3362,6 +3485,51 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                     airborne ? 1 : 0, chosenLabel.c_str(), scopedAim);
                 }
               }
+              // v0.1.6 Taunt animation system: TF_COND_TAUNTING (1<<7) bypasses combat
+              // layers, lazy-loads *_user_animations.mdl only when needed, and honours
+              // m_flTauntYaw / m_bAllowMoveDuringTaunt / m_nForceTauntCam.
+              const bool isTaunting = alive && fxPlayer && fxPlayer->hasCond
+                && (fxPlayer->cond[0] & (1u << 7)) != 0;
+              bool forceTauntCam = false;
+              if (isTaunting && g_enableExtendedTaunts && instance.entityIndex < currentEntityStates.size()) {
+                const auto& tState = currentEntityStates[instance.entityIndex];
+                forceTauntCam = readMapInt(tState, "m_nForceTauntCam", 0) != 0;
+                const bool allowMoveTaunt = readMapInt(tState, "m_bAllowMoveDuringTaunt", 0) != 0;
+                const auto rawSeq = static_cast<std::int32_t>(readMapInt(tState, "m_nSequence", -1));
+                if (rawSeq >= 0 && binding) {
+                  if (static_cast<std::size_t>(rawSeq) >= binding->anims.sequences.size()
+                      || binding->anims.sequences[static_cast<std::size_t>(rawSeq)].animDesc < 0) {
+                    tf2::native::AnimationInputStatus tauntStatus = tf2::native::AnimationInputStatus::Ok;
+                    std::string tauntReason;
+                    if (const auto* ext = animationBindings.resolveExtendedTaunt(
+                        instance.modelPath, rawSeq, tauntStatus, tauntReason)) {
+                      binding = ext;
+                    }
+                  }
+                  if (static_cast<std::size_t>(rawSeq) < binding->anims.sequences.size()
+                      && binding->anims.sequences[static_cast<std::size_t>(rawSeq)].animDesc >= 0) {
+                    chosen = rawSeq;
+                    chosenLabel = binding->anims.sequences[static_cast<std::size_t>(rawSeq)].label;
+                    chosenCycleRate = clipCycleRate(chosen);
+                    const auto* cycProp = tf2::native::findPropertyCandidate(tState, "m_flCycle");
+                    if (cycProp && cycProp->type == tf2::native::SendPropType::Float && std::isfinite(cycProp->x)) {
+                      chosenCycle = std::clamp(cycProp->x, 0.0f, 1.0f);
+                    }
+                    scopedAim = -1;
+                    driveLayerApplied = true;
+                    driveLayerTag = allowMoveTaunt ? "taunt-move" : "taunt";
+                  }
+                }
+                if (const auto* yawProp = tf2::native::findPropertyCandidate(tState, "m_flTauntYaw");
+                    yawProp && yawProp->type == tf2::native::SendPropType::Float && std::isfinite(yawProp->x)) {
+                  request.pose.aimYaw = yawProp->x;
+                }
+              }
+              if (static_cast<std::int32_t>(instance.entityIndex) == g_spectateDirector.targetIndex()
+                  || (g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
+                      && static_cast<std::int32_t>(instance.entityIndex) == static_cast<std::int32_t>(g_scenePovEye.entityIndex))) {
+                g_observedPlayerTaunting = isTaunting || forceTauntCam;
+              }
               if (chosen >= 0) {
                 if (useSequenceTransitions && alive) sequenceTransition = &runtime.sequenceTransition;
                 runtime.sequence = chosen;
@@ -3824,7 +3992,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                           tf2::native::kAnimEventAttackPrimary, gestureContext,
                           gestureClipFor(tf2::native::GestureActivity::AttackPrimary, gestureContext.stance()));
                       }
-                      if (hasReloadStateNet) {
+                      if (hasReloadStateNet && !firedByClipDrop && !firedByMeleeNextAttack) {
                         if (reloadMode == 1 && runtime.reloadSyncMode != 1 && !inReloadAct) {
                           tf2::native::applyGestureEvent(runtime.gesture, resolvedSceneTick,
                             tf2::native::kAnimEventReload, gestureContext,
@@ -4030,14 +4198,16 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
               }
             };
             if (binding != nullptr) {
-              // PERF-2: throttle bone pose evaluation to every 2nd tick for distant non-observed 3P players (>1600 HU).
+              // PERF-2 + C3 + C6: reuse cached bone pose when unchanged, occluded by tactical map,
+              // outside the active frustum (single-viewport, outline off), or distant (>1600 HU).
               const auto perfRtIt = playerAnimationRuntimes.find(static_cast<std::int32_t>(instance.entityIndex));
               bool perfReuseSample = false;
               if (perfRtIt != playerAnimationRuntimes.end()
                   && !perfRtIt->second.cachedSample.skinMatrices.empty()
-                  && perfRtIt->second.cachedSampleBinding == binding
-                  && perfRtIt->second.cachedSampleSequence == request.sequence) {
-                if (canReuseSubTickScene
+                  && perfRtIt->second.cachedSampleBinding == binding) {
+                const bool sameSeq = perfRtIt->second.cachedSampleSequence == request.sequence;
+                const bool diagPinned = poseCheckTrace || captureAirAnimation || tickPhasePure;
+                if (sameSeq && canReuseSubTickScene
                     && (!sequenceTransition || sequenceTransition->outgoing.empty())
                     && perfRtIt->second.cachedSampleTick == resolvedSceneTick
                     && std::fabs(perfRtIt->second.cachedSampleCycle - request.cycle) < 1e-6f
@@ -4051,7 +4221,23 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                     && perfRtIt->second.cachedSampleBlendCount == request.blendLayerCount
                     && std::memcmp(&perfRtIt->second.cachedSamplePose, &request.pose, sizeof(request.pose)) == 0) {
                   perfReuseSample = true;
-                } else if (!poseCheckTrace && !captureAirAnimation && !tickPhasePure
+                } else if (!diagPinned && tf2::native::mapOverviewOpen() && renderedFrames > 0u) {
+                  // C3: Tactical map blurs the entire background 3D scene; keep logic/position live, skip 3P skinning.
+                  perfReuseSample = true;
+                } else if (!diagPinned && !g_overlayToggle.enabled() && !g_paneSplit && !g_popout.active
+                    && attachCamPoseValid
+                    && static_cast<std::int32_t>(instance.entityIndex) != attachActiveOwner) {
+                  // C6: Skip full bone evaluation for players strictly behind the active camera frustum.
+                  const float cdx = instance.transform.origin[0] - attachCamEye[0];
+                  const float cdy = instance.transform.origin[1] - attachCamEye[1];
+                  const float cdz = instance.transform.origin[2] - attachCamEye[2];
+                  const float cDistSq = cdx * cdx + cdy * cdy + cdz * cdz;
+                  const float cFwdDot = cdx * attachCamFwd[0] + cdy * attachCamFwd[1] + cdz * attachCamFwd[2];
+                  if (cFwdDot < -128.0f || (cDistSq > 256.0f * 256.0f && cFwdDot < 0.0f)) {
+                    perfReuseSample = true;
+                  }
+                }
+                if (!perfReuseSample && sameSeq && !diagPinned
                     && g_playback.speed >= 0.99
                     && ((static_cast<std::uint64_t>(resolvedSceneTick) + instance.entityIndex) & 1u) != 0u) {
                   const float pdx = instance.transform.origin[0] - worldVisCameraEye[0]; const float pdy = instance.transform.origin[1] - worldVisCameraEye[1]; const float pdz = instance.transform.origin[2] - worldVisCameraEye[2];
@@ -6061,10 +6247,32 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
             const auto* pct = tf2::native::findPropertyCandidate(state, "m_flPercentageConstructed");
             buildingInput.hasPercentageConstructed = pct != nullptr
               && pct->type == tf2::native::SendPropType::Float && std::isfinite(pct->x);
-            buildingInput.percentageConstructed = buildingInput.hasPercentageConstructed ? pct->x : 0.0f;
+            float rawPct = buildingInput.hasPercentageConstructed ? std::clamp(pct->x, 0.0f, 1.0f) : 0.0f;
             buildingInput.upgradeLevel = readMapInt(state, "m_iUpgradeLevel", 1);
             buildingInput.modelIndex = modelIndex;
             buildingInput.sequence = request.sequence;
+            if (buildingInput.isBuilding && buildingInput.hasPercentageConstructed) {
+              // EMA smooth (1 - exp(-24*dt)) prevents 15Hz packet stepping during unfold.
+              struct BuildingPctMemo { float pct = 0.0f; std::int32_t tick = -1; std::int64_t level = 0; std::int64_t model = 0; };
+              static thread_local std::unordered_map<std::int32_t, BuildingPctMemo> s_buildingEma;
+              if (s_buildingEma.size() > 512u) s_buildingEma.clear();
+              auto& memo = s_buildingEma[prop.entityIndex];
+              const std::int32_t dtTicks = (memo.tick >= 0) ? (spectateSceneTick - memo.tick) : -1;
+              if (memo.tick < 0 || dtTicks < 0 || dtTicks > 16
+                  || memo.level != buildingInput.upgradeLevel || memo.model != modelIndex) {
+                memo.pct = rawPct;
+              } else if (dtTicks > 0) {
+                const float dtSec = static_cast<float>(dtTicks) / 66.6666667f;
+                const float alpha = 1.0f - std::exp(-24.0f * dtSec);
+                memo.pct += (rawPct - memo.pct) * alpha;
+              }
+              memo.tick = spectateSceneTick;
+              memo.level = buildingInput.upgradeLevel;
+              memo.model = modelIndex;
+              buildingInput.percentageConstructed = memo.pct;
+            } else {
+              buildingInput.percentageConstructed = rawPct;
+            }
           }
           const bool constructionCycleApplied = building
             && tf2::native::applyBuildingConstructionCycle(buildingInput, request);
@@ -6178,10 +6386,56 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
           double buildingDemoSeconds = 0.0;
           if (building) {
             auto& tracker = buildingTransitions[prop.entityIndex];
+            const std::int64_t prevLevel = tracker.initialized ? tracker.lastUpgradeLevel : buildingInput.upgradeLevel;
+            const bool prevBuilding = tracker.initialized ? tracker.lastBuilding : buildingInput.isBuilding;
+            const bool levelUp = tracker.initialized && buildingInput.upgradeLevel > prevLevel && prevLevel >= 1;
+            const bool finishBuild = tracker.initialized && prevBuilding && !buildingInput.isBuilding;
+            const auto prevTransition = tracker.transition;
+            const bool sameModel = tracker.initialized && tracker.lastModelIndex == buildingInput.modelIndex;
             tf2::native::syncBuildingTransition(tracker, buildingInput);
             buildingTransitionPtr = &tracker.transition;
             buildingDemoSeconds = sceneTickKnown && g_playback.tickRate > 0.0
               ? static_cast<double>(sceneTick) / g_playback.tickRate : 0.0;
+            // Preserve the outgoing pose for a 0.15s Slerp blend on build->idle or
+            // same-model upgrade transitions; apply procedural scale bounce on upgrade.
+            if (sameModel && (levelUp || finishBuild) && prevTransition.binding == binding) {
+              tracker.transition.binding = binding;
+              tracker.transition.current = prevTransition.current;
+              tracker.transition.lastSeconds = prevTransition.lastSeconds;
+              tracker.transition.outgoing.clear();
+              tracker.transition.outgoing.push_back(
+                {prevTransition.current, prevTransition.lastSeconds, buildingDemoSeconds, 0.15f});
+            }
+            struct BuildingBounceMemo { double startSec = -1.0; std::int64_t level = 0; std::int32_t lastTick = -1; };
+            static thread_local std::unordered_map<std::int32_t, BuildingBounceMemo> s_buildingBounce;
+            if (s_buildingBounce.size() > 512u) s_buildingBounce.clear();
+            auto& bounce = s_buildingBounce[prop.entityIndex];
+            if (bounce.lastTick >= 0 && (sceneTick < bounce.lastTick || sceneTick - bounce.lastTick > 120)) {
+              bounce.startSec = -1.0;
+            }
+            if (levelUp) {
+              bounce.startSec = buildingDemoSeconds;
+              bounce.level = buildingInput.upgradeLevel;
+            }
+            bounce.lastTick = sceneTick;
+            if (bounce.startSec >= 0.0 && buildingDemoSeconds >= bounce.startSec) {
+              const double u = buildingDemoSeconds - bounce.startSec;
+              float scaleBounce = 1.0f;
+              if (u < 0.12) {
+                scaleBounce = 1.0f - 0.06f * static_cast<float>(u / 0.12);
+              } else if (u < 0.24) {
+                scaleBounce = 0.94f + 0.09f * static_cast<float>((u - 0.12) / 0.12);
+              } else if (u < 0.36) {
+                scaleBounce = 1.03f - 0.03f * static_cast<float>((u - 0.24) / 0.12);
+              } else {
+                bounce.startSec = -1.0;
+              }
+              if (std::fabs(scaleBounce - 1.0f) > 1.0e-4f) {
+                for (std::size_t mi = 0; mi < 12u; ++mi) {
+                  if (mi % 4u != 3u) prop.localPositionRows[mi] *= scaleBounce;
+                }
+              }
+            }
           }
           const auto pose = tf2::native::buildAnimationSkinMatrices(
             binding, request, buildingTransitionPtr, buildingDemoSeconds);

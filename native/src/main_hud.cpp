@@ -3166,43 +3166,217 @@ void hudSetBroadcastViewport(const RECT& viewport) { g_hudBroadcastViewport = vi
 void hudSetCrosshairViewport(const RECT& viewport) { g_hudCrosshairViewport = viewport; }
 static bool g_hudThirdPerson = false;
 void hudSetThirdPerson(bool thirdPerson) { g_hudThirdPerson = thirdPerson; }
+namespace {
+struct MedicHealTargetTracker {
+  std::int32_t lastMedicEntity = -1;
+  std::int32_t lastTargetEntity = -1;
+  std::string lastTargetName;
+  std::int32_t lastHealth = 0;
+  std::int32_t lastMaxHealth = 150;
+  std::int32_t lastTeam = 0;
+  ULONGLONG lastActiveMs = 0;
+  bool everActive = false;
+
+  void reset() noexcept {
+    lastMedicEntity = -1;
+    lastTargetEntity = -1;
+    lastTargetName.clear();
+    lastHealth = 0;
+    lastMaxHealth = 150;
+    lastTeam = 0;
+    lastActiveMs = 0;
+    everActive = false;
+  }
+};
+MedicHealTargetTracker g_medicHealTracker;
+
+std::int32_t tf2ClassBaseMaxHealth(std::int32_t cls) {
+  switch (cls) {
+    case 1: return 125;  // Scout
+    case 2: return 125;  // Sniper
+    case 3: return 200;  // Soldier
+    case 4: return 175;  // Demoman
+    case 5: return 150;  // Medic
+    case 6: return 300;  // Heavy
+    case 7: return 175;  // Pyro
+    case 8: return 125;  // Spy
+    case 9: return 125;  // Engineer
+    default: return 150;
+  }
+}
+
+tf2::native::MedicHealTargetHudState updateMedicHealTargetHud(
+    const PlaybackHudState& vitals,
+    const DemoNetworkSummary& summary,
+    const std::vector<tf2::native::EntityState>* states,
+    std::int32_t observedEntity,
+    std::int32_t playbackTick) {
+  tf2::native::MedicHealTargetHudState out{};
+  if (!vitals.uberKnown || observedEntity <= 0) {
+    g_medicHealTracker.reset();
+    return out;
+  }
+  if (g_medicHealTracker.lastMedicEntity != observedEntity) {
+    g_medicHealTracker.reset();
+    g_medicHealTracker.lastMedicEntity = observedEntity;
+  }
+  const ULONGLONG nowMs = GetTickCount64();
+  std::int32_t targetEntity = -1;
+  if (g_hudBroadcastFx != nullptr) {
+    for (const tf2::native::FxMedigun& gun : g_hudBroadcastFx->mediguns) {
+      if (gun.owner == observedEntity && gun.healing && gun.target > 0) {
+        targetEntity = gun.target;
+        break;
+      }
+    }
+  }
+  if (targetEntity > 0 && states != nullptr
+      && static_cast<std::size_t>(targetEntity) < states->size()) {
+    const auto& ts = (*states)[static_cast<std::size_t>(targetEntity)];
+    const auto readInt = [&](const char* prop, std::int32_t fallback) -> std::int32_t {
+      auto it = ts.properties.find(prop);
+      if (it != ts.properties.end() && it->second.type == tf2::native::SendPropType::Int) {
+        return static_cast<std::int32_t>(it->second.intValue);
+      }
+      const std::size_t len = std::strlen(prop);
+      for (const auto& [k, v] : ts.properties) {
+        if (k.size() > len && k[k.size() - len - 1] == '.'
+            && k.compare(k.size() - len, len, prop) == 0
+            && v.type == tf2::native::SendPropType::Int) {
+          return static_cast<std::int32_t>(v.intValue);
+        }
+      }
+      return fallback;
+    };
+    const std::int32_t lifeState = readInt("m_lifeState", 0);
+    const std::int32_t hp = readInt("m_iHealth", -1);
+    if (lifeState == 0 && hp > 0) {
+      const std::int32_t cls = readInt("m_iClass", 0);
+      const std::int32_t team = readInt("m_iTeamNum", 0);
+      const auto targetName = hudLiveResolveName(summary, targetEntity, playbackTick);
+      g_medicHealTracker.everActive = true;
+      g_medicHealTracker.lastActiveMs = nowMs;
+      g_medicHealTracker.lastTargetEntity = targetEntity;
+      g_medicHealTracker.lastTargetName = targetName.known ? targetName.display : std::string("?");
+      g_medicHealTracker.lastHealth = hp;
+      g_medicHealTracker.lastMaxHealth = tf2ClassBaseMaxHealth(cls);
+      g_medicHealTracker.lastTeam = team;
+      out.active = true;
+      out.targetEntity = targetEntity;
+      out.targetName = g_medicHealTracker.lastTargetName;
+      out.targetHealth = hp;
+      out.targetMaxHealth = g_medicHealTracker.lastMaxHealth;
+      out.targetTeam = team;
+      out.fadeAlpha = 1.0f;
+      return out;
+    }
+  }
+  // 0.25s disconnect fade-out buffer.
+  if (g_medicHealTracker.everActive && nowMs >= g_medicHealTracker.lastActiveMs) {
+    const ULONGLONG elapsed = nowMs - g_medicHealTracker.lastActiveMs;
+    if (elapsed < 250ull) {
+      out.active = true;
+      out.targetEntity = g_medicHealTracker.lastTargetEntity;
+      out.targetName = g_medicHealTracker.lastTargetName;
+      out.targetHealth = g_medicHealTracker.lastHealth;
+      out.targetMaxHealth = g_medicHealTracker.lastMaxHealth;
+      out.targetTeam = g_medicHealTracker.lastTeam;
+      out.fadeAlpha = 1.0f - static_cast<float>(elapsed) / 250.0f;
+      return out;
+    }
+  }
+  return out;
+}
+}  // namespace
+
 void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
-    const DemoNetworkSummary& summary, std::int32_t observedEntity, std::int32_t playbackTick) {
+    const DemoNetworkSummary& summary, std::int32_t observedEntity, std::int32_t playbackTick,
+    const std::vector<tf2::native::EntityState>* states) {
   g_workspaceObservedEntity = observedEntity;
   if (!g_renderer) return;
   const bool overviewOpen = tf2::native::mapOverviewOpen();
-  auto primitives = overviewOpen ? g_workspaceMapPrimitives
+  // C7: Reuse scratch primitive/shape buffers and cache killfeed rows when tick,
+  // observer, timeline signature, and viewport layout are unchanged.
+  static thread_local std::vector<tf2::native::Renderer::HudPrimitive> s_hudPrimitivesScratch;
+  static thread_local std::vector<tf2::native::UiShellOverlayShape> s_kfShapesScratch;
+  static thread_local std::vector<tf2::native::UiShellOverlayShape> s_vitalsShapesScratch;
+  const auto& basePrimitives = overviewOpen ? g_workspaceMapPrimitives
     : g_hudBroadcast ? g_workspaceBroadcastPrimitives
-    : std::vector<tf2::native::Renderer::HudPrimitive>{};
+    : s_hudPrimitivesScratch;
+  auto& primitives = s_hudPrimitivesScratch;
+  if (&basePrimitives != &primitives) {
+    primitives = basePrimitives;
+  } else {
+    primitives.clear();
+  }
   if (!overviewOpen) {
     const auto& timeline = tf2::native::main_internal::uiShellMatchTimeline();
     ensureKillfeedIconsLoaded(timeline, g_renderer);
-    const auto feed = tf2::native::buildUiShellKillfeedRows(
-      timeline, playbackTick, 66.6667, observedEntity, -1,
-      g_killfeedAssetsOk ? &g_modTextureIndex : nullptr);
-    const float vpH = static_cast<float>(g_hudBroadcastViewport.bottom - g_hudBroadcastViewport.top);
-    const float kfScale = vpH > 100.0f ? std::clamp(vpH / 1080.0f, 0.72f, 1.0f) : 1.0f;
-    tf2::native::UiShellKillfeedLayout kfLayout;
-    kfLayout.anchorRight = static_cast<float>(g_hudBroadcastViewport.right) - 12.0f;
-    kfLayout.startY = static_cast<float>(g_hudBroadcastViewport.top) + 12.0f;
-    kfLayout.minLeft = static_cast<float>(g_hudBroadcastViewport.left) + 12.0f;
-    kfLayout.avoidLeft = g_hudBroadcast ? g_workspaceBroadcastAvoidLeft : 0.0f;
-    kfLayout.scale = kfScale;
-    std::vector<tf2::native::UiShellOverlayShape> kfShapes;
-    g_killfeedHitRects.clear();
-    tf2::native::appendUiShellKillfeedShapes(kfShapes, feed, kfLayout,
-      g_killIconAtlas.empty() ? nullptr : &g_killIconAtlas, &g_killfeedHitRects);
-    appendUiShellShapes(kfShapes, primitives);
+    static const tf2::native::MatchTimelineReport* s_kfTimelinePtr = nullptr;
+    static std::size_t s_kfKillCount = 0;
+    static std::int32_t s_kfFirstTick = 0;
+    static std::int32_t s_kfLastTick = 0;
+    static std::int32_t s_kfPlaybackTick = -2;
+    static std::int32_t s_kfObserved = -2;
+    static bool s_kfAssetsOk = false;
+    static bool s_kfBroadcast = false;
+    static float s_kfAvoidLeft = -1.0f;
+    static RECT s_kfViewport{};
+    static std::vector<tf2::native::UiShellKillfeedEntry> s_kfFeedCache;
+    const bool kfKeyMatches = s_kfTimelinePtr == &timeline
+      && s_kfKillCount == timeline.killCount
+      && s_kfFirstTick == timeline.firstServerTick
+      && s_kfLastTick == timeline.lastServerTick
+      && s_kfPlaybackTick == playbackTick
+      && s_kfObserved == observedEntity
+      && s_kfAssetsOk == g_killfeedAssetsOk
+      && s_kfBroadcast == g_hudBroadcast
+      && s_kfAvoidLeft == (g_hudBroadcast ? g_workspaceBroadcastAvoidLeft : 0.0f)
+      && s_kfViewport.left == g_hudBroadcastViewport.left
+      && s_kfViewport.top == g_hudBroadcastViewport.top
+      && s_kfViewport.right == g_hudBroadcastViewport.right
+      && s_kfViewport.bottom == g_hudBroadcastViewport.bottom;
+    if (!kfKeyMatches) {
+      s_kfFeedCache = tf2::native::buildUiShellKillfeedRows(
+        timeline, playbackTick, 66.6667, observedEntity, -1,
+        g_killfeedAssetsOk ? &g_modTextureIndex : nullptr);
+      const float vpH = static_cast<float>(g_hudBroadcastViewport.bottom - g_hudBroadcastViewport.top);
+      const float kfScale = vpH > 100.0f ? std::clamp(vpH / 1080.0f, 0.72f, 1.0f) : 1.0f;
+      tf2::native::UiShellKillfeedLayout kfLayout;
+      kfLayout.anchorRight = static_cast<float>(g_hudBroadcastViewport.right) - 12.0f;
+      kfLayout.startY = static_cast<float>(g_hudBroadcastViewport.top) + 12.0f;
+      kfLayout.minLeft = static_cast<float>(g_hudBroadcastViewport.left) + 12.0f;
+      kfLayout.avoidLeft = g_hudBroadcast ? g_workspaceBroadcastAvoidLeft : 0.0f;
+      kfLayout.scale = kfScale;
+      s_kfShapesScratch.clear();
+      g_killfeedHitRects.clear();
+      tf2::native::appendUiShellKillfeedShapes(s_kfShapesScratch, s_kfFeedCache, kfLayout,
+        g_killIconAtlas.empty() ? nullptr : &g_killIconAtlas, &g_killfeedHitRects);
+      s_kfTimelinePtr = &timeline;
+      s_kfKillCount = timeline.killCount;
+      s_kfFirstTick = timeline.firstServerTick;
+      s_kfLastTick = timeline.lastServerTick;
+      s_kfPlaybackTick = playbackTick;
+      s_kfObserved = observedEntity;
+      s_kfAssetsOk = g_killfeedAssetsOk;
+      s_kfBroadcast = g_hudBroadcast;
+      s_kfAvoidLeft = g_hudBroadcast ? g_workspaceBroadcastAvoidLeft : 0.0f;
+      s_kfViewport = g_hudBroadcastViewport;
+    }
+    appendUiShellShapes(s_kfShapesScratch, primitives);
     hudAppendCrosshair(window, primitives);
   }
   if (vitals && !overviewOpen) {
     const auto name = hudLiveResolveName(summary, observedEntity, playbackTick);
-    std::vector<tf2::native::UiShellOverlayShape> shapes;
+    const auto healTarget = updateMedicHealTargetHud(*vitals, summary, states,
+      observedEntity, playbackTick);
+    s_vitalsShapesScratch.clear();
     const RECT& viewport = g_hudCrosshairViewport.right > g_hudCrosshairViewport.left
       ? g_hudCrosshairViewport : g_hudBroadcastViewport;
-    tf2::native::appendUiShellPlayerVitals(shapes, viewport, *vitals,
-      name.known ? name.display : std::string{}, true, g_hudThirdPerson);
-    appendUiShellShapes(shapes, primitives);
+    tf2::native::appendUiShellPlayerVitals(s_vitalsShapesScratch, viewport, *vitals,
+      name.known ? name.display : std::string{}, true, g_hudThirdPerson,
+      healTarget.active ? &healTarget : nullptr);
+    appendUiShellShapes(s_vitalsShapesScratch, primitives);
   }
   if (!primitives.empty()) g_renderer->setHudPrimitives(primitives);
   g_renderer->setHudEnabled(!primitives.empty());
@@ -3431,28 +3605,57 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     minimap = hudMinimapCompose(window);
   }
   tf2::native::OverviewDraw overview;
-  g_workspaceMapPrimitives.clear();
   if (overviewOpen) {
     const std::int32_t overviewServerTick =
       playback.tick + tf2::native::main_internal::uiShellMatchTimeline().serverToEntryOffset;
-    tf2::native::OverviewInput overviewInput = tf2::native::mapOverviewBuildInput(
-      states, summary, mapName, 0, 0, overviewServerTick, playback.tickRate,
-      hudRecordingClassification());
-    // The readout block, so the panel can drop itself rather than overlap it.
-    overviewInput.sceneViewport = g_hudBroadcastViewport;
-    if (shellFs) GetClientRect(window, &overviewInput.sceneViewport);
-    overviewInput.readoutX = layout.regionX;
-    overviewInput.readoutY = static_cast<int>(kHudLiveY);
-    overviewInput.readoutW = layout.regionW;
-    overviewInput.readoutH = static_cast<int>(kHudLiveLineHeight * 2.0f + kHudLiveCell);
-    // g_renderer is the device the basemap texture uploads into; the compose
-    // call is the only place that knows both the panel and the GPU.
-    if (overviewInput.sceneViewport.right > overviewInput.sceneViewport.left) {
-      overviewInput.readoutW = 0;
-      overviewInput.readoutH = 0;
+    RECT curClient{};
+    if (window != nullptr) GetClientRect(window, &curClient);
+    const RECT vp = (shellFs && window != nullptr) ? curClient : g_hudBroadcastViewport;
+    struct OverviewCacheKey {
+      std::int32_t serverTick = -1;
+      std::string mapName;
+      int cw = 0, ch = 0;
+      LONG vl = 0, vt = 0, vr = 0, vb = 0;
+      std::uint64_t rev = 0;
+      bool operator==(const OverviewCacheKey& o) const {
+        return serverTick == o.serverTick && mapName == o.mapName
+          && cw == o.cw && ch == o.ch
+          && vl == o.vl && vt == o.vt && vr == o.vr && vb == o.vb
+          && rev == o.rev;
+      }
+    };
+    static OverviewCacheKey s_ovKey{};
+    static tf2::native::OverviewDraw s_ovDraw{};
+    const OverviewCacheKey curKey{
+      overviewServerTick, mapName,
+      static_cast<int>(curClient.right), static_cast<int>(curClient.bottom),
+      vp.left, vp.top, vp.right, vp.bottom,
+      tf2::native::mapOverviewRevision()
+    };
+    if (curKey == s_ovKey && s_ovDraw.open) {
+      overview = s_ovDraw;
+      g_workspaceMapPrimitives = s_ovDraw.primitives;
+    } else {
+      tf2::native::OverviewInput overviewInput = tf2::native::mapOverviewBuildInput(
+        states, summary, mapName, 0, 0, overviewServerTick, playback.tickRate,
+        hudRecordingClassification());
+      // The readout block, so the panel can drop itself rather than overlap it.
+      overviewInput.sceneViewport = vp;
+      overviewInput.readoutX = layout.regionX;
+      overviewInput.readoutY = static_cast<int>(kHudLiveY);
+      overviewInput.readoutW = layout.regionW;
+      overviewInput.readoutH = static_cast<int>(kHudLiveLineHeight * 2.0f + kHudLiveCell);
+      if (overviewInput.sceneViewport.right > overviewInput.sceneViewport.left) {
+        overviewInput.readoutW = 0;
+        overviewInput.readoutH = 0;
+      }
+      overview = tf2::native::mapOverviewCompose(window, overviewInput, g_renderer);
+      s_ovKey = curKey;
+      s_ovDraw = overview;
+      g_workspaceMapPrimitives = overview.primitives;
     }
-    overview = tf2::native::mapOverviewCompose(window, overviewInput, g_renderer);
-    g_workspaceMapPrimitives = overview.primitives;
+  } else {
+    g_workspaceMapPrimitives.clear();
   }
   // I6 step 2: the match timeline strip, along the bottom of the client. Composed
   // from THIS frame's playback tick, so the playhead is where the player is, and it
@@ -3863,10 +4066,15 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       ? g_hudCrosshairViewport : fullscreenViewport;
     const std::string observedName = name.known && !nameFallback ? name.display : std::string{};
     if (!overviewOpen) {
+      const auto healTarget = updateMedicHealTargetHud(target, summary, &states,
+        summary.lastViewEntity > 0 ? summary.lastViewEntity : g_workspaceObservedEntity, playback.tick);
       tf2::native::appendUiShellPlayerVitals(fsOverlay.shapes, viewport, target, observedName,
-        true, g_hudThirdPerson);
+        true, g_hudThirdPerson, healTarget.active ? &healTarget : nullptr);
       key += "\nfullscreen-vitals:" + hudVitalsLine(target, '-') + '\n'
         + (target.uberKnown ? std::to_string(static_cast<int>(std::lround(target.uberCharge * 100.0f))) : "-")
+        + (healTarget.active ? (":ht" + std::to_string(healTarget.targetEntity) + ":"
+            + std::to_string(healTarget.targetHealth) + ":"
+            + std::to_string(static_cast<int>(healTarget.fadeAlpha * 100.0f))) : "")
         + (g_hudThirdPerson ? ":3p" : ":1p") + '\n'
         + observedName + '\n' + playerDetails;
     }

@@ -171,7 +171,7 @@ private:
 bool namesIndicateSourceTv(const DemoHeader& header);
 bool readExact(std::ifstream& file, void* destination, std::size_t size);
 bool readEntryPayload(std::ifstream& file, const DemoIndexEntry& entry, std::vector<std::uint8_t>& payload, std::size_t maxBytes);
-const EntityPropertyValue* findPropertySuffix(const std::unordered_map<std::string, EntityPropertyValue>& properties, const char* suffix);
+const EntityPropertyValue* findPropertySuffix(const EntityPropertyMap& properties, const char* suffix);
 bool readVoiceInit(MessageBits& bits, DemoNetworkSummary& summary);
 bool readVoiceData(MessageBits& bits, DemoNetworkSummary& summary);
 bool readDataTableBody(MessageBits& bits, DemoNetworkSummary& summary);

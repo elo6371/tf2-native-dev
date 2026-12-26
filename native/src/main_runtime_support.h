@@ -644,6 +644,22 @@ std::uint32_t g_followQueueOverflows = 0;
 // body being drawn, which is the per-entity form of the same bit
 // ([S] tf_playeranimstate.cpp:920) and is right for a body the single camera
 // sample is not about.
+tf2::native::SniperScopeSettings g_sniperScopeSettings;
+tf2::native::SniperScopeTracker g_sniperScopeTracker;
+bool g_enableExtendedTaunts = true;
+bool g_tauntAutoThirdPerson = true;
+bool g_observedPlayerTaunting = false;
+double g_tauntCamBlend = 0.0;
+std::int32_t g_tauntCamLastTick = -1;
+bool g_povSkipRespawn = false;
+bool g_povSkipRespawnActive = false;
+double g_povSavedPreSkipSpeed = 1.0;
+bool g_povOnlyRecorderTimeline = false;
+bool g_povOnlyRecorderInitialized = false;
+std::int32_t g_povRecorderDeadNow = 0;
+std::int32_t g_povNextSpawnTick = -1;
+ULONGLONG g_lastInputActivityMs = 0;
+
 bool spectateZoomedBody(std::int32_t& body, const tf2::native::DemoNetworkSummary& summary,
                         std::int32_t sceneTick) {
   body = -1;
@@ -666,6 +682,29 @@ bool spectateZoomedBody(std::int32_t& body, const tf2::native::DemoNetworkSummar
   // same answer the HUD has drawn from since the flag was added.
   body = target;
   return (after - 1)->zoomed;
+}
+
+double spectateZoomStartSec(std::int32_t body, const tf2::native::DemoNetworkSummary& summary,
+                            std::int32_t sceneTick, double tickRate) {
+  const double rate = (std::isfinite(tickRate) && tickRate > 1.0) ? tickRate : 66.6666667;
+  const double fallback = static_cast<double>((std::max)(0, sceneTick)) / rate;
+  if (body <= 0) return fallback;
+  const auto found = summary.playerVisibility.find(static_cast<std::uint16_t>(body));
+  if (found == summary.playerVisibility.end()) return fallback;
+  const auto& rows = found->second;
+  const auto after = std::upper_bound(rows.begin(), rows.end(), sceneTick,
+    [](std::int32_t tick, const tf2::native::PlayerVisibilitySample& row) { return tick < row.tick; });
+  if (after == rows.begin()) return fallback;
+  auto it = after - 1;
+  if (!it->zoomed) return fallback;
+  std::int32_t startTick = it->tick;
+  while (it != rows.begin()) {
+    auto prev = it - 1;
+    if (!prev->zoomed) break;
+    startTick = prev->tick;
+    it = prev;
+  }
+  return static_cast<double>((std::max)(0, startTick)) / rate;
 }
 
 // Declared here because followQueuePush counts an overflow on it; the single

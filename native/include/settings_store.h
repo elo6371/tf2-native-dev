@@ -30,10 +30,20 @@ struct PersistentSettings {
   RenderSettings render;
   FeatureSettings features;
   DetectionSettings detection;
+  SniperScopeSettings sniperScope;
   bool rapidFireEnabledGiven = false;
   bool sharpTurnDegGiven = false;
   bool qualificationWindowGiven = false;
   bool qualificationMinHitsGiven = false;
+  bool sniperScopeSmoothGiven = false;
+  bool sniperScopeAmberGiven = false;
+  bool sniperScopeStyleGiven = false;
+  bool enableExtendedTaunts = true;
+  bool tauntAutoThirdPerson = true;
+  bool enableExtendedTauntsGiven = false;
+  bool tauntAutoThirdPersonGiven = false;
+  int tacticalBrushColor = 0;  // 0=orange, 1=red, 2=blue, 3=green
+  int tacticalBrushSize = 1;   // 0=fine(S), 1=medium(M), 2=thick(L)
   // Owner 2026-11-26 20:15 (lead): whether this run ASKED for the two texture keys
   // -- the command line passed the switch, or the file being loaded already carried
   // the key. Only an asked-for key is written back. Deriving "asked" from the value
@@ -136,6 +146,7 @@ UiLanguage loadUiLanguage();
 bool saveUiLanguage(UiLanguage language);
 UiTheme loadUiTheme();
 bool saveUiTheme(UiTheme theme);
+bool saveTacticalBrushSettings(int colorIndex, int sizeIndex);
 // Read settings from, and write them to, this path for the whole process. For
 // callers that must not touch the user's real settings file: an acceptance run
 // pins its own FOV contract, and a gate whose expected value came out of

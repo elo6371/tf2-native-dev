@@ -85,7 +85,7 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2/x64/WebView2Loader.
 endif()
 
 if (MSVC)
-  target_compile_options(tf2_demo_native PRIVATE /W4 /permissive- /utf-8)
+  target_compile_options(tf2_demo_native PRIVATE /W4 /permissive- /utf-8 /bigobj)
   target_compile_options(entity_protocol_probe PRIVATE /W4 /permissive- /EHsc /utf-8)
   target_compile_options(entity_message_fixture_probe PRIVATE /W4 /permissive- /EHsc /utf-8)
   # T51: the probe is held to the product's warning bar, because a probe is read as

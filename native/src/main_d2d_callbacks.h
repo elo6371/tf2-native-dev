@@ -475,14 +475,27 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
   // transport but left the launch world behind, so the tick advanced while the
   // scene (and the viewmodel) did not change. Relaunching into the verified
   // --demo path is the smallest correct step until an in-place map swap exists.
-  wchar_t modulePath[MAX_PATH]{};
-  const DWORD moduleLength = GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
-  if (moduleLength == 0 || moduleLength >= MAX_PATH) {
-    traceFmt("analysis: d2d open relaunch failed reason=exe-path");
-    return false;
+  std::wstring modulePath(MAX_PATH, L'\0');
+  DWORD moduleLength = 0;
+  for (;;) {
+    moduleLength = GetModuleFileNameW(nullptr, modulePath.data(),
+      static_cast<DWORD>(modulePath.size()));
+    if (moduleLength == 0) {
+      traceFmt("analysis: d2d open relaunch failed reason=exe-path");
+      return false;
+    }
+    if (moduleLength < modulePath.size()) {
+      modulePath.resize(moduleLength);
+      break;
+    }
+    if (modulePath.size() >= 32768u) {
+      traceFmt("analysis: d2d open relaunch failed reason=exe-path-too-long");
+      return false;
+    }
+    modulePath.resize(modulePath.size() * 2u);
   }
   std::wstring commandLine;
-  commandLine.reserve(MAX_PATH + path.wstring().size() + 64);
+  commandLine.reserve(modulePath.size() + path.wstring().size() + 64);
   commandLine += quoteWinArg(modulePath);
   commandLine += L" --launcher-import --demo ";
   commandLine += quoteWinArg(path.wstring());
@@ -503,7 +516,7 @@ bool d2dOpenDemoPath(std::filesystem::path path) {
   STARTUPINFOW startupInfo{};
   startupInfo.cb = sizeof(startupInfo);
   PROCESS_INFORMATION processInfo{};
-  const BOOL created = CreateProcessW(modulePath, commandLine.data(), nullptr, nullptr,
+  const BOOL created = CreateProcessW(modulePath.c_str(), commandLine.data(), nullptr, nullptr,
     FALSE, 0, nullptr, nullptr, &startupInfo, &processInfo);
   if (!created) {
     traceFmt("analysis: d2d open relaunch failed reason=create-process error=%lu",
@@ -809,9 +822,14 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
       : (g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
         ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateDirector.targetIndex()));
   if (input.cameraMode == tf2::native::CameraMode::FreeLook) input.followedEntity = -1;
-  input.followOnlyKills = g_renderer && g_renderer->settings().workspaceFollowOnlyKills;
   input.players = g_workspacePlayerRows;
   input.isPovDemo = g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov;
+  if (input.isPovDemo && !g_povOnlyRecorderInitialized) {
+    g_povOnlyRecorderInitialized = true;
+    g_povOnlyRecorderTimeline = true;
+  }
+  input.followOnlyKills = (g_renderer && g_renderer->settings().workspaceFollowOnlyKills)
+    || (input.isPovDemo && g_povOnlyRecorderTimeline);
   input.povRecorderEntity = g_recordingClassification.recorderEntityIndex;
   input.povRecorderName = g_recordingClassification.recorderName;
   input.entityHistoryGapCount = g_entityHistoryGapCount;

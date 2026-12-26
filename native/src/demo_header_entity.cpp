@@ -26,8 +26,11 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <thread>
 #include <Windows.h>
+#include <sddl.h>
+#pragma comment(lib, "advapi32.lib")
 #include <queue>
 #include <chrono>
 #include <string_view>
@@ -130,6 +133,24 @@ struct ArchiveArenaHolder {
     std::unique_lock<std::mutex> lock(writeMutex);
     cvIdle.wait(lock, [this]() { return queue.empty() && !busy; });
     return !writeFailed;
+  }
+
+  // Stop and join the writer thread after scan finishes so its stack-local
+  // scratchWriter (up to tens of MB) and 2048-slot blob cache are freed immediately
+  // while keeping the read-only file handle alive for MapViewOfFile during playback.
+  void finishWriting() {
+    flush();
+    {
+      std::lock_guard<std::mutex> lock(writeMutex);
+      stop = true;
+    }
+    cvWork.notify_one();
+    cvSpace.notify_all();
+    if (worker.joinable()) worker.join();
+    {
+      std::lock_guard<std::mutex> lock(writeMutex);
+      stop = false;
+    }
   }
 
   ~ArchiveArenaHolder() {
@@ -303,7 +324,8 @@ const DemoNetworkSummary::EntitySlotPropCache* readySlotCache(DemoNetworkSummary
         if ((prop.watchMask & (kPropWatchRenderTrack | kPropWatchPlayerVis | kPropWatchPlayerStance
             | kPropWatchViewModelSeq | kPropWatchWeaponWorldModel | kPropWatchTeamClass)) == 0u) continue;
         if (cache.props[idx] != nullptr || prop.fullName.empty()) continue;
-        const auto found = state.properties.find(prop.fullName);
+        const EntityPropKey propKey = !prop.fullNameKey.empty() ? prop.fullNameKey : EntityPropKey(prop.fullName);
+        const auto found = state.properties.find(propKey);
         if (found != state.properties.end()) {
           cache.props[idx] = const_cast<EntityPropertyValue*>(&found->second);
         }
@@ -537,7 +559,9 @@ bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, Enti
         *storedValue = std::move(value);
       }
     } else {
-      const auto& key = prop.fullName.empty() ? entityPropertyKey(prop, keyScratch) : prop.fullName;
+      const EntityPropKey key = !prop.fullNameKey.empty()
+        ? prop.fullNameKey
+        : EntityPropKey(prop.fullName.empty() ? entityPropertyKey(prop, keyScratch) : prop.fullName);
       if (watchWeaponFire) {
         if (const auto existing = state.properties.find(key); existing != state.properties.end()) {
           oldFireType = existing->second.type;
@@ -765,10 +789,14 @@ bool readArchiveState(ArchiveReader& reader, EntityState& state) {
       || properties > reader.remaining / (kArchivePropertyHeaderBytes + sizeof(std::uint32_t))) return false;
   state.properties.reserve(properties);
   for (std::uint32_t index = 0; index < properties; ++index) {
-    std::string key;
+    std::uint32_t keyLength = 0;
+    if (!reader.read(&keyLength, sizeof(keyLength)) || keyLength > reader.remaining) return false;
+    const EntityPropKey key(std::string_view(reinterpret_cast<const char*>(reader.next), keyLength));
+    reader.next += keyLength;
+    reader.remaining -= keyLength;
     EntityPropertyValue value;
-    if (!readArchiveString(reader, key) || !readArchiveProperty(reader, value)) return false;
-    if (!state.properties.emplace(std::move(key), std::move(value)).second) return false;
+    if (!readArchiveProperty(reader, value)) return false;
+    if (!state.properties.emplace(key, std::move(value)).second) return false;
   }
   return true;
 }
@@ -835,21 +863,79 @@ bool skipArchivedDelta(ArchiveReader& reader, std::uint8_t flags) {
   return true;
 }
 
-bool createTempArchiveFilePath(wchar_t (&outPath)[MAX_PATH]) {
-  outPath[0] = L'\0';
+constexpr std::size_t kMaxArchiveChunkBytes = 1024u * 1024u * 1024u;
+
+bool createPrivateDirectory(const wchar_t* dirPath) {
+  SECURITY_ATTRIBUTES sa{};
+  sa.nLength = sizeof(sa);
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  HANDLE token = nullptr;
+  std::wstring sddl;
+  if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+    DWORD needed = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
+    if (needed > 0) {
+      std::vector<std::uint8_t> buf(needed);
+      if (GetTokenInformation(token, TokenUser, buf.data(), needed, &needed)) {
+        const auto* user = reinterpret_cast<const TOKEN_USER*>(buf.data());
+        LPWSTR sidStr = nullptr;
+        if (ConvertSidToStringSidW(user->User.Sid, &sidStr) && sidStr) {
+          sddl = L"D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GA;;;";
+          sddl += sidStr;
+          sddl += L")";
+          LocalFree(sidStr);
+        }
+      }
+    }
+    CloseHandle(token);
+  }
+  if (!sddl.empty()
+      && ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr)) {
+    sa.lpSecurityDescriptor = sd;
+  }
+  const BOOL created = CreateDirectoryW(dirPath, sd ? &sa : nullptr);
+  const DWORD err = GetLastError();
+  if (sd) LocalFree(sd);
+  if (created) return true;
+  if (err != ERROR_ALREADY_EXISTS) return false;
+  const DWORD attrs = GetFileAttributesW(dirPath);
+  return attrs != INVALID_FILE_ATTRIBUTES
+    && (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0
+    && (attrs & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
+}
+
+HANDLE openAtomicTempArchive(const wchar_t* dirPath, wchar_t (&outPath)[MAX_PATH]) {
+  static std::atomic<std::uint64_t> s_seq{1u};
+  std::random_device rd;
+  const DWORD pid = GetCurrentProcessId();
+  for (int attempt = 0; attempt < 32; ++attempt) {
+    const std::uint64_t r0 = (static_cast<std::uint64_t>(rd()) << 32) | static_cast<std::uint64_t>(rd());
+    const std::uint64_t seq = s_seq.fetch_add(1u, std::memory_order_relaxed);
+    const int n = swprintf_s(outPath, L"%s\\tfc_%lu_%016llx_%llx.tmp",
+      dirPath, static_cast<unsigned long>(pid),
+      static_cast<unsigned long long>(r0 ^ GetTickCount64()),
+      static_cast<unsigned long long>(seq));
+    if (n <= 0) return INVALID_HANDLE_VALUE;
+    // CREATE_NEW | FILE_FLAG_OPEN_REPARSE_POINT prevents symlink/TOCTOU hijacking.
+    HANDLE h = CreateFileW(outPath, GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+      FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h != INVALID_HANDLE_VALUE) return h;
+    if (GetLastError() != ERROR_FILE_EXISTS) return INVALID_HANDLE_VALUE;
+  }
+  return INVALID_HANDLE_VALUE;
+}
+
+HANDLE createTempArchiveHandle(wchar_t (&outPath)[MAX_PATH]) {
   wchar_t defaultDir[MAX_PATH]{};
   const DWORD defaultLen = GetTempPathW(MAX_PATH, defaultDir);
-  ULARGE_INTEGER defaultFree{};
   const bool hasDefault = (defaultLen > 0 && defaultLen < MAX_PATH);
-  if (hasDefault) {
-    if (!GetDiskFreeSpaceExW(defaultDir, &defaultFree, nullptr, nullptr)) {
-      defaultFree.QuadPart = 0;
-    }
-  }
+  ULARGE_INTEGER defaultFree{};
+  if (hasDefault) GetDiskFreeSpaceExW(defaultDir, &defaultFree, nullptr, nullptr);
   constexpr ULONGLONG kPreferredFreeBytes = 8ull * 1024ull * 1024ull * 1024ull;
   constexpr ULONGLONG kMinFallbackFreeBytes = 2ull * 1024ull * 1024ull * 1024ull;
   if (hasDefault && defaultFree.QuadPart >= kPreferredFreeBytes) {
-    if (GetTempFileNameW(defaultDir, L"tfc", 0, outPath) != 0) return true;
+    HANDLE h = openAtomicTempArchive(defaultDir, outPath);
+    if (h != INVALID_HANDLE_VALUE) return h;
   }
   // Low-disk fallback: pick the fixed local drive with the most available space.
   const DWORD driveMask = GetLogicalDrives();
@@ -871,15 +957,16 @@ bool createTempArchiveFilePath(wchar_t (&outPath)[MAX_PATH]) {
     fallbackDir[0] = bestDrive;
     fallbackDir[1] = L':';
     fallbackDir[2] = L'\\';
-    wcscpy_s(fallbackDir + 3, MAX_PATH - 3, L"TF2DemoPlayer_tmp\\");
-    if (CreateDirectoryW(fallbackDir, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS) {
-      if (GetTempFileNameW(fallbackDir, L"tfc", 0, outPath) != 0) return true;
+    wcscpy_s(fallbackDir + 3, MAX_PATH - 3, L"TF2DemoPlayer_tmp");
+    if (createPrivateDirectory(fallbackDir)) {
+      HANDLE h = openAtomicTempArchive(fallbackDir, outPath);
+      if (h != INVALID_HANDLE_VALUE) return h;
     }
   }
   if (hasDefault) {
-    return GetTempFileNameW(defaultDir, L"tfc", 0, outPath) != 0;
+    return openAtomicTempArchive(defaultDir, outPath);
   }
-  return false;
+  return INVALID_HANDLE_VALUE;
 }
 
 std::shared_ptr<ArchiveArenaHolder> ensureArchiveArena(ArchivedEntityStateCache* cache) {
@@ -887,17 +974,13 @@ std::shared_ptr<ArchiveArenaHolder> ensureArchiveArena(ArchivedEntityStateCache*
   std::lock_guard<std::mutex> lock(cache->mutex);
   if (!cache->arena) {
     wchar_t path[MAX_PATH]{};
-    if (!createTempArchiveFilePath(path)) return {};
+    HANDLE h = createTempArchiveHandle(path);
+    if (h == INVALID_HANDLE_VALUE) return {};
     auto holder = std::make_shared<ArchiveArenaHolder>();
     SYSTEM_INFO sysInfo{};
     GetSystemInfo(&sysInfo);
     holder->allocGranularity = sysInfo.dwAllocationGranularity ? sysInfo.dwAllocationGranularity : 65536u;
-    holder->file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-        FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    if (holder->file == INVALID_HANDLE_VALUE) {
-      DeleteFileW(path);
-      return {};
-    }
+    holder->file = h;
     cache->arena = std::move(holder);
   }
   return cache->arena;
@@ -905,19 +988,16 @@ std::shared_ptr<ArchiveArenaHolder> ensureArchiveArena(ArchivedEntityStateCache*
 
 std::shared_ptr<const ArchivedEntityStates> writeArchiveFile(ArchiveWriter& writer,
     ArchivedEntityStateCache* cache = nullptr) {
+  if (writer.size > kMaxArchiveChunkBytes) return {};
   if (auto arena = ensureArchiveArena(cache)) {
     return arena->enqueueRaw(arena, std::move(writer.bytes), static_cast<DWORD>(writer.size));
   }
   wchar_t path[MAX_PATH]{};
-  if (!createTempArchiveFilePath(path)) return {};
+  HANDLE h = createTempArchiveHandle(path);
+  if (h == INVALID_HANDLE_VALUE) return {};
 
   auto archive = std::make_shared<ArchivedEntityStates>();
-  archive->file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-      FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-  if (archive->file == INVALID_HANDLE_VALUE) {
-    DeleteFileW(path);
-    return {};
-  }
+  archive->file = h;
   archive->size = static_cast<DWORD>(writer.size);
   DWORD written = 0;
   if (!WriteFile(archive->file, writer.bytes.get(), archive->size, &written, nullptr)
@@ -1189,31 +1269,37 @@ void ArchiveArenaHolder::startWorkerLocked() {
       queue.pop_front();
       busy = true;
       lock.unlock();
-      bool ok = true;
-      const std::uint8_t* ptr = nullptr;
-      DWORD writeSize = 0;
-      if (chunk.encode) {
-        scratchWriter.size = 0;
-        ok = chunk.encode(scratchWriter, slotBlobCache);
-        if (ok) {
-          writeSize = static_cast<DWORD>(scratchWriter.size);
-          ptr = scratchWriter.bytes.get();
-          chunk.target->size = writeSize;
-          chunk.target->offset = writeOffset;
+      bool ok = false;
+      try {
+        ok = true;
+        const std::uint8_t* ptr = nullptr;
+        DWORD writeSize = 0;
+        if (chunk.encode) {
+          scratchWriter.size = 0;
+          ok = chunk.encode(scratchWriter, slotBlobCache);
+          if (ok && scratchWriter.size > kMaxArchiveChunkBytes) ok = false;
+          if (ok) {
+            writeSize = static_cast<DWORD>(scratchWriter.size);
+            ptr = scratchWriter.bytes.get();
+            chunk.target->size = writeSize;
+            chunk.target->offset = writeOffset;
+            writeOffset += writeSize;
+          }
+        } else {
+          writeSize = chunk.size;
+          ptr = chunk.bytes.get();
+          if (chunk.target) {
+            chunk.target->size = writeSize;
+            chunk.target->offset = writeOffset;
+          }
           writeOffset += writeSize;
         }
-      } else {
-        writeSize = chunk.size;
-        ptr = chunk.bytes.get();
-        if (chunk.target) {
-          chunk.target->size = writeSize;
-          chunk.target->offset = writeOffset;
+        if (ok && writeSize > 0) {
+          DWORD written = 0;
+          ok = WriteFile(file, ptr, writeSize, &written, nullptr) && written == writeSize;
         }
-        writeOffset += writeSize;
-      }
-      if (ok && writeSize > 0) {
-        DWORD written = 0;
-        ok = WriteFile(file, ptr, writeSize, &written, nullptr) && written == writeSize;
+      } catch (...) {
+        ok = false;
       }
       lock.lock();
       if (!ok) {
@@ -1359,7 +1445,7 @@ void captureRenderTrackRows(DemoNetworkSummary& summary, std::int32_t tick,
         }
       } else {
         for (const auto& property : state.properties) {
-          const auto name = renderPropertyName(property.first);
+          const auto name = renderPropertyName(property.first.view());
           auto** field = name == "m_nModelIndex" ? &model
             : name == "m_nSequence" ? &sequence : name == "m_flCycle" ? &cycle
             : name == "m_flPlaybackRate" ? &rate : name == "m_fEffects" ? &effects : nullptr;
@@ -2440,7 +2526,9 @@ bool readPacketEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int
                 if (item.propIndex >= table->flattenedProps.size()) continue;
                 const auto& prop = table->flattenedProps[item.propIndex];
                 if ((prop.watchMask & neededMask) == 0u) continue;
-                const auto& key = prop.fullName.empty() ? entityPropertyKey(prop, cacheKeyScratch) : prop.fullName;
+                const EntityPropKey key = !prop.fullNameKey.empty()
+                  ? prop.fullNameKey
+                  : EntityPropKey(prop.fullName.empty() ? entityPropertyKey(prop, cacheKeyScratch) : prop.fullName);
                 const auto found = candidate.properties.find(key);
                 if (found != candidate.properties.end()) {
                   summary.tickAuditCapture->observeEntityProperty(summary, packetTick, lastEntity,
@@ -2799,7 +2887,9 @@ bool applyHistoryEvent(const DemoNetworkSummary& summary, const EntityHistoryEve
     for (const auto& change : event.changes) {
       if (!table || change.propIndex >= table->flattenedProps.size()) return false;
       const auto& prop = table->flattenedProps[change.propIndex];
-      const auto& key = prop.fullName.empty() ? entityPropertyKey(prop, keyScratch) : prop.fullName;
+      const EntityPropKey key = !prop.fullNameKey.empty()
+        ? prop.fullNameKey
+        : EntityPropKey(prop.fullName.empty() ? entityPropertyKey(prop, keyScratch) : prop.fullName);
       target.properties.insert_or_assign(key, change.value);
     }
   }
@@ -2863,13 +2953,48 @@ std::size_t spillLiveEntityCheckpoints(DemoNetworkSummary& summary) {
     }
   }
   if (summary.archivedEntityStateCache && summary.archivedEntityStateCache->arena) {
-    summary.archivedEntityStateCache->arena->flush();
+    summary.archivedEntityStateCache->arena->finishWriting();
   }
   std::vector<std::shared_ptr<const EntityState>>{}.swap(summary.entityCowStates);
   std::vector<std::uint8_t>{}.swap(summary.entityCowDirty);
   decltype(summary.lastArchivedSlotBlobs){}.swap(summary.lastArchivedSlotBlobs);
   decltype(summary.entitySlotPropCaches){}.swap(summary.entitySlotPropCaches);
+  // M5/C8: Scan-only pools/caches are never read after scan completes; release them immediately.
+  decltype(summary.entityPropChangePool){}.swap(summary.entityPropChangePool);
+  decltype(summary.decodedBaselineCache){}.swap(summary.decodedBaselineCache);
+  if (!summary.entityHistoryHasGap) {
+    std::vector<std::shared_ptr<const EntityState>>{}.swap(summary.entityBaselineSlots[0]);
+    std::vector<std::shared_ptr<const EntityState>>{}.swap(summary.entityBaselineSlots[1]);
+  }
   return spilled;
+}
+
+std::size_t spillLiveEntityHistoryTail(DemoNetworkSummary& summary) {
+  if (!summary.entityHistoryLimits.archiveOnDisk
+      || !summary.entityHistoryLimits.retainArchivedDeltas
+      || summary.entityHistoryHasGap
+      || summary.entityHistoryEvents.empty()
+      || summary.entityHistoryPackets.empty()
+      || summary.entityHistoryCheckpoints.empty()) {
+    return 0;
+  }
+  const std::size_t beforeCount = summary.archivedEntityHistory.size();
+  const std::size_t pendingEvents = summary.entityHistoryEvents.size();
+  const std::int32_t endTick = summary.entityHistoryLastTick >= 0
+    ? summary.entityHistoryLastTick
+    : summary.entityHistoryPackets.back().tick;
+  retainArchivedHistory(summary, endTick);
+  if (summary.archivedEntityHistory.size() <= beforeCount) {
+    return 0;
+  }
+  if (summary.archivedEntityStateCache && summary.archivedEntityStateCache->arena) {
+    summary.archivedEntityStateCache->arena->finishWriting();
+  }
+  decltype(summary.entityHistoryEvents){}.swap(summary.entityHistoryEvents);
+  decltype(summary.entityHistoryPackets){}.swap(summary.entityHistoryPackets);
+  decltype(summary.entityHistoryCheckpoints){}.swap(summary.entityHistoryCheckpoints);
+  decltype(summary.lastArchivedSlotBlobs){}.swap(summary.lastArchivedSlotBlobs);
+  return pendingEvents;
 }
 
 bool EntitySnapshotReplay::prefetchNextArchive(const DemoNetworkSummary& summary, std::int32_t tick) {
@@ -3007,7 +3132,9 @@ EntitySnapshotQueryStatus EntitySnapshotReplay::read(
           *ptr = change.value;
         } else {
           const auto& prop = table->flattenedProps[change.propIndex];
-          const auto& key = prop.fullName.empty() ? entityPropertyKey(prop, keyScratch) : prop.fullName;
+          const EntityPropKey key = !prop.fullNameKey.empty()
+            ? prop.fullNameKey
+            : EntityPropKey(prop.fullName.empty() ? entityPropertyKey(prop, keyScratch) : prop.fullName);
           auto [it, inserted] = target.properties.insert_or_assign(key, change.value);
           (void)inserted;
           cache.ptrs[change.propIndex] = &it->second;

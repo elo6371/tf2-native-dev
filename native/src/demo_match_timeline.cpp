@@ -904,10 +904,11 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
         ++medic->ubers;
         result.ubersRecorded = true;
         const auto mTeamIt = teams.find(medic->userId);
-        const std::int32_t mTeam = mTeamIt != teams.end() ? mTeamIt->second : 0;
+        const std::int32_t mTeam = (mTeamIt != teams.end() && (mTeamIt->second == 2 || mTeamIt->second == 3))
+            ? mTeamIt->second : (medic->team == 2 || medic->team == 3 ? medic->team : 0);
         if (mTeam == 2) ++curRedUbers;
         else if (mTeam == 3) ++curBluUbers;
-        result.uberEvents.push_back({serverTick, mTeam, medic->userId, false});
+        result.uberEvents.push_back({event.tick, mTeam, medic->userId, false});
         const auto bsIt = medicBuildStartTick.find(medic->userId);
         if (bsIt != medicBuildStartTick.end() && serverTick > bsIt->second) {
           const double buildSec = static_cast<double>(serverTick - bsIt->second) / tickRateEst;
@@ -925,7 +926,9 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
           ++medic->drops;
           result.ubersRecorded = true;
           const auto mTeamIt = teams.find(medic->userId);
-          result.uberEvents.push_back({serverTick, mTeamIt != teams.end() ? mTeamIt->second : 0, medic->userId, true});
+          const std::int32_t mTeam = (mTeamIt != teams.end() && (mTeamIt->second == 2 || mTeamIt->second == 3))
+              ? mTeamIt->second : (medic->team == 2 || medic->team == 3 ? medic->team : 0);
+          result.uberEvents.push_back({event.tick, mTeam, medic->userId, true});
         }
         const auto lifeHealTotal = eventFieldInt(event, "healing");
         if (lifeHealTotal > 0) {
@@ -959,8 +962,10 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
       entityByUser[static_cast<std::int32_t>(info.userId)] = static_cast<std::uint16_t>(info.entityIndex);
     }
   }
-  // Entity-snapshot fallback for SourceTV demos lacking player_hurt / player_healed / player_chargedeployed.
-  if (!result.damageRecorded || !result.healingRecorded || !result.ubersRecorded) {
+  // Entity-snapshot scan: fallback for damage/healing, and ALWAYS scan medigun m_bChargeRelease
+  // so every BLU/RED Uber pop (including Vaccinator / setup / POV demos) and drop is captured.
+  const bool hadEventUbers = result.ubersRecorded;
+  if (!result.damageRecorded || !result.healingRecorded || !result.ubersRecorded || !summary.entityHistoryEvents.empty()) {
     auto readIntProp = [](const EntityPropertyValue& v, std::int32_t& out) -> bool {
       if (v.type == SendPropType::Int) { out = static_cast<std::int32_t>(v.intValue); return true; }
       if (v.type == SendPropType::Float) { out = static_cast<std::int32_t>(v.x); return true; }
@@ -1041,13 +1046,26 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
     };
     const std::int32_t hpPropIdx = findPropIdx(playerClassId, "m_iHealth");
     const std::int32_t lsPropIdx = findPropIdx(playerClassId, "m_lifeState");
+    const std::int32_t teamPropIdx = findPropIdx(playerClassId, "m_iTeamNum");
     const std::int32_t mgOwnerEntIdx = findPropIdx(medigunClassId, "m_hOwnerEntity");
     const std::int32_t mgOwnerIdx = findPropIdx(medigunClassId, "m_hOwner");
     const std::int32_t mgChargeIdx = findPropIdx(medigunClassId, "m_flChargeLevel");
     const std::int32_t mgRelIdx = findPropIdx(medigunClassId, "m_bChargeRelease");
     const std::int32_t mgTargetIdx = findPropIdx(medigunClassId, "m_hHealingTarget");
+    auto hasUberEventNear = [&](std::int32_t tick, std::int32_t uid, std::int32_t team, bool dropped, std::int32_t window) -> bool {
+      for (const auto& ue : result.uberEvents) {
+        if (ue.dropped != dropped) continue;
+        if (std::abs(ue.tick - tick) > window) continue;
+        if (uid > 0 && ue.medicUserId > 0) {
+          if (ue.medicUserId == uid) return true;
+        } else if (team > 0 && ue.team == team) {
+          return true;
+        }
+      }
+      return false;
+    };
     if (!summary.entityHistoryEvents.empty() && (playerClassId >= 0 || medigunClassId >= 0)) {
-      struct PlSnap { std::int32_t hp = -1; std::int32_t ls = 2; std::int32_t tick = -1; };
+      struct PlSnap { std::int32_t hp = -1; std::int32_t ls = 2; std::int32_t team = 0; std::int32_t tick = -1; };
       struct MgSnap { std::uint16_t owner = 0; float charge = 0.0f; bool releasing = false; std::uint16_t target = 0; };
       std::array<PlSnap, 35> plSnaps{};
       std::unordered_map<std::uint16_t, MgSnap> mgSnaps;
@@ -1096,37 +1114,53 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
               }
             }
           }
-          if (needUbers && !prevRel && mg.releasing && (prevCharge >= 0.85f || mg.charge >= 0.85f)
-              && mg.owner > 0 && isRoundActiveTick(ev.tick)) {
+          if (!prevRel && mg.releasing && mg.owner > 0) {
+            (void)prevCharge;
+            std::int32_t medUid = 0;
+            DemoMatchPlayerStats* med = nullptr;
             auto uIt = userByEntity.find(mg.owner);
             if (uIt != userByEntity.end()) {
-              if (auto* med = player(uIt->second)) {
+              medUid = uIt->second;
+              med = player(medUid);
+            }
+            std::int32_t mTeam = (mg.owner < plSnaps.size() && (plSnaps[mg.owner].team == 2 || plSnaps[mg.owner].team == 3))
+                ? plSnaps[mg.owner].team : 0;
+            if (mTeam == 0 && medUid > 0) {
+              const auto mTeamIt = teams.find(medUid);
+              if (mTeamIt != teams.end() && (mTeamIt->second == 2 || mTeamIt->second == 3)) mTeam = mTeamIt->second;
+            }
+            if (mTeam == 0 && med && (med->team == 2 || med->team == 3)) mTeam = med->team;
+            if (!hasUberEventNear(ev.tick, medUid, mTeam, false, 80)) {
+              result.uberEvents.push_back({ev.tick, mTeam, medUid, false});
+              result.ubersRecorded = true;
+              if (med && (!hadEventUbers || needUbers)) {
                 ++med->ubers;
-                result.ubersRecorded = true;
-                const auto mTeamIt = teams.find(med->userId);
-                const std::int32_t mTeam = mTeamIt != teams.end() ? mTeamIt->second : 0;
-                result.uberEvents.push_back({ev.tick, mTeam, med->userId, false});
               }
             }
           }
         } else if (ev.classId == playerClassId && playerClassId >= 0 && ev.entityIndex > 0 && ev.entityIndex < plSnaps.size()) {
           std::int32_t hp = 0; bool hasHp = false;
           std::int32_t ls = 0; bool hasLs = false;
+          std::int32_t tm = 0; bool hasTm = false;
           if (ev.fullState) {
             if (const EntityState* st = ev.resolvedState()) {
               const auto& props = st->properties;
               auto itHp = props.find("m_iHealth"); if (itHp != props.end()) hasHp = readIntProp(itHp->second, hp);
               auto itLs = props.find("m_lifeState"); if (itLs != props.end()) hasLs = readIntProp(itLs->second, ls);
+              auto itTm = props.find("m_iTeamNum"); if (itTm != props.end()) hasTm = readIntProp(itTm->second, tm);
             }
           } else {
             for (const auto& ch : ev.changes) {
               const std::int32_t pidx = static_cast<std::int32_t>(ch.propIndex);
               if (hpPropIdx >= 0 && pidx == hpPropIdx) hasHp = readIntProp(ch.value, hp);
               else if (lsPropIdx >= 0 && pidx == lsPropIdx) hasLs = readIntProp(ch.value, ls);
+              else if (teamPropIdx >= 0 && pidx == teamPropIdx) hasTm = readIntProp(ch.value, tm);
             }
           }
-          if (!hasHp && !hasLs) continue;
+          if (!hasHp && !hasLs && !hasTm) continue;
           auto& tr = plSnaps[ev.entityIndex];
+          if (hasTm && (tm == 2 || tm == 3)) tr.team = tm;
+          if (!hasHp && !hasLs) continue;
           const std::int32_t prevHp = tr.hp;
           const std::int32_t prevLs = tr.ls;
           const std::int32_t prevTick = tr.tick;
@@ -1135,18 +1169,28 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
           if (hasHp) tr.hp = hp;
           tr.tick = ev.tick;
           const bool activeTick = isRoundActiveTick(ev.tick);
-          if (needUbers && activeTick && prevLs == 0 && hasLs && ls != 0) {
+          if (prevLs == 0 && hasLs && ls != 0) {
             for (const auto& [mgEnt, mg] : mgSnaps) {
               (void)mgEnt;
               if (mg.owner == ev.entityIndex && mg.charge >= 0.99f && !mg.releasing) {
+                std::int32_t medUid = 0;
+                DemoMatchPlayerStats* med = nullptr;
                 auto uIt = userByEntity.find(ev.entityIndex);
                 if (uIt != userByEntity.end()) {
-                  if (auto* med = player(uIt->second)) {
+                  medUid = uIt->second;
+                  med = player(medUid);
+                }
+                std::int32_t mTeam = (tr.team == 2 || tr.team == 3) ? tr.team : 0;
+                if (mTeam == 0 && medUid > 0) {
+                  const auto mTeamIt = teams.find(medUid);
+                  if (mTeamIt != teams.end() && (mTeamIt->second == 2 || mTeamIt->second == 3)) mTeam = mTeamIt->second;
+                }
+                if (mTeam == 0 && med && (med->team == 2 || med->team == 3)) mTeam = med->team;
+                if (!hasUberEventNear(ev.tick, medUid, mTeam, true, 30)) {
+                  result.uberEvents.push_back({ev.tick, mTeam, medUid, true});
+                  result.ubersRecorded = true;
+                  if (med && (!hadEventUbers || needUbers)) {
                     ++med->drops;
-                    result.ubersRecorded = true;
-                    const auto mTeamIt = teams.find(med->userId);
-                    const std::int32_t mTeam = mTeamIt != teams.end() ? mTeamIt->second : 0;
-                    result.uberEvents.push_back({ev.tick, mTeam, med->userId, true});
                   }
                 }
                 break;
@@ -1188,6 +1232,19 @@ DemoMatchStats buildDemoMatchStats(const DemoNetworkSummary& summary) {
       }
     }
   }
+  // Backfill any missing team ids on uberEvents and keep chronological order.
+  for (auto& ue : result.uberEvents) {
+    if (ue.team != 2 && ue.team != 3 && ue.medicUserId > 0) {
+      const auto mTeamIt = teams.find(ue.medicUserId);
+      if (mTeamIt != teams.end() && (mTeamIt->second == 2 || mTeamIt->second == 3)) {
+        ue.team = mTeamIt->second;
+      } else if (auto* med = player(ue.medicUserId); med && (med->team == 2 || med->team == 3)) {
+        ue.team = med->team;
+      }
+    }
+  }
+  std::sort(result.uberEvents.begin(), result.uberEvents.end(),
+    [](const DemoMatchUberEvent& a, const DemoMatchUberEvent& b) { return a.tick < b.tick; });
   const std::uint16_t povEntity = !result.isStvDemo
     ? static_cast<std::uint16_t>(summary.lastViewEntity) : 0u;
   const auto classAtTick = [&](std::int32_t id, std::int32_t tick) -> std::int32_t {

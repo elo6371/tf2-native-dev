@@ -72,6 +72,7 @@
 #include "map_prepare.h"
 #include "camera_eye_resolve.h"
 #include "first_person_camera_smooth.h"
+#include "sniper_scope.h"
 #include "animation_blend.h"
 #include "animation_gesture.h"
 #include "player_action_resolve.h"

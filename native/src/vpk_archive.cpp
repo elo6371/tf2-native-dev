@@ -81,12 +81,20 @@ bool readFile(const std::filesystem::path& path, std::vector<std::uint8_t>& byte
 
 bool VpkArchive::open(const std::filesystem::path& directoryFile, std::string* error) {
   entries_.clear();
+  pathPool_.clear();
+  preloadPool_.clear();
   directoryFile_.clear();
   volumeFiles_.clear();
   {
     std::lock_guard<std::mutex> lock(volumeHandleMutex_);
     volumeHandles_.clear();
   }
+  const auto resetOnFailure = [&]() {
+    std::vector<Entry>{}.swap(entries_);
+    std::string{}.swap(pathPool_);
+    std::vector<std::uint8_t>{}.swap(preloadPool_);
+    return false;
+  };
   std::vector<std::uint8_t> bytes;
   if (!readFile(directoryFile, bytes)) {
     if (error) *error = "cannot read VPK directory file";
@@ -128,6 +136,8 @@ bool VpkArchive::open(const std::filesystem::path& directoryFile, std::string* e
   }
   const auto treeEnd = headerSize + static_cast<std::size_t>(treeSize);
   std::size_t cursor = headerSize;
+  pathPool_.reserve(static_cast<std::size_t>(treeSize));
+  entries_.reserve(static_cast<std::size_t>(treeSize) / 48u + 64u);
   const auto readString = [&](std::string& out) {
     const auto start = cursor;
     while (cursor < treeEnd && bytes[cursor] != 0) ++cursor;
@@ -150,50 +160,45 @@ bool VpkArchive::open(const std::filesystem::path& directoryFile, std::string* e
     std::string extension;
     if (!readString(extension)) {
       if (error) *error = "truncated VPK extension table";
-      entries_.clear();
-      return false;
+      return resetOnFailure();
     }
     if (extension.empty()) { sawExtensionTerminator = true; break; }
     while (cursor < treeEnd) {
       std::string path;
       if (!readString(path)) {
         if (error) *error = "truncated VPK path table";
-        entries_.clear();
-        return false;
+        return resetOnFailure();
       }
       if (path.empty()) break;
       while (cursor < treeEnd) {
         std::string filename;
         if (!readString(filename)) {
           if (error) *error = "truncated VPK filename table";
-          entries_.clear();
-          return false;
+          return resetOnFailure();
         }
         if (filename.empty()) break;
         if (cursor + 18 > treeEnd) {
           if (error) *error = "truncated VPK entry";
-          entries_.clear();
-          return false;
+          return resetOnFailure();
         }
         cursor += 4;
         std::uint16_t preloadLength = 0;
         std::uint16_t archiveIndex = 0;
         std::uint32_t offset = 0;
         std::uint32_t length = 0;
-        if (!readValue(bytes, cursor, preloadLength)) { if (error) *error = "truncated VPK preload length"; entries_.clear(); return false; } cursor += 2;
-        if (!readValue(bytes, cursor, archiveIndex)) { if (error) *error = "truncated VPK archive index"; entries_.clear(); return false; } cursor += 2;
-        if (!readValue(bytes, cursor, offset)) { if (error) *error = "truncated VPK entry offset"; entries_.clear(); return false; } cursor += 4;
-        if (!readValue(bytes, cursor, length)) { if (error) *error = "truncated VPK entry length"; entries_.clear(); return false; } cursor += 4;
+        if (!readValue(bytes, cursor, preloadLength)) { if (error) *error = "truncated VPK preload length"; return resetOnFailure(); } cursor += 2;
+        if (!readValue(bytes, cursor, archiveIndex)) { if (error) *error = "truncated VPK archive index"; return resetOnFailure(); } cursor += 2;
+        if (!readValue(bytes, cursor, offset)) { if (error) *error = "truncated VPK entry offset"; return resetOnFailure(); } cursor += 4;
+        if (!readValue(bytes, cursor, length)) { if (error) *error = "truncated VPK entry length"; return resetOnFailure(); } cursor += 4;
         std::uint16_t terminator = 0;
-        if (!readValue(bytes, cursor, terminator)) { if (error) *error = "truncated VPK entry terminator"; entries_.clear(); return false; }
-        if (terminator != 0xffff) { if (error) *error = "invalid VPK entry terminator"; entries_.clear(); return false; }
+        if (!readValue(bytes, cursor, terminator)) { if (error) *error = "truncated VPK entry terminator"; return resetOnFailure(); }
+        if (terminator != 0xffff) { if (error) *error = "invalid VPK entry terminator"; return resetOnFailure(); }
         cursor += 2;
-        if (cursor + preloadLength > treeEnd) { if (error) *error = "truncated VPK preload data"; entries_.clear(); return false; }
+        if (cursor + preloadLength > treeEnd) { if (error) *error = "truncated VPK preload data"; return resetOnFailure(); }
         Entry entry{};
         entry.length = length;
         entry.archiveIndex = archiveIndex;
-        entry.preload.assign(bytes.begin() + static_cast<std::ptrdiff_t>(cursor),
-          bytes.begin() + static_cast<std::ptrdiff_t>(cursor + preloadLength));
+        const std::size_t preloadCursor = cursor;
         cursor += preloadLength;
         if (archiveIndex == kDirectoryArchive) {
           // The old code stored `treeEnd + offset` in a uint32 and wrapped when
@@ -205,8 +210,7 @@ bool VpkArchive::open(const std::filesystem::path& directoryFile, std::string* e
           if (length != 0 && (absolute > bytes.size()
               || length > bytes.size() - static_cast<std::size_t>(absolute))) {
             if (error) *error = "VPK entry range outside directory archive";
-            entries_.clear();
-            return false;
+            return resetOnFailure();
           }
           entry.offset = absolute;
         } else {
@@ -220,22 +224,52 @@ bool VpkArchive::open(const std::filesystem::path& directoryFile, std::string* e
         }
         const auto key = normalize(path == " " ? "" : path + "/")
           + normalize(filename) + (extension == " " ? "" : "." + normalize(extension));
-        if (validPath(key)) entries_.emplace(key, std::move(entry));
+        if (validPath(key)
+            && pathPool_.size() <= (std::numeric_limits<std::uint32_t>::max)() - key.size()
+            && preloadPool_.size() <= (std::numeric_limits<std::uint32_t>::max)() - preloadLength) {
+          entry.pathOffset = static_cast<std::uint32_t>(pathPool_.size());
+          entry.pathLen = static_cast<std::uint32_t>(key.size());
+          pathPool_.append(key);
+          entry.preloadOffset = static_cast<std::uint32_t>(preloadPool_.size());
+          entry.preloadLen = preloadLength;
+          if (preloadLength > 0u) {
+            preloadPool_.insert(preloadPool_.end(),
+              bytes.begin() + static_cast<std::ptrdiff_t>(preloadCursor),
+              bytes.begin() + static_cast<std::ptrdiff_t>(preloadCursor + preloadLength));
+          }
+          entries_.push_back(entry);
+        }
       }
     }
   }
   if (!sawExtensionTerminator) {
     if (error) *error = "VPK directory tree has no terminal extension";
-    entries_.clear();
-    return false;
+    return resetOnFailure();
   }
+  // Sort once for O(log N) binary search and naturally ordered list(); stable_sort +
+  // unique keeps the first entry on duplicate paths (matching unordered_map::emplace).
+  std::stable_sort(entries_.begin(), entries_.end(),
+    [this](const Entry& a, const Entry& b) { return entryPath(a) < entryPath(b); });
+  entries_.erase(std::unique(entries_.begin(), entries_.end(),
+    [this](const Entry& a, const Entry& b) { return entryPath(a) == entryPath(b); }),
+    entries_.end());
+  entries_.shrink_to_fit();
+  pathPool_.shrink_to_fit();
+  preloadPool_.shrink_to_fit();
   directoryFile_ = directoryFile;
   volumeFiles_ = std::move(volumeFiles);
   return true;
 }
 
+const VpkArchive::Entry* VpkArchive::findEntry(std::string_view normalizedPath) const noexcept {
+  const auto it = std::lower_bound(entries_.begin(), entries_.end(), normalizedPath,
+    [this](const Entry& entry, std::string_view key) { return entryPath(entry) < key; });
+  if (it == entries_.end() || entryPath(*it) != normalizedPath) return nullptr;
+  return &(*it);
+}
+
 bool VpkArchive::contains(const std::string& path) const {
-  return entries_.find(normalize(path)) != entries_.end();
+  return findEntry(normalize(path)) != nullptr;
 }
 
 std::vector<std::string> VpkArchive::list(const std::string& prefix,
@@ -244,37 +278,46 @@ std::vector<std::string> VpkArchive::list(const std::string& prefix,
   std::string normalizedExtension = normalize(extension);
   if (!normalizedExtension.empty() && normalizedExtension.front() != '.') normalizedExtension.insert(normalizedExtension.begin(), '.');
   std::vector<std::string> result;
-  result.reserve(entries_.size());
-  for (const auto& [path, entry] : entries_) {
-    (void)entry;
+  auto it = normalizedPrefix.empty()
+    ? entries_.begin()
+    : std::lower_bound(entries_.begin(), entries_.end(), std::string_view(normalizedPrefix),
+        [this](const Entry& entry, std::string_view key) { return entryPath(entry) < key; });
+  if (normalizedPrefix.empty()) result.reserve(entries_.size());
+  for (; it != entries_.end(); ++it) {
+    const std::string_view path = entryPath(*it);
     if (!normalizedPrefix.empty()) {
       const bool exact = path == normalizedPrefix;
       const bool child = path.size() > normalizedPrefix.size()
         && path.compare(0, normalizedPrefix.size(), normalizedPrefix) == 0
         && path[normalizedPrefix.size()] == '/';
-      if (!exact && !child) continue;
+      if (!exact && !child) {
+        if (path.compare(0, std::min(path.size(), normalizedPrefix.size()), normalizedPrefix) > 0) break;
+        continue;
+      }
     }
     if (!normalizedExtension.empty()) {
       if (path.size() < normalizedExtension.size()
           || path.compare(path.size() - normalizedExtension.size(),
             normalizedExtension.size(), normalizedExtension) != 0) continue;
     }
-    result.push_back(path);
+    result.emplace_back(path);
   }
-  std::sort(result.begin(), result.end());
   return result;
 }
 
 VpkArchive::ReadResult VpkArchive::readEntry(const std::string& path) const {
   ReadResult result;
-  const auto found = entries_.find(normalize(path));
+  const Entry* found = findEntry(normalize(path));
   // A name that is not in the tree is not a refusal -- it is the normal answer
   // for a lookup that misses, and it must stay distinguishable from "the entry
   // is here but its bytes are not readable".
-  if (found == entries_.end()) return result;
+  if (!found) return result;
   result.found = true;
-  const Entry& entry = found->second;
-  result.bytes = entry.preload;
+  const Entry& entry = *found;
+  if (entry.preloadLen > 0u) {
+    result.bytes.assign(preloadPool_.begin() + static_cast<std::ptrdiff_t>(entry.preloadOffset),
+      preloadPool_.begin() + static_cast<std::ptrdiff_t>(entry.preloadOffset + entry.preloadLen));
+  }
   const bool inlineData = entry.archiveIndex == kDirectoryArchive;
   result.store = inlineData ? Store::DirectoryData : Store::NumberedVolume;
   if (entry.length == 0) {
@@ -342,8 +385,8 @@ VpkArchive::ReadResult VpkArchive::readEntry(const std::string& path) const {
     }
   }
   if (!readOk) {
-    auto preload = entry.preload;
-    result.bytes.swap(preload);
+    result.bytes.assign(preloadPool_.begin() + static_cast<std::ptrdiff_t>(entry.preloadOffset),
+      preloadPool_.begin() + static_cast<std::ptrdiff_t>(entry.preloadOffset + entry.preloadLen));
     result.error = "truncated VPK data entry";
   }
   return result;

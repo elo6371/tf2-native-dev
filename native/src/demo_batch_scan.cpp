@@ -386,6 +386,7 @@ void DemoLibrary::runScanWorker(std::filesystem::path folder, std::filesystem::p
   std::filesystem::recursive_directory_iterator it(
     folder, std::filesystem::directory_options::skip_permission_denied, ec);
   std::filesystem::recursive_directory_iterator end;
+  int consecutiveErrors = 0;
   while (!ec && it != end) {
     if (cancelRequested_.load(std::memory_order_relaxed)) break;
     const auto& de = *it;
@@ -397,8 +398,10 @@ void DemoLibrary::runScanWorker(std::filesystem::path folder, std::filesystem::p
     it.increment(ec);
     if (ec) {
       ec.clear();
+      if (++consecutiveErrors >= 32) break;
       continue;
     }
+    consecutiveErrors = 0;
   }
 
   std::vector<ScannedDemoEntry> results(files.size());
@@ -412,6 +415,7 @@ void DemoLibrary::runScanWorker(std::filesystem::path folder, std::filesystem::p
     : 1u;
 
   const auto scanRange = [&]() {
+    try {
     while (!cancelRequested_.load(std::memory_order_relaxed)) {
       const std::size_t i = nextIndex.fetch_add(1u, std::memory_order_relaxed);
       if (i >= files.size()) break;
@@ -456,15 +460,30 @@ void DemoLibrary::runScanWorker(std::filesystem::path folder, std::filesystem::p
           std::memory_order_relaxed);
       }
     }
+    } catch (...) {
+      // Keep worker teardown exception-safe so pool destruction never terminates the process.
+    }
   };
 
   if (workerCount == 1u) {
     scanRange();
   } else {
+    struct JoinGuard {
+      std::vector<std::thread>& threads;
+      ~JoinGuard() {
+        for (auto& t : threads) {
+          if (t.joinable()) t.join();
+        }
+      }
+    };
     std::vector<std::thread> pool;
     pool.reserve(workerCount);
-    for (std::size_t w = 0; w < workerCount; ++w) pool.emplace_back(scanRange);
-    for (auto& t : pool) t.join();
+    JoinGuard guard{pool};
+    try {
+      for (std::size_t w = 0; w < workerCount; ++w) pool.emplace_back(scanRange);
+    } catch (...) {
+      cancelRequested_.store(true, std::memory_order_relaxed);
+    }
   }
 
   std::sort(results.begin(), results.end(), [](const ScannedDemoEntry& a, const ScannedDemoEntry& b) {

@@ -15,6 +15,7 @@
 #include <wrl/client.h>
 
 #include "texture2d.h"
+#include "sniper_scope.h"
 #include "viewmodel_projection.h"
 #include "vmt_material.h"
 #include "bsp_map.h"
@@ -1628,9 +1629,13 @@ public:
   // GPU at all (missing mesh, refused budget), which is a different fact from a
   // matching hash and must not read as one.
   bool entityModelUploadedRowsHash(std::int32_t entityIndex, std::uint32_t& hash) const {
-    const auto found = entityModelUploadedRowsHash_.find(entityIndex);
-    if (found == entityModelUploadedRowsHash_.end()) return false;
-    hash = found->second;
+    if (entityIndex < 0) return false;
+    const auto slot = static_cast<std::size_t>(entityIndex);
+    if (slot >= entityModelUploadedRowsGen_.size()
+        || entityModelUploadedRowsGen_[slot] != entityModelUploadedRowsCurrentGen_) {
+      return false;
+    }
+    hash = entityModelUploadedRowsHash_[slot];
     return true;
   }
   // A1d: the same reading for the overlay silhouette of entityIndex, taken from
@@ -2352,7 +2357,19 @@ public:
   void setViewModelUnifiedProjection(bool on) { settings_.viewModelUnifiedProjection = on; }
   bool viewModelUnifiedProjection() const { return settings_.viewModelUnifiedProjection; }
   void setWorldFov(float fov) { settings_.worldFov = clampViewModelFov(fov); }
-  void setSniperZoomed(bool zoomed) { sniperZoomed_ = zoomed; }
+  void setSniperZoomed(bool zoomed) {
+    sniperZoomed_ = zoomed;
+    sniperScope_.active = zoomed;
+    sniperScope_.hideViewModel = zoomed;
+    sniperScope_.fovBlend = zoomed ? 1.0f : 0.0f;
+    sniperScope_.lensOpacity = zoomed ? 1.0f : 0.0f;
+    sniperScope_.apertureScale = 1.0f;
+  }
+  void setSniperScopeState(const SniperScopeState& state) {
+    sniperScope_ = state;
+    sniperZoomed_ = state.active;
+  }
+  const SniperScopeState& sniperScopeState() const { return sniperScope_; }
   // C2: --world-fov is an explicit override of the stored value. It is a separate
   // entry point rather than a bool on setWorldFov because the trace has to say
   // which of the two the frame was drawn through, and a bookmark applied later
@@ -2599,6 +2616,9 @@ public:
   }
   const RenderSettings& settings() const { return settings_; }
   HRESULT lastError() const { return lastError_; }
+  HRESULT deviceRemovedReason() const { return device_ ? device_->GetDeviceRemovedReason() : S_OK; }
+  bool occluded() const { return occluded_; }
+  bool tearingSupported() const { return tearingSupported_; }
   // T8 (2026-10-16): clear the recorded error. The device-error policy at the
   // bottom of the main loop used to read `lastError()` without asking what set
   // it, so a resource upload that the load deliberately degraded (a cubemap or
@@ -2884,6 +2904,8 @@ private:
   UINT width_ = 0;
   UINT height_ = 0;
   UINT swapChainFlags_ = 0;
+  bool tearingSupported_ = false;
+  bool occluded_ = false;
   HANDLE frameLatencyWaitable_ = nullptr;
   Microsoft::WRL::ComPtr<IDXGISwapChain> swapChain_;
   Microsoft::WRL::ComPtr<ID3D11Device> device_;
@@ -3041,6 +3063,15 @@ private:
   Microsoft::WRL::ComPtr<ID3D11VertexShader> overlayLineVertexShader_;
   Microsoft::WRL::ComPtr<ID3D11InputLayout> overlayLineInputLayout_;
   Microsoft::WRL::ComPtr<ID3D11PixelShader> overlayPixelShader_;
+  Microsoft::WRL::ComPtr<ID3D11PixelShader> overlayMaskPixelShader_;
+  Microsoft::WRL::ComPtr<ID3D11PixelShader> overlaySobelPixelShader_;
+  Microsoft::WRL::ComPtr<ID3D11DepthStencilState> overlayMaskVisibleDepthState_;
+  Microsoft::WRL::ComPtr<ID3D11DepthStencilState> overlayMaskOccludedDepthState_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> overlayMaskTexture_;
+  Microsoft::WRL::ComPtr<ID3D11RenderTargetView> overlayMaskRtv_;
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> overlayMaskSrv_;
+  UINT overlayMaskWidth_ = 0;
+  UINT overlayMaskHeight_ = 0;
   Microsoft::WRL::ComPtr<ID3D11Buffer> overlayConstants_;
   // Depth writes are OFF in both: that is what stops the overlay from changing
   // the depth buffer the later passes and the capture read back.
@@ -3293,7 +3324,11 @@ private:
   // G-2: entityIndex -> FNV-1a of the rows uploaded for it in the last update.
   // Cleared at the start of every update so a stale entry cannot vouch for an
   // entity this frame did not draw.
-  std::unordered_map<std::int32_t, std::uint32_t> entityModelUploadedRowsHash_;
+  // C2: Flat per-entity-index storage with generation stamping avoids clearing
+  // and rehashing an unordered_map on every instance upload.
+  std::vector<std::uint32_t> entityModelUploadedRowsHash_;
+  std::vector<std::uint32_t> entityModelUploadedRowsGen_;
+  std::uint32_t entityModelUploadedRowsCurrentGen_ = 1u;
   // A1d: entityIndex -> FNV-1a of the SILHOUETTE rows uploaded for it in the last
   // overlay rebuild. Cleared with the buffer it describes, for the same reason as
   // the map above.
@@ -3336,6 +3371,7 @@ private:
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> entityBoneView_;
   std::size_t entityBoneCapacity_ = 0;
   std::size_t entityBoneMatrixCount_ = 0;
+  std::vector<std::array<float, 16>> entityBoneLastUpload_;
   // T105/task-37 Half B: the de-duplicated leaf ambient cube table, bound to the
   // world pixel shader at t12 for the entity/prop pass. Six float4 rows per
   // slot, one row per cube face, so the buffer is a StructuredBuffer<float4> of
@@ -3856,6 +3892,7 @@ private:
   RenderSettings settings_{};
   bool worldFovFromCli_ = false;
   bool sniperZoomed_ = false;
+  SniperScopeState sniperScope_{};
   float cameraYaw_ = 0.0f;
   float cameraPitch_ = 0.36f;
   float cameraDistance_ = 1.65f;
@@ -4025,6 +4062,14 @@ private:
   unsigned blurPasses_ = 2u;
   UINT blurWidth_ = 0;
   UINT blurHeight_ = 0;
+  bool blurCachedValid_ = false;
+  UINT blurCachedWidth_ = 0;
+  UINT blurCachedHeight_ = 0;
+  float blurCachedRadius_ = 0.0f;
+  unsigned blurCachedPasses_ = 0u;
+  DirectX::XMFLOAT4X4 blurCachedView_{};
+  float blurCachedEye_[3] = {};
+  double blurCachedModelTime_ = -1.0;
   std::uint64_t blurFrames_ = 0;
   Microsoft::WRL::ComPtr<ID3D11VertexShader> blurVertexShader_;
   Microsoft::WRL::ComPtr<ID3D11PixelShader> blurPixelShader_;

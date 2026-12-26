@@ -101,18 +101,17 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
   auto has = [&](const char* needle) { return lowerHint.find(needle) != std::string::npos; };
   auto starts = [&](const char* prefix) { return lowerLabel.rfind(prefix, 0) == 0; };
   auto unprefixed = [&]() { return drawOnly ? (lowerLabel == "draw") : !hasKnownWeaponPrefix(lowerLabel); };
-  // All-class melee reskins (pan, ham, objector, necro smasher, crossing guard, prinny)
-  if (has("frying_pan") || has("ham_shank") || has("conscientious") || has("necro_smasher")
-      || has("crossing_guard") || has("saxxy") || has("freedom_staff") || has("bat_outta_hell")
-      || has("memory_maker") || has("prinny")) {
+  // All-class melee weapons (and Medic's Solemn Vow, which declares anim_slot MELEE_ALLCLASS
+  // in items_game.txt rather than bs_). All 9 classes' c_*_arms.mdl define melee_allclass_*
+  // sequences; allowing class-specific melee prefixes (bs_/b_/s_/fa_/m_) here would pick
+  // earlier-indexed bonesaw/bat/shovel sequences and misorient the weapon in first person.
+  if (has("frying_pan") || has("c_ham") || has("ham_shank") || has("c_picket")
+      || has("c_sign") || has("conscientious") || has("carnival_mallet") || has("necro_smasher")
+      || has("crossing_guard") || has("saxxy") || has("tw_eagle") || has("c_eagle")
+      || has("freedom_staff") || has("skullbat") || has("bat_outta_hell")
+      || has("8mm_camera") || has("memory_maker") || has("prinny")
+      || has("hippocrates") || has("solemn_vow")) {
     return starts("melee_allclass_");
-  }
-  // All-class melee weapons (Pan, Ham, Sign, Crossing Guard, Prinny, Necro Smasher, Saxxy, etc.)
-  if (has("frying_pan") || has("c_ham") || has("c_sign") || has("crossing_guard")
-      || has("prinny") || has("necro_smasher") || has("skullbat") || has("saxxy")
-      || has("freedom_staff") || has("memory_maker") || has("c_eagle")) {
-    return starts("melee_allclass_") || starts("b_") || starts("s_")
-      || starts("fa_") || starts("m_") || starts("bs_");
   }
   // Scout: sg_draw, db_draw, ss_draw, p_draw, ed_draw, bm_draw, b_draw, wb_draw
   if (has("shortstop")) return starts("ss_");
@@ -217,7 +216,7 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
     return unprefixed();
   }
   if (has("bonesaw") || has("ubersaw") || has("vitasaw") || has("uberneedle")
-      || has("amputator") || has("solemn_vow") || has("hippocrates")) {
+      || has("amputator")) {
     return starts("bs_");
   }
   // Sniper: draw (sniper rifle), bw_draw (bow), smg_draw, pj_draw (jarate), m_draw (kukri)

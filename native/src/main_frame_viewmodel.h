@@ -1,8 +1,10 @@
 // Modularized from main.cpp: Per-frame 1P viewmodel & observed weapon assembly
-      if (viewModelRequested && g_povTargetLeftPvs) {
+      // C3: Skip 1P viewmodel assembly and bone skinning while tactical map overview occludes 3D.
+      const bool viewModelOccludedByOverview = tf2::native::mapOverviewOpen() && renderedFrames > 0u;
+      if (viewModelRequested && (g_povTargetLeftPvs || viewModelOccludedByOverview)) {
         tf2::native::ViewModelDrawState hiddenVm;
         hiddenVm.enabled = false;
-        hiddenVm.reason = "POV target left PVS";
+        hiddenVm.reason = g_povTargetLeftPvs ? "POV target left PVS" : "tactical map overview open";
         renderer.setViewModelState(hiddenVm);
         renderer.setViewModelWeaponState(hiddenVm);
         renderer.setViewModelAttachmentState(hiddenVm);

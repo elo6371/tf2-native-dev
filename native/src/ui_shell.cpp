@@ -1572,7 +1572,7 @@ UiShellFullscreenHit hitTestUiShellFullscreenBar(
 
 void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
     const RECT& viewport, const PlaybackHudState& vitals, const std::string& observedName,
-    bool showNumbers, bool thirdPerson) {
+    bool showNumbers, bool thirdPerson, const MedicHealTargetHudState* healTarget) {
   const float width = static_cast<float>(viewport.right - viewport.left);
   const float height = static_cast<float>(viewport.bottom - viewport.top);
   if (width <= 0 || height <= 0) return;
@@ -1604,10 +1604,11 @@ void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
   const float namePx = std::clamp(height * 0.032f, 15.0f, 32.0f);
   draw(viewport.left + width * 0.5f, nameY, namePx, observedName,
     UiShellOverlayAlign::Center, width * 0.45f);
+  float nextY = nameY + namePx * (thirdPerson ? 1.15f : 1.22f);
   if (showNumbers && vitals.uberKnown) {
     const int uberPct = std::clamp(static_cast<int>(std::lround(vitals.uberCharge * 100.0f)), 0, 100);
     const float uberPx = std::clamp(height * 0.030f, 15.0f, 30.0f);
-    const float uberY = nameY + namePx * (thirdPerson ? 1.15f : 1.22f);
+    const float uberY = nextY;
     const std::string uberStr = "UBER " + std::to_string(uberPct) + "%";
     const bool full = uberPct >= 100;
     pushOverlayText(shapes, viewport.left + width * 0.5f + 2.0f, uberY + 2.0f, uberPx, uberStr,
@@ -1615,6 +1616,72 @@ void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
     pushOverlayText(shapes, viewport.left + width * 0.5f, uberY, uberPx, uberStr,
       full ? 1.0f : 0.48f, full ? 0.86f : 0.90f, full ? 0.25f : 1.0f, 1.0f,
       UiShellOverlayAlign::Center, width * 0.35f, UiShellOverlayFont::UiBold);
+    nextY = uberY + uberPx * 1.28f;
+  }
+  // v0.1.6 Medic heal target capsule directly beneath UBER XX%.
+  if (showNumbers && vitals.uberKnown && healTarget && healTarget->active && healTarget->fadeAlpha > 0.01f) {
+    const float a = std::clamp(healTarget->fadeAlpha, 0.0f, 1.0f);
+    const float scale = std::clamp(height / 1080.0f, 0.72f, 1.25f);
+    const float pillW = std::clamp(220.0f * scale, 160.0f, width * 0.36f);
+    const float pillH = 29.0f * scale;
+    const float pillX = viewport.left + (width - pillW) * 0.5f;
+    const float pillY = nextY;
+    // SurfaceSunken #1A1614 @ 68% with subtle border and team accent edge.
+    pushOverlayRect(shapes, pillX, pillY, pillW, pillH, 0.102f, 0.086f, 0.078f, 0.68f * a);
+    pushOverlayRect(shapes, pillX, pillY, pillW, 1.0f, 0.48f, 0.42f, 0.36f, 0.40f * a);
+    float tr = 0.78f, tg = 0.42f, tb = 0.24f;
+    if (healTarget->targetTeam == 2 || healTarget->targetTeam == 3) {
+      teamRgb(healTarget->targetTeam, tr, tg, tb);
+    }
+    pushOverlayRect(shapes, pillX, pillY, 2.5f * scale, pillH, tr, tg, tb, 0.90f * a);
+
+    const std::int32_t maxHp = (std::max)(1, healTarget->targetMaxHealth);
+    const bool overheal = healTarget->targetHealth > maxHp;
+    const bool critical = healTarget->targetHealth * 2 < maxHp;
+    // Overheal #66D9FF, Normal #EBE2CA, Critical #FF5247.
+    const float hr = overheal ? 0.400f : (critical ? 1.000f : 0.922f);
+    const float hg = overheal ? 0.851f : (critical ? 0.322f : 0.886f);
+    const float hb = overheal ? 1.000f : (critical ? 0.278f : 0.792f);
+
+    const float fontPx = 14.0f * scale;
+    const float textY = pillY + 5.0f * scale;
+    const float hpW = 48.0f * scale;
+    // Tiny cross glyph on the left.
+    const float crossCx = pillX + 12.0f * scale;
+    const float crossCy = pillY + 13.0f * scale;
+    const float crossLen = 8.0f * scale;
+    const float crossThk = 2.4f * scale;
+    pushOverlayRect(shapes, crossCx - crossLen * 0.5f, crossCy - crossThk * 0.5f,
+      crossLen, crossThk, hr, hg, hb, 0.95f * a);
+    pushOverlayRect(shapes, crossCx - crossThk * 0.5f, crossCy - crossLen * 0.5f,
+      crossThk, crossLen, hr, hg, hb, 0.95f * a);
+
+    const float nameX = pillX + 22.0f * scale;
+    const float nameW = (std::max)(10.0f, pillW - 30.0f * scale - hpW);
+    pushOverlayText(shapes, nameX, textY, fontPx,
+      healTarget->targetName.empty() ? "?" : healTarget->targetName,
+      0.922f, 0.886f, 0.792f, 0.95f * a, UiShellOverlayAlign::Left, nameW,
+      UiShellOverlayFont::UiSemiBold);
+    pushOverlayText(shapes, pillX + pillW - 8.0f * scale, textY, fontPx,
+      std::to_string(healTarget->targetHealth),
+      hr, hg, hb, 1.0f * a, UiShellOverlayAlign::Right, hpW,
+      UiShellOverlayFont::UiBold);
+
+    // 2px bottom health bar (base white/team + ice-blue overheal extension).
+    const float barX = pillX + 2.5f * scale;
+    const float barW = pillW - 2.5f * scale;
+    const float barH = (std::max)(2.0f, 2.0f * scale);
+    const float barY = pillY + pillH - barH;
+    pushOverlayRect(shapes, barX, barY, barW, barH, 0.05f, 0.04f, 0.04f, 0.75f * a);
+    const float baseFrac = std::clamp(static_cast<float>(healTarget->targetHealth) / maxHp, 0.0f, 1.0f);
+    pushOverlayRect(shapes, barX, barY, barW * baseFrac, barH,
+      critical ? hr : tr, critical ? hg : tg, critical ? hb : tb, 0.95f * a);
+    if (overheal) {
+      const float overFrac = std::clamp(
+        static_cast<float>(healTarget->targetHealth - maxHp) / (maxHp * 0.5f), 0.0f, 1.0f);
+      pushOverlayRect(shapes, barX, barY, barW * overFrac, barH,
+        0.400f, 0.851f, 1.000f, 0.95f * a);
+    }
   }
 }
 

@@ -23,6 +23,19 @@
     g_worldAtlasFallbackReason = nullptr;
     if (!renderer.uploadWorldAuxTextures(mapBumpRgba, mapBumpWidth, mapBumpHeight, mapEnvRgba, mapEnvWidth, mapEnvHeight)) return false;
     traceFmt("gpu: reload-stage stage=aux lastError=0x%08lX", static_cast<unsigned long>(renderer.lastError()));
+    // M3: If CPU lightmapAtlas was released after the initial upload and we are recovering
+    // from a GPU device reset (TDR), rebuild the lightmap atlas on demand from the BSP.
+    if (displayMap.lightmapAtlas.empty()
+        && displayMap.lightmapAtlasWidth > 0 && displayMap.lightmapAtlasHeight > 0
+        && assets.valid() && !g_resolvedMapName.empty()) {
+      auto rebuilt = prepareMap(assets, g_resolvedMapName);
+      if (!rebuilt.map.lightmapAtlas.empty()) {
+        displayMap.lightmapAtlas = std::move(rebuilt.map.lightmapAtlas);
+        displayMap.lightmapAtlasWidth = rebuilt.map.lightmapAtlasWidth;
+        displayMap.lightmapAtlasHeight = rebuilt.map.lightmapAtlasHeight;
+        displayMap.lightmapAtlasLinearFloat = rebuilt.map.lightmapAtlasLinearFloat;
+      }
+    }
     if (!renderer.uploadWorldLightmap(displayMap.lightmapAtlas,
         static_cast<UINT>(displayMap.lightmapAtlasWidth), static_cast<UINT>(displayMap.lightmapAtlasHeight),
         displayMap.lightmapAtlasLinearFloat)) return false;
@@ -1400,7 +1413,7 @@
           if (painted.vtfPath.empty() || !queuedOverlayPaths.insert(painted.vtfPath).second) continue;
           if (!lowMemoryProps) {
             const auto preIt = parallelModelVtfs.find(painted.vtfPath);
-            if (preIt != parallelModelVtfs.end() && !preIt->second.rgba.empty()) {
+            if (preIt != parallelModelVtfs.end() && preIt->second.hasPixels()) {
               parallelOverlayVtfs.emplace(painted.vtfPath, preIt->second);
               continue;
             }
@@ -1427,13 +1440,24 @@
           if (bytes.empty()) continue;
           tf2::native::VtfTexture texture;
           if (!texture.parse(bytes)) continue;
-          item.decoded.width = texture.header().width;
-          item.decoded.height = texture.header().height;
-          item.decoded.rgba = texture.decodeRgba(bytes);
+          const auto& header = texture.header();
+          item.decoded.width = header.width;
+          item.decoded.height = header.height;
+          // M7: Prefer native BC1/BC2/BC3 compressed mipmaps for overlay textures too,
+          // avoiding CPU soft-decode and 4-8x RAM/VRAM bloat on 2048x1024/1024x1024 sheets.
+          const UINT cap = lowMemoryProps
+            ? 128u
+            : static_cast<UINT>(std::clamp(persistent.render.textureAtlasMax, 128, 1024));
+          if (!texture.extractCompressedMipsAtMost(bytes, cap, item.decoded.compressed)) {
+            item.decoded.rgba = texture.decodeRgbaAtMost(bytes, cap, item.decoded.width, item.decoded.height);
+          } else {
+            item.decoded.width = item.decoded.compressed.width;
+            item.decoded.height = item.decoded.compressed.height;
+          }
         }
       });
       for (auto& item : pendingOverlayDecodes) {
-        if (!item.decoded.rgba.empty()) {
+        if (item.decoded.hasPixels()) {
           parallelOverlayVtfs.emplace(std::move(item.path), std::move(item.decoded));
         }
       }
@@ -1579,10 +1603,10 @@
       }
       if (painted > 0) ++staticPropMeshesUploaded;
     }
-    parallelModelVtfs.clear();
+    decltype(parallelModelVtfs){}.swap(parallelModelVtfs);
     traceFmt("gpu: static-prop textures assets=%zu reuses=%zu",
       staticPropTextures.size(), staticPropTextureReuses);
-    staticPropTextures.clear();
+    decltype(staticPropTextures){}.swap(staticPropTextures);
     if (lowMemoryProps) {
       traceFmt("gpu: static-prop mip sourcePixels=%zu decodedPixels=%zu", sourcePropPixels, decodedPropPixels);
     }
@@ -1633,12 +1657,14 @@
       // this is a body that is accepted, counted and never rasterised.
       for (const auto& painted : prepared.paintedSlots) {
         const auto overlayIt = parallelOverlayVtfs.find(painted.vtfPath);
-        if (overlayIt == parallelOverlayVtfs.end() || overlayIt->second.rgba.empty()) {
+        if (overlayIt == parallelOverlayVtfs.end() || !overlayIt->second.hasPixels()) {
           traceFmt("gpu: overlay texture decode-failed key=%s slot=%u family=%u %s",
             prepared.cacheKey.c_str(), painted.materialSlot, painted.skinFamily, painted.vtfPath.c_str());
           continue;
         }
         const auto& overlayRgba = overlayIt->second.rgba;
+        const tf2::native::VtfCompressedImage* overlayCompressedPtr =
+          overlayIt->second.compressed.empty() ? nullptr : &overlayIt->second.compressed;
         double overlayR = 0.0, overlayG = 0.0, overlayB = 0.0, overlayA = 0.0;
         std::size_t overlaySamples = 0;
         for (std::size_t sampleIndex = 0; sampleIndex + 3 < overlayRgba.size(); sampleIndex += 4 * 4093) {
@@ -1676,10 +1702,11 @@
         }
         const bool overlayUploaded = renderer.uploadEntityModelTexture(prepared.cacheKey, painted.materialSlot, painted.skinFamily,
               overlayRgba, overlayTexWidth, overlayTexHeight,
-              0, {}, 0, 0, painted.proxy);
-        traceFmt("gpu: overlay texture key=%s slot=%u family=%u size=%ux%u uploaded=%d meanRGBA=%.1f,%.1f,%.1f,%.1f samples=%zu vtf=%s",
+              0, {}, 0, 0, painted.proxy, nullptr, nullptr, overlayCompressedPtr, nullptr);
+        traceFmt("gpu: overlay texture key=%s slot=%u family=%u size=%ux%u uploaded=%d compressed=%d meanRGBA=%.1f,%.1f,%.1f,%.1f samples=%zu vtf=%s",
           prepared.cacheKey.c_str(), painted.materialSlot, painted.skinFamily,
           overlayTexWidth, overlayTexHeight, overlayUploaded ? 1 : 0,
+          overlayCompressedPtr ? 1 : 0,
           overlayR * overlayScale, overlayG * overlayScale, overlayB * overlayScale, overlayA * overlayScale,
           overlaySamples, painted.vtfPath.c_str());
         traceFmt("gpu: overlay texel key=%s slot=%u family=%u uv=%.4f,%.4f rgba=%.0f,%.0f,%.0f,%.0f",
@@ -1743,6 +1770,7 @@
       g_overlayBindMeshes.push_back(prepared.cacheKey);
       ++overlayMeshesUploaded;
     }
+    decltype(parallelOverlayVtfs){}.swap(parallelOverlayVtfs);
     // accepted/rejected as a PAIR, because the upload cap is a decision with a
     // cost and the pair is what makes "raise the cap" observable instead of
     // assumed: at cap 64 this recording refuses five of the nine class models
@@ -1941,7 +1969,22 @@
     traceResourceMemory("after-gpu-upload");
     decltype(materialVtfCache){}.swap(materialVtfCache);
     decltype(assetLookupCache){}.swap(assetLookupCache);
-    K32EmptyWorkingSet(GetCurrentProcess());
+    // M3: Release CPU-side lightmapAtlas once uploaded to GPU; TDR reload path rebuilds on demand.
+    if (assets.valid() && !g_resolvedMapName.empty() && !displayMap.lightmapAtlas.empty()) {
+      std::vector<std::uint8_t>{}.swap(displayMap.lightmapAtlas);
+    }
+    // Release CPU-side world texture tiles and aux RGBA buffers once uploaded to GPU
+    // (skip when face/hole/clip diagnostics need raw CPU texels). TDR falls back cleanly.
+    if (uploadedWorld && !worldFaceTraceRequested && !worldClipCaptureRequested && worldHoleTracePoints.empty()) {
+      decltype(worldTextures){}.swap(worldTextures);
+      std::vector<std::uint8_t>{}.swap(mapBumpRgba);
+      std::vector<std::uint8_t>{}.swap(mapEnvRgba);
+      for (auto& face : mapCubemapFaces) std::vector<std::uint8_t>{}.swap(face);
+      std::vector<std::uint8_t>{}.swap(displayRgba);
+    }
+    // M1: Do NOT call K32EmptyWorkingSet here; it only hides active pages from WS
+    // while leaving Private Commit untouched and causes hard page-fault stalls when
+    // playback begins. The .swap() calls above already return staging/cache RAM.
     traceResourceMemory("after-vtf-release");
     return uploadedTexture && (uploadedWorld || !worldRequired) && uploadedModel && uploadedBones;
   };

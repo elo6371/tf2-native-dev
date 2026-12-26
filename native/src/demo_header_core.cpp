@@ -1,6 +1,7 @@
 #include "demo_header.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -16,6 +17,8 @@
 #include <initializer_list>
 #include <iterator>
 #include <queue>
+#include <mutex>
+#include <shared_mutex>
 #include <chrono>
 #include <unordered_map>
 #include <unordered_set>
@@ -23,6 +26,76 @@
 #include "demo_header_internal.h"
 
 namespace tf2::native {
+
+namespace {
+
+struct EntityPropKeyPool {
+  static constexpr std::size_t kChunkBits = 10u;
+  static constexpr std::size_t kChunkSize = std::size_t{1u} << kChunkBits;
+  static constexpr std::size_t kChunkMask = kChunkSize - 1u;
+  static constexpr std::size_t kMaxChunks = 1024u;  // up to 1,048,576 unique property keys
+
+  struct Chunk {
+    std::array<std::string, kChunkSize> items;
+  };
+
+  std::array<std::atomic<Chunk*>, kMaxChunks> chunks{};
+  std::shared_mutex mutex;
+  std::unordered_map<std::string_view, std::uint32_t> byView;
+  std::uint32_t nextId = 1u;
+
+  EntityPropKeyPool() {
+    for (auto& c : chunks) c.store(nullptr, std::memory_order_relaxed);
+    auto* c0 = new Chunk();
+    chunks[0].store(c0, std::memory_order_release);
+    byView.reserve(8192u);
+  }
+};
+
+EntityPropKeyPool& propKeyPool() {
+  static EntityPropKeyPool* s_pool = new EntityPropKeyPool();
+  return *s_pool;
+}
+
+}  // namespace
+
+std::uint32_t EntityPropKey::intern(std::string_view text) {
+  if (text.empty()) return 0u;
+  auto& pool = propKeyPool();
+  {
+    std::shared_lock<std::shared_mutex> lock(pool.mutex);
+    const auto it = pool.byView.find(text);
+    if (it != pool.byView.end()) return it->second;
+  }
+  std::unique_lock<std::shared_mutex> lock(pool.mutex);
+  if (const auto it = pool.byView.find(text); it != pool.byView.end()) {
+    return it->second;
+  }
+  const std::uint32_t id = pool.nextId;
+  const std::size_t chunkIdx = static_cast<std::size_t>(id) >> EntityPropKeyPool::kChunkBits;
+  if (chunkIdx >= EntityPropKeyPool::kMaxChunks) return 0u;
+  EntityPropKeyPool::Chunk* chunk = pool.chunks[chunkIdx].load(std::memory_order_relaxed);
+  if (!chunk) {
+    chunk = new EntityPropKeyPool::Chunk();
+    pool.chunks[chunkIdx].store(chunk, std::memory_order_release);
+  }
+  std::string& slot = chunk->items[static_cast<std::size_t>(id) & EntityPropKeyPool::kChunkMask];
+  slot.assign(text.data(), text.size());
+  pool.byView.emplace(std::string_view(slot), id);
+  ++pool.nextId;
+  return id;
+}
+
+const std::string& EntityPropKey::resolve(std::uint32_t id) noexcept {
+  static const std::string kEmpty;
+  if (id == 0u) return kEmpty;
+  auto& pool = propKeyPool();
+  const std::size_t chunkIdx = static_cast<std::size_t>(id) >> EntityPropKeyPool::kChunkBits;
+  if (chunkIdx >= EntityPropKeyPool::kMaxChunks) return kEmpty;
+  const auto* chunk = pool.chunks[chunkIdx].load(std::memory_order_acquire);
+  if (!chunk) return kEmpty;
+  return chunk->items[static_cast<std::size_t>(id) & EntityPropKeyPool::kChunkMask];
+}
 
 namespace {
 

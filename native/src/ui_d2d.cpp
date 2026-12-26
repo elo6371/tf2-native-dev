@@ -9,6 +9,7 @@
 // so it draws after the world pass and before Present.
 
 #include "ui_strings.h"
+#include "ui_tokens.h"
 #include "ui_d2d.h"
 #include "ui_christmas_decor.h"
 #include "map_overview.h"
@@ -21,6 +22,7 @@
 #include <dwrite_3.h>
 #include <dxgi.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -644,7 +646,7 @@ std::wstring anomalyKindLabel(int kind) {
     case 16: return uiPick(L"\u7a7a\u7206\u51fb\u6740", L"Airshot Kill", L"\uc5d0\uc5b4\uc0f7 \ucc98\uce58");
     case 17: return uiPick(L"\u7a7a\u7206\u6454\u6b7b", L"Airshot Fall", L"\uc5d0\uc5b4\uc0f7 \ub099\uc0ac");
     case 18: return uiPick(L"\u7a7a\u7206\u8865\u5200", L"Airshot Assist", L"\uc5d0\uc5b4\uc0f7 \ub9c8\ubb34\ub9ac");
-    case 19: return uiPick(L"Uber Drop", L"Uber Drop", L"\uc6b0\ubc84 \ub4dc\ub78d");
+    case 19: return uiPick(L"Drop \u533b\u751f", L"Uber Drop", L"\uc6b0\ubc84 \ub4dc\ub78d");
     case 20: return uiPick(L"\u7a7a\u4e2d\u7206\u5934", L"Air Headshot", L"\uacf5\uc911 \ud5e4\ub4dc\uc0f7");
     default: return uiText(UiTextId::PanelClassUnknown);
   }
@@ -1858,6 +1860,71 @@ struct D2dShellRuntime::Impl {
     if (callbacks.setTimelineState)
       callbacks.setTimelineState(callbacks.user, timelineFollow, timelineLength);
   }
+  static constexpr UINT_PTR kTimelineSaveTimerId = 0x54463259u;
+  static constexpr UINT_PTR kToastTimerId = 0x5446325Au;
+  bool timelineSavePending = false;
+  int startupWheelRemainder = 0;
+  int workspaceWheelRemainder = 0;
+  std::wstring toastMessage;
+  ULONGLONG toastUntilMs = 0;
+  int workspaceHoverPlayerEntity = -1;
+  void scheduleSaveTimelineState(HWND hwnd) {
+    timelineSavePending = true;
+    if (hwnd && IsWindow(hwnd)) {
+      SetTimer(hwnd, kTimelineSaveTimerId, UiMotionTokens::kSaveDebounceMs, nullptr);
+    } else {
+      saveTimelineState();
+      timelineSavePending = false;
+    }
+  }
+  void flushTimelineStateSave(HWND hwnd) {
+    if (!timelineSavePending) return;
+    if (hwnd && IsWindow(hwnd)) KillTimer(hwnd, kTimelineSaveTimerId);
+    timelineSavePending = false;
+    saveTimelineState();
+  }
+  void showToast(HWND hwnd, std::wstring msg) {
+    toastMessage = std::move(msg);
+    toastUntilMs = GetTickCount64() + UiMotionTokens::kToastDurationMs;
+    workspaceCacheDirty = true;
+    if (hwnd && IsWindow(hwnd)) {
+      SetTimer(hwnd, kToastTimerId, UiMotionTokens::kToastDurationMs, nullptr);
+      InvalidateRect(hwnd, nullptr, FALSE);
+    }
+  }
+  void drawToast(float width, float height, float scale) const {
+    if (toastMessage.empty() || GetTickCount64() >= toastUntilMs || !context || !scratch) return;
+    const UiThemeTokens tok = uiThemeTokens(uiTheme());
+    const float h = 34.0f * scale;
+    const float w = (std::min)(width - 32.0f * scale, (std::max)(180.0f * scale,
+      static_cast<float>(toastMessage.size()) * 11.5f * scale + 36.0f * scale));
+    const float x = (width - w) * 0.5f;
+    const float y = (stage == ShellStage::Startup)
+      ? (height - h - 26.0f * scale)
+      : (height - h - 108.0f * scale);
+    const float r = UiRadiusTokens::scaled(UiRadiusTokens::kLg, scale);
+    // Subtle dual-layer popover shadow (zero offscreen blur cost).
+    const float shOuter[4]{0.0f, 0.0f, 0.0f, 0.14f};
+    const float shInner[4]{0.0f, 0.0f, 0.0f, 0.22f};
+    fillRoundedRgb({x - 3.0f * scale, y + 3.0f * scale, w + 6.0f * scale, h + 4.0f * scale}, r + 2.0f * scale, shOuter);
+    fillRoundedRgb({x - 1.0f * scale, y + 1.0f * scale, w + 2.0f * scale, h + 2.0f * scale}, r + 1.0f * scale, shInner);
+    auto rgbaFromHex = [](std::uint32_t rgb, float a, float out[4]) {
+      out[0] = ((rgb >> 16) & 0xFFu) / 255.0f;
+      out[1] = ((rgb >> 8) & 0xFFu) / 255.0f;
+      out[2] = (rgb & 0xFFu) / 255.0f;
+      out[3] = a;
+    };
+    float bg[4]{}, bd[4]{};
+    rgbaFromHex(tok.surfaceElevated, 0.96f, bg);
+    rgbaFromHex(tok.accent, 0.85f, bd);
+    const UiRectF pill{x, y, w, h};
+    fillRoundedRgb(pill, r, bg);
+    if (auto* b = rgbBrush(bd)) {
+      const D2D1_ROUNDED_RECT rr{d2dRect(pill), r, r};
+      drawTarget()->DrawRoundedRectangle(&rr, b, 1.0f);
+    }
+    text(FontSlot::Small, toastMessage, pill, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+  }
   POINT workspaceTimelinePointer{-1, -1};
   POINT workspacePanelPointer{-1, -1};
   int workspacePanelHoverKey = -1;
@@ -1906,12 +1973,17 @@ struct D2dShellRuntime::Impl {
     RoundJump,
     ClassMatrixTab,
     PlayerSpectate,
+    MainTab,
+    SortHeader,
   };
   struct MatchStatsHitTarget {
     UiRectF rect;
     MatchStatsHitKind kind = MatchStatsHitKind::PlayerExpand;
     std::int32_t payload = 0;
   };
+  int matchStatsMainTab = 0;  // 0 = Overview, 1 = Medic & Uber, 2 = Combat Detail
+  int matchStatsSortCol = -1; // -1 = default order, 3..17 = numeric column
+  bool matchStatsSortDesc = true;
   int classMatrixTab = 0;  // 0 = Kills, 1 = Kills+Assists, 2 = Deaths
   UiRectF missingMapBtnRect{};
   std::vector<std::int32_t> expandedMatchPlayers;
@@ -1970,6 +2042,7 @@ struct D2dShellRuntime::Impl {
 
   ComPtr<IDWriteTextFormat> formats[static_cast<int>(FontSlot::Count)];
   ComPtr<IDWriteInlineObject> ellipsis[static_cast<int>(FontSlot::Count)];
+  mutable ComPtr<IDWriteTypography> tabularNums;
   float formatScale = -1.0f;
   struct TextLayoutEntry {
     IDWriteTextFormat* format = nullptr;
@@ -2047,6 +2120,9 @@ struct D2dShellRuntime::Impl {
   bool workspaceCacheValid = false;
   bool workspaceCacheDirty = true;
   bool workspaceCachePlaying = false;
+  int workspaceCacheTick = -1;
+  bool workspaceCacheMapOpen = false;
+  bool workspaceCacheToastActive = false;
   bool workspaceCacheResultsOpen = false;
   bool workspaceCacheSkipMotion = false;
   UiLanguage workspaceCacheLanguage = UiLanguage::English;
@@ -2079,6 +2155,7 @@ struct D2dShellRuntime::Impl {
     textLayouts.clear();
     for (auto& format : formats) format.Reset();
     for (auto& sign : ellipsis) sign.Reset();
+    tabularNums.Reset();
     formatScale = -1.0f;
     buildFontCollection.Reset();
     secondaryFontCollection.Reset();
@@ -2239,13 +2316,15 @@ struct D2dShellRuntime::Impl {
         ? (secondaryCustom ? secondaryFontCollection.Get() : nullptr)
         : (buildCustom ? buildFontCollection.Get() : nullptr);
       const float size = slotBaseSize(slot) * scale;
+      const wchar_t* locale = uiLanguage() == UiLanguage::Chinese ? L"zh-CN"
+        : (uiLanguage() == UiLanguage::Korean ? L"ko-KR" : L"en-US");
       ComPtr<IDWriteTextFormat> format;
       if (FAILED(dwrite->CreateTextFormat(family.c_str(), collection,
             slotWeight(slot), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-            size, L"", format.GetAddressOf())) || !format) {
+            size, locale, format.GetAddressOf())) || !format) {
         // Last resort: the system collection with a known face.
         if (FAILED(dwrite->CreateTextFormat(L"Segoe UI", nullptr, slotWeight(slot),
-              DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"",
+              DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, locale,
               format.GetAddressOf())) || !format) {
           return false;
         }
@@ -2558,8 +2637,16 @@ struct D2dShellRuntime::Impl {
       } else if (!libraryEntries.empty()) {
         msg = uiPick(L"当前筛选/搜索条件下没有匹配的 Demo", L"No demos match current filter/search", L"일치하는 데모가 없습니다");
       }
-      text(FontSlot::Small, msg, {listBox.x + 12.0f * scale, listBox.y + 12.0f * scale, listBox.w - 24.0f * scale, 24.0f * scale},
-        UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_LEADING);
+      const UiRectF emptyCard{listBox.x + 12.0f * scale, listBox.y + 18.0f * scale,
+        (std::max)(0.0f, listBox.w - 24.0f * scale), (std::min)(96.0f * scale, (std::max)(48.0f * scale, listBox.h - 36.0f * scale))};
+      fillRounded(emptyCard, UiRadiusTokens::scaled(UiRadiusTokens::kMd, scale), UiPalette::Panel);
+      stroke(emptyCard, UiPalette::Line, 1.0f, true);
+      text(FontSlot::Label, uiPick(L"Demo 库暂无可显示项", L"No Demos to Display", L"표시할 데모 없음"),
+        {emptyCard.x + 12.0f * scale, emptyCard.y + emptyCard.h * 0.22f, (std::max)(0.0f, emptyCard.w - 24.0f * scale), 20.0f * scale},
+        UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+      text(FontSlot::Small, msg,
+        {emptyCard.x + 12.0f * scale, emptyCard.y + emptyCard.h * 0.54f, (std::max)(0.0f, emptyCard.w - 24.0f * scale), 20.0f * scale},
+        UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_CENTER);
       return;
     }
     const float rowH = 44.0f * scale;
@@ -2572,16 +2659,18 @@ struct D2dShellRuntime::Impl {
       const UiRectF rowRect{listBox.x, listBox.y + v * rowH, listBox.w, rowH - 2.0f * scale};
       const bool selected = static_cast<int>(fi) == librarySelectedIndex;
       const bool hovered = v == state.hoverRecent;
+      const float rowRadius = UiRadiusTokens::scaled(UiRadiusTokens::kSm, scale);
       if (selected) {
-        fill(rowRect, UiPalette::Highlight);
-        fill({rowRect.x, rowRect.y, 3.0f * scale, rowRect.h}, UiPalette::Accent);
+        fillRounded(rowRect, rowRadius, UiPalette::Highlight);
+        fillRounded({rowRect.x, rowRect.y + 3.0f * scale, 3.0f * scale, (std::max)(0.0f, rowRect.h - 6.0f * scale)},
+          UiRadiusTokens::scaled(1.5f, scale), UiPalette::Accent);
       } else if (hovered) {
-        fill(rowRect, UiPalette::Panel);
+        fillRounded(rowRect, rowRadius, UiPalette::Panel);
       }
       const UiRectF badge{rowRect.x + 8.0f * scale, rowRect.y + 5.0f * scale, 34.0f * scale, 16.0f * scale};
       const UiPalette badgeBg = !e.valid ? UiPalette::Bad
         : (e.recordingType == ScannedRecordingType::SourceTv ? UiPalette::Accent : UiPalette::Line);
-      fill(badge, badgeBg);
+      fillRounded(badge, UiRadiusTokens::scaled(UiRadiusTokens::kXs, scale), badgeBg);
       const wchar_t* badgeText = !e.valid ? L"ERR"
         : (e.recordingType == ScannedRecordingType::SourceTv ? L"STV" : L"POV");
       text(FontSlot::Small, badgeText, badge,
@@ -2610,6 +2699,23 @@ struct D2dShellRuntime::Impl {
           {rowRect.right() - sizeW - 6.0f * scale, rowRect.y + 23.0f * scale, sizeW, 16.0f * scale},
           UiPalette::Muted, DWRITE_TEXT_ALIGNMENT_TRAILING);
       }
+    }
+    // Thin pill scrollbar on the right edge of the Demo Library list.
+    const int totalCount = static_cast<int>(libraryFilteredIndices.size());
+    if (totalCount > visibleRows && listBox.h > 20.0f * scale) {
+      const float sbW = 4.0f * scale;
+      const float sbX = listBox.right() - sbW - 2.0f * scale;
+      const float trackTop = listBox.y + 2.0f * scale;
+      const float trackH = listBox.h - 4.0f * scale;
+      const float thumbH = (std::max)(22.0f * scale,
+        trackH * static_cast<float>(visibleRows) / static_cast<float>(totalCount));
+      const int maxScroll = (std::max)(1, totalCount - visibleRows);
+      const float frac = std::clamp(static_cast<float>(startIdx) / static_cast<float>(maxScroll), 0.0f, 1.0f);
+      const float thumbY = trackTop + frac * (trackH - thumbH);
+      const float trackCol[4]{1.0f, 1.0f, 1.0f, uiThemeIsDark(uiTheme()) ? 0.06f : 0.10f};
+      const float thumbCol[4]{0.55f, 0.55f, 0.55f, 0.55f};
+      fillRoundedRgb({sbX, trackTop, sbW, trackH}, sbW * 0.5f, trackCol);
+      fillRoundedRgb({sbX, thumbY, sbW, thumbH}, sbW * 0.5f, thumbCol);
     }
   }
 
@@ -2645,9 +2751,24 @@ struct D2dShellRuntime::Impl {
     }
   }
 
+  void fillRounded(const UiRectF& rect, float radius, UiPalette token) const {
+    if (drawTarget() && rect.valid() && brush(token)) {
+      const D2D1_ROUNDED_RECT rounded{d2dRect(rect), radius, radius};
+      drawTarget()->FillRoundedRectangle(&rounded, brush(token));
+    }
+  }
+
+  void fillRoundedRgb(const UiRectF& rect, float radius, const float colour[4]) const {
+    if (auto* activeScratch = drawTarget() && rect.valid() ? rgbBrush(colour) : nullptr) {
+      const D2D1_ROUNDED_RECT rounded{d2dRect(rect), radius, radius};
+      drawTarget()->FillRoundedRectangle(&rounded, activeScratch);
+    }
+  }
+
   void stroke(const UiRectF& rect, UiPalette token, float width, bool dashed) const {
     if (drawTarget() && rect.valid() && brush(token)) {
-      const D2D1_ROUNDED_RECT rounded{d2dRect(rect), 4.0f, 4.0f};
+      const float r = UiRadiusTokens::scaled(UiRadiusTokens::kSm, formatScale > 0.0f ? formatScale : 1.0f);
+      const D2D1_ROUNDED_RECT rounded{d2dRect(rect), r, r};
       drawTarget()->DrawRoundedRectangle(&rounded, brush(token), width,
         dashed ? dashedStroke.Get() : nullptr);
     }
@@ -2667,6 +2788,16 @@ struct D2dShellRuntime::Impl {
     IDWriteTextLayout* layout = cachedTextLayout(
       formatFor(slot), signFor(slot), value, rect.w, rect.h, alignment);
     if (!layout) return;
+    if (slot == FontSlot::Small || slot == FontSlot::Label || slot == FontSlot::Status) {
+      // Tabular numerals prevent horizontal jitter on live tick/time/HP/Uber readouts.
+      if (!tabularNums && SUCCEEDED(dwrite->CreateTypography(tabularNums.GetAddressOf())) && tabularNums) {
+        DWRITE_FONT_FEATURE feature{DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, 1u};
+        tabularNums->AddFontFeature(feature);
+      }
+      if (tabularNums) {
+        layout->SetTypography(tabularNums.Get(), DWRITE_TEXT_RANGE{0u, static_cast<UINT32>(value.size())});
+      }
+    }
     drawTarget()->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout,
       brush(token), D2D1_DRAW_TEXT_OPTIONS_CLIP);
   }
@@ -3151,8 +3282,11 @@ struct D2dShellRuntime::Impl {
         const UiRectF& rect = listLayout.rows[index];
         const bool hovered = static_cast<int>(rowIndex) == state.hoverAnomalyRow;
         const bool pressed = static_cast<int>(rowIndex) == state.pressAnomalyRow;
-        if (pressed) fill(rect, UiPalette::Highlight);
-        else if (hovered) fill(rect, UiPalette::Highlight);
+        if (pressed) fillRounded(rect, UiRadiusTokens::scaled(UiRadiusTokens::kXs, scale), UiPalette::Highlight);
+        else if (hovered) fillRounded(rect, UiRadiusTokens::scaled(UiRadiusTokens::kXs, scale), UiPalette::Highlight);
+        // 3px left severity accent bar for instant scan readability.
+        fillRounded({rect.x + 1.0f * scale, rect.y + 3.0f * scale, 3.0f * scale, (std::max)(0.0f, rect.h - 6.0f * scale)},
+          1.5f * scale, anomalyKindPalette(row.kind));
         float x = rect.x + pad;
         const auto cell = [&](float width) {
           UiRectF out{ x, rect.y, width, rect.h };
@@ -3283,7 +3417,15 @@ struct D2dShellRuntime::Impl {
       const UiRectF& row = rows[index];
       const bool followed = player.entity >= 0
         && player.entity == model.followedEntity;
-      if (followed) fill(row, UiPalette::Highlight);
+      const bool hoveredPlayer = !followed && player.entity >= 0
+        && player.entity == workspaceHoverPlayerEntity;
+      if (followed) fillRounded(row, UiRadiusTokens::scaled(UiRadiusTokens::kXs, scale), UiPalette::Highlight);
+      else if (hoveredPlayer) {
+        const float hoverCol[4]{uiThemeIsDark(uiTheme()) ? 1.0f : 0.12f,
+          uiThemeIsDark(uiTheme()) ? 1.0f : 0.14f,
+          uiThemeIsDark(uiTheme()) ? 1.0f : 0.17f, 0.08f};
+        fillRoundedRgb(row, UiRadiusTokens::scaled(UiRadiusTokens::kXs, scale), hoverCol);
+      }
       // 2 is RED and 3 is BLU in the demo's own team numbering; anything else is
       // unassigned and gets the neutral ink rather than a made-up colour.
       const float* team = player.team == 2 ? kTeamRedColour
@@ -3353,17 +3495,41 @@ struct D2dShellRuntime::Impl {
       }
       const UiRectF healthRect{row.x + row.w - 44.0f * scale, row.y,
         38.0f * scale, row.h};
-      const std::wstring health = player.alive
-        ? std::to_wstring(player.health)
-        : std::wstring(uiText(UiTextId::PanelStatusDead));
+      const std::wstring health = outOfPvs
+        ? std::wstring(L"\u2014")
+        : (player.alive
+            ? std::to_wstring(player.health)
+            : std::wstring(uiText(UiTextId::PanelStatusDead)));
       text(FontSlot::Small, health, healthRect, UiPalette::Muted,
         DWRITE_TEXT_ALIGNMENT_TRAILING);
       if (player.alive && player.maxHealth > 0 && nameRect.w > 0.0f) {
         const float hp = std::clamp(static_cast<float>(player.health) / player.maxHealth, 0.0f, 1.0f);
-        fill({nameRect.x, row.bottom() - 2.0f * scale, nameRect.w, 2.0f * scale},
-          UiPalette::Background);
-        fill({nameRect.x, row.bottom() - 2.0f * scale, nameRect.w * hp, 2.0f * scale},
-          player.health > player.maxHealth ? UiPalette::Accent : UiPalette::Text);
+        const float barY = row.bottom() - (showUber ? 4.5f : 2.5f) * scale;
+        const float barH = 2.0f * scale;
+        fillRounded({nameRect.x, barY, nameRect.w, barH}, barH * 0.5f, UiPalette::Background);
+        if (outOfPvs) {
+          // Dashed dimmed track indicates stale PVS state instead of showing fake HP.
+          const float dashW = 6.0f * scale;
+          const float gapW = 4.0f * scale;
+          const float dashCol[4]{0.42f, 0.40f, 0.38f, 0.48f};
+          for (float dx = nameRect.x; dx + 2.0f < nameRect.right(); dx += dashW + gapW) {
+            fillRoundedRgb({dx, barY, (std::min)(dashW, nameRect.right() - dx), barH}, barH * 0.5f, dashCol);
+          }
+        } else if (player.health > player.maxHealth) {
+          fillRounded({nameRect.x, barY, nameRect.w * hp, barH}, barH * 0.5f, UiPalette::Accent);
+        } else {
+          fillRoundedRgb({nameRect.x, barY, nameRect.w * hp, barH}, barH * 0.5f, team);
+        }
+        if (showUber) {
+          const float uberFrac = std::clamp(static_cast<float>(player.uberPercent) / 100.0f, 0.0f, 1.0f);
+          const float uY = row.bottom() - 2.0f * scale;
+          const bool fullUber = player.uberPercent >= 100 || player.uberActive;
+          const float uberBarCol[4] = {
+            fullUber ? 0.95f : 0.35f, fullUber ? 0.72f : 0.78f, fullUber ? 0.19f : 0.98f, 1.0f
+          };
+          fillRounded({nameRect.x, uY, nameRect.w, barH}, barH * 0.5f, UiPalette::Background);
+          fillRoundedRgb({nameRect.x, uY, nameRect.w * uberFrac, barH}, barH * 0.5f, uberBarCol);
+        }
       }
     }
   }
@@ -3384,35 +3550,39 @@ struct D2dShellRuntime::Impl {
   std::size_t matchStatsMaxScroll(const UiRectF& host, float scale,
       const DemoMatchStats& stats) {
     const auto visible = static_cast<std::size_t>((std::max)(0.0f,
-      std::floor((host.h - 132.0f * scale) / (29.0f * scale))));
-    std::size_t extra = 0;
-    for (const auto& player : stats.players) {
-      if (!isPlayerExpanded(player.userId)) continue;
-      for (std::size_t cls = 1; cls < player.classes.size(); ++cls) {
-        const auto& detail = player.classes[cls];
-        if (!(detail.playedTicks || detail.kills || detail.assists || detail.deaths || detail.damage || detail.shots)) continue;
-        ++extra;
-        std::size_t aimCount = 0;
-        for (const auto& w : detail.weapons) {
-          if (w.aimTracked && w.shots > 0) ++aimCount;
+      std::floor((host.h - 190.0f * scale) / (32.0f * scale))));
+    std::size_t count = 0;
+    if (matchStatsMainTab == 0) {
+      std::size_t extra = 0;
+      for (const auto& player : stats.players) {
+        if (!isPlayerExpanded(player.userId)) continue;
+        for (std::size_t cls = 1; cls < player.classes.size(); ++cls) {
+          const auto& detail = player.classes[cls];
+          if (!(detail.playedTicks || detail.kills || detail.assists || detail.deaths || detail.damage || detail.shots)) continue;
+          ++extra;
+          std::size_t aimCount = 0;
+          for (const auto& w : detail.weapons) {
+            if (w.aimTracked && w.shots > 0) ++aimCount;
+          }
+          if (aimCount > 0) extra += 1 + aimCount;
         }
-        if (aimCount > 0) extra += 1 + aimCount;
       }
-    }
-    std::size_t medicRows = 0;
-    for (const auto& p : stats.players) {
-      if (p.healing > 0 || p.ubers > 0 || p.drops > 0) {
-        medicRows += 6 + (p.healTargets.empty() ? 0 : 1 + (std::min<std::size_t>)(p.healTargets.size(), 8u));
+      count = stats.players.size() + extra + 8;
+    } else if (matchStatsMainTab == 1) {
+      std::size_t medicRows = 5;
+      for (const auto& p : stats.players) {
+        if (p.healing > 0 || p.ubers > 0 || p.drops > 0) {
+          medicRows += 6 + (p.healTargets.empty() ? 0 : 1 + (std::min<std::size_t>)(p.healTargets.size(), 8u));
+        }
       }
+      count = medicRows + 2;
+    } else {
+      std::size_t killerRows = 0;
+      for (const auto& p : stats.players) {
+        if (p.kills > 0 || p.deaths > 0 || p.assists > 0) ++killerRows;
+      }
+      count = (stats.rounds.empty() ? 0 : stats.rounds.size() + 4) + killerRows + 6;
     }
-    std::size_t killerRows = 0;
-    for (const auto& p : stats.players) {
-      if (p.kills > 0) ++killerRows;
-    }
-    const std::size_t count = stats.players.size() + extra + 12
-      + (stats.rounds.empty() ? 0 : stats.rounds.size() + 3)
-      + (medicRows > 0 ? medicRows + 2 : 0)
-      + (killerRows > 0 ? killerRows + 3 : 0);
     return count > visible ? count - visible : 0;
   }
 
@@ -3450,8 +3620,43 @@ struct D2dShellRuntime::Impl {
       DWRITE_TEXT_ALIGNMENT_LEADING);
     scoreText(L"RED", left + half * 1.5f, half * 0.5f - margin, DWRITE_TEXT_ALIGNMENT_TRAILING);
 
-    const float rowHeight = 29.0f * scale;
-    const float tableTop = scoreY + scoreHeight + 14.0f * scale;
+    // v0.1.6 Hero Banner: bidirectional BLU vs RED total damage ratio bar.
+    std::uint64_t heroBluDmg = 0, heroRedDmg = 0;
+    std::uint64_t maxPlayerDmg = 1, maxPlayerDt = 1;
+    for (const auto& p : stats.players) {
+      if (p.team == 3) heroBluDmg += p.damage;
+      else if (p.team == 2) heroRedDmg += p.damage;
+      if (p.damage > maxPlayerDmg) maxPlayerDmg = p.damage;
+      if (p.damageTaken > maxPlayerDt) maxPlayerDt = p.damageTaken;
+    }
+    const float ratioY = scoreY + scoreHeight + 4.0f * scale;
+    const float ratioH = 6.0f * scale;
+    const std::uint64_t totalHeroDmg = heroBluDmg + heroRedDmg;
+    const float bluShare = totalHeroDmg > 0
+      ? static_cast<float>(heroBluDmg) / static_cast<float>(totalHeroDmg) : 0.5f;
+    fill({left, ratioY, width * bluShare, ratioH}, UiPalette::StatsBlu);
+    fill({left + width * bluShare, ratioY, width * (1.0f - bluShare), ratioH}, UiPalette::StatsRed);
+    // Segmented Tabs: Overview / Medic & Uber / Combat Detail.
+    const float tabsY = ratioY + ratioH + 10.0f * scale;
+    const float tabH = 26.0f * scale;
+    const float mainTabGap = 6.0f * scale;
+    const float mainTabW = 132.0f * scale;
+    const wchar_t* mainTabLabels[3] = {
+      uiPick(L"\u603b\u89c8", L"Overview", L"\uc694\uc57d"),
+      uiPick(L"\u533b\u7597\u4e0e Uber", L"Medic & Uber", L"\uba54\ub515 / Uber"),
+      uiPick(L"\u6218\u6597\u660e\u7ec6", L"Combat Detail", L"\uc804\ud22c \uc0c1\uc138"),
+    };
+    const int activeMainTab = std::clamp(matchStatsMainTab, 0, 2);
+    for (int t = 0; t < 3; ++t) {
+      const UiRectF tr{left + static_cast<float>(t) * (mainTabW + mainTabGap), tabsY, mainTabW, tabH};
+      fillRounded(tr, 4.0f * scale, t == activeMainTab ? UiPalette::Accent : UiPalette::Line);
+      text(FontSlot::Small, mainTabLabels[t], tr,
+        t == activeMainTab ? UiPalette::StatsWhite : UiPalette::StatsInk,
+        DWRITE_TEXT_ALIGNMENT_CENTER);
+      matchStatsHits.push_back({tr, MatchStatsHitKind::MainTab, t});
+    }
+    const float rowHeight = 32.0f * scale;
+    const float tableTop = tabsY + tabH + 8.0f * scale;
     const float tableBottom = panel.bottom() - margin;
     const auto first = (std::min)(static_cast<std::size_t>(matchStatsScroll),
       matchStatsMaxScroll(host, scale, stats));
@@ -3476,8 +3681,26 @@ struct D2dShellRuntime::Impl {
         const float cellWidth = width * fractions[column];
         const bool teamCell = column == 0 && team != UiPalette::StatsPaper;
         if (teamCell) {
-          fill({x + 2.0f * scale, y + 3.0f * scale, (std::max)(4.0f, cellWidth - 4.0f * scale),
-            (std::max)(4.0f, rowHeight - 6.0f * scale)}, team);
+          fillRounded({x + 2.0f * scale, y + 4.0f * scale, (std::max)(4.0f, cellWidth - 4.0f * scale),
+            (std::max)(4.0f, rowHeight - 8.0f * scale)}, 3.0f * scale, team);
+        }
+        // Subtle 18%-opacity inline horizontal bar behind DA (col 6) and DT (col 10) cells.
+        if (player && !header && stats.damageRecorded && fields.size() == 18u
+            && (column == 6u || column == 10u)) {
+          const std::uint64_t val = (column == 6u) ? player->damage : player->damageTaken;
+          const std::uint64_t denom = (column == 6u) ? maxPlayerDmg : maxPlayerDt;
+          const float frac = denom > 0
+            ? std::clamp(static_cast<float>(val) / static_cast<float>(denom), 0.0f, 1.0f) : 0.0f;
+          if (frac > 0.01f) {
+            const float barW = (cellWidth - 4.0f * scale) * frac;
+            const float barCol[4] = {
+              player->team == 2 ? 0.85f : (player->team == 3 ? 0.25f : 0.55f),
+              player->team == 2 ? 0.26f : (player->team == 3 ? 0.52f : 0.55f),
+              player->team == 2 ? 0.24f : (player->team == 3 ? 0.82f : 0.55f),
+              0.18f
+            };
+            fillRgb({x + 2.0f * scale, y + 4.0f * scale, barW, rowHeight - 8.0f * scale}, barCol);
+          }
         }
         if (player && column == 2) {
           const float step = (std::min)(20.0f * scale, (cellWidth - 4.0f * scale) / static_cast<float>((std::max)(std::size_t{1},
@@ -3558,11 +3781,78 @@ struct D2dShellRuntime::Impl {
       std::swprintf(value, std::size(value), L"%.1f", static_cast<double>(numerator) / deaths);
       return value;
     };
-    heading(uiText(UiTextId::PlayerStats));
-    row(std::array<std::wstring, 18>{uiText(UiTextId::PanelColTeam), uiText(UiTextId::PanelColPlayer), uiText(UiTextId::PanelColClass),
-      L"K", L"A", L"D", L"DA", L"DA/M", L"KA/D", L"K/D", L"DT", L"DT/M", L"HP", L"BS", L"HS", L"HR", L"Acc%", L"CAP"}, playerWidths, true);
+    const auto colLabel = [&](int col, const wchar_t* base) -> std::wstring {
+      if (matchStatsSortCol != col) return base;
+      return std::wstring(base) + (matchStatsSortDesc ? L"\u25bc" : L"\u25b2");
+    };
     std::array<DemoMatchPlayerStats, 2> totals{};
     for (const auto& player : stats.players) {
+      if (player.team == 2 || player.team == 3) {
+        auto& total = totals[player.team - 2];
+        total.kills += player.kills;
+        total.assists += player.assists;
+        total.deaths += player.deaths;
+        total.damage += player.damage;
+        total.damageTaken += player.damageTaken;
+        total.healing += player.healing;
+        total.ubers += player.ubers;
+        total.drops += player.drops;
+      }
+    }
+    if (activeMainTab == 0) {
+    heading(uiPick(L"\u73a9\u5bb6\u6570\u636e (\u70b9\u51fb\u8868\u5934\u6392\u5e8f / \u5de6\u952e\u5c55\u5f00 / \u53f3\u952e\u89c2\u6218)",
+      L"Player Stats (Click header to sort / LMB expand / RMB spectate)",
+      L"\ud50c\ub808\uc774\uc5b4 \ud1b5\uacc4 (\ud5e4\ub354 \uc815\ub82c / \uc88c\ud074\ub9ad \ud655\uc7a5 / \uc6b0\ud074\ub9ad \uad00\uc804)"));
+    const std::size_t sortHeaderIdx = rowIndex;
+    row(std::array<std::wstring, 18>{
+      uiText(UiTextId::PanelColTeam), uiText(UiTextId::PanelColPlayer), uiText(UiTextId::PanelColClass),
+      colLabel(3, L"K"), colLabel(4, L"A"), colLabel(5, L"D"),
+      colLabel(6, L"DA"), colLabel(7, L"DA/M"), colLabel(8, L"KA/D"), colLabel(9, L"K/D"),
+      colLabel(10, L"DT"), colLabel(11, L"DT/M"), colLabel(12, L"HP"),
+      colLabel(13, L"BS"), colLabel(14, L"HS"), colLabel(15, L"HR"),
+      colLabel(16, L"Acc%"), colLabel(17, L"CAP")}, playerWidths, true);
+    if (const UiRectF hRect = currentRowRect(sortHeaderIdx); hRect.valid()) {
+      float hx = hRect.x;
+      for (std::size_t col = 0; col < playerWidths.size(); ++col) {
+        const float cw = hRect.w * playerWidths[col];
+        if (col != 2u) {
+          matchStatsHits.push_back({{hx, hRect.y, cw, hRect.h}, MatchStatsHitKind::SortHeader, static_cast<std::int32_t>(col)});
+        }
+        hx += cw;
+      }
+    }
+    std::vector<const DemoMatchPlayerStats*> orderedPlayers;
+    orderedPlayers.reserve(stats.players.size());
+    for (const auto& p : stats.players) orderedPlayers.push_back(&p);
+    if (matchStatsSortCol >= 3 && matchStatsSortCol <= 17) {
+      const auto sortKey = [&](const DemoMatchPlayerStats& p) -> double {
+        switch (matchStatsSortCol) {
+          case 3: return static_cast<double>(p.kills);
+          case 4: return static_cast<double>(p.assists);
+          case 5: return static_cast<double>(p.deaths);
+          case 6: case 7: return static_cast<double>(p.damage);
+          case 8: return p.deaths ? static_cast<double>(p.kills + p.assists) / p.deaths : static_cast<double>(p.kills + p.assists) * 100.0;
+          case 9: return p.deaths ? static_cast<double>(p.kills) / p.deaths : static_cast<double>(p.kills) * 100.0;
+          case 10: case 11: return static_cast<double>(p.damageTaken);
+          case 12: return static_cast<double>(p.healthPacks);
+          case 13: return static_cast<double>(p.backstabs);
+          case 14: return static_cast<double>(p.headshots);
+          case 15: return static_cast<double>(p.healingReceived);
+          case 16: return p.shots > 0 ? static_cast<double>(p.hits) / static_cast<double>(p.shots) : -1.0;
+          case 17: return static_cast<double>(p.captures);
+          default: return 0.0;
+        }
+      };
+      std::stable_sort(orderedPlayers.begin(), orderedPlayers.end(),
+        [&](const DemoMatchPlayerStats* a, const DemoMatchPlayerStats* b) {
+          const double ka = sortKey(*a);
+          const double kb = sortKey(*b);
+          if (std::fabs(ka - kb) > 1.0e-6) return matchStatsSortDesc ? (ka > kb) : (ka < kb);
+          return a->damage > b->damage;
+        });
+    }
+    for (const auto* playerPtr : orderedPlayers) {
+      const auto& player = *playerPtr;
       std::wstring accText = L"—";
       if (player.shots > 0) {
         accText = std::to_wstring(std::llround(100.0 * static_cast<double>(player.hits) / static_cast<double>(player.shots))) + L"%";
@@ -3642,17 +3932,6 @@ struct D2dShellRuntime::Impl {
           }
         }
       }
-      if (player.team == 2 || player.team == 3) {
-        auto& total = totals[player.team - 2];
-        total.kills += player.kills;
-        total.assists += player.assists;
-        total.deaths += player.deaths;
-        total.damage += player.damage;
-        total.damageTaken += player.damageTaken;
-        total.healing += player.healing;
-        total.ubers += player.ubers;
-        total.drops += player.drops;
-      }
     }
     // Section 2: Team Summary (logs.tf template: Team | Kills | Damage | Charges | Drops | Caps | Midfights)
     spacer();
@@ -3675,8 +3954,9 @@ struct D2dShellRuntime::Impl {
         stats.rounds.empty() ? L"—" : std::to_wstring(teamMids)},
         teamWidths, false, teamColor(team), 1);
     }
-    // Section 3: Per-Round Breakdown (logs.tf template: Round | Length | Score | BLU K | RED K | BLU UC | RED UC | BLU DA | RED DA | Midfight)
-    if (!stats.rounds.empty()) {
+    }  // activeMainTab == 0
+    // Section 3: Per-Round Breakdown (logs.tf template)
+    if (activeMainTab == 2 && !stats.rounds.empty()) {
       spacer();
       const std::wstring roundsTitle = std::wstring(uiText(UiTextId::Rounds))
         + uiPick(L"  (点击跳转回合)", L"  (Click to jump)", L"  (클릭하여 이동)");
@@ -3713,7 +3993,24 @@ struct D2dShellRuntime::Impl {
     for (const auto& p : stats.players) {
       if (p.healing > 0 || p.ubers > 0 || p.drops > 0) medics.push_back(&p);
     }
-    if (!medics.empty()) {
+    if (activeMainTab == 1) {
+      spacer();
+      heading(uiPick(L"\u56e2\u961f Uber \u4e0e\u6cbb\u7597\u5bf9\u6bd4", L"Team Uber & Healing Comparison", L"\ud300 Uber \ubc0f \uce58\ub8cc \ube44\uad50"));
+      constexpr std::array<float, 4> uWidths{0.18f, 0.28f, 0.27f, 0.27f};
+      row(std::array<std::wstring, 4>{
+        uiText(UiTextId::PanelColTeam),
+        uiPick(L"\u603b\u6cbb\u7597", L"Total Healing", L"\ucd1d \uce58\ub8cc"),
+        L"Uber", uiPick(L"\u6389 Uber", L"Drops", L"\ub4dc\ub86d")},
+        uWidths, true, UiPalette::StatsPaper, 0);
+      for (const int team : {2, 3}) {
+        const auto& total = totals[team - 2];
+        row(std::array<std::wstring, 4>{
+          teamName(team), number(stats.healingRecorded, total.healing),
+          number(stats.ubersRecorded, total.ubers), number(stats.ubersRecorded, total.drops)},
+          uWidths, false, teamColor(team), 1);
+      }
+    }
+    if (activeMainTab == 1 && !medics.empty()) {
       spacer();
       heading(uiPick(L"医生详细统计与治疗分配 (logs.tf)", L"Medic Stats & Heal Spread (logs.tf)", L"메딕 상세 통계 및 치료 분배 (logs.tf)"));
       constexpr std::array<float, 4> medKvWidths{0.32f, 0.24f, 0.24f, 0.20f};
@@ -3758,7 +4055,7 @@ struct D2dShellRuntime::Impl {
       }
     }
     // Section 5: Class Matrix (logs.tf 3-tab switcher: Kills / Kills+Assists / Deaths)
-    if (!stats.players.empty()) {
+    if (activeMainTab == 2 && !stats.players.empty()) {
       const int activeTab = std::clamp(classMatrixTab, 0, 2);
       const auto matrixCell = [activeTab](const DemoMatchPlayerStats& p, std::size_t clsIdx) -> std::uint64_t {
         if (activeTab == 1) return p.killsByClass[clsIdx] + p.assistsByClass[clsIdx];
@@ -4117,10 +4414,12 @@ struct D2dShellRuntime::Impl {
           && model.visibleAnomalyIndices[index] == model.focusedAnomalyIndex;
         if (focusedRow) {
           const float focusBg[4] = {0.22f, 0.45f, 0.72f, 0.24f};
-          fillRgb(row, focusBg);
+          fillRoundedRgb(row, UiRadiusTokens::scaled(UiRadiusTokens::kXs, scale), focusBg);
         } else if (hoveredRow) {
-          fill(row, UiPalette::Highlight);
+          fillRounded(row, UiRadiusTokens::scaled(UiRadiusTokens::kXs, scale), UiPalette::Highlight);
         }
+        fillRounded({row.x + 1.0f * scale, row.y + 3.0f * scale, 3.0f * scale, (std::max)(0.0f, row.h - 6.0f * scale)},
+          1.5f * scale, isHighlightTimelineKind(anomaly.kind) ? UiPalette::Accent : anomalyKindPalette(anomaly.kind));
         std::wstring label = anomalyKindLabel(anomaly.kind);
         if (anomaly.kind == 14 && anomaly.associatedKills >= 3) {
           label = std::to_wstring(anomaly.associatedKills)
@@ -4209,6 +4508,21 @@ struct D2dShellRuntime::Impl {
             if (timelineShowKills) fill(mark, UiPalette::Highlight);
           } else {
             fill(mark, UiPalette::Line);
+          }
+        }
+        if (timelineShowUbers && callbacks.matchStats && model.overviewLast > model.overviewFirst) {
+          if (const auto* ms = callbacks.matchStats(callbacks.user); ms && ms->valid && !ms->uberEvents.empty()) {
+            const float ovSpan = static_cast<float>(model.overviewLast - model.overviewFirst);
+            constexpr float kOvRedUber[4] = {1.00f, 0.34f, 0.26f, 0.96f};
+            constexpr float kOvBluUber[4] = {0.24f, 0.72f, 1.00f, 0.96f};
+            constexpr float kOvGoldUber[4] = {1.00f, 0.84f, 0.18f, 0.96f};
+            for (const auto& ue : ms->uberEvents) {
+              const float ox = layout.overview.x + layout.overview.w
+                * static_cast<float>(std::clamp(ue.tick, model.overviewFirst, model.overviewLast) - model.overviewFirst) / ovSpan;
+              const float* col = ue.dropped ? kOvGoldUber
+                : (ue.team == 2 ? kOvRedUber : (ue.team == 3 ? kOvBluUber : kOvGoldUber));
+              fillRgb({ox - 1.0f * layout.scale, layout.overview.y, 2.0f * layout.scale, layout.overview.h}, col);
+            }
           }
         }
         stroke({model.overviewWindowX, layout.overview.y, model.overviewWindowW,
@@ -4375,30 +4689,37 @@ struct D2dShellRuntime::Impl {
             mark.team == 2 ? UiPalette::Red : mark.team == 3 ? UiPalette::Blu : UiPalette::Muted);
         }
       }
-      // Gold Uber deployment / red-capped Uber drop markers on timeline kill track.
+      // Team-colored Uber deployment (RED coral-red / BLU sky-blue) & gold-bar Uber drop markers on timeline.
       if (timelineShowUbers && callbacks.matchStats && model.viewTo > model.viewFrom) {
         if (const auto* ms = callbacks.matchStats(callbacks.user); ms && ms->valid && !ms->uberEvents.empty()) {
           const float spanTicks = static_cast<float>(model.viewTo - model.viewFrom);
-          const float uberGold[4] = {1.0f, 0.84f, 0.18f, 0.96f};
-          const float uberDrop[4] = {1.0f, 0.30f, 0.24f, 0.96f};
-          const float trackTop = layout.strip.y + pitch + 2.0f * scale;
-          const float trackH = pitch - 4.0f * scale;
+          const float uberRed[4] = {1.00f, 0.34f, 0.26f, 0.98f};
+          const float uberRedCap[4] = {1.00f, 0.62f, 0.54f, 1.00f};
+          const float uberBlu[4] = {0.24f, 0.72f, 1.00f, 0.98f};
+          const float uberBluCap[4] = {0.58f, 0.88f, 1.00f, 1.00f};
+          const float uberGold[4] = {1.00f, 0.84f, 0.18f, 0.98f};
+          const float trackTop = layout.strip.y + pitch + 1.5f * scale;
+          const float trackH = pitch - 3.0f * scale;
           const bool pointerInStrip = layout.strip.contains(
             static_cast<float>(workspaceTimelinePointer.x),
             static_cast<float>(workspaceTimelinePointer.y));
           float bestUberDist = 7.0f * scale;
           for (const auto& ue : ms->uberEvents) {
-            const std::int32_t serverTick = ue.tick - model.serverToEntryOffset;
-            if (serverTick < model.viewFrom || serverTick > model.viewTo) continue;
-            const float frac = static_cast<float>(serverTick - model.viewFrom) / spanTicks;
+            if (ue.tick < model.viewFrom || ue.tick > model.viewTo) continue;
+            const float frac = static_cast<float>(ue.tick - model.viewFrom) / spanTicks;
             const float ux = strip.trackX0 + frac * w;
-            fillRgb({ux - 1.0f * scale, trackTop, 2.5f * scale, trackH}, ue.dropped ? uberDrop : uberGold);
+            const float* barCol = ue.dropped ? uberGold
+              : (ue.team == 2 ? uberRed : (ue.team == 3 ? uberBlu : uberGold));
+            const float* capCol = ue.team == 2 ? (ue.dropped ? uberRed : uberRedCap)
+              : (ue.team == 3 ? (ue.dropped ? uberBlu : uberBluCap) : uberGold);
+            fillRgb({ux - 1.25f * scale, trackTop, 2.5f * scale, trackH}, barCol);
+            fillRgb({ux - 2.5f * scale, trackTop, 5.0f * scale, 2.5f * scale}, capCol);
             if (pointerInStrip) {
               const float dist = std::fabs(static_cast<float>(workspaceTimelinePointer.x) - ux);
               if (dist < bestUberDist) {
                 bestUberDist = dist;
                 const float tSec = model.timelineTickRate > 0.0
-                  ? static_cast<float>(ue.tick / model.timelineTickRate) : 0.0f;
+                  ? static_cast<float>((std::max)(0, ue.tick - model.serverToEntryOffset) / model.timelineTickRate) : 0.0f;
                 std::wstring medicName;
                 for (const auto& mp : ms->players) {
                   if (mp.userId == ue.medicUserId && !mp.name.empty()) {
@@ -4644,6 +4965,7 @@ struct D2dShellRuntime::Impl {
   }
 
   static LRESULT CALLBACK timelineDisplayPopupProc(HWND popup, UINT message, WPARAM wp, LPARAM lp) {
+    try {
     if (message == WM_NCCREATE) {
       const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lp);
       SetWindowLongPtrW(popup, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
@@ -4736,6 +5058,9 @@ struct D2dShellRuntime::Impl {
       break;
     }
     return DefWindowProcW(popup, message, wp, lp);
+    } catch (...) {
+      return DefWindowProcW(popup, message, wp, lp);
+    }
   }
 
   void openTimelineDisplayPopup(HWND owner, const WorkspaceLayout& layout) {
@@ -4832,6 +5157,7 @@ struct D2dShellRuntime::Impl {
   }
 
   static LRESULT CALLBACK matchStatsProc(HWND popup, UINT message, WPARAM wp, LPARAM lp) {
+    try {
     if (message == WM_NCCREATE) {
       const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lp);
       SetWindowLongPtrW(popup, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
@@ -4920,6 +5246,21 @@ struct D2dShellRuntime::Impl {
         } else if (it->kind == MatchStatsHitKind::ClassMatrixTab) {
           self->classMatrixTab = std::clamp(it->payload, 0, 2);
           InvalidateRect(popup, nullptr, FALSE);
+        } else if (it->kind == MatchStatsHitKind::MainTab) {
+          self->matchStatsMainTab = std::clamp(it->payload, 0, 2);
+          self->matchStatsScroll = 0;
+          InvalidateRect(popup, nullptr, FALSE);
+        } else if (it->kind == MatchStatsHitKind::SortHeader) {
+          if (it->payload <= 1) {
+            self->matchStatsSortCol = -1;
+          } else if (self->matchStatsSortCol == it->payload) {
+            self->matchStatsSortDesc = !self->matchStatsSortDesc;
+          } else {
+            self->matchStatsSortCol = it->payload;
+            self->matchStatsSortDesc = true;
+          }
+          self->matchStatsScroll = 0;
+          InvalidateRect(popup, nullptr, FALSE);
         } else {
           self->togglePlayerExpanded(it->payload);
           InvalidateRect(popup, nullptr, FALSE);
@@ -4970,6 +5311,9 @@ struct D2dShellRuntime::Impl {
       break;
     }
     return DefWindowProcW(popup, message, wp, lp);
+    } catch (...) {
+      return DefWindowProcW(popup, message, wp, lp);
+    }
   }
 
   bool toggleMatchStats(HWND owner) {
@@ -5104,9 +5448,20 @@ struct D2dShellRuntime::Impl {
         ? static_cast<double>(nowQpc.QuadPart - workspaceCachePaintedQpc) * 1000.0
             / static_cast<double>(workspaceCacheQpcFreq)
         : 1000.0;
+      // C11: Reuse workspaceCache during pause when tick/state are unchanged, and relax the
+      // refresh window to 80 ms while the 30 Hz tactical map overview is open (preventing 33.35 ms misses).
+      const bool mapOpenNow = mapOverviewOpen();
+      const bool toastActiveNow = !toastMessage.empty() && GetTickCount64() < toastUntilMs;
+      const double cacheWindowMs = mapOpenNow ? 80.0 : 33.3;
+      const bool timeOrTickFresh = snapshot.playing
+        ? (sinceCacheMs >= 0.0 && sinceCacheMs < cacheWindowMs)
+        : (snapshot.tick == workspaceCacheTick);
       const bool canReuseWorkspaceCache = workspaceCacheValid && workspaceCache
-        && !workspaceCacheDirty && workspaceCachePlaying && !pressWorkspaceStrip
+        && !workspaceCacheDirty && !pressWorkspaceStrip && !timelineDragging && !timelineEdit
         && !showHotkeyCheatsheet
+        && workspaceCachePlaying == snapshot.playing
+        && workspaceCacheMapOpen == mapOpenNow
+        && workspaceCacheToastActive == toastActiveNow
         && workspaceCacheWidth == width && workspaceCacheHeight == height
         && workspaceCacheTheme == uiTheme()
         && workspaceCacheResultsOpen == resultsOpen
@@ -5116,7 +5471,7 @@ struct D2dShellRuntime::Impl {
         && workspaceCacheCheatsheet == showHotkeyCheatsheet
         && std::fabs(workspaceCachePanelWidth - playerPanelWidthDip) < 0.5f
         && std::fabs(workspaceCacheScale - scale) < 0.001f
-        && sinceCacheMs >= 0.0 && sinceCacheMs < 33.3;
+        && timeOrTickFresh;
       if (canReuseWorkspaceCache) {
         context->SetTarget(targetBitmap.Get());
         context->BeginDraw();
@@ -5208,7 +5563,10 @@ struct D2dShellRuntime::Impl {
       context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
     }
     context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+    // Transparent premultiplied offscreen targets cannot use ClearType subpixel AA cleanly.
+    context->SetTextAntialiasMode(drawingToWorkspaceCache
+      ? D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE
+      : D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
     if (stage == ShellStage::Startup) {
       drawFrame(view, layout, interaction, scale, allRows, shownRows, filter,
         anomalyScroll);
@@ -5218,6 +5576,7 @@ struct D2dShellRuntime::Impl {
         drawChristmasCartoonTf2Logo(context.Get(), scratch.Get(),
           26.0f * scale, 30.0f * scale, 15.0f * scale);
       }
+      drawToast(static_cast<float>(width), static_cast<float>(height), scale);
     } else {
       if (uiTheme() == UiTheme::Christmas) {
         const float rim = 10.0f * scale;
@@ -5262,6 +5621,20 @@ struct D2dShellRuntime::Impl {
         context->DrawText(helpText, static_cast<UINT32>(wcslen(helpText)), formats[0].Get(),
           D2D1::RectF(cx + 18.0f, cy + 16.0f, cx + cardW - 18.0f, cy + cardH - 14.0f), scratch.Get());
       }
+      if (timelineDragging && (timelineFollow || timelineDragPlayhead) && timelinePendingSeekTick >= 0) {
+        const float bubbleW = 132.0f * scale;
+        const float bubbleH = 24.0f * scale;
+        const float bx = std::clamp(static_cast<float>(workspaceTimelinePointer.x) - bubbleW * 0.5f,
+          8.0f * scale, (std::max)(8.0f * scale, static_cast<float>(width) - bubbleW - 8.0f * scale));
+        const float by = (std::max)(44.0f * scale, workspace.strip.y - bubbleH - 8.0f * scale);
+        const float secs = model.timelineTickRate > 0.0
+          ? static_cast<float>(timelinePendingSeekTick) / static_cast<float>(model.timelineTickRate) : 0.0f;
+        const std::wstring tip = formatDuration(secs) + L" · #" + std::to_wstring(timelinePendingSeekTick);
+        fillRounded({bx, by, bubbleW, bubbleH}, UiRadiusTokens::scaled(UiRadiusTokens::kXs, scale), UiPalette::Highlight);
+        stroke({bx, by, bubbleW, bubbleH}, UiPalette::Accent, 1.0f, false);
+        text(FontSlot::Small, tip, {bx, by, bubbleW, bubbleH}, UiPalette::Text, DWRITE_TEXT_ALIGNMENT_CENTER);
+      }
+      drawToast(static_cast<float>(width), static_cast<float>(height), scale);
       workspaceModel = std::move(model);
     }
     HRESULT result = context->EndDraw();
@@ -5270,6 +5643,9 @@ struct D2dShellRuntime::Impl {
       QueryPerformanceCounter(&paintedQpc);
       workspaceCacheValid = true;
       workspaceCacheDirty = false;
+      workspaceCacheTick = snapshot.tick;
+      workspaceCacheMapOpen = mapOverviewOpen();
+      workspaceCacheToastActive = !toastMessage.empty() && GetTickCount64() < toastUntilMs;
       workspaceCacheResultsOpen = resultsOpen;
       workspaceCacheHighlightsTab = workspaceHighlightsTab;
       workspaceCacheSkipMotion = snapshot.skipMotionAnalysis;
@@ -5334,6 +5710,10 @@ bool D2dShellRuntime::enable(const D2dRuntimeCallbacks& callbacks, HWND window) 
 
 void D2dShellRuntime::disable() {
   if (!impl_) return;
+  impl_->flushTimelineStateSave(impl_->window);
+  if (impl_->window && IsWindow(impl_->window)) {
+    KillTimer(impl_->window, Impl::kToastTimerId);
+  }
   if (impl_->xmasTimerActive && impl_->window && IsWindow(impl_->window)) {
     KillTimer(impl_->window, Impl::kXmasTwinkleTimerId);
     impl_->xmasTimerActive = false;
@@ -5342,6 +5722,13 @@ void D2dShellRuntime::disable() {
   impl_->enabled = false;
   impl_->mouseTracking = false;
   impl_->interaction = StartupInteraction{};
+  impl_->releaseGraphics();
+}
+
+void D2dShellRuntime::releaseDeviceResources() {
+  if (!impl_) return;
+  impl_->releaseStatsTarget();
+  impl_->releaseTimelineDisplayTarget();
   impl_->releaseGraphics();
 }
 
@@ -5381,12 +5768,21 @@ bool D2dShellRuntime::toggleMatchStats(HWND owner) {
   return impl_ && impl_->toggleMatchStats(owner);
 }
 
+void D2dShellRuntime::showToast(HWND owner, std::wstring message) {
+  if (impl_) impl_->showToast(owner, std::move(message));
+}
+
 void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*context*/,
     IDXGISwapChain* swapChain, unsigned width, unsigned height) {
   if (!impl_ || !impl_->enabled || !impl_->callbacks.snapshot) return;
+  const bool mapOpenNow = mapOverviewOpen();
+  const bool toastActiveNow = !impl_->toastMessage.empty() && GetTickCount64() < impl_->toastUntilMs;
   if (impl_->stage == ShellStage::Workspace && impl_->workspaceCacheValid && impl_->workspaceCache
       && !impl_->workspaceCacheDirty && impl_->workspaceCachePlaying && !impl_->pressWorkspaceStrip
+      && !impl_->timelineDragging && !impl_->timelineEdit
       && !impl_->showHotkeyCheatsheet
+      && impl_->workspaceCacheMapOpen == mapOpenNow
+      && impl_->workspaceCacheToastActive == toastActiveNow
       && impl_->workspaceCacheWidth == width && impl_->workspaceCacheHeight == height
       && impl_->workspaceCacheTheme == uiTheme()
       && impl_->workspaceCacheResultsOpen == impl_->resultsOpen
@@ -5400,7 +5796,8 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
     QueryPerformanceCounter(&nowQpc);
     const double sinceCacheMs = static_cast<double>(nowQpc.QuadPart - impl_->workspaceCachePaintedQpc) * 1000.0
         / static_cast<double>(impl_->workspaceCacheQpcFreq);
-    if (sinceCacheMs >= 0.0 && sinceCacheMs < 33.3 && impl_->ensureTarget(swapChain, width, height)) {
+    const double cacheWindowMs = mapOpenNow ? 80.0 : 33.3;
+    if (sinceCacheMs >= 0.0 && sinceCacheMs < cacheWindowMs && impl_->ensureTarget(swapChain, width, height)) {
       impl_->context->SetTarget(impl_->targetBitmap.Get());
       impl_->context->BeginDraw();
       impl_->context->DrawBitmap(impl_->workspaceCache.Get());
@@ -5604,7 +6001,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
           if (!workspaceLayout.zoomPresets[i].contains(matchX, matchY)) continue;
           impl_->timelineLength = static_cast<int>(std::lround(kTimelinePresetSeconds[i] * timeline.timelineTickRate));
           centerTimeline(playhead);
-          impl_->saveTimelineState();
+          impl_->scheduleSaveTimelineState(window);
           InvalidateRect(window, nullptr, FALSE);
           return true;
         }
@@ -5634,6 +6031,11 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         impl_->workspaceCacheDirty = true;
         InvalidateRect(window, nullptr, FALSE);
       }
+      if (message == WM_MOUSELEAVE && impl_->workspaceHoverPlayerEntity >= 0) {
+        impl_->workspaceHoverPlayerEntity = -1;
+        impl_->workspaceCacheDirty = true;
+        InvalidateRect(window, nullptr, FALSE);
+      }
     } else if (message == WM_MOUSEMOVE && !impl_->splitterDragging) {
       if (impl_->workspaceTimelinePointer.x < 0) {
         TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window, 0};
@@ -5641,7 +6043,34 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       }
       impl_->workspaceTimelinePointer = {static_cast<LONG>(matchX), static_cast<LONG>(matchY)};
       impl_->workspaceCacheDirty = true;
-      InvalidateRect(window, nullptr, FALSE);
+    }
+    if (message == WM_MOUSEMOVE && !impl_->splitterDragging && !impl_->timelineDragging) {
+      int nextHoverPlayer = -1;
+      const auto pRows = workspacePlayerRows(workspaceLayout, impl_->workspaceModel.players);
+      for (std::size_t pi = 0; pi < pRows.size() && pi < impl_->workspaceModel.players.size(); ++pi) {
+        if (pRows[pi].contains(matchX, matchY)) {
+          nextHoverPlayer = impl_->workspaceModel.players[pi].entity;
+          break;
+        }
+      }
+      if (nextHoverPlayer != impl_->workspaceHoverPlayerEntity) {
+        impl_->workspaceHoverPlayerEntity = nextHoverPlayer;
+        impl_->workspaceCacheDirty = true;
+        InvalidateRect(window, nullptr, FALSE);
+      }
+      const D2dWorkspaceHit curHit = hitTestWorkspace(workspaceLayout,
+        impl_->workspaceModel, matchX, matchY);
+      if (curHit.kind == D2dWorkspaceHitKind::PanelSplitter) {
+        SetCursor(LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_SIZEWE)));
+      } else if (nextHoverPlayer >= 0
+          || (curHit.kind != D2dWorkspaceHitKind::None)
+          || workspaceLayout.matchStatsButton.contains(matchX, matchY)
+          || workspaceLayout.timelineDisplayButton.contains(matchX, matchY)) {
+        SetCursor(LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_HAND)));
+      }
+      if (workspaceLayout.strip.contains(matchX, matchY)) {
+        InvalidateRect(window, nullptr, FALSE);
+      }
     }
     if (message == WM_MOUSELEAVE
         || (message == WM_MOUSEMOVE && !workspaceLayout.anomalyPanel.contains(matchX, matchY))) {
@@ -5800,7 +6229,7 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
               + (impl_->timelineFollow ? -delta : delta), 0, snapshot.ticks);
             if (targetTick != impl_->timelineLastSeekTick) {
               const ULONGLONG nowMs = GetTickCount64();
-              if (impl_->timelineLastSeekMs == 0 || (nowMs - impl_->timelineLastSeekMs) >= 33ULL) {
+              if (impl_->timelineLastSeekMs == 0 || (nowMs - impl_->timelineLastSeekMs) >= 16ULL) {
                 impl_->callbacks.seekTick(impl_->callbacks.user, targetTick);
                 impl_->timelineLastSeekTick = targetTick;
                 impl_->timelinePendingSeekTick = -1;
@@ -5887,15 +6316,20 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
           / (std::max)(1.0f, strip.trackX1 - strip.trackX0), 0.0f, 1.0f);
         impl_->timelineFrom = timeline.viewFrom + static_cast<int>(std::lround(anchor * (viewSpan - length)));
         impl_->timelineLength = length;
-        impl_->saveTimelineState();
+        impl_->scheduleSaveTimelineState(window);
         InvalidateRect(window, nullptr, FALSE);
         return true;
       }
       if (!workspaceLayout.anomalyList.contains(static_cast<float>(position.x),
           static_cast<float>(position.y))) return false;
-      impl_->workspaceAnomalyScroll = std::clamp(impl_->workspaceModel.firstAnomaly
-          - GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA, 0, impl_->workspaceModel.maxAnomalyScroll);
-      InvalidateRect(window, nullptr, FALSE);
+      impl_->workspaceWheelRemainder += GET_WHEEL_DELTA_WPARAM(wParam);
+      const int notches = impl_->workspaceWheelRemainder / WHEEL_DELTA;
+      if (notches != 0) {
+        impl_->workspaceWheelRemainder -= notches * WHEEL_DELTA;
+        impl_->workspaceAnomalyScroll = std::clamp(impl_->workspaceModel.firstAnomaly
+            - notches, 0, impl_->workspaceModel.maxAnomalyScroll);
+        InvalidateRect(window, nullptr, FALSE);
+      }
       return true;
     }
     const float clickX = static_cast<float>(static_cast<short>(LOWORD(lParam)));
@@ -6171,8 +6605,15 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         && hit.index >= 0
         && static_cast<std::size_t>(hit.index) < impl_->workspaceModel.players.size()
         && impl_->callbacks.followEntity) {
-      const std::int32_t entity = impl_->workspaceModel.players[
-        static_cast<std::size_t>(hit.index)].entity;
+      const auto& clicked = impl_->workspaceModel.players[static_cast<std::size_t>(hit.index)];
+      if (impl_->workspaceModel.isPovDemo && clicked.alive && !clicked.inPvs) {
+        impl_->showToast(window, uiPick(
+          L"\u8be5\u73a9\u5bb6\u5f53\u524d\u4e0d\u5728\u5f55\u5236\u8005 PVS \u89c6\u91ce\u5185",
+          L"Player is outside recorder PVS",
+          L"\ud50c\ub808\uc774\uc5b4\uac00 \ub179\ud654\uc790 PVS \ubc16\uc5d0 \uc788\uc2b5\ub2c8\ub2e4"));
+        return true;
+      }
+      const std::int32_t entity = clicked.entity;
       if (entity >= 0) {
         impl_->callbacks.followEntity(impl_->callbacks.user, entity);
         InvalidateRect(window, nullptr, FALSE);
@@ -6234,6 +6675,18 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
     impl_->interaction.hoverFilter = nextFilter;
     if (hoverChanged) {
       InvalidateRect(window, nullptr, FALSE);
+    }
+    if (hit.kind == StartupHitKind::LibrarySearchBox) {
+      SetCursor(LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_IBEAM)));
+    } else if (nextOpen || nextTheme || nextStatus || nextMap || nextCacheClear
+        || nextRecent >= 0 || nextAnomaly >= 0 || nextFilter >= 0
+        || hit.kind == StartupHitKind::BatchScanButton
+        || hit.kind == StartupHitKind::LibraryModeToggle
+        || hit.kind == StartupHitKind::LibraryTypeFilter
+        || hit.kind == StartupHitKind::LibraryRecorderFilter
+        || hit.kind == StartupHitKind::LibraryDateFilter
+        || hit.kind == StartupHitKind::LanguageButton) {
+      SetCursor(LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_HAND)));
     }
     return true;
   }
@@ -6344,21 +6797,22 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       const float wx = static_cast<float>(point.x);
       const float wy = static_cast<float>(point.y);
       if (layout.recentList.contains(wx, wy)) {
+        impl_->startupWheelRemainder += GET_WHEEL_DELTA_WPARAM(wParam);
+        const int notches = impl_->startupWheelRemainder / WHEEL_DELTA;
+        if (notches == 0) return true;
+        impl_->startupWheelRemainder -= notches * WHEEL_DELTA;
         if (impl_->libraryMode) {
           const float rowH = 44.0f * layout.scale;
           const float listH = (std::max)(0.0f, layout.recentList.bottom() - (layout.libraryTypeFilter.bottom() + 6.0f * layout.scale));
           const int visible = (std::max)(1, static_cast<int>(listH / rowH));
           const int maxScroll = (std::max)(0, static_cast<int>(impl_->libraryFilteredIndices.size()) - visible);
-          const int notches = GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
-          impl_->libraryScroll = std::clamp(impl_->libraryScroll - (notches > 0 ? 3 : (notches < 0 ? -3 : 0)), 0, maxScroll);
+          impl_->libraryScroll = std::clamp(impl_->libraryScroll - notches * 3, 0, maxScroll);
           InvalidateRect(window, nullptr, FALSE);
           return true;
         }
         if (view.recentFilteredCount > kStartupMaxRecent) {
-          const int notches = GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
           const int maxScroll = static_cast<int>(view.recentFilteredCount - kStartupMaxRecent);
-          const int next = impl_->recentScroll - (notches > 0 ? 1 : (notches < 0 ? -1 : 0));
-          impl_->recentScroll = next < 0 ? 0 : (next > maxScroll ? maxScroll : next);
+          impl_->recentScroll = std::clamp(impl_->recentScroll - notches, 0, maxScroll);
           InvalidateRect(window, nullptr, FALSE);
         }
         return true;
@@ -6366,14 +6820,13 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
       if (!layout.anomalyPanel.contains(wx, wy)) {
         return false;
       }
+      impl_->startupWheelRemainder += GET_WHEEL_DELTA_WPARAM(wParam);
+      const int notches = impl_->startupWheelRemainder / WHEEL_DELTA;
+      if (notches == 0) return true;
+      impl_->startupWheelRemainder -= notches * WHEEL_DELTA;
       const AnomalyListLayout list = computeAnomalyListLayout(layout,
         shownRows.size(), impl_->anomalyScroll);
-      const int notches = GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
-      const int next = impl_->anomalyScroll
-        - (notches > 0 ? 1 : (notches < 0 ? -1 : 0));
-      impl_->anomalyScroll = next < 0 ? 0
-        : (next > static_cast<int>(list.maxScroll)
-          ? static_cast<int>(list.maxScroll) : next);
+      impl_->anomalyScroll = std::clamp(impl_->anomalyScroll - notches, 0, static_cast<int>(list.maxScroll));
       InvalidateRect(window, nullptr, FALSE);
       return true;
     }
@@ -6516,6 +6969,16 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         InvalidateRect(window, nullptr, FALSE);
         return true;
       }
+      if (wParam == Impl::kTimelineSaveTimerId) {
+        impl_->flushTimelineStateSave(window);
+        return true;
+      }
+      if (wParam == Impl::kToastTimerId) {
+        KillTimer(window, Impl::kToastTimerId);
+        impl_->toastMessage.clear();
+        InvalidateRect(window, nullptr, FALSE);
+        return true;
+      }
       if (wParam == Impl::kXmasTwinkleTimerId) {
         if (uiTheme() == UiTheme::Christmas && impl_->stage == ShellStage::Startup) {
           InvalidateRect(window, nullptr, FALSE);
@@ -6551,8 +7014,10 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
           DestroyMenu(menu);
           if (picked == 1u) {
             const std::wstring rawPath = row.path.wstring();
+            // Reject UNC paths (\\server\share) to prevent SMB/NTLM leaks, plus device/control chars.
             auto isSafeExplorerPath = [](const std::wstring& s) {
-              if (s.empty() || s.rfind(L"\\\\.\\", 0) == 0 || s.rfind(L"\\\\?\\", 0) == 0) return false;
+              if (s.size() < 3u) return false;
+              if (s.rfind(L"\\\\", 0) == 0 || s.rfind(L"//", 0) == 0) return false;
               for (wchar_t ch : s) {
                 if (ch < 0x20u || ch == L'"') return false;
               }
@@ -6560,13 +7025,22 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
             };
             std::error_code ec;
             if (isSafeExplorerPath(rawPath) && std::filesystem::exists(row.path, ec) && !ec) {
-              const std::wstring args = L"/select,\"" + rawPath + L"\"";
-              ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+              PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(rawPath.c_str());
+              if (pidl) {
+                const HRESULT shHr = SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
+                ILFree(pidl);
+                if (SUCCEEDED(shHr)) {
+                  impl_->showToast(window, uiPick(L"已在资源管理器中定位", L"Revealed in Explorer", L"탐색기에서 표시됨"));
+                }
+              }
             } else {
-              const std::wstring parentPath = row.path.parent_path().wstring();
+              const auto parent = row.path.parent_path();
+              const std::wstring parentPath = parent.wstring();
               if (isSafeExplorerPath(parentPath)
-                  && std::filesystem::exists(row.path.parent_path(), ec) && !ec) {
+                  && std::filesystem::is_directory(parent, ec) && !ec) {
                 ShellExecuteW(nullptr, L"open", parentPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+              } else {
+                impl_->showToast(window, uiPick(L"已拒绝打开不安全或不存在的路径", L"Refused unsafe or missing path", L"안전하지 않거나 없는 경로"));
               }
             }
           } else if (picked == 2u) {
@@ -6575,17 +7049,25 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
               EmptyClipboard();
               const SIZE_T bytes = (fullPath.size() + 1u) * sizeof(wchar_t);
               HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+              bool copied = false;
               if (mem) {
                 void* dst = GlobalLock(mem);
                 if (dst) {
                   std::memcpy(dst, fullPath.c_str(), bytes);
                   GlobalUnlock(mem);
-                  SetClipboardData(CF_UNICODETEXT, mem);
+                  if (SetClipboardData(CF_UNICODETEXT, mem) != nullptr) {
+                    copied = true;
+                  } else {
+                    GlobalFree(mem);
+                  }
                 } else {
                   GlobalFree(mem);
                 }
               }
               CloseClipboard();
+              if (copied) {
+                impl_->showToast(window, uiPick(L"已复制完整路径", L"Full path copied", L"전체 경로 복사됨"));
+              }
             }
           }
         }

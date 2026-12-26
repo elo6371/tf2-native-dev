@@ -427,9 +427,20 @@ UiShellFullscreenHit hitTestUiShellFullscreenBar(
     int y,
     std::int32_t totalPlaybackTicks);
 
+struct MedicHealTargetHudState {
+  bool active = false;
+  std::int32_t targetEntity = -1;
+  std::string targetName;
+  std::int32_t targetHealth = 0;
+  std::int32_t targetMaxHealth = 150;
+  std::int32_t targetTeam = 0;  // 2=RED, 3=BLU
+  float fadeAlpha = 0.0f;       // 0..1, 0.25s fade after disconnect
+};
+
 void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
     const RECT& viewport, const PlaybackHudState& vitals, const std::string& observedName,
-    bool showNumbers = true, bool thirdPerson = false);
+    bool showNumbers = true, bool thirdPerson = false,
+    const MedicHealTargetHudState* healTarget = nullptr);
 
 void appendUiShellControlPoints(std::vector<UiShellOverlayShape>& shapes,
     const std::vector<UiShellControlPoint>& points, int width, int height, float bottom);

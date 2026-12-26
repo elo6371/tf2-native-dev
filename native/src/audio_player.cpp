@@ -121,7 +121,18 @@ public:
       std::memset(&headers_[i], 0, sizeof(WAVEHDR));
       headers_[i].lpData = reinterpret_cast<LPSTR>(ringPcm_[i].data());
       headers_[i].dwBufferLength = static_cast<DWORD>(ringPcm_[i].size() * sizeof(std::int16_t));
-      waveOutPrepareHeader(hwo_, &headers_[i], sizeof(WAVEHDR));
+      const MMRESULT prep = waveOutPrepareHeader(hwo_, &headers_[i], sizeof(WAVEHDR));
+      if (prep != MMSYSERR_NOERROR) {
+        for (std::size_t j = 0; j < i; ++j) {
+          waveOutUnprepareHeader(hwo_, &headers_[j], sizeof(WAVEHDR));
+        }
+        waveOutClose(hwo_);
+        hwo_ = nullptr;
+        if (event) CloseHandle(event);
+        bufferEvent_ = nullptr;
+        errOut = mmError(prep, "waveOutPrepareHeader");
+        return false;
+      }
       headers_[i].dwFlags |= WHDR_DONE;
     }
     stopRequested_.store(false, std::memory_order_release);

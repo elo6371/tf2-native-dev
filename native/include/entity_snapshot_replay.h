@@ -10,6 +10,8 @@ namespace tf2::native {
 // Called after scanning is complete. The live window keeps its event deltas
 // and exact query semantics, with only its base snapshots stored on disk.
 std::size_t spillLiveEntityCheckpoints(DemoNetworkSummary& summary);
+// M5: Archive and release the trailing live entityHistoryEvents window after scan/stats complete.
+std::size_t spillLiveEntityHistoryTail(DemoNetworkSummary& summary);
 std::shared_ptr<const void> mapPlaybackCacheFile(const std::filesystem::path& path,
     std::size_t& length);
 std::shared_ptr<const void> mapEntityArchiveBytes(const ArchivedEntityStates& archive,

@@ -61,6 +61,33 @@ const std::string& mapOverviewTfRoot();
 void mapOverviewSetHiddenEntity(std::int32_t entity);
 std::int32_t mapOverviewHiddenEntity();
 
+// Tactical drawing board (M overview + Ctrl hold). Strokes live in world coords
+// (worldX, worldY) so window resize or layout changes never cause drift.
+void mapOverviewSetDrawMode(bool active);
+bool mapOverviewDrawMode();
+void mapOverviewSetBrushColor(int index);  // 0=orange, 1=red, 2=blue, 3=green
+int mapOverviewBrushColor();
+void mapOverviewSetBrushSize(int index);   // 0=fine(S), 1=medium(M), 2=thick(L)
+int mapOverviewBrushSize();
+int mapOverviewCycleBrushSize();
+bool mapOverviewBeginStroke(int clientX, int clientY);
+bool mapOverviewExtendStroke(int clientX, int clientY);
+void mapOverviewEndStroke();
+bool mapOverviewEraseAt(int clientX, int clientY);
+bool mapOverviewUndoStroke();
+std::size_t mapOverviewClearStrokes();
+std::size_t mapOverviewStrokeCount();
+bool mapOverviewZoomAt(int clientX, int clientY, int wheelDelta);
+float mapOverviewZoom();
+void mapOverviewResetZoom();
+bool mapOverviewBeginPan(int clientX, int clientY);
+bool mapOverviewExtendPan(int clientX, int clientY);
+void mapOverviewEndPan();
+bool mapOverviewIsPanning();
+bool mapOverviewIsDrawingStroke();
+bool mapOverviewContainsPoint(int clientX, int clientY);
+std::uint64_t mapOverviewRevision();
+
 // ---------------------------------------------------------------- readings
 // One player row as the screen draws it. Built from EntityState by
 // mapOverviewBuildInput, so the entity/property reading lives in exactly one

@@ -1104,7 +1104,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       }
       lighting.sunDirectionAndIntensity.w = BspParser::seesSun(*daViewModelMap_, eye) ? 1.0f : 0.0f;
     }
-    context_->UpdateSubresource(lightingBuffer, 0, nullptr, &lighting, 0, 0);
+    updateDynamicConstantBuffer(context_.Get(), lightingBuffer, &lighting, sizeof(lighting));
   }
   context_->PSSetConstantBuffers(1, 1, &lightingBuffer);
   context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
@@ -1146,7 +1146,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   ID3D11ShaderResourceView* nullView = nullptr;
   if (viewModelDrawRanges_.empty()) {
     constants.material = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
-    context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &constants, 0, 0);
+    updateDynamicConstantBuffer(context_.Get(), viewModelConstants_.Get(), &constants, sizeof(constants));
     context_->PSSetShaderResources(0, 1, &nullView);
     context_->OMSetBlendState(cloakBlend, nullptr, 0xffffffffu);
     context_->Draw(viewModelVertexCount_, 0);
@@ -1171,7 +1171,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
         : viewModelMaterialTextures_.find(materialKey);
       const bool textured = cached != viewModelMaterialTextures_.end();
       constants.material = XMFLOAT4(textured ? 1.0f : 0.0f, alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
-      context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &constants, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), viewModelConstants_.Get(), &constants, sizeof(constants));
       if (textured) {
         auto* textureView = cached->second.Get();
         context_->PSSetShaderResources(0, 1, &textureView);
@@ -1291,7 +1291,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       // a caller that supplied no ranges cannot have wanted a range reading.
       weaponConstants.material = XMFLOAT4(hasWeaponTexture ? 1.0f : 0.0f,
         viewModelWeaponState_.materialAlphaTest ? 1.0f : 0.0f, 0, 0);
-      context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &weaponConstants, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), viewModelConstants_.Get(), &weaponConstants, sizeof(weaponConstants));
       ID3D11ShaderResourceView* weaponAlbedo = hasWeaponTexture ? weaponTexture->second.Get() : nullptr;
       bindSlot0(weaponAlbedo, "weapon-single");
       if (isWorldAtlasView(lastSlot0View_)) ++weaponDrawsWithWorldAtlas_;
@@ -1330,7 +1330,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
         const bool textured = cached != viewModelMaterialTextures_.end();
         weaponConstants.material = XMFLOAT4(textured ? 1.0f : 0.0f,
           alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
-        context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &weaponConstants, 0, 0);
+        updateDynamicConstantBuffer(context_.Get(), viewModelConstants_.Get(), &weaponConstants, sizeof(weaponConstants));
         if (textured) {
           auto* textureView = cached->second.Get();
           bindSlot0(textureView, "weapon-range");
@@ -1395,7 +1395,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
         const bool textured = cached != viewModelMaterialTextures_.end();
         attachConstants.material = XMFLOAT4(textured ? 1.0f : 0.0f,
           variant.alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
-        context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &attachConstants, 0, 0);
+        updateDynamicConstantBuffer(context_.Get(), viewModelConstants_.Get(), &attachConstants, sizeof(attachConstants));
         if (textured) {
           bindSlot0(cached->second.Get(), "weapon-attach-range");
           context_->OMSetBlendState(cloakBlend || variant.translucent
@@ -1444,7 +1444,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       auto* texture = textured ? cached->second.Get() : nullptr;
       offhandConstants.material = XMFLOAT4(textured ? 1.0f : 0.0f,
         variant.alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
-      context_->UpdateSubresource(viewModelConstants_.Get(), 0, nullptr, &offhandConstants, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), viewModelConstants_.Get(), &offhandConstants, sizeof(offhandConstants));
       bindSlot0(texture, "offhand-range");
       context_->OMSetBlendState((cloakBlend || variant.translucent) ? viewModelAlphaBlendState_.Get() : nullptr,
         nullptr, 0xffffffffu);

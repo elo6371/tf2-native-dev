@@ -358,9 +358,9 @@
   };
   struct AsyncSoundCache {
     enum : std::size_t {
-      kSoundCacheLimit = 64u * 1024u * 1024u,
+      kSoundCacheLimit = 40u * 1024u * 1024u,
       kSoundCacheEntryLimit = 1024u,
-      kPrewarmByteLimit = 48u * 1024u * 1024u,
+      kPrewarmByteLimit = 24u * 1024u * 1024u,
     };
     std::vector<std::shared_ptr<const tf2::native::VpkArchive>> archives;
     std::mutex mutex;
@@ -649,6 +649,10 @@
       demoSuffix = L" | Demo error: " + std::wstring(demoHeader.error.begin(), demoHeader.error.end());
     }
   }
+  // P1 #5: soundTimeline and the startup title counts have already consumed raw/decoded sound arrays;
+  // release them before GPU upload and playback begin.
+  std::vector<tf2::native::RawSoundMessage>{}.swap(demoNetworkSummary.rawSoundMessages);
+  std::vector<tf2::native::DecodedSoundEvent>{}.swap(demoNetworkSummary.decodedSoundEvents);
   const std::string lightmapStateNarrow = tf2::native::BspParser::lightmapModeName(displayMap.lightmapMode);
   const std::wstring lightmapState(lightmapStateNarrow.begin(), lightmapStateNarrow.end());
   const std::wstring lightmapTone = displayMap.lightmapMode == tf2::native::BspLightmapMode::RgbExp32 ? L" tone=ldr-clamp" : L"";
@@ -940,6 +944,9 @@
   int sm5Samples = 0;
   double sm5SumPre = 0.0, sm5SumSnap = 0.0, sm5SumBuild = 0.0, sm5SumAttach = 0.0;
   double sm5SumDynBrush = 0.0, sm5SumPlayerAnim = 0.0, sm5SumStaticProp = 0.0;
+  double sm5SumMsgPump = 0.0, sm5SumLatWait = 0.0, sm5SumD3d = 0.0;
+  double sm5SumD2d = 0.0, sm5SumPresent = 0.0, sm5SumFrameWait = 0.0;
+  double sm5LastFrameWaitMs = 0.0;
   std::int32_t cachedBrushEntityTick = -1;
   std::size_t cachedBrushEntityStatesSize = 0;
   std::unordered_map<std::int32_t, std::int32_t> cachedBrushEntityByModel;

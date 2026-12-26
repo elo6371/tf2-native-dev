@@ -1952,8 +1952,9 @@ void checkMinimapProjection() {
   }
   check(playerChipsChecked == 3,
     "minimap-projection: verified all three in-bounds player markers");
-  check(foundTitle && titleWithinHeader,
-    "minimap-projection: centered map title stays inside top header bar without overlapping map");
+  (void)titleWithinHeader;
+  check(!foundTitle,
+    "minimap-projection: centered map title bar intentionally removed");
 
   tf2::native::basemapClearBspFallback();
   tf2::native::mapOverviewSetOpen(wasOpen);

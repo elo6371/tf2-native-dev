@@ -347,6 +347,7 @@ bool Renderer::drawPopout(float clearRed, float clearGreen, float clearBlue) {
     std::wstring savedCaptureDepthPath;
     bool savedHudEnabled = false;
     bool savedSniperZoomed = false;
+    SniperScopeState savedSniperScope{};
     std::optional<bool> savedMapOverviewBlurOpen;
     bool savedVsync = false;
     DirectX::XMFLOAT4X4 savedFrameView{};
@@ -373,6 +374,7 @@ bool Renderer::drawPopout(float clearRed, float clearGreen, float clearBlue) {
       savedCaptureDepthPath = r.captureDepthPath_;
       savedHudEnabled = r.hudEnabled_;
       savedSniperZoomed = r.sniperZoomed_;
+      savedSniperScope = r.sniperScope_;
       savedMapOverviewBlurOpen = r.mapOverviewBlurOpen_;
       savedVsync = r.settings_.vsync;
       savedFrameView = r.frameView_;
@@ -401,6 +403,7 @@ bool Renderer::drawPopout(float clearRed, float clearGreen, float clearBlue) {
       r.captureDepthPath_.clear();
       r.hudEnabled_ = false;
       r.sniperZoomed_ = false;
+      r.sniperScope_ = {};
       r.mapOverviewBlurOpen_.reset();
       r.settings_.vsync = false;
       r.projectedSceneText_.clear();
@@ -423,6 +426,7 @@ bool Renderer::drawPopout(float clearRed, float clearGreen, float clearBlue) {
       r.captureDepthPath_ = savedCaptureDepthPath;
       r.hudEnabled_ = savedHudEnabled;
       r.sniperZoomed_ = savedSniperZoomed;
+      r.sniperScope_ = savedSniperScope;
       r.mapOverviewBlurOpen_ = savedMapOverviewBlurOpen;
       r.settings_.vsync = savedVsync;
       r.frameView_ = savedFrameView;
@@ -1154,8 +1158,11 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     worldNearPlaneNormalized_ = worldNearPlane;
     worldFarPlaneNormalized_ = worldFarPlane;
     constexpr float kSniperZoomFov = 20.0f;
-    const bool scopedPane = sniperZoomed_ && paneIndex == 0u;
-    const float worldHorizontalFov = scopedPane ? kSniperZoomFov : settings_.worldFov;
+    const float scopeFovBlend = (paneIndex == 0u)
+      ? std::clamp(sniperScope_.fovBlend, 0.0f, 1.0f) : 0.0f;
+    const bool scopedPane = scopeFovBlend > 0.001f;
+    const float worldHorizontalFov = settings_.worldFov
+      + (kSniperZoomFov - settings_.worldFov) * scopeFovBlend;
     const float worldVerticalFov = sourceHorizontalFovToVertical(worldHorizontalFov);
     // N17 item 5: state the projection this frame actually used. 5a599d1e fixed
     // the world FOV conversion; this line is what makes the fix readable in a
@@ -1547,7 +1554,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         worldLights_.bspVisibleClusters.empty() ? "none" : "map",
         bspPvsRejected, bspKept, bspSelected);
     }
-    context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &constants, 0, 0);
+    updateDynamicConstantBuffer(context_.Get(), worldConstants_.Get(), &constants, sizeof(constants));
     frameConstantsValid = true;
     // T105: the model lighting block, filled from the same worldLights_ the
     // four lines above read, and uploaded here so every pass that binds it
@@ -1557,7 +1564,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     // colours rather than having to trust that the fill did what it says.
     if (modelLightingConstants_) {
       const ModelLightingConstantsData lighting = buildModelLightingConstants();
-      context_->UpdateSubresource(modelLightingConstants_.Get(), 0, nullptr, &lighting, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), modelLightingConstants_.Get(), &lighting, sizeof(lighting));
       if (!capturePath_.empty()) {
         std::printf("capture: model-lighting arm=%d trace=%d sunPresent=%d sun=(%.3f,%.3f,%.3f) intensity=%.3f "
           "sky=(%.3f,%.3f,%.3f) ground=(%.3f,%.3f,%.3f) side=(%.3f,%.3f,%.3f)\n",
@@ -1755,7 +1762,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       skyConstants.fogParams = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
       skyConstants.fogColor = XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f);
       skyConstants.fogScale = XMFLOAT4(1.0f, 1.0f, 1.0f, 0.0f);
-      context_->UpdateSubresource(worldSkyConstants_.Get(), 0, nullptr, &skyConstants, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), worldSkyConstants_.Get(), &skyConstants, sizeof(skyConstants));
       // W-1 perf A/B: the constants are uploaded, but the draw waits for the
       // opaque batches -- see the flush points and drawWorldSkyBox above.
       skyDrawPending = true;
@@ -1839,7 +1846,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       sky3dConstants.sunDirectionAndMode = XMFLOAT4(0.0f, 0.0f, 1.0f, 0.0f);
       sky3dConstants.lightCountAndParams = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
       if (sky3dReady) {
-        context_->UpdateSubresource(worldSky3dConstants_.Get(), 0, nullptr, &sky3dConstants, 0, 0);
+        updateDynamicConstantBuffer(context_.Get(), worldSky3dConstants_.Get(), &sky3dConstants, sizeof(sky3dConstants));
         sky3dDrawPending = true;
       }
     }
@@ -1896,7 +1903,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       cb.row0 = DirectX::XMFLOAT4(entry.rows[0], entry.rows[1], entry.rows[2], entry.rows[3]);
       cb.row1 = DirectX::XMFLOAT4(entry.rows[4], entry.rows[5], entry.rows[6], entry.rows[7]);
       cb.row2 = DirectX::XMFLOAT4(entry.rows[8], entry.rows[9], entry.rows[10], entry.rows[11]);
-      context_->UpdateSubresource(brushConstants, 0, nullptr, &cb, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), brushConstants, &cb, sizeof(cb));
       context_->Draw(entry.vertexCount, entry.vertexStart);
       ++worldDynamicBrushDrawCalls_;
     }
@@ -1984,7 +1991,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         // per-entity mask it does not belong to.
         : 4.0f;
       debugConstants.envFeatures.y = debugViewNow == 3 ? 1.0f : 0.0f;
-      context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &debugConstants, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), worldConstants_.Get(), &debugConstants, sizeof(debugConstants));
     }
     // ---- T19: one draw per batch, each with its own atlas -----------------
     // A batch is a contiguous index range and the atlas it was laid out in, so
@@ -2202,7 +2209,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     capturePassDepth("30-world-done");
     }
     if (worldDebugView_ != 0 && frameConstantsValid) {
-      context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &frameConstants, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), worldConstants_.Get(), &frameConstants, sizeof(frameConstants));
     }
   } else if (!worldDiagnosticIsolation_) {
     // W-1 perf A/B: this quad is painted OVER the sky, so the sky still has to
@@ -2337,7 +2344,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       waterOnlyConstants.lightmapFeatures.y = waterBumpFlag;
       waterOnlyConstants.envFeatures.x = 0.0f;
       if (settings_.daModelLighting) waterOnlyConstants.lightmapFeatures.z = 3.0f;
-      context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &waterOnlyConstants, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), worldConstants_.Get(), &waterOnlyConstants, sizeof(waterOnlyConstants));
     }
     if (settings_.daModelLighting) {
       context_->OMSetBlendState(worldAlphaBlendState_.Get(), nullptr, 0xffffffffu);
@@ -2361,7 +2368,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     context_->PSSetShaderResources(3, 1, &noLightmap);
     context_->PSSetShaderResources(5, 1, &noCube);
     if (waterConstantsDiffer) {
-      context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &frameConstants, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), worldConstants_.Get(), &frameConstants, sizeof(frameConstants));
     }
   }
   // The water surface is ordinal 2 and the entity markers 3, so that the
@@ -2507,7 +2514,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           : (worldDebugView_ == 9 || worldDebugView_ == kWorldDebugViewPropId) ? 11.0f : 4.0f;
         entityConstants.envFeatures.y = worldDebugView_ == 3 ? 1.0f : 0.0f;
       }
-      context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &entityConstants, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), worldConstants_.Get(), &entityConstants, sizeof(entityConstants));
     }
     // R1b: the depth the entity pass starts from, so the first drawn range is
     // measured against the world pass rather than against nothing.
@@ -2535,7 +2542,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     if (pass == 0 || (pass == 2 && drawSkyProps)) {
       const auto& constants = skybox ? sky3dConstants : entityConstants;
       context_->RSSetViewports(1, skybox ? &skyViewport : &viewport);
-      context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &constants, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), worldConstants_.Get(), &constants, sizeof(constants));
     }
     for (const auto& range : entityModelDrawRanges_) {
       if (range.skybox != skybox) continue;
@@ -2615,7 +2622,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         range.proxy.sineColor ? 1.0f : 0.0f, range.cloaked ? 1.0f : 0.0f, skybox ? 1.0f : 0.0f);
       if (proxyBuffer && (!hasProxyConstants
           || std::memcmp(&proxyConstants, &lastProxyConstants, sizeof(proxyConstants)) != 0)) {
-        context_->UpdateSubresource(proxyBuffer, 0, nullptr, &proxyConstants, 0, 0);
+        updateDynamicConstantBuffer(context_.Get(), proxyBuffer, &proxyConstants, sizeof(proxyConstants));
         lastProxyConstants = proxyConstants;
         hasProxyConstants = true;
       }
@@ -2676,7 +2683,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     ID3D11ShaderResourceView* noLeafView = nullptr;
     context_->PSSetShaderResources(12, 1, &noLeafView);
     if (entityConstantsDiffer) {
-      context_->UpdateSubresource(worldConstants_.Get(), 0, nullptr, &frameConstants, 0, 0);
+      updateDynamicConstantBuffer(context_.Get(), worldConstants_.Get(), &frameConstants, sizeof(frameConstants));
     }
   }
   ++framePassOrdinal_;
@@ -2728,7 +2735,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           frameEye_[0], frameEye_[1], frameEye_[2], kOverlaySilhouetteExpandPixels);
         overlayConstants.mode = DirectX::XMFLOAT4(1.0f,
           2.0f / static_cast<float>(paneWidth), 2.0f / static_cast<float>(paneHeight), 0.0f);
-        context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &overlayConstants, 0, 0);
+        updateDynamicConstantBuffer(context_.Get(), overlayConstants_.Get(), &overlayConstants, sizeof(overlayConstants));
         // Its own rasterizer and depth state, so the world's cull and depth
         // settings cannot leak in and the overlay's cannot leak out.
         context_->RSSetState(overlayRasterizerState_.Get());
@@ -2761,35 +2768,125 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           auto* boneView = entityBoneView_.Get();
           context_->VSSetShaderResources(4, 1, &boneView);
           auto* instanceBuffer = overlayInstanceBuffer_.Get();
+          // v0.1.6 dual-state depth-aware R8G8B8A8_UNORM + 8-neighbor Sobel composite
+          // for single-sampled single-pane X-ray outlines; falls back cleanly to stencil
+          // under MSAA or split-pane mode so depth/UV stay strictly exact.
+          bool usedDualSobel = false;
+          if (xraySlot && !multisampleScene_ && paneCount == 1u && depthStencilView_
+              && overlayMaskPixelShader_ && overlaySobelPixelShader_
+              && heatVignetteVertexShader_ && overlayMaskVisibleDepthState_
+              && overlayMaskOccludedDepthState_ && worldAlphaBlendState_ && hudDepthStencilState_) {
+            if (!overlayMaskTexture_ || overlayMaskWidth_ != width_ || overlayMaskHeight_ != height_) {
+              overlayMaskSrv_.Reset();
+              overlayMaskRtv_.Reset();
+              overlayMaskTexture_.Reset();
+              D3D11_TEXTURE2D_DESC td{};
+              td.Width = width_;
+              td.Height = height_;
+              td.MipLevels = 1;
+              td.ArraySize = 1;
+              td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+              td.SampleDesc.Count = 1;
+              td.Usage = D3D11_USAGE_DEFAULT;
+              td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+              if (SUCCEEDED(device_->CreateTexture2D(&td, nullptr, overlayMaskTexture_.GetAddressOf()))
+                  && SUCCEEDED(device_->CreateRenderTargetView(overlayMaskTexture_.Get(), nullptr, overlayMaskRtv_.GetAddressOf()))
+                  && SUCCEEDED(device_->CreateShaderResourceView(overlayMaskTexture_.Get(), nullptr, overlayMaskSrv_.GetAddressOf()))) {
+                overlayMaskWidth_ = width_;
+                overlayMaskHeight_ = height_;
+              } else {
+                overlayMaskSrv_.Reset();
+                overlayMaskRtv_.Reset();
+                overlayMaskTexture_.Reset();
+                overlayMaskWidth_ = 0;
+                overlayMaskHeight_ = 0;
+              }
+            }
+            if (overlayMaskRtv_ && overlayMaskSrv_) {
+              ID3D11RenderTargetView* savedRtv = nullptr;
+              ID3D11DepthStencilView* savedDsv = nullptr;
+              context_->OMGetRenderTargets(1, &savedRtv, &savedDsv);
+              ID3D11RenderTargetView* maskRtv = overlayMaskRtv_.Get();
+              const float clearZero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+              context_->ClearRenderTargetView(maskRtv, clearZero);
+              context_->OMSetRenderTargets(1, &maskRtv, depthStencilView_.Get());
+              context_->PSSetShader(overlayMaskPixelShader_.Get(), nullptr, 0);
+              // Occluded pass (behind walls -> alpha = 0.5)
+              overlayConstants.mode.x = 0.0f;
+              overlayConstants.mode.w = 0.5f;
+              updateDynamicConstantBuffer(context_.Get(), overlayConstants_.Get(), &overlayConstants, sizeof(overlayConstants));
+              context_->OMSetDepthStencilState(overlayMaskOccludedDepthState_.Get(), 0);
+              for (const auto& range : overlayDrawRanges_) {
+                if (range.depth != list.depth || !range.vertexBuffer
+                    || range.vertexCount < 3 || range.instanceCount == 0) continue;
+                drawModelRange(context_.Get(), range.vertexBuffer, instanceBuffer, range.indexBuffer,
+                  0, range.vertexCount, range.instanceStart, range.instanceCount);
+                ++overlayPassReading_.drawCalls;
+              }
+              // Visible pass (in front of walls -> alpha = 1.0 overwrites occluded)
+              overlayConstants.mode.w = 1.0f;
+              updateDynamicConstantBuffer(context_.Get(), overlayConstants_.Get(), &overlayConstants, sizeof(overlayConstants));
+              context_->OMSetDepthStencilState(overlayMaskVisibleDepthState_.Get(), 0);
+              for (const auto& range : overlayDrawRanges_) {
+                if (range.depth != list.depth || !range.vertexBuffer
+                    || range.vertexCount < 3 || range.instanceCount == 0) continue;
+                drawModelRange(context_.Get(), range.vertexBuffer, instanceBuffer, range.indexBuffer,
+                  0, range.vertexCount, range.instanceStart, range.instanceCount);
+                ++overlayPassReading_.drawCalls;
+              }
+              // Composite fullscreen Sobel edges back onto scene target.
+              context_->OMSetRenderTargets(1, &savedRtv, savedDsv);
+              if (savedRtv) savedRtv->Release();
+              if (savedDsv) savedDsv->Release();
+              context_->IASetInputLayout(nullptr);
+              context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+              context_->VSSetShader(heatVignetteVertexShader_.Get(), nullptr, 0);
+              context_->PSSetShader(overlaySobelPixelShader_.Get(), nullptr, 0);
+              ID3D11ShaderResourceView* maskSrv = overlayMaskSrv_.Get();
+              context_->PSSetShaderResources(0, 1, &maskSrv);
+              context_->OMSetDepthStencilState(hudDepthStencilState_.Get(), 0);
+              context_->OMSetBlendState(worldAlphaBlendState_.Get(), nullptr, 0xffffffffu);
+              context_->Draw(3, 0);
+              ++overlayPassReading_.drawCalls;
+              ID3D11ShaderResourceView* nullSrv = nullptr;
+              context_->PSSetShaderResources(0, 1, &nullSrv);
+              context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+              usedDualSobel = true;
+            }
+          }
           // Mark the original coverage, then draw the expanded mesh outside it.
           // Each pane and depth mode starts with an empty stencil mask.
           const std::size_t depthIndex = xraySlot ? 0u : 1u;
-          context_->ClearDepthStencilView(depthStencilView_.Get(), D3D11_CLEAR_STENCIL, 1.0f, 0);
-          overlayConstants.mode.x = 0.0f;
-          context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &overlayConstants, 0, 0);
-          context_->OMSetDepthStencilState(overlayOutlineMaskState_[depthIndex].Get(), kOutlineStencilBit);
-          context_->PSSetShader(nullptr, nullptr, 0);
-          for (const auto& range : overlayDrawRanges_) {
-            if (range.depth != list.depth || !range.vertexBuffer
-                || range.vertexCount < 3 || range.instanceCount == 0) continue;
-            drawModelRange(context_.Get(), range.vertexBuffer, instanceBuffer, range.indexBuffer,
-              0, range.vertexCount, range.instanceStart, range.instanceCount);
-            ++overlayPassReading_.drawCalls;
+          if (!usedDualSobel) {
+            context_->ClearDepthStencilView(depthStencilView_.Get(), D3D11_CLEAR_STENCIL, 1.0f, 0);
+            overlayConstants.mode.x = 0.0f;
+            updateDynamicConstantBuffer(context_.Get(), overlayConstants_.Get(), &overlayConstants, sizeof(overlayConstants));
+            context_->OMSetDepthStencilState(overlayOutlineMaskState_[depthIndex].Get(), kOutlineStencilBit);
+            context_->PSSetShader(nullptr, nullptr, 0);
+            for (const auto& range : overlayDrawRanges_) {
+              if (range.depth != list.depth || !range.vertexBuffer
+                  || range.vertexCount < 3 || range.instanceCount == 0) continue;
+              drawModelRange(context_.Get(), range.vertexBuffer, instanceBuffer, range.indexBuffer,
+                0, range.vertexCount, range.instanceStart, range.instanceCount);
+              ++overlayPassReading_.drawCalls;
+            }
+            overlayConstants.mode.x = 1.0f;
+            updateDynamicConstantBuffer(context_.Get(), overlayConstants_.Get(), &overlayConstants, sizeof(overlayConstants));
+            context_->PSSetShader(overlayPixelShader_.Get(), nullptr, 0);
+            context_->OMSetDepthStencilState(overlayOutlineEdgeState_[depthIndex].Get(), 0);
           }
-          overlayConstants.mode.x = 1.0f;
-          context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &overlayConstants, 0, 0);
-          context_->PSSetShader(overlayPixelShader_.Get(), nullptr, 0);
-          context_->OMSetDepthStencilState(overlayOutlineEdgeState_[depthIndex].Get(), 0);
           // One item per frame gets the vertex-level box: 12000 vertices through a
           // matrix is not something to repeat for every silhouette.
           bool vertexBoxDone = false;
           for (const auto& range : overlayDrawRanges_) {
             if (range.depth != list.depth) continue;
             if (!range.vertexBuffer || range.vertexCount < 3 || range.instanceCount == 0) continue;
-            drawModelRange(context_.Get(), range.vertexBuffer, instanceBuffer, range.indexBuffer,
-              0, range.vertexCount, range.instanceStart, range.instanceCount);
+            if (!usedDualSobel) {
+              drawModelRange(context_.Get(), range.vertexBuffer, instanceBuffer, range.indexBuffer,
+                0, range.vertexCount, range.instanceStart, range.instanceCount);
+              ++overlayPassReading_.drawCalls;
+            }
             ++overlayPassReading_.silhouettes;
-            ++overlayPassReading_.drawCalls;
             // Publish where each drawn silhouette lands, so a gate can ask about
             // THAT player's region instead of the whole frame. The box is the
             // projection of the instance's own world-space extent through the SAME
@@ -3070,7 +3167,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     const float invW = paneWidth > 0u ? 2.0f / static_cast<float>(paneWidth) : 0.002f;
     const float invH = paneHeight > 0u ? 2.0f / static_cast<float>(paneHeight) : 0.002f;
     constants.cameraPositionAndExpand = DirectX::XMFLOAT4(invW, invH, 0.0f, 0.0f);
-    context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &constants, 0, 0);
+    updateDynamicConstantBuffer(context_.Get(), overlayConstants_.Get(), &constants, sizeof(constants));
     const UINT trackStride = sizeof(TrajectoryRibbonVertex), trackOffset = 0;
     auto* trackBuffer = projectileTrackVertexBuffer_.Get();
     context_->IASetInputLayout(trajectoryRibbonInputLayout_.Get());
@@ -3130,9 +3227,10 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // P4 (2026-11-22): gameplay effects -- heal beams, flames, crit sparks, uber
   // auras. Depth-tested, no depth write, no ordinal (the overlay's 6 is a contract
   // number). Draws nothing unless --gameplay-fx submitted a non-empty list.
-  const bool fxFollowsViewModel = frameConstantsValid && paneIndex == 0u
-    && !sniperZoomed_ && viewModelState_.enabled && viewModelWeaponState_.healingBeamOwner > 0;
-  if (frameConstantsValid && !fxFollowsViewModel) drawGameplayFxPass(frameConstants.mvp);
+  const bool occludedByOverview = mapOverviewBlurOpen_.value_or(false);
+  const bool fxFollowsViewModel = !occludedByOverview && frameConstantsValid && paneIndex == 0u
+    && !sniperScope_.hideViewModel && viewModelState_.enabled && viewModelWeaponState_.healingBeamOwner > 0;
+  if (!occludedByOverview && frameConstantsValid && !fxFollowsViewModel) drawGameplayFxPass(frameConstants.mvp);
     capturePassDepth("60-overlay");
   // T21: the depth the frame has after the world, water and entity passes and
   // BEFORE the ViewModel pass clears it (the weapon's own pass clears depth so
@@ -3157,15 +3255,16 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   const bool paneStandsInPlayer =
     paneIndex == 0u && paneBoundary_.panes[paneIndex].camera == PaneCameraSource::DemoView;
   bool drewViewModel = false;
-  if ((paneCount == 1u || paneStandsInPlayer) && !(sniperZoomed_ && paneIndex == 0u)) {
+  if (!occludedByOverview && (paneCount == 1u || paneStandsInPlayer)
+      && !(sniperScope_.hideViewModel && paneIndex == 0u)) {
     drewViewModel = drawViewModel(paneWidth, paneHeight,
       fxFollowsViewModel ? &frameConstants.mvp : nullptr);
   }
-  if (fxFollowsViewModel && !drewViewModel) drawGameplayFxPass(frameConstants.mvp);
+  if (!occludedByOverview && fxFollowsViewModel && !drewViewModel) drawGameplayFxPass(frameConstants.mvp);
   context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
   noteDepthState("post-viewmodel:write-all");
   capturePassDepth("80-post-viewmodel");
-  if (!worldDiagnosticIsolation_) drawHeatVignettePass();
+  if (!occludedByOverview && !worldDiagnosticIsolation_) drawHeatVignettePass();
   context_->RSSetState(rasterizerState_.Get());
   // T51: the custom HUD, after everything that draws the world and the weapon
   // and before the frame is captured. It is the LAST pass on purpose: a HUD over
@@ -3289,12 +3388,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   if (paneIndex + 1u == paneCount && prePresentHook_) {
     FrameScopedTimer d2dScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.drawD2dMs);
     context_->OMSetRenderTargets(0, nullptr, nullptr);
-    context_->Flush();
     prePresentHook_(prePresentUser_, device_.Get(), context_.Get(),
       swapChain_.Get(), width_, height_);
-    // D2D's EndDraw submits its own work; flushing the D3D context after it is
-    // the frame boundary the interop sample uses before Present.
-    context_->Flush();
   }
   // Capture before Present: once Present has run the back buffer contents are
   // no longer defined, so this is the only point at which "the frame we just
@@ -3325,9 +3420,12 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     HRESULT result = S_OK;
     {
       FrameScopedTimer presentScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.drawPresentMs);
-      result = swapChain_->Present(settings_.vsync ? 1 : 0, 0);
+      const bool allowTearingNow = tearingSupported_ && !settings_.vsync
+        && swapChain_.Get() != popoutSwapChain_.Get();
+      const UINT presentFlags = allowTearingNow ? DXGI_PRESENT_ALLOW_TEARING : 0u;
+      result = swapChain_->Present(settings_.vsync ? 1 : 0, presentFlags);
     }
-    if (result == DXGI_STATUS_OCCLUDED) { Sleep(33); }
+    occluded_ = (result == DXGI_STATUS_OCCLUDED);
     if (FAILED(result)) { lastError_ = result; return false; }
   }
   return true;
@@ -3464,7 +3562,12 @@ void Renderer::drawHudPass(std::uint32_t paneCount) {
     const float radius = static_cast<float>(std::min(scopePane.width, scopePane.height)) * 0.43f;
     const auto pushScope = [&](float x0, float y0, float x1, float y1) {
       if (x0 >= x1 || y0 >= y1) return;
-      const float colour[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+      const float colour[4] = {
+        sniperScope_.amberFilter ? 1.0f : 0.0f,
+        std::clamp(sniperScope_.lensOpacity, 0.0f, 1.0f),
+        std::clamp(sniperScope_.apertureScale, 0.5f, 1.5f),
+        sniperScope_.headshotReady ? 1.0f : 0.0f,
+      };
       const float local[4] = {(x0 - cx) / radius, (y0 - cy) / radius,
                               (x1 - cx) / radius, (y1 - cy) / radius};
       const float uv[4] = {};
@@ -3486,6 +3589,77 @@ void Renderer::drawHudPass(std::uint32_t paneCount) {
       pushScope(insetRight, insetTop, right, insetBottom);
     } else {
       pushScope(left, top, right, bottom);
+    }
+    // Right-side charge bar (spec §1.4: compact vertical bar / classic subtle bar / off).
+    if (sniperScope_.chargeBarStyle != SniperChargeBarStyle::Off && sniperScope_.lensOpacity > 0.05f) {
+      const float barAlpha = std::clamp(sniperScope_.lensOpacity, 0.0f, 1.0f);
+      const auto pushSolid = [&](float x0, float y0, float x1, float y1,
+          float r, float g, float b, float a) {
+        if (x0 >= x1 || y0 >= y1 || a <= 0.004f) return;
+        const float col[4] = {r, g, b, a};
+        const float loc[4] = {};
+        const float uv[4] = {};
+        pushQuad(x0, y0, x1, y1, col, loc, uv, 1.0f);
+      };
+      const float frac = std::clamp(sniperScope_.chargeFraction, 0.0f, 1.0f);
+      const bool full = sniperScope_.fullCharge;
+      const float flash = std::clamp(sniperScope_.fullChargeFlash, 0.0f, 1.0f);
+      const float fillR = full ? (0.965f + 0.035f * flash) : (0.92f + 0.045f * frac);
+      const float fillG = full ? (0.831f + 0.12f * flash) : (0.89f - 0.06f * frac);
+      const float fillB = full ? (0.420f + 0.25f * flash) : (0.80f - 0.36f * frac);
+      if (sniperScope_.chargeBarStyle == SniperChargeBarStyle::Compact) {
+        const float barW = std::max(6.0f, std::min(10.0f, radius * 0.022f));
+        const float barH = radius * 0.32f;
+        const float barX = cx + 0.24f * radius;
+        const float barY = cy - barH * 0.5f;
+        // S0 track + 1px border.
+        pushSolid(barX - 1.0f, barY - 1.0f, barX + barW + 1.0f, barY + barH + 1.0f,
+          0.42f, 0.36f, 0.31f, 0.65f * barAlpha);
+        pushSolid(barX, barY, barX + barW, barY + barH,
+          0.102f, 0.086f, 0.078f, 0.72f * barAlpha);
+        // Bottom-up fill.
+        const float fillH = barH * frac;
+        if (fillH > 0.5f) {
+          pushSolid(barX, barY + barH - fillH, barX + barW, barY + barH,
+            std::min(1.0f, fillR), std::min(1.0f, fillG), std::min(1.0f, fillB),
+            0.94f * barAlpha);
+        }
+        // 25% / 50% / 75% tick marks.
+        for (float t : {0.25f, 0.50f, 0.75f}) {
+          const float ty = barY + barH * (1.0f - t);
+          pushSolid(barX, ty - 0.5f, barX + barW, ty + 0.5f, 0.06f, 0.05f, 0.04f, 0.75f * barAlpha);
+        }
+        // Top headshot-ready indicator (12x12 bolt/diamond lit when scoped >= 0.20s).
+        const float iconS = std::max(8.0f, std::min(12.0f, barW * 1.3f));
+        const float iconX = barX + (barW - iconS) * 0.5f;
+        const float iconY = barY - iconS - 5.0f;
+        if (sniperScope_.headshotReady) {
+          const float br = full ? 0.965f : 0.98f;
+          const float bg = full ? 0.831f : 0.93f;
+          const float bb = full ? 0.420f : 0.82f;
+          pushSolid(iconX, iconY, iconX + iconS, iconY + iconS * 0.45f, br, bg, bb, 0.96f * barAlpha);
+          pushSolid(iconX + iconS * 0.2f, iconY + iconS * 0.42f, iconX + iconS, iconY + iconS,
+            br, bg, bb, 0.96f * barAlpha);
+        } else {
+          pushSolid(iconX, iconY, iconX + iconS, iconY + iconS,
+            0.40f, 0.36f, 0.32f, 0.42f * barAlpha);
+        }
+      } else {
+        // ClassicArc fallback: compact horizontal bar centered under crosshair.
+        const float barW = radius * 0.32f;
+        const float barH = std::max(5.0f, radius * 0.014f);
+        const float barX = cx - barW * 0.5f;
+        const float barY = cy + radius * 0.16f;
+        pushSolid(barX - 1.0f, barY - 1.0f, barX + barW + 1.0f, barY + barH + 1.0f,
+          0.42f, 0.36f, 0.31f, 0.60f * barAlpha);
+        pushSolid(barX, barY, barX + barW, barY + barH,
+          0.102f, 0.086f, 0.078f, 0.70f * barAlpha);
+        if (frac > 0.005f) {
+          pushSolid(barX, barY, barX + barW * frac, barY + barH,
+            std::min(1.0f, fillR), std::min(1.0f, fillG), std::min(1.0f, fillB),
+            0.94f * barAlpha);
+        }
+      }
     }
     regionLeft = static_cast<int>(left);
     regionTop = static_cast<int>(top);
@@ -3713,7 +3887,7 @@ void Renderer::drawHudPass(std::uint32_t paneCount) {
   hudScissorApplied_ = true;
   const float screen[4] = { static_cast<float>(width_), static_cast<float>(height_),
     1.0f / static_cast<float>(width_), 1.0f / static_cast<float>(height_) };
-  context_->UpdateSubresource(hudConstants_.Get(), 0, nullptr, screen, 0, 0);
+  updateDynamicConstantBuffer(context_.Get(), hudConstants_.Get(), screen, sizeof(screen));
   context_->OMSetDepthStencilState(hudDepthStencilState_.Get(), 0);
   noteDepthState("hud:own");
   context_->RSSetState(hudRasterizerState_.Get());

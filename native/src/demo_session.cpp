@@ -84,8 +84,8 @@ std::uint32_t computeCacheCrc32(const void* data, std::size_t size) {
   return ~crc;
 }
 
-constexpr std::uint32_t kAnalysisCacheVersion = 0x3d414d44; // DMAD (direct-hit airshot + 15s multikill + uber drop + air headshot)
-constexpr std::uint32_t kQuickAnalysisCacheVersion = 0x48414d47; // DMAI (direct-hit airshot + 15s multikill + uber drop + air headshot)
+constexpr std::uint32_t kAnalysisCacheVersion = 0x3e414d44; // DMAE (medic_death + persistent uber drop + all BLU/RED uber pops)
+constexpr std::uint32_t kQuickAnalysisCacheVersion = 0x49414d47; // DMAJ (medic_death + persistent uber drop + all BLU/RED uber pops)
 
 struct QuickAnalysisCache {
   tf2::native::UiMotionAnalysis motionAnalysis;
@@ -915,7 +915,10 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       demoNetworkSummary.entityHistoryLimits.retainArchivedDeltas = request.retainArchivedEntityDeltas;
       demoNetworkSummary.entityHistoryLimits.maxEvents =
         demoIndex.packetCount >= 35000u ? 262144u : 131072u;
-      demoNetworkSummary.entityHistoryLimits.maxCheckpoints = 64u;
+      // M2: Keep a smaller in-RAM checkpoint window when disk archiving is active;
+      // older checkpoints remain backed by archiveOnDisk without losing seek precision.
+      demoNetworkSummary.entityHistoryLimits.maxCheckpoints =
+        request.archiveEntityStatesOnDisk ? 16u : 64u;
       demoNetworkSummary.entityHistoryLimits.checkpointStride = demoIndex.packetCount >= 60000u ? 512u : 256u;
       demoNetworkSummary.captureProjectileModels = request.captureProjectileModels;
       demoNetworkSummary.projectileTrackLimits.enabled = request.captureProjectileModels;
@@ -1005,9 +1008,13 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       if (request.importProgress && !request.importProgress(96)) return DemoSessionStatus::DemoOpenFailed;
       demoNetworkSummary.tickAuditCapture = nullptr;
       if (request.captureProjectileModels) {
+        demoNetworkSummary.projectileTrackSamples.shrink_to_fit();
         traceFmt("history: projectile tracks=%zu dropped=%zu",
           demoNetworkSummary.projectileTrackSamples.size(),
           demoNetworkSummary.projectileTrackSamplesDropped);
+      }
+      if (entityInterp && !demoNetworkSummary.entityTransformSamples.empty()) {
+        demoNetworkSummary.entityTransformSamples.shrink_to_fit();
       }
       if (!fastAnalysisOnly && request.archiveEntityStatesOnDisk && !playbackCacheHit) {
         const std::size_t liveSpilled = tf2::native::spillLiveEntityCheckpoints(demoNetworkSummary);
@@ -1026,9 +1033,23 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         demoNetworkSummary.renderTrackOrdered ? 1 : 0);
       const double postScanStartMs = traceNowMs();
       if (importInputs.valid()) publishInputs();
-      if (entityInterp) {
+      // M9: Overlap read-only buildEntityInterpIndex with auditDemoTicks / motion-detect on a worker thread.
+      std::future<tf2::native::EntityInterpIndex> interpIndexFuture;
+      const bool asyncInterpIndex = entityInterp && (demoTickAuditRequested || analysisScanEnabled)
+        && !demoNetworkSummary.entityTransformSamples.empty();
+      if (asyncInterpIndex) {
+        interpIndexFuture = std::async(std::launch::async, [&]() {
+          return tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
+        });
+      } else if (entityInterp) {
         g_entityInterpIndex =
             tf2::native::buildEntityInterpIndex(demoNetworkSummary.entityTransformSamples);
+      }
+      auto finishInterpIndex = [&]() {
+        if (!entityInterp) return;
+        if (interpIndexFuture.valid()) {
+          g_entityInterpIndex = interpIndexFuture.get();
+        }
         g_entityInterpLimits.enabled = true;
         g_entityInterpLimits.trace = entityInterpTrace;
         g_entityInterpLimits.playerSpeedLimit = 3600.0;
@@ -1038,7 +1059,12 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
                  demoNetworkSummary.entityTransformCaptureStopped ? 1 : 0,
                  demoNetworkSummary.entityTransformLimits.minTickStride,
                  demoNetworkSummary.entityTransformLastTick);
-      }
+      };
+      struct InterpFutureGuard {
+        std::future<tf2::native::EntityInterpIndex>& fut;
+        ~InterpFutureGuard() { if (fut.valid()) fut.wait(); }
+      } interpFutureGuard{interpIndexFuture};
+      if (!asyncInterpIndex) finishInterpIndex();
       if (demoTickAuditRequested || analysisScanEnabled) {
         const tf2::native::DemoTickAuditReport demoTickAuditReport =
             tf2::native::auditDemoTicks(demoHeader, demoIndex, &demoTickAuditCapture);
@@ -1343,6 +1369,18 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         traceFmt("ui: fullscreen event timeline kills=%zu first=%d", timeline.killCount, timeline.kills.empty() ? -1 : timeline.kills.front().playbackTick);
       }
       if (!fastAnalysisOnly) {
+      if (request.archiveEntityStatesOnDisk && request.retainArchivedEntityDeltas) {
+        if (!session.cachedMatchStats.valid) {
+          session.cachedMatchStats = tf2::native::buildDemoMatchStats(demoNetworkSummary);
+        }
+        if (session.cachedMatchStats.valid) {
+          const std::size_t spilledTail = tf2::native::spillLiveEntityHistoryTail(demoNetworkSummary);
+          if (spilledTail > 0u) {
+            traceFmt("history: tail-spilled liveEvents=%zu exactWindows=%zu",
+              spilledTail, demoNetworkSummary.archivedEntityHistory.size());
+          }
+        }
+      }
       tf2::native::buildAssetReferenceList(demoNetworkSummary, demoNetworkSummary.assetReferences);
       for (const auto& reference : demoNetworkSummary.assetReferences) {
         const auto candidate = tf2::native::ModelLoader::resolveAssetReference(assets, reference, itemSchema.get());
@@ -1355,6 +1393,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         }
       }
       }
+      if (asyncInterpIndex) finishInterpIndex();
   // Keep working set resident on transitions instead of forcing a full trim/page-fault storm.
   if (fastAnalysisOnly) {
     demoNetworkSummary = {};
@@ -1411,6 +1450,7 @@ DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const Demo
   demoNetworkSummary.entityHistoryLimits.archiveOnDisk = request.archiveEntityStatesOnDisk;
   demoNetworkSummary.entityHistoryLimits.retainArchivedDeltas = request.retainArchivedEntityDeltas;
   demoNetworkSummary.entityHistoryLimits.maxEvents = demoIndex.packetCount >= 35000u ? 262144u : 131072u;
+  demoNetworkSummary.entityHistoryLimits.maxCheckpoints = request.archiveEntityStatesOnDisk ? 16u : 64u;
   demoNetworkSummary.entityHistoryLimits.checkpointStride = demoIndex.packetCount >= 60000u ? 512u : 256u;
   demoNetworkSummary.captureProjectileModels = request.captureProjectileModels;
   demoNetworkSummary.projectileTrackLimits.enabled = request.captureProjectileModels;
@@ -1443,7 +1483,17 @@ DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const Demo
     }
     const bool ok = tf2::native::scanKnownDemoMessages(request.demoPath, demoIndex, demoNetworkSummary, scanProgress);
     if (!ok) return DemoSessionStatus::DemoOpenFailed;
+    if (request.captureProjectileModels) demoNetworkSummary.projectileTrackSamples.shrink_to_fit();
+    if (request.entityInterp) demoNetworkSummary.entityTransformSamples.shrink_to_fit();
     if (request.archiveEntityStatesOnDisk) (void)tf2::native::spillLiveEntityCheckpoints(demoNetworkSummary);
+    if (request.archiveEntityStatesOnDisk && request.retainArchivedEntityDeltas) {
+      if (!session.cachedMatchStats.valid) {
+        session.cachedMatchStats = tf2::native::buildDemoMatchStats(demoNetworkSummary);
+      }
+      if (session.cachedMatchStats.valid) {
+        (void)tf2::native::spillLiveEntityHistoryTail(demoNetworkSummary);
+      }
+    }
     // Disk cache policy: keep .analysis only; full playback state is rebuilt on demand.
     if (!cacheDir.empty()) {
       pruneDemoCacheDirectory(cacheDir, std::filesystem::path{});

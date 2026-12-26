@@ -334,6 +334,7 @@ void closePopoutWindow(bool keepSplitState) {
 }
 
 LRESULT CALLBACK popoutWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+  try {
   static const tf2::native::PopoutMessageCallbacks kCallbacks{
     [](float dx, float dy) {
       g_rawFreeLookActive = true;
@@ -422,6 +423,13 @@ LRESULT CALLBACK popoutWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM
     },
   };
   return tf2::native::popout::handleWindowMessage(g_popout, g_freeCamLock, hwnd, message, wParam, lParam, kCallbacks);
+  } catch (const std::exception& ex) {
+    traceFmt("win32: popoutWindowProc caught exception msg=%u what=%s", message, ex.what());
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+  } catch (...) {
+    traceFmt("win32: popoutWindowProc caught unknown exception msg=%u", message);
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+  }
 }
 
 bool openPopoutWindow(HWND owner) {
@@ -460,6 +468,7 @@ void openSplitModeMenu(HWND owner) {
 }
 
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+  try {
   // §17.4: a left press starts the free camera drag for the pane it selected. In
   // a single-pane window that is pane 0 and the mode test is g_cameraMode's --
   // exactly the condition the WM_LBUTTONDOWN case used before the split
@@ -619,6 +628,122 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
           }
         }
+      }
+    }
+  }
+  if (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MOUSEWHEEL
+      || message == WM_KEYDOWN || (message == WM_MOUSEMOVE && (wParam & (MK_LBUTTON | MK_RBUTTON)) != 0)) {
+    g_lastInputActivityMs = GetTickCount64();
+  }
+  // Tactical map (M) drawing board & cursor-anchored wheel zoom/pan.
+  // While open (and no text field is focused), bare B/Z/C/1-4/0 are owned by the
+  // map so they never change playback speed or switch spectated players.
+  if (tf2::native::mapOverviewOpen()) {
+    const bool ctrlHeld = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    if (message == WM_KEYDOWN && wParam == VK_CONTROL && (lParam & (1u << 30)) == 0u) {
+      tf2::native::mapOverviewSetDrawMode(true);
+      g_lastInputActivityMs = GetTickCount64();
+      return 0;
+    }
+    if (message == WM_KEYUP && wParam == VK_CONTROL) {
+      tf2::native::mapOverviewEndStroke();
+      tf2::native::mapOverviewSetDrawMode(false);
+      g_lastInputActivityMs = GetTickCount64();
+      return 0;
+    }
+    if (message == WM_KEYDOWN && !isTextFieldFocused()) {
+      const bool repeat = (lParam & (1u << 30)) != 0u;
+      if (wParam >= '1' && wParam <= '4') {
+        if (!repeat) {
+          tf2::native::mapOverviewSetBrushColor(static_cast<int>(wParam - '1'));
+          tf2::native::saveTacticalBrushSettings(
+            tf2::native::mapOverviewBrushColor(), tf2::native::mapOverviewBrushSize());
+          g_lastInputActivityMs = GetTickCount64();
+        }
+        return 0;
+      }
+      if (wParam == 'B' && !(ctrlHeld && (GetKeyState(VK_SHIFT) & 0x8000) != 0)) {
+        if (!repeat) {
+          tf2::native::mapOverviewCycleBrushSize();
+          tf2::native::saveTacticalBrushSettings(
+            tf2::native::mapOverviewBrushColor(), tf2::native::mapOverviewBrushSize());
+          g_lastInputActivityMs = GetTickCount64();
+        }
+        return 0;
+      }
+      if (wParam == 'Z') {
+        if (!repeat) {
+          tf2::native::mapOverviewUndoStroke();
+          g_lastInputActivityMs = GetTickCount64();
+        }
+        return 0;
+      }
+      if (wParam == 'C') {
+        if (!repeat && tf2::native::mapOverviewClearStrokes() > 0u) {
+          g_d2dRuntime.showToast(window, L"\u5df2\u6e05\u7a7a\u6218\u672f\u5730\u56fe\u7b14\u8ff9");
+        }
+        g_lastInputActivityMs = GetTickCount64();
+        return 0;
+      }
+      if (wParam == '0') {
+        if (!repeat) {
+          tf2::native::mapOverviewResetZoom();
+          g_lastInputActivityMs = GetTickCount64();
+        }
+        return 0;
+      }
+    }
+    if (message == WM_MOUSEWHEEL) {
+      POINT pt{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+      ScreenToClient(window, &pt);
+      if (tf2::native::mapOverviewZoomAt(pt.x, pt.y, GET_WHEEL_DELTA_WPARAM(wParam))) {
+        g_lastInputActivityMs = GetTickCount64();
+        return 0;
+      }
+    }
+    if (ctrlHeld || tf2::native::mapOverviewDrawMode() || tf2::native::mapOverviewIsDrawingStroke()) {
+      const int mx = static_cast<int>(static_cast<short>(LOWORD(lParam)));
+      const int my = static_cast<int>(static_cast<short>(HIWORD(lParam)));
+      if (message == WM_LBUTTONDOWN) {
+        tf2::native::mapOverviewSetDrawMode(true);
+        if (tf2::native::mapOverviewBeginStroke(mx, my)) {
+          SetCapture(window);
+          g_lastInputActivityMs = GetTickCount64();
+          return 0;
+        }
+      } else if (message == WM_MOUSEMOVE && (wParam & MK_LBUTTON) != 0) {
+        if (tf2::native::mapOverviewExtendStroke(mx, my)) {
+          g_lastInputActivityMs = GetTickCount64();
+          return 0;
+        }
+      } else if (message == WM_LBUTTONUP && tf2::native::mapOverviewIsDrawingStroke()) {
+        tf2::native::mapOverviewEndStroke();
+        if (GetCapture() == window) ReleaseCapture();
+        g_lastInputActivityMs = GetTickCount64();
+        return 0;
+      } else if (message == WM_RBUTTONDOWN || (message == WM_MOUSEMOVE && (wParam & MK_RBUTTON) != 0)) {
+        if (tf2::native::mapOverviewEraseAt(mx, my)) {
+          g_lastInputActivityMs = GetTickCount64();
+          return 0;
+        }
+      }
+    } else {
+      const int mx = static_cast<int>(static_cast<short>(LOWORD(lParam)));
+      const int my = static_cast<int>(static_cast<short>(HIWORD(lParam)));
+      if (message == WM_LBUTTONDOWN && tf2::native::mapOverviewBeginPan(mx, my)) {
+        SetCapture(window);
+        g_lastInputActivityMs = GetTickCount64();
+        return 0;
+      } else if (message == WM_MOUSEMOVE && tf2::native::mapOverviewIsPanning()) {
+        if (tf2::native::mapOverviewExtendPan(mx, my)) {
+          g_lastInputActivityMs = GetTickCount64();
+        }
+        return 0;
+      } else if (message == WM_LBUTTONUP && tf2::native::mapOverviewIsPanning()) {
+        tf2::native::mapOverviewEndPan();
+        if (GetCapture() == window) ReleaseCapture();
+        g_lastInputActivityMs = GetTickCount64();
+        return 0;
       }
     }
   }
@@ -1436,28 +1561,76 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
           ++seen;
         }
         return 0;
+      } else if (wParam == 'J') {
+        // v0.1.6 POV/player shortcut: J = next kill, Shift+J = next death.
+        const auto& tl = tf2::native::main_internal::uiShellMatchTimeline();
+        if (tl.valid && !tl.kills.empty()) {
+          const std::int32_t targetEnt = (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+              && g_recordingClassification.recorderEntityIndex > 0)
+            ? g_recordingClassification.recorderEntityIndex
+            : g_spectateDirector.targetIndex();
+          std::int32_t targetUid = 0;
+          for (const auto& row : g_workspacePlayerRows) {
+            if (row.entity == targetEnt) { targetUid = row.userId; break; }
+          }
+          const std::int32_t leadTicks = static_cast<std::int32_t>(std::lround(
+            (g_playback.tickRate > 0.0 ? g_playback.tickRate : 66.66) * 2.0));
+          std::int32_t foundTick = -1;
+          std::int32_t firstTick = -1;
+          for (const auto& k : tl.kills) {
+            const bool match = !shiftHeld
+              ? (targetUid <= 0 || k.attackerUserid == targetUid)
+              : (targetUid <= 0 || k.victimUserid == targetUid);
+            if (!match) continue;
+            const std::int32_t pt = (std::max)(0, k.serverTick - tl.serverToEntryOffset);
+            if (firstTick < 0) firstTick = pt;
+            if (pt > g_playback.tick + leadTicks + 16) {
+              foundTick = (std::max)(0, pt - leadTicks);
+              break;
+            }
+          }
+          if (foundTick < 0 && firstTick >= 0) foundTick = (std::max)(0, firstTick - leadTicks);
+          if (foundTick >= 0) {
+            tf2::native::PlaybackRequest request;
+            request.kind = tf2::native::PlaybackRequestKind::Scrub;
+            request.tick = foundTick;
+            request.source = shiftHeld ? "key-shift-j-death" : "key-j-kill";
+            request.fromKeyboard = true;
+            request.textFieldFocused = g_textFieldFocused;
+            applyPlaybackRequest(request);
+            g_d2dRuntime.showToast(window, shiftHeld
+              ? L"\u5df2\u8df3\u81f3\u4e0b\u4e00\u6b21\u9635\u4ea1"
+              : L"\u5df2\u8df3\u81f3\u4e0b\u4e00\u6b21\u51fb\u6740");
+            return 0;
+          }
+        }
       } else if (wParam == 'U' && g_launcherImport.matchStats.valid
           && !g_launcherImport.matchStats.uberEvents.empty()) {
         const auto& events = g_launcherImport.matchStats.uberEvents;
         const std::int32_t leadTicks = static_cast<std::int32_t>(std::lround(
           (g_playback.tickRate > 0.0 ? g_playback.tickRate : 66.66) * 2.0));
         std::int32_t targetTick = -1;
+        const auto uePlay = [](std::int32_t rawTick) -> std::int32_t {
+          return (std::max)(0, rawTick - g_timelineReviewOffset);
+        };
         if (!shiftHeld) {
           for (const auto& ue : events) {
-            if (ue.tick > g_playback.tick + leadTicks + 16) {
-              targetTick = (std::max)(0, ue.tick - leadTicks);
+            const std::int32_t pt = uePlay(ue.tick);
+            if (pt > g_playback.tick + leadTicks + 16) {
+              targetTick = (std::max)(0, pt - leadTicks);
               break;
             }
           }
-          if (targetTick < 0) targetTick = (std::max)(0, events.front().tick - leadTicks);
+          if (targetTick < 0) targetTick = (std::max)(0, uePlay(events.front().tick) - leadTicks);
         } else {
           for (auto it = events.rbegin(); it != events.rend(); ++it) {
-            if (it->tick < g_playback.tick - 33) {
-              targetTick = (std::max)(0, it->tick - leadTicks);
+            const std::int32_t pt = uePlay(it->tick);
+            if (pt < g_playback.tick - 33) {
+              targetTick = (std::max)(0, pt - leadTicks);
               break;
             }
           }
-          if (targetTick < 0) targetTick = (std::max)(0, events.back().tick - leadTicks);
+          if (targetTick < 0) targetTick = (std::max)(0, uePlay(events.back().tick) - leadTicks);
         }
         if (targetTick >= 0) {
           tf2::native::PlaybackRequest request;
@@ -1539,6 +1712,28 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if ((lParam & (1u << 30)) == 0u && !g_textFieldFocused) {
       const bool ctrlDown = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
       const bool altDown = (GetKeyState(VK_MENU) & 0x8000) != 0;
+      // v0.1.6 POV shortcuts: Ctrl+Shift+S (Skip Respawn), Ctrl+Shift+F (Only recorder timeline).
+      if (ctrlDown && !altDown && (GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+        if (wParam == 'S') {
+          g_povSkipRespawn = !g_povSkipRespawn;
+          if (!g_povSkipRespawn && g_povSkipRespawnActive) {
+            g_playback.speed = g_povSavedPreSkipSpeed;
+            g_povSkipRespawnActive = false;
+          }
+          g_d2dRuntime.showToast(window, g_povSkipRespawn
+            ? L"\u5df2\u5f00\u542f\u81ea\u52a8\u5feb\u8fdb\u6b7b\u4ea1\u7b49\u5f85 (4x)"
+            : L"\u5df2\u5173\u95ed\u81ea\u52a8\u5feb\u8fdb\u6b7b\u4ea1\u7b49\u5f85");
+          return 0;
+        }
+        if (wParam == 'F') {
+          g_povOnlyRecorderTimeline = !g_povOnlyRecorderTimeline;
+          g_d2dRuntime.showToast(window, g_povOnlyRecorderTimeline
+            ? L"\u65f6\u95f4\u8f74\uff1a\u4ec5\u770b\u5f55\u5236\u8005/\u5f53\u524d\u73a9\u5bb6"
+            : L"\u65f6\u95f4\u8f74\uff1a\u663e\u793a\u5168\u5458\u51fb\u6740");
+          InvalidateRect(window, nullptr, FALSE);
+          return 0;
+        }
+      }
       if (ctrlDown && altDown && wParam == 'K' && g_workspaceFreeCamera.valid) {
         g_freeCamPath.addKeyframe(static_cast<double>(g_playback.tick),
           g_workspaceFreeCamera.eye, g_workspaceFreeCamera.pitch, g_workspaceFreeCamera.yaw);
@@ -1998,6 +2193,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     PostQuitMessage(0);
     return 0;
   default:
+    return DefWindowProcW(window, message, wParam, lParam);
+  }
+  } catch (const std::exception& ex) {
+    traceFmt("win32: windowProc caught exception msg=%u what=%s", message, ex.what());
+    return DefWindowProcW(window, message, wParam, lParam);
+  } catch (...) {
+    traceFmt("win32: windowProc caught unknown exception msg=%u", message);
     return DefWindowProcW(window, message, wParam, lParam);
   }
 }

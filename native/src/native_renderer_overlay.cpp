@@ -970,7 +970,7 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
   constants.mvp = mvp;
   constants.cameraPositionAndExpand = DirectX::XMFLOAT4(eye.x, eye.y, eye.z, 0.0f);
   constants.mode = DirectX::XMFLOAT4(0.0f, 0.0f, useSoftDepth ? 1.0f : 0.0f, 0.0f);
-  context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &constants, 0, 0);
+  updateDynamicConstantBuffer(context_.Get(), overlayConstants_.Get(), &constants, sizeof(constants));
 
   const UINT stride = sizeof(WorldVertex), offset = 0;
   auto* buffer = gameplayFxVertexBuffer_.Get();
@@ -1057,7 +1057,7 @@ bool Renderer::drawHeatVignettePass() {
     DirectX::XMFLOAT4 mode;
   } constants{};
   constants.mode = DirectX::XMFLOAT4(heatVignetteStrength_, heatVignetteTime_, 0.0f, 0.0f);
-  context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &constants, 0, 0);
+  updateDynamicConstantBuffer(context_.Get(), overlayConstants_.Get(), &constants, sizeof(constants));
   auto* cb = overlayConstants_.Get();
   context_->IASetInputLayout(nullptr);
   context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -1236,7 +1236,7 @@ bool Renderer::drawBulletTracerPass(const DirectX::XMFLOAT4X4& mvp) {
   constants.mvp = mvp;
   constants.cameraPositionAndExpand = DirectX::XMFLOAT4(frameEye_[0], frameEye_[1], frameEye_[2], 0.0f);
   constants.mode = DirectX::XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
-  context_->UpdateSubresource(overlayConstants_.Get(), 0, nullptr, &constants, 0, 0);
+  updateDynamicConstantBuffer(context_.Get(), overlayConstants_.Get(), &constants, sizeof(constants));
 
   const UINT stride = sizeof(WorldVertex);
   const UINT offset = 0;

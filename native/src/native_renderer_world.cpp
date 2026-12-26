@@ -367,6 +367,7 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
   // Set here, before the tiles raise the ceiling, so the planner sees both the
   // extent it may use and the bytes it may spend in the same call.
   planOptions.budgetBytes = atlasBudgetBytes();
+  planOptions.separateBlendBatches = true;
   for (const auto& source : textures) {
     const std::uint32_t extent = std::max(source.width, source.height);
     if (extent + 2u * planOptions.tileBorder > planOptions.tileSize) {
@@ -466,24 +467,6 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     return false;
   }
 
-  // One CPU-side buffer per batch and layer, painted tile by tile. The batch's
-  // own width is the row stride: a batch of 20 tiles is 5x4, and using batch
-  // 0's 8x8 stride for it would write past the end.
-  std::vector<std::vector<std::uint8_t>> atlasPixels(plan.batches.size());
-  std::vector<std::vector<std::uint8_t>> blendPixels(plan.batches.size());
-  std::vector<std::vector<std::uint8_t>> modulatePixels(plan.batches.size());
-  // T27: the two normal-map layers. Their fill is the neutral normal
-  // (128,128,255) rather than the albedo fill (88): a texel a material did not
-  // write must decode to "straight up", so a stray sample is a no-op instead of
-  // a plausible-looking tilt that a frame would show as shading.
-  std::vector<std::vector<std::uint8_t>> bumpPixels(plan.batches.size());
-  std::vector<std::vector<std::uint8_t>> bump2Pixels(plan.batches.size());
-  // The detail layer's fill is opaque black. No vertex samples it -- bit 2 of
-  // the mask is set from the same set of materials that was blitted here -- and
-  // black is chosen so that a regression which sampled the fill anyway would
-  // show as a crushed surface rather than as a plausible one: the modulate,
-  // additive and multiply branches all collapse toward 0 on it.
-  std::vector<std::vector<std::uint8_t>> detailPixels(plan.batches.size());
   const auto makeNeutral = [](std::size_t bytes, std::uint8_t r, std::uint8_t g,
                               std::uint8_t b) {
     std::vector<std::uint8_t> pixels(bytes, 0);
@@ -492,9 +475,25 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     }
     return pixels;
   };
-  for (std::size_t batch = 0; batch < plan.batches.size(); ++batch) {
-    atlasPixels[batch].assign(static_cast<std::size_t>(plan.batches[batch].albedoBytes), worldAtlasFill);
-  }
+  const char* dumpDirectory = std::getenv("TF2_NATIVE_DUMP_ATLAS");
+  const auto writePpm = [](const std::string& path, const std::vector<std::uint8_t>& pixels,
+                           std::uint32_t width, std::uint32_t height, bool alpha = false) {
+    std::FILE* file = std::fopen(path.c_str(), "wb");
+    if (file == nullptr) return;
+    std::fprintf(file, "P6\n%u %u\n255\n", width, height);
+    for (std::size_t at = 0; at + 3 < pixels.size(); at += 4u) {
+      if (alpha) {
+        const std::uint8_t grey = pixels[at + 3];
+        const std::uint8_t triple[3] = {grey, grey, grey};
+        std::fwrite(triple, 1, 3, file);
+      } else {
+        std::fwrite(&pixels[at], 1, 3, file);
+      }
+    }
+    std::fclose(file);
+  };
+  std::string atlasMap;
+  if (dumpDirectory) atlasMap += "TF2 native world atlas dump\n";
   std::unordered_set<std::string> blendedMaterials;
   std::unordered_set<std::string> modulatedMaterials;
   std::unordered_set<std::string> terrainMaterials;
@@ -502,158 +501,6 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
   std::unordered_set<std::string> bump2Materials;
   std::unordered_set<std::string> detailBlitMaterials;
   std::size_t blendTiles = 0, blendModulateTiles = 0, malformedLayers = 0;
-  for (std::size_t index = 0; index < textures.size(); ++index) {
-    const WorldTileSlot& slot = plan.slots[index];
-    if (slot.batch < 0) continue;
-    const auto& source = textures[index];
-    const auto& batch = plan.batches[static_cast<std::size_t>(slot.batch)];
-    const std::size_t expected = static_cast<std::size_t>(slot.width) * slot.height * 4u;
-    worldTileBlit(atlasPixels[slot.batch], batch.width, slot.x, slot.y, slot.width, slot.height,
-      source.rgba);
-    // A layer whose byte count does not match its tile is refused rather than
-    // sampled: reading past the end of it would paint whatever the allocator
-    // left there, and that picture would look like a finding.
-    if (source.blendDeclared) terrainMaterials.insert(source.material);
-    const bool hasBlend = worldBlendEnabled_ && !source.blendRgba.empty();
-    if (hasBlend && source.blendRgba.size() != expected) {
-      ++malformedLayers;
-    } else if (hasBlend) {
-      if (blendPixels[slot.batch].empty()) {
-        blendPixels[slot.batch].assign(atlasPixels[slot.batch].size(), worldAtlasFill);
-      }
-      worldTileBlit(blendPixels[slot.batch], batch.width, slot.x, slot.y, slot.width, slot.height,
-        source.blendRgba);
-      blendedMaterials.insert(source.material);
-      ++blendTiles;
-    } else {
-      worldTileTable_[index].blend = false;
-    }
-    const bool hasModulate = !source.blendModulateRgba.empty();
-    if (hasModulate && source.blendModulateRgba.size() != expected) {
-      ++malformedLayers;
-    } else if (hasModulate && blendedMaterials.count(source.material)) {
-      if (modulatePixels[slot.batch].empty()) {
-        modulatePixels[slot.batch].assign(atlasPixels[slot.batch].size(), worldAtlasFill);
-      }
-      worldTileBlit(modulatePixels[slot.batch], batch.width, slot.x, slot.y, slot.width, slot.height,
-        source.blendModulateRgba);
-      modulatedMaterials.insert(source.material);
-      ++blendModulateTiles;
-    } else {
-      worldTileTable_[index].modulate = false;
-    }
-    if (!blendedMaterials.count(source.material)) worldTileTable_[index].blend = false;
-    // ---- T27: the two normal layers ---------------------------------------
-    // Each is resampled from the material's tile grid (where main.cpp put it)
-    // into the feature atlas' own rectangle. The feature atlas is the same
-    // rectangles in normalised space at 1/featureScale the resolution, so the
-    // albedo uv addresses it without a second texcoord. A rectangle that cannot
-    // be placed leaves the material's bit clear (the atlas has no texel under
-    // its uv, and "sampled the filler" would be reported as applied).
-    const auto blitFeature = [&](const std::vector<std::uint8_t>& rgba,
-                                 std::vector<std::uint8_t>& target, WorldFeatureState& state,
-                                 std::uint8_t fill) {
-      if (rgba.empty()) return false;
-      if (rgba.size() != expected) return false;
-      WorldFeatureTileRect rect;
-      if (!worldFeatureTileRect(slot, batch.width, batch.height, batch.featureWidth,
-                                batch.featureHeight, rect)) {
-        return false;
-      }
-      std::vector<std::uint8_t> resampled;
-      if (!resampleRgba(rgba, slot.width, slot.height, rect.width, rect.height, resampled)) {
-        return false;
-      }
-      if (target.empty()) target = makeNeutral(static_cast<std::size_t>(batch.featureBytes),
-                                               fill, fill, fill);
-      worldTileBlit(target, batch.featureWidth, rect.x, rect.y, rect.width, rect.height, resampled);
-      ++state.tiles;
-      return true;
-    };
-    if (worldMaterialBumpEnabled_ && blitFeature(source.bumpRgba, bumpPixels[slot.batch],
-                                                 worldBumpFeature_, 128u)) {
-      worldTileTable_[index].bump = true;
-      bumpMaterials.insert(source.material);
-    }
-    if (worldMaterialBumpEnabled_ && worldBump2Enabled_
-        && blitFeature(source.bump2Rgba, bump2Pixels[slot.batch], worldBump2Feature_, 128u)) {
-      worldTileTable_[index].bump2 = true;
-      bump2Materials.insert(source.material);
-    }
-    if (worldDetailEnabled_ && blitFeature(source.detailRgba, detailPixels[slot.batch],
-                                           worldDetailFeature_, 0u)) {
-      worldTileTable_[index].detail = true;
-      detailBlitMaterials.insert(source.material);
-    }
-  }
-  worldBlendTiles_ = blendTiles;
-  worldBlendModulateTiles_ = blendModulateTiles;
-  worldBlendMalformedLayers_ = malformedLayers;
-  worldBlendVertices_ = 0;
-  worldBlendModulateVertices_ = 0;
-  worldBumpFeature_.materials = bumpMaterials.size();
-  worldBump2Feature_.materials = bump2Materials.size();
-  worldDetailFeature_.materials = detailBlitMaterials.size();
-  // Diagnostic: `TF2_NATIVE_DUMP_ATLAS=<dir>` writes each batch's CPU-side
-  // layers as PPM plus a text map of where every tile landed. A layer whose
-  // pixels disagree with what the frame shows can then be looked at directly
-  // instead of inferred from the picture it produces; the file names carry the
-  // batch and the map carries the tile rectangle, so a noisy region of a frame
-  // can be traced back to the exact texels that fed it.
-  if (const char* dumpDirectory = std::getenv("TF2_NATIVE_DUMP_ATLAS")) {
-    // `alpha` writes the alpha channel as a grey image: the cutout a
-    // `$alphatest` material's discard is decided by is the one channel a PPM of
-    // the colour cannot show, and a fence whose alpha is wrong looks like a
-    // correct texture in every colour dump.
-    const auto writePpm = [](const std::string& path, const std::vector<std::uint8_t>& pixels,
-                             std::uint32_t width, std::uint32_t height, bool alpha = false) {
-      std::FILE* file = std::fopen(path.c_str(), "wb");
-      if (file == nullptr) return;
-      std::fprintf(file, "P6\n%u %u\n255\n", width, height);
-      for (std::size_t at = 0; at + 3 < pixels.size(); at += 4u) {
-        if (alpha) {
-          const std::uint8_t grey = pixels[at + 3];
-          const std::uint8_t triple[3] = {grey, grey, grey};
-          std::fwrite(triple, 1, 3, file);
-        } else {
-          std::fwrite(&pixels[at], 1, 3, file);
-        }
-      }
-      std::fclose(file);
-    };
-    std::string atlasMap;
-    atlasMap += "TF2 native world atlas dump\n";
-    for (std::size_t batch = 0; batch < plan.batches.size(); ++batch) {
-      const auto& layout = plan.batches[batch];
-      char name[64];
-      std::snprintf(name, sizeof(name), "\\batch%zu", batch);
-      const std::string prefix = std::string(dumpDirectory) + name;
-      writePpm(prefix + "-albedo.ppm", atlasPixels[batch], layout.width, layout.height);
-      writePpm(prefix + "-albedo-alpha.ppm", atlasPixels[batch], layout.width, layout.height, true);
-      if (!blendPixels[batch].empty()) writePpm(prefix + "-blend.ppm", blendPixels[batch], layout.width, layout.height);
-      if (!modulatePixels[batch].empty()) writePpm(prefix + "-modulate.ppm", modulatePixels[batch], layout.width, layout.height);
-      if (!bumpPixels[batch].empty()) writePpm(prefix + "-bump.ppm", bumpPixels[batch], layout.width, layout.height);
-      if (!bump2Pixels[batch].empty()) writePpm(prefix + "-bump2.ppm", bump2Pixels[batch], layout.width, layout.height);
-      char line[256];
-      std::snprintf(line, sizeof(line), "batch %zu %ux%u tiles=%d\n", batch, layout.width, layout.height, layout.tiles);
-      atlasMap += line;
-    }
-    for (std::size_t index = 0; index < plan.slots.size(); ++index) {
-      const auto& slot = plan.slots[index];
-      if (slot.batch < 0) continue;
-      char line[512];
-      std::snprintf(line, sizeof(line), "tile %d batch %d x=%u y=%u w=%u h=%u src=%ux%u blend=%d modulate=%d material=%s\n",
-        slot.tile, slot.batch, slot.x, slot.y, slot.width, slot.height,
-        slot.sourceWidth, slot.sourceHeight, slot.blend ? 1 : 0, slot.modulate ? 1 : 0,
-        index < textures.size() ? textures[index].material.c_str() : "?");
-      atlasMap += line;
-    }
-    const std::string mapPath = std::string(dumpDirectory) + "\\atlas-map.txt";
-    if (std::FILE* file = std::fopen(mapPath.c_str(), "wb")) {
-      std::fwrite(atlasMap.data(), 1, atlasMap.size(), file);
-      std::fclose(file);
-    }
-  }
   // T12's 67.6 MiB note still applies per batch: a batch of 64 tiles is over the
   // 64 MiB guard the ordinary textures use, and that guard exists to catch a
   // runaway allocation rather than to refuse the size this pass is built around.
@@ -680,12 +527,107 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
   }
   worldAtlasBlendBatches_ = 0;
   std::string atlasError;
+  // Build and upload one atlas batch at a time so CPU staging layers for batch 0
+  // are freed before batch 1 allocates, halving peak upload-time RAM.
   for (std::size_t batch = 0; batch < plan.batches.size(); ++batch) {
     const auto& layout = plan.batches[batch];
+    std::vector<std::uint8_t> batchAtlasPixels(static_cast<std::size_t>(layout.albedoBytes), worldAtlasFill);
+    std::vector<std::uint8_t> batchBlendPixels;
+    std::vector<std::uint8_t> batchModulatePixels;
+    std::vector<std::uint8_t> batchBumpPixels;
+    std::vector<std::uint8_t> batchBump2Pixels;
+    std::vector<std::uint8_t> batchDetailPixels;
+    for (std::size_t index = 0; index < textures.size(); ++index) {
+      const WorldTileSlot& slot = plan.slots[index];
+      if (slot.batch != static_cast<int>(batch)) continue;
+      const auto& source = textures[index];
+      const std::size_t expected = static_cast<std::size_t>(slot.width) * slot.height * 4u;
+      worldTileBlit(batchAtlasPixels, layout.width, slot.x, slot.y, slot.width, slot.height,
+        source.rgba);
+      if (source.blendDeclared) terrainMaterials.insert(source.material);
+      const bool hasBlend = worldBlendEnabled_ && !source.blendRgba.empty();
+      if (hasBlend && source.blendRgba.size() != expected) {
+        ++malformedLayers;
+      } else if (hasBlend) {
+        if (batchBlendPixels.empty()) {
+          batchBlendPixels.assign(batchAtlasPixels.size(), worldAtlasFill);
+        }
+        worldTileBlit(batchBlendPixels, layout.width, slot.x, slot.y, slot.width, slot.height,
+          source.blendRgba);
+        blendedMaterials.insert(source.material);
+        ++blendTiles;
+      } else {
+        worldTileTable_[index].blend = false;
+      }
+      const bool hasModulate = !source.blendModulateRgba.empty();
+      if (hasModulate && source.blendModulateRgba.size() != expected) {
+        ++malformedLayers;
+      } else if (hasModulate && blendedMaterials.count(source.material)) {
+        if (batchModulatePixels.empty()) {
+          batchModulatePixels.assign(batchAtlasPixels.size(), worldAtlasFill);
+        }
+        worldTileBlit(batchModulatePixels, layout.width, slot.x, slot.y, slot.width, slot.height,
+          source.blendModulateRgba);
+        modulatedMaterials.insert(source.material);
+        ++blendModulateTiles;
+      } else {
+        worldTileTable_[index].modulate = false;
+      }
+      if (!blendedMaterials.count(source.material)) worldTileTable_[index].blend = false;
+      const auto blitFeature = [&](const std::vector<std::uint8_t>& rgba,
+                                   std::vector<std::uint8_t>& target, WorldFeatureState& state,
+                                   std::uint8_t fill) {
+        if (rgba.empty()) return false;
+        if (rgba.size() != expected) return false;
+        WorldFeatureTileRect rect;
+        if (!worldFeatureTileRect(slot, layout.width, layout.height, layout.featureWidth,
+                                  layout.featureHeight, rect)) {
+          return false;
+        }
+        std::vector<std::uint8_t> resampled;
+        if (!resampleRgba(rgba, slot.width, slot.height, rect.width, rect.height, resampled)) {
+          return false;
+        }
+        if (target.empty()) target = makeNeutral(static_cast<std::size_t>(layout.featureBytes),
+                                                 fill, fill, fill);
+        worldTileBlit(target, layout.featureWidth, rect.x, rect.y, rect.width, rect.height, resampled);
+        ++state.tiles;
+        return true;
+      };
+      if (worldMaterialBumpEnabled_ && blitFeature(source.bumpRgba, batchBumpPixels,
+                                                   worldBumpFeature_, 128u)) {
+        worldTileTable_[index].bump = true;
+        bumpMaterials.insert(source.material);
+      }
+      if (worldMaterialBumpEnabled_ && worldBump2Enabled_
+          && blitFeature(source.bump2Rgba, batchBump2Pixels, worldBump2Feature_, 128u)) {
+        worldTileTable_[index].bump2 = true;
+        bump2Materials.insert(source.material);
+      }
+      if (worldDetailEnabled_ && blitFeature(source.detailRgba, batchDetailPixels,
+                                             worldDetailFeature_, 0u)) {
+        worldTileTable_[index].detail = true;
+        detailBlitMaterials.insert(source.material);
+      }
+    }
+    if (dumpDirectory) {
+      char name[64];
+      std::snprintf(name, sizeof(name), "\\batch%zu", batch);
+      const std::string prefix = std::string(dumpDirectory) + name;
+      writePpm(prefix + "-albedo.ppm", batchAtlasPixels, layout.width, layout.height);
+      writePpm(prefix + "-albedo-alpha.ppm", batchAtlasPixels, layout.width, layout.height, true);
+      if (!batchBlendPixels.empty()) writePpm(prefix + "-blend.ppm", batchBlendPixels, layout.width, layout.height);
+      if (!batchModulatePixels.empty()) writePpm(prefix + "-modulate.ppm", batchModulatePixels, layout.width, layout.height);
+      if (!batchBumpPixels.empty()) writePpm(prefix + "-bump.ppm", batchBumpPixels, layout.featureWidth, layout.featureHeight);
+      if (!batchBump2Pixels.empty()) writePpm(prefix + "-bump2.ppm", batchBump2Pixels, layout.featureWidth, layout.featureHeight);
+      char line[256];
+      std::snprintf(line, sizeof(line), "batch %zu %ux%u tiles=%d\n", batch, layout.width, layout.height, layout.tiles);
+      atlasMap += line;
+    }
     const std::uint64_t atlasBudget = std::max<std::uint64_t>(64ull * 1024ull * 1024ull,
       layout.albedoBytes);
     Texture2D albedo;
-    if (!albedo.createMipped(device_.Get(), context_.Get(), atlasPixels[batch], layout.width, layout.height,
+    if (!albedo.createMipped(device_.Get(), context_.Get(), batchAtlasPixels, layout.width, layout.height,
                        &atlasError, atlasBudget)) {
       worldAtlasReason_ = atlasError.empty() ? "the world atlas texture was refused" : atlasError;
       // Owner 2026-11-26 19:45: keep the device's own HRESULT rather than a blanket
@@ -695,9 +637,10 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
       return false;
     }
     worldAtlasTextures_.push_back(std::move(albedo));
-    if (!blendPixels[batch].empty()) {
+    std::vector<std::uint8_t>{}.swap(batchAtlasPixels);
+    if (!batchBlendPixels.empty()) {
       Texture2D blend;
-      if (!blend.createMipped(device_.Get(), context_.Get(), blendPixels[batch], layout.width, layout.height,
+      if (!blend.createMipped(device_.Get(), context_.Get(), batchBlendPixels, layout.width, layout.height,
                         &atlasError, atlasBudget)) {
         worldAtlasReason_ = atlasError.empty() ? "the blend atlas texture was refused" : atlasError;
         lastError_ = deviceError(blend.failureHresult());
@@ -705,12 +648,13 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
       }
       worldBlendAtlasTextures_.push_back(std::move(blend));
       ++worldAtlasBlendBatches_;
+      std::vector<std::uint8_t>{}.swap(batchBlendPixels);
     } else {
       worldBlendAtlasTextures_.emplace_back();
     }
-    if (!modulatePixels[batch].empty()) {
+    if (!batchModulatePixels.empty()) {
       Texture2D modulate;
-      if (!modulate.createMipped(device_.Get(), context_.Get(), modulatePixels[batch], layout.width, layout.height,
+      if (!modulate.createMipped(device_.Get(), context_.Get(), batchModulatePixels, layout.width, layout.height,
                            &atlasError, atlasBudget)) {
         worldAtlasReason_ = atlasError.empty()
           ? "the blend modulate atlas texture was refused" : atlasError;
@@ -718,6 +662,7 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
         return false;
       }
       worldModulateAtlasTextures_.push_back(std::move(modulate));
+      std::vector<std::uint8_t>{}.swap(batchModulatePixels);
     } else {
       worldModulateAtlasTextures_.emplace_back();
     }
@@ -727,9 +672,9 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     // the pre-T27 build.
     const std::uint64_t featureBudget = std::max<std::uint64_t>(64ull * 1024ull * 1024ull,
       layout.featureBytes);
-    if (!bumpPixels[batch].empty()) {
+    if (!batchBumpPixels.empty()) {
       Texture2D bump;
-      if (!bump.createMipped(device_.Get(), context_.Get(), bumpPixels[batch], layout.featureWidth,
+      if (!bump.createMipped(device_.Get(), context_.Get(), batchBumpPixels, layout.featureWidth,
                        layout.featureHeight, &atlasError, featureBudget)) {
         worldAtlasReason_ = atlasError.empty()
           ? "the bump atlas texture was refused" : atlasError;
@@ -737,12 +682,13 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
         return false;
       }
       worldBumpAtlasTextures_.push_back(std::move(bump));
+      std::vector<std::uint8_t>{}.swap(batchBumpPixels);
     } else {
       worldBumpAtlasTextures_.emplace_back();
     }
-    if (!bump2Pixels[batch].empty()) {
+    if (!batchBump2Pixels.empty()) {
       Texture2D bump2;
-      if (!bump2.createMipped(device_.Get(), context_.Get(), bump2Pixels[batch], layout.featureWidth,
+      if (!bump2.createMipped(device_.Get(), context_.Get(), batchBump2Pixels, layout.featureWidth,
                         layout.featureHeight, &atlasError, featureBudget)) {
         worldAtlasReason_ = atlasError.empty()
           ? "the bump2 atlas texture was refused" : atlasError;
@@ -750,13 +696,14 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
         return false;
       }
       worldBump2AtlasTextures_.push_back(std::move(bump2));
+      std::vector<std::uint8_t>{}.swap(batchBump2Pixels);
     } else {
       worldBump2AtlasTextures_.emplace_back();
     }
     // The detail layer, same rectangle rule and same budget as the normals.
-    if (!detailPixels[batch].empty()) {
+    if (!batchDetailPixels.empty()) {
       Texture2D detail;
-      if (!detail.createMipped(device_.Get(), context_.Get(), detailPixels[batch], layout.featureWidth,
+      if (!detail.createMipped(device_.Get(), context_.Get(), batchDetailPixels, layout.featureWidth,
                          layout.featureHeight, &atlasError, featureBudget)) {
         worldAtlasReason_ = atlasError.empty()
           ? "the detail atlas texture was refused" : atlasError;
@@ -764,17 +711,35 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
         return false;
       }
       worldDetailAtlasTextures_.push_back(std::move(detail));
+      std::vector<std::uint8_t>{}.swap(batchDetailPixels);
     } else {
       worldDetailAtlasTextures_.emplace_back();
     }
-    // These staging pixels have been copied into the device textures. Release
-    // them before allocating the world geometry buffers below.
-    std::vector<std::uint8_t>{}.swap(atlasPixels[batch]);
-    std::vector<std::uint8_t>{}.swap(blendPixels[batch]);
-    std::vector<std::uint8_t>{}.swap(modulatePixels[batch]);
-    std::vector<std::uint8_t>{}.swap(bumpPixels[batch]);
-    std::vector<std::uint8_t>{}.swap(bump2Pixels[batch]);
-    std::vector<std::uint8_t>{}.swap(detailPixels[batch]);
+  }
+  worldBlendTiles_ = blendTiles;
+  worldBlendModulateTiles_ = blendModulateTiles;
+  worldBlendMalformedLayers_ = malformedLayers;
+  worldBlendVertices_ = 0;
+  worldBlendModulateVertices_ = 0;
+  worldBumpFeature_.materials = bumpMaterials.size();
+  worldBump2Feature_.materials = bump2Materials.size();
+  worldDetailFeature_.materials = detailBlitMaterials.size();
+  if (dumpDirectory) {
+    for (std::size_t index = 0; index < plan.slots.size(); ++index) {
+      const auto& slot = plan.slots[index];
+      if (slot.batch < 0) continue;
+      char line[512];
+      std::snprintf(line, sizeof(line), "tile %d batch %d x=%u y=%u w=%u h=%u src=%ux%u blend=%d modulate=%d material=%s\n",
+        slot.tile, slot.batch, slot.x, slot.y, slot.width, slot.height,
+        slot.sourceWidth, slot.sourceHeight, slot.blend ? 1 : 0, slot.modulate ? 1 : 0,
+        index < textures.size() ? textures[index].material.c_str() : "?");
+      atlasMap += line;
+    }
+    const std::string mapPath = std::string(dumpDirectory) + "\\atlas-map.txt";
+    if (std::FILE* file = std::fopen(mapPath.c_str(), "wb")) {
+      std::fwrite(atlasMap.data(), 1, atlasMap.size(), file);
+      std::fclose(file);
+    }
   }
   worldAtlasReason_ = "bound";
   // The old single-atlas members keep their meaning for the two other passes

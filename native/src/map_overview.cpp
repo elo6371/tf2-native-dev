@@ -45,7 +45,6 @@ constexpr int kTeamRow = 30;
 constexpr int kIcon = 16;            // class chip, pixels
 constexpr int kIconGrid = 8;         // VTF downsample grid (2 px cells)
 constexpr int kBadgeH = 9;           // LEGACY badge strip above the map rect
-constexpr int kTitleBar = 22;          // centered large-map title bar height
 
 struct Rgb { float r, g, b; };
 constexpr Rgb kTeamRed{0.72f, 0.23f, 0.25f};
@@ -65,6 +64,303 @@ constexpr Rgb kImageBg{0.13f, 0.13f, 0.15f};
 bool g_open = false;
 std::string g_tfRoot;
 std::int32_t g_hiddenEntity = -1;
+
+// Tactical drawing board state (world coordinates, Catmull-Rom rendered).
+struct TacticalStroke {
+  int colorIndex = 0;
+  int sizeIndex = 1;  // 0=fine(S), 1=medium(M), 2=thick(L)
+  std::vector<std::pair<float, float>> worldPts;
+};
+constexpr Rgb kTacticalColors[4] = {
+  {0.937f, 0.545f, 0.235f},  // 1: orange (#EF8B3C)
+  {0.902f, 0.306f, 0.267f},  // 2: red
+  {0.349f, 0.651f, 0.941f},  // 3: blue
+  {0.314f, 0.784f, 0.471f},  // 4: green
+};
+constexpr float kTacticalBrushScales[3] = {0.58f, 1.0f, 1.75f};
+constexpr std::size_t kMaxTacticalStrokes = 1024;
+constexpr std::size_t kMaxTacticalPointsPerStroke = 16384;
+bool g_drawMode = false;
+bool g_drawingStroke = false;
+bool g_panning = false;
+int g_panLastX = 0;
+int g_panLastY = 0;
+int g_brushColor = 0;
+int g_brushSize = 1;
+float g_zoom = 1.0f;
+float g_panCenterU = 0.5f;
+float g_panCenterV = 0.5f;
+std::uint64_t g_revision = 1;
+std::uint64_t g_strokeVersion = 1;
+std::string g_lastStrokeMap;
+std::vector<TacticalStroke> g_tacticalStrokes;
+bool g_lastTransformValid = false;
+float g_lastWorldMinX = 0.0f;
+float g_lastWorldMaxX = 1.0f;
+float g_lastWorldMinY = 0.0f;
+float g_lastWorldMaxY = 1.0f;
+float g_lastU0 = 0.0f, g_lastV0 = 0.0f, g_lastU1 = 1.0f, g_lastV1 = 1.0f;
+int g_lastTexX = 0, g_lastTexY = 0, g_lastTexW = 0, g_lastTexH = 0;
+
+void clampPan() {
+  const float z = std::clamp(g_zoom, 1.0f, 5.0f);
+  g_zoom = z;
+  const float halfSpan = 0.5f / z;
+  g_panCenterU = std::clamp(g_panCenterU, halfSpan, 1.0f - halfSpan);
+  g_panCenterV = std::clamp(g_panCenterV, halfSpan, 1.0f - halfSpan);
+}
+
+void currentUvWindow(float& u0, float& v0, float& u1, float& v1) {
+  clampPan();
+  const float halfSpan = 0.5f / g_zoom;
+  u0 = g_panCenterU - halfSpan;
+  u1 = g_panCenterU + halfSpan;
+  v0 = g_panCenterV - halfSpan;
+  v1 = g_panCenterV + halfSpan;
+}
+
+bool worldToScreen(float wx, float wy, float& sx, float& sy) {
+  const float ww = g_lastWorldMaxX - g_lastWorldMinX;
+  const float wh = g_lastWorldMaxY - g_lastWorldMinY;
+  if (!g_lastTransformValid || ww <= 1.0e-5f || wh <= 1.0e-5f
+      || g_lastTexW <= 0 || g_lastTexH <= 0) return false;
+  const float u = (wx - g_lastWorldMinX) / ww;
+  const float v = (g_lastWorldMaxY - wy) / wh;
+  const float du = g_lastU1 - g_lastU0;
+  const float dv = g_lastV1 - g_lastV0;
+  if (du <= 1.0e-6f || dv <= 1.0e-6f) return false;
+  sx = static_cast<float>(g_lastTexX) + ((u - g_lastU0) / du) * static_cast<float>(g_lastTexW);
+  sy = static_cast<float>(g_lastTexY) + ((v - g_lastV0) / dv) * static_cast<float>(g_lastTexH);
+  return std::isfinite(sx) && std::isfinite(sy);
+}
+
+bool clientToWorld(int clientX, int clientY, float& worldX, float& worldY) {
+  if (!g_lastTransformValid || g_lastTexW <= 0 || g_lastTexH <= 0) return false;
+  if (clientX < g_lastTexX || clientX > g_lastTexX + g_lastTexW
+      || clientY < g_lastTexY || clientY > g_lastTexY + g_lastTexH) {
+    return false;
+  }
+  const float nx = static_cast<float>(clientX - g_lastTexX) / static_cast<float>(g_lastTexW);
+  const float ny = static_cast<float>(clientY - g_lastTexY) / static_cast<float>(g_lastTexH);
+  const float u = g_lastU0 + nx * (g_lastU1 - g_lastU0);
+  const float v = g_lastV0 + ny * (g_lastV1 - g_lastV0);
+  worldX = g_lastWorldMinX + u * (g_lastWorldMaxX - g_lastWorldMinX);
+  worldY = g_lastWorldMaxY - v * (g_lastWorldMaxY - g_lastWorldMinY);
+  return std::isfinite(worldX) && std::isfinite(worldY);
+}
+
+bool pointInRectF(float x, float y, int rx, int ry, int rw, int rh) {
+  return x >= static_cast<float>(rx) && x <= static_cast<float>(rx + rw)
+      && y >= static_cast<float>(ry) && y <= static_cast<float>(ry + rh);
+}
+
+void appendCircleDot(std::vector<Renderer::HudPrimitive>& out, float cx, float cy,
+    float radius, const Rgb& colour, float alpha = 0.96f) {
+  if (radius <= 0.1f) return;
+  Renderer::HudPrimitive p;
+  p.kind = Renderer::HudPrimitiveKind::Circle;
+  p.x = cx - radius;
+  p.y = cy - radius;
+  p.w = radius * 2.0f;
+  p.h = radius * 2.0f;
+  p.colour[0] = colour.r;
+  p.colour[1] = colour.g;
+  p.colour[2] = colour.b;
+  p.colour[3] = alpha;
+  p.filled = true;
+  p.scale = 1.0f;
+  out.push_back(std::move(p));
+}
+
+std::pair<float, float> catmullRom(
+    const std::pair<float, float>& p0, const std::pair<float, float>& p1,
+    const std::pair<float, float>& p2, const std::pair<float, float>& p3, float t) {
+  const float t2 = t * t;
+  const float t3 = t2 * t;
+  const float x = 0.5f * ((2.0f * p1.first)
+      + (-p0.first + p2.first) * t
+      + (2.0f * p0.first - 5.0f * p1.first + 4.0f * p2.first - p3.first) * t2
+      + (-p0.first + 3.0f * p1.first - 3.0f * p2.first + p3.first) * t3);
+  const float y = 0.5f * ((2.0f * p1.second)
+      + (-p0.second + p2.second) * t
+      + (2.0f * p0.second - 5.0f * p1.second + 4.0f * p2.second - p3.second) * t2
+      + (-p0.second + 3.0f * p1.second - 3.0f * p2.second + p3.second) * t3);
+  return {x, y};
+}
+
+void appendRect(std::vector<Renderer::HudPrimitive>& out, float x, float y,
+    float w, float h, const Rgb& colour, float alpha = 1.0f);
+void appendText(std::vector<Renderer::HudPrimitive>& out, float x, float y,
+    const std::string& text, const Rgb& colour, float alpha = 1.0f);
+
+void drawTacticalOverlay(std::vector<Renderer::HudPrimitive>& out,
+    const OverviewDraw& draw, int clientW, int clientH, const RECT& sceneViewport) {
+  // Cached stroke dots mapped through the active zoom/pan viewport and clipped
+  // strictly to the basemap rectangle so zoomed strokes never bleed outside.
+  if (draw.mappingValid && draw.textureW > 0 && draw.textureH > 0 && !g_tacticalStrokes.empty()) {
+    struct StrokeCacheKey {
+      std::uint64_t version = 0;
+      int x = 0, y = 0, w = 0, h = 0;
+      int zoomMilli = 1000;
+      int uMilli = 500, vMilli = 500;
+      bool operator==(const StrokeCacheKey& o) const {
+        return version == o.version && x == o.x && y == o.y && w == o.w && h == o.h
+          && zoomMilli == o.zoomMilli && uMilli == o.uMilli && vMilli == o.vMilli;
+      }
+    };
+    static StrokeCacheKey s_key{};
+    static std::vector<Renderer::HudPrimitive> s_cachedDots;
+    const StrokeCacheKey curKey{
+      g_strokeVersion, draw.textureX, draw.textureY, draw.textureW, draw.textureH,
+      static_cast<int>(std::lround(g_zoom * 1000.0f)),
+      static_cast<int>(std::lround(g_panCenterU * 1000.0f)),
+      static_cast<int>(std::lround(g_panCenterV * 1000.0f))
+    };
+    if (!(curKey == s_key)) {
+      s_key = curKey;
+      s_cachedDots.clear();
+      const float baseBrushR = std::clamp(std::min(draw.textureW, draw.textureH) * 0.0046f, 2.0f, 3.8f);
+      // High safety ceiling (32768 dots) so tactical drawings never cut off mid-line,
+      // while avoiding duplicate seam stamps between consecutive Catmull-Rom segments.
+      std::size_t budget = 32768u;
+      auto stampLine = [&](float ax, float ay, float bx, float by,
+          float brushR, float stepPx, const Rgb& col, bool includeStart) {
+        if (!pointInRectF(ax, ay, draw.textureX, draw.textureY, draw.textureW, draw.textureH)
+            && !pointInRectF(bx, by, draw.textureX, draw.textureY, draw.textureW, draw.textureH)) {
+          return;
+        }
+        const float dx = bx - ax;
+        const float dy = by - ay;
+        const float dist = std::sqrt(dx * dx + dy * dy);
+        const std::size_t steps = std::max<std::size_t>(1u, static_cast<std::size_t>(std::ceil(dist / stepPx)));
+        const std::size_t startStep = includeStart ? 0u : 1u;
+        for (std::size_t s = startStep; s <= steps && budget > 0u; ++s) {
+          const float u = static_cast<float>(s) / static_cast<float>(steps);
+          const float px = ax + dx * u;
+          const float py = ay + dy * u;
+          if (!pointInRectF(px, py, draw.textureX, draw.textureY, draw.textureW, draw.textureH)) continue;
+          appendCircleDot(s_cachedDots, px, py, brushR, col, 0.94f);
+          --budget;
+        }
+      };
+      for (const TacticalStroke& stroke : g_tacticalStrokes) {
+        if (stroke.worldPts.empty() || budget == 0u) continue;
+        const Rgb& col = kTacticalColors[std::clamp(stroke.colorIndex, 0, 3)];
+        const float brushR = std::clamp(
+          baseBrushR * kTacticalBrushScales[std::clamp(stroke.sizeIndex, 0, 2)], 1.2f, 6.8f);
+        const float stepPx = std::max(1.5f, brushR * 0.85f);
+        if (stroke.worldPts.size() == 1u) {
+          float sx = 0.0f, sy = 0.0f;
+          if (worldToScreen(stroke.worldPts[0].first, stroke.worldPts[0].second, sx, sy)
+              && pointInRectF(sx, sy, draw.textureX, draw.textureY, draw.textureW, draw.textureH)) {
+            appendCircleDot(s_cachedDots, sx, sy, brushR, col, 0.96f);
+            --budget;
+          }
+          continue;
+        }
+        const std::size_t n = stroke.worldPts.size();
+        bool firstSegment = true;
+        for (std::size_t i = 0; i + 1u < n && budget > 0u; ++i) {
+          const auto& p0 = stroke.worldPts[i == 0u ? 0u : i - 1u];
+          const auto& p1 = stroke.worldPts[i];
+          const auto& p2 = stroke.worldPts[i + 1u];
+          const auto& p3 = stroke.worldPts[(i + 2u < n) ? i + 2u : n - 1u];
+          constexpr int kSub = 3;
+          float prevX = 0.0f, prevY = 0.0f;
+          if (!worldToScreen(p1.first, p1.second, prevX, prevY)) continue;
+          for (int k = 1; k <= kSub && budget > 0u; ++k) {
+            const float t = static_cast<float>(k) / static_cast<float>(kSub);
+            const auto wp = catmullRom(p0, p1, p2, p3, t);
+            float curX = 0.0f, curY = 0.0f;
+            if (!worldToScreen(wp.first, wp.second, curX, curY)) continue;
+            stampLine(prevX, prevY, curX, curY, brushR, stepPx, col, firstSegment);
+            firstSegment = false;
+            prevX = curX;
+            prevY = curY;
+          }
+        }
+      }
+    }
+    out.insert(out.end(), s_cachedDots.begin(), s_cachedDots.end());
+  }
+  // Compact corner hotkey legend card; shifts left of legacy small minimap,
+  // never overlaps bottom timeline strip.
+  const float cardW = 196.0f;
+  const float cardH = 174.0f;
+  const int vpRight = (sceneViewport.right > sceneViewport.left) ? sceneViewport.right : clientW;
+  const int vpBottom = (sceneViewport.bottom > sceneViewport.top) ? sceneViewport.bottom : (clientH - 68);
+  const int vpLeft = (sceneViewport.right > sceneViewport.left) ? sceneViewport.left : 0;
+  float cardX = static_cast<float>(vpRight) - cardW - 12.0f;
+  float cardY = static_cast<float>(vpBottom) - cardH - 12.0f;
+  const int mapR = draw.textureW > 0 ? draw.textureX : draw.mapX;
+  const int mapT = draw.textureH > 0 ? draw.textureY : draw.mapY;
+  const int mapW = draw.textureW > 0 ? draw.textureW : draw.mapSide;
+  const int mapH = draw.textureH > 0 ? draw.textureH : draw.mapSide;
+  if (mapW > 0 && mapW < 400
+      && !(cardX + cardW <= static_cast<float>(mapR - 4)
+           || cardX >= static_cast<float>(mapR + mapW + 4)
+           || cardY + cardH <= static_cast<float>(mapT - 4)
+           || cardY >= static_cast<float>(mapT + mapH + 4))) {
+    if (mapR - vpLeft >= static_cast<int>(cardW) + 20) {
+      cardX = static_cast<float>(mapR) - cardW - 12.0f;
+    }
+  }
+  cardX = std::max(static_cast<float>(vpLeft) + 8.0f, cardX);
+  cardY = std::clamp(cardY, 8.0f, std::max(8.0f, static_cast<float>(vpBottom) - cardH - 10.0f));
+  if (cardW + 16.0f <= static_cast<float>(clientW) && cardH + 16.0f <= static_cast<float>(clientH)) {
+    appendRect(out, cardX, cardY, cardW, cardH, Rgb{0.102f, 0.086f, 0.078f}, 0.86f);
+    appendRect(out, cardX, cardY, cardW, 1.0f, g_drawMode ? kTacticalColors[0] : kFrame, 0.72f);
+    appendRect(out, cardX, cardY + cardH - 1.0f, cardW, 1.0f, kFrame, 0.45f);
+    appendRect(out, cardX, cardY, 1.0f, cardH, kFrame, 0.45f);
+    appendRect(out, cardX + cardW - 1.0f, cardY, 1.0f, cardH, kFrame, 0.45f);
+    const float lx = cardX + 10.0f;
+    float ly = cardY + 10.0f;
+    constexpr float kRowStep = 16.0f;
+    appendText(out, lx, ly, "[M]    Map", kText, 0.92f); ly += kRowStep;
+    if (g_drawMode) {
+      appendRect(out, lx - 2.0f, ly - 2.0f, cardW - 16.0f, 12.0f, kTacticalColors[0], 0.28f);
+    }
+    appendText(out, lx, ly, g_drawMode ? "[Ctrl] Draw ON" : "[Ctrl] Draw",
+      g_drawMode ? kTacticalColors[0] : kText, 0.98f); ly += kRowStep;
+    appendText(out, lx, ly, "[LMB]  Line/Pan", kMuted, 0.92f); ly += kRowStep;
+    appendText(out, lx, ly, "[RMB]  Erase", kMuted, 0.92f); ly += kRowStep;
+    appendText(out, lx, ly, "[1-4]  Color", kMuted, 0.92f);
+    for (int ci = 0; ci < 4; ++ci) {
+      const float sx = cardX + 114.0f + ci * 16.0f;
+      const float sy = ly - 1.0f;
+      if (ci == g_brushColor) {
+        appendRect(out, sx - 1.5f, sy - 1.5f, 13.0f, 13.0f, kText, 0.95f);
+      }
+      appendRect(out, sx, sy, 10.0f, 10.0f, kTacticalColors[ci], 0.98f);
+    }
+    ly += kRowStep;
+    appendText(out, lx, ly, "[B]    Size", kMuted, 0.92f);
+    {
+      constexpr float kDotX[3] = {119.0f, 137.0f, 157.0f};
+      constexpr float kDotR[3] = {2.0f, 3.4f, 5.0f};
+      constexpr const char* kSizeLabels[3] = {"S", "M", "L"};
+      const Rgb& activeCol = kTacticalColors[std::clamp(g_brushColor, 0, 3)];
+      const float dotCy = ly + 4.0f;
+      for (int si = 0; si < 3; ++si) {
+        const float cx = cardX + kDotX[si];
+        if (si == g_brushSize) {
+          appendCircleDot(out, cx, dotCy, kDotR[si] + 1.8f, kText, 0.95f);
+          appendCircleDot(out, cx, dotCy, kDotR[si], activeCol, 0.98f);
+        } else {
+          appendCircleDot(out, cx, dotCy, kDotR[si], kMuted, 0.78f);
+        }
+      }
+      appendText(out, cardX + 174.0f, ly, kSizeLabels[std::clamp(g_brushSize, 0, 2)], kText, 0.96f);
+    }
+    ly += kRowStep;
+    appendText(out, lx, ly, "[Z]    Undo", kMuted, 0.92f); ly += kRowStep;
+    appendText(out, lx, ly, "[C]    Clear", kMuted, 0.92f); ly += kRowStep;
+    char zbuf[32]{};
+    std::snprintf(zbuf, sizeof(zbuf), "[Whl]  Zoom %.1fx", static_cast<double>(g_zoom));
+    appendText(out, lx, ly, zbuf, g_zoom > 1.01f ? kTacticalColors[0] : kMuted, 0.95f); ly += kRowStep;
+    appendText(out, lx, ly, "[0]    Reset", kMuted, 0.90f);
+  }
+}
 
 // ------------------------------------------------------------- class table
 // The class name/letter and the class's BASE max health. Max health is a class
@@ -96,7 +392,7 @@ const ClassRow* classRow(std::int32_t id) {
 
 // ------------------------------------------------------------- primitive aid
 void appendRect(std::vector<Renderer::HudPrimitive>& out, float x, float y,
-    float w, float h, const Rgb& colour, float alpha = 1.0f) {
+    float w, float h, const Rgb& colour, float alpha) {
   if (w <= 0.0f || h <= 0.0f) return;
   Renderer::HudPrimitive primitive;
   primitive.kind = Renderer::HudPrimitiveKind::Rect;
@@ -117,7 +413,7 @@ void appendRect(std::vector<Renderer::HudPrimitive>& out, float x, float y,
 // panel is a fixed-width table: a proportional path would make the HP column
 // move with the name, and the gate reads the column, not the name.
 void appendText(std::vector<Renderer::HudPrimitive>& out, float x, float y,
-    const std::string& text, const Rgb& colour, float alpha = 1.0f) {
+    const std::string& text, const Rgb& colour, float alpha) {
   if (text.empty()) return;
   Renderer::HudPrimitive primitive;
   primitive.kind = Renderer::HudPrimitiveKind::Text;
@@ -459,9 +755,13 @@ namespace {
 struct LayoutPanel {
   int x = 0;
   int y = 0;
+  int w = 0;
+  int h = 0;
   int side = 0;
   int mapX = 0;
   int mapY = 0;
+  int mapW = 0;
+  int mapH = 0;
   int mapSide = 0;
   bool valid = false;
   std::string reason = "not-placed";
@@ -470,27 +770,42 @@ struct LayoutPanel {
 LayoutPanel placeMinimap(int clientW, int clientH, const RECT& sceneViewport) {
   LayoutPanel panel;
   if (clientW <= 0 || clientH <= 0) { panel.reason = "no-client"; return panel; }
-  // Clamp, never crash: a window narrower than the panel shrinks the panel to
-  // what is left, and below kMinPanel the panel is not drawn (the team panels
-  // still are -- a tiny window keeps its HP readings).
-  int side = kPanelSide;
-  if (clientW - 2 * kMargin < side) side = clientW - 2 * kMargin;
-  if (clientH - 2 * kMargin < side) side = clientH - 2 * kMargin;
   const LONG sceneWidth = sceneViewport.right - sceneViewport.left;
   const LONG sceneHeight = sceneViewport.bottom - sceneViewport.top;
   const bool centered = sceneWidth > 0 && sceneHeight > 0;
-  if (centered) side = static_cast<int>((std::min)(sceneWidth, sceneHeight)) * 4 / 5;
+  if (centered) {
+    // Fill 94% width x 92% height of the workspace viewport (rectangular, not square).
+    const int pw = static_cast<int>(sceneWidth * 0.94);
+    const int ph = static_cast<int>(sceneHeight * 0.92);
+    if (pw < kMinPanel || ph < kMinPanel) { panel.reason = "panel-too-small"; return panel; }
+    panel.w = pw;
+    panel.h = ph;
+    panel.side = std::min(pw, ph);
+    panel.x = sceneViewport.left + (sceneWidth - pw) / 2;
+    panel.y = sceneViewport.top + (sceneHeight - ph) / 2;
+    panel.mapX = panel.x + kBorder + kMapInset;
+    panel.mapY = panel.y + kBorder + kMapInset;
+    panel.mapW = pw - 2 * (kBorder + kMapInset);
+    panel.mapH = ph - 2 * (kBorder + kMapInset);
+    panel.mapSide = std::min(panel.mapW, panel.mapH);
+    panel.valid = panel.mapW > 0 && panel.mapH > 0;
+    panel.reason = panel.valid ? "ok" : "map-area-empty";
+    return panel;
+  }
+  int side = kPanelSide;
+  if (clientW - 2 * kMargin < side) side = clientW - 2 * kMargin;
+  if (clientH - 2 * kMargin < side) side = clientH - 2 * kMargin;
   if (side < kMinPanel) { panel.reason = "panel-too-small"; return panel; }
+  panel.w = side;
+  panel.h = side;
   panel.side = side;
-  // BOTTOM-right since the 2026-11-17 alignment change: the top-right corner
-  // belongs to the BLU roster now (both rosters share y). Old pin: y = kMargin
-  // at the top-right; new pin: y = clientH - kMargin - side. Same 12px margin.
-  panel.x = centered ? sceneViewport.left + (sceneWidth - side) / 2 : clientW - kMargin - side;
-  panel.y = centered ? sceneViewport.top + (sceneHeight - side) / 2 : clientH - kMargin - side;
-  const int titleBar = centered ? kTitleBar : 0;
+  panel.x = clientW - kMargin - side;
+  panel.y = clientH - kMargin - side;
   panel.mapX = panel.x + kBorder + kMapInset;
-  panel.mapY = panel.y + kBorder + kMapInset + titleBar;
-  panel.mapSide = side - 2 * (kBorder + kMapInset) - titleBar;
+  panel.mapY = panel.y + kBorder + kMapInset;
+  panel.mapW = side - 2 * (kBorder + kMapInset);
+  panel.mapH = side - 2 * (kBorder + kMapInset);
+  panel.mapSide = panel.mapW;
   panel.valid = panel.mapSide > 0;
   panel.reason = panel.valid ? "ok" : "map-area-empty";
   return panel;
@@ -770,9 +1085,9 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
   const int headerW = input.readoutW;
   const int headerH = input.readoutH;
   const bool mapVisible = panel.valid
-      && !rectsOverlap(panel.x, panel.y, panel.side, panel.side, headerX, headerY, headerW, headerH)
-      && !rectsOverlap(panel.x, panel.y, panel.side, panel.side, redRect.x, redRect.y, redRect.w, redRect.h)
-      && !rectsOverlap(panel.x, panel.y, panel.side, panel.side, bluRect.x, bluRect.y, bluRect.w, bluRect.h);
+      && !rectsOverlap(panel.x, panel.y, panel.w, panel.h, headerX, headerY, headerW, headerH)
+      && !rectsOverlap(panel.x, panel.y, panel.w, panel.h, redRect.x, redRect.y, redRect.w, redRect.h)
+      && !rectsOverlap(panel.x, panel.y, panel.w, panel.h, bluRect.x, bluRect.y, bluRect.w, bluRect.h);
   const std::string dropReason = panel.valid ? std::string("no-room") : panel.reason;
   draw.panelPrimitives = 0;
   // ------------------------------------------------------------- map area
@@ -780,21 +1095,10 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
     draw.panelPrimitives = 2;
     const std::size_t frameIndex = out.size();
     appendRect(out, static_cast<float>(panel.x), static_cast<float>(panel.y),
-      static_cast<float>(panel.side), static_cast<float>(panel.side), kFrame);
+      static_cast<float>(panel.w), static_cast<float>(panel.h), kFrame);
     appendRect(out, static_cast<float>(panel.x + kBorder), static_cast<float>(panel.y + kBorder),
-      static_cast<float>(panel.side - 2 * kBorder),
-      static_cast<float>(panel.side - 2 * kBorder), kImageBg);
-    if (centered) {
-      const int titleX = panel.x + kBorder;
-      const int titleY = panel.y + kBorder;
-      const int titleW = panel.side - 2 * kBorder;
-      appendRect(out, static_cast<float>(titleX), static_cast<float>(titleY),
-        static_cast<float>(titleW), static_cast<float>(kTitleBar), kPanelBg, 0.92f);
-      const std::string title = asciiProject(
-        input.mapName.empty() ? std::string("MAP OVERVIEW") : input.mapName, 48);
-      appendText(out, static_cast<float>(titleX + 8),
-        static_cast<float>(titleY + (kTitleBar - 8) / 2), title, kText);
-    }
+      static_cast<float>(panel.w - 2 * kBorder),
+      static_cast<float>(panel.h - 2 * kBorder), kImageBg);
     // The basemap view is the only source of the image AND of the mapping, so
     // 'the picture' and 'where the players are' can never disagree: both come
     // out of the same boundary extents (map_basemap.h:12-22, mapview.js).
@@ -816,29 +1120,20 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
     if (view.bounds.valid) {
       const double worldW = view.bounds.maxX - view.bounds.minX;
       const double worldH = view.bounds.maxY - view.bounds.minY;
-      const double areaSide = static_cast<double>(panel.mapSide);
       draw.boundsMinX = static_cast<float>(view.bounds.minX);
       draw.boundsMinY = static_cast<float>(view.bounds.minY);
       draw.boundsMaxX = static_cast<float>(view.bounds.maxX);
       draw.boundsMaxY = static_cast<float>(view.bounds.maxY);
-      if (worldW > 0.0 && worldH > 0.0 && areaSide > 0.0) {
-        // Two rectangles, on purpose:
-        //   the BOUNDARY rect (imageX/Y/W/H) comes from the world extents, so its
-        //     aspect equals the world's by construction -- the gate asserts it;
-        //   the IMAGE quad (textureX/Y/W/H) contains the PNG by the PNG's OWN
-        //     aspect inside that rect, so a package image whose aspect disagrees
-        //     with its boundary (<=1.1% on the shipped set) is letterboxed by a
-        //     pixel or two instead of being stretched.
-        const double fit = std::min(areaSide / worldW, areaSide / worldH);
+      if (worldW > 0.0 && worldH > 0.0 && panel.mapW > 0 && panel.mapH > 0) {
+        const double fit = std::min(static_cast<double>(panel.mapW) / worldW,
+                                    static_cast<double>(panel.mapH) / worldH);
         draw.mappingValid = true;
         draw.mappingReason = "ok";
         draw.scale = static_cast<float>(fit);
         draw.imageW = static_cast<int>(std::lround(worldW * fit));
         draw.imageH = static_cast<int>(std::lround(worldH * fit));
-        draw.imageX = panel.mapX + (panel.mapSide - draw.imageW) / 2;
-        draw.imageY = panel.mapY + (panel.mapSide - draw.imageH) / 2;
-        // Published so a reader (or a gate) can recompute: px = x*scale+offsetX,
-        // py = offsetY - y*scale.
+        draw.imageX = panel.mapX + (panel.mapW - draw.imageW) / 2;
+        draw.imageY = panel.mapY + (panel.mapH - draw.imageH) / 2;
         draw.offsetX = static_cast<float>(draw.imageX - view.bounds.minX * fit);
         draw.offsetY = static_cast<float>(draw.imageY + view.bounds.maxY * fit);
         draw.textureX = draw.imageX;
@@ -858,6 +1153,28 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
           draw.textureX = draw.imageX + (draw.imageW - draw.textureW) / 2;
           draw.textureY = draw.imageY + (draw.imageH - draw.textureH) / 2;
         }
+        if (g_lastStrokeMap != input.mapName) {
+          g_lastStrokeMap = input.mapName;
+          g_tacticalStrokes.clear();
+          g_drawingStroke = false;
+          g_zoom = 1.0f;
+          g_panCenterU = 0.5f;
+          g_panCenterV = 0.5f;
+          ++g_strokeVersion;
+          ++g_revision;
+        }
+        float uvU0 = 0.0f, uvV0 = 0.0f, uvU1 = 1.0f, uvV1 = 1.0f;
+        currentUvWindow(uvU0, uvV0, uvU1, uvV1);
+        g_lastTransformValid = true;
+        g_lastWorldMinX = static_cast<float>(view.bounds.minX);
+        g_lastWorldMaxX = static_cast<float>(view.bounds.maxX);
+        g_lastWorldMinY = static_cast<float>(view.bounds.minY);
+        g_lastWorldMaxY = static_cast<float>(view.bounds.maxY);
+        g_lastU0 = uvU0; g_lastV0 = uvV0; g_lastU1 = uvU1; g_lastV1 = uvV1;
+        g_lastTexX = (view.ready && draw.textureW > 0) ? draw.textureX : draw.imageX;
+        g_lastTexY = (view.ready && draw.textureH > 0) ? draw.textureY : draw.imageY;
+        g_lastTexW = (view.ready && draw.textureW > 0) ? draw.textureW : draw.imageW;
+        g_lastTexH = (view.ready && draw.textureH > 0) ? draw.textureH : draw.imageH;
         if (view.ready && renderer && draw.textureW > 0 && draw.textureH > 0) {
           auto& border = out[frameIndex];
           border.x = static_cast<float>(draw.textureX - kBorder);
@@ -879,10 +1196,10 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
           image.colour[1] = 1.0f;
           image.colour[2] = 1.0f;
           image.colour[3] = 1.0f;
-          image.uv[0] = 0.0f;
-          image.uv[1] = 0.0f;
-          image.uv[2] = 1.0f;
-          image.uv[3] = 1.0f;
+          image.uv[0] = uvU0;
+          image.uv[1] = uvV0;
+          image.uv[2] = uvU1;
+          image.uv[3] = uvV1;
           image.filled = true;
           image.scale = 1.0f;
           out.push_back(std::move(image));
@@ -919,15 +1236,14 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
           if (!player->positionKnown) { ++draw.iconsSkipped; ++draw.iconsNoPosition; continue; }
           double px = 0.0;
           double py = 0.0;
-          if (useTextureRect) {
-            const double u = (static_cast<double>(player->x) - view.bounds.minX) / worldW;
-            const double v = (view.bounds.maxY - static_cast<double>(player->y)) / worldH;
-            px = static_cast<double>(draw.textureX) + u * static_cast<double>(draw.textureW);
-            py = static_cast<double>(draw.textureY) + v * static_cast<double>(draw.textureH);
-          } else {
-            px = static_cast<double>(player->x) * fit + draw.offsetX;
-            py = draw.offsetY - static_cast<double>(player->y) * fit;
+          float fx = 0.0f, fy = 0.0f;
+          if (!worldToScreen(player->x, player->y, fx, fy)) {
+            ++draw.iconsSkipped;
+            ++draw.iconsOffMap;
+            continue;
           }
+          px = fx;
+          py = fy;
           if (px < static_cast<double>(clipX) || py < static_cast<double>(clipY)
               || px > static_cast<double>(clipX + clipW)
               || py > static_cast<double>(clipY + clipH)) {
@@ -1076,6 +1392,9 @@ OverviewDraw mapOverviewCompose(HWND window, const OverviewInput& input,
   };
   drawTeam(redRect, 2, red);
   drawTeam(bluRect, 3, blu);
+  if (mapVisible) {
+    drawTacticalOverlay(out, draw, clientW, clientH, input.sceneViewport);
+  }
   // --------------------------------------------------------------- counts
   draw.rectPrimitives = 0;
   draw.textPrimitives = 0;
@@ -1225,8 +1544,186 @@ const char* mapOverviewClassChipReason(std::int32_t cls) {
 
 // ---------------------------------------------------------------- state
 bool mapOverviewOpen() { return g_open; }
-void mapOverviewSetOpen(bool open) { g_open = open; }
-void mapOverviewToggle() { g_open = !g_open; }
+void mapOverviewSetOpen(bool open) {
+  g_open = open;
+  ++g_revision;
+  if (!open) {
+    g_drawMode = false;
+    g_drawingStroke = false;
+    g_panning = false;
+  }
+}
+void mapOverviewToggle() { mapOverviewSetOpen(!g_open); }
+void mapOverviewSetDrawMode(bool active) {
+  const bool next = active && g_open;
+  if (g_drawMode != next) {
+    g_drawMode = next;
+    ++g_revision;
+  }
+  if (!g_drawMode) g_drawingStroke = false;
+}
+bool mapOverviewDrawMode() { return g_drawMode && g_open; }
+void mapOverviewSetBrushColor(int index) {
+  const int next = std::clamp(index, 0, 3);
+  if (g_brushColor != next) {
+    g_brushColor = next;
+    ++g_revision;
+  }
+}
+int mapOverviewBrushColor() { return g_brushColor; }
+void mapOverviewSetBrushSize(int index) {
+  const int next = std::clamp(index, 0, 2);
+  if (g_brushSize != next) {
+    g_brushSize = next;
+    ++g_revision;
+  }
+}
+int mapOverviewBrushSize() { return g_brushSize; }
+int mapOverviewCycleBrushSize() {
+  g_brushSize = (g_brushSize + 1) % 3;
+  ++g_revision;
+  return g_brushSize;
+}
+bool mapOverviewBeginStroke(int clientX, int clientY) {
+  if (!g_open || !g_drawMode) return false;
+  float wx = 0.0f, wy = 0.0f;
+  if (!clientToWorld(clientX, clientY, wx, wy)) return false;
+  if (g_tacticalStrokes.size() >= kMaxTacticalStrokes) {
+    g_tacticalStrokes.erase(g_tacticalStrokes.begin());
+  }
+  TacticalStroke s;
+  s.colorIndex = g_brushColor;
+  s.sizeIndex = g_brushSize;
+  s.worldPts.push_back({wx, wy});
+  g_tacticalStrokes.push_back(std::move(s));
+  g_drawingStroke = true;
+  ++g_strokeVersion;
+  ++g_revision;
+  return true;
+}
+bool mapOverviewExtendStroke(int clientX, int clientY) {
+  if (!g_open || !g_drawMode || !g_drawingStroke || g_tacticalStrokes.empty()) return false;
+  float wx = 0.0f, wy = 0.0f;
+  if (!clientToWorld(clientX, clientY, wx, wy)) return false;
+  auto& pts = g_tacticalStrokes.back().worldPts;
+  if (pts.size() >= kMaxTacticalPointsPerStroke) return false;
+  if (!pts.empty()) {
+    float sx0 = 0.0f, sy0 = 0.0f, sx1 = 0.0f, sy1 = 0.0f;
+    if (worldToScreen(pts.back().first, pts.back().second, sx0, sy0)
+        && worldToScreen(wx, wy, sx1, sy1)) {
+      const float dx = sx1 - sx0;
+      const float dy = sy1 - sy0;
+      if (dx * dx + dy * dy < 16.0f) return false;
+    }
+  }
+  pts.push_back({wx, wy});
+  ++g_strokeVersion;
+  ++g_revision;
+  return true;
+}
+void mapOverviewEndStroke() { g_drawingStroke = false; }
+bool mapOverviewEraseAt(int clientX, int clientY) {
+  if (!g_open || !g_lastTransformValid || g_tacticalStrokes.empty()) return false;
+  if (!mapOverviewContainsPoint(clientX, clientY)) return false;
+  const std::size_t before = g_tacticalStrokes.size();
+  g_tacticalStrokes.erase(
+    std::remove_if(g_tacticalStrokes.begin(), g_tacticalStrokes.end(),
+      [&](const TacticalStroke& s) {
+        const float hitR = 14.0f + static_cast<float>(std::clamp(s.sizeIndex, 0, 2)) * 2.0f;
+        const float hitSq = hitR * hitR;
+        for (const auto& pt : s.worldPts) {
+          float sx = 0.0f, sy = 0.0f;
+          if (!worldToScreen(pt.first, pt.second, sx, sy)) continue;
+          const float dx = sx - static_cast<float>(clientX);
+          const float dy = sy - static_cast<float>(clientY);
+          if (dx * dx + dy * dy <= hitSq) return true;
+        }
+        return false;
+      }),
+    g_tacticalStrokes.end());
+  if (g_tacticalStrokes.size() != before) {
+    ++g_strokeVersion;
+    ++g_revision;
+    return true;
+  }
+  return false;
+}
+bool mapOverviewUndoStroke() {
+  if (g_tacticalStrokes.empty()) return false;
+  g_tacticalStrokes.pop_back();
+  g_drawingStroke = false;
+  ++g_strokeVersion;
+  ++g_revision;
+  return true;
+}
+std::size_t mapOverviewClearStrokes() {
+  const std::size_t removed = g_tacticalStrokes.size();
+  g_tacticalStrokes.clear();
+  g_drawingStroke = false;
+  if (removed > 0u) {
+    ++g_strokeVersion;
+    ++g_revision;
+  }
+  return removed;
+}
+std::size_t mapOverviewStrokeCount() { return g_tacticalStrokes.size(); }
+bool mapOverviewContainsPoint(int clientX, int clientY) {
+  return g_open && g_lastTransformValid && g_lastTexW > 0 && g_lastTexH > 0
+    && clientX >= g_lastTexX && clientX <= g_lastTexX + g_lastTexW
+    && clientY >= g_lastTexY && clientY <= g_lastTexY + g_lastTexH;
+}
+bool mapOverviewZoomAt(int clientX, int clientY, int wheelDelta) {
+  if (!mapOverviewContainsPoint(clientX, clientY) || wheelDelta == 0) return false;
+  const float oldZoom = g_zoom;
+  const float factor = wheelDelta > 0 ? 1.18f : (1.0f / 1.18f);
+  const float newZoom = std::clamp(oldZoom * factor, 1.0f, 5.0f);
+  if (std::fabs(newZoom - oldZoom) < 1.0e-4f) return true;
+  const float nx = static_cast<float>(clientX - g_lastTexX) / static_cast<float>(g_lastTexW);
+  const float ny = static_cast<float>(clientY - g_lastTexY) / static_cast<float>(g_lastTexH);
+  const float anchorU = g_lastU0 + nx * (g_lastU1 - g_lastU0);
+  const float anchorV = g_lastV0 + ny * (g_lastV1 - g_lastV0);
+  const float newSpan = 1.0f / newZoom;
+  g_zoom = newZoom;
+  g_panCenterU = anchorU + (0.5f - nx) * newSpan;
+  g_panCenterV = anchorV + (0.5f - ny) * newSpan;
+  clampPan();
+  ++g_revision;
+  return true;
+}
+float mapOverviewZoom() { return g_zoom; }
+void mapOverviewResetZoom() {
+  if (std::fabs(g_zoom - 1.0f) > 1.0e-4f || std::fabs(g_panCenterU - 0.5f) > 1.0e-4f
+      || std::fabs(g_panCenterV - 0.5f) > 1.0e-4f) {
+    g_zoom = 1.0f;
+    g_panCenterU = 0.5f;
+    g_panCenterV = 0.5f;
+    ++g_revision;
+  }
+}
+bool mapOverviewBeginPan(int clientX, int clientY) {
+  if (!mapOverviewContainsPoint(clientX, clientY) || g_zoom <= 1.01f) return false;
+  g_panning = true;
+  g_panLastX = clientX;
+  g_panLastY = clientY;
+  return true;
+}
+bool mapOverviewExtendPan(int clientX, int clientY) {
+  if (!g_panning || !g_lastTransformValid || g_lastTexW <= 0 || g_lastTexH <= 0) return false;
+  const float dx = static_cast<float>(clientX - g_panLastX);
+  const float dy = static_cast<float>(clientY - g_panLastY);
+  g_panLastX = clientX;
+  g_panLastY = clientY;
+  if (std::fabs(dx) < 0.5f && std::fabs(dy) < 0.5f) return false;
+  g_panCenterU -= (dx / static_cast<float>(g_lastTexW)) * (g_lastU1 - g_lastU0);
+  g_panCenterV -= (dy / static_cast<float>(g_lastTexH)) * (g_lastV1 - g_lastV0);
+  clampPan();
+  ++g_revision;
+  return true;
+}
+void mapOverviewEndPan() { g_panning = false; }
+bool mapOverviewIsPanning() { return g_panning; }
+bool mapOverviewIsDrawingStroke() { return g_drawingStroke; }
+std::uint64_t mapOverviewRevision() { return g_revision; }
 void mapOverviewSetImageOverride(const std::string& path) { basemapSetImageOverride(path); }
 const std::string& mapOverviewImageOverride() { return basemapImageOverride(); }
 void mapOverviewSetTfRoot(const std::string& root) {

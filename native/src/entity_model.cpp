@@ -78,23 +78,97 @@ bool preferCandidate(const std::string& name, std::int32_t lastWriteTick,
   return name < bestName;
 }
 
+namespace {
+struct PropLookupCacheKey {
+  std::int32_t classId = -1;
+  const char* suffix = nullptr;  // string literal or fallback strcmp
+  std::string suffixOwned;
+  bool operator==(const PropLookupCacheKey& other) const {
+    if (classId != other.classId) return false;
+    if (suffix == other.suffix && suffix != nullptr) return true;
+    const char* a = suffix ? suffix : suffixOwned.c_str();
+    const char* b = other.suffix ? other.suffix : other.suffixOwned.c_str();
+    return std::strcmp(a, b) == 0;
+  }
+};
+struct PropLookupCacheKeyHash {
+  std::size_t operator()(const PropLookupCacheKey& k) const {
+    const char* s = k.suffix ? k.suffix : k.suffixOwned.c_str();
+    std::size_t h = static_cast<std::size_t>(k.classId) * 1315423911u;
+    for (; *s; ++s) {
+      h ^= static_cast<unsigned char>(*s) + 0x9e3779b9u + (h << 6) + (h >> 2);
+    }
+    return h;
+  }
+};
+struct PropLookupCacheEntry {
+  std::size_t propCount = 0;
+  std::vector<EntityPropKey> candidateKeys;
+};
+}  // namespace
+
 const EntityPropertyValue* findProperty(const EntityState& state, const char* suffix,
                                         std::string* bestNameOut) {
+  if (!suffix) return nullptr;
+  // C4: Cache exact candidate key names per (classId, suffix) so repeated hot-path
+  // lookups do O(1) map probes instead of scanning all entity properties every call.
+  // Any propCount change or missing positive key falls back to a full scan and refreshes.
+  static thread_local std::unordered_map<PropLookupCacheKey, PropLookupCacheEntry, PropLookupCacheKeyHash> s_propKeyCache;
+  if (state.classId >= 0 && !state.properties.empty()) {
+    PropLookupCacheKey probe;
+    probe.classId = state.classId;
+    probe.suffix = suffix;
+    if (auto cit = s_propKeyCache.find(probe);
+        cit != s_propKeyCache.end() && cit->second.propCount == state.properties.size()) {
+      const auto& keys = cit->second.candidateKeys;
+      if (!keys.empty()) {
+        const EntityPropertyValue* best = nullptr;
+        const std::string* bestName = nullptr;
+        for (const auto& k : keys) {
+          const auto pit = state.properties.find(k);
+          if (pit == state.properties.end()) {
+            best = nullptr;
+            bestName = nullptr;
+            break;
+          }
+          if (!best || preferCandidate(pit->first, pit->second.lastWriteTick, *bestName, best->lastWriteTick)) {
+            best = &pit->second;
+            bestName = &pit->first.str();
+          }
+        }
+        if (best) {
+          g_resolverStats.propertyComparisons += keys.size();
+          if (bestNameOut) *bestNameOut = *bestName;
+          return best;
+        }
+      }
+    }
+  }
   const std::size_t length = std::strlen(suffix);
   const char lastChar = length > 0 ? suffix[length - 1] : '\0';
   g_resolverStats.propertyComparisons += state.properties.size();
   const EntityPropertyValue* best = nullptr;
   const std::string* bestName = nullptr;
+  std::vector<EntityPropKey> matchedKeys;
+  const bool shouldCache = state.classId >= 0 && !state.properties.empty();
   for (const auto& [name, value] : state.properties) {
     const std::size_t nsz = name.size();
     if (nsz < length) continue;
     if (length > 0 && name[nsz - 1] != lastChar) continue;
     if (nsz > length && name[nsz - length - 1] != '.') continue;
     if (length > 0 && std::memcmp(name.data() + (nsz - length), suffix, length) != 0) continue;
+    if (shouldCache) matchedKeys.push_back(name);
     if (!best || preferCandidate(name, value.lastWriteTick, *bestName, best->lastWriteTick)) {
       best = &value;
-      bestName = &name;
+      bestName = &name.str();
     }
+  }
+  if (shouldCache && !matchedKeys.empty()) {
+    if (s_propKeyCache.size() > 8192u) s_propKeyCache.clear();
+    PropLookupCacheKey key;
+    key.classId = state.classId;
+    key.suffixOwned = suffix;
+    s_propKeyCache[std::move(key)] = PropLookupCacheEntry{state.properties.size(), std::move(matchedKeys)};
   }
   if (bestName && bestNameOut) *bestNameOut = *bestName;
   return best;
@@ -122,7 +196,7 @@ const EntityPropertyValue* findVectorProperty(const EntityState& state, const ch
     if (length > 0 && std::memcmp(name.data() + (nsz - length), base, length) != 0) continue;
     if (!best || preferCandidate(name, value.lastWriteTick, *bestName, best->lastWriteTick)) {
       best = &value;
-      bestName = &name;
+      bestName = &name.str();
     }
   }
   if (bestName != nullptr && bestNameOut != nullptr) *bestNameOut = *bestName;

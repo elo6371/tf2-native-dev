@@ -1381,6 +1381,86 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0) : SV_TARGET {
 }
 )HLSL";
 
+  // v0.1.6 dual-state depth-aware outline mask: RGB = team/effect colour,
+  // A = occlusion flag (1.0 visible, 0.5 occluded behind walls).
+  extern const char overlayMaskPixelSource[] = R"HLSL(
+cbuffer OverlayConstants : register(b0) {
+  row_major float4x4 mvp;
+  float4 cameraPositionAndExpand;
+  float4 mode;
+};
+float4 main(float4 position : SV_POSITION, float4 colour : COLOR0) : SV_TARGET {
+  return float4(colour.rgb, saturate(mode.w));
+}
+)HLSL";
+
+  // v0.1.6 8-neighbor Sobel composite:
+  //   Occluded (A ~ 0.5): soft low-saturation team fill (0.16) + crisp edge (0.85)
+  //   Visible  (A ~ 1.0): no internal fill + thin high-contrast edge (0.45)
+  extern const char overlaySobelCompositePixelSource[] = R"HLSL(
+Texture2D<float4> maskTex : register(t0);
+SamplerState maskSampler : register(s0);
+struct Input {
+  float4 position : SV_POSITION;
+  float2 uv : TEXCOORD0;
+};
+float4 main(Input input) : SV_TARGET {
+  uint mw = 1, mh = 1;
+  maskTex.GetDimensions(mw, mh);
+  int2 p = int2(clamp(input.position.xy, float2(0.0, 0.0), float2(mw - 1, mh - 1)));
+  int2 maxP = int2((int)mw - 1, (int)mh - 1);
+  float4 c = maskTex.Load(int3(p, 0));
+  float4 n0 = maskTex.Load(int3(clamp(p + int2(-1, -1), int2(0, 0), maxP), 0));
+  float4 n1 = maskTex.Load(int3(clamp(p + int2( 0, -1), int2(0, 0), maxP), 0));
+  float4 n2 = maskTex.Load(int3(clamp(p + int2( 1, -1), int2(0, 0), maxP), 0));
+  float4 n3 = maskTex.Load(int3(clamp(p + int2(-1,  0), int2(0, 0), maxP), 0));
+  float4 n5 = maskTex.Load(int3(clamp(p + int2( 1,  0), int2(0, 0), maxP), 0));
+  float4 n6 = maskTex.Load(int3(clamp(p + int2(-1,  1), int2(0, 0), maxP), 0));
+  float4 n7 = maskTex.Load(int3(clamp(p + int2( 0,  1), int2(0, 0), maxP), 0));
+  float4 n8 = maskTex.Load(int3(clamp(p + int2( 1,  1), int2(0, 0), maxP), 0));
+
+  float4 best = c;
+  float edge = 0.0;
+  float isOccluded = (c.a > 0.25 && c.a < 0.75) ? 1.0 : 0.0;
+
+  if (c.a < 0.1) {
+    // Outside silhouette: pick strongest immediate 8-neighbor for crisp 1px outer border.
+    float4 ns[8] = {n0, n1, n2, n3, n5, n6, n7, n8};
+    float weight[8] = {0.72, 1.0, 0.72, 1.0, 1.0, 0.72, 1.0, 0.72};
+    [unroll]
+    for (int i = 0; i < 8; ++i) {
+      if (ns[i].a > 0.25 && weight[i] > edge) {
+        edge = weight[i];
+        best = ns[i];
+      }
+    }
+    if (edge <= 0.0) discard;
+    isOccluded = (best.a < 0.75) ? 1.0 : 0.0;
+    float alpha = (isOccluded > 0.5) ? (0.85 * edge) : (0.45 * edge);
+    float3 col = (isOccluded > 0.5) ? best.rgb : lerp(best.rgb, float3(1.0, 1.0, 1.0), 0.22);
+    return float4(col, alpha);
+  }
+
+  // Inside silhouette: detect ID/colour or occlusion transitions using Sobel gradient.
+  float gx = abs((n2.a + 2.0 * n5.a + n8.a) - (n0.a + 2.0 * n3.a + n6.a))
+           + abs((n2.r + 2.0 * n5.r + n8.r) - (n0.r + 2.0 * n3.r + n6.r))
+           + abs((n2.b + 2.0 * n5.b + n8.b) - (n0.b + 2.0 * n3.b + n6.b));
+  float gy = abs((n6.a + 2.0 * n7.a + n8.a) - (n0.a + 2.0 * n1.a + n2.a))
+           + abs((n6.r + 2.0 * n7.r + n8.r) - (n0.r + 2.0 * n1.r + n2.r))
+           + abs((n6.b + 2.0 * n7.b + n8.b) - (n0.b + 2.0 * n1.b + n2.b));
+  float grad = saturate((gx + gy) * 0.65);
+
+  if (isOccluded > 0.5) {
+    float3 fillCol = lerp(c.rgb, dot(c.rgb, float3(0.299, 0.587, 0.114)).xxx, 0.28);
+    float alpha = max(0.16, 0.85 * grad);
+    float3 col = lerp(fillCol, c.rgb, grad);
+    return float4(col, alpha);
+  }
+  if (grad < 0.08) discard;
+  return float4(lerp(c.rgb, float3(1.0, 1.0, 1.0), 0.22), 0.45 * grad);
+}
+)HLSL";
+
   // P4 (2026-11-22): the gameplay-effects pass. Same constant buffer layout as
   // the overlay (b0: mvp, cameraPositionAndExpand, mode) so it can share that
   // buffer; one extra input, the quad's uv, for a soft falloff. A sprite carries
@@ -2025,11 +2105,52 @@ float4 main(Input input) : SV_TARGET {
     return float4(input.colour.rgb, input.colour.a * coverage);
   }
   if (kind == 6) {
-    const float radius = length(input.local);
-    const float rim = smoothstep(1.0 - fwidth(radius), 1.0, radius);
-    const float2 halfPixel = fwidth(input.local) * 0.5;
-    const float2 reticle = 1.0 - smoothstep(halfPixel, 3.0 * halfPixel, abs(input.local));
-    return float4(input.colour.rgb, max(rim, max(reticle.x, reticle.y)));
+    // v0.1.6 optical sniper scope: local coords are normalised to pane radius so
+    // inset split-pane cutouts stay seamless. colour packs (amber, opacity, aperture, hsReady).
+    float useAmber = input.colour.r;
+    float opacity = saturate(input.colour.g);
+    float aperture = max(input.colour.b, 0.5);
+    float hsReady = input.colour.a;
+
+    float2 p = input.local;
+    float r = length(p) / aperture;
+
+    float outerMask = smoothstep(0.95, 1.00, r);
+    float rimBand = smoothstep(0.75, 0.92, r) * (1.0 - smoothstep(0.96, 1.02, r));
+    float3 amberRim = lerp(float3(0.29, 0.18, 0.08), float3(0.11, 0.07, 0.03), smoothstep(0.76, 0.95, r));
+    float3 neutralRim = float3(0.03, 0.03, 0.03);
+    float3 rimCol = lerp(neutralRim, amberRim, useAmber);
+
+    float innerVignette = smoothstep(0.25, 0.92, r) * lerp(0.06, 0.14, useAmber);
+    float3 lensTint = lerp(float3(0.0, 0.0, 0.0), float3(0.16, 0.11, 0.06), useAmber);
+
+    float2 ap = abs(p);
+    float px = max(fwidth(p.y), 0.0008);
+    float lineW = (r > 0.52) ? max(px * 2.2, 0.0045) : max(px * 1.15, 0.0020);
+    float crossH = 1.0 - smoothstep(lineW * 0.5, lineW * 1.5, ap.y);
+    float crossV = 1.0 - smoothstep(lineW * 0.5, lineW * 1.5, ap.x);
+    float crossLine = max(crossH, crossV) * (1.0 - outerMask);
+
+    float tickMark = 0.0;
+    if (p.y > 0.08 && p.y < 0.45 && ap.x < 0.035) {
+      float minD = min(abs(p.y - 0.16), min(abs(p.y - 0.26), abs(p.y - 0.36)));
+      tickMark = (1.0 - smoothstep(px * 0.8, px * 1.8, minD)) * (1.0 - outerMask);
+    }
+
+    float dotMask = 1.0 - smoothstep(0.004, 0.009, length(p));
+    float3 dotCol = lerp(float3(0.85, 0.22, 0.18), float3(1.0, 0.45, 0.20), hsReady);
+
+    float3 col = lerp(lensTint, rimCol, saturate(rimBand * 2.2));
+    float alpha = max(outerMask, saturate(innerVignette + rimBand * lerp(0.25, 0.72, useAmber)));
+
+    float lines = saturate(max(crossLine, tickMark) * 0.92);
+    col = lerp(col, float3(0.02, 0.02, 0.02), lines);
+    alpha = max(alpha, lines);
+
+    col = lerp(col, dotCol, dotMask);
+    alpha = max(alpha, dotMask * 0.95);
+
+    return float4(col, alpha * opacity);
   }
   if (kind == 1) return input.colour;
   const float edge = min(min(input.local.x, input.local.y),

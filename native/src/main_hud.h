@@ -189,7 +189,8 @@ void hudSetBroadcastViewport(const RECT& viewport);
 void hudSetCrosshairViewport(const RECT& viewport);
 void hudSetThirdPerson(bool thirdPerson);
 void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
-    const DemoNetworkSummary& summary, std::int32_t observedEntity, std::int32_t playbackTick);
+    const DemoNetworkSummary& summary, std::int32_t observedEntity, std::int32_t playbackTick,
+    const std::vector<tf2::native::EntityState>* states = nullptr);
 bool hudBroadcastEnabled();
 std::int32_t hudBroadcastHitTestPlayer(int clientX, int clientY);
 std::int32_t hudKillfeedHitTestPlayer(int clientX, int clientY, bool victim = false);

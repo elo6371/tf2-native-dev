@@ -286,6 +286,7 @@ bool flattenSendTableSchemas(DemoNetworkSummary& summary) {
     }
     for (auto& prop : output) {
       prop.fullName = prop.ownerTable.empty() ? prop.name : (prop.ownerTable + "." + prop.name);
+      prop.fullNameKey = EntityPropKey(prop.fullName);
     }
     summary.sendTableSchemas[i].flattenedProps = std::move(output);
     summary.sendTableSchemas[i].watchMaskReady = false;

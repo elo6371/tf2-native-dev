@@ -263,6 +263,11 @@
   tf2::native::setUiTheme(tf2::native::loadUiTheme());
   tf2::native::applyWindowThemeChrome(window, tf2::native::uiTheme());
   auto persistent = tf2::native::loadSettings();
+  g_sniperScopeSettings = persistent.sniperScope;
+  g_enableExtendedTaunts = persistent.enableExtendedTaunts;
+  g_tauntAutoThirdPerson = persistent.tauntAutoThirdPerson;
+  tf2::native::mapOverviewSetBrushColor(persistent.tacticalBrushColor);
+  tf2::native::mapOverviewSetBrushSize(persistent.tacticalBrushSize);
   // AUTOCFG: settings.ini lives beside the executable when that directory is
   // writable, so a portable package keeps its configuration in the software
   // folder. The fallback to %LOCALAPPDATA% is recorded here (the trace is the

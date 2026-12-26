@@ -212,12 +212,20 @@ std::vector<std::uint8_t> VtfTexture::decodeRgba(const std::vector<std::uint8_t>
   if (data.empty()) return fail("VTF top mip is unavailable");
   const std::uint32_t width = header_.width;
   const std::uint32_t height = header_.height;
-  std::vector<std::uint8_t> output(static_cast<std::size_t>(width) * height * 4);
+  constexpr std::uint32_t kMaxTextureExtent = 16384u;
+  if (width == 0 || height == 0 || width > kMaxTextureExtent || height > kMaxTextureExtent) {
+    return fail("VTF texture dimensions exceed supported bounds");
+  }
+  const std::size_t pixelCount = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
   const auto requireBytes = [&](std::size_t bytesPerPixel) {
-    return data.size() >= static_cast<std::size_t>(width) * height * bytesPerPixel;
+    return data.size() >= pixelCount * bytesPerPixel;
+  };
+  const auto allocateOutput = [&]() -> std::vector<std::uint8_t> {
+    return std::vector<std::uint8_t>(pixelCount * 4u);
   };
   if (header_.format == 0 || header_.format == 1 || header_.format == 11 || header_.format == 12) {
     if (!requireBytes(4)) return fail("VTF 32-bit data is truncated");
+    std::vector<std::uint8_t> output = allocateOutput();
     for (std::size_t i = 0, pixel = 0; pixel < output.size(); i += 4, pixel += 4) {
       if (header_.format == 0) { output[pixel] = data[i]; output[pixel + 1] = data[i + 1]; output[pixel + 2] = data[i + 2]; output[pixel + 3] = data[i + 3]; }
       else if (header_.format == 1) { output[pixel] = data[i + 3]; output[pixel + 1] = data[i + 2]; output[pixel + 2] = data[i + 1]; output[pixel + 3] = data[i]; }
@@ -228,6 +236,7 @@ std::vector<std::uint8_t> VtfTexture::decodeRgba(const std::vector<std::uint8_t>
   }
   if (header_.format == 2 || header_.format == 3 || header_.format == 9 || header_.format == 10) {
     if (!requireBytes(3)) return fail("VTF 24-bit data is truncated");
+    std::vector<std::uint8_t> output = allocateOutput();
     for (std::size_t i = 0, pixel = 0; pixel < output.size(); i += 3, pixel += 4) {
       const bool bgr = header_.format == 3 || header_.format == 10;
       output[pixel] = data[i + (bgr ? 2 : 0)]; output[pixel + 1] = data[i + 1]; output[pixel + 2] = data[i + (bgr ? 0 : 2)];
@@ -237,6 +246,7 @@ std::vector<std::uint8_t> VtfTexture::decodeRgba(const std::vector<std::uint8_t>
   }
   if (header_.format == 4 || header_.format == 16 || header_.format == 17) {
     if (!requireBytes(2)) return fail("VTF 16-bit data is truncated");
+    std::vector<std::uint8_t> output = allocateOutput();
     for (std::size_t i = 0, pixel = 0; pixel < output.size(); i += 2, pixel += 4) {
       const std::uint16_t value = static_cast<std::uint16_t>(data[i] | (data[i + 1] << 8));
       if (header_.format == 4) { std::uint8_t colour[4]{}; decodeColor565(value, colour); output[pixel] = colour[0]; output[pixel + 1] = colour[1]; output[pixel + 2] = colour[2]; output[pixel + 3] = 255; }
@@ -248,6 +258,7 @@ std::vector<std::uint8_t> VtfTexture::decodeRgba(const std::vector<std::uint8_t>
   if (header_.format == 5 || header_.format == 6 || header_.format == 8) {
     const std::size_t bytesPerPixel = header_.format == 6 ? 2 : 1;
     if (!requireBytes(bytesPerPixel)) return fail("VTF intensity data is truncated");
+    std::vector<std::uint8_t> output = allocateOutput();
     for (std::size_t i = 0, pixel = 0; pixel < output.size(); i += bytesPerPixel, pixel += 4) {
       const std::uint8_t intensity = data[i]; output[pixel] = intensity; output[pixel + 1] = intensity; output[pixel + 2] = intensity; output[pixel + 3] = header_.format == 8 ? intensity : (header_.format == 6 ? data[i + 1] : 255);
     }
@@ -259,6 +270,7 @@ std::vector<std::uint8_t> VtfTexture::decodeRgba(const std::vector<std::uint8_t>
   const std::size_t blockBytes = header_.format == 13 || header_.format == 20 ? 8 : 16;
   const std::size_t expected = static_cast<std::size_t>((width + 3) / 4) * ((height + 3) / 4) * blockBytes;
   if (data.size() < expected) return fail("VTF block data is truncated");
+  std::vector<std::uint8_t> output = allocateOutput();
   std::size_t cursor = 0;
   for (std::uint32_t by = 0; by < height; by += 4) for (std::uint32_t bx = 0; bx < width; bx += 4) {
     std::array<std::uint8_t, 16> alpha{};

@@ -55,6 +55,11 @@ std::string parseEventStr(const DemoGameEvent& ev, const char* key) {
   return {};
 }
 
+bool parseEventBool(const DemoGameEvent& ev, const char* key) {
+  const std::string v = parseEventStr(ev, key);
+  return v == "1" || v == "true" || v == "True" || v == "TRUE";
+}
+
 bool isBlastWeaponName(const std::string& weapon) {
   return weapon.find("rocket") != std::string::npos
       || weapon.find("pipe") != std::string::npos
@@ -337,6 +342,15 @@ AuditWhitelistReason AuditContextGuard::checkViewWhitelist(std::int32_t entity, 
   if (containsTick(globalRoundSwitches_, tick, &reason)) return reason;
   const auto it = viewRangesByEntity_.find(entity);
   if (it != viewRangesByEntity_.end() && containsTick(it->second, tick, &reason)) return reason;
+  // Suppress false-positive flick alerts within ~0.4s of self/enemy blast impulse.
+  const auto blastIt = blastHurtByEntity_.find(entity);
+  if (blastIt != blastHurtByEntity_.end()) {
+    for (const auto& range : blastIt->second) {
+      if (tick >= range.first - 27 && tick <= range.last + 27) {
+        return AuditWhitelistReason::BlastJump;
+      }
+    }
+  }
   return AuditWhitelistReason::None;
 }
 
@@ -783,7 +797,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
       const auto* s1 = samples[i];
       if (s1->life != 0 || s0->life != 0) continue;
       const std::int32_t dt = s1->tick - s0->tick;
-      if (dt < 1 || dt > 3) continue;
+      if (dt < 1 || dt > 2) continue;
       if (isPovPvsBoundaryOrAbsent(entity, s0->tick) || isPovPvsBoundaryOrAbsent(entity, s1->tick)) {
         continue;
       }
@@ -2297,7 +2311,16 @@ void addPlayerAuditFindings(MotionDetectReport& report, const DemoTickAuditRepor
           return false;
         };
         for (const auto& ev : summary.entityHistoryEvents) {
-          if (ev.removed) { mgStates.erase(ev.entityIndex); continue; }
+          if (ev.removed) {
+            const auto rmIt = mgStates.find(ev.entityIndex);
+            if (rmIt != mgStates.end()) {
+              if (rmIt->second.owner > 0) {
+                medigunTimelineByOwner[rmIt->second.owner].push_back({ev.tick, 0.0f, false});
+              }
+              mgStates.erase(rmIt);
+            }
+            continue;
+          }
           if (ev.classId != medigunClassId) continue;
           auto& mg = mgStates[ev.entityIndex];
           bool touched = false;
@@ -2336,13 +2359,37 @@ void addPlayerAuditFindings(MotionDetectReport& report, const DemoTickAuditRepor
         }
       }
     }
+    struct MedicDropEvent {
+      std::int32_t serverTick = 0;
+      std::int32_t entryTick = 0;
+      std::int32_t victimEnt = -1;
+      std::int32_t attackerEnt = -1;
+      bool consumed = false;
+    };
+    std::vector<MedicDropEvent> medicDropEvents;
     std::unordered_map<std::int32_t, std::vector<std::int32_t>> chargeDeployedTicksByEnt;
+    std::unordered_map<std::int32_t, std::vector<std::int32_t>> deathEntryTicksByVictim;
     for (const DemoGameEvent& ev : summary.gameEvents) {
       if (ev.name == "player_chargedeployed") {
         const std::int32_t st = eventToServerTick(ev.tick);
         const int mUid = parseEventInt(ev, "userid", -1);
         const std::int32_t mEnt = resolveSlot(mUid, st);
         if (mEnt > 0) chargeDeployedTicksByEnt[mEnt].push_back(st);
+      } else if (ev.name == "medic_death" && parseEventBool(ev, "ubercharge")) {
+        const std::int32_t st = eventToServerTick(ev.tick);
+        const int vUid = parseEventInt(ev, "userid", -1);
+        const int aUid = parseEventInt(ev, "attacker", -1);
+        const std::int32_t vEnt = resolveSlot(vUid, st);
+        const std::int32_t aEnt = aUid > 0 ? resolveSlot(aUid, st) : -1;
+        if (vEnt > 0) medicDropEvents.push_back({st, ev.tick, vEnt, aEnt, false});
+      } else if (ev.name == "player_death") {
+        const int df = parseEventInt(ev, "death_flags", 0);
+        if ((df & kDeathFeign) != 0) continue;
+        const std::int32_t st = eventToServerTick(ev.tick);
+        const int vUid = parseEventInt(ev, "userid", -1);
+        std::int32_t vEnt = resolveSlot(vUid, st);
+        if (vEnt <= 0) vEnt = parseEventInt(ev, "victim_entindex", -1);
+        if (vEnt > 0) deathEntryTicksByVictim[vEnt].push_back(ev.tick);
       }
     }
     const auto hadFullUnreleasedUberAtDeath = [&](std::int32_t victimEnt,
@@ -2360,9 +2407,26 @@ void addPlayerAuditFindings(MotionDetectReport& report, const DemoTickAuditRepor
       auto ub = std::upper_bound(vec.begin(), vec.end(), entryTick,
           [](std::int32_t t, const MedigunChargePoint& p) { return t < p.tick; });
       if (ub == vec.begin()) return false;
-      const auto& latest = *(ub - 1);
-      if (entryTick - latest.tick > 400) return false;
-      return latest.charge >= 0.99f && !latest.releasing;
+      auto cur = ub - 1;
+      // If the medigun reset to 0 on the exact death tick (or 1-2 ticks before), step back to the pre-death state.
+      while (cur != vec.begin() && cur->tick >= entryTick - 2 && cur->charge < 0.01f && !cur->releasing) {
+        --cur;
+      }
+      if (cur->charge < 0.99f || cur->releasing) return false;
+      // Ensure the Medic did not die or deploy Uber between cur->tick and this death.
+      const auto dIt = deathEntryTicksByVictim.find(victimEnt);
+      if (dIt != deathEntryTicksByVictim.end()) {
+        for (std::int32_t dt : dIt->second) {
+          if (dt > cur->tick && dt < entryTick - 2) return false;
+        }
+      }
+      if (depIt != chargeDeployedTicksByEnt.end()) {
+        const std::int32_t curSt = eventToServerTick(cur->tick);
+        for (std::int32_t dt : depIt->second) {
+          if (dt > curSt && dt <= serverTick + 12) return false;
+        }
+      }
+      return true;
     };
 
     struct HlDeath {
@@ -2529,16 +2593,35 @@ void addPlayerAuditFindings(MotionDetectReport& report, const DemoTickAuditRepor
 
     // Multi-Kill 3+ (per-attacker consecutive streak within kMultiKillGapTicks)
     std::map<std::int32_t, std::vector<std::int32_t>> killsByAttacker;
+    std::unordered_map<std::int32_t, std::int32_t> lastUberDropTickByVictim;
     for (auto& d : deaths) {
       if (d.attackerEnt > 0 && d.attackerEnt != d.victimEnt) {
         killsByAttacker[d.attackerEnt].push_back(d.serverTick);
       }
-      // Uber Drop highlight (Medic killed at >= 99% charge without deploying Uber)
-      if (d.victimEnt > 0 && hadFullUnreleasedUberAtDeath(d.victimEnt, d.entryTick, d.serverTick)) {
-        const std::int32_t creditEnt = (d.attackerEnt > 0 && d.attackerEnt != d.victimEnt)
-            ? d.attackerEnt : d.victimEnt;
-        appendHl(MotionAnomalyKind::UberDrop, creditEnt, d.serverTick, d.serverTick,
-            100.0, 1u, 95, "[Uber Drop 100%]");
+      // Uber Drop highlight: authoritative medic_death(ubercharge=1) OR medigun >= 99% unreleased at death.
+      if (d.victimEnt > 0) {
+        bool isUberDrop = false;
+        for (auto& md : medicDropEvents) {
+          if (!md.consumed && md.victimEnt == d.victimEnt
+              && std::abs(md.entryTick - d.entryTick) <= 15) {
+            md.consumed = true;
+            isUberDrop = true;
+            break;
+          }
+        }
+        if (!isUberDrop) {
+          isUberDrop = hadFullUnreleasedUberAtDeath(d.victimEnt, d.entryTick, d.serverTick);
+        }
+        if (isUberDrop) {
+          const auto prevIt = lastUberDropTickByVictim.find(d.victimEnt);
+          if (prevIt == lastUberDropTickByVictim.end() || std::abs(d.entryTick - prevIt->second) > 30) {
+            lastUberDropTickByVictim[d.victimEnt] = d.entryTick;
+            const std::int32_t creditEnt = (d.attackerEnt > 0 && d.attackerEnt != d.victimEnt)
+                ? d.attackerEnt : d.victimEnt;
+            appendHl(MotionAnomalyKind::UberDrop, creditEnt, d.serverTick, d.serverTick,
+                100.0, 1u, 95, "[Uber Drop 100%]");
+          }
+        }
       }
       // Sniper Air Headshot kill (headshot on airborne target >= 170 HU)
       if (d.attackerEnt > 0 && d.attackerEnt != d.victimEnt
@@ -2610,6 +2693,18 @@ void addPlayerAuditFindings(MotionDetectReport& report, const DemoTickAuditRepor
             fmtTag("[Air Headshot %d %du]", h.damage, h.heightHu));
       }
     }
+    // Emit any standalone medic_death(ubercharge=1) drops not already matched to a player_death.
+    for (const auto& md : medicDropEvents) {
+      if (md.consumed || md.victimEnt <= 0) continue;
+      const auto prevIt = lastUberDropTickByVictim.find(md.victimEnt);
+      if (prevIt != lastUberDropTickByVictim.end() && std::abs(md.entryTick - prevIt->second) <= 30) continue;
+      lastUberDropTickByVictim[md.victimEnt] = md.entryTick;
+      const std::int32_t creditEnt = (md.attackerEnt > 0 && md.attackerEnt != md.victimEnt)
+          ? md.attackerEnt : md.victimEnt;
+      appendHl(MotionAnomalyKind::UberDrop, creditEnt, md.serverTick, md.serverTick,
+          100.0, 1u, 95, "[Uber Drop 100%]");
+    }
+
     for (const auto& [attackerEnt, ticks] : killsByAttacker) {
       std::size_t runStart = 0;
       for (std::size_t i = 1; i <= ticks.size(); ++i) {

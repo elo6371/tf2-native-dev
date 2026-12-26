@@ -46,8 +46,15 @@ constexpr int kLumpEntities = 0, kLumpTexData = 2, kLumpVertices = 3, kLumpTexIn
   // it (BUG-LT2-1).
   kLumpWorldLights = 15, kLumpWorldLightsHdr = 54;
 
+constexpr std::size_t kMaxBspTotalLzmaBytes = 512u * 1024u * 1024u;
+thread_local std::size_t gBspLzmaBudgetUsed = 0;
+
 template <typename T> T read(const Bytes& b, std::size_t at) {
-  T value{}; std::memcpy(&value, b.data() + at, sizeof(T)); return value;
+  T value{};
+  if (at <= b.size() && sizeof(T) <= b.size() - at) {
+    std::memcpy(&value, b.data() + at, sizeof(T));
+  }
+  return value;
 }
 BspVertex vertex(const Bytes& b, std::size_t at) {
   return { read<float>(b, at), read<float>(b, at + 4), read<float>(b, at + 8) };
@@ -60,7 +67,7 @@ std::string readString(const Bytes& bytes, std::int32_t offset) {
 }
 
 void* lzmaAlloc(ISzAllocPtr, size_t size) {
-  if (size > 256u * 1024u * 1024u) return nullptr;
+  if (size > 192u * 1024u * 1024u) return nullptr;
   return std::malloc(size);
 }
 void lzmaFree(ISzAllocPtr, void* address) { std::free(address); }
@@ -68,6 +75,10 @@ void lzmaFree(ISzAllocPtr, void* address) { std::free(address); }
 bool decodeRawLzma(const std::uint8_t* properties, const std::uint8_t* compressed,
     std::size_t compressedSize, std::size_t outputSize, Bytes& result) {
   if (outputSize == 0 || outputSize > 128u * 1024u * 1024u || compressedSize == 0) return false;
+  if (outputSize > kMaxBspTotalLzmaBytes - gBspLzmaBudgetUsed) {
+    gLzmaError = "budget-exceeded";
+    return false;
+  }
   ISzAlloc allocator{lzmaAlloc, lzmaFree};
   result.resize(outputSize);
   SizeT inputSize = compressedSize;
@@ -79,6 +90,7 @@ bool decodeRawLzma(const std::uint8_t* properties, const std::uint8_t* compresse
     gLzmaError = "decode:" + std::to_string(decoded) + "/" + std::to_string(decodedSize) + "/" + std::to_string(outputSize) + "/status:" + std::to_string(status);
     result.clear(); return false;
   }
+  gBspLzmaBudgetUsed += outputSize;
   return true;
 }
 
@@ -359,6 +371,8 @@ bool BspParser::parse(const std::vector<std::uint8_t>& bytes, BspMap& map,
   map.version = read<std::int32_t>(bytes, 4); map.revision = read<std::int32_t>(bytes, 8 + 64 * 16);
   Lump table[64]{}; for (int i = 0; i < 64; ++i) { table[i].offset = read<std::int32_t>(bytes, 8 + i * 16); table[i].length = read<std::int32_t>(bytes, 8 + i * 16 + 4); }
   Bytes texData, vertices, texInfo, faces, edges, surfEdges, models, stringData, stringTable, lighting, lightingHdr;
+  gLzmaError.clear();
+  gBspLzmaBudgetUsed = 0;
   if (!decodeLump(bytes, table[kLumpTexData], texData)) { map.error = std::string("BSP texdata LZMA decode failed/") + gLzmaError; return false; }
   if (!decodeLump(bytes, table[kLumpVertices], vertices)) return fail("BSP vertices LZMA decode failed");
   if (!decodeLump(bytes, table[kLumpTexInfo], texInfo)) return fail("BSP texinfo LZMA decode failed");
@@ -2775,6 +2789,7 @@ bool BspParser::decodeLumpBytes(const std::vector<std::uint8_t>& fileBytes,
     return false;
   }
   gLzmaError.clear();
+  gBspLzmaBudgetUsed = 0;
   if (!decodeLump(fileBytes, lump, outBytes)) {
     if (error != nullptr) {
       *error = gLzmaError.empty() ? "BSP lump decode failed" : ("BSP lump LZMA decode failed/" + gLzmaError);

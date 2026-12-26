@@ -71,7 +71,7 @@ bool readTransformOrigin(const EntityState& state, float out[3]) {
     if (best == nullptr
         || preferPropertyCandidate(entry.first, value.lastWriteTick, *bestName, best->lastWriteTick)) {
       best = &value;
-      bestName = &entry.first;
+      bestName = &entry.first.str();
     }
   }
   if (best == nullptr) return false;

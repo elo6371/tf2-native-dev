@@ -68,7 +68,7 @@ bool finiteResult(const TickPhaseResult& result) {
 }
 
 const EntityPropertyValue* suffixProperty(
-    const std::unordered_map<std::string, EntityPropertyValue>& properties,
+    const EntityPropertyMap& properties,
     const char* suffix) {
   const std::size_t length = std::strlen(suffix);
   const EntityPropertyValue* best = nullptr;

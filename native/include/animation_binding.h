@@ -100,6 +100,10 @@ public:
     AnimationInputStatus& status, std::string& reason);
   // Pre-warms uncached bindings in parallel across workers before sequential use.
   void warm(const std::vector<std::string>& modelPaths);
+  // Lazily loads *_user_animations.mdl ONLY when TF_COND_TAUNTING hits a sequence
+  // absent from the base binding, discarding raw MDL bytes immediately after decode.
+  const AnimationBinding* resolveExtendedTaunt(const std::string& modelPath,
+    std::int32_t sequenceIndex, AnimationInputStatus& status, std::string& reason);
 
   std::size_t resolveCalls() const { return resolveCalls_; }
   std::size_t cacheHits() const { return cacheHits_; }
@@ -122,6 +126,9 @@ private:
   // Weapon transitions can retain a binding while another model loads.
   std::deque<Entry> entries_;
   std::vector<std::string> keys_;
+  std::deque<Entry> extendedTauntEntries_;
+  std::vector<std::string> extendedTauntKeys_;
+  std::vector<std::string> extendedTauntAttempted_;
   std::size_t resolveCalls_ = 0;
   std::size_t cacheHits_ = 0;
   std::size_t archiveReads_ = 0;

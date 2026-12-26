@@ -155,6 +155,10 @@ struct WorldAtlasPlanOptions {
   // means full resolution, which is what the probe's fixtures use so the
   // arithmetic stays exact.
   std::uint32_t featureScale = 2;
+  // Group materials carrying blend/modulate layers into their own dedicated
+  // batch(es) so a handful of terrain blend tiles never force full-size empty
+  // blend/modulate atlases on large opaque batches.
+  bool separateBlendBatches = false;
 };
 
 struct WorldAtlasPlan {

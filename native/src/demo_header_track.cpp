@@ -22,7 +22,7 @@
 
 namespace tf2::native {
 
-const EntityPropertyValue* findPropertySuffix(const std::unordered_map<std::string, EntityPropertyValue>& properties, const char* suffix) {
+const EntityPropertyValue* findPropertySuffix(const EntityPropertyMap& properties, const char* suffix) {
   for (const auto& [name, value] : properties) {
     if (name == suffix || (name.size() > std::strlen(suffix) &&
         name.compare(name.size() - std::strlen(suffix), std::strlen(suffix), suffix) == 0)) return &value;
@@ -254,7 +254,7 @@ bool readProjectileTrackPropertiesFast(const DemoNetworkSummary& summary, std::s
   if (b.teamIdx >= 0) {
     if (const auto* v = sc.props[static_cast<std::size_t>(b.teamIdx)]; v && v->type == SendPropType::Int) {
       sample.hasTeam = true;
-      sample.teamRaw = v->intValue;
+      sample.teamRaw = static_cast<std::int32_t>(v->intValue);
     }
   }
   if (b.critIdx >= 0) {
@@ -292,14 +292,14 @@ bool readProjectileTrackProperties(const EntityState& state, ProjectileTrackSamp
   for (const auto& [key, value] : state.properties) {
     // Keep the flattened-key boundary, first match for team/owner, and the
     // existing newest-write rule for origin. Equal ticks keep the first match.
-    const auto name = std::string_view(key).substr(key.rfind('.') + 1u);
+    const auto name = key.view().substr(key.rfind('.') + 1u);
     if (name == "m_vecOrigin") {
       if ((value.type == SendPropType::Vector || value.type == SendPropType::VectorXY)
           && (!origin || value.lastWriteTick > origin->lastWriteTick)) origin = &value;
     } else if (value.type == SendPropType::Int) {
       if (name == "m_iTeamNum" && !sample.hasTeam) {
         sample.hasTeam = true;
-        sample.teamRaw = value.intValue;
+        sample.teamRaw = static_cast<std::int32_t>(value.intValue);
       }
       if (name == "m_bCritical") {
         sample.critical = value.intValue != 0;
@@ -364,14 +364,16 @@ void appendProjectileTrackSamples(DemoNetworkSummary& summary, std::int32_t tick
   // the configured bound once moves those copies out of the steady state. The bound
   // is the number the retention already refuses to exceed, so the reservation
   // cannot be larger than what it was designed to hold.
-  if (summary.projectileTrackSamples.capacity() == 0) {
+  const bool measure = summary.projectileTrackLimits.measureAppendCost;
+  // M5: Only pre-reserve the full 2M ceiling when append-cost telemetry is armed;
+  // interactive playback grows in 64k-row chunks to avoid reserving ~96-128 MB upfront.
+  if (measure && summary.projectileTrackSamples.capacity() == 0) {
     summary.projectileTrackSamples.reserve(limit);
   }
   // MEASURED, NOT ASSUMED. The append runs on the decode path once per packet and
   // the judge rule for it is "median <= 0.5 ms, max <= 5 ms", so it reports its own
   // cost when asked instead of being argued about. Opt-in because a product run
   // must not pay a clock read per packet for a reading nobody asked for.
-  const bool measure = summary.projectileTrackLimits.measureAppendCost;
   const auto started = measure ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   // How many entity slots this packet's walk actually visited, so the cost has a
   // cause attached to it rather than being an unexplained number.
@@ -441,7 +443,7 @@ void appendProjectileTrackSamples(DemoNetworkSummary& summary, std::int32_t tick
       if (owner.classId >= 0 && team && team->type == SendPropType::Int
           && (team->intValue == 2 || team->intValue == 3)) {
         sample.hasTeam = true;
-        sample.teamRaw = team->intValue;
+        sample.teamRaw = static_cast<std::int32_t>(team->intValue);
       }
     }
     sample.tick = tick;
@@ -454,6 +456,11 @@ void appendProjectileTrackSamples(DemoNetworkSummary& summary, std::int32_t tick
       summary.projectileTrackSamples.erase(summary.projectileTrackSamples.begin(),
         summary.projectileTrackSamples.begin() + static_cast<std::ptrdiff_t>(dropped));
       summary.projectileTrackSamplesDropped += dropped;
+    }
+    if (!measure && summary.projectileTrackSamples.size() == summary.projectileTrackSamples.capacity()) {
+      const std::size_t curSize = summary.projectileTrackSamples.size();
+      const std::size_t growth = std::min<std::size_t>(65536u, limit - curSize);
+      if (growth > 0u) summary.projectileTrackSamples.reserve(curSize + growth);
     }
     summary.projectileTrackSamples.push_back(sample);
   };

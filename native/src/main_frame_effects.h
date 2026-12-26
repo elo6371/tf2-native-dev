@@ -1,4 +1,6 @@
 // Extracted from main.cpp: per-frame projectile/particle timelines, P4 gameplay-effects draw list & upload timings.
+      const bool effectsOccludedByOverview = tf2::native::mapOverviewOpen() && renderedFrames > 0u;
+      if (!effectsOccludedByOverview) {
       {
         static std::int32_t s_lastFxProjTick = -1;
         static std::uint64_t s_lastFxProjGen = 0;
@@ -547,6 +549,7 @@
           }
         }
       }
+      } // !effectsOccludedByOverview
       packedInterpolatedSlots = std::move(interpolatedPoseSlots);
       lastSceneTick = g_playback.tick;
       if (g_perfScene.active) {

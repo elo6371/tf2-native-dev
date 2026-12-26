@@ -566,7 +566,22 @@
     const bool sniperZoomed = spectateZoomedBody(sniperZoomedBody, demoNetworkSummary,
       spectateSceneTick);
     const bool overviewOpen = tf2::native::mapOverviewOpen();
-    renderer.setSniperZoomed(sniperZoomed && !overviewOpen);
+    const double scopeTickRate = (std::isfinite(g_playback.tickRate) && g_playback.tickRate > 1.0)
+      ? g_playback.tickRate : 66.6666667;
+    const double scopeDemoSec = static_cast<double>((std::max)(0, spectateSceneTick)) / scopeTickRate;
+    const bool firstPersonScopeView = g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
+      && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson && !overviewOpen;
+    const auto scopeState = g_sniperScopeTracker.update(
+      sniperZoomedBody > 0 ? sniperZoomedBody : g_spectateCameraHiddenEntity,
+      firstPersonScopeView,
+      sniperZoomed && !overviewOpen,
+      scopeDemoSec,
+      !captureFramePath.empty(),
+      g_sniperScopeSettings,
+      [&](int ent, double) {
+        return spectateZoomStartSec(ent, demoNetworkSummary, spectateSceneTick, scopeTickRate);
+      });
+    renderer.setSniperScopeState(scopeState);
     RECT hudViewport{};
     if (g_d2dShellMode && !windowFullscreen()
         && g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace) {
@@ -597,9 +612,58 @@
         }
       }
     }
+    // v0.1.6 POV Skip Respawn state (recorder alive check + next player_spawn tick).
+    if (g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov
+        && g_recordingClassification.recorderEntityIndex > 0) {
+      const auto recIdx = static_cast<std::size_t>(g_recordingClassification.recorderEntityIndex);
+      bool recDead = false;
+      if (recIdx < currentEntityStates.size() && currentEntityStates[recIdx].classId >= 0) {
+        const auto& props = currentEntityStates[recIdx].properties;
+        auto it = props.find("m_lifeState");
+        if (it == props.end()) {
+          for (const auto& [k, v] : props) {
+            if (k.size() > 11 && k[k.size() - 12] == '.' && k.compare(k.size() - 11, 11, "m_lifeState") == 0
+                && v.type == tf2::native::SendPropType::Int) {
+              recDead = (v.intValue != 0);
+              break;
+            }
+          }
+        } else if (it->second.type == tf2::native::SendPropType::Int) {
+          recDead = (it->second.intValue != 0);
+        }
+      }
+      g_povRecorderDeadNow = recDead ? 1 : 0;
+      g_povNextSpawnTick = -1;
+      if (recDead) {
+        std::uint32_t recUid = 0;
+        for (const auto& ui : demoNetworkSummary.userInfos) {
+          if (static_cast<std::int32_t>(ui.entityIndex) == g_recordingClassification.recorderEntityIndex) {
+            recUid = ui.userId;
+            break;
+          }
+        }
+        const std::int32_t srvOff = tf2::native::main_internal::uiShellMatchTimeline().serverToEntryOffset;
+        const std::int32_t curSrv = g_playback.tick + srvOff;
+        if (recUid > 0) {
+          for (const auto& ev : demoNetworkSummary.gameEvents) {
+            if (ev.name != "player_spawn" || ev.tick <= curSrv) continue;
+            for (const auto& kv : ev.fields) {
+              if (kv.first == "userid" && static_cast<std::uint32_t>(std::strtoul(kv.second.c_str(), nullptr, 10)) == recUid) {
+                const std::int32_t spawnPlay = (std::max)(0, ev.tick - srvOff);
+                if (g_povNextSpawnTick < 0 || spawnPlay < g_povNextSpawnTick) g_povNextSpawnTick = spawnPlay;
+                break;
+              }
+            }
+          }
+        }
+      }
+    } else {
+      g_povRecorderDeadNow = 0;
+      g_povNextSpawnTick = -1;
+    }
     hudSetCrosshairViewport(crosshairViewport);
     hudSetThirdPerson(g_cameraMode.mode() == tf2::native::CameraMode::ThirdPerson);
-    hudSetCrosshairActive(!sniperZoomed && g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
+    hudSetCrosshairActive(!scopeState.active && g_tauntCamBlend <= 0.15 && g_cliFirstPerson && !g_debugCamera && !chaseCameraActive()
       && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson && !hudOffCli
       && !shellFsHudHidden && !g_workspaceDeathCamera.valid && !overviewOpen,
       window);
@@ -742,6 +806,44 @@
           renderer.setObserverOrbitDistanceWorld(kSpectateOrbitWorldUnits);
         }
       }
+      // v0.1.6 Taunt auto third-person: smoothly pull back over 0.25s while the
+      // observed first-person player is taunting, with wall collision clamping.
+      if (g_tauntAutoThirdPerson && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
+          && !g_debugCamera && !overviewOpen && !chaseCameraActive()) {
+        if (g_tauntCamLastTick >= 0 && std::abs(g_playback.tick - g_tauntCamLastTick) > 20) {
+          g_tauntCamBlend = g_observedPlayerTaunting ? 1.0 : 0.0;
+        }
+        g_tauntCamLastTick = g_playback.tick;
+        const double step = std::clamp(measuredElapsed, 0.0, 0.05) / 0.25;
+        if (g_observedPlayerTaunting) {
+          g_tauntCamBlend = (std::min)(1.0, g_tauntCamBlend + step);
+        } else {
+          g_tauntCamBlend = (std::max)(0.0, g_tauntCamBlend - step);
+        }
+        if (g_tauntCamBlend > 0.01 && g_cameraDemoViewUsable && g_scenePovEye.hasOrigin) {
+          const float u = static_cast<float>(g_tauntCamBlend);
+          const float inv = 1.0f - u;
+          const float ease = 1.0f - inv * inv * inv;
+          const float pitchRad = g_workspaceDemoAngles[0] * (3.14159265f / 180.0f);
+          const float yawRad = g_workspaceDemoAngles[1] * (3.14159265f / 180.0f);
+          const float cp = std::cos(pitchRad);
+          const float backX = -cp * std::cos(yawRad);
+          const float backY = -cp * std::sin(yawRad);
+          const float backZ = std::sin(pitchRad) + 0.16f;
+          tf2::native::CollisionRay ray{};
+          ray.start = {g_scenePovEye.eye[0], g_scenePovEye.eye[1], g_scenePovEye.eye[2]};
+          const float dist = 96.0f * ease;
+          ray.end = {ray.start.x + backX * dist, ray.start.y + backY * dist, ray.start.z + backZ * dist};
+          const auto hitPos = g_chaseCollisionWorld.empty() ? ray.end
+            : tf2::native::traceCollisionHull(g_chaseCollisionWorld, ray).endPosition;
+          g_spectateCameraHiddenEntity = -1;
+          renderer.setObserverDemoViewWorld(hitPos.x, hitPos.y, hitPos.z,
+            g_workspaceDemoAngles[0], g_workspaceDemoAngles[1]);
+        }
+      } else {
+        g_tauntCamBlend = 0.0;
+        g_tauntCamLastTick = g_playback.tick;
+      }
       if ((g_workspaceCameraEnabled || windowFullscreen())
           && g_cameraMode.mode() == tf2::native::CameraMode::FreeLook) {
         auto& camera = g_workspaceFreeCamera;
@@ -795,7 +897,7 @@
             && !g_workspaceDeathCamera.valid
             && g_cameraMode.mode() != tf2::native::CameraMode::FreeLook;
           hudApplyWorkspaceOverlays(window, workspaceVitalsVisible ? &hudState : nullptr,
-            demoNetworkSummary, workspaceHudEntity, g_playback.tick);
+            demoNetworkSummary, workspaceHudEntity, g_playback.tick, &currentEntityStates);
         } else {
           g_renderer->setHudEnabled(false);
         }
@@ -883,6 +985,9 @@
           sm5SumPre += sm5PreSceneMs; sm5SumSnap += sm5SnapInterpMs; sm5SumBuild += sm5BuildInstMs;
           sm5SumAttach += sm5AttachMs; sm5SumAnim += sm5AnimDrawsMs; sm5SumUp += sm5UploadVmFxMs; sm5SumPost += sm5PostSceneMs;
           sm5SumDynBrush += sm5DynBrushMs; sm5SumPlayerAnim += sm5PlayerAnimMs; sm5SumStaticProp += sm5StaticPropMs;
+          sm5SumMsgPump += sm5MsgPumpMs; sm5SumLatWait += latencyWaitMs;
+          sm5SumD3d += timing.drawD3dMs; sm5SumD2d += timing.drawD2dMs;
+          sm5SumPresent += timing.drawPresentMs; sm5SumFrameWait += sm5LastFrameWaitMs;
           if (framePacingMonitor.shouldEmitPeriodic(120u)) {
             const std::string line = framePacingMonitor.formatSummaryLine("periodic");
             OutputDebugStringA((line + "\n").c_str());
@@ -906,10 +1011,12 @@
               const double invS = 1.0 / static_cast<double>(sm5Samples);
               char cpuBuf[384];
               std::snprintf(cpuBuf, sizeof(cpuBuf),
-                "frame-pacing-cpu: n=%d pre=%.2f snapFx=%.2f(db=%.2f) buildInst=%.2f attach=%.2f animDraws=%.2f(pa=%.2f,sp=%.2f) uploadVmFx=%.2f postHud=%.2f sum=%.2f",
+                "frame-pacing-cpu: n=%d pre=%.2f snapFx=%.2f(db=%.2f) buildInst=%.2f attach=%.2f animDraws=%.2f(pa=%.2f,sp=%.2f) uploadVmFx=%.2f postHud=%.2f sum=%.2f | msgPump=%.2f latWait=%.2f d3d=%.2f d2d=%.2f present=%.2f fWait=%.2f",
                 sm5Samples, sm5SumPre*invS, sm5SumSnap*invS, sm5SumDynBrush*invS, sm5SumBuild*invS, sm5SumAttach*invS,
                 sm5SumAnim*invS, sm5SumPlayerAnim*invS, sm5SumStaticProp*invS, sm5SumUp*invS, sm5SumPost*invS,
-                (sm5SumPre+sm5SumSnap+sm5SumBuild+sm5SumAttach+sm5SumAnim+sm5SumUp+sm5SumPost)*invS);
+                (sm5SumPre+sm5SumSnap+sm5SumBuild+sm5SumAttach+sm5SumAnim+sm5SumUp+sm5SumPost)*invS,
+                sm5SumMsgPump*invS, sm5SumLatWait*invS, sm5SumD3d*invS, sm5SumD2d*invS,
+                sm5SumPresent*invS, sm5SumFrameWait*invS);
               std::fprintf(stderr, "%s\n", cpuBuf);
               traceFmt("%s", cpuBuf);
               if (!s_pacingFile.empty()) {
@@ -919,6 +1026,7 @@
               sm5Samples = 0;
               sm5SumPre = sm5SumSnap = sm5SumBuild = sm5SumAttach = sm5SumAnim = sm5SumUp = sm5SumPost = 0.0;
               sm5SumDynBrush = sm5SumPlayerAnim = sm5SumStaticProp = 0.0;
+              sm5SumMsgPump = sm5SumLatWait = sm5SumD3d = sm5SumD2d = sm5SumPresent = sm5SumFrameWait = 0.0;
             }
           }
         }
@@ -1190,24 +1298,40 @@
             ? frameWaiter.waitPrecisely(remainingFrameMs, now, frequency)
             : frameWaiter.wait(remainingFrameMs, now, frequency));
     }
+    sm5LastFrameWaitMs = static_cast<double>(waitMs);
     if (waitMs != 0) {
       ++waitCalls;
       waitMsTotal += waitMs;
     }
 
+    if (g_renderer && renderer.occluded()) {
+      MsgWaitForMultipleObjectsEx(0, nullptr, 33, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    }
+    static unsigned s_stableFramesSinceRecovery = 0;
+    if (g_renderer && renderer.lastError() == S_OK && deviceRecoveryAttempts > 0) {
+      if (++s_stableFramesSinceRecovery >= 120u) {
+        deviceRecoveryAttempts = 0;
+        s_stableFramesSinceRecovery = 0;
+      }
+    }
     if (g_renderer && renderer.lastError() != S_OK) {
       const HRESULT error = renderer.lastError();
-      // T8 (2026-10-16) diagnostic: the policy above can only report which arm
-      // it took, so a run that dies here has been naming the branch and never the
-      // error. Print the HRESULT itself -- DEVICE_HUNG (0x887A0006) is a device
-      // loss the policy does not classify as one, DXGI_ERROR_INVALID_CALL
-      // (0x887A0001) is a renderer state bug, and E_INVALIDARG / E_FAIL come
-      // from a resource upload or the swap-chain target. `drawn` says whether
-      // the failure is the first frame's or a later one's.
-      traceFmt("gpu: device-error-policy hresult=0x%08lX drawn=%llu",
+      const HRESULT removedReason = renderer.deviceRemovedReason();
+      traceFmt("gpu: device-error-policy hresult=0x%08lX reason=0x%08lX drawn=%llu",
         static_cast<unsigned long>(error),
+        static_cast<unsigned long>(removedReason),
         static_cast<unsigned long long>(renderedFrames));
-      if (error == DXGI_ERROR_DEVICE_REMOVED || error == DXGI_ERROR_DEVICE_RESET) {
+      const bool recoverable = error == DXGI_ERROR_DEVICE_REMOVED
+        || error == DXGI_ERROR_DEVICE_RESET
+        || error == DXGI_ERROR_DEVICE_HUNG
+        || error == DXGI_ERROR_DRIVER_INTERNAL_ERROR;
+      if (recoverable) {
+        RECT recoverClient{};
+        if (IsIconic(window) || !GetClientRect(window, &recoverClient)
+            || recoverClient.right <= 0 || recoverClient.bottom <= 0) {
+          MsgWaitForMultipleObjectsEx(0, nullptr, 33, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+          continue;
+        }
         if (deviceRecoveryAttempts++ >= 3) {
           traceFmt("gpu: recovery exhausted attempts=%d", deviceRecoveryAttempts);
           MessageBoxW(window,
@@ -1216,6 +1340,8 @@
           PostQuitMessage(4);
           continue;
         }
+        s_stableFramesSinceRecovery = 0;
+        g_d2dRuntime.releaseDeviceResources();
         tf2::native::popout::destroyWindow(g_popout, g_freeCamLock,
           []() { if (g_renderer) g_renderer->detachPopoutWindow(); },
           &releaseFreeCamMouseLock, g_paneSplit, g_activePane);

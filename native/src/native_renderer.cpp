@@ -11,7 +11,7 @@
 #include <atomic>
 #include <cstdio>
 #include <d3dcompiler.h>
-#include <dxgi1_3.h>
+#include <dxgi1_5.h>
 #include <DirectXMath.h>
 #include <cmath>
 #include <cstddef>
@@ -347,16 +347,30 @@ bool Renderer::initialize(HWND window) {
   width_ = static_cast<UINT>(client.right - client.left);
   height_ = static_cast<UINT>(client.bottom - client.top);
 
+  const bool wantInteractiveSwap = !deterministicDeviceScheduling_ && !useWarpDevice_;
+  tearingSupported_ = false;
+  if (wantInteractiveSwap) {
+    Microsoft::WRL::ComPtr<IDXGIFactory5> factory5;
+    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(factory5.GetAddressOf()))) && factory5) {
+      BOOL allowTearing = FALSE;
+      if (SUCCEEDED(factory5->CheckFeatureSupport(
+            DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allowTearing, sizeof(allowTearing)))
+          && allowTearing == TRUE) {
+        tearingSupported_ = true;
+      }
+    }
+  }
   DXGI_SWAP_CHAIN_DESC desc{};
-  desc.BufferCount = 2;
-  desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  desc.BufferCount = wantInteractiveSwap ? 3u : 2u;
+  desc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
   desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
   desc.OutputWindow = window_;
   desc.SampleDesc.Count = 1;
   desc.Windowed = TRUE;
   desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-  const bool wantWaitable = !deterministicDeviceScheduling_ && !useWarpDevice_;
-  swapChainFlags_ = wantWaitable ? DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT : 0u;
+  const bool wantWaitable = wantInteractiveSwap;
+  swapChainFlags_ = (wantWaitable ? DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT : 0u)
+    | (tearingSupported_ ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u);
   desc.Flags = swapChainFlags_;
 
   constexpr std::array<D3D_FEATURE_LEVEL, 2> levels = {
@@ -392,6 +406,7 @@ bool Renderer::initialize(HWND window) {
       swapChain_.Reset();
       device_.Reset();
       context_.Reset();
+      tearingSupported_ = false;
       swapChainFlags_ = 0u;
       desc.Flags = 0u;
       result = create(driver, levels.data(), static_cast<UINT>(levels.size()));
@@ -527,6 +542,18 @@ bool Renderer::createPipeline() {
           overlayPixelBytecode->GetBufferSize(), nullptr, overlayPixelShader_.GetAddressOf()))) {
       lastError_ = E_FAIL;
       return false;
+    }
+    // v0.1.6 dual-state R8G8B8A8_UNORM + 8-neighbor Sobel outline shaders (best-effort;
+    // falls back to stencil outline if unavailable).
+    Microsoft::WRL::ComPtr<ID3DBlob> maskBlob;
+    Microsoft::WRL::ComPtr<ID3DBlob> sobelBlob;
+    if (compileShader(overlayMaskPixelSource, "main", "ps_5_0", maskBlob, nullptr) && maskBlob) {
+      device_->CreatePixelShader(maskBlob->GetBufferPointer(), maskBlob->GetBufferSize(),
+        nullptr, overlayMaskPixelShader_.GetAddressOf());
+    }
+    if (compileShader(overlaySobelCompositePixelSource, "main", "ps_5_0", sobelBlob, nullptr) && sobelBlob) {
+      device_->CreatePixelShader(sobelBlob->GetBufferPointer(), sobelBlob->GetBufferSize(),
+        nullptr, overlaySobelPixelShader_.GetAddressOf());
     }
   }
 
@@ -835,8 +862,9 @@ bool Renderer::createPipeline() {
     // is never clipped by the map around it.
     D3D11_BUFFER_DESC viewModelConstantsDescription{};
     viewModelConstantsDescription.ByteWidth = sizeof(ViewModelConstantsData);
-    viewModelConstantsDescription.Usage = D3D11_USAGE_DEFAULT;
+    viewModelConstantsDescription.Usage = D3D11_USAGE_DYNAMIC;
     viewModelConstantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    viewModelConstantsDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     initStage_ = "createBuffers.viewModelConstants";
     if (FAILED(device_->CreateBuffer(&viewModelConstantsDescription, nullptr,
         viewModelConstants_.GetAddressOf()))) {
@@ -921,8 +949,9 @@ bool Renderer::createPipeline() {
   {
     D3D11_BUFFER_DESC overlayConstantsDescription{};
     overlayConstantsDescription.ByteWidth = 96;  // mvp + cameraPositionAndExpand + mode
-    overlayConstantsDescription.Usage = D3D11_USAGE_DEFAULT;
+    overlayConstantsDescription.Usage = D3D11_USAGE_DYNAMIC;
     overlayConstantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    overlayConstantsDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     if (FAILED(device_->CreateBuffer(&overlayConstantsDescription, nullptr,
         overlayConstants_.GetAddressOf()))) return false;
   }
@@ -970,6 +999,17 @@ bool Renderer::createPipeline() {
       outline.BackFace = outline.FrontFace;
       if (FAILED(device_->CreateDepthStencilState(&outline,
           overlayOutlineEdgeState_[index].GetAddressOf()))) return false;
+    }
+    {
+      D3D11_DEPTH_STENCIL_DESC visDesc = overlayDescription;
+      visDesc.DepthEnable = TRUE;
+      visDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+      visDesc.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+      visDesc.StencilEnable = FALSE;
+      device_->CreateDepthStencilState(&visDesc, overlayMaskVisibleDepthState_.GetAddressOf());
+      D3D11_DEPTH_STENCIL_DESC occDesc = visDesc;
+      occDesc.DepthFunc = D3D11_COMPARISON_GREATER;
+      device_->CreateDepthStencilState(&occDesc, overlayMaskOccludedDepthState_.GetAddressOf());
     }
     if (overlayDepthTestedState_) {
       D3D11_DEPTH_STENCIL_DESC created{};
@@ -1103,19 +1143,22 @@ bool Renderer::createPipeline() {
   // two numbers together -- this is the only ByteWidth every world-layout buffer
   // (world, sky, 3D skybox) is created from.
   constantsDescription.ByteWidth = 1616;
-  constantsDescription.Usage = D3D11_USAGE_DEFAULT;
+  constantsDescription.Usage = D3D11_USAGE_DYNAMIC;
   constantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+  constantsDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
   if (FAILED(device_->CreateBuffer(&constantsDescription, nullptr, worldConstants_.GetAddressOf()))) return false;
   D3D11_BUFFER_DESC proxyConstantsDescription{};
   proxyConstantsDescription.ByteWidth = 48;
-  proxyConstantsDescription.Usage = D3D11_USAGE_DEFAULT;
+  proxyConstantsDescription.Usage = D3D11_USAGE_DYNAMIC;
   proxyConstantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+  proxyConstantsDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
   if (FAILED(device_->CreateBuffer(&proxyConstantsDescription, nullptr,
       worldMaterialProxyConstants_.GetAddressOf()))) return false;
   D3D11_BUFFER_DESC dynBrushConstantsDescription{};
   dynBrushConstantsDescription.ByteWidth = 80;
-  dynBrushConstantsDescription.Usage = D3D11_USAGE_DEFAULT;
+  dynBrushConstantsDescription.Usage = D3D11_USAGE_DYNAMIC;
   dynBrushConstantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+  dynBrushConstantsDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
   if (FAILED(device_->CreateBuffer(&dynBrushConstantsDescription, nullptr,
       worldDynamicBrushConstants_.GetAddressOf()))) return false;
   // The sky's own copy of the same layout, because the sky draw needs a
@@ -1135,8 +1178,9 @@ bool Renderer::createPipeline() {
   // that the 128-byte struct never fills.
   D3D11_BUFFER_DESC lightingConstantsDescription{};
   lightingConstantsDescription.ByteWidth = 128;
-  lightingConstantsDescription.Usage = D3D11_USAGE_DEFAULT;
+  lightingConstantsDescription.Usage = D3D11_USAGE_DYNAMIC;
   lightingConstantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+  lightingConstantsDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
   if (FAILED(device_->CreateBuffer(&lightingConstantsDescription, nullptr,
       modelLightingConstants_.GetAddressOf()))) return false;
   // ---- T51: the HUD pass's constants, states and vertex buffer -----------
@@ -1148,8 +1192,9 @@ bool Renderer::createPipeline() {
   // without inventing a second rule.
   D3D11_BUFFER_DESC hudConstantsDescription{};
   hudConstantsDescription.ByteWidth = 16;   // one float4: screenSize
-  hudConstantsDescription.Usage = D3D11_USAGE_DEFAULT;
+  hudConstantsDescription.Usage = D3D11_USAGE_DYNAMIC;
   hudConstantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+  hudConstantsDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
   if (FAILED(device_->CreateBuffer(&hudConstantsDescription, nullptr, hudConstants_.GetAddressOf()))) return false;
   D3D11_DEPTH_STENCIL_DESC hudDepthDescription{};
   hudDepthDescription.DepthEnable = FALSE;
@@ -1217,8 +1262,9 @@ bool Renderer::createPipeline() {
   }
   D3D11_BUFFER_DESC modelConstantsDescription{};
   modelConstantsDescription.ByteWidth = 8208;
-  modelConstantsDescription.Usage = D3D11_USAGE_DEFAULT;
+  modelConstantsDescription.Usage = D3D11_USAGE_DYNAMIC;
   modelConstantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+  modelConstantsDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
   if (FAILED(device_->CreateBuffer(&modelConstantsDescription, nullptr, modelSkinningConstants_.GetAddressOf()))) return false;
   initStage_ = "testTexture";
   const std::vector<std::uint8_t> testPixels = {
@@ -1534,7 +1580,7 @@ bool Renderer::attachPopoutWindow(HWND window) {
   desc.BufferCount = 2;
   desc.BufferDesc.Width = width;
   desc.BufferDesc.Height = height;
-  desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  desc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
   desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
   desc.OutputWindow = window;
   desc.SampleDesc.Count = 1;
@@ -1724,6 +1770,7 @@ void Renderer::shutdown() {
   entityBoneBuffer_.Reset();
   entityBoneCapacity_ = 0;
   entityBoneMatrixCount_ = 0;
+  entityBoneLastUpload_.clear();
   leafAmbientCubeView_.Reset();
   leafAmbientCubeBuffer_.Reset();
   leafAmbientCubeCapacity_ = 0;
@@ -1845,6 +1892,15 @@ void Renderer::shutdown() {
   overlayLineVertexShader_.Reset();
   overlayLineInputLayout_.Reset();
   overlayPixelShader_.Reset();
+  overlayMaskPixelShader_.Reset();
+  overlaySobelPixelShader_.Reset();
+  overlayMaskVisibleDepthState_.Reset();
+  overlayMaskOccludedDepthState_.Reset();
+  overlayMaskSrv_.Reset();
+  overlayMaskRtv_.Reset();
+  overlayMaskTexture_.Reset();
+  overlayMaskWidth_ = 0;
+  overlayMaskHeight_ = 0;
   overlayConstants_.Reset();
   overlayXRayDepthState_.Reset();
   overlayDepthTestedState_.Reset();
@@ -1938,6 +1994,8 @@ void Renderer::shutdown() {
   staticModelLightCache_.clear();
   staticModelLightCacheWorldValid_ = false;
   entityModelUploadedRowsHash_.clear();
+  entityModelUploadedRowsGen_.clear();
+  entityModelUploadedRowsCurrentGen_ = 1u;
   overlayModelUploadedRowsHash_.clear();
   overlayDrawRanges_.clear();
   overlayInstances_.clear();
@@ -1949,6 +2007,8 @@ void Renderer::shutdown() {
   prePresentHook_ = nullptr;
   prePresentUser_ = nullptr;
   swapChainFlags_ = 0u;
+  tearingSupported_ = false;
+  occluded_ = false;
   swapChain_.Reset();
   context_.Reset();
   device_.Reset();
@@ -2129,8 +2189,9 @@ bool Renderer::ensureBlurResources() {
     }
     D3D11_BUFFER_DESC constantsDescription{};
     constantsDescription.ByteWidth = 16;   // one float4: the per-tap uv offset
-    constantsDescription.Usage = D3D11_USAGE_DEFAULT;
+    constantsDescription.Usage = D3D11_USAGE_DYNAMIC;
     constantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    constantsDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     if (FAILED(device_->CreateBuffer(&constantsDescription, nullptr, blurConstants_.GetAddressOf()))) {
       blurState_ = 0;
       return false;
@@ -2205,6 +2266,7 @@ void Renderer::releaseBlurTargets() {
   blurTargetB_.Reset();
   blurWidth_ = 0;
   blurHeight_ = 0;
+  blurCachedValid_ = false;
 }
 
 void Renderer::setMapOverviewBlurOpen(bool open) {
@@ -2235,6 +2297,21 @@ void Renderer::blurSceneIfEnabled() {
   if (!ensureBlurResources()) return;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
   if (FAILED(swapChain_->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) return;
+  // C3: When the tactical map is open and neither the camera, viewport, blur settings,
+  // nor demo time moved, reuse the previous blurred target instead of re-running 4 fullscreen passes.
+  const bool blurInputsMatch = blurCachedValid_
+    && blurCachedWidth_ == width_
+    && blurCachedHeight_ == height_
+    && blurCachedRadius_ == blurRadius_
+    && blurCachedPasses_ == blurPasses_
+    && blurCachedModelTime_ == entityModelTimeSeconds_
+    && std::memcmp(&blurCachedView_, &frameView_, sizeof(frameView_)) == 0
+    && std::memcmp(blurCachedEye_, frameEye_, sizeof(frameEye_)) == 0;
+  if (blurInputsMatch) {
+    context_->CopyResource(backBuffer.Get(), blurTextureB_.Get());
+    ++blurFrames_;
+    return;
+  }
   // Save the three pieces of pipeline state this pass must not leak. Everything
   // else it touches (shaders, constants, SRVs, samplers, blend, depth) is put
   // back below; the input layout and topology are read back rather than assumed
@@ -2269,7 +2346,7 @@ void Renderer::blurSceneIfEnabled() {
   const float stepY = blurRadius_ / static_cast<float>(height_);
   for (unsigned pass = 0; pass < blurPasses_; ++pass) {
     const float horizontal[4] = {stepX, 0.0f, 0.0f, 0.0f};
-    context_->UpdateSubresource(blurConstants_.Get(), 0, nullptr, horizontal, 0, 0);
+    updateDynamicConstantBuffer(context_.Get(), blurConstants_.Get(), horizontal, sizeof(horizontal));
     ID3D11ShaderResourceView* source = (pass == 0u) ? blurSnapshotView_.Get() : blurViewB_.Get();
     context_->PSSetShaderResources(0, 1, &source);
     ID3D11RenderTargetView* target = blurTargetA_.Get();
@@ -2278,7 +2355,7 @@ void Renderer::blurSceneIfEnabled() {
     // A becomes the vertical pass input, so release it as the current output first.
     context_->OMSetRenderTargets(0, nullptr, nullptr);
     const float vertical[4] = {0.0f, stepY, 0.0f, 0.0f};
-    context_->UpdateSubresource(blurConstants_.Get(), 0, nullptr, vertical, 0, 0);
+    updateDynamicConstantBuffer(context_.Get(), blurConstants_.Get(), vertical, sizeof(vertical));
     source = blurViewA_.Get();
     context_->PSSetShaderResources(0, 1, &source);
     target = blurTargetB_.Get();
@@ -2309,6 +2386,14 @@ void Renderer::blurSceneIfEnabled() {
   context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
   context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
   context_->RSSetState(rasterizerState_.Get());
+  blurCachedValid_ = true;
+  blurCachedWidth_ = width_;
+  blurCachedHeight_ = height_;
+  blurCachedRadius_ = blurRadius_;
+  blurCachedPasses_ = blurPasses_;
+  blurCachedView_ = frameView_;
+  std::memcpy(blurCachedEye_, frameEye_, sizeof(frameEye_));
+  blurCachedModelTime_ = entityModelTimeSeconds_;
   ++blurFrames_;
 }
 

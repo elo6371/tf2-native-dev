@@ -32,7 +32,7 @@ const EntityPropertyValue* findValue(const EntityState& state, const char* key) 
     if (best == nullptr || entry.second.lastWriteTick > best->lastWriteTick
         || (entry.second.lastWriteTick == best->lastWriteTick && entry.first < *bestName)) {
       best = &entry.second;
-      bestName = &entry.first;
+      bestName = &entry.first.str();
     }
   }
   return best;

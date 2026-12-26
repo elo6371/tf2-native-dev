@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -54,16 +55,26 @@ private:
     // 64-bit on purpose: a 32-bit offset wrapped when the tree base was added to
     // it, and a wrapped offset is an out-of-range read that still "succeeds".
     std::uint64_t offset = 0;
+    std::uint32_t pathOffset = 0;
+    std::uint32_t pathLen = 0;
     std::uint32_t length = 0;
+    std::uint32_t preloadOffset = 0;
+    std::uint16_t preloadLen = 0;
     std::uint16_t archiveIndex = 0;
-    std::vector<std::uint8_t> preload;
   };
+
+  std::string_view entryPath(const Entry& entry) const noexcept {
+    return std::string_view(pathPool_.data() + entry.pathOffset, entry.pathLen);
+  }
+  const Entry* findEntry(std::string_view normalizedPath) const noexcept;
 
   std::filesystem::path directoryFile_;
   std::unordered_map<std::uint16_t, std::filesystem::path> volumeFiles_;
   mutable std::mutex volumeHandleMutex_;
   mutable std::unordered_map<std::uint16_t, std::shared_ptr<CachedVolume>> volumeHandles_;
-  std::unordered_map<std::string, Entry> entries_;
+  std::string pathPool_;
+  std::vector<std::uint8_t> preloadPool_;
+  std::vector<Entry> entries_;
 };
 
 // Every *_dir.vpk directly under a tf directory, opened once and reused.

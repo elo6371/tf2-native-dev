@@ -284,49 +284,39 @@ if (root.valid() && !result.bytesHolder->empty()) {
           }
         }
       }
+      // Trim raw MDL/VVD/VTX intermediate geometry tables once bindPoseVertices & runs are built;
+      // main_map_load_stage only reads bindPoseVertices, skinFamilies, textureCandidates & attachments.
+      auto& md = out.inspection.metadata;
+      std::vector<tf2::native::ModelVertex>{}.swap(md.vertices);
+      std::vector<tf2::native::ModelMeshDescriptor>{}.swap(md.meshes);
+      std::vector<tf2::native::ModelIndexDescriptor>{}.swap(md.indices);
+      std::vector<std::uint32_t>{}.swap(md.renderIndices);
+      std::vector<std::uint32_t>{}.swap(md.renderIndicesOriginal);
+      decltype(md.vtxLodOids){}.swap(md.vtxLodOids);
+      decltype(md.vvdFixups){}.swap(md.vvdFixups);
+      decltype(md.vvdLodVertexCounts){}.swap(md.vvdLodVertexCounts);
+      decltype(md.bones){}.swap(md.bones);
+      decltype(md.sequences){}.swap(md.sequences);
+      decltype(md.bodyParts){}.swap(md.bodyParts);
+      decltype(md.textureNames){}.swap(md.textureNames);
+      decltype(md.cdTexturePaths){}.swap(md.cdTexturePaths);
+      md.meshMaterials = {};
     }
   });
 
-  std::vector<std::string> worldDecodeVtfs;
+  // Merge worker lookups for VMT/VTF and immediately release per-worker maps; skip
+  // full-size predecodedWorldVtfs so world tiles do not stay resident in 3 copies at once.
   {
-    std::unordered_set<std::string> seenWorldVtfs;
-    for (const auto& map : localLookups) {
-      for (const auto& kv : map) {
+    for (auto& map : localLookups) {
+      for (auto& kv : map) {
         const auto sz = kv.first.size();
         const bool keepAsset = sz >= 4 && (kv.first.compare(sz - 4, 4, ".vmt") == 0
           || kv.first.compare(sz - 4, 4, ".vtf") == 0);
-        if (keepAsset) result.preloadedLookups.emplace(kv.first, kv.second);
-      }
-    }
-    // Only world textures fetched during worldMaterialNames loop (non-models/) get full RGBA pre-decode.
-    for (const auto& kv : result.preloadedLookups) {
-      const auto sz = kv.first.size();
-      if (sz >= 4 && kv.first.compare(sz - 4, 4, ".vtf") == 0
-          && kv.first.rfind("materials/models/", 0) != 0
-          && !kv.second.bytes.empty()
-          && seenWorldVtfs.insert(kv.first).second) {
-        worldDecodeVtfs.push_back(kv.first);
+        if (keepAsset) result.preloadedLookups.emplace(kv.first, std::move(kv.second));
       }
     }
   }
-  if (!worldDecodeVtfs.empty()) {
-    std::vector<std::vector<std::uint8_t>> decodedWorld(worldDecodeVtfs.size());
-    runParallelRange(worldDecodeVtfs.size(), [&](std::size_t, std::size_t begin, std::size_t end) {
-      for (std::size_t i = begin; i < end; ++i) {
-        const auto found = result.preloadedLookups.find(worldDecodeVtfs[i]);
-        if (found == result.preloadedLookups.end() || found->second.bytes.empty()) continue;
-        tf2::native::VtfTexture tex;
-        if (!tex.parse(found->second.bytes)) continue;
-        decodedWorld[i] = tex.decodeRgba(found->second.bytes);
-      }
-    });
-    result.predecodedWorldVtfs.reserve(worldDecodeVtfs.size());
-    for (std::size_t i = 0; i < worldDecodeVtfs.size(); ++i) {
-      if (!decodedWorld[i].empty()) {
-        result.predecodedWorldVtfs.emplace(worldDecodeVtfs[i], std::move(decodedWorld[i]));
-      }
-    }
-  }
+  decltype(localLookups){}.swap(localLookups);
   result.prebuiltStaticProps.reserve(uniqueStaticPropPaths.size());
   std::vector<std::string> uniqueDecodeVtfs;
   {
@@ -373,6 +363,8 @@ if (root.valid() && !result.bytesHolder->empty()) {
   for (std::size_t i = 0; i < uniqueDecodeVtfs.size(); ++i) {
     if (decodedProps[i].hasPixels()) {
       result.predecodedPropTextures.emplace(uniqueDecodeVtfs[i], std::move(decodedProps[i]));
+      // Already decoded/BC-extracted into predecodedPropTextures; drop duplicate raw VTF bytes.
+      result.preloadedLookups.erase(uniqueDecodeVtfs[i]);
     }
   }
 }
