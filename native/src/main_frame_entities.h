@@ -1436,7 +1436,13 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
             }
           }
           if (tf2::native::main_internal::g_cliProjectileModels
-              && tf2::native::isProjectileTrackClass(instance.className)) continue;
+              && tf2::native::isProjectileTrackClass(instance.className)
+              && (demoNetworkSummary.projectileModelLimitTick < 0
+                  || sceneTick < demoNetworkSummary.projectileModelLimitTick)
+              && !instance.modelPath.empty()
+              && staticPropMeshByPath.count(tf2::native::normalizeModelPath(instance.modelPath)) != 0u) {
+            continue;
+          }
           if (!instance.transform.hasOrigin) continue;
           // T66 rule 1: a dead player left the candidate set above, at the tick
           // m_lifeState stopped being 0, so it can neither be drawn nor become the
@@ -1497,7 +1503,13 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
               ? &demoNetworkSummary.serverClassSchemas[static_cast<std::size_t>(liveState.classId)].name
               : nullptr;
             const bool liveProjectile = liveClass && tf2::native::isProjectileTrackClass(*liveClass);
-            if (!liveClass || (liveProjectile && playerWeaponAttachEnabled)) continue;
+            const bool projectileHandledByMapProps = liveProjectile
+              && tf2::native::main_internal::g_cliProjectileModels
+              && (demoNetworkSummary.projectileModelLimitTick < 0
+                  || sceneTick < demoNetworkSummary.projectileModelLimitTick)
+              && !instance.modelPath.empty()
+              && staticPropMeshByPath.count(tf2::native::normalizeModelPath(instance.modelPath)) != 0u;
+            if (!liveClass || (liveProjectile && playerWeaponAttachEnabled && projectileHandledByMapProps)) continue;
             const auto readStandaloneInt = [&liveState](const char* propName,
                                                         std::int64_t& outValue) {
               const auto* prop = tf2::native::findPropertyCandidate(liveState, propName);

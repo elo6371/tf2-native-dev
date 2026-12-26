@@ -1748,7 +1748,7 @@ void appendProjectileModel(DemoNetworkSummary& summary, std::uint16_t slot,
       return;
     }
   }
-  constexpr std::size_t maxRows = 131072;
+  constexpr std::size_t maxRows = 393216;
   if (summary.projectileModelRows >= maxRows) {
     summary.projectileModelLimitTick = sample.tick;
     return;

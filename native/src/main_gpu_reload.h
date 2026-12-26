@@ -1988,3 +1988,162 @@
     traceResourceMemory("after-vtf-release");
     return uploadedTexture && (uploadedWorld || !worldRequired) && uploadedModel && uploadedBones;
   };
+  std::unordered_set<std::string> attemptedOnDemandProjectiles;
+  const auto ensureProjectileModelLoaded = [&](const std::string& rawPath) -> bool {
+    if (!assets.valid() || rawPath.empty()) return false;
+    const std::string path = tf2::native::normalizeModelPath(rawPath);
+    if (path.empty()) return false;
+    if (staticPropMeshByPath.count(path) != 0u) return true;
+    if (staticPropMeshes.size() >= renderer.mapStaticPropMeshCapacityLimit) return false;
+    if (!attemptedOnDemandProjectiles.insert(path).second) return false;
+    const auto readRes = [&](const std::string& resource) {
+      return assetChain.lookup(resource).bytes;
+    };
+    auto inspection = tf2::native::ModelLoader::inspectResources(path, readRes);
+    if (!inspection.renderableResourceSet || !inspection.metadata.valid) return false;
+    std::string buildErr;
+    if (!tf2::native::ModelLoader::buildBindPoseMeshLod0(inspection.metadata, buildErr)
+        || inspection.metadata.bindPoseVertices.size() < 3u) {
+      return false;
+    }
+    PreparedEntityMesh prepared;
+    prepared.path = path;
+    prepared.cacheKey = "bsp-static:" + path + "#" + std::to_string(inspection.metadata.checksum);
+    prepared.vertices = std::move(inspection.metadata.bindPoseVertices);
+    {
+      tf2::native::AnimationInputStatus projStatus = tf2::native::AnimationInputStatus::ModelMissing;
+      std::string projReason;
+      const auto* projBinding = animationBindings.resolve(path, projStatus, projReason);
+      if (projBinding != nullptr && !projBinding->anims.sequences.empty()) {
+        int idleSeq = 0;
+        for (std::size_t sq = 0; sq < projBinding->anims.sequences.size(); ++sq) {
+          std::string lowerName = projBinding->anims.sequences[sq].label;
+          for (char& ch : lowerName) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+          if (lowerName == "idle" || lowerName == "ref") {
+            idleSeq = static_cast<int>(sq);
+            break;
+          }
+        }
+        tf2::native::AnimationSampleRequest req;
+        req.sequence = idleSeq;
+        req.hasCycle = true;
+        req.cycle = 0.0f;
+        req.tick = 0;
+        req.tickRate = 66.66667f;
+        const auto projPose = tf2::native::buildAnimationSkinMatrices(projBinding, req);
+        if (!projPose.bindPose && !projPose.skinMatrices.empty()) {
+          for (auto& vertex : prepared.vertices) {
+            float px = 0.0f, py = 0.0f, pz = 0.0f;
+            float nx = 0.0f, ny = 0.0f, nz = 0.0f;
+            const std::uint8_t count = std::min<std::uint8_t>(vertex.boneCount, 3u);
+            float totalW = 0.0f;
+            for (std::uint8_t bi = 0; bi < count; ++bi) {
+              const std::uint8_t bone = vertex.boneIndices[bi];
+              const float w = vertex.weights[bi];
+              if (w <= 0.0f || bone >= projPose.skinMatrices.size()) continue;
+              const auto& m = projPose.skinMatrices[bone];
+              px += w * (m[0] * vertex.position[0] + m[4] * vertex.position[1] + m[8] * vertex.position[2] + m[12]);
+              py += w * (m[1] * vertex.position[0] + m[5] * vertex.position[1] + m[9] * vertex.position[2] + m[13]);
+              pz += w * (m[2] * vertex.position[0] + m[6] * vertex.position[1] + m[10] * vertex.position[2] + m[14]);
+              nx += w * (m[0] * vertex.normal[0] + m[4] * vertex.normal[1] + m[8] * vertex.normal[2]);
+              ny += w * (m[1] * vertex.normal[0] + m[5] * vertex.normal[1] + m[9] * vertex.normal[2]);
+              nz += w * (m[2] * vertex.normal[0] + m[6] * vertex.normal[1] + m[10] * vertex.normal[2]);
+              totalW += w;
+            }
+            if (totalW > 0.0f && std::isfinite(px) && std::isfinite(py) && std::isfinite(pz)) {
+              vertex.position[0] = px;
+              vertex.position[1] = py;
+              vertex.position[2] = pz;
+              const float nLen = std::sqrt(nx * nx + ny * ny + nz * nz);
+              if (nLen > 1e-6f && std::isfinite(nLen)) {
+                vertex.normal[0] = nx / nLen;
+                vertex.normal[1] = ny / nLen;
+                vertex.normal[2] = nz / nLen;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!tf2::native::ModelLoader::buildMaterialRuns(inspection.metadata, prepared.runs, buildErr, true)) {
+      return false;
+    }
+    prepared.skinFamilies = std::move(inspection.metadata.skinFamilies);
+    prepared.textureCandidates = std::move(inspection.metadata.textureCandidates);
+    if (prepared.skinFamilies.available) {
+      std::set<std::uint32_t> slots;
+      for (const auto& run : prepared.runs) slots.insert(run.materialSlot);
+      const std::uint32_t familyCount = std::max(1u, prepared.skinFamilies.skinFamilyCount);
+      for (std::uint32_t family = 0; family < familyCount; ++family) {
+        for (const auto slot : slots) {
+          tf2::native::MaterialSlotResolution res;
+          if (!tf2::native::resolveMaterialSlot(prepared.skinFamilies, prepared.textureCandidates,
+                family, static_cast<std::int32_t>(slot), readRes, res)) {
+            continue;
+          }
+          PreparedEntityMesh::PaintedSlot painted;
+          painted.materialSlot = slot;
+          painted.skinFamily = family;
+          painted.vmtPath = std::move(res.vmtPath);
+          painted.vtfPath = std::move(res.vtfPath);
+          painted.materialFlags = (res.alphaTest ? 16u : 0u)
+            | (res.translucent ? 8u : 0u) | (res.noCull ? 256u : 0u)
+            | (res.additive ? 64u : 0u) | (res.unlit ? 512u : 0u)
+            | (res.modulate ? 1024u : 0u) | (res.modulate2x ? 2048u : 0u);
+          painted.secondVtfPath = std::move(res.secondVtfPath);
+          painted.proxy = res.proxy;
+          prepared.paintedSlots.push_back(std::move(painted));
+        }
+      }
+    }
+    if (!renderer.uploadEntityModelMesh(prepared.cacheKey, prepared.vertices, prepared.runs,
+          tf2::native::EntityMeshPriority::WorldProp, true)) {
+      return false;
+    }
+    const bool lowMem = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
+    const UINT cap = lowMem ? 128u : static_cast<UINT>(std::clamp(persistent.render.textureAtlasMax, 128, 1024));
+    std::unordered_map<std::string, tf2::native::Texture2D> localTexCache;
+    const auto decodeOrExtract = [&](const std::string& vtfPath, std::vector<std::uint8_t>& rgba,
+        tf2::native::VtfCompressedImage& compressed, UINT& w, UINT& h) -> bool {
+      const auto bytes = assetChain.lookup(vtfPath).bytes;
+      if (bytes.empty()) return false;
+      tf2::native::VtfTexture tex;
+      if (!tex.parse(bytes)) return false;
+      w = tex.header().width;
+      h = tex.header().height;
+      if (tex.extractCompressedMipsAtMost(bytes, cap, compressed)) {
+        w = compressed.width;
+        h = compressed.height;
+        return true;
+      }
+      rgba = tex.decodeRgbaAtMost(bytes, cap, w, h);
+      return !rgba.empty();
+    };
+    static const std::vector<std::uint8_t> kEmptyRgba;
+    for (const auto& slot : prepared.paintedSlots) {
+      auto& baseTex = localTexCache[slot.vtfPath];
+      std::vector<std::uint8_t> baseRgba;
+      tf2::native::VtfCompressedImage baseComp;
+      UINT bw = 0, bh = 0;
+      if (!baseTex.view() && !decodeOrExtract(slot.vtfPath, baseRgba, baseComp, bw, bh)) continue;
+      tf2::native::Texture2D* secTex = nullptr;
+      std::vector<std::uint8_t> secRgba;
+      tf2::native::VtfCompressedImage secComp;
+      UINT sw = 0, sh = 0;
+      if (!slot.secondVtfPath.empty()) {
+        secTex = &localTexCache[slot.secondVtfPath];
+        if (!secTex->view() && !decodeOrExtract(slot.secondVtfPath, secRgba, secComp, sw, sh)) continue;
+      }
+      (void)renderer.uploadEntityModelTexture(prepared.cacheKey, slot.materialSlot, slot.skinFamily,
+        baseRgba, bw, bh, slot.materialFlags, secTex ? secRgba : kEmptyRgba, sw, sh, slot.proxy,
+        &baseTex, secTex, baseComp.empty() ? nullptr : &baseComp,
+        secComp.empty() ? nullptr : &secComp);
+    }
+    stagePreparedMesh(prepared);
+    staticPropMeshByPath[path] = staticPropMeshes.size();
+    projectileModelPaths.insert(path);
+    staticPropMeshes.push_back(std::move(prepared));
+    traceFmt("projectile: on-demand-supplied path=%s totalStaticProps=%zu",
+      path.c_str(), staticPropMeshes.size());
+    return true;
+  };

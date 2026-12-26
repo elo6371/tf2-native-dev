@@ -16,6 +16,21 @@
         effectTimeline.sortByTick();
       }
       cachedSceneTextValid = false;
+      if (tf2::native::main_internal::g_cliProjectileModels) {
+        std::size_t suppliedProj = 0;
+        for (const auto index : demoNetworkSummary.projectileModelIndices) {
+          const auto model = demoNetworkSummary.modelPrecache.find(index);
+          if (model == demoNetworkSummary.modelPrecache.end()) continue;
+          const auto path = tf2::native::normalizeModelPath(model->second);
+          if (staticPropMeshByPath.count(path) == 0u && ensureProjectileModelLoaded(path)) {
+            ++suppliedProj;
+          }
+        }
+        if (suppliedProj > 0u) {
+          traceFmt("projectile: phase2-supplied count=%zu totalIndices=%zu",
+            suppliedProj, demoNetworkSummary.projectileModelIndices.size());
+        }
+      }
       traceFmt("perf: progressivePhase2Ready packets=%zu phase2Ms=%.1f",
         demoNetworkSummary.packetsScanned, demoSession.progressiveLoader->phase2ElapsedMs);
       demoSession.progressiveLoader.reset();

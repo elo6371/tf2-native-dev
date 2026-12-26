@@ -397,7 +397,10 @@
             const auto precache = demoNetworkSummary.modelPrecache.find(prevSample.modelIndex);
             if (precache == demoNetworkSummary.modelPrecache.end()) continue;
             const auto path = tf2::native::normalizeModelPath(precache->second);
-            const auto found = staticPropMeshByPath.find(path);
+            auto found = staticPropMeshByPath.find(path);
+            if (found == staticPropMeshByPath.end() && ensureProjectileModelLoaded(path)) {
+              found = staticPropMeshByPath.find(path);
+            }
             if (found == staticPropMeshByPath.end()) continue;
             const auto& mesh = staticPropMeshes[found->second];
             tf2::native::EntityModelDrawInstance draw;

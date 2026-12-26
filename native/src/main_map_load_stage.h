@@ -1453,6 +1453,51 @@
         }
       }
       std::vector<std::pair<std::string, std::size_t>> rankedPaths(pathFrequency.begin(), pathFrequency.end());
+      const auto isKnownProjectileModelPath = [](const std::string& p) -> bool {
+        if (p.size() < 4u || p.compare(p.size() - 4u, 4u, ".mdl") != 0) return false;
+        if (p.rfind("models/weapons/w_models/w_rocket", 0) == 0
+            || p.rfind("models/weapons/w_models/w_stickybomb", 0) == 0
+            || p.rfind("models/weapons/w_models/w_grenade", 0) == 0
+            || p.rfind("models/weapons/w_models/w_syringe_proj", 0) == 0
+            || p.rfind("models/weapons/w_models/w_flaregun_shell", 0) == 0
+            || p.rfind("models/weapons/w_models/w_arrow", 0) == 0
+            || p.rfind("models/weapons/w_models/w_cannonball", 0) == 0
+            || p.rfind("models/weapons/w_models/w_baseball", 0) == 0
+            || p.rfind("models/weapons/w_models/w_drg_ball", 0) == 0
+            || p.rfind("models/weapons/c_models/c_arrow", 0) == 0
+            || p.rfind("models/weapons/c_models/c_breadmonster", 0) == 0
+            || p.rfind("models/weapons/c_models/c_cleaver", 0) == 0
+            || p.rfind("models/weapons/c_models/c_jar", 0) == 0
+            || p.rfind("models/weapons/c_models/c_madmilk", 0) == 0
+            || p.rfind("models/weapons/c_models/c_repair_claw", 0) == 0
+            || p.rfind("models/weapons/c_models/c_xms_festive_ornament", 0) == 0
+            || p.rfind("models/buildables/sentry3_rockets", 0) == 0) {
+          return true;
+        }
+        const bool inWeapons = p.rfind("models/weapons/", 0) == 0
+          || p.rfind("models/workshop/weapons/", 0) == 0
+          || p.rfind("models/workshop_partner/weapons/", 0) == 0;
+        if (!inWeapons) return false;
+        if (p.find("launcher") != std::string::npos || p.find("_arms") != std::string::npos) return false;
+        return p.find("projectile") != std::string::npos
+          || p.find("stickybomb") != std::string::npos
+          || p.find("pipebomb") != std::string::npos
+          || p.find("grenade") != std::string::npos
+          || p.find("rocket") != std::string::npos
+          || p.find("arrow") != std::string::npos
+          || p.find("flare") != std::string::npos
+          || p.find("cannonball") != std::string::npos
+          || p.find("syringe_proj") != std::string::npos;
+      };
+      if (tf2::native::main_internal::g_cliProjectileModels) {
+        for (const auto& precache : demoNetworkSummary.modelPrecache) {
+          const auto path = tf2::native::normalizeModelPath(precache.second);
+          if (isKnownProjectileModelPath(path)
+              && projectileModelPaths.insert(path).second && !pathFrequency.count(path)) {
+            rankedPaths.emplace_back(path, 0);
+          }
+        }
+      }
       for (const auto index : demoNetworkSummary.projectileModelIndices) {
         const auto model = demoNetworkSummary.modelPrecache.find(index);
         if (model == demoNetworkSummary.modelPrecache.end()) continue;
@@ -1461,10 +1506,13 @@
           rankedPaths.emplace_back(path, 0);
         }
       }
-      std::sort(rankedPaths.begin(), rankedPaths.end(), [](const auto& left, const auto& right) {
+      std::sort(rankedPaths.begin(), rankedPaths.end(), [&](const auto& left, const auto& right) {
         const bool leftBuilding = left.first.rfind("models/buildables/", 0) == 0;
         const bool rightBuilding = right.first.rfind("models/buildables/", 0) == 0;
         if (leftBuilding != rightBuilding) return leftBuilding;
+        const bool leftProj = projectileModelPaths.count(left.first) != 0u;
+        const bool rightProj = projectileModelPaths.count(right.first) != 0u;
+        if (leftProj != rightProj) return leftProj;
         if (left.second != right.second) return left.second > right.second;
         return left.first < right.first;
       });
