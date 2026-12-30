@@ -476,13 +476,15 @@ float3 evaluateModelWorldLights(float3 worldPosition, float3 worldNormal, uint b
   }
   return accum;
 }
-float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
-  float3 n = safeNormalize(normalWorld);
+float3 modelLightingRgbUnit(float3 n, float4 cube[6], float4 sun) {
   float3 ambient = (n.x >= 0.0 ? cube[0].rgb : cube[1].rgb) * (n.x * n.x)
     + (n.y >= 0.0 ? cube[2].rgb : cube[3].rgb) * (n.y * n.y)
     + (n.z >= 0.0 ? cube[4].rgb : cube[5].rgb) * (n.z * n.z);
   float3 sunDirection = safeNormalize(sun.xyz);
   return ambient + sun.w * evalModelDirectWeight(dot(n, sunDirection));
+}
+float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
+  return modelLightingRgbUnit(safeNormalize(normalWorld), cube, sun);
 }
 // T27: `$detail`'s TextureCombine, transcribed from
 // common_ps_fxc.h:701-739. The mode comes from `$detailblendmode` and the
@@ -519,9 +521,8 @@ float3 tangentNormal(float3 texel, float3 Ng, float4 tangent) {
   float3 n = decodeNormal(texel);
   return safeNormalize(T * n.x + B * n.y + Ng * n.z);
 }
-float3 applyWorldEntityEffect(float3 rgb, uint effectKind, float3 worldPos, float3 normalWorld) {
+float3 applyWorldEntityEffectUnit(float3 rgb, uint effectKind, float3 worldPos, float3 n) {
   if (effectKind == 0u) return rgb;
-  float3 n = safeNormalize(normalWorld);
   float3 v = safeNormalize(cameraPositionAndSpecular.xyz - worldPos);
   float fresnel = pow(saturate(1.0 - abs(dot(n, v))), 2.5);
   float3 glowColor = (effectKind == 1u) ? float3(1.0, 0.149, 0.149)
@@ -538,10 +539,14 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
   // derivative read across that step would pick a coarser mip there and draw a
   // seam line. Derivatives are computed before any of the mode branches below,
   // so they are read in uniform control flow.
+  const float2 rawDdx = ddx(uv);
+  const float2 rawDdy = ddy(uv);
   const bool g7TileWrap = (tileRect.z > 0.0 || tileRect.w > 0.0);
   const float2 g7Uv = g7TileWrap ? tileRect.xy + frac(uv) * tileRect.zw : uv;
-  const float2 g7Ddx = ddx(uv) * tileRect.zw;
-  const float2 g7Ddy = ddy(uv) * tileRect.zw;
+  const float2 g7Ddx = rawDdx * tileRect.zw;
+  const float2 g7Ddy = rawDdy * tileRect.zw;
+  const float2 bumpDdx = g7TileWrap ? g7Ddx : rawDdx;
+  const float2 bumpDdy = g7TileWrap ? g7Ddy : rawDdy;
   // Mode 3 is the sky box, and it short-circuits: the box is lit by nothing,
   // carries no lightmap uv and has no meaningful normal, so running the
   // lighting half of this shader over it would be inventing a direction to
@@ -716,7 +721,9 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
         materialProxyColor.rgb, materialProxyFlags.y);
       unlitAlpha *= secondTexel.a;
     }
+#ifndef WORLD_NO_DISCARD
     if ((featureMask & 16u) != 0u && sampledTexel.a < alphaTestReference) discard;
+#endif
     const bool alphaBlend = (featureMask & (8u | 64u)) != 0u;
     return float4(unlitColour, cloakOpacity * (alphaBlend ? unlitAlpha : 1.0));
   }
@@ -739,20 +746,12 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
   // N06 probe 8: the same albedo one branch later, next to the vertex colour it
   // came from, so view 17 and the albedo view can be compared in one frame.
   if (envFeatures.x > 1.545) return float4(albedo.r, colour.r, sampled.r, sampledTexel.a);
-  // T62: the ambient here is the map's lightmap intensity, which is a per-map
-  // compensation for lightmapped world faces. A draw with NO lightmap uv (the
-  // entity vertex shader writes lightUv = (-1,-1)) never reaches the lightmap
-  // sample below, so it would keep this factor as its ambient: on
-  // koth_bagel_rc11, intensity=0.386 multiplied every player body by 0.386
-  // before the directional term and a BLU Pyro's suit landed at mean luma
-  // 8/255 -- a black silhouette that was not a texture, mesh or bone defect.
-  // The neutral ambient is chosen by the ENTITY PASS, which re-uploads the
-  // frame constants with lightmapFeatures.x = 1.0 for its own draws (see
-  // native_renderer_frame.cpp); the world pass still reads this factor, so
-  // this shader keeps one meaning for lightmapFeatures.x.
+#ifndef WORLD_NO_DISCARD
+  // Early alpha-test discard before lightmap/bump/env/lighting evaluations.
+  if (envFeatures.x <= 1.65 && (featureMask & 16u) != 0u && sampledTexel.a < alphaTestReference) discard;
+#endif
   if (lightmapFeatures.z > 1.5 && lightmapFeatures.w > 0.5 && lightUv.x >= 0.0
       && envFeatures.x <= 1.65) {
-    if ((featureMask & 16u) != 0u && sampledTexel.a < alphaTestReference) discard;
     const float3 radiance = lightmapTexture.Sample(sampler0, lightUv).rgb;
     const float3 linearColour = pow(max(sampled, 0.0), 2.2) * max(colour.rgb, 0.0) * radiance;
     float3 exposed = pow(1.0 - exp(-linearColour * 2.2), 1.0 / 2.2);
@@ -826,35 +825,19 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     // concatenated by the compiler and must stay separate.
     R"HLSL(
   const bool hasLayer1 = (featureMask & 1u) != 0u;
-  float3 nMaterial = tangentNormal((g7TileWrap ? bumpAtlas.SampleGrad(sampler0, g7Uv, g7Ddx, g7Ddy) : bumpAtlas.Sample(sampler0, uv)).xyz, Ng, tangent);
-  float3 bump = bumpTexture.Sample(sampler0, uv).xyz * 2.0 - 1.0;
-  float3 nLegacy = lightmapFeatures.y > 0.5
-    ? safeNormalize(Ng + float3(bump.xy * 0.35, bump.z * 0.1)) : Ng;
-  float3 n = hasLayer1 ? nMaterial : nLegacy;
-  // `$bumpmap2`: layer 2's normal, lerped into the base normal by the same
-  // `blendfactor` that selects the albedo layer (SDK: BUMPMAP2 block,
-  // `vNormal.xyz = lerp(vNormal.xyz, vNormal2.xyz, blendfactor)`). `blendWeight`
-  // is 0 for a vertex with no second layer, which leaves the base alone -- the
-  // reading a face with no painted weight should give.
-  //
-  // T27: the product path requires layer 1 (`hasLayer1`): Source compiles
-  // BUMPMAP2 under BUMPMAP, so a material whose layer 1 is `$ssbump` (refused
-  // above) has no normal to lerp toward and its bit is never set. `feature.w`
-  // is the diagnostic eligibility -- set only by --world-bump2-texture, and only
-  // for a material that declares layer 2 -- so the diagnostic never masquerades
-  // as a mask bit the shader would read as "this material asked for layer 2
-  // with a layer-1 base". `envFeatures.z` is the same switch on the pass side:
-  // it lets the diagnostic lerp onto the base normal the frame already computed,
-  // and the trace names that base. Both layers are decoded in the SAME geometric
-  // frame: layer 2's texel is a normal on this surface, not on the surface layer
-  // 1 already tilted.
-  // Bit 1 is the product path (layer 1 present); `feature.w` is the diagnostic
-  // eligibility, set only by --world-bump2-texture and only for a material that
-  // declares layer 2. The diagnostic flag does not masquerade as a mask bit.
+  float3 n = Ng;
+  if (hasLayer1) {
+    n = tangentNormal(bumpAtlas.SampleGrad(sampler0, g7Uv, bumpDdx, bumpDdy).xyz, Ng, tangent);
+  } else if (lightmapFeatures.y > 0.5) {
+    float3 bump = bumpTexture.SampleGrad(sampler0, uv, rawDdx, rawDdy).xyz * 2.0 - 1.0;
+    n = safeNormalize(Ng + float3(bump.xy * 0.35, bump.z * 0.1));
+  }
   const bool useLayer2 = ((featureMask & 2u) != 0u || feature.w > 0.5)
     && (hasLayer1 || envFeatures.z > 0.5);
-  float3 n2 = tangentNormal((g7TileWrap ? bumpAtlas2.SampleGrad(sampler0, g7Uv, g7Ddx, g7Ddy) : bumpAtlas2.Sample(sampler0, uv)).xyz, Ng, tangent);
-  n = useLayer2 ? safeNormalize(lerp(n, n2, blendWeight)) : n;
+  if (useLayer2) {
+    float3 n2 = tangentNormal(bumpAtlas2.SampleGrad(sampler0, g7Uv, bumpDdx, bumpDdy).xyz, Ng, tangent);
+    n = safeNormalize(lerp(n, n2, blendWeight));
+  }
   // envFeatures.x is the mode the renderer is actually in, not a claim about it:
   // 0 = no env map, 1 = the 2D approximation, 2 = a real six-face cube. The two
   // branches sample different resources and the mode is what decides which, so a
@@ -961,29 +944,23 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     // world PS body is the next adjacent literal. The split is load-bearing.
     R"HLSL(
     if (daLighting && lightingParams.y < 0.5 && envFeatures.x < 0.5) {
-      const float3 normalWorld = safeNormalize(n);
-      float3 ambient = modelLightingRgb(normalWorld, leafCube, float4(0, 0, 1, 0));
+      float3 ambient = modelLightingRgbUnit(n, leafCube, float4(0, 0, 1, 0));
       if (feature.z > 0.0) {
-        ambient += evaluateModelWorldLights(worldPosition, normalWorld, (uint)feature.y, (uint)feature.z);
+        ambient += evaluateModelWorldLights(worldPosition, n, (uint)feature.y, (uint)feature.z);
       }
       const bool seesSun = ambientSlot != 0xffffffffu && (ambientSlot & 0x10000u) != 0u;
       const float3 sunColour = float3(ambientCube[0].w, ambientCube[1].w, ambientCube[2].w);
-      const float facingSun = seesSun ? saturate(dot(normalWorld, sunDirectionAndIntensity.xyz)) : 0.0;
+      const float facingSun = seesSun ? saturate(dot(n, sunDirectionAndIntensity.xyz)) : 0.0;
       const float3 linearColour = pow(max(sampled, 0.0), 2.2) * max(colour.rgb, 0.0)
         * (ambient + sunColour * facingSun);
       const float3 exposed = pow(1.0 - exp(-linearColour * 2.2), 1.0 / 2.2);
-      if ((featureMask & 16u) != 0u && sampledTexel.a < alphaTestReference) discard;
       const float alpha = (featureMask & 8u) != 0u ? sampledTexel.a : 1.0;
-      return float4(applyWorldEntityEffect(exposed, effectKind, worldPosition, normalWorld), cloakOpacity * alpha);
+      return float4(applyWorldEntityEffectUnit(exposed, effectKind, worldPosition, n), cloakOpacity * alpha);
     }
-    lightingRgb = modelLightingRgb(n, leafCube, sunDirectionAndIntensity);
+    lightingRgb = modelLightingRgbUnit(n, leafCube, sunDirectionAndIntensity);
     lighting = max(lightingRgb.r, max(lightingRgb.g, lightingRgb.b));
-    // --lighting-trace: write the interpolated normal out as colour. The probe
-    // is what proves the vector above is world space: one model drawn at two
-    // yaws cannot show the same picture this way, and a model-space normal
-    // would.
     if (lightingParams.y > 0.5) {
-      return float4(safeNormalize(n) * 0.5 + 0.5, 1.0);
+      return float4(n * 0.5 + 0.5, 1.0);
     }
   } else if (bspWorldLightParams.y > 0.5) {
     // task-37/LT-2: the BSP arm. The record set carries the map's sun/ambient
@@ -1033,17 +1010,18 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     const uint litCount = (uint)lightCountAndParams.x;
     for (uint litIndex = 0u; litIndex < litCount; ++litIndex) {
       float3 toLight = lightPositionRadius[litIndex].xyz - worldPosition;
-      float litDistance = length(toLight);
-      float falloff = saturate(1.0 - litDistance / max(lightPositionRadius[litIndex].w, 1.0e-4));
+      float distSq = dot(toLight, toLight);
+      float invDist = rsqrt(max(distSq, 1.0e-12));
+      float litDistance = distSq * invDist;
+      float falloff = saturate(1.0 - litDistance * lightPositionRadius[litIndex].w);
       falloff *= falloff;
       if (falloff <= 0.0) continue;
-      float3 towards = safeNormalize(toLight);
+      float3 towards = toLight * invDist;
       float litDiffuse = saturate(dot(n, towards));
       float cone = 1.0;
       if (lightConeParams[litIndex].y > 0.5) {
-        // The axis points away from the lamp, so the lamp-to-pixel vector
-        // (-towards) is the one the cosine is measured with.
-        float cosAngle = dot(-towards, safeNormalize(lightDirectionAndCone[litIndex].xyz));
+        // CPU pre-normalizes spotlight direction; axis points away from lamp.
+        float cosAngle = dot(-towards, lightDirectionAndCone[litIndex].xyz);
         float edge = smoothstep(lightColorIntensity[litIndex].w,
           lightDirectionAndCone[litIndex].w, cosAngle);
         cone = pow(saturate(edge), max(lightConeParams[litIndex].x, 1.0));
@@ -1077,11 +1055,10 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
   // blended surface writes the texel's own alpha and is drawn by the separate
   // blended sub-batch with SrcAlpha/InvSrcAlpha and depth writes off. Every
   // vertex without bit 8 keeps 1.0, so the opaque frame is unchanged.
-  if ((featureMask & 16u) != 0u && sampledTexel.a < alphaTestReference) discard;
   float rawOutputAlpha = (featureMask & 8u) != 0u ? sampledTexel.a : 1.0f;
   if ((featureMask & 2048u) != 0u) {
     float3 glassView = safeNormalize(cameraPositionAndSpecular.xyz - worldPosition);
-    float glassFresnel = pow(saturate(1.0 - abs(dot(safeNormalize(Ng), glassView))), 2.2);
+    float glassFresnel = pow(saturate(1.0 - abs(dot(Ng, glassView))), 2.2);
     albedo = lerp(albedo, float3(0.76, 0.85, 0.92), 0.42 + 0.45 * glassFresnel);
     rawOutputAlpha = saturate(max(rawOutputAlpha, 0.24 + 0.30 * glassFresnel));
   }
@@ -1115,9 +1092,9 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
     float fogDistance = length(fogDelta);
     float fogAmount = saturate((fogDistance - fogParams.x) / max(fogParams.y - fogParams.x, 1.0e-3));
     fogAmount = min(fogAmount, fogParams.z);
-    return float4(applyWorldEntityEffect(lerp(albedo * lightingRgb, fogColor.rgb, fogAmount), effectKind, worldPosition, n), outputAlpha);
+    return float4(applyWorldEntityEffectUnit(lerp(albedo * lightingRgb, fogColor.rgb, fogAmount), effectKind, worldPosition, n), outputAlpha);
   }
-  return float4(applyWorldEntityEffect(albedo * lightingRgb, effectKind, worldPosition, n), outputAlpha);
+  return float4(applyWorldEntityEffectUnit(albedo * lightingRgb, effectKind, worldPosition, n), outputAlpha);
 }
 )HLSL";
 
@@ -1219,13 +1196,15 @@ float3 evalModelDirectWeight(float ndotl) {
   float hlSq = hl * hl;
   return float3(hlSq, hlSq, hlSq);
 }
-float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
-  float3 n = safeNormalize(normalWorld);
+float3 modelLightingRgbUnit(float3 n, float4 cube[6], float4 sun) {
   float3 ambient = (n.x >= 0.0 ? cube[0].rgb : cube[1].rgb) * (n.x * n.x)
     + (n.y >= 0.0 ? cube[2].rgb : cube[3].rgb) * (n.y * n.y)
     + (n.z >= 0.0 ? cube[4].rgb : cube[5].rgb) * (n.z * n.z);
   float3 sunDirection = safeNormalize(sun.xyz);
   return ambient + sun.w * evalModelDirectWeight(dot(n, sunDirection));
+}
+float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
+  return modelLightingRgbUnit(safeNormalize(normalWorld), cube, sun);
 }
 float4 main(Input input) : SV_TARGET {
   float3 normal = normalize(input.normal);
@@ -1301,17 +1280,21 @@ struct Input {
 // collapsed every player into a blob at the model origin. Four float4s have one
 // packing and indexing them by hand cannot disagree with `toColumnMajor`.
 StructuredBuffer<float4> boneColumns : register(t4);
-float4 skinByBone(float3 vertexPosition, float weightW, uint boneSlot) {
+void skinPosNormal(float3 vertexPosition, float3 vertexNormal, uint boneSlot,
+    out float3 outPos, out float3 outNorm) {
   uint first = boneSlot * 4;
   float4 c0 = boneColumns[first + 0];
   float4 c1 = boneColumns[first + 1];
   float4 c2 = boneColumns[first + 2];
   float4 c3 = boneColumns[first + 3];
-  return float4(
-    vertexPosition.x * c0.x + vertexPosition.y * c1.x + vertexPosition.z * c2.x + weightW * c3.x,
-    vertexPosition.x * c0.y + vertexPosition.y * c1.y + vertexPosition.z * c2.y + weightW * c3.y,
-    vertexPosition.x * c0.z + vertexPosition.y * c1.z + vertexPosition.z * c2.z + weightW * c3.z,
-    weightW);
+  outPos = float3(
+    vertexPosition.x * c0.x + vertexPosition.y * c1.x + vertexPosition.z * c2.x + c3.x,
+    vertexPosition.x * c0.y + vertexPosition.y * c1.y + vertexPosition.z * c2.y + c3.y,
+    vertexPosition.x * c0.z + vertexPosition.y * c1.z + vertexPosition.z * c2.z + c3.z);
+  outNorm = float3(
+    vertexNormal.x * c0.x + vertexNormal.y * c1.x + vertexNormal.z * c2.x,
+    vertexNormal.x * c0.y + vertexNormal.y * c1.y + vertexNormal.z * c2.y,
+    vertexNormal.x * c0.z + vertexNormal.y * c1.z + vertexNormal.z * c2.z);
 }
 struct Output {
   float4 position : SV_POSITION;
@@ -1319,6 +1302,7 @@ struct Output {
 };
 Output main(Input input) {
   Output output;
+  const bool doExpand = (mode.x != 0.0);
   float4 local = float4(input.position, 1.0);
   float3 normalLocal = input.normal;
   if (input.boneInfo.y != 0) {
@@ -1330,17 +1314,23 @@ Output main(Input input) {
       for (uint i = 0; i < 3; ++i) {
         if (normalizedWeights[i] > 0.0 && input.boneIndices[i] < input.boneInfo.z) {
           uint bone = input.boneInfo.x + input.boneIndices[i];
-          // T62 root cause: every weight has to scale the WHOLE bone transform,
-          // not just the translation term. This used to pass the weight in as
-          // skinByBone's weightW, which multiplies only c3 (the translation) and
-          // leaves the rotation unscaled -- so a two-bone vertex got R0*p + R1*p
-          // + w0*t0 + w1*t1, roughly twice its correct position, and a three-bone
-          // vertex up to three times. Single-bone vertices were unaffected, which
-          // is why the body looked planted while the shoulders, hips and knees
-          // (the multi-bone ones) shot out into the spike fan. The viewmodel copy
-          // of this loop already had the weighted form; these two did not.
-          skinnedPos += skinByBone(input.position, 1.0, bone).xyz * normalizedWeights[i];
-          skinnedNormal += skinByBone(input.normal, 0.0, bone).xyz * normalizedWeights[i];
+          if (doExpand) {
+            float3 bp, bn;
+            skinPosNormal(input.position, input.normal, bone, bp, bn);
+            skinnedPos += bp * normalizedWeights[i];
+            skinnedNormal += bn * normalizedWeights[i];
+          } else {
+            uint first = bone * 4;
+            float4 c0 = boneColumns[first + 0];
+            float4 c1 = boneColumns[first + 1];
+            float4 c2 = boneColumns[first + 2];
+            float4 c3 = boneColumns[first + 3];
+            float3 bp = float3(
+              input.position.x * c0.x + input.position.y * c1.x + input.position.z * c2.x + c3.x,
+              input.position.x * c0.y + input.position.y * c1.y + input.position.z * c2.y + c3.y,
+              input.position.x * c0.z + input.position.y * c1.z + input.position.z * c2.z + c3.z);
+            skinnedPos += bp * normalizedWeights[i];
+          }
         }
       }
       local = float4(skinnedPos, 1.0);
@@ -1348,27 +1338,17 @@ Output main(Input input) {
     }
   }
   float3 mapped = float3(dot(input.row0, local), dot(input.row1, local), dot(input.row2, local));
-  float3 rotated = float3(dot(input.nrow0.xyz, normalLocal), dot(input.nrow1.xyz, normalLocal), dot(input.nrow2.xyz, normalLocal));
-  float lengthSquared = dot(rotated, rotated);
-  float3 unitNormal = (lengthSquared > 1e-8 && lengthSquared < 1e8) ? rotated * rsqrt(lengthSquared) : float3(0.0, 0.0, 0.0);
-  // The expansion that turns the mesh into an outline, in CLIP SPACE so that the
-  // unit is a pixel: at this camera a player is ~4 px tall, so a world- or
-  // model-space constant is either a 2x blob or invisible (both measured; see
-  // kOverlaySilhouetteExpandPixels).
-  //   cameraPositionAndExpand.w = thickness in pixels
-  //   mode.yz                   = 2 / viewportWidth, 2 / viewportHeight (NDC per pixel)
-  //   mode.x                    = 0 for the line/marker path (a trail must not grow)
   float4 clip = mul(float4(mapped, 1.0), mvp);
-  // The screen-space direction the vertex should move: the world normal taken
-  // through the projection's linear part. Normalised in 2D, so the shell is as
-  // thick everywhere instead of stretching with the surface angle.
-  float3 clipNormal = float3(dot(rotated, mvp[0].xyz), dot(rotated, mvp[1].xyz),
-    dot(rotated, mvp[2].xyz));
-  float2 normalPixels = clipNormal.xy;
-  float normalLength = length(normalPixels);
-  normalPixels = (normalLength > 1e-6) ? normalPixels / normalLength : float2(0.0, 0.0);
-  clip.xy += normalPixels * float2(mode.y, mode.z) * clip.w
-    * cameraPositionAndExpand.w * mode.x;
+  if (doExpand) {
+    float3 rotated = float3(dot(input.nrow0.xyz, normalLocal), dot(input.nrow1.xyz, normalLocal), dot(input.nrow2.xyz, normalLocal));
+    float3 clipNormal = float3(dot(rotated, mvp[0].xyz), dot(rotated, mvp[1].xyz),
+      dot(rotated, mvp[2].xyz));
+    float2 normalPixels = clipNormal.xy;
+    float normalLength = length(normalPixels);
+    normalPixels = (normalLength > 1e-6) ? normalPixels / normalLength : float2(0.0, 0.0);
+    clip.xy += normalPixels * float2(mode.y, mode.z) * clip.w
+      * cameraPositionAndExpand.w * mode.x;
+  }
   output.position = clip;
   output.colour = input.colour;
   return output;
@@ -1473,13 +1453,14 @@ cbuffer OverlayConstants : register(b0) {
   float4 mode;
 };
 struct Input { float3 position : POSITION; float4 colour : COLOR0; float2 uv : TEXCOORD0; float3 normal : NORMAL0; };
-struct Output { float4 position : SV_POSITION; float4 colour : COLOR0; float2 uv : TEXCOORD0; float3 spriteInfo : TEXCOORD1; };
+struct Output { float4 position : SV_POSITION; float4 colour : COLOR0; float2 uv : TEXCOORD0; float3 spriteInfo : TEXCOORD1; float3 worldPos : TEXCOORD2; };
 Output main(Input input) {
   Output output;
   output.position = mul(float4(input.position, 1.0), mvp);
   output.colour = input.colour;
   output.uv = input.uv;
   output.spriteInfo = input.normal;
+  output.worldPos = input.position;
   return output;
 }
 )HLSL";
@@ -1493,9 +1474,32 @@ cbuffer OverlayConstants : register(b0) {
 Texture2D flameSpriteTex : register(t0);
 Texture2D<float> sceneDepthTex : register(t1);
 SamplerState fxSampler : register(s0);
-float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : TEXCOORD0, float3 spriteInfo : TEXCOORD1) : SV_TARGET {
+float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : TEXCOORD0, float3 spriteInfo : TEXCOORD1, float3 worldPos : TEXCOORD2) : SV_TARGET {
   float4 result = colour;
-  if (spriteInfo.x > 0.5) {
+  if (uv.x < -0.5) {
+    // 3D team-colored sphere mode (uv.x = -1 explosion ball, -2 sticky blast-radius shell).
+    // Discard back faces via world-space dot(N, V) so rendering is winding-flip invariant
+    // and never double-blends or blocks a camera placed inside a sticky trap.
+    float3 n = normalize(spriteInfo);
+    float3 v = normalize(cameraPositionAndExpand.xyz - worldPos);
+    float ndv = dot(n, v);
+    if (ndv <= 0.0) discard;
+    if (uv.x < -2.5) {
+      // Inner 50% radius (73 HU) high-damage zone (75%-100% splash damage).
+      float rim = pow(saturate(1.0 - ndv), 2.5);
+      result.a = saturate(colour.a + uv.y * rim);
+      result.rgb = lerp(result.rgb, saturate(result.rgb * 1.28 + 0.14), rim * 0.60);
+    } else if (uv.x < -1.5) {
+      // Outer 146 HU splash boundary: very faint body with crisp thin contour rim.
+      float rim = pow(saturate(1.0 - ndv), 4.0);
+      result.a = saturate(colour.a + uv.y * rim);
+      result.rgb = lerp(result.rgb, saturate(result.rgb * 1.38 + 0.18), rim * 0.78);
+    } else {
+      float body = 0.42 + 0.58 * pow(saturate(ndv), 0.72);
+      result.a *= body;
+      result.rgb *= 0.85 + 0.35 * pow(saturate(ndv), 1.5);
+    }
+  } else if (spriteInfo.x > 0.5) {
     float4 tex = flameSpriteTex.Sample(fxSampler, uv);
     float2 d = uv * 2.0 - 1.0;
     float radial = saturate(1.0 - dot(d, d));
@@ -1504,7 +1508,8 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
   } else if (spriteInfo.y > 0.5) {
     float2 d = uv * 2.0 - 1.0;
     float r = length(d);
-    float ring = exp(-pow((r - 0.78) * 6.5, 2.0));
+    float ringT = (r - 0.78) * 6.5;
+    float ring = exp(-(ringT * ringT));
     result.a *= ring;
   } else {
     float2 d = uv * 2.0 - 1.0;
@@ -1514,7 +1519,7 @@ float4 main(float4 position : SV_POSITION, float4 colour : COLOR0, float2 uv : T
   }
   if (mode.z > 0.5) {
     float sceneZ = sceneDepthTex.Load(int3(int2(position.xy), 0)).r;
-    float softFade = saturate((sceneZ - position.z) * 240.0);
+    float softFade = saturate((sceneZ - position.z) * (uv.x < -1.5 ? 120.0 : 240.0));
     result.a *= softFade;
   }
   return result;
@@ -1556,17 +1561,21 @@ struct Input {
 // collapsed every player into a blob at the model origin. Four float4s have one
 // packing and indexing them by hand cannot disagree with `toColumnMajor`.
 StructuredBuffer<float4> boneColumns : register(t4);
-float4 skinByBone(float3 vertexPosition, float weightW, uint boneSlot) {
+void skinPosNormal(float3 vertexPosition, float3 vertexNormal, uint boneSlot,
+    out float3 outPos, out float3 outNorm) {
   uint first = boneSlot * 4;
   float4 c0 = boneColumns[first + 0];
   float4 c1 = boneColumns[first + 1];
   float4 c2 = boneColumns[first + 2];
   float4 c3 = boneColumns[first + 3];
-  return float4(
-    vertexPosition.x * c0.x + vertexPosition.y * c1.x + vertexPosition.z * c2.x + weightW * c3.x,
-    vertexPosition.x * c0.y + vertexPosition.y * c1.y + vertexPosition.z * c2.y + weightW * c3.y,
-    vertexPosition.x * c0.z + vertexPosition.y * c1.z + vertexPosition.z * c2.z + weightW * c3.z,
-    weightW);
+  outPos = float3(
+    vertexPosition.x * c0.x + vertexPosition.y * c1.x + vertexPosition.z * c2.x + c3.x,
+    vertexPosition.x * c0.y + vertexPosition.y * c1.y + vertexPosition.z * c2.y + c3.y,
+    vertexPosition.x * c0.z + vertexPosition.y * c1.z + vertexPosition.z * c2.z + c3.z);
+  outNorm = float3(
+    vertexNormal.x * c0.x + vertexNormal.y * c1.x + vertexNormal.z * c2.x,
+    vertexNormal.x * c0.y + vertexNormal.y * c1.y + vertexNormal.z * c2.y,
+    vertexNormal.x * c0.z + vertexNormal.y * c1.z + vertexNormal.z * c2.z);
 }
 struct Output {
   float4 position : SV_POSITION;
@@ -1637,17 +1646,10 @@ Output main(Input input) {
       for (uint i = 0; i < 3; ++i) {
         if (normalizedWeights[i] > 0.0 && input.boneIndices[i] < input.boneInfo.z) {
           uint bone = input.boneInfo.x + input.boneIndices[i];
-          // T62 root cause: every weight has to scale the WHOLE bone transform,
-          // not just the translation term. This used to pass the weight in as
-          // skinByBone's weightW, which multiplies only c3 (the translation) and
-          // leaves the rotation unscaled -- so a two-bone vertex got R0*p + R1*p
-          // + w0*t0 + w1*t1, roughly twice its correct position, and a three-bone
-          // vertex up to three times. Single-bone vertices were unaffected, which
-          // is why the body looked planted while the shoulders, hips and knees
-          // (the multi-bone ones) shot out into the spike fan. The viewmodel copy
-          // of this loop already had the weighted form; these two did not.
-          skinnedPos += skinByBone(input.position, 1.0, bone).xyz * normalizedWeights[i];
-          skinnedNormal += skinByBone(input.normal, 0.0, bone).xyz * normalizedWeights[i];
+          float3 bp, bn;
+          skinPosNormal(input.position, input.normal, bone, bp, bn);
+          skinnedPos += bp * normalizedWeights[i];
+          skinnedNormal += bn * normalizedWeights[i];
         }
       }
       local = float4(skinnedPos, 1.0);
@@ -1751,17 +1753,21 @@ struct Output {
 // types and the class-inheritance keyword); using one as a parameter name makes
 // the whole parameter list fail to parse, which surfaces as
 // "undeclared identifier" on the *next* line rather than at the mistake.
-float4 skinByBone(float3 vertexPosition, float weightW, uint boneSlot) {
+void skinPosNormal(float3 vertexPosition, float3 vertexNormal, uint boneSlot,
+    out float3 outPos, out float3 outNorm) {
   uint first = boneSlot * 4;
   float4 c0 = viewModelBones[first + 0];
   float4 c1 = viewModelBones[first + 1];
   float4 c2 = viewModelBones[first + 2];
   float4 c3 = viewModelBones[first + 3];
-  return float4(
-    vertexPosition.x * c0.x + vertexPosition.y * c1.x + vertexPosition.z * c2.x + weightW * c3.x,
-    vertexPosition.x * c0.y + vertexPosition.y * c1.y + vertexPosition.z * c2.y + weightW * c3.y,
-    vertexPosition.x * c0.z + vertexPosition.y * c1.z + vertexPosition.z * c2.z + weightW * c3.z,
-    weightW);
+  outPos = float3(
+    vertexPosition.x * c0.x + vertexPosition.y * c1.x + vertexPosition.z * c2.x + c3.x,
+    vertexPosition.x * c0.y + vertexPosition.y * c1.y + vertexPosition.z * c2.y + c3.y,
+    vertexPosition.x * c0.z + vertexPosition.y * c1.z + vertexPosition.z * c2.z + c3.z);
+  outNorm = float3(
+    vertexNormal.x * c0.x + vertexNormal.y * c1.x + vertexNormal.z * c2.x,
+    vertexNormal.x * c0.y + vertexNormal.y * c1.y + vertexNormal.z * c2.y,
+    vertexNormal.x * c0.z + vertexNormal.y * c1.z + vertexNormal.z * c2.z);
 }
 Output main(Input input) {
   Output output;
@@ -1779,8 +1785,10 @@ Output main(Input input) {
       for (uint i = 0; i < 3; ++i) {
         if (normalizedWeights[i] > 0.0 && input.boneIndices[i] < (uint)skinInfo.x) {
           const uint boneSlot = input.boneIndices[i] + (uint)skinInfo.y;
-          skinnedPos += skinByBone(input.position, 1.0, boneSlot).xyz * normalizedWeights[i];
-          skinnedNormal += skinByBone(input.normal, 0.0, boneSlot).xyz * normalizedWeights[i];
+          float3 bp, bn;
+          skinPosNormal(input.position, input.normal, boneSlot, bp, bn);
+          skinnedPos += bp * normalizedWeights[i];
+          skinnedNormal += bn * normalizedWeights[i];
         }
       }
       local = float4(skinnedPos, 1.0);
@@ -1871,13 +1879,15 @@ float3 evalModelDirectWeight(float ndotl) {
   float hlSq = hl * hl;
   return float3(hlSq, hlSq, hlSq);
 }
-float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
-  float3 n = safeNormalize(normalWorld);
+float3 modelLightingRgbUnit(float3 n, float4 cube[6], float4 sun) {
   float3 ambient = (n.x >= 0.0 ? cube[0].rgb : cube[1].rgb) * (n.x * n.x)
     + (n.y >= 0.0 ? cube[2].rgb : cube[3].rgb) * (n.y * n.y)
     + (n.z >= 0.0 ? cube[4].rgb : cube[5].rgb) * (n.z * n.z);
   float3 sunDirection = safeNormalize(sun.xyz);
   return ambient + sun.w * evalModelDirectWeight(dot(n, sunDirection));
+}
+float3 modelLightingRgb(float3 normalWorld, float4 cube[6], float4 sun) {
+  return modelLightingRgbUnit(safeNormalize(normalWorld), cube, sun);
 }
 // P4 (2026-11-22): the Ubercharge / crit glow in first person. A team-coloured
 // metal look: the colour scaled by the shaded brightness plus a rim term, mixed in
@@ -1906,8 +1916,6 @@ float4 main(Input input) : SV_TARGET {
   // before this round.
   float3 normal = normalize(input.normal);
   float3 lightDirection = normalize(float3(-0.30, 0.42, 0.86));
-  float diffuse = saturate(dot(normal, lightDirection));
-  float lighting = 0.55 + 0.45 * diffuse;
   if (lightingParams.x > 1.5) {
     const float4 texel = material.x > 0.5 ? albedo.Sample(albedoSampler, input.uv) : float4(1, 1, 1, 1);
     if (material.y > 0.5 && texel.a < 0.5) discard;
@@ -1924,45 +1932,30 @@ float4 main(Input input) : SV_TARGET {
     // `$alphatest`: the material's own key, not a threshold invented here.
     if (material.y > 0.5 && texel.a < 0.5) discard;
     float3 albedoRgb = texel.rgb;
-
-    // ---- Bump ----------------------------------------------------------
-    // The normal map is sampled in tangent space and rotated into view space by
-    // the interpolated view normal. There is no tangent basis in the mesh, so
-    // the rotation is approximate -- and the approximation is stated rather
-    // than dressed up: the branch changes the lighting, which is what makes it
-    // falsifiable, but it is not a full TBN transform and the reading says so.
-    float3 shadedNormal = safeNormalize(input.viewNormal);
-    // Hoisted out of the block so the lighting arm below can tilt the MODEL
-    // normal by the same perturbation; zero when the material has no map, and
-    // a zero tangent normal leaves the normal exactly as it was.
+    float3 baseViewNormal = safeNormalize(input.viewNormal);
+    float3 shadedNormal = baseViewNormal;
     float3 tangentNormal = float3(0.0, 0.0, 0.0);
     if (bumpFeatures.x > 0.5) {
       tangentNormal = bumpTexture.Sample(albedoSampler, input.uv).xyz * 2.0 - 1.0;
-      // The perturbed normal: the interpolated normal tilted by the map. The
-      // magnitude is bounded so a garbage normal map cannot flip the surface.
       shadedNormal = safeNormalize(shadedNormal + tangentNormal * 0.5);
-      if (dot(shadedNormal, shadedNormal) < 1e-6) shadedNormal = safeNormalize(input.viewNormal);
+      if (dot(shadedNormal, shadedNormal) < 1e-6) shadedNormal = baseViewNormal;
     }
-    float3 viewLight = safeNormalize(mul(float4(lightDirection, 0.0), viewMatrix).xyz);
-    float bumpDiffuse = saturate(dot(shadedNormal, viewLight));
-    float bumpLighting = 0.55 + 0.45 * bumpDiffuse;
-    // The diffuse colour, scalar by default so the switch-off path is the same
-    // multiplication it was. With the switch on the map's ambient cube and sun
-    // replace the hardcoded direction, and the bump perturbation is applied to
-    // that normal in the space the cube lives in -- the map is sampled without
-    // a tangent basis either way, so it is the same approximation it was, and
-    // it still changes the picture with the switch on.
-    float3 diffuseRgb = float3(bumpLighting, bumpLighting, bumpLighting);
+    const bool needViewLight = (lightingParams.x <= 0.5) || (phongFeatures.x > 0.5);
+    float3 viewLight = needViewLight
+      ? safeNormalize(mul(float4(lightDirection, 0.0), viewMatrix).xyz)
+      : float3(0.0, 0.0, 1.0);
+    float3 diffuseRgb = float3(1.0, 1.0, 1.0);
     if (lightingParams.x > 0.5) {
       float3 bumpedNormal = safeNormalize(normal + tangentNormal * 0.5);
       diffuseRgb = modelLightingRgb(bumpedNormal, ambientCube, sunDirectionAndIntensity);
-    } else if (lightingParams.z > 0.5) {
-      // LT-3, warp without the cube: same LUT reshape of the scalar falloff the
-      // line above computed. Kept as a separate elif so a run with both switches
-      // on still goes through modelLightingRgb, where the LUT is applied to the
-      // Half-Lambert the cube produces.
-      const float3 warped = 2.0 * lightWarpLut.Sample(lightWarpClampSampler, float2(saturate(bumpLighting), 0.5)).rgb;
-      diffuseRgb = warped;
+    } else {
+      float bumpDiffuse = saturate(dot(shadedNormal, viewLight));
+      float bumpLighting = 0.55 + 0.45 * bumpDiffuse;
+      diffuseRgb = float3(bumpLighting, bumpLighting, bumpLighting);
+      if (lightingParams.z > 0.5) {
+        const float3 warped = 2.0 * lightWarpLut.Sample(lightWarpClampSampler, float2(saturate(bumpLighting), 0.5)).rgb;
+        diffuseRgb = warped;
+      }
     }
 
     // ---- Phong ---------------------------------------------------------
@@ -2015,6 +2008,8 @@ float4 main(Input input) : SV_TARGET {
     return float4(applyEffectOverlay(input.colour.rgb * modelLightingRgb(normal, ambientCube, sunDirectionAndIntensity),
       input.viewNormal, input.viewPosition), input.colour.a);
   }
+  float diffuse = saturate(dot(normal, lightDirection));
+  float lighting = 0.55 + 0.45 * diffuse;
   // LT-3: the untextured-material path needs the same z-only arm the textured
   // one has above, or a slot that lost its texture would silently keep the
   // unwarped falloff while the rest of the weapon warped.
@@ -2195,20 +2190,28 @@ extern const char blurPixelSource[] = R"HLSL(
 Texture2D blurSource : register(t0);
 SamplerState blurSampler : register(s0);
 cbuffer BlurConstants : register(b0) {
-  float4 blurStep;   // xy = per-tap uv offset, zw unused
+  float4 blurStep;   // xy = per-tap uv offset, z = 1.0 enables bilinear 5-tap fast path
 };
 float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target {
   static const float weights[5] = {
     0.2270270270, 0.1945945946, 0.1216216216, 0.0540540541, 0.0162162162,
   };
   float3 colour = blurSource.Sample(blurSampler, uv).rgb * weights[0];
-  [unroll] for (int tap = 1; tap < 5; ++tap) {
-    const float2 offset = blurStep.xy * (float)tap;
-    colour += blurSource.Sample(blurSampler, uv + offset).rgb * weights[tap];
-    colour += blurSource.Sample(blurSampler, uv - offset).rgb * weights[tap];
+  if (blurStep.z > 0.5) {
+    // Hardware linear filter merges taps (1,2) and (3,4) into 2 samples per side.
+    const float2 off1 = blurStep.xy * 1.3846153846;
+    const float2 off2 = blurStep.xy * 3.2307692308;
+    colour += (blurSource.Sample(blurSampler, uv + off1).rgb
+      + blurSource.Sample(blurSampler, uv - off1).rgb) * 0.3162162162;
+    colour += (blurSource.Sample(blurSampler, uv + off2).rgb
+      + blurSource.Sample(blurSampler, uv - off2).rgb) * 0.0702702703;
+  } else {
+    [unroll] for (int tap = 1; tap < 5; ++tap) {
+      const float2 offset = blurStep.xy * (float)tap;
+      colour += blurSource.Sample(blurSampler, uv + offset).rgb * weights[tap];
+      colour += blurSource.Sample(blurSampler, uv - offset).rgb * weights[tap];
+    }
   }
-  // Alpha is written as 1: the result is copied back over the scene, and nothing
-  // downstream reads the back buffer's alpha.
   return float4(colour, 1.0);
 })HLSL";
 

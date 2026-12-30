@@ -627,7 +627,7 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     const std::uint64_t atlasBudget = std::max<std::uint64_t>(64ull * 1024ull * 1024ull,
       layout.albedoBytes);
     Texture2D albedo;
-    if (!albedo.createMipped(device_.Get(), context_.Get(), batchAtlasPixels, layout.width, layout.height,
+    if (!albedo.createMippedBcCompressed(device_.Get(), context_.Get(), batchAtlasPixels, layout.width, layout.height,
                        &atlasError, atlasBudget)) {
       worldAtlasReason_ = atlasError.empty() ? "the world atlas texture was refused" : atlasError;
       // Owner 2026-11-26 19:45: keep the device's own HRESULT rather than a blanket
@@ -640,7 +640,7 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     std::vector<std::uint8_t>{}.swap(batchAtlasPixels);
     if (!batchBlendPixels.empty()) {
       Texture2D blend;
-      if (!blend.createMipped(device_.Get(), context_.Get(), batchBlendPixels, layout.width, layout.height,
+      if (!blend.createMippedBcCompressed(device_.Get(), context_.Get(), batchBlendPixels, layout.width, layout.height,
                         &atlasError, atlasBudget)) {
         worldAtlasReason_ = atlasError.empty() ? "the blend atlas texture was refused" : atlasError;
         lastError_ = deviceError(blend.failureHresult());
@@ -654,7 +654,7 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     }
     if (!batchModulatePixels.empty()) {
       Texture2D modulate;
-      if (!modulate.createMipped(device_.Get(), context_.Get(), batchModulatePixels, layout.width, layout.height,
+      if (!modulate.createMippedBcCompressed(device_.Get(), context_.Get(), batchModulatePixels, layout.width, layout.height,
                            &atlasError, atlasBudget)) {
         worldAtlasReason_ = atlasError.empty()
           ? "the blend modulate atlas texture was refused" : atlasError;
@@ -703,7 +703,7 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     // The detail layer, same rectangle rule and same budget as the normals.
     if (!batchDetailPixels.empty()) {
       Texture2D detail;
-      if (!detail.createMipped(device_.Get(), context_.Get(), batchDetailPixels, layout.featureWidth,
+      if (!detail.createMippedBcCompressed(device_.Get(), context_.Get(), batchDetailPixels, layout.featureWidth,
                          layout.featureHeight, &atlasError, featureBudget)) {
         worldAtlasReason_ = atlasError.empty()
           ? "the detail atlas texture was refused" : atlasError;
@@ -1404,21 +1404,32 @@ bool Renderer::uploadWorldGeometry(const BspMap& map, const std::vector<WorldTex
     if (!grouped.empty()) {
       D3D11_BUFFER_DESC indexDescription{};
       indexDescription.ByteWidth = static_cast<UINT>(grouped.size() * sizeof(std::uint32_t));
-      indexDescription.Usage = D3D11_USAGE_DYNAMIC;
       indexDescription.BindFlags = D3D11_BIND_INDEX_BUFFER;
-      indexDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
       Microsoft::WRL::ComPtr<ID3D11Buffer> indexBuffer;
-      if (FAILED(device_->CreateBuffer(&indexDescription, nullptr, indexBuffer.GetAddressOf()))) {
-        lastError_ = E_FAIL;
-        return false;
+      if (!worldVisClipEnabled_) {
+        indexDescription.Usage = D3D11_USAGE_IMMUTABLE;
+        indexDescription.CPUAccessFlags = 0;
+        D3D11_SUBRESOURCE_DATA initData{};
+        initData.pSysMem = grouped.data();
+        if (FAILED(device_->CreateBuffer(&indexDescription, &initData, indexBuffer.GetAddressOf()))) {
+          lastError_ = E_FAIL;
+          return false;
+        }
+      } else {
+        indexDescription.Usage = D3D11_USAGE_DYNAMIC;
+        indexDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        if (FAILED(device_->CreateBuffer(&indexDescription, nullptr, indexBuffer.GetAddressOf()))) {
+          lastError_ = E_FAIL;
+          return false;
+        }
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context_->Map(indexBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || !mapped.pData) {
+          lastError_ = E_FAIL;
+          return false;
+        }
+        std::memcpy(mapped.pData, grouped.data(), grouped.size() * sizeof(std::uint32_t));
+        context_->Unmap(indexBuffer.Get(), 0);
       }
-      D3D11_MAPPED_SUBRESOURCE mapped{};
-      if (FAILED(context_->Map(indexBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || !mapped.pData) {
-        lastError_ = E_FAIL;
-        return false;
-      }
-      std::memcpy(mapped.pData, grouped.data(), grouped.size() * sizeof(std::uint32_t));
-      context_->Unmap(indexBuffer.Get(), 0);
       worldIndexBuffer_ = std::move(indexBuffer);
       worldIndexCapacity_ = static_cast<UINT>(grouped.size());
       worldIndexCount_ = static_cast<UINT>(grouped.size());
@@ -1730,10 +1741,14 @@ bool Renderer::setWorldVisDrawList(const WorldVisClipReading& reading,
     const auto at = static_cast<std::size_t>(sub);
     return (at % kWorldSubModes) * atlasBatches + at / kWorldSubModes;
   };
-  std::vector<UINT> cursors(entryCount);
+  worldVisCursors_.assign(entryCount, 0u);
+  auto& cursors = worldVisCursors_;
+  worldVisBucketScratch_.resize(triangles.size());
   worldTriangleDrawn_.assign(worldTriangleBatch_.size(), 0);
-  for (const std::size_t triangle : triangles) {
+  for (std::size_t i = 0; i < triangles.size(); ++i) {
+    const std::size_t triangle = triangles[i];
     const auto entry = entryFor(triangle);
+    worldVisBucketScratch_[i] = static_cast<std::uint32_t>(entry);
     if (entry >= entryCount) continue;
     cursors[entry] += 3u;
     if (triangle < worldTriangleDrawn_.size()) worldTriangleDrawn_[triangle] = 1;
@@ -1752,7 +1767,14 @@ bool Renderer::setWorldVisDrawList(const WorldVisClipReading& reading,
     worldVisDrawnTriangles_ = worldVertexCount_ / 3u;
     return true;
   }
-  if (needed > worldIndexCapacity_ || !worldIndexBuffer_) {
+  bool indexBufferDynamic = false;
+  if (worldIndexBuffer_) {
+    D3D11_BUFFER_DESC existingDesc{};
+    worldIndexBuffer_->GetDesc(&existingDesc);
+    indexBufferDynamic = (existingDesc.Usage == D3D11_USAGE_DYNAMIC
+      && (existingDesc.CPUAccessFlags & D3D11_CPU_ACCESS_WRITE) != 0u);
+  }
+  if (needed > worldIndexCapacity_ || !worldIndexBuffer_ || !indexBufferDynamic) {
     D3D11_BUFFER_DESC description{};
     description.ByteWidth = needed * sizeof(std::uint32_t);
     description.Usage = D3D11_USAGE_DYNAMIC;
@@ -1777,10 +1799,10 @@ bool Renderer::setWorldVisDrawList(const WorldVisClipReading& reading,
     return false;
   }
   auto* indices = static_cast<std::uint32_t*>(mapped.pData);
-  for (const std::size_t triangle : triangles) {
-    const auto entry = entryFor(triangle);
+  for (std::size_t i = 0; i < triangles.size(); ++i) {
+    const auto entry = worldVisBucketScratch_[i];
     if (entry >= entryCount) continue;
-    const auto base = static_cast<std::uint32_t>(triangle * 3u);
+    const auto base = static_cast<std::uint32_t>(triangles[i] * 3u);
     auto& cursor = cursors[entry];
     indices[cursor++] = base;
     indices[cursor++] = base + 1u;

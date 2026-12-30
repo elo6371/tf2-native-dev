@@ -3,7 +3,9 @@
 #include "animation_binding.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -92,32 +94,39 @@ WearableBoneMerge buildWearableBoneMatrices(
   // asset defect, and taking the last would silently pick a different one
   // depending on iteration order).
   struct BoneMapCacheKey {
-    const WearableBoneBinding* wearablePtr = nullptr;
-    std::size_t wearableSize = 0;
-    const std::string* ownerPtr = nullptr;
-    std::size_t ownerSize = 0;
-    const char* wearableFirst = nullptr;
-    const char* ownerFirst = nullptr;
+    std::string wearableKey;
+    std::string ownerKey;
     bool operator==(const BoneMapCacheKey& rhs) const {
-      return wearablePtr == rhs.wearablePtr && wearableSize == rhs.wearableSize
-          && ownerPtr == rhs.ownerPtr && ownerSize == rhs.ownerSize
-          && wearableFirst == rhs.wearableFirst && ownerFirst == rhs.ownerFirst;
+      return wearableKey == rhs.wearableKey && ownerKey == rhs.ownerKey;
     }
   };
   struct BoneMapCacheHash {
     std::size_t operator()(const BoneMapCacheKey& k) const noexcept {
-      std::size_t h = reinterpret_cast<std::uintptr_t>(k.wearablePtr) * 11400714819323198485ull;
-      h ^= reinterpret_cast<std::uintptr_t>(k.ownerPtr) * 14029467366897019727ull + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
-      h ^= (k.wearableSize << 16) ^ k.ownerSize;
+      std::size_t h = std::hash<std::string_view>{}(k.wearableKey);
+      h ^= std::hash<std::string_view>{}(k.ownerKey) + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
       return h;
     }
   };
-  thread_local std::unordered_map<BoneMapCacheKey, std::vector<std::int32_t>, BoneMapCacheHash> s_boneMapCache;
-  const BoneMapCacheKey cacheKey{
-    wearableBones.data(), wearableBones.size(),
-    ownerBoneNames.data(), ownerBoneNames.size(),
-    wearableBones.front().name.c_str(), ownerBoneNames.front().c_str()
+  // Key on full bone-name content, not vector pointers: first-person weapon and
+  // attachment merges pass local vectors whose heap slots get reused across
+  // frames, aliasing same-length/same-root weapons (e.g. c_scattergun vs c_pistol).
+  auto buildBoneKey = [](std::string& out, const auto& bones, auto getName) {
+    out.clear();
+    const std::uint32_t count = static_cast<std::uint32_t>(bones.size());
+    out.append(reinterpret_cast<const char*>(&count), sizeof(count));
+    for (const auto& b : bones) {
+      const std::string& name = getName(b);
+      const std::uint32_t len = static_cast<std::uint32_t>(name.size());
+      out.append(reinterpret_cast<const char*>(&len), sizeof(len));
+      out.append(name.data(), name.size());
+    }
   };
+  thread_local std::unordered_map<BoneMapCacheKey, std::vector<std::int32_t>, BoneMapCacheHash> s_boneMapCache;
+  thread_local BoneMapCacheKey cacheKey;
+  buildBoneKey(cacheKey.wearableKey, wearableBones,
+               [](const WearableBoneBinding& b) -> const std::string& { return b.name; });
+  buildBoneKey(cacheKey.ownerKey, ownerBoneNames,
+               [](const std::string& s) -> const std::string& { return s; });
   auto mapIt = s_boneMapCache.find(cacheKey);
   if (mapIt == s_boneMapCache.end()) {
     if (s_boneMapCache.size() > 1024u) s_boneMapCache.clear();
@@ -409,6 +418,32 @@ std::size_t runWearablePoseSelftest(std::vector<std::string>& report) {
     }
     check(ok, "every-matrix-finite-and-affine");
     check(merge.bones == 3, "bone-count-reported");
+  }
+
+  // 9. Reusing the exact same vector storage, size, and root bone name for a
+  //    different weapon bone table (e.g. c_scattergun vs c_pistol) must not
+  //    alias in s_boneMapCache.
+  {
+    std::vector<WearableBoneBinding> wearable(3);
+    wearable[0] = {"weapon_bone", -1, identity12, true};
+    wearable[1] = {"weapon_bone_1", 0, identity12, true};
+    wearable[2] = {"c_weapon_stattrack", 0, identity12, true};
+    std::vector<std::string> ownerNames = {"weapon_bone", "vm_weapon_bone", "weapon_bone_1"};
+    std::array<float, 12> pistolFrame = identity12;
+    pistolFrame[3] = 11.0f;
+    std::array<float, 12> scatterLeverFrame = identity12;
+    scatterLeverFrame[3] = 23.0f;
+    std::vector<std::array<float, 12>> ownerFrames = {identity12, pistolFrame, scatterLeverFrame};
+
+    const auto scatter1 = buildWearableBoneMatrices(wearable, ownerNames, ownerFrames);
+    wearable[1].name = "vm_weapon_bone";
+    const auto pistol = buildWearableBoneMatrices(wearable, ownerNames, ownerFrames);
+    wearable[1].name = "weapon_bone_1";
+    const auto scatter2 = buildWearableBoneMatrices(wearable, ownerNames, ownerFrames);
+    check(scatter1.matrices.size() == 3 && closeTo(scatter1.matrices[1][12], 23.0f, 1e-4f)
+              && pistol.matrices.size() == 3 && closeTo(pistol.matrices[1][12], 11.0f, 1e-4f)
+              && scatter2.matrices.size() == 3 && closeTo(scatter2.matrices[1][12], 23.0f, 1e-4f),
+          "reused-vector-no-bone-cache-aliasing");
   }
 
   return failures;

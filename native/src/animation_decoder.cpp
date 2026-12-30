@@ -671,6 +671,40 @@ AnimationStatus decodeAnimationModel(const std::uint8_t* bytes, std::size_t size
         }
       }
     }
+    // Parse AE_WPN_HIDE / AE_WPN_UNHIDE events from mstudioevent_t (80 bytes in MDL v48).
+    // TF2 drives third-person weapon hiding during taunts strictly from these sequence
+    // events rather than from networked weapon EF_NODRAW flags.
+    std::int32_t numEvents = 0;
+    std::int32_t eventIndex = 0;
+    readAt(bytes, size, offset + 24, numEvents);
+    readAt(bytes, size, offset + 28, eventIndex);
+    std::size_t eventAt = 0;
+    constexpr std::size_t kEventStride = 80;
+    if (numEvents > 0 && numEvents <= 256 && eventIndex > 0
+        && addOffset(offset, static_cast<std::size_t>(eventIndex), size, eventAt)
+        && static_cast<std::size_t>(numEvents) <= (size - eventAt) / kEventStride) {
+      for (std::int32_t evIdx = 0; evIdx < numEvents; ++evIdx) {
+        const std::size_t evOff = eventAt + static_cast<std::size_t>(evIdx) * kEventStride;
+        float evCycle = 0.0f;
+        std::int32_t szEventName = 0;
+        if (!readAt(bytes, size, evOff + 0, evCycle)
+            || !readAt(bytes, size, evOff + 76, szEventName)
+            || !std::isfinite(evCycle) || szEventName <= 0) {
+          continue;
+        }
+        const std::string evName = indexedString(bytes, size, evOff, szEventName);
+        if (evName == "AE_WPN_HIDE" || evName == "AE_WPN_UNHIDE") {
+          sequence.weaponHideEvents.push_back(AnimationWeaponHideEvent{
+              std::clamp(evCycle, 0.0f, 1.0f), evName == "AE_WPN_HIDE"});
+        }
+      }
+      if (sequence.weaponHideEvents.size() > 1u) {
+        std::stable_sort(sequence.weaponHideEvents.begin(), sequence.weaponHideEvents.end(),
+            [](const AnimationWeaponHideEvent& a, const AnimationWeaponHideEvent& b) {
+              return a.cycle < b.cycle;
+            });
+      }
+    }
     out.sequences.push_back(std::move(sequence));
   }
 
@@ -759,7 +793,8 @@ bool sampleAnimDescCore(const AnimationModel& model, std::int32_t animDesc, bool
       sample.localRotation[i] = model.bones[i].rotation;
     }
   }
-  std::vector<bool> seen(model.bones.size(), false);
+  thread_local std::vector<std::uint8_t> seen;
+  seen.assign(model.bones.size(), 0u);
   std::size_t boneCursor = dataOffset;
   for (std::size_t step = 0; step < model.bones.size(); ++step) {
     if (boneCursor + 4 > model.bytes.size()) {
@@ -783,11 +818,11 @@ bool sampleAnimDescCore(const AnimationModel& model, std::int32_t animDesc, bool
       sample.reason = "animation bone index is outside the skeleton";
       return false;
     }
-    if (seen[static_cast<std::size_t>(boneIndex)]) {
+    if (seen[static_cast<std::size_t>(boneIndex)] != 0u) {
       sample.reason = "animation bone index repeats";
       return false;
     }
-    seen[static_cast<std::size_t>(boneIndex)] = true;
+    seen[static_cast<std::size_t>(boneIndex)] = 1u;
     sample.boneAnimated[static_cast<std::size_t>(boneIndex)] = 1;
     if (!readBoneFrame(model.bytes.data(), model.bytes.size(), model.bones[static_cast<std::size_t>(boneIndex)],
         boneCursor, localFrame, sample.localPosition[static_cast<std::size_t>(boneIndex)],
@@ -879,7 +914,8 @@ bool censusAnimationChannels(const AnimationModel& model, std::int32_t animDesc,
     return false;
   }
   out.boneAnimated.assign(model.bones.size(), 0);
-  std::vector<bool> seen(model.bones.size(), false);
+  thread_local std::vector<std::uint8_t> seen;
+  seen.assign(model.bones.size(), 0u);
   std::size_t boneCursor = dataOffset;
   for (std::size_t step = 0; step < model.bones.size(); ++step) {
     if (boneCursor + 4 > model.bytes.size()) {
@@ -894,7 +930,7 @@ bool censusAnimationChannels(const AnimationModel& model, std::int32_t animDesc,
       out.reason = "animation bone index is outside the skeleton";
       return false;
     }
-    if (seen[static_cast<std::size_t>(boneIndex)]) {
+    if (seen[static_cast<std::size_t>(boneIndex)] != 0u) {
       out.reason = "animation bone index repeats";
       return false;
     }

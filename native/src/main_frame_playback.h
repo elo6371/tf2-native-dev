@@ -607,7 +607,9 @@
     const bool damageModeChanged = g_stackDamageNumbers != lastSceneDamageMode
       || lastSceneDamageNumbers != persistent.render.showDamageNumbers;
     const bool trajectoryChanged = lastSceneProjectileTrajectory != persistent.render.projectileTrajectory
-      || lastSceneBulletTracer != persistent.render.bulletTracer;
+      || lastSceneBulletTracer != persistent.render.bulletTracer
+      || lastSceneExplosionEffects != persistent.render.explosionEffects
+      || lastSceneStickyBlastRadius != persistent.render.stickyBlastRadius;
     const bool observerChanged = g_workspaceCameraEnabled
       && (g_spectateDirector.targetIndex() != lastSceneDirectorTarget
         || lastSceneFollowOverride != g_workspaceFollowOverride);
@@ -646,6 +648,8 @@
       lastSceneDamageNumbers = persistent.render.showDamageNumbers;
       lastSceneProjectileTrajectory = persistent.render.projectileTrajectory;
       lastSceneBulletTracer = persistent.render.bulletTracer;
+      lastSceneExplosionEffects = persistent.render.explosionEffects;
+      lastSceneStickyBlastRadius = persistent.render.stickyBlastRadius;
       // T63-F1: the entry-tick space and the server-tick space are separate.
       // View samples are entry ticks; entity history, effects and projectiles
       // are server ticks. `sceneTick` stays the SERVER tick because the existing
@@ -1285,7 +1289,27 @@
           observedPlayer = static_cast<std::int32_t>(g_spectateDirector.targetIndex());
         }
       }
-      g_spectateCameraHiddenEntity = g_worldShowOwnBody ? -1 : observedPlayer;
+      // Evaluate taunt state BEFORE hiding the observed first-person body so
+      // main_frame_entities.h keeps the player in drawCandidates during taunts.
+      bool observedTauntingNow = false;
+      if (observedPlayer >= 0 && static_cast<std::size_t>(observedPlayer) < currentEntityStates.size()) {
+        const auto* obsFx = g_gameplayFxReadingValid
+          ? g_gameplayFxReading.player(observedPlayer) : nullptr;
+        const bool obsCondTaunt = obsFx && obsFx->hasCond
+          && (obsFx->cond[0] & (1u << 7)) != 0u;
+        const auto* obsForceCamProp = tf2::native::findPropertyCandidate(
+          currentEntityStates[static_cast<std::size_t>(observedPlayer)], "m_nForceTauntCam");
+        const bool obsForceCam = obsForceCamProp
+          && obsForceCamProp->type == tf2::native::SendPropType::Int
+          && obsForceCamProp->intValue != 0;
+        observedTauntingNow = obsCondTaunt || obsForceCam;
+      }
+      g_observedPlayerTaunting = observedTauntingNow;
+      const bool keepOwnBodyForTaunt = g_tauntAutoThirdPerson
+        && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
+        && !g_debugCamera && !chaseCameraActive()
+        && (observedTauntingNow || g_tauntCamBlend >= 0.30);
+      g_spectateCameraHiddenEntity = (g_worldShowOwnBody || keepOwnBodyForTaunt) ? -1 : observedPlayer;
       g_workspaceViewModelOwner = observedPlayer;
       // §17.3b: when this arm placed the camera inside a player, that player is the
       // entity the frame's pose came from -- published for the readout, which used to
@@ -1697,11 +1721,14 @@
       hudEffectsDue = sceneTickKnown ? effectTimeline.countThrough(sceneTick) : 0;
       static thread_local std::vector<tf2::native::FxRibbon> sentryLasers;
       sentryLasers.clear();
+      static double s_cachedSceneTextFracTick = -1.0;
       if (sceneTickResolved) {
         const bool ovOn = g_overlayToggle.enabled();
         const bool dmgOn = renderer.settings().showDamageNumbers;
-        static double s_cachedSceneTextEntryTick = -1.0;
-        const bool subTickChanged = std::abs(sceneEntryTick - s_cachedSceneTextEntryTick) >= 0.25;
+        const double sceneFracTick = g_playbackControl.fractionalTick();
+        const bool subTickChanged = g_entityInterpLimits.enabled
+            && !interpolatedPoseSlots.empty()
+            && std::abs(sceneFracTick - s_cachedSceneTextFracTick) >= 1e-4;
         if (!cachedSceneTextValid || cachedSceneTextTick != sceneTick || subTickChanged
             || cachedSceneTextOverlay != ovOn
             || cachedSceneTextStack != g_stackDamageNumbers || cachedSceneTextDamage != dmgOn) {
@@ -1711,13 +1738,14 @@
             &g_recordingClassification);
           cachedSceneTextValid = true;
           cachedSceneTextTick = sceneTick;
-          s_cachedSceneTextEntryTick = sceneEntryTick;
+          s_cachedSceneTextFracTick = sceneFracTick;
           cachedSceneTextOverlay = ovOn;
           cachedSceneTextStack = g_stackDamageNumbers;
           cachedSceneTextDamage = dmgOn;
         }
       } else {
         cachedSceneTextValid = false;
+        s_cachedSceneTextFracTick = -1.0;
         renderer.setSceneText({});
       }
       traceFmt("scene: hud fxDue=%d drawable=%d", static_cast<int>(hudEffectsDue),

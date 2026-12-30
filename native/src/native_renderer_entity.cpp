@@ -156,18 +156,6 @@ bool Renderer::createTarget(UINT width, UINT height) {
   if (!target_ && FAILED(device_->CreateRenderTargetView(backBuffer.Get(), nullptr, target_.GetAddressOf()))) return false;
   if (FAILED(device_->CreateTexture2D(&depthDescription, nullptr, depthTexture_.GetAddressOf()))) return false;
   if (FAILED(device_->CreateDepthStencilView(depthTexture_.Get(), nullptr, depthStencilView_.GetAddressOf()))) return false;
-  if (depthDescription.SampleDesc.Count == 1) {
-    D3D11_TEXTURE2D_DESC copyDesc = depthDescription;
-    copyDesc.Format = DXGI_FORMAT_R24G8_TYPELESS;
-    copyDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    if (SUCCEEDED(device_->CreateTexture2D(&copyDesc, nullptr, depthCopyTexture_.GetAddressOf()))) {
-      D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-      srvDesc.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
-      srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-      srvDesc.Texture2D.MipLevels = 1;
-      device_->CreateShaderResourceView(depthCopyTexture_.Get(), &srvDesc, depthCopySrv_.GetAddressOf());
-    }
-  }
   width_ = width;
   height_ = height;
   lastError_ = S_OK;
@@ -412,7 +400,7 @@ bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vec
     }
   }
   Microsoft::WRL::ComPtr<ID3D11Buffer> indexBuffer;
-  if (mapStaticProp && settings_.preset == QualityPreset::LowMemory) {
+  if (mapStaticProp) {
     // The key covers every shader input, so normal/UV seams and bone data
     // stay distinct. Views point into local until the lookup has been freed.
     static_assert(sizeof(EntityModelGpuVertex) == 11 * sizeof(float) + 4);
@@ -421,6 +409,7 @@ bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vec
     indices.reserve(count);
     {
       std::unordered_map<std::string_view, std::uint32_t> indexByVertex;
+      indexByVertex.reserve(count);
       for (const auto& vertex : local) {
         const std::string_view key(reinterpret_cast<const char*>(&vertex), sizeof(vertex));
         const auto [entry, added] = indexByVertex.try_emplace(
@@ -466,11 +455,18 @@ bool Renderer::uploadEntityModelMesh(const std::string& cacheKey, const std::vec
   EntityModelMesh mesh;
   mesh.vertexBuffer = std::move(buffer);
   mesh.indexBuffer = std::move(indexBuffer);
-  mesh.cpuPositions.reserve(local.size() * 3);
-  for (const auto& vertex : local) {
-    mesh.cpuPositions.push_back(vertex.x);
-    mesh.cpuPositions.push_back(vertex.y);
-    mesh.cpuPositions.push_back(vertex.z);
+  // Only silhouette-eligible meshes read cpuPositions (native_renderer_overlay.cpp);
+  // static props, cosmetics, held weapons and deferred 1P rigs never need 12B/vert CPU copies.
+  const bool needCpuPositions = !mapStaticProp && !cosmetic
+    && priority != EntityMeshPriority::HeldWeapon
+    && priority != EntityMeshPriority::Deferred;
+  if (needCpuPositions) {
+    mesh.cpuPositions.reserve(local.size() * 3);
+    for (const auto& vertex : local) {
+      mesh.cpuPositions.push_back(vertex.x);
+      mesh.cpuPositions.push_back(vertex.y);
+      mesh.cpuPositions.push_back(vertex.z);
+    }
   }
   mesh.vertexCount = static_cast<UINT>(count);
   mesh.runs = std::move(validatedRuns);
@@ -592,6 +588,10 @@ bool Renderer::uploadEntityModelTexture(const std::string& cacheKey, std::uint32
       if (pixels.empty() || width == 0 || height == 0) return false;
     }
     if (settings_.daModelLighting) {
+      if (width >= 64u && height >= 64u) {
+        return texture.createMippedBcCompressed(device_.Get(), context_.Get(), pixels, width, height, &error,
+          64ull * 1024ull * 1024ull);
+      }
       return texture.createMipped(device_.Get(), context_.Get(), pixels, width, height, &error,
         64ull * 1024ull * 1024ull, 2048);
     }

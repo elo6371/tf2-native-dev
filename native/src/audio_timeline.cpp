@@ -29,14 +29,10 @@ bool safeName(const std::string& name) {
   return true;
 }
 
-bool hasPathToken(const std::string& name, const char* token) {
-  std::string lowerName = name;
-  std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), [](unsigned char c) {
-    return c == '\\' ? '/' : static_cast<char>(std::tolower(c));
-  });
+bool hasPathTokenLower(std::string_view lowerName, const char* token) {
   const std::size_t tokenLength = std::char_traits<char>::length(token);
   std::size_t at = lowerName.find(token);
-  while (at != std::string::npos) {
+  while (at != std::string_view::npos) {
     const bool leftBoundary = at == 0 || lowerName[at - 1] == '/' || lowerName[at - 1] == '_' || lowerName[at - 1] == '-';
     const std::size_t after = at + tokenLength;
     const bool rightBoundary = after == lowerName.size() || lowerName[after] == '/' || lowerName[after] == '.'
@@ -47,17 +43,8 @@ bool hasPathToken(const std::string& name, const char* token) {
   return false;
 }
 
-// Plain substring match on the lowercased name. The gameplay tokens below keep
-// this looser rule on purpose: "player/footstep1.wav" must classify as a
-// footstep, the digit is part of the name, and audio_effects_probe pins that
-// outcome. The filtered and reserved groups use hasPathToken instead, so a
-// broadcast token has to sit on a path boundary.
-bool hasSubstring(const std::string& name, const char* token) {
-  std::string lowerName = name;
-  std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
-  });
-  return lowerName.find(token) != std::string::npos;
+bool hasSubstringLower(std::string_view lowerName, const char* token) {
+  return lowerName.find(token) != std::string_view::npos;
 }
 
 // The candidate archive paths for one precache name, mirroring
@@ -300,24 +287,27 @@ bool soundNameIsVoiceOrMusic(const std::string& name) {
 }
 
 SoundEventKind classifySoundEvent(const std::string& rawName) {
-  // The filtered kinds come first: a name carrying a broadcast token is
-  // skipped even when it also carries a gameplay token, because
-  // "vo/killstreak/announcer_ks_26.mp3" is an announcer line that arrived
-  // through the vo archive, not a weapon sound.
-  if (hasPathToken(rawName, "announcer") || hasPathToken(rawName, "commentary")) return SoundEventKind::Announcer;
-  if (hasPathToken(rawName, "vo") || hasPathToken(rawName, "voice") || hasPathToken(rawName, "radio")) return SoundEventKind::Voice;
-  if (hasPathToken(rawName, "music")) return SoundEventKind::Music;
-  // Gameplay tokens keep the substring rule they always had (see
-  // hasSubstring): "player/footstep1.wav" is a footstep, digit and all.
-  if (hasSubstring(rawName, "footstep") || hasSubstring(rawName, "step")) return SoundEventKind::Footstep;
-  if (hasSubstring(rawName, "uber") || hasSubstring(rawName, "invulnerable")) return SoundEventKind::Uber;
-  if (hasSubstring(rawName, "weapon") || hasSubstring(rawName, "rocket")
-      || hasSubstring(rawName, "scatter") || hasSubstring(rawName, "shot")) return SoundEventKind::Weapon;
-  // Reserved for sound names routed from the temp-entity and particle channels.
-  // No shipped sound name carries these tokens today; the probe measures that
-  // rather than assuming it.
-  if (hasPathToken(rawName, "tempent") || hasPathToken(rawName, "temp_entity")) return SoundEventKind::TempEntity;
-  if (hasPathToken(rawName, "particles") || hasPathToken(rawName, "pcf")) return SoundEventKind::Pcf;
+  char stackBuf[256];
+  std::string heapBuf;
+  char* dst = stackBuf;
+  if (rawName.size() > sizeof(stackBuf)) {
+    heapBuf.resize(rawName.size());
+    dst = heapBuf.data();
+  }
+  for (std::size_t i = 0; i < rawName.size(); ++i) {
+    const unsigned char c = static_cast<unsigned char>(rawName[i]);
+    dst[i] = c == '\\' ? '/' : static_cast<char>(std::tolower(c));
+  }
+  const std::string_view lower(dst, rawName.size());
+  if (hasPathTokenLower(lower, "announcer") || hasPathTokenLower(lower, "commentary")) return SoundEventKind::Announcer;
+  if (hasPathTokenLower(lower, "vo") || hasPathTokenLower(lower, "voice") || hasPathTokenLower(lower, "radio")) return SoundEventKind::Voice;
+  if (hasPathTokenLower(lower, "music")) return SoundEventKind::Music;
+  if (hasSubstringLower(lower, "footstep") || hasSubstringLower(lower, "step")) return SoundEventKind::Footstep;
+  if (hasSubstringLower(lower, "uber") || hasSubstringLower(lower, "invulnerable")) return SoundEventKind::Uber;
+  if (hasSubstringLower(lower, "weapon") || hasSubstringLower(lower, "rocket")
+      || hasSubstringLower(lower, "scatter") || hasSubstringLower(lower, "shot")) return SoundEventKind::Weapon;
+  if (hasPathTokenLower(lower, "tempent") || hasPathTokenLower(lower, "temp_entity")) return SoundEventKind::TempEntity;
+  if (hasPathTokenLower(lower, "particles") || hasPathTokenLower(lower, "pcf")) return SoundEventKind::Pcf;
   return SoundEventKind::World;
 }
 

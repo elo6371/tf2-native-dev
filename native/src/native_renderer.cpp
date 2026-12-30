@@ -150,12 +150,19 @@ void saveCachedDxbc(const std::filesystem::path& cachePath, std::uint64_t hashA,
 }
 
 bool compileShader(const char* source, const char* entry, const char* target,
-    Microsoft::WRL::ComPtr<ID3DBlob>& bytecode, HRESULT* compileResult = nullptr) {
+    Microsoft::WRL::ComPtr<ID3DBlob>& bytecode, HRESULT* compileResult = nullptr,
+    const D3D_SHADER_MACRO* defines = nullptr) {
   const std::size_t sourceLen = std::strlen(source);
   constexpr UINT kFlags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
   std::uint64_t hashA = 0;
   std::uint64_t hashB = 0;
   hashShaderKey(source, sourceLen, entry, target, kFlags, hashA, hashB);
+  if (defines) {
+    for (const D3D_SHADER_MACRO* m = defines; m->Name; ++m) {
+      hashA = fnv1a64(m->Name, std::strlen(m->Name), hashA ^ 0x9e3779b97f4a7c15ull);
+      if (m->Definition) hashB = fnv1a64(m->Definition, std::strlen(m->Definition), hashB ^ 0xbf58476d1ce4e5b9ull);
+    }
+  }
   std::filesystem::path cachePath;
   const auto dir = dxbcCacheDirectory();
   if (!dir.empty()) {
@@ -169,7 +176,7 @@ bool compileShader(const char* source, const char* entry, const char* target,
     }
   }
   Microsoft::WRL::ComPtr<ID3DBlob> errors;
-  const HRESULT result = D3DCompile(source, sourceLen, nullptr, nullptr, nullptr,
+  const HRESULT result = D3DCompile(source, sourceLen, nullptr, defines, nullptr,
     entry, target, kFlags, 0, bytecode.GetAddressOf(), errors.GetAddressOf());
   if (compileResult) *compileResult = result;
   if (SUCCEEDED(result) && bytecode) {
@@ -204,16 +211,21 @@ struct PrecompiledStartupShaders {
     HRESULT hr = S_OK;
     bool ok = false;
   };
-  std::array<Slot, 23> slots{};
+  std::array<Slot, 27> slots{};
 };
 
 PrecompiledStartupShaders compileAllStartupShaders() {
   using namespace tf2::native::shaders;
+  static const D3D_SHADER_MACRO kWorldNoDiscardDefines[] = {
+    {"WORLD_NO_DISCARD", "1"},
+    {nullptr, nullptr},
+  };
   struct ShaderSpec {
     const char* source;
     const char* target;
+    const D3D_SHADER_MACRO* defines = nullptr;
   };
-  const std::array<ShaderSpec, 23> specs{{
+  const std::array<ShaderSpec, 27> specs{{
     {vertexSource, "vs_5_0"},
     {pixelSource, "ps_5_0"},
     {worldVertexSource, "vs_5_0"},
@@ -237,6 +249,10 @@ PrecompiledStartupShaders compileAllStartupShaders() {
     {heatVignettePixelSource, "ps_5_0"},
     {trajectoryRibbonVertexSource, "vs_5_0"},
     {trajectoryRibbonPixelSource, "ps_5_0"},
+    {worldPixelSource, "ps_5_0", kWorldNoDiscardDefines},
+    {overlayMaskPixelSource, "ps_5_0"},
+    {overlaySobelCompositePixelSource, "ps_5_0"},
+    {blurPixelSource, "ps_5_0"},
   }};
   PrecompiledStartupShaders result;
   const unsigned hw = std::thread::hardware_concurrency();
@@ -249,7 +265,8 @@ PrecompiledStartupShaders compileAllStartupShaders() {
       if (idx >= specs.size()) break;
       Microsoft::WRL::ComPtr<ID3DBlob> blob;
       result.slots[idx].ok = compileShader(
-        specs[idx].source, "main", specs[idx].target, blob, &result.slots[idx].hr);
+        specs[idx].source, "main", specs[idx].target, blob, &result.slots[idx].hr,
+        specs[idx].defines);
       if (result.slots[idx].ok && blob) {
         const auto* bytes = static_cast<const std::uint8_t*>(blob->GetBufferPointer());
         result.slots[idx].blob.data.assign(bytes, bytes + blob->GetBufferSize());
@@ -544,16 +561,14 @@ bool Renderer::createPipeline() {
       return false;
     }
     // v0.1.6 dual-state R8G8B8A8_UNORM + 8-neighbor Sobel outline shaders (best-effort;
-    // falls back to stencil outline if unavailable).
-    Microsoft::WRL::ComPtr<ID3DBlob> maskBlob;
-    Microsoft::WRL::ComPtr<ID3DBlob> sobelBlob;
-    if (compileShader(overlayMaskPixelSource, "main", "ps_5_0", maskBlob, nullptr) && maskBlob) {
-      device_->CreatePixelShader(maskBlob->GetBufferPointer(), maskBlob->GetBufferSize(),
-        nullptr, overlayMaskPixelShader_.GetAddressOf());
+    // falls back to stencil outline if unavailable). Precompiled in background startup pool.
+    if (shaderJobs[24].ok) {
+      device_->CreatePixelShader(shaderJobs[24].blob->GetBufferPointer(),
+        shaderJobs[24].blob->GetBufferSize(), nullptr, overlayMaskPixelShader_.GetAddressOf());
     }
-    if (compileShader(overlaySobelCompositePixelSource, "main", "ps_5_0", sobelBlob, nullptr) && sobelBlob) {
-      device_->CreatePixelShader(sobelBlob->GetBufferPointer(), sobelBlob->GetBufferSize(),
-        nullptr, overlaySobelPixelShader_.GetAddressOf());
+    if (shaderJobs[25].ok) {
+      device_->CreatePixelShader(shaderJobs[25].blob->GetBufferPointer(),
+        shaderJobs[25].blob->GetBufferSize(), nullptr, overlaySobelPixelShader_.GetAddressOf());
     }
   }
 
@@ -695,6 +710,11 @@ bool Renderer::createPipeline() {
       && shaderJobs[18].ok
       && SUCCEEDED(device_->CreateVertexShader(shaderJobs[18].blob->GetBufferPointer(), shaderJobs[18].blob->GetBufferSize(), nullptr, worldDynamicBrushVertexShader_.GetAddressOf()));
     if (!shadersCreated) { lastError_ = E_FAIL; return false; }
+    // Discard-free world PS variant restores hardware Early-Z/Hi-Z on opaque draws.
+    if (shaderJobs[23].ok) {
+      device_->CreatePixelShader(shaderJobs[23].blob->GetBufferPointer(),
+        shaderJobs[23].blob->GetBufferSize(), nullptr, worldOpaquePixelShader_.GetAddressOf());
+    }
     // N05 step 3: the stream output object. pSignature is NULL because the GS's
     // input signature is already in its own bytecode; the stream output
     // declaration narrows what is written to position (clip xyzw) alone, and
@@ -1165,7 +1185,10 @@ bool Renderer::createPipeline() {
   // different mvp (translation removed) from the one the world draw is using in
   // the same frame, and two UpdateSubresource calls into one buffer would make
   // whichever ran second the truth for both passes.
-  if (FAILED(device_->CreateBuffer(&constantsDescription, nullptr, worldSkyConstants_.GetAddressOf()))) return false;
+  // SkyConstantsData is exactly 192 bytes; allocate 192 instead of the 1616-byte world CB.
+  D3D11_BUFFER_DESC skyConstantsDescription = constantsDescription;
+  skyConstantsDescription.ByteWidth = 192;
+  if (FAILED(device_->CreateBuffer(&skyConstantsDescription, nullptr, worldSkyConstants_.GetAddressOf()))) return false;
   // T105: the 3D skybox draws through the world's own shaders, so it needs a
   // block in the world's own layout -- only the numbers differ (a camera moved
   // into the skybox, no sun, no fog). Same reason as the line above for it being
@@ -1338,7 +1361,7 @@ bool Renderer::setHudImageTexture(UINT width, UINT height, const std::uint8_t* r
   if (!device_) { if (error) *error = "no-device"; return false; }
   if (!rgba || width == 0 || height == 0) { if (error) *error = "empty"; return false; }
   if (width > 16384 || height > 16384) { if (error) *error = "too-large"; return false; }
-  if (hudImageTexture_ && hudImageWidth_ == width && hudImageHeight_ == height) {
+  if (hudImageTexture_ && hudImageView_ && hudImageWidth_ == width && hudImageHeight_ == height) {
     // Stride width*4 with no padding: the source is the decoder's straight RGBA
     // run, and a padded stride would shear the image by one texel per row.
     context_->UpdateSubresource(hudImageTexture_.Get(), 0, nullptr, rgba, width * 4, 0);
@@ -1522,7 +1545,13 @@ void Renderer::resize(UINT width, UINT height) {
   ++resizeUnbindCount_;
   releaseTarget();
   const HRESULT result = swapChain_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, swapChainFlags_);
-  if (FAILED(result)) { lastError_ = result; return; }
+  if (FAILED(result)) {
+    std::fprintf(stderr, "[renderer] ResizeBuffers failed hr=0x%08lX size=%ux%u flags=0x%X\n",
+      static_cast<unsigned long>(result), width, height, static_cast<unsigned>(swapChainFlags_));
+    std::fflush(stderr);
+    lastError_ = result;
+    return;
+  }
   if (!createTarget(width, height)) lastError_ = E_FAIL;
   else lastError_ = S_OK;
 }
@@ -1614,7 +1643,20 @@ void Renderer::resizePopoutWindow(UINT width, UINT height) {
   }
   releasePopoutTarget();
   const HRESULT hr = popoutSwapChain_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0u);
-  if (FAILED(hr)) return;
+  if (FAILED(hr)) {
+    std::fprintf(stderr, "[renderer] popout ResizeBuffers failed hr=0x%08lX size=%ux%u\n",
+      static_cast<unsigned long>(hr), width, height);
+    std::fflush(stderr);
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+    if (SUCCEEDED(popoutSwapChain_->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) {
+      D3D11_TEXTURE2D_DESC bbDesc{};
+      backBuffer->GetDesc(&bbDesc);
+      if (bbDesc.Width >= 2u && bbDesc.Height >= 2u) {
+        createPopoutTarget(bbDesc.Width, bbDesc.Height);
+      }
+    }
+    return;
+  }
   createPopoutTarget(width, height);
 }
 
@@ -1849,6 +1891,7 @@ void Renderer::shutdown() {
   modelInputLayout_.Reset();
   entityModelInputLayout_.Reset();
   worldPixelShader_.Reset();
+  worldOpaquePixelShader_.Reset();
   skyPixelShader_.Reset();
   worldVertexShader_.Reset();
   worldDynamicBrushVertexShader_.Reset();
@@ -1972,6 +2015,10 @@ void Renderer::shutdown() {
   hudImageTexture_.Reset();
   hudImageView_.Reset();
   hudImageSampler_.Reset();
+  hudImageWidth_ = 0;
+  hudImageHeight_ = 0;
+  hudImageMipLevels_ = 0;
+  hudImageTag_.clear();
   blurVertexShader_.Reset();
   blurPixelShader_.Reset();
   blurConstants_.Reset();
@@ -2344,8 +2391,9 @@ void Renderer::blurSceneIfEnabled() {
   context_->OMSetDepthStencilState(nullptr, 0);
   const float stepX = blurRadius_ / static_cast<float>(width_);
   const float stepY = blurRadius_ / static_cast<float>(height_);
+  const float fastBilinear = (std::fabs(blurRadius_ - 1.0f) < 1.0e-4f) ? 1.0f : 0.0f;
   for (unsigned pass = 0; pass < blurPasses_; ++pass) {
-    const float horizontal[4] = {stepX, 0.0f, 0.0f, 0.0f};
+    const float horizontal[4] = {stepX, 0.0f, fastBilinear, 0.0f};
     updateDynamicConstantBuffer(context_.Get(), blurConstants_.Get(), horizontal, sizeof(horizontal));
     ID3D11ShaderResourceView* source = (pass == 0u) ? blurSnapshotView_.Get() : blurViewB_.Get();
     context_->PSSetShaderResources(0, 1, &source);
@@ -2354,7 +2402,7 @@ void Renderer::blurSceneIfEnabled() {
     context_->Draw(3, 0);
     // A becomes the vertical pass input, so release it as the current output first.
     context_->OMSetRenderTargets(0, nullptr, nullptr);
-    const float vertical[4] = {0.0f, stepY, 0.0f, 0.0f};
+    const float vertical[4] = {0.0f, stepY, fastBilinear, 0.0f};
     updateDynamicConstantBuffer(context_.Get(), blurConstants_.Get(), vertical, sizeof(vertical));
     source = blurViewA_.Get();
     context_->PSSetShaderResources(0, 1, &source);

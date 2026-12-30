@@ -13,6 +13,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace tf2::native {
@@ -41,6 +42,7 @@ struct DarkToolbarItem {
 };
 
 std::vector<std::unique_ptr<DarkMenuItemData>> g_darkMenuItemData;
+std::unordered_set<const DarkMenuItemData*> g_darkMenuItemPtrs;
 std::vector<DarkToolbarItem> g_darkToolbarItems;
 COLORREF g_darkStatusColours[6] = {
   kUiShellColourText, kUiShellColourText, kUiShellColourText,
@@ -61,10 +63,7 @@ UINT darkDpi(HWND window) {
 DarkMenuItemData* knownMenuItemData(ULONG_PTR raw) {
   if (!raw) return nullptr;
   auto* candidate = reinterpret_cast<DarkMenuItemData*>(raw);
-  for (const auto& entry : g_darkMenuItemData) {
-    if (entry.get() == candidate) return candidate;
-  }
-  return nullptr;
+  return g_darkMenuItemPtrs.find(candidate) != g_darkMenuItemPtrs.end() ? candidate : nullptr;
 }
 
 HFONT darkMenuFont(HWND window) {
@@ -95,10 +94,8 @@ HFONT darkMenuFont(HWND window) {
 
 void fillSolid(HDC dc, const RECT& rect, COLORREF colour) {
   if (!dc || rect.right <= rect.left || rect.bottom <= rect.top) return;
-  HBRUSH brush = CreateSolidBrush(colour);
-  if (!brush) return;
-  FillRect(dc, &rect, brush);
-  DeleteObject(brush);
+  SetDCBrushColor(dc, colour);
+  FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 }
 
 void drawDarkText(HDC dc, RECT rect, const std::wstring& text, COLORREF colour, UINT format) {
@@ -139,6 +136,7 @@ void appendPopupItem(HMENU bar, HMENU popup, UiTextId textId) {
   data->label = uiText(textId);
   data->barItem = true;
   DarkMenuItemData* raw = data.get();
+  g_darkMenuItemPtrs.insert(raw);
   g_darkMenuItemData.push_back(std::move(data));
   AppendMenuW(bar, MF_POPUP | MF_OWNERDRAW, reinterpret_cast<UINT_PTR>(popup),
     reinterpret_cast<LPCWSTR>(raw));
@@ -335,6 +333,7 @@ bool handleDarkStatusCustomDraw(const NMCUSTOMDRAW* nm, LRESULT& result) {
 }
 
 void destroyDarkThemeResources() {
+  g_darkMenuItemPtrs.clear();
   g_darkMenuItemData.clear();
   g_darkToolbarItems.clear();
   if (g_darkMenuBrush) {
@@ -449,6 +448,7 @@ void appendItem(HMENU menu, UINT id, UiTextId textId, const std::string& shortcu
   auto data = std::make_unique<DarkMenuItemData>();
   data->label = formatMenuItemLabel(textId, shortcut);
   DarkMenuItemData* raw = data.get();
+  g_darkMenuItemPtrs.insert(raw);
   g_darkMenuItemData.push_back(std::move(data));
   // MF_OWNERDRAW cannot be combined with MF_STRING; the label lives in the
   // item data and is painted by handleDarkDrawItem.

@@ -316,6 +316,27 @@
       return true;
     }
   }
+  else if constexpr (std::is_same_v<Type, FlatEntityPropertyMap>) {
+    if constexpr (std::is_const_v<std::remove_reference_t<decltype(v)>>) {
+      if (!archive.writeVarUint(static_cast<std::uint32_t>(v.size()))) return false;
+      for (const auto& [key, val] : v) {
+        if (!archive.writeInternedString(key) || !archive(val)) return false;
+      }
+      return true;
+    } else {
+      std::uint32_t count = 0;
+      if (!archive.readVarUint(count) || count > 65536u) return false;
+      v.clear();
+      v.reserve(count);
+      for (std::uint32_t i = 0; i < count; ++i) {
+        std::string key;
+        EntityPropertyValue val;
+        if (!archive.readInternedString(key) || !archive(val)) return false;
+        v.emplace(EntityPropKey(key), std::move(val));
+      }
+      return true;
+    }
+  }
   else if constexpr (std::is_same_v<Type, EntityTransformLimits>) {
     return archive(v.enabled, v.maxSamples, v.minTickStride, v.measureAppendCost, v.interactiveClasses);
   }

@@ -30,12 +30,18 @@ public:
     const std::vector<std::uint8_t>& rgba, UINT width, UINT height,
     std::string* error = nullptr,
     std::uint64_t maxBytes = 64ull * 1024ull * 1024ull, UINT maxExtent = 0);
+  bool createMippedBcCompressed(ID3D11Device* device, ID3D11DeviceContext* context,
+    const std::vector<std::uint8_t>& rgba, UINT width, UINT height,
+    std::string* error = nullptr,
+    std::uint64_t maxBytes = 64ull * 1024ull * 1024ull);
   bool createCompressedMipped(ID3D11Device* device,
     const std::vector<std::uint8_t>& data,
     const std::vector<VtfCompressedMip>& mips,
     UINT width, UINT height, DXGI_FORMAT format,
     std::string* error = nullptr,
     std::uint64_t maxBytes = 64ull * 1024ull * 1024ull);
+  static bool encodeRgbaToBc1(const std::vector<std::uint8_t>& rgba,
+    UINT width, UINT height, std::vector<std::uint8_t>& outBc1, UINT& outRowPitch);
   void reset();
   ID3D11ShaderResourceView* view() const { return view_.Get(); }
   UINT width() const { return width_; }

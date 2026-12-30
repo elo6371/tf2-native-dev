@@ -14,7 +14,10 @@ std::vector<std::uint8_t> interpolateSceneEntities(EntitySnapshotReplay& snapsho
   const double interpTick = sample.known ? sample.tick : static_cast<double>(serverTick);
   const auto& states = snapshot.states();
   std::vector<std::uint8_t> interpolatedPoseSlots(states.size());
-  for (std::size_t slot = 0; slot < states.size(); ++slot) {
+  const std::size_t slotLimit = limits.trace
+    ? states.size()
+    : (states.size() < index.slotSeries.size() ? states.size() : index.slotSeries.size());
+  for (std::size_t slot = 0; slot < slotLimit; ++slot) {
     if (states[slot].classId < 0) continue;
     const std::uint16_t entityIndex = static_cast<std::uint16_t>(slot);
     const std::vector<std::uint32_t>* seriesIds = nullptr;
@@ -22,6 +25,7 @@ std::vector<std::uint8_t> interpolateSceneEntities(EntitySnapshotReplay& snapsho
         && !index.slotSeries[entityIndex].empty()) {
       seriesIds = &index.slotSeries[entityIndex];
     }
+    if (!seriesIds && !limits.trace) continue;
     EntityInterpBracket bracket;
     if (seriesIds == nullptr) {
       bracket.entityIndex = entityIndex;

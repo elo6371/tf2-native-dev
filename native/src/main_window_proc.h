@@ -813,6 +813,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(window, message, wParam, lParam);
   }
   case WM_SIZE:
+    // Release D2D's cached back-buffer bitmap before ResizeBuffers(), otherwise
+    // DXGI flip-model swap chains fail with DXGI_ERROR_INVALID_CALL (0x887A0001).
+    g_d2dRuntime.releaseTargetBitmap();
     if (g_renderer) g_renderer->resize(LOWORD(lParam), HIWORD(lParam));
     applyUiLayout(window);
     // T54: the logs panel is docked to the right edge and follows the same
@@ -1079,9 +1082,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       }
     }
     activateSplitPaneAtClientPoint(clickX, clickY, "mouse-right");
-    g_orbiting = true;
-    g_lastMouse = POINT{clickX, clickY};
-    SetCapture(window);
+    const auto rmbMode = (g_paneSplit && g_activePane == 1u)
+      ? g_pane1CameraMode.mode() : g_cameraMode.mode();
+    // Never arm orbit drag in workspace FirstPerson: RMB dragging calls orbitCamera(),
+    // which drops observerDemoView_ and flings the camera outside the map while the HUD
+    // stays in 1P. RMB click still calls mouseClickBegin/End to cycle players.
+    if (!(g_workspaceCameraEnabled && rmbMode == tf2::native::CameraMode::FirstPerson)) {
+      g_orbiting = true;
+      g_lastMouse = POINT{clickX, clickY};
+      SetCapture(window);
+    }
     mouseClickBegin(1, lParam);
     return 0;
   }
@@ -1138,7 +1148,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       // U4 step 3: the drag belongs to the pane the left press selected. A single
       // pane has exactly the old path, because g_paneSplit is false there.
       if (g_paneSplit && g_activePane == 1u) {
-        g_renderer->orbitPaneCamera(1u, deltaX, deltaY);
+        if (!g_workspaceCameraEnabled
+            || g_pane1CameraMode.mode() != tf2::native::CameraMode::FirstPerson) {
+          g_renderer->orbitPaneCamera(1u, deltaX, deltaY);
+        }
       } else if (g_workspaceCameraEnabled
                  && g_cameraMode.mode() == tf2::native::CameraMode::ThirdPerson) {
         constexpr float degreesPerPixel = 0.45836624f;
@@ -1146,7 +1159,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
           g_workspaceChaseYawOffset - deltaX * degreesPerPixel, 360.0f);
         g_workspaceChasePitch = std::clamp(
           g_workspaceChasePitch + deltaY * degreesPerPixel, -75.0f, 75.0f);
-      } else {
+      } else if (!g_workspaceCameraEnabled
+                 || g_cameraMode.mode() != tf2::native::CameraMode::FirstPerson) {
         g_renderer->orbitCamera(deltaX, deltaY);
       }
       g_lastMouse = current;
@@ -1162,8 +1176,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         ? (g_pane1CameraMode.mode() == tf2::native::CameraMode::FreeLook)
         : (g_cameraMode.mode() == tf2::native::CameraMode::FreeLook);
       if (activePaneFreeLook) {
-        const float factor = wheelSteps > 0.0f ? 1.15f : (1.0f / 1.15f);
+        const float factor = std::pow(1.15f, std::clamp(wheelSteps, -8.0f, 8.0f));
         g_freeCameraSpeedScale = std::clamp(g_freeCameraSpeedScale * factor, 0.10f, 8.0f);
+        return 0;
+      }
+      const auto wheelMode = (g_paneSplit && g_activePane == 1u)
+        ? g_pane1CameraMode.mode() : g_cameraMode.mode();
+      if (g_workspaceCameraEnabled && wheelMode == tf2::native::CameraMode::FirstPerson) {
         return 0;
       }
       // U4 step 3: the wheel zooms the selected pane, like the drag orbits it.

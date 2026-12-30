@@ -12,6 +12,8 @@
 #include <sstream>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 
 namespace tf2::native {
@@ -572,6 +574,66 @@ bool BspPakfileIndex::readEntry(const std::vector<std::uint8_t>& bspBytes, const
   return extractPakfileEntry(bspBytes, lumpOffset_, lumpEnd_, found->second.method,
     found->second.compressedSize, found->second.uncompressedSize, found->second.localOffset,
     out, reason);
+}
+
+bool BspPakfileIndex::readEntryFromFile(const std::wstring& bspFilePath, const std::string& name,
+    std::vector<std::uint8_t>& out, std::string* reason) const {
+  out.clear();
+  if (!valid_ || bspFilePath.empty()) return false;
+  const std::string normalized = normalizePakfileName(name);
+  if (normalized.empty() || normalized.find("..") != std::string::npos) return false;
+  const auto found = entries_.find(normalized);
+  if (found == entries_.end()) return false;
+  const auto fail = [&](const std::string& message) {
+    if (reason) *reason = message;
+    return false;
+  };
+  constexpr std::uint32_t kMaxPakfileCompressedBytes = 64u * 1024u * 1024u;
+  constexpr std::uint32_t kMaxPakfileUncompressedBytes = 128u * 1024u * 1024u;
+  if (found->second.compressedSize > kMaxPakfileCompressedBytes
+      || found->second.uncompressedSize > kMaxPakfileUncompressedBytes) {
+    return fail("pakfile entry exceeds safety size limit");
+  }
+  const std::uint64_t localAt = static_cast<std::uint64_t>(lumpOffset_) + found->second.localOffset;
+  if (localAt < static_cast<std::uint64_t>(lumpOffset_) || localAt > lumpEnd_ || lumpEnd_ - localAt < 30u) {
+    return fail("pakfile entry header is out of bounds");
+  }
+  std::ifstream file(std::filesystem::path(bspFilePath), std::ios::binary);
+  if (!file) return fail("cannot open bsp file for pakfile entry");
+  file.seekg(static_cast<std::streamoff>(localAt), std::ios::beg);
+  std::uint8_t hdr[30]{};
+  if (!file.read(reinterpret_cast<char*>(hdr), 30)) {
+    return fail("failed reading pakfile entry local header");
+  }
+  if (!(hdr[0] == 'P' && hdr[1] == 'K' && hdr[2] == 3 && hdr[3] == 4)) {
+    return fail("pakfile entry has no local header");
+  }
+  const std::uint16_t localNameLength = static_cast<std::uint16_t>(hdr[26] | (hdr[27] << 8));
+  const std::uint16_t localExtraLength = static_cast<std::uint16_t>(hdr[28] | (hdr[29] << 8));
+  const std::uint64_t dataAt = localAt + 30u + localNameLength + localExtraLength;
+  const std::uint32_t compSize = found->second.compressedSize;
+  if (dataAt < localAt || dataAt > lumpEnd_ || compSize > lumpEnd_ - dataAt) {
+    return fail("pakfile entry data runs past the pakfile lump");
+  }
+  std::vector<std::uint8_t> comp(compSize);
+  if (compSize > 0u) {
+    file.seekg(static_cast<std::streamoff>(dataAt), std::ios::beg);
+    if (!file.read(reinterpret_cast<char*>(comp.data()), static_cast<std::streamsize>(compSize))) {
+      return fail("failed reading pakfile entry payload");
+    }
+  }
+  if (found->second.method == 0) {
+    out = std::move(comp);
+    return true;
+  }
+  if (found->second.method == 8) {
+    return decodeZipDeflate(comp.data(), comp.size(), found->second.uncompressedSize, out, reason);
+  }
+  if (found->second.method == 14) {
+    return decodeZipLzma(comp.data(), comp.size(), found->second.uncompressedSize, out, reason);
+  }
+  return fail("pakfile entry uses compression method " + std::to_string(found->second.method)
+    + ", which this reader does not decode");
 }
 
 bool bspPakfileEntry(const std::vector<std::uint8_t>& bspBytes, const std::string& name,

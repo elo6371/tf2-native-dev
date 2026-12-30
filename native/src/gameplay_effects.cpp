@@ -785,6 +785,10 @@ GameplayFxReading readGameplayFx(const std::vector<EntityState>& states,
         proj.justDeflected = proj.deflected > 0;
       }
       if (readInt(state, "m_iType", iv)) proj.type = static_cast<std::int32_t>(iv);
+      if (readInt(state, "m_bTouched", iv)) {
+        proj.hasTouched = true;
+        proj.touched = iv != 0;
+      }
       float vel[3] = {0.0f, 0.0f, 0.0f};
       if (readVector(state, "m_vInitialVelocity", vel) || readVector(state, "m_vecVelocity", vel)) {
         const V3 v{vel[0], vel[1], vel[2]};

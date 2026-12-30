@@ -44,6 +44,7 @@
     assets.mountedArchives = soundArchives;
     refusedVpkCount = preparedMap.refused;
     auto mapPath = std::move(preparedMap.path);
+    mapDiskPath = mapPath;
     mapPakfileBytes = preparedMap.bytesHolder
       ? std::move(preparedMap.bytesHolder)
       : std::make_shared<std::vector<std::uint8_t>>();
@@ -51,6 +52,7 @@
     if (!mapPakfileIndex && !mapPakfileBytes->empty()) {
       mapPakfileIndex = tf2::native::BspPakfileIndex::build(*mapPakfileBytes);
     }
+    mapDiskPakfileIndex = mapPakfileIndex;
     assetLookupCache = std::move(preparedMap.preloadedLookups);
     predecodedPropTextures = std::move(preparedMap.predecodedPropTextures);
     predecodedPropLowMemory = preparedMap.predecodedLowMemory;

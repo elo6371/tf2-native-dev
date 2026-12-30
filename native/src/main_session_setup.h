@@ -545,6 +545,8 @@
     settingsBindings.bulletTracer = &tf2::native::main_internal::g_cliBulletTracer;
     settingsBindings.cosmetics = &tf2::native::main_internal::g_cliCosmetics;
     settingsBindings.halloweenCosmetics = &tf2::native::main_internal::g_cliHalloweenCosmetics;
+    settingsBindings.enableExtendedTaunts = &g_enableExtendedTaunts;
+    settingsBindings.tauntAutoThirdPerson = &g_tauntAutoThirdPerson;
     settingsBindings.onToggled = [&settingsBindings](
         const char* key, bool value, bool saved) {
       const int switchRuntime = settingsBindings.switchAnimation
@@ -922,6 +924,8 @@
   bool lastSceneDamageNumbers = persistent.render.showDamageNumbers;
   bool lastSceneProjectileTrajectory = persistent.render.projectileTrajectory;
   bool lastSceneBulletTracer = persistent.render.bulletTracer;
+  bool lastSceneExplosionEffects = persistent.render.explosionEffects;
+  bool lastSceneStickyBlastRadius = persistent.render.stickyBlastRadius;
   tf2::native::ModelRenderRequestStats modelRequestStats;
   std::vector<tf2::native::ModelRenderRequest> modelRenderRequests;
   // Per-modelPath animation cache. It is filled lazily on the first scene update
@@ -929,6 +933,8 @@
   // decoding one, and no model is decoded twice.
   tf2::native::AnimationBindingCache animationBindings;
   animationBindings.reset(&assets);
+  tf2::native::SceneTauntResolver sceneTauntResolver;
+  sceneTauntResolver.reset(&assets);
   // A second cache for the first-person pass, deliberately not the one above:
   // that cache's resolve counters are what weapon-animation-check.sh asserts on,
   // and routing the ViewModel's own model through it would move an entity
@@ -1124,6 +1130,19 @@
     float minigunBarrelAngleRad = 0.0f;
     float minigunBarrelSpeedRadPerSec = 0.0f;
     std::int32_t minigunLastTick = -1;
+    // Active taunt state (driven by TF_COND_TAUNTING + CSceneEntity / weapon fallback,
+    // since CTFPlayer never networks m_nSequence / m_flCycle in TF2 demos).
+    bool tauntActive = false;
+    std::int32_t tauntStartTick = -1;
+    std::int32_t tauntLastTick = -1;
+    std::string tauntScenePath;
+    std::string tauntSequenceLabel;
+    std::int32_t tauntSequenceIndex = -1;
+    std::int32_t tauntWrapperSeqIndex = -1;
+    float tauntWrapperCycleRate = 0.0f;
+    std::int32_t tauntWeaponEntity = -1;
+    bool tauntLooping = false;
+    bool tauntLastHideWeapon = false;
     // PERF-2: cached pose for staggered 2-frame distant 3P player throttling & exact sub-tick reuse.
     tf2::native::AnimationSampleResult cachedSample;
     std::int32_t cachedSampleSequence = -1;

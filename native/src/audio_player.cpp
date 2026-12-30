@@ -149,7 +149,8 @@ public:
     if (curSpeed >= 2.0) return PlayOutcome::Suppressed;
     const std::size_t bytesPerSample = wav.bitsPerSample / 8u;
     const std::size_t frameBytes = static_cast<std::size_t>(wav.channels) * bytesPerSample;
-    if (frameBytes == 0 || wav.pcm.size() < frameBytes) return PlayOutcome::Suppressed;
+    const bool hasFloatCache = wav.stereoFloatCache && !wav.stereoFloatCache->empty();
+    if (!hasFloatCache && (frameBytes == 0 || wav.pcm.size() < frameBytes)) return PlayOutcome::Suppressed;
     if (!ensureStarted(deviceId, errOut)) return PlayOutcome::Failed;
     std::shared_ptr<const std::vector<float>> stereo = wav.stereoFloatCache;
     if (!stereo || stereo->empty()) {
@@ -371,20 +372,39 @@ private:
             const float tL = v.targetGainL;
             const float tR = v.targetGainR;
             bool finished = false;
-            for (std::size_t f = 0; f < kMixFrames; ++f) {
-              const std::size_t idx = static_cast<std::size_t>(pos);
-              if (idx >= count) { finished = true; break; }
-              const float dL = tL - gL;
-              const float dR = tR - gR;
-              if (dL != 0.0f) gL += std::clamp(dL, -kGainRampMaxStep, kGainRampMaxStep);
-              if (dR != 0.0f) gR += std::clamp(dR, -kGainRampMaxStep, kGainRampMaxStep);
-              const std::size_t idx2 = idx + 1 < count ? idx + 1 : idx;
-              const float frac = static_cast<float>(pos - static_cast<double>(idx));
-              const float sl = src[idx * 2] * (1.0f - frac) + src[idx2 * 2] * frac;
-              const float sr = src[idx * 2 + 1] * (1.0f - frac) + src[idx2 * 2 + 1] * frac;
-              mixBuf[f * 2] += sl * gL;
-              mixBuf[f * 2 + 1] += sr * gR;
-              pos += step;
+            if (!std::isfinite(pos) || pos < 0.0) {
+              finished = true;
+            } else if (step == 1.0 && gL == tL && gR == tR) {
+              const std::size_t idx0 = static_cast<std::size_t>(pos);
+              if (idx0 >= count) {
+                finished = true;
+              } else {
+                const std::size_t avail = count - idx0;
+                const std::size_t n = avail < kMixFrames ? avail : kMixFrames;
+                const float* s = src + idx0 * 2u;
+                for (std::size_t f = 0; f < n; ++f) {
+                  mixBuf[f * 2] += s[f * 2] * gL;
+                  mixBuf[f * 2 + 1] += s[f * 2 + 1] * gR;
+                }
+                pos += static_cast<double>(n);
+                if (n < kMixFrames) finished = true;
+              }
+            } else {
+              for (std::size_t f = 0; f < kMixFrames; ++f) {
+                const std::size_t idx = static_cast<std::size_t>(pos);
+                if (idx >= count) { finished = true; break; }
+                const float dL = tL - gL;
+                const float dR = tR - gR;
+                if (dL != 0.0f) gL += std::clamp(dL, -kGainRampMaxStep, kGainRampMaxStep);
+                if (dR != 0.0f) gR += std::clamp(dR, -kGainRampMaxStep, kGainRampMaxStep);
+                const std::size_t idx2 = idx + 1 < count ? idx + 1 : idx;
+                const float frac = static_cast<float>(pos - static_cast<double>(idx));
+                const float sl = src[idx * 2] * (1.0f - frac) + src[idx2 * 2] * frac;
+                const float sr = src[idx * 2 + 1] * (1.0f - frac) + src[idx2 * 2 + 1] * frac;
+                mixBuf[f * 2] += sl * gL;
+                mixBuf[f * 2 + 1] += sr * gR;
+                pos += step;
+              }
             }
             if (finished) {
               if (auto old = clearVoice(v)) garbage.push_back(std::move(old));

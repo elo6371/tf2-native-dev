@@ -635,24 +635,46 @@
       g_povRecorderDeadNow = recDead ? 1 : 0;
       g_povNextSpawnTick = -1;
       if (recDead) {
-        std::uint32_t recUid = 0;
-        for (const auto& ui : demoNetworkSummary.userInfos) {
-          if (static_cast<std::int32_t>(ui.entityIndex) == g_recordingClassification.recorderEntityIndex) {
-            recUid = ui.userId;
-            break;
+        // Cache sorted player_spawn ticks per demo session so dead frames use upper_bound.
+        static const void* s_spawnSummaryPtr = nullptr;
+        static std::uint64_t s_spawnSessionGen = 0;
+        static std::size_t s_spawnEventCount = 0;
+        static std::unordered_map<std::uint32_t, std::vector<std::int32_t>> s_spawnsByUid;
+        static std::unordered_map<std::int32_t, std::uint32_t> s_uidByEntity;
+        if (s_spawnSummaryPtr != &demoNetworkSummary
+            || s_spawnSessionGen != g_demoSessionGeneration
+            || s_spawnEventCount != demoNetworkSummary.gameEvents.size()) {
+          s_spawnSummaryPtr = &demoNetworkSummary;
+          s_spawnSessionGen = g_demoSessionGeneration;
+          s_spawnEventCount = demoNetworkSummary.gameEvents.size();
+          s_spawnsByUid.clear();
+          s_uidByEntity.clear();
+          for (const auto& ui : demoNetworkSummary.userInfos) {
+            if (ui.userId > 0) s_uidByEntity.emplace(static_cast<std::int32_t>(ui.entityIndex), ui.userId);
           }
-        }
-        const std::int32_t srvOff = tf2::native::main_internal::uiShellMatchTimeline().serverToEntryOffset;
-        const std::int32_t curSrv = g_playback.tick + srvOff;
-        if (recUid > 0) {
           for (const auto& ev : demoNetworkSummary.gameEvents) {
-            if (ev.name != "player_spawn" || ev.tick <= curSrv) continue;
+            if (ev.name != "player_spawn") continue;
             for (const auto& kv : ev.fields) {
-              if (kv.first == "userid" && static_cast<std::uint32_t>(std::strtoul(kv.second.c_str(), nullptr, 10)) == recUid) {
-                const std::int32_t spawnPlay = (std::max)(0, ev.tick - srvOff);
-                if (g_povNextSpawnTick < 0 || spawnPlay < g_povNextSpawnTick) g_povNextSpawnTick = spawnPlay;
+              if (kv.first == "userid") {
+                const auto uid = static_cast<std::uint32_t>(std::strtoul(kv.second.c_str(), nullptr, 10));
+                if (uid > 0) s_spawnsByUid[uid].push_back(ev.tick);
                 break;
               }
+            }
+          }
+          for (auto& [uid, ticks] : s_spawnsByUid) {
+            std::sort(ticks.begin(), ticks.end());
+          }
+        }
+        const auto uidIt = s_uidByEntity.find(g_recordingClassification.recorderEntityIndex);
+        if (uidIt != s_uidByEntity.end()) {
+          const auto spIt = s_spawnsByUid.find(uidIt->second);
+          if (spIt != s_spawnsByUid.end()) {
+            const std::int32_t srvOff = tf2::native::main_internal::uiShellMatchTimeline().serverToEntryOffset;
+            const std::int32_t curSrv = g_playback.tick + srvOff;
+            const auto nextIt = std::upper_bound(spIt->second.begin(), spIt->second.end(), curSrv);
+            if (nextIt != spIt->second.end()) {
+              g_povNextSpawnTick = (std::max)(0, *nextIt - srvOff);
             }
           }
         }
@@ -809,8 +831,8 @@
       // v0.1.6 Taunt auto third-person: smoothly pull back over 0.25s while the
       // observed first-person player is taunting, with wall collision clamping.
       if (g_tauntAutoThirdPerson && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
-          && !g_debugCamera && !overviewOpen && !chaseCameraActive()) {
-        if (g_tauntCamLastTick >= 0 && std::abs(g_playback.tick - g_tauntCamLastTick) > 20) {
+          && !g_debugCamera && !chaseCameraActive()) {
+        if (g_tauntCamLastTick < 0 || std::abs(g_playback.tick - g_tauntCamLastTick) > 20) {
           g_tauntCamBlend = g_observedPlayerTaunting ? 1.0 : 0.0;
         }
         g_tauntCamLastTick = g_playback.tick;
@@ -820,25 +842,62 @@
         } else {
           g_tauntCamBlend = (std::max)(0.0, g_tauntCamBlend - step);
         }
-        if (g_tauntCamBlend > 0.01 && g_cameraDemoViewUsable && g_scenePovEye.hasOrigin) {
+        float tauntBaseEye[3] = {0.0f, 0.0f, 0.0f};
+        float tauntViewPitch = g_workspaceDemoAngles[0];
+        float tauntViewYaw = g_workspaceDemoAngles[1];
+        bool haveTauntEye = false;
+        if (g_cameraDemoViewUsable && g_scenePovEye.hasOrigin) {
+          tauntBaseEye[0] = g_scenePovEye.eye[0];
+          tauntBaseEye[1] = g_scenePovEye.eye[1];
+          tauntBaseEye[2] = g_scenePovEye.eye[2];
+          haveTauntEye = true;
+        } else if (g_spectateDirector.targetIndex() >= 0
+            && static_cast<std::size_t>(g_spectateDirector.targetIndex()) < currentEntityStates.size()) {
+          const auto tTr = tf2::native::EntityFieldCache::transformFromFields(
+              entityFieldCache.fields(static_cast<std::size_t>(g_spectateDirector.targetIndex())));
+          if (tTr.hasOrigin) {
+            tauntBaseEye[0] = tTr.origin[0];
+            tauntBaseEye[1] = tTr.origin[1];
+            tauntBaseEye[2] = tTr.origin[2] + 64.0f;
+            if (tTr.hasAngles) {
+              tauntViewPitch = tTr.angles[0];
+              tauntViewYaw = tTr.angles[1];
+            }
+            haveTauntEye = true;
+          }
+        }
+        if (g_tauntCamBlend > 0.01 && haveTauntEye) {
           const float u = static_cast<float>(g_tauntCamBlend);
           const float inv = 1.0f - u;
           const float ease = 1.0f - inv * inv * inv;
-          const float pitchRad = g_workspaceDemoAngles[0] * (3.14159265f / 180.0f);
-          const float yawRad = g_workspaceDemoAngles[1] * (3.14159265f / 180.0f);
+          // Anchor at torso/chest height (eye - 22 HU) and pull back strictly along
+          // the unit -forward vector so the full taunting character stays centered at
+          // every pitch angle instead of sinking below the bottom edge.
+          const float pitchRad = tauntViewPitch * (3.14159265f / 180.0f);
+          const float yawRad = tauntViewYaw * (3.14159265f / 180.0f);
           const float cp = std::cos(pitchRad);
           const float backX = -cp * std::cos(yawRad);
           const float backY = -cp * std::sin(yawRad);
-          const float backZ = std::sin(pitchRad) + 0.16f;
+          const float backZ = std::sin(pitchRad);
           tf2::native::CollisionRay ray{};
-          ray.start = {g_scenePovEye.eye[0], g_scenePovEye.eye[1], g_scenePovEye.eye[2]};
-          const float dist = 96.0f * ease;
+          ray.start = {tauntBaseEye[0], tauntBaseEye[1], tauntBaseEye[2] - 22.0f};
+          const float dist = 112.0f * ease;
           ray.end = {ray.start.x + backX * dist, ray.start.y + backY * dist, ray.start.z + backZ * dist};
           const auto hitPos = g_chaseCollisionWorld.empty() ? ray.end
             : tf2::native::traceCollisionHull(g_chaseCollisionWorld, ray).endPosition;
-          g_spectateCameraHiddenEntity = -1;
-          renderer.setObserverDemoViewWorld(hitPos.x, hitPos.y, hitPos.z,
-            g_workspaceDemoAngles[0], g_workspaceDemoAngles[1]);
+          const float hdx = hitPos.x - ray.start.x;
+          const float hdy = hitPos.y - ray.start.y;
+          const float hdz = hitPos.z - ray.start.z;
+          const float hitDist = std::sqrt(hdx * hdx + hdy * hdy + hdz * hdz);
+          if (hitDist >= 28.0f) {
+            g_spectateCameraHiddenEntity = -1;
+            renderer.setObserverDemoViewWorld(hitPos.x, hitPos.y, hitPos.z,
+              tauntViewPitch, tauntViewYaw);
+          } else {
+            g_spectateCameraHiddenEntity = (g_worldShowOwnBody || !g_observedPlayerTaunting)
+              ? g_spectateCameraHiddenEntity : g_scenePovEye.offsetApplied
+                ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateDirector.targetIndex();
+          }
         }
       } else {
         g_tauntCamBlend = 0.0;

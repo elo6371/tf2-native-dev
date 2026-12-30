@@ -647,7 +647,7 @@ std::uint32_t g_followQueueOverflows = 0;
 tf2::native::SniperScopeSettings g_sniperScopeSettings;
 tf2::native::SniperScopeTracker g_sniperScopeTracker;
 bool g_enableExtendedTaunts = true;
-bool g_tauntAutoThirdPerson = true;
+bool g_tauntAutoThirdPerson = false;
 bool g_observedPlayerTaunting = false;
 double g_tauntCamBlend = 0.0;
 std::int32_t g_tauntCamLastTick = -1;
@@ -960,6 +960,7 @@ std::map<std::int32_t, bool> g_gameplayFxChargeState;
 std::size_t g_gameplayFxChargeLines = 0;
 
 void gameplayFxTraceReading() {
+  if (!traceActive()) return;
   const auto& r = g_gameplayFxReading;
   char line[384];
   std::snprintf(line, sizeof(line),

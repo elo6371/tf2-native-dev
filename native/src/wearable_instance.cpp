@@ -677,6 +677,11 @@ WearableInstanceTable buildWearableInstanceTableFromStates(
     if (rankedInt(state, "m_nSkin", wSkin) && wSkin >= 0 && wSkin <= 1024) {
       row.skin = static_cast<std::int32_t>(wSkin);
     }
+    std::int64_t assocRaw = 0;
+    std::uint32_t assocIndex = 0;
+    if (rankedInt(state, "m_hWeaponAssociatedWith", assocRaw) && handleIndex(assocRaw, assocIndex)) {
+      row.associatedWeaponEntityIndex = static_cast<std::int32_t>(assocIndex);
+    }
 
     // -- verdict. Ordered, and the FIRST reason wins, so a row can only be counted
     // once and the count says what actually stopped it: an excluded class is not

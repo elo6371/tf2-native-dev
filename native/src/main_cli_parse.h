@@ -365,6 +365,28 @@
         }
         continue;
       }
+      if (wcscmp(arguments[i], L"--explosion-effects") == 0 && i + 1 < argumentCount) {
+        const wchar_t* value = arguments[++i];
+        if (wcscmp(value, L"on") == 0) {
+          persistent.render.explosionEffects = true;
+          persistent.explosionEffectsGiven = true;
+        } else if (wcscmp(value, L"off") == 0) {
+          persistent.render.explosionEffects = false;
+          persistent.explosionEffectsGiven = true;
+        }
+        continue;
+      }
+      if (wcscmp(arguments[i], L"--sticky-radius") == 0 && i + 1 < argumentCount) {
+        const wchar_t* value = arguments[++i];
+        if (wcscmp(value, L"on") == 0) {
+          persistent.render.stickyBlastRadius = true;
+          persistent.stickyBlastRadiusGiven = true;
+        } else if (wcscmp(value, L"off") == 0) {
+          persistent.render.stickyBlastRadius = false;
+          persistent.stickyBlastRadiusGiven = true;
+        }
+        continue;
+      }
 
       // N18 P2: --viewmodel-weapon-attach attachment|bone. A ladder arm rather
       // than an else-if arm for the reason the blocks above state: that chain is

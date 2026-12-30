@@ -295,10 +295,14 @@ PersistentSettings loadSettings() {
   // capture's pixels exactly where they were. That is the whole reason the field
   // is read with a false fallback rather than being enabled anywhere.
   result.render.projectileTrajectory = readBool(file, L"projectileTrajectory", false);
-  result.render.playerSightLines = readBool(file, L"playerSightLines", false);
+  result.render.playerSightLines = readBool(file, L"playerSightLines", true);
   result.playerSightLinesGiven = hasKey(file, L"playerSightLines");
   result.render.ragdolls = readBool(file, L"ragdolls", true);
   result.ragdollsGiven = hasKey(file, L"ragdolls");
+  result.render.explosionEffects = readBool(file, L"explosionEffects", true);
+  result.explosionEffectsGiven = hasKey(file, L"explosionEffects");
+  result.render.stickyBlastRadius = readBool(file, L"stickyBlastRadius", false);
+  result.stickyBlastRadiusGiven = hasKey(file, L"stickyBlastRadius");
   result.render.workspaceFollowOnlyKills = readBool(file, L"workspaceFollowOnlyKills", true);
   result.render.showDamageNumbers = readBool(file, L"showDamageNumbers", true);
   result.render.burningVignette = readBool(file, L"burningVignette", true);
@@ -356,7 +360,7 @@ PersistentSettings loadSettings() {
   result.enableExtendedTaunts =
     readSectionInt(file, kTauntSection, L"enable_extended_taunts", 1) != 0;
   result.tauntAutoThirdPerson =
-    readSectionInt(file, kTauntSection, L"taunt_auto_thirdperson", 1) != 0;
+    readSectionInt(file, kTauntSection, L"taunt_auto_thirdperson", 0) != 0;
   result.tacticalBrushColor = std::clamp(
     readSectionInt(file, kTacticalMapSection, L"brush_color", 0), 0, 3);
   result.tacticalBrushSize = std::clamp(
@@ -494,6 +498,10 @@ bool saveSettings(const PersistentSettings& settings) {
           && !writeBool(temporary, L"playerSightLines", render.playerSightLines))
       || ((settings.ragdollsGiven || hasKey(file, L"ragdolls"))
           && !writeBool(temporary, L"ragdolls", render.ragdolls))
+      || ((settings.explosionEffectsGiven || hasKey(file, L"explosionEffects"))
+          && !writeBool(temporary, L"explosionEffects", render.explosionEffects))
+      || ((settings.stickyBlastRadiusGiven || hasKey(file, L"stickyBlastRadius"))
+          && !writeBool(temporary, L"stickyBlastRadius", render.stickyBlastRadius))
       // T52: the overlay's two keys, written here so there is ONE ini writer. A
       // second writer racing this one is how a settings file ends up with half of
       // one round's keys.

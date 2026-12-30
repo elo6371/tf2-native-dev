@@ -84,6 +84,8 @@ bool LauncherSurface::pump(HWND window, D2dShellRuntime& shell, bool repaint) {
   const auto width = static_cast<unsigned>(rect.right);
   const auto height = static_cast<unsigned>(rect.bottom);
   if (width != width_ || height != height_) {
+    // Release D2D's cached back-buffer bitmap before ResizeBuffers() on flip-model swap chains.
+    shell.releaseTargetBitmap();
     const UINT resizeFlags = tearingSupported_ ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
     const HRESULT resizeHr = swapChain_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, resizeFlags);
     if (FAILED(resizeHr)) return true;

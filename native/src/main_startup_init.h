@@ -320,6 +320,8 @@
     callbacks.demoLibrary = &d2dDemoLibraryCallback;
     callbacks.analyzeDemo = &d2dAnalyzeDemoCallback;
     callbacks.clearDemoCache = &d2dClearDemoCacheCallback;
+    callbacks.removeRecentDemo = &d2dRemoveRecentDemoCallback;
+    callbacks.clearRecentDemos = &d2dClearRecentDemosCallback;
     callbacks.toggleMatchAnalysis = [](void*) {
       if (g_launcherImport.load == LauncherLoad::Analyzing
           || g_launcherImport.load == LauncherLoad::Preparing) return;

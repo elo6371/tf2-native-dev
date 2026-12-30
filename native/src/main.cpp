@@ -4,6 +4,7 @@
 #include "frame_pacing.h"
 #include <deque>
 #include <limits>
+#include <malloc.h>
 #include "asset_root.h"
 #include "map_lookup.h"
 #include "map_catalog.h"
@@ -46,6 +47,7 @@
 #include "projectile_track.h"
 #include "projectile_overlay.h"
 #include "animation_binding.h"
+#include "scene_taunt.h"
 // pose_upright.h has a helper named `near`; minwindef.h (reached through the
 // Windows headers) defines `near` as an empty legacy macro that would mangle
 // that declaration. Give the header its name for this TU only and restore the
@@ -177,6 +179,7 @@ using namespace tf2::native::main_internal;
 #include <dxgi.h>
 #include <psapi.h>
 #include <algorithm>
+#include <list>
 #include <charconv>
 #include <array>
 #include <atomic>

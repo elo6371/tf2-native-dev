@@ -336,11 +336,35 @@ ViewModelMaterialDecodeSummary uploadViewModelMaterials(Renderer& renderer,
   const std::uint32_t maxExtent = renderer.settings().preset == QualityPreset::LowMemory ? 512u : 0u;
   std::size_t uploadedBytes = 0;
   unsigned maxUploadedExtent = 0;
+  std::size_t compressedCount = 0;
+  const auto clearNonFatalRendererError = [&]() {
+    const HRESULT err = renderer.lastError();
+    if (err != S_OK && err != DXGI_ERROR_DEVICE_REMOVED && err != DXGI_ERROR_DEVICE_RESET
+        && err != DXGI_ERROR_DEVICE_HUNG && err != DXGI_ERROR_DRIVER_INTERNAL_ERROR) {
+      renderer.clearLastErrorIf(err);
+    }
+  };
   const auto uploader = [&](const std::string& key, std::uint32_t width, std::uint32_t height,
       const std::vector<std::uint8_t>& rgba) {
-    if (!renderer.uploadViewModelMaterialTexture(key, rgba, width, height)) return false;
+    if (!renderer.uploadViewModelMaterialTexture(key, rgba, width, height)) {
+      // Do not let a single bad texture turn a handled fallback into a fatal loop exit.
+      clearNonFatalRendererError();
+      return false;
+    }
     uploadedBytes += rgba.size();
     maxUploadedExtent = (std::max)(maxUploadedExtent, (std::max)(width, height));
+    return true;
+  };
+  const auto compressedUploader = [&](const std::string& key,
+      const tf2::native::VtfCompressedImage& compressed) {
+    if (!renderer.uploadViewModelMaterialTextureCompressed(key, compressed)) {
+      // Compressed upload falls back to RGBA decode; keep lastError_ clean on non-fatal failure.
+      clearNonFatalRendererError();
+      return false;
+    }
+    uploadedBytes += compressed.data.size();
+    maxUploadedExtent = (std::max)(maxUploadedExtent, (std::max)(compressed.width, compressed.height));
+    ++compressedCount;
     return true;
   };
   std::size_t reused = 0;
@@ -353,10 +377,10 @@ ViewModelMaterialDecodeSummary uploadViewModelMaterials(Renderer& renderer,
     };
   }
   const auto summary = decodeViewModelMaterialSlots(materials, flatColor ? -1 : -2,
-    uploader, maxExtent, hasTexture);
+    uploader, maxExtent, hasTexture, compressedUploader);
   if (summary.decoded > 0) {
-    traceFmt("viewmodel: material-memory mipTarget=%u decodedBytes=%zu uploadedBytes=%zu maxUploadedExtent=%u reused=%zu",
-      maxExtent, summary.decodedBytes, uploadedBytes, maxUploadedExtent, reused);
+    traceFmt("viewmodel: material-memory mipTarget=%u decodedBytes=%zu uploadedBytes=%zu maxUploadedExtent=%u reused=%zu compressed=%zu",
+      maxExtent, summary.decodedBytes, uploadedBytes, maxUploadedExtent, reused, compressedCount);
   }
   return summary;
 }

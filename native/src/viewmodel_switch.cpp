@@ -113,12 +113,27 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
       || has("hippocrates") || has("solemn_vow")) {
     return starts("melee_allclass_");
   }
+  // Check shadowed multi-class/item-specific weapons before Scout's generic "bonk"/"bat"/"fish" rules:
+  // - Pain Train uses "c_paintrain.mdl" (no underscore): s_* on Soldier, b_* on Demoman.
+  // - Scotsman's Skullcutter uses "c_battleaxe.mdl" (contains "bat"): cm_* on Demoman.
+  // - Half-Zatoichi uses "c_shogun_katana[_soldier].mdl": cm_* on Demoman, s_* on Soldier.
+  // - Atomizer uses "c_bonk_bat.mdl" (contains "bonk"): b_* on Scout, not ed_* drink.
+  // - Battalion's Backup uses "c_battalion_bugle.mdl" (contains "bat"): bb_* on Soldier.
+  // - Fishcake uses "c_fishcake.mdl" (contains "fish"): sw_* on Heavy, not b_* bat.
+  // - Thermal Thruster uses "c_rocketpack.mdl" (contains "rocket"): Pyro pack, not Soldier dh_*.
+  if (has("paintrain") || has("pain_train")) return starts("s_") || starts("b_");
+  if (has("battleaxe") || has("skullcutter")) return starts("cm_");
+  if (has("katana") || has("zatoichi")) return starts("cm_") || starts("s_");
+  if (has("bonk_bat")) return starts("b_") || starts("bat_");
+  if (has("battalion_bugle") || has("bugle")) return starts("bb_");
+  if (has("fishcake")) return starts("sw_");
+  if (has("rocketpack")) return false;
   // Scout: sg_draw, db_draw, ss_draw, p_draw, ed_draw, bm_draw, b_draw, wb_draw
   if (has("shortstop")) return starts("ss_");
   if (has("double_barrel") || has("soda_popper") || has("force_a_nature")) return starts("db_");
-  if (has("scattergun") || has("pep_scattergun") || has("babyface") || has("brawler") || has("back_scatter")) return starts("sg_");
+  if (has("scattergun") || has("scatterdrum") || has("pep_scattergun") || has("babyface") || has("brawler") || has("back_scatter")) return starts("sg_");
   if (has("energy_drink") || has("bonk") || has("crit_a_cola")) return starts("ed_");
-  if (has("mad_milk") || has("mutated_milk") || has("breadmonster_milk") || has("cleaver") || has("guillotine")) return starts("bm_") || starts("throw_");
+  if (has("mad_milk") || has("madmilk") || has("mutated_milk") || has("breadmonster_milk") || has("cleaver") || has("guillotine")) return starts("bm_") || starts("throw_");
   if (has("wrap_assassin") || has("xms_giftwrap") || has("giftwrap") || has("bauble")
       || has("festive_ornament") || has("ornament")) return starts("wb_");
   if (has("bat") || has("sandman") || has("fish") || has("mackerel") || has("atomizer")
@@ -131,11 +146,11 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
   if (has("bet_rocketlauncher") || has("quake_rl") || has("original")) return starts("bet_");
   if (has("cow_mangler") || has("drg_cowmangler") || has("cowmangler")) return starts("mangler_") || starts("dh_");
   if (has("rocket") || has("directhit") || has("direct_hit") || has("blackbox") || has("liberty_launcher")
-      || has("bazooka") || has("beggar") || has("dumpster") || has("airstrike") || has("rocketjumper")) {
+      || has("bazooka") || has("beggar") || has("dumpster") || has("airstrike") || has("atom_launcher") || has("rocketjumper")) {
     return starts("dh_");
   }
   if (has("conch") || has("warhorn") || has("shogun_warhorn")) {
-    return starts("wh_") || starts("bb_");
+    return starts("wh_");
   }
   if (has("buff_banner") || has("bugle") || has("battalion") || has("banner") || has("horn")) {
     return starts("bb_");
@@ -147,17 +162,18 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
   }
   // Pyro: ft_draw, fg_draw, mm_draw, fa_draw, draw (shotgun)
   if (has("flamethrower") || has("flame_thrower") || has("backburner") || has("degreaser")
-      || has("phlogistinator") || has("rainblower") || has("dragons_fury") || has("dragon_fury")) {
+      || has("phlogistinator") || has("rainblower") || has("dragons_fury") || has("dragon_fury") || has("flameball")) {
     return starts("ft_");
   }
-  if (has("manmelter")) return starts("mm_") || starts("fg_");
+  if (has("gascan")) return starts("throw_");
+  if (has("manmelter")) return starts("mm_");
   if (has("flaregun") || has("flare_gun") || has("detonator") || has("scorch_shot")) {
     return starts("fg_");
   }
   if (has("fireaxe") || has("fire_axe") || has("axtinguisher") || has("sledgehammer")
       || has("homewrecker") || has("powerjack") || has("back_scratcher") || has("raker")
       || has("third_degree") || has("thirddegree") || has("neon_annihilator") || has("neonsign")
-      || has("maul") || has("mailbox") || has("volcano") || has("lollichop") || has("slap")) {
+      || has("maul") || has("rfa_hammer") || has("mailbox") || has("volcano") || has("lollichop") || has("slap")) {
     return starts("fa_");
   }
   // Demoman: g_draw, loch_, sb_draw, cm_draw, b_draw
@@ -170,12 +186,14 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
       || has("quickiebomb") || has("kingmaker_sticky")) {
     return starts("sb_");
   }
-  if (has("claymore") || has("eyelander") || has("katana") || has("zatoichi") || has("persian")
-      || has("scimitar") || has("claidheamohmor") || has("battleaxe") || has("skullcutter")
-      || has("golfclub") || has("headtaker") || has("sword")) {
+  if (has("claymore") || has("eyelander") || has("persian")
+      || has("claidheamohmor") || has("golfclub") || has("headtaker") || has("sword")) {
     return starts("cm_");
   }
-  if (has("bottle") || has("scotland_shard") || has("caber") || has("pain_train") || has("handshake")) {
+  if (has("scimitar")) {
+    return starts("m_") || starts("cm_");
+  }
+  if (has("bottle") || has("scotland_shard") || has("caber") || has("handshake")) {
     return starts("b_");
   }
   // Heavy: m_draw, sw_draw, f_draw, bg_draw, breadglove_draw_A, draw (shotgun)
@@ -206,7 +224,7 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
     return starts("spk_") || starts("pdq_") || starts("wrench_");
   }
   if (has("toolbox")) return starts("box_");
-  if (has("pda") || has("builder")) return starts("pda_") || starts("pdq_") || starts("bld_");
+  if (has("pda") || has("builder")) return starts("pda_") || starts("bld_");
   // Medic: sg_draw (syringe/crossbow), draw (medigun), bs_draw (bonesaw)
   if (has("syringegun") || has("syringe") || has("blutsauger") || has("leechgun")
       || has("overdose") || has("crossbow") || has("crusader")) {
@@ -222,25 +240,28 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
   // Sniper: draw (sniper rifle), bw_draw (bow), smg_draw, pj_draw (jarate), m_draw (kukri)
   if (has("bow") || has("huntsman") || has("compound")) return starts("bw_");
   if (has("smg") || has("carbine") || has("pro_smg")) return starts("smg_");
-  if (has("jarate") || has("urine") || has("breadjar")) return starts("pj_") || starts("bm_");
+  if (has("jarate") || has("urine") || has("breadjar") || has("c_breadmonster.mdl") || has("c_breadmonster/")) return starts("pj_") || starts("bm_");
   if (has("sniperrifle") || has("sniper_rifle") || has("bazaar") || has("machina")
       || has("sleeper") || has("dartgun") || has("hitman") || has("pro_rifle") || has("dex_sniperrifle")
       || has("shooting_star") || has("classic") || has("awp")) {
     return unprefixed();
   }
   if (has("machete") || has("kukri") || has("shiv") || has("bushwacka")
-      || has("croc_knife") || has("shahanshah")) {
+      || has("croc_knife") || has("shahanshah")
+      || has("w_club") || has("c_club") || has("tf_weapon_club")) {
     return starts("m_");
   }
   // Spy: draw (revolver), knife_draw, eternal_draw, acr_draw (Sharp Dresser), c_sapper_draw, c_breadmonster_sapper_draw
   if (has("eternal_reward") || has("wanga_prick") || has("voodoo_pin")) return starts("eternal_");
-  if (has("sharp_dresser") || has("ava_roseknife")) return starts("acr_");
+  if (has("sharp_dresser") || has("ava_roseknife") || has("acr_hookblade") || has("hookblade")) return starts("acr_");
   if (has("knife") || has("kunai") || has("big_earner") || has("switchblade")
       || has("spycicle") || has("icicle") || has("xms_cold_shoulder")) {
     return starts("knife_");
   }
-  if (has("breadmonster_sapper") || has("snack_attack")) return starts("c_breadmonster_sapper_");
-  if (has("sapper") || has("sd_sapper") || has("red_tape")) return starts("c_sapper_");
+  if (has("breadmonster_sapper") || has("snack_attack")) {
+    return starts("c_breadmonster_sapper_") || (!drawOnly && starts("c_sapper_"));
+  }
+  if (has("sapper") || has("sd_sapper") || has("red_tape") || has("p2rec")) return starts("c_sapper_");
   if (has("revolver") || has("ambassador") || has("letranger") || has("enforcer")
       || has("snub_nose") || has("diamondback") || has("dex_revolver") || has("ttg_sam_gun")) {
     return unprefixed();
@@ -251,9 +272,9 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
       || has("winger") || has("pocket_pistol") || has("capper")) {
     return starts("pstl_") || starts("p_");
   }
-  if (has("shotgun") || has("dex_shotgun") || has("tele_shotgun") || has("frontier_justice")
+  if (has("shotgun") || has("dex_shotgun") || has("tele_shotgun") || has("frontier_justice") || has("frontierjustice")
       || has("widowmaker") || has("rescue_ranger") || has("reserve_shooter")
-      || has("panic_attack") || has("family_business") || has("russian_riot")) {
+      || has("panic_attack") || has("trenchgun") || has("family_business") || has("russian_riot")) {
     return starts("fj_") || unprefixed();
   }
   return false;
@@ -262,6 +283,7 @@ bool matchesWeaponPrefix(const std::string& lowerLabel, const std::string& lower
 bool hasKnownWeaponPrefix(const std::string& lowerLabel) {
   static constexpr const char* kPrefixes[] = {
     "melee_allclass_", "melee_", "sg_", "db_", "ss_", "ed_", "bm_", "wb_",
+    "throw_", "spell_", "offhand_",
     "b_", "bat_", "p_", "pstl_", "dh_", "rj_", "ft_", "fg_", "gl_", "sb_",
     "mg_", "sw_", "pdq_", "spk_", "gun_", "wgl_", "pomson_", "bld_", "box_",
     "fj_", "sniper_", "smg_", "knife_", "sapper_", "c_sapper_", "c_breadmonster_sapper_",
@@ -284,9 +306,37 @@ bool viewModelSequenceMatchesWeapon(
     const std::string& weaponModelHint) {
   if (sequenceLabel.empty() || weaponModelHint.empty()) return true;
   const std::string lowerLabel = toLowerAscii(sequenceLabel);
-  if (lowerLabel == "idle" || lowerLabel == "ref") return true;
   const std::string lowerHint = toLowerAscii(weaponModelHint);
+  // All 9 classes' c_*_arms.mdl define seq[0] as the arms bind name (c_*_arms)
+  // and seq[1] as r_handposes (a 1-frame finger-pose table). Neither is a valid
+  // first-person weapon clip; falling back avoids invisible weapons during playback.
+  if (lowerLabel == "r_handposes"
+      || (lowerLabel.rfind("c_", 0) == 0 && lowerLabel.size() > 5
+          && lowerLabel.compare(lowerLabel.size() - 5, 5, "_arms") == 0)) {
+    return false;
+  }
   if (matchesWeaponPrefix(lowerLabel, lowerHint)) return true;
+  if (lowerLabel == "idle" || lowerLabel == "ref") {
+    // On shared c_*_arms models (e.g. c_sniper_arms.mdl), bare "idle" is the
+    // primary weapon's pose (Sniper Rifle) and "ref" is the bind pose. Only
+    // accept them when the weapon itself does not require a distinct prefix
+    // (i.e. matchesWeaponPrefix("idle", lowerHint) would have succeeded for
+    // unprefixed weapons, or the weapon has no known prefix rule at all).
+    static constexpr const char* kProbeIdles[] = {
+      "melee_allclass_idle", "m_idle", "smg_idle", "bw_idle", "pj_idle",
+      "knife_idle", "eternal_idle", "acr_idle", "c_sapper_idle",
+      "bs_idle", "sg_idle", "db_idle", "ss_idle", "ed_idle", "bm_idle",
+      "wb_idle", "b_idle", "p_idle", "dh_idle", "bet_idle", "mangler_idle",
+      "bb_idle", "wh_idle", "bison_idle", "s_idle", "ft_idle", "fg_idle",
+      "fa_idle", "g_idle", "loch_idle", "sb_idle", "cm_idle", "sw_idle",
+      "bg_idle", "f_idle", "breadglove_idle", "fj_idle", "pomson_idle",
+      "spk_idle", "wgl_idle", "gun_idle", "pstl_idle", "box_idle", "pda_idle", "throw_idle"
+    };
+    for (const char* probe : kProbeIdles) {
+      if (matchesWeaponPrefix(probe, lowerHint)) return false;
+    }
+    return true;
+  }
   if (hasKnownWeaponPrefix(lowerLabel)) return false;
   return true;
 }
@@ -338,7 +388,9 @@ bool findViewModelActionSequence(
             || lo.find("deploy") != std::string::npos || lo.find("holster") != std::string::npos
             || lo.find("idle") != std::string::npos || lo.find("alt") != std::string::npos
             || lo.find("secondary") != std::string::npos || lo.find("spool") != std::string::npos
-            || lo.find("fire_end") != std::string::npos || lo.find("fire_start") != std::string::npos) {
+            || lo.find("fire_end") != std::string::npos || lo.find("fire_start") != std::string::npos
+            || lo.find("fire_off") != std::string::npos || lo.find("dryfire") != std::string::npos
+            || lo.find("noammo") != std::string::npos || lo.find("_super") != std::string::npos) {
           return false;
         }
         // Scout Wrap Assassin / Sandman: wb_fire / b_fire are alt-fire ball/ornament launch
@@ -361,6 +413,7 @@ bool findViewModelActionSequence(
         return lo == "wb_fire" || lo == "b_fire"
             || lo.find("alt") != std::string::npos
             || lo.find("secondary") != std::string::npos
+            || lo.find("super") != std::string::npos
             || lo.find("throw") != std::string::npos;
       }
       case ViewModelActionKind::ReloadStart:
@@ -378,6 +431,24 @@ bool findViewModelActionSequence(
     return false;
   };
 
+  // Prefer weapon-specific override prefixes over shared base-weapon fallbacks.
+  const char* specificPrefix = nullptr;
+  if (lowerHint.find("cow_mangler") != std::string::npos
+      || lowerHint.find("drg_cowmangler") != std::string::npos
+      || lowerHint.find("cowmangler") != std::string::npos) {
+    specificPrefix = "mangler_";
+  } else if (lowerHint.find("loch_n_load") != std::string::npos
+      || lowerHint.find("lochnload") != std::string::npos) {
+    specificPrefix = "loch_";
+  } else if (lowerHint.find("mad_milk") != std::string::npos
+      || lowerHint.find("madmilk") != std::string::npos
+      || lowerHint.find("mutated_milk") != std::string::npos
+      || lowerHint.find("breadmonster_milk") != std::string::npos
+      || lowerHint.find("cleaver") != std::string::npos
+      || lowerHint.find("guillotine") != std::string::npos) {
+    specificPrefix = "bm_";
+  }
+  std::vector<std::size_t> specificMatches;
   std::vector<std::size_t> prefixedMatches;
   std::vector<std::size_t> unprefixedMatches;
   std::vector<std::size_t> anyMatches;
@@ -390,7 +461,11 @@ bool findViewModelActionSequence(
     const std::string lo = toLowerAscii(seq.label);
     if (!matchesKind(lo)) continue;
     if (!lowerHint.empty() && matchesWeaponPrefix(lo, lowerHint)) {
-      prefixedMatches.push_back(i);
+      if (specificPrefix != nullptr && lo.rfind(specificPrefix, 0) == 0) {
+        specificMatches.push_back(i);
+      } else {
+        prefixedMatches.push_back(i);
+      }
     } else if (!hasKnownWeaponPrefix(lo)) {
       unprefixedMatches.push_back(i);
     } else {
@@ -398,9 +473,11 @@ bool findViewModelActionSequence(
     }
   }
   const std::vector<std::size_t>* pool = nullptr;
-  if (!prefixedMatches.empty()) {
+  if (!specificMatches.empty()) {
+    pool = &specificMatches;
+  } else if (!prefixedMatches.empty()) {
     pool = &prefixedMatches;
-  } else if (!unprefixedMatches.empty()) {
+  } else if (lowerHint.empty() && !unprefixedMatches.empty()) {
     pool = &unprefixedMatches;
   } else if (lowerHint.empty() && !anyMatches.empty()) {
     pool = &anyMatches;

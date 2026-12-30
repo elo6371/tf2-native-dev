@@ -50,6 +50,29 @@ std::size_t lastPositionAtOrBefore(const std::vector<EntityTransformSample>& row
     }
     return best;
   }
+  struct InterpCursorSlot {
+    const EntityTransformSample* rowsPtr = nullptr;
+    std::size_t firstRow = 0u;
+    std::size_t rowCount = 0u;
+    std::size_t offset = 0u;
+  };
+  constexpr std::size_t kCursorSlots = 1024u;
+  static thread_local InterpCursorSlot s_cursors[kCursorSlots]{};
+  const std::size_t slotIdx = (first * 2654435761u ^ count) & (kCursorSlots - 1u);
+  auto& cur = s_cursors[slotIdx];
+  if (cur.rowsPtr == rows.data() && cur.firstRow == first && cur.rowCount == count && cur.offset < count) {
+    std::size_t off = cur.offset;
+    if (static_cast<double>(rows[index.order[first + off]].tick) <= sceneTick) {
+      if (off + 1u == count || static_cast<double>(rows[index.order[first + off + 1u]].tick) > sceneTick) {
+        return first + off;
+      }
+      ++off;
+      if (off + 1u == count || static_cast<double>(rows[index.order[first + off + 1u]].tick) > sceneTick) {
+        cur.offset = off;
+        return first + off;
+      }
+    }
+  }
   std::size_t low = 0u;
   std::size_t high = count;
   while (low < high) {
@@ -60,8 +83,12 @@ std::size_t lastPositionAtOrBefore(const std::vector<EntityTransformSample>& row
       high = middle;
     }
   }
-  if (low == 0u) return first;
-  return first + (low - 1u);
+  const std::size_t resOff = (low == 0u) ? 0u : (low - 1u);
+  cur.rowsPtr = rows.data();
+  cur.firstRow = first;
+  cur.rowCount = count;
+  cur.offset = resOff;
+  return first + resOff;
 }
 
 // S18.1: the slot question has no generation, but it does have a clock.

@@ -211,6 +211,8 @@ struct FxProjectile {
   float dir[3] = {1.0f, 0.0f, 0.0f};
   bool hasDir = false;
   bool atRest = false;
+  bool hasTouched = false;
+  bool touched = false;
   bool critical = false;
   std::int32_t deflected = 0;
   std::int32_t type = 0;  // TF_GL_MODE_* for pipebombs
@@ -280,6 +282,16 @@ struct FxRibbon {
   float beamMuzzleWeightB = 0.0f;
 };
 
+struct FxSphere {
+  float center[3] = {0.0f, 0.0f, 0.0f};
+  float radius = 16.0f;
+  float color[4] = {1.0f, 1.0f, 1.0f, 0.5f};
+  float rimBoost = 0.0f;
+  bool isRangeShell = false;
+  bool isInnerRange = false;
+  FxBlend blend = FxBlend::Alpha;
+};
+
 struct FxBuildOptions {
   bool beam = true;
   bool flame = true;
@@ -295,6 +307,7 @@ struct GameplayFxDrawList {
   std::int32_t tick = -1;
   std::vector<FxSprite> sprites;
   std::vector<FxRibbon> ribbons;
+  std::vector<FxSphere> spheres;
   std::size_t beams = 0;
   std::size_t chargedBeams = 0;
   std::size_t flames = 0;

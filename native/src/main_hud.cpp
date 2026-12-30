@@ -1218,15 +1218,23 @@ constexpr std::size_t kHudLiveMaxNameChars = 24;
 // (or via m_hRedKothTimer/m_hBlueKothTimer EHandles on CTFGameRulesProxy).
 const char* hudGameMode(const std::vector<tf2::native::EntityState>& states,
     const tf2::native::DemoNetworkSummary& summary, const std::string& mapName) {
-  for (const auto& state : states) {
-    const auto* schema = hudLiveSchemaName(summary, state.classId);
-    if (!schema || *schema != "CTeamTrainWatcher") continue;
-    std::int32_t disabled = 0;
-    if (!hudLiveInt(state, "m_bDisabled", disabled) || disabled == 0) return "Payload";
+  std::int32_t trainWatcherClassId = -1;
+  std::int32_t gameRulesClassId = -1;
+  for (const auto& schema : summary.serverClassSchemas) {
+    if (schema.name == "CTeamTrainWatcher") trainWatcherClassId = static_cast<std::int32_t>(schema.id);
+    else if (schema.name == "CTFGameRulesProxy") gameRulesClassId = static_cast<std::int32_t>(schema.id);
   }
+  const tf2::native::EntityState* rulesState = nullptr;
   for (const auto& state : states) {
-    const auto* schema = hudLiveSchemaName(summary, state.classId);
-    if (!schema || *schema != "CTFGameRulesProxy") continue;
+    if (trainWatcherClassId >= 0 && state.classId == trainWatcherClassId) {
+      std::int32_t disabled = 0;
+      if (!hudLiveInt(state, "m_bDisabled", disabled) || disabled == 0) return "Payload";
+    } else if (!rulesState && gameRulesClassId >= 0 && state.classId == gameRulesClassId) {
+      rulesState = &state;
+    }
+  }
+  if (rulesState) {
+    const auto& state = *rulesState;
     std::int32_t koth = 0;
     if (hudLiveInt(state, "m_bPlayingKoth", koth) && koth != 0) return "KOTH";
     std::int32_t kothTimer = 0;
@@ -1237,17 +1245,18 @@ const char* hudGameMode(const std::vector<tf2::native::EntityState>& states,
     };
     if (validHandle("m_hRedKothTimer") || validHandle("m_hBlueKothTimer")) return "KOTH";
     std::int32_t type = 0;
-    if (!hudLiveInt(state, "m_nGameType", type)) continue;
-    switch (type) {
-      case 1: return "CTF";
-      case 2: return "Control Points";
-      case 3: return "Payload";
-      case 4: return "Arena";
-      case 5: return "Mann vs. Machine";
-      case 6: return "Robot Destruction";
-      case 7: return "PASS Time";
-      case 8: return "Player Destruction";
-      default: break;
+    if (hudLiveInt(state, "m_nGameType", type)) {
+      switch (type) {
+        case 1: return "CTF";
+        case 2: return "Control Points";
+        case 3: return "Payload";
+        case 4: return "Arena";
+        case 5: return "Mann vs. Machine";
+        case 6: return "Robot Destruction";
+        case 7: return "PASS Time";
+        case 8: return "Player Destruction";
+        default: break;
+      }
     }
   }
   const std::string map = tf2::native::minimapNormalizeMapName(mapName);
@@ -1383,10 +1392,12 @@ void hudLiveProjectName(const std::string& raw, HudLiveName& name) {
   }
   tf2::native::wideToUtf8(display, name.display);
   if (name.slug.empty()) name.slug = "unnamed";
-  char hex[3];
-  for (const char ch : raw) {
-    std::snprintf(hex, sizeof(hex), "%02x", static_cast<unsigned>(static_cast<unsigned char>(ch)));
-    name.rawHex += hex;
+  if (traceActive()) {
+    char hex[3];
+    for (const char ch : raw) {
+      std::snprintf(hex, sizeof(hex), "%02x", static_cast<unsigned>(static_cast<unsigned char>(ch)));
+      name.rawHex += hex;
+    }
   }
 }
 
@@ -2481,27 +2492,59 @@ void ensureKillfeedIconsLoaded(const tf2::native::MatchTimelineReport& timeline,
     }
   }
   if (!g_killfeedAssetsOk || !g_killfeedChain) return;
-  const std::size_t sig = timeline.kills.size() * 131u + timeline.objectKills.size() + 1u;
-  if (g_killfeedAtlasSig != sig) {
-    g_killfeedAtlasSig = sig;
+  static const tf2::native::MatchTimelineReport* s_atlasTimelinePtr = nullptr;
+  static std::size_t s_atlasKills = static_cast<std::size_t>(-1);
+  static std::size_t s_atlasObjKills = static_cast<std::size_t>(-1);
+  static std::int32_t s_atlasFirst = -1;
+  static std::int32_t s_atlasLast = -1;
+  const bool timelineChanged = s_atlasTimelinePtr != &timeline
+      || s_atlasKills != timeline.kills.size()
+      || s_atlasObjKills != timeline.objectKills.size()
+      || s_atlasFirst != timeline.firstServerTick
+      || s_atlasLast != timeline.lastServerTick;
+  if (timelineChanged || g_killIconAtlas.empty()) {
+    s_atlasTimelinePtr = &timeline;
+    s_atlasKills = timeline.kills.size();
+    s_atlasObjKills = timeline.objectKills.size();
+    s_atlasFirst = timeline.firstServerTick;
+    s_atlasLast = timeline.lastServerTick;
+    std::size_t sig = static_cast<std::size_t>(timeline.kills.size()) * 1315423911u
+        ^ (static_cast<std::size_t>(timeline.objectKills.size()) * 2654435761u)
+        ^ (static_cast<std::size_t>(timeline.firstServerTick) * 97u)
+        ^ (static_cast<std::size_t>(timeline.lastServerTick) * 193u)
+        ^ 1u;
+    const auto mixKey = [&](std::string_view k) {
+      for (unsigned char ch : k) {
+        sig = (sig ^ ch) * 1099511628211ull;
+      }
+      sig ^= 0x9e3779b9u;
+    };
     std::vector<std::string> keys;
     keys.reserve(timeline.kills.size() + timeline.objectKills.size() + 1);
     for (const auto& k : timeline.kills) {
-      keys.push_back(tf2::native::resolveKillIconKey(k.weaponRaw, k.weapon, k.customKill, g_modTextureIndex));
+      std::string key = tf2::native::resolveKillIconKey(k.weaponRaw, k.weapon, k.customKill, g_modTextureIndex);
+      mixKey(key);
+      keys.push_back(std::move(key));
     }
     for (const auto& k : timeline.objectKills) {
-      keys.push_back(tf2::native::resolveKillIconKey(k.weaponRaw, k.weapon, k.customKill, g_modTextureIndex));
+      std::string key = tf2::native::resolveKillIconKey(k.weaponRaw, k.weapon, k.customKill, g_modTextureIndex);
+      mixKey(key);
+      keys.push_back(std::move(key));
     }
-    std::string err;
-    if (tf2::native::buildKillIconAtlas(g_modTextureIndex, keys, *g_killfeedChain, g_killIconAtlas, &err)) {
-      g_killfeedAtlasTag = "killfeed-atlas#" + std::to_string(sig);
-    } else {
-      g_killIconAtlas = tf2::native::KillIconAtlas{};
-      g_killfeedAtlasTag.clear();
+    if (g_killfeedAtlasSig != sig || g_killIconAtlas.empty()) {
+      g_killfeedAtlasSig = sig;
+      std::string err;
+      if (tf2::native::buildKillIconAtlas(g_modTextureIndex, keys, *g_killfeedChain, g_killIconAtlas, &err)) {
+        g_killfeedAtlasTag = "killfeed-atlas#" + std::to_string(sig);
+      } else {
+        g_killIconAtlas = tf2::native::KillIconAtlas{};
+        g_killfeedAtlasTag.clear();
+        traceFmt("killfeed: atlas build failed reason=%s keys=%zu", err.c_str(), keys.size());
+      }
     }
   }
-  if (renderer != nullptr && !g_killIconAtlas.empty() && !g_killfeedAtlasTag.empty() &&
-      renderer->hudImageTextureTag() != g_killfeedAtlasTag) {
+  if (renderer != nullptr && !g_killIconAtlas.empty() && !g_killfeedAtlasTag.empty()
+      && (!renderer->hudImageTextureReady() || renderer->hudImageTextureTag() != g_killfeedAtlasTag)) {
     std::string err;
     renderer->setHudImageTexture(g_killIconAtlas.width, g_killIconAtlas.height,
         g_killIconAtlas.rgba.data(), g_killfeedAtlasTag, &err);
@@ -3319,6 +3362,8 @@ void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
     static std::int32_t s_kfPlaybackTick = -2;
     static std::int32_t s_kfObserved = -2;
     static bool s_kfAssetsOk = false;
+    static std::string s_kfAtlasTag;
+    static bool s_kfAtlasReady = false;
     static bool s_kfBroadcast = false;
     static float s_kfAvoidLeft = -1.0f;
     static RECT s_kfViewport{};
@@ -3330,6 +3375,8 @@ void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
       && s_kfPlaybackTick == playbackTick
       && s_kfObserved == observedEntity
       && s_kfAssetsOk == g_killfeedAssetsOk
+      && s_kfAtlasReady == !g_killIconAtlas.empty()
+      && s_kfAtlasTag == g_killfeedAtlasTag
       && s_kfBroadcast == g_hudBroadcast
       && s_kfAvoidLeft == (g_hudBroadcast ? g_workspaceBroadcastAvoidLeft : 0.0f)
       && s_kfViewport.left == g_hudBroadcastViewport.left
@@ -3359,6 +3406,8 @@ void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
       s_kfPlaybackTick = playbackTick;
       s_kfObserved = observedEntity;
       s_kfAssetsOk = g_killfeedAssetsOk;
+      s_kfAtlasReady = !g_killIconAtlas.empty();
+      s_kfAtlasTag = g_killfeedAtlasTag;
       s_kfBroadcast = g_hudBroadcast;
       s_kfAvoidLeft = g_hudBroadcast ? g_workspaceBroadcastAvoidLeft : 0.0f;
       s_kfViewport = g_hudBroadcastViewport;

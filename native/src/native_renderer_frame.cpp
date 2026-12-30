@@ -327,8 +327,22 @@ bool Renderer::draw(float clearRed, float clearGreen, float clearBlue, const REC
 }
 
 bool Renderer::drawPopout(float clearRed, float clearGreen, float clearBlue) {
-  if (!context_ || !popoutSwapChain_ || !popoutTarget_ || !popoutDepthStencilView_
-      || popoutWidth_ < 2u || popoutHeight_ < 2u) {
+  if (!context_ || !popoutSwapChain_ || popoutWidth_ < 2u || popoutHeight_ < 2u) {
+    return false;
+  }
+  // Keep the popout back buffer matched to the live physical client rect so DWM
+  // never stretches a stale smaller buffer (blurry window after maximize/DPI move).
+  if (popoutWindow_ && IsWindow(popoutWindow_) && !IsIconic(popoutWindow_)) {
+    RECT cr{};
+    if (GetClientRect(popoutWindow_, &cr)) {
+      const UINT cw = static_cast<UINT>((std::max)(0L, cr.right - cr.left));
+      const UINT ch = static_cast<UINT>((std::max)(0L, cr.bottom - cr.top));
+      if (cw >= 2u && ch >= 2u && (cw != popoutWidth_ || ch != popoutHeight_)) {
+        resizePopoutWindow(cw, ch);
+      }
+    }
+  }
+  if (!popoutTarget_ || !popoutDepthStencilView_ || popoutWidth_ < 2u || popoutHeight_ < 2u) {
     return false;
   }
   struct PopoutStateGuard {
@@ -404,7 +418,8 @@ bool Renderer::drawPopout(float clearRed, float clearGreen, float clearBlue) {
       r.hudEnabled_ = false;
       r.sniperZoomed_ = false;
       r.sniperScope_ = {};
-      r.mapOverviewBlurOpen_.reset();
+      // Explicitly false (not nullopt): blurSceneIfEnabled() treats nullopt as true.
+      r.mapOverviewBlurOpen_ = false;
       r.settings_.vsync = false;
       r.projectedSceneText_.clear();
       r.paneCountThisDraw_ = kPaneMaxPanes;
@@ -898,7 +913,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   // depth output, which is the state early-z needs. That is also why this is a
   // separate shader rather than a mode switch in the world one.
   bool skyDrawPending = false;
-  auto drawWorldSkyBox = [this, &viewport, &skyViewport]() {
+  auto drawWorldSkyBox = [this, &viewport, &skyViewport](bool skipWorldRestore) {
     context_->RSSetViewports(1, &skyViewport);
     const UINT skyStride = sizeof(WorldVertex), skyOffset = 0;
     auto* skyBuffer = worldSkyVertexBuffer_.Get();
@@ -929,6 +944,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     worldSkyFarPlane_ = true;
     worldSkyDedicatedShader_ = true;
     capturePassDepth("10-sky");
+    if (skipWorldRestore) return;
     // The next world draw must not inherit the sky's cube or its cull state.
     // T10: "the world's cull state" is the one the caller configured -- the
     // no-cull diagnostic must survive the sky's restore, or the capture's
@@ -993,23 +1009,22 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       // was built with -- the world loop does the same and for the same reason:
       // one draw binds one atlas, so a sky spanning batches would otherwise be
       // sampled with the first batch's tile rectangles.
+      // Batch t6..t10 and shadow-cache slot binds to cut D3D11 driver overhead.
+      ID3D11ShaderResourceView* boundAux[5] = {
+        reinterpret_cast<ID3D11ShaderResourceView*>(static_cast<std::uintptr_t>(1)),
+        nullptr, nullptr, nullptr, nullptr};
       for (const auto& range : worldSky3dBatches_) {
         if (range.indexCount == 0) continue;
         if (range.subBatch < 0
             || static_cast<std::size_t>(range.subBatch) >= worldDrawBatches_.size()) continue;
         const auto& batch = worldDrawBatches_[static_cast<std::size_t>(range.subBatch)];
-        ID3D11ShaderResourceView* albedoView = batch.albedoView;
-        ID3D11ShaderResourceView* blendView = batch.blendView;
-        ID3D11ShaderResourceView* blendModulateView = batch.modulateView;
-        ID3D11ShaderResourceView* bumpAtlasView = batch.bumpView;
-        ID3D11ShaderResourceView* bump2AtlasView = batch.bump2View;
-        ID3D11ShaderResourceView* detailView = batch.detailView;
-        bindSlot0(albedoView, "world-sky3d");
-        context_->PSSetShaderResources(6, 1, &blendView);
-        context_->PSSetShaderResources(7, 1, &blendModulateView);
-        context_->PSSetShaderResources(8, 1, &bumpAtlasView);
-        context_->PSSetShaderResources(9, 1, &bump2AtlasView);
-        context_->PSSetShaderResources(10, 1, &detailView);
+        bindSlot0(batch.albedoView, "world-sky3d");
+        ID3D11ShaderResourceView* auxViews[5] = {
+          batch.blendView, batch.modulateView, batch.bumpView, batch.bump2View, batch.detailView};
+        if (std::memcmp(auxViews, boundAux, sizeof(auxViews)) != 0) {
+          context_->PSSetShaderResources(6, 5, auxViews);
+          std::memcpy(boundAux, auxViews, sizeof(auxViews));
+        }
         context_->DrawIndexed(range.indexCount, range.firstIndex, 0);
         drawnTriangles += static_cast<int>(range.indexCount / 3u);
       }
@@ -1045,7 +1060,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
   auto flushSkyPasses = [&]() -> bool {
     bool ranSky3d = false;
     if (skyDrawPending) {
-      drawWorldSkyBox();
+      drawWorldSkyBox(sky3dDrawPending);
       skyDrawPending = false;
     }
     if (sky3dDrawPending) {
@@ -1507,16 +1522,23 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       for (std::size_t slot = 0; slot < nearestCount; ++slot) {
         const auto& candidate = nearest[slot];
         const auto& light = worldLights_.lights[candidate.index];
+        // Precompute invRadius and normalize spotlight direction on CPU to remove
+        // per-pixel division and normalization inside the 16-light loop.
+        const float scaledRadius = std::max(light.radius * lightScale, 1.0e-4f);
         constants.lightPositionRadius[slot] = XMFLOAT4(candidate.x, candidate.y,
-          candidate.z, light.radius * lightScale);
-        // Colour premultiplied by intensity so the shader's loop is one
-        // multiply; w carries cosOuter, which the cone's smoothstep needs and
-        // which the colour slot is otherwise not using.
+          candidate.z, 1.0f / scaledRadius);
         constants.lightColorIntensity[slot] = XMFLOAT4(
           light.color[0] * light.intensity, light.color[1] * light.intensity,
           light.color[2] * light.intensity, light.coneCosOuter);
-        constants.lightDirectionAndCone[slot] = XMFLOAT4(
-          light.direction[0], light.direction[1], light.direction[2], light.coneCosInner);
+        float dx = light.direction[0];
+        float dy = light.direction[1];
+        float dz = light.direction[2];
+        const float dLenSq = dx * dx + dy * dy + dz * dz;
+        if (dLenSq > 1.0e-8f && dLenSq < 1.0e8f) {
+          const float inv = 1.0f / std::sqrt(dLenSq);
+          dx *= inv; dy *= inv; dz *= inv;
+        }
+        constants.lightDirectionAndCone[slot] = XMFLOAT4(dx, dy, dz, light.coneCosInner);
         constants.lightConeParams[slot] = XMFLOAT4(light.exponent,
           light.coneCosOuter >= 0.0f ? 1.0f : 0.0f, 0.0f, 0.0f);
       }
@@ -1870,18 +1892,12 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         || !worldInputLayout_ || !worldConstants_ || !worldDynamicBrushConstants_) return;
     const UINT stride = sizeof(WorldVertex), offset = 0;
     auto* buffer = worldDynamicBrushVertexBuffer_.Get();
-    auto* constants = worldConstants_.Get();
     auto* brushConstants = worldDynamicBrushConstants_.Get();
     ID3D11Buffer* noIndex = nullptr;
     context_->IASetIndexBuffer(noIndex, DXGI_FORMAT_R32_UINT, 0);
-    context_->IASetInputLayout(worldInputLayout_.Get());
     context_->IASetVertexBuffers(0, 1, &buffer, &stride, &offset);
     context_->VSSetShader(worldDynamicBrushVertexShader_.Get(), nullptr, 0);
-    context_->VSSetConstantBuffers(0, 1, &constants);
     context_->VSSetConstantBuffers(1, 1, &brushConstants);
-    context_->PSSetShader(worldPixelShader_.Get(), nullptr, 0);
-    context_->PSSetConstantBuffers(0, 1, &constants);
-    context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
     context_->RSSetState(worldBackfaceCull_ ? rasterizerState_.Get()
                                             : worldNoCullRasterizerState_.Get());
     context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
@@ -1899,11 +1915,17 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     cb.worldBoxOriginScale = DirectX::XMFLOAT4(
       worldCenterX_, worldCenterY_, worldMinZ_, worldHorizontalScale_);
     cb.dynamicFeatureFlags = DirectX::XMFLOAT4(worldFog_.enabled ? 32.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+    bool hasLastRows = false;
+    float lastRows[12]{};
     for (const auto& entry : worldDynamicBrushDrawEntries_) {
-      cb.row0 = DirectX::XMFLOAT4(entry.rows[0], entry.rows[1], entry.rows[2], entry.rows[3]);
-      cb.row1 = DirectX::XMFLOAT4(entry.rows[4], entry.rows[5], entry.rows[6], entry.rows[7]);
-      cb.row2 = DirectX::XMFLOAT4(entry.rows[8], entry.rows[9], entry.rows[10], entry.rows[11]);
-      updateDynamicConstantBuffer(context_.Get(), brushConstants, &cb, sizeof(cb));
+      if (!hasLastRows || std::memcmp(entry.rows, lastRows, sizeof(lastRows)) != 0) {
+        cb.row0 = DirectX::XMFLOAT4(entry.rows[0], entry.rows[1], entry.rows[2], entry.rows[3]);
+        cb.row1 = DirectX::XMFLOAT4(entry.rows[4], entry.rows[5], entry.rows[6], entry.rows[7]);
+        cb.row2 = DirectX::XMFLOAT4(entry.rows[8], entry.rows[9], entry.rows[10], entry.rows[11]);
+        updateDynamicConstantBuffer(context_.Get(), brushConstants, &cb, sizeof(cb));
+        std::memcpy(lastRows, entry.rows, sizeof(lastRows));
+        hasLastRows = true;
+      }
       context_->Draw(entry.vertexCount, entry.vertexStart);
       ++worldDynamicBrushDrawCalls_;
     }
@@ -2008,79 +2030,89 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       bool blendedStateSet = false;
       bool decalStateSet = false;
       int worldBatchOrdinal = 0;
+      ID3D11BlendState* wBoundBlend = reinterpret_cast<ID3D11BlendState*>(static_cast<std::uintptr_t>(1));
+      ID3D11DepthStencilState* wBoundDepth = nullptr;
+      ID3D11RasterizerState* wBoundRs = nullptr;
+      ID3D11ShaderResourceView* wBoundAux[5] = {
+        reinterpret_cast<ID3D11ShaderResourceView*>(static_cast<std::uintptr_t>(1)),
+        nullptr, nullptr, nullptr, nullptr};
+      const auto resetWorldStateCache = [&]() {
+        wBoundBlend = reinterpret_cast<ID3D11BlendState*>(static_cast<std::uintptr_t>(1));
+        wBoundDepth = nullptr;
+        wBoundRs = nullptr;
+        wBoundAux[0] = reinterpret_cast<ID3D11ShaderResourceView*>(static_cast<std::uintptr_t>(1));
+      };
       for (const auto& batch : worldDrawBatches_) {
         if (batch.indexCount == 0) continue;
         // T96 / T6.5: the blended and decal sub-batches switch device state.
         // Decals ($decal 1) draw after opaque and blended batches with a depth
         // bias and depth writes disabled so coplanar wall signs never z-fight.
+        ID3D11BlendState* wantBlend = nullptr;
+        ID3D11DepthStencilState* wantDepth = depthStencilState_.Get();
+        ID3D11RasterizerState* wantRs = (batch.noCull || !worldBackfaceCull_)
+          ? worldNoCullRasterizerState_.Get() : rasterizerState_.Get();
+        const char* depthNote = nullptr;
         if (batch.alphaMode == 2) {
           if (flushSkyPasses()) {
             context_->IASetIndexBuffer(worldIndexBuffer_.Get(), DXGI_FORMAT_R32_UINT, 0);
+            resetWorldStateCache();
           }
-          context_->OMSetBlendState(worldAlphaBlendState_.Get(), nullptr, 0xffffffffu);
+          wantBlend = worldAlphaBlendState_.Get();
           if (worldDecalDepthStencilState_) {
-            context_->OMSetDepthStencilState(worldDecalDepthStencilState_.Get(), 0);
-            noteDepthState("world-decal:bias-nowrite");
+            wantDepth = worldDecalDepthStencilState_.Get();
+            depthNote = "world-decal:bias-nowrite";
           } else {
-            context_->OMSetDepthStencilState(worldBlendedDepthStencilState_.Get(), 0);
+            wantDepth = worldBlendedDepthStencilState_.Get();
           }
-          if (worldDecalRasterizerState_) {
-            context_->RSSetState(worldDecalRasterizerState_.Get());
-          }
+          if (worldDecalRasterizerState_) wantRs = worldDecalRasterizerState_.Get();
           decalStateSet = true;
           blendedStateSet = true;
         } else if (batch.alphaMode == 3) {
-          // $additive world brushes (e.g. cp_gullywash glasswindow002c) draw
-          // after opaque geometry and sky passes with depth writes off.
           if (flushSkyPasses()) {
             context_->IASetIndexBuffer(worldIndexBuffer_.Get(), DXGI_FORMAT_R32_UINT, 0);
+            resetWorldStateCache();
           }
-          context_->OMSetBlendState(
-            mapAdditiveBlendState_ ? mapAdditiveBlendState_.Get() : worldAlphaBlendState_.Get(),
-            nullptr, 0xffffffffu);
-          context_->OMSetDepthStencilState(worldBlendedDepthStencilState_.Get(), 0);
-          context_->RSSetState((batch.noCull || !worldBackfaceCull_)
+          wantBlend = mapAdditiveBlendState_ ? mapAdditiveBlendState_.Get() : worldAlphaBlendState_.Get();
+          wantDepth = worldBlendedDepthStencilState_.Get();
+          wantRs = (batch.noCull || !worldBackfaceCull_)
             ? (worldTranslucentNoCullRasterizerState_ ? worldTranslucentNoCullRasterizerState_.Get() : worldNoCullRasterizerState_.Get())
-            : (worldTranslucentRasterizerState_ ? worldTranslucentRasterizerState_.Get() : rasterizerState_.Get()));
-          noteDepthState("world-additive:write-off");
+            : (worldTranslucentRasterizerState_ ? worldTranslucentRasterizerState_.Get() : rasterizerState_.Get());
+          depthNote = "world-additive:write-off";
           blendedStateSet = true;
         } else if (batch.alphaMode == 1) {
-          // W-1 perf A/B: every opaque batch has written depth and the blended
-          // ones are about to composite over it -- the sky belongs between
-          // them, or a translucent surface would be over-painted by it.
           if (flushSkyPasses()) {
             context_->IASetIndexBuffer(worldIndexBuffer_.Get(), DXGI_FORMAT_R32_UINT, 0);
+            resetWorldStateCache();
           }
-          context_->OMSetBlendState(worldAlphaBlendState_.Get(), nullptr, 0xffffffffu);
-          context_->OMSetDepthStencilState(worldBlendedDepthStencilState_.Get(), 0);
-          context_->RSSetState((batch.noCull || !worldBackfaceCull_)
+          wantBlend = worldAlphaBlendState_.Get();
+          wantDepth = worldBlendedDepthStencilState_.Get();
+          wantRs = (batch.noCull || !worldBackfaceCull_)
             ? (worldTranslucentNoCullRasterizerState_ ? worldTranslucentNoCullRasterizerState_.Get() : worldNoCullRasterizerState_.Get())
-            : (worldTranslucentRasterizerState_ ? worldTranslucentRasterizerState_.Get() : rasterizerState_.Get()));
-          noteDepthState("world-blended:write-off");
+            : (worldTranslucentRasterizerState_ ? worldTranslucentRasterizerState_.Get() : rasterizerState_.Get());
+          depthNote = "world-blended:write-off";
           blendedStateSet = true;
-        } else {
-          context_->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
-          context_->RSSetState((batch.noCull || !worldBackfaceCull_)
-            ? worldNoCullRasterizerState_.Get() : rasterizerState_.Get());
         }
-        ID3D11ShaderResourceView* albedoView = batch.albedoView;
-        bindSlot0(albedoView, "world-batch");
-        // The second layer and its mask are per batch: a batch that holds no
-        // blended tile has no blend atlas, and binding the previous batch's
-        // would let a terrain tile bleed into a batch with no terrain.
-        ID3D11ShaderResourceView* blendView = batch.blendView;
-        ID3D11ShaderResourceView* blendModulateView = batch.modulateView;
-        context_->PSSetShaderResources(6, 1, &blendView);
-        context_->PSSetShaderResources(7, 1, &blendModulateView);
-        // T27: the material's own normal maps and the detail layer. The detail
-        // texture is the same for every batch (it is one forced resource, see
-        // the member's comment); the two normal atlases are per batch.
-        ID3D11ShaderResourceView* bumpAtlasView = batch.bumpView;
-        ID3D11ShaderResourceView* bump2AtlasView = batch.bump2View;
-        ID3D11ShaderResourceView* detailView = batch.detailView;
-        context_->PSSetShaderResources(8, 1, &bumpAtlasView);
-        context_->PSSetShaderResources(9, 1, &bump2AtlasView);
-        context_->PSSetShaderResources(10, 1, &detailView);
+        if (wantBlend != wBoundBlend) {
+          context_->OMSetBlendState(wantBlend, nullptr, 0xffffffffu);
+          wBoundBlend = wantBlend;
+        }
+        if (wantDepth != wBoundDepth) {
+          context_->OMSetDepthStencilState(wantDepth, 0);
+          wBoundDepth = wantDepth;
+          if (depthNote) noteDepthState(depthNote);
+        }
+        if (wantRs != wBoundRs) {
+          context_->RSSetState(wantRs);
+          wBoundRs = wantRs;
+        }
+        bindSlot0(batch.albedoView, "world-batch");
+        // Batch t6..t10 into a single SRV call when any view changes.
+        ID3D11ShaderResourceView* auxViews[5] = {
+          batch.blendView, batch.modulateView, batch.bumpView, batch.bump2View, batch.detailView};
+        if (std::memcmp(auxViews, wBoundAux, sizeof(auxViews)) != 0) {
+          context_->PSSetShaderResources(6, 5, auxViews);
+          std::memcpy(wBoundAux, auxViews, sizeof(auxViews));
+        }
         // The cross-pass question, measured where it can go wrong: a world
         // draw that happens while a weapon's albedo is the bound t0.
         if (isWeaponMaterialView(lastSlot0View_)) ++worldDrawsWithWeaponTexture_;
@@ -2180,7 +2212,7 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
           }
         }
         ++worldBatchDrawCalls_;
-        if (albedoView) ++worldBatchTexturedDrawCalls_;
+        if (batch.albedoView) ++worldBatchTexturedDrawCalls_;
       }
       flushSkyPasses();
       // Put the state back before the water and entity passes: an
@@ -2534,15 +2566,23 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
     ID3D11Buffer* boundVb = nullptr;
     UINT boundVbOffset = (std::numeric_limits<UINT>::max)();
     ID3D11Buffer* boundIb = reinterpret_cast<ID3D11Buffer*>(static_cast<std::uintptr_t>(1));
+    ID3D11PixelShader* boundPs = worldPixelShader_.Get();
     bool hasProxyConstants = false;
     ModelMaterialProxyConstantsData lastProxyConstants{};
     for (int pass = drawSkyProps ? 0 : 2; pass < 4; ++pass) {
     const bool skybox = pass < 2;
     const int blended = pass % 2;
     if (pass == 0 || (pass == 2 && drawSkyProps)) {
-      const auto& constants = skybox ? sky3dConstants : entityConstants;
       context_->RSSetViewports(1, skybox ? &skyViewport : &viewport);
-      updateDynamicConstantBuffer(context_.Get(), worldConstants_.Get(), &constants, sizeof(constants));
+      if (skybox && worldSky3dConstants_) {
+        ID3D11Buffer* skyCb = worldSky3dConstants_.Get();
+        context_->VSSetConstantBuffers(0, 1, &skyCb);
+        context_->PSSetConstantBuffers(0, 1, &skyCb);
+      } else {
+        ID3D11Buffer* worldCb = worldConstants_.Get();
+        context_->VSSetConstantBuffers(0, 1, &worldCb);
+        context_->PSSetConstantBuffers(0, 1, &worldCb);
+      }
     }
     for (const auto& range : entityModelDrawRanges_) {
       if (range.skybox != skybox) continue;
@@ -2601,6 +2641,12 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         context_->OMSetDepthStencilState(wantDepth, 0);
         boundDepth = wantDepth;
         noteDepthState(range.translucent ? "entity-blended:write-off" : "entity:write-all");
+      }
+      ID3D11PixelShader* wantPs = ((range.materialFlags & 16u) == 0u && worldOpaquePixelShader_)
+        ? worldOpaquePixelShader_.Get() : worldPixelShader_.Get();
+      if (wantPs != boundPs) {
+        context_->PSSetShader(wantPs, nullptr, 0);
+        boundPs = wantPs;
       }
       auto* rangeView = range.textureView;
       if (rangeView != boundTex0) {
@@ -2663,6 +2709,9 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         lastLoggedSkyPropRanges[slot] = skyPropRanges;
         std::printf("sky3d: staticPropDrawRanges=%u pane=%u\n", skyPropRanges, paneIndex);
       }
+    }
+    if (boundPs != worldPixelShader_.Get()) {
+      context_->PSSetShader(worldPixelShader_.Get(), nullptr, 0);
     }
     context_->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0);
     context_->RSSetState(rasterizerState_.Get());
@@ -2846,7 +2895,65 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
               context_->PSSetShaderResources(0, 1, &maskSrv);
               context_->OMSetDepthStencilState(hudDepthStencilState_.Get(), 0);
               context_->OMSetBlendState(worldAlphaBlendState_.Get(), nullptr, 0xffffffffu);
+              // Scissor the Sobel composite to the projected union bbox of outlined instances (+4px).
+              bool useSobelScissor = false;
+              D3D11_RECT sobelScissor{};
+              if (hudRasterizerState_ && !overlayInstances_.empty() && viewport.Width > 0.0f && viewport.Height > 0.0f) {
+                float minX = 1.0e30f, minY = 1.0e30f, maxX = -1.0e30f, maxY = -1.0e30f;
+                bool validAll = true;
+                bool anyInst = false;
+                const DirectX::XMMATRIX mvpMat = DirectX::XMLoadFloat4x4(&overlayConstants.mvp);
+                for (const auto& range : overlayDrawRanges_) {
+                  if (range.depth != list.depth || !range.vertexBuffer
+                      || range.vertexCount < 3 || range.instanceCount == 0) continue;
+                  for (UINT idx = range.instanceStart; idx < range.instanceStart + range.instanceCount && validAll; ++idx) {
+                    if (idx >= overlayInstanceCount_ || idx >= overlayInstances_.size()) break;
+                    anyInst = true;
+                    const auto& inst = overlayInstances_[idx];
+                    for (int c = 0; c < 8; ++c) {
+                      const float wx = (c & 1) ? inst.worldMax[0] : inst.worldMin[0];
+                      const float wy = (c & 2) ? inst.worldMax[1] : inst.worldMin[1];
+                      const float wz = (c & 4) ? inst.worldMax[2] : inst.worldMin[2];
+                      const DirectX::XMVECTOR clip = DirectX::XMVector4Transform(
+                        DirectX::XMVectorSet(wx, wy, wz, 1.0f), mvpMat);
+                      const float cw = DirectX::XMVectorGetW(clip);
+                      if (cw <= 1.0e-4f || !std::isfinite(cw)) { validAll = false; break; }
+                      const float sx = viewport.TopLeftX
+                        + (DirectX::XMVectorGetX(clip) / cw * 0.5f + 0.5f) * viewport.Width;
+                      const float sy = viewport.TopLeftY
+                        + (0.5f - DirectX::XMVectorGetY(clip) / cw * 0.5f) * viewport.Height;
+                      if (sx < minX) minX = sx;
+                      if (sx > maxX) maxX = sx;
+                      if (sy < minY) minY = sy;
+                      if (sy > maxY) maxY = sy;
+                    }
+                  }
+                  if (!validAll) break;
+                }
+                if (anyInst && validAll && minX <= maxX && minY <= maxY) {
+                  // Pad Sobel scissor by at least 8px (or outline expand width + 4px) so thick/DPI outlines never clip.
+                  const float expandPx = std::isfinite(overlayConstants.cameraPositionAndExpand.w)
+                    ? (std::max)(0.0f, overlayConstants.cameraPositionAndExpand.w) : 0.0f;
+                  const LONG sobelPad = (std::max)(8L, static_cast<LONG>(std::ceil(expandPx)) + 4L);
+                  sobelScissor.left = std::clamp(static_cast<LONG>(std::floor(minX)) - sobelPad,
+                    static_cast<LONG>(viewport.TopLeftX), static_cast<LONG>(viewport.TopLeftX + viewport.Width));
+                  sobelScissor.top = std::clamp(static_cast<LONG>(std::floor(minY)) - sobelPad,
+                    static_cast<LONG>(viewport.TopLeftY), static_cast<LONG>(viewport.TopLeftY + viewport.Height));
+                  sobelScissor.right = std::clamp(static_cast<LONG>(std::ceil(maxX)) + sobelPad,
+                    sobelScissor.left, static_cast<LONG>(viewport.TopLeftX + viewport.Width));
+                  sobelScissor.bottom = std::clamp(static_cast<LONG>(std::ceil(maxY)) + sobelPad,
+                    sobelScissor.top, static_cast<LONG>(viewport.TopLeftY + viewport.Height));
+                  useSobelScissor = (sobelScissor.right > sobelScissor.left && sobelScissor.bottom > sobelScissor.top);
+                }
+              }
+              if (useSobelScissor) {
+                context_->RSSetState(hudRasterizerState_.Get());
+                context_->RSSetScissorRects(1, &sobelScissor);
+              }
               context_->Draw(3, 0);
+              if (useSobelScissor) {
+                context_->RSSetState(overlayRasterizerState_.Get());
+              }
               ++overlayPassReading_.drawCalls;
               ID3D11ShaderResourceView* nullSrv = nullptr;
               context_->PSSetShaderResources(0, 1, &nullSrv);
@@ -3328,6 +3435,8 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
         y = top + (0.5f - 0.5f * clip.y / clip.w) * height;
       }
       y += text.offsetY;
+      x = std::floor(x + 0.5f);
+      y = std::floor(y + 0.5f);
       const float fontSize = text.playerName ? 12.0f : 20.0f;
       const float maxWidth = (std::min)(140.0f, 2.0f * ((std::min)(x - left, right - x) - margin));
       if (!(maxWidth >= 24.0f && y >= top + margin && y + fontSize + 3.0f <= bottom)) continue;
@@ -3370,7 +3479,9 @@ bool Renderer::drawPaneInternal(float clearRed, float clearGreen, float clearBlu
       fullViewport.MaxDepth = 1.0f;
       context_->RSSetViewports(1, &fullViewport);
     }
-    blurSceneIfEnabled();
+    if (!(popoutSwapChain_ && swapChain_.Get() == popoutSwapChain_.Get())) {
+      blurSceneIfEnabled();
+    }
     if (drawHud) drawHudPass(paneCount);
   }
   // U4 step 1: the HUD half of the pane contract. hudPassOrdinal_ is non-zero
@@ -3778,6 +3889,44 @@ void Renderer::drawHudPass(std::uint32_t paneCount) {
         ++hudDrawnPrimitives_;
         ++hudTextQuads_;
       }
+      continue;
+    }
+    if (primitive.kind == HudPrimitiveKind::LineSegment) {
+      const float x1 = primitive.x, y1 = primitive.y;
+      const float x2 = primitive.w, y2 = primitive.h;
+      const float halfW = (std::max)(0.5f, primitive.scale);
+      const float dx = x2 - x1;
+      const float dy = y2 - y1;
+      const float len = std::sqrt(dx * dx + dy * dy);
+      if (len < 1e-4f) continue;
+      const float nx = (-dy / len) * halfW;
+      const float ny = (dx / len) * halfW;
+      const float corners[6][2] = {
+        {x1 + nx, y1 + ny}, {x1 - nx, y1 - ny}, {x2 - nx, y2 - ny},
+        {x1 + nx, y1 + ny}, {x2 - nx, y2 - ny}, {x2 + nx, y2 + ny},
+      };
+      for (int c = 0; c < 6; ++c) {
+        vertices.push_back(corners[c][0]);
+        vertices.push_back(corners[c][1]);
+        vertices.push_back(primitive.colour[0]);
+        vertices.push_back(primitive.colour[1]);
+        vertices.push_back(primitive.colour[2]);
+        vertices.push_back(primitive.colour[3]);
+        vertices.push_back(0.5f);
+        vertices.push_back(0.5f);
+        vertices.push_back(0.5f);
+        vertices.push_back(0.5f);
+        vertices.push_back(1.0f);
+      }
+      ++hudDrawnPrimitives_;
+      const float minX = (std::min)(x1, x2) - halfW;
+      const float maxX = (std::max)(x1, x2) + halfW;
+      const float minY = (std::min)(y1, y2) - halfW;
+      const float maxY = (std::max)(y1, y2) + halfW;
+      regionLeft = (std::min)(regionLeft, static_cast<int>(minX));
+      regionTop = (std::min)(regionTop, static_cast<int>(minY));
+      regionRight = (std::max)(regionRight, static_cast<int>(maxX + 0.999f));
+      regionBottom = (std::max)(regionBottom, static_cast<int>(maxY + 0.999f));
       continue;
     }
     const float left = (std::max)(0.0f, primitive.x);

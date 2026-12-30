@@ -637,39 +637,32 @@ void Renderer::rebuildOverlayBuffers() {
     std::memcpy(mapped.pData, packed.data(), packed.size() * sizeof(EntityModelInstanceGpu));
     context_->Unmap(overlayInstanceBuffer_.Get(), 0);
     overlayInstanceCount_ = packed.size();
-    // ---- T52 D1: read the identity back out of the buffer being drawn ------
-    // The CPU records the gate publishes boxes from and this GPU buffer are filled
-    // from one vector, in one order -- that is the ASSUMPTION D1 puts in doubt
-    // (four blobs, fourteen published boxes, 60 of 484 pixels inside any of them).
-    // Reading the entity index back out of the vertex buffer proves which entity
-    // each drawn instance actually carries, or fails to.
-    {
-      D3D11_BUFFER_DESC readback{};
-      // CopyResource needs the SAME size as the source buffer, which is allocated at
-      // capacity (>= packed.size()), not at the packed size. With the packed size the
-      // copy fails, the readback is empty, and the section that asserts on it reads
-      // zero instances -- a measurement that did not happen.
-      readback.ByteWidth = static_cast<UINT>(overlayInstanceCapacity_ * sizeof(EntityModelInstanceGpu));
-      readback.Usage = D3D11_USAGE_STAGING;
-      readback.BindFlags = 0;
-      readback.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-      Microsoft::WRL::ComPtr<ID3D11Buffer> staging;
-      if (SUCCEEDED(device_->CreateBuffer(&readback, nullptr, staging.GetAddressOf()))) {
-        context_->CopyResource(staging.Get(), overlayInstanceBuffer_.Get());
+    // T52 D1 readback is diagnostic-only: Map(D3D11_MAP_READ) stalls the GPU pipeline,
+    // so run it only when tracing or capturing and reuse a persistent staging buffer.
+    static const bool overlayReadbackEnabled = std::getenv("TF2_NATIVE_TRACE") != nullptr;
+    if (overlayReadbackEnabled || !capturePath_.empty()) {
+      if (!overlayReadbackStaging_ || overlayReadbackCapacity_ < overlayInstanceCapacity_) {
+        D3D11_BUFFER_DESC readback{};
+        readback.ByteWidth = static_cast<UINT>(overlayInstanceCapacity_ * sizeof(EntityModelInstanceGpu));
+        readback.Usage = D3D11_USAGE_STAGING;
+        readback.BindFlags = 0;
+        readback.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        Microsoft::WRL::ComPtr<ID3D11Buffer> staging;
+        if (SUCCEEDED(device_->CreateBuffer(&readback, nullptr, staging.GetAddressOf()))) {
+          overlayReadbackStaging_ = std::move(staging);
+          overlayReadbackCapacity_ = overlayInstanceCapacity_;
+        }
+      }
+      if (overlayReadbackStaging_) {
+        context_->CopyResource(overlayReadbackStaging_.Get(), overlayInstanceBuffer_.Get());
         D3D11_MAPPED_SUBRESOURCE back{};
-        if (SUCCEEDED(context_->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &back)) && back.pData) {
+        if (SUCCEEDED(context_->Map(overlayReadbackStaging_.Get(), 0, D3D11_MAP_READ, 0, &back)) && back.pData) {
           const auto* drawn = static_cast<const EntityModelInstanceGpu*>(back.pData);
           overlayInstanceIdentity_.reserve(packed.size());
           for (std::size_t index = 0; index < packed.size(); ++index) {
             overlayInstanceIdentity_.emplace_back(
               drawn[index].padding[1], packed[index].padding[1]);
           }
-          // T52 (2026-10-23c): the same readback one level deeper. D1's residue is now
-          // a question about the TRANSFORM, not about the identity: the box the pass
-          // publishes is rows*vertex projected with the frame mvp, and if the rows in
-          // the buffer the draw consumes differ from the rows the box used, the two
-          // describe different objects. First instance only -- four floats are enough
-          // to show agreement or its absence, and the trace stays readable.
           if (!packed.empty()) {
             for (int column = 0; column < 4; ++column) {
               overlayInstanceRow0Gpu_[column] = drawn[0].position[0][column];
@@ -677,7 +670,7 @@ void Renderer::rebuildOverlayBuffers() {
             }
             overlayInstanceRow0Valid_ = true;
           }
-          context_->Unmap(staging.Get(), 0);
+          context_->Unmap(overlayReadbackStaging_.Get(), 0);
         }
       }
     }
@@ -787,7 +780,8 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
                                   const DirectX::XMFLOAT2* viewModelMuzzleNdc) {
   gameplayFxReading_ = GameplayFxPassReading{};
   if (!gameplayFxList_.enabled) return false;
-  if (gameplayFxList_.sprites.empty() && gameplayFxList_.ribbons.empty()) return false;
+  if (gameplayFxList_.sprites.empty() && gameplayFxList_.ribbons.empty()
+      && gameplayFxList_.spheres.empty()) return false;
   if (!device_ || !context_ || !worldBoundsValid_ || worldDiagnosticIsolation_) return false;
   if (!gameplayFxVertexShader_ || !gameplayFxPixelShader_ || !gameplayFxInputLayout_
       || !overlayConstants_ || !overlayDepthTestedState_ || !overlayRasterizerState_
@@ -817,8 +811,11 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
 
   // Two groups, each one contiguous range: alpha-blended (smoke, bubbles) first,
   // then additive (fire, beams, sparks) over it.
-  std::vector<WorldVertex> groups[2];
-  constexpr std::size_t kMaxVertices = 98304;
+  thread_local std::vector<WorldVertex> s_gameplayFxGroups[2];
+  auto& groups = s_gameplayFxGroups;
+  groups[0].clear();
+  groups[1].clear();
+  constexpr std::size_t kMaxVertices = 196608;
   const auto vertex = [](XMFLOAT3 p, const float c[4], float u, float v, float isFlame, float isRing) {
     WorldVertex out{};
     out.x = p.x; out.y = p.y; out.z = p.z;
@@ -902,15 +899,61 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
     total += 6;
     ++gameplayFxReading_.ribbons;
   }
+  if (!gameplayFxList_.spheres.empty()) {
+    constexpr int kSphereSlices = 24;
+    constexpr int kSphereStacks = 14;
+    constexpr std::size_t kSphereVerts = static_cast<std::size_t>(kSphereSlices * kSphereStacks * 6);
+    constexpr float kTwoPi = 6.28318530718f;
+    constexpr float kPi = 3.14159265359f;
+    static const std::array<XMFLOAT3, (kSphereStacks + 1) * (kSphereSlices + 1)> kUnitSphere = [&]() {
+      std::array<XMFLOAT3, (kSphereStacks + 1) * (kSphereSlices + 1)> pts{};
+      for (int st = 0; st <= kSphereStacks; ++st) {
+        const float phi = kPi * static_cast<float>(st) / static_cast<float>(kSphereStacks);
+        const float sp = std::sin(phi);
+        const float cp = std::cos(phi);
+        for (int sl = 0; sl <= kSphereSlices; ++sl) {
+          const float theta = kTwoPi * static_cast<float>(sl) / static_cast<float>(kSphereSlices);
+          pts[static_cast<std::size_t>(st * (kSphereSlices + 1) + sl)] =
+            XMFLOAT3(sp * std::cos(theta), sp * std::sin(theta), cp);
+        }
+      }
+      return pts;
+    }();
+    for (const auto& sphere : gameplayFxList_.spheres) {
+      if (!(sphere.radius > 0.01f) || !std::isfinite(sphere.radius)) continue;
+      if (total + kSphereVerts > kMaxVertices) { ++gameplayFxReading_.truncated; continue; }
+      const XMFLOAT3 c = normalize(sphere.center);
+      const float r = sphere.radius * fxScale;
+      const float modeTag = sphere.isRangeShell ? (sphere.isInnerRange ? -3.0f : -2.0f) : -1.0f;
+      auto& out = groups[sphere.blend == FxBlend::Alpha ? 0 : 1];
+      const auto pushSv = [&](std::size_t idx) {
+        const XMFLOAT3 n = kUnitSphere[idx];
+        WorldVertex outV{};
+        outV.x = c.x + n.x * r; outV.y = c.y + n.y * r; outV.z = c.z + n.z * r;
+        outV.r = sphere.color[0]; outV.g = sphere.color[1];
+        outV.b = sphere.color[2]; outV.a = sphere.color[3];
+        outV.u = modeTag; outV.v = sphere.rimBoost;
+        outV.nx = n.x; outV.ny = n.y; outV.nz = n.z;
+        out.push_back(outV);
+      };
+      for (int st = 0; st < kSphereStacks; ++st) {
+        for (int sl = 0; sl < kSphereSlices; ++sl) {
+          const std::size_t i00 = static_cast<std::size_t>(st * (kSphereSlices + 1) + sl);
+          const std::size_t i10 = i00 + 1u;
+          const std::size_t i01 = i00 + static_cast<std::size_t>(kSphereSlices + 1);
+          const std::size_t i11 = i01 + 1u;
+          pushSv(i00); pushSv(i01); pushSv(i11);
+          pushSv(i00); pushSv(i11); pushSv(i10);
+        }
+      }
+      total += kSphereVerts;
+    }
+  }
   if (total == 0) return false;
 
-  std::vector<WorldVertex> vertices;
-  vertices.reserve(total);
-  vertices.insert(vertices.end(), groups[0].begin(), groups[0].end());
-  vertices.insert(vertices.end(), groups[1].begin(), groups[1].end());
-  if (!gameplayFxVertexBuffer_ || gameplayFxVertexCapacity_ < vertices.size()) {
+  if (!gameplayFxVertexBuffer_ || gameplayFxVertexCapacity_ < total) {
     D3D11_BUFFER_DESC description{};
-    const std::size_t capacity = std::max<std::size_t>(vertices.size(), 4096u);
+    const std::size_t capacity = std::max<std::size_t>(total, 4096u);
     description.ByteWidth = static_cast<UINT>(capacity * sizeof(WorldVertex));
     description.Usage = D3D11_USAGE_DYNAMIC;
     description.BindFlags = D3D11_BIND_VERTEX_BUFFER;
@@ -925,7 +968,7 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
       ++resourceRefusals_;
       std::fprintf(stderr,
         "[renderer-resource] refuse surface=gameplayfx.createbuffer kind=create hresult=0x%08lX vertices=%zu\n",
-        static_cast<unsigned long>(fxBufferResult), vertices.size());
+        static_cast<unsigned long>(fxBufferResult), total);
       std::fflush(stderr);
       return false;
     }
@@ -934,7 +977,11 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
   }
   D3D11_MAPPED_SUBRESOURCE mapped{};
   if (FAILED(context_->Map(gameplayFxVertexBuffer_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || !mapped.pData) return false;
-  std::memcpy(mapped.pData, vertices.data(), vertices.size() * sizeof(WorldVertex));
+  auto* dst = static_cast<std::uint8_t*>(mapped.pData);
+  const std::size_t alphaBytes = groups[0].size() * sizeof(WorldVertex);
+  if (alphaBytes > 0) std::memcpy(dst, groups[0].data(), alphaBytes);
+  const std::size_t addBytes = groups[1].size() * sizeof(WorldVertex);
+  if (addBytes > 0) std::memcpy(dst + alphaBytes, groups[1].data(), addBytes);
   context_->Unmap(gameplayFxVertexBuffer_.Get(), 0);
 
   struct FxConstantsData {
@@ -962,6 +1009,21 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
       }
     }
     setFlameSpriteTexture(rgba, kSize, kSize);
+  }
+  if (!depthCopyTexture_ && depthTexture_ && !multisampleScene_ && device_) {
+    D3D11_TEXTURE2D_DESC copyDesc{};
+    depthTexture_->GetDesc(&copyDesc);
+    if (copyDesc.SampleDesc.Count == 1) {
+      copyDesc.Format = DXGI_FORMAT_R24G8_TYPELESS;
+      copyDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+      if (SUCCEEDED(device_->CreateTexture2D(&copyDesc, nullptr, depthCopyTexture_.GetAddressOf()))) {
+        D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
+        srvDesc.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
+        srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        srvDesc.Texture2D.MipLevels = 1;
+        device_->CreateShaderResourceView(depthCopyTexture_.Get(), &srvDesc, depthCopySrv_.GetAddressOf());
+      }
+    }
   }
   const bool useSoftDepth = (depthCopyTexture_ && depthCopySrv_ && depthTexture_ && !multisampleScene_);
   if (useSoftDepth) {
@@ -1010,7 +1072,7 @@ bool Renderer::drawGameplayFxPass(const DirectX::XMFLOAT4X4& mvp,
   context_->OMSetDepthStencilState(depthStencilState_.Get(), 0);
   noteDepthState("gameplayfx-restore:write-all");
   context_->RSSetState(worldBackfaceCull_ ? rasterizerState_.Get() : worldNoCullRasterizerState_.Get());
-  gameplayFxReading_.vertices = vertices.size();
+  gameplayFxReading_.vertices = total;
   gameplayFxReading_.drew = gameplayFxReading_.drawCalls > 0;
   return gameplayFxReading_.drew;
 }
@@ -1168,8 +1230,12 @@ bool Renderer::drawBulletTracerPass(const DirectX::XMFLOAT4X4& mvp) {
   // line, seen face-on from this pane's eye. The endpoints keep the pass's own
   // alpha ramp (0.9 * fade at the muzzle, 0.3 * fade at range), so the colour
   // contract is the LINELIST's -- only the geometry gained a width.
-  std::vector<WorldVertex> vertices;
-  vertices.reserve(bulletTracerSegments_.size() * kTracerVerticesPerSegment);
+  thread_local std::vector<WorldVertex> s_bulletTracerVertices;
+  auto& vertices = s_bulletTracerVertices;
+  vertices.clear();
+  if (vertices.capacity() < bulletTracerSegments_.size() * kTracerVerticesPerSegment) {
+    vertices.reserve(bulletTracerSegments_.size() * kTracerVerticesPerSegment);
+  }
   for (const auto& segment : bulletTracerSegments_) {
     const XMFLOAT3 a = normalize(segment.start);
     const XMFLOAT3 b = normalize(segment.end);

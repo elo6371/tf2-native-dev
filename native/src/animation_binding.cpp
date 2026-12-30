@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <xmmintrin.h>
 #include <fstream>
 #include <future>
 #include <iterator>
@@ -24,15 +26,16 @@ namespace {
 // after in2, which is why a child's world matrix is parent * childLocal.
 std::array<float, 12> concatTransforms(const std::array<float, 12>& a, const std::array<float, 12>& b) {
   std::array<float, 12> out{};
+  const __m128 b0 = _mm_loadu_ps(&b[0]);
+  const __m128 b1 = _mm_loadu_ps(&b[4]);
+  const __m128 b2 = _mm_loadu_ps(&b[8]);
   for (int r = 0; r < 3; ++r) {
-    for (int c = 0; c < 3; ++c) {
-      float sum = 0.0f;
-      for (int k = 0; k < 3; ++k) sum += a[r * 4 + k] * b[k * 4 + c];
-      out[r * 4 + c] = sum;
-    }
-    float t = a[r * 4 + 3];
-    for (int k = 0; k < 3; ++k) t += a[r * 4 + k] * b[k * 4 + 3];
-    out[r * 4 + 3] = t;
+    const float* ar = &a[r * 4];
+    __m128 row = _mm_mul_ps(_mm_set1_ps(ar[0]), b0);
+    row = _mm_add_ps(row, _mm_mul_ps(_mm_set1_ps(ar[1]), b1));
+    row = _mm_add_ps(row, _mm_mul_ps(_mm_set1_ps(ar[2]), b2));
+    row = _mm_add_ps(row, _mm_set_ps(ar[3], 0.0f, 0.0f, 0.0f));
+    _mm_storeu_ps(&out[r * 4], row);
   }
   return out;
 }
@@ -319,6 +322,7 @@ void AnimationBindingCache::buildEntry(const AssetRoot* root, const std::string&
       sequence.animDesc = -1;
       sequence.blendCount = 0;
       sequence.autoLayers.clear();
+      sequence.weaponHideEvents.clear();
       const auto found = companionByLabel.find(sequence.label);
       if (found == companionByLabel.end()) continue;
       const auto& candidateSequence = bestCompanionModel.sequences[found->second];
@@ -333,6 +337,7 @@ void AnimationBindingCache::buildEntry(const AssetRoot* root, const std::string&
         sequence.fadeInSeconds = candidateSequence.fadeInSeconds;
         sequence.fadeOutSeconds = candidateSequence.fadeOutSeconds;
         sequence.autoLayers = candidateSequence.autoLayers;
+        sequence.weaponHideEvents = candidateSequence.weaponHideEvents;
       }
     }
     // Remap autolayer sequence indices from companion table to merged table.
@@ -430,6 +435,30 @@ void AnimationBindingCache::buildEntry(const AssetRoot* root, const std::string&
   finish(true, AnimationInputStatus::Ok, {});
 }
 
+std::int32_t AnimationBindingCache::findSequenceIndexByLabel(const AnimationBinding& binding,
+    std::string_view sequenceLabel) {
+  if (sequenceLabel.empty()) return -1;
+  const auto eqIgnoreCase = [](std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      if (std::tolower(static_cast<unsigned char>(a[i]))
+          != std::tolower(static_cast<unsigned char>(b[i]))) {
+        return false;
+      }
+    }
+    return true;
+  };
+  for (std::size_t i = 0; i < binding.anims.sequences.size(); ++i) {
+    const auto& seq = binding.anims.sequences[i];
+    if (seq.animDesc >= 0
+        && static_cast<std::size_t>(seq.animDesc) < binding.anims.animations.size()
+        && eqIgnoreCase(seq.label, sequenceLabel)) {
+      return static_cast<std::int32_t>(i);
+    }
+  }
+  return -1;
+}
+
 const AnimationBinding* AnimationBindingCache::resolveExtendedTaunt(const std::string& modelPath,
     std::int32_t sequenceIndex, AnimationInputStatus& status, std::string& reason) {
   const AnimationBinding* base = resolve(modelPath, status, reason);
@@ -450,41 +479,107 @@ const AnimationBinding* AnimationBindingCache::resolveExtendedTaunt(const std::s
   extendedTauntAttempted_.push_back(modelPath);
   if (!root_ || !root_->valid()) return base;
 
-  // Derive workshop taunt companion path: models/player/<class>.mdl -> <class>_user_animations.mdl.
-  std::string userPath;
-  if (modelPath.size() > 4 && modelPath.substr(modelPath.size() - 4) == ".mdl") {
-    userPath = modelPath.substr(0, modelPath.size() - 4) + "_user_animations.mdl";
+  // Derive TF2 workshop taunt pack path:
+  // models/player/<class>.mdl -> models/workshop/player/animations/<class>_workshop_animations.mdl.
+  // (*_user_animations.mdl is only a 1-sequence empty stub with 0 taunts.)
+  std::string workshopPath;
+  constexpr std::string_view kPlayerPrefix = "models/player/";
+  if (modelPath.size() > kPlayerPrefix.size() + 4u
+      && modelPath.compare(0, kPlayerPrefix.size(), kPlayerPrefix) == 0
+      && modelPath.compare(modelPath.size() - 4u, 4u, ".mdl") == 0) {
+    const std::string clsStem = modelPath.substr(kPlayerPrefix.size(),
+        modelPath.size() - kPlayerPrefix.size() - 4u);
+    if (clsStem.find('/') == std::string::npos) {
+      workshopPath = "models/workshop/player/animations/" + clsStem + "_workshop_animations.mdl";
+    }
   }
-  if (userPath.empty()) return base;
+  if (workshopPath.empty()) return base;
   ++archiveReads_;
-  std::vector<std::uint8_t> rawBytes = readAsset(*root_, userPath);
+  std::vector<std::uint8_t> rawBytes = readAsset(*root_, workshopPath);
   if (rawBytes.empty()) return base;
 
   AnimationModel tauntModel;
   const bool ok = decodeAnimationModel(rawBytes.data(), rawBytes.size(), tauntModel) == AnimationStatus::Ok
     && !tauntModel.animations.empty() && !tauntModel.sequences.empty();
-  // Immediately release raw 30-60MB MDL bytes after decoding.
+  // Immediately release raw workshop MDL bytes after decoding.
   std::vector<std::uint8_t>().swap(rawBytes);
   if (!ok) return base;
+  // Require identical bone table (verified across all 9 TF2 classes vs *_animations.mdl).
+  if (tauntModel.bones.size() != base->anims.bones.size()) return base;
+  for (std::size_t bi = 0; bi < tauntModel.bones.size(); ++bi) {
+    if (tauntModel.bones[bi].name != base->anims.bones[bi].name
+        || tauntModel.bones[bi].parent != base->anims.bones[bi].parent) {
+      return base;
+    }
+  }
 
   Entry ext;
   ext.binding = *base;
   ext.binding.separateAnimSource = true;
-  ext.binding.animPath = userPath;
+  ext.binding.animPath = workshopPath;
   const std::size_t animOffset = ext.binding.anims.animations.size();
   ext.binding.anims.animations.reserve(animOffset + tauntModel.animations.size());
   for (auto& a : tauntModel.animations) {
     ext.binding.anims.animations.push_back(std::move(a));
   }
-  for (auto& s : tauntModel.sequences) {
+  std::vector<std::int32_t> wsToMerged(tauntModel.sequences.size(), -1);
+  for (std::size_t wi = 0; wi < tauntModel.sequences.size(); ++wi) {
+    auto& s = tauntModel.sequences[wi];
     if (s.animDesc >= 0) s.animDesc += static_cast<std::int32_t>(animOffset);
+    // Avoid overwriting already-bound base sequences (e.g., idle/reference).
+    const std::int32_t existing = findSequenceIndexByLabel(ext.binding, s.label);
+    if (existing >= 0) {
+      wsToMerged[wi] = existing;
+      continue;
+    }
+    wsToMerged[wi] = static_cast<std::int32_t>(ext.binding.anims.sequences.size());
     ext.binding.anims.sequences.push_back(std::move(s));
+  }
+  // Remap workshop autolayer sequence indices (e.g. taunt_foo -> layer_taunt_foo)
+  // so 0x24 STUDIO_DELTA|STUDIO_ALLZEROS shells point to their real full-body layer.
+  for (std::size_t wi = 0; wi < tauntModel.sequences.size(); ++wi) {
+    const std::int32_t mergedIdx = wsToMerged[wi];
+    if (mergedIdx < 0) continue;
+    auto& seq = ext.binding.anims.sequences[static_cast<std::size_t>(mergedIdx)];
+    if (seq.autoLayers.empty()) continue;
+    std::vector<AnimationAutoLayer> remapped;
+    for (auto layer : seq.autoLayers) {
+      if (layer.sequence >= 0
+          && static_cast<std::size_t>(layer.sequence) < wsToMerged.size()) {
+        const std::int32_t target = wsToMerged[static_cast<std::size_t>(layer.sequence)];
+        if (target >= 0) {
+          layer.sequence = target;
+          remapped.push_back(layer);
+        }
+      }
+    }
+    seq.autoLayers = std::move(remapped);
   }
   ext.usable = true;
   ext.status = AnimationInputStatus::Ok;
   extendedTauntKeys_.push_back(modelPath);
   extendedTauntEntries_.push_back(std::move(ext));
   return &extendedTauntEntries_.back().binding;
+}
+
+const AnimationBinding* AnimationBindingCache::resolveExtendedTauntByLabel(
+    const std::string& modelPath, const std::string& sequenceLabel,
+    AnimationInputStatus& status, std::string& reason, std::int32_t& outSequenceIndex) {
+  outSequenceIndex = -1;
+  const AnimationBinding* base = resolve(modelPath, status, reason);
+  if (!base || sequenceLabel.empty()) return base;
+  const std::int32_t baseIdx = findSequenceIndexByLabel(*base, sequenceLabel);
+  if (baseIdx >= 0) {
+    outSequenceIndex = baseIdx;
+    return base;
+  }
+  const AnimationBinding* ext = resolveExtendedTaunt(
+      modelPath, static_cast<std::int32_t>(base->anims.sequences.size()), status, reason);
+  if (ext) {
+    outSequenceIndex = findSequenceIndexByLabel(*ext, sequenceLabel);
+    if (outSequenceIndex >= 0) return ext;
+  }
+  return base;
 }
 
 void AnimationBindingCache::warm(const std::vector<std::string>& modelPaths) {
@@ -674,14 +769,21 @@ bool blendLocalPoses(const std::vector<LocalPose>& poses, const std::vector<floa
 
 // T105-n17 Step 2: pose parameter name -> grid axis role. Name, not slot index:
 // the roster swaps move_x/move_y between slots 4 and 5 depending on the class.
+bool equalsAsciiNoCase(const std::string& value, const char* lowerLiteral) {
+  std::size_t i = 0;
+  for (; i < value.size() && lowerLiteral[i] != '\0'; ++i) {
+    if (static_cast<char>(std::tolower(static_cast<unsigned char>(value[i]))) != lowerLiteral[i]) {
+      return false;
+    }
+  }
+  return i == value.size() && lowerLiteral[i] == '\0';
+}
+
 PoseGridAxisRole poseGridAxisRoleFromName(const std::string& name) {
-  std::string lower;
-  lower.reserve(name.size());
-  for (char c : name) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-  if (lower == "move_x") return PoseGridAxisRole::MoveX;
-  if (lower == "move_y") return PoseGridAxisRole::MoveY;
-  if (lower == "body_yaw" || lower == "aim_yaw") return PoseGridAxisRole::BodyYaw;
-  if (lower == "body_pitch" || lower == "aim_pitch") return PoseGridAxisRole::BodyPitch;
+  if (equalsAsciiNoCase(name, "move_x")) return PoseGridAxisRole::MoveX;
+  if (equalsAsciiNoCase(name, "move_y")) return PoseGridAxisRole::MoveY;
+  if (equalsAsciiNoCase(name, "body_yaw") || equalsAsciiNoCase(name, "aim_yaw")) return PoseGridAxisRole::BodyYaw;
+  if (equalsAsciiNoCase(name, "body_pitch") || equalsAsciiNoCase(name, "aim_pitch")) return PoseGridAxisRole::BodyPitch;
   return PoseGridAxisRole::Unmapped;
 }
 
@@ -773,10 +875,15 @@ bool samplePoseGrid(const AnimationBinding& binding, const AnimationSequence& se
     GridPoseSample& out, std::string& reason, bool interpolateActionCycle = false) {
   const AnimationModel& model = binding.anims;
   if (!poseGridCoordinates(model, sequence, request.pose, out.coordinates, reason)) return false;
-  std::vector<LocalPose> poses;
-  poses.reserve(4);
-  std::vector<float> weights;
-  weights.reserve(4);
+  // Reuse per-thread corner pose/weight pools to avoid repeated heap churn per player.
+  thread_local std::array<LocalPose, 4> s_posePool;
+  thread_local std::array<AnimationSample, 4> s_samplePool;
+  thread_local std::vector<LocalPose> s_poses;
+  thread_local std::vector<float> s_weights;
+  s_poses.clear();
+  s_weights.clear();
+  std::size_t cornerCount = 0;
+  std::size_t dominantIdx = 0;
   out.boneMask.assign(model.bones.size(), 0);
   float dominantWeight = -1.0f;
   for (std::size_t corner = 0; corner < 4; ++corner) {
@@ -789,7 +896,7 @@ bool samplePoseGrid(const AnimationBinding& binding, const AnimationSequence& se
     }
     const auto& cellAnim = model.animations[static_cast<std::size_t>(cell)];
     out.frames[corner] = cellAnim.frameCount;
-    AnimationSample cellSample;
+    AnimationSample& cellSample = s_samplePool[cornerCount];
     if ((request.interpolateGridCycle || interpolateActionCycle)
         && hasCycle && std::isfinite(cycle) && cellAnim.frameCount > 1) {
       const double phase = sequence.looping ? cycle - std::floor(cycle) : std::clamp(cycle, 0.0f, 1.0f);
@@ -806,36 +913,46 @@ bool samplePoseGrid(const AnimationBinding& binding, const AnimationSequence& se
       reason = "blend grid cell " + cellAnim.name + ": " + cellSample.reason;
       return false;
     }
-    // A cell only animates part of the skeleton; the layer may supply exactly the
-    // union of what its corners animate.
     for (std::size_t bone = 0; bone < out.boneMask.size() && bone < cellSample.boneAnimated.size(); ++bone) {
       if (cellSample.boneAnimated[bone] != 0) out.boneMask[bone] = 1;
     }
-    LocalPose cellPose;
-    cellPose.position = std::move(cellSample.localPosition);
-    cellPose.rotation = std::move(cellSample.localRotation);
-    poses.push_back(std::move(cellPose));
-    weights.push_back(weight);
+    auto& pooled = s_posePool[cornerCount];
+    pooled.position.assign(cellSample.localPosition.begin(), cellSample.localPosition.end());
+    pooled.rotation.assign(cellSample.localRotation.begin(), cellSample.localRotation.end());
+    s_weights.push_back(weight);
     if (weight > dominantWeight) {
       dominantWeight = weight;
-      out.dominant = std::move(cellSample);
-      out.hasDominant = true;
+      dominantIdx = cornerCount;
     }
+    ++cornerCount;
   }
-  if (poses.empty()) {
+  if (cornerCount == 0) {
     reason = "blend grid produced no corner";
     return false;
   }
-  if (poses.size() == 1) {
-    out.pose = std::move(poses[0]);
+  out.dominant = s_samplePool[dominantIdx];
+  out.hasDominant = true;
+  if (cornerCount == 1) {
+    out.pose.position.assign(s_posePool[0].position.begin(), s_posePool[0].position.end());
+    out.pose.rotation.assign(s_posePool[0].rotation.begin(), s_posePool[0].rotation.end());
     return true;
   }
   float rawSum = 0.0f;
-  if (!normalizeBlendWeights(weights.data(), weights.size(), &rawSum)) {
+  if (!normalizeBlendWeights(s_weights.data(), cornerCount, &rawSum)) {
     reason = "blend grid weights are not usable";
     return false;
   }
-  return blendLocalPoses(poses, weights, out.pose, reason);
+  s_poses.resize(cornerCount);
+  for (std::size_t i = 0; i < cornerCount; ++i) {
+    s_poses[i].position.swap(s_posePool[i].position);
+    s_poses[i].rotation.swap(s_posePool[i].rotation);
+  }
+  const bool ok = blendLocalPoses(s_poses, s_weights, out.pose, reason);
+  for (std::size_t i = 0; i < cornerCount; ++i) {
+    s_poses[i].position.swap(s_posePool[i].position);
+    s_poses[i].rotation.swap(s_posePool[i].rotation);
+  }
+  return ok;
 }
 
 } // namespace

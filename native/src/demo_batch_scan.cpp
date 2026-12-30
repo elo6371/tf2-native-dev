@@ -49,10 +49,15 @@ bool epochToLocalSystemTime(std::int64_t epochSec, SYSTEMTIME& st) {
 }
 
 bool isSafeDemoPathText(const std::wstring& s) {
-  if (s.empty()) return false;
-  if (s.rfind(L"\\\\.\\", 0) == 0 || s.rfind(L"\\\\?\\", 0) == 0) return false;
-  for (wchar_t ch : s) {
+  // Security: reject UNC/network (\\server\share, //server), device prefixes (\\.\, \\?\),
+  // control characters, quotes, and NTFS alternate data streams (':' after drive prefix).
+  if (s.size() < 3u) return false;
+  if (s.rfind(L"\\\\", 0) == 0 || s.rfind(L"//", 0) == 0) return false;
+  if (!std::iswalpha(s[0]) || s[1] != L':' || (s[2] != L'\\' && s[2] != L'/')) return false;
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    const wchar_t ch = s[i];
     if (ch < 0x20u || ch == L'"') return false;
+    if (ch == L':' && i != 1u) return false;
   }
   return true;
 }
@@ -631,6 +636,29 @@ void DemoLibrary::saveIndex(const std::filesystem::path& indexPath) const {
       || !MoveFileExW(tmp.c_str(), indexPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
     DeleteFileW(tmp.c_str());
   }
+}
+
+bool DemoLibrary::removeByPath(const std::filesystem::path& path,
+    const std::filesystem::path& indexPath) {
+  if (path.empty()) return false;
+  const std::wstring target = toLowerWide(path.lexically_normal().wstring());
+  bool removed = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = std::remove_if(entries_.begin(), entries_.end(),
+      [&](const ScannedDemoEntry& e) {
+        return toLowerWide(e.path.lexically_normal().wstring()) == target;
+      });
+    if (it != entries_.end()) {
+      entries_.erase(it, entries_.end());
+      removed = true;
+    }
+  }
+  if (removed) {
+    version_.fetch_add(1u, std::memory_order_release);
+    if (!indexPath.empty()) saveIndex(indexPath);
+  }
+  return removed;
 }
 
 void DemoLibrary::clear(const std::filesystem::path& indexPath) {

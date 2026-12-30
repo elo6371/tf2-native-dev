@@ -414,7 +414,8 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
   closeStall();
 
   // ---- Index per-tick playerSamples by (entity, tick) for AuditContextGuard & detectors.
-  std::map<std::int32_t, std::vector<const DemoMotionTickSample*>> samplesByEntity;
+  std::unordered_map<std::int32_t, std::vector<const DemoMotionTickSample*>> samplesByEntity;
+  samplesByEntity.reserve(64u);
   std::vector<const DemoMotionTickSample*> flatByTick;
   flatByTick.reserve(census.playerSamples.size());
   for (const auto& s : census.playerSamples) {
@@ -456,7 +457,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
   };
 
   // ---- teleport: per-tick distance, gated by scene resets, respawns, and AuditContextGuard.
-  std::map<std::int32_t, std::size_t> jumpersPerTick;
+  std::unordered_map<std::int32_t, std::size_t> jumpersPerTick;
   for (const DemoMotionRate& rate : census.moveRates) {
     if (static_cast<double>(rate.perTick) <= thresholds.teleportUnitsPerTick) continue;
     ++jumpersPerTick[rate.tick];
@@ -465,7 +466,8 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
     if (entry.second > thresholds.teleportSceneResetEntities) ++report.sceneResets;
   }
 
-  std::map<std::int32_t, std::vector<const DemoMotionLifeEdge*>> lifeByEntity;
+  std::unordered_map<std::int32_t, std::vector<const DemoMotionLifeEdge*>> lifeByEntity;
+  lifeByEntity.reserve(64u);
   for (const DemoMotionLifeEdge& edge : census.lifeEdges) {
     lifeByEntity[edge.entity].push_back(&edge);
   }
@@ -643,7 +645,7 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
   for (const MotionAnomaly& hint : teleports) report.hints.push_back(hint);
 
   // ---- sharp turn: >= 180 deg/tick on alive, in-PVS, non-bot humans, gated by AuditContextGuard.
-  std::map<std::int32_t, std::size_t> hintsThisTick;
+  std::unordered_map<std::int32_t, std::size_t> hintsThisTick;
   for (const DemoMotionRate& rate : census.turnRates) {
     if (static_cast<double>(rate.perTick) < thresholds.sharpTurnDegPerTick) continue;
     if (isPovPvsBoundaryOrAbsent(rate.entity, rate.tick)) {
@@ -750,7 +752,8 @@ MotionDetectReport detectMotionAnomalies(const std::vector<DemoTickAuditPacketRo
     return a.tick < b.tick;
   });
 
-  std::map<std::int32_t, std::vector<const DemoFireBulletSample*>> fireByPlayer;
+  std::unordered_map<std::int32_t, std::vector<const DemoFireBulletSample*>> fireByPlayer;
+  fireByPlayer.reserve(64u);
   for (const auto& fb : census.fireBullets) {
     fireByPlayer[fb.playerEntity].push_back(&fb);
   }

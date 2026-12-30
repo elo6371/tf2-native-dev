@@ -123,12 +123,26 @@ bool Renderer::createCubeTexture(const std::array<std::vector<std::uint8_t>, 6>&
     if (error) *error = message;
     return false;
   };
+  std::array<std::vector<std::uint8_t>, 6> bc1Faces;
+  UINT bc1RowPitch = 0;
+  bool useBc1 = (side >= 4u && (side & 3u) == 0u);
+  if (useBc1) {
+    for (int face = 0; face < 6; ++face) {
+      UINT rowPitch = 0;
+      if (!Texture2D::encodeRgbaToBc1(faces[static_cast<std::size_t>(face)], side, side,
+            bc1Faces[static_cast<std::size_t>(face)], rowPitch)) {
+        useBc1 = false;
+        break;
+      }
+      bc1RowPitch = rowPitch;
+    }
+  }
   D3D11_TEXTURE2D_DESC description{};
   description.Width = side;
   description.Height = side;
   description.MipLevels = 1;
   description.ArraySize = 6;
-  description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  description.Format = useBc1 ? DXGI_FORMAT_BC1_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
   description.SampleDesc.Count = 1;
   description.Usage = D3D11_USAGE_IMMUTABLE;
   description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -137,8 +151,10 @@ bool Renderer::createCubeTexture(const std::array<std::vector<std::uint8_t>, 6>&
   description.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE;
   D3D11_SUBRESOURCE_DATA initial[6]{};
   for (int face = 0; face < 6; ++face) {
-    initial[face].pSysMem = faces[static_cast<std::size_t>(face)].data();
-    initial[face].SysMemPitch = side * 4u;
+    initial[face].pSysMem = useBc1
+      ? bc1Faces[static_cast<std::size_t>(face)].data()
+      : faces[static_cast<std::size_t>(face)].data();
+    initial[face].SysMemPitch = useBc1 ? bc1RowPitch : side * 4u;
     initial[face].SysMemSlicePitch = 0;
   }
   Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;

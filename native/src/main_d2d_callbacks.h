@@ -447,8 +447,30 @@ static std::wstring quoteWinArg(const std::wstring& arg) {
   return out;
 }
 
+static bool isSafeDemoLaunchPath(const std::filesystem::path& path) {
+  const std::wstring s = path.wstring();
+  if (s.size() < 5u) return false;
+  if (s.rfind(L"\\\\", 0) == 0 || s.rfind(L"//", 0) == 0) return false;
+  const bool isDriveLetter = (s[0] >= L'A' && s[0] <= L'Z') || (s[0] >= L'a' && s[0] <= L'z');
+  if (!isDriveLetter || s[1] != L':' || (s[2] != L'\\' && s[2] != L'/')) return false;
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    const wchar_t ch = s[i];
+    if (ch < 0x20u || ch == L'"') return false;
+    if (ch == L':' && i != 1u) return false;
+  }
+  std::wstring ext = path.extension().wstring();
+  for (wchar_t& ch : ext) {
+    if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch - L'A' + L'a');
+  }
+  return ext == L".dem";
+}
+
 bool d2dOpenDemoPath(std::filesystem::path path) {
   if (path.empty() || g_choosingDemoFile) return false;
+  if (!isSafeDemoLaunchPath(path)) {
+    traceFmt("analysis: d2d open refused reason=unsafe-path");
+    return false;
+  }
   if (g_launcherImport.load == LauncherLoad::Analyzing || g_launcherImport.load == LauncherLoad::Preparing) return false;
   if (g_launcherImport.load == LauncherLoad::ChooseDemo || g_launcherImport.load == LauncherLoad::Selected
       || g_launcherImport.load == LauncherLoad::Results) {
@@ -708,8 +730,17 @@ bool d2dPlayDemoCallback(void*) {
     g_launcherImport.selection = -1;
     return false;  // The renderer opens the workspace once the map is ready.
   }
-  if (!g_nativeUi || !g_playback.enabled) return false;
+  if (!g_nativeUi) return false;
   const auto snapshot = g_nativeUi->snapshot();
+  if (!g_playback.enabled) {
+    // After returning from workspace to launcher, main.cpp resets g_playback.enabled
+    // while keeping snapshot.demoPath; clicking Play Demo restarts load and enters workspace.
+    if (g_launcherImport.load == LauncherLoad::ChooseDemo && !snapshot.demoPath.empty()) {
+      (void)d2dOpenDemoPath(snapshot.demoPath);
+      g_launcherImport.selection = -1;
+    }
+    return false;
+  }
   if (snapshot.screen == tf2::native::UiScreen::ImportReview
       && !g_nativeUi->confirmImport()) return false;
   traceFmt("analysis: launcher play requested tick=%d paused=%d",
@@ -796,7 +827,16 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
     input.volumePercent = static_cast<int>(g_nativeUi->volume() * 100.0f + 0.5f);
     input.muted = g_nativeUi->muted();
   }
+  input.followedEntity = g_paneSplit && !g_popout.active && g_activePane == 1u ? g_pane1Director.targetIndex()
+    : (g_povTargetLeftPvs && g_povDesiredTargetEntity > 0
+      ? g_povDesiredTargetEntity
+      : (g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
+        ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateDirector.targetIndex()));
+  if (input.cameraMode == tf2::native::CameraMode::FreeLook) input.followedEntity = -1;
   if (!g_launcherImport.skipAnalysis) {
+    // D2D shell skips hud_shell.cpp, so sync followed entity here before reading
+    // the derived timeline view (turns curve + alive/dead presence bar).
+    tf2::native::main_internal::hudSetTimelineFollowEntity(input.followedEntity);
     input.timeline = &tf2::native::main_internal::uiShellMatchTimeline();
     input.anomaliesPtr = &tf2::native::main_internal::hudTimelineAnomalies();
     input.focus = tf2::native::main_internal::hudTimelineFocus();
@@ -816,12 +856,6 @@ void d2dWorkspaceDataCallback(void*, tf2::native::D2dWorkspaceInput& input) {
   input.tickRate = g_playback.tickRate;
   input.playing = g_playback.enabled && !g_playback.paused;
   input.tick = g_playback.tick;
-  input.followedEntity = g_paneSplit && !g_popout.active && g_activePane == 1u ? g_pane1Director.targetIndex()
-    : (g_povTargetLeftPvs && g_povDesiredTargetEntity > 0
-      ? g_povDesiredTargetEntity
-      : (g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
-        ? static_cast<std::int32_t>(g_scenePovEye.entityIndex) : g_spectateDirector.targetIndex()));
-  if (input.cameraMode == tf2::native::CameraMode::FreeLook) input.followedEntity = -1;
   input.players = g_workspacePlayerRows;
   input.isPovDemo = g_recordingClassification.kind == tf2::native::DemoRecordingKind::Pov;
   if (input.isPovDemo && !g_povOnlyRecorderInitialized) {
@@ -1277,6 +1311,33 @@ void d2dToggleReviewCallback(void*) {
 void d2dCancelImportCallback(void*) {
   if (g_launcherImport.load == LauncherLoad::Analyzing || g_launcherImport.load == LauncherLoad::Preparing) return;
   if (g_nativeUi) g_nativeUi->cancelImport();
+}
+
+bool d2dRemoveRecentDemoCallback(void*, const std::filesystem::path& path) {
+  if (path.empty()) return false;
+  bool removedAny = false;
+  if (g_nativeUi && g_nativeUi->removeRecentDemoByPath(path)) removedAny = true;
+  if (g_demoLibraryLoaded && g_demoLibrary.removeByPath(path, demoLibraryIndexPath())) removedAny = true;
+  if (removedAny && !g_launcherImport.demo.empty()
+      && g_launcherImport.load != LauncherLoad::Analyzing
+      && g_launcherImport.load != LauncherLoad::Preparing) {
+    const auto normA = g_launcherImport.demo.lexically_normal().wstring();
+    const auto normB = path.lexically_normal().wstring();
+    if (_wcsicmp(normA.c_str(), normB.c_str()) == 0) {
+      g_launcherImport.demo.clear();
+      g_launcherImport.error.clear();
+      g_launcherImport.matchStats = {};
+      g_launcherImport.playbackKills.clear();
+      g_launcherImport.load = LauncherLoad::ChooseDemo;
+    }
+  }
+  return removedAny;
+}
+
+void d2dClearRecentDemosCallback(void*) {
+  if (g_launcherImport.load == LauncherLoad::Analyzing
+      || g_launcherImport.load == LauncherLoad::Preparing) return;
+  if (g_nativeUi) g_nativeUi->clearRecentDemos();
 }
 
 void d2dCloseWindowCallback(void*) {

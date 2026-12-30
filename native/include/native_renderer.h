@@ -213,12 +213,16 @@ struct RenderSettings {
   std::int32_t selectedPlayerEntity = -1;
   // A15: hitscan bullet tracer toggle (default on).
   bool bulletTracer = true;
-  // Player sight-line rays (default off; independent of bulletTracer).
-  bool playerSightLines = false;
+  // Player sight-line rays (default on; independent of bulletTracer).
+  bool playerSightLines = true;
   // Lightweight physics/kinematic death ragdolls (default on).
   bool ragdolls = true;
   bool burningVignette = true;
   bool critHitText = true;
+  // Team-colored pop-in/fade-out explosion spheres for all explosives (demo-time driven).
+  bool explosionEffects = true;
+  // Translucent team-colored 146 HU blast-radius spheres around active stickybombs.
+  bool stickyBlastRadius = false;
   // How long a trail outlives the projectile that drew it, at the demo's own tick
   // rate. 500 ms is about 33 ticks at 66.66 tick, which is the contract's
   // kOverlayDefaultLingerTicks. Kept in milliseconds because that is what a user
@@ -2078,7 +2082,7 @@ public:
   // for text, carries its own UTF-8 string: the pass expands one text primitive
   // into one quad per glyph against the embedded 8x8 font (hud_font.h). The
   // per-vertex kind keeps the whole HUD a single draw call.
-  enum class HudPrimitiveKind { Rect = 0, Text = 1, Circle = 2, Image = 3 };
+  enum class HudPrimitiveKind { Rect = 0, Text = 1, Circle = 2, Image = 3, LineSegment = 4 };
   struct HudPrimitive {
     HudPrimitiveKind kind = HudPrimitiveKind::Rect;
     float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
@@ -2405,6 +2409,8 @@ public:
   // GPU work rather than about how many times the caller asked.
   bool uploadViewModelMaterialTexture(const std::string& key,
     const std::vector<std::uint8_t>& rgba, UINT width, UINT height);
+  bool uploadViewModelMaterialTextureCompressed(const std::string& key,
+    const VtfCompressedImage& compressed);
   void clearViewModelMaterials();
   std::size_t viewModelMaterialCacheSize() const { return viewModelMaterialTextures_.size(); }
   bool hasViewModelMaterialTexture(const std::string& key) const {
@@ -2937,6 +2943,7 @@ private:
   Microsoft::WRL::ComPtr<ID3D11VertexShader> modelVertexShader_;
   Microsoft::WRL::ComPtr<ID3D11VertexShader> entityModelVertexShader_;
   Microsoft::WRL::ComPtr<ID3D11PixelShader> worldPixelShader_;
+  Microsoft::WRL::ComPtr<ID3D11PixelShader> worldOpaquePixelShader_;
   // W-1 perf: the discard-free sky shader. Same colour as the world shader's
   // sky branch, but early-depth-rejectable, which is what the deferred draw
   // needs to stop shading the pixels the world already covers.
@@ -2960,6 +2967,8 @@ private:
   // showed no face at a pixel whose triangle IS in the vertex buffer at the right
   // ordinal, so this flag is what separates "not drawn" from "drawn and hidden".
   std::vector<char> worldTriangleDrawn_;
+  std::vector<UINT> worldVisCursors_;
+  std::vector<std::uint32_t> worldVisBucketScratch_;
   int worldIsolatedTriangle_ = -1;
   // N05 step 3: the clip-capture channel. The shader is a passthrough geometry
   // shader over the world VS (see native_renderer_shaders.cpp); the target is a
@@ -3114,6 +3123,8 @@ private:
   // Instance stream for the silhouettes, rebuilt whenever a list is submitted.
   Microsoft::WRL::ComPtr<ID3D11Buffer> overlayInstanceBuffer_;
   std::size_t overlayInstanceCapacity_ = 0;
+  Microsoft::WRL::ComPtr<ID3D11Buffer> overlayReadbackStaging_;
+  std::size_t overlayReadbackCapacity_ = 0;
   // The CPU-side record of one uploaded silhouette. The pass publishes a screen
   // box and an entity identity per drawn instance, and neither can be recovered
   // from the GPU instance stream without decoding it a second time.

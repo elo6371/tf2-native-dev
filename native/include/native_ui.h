@@ -471,6 +471,9 @@ public:
 
   bool openDemo(const std::filesystem::path& path);
   bool openRecentDemo(std::size_t index);
+  bool removeRecentDemo(std::size_t index);
+  bool removeRecentDemoByPath(const std::filesystem::path& path);
+  void clearRecentDemos();
   bool beginOpenDemo(const std::filesystem::path& path);
   void pollImport();
   bool importActive() const;

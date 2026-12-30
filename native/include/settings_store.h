@@ -39,7 +39,7 @@ struct PersistentSettings {
   bool sniperScopeAmberGiven = false;
   bool sniperScopeStyleGiven = false;
   bool enableExtendedTaunts = true;
-  bool tauntAutoThirdPerson = true;
+  bool tauntAutoThirdPerson = false;
   bool enableExtendedTauntsGiven = false;
   bool tauntAutoThirdPersonGiven = false;
   int tacticalBrushColor = 0;  // 0=orange, 1=red, 2=blue, 3=green
@@ -76,6 +76,8 @@ struct PersistentSettings {
   bool halloweenCosmeticsGiven = false;
   bool playerSightLinesGiven = false;
   bool ragdollsGiven = false;
+  bool explosionEffectsGiven = false;
+  bool stickyBlastRadiusGiven = false;
   bool fpsCapGiven = false;
   std::filesystem::path tfRoot;
   // T50: the two sections this struct does NOT own but must not destroy. They

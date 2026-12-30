@@ -259,8 +259,16 @@ public:
     }
   }
 
+  static void setFlatKv(std::vector<std::pair<std::string, std::string>>& out,
+      std::string key, std::string val) {
+    for (auto& kv : out) {
+      if (kv.first == key) { kv.second = std::move(val); return; }
+    }
+    out.emplace_back(std::move(key), std::move(val));
+  }
+
   bool parseLeavesRecursive(const std::string& prefix,
-      std::unordered_map<std::string, std::string>& output, std::string& error) {
+      std::vector<std::pair<std::string, std::string>>& output, std::string& error) {
     std::string k, v;
     for (;;) {
       if (consumeCloseBrace()) return true;
@@ -271,13 +279,13 @@ public:
         if (!parseLeavesRecursive(fullKey, output, error)) return false;
       } else {
         if (!readToken(v, error)) return false;
-        output[fullKey] = std::move(v);
+        setFlatKv(output, fullKey, std::move(v));
       }
     }
   }
 
   bool parseVisualsBlock(std::size_t sectionIndex,
-      std::unordered_map<std::string, std::string>* visualsLeaves,
+      std::vector<std::pair<std::string, std::string>>* visualsLeaves,
       int* outSkin, BodygroupDeclarations& decl, std::string& error) {
     auto& section = decl.sections[sectionIndex];
     section.present = true;
@@ -306,7 +314,7 @@ public:
               }
             } else {
               if (!readToken(gv, error)) return false;
-              if (visualsLeaves) (*visualsLeaves)["player_bodygroups." + gk] = gv;
+              if (visualsLeaves) setFlatKv(*visualsLeaves, "player_bodygroups." + gk, gv);
               int state = 0;
               if (parseIndex(gv, state)) {
                 section.rules[bodygroupKey(gk)] = state;
@@ -350,7 +358,7 @@ public:
                         }
                       } else {
                         if (!readToken(bv, error)) return false;
-                        if (visualsLeaves) (*visualsLeaves)[stylePrefix + ".additional_hidden_bodygroups." + bk] = std::move(bv);
+                        if (visualsLeaves) setFlatKv(*visualsLeaves, stylePrefix + ".additional_hidden_bodygroups." + bk, std::move(bv));
                       }
                     }
                   } else if (visualsLeaves) {
@@ -360,12 +368,12 @@ public:
                   }
                 } else {
                   if (!readToken(fv, error)) return false;
-                  if (visualsLeaves) (*visualsLeaves)[stylePrefix + "." + fk] = std::move(fv);
+                  if (visualsLeaves) setFlatKv(*visualsLeaves, stylePrefix + "." + fk, std::move(fv));
                 }
               }
             } else {
               if (!readToken(fv, error)) return false;
-              if (visualsLeaves) (*visualsLeaves)["styles." + sk] = std::move(fv);
+              if (visualsLeaves) setFlatKv(*visualsLeaves, "styles." + sk, std::move(fv));
             }
           }
         } else if (visualsLeaves) {
@@ -384,7 +392,7 @@ public:
           int parsedSkin = -1;
           if (parseIndex(v, parsedSkin)) *outSkin = parsedSkin;
         }
-        if (visualsLeaves) (*visualsLeaves)[std::move(k)] = std::move(v);
+        if (visualsLeaves) setFlatKv(*visualsLeaves, std::move(k), std::move(v));
       }
     }
   }
@@ -405,7 +413,7 @@ public:
         if (!readToken(v, error)) return false;
         if (!seenName && k == "name") { seenName = true; out.name = v; }
         if (!seenDesc && k == "description_string") { seenDesc = true; out.description = v; }
-        out.fields[std::move(k)] = std::move(v);
+        setFlatKv(out.fields, std::move(k), std::move(v));
       }
     }
   }
@@ -779,12 +787,10 @@ WeaponVisualExtras ItemSchema::weaponExtras(int itemDefinitionIndex, int team,
   std::string extraWVm = entry.extraWearableVm;
   std::string attached;
   std::string attachedFestive;
-  auto extractFromVisuals = [&](const std::unordered_map<std::string, std::string>& vis) {
-    if (attached.empty()) {
-      if (const auto it = vis.find("attached_models.0.model"); it != vis.end()) attached = it->second;
-    }
-    if (attachedFestive.empty()) {
-      if (const auto it = vis.find("attached_models_festive.0.model"); it != vis.end()) attachedFestive = it->second;
+  auto extractFromVisuals = [&](const std::vector<std::pair<std::string, std::string>>& vis) {
+    for (const auto& kv : vis) {
+      if (attached.empty() && kv.first == "attached_models.0.model") attached = kv.second;
+      else if (attachedFestive.empty() && kv.first == "attached_models_festive.0.model") attachedFestive = kv.second;
     }
   };
   extractFromVisuals(entry.visuals);

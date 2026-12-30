@@ -72,6 +72,7 @@ public:
 
   void loadIndex(const std::filesystem::path& indexPath);
   void saveIndex(const std::filesystem::path& indexPath) const;
+  bool removeByPath(const std::filesystem::path& path, const std::filesystem::path& indexPath = {});
   void clear(const std::filesystem::path& indexPath = {});
 
   bool isScanning() const { return scanning_.load(std::memory_order_relaxed); }

@@ -396,6 +396,8 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
             recordUnique(table.visCondProp, table.visAmbiguous, idx);
           } else if (name == "m_bDucked") {
             mask |= kPropWatchPlayerStance;
+          } else if (name == "m_bTouched") {
+            mask |= kPropWatchAuditCore;
           } else if (name == "m_iDeflected") {
             mask |= kPropWatchAuditCore;
           }

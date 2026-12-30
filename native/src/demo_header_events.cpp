@@ -46,6 +46,22 @@ void applyTempEntityFields(TempEntityEvent& event) {
     ++event.knownFieldCount;
   };
   takeVec("m_vecOrigin", event.hasOrigin, event.origin);
+  if (!event.hasOrigin) {
+    // DT_TETFExplosion (and some temp entities) transmit m_vecOrigin as three
+    // separate Float props m_vecOrigin[0..2] rather than a single Vector prop.
+    const auto* ox = findPropertySuffix(*properties, "m_vecOrigin[0]");
+    const auto* oy = findPropertySuffix(*properties, "m_vecOrigin[1]");
+    const auto* oz = findPropertySuffix(*properties, "m_vecOrigin[2]");
+    if (ox && oy && oz && ox->type == SendPropType::Float
+        && oy->type == SendPropType::Float && oz->type == SendPropType::Float
+        && std::isfinite(ox->x) && std::isfinite(oy->x) && std::isfinite(oz->x)) {
+      event.hasOrigin = true;
+      event.origin[0] = ox->x;
+      event.origin[1] = oy->x;
+      event.origin[2] = oz->x;
+      event.knownFieldCount += 3;
+    }
+  }
   takeVec("m_vecAngles", event.hasAngles, event.angles);
   // A15 VERIFICATION SHIM (temporary, reverted before commit): TF2's
   // DT_TEFireBullets sends m_vecAngles as two SendPropAngle floats,
@@ -84,6 +100,9 @@ void applyTempEntityFields(TempEntityEvent& event) {
     takeInt("m_iMagnitude", event.hasMagnitude, event.magnitude);
     takeInt("m_iScale", event.hasScale, event.scale);
     takeInt("m_iRadius", event.hasRadius, event.radius);
+    if (!event.hasRadius) takeInt("m_nRadius", event.hasRadius, event.radius);
+    if (!event.hasWeaponId) takeInt("m_iWeaponID", event.hasWeaponId, event.weaponId);
+    if (!event.hasOwner) takeInt("m_nEntIndex", event.hasOwner, event.owner);
   } else if (event.className == "CTEClientProjectile") {
     takeVec("m_vecVelocity", event.hasVelocity, event.velocity);
     takeInt("m_nModelIndex", event.hasModelIndex, event.modelIndex);
@@ -503,7 +522,57 @@ bool readTempEntities(MessageBits& bits, DemoNetworkSummary& summary, std::int32
         }
       }
       else if (event.className == "CTETFParticleEffect") summary.tempParticleEffectFieldHits += event.knownFieldCount;
-      else if (event.className == "CTETFExplosion" || event.className == "CTEExplosion") summary.tempExplosionFieldHits += event.knownFieldCount;
+      else if (event.className == "CTETFExplosion" || event.className == "CTEExplosion") {
+        summary.tempExplosionFieldHits += event.knownFieldCount;
+        // Snapshot exploding team at the exact server tick (CTETFExplosion transmits
+        // m_nEntIndex or sits next to the live projectile in activeProjectileSlots).
+        auto readEntTeam = [&](std::size_t idx) -> std::int8_t {
+          if (idx == 0 || idx >= summary.entityStates.size()) return 0;
+          const auto& st = summary.entityStates[idx];
+          if (st.classId < 0) return 0;
+          if (const auto* tp = findPropertySuffix(st.properties, "m_iTeamNum");
+              tp && tp->type == SendPropType::Int && (tp->intValue == 2 || tp->intValue == 3)) {
+            return static_cast<std::int8_t>(tp->intValue);
+          }
+          for (const char* slotName : {"m_hOwnerEntity", "m_hThrower", "m_hLauncher", "m_hOriginalLauncher"}) {
+            const auto* op = findPropertySuffix(st.properties, slotName);
+            if (!op || op->type != SendPropType::Int) continue;
+            const std::size_t oIdx = static_cast<std::size_t>(static_cast<std::uint32_t>(op->intValue) & 0x7ffu);
+            if (oIdx == 0 || oIdx >= summary.entityStates.size()) continue;
+            if (const auto* otp = findPropertySuffix(summary.entityStates[oIdx].properties, "m_iTeamNum");
+                otp && otp->type == SendPropType::Int && (otp->intValue == 2 || otp->intValue == 3)) {
+              return static_cast<std::int8_t>(otp->intValue);
+            }
+          }
+          return 0;
+        };
+        std::int8_t expTeam = 0;
+        // NOTE: In TF2 (tf_weaponbase_grenadeproj.cpp:365), TE_TFExplosion's m_nEntIndex
+        // is the direct-hit victim entity, NOT the attacker/projectile. Do not read its
+        // team as shooterTeam; resolve from nearby live projectiles in activeProjectileSlots.
+        if (event.hasOrigin) {
+          float bestD2 = 320.0f * 320.0f;
+          for (const std::uint16_t slot : summary.activeProjectileSlots) {
+            if (slot >= summary.entityStates.size()) continue;
+            const auto& ps = summary.entityStates[slot];
+            if (ps.classId < 0) continue;
+            const auto* op = findPropertySuffix(ps.properties, "m_vecOrigin");
+            if (!op || (op->type != SendPropType::Vector && op->type != SendPropType::VectorXY)) continue;
+            const float oz = op->type == SendPropType::Vector ? op->z : 0.0f;
+            const float dx = op->x - event.origin[0];
+            const float dy = op->y - event.origin[1];
+            const float dz = oz - event.origin[2];
+            const float d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 >= bestD2) continue;
+            const std::int8_t pt = readEntTeam(slot);
+            if (pt == 2 || pt == 3) {
+              bestD2 = d2;
+              expTeam = pt;
+            }
+          }
+        }
+        event.shooterTeam = expTeam;
+      }
       else if (event.className == "CTEPlayerAnimEvent") summary.tempPlayerAnimEventFieldHits += event.knownFieldCount;
       ProjectileTimelineEvent timeline;
       if (projectileFromTempEntity(event, timeline) && summary.projectileTimeline.size() < 16384u) {

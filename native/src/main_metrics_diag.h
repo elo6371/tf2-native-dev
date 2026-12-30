@@ -423,6 +423,7 @@
     std::uint32_t familyCount = 0;
     std::uint32_t body = 0;
     std::int32_t skin = -1;
+    std::int32_t associatedWeaponEntityIndex = -1;
   };
   std::unordered_map<std::int32_t, std::vector<CosmeticDraw>> scratchCosmeticsByOwner;
   std::unordered_map<int, std::vector<int>> scratchCosmeticItemsByOwner;

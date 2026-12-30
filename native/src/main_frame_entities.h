@@ -640,35 +640,29 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
         corpseSignature.clear();
         cameraSignature.clear();
         drawCandidates.reserve(modelInstances.size());
+        const bool doFilterTrace = tf2::native::main_internal::traceActive();
         for (auto& candidate : modelInstances) {
-          // T81: the relay camera stands in one player's eye; that player's body
-          // is hidden whether they are alive or not (see g_spectateCameraHiddenEntity).
-          // U4 step 3: the same rule for pane 1's own eye. The candidate list is one
-          // list for the whole frame -- the panes share the surface, the instance
-          // buffer and the constants -- so the hide is the UNION of both panes'
-          // bodies. A per-pane list is the correct fix and is not this step: what
-          // this step has to guarantee is that a first-person pane is never drawn
-          // from inside a body, which the union does.
           const bool hiddenForCamera =
             (g_spectateCameraHiddenEntity >= 0
              && static_cast<std::int32_t>(candidate.entityIndex) == g_spectateCameraHiddenEntity)
             || (g_paneSplit && g_pane1CameraHiddenEntity >= 0
                 && static_cast<std::int32_t>(candidate.entityIndex) == g_pane1CameraHiddenEntity);
           if (hiddenForCamera) {
-            // Counted separately from the corpse rule: the corpse counters are a
-            // T66 contract with fixed meanings, and "the camera is inside this
-            // player" is a different statement from "this player is dead".
             ++g_spectateCameraHiddenInstances;
-            if (!cameraSignature.empty()) cameraSignature += ',';
-            cameraSignature += std::to_string(candidate.entityIndex);
+            if (doFilterTrace) {
+              if (!cameraSignature.empty()) cameraSignature += ',';
+              cameraSignature += std::to_string(candidate.entityIndex);
+            }
             continue;
           }
           if (!g_spectateShowCorpses
               && (candidate.className == "CTFRagdoll"
                   || g_spectateDirector.hidesModel(static_cast<std::int32_t>(candidate.entityIndex)))) {
             ++g_spectateHiddenInstances;
-            if (!corpseSignature.empty()) corpseSignature += ',';
-            corpseSignature += std::to_string(candidate.entityIndex);
+            if (doFilterTrace) {
+              if (!corpseSignature.empty()) corpseSignature += ',';
+              corpseSignature += std::to_string(candidate.entityIndex);
+            }
             continue;
           }
           if (tf2::native::isEntityCulledOutOfPvs(g_recordingClassification, demoNetworkSummary,
@@ -678,39 +672,38 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
           }
           drawCandidates.push_back(std::move(candidate));
         }
-        // The union hide set's two sources are part of the change key: a pane whose
-        // eye moved off a body changes this line even when the instance count it
-        // removed happens to be the same as last frame's.
-        static std::string cameraKey;
-        cameraKey.clear();
-        cameraKey.append(cameraSignature);
-        cameraKey.push_back('|');
-        cameraKey.append(std::to_string(g_spectateCameraHiddenEntity));
-        cameraKey.push_back(',');
-        cameraKey.append(std::to_string(g_pane1CameraHiddenEntity));
-        static std::string lastCameraKey;
-        static std::string lastCorpseSignature;
-        static std::uint64_t lastFilterSessionGen = 0;
-        if (lastFilterSessionGen != g_demoSessionGeneration) {
-          lastFilterSessionGen = g_demoSessionGeneration;
-          lastCameraKey.clear();
-          lastCorpseSignature.clear();
-        }
-        if (cameraKey != lastCameraKey) {
-          lastCameraKey = cameraKey;
-          traceFmt("scene: cameraFilter removed=%zu indices=%s candidates=%zu submitted=%zu hidden0=%d hidden1=%d",
-            cameraSignature.empty() ? 0 : std::count(cameraSignature.begin(), cameraSignature.end(), ',') + 1,
-            cameraSignature.empty() ? "-" : cameraSignature.c_str(),
-            drawCandidates.size(), modelInstances.size(),
-            static_cast<int>(g_spectateCameraHiddenEntity),
-            static_cast<int>(g_pane1CameraHiddenEntity));
-        }
-        if (corpseSignature != lastCorpseSignature) {
-          lastCorpseSignature = corpseSignature;
-          traceFmt("scene: corpseFilter removed=%zu indices=%s candidates=%zu submitted=%zu",
-            corpseSignature.empty() ? 0 : std::count(corpseSignature.begin(), corpseSignature.end(), ',') + 1,
-            corpseSignature.empty() ? "-" : corpseSignature.c_str(),
-            drawCandidates.size(), modelInstances.size());
+        if (doFilterTrace) {
+          static std::string cameraKey;
+          cameraKey.clear();
+          cameraKey.append(cameraSignature);
+          cameraKey.push_back('|');
+          cameraKey.append(std::to_string(g_spectateCameraHiddenEntity));
+          cameraKey.push_back(',');
+          cameraKey.append(std::to_string(g_pane1CameraHiddenEntity));
+          static std::string lastCameraKey;
+          static std::string lastCorpseSignature;
+          static std::uint64_t lastFilterSessionGen = 0;
+          if (lastFilterSessionGen != g_demoSessionGeneration) {
+            lastFilterSessionGen = g_demoSessionGeneration;
+            lastCameraKey.clear();
+            lastCorpseSignature.clear();
+          }
+          if (cameraKey != lastCameraKey) {
+            lastCameraKey = cameraKey;
+            traceFmt("scene: cameraFilter removed=%zu indices=%s candidates=%zu submitted=%zu hidden0=%d hidden1=%d",
+              cameraSignature.empty() ? 0 : std::count(cameraSignature.begin(), cameraSignature.end(), ',') + 1,
+              cameraSignature.empty() ? "-" : cameraSignature.c_str(),
+              drawCandidates.size(), modelInstances.size(),
+              static_cast<int>(g_spectateCameraHiddenEntity),
+              static_cast<int>(g_pane1CameraHiddenEntity));
+          }
+          if (corpseSignature != lastCorpseSignature) {
+            lastCorpseSignature = corpseSignature;
+            traceFmt("scene: corpseFilter removed=%zu indices=%s candidates=%zu submitted=%zu",
+              corpseSignature.empty() ? 0 : std::count(corpseSignature.begin(), corpseSignature.end(), ',') + 1,
+              corpseSignature.empty() ? "-" : corpseSignature.c_str(),
+              drawCandidates.size(), modelInstances.size());
+          }
         }
 
         // A valid relay focus is already applied above; the fallbacks below only
@@ -1075,6 +1068,65 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
             &entityFieldCache);
           return entry.lookup;
         };
+        static constexpr std::uint64_t kUnsetAttachGen = (std::numeric_limits<std::uint64_t>::max)();
+        static std::uint64_t s_lastAttachFrameGen = kUnsetAttachGen;
+        static std::uint64_t s_lastAttachSeekCount = 0;
+        static std::int32_t s_lastAttachFrameTick = -1;
+        const std::uint64_t curAttachSeeks = g_playbackControl.readings().seeks;
+        const bool attachJumped = sceneTickResolved && (
+          (s_lastAttachFrameGen != g_demoSessionGeneration)
+          || (curAttachSeeks != s_lastAttachSeekCount)
+          || (s_lastAttachFrameTick >= 0 && std::abs(resolvedSceneTick - s_lastAttachFrameTick) > 16));
+        // During fast-forward/seek/paused scrub, load visible observed-player attachments
+        // synchronously so hats and weapons stay locked to the body on frame 0 instead of
+        // trickling in behind the single background worker.
+        const bool attachUrgent = sceneTickResolved
+          && (attachJumped || g_playback.speed > 1.25 || g_playback.paused);
+        std::size_t syncAttachLoads = 0;
+        constexpr std::size_t kMaxSyncAttachLoads = 8;
+        const auto resolveAttachUrgentSync = [&](const std::string& modelPath,
+            const std::string& normalizedPath, int visTier, bool isCosmetic,
+            MeshSupplyBooks& books, std::unordered_set<std::string>& tried,
+            tf2::native::EntityMeshPriority priority, const char* stage,
+            std::string& keyOut) -> bool {
+          if (!attachUrgent || syncAttachLoads >= kMaxSyncAttachLoads) return false;
+          if (!(visTier == 0 || (attachJumped && visTier <= 1))) return false;
+          if (asyncAttach.worker.valid()
+              && asyncAttach.inFlightNormalized == normalizedPath
+              && asyncAttach.inFlightIsCosmetic == isCosmetic) {
+            if (visTier != 0) return true;
+            try {
+              auto ready = asyncAttach.worker.get();
+              asyncAttach.inFlightNormalized.clear();
+              keyOut = commitAttachMeshPayload(std::move(ready), books, tried, 0.0);
+            } catch (const std::exception& attachError) {
+              asyncAttach.inFlightNormalized.clear();
+              PreparedAttachPayload failedPayload;
+              failedPayload.modelPath = modelPath;
+              failedPayload.normalizedPath = normalizedPath;
+              failedPayload.isCosmetic = isCosmetic;
+              failedPayload.stage = stage;
+              failedPayload.failStage = "async";
+              failedPayload.failReason = attachError.what();
+              commitAttachMeshPayload(std::move(failedPayload), books, tried, 0.0);
+              keyOut.clear();
+            }
+            ++syncAttachLoads;
+            if (traceActive()) {
+              traceFmt("attach: urgent-sync worker-join stage=%s path=%s tier=%d ok=%d",
+                stage, normalizedPath.c_str(), visTier, keyOut.empty() ? 0 : 1);
+            }
+            return true;
+          }
+          keyOut = supplyAttachMesh(modelPath, books, tried, priority, stage);
+          ++syncAttachLoads;
+          if (traceActive()) {
+            traceFmt("attach: urgent-sync stage=%s path=%s tier=%d jumped=%d spd=%.2f ok=%d",
+              stage, normalizedPath.c_str(), visTier, attachJumped ? 1 : 0,
+              g_playback.speed, keyOut.empty() ? 0 : 1);
+          }
+          return true;
+        };
         if (playerWeaponAttachEnabled && !canReuseSubTickAttach) {
           auto& rankedHolders = scratchRankedHolders;
           rankedHolders.clear();
@@ -1148,10 +1200,16 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                 weaponCacheKey, normalizedPath, deferred, true);
               if (g_perfScene.active && !held.lookup.worldModelPath.empty()) ++g_perfScene.attachCalls;
               if (!resolvedFast && deferred) {
-                pendingSceneAttach.push_back({
-                  held.lookup.worldModelPath, std::move(normalizedPath),
-                  tf2::native::EntityMeshPriority::HeldWeapon, "attach", false,
-                  static_cast<std::int32_t>(holder.entityIndex), ranked.tier, ranked.distSq});
+                if (!resolveAttachUrgentSync(
+                      held.lookup.worldModelPath, normalizedPath, ranked.tier, false,
+                      attachMeshBooks, attachMeshTried,
+                      tf2::native::EntityMeshPriority::HeldWeapon, "attach",
+                      weaponCacheKey)) {
+                  pendingSceneAttach.push_back({
+                    held.lookup.worldModelPath, std::move(normalizedPath),
+                    tf2::native::EntityMeshPriority::HeldWeapon, "attach", false,
+                    static_cast<std::int32_t>(holder.entityIndex), ranked.tier, ranked.distSq});
+                }
               }
             } else {
               weaponCacheKey = supplyAttachMesh(
@@ -1182,10 +1240,16 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                     extras.attachedModel, attachMeshBooks, attachMeshTried,
                     extraKey, extraNorm, extraDef, true);
                   if (!extraFast && extraDef) {
-                    pendingSceneAttach.push_back({
-                      extras.attachedModel, std::move(extraNorm),
-                      tf2::native::EntityMeshPriority::HeldWeapon, "attach-extra", false,
-                      static_cast<std::int32_t>(holder.entityIndex), ranked.tier, ranked.distSq});
+                    if (!resolveAttachUrgentSync(
+                          extras.attachedModel, extraNorm, ranked.tier, false,
+                          attachMeshBooks, attachMeshTried,
+                          tf2::native::EntityMeshPriority::HeldWeapon, "attach-extra",
+                          extraKey)) {
+                      pendingSceneAttach.push_back({
+                        extras.attachedModel, std::move(extraNorm),
+                        tf2::native::EntityMeshPriority::HeldWeapon, "attach-extra", false,
+                        static_cast<std::int32_t>(holder.entityIndex), ranked.tier, ranked.distSq});
+                    }
                   }
                 } else {
                   extraKey = supplyAttachMesh(
@@ -1240,6 +1304,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
         std::size_t cosmeticNoOwnerBody = 0;
         std::size_t cosmeticNoMesh = 0;
         std::size_t cosmeticOverBudget = 0;
+        std::size_t cosmeticWeaponHidden = 0;
         std::size_t cosmeticDrawn = 0;
         // How many standalone instances the prop pass gave up because the piece
         // is riding an owner's skeleton. Mirrors attachSkippedStandalone in the
@@ -1296,6 +1361,11 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
           s_attachReuseCosmTemplateRefused = cosmeticTemplateRefused;
           s_attachReuseCosmBudget = cosmeticBudget;
           s_attachReuseValid = pendingSceneAttach.empty() && sceneTickResolved;
+        }
+        if (sceneTickResolved) {
+          s_lastAttachFrameGen = g_demoSessionGeneration;
+          s_lastAttachSeekCount = curAttachSeeks;
+          s_lastAttachFrameTick = resolvedSceneTick;
         }
         const double sm5T3 = pacingNowMs();
         sm5AttachMs = sm5T3 - sm5T2;
@@ -1621,7 +1691,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
           }
           if (hasMesh && hasDrawSlot) {
             if (player) { ++playerDraws; } else { ++propDraws; }
-            if (player) {
+            if (player && (tf2::native::main_internal::traceActive() || !captureFramePath.empty())) {
               // T85 8.3-2: a player body is drawn from ONE of two named sources,
               // never from an untraceable default. Either the entity carried
               // m_nModelIndex and the precache names the same path the pass drew,
@@ -1634,18 +1704,14 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
               if (static_cast<std::size_t>(instance.entityIndex) < currentEntityStates.size()) {
                 const auto& entityState =
                   currentEntityStates[static_cast<std::size_t>(instance.entityIndex)];
-                const auto modelIndexCandidates =
-                  tf2::native::rankPropertyCandidates(entityState, "m_nModelIndex");
-                if (!modelIndexCandidates.empty()) {
-                  const auto modelIndexProperty =
-                    entityState.properties.find(modelIndexCandidates.front().name);
-                  if (modelIndexProperty != entityState.properties.end()) {
-                    ownModelIndex =
-                      modelIndexProperty->second.type == tf2::native::SendPropType::Float
-                        ? static_cast<std::int64_t>(modelIndexProperty->second.x)
-                        : modelIndexProperty->second.intValue;
-                    hasOwnModelIndex = true;
-                  }
+                const auto* modelIndexProperty =
+                  tf2::native::findPropertyCandidate(entityState, "m_nModelIndex");
+                if (modelIndexProperty != nullptr) {
+                  ownModelIndex =
+                    modelIndexProperty->type == tf2::native::SendPropType::Float
+                      ? static_cast<std::int64_t>(modelIndexProperty->x)
+                      : modelIndexProperty->intValue;
+                  hasOwnModelIndex = true;
                 }
               }
               if (!hasOwnModelIndex) ++playerModelNoIndex;
@@ -1779,16 +1845,12 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
             if (static_cast<std::size_t>(instance.entityIndex) < currentEntityStates.size()) {
               const auto& bodyState =
                 currentEntityStates[static_cast<std::size_t>(instance.entityIndex)];
-              const auto bodyCandidates =
-                tf2::native::rankPropertyCandidates(bodyState, "m_nBody");
+              const auto* bodyProperty = tf2::native::findPropertyCandidate(bodyState, "m_nBody");
               std::int64_t bodyValue = 0;
-              if (!bodyCandidates.empty()) {
-                const auto bodyProperty = bodyState.properties.find(bodyCandidates.front().name);
-                if (bodyProperty != bodyState.properties.end()) {
-                  bodyValue = bodyProperty->second.type == tf2::native::SendPropType::Float
-                    ? static_cast<std::int64_t>(bodyProperty->second.x)
-                    : bodyProperty->second.intValue;
-                }
+              if (bodyProperty != nullptr) {
+                bodyValue = bodyProperty->type == tf2::native::SendPropType::Float
+                  ? static_cast<std::int64_t>(bodyProperty->x)
+                  : bodyProperty->intValue;
               }
               draw.body = bodyValue > 0 ? static_cast<std::uint32_t>(bodyValue) : 0u;
             }
@@ -2137,6 +2199,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
             // elapsed, not over one frame: a demo whose scene update runs at a
             // different cadence than its packets must still report units per
             // second.
+            bool tauntHidesWeapon = false;
             if (playerAnimationEnabled && player && binding != nullptr) {
               ++playerAnimEntities;
               PlayerAnimationRuntime& runtime = playerAnimationRuntimes[instance.entityIndex];
@@ -2217,12 +2280,24 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
               const bool engineerNoAttackFallback = instance.modelPath == "models/player/engineer.mdl"
                 && (weaponPoseFamily == "item1" || weaponPoseFamily == "building"
                     || weaponPoseFamily == "building_deployed");
-              PlayerSequenceChoice& choice = playerSequenceChoices[
-                instance.modelPath + weaponPoseFamily + soldierRocketCacheTag
-                + (demoGrenadeReload ? ":grenade" : "")
-                + (stickyReload ? ":sticky" : "") + (scoutPistolReload ? ":pistol" : "")
-                + (engineerShotgunReload ? ":engshotgun" : "")
-                + (engineerPistolReload ? ":engpistol" : "")];
+              const bool pyroGascanAttack = instance.modelPath == "models/player/pyro.mdl"
+                && poseWeapon.weaponClassName == "CTFJarGas";
+              static std::string s_seqChoiceKey;
+              s_seqChoiceKey.clear();
+              s_seqChoiceKey.append(instance.modelPath);
+              s_seqChoiceKey.append(weaponPoseFamily);
+              s_seqChoiceKey.append(soldierRocketCacheTag);
+              if (demoGrenadeReload) s_seqChoiceKey.append(":grenade");
+              if (stickyReload) s_seqChoiceKey.append(":sticky");
+              if (scoutPistolReload) s_seqChoiceKey.append(":pistol");
+              if (engineerShotgunReload) s_seqChoiceKey.append(":engshotgun");
+              if (engineerPistolReload) s_seqChoiceKey.append(":engpistol");
+              if (pyroGascanAttack) s_seqChoiceKey.append(":gascan");
+              auto seqChoiceIt = playerSequenceChoices.find(s_seqChoiceKey);
+              if (seqChoiceIt == playerSequenceChoices.end()) {
+                seqChoiceIt = playerSequenceChoices.emplace(s_seqChoiceKey, PlayerSequenceChoice{}).first;
+              }
+              PlayerSequenceChoice& choice = seqChoiceIt->second;
               if (!choice.resolved) {
                 choice.resolved = true;
                 choice.idle = choosePlayerAnimationSequence(*binding, false, &choice.idleLabel);
@@ -2382,6 +2457,15 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                     choice.attackPrimaryLabel.clear();
                   }
                 }
+                if (pyroGascanAttack) {
+                  std::string gasLabel;
+                  const auto gasStand = tf2::native::chooseExactPlayerSequence(
+                    binding->anims.sequences.size(), labelAt, frameCountAt, "AttackStand_Gascan", &gasLabel);
+                  if (gasStand >= 0 && usableActionAt(static_cast<std::size_t>(gasStand))) {
+                    choice.attackPrimary = gasStand;
+                    choice.attackPrimaryLabel = gasLabel;
+                  }
+                }
                 if (!familyHasNoReload) {
                   choice.reloadStart = tf2::native::choosePlayerActionSequence(
                     binding->anims.sequences.size(), labelAt, frameCountAt,
@@ -2413,6 +2497,13 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                       binding->anims.sequences.size(), labelAt, usableActionAt, action, family, deployed);
                   };
                   choice.swimAttack = swimAction(ActionKind::AttackPrimary, swimFamily);
+                  if (pyroGascanAttack) {
+                    const auto gasSwim = tf2::native::chooseExactPlayerSequence(
+                      binding->anims.sequences.size(), labelAt, frameCountAt, "AttackSwim_Gascan", nullptr);
+                    if (gasSwim >= 0 && usableActionAt(static_cast<std::size_t>(gasSwim))) {
+                      choice.swimAttack = gasSwim;
+                    }
+                  }
                   choice.swimAttackDeployed = swimAction(ActionKind::AttackPrimary, swimFamily, true);
                   choice.swimMelee = swimAction(ActionKind::AttackMelee,
                     tf2::native::sequenceLabelHasToken(swimFamily, "melee") ? swimFamily : "melee");
@@ -2462,6 +2553,15 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                     } else if (engineerNoAttackFallback) {
                       choice.attackPrimaryCrouched = -1;
                       choice.attackPrimaryCrouchedLabel.clear();
+                    }
+                  }
+                  if (pyroGascanAttack) {
+                    std::string gasCrouchLabel;
+                    const auto gasCrouch = tf2::native::chooseExactPlayerSequence(
+                      binding->anims.sequences.size(), labelAt, frameCountAt, "AttackCrouch_Gascan", &gasCrouchLabel);
+                    if (gasCrouch >= 0 && usableActionAt(static_cast<std::size_t>(gasCrouch))) {
+                      choice.attackPrimaryCrouched = gasCrouch;
+                      choice.attackPrimaryCrouchedLabel = gasCrouchLabel;
                     }
                   }
                   if (!familyHasNoReload) {
@@ -3498,49 +3598,292 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                 }
               }
               // v0.1.6 Taunt animation system: TF_COND_TAUNTING (1<<7) bypasses combat
-              // layers, lazy-loads *_user_animations.mdl only when needed, and honours
-              // m_flTauntYaw / m_bAllowMoveDuringTaunt / m_nForceTauntCam.
-              const bool isTaunting = alive && fxPlayer && fxPlayer->hasCond
+              // layers. TF2 demos do NOT network m_nSequence / m_flCycle on CTFPlayer,
+              // so we resolve the exact sequence from CSceneEntity -> Scenes string table
+              // -> scenes/scenes.image (BVCD), falling back to networked m_nSequence or
+              // active weapon slot/itemDef. Workshop taunts lazy-load from
+              // models/workshop/player/animations/<class>_workshop_animations.mdl.
+              const bool condTaunting = alive && fxPlayer && fxPlayer->hasCond
                 && (fxPlayer->cond[0] & (1u << 7)) != 0;
               bool forceTauntCam = false;
-              if (isTaunting && g_enableExtendedTaunts && instance.entityIndex < currentEntityStates.size()) {
+              if (condTaunting && instance.entityIndex < currentEntityStates.size()) {
+                forceTauntCam = readMapInt(currentEntityStates[instance.entityIndex], "m_nForceTauntCam", 0) != 0;
+              }
+              const bool isTaunting = condTaunting;
+              tauntHidesWeapon = false;
+              if (isTaunting && g_enableExtendedTaunts && binding && instance.entityIndex < currentEntityStates.size()) {
                 const auto& tState = currentEntityStates[instance.entityIndex];
-                forceTauntCam = readMapInt(tState, "m_nForceTauntCam", 0) != 0;
                 const bool allowMoveTaunt = readMapInt(tState, "m_bAllowMoveDuringTaunt", 0) != 0;
-                const auto rawSeq = static_cast<std::int32_t>(readMapInt(tState, "m_nSequence", -1));
-                if (rawSeq >= 0 && binding) {
-                  if (static_cast<std::size_t>(rawSeq) >= binding->anims.sequences.size()
-                      || binding->anims.sequences[static_cast<std::size_t>(rawSeq)].animDesc < 0) {
+
+                // Cache active CSceneEntity -> actor mapping once per resolved tick
+                // (zero overhead on ticks where nobody is taunting).
+                // Sentinel must NOT be 0 because g_demoSessionGeneration starts at 0!
+                constexpr std::uint64_t kUnsetSceneGen = (std::numeric_limits<std::uint64_t>::max)();
+                static std::uint64_t s_sceneMapGen = kUnsetSceneGen;
+                static std::int32_t s_sceneMapTick = -2;
+                static std::unordered_map<std::int32_t, std::string> s_scenePathByActor;
+                static std::int32_t s_sceneEntityClassId = -1;
+                static std::uint64_t s_sceneClassGen = kUnsetSceneGen;
+                if (s_sceneClassGen != g_demoSessionGeneration) {
+                  s_sceneClassGen = g_demoSessionGeneration;
+                  s_sceneEntityClassId = -1;
+                  for (const auto& sc : demoNetworkSummary.serverClassSchemas) {
+                    if (sc.name == "CSceneEntity") {
+                      s_sceneEntityClassId = static_cast<std::int32_t>(sc.id);
+                      break;
+                    }
+                  }
+                }
+                if (s_sceneMapGen != g_demoSessionGeneration || s_sceneMapTick != resolvedSceneTick) {
+                  s_sceneMapGen = g_demoSessionGeneration;
+                  s_sceneMapTick = resolvedSceneTick;
+                  s_scenePathByActor.clear();
+                  static constexpr const char* kActorProps[16] = {
+                    "_ST_m_hActorList_16.000", "_ST_m_hActorList_16.001",
+                    "_ST_m_hActorList_16.002", "_ST_m_hActorList_16.003",
+                    "_ST_m_hActorList_16.004", "_ST_m_hActorList_16.005",
+                    "_ST_m_hActorList_16.006", "_ST_m_hActorList_16.007",
+                    "_ST_m_hActorList_16.008", "_ST_m_hActorList_16.009",
+                    "_ST_m_hActorList_16.010", "_ST_m_hActorList_16.011",
+                    "_ST_m_hActorList_16.012", "_ST_m_hActorList_16.013",
+                    "_ST_m_hActorList_16.014", "_ST_m_hActorList_16.015",
+                  };
+                  if (s_sceneEntityClassId >= 0 && !demoNetworkSummary.scenePrecache.empty()) {
+                    for (std::size_t sei = 1; sei < currentEntityStates.size(); ++sei) {
+                      const auto& sst = currentEntityStates[sei];
+                      if (sst.classId != s_sceneEntityClassId) continue;
+                      if (readMapInt(sst, "m_bIsPlayingBack", 0) == 0) continue;
+                      const std::int64_t strIdx = readMapInt(sst, "m_nSceneStringIndex", -1);
+                      if (strIdx < 0 || strIdx > 0xFFFF) continue;
+                      const auto sit = demoNetworkSummary.scenePrecache.find(static_cast<std::uint16_t>(strIdx));
+                      if (sit == demoNetworkSummary.scenePrecache.end() || sit->second.empty()) continue;
+                      const std::int64_t rawActorCount = readMapInt(sst, "lengthprop16", 1);
+                      const std::int32_t actorCount = static_cast<std::int32_t>(
+                          std::clamp<std::int64_t>(rawActorCount, 1, 16));
+                      const bool candidateValid = sceneTauntResolver.resolve(sit->second).valid;
+                      for (std::int32_t ai = 0; ai < actorCount; ++ai) {
+                        const std::int64_t actorHandle = readMapInt(sst, kActorProps[ai], -1);
+                        const std::int32_t actorIdx = (actorHandle > 0 && (actorHandle & 0x7FF) != 0x7FF)
+                          ? static_cast<std::int32_t>(actorHandle & 0x7FF) : -1;
+                        if (actorIdx <= 0) continue;
+                        // Prefer a scene whose BVCD actually carries a body SEQUENCE event.
+                        const auto existing = s_scenePathByActor.find(actorIdx);
+                        if (existing == s_scenePathByActor.end()
+                            || (!sceneTauntResolver.resolve(existing->second).valid && candidateValid)) {
+                          s_scenePathByActor[actorIdx] = sit->second;
+                        }
+                      }
+                    }
+                  }
+                }
+
+                std::string activeScenePath;
+                std::string tauntLabel;
+                std::int32_t tauntSeq = -1;
+                if (const auto sit = s_scenePathByActor.find(static_cast<std::int32_t>(instance.entityIndex));
+                    sit != s_scenePathByActor.end()) {
+                  activeScenePath = sit->second;
+                  const auto resolvedScene = sceneTauntResolver.resolve(activeScenePath);
+                  if (resolvedScene.valid) {
+                    tauntLabel = resolvedScene.sequenceLabel;
+                  }
+                }
+
+                if (!tauntLabel.empty()) {
+                  tf2::native::AnimationInputStatus tauntStatus = tf2::native::AnimationInputStatus::Ok;
+                  std::string tauntReason;
+                  const auto* ext = animationBindings.resolveExtendedTauntByLabel(
+                      instance.modelPath, tauntLabel, tauntStatus, tauntReason, tauntSeq);
+                  if (ext && tauntSeq >= 0) binding = ext;
+                }
+                // If CSceneEntity ended 1-2 ticks before TF_COND_TAUNTING cleared, keep the
+                // already-active taunt sequence instead of snapping to a fallback taunt.
+                if (tauntSeq < 0 && runtime.tauntActive && runtime.tauntWrapperSeqIndex >= 0
+                    && resolvedSceneTick >= runtime.tauntStartTick
+                    && resolvedSceneTick <= runtime.tauntLastTick + 20
+                    && runtime.tauntWeaponEntity == poseWeapon.weaponEntityIndex) {
+                  if (static_cast<std::size_t>(runtime.tauntWrapperSeqIndex) >= binding->anims.sequences.size()) {
                     tf2::native::AnimationInputStatus tauntStatus = tf2::native::AnimationInputStatus::Ok;
                     std::string tauntReason;
                     if (const auto* ext = animationBindings.resolveExtendedTaunt(
-                        instance.modelPath, rawSeq, tauntStatus, tauntReason)) {
+                        instance.modelPath, runtime.tauntWrapperSeqIndex, tauntStatus, tauntReason)) {
                       binding = ext;
                     }
                   }
-                  if (static_cast<std::size_t>(rawSeq) < binding->anims.sequences.size()
-                      && binding->anims.sequences[static_cast<std::size_t>(rawSeq)].animDesc >= 0) {
-                    chosen = rawSeq;
-                    chosenLabel = binding->anims.sequences[static_cast<std::size_t>(rawSeq)].label;
-                    chosenCycleRate = clipCycleRate(chosen);
-                    const auto* cycProp = tf2::native::findPropertyCandidate(tState, "m_flCycle");
-                    if (cycProp && cycProp->type == tf2::native::SendPropType::Float && std::isfinite(cycProp->x)) {
-                      chosenCycle = std::clamp(cycProp->x, 0.0f, 1.0f);
-                    }
-                    scopedAim = -1;
-                    driveLayerApplied = true;
-                    driveLayerTag = allowMoveTaunt ? "taunt-move" : "taunt";
+                  if (static_cast<std::size_t>(runtime.tauntWrapperSeqIndex) < binding->anims.sequences.size()
+                      && binding->anims.sequences[static_cast<std::size_t>(runtime.tauntWrapperSeqIndex)].animDesc >= 0) {
+                    tauntSeq = runtime.tauntWrapperSeqIndex;
+                    tauntLabel = binding->anims.sequences[static_cast<std::size_t>(tauntSeq)].label;
+                    if (activeScenePath.empty()) activeScenePath = runtime.tauntScenePath;
                   }
+                }
+                if (tauntSeq < 0) {
+                  const auto rawSeq = static_cast<std::int32_t>(readMapInt(tState, "m_nSequence", -1));
+                  if (rawSeq >= 0) {
+                    if (static_cast<std::size_t>(rawSeq) >= binding->anims.sequences.size()
+                        || binding->anims.sequences[static_cast<std::size_t>(rawSeq)].animDesc < 0) {
+                      tf2::native::AnimationInputStatus tauntStatus = tf2::native::AnimationInputStatus::Ok;
+                      std::string tauntReason;
+                      if (const auto* ext = animationBindings.resolveExtendedTaunt(
+                          instance.modelPath, rawSeq, tauntStatus, tauntReason)) {
+                        binding = ext;
+                      }
+                    }
+                    if (static_cast<std::size_t>(rawSeq) < binding->anims.sequences.size()
+                        && binding->anims.sequences[static_cast<std::size_t>(rawSeq)].animDesc >= 0) {
+                      tauntSeq = rawSeq;
+                      tauntLabel = binding->anims.sequences[static_cast<std::size_t>(rawSeq)].label;
+                    }
+                  }
+                }
+                if (tauntSeq < 0) {
+                  std::int64_t wepItemDef = -1;
+                  if (poseWeapon.weaponEntityIndex >= 0
+                      && static_cast<std::size_t>(poseWeapon.weaponEntityIndex) < currentEntityStates.size()) {
+                    wepItemDef = readMapInt(
+                        currentEntityStates[static_cast<std::size_t>(poseWeapon.weaponEntityIndex)],
+                        "m_iItemDefinitionIndex", -1);
+                  }
+                  const std::string fallbackLabel = tf2::native::fallbackTauntSequenceForWeapon(
+                      instance.modelPath, poseWeapon.weaponClassName, wepItemDef);
+                  if (!fallbackLabel.empty()) {
+                    tf2::native::AnimationInputStatus tauntStatus = tf2::native::AnimationInputStatus::Ok;
+                    std::string tauntReason;
+                    const auto* ext = animationBindings.resolveExtendedTauntByLabel(
+                        instance.modelPath, fallbackLabel, tauntStatus, tauntReason, tauntSeq);
+                    if (ext && tauntSeq >= 0) {
+                      binding = ext;
+                      tauntLabel = fallbackLabel;
+                    }
+                  }
+                }
+
+                if (tauntSeq >= 0 && static_cast<std::size_t>(tauntSeq) < binding->anims.sequences.size()
+                    && binding->anims.sequences[static_cast<std::size_t>(tauntSeq)].animDesc >= 0) {
+                  // Most TF2 taunt sequences (taunt01..09, taunt_laugh, and 43+ workshop taunts)
+                  // are STUDIO_DELTA|STUDIO_ALLZEROS (0x24) wrapper shells whose actual full-body
+                  // pose lives in autoLayers[0] (e.g., layer_taunt01, melee_taunt, secondary_taunt).
+                  // Keep wrapperSeqIdx because AE_WPN_HIDE / AE_WPN_UNHIDE live on the wrapper!
+                  const std::int32_t wrapperSeqIdx = tauntSeq;
+                  const float wrapperCycleRate = clipCycleRate(wrapperSeqIdx);
+                  bool wrapperLooping = binding->anims.sequences[static_cast<std::size_t>(wrapperSeqIdx)].looping;
+                  {
+                    const auto& wrapperSeq = binding->anims.sequences[static_cast<std::size_t>(wrapperSeqIdx)];
+                    const auto wDesc = wrapperSeq.animDesc;
+                    if (wDesc >= 0 && static_cast<std::size_t>(wDesc) < binding->anims.animations.size()
+                        && (binding->anims.animations[static_cast<std::size_t>(wDesc)].flags & 0x0024) != 0
+                        && !wrapperSeq.autoLayers.empty()) {
+                      for (const auto& al : wrapperSeq.autoLayers) {
+                        if (al.sequence >= 0
+                            && static_cast<std::size_t>(al.sequence) < binding->anims.sequences.size()) {
+                          const auto& childSeq = binding->anims.sequences[static_cast<std::size_t>(al.sequence)];
+                          if (childSeq.animDesc >= 0
+                              && static_cast<std::size_t>(childSeq.animDesc) < binding->anims.animations.size()
+                              && (binding->anims.animations[static_cast<std::size_t>(childSeq.animDesc)].flags & 0x0024) == 0) {
+                            tauntSeq = al.sequence;
+                            break;
+                          }
+                        }
+                      }
+                    }
+                  }
+                  const auto& wrapperSeqObj = binding->anims.sequences[static_cast<std::size_t>(wrapperSeqIdx)];
+                  const auto& seqObj = binding->anims.sequences[static_cast<std::size_t>(tauntSeq)];
+                  const bool restartTaunt = !runtime.tauntActive
+                    || resolvedSceneTick < runtime.tauntStartTick
+                    || resolvedSceneTick > runtime.tauntLastTick + 20
+                    || runtime.tauntSequenceIndex != tauntSeq
+                    || runtime.tauntSequenceLabel != seqObj.label
+                    || (!activeScenePath.empty() && !runtime.tauntScenePath.empty()
+                        && activeScenePath != runtime.tauntScenePath);
+                  if (restartTaunt) {
+                    runtime.tauntActive = true;
+                    runtime.tauntStartTick = resolvedSceneTick;
+                    runtime.tauntScenePath = activeScenePath;
+                    runtime.tauntSequenceLabel = seqObj.label;
+                    runtime.tauntSequenceIndex = tauntSeq;
+                    runtime.tauntWrapperSeqIndex = wrapperSeqIdx;
+                    runtime.tauntWrapperCycleRate = wrapperCycleRate;
+                    runtime.tauntWeaponEntity = poseWeapon.weaponEntityIndex;
+                    runtime.tauntLooping = wrapperLooping || seqObj.looping || allowMoveTaunt;
+                  }
+                  runtime.tauntLastTick = resolvedSceneTick;
+
+                  chosen = tauntSeq;
+                  chosenLabel = seqObj.label;
+                  chosenCycleRate = clipCycleRate(chosen);
+                  float wrapperCycle = 0.0f;
+                  const auto* cycProp = tf2::native::findPropertyCandidate(tState, "m_flCycle");
+                  if (cycProp && cycProp->type == tf2::native::SendPropType::Float && std::isfinite(cycProp->x)) {
+                    chosenCycle = std::clamp(cycProp->x, 0.0f, 1.0f);
+                    wrapperCycle = chosenCycle;
+                  } else {
+                    const double elapsedTicks = (std::max)(0.0, animationTick - runtime.tauntStartTick);
+                    const double rawCycle = elapsedTicks * chosenCycleRate / (std::max)(1.0f, tickRate);
+                    chosenCycle = runtime.tauntLooping
+                      ? static_cast<float>(rawCycle - std::floor(rawCycle))
+                      : static_cast<float>(std::clamp(rawCycle, 0.0, 1.0));
+                    const double rawWrapCycle = elapsedTicks * runtime.tauntWrapperCycleRate / (std::max)(1.0f, tickRate);
+                    wrapperCycle = runtime.tauntLooping
+                      ? static_cast<float>(rawWrapCycle - std::floor(rawWrapCycle))
+                      : static_cast<float>(std::clamp(rawWrapCycle, 0.0, 1.0));
+                  }
+                  const auto& hideEvents = !wrapperSeqObj.weaponHideEvents.empty()
+                    ? wrapperSeqObj.weaponHideEvents : seqObj.weaponHideEvents;
+                  for (const auto& ev : hideEvents) {
+                    if (ev.hide && ev.cycle <= 0.02f) {
+                      tauntHidesWeapon = true;
+                    } else if (!ev.hide && ev.cycle >= 0.99f) {
+                      continue;
+                    } else if (wrapperCycle >= ev.cycle) {
+                      tauntHidesWeapon = ev.hide;
+                    }
+                  }
+                  if (traceActive() && (restartTaunt || runtime.tauntLastHideWeapon != tauntHidesWeapon)) {
+                    traceFmt("taunt: ent=%u tick=%d model=%s scene=%s wrapper=%s child=%s cycle=%.3f hideWpn=%d",
+                        static_cast<unsigned>(instance.entityIndex), resolvedSceneTick,
+                        instance.modelPath.c_str(),
+                        activeScenePath.empty() ? "-" : activeScenePath.c_str(),
+                        wrapperSeqObj.label.c_str(), seqObj.label.c_str(),
+                        static_cast<double>(wrapperCycle), tauntHidesWeapon ? 1 : 0);
+                  }
+                  runtime.tauntLastHideWeapon = tauntHidesWeapon;
+                  scopedAim = -1;
+                  driveLayerApplied = true;
+                  driveLayerTag = allowMoveTaunt ? "taunt-move" : "taunt";
+                  request.blendMode = tf2::native::AnimationBlendMode::Legacy;
+                  request.blendLayerCount = 0;
+                  request.pose.hasMove = false;
+                  request.pose.moveX = 0.0f;
+                  request.pose.moveY = 0.0f;
+                  request.pose.hasAim = false;
+                  request.pose.aimYaw = 0.0f;
+                  request.pose.aimPitch = 0.0f;
+                  request.poseBoneMask = false;
                 }
                 if (const auto* yawProp = tf2::native::findPropertyCandidate(tState, "m_flTauntYaw");
                     yawProp && yawProp->type == tf2::native::SendPropType::Float && std::isfinite(yawProp->x)) {
-                  request.pose.aimYaw = yawProp->x;
+                  // Rotate the entire character model to face m_flTauntYaw instead of
+                  // twisting only the head aim layer.
+                  draw.angles[1] = yawProp->x;
+                  bodyDrawAngles[1] = yawProp->x;
                 }
+              } else {
+                runtime.tauntActive = false;
+                runtime.tauntSequenceLabel.clear();
+                runtime.tauntScenePath.clear();
+                runtime.tauntSequenceIndex = -1;
+                runtime.tauntWrapperSeqIndex = -1;
+                runtime.tauntWrapperCycleRate = 0.0f;
+                runtime.tauntWeaponEntity = -1;
+                runtime.tauntLooping = false;
+                runtime.tauntLastHideWeapon = false;
               }
-              if (static_cast<std::int32_t>(instance.entityIndex) == g_spectateDirector.targetIndex()
-                  || (g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
-                      && static_cast<std::int32_t>(instance.entityIndex) == static_cast<std::int32_t>(g_scenePovEye.entityIndex))) {
-                g_observedPlayerTaunting = isTaunting || forceTauntCam;
+              if ((isTaunting || forceTauntCam)
+                  && (static_cast<std::int32_t>(instance.entityIndex) == g_spectateDirector.targetIndex()
+                      || (g_cameraDemoViewUsable && g_scenePovEye.offsetApplied
+                          && static_cast<std::int32_t>(instance.entityIndex) == static_cast<std::int32_t>(g_scenePovEye.entityIndex)))) {
+                g_observedPlayerTaunting = true;
               }
               if (chosen >= 0) {
                 if (useSequenceTransitions && alive) sequenceTransition = &runtime.sequenceTransition;
@@ -3593,7 +3936,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                   request.blendLayers[2] = {};
                   request.blendLayers[3] = {scopedAim, 0.0f, 1.0f};
                 }
-                if (scopedAim >= 0 || animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid) {
+                if (!isTaunting && (scopedAim >= 0 || animationBlendMode == tf2::native::AnimationBlendMode::PoseGrid)) {
                   const float normalisedSpeed = std::min(1.0f, step.speed / 300.0f);
                   const double relative = (static_cast<double>(viewYaw) - bodyHeadingDegrees)
                     * (3.14159265358979323846 / 180.0);
@@ -3658,7 +4001,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                   request.poseBoneMask = true;
                 }
                 const auto playerEvents = playerAnimationEvents.find(instance.entityIndex);
-                if (!tf2::native::main_internal::g_cliGestureLayer
+                if (!isTaunting && !tf2::native::main_internal::g_cliGestureLayer
                     && playerEvents != playerAnimationEvents.end()) {
                   const std::int32_t actionSampleTick = isPovRecording ? locomotionTick : resolvedSceneTick;
                   const auto eventAfterTick = std::upper_bound(playerEvents->second.begin(),
@@ -3722,7 +4065,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                 // slot instead of the old health-drop window, and the top
                 // active slot (highest order) becomes the one action layer the
                 // product can draw. Off keeps every pinned frame byte-identical.
-                if (tf2::native::main_internal::g_cliGestureLayer) {
+                if (!isTaunting && tf2::native::main_internal::g_cliGestureLayer) {
                   const auto gestureEvents = playerGestureEvents.find(instance.entityIndex);
                   if (gestureEvents != playerGestureEvents.end()) {
                     if (runtime.gestureHasLastTick && resolvedSceneTick < runtime.gestureLastTick) {
@@ -4107,27 +4450,28 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                       request.action.weight = actionWeight;
                       request.action.interpolateCycle = smoothStvAnimation;
                     }
-                    static std::unordered_map<std::uint16_t, std::string> lastGestureTrace;
-                    static std::uint64_t lastGestureTraceSessionGen = 0;
-                    if (lastGestureTraceSessionGen != g_demoSessionGeneration) {
-                      lastGestureTraceSessionGen = g_demoSessionGeneration;
-                      lastGestureTrace.clear();
-                    }
-                    std::string gestureKey = std::string(
-                      tf2::native::gestureSlotName(top)) + ":"
-                      + tf2::native::gestureActivityName(topSlot.activity) + ":"
-                      + std::to_string(topSlot.startTick);
-                    const auto tracedGesture = lastGestureTrace.find(instance.entityIndex);
-                    if ((tracedGesture == lastGestureTrace.end()
-                          || tracedGesture->second != gestureKey)
-                        && gestureTraceLines < 48) {
-                      lastGestureTrace[instance.entityIndex] = gestureKey;
-                      ++gestureTraceLines;
-                      traceFmt("anim: gesture ent=%d tick=%d top=%s activity=%s "
-                        "state=%s seq=%d cycle=%.6f start=%d duration=%d autoKill=%d "
-                        "active=%zu blocked=%llu noClip=%llu",
-                        static_cast<int>(instance.entityIndex),
-                        static_cast<int>(resolvedSceneTick),
+                    if (tf2::native::main_internal::traceActive()) {
+                      static std::unordered_map<std::uint16_t, std::string> lastGestureTrace;
+                      static std::uint64_t lastGestureTraceSessionGen = 0;
+                      if (lastGestureTraceSessionGen != g_demoSessionGeneration) {
+                        lastGestureTraceSessionGen = g_demoSessionGeneration;
+                        lastGestureTrace.clear();
+                      }
+                      std::string gestureKey = std::string(
+                        tf2::native::gestureSlotName(top)) + ":"
+                        + tf2::native::gestureActivityName(topSlot.activity) + ":"
+                        + std::to_string(topSlot.startTick);
+                      const auto tracedGesture = lastGestureTrace.find(instance.entityIndex);
+                      if ((tracedGesture == lastGestureTrace.end()
+                            || tracedGesture->second != gestureKey)
+                          && gestureTraceLines < 48) {
+                        lastGestureTrace[instance.entityIndex] = gestureKey;
+                        ++gestureTraceLines;
+                        traceFmt("anim: gesture ent=%d tick=%d top=%s activity=%s "
+                          "state=%s seq=%d cycle=%.6f start=%d duration=%d autoKill=%d "
+                          "active=%zu blocked=%llu noClip=%llu",
+                          static_cast<int>(instance.entityIndex),
+                          static_cast<int>(resolvedSceneTick),
                         tf2::native::gestureSlotName(top),
                         tf2::native::gestureActivityName(topSlot.activity),
                         topSlot.finished ? "finish" : "active",
@@ -4138,6 +4482,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                         topSlot.autoKill ? 1 : 0, gestureFrame.activeSlots,
                         static_cast<unsigned long long>(runtime.gesture.flinchBlocked),
                         static_cast<unsigned long long>(runtime.gesture.noClip));
+                      }
                     }
                   }
                 }
@@ -4181,7 +4526,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
             // exists after sampling, so the instance is prepared inside the pose
             // block and pushed AFTER the body: the body keeps the draw index (and
             // the debug entity id) it had before the attach existed.
-            const bool attachWanted = playerWeaponAttachEnabled
+            const bool attachWanted = playerWeaponAttachEnabled && !tauntHidesWeapon
               && heldByPlayer.count(static_cast<std::int32_t>(instance.entityIndex)) != 0;
             bool attachReady = false;
             tf2::native::EntityModelDrawInstance attachDraw;
@@ -4250,10 +4595,16 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                   }
                 }
                 if (!perfReuseSample && sameSeq && !diagPinned
-                    && g_playback.speed >= 0.99
-                    && ((static_cast<std::uint64_t>(resolvedSceneTick) + instance.entityIndex) & 1u) != 0u) {
+                    && static_cast<std::int32_t>(instance.entityIndex) != attachActiveOwner
+                    && static_cast<std::int32_t>(instance.entityIndex) != observedPlayer) {
                   const float pdx = instance.transform.origin[0] - worldVisCameraEye[0]; const float pdy = instance.transform.origin[1] - worldVisCameraEye[1]; const float pdz = instance.transform.origin[2] - worldVisCameraEye[2];
-                  if ((pdx * pdx + pdy * pdy + pdz * pdz) > 1600.0f * 1600.0f) perfReuseSample = true;
+                  const float pDistSq = pdx * pdx + pdy * pdy + pdz * pdz;
+                  if (pDistSq > 1500.0f * 1500.0f
+                      && (perfRtIt->second.cachedSampleTick == resolvedSceneTick
+                          || (g_playback.speed >= 0.99
+                              && ((static_cast<std::uint64_t>(resolvedSceneTick) + instance.entityIndex) & 1u) != 0u))) {
+                    perfReuseSample = true;
+                  }
                 }
               }
               tf2::native::AnimationSampleResult freshSample;
@@ -4802,7 +5153,53 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                     cosmeticsByOwner.find(static_cast<std::int32_t>(instance.entityIndex));
                   if (ownedCosmetics != cosmeticsByOwner.end()) {
                     const auto ownerBoneNames = entityBoneNamesByCacheKey.find(cacheKey);
+                    const auto heldForCosm =
+                      heldByPlayer.find(static_cast<std::int32_t>(instance.entityIndex));
+                    const auto botkillerWeaponClass = [](const std::string& path) -> const char* {
+                      std::string low = path;
+                      for (char& ch : low) {
+                        if (ch == '\\') ch = '/';
+                        else if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+                      }
+                      if (low.find("/mvm_loot/") == std::string::npos
+                          || low.find("/fob_") == std::string::npos) {
+                        return nullptr;
+                      }
+                      if (low.find("_minigun") != std::string::npos) return "CTFMinigun";
+                      if (low.find("_medigun") != std::string::npos) return "CWeaponMedigun";
+                      if (low.find("_stickybomb") != std::string::npos) return "CTFPipebombLauncher";
+                      if (low.find("_wrench") != std::string::npos) return "CTFWrench";
+                      if (low.find("_flamethrower") != std::string::npos) return "CTFFlameThrower";
+                      if (low.find("_scattergun") != std::string::npos) return "CTFScatterGun";
+                      if (low.find("_sniperrifle") != std::string::npos) return "CTFSniperRifle";
+                      if (low.find("_rocketlauncher") != std::string::npos) return "CTFRocketLauncher";
+                      if (low.find("_knife") != std::string::npos) return "CTFKnife";
+                      return nullptr;
+                    };
                     for (const CosmeticDraw& cosmetic : ownedCosmetics->second) {
+                      // Botkiller chains (fob_*.mdl) and weapon-associated wearables ride the
+                      // weapon's weapon_bone; hide them when a different weapon is held or when
+                      // a taunt hides the weapon so the head never floats above the player.
+                      if (cosmetic.associatedWeaponEntityIndex >= 0) {
+                        const bool matchAssoc = attachWanted
+                          && heldForCosm != heldByPlayer.end()
+                          && heldForCosm->second.lookup.weaponEntityPresent
+                          && heldForCosm->second.lookup.weaponEntityIndex
+                               == cosmetic.associatedWeaponEntityIndex;
+                        if (!matchAssoc) {
+                          ++cosmeticWeaponHidden;
+                          continue;
+                        }
+                      } else if (const char* reqWeaponClass = botkillerWeaponClass(cosmetic.modelPath)) {
+                        const bool matchBotkiller = attachWanted
+                          && heldForCosm != heldByPlayer.end()
+                          && heldForCosm->second.lookup.weaponEntityPresent
+                          && heldForCosm->second.lookup.weaponClassName == reqWeaponClass;
+                        if (!matchBotkiller) {
+                          ++cosmeticWeaponHidden;
+                          continue;
+                        }
+                      }
                       const auto wearableBindings =
                         entityWearableBindingsByCacheKey.find(cosmetic.cacheKey);
                       if (wearableBindings == entityWearableBindingsByCacheKey.end()
@@ -4837,23 +5234,11 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                       cosmeticDraw.origin[1] = instance.transform.origin[1];
                       cosmeticDraw.origin[2] = instance.transform.origin[2];
                       cosmeticDraw.hasAngles = instance.transform.hasAngles;
-                      // A1d: the piece rides the body's drawn placement through
-                      // the same function the body used, not through a copy of
-                      // whatever array happened to be in scope.
-                      float cosmeticAngles[3];
-                      tf2::native::playerBodyDrawAngles(
-                        player, instance.transform.angles, cosmeticAngles);
-                      if (tf2::native::main_internal::g_cliFootOrientation) {
-                        const auto footIt = playerAnimationRuntimes.find(
-                          static_cast<std::int32_t>(instance.entityIndex));
-                        if (footIt != playerAnimationRuntimes.end()
-                            && footIt->second.footYaw.initialized) {
-                          cosmeticAngles[1] = footIt->second.footYaw.currentFeetYaw;
-                        }
-                      }
-                      cosmeticDraw.angles[0] = cosmeticAngles[0];
-                      cosmeticDraw.angles[1] = cosmeticAngles[1];
-                      cosmeticDraw.angles[2] = cosmeticAngles[2];
+                      // Copy the body's finalized draw angles directly so foot yaw
+                      // and m_flTauntYaw stay locked identically across body and cosmetics.
+                      cosmeticDraw.angles[0] = draw.angles[0];
+                      cosmeticDraw.angles[1] = draw.angles[1];
+                      cosmeticDraw.angles[2] = draw.angles[2];
                       // The world pass's colour rule, unchanged: a mesh with painted
                       // slots already carries its colour in the paint family, so
                       // tinting it again would double-paint the piece.
@@ -4887,26 +5272,24 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                         static_cast<std::uint32_t>(merge.matrices.size());
                       entityBoneMatrices.insert(entityBoneMatrices.end(),
                         merge.matrices.begin(), merge.matrices.end());
-                      char cosmeticLine[384];
-                      std::snprintf(cosmeticLine, sizeof(cosmeticLine),
-                        "%s|owner=%d|wear=%d|%s|bones=%zu|merged=%zu|bind=%zu|invalid=%zu",
-                        instance.className.c_str(), static_cast<int>(instance.entityIndex),
-                        static_cast<int>(cosmetic.wearableEntityIndex),
-                        cosmetic.modelPath.c_str(), merge.bones, merge.mergedBones,
-                        merge.bindPoseBones, merge.invalidBones);
-                      if (cosmeticSignatures.insert(cosmeticLine).second) {
-                        // One line per (class, owner entity, wearable entity, model):
-                        // the reading a reviewer uses to check that a piece landed on
-                        // the body it belongs to, and how much of it the owner's pose
-                        // actually drove rather than leaving it in its authored frame.
-                        traceFmt("cosmetic: class=%s owner=%d wearable=%d model=%s "
-                          "bones=%zu merged=%zu bindPose=%zu invalid=%zu reason=%s "
-                          "family=%u skinned=1",
+                      if (tf2::native::main_internal::traceActive()) {
+                        char cosmeticLine[384];
+                        std::snprintf(cosmeticLine, sizeof(cosmeticLine),
+                          "%s|owner=%d|wear=%d|%s|bones=%zu|merged=%zu|bind=%zu|invalid=%zu",
                           instance.className.c_str(), static_cast<int>(instance.entityIndex),
                           static_cast<int>(cosmetic.wearableEntityIndex),
                           cosmetic.modelPath.c_str(), merge.bones, merge.mergedBones,
-                          merge.bindPoseBones, merge.invalidBones, merge.reason,
-                          static_cast<unsigned>(cosmeticDraw.skinFamily));
+                          merge.bindPoseBones, merge.invalidBones);
+                        if (cosmeticSignatures.insert(cosmeticLine).second) {
+                          traceFmt("cosmetic: class=%s owner=%d wearable=%d model=%s "
+                            "bones=%zu merged=%zu bindPose=%zu invalid=%zu reason=%s "
+                            "family=%u skinned=1",
+                            instance.className.c_str(), static_cast<int>(instance.entityIndex),
+                            static_cast<int>(cosmetic.wearableEntityIndex),
+                            cosmetic.modelPath.c_str(), merge.bones, merge.mergedBones,
+                            merge.bindPoseBones, merge.invalidBones, merge.reason,
+                            static_cast<unsigned>(cosmeticDraw.skinFamily));
+                        }
                       }
                       cosmeticDraws.push_back(std::move(cosmeticDraw));
                     }
@@ -4934,24 +5317,11 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
                     attachDraw.origin[1] = instance.transform.origin[1];
                     attachDraw.origin[2] = instance.transform.origin[2];
                     attachDraw.hasAngles = instance.transform.hasAngles;
-                    // A1d: the held weapon is placed by the body's own rows, so
-                    // it asks the same function the body asked instead of reusing
-                    // an array by scope. A prop's real angles and a player's
-                    // yaw-only placement both go through one rule.
-                    float attachAngles[3];
-                    tf2::native::playerBodyDrawAngles(
-                      player, instance.transform.angles, attachAngles);
-                    if (tf2::native::main_internal::g_cliFootOrientation) {
-                      const auto footIt = playerAnimationRuntimes.find(
-                        static_cast<std::int32_t>(instance.entityIndex));
-                      if (footIt != playerAnimationRuntimes.end()
-                          && footIt->second.footYaw.initialized) {
-                        attachAngles[1] = footIt->second.footYaw.currentFeetYaw;
-                      }
-                    }
-                    attachDraw.angles[0] = attachAngles[0];
-                    attachDraw.angles[1] = attachAngles[1];
-                    attachDraw.angles[2] = attachAngles[2];
+                    // Copy the body's finalized draw angles directly so foot yaw
+                    // and m_flTauntYaw stay locked identically across body and weapon.
+                    attachDraw.angles[0] = draw.angles[0];
+                    attachDraw.angles[1] = draw.angles[1];
+                    attachDraw.angles[2] = draw.angles[2];
                     // T105/task-37 Half B: the held weapon is lit by the leaf the
                     // HAND is in, read from the body's origin, not by a leaf
                     // lookup of its own -- the weapon's placed position is the
@@ -6160,7 +6530,7 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
           // reason a bind-pose body does not, so it is counted poseUnavailable. A
           // piece is never left uncounted and never placed at an origin.
           const std::size_t cosmeticAccounted =
-            cosmeticDrawn + cosmeticOverBudget + cosmeticPoseUnavailable;
+            cosmeticDrawn + cosmeticOverBudget + cosmeticPoseUnavailable + cosmeticWeaponHidden;
           if (cosmeticDemand > cosmeticAccounted) {
             cosmeticPoseUnavailable += cosmeticDemand - cosmeticAccounted;
           }
@@ -6196,12 +6566,12 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
             "drawn=%zu poseUnavailable=%zu skippedStandalone=%zu noOwnerBody=%zu noMesh=%zu overBudget=%zu "
             "templateRefused=%zu reserved=%zu demand=%zu "
             "bonesMerged=%zu bonesBindPose=%zu bonesInvalid=%zu "
-            "meshSupplied=%zu meshRefused=%zu",
+            "meshSupplied=%zu meshRefused=%zu weaponHidden=%zu",
             cosmeticExamined, cosmeticRenderable, cosmeticWorldRenderable, cosmeticDrawn,
             cosmeticPoseUnavailable, cosmeticSkippedStandalone, cosmeticNoOwnerBody, cosmeticNoMesh,
             cosmeticOverBudget, cosmeticTemplateRefused, cosmeticBudget, cosmeticDemand,
             cosmeticBonesMerged, cosmeticBonesBindPose, cosmeticBonesInvalid,
-            cosmeticMeshBooks.supplied, cosmeticMeshBooks.refused);
+            cosmeticMeshBooks.supplied, cosmeticMeshBooks.refused, cosmeticWeaponHidden);
           // The mesh source's own books on their own line, mirroring the weapon
           // attach's, so the two populations' build counts are never confused.
           traceFmt("cosmetic: meshSource requested=%zu resolvedFromWorld=%zu uploaded=%zu "
@@ -6711,11 +7081,13 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
               }
             }
           }
-          const std::string fxTintLine = "fx: tint uber=" + std::to_string(fxUberTinted)
-            + " crit=" + std::to_string(fxCritTinted);
-          if (fxTintLine != g_gameplayFxLastTintLine) {
-            g_gameplayFxLastTintLine = fxTintLine;
-            traceFmt("%s tick=%d", fxTintLine.c_str(), static_cast<int>(g_gameplayFxReading.tick));
+          if (tf2::native::main_internal::traceActive()) {
+            const std::string fxTintLine = "fx: tint uber=" + std::to_string(fxUberTinted)
+              + " crit=" + std::to_string(fxCritTinted);
+            if (fxTintLine != g_gameplayFxLastTintLine) {
+              g_gameplayFxLastTintLine = fxTintLine;
+              traceFmt("%s tick=%d", fxTintLine.c_str(), static_cast<int>(g_gameplayFxReading.tick));
+            }
           }
         }
         renderer.setEntityModelInstances(draws);
@@ -6861,11 +7233,9 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
             // entities here, with the same two predicates, so the silhouette set
             // is a subset of the body set by construction rather than by luck.
             const std::size_t samplesSampled = samples.size();
-            for (std::size_t i = 0; i < samples.size();) {
+            std::size_t writeIdx = 0;
+            for (std::size_t i = 0; i < samples.size(); ++i) {
               const auto entityIndex = static_cast<std::int32_t>(samples[i].entityIndex);
-              // U4 step 3: both panes' camera-hidden bodies, the same union the world
-              // pass removes above -- the silhouette set has to stay a subset of the
-              // body set, and with two panes there are two bodies to drop.
               const bool cameraHides =
                 (g_spectateCameraHiddenEntity >= 0 && entityIndex == g_spectateCameraHiddenEntity)
                 || (g_paneSplit && g_pane1CameraHiddenEntity >= 0
@@ -6875,12 +7245,12 @@ if (s_ragdollSessionGen != g_demoSessionGeneration) {
               const bool pvsHides = entityIndex >= 0 && tf2::native::isEntityCulledOutOfPvs(
                 g_recordingClassification, demoNetworkSummary, static_cast<std::size_t>(entityIndex),
                 sceneTick, &sceneDormantByIndex, &currentEntityStates);
-              if (cameraHides || corpseHides || pvsHides) {
-                samples.erase(samples.begin() + static_cast<std::ptrdiff_t>(i));
-              } else {
-                ++i;
+              if (!(cameraHides || corpseHides || pvsHides)) {
+                if (writeIdx != i) samples[writeIdx] = std::move(samples[i]);
+                ++writeIdx;
               }
             }
+            samples.resize(writeIdx);
             if (samples.size() != samplesSampled) {
               traceFmt("overlay: corpseFilter removed=%zu samples=%zu kept=%zu",
                 samplesSampled - samples.size(), samplesSampled, samples.size());

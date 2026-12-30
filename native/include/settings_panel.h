@@ -1,6 +1,7 @@
 #pragma once
 
 #include "settings_store.h"
+#include "ui_theme.h"
 
 #include <Windows.h>
 
@@ -61,6 +62,8 @@ struct SettingsRuntimeBindings {
   bool* bulletTracer = nullptr;
   bool* cosmetics = nullptr;
   bool* halloweenCosmetics = nullptr;
+  bool* enableExtendedTaunts = nullptr;
+  bool* tauntAutoThirdPerson = nullptr;
   // Optional hook for CosmeticsMode or extra runtime sync on cosmetics toggle.
   std::function<void(bool)> onCosmeticsChanged;
   // Optional notification invoked after each checkbox toggle + saveSettings().
@@ -136,6 +139,13 @@ void setSettingsLiveFrameMs(double ms);
 void setSettingsPanelPovLodLocked(bool locked);
 bool isSettingsPanelPovLodLocked();
 bool openWorkspaceDisplayPanel(HWND owner, Renderer* renderer, int& deathViewMode, bool& stackDamageNumbers);
+// Renders the exact D2D Display & Quality Control Center surface to a 32-bit BMP for verification/preview.
+bool renderWorkspaceDisplayPanelPreviewBmp(const std::wstring& outputPath,
+    const RenderSettings& render, int deathViewMode, bool stackDamageNumbers,
+    bool extendedTaunts, bool tauntAutoThirdPerson,
+    UiTheme theme, UiLanguage language, UINT dpi = 96,
+    bool povLodLocked = false, double liveFrameMs = 4.17,
+    int hoveredControlId = -1, bool showSavedFlash = false);
 
 // True on non-repeat Ctrl+, (VK_OEM_COMMA with Ctrl and without Alt/Shift).
 bool isSettingsPanelOpenHotkey(WPARAM wParam, LPARAM lParam);

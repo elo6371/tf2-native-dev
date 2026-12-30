@@ -1294,11 +1294,13 @@ void composeWorkspace(const D2dWorkspaceInput& input, const WorkspaceLayout& lay
       [&](const D2dPlayerRow& row) { return row.entity == input.followedEntity; });
     if (player != input.players.end()) killUserId = player->userId;
   }
-  MatchTimelineReport windowTimeline;
+  thread_local MatchTimelineReport windowTimeline;
   windowTimeline.valid = timeline.valid;
   windowTimeline.serverToEntryOffset = timeline.serverToEntryOffset;
   windowTimeline.firstServerTick = first;
   windowTimeline.lastServerTick = last;
+  windowTimeline.rounds.clear();
+  windowTimeline.kills.clear();
   for (const auto& r : timeline.rounds) {
     if (r.endServerTick < first || r.startServerTick > last) continue;
     MatchTimelineRound clipped = r;
@@ -2051,13 +2053,14 @@ struct D2dShellRuntime::Impl {
     float width = 0.0f;
     float height = 0.0f;
     DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_LEADING;
+    bool useTabularNums = false;
     ComPtr<IDWriteTextLayout> layout;
   };
   static constexpr std::size_t kTextLayoutCacheSize = 1024u;
   mutable std::vector<TextLayoutEntry> textLayouts;
   IDWriteTextLayout* cachedTextLayout(IDWriteTextFormat* format, IDWriteInlineObject* sign,
       const std::wstring& value, float width, float height,
-      DWRITE_TEXT_ALIGNMENT alignment) const {
+      DWRITE_TEXT_ALIGNMENT alignment, bool useTabularNums = false) const {
     if (!dwrite || !format || value.empty()) return nullptr;
     if (textLayouts.size() != kTextLayoutCacheSize) {
       textLayouts.assign(kTextLayoutCacheSize, TextLayoutEntry{});
@@ -2070,13 +2073,15 @@ struct D2dShellRuntime::Impl {
     h ^= static_cast<std::size_t>(wb) * 40503u;
     h ^= static_cast<std::size_t>(hb) * 1140071481u;
     h ^= static_cast<std::size_t>(alignment) * 16777619u;
+    if (useTabularNums) h ^= 0x9e3779b9u;
     for (wchar_t ch : value) {
       h = (h * 1315423911u) ^ static_cast<std::size_t>(ch);
     }
     auto& entry = textLayouts[h & (kTextLayoutCacheSize - 1u)];
     if (entry.layout && entry.format == format && entry.sign == sign
         && entry.width == width && entry.height == height
-        && entry.alignment == alignment && entry.value == value) {
+        && entry.alignment == alignment && entry.useTabularNums == useTabularNums
+        && entry.value == value) {
       return entry.layout.Get();
     }
     ComPtr<IDWriteTextLayout> layout;
@@ -2092,12 +2097,23 @@ struct D2dShellRuntime::Impl {
       trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
       layout->SetTrimming(&trimming, sign);
     }
+    // Apply tabular numerals only once on cache miss so cached glyph runs stay intact.
+    if (useTabularNums) {
+      if (!tabularNums && SUCCEEDED(dwrite->CreateTypography(tabularNums.GetAddressOf())) && tabularNums) {
+        DWRITE_FONT_FEATURE feature{DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, 1u};
+        tabularNums->AddFontFeature(feature);
+      }
+      if (tabularNums) {
+        layout->SetTypography(tabularNums.Get(), DWRITE_TEXT_RANGE{0u, static_cast<UINT32>(value.size())});
+      }
+    }
     entry.format = format;
     entry.sign = sign;
     entry.value = value;
     entry.width = width;
     entry.height = height;
     entry.alignment = alignment;
+    entry.useTabularNums = useTabularNums;
     entry.layout = std::move(layout);
     return entry.layout.Get();
   }
@@ -2114,10 +2130,24 @@ struct D2dShellRuntime::Impl {
   ID3D11Device* boundDevice = nullptr;
   IDXGISwapChain* boundSwapChain = nullptr;
   ComPtr<ID2D1Bitmap1> targetBitmap;
+  IDXGISwapChain* targetBitmapSwapChain = nullptr;
+  unsigned targetBitmapWidth = 0;
+  unsigned targetBitmapHeight = 0;
+  mutable ComPtr<ID2D1PathGeometry> unitTriangle;
+  mutable ComPtr<ID2D1PathGeometry> cachedTurnBarsGeom;
+  mutable ComPtr<ID2D1PathGeometry> cachedTurnLineGeom;
+  mutable std::size_t cachedTurnGeomHash = 0;
+  mutable float cachedTurnGeomX0 = 0.0f;
+  mutable float cachedTurnGeomW = -1.0f;
+  mutable float cachedTurnGeomBase = 0.0f;
+  mutable float cachedTurnGeomPitch = 0.0f;
+  mutable float cachedTurnGeomScale = 0.0f;
   ComPtr<ID2D1Bitmap1> workspaceCache;
   UINT32 workspaceCacheWidth = 0;
   UINT32 workspaceCacheHeight = 0;
   bool workspaceCacheValid = false;
+  bool workspaceCacheBlitViewportHole = false;
+  UiRectF workspaceCacheViewport{};
   bool workspaceCacheDirty = true;
   bool workspaceCachePlaying = false;
   int workspaceCacheTick = -1;
@@ -2168,11 +2198,16 @@ struct D2dShellRuntime::Impl {
     for (auto& brush : brushes) brush.Reset();
     scratch.Reset();
     dashedStroke.Reset();
-    targetBitmap.Reset();
+    unitTriangle.Reset();
+    cachedTurnBarsGeom.Reset();
+    cachedTurnLineGeom.Reset();
+    cachedTurnGeomW = -1.0f;
+    releaseTargetBitmap();
     workspaceCache.Reset();
     workspaceCacheWidth = 0;
     workspaceCacheHeight = 0;
     workspaceCacheValid = false;
+    workspaceCacheBlitViewportHole = false;
     workspaceCacheDirty = true;
     workspaceCachePaintedQpc = 0;
     context.Reset();
@@ -2402,9 +2437,49 @@ struct D2dShellRuntime::Impl {
     return true;
   }
 
+  void blitWorkspaceCache() const {
+    if (!context || !workspaceCache) return;
+    if (workspaceCacheBlitViewportHole && workspaceCacheViewport.valid()
+        && workspaceCacheWidth > 0u && workspaceCacheHeight > 0u) {
+      const float fw = static_cast<float>(workspaceCacheWidth);
+      const float fh = static_cast<float>(workspaceCacheHeight);
+      const auto& vp = workspaceCacheViewport;
+      const auto drawStrip = [&](float x0, float y0, float x1, float y1) {
+        const float cx0 = (std::max)(0.0f, x0);
+        const float cy0 = (std::max)(0.0f, y0);
+        const float cx1 = (std::min)(fw, x1);
+        const float cy1 = (std::min)(fh, y1);
+        if (cx1 <= cx0 || cy1 <= cy0) return;
+        const D2D1_RECT_F r = D2D1::RectF(cx0, cy0, cx1, cy1);
+        context->DrawBitmap(workspaceCache.Get(), &r, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &r);
+      };
+      // Blit only the chrome bands around the transparent 3D viewport.
+      drawStrip(0.0f, 0.0f, fw, vp.y);
+      drawStrip(0.0f, vp.bottom(), fw, fh);
+      drawStrip(0.0f, vp.y, vp.x, vp.bottom());
+      drawStrip(vp.right(), vp.y, fw, vp.bottom());
+      return;
+    }
+    context->DrawBitmap(workspaceCache.Get());
+  }
+
+  void releaseTargetBitmap() {
+    if (context && targetBitmap) {
+      context->SetTarget(nullptr);
+    }
+    targetBitmap.Reset();
+    targetBitmapSwapChain = nullptr;
+    targetBitmapWidth = 0;
+    targetBitmapHeight = 0;
+  }
+
   bool ensureTarget(IDXGISwapChain* swapChain, unsigned width, unsigned height) {
     if (!context || !swapChain || width == 0u || height == 0u) return false;
-    targetBitmap.Reset();
+    if (targetBitmap && targetBitmapSwapChain == swapChain
+        && targetBitmapWidth == width && targetBitmapHeight == height) {
+      return true;
+    }
+    releaseTargetBitmap();
     ComPtr<IDXGISurface> surface;
     if (FAILED(swapChain->GetBuffer(0, IID_PPV_ARGS(surface.GetAddressOf())))
         || !surface) {
@@ -2423,6 +2498,9 @@ struct D2dShellRuntime::Impl {
       noteError(L"CreateBitmapFromDxgiSurface failed");
       return false;
     }
+    targetBitmapSwapChain = swapChain;
+    targetBitmapWidth = width;
+    targetBitmapHeight = height;
     return true;
   }
 
@@ -2785,19 +2863,10 @@ struct D2dShellRuntime::Impl {
   void text(FontSlot slot, const std::wstring& value, const UiRectF& rect,
       UiPalette token, DWRITE_TEXT_ALIGNMENT alignment) const {
     if (!drawTarget() || !dwrite || value.empty() || !rect.valid()) return;
+    const bool useTabular = (slot == FontSlot::Small || slot == FontSlot::Label || slot == FontSlot::Status);
     IDWriteTextLayout* layout = cachedTextLayout(
-      formatFor(slot), signFor(slot), value, rect.w, rect.h, alignment);
+      formatFor(slot), signFor(slot), value, rect.w, rect.h, alignment, useTabular);
     if (!layout) return;
-    if (slot == FontSlot::Small || slot == FontSlot::Label || slot == FontSlot::Status) {
-      // Tabular numerals prevent horizontal jitter on live tick/time/HP/Uber readouts.
-      if (!tabularNums && SUCCEEDED(dwrite->CreateTypography(tabularNums.GetAddressOf())) && tabularNums) {
-        DWRITE_FONT_FEATURE feature{DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, 1u};
-        tabularNums->AddFontFeature(feature);
-      }
-      if (tabularNums) {
-        layout->SetTypography(tabularNums.Get(), DWRITE_TEXT_RANGE{0u, static_cast<UINT32>(value.size())});
-      }
-    }
     drawTarget()->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout,
       brush(token), D2D1_DRAW_TEXT_OPTIONS_CLIP);
   }
@@ -2820,20 +2889,28 @@ struct D2dShellRuntime::Impl {
   }
 
   void fillTriangleRgb(const UiRectF& rect, const float colour[4]) const {
-    if (!factory || !drawTarget() || !rect.valid()) return;
+    auto* target = drawTarget();
+    if (!factory || !target || !rect.valid()) return;
     auto* activeScratch = rgbBrush(colour);
     if (!activeScratch) return;
-    ComPtr<ID2D1PathGeometry> path;
-    if (FAILED(factory->CreatePathGeometry(path.GetAddressOf())) || !path) return;
-    ComPtr<ID2D1GeometrySink> sink;
-    if (FAILED(path->Open(sink.GetAddressOf())) || !sink) return;
-    sink->BeginFigure(D2D1::Point2F(rect.x, rect.y), D2D1_FIGURE_BEGIN_FILLED);
-    sink->AddLine(D2D1::Point2F(rect.x + rect.w, rect.y));
-    sink->AddLine(D2D1::Point2F(rect.x + rect.w * 0.5f, rect.y + rect.h));
-    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-    if (SUCCEEDED(sink->Close())) {
-      drawTarget()->FillGeometry(path.Get(), activeScratch);
+    if (!unitTriangle) {
+      ComPtr<ID2D1PathGeometry> path;
+      if (FAILED(factory->CreatePathGeometry(path.GetAddressOf())) || !path) return;
+      ComPtr<ID2D1GeometrySink> sink;
+      if (FAILED(path->Open(sink.GetAddressOf())) || !sink) return;
+      sink->BeginFigure(D2D1::Point2F(0.0f, 0.0f), D2D1_FIGURE_BEGIN_FILLED);
+      sink->AddLine(D2D1::Point2F(1.0f, 0.0f));
+      sink->AddLine(D2D1::Point2F(0.5f, 1.0f));
+      sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+      if (FAILED(sink->Close())) return;
+      unitTriangle = std::move(path);
     }
+    D2D1_MATRIX_3X2_F saved{};
+    target->GetTransform(&saved);
+    target->SetTransform(D2D1::Matrix3x2F::Scale(rect.w, rect.h)
+      * D2D1::Matrix3x2F::Translation(rect.x, rect.y) * saved);
+    target->FillGeometry(unitTriangle.Get(), activeScratch);
+    target->SetTransform(saved);
   }
 
   void strokeRgb(const UiRectF& rect, const float colour[4], float width) const {
@@ -4789,29 +4866,86 @@ struct D2dShellRuntime::Impl {
         const float norm = std::clamp(degrees / 90.0f, 0.0f, 1.0f);
         return curveBase - std::sqrt(norm) * (pitch - 5.0f * scale);
       };
-      if (model.turnPeaks.size() >= 2) {
+      if (model.turnPeaks.size() >= 2 && factory && drawTarget()) {
         const float refY = curveY(45.0f);
         const float refCol[4] = {0.55f, 0.62f, 0.72f, 0.16f};
         fillRgb({strip.trackX0, refY, w, (std::max)(1.0f, 0.8f * scale)}, refCol);
-        const float step = w / static_cast<float>(model.turnPeaks.size() - 1);
+        std::size_t peaksHash = model.turnPeaks.size();
+        for (float v : model.turnPeaks) {
+          std::uint32_t bits = 0;
+          std::memcpy(&bits, &v, sizeof(bits));
+          peaksHash = (peaksHash * 1315423911u) ^ bits;
+        }
+        const bool geomFresh = cachedTurnBarsGeom && cachedTurnLineGeom
+          && cachedTurnGeomHash == peaksHash
+          && cachedTurnGeomX0 == strip.trackX0
+          && cachedTurnGeomW == w
+          && cachedTurnGeomBase == curveBase
+          && cachedTurnGeomPitch == pitch
+          && cachedTurnGeomScale == scale;
+        if (!geomFresh) {
+          cachedTurnBarsGeom.Reset();
+          cachedTurnLineGeom.Reset();
+          ComPtr<ID2D1PathGeometry> barsGeom;
+          ComPtr<ID2D1PathGeometry> lineGeom;
+          ComPtr<ID2D1GeometrySink> barsSink;
+          ComPtr<ID2D1GeometrySink> lineSink;
+          if (SUCCEEDED(factory->CreatePathGeometry(barsGeom.GetAddressOf()))
+              && SUCCEEDED(factory->CreatePathGeometry(lineGeom.GetAddressOf()))
+              && SUCCEEDED(barsGeom->Open(barsSink.GetAddressOf()))
+              && SUCCEEDED(lineGeom->Open(lineSink.GetAddressOf()))) {
+            const float step = w / static_cast<float>(model.turnPeaks.size() - 1);
+            const float barW = (std::max)(1.0f, step + 0.35f);
+            std::size_t prevValid = model.turnPeaks.size();
+            for (std::size_t i = 0; i < model.turnPeaks.size(); ++i) {
+              if (model.turnPeaks[i] < 0.0f) continue;
+              const float xi = strip.trackX0 + static_cast<float>(i) * step;
+              const float yi = curveY(model.turnPeaks[i]);
+              const float h = curveBase - yi;
+              if (h > 0.5f) {
+                const float bx0 = xi - barW * 0.5f;
+                const float bx1 = bx0 + barW;
+                barsSink->BeginFigure(D2D1::Point2F(bx0, yi), D2D1_FIGURE_BEGIN_FILLED);
+                barsSink->AddLine(D2D1::Point2F(bx1, yi));
+                barsSink->AddLine(D2D1::Point2F(bx1, curveBase));
+                barsSink->AddLine(D2D1::Point2F(bx0, curveBase));
+                barsSink->EndFigure(D2D1_FIGURE_END_CLOSED);
+              }
+              if (prevValid < i && (i - prevValid) <= 3u) {
+                lineSink->BeginFigure(D2D1::Point2F(
+                  strip.trackX0 + static_cast<float>(prevValid) * step,
+                  curveY(model.turnPeaks[prevValid])), D2D1_FIGURE_BEGIN_HOLLOW);
+                lineSink->AddLine(D2D1::Point2F(xi, yi));
+                lineSink->EndFigure(D2D1_FIGURE_END_OPEN);
+              } else {
+                lineSink->BeginFigure(D2D1::Point2F(xi, curveBase), D2D1_FIGURE_BEGIN_HOLLOW);
+                lineSink->AddLine(D2D1::Point2F(xi, yi));
+                lineSink->EndFigure(D2D1_FIGURE_END_OPEN);
+              }
+              prevValid = i;
+            }
+            if (SUCCEEDED(barsSink->Close()) && SUCCEEDED(lineSink->Close())) {
+              cachedTurnBarsGeom = std::move(barsGeom);
+              cachedTurnLineGeom = std::move(lineGeom);
+              cachedTurnGeomHash = peaksHash;
+              cachedTurnGeomX0 = strip.trackX0;
+              cachedTurnGeomW = w;
+              cachedTurnGeomBase = curveBase;
+              cachedTurnGeomPitch = pitch;
+              cachedTurnGeomScale = scale;
+            }
+          }
+        }
         const float areaCol[4] = {0.32f, 0.68f, 0.96f, 0.17f};
-        const float barW = (std::max)(1.0f, step + 0.35f);
-        std::size_t prevValid = model.turnPeaks.size();
-        for (std::size_t i = 0; i < model.turnPeaks.size(); ++i) {
-          if (model.turnPeaks[i] < 0.0f) continue;
-          const float xi = strip.trackX0 + static_cast<float>(i) * step;
-          const float yi = curveY(model.turnPeaks[i]);
-          const float h = curveBase - yi;
-          if (h > 0.5f) {
-            fillRgb({xi - barW * 0.5f, yi, barW, h}, areaCol);
+        if (cachedTurnBarsGeom) {
+          if (auto* areaBrush = rgbBrush(areaCol)) {
+            drawTarget()->FillGeometry(cachedTurnBarsGeom.Get(), areaBrush);
           }
-          if (prevValid < i && (i - prevValid) <= 3u) {
-            line(strip.trackX0 + static_cast<float>(prevValid) * step,
-              curveY(model.turnPeaks[prevValid]), xi, yi, UiPalette::Accent, 1.45f * scale);
-          } else {
-            line(xi, curveBase, xi, yi, UiPalette::Accent, 1.30f * scale);
+        }
+        if (cachedTurnLineGeom) {
+          if (auto* lineBrush = brush(UiPalette::Accent)) {
+            drawTarget()->DrawGeometry(cachedTurnLineGeom.Get(), lineBrush, 1.40f * scale);
           }
-          prevValid = i;
         }
       }
       if (strip.playheadServerTick >= 0) {
@@ -5424,7 +5558,7 @@ struct D2dShellRuntime::Impl {
       layout = computeStartupLayout(width, height, scale, view.recent.size());
       if (!layout.valid) {
         noteError(L"startup layout is invalid");
-        targetBitmap.Reset();
+        releaseTargetBitmap();
         return false;
       }
       allRows = buildAnomalyRows(buildResultRows(snapshot.motionAnalysis),
@@ -5475,10 +5609,9 @@ struct D2dShellRuntime::Impl {
       if (canReuseWorkspaceCache) {
         context->SetTarget(targetBitmap.Get());
         context->BeginDraw();
-        context->DrawBitmap(workspaceCache.Get());
+        blitWorkspaceCache();
         const HRESULT result = context->EndDraw();
         context->SetTarget(nullptr);
-        targetBitmap.Reset();
         if (FAILED(result)) {
           if (result == D2DERR_RECREATE_TARGET) {
             releaseGraphics();
@@ -5495,7 +5628,7 @@ struct D2dShellRuntime::Impl {
         playerPanelWidthDip, resultsOpen);
       if (!workspace.valid) {
         noteError(L"workspace layout is invalid");
-        targetBitmap.Reset();
+        releaseTargetBitmap();
         return false;
       }
       // The shell asks the product for the timeline once per frame and composes
@@ -5655,15 +5788,18 @@ struct D2dShellRuntime::Impl {
       workspaceCacheScale = scale;
       workspaceCacheTheme = uiTheme();
       workspaceCachePaintedQpc = paintedQpc.QuadPart;
+      workspaceCacheViewport = workspace.viewport;
+      workspaceCacheBlitViewportHole = workspace.viewport.valid()
+        && !workspaceCacheMapOpen && !workspaceCacheToastActive
+        && !workspaceCacheCheatsheet && !workspaceCacheResultsOpen
+        && !timelineDragging && !workspaceModel.splitEnabled
+        && !workspaceModel.isPovDemo && workspaceCacheTheme != UiTheme::Christmas;
       context->SetTarget(targetBitmap.Get());
       context->BeginDraw();
-      context->DrawBitmap(workspaceCache.Get());
+      blitWorkspaceCache();
       result = context->EndDraw();
     }
     context->SetTarget(nullptr);
-    // A flip-model swap chain must not be Presented while anything still holds
-    // the back buffer, so the D2D bitmap is released every frame.
-    targetBitmap.Reset();
     if (FAILED(result)) {
       if (result == D2DERR_RECREATE_TARGET) {
         releaseGraphics();
@@ -5723,6 +5859,11 @@ void D2dShellRuntime::disable() {
   impl_->mouseTracking = false;
   impl_->interaction = StartupInteraction{};
   impl_->releaseGraphics();
+}
+
+void D2dShellRuntime::releaseTargetBitmap() {
+  if (!impl_) return;
+  impl_->releaseTargetBitmap();
 }
 
 void D2dShellRuntime::releaseDeviceResources() {
@@ -5800,10 +5941,9 @@ void D2dShellRuntime::render(ID3D11Device* device, ID3D11DeviceContext* /*contex
     if (sinceCacheMs >= 0.0 && sinceCacheMs < cacheWindowMs && impl_->ensureTarget(swapChain, width, height)) {
       impl_->context->SetTarget(impl_->targetBitmap.Get());
       impl_->context->BeginDraw();
-      impl_->context->DrawBitmap(impl_->workspaceCache.Get());
+      impl_->blitWorkspaceCache();
       const HRESULT result = impl_->context->EndDraw();
       impl_->context->SetTarget(nullptr);
-      impl_->targetBitmap.Reset();
       if (SUCCEEDED(result)) {
         ++impl_->frames;
         return;
@@ -6320,8 +6460,24 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         InvalidateRect(window, nullptr, FALSE);
         return true;
       }
-      if (!workspaceLayout.anomalyList.contains(static_cast<float>(position.x),
-          static_cast<float>(position.y))) return false;
+      const float px = static_cast<float>(position.x);
+      const float py = static_cast<float>(position.y);
+      const bool overVolume = workspaceLayout.volumeSlider.contains(px, py)
+        || workspaceLayout.volumeButtons[0].contains(px, py)
+        || workspaceLayout.volumeButtons[1].contains(px, py)
+        || workspaceLayout.volumeButtons[2].contains(px, py);
+      if (overVolume && impl_->callbacks.changeVolume) {
+        impl_->workspaceWheelRemainder += GET_WHEEL_DELTA_WPARAM(wParam);
+        const int notches = impl_->workspaceWheelRemainder / WHEEL_DELTA;
+        if (notches != 0) {
+          impl_->workspaceWheelRemainder -= notches * WHEEL_DELTA;
+          impl_->callbacks.changeVolume(impl_->callbacks.user, notches * 5);
+          impl_->workspaceCacheDirty = true;
+          InvalidateRect(window, nullptr, FALSE);
+        }
+        return true;
+      }
+      if (!workspaceLayout.anomalyList.contains(px, py)) return false;
       impl_->workspaceWheelRemainder += GET_WHEEL_DELTA_WPARAM(wParam);
       const int notches = impl_->workspaceWheelRemainder / WHEEL_DELTA;
       if (notches != 0) {
@@ -6997,80 +7153,194 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
         InvalidateRect(window, nullptr, FALSE);
         return true;
       }
-      if (hit.kind == StartupHitKind::RecentRow
-          && hit.index >= 0 && static_cast<std::size_t>(hit.index) < view.recent.size()) {
-        const StartupRecentRow& row = view.recent[static_cast<std::size_t>(hit.index)];
+      // Security helper: require drive-letter absolute path, reject UNC/network/device,
+      // NTFS alternate data streams, control chars, quotes, and reparse points (symlinks/junctions).
+      auto isSafeLocalPath = [](const std::wstring& s, bool requireDemExt) {
+        if (s.size() < 3u) return false;
+        if (s.rfind(L"\\\\", 0) == 0 || s.rfind(L"//", 0) == 0) return false;
+        if (!std::iswalpha(s[0]) || s[1] != L':' || (s[2] != L'\\' && s[2] != L'/')) return false;
+        for (std::size_t i = 0; i < s.size(); ++i) {
+          const wchar_t ch = s[i];
+          if (ch < 0x20u || ch == L'"') return false;
+          if (ch == L':' && i != 1u) return false;
+        }
+        if (requireDemExt) {
+          std::wstring ext = std::filesystem::path(s).extension().wstring();
+          for (wchar_t& ch : ext) ch = static_cast<wchar_t>(std::towlower(ch));
+          if (ext != L".dem") return false;
+        }
+        const DWORD attrs = GetFileAttributesW(s.c_str());
+        if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0u) {
+          return false;
+        }
+        return true;
+      };
+      auto showDemoRowContextMenu = [&](std::filesystem::path rowPath, bool isHistoryList) {
         HMENU menu = CreatePopupMenu();
-        if (menu) {
-          AppendMenuW(menu, MF_STRING, 1u,
-            uiPick(L"在资源管理器中显示", L"Show in Explorer", L"탐색기에서 열기"));
-          AppendMenuW(menu, MF_STRING, 2u,
-            uiPick(L"复制完整路径", L"Copy Full Path", L"전체 경로 복사"));
-          POINT pt{static_cast<LONG>(x), static_cast<LONG>(y)};
-          ClientToScreen(window, &pt);
-          const UINT picked = TrackPopupMenu(menu,
-            TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON,
-            pt.x, pt.y, 0, window, nullptr);
-          DestroyMenu(menu);
-          if (picked == 1u) {
-            const std::wstring rawPath = row.path.wstring();
-            // Reject UNC paths (\\server\share) to prevent SMB/NTLM leaks, plus device/control chars.
-            auto isSafeExplorerPath = [](const std::wstring& s) {
-              if (s.size() < 3u) return false;
-              if (s.rfind(L"\\\\", 0) == 0 || s.rfind(L"//", 0) == 0) return false;
-              for (wchar_t ch : s) {
-                if (ch < 0x20u || ch == L'"') return false;
-              }
-              return true;
-            };
-            std::error_code ec;
-            if (isSafeExplorerPath(rawPath) && std::filesystem::exists(row.path, ec) && !ec) {
-              PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(rawPath.c_str());
-              if (pidl) {
-                const HRESULT shHr = SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
-                ILFree(pidl);
-                if (SUCCEEDED(shHr)) {
-                  impl_->showToast(window, uiPick(L"已在资源管理器中定位", L"Revealed in Explorer", L"탐색기에서 표시됨"));
-                }
-              }
-            } else {
-              const auto parent = row.path.parent_path();
-              const std::wstring parentPath = parent.wstring();
-              if (isSafeExplorerPath(parentPath)
-                  && std::filesystem::is_directory(parent, ec) && !ec) {
-                ShellExecuteW(nullptr, L"open", parentPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-              } else {
-                impl_->showToast(window, uiPick(L"已拒绝打开不安全或不存在的路径", L"Refused unsafe or missing path", L"안전하지 않거나 없는 경로"));
+        if (!menu) return;
+        AppendMenuW(menu, MF_STRING, 1u,
+          uiPick(L"在资源管理器中显示", L"Show in Explorer", L"탐색기에서 열기"));
+        AppendMenuW(menu, MF_STRING, 2u,
+          uiPick(L"复制完整路径", L"Copy Full Path", L"전체 경로 복사"));
+        if (impl_->callbacks.removeRecentDemo) {
+          AppendMenuW(menu, MF_SEPARATOR, 0u, nullptr);
+          AppendMenuW(menu, MF_STRING, 3u,
+            uiPick(L"从历史记录移除", L"Remove from History", L"기록에서 제거"));
+          AppendMenuW(menu, MF_STRING, 4u,
+            uiPick(L"移到回收站并移除记录...", L"Move File to Recycle Bin...", L"휴지통으로 이동 및 제거..."));
+        }
+        if (isHistoryList && impl_->callbacks.clearRecentDemos) {
+          AppendMenuW(menu, MF_STRING, 5u,
+            uiPick(L"清空历史记录...", L"Clear All History...", L"전체 기록 지우기..."));
+        }
+        POINT pt{static_cast<LONG>(x), static_cast<LONG>(y)};
+        ClientToScreen(window, &pt);
+        const UINT picked = TrackPopupMenu(menu,
+          TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON,
+          pt.x, pt.y, 0, window, nullptr);
+        DestroyMenu(menu);
+        if (picked == 1u) {
+          const std::wstring rawPath = rowPath.wstring();
+          std::error_code ec;
+          if (isSafeLocalPath(rawPath, false) && std::filesystem::exists(rowPath, ec) && !ec) {
+            PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(rawPath.c_str());
+            if (pidl) {
+              const HRESULT shHr = SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
+              ILFree(pidl);
+              if (SUCCEEDED(shHr)) {
+                impl_->showToast(window, uiPick(L"已在资源管理器中定位", L"Revealed in Explorer", L"탐색기에서 표시됨"));
               }
             }
-          } else if (picked == 2u) {
-            const std::wstring fullPath = row.path.wstring();
-            if (!fullPath.empty() && OpenClipboard(window)) {
-              EmptyClipboard();
-              const SIZE_T bytes = (fullPath.size() + 1u) * sizeof(wchar_t);
-              HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
-              bool copied = false;
-              if (mem) {
-                void* dst = GlobalLock(mem);
-                if (dst) {
-                  std::memcpy(dst, fullPath.c_str(), bytes);
-                  GlobalUnlock(mem);
-                  if (SetClipboardData(CF_UNICODETEXT, mem) != nullptr) {
-                    copied = true;
-                  } else {
-                    GlobalFree(mem);
-                  }
+          } else {
+            const auto parent = rowPath.parent_path();
+            const std::wstring parentPath = parent.wstring();
+            if (isSafeLocalPath(parentPath, false)
+                && std::filesystem::is_directory(parent, ec) && !ec) {
+              ShellExecuteW(nullptr, L"open", parentPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            } else {
+              impl_->showToast(window, uiPick(L"已拒绝打开不安全或不存在的路径", L"Refused unsafe or missing path", L"안전하지 않거나 없는 경로"));
+            }
+          }
+        } else if (picked == 2u) {
+          const std::wstring fullPath = rowPath.wstring();
+          if (!fullPath.empty() && OpenClipboard(window)) {
+            EmptyClipboard();
+            const SIZE_T bytes = (fullPath.size() + 1u) * sizeof(wchar_t);
+            HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+            bool copied = false;
+            if (mem) {
+              void* dst = GlobalLock(mem);
+              if (dst) {
+                std::memcpy(dst, fullPath.c_str(), bytes);
+                GlobalUnlock(mem);
+                if (SetClipboardData(CF_UNICODETEXT, mem) != nullptr) {
+                  copied = true;
                 } else {
                   GlobalFree(mem);
                 }
-              }
-              CloseClipboard();
-              if (copied) {
-                impl_->showToast(window, uiPick(L"已复制完整路径", L"Full path copied", L"전체 경로 복사됨"));
+              } else {
+                GlobalFree(mem);
               }
             }
+            CloseClipboard();
+            if (copied) {
+              impl_->showToast(window, uiPick(L"已复制完整路径", L"Full path copied", L"전체 경로 복사됨"));
+            }
+          }
+        } else if (picked == 3u && impl_->callbacks.removeRecentDemo) {
+          if (impl_->callbacks.removeRecentDemo(impl_->callbacks.user, rowPath)) {
+            if (impl_->libraryMode) {
+              impl_->libraryFilterDirty = true;
+              impl_->librarySelectedIndex = -1;
+              impl_->refreshLibraryCache();
+            } else {
+              impl_->selectedRecent = -1;
+            }
+            impl_->showToast(window, uiPick(L"已从历史记录移除（未删除本地文件）", L"Removed from history (file kept)", L"기록에서 제거됨 (파일 유지)"));
+            InvalidateRect(window, nullptr, FALSE);
+          }
+        } else if (picked == 4u && impl_->callbacks.removeRecentDemo) {
+          const std::wstring rawPath = rowPath.wstring();
+          std::error_code ec;
+          if (!isSafeLocalPath(rawPath, true)) {
+            impl_->showToast(window, uiPick(L"已拒绝删除不安全的路径", L"Refused unsafe path", L"안전하지 않은 경로 거부됨"));
+            return;
+          }
+          const bool exists = std::filesystem::is_regular_file(rowPath, ec) && !ec;
+          if (!exists) {
+            impl_->callbacks.removeRecentDemo(impl_->callbacks.user, rowPath);
+            if (impl_->libraryMode) {
+              impl_->libraryFilterDirty = true;
+              impl_->librarySelectedIndex = -1;
+              impl_->refreshLibraryCache();
+            } else {
+              impl_->selectedRecent = -1;
+            }
+            impl_->showToast(window, uiPick(L"文件已不存在，已仅移除记录", L"File missing; removed history entry", L"파일 없음, 기록만 제거됨"));
+            InvalidateRect(window, nullptr, FALSE);
+            return;
+          }
+          const std::wstring msg = std::wstring(uiPick(
+            L"确定将此 Demo 移到回收站并从历史记录移除吗？\n\n",
+            L"Move this Demo file to Recycle Bin and remove it from history?\n\n",
+            L"이 데모 파일을 휴지통으로 이동하고 기록에서 제거할까요?\n\n")) + rawPath;
+          const int answer = MessageBoxW(window, msg.c_str(),
+            uiPick(L"移到回收站", L"Move to Recycle Bin", L"휴지통으로 이동"),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+          if (answer != IDYES) return;
+          // SHFileOperationW requires double-null-terminated path string.
+          std::wstring doubleNull = rawPath;
+          doubleNull.push_back(L'\0');
+          doubleNull.push_back(L'\0');
+          SHFILEOPSTRUCTW op{};
+          op.hwnd = window;
+          op.wFunc = FO_DELETE;
+          op.pFrom = doubleNull.c_str();
+          op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT;
+          const int shRes = SHFileOperationW(&op);
+          if (shRes == 0 && !op.fAnyOperationsAborted) {
+            impl_->callbacks.removeRecentDemo(impl_->callbacks.user, rowPath);
+            if (impl_->libraryMode) {
+              impl_->libraryFilterDirty = true;
+              impl_->librarySelectedIndex = -1;
+              impl_->refreshLibraryCache();
+            } else {
+              impl_->selectedRecent = -1;
+            }
+            impl_->showToast(window, uiPick(L"已移到回收站并移除记录", L"Moved to Recycle Bin", L"휴지통으로 이동됨"));
+          } else {
+            impl_->showToast(window, uiPick(L"未能移到回收站（文件可能正被占用）", L"Could not move to Recycle Bin", L"휴지통 이동 실패"));
+          }
+          InvalidateRect(window, nullptr, FALSE);
+        } else if (picked == 5u && impl_->callbacks.clearRecentDemos) {
+          const int answer = MessageBoxW(window,
+            uiPick(L"确定清空所有最近打开的历史记录吗？（不会删除硬盘上的 .dem 文件）",
+                   L"Clear all recent demo history? (.dem files on disk will NOT be deleted.)",
+                   L"최근 데모 기록을 모두 지울까요? (디스크의 .dem 파일은 삭제되지 않습니다.)"),
+            uiPick(L"清空历史记录", L"Clear History", L"기록 지우기"),
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
+          if (answer == IDYES) {
+            impl_->callbacks.clearRecentDemos(impl_->callbacks.user);
+            impl_->selectedRecent = -1;
+            impl_->recentScroll = 0;
+            impl_->showToast(window, uiPick(L"已清空历史记录", L"History cleared", L"기록 지워짐"));
+            InvalidateRect(window, nullptr, FALSE);
           }
         }
+      };
+      if (impl_->libraryMode) {
+        const auto libHit = impl_->hitTestLibraryRow(layout, x, y);
+        if (libHit.filteredIndex >= 0
+            && static_cast<std::size_t>(libHit.filteredIndex) < impl_->libraryFilteredIndices.size()) {
+          const auto& entry = impl_->libraryEntries[
+            impl_->libraryFilteredIndices[static_cast<std::size_t>(libHit.filteredIndex)]];
+          showDemoRowContextMenu(entry.path, false);
+          return true;
+        }
+      }
+      if (hit.kind == StartupHitKind::RecentRow
+          && hit.index >= 0 && static_cast<std::size_t>(hit.index) < view.recent.size()) {
+        showDemoRowContextMenu(view.recent[static_cast<std::size_t>(hit.index)].path, true);
         return true;
       }
       if (hit.kind == StartupHitKind::ThemeButton && impl_->callbacks.openThemeMenu) {
@@ -7321,6 +7591,31 @@ bool D2dShellRuntime::handleMessage(HWND window, UINT message, WPARAM wParam,
           impl_->callbacks.cancelImport(impl_->callbacks.user);
         }
         return true;
+      }
+      if (wParam == VK_DELETE && impl_->callbacks.removeRecentDemo) {
+        if (impl_->libraryMode && impl_->librarySelectedIndex >= 0
+            && static_cast<std::size_t>(impl_->librarySelectedIndex) < impl_->libraryFilteredIndices.size()) {
+          const auto targetPath = impl_->libraryEntries[
+            impl_->libraryFilteredIndices[static_cast<std::size_t>(impl_->librarySelectedIndex)]].path;
+          if (impl_->callbacks.removeRecentDemo(impl_->callbacks.user, targetPath)) {
+            impl_->libraryFilterDirty = true;
+            impl_->librarySelectedIndex = -1;
+            impl_->refreshLibraryCache();
+            impl_->showToast(window, uiPick(L"已从历史记录移除（未删除本地文件）", L"Removed from history (file kept)", L"기록에서 제거됨 (파일 유지)"));
+            InvalidateRect(window, nullptr, FALSE);
+          }
+          return true;
+        }
+        if (!impl_->libraryMode && impl_->selectedRecent >= 0
+            && static_cast<std::size_t>(impl_->selectedRecent) < snapshot.recentDemos.size()) {
+          const auto targetPath = snapshot.recentDemos[static_cast<std::size_t>(impl_->selectedRecent)];
+          if (impl_->callbacks.removeRecentDemo(impl_->callbacks.user, targetPath)) {
+            impl_->selectedRecent = -1;
+            impl_->showToast(window, uiPick(L"已从历史记录移除（未删除本地文件）", L"Removed from history (file kept)", L"기록에서 제거됨 (파일 유지)"));
+            InvalidateRect(window, nullptr, FALSE);
+          }
+          return true;
+        }
       }
       if (wParam == VK_RETURN) {
         if (playAvailable) (void)enterWorkspace();

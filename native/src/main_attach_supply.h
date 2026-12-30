@@ -17,6 +17,9 @@
     std::string cacheKey;
     std::vector<tf2::native::ModelDrawVertex> vertices;
     StagedMeshVertices stagedVertices;
+    bool hasLocalBounds = false;
+    float localMin[3]{};
+    float localMax[3]{};
     // T60: one draw run per mesh material slot, in bind-pose vertex order. The
     // renderer binds one texture per run; without this a model with six meshes
     // and four materials is one draw with one texture.
@@ -56,7 +59,22 @@
   std::vector<PreparedEntityMesh> preparedEntityMeshes;
   MeshStagingFile meshStagingFile;
   const auto stagePreparedMesh = [&](PreparedEntityMesh& mesh) {
-    if (persistent.render.preset == tf2::native::QualityPreset::LowMemory
+    if (!mesh.hasLocalBounds && !mesh.vertices.empty()) {
+      for (int a = 0; a < 3; ++a) {
+        mesh.localMin[a] = mesh.vertices[0].position[a];
+        mesh.localMax[a] = mesh.vertices[0].position[a];
+      }
+      for (std::size_t vi = 1u; vi < mesh.vertices.size(); ++vi) {
+        for (int a = 0; a < 3; ++a) {
+          mesh.localMin[a] = (std::min)(mesh.localMin[a], mesh.vertices[vi].position[a]);
+          mesh.localMax[a] = (std::max)(mesh.localMax[a], mesh.vertices[vi].position[a]);
+        }
+      }
+      mesh.hasLocalBounds = true;
+    }
+    // Stage CPU vertex buffers into DELETE_ON_CLOSE temp file across all presets so
+    // uploaded static props/entity meshes don't sit permanently duplicated in RAM.
+    if (!mesh.vertices.empty()
         && !meshStagingFile.stage(mesh.vertices, mesh.stagedVertices)) {
       traceFmt("gpu: mesh staging fallback key=%s", mesh.cacheKey.c_str());
     }
@@ -753,6 +771,8 @@
   // below is the fix; `mapPakfileBytes` is what the chain and the scan use.
   std::shared_ptr<std::vector<std::uint8_t>> mapPakfileBytes;
   std::shared_ptr<const tf2::native::BspPakfileIndex> mapPakfileIndex;
+  std::wstring mapDiskPath;
+  std::shared_ptr<const tf2::native::BspPakfileIndex> mapDiskPakfileIndex;
   std::unordered_map<std::string, tf2::native::AssetLookup> assetLookupCache;
   std::unordered_map<std::string, PredecodedModelTexture> predecodedPropTextures;
   bool predecodedPropLowMemory = false;
@@ -774,6 +794,7 @@
         static_cast<std::size_t>(counters.WorkingSetSize),
         static_cast<std::size_t>(counters.PeakWorkingSetSize), cachedBytes);
   };
+  _heapmin();
   traceResourceMemory("before-map-assets");
   const auto lookupCached = [&](const std::string& path) -> const tf2::native::AssetLookup& {
     auto found = assetLookupCache.find(path);
@@ -850,10 +871,15 @@
       g_perfScene.attachUploadMs += tf2::native::main_internal::traceNowMs() - meshUpStartMs;
     }
     if (!meshUploaded) {
+      const HRESULT err = renderer.lastError();
       traceFmt("%s: mesh result=refused stage=upload key=%s lastError=0x%08lX refusal=0x%08lX evictions=%zu capacityRefusals=%zu",
-        stage, prepared.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()),
+        stage, prepared.cacheKey.c_str(), static_cast<unsigned long>(err),
         static_cast<unsigned long>(renderer.lastRefusal()),
         renderer.entityModelMeshEvictions(), renderer.entityModelMeshCapacityRefusals());
+      if (err != S_OK && err != DXGI_ERROR_DEVICE_REMOVED && err != DXGI_ERROR_DEVICE_RESET
+          && err != DXGI_ERROR_DEVICE_HUNG && err != DXGI_ERROR_DRIVER_INTERNAL_ERROR) {
+        renderer.clearLastErrorIf(err);
+      }
       return false;
     }
     std::size_t painted = 0;
@@ -894,9 +920,14 @@
         g_perfScene.attachUploadMs += tf2::native::main_internal::traceNowMs() - texUpStartMs;
       }
       if (!texUploaded) {
+        const HRESULT err = renderer.lastError();
         traceFmt("attach: texture result=refused key=%s slot=%u family=%u lastError=0x%08lX",
           prepared.cacheKey.c_str(), paintedSlot.materialSlot, paintedSlot.skinFamily,
-          static_cast<unsigned long>(renderer.lastError()));
+          static_cast<unsigned long>(err));
+        if (err != S_OK && err != DXGI_ERROR_DEVICE_REMOVED && err != DXGI_ERROR_DEVICE_RESET
+            && err != DXGI_ERROR_DEVICE_HUNG && err != DXGI_ERROR_DRIVER_INTERNAL_ERROR) {
+          renderer.clearLastErrorIf(err);
+        }
         continue;
       }
       ++painted;
@@ -985,9 +1016,14 @@
         g_perfScene.attachUploadMs += tf2::native::main_internal::traceNowMs() - texUpStartMs;
       }
       if (!texUploaded) {
+        const HRESULT err = renderer.lastError();
         traceFmt("attach: texture result=refused key=%s slot=%u family=%u lastError=0x%08lX",
           tex.cacheKey.c_str(), tex.materialSlot, tex.skinFamily,
-          static_cast<unsigned long>(renderer.lastError()));
+          static_cast<unsigned long>(err));
+        if (err != S_OK && err != DXGI_ERROR_DEVICE_REMOVED && err != DXGI_ERROR_DEVICE_RESET
+            && err != DXGI_ERROR_DEVICE_HUNG && err != DXGI_ERROR_DRIVER_INTERNAL_ERROR) {
+          renderer.clearLastErrorIf(err);
+        }
       } else if (tex.lowMemory) {
         traceResourceMemory("after-attachment-upload");
       }
@@ -1026,10 +1062,15 @@
       g_perfScene.attachUploadMs += tf2::native::main_internal::traceNowMs() - meshUpStartMs;
     }
     if (!meshUploaded) {
+      const HRESULT err = renderer.lastError();
       traceFmt("%s: mesh result=refused stage=upload key=%s lastError=0x%08lX refusal=0x%08lX evictions=%zu capacityRefusals=%zu",
-        stage, payload.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()),
+        stage, payload.cacheKey.c_str(), static_cast<unsigned long>(err),
         static_cast<unsigned long>(renderer.lastRefusal()),
         renderer.entityModelMeshEvictions(), renderer.entityModelMeshCapacityRefusals());
+      if (err != S_OK && err != DXGI_ERROR_DEVICE_REMOVED && err != DXGI_ERROR_DEVICE_RESET
+          && err != DXGI_ERROR_DEVICE_HUNG && err != DXGI_ERROR_DRIVER_INTERNAL_ERROR) {
+        renderer.clearLastErrorIf(err);
+      }
       ++books.refused;
       if (&books == &attachMeshBooks) {
         attachMeshSupplied = books.supplied;
@@ -1059,9 +1100,14 @@
         g_perfScene.attachUploadMs += tf2::native::main_internal::traceNowMs() - texUpStartMs;
       }
       if (!texUploaded) {
+        const HRESULT err = renderer.lastError();
         traceFmt("attach: texture result=refused key=%s slot=%u family=%u lastError=0x%08lX",
           payload.cacheKey.c_str(), tex.materialSlot, tex.skinFamily,
-          static_cast<unsigned long>(renderer.lastError()));
+          static_cast<unsigned long>(err));
+        if (err != S_OK && err != DXGI_ERROR_DEVICE_REMOVED && err != DXGI_ERROR_DEVICE_RESET
+            && err != DXGI_ERROR_DEVICE_HUNG && err != DXGI_ERROR_DRIVER_INTERNAL_ERROR) {
+          renderer.clearLastErrorIf(err);
+        }
         continue;
       }
       ++painted;

@@ -1,10 +1,14 @@
 // Modularized from main.cpp: Per-frame 1P viewmodel & observed weapon assembly
       // C3: Skip 1P viewmodel assembly and bone skinning while tactical map overview occludes 3D.
       const bool viewModelOccludedByOverview = tf2::native::mapOverviewOpen() && renderedFrames > 0u;
-      if (viewModelRequested && (g_povTargetLeftPvs || viewModelOccludedByOverview)) {
+      const bool viewModelHiddenByTaunt = g_tauntAutoThirdPerson
+        && g_cameraMode.mode() == tf2::native::CameraMode::FirstPerson
+        && !g_debugCamera && !chaseCameraActive() && g_tauntCamBlend >= 0.30;
+      if (viewModelRequested && (g_povTargetLeftPvs || viewModelOccludedByOverview || viewModelHiddenByTaunt)) {
         tf2::native::ViewModelDrawState hiddenVm;
         hiddenVm.enabled = false;
-        hiddenVm.reason = g_povTargetLeftPvs ? "POV target left PVS" : "tactical map overview open";
+        hiddenVm.reason = viewModelHiddenByTaunt ? "taunt third-person camera"
+          : (g_povTargetLeftPvs ? "POV target left PVS" : "tactical map overview open");
         renderer.setViewModelState(hiddenVm);
         renderer.setViewModelWeaponState(hiddenVm);
         renderer.setViewModelAttachmentState(hiddenVm);
@@ -25,13 +29,37 @@
               ? demoNetworkSummary.lastViewEntity
               : (isPovDemo ? static_cast<std::uint32_t>(g_recordingClassification.recorderEntityIndex)
                            : demoNetworkSummary.lastViewEntity));
-        auto lookup = tf2::native::findViewModelAnimationInput(
+        static std::uint64_t s_lastVmLookupGen = 0;
+        static std::int32_t s_lastVmLookupTick = -2;
+        static bool s_lastVmLookupKnown = false;
+        static std::uint32_t s_lastVmLookupEnt = 0;
+        static bool s_lastVmLookupObs = false;
+        static bool s_lastVmLookupValid = false;
+        static decltype(tf2::native::findViewModelAnimationInput(
           currentEntityStates, demoNetworkSummary.serverClassSchemas,
-          vmViewKnown, vmViewEntity, demoNetworkSummary.modelPrecache);
-        if (useObservedViewModel && !lookup.input.entityPresent) {
-          lookup = tf2::native::synthesizeViewModelForPlayer(
-            currentEntityStates, demoNetworkSummary.serverClassSchemas, vmViewEntity);
+          vmViewKnown, vmViewEntity, demoNetworkSummary.modelPrecache)) s_lastVmLookup{};
+        const bool vmLookupCacheHit = s_lastVmLookupValid && sceneTickKnown
+          && s_lastVmLookupGen == g_demoSessionGeneration
+          && s_lastVmLookupTick == sceneTick
+          && s_lastVmLookupKnown == vmViewKnown
+          && s_lastVmLookupEnt == vmViewEntity
+          && s_lastVmLookupObs == useObservedViewModel;
+        if (!vmLookupCacheHit) {
+          s_lastVmLookup = tf2::native::findViewModelAnimationInput(
+            currentEntityStates, demoNetworkSummary.serverClassSchemas,
+            vmViewKnown, vmViewEntity, demoNetworkSummary.modelPrecache);
+          if (useObservedViewModel && !s_lastVmLookup.input.entityPresent) {
+            s_lastVmLookup = tf2::native::synthesizeViewModelForPlayer(
+              currentEntityStates, demoNetworkSummary.serverClassSchemas, vmViewEntity);
+          }
+          s_lastVmLookupGen = g_demoSessionGeneration;
+          s_lastVmLookupTick = sceneTick;
+          s_lastVmLookupKnown = vmViewKnown;
+          s_lastVmLookupEnt = vmViewEntity;
+          s_lastVmLookupObs = useObservedViewModel;
+          s_lastVmLookupValid = sceneTickKnown;
         }
+        const auto& lookup = s_lastVmLookup;
         // The proof's own inputs, read here rather than taken on trust from the
         // lookup's selection. `rankPropertyCandidates` returns the selection
         // rule's own ordering (entity_model.h), so the value read is the value
@@ -47,14 +75,12 @@
           const auto& entityState =
             currentEntityStates[static_cast<std::size_t>(lookup.input.entityIndex)];
           const auto readSlotValue = [&entityState](const char* suffix, std::int64_t& value) {
-            const auto candidates = tf2::native::rankPropertyCandidates(entityState, suffix);
-            if (candidates.empty()) return false;
-            const auto property = entityState.properties.find(candidates.front().name);
-            if (property == entityState.properties.end()) return false;
+            const auto* property = tf2::native::findPropertyCandidate(entityState, suffix);
+            if (property == nullptr) return false;
             // The same coercion the lookup applies: a Float slot that carries an
             // integer quantity is read as one.
-            value = property->second.type == tf2::native::SendPropType::Float
-              ? static_cast<std::int64_t>(property->second.x) : property->second.intValue;
+            value = property->type == tf2::native::SendPropType::Float
+              ? static_cast<std::int64_t>(property->x) : property->intValue;
             return true;
           };
           std::int64_t ownerHandle = 0;
@@ -874,6 +900,17 @@
         // than asserted. `vmAnimApplied` reports which of the two happened.
         const bool poseAvailable = !outcome.bindPose && !outcome.skinMatrices.empty();
         auto weaponDrawState = viewModelWeaponBody.baseState;
+        // Huntsman / Festive Huntsman / Fortified Compound declare "flip_viewmodel" "1"
+        // in items_game.txt (prefab weapon_huntsman); mirror viewmodel handedness so the
+        // bow sits on the right under default right-handed viewmodels (cl_flipviewmodels 0).
+        const bool isFlipViewModelWeapon =
+          viewModelWeaponStats.lastWeaponClass == "CTFCompoundBow"
+          || viewModelWeaponBody.requestedPath.find("/c_bow.mdl") != std::string::npos
+          || viewModelWeaponBody.requestedPath.find("/c_bow_xmas.mdl") != std::string::npos
+          || viewModelWeaponBody.requestedPath.find("/c_bow_thief.mdl") != std::string::npos;
+        const bool effectiveVmLeftHand = isFlipViewModelWeapon ? !viewModelLeftHand : viewModelLeftHand;
+        state.leftHand = effectiveVmLeftHand;
+        weaponDrawState.leftHand = effectiveVmLeftHand;
         const bool medigun = viewModelWeaponStats.lastWeaponClass == "CWeaponMedigun";
         const bool medicArms = drawnRequest.path.find("/c_medic_arms.mdl") != std::string::npos;
         // T6.2: the first-person skin is no longer a two-flag BLU-medic switch.
@@ -1226,7 +1263,7 @@
           if ((state.weaponAttachBone || state.weaponPreferMatchingGrip)
               && (state.gripBoneValid || state.gripHandValid)
               && outcome.boneModelMatrices.size() == drawnRequest.bones.size()) {
-            const std::string handBoneName = state.leftHand ? "bip_hand_L" : "bip_hand_R";
+            const std::string handBoneName = viewModelLeftHand ? "bip_hand_L" : "bip_hand_R";
             for (std::size_t boneIndex = 0; boneIndex < drawnRequest.bones.size(); ++boneIndex) {
               const std::string& boneName = drawnRequest.bones[boneIndex].name;
               if (state.gripBoneValid && boneName == state.gripBoneName) {

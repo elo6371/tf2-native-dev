@@ -8,10 +8,13 @@
 
 #include <commctrl.h>
 #include <d2d1.h>
+#include <dwrite.h>
 #include <algorithm>
 #include <array>
 #include <cwchar>
 #include <cstring>
+#include <fstream>
+#include "ui_tokens.h"
 
 namespace tf2::native {
 namespace { std::atomic<double> g_settingsLiveFrameMs{0.0}; }
@@ -675,6 +678,10 @@ constexpr int kWorkspaceTrails = 4516;
 constexpr int kWorkspaceBullets = 4517;
 constexpr int kWorkspaceSightLines = 4590;
 constexpr int kWorkspaceRagdolls = 4591;
+constexpr int kWorkspaceExplosions = 4592;
+constexpr int kWorkspaceStickyRadius = 4593;
+constexpr int kWorkspaceExtTaunts = 4594;
+constexpr int kWorkspaceTauntAuto3P = 4595;
 constexpr int kWorkspaceVolume = 4518;
 constexpr int kWorkspaceReset = 4519;
 constexpr int kWorkspaceQualityLabel = 4520;
@@ -830,7 +837,8 @@ const UiTextId kPageNames[] = {UiTextId::Graphics, UiTextId::Playback, UiTextId:
 constexpr std::array kWorkspaceToggles{kWorkspaceVsync, kWorkspaceKills, kWorkspaceDamage,
   kWorkspaceDamageBatch, kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceCosmetics,
   kWorkspaceSky3d, kWorkspaceWater, kWorkspaceWorldLights, kWorkspaceTrajHigh, kWorkspaceRapidFire,
-  kWorkspaceHalloweenCosmetics, kWorkspaceSightLines, kWorkspaceRagdolls};
+  kWorkspaceHalloweenCosmetics, kWorkspaceSightLines, kWorkspaceRagdolls,
+  kWorkspaceExplosions, kWorkspaceStickyRadius, kWorkspaceExtTaunts, kWorkspaceTauntAuto3P};
 
 void paintRoundedRect(HDC dc, const RECT& r, int radius, COLORREF fill, COLORREF border) {
   if (r.right <= r.left || r.bottom <= r.top) return;
@@ -873,7 +881,7 @@ void paintToggleSwitch(HDC dc, const RECT& track, bool checked) {
   if (track.right <= track.left || track.bottom <= track.top) return;
   const COLORREF trackFill = checked ? settingsAccent() : settingsBackground();
   const COLORREF trackBorder = checked ? settingsAccent() : settingsLine();
-  const COLORREF knobColor = checked ? settingsAccentText() : settingsMuted();
+  const COLORREF knobColor = checked ? RGB(250, 248, 245) : settingsMuted();
   auto& d2d = settingsD2D();
   if (d2d.ensure()) {
     RECT bindRc = track;
@@ -1008,8 +1016,8 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         kWorkspaceAntiAliasingLabel, kWorkspaceAntiAliasing, kWorkspaceTexResLabel, kWorkspaceTexRes,
         kWorkspaceTexDetailLabel, kWorkspaceTexDetail, kWorkspaceAnisoLabel, kWorkspaceAniso,
         kWorkspaceModelLodLabel, kWorkspaceModelLod, kWorkspaceSky3d, kWorkspaceWater, kWorkspaceWorldLights, kWorkspaceTrajHigh, kWorkspaceLivePerf},
-      {kWorkspaceKills},
-      {kWorkspaceDamage, kWorkspaceDamageBatch, kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceCosmetics, kWorkspaceHalloweenCosmetics, kWorkspaceSightLines, kWorkspaceRagdolls, kWorkspaceLanguageLabel, kWorkspaceLanguage},
+      {kWorkspaceKills, kWorkspaceExtTaunts, kWorkspaceTauntAuto3P},
+      {kWorkspaceDamage, kWorkspaceDamageBatch, kWorkspaceTrails, kWorkspaceBullets, kFullscreenMinimap, kWorkspaceCosmetics, kWorkspaceHalloweenCosmetics, kWorkspaceSightLines, kWorkspaceRagdolls, kWorkspaceExplosions, kWorkspaceStickyRadius, kWorkspaceLanguageLabel, kWorkspaceLanguage},
       {kWorkspaceVolumeLabel, kWorkspaceVolume, kHitFeedbackVolumeLabel, kHitFeedbackVolume, kWorkspaceVolumeSlider, kHitFeedbackVolumeSlider},
       {kWorkspaceShortcutLabel, kShortcutActions, kWorkspaceChordLabel, kShortcutChord, kShortcutApply},
       {kWorkspaceDetection, kWorkspaceRapidFire},
@@ -1159,6 +1167,10 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     toggleHalf(kWorkspaceWorldLights, uiPick(L"地图实体光源", L"Map World Lights", L"맵 엔티티 광원"), 169, 484, 306, render.worldLights);
     toggleHalf(kWorkspaceTrajHigh, uiPick(L"高精度弹道曲线", L"High-Density Trajectories", L"고정밀 탄도 곡선"), 495, 484, 306, render.trajectoryQuality == RenderSettings::TrajectoryQuality::High);
     toggle(kWorkspaceKills, UiTextId::FilteredTimeline, 94, render.workspaceFollowOnlyKills);
+    toggleHalf(kWorkspaceExtTaunts, uiPick(L"扩展嘲讽动作显示", L"Extended Taunt Animations", L"확장 도발 애니메이션"), 169, 134, 632,
+      context ? context->persistent->enableExtendedTaunts : true);
+    toggleHalf(kWorkspaceTauntAuto3P, uiPick(L"嘲讽时自动切换第三人称视角", L"Auto Third-Person Camera on Taunt", L"도발 시 3인칭 시점 자동 전환"), 169, 174, 632,
+      context ? context->persistent->tauntAutoThirdPerson : false);
     toggleHalf(kWorkspaceDamage, uiText(UiTextId::DamageNumbers), 169, 94, 306, render.showDamageNumbers);
     toggleHalf(kWorkspaceDamageBatch, uiPick(L"伤害数字叠加（累加）", L"Accumulate Damage", L"피해량 숫자 누적"), 495, 94, 306,
       editor->stackDamageNumbers ? !(*editor->stackDamageNumbers) : false);
@@ -1201,8 +1213,10 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     toggle(kWorkspaceHalloweenCosmetics, UiTextId::HalloweenCosmetics, 294, render.halloweenCosmetics);
     toggleHalf(kWorkspaceSightLines, uiPick(L"玩家视线方向线", L"Player Sight Lines", L"플레이어 시선 방향선"), 169, 334, 306, render.playerSightLines);
     toggleHalf(kWorkspaceRagdolls, uiPick(L"死亡布娃娃物理", L"Death Ragdolls", L"사망 래그돌 물리"), 495, 334, 306, render.ragdolls);
-    child(0, L"STATIC", uiText(UiTextId::LanguageLabel), 0, kWorkspaceLanguageLabel, 170, 384, 360, 28);
-    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceLanguage, 584, 378, 216, 116);
+    toggleHalf(kWorkspaceExplosions, uiPick(L"爆炸小球效果（红/蓝）", L"Explosion Spheres (RED/BLU)", L"폭발 구체 효과 (RED/BLU)"), 169, 374, 306, render.explosionEffects);
+    toggleHalf(kWorkspaceStickyRadius, uiPick(L"粘弹爆炸范围（红/蓝透明球）", L"Sticky Blast Radius", L"점착 폭탄 폭발 범위"), 495, 374, 306, render.stickyBlastRadius);
+    child(0, L"STATIC", uiText(UiTextId::LanguageLabel), 0, kWorkspaceLanguageLabel, 170, 424, 360, 28);
+    child(0, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, kWorkspaceLanguage, 584, 418, 216, 116);
     SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(UiTextId::LanguageChinese)));
     SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"English"));
     SendDlgItemMessageW(dialog, kWorkspaceLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"한국어"));
@@ -1494,7 +1508,9 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         || id == kWorkspaceHalloweenCosmetics
           || id == kWorkspaceSky3d || id == kWorkspaceWater || id == kWorkspaceWorldLights
           || id == kWorkspaceTrajHigh || id == kWorkspaceRapidFire
-          || id == kWorkspaceSightLines || id == kWorkspaceRagdolls) && HIWORD(wp) == BN_CLICKED)) {
+          || id == kWorkspaceSightLines || id == kWorkspaceRagdolls
+          || id == kWorkspaceExplosions || id == kWorkspaceStickyRadius
+          || id == kWorkspaceExtTaunts || id == kWorkspaceTauntAuto3P) && HIWORD(wp) == BN_CLICKED)) {
       if (auto* context = boundSettingsPanelContext()) {
         auto updated = *context->persistent;
         auto render = editor->renderer ? editor->renderer->settings() : updated.render;
@@ -1588,6 +1604,24 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         if (id == kWorkspaceRagdolls) {
           render.ragdolls = checked;
           updated.ragdollsGiven = true;
+        }
+        if (id == kWorkspaceExplosions) {
+          render.explosionEffects = checked;
+          updated.explosionEffectsGiven = true;
+        }
+        if (id == kWorkspaceStickyRadius) {
+          render.stickyBlastRadius = checked;
+          updated.stickyBlastRadiusGiven = true;
+        }
+        if (id == kWorkspaceExtTaunts) {
+          updated.enableExtendedTaunts = checked;
+          updated.enableExtendedTauntsGiven = true;
+          if (context->bindings.enableExtendedTaunts) *context->bindings.enableExtendedTaunts = checked;
+        }
+        if (id == kWorkspaceTauntAuto3P) {
+          updated.tauntAutoThirdPerson = checked;
+          updated.tauntAutoThirdPersonGiven = true;
+          if (context->bindings.tauntAutoThirdPerson) *context->bindings.tauntAutoThirdPerson = checked;
         }
         updated.render = render;
         if (saveSettings(updated)) {
@@ -1821,37 +1855,793 @@ bool isSettingsPanelOpenHotkey(WPARAM wParam, LPARAM lParam) {
 
 namespace {
 
+constexpr float kDispDipW = 680.0f;
+constexpr float kDispDipH = 524.0f;
+constexpr UINT_PTR kDispSavedTimerId = 1u;
+
+constexpr int kDispClose = 4600;
 constexpr int kDispDeathKiller = 4601;
 constexpr int kDispDeathTeammate = 4602;
 constexpr int kDispDeathStay = 4603;
-constexpr int kDispKillsOnly = 4604;
-constexpr int kDispDamageNum = 4605;
-constexpr int kDispStackDamage = 4606;
-constexpr int kDispProjTrails = 4607;
-constexpr int kDispBulletTrails = 4608;
-constexpr int kDispCosmetics = 4609;
-constexpr int kDispSky3d = 4610;
-constexpr int kDispClose = 4611;
-constexpr int kDispHalloweenCosmetics = 4612;
-constexpr int kDispSightLines = 4613;
-constexpr int kDispRagdolls = 4614;
+constexpr int kDispPresetPerf = 4604;
+constexpr int kDispPresetStd = 4605;
+constexpr int kDispPresetLow = 4606;
+
+constexpr int kDispKillsOnly = 4610;
+constexpr int kDispDamageNum = 4611;
+constexpr int kDispStackDamage = 4612;
+constexpr int kDispProjTrails = 4613;
+constexpr int kDispBulletTrails = 4614;
+constexpr int kDispSightLines = 4615;
+constexpr int kDispExplosions = 4616;
+constexpr int kDispStickyRadius = 4617;
+
+constexpr int kDispAaBase = 4620;      // 0, 2, 4, 8
+constexpr int kDispScaleBase = 4624;   // 75, 90, 100, 125
+constexpr int kDispAnisoBase = 4628;   // 1, 4, 8, 16
+constexpr int kDispLodBase = 4632;     // 0, 1, 2, 4
+
+constexpr int kDispVsync = 4640;
+constexpr int kDispTrajHigh = 4641;
+
+constexpr int kDispExtTaunts = 4650;
+constexpr int kDispTauntAuto3P = 4651;
+constexpr int kDispCosmetics = 4652;
+constexpr int kDispHalloweenCosmetics = 4653;
+constexpr int kDispSky3d = 4654;
+constexpr int kDispRagdolls = 4655;
+
+constexpr int kDispResetDefaults = 4660;
 
 struct DisplayPanelState {
   Renderer* renderer = nullptr;
   int* deathViewMode = nullptr;
   bool* stackDamage = nullptr;
-  HFONT font = nullptr;
-  HFONT titleFont = nullptr;
-  bool killsOnly = false;
-  bool damageNum = false;
-  bool projTrails = false;
-  bool bulletTrails = false;
-  bool sightLines = false;
+  bool killsOnly = true;
+  bool damageNum = true;
+  bool projTrails = true;
+  bool bulletTrails = true;
+  bool sightLines = true;
+  bool explosions = true;
+  bool stickyRadius = false;
   bool cosmetics = true;
   bool halloweenCosmetics = true;
   bool sky3d = true;
   bool ragdolls = true;
+  bool extendedTaunts = true;
+  bool tauntAuto3P = false;
+  bool vsync = false;
+  bool trajHigh = true;
+  QualityPreset preset = QualityPreset::Performance;
+  int aa = 0;
+  int scalePct = 100;
+  int aniso = 4;
+  int modelLod = 2;
+  int hoveredId = -1;
+  int pressedId = -1;
+  bool trackingMouse = false;
+  bool savedFlash = false;
 };
+
+struct DispRenderView {
+  UiTheme theme = UiTheme::Original;
+  UiLanguage language = UiLanguage::Chinese;
+  int deathViewMode = 1;
+  bool stackDamage = true; // true = separate rising numbers, false = accumulate/merge
+  bool killsOnly = true;
+  bool damageNum = true;
+  bool projTrails = true;
+  bool bulletTrails = true;
+  bool sightLines = true;
+  bool explosions = true;
+  bool stickyRadius = false;
+  bool cosmetics = true;
+  bool halloweenCosmetics = true;
+  bool sky3d = true;
+  bool ragdolls = true;
+  bool extendedTaunts = true;
+  bool tauntAuto3P = false;
+  bool vsync = false;
+  bool trajHigh = true;
+  QualityPreset preset = QualityPreset::Performance;
+  int aa = 0;
+  int scalePct = 100;
+  int aniso = 4;
+  int modelLod = 2;
+  bool povLodLocked = false;
+  double liveFrameMs = 0.0;
+  int hoveredId = -1;
+  int pressedId = -1;
+  bool savedFlash = false;
+};
+
+struct DispHitItem {
+  int id = -1;
+  D2D1_RECT_F rect{};
+  bool enabled = true;
+};
+
+D2D1_COLOR_F tokColor(std::uint32_t rgb, float alpha = 1.0f) {
+  return D2D1::ColorF(
+    static_cast<float>((rgb >> 16) & 0xFFu) / 255.0f,
+    static_cast<float>((rgb >> 8) & 0xFFu) / 255.0f,
+    static_cast<float>(rgb & 0xFFu) / 255.0f,
+    alpha);
+}
+
+D2D1_COLOR_F tokColor(const UiRgba& rgba) {
+  return tokColor(rgba.rgb, rgba.alpha);
+}
+
+const wchar_t* dispPick(UiLanguage lang, const wchar_t* zh, const wchar_t* en, const wchar_t* ko) {
+  if (lang == UiLanguage::English) return en;
+  if (lang == UiLanguage::Korean) return ko;
+  return zh;
+}
+
+void buildDisplayPanelHitItems(std::vector<DispHitItem>& items, bool povLodLocked) {
+  items.clear();
+  items.reserve(40);
+  const auto add = [&](int id, float l, float t, float r, float b, bool en = true) {
+    items.push_back(DispHitItem{id, D2D1::RectF(l, t, r, b), en});
+  };
+  // Header close button
+  add(kDispClose, 636.0f, 11.0f, 664.0f, 39.0f);
+  // Top quick row: Death Camera (left) & Quality Preset (right)
+  for (int i = 0; i < 3; ++i) {
+    const float w = (296.0f - 4.0f) / 3.0f;
+    const float x = 26.0f + i * (w + 2.0f);
+    add(kDispDeathKiller + i, x, 88.0f, x + w, 114.0f);
+    const float qx = 358.0f + i * (w + 2.0f);
+    add(kDispPresetPerf + i, qx, 88.0f, qx + w, 114.0f);
+  }
+  // Left column: 8 overlay rows
+  for (int i = 0; i < 8; ++i) {
+    const float y = 170.0f + static_cast<float>(i) * 36.0f;
+    add(kDispKillsOnly + i, 20.0f, y, 328.0f, y + 36.0f);
+  }
+  // Right top card: 4 segmented selectors + 2 compact toggle pills
+  for (int row = 0; row < 4; ++row) {
+    const int baseId = row == 0 ? kDispAaBase : row == 1 ? kDispScaleBase
+      : row == 2 ? kDispAnisoBase : kDispLodBase;
+    const bool enabled = (row != 3) || !povLodLocked;
+    const float y = 171.0f + static_cast<float>(row) * 30.0f;
+    const float segW = (212.0f - 6.0f) / 4.0f;
+    for (int i = 0; i < 4; ++i) {
+      const float x = 440.0f + static_cast<float>(i) * (segW + 2.0f);
+      add(baseId + i, x, y, x + segW, y + 24.0f, enabled);
+    }
+  }
+  add(kDispVsync, 358.0f, 294.0f, 501.0f, 322.0f);
+  add(kDispTrajHigh, 511.0f, 294.0f, 654.0f, 322.0f);
+  // Right bottom card: 3x2 taunt & scene toggles
+  const int sceneIds[6] = {
+    kDispExtTaunts, kDispTauntAuto3P,
+    kDispCosmetics, kDispHalloweenCosmetics,
+    kDispSky3d, kDispRagdolls
+  };
+  for (int i = 0; i < 6; ++i) {
+    const int col = i % 2;
+    const int row = i / 2;
+    const float l = col == 0 ? 358.0f : 511.0f;
+    const float t = 373.0f + static_cast<float>(row) * 29.0f;
+    add(sceneIds[i], l, t, l + 143.0f, t + 27.0f);
+  }
+  // Footer reset button
+  add(kDispResetDefaults, 574.0f, 488.0f, 664.0f, 514.0f);
+}
+
+int hitTestDisplayPanel(float dipX, float dipY, bool povLodLocked) {
+  std::vector<DispHitItem> items;
+  buildDisplayPanelHitItems(items, povLodLocked);
+  for (const auto& item : items) {
+    if (!item.enabled) continue;
+    if (dipX >= item.rect.left && dipX <= item.rect.right
+        && dipY >= item.rect.top && dipY <= item.rect.bottom) {
+      return item.id;
+    }
+  }
+  return -1;
+}
+
+IDWriteFactory* settingsDWriteFactory() {
+  static IDWriteFactory* factory = []() -> IDWriteFactory* {
+    IDWriteFactory* f = nullptr;
+    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+          reinterpret_cast<IUnknown**>(&f)))) {
+      return nullptr;
+    }
+    return f;
+  }();
+  return factory;
+}
+
+IDWriteTextFormat* makeDispTextFormat(IDWriteFactory* dw, const wchar_t* family, float sizeDip,
+    DWRITE_FONT_WEIGHT weight, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
+  if (!dw) return nullptr;
+  IDWriteTextFormat* fmt = nullptr;
+  if (FAILED(dw->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_STRETCH_NORMAL, sizeDip, L"", &fmt)) || !fmt) {
+    return nullptr;
+  }
+  fmt->SetTextAlignment(align);
+  fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+  fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+  DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+  fmt->SetTrimming(&trim, nullptr);
+  return fmt;
+}
+
+bool paintDisplayPanelSurface(HDC dc, int pxW, int pxH, UINT dpi, const DispRenderView& v) {
+  auto& d2d = settingsD2D();
+  IDWriteFactory* dw = settingsDWriteFactory();
+  if (!d2d.ensure() || !dw) return false;
+  RECT bindRc{0, 0, pxW, pxH};
+  if (FAILED(d2d.target->BindDC(dc, &bindRc))) return false;
+
+  const UiThemeTokens tok = uiThemeTokens(v.theme);
+  const bool dark = uiThemeIsDark(v.theme);
+  const wchar_t* fontName = (v.language == UiLanguage::Korean) ? L"Malgun Gothic" : L"Microsoft YaHei UI";
+
+  IDWriteTextFormat* fTitle = makeDispTextFormat(dw, fontName, 14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  IDWriteTextFormat* fSub = makeDispTextFormat(dw, fontName, 11.0f, DWRITE_FONT_WEIGHT_NORMAL);
+  IDWriteTextFormat* fEyebrow = makeDispTextFormat(dw, fontName, 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+  IDWriteTextFormat* fRow = makeDispTextFormat(dw, fontName, 12.0f, DWRITE_FONT_WEIGHT_NORMAL);
+  IDWriteTextFormat* fCell = makeDispTextFormat(dw, fontName, 11.5f, DWRITE_FONT_WEIGHT_NORMAL);
+  IDWriteTextFormat* fPill = makeDispTextFormat(dw, fontName, 11.0f, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER);
+  IDWriteTextFormat* fPillActive = makeDispTextFormat(dw, fontName, 11.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+  IDWriteTextFormat* fBadge = makeDispTextFormat(dw, fontName, 10.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+  IDWriteTextFormat* fClose = makeDispTextFormat(dw, L"Segoe UI", 16.0f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+
+  d2d.target->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
+  d2d.target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+  d2d.target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+  d2d.target->BeginDraw();
+
+  ID2D1SolidColorBrush* br = nullptr;
+  d2d.target->CreateSolidColorBrush(tokColor(tok.textPrimary), &br);
+  const auto setBr = [&](D2D1_COLOR_F c) { br->SetColor(c); };
+  const auto fillRR = [&](D2D1_RECT_F r, float rad, D2D1_COLOR_F c) {
+    setBr(c);
+    d2d.target->FillRoundedRectangle(D2D1::RoundedRect(r, rad, rad), br);
+  };
+  const auto strokeRR = [&](D2D1_RECT_F r, float rad, D2D1_COLOR_F c, float sw = 1.0f) {
+    setBr(c);
+    d2d.target->DrawRoundedRectangle(D2D1::RoundedRect(r, rad, rad), br, sw);
+  };
+  const auto drawText = [&](const wchar_t* s, IDWriteTextFormat* f, D2D1_RECT_F r, D2D1_COLOR_F c) {
+    if (!f || !s) return;
+    setBr(c);
+    d2d.target->DrawTextW(s, static_cast<UINT32>(std::wcslen(s)), f, r, br,
+      D2D1_DRAW_TEXT_OPTIONS_CLIP);
+  };
+  const auto drawCard = [&](float l, float t, float r, float b) {
+    fillRR(D2D1::RectF(l, t, r, b), 9.0f, tokColor(tok.surfaceCard));
+    strokeRR(D2D1::RectF(l + 0.5f, t + 0.5f, r - 0.5f, b - 0.5f), 9.0f, tokColor(tok.borderSubtle));
+    setBr(tokColor(tok.innerHighlight));
+    d2d.target->DrawLine(D2D1::Point2F(l + 10.0f, t + 1.0f), D2D1::Point2F(r - 10.0f, t + 1.0f), br, 1.0f);
+  };
+  const auto drawSwitch = [&](float rightX, float midY, float w, float h, bool checked, bool hovered) {
+    const float l = rightX - w;
+    const float t = midY - h * 0.5f;
+    const D2D1_RECT_F tr = D2D1::RectF(l, t, rightX, t + h);
+    const float r = h * 0.5f;
+    if (checked) {
+      fillRR(tr, r, tokColor(hovered ? tok.accentHover : tok.accent));
+      if (dark) {
+        setBr(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.16f));
+        d2d.target->DrawLine(D2D1::Point2F(l + r, t + 1.0f), D2D1::Point2F(rightX - r, t + 1.0f), br, 1.0f);
+      }
+    } else {
+      fillRR(tr, r, tokColor(tok.surfaceSunken));
+      strokeRR(D2D1::RectF(l + 0.5f, t + 0.5f, rightX - 0.5f, t + h - 0.5f), r,
+        tokColor(hovered ? tok.borderStrong : tok.borderDefault));
+    }
+    const float pad = (std::max)(2.2f, h * 0.14f);
+    const float kr = h * 0.5f - pad;
+    const float cx = checked ? (rightX - pad - kr) : (l + pad + kr);
+    if (dark) {
+      setBr(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.28f));
+      d2d.target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, midY + 0.8f), kr, kr), br);
+    }
+    setBr(checked ? D2D1::ColorF(0.985f, 0.978f, 0.968f, 1.0f) : tokColor(tok.textMuted));
+    d2d.target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, midY), kr, kr), br);
+  };
+  const auto drawSegmented = [&](float l, float t, float r, float b, int count, int activeIdx,
+      int baseId, const wchar_t* const* labels, bool enabled) {
+    fillRR(D2D1::RectF(l, t, r, b), 6.0f, tokColor(tok.surfaceSunken));
+    strokeRR(D2D1::RectF(l + 0.5f, t + 0.5f, r - 0.5f, b - 0.5f), 6.0f, tokColor(tok.borderSubtle));
+    const float innerW = (r - l) - 4.0f;
+    const float gap = 2.0f;
+    const float segW = (innerW - gap * static_cast<float>(count - 1)) / static_cast<float>(count);
+    for (int i = 0; i < count; ++i) {
+      const int id = baseId + i;
+      const float sl = l + 2.0f + static_cast<float>(i) * (segW + gap);
+      const D2D1_RECT_F sr = D2D1::RectF(sl, t + 2.0f, sl + segW, b - 2.0f);
+      const bool active = (i == activeIdx);
+      const bool hovered = enabled && (v.hoveredId == id);
+      const bool pressed = enabled && (v.pressedId == id);
+      if (active) {
+        fillRR(sr, 4.5f, tokColor(enabled ? (pressed ? tok.accent : (hovered ? tok.accentHover : tok.accent)) : tok.surfaceSelected));
+        if (enabled && dark) {
+          setBr(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.16f));
+          d2d.target->DrawLine(D2D1::Point2F(sr.left + 4.0f, sr.top + 0.8f), D2D1::Point2F(sr.right - 4.0f, sr.top + 0.8f), br, 1.0f);
+        }
+      } else if (hovered || pressed) {
+        fillRR(sr, 4.5f, tokColor(pressed ? tok.pressOverlay : tok.hoverOverlay));
+      }
+      const D2D1_COLOR_F ink = !enabled ? tokColor(active && !dark ? tok.textSecondary : tok.textDisabled)
+        : active ? tokColor(tok.accentText)
+        : hovered ? tokColor(tok.textPrimary)
+        : tokColor(tok.textSecondary);
+      drawText(labels[i], active ? fPillActive : fPill, sr, ink);
+    }
+  };
+  const auto drawCountPill = [&](float rightX, float midY, int onCount, int total) {
+    wchar_t buf[16]{};
+    std::swprintf(buf, 16, L"%d/%d", onCount, total);
+    const D2D1_RECT_F pr = D2D1::RectF(rightX - 38.0f, midY - 8.5f, rightX, midY + 8.5f);
+    fillRR(pr, 8.5f, tokColor(tok.surfaceSunken));
+    strokeRR(D2D1::RectF(pr.left + 0.5f, pr.top + 0.5f, pr.right - 0.5f, pr.bottom - 0.5f), 8.5f, tokColor(tok.borderSubtle));
+    drawText(buf, fBadge, pr, onCount > 0 ? tokColor(tok.accent) : tokColor(tok.textMuted));
+  };
+
+  if (br) {
+    // 1. Base window surface & outer frame border
+    d2d.target->Clear(tokColor(tok.surfaceBase));
+    // Header bar
+    setBr(tokColor(tok.surfaceSunken));
+    d2d.target->FillRectangle(D2D1::RectF(0.0f, 0.0f, kDispDipW, 48.0f), br);
+    setBr(tokColor(tok.borderSubtle));
+    d2d.target->DrawLine(D2D1::Point2F(0.0f, 48.5f), D2D1::Point2F(kDispDipW, 48.5f), br, 1.0f);
+    // Accent bar + title + subtitle
+    fillRR(D2D1::RectF(16.0f, 16.0f, 19.5f, 32.0f), 1.75f, tokColor(tok.accent));
+    drawText(dispPick(v.language, L"显示与画质控制", L"Display & Quality", L"표시 및 화질 제어"),
+      fTitle, D2D1::RectF(28.0f, 10.0f, 200.0f, 38.0f), tokColor(tok.textPrimary));
+    drawText(dispPick(v.language, L"实时生效 · 自动保存", L"Live · Auto-saved", L"실시간 적용 · 자동 저장"),
+      fSub, D2D1::RectF(v.language == UiLanguage::Chinese ? 148.0f : 176.0f, 12.0f, 460.0f, 37.0f),
+      tokColor(tok.textMuted));
+    // Header status pill: hidden at rest; briefly confirms save after toggling.
+    if (v.savedFlash) {
+      const D2D1_RECT_F statusRc = D2D1::RectF(534.0f, 13.0f, 624.0f, 35.0f);
+      fillRR(statusRc, 11.0f, tokColor(tok.accent, dark ? 0.14f : 0.11f));
+      strokeRR(D2D1::RectF(statusRc.left + 0.5f, statusRc.top + 0.5f, statusRc.right - 0.5f, statusRc.bottom - 0.5f),
+        11.0f, tokColor(tok.accent, 0.42f));
+      setBr(tokColor(tok.accent));
+      d2d.target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(statusRc.left + 12.0f, 24.0f), 3.0f, 3.0f), br);
+      drawText(dispPick(v.language, L"已自动保存", L"Saved", L"저장됨"),
+        fBadge, D2D1::RectF(statusRc.left + 17.0f, statusRc.top, statusRc.right - 5.0f, statusRc.bottom),
+        tokColor(tok.accent));
+    }
+    // Header close button
+    const D2D1_RECT_F closeRc = D2D1::RectF(636.0f, 11.0f, 664.0f, 39.0f);
+    if (v.hoveredId == kDispClose || v.pressedId == kDispClose) {
+      fillRR(closeRc, 7.0f, v.pressedId == kDispClose ? tokColor(tok.danger) : tokColor(tok.hoverOverlay));
+    }
+    drawText(L"×", fClose, closeRc,
+      v.pressedId == kDispClose ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f)
+        : (v.hoveredId == kDispClose ? tokColor(tok.textPrimary) : tokColor(tok.textMuted)));
+
+    // 2. Top Quick Strip: Death Camera & Quality Preset
+    drawCard(14.0f, 60.0f, 334.0f, 124.0f);
+    drawText(dispPick(v.language, L"死亡后视角策略", L"DEATH CAMERA", L"사망 후 카메라"),
+      fEyebrow, D2D1::RectF(26.0f, 66.0f, 310.0f, 84.0f), tokColor(tok.textMuted));
+    const wchar_t* deathLabels[3] = {
+      dispPick(v.language, L"观察击杀者", L"Killer", L"처치자"),
+      dispPick(v.language, L"观察队友", L"Teammate", L"팀원"),
+      dispPick(v.language, L"停在原地", L"Stay", L"유지"),
+    };
+    drawSegmented(24.0f, 86.0f, 324.0f, 116.0f, 3,
+      std::clamp(v.deathViewMode - 1, 0, 2), kDispDeathKiller, deathLabels, true);
+
+    drawCard(346.0f, 60.0f, 666.0f, 124.0f);
+    drawText(dispPick(v.language, L"画质预设", L"QUALITY PRESET", L"화질 프리셋"),
+      fEyebrow, D2D1::RectF(358.0f, 66.0f, 650.0f, 84.0f), tokColor(tok.textMuted));
+    const wchar_t* presetLabels[3] = {
+      dispPick(v.language, L"性能优先", L"Performance", L"성능"),
+      dispPick(v.language, L"标准高画质", L"Standard", L"표준"),
+      dispPick(v.language, L"低内存", L"Low Mem", L"저메모리"),
+    };
+    const int activePreset = v.preset == QualityPreset::Standard ? 1
+      : v.preset == QualityPreset::LowMemory ? 2 : 0;
+    drawSegmented(356.0f, 86.0f, 656.0f, 116.0f, 3, activePreset, kDispPresetPerf, presetLabels, true);
+
+    // 3. Left Column: Combat & FX Overlays (8 rows)
+    drawCard(14.0f, 136.0f, 334.0f, 466.0f);
+    drawText(dispPick(v.language, L"战斗与特效叠加", L"COMBAT & FX OVERLAYS", L"전투 및 효과 오버레이"),
+      fEyebrow, D2D1::RectF(26.0f, 144.0f, 270.0f, 164.0f), tokColor(tok.textMuted));
+    const bool overlayStates[8] = {
+      v.killsOnly, v.damageNum, !v.stackDamage, v.projTrails,
+      v.bulletTrails, v.sightLines, v.explosions, v.stickyRadius
+    };
+    int overlayOn = 0;
+    for (bool b : overlayStates) if (b) ++overlayOn;
+    drawCountPill(322.0f, 154.0f, overlayOn, 8);
+    const wchar_t* overlayLabels[8] = {
+      dispPick(v.language, L"时间轴仅显示当前击杀/死亡", L"Current Player Kills/Deaths", L"현재 플레이어 킬/데스만 표시"),
+      dispPick(v.language, L"伤害数字", L"Damage Numbers", L"피해량 숫자"),
+      dispPick(v.language, L"伤害数字叠加（累加合并）", L"Accumulate Damage", L"피해량 누적 합산"),
+      dispPick(v.language, L"飞行物轨迹", L"Projectile Trails", L"투사체 궤적"),
+      dispPick(v.language, L"子弹轨迹", L"Bullet Tracers", L"탄환 궤적"),
+      dispPick(v.language, L"玩家视线方向线", L"Player Sight Lines", L"플레이어 시선 방향선"),
+      dispPick(v.language, L"爆炸小球效果（红/蓝）", L"Explosion Spheres (RED/BLU)", L"폭발 구체 효과 (RED/BLU)"),
+      dispPick(v.language, L"粘弹爆炸范围（红/蓝透明球）", L"Sticky Blast Radius", L"점착 폭탄 폭발 범위"),
+    };
+    for (int i = 0; i < 8; ++i) {
+      const int id = kDispKillsOnly + i;
+      const float y = 170.0f + static_cast<float>(i) * 36.0f;
+      const D2D1_RECT_F rowRc = D2D1::RectF(20.0f, y, 328.0f, y + 36.0f);
+      if (v.hoveredId == id || v.pressedId == id) {
+        fillRR(D2D1::RectF(rowRc.left + 2.0f, rowRc.top + 2.0f, rowRc.right - 2.0f, rowRc.bottom - 2.0f),
+          6.0f, tokColor(v.pressedId == id ? tok.pressOverlay : tok.hoverOverlay));
+      }
+      if (i < 7) {
+        setBr(tokColor(tok.borderSubtle));
+        d2d.target->DrawLine(D2D1::Point2F(28.0f, rowRc.bottom - 0.5f),
+          D2D1::Point2F(320.0f, rowRc.bottom - 0.5f), br, 1.0f);
+      }
+      const bool on = overlayStates[i];
+      drawText(overlayLabels[i], fRow, D2D1::RectF(30.0f, rowRc.top, 276.0f, rowRc.bottom),
+        on || v.hoveredId == id ? tokColor(tok.textPrimary) : tokColor(tok.textSecondary));
+      drawSwitch(318.0f, (rowRc.top + rowRc.bottom) * 0.5f, 34.0f, 18.0f, on, v.hoveredId == id);
+    }
+
+    // 4. Right Top Card: Quality & Render
+    drawCard(346.0f, 136.0f, 666.0f, 330.0f);
+    drawText(dispPick(v.language, L"画质与渲染参数", L"QUALITY & RENDER", L"화질 및 렌더링"),
+      fEyebrow, D2D1::RectF(358.0f, 144.0f, 520.0f, 164.0f), tokColor(tok.textMuted));
+    if (v.liveFrameMs > 0.01) {
+      wchar_t fpsBuf[48]{};
+      std::swprintf(fpsBuf, 48, L"%.0f FPS · %.1f ms", 1000.0 / v.liveFrameMs, v.liveFrameMs);
+      const D2D1_RECT_F fp = D2D1::RectF(556.0f, 145.5f, 654.0f, 162.5f);
+      fillRR(fp, 8.5f, tokColor(tok.surfaceSunken));
+      strokeRR(D2D1::RectF(fp.left + 0.5f, fp.top + 0.5f, fp.right - 0.5f, fp.bottom - 0.5f), 8.5f, tokColor(tok.borderSubtle));
+      drawText(fpsBuf, fBadge, fp, tokColor(tok.textSecondary));
+    } else if (v.povLodLocked) {
+      drawText(dispPick(v.language, L"POV 锁定 LOD 0", L"POV locks LOD 0", L"POV LOD 0 고정"),
+        fBadge, D2D1::RectF(550.0f, 145.0f, 654.0f, 163.0f), tokColor(tok.warning));
+    }
+
+    const wchar_t* aaLabels[4] = {dispPick(v.language, L"关", L"Off", L"끔"), L"2×", L"4×", L"8×"};
+    const wchar_t* scaleLabels[4] = {L"75%", L"90%", L"100%", L"125%"};
+    const wchar_t* anisoLabels[4] = {dispPick(v.language, L"关", L"Off", L"끔"), L"4×", L"8×", L"16×"};
+    const wchar_t* lodLabels[4] = {
+      dispPick(v.language, L"极高", L"Ultra", L"최상"),
+      dispPick(v.language, L"高", L"High", L"높음"),
+      dispPick(v.language, L"标准", L"Std", L"표준"),
+      dispPick(v.language, L"流畅", L"Low", L"낮음"),
+    };
+    const int scaleIdx = v.scalePct <= 82 ? 0 : v.scalePct <= 95 ? 1 : v.scalePct <= 112 ? 2 : 3;
+    const int anisoIdx = v.aniso >= 16 ? 3 : v.aniso >= 8 ? 2 : v.aniso >= 4 ? 1 : 0;
+    const int lodIdx = v.povLodLocked ? 0 : modelLodComboIndex(v.modelLod);
+
+    struct SegRowSpec { const wchar_t* label; int baseId; int active; const wchar_t* const* opts; bool en; };
+    const SegRowSpec segRows[4] = {
+      {dispPick(v.language, L"抗锯齿", L"MSAA", L"안티앨리어싱"), kDispAaBase, aaComboIndex(v.aa), aaLabels, true},
+      {dispPick(v.language, L"渲染缩放", L"Scale", L"렌더 스케일"), kDispScaleBase, scaleIdx, scaleLabels, true},
+      {dispPick(v.language, L"各向异性", L"Aniso", L"이방성"), kDispAnisoBase, anisoIdx, anisoLabels, true},
+      {dispPick(v.language, L"模型细节", L"Model LOD", L"모델 LOD"), kDispLodBase, lodIdx, lodLabels, !v.povLodLocked},
+    };
+    for (int r = 0; r < 4; ++r) {
+      const float y = 171.0f + static_cast<float>(r) * 30.0f;
+      drawText(segRows[r].label, fRow, D2D1::RectF(358.0f, y, 434.0f, y + 24.0f),
+        segRows[r].en ? tokColor(tok.textSecondary) : tokColor(tok.textDisabled));
+      drawSegmented(438.0f, y, 654.0f, y + 24.0f, 4, segRows[r].active,
+        segRows[r].baseId, segRows[r].opts, segRows[r].en);
+    }
+    const auto drawMiniChip = [&](int id, float l, float t, float r, float b, const wchar_t* label, bool on) {
+      const bool hov = (v.hoveredId == id);
+      fillRR(D2D1::RectF(l, t, r, b), 6.0f,
+        on ? (hov ? tokColor(tok.accent, dark ? 0.14f : 0.11f) : tokColor(tok.accent, dark ? 0.065f : 0.055f))
+           : tokColor(hov ? tok.surfaceSelected : tok.surfaceSunken));
+      strokeRR(D2D1::RectF(l + 0.5f, t + 0.5f, r - 0.5f, b - 0.5f), 6.0f,
+        on ? tokColor(tok.accent, hov ? 0.58f : (dark ? 0.34f : 0.40f))
+           : tokColor(hov ? tok.borderStrong : tok.borderSubtle), 1.0f);
+      drawText(label, fCell, D2D1::RectF(l + 9.0f, t, r - 38.0f, b),
+        on || hov ? tokColor(tok.textPrimary) : tokColor(tok.textSecondary));
+      drawSwitch(r - 7.0f, (t + b) * 0.5f, 30.0f, 16.0f, on, hov);
+    };
+    drawMiniChip(kDispVsync, 358.0f, 294.0f, 501.0f, 322.0f,
+      dispPick(v.language, L"垂直同步", L"VSync", L"수직 동기"), v.vsync);
+    drawMiniChip(kDispTrajHigh, 511.0f, 294.0f, 654.0f, 322.0f,
+      dispPick(v.language, L"高清弹道", L"Hi-Res Trails", L"고정밀 궤적"), v.trajHigh);
+
+    // 5. Right Bottom Card: Taunts & Scene (3x2 grid)
+    drawCard(346.0f, 342.0f, 666.0f, 466.0f);
+    drawText(dispPick(v.language, L"嘲讽与场景", L"TAUNTS & SCENE", L"도발 및 장면"),
+      fEyebrow, D2D1::RectF(358.0f, 349.0f, 560.0f, 368.0f), tokColor(tok.textMuted));
+    const struct CellSpec { int id; const wchar_t* label; bool on; } cells[6] = {
+      {kDispExtTaunts, dispPick(v.language, L"扩展嘲讽显示", L"Ext. Taunts", L"확장 도발"), v.extendedTaunts},
+      {kDispTauntAuto3P, dispPick(v.language, L"嘲讽切第三人称", L"Taunt 3P Cam", L"도발 3인칭"), v.tauntAuto3P},
+      {kDispCosmetics, dispPick(v.language, L"玩家饰品", L"Cosmetics", L"장식 아이템"), v.cosmetics},
+      {kDispHalloweenCosmetics, dispPick(v.language, L"万圣节饰品", L"Halloween", L"할로윈 장식"), v.halloweenCosmetics},
+      {kDispSky3d, dispPick(v.language, L"3D 天空盒", L"3D Skybox", L"3D 스카이"), v.sky3d},
+      {kDispRagdolls, dispPick(v.language, L"死亡布娃娃", L"Ragdolls", L"래그돌 물리"), v.ragdolls},
+    };
+    int sceneOn = 0;
+    for (const auto& c : cells) if (c.on) ++sceneOn;
+    drawCountPill(654.0f, 358.5f, sceneOn, 6);
+    for (int i = 0; i < 6; ++i) {
+      const int col = i % 2;
+      const int row = i / 2;
+      const float l = col == 0 ? 358.0f : 511.0f;
+      const float t = 373.0f + static_cast<float>(row) * 29.0f;
+      drawMiniChip(cells[i].id, l, t, l + 143.0f, t + 27.0f, cells[i].label, cells[i].on);
+    }
+
+    // 6. Footer Bar: Live Config Summary + Reset Defaults
+    setBr(tokColor(tok.surfaceSunken));
+    d2d.target->FillRectangle(D2D1::RectF(0.0f, 478.0f, kDispDipW, kDispDipH), br);
+    setBr(tokColor(tok.borderSubtle));
+    d2d.target->DrawLine(D2D1::Point2F(0.0f, 478.5f), D2D1::Point2F(kDispDipW, 478.5f), br, 1.0f);
+    wchar_t summary[128]{};
+    const wchar_t* aaTxt = v.aa >= 8 ? L"8× MSAA" : v.aa >= 4 ? L"4× MSAA" : v.aa >= 2 ? L"2× MSAA"
+      : dispPick(v.language, L"MSAA 关", L"MSAA Off", L"MSAA 끔");
+    const wchar_t* afTxt = v.aniso >= 16 ? L"16× AF" : v.aniso >= 8 ? L"8× AF" : v.aniso >= 4 ? L"4× AF"
+      : v.aniso >= 2 ? L"2× AF" : dispPick(v.language, L"AF 关", L"AF Off", L"AF 끔");
+    std::swprintf(summary, 128, L"%d%%  ·  %s  ·  %s  ·  LOD %d  ·  %s",
+      v.scalePct, aaTxt, afTxt, v.povLodLocked ? 0 : v.modelLod,
+      dispPick(v.language, L"ESC 或点击外部关闭", L"ESC to close", L"ESC 닫기"));
+    drawText(summary, fSub, D2D1::RectF(18.0f, 480.0f, 560.0f, 522.0f), tokColor(tok.textMuted));
+
+    const D2D1_RECT_F rstRc = D2D1::RectF(574.0f, 488.0f, 664.0f, 514.0f);
+    const bool rstHov = (v.hoveredId == kDispResetDefaults);
+    fillRR(rstRc, 6.0f, tokColor(rstHov ? tok.surfaceSelected : tok.surfaceCard));
+    strokeRR(D2D1::RectF(rstRc.left + 0.5f, rstRc.top + 0.5f, rstRc.right - 0.5f, rstRc.bottom - 0.5f),
+      6.0f, tokColor(rstHov ? tok.accent : tok.borderDefault));
+    drawText(dispPick(v.language, L"恢复默认", L"Reset Defaults", L"기본값 복원"),
+      rstHov ? fPillActive : fPill, rstRc, rstHov ? tokColor(tok.accent) : tokColor(tok.textSecondary));
+
+    // Outer hairline border
+    strokeRR(D2D1::RectF(0.5f, 0.5f, kDispDipW - 0.5f, kDispDipH - 0.5f), 10.0f, tokColor(tok.borderDefault), 1.0f);
+    br->Release();
+  }
+
+  const HRESULT hr = d2d.target->EndDraw();
+  d2d.target->SetDpi(96.0f, 96.0f);
+  for (auto* f : {fTitle, fSub, fEyebrow, fRow, fCell, fPill, fPillActive, fBadge, fClose}) {
+    if (f) f->Release();
+  }
+  return SUCCEEDED(hr);
+}
+
+bool renderDisplayPanelToDib(HDC refDc, int pxW, int pxH, UINT dpi, const DispRenderView& v,
+    HBITMAP& outBmp, void*& outBits) {
+  BITMAPINFO bi{};
+  bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  bi.bmiHeader.biWidth = pxW;
+  bi.bmiHeader.biHeight = -pxH; // top-down for Direct2D BindDC
+  bi.bmiHeader.biPlanes = 1;
+  bi.bmiHeader.biBitCount = 32;
+  bi.bmiHeader.biCompression = BI_RGB;
+  outBits = nullptr;
+  outBmp = CreateDIBSection(refDc, &bi, DIB_RGB_COLORS, &outBits, nullptr, 0);
+  if (!outBmp || !outBits) return false;
+  HDC memDc = CreateCompatibleDC(refDc);
+  HGDIOBJ oldBmp = SelectObject(memDc, outBmp);
+  const bool ok = paintDisplayPanelSurface(memDc, pxW, pxH, dpi, v);
+  SelectObject(memDc, oldBmp);
+  DeleteDC(memDc);
+  if (!ok) {
+    DeleteObject(outBmp);
+    outBmp = nullptr;
+    outBits = nullptr;
+  }
+  return ok;
+}
+
+void syncStateFromRender(DisplayPanelState& st, const RenderSettings& r, const PersistentSettings* ps) {
+  st.killsOnly = r.workspaceFollowOnlyKills;
+  st.damageNum = r.showDamageNumbers;
+  st.projTrails = r.projectileTrajectory;
+  st.bulletTrails = r.bulletTracer;
+  st.sightLines = r.playerSightLines;
+  st.explosions = r.explosionEffects;
+  st.stickyRadius = r.stickyBlastRadius;
+  st.cosmetics = r.cosmetics;
+  st.halloweenCosmetics = r.halloweenCosmetics;
+  st.sky3d = r.worldSky3d;
+  st.ragdolls = r.ragdolls;
+  st.vsync = r.vsync;
+  st.trajHigh = r.trajectoryQuality == RenderSettings::TrajectoryQuality::High;
+  st.preset = r.preset;
+  st.aa = r.antiAliasingQuality;
+  st.scalePct = static_cast<int>(r.renderScale * 100.0f + 0.5f);
+  st.aniso = r.anisotropicLevel;
+  st.modelLod = r.modelLod;
+  if (ps) {
+    st.extendedTaunts = ps->enableExtendedTaunts;
+    st.tauntAuto3P = ps->tauntAutoThirdPerson;
+  }
+}
+
+void applyDisplayAction(HWND hwnd, DisplayPanelState& st, int id) {
+  if (id == kDispClose) {
+    DestroyWindow(hwnd);
+    return;
+  }
+  if (id >= kDispDeathKiller && id <= kDispDeathStay) {
+    if (st.deathViewMode) *st.deathViewMode = id - kDispDeathKiller + 1;
+    st.savedFlash = true;
+    SetTimer(hwnd, kDispSavedTimerId, 1400u, nullptr);
+    InvalidateRect(hwnd, nullptr, FALSE);
+    return;
+  }
+  if (id == kDispStackDamage) {
+    if (st.stackDamage) *st.stackDamage = !*st.stackDamage;
+    st.savedFlash = true;
+    SetTimer(hwnd, kDispSavedTimerId, 1400u, nullptr);
+    InvalidateRect(hwnd, nullptr, FALSE);
+    return;
+  }
+  auto* context = boundSettingsPanelContext();
+  if (!st.renderer || !context || !context->persistent) return;
+  auto updated = *context->persistent;
+  auto render = st.renderer->settings();
+  const bool povLodLocked = isSettingsPanelPovLodLocked();
+
+  if (id == kDispPresetPerf || id == kDispPresetStd || id == kDispPresetLow) {
+    if (id == kDispPresetStd) {
+      render.preset = QualityPreset::Standard;
+      render.renderScale = 1.0f;
+      render.textureAtlasMax = 1024;
+      render.textureMipBias = 0;
+      render.anisotropicLevel = 8;
+      render.modelLod = 0;
+    } else if (id == kDispPresetLow) {
+      render.preset = QualityPreset::LowMemory;
+      render.renderScale = 0.75f;
+      render.textureAtlasMax = 128;
+      render.textureMipBias = 3;
+      render.anisotropicLevel = 1;
+      render.modelLod = 4;
+    } else {
+      render.preset = QualityPreset::Performance;
+      render.renderScale = 1.0f;
+      render.textureAtlasMax = 512;
+      render.textureMipBias = 2;
+      render.anisotropicLevel = 4;
+      render.modelLod = 2;
+    }
+    updated.textureMipBiasGiven = true;
+    updated.textureAtlasMaxGiven = true;
+    updated.anisotropicLevelGiven = true;
+    updated.modelLodGiven = true;
+  } else if (id >= kDispAaBase && id < kDispAaBase + 4) {
+    static constexpr int kAaVals[4] = {0, 2, 4, 8};
+    render.antiAliasingQuality = kAaVals[id - kDispAaBase];
+    updated.antiAliasingQualityGiven = true;
+  } else if (id >= kDispScaleBase && id < kDispScaleBase + 4) {
+    static constexpr float kScaleVals[4] = {0.75f, 0.90f, 1.0f, 1.25f};
+    render.renderScale = kScaleVals[id - kDispScaleBase];
+  } else if (id >= kDispAnisoBase && id < kDispAnisoBase + 4) {
+    static constexpr int kAnisoVals[4] = {1, 4, 8, 16};
+    render.anisotropicLevel = kAnisoVals[id - kDispAnisoBase];
+    updated.anisotropicLevelGiven = true;
+  } else if (id >= kDispLodBase && id < kDispLodBase + 4) {
+    if (povLodLocked) return;
+    static constexpr int kLodVals[4] = {0, 1, 2, 4};
+    render.modelLod = kLodVals[id - kDispLodBase];
+    updated.modelLodGiven = true;
+  } else if (id == kDispKillsOnly) {
+    render.workspaceFollowOnlyKills = !render.workspaceFollowOnlyKills;
+  } else if (id == kDispDamageNum) {
+    render.showDamageNumbers = !render.showDamageNumbers;
+  } else if (id == kDispProjTrails) {
+    render.projectileTrajectory = !render.projectileTrajectory;
+  } else if (id == kDispBulletTrails) {
+    const bool next = !render.bulletTracer;
+    render.bulletTracer = next;
+    updated.features.bulletTracer = next;
+    updated.bulletTracerGiven = true;
+    if (context->bindings.bulletTracer) *context->bindings.bulletTracer = next;
+  } else if (id == kDispSightLines) {
+    render.playerSightLines = !render.playerSightLines;
+    updated.playerSightLinesGiven = true;
+  } else if (id == kDispExplosions) {
+    render.explosionEffects = !render.explosionEffects;
+    updated.explosionEffectsGiven = true;
+  } else if (id == kDispStickyRadius) {
+    render.stickyBlastRadius = !render.stickyBlastRadius;
+    updated.stickyBlastRadiusGiven = true;
+  } else if (id == kDispVsync) {
+    render.vsync = !render.vsync;
+  } else if (id == kDispTrajHigh) {
+    render.trajectoryQuality = (render.trajectoryQuality == RenderSettings::TrajectoryQuality::High)
+      ? RenderSettings::TrajectoryQuality::Low : RenderSettings::TrajectoryQuality::High;
+  } else if (id == kDispExtTaunts) {
+    const bool next = !updated.enableExtendedTaunts;
+    updated.enableExtendedTaunts = next;
+    updated.enableExtendedTauntsGiven = true;
+    if (context->bindings.enableExtendedTaunts) *context->bindings.enableExtendedTaunts = next;
+  } else if (id == kDispTauntAuto3P) {
+    const bool next = !updated.tauntAutoThirdPerson;
+    updated.tauntAutoThirdPerson = next;
+    updated.tauntAutoThirdPersonGiven = true;
+    if (context->bindings.tauntAutoThirdPerson) *context->bindings.tauntAutoThirdPerson = next;
+  } else if (id == kDispCosmetics) {
+    const bool next = !render.cosmetics;
+    render.cosmetics = next;
+    updated.features.cosmetics = next;
+    updated.cosmeticsGiven = true;
+    if (context->bindings.cosmetics) *context->bindings.cosmetics = next;
+    if (context->bindings.onCosmeticsChanged) context->bindings.onCosmeticsChanged(next);
+  } else if (id == kDispHalloweenCosmetics) {
+    const bool next = !render.halloweenCosmetics;
+    render.halloweenCosmetics = next;
+    updated.features.halloweenCosmetics = next;
+    updated.halloweenCosmeticsGiven = true;
+    if (context->bindings.halloweenCosmetics) *context->bindings.halloweenCosmetics = next;
+  } else if (id == kDispSky3d) {
+    render.worldSky3d = !render.worldSky3d;
+    updated.worldSky3dGiven = true;
+  } else if (id == kDispRagdolls) {
+    render.ragdolls = !render.ragdolls;
+    updated.ragdollsGiven = true;
+  } else if (id == kDispResetDefaults) {
+    if (st.deathViewMode) *st.deathViewMode = 1;
+    if (st.stackDamage) *st.stackDamage = true;
+    render.preset = QualityPreset::Performance;
+    render.renderScale = 1.0f;
+    render.textureAtlasMax = 512;
+    render.textureMipBias = 2;
+    render.anisotropicLevel = 4;
+    render.modelLod = povLodLocked ? 0 : 2;
+    render.antiAliasingQuality = 0;
+    render.vsync = false;
+    render.trajectoryQuality = RenderSettings::TrajectoryQuality::High;
+    render.workspaceFollowOnlyKills = true;
+    render.showDamageNumbers = true;
+    render.projectileTrajectory = true;
+    render.bulletTracer = true;
+    render.playerSightLines = true;
+    render.explosionEffects = true;
+    render.stickyBlastRadius = false;
+    render.cosmetics = true;
+    render.halloweenCosmetics = true;
+    render.worldSky3d = true;
+    render.ragdolls = true;
+    updated.features.bulletTracer = true;
+    updated.features.cosmetics = true;
+    updated.features.halloweenCosmetics = true;
+    updated.enableExtendedTaunts = true;
+    updated.tauntAutoThirdPerson = false;
+    updated.bulletTracerGiven = true;
+    updated.playerSightLinesGiven = true;
+    updated.explosionEffectsGiven = true;
+    updated.stickyBlastRadiusGiven = true;
+    updated.cosmeticsGiven = true;
+    updated.halloweenCosmeticsGiven = true;
+    updated.worldSky3dGiven = true;
+    updated.ragdollsGiven = true;
+    updated.antiAliasingQualityGiven = true;
+    updated.anisotropicLevelGiven = true;
+    updated.modelLodGiven = true;
+    updated.textureAtlasMaxGiven = true;
+    updated.textureMipBiasGiven = true;
+    updated.enableExtendedTauntsGiven = true;
+    updated.tauntAutoThirdPersonGiven = true;
+    if (context->bindings.bulletTracer) *context->bindings.bulletTracer = true;
+    if (context->bindings.cosmetics) *context->bindings.cosmetics = true;
+    if (context->bindings.onCosmeticsChanged) context->bindings.onCosmeticsChanged(true);
+    if (context->bindings.halloweenCosmetics) *context->bindings.halloweenCosmetics = true;
+    if (context->bindings.enableExtendedTaunts) *context->bindings.enableExtendedTaunts = true;
+    if (context->bindings.tauntAutoThirdPerson) *context->bindings.tauntAutoThirdPerson = false;
+  } else {
+    return;
+  }
+
+  updated.render = render;
+  const bool saved = saveSettings(updated);
+  if (saved) *context->persistent = std::move(updated);
+  st.renderer->setSettings(render);
+  syncStateFromRender(st, render, context->persistent);
+  if (saved) {
+    st.savedFlash = true;
+    SetTimer(hwnd, kDispSavedTimerId, 1400u, nullptr);
+  }
+  InvalidateRect(hwnd, nullptr, FALSE);
+}
 
 LRESULT CALLBACK displayPanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   if (msg == WM_NCCREATE) {
@@ -1860,40 +2650,10 @@ LRESULT CALLBACK displayPanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   }
   auto* st = reinterpret_cast<DisplayPanelState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
   if (!st) return DefWindowProcW(hwnd, msg, wp, lp);
-  const auto px = [dpi = GetDpiForWindow(hwnd)](int dip) { return MulDiv(dip, dpi, 96); };
+  const UINT dpi = GetDpiForWindow(hwnd);
+  const float scale = static_cast<float>(dpi) / 96.0f;
 
   switch (msg) {
-  case WM_CREATE: {
-    st->font = CreateFontW(-px(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-      DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    st->titleFont = CreateFontW(-px(14), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-      DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    const auto btn = [&](int id, const wchar_t* label, int x, int y, int w, int h) {
-      HWND c = CreateWindowExW(0, L"BUTTON", label, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
-        px(x), px(y), px(w), px(h), hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
-        GetModuleHandleW(nullptr), nullptr);
-      SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
-    };
-    btn(kDispClose, L"×", 380, 8, 28, 26);
-    btn(kDispDeathKiller, uiPick(L"观察击杀者", L"Killer", L"처치자 관전"), 18, 78, 122, 30);
-    btn(kDispDeathTeammate, uiPick(L"观察队友", L"Teammate", L"팀원 관전"), 149, 78, 122, 30);
-    btn(kDispDeathStay, uiPick(L"停在原地", L"Stay", L"제자리 유지"), 280, 78, 122, 30);
-
-    btn(kDispKillsOnly, uiText(UiTextId::TimelineKillsDeaths), 18, 154, 384, 34);
-    btn(kDispDamageNum, uiText(UiTextId::DamageNumbers), 18, 190, 384, 34);
-    btn(kDispStackDamage, uiPick(L"伤害数字叠加（累加合并）", L"Accumulate Damage Numbers", L"피해량 숫자 누적 합산"), 18, 226, 384, 34);
-    btn(kDispProjTrails, uiText(UiTextId::ProjectileTrails), 18, 262, 384, 34);
-    btn(kDispBulletTrails, uiText(UiTextId::BulletTrails), 18, 298, 384, 34);
-    btn(kDispSightLines, uiPick(L"玩家视线方向线", L"Player Sight Lines", L"플레이어 시선 방향선"), 18, 334, 384, 34);
-
-    btn(kDispCosmetics, uiPick(L"玩家饰品模型", L"Player Cosmetics", L"플레이어 장식 모델"), 18, 410, 384, 34);
-    btn(kDispHalloweenCosmetics, uiText(UiTextId::HalloweenCosmetics), 18, 446, 384, 34);
-    btn(kDispSky3d, uiPick(L"3D 天空盒", L"3D Skybox", L"3D 스카이박스"), 18, 482, 384, 34);
-    btn(kDispRagdolls, uiPick(L"死亡布娃娃物理", L"Death Ragdolls", L"사망 래그돌 물리"), 18, 518, 384, 34);
-    return 0;
-  }
   case WM_ACTIVATE:
     if (LOWORD(wp) == WA_INACTIVE) {
       DestroyWindow(hwnd);
@@ -1906,152 +2666,121 @@ LRESULT CALLBACK displayPanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     }
     break;
+  case WM_TIMER:
+    if (wp == kDispSavedTimerId) {
+      KillTimer(hwnd, kDispSavedTimerId);
+      st->savedFlash = false;
+      InvalidateRect(hwnd, nullptr, FALSE);
+      return 0;
+    }
+    break;
+  case WM_SETCURSOR:
+    if (LOWORD(lp) == HTCLIENT) {
+      SetCursor(LoadCursorW(nullptr, st->hoveredId >= 0 ? IDC_HAND : IDC_ARROW));
+      return TRUE;
+    }
+    break;
+  case WM_MOUSEMOVE: {
+    if (!st->trackingMouse) {
+      TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
+      TrackMouseEvent(&tme);
+      st->trackingMouse = true;
+    }
+    const float dx = static_cast<float>(static_cast<short>(LOWORD(lp))) / scale;
+    const float dy = static_cast<float>(static_cast<short>(HIWORD(lp))) / scale;
+    const int hit = hitTestDisplayPanel(dx, dy, isSettingsPanelPovLodLocked());
+    if (hit != st->hoveredId) {
+      st->hoveredId = hit;
+      InvalidateRect(hwnd, nullptr, FALSE);
+    }
+    return 0;
+  }
+  case WM_MOUSELEAVE:
+    st->trackingMouse = false;
+    if (st->hoveredId != -1) {
+      st->hoveredId = -1;
+      InvalidateRect(hwnd, nullptr, FALSE);
+    }
+    return 0;
+  case WM_LBUTTONDOWN: {
+    const float dx = static_cast<float>(static_cast<short>(LOWORD(lp))) / scale;
+    const float dy = static_cast<float>(static_cast<short>(HIWORD(lp))) / scale;
+    const int hit = hitTestDisplayPanel(dx, dy, isSettingsPanelPovLodLocked());
+    st->pressedId = hit;
+    SetCapture(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+    return 0;
+  }
+  case WM_LBUTTONUP: {
+    const int downId = st->pressedId;
+    st->pressedId = -1;
+    if (GetCapture() == hwnd) ReleaseCapture();
+    const float dx = static_cast<float>(static_cast<short>(LOWORD(lp))) / scale;
+    const float dy = static_cast<float>(static_cast<short>(HIWORD(lp))) / scale;
+    const int upId = hitTestDisplayPanel(dx, dy, isSettingsPanelPovLodLocked());
+    if (downId >= 0 && downId == upId) {
+      applyDisplayAction(hwnd, *st, upId);
+      return 0;
+    }
+    InvalidateRect(hwnd, nullptr, FALSE);
+    return 0;
+  }
+  case WM_ERASEBKGND:
+    return 1;
   case WM_PAINT: {
     PAINTSTRUCT ps{};
     HDC dc = BeginPaint(hwnd, &ps);
     RECT rc{};
     GetClientRect(hwnd, &rc);
-    paintSettingsRect(dc, rc, settingsBackground());
-    paintRoundedRect(dc, rc, px(14), settingsBackground(), settingsLine());
-    // Header bar
-    paintSettingsRect(dc, RECT{px(1), px(1), rc.right - px(1), px(42)}, settingsSidebar());
-    paintSettingsRect(dc, RECT{px(1), px(42), rc.right - px(1), px(43)}, settingsLine());
-    SetBkMode(dc, TRANSPARENT);
-    HGDIOBJ oldFont = SelectObject(dc, st->titleFont);
-    SetTextColor(dc, settingsText());
-    RECT titleRc{px(16), px(10), px(366), px(34)};
-    DrawTextW(dc, uiPick(L"显示与叠加控制", L"Display & Overlays", L"표시 및 오버레이 제어"), -1, &titleRc, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
-
-    // 3 grouped cards
-    paintRoundedRect(dc, RECT{px(10), px(50), rc.right - px(10), px(118)}, px(14), settingsPanel(), settingsLine());
-    paintRoundedRect(dc, RECT{px(10), px(126), rc.right - px(10), px(376)}, px(14), settingsPanel(), settingsLine());
-    paintRoundedRect(dc, RECT{px(10), px(384), rc.right - px(10), px(560)}, px(14), settingsPanel(), settingsLine());
-
-    SelectObject(dc, st->font);
-    SetTextColor(dc, settingsAccent());
-    RECT s1{px(18), px(54), px(396), px(74)};
-    RECT s2{px(18), px(130), px(396), px(150)};
-    RECT s3{px(18), px(388), px(396), px(408)};
-    DrawTextW(dc, uiPick(L"死亡后视角策略", L"DEATH CAMERA", L"사망 후 카메라 설정"), -1, &s1, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
-    DrawTextW(dc, uiPick(L"战斗与特效叠加", L"COMBAT & FX OVERLAYS", L"전투 및 효과 오버레이"), -1, &s2, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
-    DrawTextW(dc, uiPick(L"模型与场景快捷开关", L"MODELS & SCENE", L"모델 및 장면 빠른 설정"), -1, &s3, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
-    SelectObject(dc, oldFont);
+    const int w = rc.right - rc.left;
+    const int h = rc.bottom - rc.top;
+    if (w > 0 && h > 0) {
+      DispRenderView v{};
+      v.theme = uiTheme();
+      v.language = uiLanguage();
+      v.deathViewMode = st->deathViewMode ? *st->deathViewMode : 1;
+      v.stackDamage = st->stackDamage ? *st->stackDamage : true;
+      v.killsOnly = st->killsOnly;
+      v.damageNum = st->damageNum;
+      v.projTrails = st->projTrails;
+      v.bulletTrails = st->bulletTrails;
+      v.sightLines = st->sightLines;
+      v.explosions = st->explosions;
+      v.stickyRadius = st->stickyRadius;
+      v.cosmetics = st->cosmetics;
+      v.halloweenCosmetics = st->halloweenCosmetics;
+      v.sky3d = st->sky3d;
+      v.ragdolls = st->ragdolls;
+      v.extendedTaunts = st->extendedTaunts;
+      v.tauntAuto3P = st->tauntAuto3P;
+      v.vsync = st->vsync;
+      v.trajHigh = st->trajHigh;
+      v.preset = st->preset;
+      v.aa = st->aa;
+      v.scalePct = st->scalePct;
+      v.aniso = st->aniso;
+      v.modelLod = st->modelLod;
+      v.povLodLocked = isSettingsPanelPovLodLocked();
+      v.liveFrameMs = g_settingsLiveFrameMs.load(std::memory_order_relaxed);
+      v.hoveredId = st->hoveredId;
+      v.pressedId = st->pressedId;
+      v.savedFlash = st->savedFlash;
+      HBITMAP dib = nullptr;
+      void* bits = nullptr;
+      if (renderDisplayPanelToDib(dc, w, h, dpi, v, dib, bits)) {
+        HDC memDc = CreateCompatibleDC(dc);
+        HGDIOBJ oldBmp = SelectObject(memDc, dib);
+        BitBlt(dc, 0, 0, w, h, memDc, 0, 0, SRCCOPY);
+        SelectObject(memDc, oldBmp);
+        DeleteDC(memDc);
+        DeleteObject(dib);
+      }
+    }
     EndPaint(hwnd, &ps);
     return 0;
   }
-  case WM_DRAWITEM: {
-    const auto& it = *reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
-    const int id = static_cast<int>(it.CtlID);
-    const RECT r = it.rcItem;
-    wchar_t cap[96]{};
-    GetWindowTextW(it.hwndItem, cap, static_cast<int>(std::size(cap)));
-    SetBkMode(it.hDC, TRANSPARENT);
-    if (id == kDispClose) {
-      paintSettingsRect(it.hDC, r, settingsSidebar());
-      const bool sel = (it.itemState & ODS_SELECTED) != 0;
-      paintRoundedRect(it.hDC, r, px(10), sel ? settingsAccent() : settingsHighlight(), settingsLine());
-      SetTextColor(it.hDC, sel ? settingsAccentText() : settingsText());
-      DrawTextW(it.hDC, cap, -1, const_cast<RECT*>(&r), DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
-      return TRUE;
-    }
-    if (id >= kDispDeathKiller && id <= kDispDeathStay) {
-      paintSettingsRect(it.hDC, r, settingsPanel());
-      const int mode = id - kDispDeathKiller + 1;
-      const bool active = st->deathViewMode && *st->deathViewMode == mode;
-      paintRoundedRect(it.hDC, r, px(10), active ? settingsAccent() : ((it.itemState & ODS_SELECTED) ? settingsHighlight() : settingsBackground()),
-        active ? settingsAccent() : settingsLine());
-      SetTextColor(it.hDC, active ? settingsAccentText() : settingsMuted());
-      DrawTextW(it.hDC, cap, -1, const_cast<RECT*>(&r), DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
-      return TRUE;
-    }
-    bool checked = false;
-    if (id == kDispKillsOnly) checked = st->killsOnly;
-    else if (id == kDispDamageNum) checked = st->damageNum;
-    else if (id == kDispStackDamage) checked = !(st->stackDamage && *st->stackDamage);
-    else if (id == kDispProjTrails) checked = st->projTrails;
-    else if (id == kDispBulletTrails) checked = st->bulletTrails;
-    else if (id == kDispSightLines) checked = st->sightLines;
-    else if (id == kDispCosmetics) checked = st->cosmetics;
-    else if (id == kDispHalloweenCosmetics) checked = st->halloweenCosmetics;
-    else if (id == kDispSky3d) checked = st->sky3d;
-    else if (id == kDispRagdolls) checked = st->ragdolls;
-
-    paintSettingsRect(it.hDC, r, (it.itemState & ODS_SELECTED) ? settingsHighlight() : settingsPanel());
-    if (id != kDispSightLines && id != kDispRagdolls) {
-      paintSettingsRect(it.hDC, RECT{r.left + px(2), r.bottom - px(1), r.right - px(2), r.bottom}, settingsLine());
-    }
-    const LONG midY = (r.top + r.bottom) / 2;
-    RECT track{r.right - px(44), midY - px(11), r.right - px(2), midY + px(11)};
-    paintToggleSwitch(it.hDC, track, checked);
-    RECT tr = r;
-    tr.left += px(4);
-    tr.right = track.left - px(8);
-    SetTextColor(it.hDC, settingsText());
-    DrawTextW(it.hDC, cap, -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
-    return TRUE;
-  }
-  case WM_COMMAND: {
-    const int id = LOWORD(wp);
-    if (HIWORD(wp) != BN_CLICKED) break;
-    if (id == kDispClose) { DestroyWindow(hwnd); return 0; }
-    if (id >= kDispDeathKiller && id <= kDispDeathStay) {
-      if (st->deathViewMode) *st->deathViewMode = id - kDispDeathKiller + 1;
-      for (int bid = kDispDeathKiller; bid <= kDispDeathStay; ++bid) {
-        InvalidateRect(GetDlgItem(hwnd, bid), nullptr, FALSE);
-      }
-      return 0;
-    }
-    if (id == kDispStackDamage) {
-      if (st->stackDamage) *st->stackDamage = !*st->stackDamage;
-      InvalidateRect(GetDlgItem(hwnd, id), nullptr, FALSE);
-      return 0;
-    }
-    auto* context = boundSettingsPanelContext();
-    if (!st->renderer || !context || !context->persistent) return 0;
-    auto updated = *context->persistent;
-    auto render = st->renderer->settings();
-    if (id == kDispKillsOnly) { st->killsOnly = !st->killsOnly; render.workspaceFollowOnlyKills = st->killsOnly; }
-    else if (id == kDispDamageNum) { st->damageNum = !st->damageNum; render.showDamageNumbers = st->damageNum; }
-    else if (id == kDispProjTrails) { st->projTrails = !st->projTrails; render.projectileTrajectory = st->projTrails; }
-    else if (id == kDispBulletTrails) {
-      st->bulletTrails = !st->bulletTrails;
-      render.bulletTracer = st->bulletTrails;
-      updated.features.bulletTracer = st->bulletTrails;
-      updated.bulletTracerGiven = true;
-      if (context->bindings.bulletTracer) *context->bindings.bulletTracer = st->bulletTrails;
-    } else if (id == kDispCosmetics) {
-      st->cosmetics = !st->cosmetics;
-      render.cosmetics = st->cosmetics;
-      updated.features.cosmetics = st->cosmetics;
-      updated.cosmeticsGiven = true;
-      if (context->bindings.cosmetics) *context->bindings.cosmetics = st->cosmetics;
-      if (context->bindings.onCosmeticsChanged) context->bindings.onCosmeticsChanged(st->cosmetics);
-    } else if (id == kDispHalloweenCosmetics) {
-      st->halloweenCosmetics = !st->halloweenCosmetics;
-      render.halloweenCosmetics = st->halloweenCosmetics;
-      updated.features.halloweenCosmetics = st->halloweenCosmetics;
-      updated.halloweenCosmeticsGiven = true;
-      if (context->bindings.halloweenCosmetics) *context->bindings.halloweenCosmetics = st->halloweenCosmetics;
-    } else if (id == kDispSightLines) {
-      st->sightLines = !st->sightLines;
-      render.playerSightLines = st->sightLines;
-    } else if (id == kDispSky3d) {
-      st->sky3d = !st->sky3d;
-      render.worldSky3d = st->sky3d;
-      updated.worldSky3dGiven = true;
-    } else if (id == kDispRagdolls) {
-      st->ragdolls = !st->ragdolls;
-      render.ragdolls = st->ragdolls;
-    }
-    updated.render = render;
-    if (saveSettings(updated)) *context->persistent = std::move(updated);
-    st->renderer->setSettings(render);
-    InvalidateRect(GetDlgItem(hwnd, id), nullptr, FALSE);
-    return 0;
-  }
-  case WM_NCDESTROY:
-    if (st->font) DeleteObject(st->font);
-    if (st->titleFont) DeleteObject(st->titleFont);
+  case WM_DESTROY:
+    KillTimer(hwnd, kDispSavedTimerId);
     break;
   }
   return DefWindowProcW(hwnd, msg, wp, lp);
@@ -2059,21 +2788,88 @@ LRESULT CALLBACK displayPanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 }  // namespace
 
+bool renderWorkspaceDisplayPanelPreviewBmp(const std::wstring& outputPath,
+    const RenderSettings& render, int deathViewMode, bool stackDamageNumbers,
+    bool extendedTaunts, bool tauntAutoThirdPerson,
+    UiTheme theme, UiLanguage language, UINT dpi,
+    bool povLodLocked, double liveFrameMs,
+    int hoveredControlId, bool showSavedFlash) {
+  const int pxW = MulDiv(static_cast<int>(kDispDipW), static_cast<int>(dpi), 96);
+  const int pxH = MulDiv(static_cast<int>(kDispDipH), static_cast<int>(dpi), 96);
+  DispRenderView v{};
+  v.theme = theme;
+  v.language = language;
+  v.deathViewMode = deathViewMode;
+  v.stackDamage = stackDamageNumbers;
+  v.killsOnly = render.workspaceFollowOnlyKills;
+  v.damageNum = render.showDamageNumbers;
+  v.projTrails = render.projectileTrajectory;
+  v.bulletTrails = render.bulletTracer;
+  v.sightLines = render.playerSightLines;
+  v.explosions = render.explosionEffects;
+  v.stickyRadius = render.stickyBlastRadius;
+  v.cosmetics = render.cosmetics;
+  v.halloweenCosmetics = render.halloweenCosmetics;
+  v.sky3d = render.worldSky3d;
+  v.ragdolls = render.ragdolls;
+  v.extendedTaunts = extendedTaunts;
+  v.tauntAuto3P = tauntAutoThirdPerson;
+  v.vsync = render.vsync;
+  v.trajHigh = render.trajectoryQuality == RenderSettings::TrajectoryQuality::High;
+  v.preset = render.preset;
+  v.aa = render.antiAliasingQuality;
+  v.scalePct = static_cast<int>(render.renderScale * 100.0f + 0.5f);
+  v.aniso = render.anisotropicLevel;
+  v.modelLod = render.modelLod;
+  v.povLodLocked = povLodLocked;
+  v.liveFrameMs = liveFrameMs;
+  v.hoveredId = hoveredControlId;
+  v.savedFlash = showSavedFlash;
+
+  HDC screenDc = GetDC(nullptr);
+  HBITMAP dib = nullptr;
+  void* bits = nullptr;
+  const bool rendered = screenDc && renderDisplayPanelToDib(screenDc, pxW, pxH, dpi, v, dib, bits);
+  if (screenDc) ReleaseDC(nullptr, screenDc);
+  if (!rendered) return false;
+
+  std::ofstream out(outputPath, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    DeleteObject(dib);
+    return false;
+  }
+  const std::uint32_t rowBytes = static_cast<std::uint32_t>(pxW) * 4u;
+  const std::uint32_t pixelBytes = rowBytes * static_cast<std::uint32_t>(pxH);
+  BITMAPFILEHEADER bfh{};
+  bfh.bfType = 0x4D42u;
+  bfh.bfOffBits = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
+  bfh.bfSize = bfh.bfOffBits + pixelBytes;
+  BITMAPINFOHEADER bih{};
+  bih.biSize = sizeof(BITMAPINFOHEADER);
+  bih.biWidth = pxW;
+  bih.biHeight = pxH; // positive = bottom-up for universal BMP compatibility
+  bih.biPlanes = 1;
+  bih.biBitCount = 32;
+  bih.biCompression = BI_RGB;
+  bih.biSizeImage = pixelBytes;
+  out.write(reinterpret_cast<const char*>(&bfh), sizeof(bfh));
+  out.write(reinterpret_cast<const char*>(&bih), sizeof(bih));
+  const auto* src = static_cast<const unsigned char*>(bits);
+  for (int y = pxH - 1; y >= 0; --y) {
+    out.write(reinterpret_cast<const char*>(src + static_cast<std::size_t>(y) * rowBytes), rowBytes);
+  }
+  DeleteObject(dib);
+  return out.good();
+}
+
 bool openWorkspaceDisplayPanel(HWND owner, Renderer* renderer, int& deathViewMode, bool& stackDamageNumbers) {
   DisplayPanelState state{};
   state.renderer = renderer;
   state.deathViewMode = &deathViewMode;
   state.stackDamage = &stackDamageNumbers;
   const auto render = renderer ? renderer->settings() : RenderSettings{};
-  state.killsOnly = render.workspaceFollowOnlyKills;
-  state.damageNum = render.showDamageNumbers;
-  state.projTrails = render.projectileTrajectory;
-  state.bulletTrails = render.bulletTracer;
-  state.sightLines = render.playerSightLines;
-  state.cosmetics = render.cosmetics;
-  state.halloweenCosmetics = render.halloweenCosmetics;
-  state.sky3d = render.worldSky3d;
-  state.ragdolls = render.ragdolls;
+  const auto* context = boundSettingsPanelContext();
+  syncStateFromRender(state, render, context ? context->persistent : nullptr);
 
   const HINSTANCE inst = GetModuleHandleW(nullptr);
   constexpr wchar_t cls[] = L"TF2DemoDisplayFloatingPanel";
@@ -2085,8 +2881,8 @@ bool openWorkspaceDisplayPanel(HWND owner, Renderer* renderer, int& deathViewMod
   if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
 
   const UINT dpi = owner ? GetDpiForWindow(owner) : 96u;
-  const int w = MulDiv(420, dpi, 96);
-  const int h = MulDiv(572, dpi, 96);
+  const int w = MulDiv(static_cast<int>(kDispDipW), static_cast<int>(dpi), 96);
+  const int h = MulDiv(static_cast<int>(kDispDipH), static_cast<int>(dpi), 96);
   POINT pt{};
   GetCursorPos(&pt);
   HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);

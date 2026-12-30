@@ -24,7 +24,7 @@ struct ItemSchemaEntry {
   int skinBlu = -1;
   bool isAustralium = false;
   std::unordered_map<std::string, std::string> modelPlayerPerClass;
-  std::unordered_map<std::string, std::string> visuals;
+  std::vector<std::pair<std::string, std::string>> visuals;
   bool hasExplicitModel = false;
   std::string prefab;
   std::string holidayRestriction;
@@ -48,7 +48,7 @@ struct PaintKitEntry {
   int id = -1;
   std::string name;
   std::string description;
-  std::unordered_map<std::string, std::string> fields;
+  std::vector<std::pair<std::string, std::string>> fields;
 };
 
 enum class AppearanceDataStatus { Unknown, Declared, Missing, Unavailable };

@@ -392,6 +392,11 @@ bool readUpdateStringTable(MessageBits& bits, DemoNetworkSummary& summary,
     const auto maxIt = summary.stringTableMaxEntries.find(tableId);
     updatePrecache(maxIt == summary.stringTableMaxEntries.end() ? summary.modelPrecacheMaxEntries : maxIt->second,
                    summary.modelPrecacheFixedBits, summary.modelPrecache, summary.modelPrecacheDecodeFailures);
+  } else if (tableId < 32u && tableId == summary.scenePrecacheTableId) {
+    ++summary.scenePrecacheUpdateCount;
+    const auto maxIt = summary.stringTableMaxEntries.find(tableId);
+    updatePrecache(maxIt == summary.stringTableMaxEntries.end() ? summary.scenePrecacheMaxEntries : maxIt->second,
+                   summary.scenePrecacheFixedBits, summary.scenePrecache, summary.scenePrecacheDecodeFailures);
   } else if (tableId < 32u && tableId == summary.userInfoTableId) {
     ++summary.userInfoUpdateCount;
     // Create declared the capacity; the update packet need not repeat it, so fall
@@ -662,12 +667,13 @@ bool readCreateStringTable(MessageBits& bits, DemoNetworkSummary& summary,
   // Only the table id and the destination differ. modelprecache used to have no
   // arm here at all, which is why every entity carried an m_nModelIndex and no
   // model path.
-  if (name == "soundprecache" || name == "modelprecache") {
+  if (name == "soundprecache" || name == "modelprecache" || name == "Scenes" || name == "scenes") {
     const bool isModelPrecache = name == "modelprecache";
+    const bool isScenePrecache = (name == "Scenes" || name == "scenes");
     std::unordered_map<std::uint16_t, std::string>& destination =
-      isModelPrecache ? summary.modelPrecache : summary.soundPrecache;
+      isModelPrecache ? summary.modelPrecache : (isScenePrecache ? summary.scenePrecache : summary.soundPrecache);
     std::size_t& failures = isModelPrecache
-      ? summary.modelPrecacheDecodeFailures : summary.soundPrecacheDecodeFailures;
+      ? summary.modelPrecacheDecodeFailures : (isScenePrecache ? summary.scenePrecacheDecodeFailures : summary.soundPrecacheDecodeFailures);
     std::vector<std::uint8_t> decodedPayload;
     const auto info = decodeStringTablePayload(payload, compressed != 0, decodedPayload);
     const std::vector<std::uint8_t>& tablePayload = info.usedDecompressed ? decodedPayload : payload;
@@ -726,6 +732,11 @@ bool readCreateStringTable(MessageBits& bits, DemoNetworkSummary& summary,
     summary.modelPrecacheMaxEntries = maxEntries;
     summary.modelPrecacheFixedBits = fixedUserData ? fixedUserDataBits : 0u;
     summary.modelPrecacheCompressed = compressed != 0;
+  } else if (name == "Scenes" || name == "scenes") {
+    summary.scenePrecacheTableId = static_cast<std::uint32_t>(summary.stringTableCount);
+    summary.scenePrecacheMaxEntries = maxEntries;
+    summary.scenePrecacheFixedBits = fixedUserData ? fixedUserDataBits : 0u;
+    summary.scenePrecacheCompressed = compressed != 0;
   } else if (name == "userinfo") {
     summary.userInfoTableId = static_cast<std::uint32_t>(summary.stringTableCount);
     summary.userInfoMaxEntries = maxEntries;

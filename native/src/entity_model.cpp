@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string_view>
 #include <unordered_set>
 
 namespace tf2::native {
@@ -105,6 +106,20 @@ struct PropLookupCacheEntry {
   std::size_t propCount = 0;
   std::vector<EntityPropKey> candidateKeys;
 };
+struct PropL1Slot {
+  std::int32_t classId = -1;
+  std::string suffix;
+  std::size_t propCount = 0;
+  const PropLookupCacheEntry* entry = nullptr;
+};
+constexpr std::size_t kPropL1Size = 512u;
+inline std::size_t propL1Hash(std::int32_t classId, std::string_view suffix) {
+  std::size_t h = static_cast<std::size_t>(classId) * 2654435761u;
+  for (const char ch : suffix) {
+    h ^= static_cast<unsigned char>(ch) + 0x9e3779b9u + (h << 6) + (h >> 2);
+  }
+  return h & (kPropL1Size - 1u);
+}
 }  // namespace
 
 const EntityPropertyValue* findProperty(const EntityState& state, const char* suffix,
@@ -114,13 +129,30 @@ const EntityPropertyValue* findProperty(const EntityState& state, const char* su
   // lookups do O(1) map probes instead of scanning all entity properties every call.
   // Any propCount change or missing positive key falls back to a full scan and refreshes.
   static thread_local std::unordered_map<PropLookupCacheKey, PropLookupCacheEntry, PropLookupCacheKeyHash> s_propKeyCache;
+  static thread_local std::array<PropL1Slot, kPropL1Size> s_propL1{};
   if (state.classId >= 0 && !state.properties.empty()) {
-    PropLookupCacheKey probe;
-    probe.classId = state.classId;
-    probe.suffix = suffix;
-    if (auto cit = s_propKeyCache.find(probe);
-        cit != s_propKeyCache.end() && cit->second.propCount == state.properties.size()) {
-      const auto& keys = cit->second.candidateKeys;
+    const std::string_view suffixView(suffix);
+    const std::size_t l1Idx = propL1Hash(state.classId, suffixView);
+    auto& l1 = s_propL1[l1Idx];
+    const PropLookupCacheEntry* cachedEntry = nullptr;
+    if (l1.entry != nullptr && l1.classId == state.classId
+        && l1.propCount == state.properties.size() && l1.suffix == suffixView) {
+      cachedEntry = l1.entry;
+    } else {
+      PropLookupCacheKey probe;
+      probe.classId = state.classId;
+      probe.suffix = suffix;
+      if (auto cit = s_propKeyCache.find(probe);
+          cit != s_propKeyCache.end() && cit->second.propCount == state.properties.size()) {
+        cachedEntry = &cit->second;
+        l1.classId = state.classId;
+        l1.suffix.assign(suffixView.data(), suffixView.size());
+        l1.propCount = state.properties.size();
+        l1.entry = cachedEntry;
+      }
+    }
+    if (cachedEntry != nullptr) {
+      const auto& keys = cachedEntry->candidateKeys;
       if (!keys.empty()) {
         const EntityPropertyValue* best = nullptr;
         const std::string* bestName = nullptr;
@@ -164,7 +196,14 @@ const EntityPropertyValue* findProperty(const EntityState& state, const char* su
     }
   }
   if (shouldCache && !matchedKeys.empty()) {
-    if (s_propKeyCache.size() > 8192u) s_propKeyCache.clear();
+    if (s_propKeyCache.size() > 8192u) {
+      s_propKeyCache.clear();
+      // Invalidate L1 pointers into the cleared map to prevent UAF.
+      for (auto& slot : s_propL1) {
+        slot.entry = nullptr;
+        slot.classId = -1;
+      }
+    }
     PropLookupCacheKey key;
     key.classId = state.classId;
     key.suffixOwned = suffix;
@@ -183,10 +222,59 @@ const EntityPropertyValue* findProperty(const EntityState& state, const char* su
 // to write exactly the slot extractTransform reads.
 const EntityPropertyValue* findVectorProperty(const EntityState& state, const char* base,
                                               std::string* bestNameOut) {
+  if (!base) return nullptr;
+  static thread_local std::unordered_map<PropLookupCacheKey, PropLookupCacheEntry, PropLookupCacheKeyHash> s_vecKeyCache;
+  static thread_local std::array<PropL1Slot, kPropL1Size> s_vecL1{};
+  if (state.classId >= 0 && !state.properties.empty()) {
+    const std::string_view baseView(base);
+    const std::size_t l1Idx = propL1Hash(state.classId, baseView);
+    auto& l1 = s_vecL1[l1Idx];
+    const PropLookupCacheEntry* cachedEntry = nullptr;
+    if (l1.entry != nullptr && l1.classId == state.classId
+        && l1.propCount == state.properties.size() && l1.suffix == baseView) {
+      cachedEntry = l1.entry;
+    } else {
+      PropLookupCacheKey probe;
+      probe.classId = state.classId;
+      probe.suffix = base;
+      if (auto cit = s_vecKeyCache.find(probe);
+          cit != s_vecKeyCache.end() && cit->second.propCount == state.properties.size()) {
+        cachedEntry = &cit->second;
+        l1.classId = state.classId;
+        l1.suffix.assign(baseView.data(), baseView.size());
+        l1.propCount = state.properties.size();
+        l1.entry = cachedEntry;
+      }
+    }
+    if (cachedEntry != nullptr) {
+      const auto& keys = cachedEntry->candidateKeys;
+      if (keys.empty()) return nullptr;
+      const EntityPropertyValue* best = nullptr;
+      const std::string* bestName = nullptr;
+      for (const auto& k : keys) {
+        const auto pit = state.properties.find(k);
+        if (pit == state.properties.end()
+            || (pit->second.type != SendPropType::Vector && pit->second.type != SendPropType::VectorXY)) {
+          best = nullptr;
+          bestName = nullptr;
+          break;
+        }
+        if (!best || preferCandidate(pit->first, pit->second.lastWriteTick, *bestName, best->lastWriteTick)) {
+          best = &pit->second;
+          bestName = &pit->first.str();
+        }
+      }
+      if (best) {
+        if (bestNameOut) *bestNameOut = *bestName;
+        return best;
+      }
+    }
+  }
   const std::size_t length = std::strlen(base);
   const char lastChar = length > 0 ? base[length - 1] : '\0';
   const EntityPropertyValue* best = nullptr;
   const std::string* bestName = nullptr;
+  std::vector<EntityPropKey> foundKeys;
   for (const auto& [name, value] : state.properties) {
     if (value.type != SendPropType::Vector && value.type != SendPropType::VectorXY) continue;
     const std::size_t nsz = name.size();
@@ -194,10 +282,25 @@ const EntityPropertyValue* findVectorProperty(const EntityState& state, const ch
     if (length > 0 && name[nsz - 1] != lastChar) continue;
     if (nsz > length && name[nsz - length - 1] != '.') continue;
     if (length > 0 && std::memcmp(name.data() + (nsz - length), base, length) != 0) continue;
+    foundKeys.push_back(name);
     if (!best || preferCandidate(name, value.lastWriteTick, *bestName, best->lastWriteTick)) {
       best = &value;
       bestName = &name.str();
     }
+  }
+  if (state.classId >= 0 && !state.properties.empty() && s_vecKeyCache.size() < 4096u) {
+    PropLookupCacheKey storeKey;
+    storeKey.classId = state.classId;
+    storeKey.suffixOwned = base;
+    auto& slot = s_vecKeyCache[std::move(storeKey)];
+    slot.propCount = state.properties.size();
+    slot.candidateKeys = std::move(foundKeys);
+    const std::string_view baseView(base);
+    auto& l1 = s_vecL1[propL1Hash(state.classId, baseView)];
+    l1.classId = state.classId;
+    l1.suffix.assign(baseView.data(), baseView.size());
+    l1.propCount = state.properties.size();
+    l1.entry = &slot;
   }
   if (bestName != nullptr && bestNameOut != nullptr) *bestNameOut = *bestName;
   return best;
@@ -1716,13 +1819,16 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
     return EntityFieldCache::transformFromFields(packed);
   };
 
-  const auto normalizePathKey = [](const std::string& raw) {
-    std::string out;
-    out.reserve(raw.size());
-    for (unsigned char c : raw) {
-      out.push_back(c == '\\' ? '/' : static_cast<char>(std::tolower(c)));
+  const auto samePathKey = [](std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      const unsigned char ca = static_cast<unsigned char>(a[i]);
+      const unsigned char cb = static_cast<unsigned char>(b[i]);
+      const char na = ca == '\\' ? '/' : static_cast<char>(std::tolower(ca));
+      const char nb = cb == '\\' ? '/' : static_cast<char>(std::tolower(cb));
+      if (na != nb) return false;
     }
-    return out;
+    return true;
   };
 
   const auto resolveLivePrecacheModel = [&](std::size_t entityIdx,
@@ -1809,7 +1915,7 @@ std::vector<ModelInstance> EntityModelResolver::buildInstances(
           if (brushOrCleared) {
             continue;
           }
-          if (!liveModelPath.empty() && normalizePathKey(liveModelPath) != normalizePathKey(instance.modelPath)) {
+          if (!liveModelPath.empty() && !samePathKey(liveModelPath, instance.modelPath)) {
             instance.modelPath = std::move(liveModelPath);
             instance.cacheKey.clear();
             instance.viewModelSkipped = isViewModelPath(instance.modelPath)

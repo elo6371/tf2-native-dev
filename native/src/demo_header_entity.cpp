@@ -569,9 +569,16 @@ bool readEntityPropUpdates(MessageBits& bits, const SendTableSchema* table, Enti
           hasOldFireVal = true;
         }
       }
-      const auto property = state.properties.insert_or_assign(key, std::move(value)).first;
+      const auto insertedPair = state.properties.insert_or_assign(key, std::move(value));
+      const auto property = insertedPair.first;
       storedValue = &property->second;
-      if (slotCache) slotCache->props[propIdx] = storedValue;
+      if (slotCache) {
+        if (insertedPair.second) {
+          std::fill(slotCache->props.begin(), slotCache->props.end(), nullptr);
+          slotCache->expectedSize = state.properties.size();
+        }
+        slotCache->props[propIdx] = storedValue;
+      }
     }
     if (watchWeaponFire && hasOldFireVal && state.classId >= 0) {
       if (const std::string* weaponClassName = resolveServerClassName(*summary, state.classId)) {
@@ -3136,7 +3143,9 @@ EntitySnapshotQueryStatus EntitySnapshotReplay::read(
             ? prop.fullNameKey
             : EntityPropKey(prop.fullName.empty() ? entityPropertyKey(prop, keyScratch) : prop.fullName);
           auto [it, inserted] = target.properties.insert_or_assign(key, change.value);
-          (void)inserted;
+          if (inserted) {
+            std::fill(cache.ptrs.begin(), cache.ptrs.end(), nullptr);
+          }
           cache.ptrs[change.propIndex] = &it->second;
         }
       }

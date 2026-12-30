@@ -305,7 +305,125 @@ struct EntityPropertyValue {
 };
 static_assert(sizeof(EntityPropertyValue) <= 40, "EntityPropertyValue must stay compact");
 
-using EntityPropertyMap = std::unordered_map<EntityPropKey, EntityPropertyValue, EntityPropKeyHash>;
+// #07: Compact flat sorted property table replacing std::unordered_map to eliminate
+// per-node heap overhead, bucket arrays, and fragmentation across entity checkpoints/baselines.
+class FlatEntityPropertyMap {
+public:
+  using key_type = EntityPropKey;
+  using mapped_type = EntityPropertyValue;
+  using value_type = std::pair<EntityPropKey, EntityPropertyValue>;
+  using storage_type = std::vector<value_type>;
+  using iterator = storage_type::iterator;
+  using const_iterator = storage_type::const_iterator;
+  using size_type = storage_type::size_type;
+
+  iterator begin() noexcept { return entries_.begin(); }
+  iterator end() noexcept { return entries_.end(); }
+  const_iterator begin() const noexcept { return entries_.begin(); }
+  const_iterator end() const noexcept { return entries_.end(); }
+  const_iterator cbegin() const noexcept { return entries_.cbegin(); }
+  const_iterator cend() const noexcept { return entries_.cend(); }
+
+  bool empty() const noexcept { return entries_.empty(); }
+  size_type size() const noexcept { return entries_.size(); }
+  size_type capacity() const noexcept { return entries_.capacity(); }
+  void reserve(size_type n) { entries_.reserve(n); }
+  void clear() noexcept { entries_.clear(); }
+  void shrink_to_fit() { entries_.shrink_to_fit(); }
+  void swap(FlatEntityPropertyMap& other) noexcept { entries_.swap(other.entries_); }
+
+  iterator find(const EntityPropKey& key) noexcept {
+    const std::uint32_t id = key.id();
+    auto it = lowerBound(id);
+    return (it != entries_.end() && it->first.id() == id) ? it : entries_.end();
+  }
+  const_iterator find(const EntityPropKey& key) const noexcept {
+    const std::uint32_t id = key.id();
+    auto it = lowerBound(id);
+    return (it != entries_.end() && it->first.id() == id) ? it : entries_.end();
+  }
+  size_type count(const EntityPropKey& key) const noexcept {
+    return find(key) != entries_.end() ? 1u : 0u;
+  }
+
+  EntityPropertyValue& operator[](const EntityPropKey& key) {
+    const std::uint32_t id = key.id();
+    auto it = lowerBound(id);
+    if (it != entries_.end() && it->first.id() == id) return it->second;
+    return entries_.emplace(it, key, EntityPropertyValue{})->second;
+  }
+  EntityPropertyValue& at(const EntityPropKey& key) {
+    auto it = find(key);
+    if (it == entries_.end()) throw std::out_of_range("FlatEntityPropertyMap::at");
+    return it->second;
+  }
+  const EntityPropertyValue& at(const EntityPropKey& key) const {
+    auto it = find(key);
+    if (it == entries_.end()) throw std::out_of_range("FlatEntityPropertyMap::at");
+    return it->second;
+  }
+
+  template <typename M>
+  std::pair<iterator, bool> insert_or_assign(const EntityPropKey& key, M&& value) {
+    const std::uint32_t id = key.id();
+    auto it = lowerBound(id);
+    if (it != entries_.end() && it->first.id() == id) {
+      it->second = std::forward<M>(value);
+      return {it, false};
+    }
+    return {entries_.emplace(it, key, std::forward<M>(value)), true};
+  }
+
+  std::pair<iterator, bool> emplace(const EntityPropKey& key, EntityPropertyValue value) {
+    const std::uint32_t id = key.id();
+    auto it = lowerBound(id);
+    if (it != entries_.end() && it->first.id() == id) {
+      return {it, false};
+    }
+    return {entries_.emplace(it, key, std::move(value)), true};
+  }
+
+  std::pair<iterator, bool> insert(const value_type& kv) {
+    return emplace(kv.first, kv.second);
+  }
+  std::pair<iterator, bool> insert(value_type&& kv) {
+    return emplace(kv.first, std::move(kv.second));
+  }
+
+  iterator erase(const_iterator pos) { return entries_.erase(pos); }
+  size_type erase(const EntityPropKey& key) {
+    auto it = find(key);
+    if (it == entries_.end()) return 0u;
+    entries_.erase(it);
+    return 1u;
+  }
+
+private:
+  iterator lowerBound(std::uint32_t id) noexcept {
+    size_type lo = 0u;
+    size_type hi = entries_.size();
+    while (lo < hi) {
+      const size_type mid = lo + ((hi - lo) >> 1);
+      if (entries_[mid].first.id() < id) lo = mid + 1u;
+      else hi = mid;
+    }
+    return entries_.begin() + static_cast<std::ptrdiff_t>(lo);
+  }
+  const_iterator lowerBound(std::uint32_t id) const noexcept {
+    size_type lo = 0u;
+    size_type hi = entries_.size();
+    while (lo < hi) {
+      const size_type mid = lo + ((hi - lo) >> 1);
+      if (entries_[mid].first.id() < id) lo = mid + 1u;
+      else hi = mid;
+    }
+    return entries_.begin() + static_cast<std::ptrdiff_t>(lo);
+  }
+
+  storage_type entries_;
+};
+
+using EntityPropertyMap = FlatEntityPropertyMap;
 
 struct EntityState {
   std::int32_t classId = -1;
@@ -1704,6 +1822,15 @@ struct DemoNetworkSummary {
   std::uint32_t modelPrecacheMaxEntries = 0;
   std::uint32_t modelPrecacheFixedBits = 0;
   bool modelPrecacheCompressed = false;
+  // Scenes string table maps CSceneEntity::m_nSceneStringIndex to .vcd paths
+  // so client-side taunt animations resolve via scenes/scenes.image.
+  std::unordered_map<std::uint16_t, std::string> scenePrecache;
+  std::size_t scenePrecacheDecodeFailures = 0;
+  std::size_t scenePrecacheUpdateCount = 0;
+  std::uint32_t scenePrecacheTableId = 0xffffffffu;
+  std::uint32_t scenePrecacheMaxEntries = 0;
+  std::uint32_t scenePrecacheFixedBits = 0;
+  bool scenePrecacheCompressed = false;
   std::unordered_map<std::uint32_t, std::string> stringTableById;
   std::unordered_map<std::uint32_t, std::uint32_t> stringTableMaxEntries;
   std::size_t soundPrecacheDecodeFailures = 0;

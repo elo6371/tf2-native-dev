@@ -100,10 +100,16 @@ public:
     AnimationInputStatus& status, std::string& reason);
   // Pre-warms uncached bindings in parallel across workers before sequential use.
   void warm(const std::vector<std::string>& modelPaths);
-  // Lazily loads *_user_animations.mdl ONLY when TF_COND_TAUNTING hits a sequence
-  // absent from the base binding, discarding raw MDL bytes immediately after decode.
+  // Lazily loads models/workshop/player/animations/<class>_workshop_animations.mdl
+  // ONLY when TF_COND_TAUNTING hits a sequence absent from the base binding,
+  // discarding raw MDL bytes immediately after decode.
   const AnimationBinding* resolveExtendedTaunt(const std::string& modelPath,
     std::int32_t sequenceIndex, AnimationInputStatus& status, std::string& reason);
+  const AnimationBinding* resolveExtendedTauntByLabel(const std::string& modelPath,
+    const std::string& sequenceLabel, AnimationInputStatus& status, std::string& reason,
+    std::int32_t& outSequenceIndex);
+  static std::int32_t findSequenceIndexByLabel(const AnimationBinding& binding,
+    std::string_view sequenceLabel);
 
   std::size_t resolveCalls() const { return resolveCalls_; }
   std::size_t cacheHits() const { return cacheHits_; }

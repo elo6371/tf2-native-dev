@@ -102,6 +102,7 @@ add_library(tf2_core STATIC
   src/animation_decoder.cpp
   src/pose_accumulate.cpp
   src/animation_binding.cpp
+  src/scene_taunt.cpp
   src/animation_clock.cpp
   # D84-1: stable per-instance capture-frame digest helper (default off).
   src/instance_digest.cpp

@@ -358,6 +358,7 @@ struct CachedDispBvh {
     const BspTriangle* curData = (map && !map->triangles.empty()) ? map->triangles.data() : nullptr;
     const std::size_t curCount = map ? map->triangles.size() : 0u;
     if (mapPtr == map && triData == curData && triCount == curCount) return;
+    if (mapPtr == map && curCount == 0u && !nodes.empty()) return;
     mapPtr = map;
     triData = curData;
     triCount = curCount;
@@ -428,7 +429,8 @@ struct PlayerTracerHull {
 std::vector<PlayerTracerHull> buildPlayerTracerHulls(const std::vector<EntityState>& statesByIndex) {
   std::vector<PlayerTracerHull> hulls;
   hulls.reserve(32u);
-  for (std::size_t idx = 1u; idx < statesByIndex.size(); ++idx) {
+  const std::size_t maxPlayerSlot = std::min<std::size_t>(statesByIndex.size(), 65u);
+  for (std::size_t idx = 1u; idx < maxPlayerSlot; ++idx) {
     const EntityState& state = statesByIndex[idx];
     if (state.classId < 0 || state.properties.empty()) continue;
     const ModelInstanceTransform xform = EntityModelResolver::extractTransform(state);

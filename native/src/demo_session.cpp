@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <malloc.h>
 #include <sstream>
 #include <compressapi.h>
 #include <future>
@@ -85,13 +86,14 @@ std::uint32_t computeCacheCrc32(const void* data, std::size_t size) {
 }
 
 constexpr std::uint32_t kAnalysisCacheVersion = 0x3e414d44; // DMAE (medic_death + persistent uber drop + all BLU/RED uber pops)
-constexpr std::uint32_t kQuickAnalysisCacheVersion = 0x49414d47; // DMAJ (medic_death + persistent uber drop + all BLU/RED uber pops)
+constexpr std::uint32_t kQuickAnalysisCacheVersion = 0x4A414d47; // DMAK (+ entryCensus turnRates/lifeEdges/playerSpans)
 
 struct QuickAnalysisCache {
   tf2::native::UiMotionAnalysis motionAnalysis;
   tf2::native::UiIntegritySummary integrity;
   std::vector<tf2::native::UiPlayerName> playerNames;
   tf2::native::DemoMatchStats matchStats;
+  tf2::native::DemoMotionCensus entryCensus;
   std::int32_t firstDataEntryTick = 0;
 };
 
@@ -150,18 +152,18 @@ void writeUiAnomalies(std::ostream& output, const std::vector<tf2::native::UiMot
 bool readQuickAnalysisCache(const std::filesystem::path& path, QuickAnalysisCache& cache) {
   std::error_code error;
   const auto fsize = std::filesystem::file_size(path, error);
-  if (fsize < 16u || fsize > 32u * 1024u * 1024u || error) return false;
+  if (fsize < 16u || fsize > 64u * 1024u * 1024u || error) return false;
   std::ifstream fileIn(path, std::ios::binary);
   std::uint32_t version = 0, rawSize = 0, compSize = 0, storedCrc = 0;
   if (!readCacheValue(fileIn, version) || version != kQuickAnalysisCacheVersion
       || !readCacheValue(fileIn, rawSize) || !readCacheValue(fileIn, compSize)
       || !readCacheValue(fileIn, storedCrc)
-      || rawSize == 0u || rawSize > 32u * 1024u * 1024u) return false;
+      || rawSize == 0u || rawSize > 64u * 1024u * 1024u) return false;
   std::string rawBuf(rawSize, static_cast<char>(0));
   if (compSize == 0u) {
     if (!fileIn.read(rawBuf.data(), static_cast<std::streamsize>(rawSize))) return false;
   } else {
-    if (compSize > 32u * 1024u * 1024u) return false;
+    if (compSize > 64u * 1024u * 1024u) return false;
     std::vector<std::uint8_t> compBuf(compSize);
     if (!fileIn.read(reinterpret_cast<char*>(compBuf.data()), static_cast<std::streamsize>(compSize))) return false;
     DECOMPRESSOR_HANDLE dh = nullptr;
@@ -294,6 +296,16 @@ bool readQuickAnalysisCache(const std::filesystem::path& path, QuickAnalysisCach
     if (!readCacheValue(input, ue.tick) || !readCacheValue(input, ue.team)
         || !readCacheValue(input, ue.medicUserId) || !readCacheValue(input, dr)) return false;
     ue.dropped = dr != 0;
+  }
+  std::uint32_t spanPlayers = 0;
+  if (!readCacheRows(input, cache.entryCensus.lifeEdges)
+      || !readCacheRows(input, cache.entryCensus.turnRates)
+      || !readCacheValue(input, spanPlayers) || spanPlayers > 2048u) return false;
+  for (std::uint32_t i = 0; i < spanPlayers; ++i) {
+    std::int32_t slot = -1;
+    if (!readCacheValue(input, slot) || slot < 0 || slot >= 2048
+        || cache.entryCensus.playerSpans.count(slot)
+        || !readCacheRows(input, cache.entryCensus.playerSpans[slot])) return false;
   }
   return input.peek() == std::char_traits<char>::eof();
 }
@@ -436,6 +448,13 @@ bool writeQuickAnalysisCache(const std::filesystem::path& path, const QuickAnaly
     writeCacheValue(output, ms.uberEvents[ui].team);
     writeCacheValue(output, ms.uberEvents[ui].medicUserId);
     writeCacheValue(output, static_cast<std::uint8_t>(ms.uberEvents[ui].dropped ? 1u : 0u));
+  }
+  writeCacheRows(output, cache.entryCensus.lifeEdges);
+  writeCacheRows(output, cache.entryCensus.turnRates);
+  writeCacheValue(output, static_cast<std::uint32_t>(cache.entryCensus.playerSpans.size()));
+  for (const auto& [slot, spans] : cache.entryCensus.playerSpans) {
+    writeCacheValue(output, slot);
+    writeCacheRows(output, spans);
   }
   const std::string raw = output.str();
   std::vector<std::uint8_t> compBuf;
@@ -865,6 +884,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
             timelineAnomalies.push_back(mark);
           }
           tf2::native::main_internal::hudSetTimelineAnomalies(timelineAnomalies);
+          tf2::native::main_internal::hudSetTimelineMotionCensus(quickCache.entryCensus);
           pruneDemoCacheDirectory(cacheDirectoryForDemo, path);
           traceFmt("analysis: quick-cache hit anomalies=%zu matchPlayers=%zu totalMs=%.1f",
             quickCache.motionAnalysis.anomalies.size(), quickCache.matchStats.players.size(),
@@ -1015,6 +1035,50 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       }
       if (entityInterp && !demoNetworkSummary.entityTransformSamples.empty()) {
         demoNetworkSummary.entityTransformSamples.shrink_to_fit();
+      }
+      // Trim excess geometric growth capacity across retained summary vectors (zero data loss).
+      demoNetworkSummary.weaponFireEvents.shrink_to_fit();
+      demoNetworkSummary.playerAnimEvents.shrink_to_fit();
+      demoNetworkSummary.tempEntityEvents.shrink_to_fit();
+      demoNetworkSummary.gameEvents.shrink_to_fit();
+      demoNetworkSummary.decodedSoundEvents.shrink_to_fit();
+      demoNetworkSummary.projectileTimeline.shrink_to_fit();
+      demoNetworkSummary.entityHistoryPackets.shrink_to_fit();
+      demoNetworkSummary.entityHistoryEvents.shrink_to_fit();
+      demoNetworkSummary.packetServerTicks.shrink_to_fit();
+      demoNetworkSummary.packetServerTickKnown.shrink_to_fit();
+      demoNetworkSummary.packetServerTickOwn.shrink_to_fit();
+      for (auto& kv : demoNetworkSummary.renderTrack) kv.second.shrink_to_fit();
+      for (auto& kv : demoNetworkSummary.projectileModels) kv.second.shrink_to_fit();
+      if (std::getenv("TF2_NATIVE_MEMORY_TRACE") != nullptr) {
+        std::size_t renderRows = 0, projModelRows = 0, historyProps = 0;
+        for (const auto& kv : demoNetworkSummary.renderTrack) renderRows += kv.second.capacity();
+        for (const auto& kv : demoNetworkSummary.projectileModels) projModelRows += kv.second.capacity();
+        for (const auto& ck : demoNetworkSummary.entityHistoryCheckpoints) {
+          for (const auto& es : ck.states) historyProps += es.properties.size();
+          for (const auto& sp : ck.sharedStates) if (sp) historyProps += sp->properties.size();
+        }
+        traceFmt("memory: demo-summary transform=%.1fMB(n=%zu,sz=%zu) projTrack=%.1fMB(n=%zu,sz=%zu) projModel=%.1fMB render=%.1fMB histEv=%.1fMB(n=%zu) histPkt=%.1fMB histCkpt=%zu(props=%zu) te=%.1fMB(n=%zu) wf=%.1fMB(n=%zu) anim=%.1fMB(n=%zu) gameEv=%.1fMB(n=%zu) snd=%.1fMB(n=%zu)",
+          demoNetworkSummary.entityTransformSamples.capacity() * sizeof(tf2::native::EntityTransformSample) / (1024.0 * 1024.0),
+          demoNetworkSummary.entityTransformSamples.size(), sizeof(tf2::native::EntityTransformSample),
+          demoNetworkSummary.projectileTrackSamples.capacity() * sizeof(tf2::native::ProjectileTrackSample) / (1024.0 * 1024.0),
+          demoNetworkSummary.projectileTrackSamples.size(), sizeof(tf2::native::ProjectileTrackSample),
+          projModelRows * sizeof(tf2::native::ProjectileModelSample) / (1024.0 * 1024.0),
+          renderRows * sizeof(tf2::native::RenderTrackSample) / (1024.0 * 1024.0),
+          demoNetworkSummary.entityHistoryEvents.capacity() * sizeof(tf2::native::EntityHistoryEvent) / (1024.0 * 1024.0),
+          demoNetworkSummary.entityHistoryEvents.size(),
+          demoNetworkSummary.entityHistoryPackets.capacity() * sizeof(tf2::native::EntityHistoryPacket) / (1024.0 * 1024.0),
+          demoNetworkSummary.entityHistoryCheckpoints.size(), historyProps,
+          demoNetworkSummary.tempEntityEvents.capacity() * sizeof(tf2::native::TempEntityEvent) / (1024.0 * 1024.0),
+          demoNetworkSummary.tempEntityEvents.size(),
+          demoNetworkSummary.weaponFireEvents.capacity() * sizeof(tf2::native::DemoWeaponFireEvent) / (1024.0 * 1024.0),
+          demoNetworkSummary.weaponFireEvents.size(),
+          demoNetworkSummary.playerAnimEvents.capacity() * sizeof(tf2::native::PlayerAnimEventSample) / (1024.0 * 1024.0),
+          demoNetworkSummary.playerAnimEvents.size(),
+          demoNetworkSummary.gameEvents.capacity() * sizeof(tf2::native::DemoGameEvent) / (1024.0 * 1024.0),
+          demoNetworkSummary.gameEvents.size(),
+          demoNetworkSummary.decodedSoundEvents.capacity() * sizeof(tf2::native::DecodedSoundEvent) / (1024.0 * 1024.0),
+          demoNetworkSummary.decodedSoundEvents.size());
       }
       if (!fastAnalysisOnly && request.archiveEntityStatesOnDisk && !playbackCacheHit) {
         const std::size_t liveSpilled = tf2::native::spillLiveEntityCheckpoints(demoNetworkSummary);
@@ -1355,6 +1419,7 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
               quickCache.integrity = integrity;
               quickCache.playerNames = playerNames;
               quickCache.matchStats = session.cachedMatchStats;
+              quickCache.entryCensus = entryCensus;
               quickCache.firstDataEntryTick = demoNetworkSummary.firstDataEntryTick;
               const bool saved = writeQuickAnalysisCache(path, quickCache);
               traceFmt("analysis: quick-cache saved=%d", saved ? 1 : 0);
@@ -1493,6 +1558,7 @@ DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const Demo
       if (session.cachedMatchStats.valid) {
         (void)tf2::native::spillLiveEntityHistoryTail(demoNetworkSummary);
       }
+      _heapmin();
     }
     // Disk cache policy: keep .analysis only; full playback state is rebuilt on demand.
     if (!cacheDir.empty()) {

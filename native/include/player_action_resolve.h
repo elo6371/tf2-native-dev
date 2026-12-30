@@ -28,7 +28,7 @@ inline bool isMeleeWeaponClassName(std::string_view wc) {
     "CTFBat", "CTFBat_Fish", "CTFBat_Giftwrap", "CTFBat_Wood", "CTFBonesaw",
     "CTFBottle", "CTFBreakableMelee", "CTFBreakableSign", "CTFClub",
     "CTFFireAxe", "CTFFists", "CTFKatana", "CTFKnife",
-    "CTFRobotArm", "CTFShovel", "CTFSlap", "CTFStickBomb", "CTFSword",
+    "CTFRobotArm", "CTFSaxxy", "CTFShovel", "CTFSlap", "CTFStickBomb", "CTFSword",
     "CTFWeaponBaseMelee", "CTFWrench"
   };
   return std::find(std::begin(kMeleeClasses), std::end(kMeleeClasses), wc)
@@ -39,9 +39,22 @@ inline std::string resolveWeaponPoseFamily(std::string_view modelPath,
                                            std::string_view weaponClassName,
                                            std::string_view schemaAnimationSlot) {
   std::string family(schemaAnimationSlot);
+  // items_game.txt emits uppercase slots (MELEE_ALLCLASS, ITEM1, ITEM2), while
+  // callers compare against lowercase literals for no-reload and fallback guards.
+  for (char& ch : family) {
+    if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+  }
   if (weaponClassName == "CWeaponMedigun") return "secondary";
   if (weaponClassName == "CTFBat" || weaponClassName == "CTFBat_Giftwrap"
       || weaponClassName == "CTFBat_Wood" || weaponClassName == "CTFBat_Fish") {
+    return "melee";
+  }
+  if (modelPath == "models/player/scout.mdl" && weaponClassName == "CTFJarMilk") {
+    // Mutated Milk declares MELEE_ALLCLASS in items_game.txt; Scout's milk throw uses ITEM1.
+    return "item1";
+  }
+  if (modelPath == "models/player/soldier.mdl" && weaponClassName == "CTFKatana") {
+    // soldier_animations.mdl has stand_MELEE / stand_MELEE_ALLCLASS, not stand_ITEM1.
     return "melee";
   }
   if (modelPath == "models/player/demo.mdl") {

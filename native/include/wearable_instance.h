@@ -333,6 +333,7 @@ struct WearableInstanceRow {
   bool isHalloween = false;
   std::uint32_t body = 0u;
   std::int32_t skin = -1;
+  std::int32_t associatedWeaponEntityIndex = -1;
   bool renderable = false;
   WearableRejectReason reject = WearableRejectReason::None;
 };

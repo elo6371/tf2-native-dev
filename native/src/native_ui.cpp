@@ -246,6 +246,32 @@ bool NativeUiController::openRecentDemo(std::size_t index) {
   return beginOpenDemo(path);
 }
 
+bool NativeUiController::removeRecentDemo(std::size_t index) {
+  if (index >= settings_.recentDemos.size()) return false;
+  settings_.recentDemos.erase(settings_.recentDemos.begin() + static_cast<std::ptrdiff_t>(index));
+  saveSettings();
+  return true;
+}
+
+bool NativeUiController::removeRecentDemoByPath(const std::filesystem::path& path) {
+  if (path.empty()) return false;
+  const std::wstring target = path.lexically_normal().wstring();
+  const auto it = std::remove_if(settings_.recentDemos.begin(), settings_.recentDemos.end(),
+    [&](const std::filesystem::path& entry) {
+      return _wcsicmp(entry.lexically_normal().wstring().c_str(), target.c_str()) == 0;
+    });
+  if (it == settings_.recentDemos.end()) return false;
+  settings_.recentDemos.erase(it, settings_.recentDemos.end());
+  saveSettings();
+  return true;
+}
+
+void NativeUiController::clearRecentDemos() {
+  if (settings_.recentDemos.empty()) return;
+  settings_.recentDemos.clear();
+  saveSettings();
+}
+
 bool NativeUiController::beginOpenDemo(const std::filesystem::path& path) {
   if (!isDemoPath(path)) {
     setError("Demo file must have a .dem extension");

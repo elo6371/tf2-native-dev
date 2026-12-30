@@ -145,11 +145,18 @@ void writeCrashReportAndPrompt(const char* kind, LPEXCEPTION_POINTERS info, bool
         HANDLE file = CreateFileW(dmpPath.c_str(), GENERIC_WRITE, 0, nullptr,
           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file != INVALID_HANDLE_VALUE) {
-          struct { DWORD ThreadId; LPEXCEPTION_POINTERS ExceptionPointers; BOOL ClientPointers; } exInfo{
-            GetCurrentThreadId(), info, FALSE};
+#pragma pack(push, 4)
+          struct MinidumpExceptionInfo {
+            DWORD ThreadId;
+            LPEXCEPTION_POINTERS ExceptionPointers;
+            BOOL ClientPointers;
+          };
+#pragma pack(pop)
+          MinidumpExceptionInfo exInfo{GetCurrentThreadId(), info, FALSE};
           wroteDump = writeDump(GetCurrentProcess(), GetCurrentProcessId(), file,
             0x00000002u /* MiniDumpWithDataSegs */, info ? &exInfo : nullptr, nullptr, nullptr) != FALSE;
           CloseHandle(file);
+          if (!wroteDump) DeleteFileW(dmpPath.c_str());
         }
       }
       FreeLibrary(dbghelp);

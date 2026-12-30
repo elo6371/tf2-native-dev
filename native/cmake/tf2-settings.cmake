@@ -30,6 +30,21 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 if (MSVC)
   add_compile_options(/Brepro)
   add_link_options(/Brepro)
+  option(TF2_RELEASE_LTCG "Enable whole-program optimization (/GL + /LTCG) for release builds" OFF)
+  add_compile_options($<$<CONFIG:Release>:/Gw> $<$<CONFIG:Release>:/Zi> $<$<CONFIG:Release>:/GS>)
+  add_link_options(
+    $<$<CONFIG:Release>:/OPT:REF>
+    $<$<CONFIG:Release>:/OPT:ICF>
+    $<$<CONFIG:Release>:/DEBUG:FULL>
+    /DYNAMICBASE
+    /HIGHENTROPYVA
+    /NXCOMPAT
+    /CETCOMPAT
+  )
+  if (TF2_RELEASE_LTCG)
+    add_compile_options($<$<CONFIG:Release>:/GL>)
+    add_link_options($<$<CONFIG:Release>:/LTCG>)
+  endif()
 endif()
 
 # T9 (2026-10-16): build-graph repair, no behaviour change.

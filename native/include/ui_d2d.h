@@ -736,6 +736,8 @@ struct D2dRuntimeCallbacks {
   DemoLibrary* (*demoLibrary)(void* user) = nullptr;
   void (*analyzeDemo)(void* user, int selectedRecent) = nullptr;
   void (*clearDemoCache)(void* user) = nullptr;
+  bool (*removeRecentDemo)(void* user, const std::filesystem::path& path) = nullptr;
+  void (*clearRecentDemos)(void* user) = nullptr;
   void (*toggleMatchAnalysis)(void* user) = nullptr;
   const DemoMatchStats* (*matchStats)(void* user) = nullptr;
   bool (*matchClassIcon)(std::int32_t playerClass, std::vector<OverviewClassChip>& out) = nullptr;
@@ -806,6 +808,7 @@ public:
   // byte-identical.
   bool enable(const D2dRuntimeCallbacks& callbacks, HWND window);
   void disable();
+  void releaseTargetBitmap();
   void releaseDeviceResources();
   bool enabled() const;
 

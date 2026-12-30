@@ -224,22 +224,40 @@ void drawTacticalOverlay(std::vector<Renderer::HudPrimitive>& out,
       // while avoiding duplicate seam stamps between consecutive Catmull-Rom segments.
       std::size_t budget = 32768u;
       auto stampLine = [&](float ax, float ay, float bx, float by,
-          float brushR, float stepPx, const Rgb& col, bool includeStart) {
+          float brushR, float /*stepPx*/, const Rgb& col, bool includeStart) {
         if (!pointInRectF(ax, ay, draw.textureX, draw.textureY, draw.textureW, draw.textureH)
             && !pointInRectF(bx, by, draw.textureX, draw.textureY, draw.textureW, draw.textureH)) {
           return;
         }
-        const float dx = bx - ax;
-        const float dy = by - ay;
-        const float dist = std::sqrt(dx * dx + dy * dy);
-        const std::size_t steps = std::max<std::size_t>(1u, static_cast<std::size_t>(std::ceil(dist / stepPx)));
-        const std::size_t startStep = includeStart ? 0u : 1u;
-        for (std::size_t s = startStep; s <= steps && budget > 0u; ++s) {
-          const float u = static_cast<float>(s) / static_cast<float>(steps);
-          const float px = ax + dx * u;
-          const float py = ay + dy * u;
-          if (!pointInRectF(px, py, draw.textureX, draw.textureY, draw.textureW, draw.textureH)) continue;
-          appendCircleDot(s_cachedDots, px, py, brushR, col, 0.94f);
+        const float minX = static_cast<float>(draw.textureX);
+        const float minY = static_cast<float>(draw.textureY);
+        const float maxX = static_cast<float>(draw.textureX + draw.textureW);
+        const float maxY = static_cast<float>(draw.textureY + draw.textureH);
+        const float cax = std::clamp(ax, minX, maxX);
+        const float cay = std::clamp(ay, minY, maxY);
+        const float cbx = std::clamp(bx, minX, maxX);
+        const float cby = std::clamp(by, minY, maxY);
+        if (includeStart && budget > 0u && pointInRectF(ax, ay, draw.textureX, draw.textureY, draw.textureW, draw.textureH)) {
+          appendCircleDot(s_cachedDots, ax, ay, brushR, col, 0.94f);
+          --budget;
+        }
+        if (budget > 0u) {
+          Renderer::HudPrimitive seg;
+          seg.kind = Renderer::HudPrimitiveKind::LineSegment;
+          seg.x = cax;
+          seg.y = cay;
+          seg.w = cbx;
+          seg.h = cby;
+          seg.scale = brushR;
+          seg.colour[0] = col.r;
+          seg.colour[1] = col.g;
+          seg.colour[2] = col.b;
+          seg.colour[3] = 0.94f;
+          s_cachedDots.push_back(seg);
+          --budget;
+        }
+        if (budget > 0u && pointInRectF(bx, by, draw.textureX, draw.textureY, draw.textureW, draw.textureH)) {
+          appendCircleDot(s_cachedDots, bx, by, brushR, col, 0.94f);
           --budget;
         }
       };

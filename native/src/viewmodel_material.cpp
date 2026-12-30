@@ -362,9 +362,11 @@ bool decodeViewModelMaterialSlot(const ViewModelMaterialSlot& slot,
 
 ViewModelMaterialDecodeSummary decodeViewModelMaterialSlots(ViewModelMaterialTable& table,
     std::int32_t uploadSlot, const ViewModelMaterialUploader& uploader, std::uint32_t maxExtent,
-    const std::function<bool(const std::string&)>& hasTexture) {
+    const std::function<bool(const std::string&)>& hasTexture,
+    const std::function<bool(const std::string&, const VtfCompressedImage&)>& compressedUploader) {
   ViewModelMaterialDecodeSummary summary;
   std::vector<std::uint8_t> rgba;
+  VtfCompressedImage compressed;
   for (auto& slot : table.slots) {
     slot.pixelsDecoded = false;
     if (slot.status != ViewModelMaterialStatus::Resolved) continue;
@@ -374,6 +376,31 @@ ViewModelMaterialDecodeSummary decodeViewModelMaterialSlots(ViewModelMaterialTab
       slot.pixelsDecoded = true;
       ++summary.decoded;
       continue;
+    }
+    const bool wantsUpload = uploadSlot == -2
+      || (uploadSlot >= 0 && static_cast<std::size_t>(uploadSlot) == slot.slot);
+    if (compressedUploader && wantsUpload && !slot.vtfBytesData.empty()) {
+      const auto decodeStart = std::chrono::steady_clock::now();
+      VtfTexture texture;
+      compressed = {};
+      const std::uint32_t cap = maxExtent == 0u ? 2048u : maxExtent;
+      const bool gotCompressed = texture.parse(slot.vtfBytesData)
+        && texture.extractCompressedMipsAtMost(slot.vtfBytesData, cap, compressed);
+      summary.decodeMs += std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - decodeStart).count();
+      if (gotCompressed) {
+        const auto uploadStart = std::chrono::steady_clock::now();
+        const bool uploadedOk = compressedUploader(slot.vtfPath, compressed);
+        summary.uploadMs += std::chrono::duration<double, std::milli>(
+          std::chrono::steady_clock::now() - uploadStart).count();
+        if (uploadedOk) {
+          slot.pixelsDecoded = true;
+          ++summary.decoded;
+          ++summary.uploaded;
+          summary.decodedBytes += compressed.data.size();
+          continue;
+        }
+      }
     }
     std::string error;
     std::uint32_t width = 0, height = 0;
@@ -394,8 +421,7 @@ ViewModelMaterialDecodeSummary decodeViewModelMaterialSlots(ViewModelMaterialTab
     slot.pixelsDecoded = true;
     ++summary.decoded;
     summary.decodedBytes += rgba.size();
-    if (uploader && (uploadSlot == -2 || (uploadSlot >= 0
-        && static_cast<std::size_t>(uploadSlot) == slot.slot))) {
+    if (uploader && wantsUpload) {
       const auto uploadStart = std::chrono::steady_clock::now();
       const bool uploadedOk = uploader(slot.vtfPath, width, height, rgba);
       summary.uploadMs += std::chrono::duration<double, std::milli>(

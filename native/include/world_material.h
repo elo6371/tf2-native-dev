@@ -172,6 +172,8 @@ public:
   static std::shared_ptr<const BspPakfileIndex> build(const std::vector<std::uint8_t>& bspBytes);
   bool readEntry(const std::vector<std::uint8_t>& bspBytes, const std::string& name,
     std::vector<std::uint8_t>& out, std::string* reason = nullptr) const;
+  bool readEntryFromFile(const std::wstring& bspFilePath, const std::string& name,
+    std::vector<std::uint8_t>& out, std::string* reason = nullptr) const;
   bool valid() const { return valid_; }
 
 private:

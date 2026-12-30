@@ -226,6 +226,25 @@ bool Renderer::uploadViewModelMaterialTexture(const std::string& key,
   return true;
 }
 
+bool Renderer::uploadViewModelMaterialTextureCompressed(const std::string& key,
+    const VtfCompressedImage& compressed) {
+  FrameScopedTimer uploadScope(frameTimingEnabled_, frameTimingFreq_, frameTimingStats_.uploadViewModelTextureMs);
+  if (!device_) { lastError_ = E_POINTER; return false; }
+  if (key.empty() || compressed.empty()) { lastError_ = E_INVALIDARG; return false; }
+  if (viewModelMaterialTextures_.find(key) != viewModelMaterialTextures_.end()) return false;
+  Texture2D texture;
+  const auto format = static_cast<DXGI_FORMAT>(compressed.dxgiFormat);
+  if (!texture.createCompressedMipped(device_.Get(), compressed.data, compressed.mips,
+        compressed.width, compressed.height, format, nullptr, 64ull * 1024ull * 1024ull)) {
+    lastError_ = texture.failureHresult();
+    return false;
+  }
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view = texture.view();
+  viewModelMaterialTextures_.emplace(key, std::move(view));
+  ++viewModelTexturesUploaded_;
+  return true;
+}
+
 void Renderer::clearViewModelMaterials() {
   viewModelMaterialTextures_.clear();
   // The upload counter is deliberately NOT reset. It is the reading that says how
@@ -1118,14 +1137,9 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
   // the honest "this material has no normal map", and `bumpFeatures.x` is the
   // flag that stops the branch from sampling it.
   {
-    auto* bumpView = viewModelBumpView_.Get();
-    auto* maskView = viewModelSelfillumMaskView_.Get();
-    context_->PSSetShaderResources(1, 1, &bumpView);
-    context_->PSSetShaderResources(2, 1, &maskView);
-    // task-37/LT-3: t13, the diffuse warp LUT. Unconditional for the same
-    // reason t1 and t2 are: lightingParams.z in the b1 block above is what
-    // decides whether the shader samples it, and a slot left unbound would be
-    // read as garbage on the frame z did say yes.
+    ID3D11ShaderResourceView* auxViews[2] = {viewModelBumpView_.Get(), viewModelSelfillumMaskView_.Get()};
+    context_->PSSetShaderResources(1, 2, auxViews);
+    // task-37/LT-3: t13, the diffuse warp LUT.
     auto* lightWarpView = modelLightwarpLutView_.Get();
     context_->PSSetShaderResources(13, 1, &lightWarpView);
     auto* lightWarpSampler = lightwarpClampSampler_.Get();
@@ -1153,11 +1167,11 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
     viewModelFallbackRanges_ = 1;
   } else {
     std::vector<std::int32_t> boundSlots;
+    bool hasLastVmMat = false;
+    XMFLOAT4 lastVmMat{};
+    ID3D11BlendState* lastVmBlend = reinterpret_cast<ID3D11BlendState*>(static_cast<std::uintptr_t>(1));
     for (const auto& range : viewModelDrawRanges_) {
-      // T6.2: the family the caller resolved picks this range's binding. The
-      // old two-way switch could only reach family 0 and the BLU shadow; the
-      // variant table generalises it to whatever families the model declares,
-      // with family 0 as the fallback when the selected family has no binding.
+      // T6.2: the family the caller resolved picks this range's binding.
       const auto& variant = viewModelState_.skinFamily < kViewModelSkinFamilyVariants
         && !range.variants[viewModelState_.skinFamily].materialKey.empty()
         ? range.variants[viewModelState_.skinFamily]
@@ -1170,14 +1184,21 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
         ? viewModelMaterialTextures_.end()
         : viewModelMaterialTextures_.find(materialKey);
       const bool textured = cached != viewModelMaterialTextures_.end();
-      constants.material = XMFLOAT4(textured ? 1.0f : 0.0f, alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
-      updateDynamicConstantBuffer(context_.Get(), viewModelConstants_.Get(), &constants, sizeof(constants));
+      const XMFLOAT4 nextMat(textured ? 1.0f : 0.0f, alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
+      if (!hasLastVmMat || nextMat.x != lastVmMat.x || nextMat.y != lastVmMat.y) {
+        constants.material = nextMat;
+        updateDynamicConstantBuffer(context_.Get(), viewModelConstants_.Get(), &constants, sizeof(constants));
+        lastVmMat = nextMat;
+        hasLastVmMat = true;
+      }
       if (textured) {
         auto* textureView = cached->second.Get();
         context_->PSSetShaderResources(0, 1, &textureView);
-        // Alpha blending is the material's own `$translucent`, not a default.
-        context_->OMSetBlendState(translucent ? viewModelAlphaBlendState_.Get() : nullptr,
-          nullptr, 0xffffffffu);
+        ID3D11BlendState* wantBlend = translucent ? viewModelAlphaBlendState_.Get() : nullptr;
+        if (wantBlend != lastVmBlend) {
+          context_->OMSetBlendState(wantBlend, nullptr, 0xffffffffu);
+          lastVmBlend = wantBlend;
+        }
         if (translucent) ++viewModelBlendedRanges_;
         if (alphaTest) ++viewModelAlphaTestedRanges_;
         // A bind served out of the cache. It counts only when a texture was
@@ -1199,6 +1220,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       } else {
         context_->PSSetShaderResources(0, 1, &nullView);
         context_->OMSetBlendState(cloakBlend, nullptr, 0xffffffffu);
+        lastVmBlend = cloakBlend;
         ++viewModelFallbackRanges_;
         // The flat-colour range: every advanced branch is off for it, and the
         // fallback counters are what say so rather than leaving a reader to
@@ -1311,11 +1333,10 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
       // the body's MDL names two slots for two meshes, and binding one texture
       // for the whole buffer paints the scope with the rifle's albedo.
       std::vector<std::int32_t> boundSlots;
+      bool hasLastWeaponMat = false;
+      XMFLOAT4 lastWeaponMat{};
+      ID3D11BlendState* lastWeaponBlend = reinterpret_cast<ID3D11BlendState*>(static_cast<std::uintptr_t>(1));
       for (const auto& range : viewModelWeaponDrawRanges_) {
-        // T6.2: the weapon body resolves its skin family the same way the arms
-        // do, from the same state, so a BLU (or any other declared family)
-        // weapon body is drawn with that family's own material slot instead of
-        // the one-size flag the pass used to have.
         const auto& variant = viewModelWeaponState_.skinFamily < kViewModelSkinFamilyVariants
           && !range.variants[viewModelWeaponState_.skinFamily].materialKey.empty()
           ? range.variants[viewModelWeaponState_.skinFamily]
@@ -1328,19 +1349,22 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
           ? viewModelMaterialTextures_.end()
           : viewModelMaterialTextures_.find(materialKey);
         const bool textured = cached != viewModelMaterialTextures_.end();
-        weaponConstants.material = XMFLOAT4(textured ? 1.0f : 0.0f,
-          alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
-        updateDynamicConstantBuffer(context_.Get(), viewModelConstants_.Get(), &weaponConstants, sizeof(weaponConstants));
+        const XMFLOAT4 nextMat(textured ? 1.0f : 0.0f, alphaTest ? 1.0f : 0.0f, 0.0f, 0.0f);
+        if (!hasLastWeaponMat || nextMat.x != lastWeaponMat.x || nextMat.y != lastWeaponMat.y) {
+          weaponConstants.material = nextMat;
+          updateDynamicConstantBuffer(context_.Get(), viewModelConstants_.Get(), &weaponConstants, sizeof(weaponConstants));
+          lastWeaponMat = nextMat;
+          hasLastWeaponMat = true;
+        }
         if (textured) {
           auto* textureView = cached->second.Get();
           bindSlot0(textureView, "weapon-range");
-          // T19: the leak question, asked at the draw. A range drawn while a
-          // world atlas is at t0 is the defect this counter exists for; the
-          // gate wants it at 0 and the mutation binds the atlas here to prove
-          // the number can move.
           if (isWorldAtlasView(lastSlot0View_)) ++weaponDrawsWithWorldAtlas_;
-          context_->OMSetBlendState(translucent ? viewModelAlphaBlendState_.Get() : nullptr,
-            nullptr, 0xffffffffu);
+          ID3D11BlendState* wantBlend = translucent ? viewModelAlphaBlendState_.Get() : nullptr;
+          if (wantBlend != lastWeaponBlend) {
+            context_->OMSetBlendState(wantBlend, nullptr, 0xffffffffu);
+            lastWeaponBlend = wantBlend;
+          }
           ++viewModelWeaponTexturedRanges_;
           if (std::find(boundSlots.begin(), boundSlots.end(), slot) == boundSlots.end()) {
             boundSlots.push_back(slot);
@@ -1360,6 +1384,7 @@ bool Renderer::drawViewModel(std::uint32_t viewportWidth, std::uint32_t viewport
           // mistaken for a texture that happened to be white.
           bindSlot0(nullView, "weapon-range-fallback");
           context_->OMSetBlendState(cloakBlend, nullptr, 0xffffffffu);
+          lastWeaponBlend = cloakBlend;
           ++viewModelWeaponFallbackRanges_;
         }
         context_->Draw(range.vertexCount, range.firstVertex);

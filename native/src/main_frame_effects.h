@@ -21,22 +21,244 @@
       }
       // ---- P4: the gameplay-effects draw list ----------------------------------
       {
+        struct ResolvedExplosion {
+          std::int32_t tick = 0;
+          std::int32_t team = 0;
+          float origin[3] = {0.0f, 0.0f, 0.0f};
+          float baseRadius = 48.0f;
+          bool synthesized = false;
+        };
+        static std::uint64_t s_expCacheGen = 0;
+        static std::size_t s_expCacheTimelineSize = 0;
+        static std::size_t s_expCacheTempSize = 0;
+        static std::size_t s_expCacheSamplesSize = 0;
+        static std::size_t s_expCacheSchemaSize = 0;
+        static std::vector<ResolvedExplosion> s_resolvedExplosions;
+        const bool explosionFxEnabled = persistent.render.explosionEffects
+          && (interactivePlayback || persistent.explosionEffectsGiven);
+        const bool stickyRadiusEnabled = persistent.render.stickyBlastRadius;
+        const auto& projTimeline = demoNetworkSummary.projectileTimeline;
+        const auto& tempEvents = demoNetworkSummary.tempEntityEvents;
+        const auto& allProjSamples = demoNetworkSummary.projectileTrackSamples;
+        if ((explosionFxEnabled || stickyRadiusEnabled) && sceneTickKnown
+            && (s_expCacheGen != g_demoSessionGeneration
+                || s_expCacheTimelineSize != projTimeline.size()
+                || s_expCacheTempSize != tempEvents.size()
+                || s_expCacheSamplesSize != allProjSamples.size()
+                || s_expCacheSchemaSize != demoNetworkSummary.serverClassSchemas.size())) {
+          s_expCacheGen = g_demoSessionGeneration;
+          s_expCacheTimelineSize = projTimeline.size();
+          s_expCacheTempSize = tempEvents.size();
+          s_expCacheSamplesSize = allProjSamples.size();
+          s_expCacheSchemaSize = demoNetworkSummary.serverClassSchemas.size();
+          s_resolvedExplosions.clear();
+          const auto& schemas = demoNetworkSummary.serverClassSchemas;
+          const auto classNameOf = [&](std::int32_t cid) -> const std::string* {
+            if (cid < 0) return nullptr;
+            if (static_cast<std::size_t>(cid) < schemas.size()
+                && schemas[static_cast<std::size_t>(cid)].id == static_cast<std::uint32_t>(cid)) {
+              return &schemas[static_cast<std::size_t>(cid)].name;
+            }
+            for (const auto& sc : schemas) {
+              if (sc.id == static_cast<std::uint32_t>(cid)) return &sc.name;
+            }
+            return nullptr;
+          };
+          auto explosiveKindRadius = [&](std::int32_t cid, std::int32_t ptype, float& outR) -> bool {
+            const auto* name = classNameOf(cid);
+            if (!name) return false;
+            if (*name == "CTFProjectile_Rocket" || *name == "CTFProjectile_SentryRocket"
+                || *name == "CTFProjectile_EnergyBall") {
+              outR = 48.0f;
+              return true;
+            }
+            if (*name == "CTFGrenadePipebombProjectile") {
+              outR = (ptype == 2) ? 32.0f : 48.0f;
+              return true;
+            }
+            if (*name == "CTFProjectile_Flare") {
+              outR = 36.0f;
+              return false;  // only match CTETFExplosion, never synthesize stock flare puffs
+            }
+            return false;
+          };
+          const bool samplesSorted = allProjSamples.size() <= 1u
+            || allProjSamples.front().tick <= allProjSamples.back().tick;
+          const auto resolveTeamFromSamples = [&](std::int32_t tick, const float org[3],
+                                                  std::int32_t& outTeam, float& outBaseR) {
+            if (allProjSamples.empty() || !samplesSorted) return;
+            float bestDistSq = 260.0f * 260.0f;
+            const auto pBegin = std::lower_bound(allProjSamples.begin(), allProjSamples.end(), tick - 14,
+              [](const tf2::native::ProjectileTrackSample& s, std::int32_t t) { return s.tick < t; });
+            const auto pEnd = std::upper_bound(pBegin, allProjSamples.end(), tick + 2,
+              [](std::int32_t t, const tf2::native::ProjectileTrackSample& s) { return t < s.tick; });
+            for (auto pIt = pBegin; pIt != pEnd; ++pIt) {
+              const auto& prow = *pIt;
+              const float dx = prow.origin[0] - org[0];
+              const float dy = prow.origin[1] - org[1];
+              const float dz = prow.origin[2] - org[2];
+              const float d2 = dx * dx + dy * dy + dz * dz;
+              if (d2 >= bestDistSq) continue;
+              bestDistSq = d2;
+              if (outTeam == 0 && prow.hasTeam && (prow.teamRaw == 2 || prow.teamRaw == 3)) {
+                outTeam = static_cast<std::int32_t>(prow.teamRaw);
+              }
+              float candR = outBaseR;
+              (void)explosiveKindRadius(prow.classId, prow.type, candR);
+              outBaseR = candR;
+            }
+          };
+          // Pass 1: all explicit CTETFExplosion / CTEExplosion temp-entity events.
+          // Read from tempEntityEvents (cap 131072, carries exact shooterTeam snapshot at explosion tick).
+          bool usedTempEvents = false;
+          for (const auto& ev : tempEvents) {
+            if (!ev.hasOrigin) continue;
+            if (ev.className != "CTETFExplosion" && ev.className != "CTEExplosion") continue;
+            usedTempEvents = true;
+            ResolvedExplosion re{};
+            re.tick = ev.tick;
+            re.team = (ev.shooterTeam == 2 || ev.shooterTeam == 3)
+              ? static_cast<std::int32_t>(ev.shooterTeam) : 0;
+            std::copy_n(ev.origin, 3, re.origin);
+            re.baseRadius = ev.hasRadius && ev.radius > 0
+              ? std::clamp(static_cast<float>(ev.radius) * 0.40f, 24.0f, 80.0f)
+              : 48.0f;
+            resolveTeamFromSamples(ev.tick, ev.origin, re.team, re.baseRadius);
+            if (ev.hasRadius && ev.radius > 0) {
+              re.baseRadius = std::clamp(static_cast<float>(ev.radius) * 0.40f, 24.0f, 80.0f);
+            }
+            s_resolvedExplosions.push_back(re);
+          }
+          if (!usedTempEvents) {
+            for (const auto& ev : projTimeline) {
+              if (!ev.hasOrigin) continue;
+              if (ev.className != "CTETFExplosion" && ev.className != "CTEExplosion") continue;
+              ResolvedExplosion re{};
+              re.tick = ev.tick;
+              std::copy_n(ev.origin, 3, re.origin);
+              re.baseRadius = ev.hasRadius && ev.radius > 0
+                ? std::clamp(static_cast<float>(ev.radius) * 0.40f, 24.0f, 80.0f)
+                : 48.0f;
+              resolveTeamFromSamples(ev.tick, ev.origin, re.team, re.baseRadius);
+              if (ev.hasRadius && ev.radius > 0) {
+                re.baseRadius = std::clamp(static_cast<float>(ev.radius) * 0.40f, 24.0f, 80.0f);
+              }
+              s_resolvedExplosions.push_back(re);
+            }
+          }
+          std::sort(s_resolvedExplosions.begin(), s_resolvedExplosions.end(),
+            [](const ResolvedExplosion& a, const ResolvedExplosion& b) { return a.tick < b.tick; });
+          const std::size_t explicitCount = s_resolvedExplosions.size();
+          // Pass 2: synthesize missing detonations when an explosive projectile ends its lifetime
+          // without a matching CTETFExplosion/CTEExplosion within +/-8 ticks and 260 HU.
+          if (!allProjSamples.empty()) {
+            struct ProjEnd {
+              std::int32_t lastTick = 0;
+              std::int32_t classId = -1;
+              std::int32_t type = 0;
+              std::int32_t team = 0;
+              float origin[3] = {0.0f, 0.0f, 0.0f};
+              float baseRadius = 48.0f;
+            };
+            std::int32_t maxSampleTick = 0;
+            std::unordered_map<std::uint64_t, ProjEnd> ends;
+            for (const auto& s : allProjSamples) {
+              if (s.tick > maxSampleTick) maxSampleTick = s.tick;
+              float baseR = 48.0f;
+              if (!explosiveKindRadius(s.classId, s.type, baseR)) continue;
+              const std::uint64_t key = (static_cast<std::uint64_t>(s.entityIndex) << 32)
+                | static_cast<std::uint64_t>(s.generation);
+              auto& e = ends[key];
+              if (s.tick >= e.lastTick) {
+                e.lastTick = s.tick;
+                e.classId = s.classId;
+                e.type = s.type;
+                e.baseRadius = baseR;
+                std::copy_n(s.origin, 3, e.origin);
+                if (s.hasTeam && (s.teamRaw == 2 || s.teamRaw == 3)) {
+                  e.team = static_cast<std::int32_t>(s.teamRaw);
+                }
+              }
+            }
+            for (const auto& [k, e] : ends) {
+              (void)k;
+              if (e.lastTick >= maxSampleTick - 2) continue;
+              bool covered = false;
+              auto cIt = std::lower_bound(s_resolvedExplosions.begin(),
+                s_resolvedExplosions.begin() + static_cast<std::ptrdiff_t>(explicitCount),
+                e.lastTick - 8,
+                [](const ResolvedExplosion& r, std::int32_t t) { return r.tick < t; });
+              auto cEnd = std::upper_bound(cIt,
+                s_resolvedExplosions.begin() + static_cast<std::ptrdiff_t>(explicitCount),
+                e.lastTick + 8,
+                [](std::int32_t t, const ResolvedExplosion& r) { return t < r.tick; });
+              for (; cIt != cEnd; ++cIt) {
+                const float dx = cIt->origin[0] - e.origin[0];
+                const float dy = cIt->origin[1] - e.origin[1];
+                const float dz = cIt->origin[2] - e.origin[2];
+                if (dx * dx + dy * dy + dz * dz <= 260.0f * 260.0f) {
+                  covered = true;
+                  break;
+                }
+              }
+              if (!covered) {
+                ResolvedExplosion re{};
+                re.tick = e.lastTick;
+                re.team = e.team;
+                re.baseRadius = e.baseRadius;
+                re.synthesized = true;
+                std::copy_n(e.origin, 3, re.origin);
+                s_resolvedExplosions.push_back(re);
+              }
+            }
+            std::sort(s_resolvedExplosions.begin(), s_resolvedExplosions.end(),
+              [](const ResolvedExplosion& a, const ResolvedExplosion& b) { return a.tick < b.tick; });
+          }
+          traceFmt("fx: explosionCache explicit=%zu total=%zu samples=%zu",
+            explicitCount, s_resolvedExplosions.size(), allProjSamples.size());
+        }
+
+        const double safeTickRate = g_playback.tickRate > 0.0 ? g_playback.tickRate : 66.666666;
+        constexpr double kExplosionDurationSec = 0.42;
+        const double explosionTickSpan = kExplosionDurationSec * safeTickRate;
+        const double nowFracTick = (interactivePlayback && g_playback.enabled
+            && std::isfinite(g_playbackControl.fractionalTick()))
+          ? g_playbackControl.fractionalTick()
+          : static_cast<double>(sceneTick);
+        bool hasActiveExplosionNow = false;
+        if (explosionFxEnabled && sceneTickKnown && !s_resolvedExplosions.empty()) {
+          const std::int32_t minExpTick = static_cast<std::int32_t>(std::floor(nowFracTick - explosionTickSpan)) - 1;
+          const std::int32_t maxExpTick = static_cast<std::int32_t>(std::ceil(nowFracTick)) + 1;
+          auto aIt = std::lower_bound(s_resolvedExplosions.begin(), s_resolvedExplosions.end(), minExpTick,
+            [](const ResolvedExplosion& r, std::int32_t t) { return r.tick < t; });
+          hasActiveExplosionNow = (aIt != s_resolvedExplosions.end() && aIt->tick <= maxExpTick);
+        }
+
         static std::int32_t s_lastGpFxTick = -2;
+        static double s_lastGpFxFracTick = -1000.0;
         static std::uint64_t s_lastGpFxGen = 0;
         static unsigned s_lastGpFxParts = 0;
         static bool s_lastGpFxCli = false;
         static bool s_lastGpFxInteractive = false;
         static bool s_lastGpFxValid = false;
+        static bool s_lastGpFxExplosions = false;
+        static bool s_lastGpFxStickyRadius = false;
         static std::size_t s_lastSentryLaserCount = 0;
         const unsigned curFxParts = tf2::native::main_internal::g_cliGameplayFxParts;
+        const bool subTickExpChanged = hasActiveExplosionNow
+          && std::fabs(nowFracTick - s_lastGpFxFracTick) > 1.0e-4;
         const bool needGpFxRebuild = !s_lastGpFxValid
           || sentryLasers.size() != s_lastSentryLaserCount
           || s_lastGpFxGen != g_demoSessionGeneration
           || s_lastGpFxTick != sceneTick
+          || subTickExpChanged
           || s_lastGpFxParts != curFxParts
           || s_lastGpFxCli != tf2::native::main_internal::g_cliGameplayFx
-          || s_lastGpFxInteractive != interactivePlayback;
-      if (needGpFxRebuild && (tf2::native::main_internal::g_cliGameplayFx || (interactivePlayback && sceneTickKnown)
+          || s_lastGpFxInteractive != interactivePlayback
+          || s_lastGpFxExplosions != explosionFxEnabled
+          || s_lastGpFxStickyRadius != stickyRadiusEnabled;
+      if (needGpFxRebuild && (tf2::native::main_internal::g_cliGameplayFx
+          || ((interactivePlayback || explosionFxEnabled || stickyRadiusEnabled) && sceneTickKnown)
           || !sentryLasers.empty())) {
         const unsigned fxParts = curFxParts;
         tf2::native::FxBuildOptions fxOptions;
@@ -55,7 +277,6 @@
         }
         if (interactivePlayback && sceneTickKnown) {
           const int trailTicks = tf2::native::trajectoryLingerTicks(280, g_playback.tickRate);
-          const auto& allProjSamples = demoNetworkSummary.projectileTrackSamples;
           static std::uint64_t s_rocketClsGen = 0;
           static std::int32_t s_rocketClsId = -1;
           static std::int32_t s_sentryRocketClsId = -1;
@@ -92,118 +313,124 @@
             fxList.enabled = true;
             fxList.tick = sceneTick;
           }
-          // v0.1.5: RED/BLU spherical explosion FX for rockets, stickies, and grenades.
-          // Pop-in (~0.06s) followed by quadratic fade-out (~0.32s), total ~0.38s matching TF2.
-          const int explosionTicks = std::max(
-            1, static_cast<int>(std::lround(0.38 * g_playback.tickRate)));
-          const auto& projTimeline = demoNetworkSummary.projectileTimeline;
-          const bool projTimelineSorted = projTimeline.size() <= 1u
-            || projTimeline.front().tick <= projTimeline.back().tick;
-          auto expBegin = projTimeline.begin();
-          auto expEnd = projTimeline.end();
-          if (projTimelineSorted && !projTimeline.empty()) {
-            expBegin = std::lower_bound(projTimeline.begin(), projTimeline.end(), sceneTick - explosionTicks,
-              [](const tf2::native::ProjectileTimelineEvent& e, std::int32_t t) { return e.tick < t; });
-            expEnd = std::upper_bound(expBegin, projTimeline.end(), sceneTick,
-              [](std::int32_t t, const tf2::native::ProjectileTimelineEvent& e) { return t < e.tick; });
-          }
+        }
+        std::size_t drawnExplosions = 0;
+        if (explosionFxEnabled && sceneTickKnown && !s_resolvedExplosions.empty()) {
+          const std::int32_t minExpTick = static_cast<std::int32_t>(std::floor(nowFracTick - explosionTickSpan)) - 1;
+          const std::int32_t maxExpTick = static_cast<std::int32_t>(std::ceil(nowFracTick)) + 1;
+          auto expBegin = std::lower_bound(s_resolvedExplosions.begin(), s_resolvedExplosions.end(), minExpTick,
+            [](const ResolvedExplosion& e, std::int32_t t) { return e.tick < t; });
+          auto expEnd = std::upper_bound(expBegin, s_resolvedExplosions.end(), maxExpTick,
+            [](std::int32_t t, const ResolvedExplosion& e) { return t < e.tick; });
           for (auto expIt = expBegin; expIt != expEnd; ++expIt) {
             const auto& ev = *expIt;
-            if (!ev.hasOrigin) continue;
-            if (ev.className != "CTETFExplosion" && ev.className != "CTEExplosion") continue;
-            const std::int32_t dt = sceneTick - ev.tick;
-            if (dt < 0 || dt > explosionTicks) continue;
-            std::int32_t team = 0;
-            if (ev.hasOwner && ev.owner >= 1) {
-              const std::size_t ownerSlot = static_cast<std::size_t>(ev.owner);
-              if (ownerSlot < currentEntityStates.size() && currentEntityStates[ownerSlot].classId >= 0) {
-                const auto& props = currentEntityStates[ownerSlot].properties;
-                auto it = props.find("m_iTeamNum");
-                if (it == props.end()) it = props.find("DT_BaseEntity.m_iTeamNum");
-                if (it != props.end() && it->second.type == tf2::native::SendPropType::Int) {
-                  team = static_cast<std::int32_t>(it->second.intValue);
-                }
-              }
-            }
-            if (team != 2 && team != 3) {
-              float bestDistSq = 240.0f * 240.0f;
-              const auto& pSamples = demoNetworkSummary.projectileTrackSamples;
-              const auto pBegin = std::lower_bound(pSamples.begin(), pSamples.end(), ev.tick - 12,
-                [](const tf2::native::ProjectileTrackSample& s, std::int32_t t) { return s.tick < t; });
-              const auto pEnd = std::upper_bound(pBegin, pSamples.end(), ev.tick + 2,
-                [](std::int32_t t, const tf2::native::ProjectileTrackSample& s) { return t < s.tick; });
-              for (auto pIt = pBegin; pIt != pEnd; ++pIt) {
-                const auto& prow = *pIt;
-                std::int32_t pteam = prow.hasTeam ? static_cast<std::int32_t>(prow.teamRaw) : 0;
-                if (pteam != 2 && pteam != 3 && prow.hasOwner && prow.ownerIndex >= 1
-                    && static_cast<std::size_t>(prow.ownerIndex) < currentEntityStates.size()) {
-                  const auto& props = currentEntityStates[prow.ownerIndex].properties;
-                  auto it = props.find("m_iTeamNum");
-                  if (it == props.end()) it = props.find("DT_BaseEntity.m_iTeamNum");
-                  if (it != props.end() && it->second.type == tf2::native::SendPropType::Int) {
-                    pteam = static_cast<std::int32_t>(it->second.intValue);
-                  }
-                }
-                if (pteam != 2 && pteam != 3) continue;
-                const float dx = prow.origin[0] - ev.origin[0];
-                const float dy = prow.origin[1] - ev.origin[1];
-                const float dz = prow.origin[2] - ev.origin[2];
-                const float d2 = dx * dx + dy * dy + dz * dz;
-                if (d2 < bestDistSq) {
-                  bestDistSq = d2;
-                  team = pteam;
-                }
-              }
-            }
-            const float t = static_cast<float>(dt) / static_cast<float>(explosionTicks);
-            float fade = 0.0f;
+            const double ageSec = (nowFracTick - static_cast<double>(ev.tick)) / safeTickRate;
+            if (ageSec < 0.0 || ageSec > kExplosionDurationSec) continue;
+            // Demo-time driven pop-in (~0.06s) + smooth quadratic fade-out (~0.36s, total 0.42s),
+            // so slow motion (0.25x/0.5x), pause, and scrub match game timing exactly.
+            const float t = static_cast<float>(ageSec / kExplosionDurationSec);
+            float alpha = 0.0f;
             float scale = 1.0f;
-            if (t < 0.16f) {
-              fade = t / 0.16f;
-              scale = 0.35f + 0.65f * fade;
+            if (t < 0.14f) {
+              const float u = t / 0.14f;
+              const float inv = 1.0f - u;
+              alpha = u;
+              scale = 0.24f + 0.76f * (1.0f - inv * inv);
             } else {
-              const float u = (t - 0.16f) / 0.84f;
-              fade = (1.0f - u) * (1.0f - u);
-              scale = 1.0f + 0.30f * u;
+              const float u = (t - 0.14f) / 0.86f;
+              alpha = (1.0f - u) * (1.0f - u);
+              scale = 1.0f + 0.28f * u;
             }
-            const float baseR = ev.hasRadius
-              ? std::clamp(static_cast<float>(ev.radius) * 0.42f, 40.0f, 96.0f)
-              : 64.0f;
-            tf2::native::FxSprite outer{};
+            std::int32_t team = ev.team;
+            tf2::native::FxSphere outer{};
             std::copy_n(ev.origin, 3, outer.center);
-            outer.radius = baseR * scale;
+            outer.radius = ev.baseRadius * scale;
+            outer.isRangeShell = false;
             outer.blend = tf2::native::FxBlend::Alpha;
-            tf2::native::FxSprite core{};
+            tf2::native::FxSphere core{};
             std::copy_n(ev.origin, 3, core.center);
-            core.radius = baseR * 0.56f * scale;
+            core.radius = ev.baseRadius * 0.58f * scale;
+            core.isRangeShell = false;
             core.blend = tf2::native::FxBlend::Additive;
             if (team == 2) {
-              outer.color[0] = 0.96f; outer.color[1] = 0.24f; outer.color[2] = 0.16f;
-              core.color[0] = 1.00f; core.color[1] = 0.72f; core.color[2] = 0.40f;
+              outer.color[0] = 0.96f; outer.color[1] = 0.20f; outer.color[2] = 0.14f;
+              core.color[0] = 1.00f; core.color[1] = 0.56f; core.color[2] = 0.34f;
             } else if (team == 3) {
-              outer.color[0] = 0.18f; outer.color[1] = 0.56f; outer.color[2] = 0.98f;
-              core.color[0] = 0.62f; core.color[1] = 0.88f; core.color[2] = 1.00f;
+              outer.color[0] = 0.14f; outer.color[1] = 0.52f; outer.color[2] = 0.98f;
+              core.color[0] = 0.52f; core.color[1] = 0.86f; core.color[2] = 1.00f;
             } else {
               outer.color[0] = 1.00f; outer.color[1] = 0.56f; outer.color[2] = 0.16f;
               core.color[0] = 1.00f; core.color[1] = 0.90f; core.color[2] = 0.64f;
             }
-            outer.color[3] = 0.72f * fade;
-            core.color[3] = 0.85f * fade * (1.0f - 0.35f * t);
-            fxList.sprites.push_back(outer);
-            fxList.sprites.push_back(core);
+            outer.color[3] = 0.62f * alpha;
+            core.color[3] = 0.72f * alpha * (1.0f - 0.30f * t);
+            fxList.spheres.push_back(outer);
+            fxList.spheres.push_back(core);
             fxList.enabled = true;
             fxList.tick = sceneTick;
+            ++drawnExplosions;
+          }
+        }
+        std::size_t drawnStickyRanges = 0;
+        std::size_t skippedAirStickies = 0;
+        if (stickyRadiusEnabled && sceneTickKnown && g_gameplayFxReadingValid) {
+          constexpr float kStickyOuterRadiusHu = 146.0f;
+          constexpr float kStickyInnerRadiusHu = 73.0f;  // 50% radius -> TF2 75%-100% high-damage core
+          for (const auto& proj : g_gameplayFxReading.projectiles) {
+            // TF_GL_MODE_REMOTE_DETONATE (1): active damage-dealing stickybomb.
+            if (proj.kind != tf2::native::FxProjectileKind::Pipebomb || proj.type != 1) continue;
+            // Only show blast range for stickies resting on world geometry (not flying mid-air).
+            const bool grounded = proj.hasTouched ? proj.touched : proj.atRest;
+            if (!grounded) {
+              ++skippedAirStickies;
+              continue;
+            }
+            std::int32_t team = proj.team;
+            if (team != 2 && team != 3 && proj.owner >= 1) {
+              if (const auto* ownerP = g_gameplayFxReading.player(proj.owner)) team = ownerP->team;
+            }
+            tf2::native::FxSphere outer{};
+            std::copy_n(proj.origin, 3, outer.center);
+            outer.radius = kStickyOuterRadiusHu;
+            outer.isRangeShell = true;
+            outer.isInnerRange = false;
+            outer.rimBoost = 0.28f;
+            outer.blend = tf2::native::FxBlend::Alpha;
+
+            tf2::native::FxSphere inner{};
+            std::copy_n(proj.origin, 3, inner.center);
+            inner.radius = kStickyInnerRadiusHu;
+            inner.isRangeShell = true;
+            inner.isInnerRange = true;
+            inner.rimBoost = 0.20f;
+            inner.blend = tf2::native::FxBlend::Alpha;
+
+            if (team == 2) {
+              outer.color[0] = 0.96f; outer.color[1] = 0.20f; outer.color[2] = 0.16f; outer.color[3] = 0.032f;
+              inner.color[0] = 1.00f; inner.color[1] = 0.24f; inner.color[2] = 0.18f; inner.color[3] = 0.068f;
+            } else if (team == 3) {
+              outer.color[0] = 0.14f; outer.color[1] = 0.56f; outer.color[2] = 1.00f; outer.color[3] = 0.032f;
+              inner.color[0] = 0.22f; inner.color[1] = 0.68f; inner.color[2] = 1.00f; inner.color[3] = 0.068f;
+            } else {
+              outer.color[0] = 0.95f; outer.color[1] = 0.72f; outer.color[2] = 0.22f; outer.color[3] = 0.028f;
+              inner.color[0] = 1.00f; inner.color[1] = 0.78f; inner.color[2] = 0.28f; inner.color[3] = 0.055f;
+            }
+            fxList.spheres.push_back(inner);
+            fxList.spheres.push_back(outer);
+            fxList.enabled = true;
+            fxList.tick = sceneTick;
+            ++drawnStickyRanges;
           }
         }
         char fxLine[256];
         std::snprintf(fxLine, sizeof(fxLine),
-          "fx: list beams=%zu charged=%zu flames=%zu airblasts=%zu kritz=%zu auras=%zu skippedNoOrigin=%zu",
+          "fx: list beams=%zu charged=%zu flames=%zu airblasts=%zu kritz=%zu auras=%zu skippedNoOrigin=%zu explosions=%zu stickyRanges=%zu stickyAirSkipped=%zu",
           fxList.beams, fxList.chargedBeams, fxList.flames, fxList.airblasts, fxList.kritzSparks,
-          fxList.auras, fxList.skippedNoOrigin);
+          fxList.auras, fxList.skippedNoOrigin, drawnExplosions, drawnStickyRanges, skippedAirStickies);
         if (g_gameplayFxLastListLine != fxLine) {
           g_gameplayFxLastListLine = fxLine;
-          traceFmt("%s tick=%d sprites=%zu ribbons=%zu", fxLine, static_cast<int>(sceneTick),
-            fxList.sprites.size(), fxList.ribbons.size());
+          traceFmt("%s tick=%d sprites=%zu ribbons=%zu spheres=%zu", fxLine, static_cast<int>(sceneTick),
+            fxList.sprites.size(), fxList.ribbons.size(), fxList.spheres.size());
         }
         // P4 evidence: where the sprites actually sit, in map units, on EVERY
         // frame rather than only when the counts change. A camera aimed at the
@@ -223,10 +450,13 @@
         renderer.setGameplayFx(fxList);
         s_lastGpFxGen = g_demoSessionGeneration;
         s_lastGpFxTick = sceneTick;
+        s_lastGpFxFracTick = nowFracTick;
         s_lastGpFxParts = curFxParts;
         s_lastGpFxCli = tf2::native::main_internal::g_cliGameplayFx;
         s_lastGpFxInteractive = interactivePlayback;
         s_lastGpFxValid = sceneTickKnown;
+        s_lastGpFxExplosions = explosionFxEnabled;
+        s_lastGpFxStickyRadius = stickyRadiusEnabled;
         s_lastSentryLaserCount = sentryLasers.size();
       }
       }
@@ -326,8 +556,17 @@
               const std::size_t meshIdx = found->second;
               if (meshScanned[meshIdx] == 0u) {
                 meshScanned[meshIdx] = 1u;
-                const auto& verts = staticPropMeshes[meshIdx].vertices;
-                if (!verts.empty()) {
+                const auto& mesh = staticPropMeshes[meshIdx];
+                if (mesh.hasLocalBounds) {
+                  LocalBounds b;
+                  b.valid = true;
+                  for (int a = 0; a < 3; ++a) {
+                    b.minP[a] = mesh.localMin[a];
+                    b.maxP[a] = mesh.localMax[a];
+                  }
+                  meshBounds[meshIdx] = b;
+                } else if (!mesh.vertices.empty()) {
+                  const auto& verts = mesh.vertices;
                   LocalBounds b;
                   b.valid = true;
                   for (int a = 0; a < 3; ++a) {
@@ -529,7 +768,8 @@
               static_cast<double>(std::sqrt((std::max)(0.0f, top.distSq))));
           }
           if (!asyncAttach.worker.valid()
-              && !viewModelCompanion.loading && !viewModelWeaponBody.loading) {
+              && (top.visibilityTier == 0 || g_playback.speed > 1.25
+                  || (!viewModelCompanion.loading && !viewModelWeaponBody.loading))) {
             const bool lowMemCap = renderer.settings().preset == tf2::native::QualityPreset::LowMemory;
             try {
               asyncAttach.inFlightNormalized = top.normalizedPath;

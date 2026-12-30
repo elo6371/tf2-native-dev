@@ -355,6 +355,7 @@
     std::shared_ptr<const tf2::native::WavPcmData> wav;
     std::size_t bytes = 0;
     std::uint64_t lastUsed = 0;
+    std::list<std::string>::iterator lruIt;
   };
   struct AsyncSoundCache {
     enum : std::size_t {
@@ -364,6 +365,7 @@
     };
     std::vector<std::shared_ptr<const tf2::native::VpkArchive>> archives;
     std::mutex mutex;
+    std::list<std::string> lruOrder;
     std::unordered_map<std::string, CachedSoundEntry> entries;
     std::unordered_set<std::string> missing;
     std::size_t bytes = 0;
@@ -383,6 +385,7 @@
         const auto cached = entries.find(name);
         if (cached != entries.end()) {
           cached->second.lastUsed = ++clock;
+          lruOrder.splice(lruOrder.begin(), lruOrder, cached->second.lruIt);
           out = cached->second.wav;
           return true;
         }
@@ -397,6 +400,9 @@
             && resource.wav.valid && tf2::native::wavPcmIsPlayable(resource.wav)) {
           auto wavPtr = std::make_shared<tf2::native::WavPcmData>(std::move(resource.wav));
           wavPtr->stereoFloatCache = tf2::native::buildStereoFloatSamples(*wavPtr);
+          if (wavPtr->stereoFloatCache && !wavPtr->stereoFloatCache->empty()) {
+            std::vector<std::uint8_t>{}.swap(wavPtr->pcm);
+          }
           const std::size_t entryBytes = wavPtr->pcm.size()
             + (wavPtr->stereoFloatCache ? wavPtr->stereoFloatCache->size() * sizeof(float) : 0u);
           {
@@ -404,6 +410,7 @@
             const auto existing = entries.find(name);
             if (existing != entries.end()) {
               existing->second.lastUsed = ++clock;
+              lruOrder.splice(lruOrder.begin(), lruOrder, existing->second.lruIt);
               out = existing->second.wav;
               return true;
             }
@@ -411,14 +418,16 @@
               while (!entries.empty()
                   && (entries.size() >= kSoundCacheEntryLimit
                       || entryBytes > kSoundCacheLimit - bytes)) {
-                auto victim = entries.begin();
-                for (auto it = std::next(entries.begin()); it != entries.end(); ++it) {
-                  if (it->second.lastUsed < victim->second.lastUsed) victim = it;
+                const std::string& victimKey = lruOrder.back();
+                auto victim = entries.find(victimKey);
+                if (victim != entries.end()) {
+                  bytes -= victim->second.bytes;
+                  entries.erase(victim);
                 }
-                bytes -= victim->second.bytes;
-                entries.erase(victim);
+                lruOrder.pop_back();
               }
-              entries.emplace(name, CachedSoundEntry{wavPtr, entryBytes, ++clock});
+              lruOrder.push_front(name);
+              entries.emplace(name, CachedSoundEntry{wavPtr, entryBytes, ++clock, lruOrder.begin()});
               bytes += entryBytes;
             }
           }

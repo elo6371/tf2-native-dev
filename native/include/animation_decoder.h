@@ -123,6 +123,11 @@ struct AnimationAutoLayer {
   float end = 1.0f;
 };
 
+struct AnimationWeaponHideEvent {
+  float cycle = 0.0f;
+  bool hide = false;
+};
+
 struct AnimationSequence {
   std::string label;
   std::int32_t flags = 0;
@@ -138,6 +143,7 @@ struct AnimationSequence {
   float fadeInSeconds = 0.0f;
   float fadeOutSeconds = 0.0f;
   std::vector<AnimationAutoLayer> autoLayers;
+  std::vector<AnimationWeaponHideEvent> weaponHideEvents;
 };
 
 struct AnimationModel {

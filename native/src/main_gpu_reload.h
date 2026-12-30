@@ -25,8 +25,8 @@
     traceFmt("gpu: reload-stage stage=aux lastError=0x%08lX", static_cast<unsigned long>(renderer.lastError()));
     // M3: If CPU lightmapAtlas was released after the initial upload and we are recovering
     // from a GPU device reset (TDR), rebuild the lightmap atlas on demand from the BSP.
-    if (displayMap.lightmapAtlas.empty()
-        && displayMap.lightmapAtlasWidth > 0 && displayMap.lightmapAtlasHeight > 0
+    if (((displayMap.lightmapAtlas.empty() && displayMap.lightmapAtlasWidth > 0 && displayMap.lightmapAtlasHeight > 0)
+         || (displayMap.valid && displayMap.triangles.empty() && worldGeometry != WorldGeometryFilter::None))
         && assets.valid() && !g_resolvedMapName.empty()) {
       auto rebuilt = prepareMap(assets, g_resolvedMapName);
       if (!rebuilt.map.lightmapAtlas.empty()) {
@@ -34,6 +34,10 @@
         displayMap.lightmapAtlasWidth = rebuilt.map.lightmapAtlasWidth;
         displayMap.lightmapAtlasHeight = rebuilt.map.lightmapAtlasHeight;
         displayMap.lightmapAtlasLinearFloat = rebuilt.map.lightmapAtlasLinearFloat;
+      }
+      if (displayMap.triangles.empty() && !rebuilt.map.triangles.empty()) {
+        displayMap.triangles = std::move(rebuilt.map.triangles);
+        uploadedWorld = false;
       }
     }
     if (!renderer.uploadWorldLightmap(displayMap.lightmapAtlas,
@@ -1373,9 +1377,15 @@
             item.ownedBytes = assetChain.lookup(item.path).bytes;
           }
           const auto& bytes = item.externalBytes ? *item.externalBytes : item.ownedBytes;
-          if (bytes.empty()) continue;
+          if (bytes.empty()) {
+            std::vector<std::uint8_t>{}.swap(item.ownedBytes);
+            continue;
+          }
           tf2::native::VtfTexture texture;
-          if (!texture.parse(bytes)) continue;
+          if (!texture.parse(bytes)) {
+            std::vector<std::uint8_t>{}.swap(item.ownedBytes);
+            continue;
+          }
           const auto& header = texture.header();
           item.decoded.width = header.width;
           item.decoded.height = header.height;
@@ -1398,6 +1408,8 @@
               item.decoded.decodedPixels = static_cast<std::size_t>(item.decoded.width) * item.decoded.height;
             }
           }
+          // Drop raw VTF bytes immediately so decoded pixels and raw bytes do not overlap across all props.
+          std::vector<std::uint8_t>{}.swap(item.ownedBytes);
         }
       });
       for (auto& item : pendingModelDecodes) {
@@ -1405,6 +1417,7 @@
           parallelModelVtfs.emplace(std::move(item.path), std::move(item.decoded));
         }
       }
+      decltype(pendingModelDecodes){}.swap(pendingModelDecodes);
 
       std::vector<PendingDecode> pendingOverlayDecodes;
       std::unordered_set<std::string> queuedOverlayPaths;
@@ -1474,10 +1487,15 @@
       if (!vertices) return false;
       if (!renderer.uploadEntityModelMesh(prepared.cacheKey, *vertices, prepared.runs,
             prepared.priority)) {
+        const HRESULT err = renderer.lastError();
         traceFmt("gpu: model %zu/%zu mesh-refused key=%s lastError=0x%08lX refusal=0x%08lX", preparedIndex,
           preparedEntityMeshes.size(), prepared.cacheKey.c_str(),
-          static_cast<unsigned long>(renderer.lastError()),
+          static_cast<unsigned long>(err),
           static_cast<unsigned long>(renderer.lastRefusal()));
+        if (err != S_OK && err != DXGI_ERROR_DEVICE_REMOVED && err != DXGI_ERROR_DEVICE_RESET
+            && err != DXGI_ERROR_DEVICE_HUNG && err != DXGI_ERROR_DRIVER_INTERNAL_ERROR) {
+          renderer.clearLastErrorIf(err);
+        }
         continue;
       }
       // Stage two of the paint path: decode one (slot, family) at a time so only
@@ -1547,10 +1565,15 @@
       if (!vertices) return false;
       if (!renderer.uploadEntityModelMesh(prepared.cacheKey, *vertices, prepared.runs,
             tf2::native::EntityMeshPriority::WorldProp, true)) {
+        const HRESULT err = renderer.lastError();
         ++staticPropMeshesRejected;
         traceFmt("gpu: static-prop mesh-refused key=%s lastError=0x%08lX refusal=0x%08lX",
-          prepared.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()),
+          prepared.cacheKey.c_str(), static_cast<unsigned long>(err),
           static_cast<unsigned long>(renderer.lastRefusal()));
+        if (err != S_OK && err != DXGI_ERROR_DEVICE_REMOVED && err != DXGI_ERROR_DEVICE_RESET
+            && err != DXGI_ERROR_DEVICE_HUNG && err != DXGI_ERROR_DRIVER_INTERNAL_ERROR) {
+          renderer.clearLastErrorIf(err);
+        }
         continue;
       }
       std::size_t painted = 0;
@@ -1600,6 +1623,8 @@
               slot.materialFlags, secondRgbaPtr ? *secondRgbaPtr : kEmptyPropRgba,
               secondWidth, secondHeight, slot.proxy, &base, second,
               compressedPtr, secondCompressedPtr)) ++painted;
+        if (base.view()) parallelModelVtfs.erase(slot.vtfPath);
+        if (second && second->view()) parallelModelVtfs.erase(slot.secondVtfPath);
       }
       if (painted > 0) ++staticPropMeshesUploaded;
     }
@@ -1627,10 +1652,15 @@
       const auto& vertices = *loadedVertices;
       if (!renderer.uploadEntityModelMesh(prepared.cacheKey, vertices, prepared.runs,
             prepared.priority)) {
+        const HRESULT err = renderer.lastError();
         ++overlayMeshesRejected;
         traceFmt("gpu: overlay mesh refused key=%s lastError=0x%08lX refusal=0x%08lX",
-          prepared.cacheKey.c_str(), static_cast<unsigned long>(renderer.lastError()),
+          prepared.cacheKey.c_str(), static_cast<unsigned long>(err),
           static_cast<unsigned long>(renderer.lastRefusal()));
+        if (err != S_OK && err != DXGI_ERROR_DEVICE_REMOVED && err != DXGI_ERROR_DEVICE_RESET
+            && err != DXGI_ERROR_DEVICE_HUNG && err != DXGI_ERROR_DRIVER_INTERNAL_ERROR) {
+          renderer.clearLastErrorIf(err);
+        }
         continue;
       }
       // The body is black and the textures are not. Separate the two halves of
@@ -1762,9 +1792,14 @@
             slotRunCount, slotRunVertices, slotRunBlack, slotBlackPct, vertices.size());
         }
         if (!overlayUploaded) {
+          const HRESULT err = renderer.lastError();
           traceFmt("gpu: overlay texture refused key=%s slot=%u family=%u lastError=0x%08lX",
             prepared.cacheKey.c_str(), painted.materialSlot, painted.skinFamily,
-            static_cast<unsigned long>(renderer.lastError()));
+            static_cast<unsigned long>(err));
+          if (err != S_OK && err != DXGI_ERROR_DEVICE_REMOVED && err != DXGI_ERROR_DEVICE_RESET
+              && err != DXGI_ERROR_DEVICE_HUNG && err != DXGI_ERROR_DRIVER_INTERNAL_ERROR) {
+            renderer.clearLastErrorIf(err);
+          }
         }
       }
       g_overlayBindMeshes.push_back(prepared.cacheKey);
@@ -1981,11 +2016,54 @@
       std::vector<std::uint8_t>{}.swap(mapEnvRgba);
       for (auto& face : mapCubemapFaces) std::vector<std::uint8_t>{}.swap(face);
       std::vector<std::uint8_t>{}.swap(displayRgba);
+      // Pre-warm displacement BVH before releasing CPU world triangles.
+      if (displayMap.valid && !displayMap.triangles.empty()) {
+        (void)tf2::native::clipTracerRayToWorld(&displayMap, nullptr, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f);
+        std::vector<tf2::native::BspTriangle>{}.swap(displayMap.triangles);
+      }
+      // Ensure any remaining CPU vertex buffers on uploaded meshes are staged & freed.
+      for (auto& m : staticPropMeshes) {
+        if (!m.vertices.empty()) stagePreparedMesh(m);
+      }
+      for (auto& m : preparedEntityMeshes) {
+        if (!m.vertices.empty()) stagePreparedMesh(m);
+      }
+      for (auto& m : overlayBindMeshes) {
+        if (!m.vertices.empty()) stagePreparedMesh(m);
+      }
+      if (!mapDiskPath.empty() && mapDiskPakfileIndex && mapDiskPakfileIndex->valid() && mapPakfileBytes) {
+        const std::wstring diskPathCopy = mapDiskPath;
+        const auto diskIdxCopy = mapDiskPakfileIndex;
+        assetChain.setPakfileReader([diskPathCopy, diskIdxCopy](const std::string& assetPath,
+            std::vector<std::uint8_t>& bytes, std::string& reason) {
+          return diskIdxCopy->readEntryFromFile(diskPathCopy, assetPath, bytes, &reason);
+        });
+        mapPakfileBytes.reset();
+      }
     }
-    // M1: Do NOT call K32EmptyWorkingSet here; it only hides active pages from WS
-    // while leaving Private Commit untouched and causes hard page-fault stalls when
-    // playback begins. The .swap() calls above already return staging/cache RAM.
+    // Return completely free CRT heap segments to the OS (unlike K32EmptyWorkingSet,
+    // _heapmin() does NOT page out active working-set pages or cause page-fault stalls).
+    _heapmin();
     traceResourceMemory("after-vtf-release");
+    if (std::getenv("TF2_NATIVE_MEMORY_TRACE") != nullptr) {
+      std::size_t propRuns = 0, propSlots = 0, propCands = 0;
+      for (const auto& m : staticPropMeshes) {
+        propRuns += m.runs.size();
+        propSlots += m.paintedSlots.size();
+        propCands += m.textureCandidates.size();
+      }
+      std::size_t interpIds = 0;
+      for (const auto& s : g_entityInterpIndex.slotSeries) interpIds += s.capacity();
+      traceFmt("memory: census staticProps=%zu(runs=%zu,slots=%zu,cands=%zu) prepared=%zu overlay=%zu "
+        "interpSeries=%zu(slotIds=%zu) archHist=%zu archBase=%zu bspTris=%zu bspLeafAmb=%zu",
+        staticPropMeshes.size(), propRuns, propSlots, propCands,
+        preparedEntityMeshes.size(), overlayBindMeshes.size(),
+        g_entityInterpIndex.series.size(), interpIds,
+        demoNetworkSummary.archivedEntityHistory.size(),
+        demoNetworkSummary.entityHistoryArchive.size(),
+        displayMap.triangles.size(),
+        displayMap.leafAmbientSamples.size());
+    }
     return uploadedTexture && (uploadedWorld || !worldRequired) && uploadedModel && uploadedBones;
   };
   std::unordered_set<std::string> attemptedOnDemandProjectiles;

@@ -256,6 +256,20 @@ inline LRESULT handleWindowMessage(PopoutDualPaneState& state,
       cb.onResize(LOWORD(lParam), HIWORD(lParam));
     }
     return 0;
+  case WM_DPICHANGED: {
+    const auto* suggested = reinterpret_cast<const RECT*>(lParam);
+    if (suggested) {
+      SetWindowPos(hwnd, nullptr, suggested->left, suggested->top,
+        suggested->right - suggested->left, suggested->bottom - suggested->top,
+        SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    RECT cr{};
+    if (GetClientRect(hwnd, &cr) && cb.onResize) {
+      cb.onResize(static_cast<unsigned>((std::max)(0L, cr.right - cr.left)),
+        static_cast<unsigned>((std::max)(0L, cr.bottom - cr.top)));
+    }
+    return 0;
+  }
   case WM_ERASEBKGND:
     return 1;
   case WM_PAINT:

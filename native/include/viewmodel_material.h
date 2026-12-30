@@ -8,6 +8,7 @@
 #include "asset_root.h"
 #include "model_loader.h"
 #include "vmt_material.h"
+#include "vtf_texture.h"
 
 // The ViewModel material chain, product side: MDL slot table -> `$cdmaterials`
 // -> VMT -> `$basetexture` -> VTF -> decodable pixels.
@@ -174,7 +175,8 @@ struct ViewModelMaterialDecodeSummary {
 // whole reason `texturesUploaded` and `materialResolved` are separate readings.
 ViewModelMaterialDecodeSummary decodeViewModelMaterialSlots(ViewModelMaterialTable& table,
   std::int32_t uploadSlot, const ViewModelMaterialUploader& uploader, std::uint32_t maxExtent = 0,
-  const std::function<bool(const std::string&)>& hasTexture = {});
+  const std::function<bool(const std::string&)>& hasTexture = {},
+  const std::function<bool(const std::string&, const VtfCompressedImage&)>& compressedUploader = {});
 
 // ---------------------------------------------------------------------------
 // T2 interface freeze (2026-10-14): Phong, Bump and Selfillum
