@@ -16,6 +16,25 @@ bool isTextFieldFocused() {
     || _wcsicmp(className, L"RichEdit50W") == 0;
 }
 
+// Shared helper so Ctrl+Shift+B, E (hud.broadcast), and the fullscreen bar
+// button toggle & persist fullscreenBroadcastHud identically without touching
+// the workspace Broadcast HUD state.
+void toggleFullscreenBroadcastHud(HWND window) {
+  if (!g_renderer) return;
+  auto s = g_renderer->settings();
+  s.fullscreenBroadcastHud = !s.fullscreenBroadcastHud;
+  g_renderer->setSettings(s);
+  if (auto* ctx = tf2::native::boundSettingsPanelContext(); ctx && ctx->persistent) {
+    auto updated = *ctx->persistent;
+    updated.render.fullscreenBroadcastHud = s.fullscreenBroadcastHud;
+    updated.fullscreenBroadcastHudGiven = true;
+    if (tf2::native::saveSettings(updated)) *ctx->persistent = std::move(updated);
+  }
+  hudApplyRects(window);
+  hudUpdateStatus(window);
+  hudPublishTrace(window);
+}
+
 // S2: one dispatcher for both the Win32 menu bar and TOOLBARWINDOW32 buttons,
 // forwarding to existing UiCommand / PlaybackRequest / camera / HUD paths so
 // the shell adds zero parallel state machines.
@@ -926,6 +945,25 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         const char* kindName = "none";
         std::int32_t traceTick = g_playback.tick;
         switch (fsHit.kind) {
+          case tf2::native::UiShellFullscreenHitKind::ToggleBroadcast:
+            kindName = "toggle-broadcast";
+            toggleFullscreenBroadcastHud(window);
+            break;
+          case tf2::native::UiShellFullscreenHitKind::DisplayPanel: {
+            kindName = "display-panel";
+            int deathMode = static_cast<int>(g_workspaceDeathView);
+            tf2::native::openWorkspaceDisplayPanel(window, g_renderer, deathMode, g_stackDamageNumbers);
+            if (deathMode >= 1 && deathMode <= 3) {
+              g_workspaceDeathView = static_cast<WorkspaceDeathView>(deathMode);
+            }
+            g_shellBarClickConsumed = false;
+            tf2::native::main_internal::resetUiShellFullscreenBarFade();
+            hudApplyRects(window);
+            hudUpdateStatus(window);
+            hudPublishTrace(window);
+            InvalidateRect(window, nullptr, FALSE);
+            break;
+          }
           case tf2::native::UiShellFullscreenHitKind::ExitFullscreen:
             kindName = "exit-fullscreen";
             tf2::native::main_internal::toggleProductFullscreen("overlay-button");
@@ -1555,16 +1593,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         && (GetKeyState(VK_SHIFT) & 0x8000) != 0
         && (windowFullscreen() || g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace)) {
       if ((lParam & (1u << 30)) == 0u) {
-        if (windowFullscreen() && g_renderer) {
-          auto s = g_renderer->settings();
-          s.fullscreenBroadcastHud = !s.fullscreenBroadcastHud;
-          g_renderer->setSettings(s);
-          if (auto* ctx = tf2::native::boundSettingsPanelContext(); ctx && ctx->persistent) {
-            auto updated = *ctx->persistent;
-            updated.render.fullscreenBroadcastHud = s.fullscreenBroadcastHud;
-            updated.fullscreenBroadcastHudGiven = true;
-            if (tf2::native::saveSettings(updated)) *ctx->persistent = std::move(updated);
-          }
+        if (windowFullscreen()) {
+          toggleFullscreenBroadcastHud(window);
         } else {
           g_d2dBroadcastEnabled = !g_d2dBroadcastEnabled;
         }
@@ -1915,16 +1945,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
           } else if (action == "hud.reset") {
             hudResetToDefault(window);
           } else if (action == "hud.broadcast") {
-            if (windowFullscreen() && g_renderer) {
-              auto s = g_renderer->settings();
-              s.fullscreenBroadcastHud = !s.fullscreenBroadcastHud;
-              g_renderer->setSettings(s);
-              if (auto* ctx = tf2::native::boundSettingsPanelContext(); ctx && ctx->persistent) {
-                auto updated = *ctx->persistent;
-                updated.render.fullscreenBroadcastHud = s.fullscreenBroadcastHud;
-                updated.fullscreenBroadcastHudGiven = true;
-                if (tf2::native::saveSettings(updated)) *ctx->persistent = std::move(updated);
-              }
+            if (windowFullscreen()) {
+              toggleFullscreenBroadcastHud(window);
             } else {
               g_d2dBroadcastEnabled = !g_d2dBroadcastEnabled;
             }

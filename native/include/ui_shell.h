@@ -280,6 +280,8 @@ enum class UiShellFullscreenHitKind {
   StepForward,
   Slower,
   Faster,
+  ToggleBroadcast,
+  DisplayPanel,
   ExitFullscreen,
 };
 
@@ -335,6 +337,8 @@ struct UiShellFullscreenOverlayInput {
   int clientH = 720;
   bool hudVisible = true;
   bool broadcastActive = false;
+  bool broadcastHudEnabled = true;
+  bool showScoreHeader = true;
   bool showKillfeed = true;
   std::int32_t playbackTick = 0;
   std::int32_t totalPlaybackTicks = 0;

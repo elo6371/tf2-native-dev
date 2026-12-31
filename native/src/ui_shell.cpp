@@ -1524,7 +1524,7 @@ UiShellFullscreenBarLayout layoutUiShellFullscreenBar(int clientW, int clientH) 
   const double scale = (std::clamp)(static_cast<double>(clientH) / 1080.0, 0.6667, 1.0);
   const int barH = static_cast<int>(std::lround(48.0 * scale));
   const int pad = static_cast<int>(std::lround(10.0 * scale));
-  const int barW = (std::min)(clientW - 2 * pad, static_cast<int>(std::lround(770.0 * scale)));
+  const int barW = (std::min)(clientW - 2 * pad, static_cast<int>(std::lround(960.0 * scale)));
   layout.valid = true;
   layout.barX = (clientW - barW) / 2;
   layout.barY = clientH - static_cast<int>(std::lround(166.0 * scale));
@@ -1532,8 +1532,8 @@ UiShellFullscreenBarLayout layoutUiShellFullscreenBar(int clientW, int clientH) 
   layout.barH = barH;
   const int btnY = layout.barY + pad;
   const int btnH = barH - 2 * pad;
-  const int gap = (std::max)(3, barW / 120);
-  const int btnW = (std::min)(barW / 9, static_cast<int>(std::lround(57.0 * scale)));
+  const int gap = (std::max)(3, barW / 150);
+  const int btnW = (std::min)(barW / 12, static_cast<int>(std::lround(57.0 * scale)));
   int x = layout.barX + pad;
   for (const auto& [kind, label] : {
       std::pair{UiShellFullscreenHitKind::StepBack, "< tick"},
@@ -1544,10 +1544,18 @@ UiShellFullscreenBarLayout layoutUiShellFullscreenBar(int clientW, int clientH) 
     layout.buttons.push_back({kind, x, btnY, btnW, btnH, label});
     x += btnW + gap;
   }
-  const int exitW = barW / 7;
+  const int exitW = (std::min)(barW / 6, static_cast<int>(std::lround(112.0 * scale)));
+  const int dispW = (std::min)(barW / 10, static_cast<int>(std::lround(68.0 * scale)));
+  const int bcW = (std::min)(barW / 6, static_cast<int>(std::lround(108.0 * scale)));
+  const int exitX = layout.barX + barW - pad - exitW;
+  const int dispX = exitX - gap - dispW;
+  const int bcX = dispX - gap - bcW;
+  layout.buttons.push_back({UiShellFullscreenHitKind::ToggleBroadcast,
+    bcX, btnY, bcW, btnH, uiTextUtf8(UiTextId::BroadcastHud)});
+  layout.buttons.push_back({UiShellFullscreenHitKind::DisplayPanel,
+    dispX, btnY, dispW, btnH, uiTextUtf8(UiTextId::Display)});
   layout.buttons.push_back({UiShellFullscreenHitKind::ExitFullscreen,
-    layout.barX + barW - pad - exitW, btnY, exitW, btnH,
-    uiTextUtf8(UiTextId::OverlayExitFullscreen)});
+    exitX, btnY, exitW, btnH, uiTextUtf8(UiTextId::OverlayExitFullscreen)});
   return layout;
 }
 
@@ -1855,7 +1863,7 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
   const double rate = input.tickRate > 1.0 ? input.tickRate : 66.6667;
 
   const float headerH = std::round(34.0f * static_cast<float>(scale));
-  if (!input.broadcastActive) {
+  if (!input.broadcastActive && input.showScoreHeader) {
     const float width = static_cast<float>(input.clientW);
     const float center = width * 0.5f;
     const float font = headerH * 0.58f;
@@ -1894,7 +1902,9 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     const float broadcastTop = std::round(14.0f * fs) + std::round(44.0f * fs) + 4.0f * fs;
     UiShellKillfeedLayout kfLayout;
     kfLayout.anchorRight = static_cast<float>(input.clientW) - margin;
-    kfLayout.startY = (std::max)(headerH, input.broadcastActive ? broadcastTop : 0.0f) + margin * 0.45f;
+    kfLayout.startY = (std::max)(
+        input.showScoreHeader || input.broadcastActive ? headerH : 0.0f,
+        input.broadcastActive ? broadcastTop : 0.0f) + margin * 0.45f;
     kfLayout.minLeft = margin;
     kfLayout.avoidLeft = input.killfeedAvoidLeft;
     kfLayout.scale = fs;
@@ -1968,24 +1978,31 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
     int statusLeftX = bar.barX;
     int statusRightX = bar.barX + bar.barW;
     for (const auto& btn : bar.buttons) {
-      const bool isExit = btn.kind == UiShellFullscreenHitKind::ExitFullscreen;
-      if (isExit) {
-        statusRightX = btn.x - 12;
+      const bool isRightCluster = btn.kind == UiShellFullscreenHitKind::ExitFullscreen
+        || btn.kind == UiShellFullscreenHitKind::DisplayPanel
+        || btn.kind == UiShellFullscreenHitKind::ToggleBroadcast;
+      if (isRightCluster) {
+        statusRightX = (std::min)(statusRightX, btn.x - 12);
       } else {
         statusLeftX = (std::max)(statusLeftX, btn.x + btn.w + 14);
       }
       const bool isPlayback = btn.kind == UiShellFullscreenHitKind::PlayPause;
+      const bool isActiveBroadcast = btn.kind == UiShellFullscreenHitKind::ToggleBroadcast
+        && input.broadcastHudEnabled;
       const std::string caption = isPlayback
         ? (input.playing ? "Ⅱ" : "▶")
         : btn.label;
       pushOverlayRect(draw.shapes, static_cast<float>(btn.x), static_cast<float>(btn.y),
         static_cast<float>(btn.w), static_cast<float>(btn.h),
-        isPlayback ? 0.81f : 0.22f,
-        isPlayback ? 0.42f : 0.18f,
-        isPlayback ? 0.20f : 0.15f, 0.93f * a);
+        isPlayback ? 0.81f : (isActiveBroadcast ? 0.62f : 0.22f),
+        isPlayback ? 0.42f : (isActiveBroadcast ? 0.34f : 0.18f),
+        isPlayback ? 0.20f : (isActiveBroadcast ? 0.16f : 0.15f), 0.93f * a);
       pushOverlayText(draw.shapes, static_cast<float>(btn.x) + static_cast<float>(btn.w) * 0.5f,
         static_cast<float>(btn.y) + (static_cast<float>(btn.h) - btnFont) * 0.5f,
-        btnFont, caption, 0.94f, 0.95f, 0.97f, a, UiShellOverlayAlign::Center,
+        btnFont, caption,
+        isActiveBroadcast ? 1.0f : 0.94f,
+        isActiveBroadcast ? 0.96f : 0.95f,
+        isActiveBroadcast ? 0.90f : 0.97f, a, UiShellOverlayAlign::Center,
         static_cast<float>(btn.w) - 6.0f, UiShellOverlayFont::UiSemiBold);
     }
 

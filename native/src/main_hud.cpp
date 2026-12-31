@@ -3544,6 +3544,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       traceFmt("ui: shell fullscreen-overlay active=0 reason=%s", shellHideReason);
     }
     if (g_hudCrosshairActive) hudSetCrosshairActive(false, window);
+    g_killfeedHitRects.clear();
+    tf2::native::main_internal::uiShellSetFullscreenBarLayout({}, 0.0f);
     const bool liveWasActive = g_hudLiveActive;
     if (g_hudLiveActive) {
       g_hudLiveActive = false;
@@ -4031,6 +4033,8 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     fsIn.clientH = timelineClientH;
     fsIn.hudVisible = true;
     fsIn.broadcastActive = overviewOpen || (broadcast.active && broadcast.visible);
+    fsIn.broadcastHudEnabled = liveRenderSettings.fullscreenBroadcastHud;
+    fsIn.showScoreHeader = liveRenderSettings.fullscreenBroadcastHud;
     fsIn.showKillfeed = liveRenderSettings.hudShowKillfeed;
     fsIn.playbackTick = playback.tick;
     fsIn.totalPlaybackTicks = playback.endTick;
@@ -4136,15 +4140,15 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
             + std::to_string(healTarget.targetHealth) + ":"
             + std::to_string(static_cast<int>(healTarget.fadeAlpha * 100.0f))) : "")
         + (g_hudThirdPerson ? ":3p" : ":1p")
-        + ":hv" + std::to_string(
-          (liveRenderSettings.hudShowHealth ? 1 : 0)
-          | (liveRenderSettings.hudShowAmmo ? 2 : 0)
-          | (liveRenderSettings.hudShowCenterName ? 4 : 0)
-          | (liveRenderSettings.hudShowKillfeed ? 8 : 0)
-          | (liveRenderSettings.fullscreenBroadcastHud ? 16 : 0))
         + '\n'
         + observedName + '\n' + playerDetails;
     }
+    key += ":hv" + std::to_string(
+      (liveRenderSettings.hudShowHealth ? 1 : 0)
+      | (liveRenderSettings.hudShowAmmo ? 2 : 0)
+      | (liveRenderSettings.hudShowCenterName ? 4 : 0)
+      | (liveRenderSettings.hudShowKillfeed ? 8 : 0)
+      | (liveRenderSettings.fullscreenBroadcastHud ? 16 : 0));
     key += ':' + std::to_string(viewport.right - viewport.left);
     key += 'x' + std::to_string(viewport.bottom - viewport.top);
     g_killfeedHitRects = fsOverlay.killfeedHits;
